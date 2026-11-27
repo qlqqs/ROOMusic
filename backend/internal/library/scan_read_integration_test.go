@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -231,7 +234,7 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 			t.Errorf("第 %d 次升版扫描统计 %+v", i+1, stats)
 		}
 		for path, e := range readIncrementalTestCache(t, f, root) {
-			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c7.f1" || e.SeenScanID != scan.ID {
+			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c8.f1" || e.SeenScanID != scan.ID {
 				t.Errorf("第 %d 次扫描 %s 的真实格式缓存 = %+v", i+1, path, e)
 			}
 		}
@@ -247,6 +250,41 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 		assertDatabaseCount(t, f, `SELECT revision FROM personal_favorite_state WHERE user_id=$1`, 10, userID)
 		assertDatabaseCount(t, f, `SELECT count(*) FROM external_links WHERE id=$1 AND object_id=$2 AND external_id=$3`, 1, linkID, track.ReleaseID, externalID)
 		assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND scan_tags @> '{"track_total":3}'`, 3, root.ID)
+	}
+}
+
+func TestPostgreSQLScanReadID3PrefixedFLACInvalidatesUnknownCache(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "id3-prefixed-flac")
+	service, logs := newIncrementalTestService(t, f)
+	const relative = "Album/01.flac"
+	// ID3v2.3 的 TIT2 帧与后面的 Vorbis TITLE 故意不同。
+	id3 := parsertest.ID3v23([]byte("TIT2\x00\x00\x00\x0a\x00\x00\x00ID3 Title"))
+	flac := parsertest.FLACWithAudio(t, [16]byte{1}, nil, "TITLE=Vorbis Title", "ARTIST=Vorbis Artist", "ALBUM=Vorbis Album", "TRACKNUMBER=1")
+	writeFixtureFile(t, root, relative, append(id3, flac...))
+	info, err := os.Stat(filepath.Join(root.Path, relative))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := insertRunningScan(t, f)
+	scanReadExec(t, f, `UPDATE scan_runs SET status='succeeded',finished_at=NOW() WHERE id=$1`, previous)
+	scanReadExec(t, f, `INSERT INTO library_parse_cache(root_id,relative_path,directory,source_size,source_modified_at,parser_version,observation,seen_scan_id)
+		VALUES($1,$2,'Album',$3,$4,'c7.unknown','{}',$5)`, root.ID, relative, info.Size(), info.ModTime().Truncate(time.Microsecond), previous)
+
+	scan, stats := runIncrementalTestScan(t, service, logs, root)
+	if stats.FilesParsed != 1 || stats.ParseCacheHits != 0 || stats.ParseCacheWrites != 1 {
+		t.Errorf("有旧未知格式缓存时的扫描统计为 %+v，期望重新解析并刷新缓存", stats)
+	}
+	cache := readIncrementalTestCache(t, f, root)[relative]
+	if cache.ParserVersion != "c8.f1" || cache.SeenScanID != scan.ID || cache.Observation.Format != ".flac" {
+		t.Errorf("刷新后的缓存为 %+v，期望当前扫描写入真实 FLAC 格式缓存", cache)
+	}
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id
+		WHERE t.source_root_id=$1 AND t.relative_path=$2 AND t.source_status='present' AND t.codec='flac'
+		AND t.source_kind='flac_vorbis_comment' AND t.title='Vorbis Title' AND t.artist='Vorbis Artist' AND r.title='Vorbis Album'`, 1, root.ID, relative)
+	_, stats = runIncrementalTestScan(t, service, logs, root)
+	if stats.FilesParsed != 0 || stats.ParseCacheHits != 1 {
+		t.Errorf("后续增量扫描统计为 %+v，期望命中已更新的缓存", stats)
 	}
 }
 

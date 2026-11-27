@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -508,6 +509,62 @@ func TestParseCueDocumentSupportsMultiFileMetadataAndIndexRanges(t *testing.T) {
 	}
 }
 
+func TestParseCueDocumentEACAppendedPregap(t *testing.T) {
+	directory := t.TempDir()
+	for _, filename := range []string{"01.flac", "02.flac", "03.flac"} {
+		if err := os.WriteFile(filepath.Join(directory, filename), parsertest.FLACStream(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(directory, "album.cue")
+	const sheet = `FILE "01.flac" WAVE
+  TRACK 01 AUDIO
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "Second"
+    INDEX 00 03:58:00
+FILE "02.flac" WAVE
+    INDEX 01 00:00:00
+  TRACK 03 AUDIO
+    INDEX 00 03:57:50
+FILE "03.flac" WAVE
+    INDEX 01 00:00:00
+`
+	if err := os.WriteFile(path, []byte(sheet), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	document, err := ParseCueDocument(path, AudioDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(document.Diagnostics) != 0 || len(document.Tracks) != 3 || len(document.Files) != 3 {
+		t.Fatalf("三文件 CUE 的解析结果为 %+v", document)
+	}
+	for i, want := range []struct {
+		file, pregapFile string
+		pregapFrames     int
+	}{
+		{"01.flac", "", 0},
+		{"02.flac", "01.flac", (3*60 + 58) * 75},
+		{"03.flac", "02.flac", (3*60+57)*75 + 50},
+	} {
+		track, file := document.Tracks[i], document.Files[i]
+		if track.Number != i+1 || track.ReferencedFile != want.file || track.ReferenceStatus != "present" ||
+			!track.IndexPresent || track.IndexFrames != 0 || !track.EndPresent || track.EndFrames != 240*75 {
+			t.Errorf("第 %d 轨为 %+v，期望关联 %s，区间 0 到 18000 帧", i+1, track, want.file)
+		}
+		if gap, present := track.Indexes[0]; track.PregapFile != want.pregapFile || gap != want.pregapFrames || present != (i > 0) {
+			t.Errorf("第 %d 轨前置间隙为 %q/%d/%t，期望 %q/%d/%t", i+1, track.PregapFile, gap, present, want.pregapFile, want.pregapFrames, i > 0)
+		}
+		if file.Path != want.file || !slices.Equal(file.TrackNumbers, []int{i + 1}) {
+			t.Errorf("第 %d 个 FILE 为 %+v，期望 %s 只关联第 %d 轨", i+1, file, want.file, i+1)
+		}
+	}
+	if document.Tracks[1].Title != "Second" {
+		t.Errorf("跨 FILE 的曲目标题为 %q，期望 Second", document.Tracks[1].Title)
+	}
+}
+
 func TestParseCueDocumentDecodesSupportedEncodingsAndReportsUnsafeReference(t *testing.T) {
 	temporaryDirectory := t.TempDir()
 	if err := os.WriteFile(filepath.Join(temporaryDirectory, "track.flac"), parsertest.FLACStream(), 0o644); err != nil {
@@ -565,6 +622,7 @@ func TestParseCueDecoderSupportsGBKShiftJISAndBig5(t *testing.T) {
 		wantEncoding string
 	}{
 		{name: "gbk", encoded: []byte{0xD7, 0xA8, 0xBC, 0xAD}, want: "专辑", wantEncoding: "gbk"},
+		{name: "gbk ambiguous with Big5 kana", encoded: []byte{0xC6, 0xBD, 0xD4, 0xAD, 0xBB, 0xAD, 0xB2, 0xE1}, want: "平原画册", wantEncoding: "gbk"},
 		{name: "shift jis", encoded: []byte{0x83, 0x41, 0x83, 0x8B, 0x83, 0x6F, 0x83, 0x80}, want: "アルバム", wantEncoding: "shift-jis"},
 		{name: "big5", encoded: []byte{0xB1, 0x4D, 0xBF, 0xE8}, want: "專輯", wantEncoding: "big5"},
 	}

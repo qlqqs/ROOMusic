@@ -2,6 +2,11 @@
 
 从[目录与扫描流程合同](./library-scan-contracts.md)拆出：§3 的标签多值、署名与合辑（⑥⑦），古典作品与乐章（⑧）；章节编号沿用原合同。
 
+### 音频流与 CUE 文本
+
+- ID3v2 后紧跟 `fLaC` 时，从实际 FLAC 流起点读取 STREAMINFO、Vorbis 注释、封面和音频指纹。前置 ID3v2 只用于定位。估算码率使用 FLAC 流大小。
+- CUE 旧编码候选按解码结果评分。Big5 候选中的假名不加分，避免“平原”等 GBK 汉字误判。Shift_JIS 的全角假名及 Big5 常见繁体字沿用原有加分。
+
 ### 标签多值、署名与合辑（⑥⑦）
 
 - 曲目艺人、专辑艺人及六类曲目署名共用 `metadata.CanonicalArtistNames`：

@@ -74,7 +74,7 @@ func decodeText(data []byte, kind string) (string, string, error) {
 			continue
 		}
 		content := string(decoded)
-		score := decodedTextScore(content)*10 - candidateIndex
+		score := decodedTextScore(content, candidate.name)*10 - candidateIndex
 		if score > bestScore {
 			bestContent = content
 			bestEncoding = candidate.name
@@ -119,7 +119,7 @@ func validUTF16Units(units []uint16) bool {
 	return true
 }
 
-func decodedTextScore(value string) int {
+func decodedTextScore(value, encoding string) int {
 	score := 0
 	for _, character := range value {
 		switch {
@@ -131,7 +131,10 @@ func decodedTextScore(value string) int {
 			// 普通 CUE 中的半角片假名常见于把 GBK 或 Big5 误解成 Shift-JIS。
 			score -= 20
 		case unicode.In(character, unicode.Hiragana, unicode.Katakana):
-			score += 24
+			// GBK 汉字也可能按 Big5 解出假名，Big5 候选中的假名不加分。
+			if encoding != "big5" {
+				score += 24
+			}
 		case unicode.In(character, unicode.Han):
 			score += 8
 			if strings.ContainsRune("專輯藝術樂體國語錄聲華萬與為來時對門風龍學會", character) {

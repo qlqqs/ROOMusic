@@ -23,6 +23,7 @@ type CueTrack struct {
 	ReferencedFile    string
 	FileType          string
 	Indexes           map[int]int
+	PregapFile        string // 跨文件前置间隙的 INDEX 00 所在文件。
 	EndFrames         int
 	EndPresent        bool
 	DurationFrames    int
@@ -38,6 +39,7 @@ type CueTrack struct {
 
 type CueDocument struct {
 	trackFileIDs      []int
+	referenceIssues   cueReferenceIssues
 	ArtistTagEvidence []metadata.ArtistTagEvidence
 	Tracks            []CueTrack
 	Files             []CueFileReference
@@ -75,7 +77,7 @@ func AudioDuration(path string) (float64, error) {
 	return observation.DurationSeconds, err
 }
 
-// ParseCueDocument 保留全部 FILE、sheet 元数据和有界逐引用诊断。父音频时长由调用方提供。
+// ParseCueDocument 保留全部 FILE、sheet 元数据和按 sheet 汇总的引用诊断。父音频时长由调用方提供。
 // 可选根目录用于扫描级 containment，省略时保守限定在 CUE 目录；缺失或不安全的引用仍携带状态。
 func ParseCueDocument(path string, duration CueDurationReader, containmentRoot ...string) (CueDocument, error) {
 	if duration == nil {
@@ -140,7 +142,6 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 		currentTrack = nil
 	}
 	flushFile := func() {
-		flushTrack()
 		if currentFile != nil {
 			document.Files = append(document.Files, *currentFile)
 			currentFile = nil
@@ -172,6 +173,14 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 			if len(tokens) < 3 || !supportedCueFileType(tokens[2]) {
 				return CueDocument{}, fmt.Errorf("CUE line %d: missing FILE type", lineNumber+1)
 			}
+			if currentTrack != nil {
+				// EAC 可把前置间隙留在上一文件，曲目到下一文件的 INDEX 01 才开始。
+				if _, hasPregap := currentTrack.Indexes[0]; hasPregap && len(currentTrack.Indexes) == 1 && currentTrack.PregapFile == "" {
+					currentTrack.PregapFile = currentFile.Path
+				} else {
+					flushTrack()
+				}
+			}
 			flushFile()
 			if nextFileID >= maxCueFiles {
 				return CueDocument{}, fmt.Errorf("CUE contains too many FILE declarations")
@@ -190,7 +199,7 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 			}
 			currentFile = &CueFileReference{Path: referencePath, Type: strings.ToUpper(tokens[2]), ResolvedPath: resolved, Status: status}
 			if diagnostic != "" {
-				appendCueDiagnostic(&document, diagnostic)
+				document.referenceIssues.add(diagnostic)
 			}
 		case "TRACK":
 			if currentFile == nil {
@@ -273,10 +282,12 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 			}
 		}
 	}
+	flushTrack()
 	flushFile()
 	if len(document.Files) == 0 || len(document.Tracks) == 0 {
 		return CueDocument{}, fmt.Errorf("incomplete CUE")
 	}
+	document.Diagnostics = document.referenceIssues.summary()
 	document.trackFileIDs = trackFileIDs
 	return document, nil
 }
@@ -289,7 +300,7 @@ func ResolveCueDurations(document CueDocument, duration CueDurationReader) (CueD
 	for fileIndex := range document.Files {
 		fileRef := &document.Files[fileIndex]
 		if setCueTrackRanges(document.Tracks, document.trackFileIDs, fileIndex+1, cueDurationFrames(fileRef, duration)) {
-			appendCueDiagnostic(&document, "non-monotonic INDEX 01 in FILE reference: "+fileRef.Path)
+			document.referenceIssues.add("non-monotonic INDEX 01 in FILE reference: " + fileRef.Path)
 		}
 	}
 	for index := range document.Tracks {
@@ -305,9 +316,10 @@ func ResolveCueDurations(document CueDocument, duration CueDurationReader) (CueD
 			document.Tracks[index].Artist = artistEvidenceDisplay(document.ArtistTagEvidence, "album_artist")
 		}
 		if !document.Tracks[index].IndexPresent {
-			appendCueDiagnostic(&document, fmt.Sprintf("missing INDEX 01 for track %d", document.Tracks[index].Number))
+			document.referenceIssues.add(fmt.Sprintf("missing INDEX 01 for track %d", document.Tracks[index].Number))
 		}
 	}
+	document.Diagnostics = document.referenceIssues.summary()
 	document.trackFileIDs = nil
 	return document, nil
 }
@@ -362,14 +374,24 @@ func parseCueTimecode(value string) (int, error) {
 	return int(totalFrames), nil
 }
 
-func appendCueDiagnostic(document *CueDocument, diagnostic string) {
-	if document == nil || len(document.Diagnostics) >= maxCueDiagnostics || diagnostic == "" {
-		return
+type cueReferenceIssues struct {
+	count int
+	first string
+}
+
+func (issues *cueReferenceIssues) add(message string) {
+	if issues.count == 0 {
+		issues.first = truncateUTF8Bytes(message, maxCueDiagnosticBytes)
 	}
-	if len(diagnostic) > maxCueDiagnosticBytes {
-		diagnostic = truncateUTF8Bytes(diagnostic, maxCueDiagnosticBytes)
+	issues.count++
+}
+
+func (issues cueReferenceIssues) summary() []string {
+	if issues.count == 0 {
+		return nil
 	}
-	document.Diagnostics = append(document.Diagnostics, diagnostic)
+	count := fmt.Sprintf("（本 CUE 共 %d 处引用问题）", issues.count)
+	return []string{truncateUTF8Bytes(issues.first, maxCueDiagnosticBytes-len(count)) + count}
 }
 
 func cueDurationFrames(fileRef *CueFileReference, readDuration CueDurationReader) int {

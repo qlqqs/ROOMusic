@@ -60,9 +60,13 @@ func ContentFingerprintOf(ctx context.Context, _ string, reader io.ReaderAt, siz
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	format, err := detectFormat(reader, size)
+	format, streamStart, err := detectFormat(reader, size)
 	if err != nil {
 		return "", err
+	}
+	if format == ".flac" && streamStart > 0 {
+		size -= streamStart
+		reader = io.NewSectionReader(reader, streamStart, size)
 	}
 	compute := fingerprintFunc(format)
 	return compute(ctx, reader, size)

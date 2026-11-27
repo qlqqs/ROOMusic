@@ -68,7 +68,6 @@ const (
 	maxM4AChildren        = 10000
 	maxM4AAtoms           = 10000
 	maxCueBytes           = int64(8 << 20)
-	maxCueDiagnostics     = 32
 	maxCueDiagnosticBytes = 512
 	maxCueLineBytes       = 64 << 10
 	maxCueTokenBytes      = 4096
@@ -94,14 +93,14 @@ func ParseOpenedAudioFile(file *os.File, name string) (AudioObservation, error) 
 	if err != nil {
 		return AudioObservation{}, err
 	}
-	format, err := detectFormat(file, info.Size())
+	format, streamStart, err := detectFormat(file, info.Size())
 	if err != nil {
 		return AudioObservation{}, err
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return AudioObservation{}, err
 	}
-	observation, err := parseAudioFormat(file, format)
+	observation, err := parseAudioFormat(file, format, streamStart, info.Size())
 	observation.Format = format
 	if err == nil {
 		observation = applyFilenameFallback(name, observation)
@@ -109,10 +108,10 @@ func ParseOpenedAudioFile(file *os.File, name string) (AudioObservation, error) 
 	return observation, err
 }
 
-func parseAudioFormat(file *os.File, extension string) (AudioObservation, error) {
+func parseAudioFormat(file *os.File, extension string, streamStart, size int64) (AudioObservation, error) {
 	switch extension {
 	case ".flac":
-		return parseFLAC(file)
+		return parseFLAC(io.NewSectionReader(file, streamStart, size-streamStart))
 	case ".mp3":
 		return parseMP3(file)
 	case ".ogg":

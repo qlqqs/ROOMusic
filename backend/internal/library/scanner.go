@@ -25,6 +25,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
+	"golang.org/x/text/encoding/unicode"
 )
 
 type registeredRoot struct {
@@ -1026,6 +1027,12 @@ func hasExplicitRipLogSignature(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if bytes.HasPrefix(header, []byte{0xff, 0xfe}) || bytes.HasPrefix(header, []byte{0xfe, 0xff}) {
+		header, err = unicode.UTF16(unicode.LittleEndian, unicode.ExpectBOM).NewDecoder().Bytes(header)
+		if err != nil {
+			return false, err
+		}
+	}
 	header = bytes.ToLower(header)
 	return bytes.Contains(header, []byte("exact audio copy")) || bytes.Contains(header, []byte("x lossless decoder")), nil
 }
@@ -1414,7 +1421,33 @@ func readFolderArtworkFile(path, name string, readFile func(string) ([]byte, err
 }
 
 func (service *Service) recordDiagnosticWith(context context.Context, executor scanExecutor, scanID, relativePath, kind, message string) error {
-	_, err := executor.ExecContext(context, "INSERT INTO scan_diagnostics(scan_run_id,relative_path,kind,message) SELECT $1::uuid,$2,$3,$4 WHERE (SELECT COUNT(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid)<100", scanID, relativePath, kind, message)
+	result, err := executor.ExecContext(context, "INSERT INTO scan_diagnostics(scan_run_id,relative_path,kind,message) SELECT $1::uuid,$2,$3,$4 WHERE (SELECT COUNT(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid)<100", scanID, relativePath, kind, message)
+	if err != nil {
+		return err
+	}
+	switch kind {
+	case "unsupported_format", "parse_failure", "permission_error":
+	default:
+		return nil
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil || inserted > 0 {
+		return err
+	}
+	// 满额后只为尚未出现的保底类别腾位，保留各类首例及其余最早的记录。
+	_, err = executor.ExecContext(context, `WITH ranked AS (
+		SELECT id, kind, row_number() OVER (PARTITION BY kind ORDER BY id) AS occurrence
+		FROM scan_diagnostics WHERE scan_run_id=$1::uuid
+	), displaced AS (
+		DELETE FROM scan_diagnostics WHERE id=(
+			SELECT id FROM ranked
+			WHERE (kind NOT IN ('unsupported_format','parse_failure','permission_error') OR occurrence>1)
+			AND NOT EXISTS (SELECT 1 FROM ranked WHERE kind=$3)
+			ORDER BY id DESC LIMIT 1
+		) RETURNING id
+	)
+	INSERT INTO scan_diagnostics(scan_run_id,relative_path,kind,message)
+	SELECT $1::uuid,$2,$3,$4 FROM displaced`, scanID, relativePath, kind, message)
 	return err
 }
 

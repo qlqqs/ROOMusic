@@ -8,37 +8,45 @@ import (
 
 var ErrUnknownFormat = errors.New("无法识别音频格式")
 
-func detectFormat(reader io.ReaderAt, size int64) (string, error) {
+func detectFormat(reader io.ReaderAt, size int64) (string, int64, error) {
 	var head [16]byte
 	n, err := reader.ReadAt(head[:], 0)
 	if err != nil && err != io.EOF {
-		return "", err
+		return "", 0, err
 	}
 	b := head[:n]
 	if bytes.HasPrefix(b, []byte("ID3")) {
 		end, err := apeStreamStart(reader, size)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		if len(b) < 10 || b[3] < 2 || b[3] > 4 {
-			return "", ErrUnknownFormat
+			return "", 0, ErrUnknownFormat
 		}
 		if end == size {
-			return ".mp3", nil
+			return ".mp3", end, nil
 		}
 		n, err = reader.ReadAt(head[:], end)
 		if err != nil && err != io.EOF {
-			return "", err
+			return "", 0, err
 		}
 		b = head[:n]
+		if bytes.HasPrefix(b, []byte("fLaC")) {
+			return ".flac", end, nil
+		}
 		if bytes.HasPrefix(b, []byte("MAC ")) {
-			return ".ape", nil
+			return ".ape", end, nil
 		}
 		if _, _, _, ok := decodeMP3FrameHeader(b); ok {
-			return ".mp3", nil
+			return ".mp3", end, nil
 		}
-		return "", ErrUnknownFormat
+		return "", 0, ErrUnknownFormat
 	}
+	format, err := detectUntaggedFormat(reader, size, b)
+	return format, 0, err
+}
+
+func detectUntaggedFormat(reader io.ReaderAt, size int64, b []byte) (string, error) {
 	if len(b) < 4 {
 		return "", ErrUnknownFormat
 	}
