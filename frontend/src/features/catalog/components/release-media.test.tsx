@@ -1,9 +1,11 @@
+import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { TrackInfo } from "./track-info";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { albumGroup, mediaOf } from "../../../test/catalog-data";
-import { ReleaseMedia } from "./release-media";
+import { albumGroup, mediaOf, releaseDetailOf } from "../../../test/catalog-data";
+import { AlbumHeader } from "./album-header";
+import { allCueTracks, ReleaseMedia } from "./release-media";
 
 const media = mediaOf(albumGroup(1, { medium_count: 2, track_count: 3 }).representative);
 const target = media[1]?.tracks[0];
@@ -76,6 +78,49 @@ describe("曲目定位", () => {
     expect(scroll).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(row());
     expect(row()?.hasAttribute("data-located")).toBe(true);
+  });
+});
+
+describe("CUE 分轨标记", () => {
+  const release = albumGroup(4, { medium_count: 1, track_count: 2 }).representative;
+  const cue = { index_frames: 0, end_frames: 9000, start_seconds: 0, end_seconds: 120, isrc: null };
+
+  function renderRelease(releaseMedia: ReturnType<typeof mediaOf>) {
+    const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
+    return render(
+      <RouterContextProvider router={router}>
+        <AlbumHeader release={release} detail={releaseDetailOf(release, { media: releaseMedia })} />
+        <ReleaseMedia media={releaseMedia} albumArtist={release.artist} />
+      </RouterContextProvider>,
+    );
+  }
+
+  it("独立文件有 CUE 数据时，行内与整版概况均无分轨标记", () => {
+    const physicalMedia = mediaOf(release, () => ({ source_kind: "flac_vorbis_comment", cue }));
+    renderRelease(physicalMedia);
+
+    expect(screen.queryByText("CUE 分轨")).toBeNull();
+  });
+
+  it("混合版本仅在虚拟轨的行内显示分轨标记", () => {
+    const mixedMedia = mediaOf(release, (_medium, position) => ({
+      title: position === 1 ? "独立文件" : "虚拟轨",
+      source_kind: position === 1 ? "flac_vorbis_comment" : "cue_virtual",
+      cue,
+    }));
+    renderRelease(mixedMedia);
+
+    expect(screen.getAllByText("CUE 分轨")).toHaveLength(1);
+    expect(screen.getByText("CUE 分轨").closest("li")).toBe(screen.getByText("虚拟轨").closest("li"));
+  });
+
+  it("全虚拟轨的版本在整版概况标记一次，曲目行省略标记", () => {
+    const virtualMedia = mediaOf(release, () => ({ source_kind: "cue_virtual", cue }));
+    renderRelease(virtualMedia);
+
+    expect(screen.getAllByText("CUE 分轨")).toHaveLength(1);
+    expect(within(screen.getByRole("list", { name: "概况" })).getByText("CUE 分轨")).toBeTruthy();
+    expect(allCueTracks([])).toBe(false);
   });
 });
 

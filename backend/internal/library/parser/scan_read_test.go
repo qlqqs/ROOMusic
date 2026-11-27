@@ -97,6 +97,29 @@ func TestScanReadFormat(t *testing.T) {
 	})
 }
 
+func TestScanReadID3PrefixedFLAC(t *testing.T) {
+	audio := bytes.Repeat([]byte{0x23, 0x45}, 1000)
+	flac := parsertest.FLACWithAudio(t, [16]byte{}, audio, "TITLE=Vorbis Title", "ARTIST=Vorbis Artist")
+	id3 := id3Tag(3, 0, titleFrame(3, "ID3 Title"), identifierID3Text(3, "TPE1", "ID3 Artist"))
+	plain := writeFingerprintFixture(t, "plain.flac", flac)
+	prefixed := writeFingerprintFixture(t, "prefixed.mp3", append(bytes.Clone(id3), flac...))
+	got, err := ParseAudioFile(prefixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Format != ".flac" || got.Codec != "flac" || got.SourceKind != "flac_vorbis_comment" ||
+		got.Title != "Vorbis Title" || got.Artist != "Vorbis Artist" || got.SampleRate != parsertest.FLACSampleRate {
+		t.Fatalf("前置 ID3 的 FLAC 解析结果为 %+v", got)
+	}
+	want, err := ContentFingerprint(t.Context(), plain)
+	if err != nil || want == "" {
+		t.Fatalf("原始 FLAC 指纹为 %q，错误为 %v", want, err)
+	}
+	if fingerprint, err := ContentFingerprint(t.Context(), prefixed); err != nil || fingerprint != want {
+		t.Fatalf("前置 ID3 的 FLAC 指纹为 %q，错误为 %v，期望 %q", fingerprint, err, want)
+	}
+}
+
 func scanReadVorbis(t *testing.T, tags ...string) AudioObservation {
 	t.Helper()
 	return parseLyricsFixture(t, "tags.flac", parsertest.FLACWithComments(t, tags))

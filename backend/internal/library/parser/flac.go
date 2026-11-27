@@ -6,23 +6,18 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"os"
 )
 
-func parseFLAC(file *os.File) (AudioObservation, error) {
+func parseFLAC(stream *io.SectionReader) (AudioObservation, error) {
 	magic := make([]byte, 4)
-	if _, err := io.ReadFull(file, magic); err != nil || string(magic) != "fLaC" {
+	if _, err := io.ReadFull(stream, magic); err != nil || string(magic) != "fLaC" {
 		return AudioObservation{}, fmt.Errorf("invalid FLAC stream")
 	}
 	observation := AudioObservation{SourceKind: "flac_vorbis_comment", InferredFields: make(map[string]bool), Codec: "flac"}
-	var fileSize int64
-	if info, statErr := file.Stat(); statErr == nil {
-		fileSize = info.Size()
-	}
 	lastBlock := false
 	for !lastBlock {
 		header := make([]byte, 4)
-		if _, err := io.ReadFull(file, header); err != nil {
+		if _, err := io.ReadFull(stream, header); err != nil {
 			return observation, fmt.Errorf("read FLAC metadata: %w", err)
 		}
 		lastBlock = header[0]&0x80 != 0
@@ -32,12 +27,12 @@ func parseFLAC(file *os.File) (AudioObservation, error) {
 			return observation, fmt.Errorf("FLAC metadata too large")
 		}
 		block := make([]byte, blockLength)
-		if _, err := io.ReadFull(file, block); err != nil {
+		if _, err := io.ReadFull(stream, block); err != nil {
 			return observation, err
 		}
 		switch blockType {
 		case 0:
-			if err := parseFLACStreamInfo(block, fileSize, &observation); err != nil {
+			if err := parseFLACStreamInfo(block, stream.Size(), &observation); err != nil {
 				return observation, err
 			}
 			observation.ContentFingerprint = flacMD5Fingerprint(block)

@@ -80,9 +80,9 @@ function composersOf(track: ReleaseTrackDTO, shared: ReadonlySet<string>) {
   return ownTrackCredits(track.credits, shared).filter((credit) => credit.role === "composer");
 }
 
-/** 曲目来自 CUE 分轨（虚拟轨或带 CUE 信息）。 */
-export function isCueTrack(track: Pick<ReleaseTrackDTO, "source_kind" | "cue">): boolean {
-  return track.source_kind === "cue_virtual" || track.cue !== null;
+/** 曲目由整轨音频按 CUE 切出。 */
+export function isCueTrack(track: Pick<ReleaseTrackDTO, "source_kind">): boolean {
+  return track.source_kind === "cue_virtual";
 }
 
 /** 整个版本的每一首都是 CUE 分轨（至少有一首）：页头概况写一次“CUE 分轨”，曲目行不再逐行标出。 */
