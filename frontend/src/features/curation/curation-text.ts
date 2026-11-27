@@ -419,13 +419,17 @@ export function correctionForMatchingOnly(field: CorrectionField): boolean {
   return field === "album_type" || field === "region" || field === "medium" || field === "alias" || field === "group";
 }
 
-/** 一处出处（不可信文本，按文本节点显示）：文件路径，取自哪个标签、旧编码、路径段或 CUE 路径段，以及引文。 */
+/** 一处出处（不可信文本，按文本节点显示）：文件路径或目录，取自哪个标签、旧编码、路径段或 CUE 路径段，以及引文。 */
 export function correctionSourceText(source: CorrectionSourceDTO): string {
+  if (source.directory !== undefined) {
+    const segment = source.segment === undefined ? "" : ` · 第 ${formatCount(source.segment + 1)} 段`;
+    return `目录 ${source.directory}${segment}：「${source.quote}」`;
+  }
   let where = "";
   if (source.tag !== undefined) where = source.encoding === undefined ? `标签 ${source.tag}` : `标签 ${source.tag}（按 ${source.encoding} 读）`;
   else if (source.cue_segment !== undefined) where = `CUE 路径第 ${formatCount(source.cue_segment + 1)} 段`;
   else if (source.segment !== undefined) where = `路径第 ${formatCount(source.segment + 1)} 段`;
-  const path = source.cue !== undefined && source.cue_segment !== undefined ? source.cue : source.path;
+  const path = source.cue !== undefined && source.cue_segment !== undefined ? source.cue : (source.path ?? "");
   return `${path}${where === "" ? "" : ` · ${where}`}：「${source.quote}」`;
 }
 

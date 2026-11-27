@@ -243,12 +243,14 @@ const conflictPageDecoder = d.object({
 });
 // 模型修正的记录（ADR 0010 第 3 节）：按发行分页，同一发行的字段新的在前。field 是修正层的字段名（album 是专辑名，track_id 不为 null 的 title、artist 是曲目的）；
 // before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效（被外部资料或人工修正接管、来源文字变了、或已撤销）。
-// sources 是逐字出处：文件的路径与引文，另有标签键、旧编码、路径段或 CUE 路径段之一。
+// sources 是逐字出处，四种之一：文件标签（file_id、path、tag，旧编码另有 encoding）、文件路径段（file_id、path、segment）、
+// CUE 路径段（file_id、path、cue、cue_segment）、目录路径段（directory、segment）；都带引文 quote。
 export const CORRECTION_FIELDS = ["album", "album_artist", "year", "edition", "catalog_number", "barcode", "title", "artist", "album_type", "region", "medium", "alias", "group"] as const;
 export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
 const correctionSourceDecoder = d.object({
-  file_id: d.string({ min: 1, max: 200 }),
-  path: d.string({ max: d.unbounded }),
+  file_id: d.optional(d.string({ min: 1, max: 200 })),
+  path: d.optional(d.string({ max: d.unbounded })),
+  directory: d.optional(d.string({ max: d.unbounded })),
   quote: d.string({ max: d.unbounded }),
   cue: d.optional(d.string({ max: d.unbounded })),
   tag: d.optional(d.string({ max: 200 })),

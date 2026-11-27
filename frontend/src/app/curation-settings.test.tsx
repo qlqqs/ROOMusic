@@ -548,7 +548,7 @@ describe("模型修正（ADR 0010）", () => {
         directory_key: "dir-1",
         operation_id: OPERATION,
         active: false,
-        sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑 {WEB}/01.flac", quote: "WEB", segment: 1 }],
+        sources: [{ directory: "合成歌手/合成修正专辑 {WEB}", quote: "WEB", segment: 1 }],
       },
     ],
   });
@@ -594,7 +594,7 @@ describe("模型修正（ADR 0010）", () => {
     expect(within(list).getByText("专辑艺人：合成歌手 (Synth Singer) 改为 合成歌手；出处 合成歌手/合成修正专辑/01.flac · 标签 ALBUMARTIST：「合成歌手 (Synth Singer)」")).toBeTruthy();
     expect(within(list).getByText(/^专辑艺人的别名：Synth Singer；只供识别，不改显示；出处/)).toBeTruthy();
     expect(within(list).getByText("曲目艺人：合成歌手 & 合成和声（按原文的分隔符拆成几位艺人，显示不变）；出处 合成歌手/合成修正专辑/01.flac · 标签 ARTIST：「合成歌手 & 合成和声」")).toBeTruthy();
-    expect(within(list).getByText("介质：WEB；只供识别，不改显示；已不再生效；出处 合成歌手/合成修正专辑 {WEB}/01.flac · 路径第 2 段：「WEB」")).toBeTruthy();
+    expect(within(list).getByText("介质：WEB；只供识别，不改显示；已不再生效；出处 目录 合成歌手/合成修正专辑 {WEB} · 第 2 段：「WEB」")).toBeTruthy();
   });
 
   it("没有修正时列表说明没有，“撤销全部”停用", async () => {
