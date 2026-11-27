@@ -30,7 +30,7 @@ type artistWebSearchFixture struct {
 	*schedulerFixture
 }
 
-func newArtistWebSearchFixture(t *testing.T, scenario string, runProgram, runModel bool, wrap func(http.Handler) http.Handler) *artistWebSearchFixture {
+func newArtistWebSearchFixture(t *testing.T, scenario string, runProgram, runModel bool, wrap func(http.Handler) http.Handler, options ...Option) *artistWebSearchFixture {
 	t.Helper()
 	opts := upstreammock.Options{}
 	if scenario != "" {
@@ -46,10 +46,11 @@ func newArtistWebSearchFixture(t *testing.T, scenario string, runProgram, runMod
 	t.Cleanup(server.Close)
 
 	clock := newProgramClock()
-	app := newConfiguredIntegrationTestApplication(t, slog.New(slog.NewTextHandler(io.Discard, nil)), config.Server{UpstreamMockURL: server.URL},
+	options = append(options,
 		WithCurationProgram(runProgram, clock.options()),
 		WithCurationModel(runModel, model.Options{Now: clock.options().Now, PollInterval: 20 * time.Millisecond}),
 	)
+	app := newConfiguredIntegrationTestApplication(t, slog.New(slog.NewTextHandler(io.Discard, nil)), config.Server{UpstreamMockURL: server.URL}, options...)
 	if runProgram {
 		clock.wait(t)
 	}

@@ -76,11 +76,11 @@ func externalLabel(labels []sources.Label, number bool) string {
 func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]catalog.CorrectionIntent {
 	fields := map[string]catalog.CorrectionIntent{}
 	vacant := func(name string) bool {
-		return !e.Corrected[name] && (!e.Automatic[name] || name == "title" && e.LocalTitle != "" || name == "album_artist" && e.LocalArtist != "")
+		return !e.Corrected[name] && (!e.Automatic[name] || e.PathCorrections[name] || name == "title" && e.LocalTitle != "" || name == "album_artist" && e.LocalArtist != "")
 	}
 	add := func(name, value string, gap bool) {
 		value = metadata.NormalizeValue(value)
-		if gap && vacant(name) && value != "" && len(value) <= metadata.MaxTextBytes && strings.IndexFunc(value, unicode.IsControl) < 0 {
+		if (gap || e.PathCorrections[name]) && vacant(name) && value != "" && len(value) <= metadata.MaxTextBytes && strings.IndexFunc(value, unicode.IsControl) < 0 {
 			fields[name] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: value}
 		}
 	}
@@ -90,7 +90,7 @@ func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]cat
 	add("label", externalLabel(m.Labels, false), e.Label == "")
 	add("catalog_number", externalLabel(m.Labels, true), e.CatalogNumber == "" && !e.CatalogNumberIsMCN)
 	add("barcode", m.Barcode, e.Barcode == "" && len(e.Barcodes) == 0)
-	if (e.Year == 0 || e.YearUncertain) && vacant("year") && len(m.Date) >= 4 {
+	if (e.Year == 0 || e.YearUncertain || e.PathCorrections["year"]) && vacant("year") && len(m.Date) >= 4 {
 		y, err := strconv.ParseUint(m.Date[:4], 10, 16)
 		if err == nil && y > 0 {
 			fields["year"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: int(y)}
@@ -223,7 +223,7 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 	local, err := catalog.LoadCurationArtistCredits(ctx, w.db, e.ID)
 	switch {
 	case err == nil:
-		p.splits, out.localRequests = planCreditSplits(local, e, m)
+		p.splits, _ = planCreditSplits(local, e, m)
 		p.artists, proposals, err = w.identifyArtists(ctx, local, e, m, u.offline || u.judge != nil)
 		if err != nil {
 			return "", "", nil, err

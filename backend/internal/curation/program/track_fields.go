@@ -192,7 +192,7 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 	}
 	var match MatchResult
 	var proposals []curation.ArtistCreditProposal
-	var localRequests localCreditRequests
+
 	var err error
 	var saved struct {
 		releaseReviewState
@@ -258,7 +258,7 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 			}
 			request := curation.LinkRequest{ReleaseID: e.ID, ExternalSource: "musicbrainz", Source: source}
 			var splits []curation.CreditSplit
-			splits, localRequests = planCreditSplits(local, *e, match)
+			splits, _ = planCreditSplits(local, *e, match)
 			if err := writeCreditSplits(ctx, w.writer, request, splits, u.write); err != nil {
 				return err
 			}
@@ -305,9 +305,7 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 		}
 	}
 	d := releaseInputs(entry)
-	if err := localRequests.project(ctx, tx, e.ID); err != nil {
-		return err
-	}
+
 	if err := curation.SaveArtistCreditProposals(ctx, tx, e.ID, d.identity, proposals); err != nil {
 		return err
 	}

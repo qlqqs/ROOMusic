@@ -16,16 +16,17 @@ const (
 	LocalCleanup    TaskKind = localQueue
 	SelectCandidate TaskKind = "select"
 	VerifyEvidence  TaskKind = "verify"
+	Correction      TaskKind = "correction"
 	ArtistWeb       TaskKind = "artist_web"
 )
 
-// QueueOrder 让各任务提供自己的就绪判据。按本地辅助、识别、核对依次取项。
+// QueueOrder 让各任务提供自己的就绪判据。按本地辅助、识别、核对、修正依次取项。
 type QueueOrder struct {
 	Ready func(context.Context, TaskKind, time.Time) (bool, error)
 }
 
 func (q QueueOrder) NextModelKind(ctx context.Context, now time.Time) (TaskKind, error) {
-	for _, kind := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence} {
+	for _, kind := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence, Correction} {
 		ready, err := q.Ready(ctx, kind, now)
 		if err != nil {
 			return "", err

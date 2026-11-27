@@ -117,7 +117,7 @@ func runMetricSamples(t *testing.T, samples []metricSample) (*integrationTestApp
 		var batch []metricEntry
 		for _, s := range samples[i:end] {
 			e := metricScannedEntry(t, app, s)
-			target := metricsModelTarget{SampleID: s.ID, ReleaseID: s.Expect.Release, GroupID: s.Expect.Group, GroupMatch: s.Expect.GroupMatch, Suggestions: s.Expect.Suggestions, Fields: s.Expect.Fields}
+			target := metricsModelTarget{SampleID: s.ID, ReleaseID: s.Expect.Release, GroupID: s.Expect.Group, GroupMatch: s.Expect.GroupMatch, Suggestions: s.Expect.Suggestions, Fields: s.Expect.Fields, CorrectionShape: s.Shape}
 			if len(s.Expect.Recordings) == 1 {
 				target.RecordingID = s.Expect.Recordings[0]
 			}
@@ -287,13 +287,13 @@ func metricDrainResult(t *testing.T, app *integrationTestApplication, admin *int
 		var idleSince time.Time
 		for {
 			getJSON(t, app, admin, curationBase+"/progress", &p)
-			if p.Model.State == "idle" && p.Model.Items.InProgress == 0 {
+			if p.Model.State == "idle" && p.Model.Items.InProgress == 0 && p.Correction.InProgress == 0 {
 				// 巡检可能唤醒程序识别，等识别结果的艺人项要到下一轮才可领取。
 				if idleSince.IsZero() {
 					idleSince = time.Now()
 				}
 				// 待领取项依赖下一次程序投影时，推进合成时钟；十二轮上限仍会报告真正的滞留。
-				if p.Model.Items.WaitingModel == 0 || p.Queues[0].ID == "release" && p.Queues[0].Ready > 0 || time.Since(idleSince) >= time.Second {
+				if p.Model.Items.WaitingModel == 0 && p.Correction.Waiting == 0 || p.Queues[0].ID == "release" && p.Queues[0].Ready > 0 || time.Since(idleSince) >= time.Second {
 					break
 				}
 			} else {
@@ -313,7 +313,7 @@ func metricDrainResult(t *testing.T, app *integrationTestApplication, admin *int
 				recognitionSettled = true
 			}
 		}
-		if programDrained && p.LastPassFinishedAt != nil && p.LastPassFinishedAt.Equal(tick) &&
+		if programDrained && p.Correction.Waiting == 0 && p.Correction.InProgress == 0 && p.LastPassFinishedAt != nil && p.LastPassFinishedAt.Equal(tick) &&
 			recognitionSettled && metricCheckpoint(t, app) == before {
 			if p.Model.Items.WaitingModel == 0 || allowRetry && p.Model.Items.WaitingModel == int64(len(metricSourceRetries(t, app, tick))) {
 				return ""

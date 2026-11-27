@@ -137,8 +137,8 @@ type outcome struct {
 	keepSourceResult bool
 	provider         string
 
-	trackRequests                                                      []curation.TrackRequest
-	localRequests                                                      localCreditRequests
+	trackRequests []curation.TrackRequest
+
 	checkedAt                                                          time.Time
 	status, group, trackFields, artistLinks, matchReason, releaseMerge string
 	match                                                              MatchResult
@@ -400,11 +400,6 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 	if state.Subject == "release" {
 		releaseDigests{postDigest, postIdentity, GapDigest(fresh), fresh.FileDigest}.record(&state)
 		state.Result = releaseResult(out)
-		if out.status == "matched" {
-			if err := out.localRequests.project(ctx, tx, e.ID); err != nil {
-				return err
-			}
-		}
 		if err := curation.SaveArtistCreditProposals(ctx, tx, e.ID, postIdentity, out.proposals); err != nil {
 			return err
 		}
@@ -522,8 +517,28 @@ func afterMatchFields(before, after catalog.CurationEvidence, fields map[string]
 	if auto == nil {
 		auto = make(map[string]bool)
 	}
+	before.PathCorrections = maps.Clone(before.PathCorrections)
+	before.FieldSources = maps.Clone(before.FieldSources)
+	before.Authenticity = maps.Clone(before.Authenticity)
 	for field, intent := range fields {
 		if after.Automatic[field] {
+			if before.PathCorrections[field] && !after.PathCorrections[field] && !after.Corrected[field] {
+				delete(before.PathCorrections, field)
+				if field == "barcode" || field == "catalog_number" {
+					if field == "barcode" {
+						before.Barcode = after.Barcode
+					} else {
+						before.CatalogNumber, before.RawCatalogNumber, before.CatalogNumberIsMCN = after.CatalogNumber, after.RawCatalogNumber, after.CatalogNumberIsMCN
+					}
+					before.Barcodes, before.BarcodeAuthenticity = after.Barcodes, after.BarcodeAuthenticity
+					if src, ok := after.FieldSources[field]; ok {
+						before.FieldSources[field] = src
+					} else {
+						delete(before.FieldSources, field)
+					}
+					before.Authenticity[field] = after.Authenticity[field]
+				}
+			}
 			auto[field] = true
 			// 外部字段取代同一字段的本地辅助值后，该本地值从识别输入中消失。
 			if field == "title" && after.LocalTitle == "" && intent.Value == after.AutomaticTitle {

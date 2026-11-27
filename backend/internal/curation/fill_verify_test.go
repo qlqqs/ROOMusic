@@ -26,7 +26,7 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 		source                     FillCitation
 		reason                     string
 	}{
-		{"标签原文", "release", "album", "星の海", FillCitation{File: "track", Tag: "ALBUM", Quote: "  星の海（初回盤） FLAC  "}, ""},
+		{"标签原文保留版本括注和尾词", "release", "album", "星の海（初回盤） FLAC", FillCitation{File: "track", Tag: "ALBUM", Quote: "  星の海（初回盤） FLAC  "}, ""},
 		{"引文在第二个标签值", "release", "album", "另一张专辑", FillCitation{File: "track", Tag: "ALBUM", Quote: "另一张专辑"}, ""},
 		{"目录原文", "release", "album", "星の海", FillCitation{File: "track", Segment: &dir, Quote: "星の海"}, ""},
 		{"文件名去位置与扩展名", "track", "title", "星の海", FillCitation{File: "track", Segment: &file, Quote: "01 星の海.flac"}, ""},
@@ -44,9 +44,9 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 		{"保留全角原文", "track", "title", "Ａ面とＢ面", FillCitation{File: "track", Tag: "TITLE", Quote: "Ａ面とＢ面"}, ""},
 		{"引文不能折叠宽度", "track", "title", "A面とB面", FillCitation{File: "track", Tag: "TITLE", Quote: "A面とB面"}, "quote_not_found"},
 		{"建议不能折叠宽度", "track", "title", "A面とB面", FillCitation{File: "track", Tag: "TITLE", Quote: "Ａ面とＢ面"}, "unsupported_transformation"},
-		{"空白半角横线", "release", "album", "星の海", FillCitation{File: "track", Tag: "COMMENT", Quote: "星の海 - 测试组"}, ""},
-		{"空白短横线", "release", "album", "星の海", FillCitation{File: "track", Tag: "COMMENT", Quote: "星の海 – 测试组"}, ""},
-		{"空白长横线", "track", "title", "星の海", FillCitation{File: "track", Tag: "COMMENT", Quote: "星の海 — 测试组"}, ""},
+		{"空白半角横线", "release", "album", "星の海", FillCitation{File: "track", Tag: "COMMENT", Quote: "星の海 - 测试组"}, "unsupported_transformation"},
+		{"空白短横线", "release", "album", "星の海", FillCitation{File: "track", Tag: "COMMENT", Quote: "星の海 – 测试组"}, "unsupported_transformation"},
+		{"空白长横线", "track", "title", "星の海", FillCitation{File: "track", Tag: "COMMENT", Quote: "星の海 — 测试组"}, "unsupported_transformation"},
 		{"无空白横线", "release", "album", "星の海", FillCitation{File: "track", Tag: "COMMENT", Quote: "星の海-测试组"}, "unsupported_transformation"},
 		{"保留标题标点", "track", "title", "Love / Hate & Hope, Again", FillCitation{File: "track", Tag: "COMMENT", Quote: "Love / Hate & Hope, Again"}, ""},
 		{"标题不按署名标点切分", "track", "title", "Love", FillCitation{File: "track", Tag: "COMMENT", Quote: "Love"}, "unsupported_transformation"},
@@ -128,7 +128,7 @@ func TestCheckFillFieldsRealTagsAndSharedFragments(t *testing.T) {
 		fields []FillField
 		want   []string
 	}{
-		{"删除真实标签的括注与空白", []FillField{{"release", "album", "真专辑", tag("a", "ALBUM", " 真专辑（加曲） ")}}, []string{""}},
+		{"真实标签去掉空白并保留加曲括注", []FillField{{"release", "album", "真专辑（加曲）", tag("a", "ALBUM", " 真专辑（加曲） ")}}, []string{""}},
 		{"不能用其他文件的字面值替换真实专辑", []FillField{{"release", "album", "同名片段", tag("b", "ALBUM", "同名片段")}}, []string{"real_tag_replacement"}},
 		{"不能重排真实标签", []FillField{{"release", "album", "真艺人", tag("a", "ARTIST", "真艺人")}}, []string{"real_tag_replacement"}},
 		{"不能对调真实专辑和艺人", []FillField{
@@ -194,30 +194,30 @@ func assertFillReasons(t *testing.T, checks []FillCheck, want []string) {
 	}
 }
 
-func TestCheckFillFieldsCredits(t *testing.T) {
-	for _, tc := range []struct{ source, value, reason string }{
-		{"青空&白云", "白云", ""},
-		{"青空＆白云", "白云", ""},
-		{"青空,白云", "白云", ""},
-		{"青空，白云", "白云", ""},
-		{"青空 feat. 白云", "白云", ""},
-		{"青空 / 白云", "白云", ""},
-		{"青空；白云", "白云", ""},
-		{"青空×白云", "白云", ""},
-		{"青空 — 白云", "白云", ""},
-		{"キャラ (CV: 声優名)", "声優名", ""},
-		{"キャラ（cV： 声優名＆歌手）", "歌手", ""},
-		{"FEAT. 青空", "青空", ""},
-		{"ft. 青空", "青空", ""},
-		{"Featuring 青空", "青空", ""},
-		{"WITH 青空", "青空", ""},
-		{"Vo. 青空", "青空", ""},
-		{"Vo．青空", "青空", ""},
-		{"Vocal: 青空", "青空", ""},
-		{"Withers", "Withers", ""},
-		{"Withers", "ers", "unsupported_transformation"},
-		{"青空 & 白云", "青空和白云", "unsupported_transformation"},
-		{"青空 & 白云", "白雲", "unsupported_transformation"},
+func TestCheckFillFieldsRejectsRoleCredits(t *testing.T) {
+	for _, tc := range []struct{ source, value string }{
+		{"青空&白云", "白云"},
+		{"青空＆白云", "白云"},
+		{"青空,白云", "白云"},
+		{"青空，白云", "白云"},
+		{"青空 feat. 白云", "白云"},
+		{"青空 / 白云", "白云"},
+		{"青空；白云", "白云"},
+		{"青空×白云", "白云"},
+		{"青空 — 白云", "白云"},
+		{"キャラ (CV: 声優名)", "声優名"},
+		{"キャラ（cV： 声優名＆歌手）", "歌手"},
+		{"FEAT. 青空", "青空"},
+		{"ft. 青空", "青空"},
+		{"Featuring 青空", "青空"},
+		{"WITH 青空", "青空"},
+		{"Vo. 青空", "青空"},
+		{"Vo．青空", "青空"},
+		{"Vocal: 青空", "青空"},
+		{"Withers", "Withers"},
+		{"Withers", "ers"},
+		{"青空 & 白云", "青空和白云"},
+		{"青空 & 白云", "白雲"},
 	} {
 		t.Run(tc.source+"/"+tc.value, func(t *testing.T) {
 			item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
@@ -228,12 +228,12 @@ func TestCheckFillFieldsCredits(t *testing.T) {
 				Target: "track", Field: "composer", Value: tc.value,
 				Source: FillCitation{File: "track", Tag: "CREDIT", Quote: tc.source},
 			}})
-			assertFillReasons(t, got, []string{tc.reason})
+			assertFillReasons(t, got, []string{"invalid_target_or_field"})
 		})
 	}
 }
 
-func TestCheckFillFieldsPositions(t *testing.T) {
+func TestCheckFillFieldsRejectsPositions(t *testing.T) {
 	carrier, folder, file := 0, 1, 2
 	item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
 		ID: "track", Path: "CD2/Disc 2/1-01 标题 2024 0.flac",
@@ -244,81 +244,153 @@ func TestCheckFillFieldsPositions(t *testing.T) {
 	for _, tc := range []struct {
 		field, value, quote, tag string
 		segment                  *int
-		reason                   string
 	}{
-		{"track_number", "1", "01", "", &file, ""},
-		{"track_number", "001", "1-01 标题", "", &file, ""},
-		{"disc_number", "2", "CD2", "", &carrier, ""},
-		{"disc_number", "02", "Disc 2", "", &folder, ""},
-		{"track_number", "1", "1 标题", "", &file, "unsupported_transformation"},
-		{"track_number", "24", "024", "", &file, "unsupported_transformation"},
-		{"track_number", "24", "2024", "", &file, "unsupported_transformation"},
-		{"track_number", "0", "0.flac", "", &file, "invalid_position"},
-		{"track_number", "１", "01", "", &file, "invalid_position"},
-		{"track_number", "1", "01", "", &folder, "quote_not_found"},
-		{"track_number", "1", "01", "TRACKNUMBER", nil, "position_requires_path"},
-		{"track_number", "2", "Disc 2", "", &folder, "real_tag_replacement"},
+		{"track_number", "1", "01", "", &file},
+		{"track_number", "001", "1-01 标题", "", &file},
+		{"disc_number", "2", "CD2", "", &carrier},
+		{"disc_number", "02", "Disc 2", "", &folder},
+		{"track_number", "1", "1 标题", "", &file},
+		{"track_number", "24", "024", "", &file},
+		{"track_number", "24", "2024", "", &file},
+		{"track_number", "0", "0.flac", "", &file},
+		{"track_number", "１", "01", "", &file},
+		{"track_number", "1", "01", "", &folder},
+		{"track_number", "1", "01", "TRACKNUMBER", nil},
+		{"track_number", "2", "Disc 2", "", &folder},
 	} {
 		t.Run(tc.field+"/"+tc.quote+"→"+tc.value, func(t *testing.T) {
 			got := CheckFillFields(item, []FillField{{
 				Target: "track", Field: tc.field, Value: tc.value,
 				Source: FillCitation{File: "track", Segment: tc.segment, Quote: tc.quote, Tag: tc.tag},
 			}})
-			assertFillReasons(t, got, []string{tc.reason})
+			assertFillReasons(t, got, []string{"invalid_target_or_field"})
 			if got[0].Different {
 				t.Fatalf("相同位置或被拒建议被记为差异 %+v", got[0])
 			}
 		})
 	}
-	t.Run("数值不同才计扫描差异", func(t *testing.T) {
+	t.Run("数字与扫描不同也拒绝", func(t *testing.T) {
 		item.Releases[0].Files[0].Scan["track_number"] = "02"
 		got := CheckFillFields(item, []FillField{{
 			Target: "track", Field: "track_number", Value: "1",
 			Source: FillCitation{File: "track", Segment: &file, Quote: "01"},
 		}})
-		assertFillReasons(t, got, []string{""})
-		if !got[0].Different {
-			t.Errorf("建议 1 与扫描 02 应记为差异 %+v", got)
+		assertFillReasons(t, got, []string{"invalid_target_or_field"})
+		if got[0].Different {
+			t.Errorf("被拒的位置不能记为差异 %+v", got)
 		}
 	})
 
 }
 
 func TestCheckFillFieldsCreditScanSets(t *testing.T) {
-	item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{
-		{ID: "a", Tags: map[string][]string{"ARTIST": {"青空＆白云 feat. 星"}}, Scan: map[string]string{"artist": "青空 / 白云"}},
-		{ID: "b", Tags: map[string][]string{"ARTIST": {"山"}}},
-	}}}}
 	for _, tc := range []struct {
-		name      string
-		values    []string
-		different bool
+		name, raw                    string
+		values, scan, reasons, joins []string
+		different                    bool
 	}{
-		{"顺序一致", []string{"青空", "白云"}, false},
-		{"顺序颠倒", []string{"白云", "青空"}, false},
-		{"重复值去重", []string{"青空", "白云", "青空"}, false},
-		{"遗漏值", []string{"青空"}, true},
-		{"添加通过值", []string{"青空", "白云", "星"}, true},
-		{"添加被拒值", []string{"青空", "白云", "雨"}, false},
+		{"与扫描署名一致", "青空＆白云 feat. 星", []string{"青空", "白云", "星"}, []string{"青空", "白云", "星"}, []string{"", "", ""}, []string{"＆", " feat. "}, false},
+		{"保留重复人名且依原序", "青空、白云 & 青空", []string{"青空", "白云", "青空"}, []string{"青空、白云 & 青空"}, []string{"", "", ""}, []string{"、", " & "}, true},
+		{"扫描已存多人时允许按斜线拆分", "青空 / 白云", []string{"青空", "白云"}, []string{"青空", "白云"}, []string{"", ""}, []string{" / "}, false},
+		{"顺序颠倒", "青空＆白云", []string{"白云", "青空"}, nil, []string{"invalid_split", "invalid_split"}, nil, false},
+		{"原文没有重复人名", "青空＆白云", []string{"青空", "白云", "青空"}, nil, []string{"invalid_split", "invalid_split", "invalid_split"}, nil, false},
+		{"多人拆分遗漏最后一位", "青空＆白云 feat. 星", []string{"青空", "白云"}, nil, []string{"invalid_split", "invalid_split"}, nil, false},
+		{"一行引文无出处", "青空＆白云", []string{"青空", "雨"}, nil, []string{"invalid_split", "quote_not_found"}, nil, false},
+		{"扫描署名中的斜线属于同一个艺人", "22/7", []string{"22/7"}, []string{"22/7"}, []string{""}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			file := FillFile{ID: "a", Tags: map[string][]string{"ARTIST": {tc.raw}}, Artists: tc.scan}
+			item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{
+				file, {ID: "b", Tags: map[string][]string{"ARTIST": {"山"}}},
+			}}}}
 			fields := []FillField{{Target: "b", Field: "artist", Value: "山", Source: FillCitation{File: "b", Tag: "ARTIST", Quote: "山"}}}
+			var splitIndices []int
 			for _, value := range tc.values {
+				splitIndices = append(splitIndices, len(fields))
 				fields = append(fields, FillField{Target: "a", Field: "artist", Value: value, Source: FillCitation{File: "a", Tag: "ARTIST", Quote: value}})
 			}
 			got := CheckFillFields(item, fields)
-			if len(got) != len(fields) || !got[0].Accepted || !got[0].Different {
-				t.Fatalf("独立目标的扫描差异错误 %+v", got)
+			assertFillReasons(t, got, append([]string{""}, tc.reasons...))
+			if !got[0].Different {
+				t.Fatal("独立目标应保留差异")
 			}
 			for _, check := range got[1:] {
-				if check.Value == "雨" {
-					if check.Accepted || check.Reason != "quote_not_found" || check.Different {
-						t.Errorf("被拒值参与差异比较 %+v", check)
-					}
-				} else if !check.Accepted || check.Different != tc.different {
+				if check.Different != tc.different {
 					t.Errorf("署名差异 %+v，期望 %v", check, tc.different)
 				}
 			}
+			if tc.joins != nil {
+				split, ok := fillArtistSplit(file, got, splitIndices)
+				if !ok || !slices.Equal(split.Parts, tc.values) || !slices.Equal(split.Joins, tc.joins) {
+					t.Fatalf("署名拆分 %+v，期望姓名 %q 和连接符 %q", split, tc.values, tc.joins)
+				}
+			}
 		})
+	}
+}
+
+func TestCheckFillFieldsTrialEvidence(t *testing.T) {
+	dir, cue := 0, 1
+	item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
+		ID: "track", Path: "夜航 {NetEase, WEB} {Hong Kong Release}/01 曲.flac", Cue: "夜航/KICM-3038.cue",
+		Tags:     map[string][]string{"ARTIST": {"周杰伦 (Jay Chou)", "キャラ (CV: 声優)"}, "COMMENT": {"夜航 - Single", "星舟 (Deluxe Edition)"}},
+		Readings: map[string]map[string]string{"gbk": {"title": "星舟 [FLAC]"}},
+	}}}}}
+	for _, tc := range []struct {
+		name, target, field, value string
+		citation                   FillCitation
+		reason                     string
+	}{
+		{"花括号逗号分隔介质", "release", "medium", "WEB", FillCitation{Segment: &dir, Quote: "{NetEase, WEB}"}, ""},
+		{"花括号地区去 Release", "release", "region", "Hong Kong", FillCitation{Segment: &dir, Quote: "Hong Kong Release"}, ""},
+		{"CUE 文件名目录号", "release", "catalog_number", "KICM-3038", FillCitation{CueSegment: &cue, Quote: "KICM-3038.cue"}, ""},
+		{"凭记忆的目录号", "release", "catalog_number", "KICM-3039", FillCitation{CueSegment: &cue, Quote: "KICM-3039"}, "quote_not_found"},
+		{"保留 Single 后缀", "release", "album", "夜航 - Single", FillCitation{Tag: "COMMENT", Quote: "夜航 - Single"}, ""},
+		{"Single 另填类型", "release", "album_type", "Single", FillCitation{Tag: "COMMENT", Quote: "夜航 - Single"}, ""},
+		{"禁止删 Single", "release", "album", "夜航", FillCitation{Tag: "COMMENT", Quote: "夜航 - Single"}, "unsupported_transformation"},
+		{"保留 Deluxe Edition 后缀", "release", "album", "星舟 (Deluxe Edition)", FillCitation{Tag: "COMMENT", Quote: "星舟 (Deluxe Edition)"}, ""},
+		{"Deluxe Edition 另填版本", "release", "edition", "Deluxe Edition", FillCitation{Tag: "COMMENT", Quote: "星舟 (Deluxe Edition)"}, ""},
+		{"禁止删 Deluxe Edition", "release", "album", "星舟", FillCitation{Tag: "COMMENT", Quote: "星舟 (Deluxe Edition)"}, "unsupported_transformation"},
+		{"艺人去同人别名", "track", "artist", "周杰伦", FillCitation{Tag: "ARTIST", Quote: "周杰伦 (Jay Chou)"}, ""},
+		{"同人别名单列", "track", "alias", "Jay Chou", FillCitation{Tag: "ARTIST", Quote: "周杰伦 (Jay Chou)"}, ""},
+		{"CV 角色括注不能当别名", "track", "alias", "声優", FillCitation{Tag: "ARTIST", Quote: "キャラ (CV: 声優)"}, "unsupported_transformation"},
+		{"旧编码读法保留原文", "track", "title", "星舟 [FLAC]", FillCitation{Tag: "title", Encoding: "gbk", Quote: "星舟 [FLAC]"}, ""},
+		{"旧编码读法删除噪声", "track", "title", "星舟", FillCitation{Tag: "title", Encoding: "gbk", Quote: "星舟 [FLAC]"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.citation.File = "track"
+			assertFillReasons(t, CheckFillFields(item, []FillField{{Target: tc.target, Field: tc.field, Value: tc.value, Source: tc.citation}}), []string{tc.reason})
+		})
+	}
+}
+
+func TestCheckFillFieldsTitlePreservesVersionAndCredit(t *testing.T) {
+	for _, note := range []string{"(Live)", "(Instrumental)", "(Remastered 2011)", "(feat. X)"} {
+		t.Run(note, func(t *testing.T) {
+			title := "夜航 " + note
+			filename := "2-04 " + title + " [FLAC, 24bit].flac"
+			segment := 1
+			item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{ID: "track", Path: "合成专辑/" + filename}}}}}
+			field := FillField{Target: "track", Field: "title", Value: title, Source: FillCitation{File: "track", Segment: &segment, Quote: filename}}
+			assertFillReasons(t, CheckFillFields(item, []FillField{field}), []string{""})
+			field.Value = "夜航"
+			assertFillReasons(t, CheckFillFields(item, []FillField{field}), []string{"unsupported_transformation"})
+		})
+	}
+}
+
+func TestCheckFillFieldsRejectsSplittingStoredArtist22Slash7(t *testing.T) {
+	item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
+		ID: "track", Artists: []string{"22/7"}, Tags: map[string][]string{"ARTIST": {"22/7"}},
+		Real: map[string][]string{"artist": {"22/7"}},
+	}}}}}
+	checks := CheckFillFields(item, []FillField{
+		{Target: "track", Field: "artist", Value: "22", Source: FillCitation{File: "track", Tag: "ARTIST", Quote: "22"}},
+		{Target: "track", Field: "artist", Value: "7", Source: FillCitation{File: "track", Tag: "ARTIST", Quote: "7"}},
+	})
+	for _, check := range checks {
+		if check.Accepted {
+			t.Errorf("扫描层只存了一个真实艺人 22/7，不应接受拆名 %+v", check)
+		}
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -139,7 +138,7 @@ func assistSong(file, title, position string) metricLocalTrack {
 	return metricLocalTrack{File: file, Title: title, Seconds: 100, Tags: tags}
 }
 
-func TestPostgreSQLLocalAssistSevenReasons(t *testing.T) {
+func TestPostgreSQLLocalAssistStructuralReasons(t *testing.T) {
 	fixed := fixedSamples(t, "filename-only,legacy-many,legacy-one,amp-comma,mixed-a,mixed-b,mixed-contiguous,named-bonus,unknown-disc-a,unknown-disc-b,missing-position,embedded-artist")
 	var samples []metricSample
 	for _, sample := range fixed {
@@ -193,8 +192,7 @@ func TestPostgreSQLLocalAssistSevenReasons(t *testing.T) {
 			})
 			projectAssist(t, app, releases...)
 			reasons := map[string]bool{}
-			wantReasons := []string{"filename_only", "legacy_encoding", "artist_split", "mixed_directory",
-				"unknown_disc_directory", "missing_position", "missing_disc", "compound_title"}
+			wantReasons := []string{"mixed_directory", "unknown_disc_directory", "missing_position", "missing_disc"}
 			metricReadRows(t, app, `SELECT evidence FROM curation_pending_items WHERE kind='local_cleanup' AND status='waiting_model'`, func(rows *sql.Rows) {
 				var raw []byte
 				requireCurationOK(t, rows.Scan(&raw))
@@ -207,6 +205,11 @@ func TestPostgreSQLLocalAssistSevenReasons(t *testing.T) {
 			for _, reason := range wantReasons {
 				if !reasons[reason] {
 					t.Errorf("缺少入口 %s，实际 %v", reason, reasons)
+				}
+			}
+			for reason := range reasons {
+				if !slices.Contains(wantReasons, reason) {
+					t.Errorf("本地辅助仍提供文字理由 %s", reason)
 				}
 			}
 			for _, sample := range samples {
@@ -387,457 +390,34 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLLocalAssistCreditParts(t *testing.T) {
-	const raw = "林舟  & 周雁"
-	s := assistAlbum("credits", "Credits", "Letter", raw, assistSong("01.flac", "Letter One", "1"))
-	s.Local.Tags = map[string]string{"ALBUMARTIST": raw}
-	app, admin := assistScanFixture(t, s)
-	release := assistReleaseAt(t, app, "Credits/01.flac")
-	var before catalog.ReleaseDetail
-	getJSON(t, app, &admin, "/api/v1/releases/"+release, &before)
-	if before.AlbumArtist == nil {
-		t.Fatal("扫描应提供专辑显示署名")
-	}
+func TestPostgreSQLLocalAssistDoesNotBlockRecognition(t *testing.T) {
+	clock := newProgramClock()
+	f := newSchedulerFixture(t, WithCurationProgram(true, clock.options()))
+	clock.wait(t)
+	f.configure(t, &f.admin)
+	app := f.application
+	mustExec(t, app, `UPDATE tracks SET source_status='missing'`)
+	sample := assistAlbum("structural-lookup", "合成识别目录", "合成正式专辑", "合成正式艺人",
+		assistSong("01.flac", "合成曲一", ""), assistSong("02.flac", "合成曲二", "2"))
+	sample.Local.Tags = map[string]string{"MUSICBRAINZ_ALBUMID": f.remote.ID, "DISCTOTAL": "2"}
+	sample.Local.Tracks[0].Seconds, sample.Local.Tracks[1].Seconds = 12, 16
+	writeMetricSample(t, app.allowedRoot, sample)
+	scanAndConfirmCuration(t, app, &f.admin)
+	release := assistReleaseAt(t, app, "合成识别目录/01.flac")
 	projectAssist(t, app, release)
 	item := assistItem(t, app, release)
-	e := loadAssistEvidence(t, item.Evidence)
-	b3Enable(t, app, admin)
-	writer, ctx, _ := assistClaim(t, app, &admin, item)
-	var splits []curation.LocalSplit
-	for _, credit := range e.Releases[0].Credits {
-		if credit.Raw != raw {
-			t.Fatalf("原署名字符有变化，实际 %q", credit.Raw)
-		}
-		splits = append(splits, curation.LocalSplit{
-			Target: credit.Target, Role: credit.Role, Ref: credit.Ref, Parts: []string{"林舟", "周雁"}, Joins: []string{"  & "},
-		})
+	f.enable(t)
+	request := f.next(t, false)
+	clock.advance(t, time.Minute)
+	if len(request.Tools) != 1 || request.Tools[0].Function.Name != "submit_local_cleanup" {
+		t.Fatalf("应先领取结构辅助项：%s", request.wire)
 	}
-	if len(splits) != 2 {
-		t.Fatalf("应给发行和曲目各一个可拆原署名，实际 %+v", splits)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM steward_conversations WHERE id=(SELECT conversation_id FROM curation_pending_items WHERE id=$1)`, item.ID)
+	if got := b3WorkState(t, app, "release", release); got.Status != "matched" {
+		t.Fatalf("本地辅助未回包，发行应按编号完成识别，状态 %s，证据 %s", got.Status, got.Result)
 	}
-	requireCurationOK(t, writer.SubmitLocal(ctx, curation.LocalInput{ItemID: item.ID, Decision: "apply", Splits: splits}))
-	b3RequireCount(t, app, 2, `SELECT count(*) FROM local_credit_parts WHERE raw=$1 AND parts='["林舟","周雁"]' AND joins='["  & "]'`, raw)
-	check := func() {
-		t.Helper()
-		var detail catalog.ReleaseDetail
-		getJSON(t, app, &admin, "/api/v1/releases/"+release, &detail)
-		if detail.AlbumArtist == nil || *detail.AlbumArtist != *before.AlbumArtist {
-			t.Errorf("显示署名应逐字保留扫描值 %q，实际 %+v", *before.AlbumArtist, detail.ReleaseSummary)
-		}
-		album, err := catalog.EffectiveAutoArtistCredits(t.Context(), app.database, release, "")
-		requireCurationOK(t, err)
-		track, err := catalog.EffectiveAutoArtistCredits(t.Context(), app.database, release, e.Releases[0].Tracks[0].ID)
-		requireCurationOK(t, err)
-		names := func(rows []catalog.CurationArtistCredit) []string {
-			var out []string
-			for _, row := range rows {
-				out = append(out, row.Name)
-			}
-			return out
-		}
-		for role, got := range map[string][]string{"发行": names(album), "曲目": names(track)} {
-			if !slices.Equal(got, []string{"林舟", "周雁"}) {
-				t.Errorf("%s 的有效艺人应按分段原序，实际 %v", role, got)
-			}
-		}
-	}
-	check()
-	runScan(t, app, &admin)
-	check()
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='artist'`)
-	for _, query := range []string{
-		`SELECT operation_id FROM release_auto_values WHERE release_id=$1 AND field='album_artist'`,
-		`SELECT v.operation_id FROM track_auto_values v JOIN tracks t ON t.id=v.track_id JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1 AND v.field='artist'`,
-	} {
-		id := programString(t, app, query, release)
-		resp := app.request(t, http.MethodPost, revertPath(id), nil, &admin, map[string]string{"Idempotency-Key": uuid.New()})
-		if resp.Code != http.StatusOK {
-			t.Fatalf("撤销拆署名 HTTP %d %s", resp.Code, resp.Body)
-		}
-	}
-	projectAssist(t, app, release)
-	runScan(t, app, &admin)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE kind='local_cleanup' AND status<>'resolved'`)
-	got, err := catalog.EffectiveAutoArtistCredits(t.Context(), app.database, release, "")
-	requireCurationOK(t, err)
-	if len(got) != 0 {
-		t.Errorf("撤销并重投影后恢复了已撤的自动署名：%+v", got)
-	}
-}
-
-func TestPostgreSQLLocalAssistBeforeMatch(t *testing.T) {
-	t.Run("目录补齐后才查指定版", func(t *testing.T) {
-		const title, artist = "Lantern Letters", "Harbor Choir"
-		const dir = "06 - Harbor Choir - Lantern Letters"
-		const file = "01 - Quiet Tide.flac"
-		album := assistAlbum("folder", dir, "", "", assistSong(file, "", ""))
-		artistID, externalID, groupID := uuid.New(), uuid.New(), uuid.New()
-		album.External.Artists = []metricArtist{{ID: artistID, Name: artist}}
-		album.External.Releases = []metricRelease{{ID: externalID, Group: groupID, GroupTitle: title,
-			Title: title, Artist: artistID, Date: "2020-01-01",
-			Tracks: []metricRecording{{ID: uuid.New(), TrackID: uuid.New(), Title: "Quiet Tide", Artist: artistID, Length: 100000}}}}
-		other := assistAlbum("other", "Other", "Other Finished Album", "Other Quartet", assistSong("01.flac", "Opening", "1"))
-		clock, endpoint := newProgramClock(), newMetricsModel(t)
-		app, mock, upstream := newCurationMockApplication(t, writeMetricCatalog(t, []metricSample{album}), clock, patrolModelOptions(clock))
-		admin := app.createUser(t, "admin")
-		fixedConfigure(t, app, &admin, upstream, false, false)
-		writeMetricSample(t, app.allowedRoot, album)
-		writeMetricSample(t, app.allowedRoot, other)
-		scanAndConfirmCuration(t, app, &admin)
-		release := assistReleaseAt(t, app, dir+"/"+file)
-		otherRelease := assistReleaseAt(t, app, "Other/01.flac")
-		projectAssist(t, app, release, otherRelease)
-		ready, answer := make(chan struct{}), make(chan struct{})
-		defer closeUnlessClosed(answer)
-		endpoint.localReply = func(item metricsPending) curation.LocalInput {
-			select {
-			case <-ready:
-			default:
-				close(ready)
-			}
-			select {
-			case <-answer:
-			case <-t.Context().Done():
-			}
-			return metricLocalAnswer(item, title, artist)
-		}
-		endpoint.configure(t, app, &admin, map[string]metricsModelTarget{
-			release:      {SampleID: album.ID, ReleaseID: externalID, GroupID: groupID, SearchTitle: title},
-			otherRelease: {SampleID: other.ID},
-		}, upstream)
-		b3Enable(t, app, admin)
-		clock.advance(t, time.Minute)
-		select {
-		case <-ready:
-		case <-time.After(5 * time.Second):
-			t.Fatal("本地模型没有收到无标签目录")
-		}
-		b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind IN ('release_match','recording_match')`, release)
-		queries := metricQueriesSince(t, mock, time.Time{})
-		if slices.ContainsFunc(queries, func(q metricSourceQuery) bool { return strings.Contains(q.value, title) }) {
-			t.Errorf("模型尚未提交，本发行已查询 MusicBrainz：%v", queries)
-		}
-		if !slices.ContainsFunc(queries, func(q metricSourceQuery) bool { return strings.Contains(q.value, "Other Finished Album") }) {
-			t.Errorf("等待本地模型时其他发行也被挡住：%v", queries)
-		}
-		close(answer)
-		schedulerWait(t, "本地项目提交并结算", func() bool {
-			return countRows(t, app, `SELECT count(*) FROM curation_pending_items WHERE kind='local_cleanup' AND target_id=$1 AND resolution='local_cleanup'`, release) == 1
-		})
-		var settled time.Time
-		requireCurationOK(t, app.database.QueryRow(`SELECT resolved_at FROM curation_pending_items WHERE target_id=$1 AND kind='local_cleanup' AND resolution='local_cleanup'`, release).Scan(&settled))
-		localOwner := programString(t, app, `SELECT operation_id FROM release_auto_values
-			WHERE release_id=$1 AND field='title' AND writer_level=1 AND text_value=$2`, release, title)
-		clock.advance(t, time.Minute)
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='release' AND object_id=$1 AND external_id=$2`, release, externalID)
-		queries = metricQueriesSince(t, mock, settled)
-		if !slices.ContainsFunc(queries, func(q metricSourceQuery) bool {
-			return strings.Contains(q.value, title) && strings.Contains(q.value, artist)
-		}) {
-			t.Errorf("结算后应按两个补全的名字查询，实际 %v", queries)
-		}
-		externalOwner := programString(t, app, `SELECT operation_id FROM release_auto_values
-			WHERE release_id=$1 AND field='title' AND writer_level=4 AND text_value=$2`, release, title)
-		if externalOwner == localOwner {
-			t.Fatalf("同值的具体版识别必须接管标题，实际仍由 %s 持有", localOwner)
-		}
-		resp := app.request(t, http.MethodPost, revertPath(externalOwner), nil, &admin, map[string]string{"Idempotency-Key": uuid.New()})
-		if resp.Code != http.StatusOK {
-			t.Fatalf("撤销识别字段 HTTP %d %s", resp.Code, resp.Body)
-		}
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_auto_values
-			WHERE release_id=$1 AND field='title' AND writer_level=1 AND operation_id=$2 AND text_value=$3`, release, localOwner, title)
-	})
-	t.Run("A2.5 已匹配发行只补本地署名", func(t *testing.T) {
-		const raw = "林舟 + 周雁"
-		a, b, external, group := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-		credits := []metricCredit{{Artist: a, JoinPhrase: " & "}, {Artist: b}}
-		s := assistAlbum("unmatched-credit", "Unmatched Credit", "合成署名发行", raw, assistSong("01.flac", "合成曲", "1"))
-		s.Local.Tags = map[string]string{"ALBUMARTIST": raw, "MUSICBRAINZ_ALBUMID": external}
-		s.External.Artists = []metricArtist{{ID: a, Name: "Lin Zhou"}, {ID: b, Name: "Zhou Yan"}}
-		s.External.Releases = []metricRelease{{ID: external, Group: group, GroupTitle: s.Local.Album,
-			Title: s.Local.Album, Artist: a, Credits: credits,
-			Tracks: []metricRecording{{ID: uuid.New(), TrackID: uuid.New(), Title: "合成曲", Artist: a, Credits: credits, Length: 100000}}}}
-		clock := newProgramClock()
-		app, mock, upstream := newCurationMockApplication(t, writeMetricCatalog(t, []metricSample{s}), clock)
-		admin := app.createUser(t, "admin")
-		fixedConfigure(t, app, &admin, upstream, false, false)
-		writeMetricSample(t, app.allowedRoot, s)
-		scanAndConfirmCuration(t, app, &admin)
-		release := assistReleaseAt(t, app, "Unmatched Credit/01.flac")
-		b3Enable(t, app, admin)
-		clock.advance(t, time.Minute)
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='release' AND object_id=$1 AND external_id=$2`, release, external)
-		item := assistItem(t, app, release)
-		e := loadAssistEvidence(t, item.Evidence)
-		if len(e.Releases) != 1 || len(e.Releases[0].Fields) != 0 ||
-			!slices.Equal(e.Releases[0].Reasons, []string{"artist_split"}) || len(e.Releases[0].Credits) == 0 {
-			t.Fatalf("A2.5 应只投影本地拆署名，实际 %s", item.Evidence)
-		}
-		for _, c := range e.Releases[0].Credits {
-			if !c.Requested || c.Raw != raw || c.Ref == "" {
-				t.Errorf("应引用逐字本地署名，实际 %+v", c)
-			}
-		}
-		before := metricCounters(t, mock)
-		clock.advance(t, time.Minute)
-		if !maps.Equal(before, metricCounters(t, mock)) {
-			t.Errorf("拆分待办影响了已结算的外部匹配，调用由 %v 变为 %v", before, metricCounters(t, mock))
-		}
-	})
-	for _, scenario := range []string{"等待中移除模型", "搁置后放行"} {
-		t.Run(scenario, func(t *testing.T) {
-			s := assistAlbum("waiting", "Waiting", "Holding Quartet - Night Letter", "Holding Quartet", assistSong("01.flac", "Nocturne", "1"))
-			clock, endpoint := newProgramClock(), newMetricsModel(t)
-			app, mock, upstream := newCurationMockApplication(t, writeMetricCatalog(t, nil), clock, patrolModelOptions(clock))
-			admin := app.createUser(t, "admin")
-			fixedConfigure(t, app, &admin, upstream, false, false)
-			writeMetricSample(t, app.allowedRoot, s)
-			scanAndConfirmCuration(t, app, &admin)
-			release := assistReleaseAt(t, app, "Waiting/01.flac")
-			projectAssist(t, app, release)
-			item := assistItem(t, app, release)
-			endpoint.configure(t, app, &admin, map[string]metricsModelTarget{release: {SampleID: s.ID}}, upstream)
-			mustExec(t, app, `INSERT INTO curation_model_usage(day,input_tokens,output_tokens) VALUES($1,1,0)`, clock.options().Now().Format(time.DateOnly))
-			resp := app.request(t, http.MethodPut, curationBase+"/settings",
-				map[string]any{"enabled": true, "daily_token_limit": 1}, &admin, nil)
-			if resp.Code != http.StatusOK {
-				t.Fatalf("设置日额度 HTTP %d %s", resp.Code, resp.Body)
-			}
-			clock.advance(t, time.Minute)
-			if len(metricQueriesSince(t, mock, time.Time{})) != 0 {
-				t.Fatal("额度等待中开始了发行识别")
-			}
-			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='waiting_model' AND conversation_id IS NULL`, item.ID)
-			if scenario == "等待中移除模型" {
-				resp := app.request(t, http.MethodPut, stewardBase+"/settings", map[string]string{"endpoint": "", "model": ""}, &admin, nil)
-				if resp.Code != http.StatusOK {
-					t.Fatalf("移除模型 HTTP %d %s", resp.Code, resp.Body)
-				}
-			} else {
-				// 终止后的排队语义独立于触发终止的条件。
-				mustExec(t, app, `UPDATE curation_pending_items SET status='shelved',model_stop_code='no_result',shelved_reason='模型没给出结果' WHERE id=$1`, item.ID)
-			}
-			clock.advance(t, time.Minute)
-			if !slices.ContainsFunc(metricQueriesSince(t, mock, time.Time{}), func(q metricSourceQuery) bool {
-				return q.service == "musicbrainz" && strings.Contains(q.value, "Night Letter")
-			}) {
-				t.Error("结束模型等待后未放行已有本地名字的合法查询")
-			}
-		})
-	}
-
-}
-
-func TestPostgreSQLLocalAssistDirectoryReleases(t *testing.T) {
-	for _, scenario := range []struct {
-		name, resolution string
-		staggered        bool
-	}{
-		{name: "同时稳定后定不了", resolution: "undetermined"},
-		{name: "同时稳定后采用", resolution: "local_cleanup"},
-		{name: "先后稳定", resolution: "undetermined", staggered: true},
-		{name: "未配置模型"},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			const dir = "Shared Shelf"
-			const title = "Lantern Letters"
-			first := assistAlbum("shelf-a", dir, "Harbor Choir - "+title, "Harbor Choir",
-				assistSong("01-a.flac", "Low Tide", "1"), assistSong("02-a.flac", "North Jetty", "2"))
-			second := assistAlbum("shelf-b", dir, "Evening Signals", "Signal Quartet",
-				assistSong("01-b.flac", "Foghorn", "1"), assistSong("02-b.flac", "Last Ferry", "2"))
-			samples := []metricSample{first, second}
-			for i := range samples {
-				sample := &samples[i]
-				artist := metricArtist{ID: uuid.New(), Name: sample.Local.Artist}
-				remote := metricRelease{ID: uuid.New(), Group: uuid.New(), Title: sample.Local.Album, Artist: artist.ID}
-				for _, track := range sample.Local.Tracks {
-					remote.Tracks = append(remote.Tracks, metricRecording{
-						ID: uuid.New(), TrackID: uuid.New(), Title: track.Title, Artist: artist.ID, Length: track.Seconds * 1000,
-					})
-				}
-				if i == 0 && scenario.resolution == "local_cleanup" {
-					remote.Title = title
-				}
-				remote.GroupTitle = remote.Title
-				sample.External.Artists = []metricArtist{artist}
-				sample.External.Releases = []metricRelease{remote}
-				sample.Local.Tags = map[string]string{"MUSICBRAINZ_ALBUMID": remote.ID}
-			}
-
-			clock, endpoint := newProgramClock(), newMetricsModel(t)
-			app, mock, upstream := newCurationMockApplication(t, writeMetricCatalog(t, samples), clock, patrolModelOptions(clock))
-			admin := app.createUser(t, "admin")
-			fixedConfigure(t, app, &admin, upstream, false, false)
-			for _, sample := range samples {
-				writeMetricSample(t, app.allowedRoot, sample)
-			}
-			runScan(t, app, &admin)
-			releases := []string{
-				assistReleaseAt(t, app, dir+"/01-a.flac"),
-				assistReleaseAt(t, app, dir+"/01-b.flac"),
-			}
-			if releases[0] == releases[1] {
-				t.Fatal("同目录两套重复曲序应扫描为两张发行")
-			}
-			confirm := func(ids []string) {
-				t.Helper()
-				mustExec(t, app, `UPDATE releases SET curation_changed_at=now()-interval '60 seconds' WHERE id=ANY($1::uuid[])`, ids)
-				runScan(t, app, &admin)
-				b3RequireCount(t, app, len(ids), `SELECT count(*) FROM curation_stable_releases WHERE id=ANY($1::uuid[])`, ids)
-			}
-			releaseQueries := func() []cMatchRequest {
-				var queries []cMatchRequest
-				for _, request := range cMatchRequests(t, mock) {
-					if request.Service == "musicbrainz" && (request.Path == "/musicbrainz/ws/2/release" ||
-						strings.HasPrefix(request.Path, "/musicbrainz/ws/2/release/")) {
-						queries = append(queries, request)
-					}
-				}
-				return queries
-			}
-			const localItems = `SELECT count(*) FROM curation_pending_items WHERE kind='local_cleanup'`
-			const directoryItems = localItems + ` AND evidence->'release_ids' ?& $1::text[]`
-			requested, answer := make(chan string, 1), make(chan struct{})
-			defer closeUnlessClosed(answer)
-			if scenario.resolution != "" {
-				endpoint.localReply = func(item metricsPending) curation.LocalInput {
-					select {
-					case requested <- item.ID:
-					default:
-					}
-					select {
-					case <-answer:
-					case <-t.Context().Done():
-					}
-					if scenario.resolution == "local_cleanup" {
-						return curation.LocalInput{Decision: "apply", Texts: []curation.LocalText{
-							{Target: releases[0], Field: "title", Value: title},
-						}}
-					}
-					return curation.LocalInput{Decision: "undetermined", Reason: "本地资料不足以调整两张专辑的归组"}
-				}
-				endpoint.configure(t, app, &admin, map[string]metricsModelTarget{
-					releases[0]: {SampleID: first.ID, ReleaseID: samples[0].External.Releases[0].ID},
-					releases[1]: {SampleID: second.ID, ReleaseID: samples[1].External.Releases[0].ID},
-				}, upstream)
-			}
-			b3Enable(t, app, admin)
-			if scenario.staggered {
-				confirm(releases[:1])
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_stable_releases WHERE id=$1`, releases[1])
-				clock.advance(t, time.Minute)
-				b3RequireCount(t, app, 1, directoryItems+` AND status='waiting_model' AND conversation_id IS NULL AND attempts=0`, releases)
-				writer := curation.NewWriter(app.database, app.dataDirectory, nil)
-				ready, err := writer.PeekModelKind(t.Context(), clock.options().Now(), 1, "local", []string{})
-				requireCurationOK(t, err)
-				if len(ready) != 0 {
-					t.Errorf("第二张稳定前可领取目录项：%+v", ready)
-				}
-				select {
-				case id := <-requested:
-					t.Errorf("第二张稳定前模型收到目录项 %s", id)
-				default:
-				}
-				state := b3WorkState(t, app, "release", releases[0])
-				if state.Status != "pending" {
-					t.Errorf("第二张稳定前第一张状态为 %q，结果 %s，期望 pending", state.Status, state.Result)
-				}
-				if queries := releaseQueries(); len(queries) > 0 {
-					t.Errorf("第二张稳定前已查询 MusicBrainz：%v", queries)
-				}
-				confirm(releases[1:])
-			} else {
-				confirm(releases)
-			}
-			clock.advance(t, time.Minute)
-			if scenario.resolution != "" {
-				var itemID string
-				scansBefore := countRows(t, app, `SELECT count(*) FROM scan_runs`)
-				defer func() {
-					if t.Failed() {
-						logAssistDirectoryState(t, app, releases, scansBefore)
-					}
-				}()
-				select {
-				case itemID = <-requested:
-					item := assistItem(t, app, releases[0])
-					if itemID != item.ID {
-						t.Errorf("模型收到目录项 %s，期望 %s", itemID, item.ID)
-					}
-				case <-time.After(5 * time.Second):
-					t.Fatal("两张发行稳定后模型未收到目录项")
-				}
-				b3RequireCount(t, app, 1, directoryItems+` AND status='in_progress'`, releases)
-				if queries := releaseQueries(); len(queries) > 0 {
-					t.Errorf("目录项结案前已查询 MusicBrainz：%v", queries)
-				}
-				close(answer)
-				schedulerWait(t, "模型交回目录项", func() bool {
-					return countRows(t, app, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status<>'in_progress'`, itemID) == 1
-				})
-				if countRows(t, app, directoryItems+` AND id=$2 AND status='resolved' AND resolution=$3 AND attempts=1`, releases, itemID, scenario.resolution) != 1 {
-					t.Errorf("目录项 %s 应结案为 %s 且只计一次有效回答", itemID, scenario.resolution)
-				}
-				clock.advance(t, time.Minute)
-				b3RequireCount(t, app, 1, localItems)
-				calls := 0
-				for _, usage := range endpoint.usage() {
-					calls += usage["local_cleanup"].Calls
-				}
-				if calls != 1 {
-					t.Errorf("本地辅助模型请求 %d 次，期望 1 次", calls)
-				}
-			} else {
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM steward_conversations WHERE kind='curation'`)
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM operations WHERE origin->>'mode'='local_cleanup'`)
-				if usage := endpoint.usage(); len(usage) != 0 {
-					t.Errorf("未配置模型时收到了模型请求：%v", usage)
-				}
-			}
-			queries := releaseQueries()
-			for i, release := range releases {
-				state := b3WorkState(t, app, "release", release)
-				path := "/musicbrainz/ws/2/release/" + samples[i].External.Releases[0].ID
-				if state.Status == "" || state.Status == "pending" || !slices.ContainsFunc(queries, func(q cMatchRequest) bool {
-					return q.Path == path
-				}) {
-					t.Errorf("发行 %s 状态 %q，结果 %s，MusicBrainz 发行请求 %v，期望请求 %s 并离开 pending",
-						samples[i].ID, state.Status, state.Result, queries, path)
-				}
-			}
-		})
-	}
-}
-
-func logAssistDirectoryState(t *testing.T, app *integrationTestApplication, releases []string, scansBefore int) {
-	t.Helper()
-	items := programString(t, app, `SELECT COALESCE(jsonb_agg(jsonb_build_object(
-		'id',id,'status',status,'resolution',resolution,'attempts',attempts,'next_attempt_at',next_attempt_at,
-		'empty_count',empty_count,'conversation_id',conversation_id,'release_ids',evidence->'release_ids')
-		ORDER BY created_at)::text,'[]') FROM curation_pending_items WHERE kind='local_cleanup'`)
-	tools := programString(t, app, `SELECT COALESCE(jsonb_agg(jsonb_build_object(
-		'conversation_id',m.conversation_id,'tool',c.tool_name,'input',c.input,'status',c.status,'code',c.error_code,'output',c.output)
-		ORDER BY m.created_at,c.position)::text,'[]')
-		FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
-		JOIN steward_conversations s ON s.id=m.conversation_id WHERE s.kind='curation'`)
-	scans := programString(t, app, `SELECT COALESCE(jsonb_agg(jsonb_build_object(
-		'status',status,'started_at',started_at,'finished_at',finished_at) ORDER BY started_at)::text,'[]') FROM scan_runs`)
-	groups := countRows(t, app, `SELECT count(*) FROM local_model_groupings`)
-	t.Logf("目录项 %s，模型工具调用 %s，提交前扫描数 %d，当前扫描 %s，模型归组记录数 %d", items, tools, scansBefore, scans, groups)
-	for _, release := range releases {
-		state := b3WorkState(t, app, "release", release)
-		t.Logf("发行 %s 工作状态 %q，尝试 %d 次，下次运行 %v，结果 %s",
-			release, state.Status, state.Attempts, state.NextAttemptAt, state.Result)
-	}
-}
-
-func closeUnlessClosed(ch chan struct{}) {
-	select {
-	case <-ch:
-	default:
-		close(ch)
-	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, release, f.remote.ID)
+	request.tool(t, "submit_local_cleanup", curation.LocalInput{ItemID: item.ID, Decision: "undetermined", Reason: "未提供碟片归组依据"})
 }
 
 func TestPostgreSQLLocalAssistModelContract(t *testing.T) {
@@ -890,8 +470,8 @@ func TestPostgreSQLLocalAssistModelContract(t *testing.T) {
 		if !found || len(items) != 1 || items[0].ID != first.ID {
 			t.Fatalf("首条消息应给当前目录项，实际 %s", user)
 		}
-		for _, phrase := range []string{"合成便笺七号", "Set/Left/disc-image.flac", "Set/Right/disc-image.flac", "tied_candidates"} {
-			if !strings.Contains(user, phrase) && (phrase != "tied_candidates" || !strings.Contains(user, `"year":["2001","2002"]`)) {
+		for _, phrase := range []string{"Set/Left/disc-image.flac", "Set/Right/disc-image.flac"} {
+			if !strings.Contains(user, phrase) {
 				t.Errorf("模型消息缺少 %q，实际 %s", phrase, user)
 			}
 		}
@@ -929,7 +509,7 @@ func TestPostgreSQLLocalAssistModelContract(t *testing.T) {
 		app := f.application
 		const relative = "Long/one.flac"
 		note := strings.Repeat("完整本地备注", 160)
-		writeSyntheticTrack(t, filepath.Join(app.allowedRoot, relative), 82, "COMMENT="+note)
+		writeSyntheticTrack(t, filepath.Join(app.allowedRoot, relative), 82, "COMMENT="+note, "DISCTOTAL=2")
 		scanAndConfirmCuration(t, app, &f.admin)
 		release := assistReleaseAt(t, app, relative)
 		projectAssist(t, app, release)
@@ -948,7 +528,7 @@ func TestPostgreSQLLocalAssistModelContract(t *testing.T) {
 		f := newSchedulerFixture(t)
 		app := f.application
 		const relative = "Empty/take.flac"
-		writeSyntheticTrack(t, filepath.Join(app.allowedRoot, relative), 83)
+		writeSyntheticTrack(t, filepath.Join(app.allowedRoot, relative), 83, "DISCTOTAL=2")
 		scanAndConfirmCuration(t, app, &f.admin)
 		release := assistReleaseAt(t, app, relative)
 		projectAssist(t, app, release)
@@ -979,7 +559,7 @@ func TestPostgreSQLLocalAssistModelContract(t *testing.T) {
 		f := newSchedulerFixture(t)
 		app := f.application
 		const relative = "Quota/take.flac"
-		writeSyntheticTrack(t, filepath.Join(app.allowedRoot, relative), 84)
+		writeSyntheticTrack(t, filepath.Join(app.allowedRoot, relative), 84, "DISCTOTAL=2")
 		scanAndConfirmCuration(t, app, &f.admin)
 		release := assistReleaseAt(t, app, relative)
 		projectAssist(t, app, release)

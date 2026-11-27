@@ -11,6 +11,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/internal/sources"
+	"github.com/qlqq/roomusic/backend/internal/sources/coverartarchive"
 )
 
 const artistWebQueuePath = curationBase + "/artist-web-search"
@@ -49,7 +51,12 @@ func (f *artistWebSearchFixture) addNamedRelease(t *testing.T, artist string) st
 }
 
 func TestPostgreSQLArtistWebSearchAutomaticIsolation(t *testing.T) {
-	f := newArtistWebSearchFixture(t, "identity", true, true, nil)
+	// 程序轮仍执行普通资料查询。合成来源即时响应，让本例只验证网页查找是否被自动触发。
+	f := newArtistWebSearchFixture(t, "identity", true, true, nil, WithCurationSources(
+		sources.Options{Limiter: sources.NewLimiter(0, nil, nil)},
+		coverartarchive.Options{Limiter: sources.NewLimiter(0, nil, nil), ManifestLimiter: sources.NewLimiter(0, nil, nil)},
+		sources.Options{Limiter: sources.NewLimiter(0, nil, nil)},
+	))
 	f.configureMock(t)
 	f.addNamedRelease(t, "应保持未查找的艺人")
 	f.addNamedRelease(t, webSearchArtistName)

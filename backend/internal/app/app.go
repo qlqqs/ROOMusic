@@ -400,7 +400,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if lifecycle != nil && database != nil {
 		go insightService.Run(lifecycle)
 	}
-	operationKinds := []operations.Kind{curation.LocalGroupingOperations{Writer: curationWriter}, curation.ExternalLinkOperations(curationWriter), curation.ExternalArtworkOperations(curationWriter), curation.ExternalLyricsOperations(curationWriter),
+	operationKinds := []operations.Kind{curation.CorrectionWithdrawalOperations{}, curation.CorrectionOperations{Writer: curationWriter}, curation.LocalGroupingOperations{Writer: curationWriter}, curation.ExternalLinkOperations(curationWriter), curation.ExternalArtworkOperations(curationWriter), curation.ExternalLyricsOperations(curationWriter),
 		curation.ArtistImageOperations(curationWriter), curation.ArtistBioOperations(curationWriter),
 		curation.ArtistManualImageOperations(curationWriter), curation.ArtistManualBioOperations(curationWriter), curation.ArtistLinkOperations(curationWriter),
 		curation.WithFieldArtistLinks(governance.AutoCorrectionOperations(curationWriter)),
@@ -433,17 +433,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if database != nil && !assembly.disableProgram {
 		assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
 		assembly.program.ConfirmScan = libraryService.StartCurationConfirmation
-		assembly.program.LocalModelConfigured = func(ctx context.Context) (bool, error) {
-			if launcher == nil || assembly.disableModel {
-				return false, nil
-			}
-			settings, err := curationWriter.Settings(ctx)
-			if err != nil || settings.EnabledBy == nil {
-				return false, err
-			}
-			c, err := launcher.Availability(ctx, settings.EnabledBy.ID, settings.Model)
-			return c.Reason != "not_configured", err
-		}
+
 		worker := program.NewWorker(database, curationWriter, sourceGate, scanRunning, logger, assembly.program)
 		programStatus = worker
 		go func() { defer close(programDone); worker.Run(lifecycle) }()

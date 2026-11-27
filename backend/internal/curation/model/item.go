@@ -142,7 +142,7 @@ func writeRequirements(p curation.PendingItem) string {
 	case "verify_name":
 		return "判断是否错字，保留译名、罗马字、版本后缀和风格差异。"
 	case "local_cleanup":
-		return "根据本项完整目录，仅提交可核对的文字、候选编码、署名分段或文件归组。"
+		return "根据本项完整目录，提交文件归组与碟曲顺序。"
 	case "release_merge":
 		return "发行并入须有生效的版本或录音对应与完整结构证据。"
 	default:

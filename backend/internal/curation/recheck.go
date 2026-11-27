@@ -27,12 +27,26 @@ func (w *Writer) ShelvedItems(ctx context.Context, page, size int) (json.RawMess
 
 // 批量命令与计数收据一同提交，同一管理员重发原键时读取第一次的结果。
 func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (int, error) {
+	if scope != "releases" && scope != "shelved" && !uuid.Valid(scope) {
+		return 0, operations.Invalid("invalid_input", "待定项编号无效")
+	}
+	return w.retryWithReceipt(ctx, actor, key, scope, func(tx *sql.Tx) (sql.Result, error) {
+		if scope == "releases" {
+			return tx.ExecContext(ctx, visibleReleasesCTE+" "+queueRecheckSQL)
+		} else {
+			return tx.ExecContext(ctx, visibleReleasesCTE+` UPDATE curation_pending_items p SET
+ status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
+ attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
+ conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now()
+ WHERE `+shelvedFilterSQL+` AND ($1='shelved' OR p.id::text=$1)`, scope)
+		}
+	})
+}
+
+func (w *Writer) retryWithReceipt(ctx context.Context, actor, key, scope string, retry func(*sql.Tx) (sql.Result, error)) (int, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok {
 		return 0, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
-	}
-	if scope != "releases" && scope != "shelved" && !uuid.Valid(scope) {
-		return 0, operations.Invalid("invalid_input", "待定项编号无效")
 	}
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -59,15 +73,7 @@ func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (i
 		}
 		return count, tx.Commit()
 	}
-	if scope == "releases" {
-		r, err = tx.ExecContext(ctx, visibleReleasesCTE+" "+queueRecheckSQL)
-	} else {
-		r, err = tx.ExecContext(ctx, visibleReleasesCTE+` UPDATE curation_pending_items p SET
- status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
- attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
- conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now()
- WHERE `+shelvedFilterSQL+` AND ($1='shelved' OR p.id::text=$1)`, scope)
-	}
+	r, err = retry(tx)
 	if err != nil {
 		return 0, err
 	}

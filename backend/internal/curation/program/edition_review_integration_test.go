@@ -23,7 +23,7 @@ import (
 type editionReviewCase struct {
 	trigger, identifier                                string
 	viaHint, releaseLevel, fieldTakenOver, scanChanged bool
-	leaveUnprojected                                   bool
+	correction, leaveUnprojected                       bool
 }
 
 type editionReviewFixture struct {
@@ -78,7 +78,9 @@ func newEditionReviewFixture(t *testing.T, tc editionReviewCase) *editionReviewF
 
 	f.exec(t, `UPDATE releases SET curation_confirmed=true WHERE id=$1`, f.releaseID)
 	f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
-	if tc.identifier == "barcode" {
+	if tc.correction {
+		f.exec(t, `UPDATE releases SET label=$2 WHERE id=$1`, f.releaseID, f.edition.Labels[0].Name)
+	} else if tc.identifier == "barcode" {
 		f.exec(t, `UPDATE releases SET barcode=$2 WHERE id=$1`, f.releaseID, f.edition.Barcode)
 	} else {
 		f.exec(t, `UPDATE releases SET catalog_number=$2 WHERE id=$1`, f.releaseID, f.edition.Labels[0].CatalogNumber)
@@ -630,6 +632,86 @@ func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
 				t.Fatalf("保留旧对应后应完成规则 %d 的重查并安排 90 天复核：%+v", MatchRuleVersion, state)
 			}
 			f.count(t, 0, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND needs_work`, f.releaseID)
+		})
+	}
+}
+
+func TestPostgreSQLCorrectionTriggersEditionReview(t *testing.T) {
+	for _, tc := range []editionReviewCase{
+		{identifier: "catalog_number", correction: true},
+		{identifier: "barcode", releaseLevel: true, correction: true},
+	} {
+		t.Run(tc.identifier, func(t *testing.T) {
+			f := newEditionReviewFixture(t, tc)
+			ctx := t.Context()
+			_, ready, err := f.worker.nextQueueItem(ctx, "release")
+			requirePendingRefreshOK(t, err)
+			if ready && !tc.releaseLevel {
+				t.Fatal("组级对应在修正到达之前不应领取换版")
+			}
+			value := f.edition.Labels[0].CatalogNumber
+			if tc.identifier == "barcode" {
+				value = f.edition.Barcode
+			}
+			f.exec(t, `UPDATE tracks SET relative_path='合成路径 ['||$2||']/'||relative_path
+				WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID, value)
+			tx, err := f.db.BeginTx(ctx, nil)
+			requirePendingRefreshOK(t, err)
+			defer tx.Rollback()
+			requirePendingRefreshOK(t, curation.ProjectCorrectionScopes(ctx, tx, []string{f.releaseID}, nil))
+			requirePendingRefreshOK(t, tx.Commit())
+			claims, err := f.writer.ReadyCorrections(ctx, f.now, nil)
+			requirePendingRefreshOK(t, err)
+			run := uuid.New()
+			items, err := f.writer.ClaimCorrections(ctx, run, claims)
+			requirePendingRefreshOK(t, err)
+			if len(items) != 1 {
+				t.Fatalf("模型应领取一个范围：%+v", items)
+			}
+			b, err := f.writer.OpenBatch(ctx, "model")
+			requirePendingRefreshOK(t, err)
+			segment := 0
+			checks := curation.CheckFillFields(items[0], []curation.FillField{{
+				Target: f.releaseID, Field: tc.identifier, Value: value,
+				Source: curation.FillCitation{File: items[0].Releases[0].Files[0].ID, Segment: &segment, Quote: "[" + value + "]"},
+			}})
+			if len(checks) != 1 || !checks[0].Accepted || !checks[0].Different {
+				t.Fatalf("编号应通过修正核对：%+v", checks)
+			}
+			requirePendingRefreshOK(t, f.writer.CompleteCorrection(ctx, run, b.ID, f.adminID, "synthetic", items[0], checks))
+			after := testQueueWorkState(t, f.worker, "release", f.releaseID)
+			f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND subject='release' AND needs_work`, f.releaseID)
+			if after.NextAttemptAt == nil {
+				t.Fatalf("修正到达后应立即排队复核：%+v", after)
+			}
+			f.now = after.NextAttemptAt.Add(time.Second)
+			requirePendingRefreshOK(t, f.worker.refreshReleaseQueue(ctx, f.releaseID))
+			if err := f.worker.processQueueItem(ctx, f.queue(t)); !errors.Is(err, errReleaseChanged) {
+				t.Fatalf("修正编号应命中同组版本：%v", err)
+			}
+			if got := f.evidence(t); got.ExternalID != f.edition.ID || got.ReleaseGroupMatchID != "" {
+				t.Fatalf("应选中同组具体版本：%+v", got)
+			}
+			if len(f.query.lookups) != 1 || f.query.lookups[0] != tc.identifier {
+				t.Fatalf("复核应只查对应编号：%v", f.query.lookups)
+			}
+			requirePendingRefreshOK(t, f.worker.refreshReleaseQueue(ctx, f.releaseID))
+			for range 2 {
+				next, ready, err := f.worker.nextQueueItem(ctx, "release")
+				requirePendingRefreshOK(t, err)
+				if !ready {
+					break
+				}
+				err = f.worker.processQueueItem(ctx, next)
+				if err != nil && !errors.Is(err, errReleaseChanged) {
+					t.Fatal(err)
+				}
+			}
+			_, ready, err = f.worker.nextQueueItem(ctx, "release")
+			requirePendingRefreshOK(t, err)
+			if ready || len(f.query.lookups) != 1 {
+				t.Fatalf("换版之后的队列未排空或再次查编号，ready=%v，查询=%v", ready, f.query.lookups)
+			}
 		})
 	}
 }

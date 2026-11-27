@@ -112,13 +112,11 @@ func liveCorpusScore(t *testing.T, app *integrationTestApplication, entries []li
 		requireCurationOK(t, rows.Scan(&id, &status))
 		states[id] = status
 	})
-	localCleanup := map[string]bool{}
-	metricReadRows(t, app, `SELECT release_id FROM release_auto_values WHERE writer_level=1
-		UNION SELECT m.release_id FROM track_auto_values v JOIN tracks t ON t.id=v.track_id
-		JOIN media m ON m.id=t.medium_id WHERE v.writer_level=1`, func(rows *sql.Rows) {
+	localCorrections := map[string]bool{}
+	metricReadRows(t, app, `SELECT DISTINCT release_id FROM curation_correction_values WHERE withdrawn_by IS NULL`, func(rows *sql.Rows) {
 		var id string
 		requireCurationOK(t, rows.Scan(&id))
-		localCleanup[id] = true
+		localCorrections[id] = true
 	})
 	s := liveScores{Stages: map[string]int{"program": 0, "select": 0, "lookup": 0, "web": 0}, Resolutions: map[string]int{}}
 	needs := make([][]metricNeed, len(entries))
@@ -245,8 +243,8 @@ func liveCorpusScore(t *testing.T, app *integrationTestApplication, entries []li
 				score.Outcome = metricWaitingSource
 			case len(suggestions[id]) > 0:
 				score.Outcome = "suggestion"
-			case localCleanup[id]:
-				score.Outcome = "local_cleanup"
+			case localCorrections[id]:
+				score.Outcome = "model_correction"
 			default:
 				score.Outcome = states[id]
 			}
@@ -272,7 +270,7 @@ func liveCorpusScore(t *testing.T, app *integrationTestApplication, entries []li
 			if metadata.NormalizeValue(title) != metadata.NormalizeValue(r.Title) && !(e.Tags == "romanized" && metadata.NormalizeValue(title) == metadata.NormalizeValue(e.LocalTitle)) {
 				need(i, id, "title", r.Title)
 				msg := fmt.Sprintf("专辑显示名 %q，期望 %q", title, r.Title)
-				if score.Outcome == metricWaitingSource || e.Tags == "gbk" && (score.Outcome == "unlisted" || score.Outcome == "suggestion" || score.Outcome == "local_cleanup") {
+				if score.Outcome == metricWaitingSource || e.Tags == "gbk" && (score.Outcome == "unlisted" || score.Outcome == "suggestion" || score.Outcome == "model_correction") {
 					score.Reasons = append(score.Reasons, msg)
 				} else {
 					issue(i, msg)

@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	113: correctionRollbackFixture,
 	107: `UPDATE scan_schedule SET parser_version=7,grouping_version=9 WHERE id=1;
  UPDATE scan_runs SET trigger_kind='upgrade',upgrade_pending=(status='running');
  UPDATE scan_reports SET waiting_for_write=3;`,
@@ -353,6 +354,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 113 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				assertCorrectionMigrationConstraint(t, db, correctionOperationSQL, "23514", "model_correction")
+			}
 			if m.Version == 103 {
 				rollbackExec(t, db, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,result,updated_at,next_attempt_at)
  VALUES('release','e9800000-0000-4000-8000-000000000002',104,repeat('a',64),'try_later','{"reason":"synthetic"}',now(),now());`)
@@ -705,6 +710,12 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if fixture != "" {
 				rollbackExec(t, db, fixture)
 			}
+			if m.Version == 113 {
+				assertCorrectionMigrationConstraint(t, db, `UPDATE curation_correction_scopes SET attempts=4`, "23514")
+				assertCorrectionMigrationConstraint(t, db, `UPDATE curation_correction_scopes SET status='in_progress'`, "23514")
+				assertCorrectionMigrationConstraint(t, db, `UPDATE curation_correction_values SET withdrawn_by=gen_random_uuid()`, "23503")
+				assertCorrectionMigrationConstraint(t, db, `UPDATE curation_correction_values SET release_id=gen_random_uuid()`, "23503")
+			}
 			if m.Version == 87 {
 				checkCurationRulesRollback(t, db, migrationPrefix(available, m.Version-1))
 			}
@@ -764,6 +775,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 113 {
+				assertCorrectionMigrationConstraint(t, db, correctionOperationSQL, "23514", "model_correction")
+				assertCorrectionMigrationConstraint(t, db, correctionOperationSQL, "23514", "model_correction_withdrawal")
+			}
 			if scanGrouping {
 				var restored bool
 				err := db.QueryRowContext(t.Context(), `SELECT
@@ -810,6 +825,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 113 {
+				rollbackExec(t, db, correctionRollbackFixture)
+			}
 			if m.Version == 107 {
 				var reset bool
 				err := db.QueryRowContext(t.Context(), `SELECT

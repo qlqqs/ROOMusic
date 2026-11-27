@@ -43,7 +43,7 @@ func TestPostgreSQL整理同名跨组首查停止(t *testing.T) {
 	}
 }
 
-func TestPostgreSQL整理唯一候选撤销后不调用模型(t *testing.T) {
+func TestPostgreSQL整理唯一候选撤销后不调用识别模型(t *testing.T) {
 	artist := metricArtist{ID: uuid.New(), Name: "试音艺人"}
 	s := cMatchAlbum("撤销后保持原样", artist.Name, 5, artist.ID)
 	s.External.Artists = []metricArtist{artist}
@@ -64,8 +64,8 @@ func TestPostgreSQL整理唯一候选撤销后不调用模型(t *testing.T) {
 	b3Enable(t, app, admin)
 	metricDrain(t, app, &admin, clock, endpoint, entry)
 	before := endpoint.usage()
-	if len(before) != 0 {
-		t.Fatal("带有效发行编号的专辑应由程序直接识别")
+	if len(before) != 1 || len(before[s.ID]) != 1 || before[s.ID]["correction"].Calls != 1 {
+		t.Fatalf("带有效发行编号的专辑应由程序直接识别，模型只处理本地修正范围：%v", before)
 	}
 	operation := programString(t, app, `SELECT operation_id FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, entry.release, remote)
 	cMatchFixture(app, admin).undo(t, operation)

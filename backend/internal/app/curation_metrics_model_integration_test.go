@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 type metricsModelTarget struct {
 	SampleID, ReleaseID, GroupID, GroupMatch, RecordingID, ArtistID, SearchTitle string
 	Fields, Suggestions                                                          map[string]string
+	CorrectionShape                                                              string
 }
 
 type metricsModelUsage struct {
@@ -393,8 +395,119 @@ func metricsPendingStage(p metricsPending, system string) string {
 	return ""
 }
 
-func (m *metricsModel) pendingReply(_ context.Context, q metricsChatRequest) (metricsModelReply, error) {
+func (m *metricsModel) correctionReply(ctx context.Context, input string) (metricsModelReply, error) {
+	rep := metricsModelReply{category: "correction"}
+	var items []fillModelInput
+	if err := json.Unmarshal([]byte(input), &items); err != nil {
+		return rep, err
+	}
+	var rows []map[string]any
+	for _, item := range items {
+		fields := []curation.FillField{}
+		sampleID := "未标注修正范围"
+		for index, entry := range item.Releases {
+			if len(entry.Files) == 0 {
+				continue
+			}
+			var release string
+			err := m.db.QueryRowContext(ctx, `SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id
+				WHERE t.relative_path=$1 AND t.source_status='present' ORDER BY t.id LIMIT 1`, entry.Files[0].Path).Scan(&release)
+			if err != nil && err != sql.ErrNoRows {
+				return rep, err
+			}
+			if target, ok := m.targets[release]; ok {
+				if index == 0 {
+					sampleID = target.SampleID
+				}
+				switch target.CorrectionShape {
+				case "joint_credit":
+					fields = append(fields, metricSplitJointCredits(entry)...)
+				case "poor_tags":
+					fields = append(fields, metricFilenameCredits(entry)...)
+				}
+			}
+		}
+		rows = append(rows, map[string]any{
+			"item_id": item.ID, "digest": item.Digest, "fields": fields, "hints": []any{},
+		})
+		rep.sampleIDs = append(rep.sampleIDs, sampleID)
+	}
+	raw, err := json.Marshal(map[string]any{"items": rows})
+	rep.text = string(raw)
+	return rep, err
+}
+
+// 联合署名用例的模型桩只按本地标签中的连接符拆分，保持逐字引用和原顺序。
+var metricJointCreditSeparator = regexp.MustCompile(`(?i)\s+(?:ft\.|feat\.)\s+|、`)
+
+func metricSplitJointCredits(release curation.FillRelease) []curation.FillField {
+	split := func(file curation.FillFile, target, field string, tagNames ...string) []curation.FillField {
+		for _, tag := range slices.Sorted(maps.Keys(file.Tags)) {
+			if !slices.Contains(tagNames, strings.ToLower(tag)) {
+				continue
+			}
+			for _, quote := range file.Tags[tag] {
+				parts := metricJointCreditSeparator.Split(quote, -1)
+				if len(parts) < 2 {
+					continue
+				}
+				var fields []curation.FillField
+				for _, part := range parts {
+					fields = append(fields, curation.FillField{
+						Target: target, Field: field, Value: strings.TrimSpace(part),
+						Source: curation.FillCitation{File: file.ID, Tag: tag, Quote: quote},
+					})
+				}
+				return fields
+			}
+		}
+		return nil
+	}
+	var fields []curation.FillField
+	for _, file := range release.Files {
+		if album := split(file, release.ID, "album_artist", "albumartist", "album_artist"); len(album) > 0 {
+			fields = append(fields, album...)
+			break
+		}
+	}
+	for _, file := range release.Files {
+		fields = append(fields, split(file, file.ID, "artist", "artist")...)
+	}
+	return fields
+}
+
+var metricCreditFilename = regexp.MustCompile(`^[0-9]{2} - ([^/]+?) - ([^/]+)\.flac$`)
+
+// 无标签样本的合成文件名包含曲序、同一艺人和曲名，只从文件名提交逐字引用。
+func metricFilenameCredits(release curation.FillRelease) []curation.FillField {
+	var artist string
+	var fields []curation.FillField
+	for _, file := range release.Files {
+		parts := strings.Split(file.Path, "/")
+		segment := len(parts) - 1
+		quote := parts[segment]
+		match := metricCreditFilename.FindStringSubmatch(quote)
+		if match == nil || artist != "" && artist != match[1] {
+			return nil
+		}
+		source := curation.FillCitation{File: file.ID, Segment: &segment, Quote: quote}
+		if artist == "" {
+			artist = match[1]
+			fields = append(fields, curation.FillField{Target: release.ID, Field: "album_artist", Value: artist, Source: source})
+		}
+		fields = append(fields,
+			curation.FillField{Target: file.ID, Field: "artist", Value: artist, Source: source},
+			curation.FillField{Target: file.ID, Field: "title", Value: match[2], Source: source},
+		)
+	}
+	return fields
+}
+
+func (m *metricsModel) pendingReply(ctx context.Context, q metricsChatRequest) (metricsModelReply, error) {
 	rep := metricsModelReply{text: "处理完成"}
+	if len(q.Tools) == 0 && len(q.Messages) == 2 && q.Messages[0].Content == fillTrialPrompt {
+		return m.correctionReply(ctx, q.Messages[1].Content)
+	}
 	var pending []metricsPending
 	var lastTool, lastResult, system string
 	var history []upstreammock.OracleMessage

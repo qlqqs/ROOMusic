@@ -19,21 +19,21 @@ import (
 
 // 这些是特定样本的必需中间证据；最终对应相同，仍可能掩盖错误分碟、错用占位值或跳过模型的问题。
 type metricScanExpect struct {
-	Title             string
-	TitleAuth         string `json:"title_auth"`
-	Artist            string
-	ArtistAuth        string `json:"artist_auth"`
-	LocalTitle        string `json:"local_title"`
-	Compilation       *bool
-	Positions         []string
-	InferredPositions bool   `json:"inferred_positions"`
-	TrackTitleAuth    string `json:"track_title_auth"`
-	Decodings         []string
-	RequireMatchItem  bool     `json:"require_match_item"`
-	RequireLocalItem  bool     `json:"require_local_item"`
-	RelaxedTitle      string   `json:"relaxed_title"`
-	RequiredQuery     string   `json:"required_query"`
-	ForbiddenQuery    []string `json:"forbidden_query"`
+	Title                  string
+	TitleAuth              string `json:"title_auth"`
+	Artist                 string
+	ArtistAuth             string `json:"artist_auth"`
+	LocalTitle             string `json:"local_title"`
+	Compilation            *bool
+	Positions              []string
+	InferredPositions      bool   `json:"inferred_positions"`
+	TrackTitleAuth         string `json:"track_title_auth"`
+	Decodings              []string
+	RequireMatchItem       bool     `json:"require_match_item"`
+	RequireCorrectionScope bool     `json:"require_correction_scope"`
+	RelaxedTitle           string   `json:"relaxed_title"`
+	RequiredQuery          string   `json:"required_query"`
+	ForbiddenQuery         []string `json:"forbidden_query"`
 }
 
 type metricSourceQuery struct {
@@ -116,19 +116,30 @@ func metricFixtureIssues(t *testing.T, app *integrationTestApplication, e metric
 		}
 		check(file+"/title_auth", want.TrackTitleAuth, string(track.Authenticity["title"]))
 	}
-	if want.RequireLocalItem || want.RequireMatchItem {
-		kinds := []string{"local_cleanup"}
-		if want.RequireMatchItem {
-			kinds = []string{"recording_match", "release_match"}
-		}
+	if want.RequireMatchItem {
 		var count int
-		requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind=ANY($2) AND conversation_id IS NOT NULL`, e.release, kinds).Scan(&count))
-		check("model_item/"+kinds[0], "true", fmt.Sprint(count > 0))
+		requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT count(*) FROM curation_pending_items
+			WHERE target_id=$1 AND kind IN ('recording_match','release_match') AND conversation_id IS NOT NULL`, e.release).Scan(&count))
+		check("model_item/recognition", "true", fmt.Sprint(count > 0))
 	}
-	for _, candidate := range want.Decodings {
-		var found bool
-		requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT EXISTS(SELECT FROM curation_pending_items p WHERE p.target_id=$1 AND kind='local_cleanup' AND jsonb_path_exists(evidence,'$.** ? (@ == $v)',jsonb_build_object('v',$2::text)))`, e.release, candidate).Scan(&found))
-		check("local_decoding/"+candidate, "true", fmt.Sprint(found))
+	if want.RequireCorrectionScope {
+		var count int
+		requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT count(*) FROM curation_correction_scopes
+			WHERE $1::uuid=ANY(release_ids)`, e.release).Scan(&count))
+		check("correction_scope", "true", fmt.Sprint(count > 0))
+	}
+	if len(want.Decodings) > 0 {
+		files, err := catalog.LoadLocalFiles(t.Context(), app.database, []string{e.release})
+		requireCurationOK(t, err)
+		for _, candidate := range want.Decodings {
+			found := false
+			for _, file := range files {
+				for _, fields := range file.Readings {
+					found = found || fields["album"] == candidate
+				}
+			}
+			check("correction_decoding/"+candidate, "true", fmt.Sprint(found))
+		}
 	}
 	if want.RelaxedTitle != "" {
 		full, clean := false, false
@@ -176,7 +187,7 @@ func TestCurationLiveGapSampleCoverage(t *testing.T) {
 		"live_duration_conflict", "vinyl_sides", "hidden_track", "translated_album",
 		"english_placeholder", "spoken_audio", "external_namesake", "group_title_typo", "model_ambiguous_editions",
 	}
-	outcomes := []string{"done", "release", "release_group", "unlisted", "conflict", "no_usable_candidates", "suggestion", "local_cleanup"}
+	outcomes := []string{"done", "release", "release_group", "unlisted", "conflict", "no_usable_candidates", "suggestion", "model_correction"}
 	counts, ids := map[string]int{}, map[string]bool{}
 	for _, sample := range loadMetricSamples(t) {
 		if ids[sample.ID] {

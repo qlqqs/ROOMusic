@@ -43,6 +43,38 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	// 整理艺人复用原有候选决策地址，只接收手动批次的身份候选。
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/accept", h.admin(h.decideArtistCandidate))
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/decline", h.admin(h.decideArtistCandidate))
+	mux.HandleFunc("GET "+base+"/corrections", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
+		page, size, ok := pagination(w, r)
+		if !ok {
+			return
+		}
+		rows, err := h.writer.Corrections(r.Context(), page, size)
+		h.respond(w, r, rows, err)
+	}))
+	mux.HandleFunc("POST "+base+"/corrections/revert", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		var body struct {
+			Scope   string `json:"scope"`
+			Release string `json:"release_id"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if !(body.Scope == "all" && body.Release == "" || (body.Scope == "release" || body.Scope == "") && uuid.Valid(body.Release)) {
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "请选择全部或指定一张发行"))
+			return
+		}
+		result, err := h.reverter.RevertCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Release, r.Header.Get("X-Request-ID"))
+		h.respond(w, r, result, err)
+	}))
+	retryCorrection := h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		count, err := h.writer.RetryCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), r.PathValue("id"))
+		if err == nil {
+			h.model.Wake()
+		}
+		h.respond(w, r, map[string]int{"count": count}, err)
+	})
+	mux.HandleFunc("POST "+base+"/corrections/retry", retryCorrection)
+	mux.HandleFunc("POST "+base+"/releases/{id}/correction", retryCorrection)
 	mux.HandleFunc("GET "+base+"/relaxed-matches/counts", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		counts, err := h.writer.RelaxedMatchCounts(r.Context())
 		h.respond(w, r, counts, err)

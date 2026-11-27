@@ -415,6 +415,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordRelaxedMatchSamples(t, samples)
 	recordAlbumRetryProgressSample(t, samples)
 	recordModelQuotaProgressSample(t, samples)
+	recordModelCorrectionSamples(t, samples)
 	samples.finish()
 }
 
@@ -1584,6 +1585,9 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
+	if name == "operations/model-correction.json" || name == "operations/model-correction-withdrawal.json" {
+		return recorder.scope == "model-correction-operations"
+	}
 	if strings.HasPrefix(name, "steward/tokens/") {
 		return recorder.scope == "steward/tokens"
 	}

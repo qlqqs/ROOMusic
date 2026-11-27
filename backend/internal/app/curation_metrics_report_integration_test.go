@@ -47,7 +47,7 @@ type metricSummary struct {
 
 func newMetricSummary(shape string) *metricSummary {
 	return &metricSummary{Shape: shape, Attribution: map[string]int{"info_missing": 0, "source_unavailable": 0, "model_judgment": 0}, Endpoints: map[string]metricRequests{}, Model: map[string]metricsModelUsage{
-		"pending_step": {}, "review": {}, "artist_identity": {}, "other": {}, "patrol": {}, "local_cleanup": {},
+		"pending_step": {}, "review": {}, "artist_identity": {}, "other": {}, "patrol": {}, "local_cleanup": {}, "correction": {},
 	}}
 }
 

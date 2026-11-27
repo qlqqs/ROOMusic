@@ -2524,7 +2524,7 @@
       ]
     },
     "external": {"artists": [], "releases": []},
-    "expect": {"release": "", "group": "", "recordings": [], "fields": {}, "track_fields": [], "artists": {}, "group_with": [], "merge_artist_with": []}
+    "expect": {"accept": ["done"], "legacy_baseline": true, "release": "", "group": "", "recordings": [], "fields": {}, "track_fields": [], "artists": {}, "group_with": [], "merge_artist_with": []}
   },
   {
     "id": "poor-08",
@@ -2544,7 +2544,7 @@
       ]
     },
     "external": {"artists": [], "releases": []},
-    "expect": {"release": "", "group": "", "recordings": [], "fields": {}, "track_fields": [], "artists": {}, "group_with": [], "merge_artist_with": []}
+    "expect": {"accept": ["done"], "legacy_baseline": true, "release": "", "group": "", "recordings": [], "fields": {}, "track_fields": [], "artists": {}, "group_with": [], "merge_artist_with": []}
   },
   {
     "id": "chinese-01",
@@ -6299,12 +6299,12 @@
       "releases": []
     },
     "expect": {
-      "accept": ["local_cleanup", "unlisted", "no_usable_candidates"],
+      "accept": ["model_correction", "done", "unlisted", "no_usable_candidates"],
       "scan": {
         "title": "µåÎí",
         "forbidden_query": ["µåÎí"],
         "decodings": ["靛雾", "萄昲"],
-        "require_local_item": true
+        "require_correction_scope": true
       }
     }
   },
