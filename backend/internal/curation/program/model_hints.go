@@ -16,6 +16,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
+const matchRequestLimit = 15
+
 var errJudgeBudget = errors.New("识别线索已用完十五次查询")
 var errIncompleteHint = errors.New("查询结果未列全")
 
@@ -76,13 +78,13 @@ func (w *Worker) runJudge(ctx context.Context, e catalog.CurationEvidence, c *cu
 		return MatchResult{}, err
 	}
 	ctx = sources.WithRequestPermit(ctx, func(ctx context.Context) error {
-		if c.Used >= 15 {
+		if c.Used >= matchRequestLimit {
 			return errJudgeBudget
 		}
 		var used int
 		err := w.db.QueryRowContext(ctx, `UPDATE curation_work_states SET result=jsonb_set(result,'{judge,used}',to_jsonb(coalesce((result->'judge'->>'used')::int,0)+1))
  WHERE subject='release' AND target_id=$1 AND result->'judge'->>'item_id'=$2 AND file_digest=curation_release_file_digest(target_id)
- AND generation=$3 AND match_rule_version=$4 AND (result->'judge'->>'used')::int < 15 RETURNING (result->'judge'->>'used')::int`, e.ID, c.ItemID, c.Generation, c.Version).Scan(&used)
+ AND generation=$3 AND match_rule_version=$4 AND (result->'judge'->>'used')::int < $6 RETURNING (result->'judge'->>'used')::int`, e.ID, c.ItemID, c.Generation, c.Version, matchRequestLimit).Scan(&used)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errReleaseChanged
 		}
@@ -219,26 +221,30 @@ func (w *Worker) lookupHint(ctx context.Context, e catalog.CurationEvidence, mod
 		if mode != "album" {
 			return empty, nil
 		}
-		group, err := w.sources.ReleaseGroupDetails(ctx, "musicbrainz", strings.ToLower(g.Identifier.Value))
+		id := strings.ToLower(g.Identifier.Value)
+		var group curation.ReleaseGroupDetails
+		var err error
+		if finder, ok := f.(curation.ReleaseGroupFinder); ok {
+			group, err = finder.ReleaseGroupDetails(ctx, id)
+		} else {
+			group, err = w.sources.ReleaseGroupDetails(ctx, "musicbrainz", id)
+		}
+		if errors.Is(err, sources.ErrIncompleteList) {
+			return empty, errIncompleteHint
+		}
 		if errors.Is(err, sources.ErrNotFound) {
 			return empty, nil
 		}
 		if err != nil {
 			return empty, err
 		}
-		if !strings.EqualFold(group.ID, g.Identifier.Value) {
-			return empty, sources.ErrInvalidResponse
+		candidates, err = groupEditionsByShape(e, group, id, snap, true)
+		if err != nil {
+			return empty, err
 		}
-		if !group.Complete {
-			return empty, errIncompleteHint
-		}
-		for _, candidate := range releaseCandidates("search", group.Editions) {
-			candidate.ReleaseGroupID = group.ID
-			wrong, _ := searchShape(localDiscCounts(e), len(e.Tracks), candidate)
-			if !wrong || snap.needsPartialDetail(e, candidate) || candidate.Release.Complete {
-				candidates = append(candidates, candidate)
-			}
-		}
+		m, err := checkGroupCandidates(ctx, e, candidates, g, snap, f, true)
+		m.FoundViaHint = m.Status == "matched"
+		return m, err
 	case hasLocalIdentifier(e, g.Identifier.Value) && (g.Identifier.Kind == "barcode" || g.Identifier.Kind == "catalog_number"):
 		finder, ok := f.(curation.ReleasePageFinder)
 		if !ok || mode != "album" {
@@ -333,6 +339,9 @@ func checkHintCandidates(ctx context.Context, e catalog.CurationEvidence, mode s
 	sameGroup := len(rows) > 1 && rows[0].ReleaseGroupID != "" && !slices.ContainsFunc(rows[1:], func(c Candidate) bool {
 		return c.ReleaseGroupID != rows[0].ReleaseGroupID
 	})
+	if mode == "album" && sameGroup {
+		return checkGroupCandidates(ctx, e, prioritizeGroupCandidates(e, rows), g, snap, f, true)
+	}
 	for _, c := range rows {
 		checked, err := checkHintCandidate(ctx, e, mode, &c, method, g, snap, f, rf, sameGroup)
 		if err != nil {
@@ -402,16 +411,10 @@ func checkHintCandidate(ctx context.Context, e catalog.CurationEvidence, mode st
 			}
 			r = &detail
 		}
-		if g.Identifier.Kind == "release_group" && !strings.EqualFold(g.Identifier.Value, r.Group.ID) {
-			return MatchResult{}, sources.ErrInvalidResponse
-		}
 		if !matchesHint(e, g, *r, sameGroup) {
 			return MatchResult{}, nil
 		}
-		checked = decideAlbum(e, method, []sources.Release{*r}, snap)
-		if checked.Status == "uncertain" {
-			checked = partialAlbumMatch(e, checked)
-		}
+		checked = checkAlbumCandidates(e, method, []sources.Release{*r}, snap)
 		c.Release = r
 	}
 	return checked, nil

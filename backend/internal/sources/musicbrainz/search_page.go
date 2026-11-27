@@ -14,15 +14,9 @@ import (
 
 const matchPageSize = 100
 
-// PageInfo 的总数和偏移由上游返回。缺少任一项时，第一页无法证明候选唯一。
-type PageInfo struct {
-	Query    string `json:"query"`
-	Count    *int   `json:"count"`
-	Offset   *int   `json:"offset"`
-	Limit    int    `json:"limit"`
-	Returned int    `json:"returned"`
-	Complete bool   `json:"complete"`
-}
+type PageInfo = sources.PageInfo
+type ReleaseGroupSearch = sources.ReleaseGroupSearch
+type ReleaseGroupPage = sources.ReleaseGroupPage
 
 type ReleaseCounts struct {
 	Total *int   `json:"total"`
@@ -142,6 +136,25 @@ func (c *Client) SearchReleasePage(ctx context.Context, q ReleaseSearch) (Releas
 			}
 		}
 		page.Counts[e.ID] = counts
+	}
+	return page, nil
+}
+
+func (c *Client) SearchReleaseGroupPage(ctx context.Context, q ReleaseGroupSearch) (ReleaseGroupPage, error) {
+	terms, err := titleArtistTerms("releasegroup", q.Title, q.Artist, q.ArtistID)
+	if err != nil || len(terms) == 0 || q.Offset < 0 {
+		return ReleaseGroupPage{}, sources.ErrInvalidQuery
+	}
+	items, info, err := c.matchPage(ctx, "release-group", strings.Join(terms, " AND "), q.Offset)
+	if err != nil {
+		return ReleaseGroupPage{}, err
+	}
+	page := ReleaseGroupPage{PageInfo: info}
+	for _, row := range items {
+		page.Items = append(page.Items, sources.ReleaseGroupSummary{ID: row.ID, Title: row.Title, Artists: credits(row.ArtistCredit)})
+		if !uuid.Valid(row.ID) {
+			return page, sources.ErrIncompleteList
+		}
 	}
 	return page, nil
 }

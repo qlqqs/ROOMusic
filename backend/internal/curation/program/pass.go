@@ -146,6 +146,10 @@ type outcome struct {
 	review                                                             releaseReviewState
 }
 
+func (out outcome) updatesMatchResult() bool {
+	return !out.keepSourceResult && (out.status == "matched" || out.status == "unmatched" || out.status == "conflict")
+}
+
 func (w *Worker) evaluate(ctx context.Context, u *unit, e catalog.CurationEvidence, fingerprintRequired bool) (out outcome, err error) {
 	switch u.subject {
 	case "artwork":
@@ -440,7 +444,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 			return err
 		}
 	}
-	if state.Subject == "release" && !out.keepSourceResult && (out.status == "matched" || out.status == "unmatched" || out.status == "conflict") {
+	if state.Subject == "release" && out.updatesMatchResult() {
 		checked := out.checkedAt
 		r := curation.ReleaseMatchResult{Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts(), AcceptedDifferences: out.match.AcceptedDifferences, FoundViaHint: out.match.FoundViaHint, MultipleEditions: out.match.MultipleEditions}
 		if out.status == "conflict" {
@@ -462,7 +466,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 					}
 				}
 			}
-			r.Candidates = jsonValue(rows)
+			r.Candidates = jsonValue(conflictDisplayCandidates(rows))
 			r.SnapshotID = curation.DerivedKey(e.ID, digest([]any{state.Generation, state.FileDigest, rows}))
 		}
 		err := curation.SaveReleaseMatchResult(ctx, tx, e.ID, r)
@@ -621,7 +625,7 @@ func releaseResult(out outcome) []byte {
 	if m.Fingerprint == "unavailable" {
 		r.SkippedSources = map[string]string{"acoustid": "fingerprint"}
 	}
-	if out.status == "conflict" {
+	if out.status == "conflict" || m.Snapshot.hasReleaseGroupSearch() {
 		r.Snapshot = &m.Snapshot
 	}
 	if m.Release != nil {

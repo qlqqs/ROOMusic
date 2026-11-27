@@ -4,6 +4,7 @@ package sources
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -218,6 +219,7 @@ var (
 	ErrRateLimited     = errors.New("rate_limited")
 	ErrInvalidResponse = errors.New("invalid_source_response")
 	ErrUnavailable     = errors.New("source_unavailable")
+	ErrIncompleteList  = fmt.Errorf("incomplete_source_list: %w", ErrUnavailable)
 	ErrTryLater        = errors.New("try_later")
 	ErrInvalidQuery    = errors.New("invalid_query")
 	ErrInvalidKey      = errors.New("invalid_key")
