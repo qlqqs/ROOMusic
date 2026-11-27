@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 79
+- **Total Sessions**: 80
 - **Last Active**: 2026-11-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~760 | Active |
+| `journal-2.md` | ~804 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 80 | 2026-11-27 | 模型修正、程序整理：程序规则批（规则 110–112）与修正层第一版上线 | `92f6335c`, `68e2d5d7`, `15b881f8`, `2686c8e8`, `1a786741`, `e09e96a5`, `fe368574`, `9b79fa44`, `41078254`, `97f62ef4`, `28bc01fb`, `fce34556`, `7559e47f`, `efa38d10`, `afc24393`, `2c01fdc1`, `1e915cea`, `03109743`, `8032fdee`, `09740cd9`, `6796dc4f`, `12e7bbe2`, `15d9b75c` | `main` |
 | 79 | 2026-11-27 | 真机试用整理问题修复（R1–R7） | `4dc3a2b1`, `d24d1550`, `a36c6988`, `fb41170a`, `62d0e584`, `ac2af12c`, `ae828b91`, `c34d0511`, `00fc60a6` | `main` |
 | 78 | 2026-11-27 | 管家单张专辑整理工具与技能 | `666b3ff4`, `164aef7b`, `993434f4`, `d3a8bbe7`, `c2b707fb`, `27bcd74e` | `main` |
 | 77 | 2026-11-26 | 整理链梳理：11 个子任务实施与总体验收 | `4be720e3`, `38d7a632`, `e9ccb82e`, `d2bda35c`, `dbb1eb0f`, `a68a20df`, `8818b55b`, `d30eab29`, `b6b33a10`, `bb968a2f`, `e1c74c7e`, `5286fcd0`, `04de5a07`, `2f026915`, `7bb23de1`, `c8bbe3d5`, `16153125` | `main` |
