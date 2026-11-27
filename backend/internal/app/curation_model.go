@@ -210,8 +210,8 @@ func backgroundPrompt(kind model.TaskKind) string {
 	}
 }
 
-func selectionActions(reply string, items []curation.PendingItem) ([]provider.ToolCall, error) {
-	invalid := errors.New("选择答复与本批候选不符")
+func modelItemRows(reply string) ([]json.RawMessage, error) {
+	invalid := errors.New("批次答复格式无效")
 	reply = strings.TrimSpace(reply)
 	if first, body, ok := strings.Cut(reply, "\n"); ok && (strings.TrimSpace(first) == "```" || strings.EqualFold(strings.TrimSpace(first), "```json")) {
 		if data, ok := strings.CutSuffix(body, "\n```"); ok {
@@ -237,6 +237,15 @@ func selectionActions(reply string, items []curation.PendingItem) ([]provider.To
 		return nil, invalid
 	}
 
+	return rows, nil
+}
+
+func selectionActions(reply string, items []curation.PendingItem) ([]provider.ToolCall, error) {
+	invalid := errors.New("选择答复与本批候选不符")
+	rows, err := modelItemRows(reply)
+	if err != nil {
+		return nil, invalid
+	}
 	decisions := make(map[string]json.RawMessage, len(rows))
 	for _, row := range rows {
 		var claim struct {

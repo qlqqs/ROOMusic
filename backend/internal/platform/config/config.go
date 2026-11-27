@@ -48,12 +48,18 @@ type Server struct {
 	ScanWorkers   int
 }
 
-// Load 从环境变量读取并校验配置；缺少必需项或生产环境不安全时返回错误。
-func Load() (Server, error) {
+// DataDirectory 单独定位实例数据，无需加载数据库凭据。
+func DataDirectory() string {
 	dataDirectory := strings.TrimSpace(os.Getenv("ROOMUSIC_DATA_DIR"))
 	if dataDirectory == "" {
 		dataDirectory = "./data"
 	}
+	return dataDirectory
+}
+
+// Load 从环境变量读取并校验配置；缺少必需项或生产环境不安全时返回错误。
+func Load() (Server, error) {
+	dataDirectory := DataDirectory()
 	publicURL := strings.TrimSpace(os.Getenv("ROOMUSIC_PUBLIC_URL"))
 	if publicURL != "" {
 		parsed, err := url.Parse(publicURL)

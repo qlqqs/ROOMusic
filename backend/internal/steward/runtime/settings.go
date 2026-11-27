@@ -87,8 +87,14 @@ type UserSettingsInput struct {
 	Overrides json.RawMessage
 }
 
-const settingsColumns = `user_id::text,endpoint,key_ciphertext,key_last_four,protocol,model,
- display_name,probe_result,probed_at,overrides,updated_at,review_model,search_source,searxng_url,search_key_ciphertext,search_key_last_four,default_mode`
+const modelColumns = `user_id::text,endpoint,key_ciphertext,key_last_four,protocol,model,
+ display_name,probe_result,probed_at,overrides,updated_at,review_model,search_source,searxng_url`
+const settingsColumns = modelColumns + `,search_key_ciphertext,search_key_last_four,default_mode`
+
+// GetModelSettings 为后台模型连接读取配置，不取搜索服务的凭据。
+func (s *Store) GetModelSettings(ctx context.Context, id string) (UserSettings, error) {
+	return readSettingsRow(s.db.QueryRowContext(ctx, `SELECT `+modelColumns+`,NULL::bytea,''::text,default_mode FROM steward_user_settings WHERE user_id=$1::uuid`, id))
+}
 
 // GetUserSettings 读取当前用户的设置，尚未保存时返回默认设置。
 func (s *Store) GetUserSettings(ctx context.Context, userID string) (UserSettings, error) {
@@ -99,8 +105,12 @@ func (s *Store) GetUserSettings(ctx context.Context, userID string) (UserSetting
 func ReadUserSettings(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, userID string) (UserSettings, error) {
-	settings, err := scanSettings(q.QueryRowContext(ctx, `SELECT `+settingsColumns+`
+	return readSettingsRow(q.QueryRowContext(ctx, `SELECT `+settingsColumns+`
  FROM steward_user_settings WHERE user_id=$1::uuid`, userID))
+}
+
+func readSettingsRow(row *sql.Row) (UserSettings, error) {
+	settings, err := scanSettings(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserSettings{SearchSource: "none", DefaultMode: "assistant"}, nil
 	}

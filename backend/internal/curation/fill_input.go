@@ -1,0 +1,279 @@
+// 试填只传扫描层的白名单字段，匹配结论和外部候选只用于选样。
+package curation
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
+	"github.com/qlqq/roomusic/backend/internal/operations"
+)
+
+type FillFile struct {
+	ID       string              `json:"file_id"`
+	Path     string              `json:"path"`
+	Cue      string              `json:"cue,omitempty"`
+	Tags     map[string][]string `json:"tags"`
+	Scan     map[string]string   `json:"scan"`
+	ScanTags metadata.ScanTags   `json:"scan_tags"`
+	// 标签原文按语义字段索引，供真实值保护与扫描署名比较使用。
+	Real    map[string][]string `json:"real_tag_fields,omitempty"`
+	CueTags []string            `json:"cue_tags,omitempty"`
+}
+type FillRelease struct {
+	ID     string            `json:"release_id"`
+	Scan   map[string]string `json:"scan"`
+	HasCue bool              `json:"has_cue"`
+	HasLog bool              `json:"has_log"`
+	Files  []FillFile        `json:"files"`
+}
+type FillSample struct {
+	Release string   `json:"release_id"`
+	Status  string   `json:"status"`
+	Shapes  []string `json:"shapes,omitempty"`
+}
+
+type FillItem struct {
+	Sample      []FillSample  `json:"-"`
+	ID          string        `json:"item_id"`
+	Digest      string        `json:"digest"`
+	Directories []string      `json:"directories"`
+	Releases    []FillRelease `json:"releases"`
+}
+
+type fillSample struct {
+	id, status string
+	scan       map[string]string
+	cue, log   bool
+	shapes     []string
+}
+
+func fillSeeds(ctx context.Context, tx *sql.Tx) ([]fillSample, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT r.id::text, coalesce(mr.status,ws.status,'pending'),
+ jsonb_strip_nulls(jsonb_build_object('album',r.title,'album_artist',coalesce(nullif(r.album_artist,''),r.artist),'year',r.year::text,
+ 'medium',r.media_type,'edition',r.edition,'catalog_number',r.catalog_number,'barcode',r.barcode)),
+ a.n,a.multidisc,a.m4a,a.cue OR coalesce(g.source_refs @? '$[*] ? (@ like_regex "[.]cue$" flag "i")',false),coalesce(g.source_refs @? '$[*] ? (@ like_regex "[.]log$" flag "i")',false),
+ coalesce(mr.reason='partial_subset' OR ws.result->>'rule'='partial_subset',false) OR a.partial,
+ coalesce(array_length(r.scan_version_terms,1),0)>0,coalesce(a.compilation,false)
+ FROM curation_eligible_releases v JOIN releases r ON r.id=v.id
+ LEFT JOIN curation_release_match_results mr ON mr.release_id=r.id AND mr.source='musicbrainz'
+ LEFT JOIN curation_work_states ws ON ws.subject='release' AND ws.target_id=r.id
+ LEFT JOIN release_grouping_evidence g ON g.release_id=r.id
+ JOIN LATERAL (SELECT count(*) n,count(DISTINCT m.position)>1 multidisc,
+ bool_or(lower(t.relative_path) LIKE '%.m4a') m4a,bool_or(nullif(t.cue_sheet_path,'') IS NOT NULL) cue,
+ coalesce(max((t.scan_tags->>'track_total')::int)>count(*),false) partial,
+ count(DISTINCT t.artist)>1 AND EXISTS(SELECT FROM release_field_decisions d WHERE d.release_id=r.id AND d.selected_source='compilation') compilation
+ FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present') a ON true
+ ORDER BY r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []fillSample
+	for rows.Next() {
+		var s fillSample
+		var raw []byte
+		var n int
+		var multi, m4a, partial, version, comp bool
+		if err := rows.Scan(&s.id, &s.status, &raw, &n, &multi, &m4a, &s.cue, &s.log, &partial, &version, &comp); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &s.scan); err != nil {
+			return nil, err
+		}
+		for _, p := range []struct {
+			name string
+			yes  bool
+		}{{"single", n == 1}, {"partial", partial}, {"m4a", m4a}, {"multidisc", multi}, {"rip", s.cue || s.log}, {"compilation", comp || metadata.IsCompilationPlaceholder(s.scan["album_artist"])}, {"edition", version}} {
+			if p.yes {
+				s.shapes = append(s.shapes, p.name)
+			}
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func LoadFillItems(ctx context.Context, tx *sql.Tx, limit int) ([]FillItem, error) {
+	seeds, err := fillSeeds(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]fillSample{}
+	var priority, other []string
+	controls := map[string][]string{}
+	for _, s := range seeds {
+		byID[s.id] = s
+		switch s.status {
+		case "unmatched", "conflict":
+			priority = append(priority, s.id)
+		case "matched":
+			for _, shape := range s.shapes {
+				controls[shape] = append(controls[shape], s.id)
+			}
+		default:
+			other = append(other, s.id)
+		}
+	}
+	var controlIDs []string
+	for round := 0; round < 2; round++ {
+		for _, shape := range []string{"single", "partial", "m4a", "multidisc", "rip", "compilation", "edition"} {
+			for len(controls[shape]) > 0 {
+				id := controls[shape][0]
+				controls[shape] = controls[shape][1:]
+				if !slices.Contains(controlIDs, id) {
+					controlIDs = append(controlIDs, id)
+					break
+				}
+			}
+		}
+	}
+	// 优先保留问题样本，多形态对照最多占三分之一；不足时用剩余样本补足。
+	first := min(len(priority), limit-min(len(controlIDs), limit/3))
+	order := slices.Concat(priority[:first], controlIDs, priority[first:], other)
+	seen := map[string]bool{}
+	out := []FillItem{}
+	for len(order) > 0 && len(out) < limit {
+		n := min(limit-len(out), len(order), 64)
+		ids := slices.DeleteFunc(slices.Clone(order[:n]), func(id string) bool { return seen[id] })
+		order = order[n:]
+		if len(ids) == 0 {
+			continue
+		}
+		scopes, err := loadLocalScopes(ctx, tx, ids, nil, nil, true)
+		if err != nil {
+			return nil, err
+		}
+		var scopeIDs []string
+		for _, scope := range scopes {
+			scopeIDs = append(scopeIDs, scope.ReleaseIDs...)
+		}
+		scans, err := fillScanValues(ctx, tx, scopeIDs)
+		if err != nil {
+			return nil, err
+		}
+		bySeed := map[string]*localAlbum{}
+		for i := range scopes {
+			for _, id := range scopes[i].ReleaseIDs {
+				bySeed[id] = &scopes[i]
+			}
+		}
+		for _, id := range ids {
+			a := bySeed[id]
+			if seen[id] || a == nil {
+				continue
+			}
+			item := FillItem{ID: a.DirectoryKey, Directories: a.Directories}
+			var sources []string
+			for _, r := range a.Releases {
+				seen[r.ID] = true
+				s := byID[r.ID]
+				item.Sample = append(item.Sample, FillSample{Release: r.ID, Status: s.status, Shapes: s.shapes})
+				fr := FillRelease{ID: r.ID, Scan: s.scan, HasCue: s.cue, HasLog: s.log}
+				for _, t := range r.Tracks {
+					f := fillFile(t, scans[t.ID])
+					fr.Files = append(fr.Files, f)
+					sources = append(sources, operations.Fingerprint([]any{f.ID, f.Path, f.Cue, f.Tags, f.CueTags}))
+				}
+				item.Releases = append(item.Releases, fr)
+			}
+			slices.Sort(sources)
+			item.Digest = operations.Fingerprint(sources)
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func fillFile(t localTrack, scan map[string]string) FillFile {
+	f := FillFile{ID: t.FileID, Path: t.Path, Cue: t.Cue, Tags: map[string][]string{}, Scan: map[string]string{}, Real: map[string][]string{}, ScanTags: t.ScanTags}
+	// 歌词和编码诊断不参与修正。
+	f.ScanTags.SyncedLyrics = ""
+	f.ScanTags.LegacyEncodings = nil
+	f.ScanTags.LegacyArtistParts = nil
+	f.ScanTags.TrackGain, f.ScanTags.AlbumGain = nil, nil
+	f.ScanTags.TrackPeak, f.ScanTags.AlbumPeak = nil, nil
+	rawRoles := map[string]bool{}
+	for _, c := range t.Credits {
+		rawRoles[fillCreditField(c.Role)] = true
+	}
+	for k, o := range t.Observations {
+		f.Scan[k] = o.Value
+		// 拼接后的展示署名可能含有原标签没有的分隔符。
+		if rawRoles[k] {
+			continue
+		}
+		auth := metadata.FieldAuthenticity(k, o.Value, o.Source, o.Inferred, false)
+		if o.Value != "" && !o.Inferred && auth != metadata.Inferred && o.Source != "garbled" && o.Source != "default_fallback" && o.Source != "display_fallback" && o.Source != "compilation" && o.Source != "model_inferred" {
+			if strings.HasPrefix(o.Source, "cue_") {
+				f.CueTags = appendOnce(f.CueTags, k)
+			}
+			f.Tags[k] = append(f.Tags[k], o.Value)
+			if auth == metadata.Real {
+				f.Real[k] = append(f.Real[k], o.Value)
+			}
+		}
+	}
+	maps.Copy(f.Scan, scan)
+	if t.SourcePath != "" {
+		f.ID = operations.Fingerprint([]string{t.Root, t.SourcePath})
+	}
+	for _, c := range t.Credits {
+		if strings.HasPrefix(c.SourceKind, "cue") {
+			f.CueTags = appendOnce(f.CueTags, c.TagKey)
+		}
+		f.Tags[c.TagKey] = appendOnce(f.Tags[c.TagKey], c.RawValue)
+		role := fillCreditField(c.Role)
+		f.Real[role] = appendOnce(f.Real[role], c.RawValue)
+	}
+	for _, c := range t.ScanTags.Comments {
+		f.Tags[c.Key] = appendOnce(f.Tags[c.Key], c.Value)
+	}
+	for k, v := range t.Identifiers {
+		for _, s := range v {
+			f.Tags[k] = appendOnce(f.Tags[k], s)
+		}
+	}
+
+	slices.Sort(f.CueTags)
+	return f
+}
+
+func fillCreditField(role string) string {
+	if role == "track_artist" {
+		return "artist"
+	}
+	return role
+}
+
+func (f FillFile) segments() []string { return strings.Split(path.Clean(f.Path), "/") }
+
+func fillScanValues(ctx context.Context, tx *sql.Tx, ids []string) (map[string]map[string]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT t.id::text,jsonb_build_object('title',t.title,'artist',t.artist,'disc_number',t.disc_number::text,'track_number',t.position::text)
+ || coalesce((SELECT jsonb_object_agg(role,names) FROM (SELECT c.role,string_agg(c.name,' / ' ORDER BY c.position) names
+ FROM track_credits c WHERE c.track_id=t.id AND c.role IN ('lyricist','composer','arranger','conductor','performer','producer') GROUP BY c.role) credits),'{}'::jsonb)
+ FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[]) AND t.source_status='present'`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	scans := map[string]map[string]string{}
+	for rows.Next() {
+		var id string
+		var data []byte
+		var fields map[string]string
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return nil, err
+		}
+		scans[id] = fields
+	}
+	return scans, rows.Err()
+}

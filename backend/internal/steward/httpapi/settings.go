@@ -328,9 +328,9 @@ func (h *Handlers) resolveModelConfig(ctx context.Context, userID string) (runti
 }
 
 func modelConfig(settings runtime.UserSettings, userID string, secrets *secret.Store) (runtime.UserSettings, string, error) {
-	return backgroundModelConfig(settings, userID, secrets, "", false)
+	return backgroundModelConfig(settings, userID, secrets, "", false, true)
 }
-func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets *secret.Store, override string, verified bool) (runtime.UserSettings, string, error) {
+func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets *secret.Store, override string, verified, needsTools bool) (runtime.UserSettings, string, error) {
 	settings, support, err := effectiveSettings(settings)
 	if err != nil {
 		return settings, "", errInvalidModelConfig
@@ -373,7 +373,7 @@ func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets
 	if manual.ToolSupport != nil {
 		support = *manual.ToolSupport
 	}
-	if support == provider.ToolSupportUnsupported && (!verified || manual.ToolSupport != nil) {
+	if needsTools && support == provider.ToolSupportUnsupported && (!verified || manual.ToolSupport != nil) {
 		return settings, "", &ModelUnavailable{Reason: "tool_unsupported"}
 	}
 	return settings, string(key), nil
