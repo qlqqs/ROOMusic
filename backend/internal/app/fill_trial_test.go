@@ -1,0 +1,209 @@
+package app
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/curation"
+	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/steward/provider"
+)
+
+func TestBindFillAnswersIsolatesRows(t *testing.T) {
+	makeRows := func() []fillRow {
+		var rows []fillRow
+		for i, album := range []struct{ id, digest, title string }{
+			{"目录甲", "摘要甲", "雨天"}, {"目录乙", "摘要乙", "晴天"}, {"目录丙", "摘要丙", "雪天"},
+		} {
+			rows = append(rows, newFillRow(curation.FillItem{ID: album.id, Digest: album.digest, Releases: []curation.FillRelease{{
+				ID: album.id + "发行", Files: []curation.FillFile{{
+					ID: album.id + "文件", Tags: map[string][]string{"ALBUM": {album.title}},
+				}},
+			}}}, i+1))
+		}
+		return rows
+	}
+	answer := func(id, digest, title string) json.RawMessage {
+		t.Helper()
+		wire, err := json.Marshal(map[string]any{
+			"item_id": id, "digest": digest, "hints": []curation.FillHint{},
+			"fields": []curation.FillField{{
+				Target: "r1", Field: "album", Value: title,
+				Source: curation.FillCitation{File: "f1", Tag: "ALBUM", Quote: title},
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wire
+	}
+	a, b, c := answer("i1", "摘要甲", "雨天"), answer("i2", "摘要乙", "晴天"), answer("i3", "摘要丙", "雪天")
+	for _, tc := range []struct {
+		name         string
+		reply        []json.RawMessage
+		rowErrors    []string
+		fieldReasons []string
+	}{
+		{"乱序照样按项号绑定", []json.RawMessage{c, a, b}, []string{"", "", ""}, []string{"", "", ""}},
+		{"缺行", []json.RawMessage{c, a}, []string{"", "missing_row", ""}, []string{"", "", ""}},
+		{"重复行", []json.RawMessage{a, b, b, c}, []string{"", "duplicate_row", ""}, []string{"", "", ""}},
+		{"串行摘要", []json.RawMessage{a, answer("i2", "摘要甲", "雨天"), c}, []string{"", "digest_mismatch", ""}, []string{"", "", ""}},
+		{"串行片段", []json.RawMessage{a, answer("i2", "摘要乙", "雨天"), c}, []string{"", "", ""}, []string{"", "quote_not_found", ""}},
+		{"长号不能绑定", []json.RawMessage{a, answer("目录乙", "摘要乙", "晴天"), c}, []string{"", "missing_row", ""}, []string{"", "", ""}},
+		{"单行格式错", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","digest":"摘要乙","fields":[],"hints":[],"extra":0}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := makeRows()
+			bindFillAnswers(rows, tc.reply)
+			for i, got := range rows {
+				if got.Error != tc.rowErrors[i] {
+					t.Errorf("%s 错误=%q，期望 %q", got.Input.ShortID, got.Error, tc.rowErrors[i])
+				}
+				if tc.rowErrors[i] != "" {
+					if len(got.Checks) != 0 || len(got.Hints) != 0 {
+						t.Errorf("错误行产生了字段或线索 %+v", got)
+					}
+					continue
+				}
+				reason := tc.fieldReasons[i]
+				if len(got.Checks) != 1 || got.Checks[0].Reason != reason || got.Checks[0].Accepted != (reason == "") {
+					t.Errorf("%s 核对=%+v，期望原因 %q", got.Input.ShortID, got.Checks, reason)
+				}
+			}
+		})
+	}
+}
+
+func TestFillModelItemRowsRejectsInvalidBatch(t *testing.T) {
+	for _, reply := range []string{
+		"", "模型说明", `[]`, `{"items":null}`, `{"items":{}}`,
+		`{"items":[],"items":[]}`, `{"items":[],"extra":0}`, `{"items":[]} {}`, `{"items":[{}`,
+	} {
+		if rows, err := modelItemRows(reply); err == nil {
+			t.Errorf("错误整批 %q 被接受为 %s", reply, rows)
+		}
+	}
+}
+
+func TestFillTrialShortIDMapping(t *testing.T) {
+	item := curation.FillItem{
+		ID: "范围原编号", Digest: "真实来源摘要",
+		Directories: []string{"测试集/青い海/碟一", "测试集/青い海/碟二"},
+		Releases: []curation.FillRelease{
+			{ID: "发行甲原编号", Files: []curation.FillFile{
+				{ID: "虚轨甲", Path: "测试集/青い海/碟一/整轨.cue#track-1@整轨.flac", Cue: "测试集/青い海/碟一/整轨.cue"},
+				{ID: "虚轨乙", Path: "测试集/青い海/碟一/整轨.cue#track-2@整轨.flac", Cue: "测试集/青い海/碟一/整轨.cue"},
+			}},
+			{ID: "发行乙原编号", Files: []curation.FillFile{{ID: "文件丙", Path: "测试集/青い海/碟二/03 空.flac"}}},
+		},
+	}
+	row := newFillRow(item, 7)
+	want := map[string]string{
+		"i7": item.ID, "d1": item.Directories[0], "d2": item.Directories[1],
+		"r1": "发行甲原编号", "r2": "发行乙原编号",
+		"f1": "虚轨甲", "f2": "虚轨乙", "f3": "文件丙",
+	}
+	model := row.modelInput
+	if row.Input.ShortID != "i7" || model.ID != "i7" || model.Digest != item.Digest || !maps.Equal(row.Input.IDs, want) {
+		t.Fatalf("编号或摘要错误 %+v %+v", row.Input, model)
+	}
+	if len(model.Releases) != 2 || model.Releases[0].ID != "r1" || model.Releases[1].ID != "r2" ||
+		!slices.Equal(model.Directories, []fillDirectory{{"d1", item.Directories[0]}, {"d2", item.Directories[1]}}) ||
+		model.Releases[0].Files[0].ID != "f1" || model.Releases[0].Files[1].ID != "f2" || model.Releases[1].Files[0].ID != "f3" ||
+		model.Releases[0].Files[1].Cue != item.Releases[0].Files[1].Cue {
+		t.Fatalf("模型编号或虚轨信息错误 %+v", model)
+	}
+	if row.Input.ID != want["i7"] || row.Input.Releases[1].ID != want["r2"] || row.Input.Releases[1].Files[0].ID != want["f3"] {
+		t.Fatalf("真实输入被短号改写 %+v", row.Input)
+	}
+	raw := json.RawMessage(`{"item_id":"i7","digest":"真实来源摘要","fields":[
+		{"target":"d1","field":"group","value":"青い海","source":{"file_id":"f2","segment":1,"quote":"青い海"}},
+		{"target":"d2","field":"group","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}},
+		{"target":"f3","field":"title","value":"空","source":{"file_id":"f3","segment":3,"quote":"03 空.flac"}},
+		{"target":"r1","field":"title","value":"青","source":{"file_id":"f1","segment":3,"quote":"整轨.cue#track-1@整轨.flac"}},
+		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"r1","segment":1,"quote":"青い海"}},
+		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"f4","segment":1,"quote":"青い海"}},
+		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"虚轨甲","segment":1,"quote":"青い海"}},
+		{"target":"d3","field":"group","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}}
+	],"hints":[{"release_id":"r2","origin":"local","title":"青い海"},{"release_id":"f3","origin":"memory","title":"青い海"}]}`)
+	rows := []fillRow{row}
+	bindFillAnswers(rows, []json.RawMessage{raw})
+	got := rows[0]
+	if got.Error != "" || string(got.Raw) != string(raw) || len(got.Checks) != 8 || len(got.Hints) != 2 {
+		t.Fatalf("报告的原始行或核对项错误 %+v", got)
+	}
+	for i, expected := range []struct{ target, file, reason string }{
+		{want["d1"], want["f2"], ""}, {want["d2"], want["f3"], ""}, {want["f3"], want["f3"], ""},
+		{want["r1"], want["f1"], "invalid_target_or_field"}, {want["r1"], "", "unknown_source_file"},
+		{want["r1"], "", "unknown_source_file"}, {want["r1"], "", "unknown_source_file"},
+		{"", want["f3"], "invalid_target_or_field"},
+	} {
+		check := got.Checks[i]
+		if check.Target != expected.target || check.Source.File != expected.file ||
+			check.Reason != expected.reason || check.Accepted != (expected.reason == "") {
+			t.Errorf("第 %d 项 %+v，期望 %+v", i, check, expected)
+		}
+	}
+	if got.Hints[0].Release != want["r2"] || got.Hints[0].Error != "" || got.Hints[1].Error != "unknown_hint_release" {
+		t.Errorf("线索发行号还原错误 %+v", got.Hints)
+	}
+}
+
+func TestSummarizeFillCountsChangedTargetsAndSwappedFields(t *testing.T) {
+	check := func(target, field, value string, accepted, different bool, reason string) curation.FillCheck {
+		return curation.FillCheck{
+			FillField: curation.FillField{Target: target, Field: field, Value: value},
+			Accepted:  accepted, Different: different, Reason: reason,
+		}
+	}
+	summary := summarizeFill(FillReport{Albums: []fillRow{{
+		Input: fillReportInput{FillItem: curation.FillItem{Releases: []curation.FillRelease{{
+			ID: "发行", Scan: map[string]string{"album": "青い海", "album_artist": "白云"},
+		}}}},
+		Checks: []curation.FillCheck{
+			check("甲", "artist", "青空", true, true, ""),
+			check("甲", "artist", "雨", false, false, "quote_not_found"),
+			check("甲", "artist", "白云", true, true, ""),
+			check("乙", "artist", "青空", true, true, ""),
+			check("发行", "album", "白云", false, false, "real_tag_replacement"),
+			check("发行", "album_artist", "青い海", false, false, "real_tag_replacement"),
+		},
+	}}})
+	count := summary.Fields["artist"]
+	if summary.Different != 2 || summary.Swaps != 1 || count.Total != 4 || count.Passed != 3 || count.Rate == nil || *count.Rate != 0.75 ||
+		summary.Reasons["quote_not_found"] != 1 || summary.Reasons["real_tag_replacement"] != 2 || summary.Fields["composer"].Rate != nil {
+		t.Fatalf("汇总错误 %+v", summary)
+	}
+}
+
+func TestFillCallErrorClassification(t *testing.T) {
+	delay := 2 * time.Second
+	for _, tc := range []struct {
+		name  string
+		err   error
+		code  string
+		retry bool
+		after time.Duration
+	}{
+		{"超时", &provider.Error{Kind: provider.ErrorTimeout}, "temporary", true, 0},
+		{"连接失败", &provider.Error{Kind: provider.ErrorUnreachable}, "temporary", true, 0},
+		{"流中断", &provider.Error{Kind: provider.ErrorStreamInterrupted}, "temporary", true, 0},
+		{"上游暂时限流", &provider.Error{Kind: provider.ErrorRateLimit, StatusCode: 429, RetryDelay: &delay}, "temporary", true, delay},
+		{"服务端失败", &provider.Error{Kind: provider.ErrorOther, StatusCode: 503}, "temporary", true, 0},
+		{"服务端未单列的状态码", &provider.Error{Kind: provider.ErrorOther, StatusCode: 501}, "temporary", true, 0},
+		{"额度耗尽", &provider.Error{Kind: provider.ErrorRateLimit, StatusCode: 429, Class: "provider_quota"}, "provider_quota", false, 0},
+		{"认证失败", &provider.Error{Kind: provider.ErrorAuthentication, StatusCode: 401}, "configuration", false, 0},
+		{"配置错误", &stewardapi.ModelUnavailable{Reason: "not_configured"}, "not_configured", false, 0},
+		{"输出截断", stewardapi.ErrFillOutputLimit, "output_limit", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, retry, after := fillCallError(tc.err)
+			if code != tc.code || retry != tc.retry || after != tc.after {
+				t.Fatalf("失败分类 %q %v %v，期望 %q %v %v", code, retry, after, tc.code, tc.retry, tc.after)
+			}
+		})
+	}
+}

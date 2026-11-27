@@ -43,6 +43,17 @@ func runCommand(args []string, env resetPasswordEnv) int {
 			fmt.Fprintf(env.stdout, "roomusic %s\n", version)
 		}
 		return 0
+	case "curation":
+		const usage = "用法：roomusic curation fill-trial [--limit 50] [--batch 8] [--out 文件] [--probe-hints]"
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h" || args[1] == "help") {
+			fmt.Fprintln(env.stdout, usage)
+			return 0
+		}
+		if len(args) < 2 || args[1] != "fill-trial" {
+			fmt.Fprintln(env.stderr, usage)
+			return 2
+		}
+		return runFillTrial(ctx, args[2:], env.stdout, env.stderr)
 	case "reset-password":
 		return runResetPassword(ctx, args[1:], env)
 	case "backup":

@@ -77,6 +77,7 @@ import (
 
 // App 是装配完成的应用：请求 handler 加上需要在停机时等待的后台工作。
 type App struct {
+	trial             fillTrial
 	steward           *runtime.Supervisor
 	mux               *http.ServeMux
 	handler           http.Handler
@@ -507,7 +508,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 			supervisor.CancelUser(userID)
 		}
 	}).Register(mux)
-	return &App{steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService, catalogDone: catalogDone, analysisDone: analysisDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
+	trial := fillTrial{db: database}
+	if l, ok := launcher.(backgroundLauncher); ok {
+		trial.api = l.api
+		opts := assembly.music
+		opts.DataDirectory = ""
+		trial.finder = curationMusicBrainz{musicbrainz.New(opts)}
+	}
+	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService, catalogDone: catalogDone, analysisDone: analysisDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
 }
 
 // InitializeCatalog 在允许扫描与治理写入前短事务登记目标版本，不发现对象或等待回填。

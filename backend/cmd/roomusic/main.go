@@ -95,6 +95,9 @@ func main() {
 			logger.Error("出站代理设置加载失败", "event", "network.proxy.load_failed", "module", "network")
 		} else {
 			requestHandler = application.Handler()
+			if err := serveFillTrial(applicationContext, settings.DataDirectory, application); err != nil {
+				logger.Warn("试填入口不可用", "error", err)
+			}
 		}
 	}
 	server := &http.Server{

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
@@ -56,11 +57,11 @@ func (h *Handlers) backgroundConfig(ctx context.Context, userID string) (identit
 
 // BackgroundModelIdentity 的两个摘要只在后台比较，不对外公开。
 func (h *Handlers) BackgroundModelIdentity(ctx context.Context, actor, override string) (model, configKey, modelKey, reason string, err error) {
-	raw, err := h.store.GetUserSettings(ctx, actor)
+	raw, err := h.store.GetModelSettings(ctx, actor)
 	if err != nil {
 		return "", "", "", "", err
 	}
-	settings, _, err := backgroundModelConfig(raw, actor, h.secrets, override, false)
+	settings, _, err := backgroundModelConfig(raw, actor, h.secrets, override, false, true)
 	var unavailable *ModelUnavailable
 	if errors.As(err, &unavailable) {
 		reason = unavailable.Reason
@@ -90,7 +91,7 @@ func (h *Handlers) BackgroundModelIdentity(ctx context.Context, actor, override 
 	return settings.Model, configKey, modelKey, reason, nil
 }
 
-func (h *Handlers) curationConfig(ctx context.Context, actor, override string, verified bool) (identity.User, runtime.UserSettings, string, error) {
+func (h *Handlers) curationConfig(ctx context.Context, actor, override string, verified, needsTools bool) (identity.User, runtime.UserSettings, string, error) {
 	user, err := h.guard.EnabledUser(ctx, actor)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && user.Role != "admin" {
 		return user, runtime.UserSettings{}, "", &ModelUnavailable{Reason: "enabler_unavailable"}
@@ -98,11 +99,11 @@ func (h *Handlers) curationConfig(ctx context.Context, actor, override string, v
 	if err != nil {
 		return user, runtime.UserSettings{}, "", err
 	}
-	raw, err := h.store.GetUserSettings(ctx, actor)
+	raw, err := h.store.GetModelSettings(ctx, actor)
 	if err != nil {
 		return user, raw, "", err
 	}
-	settings, key, err := backgroundModelConfig(raw, actor, h.secrets, override, verified)
+	settings, key, err := backgroundModelConfig(raw, actor, h.secrets, override, verified, needsTools)
 	return user, settings, key, err
 }
 
@@ -128,7 +129,7 @@ func backgroundOutboundFailure(err error) error {
 }
 
 func (h *Handlers) ProbeCurationModel(ctx context.Context, actor, model string, tools bool) (provider.Usage, error) {
-	user, settings, key, err := h.curationConfig(ctx, actor, model, true)
+	user, settings, key, err := h.curationConfig(ctx, actor, model, true, true)
 	if err != nil {
 		return provider.Usage{}, err
 	}
@@ -145,7 +146,7 @@ func (h *Handlers) ProbeCurationModel(ctx context.Context, actor, model string, 
 }
 
 func (h *Handlers) EstimateCuration(ctx context.Context, r *runtime.Runner, p BackgroundParams) (int64, error) {
-	user, settings, _, err := h.curationConfig(ctx, p.UserID, p.Model, p.Verified)
+	user, settings, _, err := h.curationConfig(ctx, p.UserID, p.Model, p.Verified, true)
 	if err != nil {
 		return 0, err
 	}
@@ -187,7 +188,7 @@ func nativeSearchEnabled(settings runtime.UserSettings) bool {
 
 // StartBackground 启动独立于管理员登录会话的自动整理运行。
 func (h *Handlers) StartBackground(ctx context.Context, p BackgroundParams) (*runtime.Run, error) {
-	user, settings, key, err := h.curationConfig(ctx, p.UserID, p.Model, p.Verified)
+	user, settings, key, err := h.curationConfig(ctx, p.UserID, p.Model, p.Verified, true)
 	if err != nil {
 		return nil, err
 	}
@@ -223,4 +224,66 @@ func (h *Handlers) StartBackground(ctx context.Context, p BackgroundParams) (*ru
 		closeClient()
 	}
 	return run, err
+}
+
+var ErrFillOutputLimit = errors.New("试填模型达到输出上限")
+
+// FillTrialText 复用整理模型的认证与出站策略，直接读单个响应流。
+func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget int64) (string, provider.Usage, error) {
+	var usage provider.Usage
+	user, settings, key, err := h.curationConfig(ctx, actor, override, true, false)
+	if err != nil {
+		return "", usage, err
+	}
+	p, closeClient, err := h.openModel(ctx, user, settings, key)
+	if err != nil {
+		return "", usage, backgroundOutboundFailure(err)
+	}
+	defer closeClient()
+	req := provider.Request{Model: settings.Model, System: system, MaxOutputTokens: 8192, Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: input}}}}}
+	size, err := provider.RequestTokens(provider.Protocol(settings.Protocol), settings.Endpoint, req)
+	if err != nil {
+		return "", usage, err
+	}
+	if size > budget {
+		available := budget - (size - int64(req.MaxOutputTokens))
+		if available <= 0 {
+			return "", usage, &ModelUnavailable{Reason: "request_budget"}
+		}
+		req.MaxOutputTokens = int(available)
+	}
+	stream, err := p.Stream(provider.SingleAttempt(ctx), req)
+	if err != nil {
+		return "", usage, err
+	}
+	defer stream.Close()
+	var answer strings.Builder
+	safeAnswer := func() string {
+		v := answer.String()
+		if key != "" && strings.Contains(v, key) {
+			return ""
+		}
+		return v
+	}
+	for {
+		ev, err := stream.Next()
+		if err != nil {
+			return safeAnswer(), usage, err
+		}
+		switch ev.Type {
+		case provider.EventText:
+			answer.WriteString(ev.Text)
+		case provider.EventUsage:
+			if ev.Usage != nil {
+				usage = *ev.Usage
+			}
+		case provider.EventToolCall, provider.EventSearch:
+			return safeAnswer(), usage, errors.New("试填模型返回工具调用")
+		case provider.EventDone:
+			if ev.Finish != nil && ev.Finish.Reason == provider.FinishOutputLimit {
+				return safeAnswer(), usage, ErrFillOutputLimit
+			}
+			return safeAnswer(), usage, nil
+		}
+	}
 }

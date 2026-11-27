@@ -302,6 +302,19 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 `verify_name` 的决定为 `typo`、`keep` 或 `undetermined`。只有已对上 MusicBrainz 且本地名字与外部名字为同一文字、相差 1–2 处时才建立核对项，版本后缀和 `feat.` 不计入差异。`typo` 采用已核实的 MusicBrainz 写法并按核对等级写自动层（第 3 级或第 2 级），不写 `curation_match_names` 或人工层；`keep` 保留本地原文，`undetermined` 不写入。相同无序名字对只询问一次，否定结果永久写入 `curation_artist_negative_pairs` 并阻止重复询问。艺人身份 `same` 才建立 MusicBrainz 艺人对应或合并，`different` 写否定对，`undetermined` 保持原样。独立审查不再介入这些决定。
 
+### 5.4 只读试填与修正层出处核对
+
+容器内执行 `roomusic curation fill-trial [--limit 50] [--batch 8] [--out 文件] [--probe-hints]`。CLI 通过数据目录的私有 Unix 套接字 `.runtime/fill-trial.sock` 使用运行中实例的整理模型。选样、配置与探测证据在同一只读快照内领取，随后关闭事务。模型调用零工具，认证由实例处理；试填不写业务表、会话、每日用量或来源缓存。可选 MusicBrainz 探测共用实例每秒一次的限速器，结果随 JSON 报告输出。
+
+模型行以短项号 `iN` 和真实来源 `digest` 双重绑定。发行 `rN`、曲目文件 `fN` 和目录 `dN` 在项内独立编号，从 1 开始；文件号跨本项所有发行连续，目录号按输入目录顺序。报告的 `albums[].input.id_map` 保存短号到真实项号、发行号、文件号或目录路径的对照。还原字段目标、出处文件和线索的发行号后才核对，未知出处记 `unknown_source_file`，未知字段目标记 `invalid_target_or_field`。记忆只用于查询线索。
+
+`backend/internal/curation/fill_verify.go` 的 `CheckFillFields(item FillItem, fields []FillField) []FillCheck` 要求逐字引文位于指定文件的标签或路径段中。完整来源和引文都须能导出值，真实标签只允许删除式清理，同一出处片段不能同时填专辑名和艺人。
+
+- 年份、版本、地区、介质、目录号、条码、专辑类型和署名可提取 `()`、`（）`、`[]`、`【】` 内的文字，再按字段规则清理。专辑名、曲名、归组只可删除括注。非署名文本的字段切分只用两侧带空白的 `-`、`–`、`—`，保留标题 `Love / Hate` 的完整性。
+- 署名沿用署名分隔符，可去掉开头的 `feat.`、`ft.`、`featuring`、`with`、`CV`、`Vo.`、`Vocal` 及相邻冒号、句点或空白，大小写不敏感。例如 `キャラ (CV: 声優名)` 可以填艺人 `声優名`。
+- 碟号、曲号只取自路径段中完整的 1–3 位正整数串，引文须覆盖完整数字串。按数值核对真实标签和扫描值。例如 `1-01 标题.flac` 的 `01` 可填曲号 `1`；四位年份内部的三位截串不能作曲号。
+- 扫描差异按目标字段计数。署名比较通过值集合与扫描署名拆分集合，碟号和曲号比较整数，其他文字逐值比较。输出截断记 `output_limit`，多项截断或整批格式错误时对半重试，单项保留失败原因。瞬时失败同批最多追加两次重试，每次调用和用量均保留在 `attempts`。
+
 ## 6. 整理艺人
 
 艺人身份联网是管理员手动触发的独立功能，不依赖自动整理总开关，也不创建专辑整理项。单艺人入口为 `GET /api/v1/artists/{id}/web-search` 和 `POST /api/v1/artists/{id}/web-search`。全量队列为 `GET /api/v1/admin/curation/artist-web-search`、`POST /api/v1/admin/curation/artist-web-search` 和 `DELETE /api/v1/admin/curation/artist-web-search`。
