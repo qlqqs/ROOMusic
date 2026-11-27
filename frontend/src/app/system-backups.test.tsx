@@ -31,7 +31,8 @@ describe("系统备份：状态、文件与权限", () => {
     const { api, data } = setup({ version: { version: "0.1.0", commit: null } });
     render();
     const table = await ready();
-    expect(await screen.findByText("0.1.0")).toBeTruthy();
+    // 侧边栏的品牌区也显示版本号，这里只核对备份状态里的那一处。
+    expect(await within(await screen.findByRole("region", { name: "状态" })).findByText("0.1.0")).toBeTruthy();
     expect(screen.getAllByText(formatDateTime(data.status.last_success_at ?? "")).length).toBeGreaterThan(0);
     expect(screen.getByText(formatDateTime(data.status.next_scheduled_at ?? ""))).toBeTruthy();
     for (const source of ["自动", "手动", "版本切换前", "恢复前"]) expect(within(table).getByText(source)).toBeTruthy();
