@@ -12,7 +12,7 @@ import (
 // Version 是规范化规则与内置字表的共同版本；修改任一规则均需升级并重建投影。
 const Version = 2
 
-// Text 依次进行 NFKC、完整大小写折叠、拉丁附加符清理、假名与繁简转换及空白折叠。
+// Text 在通用规范化后压缩标点旁的空格，生成名字比对键。
 // 调用方负责 UTF-8、长度和控制字符校验；本函数不截断、不音译、不修改显示原文。
 // 前置条件：本进程必须已成功调用 LoadEmbedded；违反此前置条件会 panic。
 // 字表加载失败应由调用方阻止新投影构建/发布并保留旧搜索，不得调用本函数降级。
@@ -22,6 +22,11 @@ func Text(raw string) string {
 
 // LegacyArtistKey 计算第一版名字键，供既有人工路由定位原写法。
 func LegacyArtistKey(raw string) string {
+	return normalizeText(raw, embeddedTables.require())
+}
+
+// SearchText 生成普通搜索键，保留标点两侧的词间空格。
+func SearchText(raw string) string {
 	return normalizeText(raw, embeddedTables.require())
 }
 
@@ -76,13 +81,33 @@ func Loose(key string) string {
 	if strings.ContainsRune(key, '\u02bc') {
 		key = CompactPunctuationSpaces(strings.ReplaceAll(key, "ʼ", "'"))
 	}
+	return SearchCompact(key)
+}
+
+// SearchCompact 沿用第一版搜索规则，在保留词间空格的搜索键上直接删除标点和符号。
+func SearchCompact(key string) string {
 	compact := strings.Map(func(r rune) rune {
-		if unicode.IsPunct(r) || unicode.IsSymbol(r) {
+		if unicode.IsPunct(r) || unicode.IsSymbol(r) || r == '\u02bc' {
 			return -1
 		}
 		return r
 	}, key)
 	return strings.Join(strings.Fields(compact), " ")
+}
+
+// SearchLoose 用标点和符号分隔普通搜索词。斜杠和句点沿用紧写简称（AC/DC、S.H.E）的检索规则。
+func SearchLoose(key string) string {
+	words := strings.Map(func(r rune) rune {
+		switch {
+		case r == '/' || r == '.':
+			return -1
+		case unicode.IsPunct(r) || unicode.IsSymbol(r) || r == '\u02bc':
+			return ' '
+		default:
+			return r
+		}
+	}, key)
+	return strings.Join(strings.Fields(words), " ")
 }
 
 func normalizeText(raw string, table characterTable) string {

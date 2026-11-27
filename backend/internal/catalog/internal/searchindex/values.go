@@ -35,9 +35,13 @@ func normalizeValues(values []value) (string, error) {
 		if !utf8.ValidString(v.Original) || len(v.Original) > 4096 {
 			return "", errors.New("search source text exceeds budget or is invalid")
 		}
-		v.Normalized = textnorm.Text(v.Original)
 		if v.Field == "catalog_number" || v.Field == "work_catalog" {
 			v.Normalized = textnorm.CatalogNumber(v.Original)
+			v.PunctuationValues = PunctuationValues{}
+			v.Loose, v.LooseGrams = distinctKey(textnorm.Loose(v.Normalized), v.Normalized)
+		} else {
+			v.Normalized = textnorm.SearchText(v.Original)
+			v.PunctuationValues = PunctuationKeys(v.Normalized)
 		}
 		if len(v.Normalized) > 65536 {
 			return "", errors.New("normalized search text exceeds budget")
@@ -46,11 +50,32 @@ func normalizeValues(values []value) (string, error) {
 			sortTitle = v.Normalized
 		}
 		v.Grams = ShortGrams(v.Normalized)
-		v.Loose, v.LooseGrams = "", nil
-		if loose := textnorm.Loose(v.Normalized); loose != "" && loose != v.Normalized {
-			v.Loose = loose
-			v.LooseGrams = ShortGrams(loose)
-		}
 	}
 	return sortTitle, nil
+}
+
+// PunctuationValues 保存普通字段两种去标点键及其对应的短片段。
+type PunctuationValues struct {
+	Loose        string   `json:"loose"`
+	LooseGrams   []string `json:"loose_grams"`
+	Compact      string   `json:"compact"`
+	CompactGrams []string `json:"compact_grams"`
+}
+
+// PunctuationKeys 为目录字段和艺人名生成两种去标点投影，仅保存不同的非空键。
+func PunctuationKeys(normalized string) PunctuationValues {
+	var keys PunctuationValues
+	keys.Loose, keys.LooseGrams = distinctKey(textnorm.SearchLoose(normalized), normalized)
+	compact := textnorm.SearchCompact(normalized)
+	if compact != keys.Loose {
+		keys.Compact, keys.CompactGrams = distinctKey(compact, normalized)
+	}
+	return keys
+}
+
+func distinctKey(key, normalized string) (string, []string) {
+	if key == "" || key == normalized {
+		return "", nil
+	}
+	return key, ShortGrams(key)
 }

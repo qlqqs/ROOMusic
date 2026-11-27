@@ -25,6 +25,14 @@ func searchKeyArgs(key string) []any {
 	return []any{key, searchindex.EscapeLike(key), searchindex.QueryGram(key)}
 }
 
+// 两种去标点查询键按同一顺序绑定原值、LIKE 字面量和短片段。
+func punctuationQueryArgs(normalized string) []any {
+	separated, compact := textnorm.SearchLoose(normalized), textnorm.SearchCompact(normalized)
+	return []any{[]string{separated, compact},
+		[]string{searchindex.EscapeLike(separated), searchindex.EscapeLike(compact)},
+		[]string{searchindex.QueryGram(separated), searchindex.QueryGram(compact)}}
+}
+
 func (b searchKeyBranch) match(rank int) string {
 	value := b.value
 	if !b.trigram {
@@ -77,83 +85,89 @@ func searchBranchesRank(branches []searchKeyBranch) string {
 	return "LEAST(" + strings.Join(parts, ",") + ")"
 }
 
-// 去标点键独立启用；L2 仅用于查询键确实发生变化的反向匹配。
-func keyBranches(alias string, first, looseFirst int, scope string) []searchKeyBranch {
-	key, loose := fmt.Sprintf("$%d", first), fmt.Sprintf("$%d", looseFirst)
-	base := searchKeyBranch{value: alias + ".normalized_value", grams: alias + ".short_grams", key: key,
-		escaped: fmt.Sprintf("$%d", first+1), gram: fmt.Sprintf("$%d", first+2), guard: scope + " AND " + key + "<>''", trigram: true}
-	enabled := scope + " AND " + loose + "<>'' AND (" + loose + "=" + key + " OR char_length(replace(" + loose + ",' ',''))>=2)"
-	l1 := searchKeyBranch{value: alias + ".loose_value", grams: alias + ".loose_grams", key: loose,
-		escaped: fmt.Sprintf("$%d", looseFirst+1), gram: fmt.Sprintf("$%d", looseFirst+2), guard: enabled, loose: true, trigram: true}
-	l2 := l1
-	l2.value, l2.grams, l2.guard = base.value, base.grams, enabled+" AND "+loose+"<>"+key
-	return []searchKeyBranch{base, l1, l2}
+// 一组查询参数依次保存键、转义后的 LIKE 字面量、短片段。两种去标点键共用数组参数。
+type searchParam struct {
+	first, element int
+	text           string
+	trigram        bool
 }
 
-func catalogSearchBranches() []searchKeyBranch {
-	return append(keyBranches("v", 1, 8, "v.field NOT IN ('catalog_number','work_catalog')"),
-		keyBranches("v", 4, 11, "v.field IN ('catalog_number','work_catalog')")...)
+func (p searchParam) sql(offset int) string {
+	if p.element > 0 {
+		return fmt.Sprintf("($%d::text[])[%d]", p.first+offset, p.element)
+	}
+	return fmt.Sprintf("$%d", p.first+offset)
 }
 
-// 即使某个分支被裁去，也为完整绑定参数声明类型；分页参数紧随这十三项。
+func (p searchParam) branch(alias, value, grams, guard string, loose bool) searchKeyBranch {
+	return searchKeyBranch{value: alias + "." + value, grams: alias + "." + grams, key: p.sql(0),
+		escaped: p.sql(1), gram: p.sql(2), guard: guard, loose: loose, trigram: p.trigram}
+}
+
+// 每种去标点查询键都匹配两种已存的去标点键，以及字段原键。编号仅有删除式键。
+func keyBranches(alias, scope string, normal searchParam, variants []searchParam, prune bool) []searchKeyBranch {
+	key := normal.sql(0)
+	result := []searchKeyBranch{normal.branch(alias, "normalized_value", "short_grams", scope+" AND "+key+"<>''", false)}
+	for i, variant := range variants {
+		if prune && (!looseSearchEnabled(normal.text, variant.text) || (i > 0 && variant.text == variants[0].text)) {
+			continue
+		}
+		loose := variant.sql(0)
+		guard := scope + " AND " + loose + "<>'' AND (" + loose + "=" + key + " OR char_length(replace(" + loose + ",' ',''))>=2)"
+		result = append(result, variant.branch(alias, "loose_value", "loose_grams", guard, true))
+		if len(variants) == 2 {
+			result = append(result, variant.branch(alias, "compact_value", "compact_grams", guard, true))
+		}
+		if !prune || variant.text != normal.text {
+			result = append(result, variant.branch(alias, "normalized_value", "short_grams", guard+" AND "+loose+"<>"+key, true))
+		}
+	}
+	return result
+}
+
+// 即使某个分支被裁去，也为完整绑定参数声明类型。
 const normalizedSearchGuard = `$1::text<>'' AND $2::text IS NOT NULL AND $3::text IS NOT NULL
  AND $4::text IS NOT NULL AND $5::text IS NOT NULL AND $6::text IS NOT NULL
- AND $8::text IS NOT NULL AND $9::text IS NOT NULL AND $10::text IS NOT NULL
+ AND $8::text[] IS NOT NULL AND $9::text[] IS NOT NULL AND $10::text[] IS NOT NULL
  AND $11::text IS NOT NULL AND $12::text IS NOT NULL AND $13::text IS NOT NULL AND v.projection_generation=$7`
 
-var normalizedSearchRank = searchBranchesRank(catalogSearchBranches())
-
-func (p searchPlan) searchBranches() []searchKeyBranch {
-	branches := catalogSearchBranches()
-	result := make([]searchKeyBranch, 0, len(branches))
-	for i, b := range branches {
-		group, part := i/3, i%3
-		if group == 1 && p.args[0] == p.args[3] {
-			continue
-		}
-		if p.args[0] == p.args[3] {
-			b.guard = strings.Replace(b.guard, "v.field NOT IN ('catalog_number','work_catalog')", "TRUE", 1)
-		}
-		original, loose := p.args[group*3].(string), p.args[7+group*3].(string)
-		if part > 0 && (!looseSearchEnabled(original, loose) || (part == 2 && original == loose)) {
-			continue
-		}
-		trigramIndex := group
-		if part > 0 {
-			trigramIndex += 2
-		}
-		b.trigram = p.trigrams[trigramIndex]
-		result = append(result, b)
+func catalogSearchBranches(p *searchPlan) []searchKeyBranch {
+	normal := searchParam{first: 1, trigram: true}
+	number := searchParam{first: 4, trigram: true}
+	separated := searchParam{first: 8, element: 1, trigram: true}
+	compact := searchParam{first: 8, element: 2, trigram: true}
+	numberLoose := searchParam{first: 11, trigram: true}
+	if p != nil {
+		normal.text, normal.trigram = p.args[0].(string), p.trigrams[0]
+		number.text, number.trigram = p.args[3].(string), p.trigrams[1]
+		separated.text, separated.trigram = p.args[7].([]string)[0], p.trigrams[2]
+		compact.text, compact.trigram = p.args[7].([]string)[1], p.trigrams[4]
+		numberLoose.text, numberLoose.trigram = p.args[10].(string), p.trigrams[3]
 	}
-	return result
+	textVariants := []searchParam{separated, compact}
+	if p != nil && normal.text == number.text && separated.text == compact.text && separated.text == numberLoose.text {
+		return keyBranches("v", "TRUE", normal, textVariants, true)
+	}
+	scoped := keyBranches("v", "v.field NOT IN ('catalog_number','work_catalog')", normal, textVariants, p != nil)
+	return append(scoped, keyBranches("v", "v.field IN ('catalog_number','work_catalog')", number, []searchParam{numberLoose}, p != nil)...)
 }
+
+var normalizedSearchRank = searchBranchesRank(catalogSearchBranches(nil))
 
 func (p searchPlan) normalizedMatch(rank int) string {
-	return normalizedSearchGuard + " AND " + searchBranchesMatch(p.searchBranches(), rank)
+	return normalizedSearchGuard + " AND " + searchBranchesMatch(catalogSearchBranches(&p), rank)
 }
 
-func artistSearchBranches(key, loose string, trigrams [2]bool) []searchKeyBranch {
-	branches := keyBranches("n", 1, 4, "TRUE")
-	result := branches[:0]
-	for i, b := range branches {
-		if i > 0 && (!looseSearchEnabled(key, loose) || (i == 2 && key == loose)) {
-			continue
-		}
-		b.trigram = trigrams[0]
-		if i > 0 {
-			b.trigram = trigrams[1]
-		}
-		result = append(result, b)
-	}
-	return result
+func artistSearchBranches(key string, variants []string, trigrams [3]bool) []searchKeyBranch {
+	normal := searchParam{first: 1, text: key, trigram: trigrams[0]}
+	return keyBranches("n", "TRUE", normal, []searchParam{
+		{first: 4, element: 1, text: variants[0], trigram: trigrams[1]},
+		{first: 4, element: 2, text: variants[1], trigram: trigrams[2]},
+	}, true)
 }
 
 func artistNamePredicate(branches []searchKeyBranch) string {
 	return `$1::text<>'' AND $2::text IS NOT NULL AND $3::text IS NOT NULL
- AND $4::text IS NOT NULL AND $5::text IS NOT NULL AND $6::text IS NOT NULL
+ AND $4::text[] IS NOT NULL AND $5::text[] IS NOT NULL AND $6::text[] IS NOT NULL
  AND n.projection_generation=(SELECT published_generation FROM catalog_projection_state WHERE capability='artists') AND ` + searchBranchesMatch(branches, -1)
-}
-
-func looseQueryArgs(key string) []any {
-	return searchKeyArgs(textnorm.Loose(key))
 }
