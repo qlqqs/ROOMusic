@@ -90,6 +90,52 @@ func taggedTrack(t *testing.T, seed byte, disc int, album string) []byte {
 	return parsertest.FLACWithAudio(t, [16]byte{seed}, []byte{seed}, comments...)
 }
 
+func TestPostgreSQLArtworkAlbumNameAndOnlyImage(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "album-artwork-fallback")
+	service, logs := newIncrementalTestService(t, f)
+	const dir = "Bush, Kate - Hounds Of Love"
+	const album = "Hounds Of Love"
+	const named = dir + "/Kate Bush - Hounds Of Love.jpg"
+	writeScanFixtureFile(t, root, dir+"/01.flac", parsertest.FLACWithAudio(t, [16]byte{1}, []byte{1},
+		"TITLE=Track", "ALBUM="+album, "ARTIST=Kate Bush", "TRACKNUMBER=1"))
+	writeScanFixtureFile(t, root, named, jpegArtworkOfWidth(3))
+	check := func(want ...string) {
+		t.Helper()
+		runIncrementalTestScan(t, service, logs, root)
+		assertArtworks(t, f, root, want...)
+	}
+	check("folder:image/jpeg:3")
+
+	const cover = dir + "/cover.jpg"
+	writeScanFixtureFile(t, root, cover, jpegArtworkOfWidth(4))
+	check("folder:image/jpeg:4")
+	if err := os.Remove(filepath.Join(root.Path, cover)); err != nil {
+		t.Fatal(err)
+	}
+	writeScanFixtureFile(t, root, dir+"/Hounds Of Love (Deluxe).jpg", jpegArtworkOfWidth(5))
+	writeScanFixtureFile(t, root, dir+"/Back.jpg", jpegArtworkOfWidth(6))
+	check("folder:image/jpeg:3")
+	if err := os.Remove(filepath.Join(root.Path, named)); err != nil {
+		t.Fatal(err)
+	}
+	check()
+
+	writeScanFixtureFile(t, root, dir+"/ＨＯＵＮＤＳ　ＯＦ  Love.JPG", jpegArtworkOfWidth(7))
+	check("folder:image/jpeg:7")
+}
+
+func TestPostgreSQLArtworkOnlyImageFallback(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "only-image-artwork")
+	writeScanFixtureFile(t, root, "Album/01.flac", taggedTrack(t, 1, 0, "Other Title"))
+	writeScanFixtureFile(t, root, "Album/Unlabelled.jpg", jpegArtworkOfWidth(3))
+	writeScanFixtureFile(t, root, "Album/.Hidden.jpg", jpegArtworkOfWidth(4))
+	writeScanFixtureFile(t, root, "Album/Scans/Back.jpg", jpegArtworkOfWidth(5))
+	scanFixtureRoot(t, f, root)
+	assertArtworks(t, f, root, "folder:image/jpeg:3")
+}
+
 func TestPostgreSQLCueAlbumGetsFolderArtworkAndRescanRebindsIt(t *testing.T) {
 	fixture := newLibraryFixture(t)
 	root := insertScannerRoot(t, fixture, "cue-folder-artwork")

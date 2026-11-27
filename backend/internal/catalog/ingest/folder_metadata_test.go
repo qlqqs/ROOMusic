@@ -1,6 +1,10 @@
 package ingest
 
-import "testing"
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
 
 func TestParseFolderMetadataSupportedPatterns(t *testing.T) {
 	testCases := []struct {
@@ -87,6 +91,68 @@ func TestParseFolderMetadataSeparatesFormatsFromCatalogNumbers(t *testing.T) {
 			}
 			if got.Catalog != tc.catalog || got.format != tc.format || got.bitDepth != tc.bitDepth {
 				t.Errorf("目录号、格式、位深 = %q / %q / %q，期望 %q / %q / %q", got.Catalog, got.format, got.bitDepth, tc.catalog, tc.format, tc.bitDepth)
+			}
+		})
+	}
+}
+
+func TestParseFolderMetadataCatalogLabelAndEdition(t *testing.T) {
+	const base = "Artist - Album (2020)"
+	for _, tc := range []struct {
+		name, suffix                   string
+		catalog, label, media, edition string
+	}{
+		{name: "分组数字", suffix: " [74321 33102 2]", catalog: "74321 33102 2"},
+		{name: "八位分组数字", suffix: " [123 45678]", catalog: "123 45678"},
+		{name: "七位分组数字", suffix: " [123 4567]", edition: "123 4567"},
+		{name: "厂牌、单字母编号和介质", suffix: " {雨林, H-011, CD}", catalog: "H-011", label: "雨林", media: "cd"},
+		{name: "厂牌在编号和介质之后", suffix: " {H-011, CD, 雨林}", catalog: "H-011", label: "雨林", media: "cd"},
+		{name: "版本末尾带编号", suffix: " {First Press CP32-5086}", catalog: "CP32-5086", edition: "First Press"},
+		{name: "编号不在末尾", suffix: " {CP32-5086 First Press}", edition: "CP32-5086 First Press"},
+		{name: "单字母编号只有一位数字", suffix: " [H-1]", edition: "H-1"},
+		{name: "方括号版本末尾的编号与花括号介质", suffix: " [First Press CP32-5086] {CD}", catalog: "CP32-5086", media: "cd", edition: "First Press"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, matched := parseFolderMetadata(base + tc.suffix)
+			if !matched || got.Catalog != tc.catalog || got.Label != tc.label || got.MediaType != tc.media || got.Edition != tc.edition {
+				t.Errorf("匹配、编号、厂牌、介质、版本 = %t、%q、%q、%q、%q，期望 true、%q、%q、%q、%q",
+					matched, got.Catalog, got.Label, got.MediaType, got.Edition, tc.catalog, tc.label, tc.media, tc.edition)
+			}
+		})
+	}
+}
+
+func TestOrganizeFolderYearWithTrackTags(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope                       string
+		tagYears                          [2]int
+		value, confidence, action, reason string
+		candidates                        []string
+	}{
+		{"目录与标签冲突", "Artist - Album (2017)", [2]int{2020, 2020}, "2020", "low", "uncertain_apply", "inconsistent_candidates", []string{"2017", "2020"}},
+		{"目录与标签一致", "Artist - Album (2020)", [2]int{2020, 2020}, "2020", "high", "auto_apply", "", []string{"2020"}},
+		{"目录年份不打破标签平票", "Artist - Album (2017)", [2]int{2017, 2020}, "", "low", "uncertain_apply", "tied_candidates", []string{"2017", "2020"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tracks []SourceObservation
+			for index, year := range tc.tagYears {
+				tracks = append(tracks, SourceObservation{
+					RelativePath: fmt.Sprintf("%s/%02d.flac", tc.scope, index+1), Directory: tc.scope,
+					Album: "Album", Artist: "Artist", TrackNumber: index + 1, Year: year, SourceKind: "flac_vorbis_comment",
+				})
+			}
+			candidate := organizeSingleCandidate(t, tracks...)
+			index := slices.IndexFunc(candidate.Decisions, func(d FieldDecision) bool { return d.Field == "year" })
+			if index < 0 {
+				t.Fatal("缺少年份决定")
+			}
+			decision := candidate.Decisions[index]
+			candidates := slices.Clone(decision.Candidates)
+			slices.Sort(candidates)
+			if decision.Value != tc.value || decision.Confidence != tc.confidence || decision.Action != tc.action ||
+				decision.Reason != tc.reason || decision.Source != "tag" || !slices.Equal(candidates, tc.candidates) {
+				t.Errorf("年份决定 = %+v，期望标签来源的 %q、%s、%s、%q，候选 %v",
+					decision, tc.value, tc.confidence, tc.action, tc.reason, tc.candidates)
 			}
 		})
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/unicode/norm"
 )
 
 type registeredRoot struct {
@@ -606,6 +607,23 @@ func buildPhysicalSourceObservation(observation parser.AudioObservation, relativ
 	return ingest.SourceObservation{Format: observation.Format, ScanTags: observation.ScanTags, VinylSide: observation.VinylSide, LegacyText: observation.LegacyText, RelativePath: relativePath, Directory: ingest.DirectoryOf(relativePath), Title: observation.Title, Album: observation.Album, AlbumArtist: observation.AlbumArtist, Artist: observation.Artist, SourceType: observation.SourceType, MediaType: observation.MediaType, Genres: append([]string(nil), observation.Genres...), Identifiers: observation.Identifiers, CatalogNumber: observation.Catalog, Work: observation.Work, MovementName: observation.MovementName, MovementNumber: observation.MovementNumber, Edition: observation.Edition, Label: observation.Label, Barcode: observation.Barcode, Year: observation.Year, TrackNumber: observation.TrackNumber, DiscNumber: observation.DiscNumber, SourceKind: sourceKind, InferredFields: observation.InferredFields, FieldSources: observationFieldSources(observation), DurationSeconds: observation.DurationSeconds, Codec: observation.Codec, Compilation: observation.Compilation, BitDepth: observation.BitDepth, SampleRate: observation.SampleRate, Channels: observation.Channels, Bitrate: observation.Bitrate, Artwork: observation.Artwork, ArtworkMIME: observation.ArtworkMIME, ArtworkRelativePath: relativePath, ParserVersion: parser.CacheVersion(observation.Format), Credits: append([]metadata.Credit(nil), observation.Credits...), ArtistTagEvidence: append([]metadata.ArtistTagEvidence(nil), observation.ArtistTagEvidence...), Lyrics: observation.Lyrics, LyricsSource: observation.LyricsSource, ContentFingerprint: observation.ContentFingerprint}
 }
 
+// isCueCatalogBarcode 校验 UPC-A 或 EAN-13。保留条码的前导零。
+func isCueCatalogBarcode(value string) bool {
+	if len(value) != 12 && len(value) != 13 {
+		return false
+	}
+	sum, weight := 0, 1
+	for index := len(value) - 1; index >= 0; index-- {
+		digit := value[index]
+		if digit < '0' || digit > '9' {
+			return false
+		}
+		sum += int(digit-'0') * weight
+		weight = 4 - weight
+	}
+	return sum%10 == 0
+}
+
 func buildCueVirtualObservation(parent parser.AudioObservation, document parser.CueDocument, cue parser.CueTrack, sheetRelativePath string) ingest.SourceObservation {
 	observation := parent
 	observation.InferredFields = cloneBoolMap(parent.InferredFields)
@@ -629,10 +647,17 @@ func buildCueVirtualObservation(parent parser.AudioObservation, document parser.
 		observation.Genres = genres
 		fieldSources["genre"] = "cue_sheet"
 	}
-	observation.Catalog = firstNonEmpty(cue.Catalog, document.Catalog, observation.Catalog)
 	observation.ISRC = cue.ISRC
-	if firstNonEmpty(cue.Catalog, document.Catalog) != "" {
-		fieldSources["catalog_number"] = "cue_sheet"
+	if catalog := firstNonEmpty(cue.Catalog, document.Catalog); strings.Trim(catalog, "0") != "" {
+		if isCueCatalogBarcode(catalog) {
+			observation.Barcode = catalog
+			delete(observation.InferredFields, "barcode")
+			fieldSources["barcode"] = "cue_sheet"
+		} else {
+			observation.Catalog = catalog
+			delete(observation.InferredFields, "catalog_number")
+			fieldSources["catalog_number"] = "cue_sheet"
+		}
 	}
 	if cue.ISRC != "" {
 		fieldSources["isrc"] = "cue_track"
@@ -1249,11 +1274,10 @@ func discoverFolderArtwork(rootPath string, directories []string, filter scanFil
 	return discoverFolderArtworkWithReader(rootPath, directories, os.ReadFile, filter)
 }
 
-// discoverFolderArtworkWithReader 依次查原目录精确名、原目录 front、附属子目录精确名、附属子目录 front。
-// 每轮命中即返回；无效封面记下第一个错误，四轮全部找完仍没有可用封面才报错。
+// discoverFolderArtworkWithReader 按候选顺序读取封面，全部失败时报告第一个错误。
 func discoverFolderArtworkWithReader(rootPath string, directories []string, readFile func(string) ([]byte, error), filter scanFilter) ([]byte, string, error) {
 	var firstErr error
-	for candidate, err := range listDirectoryArtworkCandidates(rootPath, directories, filter) {
+	for candidate, err := range listDirectoryArtworkCandidates(rootPath, directories, filter, nil) {
 		if err == nil {
 			var data []byte
 			var mimeType string
@@ -1294,7 +1318,14 @@ func listFolderArtworkCandidates(root registeredRoot, candidate ingest.Organized
 		case ingest.CandidateSameDirSplit, ingest.CandidateLooseAlbum, ingest.CandidateLooseUnknown:
 			return
 		}
-		for item, err := range listDirectoryArtworkCandidates(root.Path, candidate.ArtworkDirectories(), root.filter) {
+		var titleKeys []string
+		if title := normalizeArtworkName(candidate.Title); title != "" {
+			titleKeys = append(titleKeys, title)
+			if artist := normalizeArtworkName(candidate.Artist); artist != "" {
+				titleKeys = append(titleKeys, artist+" - "+title)
+			}
+		}
+		for item, err := range listDirectoryArtworkCandidates(root.Path, candidate.ArtworkDirectories(), root.filter, titleKeys) {
 			if !yield(item, err) {
 				return
 			}
@@ -1302,8 +1333,8 @@ func listFolderArtworkCandidates(root registeredRoot, candidate ingest.Organized
 	}
 }
 
-// listDirectoryArtworkCandidates 每个目录只读一次，按精确名、front、附属目录的顺序产出。
-func listDirectoryArtworkCandidates(rootPath string, directories []string, filter scanFilter) iter.Seq2[folderArtworkCandidate, error] {
+// listDirectoryArtworkCandidates 每个目录只读一次，先产出已有命名候选，再按发行标题和唯一图片补充候选。
+func listDirectoryArtworkCandidates(rootPath string, directories []string, filter scanFilter, titleKeys []string) iter.Seq2[folderArtworkCandidate, error] {
 	return func(yield func(folderArtworkCandidate, error) bool) {
 		tier := artworkTierExact
 		type artworkDirectory struct {
@@ -1314,6 +1345,9 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 			entries, err := os.ReadDir(filepath.Join(rootPath, filepath.FromSlash(relativePath)))
 			return artworkDirectory{relativePath: relativePath, entries: entries}, err
 		}
+		emit := func(directory artworkDirectory, name string) bool {
+			return yield(folderArtworkCandidate{RelativePath: pathpkg.Join(directory.relativePath, name), Tier: tier}, nil)
+		}
 		list := func(directory artworkDirectory, exact bool) bool {
 			var names []string
 			if exact {
@@ -1322,15 +1356,13 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 				}
 			} else {
 				for _, entry := range directory.entries {
-					name := strings.ToLower(entry.Name())
-					ext := filepath.Ext(name)
-					if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp") && strings.Contains(strings.TrimSuffix(name, ext), "front") {
+					if strings.Contains(strings.ToLower(folderArtworkStem(entry.Name())), "front") {
 						names = append(names, entry.Name())
 					}
 				}
 			}
 			for _, name := range names {
-				if !filter.skipFile(name) && !yield(folderArtworkCandidate{RelativePath: pathpkg.Join(directory.relativePath, name), Tier: tier}, nil) {
+				if !filter.skipFile(name) && !emit(directory, name) {
 					return false
 				}
 			}
@@ -1384,6 +1416,56 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 				return
 			}
 		}
+		var albumDirectory artworkDirectory
+		var albumImage string
+		albumImageCount := 0
+		for _, directory := range originals {
+			isAlbumDirectory := directory.relativePath == directories[0]
+			if isAlbumDirectory {
+				albumDirectory = directory
+			}
+			for _, entry := range directory.entries {
+				name := entry.Name()
+				stem := folderArtworkStem(name)
+				if stem == "" || !entry.Type().IsRegular() || filter.skipFile(name) {
+					continue
+				}
+				matchedTitle := false
+				stemKey := normalizeArtworkName(stem)
+				for _, titleKey := range titleKeys {
+					if strings.EqualFold(stemKey, titleKey) {
+						matchedTitle = true
+						break
+					}
+				}
+				if matchedTitle && !emit(directory, name) {
+					return
+				}
+				if isAlbumDirectory {
+					albumImageCount++
+					if !matchedTitle {
+						albumImage = name
+					}
+				}
+			}
+		}
+		if albumImageCount == 1 && albumImage != "" {
+			emit(albumDirectory, albumImage)
+		}
+	}
+}
+
+func normalizeArtworkName(name string) string {
+	return metadata.NormalizeValue(norm.NFKC.String(name))
+}
+
+func folderArtworkStem(name string) string {
+	ext := filepath.Ext(name)
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg", ".png", ".webp":
+		return strings.TrimSuffix(name, ext)
+	default:
+		return ""
 	}
 }
 

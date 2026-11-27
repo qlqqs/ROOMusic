@@ -284,17 +284,17 @@ func TestPostgreSQLScanRootPersistsCueSheetMetadata(t *testing.T) {
 	if err := application.scanRoot(context.Background(), fixture.database, scanID, root); err != nil {
 		t.Fatalf("scan CUE root: %v", err)
 	}
-	var releaseID, title, albumArtist, genresJSON, catalogNumber string
+	var releaseID, title, albumArtist, genresJSON, barcode string
 	var genres []string
 	var year int
-	if err := fixture.database.QueryRow(`SELECT id::text,title,album_artist,year,to_jsonb(genres)::text,catalog_number FROM releases WHERE source_root_id=$1::uuid`, root.ID).Scan(&releaseID, &title, &albumArtist, &year, &genresJSON, &catalogNumber); err != nil {
+	if err := fixture.database.QueryRow(`SELECT id::text,title,album_artist,year,to_jsonb(genres)::text,barcode FROM releases WHERE source_root_id=$1::uuid`, root.ID).Scan(&releaseID, &title, &albumArtist, &year, &genresJSON, &barcode); err != nil {
 		t.Fatalf("read CUE release metadata: %v", err)
 	}
 	if err := json.Unmarshal([]byte(genresJSON), &genres); err != nil {
 		t.Fatalf("decode CUE release genres: %v", err)
 	}
-	if title != "Cue Release" || albumArtist != "Cue Album Artist" || year != 2024 || !slices.Equal(genres, []string{"Ambient", "Electronic"}) || catalogNumber != "0123456789012" {
-		t.Fatalf("unexpected CUE release metadata: title=%q album_artist=%q year=%d genres=%q catalog=%q", title, albumArtist, year, genres, catalogNumber)
+	if title != "Cue Release" || albumArtist != "Cue Album Artist" || year != 2024 || !slices.Equal(genres, []string{"Ambient", "Electronic"}) || barcode != "0123456789012" {
+		t.Fatalf("unexpected CUE release metadata: title=%q album_artist=%q year=%d genres=%q barcode=%q", title, albumArtist, year, genres, barcode)
 	}
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM release_credits WHERE release_id=$1::uuid AND role='album_artist' AND name='Cue Album Artist'`, 1, releaseID)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_root_id=$1::uuid AND source_kind='cue_virtual'`, 2, root.ID)
@@ -308,13 +308,51 @@ func TestPostgreSQLScanRootPersistsCueSheetMetadata(t *testing.T) {
 		{name: "album_artist", source: "cue_sheet", count: 2},
 		{name: "year", source: "cue_sheet", count: 2},
 		{name: "genre", source: "cue_sheet", count: 2},
-		{name: "catalog_number", source: "cue_sheet", count: 2},
+		{name: "barcode", source: "cue_sheet", count: 2},
 		{name: "isrc", source: "cue_track", count: 2},
 	} {
 		assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM track_observations observations JOIN tracks ON tracks.id=observations.track_id WHERE tracks.source_root_id=$1::uuid AND observations.field_name=$2 AND observations.source_kind=$3 AND NOT observations.inferred`, field.count, root.ID, field.name, field.source)
 	}
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM track_observations observations JOIN tracks ON tracks.id=observations.track_id WHERE tracks.source_root_id=$1::uuid AND observations.field_name='genre' AND observations.value='Ambient; Electronic'`, 2, root.ID)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM scan_observations WHERE scan_run_id=$1::uuid`, 0, scanID)
+}
+
+func TestPostgreSQLScanFieldCueCatalogOnPhysicalTrack(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "cue-catalog-physical")
+	cases := []struct {
+		dir, catalog, barcode, number string
+	}{
+		{"Valid", "0123456789012", "0123456789012", ""},
+		{"Zero", "0000000000000", "", ""},
+		{"Invalid", "0123456789013", "", "0123456789013"},
+	}
+	for i, tc := range cases {
+		writeScanFixtureFile(t, root, tc.dir+"/one.flac", taggedTrack(t, byte(i+1), 0, tc.dir))
+		writeScanFixtureFile(t, root, tc.dir+"/one.cue", []byte(fmt.Sprintf(
+			"TITLE %q\nPERFORMER \"Artist\"\nCATALOG %s\nFILE \"one.flac\" FLAC\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+			tc.dir, tc.catalog)))
+	}
+	scanFixtureRoot(t, f, root)
+	releases := releaseIDsByTitle(t, f, root.ID)
+	for _, tc := range cases {
+		t.Run(tc.dir, func(t *testing.T) {
+			id := releases[tc.dir]
+			if id == "" {
+				t.Fatalf("没有扫描出专辑 %q", tc.dir)
+			}
+			var barcode, number string
+			err := f.database.QueryRow(`SELECT COALESCE(barcode,''),COALESCE(catalog_number,'') FROM releases WHERE id=$1`, id).Scan(&barcode, &number)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if barcode != tc.barcode || number != tc.number {
+				t.Errorf("条码、编号 = %q、%q，期望 %q、%q", barcode, number, tc.barcode, tc.number)
+			}
+			assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND relative_path=$2 AND source_kind<>'cue_virtual'`,
+				1, root.ID, tc.dir+"/one.flac")
+		})
+	}
 }
 
 func TestPostgreSQLScanRootAlignsCrossDirectoryCueParent(t *testing.T) {

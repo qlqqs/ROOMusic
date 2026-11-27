@@ -3,6 +3,7 @@ package ingest
 import (
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"golang.org/x/text/cases"
@@ -97,6 +98,12 @@ func folderArtistMatches(folder, tag string) bool {
 	}
 	if names := parts(folder); len(names) > 0 && slices.Equal(names, parts(tag)) {
 		return true
+	}
+	if names := strings.Split(fold(folder), ","); len(names) == 2 {
+		surname, givenName := metadata.NormalizeValue(names[0]), metadata.NormalizeValue(names[1])
+		if surname != "" && givenName != "" && givenName+" "+surname == metadata.NormalizeValue(fold(tag)) {
+			return true
+		}
 	}
 	if invalidFilenameCharacter.MatchString(tag) {
 		folderKey := metadata.NormalizeValue(fold(folder))

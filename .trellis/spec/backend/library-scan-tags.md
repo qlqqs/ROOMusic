@@ -51,6 +51,7 @@
   保留原 artist 候选，写 `source=compilation`、`rule_id=compilation_v1`、`confidence=high`、`action=auto_apply`。不改变 partition/分组。
 - 本版 `Year==0` 时才按 `ORIGINALDATE → ORIGINALYEAR → TDOR → TORY → TXXX:ORIGINALDATE → TXXX:ORIGINALYEAR → ----:ORIGINALDATE → ----:ORIGINALYEAR`
   取首个可解析年份；不另存原始年份字段。流派仍遵守[多流派合同](./genre-contracts.md)，不随艺人规则改变。
+- CUE 的 `CATALOG` 值由 scanner 写入字段观察。全零忽略。恰为 12 或 13 位 ASCII 数字并通过 UPC-A/EAN-13 校验位的值进入 `barcode`，保留前导零。其他非空值进入 `catalog_number`。生效字段的来源为 `cue_sheet`。
 
 ### 旧编码、占位词和合辑推断
 
@@ -60,6 +61,7 @@
 - 艺人、专辑和曲名按整串识别 Unknown Artist、Unknown Album、Unknown、`<unknown>`、未知、未知歌手／艺人／艺术家／专辑、带编号的 Track、Audio Track 和音轨，接受大小写、全半角、空格和常用分隔符。占位可进入本地整理，Untitled 是普通标题。
 - 全部曲目缺少明确 ALBUMARTIST 时，至少 4 首、至少 3 位不同的主艺人、无人担任超过半数曲目的主艺人，发行艺人与专辑艺人均取 `Various Artists`，来源 `artist_distribution`、真实性为推断。每首只计真实曲目署名拆出的第一位。扫描与整理均优先读取曲目艺人原始标签，按出现序号、标签键取首项，以保留排序展示前的署名顺序。占位与推断艺人跳过，分母仍为整张曲数。
 - 缺少明确专辑艺人而有普通目录艺人决定时，按出现序号、标签键取每首的首条曲目艺人原文；全部曲目均有真实且逐字一致的署名才与目录艺人核对。比较时折叠大小写与全半角，按 `& , ; / 、 ×`、换行、NUL 及独立的 feat.、ft.、featuring、with、x 切分，逐段折叠空白并按原次序比较。也接受将标签中的文件名非法字符（`/ \ : * ? " < > |`）统一替换为空格、下划线或删除后三者之一与目录艺人相同。
+  目录艺人恰为两个非空的逗号分段时，也按“名 姓”与标签核对，例如目录 `Bush, Kate` 对标签 `Kate Bush`。
   核对成功时，发行艺人和专辑艺人均用标签原文，来源为 `artist_distribution`，规则为 `artist_distribution_v3`。目录印证时写 `high/auto_apply`，原因留空；仅依据艺人票数推断时写 `low/uncertain_apply` 和 `inferred_value`。实际建署名仍用保守拆分规则：目录 `A & B` 对标签 `A; B` 得到两人，对标签 `A & B` 得到一人；目录 `22 7` 对标签 `22/7` 得到一人 `22/7`。
 - 共用歌词署名规则将 `parser.CommonVersion` 从 6 升至 7，重扫重新读取各格式标签。
 
