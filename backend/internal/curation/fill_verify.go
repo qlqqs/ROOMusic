@@ -45,7 +45,11 @@ type FillHint struct {
 
 var fillAlbumFields = []string{"album", "album_artist", "year", "album_type", "region", "medium", "edition", "catalog_number", "barcode"}
 var fillTrackFields = []string{"title", "artist"}
-var fillSplit = regexp.MustCompile(`\s+[-–—]\s+|[,，、;/；&＆|×]|\s+(?i:feat\.?|ft\.?|featuring|with|x)\s+`)
+
+const fillArtistSeparators = `\s+[-–—]\s+|[,，、;；&＆|×]|\s+(?i:feat\.?|ft\.?|featuring|with|x)\s+`
+
+var fillSplitWithoutSlash = regexp.MustCompile(fillArtistSeparators)
+var fillSplit = regexp.MustCompile(fillArtistSeparators + `|[/／]`)
 var fillDash = regexp.MustCompile(`\s+[-–—]\s+`)
 var fillRolePrefix = regexp.MustCompile(`(?i)^(?:feat|ft|featuring|with|cv|vo|vocal)[.．：:\s]+`)
 var fillNote = regexp.MustCompile(`\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】|\{[^{}]*\}|｛[^｛｝]*｝`)
@@ -165,7 +169,7 @@ func fillTitleArtist(s string, artists []string) bool {
 	})
 }
 
-func fillValues(source, field string, filename bool, artists []string) []string {
+func fillValues(source, field string, filename bool, artists []string, artistSeparator *regexp.Regexp) []string {
 	s := strings.TrimSpace(source)
 	bases := []string{s}
 	isArtist := fillArtist(field)
@@ -202,7 +206,7 @@ func fillValues(source, field string, filename bool, artists []string) []string 
 	values := slices.Clone(bases)
 	for _, base := range bases {
 		if isArtist {
-			values = append(values, fillSplit.Split(base, -1)...)
+			values = append(values, artistSeparator.Split(base, -1)...)
 		} else if fillTitle(field) {
 			for _, dash := range fillDashIndexes(base, fillTitleNotes(base)) {
 				left, right := base[:dash[0]], base[dash[1]:]
@@ -333,6 +337,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 	}
 	artists := map[fieldKey][]int{}
+	protected := map[fieldKey]bool{}
 	for i := range checks {
 		c := &checks[i]
 		loc := locations[i]
@@ -341,6 +346,9 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 		if c.Reason == "" && !fillArtist(c.Field) && count[fieldKey{c.Target, c.Field}] > 1 {
 			c.Reason = "duplicate_field"
+		}
+		if c.Reason == "stored_single_artist" {
+			protected[fieldKey{c.Target, c.Field}] = true
 		}
 		c.Accepted = c.Reason == ""
 		if !c.Accepted {
@@ -354,16 +362,13 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 	}
 	// 一条署名可能分多行提交，比较同一目标字段的完整通过值集合。
-	for _, indices := range artists {
+	for key, indices := range artists {
 		scan := map[string]bool{}
 		c := checks[indices[0]]
 		ref := lookup[c.Source.File]
-		stored := ref.file.Artists
-		if c.Field == "album_artist" {
-			stored = ref.release.Artists
-		}
-		if len(stored) == 0 {
-			stored = []string{c.Scan}
+		stored := scannedFillArtists(ref.release, ref.file, c.Field)
+		if len(stored) == 0 && c.Scan != "" {
+			scan[c.Scan] = true
 		}
 		for _, v := range stored {
 			if v != "" {
@@ -374,10 +379,18 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		for _, i := range indices {
 			names[checks[i].Value] = true
 		}
-		if count[fieldKey{c.Target, c.Field}] > 1 {
-			if _, ok := fillArtistSplit(*ref.file, checks, indices); len(indices) != count[fieldKey{c.Target, c.Field}] || !ok {
+		if count[key] > 1 {
+			split, source, ok := findArtistSplit(*ref.file, checks, indices)
+			reason := ""
+			switch {
+			case protected[key], fillArtistSeparator(stored, source) == fillSplitWithoutSlash && slices.ContainsFunc(split.Joins, func(join string) bool { return strings.ContainsAny(join, "/／") }):
+				reason = "stored_single_artist"
+			case !ok || len(indices) != count[key]:
+				reason = "invalid_split"
+			}
+			if reason != "" {
 				for _, i := range indices {
-					checks[i].Reason = "invalid_split"
+					checks[i].Reason = reason
 					checks[i].Accepted = false
 				}
 				continue
@@ -457,6 +470,8 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 			return "invalid_year"
 		}
 	}
+	stored := scannedFillArtists(&r, &f, p.Field)
+	reason := "unsupported_transformation"
 	found, derived := false, false
 	for _, s := range raw {
 		if !strings.Contains(s, cit.Quote) {
@@ -484,9 +499,17 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 		if cit.Encoding != "" && cit.Tag != p.Field {
 			continue
 		}
-		if slices.Contains(fillValues(s, p.Field, filename, artists), p.Value) && slices.Contains(fillValues(cit.Quote, p.Field, filename, artists), p.Value) {
+		matches := func(separator *regexp.Regexp) bool {
+			return slices.Contains(fillValues(s, p.Field, filename, artists, separator), p.Value) &&
+				slices.Contains(fillValues(cit.Quote, p.Field, filename, artists, separator), p.Value)
+		}
+		separator := fillArtistSeparator(stored, s)
+		if matches(separator) {
 			derived = true
 			break
+		}
+		if separator == fillSplitWithoutSlash && matches(fillSplit) {
+			reason = "stored_single_artist"
 		}
 	}
 	if !found {
@@ -497,7 +520,7 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 		derived = derived && strings.Contains(cit.Quote, p.Value)
 	}
 	if !derived {
-		return "unsupported_transformation"
+		return reason
 	}
 	tag := p.Field
 	if tag == "medium" {
@@ -517,7 +540,7 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 		reals = append(reals, f.Readings[cit.Encoding][tag])
 	}
 	if len(reals) > 0 && !slices.ContainsFunc(reals, func(s string) bool {
-		return slices.Contains(fillValues(s, p.Field, false, artists), p.Value)
+		return slices.Contains(fillValues(s, p.Field, false, artists, fillArtistSeparator(stored, s)), p.Value)
 	}) {
 		return "real_tag_replacement"
 	}
@@ -555,13 +578,35 @@ func fillSplitParts(raw string, names []string) (LocalSplit, bool) {
 
 func sameSegment(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
 
+func scannedFillArtists(r *FillRelease, f *FillFile, field string) []string {
+	switch field {
+	case "album_artist":
+		return r.Artists
+	case "artist":
+		return f.Artists
+	}
+	return nil
+}
+
+func fillArtistSeparator(stored []string, source string) *regexp.Regexp {
+	if len(stored) == 1 && stored[0] == source && strings.ContainsAny(source, "/／") {
+		return fillSplitWithoutSlash
+	}
+	return fillSplit
+}
+
 func fillArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit, bool) {
+	split, _, ok := findArtistSplit(f, checks, indices)
+	return split, ok
+}
+
+func findArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit, string, bool) {
 	var names, raw []string
 	first := checks[indices[0]].Source
 	for _, i := range indices {
 		c := checks[i]
 		if c.Source.File != f.ID || c.Source.Tag != first.Tag || c.Source.Encoding != first.Encoding || !sameSegment(c.Source.Segment, first.Segment) || !sameSegment(c.Source.CueSegment, first.CueSegment) {
-			return LocalSplit{}, false
+			return LocalSplit{}, "", false
 		}
 		names = append(names, c.Value)
 	}
@@ -577,8 +622,8 @@ func fillArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit,
 			continue
 		}
 		if split, ok := fillSplitParts(s, names); ok && len(split.raw()) <= metadata.MaxTextBytes {
-			return split, true
+			return split, s, true
 		}
 	}
-	return LocalSplit{}, false
+	return LocalSplit{}, "", false
 }
