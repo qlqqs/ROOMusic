@@ -660,9 +660,9 @@ describe("模型判断（E2）", () => {
     },
     {
       kind: "empty_replies",
-      detail: "建议换一个模型",
+      detail: "模型没有按要求的格式提交结果",
       retryAt: null,
-      reason: "模型连续没有给出回答（建议换一个模型），测试连接成功后继续",
+      reason: "模型没有按要求的格式提交结果，测试连接成功后继续",
     },
   ] as const)("按 $kind 显示模型暂停的原因与恢复方式", async ({ reason, ...pause }) => {
     const { curation } = setup();

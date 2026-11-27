@@ -654,7 +654,7 @@ func TestPostgreSQLCurationModelRulesFailureStreak(t *testing.T) {
 			finish(tc.failure)
 			requireState(10, tc.pause)
 			progress := requireCurationRulePause(t, f, tc.pause, nil)
-			if tc.pause == "empty_replies" && (progress.ReasonDetail == nil || !strings.Contains(*progress.ReasonDetail, "建议换一个") || !progress.CanRetry) {
+			if tc.pause == "empty_replies" && (progress.ReasonDetail == nil || *progress.ReasonDetail != "模型没有按要求的格式提交结果" || !progress.CanRetry) {
 				t.Fatalf("十项首次空答应显示更换模型提示和重试入口：%+v", progress)
 			}
 			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_pending_items WHERE status <> 'resolved' AND attempts<>0`)
