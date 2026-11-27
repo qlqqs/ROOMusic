@@ -393,8 +393,41 @@ func metricsPendingStage(p metricsPending, system string) string {
 	return ""
 }
 
-func (m *metricsModel) pendingReply(_ context.Context, q metricsChatRequest) (metricsModelReply, error) {
+func (m *metricsModel) correctionReply(ctx context.Context, input string) (metricsModelReply, error) {
+	rep := metricsModelReply{category: "correction"}
+	var items []fillModelInput
+	if err := json.Unmarshal([]byte(input), &items); err != nil {
+		return rep, err
+	}
+	var rows []map[string]any
+	for _, item := range items {
+		rows = append(rows, map[string]any{
+			"item_id": item.ID, "digest": item.Digest, "fields": []any{}, "hints": []any{},
+		})
+		sampleID := "未标注修正范围"
+		if len(item.Releases) > 0 && len(item.Releases[0].Files) > 0 {
+			var release string
+			err := m.db.QueryRowContext(ctx, `SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id
+				WHERE t.relative_path=$1 AND t.source_status='present' ORDER BY t.id LIMIT 1`, item.Releases[0].Files[0].Path).Scan(&release)
+			if err != nil && err != sql.ErrNoRows {
+				return rep, err
+			}
+			if target, ok := m.targets[release]; ok {
+				sampleID = target.SampleID
+			}
+		}
+		rep.sampleIDs = append(rep.sampleIDs, sampleID)
+	}
+	raw, err := json.Marshal(map[string]any{"items": rows})
+	rep.text = string(raw)
+	return rep, err
+}
+
+func (m *metricsModel) pendingReply(ctx context.Context, q metricsChatRequest) (metricsModelReply, error) {
 	rep := metricsModelReply{text: "处理完成"}
+	if len(q.Tools) == 0 && len(q.Messages) == 2 && q.Messages[0].Content == fillTrialPrompt {
+		return m.correctionReply(ctx, q.Messages[1].Content)
+	}
 	var pending []metricsPending
 	var lastTool, lastResult, system string
 	var history []upstreammock.OracleMessage

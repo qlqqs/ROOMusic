@@ -46,6 +46,14 @@ type metricExpect struct {
 }
 
 func (e metricExpect) withOutcomeRules() metricExpect {
+	if slices.Contains(e.Accept, "local_cleanup") {
+		e.Accept = slices.Clone(e.Accept)
+		for i, outcome := range e.Accept {
+			if outcome == "local_cleanup" {
+				e.Accept[i] = "model_correction"
+			}
+		}
+	}
 	if len(e.Accept) == 0 {
 		switch {
 		case e.GroupMatch != "":

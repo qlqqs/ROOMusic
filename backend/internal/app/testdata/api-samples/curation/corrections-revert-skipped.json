@@ -1,0 +1,13 @@
+{
+  "body": {
+    "next_cursor": null,
+    "reverted": 0,
+    "skipped": [
+      {
+        "code": "revert_conflict",
+        "operation_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  "status": 200
+}

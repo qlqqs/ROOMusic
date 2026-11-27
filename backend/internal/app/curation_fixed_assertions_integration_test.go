@@ -74,17 +74,19 @@ func TestPostgreSQLCurationFixedSelectedReport(t *testing.T) {
 					if mode == "script" {
 						if !slices.Contains(row.MatchStatus, "matched/search") || !slices.Equal(row.Links["专辑/release"], []string{sample.Expect.Release}) ||
 							!slices.Equal(row.Links["专辑/release_group"], []string{sample.Expect.Group}) || row.Writes["专辑/title"] != "微雨塘" {
-							t.Errorf("本地辅助标题由 MusicBrainz 接替时，工作结论和对应必须一致：%+v", row)
+							t.Errorf("标签修正应保留写入归属，发行匹配与对应必须一致：%+v", row)
 						}
 					} else if !slices.Contains(row.MatchStatus, "unmatched/search") || len(row.Links) != 0 {
 						t.Errorf("纯程序应保持未匹配：%+v", row)
 					}
-				case "one-char", "romanized":
+				case "romanized":
+					if !row.Correct || !slices.Contains(row.MatchStatus, "matched/search") ||
+						!slices.Equal(row.Links["专辑/release"], []string{sample.Expect.Release}) || row.Writes["专辑/title"] != "" {
+						t.Errorf("程序应按结构命中已知版本并保留本地转写标题：%+v", row)
+					}
+				case "one-char":
 					if mode == "script" {
-						wantCalls := 1
-						if sample.ID == "one-char" {
-							wantCalls = 2 // 识别与名字核对各一次。
-						}
+						const wantCalls = 3 // 识别、名字核对、修正各一次。
 						if row.Requests[modelEndpoint] != wantCalls || len(row.Wrong) != 0 {
 							t.Errorf("模型只运行必要的判断，且零错写：%+v", row)
 						}
@@ -97,7 +99,7 @@ func TestPostgreSQLCurationFixedSelectedReport(t *testing.T) {
 						if !row.Correct || row.Requests["musicbrainz/release/search"] == 0 ||
 							row.Requests[lookup] == 0 || !slices.Contains(row.MatchStatus, "matched/model") ||
 							!slices.Equal(row.Links["专辑/release"], []string{sample.Expect.Release}) ||
-							(sample.ID == "one-char" && row.Writes["专辑/title"] != sample.External.Releases[0].Title || sample.ID == "romanized" && row.Writes["专辑/title"] != "") {
+							row.Writes["专辑/title"] != sample.External.Releases[0].Title {
 							t.Errorf("正确名字应触发查询、匹配预期版本并纠正标题：%+v", row)
 						}
 					} else if row.Actual != "unlisted" || !slices.Equal(row.MatchStatus, []string{"unmatched/search"}) || len(row.Links)+len(row.Writes) != 0 {
@@ -433,8 +435,8 @@ func assertFixedJudgeQueries(t *testing.T, sample fixedSample, mode string, quer
 	}
 	title := sample.External.Releases[0].Title
 	corrected := slices.IndexFunc(search, func(q string) bool { return strings.Contains(q, title) })
-	if mode == "program" && corrected >= 0 || mode == "script" && corrected < 1 {
-		t.Errorf("%s/%s 原文线索应只在普通搜索之后由脚本轮提出：%v", sample.ID, mode, search)
+	if (mode == "program" || sample.ID == "romanized") && corrected >= 0 || mode == "script" && sample.ID == "one-char" && corrected < 1 {
+		t.Errorf("%s/%s 只在单字样本的脚本轮允许核对已有识别线索：%v", sample.ID, mode, search)
 	}
 }
 
@@ -457,6 +459,6 @@ func assertFixedLocalTitleConclusion(t *testing.T, app *integrationTestApplicati
 	}
 	if mode == "script" {
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_auto_values v JOIN operations o ON o.id=v.operation_id
-			WHERE v.release_id=$1 AND v.field='title' AND o.origin->>'provider'='musicbrainz' AND v.text_value='微雨塘'`, release)
+			WHERE v.release_id=$1 AND v.field='title' AND o.origin->>'mode'='model_correction' AND v.text_value='微雨塘'`, release)
 	}
 }

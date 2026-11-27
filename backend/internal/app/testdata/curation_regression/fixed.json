@@ -479,7 +479,7 @@
   },
   {
     "id": "romanized",
-    "program": "unlisted",
+    "program": "release",
     "script": "release",
     "local": {
       "directory": "romanized",

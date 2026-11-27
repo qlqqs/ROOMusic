@@ -308,7 +308,7 @@ func fixedDrain(t *testing.T, app *integrationTestApplication, admin *integratio
 			if matched == 0 && countRows(t, app, `SELECT count(*) FROM external_links WHERE object_id=$1 AND object_type IN ('release','release_group_match')`, id) > 0 {
 				matched = time.Since(start)
 			}
-			if p.Model.Running == 0 && p.Model.Items.InProgress == 0 {
+			if p.Model.Running == 0 && p.Model.Items.InProgress == 0 && p.Correction.InProgress == 0 && (!script || p.Correction.Waiting == 0) {
 				if idleSince.IsZero() {
 					idleSince = time.Now()
 				}

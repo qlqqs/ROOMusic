@@ -1,6 +1,16 @@
 {
   "body": {
     "batch": null,
+    "correction": {
+      "corrected_releases": 0,
+      "in_progress": 0,
+      "pause_reason": null,
+      "reason_detail": null,
+      "rejection_rate": null,
+      "shelved": 0,
+      "waiting": 0,
+      "written_fields": 0
+    },
     "last_pass_finished_at": null,
     "model": {
       "can_retry": true,

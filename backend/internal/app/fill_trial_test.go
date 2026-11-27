@@ -259,3 +259,27 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 	}
 	requireCurationRuleRequestCount(t, f, 2)
 }
+
+func TestFillTrialPromptMatchesCorrectionEvidenceRules(t *testing.T) {
+	for _, rule := range []string{
+		"没有工具，不联网，不凭记忆增字、翻译、校对或填写编号",
+		"保留 item_id 与 digest",
+		"旧编码从 readings 选择 encoding 和 tag",
+		"CUE 路径用 cue_segment",
+		"完整来源和引文均须能得到所填值",
+		"一人一行",
+		"带 CV、Vo.、feat.、with 等角色标记的括注不是别名",
+		"专辑名和曲名只可删去整段全为噪声词的括注",
+		"其中一侧有可核实的艺人出处",
+		"Single、EP、Live、Instrumental、Remix、Acoustic、Remaster、Remastered",
+		"保留 feat.、ft.、with 等署名括注",
+		"曲名还可去掉文件名开头的碟曲编号",
+		"在括注内按逗号切分",
+		curation.FillNoiseWords,
+		"不填碟号、曲号或作词、作曲等角色署名",
+	} {
+		if !strings.Contains(fillTrialPrompt, rule) {
+			t.Errorf("修正提示词缺少核对规则 %q", rule)
+		}
+	}
+}

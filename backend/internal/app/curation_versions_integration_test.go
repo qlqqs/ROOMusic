@@ -25,7 +25,8 @@ func TestPostgreSQLCurationLegacyReleaseBaseline(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProgramFixture(t)
 			f.enable(t)
-			_, remote := f.tagged(t)
+			track, remote := f.tagged(t)
+			mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
 			f.run(t)
 			if tc.artistBackfilled {
 				mustExec(t, f.application, `UPDATE curation_work_states SET result=result || '{"artist_links":"done"}'::jsonb
@@ -69,6 +70,7 @@ func TestPostgreSQLCurationLegacyReleaseBaseline(t *testing.T) {
 		f.sourceEnabled(t, "lrclib", false)
 		f.sourceEnabled(t, "coverartarchive", false)
 		track, remote := f.tagged(t)
+		mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
 		const artist = "回填曲目艺人"
 		remote.Media[0].Tracks[0].Artists = []sources.Credit{{Name: artist}}
 		run := uuid.New()
