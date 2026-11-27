@@ -238,6 +238,8 @@ const OPERATION_TYPES = [
   "artist_candidate_ignore",
   "artist_external_artwork",
   "artist_external_bio",
+  "model_correction",
+  "model_correction_withdrawal",
 ] as const;
 export type OperationType = (typeof OPERATION_TYPES)[number];
 
@@ -439,6 +441,11 @@ const localModelGroupingChangesDecoder = d.object({
   previous: d.nullable(d.array(localGroupingAssignmentDecoder, { max: d.unbounded })),
 });
 
+// 模型修正（ADR 0010 第 3 节）：一个目录范围的一次修正，fields 是这次写入、当前仍未撤回的字段数；可以整条撤销。
+// 按发行撤回其中一张时另记一条 model_correction_withdrawal（它自己不能再撤销）。
+const modelCorrectionChangesDecoder = d.object({ kind: d.literal("model_correction"), fields: d.integer({ min: 0 }) });
+const modelCorrectionWithdrawalChangesDecoder = d.object({ kind: d.literal("model_correction_withdrawal") });
+
 // 艺人的治理（M5 ⑤，都不能撤销：合并的反向是拆开，改名的反向是再改名）。名字是当时的快照。
 const artistSnapshotDecoder = d.object({ id: d.uuid(), name: d.string() });
 const artistScopeCounts = { name_count: d.integer({ min: 0 }), release_count: d.integer({ min: 0 }), track_count: d.integer({ min: 0 }) };
@@ -476,7 +483,9 @@ type OperationChanges =
   | d.Infer<typeof releaseAutoMergeChangesDecoder>
   | d.Infer<typeof localModelGroupingChangesDecoder>
   | d.Infer<typeof autoInvalidationChangesDecoder>
-  | d.Infer<typeof trackAutoInvalidationChangesDecoder>;
+  | d.Infer<typeof trackAutoInvalidationChangesDecoder>
+  | d.Infer<typeof modelCorrectionChangesDecoder>
+  | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>;
 // 按 kind 选择解码器；未知的 kind 整体拒绝（后端新增操作类型时，样本契约测试先失败，在这里补上才算确认前端已经知道）。
 const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   const kind = typeof input === "object" && input !== null && "kind" in input ? input.kind : undefined;
@@ -502,6 +511,8 @@ const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   if (kind === "artist_split") return artistSplitChangesDecoder(input, path);
   if (kind === "artist_rename") return artistRenameChangesDecoder(input, path);
   if (kind === "artist_candidate_ignore") return artistIgnoreChangesDecoder(input, path);
+  if (kind === "model_correction") return modelCorrectionChangesDecoder(input, path);
+  if (kind === "model_correction_withdrawal") return modelCorrectionWithdrawalChangesDecoder(input, path);
   throw new d.DecodeError(`${path}.kind`, "不是已知的操作类型");
 };
 

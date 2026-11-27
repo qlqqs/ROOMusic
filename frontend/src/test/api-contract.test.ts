@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeConflictPage, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeConflictPage, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -302,6 +302,8 @@ const successContracts: Record<string, Contract> = {
   "operations/artist-union-filter": { status: 200, decode: decodeOperationPage },
   "operations/artists": { status: 200, decode: decodeOperationPage },
   "operations/local-model-grouping": { status: 200, decode: decodeOperationPage },
+  "operations/model-correction": { status: 200, decode: decodeOperationPage },
+  "operations/model-correction-withdrawal": { status: 200, decode: decodeOperationPage },
   "operations/artist-merge-revertible": { status: 200, decode: decodeOperationPage },
   "operations/artist-merge-revert-record": { status: 200, decode: decodeOperationPage },
   "operations/artist-merge-reverted": { status: 200, decode: decodeRevertResult },
@@ -600,6 +602,14 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results-release-group-conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-release-group-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/classifications": { status: 200, decode: decodeCurationClassifications },
+  "curation/corrections-page": { status: 200, decode: decodeCorrectionPage },
+  "curation/corrections-revert": { status: 200, decode: decodeCorrectionRevert },
+  "curation/corrections-revert-skipped": { status: 200, decode: decodeCorrectionRevert },
+  "curation/corrections-retry": { status: 200, decode: decodeRetryCount },
+  "curation/corrections-refill": { status: 200, decode: decodeRetryCount },
+  "curation/progress-correction": { status: 200, decode: decodeCurationProgress },
+  "curation/progress-correction-paused": { status: 200, decode: decodeCurationProgress },
+  "curation/progress-correction-shelved": { status: 200, decode: decodeCurationProgress },
   "curation/relaxed-matches/counts": { status: 200, decode: decodeRelaxedMatchCounts },
   "curation/relaxed-matches/all-page": { status: 200, decode: decodeRelaxedMatchPage },
   "curation/relaxed-matches/version-uncertain-page": { status: 200, decode: decodeRelaxedMatchPage },
@@ -766,6 +776,9 @@ const successContracts: Record<string, Contract> = {
 const errorContracts: Record<string, { status: number; code: string }> = {
   "steward/conversation-busy": { status: 409, code: "conversation_busy" },
   "curation/relaxed-matches/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
+  "curation/corrections-error-idempotency-conflict": { status: 409, code: "idempotency_conflict" },
+  "curation/corrections-error-invalid-input": { status: 400, code: "invalid_input" },
+  "curation/corrections-error-not-found": { status: 404, code: "not_found" },
   "upnp/device-busy": { status: 409, code: "device_busy" },
   "upnp/disabled": { status: 409, code: "upnp_disabled" },
   "upnp/invalid-address": { status: 400, code: "invalid_address" },

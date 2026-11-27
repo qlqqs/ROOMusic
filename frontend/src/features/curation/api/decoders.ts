@@ -151,8 +151,24 @@ const queueDecoder = d.object({
   retry_at: d.nullable(d.timestamp()),
 });
 // 后台的进度：releases 只算可见发行；processed 是按当前规则版本处理过的（输入变了、还没重新处理的仍算在内）。
+// 模型修正层（ADR 0010 第 3 节）：corrected_releases 与 written_fields 按当前仍生效的修正计；waiting、in_progress、shelved 的单位是目录范围。
+// rejection_rate 是最近完成的范围里核对被拒的比例（0–1），还没有核对过的字段时为 null；pause_reason 为 correction_rejections 时修正已暂停，
+// reason_detail 是给人看的说明（不可信文本）。
+export const CORRECTION_PAUSE_REASONS = ["correction_rejections"] as const;
+const correctionProgressDecoder = d.object({
+  corrected_releases: count(),
+  written_fields: count(),
+  waiting: count(),
+  in_progress: count(),
+  shelved: count(),
+  rejection_rate: d.nullable(d.number({ min: 0, max: 1 })),
+  pause_reason: d.nullable(d.oneOf(CORRECTION_PAUSE_REASONS)),
+  reason_detail: d.nullable(d.string({ max: 500 })),
+});
+
 const progressDecoder = d.object({
   batch: d.nullable(d.object({ id: d.uuid(), opened_at: d.timestamp(), operations: count() })),
+  correction: correctionProgressDecoder,
   last_pass_finished_at: d.nullable(d.timestamp()),
   model: modelProgressDecoder,
   pending: d.object({ waiting_model: count() }),
@@ -225,6 +241,53 @@ const conflictPageDecoder = d.object({
   items: d.array(d.object({ release_id: d.uuid(), title: d.string(), ...matchResultShape }), { max: 100 }),
   pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: 100 }), total: d.integer({ min: 0 }) }),
 });
+// 模型修正的记录（ADR 0010 第 3 节）：按发行分页，同一发行的字段新的在前。field 是修正层的字段名（album 是专辑名，track_id 不为 null 的 title、artist 是曲目的）；
+// before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效（被外部资料或人工修正接管、来源文字变了、或已撤销）。
+// sources 是逐字出处：文件的路径与引文，另有标签键、旧编码、路径段或 CUE 路径段之一。
+export const CORRECTION_FIELDS = ["album", "album_artist", "year", "edition", "catalog_number", "barcode", "title", "artist", "album_type", "region", "medium", "alias", "group"] as const;
+export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
+const correctionSourceDecoder = d.object({
+  file_id: d.string({ min: 1, max: 200 }),
+  path: d.string({ max: d.unbounded }),
+  quote: d.string({ max: d.unbounded }),
+  cue: d.optional(d.string({ max: d.unbounded })),
+  tag: d.optional(d.string({ max: 200 })),
+  encoding: d.optional(d.string({ max: 100 })),
+  segment: d.optional(d.integer({ min: 0 })),
+  cue_segment: d.optional(d.integer({ min: 0 })),
+});
+const correctionEntryDecoder = d.object({
+  track_id: d.nullable(d.uuid()),
+  field: d.oneOf(CORRECTION_FIELDS),
+  before: d.string({ max: d.unbounded }),
+  after: d.string({ max: d.unbounded }),
+  directory_key: d.string({ min: 1, max: 200 }),
+  operation_id: d.uuid(),
+  active: d.boolean(),
+  sources: d.array(correctionSourceDecoder, { max: 50 }),
+});
+const correctionPageDecoder = d.object({
+  items: d.array(
+    d.object({ release_id: d.uuid(), group_id: d.uuid(), title: d.string({ max: d.unbounded }), artist: d.string({ max: d.unbounded }), fields: d.array(correctionEntryDecoder, { max: d.unbounded }) }),
+    { max: MAX_PAGE_ITEMS },
+  ),
+  pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: MAX_PAGE_ITEMS }), total: count() }),
+});
+/** GET /admin/curation/corrections：模型修正过的发行，分页。 */
+export const decodeCorrectionPage = d.defineDecoder(correctionPageDecoder);
+export type CorrectionPageDTO = d.Infer<typeof correctionPageDecoder>;
+export type CorrectionEntryDTO = d.Infer<typeof correctionEntryDecoder>;
+export type CorrectionSourceDTO = d.Infer<typeof correctionSourceDecoder>;
+// 撤销修正的结果：reverted 是撤掉的操作数；skipped 是没撤成的操作（例如 revert_conflict：之后又有别的修改接管）。
+const correctionRevertDecoder = d.object({
+  reverted: count(),
+  skipped: d.array(d.object({ operation_id: d.uuid(), code: d.string({ min: 1, max: 64 }) }), { max: d.unbounded }),
+  next_cursor: d.nullable(d.string({ max: 500 })),
+});
+/** POST /admin/curation/corrections/revert：按发行或全部撤销模型修正。 */
+export const decodeCorrectionRevert = d.defineDecoder(correctionRevertDecoder);
+export type CorrectionRevertDTO = d.Infer<typeof correctionRevertDecoder>;
+
 /** GET /admin/curation/conflicts：有冲突的专辑，分页。 */
 export const decodeConflictPage = d.defineDecoder(conflictPageDecoder);
 export type ConflictPageDTO = d.Infer<typeof conflictPageDecoder>;
@@ -449,6 +512,7 @@ export type CurationSettingsDTO = d.Infer<typeof settingsDecoder>;
 export type CurationSourceDTO = d.Infer<typeof sourceDecoder>;
 export type CurationSourcesDTO = d.Infer<typeof sourcesDecoder>;
 export type CurationProgressDTO = d.Infer<typeof progressDecoder>;
+export type CorrectionProgressDTO = d.Infer<typeof correctionProgressDecoder>;
 export type CurationQueueDTO = CurationProgressDTO["queues"][number];
 export type CurationClassificationsDTO = d.Infer<typeof classificationsDecoder>;
 export type CurationModelProgressDTO = d.Infer<typeof modelProgressDecoder>;

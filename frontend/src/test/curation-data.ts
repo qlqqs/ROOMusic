@@ -1,4 +1,6 @@
 import type {
+  CorrectionPageDTO,
+  CorrectionProgressDTO,
   ConflictPageDTO,
   CurationClassificationsDTO,
   CurationConversationDTO,
@@ -64,7 +66,20 @@ export type CurationData = {
   relaxedReverts: Map<string, string>;
   /** 五条程序队列（整理链 B）；为 null 时都空闲、已排空。 */
   queues: CurationQueueDTO[] | null;
+  /**
+   * 模型修正（ADR 0010 第 3 节）：进度计数与修正过的发行，默认都没有。
+   * 撤销把对应发行的字段标为不再生效并按仍生效的重算两个计数；记下撤销、重试与重填的请求。
+   */
+  corrections: {
+    progress: CorrectionProgressDTO;
+    items: CorrectionPageDTO["items"];
+    reverts: { key: string | null; body: unknown }[];
+    retries: number;
+    refills: string[];
+  };
 };
+
+const NO_CORRECTIONS: CorrectionProgressDTO = { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null };
 
 const ADMIN = { id: "00000000-0000-4000-8000-000000000002", username: "curator" };
 
@@ -99,6 +114,7 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     relaxed: [],
     relaxedReverts: new Map(),
     queues: null,
+    corrections: { progress: { ...NO_CORRECTIONS }, items: [], reverts: [], retries: 0, refills: [] },
     revertPageSize: 100,
     fingerprintAvailable: true,
     bundledKeyRejected: false,
@@ -262,6 +278,7 @@ export function respondToCurationProgress(data: CurationData): ApiResult {
     status: 200,
     body: {
       batch: open === undefined ? null : { id: open.id, opened_at: open.openedAt, operations: batchCounts(data, open.id).operations },
+      correction: data.corrections.progress,
       last_pass_finished_at: stateOf(data) === "idle" && data.settings.enabled ? "2026-01-05T00:10:00Z" : null,
       model: modelProgressOf(data),
       pending: { waiting_model: data.model.items.waiting_model },
@@ -492,3 +509,52 @@ export function respondToMatchSelection(data: CurationData, releaseId: string, b
     body: { ...result, status: "matched", reason: "", conflicts: [], candidates: [], selection: { external_id: choice.external_id, selected_by: ADMIN.id, selected_at: "2026-01-05T00:20:00Z", operation_ids: [] } },
   };
 }
+
+// ---- 模型修正（ADR 0010 第 3 节）----
+
+function recountCorrections(data: CurationData) {
+  const active = data.corrections.items.flatMap((item) => item.fields.filter((entry) => entry.active).map(() => item.release_id));
+  data.corrections.progress = { ...data.corrections.progress, corrected_releases: new Set(active).size, written_fields: active.length };
+}
+
+export function respondToCorrections(data: CurationData, query: URLSearchParams): ApiResult {
+  const result = paged(data.corrections.items, query);
+  if ("status" in result) return result;
+  return { status: 200, body: { items: result.slice, pagination: { page: result.page, page_size: result.pageSize, total: data.corrections.items.length } } };
+}
+
+/** 撤销修正：全部，或一张发行的；被撤的字段标为不再生效，每张算一次操作。 */
+export function respondToCorrectionRevert(data: CurationData, key: string | null, body: unknown): ApiResult {
+  data.corrections.reverts.push({ key, body });
+  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  const request = typeof body === "object" && body !== null ? (body as { scope?: unknown; release_id?: unknown }) : {};
+  if (request.scope !== "all" && !(request.scope === "release" && typeof request.release_id === "string")) return failure(400, "invalid_input", "撤销范围无效");
+  const targets = data.corrections.items.filter((item) => request.scope === "all" || item.release_id === request.release_id);
+  if (request.scope === "release" && targets.length === 0) return failure(404, "not_found", "发行不存在");
+  let reverted = 0;
+  for (const item of targets) {
+    if (!item.fields.some((entry) => entry.active)) continue;
+    reverted += 1;
+    item.fields = item.fields.map((entry) => ({ ...entry, active: false }));
+  }
+  recountCorrections(data);
+  return { status: 200, body: { reverted, skipped: [], next_cursor: null } };
+}
+
+/** 重试：搁置的范围回到待修正，并解除拒绝率暂停。 */
+export function respondToCorrectionRetry(data: CurationData): ApiResult {
+  data.corrections.retries += 1;
+  const progress = data.corrections.progress;
+  const count = progress.shelved;
+  data.corrections.progress = { ...progress, waiting: progress.waiting + count, shelved: 0, pause_reason: null, reason_detail: null };
+  return { status: 200, body: { count } };
+}
+
+/** 手动重填一张发行所在的范围。 */
+export function respondToCorrectionRefill(data: CurationData, releaseId: string): ApiResult {
+  if (!data.corrections.items.some((item) => item.release_id === releaseId)) return failure(404, "not_found", "发行没有可修正的目录范围");
+  data.corrections.refills.push(releaseId);
+  data.corrections.progress = { ...data.corrections.progress, waiting: data.corrections.progress.waiting + 1 };
+  return { status: 200, body: { count: 1 } };
+}
+
