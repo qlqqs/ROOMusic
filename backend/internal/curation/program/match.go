@@ -187,20 +187,24 @@ func releaseCandidates(method string, releases []sources.Release) []Candidate {
 	slices.SortFunc(rows, func(a, b sources.Release) int { return cmp.Compare(a.ID, b.ID) })
 	out := make([]Candidate, 0, len(rows))
 	for _, r := range rows {
-		count := 0
-		for _, m := range r.Media {
-			count += max(m.TrackCount, len(m.Tracks))
-		}
-		numbers := []string{}
-		for _, l := range r.Labels {
-			if l.CatalogNumber != "" && !slices.Contains(numbers, l.CatalogNumber) {
-				numbers = append(numbers, l.CatalogNumber)
-			}
-		}
-		slices.Sort(numbers)
-		out = append(out, Candidate{Release: &r, Source: "musicbrainz", ExternalID: r.ID, Method: method, Title: r.Title, Artist: credits(r.Artists), Date: r.Date, Country: r.Country, Status: r.Status, TrackCount: count, Barcode: r.Barcode, CatalogNumbers: numbers, ReleaseGroupID: r.Group.ID})
+		out = append(out, releaseCandidate(method, r))
 	}
 	return out
+}
+
+func releaseCandidate(method string, r sources.Release) Candidate {
+	count := 0
+	for _, m := range r.Media {
+		count += max(m.TrackCount, len(m.Tracks))
+	}
+	numbers := []string{}
+	for _, l := range r.Labels {
+		if l.CatalogNumber != "" && !slices.Contains(numbers, l.CatalogNumber) {
+			numbers = append(numbers, l.CatalogNumber)
+		}
+	}
+	slices.Sort(numbers)
+	return Candidate{Release: &r, Source: "musicbrainz", ExternalID: r.ID, Method: method, Title: r.Title, Artist: credits(r.Artists), Date: r.Date, Country: r.Country, Status: r.Status, TrackCount: count, Barcode: r.Barcode, CatalogNumbers: numbers, ReleaseGroupID: r.Group.ID}
 }
 
 // PendingEvidence 保留能供后续核对使用的本地元数据与位置，不保存文件路径。

@@ -32,8 +32,10 @@ func TestPostgreSQLJudgeHTTPBudget(t *testing.T) {
 		initial, want, wantUsed                    int
 		retryCode                                  int
 		selected, cached, truncated, hit, redirect bool
+		afterGroupBudget                           bool
 	}{
 		{name: "新判断十五次上限", want: 15, wantUsed: 15, conflict: "request_limit"},
+		{name: "3.4.1_程序发行组用完15次后runJudge仍有15次", afterGroupBudget: true, want: 15, wantUsed: 15, conflict: "request_limit"},
 		{name: "工作者重建沿用已花五次", initial: 5, want: 10, wantUsed: 15, conflict: "request_limit"},
 		{name: "已用完不出站", initial: 15, wantUsed: 15, conflict: "request_limit"},
 		{name: "429 短重试不扣次数", want: 16, wantUsed: 15, retryCode: http.StatusTooManyRequests, conflict: "request_limit"},
@@ -60,6 +62,14 @@ func TestPostgreSQLJudgeHTTPBudget(t *testing.T) {
 
 			const remote = "30000000-0000-4000-8000-000000000001"
 			var candidates json.RawMessage
+			evidence := PendingEvidence(e)
+			if tc.afterGroupBudget {
+				group := newGroupBudgetHTTP(t, e, 0, nil)
+				previous, err := Match(ctx, e, group.client, group.client)
+				requirePendingRefreshOK(t, err)
+				checkGroupBudgetConclusion(t, previous, false)
+				evidence["match_snapshot"] = previous.savedSnapshot()
+			}
 			answer := curation.JudgeAnswer{Decision: "judge"}
 			catalogs := []string{"CAT-A", "CAT-B", "CAT-C"}
 			if tc.selected {
@@ -77,7 +87,7 @@ func TestPostgreSQLJudgeHTTPBudget(t *testing.T) {
 			}
 			requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, curation.PendingItem{
 				TargetID: release, Kind: "release_match", RuleVersion: StoredRuleVersion,
-				InputDigest: state.InputDigest, IdentityDigest: state.IdentityDigest, Evidence: jsonValue(PendingEvidence(e)), Candidates: candidates,
+				InputDigest: state.InputDigest, IdentityDigest: state.IdentityDigest, Evidence: jsonValue(evidence), Candidates: candidates,
 			}))
 			item := f.claim(t, release, "release_match")
 			answer.ItemID = item.ID

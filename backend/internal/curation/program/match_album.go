@@ -80,6 +80,12 @@ func barcodeKey(s string) string {
 	return digits
 }
 
+var catalogSeparators = strings.NewReplacer(".", "", "/", "")
+
+func catalogNumberKey(s string) string {
+	return catalogSeparators.Replace(textnorm.CatalogNumber(s))
+}
+
 func barcodeMismatch(local []string, barcode string) bool {
 	remote := barcodeKey(barcode)
 	if remote == "" {
@@ -110,11 +116,11 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 		c.conflict("barcode_mismatch")
 	}
 
-	cat := textnorm.CatalogNumber(e.CatalogNumber)
+	cat := catalogNumberKey(e.CatalogNumber)
 	hasNumber, matchedNumber := false, false
 	for _, l := range r.Labels {
-		c.labelMatch = c.labelMatch || sameText(e.Label, l.Name)
-		n := textnorm.CatalogNumber(l.CatalogNumber)
+		c.labelMatch = c.labelMatch || sameLabel(e.Label, l.Name)
+		n := catalogNumberKey(l.CatalogNumber)
 		hasNumber = hasNumber || n != ""
 		matchedNumber = matchedNumber || cat == n
 	}
@@ -126,7 +132,7 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 	}
 	if method == "catalog_number" && cat != "" && e.Label != "" && len(r.Labels) > 0 &&
 		!slices.ContainsFunc(r.Labels, func(l sources.Label) bool {
-			return textnorm.CatalogNumber(l.CatalogNumber) == cat && sameText(e.Label, l.Name)
+			return catalogNumberKey(l.CatalogNumber) == cat && sameLabel(e.Label, l.Name)
 		}) {
 		c.conflict("catalog_mismatch")
 	}
@@ -357,7 +363,11 @@ func compareISRCs(local, remote []string) (agree, mismatch bool) {
 
 // DecideAlbum 核对已读出的完整发行集合。
 func DecideAlbum(e catalog.CurationEvidence, method string, releases []sources.Release) MatchResult {
-	result := decideAlbum(e, method, releases, MatchSnapshot{})
+	return checkAlbumCandidates(e, method, releases, MatchSnapshot{})
+}
+
+func checkAlbumCandidates(e catalog.CurationEvidence, method string, releases []sources.Release, snapshot MatchSnapshot) MatchResult {
+	result := decideAlbum(e, method, releases, snapshot)
 	if result.Status == "uncertain" {
 		return partialAlbumMatch(e, result)
 	}

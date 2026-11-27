@@ -185,8 +185,11 @@ func matchExpression(query string, fields map[string]string) (bool, string, bool
 			value, exists := fields[key]
 			same = strings.EqualFold(value, term)
 			switch key {
-			case "artist", "release", "recording", "release-group", "alias":
+			case "artist", "release", "recording", "release-group", "releasegroup", "alias":
 				same = textnorm.Text(value) == textnorm.Text(term)
+			case "date":
+				year, _, _ := strings.Cut(value, "-")
+				same = same || year == term
 			case "dur":
 				var low, high int
 				length, err := strconv.Atoi(value)
@@ -218,7 +221,18 @@ func (s *Server) musicbrainz(r *http.Request, empty bool) response {
 	inc := includes(strings.Fields(params.Get("inc")))
 	query := strings.TrimSpace(params.Get("query"))
 	limit, _ := strconv.Atoi(params.Get("limit"))
+	offset, _ := strconv.Atoi(params.Get("offset"))
+	offset = max(0, offset)
 	rows := []object{}
+	browseGroup := params.Get("release-group")
+	if kind == "release" && id == "" && browseGroup != "" {
+		for _, v := range d.Releases {
+			if !empty && strings.EqualFold(v.Group, browseGroup) {
+				rows = append(rows, d.releaseEntity(v, inc))
+			}
+		}
+		return ok(object{"releases": musicbrainzPage(rows, offset, limit), "release-count": len(rows), "release-offset": offset})
+	}
 	match := func(candidate string, fields map[string]string) bool {
 		if empty {
 			return false
@@ -240,7 +254,7 @@ func (s *Server) musicbrainz(r *http.Request, empty bool) response {
 	switch kind {
 	case "release":
 		for _, v := range d.Releases {
-			if match(v.ID, map[string]string{"release": v.Title, "artist": d.artist(v.Artist).Name, "arid": v.Artist, "tracks": strconv.Itoa(v.trackCount()), "catno": v.Catalog, "label": v.Label, "barcode": v.Barcode}) {
+			if match(v.ID, map[string]string{"release": v.Title, "artist": d.artist(v.Artist).Name, "arid": v.Artist, "tracks": strconv.Itoa(v.trackCount()), "catno": v.Catalog, "label": v.Label, "barcode": v.Barcode, "date": v.Date}) {
 				rows = append(rows, d.releaseEntity(v, inc))
 			}
 		}
@@ -277,10 +291,31 @@ func (s *Server) musicbrainz(r *http.Request, empty bool) response {
 			}
 		}
 	case "release-group":
+		seen := map[string]bool{}
 		for _, v := range d.Groups {
-			if match(v.ID, map[string]string{"release-group": v.Title}) {
-				rows = append(rows, d.groupEntity(v, inc))
+			key := strings.ToLower(v.ID)
+			if seen[key] {
+				continue
 			}
+			fields := map[string]string{"release-group": v.Title, "releasegroup": v.Title}
+			if empty {
+				continue
+			}
+			if match(v.ID, fields) {
+				rows = append(rows, d.groupEntity(v, inc))
+			} else {
+				if id != "" {
+					continue
+				}
+				rel, found := d.groupArtistMatch(v.ID, fields, query)
+				if !found {
+					continue
+				}
+				row := d.groupEntity(v, inc)
+				row["artist-credit"] = d.credit(rel.Artist, rel.Credits)
+				rows = append(rows, row)
+			}
+			seen[key] = true
 		}
 	case "discid":
 		for _, rel := range d.Releases {
@@ -304,12 +339,38 @@ func (s *Server) musicbrainz(r *http.Request, empty bool) response {
 		}
 		return ok(rows[0])
 	}
-	count := len(rows)
-	offset, _ := strconv.Atoi(params.Get("offset"))
-	offset = max(0, offset)
-	rows = rows[min(offset, count):]
+	return ok(object{kind + "s": musicbrainzPage(rows, offset, limit), "count": len(rows), "offset": offset})
+}
+
+func (d dataset) groupArtistMatch(id string, fields map[string]string, query string) (release, bool) {
+	for _, r := range d.Releases {
+		if r.Group != id {
+			continue
+		}
+		var artistName strings.Builder
+		credits := r.Credits
+		if len(credits) == 0 {
+			credits = []artistCredit{{Artist: r.Artist}}
+		}
+		for _, credit := range credits {
+			artistName.WriteString(d.artist(credit.Artist).Name)
+			artistName.WriteString(credit.JoinPhrase)
+		}
+		fields["artist"] = artistName.String()
+		for _, credit := range credits {
+			fields["arid"] = credit.Artist
+			if matchesQuery(query, fields) {
+				return r, true
+			}
+		}
+	}
+	return release{}, false
+}
+
+func musicbrainzPage(rows []object, offset, limit int) []object {
+	rows = rows[min(offset, len(rows)):]
 	if limit > 0 && limit < len(rows) {
 		rows = rows[:limit]
 	}
-	return ok(object{kind + "s": rows, "count": count, "offset": offset})
+	return rows
 }
