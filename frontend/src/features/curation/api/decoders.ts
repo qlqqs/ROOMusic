@@ -438,10 +438,10 @@ export const decodeCurationExceptionAccepted = d.defineDecoder(exceptionAccepted
 export const decodeCurationExceptionDeclined = d.defineDecoder(exceptionDeclinedDecoder);
 export const decodeCurationConversationPage = d.defineDecoder(curationConversationPageDecoder);
 
-// 发行的本地分类（整理链 A）：同一快照的计数，四类之和等于 total；versions 是三种规则版本。
+// 发行的本地分类（整理链 A）：同一快照的计数，四类之和等于 total；versions 是本地规则与外部识别规则的版本。
 const classificationsDecoder = d.object({
   releases: d.object({ has_gaps: count(), insufficient: count(), local_complete: count(), tagged_id: count(), total: count() }),
-  versions: d.object({ external_match_rule: d.integer({ min: 1 }), local_rule: d.integer({ min: 1 }), patrol_prompt: d.integer({ min: 1 }) }),
+  versions: d.object({ external_match_rule: d.integer({ min: 1 }), local_rule: d.integer({ min: 1 }) }),
 });
 export const decodeCurationClassifications = d.defineDecoder(classificationsDecoder);
 

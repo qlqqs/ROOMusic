@@ -241,7 +241,7 @@ export function respondToCurationClassifications(data: CurationData): ApiResult 
     status: 200,
     body: {
       releases: data.classifications ?? { total, tagged_id: 0, has_gaps: total, local_complete: 0, insufficient: 0 },
-      versions: { local_rule: 2, external_match_rule: 102, patrol_prompt: 1 },
+      versions: { local_rule: 2, external_match_rule: 102 },
     },
   };
 }
