@@ -260,7 +260,7 @@ func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 				Movement: releasesql.StringPointerFromNull(movementTitle),
 			}
 		}
-		track.ArtistRefs, err = decodeArtistRefs(artistRefs)
+		track.ArtistRefs, err = decodeArtistRefsForDisplay(artistRefs, &track.Artist)
 		if err != nil {
 			return nil, err
 		}
@@ -529,11 +529,11 @@ func (columns *ReleaseSummaryColumns) Summary() (ReleaseSummary, error) {
 	result.SourceType = releasesql.StringPointerFromNull(columns.sourceType)
 	result.MediaType = releasesql.StringPointerFromNull(columns.mediaType)
 	var err error
-	result.ArtistRefs, err = decodeArtistRefs(columns.artistRefs)
+	result.ArtistRefs, err = decodeArtistRefsForDisplay(columns.artistRefs, &result.Artist)
 	if err != nil {
 		return ReleaseSummary{}, err
 	}
-	result.AlbumArtistRefs, err = decodeArtistRefs(columns.albumArtistRefs)
+	result.AlbumArtistRefs, err = decodeArtistRefsForDisplay(columns.albumArtistRefs, result.AlbumArtist)
 	if err != nil {
 		return ReleaseSummary{}, err
 	}
