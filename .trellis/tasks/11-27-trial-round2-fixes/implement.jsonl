@@ -1,0 +1,21 @@
+{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "线 A：身份规划、content_replaced 与缺失流程"}
+{"file": ".trellis/spec/backend/library-scan-checks.md", "reason": "线 A：同路径内容变化的现规则（:60）"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "线 A/B：解析缓存、版本与升级后扫描"}
+{"file": ".trellis/spec/backend/scan-coordination-contracts.md", "reason": "线 A：监视、补扫与升级扫描的协调"}
+{"file": ".trellis/spec/backend/claim-contracts.md", "reason": "线 A：待认领与用户数据判定"}
+{"file": ".trellis/spec/backend/personal-contracts.md", "reason": "线 A：收藏、评分、播放、歌单等用户数据表"}
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "线 B/F：判型、日志、CUE、艺人与署名拆分规则"}
+{"file": ".trellis/spec/backend/library-scan-contracts.md", "reason": "线 B：扫描诊断与报告"}
+{"file": ".trellis/spec/backend/library-scan-grouping.md", "reason": "线 C：目录字段、艺人分布、封面"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "线 D/E/G：整理状态、重查、匹配规则、歌词"}
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "线 D：后台整理会话与显示"}
+{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "线 D：全部重新查询的治理操作与幂等"}
+{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "线 D/E：来源可用性、许可与分页"}
+{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "线 F：艺人身份、名字键与合并语义"}
+{"file": ".trellis/spec/backend/catalog-summary-contracts.md", "reason": "线 F：发行摘要的艺人文本"}
+{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "线 F：Subsonic 艺人文本"}
+{"file": ".trellis/spec/backend/lyrics-contracts.md", "reason": "线 G：歌词查询与不确定判定"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "线 A/D：删除顺序、外键与迁移"}
+{"file": ".trellis/spec/frontend/governance-components.md", "reason": "线 F：重复艺人页"}
+{"file": ".trellis/spec/frontend/artist-guidelines.md", "reason": "线 F：艺人显示"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "线 D：搁置列表与按钮"}
