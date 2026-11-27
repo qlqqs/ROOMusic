@@ -110,14 +110,9 @@ func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.Cura
 			return false, "", err
 		}
 		if candidate != nil && candidate.ID != e.ExternalID {
-			err = u.write(ctx, "replace_edition", func(batch, key string) error {
-				return w.replaceEdition(ctx, u, e, owner, *candidate, method, batch, key)
-			})
-			if err == nil {
-				return true, "", nil
-			}
-			if !errors.Is(err, errUnverifiedEdition) && !slices.Contains([]string{"revert_conflict", "suppressed", "occupied"}, failureCode(err)) {
-				return false, "", err
+			replaced, err := w.tryReplaceEdition(ctx, u, e, owner, MatchResult{Method: method, Release: candidate})
+			if err != nil || replaced {
+				return replaced, "", err
 			}
 		}
 	}
@@ -139,14 +134,107 @@ func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.Cura
 	return true, "", err
 }
 
+// 升级识别只排除本次复核操作仍持有的对应，保留独立写入的对应和人工撤销标记。
+func (w *Worker) editionUpgradeEvidence(ctx context.Context, e catalog.CurationEvidence, owner string) (catalog.CurationEvidence, error) {
+	ids := []string{e.ID}
+	tracks := make(map[string]int)
+	for i, t := range e.Tracks {
+		if t.ExternalID != "" {
+			ids = append(ids, t.ID)
+			tracks[t.ID] = i
+		}
+	}
+	rows, err := w.db.QueryContext(ctx, `SELECT object_type,object_id,external_id FROM external_links
+ WHERE source='musicbrainz' AND object_type IN ('release','release_group_match','track') AND object_id=ANY($1::uuid[]) AND operation_id=$2`, ids, owner)
+	if err != nil {
+		return e, err
+	}
+	defer rows.Close()
+	e.Tracks = slices.Clone(e.Tracks)
+	for rows.Next() {
+		var kind, id, external string
+		if err := rows.Scan(&kind, &id, &external); err != nil {
+			return e, err
+		}
+		switch kind {
+		case "release":
+			if id == e.ID && external == e.ExternalID {
+				e.ExternalID = ""
+			}
+		case "release_group_match":
+			if id == e.ID && external == e.ReleaseGroupMatchID {
+				e.ReleaseGroupMatchID = ""
+			}
+		case "track":
+			if i, ok := tracks[id]; ok && e.Tracks[i].ExternalID == external {
+				e.Tracks[i].ExternalID = ""
+			}
+		}
+	}
+	if e.ExternalID == "" {
+		e.ExternalGroupID = e.ReleaseGroupMatchID
+	}
+	return e, rows.Err()
+}
+
+// 候选的汇总冲突码按出现次数选取，须逐项确认阻挡确实只来自旧对应。
+func (w *Worker) blockedOnlyByEdition(ctx context.Context, e catalog.CurationEvidence, owner string, m MatchResult) (bool, error) {
+	if m.Status != "no_usable_candidates" || len(m.Candidates) == 0 {
+		return false, nil
+	}
+	for _, c := range m.Candidates {
+		if len(c.Conflicts) != 1 || c.Conflicts[0] != "existing_link" {
+			return false, nil
+		}
+	}
+	candidates := slices.Clone(m.Candidates)
+	if markBlocked(e, m.Mode, candidates) != len(candidates) {
+		return false, nil
+	}
+	search, err := w.editionUpgradeEvidence(ctx, e, owner)
+	if err != nil {
+		return false, err
+	}
+	return markBlocked(search, m.Mode, candidates) == 0, nil
+}
+
 // 按同一份输入重新识别后才改动旧对应。未读全或无法区分的候选继续保留原对应。
-func (w *Worker) finishEditionUpgrade(ctx context.Context, state curation.WorkState, e catalog.CurationEvidence, owner string, m MatchResult) error {
+func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.CurationEvidence, owner string, m MatchResult) error {
 	if err := w.ready(ctx); err != nil {
 		return err
 	}
 	if err := w.sources.Check(ctx, "musicbrainz"); err != nil {
 		return err
 	}
+	same := m.Status == "matched" && (e.ExternalID != "" && m.Level == "release" && m.Release != nil && m.Release.ID == e.ExternalID ||
+		e.ReleaseGroupMatchID != "" && (m.GroupID == e.ReleaseGroupMatchID || m.Release != nil && m.Release.Group.ID == e.ReleaseGroupMatchID))
+	onlyOwnLinks, err := w.blockedOnlyByEdition(ctx, e, owner, m)
+	if err != nil {
+		return err
+	}
+	inconclusive := onlyOwnLinks || m.Snapshot.Unverified || slices.ContainsFunc(m.Conflicts, func(code string) bool {
+		switch code {
+		case "list_truncated", "request_limit", "ambiguous", "too_many", "ambiguous_editions", "different_release_groups", "insufficient_evidence", "acoustid_sparse", "acoustid_spread", "isrc_spread", "disc_fuzzy":
+			return true
+		}
+		return false
+	})
+	exact := m.Status == "matched" && m.Level == "release" && m.Release != nil
+	if !inconclusive && exact && e.ExternalID == "" && e.ReleaseGroupMatchID != "" && m.Release.Group.ID == e.ReleaseGroupMatchID {
+		replaced, err := w.tryReplaceEdition(ctx, u, e, owner, m)
+		if err != nil {
+			return err
+		}
+		if replaced {
+			return errReleaseChanged
+		}
+		// 换版受阻时事务已回滚，沿用原对应和原版次差异，安排下次复核。
+		same, inconclusive = false, true
+	}
+	if exact && e.ExternalID != "" && m.Release.ID != e.ExternalID && m.Release.Group.ID != "" && m.Release.Group.ID == e.ExternalGroupID {
+		inconclusive = true
+	}
+	state := u.releaseState
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return err
@@ -155,15 +243,6 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, state curation.WorkSt
 	if err := lockEditionEvidence(ctx, tx, w.writer, state, e, owner); err != nil {
 		return err
 	}
-	same := m.Status == "matched" && (e.ExternalID != "" && m.Level == "release" && m.Release != nil && m.Release.ID == e.ExternalID ||
-		e.ReleaseGroupMatchID != "" && (m.GroupID == e.ReleaseGroupMatchID || m.Release != nil && m.Release.Group.ID == e.ReleaseGroupMatchID))
-	inconclusive := m.Snapshot.Unverified || slices.ContainsFunc(m.Conflicts, func(code string) bool {
-		switch code {
-		case "list_truncated", "request_limit", "ambiguous", "too_many", "ambiguous_editions", "different_release_groups", "insufficient_evidence", "acoustid_sparse", "acoustid_spread", "isrc_spread", "disc_fuzzy":
-			return true
-		}
-		return false
-	})
 	if same || inconclusive {
 		now := w.opts.Now().UTC()
 		var next *time.Time
@@ -230,7 +309,33 @@ func lockEditionEvidence(ctx context.Context, tx *sql.Tx, writer *curation.Write
 	return nil
 }
 
-func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.CurationEvidence, owner string, edition sources.Release, method, batch, key string) error {
+func (w *Worker) tryReplaceEdition(ctx context.Context, u *unit, e catalog.CurationEvidence, owner string, m MatchResult) (bool, error) {
+	step := "replace_edition"
+	if m.Status == "matched" {
+		step = "upgrade_to_edition"
+	}
+	var committed bool
+	err := u.write(ctx, step, func(batch, key string) error {
+		err := w.replaceEdition(ctx, u, e, owner, m, batch, key)
+		committed = err == nil
+		return err
+	})
+	if errors.Is(err, errUnverifiedEdition) || slices.Contains([]string{"revert_conflict", "suppressed", "occupied"}, failureCode(err)) {
+		return false, nil
+	}
+	return committed, err
+}
+
+func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.CurationEvidence, owner string, m MatchResult, batch, key string) error {
+	edition := m.Release
+	// 升级重查已有完整识别结论；精确编号查询得到的候选需要在撤回旧对应后核对。
+	verified := m.Status == "matched"
+	groupID := previous.ExternalGroupID
+	scope, basis := "exact-edition", "本地编号精确命中同组版本"
+	if verified {
+		groupID = previous.ReleaseGroupMatchID
+		scope, basis = "edition-upgrade-match", "规则升级后认到确切版本"
+	}
 	return w.writer.MatchWrite(ctx, operations.Origin{Source: "curation"}, "", func(tx *sql.Tx, writer *curation.Writer) error {
 		id := previous.ID
 		state := u.releaseState
@@ -241,27 +346,32 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 			entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{id}, writer.ArtworkExists)
 			return entries[id], err
 		}
-		if previous.ExternalGroupID != edition.Group.ID {
+		if groupID != edition.Group.ID {
 			return errUnverifiedEdition
 		}
-		if err := writer.WithdrawEditionMatch(ctx, tx, owner, "exact-edition", "本地编号精确命中同组版本"); err != nil {
+		if err := writer.WithdrawEditionMatch(ctx, tx, owner, scope, basis); err != nil {
 			return err
 		}
 		e, err := load()
 		if err != nil {
 			return err
 		}
-		local := curation.LocalSearchEvidence(e)
-		local.Compilation = curation.CompilationEvidence(e)
-		m := DecideAlbum(local, method, []sources.Release{edition})
-		if m.Level != "release" || m.Release == nil || m.Release.ID != edition.ID {
-			return errUnverifiedEdition
+		if !verified {
+			local := curation.LocalSearchEvidence(e)
+			local.Compilation = curation.CompilationEvidence(e)
+			m = DecideAlbum(local, m.Method, []sources.Release{*edition})
+			if m.Level != "release" || m.Release == nil || m.Release.ID != edition.ID {
+				return errUnverifiedEdition
+			}
 		}
 		p, err := planMatch(ctx, tx, e, m)
 		if err != nil {
 			return err
 		}
 		p.links.RequireAll = true
+		if verified {
+			p.links.Source.Basis = basis
+		}
 		write := func(ctx context.Context, step string, fn func(string, string) error) error {
 			err := fn(batch, curation.DerivedKey(key, step))
 			if failureCode(err) == "nothing_to_apply" {

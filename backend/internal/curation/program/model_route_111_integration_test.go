@@ -124,7 +124,7 @@ func TestPostgreSQLProgramModelRoute111RetiresIdentification(t *testing.T) {
 	requirePendingRefreshOK(t, err)
 	for _, id := range targets {
 		if s := states[id]; s.Status != wantStatus[id] || s.MatchRuleVersion != MatchRuleVersion {
-			t.Fatalf("新发行 %s 应得到 111 结论 %s，实际 %+v", id, wantStatus[id], s)
+			t.Fatalf("新发行 %s 应得到规则 %d 的结论 %s，实际 %+v", id, MatchRuleVersion, wantStatus[id], s)
 		}
 	}
 	var owner, method string

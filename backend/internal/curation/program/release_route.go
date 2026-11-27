@@ -120,11 +120,15 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 			if review.Method == "model" {
 				modelRecheck = true
 			} else {
-				m, err := matchWithOptions(ctx, e, r, f, step, MatchOptions{Artists: a, retry: cursor})
+				search, err := w.editionUpgradeEvidence(ctx, e, owner)
+				if err != nil {
+					return MatchResult{}, err
+				}
+				m, err := matchWithOptions(ctx, search, r, f, step, MatchOptions{Artists: a, retry: cursor})
 				if err != nil {
 					return m, err
 				}
-				return m, w.finishEditionUpgrade(ctx, state, e, owner, m)
+				return m, w.finishEditionUpgrade(ctx, u, e, owner, m)
 			}
 		}
 	}
