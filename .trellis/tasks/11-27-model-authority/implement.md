@@ -41,6 +41,25 @@ R1 与 T0 并行，各用独立工作目录，用 Orca 编排（实现 → 测�
 - R2：`cd frontend && npm run lint && npm run typecheck`，再跑改动组件与契约测试。
 - T0：命令的单测与一次合成数据集成运行，用模拟上游代替真实模型。
 
+## 第七轮：程序规则批
+
+| 任务 | 内容 | 实现 | 测试 | 工作目录与分支 |
+|---|---|---|---|---|
+| P1 | design 3.4.1–3.4.3：名字查询截断时改查发行组；目录号比对忽略分隔符（1.14）；`MatchRuleVersion` 110 | Codex `gpt-6.2-astra` high | Codex `gpt-6.2-sol` high | `ma-p1`，`feat/ma-p1` |
+| P2 | design 3.4.4：关掉识别判断的模型路由，界面同步 | Codex `gpt-6.2-sol` high；前端由主代理做 | Codex `gpt-6.2-sol` high | P1 真机验收后再开 |
+
+验证：
+- P1：`go test ./internal/curation/program ./internal/sources/musicbrainz`，加上受影响的集成用例。用合成数据构造三种情形：
+  - 超页的大发行组；
+  - 同名单曲组与专辑组；
+  - 三个以上同名发行组。
+- 接口样本中如有新冲突码或快照字段，录到对应状态。
+- 合入前跑依赖门禁和改动包整包单测。
+
+上线：
+- 构建镜像，备份数据库，升级生产。
+- 按 3.4.3 做真机验收，写入 `research/`。
+
 ## 合入顺序
 
 1. T0 实现与测试通过 → 审阅 → 合入 main（已合入，9664eabc）。
