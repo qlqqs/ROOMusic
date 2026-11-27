@@ -598,6 +598,7 @@ func sameCredits(a, b []sources.Credit) bool {
 
 func groupMatch(result MatchResult, rows []sources.Release, rule string) MatchResult {
 	result.Status, result.Level, result.Rule, result.GroupID = "matched", "release_group", rule, rows[0].Group.ID
+	result.MultipleEditions = len(rows) > 1
 	result.GroupTitle = rows[0].Group.Title
 	for _, r := range rows {
 		if r.Group.FirstReleaseDate != "" {

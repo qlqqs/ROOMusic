@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -519,7 +520,12 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 	state.MatchRuleVersion, state.RequeryMatchVersion = MatchRuleVersion, 0
 	state.Status, state.InputDigest, state.Result = "matched", digest, releaseResult(conclusion)
 	state.RetryCount, state.NextAttemptAt = 0, nil
-	if err := curation.SaveReleaseMatchResult(ctx, tx, fresh.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", AcceptedDifferences: plan.match.AcceptedDifferences, FoundViaHint: plan.match.FoundViaHint}); err != nil {
+	checked := time.Now().UTC()
+	if opt.ConfirmedBy == "" && plan.match.reviewEdition() {
+		next := checked.Add(editionReviewInterval)
+		state.NextAttemptAt = &next
+	}
+	if err := curation.SaveReleaseMatchResult(ctx, tx, fresh.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", CheckedAt: &checked, AcceptedDifferences: plan.match.AcceptedDifferences, FoundViaHint: plan.match.FoundViaHint, MultipleEditions: plan.match.MultipleEditions}); err != nil {
 		return MatchApplied{}, err
 	}
 	if err := curation.SaveWorkState(ctx, tx, state); err != nil {

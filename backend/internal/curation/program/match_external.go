@@ -150,7 +150,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		return out, operations.Invalid("invalid_input", "操作者、幂等键或管家来源无效")
 	}
 	ctx = curation.WithManualSourceActor(ctx, actor)
-	err := m.writer.StewardMatchWrite(ctx, origin, requestID, func(tx *sql.Tx, writer *curation.Writer) error {
+	err := m.writer.MatchWrite(ctx, origin, requestID, func(tx *sql.Tx, writer *curation.Writer) error {
 		if err := lockMatchSelection(ctx, tx, in.ReleaseID); err != nil {
 			return err
 		}

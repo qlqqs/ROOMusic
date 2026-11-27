@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -108,15 +109,20 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 		return m, errReleaseChanged
 	}
 	if m.Status == "matched" && (kind != "release" || m.Level == "release") {
+		var next *time.Time
+		if m.reviewEdition() {
+			at := w.opts.Now().Add(editionReviewInterval)
+			next = &at
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',rule_version=$2,match_rule_version=$2,
- requery_match_version=NULL,next_attempt_at=NULL,retry_count=0,needs_work=false,manual_requested_at=NULL,updated_at=now(),
+ requery_match_version=NULL,next_attempt_at=$4,retry_count=0,needs_work=false,manual_requested_at=NULL,updated_at=now(),
  result=(result-'retry'-'manual_recheck') || jsonb_build_object('accepted_differences',coalesce($3::text[],'{}'),'found_via_hint',true)
- WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, m.AcceptedDifferences); err != nil {
+ WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, m.AcceptedDifferences, next); err != nil {
 			return m, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO curation_release_match_results(release_id,source,status,checked_at,accepted_differences,found_via_hint)
- VALUES($1,'musicbrainz','matched',$2,coalesce($3::text[],'{}'),true)
- ON CONFLICT(release_id,source) DO UPDATE SET status='matched',checked_at=excluded.checked_at,accepted_differences=excluded.accepted_differences,found_via_hint=true`, e.ID, w.opts.Now().UTC(), m.AcceptedDifferences); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO curation_release_match_results(release_id,source,status,checked_at,accepted_differences,found_via_hint,match_operation_id)
+ VALUES($1,'musicbrainz','matched',$2,coalesce($3::text[],'{}'),true,(SELECT l.operation_id FROM external_links l WHERE l.source='musicbrainz' AND l.object_type=$4 AND l.object_id=$1 AND l.external_id=$5))
+ ON CONFLICT(release_id,source) DO UPDATE SET status='matched',checked_at=excluded.checked_at,accepted_differences=excluded.accepted_differences,found_via_hint=true,match_operation_id=excluded.match_operation_id`, e.ID, w.opts.Now().UTC(), m.AcceptedDifferences, kind, id); err != nil {
 			return m, err
 		}
 		if err := tx.Commit(); err != nil {

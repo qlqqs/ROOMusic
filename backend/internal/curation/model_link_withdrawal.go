@@ -3,6 +3,7 @@ package curation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -67,4 +68,75 @@ func (w *Writer) WithdrawModelLink(ctx context.Context, tx *sql.Tx, releaseID, k
 		}
 	}
 	return undo(ExternalLinkOperations(w), owner)
+}
+
+// LockEditionReview 与人工选版使用相同的锁序，在验证取证快照前锁定目录和发行。
+func (w *Writer) LockEditionReview(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := governance.LockAutoRelease(ctx, tx, id)
+	return err
+}
+
+type editionFieldWithdrawal struct {
+	operations.Kind
+	before json.RawMessage
+}
+
+func (k editionFieldWithdrawal) Revert(ctx context.Context, tx *sql.Tx, id string, original operations.Record) (operations.Outcome, error) {
+	original.Before = k.before
+	return k.Kind.Revert(ctx, tx, id, original)
+}
+
+// WithdrawEditionMatch 随同一事务中的新版本写入撤回旧对应和仍由本次匹配持有的补值。
+func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner string) error {
+	actor, err := activeEnabler(ctx, tx)
+	if err != nil {
+		return err
+	}
+	ctx = context.WithValue(ctx, ruleWithdrawal{}, true)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.operation_type,jsonb_set(o.before_state,'{fields}',owned.fields)
+ FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
+ CROSS JOIN LATERAL (
+  SELECT jsonb_object_agg(f.key,f.value) fields FROM jsonb_each(o.before_state->'fields') f
+  WHERE EXISTS(SELECT FROM release_auto_values a WHERE a.operation_id=o.id AND a.field=f.key)
+     OR EXISTS(SELECT FROM track_auto_values a WHERE a.operation_id=o.id AND a.field=f.key)
+ ) owned WHERE d.match_operation_id=$1 AND owned.fields IS NOT NULL
+ AND o.operation_type IN ('release_auto_correction','track_auto_correction') ORDER BY o.created_at DESC,o.result_revision DESC`, owner)
+	if err != nil {
+		return err
+	}
+	type withdrawal struct {
+		ID, Type string
+		before   json.RawMessage
+	}
+	var items []withdrawal
+	for rows.Next() {
+		var item withdrawal
+		if err := rows.Scan(&item.ID, &item.Type, &item.before); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, item)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	items = append(items, withdrawal{ID: owner, Type: operations.TypeExternalLink})
+	for _, item := range items {
+		var kind operations.Kind
+		switch item.Type {
+		case operations.TypeExternalLink:
+			kind = ExternalLinkOperations(w)
+		case operations.TypeReleaseAutoCorrection:
+			kind = editionFieldWithdrawal{WithFieldArtistLinks(governance.AutoCorrectionOperations(w)), item.before}
+		case governance.TypeTrackAutoCorrection:
+			kind = editionFieldWithdrawal{WithFieldArtistLinks(governance.TrackAutoCorrectionOperations(w)), item.before}
+		}
+		spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(item.ID, "exact-edition"), Fingerprint: operations.Fingerprint([]string{item.ID, "exact-edition"}), Origin: &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "musicbrainz", Basis: "本地编号精确命中同组版本"}}
+		if _, _, err = operations.RunInTx(ctx, tx, spec, operations.RevertExecutor(kind, item.ID)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

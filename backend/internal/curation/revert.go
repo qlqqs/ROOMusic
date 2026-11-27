@@ -79,26 +79,30 @@ func (r *Reverter) RevertScope(ctx context.Context, actorID string, scope Scope,
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		kind, ok := r.kinds[op.Type]
-		if !ok {
-			result.Skipped = append(result.Skipped, SkippedRevert{op.ID, "not_revertible"})
-			continue
+		spec, execute, err := r.revertOperation(actorID, key, requestID, op)
+		if err == nil {
+			var run operations.Result
+			run, err = operations.Run(ctx, r.db, spec, execute)
+			if err == nil && !run.Replayed {
+				result.Reverted++
+			}
 		}
-		spec := operations.Spec{
-			Type: operations.TypeRevert, ActorID: actorID, Key: DerivedKey(key, op.ID), RequestID: requestID,
-			Fingerprint: operations.Fingerprint(map[string]any{"type": operations.TypeRevert, "operation_id": op.ID}),
-		}
-		run, err := operations.Run(ctx, r.db, spec, operations.RevertExecutor(kind, op.ID))
 		if err != nil {
 			_, code, _ := operations.Problem(err)
 			result.Skipped = append(result.Skipped, SkippedRevert{op.ID, code})
-			continue
-		}
-		if !run.Replayed {
-			result.Reverted++
 		}
 	}
 	return result, nil
+}
+
+func (r *Reverter) revertOperation(actor, key, requestID string, op operations.RevertCandidate) (operations.Spec, operations.Executor, error) {
+	kind, ok := r.kinds[op.Type]
+	if !ok {
+		return operations.Spec{}, nil, operations.Conflict("not_revertible", "此操作不支持撤销")
+	}
+	spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(key, op.ID), RequestID: requestID,
+		Fingerprint: operations.Fingerprint(map[string]any{"type": operations.TypeRevert, "operation_id": op.ID})}
+	return spec, operations.RevertExecutor(kind, op.ID), nil
 }
 
 // DerivedKey 以请求键为命名空间，按步骤名称派生 UUIDv5。

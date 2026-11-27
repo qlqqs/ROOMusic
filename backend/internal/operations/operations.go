@@ -155,8 +155,9 @@ type Origin struct {
 
 // Spec 是一次操作的请求侧信息，由入口在鉴权与校验之后构造。
 type Spec struct {
-	Origin  *Origin
-	BatchID string
+	MatchOperationID string
+	Origin           *Origin
+	BatchID          string
 
 	ActorID     string // 操作者（会话中的用户）
 	Type        string // Type* 常量之一
@@ -303,6 +304,11 @@ func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Resu
 			return Result{}, nil, errIdempotencyConflict
 		}
 		return Result{}, nil, classify("insert operation record", err)
+	}
+	if spec.MatchOperationID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO operations_match_writes(operation_id,match_operation_id) VALUES($1,$2)`, operationID, spec.MatchOperationID); err != nil {
+			return Result{}, nil, classify("insert match operation", err)
+		}
 	}
 	if err := insertOperationTargets(ctx, tx, operationID, outcome); err != nil {
 		return Result{}, nil, classify("insert operation targets", err)

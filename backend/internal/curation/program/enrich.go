@@ -86,6 +86,7 @@ func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]cat
 	}
 	add("title", m.Title, e.TitlePlaceholder || e.LocalTitle != "")
 	add("album_artist", credits(m.Artists), e.AlbumArtist == "" || e.LocalArtist != "")
+	add("edition", m.Disambiguation, e.Edition == "")
 	add("label", externalLabel(m.Labels, false), e.Label == "")
 	add("catalog_number", externalLabel(m.Labels, true), e.CatalogNumber == "" && !e.CatalogNumberIsMCN)
 	add("barcode", m.Barcode, e.Barcode == "" && len(e.Barcodes) == 0)
@@ -380,9 +381,23 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 			plan.result = "linked"
 		}
 	}
+	// 只关联本次自动对应派生的操作。重试时依据当前对应的所有者恢复关联。
+	isEditionMatch := len(request.Links) > 0 && (request.Links[0].ObjectType == "release" || request.Links[0].ObjectType == "release_group_match")
+	if isEditionMatch && request.ConfirmedBy == "" {
+		link := request.Links[0]
+		if slices.Contains(applied.Written, link) {
+			request.Source.MatchOperationID = applied.OperationID
+		} else {
+			err := db.QueryRowContext(ctx, `SELECT coalesce((SELECT l.operation_id::text FROM external_links l JOIN operations o ON o.id=l.operation_id
+    WHERE l.source='musicbrainz' AND l.object_type=$1 AND l.object_id=$2 AND l.external_id=$3 AND o.origin->>'source'='curation' AND NOT o.origin ? 'confirmed_by'),'')`, link.ObjectType, link.ObjectID, link.ExternalID).Scan(&request.Source.MatchOperationID)
+			if err != nil {
+				return "", err
+			}
+		}
+	}
 	artistRequest := request
 	if len(p.artists)+len(p.splits) > 0 && request.Source.Kind == "model" {
-		artistRequest.Source = curation.Source{Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: "MusicBrainz 发行的艺人署名"}
+		artistRequest.Source = curation.Source{MatchOperationID: request.Source.MatchOperationID, Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: "MusicBrainz 发行的艺人署名"}
 	}
 	if err := writeCreditSplits(ctx, writer, artistRequest, p.splits, write); err != nil {
 		return "", err
@@ -390,15 +405,35 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 	if err := writeArtistLinks(ctx, db, writer, artistRequest, p.artists, p.splits, write); err != nil {
 		return "", err
 	}
-	if len(fields) > 0 {
-		err := write(ctx, "fields", func(batch, key string) error {
-			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: p.albumCredit, OnlyEmpty: true, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: request.Source, BatchID: batch, Key: key})
+	editionFields := map[string]catalog.CorrectionIntent{}
+	basicFields := map[string]catalog.CorrectionIntent{}
+	for name, value := range fields {
+		switch name {
+		case "edition", "label", "barcode", "catalog_number":
+			editionFields[name] = value
+		default:
+			basicFields[name] = value
+		}
+	}
+	applyFields := func(step string, fields map[string]catalog.CorrectionIntent, credit *curation.ReleaseArtistCredit) error {
+		if len(fields) == 0 {
+			return nil
+		}
+		return write(ctx, step, func(batch, key string) error {
+			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: credit, OnlyEmpty: true, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: request.Source, BatchID: batch, Key: key})
 			record(result.OperationID)
 			return err
 		})
-		if err != nil {
-			return "", err
-		}
+	}
+	basicStep := "fields"
+	if isEditionMatch && request.Links[0].ObjectType == "release" {
+		basicStep = "basic_fields"
+	}
+	if err := applyFields(basicStep, basicFields, p.albumCredit); err != nil {
+		return "", err
+	}
+	if err := applyFields("edition_fields", editionFields, nil); err != nil {
+		return "", err
 	}
 	trackOrigin := request
 	if p.trackTitleSource != "" {

@@ -11,6 +11,7 @@ import (
 )
 
 type ReleaseMatchResult struct {
+	MultipleEditions    bool            `json:"-"`
 	AcceptedDifferences []string        `json:"accepted_differences"`
 	FoundViaHint        bool            `json:"found_via_hint"`
 	SnapshotID          string          `json:"snapshot_id,omitempty"`
@@ -52,10 +53,11 @@ func SaveReleaseMatchResult(ctx context.Context, q Execer, id string, r ReleaseM
 		r.Candidates = json.RawMessage("[]")
 	}
 	_, err := q.ExecContext(ctx, `INSERT INTO curation_release_match_results
- (release_id,source,status,checked_at,reason,conflicts,snapshot_id,candidates,selection,accepted_differences,found_via_hint) VALUES ($1,$2,$3,$4,$5,coalesce($6::text[],'{}'),nullif($7,'')::uuid,$8,NULL,coalesce($9::text[],'{}'),$10)
- ON CONFLICT(release_id,source) DO UPDATE SET status=excluded.status,accepted_differences=excluded.accepted_differences,found_via_hint=excluded.found_via_hint,
- checked_at=COALESCE(excluded.checked_at,curation_release_match_results.checked_at),reason=excluded.reason,conflicts=excluded.conflicts,snapshot_id=excluded.snapshot_id,candidates=excluded.candidates,selection=CASE WHEN excluded.status='matched' AND curation_release_match_results.status='matched' THEN curation_release_match_results.selection END`,
-		id, r.Source, r.Status, r.CheckedAt, r.Reason, r.Conflicts, r.SnapshotID, r.Candidates, r.AcceptedDifferences, r.FoundViaHint)
+ (release_id,source,status,checked_at,reason,conflicts,snapshot_id,candidates,selection,accepted_differences,found_via_hint,multiple_editions,match_operation_id) VALUES ($1,$2,$3,$4,$5,coalesce($6::text[],'{}'),nullif($7,'')::uuid,$8,NULL,coalesce($9::text[],'{}'),$10,$11,
+ (SELECT l.operation_id FROM external_links l WHERE $3='matched' AND l.source=$2 AND l.object_id=$1 AND l.object_type IN ('release','release_group_match') ORDER BY l.object_type LIMIT 1))
+ ON CONFLICT(release_id,source) DO UPDATE SET status=excluded.status,match_operation_id=excluded.match_operation_id,multiple_editions=excluded.multiple_editions,accepted_differences=excluded.accepted_differences,found_via_hint=excluded.found_via_hint,
+ checked_at=COALESCE(excluded.checked_at,curation_release_match_results.checked_at),reason=excluded.reason,conflicts=excluded.conflicts,snapshot_id=excluded.snapshot_id,candidates=excluded.candidates,selection=CASE WHEN excluded.status='matched' AND curation_release_match_results.status='matched' AND curation_release_match_results.match_operation_id IS NOT DISTINCT FROM excluded.match_operation_id THEN curation_release_match_results.selection END`,
+		id, r.Source, r.Status, r.CheckedAt, r.Reason, r.Conflicts, r.SnapshotID, r.Candidates, r.AcceptedDifferences, r.FoundViaHint, r.MultipleEditions)
 	return err
 }
 
@@ -110,7 +112,7 @@ func (w *Writer) MatchConflicts(ctx context.Context, page, size int) (json.RawMe
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`), conflicts AS (
  SELECT m.*,r.title FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
  JOIN curation_eligible_releases eligible ON eligible.id=v.id WHERE m.status='conflict')
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg((to_jsonb(p) || jsonb_build_object('selection',NULL)) ORDER BY checked_at DESC,release_id) FROM
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(p)-'multiple_editions'-'match_operation_id') || jsonb_build_object('selection',NULL)) ORDER BY checked_at DESC,release_id) FROM
  (SELECT * FROM conflicts ORDER BY checked_at DESC,release_id LIMIT $2 OFFSET ($1::int-1)*$2) p),'[]'),
  'pagination',jsonb_build_object('page',$1::int,'page_size',$2::int,'total',(SELECT count(*) FROM conflicts)))`, page, size).Scan(&data)
 	return data, err

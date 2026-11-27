@@ -21,6 +21,7 @@ type TrackPair struct {
 }
 
 type MatchResult struct {
+	MultipleEditions                              bool     `json:"multiple_editions,omitempty"`
 	AcceptedDifferences                           []string `json:"accepted_differences,omitempty"`
 	FoundViaHint                                  bool     `json:"found_via_hint,omitempty"`
 	noFingerprintQuery                            bool
@@ -38,6 +39,10 @@ type MatchResult struct {
 	Release                                       *sources.Release
 	Recording                                     *sources.Recording
 	Pairs                                         []TrackPair
+}
+
+func (m MatchResult) reviewEdition() bool {
+	return m.Level == "release_group" || m.Level == "release" && slices.ContainsFunc(m.AcceptedDifferences, editionDifference)
 }
 
 type Candidate struct {

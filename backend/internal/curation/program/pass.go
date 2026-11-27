@@ -72,7 +72,7 @@ func needsWork(subject string, state curation.WorkState, digest string, now time
 	if subject == "release" && state.RequeryMatchVersion == MatchRuleVersion {
 		return true
 	}
-	if subject == "release" && (state.Status == "unmatched" || state.Status == "conflict") {
+	if subject == "release" && (state.Status == "unmatched" || state.Status == "conflict" || state.Status == "matched") {
 		return state.NextAttemptAt != nil && !now.Before(*state.NextAttemptAt)
 	}
 	if !fingerprintAvailable || subject != "release" || (state.Status != "no_match" && state.Status != "uncertain") {
@@ -192,7 +192,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		inputs = releaseDigests{digest, IdentityDigest(input), GapDigest(input), input.FileDigest}
 		// 旧基线与现有对应的维护一起提交，外部暂时失败时保留原状态。
 		creditUpgrade := state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && w.hasCachedCreditInput(input)
-		if !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && matchMethod(state) == "model") && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
+		if !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && (matchMethod(state) == "model" || input.ReleaseGroupMatchID != "" || state.NextAttemptAt != nil)) && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
 			tracks, artists, merges := matchBackfills(state, input)
 			if tracks || artists || merges {
 				return w.backfillMatch(ctx, e, state, states, tracks, artists, merges)
@@ -317,6 +317,10 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 			out.review.RecheckedAt = &now
 		}
 	}
+	if out.status == "matched" && out.match.reviewEdition() {
+		next := out.checkedAt.Add(editionReviewInterval)
+		state.NextAttemptAt = &next
+	}
 	out.review.Reason = out.matchReason
 	if err := w.saveConclusion(ctx, e, state, out, states, u.source()); err != nil {
 		return err
@@ -438,7 +442,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 	}
 	if state.Subject == "release" && !out.keepSourceResult && (out.status == "matched" || out.status == "unmatched" || out.status == "conflict") {
 		checked := out.checkedAt
-		r := curation.ReleaseMatchResult{Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts(), AcceptedDifferences: out.match.AcceptedDifferences, FoundViaHint: out.match.FoundViaHint}
+		r := curation.ReleaseMatchResult{Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts(), AcceptedDifferences: out.match.AcceptedDifferences, FoundViaHint: out.match.FoundViaHint, MultipleEditions: out.match.MultipleEditions}
 		if out.status == "conflict" {
 			rows := out.match.modelCandidates()
 			for i := range rows {

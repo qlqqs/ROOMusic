@@ -78,7 +78,7 @@
 
 `curation_work_states` 以 `(subject,target_id)` 为主键。`subject` 可为 `release`、`artwork`、`lyrics`、`artist_media` 或 `fingerprint`，并保存 `needs_work`、`manual_requested_at`、`queue_release_id`、`queue_class`、`queue_has_id`、`queue_gap`、`queue_artist_unlinked`、`queue_added_at`、`queue_identity`、`patrol_revision`、`local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `requery_match_version`。发行结果原因还包括 `request_limit`、`ambiguous_editions`。其中 `artwork` 目标为发行，`lyrics` 目标为曲目。表保存 `rule_version`、`input_digest`、`file_digest`、`status`、`attempts`、`generation`、`retry_count`、`next_attempt_at`、`result`、`queue_release_id` 和 `updated_at`。发行状态约束包含 `pending`、`matched`、`uncertain`、`no_match`、`try_later`、`done`、`unlisted`、`no_usable_candidates`、`unmatched`、`conflict` 和 `query_error`。`file_digest` 由 SQL 函数 `curation_release_file_digest()` 计算，包含成员根、相对路径、字节数、微秒修改时间和 `releases.curation_member_signature`，使用 CUE 的上级路径。视图 `curation_eligible_releases` 只包含有 present 音频且不含播客或有声书标记的发行。
 
-`curation_release_match_results` 每个发行和来源一行，保存 `release_id`、`source`、`status`（`matched`、`unmatched`、`conflict`）、`checked_at`、`reason`、`conflicts`、`snapshot_id`、`candidates`、`selection`、`accepted_differences`（软差异码数组）和 `found_via_hint`（是否按模型线索找到）。`selection` 只在状态为 `matched` 且对应仍属于这次选择时返回。`release_match_credit_parts` 保存 `release_id`、可空 `track_id`、`role`（`release_artist`、`album_artist`、`track_artist`）、`position`、`local_text`、`name`、`artist_mbid`、可空 `artist_link_id`、`basis_link_id` 和 `operation_id`。角色为 `track_artist` 时必须有曲目标识，位置从 1 开始，组合键保证每一段唯一。删除最后一条拆名段时，仅删除由 `split_credit` 方法建立且不再被其他段引用的艺人对应。
+`curation_release_match_results` 每个发行和来源一行，保存 `release_id`、`source`、`status`（`matched`、`unmatched`、`conflict`）、`checked_at`、`reason`、`conflicts`、`snapshot_id`、`candidates`、`selection`、`accepted_differences`（软差异码数组）、`found_via_hint`（是否按模型线索找到）、`multiple_editions`（同组多版通过后认组）和 `match_operation_id`（产生当前版或组对应的操作）。`selection` 只在状态为 `matched` 且对应仍属于这次选择时返回。`release_match_credit_parts` 保存 `release_id`、可空 `track_id`、`role`（`release_artist`、`album_artist`、`track_artist`）、`position`、`local_text`、`name`、`artist_mbid`、可空 `artist_link_id`、`basis_link_id` 和 `operation_id`。角色为 `track_artist` 时必须有曲目标识，位置从 1 开始，组合键保证每一段唯一。删除最后一条拆名段时，仅删除由 `split_credit` 方法建立且不再被其他段引用的艺人对应。
 
 `curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
 
@@ -120,6 +120,34 @@
 `GET /api/v1/admin/curation/shelved` 使用标准分页，按搁置时间倒序、同一时间按项编号返回。每行有 `id, release_id, title, artist, reason, detail, shelved_at`。与模型进度共用可见性条件，独立的手动艺人批次另行统计。`POST …/shelved/{id}/retry` 重试单项，`POST …/shelved/retry` 重试全部。重试清除该项的停止原因、空答次数和退避时间，重新进入对应模型队列。批量重查与搁置重试都要求管理员、同源和 UUID 型 `Idempotency-Key`，返回 `{count}`。同一操作者重放同键同范围取得原数量，改变范围返回 `409 idempotency_conflict`。
 
 `POST /api/v1/admin/curation/releases/{id}/adopt-name` 接受 `{target_id,field,basis_operation_id,expected_revision}` 和 `Idempotency-Key`。`target_id` 为发行或曲目的目标，`field` 为可采用的名称字段。请求标识或依据不是 UUID 返回 `400 invalid_input`，依据操作不存在或不是当前 MusicBrainz 对应返回 `409 item_stale`，预期人工版本变化返回 `409 revision_conflict`，成功写人工层并返回 `{field,effective_value,revision,operation_id}`。
+
+#### 放宽规则匹配与版本保护
+
+认到具体版本时，发行字段按两次 `release_auto_correction` 写入。第一步补 `title`、`album_artist`、`year`，第二步补 `label`、`catalog_number`、`barcode`、`edition`。版本说明取 MusicBrainz 发行的 `disambiguation`。各步分别检查缺口、人工值及抑制标记，有实际写入才产生记录。管理员可单独撤销第二步，保留第一步及外部对应。
+
+“放宽规则匹配”按当前可见发行去重。计入 MusicBrainz 自动匹配到版本或发行组、且接受过至少一项软差异或因同组多版均通过而认组的发行。按模型线索自动查证的结果也计入。管理员选定及管家聊天、MCP 点名的对应继续归原来源。已撤销的对应从列表和计数中移除。“版本存疑”指接受的差异含 `barcode_mismatch`、`catalog_mismatch`、`media_format_mismatch` 中的至少一个，或同组多版通过后认到组。只有文字差异的版本仍可列入“全部”。只有部分曲目吻合而认组时，也须满足上述纳入条件。
+
+以下路径均在 `/api/v1/admin/curation` 下，成功返回 HTTP 200。读取需管理员会话，写入同时校验同源。
+
+| 方法与路径 | 请求 | 响应 |
+| --- | --- | --- |
+| `GET /relaxed-matches/counts` | 无参数 | `{"all":12,"version_uncertain":4}`。两个整数均为发行数，可直接用于撤销前的确认提示。 |
+| `GET /relaxed-matches` | `scope=all|version_uncertain`，默认 `all`。标准 `page` 从 1 起，`page_size` 默认 50、范围 1–100。 | `{items,pagination:{page,page_size,total}}`，`total` 为筛选后的发行数。按 `checked_at` 降序，再按发行 UUID 升序。 |
+| `POST /relaxed-matches/revert` | 头 `Idempotency-Key: <UUID>`，JSON 体 `{"scope":"all"}` 或 `{"scope":"version_uncertain"}`。 | `{"affected_releases":4,"reverted":9,"next_cursor":null,"skipped":[{"operation_id":"<UUID>","code":"revert_conflict"}]}`。`affected_releases` 是至少成功撤销一项的去重发行数，`reverted` 是成功操作条数。空结果为两个 0 和空数组。 |
+
+列表的每行包含以下字段。
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `release_id`、`title`、`artist` | 本地发行 UUID、有效专辑名、有效专辑艺人；无专辑艺人时使用艺人。 |
+| `accepted_differences` | 字符串数组。同组多版通过且没有软差异时为 `[]`。 |
+| `version_uncertain` | 布尔值，按上述版本存疑条件计算。 |
+| `level` | `release` 为具体版本，`release_group` 为发行组。 |
+| `checked_at` | 带时区的 RFC 3339 时间。历史无来源查询时间的对应取其治理操作时间。 |
+
+首次请求固定这批发行的对应操作编号，每页最多处理 100 张发行，通过按来源撤销使用的治理执行器撤销对应及其派生操作。写入已被其他操作接管时按操作返回 `skipped` 和原因码，常见为 `revert_conflict`、`already_reverted`、`not_revertible`。请求体可带 `cursor`，首次省略。响应的 `next_cursor` 为字符串时，使用同一请求键、范围和该游标继续，直至返回 `null`。前端逐页累加两个计数；每张发行只分到一页。正常撤销会按现有各类操作的规则留下“不再提出”记录。回放以管理员和请求键为单位，同键同范围同游标返回该页首次的完整响应，包括首次计数及跳过清单。同键改范围返回 `409 idempotency_conflict`。无效续页游标、无效或缺少范围、键返回 `400 invalid_input`，无效分页返回 `400 invalid_pagination`，无法解码的撤销请求返回 `400 invalid_json`。无会话为 `401 unauthorized`，成员为 `403 forbidden`，写入来源不受信任为 `403 origin_forbidden`，数据库不可用为 `503 database_unavailable`，治理执行失败为 `500 operation_failed`。错误信封为 `{error:{code,message},request_id}`。
+
+规则升级、手动重新查询和 90 天到期均可重查自动认组或版本存疑的对应。查询使用本地真实条码、目录号，复核同组唯一命中版本的详情。旧对应和仍由旧匹配持有的字段、新版本对应及补值、来源结论与工作状态在同一事务内提交。程序替换沿用治理记录并跳过人工撤销的抑制标记。无唯一命中时保留当前对应并安排下次检查；来源失败走已有重试机制。`GET /releases/{id}/match-results` 的 `recheckable` 和现有手动重查入口共用资格判定。
 
 ### 2.7 规则版本、摘要和分类
 

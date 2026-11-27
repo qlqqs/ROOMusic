@@ -61,7 +61,13 @@ func (w *Worker) prepareRelease(ctx context.Context, e catalog.CurationEvidence,
 		}
 		d = releaseInputs(e)
 	}
-	if upgrade && (s.RequeryMatchVersion != 0 || recheckOnUpgrade(s.Status) || matchedUpgrade(version, s.Status, e, matchMethod(*s))) {
+	editionUpgrade := false
+	if upgrade && s.Status == "matched" && (e.ExternalID != "" || e.ReleaseGroupMatchID != "") {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_edition_matches WHERE release_id=$1 AND (level='release_group' OR version_uncertain))`, e.ID).Scan(&editionUpgrade); err != nil {
+			return false, nil, err
+		}
+	}
+	if upgrade && (editionUpgrade || s.RequeryMatchVersion != 0 || recheckOnUpgrade(s.Status) || matchedUpgrade(version, s.Status, e, matchMethod(*s))) {
 		var claimed bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items
  WHERE target_id=$1 AND kind=$2 AND status IN ('in_progress','waiting_human') FOR UPDATE)`, e.ID, matchItemKind(e)).Scan(&claimed); err != nil || claimed {

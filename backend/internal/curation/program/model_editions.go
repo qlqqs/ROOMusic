@@ -166,6 +166,7 @@ func (m *ModelMatcher) checkModelPartialEditions(ctx context.Context, e catalog.
 		return MatchResult{}, partialGroupConflict(rows)
 	}
 	match.Credits = checked.Credits
+	match.MultipleEditions = checked.MultipleEditions
 	return match, nil
 }
 

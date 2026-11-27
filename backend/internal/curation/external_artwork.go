@@ -53,7 +53,7 @@ func (w *Writer) sourceSpec(ctx context.Context, kind, targetID, fingerprint str
 	if err != nil {
 		return operations.Spec{}, err
 	}
-	return operations.Spec{Type: kind, ActorID: actor, Key: key, BatchID: batchID, RequestID: requestID,
+	return operations.Spec{MatchOperationID: source.MatchOperationID, Type: kind, ActorID: actor, Key: key, BatchID: batchID, RequestID: requestID,
 		Origin:      &operations.Origin{ConversationID: conversation, Source: "curation", ProviderKind: source.Kind, Provider: source.Provider, Basis: source.Basis},
 		Fingerprint: fingerprint}, nil
 }

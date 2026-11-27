@@ -247,3 +247,8 @@ I1 来源读取仍遵循[艺人合同](./artist-contracts.md)，不改治理记�
 `local_model_grouping` 操作保存原分配与新分配。仅现持有者可撤销，恢复旧分配后请求重扫；撤销标记绑定根、目录和规范化成员位次。本地署名沿用字段撤销，段依附当时的 operation_id；恢复字段 owner 时同时恢复该 owner 的署名段。
 
 整理队列的批量重查与搁置重试沿用按管理员和 UUID 幂等键重放的约定。排队与返回数量的收据在同一事务提交，重放返回第一次的数量。接口和重试范围见[自动整理合同](./curation-contracts.md)。
+
+
+## 自动匹配与派生操作
+
+`operations_match_writes(operation_id,match_operation_id)` 将自动认到版本或发行组后的派生治理操作关联到主对应操作。写入与操作日志共用事务。按范围撤销只取仍有效的对应及其关联操作，完整请求收据存于 `curation_match_revert_receipts`。版本字段分步、筛选、重放和程序换版的合同见[自动整理合同](./curation-contracts.md)。
