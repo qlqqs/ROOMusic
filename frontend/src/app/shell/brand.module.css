@@ -1,3 +1,10 @@
+.row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .brand {
   color: var(--text-primary);
   font-family: var(--font-heading);
@@ -5,4 +12,23 @@
   font-weight: var(--font-heading-weight);
   line-height: 1.1;
   text-decoration: none;
+}
+
+/* 细线框的等宽小字：跟在字标后面，不抢品牌的分量。 */
+.version {
+  padding: 0 5px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.version:hover {
+  border-color: currentColor;
+  color: var(--text-accent);
 }
