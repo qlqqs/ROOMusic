@@ -581,7 +581,7 @@ const successContracts: Record<string, Contract> = {
   "curation/progress-model-provider-quota": { status: 200, decode: decodeCurationProgress },
   "curation/conflicts": { status: 200, decode: decodeConflictPage },
   // 录音候选还带来源详情和核对证据，页面解码为展示和提交所需的字段。
-  "curation/conflicts-recording": { status: 200, decode: decodeConflictPage, preservesWireShape: false },
+  "curation/conflicts-recording": { status: 200, decode: decodeConflictPage },
   "curation/match-selection": { status: 200, decode: decodeMatchSelection },
   "curation/artist-web-search/artist-candidates": { status: 200, decode: decodeArtistWebSearch },
   "curation/artist-web-search/artist-start": { status: 202, decode: decodeArtistWebSearch },
@@ -595,10 +595,9 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-empty": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-matched": { status: 200, decode: decodeReleaseMatchResults },
-  "curation/match-results-recording-conflict": { status: 200, decode: decodeReleaseMatchResults, preservesWireShape: false },
+  "curation/match-results-recording-conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-relaxed-hint": { status: 200, decode: decodeReleaseMatchResults },
-  // 冲突候选目前还带着内部的 release 与 medium（与录音冲突的 recording 同类），前端不读；P2 起接口只输出声明的字段。
-  "curation/match-results-release-group-conflict": { status: 200, decode: decodeReleaseMatchResults, preservesWireShape: false },
+  "curation/match-results-release-group-conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-release-group-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/classifications": { status: 200, decode: decodeCurationClassifications },
   "curation/relaxed-matches/counts": { status: 200, decode: decodeRelaxedMatchCounts },
