@@ -16,13 +16,13 @@ func TestPostgreSQLArtistWebSearchSharedBudget(t *testing.T) {
 	f.addNamedRelease(t, "次日继续的艺人")
 	publishSearch(t, f.application)
 	artist := f.artistID(t, "共享日额度艺人")
-	first := curationRulePending(t, f.schedulerFixture, "消耗共享日额度")
+	first := curationRuleVerification(t, f.schedulerFixture, "消耗共享日额度")
 	settings := curationBase + "/settings"
 	f.update(t, http.MethodPut, settings, map[string]any{"enabled": true, "daily_token_limit": 20000, "model_concurrency": 1})
 	normal := f.next(t, false)
 	requireCurationRuleItems(t, normal, first.ID)
 	normal.inputTokens = 19993
-	normal.undetermined(t, first.ID, "没有可选的识别结果")
+	normal.keepName(t, first.ID, "保留原名")
 	schedulerWait(t, "整理实际用量到达日限", func() bool {
 		p := f.progress(t)
 		return p.State == "limit_reached" && p.Running == 0
@@ -40,7 +40,7 @@ func TestPostgreSQLArtistWebSearchSharedBudget(t *testing.T) {
 	f.update(t, http.MethodPut, settings, map[string]int{"daily_token_limit": 40000})
 	request := f.next(t, false)
 	requireCurationRuleItems(t, request, item.ID)
-	second := curationRulePending(t, f.schedulerFixture, "艺人请求后继续等待的整理项")
+	second := curationRuleVerification(t, f.schedulerFixture, "艺人请求后继续等待的整理项")
 	other := f.startArtist(t, f.artistID(t, "次日继续的艺人"))
 	if want := 20000 - modelWireInput(request.wire); int64(request.outputLimit()) != want || want <= 0 {
 		t.Fatalf("艺人请求输出上限 %d，期望日余量减输入 = %d", request.outputLimit(), want)

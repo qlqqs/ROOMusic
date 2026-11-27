@@ -32,8 +32,12 @@ type metricSample struct {
 type metricExpect struct {
 	Scan                *metricScanExpect
 	Accept              []string
+	Match               *metricMatchExpect
 	Suggestions         map[string]string
 	SuggestionCanAccept *bool `json:"suggestion_can_accept"`
+
+	IdentificationCoverageGap bool `json:"identification_coverage_gap"`
+	LegacyBaseline            bool `json:"legacy_baseline"`
 
 	Release, Group  string
 	GroupMatch      string `json:"group_match"`
@@ -43,6 +47,11 @@ type metricExpect struct {
 	Artists         map[string]string
 	GroupWith       []string `json:"group_with"`
 	MergeArtistWith []string `json:"merge_artist_with"`
+}
+
+type metricMatchExpect struct {
+	Method, Rule string
+	Conflicts    []string
 }
 
 func (e metricExpect) withOutcomeRules() metricExpect {

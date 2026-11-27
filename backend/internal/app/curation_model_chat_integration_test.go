@@ -37,11 +37,11 @@ func TestPostgreSQL整理第一档禁用字段修改且对话可审查(t *testin
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	_, revision := f.correct(t, f.a, 1, map[string]any{"label": setChange("人工厂牌")})
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	q := f.next(t, false)
 	if len(q.Tools) != 0 {
-		t.Fatalf("第一档附带工具 %+v", q.Tools)
+		t.Fatalf("收尾核对附带工具 %+v", q.Tools)
 	}
 	q.tool(t, "correct_release", schedulerCorrection(f.a, revision, "edition", setChange("模型版本")))
 	schedulerWait(t, "无效工具答复释放项目", func() bool { return f.item(t, item.ID).EmptyCount == 1 })
@@ -66,7 +66,7 @@ func TestPostgreSQLCurationModelBackgroundSlot(t *testing.T) {
 		chats = append(chats, f.startChat(t))
 		requests = append(requests, f.next(t, false))
 	}
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	model := f.next(t, false)
 	if got := f.item(t, item.ID); got.Status != "in_progress" || !strings.Contains(string(model.Messages[len(model.Messages)-1].Content), item.ID) {

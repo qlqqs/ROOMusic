@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 )
 
@@ -30,12 +31,7 @@ func TestPostgreSQLCurationModelResolveMatchProgramChain(t *testing.T) {
 	f, clock := newJudgeProgramFixture(t, nil)
 	release, _, item := f.matchFixture(t)
 	item = judgeFixtureItem(t, f, release, program.Candidate{ExternalID: f.remote.ID, Method: "tag_id"})
-	f.configure(t, &f.admin)
-	f.enable(t)
-	request := f.next(t, false)
-	requireCurationRuleItems(t, request, item.ID)
-	request.selectCandidate(t, item.ID, f.remote.ID)
-	modelWaitResolution(t, f, item.ID, "judge_submitted")
+	judgeFixtureAnswer(t, f, item, curation.JudgeAnswer{SelectedID: f.remote.ID})
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND needs_work AND result->'judge'->>'item_id'=$2`, release, item.ID)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND evidence->'judge'->>'selected_id'=$2`, item.ID, f.remote.ID)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_id=$1`, release)
@@ -47,9 +43,10 @@ func TestPostgreSQLCurationModelResolveMatchProgramChain(t *testing.T) {
 func TestPostgreSQL整理审查未采用即结项(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	release, _, item := f.matchFixture(t)
+	release := f.a
+	item := f.verification(t, release)
 	f.enable(t)
-	f.next(t, false).undetermined(t, item.ID, "无法核实候选")
+	f.next(t, false).keepName(t, item.ID, "无法核实候选")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE target_id=$1`, release)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, item.ID)
@@ -60,11 +57,10 @@ func TestPostgreSQLCurationModelReviewUnavailableBackoff(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	f.update(t, "PUT", stewardBase+"/settings", map[string]string{"review_model": ""})
-	_, _, item := f.matchFixture(t)
-	item = modelRouteFixture(t, f, item, "")
+	item := f.verification(t, f.a)
 	f.enable(t)
-	f.next(t, false).selectCandidate(t, item.ID, f.remote.ID)
-	modelWaitResolution(t, f, item.ID, "judge_submitted")
+	f.next(t, false).keepName(t, item.ID, "保留原名")
+	modelWaitResolution(t, f, item.ID, "undetermined")
 	got := f.item(t, item.ID)
 	if got.NextAttemptAt != nil || got.ReviewRetries != 0 {
 		t.Fatalf("识别提交后产生了重审退避 %+v", got)
@@ -75,7 +71,7 @@ func TestPostgreSQLCurationModelReviewUnavailableBackoff(t *testing.T) {
 func TestPostgreSQLCurationModelReviewProviderCooldown(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	_, _, item := f.matchFixture(t)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	request := f.next(t, false)
 	conversation := f.item(t, item.ID).ConversationID

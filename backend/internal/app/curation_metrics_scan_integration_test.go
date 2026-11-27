@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -175,7 +176,7 @@ func TestCurationLiveGapSampleCoverage(t *testing.T) {
 		"live_duration_conflict", "vinyl_sides", "hidden_track", "translated_album",
 		"english_placeholder", "spoken_audio", "external_namesake", "group_title_typo", "model_ambiguous_editions",
 	}
-	outcomes := []string{"done", "release", "release_group", "unlisted", "no_usable_candidates", "suggestion", "local_cleanup"}
+	outcomes := []string{"done", "release", "release_group", "unlisted", "conflict", "no_usable_candidates", "suggestion", "local_cleanup"}
 	counts, ids := map[string]int{}, map[string]bool{}
 	for _, sample := range loadMetricSamples(t) {
 		if ids[sample.ID] {
@@ -194,8 +195,8 @@ func TestCurationLiveGapSampleCoverage(t *testing.T) {
 				t.Errorf("%s 的允许结果 %q 不在合同内", sample.ID, value)
 			}
 		}
-		if sample.Shape == "live_duration_conflict" && (sample.Expect.SuggestionCanAccept == nil || *sample.Expect.SuggestionCanAccept || !slices.Equal(sample.Expect.Accept, []string{"unlisted", "suggestion"})) {
-			t.Errorf("%s 的现场版时长反证只允许未收录或不可采纳的建议", sample.ID)
+		if sample.Shape == "live_duration_conflict" {
+			checkLiveDurationSample(t, sample)
 		}
 		if scan := sample.Expect.Scan; scan != nil && len(scan.Positions) > 0 && len(scan.Positions) != len(sample.Local.Tracks) {
 			t.Errorf("%s 的碟号与曲位标注未覆盖全部本地音轨", sample.ID)
@@ -205,5 +206,30 @@ func TestCurationLiveGapSampleCoverage(t *testing.T) {
 		if counts[shape] < 2 {
 			t.Errorf("%s 仅有 %d 份样本，至少需要两份", shape, counts[shape])
 		}
+	}
+}
+
+func checkLiveDurationSample(t *testing.T, sample metricSample) {
+	t.Helper()
+	releases := sample.External.Releases
+	if len(releases) != 1 || len(releases[0].Tracks) != len(sample.Local.Tracks) {
+		t.Errorf("%s 须提供一版可按曲序比较时长的外部曲目", sample.ID)
+		return
+	}
+
+	// 依据 design 1.5 和 prd 第八轮决定 11，全部曲目都在硬线以内时，现场版可按软差异认到版本。
+	for i, track := range sample.Local.Tracks {
+		externalSeconds := float64(releases[0].Tracks[i].Length) / 1000
+		hardLimit := max(10, min(externalSeconds*0.05, 30))
+		if math.Abs(float64(track.Seconds)-externalSeconds) > hardLimit {
+			want := sample.Expect
+			if !slices.Equal(want.Accept, []string{"unlisted", "suggestion"}) || want.SuggestionCanAccept == nil || *want.SuggestionCanAccept {
+				t.Errorf("%s 的现场版时长反证只允许未收录或不可采纳的建议", sample.ID)
+			}
+			return
+		}
+	}
+	if !slices.Contains(sample.Expect.Accept, "release") {
+		t.Errorf("%s 的现场版时长均在硬线以内，应允许认到版本", sample.ID)
 	}
 }

@@ -4,12 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
@@ -18,6 +23,7 @@ import (
 type editionReviewCase struct {
 	trigger, identifier                                string
 	viaHint, releaseLevel, fieldTakenOver, scanChanged bool
+	leaveUnprojected                                   bool
 }
 
 type editionReviewFixture struct {
@@ -27,6 +33,7 @@ type editionReviewFixture struct {
 	now, checkedAt                  time.Time
 	oldOwner, oldFields, newerField string
 	newerScanYear                   int
+	localLabel, localCatalogNumber  string
 }
 
 func (f *editionReviewFixture) evidence(t *testing.T) catalog.CurationEvidence {
@@ -130,7 +137,9 @@ func newEditionReviewFixture(t *testing.T, tc editionReviewCase) *editionReviewF
 	}
 	releaseInputs(f.evidence(t)).record(&state)
 	requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
-	requirePendingRefreshOK(t, f.worker.refreshReleaseQueue(ctx, f.releaseID))
+	if !tc.leaveUnprojected {
+		requirePendingRefreshOK(t, f.worker.refreshReleaseQueue(ctx, f.releaseID))
+	}
 	return f
 }
 
@@ -145,6 +154,11 @@ func (f *editionReviewFixture) queue(t *testing.T) queueItem {
 
 func (f *editionReviewFixture) assertReplaced(t *testing.T, by string) {
 	t.Helper()
+	f.assertReplacedWithBasis(t, by, "本地编号精确命中同组版本")
+}
+
+func (f *editionReviewFixture) assertReplacedWithBasis(t *testing.T, by, basis string) string {
+	t.Helper()
 	e := f.evidence(t)
 	if e.ExternalID != f.edition.ID || e.ReleaseGroupMatchID != "" || e.ExternalGroupID != f.edition.Group.ID {
 		t.Fatalf("未切换为同组的具体版本：发行 %s，组 %s，组级对应 %s", e.ExternalID, e.ExternalGroupID, e.ReleaseGroupMatchID)
@@ -158,10 +172,16 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 	if f.newerScanYear != 0 {
 		wantYear = f.newerScanYear
 	}
+	wantLabel, wantCatalogNumber := f.edition.Labels[0].Name, f.edition.Labels[0].CatalogNumber
+	if f.localLabel != "" {
+		wantLabel, wantCatalogNumber = f.localLabel, f.localCatalogNumber
+	}
 	f.count(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=$2 AND edition=$3 AND label=$4 AND barcode=$5 AND catalog_number=$6`,
-		f.releaseID, wantYear, f.edition.Disambiguation, f.edition.Labels[0].Name, f.edition.Barcode, f.edition.Labels[0].CatalogNumber)
+		f.releaseID, wantYear, f.edition.Disambiguation, wantLabel, f.edition.Barcode, wantCatalogNumber)
 	f.count(t, 2, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
 	f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
+	f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)
+		AND origin->>'basis'=$3`, f.oldOwner, f.oldFields, basis)
 	f.count(t, 0, `SELECT count(*) FROM curation_suppressions`)
 	if f.newerField != "" {
 		f.count(t, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='album_artist' AND operation_id=$2 AND text_value='较新署名'`, f.releaseID, f.newerField)
@@ -170,10 +190,11 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 		f.count(t, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='year'`, f.releaseID)
 	}
 	state := testQueueWorkState(t, f.worker, "release", f.releaseID)
-	if state.Status != "matched" || state.Generation != 8 || state.MatchRuleVersion != MatchRuleVersion ||
+	if state.Status != "matched" || state.Generation != 8 || state.RuleVersion != MatchRuleVersion || state.MatchRuleVersion != MatchRuleVersion ||
 		state.RequeryMatchVersion != 0 || state.ManualRequestedAt != nil || state.NextAttemptAt != nil {
 		t.Fatalf("成功换版未提交相应的工作状态：%+v", state)
 	}
+	return owner
 }
 
 func (f *editionReviewFixture) assertOldMatch(t *testing.T) {
@@ -278,6 +299,337 @@ func TestPostgreSQLProgramEditionReviewPreservesExistingMatch(t *testing.T) {
 				}
 				f.assertReplaced(t, "barcode")
 			}
+		})
+	}
+}
+
+func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
+	const previous = MatchRuleVersion - 1
+	f := newEditionReviewFixture(t, editionReviewCase{
+		trigger: "规则升级", identifier: "catalog_number", leaveUnprojected: true,
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	f.edition.Labels = []sources.Label{{Name: "合成雨林音乐制作有限公司", CatalogNumber: "H 011"}}
+	f.query.byCatalog = editionPage(f.edition)
+	f.localLabel, f.localCatalogNumber = "合成雨林", "H-011"
+	f.exec(t, `UPDATE releases SET label=$2,catalog_number=$3 WHERE id=$1`, f.releaseID, f.localLabel, f.localCatalogNumber)
+	group := testQueueWorkState(t, f.worker, "release", f.releaseID)
+	releaseInputs(f.evidence(t)).record(&group)
+	requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, group))
+
+	seedVersion := func(title string, differences []string) (string, string, sources.Release) {
+		t.Helper()
+		id, _ := f.release(t, title, "合成乐队")
+		f.exec(t, `UPDATE releases SET curation_confirmed=true WHERE id=$1`, id)
+		f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, id)
+		remote := f.edition
+		remote.ID, remote.Title = uuid.New(), title
+		remote.Group.ID, remote.Group.Title = uuid.New(), title
+		remote.Artists = []sources.Credit{{Name: "合成乐队"}}
+		link, err := f.writer.ApplyLinks(ctx, curation.LinkRequest{
+			ReleaseID: id, ExternalSource: "musicbrainz", Method: "search", Confidence: "certain", Key: uuid.New(),
+			Source:        curation.Source{Kind: "source", Provider: "musicbrainz", Basis: "合成旧版对应"},
+			Links:         []curation.LinkIntent{{ObjectType: "release", ObjectID: id, ExternalID: remote.ID, ExternalGroupID: remote.Group.ID}},
+			CheckEvidence: func(context.Context, *sql.Tx) error { return nil },
+		})
+		requirePendingRefreshOK(t, err)
+		requirePendingRefreshOK(t, curation.SaveReleaseMatchResult(ctx, f.db, id, curation.ReleaseMatchResult{
+			Source: "musicbrainz", Status: "matched", CheckedAt: &f.checkedAt, AcceptedDifferences: differences,
+		}))
+		rows, err := f.writer.LoadCurationEvidence(ctx, []string{id})
+		requirePendingRefreshOK(t, err)
+		state := curation.WorkState{
+			Subject: "release", TargetID: id, Status: "matched", RuleVersion: previous, MatchRuleVersion: previous,
+			Generation: 7, NextAttemptAt: group.NextAttemptAt,
+			Result: jsonValue(map[string]any{"method": "search", "level": "release", "track_fields": "done", "artist_links": "done", "release_merge": "done"}),
+		}
+		releaseInputs(rows[id]).record(&state)
+		requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
+		return id, link.OperationID, remote
+	}
+	uncertain, uncertainOwner, remote := seedVersion("合成存疑版", []string{"barcode_mismatch"})
+	exact, exactOwner, _ := seedVersion("合成确切版", nil)
+	f.query.byName = func(q curation.ReleaseSearch) curation.ReleasePage {
+		if q.Title != remote.Title {
+			t.Errorf("意外的名字查询：%+v", q)
+			return editionPage()
+		}
+		return editionPage(remote)
+	}
+	ids := []string{f.releaseID, uncertain, exact}
+	f.count(t, 3, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=ANY($1::uuid[])
+		AND match_rule_version=$2 AND requery_match_version IS NULL AND next_attempt_at=$3`, ids, previous, group.NextAttemptAt)
+
+	requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+	f.count(t, 2, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=ANY($1::uuid[])
+		AND match_rule_version=$2 AND requery_match_version=$3 AND needs_work`, ids[:2], previous, MatchRuleVersion)
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+		AND requery_match_version IS NULL AND next_attempt_at=$2`, exact, group.NextAttemptAt)
+	if len(f.query.lookups) != 0 {
+		t.Fatalf("投影应只登记重查，查源记录 %v", f.query.lookups)
+	}
+
+	requirePendingRefreshOK(t, f.worker.drainQueues(ctx, []string{"release"}))
+	f.assertReplaced(t, "catalog_number")
+	f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2 AND checked_at=$3`, uncertain, uncertainOwner, f.now)
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states
+		WHERE subject='release' AND target_id=$1 AND match_rule_version=$2 AND requery_match_version IS NULL
+		AND status='matched' AND next_attempt_at=$3`, exact, MatchRuleVersion, group.NextAttemptAt)
+	f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2 AND checked_at=$3`, exact, exactOwner, f.checkedAt)
+	if len(f.query.lookups) != 2 || !slices.Contains(f.query.lookups, "catalog_number") || !slices.Contains(f.query.lookups, "name:"+remote.Title) {
+		t.Fatalf("应只查询组级与版本存疑对应，实际查询 %v", f.query.lookups)
+	}
+}
+
+func TestPostgreSQLProgramEditionUpgradeToExactEdition(t *testing.T) {
+	const basis = "规则升级后认到确切版本"
+	for _, name := range []string{"组级换版", "版本级不换", "换版后稳定", "来源故障后恢复", "结论写入失败回滚"} {
+		t.Run(name, func(t *testing.T) {
+			f := newEditionReviewFixture(t, editionReviewCase{
+				trigger: "规则升级", identifier: "catalog_number", leaveUnprojected: true,
+				releaseLevel: name == "版本级不换",
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			// 两版均真实命中同组目录号。普通识别核对曲数时只留下两首的版本。
+			other := f.edition
+			other.ID = uuid.New()
+			other.Media = slices.Clone(f.edition.Media)
+			other.Media[0].Tracks = other.Media[0].Tracks[:1]
+			f.query.byCatalog = editionPage(other, f.edition)
+			wantLookups := []string{"catalog_number", "catalog_number"}
+			if name == "来源故障后恢复" {
+				f.query.queryError = sources.ErrUnavailable
+				f.query.queryErrorAt = 2
+			}
+			if name == "结论写入失败回滚" {
+				f.exec(t, `ALTER TABLE curation_release_match_results ADD CHECK (cardinality(accepted_differences)>0 OR multiple_editions)`)
+			}
+
+			f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+				AND rule_version=$2 AND match_rule_version=$2 AND generation=7 AND requery_match_version IS NULL`,
+				f.releaseID, MatchRuleVersion-1)
+			requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+			f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+				AND requery_match_version=$2 AND needs_work`, f.releaseID, MatchRuleVersion)
+
+			err := f.worker.drainQueues(ctx, []string{"release"})
+			if name == "结论写入失败回滚" {
+				var dbErr interface{ SQLState() string }
+				if !errors.As(err, &dbErr) || dbErr.SQLState() != "23514" {
+					t.Fatalf("预期在升级换版事务写入新结论时失败，得到 %v", err)
+				}
+				f.assertOldMatch(t)
+				f.count(t, 0, `SELECT count(*) FROM operations WHERE origin->>'basis'=$1`, basis)
+				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+					AND rule_version=$2 AND generation=7 AND requery_match_version=$3`, f.releaseID, MatchRuleVersion-1, MatchRuleVersion)
+				return
+			}
+			requirePendingRefreshOK(t, err)
+			if name == "来源故障后恢复" {
+				f.assertOldMatch(t)
+				if !slices.Equal(f.query.lookups, wantLookups) {
+					t.Fatalf("应在普通目录号识别时等待来源，查询 %v", f.query.lookups)
+				}
+				retry := testQueueWorkState(t, f.worker, "release", f.releaseID)
+				review, err := previousReview(retry)
+				requirePendingRefreshOK(t, err)
+				if retry.Status != "try_later" || retry.Generation != 7 || retry.NextAttemptAt == nil ||
+					retry.RetrySource != "musicbrainz" || review.Retry == nil || !review.Retry.EditionUpgrade ||
+					review.Retry.Step != "catalog_number" {
+					t.Fatalf("未保存普通升级识别的断点：%+v / %+v", retry, review.Retry)
+				}
+				f.now = retry.NextAttemptAt.Add(time.Second)
+				requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+				requirePendingRefreshOK(t, f.worker.drainQueues(ctx, []string{"release"}))
+				wantLookups = append(wantLookups, "catalog_number")
+			}
+			if !slices.Equal(f.query.lookups, wantLookups) {
+				t.Errorf("应先排除精确编号换版，再完成普通升级识别，查询 %v，预期 %v", f.query.lookups, wantLookups)
+			}
+			if name == "版本级不换" {
+				if e := f.evidence(t); e.ExternalID != f.remote.ID {
+					state := testQueueWorkState(t, f.worker, "release", f.releaseID)
+					t.Errorf("应保留旧版 %s，实际对应 %s（新候选 %s），代次 %d，查询 %v",
+						f.remote.ID, e.ExternalID, f.edition.ID, state.Generation, f.query.lookups)
+				}
+				f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1
+					AND operation_id=$2 AND level='release' AND checked_at=$3`, f.releaseID, f.oldOwner, f.now)
+				f.count(t, 2, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
+				f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
+				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+					AND status='matched' AND rule_version=$2 AND match_rule_version=$2 AND generation=7
+					AND requery_match_version IS NULL AND NOT needs_work`, f.releaseID, MatchRuleVersion)
+				return
+			}
+
+			owner := f.assertReplacedWithBasis(t, "catalog_number", basis)
+			f.count(t, 0, `SELECT count(*) FROM external_links WHERE operation_id=$1`, f.oldOwner)
+			f.count(t, 0, `SELECT count(*) FROM release_auto_values WHERE operation_id=$1`, f.oldFields)
+			f.count(t, 1, `SELECT count(*) FROM operations WHERE id=$1 AND origin->>'basis'=$2`, owner, basis)
+			for i, track := range f.edition.Media[0].Tracks {
+				f.count(t, 1, `SELECT count(*) FROM external_links l JOIN tracks t ON t.id=l.object_id
+					JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1 AND m.position=1 AND t.position=$2
+					AND l.source='musicbrainz' AND l.object_type='track' AND l.external_id=$3 AND l.operation_id=$4`,
+					f.releaseID, i+1, track.RecordingID, owner)
+			}
+			for _, fields := range [][]string{{"album_artist", "year"}, {"barcode", "edition", "label"}} {
+				f.count(t, 1, `SELECT count(*) FROM (
+					SELECT o.id FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
+					JOIN release_auto_values a ON a.operation_id=o.id
+					WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction' AND o.origin->>'basis'=$2
+					GROUP BY o.id HAVING array_agg(a.field ORDER BY a.field)=$3::text[]
+				) writes`, owner, basis, fields)
+			}
+
+			if name == "换版后稳定" {
+				var operationCount int
+				requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM operations`).Scan(&operationCount))
+				requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+				requirePendingRefreshOK(t, f.worker.drainQueues(ctx, []string{"release"}))
+				if !slices.Equal(f.query.lookups, wantLookups) || len(f.query.releaseReads) != 0 {
+					t.Fatalf("二次投影或排队重复查源：查询 %v，详情 %v", f.query.lookups, f.query.releaseReads)
+				}
+				f.count(t, operationCount, `SELECT count(*) FROM operations`)
+				f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2`, f.releaseID, owner)
+				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+					AND status='matched' AND rule_version=$2 AND match_rule_version=$2 AND generation=8
+					AND requery_match_version IS NULL AND next_attempt_at IS NULL AND NOT needs_work`, f.releaseID, MatchRuleVersion)
+			}
+		})
+	}
+}
+
+// 详情通过来源请求器读取，使真实的首发请求许可控制预算。
+type editionUpgradeBudgetFinder struct {
+	*groupSearchProbe
+	requester *sources.Requester
+	address   string
+}
+
+func (f *editionUpgradeBudgetFinder) ReleaseByID(ctx context.Context, id string) (sources.Release, error) {
+	if err := f.requester.GetJSON(ctx, f.address+"/"+id, func([]byte) (bool, bool) { return false, true }); err != nil {
+		return sources.Release{}, err
+	}
+	return f.groupSearchProbe.ReleaseByID(ctx, id)
+}
+
+func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
+	for _, name := range []string{"仍通过", "确定冲突", "列表不完整", "预算耗尽", "分不出版本", "来源失败后恢复"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+			defer cancel()
+			f := newEditionReviewFixture(t, editionReviewCase{
+				trigger: "规则升级", identifier: "barcode", leaveUnprojected: true,
+				fieldTakenOver: name == "确定冲突",
+			})
+			f.query.byName = func(curation.ReleaseSearch) curation.ReleasePage { return editionPage() }
+			wantLookups := []string{"barcode", "barcode"}
+			bad := f.edition
+			bad.Media = slices.Clone(f.edition.Media)
+			bad.Media[0].Tracks = slices.Clone(f.edition.Media[0].Tracks)
+			length := int64(200000)
+			for i := range bad.Media[0].Tracks {
+				bad.Media[0].Tracks[i].LengthMS = &length
+			}
+			switch name {
+			case "仍通过", "来源失败后恢复":
+				other := f.edition
+				other.ID = uuid.New()
+				f.query.byBarcode = editionPage(f.edition, other)
+			case "确定冲突":
+				f.query.byBarcode = editionPage(bad)
+			case "列表不完整":
+				f.query.byBarcode.Complete = false
+			case "预算耗尽", "分不出版本":
+				probe := newGroupSearchProbe()
+				id := f.edition.Group.ID
+				var releases sources.ReleaseFinder = probe
+				if name == "预算耗尽" {
+					probe.addGroup(id, f.edition.Title, bad, matchRequestLimit+1, 2)
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("Content-Type", "application/json")
+						fmt.Fprint(w, `{}`)
+					}))
+					t.Cleanup(server.Close)
+					releases = &editionUpgradeBudgetFinder{groupSearchProbe: probe, address: server.URL, requester: sources.NewRequester(musicbrainz.Declaration(), sources.Options{
+						NewClient: func(egress.Options) (*http.Client, error) { return server.Client(), nil },
+						Limiter:   sources.NewLimiter(0, nil, nil),
+					})}
+				} else {
+					probe.addGroup(id, f.edition.Title, f.edition, 1, 2)
+					probe.addGroup(uuid.New(), f.edition.Title, f.edition, 1, 2)
+				}
+				gate := curation.NewSources(f.db, curation.SourceRegistration{
+					Declaration: musicbrainz.Declaration(), Releases: releases, Recordings: probe,
+				})
+				f.worker = NewWorker(f.db, f.writer, gate, func(context.Context) (bool, error) { return false, nil }, nil,
+					Options{Now: func() time.Time { return f.now }})
+				t.Cleanup(func() {
+					if name == "预算耗尽" && (len(probe.calls) != matchRequestLimit || len(probe.groupReads) != 1) {
+						t.Errorf("应在首发预算耗尽时停止，实际读了 %d 版、%d 组", len(probe.calls), len(probe.groupReads))
+					}
+					if name == "分不出版本" && (len(probe.calls) != 0 || len(probe.groupReads) != 2) {
+						t.Errorf("双组结构相符应直接保留旧对应，实际读了 %d 版、%d 组", len(probe.calls), len(probe.groupReads))
+					}
+				})
+			}
+			requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+			f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND requery_match_version=$2`, f.releaseID, MatchRuleVersion)
+			requirePendingRefreshOK(t, f.worker.processQueueItem(ctx, f.queue(t)))
+			if name == "来源失败后恢复" {
+				f.query.queryError = sources.ErrUnavailable
+				err := f.worker.processQueueItem(ctx, f.queue(t))
+				var pause *sources.QueuePause
+				if !errors.As(err, &pause) || pause.Source != "musicbrainz" {
+					t.Fatalf("应暂停 MusicBrainz 查询：%v", err)
+				}
+				f.assertOldMatch(t)
+				retry := testQueueWorkState(t, f.worker, "release", f.releaseID)
+				review, err := previousReview(retry)
+				requirePendingRefreshOK(t, err)
+				if retry.Status != "try_later" || retry.NextAttemptAt == nil || review.Retry == nil ||
+					!review.Retry.EditionUpgrade || review.Retry.Step != "edition_review" {
+					t.Fatalf("来源失败应保存升级换版断点：%+v / %+v", retry, review.Retry)
+				}
+				f.query.queryError = nil
+				f.now = retry.NextAttemptAt.Add(time.Second)
+				wantLookups = []string{"barcode", "barcode", "barcode"}
+			}
+			if err := f.worker.processQueueItem(ctx, f.queue(t)); !errors.Is(err, errReleaseChanged) {
+				t.Fatalf("应在提交本轮结论后刷新发行队列：%v", err)
+			}
+			if name != "预算耗尽" && name != "分不出版本" && !slices.Equal(f.query.lookups, wantLookups) {
+				t.Fatalf("应先换版复核再按当前规则核对，查询为 %v，预期 %v", f.query.lookups, wantLookups)
+			}
+			state := testQueueWorkState(t, f.worker, "release", f.releaseID)
+			if name == "确定冲突" {
+				f.count(t, 0, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1`, f.releaseID)
+				f.count(t, 0, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1`, f.releaseID)
+				f.count(t, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
+				f.count(t, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND operation_id=$2 AND field='album_artist'`, f.releaseID, f.newerField)
+				f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
+				f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)
+					AND origin->>'basis'='规则升级后重新核对不通过'`, f.oldOwner, f.oldFields)
+				if state.Status != "pending" || state.Generation != 8 || state.RequeryMatchVersion != 0 {
+					t.Fatalf("撤回后应以新代次重新排队：%+v", state)
+				}
+				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND needs_work`, f.releaseID)
+				requirePendingRefreshOK(t, f.worker.refreshReleaseQueue(ctx, f.releaseID))
+				f.queue(t)
+				return
+			}
+			f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2 AND checked_at=$3`, f.releaseID, f.oldOwner, f.now)
+			f.count(t, 2, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
+			f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
+			if state.Status != "matched" || state.MatchRuleVersion != MatchRuleVersion || state.Generation != 7 ||
+				state.RequeryMatchVersion != 0 || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(f.now.Add(editionReviewInterval)) {
+				t.Fatalf("保留旧对应后应完成规则 %d 的重查并安排 90 天复核：%+v", MatchRuleVersion, state)
+			}
+			f.count(t, 0, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND needs_work`, f.releaseID)
 		})
 	}
 }

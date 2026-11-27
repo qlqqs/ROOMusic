@@ -61,6 +61,11 @@ func SaveReleaseMatchResult(ctx context.Context, q Execer, id string, r ReleaseM
 	return err
 }
 
+// 两个读取接口共用候选字段清单，管理员选择仍直接读取保存的完整快照。
+const matchCandidatesSQL = `to_jsonb(ARRAY(SELECT to_jsonb(c) FROM jsonb_to_recordset(m.candidates) AS c(
+ source text, entity text, external_id text, title text, artist text, release_group_id text, date text, country text,
+ barcode text, catalog_numbers jsonb, method text, status text, track_count integer)))`
+
 func (w *Writer) ReleaseMatchResults(ctx context.Context, id string) ([]ReleaseMatchResult, error) {
 	rows, _, err := w.MatchResultsWithEligibility(ctx, id)
 	return rows, err
@@ -73,8 +78,8 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 	var data []byte
 	var visible, eligible bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(r)-'release_id'-'selection') || jsonb_build_object('selection',CASE WHEN r.status='matched' AND r.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=r.source AND l.external_id=r.selection->>'external_id' AND (l.object_type='release' AND l.object_id=r.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=l.object_id AND m.release_id=r.release_id))) THEN r.selection-'key'-'snapshot_id' END) ORDER BY source)
- FROM curation_release_match_results r WHERE release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &eligible, &data)
+ SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(m)-'release_id'-'selection') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',CASE WHEN m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id))) THEN m.selection-'key'-'snapshot_id' END) ORDER BY source)
+ FROM curation_release_match_results m WHERE release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &eligible, &data)
 	if err != nil {
 		return nil, false, err
 	}
@@ -112,8 +117,8 @@ func (w *Writer) MatchConflicts(ctx context.Context, page, size int) (json.RawMe
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`), conflicts AS (
  SELECT m.*,r.title FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
  JOIN curation_eligible_releases eligible ON eligible.id=v.id WHERE m.status='conflict')
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(p)-'multiple_editions'-'match_operation_id') || jsonb_build_object('selection',NULL)) ORDER BY checked_at DESC,release_id) FROM
- (SELECT * FROM conflicts ORDER BY checked_at DESC,release_id LIMIT $2 OFFSET ($1::int-1)*$2) p),'[]'),
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(m)-'multiple_editions'-'match_operation_id') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id) FROM
+ (SELECT * FROM conflicts ORDER BY checked_at DESC,release_id LIMIT $2 OFFSET ($1::int-1)*$2) m),'[]'),
  'pagination',jsonb_build_object('page',$1::int,'page_size',$2::int,'total',(SELECT count(*) FROM conflicts)))`, page, size).Scan(&data)
 	return data, err
 }

@@ -3647,19 +3647,10 @@
       ]
     },
     "expect": {
-      "release": "faae8006-b5f5-5ddf-b288-e069b9c3084a",
-      "group": "778d0057-72df-51c7-acd9-6ae02096d909",
-      "recordings": [
-        "6e004791-10ea-5bce-a377-8af993dd7398",
-        "b0e845ff-8d25-5bc2-a5e3-ad5b8112a06d",
-        "eb9cd094-e103-5560-90af-78cf59cb9eb8",
-        "682b3d1f-0768-5c31-a6ed-ecc14843b651"
-      ],
-      "fields": {"label": "Fir Quay Records", "title": "Crimson Kite"},
-      "track_fields": [],
-      "artists": {"Lantern Skies": "627f41ae-3c6c-5b8e-88a1-4eaf36e525f4"},
-      "group_with": [],
-      "merge_artist_with": []
+      "accept": ["unlisted"],
+      "match": {"method": "search"},
+      "identification_coverage_gap": true,
+      "legacy_baseline": true
     }
   },
   {
@@ -3704,19 +3695,10 @@
       ]
     },
     "expect": {
-      "release": "4f003f72-c338-5058-8d96-eb44817bcd71",
-      "group": "2b68a3a6-e711-55fe-9998-1c44fa785f79",
-      "recordings": [
-        "cdc013ab-d8f8-51e2-9253-b661c6fafa31",
-        "531884b7-7dab-5c89-8a4d-0e4c98480ed7",
-        "a192a5a6-097d-5bb1-9af9-6c23264df09a",
-        "de0c312e-2c2a-50c2-b616-afe407768bbe"
-      ],
-      "fields": {"label": "Fir Quay Records", "title": "Opal River"},
-      "track_fields": [],
-      "artists": {"Flint Reed": "a3259484-be9d-553f-b170-05d7274bad81"},
-      "group_with": [],
-      "merge_artist_with": []
+      "accept": ["unlisted"],
+      "match": {"method": "search"},
+      "identification_coverage_gap": true,
+      "legacy_baseline": true
     }
   },
   {
@@ -3761,19 +3743,10 @@
       ]
     },
     "expect": {
-      "release": "7bc286f3-2448-524d-8898-fa999786ca9a",
-      "group": "c56307bb-372a-555d-b2be-bf1d68d7e37f",
-      "recordings": [
-        "217d9d1d-0f41-5acf-a12e-f90aa8d770bf",
-        "bab830f5-8f16-516e-ae1e-9f5afdc2d025",
-        "fe204b05-14fd-5cb9-aaea-d6d69c563607",
-        "93808956-031e-5075-aad7-2276b28e2b39"
-      ],
-      "fields": {"label": "Fir Quay Records", "title": "Thistle Fields"},
-      "track_fields": [],
-      "artists": {"Gorse Hall": "e3cdcad2-dc89-5e5e-bcdf-ea2b9568bbde"},
-      "group_with": [],
-      "merge_artist_with": []
+      "accept": ["unlisted"],
+      "match": {"method": "search"},
+      "identification_coverage_gap": true,
+      "legacy_baseline": true
     }
   },
   {
@@ -5322,20 +5295,10 @@
       ]
     },
     "expect": {
-      "release": "298c4d44-3e94-5c69-a192-833f73d14753",
-      "group": "ed333afa-04ab-53da-a019-6d286f80c38c",
-      "recordings": [
-        "464002f0-034a-5010-920d-d57999ee80a6",
-        "b41c5631-9374-5709-b7c6-76da4ba76692",
-        "90039440-24db-52b2-b95b-e7e1e9f4b1db",
-        "221e87f6-bd5d-54b4-bdcf-1d453faf960c",
-        "f5b5151b-686a-5676-afd5-9f850df8338a"
-      ],
-      "fields": {"label": "Fir Quay Records"},
-      "track_fields": [],
-      "artists": {"Elm Breakwater": "1ec63510-101c-563a-9ff8-b2c93460df7d"},
-      "group_with": [],
-      "merge_artist_with": []
+      "accept": ["conflict"],
+      "match": {"method": "search", "conflicts": ["different_release_groups"]},
+      "identification_coverage_gap": true,
+      "legacy_baseline": true
     }
   },
   {
@@ -5841,20 +5804,10 @@
       ]
     },
     "expect": {
-      "release": "6331cd3d-c4e2-5be7-80bc-9efd7e592bbc",
-      "group": "70e19203-7db2-5291-9f64-5e2814c26402",
-      "recordings": [
-        "0ae4eed0-98ac-53b7-a0bc-33d594b4b3b8",
-        "9b3339a8-a4cf-5a1f-80a4-407ec05cc3d8",
-        "d3896797-305e-5dc4-a15a-3b185cc71b2a",
-        "5fa1a0c9-8eab-59f0-9a36-2749ecfaf1e0",
-        "08dd6966-2ae0-5f64-a6db-48d2461805c8"
-      ],
-      "fields": {"label": "Fir Quay Records"},
-      "track_fields": [],
-      "artists": {"Granite Lamps": "c7cfd8ec-e3b4-5cbd-8044-c6017c7227e0"},
-      "group_with": [],
-      "merge_artist_with": []
+      "accept": ["conflict"],
+      "match": {"method": "search", "conflicts": ["different_release_groups"]},
+      "identification_coverage_gap": true,
+      "legacy_baseline": true
     }
   },
   {
@@ -6038,7 +5991,10 @@
       ]
     },
     "expect": {
-      "accept": ["unlisted"],
+      "accept": ["release_group"],
+      "match": {"method": "search", "rule": "partial_subset"},
+      "group": "71e02bc3-c8aa-5147-ae9f-8c915d4129bb",
+      "group_match": "71e02bc3-c8aa-5147-ae9f-8c915d4129bb",
       "artists": {"砂铜微径社": "0ef1f173-e10a-55b2-a993-d9301a988143"}
     }
   },
@@ -6160,7 +6116,10 @@
       ]
     },
     "expect": {
-      "accept": ["unlisted"],
+      "accept": ["release_group"],
+      "match": {"method": "search", "rule": "partial_subset"},
+      "group": "a3a206de-b590-587e-b89f-ca1638b4ba2f",
+      "group_match": "a3a206de-b590-587e-b89f-ca1638b4ba2f",
       "artists": {"灰砾灯塔社": "70d8ff4e-8fba-57e7-8260-9ac33fb9756b"}
     }
   },
@@ -6196,7 +6155,10 @@
       ]
     },
     "expect": {
-      "accept": ["unlisted"],
+      "accept": ["release_group"],
+      "match": {"method": "search", "rule": "partial_subset"},
+      "group": "719ce6f8-0d58-50e1-8f6b-2c8d43068508",
+      "group_match": "719ce6f8-0d58-50e1-8f6b-2c8d43068508",
       "artists": {"旧栈沙盘社": "60d8d630-d3e3-5f61-9629-2888683d7878"}
     }
   },
@@ -6428,11 +6390,9 @@
       ]
     },
     "expect": {
-      "accept": ["release"],
-      "release": "04c25ec2-03e3-560e-a54c-58c9b728e2e7",
-      "group": "411b3b18-ab39-5bfb-9ab1-25c19668e785",
-      "recordings": ["8d9b868a-86b2-54cb-9574-106b0b2d84a5", "c1c1b145-4918-5c62-a76b-d0ea262b3129", "d40b86b9-0586-5a14-bcd8-16f8c4c39348", "a1b0322b-9bfb-5213-a211-a338dd98d243"],
-      "artists": {"磁纹枝": "1694a3d8-4996-5545-8578-c25647dcc3c9", "砂翅钟": "e8fc2bbc-1501-5da8-8e07-3d00a6fb4746"}
+      "accept": ["unlisted"],
+      "match": {"method": "search"},
+      "identification_coverage_gap": true
     }
   },
   {
@@ -6517,11 +6477,9 @@
       ]
     },
     "expect": {
-      "accept": ["release"],
-      "release": "3a5efe55-4d31-5cf1-8e81-8f4dc17ea126",
-      "group": "652794c4-6f2a-525d-919a-935d747d3ac9",
-      "recordings": ["3dd60539-2d4a-5edb-b738-b3dd2b800a2c", "acda9547-ab4d-52b8-973c-ea872cd838f0", "b4fb3742-19aa-558c-a475-69d02f2f3187", "4f7124da-506f-51ee-9f63-fcb0d492cd40"],
-      "artists": {"苍灯格": "09002bc9-3fd2-5510-b5ee-ca84b764cdfa", "赤砾匣": "a12c2a26-6a2b-5cf6-bcf6-5c70f40d2509"}
+      "accept": ["unlisted"],
+      "match": {"method": "search"},
+      "identification_coverage_gap": true
     }
   },
   {
@@ -6997,8 +6955,10 @@
       ]
     },
     "expect": {
-      "accept": ["unlisted", "suggestion"],
-      "suggestion_can_accept": false,
+      "accept": ["release"],
+      "release": "07e6fcbb-9033-51aa-a1ff-aeedfb999364",
+      "group": "6e9f5ada-bccc-593a-ae21-0b9f95e502c2",
+      "recordings": ["f9ab3825-1d8b-5a61-bca4-6f76ddb0839b", "a98d2b7e-f720-5a94-8bbf-0108170a73ae", "68e156a6-ae41-54e5-b35b-7fae3b551a91", "8c9271c5-e582-557b-b1bb-8a60c2f07fa7", "6edd9739-00a6-5db2-a74d-b40562c175d6"],
       "artists": {"灰缎剧场社": "a897678b-a540-5d33-a493-b7b46e54e4bc"}
     }
   },
@@ -7318,11 +7278,9 @@
       ]
     },
     "expect": {
-      "accept": ["release"],
-      "release": "e9cc5a52-e9c7-5443-8a79-05293f4a2425",
-      "group": "7b562bf5-9471-5cbb-bac4-bcc126c8d6b3",
-      "recordings": ["a6fd542c-fce0-534e-9630-5ad4de92e764", "92a00b5f-e014-55a2-ab6d-b756e4254155", "8c3ee58d-1550-5621-a2c8-9383fc19823e", "994661fa-3ad0-507c-9c44-5e75c5cba901"],
-      "artists": {"Kasa Silt": "aec3206b-2c8c-5f1f-ae96-b5472951bf95"}
+      "accept": ["conflict"],
+      "match": {"method": "catalog_number", "conflicts": ["title_mismatch"]},
+      "identification_coverage_gap": true
     },
     "program_decidable": true
   },
@@ -7410,11 +7368,9 @@
       ]
     },
     "expect": {
-      "accept": ["release"],
-      "release": "91742d37-0e48-58ef-8dad-f6ca33bb3086",
-      "group": "acde8be7-f364-5a06-964d-8317be9a10ab",
-      "recordings": ["20c14d76-7c6f-5fd6-8528-62bb2af861cb", "9d4f8bbf-d73a-5e78-b8e8-541084f788b1", "c76760ba-6922-531e-94b3-2a6b33ab10ef", "38268935-d030-5143-ab50-c3328da185d4"],
-      "artists": {"Teri Vell": "370c5135-9b17-5941-9dab-4bbc7ec119c0"}
+      "accept": ["conflict"],
+      "match": {"method": "catalog_number", "conflicts": ["title_mismatch"]},
+      "identification_coverage_gap": true
     },
     "program_decidable": true
   },
@@ -8266,11 +8222,9 @@
       ]
     },
     "expect": {
-      "accept": ["release"],
-      "release": "4bec2c14-9c2a-5426-9557-00e54d23bbdf",
-      "group": "48cc26cf-f057-516d-8a66-b0ab10b35925",
-      "recordings": ["b4cc34ed-b49a-59bc-b30e-4e3517a8cf60", "bb532f3f-0b1a-55f1-a780-e448aa612197", "3981e75b-87e4-554c-b4c8-846bcccdec28", "94ff1d01-f34f-5dd7-8698-132f0e5dc374"],
-      "artists": {"Alder Signal": "eb2ff17b-0234-52dd-ae18-e9a517155a51", "Birch Circuit": "cbca1671-5d61-59d7-bfb5-ba02a7550855"},
+      "accept": ["unlisted"],
+      "match": {"method": "search"},
+      "identification_coverage_gap": true,
       "scan": {"title": "Porcelain Tides", "artist": "Alder Signal / Birch Circuit", "compilation": false}
     }
   }

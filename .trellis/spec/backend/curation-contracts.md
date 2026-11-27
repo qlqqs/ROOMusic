@@ -30,11 +30,11 @@
 
 ### 2.1 查找准入
 
-已匹配且本地文件未变化的发行不再查询。专辑名和艺人齐全，或存在 MusicBrainz 编号、光盘目录、条码、目录号、ISRC 或其他可检索编号时进入查询。有可检索编号时优先查询编号。名字只有一半且没有编号的不查。只有专辑名的合辑仍进入查询，散放单曲走标签、ISRC、AcoustID 和录音搜索路径。播客和有声书不查。占位标题和艺人同时存在且没有编号时不按名字查，启用声纹后使用声纹。没有模型时保留程序可确定的结果，不在多个候选中猜。
+已匹配且本地文件未变化的发行，仅在第 2.4 节规定的复核条件下重查。专辑名和艺人齐全，或存在 MusicBrainz 编号、光盘目录、条码、目录号、ISRC 或其他可检索编号时进入查询。有可检索编号时优先查询编号。名字只有一半且没有编号的不查。只有专辑名的合辑仍进入查询，散放单曲走标签、ISRC、AcoustID 和录音搜索路径。播客和有声书不查。占位标题和艺人同时存在且没有编号时不按名字查，启用声纹后使用声纹。候选无法区分时按程序规则认组或记录冲突。
 
 ### 2.2 查询顺序
 
-同一发行按以下顺序查询，某一步无结果才进入下一步，得到结构核对通过的结果立即停止。
+同一发行按以下顺序查询，通常在某一步无结果时进入下一步，得到结构核对通过的结果立即停止。
 
 1. 文件中的 MusicBrainz 发行编号。
 2. CUE 的 TOC 光盘目录。
@@ -60,7 +60,7 @@
 
 发行组路径从首次改查发行组起单独计 15 次实际首发请求，计入组搜索、组内版本清单和该路径的版本详情。重试游标的 `requests_used` 保存已用次数。此前的编号、声纹、发行名字查询及随后独立进行的普通查询均不消耗这笔额度。模型线索查证有自己的 15 次额度。缓存命中、短重试和跳转沿用来源请求的计数规则。名字查询快照的 `pages` 保留收窄前的查询和各页依据。触发改查的发行页记 `release_truncated`，发行组查询记 `release_group`，保留查询参数、整体读全标志、各页依据 `parts` 和组编号，读过的组记 `release_group_editions` 并保留组编号、版本编号清单和读全标志。`group_requests_used` 记录本次发行组路径已花费的首发请求数。
 
-查询只使用本地名字，或本地辅助整理后的名字。第 1–6 步均无命中且名字满足准入条件时进入第 7 步。程序不使用模型记忆中的事实。某一步得到候选但编号、曲数、时长或发行组对不上时立即记为 `conflict`，不改用更弱线索。所有编号步骤没有佐证记 `insufficient_corroboration`，名字查询失败记 `unmatched`，同名候选跨组时记 `different_release_groups`，改查发行组时按上表记录冲突，结构核对仍保存具体冲突代码。查询错误不产生结论。
+查询只使用本地名字，或本地辅助整理后的名字。第 1–6 步均无命中且名字满足准入条件时进入第 7 步。规则 111 起，ISRC 或声纹步骤的唯一冲突码为 `list_truncated`，且名字满足准入条件时，直接进入第 7 步。名字查询给出匹配或明确冲突时采用新结论；没有候选时保留原步骤的结论、候选和快照。名字查询断点同时保留原截断结果与声纹状态，恢复时从名字查询继续。条码、目录号截断及其他编号反证仍停在原步骤。程序不使用模型记忆中的事实。某一步得到候选但编号、曲数、时长或发行组对不上时立即记为 `conflict`，不改用更弱线索。所有编号步骤没有佐证记 `insufficient_corroboration`，名字查询失败记 `unmatched`，同名候选跨组时记 `different_release_groups`，改查发行组时按上表记录冲突，结构核对仍保存具体冲突代码。查询错误不产生结论。
 
 ### 2.3 结构判定和发行组
 
@@ -92,11 +92,11 @@
 | --- | --- | --- |
 | `matched` | 已与 MusicBrainz 发行、发行组、录音或艺人对应 | 本地文件变化或规则版本要求 |
 | `unmatched` | 已查询的来源没有可核对结果 | 本地变化、规则升级或 90 天到期 |
-| `conflict` | 查询结果与本地证据冲突 | 本地变化、规则升级，或模型识别判断 |
+| `conflict` | 查询结果与本地证据冲突 | 本地变化、规则升级、手动重查，或歧义版本到期 |
 | `try_later` | 来源暂停或等待重试 | 来源恢复 |
 | `query_error` | 该发行连续三次发生专属查询错误 | 本地变化或规则升级 |
 
-历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存。原因是 `candidates_revoked` 的 `unmatched` 和原因是 `ambiguous_editions` 的 `conflict` 均按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销。规则升级默认重查未匹配、冲突、查询出错，以及自动认组或版本存疑的对应。规则 109 额外复核旧的 `method=model` 对应，110 沿用默认范围。复核只适用于当前已匹配、且有可复核对应（发行、发行组或散曲的录音对应）的发行，或正从复核游标恢复的发行。上一轮模型路由留下的 `method=model` 冲突和未匹配同样登记 `requery_match_version`，但按当前规则重新识别。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
+历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存。原因是 `candidates_revoked` 的 `unmatched` 和原因是 `ambiguous_editions` 的 `conflict` 均按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销。规则升级默认重查未匹配、冲突、查询出错，以及自动认组或版本存疑的对应。规则 109 的方法门槛仍用于复核更早的 `method=model` 对应。规则 111 起，每次升级的投影都为已匹配且在 `curation_edition_matches` 中满足 `level='release_group' OR version_uncertain` 的发行登记 `requery_match_version`，即使离下次定期检查还有时间。复核只适用于当前已匹配、且有可复核对应（发行、发行组或散曲的录音对应）的发行，或正从复核游标恢复的发行。上一轮模型路由留下的 `method=model` 冲突和未匹配同样登记 `requery_match_version`，但按当前规则重新识别。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
 
 即使发行已登记当前 `match_rule_version`，只要 `requery_match_version` 等于当前版本，队列仍会重查 `query_error`；保存结果时清除重查标记，若结论仍为 `query_error`，则等待本地变化或下一次规则升级。
 
@@ -108,7 +108,9 @@
 
 `curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
 
-`curation_pending_items` 的识别项 `kind` 为 `release_match` 或 `recording_match`，状态为 `waiting_model`、`in_progress`、`resolved`、`shelved` 或 `waiting_route`。表还保存 `id`、`target_type`、`target_id`、可空 `artist_id`、`kind`、`rule_version`、`input_digest`、`identity_digest`、`route`、`evidence`、`candidates`、`conflicts`、`resolution`、`created_at`、`updated_at`、`resolved_at`、`conversation_id`、`claimed_at`、`next_attempt_at`、`attempts`、`review_retries`、`shelved_reason`、`match_rule_version`、`item_tool_calls`、`item_tokens`、`source_retry_count`、`claim_source_recovery_at`、`empty_count`、`single_request`、`reset_item_usage_on_claim`、`model_stop_code`、`artist_web_generation`、`artist_web_actor`、`artist_web_suspended` 和 `artist_web_priority`。每个目标和种类至多一条未结束项，`evidence`、`candidates` 和 `conflicts` 均为 JSON。模型和管理员读取时把外部文本按不可信文本处理。
+规则 111 起，识别结论由程序给出，冲突和未匹配的路由为空。模型队列跳过识别项。升级投影将这张发行两种未结清的识别项置为 `resolved/superseded`，包括在途和搁置项；新结论沿用空路由结清流程。
+
+`curation_pending_items` 的历史识别项 `kind` 为 `release_match` 或 `recording_match`，状态为 `waiting_model`、`in_progress`、`resolved`、`shelved` 或 `waiting_route`。表还保存 `id`、`target_type`、`target_id`、可空 `artist_id`、`kind`、`rule_version`、`input_digest`、`identity_digest`、`route`、`evidence`、`candidates`、`conflicts`、`resolution`、`created_at`、`updated_at`、`resolved_at`、`conversation_id`、`claimed_at`、`next_attempt_at`、`attempts`、`review_retries`、`shelved_reason`、`match_rule_version`、`item_tool_calls`、`item_tokens`、`source_retry_count`、`claim_source_recovery_at`、`empty_count`、`single_request`、`reset_item_usage_on_claim`、`model_stop_code`、`artist_web_generation`、`artist_web_actor`、`artist_web_suspended` 和 `artist_web_priority`。每个目标和种类至多一条未结束项，`evidence`、`candidates` 和 `conflicts` 均为 JSON。模型和管理员读取时把外部文本按不可信文本处理。
 
 ### 2.6 识别接口与结论读取
 
@@ -116,9 +118,9 @@
 
 `GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences` 和 `found_via_hint`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
-冲突结果写入 `curation_release_match_results.candidates` 时最多保留 50 条，与前端 `matchCandidateDecoder` 的上限一致。单组按原顺序截取，多组按组首次出现的次序轮流取，每组内部保留原顺序。超过 50 组时展示前 50 组的各一条。快照标识按完整的可选候选计算。管理员从显示的候选中挑选，程序核对 `snapshot_id` 和已保存的候选，再读取详情核对。模型待定项接收完整候选。
+冲突结果写入 `curation_release_match_results.candidates` 时最多保留 50 条，与前端 `matchCandidateDecoder` 的上限一致。单组按原顺序截取，多组按组首次出现的次序轮流取，每组内部保留原顺序。超过 50 组时展示前 50 组的各一条。快照标识按完整的可选候选计算。管理员从显示的候选中挑选，程序核对 `snapshot_id` 和已保存的候选，再读取详情核对。存储中的原始候选继续供管理员挑选时核验。
 
-候选字段包含 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
+上述两个 GET 接口的候选只输出 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
 
 `POST /api/v1/admin/curation/releases/{id}/match-selection` 接受 `{source,snapshot_id,external_id}`，要求 `Idempotency-Key`。后端在发行锁内重新读取快照、候选、外部发行和本地证据，选择必须仍是当前候选并通过结构核对。摘要、文件、来源结果或候选发生变化返回 `409 item_stale`，选择无法满足结构核对的独立佐证返回 `409 insufficient_corroboration`，选择已被撤销或同值已标记时步骤内部跳过，不返回 `nothing_to_apply`。成功响应是更新后的匹配结果并包含实际 `operation_ids`。
 
@@ -176,13 +178,13 @@
 
 首次请求固定这批发行的对应操作编号，每页最多处理 100 张发行，通过按来源撤销使用的治理执行器撤销对应及其派生操作。写入已被其他操作接管时按操作返回 `skipped` 和原因码，常见为 `revert_conflict`、`already_reverted`、`not_revertible`。请求体可带 `cursor`，首次省略。响应的 `next_cursor` 为字符串时，使用同一请求键、范围和该游标继续，直至返回 `null`。前端逐页累加两个计数；每张发行只分到一页。正常撤销会按现有各类操作的规则留下“不再提出”记录。回放以管理员和请求键为单位，同键同范围同游标返回该页首次的完整响应，包括首次计数及跳过清单。同键改范围返回 `409 idempotency_conflict`。无效续页游标、无效或缺少范围、键返回 `400 invalid_input`，无效分页返回 `400 invalid_pagination`，无法解码的撤销请求返回 `400 invalid_json`。无会话为 `401 unauthorized`，成员为 `403 forbidden`，写入来源不受信任为 `403 origin_forbidden`，数据库不可用为 `503 database_unavailable`，治理执行失败为 `500 operation_failed`。错误信封为 `{error:{code,message},request_id}`。
 
-规则升级、手动重新查询和 90 天到期均可重查自动认组或版本存疑的对应。查询使用本地真实条码、目录号，复核同组唯一命中版本的详情。旧对应和仍由旧匹配持有的字段、新版本对应及补值、来源结论与工作状态在同一事务内提交。程序替换沿用治理记录并跳过人工撤销的抑制标记。无唯一命中时保留当前对应并安排下次检查；来源失败走已有重试机制。`GET /releases/{id}/match-results` 的 `recheckable` 和现有手动重查入口共用资格判定。
+规则升级、手动重新查询和 90 天到期均可重查自动认组或版本存疑的对应。查询使用本地真实条码、目录号，复核同组唯一命中版本的详情。旧对应和仍由旧匹配持有的字段、新版本对应及补值、来源结论与工作状态在同一事务内提交。程序替换沿用治理记录并跳过人工撤销的抑制标记。手动或到期复核无唯一命中时保留当前对应并安排下次检查。升级复核未换版时继续按当前规则识别。识别时排除这张发行的旧匹配操作仍持有的对应，保留其他对应与撤销标记；若所有候选仍仅因该操作的对应而被挡，保留旧对应并在 90 天后复核。规则 112 起，只有组级对应的发行被重新认到同组确切版本时，程序在一个事务里撤回旧组对应和仍归它的补值、建立版本对应、分两步写入基本字段与版本字段并更新识别结论，依据记为“规则升级后认到确切版本”。新工作状态记录当前规则并清除升级重查标记。组级结论仍通过时保留原组对应；已有版本对应在这一步不会因识别到同组另一版而切换。无法区分时保留原对应，确定不通过时在同一事务撤回并重新排队。来源失败保留原对应并从断点重试。`GET /releases/{id}/match-results` 的 `recheckable` 和现有手动重查入口共用资格判定。
 
 ### 2.7 规则版本、摘要和分类
 
-扫描本地规则版本、外部识别规则版本和资料投影规则版本分别保存。当前外部识别版本为 `MatchRuleVersion=110`。110 包含截断后查发行组和目录号分隔符规则，沿用 2.4 的默认升级范围。声纹匹配和匹配后的同位艺人提案共用外部识别版本。升级到 108 时，仅对未匹配、冲突和查询出错的发行登记补查。已匹配发行保留原结论；同位艺人提案的新规则从后续新匹配起生效。本地辅助版本由 `LocalRuleVersion` 提供。发行工作状态同时保存 `local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `file_digest`。外部识别摘要取扫描值、人工修正和本地辅助写入的自动值，不读取外部资料写入的自动值，摘要变化才使当前项重新排队。人工修正、来源开关、抑制标记、扫描结束和过期重试会改变相应摘要。
+扫描本地规则版本、外部识别规则版本和资料投影规则版本分别保存。当前外部识别版本为 `MatchRuleVersion=112`。110 引入名字查询截断后的发行组查询和目录号分隔符规则；111 增加 ISRC、声纹截断后的名字查询，关闭识别模型路由，并落实第 2.4 节的默认升级重查范围。112 沿用该范围，升级重查认到同组确切版本时可以替换原组对应。声纹匹配和匹配后的同位艺人提案共用外部识别版本。升级到 108 时，仅对未匹配、冲突和查询出错的发行登记补查。已匹配发行保留原结论；同位艺人提案的新规则从后续新匹配起生效。本地辅助版本由 `LocalRuleVersion` 提供。发行工作状态同时保存 `local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `file_digest`。外部识别摘要取扫描值、人工修正和本地辅助写入的自动值，不读取外部资料写入的自动值，摘要变化才使当前项重新排队。人工修正、来源开关、抑制标记、扫描结束和过期重试会改变相应摘要。
 
-文件摘要不变时，未匹配或冲突发行的识别摘要、完整输入摘要有一项变化就登记当前版本的重查，搁置的识别任务也随发行重判。可领取项刷新本地证据，重查期间由程序先取新候选。在途项沿用领取时的依据。新程序结论替换原来源结论并结清或重建待定项。已匹配发行继续按原有规则维护对应。
+文件摘要不变时，未匹配或冲突发行的识别摘要、完整输入摘要有一项变化就登记当前版本的重查。新程序结论替换原来源结论并结清旧识别项。已匹配发行继续按原有规则维护对应。
 
 `GET /api/v1/admin/curation/classifications` 返回 `{versions:{local_rule,external_match_rule},releases}`，`releases` 按可见发行统计整理分类。分类和摘要用于稳定判定、队列优先级和升级重查，接口不把内部哈希暴露给普通曲库读取。
 
@@ -294,13 +296,12 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 `GET /api/v1/admin/curation/progress` 的 `queues` 固定五项，每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`invalid_response`、`invalid_query` 或 `fingerprint_failed`。声纹预查的速度统计只计实际 AcoustID 请求。 队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
 
-## 5. 模型的三件事与调用规则
+## 5. 本地辅助、收尾核对与模型调用规则
 
-模型在整理链只承担三类工作。
+规则 111 起，整理链的模型承担本地辅助与收尾核对。
 
 1. 本地辅助。判断旧编码、文字乱码、文件名标题、艺人拆分和归组。模型不联网，输出分为文字、编码、拆名和归组四类，由程序按固定规则逐项核对。文字必须来自同一目录成员的原始标签或路径，编码必须为整张可读取的候选编码，拆名必须按原分隔符重建署名，归组必须完整覆盖目录成员。文字和编码写入自动层最低级别，拆名写入 `local_credit_parts`，归组写入可撤销的 `local_model_groupings` 和 `local_model_grouping` 操作。
-2. 识别判断。一次调用提交候选线索和本地证据，由程序使用 MusicBrainz 闸门查询、结构核对和写入。模型不自己查 MusicBrainz，也不直接写入外部事实。
-3. 名字差异与艺人身份。对上 MusicBrainz 后比较名字差异，或在手动艺人联网功能中提出 MusicBrainz 艺人候选。结构核对通过才写对应，不能核对的候选进入人工确认。
+2. 收尾核对。保留 `verify_*`、`release_merge` 和 `artist_identity`。对上 MusicBrainz 后比较名字差异，或在手动艺人联网功能中提出 MusicBrainz 艺人候选。结构核对通过才写对应，不能核对的候选进入人工确认。
 
 模型不进行巡检、独立审查或整理链内网页联网。模型未配置时程序照常执行可确定步骤，需要选择时保持原样。
 
@@ -349,15 +350,17 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 模型段还返回 `configured`、`reason_detail`、`retry_at`、`can_retry`、`context_hint`、`unavailable_reason`、`model`、`today`、`daily_token_limit` 和 `items`。`unavailable_reason` 包括 `not_configured`、`key_needs_reentry`、`tool_unsupported`、`tool_unsupported_override`、`enabler_unavailable`、`source_disabled`、`configuration`、`provider_quota`、`empty_replies` 和 `provider_error`，其中 `configuration`、`provider_quota`、`empty_replies` 是模型暂停时带出的暂停类别。暂停类别 `temporary` 对外写成 `provider_error`，达到日上限时 `pause_kind` 为 `daily_limit`。整理和手动艺人联网共用 `curation_model_usage` 的服务器本地日账。主模型、模型摘要和艺人联网都计入，管家普通对话不计入。`model_concurrency` 默认 4，允许 1–16。调低并发时在途项继续，运行数降到上限以下才补位。
 
-调度顺序固定为本地辅助、识别判断、名字差异与艺人身份，其中手动艺人联网项优先于其他项，`release_merge` 与识别判断同属该档。每批最多领取五个到期项。完整请求输入按 JSON 估算，`max_request_tokens` 只计输入，默认 272000，允许 1–10¹²。每次请求的输出由模型决定。有日额度或本项额度时，输出至多为较小剩余额度减去估算输入；日余量容不下输入时将未完成项延至次日，本项余量不足时按本项限额收尾。试填按同一输入估算拆批。放不下的项留到下一批，单项继续超限则逐步保留最多三个候选并搁置为内容过长。模型请求前检查日额度，每次实际使用按上游报告记账，艺人联网每位最多 10 次工具调用和 50000 token。
+调度处理本地辅助与收尾核对，手动艺人联网项优先于其他项。每批最多领取五个到期项。完整请求输入按 JSON 估算，`max_request_tokens` 只计输入，默认 272000，允许 1–10¹²。每次请求的输出由模型决定。有日额度或本项额度时，输出至多为较小剩余额度减去估算输入；日余量容不下输入时将未完成项延至次日，本项余量不足时按本项限额收尾。试填按同一输入估算拆批。放不下的项留到下一批，单项继续超限则逐步保留最多三个候选并搁置为内容过长。模型请求前检查日额度，每次实际使用按上游报告记账，艺人联网每位最多 10 次工具调用和 50000 token。
 
 请求成功决定或明确的 `undetermined` 才增加项级回答次数。失败、来源等待和缓存命中不增加次数。空返回只累计空答次数，5 秒、10 秒后重试，第三次结案为模型没有结果，不写成 `unmatched`。连续十个不同项被同一拒绝或空答时暂停当前模型段。连续空答的暂停说明为“模型没有按要求的格式提交结果”。模型批次 400 错误先拆成单项发送，单项仍被拒才按安全原因搁置。日额度达到上限时保留项和计数，进入下一日或提高额度后继续。
 
-调度器按本次会话中工具的失败码 `item_stale` 与输入 `item_id` 识别过期提交，只处置仍归本会话领取的项。识别项先重查发行，本地辅助项重建目录证据。该项跳过空答和连续失败统计，同批实际漏答的项继续计数。识别判断或匹配规则版本变化时，`no_result` 搁置项按新版本重开一次，清空空答次数并保存版本。
+调度器按本次会话中工具的失败码 `item_stale` 与输入 `item_id` 识别过期提交，只处置仍归本会话领取的项。本地辅助项重建目录证据。该项跳过空答和连续失败统计，同批实际漏答的项继续计数。匹配规则版本变化时，本地辅助与收尾核对的 `no_result` 搁置项按新版本重开一次，清空空答次数并保存版本。
 
-### 5.2 识别判断
+### 5.2 历史识别判断
 
-识别判断只在程序完成 MusicBrainz 查询后对 `unmatched` 或 `conflict` 项建立 `release_match` 或 `recording_match` 待定项。一次模型调用通过文本 JSON 给出候选线索，程序再查询和结构核对。版本线索 `version.year` 接受四位数字（如 `2018`）或原有字符串（如 `"2018"`），统一按字符串保存和核对。每个答案最多 5 组线索、3 个编号。线索可含标题、艺人、条码、目录号、版本词、媒体类型及 MusicBrainz 发行或发行组 UUID。编号格式在本地校验，查询所得候选按名字查询规则核对。每项最多 15 次实际首发请求，游标和次数保存在 `curation_work_states.result.judge`。缓存、429/503 短重试和跳转不扣次数，预算用尽记 `request_limit`；按发行组线索查证时，两版通过即认组，预算用尽时已有一版通过也认组，这两种情形均标为版本存疑。候选列表截断只跳过本组。短专辑逐轨吻合时仍须核对本地专辑名，外部录音相同不能覆盖同文字的异名反证。无效响应连续三次后将该项记为 `query_error` 并保留原因。成功候选由程序保存 `snapshot_id`、`candidates` 和 `curation_release_match_results`，模型不会保存 `selection` 或直接建立对应；选择由管理员接口完成。
+规则 111 起保留已建立的 `method=model` 对应、`found_via_hint` 标注及其只读展示。识别判断的线索查证和管家工具保留一个版本。以下为 110 及以前的识别路径。
+
+旧版只在程序完成 MusicBrainz 查询后对 `unmatched` 或 `conflict` 项建立 `release_match` 或 `recording_match` 待定项。一次模型调用通过文本 JSON 给出候选线索，程序再查询和结构核对。版本线索 `version.year` 接受四位数字（如 `2018`）或原有字符串（如 `"2018"`），统一按字符串保存和核对。每个答案最多 5 组线索、3 个编号。线索可含标题、艺人、条码、目录号、版本词、媒体类型及 MusicBrainz 发行或发行组 UUID。编号格式在本地校验，查询所得候选按名字查询规则核对。每项最多 15 次实际首发请求，游标和次数保存在 `curation_work_states.result.judge`。缓存、429/503 短重试和跳转不扣次数，预算用尽记 `request_limit`；按发行组线索查证时，两版通过即认组，预算用尽时已有一版通过也认组，这两种情形均标为版本存疑。候选列表截断只跳过本组。短专辑逐轨吻合时仍须核对本地专辑名，外部录音相同不能覆盖同文字的异名反证。无效响应连续三次后将该项记为 `query_error` 并保留原因。成功候选由程序保存 `snapshot_id`、`candidates` 和 `curation_release_match_results`，模型不会保存 `selection` 或直接建立对应；选择由管理员接口完成。
 
 ### 5.3 名字差异与艺人身份
 

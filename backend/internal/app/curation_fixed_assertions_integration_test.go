@@ -51,9 +51,6 @@ func TestPostgreSQLCurationFixedSelectedReport(t *testing.T) {
 						}
 					}
 				} else {
-					if (sample.ID == "one-char" || sample.ID == "romanized") && row.Requests[modelEndpoint] == 0 {
-						t.Errorf("脚本轮没有模型调用：%v", row.Requests)
-					}
 					if row.Requests["openai/chat/v1/models"] != 0 || row.Requests["openai/v1/models"] != 0 {
 						t.Errorf("配置探测记入业务请求：%v", row.Requests)
 					}
@@ -80,28 +77,10 @@ func TestPostgreSQLCurationFixedSelectedReport(t *testing.T) {
 						t.Errorf("纯程序应保持未匹配：%+v", row)
 					}
 				case "one-char", "romanized":
-					if mode == "script" {
-						wantCalls := 1
-						if sample.ID == "one-char" {
-							wantCalls = 2 // 识别与名字核对各一次。
-						}
-						if row.Requests[modelEndpoint] != wantCalls || len(row.Wrong) != 0 {
-							t.Errorf("模型只运行必要的判断，且零错写：%+v", row)
-						}
-						for i, recording := range sample.Expect.Recordings {
-							file := sample.Local.Tracks[i].File
-							if !slices.Equal(row.Links[file+"/track"], []string{recording}) {
-								t.Errorf("%s 实际录音 %v，期望 %s", file, row.Links[file+"/track"], recording)
-							}
-						}
-						if !row.Correct || row.Requests["musicbrainz/release/search"] == 0 ||
-							row.Requests[lookup] == 0 || !slices.Contains(row.MatchStatus, "matched/model") ||
-							!slices.Equal(row.Links["专辑/release"], []string{sample.Expect.Release}) ||
-							(sample.ID == "one-char" && row.Writes["专辑/title"] != sample.External.Releases[0].Title || sample.ID == "romanized" && row.Writes["专辑/title"] != "") {
-							t.Errorf("正确名字应触发查询、匹配预期版本并纠正标题：%+v", row)
-						}
-					} else if row.Actual != "unlisted" || !slices.Equal(row.MatchStatus, []string{"unmatched/search"}) || len(row.Links)+len(row.Writes) != 0 {
-						t.Errorf("程序应保留本地错字样本：%+v", row)
+					if row.Actual != "unlisted" || !slices.Equal(row.MatchStatus, []string{"unmatched/search"}) ||
+						len(row.Links)+len(row.Writes)+len(row.Wrong) != 0 || row.Requests[modelEndpoint] != 0 ||
+						row.Requests["musicbrainz/release/search"] == 0 {
+						t.Errorf("缺少本地依据的原文不应触发模型识别或外部写入：%+v", row)
 					}
 				case "unlisted-01", "id-conflict":
 					if row.Actual != row.Expected || len(row.Links)+len(row.Writes) != 0 ||
@@ -433,8 +412,8 @@ func assertFixedJudgeQueries(t *testing.T, sample fixedSample, mode string, quer
 	}
 	title := sample.External.Releases[0].Title
 	corrected := slices.IndexFunc(search, func(q string) bool { return strings.Contains(q, title) })
-	if mode == "program" && corrected >= 0 || mode == "script" && corrected < 1 {
-		t.Errorf("%s/%s 原文线索应只在普通搜索之后由脚本轮提出：%v", sample.ID, mode, search)
+	if len(search) == 0 || corrected >= 0 {
+		t.Errorf("%s/%s 应只查询本地名字：%v", sample.ID, mode, search)
 	}
 }
 

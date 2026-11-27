@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -14,6 +16,62 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
+
+func assertMatchCandidateProjection(t *testing.T, app *integrationTestApplication, releaseID, collection string, response *httptest.ResponseRecorder, count int) curation.ReleaseMatchResult {
+	t.Helper()
+	if response.Code != http.StatusOK {
+		t.Fatalf("候选读取返回 HTTP %d：%s", response.Code, response.Body)
+	}
+	var rows []json.RawMessage
+	var envelope map[string]json.RawMessage
+	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+	requireCurationOK(t, json.Unmarshal(envelope[collection], &rows))
+	var result curation.ReleaseMatchResult
+	found := false
+	for _, raw := range rows {
+		if collection == "items" {
+			var item struct {
+				ReleaseID string `json:"release_id"`
+			}
+			requireCurationOK(t, json.Unmarshal(raw, &item))
+			if item.ReleaseID != releaseID {
+				continue
+			}
+		}
+		requireCurationOK(t, json.Unmarshal(raw, &result))
+		found = true
+		break
+	}
+	if !found {
+		t.Fatalf("%s 中没有发行 %s 的识别结果：%s", collection, releaseID, response.Body)
+	}
+	if count == 0 && string(result.Candidates) != "[]" {
+		t.Fatalf("%s 的空候选应为 []，得到 %s", collection, result.Candidates)
+	}
+	var storedJSON []byte
+	requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT candidates FROM curation_release_match_results
+		WHERE release_id=$1 AND source=$2`, releaseID, result.Source).Scan(&storedJSON))
+	var stored, visible []map[string]any
+	requireCurationOK(t, json.Unmarshal(storedJSON, &stored))
+	requireCurationOK(t, json.Unmarshal(result.Candidates, &visible))
+	if len(stored) != count || len(visible) != count {
+		t.Fatalf("%s 候选数为 %d，存储 %d，期望 %d", collection, len(visible), len(stored), count)
+	}
+	keys := []string{"source", "entity", "external_id", "title", "artist", "release_group_id", "date", "country",
+		"barcode", "catalog_numbers", "method", "status", "track_count"}
+	for i, candidate := range visible {
+		if len(candidate) != len(keys) {
+			t.Fatalf("%s 候选 %d 字段数为 %d，期望 %d：%v", collection, i, len(candidate), len(keys), candidate)
+		}
+		for _, key := range keys {
+			got, ok := candidate[key]
+			if !ok || !reflect.DeepEqual(got, stored[i][key]) {
+				t.Fatalf("%s 候选 %d 字段 %q 实际为 %v，存储值为 %v", collection, i, key, got, stored[i][key])
+			}
+		}
+	}
+	return result
+}
 
 type sampleGroupSource struct {
 	*programSource
@@ -132,6 +190,8 @@ func recordReleaseGroupFallbackSamples(t *testing.T, samples *apiSampleRecorder)
 	if matched := read(matchedID, "match-results-release-group-matched"); matched.Status != "matched" || len(matched.Conflicts) != 0 {
 		t.Fatalf("组级匹配响应 = %+v", matched)
 	}
+	list := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, &f.admin, nil)
+	assertMatchCandidateProjection(t, app, conflictID, "items", list, 50)
 
 	classifications := app.request(t, http.MethodGet, curationBase+"/classifications", nil, &f.admin, nil)
 	samples.record("curation/classifications", classifications, http.StatusOK)

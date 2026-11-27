@@ -4,14 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
+	"github.com/qlqq/roomusic/backend/internal/sources/coverartarchive"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
@@ -95,7 +98,22 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 
 func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
-	f := newProgramFixture(t)
+	const isrc = "USABC2600001"
+	const chosenID = "6b8baa35-eb21-4e5b-9c65-1bad3c6f3143"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/recording/"+chosenID {
+			t.Errorf("意外的来源请求 %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"id":%q,"title":"合成单曲・录音","length":100000,"artist-credit":[{"name":"合成单曲艺人"}],"isrcs":[%q]}`, chosenID, isrc)
+	}))
+	t.Cleanup(server.Close)
+	f := newProgramFixture(t, WithCurationSources(sources.Options{
+		BaseURL: server.URL, NewClient: func(egress.Options) (*http.Client, error) { return server.Client(), nil },
+		Limiter: sources.NewLimiter(0, nil, nil),
+	}, coverartarchive.Options{}, sources.Options{}))
 	app := f.application
 	samples.forbid(f.admin.token)
 	track, _ := f.tagged(t)
@@ -107,14 +125,13 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	singleTrack, _ := externalTrack(t, app, single)
 	mustExec(t, app, `UPDATE releases SET candidate_kind='loose_unknown' WHERE id=$1`, single)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=100,title='合成单曲录音' WHERE id=$1`, singleTrack)
-	const isrc = "USABC2600001"
 	programTag(t, app, singleTrack, "isrc", isrc)
 	length := int64(100000)
 	artist := []sources.Credit{{Name: "合成单曲艺人"}}
 	// 候选按固定录音编号排序。两种写法归一后都能通过曲名核对。
 	recordings := []sources.Recording{
 		{ID: "6b8baa35-eb21-4e5b-9c65-1bad3c6f3142", Title: "合成单曲录音", Artists: artist, LengthMS: &length, ISRCs: []string{isrc}},
-		{ID: "6b8baa35-eb21-4e5b-9c65-1bad3c6f3143", Title: "合成单曲・录音", Artists: artist, LengthMS: &length, ISRCs: []string{isrc}},
+		{ID: chosenID, Title: "合成单曲・录音", Artists: artist, LengthMS: &length, ISRCs: []string{isrc}},
 	}
 	f.source.isrc[isrc] = recordings
 	for _, recording := range recordings {
@@ -134,18 +151,30 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	samples.record("curation/conflicts-recording", list, http.StatusOK)
 
 	ctx := t.Context()
-	rows, err := f.writer.ReleaseMatchResults(ctx, single)
-	requireCurationOK(t, err)
-	if len(rows) != 1 || !uuid.Valid(rows[0].SnapshotID) {
-		t.Fatalf("单曲冲突没有候选快照：%+v", rows)
+	row := assertMatchCandidateProjection(t, app, single, "results", conflict, 2)
+	assertMatchCandidateProjection(t, app, single, "items", list, 2)
+	assertMatchCandidateProjection(t, app, f.a, "results", matched, 0)
+	var visible []program.Candidate
+	requireCurationOK(t, json.Unmarshal(row.Candidates, &visible))
+	if !uuid.Valid(row.SnapshotID) || visible[1].ExternalID != chosenID {
+		t.Fatalf("单曲冲突候选或快照错误：%+v", row)
 	}
-	choice := curation.MatchChoice{Source: "musicbrainz", SnapshotID: rows[0].SnapshotID, ExternalID: recordings[1].ID}
-	matcher := program.NewModelMatcher(app.database, f.writer, f.gate)
-	selected, err := matcher.SelectMatch(ctx, single, f.admin.id, uuid.New(), choice)
-	requireCurationOK(t, err)
+	choice := curation.MatchChoice{Source: visible[1].Source, SnapshotID: row.SnapshotID, ExternalID: visible[1].ExternalID}
+	selection := app.request(t, http.MethodPost, curationBase+"/releases/"+single+"/match-selection", choice, &f.admin, idempotencyHeader(uuid.New()))
+	if selection.Code != http.StatusOK {
+		t.Fatalf("提交显示候选返回 HTTP %d：%s", selection.Code, selection.Body)
+	}
+	var selected curation.ReleaseMatchResult
+	requireCurationOK(t, json.Unmarshal(selection.Body.Bytes(), &selected))
 	if selected.Status != "matched" || selected.Selection == nil || selected.Selection.ExternalID != choice.ExternalID {
 		t.Fatalf("没有保存所选录音：%+v", selected)
 	}
+
+	requireCurationOK(t, curation.SaveReleaseMatchResult(ctx, app.database, single, curation.ReleaseMatchResult{
+		Source: "musicbrainz", Status: "conflict", Reason: "list_truncated",
+	}))
+	empty := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, &f.admin, nil)
+	assertMatchCandidateProjection(t, app, single, "items", empty, 0)
 }
 
 func recordAlbumRetryProgressSample(t *testing.T, samples *apiSampleRecorder) {
@@ -186,7 +215,9 @@ func recordModelQuotaProgressSample(t *testing.T, samples *apiSampleRecorder) {
 	f := newSchedulerFixture(t)
 	samples.forbid(f.admin.token)
 	f.configure(t, &f.admin)
-	f.pending(t, f.a)
+	queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
+		ReleaseID: f.a, Field: "title", Before: "合成原标题", After: "合成原标题甲", Structure: true,
+	})
 	f.enable(t)
 	f.next(t, false).fail <- schedulerHTTPFailure{status: http.StatusPaymentRequired, code: "insufficient_balance", message: "余额不足"}
 	retry := f.clock.options().Now().Add(time.Hour)

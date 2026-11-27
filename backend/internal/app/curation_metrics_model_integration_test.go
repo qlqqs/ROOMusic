@@ -128,8 +128,8 @@ func (m *metricsModel) checkItemBudgets(t *testing.T) map[string]metricsStagePea
 			t.Errorf("模型%s项 %s 的请求数 %d，工具调用 %d，输入 token %d", key.stage, key.item, use.requests, use.calls, use.inputTokens)
 		}
 	}
-	if os.Getenv("ROOMUSIC_CURATION_METRICS_SAMPLES") == "" && peaks["select"].Items == 0 {
-		t.Error("整库样本未实际调用模型识别候选")
+	if peaks["select"].Items != 0 {
+		t.Errorf("规则 111 不应调用模型识别，实际 %d 项", peaks["select"].Items)
 	}
 	return peaks
 }

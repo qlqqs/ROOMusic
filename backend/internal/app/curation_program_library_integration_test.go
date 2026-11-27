@@ -38,6 +38,9 @@ func TestPostgreSQLCurationProgramLibrary(t *testing.T) {
 		id, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: title, artist: artist, tracks: tracks})
 		track, trackTitle := externalTrack(t, f.application, id)
 		r := programAlbum(title, artist)
+		if name != "chinese_search" && name != "untagged" {
+			mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, id)
+		}
 		rec := r.Media[0].Tracks[0].RecordingID
 		item := sample{name: name, id: id, track: track, status: "matched", remote: r.ID, recording: rec, tracks: len(tracks)}
 		switch name {
@@ -50,7 +53,7 @@ func TestPostgreSQLCurationProgramLibrary(t *testing.T) {
 				second := uuid.New()
 				mustExec(t, f.application, `INSERT INTO media(id,release_id,position,title) VALUES($1,$2,2,'CD 2')`, second, id)
 				mustExec(t, f.application, `UPDATE tracks SET medium_id=$2,disc_number=2,position=1 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1) AND position=2`, id, second)
-				r.Media = append(r.Media, sources.Medium{Position: 2, Format: "CD", Tracks: []sources.Track{{Position: 1, RecordingID: uuid.New()}}})
+				r.Media = append(r.Media, sources.Medium{Position: 2, Format: "CD", Tracks: []sources.Track{{Position: 1, RecordingID: uuid.New(), LengthMS: r.Media[0].Tracks[0].LengthMS}}})
 			}
 		case "barcode":
 			item.method = "barcode"
@@ -69,7 +72,6 @@ func TestPostgreSQLCurationProgramLibrary(t *testing.T) {
 			}
 			r.Media[0].Tracks[0].ISRCs = []string{code}
 			programTag(t, f.application, track, "isrc", code)
-			mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
 			f.source.isrc[code] = []sources.Recording{{ID: rec, Title: trackTitle, LengthMS: r.Media[0].Tracks[0].LengthMS, ISRCs: []string{code}, Releases: []sources.Release{{ID: r.ID}}}}
 		case "cue":
 			item.method = "disc_id"
@@ -107,7 +109,7 @@ func TestPostgreSQLCurationProgramLibrary(t *testing.T) {
 				}
 				f.assertCount(t, 1, `SELECT count(*) FROM curation_release_match_results
  WHERE release_id=$1 AND source='musicbrainz' AND status='unmatched' AND checked_at=$2 AND conflicts='{}'`, tc.id, f.clock.options().Now())
-				f.assertCount(t, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND status='waiting_model' AND conflicts ? 'list_truncated' AND candidates->0->>'external_id'=$2`, tc.id, tc.remote)
+				f.assertCount(t, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind IN ('release_match','recording_match')`, tc.id)
 				f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE target_id=$1`, tc.id)
 				return
 			}
@@ -159,6 +161,7 @@ func TestPostgreSQLCurationProgramGroup(t *testing.T) {
 			b, oldGroup := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: "第二版", artist: "艺人", tracks: []string{"present"}})
 			tr, _ := externalTrack(t, f.application, b)
 			second := programAlbum("第二版", "艺人")
+			mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, tr)
 			second.Group = first.Group
 			f.source.releases[second.ID] = second
 			programTag(t, f.application, tr, "mb_release", second.ID)

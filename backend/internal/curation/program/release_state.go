@@ -62,17 +62,12 @@ func (w *Worker) prepareRelease(ctx context.Context, e catalog.CurationEvidence,
 		d = releaseInputs(e)
 	}
 	editionUpgrade := false
-	if upgrade && s.Status == "matched" && (e.ExternalID != "" || e.ReleaseGroupMatchID != "") {
+	if version < MatchRuleVersion && s.Status == "matched" && s.RequeryMatchVersion != MatchRuleVersion {
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_edition_matches WHERE release_id=$1 AND (level='release_group' OR version_uncertain))`, e.ID).Scan(&editionUpgrade); err != nil {
 			return false, nil, err
 		}
 	}
-	if upgrade && (editionUpgrade || s.RequeryMatchVersion != 0 || recheckOnUpgrade(s.Status) || matchedUpgrade(version, s.Status, e, matchMethod(*s))) {
-		var claimed bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items
- WHERE target_id=$1 AND kind=$2 AND status IN ('in_progress','waiting_human') FOR UPDATE)`, e.ID, matchItemKind(e)).Scan(&claimed); err != nil || claimed {
-			return true, nil, err
-		}
+	if upgrade && (s.RequeryMatchVersion != 0 || recheckOnUpgrade(s.Status) || matchedUpgrade(version, s.Status, e, matchMethod(*s), editionUpgrade)) {
 		s.RequeryMatchVersion = MatchRuleVersion
 	}
 	if err := updateReleaseProjection(ctx, tx, e, s, d, MatchRuleVersion); err != nil {
@@ -162,9 +157,12 @@ func hasRecheckableLink(e catalog.CurationEvidence) bool {
 		e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != ""
 }
 
-func matchedUpgrade(previous int16, status string, e catalog.CurationEvidence, method string) bool {
-	if status != "matched" {
+func matchedUpgrade(previous int16, status string, e catalog.CurationEvidence, method string, editionUpgrade bool) bool {
+	if status != "matched" || previous >= MatchRuleVersion {
 		return false
+	}
+	if editionUpgrade {
+		return true
 	}
 	if threshold := matchedRecheckVersions[method]; previous < threshold && threshold <= MatchRuleVersion {
 		return hasRecheckableLink(e)

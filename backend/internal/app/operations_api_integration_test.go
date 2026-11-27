@@ -20,9 +20,9 @@ type operationsEnvironment struct {
 	*groupEnvironment
 }
 
-func newOperationsEnvironment(t *testing.T) *operationsEnvironment {
+func newOperationsEnvironment(t *testing.T, opts ...Option) *operationsEnvironment {
 	t.Helper()
-	return &operationsEnvironment{newGroupEnvironment(t)}
+	return &operationsEnvironment{newGroupEnvironment(t, opts...)}
 }
 
 // correct 修正 A 的字段并返回这次操作的 ID 与新的版本号。

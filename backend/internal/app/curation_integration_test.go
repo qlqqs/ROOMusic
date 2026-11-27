@@ -22,9 +22,9 @@ type curationFixture struct {
 	writer *curation.Writer
 }
 
-func newCurationFixture(t *testing.T) *curationFixture {
+func newCurationFixture(t *testing.T, opts ...Option) *curationFixture {
 	t.Helper()
-	e := newOperationsEnvironment(t)
+	e := newOperationsEnvironment(t, opts...)
 	return &curationFixture{e, curation.NewWriter(e.application.database, e.application.dataDirectory, nil)}
 }
 

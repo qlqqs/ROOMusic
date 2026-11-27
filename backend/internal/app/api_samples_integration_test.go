@@ -544,8 +544,12 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 	admin := &choiceFixture.admin
 	path := curationBase + "/releases/" + choiceFixture.a
 	samples.forbid(admin.token)
-	samples.record("curation/conflicts", app.request(t, http.MethodGet, curationBase+"/conflicts", nil, admin, nil), http.StatusOK)
-	samples.record("curation/match-results", app.request(t, http.MethodGet, path+"/match-results", nil, admin, nil), http.StatusOK)
+	conflicts := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, admin, nil)
+	results := app.request(t, http.MethodGet, path+"/match-results", nil, admin, nil)
+	samples.record("curation/conflicts", conflicts, http.StatusOK)
+	samples.record("curation/match-results", results, http.StatusOK)
+	assertMatchCandidateProjection(t, app, choiceFixture.a, "items", conflicts, 1)
+	assertMatchCandidateProjection(t, app, choiceFixture.a, "results", results, 1)
 	key := uuid.New()
 	_, err := matcher.SelectMatch(ctx, choiceFixture.a, admin.id, key, choice)
 	requireCurationOK(t, err)
