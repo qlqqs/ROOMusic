@@ -157,12 +157,17 @@ func matchMethod(s curation.WorkState) string {
 	return r.Method
 }
 
+func hasRecheckableLink(e catalog.CurationEvidence) bool {
+	return e.ExternalID != "" || e.ReleaseGroupMatchID != "" ||
+		e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != ""
+}
+
 func matchedUpgrade(previous int16, status string, e catalog.CurationEvidence, method string) bool {
 	if status != "matched" {
 		return false
 	}
 	if threshold := matchedRecheckVersions[method]; previous < threshold && threshold <= MatchRuleVersion {
-		return e.ExternalID != "" || e.ReleaseGroupMatchID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != ""
+		return hasRecheckableLink(e)
 	}
 	level := "release"
 	if e.ExternalID == "" {
