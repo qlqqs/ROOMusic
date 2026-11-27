@@ -230,7 +230,7 @@ func TestPostgreSQLCurationModelRulesSettingsAndProgress(t *testing.T) {
 	requireAPIError(t, f.application.request(t, "POST", retry, nil, &f.admin, map[string]string{"Origin": "https://synthetic.invalid"}), 403, "origin_forbidden")
 
 	defaults := call("GET", "/settings", nil)
-	check(defaults, map[string]any{"model_concurrency": float64(4), "daily_token_limit": float64(10000000), "max_request_tokens": float64(128000)})
+	check(defaults, map[string]any{"model_concurrency": float64(4), "daily_token_limit": float64(10000000), "max_request_tokens": float64(272000)})
 	if _, legacy := defaults["web_daily_token_limit"]; legacy {
 		t.Error("设置仍包含旧联网子额度")
 	}

@@ -18,9 +18,10 @@ func TestPostgreSQLArtistWebSearchSharedBudget(t *testing.T) {
 	artist := f.artistID(t, "共享日额度艺人")
 	first := curationRulePending(t, f.schedulerFixture, "消耗共享日额度")
 	settings := curationBase + "/settings"
-	f.update(t, http.MethodPut, settings, map[string]any{"enabled": true, "daily_token_limit": 20, "model_concurrency": 1})
+	f.update(t, http.MethodPut, settings, map[string]any{"enabled": true, "daily_token_limit": 20000, "model_concurrency": 1})
 	normal := f.next(t, false)
 	requireCurationRuleItems(t, normal, first.ID)
+	normal.inputTokens = 19993
 	normal.undetermined(t, first.ID, "没有可选的识别结果")
 	schedulerWait(t, "整理实际用量到达日限", func() bool {
 		p := f.progress(t)
@@ -36,23 +37,26 @@ func TestPostgreSQLArtistWebSearchSharedBudget(t *testing.T) {
 		t.Fatalf("整理用完后仍为艺人建会话：%+v", got)
 	}
 
-	f.update(t, http.MethodPut, settings, map[string]int{"daily_token_limit": 40})
+	f.update(t, http.MethodPut, settings, map[string]int{"daily_token_limit": 40000})
 	request := f.next(t, false)
 	requireCurationRuleItems(t, request, item.ID)
 	second := curationRulePending(t, f.schedulerFixture, "艺人请求后继续等待的整理项")
 	other := f.startArtist(t, f.artistID(t, "次日继续的艺人"))
-	request.inputTokens = 24
+	if want := 20000 - modelWireInput(request.wire); int64(request.outputLimit()) != want || want <= 0 {
+		t.Fatalf("艺人请求输出上限 %d，期望日余量减输入 = %d", request.outputLimit(), want)
+	}
+	request.inputTokens = 24000
 	request.tool(t, "web_search", map[string]string{"q": "共享日额度艺人"})
 	schedulerWait(t, "最后一次实际用量越过日限后停止", func() bool {
 		p := f.progress(t)
 		return p.State == "limit_reached" && p.Running == 0
 	})
-	if got := f.item(t, item.ID); got.ItemTokens != 31 || got.ItemToolCalls != 1 {
-		t.Errorf("越过日限的艺人用量 %+v，期望完整记账 31 token、1 次", got)
+	if got := f.item(t, item.ID); got.ItemTokens != 24007 || got.ItemToolCalls != 1 {
+		t.Errorf("越过日限的艺人用量 %+v，期望完整记账 24007 token、1 次", got)
 	}
 	p := f.progress(t)
-	if p.Today.InputTokens != 37 || p.Today.OutputTokens != 14 {
-		t.Errorf("共享日账 %+v，期望 37+14", p.Today)
+	if p.Today.InputTokens != 43993 || p.Today.OutputTokens != 14 {
+		t.Errorf("共享日账 %+v，期望 43993+14", p.Today)
 	}
 	f.noModelRequest(t)
 	if got := f.item(t, second.ID); got.ConversationID != "" || got.Status != "waiting_model" {
@@ -137,29 +141,21 @@ func TestPostgreSQLArtistWebSearchItemCaps(t *testing.T) {
 func TestPostgreSQLArtistWebSearchMissingUsage(t *testing.T) {
 	f := newControlledArtistWebSearch(t, nil)
 	artist := f.addArtist(t, "缺少模型用量报告")
-	// 先积累实耗，第一轮缺报仍能发一次，重试必须调低输出上限。
+	// 缺报时以输入估算及本次输出上限扣账；此次可用的本项余量全部用完。
 	item := f.startArtist(t, artist)
 	request := f.next(t, false)
 	request.inputTokens = 28993
 	request.tool(t, "web_search", map[string]string{"q": "缺少模型用量报告"})
 	first := f.next(t, false)
+	if want := 21000 - modelWireInput(first.wire); int64(first.outputLimit()) != want || want <= 0 {
+		t.Fatalf("第二步输出上限 %d，期望单项余量减输入 = %d", first.outputLimit(), want)
+	}
 	first.fail <- schedulerHTTPFailure{status: http.StatusServiceUnavailable, retryAfter: "0"}
-	retry := f.next(t, false)
-	wantAfterFirst := 29000 + artistWebWireInput(first.wire) + int64(first.outputLimit())
-	if got := f.item(t, item.ID); got.ItemTokens != wantAfterFirst {
-		t.Errorf("首个缺报请求未按完整估算计次：用量 %d，期望 %d", got.ItemTokens, wantAfterFirst)
-	}
-	wantAfterRetry := min(int64(50000), wantAfterFirst+artistWebWireInput(first.wire)+int64(first.outputLimit()))
-	wantOutput := wantAfterRetry - wantAfterFirst - artistWebWireInput(first.wire)
-	if retry.outputLimit() != int(wantOutput) || retry.outputLimit() >= first.outputLimit() {
-		t.Errorf("重试输出上限 %d，初次 %d，期望受限到 %d", retry.outputLimit(), first.outputLimit(), wantOutput)
-	}
-	retry.fail <- schedulerHTTPFailure{status: http.StatusServiceUnavailable, retryAfter: "0"}
-	schedulerWait(t, "重试缺报时到达单项上限", func() bool {
+	schedulerWait(t, "缺报后用尽本项余量", func() bool {
 		return f.item(t, item.ID).Status == "shelved"
 	})
 	if got := f.status(t, artist, "shelved", 0).Usage; got.Tokens != 50000 || got.ToolCalls != 1 {
-		t.Errorf("两次缺报后的单项用量 %+v，期望 50000 token 和 1 次工具调用", got)
+		t.Errorf("缺报后的单项用量 %+v，期望 50000 token 和 1 次工具调用", got)
 	}
 	f.noModelRequest(t)
 	usage := f.progress(t).Today
@@ -168,8 +164,9 @@ func TestPostgreSQLArtistWebSearchMissingUsage(t *testing.T) {
 	}
 }
 
-// 按协议实际收到的 JSON 逐段计算输入开销，包含提示、工具 schema 和上下文。
-func artistWebWireInput(raw []byte) int64 {
+// 按实际收到的 Chat Completions JSON 计算输入开销。
+func modelWireInput(raw []byte) int64 {
+	raw = regexp.MustCompile(`^\{"max_(?:completion_)?tokens":[0-9]+,`).ReplaceAll(raw, []byte("{"))
 	var total int64
 	for _, part := range regexp.MustCompile(`[A-Za-z0-9]+|(?s:.)`).FindAll(raw, -1) {
 		if len(part) > 1 && part[0] >= 0x80 {

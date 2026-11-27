@@ -14,6 +14,7 @@
     "probe_result": null,
     "probed_at": null,
     "protocol": "responses",
+    "reasoning_effort": "medium",
     "review_model": "synthetic-review-model",
     "search_key_last_four": "5678",
     "search_key_needs_reentry": false,

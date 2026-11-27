@@ -100,12 +100,12 @@ func TestC10MemoryPromptBudgetEscapingAndSnapshot(t *testing.T) {
 	}
 }
 func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
-	for _, name := range []string{"equal_threshold", "success", "timeout", "empty", "tool_call", "storage", "close_error"} {
+	for _, name := range []string{"equal_threshold", "success", "timeout", "empty", "oversized", "tool_call", "storage", "close_error"} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				tokens := int64(120001)
+				tokens := int64(200001)
 				if name == "equal_threshold" {
-					tokens = 120000
+					tokens = 200000
 				}
 				store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: c10History(t, tokens)}}, failSummary: name == "storage"}
 				// 已有摘要也必须在新摘要失败时停用，恢复完整历史。
@@ -120,7 +120,7 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 					if r.System == SummarySystemPrompt {
 						summaryCalls++
 						deadline, ok := ctx.Deadline()
-						if !ok || time.Until(deadline) != 60*time.Second || r.MaxOutputTokens != 2000 || len(r.Tools) != 0 || r.ForceTool != "" || r.NativeSearch || r.Model != "synthetic-model" {
+						if !ok || time.Until(deadline) != 60*time.Second || r.MaxOutputTokens != 0 || len(r.Tools) != 0 || r.ForceTool != "" || r.NativeSearch || r.Model != "synthetic-model" {
 							t.Error("摘要调用合同错误")
 						}
 						raw, _ := json.Marshal(r)
@@ -135,6 +135,8 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 						switch name {
 						case "empty":
 							stream.events = []provider.Event{modelDone(provider.FinishNormal)}
+						case "oversized":
+							stream.events = []provider.Event{{Type: provider.EventText, Text: strings.Repeat("字", (64<<10)/3+1)}, modelDone(provider.FinishNormal)}
 						case "tool_call":
 							stream.events = []provider.Event{modelCall("lookup", `{}`), modelDone(provider.FinishNormal)}
 						case "close_error":
@@ -233,7 +235,7 @@ func TestC10SummaryInputFiltersPrivateBlocksAndBoundsTools(t *testing.T) {
 }
 
 func TestC10SummaryUnknownUsageAndShortHistory(t *testing.T) {
-	history := c10History(t, 120001)
+	history := c10History(t, 200001)
 	history[len(history)-1].InputTokens = nil
 	if previousInputTokens(history) != 0 {
 		t.Fatal("未知的最近用量回退到更早用量")
@@ -252,7 +254,7 @@ func TestC10SummaryUnknownUsageAndShortHistory(t *testing.T) {
 	}
 }
 func TestC10SummaryIncrementalReplay(t *testing.T) {
-	store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: c10History(t, 120001)}}}
+	store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: c10History(t, 200001)}}}
 	through := "history-4"
 	store.detail.Summary = ConversationSummary{Text: "上次摘要", ThroughMessageID: &through}
 	p := &fakeProvider{next: func(_ context.Context, step int, r provider.Request) ([]provider.Event, error) {

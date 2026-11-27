@@ -151,7 +151,7 @@ func TestPostgreSQLStewardC10F11SummaryAfterMainFailure(t *testing.T) {
 	ctx := context.Background()
 	c, err := store.CreateConversation(ctx, user, "摘要重试合成", "model")
 	mustStore(t, err)
-	for _, m := range c10History(t, 120001) {
+	for _, m := range c10History(t, 200001) {
 		_, err := store.AppendMessage(ctx, user, c.ID, MessageInput{Role: m.Role, Content: m.Content, InputTokens: m.InputTokens})
 		mustStore(t, err)
 	}
@@ -189,13 +189,13 @@ func TestPostgreSQLStewardC10F11SummaryAfterMainFailure(t *testing.T) {
 	}
 	// 有可压缩历史时，未知、等于阈值、早于/等于摘要时间均不触发。
 	for _, kind := range []string{"unknown", "equal_threshold", "same_time", "older_time", "new_high"} {
-		tokens := int64(120001)
+		tokens := int64(200001)
 		var input *int64 = &tokens
 		if kind == "unknown" {
 			input = nil
 		}
 		if kind == "equal_threshold" {
-			tokens = 120000
+			tokens = 200000
 		}
 		m, err := store.AppendMessage(ctx, user, c.ID, MessageInput{Role: "assistant", Content: json.RawMessage(`{"role":"assistant","content":[{"type":"text","text":"合成新回答"}]}`), InputTokens: input})
 		mustStore(t, err)

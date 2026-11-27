@@ -138,7 +138,7 @@ func TestPostgreSQLStewardC10SummaryUsesOwnerEndpointAndHidesBody(t *testing.T) 
 				raw, _ := json.Marshal(provider.Message{Role: provider.Role(mr), Content: []provider.ContentBlock{{Type: provider.BlockText, Text: fmt.Sprintf("历史%d-%s", i, mr)}}})
 				input := runtime.MessageInput{Role: mr, Content: raw}
 				if mr == "assistant" {
-					n := int64(120001)
+					n := int64(200001)
 					input.InputTokens = &n
 				}
 				if _, err := f.store.AppendMessage(context.Background(), f.users[role], id, input); err != nil {

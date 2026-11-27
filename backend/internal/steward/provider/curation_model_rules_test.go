@@ -214,9 +214,11 @@ func TestCurationModelRulesRequestEstimate(t *testing.T) {
 				t.Fatal("完整协议预算应计入工具及工具 schema")
 			}
 			withoutTool := estimate(r)
-			r.MaxOutputTokens += 7
-			if got := estimate(r); got != withoutTool+7 {
-				t.Fatalf("预留输出应增加 7，实际增加 %d", got-withoutTool)
+			for _, output := range []int{0, 135, 128000} {
+				r.MaxOutputTokens = output
+				if got := estimate(r); got != withoutTool {
+					t.Fatalf("输出上限 %d 改变了输入估算：%d → %d", output, withoutTool, got)
+				}
 			}
 		})
 	}

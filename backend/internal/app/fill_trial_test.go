@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -206,4 +207,55 @@ func TestFillCallErrorClassification(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
+	f := newSchedulerFixture(t)
+	f.configure(t, &f.admin)
+	f.update(t, "PUT", stewardBase+"/settings", map[string]string{"reasoning_effort": "low"})
+	rows := []fillRow{
+		newFillRow(curation.FillItem{ID: "合成甲", Digest: "摘要甲", Directories: []string{strings.Repeat("甲", 1000)}}, 1),
+		newFillRow(curation.FillItem{ID: "合成乙", Digest: "摘要乙", Directories: []string{strings.Repeat("乙", 1000)}}, 2),
+		newFillRow(curation.FillItem{ID: "合成超长项", Digest: "摘要超长项", Directories: []string{strings.Repeat("丙", 10000)}}, 3),
+	}
+	var budget int64
+	for _, row := range rows[:2] {
+		raw, err := json.Marshal([]fillModelInput{row.modelInput})
+		requireCurationOK(t, err)
+		n, err := provider.RequestTokens(provider.ProtocolOpenAI, f.endpoint, provider.Request{
+			Model: "test-main", System: fillTrialPrompt, ReasoningEffort: "low",
+			Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: string(raw)}}}},
+		})
+		requireCurationOK(t, err)
+		budget = max(budget, n)
+	}
+	expected := []fillModelInput{rows[0].modelInput, rows[1].modelInput}
+	var report FillReport
+	done := make(chan error, 1)
+	go func() {
+		done <- f.application.app.trial.batch(t.Context(), f.admin.id, "", budget, rows, &report)
+	}()
+	for _, item := range expected {
+		q := f.next(t, false)
+		var userText string
+		requireCurationOK(t, json.Unmarshal(q.Messages[len(q.Messages)-1].Content, &userText))
+		var input []fillModelInput
+		requireCurationOK(t, json.Unmarshal([]byte(userText), &input))
+		if len(input) != 1 || input[0].ID != item.ID || modelWireInput(q.wire) > budget || q.outputLimit() != 0 || q.ReasoningEffort != "low" {
+			t.Fatalf("试填拆批请求项数=%d，输入估算=%d，输出上限=%d，强度=%q", len(input), modelWireInput(q.wire), q.outputLimit(), q.ReasoningEffort)
+		}
+		answer, err := json.Marshal(map[string]any{"items": []any{map[string]any{"item_id": item.ID, "digest": item.Digest, "fields": []any{}, "hints": []any{}}}})
+		requireCurationOK(t, err)
+		q.reply <- q.frame(t, map[string]string{"content": string(answer)}, "stop")
+	}
+	select {
+	case err := <-done:
+		requireCurationOK(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("试填预算检查未结束")
+	}
+	if len(report.Attempts) != 4 || report.Attempts[0].Error != "request_budget" || rows[0].Error != "" || rows[1].Error != "" || rows[2].Error != "request_budget" {
+		t.Fatalf("试填拆批报告错误：尝试数=%d，各项错误=%q/%q/%q", len(report.Attempts), rows[0].Error, rows[1].Error, rows[2].Error)
+	}
+	requireCurationRuleRequestCount(t, f, 2)
 }

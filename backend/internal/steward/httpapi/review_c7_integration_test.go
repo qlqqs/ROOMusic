@@ -155,6 +155,12 @@ func (f *c7API) serveModel(w http.ResponseWriter, r *http.Request) {
 	}
 	f.reviewWire = append(f.reviewWire, string(raw))
 	switch f.failure {
+	case "forced_choice":
+		if choice, _ := body["tool_choice"].(map[string]any); choice["type"] == "tool" {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"message":"forced tool_choice is unsupported"}}`)
+			return
+		}
 	case "500":
 		http.Error(w, "C7_PRIVATE_SERVER_ERROR", 500)
 		return
@@ -490,6 +496,51 @@ func TestPostgreSQLStewardHTTPC7Policy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPostgreSQLStewardC7MessagesAutomaticReviewEffort(t *testing.T) {
+	f, id := newC7API(t, "messages", "admin")
+	f.failure = "forced_choice"
+	apiStatus(t, f.request("admin", "PUT", "me/steward/settings", map[string]string{"reasoning_effort": "high", "review_model": "c7-reviewer"}), 200, "")
+	if _, err := f.db.ExecContext(t.Context(), `UPDATE steward_user_settings SET probe_result='{"protocol":"messages","tool_support":"supported","reasoning_effort":"unsupported"}',probed_at=now() WHERE user_id=$1`, f.users["admin"]); err != nil {
+		t.Fatal(err)
+	}
+	assertDone(t, f.send("admin", id), runtime.EndCompleted)
+	plan := f.latest(t, "admin", id)
+	if plan.Review == nil || plan.Review.Model != "c7-reviewer" || len(plan.Review.Items) != 1 || plan.Review.Items[0].Decision != "approved" || f.count(t) != 1 {
+		t.Fatalf("自动工具审查未应用：%+v", plan)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.mainWire) != 2 || len(f.reviewWire) != 2 {
+		t.Fatalf("主模型请求 %d 次、审查请求 %d 次", len(f.mainWire), len(f.reviewWire))
+	}
+	for _, raw := range f.mainWire {
+		var body map[string]any
+		if err := json.Unmarshal([]byte(raw), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["model"] != "synthetic-model" || body["output_config"] != nil || body["thinking"] != nil {
+			t.Error("检测不支持的主模型收到思考参数")
+		}
+	}
+	for i, raw := range f.reviewWire {
+		var body map[string]any
+		if err := json.Unmarshal([]byte(raw), &body); err != nil {
+			t.Fatal(err)
+		}
+		wantChoice := map[string]any{"type": "tool", "name": "submit_review", "disable_parallel_tool_use": true}
+		wantSystem := runtime.ReviewSystemPrompt
+		var wantThinking any
+		if i == 1 {
+			wantChoice = map[string]any{"type": "auto"}
+			wantSystem += "\n必须调用工具 submit_review 提交结果。"
+			wantThinking = map[string]any{"type": "adaptive"}
+		}
+		if body["model"] != "c7-reviewer" || body["max_tokens"] != float64(128000) || !reflect.DeepEqual(body["tool_choice"], wantChoice) || body["system"] != wantSystem || !reflect.DeepEqual(body["thinking"], wantThinking) || !reflect.DeepEqual(body["output_config"], map[string]any{"effort": "high"}) {
+			t.Errorf("第 %d 次审查请求参数不符：工具选择=%v，思考=%v，强度=%v", i+1, body["tool_choice"], body["thinking"], body["output_config"])
+		}
 	}
 }
 

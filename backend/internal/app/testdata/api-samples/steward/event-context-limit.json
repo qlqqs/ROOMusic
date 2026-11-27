@@ -1,0 +1,12 @@
+{
+  "body": {
+    "end": {
+      "message": "对话太长，请新开一个对话。",
+      "reason": "context_limit"
+    },
+    "seq": 1,
+    "step": 1,
+    "type": "done"
+  },
+  "status": 200
+}

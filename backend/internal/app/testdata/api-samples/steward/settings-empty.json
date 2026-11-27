@@ -11,6 +11,7 @@
     "probe_result": null,
     "probed_at": null,
     "protocol": "",
+    "reasoning_effort": "medium",
     "review_model": "",
     "search_key_last_four": "",
     "search_key_needs_reentry": false,

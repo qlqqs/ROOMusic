@@ -6,7 +6,7 @@
     "enabled_at": null,
     "enabled_by": null,
     "inactive_reason": "disabled",
-    "max_request_tokens": 128000,
+    "max_request_tokens": 272000,
     "model": "",
     "model_concurrency": 4,
     "paused": false

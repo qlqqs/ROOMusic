@@ -27,11 +27,13 @@
       ],
       "native_search": "unknown",
       "protocol": "openai",
+      "reasoning_effort": "supported",
       "responses_available": false,
       "tool_support": "supported"
     },
     "probed_at": "2026-01-01T00:00:00Z",
     "protocol": "openai",
+    "reasoning_effort": "medium",
     "review_model": "synthetic-review-model",
     "search_key_last_four": "5678",
     "search_key_needs_reentry": false,

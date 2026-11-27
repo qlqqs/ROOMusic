@@ -71,6 +71,23 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":[{"id":"synthetic-model"}]}`)
 			return
 		}
+		var request map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid synthetic request", http.StatusBadRequest)
+			return
+		}
+		if request["reasoning_effort"] != nil && request["max_tokens"] == float64(16) {
+			switch mode.Load() {
+			case 7:
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":{"param":"reasoning_effort","message":"reasoning_effort is not supported"}}`)
+				return
+			case 0, 1, 3:
+				io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+				return
+			}
+		}
 		switch mode.Load() {
 		case 5:
 			io.WriteString(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"合成联网回答\"}\n\n")
@@ -140,6 +157,12 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	record("settings-name", call("admin", "PUT", "me/steward/settings", map[string]string{"display_name": "合成管家"}), 200)
 	record("settings-saved", call("admin", "PUT", "me/steward/settings", map[string]string{"endpoint": server.URL, "key": "synthetic-sample-model-key", "model": "synthetic-model", "protocol": "openai", "review_model": "synthetic-review-model"}), 200)
 	record("probe-supported", call("admin", "POST", "me/steward/settings/probe", map[string]string{}), 200)
+	record("settings-effort-high", call("admin", "PUT", "me/steward/settings", map[string]string{"reasoning_effort": "high"}), 200)
+	mode.Store(7)
+	record("probe-effort-unsupported", call("admin", "POST", "me/steward/settings/probe", map[string]string{}), 200)
+	if w := call("admin", "PUT", "me/steward/settings", map[string]string{"reasoning_effort": "medium"}); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
 	mode.Store(1)
 	record("probe-unsupported", call("admin", "POST", "me/steward/settings/probe", map[string]string{}), 200)
 	record("provider-no-tool-support", call("admin", "POST", "me/steward/conversations", map[string]string{}), 422)
@@ -325,7 +348,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			raw, _ := json.Marshal(provider.Message{Role: provider.Role(role), Content: []provider.ContentBlock{{Type: provider.BlockText, Text: "合成历史"}}})
 			input := runtime.MessageInput{Role: role, Content: raw}
 			if role == "assistant" {
-				n := int64(120001)
+				n := int64(200001)
 				input.InputTokens = &n
 			}
 			if _, err := store.AppendMessage(ctx, users["admin"], compactConversation.ID, input); err != nil {
@@ -362,6 +385,45 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	record("settings-unread", call("admin", "GET", "me/steward/settings", nil), 200)
 	record("conversation-read", call("admin", "POST", compactPath+"/read", nil), 200)
 	record("conversation-read-state", call("admin", "GET", compactPath, nil), 200)
+
+	limitConversation, err := store.CreateConversation(ctx, users["admin"], "合成上下文超限", "synthetic-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: strings.Repeat("字", 137000)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AppendMessage(ctx, users["admin"], limitConversation.ID, runtime.MessageInput{Role: "assistant", Content: raw}); err != nil {
+		t.Fatal(err)
+	}
+	limitPath := "me/steward/conversations/" + limitConversation.ID
+	limited := call("admin", "POST", limitPath+"/messages", map[string]string{"text": "合成上下文预算检查"})
+	if limited.Code != http.StatusOK {
+		t.Fatal(limited.Body)
+	}
+	var recordedLimit bool
+	for _, line := range strings.Split(limited.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		body := strings.TrimPrefix(line, "data: ")
+		var event runtime.Event
+		if err := json.Unmarshal([]byte(body), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Type == runtime.EventDone && event.End != nil && event.End.Reason == runtime.EndContextLimit {
+			response := httptest.NewRecorder()
+			response.Header().Set("Content-Type", "application/json")
+			response.Body.WriteString(body)
+			record("event-context-limit", response, 200)
+			recordedLimit = true
+			break
+		}
+	}
+	if !recordedLimit {
+		t.Fatal(limited.Body)
+	}
 
 	gapConversation, err := store.CreateConversation(ctx, users["admin"], "合成日志省略", "")
 	if err != nil {
@@ -413,7 +475,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	record("shutting-down", call("admin", "POST", compactPath+"/messages", map[string]string{"text": "停止接收"}), 503)
-	if len(samples.samples) != 68 {
+	if len(samples.samples) != 71 {
 		t.Fatalf("管家样本覆盖清单发生变化：%d", len(samples.samples))
 	}
 	samples.finish()
