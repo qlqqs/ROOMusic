@@ -134,6 +134,70 @@ func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.Cura
 	return true, "", err
 }
 
+// 升级识别只排除本次复核操作仍持有的对应，保留独立写入的对应和人工撤销标记。
+func (w *Worker) editionUpgradeEvidence(ctx context.Context, e catalog.CurationEvidence, owner string) (catalog.CurationEvidence, error) {
+	ids := []string{e.ID}
+	tracks := make(map[string]int)
+	for i, t := range e.Tracks {
+		if t.ExternalID != "" {
+			ids = append(ids, t.ID)
+			tracks[t.ID] = i
+		}
+	}
+	rows, err := w.db.QueryContext(ctx, `SELECT object_type,object_id,external_id FROM external_links
+ WHERE source='musicbrainz' AND object_type IN ('release','release_group_match','track') AND object_id=ANY($1::uuid[]) AND operation_id=$2`, ids, owner)
+	if err != nil {
+		return e, err
+	}
+	defer rows.Close()
+	e.Tracks = slices.Clone(e.Tracks)
+	for rows.Next() {
+		var kind, id, external string
+		if err := rows.Scan(&kind, &id, &external); err != nil {
+			return e, err
+		}
+		switch kind {
+		case "release":
+			if id == e.ID && external == e.ExternalID {
+				e.ExternalID = ""
+			}
+		case "release_group_match":
+			if id == e.ID && external == e.ReleaseGroupMatchID {
+				e.ReleaseGroupMatchID = ""
+			}
+		case "track":
+			if i, ok := tracks[id]; ok && e.Tracks[i].ExternalID == external {
+				e.Tracks[i].ExternalID = ""
+			}
+		}
+	}
+	if e.ExternalID == "" {
+		e.ExternalGroupID = e.ReleaseGroupMatchID
+	}
+	return e, rows.Err()
+}
+
+// 候选的汇总冲突码按出现次数选取，须逐项确认阻挡确实只来自旧对应。
+func (w *Worker) blockedOnlyByEdition(ctx context.Context, e catalog.CurationEvidence, owner string, m MatchResult) (bool, error) {
+	if m.Status != "no_usable_candidates" || len(m.Candidates) == 0 {
+		return false, nil
+	}
+	for _, c := range m.Candidates {
+		if len(c.Conflicts) != 1 || c.Conflicts[0] != "existing_link" {
+			return false, nil
+		}
+	}
+	candidates := slices.Clone(m.Candidates)
+	if markBlocked(e, m.Mode, candidates) != len(candidates) {
+		return false, nil
+	}
+	search, err := w.editionUpgradeEvidence(ctx, e, owner)
+	if err != nil {
+		return false, err
+	}
+	return markBlocked(search, m.Mode, candidates) == 0, nil
+}
+
 // 按同一份输入重新识别后才改动旧对应。未读全或无法区分的候选继续保留原对应。
 func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.CurationEvidence, owner string, m MatchResult) error {
 	if err := w.ready(ctx); err != nil {
@@ -144,7 +208,11 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 	}
 	same := m.Status == "matched" && (e.ExternalID != "" && m.Level == "release" && m.Release != nil && m.Release.ID == e.ExternalID ||
 		e.ReleaseGroupMatchID != "" && (m.GroupID == e.ReleaseGroupMatchID || m.Release != nil && m.Release.Group.ID == e.ReleaseGroupMatchID))
-	inconclusive := m.Snapshot.Unverified || slices.ContainsFunc(m.Conflicts, func(code string) bool {
+	onlyOwnLinks, err := w.blockedOnlyByEdition(ctx, e, owner, m)
+	if err != nil {
+		return err
+	}
+	inconclusive := onlyOwnLinks || m.Snapshot.Unverified || slices.ContainsFunc(m.Conflicts, func(code string) bool {
 		switch code {
 		case "list_truncated", "request_limit", "ambiguous", "too_many", "ambiguous_editions", "different_release_groups", "insufficient_evidence", "acoustid_sparse", "acoustid_spread", "isrc_spread", "disc_fuzzy":
 			return true
