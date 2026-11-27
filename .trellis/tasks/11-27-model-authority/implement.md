@@ -114,7 +114,8 @@ R1 与 T0 并行，各用独立工作目录，用 Orca 编排（实现 → 测�
 11. C1：实现、两轮返工、测试 → 合并 main 后跑整理相关 596 个 PostgreSQL 用例与整库 142 个样本 → 合入 main（`afc24393`）。
 12. C2：前端 → 合入 main（`2c01fdc1`）→ 与 P2b 一起上线 `local-2c01fdc1`（迁移 0113）。
     - 真机验收：错写为 0；まぼろし 借 CUE 目录号认到确切版本；5 个范围因 `directory_id` 解析问题被搁置。见 `research/c1-acceptance-2026-11-27.md`。
-13. C1b：`directory_id` 出处、逐字段容错、迁移 0114 放回搁置范围 → 上线后补验。
+13. C1b：`directory_id` 出处、逐字段容错、迁移 0114 放回搁置范围 → 测试 → 合入 main（`12e7bbe2`）→ 上线 `local-12e7bbe2`。
+    - 真机验收：38 个范围全部完成，错写为 0。见 `research/c1-acceptance-2026-11-27.md`。
 
 ## 回退
 
