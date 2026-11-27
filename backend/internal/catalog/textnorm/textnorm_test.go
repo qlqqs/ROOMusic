@@ -92,6 +92,18 @@ func TestTextKeepsDistinctKeys(t *testing.T) {
 	}
 }
 
+func TestPunctuationSpacesInNameKeys(t *testing.T) {
+	requireEmbedded(t)
+	for _, name := range []string{"A , B", "A, B", "A,B"} {
+		if got := Text(name); got != "a,b" {
+			t.Errorf("名字比对键 Text(%q) = %q，期望 a,b", name, got)
+		}
+	}
+	if got := SearchText("A , B"); got != "a , b" {
+		t.Errorf("普通搜索键 = %q，期望保留词间空格 a , b", got)
+	}
+}
+
 func TestCatalogNumber(t *testing.T) {
 	requireEmbedded(t)
 	t.Parallel()

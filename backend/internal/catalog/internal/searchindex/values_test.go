@@ -66,3 +66,39 @@ func TestNormalizeValuesLoose(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeValuesPunctuationKeys(t *testing.T) {
+	if err := textnorm.LoadEmbedded(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ raw, normalized, loose, compact string }{
+		{"Don't Stop", "don't stop", "don t stop", "dont stop"},
+		{"Spider-Man", "spider-man", "spider man", "spiderman"},
+		{"Guns N' Roses", "guns n' roses", "guns n roses", ""},
+		{"Guns N’ Roses", "guns n’ roses", "guns n roses", ""},
+		{"Guns Nʼ Roses", "guns nʼ roses", "guns n roses", ""},
+		{"Earth, Wind & Fire", "earth, wind & fire", "earth wind fire", ""},
+		{"Earth,Wind&Fire", "earth,wind&fire", "earth wind fire", "earthwindfire"},
+		{"AC/DC", "ac/dc", "acdc", ""},
+		{"S.H.E", "s.h.e", "she", ""},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			values := []value{{Field: "track_title", Original: tc.raw}}
+			if _, err := normalizeValues(values); err != nil {
+				t.Fatal(err)
+			}
+			v := values[0]
+			if v.Original != tc.raw || v.Normalized != tc.normalized || v.Loose != tc.loose || v.Compact != tc.compact {
+				t.Fatalf("索引键 = (%q, %q, %q)，期望 (%q, %q, %q)，原文 %q", v.Normalized, v.Loose, v.Compact,
+					tc.normalized, tc.loose, tc.compact, v.Original)
+			}
+			if tc.compact == "" {
+				if v.CompactGrams != nil {
+					t.Errorf("空删除式索引键仍有 grams：%v", v.CompactGrams)
+				}
+			} else if !reflect.DeepEqual(v.CompactGrams, ShortGrams(tc.compact)) {
+				t.Errorf("删除式索引的 grams 不符：%v", v.CompactGrams)
+			}
+		})
+	}
+}

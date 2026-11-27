@@ -2,9 +2,11 @@ package catalog
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
@@ -114,6 +116,25 @@ func TestSearchPlanBoundedCountAndLiteralPatterns(t *testing.T) {
 	plan := newSearchPlan("-", "tracks", "normalized", 1)
 	if plan.empty || plan.args[3] != "" || !strings.Contains(plan.hits, "AND $4<>''") {
 		t.Fatal("empty catalog-number key must not match every number")
+	}
+}
+
+func TestSearchPlanPunctuationQueryKeysMatchIndex(t *testing.T) {
+	if err := textnorm.LoadEmbedded(); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"Don't Stop", "Spider-Man", "Guns N' Roses", "Guns Nʼ Roses", "Earth,Wind&Fire", "AC/DC"} {
+		indexKey := textnorm.SearchText(raw)
+		keys := searchindex.PunctuationKeys(indexKey)
+		compact := keys.Compact
+		if compact == "" {
+			compact = keys.Loose
+		}
+		plan := newSearchPlan(raw, "tracks", "normalized", 1)
+		variants, _ := plan.args[7].([]string)
+		if plan.args[0] != indexKey || !slices.Equal(variants, []string{keys.Loose, compact}) {
+			t.Errorf("%q：查询键 (%q, %q) 与索引键 (%q, %q, %q) 不一致", raw, plan.args[0], plan.args[7], indexKey, keys.Loose, compact)
+		}
 	}
 }
 
