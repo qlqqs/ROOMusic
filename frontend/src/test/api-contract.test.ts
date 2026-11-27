@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeConflictPage, decodeCurationBatch, decodeCurationBatchPage, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeConflictPage, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -597,6 +597,10 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-recording-conflict": { status: 200, decode: decodeReleaseMatchResults, preservesWireShape: false },
   "curation/match-results-relaxed-hint": { status: 200, decode: decodeReleaseMatchResults },
+  // 冲突候选目前还带着内部的 release 与 medium（与录音冲突的 recording 同类），前端不读；P2 起接口只输出声明的字段。
+  "curation/match-results-release-group-conflict": { status: 200, decode: decodeReleaseMatchResults, preservesWireShape: false },
+  "curation/match-results-release-group-matched": { status: 200, decode: decodeReleaseMatchResults },
+  "curation/classifications": { status: 200, decode: decodeCurationClassifications },
   "curation/relaxed-matches/counts": { status: 200, decode: decodeRelaxedMatchCounts },
   "curation/relaxed-matches/all-page": { status: 200, decode: decodeRelaxedMatchPage },
   "curation/relaxed-matches/version-uncertain-page": { status: 200, decode: decodeRelaxedMatchPage },
