@@ -35,13 +35,13 @@ var (
 	folderWebDLPattern         = regexp.MustCompile(`^(.+?)\s+-\s+(.+?)\s+\((\d{4})\)\s+-\s+WEB-DL\s+-\s+(\d+)(?:bit)?\s+(\w+)`)
 	folderDICPattern           = regexp.MustCompile(`^(.+?)\s+-\s+(.+?)\s+\((\d{4})\)\s+-\s+(\w+)\s+(\w+)\s+\[([^\]]+)\]$`)
 	folderDICVariant2Pattern   = regexp.MustCompile(`^(.+?)\s+-\s+(.+?)\s+\((\d{4})\)\s+\[([^\]]+)\]\s+\{([^}]+)\}$`)
-	folderDICVariant3Pattern   = regexp.MustCompile(`^(.+?)\s+-\s+(.+?)\s+\((\d{4})\)\s+\{([^}]+)\}\s+\[([^\]]+)\]$`)
+	folderDICVariant3Pattern   = regexp.MustCompile(`^(.+?)\s+-\s+(.+?)\s+\((\d{4})\)\s+\{([^}]+)\}(?:\s+\[([^\]]+)\])?$`)
 	folderBracketSuffixPattern = regexp.MustCompile(`^(.+?)\s+-\s+(.+?)\s+\((\d{4})\)\s+((?:\[[^\]]+\]\s*)+)$`)
 	folderYearAlbumPattern     = regexp.MustCompile(`^(?:(.+?)\s+-\s+)?((?:19|20)\d{2})\s+-\s+(.+)$`)
 	folderBracketYearPattern   = regexp.MustCompile(`^\[((?:19|20)\d{2})\]\s*(.+)$`)
 	folderSimplePattern        = regexp.MustCompile(`^(.+?)\s+-\s+(.+?)(?:\s*\((\d{4})\))?$`)
 	folderBracketFieldPattern  = regexp.MustCompile(`\[([^\]]+)\]`)
-	folderCatalogPattern       = regexp.MustCompile(`(?i)^[A-Z]{2,}[A-Z0-9]*(?:-\d+)+$|^[A-Z]{2,}-?\d+$|^\d{10,}$`)
+	folderCatalogPattern       = regexp.MustCompile(`(?i)(?:^| )([A-Z]{2,}[A-Z0-9]*(?:-\d+)+|[A-Z]{2,}-?\d+|[A-Z]-\d{2,}|\d{3,}(?: \d+)+|\d{10,})$`)
 	folderBitDepthPattern      = regexp.MustCompile(`(?i)^\d+bit$`)
 	folderBitDepthTokenPattern = regexp.MustCompile(`(?i)(\d+)\s*bit`)
 	folderMediaPattern         = regexp.MustCompile(`(?i)^(CD|WEB|Vinyl|SACD|Blu-ray|DVD)$`)
@@ -213,6 +213,7 @@ func applyFolderBracketField(field string, result *folderMetadata) {
 		result.MediaType = bundleMedia
 	}
 	format := folderFormat(field)
+	edition, catalog := splitFolderCatalog(field)
 	switch {
 	case field == "":
 		return
@@ -222,8 +223,9 @@ func applyFolderBracketField(field string, result *folderMetadata) {
 		result.provider = field
 	case format != "":
 		result.format = format
-	case folderCatalogPattern.MatchString(field):
-		result.Catalog = field
+	case catalog != "":
+		result.Catalog = catalog
+		appendFolderEdition(result, edition)
 	case folderBitDepthPattern.MatchString(field):
 		result.bitDepth = strings.ToLower(field)
 	default:
@@ -240,12 +242,34 @@ func applyFolderBracketField(field string, result *folderMetadata) {
 		if bundleMedia != "" {
 			return
 		}
-		if result.Edition == "" {
-			result.Edition = field
-		} else {
-			result.Edition += ", " + field
-		}
+		appendFolderEdition(result, field)
 	}
+}
+
+func appendFolderEdition(result *folderMetadata, edition string) {
+	if edition == "" {
+		return
+	}
+	if result.Edition == "" {
+		result.Edition = edition
+	} else {
+		result.Edition += ", " + edition
+	}
+}
+
+func splitFolderCatalog(field string) (edition, catalog string) {
+	match := folderCatalogPattern.FindStringSubmatchIndex(field)
+	if match == nil {
+		return "", ""
+	}
+	catalog = field[match[2]:]
+	if folderFormat(catalog) != "" {
+		return "", ""
+	}
+	if strings.Contains(catalog, " ") && len(strings.ReplaceAll(catalog, " ", "")) < 8 {
+		return "", ""
+	}
+	return field[:match[0]], catalog
 }
 
 func folderMediaFromBundle(value string) string {
@@ -327,25 +351,29 @@ func parseFolderExtraFields(extra string, result *folderMetadata) {
 	}
 	catalogIndex := -1
 	unknown := make([]int, 0)
+	edition := make([]string, len(fields))
 	for index, field := range fields {
 		format := folderFormat(field)
 		switch {
+		case folderMediaPattern.MatchString(field):
+			result.MediaType = field
 		case format != "":
 			result.format = format
 		case folderBitDepthPattern.MatchString(field):
 			result.bitDepth = strings.ToLower(field)
-		case folderCatalogPattern.MatchString(field):
-			result.Catalog = field
-			catalogIndex = index
-		case folderMediaPattern.MatchString(field):
-			result.MediaType = field
 		case isFolderProvider(field):
 			result.provider = field
 		default:
-			unknown = append(unknown, index)
+			version, catalog := splitFolderCatalog(field)
+			if catalog == "" {
+				unknown = append(unknown, index)
+				continue
+			}
+			result.Catalog = catalog
+			catalogIndex = index
+			edition[index] = version
 		}
 	}
-	edition := make([]string, 0)
 	for _, index := range unknown {
 		switch {
 		case catalogIndex > 0 && index == catalogIndex-1:
@@ -353,12 +381,15 @@ func parseFolderExtraFields(extra string, result *folderMetadata) {
 		case len(unknown) == 1 && result.Catalog != "":
 			result.Label = fields[index]
 		default:
-			edition = append(edition, fields[index])
+			edition[index] = fields[index]
 		}
 	}
-	if result.Label == "" && len(edition) > 1 {
-		result.Label = edition[len(edition)-1]
-		edition = edition[:len(edition)-1]
+	if result.Label == "" && len(unknown) > 1 {
+		last := unknown[len(unknown)-1]
+		result.Label = edition[last]
+		edition[last] = ""
 	}
-	result.Edition = strings.Join(edition, ", ")
+	for _, field := range edition {
+		appendFolderEdition(result, field)
+	}
 }

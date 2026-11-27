@@ -132,6 +132,22 @@ func TestOrganizeAlbumArtistUsesUnanimousTrackTagWhenFolderMatches(t *testing.T)
 			want: jointName, source: "artist_distribution", wantNames: []string{jointName},
 		},
 		{
+			name: "目录姓在前且全部曲目一致", folder: "Bush, Kate", trackTags: [2]string{"Kate Bush", "Kate Bush"},
+			want: "Kate Bush", source: "artist_distribution", wantNames: []string{"Kate Bush"},
+		},
+		{
+			name: "目录姓在前但曲目艺人不同", folder: "Bush, Kate", trackTags: [2]string{"Kate Bush", "Kate Brooks"},
+			want: "Bush, Kate", source: "folder", wantNames: []string{"Bush, Kate"},
+		},
+		{
+			name: "目录姓在前但标签是另一位艺人", folder: "Bush, Kate", trackTags: [2]string{"Kate Brooks", "Kate Brooks"},
+			want: "Bush, Kate", source: "folder", wantNames: []string{"Bush, Kate"},
+		},
+		{
+			name: "目录艺人有三段逗号分隔", folder: "Bush, Kate, Jr.", trackTags: [2]string{"Kate Bush Jr.", "Kate Bush Jr."},
+			want: "Bush, Kate, Jr.", source: "folder", wantNames: []string{"Bush, Kate, Jr."},
+		},
+		{
 			name: "全角连接符和大小写规范化", folder: "artist a ＆ ARTIST B", trackTags: [2]string{splitTag, splitTag},
 			want: splitTag, source: "artist_distribution", wantNames: []string{"Artist A", "Artist B"},
 		},
@@ -194,6 +210,9 @@ func TestOrganizeAlbumArtistUsesUnanimousTrackTagWhenFolderMatches(t *testing.T)
 				got := candidate.Decisions[index]
 				if got.Value != tc.want || got.Source != tc.source || got.Confidence != "high" || got.Action != "auto_apply" || got.Reason != "" {
 					t.Errorf("%s 决定 = %+v，期望值 %q、来源 %q、high、auto_apply、无原因", field, got, tc.want, tc.source)
+				}
+				if tc.source == "artist_distribution" && got.RuleID != "artist_distribution_v3" {
+					t.Errorf("%s 规则 = %q，期望 artist_distribution_v3", field, got.RuleID)
 				}
 			}
 			if names := metadata.CanonicalArtistNames(candidate.AlbumArtist); !slices.Equal(names, tc.wantNames) {

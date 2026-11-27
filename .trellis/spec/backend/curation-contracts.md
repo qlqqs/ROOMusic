@@ -121,6 +121,8 @@
 
 `release_auto_values` 以 `(release_id, field)` 保存自动值，字段为 `title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition` 和 `barcode`，包含 `mode`、`text_value`、`year_value`、`list_value`、`operation_id`、`writer_level` 和可空 `scan_basis`。`mode` 为 `set` 或 `null`，标题和专辑艺人不能为 `null`，年份范围 1–9999，流派列表 1–20 项，其余文本非空且最多 4096 字节。`release_effective` 按人工修正、自动值、扫描值取第一个存在的值，明确设空不会继续向下取。`releases.auto_revision` 每次自动写入和撤销加一，扫描不写入。自动层和人工修正分别使用自己的操作记录和版本号。
 
+匹配成功时，扫描年份缺失或其字段决定为 `low/uncertain_apply`，且没有人工修正、已有自动值或同值抑制时，匹配可将外部年份写入自动层。
+
 `curation.Writer.Apply` 是进程内写入口。`Source.Kind` 为 `source` 或 `model`，`Provider` 符合 `^[a-z0-9._:-]{1,64}$`，`Basis` 最多 500 字节。请求含 `ReleaseID`、至少一个字段意图、可选 `BatchID`、幂等 `Key`、`RequestID` 和 `ConfirmedBy`。事务先锁幂等键、目录和发行，再核对总开关、开启者和批次，逐字段处理抑制和值相同情况，写自动层并刷新艺人投影、搜索值和操作记录。相同键和内容重放原结果。本地辅助写入或带 `ExpectedRevision` 的写入遇到人工修正返回 `409 manual_override`。
 
 自动写入不改文件，不写人工修正和 `edit_revision`。已存在人工修正时仍可写入自动层，清除人工修正后显示自动值。自动操作类型为 `release_auto_correction`，来源记录为 `origin={source:"curation",provider_kind,provider,basis}`。

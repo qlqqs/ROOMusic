@@ -131,6 +131,44 @@ func TestBuildCueVirtualObservationClonesMutableProvenancePerTrack(t *testing.T)
 	}
 }
 
+func TestBuildCueVirtualObservationClassifiesCatalog(t *testing.T) {
+	for _, tc := range []struct {
+		name, catalog       string
+		wantBarcode, wantID string
+	}{
+		{"有效 EAN-13", "0123456789012", "0123456789012", ""},
+		{"有效 UPC-A", "036000291452", "036000291452", ""},
+		{"EAN-13 校验位不符", "0123456789013", "", "0123456789013"},
+		{"UPC-A 校验位不符", "036000291453", "", "036000291453"},
+		{"位数不足", "01234567890", "", "01234567890"},
+		{"非纯数字", "01234567890X2", "", "01234567890X2"},
+		{"真实编号", "H-011", "", "H-011"},
+		{"全零 EAN-13", "0000000000000", "", ""},
+		{"全零 UPC-A", "000000000000", "", ""},
+		{"短全零", "00", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := parser.CueDocument{Catalog: tc.catalog}
+			got := buildCueVirtualObservation(parser.AudioObservation{}, doc, parser.CueTrack{Number: 1}, "Album/album.cue")
+			if got.Barcode != tc.wantBarcode || got.CatalogNumber != tc.wantID {
+				t.Errorf("条码、编号 = %q、%q，期望 %q、%q", got.Barcode, got.CatalogNumber, tc.wantBarcode, tc.wantID)
+			}
+			if (got.FieldSources["barcode"] == "cue_sheet") != (tc.wantBarcode != "") ||
+				(got.FieldSources["catalog_number"] == "cue_sheet") != (tc.wantID != "") {
+				t.Errorf("CATALOG 字段来源错误：%+v", got.FieldSources)
+			}
+		})
+	}
+	t.Run("全零保留父文件标签", func(t *testing.T) {
+		parent := parser.AudioObservation{Barcode: "036000291452", Catalog: "H-011", SourceKind: "flac_vorbis_comment"}
+		got := buildCueVirtualObservation(parent, parser.CueDocument{Catalog: "0000000000000"}, parser.CueTrack{Number: 1}, "Album/album.cue")
+		if got.Barcode != parent.Barcode || got.CatalogNumber != parent.Catalog ||
+			got.FieldSources["barcode"] == "cue_sheet" || got.FieldSources["catalog_number"] == "cue_sheet" {
+			t.Errorf("全零 CATALOG 覆盖了父文件字段：%q、%q，来源 %+v", got.Barcode, got.CatalogNumber, got.FieldSources)
+		}
+	})
+}
+
 func TestBuildCueVirtualObservationDistinguishesSheetAndTrackPerformer(t *testing.T) {
 	parent := parser.AudioObservation{Artist: "未知艺术家", InferredFields: map[string]bool{"artist": true}}
 	document := parser.CueDocument{Artist: "Sheet Artist"}

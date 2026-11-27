@@ -3,6 +3,7 @@ package ingest
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -512,7 +513,7 @@ func chooseReleaseArtist(observations []SourceObservation) FieldDecision {
 }
 
 // appendFolderDecisionObservation 在候选边界已经确定后补充目录名证据，避免目录名
-// 改变来源身份或把本应分开的候选重新归组。每个字段只有在标签/CUE 没有权威值时才补充。
+// 改变来源身份或把本应分开的候选重新归组。年份始终保留作比较，其余字段只补缺失值。
 func appendFolderDecisionObservation(observations []SourceObservation, scope string) []SourceObservation {
 	scope = NormalizedPath(scope)
 	if scope == "" {
@@ -545,7 +546,7 @@ func appendFolderDecisionObservation(observations []SourceObservation, scope str
 	setText("catalog_number", parsed.Catalog, &folder.CatalogNumber)
 	setText("edition", parsed.Edition, &folder.Edition)
 	setText("label", parsed.Label, &folder.Label)
-	if parsed.Year > 0 && !hasAuthoritativeObservationValue(observations, "year") {
+	if parsed.Year > 0 {
 		folder.Year = parsed.Year
 		folder.FieldSources["year"] = "folder"
 	}
@@ -554,6 +555,30 @@ func appendFolderDecisionObservation(observations []SourceObservation, scope str
 	}
 	result := append([]SourceObservation(nil), observations...)
 	return append(result, folder)
+}
+
+func chooseYear(observations []SourceObservation) FieldDecision {
+	getYear := func(o SourceObservation) string { return fieldValue(o, "year") }
+	last := len(observations) - 1
+	if last < 0 || observations[last].SourceKind != "folder" || observations[last].Year == 0 {
+		return chooseValue(observations, "year", getYear)
+	}
+	tracks := observations[:last]
+	if !hasAuthoritativeObservationValue(tracks, "year") {
+		return chooseValue(observations, "year", getYear)
+	}
+	decision := chooseValue(tracks, "year", getYear)
+	folderYear := getYear(observations[last])
+	if !slices.Contains(decision.Candidates, folderYear) {
+		if len(decision.Candidates) == maxDecisionCandidates {
+			decision.Candidates = decision.Candidates[:maxDecisionCandidates-1]
+		}
+		decision.Candidates = append(decision.Candidates, folderYear)
+	}
+	if decision.Value != "" && decision.Value != folderYear {
+		decision.Confidence, decision.Action, decision.Reason = "low", "uncertain_apply", "inconsistent_candidates"
+	}
+	return decision
 }
 
 func hasAuthoritativeObservationValue(observations []SourceObservation, field string) bool {
@@ -887,7 +912,7 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 		tracks := resolveCuePhysicalCoexistence(obs)
 		applyVinylPositions(tracks)
 		applyCompilation(tracks, &artistDecision, &albumArtistDecision)
-		yearDecision := chooseValue(decisionObservations, "year", func(o SourceObservation) string { return fieldValue(o, "year") })
+		yearDecision := chooseYear(decisionObservations)
 		sourceDecision := chooseValue(decisionObservations, "source_type", func(o SourceObservation) string { return o.SourceType })
 		mediaDecision := chooseValue(decisionObservations, "media_type", func(o SourceObservation) string { return o.MediaType })
 		genreDecision := chooseGenres(decisionObservations)
@@ -1209,6 +1234,7 @@ func mergeSingleCueEvidence(physical SourceObservation, cues []SourceObservation
 		}
 	}
 	mergeText("catalog_number", &physical.CatalogNumber, cue.CatalogNumber)
+	mergeText("barcode", &physical.Barcode, cue.Barcode)
 	if artistAdopted || albumArtistAdopted {
 		adoptedSources := map[string]string{}
 		if artistAdopted {

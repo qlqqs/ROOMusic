@@ -106,6 +106,7 @@ type CurationEvidence struct {
 	Authenticity                                      map[string]metadata.Authenticity `json:"-"`
 	EffectiveTitleAuth, EffectiveArtistAuth           metadata.Authenticity            `json:"-"`
 	EffectiveYear                                     int                              `json:"-"`
+	YearUncertain                                     bool                             `json:"-"`
 	BarcodeAuthenticity                               []metadata.Authenticity          `json:"-"`
 	FieldSources                                      map[string]string                `json:"-"`
 	RawCatalogNumber                                  string                           `json:"-"`
@@ -195,7 +196,9 @@ const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest
  COALESCE((SELECT COALESCE(NULLIF(o.origin->>'source',''),'rest') FROM operations o
     WHERE o.operation_type='release_group_change' AND o.target_type='release' AND o.target_id=releases.id
       AND NOT EXISTS(SELECT 1 FROM operations undo WHERE undo.reverts_operation_id=o.id)
-    ORDER BY o.result_revision DESC LIMIT 1),'')
+    ORDER BY o.result_revision DESC LIMIT 1),''),
+ EXISTS(SELECT 1 FROM release_field_decisions
+     WHERE release_id=releases.id AND field_key='year' AND confidence='low' AND action='uncertain_apply')
  FROM releases
  LEFT JOIN LATERAL (
     SELECT jsonb_object_agg(field,COALESCE(to_jsonb(text_value),to_jsonb(year_value),to_jsonb(list_value))) AS values,
@@ -227,7 +230,7 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 		var artworkKey sql.NullString
 		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.MediaType, &values, &corrected,
 			&automatic, &stale, &e.LocalTitle, &e.LocalArtist, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
-			&e.GroupExternalID, &e.GroupChangeSource); err != nil {
+			&e.GroupExternalID, &e.GroupChangeSource, &e.YearUncertain); err != nil {
 			return nil, err
 		}
 		var fields struct {
