@@ -1,0 +1,11 @@
+{"file": ".trellis/tasks/11-27-model-authority/research/step0-classification-2026-11-27.md", "reason": "第 0 步真机归类：错连案例与仍没成的 22 张"}
+{"file": ".trellis/tasks/11-27-model-authority/research/independent-review-2026-11-27.md", "reason": "审查第 1–7、19、27 条是第 1 步规则的出处"}
+{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "识别步骤、结论与状态、规则版本、名字差异（R1 主体）"}
+{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "请求计数、重试与限速（线索次数 15、重试不计）"}
+{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "自动层写入、撤销与不再提出（版本字段分两步、放宽记录撤销）"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移与查询约定"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "代码质量与测试约定"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "错误分类"}
+{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "日志约定"}
+{"file": "docs/architecture/adr/0009-curation-chain-review.md", "reason": "整理链现行原则（第 5 步改写的对象）"}
