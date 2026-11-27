@@ -121,24 +121,23 @@ const sameModelInputsSQL = `(COALESCE(p.identity_digest,p.input_digest)=COALESCE
 
 const keepModelRouteSQL = `(` + sameModelInputsSQL + ` OR p.source_retry_count>0)`
 
-// 各类待定项共用匹配规则升级的重试机会。旧的本地辅助和核对项从发行工作状态取得上次版本。
+// 升级时结清旧识别项；本地辅助和收尾核对仍按规则版本重开空答项。
 func ReopenNoResultItems(ctx context.Context, tx *sql.Tx, releases []string, matchVersion int16) error {
-	_, err := tx.ExecContext(ctx, `WITH reopened AS (
+	_, err := tx.ExecContext(ctx, `WITH closed AS (
+ UPDATE curation_pending_items SET status='resolved',resolution='superseded',resolved_at=now(),updated_at=now(),next_attempt_at=NULL
+ WHERE target_id=ANY($1::uuid[]) AND kind IN ('release_match','recording_match') AND status<>'resolved'
+ RETURNING id),
+ reopened AS (
  UPDATE curation_pending_items p SET
  status=CASE WHEN p.route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
  empty_count=0,attempts=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
- conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now(),match_rule_version=$2,
- rule_version=CASE WHEN p.kind IN ('release_match','recording_match') THEN $2 ELSE p.rule_version END
+ conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now(),match_rule_version=$2
  FROM curation_work_states w WHERE w.subject='release' AND p.target_id=w.target_id
  AND p.target_id=ANY($1::uuid[]) AND p.status='shelved' AND p.model_stop_code='no_result'
- AND (COALESCE(p.match_rule_version,w.match_rule_version,w.rule_version)<>$2 OR
- (p.kind IN ('release_match','recording_match') AND p.rule_version<>$2))
- RETURNING p.id,p.target_id,p.kind),
- rechecks AS (UPDATE curation_work_states SET requery_match_version=$2,needs_work=true,next_attempt_at=now(),result=result-'judge'
- WHERE subject='release' AND status IN ('unmatched','conflict') AND target_id IN
- (SELECT target_id FROM reopened WHERE kind IN ('release_match','recording_match')))
+ AND p.kind NOT IN ('release_match','recording_match') AND COALESCE(p.match_rule_version,w.match_rule_version,w.rule_version)<>$2
+ RETURNING p.id)
  UPDATE curation_model_state SET pause_kind=NULL,reason_code=NULL,reason_detail=NULL,retry_at=NULL,streak_items='{}',streak_key=''
- WHERE pause_kind='empty_replies' AND EXISTS(SELECT FROM reopened WHERE id=ANY(streak_items))`, releases, matchVersion)
+ WHERE pause_kind='empty_replies' AND (EXISTS(SELECT FROM reopened WHERE id=ANY(streak_items)) OR EXISTS(SELECT FROM closed WHERE id=ANY(streak_items)))`, releases, matchVersion)
 	return err
 }
 

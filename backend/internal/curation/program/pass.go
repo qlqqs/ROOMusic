@@ -196,7 +196,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		inputs = releaseDigests{digest, IdentityDigest(input), GapDigest(input), input.FileDigest}
 		// 旧基线与现有对应的维护一起提交，外部暂时失败时保留原状态。
 		creditUpgrade := state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && w.hasCachedCreditInput(input)
-		if !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && (matchMethod(state) == "model" || input.ReleaseGroupMatchID != "" || state.NextAttemptAt != nil)) && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
+		if state.RequeryMatchVersion == 0 && !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && (matchMethod(state) == "model" || input.ReleaseGroupMatchID != "" || state.NextAttemptAt != nil)) && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
 			tracks, artists, merges := matchBackfills(state, input)
 			if tracks || artists || merges {
 				return w.backfillMatch(ctx, e, state, states, tracks, artists, merges)
@@ -585,7 +585,7 @@ func afterMatch(before, after catalog.CurationEvidence, out outcome) catalog.Cur
 }
 
 func (out outcome) resultConflicts() []string {
-	// 名字查找未通过时，详情及其核对原因留在模型待定项，来源结论记普通未匹配。
+	// 名字查找未产生明确冲突时，来源结论记普通未匹配。
 	if out.status == "unmatched" && out.matchReason == "" {
 		return []string{}
 	}
