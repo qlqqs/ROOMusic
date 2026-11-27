@@ -495,7 +495,7 @@ func (r *Requester) decodeResponse(ctx context.Context, spec requestSpec, res re
 
 type requestPermitKey struct{}
 
-// WithRequestPermit 在发出新请求或跟随重定向之前消耗本项的许可，缓存命中不消耗许可。
+// WithRequestPermit 只在缓存未命中的首发前消耗本项许可。
 func WithRequestPermit(ctx context.Context, permit func(context.Context) error) context.Context {
 	return context.WithValue(ctx, requestPermitKey{}, permit)
 }
@@ -531,9 +531,6 @@ func (r *Requester) fetchAttempt(ctx context.Context, c caller, request *http.Re
 			}
 		}
 		permitErr = c.check(next.Context())
-		if permitErr == nil {
-			permitErr = checkRequestPermit(next.Context())
-		}
 		return permitErr
 	}
 	defer client.CloseIdleConnections()
@@ -558,8 +555,10 @@ func (r *Requester) fetchAttempt(ctx context.Context, c caller, request *http.Re
 		}
 	}
 	started := time.Now()
-	if err := checkRequestPermit(ctx); err != nil {
-		return response{}, err
+	if attempt == 1 {
+		if err := checkRequestPermit(ctx); err != nil {
+			return response{}, err
+		}
 	}
 	start()
 	res := fetch(&client, req, spec.limit, spec.binaryCache)

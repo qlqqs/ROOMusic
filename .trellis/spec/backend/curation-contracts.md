@@ -52,9 +52,13 @@
 
 ### 2.3 结构判定和发行组
 
-名字查询要求每张碟曲数相同，逐首时长差不超过 5 秒与外部时长 2% 中的较大值，至少一半曲目可比较。四首及以下还要求专辑名和艺人一致。编号查询要求曲数相同并有一项独立佐证。佐证按方法分别判定：`tag_id` 用曲数或时长且可按位置取子集，`barcode` 用曲数并加时长、标题或艺人之一，`catalog_number` 用曲数并加厂牌或时长，`disc_id` 用曲数并加标题或艺人，`isrc` 用曲数并加一致 ISRC，`acoustid` 用曲数及时长并加一致录音。只有条码不同的地区版可以认到版本级。无论曲数多少，发行艺人须按名字查询的规范化规则一致。艺人不一致时保留 `barcode_mismatch` 并记录 `artist_mismatch`。逐碟曲数和每首位置须一致，至少半数时长可比且全部在容差内，有本地 ISRC 的曲目须在对应录音中核实，可比的真实曲名须相符。自动识别与人工、管家点名共用此核对，本地条码保留，其他字段照常补空。目录号、发行编号、碟数、曲序、格式或艺人标签的反证仍记冲突。冲突代码还包括方法对应的 `*_tag_mismatch`、`duration_mismatch`、`position_conflict`、`mixed_release_tags`。
+所有候选先过结构核对，再叠加各方法的条件。已有冲突对应、撤销标记、伪发行、重复位置、方法要求的结构不合、文件编号或声纹反证阻止匹配。时长严格线为 `max(5 秒, 2%)`，硬线为 `max(10 秒, min(5%, 30 秒))`，百分比以外部时长为基数。名字、声纹、模型查证在本地单碟对外部多碟时可按碟序串接，曲号明确、总曲数相等且每首都在严格线内时接受 `flattened_discs`。五首以上非古典、非单曲发行只有一首超硬线且其余全在严格线内时可接受 `duration_outlier`。两线间的时长差记 `duration_soft`。专辑含推断曲号且有曲目缺时长或超严格线时产生硬冲突 `inferred_positions`。散曲对录音直接比较标题、艺人和时长。
 
-同一发行组中专辑名、艺人和曲数一致的多个版本直接认到发行组。只有多于 4 首、非古典、非合辑、仅一个已知发行组且没有曲目级编号时，才可直接认发行组。部分覆盖时，专辑名和艺人须按合并键相同，本地曲目须按曲名和时长一一配对，已有标识也须相容。通常子集至少四首且覆盖外部曲目的一半；AcoustID 提供命中录音时，子集可少至一首，每首有声纹命中的曲目须配到其命中的录音。只有一个可证实的发行组时记 `partial_subset`，只建立组级对应。外部曲目为本地完整前缀时按原规则记 `partial_superset`。合辑、古典和四首及以下短专辑逐版本核对。认到发行组时，本地推断曲名只从最早版本补齐。两张本地专辑认到同一版本时，没有重复曲目且合起来正好覆盖各碟才合并，有重复曲目则放入同一版本组，其余交模型或保持原样。
+接受软差异需要结构吻合，且专辑名、专辑艺人或过半真实曲名按位置吻合。标题、名字和曲名比对忽略紧邻汉字或假名的空格，保留西文词间空格。主要文字按拉丁、汉字、含假名日文、谚文、西里尔等区分。标题与艺人同时有差异时，`title_artist_mismatch` 要求两个字段各自跨文字或放宽后同名。跨文字且无文字吻合时，须多于四首并有全部时长。少于半数曲目有可比时长时，只能由真实条码或目录号、一致的 ISRC 或声纹、文件里的发行组编号，或八成真实曲名加上本地真实标题或艺人佐证。模型线索和推断文字不能充当独立佐证。四首及以下、外部组主类型 Single 或古典要求全部时长在严格线内；只有标题或艺人其中一项属于放宽后同名或跨文字译名时才接受该项差异。同文字的两个不同标题仍算反证。
+
+名字查询按碟序和曲序比对，模型方法另核对明确的曲目位置。标签发行编号可用明确的碟号和曲号核实子集，按原编号对应到版本。完整的本地单碟对外部多碟时，编号类方法按顺序配对。条码要求曲数及标题、艺人、时长之一，目录号要求曲数及厂牌或时长，碟号要求曲数及标题或艺人，ISRC 和声纹分别要求逐位置核实相应编号。接受条码、目录号或介质差异时只认到组，最多补专辑名、公共艺人署名和首发年份。严格地区版仅条码不同、按位置配对、ISRC 核实且真实曲名全部吻合时可认到版本。多于四首、非古典、非合辑且摘要结构齐全、无反证时，同组多版可直接认组。有曲目编号或摘要差异时进入详情核对，多个候选均通过时，有唯一的本地条码、目录号或版本线索才选版。普通同组多版可由最早版本补推断曲名。
+
+按曲名与时长核实部分覆盖时可使用曲号靠推断的曲目。部分覆盖要求配到同一版本的不同曲目，逐首曲名及严格时长相符，已有标识无反证。原子集规则为至少四首且覆盖一半，或有 AcoustID 命中。非古典发行的专辑名和艺人放宽后同名时，子集可从一首起。所有符合条件的候选须属于同一组，记 `partial_subset`，只建组级对应；完整前缀仍可记 `partial_superset`。两张本地专辑认到同一版本时，没有重复曲目且合起来正好覆盖各碟才合并，有重复曲目则放入同一版本组，其余交模型或保持原样。
 
 ### 2.4 结论、状态与重查
 
@@ -68,13 +72,13 @@
 | `try_later` | 来源暂停或等待重试 | 来源恢复 |
 | `query_error` | 该发行连续三次发生专属查询错误 | 本地变化或规则升级 |
 
-历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存。原因是 `candidates_revoked` 的 `unmatched` 和原因是 `ambiguous_editions` 的 `conflict` 均按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销。规则升级默认只重查未匹配、冲突和查询出错项，已匹配项只在对应规则版本要求时重查。
+历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存。原因是 `candidates_revoked` 的 `unmatched` 和原因是 `ambiguous_editions` 的 `conflict` 均按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销。规则升级默认只重查未匹配、冲突和查询出错项，匹配规则 109 额外复核旧的 `method=model` 对应。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
 
 ### 2.5 识别结论的存储
 
 `curation_work_states` 以 `(subject,target_id)` 为主键。`subject` 可为 `release`、`artwork`、`lyrics`、`artist_media` 或 `fingerprint`，并保存 `needs_work`、`manual_requested_at`、`queue_release_id`、`queue_class`、`queue_has_id`、`queue_gap`、`queue_artist_unlinked`、`queue_added_at`、`queue_identity`、`patrol_revision`、`local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `requery_match_version`。发行结果原因还包括 `request_limit`、`ambiguous_editions`。其中 `artwork` 目标为发行，`lyrics` 目标为曲目。表保存 `rule_version`、`input_digest`、`file_digest`、`status`、`attempts`、`generation`、`retry_count`、`next_attempt_at`、`result`、`queue_release_id` 和 `updated_at`。发行状态约束包含 `pending`、`matched`、`uncertain`、`no_match`、`try_later`、`done`、`unlisted`、`no_usable_candidates`、`unmatched`、`conflict` 和 `query_error`。`file_digest` 由 SQL 函数 `curation_release_file_digest()` 计算，包含成员根、相对路径、字节数、微秒修改时间和 `releases.curation_member_signature`，使用 CUE 的上级路径。视图 `curation_eligible_releases` 只包含有 present 音频且不含播客或有声书标记的发行。
 
-`curation_release_match_results` 每个发行和来源一行，保存 `release_id`、`source`、`status`（`matched`、`unmatched`、`conflict`）、`checked_at`、`reason`、`conflicts`、`snapshot_id`、`candidates` 和 `selection`。`selection` 只在状态为 `matched` 且对应仍属于这次选择时返回。`release_match_credit_parts` 保存 `release_id`、可空 `track_id`、`role`（`release_artist`、`album_artist`、`track_artist`）、`position`、`local_text`、`name`、`artist_mbid`、可空 `artist_link_id`、`basis_link_id` 和 `operation_id`。角色为 `track_artist` 时必须有曲目标识，位置从 1 开始，组合键保证每一段唯一。删除最后一条拆名段时，仅删除由 `split_credit` 方法建立且不再被其他段引用的艺人对应。
+`curation_release_match_results` 每个发行和来源一行，保存 `release_id`、`source`、`status`（`matched`、`unmatched`、`conflict`）、`checked_at`、`reason`、`conflicts`、`snapshot_id`、`candidates`、`selection`、`accepted_differences`（软差异码数组）和 `found_via_hint`（是否按模型线索找到）。`selection` 只在状态为 `matched` 且对应仍属于这次选择时返回。`release_match_credit_parts` 保存 `release_id`、可空 `track_id`、`role`（`release_artist`、`album_artist`、`track_artist`）、`position`、`local_text`、`name`、`artist_mbid`、可空 `artist_link_id`、`basis_link_id` 和 `operation_id`。角色为 `track_artist` 时必须有曲目标识，位置从 1 开始，组合键保证每一段唯一。删除最后一条拆名段时，仅删除由 `split_credit` 方法建立且不再被其他段引用的艺人对应。
 
 `curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
 
@@ -84,7 +88,7 @@
 
 `GET /api/v1/admin/curation/conflicts?page=&page_size=` 只返回可见且仍有整理资格的 `conflict` 结果。响应为 `{items,pagination}`，项包含发行标识、标题、来源、状态、查询时间、原因、冲突代码、候选、`snapshot_id` 和 `selection`，选择字段在列表中置空。
 
-`GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id` 和 `selection`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
+`GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences` 和 `found_via_hint`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
 候选字段包含 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
 
@@ -294,9 +298,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 ### 5.2 识别判断
 
-识别判断只在程序完成 MusicBrainz 查询后对 `unmatched` 或 `conflict` 项建立 `release_match` 或 `recording_match` 待定项。一次模型调用通过文本 JSON 给出候选线索，程序再查询和结构核对。版本线索 `version.year` 接受四位数字（如 `2018`）或原有字符串（如 `"2018"`），统一按字符串保存和核对。线索可为候选标题、艺人、条码、目录号、版本词和媒体类型，不能提交发行编号、录音编号或 ISRC。每项最多 6 次实际 HTTP 查询，游标和预算保存在 `curation_work_states.result.judge`，缓存命中不扣次数。候选列表按外部 ID 排序，单步最多保存 100 条，截断或候选过多直接交人工。已存在硬冲突时停在当前步骤，不继续更弱线索。
-
-短专辑最多四首时，名字线索命中唯一外部候选后可由独立本地证据补足标题差异。模型提供的标题、艺人和编号必须分别命中外部版本、本地艺人、所有碟曲目位置、真实曲名和可比时长，并通过原有硬反证检查。无效响应连续三次后将该项记为 `query_error` 并保留原因。成功候选由程序保存 `snapshot_id`、`candidates` 和 `curation_release_match_results`，模型不会保存 `selection` 或直接建立对应；选择由管理员接口完成。
+识别判断只在程序完成 MusicBrainz 查询后对 `unmatched` 或 `conflict` 项建立 `release_match` 或 `recording_match` 待定项。一次模型调用通过文本 JSON 给出候选线索，程序再查询和结构核对。版本线索 `version.year` 接受四位数字（如 `2018`）或原有字符串（如 `"2018"`），统一按字符串保存和核对。每个答案最多 5 组线索、3 个编号。线索可含标题、艺人、条码、目录号、版本词、媒体类型及 MusicBrainz 发行或发行组 UUID。编号格式在本地校验，查询所得候选按名字查询规则核对。每项最多 15 次实际首发请求，游标和次数保存在 `curation_work_states.result.judge`。缓存、429/503 短重试和跳转不扣次数，预算用尽记 `request_limit`。候选列表截断只跳过本组。短专辑逐轨吻合时仍须核对本地专辑名，外部录音相同不能覆盖同文字的异名反证。无效响应连续三次后将该项记为 `query_error` 并保留原因。成功候选由程序保存 `snapshot_id`、`candidates` 和 `curation_release_match_results`，模型不会保存 `selection` 或直接建立对应；选择由管理员接口完成。
 
 ### 5.3 名字差异与艺人身份
 
@@ -434,5 +436,5 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | 艺人署名拆分、MusicBrainz 对应、同 MBID 自动合并和已匹配发行回填 | `TestPostgreSQLCurationArtistLinks`、`TestPostgreSQLCurationAutoMergeSameMusicBrainzArtist`、`TestPostgreSQLCurationArtistLinksBackfill` |
 | AcoustID 请求、缓存有效性、密钥状态、源闸门、指纹工具不可用和升级重开 | `TestLookupFingerprintRequestMappingAndCache`、`TestLookupFingerprintErrors`、`TestPostgreSQLB3AcoustIDKeyAPI`、`TestPostgreSQLB3FingerprintToolUnavailable`、`TestPostgreSQLB3LegacyWorkReopenedOnce` |
 | 本地辅助七类输入、目录级一次调用、文字编码拆名归组写入与撤销、目录内多张后续识别 | `TestPostgreSQLLocalAssistSevenReasons`、`TestPostgreSQLLocalAssistGroupingRevert`、`TestPostgreSQLLocalAssistBeforeMatch`、`TestPostgreSQLCurationModelRulesDirectoryAndPriority` |
-| 模型五类错误、空答、分批、共享日账、六次识别预算、名字否定对和艺人联网额度 | `TestPostgreSQLCurationModelDailyLimit`、`TestPostgreSQLCurationModelRulesBatch400`、`TestPostgreSQLJudgeHTTPBudget`、`TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection`、`TestPostgreSQLArtistWebSearchOrderedQueue` |
+| 模型五类错误、空答、分批、共享日账、识别查证预算、名字否定对和艺人联网额度 | `TestPostgreSQLCurationModelDailyLimit`、`TestPostgreSQLCurationModelRulesBatch400`、`TestPostgreSQLJudgeHTTPBudget`、`TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection`、`TestPostgreSQLArtistWebSearchOrderedQueue` |
 | 总开关、开启者、暂停、扫描、源开关、进度、接口样本、分页、回退迁移和过滤执行计划 | `TestPostgreSQLCurationEnabler`、`TestPostgreSQLCurationSourcesGate`、`TestPostgreSQLCurationCProgress`、`TestPostgreSQLAPIResponseSamples`、`TestPostgreSQLMigrationRollbackRoundTrip`、`TestPostgreSQLCurationFilterPlans` |

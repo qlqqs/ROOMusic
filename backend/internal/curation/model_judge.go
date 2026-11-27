@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
+	"unicode"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 type JudgeName struct {
@@ -61,6 +64,45 @@ type JudgeAnswer struct {
 	Reason     string       `json:"reason,omitempty"`
 }
 
+// ValidHints 同时校验初次提交和已保存的答案，非法编号不进入出站队列。
+func (a JudgeAnswer) ValidHints() bool {
+	if len(a.Groups) > 5 || a.SelectedID != "" && !uuid.Valid(a.SelectedID) {
+		return false
+	}
+	ids := 0
+	if a.SelectedID != "" {
+		ids++
+	}
+	for _, g := range a.Groups {
+		if g.ArtistID != "" {
+			if !uuid.Valid(g.ArtistID) {
+				return false
+			}
+			ids++
+		}
+		if g.Identifier.Kind != "" || g.Identifier.Value != "" {
+			if !g.ValidIdentifier() {
+				return false
+			}
+			ids++
+		}
+	}
+	return ids <= 3
+}
+
+func (g JudgeGroup) ValidIdentifier() bool {
+	v := g.Identifier.Value
+	switch g.Identifier.Kind {
+	case "release", "release_group":
+		return uuid.Valid(v) && v != "00000000-0000-0000-0000-000000000000"
+	case "barcode":
+		return (len(v) == 8 || len(v) == 12 || len(v) == 13 || len(v) == 14) && strings.Trim(v, "0123456789") == ""
+	case "catalog_number":
+		return strings.TrimSpace(v) != "" && len(v) <= 200 && strings.IndexFunc(v, unicode.IsControl) < 0
+	}
+	return false
+}
+
 type JudgeCursor struct {
 	ItemID       string `json:"item_id"`
 	Files        string `json:"files"`
@@ -75,6 +117,9 @@ type JudgeCursor struct {
 
 // 持久化模型答案和程序断点，在同一事务释放模型领取。
 func (w *Writer) SubmitJudge(ctx context.Context, p PendingItem, answer JudgeAnswer) error {
+	if !answer.ValidHints() {
+		return operations.Invalid("invalid_input", "识别线索超过上限或编号无效")
+	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

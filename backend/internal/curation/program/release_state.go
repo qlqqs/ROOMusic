@@ -61,7 +61,7 @@ func (w *Worker) prepareRelease(ctx context.Context, e catalog.CurationEvidence,
 		}
 		d = releaseInputs(e)
 	}
-	if upgrade && (s.RequeryMatchVersion != 0 || recheckOnUpgrade(s.Status) || matchedUpgrade(version, s.Status, e)) {
+	if upgrade && (s.RequeryMatchVersion != 0 || recheckOnUpgrade(s.Status) || matchedUpgrade(version, s.Status, e, matchMethod(*s))) {
 		var claimed bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items
  WHERE target_id=$1 AND kind=$2 AND status IN ('in_progress','waiting_human') FOR UPDATE)`, e.ID, matchItemKind(e)).Scan(&claimed); err != nil || claimed {
@@ -143,11 +143,20 @@ func refreshMatchItem(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidenc
 }
 
 // 需要复核已匹配发行时，在这里登记版本门槛与适用级别。
-var matchedRecheckVersions = map[string]int16{}
+var matchedRecheckVersions = map[string]int16{"model": 109}
 
-func matchedUpgrade(previous int16, status string, e catalog.CurationEvidence) bool {
+func matchMethod(s curation.WorkState) string {
+	var r struct{ Method string }
+	_ = json.Unmarshal(s.Result, &r)
+	return r.Method
+}
+
+func matchedUpgrade(previous int16, status string, e catalog.CurationEvidence, method string) bool {
 	if status != "matched" {
 		return false
+	}
+	if threshold := matchedRecheckVersions[method]; previous < threshold && threshold <= MatchRuleVersion {
+		return e.ExternalID != "" || e.ReleaseGroupMatchID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != ""
 	}
 	level := "release"
 	if e.ExternalID == "" {

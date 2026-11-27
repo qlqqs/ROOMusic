@@ -21,8 +21,9 @@ type TrackPair struct {
 }
 
 type MatchResult struct {
+	AcceptedDifferences                           []string `json:"accepted_differences,omitempty"`
+	FoundViaHint                                  bool     `json:"found_via_hint,omitempty"`
 	noFingerprintQuery                            bool
-	partialStructure                              bool
 	Verification                                  *MatchVerification `json:"verification,omitempty"`
 	GroupTitle, GroupFirstReleaseDate             string
 	Level, Rule, GroupID, Route, RepresentativeID string
@@ -85,13 +86,13 @@ func credits(names []sources.Credit) string {
 	return b.String()
 }
 
-func looseKey(s string) string  { return textnorm.Loose(textnorm.Text(s)) }
+func looseKey(s string) string  { return textnorm.Loose(textnorm.MatchText(s)) }
 func sameText(a, b string) bool { key := looseKey(a); return key != "" && key == looseKey(b) }
 
 var artistJoin = regexp.MustCompile(`[&、/;×]|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+`)
 
 func artistNameKeys(name string) []string {
-	parts := artistJoin.Split(textnorm.Text(name), -1)
+	parts := artistJoin.Split(textnorm.MatchText(name), -1)
 	keys := make([]string, 0, len(parts))
 	for _, part := range parts {
 		if key := textnorm.Loose(part); key != "" {

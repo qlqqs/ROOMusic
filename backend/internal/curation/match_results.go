@@ -11,14 +11,16 @@ import (
 )
 
 type ReleaseMatchResult struct {
-	SnapshotID string          `json:"snapshot_id,omitempty"`
-	Candidates json.RawMessage `json:"candidates"`
-	Selection  *MatchSelection `json:"selection"`
-	Source     string          `json:"source"`
-	Status     string          `json:"status"`
-	CheckedAt  *time.Time      `json:"checked_at"`
-	Reason     string          `json:"reason"`
-	Conflicts  []string        `json:"conflicts"`
+	AcceptedDifferences []string        `json:"accepted_differences"`
+	FoundViaHint        bool            `json:"found_via_hint"`
+	SnapshotID          string          `json:"snapshot_id,omitempty"`
+	Candidates          json.RawMessage `json:"candidates"`
+	Selection           *MatchSelection `json:"selection"`
+	Source              string          `json:"source"`
+	Status              string          `json:"status"`
+	CheckedAt           *time.Time      `json:"checked_at"`
+	Reason              string          `json:"reason"`
+	Conflicts           []string        `json:"conflicts"`
 }
 
 // MarshalJSON 保证识别结论始终带有快照字段。没有候选快照时使用 JSON null。
@@ -27,25 +29,14 @@ func (r ReleaseMatchResult) MarshalJSON() ([]byte, error) {
 	if r.SnapshotID != "" {
 		snapshotID = &r.SnapshotID
 	}
+	type fields ReleaseMatchResult
+	if r.AcceptedDifferences == nil {
+		r.AcceptedDifferences = []string{}
+	}
 	return json.Marshal(struct {
-		SnapshotID *string         `json:"snapshot_id"`
-		Candidates json.RawMessage `json:"candidates"`
-		Selection  *MatchSelection `json:"selection"`
-		Source     string          `json:"source"`
-		Status     string          `json:"status"`
-		CheckedAt  *time.Time      `json:"checked_at"`
-		Reason     string          `json:"reason"`
-		Conflicts  []string        `json:"conflicts"`
-	}{
-		SnapshotID: snapshotID,
-		Candidates: r.Candidates,
-		Selection:  r.Selection,
-		Source:     r.Source,
-		Status:     r.Status,
-		CheckedAt:  r.CheckedAt,
-		Reason:     r.Reason,
-		Conflicts:  r.Conflicts,
-	})
+		fields
+		SnapshotID *string `json:"snapshot_id"`
+	}{fields(r), snapshotID})
 }
 
 // MatchModelConfigured 使用整理指定的模型，未单独指定时沿用开启者的管家模型。
@@ -61,10 +52,10 @@ func SaveReleaseMatchResult(ctx context.Context, q Execer, id string, r ReleaseM
 		r.Candidates = json.RawMessage("[]")
 	}
 	_, err := q.ExecContext(ctx, `INSERT INTO curation_release_match_results
- (release_id,source,status,checked_at,reason,conflicts,snapshot_id,candidates,selection) VALUES ($1,$2,$3,$4,$5,coalesce($6::text[],'{}'),nullif($7,'')::uuid,$8,NULL)
- ON CONFLICT(release_id,source) DO UPDATE SET status=excluded.status,
+ (release_id,source,status,checked_at,reason,conflicts,snapshot_id,candidates,selection,accepted_differences,found_via_hint) VALUES ($1,$2,$3,$4,$5,coalesce($6::text[],'{}'),nullif($7,'')::uuid,$8,NULL,coalesce($9::text[],'{}'),$10)
+ ON CONFLICT(release_id,source) DO UPDATE SET status=excluded.status,accepted_differences=excluded.accepted_differences,found_via_hint=excluded.found_via_hint,
  checked_at=COALESCE(excluded.checked_at,curation_release_match_results.checked_at),reason=excluded.reason,conflicts=excluded.conflicts,snapshot_id=excluded.snapshot_id,candidates=excluded.candidates,selection=CASE WHEN excluded.status='matched' AND curation_release_match_results.status='matched' THEN curation_release_match_results.selection END`,
-		id, r.Source, r.Status, r.CheckedAt, r.Reason, r.Conflicts, r.SnapshotID, r.Candidates)
+		id, r.Source, r.Status, r.CheckedAt, r.Reason, r.Conflicts, r.SnapshotID, r.Candidates, r.AcceptedDifferences, r.FoundViaHint)
 	return err
 }
 

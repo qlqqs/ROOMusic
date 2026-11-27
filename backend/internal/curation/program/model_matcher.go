@@ -282,6 +282,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 	switch kind {
 	case "recording_match":
 		r := newMatch("single", "model")
+		r.FoundViaHint = true
 		if len(e.Tracks) != 1 {
 			return r, matchConflict("track_count")
 		}
@@ -297,11 +298,13 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 			return r, matchConflict("external_id_mismatch")
 		}
 		r.Verification = verifyModelRecording(e, rec)
+		r.AcceptedDifferences = r.Verification.AcceptedDifferences
 		r.Rule, r.Level = r.Verification.Method, "recording"
 		r.Status, r.Recording, r.Pairs = "matched", &rec, []TrackPair{{e.Tracks[0].ID, rec.ID}}
 		return r, nil
 	case "release_match":
 		r := newMatch("album", "model")
+		r.FoundViaHint = true
 		finder, ok := m.sources.ReleaseFinder("musicbrainz")
 		if !ok {
 			return r, operations.Conflict("source_disabled", "发行查询未启用")
@@ -320,16 +323,18 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 			return r, matchConflict("position_conflict")
 		}
 		if !c.countEqual {
-			if rule, n := partialAlbumRule(curation.LocalSearchEvidence(e), release, MatchSnapshot{}); rule != "" {
+			local := curation.LocalSearchEvidence(e)
+			if rule, n := partialAlbumRule(local, release, MatchSnapshot{}); rule != "" {
 				paired := min(len(e.Tracks), n)
 				r.Verification = &MatchVerification{Method: "album_structure", Direct: true, LocalTracks: len(e.Tracks), ExternalTracks: n,
 					Comparable: paired, Within: paired, ComparableTrackTitles: paired, MatchedTrackTitles: paired,
 					TitleMatch: c.titleMatch, ArtistMatch: c.artistMatch}
 				r.Candidates = releaseCandidates("model", []sources.Release{release})
-				return groupMatch(r, []sources.Release{release}, rule), nil
+				r.Snapshot = MatchSnapshot{Method: "model"}
+				return partialAlbumMatch(local, r), nil
 			}
 		}
-		if len(e.DiscPositions()) != len(release.Media) {
+		if slices.Contains(c.conflicts, "media_count_mismatch") {
 			return r, matchConflict("media_count_mismatch")
 		}
 		if !c.countEqual || len(c.pairs) == 0 {
@@ -338,6 +343,17 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		r.Verification, err = m.verifyAlbum(ctx, e, release, c)
 		if err != nil {
 			return r, err
+		}
+		if !r.Verification.Direct && !r.Verification.Contradicted {
+			return r, matchConflict("insufficient_corroboration")
+		}
+		r.AcceptedDifferences = r.Verification.AcceptedDifferences
+		c.accepted = r.AcceptedDifferences
+		if r.Verification.Direct && c.groupOnly() {
+			if release.Group.ID == "" {
+				return r, matchConflict("insufficient_corroboration")
+			}
+			return groupMatch(r, []sources.Release{release}, "structure"), nil
 		}
 		r.Rule, r.Level = r.Verification.Method, "release"
 		r.Status, r.Release, r.Pairs = "matched", &release, c.pairs
@@ -503,7 +519,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 	state.MatchRuleVersion, state.RequeryMatchVersion = MatchRuleVersion, 0
 	state.Status, state.InputDigest, state.Result = "matched", digest, releaseResult(conclusion)
 	state.RetryCount, state.NextAttemptAt = 0, nil
-	if err := curation.SaveReleaseMatchResult(ctx, tx, fresh.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched"}); err != nil {
+	if err := curation.SaveReleaseMatchResult(ctx, tx, fresh.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", AcceptedDifferences: plan.match.AcceptedDifferences, FoundViaHint: plan.match.FoundViaHint}); err != nil {
 		return MatchApplied{}, err
 	}
 	if err := curation.SaveWorkState(ctx, tx, state); err != nil {
@@ -643,6 +659,8 @@ func (m *ModelMatcher) ResumeConfirmation(ctx context.Context, item curation.Pen
 	if s.Match.Release != nil {
 		write.fields = missingFields(before, *s.Match.Release)
 		write.albumCredit = &curation.ReleaseArtistCredit{ReleaseID: s.Match.Release.ID, Artists: s.Match.Release.Artists}
+	} else if s.Match.Level == "release_group" {
+		write.fields = groupFields(before, s.Match)
 	}
 	if s.Match.Method != "model" || s.Match.RepresentativeID != "" {
 		write.tracks = planTrackFields(before, s.Match)

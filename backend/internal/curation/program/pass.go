@@ -192,7 +192,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		inputs = releaseDigests{digest, IdentityDigest(input), GapDigest(input), input.FileDigest}
 		// 旧基线与现有对应的维护一起提交，外部暂时失败时保留原状态。
 		creditUpgrade := state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && w.hasCachedCreditInput(input)
-		if (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
+		if !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && matchMethod(state) == "model") && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
 			tracks, artists, merges := matchBackfills(state, input)
 			if tracks || artists || merges {
 				return w.backfillMatch(ctx, e, state, states, tracks, artists, merges)
@@ -438,7 +438,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 	}
 	if state.Subject == "release" && !out.keepSourceResult && (out.status == "matched" || out.status == "unmatched" || out.status == "conflict") {
 		checked := out.checkedAt
-		r := curation.ReleaseMatchResult{Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts()}
+		r := curation.ReleaseMatchResult{Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts(), AcceptedDifferences: out.match.AcceptedDifferences, FoundViaHint: out.match.FoundViaHint}
 		if out.status == "conflict" {
 			rows := out.match.modelCandidates()
 			for i := range rows {
@@ -509,6 +509,27 @@ func afterMedia(before, after catalog.CurationEvidence, subject, id string) cata
 	return before
 }
 
+func afterMatchFields(before, after catalog.CurationEvidence, fields map[string]catalog.CorrectionIntent) catalog.CurationEvidence {
+	auto := maps.Clone(before.Automatic)
+	if auto == nil {
+		auto = make(map[string]bool)
+	}
+	for field, intent := range fields {
+		if after.Automatic[field] {
+			auto[field] = true
+			// 外部字段取代同一字段的本地辅助值后，该本地值从识别输入中消失。
+			if field == "title" && after.LocalTitle == "" && intent.Value == after.AutomaticTitle {
+				before.LocalTitle = ""
+			}
+			if field == "album_artist" && after.LocalArtist == "" && intent.Value == after.AutomaticAlbumArtist {
+				before.LocalArtist = ""
+			}
+		}
+	}
+	before.Automatic = auto
+	return before
+}
+
 // 只允许本次匹配计划的新增对应、自动字段以及归入目标组改变摘要。
 // 输入若有其他变化，重新判定，避免把旧候选登记在新的输入上。
 func afterMatch(before, after catalog.CurationEvidence, out outcome) catalog.CurationEvidence {
@@ -524,23 +545,7 @@ func afterMatch(before, after catalog.CurationEvidence, out outcome) catalog.Cur
 		if out.group == "linked" && after.GroupExternalID == r.Group.ID {
 			before.GroupExternalID = r.Group.ID
 		}
-		auto := maps.Clone(before.Automatic)
-		if auto == nil {
-			auto = make(map[string]bool)
-		}
-		for field, intent := range missingFields(before, *r) {
-			if after.Automatic[field] {
-				auto[field] = true
-				// 外部字段取代同一字段的本地辅助值后，该本地值从识别输入中消失。
-				if field == "title" && after.LocalTitle == "" && intent.Value == after.AutomaticTitle {
-					before.LocalTitle = ""
-				}
-				if field == "album_artist" && after.LocalArtist == "" && intent.Value == after.AutomaticAlbumArtist {
-					before.LocalArtist = ""
-				}
-			}
-		}
-		before.Automatic = auto
+		before = afterMatchFields(before, after, missingFields(before, *r))
 	}
 	partners := make(map[string]string, len(out.match.Pairs))
 	for _, p := range out.match.Pairs {
@@ -587,26 +592,28 @@ func releaseResult(out outcome) []byte {
 	m := out.match
 	r := struct {
 		releaseReviewState
-		Snapshot        *MatchSnapshot     `json:"match_snapshot,omitempty"`
-		Verification    *MatchVerification `json:"verification,omitempty"`
-		Provider        string             `json:"provider,omitempty"`
-		Blocked         []blockedCandidate `json:"blocked,omitempty"`
-		Level           string             `json:"level,omitempty"`
-		Rule            string             `json:"rule,omitempty"`
-		Route           string             `json:"route,omitempty"`
-		Credits         []sources.Credit   `json:"credits,omitempty"`
-		Mode            string             `json:"mode"`
-		Method          string             `json:"method"`
-		Fingerprint     string             `json:"fingerprint"`
-		SkippedSources  map[string]string  `json:"skipped_sources,omitempty"`
-		ExternalID      string             `json:"external_id,omitempty"`
-		ExternalGroupID string             `json:"external_group_id,omitempty"`
-		Conflicts       []string           `json:"conflicts"`
-		Group           string             `json:"group,omitempty"`
-		ReleaseMerge    string             `json:"release_merge,omitempty"`
-		ArtistLinks     string             `json:"artist_links,omitempty"`
-		TrackFields     string             `json:"track_fields,omitempty"`
-	}{Provider: out.provider, Verification: m.Verification, releaseReviewState: out.review, Level: m.Level, Rule: m.Rule, Route: m.Route, Credits: m.Credits, ExternalGroupID: m.GroupID, Mode: m.Mode, Method: m.Method, Fingerprint: m.Fingerprint, Conflicts: out.resultConflicts(), Group: out.group, TrackFields: out.trackFields, ArtistLinks: out.artistLinks, ReleaseMerge: out.releaseMerge}
+		AcceptedDifferences []string           `json:"accepted_differences,omitempty"`
+		FoundViaHint        bool               `json:"found_via_hint,omitempty"`
+		Snapshot            *MatchSnapshot     `json:"match_snapshot,omitempty"`
+		Verification        *MatchVerification `json:"verification,omitempty"`
+		Provider            string             `json:"provider,omitempty"`
+		Blocked             []blockedCandidate `json:"blocked,omitempty"`
+		Level               string             `json:"level,omitempty"`
+		Rule                string             `json:"rule,omitempty"`
+		Route               string             `json:"route,omitempty"`
+		Credits             []sources.Credit   `json:"credits,omitempty"`
+		Mode                string             `json:"mode"`
+		Method              string             `json:"method"`
+		Fingerprint         string             `json:"fingerprint"`
+		SkippedSources      map[string]string  `json:"skipped_sources,omitempty"`
+		ExternalID          string             `json:"external_id,omitempty"`
+		ExternalGroupID     string             `json:"external_group_id,omitempty"`
+		Conflicts           []string           `json:"conflicts"`
+		Group               string             `json:"group,omitempty"`
+		ReleaseMerge        string             `json:"release_merge,omitempty"`
+		ArtistLinks         string             `json:"artist_links,omitempty"`
+		TrackFields         string             `json:"track_fields,omitempty"`
+	}{AcceptedDifferences: m.AcceptedDifferences, FoundViaHint: m.FoundViaHint, Provider: out.provider, Verification: m.Verification, releaseReviewState: out.review, Level: m.Level, Rule: m.Rule, Route: m.Route, Credits: m.Credits, ExternalGroupID: m.GroupID, Mode: m.Mode, Method: m.Method, Fingerprint: m.Fingerprint, Conflicts: out.resultConflicts(), Group: out.group, TrackFields: out.trackFields, ArtistLinks: out.artistLinks, ReleaseMerge: out.releaseMerge}
 	if m.Fingerprint == "unavailable" {
 		r.SkippedSources = map[string]string{"acoustid": "fingerprint"}
 	}

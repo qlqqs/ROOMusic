@@ -312,50 +312,41 @@ func checkCandidates(ctx context.Context, f sources.ReleaseFinder, e catalog.Cur
 		return uncertain(result), nil
 	}
 	discCounts := localDiscCounts(e)
-	var rows []sources.Release
-	var partial []int
+	var named []sources.Release
+	var details, partial []int
+	unknown := false
 	reads := &searchDetails{finder: f, attempted: map[string]bool{}}
 	for i := range result.Candidates {
 		c := &result.Candidates[i]
 		if blockedCodes(c.Conflicts) {
 			continue
 		}
-		wrong := knownWrongShape(e, *c.Release)
-		if c.Counts != nil {
-			wrong, _ = searchShape(discCounts, len(e.Tracks), *c)
+		wrong, known := searchShape(discCounts, len(e.Tracks), *c)
+		if c.Counts == nil {
+			wrong = knownWrongShape(e, *c.Release)
 		}
 		if method != "tag_id" && wrong {
 			c.Conflicts = []string{"track_count"}
-			if !c.Release.Complete && result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) &&
-				(method == "acoustid" || sameAlbumNames(e, *c.Release)) {
+			if !c.Release.Complete && (!e.Classical && partialNames(e, *c.Release) || result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) && (method == "acoustid" || sameAlbumNames(e, *c.Release))) {
 				partial = append(partial, i)
 			}
 			continue
 		}
-		rows = append(rows, *c.Release)
-	}
-	if len(rows) == 0 {
-		return reads.partial(ctx, e, uncertain(result, candidateConflicts(result.Candidates)...), partial)
-	}
-	var details []int
-	var named []sources.Release
-	unknown := false
-	for i, c := range result.Candidates {
-		if len(c.Conflicts) > 0 {
-			continue
-		}
 		details = append(details, i)
 		if sameAlbumNames(e, *c.Release) {
-			_, known := searchShape(discCounts, len(e.Tracks), c)
 			unknown = unknown || !known
 			named = append(named, *c.Release)
 		}
+	}
+	if len(details) == 0 {
+		return reads.partial(ctx, e, uncertain(result, candidateConflicts(result.Candidates)...), partial)
 	}
 	if m, decided, err := summaryGroup(ctx, e, result, reads, details, named, unknown); decided {
 		return m, err
 	}
 	var full []sources.Release
-	for _, r := range rows {
+	for _, i := range details {
+		r := *result.Candidates[i].Release
 		if !r.Complete || (method == "disc_id" && (!discHasISRCs(e, r) || missingDiscIDs(e, r))) {
 			detail, err := queryResult(f.ReleaseByID(ctx, r.ID))
 			if err != nil {

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,6 +111,13 @@ func groupYearField(e catalog.CurationEvidence, date string) map[string]catalog.
 		return map[string]catalog.CorrectionIntent{"year": year}
 	}
 	return nil
+}
+
+func groupFields(e catalog.CurationEvidence, m MatchResult) map[string]catalog.CorrectionIntent {
+	if m.Rule == "partial_subset" || m.Rule == "partial_superset" {
+		return groupYearField(e, m.GroupFirstReleaseDate)
+	}
+	return missingFields(e, sources.Release{Title: m.GroupTitle, Artists: m.Credits, Date: m.GroupFirstReleaseDate})
 }
 
 type groupPlan struct {
@@ -257,13 +263,7 @@ func afterGroupMatch(before, after catalog.CurationEvidence, out outcome) catalo
 	if m.Level != "release_group" || m.GroupID == "" {
 		return before
 	}
-	if len(groupYearField(before, m.GroupFirstReleaseDate)) != 0 && after.Automatic["year"] {
-		before.Automatic = maps.Clone(before.Automatic)
-		if before.Automatic == nil {
-			before.Automatic = map[string]bool{}
-		}
-		before.Automatic["year"] = true
-	}
+	before = afterMatchFields(before, after, groupFields(before, m))
 	if after.ReleaseGroupMatchID == m.GroupID {
 		before.ReleaseGroupMatchID = after.ReleaseGroupMatchID
 		before.ExternalGroupID = after.ExternalGroupID
@@ -316,8 +316,8 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release", ObjectID: e.ID, ExternalID: r.ID, ExternalGroupID: r.Group.ID})
 		fields = missingFields(e, *r)
 	} else if m.Level == "release_group" {
-		fields = groupYearField(e, m.GroupFirstReleaseDate)
-		request.External = curation.ExternalSummary{Title: summaryText(e.Title), Artist: summaryText(credits(m.Credits)), DiscCount: len(e.DiscPositions()), TrackCount: len(e.Tracks)}
+		fields = groupFields(e, m)
+		request.External = curation.ExternalSummary{Title: summaryText(m.GroupTitle), Artist: summaryText(credits(m.Credits)), DiscCount: len(e.DiscPositions()), TrackCount: len(e.Tracks)}
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release_group_match", ObjectID: e.ID, ExternalID: m.GroupID})
 		basis = fmt.Sprintf("MusicBrainz 发行组 %s，依据%s", m.GroupID, methodNames[m.Method])
 	} else if m.Level == "artist" {

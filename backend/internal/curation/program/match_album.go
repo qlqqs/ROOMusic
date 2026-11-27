@@ -3,6 +3,7 @@ package program
 import (
 	"cmp"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -27,6 +28,8 @@ type comparison struct {
 	countEqual, durationsOK, titleMatch, artistMatch, labelMatch bool
 	isrcAgree, acoustidAgree                                     int
 	comparable, within                                           int
+	accepted                                                     []string
+	classified, regional, exactEdition                           bool
 	differences                                                  []DurationDifference
 }
 
@@ -41,7 +44,7 @@ func (c comparison) passes(method string) bool {
 		return false
 	}
 	switch method {
-	case "search":
+	case "search", "model":
 		return c.countEqual && c.durationsOK
 	case "tag_id":
 		return c.countEqual || c.durationsOK
@@ -57,6 +60,11 @@ func (c comparison) passes(method string) bool {
 		return c.countEqual && (c.titleMatch || c.artistMatch)
 	}
 	return false
+}
+
+func withinHardLength(local int, ms int64) bool {
+	seconds := float64(ms) / 1000
+	return math.Abs(float64(local)-seconds) <= math.Max(10, math.Min(30, seconds*.05))
 }
 
 func barcodeKey(s string) string {
@@ -110,6 +118,12 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 		hasNumber = hasNumber || n != ""
 		matchedNumber = matchedNumber || cat == n
 	}
+	c.exactEdition = cat != "" && matchedNumber && e.Authenticity["catalog_number"] == metadata.Real
+	for i, b := range e.Barcodes {
+		if i < len(e.BarcodeAuthenticity) && e.BarcodeAuthenticity[i] == metadata.Real && barcodeKey(b) != "" && barcodeKey(b) == barcodeKey(r.Barcode) {
+			c.exactEdition = true
+		}
+	}
 	if method == "catalog_number" && cat != "" && e.Label != "" && len(r.Labels) > 0 &&
 		!slices.ContainsFunc(r.Labels, func(l sources.Label) bool {
 			return textnorm.CatalogNumber(l.CatalogNumber) == cat && sameText(e.Label, l.Name)
@@ -119,17 +133,21 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 	if cat != "" && hasNumber && !matchedNumber {
 		c.conflict("catalog_mismatch")
 	}
-	if ids := tags(e.Tracks, "mb_release"); method != "tag_id" && len(ids) > 0 && !slices.Contains(ids, r.ID) {
+	if ids := tags(e.Tracks, "mb_release"); len(ids) > 1 {
+		c.conflict("mixed_release_tags")
+	} else if len(ids) == 1 && ids[0] != r.ID {
 		c.conflict("release_tag_mismatch")
 	}
-	if ids := tags(e.Tracks, "mb_release_group"); len(ids) == 1 && ids[0] != r.Group.ID {
+	if ids := tags(e.Tracks, "mb_release_group"); slices.ContainsFunc(ids, func(id string) bool { return id != r.Group.ID }) {
 		c.conflict("group_tag_mismatch")
 	}
 	artists := tags(e.Tracks, "mb_album_artist")
 	if len(artists) == 0 {
 		artists = tags(e.Tracks, "mb_artist")
 	}
-	if len(artists) == 1 && !slices.ContainsFunc(r.Artists, func(a sources.Credit) bool { return a.ArtistID == artists[0] }) {
+	if slices.ContainsFunc(artists, func(id string) bool {
+		return !slices.ContainsFunc(r.Artists, func(a sources.Credit) bool { return a.ArtistID == id })
+	}) {
 		c.conflict("artist_tag_mismatch")
 	}
 	for _, id := range tags(e.Tracks, "mb_disc") {
@@ -156,7 +174,9 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 	discs := e.DiscPositions()
 	media := slices.Clone(release.Media)
 	slices.SortFunc(media, func(a, b sources.Medium) int { return cmp.Compare(a.Position, b.Position) })
-	if (len(discs) > 1 || method == "acoustid" || method == "search") && len(discs) != len(media) {
+	singleDiscLayout := len(discs) == 1 && len(media) > 1
+	flatten := singleDiscLayout && (method == "search" || method == "acoustid" || method == "model")
+	if !flatten && (len(discs) > 1 || method == "acoustid" || method == "search") && len(discs) != len(media) {
 		c.conflict("media_count_mismatch")
 	}
 	localCounts := map[int]int{}
@@ -178,7 +198,7 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		if m.TrackCount > 0 && m.TrackCount != len(tracks) {
 			shape = false
 		}
-		if (len(discs) > 1 || method == "search") && (i >= len(discs) || localCounts[discs[i]] != len(tracks)) {
+		if !flatten && (len(discs) > 1 || method == "search") && (i >= len(discs) || localCounts[discs[i]] != len(tracks)) {
 			shape = false
 		}
 		for _, t := range tracks {
@@ -192,18 +212,22 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		}
 	}
 	c.countEqual = shape && len(local) == len(remote)
-	subset := method == "tag_id" && !inferred
+	subset := method == "tag_id" && !inferred && (!singleDiscLayout || !c.countEqual)
 	if !subset && !c.countEqual {
+		if flatten {
+			c.conflict("media_count_mismatch")
+		}
 		c.conflict("track_count")
 		return
 	}
 
 	// 地区版例外须逐个位置核实，不能只按两张曲表的顺序凑齐。
 	regional := slices.Equal(c.conflicts, []string{"barcode_mismatch"}) && c.countEqual && len(discs) == len(media)
-	if regional && (e.ArtistPlaceholder || !matchesSearchArtist(albumArtist(e), credits(release.Artists))) {
-		c.conflict("artist_mismatch")
+	if regional && !e.ArtistPlaceholder && !matchesSearchArtist(albumArtist(e), credits(release.Artists)) {
+		regional = false
 	}
-	comparable, within := 0, 0
+	strict := strictAlbum(e, release)
+	comparable, within, hard, soft := 0, 0, 0, 0
 	for i, t := range local {
 		var other sources.Track
 		if subset {
@@ -215,14 +239,14 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 			}
 		} else {
 			other = at[remote[i]]
-			if method == "model" && !t.PositionInferred {
+			if method == "model" && !flatten && !t.PositionInferred {
 				positioned, ok := at[trackPosition{t.Disc, t.Position}]
 				if !ok || positioned.RecordingID != other.RecordingID {
 					c.conflict("position_conflict")
 				}
 			}
 		}
-		regional = regional && other.RecordingID != "" && remote[i] == (trackPosition{t.Disc, t.Position})
+		regional = regional && i < len(remote) && other.RecordingID != "" && remote[i] == (trackPosition{t.Disc, t.Position})
 		c.pairs = append(c.pairs, TrackPair{t.ID, other.RecordingID})
 		title := other.Title
 		if title == "" {
@@ -243,15 +267,19 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		for _, code := range linkConflicts(e, "track", t.ID, t.ExternalID, other.RecordingID) {
 			c.conflict(code)
 		}
-		if ok, match := compareLength(t.DurationSeconds, other.LengthMS); ok {
+		if ok, strictMatch := compareLength(t.DurationSeconds, other.LengthMS); ok {
 			comparable++
-			if match {
+			if strictMatch {
 				within++
-			} else {
-				c.conflict("duration_mismatch")
-				if method == "model" {
-					c.differences = append(c.differences, DurationDifference{t.Disc, t.Position, int64(t.DurationSeconds)*1000 - *other.LengthMS})
-				}
+			}
+			hardMatch := withinHardLength(t.DurationSeconds, *other.LengthMS)
+			if !hardMatch {
+				hard++
+			} else if !strictMatch {
+				soft++
+			}
+			if method == "model" && (!strictMatch || !hardMatch) {
+				c.differences = append(c.differences, DurationDifference{t.Disc, t.Position, int64(t.DurationSeconds)*1000 - *other.LengthMS})
 			}
 		}
 		for _, id := range t.Identifiers["mb_recording"] {
@@ -264,7 +292,8 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 				c.conflict("track_tag_mismatch")
 			}
 		}
-		if ids := trackISRCs(t); len(ids) > 0 {
+		ids := trackISRCs(t)
+		if len(ids) > 0 {
 			agree, mismatch := compareISRCs(ids, other.ISRCs)
 			regional = regional && agree && !mismatch
 			if agree {
@@ -276,13 +305,34 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		}
 	}
 	c.comparable, c.within = comparable, within
-	c.durationsOK = comparable > 0 && comparable*2 >= len(local) && within == comparable
-	if regional && c.durationsOK && c.tagText.Matches == c.tagText.Comparable && len(c.conflicts) == 1 {
-		c.conflicts = nil
-	}
 	if inferred && within != len(local) {
 		c.conflict("inferred_positions")
 	}
+	if flatten {
+		if c.countEqual && !inferred && within == len(local) && hard == 0 {
+			c.conflict("flattened_discs")
+		} else {
+			c.conflict("media_count_mismatch")
+			c.conflict("track_count")
+		}
+	}
+	if hard == 1 && !strict && comparable == len(local) && soft == 0 {
+		c.conflict("duration_outlier")
+	} else if hard > 0 {
+		c.conflict("duration_mismatch")
+	}
+	if soft > 0 {
+		if strict {
+			c.conflict("duration_mismatch")
+		} else {
+			c.conflict("duration_soft")
+		}
+	}
+	if strict && comparable < len(local) || comparable*2 < len(local) {
+		c.conflict("duration_missing")
+	}
+	c.durationsOK = comparable > 0 && comparable*2 >= len(local) && !slices.Contains(c.conflicts, "duration_mismatch") && (!strict || within == len(local))
+	c.regional = regional && c.durationsOK && c.isrcAgree > 0 && c.tagText.Matches == len(local) && slices.Equal(c.conflicts, []string{"barcode_mismatch"})
 }
 
 func compareISRCs(local, remote []string) (agree, mismatch bool) {
@@ -344,13 +394,19 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 		c.compareRelease(e, method, *r)
 		c.artistMatch = artistCreditVerified || c.artistMatch
 		c.compareTracks(e, method, *r)
-		if method == "acoustid" {
+		if len(snapshot.RecordingIDs) > 0 {
 			for _, pair := range c.pairs {
 				if ids := snapshot.RecordingIDs[pair.TrackID]; ids != nil {
 					if ids[pair.RecordingID] {
-						c.acoustidAgree++
+						if snapshot.Method == "acoustid" || method == "acoustid" {
+							c.acoustidAgree++
+						}
 					} else {
-						c.conflict("acoustid_mismatch")
+						if snapshot.Method == "isrc" || method == "isrc" {
+							c.conflict("isrc_mismatch")
+						} else {
+							c.conflict("acoustid_mismatch")
+						}
 					}
 				}
 			}
@@ -367,26 +423,16 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 				}
 			}
 		}
-		if method == "search" {
+		if method == "search" || method == "model" {
 			c.artistMatch = c.artistMatch || matchesSearchArtist(albumArtist(e), credits(r.Artists))
 			if snapshot.FormatRelaxed {
 				c.titleMatch = c.titleMatch || !e.TitlePlaceholder && sameText(relaxedTitle(e.Title, e.ScanVersionTerms...), r.Title)
-			}
-			if len(e.Tracks) <= 4 {
-				if !c.titleMatch {
-					c.conflict("title_mismatch")
-				}
-				if !c.artistMatch {
-					c.conflict("artist_mismatch")
-				}
-			}
-			if !c.durationsOK && len(c.conflicts) == 0 {
-				c.conflict("duration_missing")
 			}
 		}
 		if (method == "catalog_number" && (e.Authenticity["label"] == metadata.Inferred || e.Authenticity["catalog_number"] == metadata.Inferred) || method == "barcode" && inferredBarcode(e, r.Barcode)) && !c.durationsOK {
 			c.conflict("duration_missing")
 		}
+		c.classify(e, *r, method)
 		if c.passes(method) {
 			passed = append(passed, verifiedEdition{r, c})
 		}
@@ -408,20 +454,49 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 			result.Status = "no_usable_candidates"
 			result.Route = ""
 		}
-	case 1:
-		result.Status, result.Level, result.Rule = "matched", "release", "identifier"
-		if method == "search" {
-			result.Rule = "structure"
-		}
-		result.Release, result.Pairs = passed[0].release, passed[0].comparison.pairs
 	default:
-		for _, v := range passed {
-			if !v.comparison.countEqual || !v.comparison.durationsOK || len(e.Tracks) <= 4 && (!v.comparison.titleMatch || !v.comparison.artistMatch) {
-				return uncertain(result, "ambiguous")
+		if len(passed) > 1 {
+			rows := make([]sources.Release, 0, len(passed))
+			for _, v := range passed {
+				rows = append(rows, *v.release)
+			}
+			if sharedGroup(rows) == "" {
+				return uncertain(result, "different_release_groups")
+			}
+			var exact, versions []verifiedEdition
+			for _, v := range passed {
+				if localVersionMatches(e, *v.release) {
+					versions = append(versions, v)
+				}
+				if v.comparison.exactEdition {
+					exact = append(exact, v)
+				}
+			}
+			if len(exact) == 1 && !exact[0].comparison.groupOnly() {
+				passed = exact
+			} else if len(exact) == 0 && len(versions) == 1 && !versions[0].comparison.groupOnly() {
+				passed = versions
 			}
 		}
-		result = matchedEditions(result, passed)
+		if len(passed) > 1 {
+			return matchedEditions(result, passed)
+		}
+		v := passed[0]
+		result.AcceptedDifferences = v.comparison.accepted
+		if v.comparison.groupOnly() {
+			if v.release.Group.ID == "" {
+				result.AcceptedDifferences = nil
+				return uncertain(result, v.comparison.accepted...)
+			}
+			return groupMatch(result, []sources.Release{*v.release}, "structure")
+		}
+		result.Status, result.Level, result.Rule = "matched", "release", "identifier"
+		if method == "search" || method == "model" {
+			result.Rule = "structure"
+		}
+		result.Release, result.Pairs = v.release, v.comparison.pairs
 	}
+
 	return result
 }
 
@@ -434,6 +509,11 @@ func matchedEditions(result MatchResult, passed []verifiedEdition) MatchResult {
 	rows := make([]sources.Release, 0, len(passed))
 	representative := passed[0]
 	for _, v := range passed {
+		for _, code := range v.comparison.accepted {
+			if !slices.Contains(result.AcceptedDifferences, code) {
+				result.AcceptedDifferences = append(result.AcceptedDifferences, code)
+			}
+		}
 		rows = append(rows, *v.release)
 		if earlierEdition(*v.release, *representative.release) {
 			representative = v
@@ -444,6 +524,9 @@ func matchedEditions(result MatchResult, passed []verifiedEdition) MatchResult {
 	}
 	result = groupMatch(result, rows, "structure")
 	result.Release, result.Pairs = nil, nil
+	if slices.ContainsFunc(result.AcceptedDifferences, editionDifference) {
+		return result
+	}
 	result.TrackTitles = representative.comparison.pairedTitles
 	result.RepresentativeID = representative.release.ID
 	return result
@@ -546,7 +629,5 @@ func creditID(cs []sources.Credit, id string) bool {
 }
 
 func sameAlbumNames(e catalog.CurationEvidence, r sources.Release) bool {
-	title, artist := textnorm.MergeKey(e.Title), textnorm.MergeKey(albumArtist(e))
-	return !e.TitlePlaceholder && !e.ArtistPlaceholder && title != "" && artist != "" &&
-		title == textnorm.MergeKey(r.Title) && artist == textnorm.MergeKey(credits(r.Artists))
+	return !e.TitlePlaceholder && !e.ArtistPlaceholder && equivalentName(e.Title, r.Title) && equivalentName(albumArtist(e), credits(r.Artists))
 }

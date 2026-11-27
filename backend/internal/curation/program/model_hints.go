@@ -16,7 +16,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-var errJudgeBudget = errors.New("识别线索已用完六次查询")
+var errJudgeBudget = errors.New("识别线索已用完十五次查询")
 var errIncompleteHint = errors.New("查询结果未列全")
 
 func hasLocalIdentifier(e catalog.CurationEvidence, value string) bool {
@@ -76,13 +76,13 @@ func (w *Worker) runJudge(ctx context.Context, e catalog.CurationEvidence, c *cu
 		return MatchResult{}, err
 	}
 	ctx = sources.WithRequestPermit(ctx, func(ctx context.Context) error {
-		if c.Used >= 6 {
+		if c.Used >= 15 {
 			return errJudgeBudget
 		}
 		var used int
 		err := w.db.QueryRowContext(ctx, `UPDATE curation_work_states SET result=jsonb_set(result,'{judge,used}',to_jsonb(coalesce((result->'judge'->>'used')::int,0)+1))
  WHERE subject='release' AND target_id=$1 AND result->'judge'->>'item_id'=$2 AND file_digest=curation_release_file_digest(target_id)
- AND generation=$3 AND match_rule_version=$4 AND (result->'judge'->>'used')::int < 6 RETURNING (result->'judge'->>'used')::int`, e.ID, c.ItemID, c.Generation, c.Version).Scan(&used)
+ AND generation=$3 AND match_rule_version=$4 AND (result->'judge'->>'used')::int < 15 RETURNING (result->'judge'->>'used')::int`, e.ID, c.ItemID, c.Generation, c.Version).Scan(&used)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errReleaseChanged
 		}
@@ -106,21 +106,29 @@ func (w *Worker) runJudge(ctx context.Context, e catalog.CurationEvidence, c *cu
 		undecided.Candidates = candidates
 		_ = json.Unmarshal(p.Conflicts, &undecided.Conflicts)
 	}
+	if !saved.Judge.ValidHints() {
+		return undecided, nil
+	}
 	for index := c.Next; index < len(saved.Judge.Groups); index++ {
 		var m MatchResult
 		if index == -1 {
 			for _, candidate := range candidates {
 				if candidate.ExternalID == saved.Judge.SelectedID {
-					m, err = checkHintCandidates(ctx, e, mode, []Candidate{candidate}, candidate.Method, curation.JudgeGroup{}, saved.Snapshot, f, rf)
+					m, err = checkHintCandidates(ctx, e, mode, []Candidate{candidate}, "search", curation.JudgeGroup{}, saved.Snapshot, f, rf)
 					break
 				}
 			}
 		} else {
 			m, err = w.lookupHint(ctx, e, mode, saved.Judge.Groups[index], saved.Snapshot, candidates, f, rf)
 		}
+		if err == nil && m.Rule == "partial_subset" {
+			m, err = checkHintPartialGroups(ctx, e, m, candidates, saved.Snapshot, f)
+		}
 		if errors.Is(err, errIncompleteHint) {
-			undecided.Conflicts = append(undecided.Conflicts, "list_truncated")
-			return undecided, nil
+			if !slices.Contains(undecided.Conflicts, "list_truncated") {
+				undecided.Conflicts = append(undecided.Conflicts, "list_truncated")
+			}
+			err = nil
 		}
 		if errors.Is(err, errJudgeBudget) {
 			undecided.Conflicts = append(undecided.Conflicts, "request_limit")
@@ -129,8 +137,9 @@ func (w *Worker) runJudge(ctx context.Context, e catalog.CurationEvidence, c *cu
 		if err != nil {
 			return m, err
 		}
-		if m.Status == "matched" || slices.Contains(m.Conflicts, "ambiguous_editions") {
+		if m.Status == "matched" || slices.Contains(m.Conflicts, "ambiguous_editions") || slices.Contains(m.Conflicts, "different_release_groups") {
 			m.Method = "model"
+			m.FoundViaHint = m.Status == "matched"
 			return m, nil
 		}
 		if index >= 0 {
@@ -154,6 +163,35 @@ func (w *Worker) runJudge(ctx context.Context, e catalog.CurationEvidence, c *cu
 	return undecided, nil
 }
 
+func checkHintPartialGroups(ctx context.Context, e catalog.CurationEvidence, m MatchResult, previous []Candidate, snapshot MatchSnapshot, finder sources.ReleaseFinder) (MatchResult, error) {
+	known := slices.Clone(m.Candidates)
+	for _, row := range previous {
+		if row.ReleaseGroupID == m.GroupID || blockedCodes(row.Conflicts) || slices.ContainsFunc(known, func(c Candidate) bool { return c.ExternalID == row.ExternalID }) {
+			continue
+		}
+		if snapshot.needsPartialDetail(e, row) {
+			r, err := queryResult(finder.ReleaseByID(ctx, row.ExternalID))
+			if err != nil {
+				return m, err
+			}
+			if r.ID == "" {
+				continue
+			}
+			if !completeRelease(&r, row.ExternalID) || !r.Complete {
+				return m, sources.ErrInvalidResponse
+			}
+			row.Release = &r
+		}
+		known = append(known, row)
+	}
+	checked, rows := checkPartialAlbumMatch(e, MatchResult{Method: "model", Candidates: known, Snapshot: snapshot})
+	if checked.GroupID != m.GroupID {
+		m = uncertain(newMatch("album", "model"), "different_release_groups")
+		m.Candidates = releaseCandidates("search", rows)
+	}
+	return m, nil
+}
+
 func (w *Worker) lookupHint(ctx context.Context, e catalog.CurationEvidence, mode string, g curation.JudgeGroup, snap MatchSnapshot, previous []Candidate, f sources.ReleaseFinder, rf sources.RecordingFinder) (MatchResult, error) {
 	empty := newMatch(mode, "model")
 	if g.AlbumType == "podcast" || g.AlbumType == "audiobook" {
@@ -165,30 +203,54 @@ func (w *Worker) lookupHint(ctx context.Context, e catalog.CurationEvidence, mod
 		}
 	}
 	if g.AlbumType == "compilation" {
-		e.Compilation = true
 		g.ArtistID = variousArtistsID
 	}
-	method := "search"
+	const method = "search"
 	var candidates []Candidate
 	switch {
+	case g.Identifier.Kind != "" && !g.ValidIdentifier():
+		return empty, nil
+	case g.Identifier.Kind == "release":
+		if mode != "album" {
+			return empty, nil
+		}
+		candidates = []Candidate{{ExternalID: strings.ToLower(g.Identifier.Value)}}
+	case g.Identifier.Kind == "release_group":
+		if mode != "album" {
+			return empty, nil
+		}
+		group, err := w.sources.ReleaseGroupDetails(ctx, "musicbrainz", strings.ToLower(g.Identifier.Value))
+		if errors.Is(err, sources.ErrNotFound) {
+			return empty, nil
+		}
+		if err != nil {
+			return empty, err
+		}
+		if !strings.EqualFold(group.ID, g.Identifier.Value) {
+			return empty, sources.ErrInvalidResponse
+		}
+		if !group.Complete {
+			return empty, errIncompleteHint
+		}
+		for _, candidate := range releaseCandidates("search", group.Editions) {
+			candidate.ReleaseGroupID = group.ID
+			wrong, _ := searchShape(localDiscCounts(e), len(e.Tracks), candidate)
+			if !wrong || snap.needsPartialDetail(e, candidate) || candidate.Release.Complete {
+				candidates = append(candidates, candidate)
+			}
+		}
 	case hasLocalIdentifier(e, g.Identifier.Value) && (g.Identifier.Kind == "barcode" || g.Identifier.Kind == "catalog_number"):
 		finder, ok := f.(curation.ReleasePageFinder)
 		if !ok || mode != "album" {
 			return empty, nil
 		}
-		method = g.Identifier.Kind
+
 		q := curation.ReleaseSearch{}
-		if method == "barcode" {
+		if g.Identifier.Kind == "barcode" {
 			q.Barcodes = []string{g.Identifier.Value}
-			if len(e.Barcodes) == 0 {
-				e.Barcodes = q.Barcodes
-			}
 		} else {
 			q.CatalogNumber = g.Identifier.Value
 			q.Label = e.Label
-			if e.CatalogNumber == "" {
-				e.CatalogNumber = q.CatalogNumber
-			}
 		}
 		page, err := queryResult(finder.SearchReleasePage(ctx, q))
 		if err != nil {
@@ -259,7 +321,9 @@ func (w *Worker) lookupHint(ctx context.Context, e catalog.CurationEvidence, mod
 		}
 		candidates = previous
 	}
-	return checkHintCandidates(ctx, e, mode, candidates, method, g, snap, f, rf)
+	m, err := checkHintCandidates(ctx, e, mode, candidates, method, g, snap, f, rf)
+	m.FoundViaHint = m.Status == "matched"
+	return m, err
 }
 
 func checkHintCandidates(ctx context.Context, e catalog.CurationEvidence, mode string, rows []Candidate, method string, g curation.JudgeGroup, snap MatchSnapshot, f sources.ReleaseFinder, rf sources.RecordingFinder) (MatchResult, error) {
@@ -270,7 +334,7 @@ func checkHintCandidates(ctx context.Context, e catalog.CurationEvidence, mode s
 		return c.ReleaseGroupID != rows[0].ReleaseGroupID
 	})
 	for _, c := range rows {
-		checked, err := checkHintCandidate(ctx, e, mode, &c, method, g, snap, f, rf, sameGroup, len(rows) == 1)
+		checked, err := checkHintCandidate(ctx, e, mode, &c, method, g, snap, f, rf, sameGroup)
 		if err != nil {
 			return result, err
 		}
@@ -285,15 +349,30 @@ func checkHintCandidates(ctx context.Context, e catalog.CurationEvidence, mode s
 		}
 		passed = append(passed, c)
 	}
+	if len(passed) > 1 && mode == "album" && passed[0].Release.Group.ID != "" && !slices.ContainsFunc(passed, func(c Candidate) bool { return c.Release.Group.ID != passed[0].Release.Group.ID }) {
+		releases := make([]sources.Release, 0, len(passed))
+		for _, c := range passed {
+			releases = append(releases, *c.Release)
+		}
+		result = decideAlbum(e, method, releases, snap)
+		if result.Status != "matched" {
+			result = partialAlbumMatch(e, result)
+		}
+		return result, nil
+	}
 	if len(passed) > 1 {
-		result = uncertain(newMatch(mode, "model"), "ambiguous_editions")
+		code := "ambiguous_editions"
+		if mode == "album" {
+			code = "different_release_groups"
+		}
+		result = uncertain(newMatch(mode, "model"), code)
 		result.Candidates = passed
 		result.Route = ""
 	}
 	return result, nil
 }
 
-func checkHintCandidate(ctx context.Context, e catalog.CurationEvidence, mode string, c *Candidate, method string, g curation.JudgeGroup, snap MatchSnapshot, f sources.ReleaseFinder, rf sources.RecordingFinder, sameGroup, unique bool) (MatchResult, error) {
+func checkHintCandidate(ctx context.Context, e catalog.CurationEvidence, mode string, c *Candidate, method string, g curation.JudgeGroup, snap MatchSnapshot, f sources.ReleaseFinder, rf sources.RecordingFinder, sameGroup bool) (MatchResult, error) {
 	if method == "" || method == "model" {
 		method = "search"
 	}
@@ -323,6 +402,9 @@ func checkHintCandidate(ctx context.Context, e catalog.CurationEvidence, mode st
 			}
 			r = &detail
 		}
+		if g.Identifier.Kind == "release_group" && !strings.EqualFold(g.Identifier.Value, r.Group.ID) {
+			return MatchResult{}, sources.ErrInvalidResponse
+		}
 		if !matchesHint(e, g, *r, sameGroup) {
 			return MatchResult{}, nil
 		}
@@ -330,37 +412,9 @@ func checkHintCandidate(ctx context.Context, e catalog.CurationEvidence, mode st
 		if checked.Status == "uncertain" {
 			checked = partialAlbumMatch(e, checked)
 		}
-		if method == "search" && checked.Status != "matched" && shortHintMatches(e, g, *r, unique) {
-			// 这里只补足唯一反证 title_mismatch，保留原结构比较得到的曲目配对。
-			if len(checked.Candidates) == 1 && slices.Equal(checked.Candidates[0].Conflicts, []string{"title_mismatch"}) {
-				var comp comparison
-				comp.compareRelease(e, "search", *r)
-				comp.compareTracks(e, "model", *r)
-				checked.Status, checked.Level, checked.Rule, checked.Release, checked.Pairs = "matched", "release", "model_title_tracks", r, comp.pairs
-				checked.Conflicts = nil
-				checked.Candidates[0].Conflicts = nil
-				checked.Candidates[0].Verification = verifyAlbum(e, *r, comp)
-				checked.Candidates[0].Verification.Direct = true
-				checked.Candidates[0].Verification.Method = "model_title_tracks"
-			}
-		}
 		c.Release = r
 	}
 	return checked, nil
-}
-
-func shortHintMatches(e catalog.CurationEvidence, g curation.JudgeGroup, r sources.Release, unique bool) bool {
-	n := len(e.Tracks)
-	if !unique || n == 0 || n > 4 || !sameText(g.Name.Release, r.Title) || !sameArtist(albumArtist(e), credits(r.Artists)) {
-		return false
-	}
-	if slices.ContainsFunc(e.Tracks, func(t catalog.CurationTrack) bool { return t.PositionInferred }) {
-		return false
-	}
-	var c comparison
-	c.compareRelease(e, "search", r)
-	c.compareTracks(e, "model", r)
-	return c.countEqual && c.tagText.Matches == n && c.within == n && len(c.conflicts) == 0
 }
 
 func matchesHint(e catalog.CurationEvidence, g curation.JudgeGroup, r sources.Release, sameGroup bool) bool {

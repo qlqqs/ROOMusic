@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
+
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -17,12 +17,13 @@ type partialTrack struct {
 
 // 部分结构只支持组级对应。所有用于配对的曲目都要有标题、时长，且没有标识反证。
 func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (rule string, externalTracks int) {
-	if !sameAlbumNames(e, r) || !r.Complete || !completeRelease(&r, r.ID) || r.Group.ID == "" || len(tags(e.Tracks, "mb_release")) != 0 {
+	relaxed := !e.Classical && partialNames(e, r)
+	if !sameAlbumNames(e, r) && !relaxed || !r.Complete || !completeRelease(&r, r.ID) || r.Group.ID == "" {
 		return "", 0
 	}
 	var c comparison
 	c.compareRelease(e, "model", r)
-	if len(c.conflicts) > 0 {
+	if slices.ContainsFunc(c.conflicts, func(code string) bool { return !editionDifference(code) }) {
 		return "", 0
 	}
 	local := e.SortedTracks()
@@ -34,6 +35,16 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 				title = t.RecordingTitle
 			}
 			remote = append(remote, partialTrack{trackPosition{m.Position, t.Position}, t, looseKey(title)})
+		}
+	}
+	expanded := relaxed && len(local) < len(remote)
+	if !expanded && (!sameAlbumNames(e, r) || len(tags(e.Tracks, "mb_release")) != 0) {
+		return "", 0
+	}
+	if expanded {
+		for i := range remote {
+			t := remote[i].track
+			remote[i].title = partialTitleKey(cmp.Or(t.Title, t.RecordingTitle))
 		}
 	}
 	slices.SortFunc(remote, func(a, b partialTrack) int {
@@ -59,6 +70,9 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 		}
 		if !t.TitlePlaceholder {
 			titles[i] = looseKey(t.Title)
+			if expanded {
+				titles[i] = partialTitleKey(t.Title)
+			}
 		}
 	}
 	matches := func(i, j int) bool {
@@ -67,7 +81,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 			return false
 		}
 		_, within := compareLength(t.DurationSeconds, rt.LengthMS)
-		if !within || len(linkConflicts(e, "track", t.ID, t.ExternalID, rt.RecordingID)) != 0 {
+		if !within || !withinHardLength(t.DurationSeconds, *rt.LengthMS) || len(linkConflicts(e, "track", t.ID, t.ExternalID, rt.RecordingID)) != 0 {
 			return false
 		}
 		for _, id := range t.Identifiers["mb_recording"] {
@@ -92,7 +106,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 		}
 		return "partial_superset", len(remote)
 	}
-	if !snapshot.possiblePartialCount(len(local), len(remote)) {
+	if !expanded && !snapshot.possiblePartialCount(len(local), len(remote)) {
 		return "", 0
 	}
 	// 同名曲和重叠的时长容差可能有多种配对，允许前一首让出位置。
@@ -140,8 +154,8 @@ func (s MatchSnapshot) needsPartialDetail(e catalog.CurationEvidence, candidate 
 	local := len(e.Tracks)
 	// 确知曲数不等时只能部分吻合，摘要中的异名已经足以排除。
 	if candidate.TrackCount > 0 && candidate.TrackCount != local &&
-		((candidate.Title != "" && textnorm.MergeKey(candidate.Title) != textnorm.MergeKey(e.Title)) ||
-			(candidate.Artist != "" && textnorm.MergeKey(candidate.Artist) != textnorm.MergeKey(albumArtist(e)))) {
+		((candidate.Title != "" && !relaxedName(candidate.Title, e.Title)) ||
+			(candidate.Artist != "" && !sameArtist(candidate.Artist, albumArtist(e)) && !relaxedName(candidate.Artist, albumArtist(e)))) {
 		return false
 	}
 	if candidate.Release != nil && candidate.Release.Complete && completeRelease(candidate.Release, candidate.ExternalID) {
@@ -151,7 +165,7 @@ func (s MatchSnapshot) needsPartialDetail(e catalog.CurationEvidence, candidate 
 		return true
 	}
 	// 超集的完整前缀可以少于四曲。
-	return candidate.TrackCount <= local || s.possiblePartialCount(local, candidate.TrackCount)
+	return !e.Classical || candidate.TrackCount <= local || s.possiblePartialCount(local, candidate.TrackCount)
 }
 
 func partialAlbumMatch(e catalog.CurationEvidence, result MatchResult) MatchResult {
@@ -175,7 +189,7 @@ func checkPartialAlbumMatch(e catalog.CurationEvidence, result MatchResult) (Mat
 		}
 		if r == nil || !r.Complete {
 			// 声纹摘要可能缺艺人名；详情缺失时仍要保留这个尚未核实的组。
-			if result.Method != "acoustid" && r != nil && !sameAlbumNames(e, *r) && candidate.TrackCount > 0 && candidate.TrackCount != len(e.Tracks) {
+			if result.Method != "acoustid" && r != nil && !sameAlbumNames(e, *r) && (e.Classical || !partialNames(e, *r)) && candidate.TrackCount > 0 && candidate.TrackCount != len(e.Tracks) {
 				continue
 			}
 			if result.Method != "model" || result.Snapshot.needsPartialDetail(e, candidate) {
@@ -183,27 +197,40 @@ func checkPartialAlbumMatch(e catalog.CurationEvidence, result MatchResult) (Mat
 			}
 			continue
 		}
-		if result.Method == "model" && len(rows) > 0 && r.Group.ID != rows[0].Group.ID {
-			var c comparison
-			c.compareRelease(e, "search", *r)
-			c.compareTracks(e, "search", *r)
-			if c.passes("search") && (len(e.Tracks) > 4 || c.titleMatch && c.artistMatch) {
-				rows = append(rows, *r)
-				continue
-			}
-		}
 		if matched, _ := partialAlbumRule(e, *r, result.Snapshot); matched != "" {
-			result.partialStructure = true
 			rows = append(rows, *r)
 			if rule == "" {
 				rule = matched
 			}
 		}
 	}
+	if result.Method == "model" && len(rows) > 0 {
+		for _, candidate := range result.Candidates {
+			r := candidate.Release
+			if r == nil || !r.Complete || r.Group.ID == rows[0].Group.ID || blockedCodes(candidate.Conflicts) {
+				continue
+			}
+			if full := decideAlbum(e, "search", []sources.Release{*r}, result.Snapshot); full.Status == "matched" {
+				rows = append(rows, *r)
+			}
+		}
+	}
 	group := sharedGroup(rows)
+	if group == "" && len(rows) > 1 {
+		return uncertain(result, "different_release_groups"), rows
+	}
 	if group == "" || slices.ContainsFunc(unknownGroups, func(id string) bool { return id != group }) {
 		return result, rows
 	}
 	result.Route, result.Conflicts = "", nil
+	for _, r := range rows {
+		var c comparison
+		c.compareRelease(e, result.Method, r)
+		for _, code := range c.conflicts {
+			if editionDifference(code) && !slices.Contains(result.AcceptedDifferences, code) {
+				result.AcceptedDifferences = append(result.AcceptedDifferences, code)
+			}
+		}
+	}
 	return groupMatch(result, rows, rule), nil
 }
