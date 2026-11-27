@@ -1,0 +1,23 @@
+{
+  "body": {
+    "items": [
+      {
+        "accepted_differences": [
+          "title_mismatch"
+        ],
+        "artist": "扫描艺人",
+        "checked_at": "2026-01-01T00:00:00Z",
+        "level": "release",
+        "release_id": "00000000-0000-4000-8000-000000000001",
+        "title": "合成发行 103",
+        "version_uncertain": false
+      }
+    ],
+    "pagination": {
+      "page": 52,
+      "page_size": 2,
+      "total": 103
+    }
+  },
+  "status": 200
+}

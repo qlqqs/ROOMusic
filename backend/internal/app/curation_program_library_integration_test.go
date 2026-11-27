@@ -132,7 +132,8 @@ func TestPostgreSQLCurationProgramLibrary(t *testing.T) {
 func TestPostgreSQLCurationProgramOnlyEmpty(t *testing.T) {
 	f := newProgramFixture(t)
 	f.enable(t)
-	_, r := f.tagged(t)
+	track, r := f.tagged(t)
+	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
 	f.correct(t, f.a, 1, map[string]any{"label": setChange("人工厂牌")})
 	old := f.apply(t, f.a, "fixture", "", map[string]any{"catalog_number": "既有编号"})
 	suppressed := f.apply(t, f.a, "fixture", "", map[string]any{"barcode": r.Barcode})

@@ -1,0 +1,34 @@
+{
+  "body": {
+    "items": [
+      {
+        "accepted_differences": [
+          "catalog_mismatch"
+        ],
+        "artist": "扫描艺人",
+        "checked_at": "2026-01-01T00:00:00Z",
+        "level": "release",
+        "release_id": "00000000-0000-4000-8000-000000000001",
+        "title": "合成发行 003",
+        "version_uncertain": true
+      },
+      {
+        "accepted_differences": [
+          "catalog_mismatch"
+        ],
+        "artist": "扫描艺人",
+        "checked_at": "2026-01-01T00:00:00Z",
+        "level": "release",
+        "release_id": "00000000-0000-4000-8000-000000000002",
+        "title": "合成发行 004",
+        "version_uncertain": true
+      }
+    ],
+    "pagination": {
+      "page": 2,
+      "page_size": 2,
+      "total": 102
+    }
+  },
+  "status": 200
+}

@@ -1,0 +1,14 @@
+{
+  "body": {
+    "affected_releases": 100,
+    "next_cursor": "100",
+    "reverted": 100,
+    "skipped": [
+      {
+        "code": "revert_conflict",
+        "operation_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  "status": 200
+}
