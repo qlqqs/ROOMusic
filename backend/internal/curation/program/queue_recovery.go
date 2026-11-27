@@ -88,12 +88,21 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 			}
 			step += "/" + provider + "/" + externalID
 		}
-		u := unit{subject: t.subject, id: t.id, ruleVersion: resourceRuleVersion}
+		u := unit{subject: t.subject, id: t.id, ruleVersion: mediaRuleVersion(t.subject)}
 		for advance := 1; advance <= limit; advance++ {
 			u.generation = item.state.Generation + advance
 			if u.key(step) == key {
 				generations[t] = max(generations[t], u.generation)
 				break
+			}
+			// 升级前已写入、尚未结项的歌词仍可用旧资料版本恢复。
+			if t.subject == "lyrics" && item.state.RuleVersion == resourceRuleVersion {
+				legacy := u
+				legacy.ruleVersion = resourceRuleVersion
+				if legacy.key(step) == key {
+					generations[t] = max(generations[t], u.generation)
+					break
+				}
 			}
 		}
 	}
@@ -118,7 +127,7 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 			}
 		}
 		s := item.state
-		s.Subject, s.TargetID, s.InputDigest, s.RuleVersion = t.subject, t.id, item.input, resourceRuleVersion
+		s.Subject, s.TargetID, s.InputDigest, s.RuleVersion = t.subject, t.id, item.input, mediaRuleVersion(t.subject)
 		s.Status, s.Attempts, s.Generation = "done", s.Attempts+1, generation
 		s.RetryCount, s.NextAttemptAt, s.Result = 0, nil, nil
 		if err := curation.SaveWorkState(ctx, tx, s); err != nil {

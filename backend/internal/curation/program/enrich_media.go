@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -14,6 +17,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/sources"
+	"golang.org/x/text/cases"
 )
 
 func artworkGap(e catalog.CurationEvidence) bool {
@@ -113,6 +117,15 @@ func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvi
 	return "no_match", nil
 }
 
+const lyricsRuleVersion int16 = 102
+
+func mediaRuleVersion(subject string) int16 {
+	if subject == "lyrics" {
+		return lyricsRuleVersion
+	}
+	return resourceRuleVersion
+}
+
 func lyricsGap(t catalog.CurationTrack) bool {
 	return !t.LocalLyrics && !t.ExternalLyrics && looseKey(t.EffectiveTitleAuth.SearchValue(t.EffectiveTitle)) != "" && !lyricsArtistPlaceholder(t) && looseKey(t.EffectiveArtist) != "" && t.DurationSeconds > 0
 }
@@ -122,6 +135,20 @@ func lyricsArtistPlaceholder(t catalog.CurationTrack) bool {
 }
 
 var artistSeparator = regexp.MustCompile(`\b(?:feat|ft)\.|[&/、,;×]`)
+var lyricsArtistAlias = regexp.MustCompile(`^([^()（）]+)(?:\(([^()（）]+)\)|（([^()（）]+)）)$`)
+var lyricsDatedRemaster = regexp.MustCompile(`(?i)(?:\s*[（(\[]\s*remaster(?:ed)?\s+[0-9]{4}\s*[)）\]]|\s+(?:[-–—]\s*)?remaster(?:ed)?\s+[0-9]{4})\s*$`)
+
+func lyricsArtistNames(name string) []string {
+	parts := lyricsArtistAlias.FindStringSubmatch(strings.TrimSpace(name))
+	if parts == nil {
+		return nil
+	}
+	outer, inner := strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2]+parts[3])
+	if outer == "" || inner == "" {
+		return nil
+	}
+	return []string{outer, inner}
+}
 
 func primaryArtistKey(name string) string {
 	key := textnorm.Text(name)
@@ -136,7 +163,10 @@ func lyricsArtistMatches(local, external string) bool {
 		return true
 	}
 	first := primaryArtistKey(local)
-	return first != "" && first == primaryArtistKey(external)
+	if first != "" && first == primaryArtistKey(external) {
+		return true
+	}
+	return slices.ContainsFunc(lyricsArtistNames(local), func(name string) bool { return sameText(name, external) })
 }
 
 type lyricsChoice struct {
@@ -145,13 +175,27 @@ type lyricsChoice struct {
 	synced   bool
 }
 
-func usableLyrics(body string) (string, bool) {
+func usableLyrics(body string) (string, catalog.Lyrics, bool) {
 	body, ok := metadata.NormalizeLyrics(body)
 	if !ok {
-		return "", false
+		return "", catalog.Lyrics{}, false
 	}
-	_, ok = catalog.ParseLyrics(body)
-	return body, ok
+	parsed, ok := catalog.ParseLyrics(body)
+	return body, parsed, ok
+}
+
+func lyricsBodyHash(lyrics catalog.Lyrics) [sha256.Size]byte {
+	lines := make([]string, 0, len(lyrics.Lines))
+	for _, line := range lyrics.Lines {
+		lines = append(lines, line.Text)
+	}
+	body := strings.Map(func(r rune) rune {
+		if unicode.IsPunct(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(lines, " "))
+	return sha256.Sum256([]byte(cases.Fold().String(strings.Join(strings.Fields(body), " "))))
 }
 
 func candidateLyrics(t catalog.CurationTrack, item sources.Lyrics) (lyricsChoice, bool) {
@@ -159,21 +203,21 @@ func candidateLyrics(t catalog.CurationTrack, item sources.Lyrics) (lyricsChoice
 		!sameText(t.EffectiveTitle, item.Title) || !lyricsArtistMatches(t.EffectiveArtist, item.Artist) {
 		return lyricsChoice{}, false
 	}
-	plain, hasPlain := usableLyrics(item.Plain)
-	synced, hasSynced := usableLyrics(item.Synced)
-	if !hasPlain && !hasSynced {
+	plain, plainBody, hasPlain := usableLyrics(item.Plain)
+	synced, syncedBody, hasSyncedField := usableLyrics(item.Synced)
+	if !hasPlain && !hasSyncedField {
 		return lyricsChoice{}, false
 	}
 	// 同一份原词可能同时有纯文本记录和附带时间轴的记录。
-	content := plain
+	content, text := plainBody, plain
 	if !hasPlain {
-		content = synced
+		content = syncedBody
 	}
-	out := lyricsChoice{id: item.ID, text: plain, hash: sha256.Sum256([]byte(content)), synced: hasSynced}
-	if hasSynced {
-		out.text = synced
+	hasTimestamps := syncedBody.Kind == catalog.LyricsKindSynced
+	if hasTimestamps || !hasPlain {
+		text = synced
 	}
-	return out, true
+	return lyricsChoice{id: item.ID, text: text, hash: lyricsBodyHash(content), synced: hasTimestamps}, true
 }
 
 func chooseLyrics(t catalog.CurationTrack, items []sources.Lyrics) (lyricsChoice, string) {
@@ -199,33 +243,94 @@ func chooseLyrics(t catalog.CurationTrack, items []sources.Lyrics) (lyricsChoice
 func (w *Worker) applyLyrics(ctx context.Context, u *unit, e catalog.CurationEvidence, t catalog.CurationTrack) (string, error) {
 	return w.mediaFallback(ctx, u, sources.LyricsLookup, func(provider string) (string, error) { return w.lyricsFrom(ctx, u, e, t, provider) })
 }
+
+func lyricsSimplifiedName(name string) string {
+	var converted strings.Builder
+	for _, r := range name {
+		if unicode.Is(unicode.Han, r) {
+			converted.WriteString(textnorm.Text(string(r)))
+		} else {
+			converted.WriteRune(r)
+		}
+	}
+	return converted.String()
+}
+
+func lyricsQueries(query sources.LyricsQuery) []sources.LyricsQuery {
+	queries := []sources.LyricsQuery{query}
+	add := func(q sources.LyricsQuery) {
+		if !slices.Contains(queries, q) {
+			queries = append(queries, q)
+		}
+	}
+	addNames := func(q sources.LyricsQuery) {
+		add(q)
+		add(sources.LyricsQuery{Title: q.Title, Artist: q.Artist})
+	}
+	album := editionSuffix.ReplaceAllString(query.Album, "")
+	album = strings.TrimSpace(lyricsDatedRemaster.ReplaceAllString(album, ""))
+	if album != "" && album != query.Album {
+		query.Album = album
+		add(query)
+	}
+	original := query
+	converted := query
+	converted.Title, converted.Artist = lyricsSimplifiedName(query.Title), lyricsSimplifiedName(query.Artist)
+	if converted != original {
+		addNames(converted)
+	}
+	for _, name := range lyricsArtistNames(original.Artist) {
+		query = original
+		query.Artist = name
+		addNames(query)
+		query.Title, query.Artist = converted.Title, lyricsSimplifiedName(name)
+		addNames(query)
+	}
+	add(sources.LyricsQuery{Title: original.Title, Artist: original.Artist})
+	return queries
+}
+
+func lookupLyrics(ctx context.Context, finder sources.LyricsFinder, e catalog.CurationEvidence, t catalog.CurationTrack) (lyricsChoice, string, error) {
+	query := sources.LyricsQuery{Title: t.EffectiveTitle, Artist: t.EffectiveArtist, DurationSeconds: t.DurationSeconds}
+	if !e.TitlePlaceholder {
+		query.Album = e.Title
+	}
+	for _, q := range lyricsQueries(query) {
+		if q.DurationSeconds > 0 {
+			item, err := finder.LyricsFor(ctx, q)
+			if mediaMiss(err) {
+				continue
+			}
+			if err != nil {
+				return lyricsChoice{}, "", err
+			}
+			if choice, accepted := candidateLyrics(t, item); accepted {
+				return choice, "done", nil
+			}
+			continue
+		}
+		items, err := finder.SearchLyrics(ctx, q)
+		if mediaMiss(err) {
+			continue
+		}
+		if err != nil {
+			return lyricsChoice{}, "", err
+		}
+		if choice, status := chooseLyrics(t, items); status != "no_match" {
+			return choice, status, nil
+		}
+	}
+	return lyricsChoice{}, "no_match", nil
+}
+
 func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvidence, t catalog.CurationTrack, provider string) (string, error) {
 	finder, ok := w.sources.LyricsFinder(provider)
 	if !ok {
 		return "", operations.Conflict("source_disabled", "歌词源不可用")
 	}
-	query := sources.LyricsQuery{Title: t.EffectiveTitle, Artist: t.EffectiveArtist, DurationSeconds: t.DurationSeconds}
-	if !e.TitlePlaceholder {
-		query.Album = e.Title
-	}
-	exact, err := finder.LyricsFor(ctx, query)
-	if err != nil && !mediaMiss(err) {
-		return "", err
-	}
-	choice, accepted := candidateLyrics(t, exact)
-	if err != nil || !accepted {
-		items, err := finder.SearchLyrics(ctx, sources.LyricsQuery{Title: t.EffectiveTitle, Artist: t.EffectiveArtist})
-		if mediaMiss(err) {
-			return "no_match", nil
-		}
-		if err != nil {
-			return "", err
-		}
-		var status string
-		choice, status = chooseLyrics(t, items)
-		if status != "done" {
-			return status, nil
-		}
+	choice, status, err := lookupLyrics(ctx, finder, e, t)
+	if err != nil || status != "done" {
+		return status, err
 	}
 	if hasMarker(e.Suppressions, "track", t.ID, "lyrics", choice.text) ||
 		hasMarker(e.Suppressions, "track", t.ID, "lyrics_source", provider+"\x00"+choice.id) {
