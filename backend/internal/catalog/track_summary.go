@@ -98,7 +98,7 @@ func (s *Store) LoadTrackSummaries(ctx context.Context, trackIDs []string) (map[
 		if err := rows.Scan(targets...); err != nil {
 			return nil, fmt.Errorf("load track summaries: %w", err)
 		}
-		item.ArtistRefs, err = decodeArtistRefs(refs)
+		item.ArtistRefs, err = decodeArtistRefsForDisplay(refs, &item.Artist)
 		if err != nil {
 			return nil, fmt.Errorf("load track summaries: %w", err)
 		}

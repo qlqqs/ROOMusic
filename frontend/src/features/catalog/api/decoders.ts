@@ -27,7 +27,7 @@ export const artworkDecoder = d.object({
 /** 一个署名最多对应的艺人引用数（与后端一致）。 */
 export const MAX_ARTIST_REFS = 100;
 
-// 署名对应的艺人（M5 ⑤）：artist_id 是有效艺人，name 是这处署名的原写法（链接文字用它），display_name 是艺人的主显示名。
+// 署名对应的艺人（M5 ⑤）：artist_id 是有效艺人，name 是链接文字（路径推断取有效主名，标签、人工修正和自动层保留原写法），display_name 是艺人的主显示名。
 // 艺人数据还在整理时后端给空数组，文字与播放事实照常；前端只消费这些明确的 ID，不按同名字符串猜人。
 export const artistRefDecoder = d.object({
   artist_id: d.uuid(),
