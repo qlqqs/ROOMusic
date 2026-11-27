@@ -106,6 +106,15 @@ R1 与 T0 并行，各用独立工作目录，用 Orca 编排（实现 → 测�
    主代理逐张对照真实目录，结果写入 `research/fill-trial-<日期>.md`。
 7. 对照第 1 步的真机验收：放宽规则匹配逐张核对，错连为 0。
    - 已完成：11 张放宽规则匹配与 9 张新增匹配错连为 0，见 `research/step1-acceptance-2026-11-27.md`。
+8. P1 实现、三轮返工、测试 → 合入 main（`15b881f8`）→ 上线 `local-2686c8e8`。
+   - 真机验收两项未达成：声纹截断、组级不重查。见 `research/p1-acceptance-2026-11-27.md`。
+9. P2 与两处补丁（规则 111）实现、测试四轮 → 合入 main（`97f62ef4`、`fce34556`）→ 上线 `local-28bc01fb`。
+   - 真机验收：程序自己认到 Hounds of Love，错连为 0。见 `research/p2-acceptance-2026-11-27.md`。
+10. P2b（规则 112）实现、修复、测试 → 合入 main（`efa38d10`）。
+11. C1：实现、两轮返工、测试 → 合并 main 后跑整理相关 596 个 PostgreSQL 用例与整库 142 个样本 → 合入 main（`afc24393`）。
+12. C2：前端 → 合入 main（`2c01fdc1`）→ 与 P2b 一起上线 `local-2c01fdc1`（迁移 0113）。
+    - 真机验收：错写为 0；まぼろし 借 CUE 目录号认到确切版本；5 个范围因 `directory_id` 解析问题被搁置。见 `research/c1-acceptance-2026-11-27.md`。
+13. C1b：`directory_id` 出处、逐字段容错、迁移 0114 放回搁置范围 → 上线后补验。
 
 ## 回退
 
