@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -158,6 +159,109 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting' AND attempts=0 AND last_error IS NULL`)
 }
 
+func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
+	f := newSchedulerFixture(t)
+	const directory = "合成曲库/夜航 [WEB]"
+	a, _ := seedCorrectionRelease(t, f.application, f.rootID, directory, "扫描甲")
+	b, _ := seedCorrectionRelease(t, f.application, f.rootID, directory, "扫描乙")
+	projectCorrections(t, f.application, a, b)
+	correctionSchedulerModel(t, f, "mock-model")
+	f.enable(t)
+	request := f.nextModel(t, "mock-model", false)
+	item := correctionRequestItems(t, request, 1)[0]
+	if len(item.Releases) != 2 || len(item.Directories) != 1 || item.Directories[0].Path != directory {
+		t.Fatalf("期望两张发行共用一份目录出处：%+v", item)
+	}
+	var album, legacy curation.FillRelease
+	for _, release := range item.Releases {
+		switch release.Scan["album"] {
+		case "扫描甲":
+			album = release
+		case "扫描乙":
+			legacy = release
+		}
+	}
+	if album.ID == "" || len(legacy.Files) != 1 {
+		t.Fatalf("请求缺少两张合成发行：%+v", item.Releases)
+	}
+	segment := 1
+	dirID := item.Directories[0].ID
+	dirSource := curation.FillCitation{Directory: dirID, Segment: &segment, Quote: "夜航 [WEB]"}
+	request.answerItems(t, map[string]any{"item_id": item.ID, "digest": item.Digest, "fields": []curation.FillField{
+		{Target: album.ID, Field: "album", Value: "夜航 [WEB]", Source: dirSource},
+		{Target: dirID, Field: "group", Value: "夜航", Source: dirSource},
+		{Target: legacy.ID, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: legacy.Files[0].ID, Segment: &segment, Quote: "[WEB]"}},
+	}})
+	schedulerWait(t, "两张发行的目录修正完成", func() bool {
+		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) == 1
+	})
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes
+		WHERE status='done' AND cardinality(release_ids)=2 AND jsonb_array_length(result)=3
+		  AND result @> jsonb_build_array(
+		    jsonb_build_object('field','album','target',$1::text,'accepted',true,'source',jsonb_build_object('directory_id',$2::text,'segment',1,'quote','夜航 [WEB]')),
+		    jsonb_build_object('field','group','target',$2::text,'accepted',true,'source',jsonb_build_object('directory_id',$2::text,'segment',1,'quote','夜航 [WEB]')),
+		    '{"field":"medium","accepted":true}'::jsonb)`, a, directory)
+	b3RequireCount(t, f.application, 4, `SELECT count(*) FROM curation_correction_values`)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='夜航 [WEB]'`, a)
+
+	replacement := autoRequest(a, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "外部夜航"})
+	replacement.OnlyEmpty = true
+	external, err := f.writer.Apply(t.Context(), replacement)
+	requireCurationOK(t, err)
+	if len(external.Written) != 1 || len(external.Skipped) != 0 {
+		t.Fatalf("外部值应接管目录修正：%+v", external)
+	}
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='外部夜航'`, a)
+
+	var page struct {
+		Items []struct {
+			ReleaseID string `json:"release_id"`
+			Fields    []struct {
+				Field, After string
+				Active       bool
+				Sources      []map[string]any
+			}
+		}
+	}
+	getJSON(t, f.application, &f.admin, correctionAPI+"?page=1&page_size=10", &page)
+	directorySource := map[string]any{"directory": directory, "segment": float64(1), "quote": "夜航 [WEB]"}
+	legacyID := programString(t, f.application, `SELECT sources->0->>'file_id' FROM curation_correction_values WHERE release_id=$1 AND field='medium'`, b)
+	if legacyID == "" || legacyID == legacy.Files[0].ID {
+		t.Fatalf("旧文件出处应持久化真实文件编号，得到 %q", legacyID)
+	}
+	fileSource := map[string]any{"file_id": legacyID, "path": directory + "/扫描乙.flac", "segment": float64(1), "quote": "[WEB]"}
+	type fieldKey struct{ release, field string }
+	want := map[fieldKey]struct {
+		value  string
+		active bool
+		source map[string]any
+	}{
+		{a, "album"}:  {"夜航 [WEB]", false, directorySource},
+		{a, "group"}:  {"夜航", true, directorySource},
+		{b, "group"}:  {"夜航", true, directorySource},
+		{b, "medium"}: {"WEB", true, fileSource},
+	}
+	if len(page.Items) != 2 {
+		t.Fatalf("修正列表应返回两张发行：%+v", page)
+	}
+	for _, release := range page.Items {
+		for _, field := range release.Fields {
+			key := fieldKey{release.ReleaseID, field.Field}
+			expected, ok := want[key]
+			if !ok || field.After != expected.value || field.Active != expected.active ||
+				len(field.Sources) != 1 || !maps.Equal(field.Sources[0], expected.source) {
+				t.Errorf("发行字段 %+v：实际 %+v，期望 %+v", key, field, expected)
+			}
+			delete(want, key)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("修正列表缺字段：%+v", want)
+	}
+	f.undo(t, external.OperationID)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='夜航 [WEB]'`, a)
+}
+
 func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
 	f := newCurationFixture(t)
@@ -179,7 +283,7 @@ func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 	dir := 0
 	file := r.Files[0].ID
 	completeCorrection(t, f, run, f.batch(t, "model"), item,
-		correctionPathAlbum(r),
+		curation.FillField{Target: a, Field: "album", Value: "合成修正 [WEB]", Source: curation.FillCitation{Directory: "合成修正 [WEB]", Segment: &dir, Quote: "合成修正 [WEB]"}},
 		curation.FillField{Target: a, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: file, Segment: &dir, Quote: "[WEB]"}},
 	)
 	get("progress-correction", curationBase+"/progress")

@@ -34,7 +34,7 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 		{"引文位于别的标签", "release", "album", "Ａ面とＢ面", FillCitation{File: "track", Tag: "ALBUM", Quote: "Ａ面とＢ面"}, "quote_not_found"},
 		{"引文位于别的路径段", "release", "album", "曲库", FillCitation{File: "track", Segment: &dir, Quote: "曲库"}, "quote_not_found"},
 		{"未知路径段", "release", "album", "星の海", FillCitation{File: "track", Segment: &outside, Quote: "星の海"}, "unknown_path_segment"},
-		{"同时选择标签与路径", "release", "album", "星の海", FillCitation{File: "track", Tag: "ALBUM", Segment: &dir, Quote: "星の海"}, "invalid_source_selector"},
+		{"同时选择标签与路径", "release", "album", "星の海", FillCitation{File: "track", Tag: "ALBUM", Segment: &dir, Quote: "星の海"}, "invalid_source"},
 		{"未知文件", "track", "title", "另一首", FillCitation{File: "missing", Tag: "TITLE", Quote: "另一首"}, "unknown_source_file"},
 		{"引用其他曲目的文件", "track", "title", "另一首", FillCitation{File: "other", Tag: "TITLE", Quote: "另一首"}, "invalid_target_or_field"},
 		{"任意截词", "release", "album", "星", FillCitation{File: "track", Tag: "ALBUM", Quote: "星"}, "unsupported_transformation"},

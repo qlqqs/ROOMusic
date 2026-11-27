@@ -55,6 +55,9 @@ func TestBindFillAnswersIsolatesRows(t *testing.T) {
 		{"串行片段", []json.RawMessage{a, answer("i2", "摘要乙", "雨天"), c}, []string{"", "", ""}, []string{"", "quote_not_found", ""}},
 		{"长号不能绑定", []json.RawMessage{a, answer("目录乙", "摘要乙", "晴天"), c}, []string{"", "missing_row", ""}, []string{"", "", ""}},
 		{"单行格式错", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","digest":"摘要乙","fields":[],"hints":[],"extra":0}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
+		{"缺来源摘要", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","fields":[]}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
+		{"缺字段数组", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","digest":"摘要乙"}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
+		{"重复行级键", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","digest":"摘要乙","digest":"摘要乙","fields":[]}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := makeRows()
@@ -73,6 +76,96 @@ func TestBindFillAnswersIsolatesRows(t *testing.T) {
 				if len(got.Checks) != 1 || got.Checks[0].Reason != reason || got.Checks[0].Accepted != (reason == "") {
 					t.Errorf("%s 核对=%+v，期望原因 %q", got.Input.ShortID, got.Checks, reason)
 				}
+			}
+		})
+	}
+}
+
+func TestBindFillAnswersIsolatesInvalidSources(t *testing.T) {
+	item := curation.FillItem{ID: "混合范围", Digest: "混合摘要",
+		Directories: []string{"曲库/夜航", "曲库/合成 [WEB]"},
+		Releases: []curation.FillRelease{
+			{ID: "发行甲", Files: []curation.FillFile{{ID: "文件甲", Path: "曲库/夜航/01.flac", Tags: map[string][]string{"TITLE": {"启程"}}}}},
+			{ID: "发行乙", Files: []curation.FillFile{{ID: "文件乙", Path: "曲库/合成 [WEB]/整轨.flac", Cue: "曲库/合成 [WEB]/AB-102.cue"}}},
+		},
+	}
+	for _, tc := range []struct{ name, source string }{
+		{"混用目录和文件", `{"directory_id":"d1","file_id":"f1","segment":1,"quote":"夜航"}`},
+		{"重复出处键", `{"directory_id":"d1","segment":1,"segment":1,"quote":"夜航"}`},
+		{"未知出处键", `{"directory_id":"d1","segment":1,"quote":"夜航","side":0}`},
+		{"缺必填引文", `{"directory_id":"d1","segment":1}`},
+		{"段号类型错误", `{"directory_id":"d1","segment":"1","quote":"夜航"}`},
+		{"空引文键值", `{"directory_id":"d1","segment":1,"quote":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := json.RawMessage(`{"item_id":"i1","digest":"混合摘要","fields":[
+				{"target":"r1","field":"album","value":"夜航","source":{"directory_id":"d1","segment":1,"quote":"夜航"}},
+				{"target":"r1","field":"year","value":"2024","source":` + tc.source + `},
+				{"target":"f1","field":"title","value":"启程","source":{"file_id":"f1","tag":"TITLE","quote":"启程"}},
+				{"target":"r2","field":"medium","value":"WEB","source":{"file_id":"f2","segment":1,"quote":"[WEB]"}},
+				{"target":"r2","field":"catalog_number","value":"AB-102","source":{"file_id":"f2","cue_segment":2,"quote":"AB-102.cue"}}
+			]}`)
+			rows := []fillRow{newFillRow(item, 1)}
+			bindFillAnswers(rows, []json.RawMessage{raw})
+			row := rows[0]
+			if row.Error != "" || len(row.Checks) != 5 {
+				t.Fatalf("混合答复应保留整行和五个核对结果：%+v", row)
+			}
+			for i, want := range []struct{ target, field, file, directory, reason string }{
+				{"发行甲", "album", "", "曲库/夜航", ""},
+				{"发行甲", "year", "", "", "invalid_source"},
+				{"文件甲", "title", "文件甲", "", ""},
+				{"发行乙", "medium", "文件乙", "", ""},
+				{"发行乙", "catalog_number", "文件乙", "", ""},
+			} {
+				check := row.Checks[i]
+				if check.Target != want.target || check.Field != want.field || check.Source.File != want.file ||
+					check.Source.Directory != want.directory || check.Reason != want.reason || check.Accepted != (want.reason == "") {
+					t.Errorf("字段 %d 核对=%+v，期望 %+v", i, check, want)
+				}
+			}
+		})
+	}
+}
+
+func TestFillDirectoryEvidenceScope(t *testing.T) {
+	item := curation.FillItem{ID: "范围甲", Digest: "摘要甲",
+		Directories: []string{"上层/北窗", "上层/南窗"},
+		Releases: []curation.FillRelease{
+			{ID: "北窗发行", Files: []curation.FillFile{{ID: "北窗文件", Path: "上层/北窗/01.flac"}}},
+			{ID: "南窗发行", Files: []curation.FillFile{{ID: "南窗文件", Path: "上层/南窗/01.flac"}}},
+		},
+	}
+	other := curation.FillItem{ID: "范围乙", Digest: "摘要乙", Directories: []string{"别库/东窗", "别库/西窗", "别库/后窗"}}
+	for _, tc := range []struct {
+		name, target, field, directory, quote, reason string
+		segment                                       int
+	}{
+		{"同目录的发行", "r1", "album", "d1", "北窗", "", 1},
+		{"本目录的分组", "d2", "group", "d2", "南窗", "", 1},
+		{"曲目引用目录", "f1", "title", "d1", "北窗", "invalid_source", 1},
+		{"发行引用别的目录", "r2", "album", "d1", "北窗", "invalid_source", 1},
+		{"分组引用别的目录", "d2", "group", "d1", "北窗", "invalid_source", 1},
+		{"其他范围的短号", "r1", "album", "d3", "后窗", "unknown_source_directory", 1},
+		{"段号越界", "r1", "album", "d1", "北窗", "unknown_path_segment", 2},
+		{"引文只在其他段", "r1", "album", "d1", "北窗", "quote_not_found", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			field := curation.FillField{Target: tc.target, Field: tc.field, Value: tc.quote,
+				Source: curation.FillCitation{Directory: tc.directory, Segment: &tc.segment, Quote: tc.quote}}
+			raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": []curation.FillField{field}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := []fillRow{newFillRow(item, 1), newFillRow(other, 2)}
+			bindFillAnswers(rows, []json.RawMessage{raw, json.RawMessage(`{"item_id":"i2","digest":"摘要乙","fields":[]}`)})
+			if rows[0].Error != "" || rows[1].Error != "" || len(rows[0].Checks) != 1 {
+				t.Fatalf("两行绑定出错：%+v", rows)
+			}
+			got := rows[0].Checks[0]
+			wantDirectory := rows[0].Input.IDs[tc.directory]
+			if got.Reason != tc.reason || got.Accepted != (tc.reason == "") || got.Source.Directory != wantDirectory {
+				t.Errorf("核对=%+v，期望目录 %q、原因 %q", got, wantDirectory, tc.reason)
 			}
 		})
 	}

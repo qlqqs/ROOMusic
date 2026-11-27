@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	114: correctionRetryRollbackFixture,
 	113: correctionRollbackFixture,
 	107: `UPDATE scan_schedule SET parser_version=7,grouping_version=9 WHERE id=1;
  UPDATE scan_runs SET trigger_kind='upgrade',upgrade_pending=(status='running');
@@ -631,9 +632,19 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
  'a1030000-0000-4000-8000-000000000006','artist_credit','certain');
  INSERT INTO curation_model_usage(day,input_tokens,output_tokens) VALUES('2026-01-02',90,30);`)
 			}
+			if m.Version == 114 {
+				rollbackExec(t, db, rollbackFixtures[m.Version])
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s1 := rollbackSnapshot(t, db)
+			if m.Version == 114 {
+				assertCorrectionRetryMigration(t, db)
+				// 下行保留升级后已重新领取的进度。
+				rollbackExec(t, db, `UPDATE curation_correction_scopes SET status='in_progress',
+ run_id='a1140000-0000-4000-8000-000000000001',claimed_at='2026-01-03T00:00:00Z' WHERE directory_key='恢复范围'`)
+				s0.Data["curation_correction_scopes"] = rollbackSnapshot(t, db).Data["curation_correction_scopes"]
+			}
 			if artistWeb {
 				assertArtistWebMigrationSeed(t, db)
 				rollbackExec(t, db, `UPDATE curation_artist_web_queue SET generation=1,state='stopped',started_at=now(),stopped_at=now() WHERE id;
@@ -707,7 +718,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if rollbackNeedsFixture(s0, s1) && !ok {
 				t.Fatalf("迁移 %d 改变旧约束或枚举，必须补 rollbackFixtures 的新取值数据", m.Version)
 			}
-			if fixture != "" {
+			if fixture != "" && m.Version != 114 {
 				rollbackExec(t, db, fixture)
 			}
 			if m.Version == 113 {
@@ -825,6 +836,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 114 && s2.Data["curation_correction_scopes"] != s3.Data["curation_correction_scopes"] {
+				t.Fatalf("0114 再升级改变了范围进度：%s → %s", s2.Data["curation_correction_scopes"], s3.Data["curation_correction_scopes"])
+			}
 			if m.Version == 113 {
 				rollbackExec(t, db, correctionRollbackFixture)
 			}

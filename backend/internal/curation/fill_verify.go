@@ -14,12 +14,14 @@ import (
 )
 
 type FillCitation struct {
-	File       string `json:"file_id"`
-	Tag        string `json:"tag,omitempty"`
-	CueSegment *int   `json:"cue_segment,omitempty"`
-	Encoding   string `json:"encoding,omitempty"`
-	Segment    *int   `json:"segment,omitempty"`
-	Quote      string `json:"quote"`
+	DecodeError string `json:"-"`
+	File        string `json:"file_id,omitempty"`
+	Directory   string `json:"directory_id,omitempty"`
+	Tag         string `json:"tag,omitempty"`
+	CueSegment  *int   `json:"cue_segment,omitempty"`
+	Encoding    string `json:"encoding,omitempty"`
+	Segment     *int   `json:"segment,omitempty"`
+	Quote       string `json:"quote"`
 }
 type FillField struct {
 	Target string       `json:"target"`
@@ -250,6 +252,19 @@ func fillValues(source, field string, filename bool, artists []string, artistSep
 	return values
 }
 
+func (c FillCitation) Valid() bool {
+	if strings.TrimSpace(c.Quote) == "" || (c.File == "") == (c.Directory == "") {
+		return false
+	}
+	if c.Directory != "" {
+		return c.Segment != nil && c.Tag == "" && c.Encoding == "" && c.CueSegment == nil
+	}
+	if c.Tag != "" {
+		return c.Segment == nil && c.CueSegment == nil
+	}
+	return c.Encoding == "" && (c.Segment != nil) != (c.CueSegment != nil)
+}
+
 func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	checks := make([]FillCheck, len(fields))
 	type location struct{ owner, locator string }
@@ -267,11 +282,22 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		file    *FillFile
 	}
 	lookup := map[string]fileRef{}
+	type directoryMember struct{ dir, release string }
+	directories := map[directoryMember]fileRef{}
+	first := map[string]fileRef{}
+	var directoryFile FillFile
+	refs := make([]fileRef, len(fields))
 	for j := range item.Releases {
 		r := &item.Releases[j]
 		for k := range r.Files {
 			f := &r.Files[k]
 			lookup[f.ID] = fileRef{r, f}
+			dir := path.Dir(f.Path)
+			ref := fileRef{r, &directoryFile}
+			directories[directoryMember{dir, r.ID}] = ref
+			if first[dir].release == nil {
+				first[dir] = ref
+			}
 		}
 	}
 	type fieldKey struct{ target, field string }
@@ -281,11 +307,31 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	locations := make([]location, len(fields))
 	for i, p := range fields {
 		c := FillCheck{FillField: p}
-		if fillArtist(p.Field) {
-			count[fieldKey{p.Target, p.Field}]++
-		}
 		checks[i] = c
+		if p.Source.DecodeError != "" {
+			checks[i].Reason = p.Source.DecodeError
+			continue
+		}
+		if !p.Source.Valid() {
+			checks[i].Reason = "invalid_source"
+			continue
+		}
 		ref := lookup[p.Source.File]
+		if dir := p.Source.Directory; dir != "" {
+			if !slices.Contains(item.Directories, dir) || first[dir].release == nil {
+				checks[i].Reason = "unknown_source_directory"
+				continue
+			}
+			ref = directories[directoryMember{dir, p.Target}]
+			if p.Field == "group" && p.Target == dir {
+				ref = first[dir]
+			}
+			if ref.release == nil || p.Field == "group" && p.Target != dir {
+				checks[i].Reason = "invalid_source"
+				continue
+			}
+		}
+		refs[i] = ref
 		r, f := ref.release, ref.file
 		if f == nil {
 			checks[i].Reason = "unknown_source_file"
@@ -297,15 +343,13 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 			checks[i].Scan = r.Scan[p.Field]
 		case slices.Contains(fillTrackFields, p.Field) && p.Target == f.ID:
 			checks[i].Scan = f.Scan[p.Field]
-		case p.Field == "group" && p.Target == path.Dir(f.Path):
+		case p.Field == "group" && (p.Source.Directory != "" || p.Target == path.Dir(f.Path)):
 			checks[i].Scan = r.Scan["album"]
 		default:
 			checks[i].Reason = "invalid_target_or_field"
 			continue
 		}
-		if !fillArtist(p.Field) {
-			count[fieldKey{p.Target, p.Field}]++
-		}
+		count[fieldKey{p.Target, p.Field}]++
 		if !fillTitle(p.Field) && p.Field != "alias" {
 			checks[i].Reason = verifyFillField(*r, *f, p, nil)
 		}
@@ -365,7 +409,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	for key, indices := range artists {
 		scan := map[string]bool{}
 		c := checks[indices[0]]
-		ref := lookup[c.Source.File]
+		ref := refs[indices[0]]
 		stored := scannedFillArtists(ref.release, ref.file, c.Field)
 		if len(stored) == 0 && c.Scan != "" {
 			scan[c.Scan] = true
@@ -406,7 +450,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		if !c.Accepted || (!fillTitle(c.Field) && c.Field != "alias") {
 			continue
 		}
-		ref := lookup[c.Source.File]
+		ref := refs[i]
 		r, f := ref.release, ref.file
 		names := slices.Concat(r.Artists, f.Artists, f.Real["album_artist"], f.Real["artist"], []string{r.Scan["album_artist"], f.Scan["artist"]})
 		for _, key := range []fieldKey{{r.ID, "album_artist"}, {f.ID, "artist"}} {
@@ -424,6 +468,9 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 }
 
 func (f FillFile) citationPath(c FillCitation) (*int, []string) {
+	if c.Directory != "" {
+		return c.Segment, strings.Split(c.Directory, "/")
+	}
 	if c.CueSegment != nil {
 		if f.Cue == "" {
 			return c.CueSegment, nil
@@ -440,9 +487,6 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 	}
 	index, parts := f.citationPath(cit)
 	isPath := index != nil
-	if cit.Segment != nil && cit.CueSegment != nil || isPath && cit.Encoding != "" || isPath == (cit.Tag != "") {
-		return "invalid_source_selector"
-	}
 	var raw []string
 	filename := false
 	if isPath {
@@ -451,7 +495,7 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 			return "unknown_path_segment"
 		}
 		raw = []string{parts[i]}
-		filename = i == len(parts)-1
+		filename = cit.Directory == "" && i == len(parts)-1
 	} else {
 		if cit.Encoding != "" {
 			if v := f.Readings[cit.Encoding][cit.Tag]; v != "" {
@@ -605,7 +649,7 @@ func findArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit,
 	first := checks[indices[0]].Source
 	for _, i := range indices {
 		c := checks[i]
-		if c.Source.File != f.ID || c.Source.Tag != first.Tag || c.Source.Encoding != first.Encoding || !sameSegment(c.Source.Segment, first.Segment) || !sameSegment(c.Source.CueSegment, first.CueSegment) {
+		if c.Source.File != first.File || c.Source.Directory != first.Directory || c.Source.Tag != first.Tag || c.Source.Encoding != first.Encoding || !sameSegment(c.Source.Segment, first.Segment) || !sameSegment(c.Source.CueSegment, first.CueSegment) {
 			return LocalSplit{}, "", false
 		}
 		names = append(names, c.Value)
