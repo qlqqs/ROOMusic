@@ -47,9 +47,10 @@ func TestAlbumContraryEvidence(t *testing.T) {
 			method := "barcode"
 			switch code {
 			case "duration_mismatch":
-				e.Tracks[0].DurationSeconds = 104
+				e.Tracks[0].DurationSeconds = 106
 			case "barcode_mismatch":
 				r.Barcode = "222222222222"
+				r.Media[0].Tracks[0].LengthMS = nil
 			case "catalog_mismatch":
 				r.Labels[0].CatalogNumber = "CAT-2"
 			case "title_artist_mismatch":
@@ -194,14 +195,14 @@ func TestSingleRules(t *testing.T) {
 	tr.CueISRC = "USABC2300002"
 	wantMatch(t, decide("tag_id"), "uncertain", "isrc_mismatch")
 	tr.CueISRC = ""
-	tr.DurationSeconds = 103
+	tr.DurationSeconds = 105
 	wantMatch(t, decide("tag_id"), "matched")
-	tr.DurationSeconds = 104
+	tr.DurationSeconds = 106
 	wantMatch(t, decide("tag_id"), "uncertain", "duration_mismatch")
 	ms = 500000
-	tr.DurationSeconds = 505
+	tr.DurationSeconds = 510
 	wantMatch(t, decide("tag_id"), "matched")
-	tr.DurationSeconds = 506
+	tr.DurationSeconds = 511
 	wantMatch(t, decide("tag_id"), "uncertain", "duration_mismatch")
 	r.LengthMS = nil
 	wantMatch(t, decide("tag_id"), "uncertain")

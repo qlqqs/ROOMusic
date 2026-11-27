@@ -2,9 +2,12 @@ package program
 
 import (
 	"context"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -21,11 +24,12 @@ type MatchOptions struct {
 type SearchPage struct {
 	Query any `json:"query,omitempty"`
 	curation.PageInfo
-	Kind          string         `json:"kind"`
-	ReleaseCounts map[string]int `json:"release_counts,omitempty"`
-	IDs           []string       `json:"ids,omitempty"`
-	Canonical     bool           `json:"canonical,omitempty"`
-	Relaxed       bool           `json:"relaxed,omitempty"`
+	Parts         []curation.PageInfo `json:"parts,omitempty"`
+	Kind          string              `json:"kind"`
+	ReleaseCounts map[string]int      `json:"release_counts,omitempty"`
+	IDs           []string            `json:"ids,omitempty"`
+	Canonical     bool                `json:"canonical,omitempty"`
+	Relaxed       bool                `json:"relaxed,omitempty"`
 }
 type MatchSnapshot struct {
 	CountRelaxed         bool                       `json:"count_relaxed,omitempty"`
@@ -217,7 +221,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 			return m, err
 		}
 	}
-	if hasID || !completeNames {
+	if !completeNames {
 		m := newMatch(mode, "")
 		m.Fingerprint = fingerprint
 		m.Snapshot.Pages = prior
@@ -343,6 +347,53 @@ func recordingSearchEvidence(page curation.RecordingPage, kind string, relaxed b
 	return p
 }
 
+// 首查超页时先用本地曲数、年份收窄。收窄后的页单独证明覆盖范围。
+func queryAlbumPages(ctx context.Context, f curation.ReleasePageFinder, q curation.ReleaseSearch, e catalog.CurationEvidence, relaxed bool) (MatchResult, error) {
+	page, err := queryResult(f.SearchReleasePage(ctx, q))
+	if err != nil {
+		return MatchResult{}, err
+	}
+	var broad []SearchPage
+	if page.Count != nil && page.Limit > 0 && *page.Count > page.Limit && (q.TrackCount != len(e.Tracks) || e.Year > 0) {
+		original := albumPageResult(page, relaxed).Snapshot.Pages[0]
+		original.Kind, original.Query = "release_broad", q
+		broad = append(broad, original)
+		q.TrackCount, q.Year = len(e.Tracks), e.Year
+		page, err = queryResult(f.SearchReleasePage(ctx, q))
+		if err != nil {
+			return MatchResult{}, err
+		}
+	}
+	combined := page
+	var parts []curation.PageInfo
+	if !page.Complete && page.Offset != nil && *page.Offset == 0 && page.Count != nil && page.Limit > 0 && *page.Count > page.Limit {
+		parts = append(parts, page.PageInfo)
+		combined.Items = slices.Clone(page.Items)
+		combined.Counts = make(map[string]curation.ReleaseCounts)
+		maps.Copy(combined.Counts, page.Counts)
+		for len(parts) < 3 && len(combined.Items) < *combined.Count && page.Returned == len(page.Items) && page.Returned == combined.Limit {
+			q.Offset = len(combined.Items)
+			page, err = queryResult(f.SearchReleasePage(ctx, q))
+			if err != nil {
+				return MatchResult{}, err
+			}
+			parts = append(parts, page.PageInfo)
+			if page.Offset == nil || *page.Offset != q.Offset || page.Count == nil || *page.Count != *combined.Count || page.Returned != len(page.Items) || page.Returned > combined.Limit {
+				break
+			}
+			combined.Items = append(combined.Items, page.Items...)
+			maps.Copy(combined.Counts, page.Counts)
+			combined.Returned = len(combined.Items)
+			combined.Complete = combined.Returned == *combined.Count && len(uniqueReleases(combined.Items)) == combined.Returned
+		}
+	}
+	m := albumPageResult(combined, relaxed)
+	q.Offset = 0
+	m.Snapshot.Pages[0].Query, m.Snapshot.Pages[0].Parts = q, parts
+	m.Snapshot.Pages = append(broad, m.Snapshot.Pages...)
+	return m, nil
+}
+
 func queryText(ctx context.Context, mode string, e catalog.CurationEvidence, n SearchNames, count int, relaxed bool, f sources.ReleaseFinder, rf sources.RecordingFinder) (MatchResult, error) {
 	if mode == "album" {
 		q := curation.ReleaseSearch{Title: n.Title, Artist: n.Artist, ArtistID: n.ArtistID, TrackCount: count}
@@ -350,10 +401,7 @@ func queryText(ctx context.Context, mode string, e catalog.CurationEvidence, n S
 			return newMatch(mode, ""), nil
 		}
 		if pf, ok := f.(curation.ReleasePageFinder); ok {
-			p, err := queryResult(pf.SearchReleasePage(ctx, q))
-			m := albumPageResult(p, relaxed)
-			m.Snapshot.Pages[0].Query = q
-			return m, err
+			return queryAlbumPages(ctx, pf, q, e, relaxed)
 		}
 		rows, err := queryResult(f.SearchReleases(ctx, sources.ReleaseQuery{Title: q.Title, Artist: q.Artist, TrackCount: q.TrackCount}))
 		return albumPageResult(curation.ReleasePage{Items: rows}, relaxed), err
@@ -376,7 +424,7 @@ func queryText(ctx context.Context, mode string, e catalog.CurationEvidence, n S
 	return recordingPageResult(curation.RecordingPage{Items: rows}, relaxed), err
 }
 
-const editionLabel = `(?:豪华版|豪華版|deluxe(?:\s+edition)?|single|ep|(?:[0-9]{4}\s+)?remaster(?:ed)?(?:\s+edition)?)`
+const editionLabel = `(?:special\s+edition|anniversary\s+edition|アニメver\.?|instrumental\s+edition|clean\s+version|豪华版|豪華版|deluxe(?:\s+edition)?|single|ep|(?:[0-9]{4}\s+)?remaster(?:ed)?(?:\s+edition)?)`
 
 var editionSuffix = regexp.MustCompile(`(?i)(?:\s*[（(\[]\s*` + editionLabel + `\s*[)）\]]|\s+(?:[-–—]\s*)?` + editionLabel + `)\s*$`)
 
@@ -394,8 +442,57 @@ func cleanSearchFormat(value string) string {
 	return metadata.NormalizeValue(strings.TrimSuffix(strings.TrimSpace(value), " -"))
 }
 
-func relaxedTitle(title string) string {
-	return strings.TrimSpace(editionSuffix.ReplaceAllString(cleanSearchFormat(title), ""))
+var scanTermSuffix = regexp.MustCompile(`(?:\(([^()]*)\)|（([^（）]*)）|\[([^\[\]]*)\]|［([^［］]*)］)\s*$`)
+
+func relaxedTitle(title string, scanTerms ...string) string {
+	title = cleanSearchFormat(title)
+	for {
+		shorter := strings.TrimSpace(editionSuffix.ReplaceAllString(title, ""))
+		if shorter != title {
+			title = shorter
+			continue
+		}
+		indices := scanTermSuffix.FindStringSubmatchIndex(title)
+		if indices == nil {
+			return title
+		}
+		var term string
+		for i := 2; i < len(indices); i += 2 {
+			if indices[i] >= 0 {
+				term = title[indices[i]:indices[i+1]]
+				break
+			}
+		}
+		key := textnorm.MergeKey(term)
+		if utf8.RuneCountInString(key) <= 2 || strings.IndexFunc(key, unicode.IsLetter) < 0 || cleanSearchFormat(term) != metadata.NormalizeValue(term) ||
+			!slices.ContainsFunc(scanTerms, func(s string) bool { return key == textnorm.MergeKey(s) }) {
+			return title
+		}
+		title = strings.TrimSpace(title[:indices[0]])
+	}
+}
+
+var artistAliasSuffix = regexp.MustCompile(`^([^()（）]+)(?:\(([^()（）]+)\)|（([^()（）]+)）)$`)
+
+func searchArtistNames(name string) []string {
+	names := []string{name}
+	appendName := func(part string) {
+		part = strings.TrimSpace(part)
+		if part != "" && !slices.Contains(names, part) {
+			names = append(names, part)
+		}
+	}
+	if parts := artistAliasSuffix.FindStringSubmatch(strings.TrimSpace(name)); parts != nil {
+		appendName(parts[1])
+		appendName(parts[2] + parts[3])
+	} else if parts := strings.Split(name, ","); len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
+		appendName(strings.TrimSpace(parts[1]) + " " + strings.TrimSpace(parts[0]))
+	}
+	return names
+}
+
+func matchesSearchArtist(local, remote string) bool {
+	return slices.ContainsFunc(searchArtistNames(local), func(name string) bool { return sameArtist(name, remote) })
 }
 
 func textSearchEvidence(e catalog.CurationEvidence, mode string, snapshot MatchSnapshot) catalog.CurationEvidence {
@@ -407,7 +504,7 @@ func textSearchEvidence(e catalog.CurationEvidence, mode string, snapshot MatchS
 	}
 	if mode == "single" {
 		e.Tracks = slices.Clone(e.Tracks)
-		e.Tracks[0].Title = relaxedTitle(e.Tracks[0].Title)
+		e.Tracks[0].Title = relaxedTitle(e.Tracks[0].Title, e.ScanVersionTerms...)
 		e.Tracks[0].Artist = cleanSearchFormat(e.Tracks[0].Artist)
 	}
 	// 专辑查找可放宽 query，组和部分结构仍用原专辑名、艺人名核对。
@@ -438,37 +535,48 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 		}
 		return decideSearchAlbum(ctx, input, m, &searchDetails{finder: f, attempted: map[string]bool{}})
 	}
-	m, err := query(names, count, false)
-	if err != nil || len(m.Candidates) > 0 {
-		return m, err
+	var m MatchResult
+	var err error
+	variants := searchArtistNames(names.Artist)
+	if names.ArtistID != "" {
+		variants = variants[:1]
 	}
-	relaxed := names
-	relaxed.Title = relaxedTitle(names.Title)
-	relaxed.Artist = cleanSearchFormat(names.Artist)
-	if relaxed.Title != "" && (relaxed != names || count != 0) {
-		m, err = query(relaxed, 0, true)
-		if err != nil || len(m.Candidates) > 0 {
-			return m, err
+	for _, relaxed := range []bool{false, true} {
+		for _, artist := range variants {
+			n, num := names, count
+			n.Artist = artist
+			if relaxed {
+				n.Title, n.Artist, num = relaxedTitle(n.Title, e.ScanVersionTerms...), cleanSearchFormat(artist), 0
+				if n.Title == "" || count == 0 && n.Title == names.Title && n.Artist == artist {
+					continue
+				}
+			}
+			m, err = query(n, num, relaxed)
+			if err != nil || len(m.Candidates) > 0 {
+				return m, err
+			}
 		}
 	}
 	_, albumPages := f.(curation.ReleasePageFinder)
 	_, singlePages := rf.(curation.RecordingPageFinder)
 	if af != nil && names.Artist != "" && (mode == "album" && albumPages || mode == "single" && singlePages) {
-		artists, page, unknown, err := lookupArtist(ctx, af, names.Artist)
-		if err != nil {
-			return m, err
-		}
-		pages = append(pages, page)
-		m.Snapshot.Pages = pages
-		m.Snapshot.Artists = artists
-		if len(artists) == 1 && !unknown {
-			for id := range artists {
-				e.ArtistMBID = id
-			}
-			m, err = query(SearchNames{ArtistID: e.ArtistMBID}, count, false)
-			m.ArtistEvidence, m.Snapshot.Artists = artists, artists
-			if err != nil || len(m.Candidates) > 0 {
+		for _, artist := range variants {
+			artists, page, unknown, err := lookupArtist(ctx, af, artist)
+			if err != nil {
 				return m, err
+			}
+			pages = append(pages, page)
+			m.Snapshot.Pages = pages
+			m.Snapshot.Artists = artists
+			if len(artists) == 1 && !unknown {
+				for id := range artists {
+					e.ArtistMBID = id
+				}
+				m, err = query(SearchNames{ArtistID: e.ArtistMBID}, count, false)
+				m.ArtistEvidence, m.Snapshot.Artists = artists, artists
+				if err != nil || len(m.Candidates) > 0 {
+					return m, err
+				}
 			}
 		}
 	}

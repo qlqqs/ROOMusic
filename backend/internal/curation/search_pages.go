@@ -40,10 +40,10 @@ type ArtistPage struct {
 }
 
 type ReleaseSearch struct {
-	Title, Artist, ArtistID string
-	CatalogNumber, Label    string
-	TrackCount              int
-	Barcodes                []string
+	Title, Artist, ArtistID  string
+	CatalogNumber, Label     string
+	TrackCount, Year, Offset int
+	Barcodes                 []string
 }
 
 type RecordingSearch struct {

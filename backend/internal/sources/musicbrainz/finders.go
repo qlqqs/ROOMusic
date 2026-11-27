@@ -3,7 +3,6 @@ package musicbrainz
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -124,8 +123,7 @@ func (c *Client) SearchRecordings(ctx context.Context, q sources.RecordingQuery)
 	terms := field(nil, "recording", q.Title)
 	terms = field(terms, "artist", q.Artist)
 	if q.LengthMS != nil {
-		ms := *q.LengthMS
-		terms = append(terms, fmt.Sprintf("dur:[%d TO %d]", ms-3000, ms+3000))
+		terms = append(terms, recordingDurationTerm(*q.LengthMS))
 	}
 	if len(terms) == 0 {
 		return nil, sources.ErrInvalidQuery

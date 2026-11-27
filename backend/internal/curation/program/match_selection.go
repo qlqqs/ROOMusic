@@ -196,11 +196,13 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		if match.Verification.Contradicted {
 			return MatchPlan{}, insufficientCorroboration(match.Verification.Conflicts)
 		}
-		checked, err := m.checkModelEditions(ctx, e, item, match)
-		if err != nil {
-			return MatchPlan{}, err
+		// 点名的地区版已逐轨核实；其余版本照常检查同组歧义。
+		if !barcodeMismatch(e.Barcodes, match.Release.Barcode) {
+			match, err = m.checkModelEditions(ctx, e, item, match)
+			if err != nil {
+				return MatchPlan{}, err
+			}
 		}
-		match = checked
 	}
 	if external && match.Level == "release_group" && match.GroupFirstReleaseDate == "" && e.Year == 0 && !e.Corrected["year"] && !e.Automatic["year"] {
 		date, err := m.sources.GroupFirstReleaseDate(ctx, selected.Source, match.GroupID)

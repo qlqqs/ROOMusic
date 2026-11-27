@@ -148,6 +148,12 @@ type ReleaseQuery struct {
 	Title, Artist string
 	TrackCount    int
 }
+
+const (
+	MatchDurationToleranceSeconds  = 5
+	MatchDurationToleranceFraction = 0.02
+)
+
 type RecordingQuery struct {
 	Title, Artist string
 	LengthMS      *int64

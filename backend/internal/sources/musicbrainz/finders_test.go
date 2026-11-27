@@ -126,7 +126,7 @@ func TestSearchQueries(t *testing.T) {
 	}
 	t.Run("recording", func(t *testing.T) {
 		length := int64(120000)
-		c := queryClient(t, "recording", url.Values{"limit": {"10"}, "query": {`recording:"A\?" AND artist:"B" AND dur:[117000 TO 123000]`}}, 200, `{"recordings":[`+recordingJSON+`]}`)
+		c := queryClient(t, "recording", url.Values{"limit": {"10"}, "query": {`recording:"A\?" AND artist:"B" AND dur:[115000 TO 125000]`}}, 200, `{"recordings":[`+recordingJSON+`]}`)
 		got, err := c.SearchRecordings(ctx, sources.RecordingQuery{Title: "A?", Artist: "B", LengthMS: &length})
 		if err != nil || len(got) != 1 || got[0].ID != "rec" {
 			t.Fatalf("录音=%+v %v", got, err)
@@ -148,6 +148,46 @@ func TestSearchQueries(t *testing.T) {
 			got, err := c.RecordingsByISRC(ctx, " us-Abc-23-00001 ")
 			if err != nil || len(got) != tc.count || (len(got) == 2 && (got[0].ID != "r1" || got[1].ID != "r2")) {
 				t.Fatalf("ISRC=%+v %v", got, err)
+			}
+		})
+	}
+}
+
+func TestReleaseSearchPageWithYearAndOffset(t *testing.T) {
+	const expression = `release:"合成专辑" AND artist:"合成艺人" AND tracks:3 AND date:1998`
+	c := queryClient(t, "release", url.Values{
+		"query": {expression}, "limit": {"100"}, "offset": {"100"},
+	}, 200, `{"count":162,"offset":100,"releases":[{"id":"`+fixtureMBID+`","track-count":3,"media":[{"position":1,"track-count":3}]}]}`)
+	page, err := c.SearchReleasePage(t.Context(), ReleaseSearch{Title: "合成专辑", Artist: "合成艺人", TrackCount: 3, Year: 1998, Offset: 100})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != fixtureMBID {
+		t.Fatalf("发行页 %+v，错误 %v", page, err)
+	}
+	if page.Count == nil || *page.Count != 162 || page.Offset == nil || *page.Offset != 100 ||
+		page.Limit != 100 || page.Returned != 1 || page.Complete {
+		t.Fatalf("应保留分页依据，实际 %+v", page.PageInfo)
+	}
+	counts := page.Counts[fixtureMBID]
+	if counts.Total == nil || *counts.Total != 3 || len(counts.Media) != 1 || counts.Media[0] == nil || *counts.Media[0] != 3 {
+		t.Fatalf("应保留总曲数及每碟曲数，实际 %+v", counts)
+	}
+}
+
+func TestRecordingNameSearchDurationRange(t *testing.T) {
+	for _, tc := range []struct {
+		name, duration string
+		length         int64
+	}{
+		{"短曲绝对容差", "dur:[115000 TO 125000]", 120000},
+		{"长曲反推百分比并向外取整", "dur:[392156 TO 408164]", 400000},
+		{"下界为零", "dur:[0 TO 7000]", 2000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expression := `recording:"合成曲目" AND artist:"合成艺人" AND ` + tc.duration
+			c := queryClient(t, "recording", url.Values{"query": {expression}, "limit": {"100"}}, 200,
+				`{"count":0,"offset":0,"recordings":[]}`)
+			page, err := c.SearchRecordingPage(t.Context(), RecordingSearch{Title: "合成曲目", Artist: "合成艺人", LengthMS: &tc.length})
+			if err != nil || !page.Complete || len(page.Items) != 0 {
+				t.Fatalf("录音页 %+v，错误 %v", page, err)
 			}
 		})
 	}

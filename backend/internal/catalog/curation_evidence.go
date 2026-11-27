@@ -113,6 +113,7 @@ type CurationEvidence struct {
 	Title, Artist, AlbumArtist                        string
 	TitlePlaceholder, ArtistPlaceholder               bool
 	Barcode, CatalogNumber, Label, MediaType, Edition string
+	ScanVersionTerms                                  []string `json:"scan_version_terms,omitempty"`
 	Barcodes, Genres                                  []string
 	Year                                              int
 	CatalogNumberIsMCN                                bool
@@ -183,7 +184,7 @@ const curationReleaseLinkJoin = `
  AND NOT EXISTS (SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id))`
 
 const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest(releases.id),releases.group_id::text,COALESCE(releases.candidate_kind,''),
- releases.artist,COALESCE(releases.media_type,''),
+ releases.artist,COALESCE(releases.media_type,''),to_jsonb(releases.scan_version_terms),
  ` + releasesql.ScanFieldsJSON + ` || COALESCE(c.values,'{}'::jsonb),
  COALESCE(c.present,'{}'::jsonb),
  COALESCE(a.values,'{}'::jsonb),a.stale,COALESCE(a.local->>'title',''),COALESCE(a.local->>'album_artist',''),
@@ -223,9 +224,9 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 	result := make(map[string]CurationEvidence, len(ids))
 	for rows.Next() {
 		var e CurationEvidence
-		var values, corrected, automatic, stale, decisions, media []byte
+		var values, corrected, automatic, stale, decisions, media, versionTerms []byte
 		var artworkKey sql.NullString
-		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.MediaType, &values, &corrected,
+		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.MediaType, &versionTerms, &values, &corrected,
 			&automatic, &stale, &e.LocalTitle, &e.LocalArtist, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
 			&e.GroupExternalID, &e.GroupChangeSource); err != nil {
 			return nil, err
@@ -249,7 +250,7 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 		for _, column := range []struct {
 			raw    []byte
 			target any
-		}{{values, &fields}, {values, &e.FieldInputs}, {corrected, &e.Corrected}, {automatic, &autoValues}, {decisions, &sources}, {media, &e.Media}} {
+		}{{values, &fields}, {values, &e.FieldInputs}, {corrected, &e.Corrected}, {automatic, &autoValues}, {decisions, &sources}, {media, &e.Media}, {versionTerms, &e.ScanVersionTerms}} {
 			if err := json.Unmarshal(column.raw, column.target); err != nil {
 				return nil, err
 			}

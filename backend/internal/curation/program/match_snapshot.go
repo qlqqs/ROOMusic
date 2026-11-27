@@ -345,7 +345,10 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 			cmp.conflict("track_count")
 		}
 		c.Conflicts = cmp.conflicts
-		if len(c.Conflicts) > 0 {
+		if slices.Equal(c.Conflicts, []string{"barcode_mismatch"}) {
+			// 只有条码不同时必须读取曲表，摘要本身不能支持版本或发行组对应。
+			unknownGroup = true
+		} else if len(c.Conflicts) > 0 {
 			if blockedCodes(c.Conflicts) {
 				blocked++
 			}
@@ -387,7 +390,7 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 	if len(rows) == 0 {
 		return reads.partial(ctx, e, uncertain(result), partialExact)
 	}
-	decided := decideAlbum(e, "search", rows, MatchSnapshot{})
+	decided := decideAlbum(e, "search", rows, result.Snapshot)
 	mergeCheckedCandidates(&decided, result.Candidates)
 	decided.Snapshot = result.Snapshot
 	decided.ArtistEvidence = result.ArtistEvidence

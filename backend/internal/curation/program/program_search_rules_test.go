@@ -76,11 +76,11 @@ func TestProgramIdentifierSearchOrder(t *testing.T) {
 	}{
 		{"tag", "tag_id", "", 1}, {"tag-counterevidence", "tag_id", "duration_mismatch", 1},
 		{"cue-intersection", "disc_id", "", 3}, {"cue-disjoint", "disc_id", "disc_spread", 3},
-		{"barcode", "barcode", "", 4}, {"barcode-counterevidence", "barcode", "barcode_mismatch", 4},
+		{"barcode", "barcode", "", 4}, {"barcode-regional-edition", "barcode", "", 4},
 		{"catalog-and-label", "catalog_number", "", 5}, {"catalog-label-counterevidence", "catalog_number", "catalog_mismatch", 5},
 		{"isrc", "isrc", "", 6}, {"isrc-disjoint", "isrc", "isrc_spread", 6},
 		{"fingerprint", "acoustid", "", 11}, {"fingerprint-counterevidence", "acoustid", "acoustid_mismatch", 11},
-		{"all-identifiers-empty", "", "", 10},
+		{"all-identifiers-empty", "search", "", 13},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, r := pairedAlbum(8)
@@ -121,12 +121,14 @@ func TestProgramIdentifierSearchOrder(t *testing.T) {
 			if discIDs[0] == discIDs[1] {
 				t.Fatalf("两张碟的编号相同：%v", discIDs)
 			}
+			if tc.name == "barcode-regional-edition" {
+				r.Barcode = "4006381333931"
+			}
 			switch tc.conflict {
 			case "duration_mismatch":
 				ms := int64(150000)
 				r.Media[0].Tracks[0].LengthMS = &ms
-			case "barcode_mismatch":
-				r.Barcode = "4006381333931"
+
 			case "catalog_mismatch":
 				r.Labels = []sources.Label{{Name: "另一厂牌", CatalogNumber: e.CatalogNumber}, {Name: e.Label, CatalogNumber: "OTHER"}}
 			}
@@ -189,6 +191,9 @@ func TestProgramIdentifierSearchOrder(t *testing.T) {
 				fmt.Sprintf("search:///0/%s//", strings.Join(e.SearchBarcodes(), ",")), "search:///0//CAT-1/唱片社",
 				"isrc:USABC2300001,USABC2300003,USABC2300006,USABC2300008",
 				"fingerprint:local1", "fingerprint:local3", "fingerprint:local6", "fingerprint:local8", "release:remote"}
+			if tc.name == "all-identifiers-empty" {
+				want = append(want[:10], "search:合成专辑/乐队//8///", "search:合成专辑/乐队//0///", "artist:乐队")
+			}
 			if err != nil || !slices.Equal(f.calls, want[:tc.stages]) {
 				t.Fatalf("查找顺序 %v，期望 %v，错误 %v", f.calls, want[:tc.stages], err)
 			}
@@ -200,7 +205,7 @@ func TestProgramIdentifierSearchOrder(t *testing.T) {
 				if result.Status != "uncertain" || !slices.Contains(result.Conflicts, tc.conflict) || result.Release != nil {
 					t.Fatalf("应保留 %q 反证并停止查找：%+v", tc.conflict, result)
 				}
-			case tc.method != "":
+			case tc.name != "all-identifiers-empty":
 				if result.Status != "matched" || result.Release == nil || result.Release.ID != r.ID {
 					t.Fatalf("应命中 %s：%+v", r.ID, result)
 				}
