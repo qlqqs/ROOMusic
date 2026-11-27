@@ -97,7 +97,7 @@ func TestBracketAliases(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			key := textnorm.Text(tt.name)
+			key := textnorm.LegacyArtistKey(tt.name)
 			if got := bracketAliases(key); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("bracketAliases(%q) = %#v，期望 %#v", key, got, tt.want)
 			}

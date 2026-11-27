@@ -51,16 +51,16 @@ describe("重复艺人的理由文案", () => {
     {
       name: "bracket_alias inner，带括号的名字在左侧",
       reason: { kind: "bracket_alias", left_name: "杨璐（羊鹿鹿）", right_name: "羊鹿鹿", bracket_side: "left", alias_part: "inner" },
-      expected: "“杨璐（羊鹿鹿）”括号里写着“羊鹿鹿”",
+      expected: "“杨璐（羊鹿鹿）”括号里写着“羊鹿鹿”，可能是别名，也可能是所属团体",
     },
     {
       name: "bracket_alias outer，带括号的名字在右侧",
       reason: { kind: "bracket_alias", left_name: "杨璐", right_name: "杨璐（羊鹿鹿）", bracket_side: "right", alias_part: "outer" },
-      expected: "“杨璐（羊鹿鹿）”去掉括号就是“杨璐”",
+      expected: "“杨璐（羊鹿鹿）”括号里写着“羊鹿鹿”，可能是别名，也可能是所属团体",
     },
     {
       name: "album_track_one_to_one 保留专辑与曲目艺人的文案",
-      reason: { kind: "album_track_one_to_one", left_name: "Jay Chou", right_name: "周杰伦" },
+      reason: { kind: "album_track_one_to_one", left_name: "周杰伦", right_name: "Jay Chou", album_artist_name: "Jay Chou", track_artist_name: "周杰伦" },
       expected: "同一张专辑的专辑艺人写“Jay Chou”，曲目艺人写“周杰伦”",
     },
   ] as const)("$name", async ({ reason, expected }) => {
@@ -68,6 +68,27 @@ describe("重复艺人的理由文案", () => {
     context.original.reasons = [{ ...reason, release_id: artistTestId(30_000) }];
     renderApp({ path: "/artist-candidates" });
     expect((await screen.findByText(expected, { exact: true })).textContent).toBe(expected);
+  });
+
+  it("同一对在不同专辑上的相同理由只显示一次，角色互换的理由仍显示", async () => {
+    const { original } = setup();
+    const reason = {
+      kind: "album_track_one_to_one", left_name: "B", right_name: "A",
+      album_artist_name: "A", track_artist_name: "B", release_id: artistTestId(30_000),
+    };
+    original.reasons = [
+      reason,
+      { ...reason, release_id: artistTestId(30_001) },
+      { ...reason, release_id: artistTestId(30_002), album_artist_name: "B", track_artist_name: "A" },
+    ];
+    original.evidence_count = 3;
+    renderApp({ path: "/artist-candidates" });
+    await screen.findByText("同一张专辑的专辑艺人写“A”，曲目艺人写“B”");
+    expect(screen.getAllByText(/^同一张专辑的专辑艺人写/).map((item) => item.textContent)).toEqual([
+      "同一张专辑的专辑艺人写“A”，曲目艺人写“B”",
+      "同一张专辑的专辑艺人写“B”，曲目艺人写“A”",
+    ]);
+    expect(screen.getByText("共 3 处")).toBeTruthy();
   });
 
   it("未知 kind 保留候选，但不渲染理由子列表", async () => {

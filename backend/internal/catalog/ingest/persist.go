@@ -10,7 +10,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
-	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -114,6 +113,7 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 		discs = append(discs, disc)
 	}
 	sort.Ints(discs)
+	creditNames := map[string][]string{}
 	for _, disc := range discs {
 		mediumID, err := persistMedium(ctx, tx, releaseID, mergeTargetID, disc, candidate.MediumTitles[disc])
 		if err != nil {
@@ -145,7 +145,11 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 			if _, err = tx.ExecContext(ctx, "DELETE FROM track_credits WHERE track_id=$1::uuid", trackID); err != nil {
 				return "", err
 			}
-			for position, credit := range metadata.CanonicalCredits(observation.Credits) {
+			credits, err := splitKnownCredits(ctx, tx, observation.Credits, creditNames)
+			if err != nil {
+				return "", err
+			}
+			for position, credit := range credits {
 				if _, err = tx.ExecContext(ctx, "INSERT INTO track_credits(track_id,role,name,detail,source,position) VALUES($1::uuid,$2,$3,NULLIF($4,''),$5,$6)", trackID, credit.Role, credit.Name, credit.Detail, credit.Source, position+1); err != nil {
 					return "", err
 				}

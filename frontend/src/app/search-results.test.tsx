@@ -77,6 +77,16 @@ async function loaded() {
 }
 
 describe("搜索结果页", () => {
+  it("专辑结果显示摘要中的 A / B", async () => {
+    const { api } = setup();
+    const group = albumGroup(42, { title: "Synthetic Duet", artist: "A / B", album_artist: "A / B", track_count: 1 });
+    api.on("GET", path, (request) => paramsOf(request.path).get("type") === "albums"
+      ? jsonResponse(200, searchAlbumPage({ items: [{ ...firstAlbum, group, matched_release_id: group.representative.id }] }))
+      : jsonResponse(200, tracks));
+    renderApp({ path: "/search?q=爱" });
+    expect(await screen.findByRole("link", { name: /Synthetic Duet A \/ B/ })).toBeTruthy();
+  });
+
   it("点曲目建议携带 release 与 track，只导航、不改变已有队列与音频", async () => {
     const { api } = setup();
     const server = zones.server;

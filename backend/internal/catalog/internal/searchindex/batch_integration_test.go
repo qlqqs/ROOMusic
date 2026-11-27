@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -52,7 +53,7 @@ func newBatchFixture(t *testing.T, n int) *batchFixture {
 			f.exec(`INSERT INTO track_credits(track_id,role,name,position) VALUES($1::uuid,$2,$3,$4)`, id, role, "原文 "+role+" / 保留整条", j+1)
 		}
 	}
-	f.exec(`UPDATE catalog_projection_state SET target_generation=4,manifest_sealed=true,search_projection_version=$1,published_search_projection_version=$1 WHERE capability='search'`, ProjectionVersion)
+	f.exec(`UPDATE catalog_projection_state SET target_generation=4,manifest_sealed=true,search_projection_version=$1,published_search_projection_version=$1,textnorm_version=$2,published_textnorm_version=$2 WHERE capability='search'`, ProjectionVersion, textnorm.Version)
 	f.exec(`INSERT INTO catalog_projection_subject_state(subject_kind,subject_id,input_revision,search_applied_generation,search_applied_input_revision,search_title)
  SELECT 'track',id,5,1,5,'旧标题' FROM tracks`)
 	return f

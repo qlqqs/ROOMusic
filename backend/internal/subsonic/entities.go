@@ -31,14 +31,10 @@ func artistRefs(refs []catalog.ArtistRef) []protocol.NamedArtist {
 }
 
 func albumArtists(r catalog.ReleaseSummary) (string, []protocol.NamedArtist) {
-	if r.AlbumArtist != nil && len(r.AlbumArtistRefs) > 0 {
+	if r.AlbumArtist != nil {
 		return *r.AlbumArtist, artistRefs(r.AlbumArtistRefs)
 	}
-	name := r.Artist
-	if r.AlbumArtist != nil {
-		name = *r.AlbumArtist
-	}
-	return name, artistRefs(r.ArtistRefs)
+	return r.Artist, artistRefs(r.ArtistRefs)
 }
 
 func genreFields(genres []string) (string, []protocol.ItemGenre) {

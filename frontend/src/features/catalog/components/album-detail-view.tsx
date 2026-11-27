@@ -7,6 +7,7 @@ import { isUuid } from "../../../shared/lib/ids";
 import { Button, FailureNotice, ModalDialog, Notice, Page, Panel, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { ReleaseDetailDTO, ReleaseGroupDetailDTO, ReleaseSummaryDTO, ReleaseTrackDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
+import { albumArtistRefsOf } from "../api/track-summary";
 import { albumArtistOf } from "../format";
 import { useAlbum } from "../hooks/use-album";
 import { useRelease } from "../hooks/use-release";
@@ -172,7 +173,7 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
       <div className={styles.layout} ref={layoutRef}>
         <div className={styles.columns}>
           <Panel title="曲目">
-            <ReleaseMedia media={release.media} albumArtist={albumArtist} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} selectedTrackId={selected?.track.id} onSelectTrack={selection.toggle} renderTrackActions={renderRowActions} locate={locate} onLocated={onLocated} />
+            <ReleaseMedia media={release.media} albumArtist={albumArtist} albumArtistRefs={albumArtistRefsOf(release)} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} selectedTrackId={selected?.track.id} onSelectTrack={selection.toggle} renderTrackActions={renderRowActions} locate={locate} onLocated={onLocated} />
           </Panel>
           <aside className={styles.aside} aria-label="发行信息">
             <ReleaseFacts release={release} versioned={versioned} />

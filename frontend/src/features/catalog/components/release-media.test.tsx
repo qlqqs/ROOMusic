@@ -124,6 +124,31 @@ describe("CUE 分轨标记", () => {
   });
 });
 
+describe("曲目艺人列", () => {
+  const release = albumGroup(4, { track_count: 1 }).representative;
+  const refs = [
+    { artist_id: "a", name: "A", display_name: "A" },
+    { artist_id: "b", name: "B", display_name: "B" },
+  ] as const;
+
+  it("单曲的艺人身份相同且次序相反时，署名写法不同也不增加艺人列", () => {
+    const trackRefs = [refs[1], refs[0]].map((ref) => ({ ...ref, name: `${ref.name} 的别名` }));
+    const single = mediaOf(release, () => ({ artist: "B 的别名;A 的别名", artist_refs: trackRefs, credits: [] }));
+    render(<ReleaseMedia media={single} albumArtist="A / B" albumArtistRefs={refs} />);
+    expect(screen.getByText("Track 01")).toBeTruthy();
+    expect(screen.queryByText("艺人")).toBeNull();
+    expect(screen.queryByText("艺人：")).toBeNull();
+  });
+
+  it("艺人身份有一个不同且署名文字相同时仍显示艺人列", () => {
+    const trackRefs = [refs[0], { ...refs[1], artist_id: "another-b" }];
+    const single = mediaOf(release, () => ({ artist: "A / B", artist_refs: trackRefs, credits: [] }));
+    render(<ReleaseMedia media={single} albumArtist="A / B" albumArtistRefs={refs} />);
+    expect(screen.getByText("艺人")).toBeTruthy();
+    expect(screen.getByText("艺人：")).toBeTruthy();
+  });
+});
+
 describe("曲目署名", () => {
   it("按细分分组，显示小提琴与作词，歌词里的混音工程师保留原写法", () => {
     const release = albumGroup(2, { track_count: 1 }).representative;

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
@@ -31,6 +32,11 @@ func runArtistsLocked(ctx context.Context, conn *sql.Conn, logger *slog.Logger, 
 	}
 	logger.InfoContext(ctx, "开始目录艺人投影维护", "event", "catalog_projection_backfill_started", "module", "catalog",
 		"capability", "artists", "build_id", state.BuildID, "target_generation", state.TargetGeneration, "textnorm_version", state.TextnormVersion, "artist_projection_version", state.SearchProjectionVersion)
+	if state.PublishedTextnormVersion != textnorm.Version {
+		if err = upgradeArtistKeys(ctx, conn, state); err != nil {
+			return err
+		}
+	}
 	// 同版本旧构建可能已封闭发行清单，但尚未登记独立 profiles 阶段。
 	if err = discoverArtists(ctx, conn, state, false); err != nil {
 		return err
@@ -105,5 +111,28 @@ func adaptArtistReleaseBudget(current artistReleaseBudget, duration time.Duratio
 	return artistReleaseBudget{
 		Tracks: adaptLimit(current.Tracks, maxArtistBatchTracks, duration),
 		Names:  adaptLimit(current.Names, maxArtistBatchNames, duration),
+	}
+}
+
+func upgradeArtistKeys(ctx context.Context, conn *sql.Conn, state artistState) error {
+	var after string
+	for {
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if err = lockArtistBuild(ctx, tx, state); err == nil {
+			after, err = artistgraph.UpgradeLegacyKeyBatch(ctx, tx, after)
+		}
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		if after == "" {
+			return nil
+		}
 	}
 }

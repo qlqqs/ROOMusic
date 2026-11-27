@@ -11,14 +11,16 @@ import (
 )
 
 type ArtistCandidateReason struct {
-	Kind        string  `json:"kind"`
-	TrackID     *string `json:"track_id,omitempty"`
-	ReleaseID   string  `json:"release_id"`
-	Role        *string `json:"role,omitempty"`
-	LeftName    string  `json:"left_name"`
-	RightName   string  `json:"right_name"`
-	BracketSide *string `json:"bracket_side,omitempty"`
-	AliasPart   *string `json:"alias_part,omitempty"`
+	Kind            string  `json:"kind"`
+	TrackID         *string `json:"track_id,omitempty"`
+	ReleaseID       string  `json:"release_id"`
+	Role            *string `json:"role,omitempty"`
+	LeftName        string  `json:"left_name"`
+	RightName       string  `json:"right_name"`
+	AlbumArtistName *string `json:"album_artist_name,omitempty"`
+	TrackArtistName *string `json:"track_artist_name,omitempty"`
+	BracketSide     *string `json:"bracket_side,omitempty"`
+	AliasPart       *string `json:"alias_part,omitempty"`
 }
 type ArtistCandidate struct {
 	Left          catalog.ArtistSummary   `json:"left"`
@@ -106,15 +108,19 @@ func listArtistCandidates(ctx context.Context, db *sql.DB, page, size int, ignor
 	}
 	rows, err := tx.QueryContext(ctx, groupedSQL+` SELECT g.first_artist::text,g.second_artist::text,g.evidence_count,g.key_pairs,
  COALESCE((SELECT jsonb_agg(reason ORDER BY id) FROM (
- SELECT v.id,jsonb_strip_nulls(jsonb_build_object('kind',v.kind,'track_id',v.track_id,'release_id',v.release_id,'role',v.role,
- 'left_name',CASE WHEN v.left_artist_id=v.first_artist THEN v.left_name ELSE v.right_name END,
- 'right_name',CASE WHEN v.left_artist_id=v.first_artist THEN v.right_name ELSE v.left_name END,
- 'bracket_side',CASE WHEN v.kind='bracket_alias' THEN
- CASE WHEN (v.bracket_key_id=v.left_key_id)=(v.left_artist_id=v.first_artist) THEN 'left' ELSE 'right' END END,
- 'alias_part',v.alias_part)) AS reason
+ SELECT DISTINCT ON (detail) v.id,detail || jsonb_build_object('release_id',v.release_id) AS reason
  FROM visible v JOIN ranked r ON r.first_artist=v.first_artist AND r.second_artist=v.second_artist
  AND r.left_key_id=v.left_key_id AND r.right_key_id=v.right_key_id
- WHERE r.first_artist=g.first_artist AND r.second_artist=g.second_artist AND r.chunk=g.chunk ORDER BY v.id LIMIT 3) samples),'[]'::jsonb)
+ CROSS JOIN LATERAL (SELECT jsonb_strip_nulls(jsonb_build_object('kind',v.kind,
+ 'left_name',CASE WHEN v.left_artist_id=v.first_artist THEN v.left_name ELSE v.right_name END,
+ 'right_name',CASE WHEN v.left_artist_id=v.first_artist THEN v.right_name ELSE v.left_name END,
+ 'album_artist_name',CASE v.role WHEN 'album_artist' THEN v.left_name WHEN 'track_artist' THEN v.right_name END,
+ 'track_artist_name',CASE v.role WHEN 'album_artist' THEN v.right_name WHEN 'track_artist' THEN v.left_name END,
+ 'bracket_side',CASE WHEN v.kind='bracket_alias' THEN
+ CASE WHEN (v.bracket_key_id=v.left_key_id)=(v.left_artist_id=v.first_artist) THEN 'left' ELSE 'right' END END,
+ 'alias_part',v.alias_part)) AS detail) rendered
+ WHERE r.first_artist=g.first_artist AND r.second_artist=g.second_artist AND r.chunk=g.chunk
+ ORDER BY detail,v.id LIMIT 3) samples),'[]'::jsonb)
  FROM grouped g ORDER BY `+orderSQL+` LIMIT $1 OFFSET $2`, size, (page-1)*size)
 	if err != nil {
 		return result, err

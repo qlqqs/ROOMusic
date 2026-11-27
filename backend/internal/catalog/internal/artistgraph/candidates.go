@@ -28,8 +28,9 @@ func refreshCandidates(ctx context.Context, tx *sql.Tx, ids []string) error {
  SELECT c.release_id,min(n.key_id::text)::uuid AS key_id,min(n.spelling COLLATE "C") AS spelling FROM artist_effective_credits c
  JOIN artist_names n ON n.id=c.name_id WHERE c.release_id=ANY($1::uuid[]) AND c.role='album_artist'
  GROUP BY c.release_id HAVING count(DISTINCT n.key_id)=1
- ) INSERT INTO artist_candidate_signals(left_key_id,right_key_id,kind,release_id,left_name,right_name)
+ ) INSERT INTO artist_candidate_signals(left_key_id,right_key_id,kind,release_id,role,left_name,right_name)
  SELECT least(a.key_id,t.key_id),greatest(a.key_id,t.key_id),'album_track_one_to_one',a.release_id,
+ CASE WHEN a.key_id<t.key_id THEN 'album_artist' ELSE 'track_artist' END,
  CASE WHEN a.key_id<t.key_id THEN a.spelling ELSE t.spelling END, CASE WHEN a.key_id<t.key_id THEN t.spelling ELSE a.spelling END
  FROM album_keys a JOIN track_keys t ON t.release_id=a.release_id WHERE a.key_id<>t.key_id ON CONFLICT DO NOTHING`, ids)
 	if err != nil {
@@ -43,8 +44,8 @@ func refreshAliasSignals(ctx context.Context, tx *sql.Tx, ids []string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM artist_alias_signals WHERE release_id=ANY($1::uuid[]) OR alias_release_id=ANY($1::uuid[])`, ids); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id::text,normalized_key FROM artist_name_keys
- WHERE normalization_version=$1 AND normalized_key LIKE '%)'`, textnorm.Version)
+	rows, err := tx.QueryContext(ctx, `SELECT k.id::text,n.spelling FROM artist_name_keys k
+ JOIN artist_names n ON n.key_id=k.id WHERE k.normalized_key LIKE '%)'`)
 	if err != nil {
 		return err
 	}
@@ -64,39 +65,42 @@ func refreshAliasSignals(ctx context.Context, tx *sql.Tx, ids []string) error {
 		return err
 	}
 
-	type lookup struct{ bracket, text, part string }
+	type lookup struct{ bracket, legacy, current, part string }
 	var lookups []lookup
 	var hashes [][]byte
 	textsByHash := map[string]string{}
 	for _, b := range brackets {
-		for _, a := range bracketAliases(b.key) {
-			text := textnorm.Text(a.text)
-			hash := sha256.Sum256([]byte(text))
-			hashKey := string(hash[:])
-			if previous, ok := textsByHash[hashKey]; ok {
-				if previous != text {
-					return errors.New("artist name hash collision")
+		for _, a := range bracketAliases(textnorm.LegacyArtistKey(b.key)) {
+			current := textnorm.CompactPunctuationSpaces(a.text)
+			for _, text := range []string{a.text, current} {
+				hash := sha256.Sum256([]byte(text))
+				hashKey := string(hash[:])
+				if previous, ok := textsByHash[hashKey]; ok {
+					if previous != text {
+						return errors.New("artist name hash collision")
+					}
+					continue
 				}
-			} else {
 				textsByHash[hashKey] = text
 				hashes = append(hashes, hash[:])
 			}
-			lookups = append(lookups, lookup{bracket: b.id, text: text, part: a.part})
+			lookups = append(lookups, lookup{bracket: b.id, legacy: a.text, current: current, part: a.part})
 		}
 	}
 	if len(hashes) == 0 {
 		return nil
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT id::text,normalized_key,key_hash FROM artist_name_keys
- WHERE normalization_version=$1 AND key_hash=ANY($2::bytea[])`, textnorm.Version, hashes)
+	rows, err = tx.QueryContext(ctx, `SELECT id::text,normalized_key,key_hash,normalization_version FROM artist_name_keys
+ WHERE normalization_version IN (1,$1) AND key_hash=ANY($2::bytea[])`, textnorm.Version, hashes)
 	if err != nil {
 		return err
 	}
-	keysByText := map[string]string{}
+	currentKeys, legacyKeys := map[string]string{}, map[string]string{}
 	for rows.Next() {
 		var id, text string
 		var hash []byte
-		if err = rows.Scan(&id, &text, &hash); err != nil {
+		var version int
+		if err = rows.Scan(&id, &text, &hash, &version); err != nil {
 			rows.Close()
 			return err
 		}
@@ -104,7 +108,11 @@ func refreshAliasSignals(ctx context.Context, tx *sql.Tx, ids []string) error {
 			rows.Close()
 			return errors.New("artist name hash collision")
 		}
-		keysByText[text] = id
+		if version == textnorm.Version {
+			currentKeys[text] = id
+		} else {
+			legacyKeys[text] = id
+		}
 	}
 	err = rows.Err()
 	rows.Close()
@@ -118,7 +126,11 @@ func refreshAliasSignals(ctx context.Context, tx *sql.Tx, ids []string) error {
 	}
 	var pairs []pair
 	for _, l := range lookups {
-		if key := keysByText[l.text]; key != "" && key != l.bracket {
+		key := legacyKeys[l.legacy]
+		if key == "" {
+			key = currentKeys[l.current]
+		}
+		if key != "" && key != l.bracket {
 			pairs = append(pairs, pair{BracketKeyID: l.bracket, AliasKeyID: key, AliasPart: l.part})
 		}
 	}

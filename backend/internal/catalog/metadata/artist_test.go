@@ -5,6 +5,28 @@ import (
 	"testing"
 )
 
+func TestSplitCompactCreditNames(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want []string
+	}{
+		{"A/B/C", []string{"A", "B", "C"}},
+		{"甲／乙", []string{"甲", "乙"}},
+		{"甲（A/B）/乙", []string{"甲（A/B）", "乙"}},
+		{"A & B", []string{"A & B"}},
+		{"A＆B", []string{"A＆B"}},
+		{"A,B", []string{"A,B"}},
+		{"A/ B", []string{"A/ B"}},
+		{"A//B", []string{"A//B"}},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			if got := SplitCompactCreditNames(tc.raw); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("分段 = %q，期望 %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSplitArtistNamesFlattensConservativeSeparators(t *testing.T) {
 	tests := []struct {
 		name  string

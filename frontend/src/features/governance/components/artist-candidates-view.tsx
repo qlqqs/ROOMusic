@@ -18,11 +18,12 @@ import styles from "./artist-candidates-view.module.css";
 
 /** 一条理由：说清楚看到了什么，不下“就是同一个人”的结论。不认识的 kind 返回空串，不显示。 */
 function reasonText(reason: ArtistCandidateDTO["reasons"][number]): string {
-  if (reason.kind === "album_track_one_to_one") return `同一张专辑的专辑艺人写“${reason.left_name}”，曲目艺人写“${reason.right_name}”`;
+  if (reason.kind === "album_track_one_to_one" && reason.album_artist_name !== undefined && reason.track_artist_name !== undefined) return `同一张专辑的专辑艺人写“${reason.album_artist_name}”，曲目艺人写“${reason.track_artist_name}”`;
   if (reason.kind !== "bracket_alias" || reason.bracket_side === undefined) return "";
   // bracketed 是带括号的写法，other 是另一个名字（等于括号里面或外面的部分）。
   const [bracketed, other] = reason.bracket_side === "left" ? [reason.left_name, reason.right_name] : [reason.right_name, reason.left_name];
-  if (reason.alias_part === "inner") return `“${bracketed}”括号里写着“${other}”`;
+  const inner = reason.alias_part === "inner" ? other : bracketed.match(/[（(]([^()（）]+)[)）]$/u)?.[1];
+  if (inner !== undefined) return `“${bracketed}”括号里写着“${inner}”，可能是别名，也可能是所属团体`;
   if (reason.alias_part === "outer") return `“${bracketed}”去掉括号就是“${other}”`;
   return "";
 }
@@ -62,7 +63,7 @@ type CandidateItemProps = {
 
 function CandidateItem({ candidate, status, busy, onMerge, onIgnore, onRestore }: CandidateItemProps) {
   const label = `“${candidate.left.name}”和“${candidate.right.name}”`;
-  const reasons = candidate.reasons.map(reasonText).filter((text) => text !== "");
+  const reasons = [...new Set(candidate.reasons.map(reasonText).filter((text) => text !== ""))];
   return (
     <li className={styles.item}>
       <p className={styles.pair}>

@@ -260,7 +260,7 @@ func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 				Movement: releasesql.StringPointerFromNull(movementTitle),
 			}
 		}
-		track.ArtistRefs, err = decodeArtistRefsForDisplay(artistRefs, &track.Artist)
+		track.ArtistRefs, err = decodeTrackArtistRefs(artistRefs, &track.Artist)
 		if err != nil {
 			return nil, err
 		}

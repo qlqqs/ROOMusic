@@ -10,6 +10,37 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
 
+func TestSubsonicAlbumArtistTextMatchesCatalogSummary(t *testing.T) {
+	albumArtist := "A / B"
+	refs := []catalog.ArtistRef{
+		{ArtistID: "a", Name: "A", DisplayName: "Primary A"},
+		{ArtistID: "b", Name: "B", DisplayName: "Primary B"},
+	}
+	wantRefs := []protocol.NamedArtist{{ID: "a", Name: "Primary A"}, {ID: "b", Name: "Primary B"}}
+	placeholder := "Various Artists"
+	for _, tc := range []struct {
+		name     string
+		release  catalog.ReleaseSummary
+		want     string
+		wantRefs []protocol.NamedArtist
+	}{
+		{"专辑艺人", catalog.ReleaseSummary{Artist: "Other", AlbumArtist: &albumArtist, AlbumArtistRefs: refs}, albumArtist, wantRefs},
+		{"无专辑艺人", catalog.ReleaseSummary{Artist: albumArtist, ArtistRefs: refs}, albumArtist, wantRefs},
+		{"无链接的专辑艺人", catalog.ReleaseSummary{Artist: albumArtist, AlbumArtist: &placeholder, ArtistRefs: refs}, placeholder, []protocol.NamedArtist{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			album := subsonic.Album(catalog.BrowseAlbum{Representative: tc.release}, subsonic.PersonalState{})
+			song := subsonic.Song(catalog.BrowseTrack{TrackSummary: catalog.TrackSummary{Release: tc.release}}, subsonic.PersonalState{})
+			if album.Artist != tc.want || album.DisplayArtist != tc.want || !reflect.DeepEqual(album.Artists, tc.wantRefs) {
+				t.Errorf("Subsonic 专辑艺人 = %q / %q / %+v，期望 %q / %+v", album.Artist, album.DisplayArtist, album.Artists, tc.want, tc.wantRefs)
+			}
+			if song.DisplayAlbumArtist != tc.want || !reflect.DeepEqual(song.AlbumArtists, tc.wantRefs) {
+				t.Errorf("Subsonic 曲目的专辑艺人 = %q / %+v，期望 %q / %+v", song.DisplayAlbumArtist, song.AlbumArtists, tc.want, tc.wantRefs)
+			}
+		})
+	}
+}
+
 func TestSubsonicBrowseEntityMapping(t *testing.T) {
 	year, duration, size := 1998, 120.75, int64(4096)
 	bitrate, depth, rate, channels := 800, 24, 96000, 2

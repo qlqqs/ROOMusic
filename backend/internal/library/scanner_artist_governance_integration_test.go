@@ -12,6 +12,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/personal"
@@ -209,7 +210,7 @@ func TestPostgreSQLScannerArtistGovernanceSurvivesRealRescans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidateBracket := f.text(`SELECT initial_artist_id::text FROM artist_name_keys WHERE normalized_key='candidate one (candidate two)'`)
+	candidateBracket := f.text(`SELECT initial_artist_id::text FROM artist_name_keys WHERE normalized_key=$1`, textnorm.Text("Candidate One (Candidate Two)"))
 	candidateTwo := f.text(`SELECT initial_artist_id::text FROM artist_name_keys WHERE normalized_key='candidate two'`)
 	var pairs []governance.ArtistKeyPair
 	for _, candidate := range candidates.Items {

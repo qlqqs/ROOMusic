@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var artistSeparatorRules = []string{";", "；", " / ", " feat. ", " ft. ", " with ", "、"}
@@ -52,6 +53,35 @@ func SplitExplicitArtistValues(raw string) []string {
 		result = append(result, part)
 	}
 	return result
+}
+
+// SplitCompactCreditNames 只处理署名中括号外、两侧紧贴姓名的半角和全角斜杠。
+func SplitCompactCreditNames(raw string) []string {
+	var parts []string
+	start, depth := 0, 0
+	for i, r := range raw {
+		switch r {
+		case '(', '（':
+			depth++
+		case ')', '）':
+			if depth > 0 {
+				depth--
+			}
+		case '/', '／':
+			end := i + utf8.RuneLen(r)
+			if depth != 0 || i == start || end == len(raw) {
+				continue
+			}
+			before, _ := utf8.DecodeLastRuneInString(raw[:i])
+			after, _ := utf8.DecodeRuneInString(raw[end:])
+			if unicode.IsSpace(before) || unicode.IsSpace(after) || strings.ContainsRune("/／", before) || strings.ContainsRune("/／", after) {
+				continue
+			}
+			parts = append(parts, raw[start:i])
+			start = end
+		}
+	}
+	return append(parts, raw[start:])
 }
 
 func splitArtistNames(raw string) []string {
