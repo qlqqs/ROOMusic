@@ -15,6 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -44,7 +45,7 @@ type artistFixture struct {
 func newArtistFixture(t *testing.T) *artistFixture {
 	t.Helper()
 	f := &artistFixture{effectiveFixture: newEffectiveFixture(t), port: &artistResolutionTestPort{}}
-	f.exec(`UPDATE catalog_projection_state SET search_projection_version=$1 WHERE capability='artists'`, artistgraph.Version)
+	f.exec(`UPDATE catalog_projection_state SET search_projection_version=$1,textnorm_version=$2 WHERE capability='artists'`, artistgraph.Version, textnorm.Version)
 	f.governor = NewArtistGovernance(f.port)
 	f.first = f.release("第一张")
 	f.second = f.release("第二张")
@@ -446,6 +447,37 @@ func TestPostgreSQLArtistOperationTargetsUnionAndDescribeCorruption(t *testing.T
 	f.refresh(f.first.releaseID, f.second.releaseID)
 	if !reflect.DeepEqual(before, f.intentSnapshot()) {
 		t.Fatal("timestamp rescan changed intentions")
+	}
+}
+
+func TestPostgreSQLArtistCandidateReasonsUseCreditRolesAndDeduplicate(t *testing.T) {
+	f := newArtistFixture(t)
+	for i, names := range [][2]string{{"Beta", "Alpha"}, {"Beta", "Alpha"}, {"Alpha", "Beta"}} {
+		r := f.release(fmt.Sprintf("角色核对 %d", i))
+		track := f.track(r, "曲目", "present", 100)
+		f.exec(`UPDATE releases SET album_artist=$2 WHERE id=$1`, r.releaseID, names[0])
+		f.exec(`UPDATE tracks SET artist=$2 WHERE id=$1`, track, names[1])
+		f.refresh(r.releaseID)
+	}
+
+	page, err := ListArtistCandidates(context.Background(), f.database, 1, 10)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("应只有一对候选：%+v，错误 %v", page, err)
+	}
+	pair := page.Items[0]
+	if pair.EvidenceCount != 3 || len(pair.Reasons) != 2 {
+		t.Errorf("三张发行应保留三份依据，仅显示两条不同理由：%+v", pair)
+	}
+	got := map[[2]string]int{}
+	for _, reason := range pair.Reasons {
+		if reason.Kind != "album_track_one_to_one" || reason.AlbumArtistName == nil || reason.TrackArtistName == nil {
+			t.Fatalf("缺少角色明确的候选理由：%+v", reason)
+		}
+		got[[2]string{*reason.AlbumArtistName, *reason.TrackArtistName}]++
+	}
+	want := map[[2]string]int{{"Beta", "Alpha"}: 1, {"Alpha", "Beta"}: 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("专辑艺人与曲目艺人的角色及出现次数 = %v，期望 %v", got, want)
 	}
 }
 

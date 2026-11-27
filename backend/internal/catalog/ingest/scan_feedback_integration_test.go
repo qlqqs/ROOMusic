@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -632,6 +633,61 @@ func TestPostgreSQLScanFeedbackCanonicalCredits(t *testing.T) {
 	feedbackPersist(t, db, f, root, feedbackCandidate(t, db, f.scanID, root, release, ids, a))
 	if got := feedbackSummary(t, db, f); got != (ScanChangeSummary{Albums: ChangeCounts{Updated: 1}, Tracks: ChangeCounts{Updated: 1}}) {
 		t.Fatalf("changed credits: %+v", got)
+	}
+}
+
+func TestPostgreSQLArtistCreditsSplitCompactSlashAndKeepKnownNames(t *testing.T) {
+	db := feedbackDB(t)
+	root := feedbackRoot(t, db)
+	seed := observation("seed/artist.flac", "Seed", 1)
+	seed.Directory, seed.Album, seed.Artist, seed.AlbumArtist = "seed", "Seed Album", "22/7", "22/7"
+	f := NewScanFeedback(feedbackRun(t, db))
+	feedbackPersist(t, db, f, root, feedbackCandidate(t, db, f.scanID, root, "", nil, seed))
+
+	track := observation("album/credits.flac", "Credits", 1)
+	track.Artist, track.AlbumArtist = "Lead/Guest", "Lead/Guest"
+	track.Credits = []metadata.Credit{
+		{Role: "composer", Name: "A/B/C"}, {Role: "composer", Name: "22/7"}, {Role: "composer", Name: "22／7"},
+		{Role: "composer", Name: "A & B"}, {Role: "composer", Name: "A＆B"}, {Role: "composer", Name: "A,B"},
+		{Role: "performer", Name: "甲／乙", Detail: "violin", Source: "lyrics"},
+	}
+	f = NewScanFeedback(feedbackRun(t, db))
+	release := feedbackPersist(t, db, f, root, feedbackCandidate(t, db, f.scanID, root, "", nil, track))
+	ids := feedbackTracks(t, db, release)
+	rows, err := db.Query(`SELECT role,name,COALESCE(detail,''),source FROM track_credits WHERE track_id=$1 ORDER BY position`, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []metadata.Credit
+	for rows.Next() {
+		var credit metadata.Credit
+		if err := rows.Scan(&credit.Role, &credit.Name, &credit.Detail, &credit.Source); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, credit)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []metadata.Credit{
+		{Role: "composer", Name: "22/7", Source: "tag"}, {Role: "composer", Name: "22／7", Source: "tag"}, {Role: "composer", Name: "A", Source: "tag"},
+		{Role: "composer", Name: "A & B", Source: "tag"}, {Role: "composer", Name: "A,B", Source: "tag"},
+		{Role: "composer", Name: "A＆B", Source: "tag"}, {Role: "composer", Name: "B", Source: "tag"},
+		{Role: "composer", Name: "C", Source: "tag"},
+		{Role: "performer", Name: "乙", Detail: "violin", Source: "lyrics"},
+		{Role: "performer", Name: "甲", Detail: "violin", Source: "lyrics"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("入库署名 = %+v，期望 %+v", got, want)
+	}
+	var trackArtist, albumArtist string
+	if err := db.QueryRow(`SELECT t.artist,r.album_artist FROM tracks t JOIN media m ON m.id=t.medium_id
+ JOIN releases r ON r.id=m.release_id WHERE t.id=$1`, ids[0]).Scan(&trackArtist, &albumArtist); err != nil {
+		t.Fatal(err)
+	}
+	if trackArtist != "Lead/Guest" || albumArtist != "Lead/Guest" {
+		t.Errorf("曲目及专辑艺人应保留紧凑斜杠：%q / %q", trackArtist, albumArtist)
 	}
 }
 

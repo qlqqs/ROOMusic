@@ -21,6 +21,7 @@ func TestTextEquivalent(t *testing.T) {
 	requireEmbedded(t)
 	t.Parallel()
 	pairs := [][2]string{
+		{"(CV. X)", "(CV.X)"}, {"Mr. Children", "Mr.Children"},
 		{"周杰倫", "周杰伦"}, {"ＡＢＣ", "abc"}, {"Beyoncé", "beyonce"},
 		{"さユり", "サユリ"}, {"Straße", "STRASSE"}, {"Beyonce\u0301", "Beyoncé"},
 		{"ガ", "が"}, {"カ\u3099", "か\u3099"}, {"ｶﾞ", "が"}, {"ﾊﾟ", "ぱ"},
@@ -58,7 +59,7 @@ func TestTextExact(t *testing.T) {
 		{"ヽヾ ー ㇰㇱㇲㇳㇺ", "ゝゞ ー ㇰㇱㇲㇳㇺ"}, {"ヿ", "こと"},
 		{"鍊鏈煉炼链", "炼链炼炼链"}, {"發髮乾幹", "发发干干"},
 		{"伕牠暱緪揹", "夫它昵縆背"}, {"㑮", "𫝈"},
-		{"% _ ~", "% _ ~"}, {"Ａ－Ｂ − C", "a-b − c"}, {"❤\ufe0f", "❤\ufe0f"},
+		{"% _ ~", "%_~"}, {"Ａ－Ｂ − C", "a-b − c"}, {"❤\ufe0f", "❤\ufe0f"},
 	}
 	for _, test := range cases {
 		t.Run(test.raw, func(t *testing.T) {
@@ -82,6 +83,7 @@ func TestTextKeepsDistinctKeys(t *testing.T) {
 		{"ά", "α"}, {"й", "и"}, {"कि", "क"}, {"שָׁ", "ש"},
 		{"ャ", "ヤ"}, {"ㇰ", "く"}, {"カ", "ka"}, {"カ", "漢"},
 		{"おー", "おお"}, {"SRCL-1234", "srcl1234"}, {"a b", "ab"},
+		{"(CV. X Y)", "(CV.XY)"}, {"(CV. X)", "(CV X)"},
 	}
 	for _, pair := range pairs {
 		if got := Text(pair[0]); got == Text(pair[1]) {
@@ -231,11 +233,11 @@ func TestLooseSearchKeys(t *testing.T) {
 		number                 bool
 	}{
 		{"AC/DC", "ac/dc", "acdc", false},
-		{"Guns N' Roses", "guns n' roses", "guns n roses", false},
-		{"Guns N’ Roses", "guns n’ roses", "guns n roses", false},
-		{"Guns N‘ Roses", "guns n‘ roses", "guns n roses", false},
-		{"Guns Nʼ Roses", "guns nʼ roses", "guns n roses", false},
-		{"Guns N＇ Roses", "guns n' roses", "guns n roses", false},
+		{"Guns N' Roses", "guns n'roses", "guns nroses", false},
+		{"Guns N’ Roses", "guns n’roses", "guns nroses", false},
+		{"Guns N‘ Roses", "guns n‘roses", "guns nroses", false},
+		{"Guns Nʼ Roses", "guns nʼ roses", "guns nroses", false},
+		{"Guns N＇ Roses", "guns n'roses", "guns nroses", false},
 		{"周杰伦·", "周杰伦·", "周杰伦", false},
 		{"《夜曲》", "《夜曲》", "夜曲", false},
 		{"S.H.E", "s.h.e", "she", false},

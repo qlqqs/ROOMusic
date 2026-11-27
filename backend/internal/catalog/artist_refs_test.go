@@ -58,3 +58,11 @@ func TestDecodeArtistRefs(t *testing.T) {
 		t.Fatal("超量引用未拒绝")
 	}
 }
+
+func TestDecodeArtistRefsForDisplayKeepsUnlinkedText(t *testing.T) {
+	artist := "Various Artists"
+	refs, err := decodeArtistRefsForDisplay([]byte("[]"), &artist)
+	if err != nil || len(refs) != 0 || artist != "Various Artists" {
+		t.Fatalf("无链接时应保留原文：%q，链接 %+v，错误 %v", artist, refs, err)
+	}
+}

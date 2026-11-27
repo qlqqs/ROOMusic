@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -226,12 +227,12 @@ func TestPostgreSQLArtistRefsFailClosedAndVersionGate(t *testing.T) {
 	if _, err := f.store.LoadTrackSummaries(ctx, []string{track}); err == nil {
 		t.Fatal("超过100引用必须失败，不能截断")
 	}
-	f.exec(`UPDATE catalog_projection_state SET textnorm_version=2,published_textnorm_version=2 WHERE capability='artists'`)
+	f.exec(`UPDATE catalog_projection_state SET textnorm_version=1,published_textnorm_version=1 WHERE capability='artists'`)
 	got, err := f.store.LoadTrackSummaries(ctx, []string{track})
 	if err != nil || got[track].ArtistRefs == nil || len(got[track].ArtistRefs) != 0 {
 		t.Fatalf("版本不匹配不得读取坏图: %v", err)
 	}
-	f.exec(`UPDATE catalog_projection_state SET textnorm_version=1,published_textnorm_version=1 WHERE capability='artists'`)
+	f.exec(`UPDATE catalog_projection_state SET textnorm_version=$1,published_textnorm_version=$1 WHERE capability='artists'`, textnorm.Version)
 	f.exec(`DELETE FROM artist_effective_credits WHERE credit_id=(SELECT credit_id FROM artist_effective_credits ORDER BY credit_id LIMIT 1)`)
 	bounded, err := f.store.LoadTrackSummaries(ctx, []string{track})
 	if err != nil || len(bounded[track].ArtistRefs) != 100 {

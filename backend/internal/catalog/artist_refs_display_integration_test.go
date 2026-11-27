@@ -2,10 +2,64 @@ package catalog
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
+
+func TestPostgreSQLArtistSummaryConsistentOnAlbumSurfaces(t *testing.T) {
+	ctx := context.Background()
+	f := newPlacementFixture(t)
+	r := f.release("Synthetic Duet")
+	f.track(r, "Synthetic Single", "present", 100)
+	f.exec(`UPDATE releases SET artist='A;B',album_artist='A、B' WHERE id=$1`, r.releaseID)
+	publishArtistReadFixture(t, f)
+
+	listed, err := f.store.ListReleaseGroups(ctx, ListParams{Page: 1, PageSize: 10})
+	if err != nil || len(listed.Items) != 1 {
+		t.Fatalf("专辑列表应返回一张专辑：%+v，错误 %v", listed, err)
+	}
+	recent, err := f.store.ListRecentlyAddedReleaseGroups(ctx)
+	if err != nil || len(recent) != 1 {
+		t.Fatalf("概览应返回一张新加入的专辑：%+v，错误 %v", recent, err)
+	}
+	search, err := f.store.Search(ctx, SearchParams{Type: "albums", Query: "Synthetic Duet", Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, ok := search.Items.([]SearchAlbumItem)
+	if !ok || len(items) != 1 {
+		t.Fatalf("搜索应命中一张专辑：%+v", search)
+	}
+	detail, err := f.store.LoadReleaseSummary(ctx, r.releaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browse, err := f.store.LoadBrowseAlbums(ctx, []string{r.groupID})
+	if err != nil || len(browse) != 1 {
+		t.Fatalf("Subsonic 浏览应返回一张专辑：%+v，错误 %v", browse, err)
+	}
+	for surface, got := range map[string]ReleaseSummary{
+		"列表": listed.Items[0].Representative, "概览": recent[0].Representative,
+		"搜索": items[0].Group.Representative, "详情": detail, "Subsonic": browse[0].Representative,
+	} {
+		t.Run(surface, func(t *testing.T) {
+			if got.ID != r.releaseID || got.Artist != "A / B" || got.AlbumArtist == nil || *got.AlbumArtist != "A / B" {
+				t.Fatalf("发行及专辑艺人均应为 A / B：%+v", got)
+			}
+			for _, refs := range [][]ArtistRef{got.ArtistRefs, got.AlbumArtistRefs} {
+				names := make([]string, 0, len(refs))
+				for _, ref := range refs {
+					names = append(names, ref.Name)
+				}
+				if !slices.Equal(names, []string{"A", "B"}) {
+					t.Errorf("链接顺序应与艺人文字一致：%v", names)
+				}
+			}
+		})
+	}
+}
 
 const (
 	artistDisplayAlias   = "Synthetic Alias"

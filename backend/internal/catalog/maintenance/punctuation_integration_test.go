@@ -5,6 +5,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 func TestPostgreSQLSearchLooseBackfill(t *testing.T) {
@@ -56,8 +57,60 @@ func TestPostgreSQLSearchLooseBackfill(t *testing.T) {
 	if keysAfter := f.count(`SELECT count(*) FROM artist_name_keys`); keysAfter != keysBefore {
 		t.Fatalf("回填改变了名字键数量：before=%d after=%d", keysBefore, keysAfter)
 	}
-	if textnorm.Version != 1 || f.count(`SELECT count(*) FROM catalog_projection_state WHERE capability IN ('search','artists')
- AND textnorm_version=1 AND published_textnorm_version=1`) != 2 {
+	if f.count(`SELECT count(*) FROM catalog_projection_state WHERE capability IN ('search','artists')
+ AND textnorm_version=$1 AND published_textnorm_version=$1`, textnorm.Version) != 2 {
 		t.Fatal("去标点回填不得升级 textnorm.Version")
+	}
+}
+
+func TestPostgreSQLArtistPunctuationUpgradeConvergesAutomaticKeysAndKeepsBinding(t *testing.T) {
+	f := newFixture(t, 4)
+	f.run()
+	f.exec(`UPDATE releases SET artist='',album_artist='' WHERE id=$1`, f.release)
+	f.exec(`UPDATE tracks SET source_status='present',artist=CASE position WHEN 1 THEN '(CV. X)'
+ WHEN 2 THEN '(CV.X)' WHEN 3 THEN 'Mr. Children' ELSE 'Mr.Children' END WHERE medium_id=$1`, f.medium)
+
+	seedLegacyKey := func(key, spelling string) (string, string) {
+		t.Helper()
+		artistID, keyID := uuid.New(), uuid.New()
+		f.exec(`INSERT INTO artists(id,initial_name) VALUES($1,$2)`, artistID, spelling)
+		f.exec(`INSERT INTO artist_name_keys(id,normalization_version,normalized_key,key_hash,initial_artist_id)
+ VALUES($1,1,$2,sha256(convert_to($2,'UTF8')),$3)`, keyID, key, artistID)
+		f.exec(`INSERT INTO artist_names(id,key_id,spelling,spelling_hash,origin)
+ VALUES(gen_random_uuid(),$1,$2,sha256(convert_to($2,'UTF8')),'scan')`, keyID, spelling)
+		return artistID, keyID
+	}
+	spacedCV, _ := seedLegacyKey("(cv. x)", "(CV. X)")
+	compactCV, _ := seedLegacyKey("(cv.x)", "(CV.X)")
+	_, boundKey := seedLegacyKey("mr. children", "Mr. Children")
+	seedLegacyKey("mr.children", "Mr.Children")
+	manualArtist, actor, operation := uuid.New(), uuid.New(), uuid.New()
+	f.exec(`INSERT INTO artists(id,initial_name) VALUES($1,'Synthetic Artist')`, manualArtist)
+	f.exec(`INSERT INTO users(id,username,password_hash) VALUES($1,'synthetic','test-only')`, actor)
+	f.exec(`INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
+ VALUES($1,$2,'artist_merge','artist',$3,$4,'test',1,2,'{}','{}','{}','test')`, operation, actor, manualArtist, uuid.New())
+	f.exec(`INSERT INTO artist_name_bindings(key_id,artist_id,operation_id) VALUES($1,$2,$3)`, boundKey, manualArtist, operation)
+	f.exec(`UPDATE catalog_projection_state SET textnorm_version=1,published_textnorm_version=1 WHERE capability IN ('search','artists')`)
+
+	if err := Initialize(f.ctx, f.db); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if state := f.artistState(); !state.Ready() || state.PublishedTextnormVersion != 2 {
+		t.Fatalf("艺人投影应发布规范化版本 2：%+v", state)
+	}
+	for position, want := range []string{compactCV, compactCV, manualArtist, manualArtist} {
+		var got string
+		if err := f.db.QueryRowContext(f.ctx, `SELECT c.artist_id::text FROM tracks t
+ JOIN artist_effective_credits c ON c.track_id=t.id AND c.role='track_artist'
+ WHERE t.medium_id=$1 AND t.position=$2`, f.medium, position+1).Scan(&got); err != nil || got != want {
+			t.Errorf("第 %d 首曲目的艺人 ID = %q，期望 %q，错误 %v", position+1, got, want, err)
+		}
+	}
+	if f.count(`SELECT count(*) FROM artist_overrides WHERE artist_id=$1 AND redirect_artist_id=$2`, spacedCV, compactCV) != 1 {
+		t.Error("旧自动身份应能重定向到归一后的身份")
+	}
+	if f.count(`SELECT count(*) FROM artist_name_bindings WHERE key_id=$1 AND artist_id=$2 AND operation_id=$3`, boundKey, manualArtist, operation) != 1 {
+		t.Error("应保留原人工绑定及其操作 ID")
 	}
 }

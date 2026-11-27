@@ -71,8 +71,8 @@ func TestEmbeddedOpenCCIntegrity(t *testing.T) {
 			}
 		}
 	}
-	if Version != 1 {
-		t.Fatal("本夹具只对应 Version=1")
+	if Version != 2 {
+		t.Fatal("本夹具只对应 Version=2")
 	}
 }
 

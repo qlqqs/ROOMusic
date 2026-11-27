@@ -24,11 +24,26 @@ type ArtistRef struct {
 const maxArtistRefs = 100
 
 func decodeArtistRefs(data []byte) ([]ArtistRef, error) {
-	return decodeArtistRefsForDisplay(data, nil)
+	return decodeTrackArtistRefs(data, nil)
 }
 
-// 摘要的艺人文字也用于整张卡片的链接。路径推断时与单个艺人链接共用同一组姓名和顺序。
+// 摘要的艺人文字也用于整张卡片的链接。文字与艺人链接共用同一组姓名和顺序。
 func decodeArtistRefsForDisplay(data []byte, artistText *string) ([]ArtistRef, error) {
+	refs, err := decodeArtistRefs(data)
+	if err != nil {
+		return nil, err
+	}
+	if artistText != nil && len(refs) > 0 {
+		names := make([]string, 0, len(refs))
+		for _, ref := range refs {
+			names = append(names, ref.Name)
+		}
+		*artistText = strings.Join(names, " / ")
+	}
+	return refs, nil
+}
+
+func decodeTrackArtistRefs(data []byte, artistText *string) ([]ArtistRef, error) {
 	// 姓名上限 4096 字节；JSON 转义最坏可放大为六倍，再加固定字段预算。
 	if len(data) == 0 || len(data) > maxArtistRefs*(2*4096*6+256) || !utf8.Valid(data) {
 		return nil, errors.New("invalid artist refs projection size or encoding")
@@ -50,7 +65,7 @@ func decodeArtistRefsForDisplay(data []byte, artistText *string) ([]ArtistRef, e
 	}
 	seen := make(map[string]bool, len(projection))
 	result := make([]ArtistRef, 0, len(projection))
-	var pathNames []string
+	var names []string
 	pathArtists := make(map[string]bool)
 	for _, item := range projection {
 		ref := item.ArtistRef
@@ -68,12 +83,14 @@ func decodeArtistRefsForDisplay(data []byte, artistText *string) ([]ArtistRef, e
 			}
 			pathArtists[ref.ArtistID] = true
 			ref.Name = ref.DisplayName
-			pathNames = append(pathNames, ref.Name)
+			if artistText != nil {
+				names = append(names, ref.Name)
+			}
 		}
 		result = append(result, ref)
 	}
-	if artistText != nil && len(pathNames) > 0 {
-		*artistText = strings.Join(pathNames, " / ")
+	if len(names) > 0 {
+		*artistText = strings.Join(names, " / ")
 	}
 	return result, nil
 }

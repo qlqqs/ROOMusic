@@ -14,6 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	operationtools "github.com/qlqq/roomusic/backend/internal/operations/stewardtools"
@@ -122,7 +123,7 @@ func (f *c6Fixture) artists() (alpha, beta, keyAlpha, keyBeta string) {
 	f.t.Helper()
 	a, _, _ := f.release("Alpha")
 	b, _, _ := f.release("Beta")
-	f.exec(`UPDATE catalog_projection_state SET search_projection_version=$1 WHERE capability='artists'`, artistgraph.Version)
+	f.exec(`UPDATE catalog_projection_state SET search_projection_version=$1,textnorm_version=$2 WHERE capability='artists'`, artistgraph.Version, textnorm.Version)
 	tx, err := f.db.Begin()
 	if err != nil {
 		f.t.Fatal(err)

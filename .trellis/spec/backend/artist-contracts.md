@@ -32,6 +32,15 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 `artistgraph.Version=4`，`searchindex.ProjectionVersion=2`（T线只升一次；O/T 两线艺人投影同为3，合并后再升至4），`textnorm.Version` 不变。后台重拆已存原文；解析时已拆好的 credits 与新标签规则在下次扫描生效。
 仍命中的名字键保留人工意图；消失的旧键、身份与意图不删除、不迁给新名字，无 present 参与后从列表消失。必需验证：发行与 correction 占位无 refs，曲目同名仍有 refs。
 
+### 规范化版本 2 的名字路由
+
+`textnorm.Version=2` 折叠空白后删除 Unicode P 类标点两侧的空格。“Mr. Children”和“Mr.Children”默认归入同一身份。后台艺人投影在 CATP 下分批升级旧键，在线写者遇到尚未升级的名字时，在自身事务中执行相同的组内转换。
+
+- 每组复用一个旧键作为 V2 默认入口。已有全局人工归属或受人工治理的身份优先，其次优先旧规范文本恰好与 V2 相同的键，再按键 ID 升序。保留所有姓名、身份、名字键 ID 和人工操作的快照。
+- 无独立决定的自动身份一跳重定向到默认入口的有效艺人。若旧身份还有独立名字路由，只调整本组键的初始归属。发布时按原锚点刷新收藏。
+- 保留其余 V1 键作历史路由。相同 V1 键的老写法和新写法都按原键解析，曲目覆盖、发行覆盖、全局绑定依次优先。两个旧键有不同人工决定时各归原身份。重复艺人页的忽略对和整理系统的否定对也保留各自身份。全新的 V1 写法使用 V2 默认入口。
+- 重建保留原绑定、作用域拆分、主名、忽略对及写入者，不生成治理操作。自动归一后可以按别名或专辑拆开。已有人工合并、改名、忽略仍按原操作撤销；已有人工拆分可通过重新合并纠正。一个组的转换随事务提交，失败回滚，重试复用已完成的入口。
+
 ### 曲目艺人修正
 
 扫描、人工修正与自动值分别生成 `track_artist` 事实。按曲目、角色、名字及层去重，同一名字可以同时出现在三个层。有效署名依次选择该曲目现有的 `correction`、`auto`、`scan` 层。作曲、指挥等其他角色继续使用各自的扫描事实。写入、清除或撤销曲目艺人修正时，在同一事务内刷新所在发行的署名与该曲目的搜索投影。重扫从各层重新构建事实，扫描显示艺人的规范化仅写回基础列。验收覆盖同名跨层、清除后下一层生效，以及艺人页与曲目 `artist_refs` 一致。
@@ -42,7 +51,7 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 
 启动仅登记目标，不等待整理；单maintenance worker持专用CATM选主锁，先搜索后艺人，短批CATP下重读/跳过已由实时写者完成的代次。固定发现清单加发布前缺口修复，不依赖UUID高水位遗漏新对象；批次提交即保留断点，每批释放gate并记录进度。发布前刷新收藏解析、验证完整性后原子改变状态与epoch。启动、播放、旧目录、group/track收藏及歌单继续可用。
 
-写锁顺序：OPER幂等/必要旧operation锁 → CATP → 发行UUID序 → 组UUID序 → 艺人/名字/派生 → 本人收藏state。扫描终态先CATP再scan_run；不在gate内反向拿旧operation锁。扫描只写事实/派生，不能写bindings、assignment_overrides、overrides、candidate_ignores或edit_revision。
+写锁顺序：OPER幂等/必要旧operation锁 → CATP → 发行UUID序 → 组UUID序 → 艺人/名字/派生 → 本人收藏state。扫描终态先CATP再scan_run；不在gate内反向拿旧operation锁。扫描只写事实与派生。遇到待升级的 V1 键时可在同一 CATP 事务内完成上文的自动路由转换，自动重定向的写入者为空。扫描保留所有人工绑定、作用域覆盖、主名、重定向写入者、候选忽略及 edit_revision。
 
 ### 有界回填的实现与验证约束
 
@@ -67,7 +76,7 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 - `/tracks`：track_artist/lyricist/composer/arranger/conductor/performer/producer必填角色，含missing；发行标题、发行ID、碟/轨序、轨ID稳定排序。
 - `/queue`：order=album/random，random要求UUID seed；所有角色轨并集去重，present优先筛选，随机 `md5(seed||':'||track_id)` 全体排序后LIMIT10000，不能先限再随机。完整摘要同快照每1000一批，精确total/missing_total/returned、limit/truncated，格式支持由前端判断。
 
-`ArtistRef={artist_id,name,display_name}`，`display_name` 为有效身份的主名，`name` 为此处的链接文字。标签（含从曲目标签汇总的 `artist_distribution`）、人工修正和自动层保留署名原写法。仅当有效事实为 `artist_credits.layer=scan` 且来源为 `folder`、`folder_fallback` 或 `filename_fallback` 时，链接采用有效主名；同一位置多个路径写法合并到同一身份时只列一次。发行按角色读取 `release_field_decisions.selected_source`（字段 `artist` 或 `album_artist`），曲目艺人读取 `track_observations` 中 `field_name=artist` 的 `source_kind`。路径推断的发行与曲目摘要艺人文字按引用顺序以 ` / ` 连接，供整张卡片链接等纯文字展示使用。该规则在读取时生效，既有发行下次读取即可显示。
+`ArtistRef={artist_id,name,display_name}`，`display_name` 为有效身份的主名，`name` 为此处的链接文字。标签（含从曲目标签汇总的 `artist_distribution`）、人工修正和自动层保留署名原写法。仅当有效事实为 `artist_credits.layer=scan` 且来源为 `folder`、`folder_fallback` 或 `filename_fallback` 时，链接采用有效主名；同一位置多个路径写法合并到同一身份时只列一次。发行按角色读取 `release_field_decisions.selected_source`（字段 `artist` 或 `album_artist`），曲目艺人读取 `track_observations` 中 `field_name=artist` 的 `source_kind`。发行摘要的 `artist`、`album_artist` 按对应引用顺序以 ` / ` 连接链接文字 `name`，空数组保留有效原文。路径推断的曲目摘要也使用艺人链接文字，供整张卡片链接等纯文字展示使用。该规则在读取时生效，既有发行下次读取即可显示。
 
 ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每条credit加artist_refs，数组必传、最多100。所有共享摘要须在同一SQL/只读快照里判断ready并读取refs；未就绪返回[]，不读半图。`releasesql.ArtistRefsReady`的目标/已发布规范化版本须取`textnorm.Version`，目标/已发布投影版本须取`artistgraph.Version`，不得硬编码协议版本。catalog延迟敏感只读入口复用readWithLocalJITOff，事务后恢复的集成测试不可省。
 
@@ -197,6 +206,8 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 刷新删除任一端发行在本批内的别名信号，再按有效署名的名字键/发行汇总最小原写法，重建至少一端在本批内的发行组合。曲目署名须present，发行署名须该发行有present曲目；不依赖扫描先后。
 
 两个候选列表均UNION两张信号表。两端发行都须有present曲目，且两键在任一端存在发行级或present轨级人工覆盖时保守隐藏。按解析后的艺人排除任何present曲目上同身份共同署名；不同身份或仅发行级共同署名不排除。忽略执行器的`resolved`不加共同署名排除，仍可恢复已隐藏的忽略记录。
+
+一一对应信号按 UUID 排列名字键和写法，`role` 标明左侧是 `album_artist` 或 `track_artist`。候选读取按角色提供 `album_artist_name` 和 `track_artist_name`，与两位艺人的 ID 顺序无关。同一组先按理由去重，再取最多三个例子，证据总数保留所有出处。
 
 `ArtistCandidateReason`新增可选`bracket_side=left|right`、`alias_part=inner|outer`，仅`bracket_alias`出现，无`track_id/role`。左右名字跟候选艺人对齐；`release_id`指带括号写法所在发行，`evidence_count`按两端发行组合计数。
 

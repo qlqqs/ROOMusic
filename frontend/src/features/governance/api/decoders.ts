@@ -766,6 +766,8 @@ const candidateReasonDecoder = d.object({
   release_id: d.uuid(),
   left_name: d.string(),
   right_name: d.string(),
+  album_artist_name: d.optional(d.string()),
+  track_artist_name: d.optional(d.string()),
   bracket_side: d.optional(d.oneOf(["left", "right"])),
   alias_part: d.optional(d.oneOf(["inner", "outer"])),
 });

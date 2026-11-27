@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { StatusTag, VisuallyHidden } from "../../../shared/ui";
-import type { ReleaseMediumDTO, ReleaseTrackDTO } from "../api/decoders";
+import type { ArtistRefDTO, ReleaseMediumDTO, ReleaseTrackDTO } from "../api/decoders";
 import { formatDuration } from "../../../shared/lib/duration";
 import { mediumHeading, totalDuration, type FieldMarks } from "../format";
 import { ownTrackCredits, sharedTrackCredits } from "../track-credits";
@@ -32,6 +32,7 @@ type ReleaseMediaProps = {
   media: readonly ReleaseMediumDTO[];
   /** 专辑艺人：曲目艺人都与它相同时没有“艺人”一栏；窄版面的第二行里，曲目艺人与它相同时不重复显示。 */
   albumArtist: string;
+  albumArtistRefs?: readonly ArtistRefDTO[];
   /** 选中的曲目（单击一行选中，右栏显示曲目信息）；onSelectTrack 不给时行不能选中。 */
   selectedTrackId?: string | undefined;
   onSelectTrack?: ((trackId: string) => void) | undefined;
@@ -47,6 +48,7 @@ type Located = { trackId: string; token: string; highlighted: boolean };
 type Columns = {
   /** 有曲目艺人与专辑艺人不同（或艺人被修正、补全过）时才有“艺人”一栏。 */
   withArtist: boolean;
+  albumArtistIds: ReadonlySet<string>;
   /** 去掉页头已列的共同署名后，任一曲目还有自己的作曲时才有“作曲”一栏。 */
   withComposer: boolean;
   /** 页头已经列出的全部曲目共有的署名（组的 key）：曲目行不再重复。 */
@@ -91,11 +93,13 @@ export function allCueTracks(media: readonly Pick<ReleaseMediumDTO, "tracks">[])
   return tracks.length > 0 && tracks.every(isCueTrack);
 }
 
-/** 曲目艺人不同于专辑艺人，或艺人字段被人工修正、自动补全过（要看得见标记）。 */
-function artistStandsOut(track: ReleaseTrackDTO, albumArtist: string): boolean {
-  const artist = track.artist.trim();
-  if (artist !== "" && artist !== albumArtist) return true;
-  return hasFieldMark({ corrected: track.corrected_fields ?? [], auto: track.auto_fields }, "artist");
+/** 两边都有链接时比较身份集合；整理中或占位署名按文字比较。 */
+function sameArtist(track: ReleaseTrackDTO, albumArtist: string, albumIds: ReadonlySet<string>): boolean {
+  if (albumIds.size > 0 && track.artist_refs.length > 0) {
+    const trackIds = new Set(track.artist_refs.map((ref) => ref.artist_id));
+    return trackIds.size === albumIds.size && [...trackIds].every((id) => albumIds.has(id));
+  }
+  return track.artist.trim() === "" || track.artist.trim() === albumArtist;
 }
 
 /** 双击的第二次按下不选中文字（否则双击会选中一个词）；按在控件上时不拦，焦点照常移动。 */
@@ -216,7 +220,7 @@ const TrackRow = memo(function TrackRow({
       {/* 宽版面里 display: contents，两栏直接对齐表头；窄版面里成为标题下一行“艺人 · 作曲”（艺人与专辑艺人相同时不写）。 */}
       <div className={styles.meta}>
         {columns.withArtist ? (
-          <p className={styles.artist} title={artist} data-same={artist === "" || artist === albumArtist ? "" : undefined}>
+          <p className={styles.artist} title={artist} data-same={sameArtist(track, albumArtist, columns.albumArtistIds) ? "" : undefined}>
             {artist === "" ? null : (
               <>
                 <VisuallyHidden>艺人：</VisuallyHidden>
@@ -355,7 +359,7 @@ function TrackList({ tracks, albumArtist, renderTrackActions, currentTrackId, cu
  * 每个分段用 content-visibility 跳过屏幕外的布局，万首曲目的版本也能流畅滚动；文字都在 DOM 里，页内查找照常可用。
  * 有定位请求时滚到那一行、把焦点放上去并短暂高亮（减少动态效果时不做渐隐动画）。
  */
-export function ReleaseMedia({ media, albumArtist, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying, selectedTrackId, onSelectTrack, locate, onLocated }: ReleaseMediaProps) {
+export function ReleaseMedia({ media, albumArtist, albumArtistRefs, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying, selectedTrackId, onSelectTrack, locate, onLocated }: ReleaseMediaProps) {
   const idPrefix = useId();
   // 定位请求按 token 只处理一次（“按属性调整状态”的写法，不需要 effect）：曲目在这个版本里就记下它，不在就什么也不做。
   const [seenToken, setSeenToken] = useState<string | null>(null);
@@ -379,13 +383,16 @@ export function ReleaseMedia({ media, albumArtist, renderTrackActions, currentTr
   const columns = useMemo((): Columns => {
     const sharedCredits = sharedTrackCredits(media).keys;
     const tracks = media.flatMap((medium) => medium.tracks);
+    const albumArtistIds = new Set(albumArtistRefs?.map((ref) => ref.artist_id));
     return {
-      withArtist: tracks.some((track) => artistStandsOut(track, albumArtist)),
+      albumArtistIds,
+      withArtist: tracks.some((track) => !sameArtist(track, albumArtist, albumArtistIds) ||
+        hasFieldMark({ corrected: track.corrected_fields ?? [], auto: track.auto_fields }, "artist")),
       withComposer: tracks.some((track) => composersOf(track, sharedCredits).length > 0),
       sharedCredits,
       allCue: allCueTracks(media),
     };
-  }, [media, albumArtist]);
+  }, [media, albumArtist, albumArtistRefs]);
 
   if (media.length === 0) return <p>这个版本没有可显示的曲目。</p>;
   const [only] = media;

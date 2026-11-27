@@ -102,6 +102,8 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 
 ### 4.1 浏览与搜索
 
+专辑的 `artist`、`displayArtist` 与歌曲的 `displayAlbumArtist` 共用代表发行摘要文字，有链接时各艺人以 ` / ` 连接，按专辑艺人字段的有效值回退。
+
 ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，艺人是艺人 ID。歌曲的 `parent` 与 `albumId` 都是专辑组 ID。`coverArt` 是 `al-<组 ID>` 或 `ar-<艺人 ID>`，歌单是 `pl-<歌单 ID>`。不可用（全部曲目缺失）的专辑不出现在任何列表里。
 
 | 接口 | 读取 | 要点 |

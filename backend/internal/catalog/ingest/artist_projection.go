@@ -3,6 +3,8 @@ package ingest
 import (
 	"context"
 	"database/sql"
+	"strings"
+
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
@@ -71,4 +73,34 @@ func refreshMissingArtists(ctx context.Context, tx *sql.Tx, ids []string) error 
 		return err
 	}
 	return artistgraph.Refresh(ctx, tx, releases)
+}
+
+// 已由解析器分开的明确多值保留；紧凑斜杠只有在整串不匹配已有名字时才拆开。
+func splitKnownCredits(ctx context.Context, tx *sql.Tx, credits []metadata.Credit, cache map[string][]string) ([]metadata.Credit, error) {
+	var expanded []metadata.Credit
+	for _, credit := range credits {
+		if metadata.CreditRoleOrder(strings.ToLower(metadata.NormalizeValue(credit.Role))) >= 6 {
+			expanded = append(expanded, credit)
+			continue
+		}
+		names, ok := cache[credit.Name]
+		if !ok {
+			names = metadata.SplitCompactCreditNames(credit.Name)
+			if len(names) > 1 {
+				known, err := artistgraph.KnownName(ctx, tx, credit.Name)
+				if err != nil {
+					return nil, err
+				}
+				if known {
+					names = []string{credit.Name}
+				}
+			}
+			cache[credit.Name] = names
+		}
+		for _, name := range names {
+			credit.Name = name
+			expanded = append(expanded, credit)
+		}
+	}
+	return metadata.CanonicalCredits(expanded), nil
 }

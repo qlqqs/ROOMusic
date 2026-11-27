@@ -51,9 +51,10 @@ func decodeArtistRevert(r operations.Record, change *artistChangeDescription) *a
 	ids := map[string]bool{}
 	for i, old := range b.Artists {
 		new := a.Artists[i]
+		// 被合并来源此前带过来的自动重定向没有人工写入者，撤销时原样恢复。
 		if !uuid.Valid(old.ID) || old.ID != new.ID || ids[old.ID] || old.Revision < 1 || new.Revision < 1 ||
 			!validOptionalID(old.RedirectArtistID) || !validOptionalID(old.RedirectOperationID) || !validOptionalID(old.NameOperationID) ||
-			(old.RedirectArtistID != nil && old.RedirectOperationID == nil) {
+			(old.RedirectArtistID != nil && old.RedirectOperationID == nil && (r.Type != operations.TypeArtistMerge || i < 2)) {
 			return nil
 		}
 		p.ids = append(p.ids, old.ID)

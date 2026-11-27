@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeRecentlyAdded } from "../features/catalog/api/decoders";
 import { sampleBody } from "../test/api-samples";
+import { artistTestId } from "../test/artist-data";
+import { albumGroup, mediaOf, releaseDetailOf } from "../test/catalog-data";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
@@ -36,6 +38,32 @@ function expectRecentCards(region: HTMLElement, count: number) {
 }
 
 describe("概览最近新增", () => {
+  it("最近新增卡片和单曲详情都显示 A / B，曲目别名不增加艺人列", async () => {
+    const api = setup();
+    const group = albumGroup(42, { title: "Synthetic Duet", artist: "A / B", album_artist: "A / B", track_count: 1 });
+    const summary = group.representative;
+    const a = { artist_id: artistTestId(421), name: "A", display_name: "A" };
+    const b = { artist_id: artistTestId(422), name: "B", display_name: "B" };
+    summary.album_artist_refs = [a, b];
+    const catalog = installCatalogApi(api, { groups: [group] });
+    catalog.releases.set(summary.id, releaseDetailOf(summary, {
+      media: mediaOf(summary, () => ({
+        artist: "Alias B;Alias A",
+        artist_refs: [{ ...b, name: "Alias B" }, { ...a, name: "Alias A" }],
+        corrected_fields: [], auto_fields: [], credits: [],
+      })),
+    }));
+    renderApp();
+    const card = await within(await panel()).findByRole("link", { name: /Synthetic Duet A \/ B/ });
+    await userEvent.click(card);
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Synthetic Duet" });
+    expect(heading.parentElement?.textContent).toContain("A / B");
+    const tracks = within(await screen.findByRole("region", { name: "曲目" }));
+    expect(await tracks.findByText("Track 01")).toBeTruthy();
+    expect(tracks.queryByText("艺人")).toBeNull();
+  });
+
   it("读取中保留占位，不伪装为空；返回空列表后整个区块隐藏", async () => {
     const api = setup();
     const pending = deferred<Response>();

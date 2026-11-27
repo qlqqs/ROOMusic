@@ -80,7 +80,7 @@ func localArtistNames(ctx context.Context, tx *sql.Tx, ids []string) (map[string
 	return result, rows.Err()
 }
 
-// refreshFacts 重建当前扫描事实与发行和曲目艺人的自动层、修正层，返回本次新建身份；不触碰任何艺人治理表。
+// refreshFacts 重建当前扫描事实与发行和曲目艺人的自动层、修正层，返回本次新建身份；解析旧名字键时保留人工治理意图。
 func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, error) {
 	resolver := nameResolver{tx: tx, names: map[string]string{}}
 	facts := []creditFact{}

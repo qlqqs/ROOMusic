@@ -12,7 +12,7 @@
 
 ## 规范化与许可
 
-`Text(raw string) string` 顺序为 NFKC → 完整 casefold → NFD 后仅去拉丁基字附加符并 NFC → 对应片假名转平假名 → 固定逐字繁转简 → Unicode 空白折叠。保留假名浊点、半浊点、长音与扩展小假名；不音译 Ł，不做拼音、分词或相似度。
+`Text(raw string) string` 顺序为 NFKC → 完整 casefold → NFD 后仅去拉丁基字附加符并 NFC → 对应片假名转平假名 → 固定逐字繁转简 → Unicode 空白折叠 → 删除与 Unicode 标点（P 类）紧邻的空格。保留假名浊点、半浊点、长音与扩展小假名；不音译 Ł，不做拼音、分词或相似度。
 
 `CatalogNumber(raw string) string` 在此基础上移除空白、Unicode Pd 和 U+2212；姓名与标题不移除连字符。普通键为空时空结果；编号键为空时关闭编号分支，不能用空 LIKE 匹配全库。
 
@@ -20,7 +20,7 @@
 
 固定 OpenCC `ver.1.1.9`、提交 `556ed22496d650bd0b13b6c163be9814637970ae`；原始 ST/TS 文件、Apache-2.0 LICENSE 及中文来源/哈希说明随 `textnorm/data/opencc` 内置。TS 第一候选为目标，ST 仅补 TS 未覆盖且收敛后无歧义的逆映射；不做无向闭包，不合并“炼”和“链”。解析验证 UTF-8、单 scalar、重复键、坏行和非自环循环，最终函数幂等。
 
-`Version=1`，`LoadEmbedded() error` 使用 `sync.Once` 保存结果和错误。所有生产入口先成功预检才调用 Text/CatalogNumber；误用此前置条件属于编程错误，可 panic，不能返回半规则字符串。无 init panic。加载失败禁发投影、保留旧目录与搜索，结构或数据库失败仍按真正故障处理。
+`Version=2`，`LoadEmbedded() error` 使用 `sync.Once` 保存结果和错误。所有生产入口先成功预检才调用 Text/CatalogNumber；误用此前置条件属于编程错误，可 panic，不能返回半规则字符串。无 init panic。加载失败禁发投影、保留旧目录与搜索，结构或数据库失败仍按真正故障处理。
 
 ## 持久化与写入
 
@@ -28,7 +28,7 @@
 
 迁移 `0040_search_punctuation.sql`（合入编号）给两张搜索表加 `loose_value TEXT`、`loose_grams TEXT[]`，及 trigram/short-gram GIN、md5 exact 部分索引。非 NULL 键限 1–65536 字节，两列空值须配对；仅保存非空且不同于原键的 `Loose(normalized_value)` 与 `ShortGrams`。全部写入入口（含作品字段）共用规则。迁移不回算；`.down.sql` 删除新增结构。
 
-O/T 合并后版本为 2/4/1（搜索/艺人/规范化）；两线原艺人投影版本均为 3，合并再升到 4，与⑥⑦⑧同批回填；发布前搜索沿用 legacy、艺人栏返回整理期 503。
+O/T 合并时版本为 2/4/1，标点空格规则升级后为 2/4/2（搜索/艺人/规范化）；两线原艺人投影版本均为 3，合并再升到 4，与⑥⑦⑧同批回填；发布前搜索沿用 legacy、艺人栏返回整理期 503。
 
 搜索值逐字段保存实际有效原文、规范键、normalization_version、projection_generation，不复制 group ID 或封面。subject 完成标记额外保存同事务更新的 `search_title`（空标题也有行），用于窄表排序，不能脱离完成代次单独更新。搜索常量/原文保留，不改标签或显示写法。发行字段从 `release_effective` 读取；曲目角色来自六类 credits。
 
