@@ -43,6 +43,7 @@ type ProbeFailure struct {
 
 // ProbeResult 是可持久化的探测报告，不包含端点密钥。
 type ProbeResult struct {
+	ReasoningEffort    ToolSupport         `json:"reasoning_effort,omitempty"`
 	NativeSearch       NativeSearchSupport `json:"native_search"`
 	ResponsesAvailable bool                `json:"responses_available"`
 	// ProviderName 是地址预设识别的服务商名，未知时为空。
@@ -141,6 +142,22 @@ func Probe(ctx context.Context, client *http.Client, endpoint, key, model string
 			if responseErr != nil {
 				result.addFailure("native_search", ProtocolResponses, responseErr)
 			}
+		}
+	}
+	if ctx.Err() == nil {
+		selected.protocol = result.Protocol
+		err = selected.probeEffort(ctx, model)
+		if err == nil {
+			result.ReasoningEffort = ToolSupportSupported
+			unsupportedEfforts.Delete(selected.modelEndpoint(model))
+		} else {
+			result.addFailure("reasoning_effort", result.Protocol, err)
+			var rejected *Error
+			if !errors.As(err, &rejected) || !parameterRejection(rejected) {
+				return result, err
+			}
+			result.ReasoningEffort = ToolSupportUnsupported
+			unsupportedEfforts.Store(selected.modelEndpoint(model), true)
 		}
 	}
 	if ctx.Err() != nil {
@@ -318,6 +335,25 @@ func (model *Model) UnmarshalJSON(data []byte) error {
 	}
 	model.ID, model.DisplayName, model.nativeSearch = wire.ID, wire.DisplayName, wire.Capabilities.ServerTools.WebSearch.Supported
 	return nil
+}
+
+// 单独验证参数；探测绕过兼容重试，避免把去掉参数后的成功当作支持。
+func (a *adapter) probeEffort(ctx context.Context, model string) error {
+	stream, err := a.openStream(SingleAttempt(ctx), Request{Model: model, ReasoningEffort: "medium", MaxOutputTokens: 16,
+		Messages: []Message{{Role: RoleUser, Content: []ContentBlock{{Type: BlockText, Text: "回复 OK"}}}}})
+	if err != nil {
+		return err
+	}
+	defer stream.Close()
+	for {
+		event, err := stream.Next()
+		if err != nil {
+			return err
+		}
+		if event.Type == EventDone {
+			return nil
+		}
+	}
 }
 
 func (a *adapter) probeNativeSearch(ctx context.Context, model string) (NativeSearchSupport, error) {

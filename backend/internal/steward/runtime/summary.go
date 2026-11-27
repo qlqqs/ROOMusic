@@ -12,9 +12,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
 
-const summaryInputThreshold int64 = 120000
+const summaryInputThreshold int64 = 200000
 const summaryKeepTurns = 6
-const summaryOutputTokens = 2000
 const summaryTimeout = 60 * time.Second
 const summaryToolResultCharacters = 2000
 const summaryMaxBytes = 64 << 10
@@ -28,15 +27,49 @@ const summaryReplayHeader = "之前对话的摘要：以下是早先对话的压
 
 func (s *runState) prepareHistory(ctx context.Context, history []Message) ([]provider.Message, error) {
 	if !s.summaryFailed && summaryUsageIsNew(history, s.summary.UpdatedAt) && previousInputTokens(history) > summaryInputThreshold {
-		if store, ok := s.store.(SummaryStore); ok {
-			start := summaryStart(history, s.summary.ThroughMessageID)
-			end := summaryBoundary(history)
-			if end > start {
-				s.compactHistory(ctx, store, history[start:end], history[end-1].ID)
-			}
-		}
+		s.compactEarlierTurns(ctx, history)
 	}
 	return s.replayMessages(history)
+}
+
+func (s *runState) compactEarlierTurns(ctx context.Context, history []Message) {
+	store, ok := s.store.(SummaryStore)
+	if !ok || s.summaryFailed {
+		return
+	}
+	start, end := summaryStart(history, s.summary.ThroughMessageID), summaryBoundary(history)
+	for start < end && ctx.Err() == nil && s.inputTokens+s.outputTokens < maxRunTokens {
+		count := s.compactHistory(ctx, store, history[start:end])
+		if count == 0 {
+			break
+		}
+		start += count
+	}
+}
+
+// 每一步连同工具声明和页面上下文估算；压缩后用实际回放内容再次检查。
+func (s *runState) fitConversation(ctx context.Context, request provider.Request) (provider.Request, RunEnd, error) {
+	size, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
+	if err != nil || size <= contextInputLimit {
+		return request, RunEnd{}, err
+	}
+	detail, err := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
+	if err != nil {
+		return request, RunEnd{}, err
+	}
+	s.compactEarlierTurns(ctx, detail.Messages)
+	if ctx.Err() != nil {
+		return request, RunEnd{Reason: EndCancelled}, nil
+	}
+	request.Messages, err = s.replayMessages(detail.Messages)
+	if err != nil {
+		return request, RunEnd{}, err
+	}
+	size, err = provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
+	if err == nil && size > contextInputLimit {
+		return request, RunEnd{Reason: EndContextLimit, Message: "对话太长，请新开一个对话。"}, nil
+	}
+	return request, RunEnd{}, err
 }
 
 // 已成功摘要后，只有新主模型消息的用量才能再次触发摘要。
@@ -90,17 +123,59 @@ func summaryBoundary(history []Message) int {
 	return 0
 }
 
-func (s *runState) compactHistory(ctx context.Context, store SummaryStore, history []Message, throughID string) {
+// 早先历史本身也可能超过单次输入上限，按完整回合分段，逐段与旧摘要合并。
+func (s *runState) summaryRequest(history []Message) (provider.Request, int, error) {
+	limit := int64(contextInputLimit)
+	if s.params.Background && s.params.RequestBudget > 0 {
+		limit = s.params.RequestBudget
+	}
+	for len(history) > 0 {
+		input, err := summaryInput(s.summary.Text, history)
+		if err != nil {
+			return provider.Request{}, 0, err
+		}
+		request := provider.Request{Model: s.params.Model, System: SummarySystemPrompt, Messages: []provider.Message{textMessage(provider.RoleUser, input).Message}, ReasoningEffort: s.params.modelEffort(s.params.Model)}
+		size, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
+		if err != nil {
+			return provider.Request{}, 0, err
+		}
+		if size <= limit {
+			return request, len(history), nil
+		}
+		boundary := len(history) / 2
+		for boundary > 0 && history[boundary].Role != string(provider.RoleUser) {
+			boundary--
+		}
+		if boundary == 0 {
+			for boundary = 1; boundary < len(history) && history[boundary].Role != string(provider.RoleUser); boundary++ {
+			}
+			if boundary == len(history) {
+				break
+			}
+		}
+		history = history[:boundary]
+	}
+	return provider.Request{}, 0, errors.New("单个历史回合超过摘要输入上限")
+}
+
+func (s *runState) compactHistory(ctx context.Context, store SummaryStore, history []Message) int {
 	started := time.Now()
-	input, err := summaryInput(s.summary.Text, history)
+	request, count, err := s.summaryRequest(history)
+	var throughID string
 	var usage provider.Usage
 	var text string
 	reason := "invalid_history"
 	if err == nil {
 		summaryCtx, cancel := context.WithTimeout(ctx, summaryTimeout)
-		text, usage, err = readSummary(summaryCtx, s.params.Provider, provider.Request{
-			Model: s.params.Model, System: SummarySystemPrompt, Messages: []provider.Message{textMessage(provider.RoleUser, input).Message}, MaxOutputTokens: summaryOutputTokens,
-		})
+		throughID = history[count-1].ID
+		var estimate int64
+		if s.params.Background {
+			request, estimate, err = s.prepareBackgroundRequest(summaryCtx, request)
+		}
+		if err == nil {
+			text, usage, err = readSummary(summaryCtx, s.params.Provider, request)
+			err = errors.Join(err, s.chargeMissingUsage(ctx, estimate, usage))
+		}
 		cancel()
 		s.recordUsage(ctx, UsageSummary, usage)
 		reason = "model_failed"
@@ -113,12 +188,13 @@ func (s *runState) compactHistory(ctx context.Context, store SummaryStore, histo
 		s.summaryFailed = true
 		// 不记录处理器错误文本、旧摘要、输入历史或模型生成的正文。
 		s.logger.WarnContext(ctx, "管家历史摘要失败", "event", "steward.history.compaction_failed", "message", "管家历史摘要失败", "error_code", reason, "duration_ms", time.Since(started).Milliseconds())
-		return
+		return 0
 	}
 	updatedAt := time.Now()
 	s.summary = ConversationSummary{Text: text, ThroughMessageID: &throughID, UpdatedAt: &updatedAt}
 	s.logger.InfoContext(ctx, "管家历史已压缩", "event", "steward.history.compacted", "message", "管家历史已压缩", "through_message_id", throughID, "duration_ms", time.Since(started).Milliseconds())
 	s.sink(Event{Type: EventHistoryCompacted, ThroughMessageID: throughID})
+	return count
 }
 
 func isMemoryTool(name string) bool {

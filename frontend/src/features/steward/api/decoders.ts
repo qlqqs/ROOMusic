@@ -20,8 +20,12 @@ export const MAX_DISPLAY_NAME = 20;
 /** 后端已有的 JSON 值（工具输入输出、调用参数）：原样保留，不在这里解释。 */
 const json: d.Decoder<unknown> = (input) => input;
 
+/** 思考强度（第六轮）：管家对话、审查、自动整理、试填共用；模型不支持时后端不传这个参数。 */
+export const reasoningEfforts = ["low", "medium", "high"] as const;
+export type ReasoningEffort = (typeof reasoningEfforts)[number];
+
 const probeFailureDecoder = d.object({
-  step: d.oneOf(["endpoint", "models", "tools", "responses", "native_search"] as const),
+  step: d.oneOf(["endpoint", "models", "tools", "responses", "native_search", "reasoning_effort"] as const),
   protocol: d.optional(d.oneOf(protocols)),
   error: d.object({ kind: d.string({ min: 1 }), status_code: d.optional(d.integer()), message: d.string() }),
 });
@@ -35,6 +39,8 @@ const probeResultDecoder = d.object({
   // C8 之前保存的检测结论没有这两项：自带搜索按“没有确认”、Responses 按没有确认处理。
   native_search: d.optional(d.oneOf(nativeSearchSupports)),
   responses_available: d.optional(d.boolean()),
+  // 第六轮之前的检测结论、只列模型或换模型后作废的结论没有这一项：按没有确认处理。
+  reasoning_effort: d.optional(d.oneOf(["supported", "unsupported"] as const)),
   failures: d.optional(d.array(probeFailureDecoder, { max: 20 })),
 });
 
@@ -54,6 +60,8 @@ const settingsDecoder = d.object({
   display_name: d.string({ max: MAX_DISPLAY_NAME }),
   /** 新会话的默认模式；输入框下的模式菜单可以为这一次改。 */
   default_mode: d.oneOf(stewardModes),
+  /** 思考强度，默认 medium。 */
+  reasoning_effort: d.oneOf(reasoningEfforts),
   probe_result: d.nullable(probeResultDecoder),
   probed_at: d.nullable(d.timestamp()),
   overrides: d.object({
@@ -347,8 +355,9 @@ export const decodeMarkedRead = d.defineDecoder(d.object({ read: d.literal(true)
 // ---- 运行流的事件（合同第 5 节）----
 
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；
-// curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下。
-export const endReasons = ["completed", "awaiting_confirmation", "review_unavailable", "step_limit", "token_limit", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
+// curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；
+// context_limit（第六轮）：对话输入超过 27.2 万 token，压缩早先的回合后仍然放不下，这一步没有发出请求。
+export const endReasons = ["completed", "awaiting_confirmation", "review_unavailable", "step_limit", "token_limit", "context_limit", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
 export type EndReason = (typeof endReasons)[number];
 
 const runEndDecoder = d.object({

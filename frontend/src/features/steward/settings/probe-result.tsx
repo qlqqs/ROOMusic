@@ -98,6 +98,13 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
             {settings === null ? <span /> : <ModifyMenu label="修改自带搜索" actions={searchActions} disabled={disabled} />}
           </div>
         )}
+        {report?.reasoning_effort === undefined ? null : (
+          <div className={styles.probeRow}>
+            <dt>思考强度</dt>
+            <dd>{report.reasoning_effort === "supported" ? "可以调节" : "不支持，已忽略"}</dd>
+            <span />
+          </div>
+        )}
       </dl>
       {report?.failures === undefined || report.failures.length === 0 ? null : (
         <ul className={styles.failures} aria-label="没有通过的步骤">

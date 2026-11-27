@@ -23,6 +23,15 @@
           },
           "protocol": "openai",
           "step": "tools"
+        },
+        {
+          "error": {
+            "kind": "timeout",
+            "message": "synthetic timeout",
+            "status_code": 504
+          },
+          "protocol": "openai",
+          "step": "reasoning_effort"
         }
       ],
       "models": [

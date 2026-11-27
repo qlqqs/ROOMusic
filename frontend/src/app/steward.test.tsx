@@ -499,6 +499,26 @@ describe("审查后的修正", () => {
     expect(within(status).queryByRole("button")).toBeNull();
   });
 
+  it("对话太长结束：说明请新开一个对话，不给“继续”", async () => {
+    const { state } = setup({ conversations: [conversationOf(id)] });
+    renderApp({ path: `/steward/${id}` });
+    const conversation = within(await screen.findByRole("region", { name: "对话" }));
+    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "接着说{Enter}");
+    await waitFor(() => expect(state.runs).toHaveLength(1));
+    const target = state.conversations[0];
+    if (target === undefined) throw new Error("没有会话");
+    target.messages = [
+      storedMessage(1, "user", [{ type: "text", text: "接着说" }]),
+      storedMessage(2, "tool", [{ type: "tool_result", tool_result: { call_id: "c", content: "{}", is_error: false } }]),
+    ];
+    state.runs[0]?.stream.send("done", { type: "done", step: 1, end: { reason: "context_limit", message: "对话太长，请新开一个对话。" } });
+    state.runs[0]?.stream.close();
+    expect(await conversation.findByText("对话太长了，这次回答没有完成")).toBeTruthy();
+    expect(conversation.getByText("早先的对话压缩之后仍然放不下，请新开一个对话接着问。")).toBeTruthy();
+    expect(conversation.queryByRole("button", { name: "继续" })).toBeNull();
+    expect(conversation.queryByRole("button", { name: "重试" })).toBeNull();
+  });
+
   it("没执行的工具调用显示“没有执行”；摘要只数执行过的", async () => {
     setup({
       conversations: [

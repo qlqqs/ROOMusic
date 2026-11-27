@@ -336,7 +336,7 @@ function ConcurrencyField({ settings, onSaved }: { settings: CurationSettingsDTO
 }
 
 /**
- * 单次最多发送（token，1 到 10¹²）：一次请求按估算最多带多少内容，超出时分批，单张专辑放不下时先去掉分数最低的候选。
+ * 单次最多发送（token，1 到 10¹²）：一次请求按估算最多带多少输入（不算输出，输出不设上限），超出时分批，单张专辑放不下时先去掉分数最低的候选。
  * 离开或回车时保存；hint 是服务器给的设置提示（例如本机模型按实际加载的上下文长度设置）。
  */
 function RequestSizeField({ settings, hint, onSaved }: { settings: CurationSettingsDTO; hint: string | null; onSaved: (text: string) => void }) {
@@ -358,7 +358,7 @@ function RequestSizeField({ settings, hint, onSaved }: { settings: CurationSetti
     save(update, { max_request_tokens: number }, onSaved, reset);
   };
   return (
-    <SettingRow label="单次最多发送" description={`一次请求最多带多少 token，超出时分批发送。${hint ?? ""}`}>
+    <SettingRow label="单次最多发送" description={`一次请求最多带多少 token，只算发送的内容，超出时分批发送。${hint ?? ""}`}>
       {(ids) => (
         <div className={styles.field}>
           <div className={styles.limitRow}>

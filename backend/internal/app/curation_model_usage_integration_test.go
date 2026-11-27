@@ -167,7 +167,7 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	configureModelWeb(t, f)
 	first := f.pending(t, f.a)
 
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2, "daily_token_limit": 20})
+	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2, "daily_token_limit": 30000})
 
 	a := f.next(t, false)
 	second := f.pending(t, f.b)
@@ -188,12 +188,13 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	})
 	third := f.pending(t, thirdRelease)
 
-	// 首项的 13 个输入、7 个输出 token 正好达到上限。
+	// 模拟首项恰好用完当日 30000 token，在途的第二项仍可记账。
+	a.inputTokens = 29993
 	a.undetermined(t, first.ID, "未找到发行依据")
 	modelWaitResolution(t, f, first.ID, "undetermined")
 	schedulerWait(t, "第一项达到日额后仍有一项运行", func() bool {
 		p := f.progress(t)
-		return p.Running == 1 && p.Today.InputTokens == 13 && p.Today.OutputTokens == 7
+		return p.Running == 1 && p.Today.InputTokens == 29993 && p.Today.OutputTokens == 7
 	})
 	if p := f.item(t, third.ID); p.Status != "waiting_model" || p.ConversationID != "" {
 		t.Fatalf("达到上限后提前领取第三项 %+v", p)
@@ -204,7 +205,7 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	modelWaitResolution(t, f, second.ID, "undetermined")
 	schedulerWait(t, "在途项完成且腾出全部并发名额", func() bool { return f.progress(t).Running == 0 })
 	p := f.progress(t)
-	if p.Today.InputTokens != 46 || p.Today.OutputTokens != 14 || p.State != "limit_reached" {
+	if p.Today.InputTokens != 30026 || p.Today.OutputTokens != 14 || p.State != "limit_reached" {
 		t.Fatalf("应只超出第二项的 40 个 token，进度 %+v", p)
 	}
 	if pending := f.item(t, third.ID); pending.Status != "waiting_model" || pending.Attempts != 0 || pending.ConversationID != "" {
@@ -239,13 +240,18 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 	requireCurationRuleRequestCount(t, f, 1)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_conversations WHERE kind='curation'`)
 
-	f.update(t, "PUT", curationBase+"/settings", map[string]int{"daily_token_limit": 130})
+	const limit = 30000
+	f.update(t, "PUT", curationBase+"/settings", map[string]int{"daily_token_limit": limit})
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, b.ID)
+	if want := limit - 125 - modelWireInput(first.wire); int64(first.outputLimit()) != want || want <= 0 {
+		t.Fatalf("请求输出上限 %d，期望日余量减输入 = %d", first.outputLimit(), want)
+	}
+	first.inputTokens = limit + 13
 	first.undetermined(t, a.ID, "合成证据不足")
 	modelWaitResolution(t, f, a.ID, "undetermined")
 	p = requireCurationRulePause(t, f, "daily_limit", &nextDay)
-	if p.Today.InputTokens != 113 || p.Today.OutputTokens != 32 {
+	if p.Today.InputTokens != limit+113 || p.Today.OutputTokens != 32 {
 		t.Fatalf("已在途的实耗应完整写进同一天：%+v", p)
 	}
 	schedulerWait(t, "第二项留队并等待重试", func() bool { return f.item(t, b.ID).Status == "waiting_model" })
@@ -261,4 +267,37 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 	if p.Today.Date != nextDay.Format(time.DateOnly) || p.Today.InputTokens != 13 || p.Today.OutputTokens != 7 {
 		t.Fatalf("次日日界应使用新日账：%+v", p)
 	}
+}
+
+func TestPostgreSQLCurationModelDailyAllowanceCannotFitInput(t *testing.T) {
+	f := newSchedulerFixture(t)
+	f.configure(t, &f.admin)
+	f.update(t, "PUT", stewardBase+"/settings", map[string]string{"reasoning_effort": "high"})
+	item := f.pending(t, f.a)
+	const limit = 30000
+	now := f.clock.options().Now()
+	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, limit-5, 0))
+	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "daily_token_limit": limit})
+	nextDay := curation.NextBudgetDay(now)
+	schedulerWait(t, "输入放不下时保留项至次日", func() bool {
+		got := f.item(t, item.ID)
+		return got.Status == "waiting_model" && got.NextAttemptAt != nil && got.NextAttemptAt.Equal(nextDay)
+	})
+	requireCurationRuleRequestCount(t, f, 0)
+	if got := f.item(t, item.ID); got.Attempts != 0 || got.ConversationID != "" {
+		t.Fatalf("未发送的待定项状态=%+v", got)
+	}
+	f.clock.now.Store(nextDay.Add(-time.Second).UnixNano())
+	requireCurationRuleRequestCount(t, f, 0)
+	f.clock.now.Store(nextDay.UnixNano())
+	request := f.next(t, false)
+	requireCurationRuleItems(t, request, item.ID)
+	if request.ReasoningEffort != "high" {
+		t.Fatalf("后台模型收到强度 %q，期望开启者的 high", request.ReasoningEffort)
+	}
+	if want := limit - modelWireInput(request.wire); int64(request.outputLimit()) != want || want <= 0 {
+		t.Fatalf("次日请求输出上限 %d，期望新日余量减输入 = %d", request.outputLimit(), want)
+	}
+	request.undetermined(t, item.ID, "次日合成证据不足")
+	modelWaitResolution(t, f, item.ID, "undetermined")
 }

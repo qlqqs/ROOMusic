@@ -34,6 +34,8 @@ const (
 
 // RunParams 是入口已取得的调用者身份、会话及模型配置，不包含端点密钥。
 type RunParams struct {
+	// DailyOutputBudget 用最近检查的日余量减去输入；无日限额返回零，余额不足返回负数。
+	DailyOutputBudget    func(int64) int64
 	RemainingItemBudget  func() (int, int64)
 	ChargeEstimatedUsage func(context.Context, int64) error
 
@@ -54,13 +56,15 @@ type RunParams struct {
 	// Check 在运行开始及后台凭据复查时执行。
 	Check func(context.Context) error
 	// Finished 释放运行独占的出站资源。
-	Finished     func()
-	Protocol     provider.Protocol
-	Endpoint     string
-	NativeSearch bool
-	ReviewPlanID string
-	ReviewModel  string
-	Decision     *PlanDecision
+	Finished               func()
+	Protocol               provider.Protocol
+	Endpoint               string
+	NativeSearch           bool
+	ReviewPlanID           string
+	ReasoningEffort        string
+	EffortUnsupportedModel string
+	ReviewModel            string
+	Decision               *PlanDecision
 	// Caller 来自已认证入口。
 	Caller tool.Caller
 	// ConversationID 是当前用户的会话标识。
@@ -79,6 +83,13 @@ type RunParams struct {
 	Model string
 	// Started 在原子占用会话成功后、执行模型请求之前调用，供传输层开始响应。
 	Started func()
+}
+
+func (p RunParams) modelEffort(model string) string {
+	if model != "" && p.EffortUnsupportedModel == model {
+		return ""
+	}
+	return p.ReasoningEffort
 }
 
 // EventType 区分运行事件，不涉及任何传输协议。
@@ -117,7 +128,8 @@ const (
 	// EndCompleted 表示模型给出了不含工具请求的回答。
 	EndCompleted EndReason = "completed"
 	// EndStepLimit 表示达到模型调用次数上限。
-	EndStepLimit EndReason = "step_limit"
+	EndStepLimit    EndReason = "step_limit"
+	EndContextLimit EndReason = "context_limit"
 	// EndTokenLimit 表示达到运行用量或单次输出上限。
 	EndTokenLimit EndReason = "token_limit"
 	// EndCancelled 表示请求上下文已取消或超时。

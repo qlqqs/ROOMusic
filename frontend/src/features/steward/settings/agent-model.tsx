@@ -3,6 +3,7 @@ import { describeFailure, errorBodyOf, failureOf } from "../../../shared/api";
 import { Button, FailureNotice, Notice, SettingRow, SettingsGroup } from "../../../shared/ui";
 import { decodeProbeFailure, type ProbeResultDTO, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useProbeSettings, useUpdateSettings } from "../hooks/use-agent-settings";
+import { AgentReasoning } from "./agent-reasoning";
 import { ProbeResult } from "./probe-result";
 import { EGRESS_DENIED_TEXT, settingsFailureMessages } from "./settings-messages";
 import styles from "./settings.module.css";
@@ -56,7 +57,7 @@ function requestIdOf(error: unknown): string | null {
 
 /**
  * 模型：接口地址、密钥与“检测”（探测接口，成功即保存；失败时显示每一步的原因，原设置不变），检测结果与手动修改，对话模型，
- * 审查模型（C7，Steward 模式审查修改方案用；留空表示与对话模型相同）。
+ * 思考强度（第六轮，对话模型下面，选中即保存），审查模型（C7，Steward 模式审查修改方案用；留空表示与对话模型相同）。
  * 密钥只在这个组件的 state 里，不写进任何存储；检测成功或保存后清空输入框。已存的密钥只显示末四位。
  */
 export function AgentModel({ settings }: { settings: SettingsDTO }) {
@@ -237,6 +238,7 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
         )}
       </SettingRow>
       {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="没有保存" /> : null}
+      <AgentReasoning settings={settings} />
       <SettingRow
         label="审查模型"
         description="Steward 模式下用它独立审查修改方案。留空表示与对话模型相同；两者相同时审查的独立性有限，选另一个模型更稳妥。"

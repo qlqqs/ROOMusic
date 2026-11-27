@@ -91,6 +91,15 @@ func messagesRequest(request Request) (map[string]any, error) {
 		messages[i].Content = append(results, rest...)
 	}
 	body := map[string]any{"model": request.Model, "max_tokens": request.MaxOutputTokens, "stream": true, "messages": messages}
+	if request.ReasoningEffort != "" {
+		body["output_config"] = map[string]string{"effort": request.ReasoningEffort}
+		if request.ForceTool == "" {
+			body["thinking"] = map[string]string{"type": "adaptive"}
+		}
+	}
+	if request.autoTool {
+		body["tool_choice"] = map[string]string{"type": "auto"}
+	}
 	if request.System != "" {
 		body["system"] = request.System
 	}

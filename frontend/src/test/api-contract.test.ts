@@ -453,6 +453,8 @@ const successContracts: Record<string, Contract> = {
   "steward/settings-cleared-key": { status: 200, decode: decodeSettings },
   "steward/probe-supported": { status: 200, decode: decodeSettings },
   "steward/probe-unsupported": { status: 200, decode: decodeSettings },
+  "steward/probe-effort-unsupported": { status: 200, decode: decodeSettings },
+  "steward/settings-effort-high": { status: 200, decode: decodeSettings },
   "steward/probe-keyless-unconfirmed": { status: 200, decode: decodeSettings },
   // 探测失败：错误信封旁边带本次的探测报告。
   "steward/egress-denied": { status: 403, decode: decodeProbeFailure },
@@ -490,6 +492,7 @@ const successContracts: Record<string, Contract> = {
   "steward/conversation-read": { status: 200, decode: decodeMarkedRead },
   "steward/event-history-gap": { status: 200, decode: (input) => decodeRunEvent("history_gap", JSON.stringify(input)) },
   "steward/event-history-compacted": { status: 200, decode: (input) => decodeRunEvent("history_compacted", JSON.stringify(input)) },
+  "steward/event-context-limit": { status: 200, decode: (input) => decodeRunEvent("done", JSON.stringify(input)) },
   "steward/memories": { status: 200, decode: decodeMemoryList },
   "steward/memories-empty": { status: 200, decode: decodeMemoryList },
   "steward/memories-disabled-list": { status: 200, decode: decodeMemoryList },

@@ -119,10 +119,12 @@ type Request struct {
 	// Messages 是有序对话。
 	Messages []Message `json:"messages"`
 	// Tools 是本次允许的工具定义。
-	Tools []ToolDefinition `json:"tools,omitempty"`
-	// MaxOutputTokens 是输出上限；Messages 必须为正数，OpenAI 为零时省略。
+	Tools                []ToolDefinition `json:"tools,omitempty"`
+	ReasoningEffort      string           `json:"reasoning_effort,omitempty"`
+	autoTool             bool
 	MaxNativeSearchCalls int `json:"-"`
-	MaxOutputTokens      int `json:"max_output_tokens"`
+	// MaxOutputTokens 为零时由上游决定可用输出长度。
+	MaxOutputTokens int `json:"max_output_tokens"`
 }
 
 // Usage 是本次请求的累计用量；nil 表示未提供，不估算。

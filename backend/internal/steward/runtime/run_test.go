@@ -276,7 +276,7 @@ func TestRunLimitsCancellationAndProviderFailuresReleaseConversation(t *testing.
 				case EndProviderError:
 					return nil, &provider.Error{Kind: provider.ErrorUnreachable, Message: "synthetic failure"}
 				case EndTokenLimit:
-					return []provider.Event{modelUsage(399999, 1), modelCall("lookup", `{"query":"x"}`), modelDone(provider.FinishToolCalls)}, nil
+					return []provider.Event{modelUsage(1999999, 1), modelCall("lookup", `{"query":"x"}`), modelDone(provider.FinishToolCalls)}, nil
 				default:
 					return []provider.Event{modelCall("lookup", `{"query":"x"}`), modelDone(provider.FinishToolCalls)}, nil
 				}

@@ -121,7 +121,24 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 			}
 		}
 		var returned []ReviewItem
-		returned, review.Usage, reviewErr = callReview(ctx, s.params.Provider, model, eligible, evidence, plan.Background)
+		opts := reviewOptions{background: plan.Background, effort: s.params.modelEffort(model)}
+		var estimate int64
+		if plan.Background {
+			opts.prepare = func(ctx context.Context, req provider.Request) (provider.Request, error) {
+				var err error
+				req, estimate, err = s.prepareBackgroundRequest(ctx, req)
+				return req, err
+			}
+		}
+		returned, review.Usage, reviewErr = callReview(ctx, s.params.Provider, model, eligible, evidence, opts)
+		var check *requestCheckError
+		if errors.As(reviewErr, &check) {
+			end, err := backgroundEnd(check.error)
+			return nil, end.Reason, err
+		}
+		if err := s.chargeMissingUsage(ctx, estimate, review.Usage); err != nil {
+			return nil, "", err
+		}
 		s.reportUsage(ctx, UsageReview, review.Usage)
 		for _, item := range returned {
 			if s.params.Background && item.Decision == "approved" {

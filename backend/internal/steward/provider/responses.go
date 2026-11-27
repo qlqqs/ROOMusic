@@ -43,6 +43,9 @@ func responsesRequest(request Request) (map[string]any, error) {
 	if request.System != "" {
 		body["instructions"] = request.System
 	}
+	if request.ReasoningEffort != "" {
+		body["reasoning"] = map[string]string{"effort": request.ReasoningEffort}
+	}
 	if request.MaxOutputTokens > 0 {
 		body["max_output_tokens"] = request.MaxOutputTokens
 	}
@@ -65,6 +68,10 @@ func responsesRequest(request Request) (map[string]any, error) {
 	body["include"] = include
 	if len(tools) > 0 {
 		body["tools"] = tools
+	}
+	if request.autoTool {
+		body["tool_choice"] = "auto"
+		body["parallel_tool_calls"] = false
 	}
 	if request.ForceTool != "" {
 		body["tool_choice"] = map[string]any{"type": "function", "name": request.ForceTool}

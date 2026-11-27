@@ -17,7 +17,7 @@ const userRefDecoder = d.object({ id: d.uuid(), username: d.string({ max: 200 })
 const settingsDecoder = d.object({
   active: d.boolean(),
   daily_token_limit: d.nullable(d.integer({ min: 1 })),
-  // 一次请求最多发送的 token（估算，含候选与说明），超出时分批；1 到 10¹²，默认 128000。
+  // 一次请求最多发送的 token（只算输入的估算，含候选与说明），超出时分批；1 到 10¹²，默认 272000。
   max_request_tokens: d.integer({ min: 1, max: 1_000_000_000_000 }),
   // 同时运行的模型任务数（整理缺口 R24），1–16。
   model_concurrency: d.integer({ min: 1, max: 16 }),

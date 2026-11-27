@@ -96,6 +96,7 @@ func (s *eventStream) Next() (Event, error) {
 			if errors.As(err, &typed) {
 				// 解析失败只返回固定说明，不能把加密内容块或搜索正文拼进公开错误。
 				clean := failure(typed.Kind, s.status, typed.Message, s.key)
+				clean.parameter = typed.parameter
 				clean.Code, clean.Class, clean.RetryDelay = safeErrorCode(typed.Code, s.key), typed.Class, typed.RetryDelay
 				return Event{}, clean
 			}

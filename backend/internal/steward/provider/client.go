@@ -76,9 +76,13 @@ func newAdapter(client *http.Client, endpoint, key string, protocol Protocol) (*
 }
 
 func (a *adapter) Stream(ctx context.Context, request Request) (Stream, error) {
-	if request.Model == "" || request.MaxOutputTokens < 0 || (a.protocol == ProtocolMessages && request.MaxOutputTokens == 0) {
+	if request.Model == "" || request.MaxOutputTokens < 0 {
 		return nil, failure(ErrorOther, 0, "模型名或最大输出 token 数无效", "")
 	}
+	return a.compatibleStream(ctx, request)
+}
+
+func (a *adapter) openStream(ctx context.Context, request Request) (Stream, error) {
 	encoded, err := a.encodeRequest(request)
 	if err != nil {
 		return nil, err
@@ -157,6 +161,8 @@ func (a *adapter) encodeRequest(r Request) ([]byte, error) {
 // RequestTokens 使用所选协议的实际序列化内容估算上下文开销。
 func RequestTokens(protocol Protocol, endpoint string, request Request) (int64, error) {
 	a := adapter{protocol: protocol, endpoint: endpoint}
+	request.MaxOutputTokens = 0
+	request = a.cachedRequest(request)
 	raw, err := a.encodeRequest(request)
 	if err != nil {
 		return 0, err
@@ -171,7 +177,7 @@ func RequestTokens(protocol Protocol, endpoint string, request Request) (int64, 
 		letters = 0
 		estimate += int64((utf8.RuneLen(r) + 1) / 2)
 	}
-	return estimate + (letters+3)/4 + int64(request.MaxOutputTokens), nil
+	return estimate + (letters+3)/4, nil
 }
 
 type singleAttemptKey struct{}

@@ -229,13 +229,13 @@ func TestC8ProbeResponsesAndNativeSearch(t *testing.T) {
 		nativeCalls int32
 		modelCalls  int32
 	}{
-		{"tools_supported", ProtocolResponses, true, 0, 1, 2},
-		{"not_found", ProtocolOpenAI, false, 1, 0, 2},
-		{"no_tool_call", ProtocolOpenAI, true, 1, 1, 3},
+		{"tools_supported", ProtocolResponses, true, 0, 1, 3},
+		{"not_found", ProtocolOpenAI, false, 1, 0, 3},
+		{"no_tool_call", ProtocolOpenAI, true, 1, 1, 4},
 	} {
 		for _, supported := range []bool{true, false} {
 			t.Run(tc.name+"/native_"+fmt.Sprint(supported), func(t *testing.T) {
-				var responsesCalls, chatCalls, nativeCalls atomic.Int32
+				var responsesCalls, chatCalls, nativeCalls, effortCalls atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodGet {
 						if r.URL.Path != "/v1/models" {
@@ -247,6 +247,21 @@ func TestC8ProbeResponsesAndNativeSearch(t *testing.T) {
 					body := checkRequest(t, r)
 					if body["model"] != "synthetic-model" || body["stream"] != true {
 						t.Errorf("模型请求=%v", body)
+					}
+					if body["reasoning"] != nil || body["reasoning_effort"] != nil {
+						effortCalls.Add(1)
+						if tc.protocol == ProtocolResponses {
+							if r.URL.Path != "/v1/responses" || body["max_output_tokens"] != float64(16) || !reflect.DeepEqual(body["reasoning"], map[string]any{"effort": "medium"}) {
+								t.Errorf("Responses 思考强度探测：%v", body)
+							}
+							io.WriteString(w, c8ResponseEnd())
+						} else {
+							if r.URL.Path != "/v1/chat/completions" || body["max_tokens"] != float64(16) || body["reasoning_effort"] != "medium" {
+								t.Errorf("Chat Completions 思考强度探测：%v", body)
+							}
+							io.WriteString(w, openAIEnd("stop"))
+						}
+						return
 					}
 					switch r.URL.Path {
 					case "/v1/responses":
@@ -292,7 +307,7 @@ func TestC8ProbeResponsesAndNativeSearch(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if result.Protocol != tc.protocol || result.ToolSupport != ToolSupportSupported || result.ResponsesAvailable != tc.available {
+				if result.Protocol != tc.protocol || result.ToolSupport != ToolSupportSupported || result.ReasoningEffort != ToolSupportSupported || result.ResponsesAvailable != tc.available {
 					t.Fatalf("工具探测=%+v", result)
 				}
 				wantSearch := NativeSearchUnknown
@@ -305,8 +320,8 @@ func TestC8ProbeResponsesAndNativeSearch(t *testing.T) {
 				if result.NativeSearch != wantSearch {
 					t.Fatalf("自带搜索探测=%+v", result)
 				}
-				if responsesCalls.Load() != 1 || chatCalls.Load() != tc.chatCalls || nativeCalls.Load() != tc.nativeCalls || responsesCalls.Load()+chatCalls.Load()+nativeCalls.Load() != tc.modelCalls {
-					t.Fatalf("模型调用次数：Responses=%d，Chat=%d，自带搜索=%d；期望总数=%d", responsesCalls.Load(), chatCalls.Load(), nativeCalls.Load(), tc.modelCalls)
+				if responsesCalls.Load() != 1 || chatCalls.Load() != tc.chatCalls || nativeCalls.Load() != tc.nativeCalls || effortCalls.Load() != 1 || responsesCalls.Load()+chatCalls.Load()+nativeCalls.Load()+effortCalls.Load() != tc.modelCalls {
+					t.Fatalf("模型调用次数：Responses=%d，Chat=%d，自带搜索=%d，思考强度=%d，期望总数=%d", responsesCalls.Load(), chatCalls.Load(), nativeCalls.Load(), effortCalls.Load(), tc.modelCalls)
 				}
 				wantFailures := 0
 				if tc.name == "not_found" {

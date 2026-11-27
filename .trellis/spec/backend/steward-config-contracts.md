@@ -258,3 +258,9 @@ env -u ROOMUSIC_TEST_DATABASE_URL mise exec -- go test ./internal/steward/tool/.
 ## 手动艺人联网队列
 
 管家模型与搜索配置按发起查找的管理员读取，沿用 `BackgroundSearchReadiness`。模型暂停状态、实际用量日账与整理共用。每位艺人最多执行 10 次工具调用。每次模型请求和重试前检查共享日账与本项剩余的 50000 token，按完整协议请求估算输入并限制输出。已发送请求按上游报告结算，最后一次实耗可越过余量，触线后停止发送。上游完全缺报 usage 时，本项扣除输入估算加此次输出上限，共享日账仅记录已报告用量。
+
+## 个人模型思考强度
+
+`GET /api/v1/me/steward/settings`、`PUT /api/v1/me/steward/settings` 及成功的 `POST /api/v1/me/steward/settings/probe` 均返回设置对象，顶层 `reasoning_effort` 恒为 `low | medium | high`，初始值为 `medium`。PUT 可部分更新，省略或 null 保留，其他类型、空串或枚举外值返回 HTTP 400、`error.code=invalid_input`。单改强度保留探测报告。
+
+有模型时探测在选定协议上发送一次 medium 的小请求。`probe_result.reasoning_effort` 为 `supported` 或 `unsupported`。无模型只列模型、旧报告、切换模型后和尚未执行该探测时省略该子字段。连接或鉴权等探测失败沿用错误信封。显式不支持时保留设置值，调用对应模型时省略协议参数；运行时发现上游明确拒绝该参数时去掉后重发一次。用户会话、审查和摘要使用本人的设置，后台整理和试填使用开启者的设置。审查或会话指定其他模型时按该模型的能力处理。

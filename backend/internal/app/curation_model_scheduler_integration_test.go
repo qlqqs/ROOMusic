@@ -28,8 +28,9 @@ const unavailableMusicBrainzID = "9634b40c-a111-493b-abae-015ce393854b"
 const stewardBase = "/api/v1/me/steward"
 
 type schedulerRequest struct {
-	MaxCompletionTokens int `json:"max_completion_tokens"`
-	MaxTokens           int `json:"max_tokens"`
+	MaxCompletionTokens int    `json:"max_completion_tokens"`
+	MaxTokens           int    `json:"max_tokens"`
+	ReasoningEffort     string `json:"reasoning_effort"`
 	Model               string
 	ToolChoice          json.RawMessage `json:"tool_choice"`
 	Tools               []struct {
@@ -153,7 +154,13 @@ func newSchedulerFixtureWithSources(t *testing.T, lookup model.LookupQueue, fake
 			return
 		}
 		q := schedulerRequest{reply: make(chan string, 1), fail: make(chan schedulerHTTPFailure, 1)}
-		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		q.wire = raw
+		if err := json.Unmarshal(raw, &q); err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
@@ -745,11 +752,11 @@ func TestPostgreSQLCurationModelRulesBatchPacking(t *testing.T) {
 	requireCurationOK(t, err)
 	mustExec(t, f.application, `UPDATE curation_pending_items SET candidates=$2 WHERE id=$1`, recording.ID, recJSON)
 	const budget = 27500
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": budget})
+	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": budget, "daily_token_limit": nil})
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, short.ID)
-	if first.outputLimit() != budget/8 || len(first.Tools) != 0 {
-		t.Fatalf("判断请求的实际输出上限应为 %d，工具应为空，实际 %d/%v", budget/8, first.outputLimit(), first.Tools)
+	if first.outputLimit() != 0 || len(first.Tools) != 0 {
+		t.Fatalf("仅设输入预算的判断请求应省略输出上限及工具：%d/%v", first.outputLimit(), first.Tools)
 	}
 	first.undetermined(t, a.ID, "合成证据不足")
 	second := f.next(t, false)
@@ -768,7 +775,7 @@ func TestPostgreSQLCurationModelRulesTrimCandidates(t *testing.T) {
 	candidates := curationRuleCandidates(t, f, item, []int{10, 90, 90, 70}, 900)
 	const localNote = "本地合成备注与标点：中日한"
 	mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('test_note',$2::text) WHERE id=$1`, item.ID, localNote)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": 27000})
+	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": 23000})
 	q := f.next(t, false)
 	items, found, err := metricsPendingItems(curationRulePrompt(t, q))
 	requireCurationOK(t, err)

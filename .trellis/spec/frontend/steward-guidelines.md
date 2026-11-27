@@ -89,6 +89,7 @@ features/steward/
 - `hooks/use-run.ts` 的 `threadOf` 组合落库内容与运行：发消息是新回合，继续并进最后一个回合；`canContinue` 只在本页没有运行、
   会话空闲、最后一条落库消息是 `user` 或 `tool`（`isIncomplete`），或有已确认但没执行完的方案（`unfinishedPlans`，C6）时为真，
   结束说明的“重试”“继续”只在这时出现（有没执行完的方案时由方案卡片给“继续”），避免 `409 nothing_to_continue`。
+  以 `context_limit`（第六轮：输入超过 27.2 万 token、压缩早先回合后仍放不下）结束时，结束说明写“对话太长了，这次回答没有完成”，请新开一个对话，不给“继续”。
 - 工具条目（`tool-labels.ts`，后端合同第 3 节与 C6 的全部工具）：每个工具有中文名与 lucide 图标；未登记的工具名原样显示（扳手图标）。
   - 主要参数 `toolArgumentOf(name, input, output)`：先用工具自己的规则——`control_playback`、`edit_queue` 的 `action`，`play_tracks` 的 `placement`，
     `set_play_mode` 的 `mode`，`set_device_volume` 的音量（`volume` 0–1 写成百分比，`muted`），`list_favorites`、`set_favorite` 的 `kind`，
@@ -194,7 +195,9 @@ features/steward/
 - `/settings/agent`，所有登录用户都有；`/settings/tokens` 经根路由的旧地址重定向到它（`settings-sections.ts` 的栏目名是“Agent”）。
 - 名字：保存只提交 `{display_name}`，“恢复为‘管家’”提交空字符串，最多 20 个 Unicode 字符。
 - 模型：地址与密钥只经“检测”保存（探测接口成功即保存），对话模型另有“保存”（只提交 `{model}`）。审查模型（C7）在对话模型下面，同样可选检测到的模型或直接填写，
-  “保存”只提交 `{review_model}`；留空（占位“与对话模型相同”）提交空字符串，说明写明两者相同时审查的独立性有限。检测进行中（`useProbePending`，按 mutation key 判断）
+  “保存”只提交 `{review_model}`；留空（占位“与对话模型相同”）提交空字符串，说明写明两者相同时审查的独立性有限。思考强度（第六轮）紧跟在对话模型下面，
+  是“低 / 中 / 高”的分段选择，选中即保存（只提交 `{reasoning_effort}`），默认中；管家对话、审查、自动整理与试填共用这一档。检测结论 `probe_result.reasoning_effort`
+  为 `unsupported` 时，说明末尾写“当前模型不支持，已忽略。”，检测结果里另有“思考强度”一行（“可以调节”或“不支持，已忽略”，没有修改菜单）。检测进行中（`useProbePending`，按 mutation key 判断）
   同一栏的改名保存、模型保存、清除、更换与“修改”都停用。
 - 密钥：输入值只在 `AgentModel` 的组件 state 里；提交检测时放进一个 ref，由 `useProbeSettings` 的 `mutationFn` 取用，检测结束（成功或失败）就清掉，
   不进 mutation 的 `variables` 与任何浏览器存储；检测成功后清空输入框。已存密钥只显示末四位，带“更换”“清除”（`{key: null}`）；`key_needs_reentry` 时

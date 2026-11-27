@@ -31,9 +31,10 @@ type manualOverrides struct {
 }
 
 type settingsInput struct {
-	SearchSource *string         `json:"search_source"`
-	SearXNGURL   *string         `json:"searxng_url"`
-	SearchKey    json.RawMessage `json:"search_key"`
+	ReasoningEffort *string         `json:"reasoning_effort"`
+	SearchSource    *string         `json:"search_source"`
+	SearXNGURL      *string         `json:"searxng_url"`
+	SearchKey       json.RawMessage `json:"search_key"`
 	// Endpoint 是用户填写的 HTTP(S) 基础地址。
 	Endpoint *string `json:"endpoint"`
 	// Key 是只写的模型密钥，省略保留，显式 null 清除。
@@ -52,6 +53,7 @@ type settingsInput struct {
 }
 
 type settingsResponse struct {
+	ReasoningEffort         string `json:"reasoning_effort"`
 	UnreadConversationCount int64  `json:"unread_conversation_count"`
 	SearchSource            string `json:"search_source"`
 	SearXNGURL              string `json:"searxng_url"`
@@ -86,7 +88,7 @@ type settingsResponse struct {
 }
 
 func (h *Handlers) settingsView(userID string, settings runtime.UserSettings) settingsResponse {
-	result := settingsResponse{Endpoint: settings.Endpoint, Protocol: settings.Protocol, Model: settings.Model, ReviewModel: settings.ReviewModel,
+	result := settingsResponse{Endpoint: settings.Endpoint, Protocol: settings.Protocol, Model: settings.Model, ReviewModel: settings.ReviewModel, ReasoningEffort: settings.ReasoningEffort,
 		DisplayName: settings.DisplayName, DefaultMode: settings.DefaultMode, Overrides: settings.Overrides, SearchSource: settings.SearchSource, SearXNGURL: settings.SearXNGURL}
 	if result.SearchSource == "" {
 		result.SearchSource = "none"
@@ -172,6 +174,9 @@ func (h *Handlers) putSettings(w http.ResponseWriter, r *http.Request, user iden
 }
 
 func validSettingsInput(input *settingsInput) bool {
+	if input.ReasoningEffort != nil && *input.ReasoningEffort != "low" && *input.ReasoningEffort != "medium" && *input.ReasoningEffort != "high" {
+		return false
+	}
 	if input.DefaultMode != nil && !validConversationMode(*input.DefaultMode) {
 		return false
 	}
@@ -260,7 +265,7 @@ func (h *Handlers) encryptKey(userID, purpose, key string) (*runtime.EncryptedKe
 }
 
 func settingsUpdate(settings runtime.UserSettings) runtime.UserSettingsInput {
-	return runtime.UserSettingsInput{Endpoint: settings.Endpoint, Protocol: settings.Protocol, Model: settings.Model, ReviewModel: settings.ReviewModel,
+	return runtime.UserSettingsInput{Endpoint: settings.Endpoint, Protocol: settings.Protocol, Model: settings.Model, ReviewModel: settings.ReviewModel, ReasoningEffort: settings.ReasoningEffort,
 		DisplayName: settings.DisplayName, DefaultMode: settings.DefaultMode, SearchSource: settings.SearchSource, SearXNGURL: settings.SearXNGURL}
 }
 
@@ -272,6 +277,9 @@ func effectiveSettings(settings runtime.UserSettings) (runtime.UserSettings, pro
 			return settings, support, err
 		}
 		support = probe.ToolSupport
+		if probe.ReasoningEffort == provider.ToolSupportUnsupported && probe.Protocol == provider.Protocol(settings.Protocol) {
+			settings.EffortUnsupportedModel = settings.Model
+		}
 	}
 	var overrides manualOverrides
 	if settings.Overrides != nil {
@@ -352,6 +360,7 @@ func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets
 	// 默认协议仍为 Chat Completions；自带搜索及其手动覆盖生效时使用 Responses。
 	if settings.SearchSource == "native" && settings.Protocol == string(provider.ProtocolOpenAI) && effectiveNativeSearch(settings, settingsUpdate(settings)) == provider.NativeSearchSupported {
 		settings.Protocol = string(provider.ProtocolResponses)
+		settings.EffortUnsupportedModel = ""
 		// Chat Completions 的工具结论不能当作 Responses 的结论；显式覆盖仍优先。
 		var overrides manualOverrides
 		if settings.Overrides != nil {
@@ -410,6 +419,9 @@ func endpointAuthority(endpoint string) string {
 
 func (h *Handlers) mergeSettings(userID string, current runtime.UserSettings, input settingsInput) (runtime.UserSettingsInput, error) {
 	update := settingsUpdate(current)
+	if input.ReasoningEffort != nil {
+		update.ReasoningEffort = *input.ReasoningEffort
+	}
 	if input.ReviewModel != nil {
 		update.ReviewModel = *input.ReviewModel
 	}
@@ -479,11 +491,12 @@ func (h *Handlers) mergeSettings(userID string, current runtime.UserSettings, in
 			if err := json.Unmarshal(current.Probe.Result, &probe); err != nil {
 				return update, err
 			}
+			probe.ReasoningEffort = ""
 			probe.ToolSupport = provider.ToolSupportUnconfirmed
 			probe.NativeSearch = provider.NativeSearchUnknown
 			failures := probe.Failures[:0]
 			for _, failure := range probe.Failures {
-				if failure.Step != "tools" {
+				if failure.Step != "tools" && failure.Step != "reasoning_effort" {
 					failures = append(failures, failure)
 				}
 			}
@@ -577,6 +590,13 @@ func (h *Handlers) writeSettings(w http.ResponseWriter, r *http.Request, userID 
 	response := h.settingsView(userID, settings)
 	response.UnreadConversationCount = count
 	httpserver.WriteJSON(w, 200, response)
+}
+
+func reasoningEffort(settings runtime.UserSettings, model string) string {
+	if model != "" && model == settings.EffortUnsupportedModel {
+		return ""
+	}
+	return settings.ReasoningEffort
 }
 
 func modelSettingsChanged(current runtime.UserSettings, update runtime.UserSettingsInput) bool {

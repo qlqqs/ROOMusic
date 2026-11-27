@@ -48,15 +48,17 @@ type Run interface {
 }
 
 type RunParams struct {
-	Budget               int64
-	Verified             bool
-	Items                []curation.PendingItem
-	ProviderError        func(time.Duration)
-	Run                  curation.ModelRun
-	Text                 string
-	BeforeRequest        func(context.Context) error
-	BeforeStep           func(context.Context) error
-	Usage                func(context.Context, int64, int64)
+	Budget        int64
+	Verified      bool
+	Items         []curation.PendingItem
+	ProviderError func(time.Duration)
+	Run           curation.ModelRun
+	Text          string
+	BeforeRequest func(context.Context) error
+	BeforeStep    func(context.Context) error
+	Usage         func(context.Context, int64, int64)
+	// DailyOutputBudget 用最近检查的日余量减去输入；无日限额返回零，余额不足返回负数。
+	DailyOutputBudget    func(int64) int64
 	RemainingItemBudget  func() (int, int64)
 	ChargeEstimatedUsage func(context.Context, int64) error
 	OnToolCalls          func(context.Context, int) error
@@ -541,10 +543,23 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		}
 	}
 	var usageErr error
-	firstRequest := true
+	var remainingDay *int64
+	var budgetRetryAt *time.Time
+	params.DailyOutputBudget = func(input int64) int64 {
+		budgetRetryAt = nil
+		if remainingDay == nil {
+			return 0
+		}
+		if *remainingDay <= input {
+			next := curation.NextBudgetDay(s.options.Now())
+			budgetRetryAt = &next
+			return -1
+		}
+		return *remainingDay - input
+	}
 	params.BeforeRequest = func(ctx context.Context) error {
 		// 在途答案可落地，下一次实际出站前再检查全局暂停。
-		live, enabler, err := s.conditions(ctx, firstRequest || kind == ArtistWeb)
+		live, enabler, err := s.conditions(ctx, true)
 		if err != nil {
 			return err
 		}
@@ -563,7 +578,11 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 				return ErrItemLimit
 			}
 		}
-		firstRequest = false
+		remainingDay = nil
+		if live.DailyTokenLimit != nil {
+			n := *live.DailyTokenLimit - live.Today.InputTokens - live.Today.OutputTokens
+			remainingDay = &n
+		}
 		return nil
 	}
 	params.BeforeStep = func(ctx context.Context) error {
@@ -656,6 +675,8 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		if staleChecked && !itemsFinished {
 			if len(remaining) == 0 {
 				finishErr = s.release(cleanup, conversation, false, nil)
+			} else if err == nil && budgetRetryAt != nil {
+				finishErr = s.release(cleanup, conversation, false, budgetRetryAt)
 			} else if err == nil && kind == ArtistWeb && (reason == "item_limit" || !sourceRetryAt(now).IsZero()) {
 				// 最后一个回答可能已经提交候选，只处置仍属于本次领取的项。
 				current, readErr := s.writer.PendingItem(cleanup, p.ID)
