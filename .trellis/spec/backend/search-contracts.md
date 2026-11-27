@@ -14,9 +14,13 @@
 
 `Text(raw string) string` 顺序为 NFKC → 完整 casefold → NFD 后仅去拉丁基字附加符并 NFC → 对应片假名转平假名 → 固定逐字繁转简 → Unicode 空白折叠 → 删除与 Unicode 标点（P 类）紧邻的空格。保留假名浊点、半浊点、长音与扩展小假名；不音译 Ł，不做拼音、分词或相似度。
 
-`CatalogNumber(raw string) string` 在此基础上移除空白、Unicode Pd 和 U+2212；姓名与标题不移除连字符。普通键为空时空结果；编号键为空时关闭编号分支，不能用空 LIKE 匹配全库。
+普通搜索使用 `SearchText(raw)`，执行上述通用规范化到 Unicode 空白折叠，保留标点旁的词间空格。
 
-`Loose(key string) string` 输入为 Text/CatalogNumber 输出，删除 P*/S*（不补空格）后折叠空白；不读字表、不 panic。额外删除 Lm 类的 U+02BC `ʼ`，使 `'`、`’`、`‘`、`ʼ`、NFKC 后的 `＇` 共用去标点键；其它字母、数字、组合附加符、`ー`、`々` 保留。原规范化及身份键不变；规则变更只升搜索/艺人投影版本，避免身份与人工意图失联。
+`CatalogNumber(raw string) string` 在通用规范化基础上移除空白、Unicode Pd 和 U+2212；姓名与标题不移除连字符。普通键为空时空结果；编号键为空时关闭编号分支，不能用空 LIKE 匹配全库。
+
+普通搜索从 `SearchText(raw)` 同时生成删除式与分隔式两种键。删除式 `SearchCompact` 沿用 v1，直接删除 Unicode 标点、符号及 U+02BC，再折叠剩余空白。分隔式 `SearchLoose` 将标点、符号和修饰字母撇号 U+02BC 作为分隔，再折叠空白。斜杠与句点沿用简称写法，去掉符号并保留原有空格，例如 `AC/DC → acdc`、`S.H.E → she`。`Guns N’ Roses` 与 `Guns Nʼ Roses` 的去标点键均为 `guns n roses`，`Earth, Wind & Fire` 对应 `earth wind fire`。编号使用 `Loose(CatalogNumber(raw))`，去掉标点和符号。艺人主名、别名、发行和曲目索引与查询共用搜索规则。身份和归组继续使用自己的比对键。
+
+`Don't Stop` 兼有 `dont stop` 和 `don t stop` 两个搜索键，`Spider-Man` 兼有 `spiderman` 和 `spider man`。查询任一写法都能命中同一条原文。
 
 固定 OpenCC `ver.1.1.9`、提交 `556ed22496d650bd0b13b6c163be9814637970ae`；原始 ST/TS 文件、Apache-2.0 LICENSE 及中文来源/哈希说明随 `textnorm/data/opencc` 内置。TS 第一候选为目标，ST 仅补 TS 未覆盖且收敛后无歧义的逆映射；不做无向闭包，不合并“炼”和“链”。解析验证 UTF-8、单 scalar、重复键、坏行和非自环循环，最终函数幂等。
 
@@ -26,9 +30,11 @@
 
 迁移 `0025_catalog_search.sql` 建空投影和状态/清单/进度表，启用 `public.pg_trgm`，一般文本 trigram GIN、短一/二 scalar `short_grams` GIN；不执行存量转换。角色、字段、原文 4096 字节、规范键 64 KiB、subject 二择一均由约束或写入边界校验；不截词。扩展在 database 级 public schema，不装进测试的临时 schema。
 
-迁移 `0040_search_punctuation.sql`（合入编号）给两张搜索表加 `loose_value TEXT`、`loose_grams TEXT[]`，及 trigram/short-gram GIN、md5 exact 部分索引。非 NULL 键限 1–65536 字节，两列空值须配对；仅保存非空且不同于原键的 `Loose(normalized_value)` 与 `ShortGrams`。全部写入入口（含作品字段）共用规则。迁移不回算；`.down.sql` 删除新增结构。
+迁移 `0040_search_punctuation.sql`（合入编号）给两张搜索表加 `loose_value TEXT`、`loose_grams TEXT[]`，及 trigram/short-gram GIN、md5 exact 部分索引。非 NULL 键限 1–65536 字节，两列空值须配对；仅保存非空且不同于原键的去标点键与 `ShortGrams`。全部写入入口（含作品字段）共用规则。迁移不回算；`.down.sql` 删除新增结构。
 
-O/T 合并时版本为 2/4/1，标点空格规则升级后为 2/4/2（搜索/艺人/规范化）；两线原艺人投影版本均为 3，合并再升到 4，与⑥⑦⑧同批回填；发布前搜索沿用 legacy、艺人栏返回整理期 503。
+迁移 `0109_search_compact_keys.sql` 给两张搜索表增加删除式键 `compact_value`、短片段 `compact_grams` 及对应的部分索引。分隔式仍用 `loose_value`。删除式非空且与原键、分隔式键都不同时才额外保存，重复键共用已有列。编号仍只写原有的编号投影。升级与回退的 DDL 不改动原文或身份。
+
+当前版本为搜索投影 4、艺人投影 6、名字规范化 2。前两项升版后由已有后台流程从原文重建搜索值和艺人搜索名。发布前搜索沿用 legacy，艺人栏返回整理期 503。
 
 搜索值逐字段保存实际有效原文、规范键、normalization_version、projection_generation，不复制 group ID 或封面。subject 完成标记额外保存同事务更新的 `search_title`（空标题也有行），用于窄表排序，不能脱离完成代次单独更新。搜索常量/原文保留，不改标签或显示写法。发行字段从 `release_effective` 读取；曲目角色来自六类 credits。
 
@@ -46,7 +52,7 @@ O/T 合并时版本为 2/4/1，标点空格规则升级后为 2/4/2（搜索/艺
 
 ### 古典作品字段（⑧）
 
-0039 的曲目字段 CHECK 增加 `work_title` 与 `work_catalog`；单轨写入、批量刷新和后台回填使用同一造值规则。原文分别取作品名、作品编号片段；作品名走 `textnorm.Text`，作品编号走 `textnorm.CatalogNumber`。全部 exact/prefix/contains、稀疏/密集、最佳命中说明的编号分支使用 `field IN ('catalog_number','work_catalog')`，普通分支排除这两项。
+0039 的曲目字段 CHECK 增加 `work_title` 与 `work_catalog`；单轨写入、批量刷新和后台回填使用同一造值规则。原文分别取作品名、作品编号片段；作品名走 `textnorm.SearchText`，作品编号走 `textnorm.CatalogNumber`。全部 exact/prefix/contains、稀疏/密集、最佳命中说明的编号分支使用 `field IN ('catalog_number','work_catalog')`，普通分支排除这两项。
 
 present 子轨的两个作品字段与 track_title 一样传播到发行，再按可见成员归组；只命中某轨作品不能使其兄弟轨命中。`match.field` 增加 `work_title|work_catalog`，其它 match 形状与角色空值语义不变，界面说明为“作品”“作品编号”。单轨标签作品即使 work_index 为空也进入投影；没有作品则不造值，重扫清空会删除旧值。
 
@@ -82,17 +88,17 @@ q 去首尾空白后最多 200 UTF-8 字节；新接口拒绝非法 UTF-8 与非
 
 ## 查询语义
 
-字面完整字段包含，不分词、不用 similarity。普通字段用 `n=Text(q)`、`ln=Loose(n)`；`catalog_number|work_catalog` 用 `c=CatalogNumber(q)`、`lc=Loose(c)`。先规范化再转义 `% _ ~`，用户参数全部绑定。
+字面完整字段包含，不分词、不用 similarity。普通字段用 `n=SearchText(q)`、`SearchLoose(n)`、`SearchCompact(n)`；`catalog_number|work_catalog` 用 `c=CatalogNumber(q)`、`lc=Loose(c)`。先规范化再转义 `% _ ~`，用户参数全部绑定。
 
 每种键独立判断去标点分支：去标点键非空，且与原键相同或去空格后至少 2 个 Unicode scalar，才启用。完整匹配为：
 
 - N：`short_grams` 预筛，`normalized_value` 对原键作字面包含。
-- L1：`loose_value IS NOT NULL`，用 `loose_grams` 预筛及去标点键包含匹配；`acdc` 可命中 `AC/DC`。
-- L2：仅查询去标点后改变时，用 `short_grams` 预筛及原值对去标点键的包含匹配；`ac/dc` 可命中 `ACDC`。
+- L1：每个启用的去标点查询键都与已存的分隔式、删除式键匹配，使用对应的短片段预筛及字面包含复核；`acdc` 可命中 `AC/DC`。
+- L2：按每个不同的去标点查询键，仅在该键与原查询不同的情况下，用 `short_grams` 预筛及原值对去标点键的包含匹配；`ac/dc` 可命中 `ACDC`。
 
-三分支各保留一/二 scalar 预筛及 LIKE 残差；艺人主名/别名及传播共用此规则。空普通键返回空结果，空编号键关闭编号分支；空或变化后仅 1 字的去标点键只关闭 L1/L2，不新增错误码。
+以上分支各保留一/二 scalar 预筛及 LIKE 残差；艺人主名/别名及传播共用此规则。空普通键返回空结果，空编号键关闭编号分支；空或变化后仅 1 字的去标点键只关闭 L1/L2，不新增错误码。
 
-各分支取 exact/prefix/contains 等级 0/1/2，`rank=等级×2+偏移`（N=0，L=1），值及实体取最小 rank。六层顺序为原值完全相同 → 去标点完全相同 → 原值开头相同 → 去标点开头相同 → 原值包含 → 去标点包含；`match.kind` 仍按 `rank/2` 返回 `exact|prefix|contains`，`original` 保留实际命中原文。legacy 仍使用原三等级。六层同层按规范化标题 COLLATE C、稳定 ID。说明同等级按自身标题、署名、厂牌、编号与固定角色序打平。发行命中来自有效发行字段或 present 子轨标题/艺人/六类 credit；曲目命中来自自身字段或所属发行字段，某轨 credit 不传播到兄弟轨。专辑按可见成员命中后按 group 去重；代表仍是既有默认/年份规则，matched_release_id 另给实际命中成员。
+各分支取 exact/prefix/contains 等级 0/1/2，`rank=等级×2+偏移`（N=0，L=1），两种去标点写法同级，值及实体取所有命中中最小的 rank。六层顺序为原值完全相同 → 去标点完全相同 → 原值开头相同 → 去标点开头相同 → 原值包含 → 去标点包含；`match.kind` 仍按 `rank/2` 返回 `exact|prefix|contains`，`original` 保留实际命中原文。legacy 仍使用原三等级。六层同层按规范化标题 COLLATE C、稳定 ID。说明同等级按自身标题、署名、厂牌、编号与固定角色序打平。发行命中来自有效发行字段或 present 子轨标题/艺人/六类 credit；曲目命中来自自身字段或所属发行字段，某轨 credit 不传播到兄弟轨。专辑按可见成员命中后按 group 去重；代表仍是既有默认/年份规则，matched_release_id 另给实际命中成员。
 
 状态、路径选择、计数、分页及补全使用同一只读 RR 快照；对这类速度敏感的查询按[统一数据库规范](./database-guidelines.md)在事务内局部关闭 JIT（`SET LOCAL jit = off`），不改变数据库全局设置。legacy 下旧两路由匹配/排序不变；新专辑栏复用旧发行谓词，曲目栏只查原表标题/艺人及有效发行标题/艺人/专辑艺人。新投影发布后旧两路由有 q 时默认按相关性排序；组列表显式 `sort=added_at_desc` 保留 F 线的加入时间顺序，仍按完整规范化匹配过滤。无 q 保留原序及精确总数。搜索组摘要同时保留全部可见成员最早的 `added_at`，不能误用代表版本时间。
 
@@ -103,7 +109,7 @@ q 去首尾空白后最多 200 UTF-8 字节；新接口拒绝非法 UTF-8 与非
 - 依上述六层依次求完整排序的 top(offset+limit+1)。更高层填满所需窗口时不展开低层；未填满说明该层已完整耗尽，低层仅排除这些已命中的实体。这是精确分页等价变换，不是固定候选上限。深页仍可遍历全部匹配。
 - 逐层探测覆盖该层完整匹配；1,001 实体及 4,097 原始值探测覆盖 N∪L1∪L2。每层最多读取 4,097 条原始搜索值来**选择稀疏/密集 SQL 路径**；不是结果候选、实体总数或页数上限。稀疏路径从 GIN 命中出发；密集路径按完整实体标题序做参数化 EXISTS，并在完整语义下取得该页。建议没有 1,001 实体总数探测，但允许这一内部执行策略判定。重复命中超过 4,096、跨各等级/深页及超长同前缀标题有专门集成反例。
 - 新结果总数仍从唯一实体基表经完整 EXISTS/IN 半连接取前 1,001 实体，没有先物化/聚合全体实体。稀疏路径只在同一快照探测确认原始命中≤4,096后物化**完整原始命中**，不 LIMIT 该集合，不物化传播后的全体实体；这样避免关系索引让 planner 反向逐轨扫描值表。原始策略探测不参与 `total`/`has_more`。旧两路由仍精确 count。
-- PostgreSQL 在当前 locale 中用 `[[:alnum:]]{3}` 分别判断一般键、编号键及两者去标点键是否具备连续三个字母/数字（可提取 trigram 的保守充分条件）。不足时使用 short-gram GIN，并把完整 LIKE 保留为残差；不在 Go 中仅凭 rune 数猜词法。这样避免复用的通用计划对不可提取 trigram 的短词做整棵 trigram 索引扫描。普通/编号键相同时合并重复分支，未启用的 L1/L2 不展开；参数仍绑定。
+- PostgreSQL 在当前 locale 中用 `[[:alnum:]]{3}` 分别判断一般键、编号键及两者去标点键是否具备连续三个字母/数字（可提取 trigram 的保守充分条件）。不足时使用 short-gram GIN，并把完整 LIKE 保留为残差；不在 Go 中仅凭 rune 数猜词法。这样避免复用的通用计划对不可提取 trigram 的短词做整棵 trigram 索引扫描。普通与编号的原键、去标点键分别相同时合并重复分支，未启用的 L1/L2 不展开；参数仍绑定。
 - 密集路径的关联 EXISTS 先按 track_id/release_id 读取当前来源的全部字段（子查询 `OFFSET 0` 保留边界），再应用完整匹配残差。不能让通用计划把全局热门词 GIN 命中重复执行数千次；语句复用后的 HTTP 热测及来源边界单测同时覆盖。
 - 搜索与最近新增/加入时间排序共用 catalog 的 `readWithLocalJITOff`，只在只读 RR 事务内 `SET LOCAL jit = off`；没有全局 JIT、`enable_*`、`plan_cache_mode` 或最短查询长度开关。语句复用后的热测同样纳入验收，不能只用新连接的单次 EXPLAIN 声称达标。
 - 密集专辑候选沿发行规范标题索引流，只保留各组按既有默认/年份/创建时间/ID规则选出的当前可见代表；完整匹配仍检查全组成员。最后同标题按 **group ID** 打平，不误用发行 ID。`releases(group_id,id)` 支持局部成员查找；可见性 EXISTS 按发行早停，避免首屏之前聚合十万轨。

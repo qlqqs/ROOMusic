@@ -17,17 +17,17 @@ func (s *Store) searchArtistsOffset(ctx context.Context, query string, page, siz
 	if err := textnorm.LoadEmbedded(); err != nil {
 		return nil, pagination, err
 	}
-	key := textnorm.Text(query)
+	key := textnorm.SearchText(query)
 	if key == "" {
 		return items, pagination, nil
 	}
-	loose := textnorm.Loose(key)
-	args := append(searchKeyArgs(key), searchKeyArgs(loose)...)
-	var textTrigram, looseTrigram bool
-	if err := s.database.QueryRowContext(ctx, `SELECT $1::text ~ '[[:alnum:]]{3}',$2::text ~ '[[:alnum:]]{3}'`, key, loose).Scan(&textTrigram, &looseTrigram); err != nil {
+	args := append(searchKeyArgs(key), punctuationQueryArgs(key)...)
+	variants := args[3].([]string)
+	var textTrigram, looseTrigram, compactTrigram bool
+	if err := s.database.QueryRowContext(ctx, `SELECT $1::text ~ '[[:alnum:]]{3}',$2::text ~ '[[:alnum:]]{3}',$3::text ~ '[[:alnum:]]{3}'`, key, variants[0], variants[1]).Scan(&textTrigram, &looseTrigram, &compactTrigram); err != nil {
 		return nil, pagination, err
 	}
-	branches := artistSearchBranches(key, loose, [2]bool{textTrigram, looseTrigram})
+	branches := artistSearchBranches(key, variants, [3]bool{textTrigram, looseTrigram, compactTrigram})
 	predicate, rankSQL := artistNamePredicate(branches), searchBranchesRank(branches)
 	// 每个艺人先按自身名字判断，再有界计数；不把命中的名字数量当成艺人数。
 	if count {

@@ -117,11 +117,12 @@ func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvi
 	return "no_match", nil
 }
 
-const lyricsRuleVersion int16 = 102
+// LyricsRuleVersion 是歌词查询与结果判定的规则版本。
+const LyricsRuleVersion int16 = 102
 
 func mediaRuleVersion(subject string) int16 {
 	if subject == "lyrics" {
-		return lyricsRuleVersion
+		return LyricsRuleVersion
 	}
 	return resourceRuleVersion
 }

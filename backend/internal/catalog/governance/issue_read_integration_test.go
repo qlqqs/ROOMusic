@@ -37,6 +37,66 @@ func listedIDs(page IssuePage) []string {
 	return ids
 }
 
+func TestPostgreSQLReleaseMissingCountsDistinguishCueSources(t *testing.T) {
+	f := newCorrectionFixture(t)
+	r := f.release("合成 CUE 发行")
+	const sheet, parent, frames = "Album/disc.cue", "Album/disc.flac", 150
+	var present, wantMissing []string
+	for i, tc := range []struct {
+		name, sheet, parent string
+		frames              int
+		replaced            bool
+	}{
+		{"相同来源", sheet, parent, frames, true},
+		{"不同帧位置", sheet, parent, frames + 75, false},
+		{"不同 CUE 文件", "Album/other.cue", parent, frames, false},
+		{"不同父文件", sheet, "Album/other.flac", frames, false},
+	} {
+		live := f.track(r, "在库曲目", "present", 120)
+		old := f.track(r, tc.name, "missing", 120)
+		// 模拟历史轨已腾空来源身份。同一对使用相同虚拟路径，仅改变要区分的 CUE 字段。
+		path := fmt.Sprintf("Album/disc.cue#track-%d@disc.flac", i+1)
+		f.exec(`UPDATE tracks SET source_kind='cue_virtual',relative_path=$2,cue_sheet_path=$3,
+		 cue_parent_relative_path=$4,cue_index_frames=$5 WHERE id=$1`, live, path, sheet, parent, frames)
+		f.exec(`UPDATE tracks SET source_kind='cue_virtual',relative_path=$2,cue_sheet_path=$3,
+		 cue_parent_relative_path=$4,cue_index_frames=$5,source_identity=NULL WHERE id=$1`, old, path, tc.sheet, tc.parent, tc.frames)
+		present = append(present, live)
+		if !tc.replaced {
+			wantMissing = append(wantMissing, old)
+		}
+	}
+
+	ctx := t.Context()
+	wantCount := int64(len(wantMissing))
+	summary, err := f.store.LoadReleaseSummary(ctx, r.releaseID)
+	if err != nil || summary.AttentionCount != wantCount || summary.TrackCount != int64(len(present)) || summary.MediumCount != 1 {
+		t.Fatalf("单发行概要 = %+v，期望缺失 %d、在库 %d、介质 1，错误 %v", summary, wantCount, len(present), err)
+	}
+	batch, err := f.store.LoadTrackSummaries(ctx, present)
+	if err != nil || len(batch) != len(present) {
+		t.Fatalf("批量曲目概要返回 %d 条，期望 %d，错误 %v", len(batch), len(present), err)
+	}
+	for _, id := range present {
+		if release := batch[id].Release; release.ID != r.releaseID || release.AttentionCount != wantCount ||
+			release.TrackCount != summary.TrackCount || release.MediumCount != summary.MediumCount {
+			t.Errorf("曲目 %s 的批量发行概要 = %+v，期望计数与单发行概要一致", id, release)
+		}
+	}
+	page := f.listIssues(IssueStatusOpen, IssueCategoryMissingTracks, 1, 10)
+	if len(page.Items) != 1 || page.Items[0].Release.ID != r.releaseID || page.Items[0].Open.MissingTracks != wantCount {
+		t.Errorf("缺失问题列表 = %+v，期望本发行有 %d 条", page, wantCount)
+	}
+	issues := f.releaseIssues(r.releaseID)
+	if issues.MissingTracks == nil || issues.MissingTracks.Count != wantCount || len(issues.MissingTracks.Tracks) != len(wantMissing) {
+		t.Fatalf("缺失问题详情 = %+v，期望 %d 条", issues.MissingTracks, wantCount)
+	}
+	for i, track := range issues.MissingTracks.Tracks {
+		if track.ID != wantMissing[i] {
+			t.Errorf("缺失问题详情第 %d 条曲目 = %s，期望 %s", i+1, track.ID, wantMissing[i])
+		}
+	}
+}
+
 func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	fixture := newCorrectionFixture(t)
 	both, _ := fixture.issueRelease("Alpha 有问题的版本")

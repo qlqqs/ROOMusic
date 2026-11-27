@@ -46,7 +46,7 @@ func (p searchPlan) normalizedPageSQL(attention bool) string {
 	if p.kind != "tracks" {
 		releaseGuard = " AND ps.track_id IS NULL"
 	}
-	columns := "id,track_id,field,role,original_value,normalized_value,projection_generation,short_grams,loose_value,loose_grams"
+	columns := "id,track_id,field,role,original_value,normalized_value,projection_generation,short_grams,loose_value,loose_grams,compact_value,compact_grams"
 	if p.artistAliases {
 		columns += ",artist_id,alias"
 	}

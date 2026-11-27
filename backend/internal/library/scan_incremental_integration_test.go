@@ -74,7 +74,8 @@ func newIncrementalTestService(t *testing.T, fixture *libraryFixture) (*Service,
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	logs := &incrementalTestLogs{}
-	service := NewService(ctx, fixture.database, filepath.Join(fixture.allowedRoot, "incremental-data"), slog.New(slog.NewJSONHandler(logs, nil)))
+	service := NewService(ctx, fixture.database, filepath.Join(fixture.allowedRoot, "incremental-data"), slog.New(slog.NewJSONHandler(logs, nil))).
+		WithWriteQuietPeriod(0)
 	t.Cleanup(func() {
 		cancel()
 		waitCtx, waitCancel := context.WithTimeout(context.Background(), 10*time.Second)

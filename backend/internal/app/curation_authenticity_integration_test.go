@@ -130,7 +130,7 @@ func TestPostgreSQLCurationAuthenticityFromScan(t *testing.T) {
 	inferred.External.Artists = []metricArtist{{ID: inferredArtist, Name: "同名候选艺人"}}
 	inferred.External.Releases = []metricRelease{{
 		ID: releaseID, Group: groupID, Title: "合成目录专辑", Artist: inferredArtist,
-		Tracks: []metricRecording{{TrackID: uuid.New(), ID: recordingID, Title: "候选曲", Artist: inferredArtist, Length: 114000}},
+		Tracks: []metricRecording{{TrackID: uuid.New(), ID: recordingID, Title: "候选曲", Artist: inferredArtist, Length: 116000}},
 	}}
 	app, mock, _ := newCurationMockApplication(t, writeMetricCatalog(t, []metricSample{real, inferred}), clock)
 	admin := app.createUser(t, "admin")

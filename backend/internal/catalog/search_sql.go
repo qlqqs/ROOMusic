@@ -19,18 +19,18 @@ type searchPlan struct {
 	args             []any
 	empty            bool
 	artistAliases    bool
-	trigrams         [4]bool
+	trigrams         [5]bool
 }
 
 func newSearchPlan(query, kind, mode string, generation int64) searchPlan {
-	plan := searchPlan{kind: kind, mode: mode, empty: query == "", trigrams: [4]bool{true, true, true, true}}
+	plan := searchPlan{kind: kind, mode: mode, empty: query == "", trigrams: [5]bool{true, true, true, true, true}}
 	if mode == "normalized" {
-		key, number := textnorm.Text(query), textnorm.CatalogNumber(query)
+		key, number := textnorm.SearchText(query), textnorm.CatalogNumber(query)
 		plan.empty = key == ""
 		plan.args = []any{key, searchindex.EscapeLike(key), searchindex.QueryGram(key),
 			number, searchindex.EscapeLike(number), searchindex.QueryGram(number), generation}
-		plan.args = append(plan.args, looseQueryArgs(key)...)
-		plan.args = append(plan.args, looseQueryArgs(number)...)
+		plan.args = append(plan.args, punctuationQueryArgs(key)...)
+		plan.args = append(plan.args, searchKeyArgs(textnorm.Loose(number))...)
 		plan.matchPredicate = plan.normalizedMatch(-1)
 		plan.hits = `hits AS NOT MATERIALIZED (
 		 SELECT v.id AS value_id,v.release_id,v.track_id,v.field,v.role,v.original_value,
@@ -269,14 +269,15 @@ func (s *Store) prepareSearchPlan(ctx context.Context, plan searchPlan) (searchP
 	if plan.mode != "normalized" || plan.empty {
 		return plan, nil
 	}
-	var textTrigram, numberTrigram, looseTextTrigram, looseNumberTrigram bool
+	var textTrigram, numberTrigram, looseTextTrigram, looseNumberTrigram, compactTrigram bool
+	variants := plan.args[7].([]string)
 	if err := s.database.QueryRowContext(ctx, `SELECT $1::text ~ '[[:alnum:]]{3}',$2::text ~ '[[:alnum:]]{3}',
- $3::text ~ '[[:alnum:]]{3}',$4::text ~ '[[:alnum:]]{3}'`, plan.args[0], plan.args[3], plan.args[7], plan.args[10]).Scan(&textTrigram, &numberTrigram, &looseTextTrigram, &looseNumberTrigram); err != nil {
+ $3::text ~ '[[:alnum:]]{3}',$4::text ~ '[[:alnum:]]{3}',$5::text ~ '[[:alnum:]]{3}'`, plan.args[0], plan.args[3], variants[0], plan.args[10], variants[1]).Scan(&textTrigram, &numberTrigram, &looseTextTrigram, &looseNumberTrigram, &compactTrigram); err != nil {
 		return plan, err
 	}
-	plan.trigrams = [4]bool{textTrigram, numberTrigram, looseTextTrigram, looseNumberTrigram}
+	plan.trigrams = [5]bool{textTrigram, numberTrigram, looseTextTrigram, looseNumberTrigram, compactTrigram}
 	if plan.artistAliases {
-		branches := artistSearchBranches(plan.args[0].(string), plan.args[7].(string), [2]bool{textTrigram, looseTextTrigram})
+		branches := artistSearchBranches(plan.args[0].(string), variants, [3]bool{textTrigram, looseTextTrigram, compactTrigram})
 		args := append(append([]any{}, plan.args[:3]...), plan.args[7:10]...)
 		if err := s.database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artist_search_names n WHERE `+artistNamePredicate(branches)+`)`, args...).Scan(&plan.artistAliases); err != nil {
 			return plan, err

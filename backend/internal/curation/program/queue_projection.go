@@ -299,6 +299,6 @@ func saveQueueProjection(ctx context.Context, tx *sql.Tx, rows []queueProjection
  queue_added_at=excluded.queue_added_at,queue_identity=excluded.queue_identity,needs_work=excluded.needs_work OR s.manual_requested_at IS NOT NULL
  WHERE (excluded.subject='release' AND (excluded.status='done' AND s.status='pending' OR excluded.needs_work AND s.status='done')) OR (s.queue_release_id,s.queue_class,s.queue_has_id,s.queue_gap,s.queue_artist_unlinked,s.queue_added_at,s.queue_identity,s.needs_work)
  IS DISTINCT FROM (excluded.queue_release_id,excluded.queue_class,excluded.queue_has_id,excluded.queue_gap,excluded.queue_artist_unlinked,excluded.queue_added_at,excluded.queue_identity,
- excluded.needs_work OR s.manual_requested_at IS NOT NULL)`, jsonValue(rows), MatchRuleVersion, resourceRuleVersion, lyricsRuleVersion)
+ excluded.needs_work OR s.manual_requested_at IS NOT NULL)`, jsonValue(rows), MatchRuleVersion, resourceRuleVersion, LyricsRuleVersion)
 	return err
 }

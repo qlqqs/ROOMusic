@@ -7,10 +7,11 @@ const BatchSummaryCountsCTE = `summary_counts AS MATERIALIZED (
  SELECT missing_medium.release_id,
  COUNT(DISTINCT missing_medium.id) FILTER (WHERE missing_track.source_status='present') AS medium_count,
  COUNT(*) FILTER (WHERE missing_track.source_status='present') AS track_count,
- ` + missingTrackCount + ` FILTER (WHERE missing_track.source_status='missing' AND NOT ` + PresentAtMissingSource + ` AND NOT ` + MissingTrackReviewValid + `) AS missing_count
+ ` + missingTrackCount + ` FILTER (WHERE missing_track.source_status='missing' AND replaced.id IS NULL AND NOT ` + MissingTrackReviewValid + `) AS missing_count
  FROM summary_release_ids
  JOIN media missing_medium ON missing_medium.release_id=summary_release_ids.id
  JOIN tracks missing_track ON missing_track.medium_id=missing_medium.id
+ ` + replacedSourceJoin + `
  GROUP BY missing_medium.release_id
 )`
 

@@ -674,5 +674,6 @@ func embeddedMigrationSQL(t *testing.T, version int) string {
 }
 
 func scannerTestApplication(fixture *libraryFixture) *Service {
-	return NewService(nil, fixture.database, filepath.Join(fixture.allowedRoot, "data"), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return NewService(nil, fixture.database, filepath.Join(fixture.allowedRoot, "data"), slog.New(slog.NewTextHandler(io.Discard, nil))).
+		WithWriteQuietPeriod(0)
 }

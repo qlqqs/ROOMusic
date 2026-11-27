@@ -145,7 +145,7 @@ func (s *Store) artistListCount(ctx context.Context, query, initial, role string
 	if err := textnorm.LoadEmbedded(); err != nil {
 		return 0, err
 	}
-	args := []any{searchindex.EscapeLike(textnorm.Text(query)), initial, role}
+	args := []any{searchindex.EscapeLike(textnorm.SearchText(query)), initial, role}
 	var count int64
 	err := s.database.QueryRowContext(ctx, selectedArtistsCTE()+` SELECT count(*) FROM selected`, args...).Scan(&count)
 	return count, err
@@ -160,7 +160,7 @@ func (s *Store) ListArtists(ctx context.Context, params ArtistListParams) (Artis
 			return result, err
 		}
 		result.Pagination.Total = total
-		key := textnorm.Text(params.Query)
+		key := textnorm.SearchText(params.Query)
 		args := []any{searchindex.EscapeLike(key), params.Initial, params.Role}
 		order := `CASE WHEN initial_group='kana' THEN 'ZZ' WHEN initial_group='#' THEN 'ZZZ' ELSE initial_group END COLLATE "C",sort_key COLLATE "C",id`
 		if params.Sort == "album_count" {

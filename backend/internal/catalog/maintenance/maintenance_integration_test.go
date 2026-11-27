@@ -301,7 +301,8 @@ func TestPostgreSQLCatalogBackfillDuringRealScan(t *testing.T) {
 	f.exec(`INSERT INTO library_roots(id,path,status,revision) VALUES($1::uuid,$2,'active',1)`, rootID, root)
 	oldPath := filepath.Join(root, "旧曲.wav")
 	writeWAV(t, oldPath)
-	service := library.NewService(f.ctx, f.db, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	service := library.NewService(f.ctx, f.db, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil))).
+		WithWriteQuietPeriod(0)
 	scan(t, f.ctx, service)
 	var trackID string
 	if err := f.db.QueryRowContext(f.ctx, `SELECT id::text FROM tracks WHERE source_root_id=$1::uuid`, rootID).Scan(&trackID); err != nil {
