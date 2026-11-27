@@ -50,7 +50,7 @@
 
 名字查询要求每张碟曲数相同，可比时长逐首在 3 秒或 1% 内，至少一半曲目可比较。四首及以下还要求专辑名和艺人一致。编号查询要求曲数相同并有一项独立佐证。佐证按方法分别判定：`tag_id` 用曲数或时长且可按位置取子集，`barcode` 用曲数并加时长、标题或艺人之一，`catalog_number` 用曲数并加厂牌或时长，`disc_id` 用曲数并加标题或艺人，`isrc` 用曲数并加一致 ISRC，`acoustid` 用曲数及时长并加一致录音。条码、目录号、发行编号、碟数、曲序、格式或艺人标签冲突时判为冲突。冲突代码还包括方法对应的 `*_tag_mismatch`、`duration_mismatch`、`position_conflict`、`mixed_release_tags`。
 
-同一发行组中专辑名、艺人和曲数一致的多个版本直接认到发行组。只有多于 4 首、非古典、非合辑、仅一个已知发行组且没有曲目级编号时，才可直接认发行组。部分覆盖时记录 `partial_subset` 或 `partial_superset`。合辑、古典和四首及以下短专辑逐版本核对。认到发行组时，本地推断曲名只从最早版本补齐。两张本地专辑认到同一版本时，没有重复曲目且合起来正好覆盖各碟才合并，有重复曲目则放入同一版本组，其余交模型或保持原样。
+同一发行组中专辑名、艺人和曲数一致的多个版本直接认到发行组。只有多于 4 首、非古典、非合辑、仅一个已知发行组且没有曲目级编号时，才可直接认发行组。部分覆盖时，专辑名和艺人须按合并键相同，本地曲目须按曲名和时长一一配对，已有标识也须相容。通常子集至少四首且覆盖外部曲目的一半；AcoustID 提供命中录音时，子集可少至一首，每首有声纹命中的曲目须配到其命中的录音。只有一个可证实的发行组时记 `partial_subset`，只建立组级对应。外部曲目为本地完整前缀时按原规则记 `partial_superset`。合辑、古典和四首及以下短专辑逐版本核对。认到发行组时，本地推断曲名只从最早版本补齐。两张本地专辑认到同一版本时，没有重复曲目且合起来正好覆盖各碟才合并，有重复曲目则放入同一版本组，其余交模型或保持原样。
 
 ### 2.4 结论、状态与重查
 
@@ -111,7 +111,7 @@
 
 ### 2.7 规则版本、摘要和分类
 
-扫描本地规则版本、外部识别规则版本和资料投影规则版本分别保存。当前外部识别 `MatchRuleVersion=106`，本地辅助版本由 `LocalRuleVersion` 提供。发行工作状态同时保存 `local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `file_digest`。外部识别摘要取扫描值、人工修正和本地辅助写入的自动值，不读取外部资料写入的自动值，摘要变化才使当前项重新排队。人工修正、来源开关、抑制标记、扫描结束和过期重试会改变相应摘要。
+扫描本地规则版本、外部识别规则版本和资料投影规则版本分别保存。声纹匹配和匹配后的同位艺人提案共用外部识别版本 `MatchRuleVersion=107`。升级到 107 时，仅对未匹配、冲突和查询出错的发行登记补查。已匹配发行保留原结论；同位艺人提案的新规则从后续新匹配起生效。本地辅助版本由 `LocalRuleVersion` 提供。发行工作状态同时保存 `local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `file_digest`。外部识别摘要取扫描值、人工修正和本地辅助写入的自动值，不读取外部资料写入的自动值，摘要变化才使当前项重新排队。人工修正、来源开关、抑制标记、扫描结束和过期重试会改变相应摘要。
 
 `GET /api/v1/admin/curation/classifications` 返回 `{versions:{local_rule,external_match_rule},releases}`，`releases` 按可见发行统计整理分类。分类和摘要用于稳定判定、队列优先级和升级重查，接口不把内部哈希暴露给普通曲库读取。
 
@@ -155,7 +155,7 @@
 
 ### 3.6 署名拆分、艺人对应和自动合并
 
-`catalog.LoadCurationArtistCredits` 读取人工修正或扫描层的 `release_artist`、`album_artist` 和 `track_artist`。存在 `local_credit_parts` 时读取本地辅助自动层，并返回作曲、演奏和指挥署名；这些值不作为外部识别证据。程序按位置、规范化名字或同位 MusicBrainz MBID 对齐本地和外部署名。数量不等、公共 `Various Artists` 或 `[unknown]` MBID、外部 MBID 重复或同一身份出现多个 MBID 时跳过该组。通过的拆分写 `release_match_credit_parts`，方法为 `split_credit`，每组独立操作并支持撤销。
+`catalog.LoadCurationArtistCredits` 读取人工修正或扫描层的 `release_artist`、`album_artist` 和 `track_artist`。存在 `local_credit_parts` 时读取本地辅助自动层，并返回作曲、演奏和指挥署名；这些值不作为外部识别证据。程序按位置、规范化名字或同位 MusicBrainz MBID 对齐本地和外部署名。数量不等、公共 `Various Artists` 或 `[unknown]` MBID、外部 MBID 重复或同一身份出现多个 MBID 时跳过该组。对需要提交模型判断的同位异名，将本地署名按艺人分隔符切分（含逗号与 `&`）。分成两段以上且某一段与外部署名名、主名或别名规范化后相同的，跳过该位置的身份提案。例如本地 `A & B` 对外部 `A` 跳过，`Simon & Garfunkel` 对 `Simon and Garfunkel` 仍可提出。通过的拆分写 `release_match_credit_parts`，方法为 `split_credit`，每组独立操作并支持撤销。
 
 `Writer.MergeArtists` 只接受 MusicBrainz 程序来源。它锁目录、按 UUID 排序的两方艺人行及两方的对应闭包，双方都必须有未撤销的同一 MBID 对应，闭包内不能有其他 MBID。保留有效署名条数较多者，平局保留 UUID 较小者。无强证据返回 `409 no_strong_evidence`，已重定向返回 `409 artist_redirected`，人工结构返回 `409 manual_structure`，已有合并标记返回 `409 nothing_to_apply`，目标艺人相同返回 `409 same_artist`。撤销自动合并同时恢复身份并写 `subject=artist_merge` 的不再提出标记。
 
@@ -201,7 +201,7 @@
 
 AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
 
-声纹结果按曲数、碟数、录音 ID、分数和时长过滤。专辑需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。单曲只接受唯一录音、标题相等和时长在 `max(3 秒,1%)` 容差内。声纹步骤提前查询后，识别队列直接消费缓存结果。规则版本升级只重开曾因声纹不可用而跳过且仍为遗留 `no_match` 或 `uncertain` 的发行。指纹计算或本地读取失败按专辑专属错误计次。
+声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按第 2.3 节核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合第 2.2 节条件时按名字查。单曲只接受唯一录音、标题相等和时长在 `max(3 秒,1%)` 容差内。声纹步骤提前查询后，识别队列直接消费缓存结果。声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
 
 ### 4.2 队列取项、稳定确认和中断恢复
 

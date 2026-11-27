@@ -138,7 +138,7 @@ func refreshMatchItem(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidenc
 	return err
 }
 
-// 将来需要复核已匹配的规则在这里注明版本门槛与适用级别，105 没有此项升级。
+// 需要复核已匹配发行时，在这里登记版本门槛与适用级别。
 var matchedRecheckVersions = map[string]int16{}
 
 func matchedUpgrade(previous int16, status string, e catalog.CurationEvidence) bool {

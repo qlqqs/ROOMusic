@@ -115,6 +115,9 @@ func (fp *FingerprintStep) match(ctx context.Context, mode string, e catalog.Cur
 		result, err = fingerprintSingle(ctx, e, rf, hits[0])
 	} else {
 		list, scores := fingerprintReleases(e, hits, len(tracks))
+		if !list.hit {
+			return MatchResult{}, "used", nil
+		}
 		result, err = fullCandidates(ctx, f, e, "acoustid", list)
 		result = scoreCandidates(result, scores)
 	}
@@ -146,7 +149,7 @@ func (fp *FingerprintStep) lookup(ctx context.Context, id string, print TrackFin
 
 func fingerprintReleases(e catalog.CurationEvidence, hits []fingerprintHit, sampled int) (releaseList, map[string]float64) {
 	discs := len(e.DiscPositions())
-	list := releaseList{hit: true, counts: map[string]curation.ReleaseCounts{}, recordingIDs: make(map[string]map[string]bool)}
+	list := releaseList{counts: map[string]curation.ReleaseCounts{}, recordingIDs: make(map[string]map[string]bool)}
 	var pages [][]sources.Release
 	trackScores := make([]map[string]float64, 0, len(hits))
 	for _, hit := range hits {
@@ -157,7 +160,10 @@ func fingerprintReleases(e catalog.CurationEvidence, hits []fingerprintHit, samp
 			recordings[recording.ID] = true
 			score := hit.scores[recording.ID]
 			for _, r := range recording.Releases {
-				if r.TrackCount > 0 && len(e.Tracks) != r.TrackCount || r.MediumCount > 0 && discs > 0 && r.MediumCount != discs {
+				if r.TrackCount > 0 && len(e.Tracks) > r.TrackCount {
+					continue
+				}
+				if r.MediumCount > 0 && (discs > r.MediumCount || len(e.Tracks) == r.TrackCount && discs != r.MediumCount) {
 					continue
 				}
 				row := sources.Release{ID: r.ID, Title: r.Title, Artists: r.Artists, Date: r.Date, Country: r.Country}
@@ -179,8 +185,12 @@ func fingerprintReleases(e catalog.CurationEvidence, hits []fingerprintHit, samp
 		trackScores = append(trackScores, scores)
 		list.items = append(list.items, page...)
 	}
-	common := intersectReleases(pages)
 	list.items = uniqueReleases(list.items)
+	if len(list.items) == 0 {
+		return list, nil
+	}
+	list.hit = true
+	common := intersectReleases(pages)
 	switch {
 	case len(hits) == 1 && sampled >= 2:
 		list.codes = []string{"acoustid_sparse"}

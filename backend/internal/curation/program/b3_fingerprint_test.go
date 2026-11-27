@@ -80,7 +80,7 @@ func TestB3FingerprintAlbumRules(t *testing.T) {
 		{"只有一首命中", "uncertain", "acoustid_sparse", "acoustid", nil},
 		{"交集为空", "uncertain", "acoustid_spread", "acoustid", nil},
 		{"多于三个版本", "matched", "", "acoustid", []string{"fourth", "remote", "second", "third"}},
-		{"过滤曲目数和碟数不符的版本", "matched", "", "acoustid", []string{"remote"}},
+		{"过滤曲数过少及同曲数碟数不符的版本", "matched", "", "acoustid", []string{"remote"}},
 		{"配对录音不符", "uncertain", "acoustid_mismatch", "acoustid", []string{"remote"}},
 		{"标题艺人不符", "uncertain", "title_artist_mismatch", "acoustid", []string{"remote"}},
 		{"时长不符", "uncertain", "duration_mismatch", "acoustid", []string{"remote"}},
@@ -129,8 +129,8 @@ func TestB3FingerprintAlbumRules(t *testing.T) {
 						}
 					case "多于三个版本":
 						rec.Releases = append(rec.Releases, sources.FingerprintRelease{ID: "second"}, sources.FingerprintRelease{ID: "third"}, sources.FingerprintRelease{ID: "fourth"})
-					case "过滤曲目数和碟数不符的版本":
-						rec.Releases = append(rec.Releases, sources.FingerprintRelease{ID: "wrong-tracks", TrackCount: 5, MediumCount: 1}, sources.FingerprintRelease{ID: "wrong-discs", TrackCount: 4, MediumCount: 2})
+					case "过滤曲数过少及同曲数碟数不符的版本":
+						rec.Releases = append(rec.Releases, sources.FingerprintRelease{ID: "wrong-tracks", TrackCount: 3, MediumCount: 1}, sources.FingerprintRelease{ID: "wrong-discs", TrackCount: 4, MediumCount: 2})
 					case "配对录音不符":
 						if id == "local1" {
 							rec.ID = "wrong-recording"
@@ -171,6 +171,142 @@ func TestB3FingerprintAlbumRules(t *testing.T) {
 				}
 			} else if tc.status == "matched" && (got.Release == nil || got.Release.ID != r.ID || !slices.Equal(got.Pairs, []TrackPair{{"local1", "rec1"}, {"local2", "rec2"}, {"local3", "rec3"}, {"local4", "rec4"}})) {
 				t.Fatalf("发行及录音对应=%+v", got)
+			}
+		})
+	}
+}
+
+func TestB3FingerprintPartialAlbum(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		positions []int
+		level     string
+		rule      string
+	}{
+		{"只保留第2首", []int{2}, "release_group", "partial_subset"},
+		{"只保留第1、4、5首", []int{1, 4, 5}, "release_group", "partial_subset"},
+		{"异名合辑", []int{1, 4, 5}, "", ""},
+		{"时长不符", []int{1, 4, 5}, "", ""},
+		{"曲名不符", []int{1, 4, 5}, "", ""},
+		{"曲数相同", []int{1, 2, 3}, "release", "identifier"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remoteCount := 12
+			if tc.level == "release" {
+				remoteCount = len(tc.positions)
+			}
+			e, r := b3Album(remoteCount)
+			r.Complete, r.Media[0].TrackCount = true, remoteCount
+			for i, track := range e.Tracks {
+				r.Media[0].Tracks[i].Title = track.Title
+			}
+			local := make([]catalog.CurationTrack, 0, len(tc.positions))
+			recordings := make(map[string]string, len(tc.positions))
+			var pairs []TrackPair
+			var wantLookups []string
+			for _, position := range tc.positions {
+				track, remote := e.Tracks[position-1], r.Media[0].Tracks[position-1]
+				local = append(local, track)
+				recordings[track.ID] = remote.RecordingID
+				pairs = append(pairs, TrackPair{track.ID, remote.RecordingID})
+				wantLookups = append(wantLookups, track.ID)
+			}
+			e.Tracks = local
+			switch tc.name {
+			case "异名合辑":
+				r.Title = "合成精选合辑"
+			case "时长不符":
+				e.Tracks[1].DurationSeconds = 106
+			case "曲名不符":
+				e.Tracks[1].Title = "另一首曲目"
+			}
+			f := &b3MatchFinder{releases: map[string]sources.Release{r.ID: r}}
+			var lookups []string
+			step := &FingerprintStep{
+				Prints: b3Prints(func(string) FingerprintStatus { return FingerprintOK }),
+				Finder: b3FingerprintFinder(func(id string) ([]sources.FingerprintMatch, error) {
+					lookups = append(lookups, id)
+					return []sources.FingerprintMatch{{Score: 0.97, Recordings: []sources.FingerprintRecording{{
+						ID: recordings[id], Releases: []sources.FingerprintRelease{
+							{ID: r.ID, Title: r.Title, TrackCount: remoteCount, MediumCount: 1},
+						},
+					}}}}, nil
+				}),
+			}
+			got, err := MatchWithFingerprint(t.Context(), e, f, f, step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(lookups, wantLookups) || !slices.Equal(f.releaseReads, []string{r.ID}) || f.searches != 0 ||
+				got.Method != "acoustid" || got.Fingerprint != "used" {
+				t.Fatalf("声纹查询 %v，版本读取 %v，名字搜索 %d 次，结论 %s/%s", lookups, f.releaseReads, f.searches, got.Method, got.Fingerprint)
+			}
+			replayed := replayMatch(e, got.Candidates, got.Conflicts, got.Snapshot)
+			for _, result := range []MatchResult{got, replayed} {
+				switch tc.level {
+				case "release_group":
+					wantMatch(t, result, "matched")
+					if result.Level != tc.level || result.GroupID != r.Group.ID || result.Rule != tc.rule ||
+						result.Release != nil || len(result.Pairs) != 0 {
+						t.Fatalf("部分覆盖应只认到发行组 %s，离线=%t，实际 %+v", r.Group.ID, result.Offline, result)
+					}
+				case "release":
+					wantMatch(t, result, "matched")
+					if result.Level != tc.level || result.Rule != tc.rule || result.Release == nil ||
+						result.Release.ID != r.ID || !slices.Equal(result.Pairs, pairs) {
+						t.Fatalf("完整覆盖应认到版本 %s 并保留录音配对 %v，离线=%t，实际 %+v", r.ID, pairs, result.Offline, result)
+					}
+				default:
+					if result.Status != "uncertain" || len(result.Conflicts) == 0 || result.Level != "" ||
+						result.GroupID != "" || result.Release != nil || len(result.Pairs) != 0 {
+						t.Fatalf("有候选但核对不符时应保留冲突，离线=%t，实际 %+v", result.Offline, result)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestB3FingerprintEmptyAlbumFallsBackToNameSearch(t *testing.T) {
+	for _, name := range []string{"命中发行曲数过少", "录音没有发行候选", "声纹查无录音"} {
+		t.Run(name, func(t *testing.T) {
+			e, r := b3Album(3)
+			r.Complete, r.Media[0].TrackCount = true, len(e.Tracks)
+			for i, track := range e.Tracks {
+				r.Media[0].Tracks[i].Title = track.Title
+			}
+			var searches, lookups int
+			f := &programSearchProbe{releasesFor: func(q curation.ReleaseSearch) []sources.Release {
+				searches++
+				if q.Title != e.Title || q.Artist != e.Artist || q.TrackCount != len(e.Tracks) {
+					t.Errorf("名字搜索输入 %+v，期望专辑名 %q、艺人 %q 和 %d 首", q, e.Title, e.Artist, len(e.Tracks))
+				}
+				return []sources.Release{r}
+			}}
+			step := &FingerprintStep{
+				Prints: b3Prints(func(string) FingerprintStatus { return FingerprintOK }),
+				Finder: b3FingerprintFinder(func(id string) ([]sources.FingerprintMatch, error) {
+					lookups++
+					if name == "声纹查无录音" || (name == "命中发行曲数过少" && id == e.Tracks[2].ID) {
+						return nil, nil
+					}
+					rec := sources.FingerprintRecording{ID: "recording-" + id}
+					if name == "命中发行曲数过少" {
+						rec.Releases = []sources.FingerprintRelease{{ID: "short-release", Title: e.Title, TrackCount: 2, MediumCount: 1}}
+					}
+					return []sources.FingerprintMatch{{Score: 0.97, Recordings: []sources.FingerprintRecording{rec}}}, nil
+				}),
+			}
+			got, err := MatchWithFingerprint(t.Context(), e, f, f, step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lookups != len(e.Tracks) || searches != 1 || len(f.calls) != 1 {
+				t.Fatalf("声纹查询 %d 次，名字搜索 %d 次，上游调用 %v，期望声纹 %d 次后只搜索一次", lookups, searches, f.calls, len(e.Tracks))
+			}
+			wantMatch(t, got, "matched")
+			if got.Method != "search" || got.Fingerprint != "used" || got.Release == nil || got.Release.ID != r.ID {
+				t.Fatalf("名字搜索应认到版本 %s，实际 %+v", r.ID, got)
 			}
 		})
 	}

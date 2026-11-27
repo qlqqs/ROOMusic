@@ -326,7 +326,8 @@ func checkCandidates(ctx context.Context, f sources.ReleaseFinder, e catalog.Cur
 		}
 		if method != "tag_id" && wrong {
 			c.Conflicts = []string{"track_count"}
-			if sameAlbumNames(e, *c.Release) && possiblePartialCount(len(e.Tracks), c.TrackCount) && !c.Release.Complete {
+			if !c.Release.Complete && result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) &&
+				(method == "acoustid" || sameAlbumNames(e, *c.Release)) {
 				partial = append(partial, i)
 			}
 			continue

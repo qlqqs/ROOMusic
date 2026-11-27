@@ -235,7 +235,10 @@ func (d *searchDetails) partial(ctx context.Context, e catalog.CurationEvidence,
 	return partialAlbumMatch(e, m), nil
 }
 
-func possiblePartialCount(local, remote int) bool {
+func (s MatchSnapshot) possiblePartialCount(local, remote int) bool {
+	if local < remote && s.Method == "acoustid" && len(s.RecordingIDs) > 0 {
+		return true
+	}
 	return remote > 0 && (local > remote || local >= 4 && local < remote && local*2 >= remote)
 }
 
@@ -333,7 +336,7 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 		}
 		wrong, known := searchShape(discCounts, len(e.Tracks), *c)
 		if wrong {
-			if len(cmp.conflicts) == 0 && possiblePartialCount(len(e.Tracks), c.TrackCount) && !c.Release.Complete {
+			if len(cmp.conflicts) == 0 && result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) && !c.Release.Complete {
 				if sameAlbumNames(e, *c.Release) {
 					partialExact = append(partialExact, i)
 				}
@@ -444,7 +447,7 @@ func replayMatch(e catalog.CurationEvidence, candidates []Candidate, conflicts [
 		base.Status, base.Conflicts = "no_usable_candidates", candidateConflicts(base.Candidates)
 		return base
 	}
-	if snapshot.Version != 1 || snapshot.Unverified {
+	if snapshot.Version != 1 || snapshot.Unverified || method == "acoustid" && !complete {
 		return pending
 	}
 	var m MatchResult

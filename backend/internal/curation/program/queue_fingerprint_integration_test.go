@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
@@ -53,6 +55,75 @@ func testQueueWorkState(t *testing.T, w *Worker, subject, id string) curation.Wo
 	states, err := curation.LoadWorkStates(t.Context(), w.db, subject, []string{id})
 	requirePendingRefreshOK(t, err)
 	return states[id]
+}
+
+func TestPostgreSQLFingerprintPartialAlbumPersistsGroupMatch(t *testing.T) {
+	ctx := t.Context()
+	local, remote := b3Album(12)
+	remote.ID, remote.Complete = uuid.New(), true
+	remote.Group = sources.Group{ID: uuid.New(), Title: remote.Title}
+	remote.Artists = []sources.Credit{{Name: "合成艺人", ArtistID: uuid.New()}}
+	disc := &remote.Media[0]
+	disc.TrackCount = len(disc.Tracks)
+	for i := range disc.Tracks {
+		track := &disc.Tracks[i]
+		track.ID, track.RecordingID, track.Title = uuid.New(), uuid.New(), local.Tracks[i].Title
+	}
+	var lookups []string
+	f, w, mb, release := newFingerprintQueueFixture(t, func(context.Context) (bool, error) { return false, nil },
+		func(_ context.Context, id string) (TrackFingerprint, FingerprintStatus, error) {
+			return TrackFingerprint{Value: id, DurationSeconds: 100}, FingerprintOK, nil
+		}, func(id string) ([]sources.FingerprintMatch, error) {
+			lookups = append(lookups, id)
+			return []sources.FingerprintMatch{{Score: 0.97, Recordings: []sources.FingerprintRecording{{
+				ID: disc.Tracks[1].RecordingID, Releases: []sources.FingerprintRelease{
+					{ID: remote.ID, Title: remote.Title, TrackCount: disc.TrackCount, MediumCount: 1},
+				},
+			}}}}, nil
+		})
+	mb.releases = map[string]sources.Release{remote.ID: remote}
+
+	f.exec(t, `DELETE FROM tracks WHERE position=1 AND medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+	f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+	requirePendingRefreshOK(t, w.refreshQueueProjection(ctx))
+	before, err := f.writer.LoadCurationEvidence(ctx, []string{release})
+	requirePendingRefreshOK(t, err)
+	tracks := before[release].Tracks
+	if len(tracks) != 1 || tracks[0].Position != 2 || tracks[0].Title != disc.Tracks[1].Title {
+		t.Fatalf("合成发行应只含第 2 首，实际 %+v", tracks)
+	}
+	print := requireQueueItem(t, w, "fingerprint")
+	if print.TargetID != tracks[0].ID {
+		t.Fatalf("声纹队列项 %s，期望本地第 2 首 %s", print.TargetID, tracks[0].ID)
+	}
+	requirePendingRefreshOK(t, w.processQueueItem(ctx, print))
+	requirePendingRefreshOK(t, w.processQueueItem(ctx, requireQueueItem(t, w, "release")))
+
+	state := testQueueWorkState(t, w, "release", release)
+	var result struct {
+		Method, Fingerprint, Level, Rule string
+		ExternalGroupID                  string `json:"external_group_id"`
+		ExternalID                       string `json:"external_id"`
+		Conflicts                        []string
+	}
+	requirePendingRefreshOK(t, json.Unmarshal(state.Result, &result))
+	if state.Status != "matched" || result.Method != "acoustid" || result.Fingerprint != "used" ||
+		result.Level != "release_group" || result.Rule != "partial_subset" || result.ExternalGroupID != remote.Group.ID ||
+		result.ExternalID != "" || len(result.Conflicts) != 0 {
+		t.Errorf("应落库无冲突的声纹部分覆盖，状态 %s，结论 %+v", state.Status, result)
+	}
+	saved, err := f.writer.LoadCurationEvidence(ctx, []string{release})
+	requirePendingRefreshOK(t, err)
+	e := saved[release]
+	if e.ReleaseGroupMatchID != remote.Group.ID || e.ExternalID != "" {
+		t.Errorf("落库组级对应 %q，版本对应 %q，期望仅有组级对应 %s", e.ReleaseGroupMatchID, e.ExternalID, remote.Group.ID)
+	}
+	if len(e.Tracks) != 1 || e.Tracks[0].ExternalID != "" {
+		t.Errorf("部分覆盖应保留本地曲目，曲目不写入录音对应，实际 %+v", e.Tracks)
+	}
+	if !reflect.DeepEqual(lookups, []string{tracks[0].ID}) || mb.searches != 0 {
+		t.Errorf("声纹查询 %v，名字搜索 %d 次，期望只查询一次第 2 首的声纹", lookups, mb.searches)
+	}
 }
 
 func TestPostgreSQLFingerprintProjectionRejectsLateGeneration(t *testing.T) {
