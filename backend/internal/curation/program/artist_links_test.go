@@ -81,3 +81,53 @@ func TestAlignCreditsTrackLayers(t *testing.T) {
 		})
 	}
 }
+
+func TestIdentifyArtistsCompoundCreditProposals(t *testing.T) {
+	const artistID = "external-artist"
+	for _, tc := range []struct {
+		name, local, credit, primary string
+		aliases                      []sources.Alias
+		wantProposal                 bool
+	}{
+		{"部分命中署名", "Artist A & Artist B", "Artist A", "Primary Name", nil, false},
+		{"部分命中主名", "Artist A & Artist B", "Credited Name", "ARTIST A", nil, false},
+		{"部分命中别名", "Artist A & Artist B", "Credited Name", "Primary Name", []sources.Alias{{Name: "artist a"}}, false},
+		{"二人组写法不同", "Duo & Name", "Duo and Name", "Duo and Name", nil, true},
+		{"单人异名", "Local Name", "Credited Name", "Primary Name", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local := catalog.CurationArtistCredits{ReleaseArtists: []catalog.CurationArtistCredit{
+				{ArtistID: "local-artist", Name: tc.local, Position: 1},
+			}}
+			match := MatchResult{
+				Level:   "release_group",
+				GroupID: "group",
+				Rule:    "partial_subset",
+				Credits: []sources.Credit{{ArtistID: artistID, Name: tc.credit}},
+				ArtistEvidence: map[string]sources.Artist{
+					artistID: {ID: artistID, Name: tc.primary, Aliases: tc.aliases},
+				},
+			}
+			w := &Worker{}
+			links, proposals, err := w.identifyArtists(t.Context(), local, catalog.CurationEvidence{}, match, true)
+			if err != nil || len(links) != 0 {
+				t.Fatalf("同位异名的直接对应 %+v，错误 %v", links, err)
+			}
+			if !tc.wantProposal {
+				if len(proposals) != 0 {
+					t.Fatalf("本地多名署名部分命中外部艺人，出现多余提案 %+v", proposals)
+				}
+				return
+			}
+			if len(proposals) != 1 {
+				t.Fatalf("应有一条同位异名提案，实际 %+v", proposals)
+			}
+			p := proposals[0]
+			if p.Local.ArtistID != "local-artist" || p.Local.Name != tc.local || p.Local.Position != 1 || p.Local.Role != "release_artist" ||
+				p.External.ArtistID != artistID || p.External.CreditName != tc.credit || p.External.PrimaryName != tc.primary ||
+				p.Basis.Level != "release_group" || p.Basis.ExternalID != match.GroupID {
+				t.Fatalf("同位异名提案丢失署名或对应依据 %+v", p)
+			}
+		})
+	}
+}

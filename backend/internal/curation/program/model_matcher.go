@@ -320,7 +320,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 			return r, matchConflict("position_conflict")
 		}
 		if !c.countEqual {
-			if rule, n := partialAlbumRule(curation.LocalSearchEvidence(e), release, nil); rule != "" {
+			if rule, n := partialAlbumRule(curation.LocalSearchEvidence(e), release, MatchSnapshot{}); rule != "" {
 				paired := min(len(e.Tracks), n)
 				r.Verification = &MatchVerification{Method: "album_structure", Direct: true, LocalTracks: len(e.Tracks), ExternalTracks: n,
 					Comparable: paired, Within: paired, ComparableTrackTitles: paired, MatchedTrackTitles: paired,

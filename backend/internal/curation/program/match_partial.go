@@ -16,7 +16,7 @@ type partialTrack struct {
 }
 
 // 部分结构只支持组级对应。所有用于配对的曲目都要有标题、时长，且没有标识反证。
-func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, recordings map[string]map[string]bool) (rule string, externalTracks int) {
+func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (rule string, externalTracks int) {
 	if !sameAlbumNames(e, r) || !r.Complete || !completeRelease(&r, r.ID) || r.Group.ID == "" || len(tags(e.Tracks, "mb_release")) != 0 {
 		return "", 0
 	}
@@ -39,6 +39,11 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, recordings 
 	slices.SortFunc(remote, func(a, b partialTrack) int {
 		return cmp.Or(cmp.Compare(a.disc, b.disc), cmp.Compare(a.position, b.position))
 	})
+	if snapshot.Method == "acoustid" && !slices.ContainsFunc(local, func(t catalog.CurationTrack) bool {
+		return len(snapshot.RecordingIDs[t.ID]) > 0
+	}) {
+		return "", 0
+	}
 	if len(local) == len(remote) || len(local) == 0 || len(remote) == 0 {
 		return "", 0
 	}
@@ -76,7 +81,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, recordings 
 			}
 		}
 		_, bad := compareISRCs(trackISRCs(t), rt.ISRCs)
-		return !bad && (recordings[t.ID] == nil || recordings[t.ID][rt.RecordingID])
+		return !bad && (snapshot.RecordingIDs[t.ID] == nil || snapshot.RecordingIDs[t.ID][rt.RecordingID])
 	}
 	if len(local) > len(remote) {
 		for i, rt := range remote {
@@ -87,7 +92,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, recordings 
 		}
 		return "partial_superset", len(remote)
 	}
-	if len(local) < max(4, (len(remote)+1)/2) {
+	if !snapshot.possiblePartialCount(len(local), len(remote)) {
 		return "", 0
 	}
 	// 同名曲和重叠的时长容差可能有多种配对，允许前一首让出位置。
@@ -131,7 +136,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, recordings 
 }
 
 // 摘要没有曲数时仍须核实。已知曲数要能支持完整吻合或部分吻合。
-func needsPartialDetail(e catalog.CurationEvidence, candidate Candidate) bool {
+func (s MatchSnapshot) needsPartialDetail(e catalog.CurationEvidence, candidate Candidate) bool {
 	local := len(e.Tracks)
 	// 确知曲数不等时只能部分吻合，摘要中的异名已经足以排除。
 	if candidate.TrackCount > 0 && candidate.TrackCount != local &&
@@ -146,7 +151,7 @@ func needsPartialDetail(e catalog.CurationEvidence, candidate Candidate) bool {
 		return true
 	}
 	// 超集的完整前缀可以少于四曲。
-	return candidate.TrackCount <= local || possiblePartialCount(local, candidate.TrackCount)
+	return candidate.TrackCount <= local || s.possiblePartialCount(local, candidate.TrackCount)
 }
 
 func partialAlbumMatch(e catalog.CurationEvidence, result MatchResult) MatchResult {
@@ -165,11 +170,15 @@ func checkPartialAlbumMatch(e catalog.CurationEvidence, result MatchResult) (Mat
 	var rule string
 	for _, candidate := range result.Candidates {
 		r := candidate.Release
-		if blockedCodes(candidate.Conflicts) || r != nil && !sameAlbumNames(e, *r) && candidate.TrackCount > 0 && candidate.TrackCount != len(e.Tracks) {
+		if blockedCodes(candidate.Conflicts) {
 			continue
 		}
 		if r == nil || !r.Complete {
-			if result.Method != "model" || needsPartialDetail(e, candidate) {
+			// 声纹摘要可能缺艺人名；详情缺失时仍要保留这个尚未核实的组。
+			if result.Method != "acoustid" && r != nil && !sameAlbumNames(e, *r) && candidate.TrackCount > 0 && candidate.TrackCount != len(e.Tracks) {
+				continue
+			}
+			if result.Method != "model" || result.Snapshot.needsPartialDetail(e, candidate) {
 				unknownGroups = append(unknownGroups, candidate.ReleaseGroupID)
 			}
 			continue
@@ -183,7 +192,7 @@ func checkPartialAlbumMatch(e catalog.CurationEvidence, result MatchResult) (Mat
 				continue
 			}
 		}
-		if matched, _ := partialAlbumRule(e, *r, result.Snapshot.RecordingIDs); matched != "" {
+		if matched, _ := partialAlbumRule(e, *r, result.Snapshot); matched != "" {
 			result.partialStructure = true
 			rows = append(rows, *r)
 			if rule == "" {

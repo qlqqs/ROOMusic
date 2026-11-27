@@ -171,6 +171,17 @@ func creditRoles(local catalog.CurationArtistCredits, g creditGroup, p creditPos
 	return roles, (localComposer && !localPlayer && remotePlayer && !remoteComposer) || (localPlayer && !localComposer && remoteComposer && !remotePlayer)
 }
 
+var creditCommas = strings.NewReplacer(",", ";", "，", ";")
+
+func (p creditPosition) containsExternalArtist(a sources.Artist) bool {
+	parts := artistNameKeys(creditCommas.Replace(p.local.Name))
+	if len(parts) < 2 {
+		return false
+	}
+	return slices.Contains(parts, looseKey(p.external.Name)) || slices.Contains(parts, looseKey(a.Name)) ||
+		slices.ContainsFunc(a.Aliases, func(alias sources.Alias) bool { return slices.Contains(parts, looseKey(alias.Name)) })
+}
+
 func (w *Worker) identifyArtists(ctx context.Context, local catalog.CurationArtistCredits, e catalog.CurationEvidence, m MatchResult, offline bool) ([]curation.LinkIntent, []curation.ArtistCreditProposal, error) {
 	artists := m.ArtistEvidence
 	if artists == nil {
@@ -198,6 +209,9 @@ func (w *Worker) identifyArtists(ctx context.Context, local catalog.CurationArti
 			}
 			if artistNamed(a, p.local.Name) {
 				links = append(links, p.link())
+				continue
+			}
+			if p.containsExternalArtist(a) {
 				continue
 			}
 			roles, swapped := creditRoles(local, g, p, a)
