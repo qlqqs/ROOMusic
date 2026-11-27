@@ -3647,7 +3647,7 @@
       ]
     },
     "expect": {
-      "accept": ["unmatched"],
+      "accept": ["unlisted"],
       "match": {"method": "search"},
       "identification_coverage_gap": true,
       "legacy_baseline": true
@@ -3695,7 +3695,7 @@
       ]
     },
     "expect": {
-      "accept": ["unmatched"],
+      "accept": ["unlisted"],
       "match": {"method": "search"},
       "identification_coverage_gap": true,
       "legacy_baseline": true
@@ -3743,7 +3743,7 @@
       ]
     },
     "expect": {
-      "accept": ["unmatched"],
+      "accept": ["unlisted"],
       "match": {"method": "search"},
       "identification_coverage_gap": true,
       "legacy_baseline": true
@@ -6390,7 +6390,7 @@
       ]
     },
     "expect": {
-      "accept": ["unmatched"],
+      "accept": ["unlisted"],
       "match": {"method": "search"},
       "identification_coverage_gap": true
     }
@@ -6477,7 +6477,7 @@
       ]
     },
     "expect": {
-      "accept": ["unmatched"],
+      "accept": ["unlisted"],
       "match": {"method": "search"},
       "identification_coverage_gap": true
     }
@@ -8222,7 +8222,7 @@
       ]
     },
     "expect": {
-      "accept": ["unmatched"],
+      "accept": ["unlisted"],
       "match": {"method": "search"},
       "identification_coverage_gap": true,
       "scan": {"title": "Porcelain Tides", "artist": "Alder Signal / Birch Circuit", "compilation": false}
