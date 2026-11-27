@@ -165,7 +165,7 @@ func TestPostgreSQLScanReadFormatCache(t *testing.T) {
 				t.Errorf("未知格式应保住现存来源：之前 %+v，之后 %+v", old, got)
 			}
 		}
-		const version = "c6.unknown"
+		const version = "c7.unknown"
 		runUnknown(true, version)
 		runUnknown(false, version)
 		writeFixtureFile(t, root, relative, unknown[:len(unknown)-1])

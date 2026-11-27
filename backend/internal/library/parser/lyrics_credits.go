@@ -55,10 +55,9 @@ func addLyricsCredits(observation *AudioObservation) {
 		}
 		canSkipTitle = false
 		for _, name := range splitCreditNames(raw) {
-			if at := strings.IndexByte(name, '@'); at >= 0 {
-				if trimmed := strings.TrimSpace(name[:at]); trimmed != "" {
-					name = trimmed
-				}
+			name = lyricsCreditName(name)
+			if name == "" {
+				continue
 			}
 			for _, assignment := range assignments {
 				if !tagRoles[assignment.Role] {
@@ -67,6 +66,25 @@ func addLyricsCredits(observation *AudioObservation) {
 			}
 		}
 	}
+}
+
+var lyricsGroupMember = regexp.MustCompile(`^([^:：]+)[:：]([^:：]+)$`)
+
+func lyricsCreditName(name string) string {
+	if parts := lyricsGroupMember.FindStringSubmatch(name); parts != nil && strings.TrimSpace(parts[1]) != "" && strings.TrimSpace(parts[2]) != "" {
+		name = strings.TrimSpace(parts[2])
+	}
+	if person, _, found := strings.Cut(name, "@"); found && strings.TrimSpace(person) != "" {
+		name = strings.TrimSpace(person)
+	}
+	switch strings.ToLower(name) {
+	case "无", "暂无", "n/a", "none":
+		return ""
+	}
+	if metadata.FieldAuthenticity("artist", name, "lyrics", false, false) == metadata.Placeholder {
+		return ""
+	}
+	return name
 }
 
 func lyricsLabelRoles(label string) []metadata.RoleAssignment {
