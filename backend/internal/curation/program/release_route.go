@@ -66,9 +66,12 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		*cursor = *previous
 		cursor.resume = previous.Step
 	}
-	fixed := (u.releaseState.Status == "matched" || cursor.resume == "existing_link") && (e.ExternalID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != "")
-	modelRecheck := review.Method == "model" && (matchedRecheckVersions["model"] != 0 && u.releaseState.RequeryMatchVersion == matchedRecheckVersions["model"] || cursor.resume == "model_recheck" || cursor.resume == "edition_model_review" || u.releaseState.Status == "matched" && u.releaseState.MatchRuleVersion < matchedRecheckVersions["model"])
 	state := u.releaseState
+	fixed := (state.Status == "matched" || cursor.resume == "existing_link") && (e.ExternalID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != "")
+	modelVersion := matchedRecheckVersions["model"]
+	modelUpgrade := state.Status == "matched" && (modelVersion != 0 && state.RequeryMatchVersion == modelVersion || state.MatchRuleVersion < modelVersion)
+	retryModel := cursor.resume == "model_recheck" || cursor.resume == "edition_model_review"
+	modelRecheck := review.Method == "model" && hasRecheckableLink(e) && (modelUpgrade || retryModel)
 	due := state.Status == "matched" && state.NextAttemptAt != nil && !w.opts.Now().Before(*state.NextAttemptAt)
 	upgrade := state.RequeryMatchVersion != 0 || state.Status == "matched" && state.MatchRuleVersion < MatchRuleVersion
 	retryEdition := cursor.resume == "edition_review" || cursor.resume == "edition_model_review"

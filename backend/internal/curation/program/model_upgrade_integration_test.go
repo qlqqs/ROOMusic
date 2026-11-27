@@ -1,6 +1,7 @@
 package program
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -169,4 +170,109 @@ func TestPostgreSQLProgramUpgrade109RechecksModelMatches(t *testing.T) {
 		t.Fatalf("第二轮应按原声带名建立正确对应：%+v / %+v", got, s)
 	}
 	count(1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2 AND method='search'`, programID, programExternal)
+}
+
+func TestPostgreSQLProgramUpgrade109ReidentifiesUnlinkedModelResults(t *testing.T) {
+	for _, status := range []string{"conflict", "unmatched"} {
+		t.Run(status, func(t *testing.T) {
+			ctx := t.Context()
+			f := newShelvedPendingFixture(t, "release_match")
+			requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
+			f.finder.completePage = true
+			entries, err := f.writer.LoadCurationEvidence(ctx, []string{f.releaseID})
+			requirePendingRefreshOK(t, err)
+			const oldVersion, generation = 108, 7
+			state := curation.WorkState{Subject: "release", TargetID: f.releaseID, Status: status,
+				RuleVersion: oldVersion, MatchRuleVersion: oldVersion, Generation: generation,
+				Result: jsonValue(releaseReviewState{Method: "model"})}
+			releaseInputs(entries[f.releaseID]).record(&state)
+			requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
+			oldCheckedAt := f.worker.opts.Now().Add(-time.Hour)
+			requirePendingRefreshOK(t, curation.SaveReleaseMatchResult(ctx, f.db, f.releaseID, curation.ReleaseMatchResult{
+				Source: "musicbrainz", Status: status, CheckedAt: &oldCheckedAt,
+			}))
+
+			requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+			item := requireQueueItem(t, f.worker, "release")
+			requirePendingRefreshOK(t, f.worker.processQueueItem(ctx, item))
+			requirePendingRefreshOK(t, f.worker.acknowledgeQueueItem(ctx, item))
+			requirePendingRefreshOK(t, f.worker.refreshItem(ctx, item))
+			upgraded := testQueueWorkState(t, f.worker, "release", f.releaseID)
+			if upgraded.Status != status || upgraded.MatchRuleVersion != 109 || upgraded.RequeryMatchVersion != 109 || matchMethod(upgraded) != "model" {
+				t.Fatalf("应保留旧结论并登记 109 重查，得到 %+v", upgraded)
+			}
+
+			item = requireQueueItem(t, f.worker, "release")
+			err = f.worker.processQueueItem(ctx, item)
+			if errors.Is(err, errReleaseChanged) {
+				requirePendingRefreshOK(t, f.worker.refreshItem(ctx, item))
+				next := requireQueueItem(t, f.worker, "release")
+				t.Fatalf("无对应的发行应完成普通查询，处理返回 %v，刷新后又领取同一张发行：%t", err, next.TargetID == item.TargetID)
+			}
+			requirePendingRefreshOK(t, err)
+			requirePendingRefreshOK(t, f.worker.acknowledgeQueueItem(ctx, item))
+			requirePendingRefreshOK(t, f.worker.refreshItem(ctx, item))
+
+			got := testQueueWorkState(t, f.worker, "release", f.releaseID)
+			if got.Status != "unmatched" || got.MatchRuleVersion != 109 || got.RequeryMatchVersion != 0 ||
+				got.Generation != generation+1 || matchMethod(got) != "search" {
+				t.Fatalf("普通查询无候选时应记录 109 的未匹配结论，得到 %+v", got)
+			}
+			if f.finder.searches == 0 || len(f.finder.releaseReads) != 0 || len(f.finder.recordingReads) != 0 {
+				t.Fatalf("应按名称查询且无需按外部编号复核，搜索 %d 次、读取发行 %v、读取录音 %v",
+					f.finder.searches, f.finder.releaseReads, f.finder.recordingReads)
+			}
+			var needsWork bool
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT needs_work FROM curation_work_states
+				WHERE subject='release' AND target_id=$1`, f.releaseID).Scan(&needsWork))
+			if needsWork {
+				t.Fatal("109 重查结论应确认发行队列项")
+			}
+			results, err := f.writer.ReleaseMatchResults(ctx, f.releaseID)
+			requirePendingRefreshOK(t, err)
+			if len(results) != 1 || results[0].Status != "unmatched" || results[0].CheckedAt == nil ||
+				!results[0].CheckedAt.After(oldCheckedAt) {
+				t.Fatalf("应写入本次普通查询的来源结论，得到 %+v", results)
+			}
+		})
+	}
+}
+
+func TestPostgreSQLProgramUpgrade109ResumesModelRecheck(t *testing.T) {
+	ctx := t.Context()
+	f := newShelvedPendingFixture(t, "release_match")
+	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
+	f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
+	f.exec(t, `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
+		VALUES(gen_random_uuid(),'musicbrainz','release',$1,$2,'model','certain')`, f.releaseID, f.remote.ID)
+	entries, err := f.writer.LoadCurationEvidence(ctx, []string{f.releaseID})
+	requirePendingRefreshOK(t, err)
+	e := entries[f.releaseID]
+	remote := f.remote
+	remote.Complete = true
+	for i, track := range e.SortedTracks() {
+		remote.Media[0].Tracks[i].Title = track.Title
+	}
+	f.finder.releases[remote.ID] = remote
+	now := f.worker.opts.Now()
+	const generation = 7
+	state := curation.WorkState{Subject: "release", TargetID: f.releaseID, Status: "try_later",
+		RuleVersion: 109, MatchRuleVersion: 109, Generation: generation, NextAttemptAt: &now, RetryCount: 1,
+		Result: jsonValue(releaseReviewState{Method: "model", Retry: &matchRetry{
+			Files: e.FileDigest, Step: "model_recheck", Kind: "album", Source: "musicbrainz", Reason: "invalid_response",
+		}})}
+	releaseInputs(e).record(&state)
+	requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
+	requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+	item := requireQueueItem(t, f.worker, "release")
+	if err := f.worker.processQueueItem(ctx, item); !errors.Is(err, errReleaseChanged) {
+		t.Fatalf("恢复模型复核应直接提交复核结论，得到 %v", err)
+	}
+	got := testQueueWorkState(t, f.worker, "release", f.releaseID)
+	if got.Status != "matched" || got.Generation != generation || matchMethod(got) != "model" || got.RetrySource != "" {
+		t.Fatalf("恢复复核应保留原匹配代次并清除游标，得到 %+v", got)
+	}
+	if !slices.Equal(f.finder.releaseReads, []string{remote.ID}) || f.finder.searches != 0 {
+		t.Fatalf("恢复复核应只读取原发行编号，读取 %v，搜索 %d 次", f.finder.releaseReads, f.finder.searches)
+	}
 }
