@@ -227,6 +227,9 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 	if err != nil {
 		return LinkApplied{}, err
 	}
+	if request.ConfirmedBy != "" {
+		spec.Origin.ConfirmedBy = request.ConfirmedBy
+	}
 	applied := LinkApplied{Written: []LinkIntent{}, Skipped: map[string]string{}}
 	execute := func(ctx context.Context, tx *sql.Tx, operationID string) (operations.Outcome, error) {
 		release, err := governance.LockAutoRelease(ctx, tx, id)

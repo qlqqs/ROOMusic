@@ -45,7 +45,11 @@ func (c curationMusicBrainz) ReleaseGroupDetails(ctx context.Context, id string)
 	}
 	out := curation.ReleaseGroupDetails{ID: id, Title: group.Title, Complete: true}
 	for _, edition := range group.Releases {
-		out.Editions = append(out.Editions, sources.Release{ID: edition.ID, Title: edition.Title})
+		row := sources.Release{ID: edition.ID, Title: edition.Title, Group: sources.Group{ID: id, Title: group.Title}}
+		for _, m := range edition.Media {
+			row.Media = append(row.Media, sources.Medium{Position: m.Position, TrackCount: m.TrackCount, Format: m.Format})
+		}
+		out.Editions = append(out.Editions, row)
 	}
 	return out, nil
 }

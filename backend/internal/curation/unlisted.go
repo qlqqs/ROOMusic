@@ -10,15 +10,16 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-const recheckEligibleSQL = `s.subject='release' AND s.status<>'matched' AND EXISTS(SELECT FROM visible JOIN curation_eligible_releases USING(id) WHERE id=s.target_id)
- AND (s.status IN ('unmatched','conflict') OR EXISTS(SELECT FROM curation_pending_items p
- WHERE p.target_id=s.target_id AND p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingTargetVisibleSQL + `))`
+const recheckEligibleSQL = `s.subject='release' AND EXISTS(SELECT FROM visible JOIN curation_eligible_releases USING(id) WHERE id=s.target_id)
+ AND (EXISTS(SELECT FROM curation_edition_matches m WHERE m.release_id=s.target_id AND (m.level='release_group' OR m.version_uncertain))
+ OR s.status<>'matched' AND (s.status IN ('unmatched','conflict') OR EXISTS(SELECT FROM curation_pending_items p
+ WHERE p.target_id=s.target_id AND p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingTargetVisibleSQL + `)))`
 
 const queueRecheckSQL = `UPDATE curation_work_states s SET needs_work=true,
  manual_requested_at=COALESCE(s.manual_requested_at,clock_timestamp()),next_attempt_at=LEAST(COALESCE(s.next_attempt_at,now()),now()),updated_at=now()
  WHERE ` + recheckEligibleSQL
 
-// RecheckUnlisted 把可见的未匹配、冲突或搁置发行交给程序重查。
+// RecheckUnlisted 安排可见发行重查，包含未匹配、冲突、搁置以及可以精确换版的对应。
 func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 	if !uuid.Valid(releaseID) {
 		return operations.Invalid("invalid_input", "发行编号无效")
@@ -35,7 +36,7 @@ func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 		return operations.NotFound("not_found", "发行不存在")
 	}
 	if !queued {
-		return operations.Conflict("not_unlisted", "只有未匹配、有冲突或已搁置的发行能重新查询")
+		return operations.Conflict("not_unlisted", "当前发行没有可重新查询的匹配")
 	}
 	return nil
 }

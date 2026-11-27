@@ -30,6 +30,7 @@ type MatchVerification struct {
 	MatchedTrackTitles    int                  `json:"matched_track_titles"`
 	ComparableTrackTitles int                  `json:"comparable_track_titles"`
 	Differences           []DurationDifference `json:"differences,omitempty"`
+	AcceptedDifferences   []string             `json:"accepted_differences,omitempty"`
 	Conflicts             []string             `json:"conflicts,omitempty"`
 }
 
@@ -41,46 +42,70 @@ func verifyModelRecording(e catalog.CurationEvidence, r sources.Recording) *Matc
 }
 
 func verifyRecording(e catalog.CurationEvidence, r sources.Recording) *MatchVerification {
+	return recordingComparison(e, r, "model")
+}
+
+func recordingComparison(e catalog.CurationEvidence, r sources.Recording, method string) *MatchVerification {
 	t := e.Tracks[0]
-	v := &MatchVerification{Method: "independent_review", LocalTracks: 1, ExternalTracks: 1, TitleMatch: !t.TitlePlaceholder && sameText(t.Title, r.Title), ArtistMatch: !t.ArtistPlaceholder && sameArtist(t.Artist, credits(r.Artists))}
-	known, within := compareLength(t.DurationSeconds, r.LengthMS)
-	if known {
-		v.Comparable = 1
-	}
-	if within {
-		v.Within = 1
-	} else if known {
-		v.Differences = []DurationDifference{{t.Disc, t.Position, int64(t.DurationSeconds)*1000 - *r.LengthMS}}
-	}
-	agree, bad := compareISRCs(trackISRCs(t), r.ISRCs)
-	if bad {
+	artist := credits(r.Artists)
+	v := &MatchVerification{Method: "independent_review", LocalTracks: 1, ExternalTracks: 1, TitleMatch: !t.TitlePlaceholder && sameText(t.Title, r.Title), ArtistMatch: !t.ArtistPlaceholder && matchesSearchArtist(t.Artist, artist) || creditID(r.Artists, e.ArtistMBID)}
+	v.Conflicts = linkConflicts(e, "track", t.ID, t.ExternalID, r.ID)
+	if _, bad := compareISRCs(trackISRCs(t), r.ISRCs); bad {
 		v.Conflicts = append(v.Conflicts, "isrc_mismatch")
 	}
-	ids := t.Identifiers["mb_recording"]
-	if len(ids) > 0 && !slices.Contains(ids, r.ID) {
-		v.Conflicts = append(v.Conflicts, "recording_tag_mismatch")
+	for _, id := range t.Identifiers["mb_recording"] {
+		if id != r.ID {
+			v.Conflicts = append(v.Conflicts, "recording_tag_mismatch")
+			break
+		}
 	}
-	v.Direct = within && v.TitleMatch && v.ArtistMatch && len(v.Conflicts) == 0
+	known, within := compareLength(t.DurationSeconds, r.LengthMS)
+	if !known {
+		v.Conflicts = append(v.Conflicts, "duration_missing")
+	} else {
+		v.Comparable = 1
+		if within && withinHardLength(t.DurationSeconds, *r.LengthMS) {
+			v.Within = 1
+		} else {
+			v.Differences = []DurationDifference{{t.Disc, t.Position, int64(t.DurationSeconds)*1000 - *r.LengthMS}}
+			v.Conflicts = append(v.Conflicts, "duration_mismatch")
+		}
+	}
+	requireNames := method == "search" || method == "model"
+	if !v.TitleMatch && (requireNames || !t.TitlePlaceholder && t.Title != "" && r.Title != "") {
+		if v.ArtistMatch && !t.TitlePlaceholder && (relaxedName(t.Title, r.Title) || crossScript(t.Title, r.Title)) {
+			v.AcceptedDifferences = append(v.AcceptedDifferences, "title_mismatch")
+		} else {
+			v.Conflicts = append(v.Conflicts, "title_mismatch")
+		}
+	}
+	if !v.ArtistMatch && (requireNames || !t.ArtistPlaceholder && t.Artist != "" && artist != "") {
+		if v.TitleMatch && !t.ArtistPlaceholder && (relaxedName(t.Artist, artist) || crossScript(t.Artist, artist)) {
+			v.AcceptedDifferences = append(v.AcceptedDifferences, "artist_mismatch")
+		} else {
+			v.Conflicts = append(v.Conflicts, "artist_mismatch")
+		}
+	}
+	v.Contradicted = len(v.Conflicts) > 0
+	v.Direct = !v.Contradicted
 	if v.Direct {
 		v.Method = "recording_duration_text"
+	} else {
+		v.AcceptedDifferences = nil
 	}
-	v.Contradicted = len(v.Conflicts) > 0 || !agree && ((known && !within) || (t.Authenticity["title"] == metadata.Real && t.Authenticity["artist"] == metadata.Real && !v.TitleMatch && !v.ArtistMatch))
 	return v
 }
 
 func verifyAlbum(e catalog.CurationEvidence, r sources.Release, c comparison) *MatchVerification {
-	v := &MatchVerification{Method: "independent_review", LocalTracks: len(e.Tracks), ExternalTracks: len(c.pairs), Comparable: c.comparable, Within: c.within, TitleMatch: c.titleMatch, ArtistMatch: c.artistMatch, MatchedTrackTitles: c.tagText.Matches, ComparableTrackTitles: c.tagText.Comparable, Differences: c.differences, Conflicts: slices.Clone(c.conflicts)}
-	if e.Authenticity["title"] == metadata.Real && e.SelectedArtistAuth() == metadata.Real && !c.titleMatch && !c.artistMatch && c.tagText.Comparable > 0 && c.tagText.Matches == 0 {
-		v.Conflicts = append(v.Conflicts, "tag_text_mismatch")
-	}
-	independentID := c.isrcAgree > 0 || slices.ContainsFunc(e.Barcodes, func(b string) bool { return barcodeKey(b) != "" && barcodeKey(b) == barcodeKey(r.Barcode) })
-	for _, code := range v.Conflicts {
-		if (code == "duration_mismatch" || code == "tag_text_mismatch" || code == "inferred_positions") && independentID {
-			continue
+	if !c.classified {
+		if e.Authenticity["title"] == metadata.Real && e.SelectedArtistAuth() == metadata.Real && !c.titleMatch && !c.artistMatch && c.tagText.Comparable > 0 && c.tagText.Matches == 0 {
+			c.conflict("tag_text_mismatch")
 		}
-		v.Contradicted = true
+		c.classify(e, r, "model")
 	}
-	v.Direct = len(v.Conflicts) == 0 && c.countEqual && len(e.Tracks) > 4 && c.comparable > 0 && c.comparable == c.within
+	v := &MatchVerification{Method: "independent_review", LocalTracks: len(e.Tracks), ExternalTracks: len(c.pairs), Comparable: c.comparable, Within: c.within, TitleMatch: c.titleMatch, ArtistMatch: c.artistMatch, MatchedTrackTitles: c.tagText.Matches, ComparableTrackTitles: c.tagText.Comparable, Differences: c.differences, Conflicts: slices.Clone(c.conflicts), AcceptedDifferences: c.accepted}
+	v.Contradicted = len(v.Conflicts) > 0
+	v.Direct = c.passes("model")
 	if v.Direct {
 		v.Method = "album_structure"
 	}

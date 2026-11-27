@@ -192,6 +192,9 @@ const recheckSuppressedMatchSQL = `match_markers AS (
 )`
 
 func insertSuppression(ctx context.Context, tx *sql.Tx, targetType, targetID, subject, hash string, value any, revertID, actorID string) error {
+	if ctx.Value(ruleWithdrawal{}) == true {
+		return nil
+	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err

@@ -1,0 +1,22 @@
+{
+  "body": {
+    "recheckable": true,
+    "results": [
+      {
+        "accepted_differences": [
+          "catalog_mismatch"
+        ],
+        "candidates": [],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "found_via_hint": true,
+        "reason": "",
+        "selection": null,
+        "snapshot_id": null,
+        "source": "musicbrainz",
+        "status": "matched"
+      }
+    ]
+  },
+  "status": 200
+}

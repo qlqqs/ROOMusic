@@ -1,6 +1,7 @@
 package program
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -9,12 +10,12 @@ import (
 
 func Test模型整理的标题必须通过曲数和时长核对(t *testing.T) {
 	for _, tc := range []struct {
-		name, conflict  string
-		tracks, seconds int
+		name, conflict, accepted string
+		tracks, seconds          int
 	}{
-		{"完全吻合", "", 5, 100},
-		{"同曲数但时长不同", "duration_mismatch", 5, 110},
-		{"同时长但曲数不同", "track_count", 4, 100},
+		{"完全吻合", "", "", 5, 100},
+		{"同曲数但时长不同", "", "duration_soft", 5, 110},
+		{"同时长但曲数不同", "track_count", "", 4, 100},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, remote := b3Album(5)
@@ -32,6 +33,13 @@ func Test模型整理的标题必须通过曲数和时长核对(t *testing.T) {
 			if tc.conflict == "" {
 				if result.Status != "matched" || result.Rule != "structure" || result.Release == nil || result.Release.ID != remote.ID {
 					t.Fatalf("应由版本结构定案：%+v", result)
+				}
+				var accepted []string
+				if tc.accepted != "" {
+					accepted = []string{tc.accepted}
+				}
+				if !slices.Equal(result.AcceptedDifferences, accepted) {
+					t.Fatalf("接受的差异 %v，期望 %v", result.AcceptedDifferences, accepted)
 				}
 				return
 			}

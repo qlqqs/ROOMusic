@@ -2,6 +2,7 @@
   "body": {
     "items": [
       {
+        "accepted_differences": [],
         "candidates": [
           {
             "artist": "合成单曲艺人",
@@ -96,6 +97,7 @@
         "conflicts": [
           "ambiguous"
         ],
+        "found_via_hint": false,
         "reason": "",
         "release_id": "00000000-0000-4000-8000-000000000003",
         "selection": null,

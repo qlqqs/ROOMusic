@@ -42,7 +42,9 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		return MatchResult{}, sources.ErrUnavailable
 	}
 	var c comparison
+	c.compareRelease(e, "model", *selected)
 	c.compareTracks(e, "model", *selected)
+	c.accepted = match.AcceptedDifferences
 	passed := []verifiedEdition{{selected, c}}
 	seen := map[string]bool{selected.ID: true}
 	check := func(id string, r *sources.Release) error {
@@ -60,7 +62,7 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 			}
 			r = &detail
 		}
-		if r.Group.ID != selected.Group.ID || len(e.DiscPositions()) != len(r.Media) {
+		if r.Group.ID != selected.Group.ID {
 			return nil
 		}
 		var c comparison
@@ -69,7 +71,8 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		if match.Method == "search" {
 			// 管家点名的版本与同组版本须通过相同的程序核对，短专辑也按标题、艺人和时长比较。
 			other := decideAlbum(e, match.Method, []sources.Release{*r}, MatchSnapshot{})
-			if other.Level == "release" && !other.Candidates[0].Verification.Contradicted && !slices.Contains(c.conflicts, "position_conflict") && !slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
+			if other.Status == "matched" && !other.Candidates[0].Verification.Contradicted && !slices.Contains(c.conflicts, "position_conflict") && !slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
+				c.accepted = other.AcceptedDifferences
 				passed = append(passed, verifiedEdition{r, c})
 			}
 			return nil
@@ -78,7 +81,8 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		if err != nil {
 			return err
 		}
-		if c.countEqual && !proof.Contradicted && c.within == c.comparable &&
+		c.accepted = proof.AcceptedDifferences
+		if c.countEqual && !proof.Contradicted &&
 			(!match.Verification.Direct || proof.Direct) && !slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
 			passed = append(passed, verifiedEdition{r, c})
 		}
@@ -97,7 +101,8 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 			return MatchResult{}, err
 		}
 	}
-	if len(passed) > 1 {
+	hasVersion := localVersionMatches(e, *selected)
+	if len(passed) > 1 && !hasVersion {
 		return matchedEditions(match, passed), nil
 	}
 	ids, complete, err := m.sources.ReleaseGroupEditions(ctx, "musicbrainz", selected.Group.ID)
@@ -110,6 +115,11 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		}
 	}
 	if len(passed) > 1 {
+		if hasVersion && complete && slices.Contains(ids, selected.ID) && !slices.ContainsFunc(passed[1:], func(v verifiedEdition) bool {
+			return v.comparison.exactEdition || localVersionMatches(e, *v.release)
+		}) {
+			return match, nil
+		}
 		return matchedEditions(match, passed), nil
 	}
 	if !complete || !slices.Contains(ids, selected.ID) {
@@ -156,6 +166,7 @@ func (m *ModelMatcher) checkModelPartialEditions(ctx context.Context, e catalog.
 		return MatchResult{}, partialGroupConflict(rows)
 	}
 	match.Credits = checked.Credits
+	match.MultipleEditions = checked.MultipleEditions
 	return match, nil
 }
 

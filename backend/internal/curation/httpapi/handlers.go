@@ -43,6 +43,33 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	// 整理艺人复用原有候选决策地址，只接收手动批次的身份候选。
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/accept", h.admin(h.decideArtistCandidate))
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/decline", h.admin(h.decideArtistCandidate))
+	mux.HandleFunc("GET "+base+"/relaxed-matches/counts", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
+		counts, err := h.writer.RelaxedMatchCounts(r.Context())
+		h.respond(w, r, counts, err)
+	}))
+	mux.HandleFunc("GET "+base+"/relaxed-matches", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
+		page, size, ok := pagination(w, r)
+		if !ok {
+			return
+		}
+		scope := r.URL.Query().Get("scope")
+		if scope == "" {
+			scope = "all"
+		}
+		rows, err := h.writer.RelaxedMatches(r.Context(), scope, page, size)
+		h.respond(w, r, rows, err)
+	}))
+	mux.HandleFunc("POST "+base+"/relaxed-matches/revert", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		var body struct {
+			Scope  string `json:"scope"`
+			Cursor string `json:"cursor"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		result, err := h.reverter.RevertRelaxedMatches(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Scope, body.Cursor, r.Header.Get("X-Request-ID"))
+		h.respond(w, r, result, err)
+	}))
 	mux.HandleFunc("GET "+base+"/conflicts", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		page, size, err := httpserver.ParsePagination(r, 20, 100)
 		if err != nil {

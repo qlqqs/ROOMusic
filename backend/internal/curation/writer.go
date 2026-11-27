@@ -17,10 +17,11 @@ import (
 )
 
 type Source struct {
-	WriterLevel catalog.AutoWriterLevel `json:"-"`
-	Kind        string
-	Provider    string
-	Basis       string
+	MatchOperationID string                  `json:"-"`
+	WriterLevel      catalog.AutoWriterLevel `json:"-"`
+	Kind             string
+	Provider         string
+	Basis            string
 }
 
 type Request struct {
@@ -132,7 +133,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		fingerprint["scan_basis"] = inputs
 	}
 	spec := operations.Spec{
-		ActorID: actor, Key: key, Type: kind, BatchID: request.BatchID, RequestID: request.RequestID,
+		MatchOperationID: source.MatchOperationID, ActorID: actor, Key: key, Type: kind, BatchID: request.BatchID, RequestID: request.RequestID,
 		Origin:      &operations.Origin{ConversationID: request.ConversationID, Source: "curation", ProviderKind: source.Kind, Provider: source.Provider, Basis: source.Basis},
 		Fingerprint: operations.Fingerprint(fingerprint),
 	}

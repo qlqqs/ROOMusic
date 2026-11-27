@@ -99,10 +99,14 @@ func TestAlbumRegionalBarcodeRequiresMatchingTracks(t *testing.T) {
 
 			got := DecideAlbum(e, "search", []sources.Release{r})
 			if name == "仅条码不同" {
-				wantMatch(t, got, "matched")
-				if got.Level != "release" || got.Release == nil || got.Release.ID != r.ID || len(got.Pairs) != len(e.Tracks) {
+				wantSoftAlbumMatch(t, got, "release", r.ID, "barcode_mismatch")
+				if len(got.Pairs) != len(e.Tracks) {
 					t.Fatalf("应认到地区版并逐首对应，实际 %+v", got)
 				}
+				return
+			}
+			if name == "曲序不同" || name == "真实曲名不同" || name == "缺少本地曲目对应的 ISRC" {
+				wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, "barcode_mismatch")
 				return
 			}
 			if got.Status != "uncertain" || !slices.Contains(got.Conflicts, "barcode_mismatch") || got.Release != nil || len(got.Pairs) != 0 {
@@ -151,7 +155,7 @@ func TestAlbumNameSearchDurationTolerance(t *testing.T) {
 	}
 }
 
-func TestAlbumRegionalBarcodeDoesNotOverrideDifferentArtist(t *testing.T) {
+func TestAlbumRegionalBarcodeDifferentArtistAllowsGroupOnly(t *testing.T) {
 	e, r := pairedAlbum(5)
 	e.Authenticity = map[string]metadata.Authenticity{"title": metadata.Real, "artist": metadata.Real}
 	r.Barcode = "4006381333931"
@@ -177,9 +181,7 @@ func TestAlbumRegionalBarcodeDoesNotOverrideDifferentArtist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "uncertain" || got.Release != nil || len(got.Pairs) != 0 {
-		t.Fatalf("同名且曲表相同但艺人与条码均不同时，应保留冲突，实际状态 %s、级别 %s、冲突 %v", got.Status, got.Level, got.Conflicts)
-	}
+	wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, "barcode_mismatch")
 }
 
 func TestAlbumNameSearchVariants(t *testing.T) {

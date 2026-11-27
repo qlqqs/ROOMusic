@@ -14,8 +14,8 @@ type stewardMatchTransaction struct {
 	afterCommit []func()
 }
 
-// StewardMatchWrite 将管家一次对应的治理操作和结论一起提交，各步仍有独立的撤销记录。
-func (w *Writer) StewardMatchWrite(ctx context.Context, origin operations.Origin, requestID string, apply func(*sql.Tx, *Writer) error) error {
+// MatchWrite 将一次对应的治理操作和结论一起提交，各步仍有独立的撤销记录。
+func (w *Writer) MatchWrite(ctx context.Context, origin operations.Origin, requestID string, apply func(*sql.Tx, *Writer) error) error {
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err

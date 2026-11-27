@@ -35,9 +35,19 @@ func Test发行组唯一的条件与结构判定(t *testing.T) {
 			e.Classical = true
 		}},
 		{"四首只走结构", "matched", "release", "structure", "", 4, 1, nil},
-		{"同曲数不同分碟", "uncertain", "", "", "track_count", 5, 0, func(_ *catalog.CurationEvidence, p *curation.ReleasePage, _ *b3MatchFinder) {
+		{"同曲数不同分碟须核实详情", "matched", "release", "structure", "", 5, 1, func(_ *catalog.CurationEvidence, p *curation.ReleasePage, f *b3MatchFinder) {
 			left, right := 2, 3
-			p.Counts[p.Items[0].ID] = curation.ReleaseCounts{Total: p.Counts[p.Items[0].ID].Total, Media: []*int{&left, &right}}
+			id := p.Items[0].ID
+			p.Counts[id] = curation.ReleaseCounts{Total: p.Counts[id].Total, Media: []*int{&left, &right}}
+			p.Items[0].Media = []sources.Medium{{Position: 1, TrackCount: left}, {Position: 2, TrackCount: right}}
+			detail := f.releases[id]
+			tracks := detail.Media[0].Tracks
+			detail.Media[0].Tracks = tracks[:left]
+			detail.Media = append(detail.Media, sources.Medium{Position: 2, Tracks: tracks[left:]})
+			for i := range detail.Media[1].Tracks {
+				detail.Media[1].Tracks[i].Position = i + 1
+			}
+			f.releases[id] = detail
 		}},
 		{"结构吻合但跨组", "uncertain", "", "", "different_release_groups", 5, 0, func(_ *catalog.CurationEvidence, p *curation.ReleasePage, f *b3MatchFinder) {
 			addAlbumCandidate(p, f, "另一组")
@@ -70,6 +80,9 @@ func Test发行组唯一的条件与结构判定(t *testing.T) {
 			if err != nil || got.Status != tc.status || got.Level != tc.level || got.Rule != tc.rule || len(f.releaseReads) != tc.reads ||
 				tc.conflict != "" && !slices.Contains(got.Conflicts, tc.conflict) {
 				t.Fatalf("判定 %+v，详情读取 %v，错误 %v", got, f.releaseReads, err)
+			}
+			if tc.name == "同曲数不同分碟须核实详情" {
+				wantSoftAlbumMatch(t, got, "release", r.ID, "flattened_discs")
 			}
 			if got.Level == "release_group" && (got.GroupID != r.Group.ID || got.Release != nil || len(got.Pairs) != 0) {
 				t.Fatalf("组级结论携带了版本或录音对应：%+v", got)

@@ -15,6 +15,7 @@ import (
 
 // 重查期间仍保留首次未收录的时间，来源退避后从同一模式接上。
 type releaseReviewState struct {
+	Method        string                `json:"method,omitempty"`
 	Judge         *curation.JudgeCursor `json:"judge,omitempty"`
 	Retry         *matchRetry           `json:"retry,omitempty"`
 	Manual        bool                  `json:"manual_recheck,omitempty"`
@@ -66,7 +67,13 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		cursor.resume = previous.Step
 	}
 	fixed := (u.releaseState.Status == "matched" || cursor.resume == "existing_link") && (e.ExternalID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != "")
-	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed {
+	modelRecheck := review.Method == "model" && (matchedRecheckVersions["model"] != 0 && u.releaseState.RequeryMatchVersion == matchedRecheckVersions["model"] || cursor.resume == "model_recheck" || cursor.resume == "edition_model_review" || u.releaseState.Status == "matched" && u.releaseState.MatchRuleVersion < matchedRecheckVersions["model"])
+	state := u.releaseState
+	due := state.Status == "matched" && state.NextAttemptAt != nil && !w.opts.Now().Before(*state.NextAttemptAt)
+	upgrade := state.RequeryMatchVersion != 0 || state.Status == "matched" && state.MatchRuleVersion < MatchRuleVersion
+	retryEdition := cursor.resume == "edition_review" || cursor.resume == "edition_model_review"
+	editionReview := (e.ExternalID != "" || e.ReleaseGroupMatchID != "") && (state.ManualRequestedAt != nil || due || upgrade || retryEdition)
+	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed && !modelRecheck && !editionReview {
 		m := newMatch("album", "")
 		if e.CandidateKind == "loose_unknown" {
 			m.Mode = "single"
@@ -88,6 +95,24 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		return MatchResult{}, operations.Conflict("source_disabled", "识别来源未启用")
 	}
 	a, _ := w.sources.ArtistFinder("musicbrainz")
+	if editionReview {
+		if modelRecheck {
+			cursor.enter("edition_model_review")
+		} else {
+			cursor.enter("edition_review")
+		}
+		handled, err := w.reviewExactEdition(ctx, u, e, r, modelRecheck)
+		if err != nil {
+			return MatchResult{}, err
+		}
+		if handled {
+			return MatchResult{}, errReleaseChanged
+		}
+	}
+	if modelRecheck {
+		cursor.enter("model_recheck")
+		return w.recheckModelLink(ctx, u, e, r, f)
+	}
 	if fixed {
 		cursor.enter("existing_link")
 		if e.ExternalID != "" {
@@ -147,7 +172,7 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	case "uncertain":
 		out.status = "conflict"
 		if m.Method == "search" {
-			if differentNamedGroups(curation.LocalSearchEvidence(e), out.match.Candidates) {
+			if slices.Contains(out.match.Conflicts, "different_release_groups") || differentNamedGroups(curation.LocalSearchEvidence(e), out.match.Candidates) {
 				out.match.Conflicts = []string{"different_release_groups"}
 			} else {
 				out.status = "unmatched"

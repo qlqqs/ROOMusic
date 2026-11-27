@@ -50,12 +50,6 @@ func TestJudgeShortAlbumNameHint(t *testing.T) {
 			if err != nil || len(finder.calls) != 1 {
 				t.Fatalf("线索查证错误=%v，查询=%v", err, finder.calls)
 			}
-			if scenario == "全轨吻合" {
-				if got.Status != "matched" || got.Rule != "model_title_tracks" || got.Release == nil || got.Release.ID != release.ID || len(got.Pairs) != 4 {
-					t.Fatalf("唯一候选应按四轨独立证据认出版：%+v", got)
-				}
-				return
-			}
 			if got.Status == "matched" || got.Release != nil || len(got.Pairs) != 0 {
 				t.Fatalf("同艺人、同曲数不足以通过此反例：%+v", got)
 			}
@@ -138,7 +132,7 @@ func TestJudgeHintsKeepAmbiguousCandidates(t *testing.T) {
 					t.Fatalf("同组应按原文版本线索区分：%+v", got)
 				}
 			} else {
-				wantMatch(t, got, "uncertain", "ambiguous_editions")
+				wantMatch(t, got, "uncertain", "different_release_groups")
 				if len(got.Candidates) != 2 || got.Candidates[0].ExternalID != first.ID || got.Candidates[1].ExternalID != second.ID {
 					t.Fatalf("应保留两个通过核对的候选：%+v", got.Candidates)
 				}
@@ -210,7 +204,7 @@ func TestJudgeLooseTrackUsesRecordingAndDuration(t *testing.T) {
 	}
 }
 
-func TestJudgeSameGroupEditionsContrastWithProgram(t *testing.T) {
+func TestJudgeSameGroupEditionsMatchGroupLikeProgram(t *testing.T) {
 	e, first := b3Album(4)
 	first.Complete = true
 	first.Media[0].TrackCount = len(e.Tracks)
@@ -235,18 +229,62 @@ func TestJudgeSameGroupEditionsContrastWithProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantMatch(t, judged, "uncertain", "ambiguous_editions")
-	if judged.Release != nil || judged.GroupID != "" || len(judged.Pairs) != 0 || judged.Route != "" {
-		t.Fatalf("B2 同组歧义留给人选：%+v", judged)
+	wantSoftAlbumMatch(t, judged, "release_group", first.Group.ID)
+	if !judged.FoundViaHint || judged.Route != "" {
+		t.Fatalf("应记录按线索认组：%+v", judged)
 	}
 	var ids []string
 	for _, candidate := range judged.Candidates {
 		if candidate.Release == nil || candidate.Release.Group.ID != first.Group.ID || candidate.Verification == nil {
-			t.Fatalf("人选候选应含同组版本和核对证据：%+v", candidate)
+			t.Fatalf("查证候选应含同组版本和核对证据：%+v", candidate)
 		}
 		ids = append(ids, candidate.ExternalID)
 	}
 	if !slices.Equal(ids, []string{first.ID, second.ID}) {
 		t.Fatalf("B2 应列出两个已核实的版，实际 %v", ids)
+	}
+}
+
+func TestJudgeReleaseUUIDChecksLocalAlbum(t *testing.T) {
+	e, single := b3Album(1)
+	e.Title, e.Artist = "Midnight Signals Soundtrack", "Paper Harbor"
+	single.ID, single.Title = "30000000-0000-4000-8000-000000000001", "Lantern in the Rain"
+	single.Artists[0].Name, single.Group.PrimaryType = e.Artist, "Single"
+	single.Media[0].Tracks[0].Title, e.Tracks[0].Title = single.Title, single.Title
+	single.Complete = true
+	for _, tc := range []struct {
+		name, id, localTitle string
+		wantRead, matched    bool
+	}{
+		{"同名录音的单曲仍须核对专辑名", single.ID, e.Title, true, false},
+		{"同一发行按编号找到后通过名字核对", single.ID, single.Title, true, true},
+		{"不合法的编号不出站", "invalid-release-id", single.Title, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local := e
+			local.Title = tc.localTitle
+			finder := &b3MatchFinder{releases: map[string]sources.Release{single.ID: single}}
+			var hint curation.JudgeGroup
+			hint.Identifier.Kind, hint.Identifier.Value = "release", tc.id
+			got, err := (&Worker{}).lookupHint(t.Context(), local, "album", hint, MatchSnapshot{}, nil, finder, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reads []string
+			if tc.wantRead {
+				reads = []string{single.ID}
+			}
+			if !slices.Equal(finder.releaseReads, reads) || finder.searches != 0 {
+				t.Fatalf("发行详情读取 %v，名字查询 %d 次，期望详情 %v", finder.releaseReads, finder.searches, reads)
+			}
+			if tc.matched {
+				wantSoftAlbumMatch(t, got, "release", single.ID)
+				if !got.FoundViaHint {
+					t.Fatalf("按编号找到的发行须记录线索来源：%+v", got)
+				}
+			} else if got.Status == "matched" || got.Release != nil || got.GroupID != "" || len(got.Pairs) != 0 {
+				t.Fatalf("创作来源或编号未通过核对，不应建立对应：%+v", got)
+			}
+		})
 	}
 }

@@ -168,7 +168,7 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		mode = "single"
 	}
 	selected.Release = nil
-	match, err := checkHintCandidate(ctx, e, mode, &selected, selected.Method, curation.JudgeGroup{}, snapshot, f, rf, false, true)
+	match, err := checkHintCandidate(ctx, e, mode, &selected, selected.Method, curation.JudgeGroup{}, snapshot, f, rf, false)
 	if err != nil {
 		return MatchPlan{}, err
 	}

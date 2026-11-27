@@ -40,7 +40,7 @@ func wantMatch(t *testing.T, got MatchResult, status string, conflicts ...string
 }
 
 func TestAlbumContraryEvidence(t *testing.T) {
-	for _, code := range []string{"duration_mismatch", "barcode_mismatch", "catalog_mismatch", "title_artist_mismatch", "release_tag_mismatch", "group_tag_mismatch", "artist_tag_mismatch", "disc_tag_mismatch", "recording_tag_mismatch", "track_tag_mismatch", "isrc_mismatch", "media_count_mismatch", "media_format_mismatch", "pseudo_release", "suppressed", "existing_link"} {
+	for _, code := range []string{"duration_mismatch", "barcode_mismatch", "catalog_mismatch", "title_artist_mismatch", "release_tag_mismatch", "group_tag_mismatch", "artist_tag_mismatch", "disc_tag_mismatch", "recording_tag_mismatch", "track_tag_mismatch", "mixed_release_tags", "isrc_mismatch", "track_count", "media_count_mismatch", "media_format_mismatch", "pseudo_release", "suppressed", "existing_link"} {
 		t.Run(code, func(t *testing.T) {
 			e, r := pairedAlbum(1)
 			tag := func(kind string) { e.Tracks[0].Identifiers[kind] = []string{"different"} }
@@ -68,8 +68,12 @@ func TestAlbumContraryEvidence(t *testing.T) {
 				tag("mb_recording")
 			case "track_tag_mismatch":
 				tag("mb_track")
+			case "mixed_release_tags":
+				e.Tracks[0].Identifiers["mb_release"] = []string{r.ID, "different"}
 			case "isrc_mismatch":
 				tag("isrc")
+			case "track_count":
+				r.Media[0].TrackCount = 2
 			case "media_count_mismatch":
 				method = "tag_id"
 				e.Media = append(e.Media, 2)
@@ -87,7 +91,15 @@ func TestAlbumContraryEvidence(t *testing.T) {
 			if code == "suppressed" || code == "existing_link" {
 				status = "no_usable_candidates"
 			}
-			wantMatch(t, DecideAlbum(e, method, []sources.Release{r}), status, code)
+			got := DecideAlbum(e, method, []sources.Release{r})
+			switch code {
+			case "catalog_mismatch", "media_format_mismatch":
+				wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, code)
+			case "barcode_mismatch":
+				wantMatch(t, got, status, code, "duration_missing")
+			default:
+				wantMatch(t, got, status, code)
+			}
 		})
 	}
 }
@@ -111,20 +123,19 @@ func TestAlbumCorroboration(t *testing.T) {
 		e, r := pairedAlbum(2)
 		e.Tracks = e.Tracks[:1]
 		e.Tracks[0].DurationSeconds = 0
-		wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "uncertain")
+		wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "uncertain", "duration_missing")
 		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "uncertain", "track_count")
 	})
 	t.Run("durations_ok", func(t *testing.T) {
 		for _, tc := range []struct {
 			n, known int
-			status   string
-		}{{4, 2, "matched"}, {3, 1, "uncertain"}, {3, 2, "matched"}} {
+		}{{4, 2}, {3, 1}, {3, 2}} {
 			e, r := pairedAlbum(tc.n + 1)
 			e.Tracks = e.Tracks[:tc.n]
 			for i := tc.known; i < tc.n; i++ {
 				e.Tracks[i].DurationSeconds = 0
 			}
-			wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), tc.status)
+			wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "uncertain", "duration_missing")
 		}
 	})
 	t.Run("barcode_second", func(t *testing.T) {
@@ -134,7 +145,7 @@ func TestAlbumCorroboration(t *testing.T) {
 		e.Artist = "!"
 		r.Title = "!"
 		r.Artists[0].Name = "?"
-		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "uncertain")
+		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "uncertain", "artist_mismatch", "duration_missing", "title_mismatch")
 	})
 	t.Run("positions", func(t *testing.T) {
 		e, r := pairedAlbum(3)
@@ -150,7 +161,7 @@ func TestAlbumCorroboration(t *testing.T) {
 		e.Tracks[1].PositionInferred = true
 		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "matched")
 		e.Tracks[1].DurationSeconds = 0
-		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "uncertain", "inferred_positions")
+		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "uncertain", "duration_missing", "inferred_positions")
 		e.Tracks[1].Position = 1
 		wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "uncertain", "position_conflict")
 	})
@@ -191,7 +202,8 @@ func TestSingleRules(t *testing.T) {
 	}
 	wantMatch(t, decide("search"), "uncertain", "artist_mismatch")
 	r.Title = "其他"
-	wantMatch(t, decide("isrc"), "uncertain")
+	wantMatch(t, decide("isrc"), "uncertain", "title_mismatch")
+	r.Title = tr.Title
 	tr.CueISRC = "USABC2300002"
 	wantMatch(t, decide("tag_id"), "uncertain", "isrc_mismatch")
 	tr.CueISRC = ""
@@ -205,7 +217,7 @@ func TestSingleRules(t *testing.T) {
 	tr.DurationSeconds = 511
 	wantMatch(t, decide("tag_id"), "uncertain", "duration_mismatch")
 	r.LengthMS = nil
-	wantMatch(t, decide("tag_id"), "uncertain")
+	wantMatch(t, decide("tag_id"), "uncertain", "duration_missing")
 }
 
 func TestLookupBounds(t *testing.T) {
@@ -287,37 +299,41 @@ func TestFirstHitStopsLookup(t *testing.T) {
 
 func TestAlbumMethodRequirements(t *testing.T) {
 	for _, tc := range []struct {
-		name, method, status string
-		edit                 func(*catalog.CurationEvidence, *sources.Release)
+		name, method, status, conflict string
+		edit                           func(*catalog.CurationEvidence, *sources.Release)
 	}{
-		{"barcode_title_only", "barcode", "matched", func(e *catalog.CurationEvidence, r *sources.Release) {
+		{"barcode_title_only", "barcode", "uncertain", "duration_missing", func(e *catalog.CurationEvidence, r *sources.Release) {
 			e.Tracks[0].DurationSeconds = 0
 			e.ArtistPlaceholder = true
 		}},
-		{"barcode_artist_only", "barcode", "matched", func(e *catalog.CurationEvidence, r *sources.Release) {
+		{"barcode_artist_only", "barcode", "uncertain", "duration_missing", func(e *catalog.CurationEvidence, r *sources.Release) {
 			e.Tracks[0].DurationSeconds = 0
 			e.TitlePlaceholder = true
 		}},
-		{"catalog_label_only", "catalog_number", "matched", func(e *catalog.CurationEvidence, r *sources.Release) { e.Tracks[0].DurationSeconds = 0 }},
-		{"catalog_duration_only", "catalog_number", "matched", func(e *catalog.CurationEvidence, r *sources.Release) { e.Label = "" }},
-		{"catalog_neither", "catalog_number", "uncertain", func(e *catalog.CurationEvidence, r *sources.Release) {
+		{"catalog_label_only", "catalog_number", "uncertain", "duration_missing", func(e *catalog.CurationEvidence, r *sources.Release) { e.Tracks[0].DurationSeconds = 0 }},
+		{"catalog_duration_only", "catalog_number", "matched", "", func(e *catalog.CurationEvidence, r *sources.Release) { e.Label = "" }},
+		{"catalog_neither", "catalog_number", "uncertain", "duration_missing", func(e *catalog.CurationEvidence, r *sources.Release) {
 			e.Tracks[0].DurationSeconds = 0
 			e.Label = ""
 		}},
-		{"isrc_unconfirmed", "isrc", "uncertain", func(e *catalog.CurationEvidence, r *sources.Release) {
+		{"isrc_unconfirmed", "isrc", "uncertain", "", func(e *catalog.CurationEvidence, r *sources.Release) {
 			e.Tracks[0].CueISRC = "USABC2300001"
 			r.Media[0].Tracks[0].ISRCs = nil
 		}},
-		{"disc_without_title_or_artist", "disc_id", "uncertain", func(e *catalog.CurationEvidence, r *sources.Release) {
+		{"disc_without_title_or_artist", "disc_id", "uncertain", "", func(e *catalog.CurationEvidence, r *sources.Release) {
 			e.TitlePlaceholder = true
 			e.ArtistPlaceholder = true
 		}},
-		{"tag_count_only", "tag_id", "matched", func(e *catalog.CurationEvidence, r *sources.Release) { e.Tracks[0].DurationSeconds = 0 }},
+		{"tag_count_only", "tag_id", "uncertain", "duration_missing", func(e *catalog.CurationEvidence, r *sources.Release) { e.Tracks[0].DurationSeconds = 0 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, r := pairedAlbum(1)
 			tc.edit(&e, &r)
-			wantMatch(t, DecideAlbum(e, tc.method, []sources.Release{r}), tc.status)
+			var conflicts []string
+			if tc.conflict != "" {
+				conflicts = []string{tc.conflict}
+			}
+			wantMatch(t, DecideAlbum(e, tc.method, []sources.Release{r}), tc.status, conflicts...)
 		})
 	}
 }

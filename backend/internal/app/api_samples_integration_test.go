@@ -411,6 +411,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordReleaseMatchResultSamples(t, samples)
 	recordManualArtistWebSearchSamples(t, samples)
 	recordProgramMatchSamples(t, samples)
+	recordRelaxedMatchSamples(t, samples)
 	recordAlbumRetryProgressSample(t, samples)
 	recordModelQuotaProgressSample(t, samples)
 	samples.finish()
@@ -1421,7 +1422,7 @@ func (recorder *apiSampleRecorder) forbid(value string) {
 	recorder.forbidden = append(recorder.forbidden, value)
 }
 
-func (recorder *apiSampleRecorder) record(name string, response *httptest.ResponseRecorder, wantStatus int) {
+func (recorder *apiSampleRecorder) record(name string, response *httptest.ResponseRecorder, wantStatus int, firstUUIDs ...string) {
 	t := recorder.t
 	t.Helper()
 	if response.Code != wantStatus {
@@ -1443,7 +1444,7 @@ func (recorder *apiSampleRecorder) record(name string, response *httptest.Respon
 			t.Fatalf("sample %s contains a forbidden value %q: %s", name, secret, body)
 		}
 	}
-	recorder.samples[name] = encodeAPISample(t, name, response.Code, response.Body.Bytes())
+	recorder.samples[name] = encodeAPISample(t, name, response.Code, response.Body.Bytes(), firstUUIDs...)
 }
 
 func (recorder *apiSampleRecorder) recordEmpty(name string, response *httptest.ResponseRecorder, wantStatus int) {
@@ -1711,7 +1712,7 @@ var (
 
 // encodeAPISample 把响应写成 {"status":…, "body":…}：用 UseNumber 保留数字原样，规范化 UUID、时间与依据令牌，
 // 按键排序、两空格缩进、末尾换行，使重复运行得到完全相同的字节。
-func encodeAPISample(t *testing.T, name string, status int, body []byte) []byte {
+func encodeAPISample(t *testing.T, name string, status int, body []byte, firstUUIDs ...string) []byte {
 	t.Helper()
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
@@ -1723,6 +1724,9 @@ func encodeAPISample(t *testing.T, name string, status int, body []byte) []byte 
 		t.Fatalf("sample %s: response has trailing data: %s", name, body)
 	}
 	normalizer := newSampleNormalizer()
+	for _, id := range firstUUIDs {
+		normalizer.collect(id)
+	}
 	normalizer.collect(parsed)
 	normalizer.finalize()
 	var output bytes.Buffer

@@ -26,7 +26,7 @@ func DecideSingle(e catalog.CurationEvidence, method string, recordings []source
 		return uncertain(result, "list_truncated")
 	}
 	result.Snapshot.CandidateSetComplete = true
-	if method == "search" {
+	if method == "search" || method == "model" {
 		return decideRecordingText(e, result)
 	}
 	var selected *sources.Recording
@@ -65,18 +65,16 @@ func DecideSingle(e catalog.CurationEvidence, method string, recordings []source
 		if knownLengths {
 			return uncertain(result, "duration_mismatch")
 		}
+		return uncertain(result, "duration_missing")
+	}
+	proof := recordingComparison(e, *selected, method)
+	if len(proof.Conflicts) > 0 {
+		return uncertain(result, proof.Conflicts...)
+	}
+	if method == "isrc" && !proof.TitleMatch {
 		return uncertain(result)
 	}
-	if _, mismatch := compareISRCs(trackISRCs(t), selected.ISRCs); mismatch {
-		result.Conflicts = append(result.Conflicts, "isrc_mismatch")
-	}
-	if method == "acoustid" && !t.TitlePlaceholder && !sameText(t.Title, selected.Title) {
-		result.Conflicts = append(result.Conflicts, "title_mismatch")
-	}
-	if len(result.Conflicts) > 0 || (method == "isrc" && (t.TitlePlaceholder || !sameText(t.Title, selected.Title))) {
-		result = uncertain(result)
-		return result
-	}
+	result.AcceptedDifferences = proof.AcceptedDifferences
 	result.Status, result.Recording = "matched", selected
 	result.Level, result.Rule = "recording", "identifier"
 	result.Pairs = []TrackPair{{TrackID: t.ID, RecordingID: selected.ID}}
@@ -102,24 +100,9 @@ func decideRecordingText(e catalog.CurationEvidence, result MatchResult) MatchRe
 	for i := range result.Candidates {
 		candidate := &result.Candidates[i]
 		r := candidate.Recording
-		codes := linkConflicts(e, "track", t.ID, t.ExternalID, r.ID)
-		if !sameText(t.Title, r.Title) {
-			codes = append(codes, "title_mismatch")
-		}
-		if !matchesSearchArtist(t.Artist, credits(r.Artists)) && !creditID(r.Artists, e.ArtistMBID) {
-			codes = append(codes, "artist_mismatch")
-		}
-		if known, match := compareLength(t.DurationSeconds, r.LengthMS); !known {
-			codes = append(codes, "duration_missing")
-		} else if !match {
-			codes = append(codes, "duration_mismatch")
-		}
-		if ids := t.Identifiers["mb_recording"]; len(ids) > 0 && !slices.Contains(ids, r.ID) {
-			codes = append(codes, "recording_tag_mismatch")
-		}
-		if _, bad := compareISRCs(trackISRCs(t), r.ISRCs); bad {
-			codes = append(codes, "isrc_mismatch")
-		}
+		proof := recordingComparison(e, *r, "search")
+		codes := proof.Conflicts
+		candidate.Verification = proof
 		candidate.Conflicts = codes
 		if len(codes) == 0 {
 			passing = append(passing, r)
@@ -138,6 +121,11 @@ func decideRecordingText(e catalog.CurationEvidence, result MatchResult) MatchRe
 			result.Status, result.Route = "no_usable_candidates", ""
 		}
 	case 1:
+		for _, c := range result.Candidates {
+			if c.Recording == passing[0] {
+				result.AcceptedDifferences = c.Verification.AcceptedDifferences
+			}
+		}
 		result.Status, result.Level, result.Rule = "matched", "recording", "recording_text"
 		result.Recording = passing[0]
 		result.Pairs = []TrackPair{{t.ID, passing[0].ID}}
@@ -149,6 +137,15 @@ func decideRecordingText(e catalog.CurationEvidence, result MatchResult) MatchRe
 		for _, r := range passing {
 			if !sameCredits(cs, r.Artists) {
 				return uncertain(result, "ambiguous")
+			}
+		}
+		for _, c := range result.Candidates {
+			if len(c.Conflicts) == 0 {
+				for _, code := range c.Verification.AcceptedDifferences {
+					if !slices.Contains(result.AcceptedDifferences, code) {
+						result.AcceptedDifferences = append(result.AcceptedDifferences, code)
+					}
+				}
 			}
 		}
 		result.Status, result.Level, result.Rule, result.Credits = "matched", "artist", "common_credit", cs

@@ -108,6 +108,9 @@ func searchShape(counts []int, total int, c Candidate) (wrong, known bool) {
 			return false, false
 		}
 		r := c.Release
+		if len(counts) == 1 && len(r.Media) > 1 {
+			return c.TrackCount > 0 && c.TrackCount != total, false
+		}
 		if len(r.Media) > 0 && len(r.Media) != len(counts) {
 			return true, true
 		}
@@ -129,6 +132,9 @@ func searchShape(counts []int, total int, c Candidate) (wrong, known bool) {
 		return true, true
 	}
 	if len(v.Media) == 0 {
+		return false, false
+	}
+	if len(counts) == 1 && len(v.Media) > 1 {
 		return false, false
 	}
 	if len(v.Media) != len(counts) {
@@ -243,58 +249,61 @@ func (s MatchSnapshot) possiblePartialCount(local, remote int) bool {
 }
 
 func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchResult, reads *searchDetails, details []int, groupRows []sources.Release, unknownGroup bool) (MatchResult, bool, error) {
-	if !e.Classical && !e.Compilation && len(e.Tracks) > 4 && len(groupRows) > 1 && !unknownGroup && sharedGroup(groupRows) == "" &&
-		!slices.ContainsFunc(groupRows, func(r sources.Release) bool { return r.Group.ID == "" }) {
-		return uncertain(result, "different_release_groups"), true, nil
+	if unknownGroup || e.Classical || e.Compilation || len(e.Tracks) <= 4 || len(groupRows) < 2 {
+		return MatchResult{}, false, nil
 	}
-	if len(details) > 1 && len(groupRows) == len(details) && !unknownGroup && !e.Compilation && !e.Classical && len(e.Tracks) > 4 &&
-		sharedGroup(groupRows) != "" && !needsFullGroupCheck(e) {
-		consistent := true
-		for _, r := range groupRows {
-			var releaseCheck comparison
-			releaseCheck.compareRelease(e, result.Method, r)
-			if len(releaseCheck.conflicts) > 0 {
-				consistent = false
-				break
-			}
-			if !r.Complete {
-				continue
-			}
-			var c comparison
-			c.compareTracks(e, "search", r)
-			if len(c.conflicts) > 0 {
-				consistent = false
-				break
-			}
+	exact, version := 0, 0
+	for _, i := range details {
+		r := *result.Candidates[i].Release
+		var c comparison
+		c.compareRelease(e, result.Method, r)
+		if r.Complete {
+			c.compareTracks(e, result.Method, r)
 		}
-		if consistent {
-			m := groupMatch(result, groupRows, "unique_group")
-			if !slices.ContainsFunc(e.Tracks, func(t catalog.CurationTrack) bool { return t.TitleInferred && !t.TitleCorrected && !t.TitleAutomatic }) {
-				return m, true, nil
-			}
-			i := details[0]
-			for _, j := range details[1:] {
-				if earlierEdition(*result.Candidates[j].Release, *result.Candidates[i].Release) {
-					i = j
-				}
-			}
-			candidate := &result.Candidates[i]
-			if err := reads.read(ctx, candidate); err != nil {
-				return MatchResult{}, true, err
-			}
-			if !candidate.Release.Complete {
-				return m, true, nil
-			}
-			var checked comparison
-			checked.compareTracks(e, "search", *candidate.Release)
-			if len(checked.conflicts) > 0 {
-				return uncertain(result, checked.conflicts...), true, nil
-			}
-			m.TrackTitles, m.RepresentativeID = checked.pairedTitles, candidate.ExternalID
-			return m, true, nil
+		if len(c.conflicts) > 0 || strictAlbum(e, r) {
+			return MatchResult{}, false, nil
+		}
+		if c.exactEdition {
+			exact++
+		}
+		if localVersionMatches(e, r) {
+			version++
 		}
 	}
-	return MatchResult{}, false, nil
+	if sharedGroup(groupRows) == "" {
+		if !slices.ContainsFunc(groupRows, func(r sources.Release) bool { return r.Group.ID == "" }) {
+			return uncertain(result, "different_release_groups"), true, nil
+		}
+		return MatchResult{}, false, nil
+	}
+	if len(groupRows) != len(details) || needsFullGroupCheck(e) || exact == 1 || exact == 0 && version == 1 {
+		return MatchResult{}, false, nil
+	}
+	m := groupMatch(result, groupRows, "unique_group")
+	if !slices.ContainsFunc(e.Tracks, func(t catalog.CurationTrack) bool { return t.TitleInferred && !t.TitleCorrected && !t.TitleAutomatic }) {
+		return m, true, nil
+	}
+	i := details[0]
+	for _, j := range details[1:] {
+		if earlierEdition(*result.Candidates[j].Release, *result.Candidates[i].Release) {
+			i = j
+		}
+	}
+	candidate := &result.Candidates[i]
+	if err := reads.read(ctx, candidate); err != nil {
+		return MatchResult{}, true, err
+	}
+	if !candidate.Release.Complete {
+		return m, true, nil
+	}
+	var checked comparison
+	checked.compareRelease(e, result.Method, *candidate.Release)
+	checked.compareTracks(e, result.Method, *candidate.Release)
+	if len(checked.conflicts) > 0 {
+		return MatchResult{}, false, nil
+	}
+	m.TrackTitles, m.RepresentativeID = checked.pairedTitles, candidate.ExternalID
+	return m, true, nil
 }
 
 func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result MatchResult, reads *searchDetails) (MatchResult, error) {
@@ -306,9 +315,9 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 	discCounts := localDiscCounts(e)
 	markBlocked(e, result.Mode, result.Candidates)
 	var groupRows []sources.Release
+	unknownGroup := false
 	var details, partialExact []int
 	blocked := 0
-	unknownGroup := false
 	for i := range result.Candidates {
 		c := &result.Candidates[i]
 		if c.Release == nil {
@@ -336,29 +345,25 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 		}
 		wrong, known := searchShape(discCounts, len(e.Tracks), *c)
 		if wrong {
-			if len(cmp.conflicts) == 0 && result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) && !c.Release.Complete {
-				if sameAlbumNames(e, *c.Release) {
+			if !slices.ContainsFunc(cmp.conflicts, func(code string) bool { return !editionDifference(code) }) && !c.Release.Complete {
+				if !e.Classical && partialNames(e, *c.Release) || result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) && sameAlbumNames(e, *c.Release) {
 					partialExact = append(partialExact, i)
 				}
-
 			}
 			cmp.conflict("track_count")
 		}
 		c.Conflicts = cmp.conflicts
-		if slices.Equal(c.Conflicts, []string{"barcode_mismatch"}) {
-			// 只有条码不同时必须读取曲表，摘要本身不能支持版本或发行组对应。
-			unknownGroup = true
-		} else if len(c.Conflicts) > 0 {
-			if blockedCodes(c.Conflicts) {
-				blocked++
-			}
+		if blockedCodes(c.Conflicts) {
+			blocked++
+			continue
+		}
+		if wrong || c.Release.Complete && slices.ContainsFunc(c.Conflicts, func(code string) bool { return !editionDifference(code) }) {
 			continue
 		}
 		details = append(details, i)
+		unknownGroup = unknownGroup || len(c.Conflicts) > 0
 		if sameAlbumNames(e, *c.Release) {
-			if !known || unknown {
-				unknownGroup = true
-			}
+			unknownGroup = unknownGroup || !known || unknown
 			groupRows = append(groupRows, *c.Release)
 		}
 	}
@@ -366,10 +371,10 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 		result.Status, result.Route, result.Conflicts = "no_usable_candidates", "", candidateConflicts(result.Candidates)
 		return result, nil
 	}
+
 	if m, decided, err := summaryGroup(ctx, e, result, reads, details, groupRows, unknownGroup); decided {
 		return m, err
 	}
-
 	if len(details) == 0 {
 		return reads.partial(ctx, e, uncertain(result, candidateConflicts(result.Candidates)...), partialExact)
 	}

@@ -2,6 +2,7 @@
   "body": {
     "items": [
       {
+        "accepted_differences": [],
         "candidates": [
           {
             "artist": "Artist A",
@@ -21,6 +22,7 @@
         ],
         "checked_at": "2026-01-01T00:00:00Z",
         "conflicts": [],
+        "found_via_hint": false,
         "reason": "ambiguous_editions",
         "release_id": "00000000-0000-4000-8000-000000000003",
         "selection": null,
