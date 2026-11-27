@@ -473,13 +473,13 @@ function MembersRoute() {
 
 const membersRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/members", component: MembersRoute });
 
-// batch_page、marker_page、conflict_page 是批次、“不再提出”与有冲突的专辑的页码，只在 2 及以上时出现；不合法的值显式写成 undefined。
+// batch_page、marker_page、conflict_page、correction_page 是批次、“不再提出”、有冲突的专辑与模型修正的专辑的页码，只在 2 及以上时出现；不合法的值显式写成 undefined。
 function CurationRoute() {
-  const { batch_page: batchPage, marker_page: markerPage, conflict_page: conflictPage, relaxed_page: relaxedPage, relaxed_scope: relaxedScope } = curationRoute.useSearch();
+  const { batch_page: batchPage, marker_page: markerPage, conflict_page: conflictPage, relaxed_page: relaxedPage, relaxed_scope: relaxedScope, correction_page: correctionPage } = curationRoute.useSearch();
   return (
     <AdminGate>
       <LazyPage>
-        <CurationPage batchPage={batchPage ?? 1} markerPage={markerPage ?? 1} conflictPage={conflictPage ?? 1} relaxedPage={relaxedPage ?? 1} relaxedScope={relaxedScope ?? "all"} />
+        <CurationPage batchPage={batchPage ?? 1} markerPage={markerPage ?? 1} conflictPage={conflictPage ?? 1} relaxedPage={relaxedPage ?? 1} relaxedScope={relaxedScope ?? "all"} correctionPage={correctionPage ?? 1} />
       </LazyPage>
     </AdminGate>
   );
@@ -490,12 +490,13 @@ const curationRoute = createRoute({
   path: "/curation",
   validateSearch: (
     search: Record<string, unknown>,
-  ): { batch_page?: number | undefined; marker_page?: number | undefined; conflict_page?: number | undefined; relaxed_page?: number | undefined; relaxed_scope?: "version_uncertain" | undefined } => ({
+  ): { batch_page?: number | undefined; marker_page?: number | undefined; conflict_page?: number | undefined; relaxed_page?: number | undefined; relaxed_scope?: "version_uncertain" | undefined; correction_page?: number | undefined } => ({
     batch_page: parsePageParam(search["batch_page"]),
     marker_page: parsePageParam(search["marker_page"]),
     conflict_page: parsePageParam(search["conflict_page"]),
     relaxed_page: parsePageParam(search["relaxed_page"]),
     relaxed_scope: search["relaxed_scope"] === "version_uncertain" ? "version_uncertain" : undefined,
+    correction_page: parsePageParam(search["correction_page"]),
   }),
   component: CurationRoute,
 });

@@ -4,6 +4,8 @@ import {
   decodeCurationBatch,
   decodeCurationBatchPage,
   decodeCurationClassifications,
+  decodeCorrectionPage,
+  decodeCorrectionRevert,
   decodeCurationConversationPage,
   decodeCurationModelRetry,
   decodeArtistWebQueue,
@@ -24,6 +26,8 @@ import {
   type CurationBatchDTO,
   type CurationBatchPageDTO,
   type CurationClassificationsDTO,
+  type CorrectionPageDTO,
+  type CorrectionRevertDTO,
   type CurationConversationPageDTO,
   type CurationModelProgressDTO,
   type ArtistWebQueueDTO,
@@ -222,4 +226,30 @@ export function fetchShelvedItems(page: number, signal?: AbortSignal) {
 export function retryCuration(target: string, idempotencyKey: string) {
   const path = target === "releases" ? "recheck" : target === "shelved" ? "shelved/retry" : `shelved/${encodeURIComponent(target)}/retry`;
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/${path}`, idempotencyKey }, decodeRetryCount);
+}
+
+// ---- 模型修正（ADR 0010 第 3 节）----
+
+/** 模型修正过的发行，分页；每页至多 100 张。 */
+export function fetchCorrections(page: number, pageSize: number, signal?: AbortSignal): Promise<ApiResponse<CorrectionPageDTO>> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/corrections?${query.toString()}`, signal }, decodeCorrectionPage);
+}
+
+export type CorrectionRevertTarget = { scope: "all" } | { scope: "release"; releaseId: string };
+
+/** 撤销模型修正：全部，或一张发行的（同一目录里其他发行的修正保留）；同一个幂等键重放返回原结果。 */
+export function revertCorrections(target: CorrectionRevertTarget, idempotencyKey: string): Promise<ApiResponse<CorrectionRevertDTO>> {
+  const body = target.scope === "all" ? { scope: "all" } : { scope: "release", release_id: target.releaseId };
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/corrections/revert", body, idempotencyKey }, decodeCorrectionRevert);
+}
+
+/** 把搁置的目录范围放回待修正，并解除拒绝率暂停；count 是放回的范围数。 */
+export function retryCorrections(idempotencyKey: string): Promise<ApiResponse<{ count: number }>> {
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/corrections/retry", idempotencyKey }, decodeRetryCount);
+}
+
+/** 重新修正一张发行所在的目录范围（不论来源文字有没有变）。 */
+export function refillCorrection(releaseId: string, idempotencyKey: string): Promise<ApiResponse<{ count: number }>> {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${encodeURIComponent(releaseId)}/correction`, idempotencyKey }, decodeRetryCount);
 }

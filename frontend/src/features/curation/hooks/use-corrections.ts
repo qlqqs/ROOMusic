@@ -1,0 +1,60 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { newIdempotencyKey } from "../../../shared/lib/ids";
+import { useViewerScope } from "../../auth";
+import { governanceKeys } from "../../governance";
+import { fetchCorrections, refillCorrection, retryCorrections, revertCorrections, type CorrectionRevertTarget } from "../api/endpoints";
+import { curationKeys } from "../query-keys";
+
+export const CORRECTION_PAGE_SIZE = 20;
+
+/** 模型修正过的发行的一页（整理页的“模型修正的专辑”）。 */
+export function useCorrections(page: number) {
+  const { generation } = useViewerScope();
+  return useQuery({
+    queryKey: curationKeys.correctionPage(generation, page),
+    queryFn: ({ signal }) => fetchCorrections(page, CORRECTION_PAGE_SIZE, signal),
+    select: (response) => response.data,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+}
+
+/** 写入成功后，整理的各项查询与操作记录都要重读；目录与详情也会变，由调用方的 refresh 处理。 */
+function useInvalidate(refresh?: () => void) {
+  const queryClient = useQueryClient();
+  const scope = useViewerScope();
+  return () => {
+    if (!scope.isCurrent()) return;
+    void queryClient.invalidateQueries({ queryKey: curationKeys.all(scope.generation) });
+    void queryClient.invalidateQueries({ queryKey: governanceKeys.all(scope.generation) });
+    refresh?.();
+  };
+}
+
+/**
+ * 撤销模型修正（全部或一张发行）。一次确认用同一个幂等键：网络失败后再点同一次确认会重放，不会重复撤销；
+ * 换目标（或成功之后再撤）换新键。
+ */
+export function useRevertCorrections(refresh?: () => void) {
+  const invalidate = useInvalidate(refresh);
+  const [key, setKey] = useState(newIdempotencyKey);
+  const mutation = useMutation({
+    mutationFn: (target: CorrectionRevertTarget) => revertCorrections(target, key),
+    onSuccess: () => setKey(newIdempotencyKey()),
+    onSettled: invalidate,
+  });
+  return { ...mutation, renew: () => setKey(newIdempotencyKey()) };
+}
+
+/** 把搁置的目录范围放回待修正（同时解除拒绝率暂停）。 */
+export function useRetryCorrections() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: () => retryCorrections(newIdempotencyKey()), onSettled: invalidate });
+}
+
+/** 重新修正一张发行所在的目录范围。 */
+export function useRefillCorrection() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (releaseId: string) => refillCorrection(releaseId, newIdempotencyKey()), onSettled: invalidate });
+}

@@ -2,6 +2,9 @@ import { correctionFieldLabels, displayValue, sourceName, trackFieldLabels, type
 import { formatCount } from "../../shared/lib/number";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
+  CorrectionEntryDTO,
+  CorrectionField,
+  CorrectionSourceDTO,
   CurationQueueDTO,
   CurationSourceDTO,
   MatchResultStatus,
@@ -386,3 +389,49 @@ export function shelvedReasonText(code: string, detail: string): string {
     default: return detail || "模型暂时无法判断";
   }
 }
+
+// ---- 模型修正（ADR 0010 第 3 节）----
+
+const modelCorrectionFieldLabels: Record<CorrectionField, string> = {
+  album: "专辑名",
+  album_artist: "专辑艺人",
+  year: "年份",
+  edition: "版本",
+  catalog_number: "目录号",
+  barcode: "条码",
+  title: "曲名",
+  artist: "曲目艺人",
+  album_type: "专辑类型",
+  region: "地区",
+  medium: "介质",
+  alias: "别名",
+  group: "归组",
+};
+
+/** 修正的字段名；别名按目标写成“专辑艺人的别名”“曲目艺人的别名”。 */
+export function correctionFieldText(entry: Pick<CorrectionEntryDTO, "field" | "track_id">): string {
+  if (entry.field === "alias") return entry.track_id === null ? "专辑艺人的别名" : "曲目艺人的别名";
+  return modelCorrectionFieldLabels[entry.field];
+}
+
+/** 只供识别、不改显示的字段：专辑类型、地区、介质、别名、归组。 */
+export function correctionForMatchingOnly(field: CorrectionField): boolean {
+  return field === "album_type" || field === "region" || field === "medium" || field === "alias" || field === "group";
+}
+
+/** 一处出处（不可信文本，按文本节点显示）：文件路径，取自哪个标签、旧编码、路径段或 CUE 路径段，以及引文。 */
+export function correctionSourceText(source: CorrectionSourceDTO): string {
+  let where = "";
+  if (source.tag !== undefined) where = source.encoding === undefined ? `标签 ${source.tag}` : `标签 ${source.tag}（按 ${source.encoding} 读）`;
+  else if (source.cue_segment !== undefined) where = `CUE 路径第 ${formatCount(source.cue_segment + 1)} 段`;
+  else if (source.segment !== undefined) where = `路径第 ${formatCount(source.segment + 1)} 段`;
+  const path = source.cue !== undefined && source.cue_segment !== undefined ? source.cue : source.path;
+  return `${path}${where === "" ? "" : ` · ${where}`}：「${source.quote}」`;
+}
+
+/** 修正层暂停的原因。rate 是最近完成范围的拒绝率（0–1）。 */
+export function correctionPauseText(rate: number | null): string {
+  const share = rate === null ? "" : `（${Math.round(rate * 100)}%）`;
+  return `核对时被拒的比例过高${share}，修正已暂停；换一个整理模型，或点“重试”继续。`;
+}
+

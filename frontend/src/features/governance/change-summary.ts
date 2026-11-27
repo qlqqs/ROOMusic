@@ -79,6 +79,10 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       return "修改艺人主名";
     case "artist_candidate_ignore":
       return item.changes?.kind === "artist_candidate_ignore" && !item.changes.ignored ? "恢复重复艺人提示" : "忽略重复艺人提示";
+    case "model_correction":
+      return "模型修正";
+    case "model_correction_withdrawal":
+      return "撤回一张的模型修正";
     case "revert":
       if (item.changes?.kind === "release_correction") return "撤销修改";
       if (item.changes?.kind === "release_group_change") return "撤销归组调整";
@@ -87,6 +91,7 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       if (item.changes?.kind === "release_claim") return "撤销认领";
       if (item.changes?.kind === "release_merge" || item.changes?.kind === "release_auto_merge") return "撤销合并";
       if (item.changes?.kind === "local_model_grouping") return "撤销模型归组";
+      if (item.changes?.kind === "model_correction") return "撤销模型修正";
       if (item.changes?.kind === "release_auto_correction") return "撤销自动补全";
       if (item.changes?.kind === "track_correction") return "撤销曲目修改";
       if (item.changes?.kind === "track_auto_correction") return "撤销曲目的自动补全";
@@ -201,6 +206,11 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
       ...(kept === null ? [] : [`保留这个版本已有的：${kept}`]),
     ];
   }
+  // 模型修正（ADR 0010 第 3 节）：写出这次修正了几个字段；撤销是回到修正前的值。逐字段的前后与出处在自动整理页的“模型修正的专辑”里。
+  if (changes.kind === "model_correction") {
+    return reverse ? ["恢复为模型修正之前的值"] : [`按本地文件名与标签修正了 ${changes.fields} 个字段`];
+  }
+  if (changes.kind === "model_correction_withdrawal") return ["撤回这张专辑的模型修正，同一目录里其他专辑的保留"];
   // 模型归组：写出归成几张专辑、几碟；撤销（或分配为空）就是恢复为扫描时的归组，之后按目录重扫。
   if (changes.kind === "local_model_grouping") {
     const to = reverse ? changes.previous : changes.assignments;

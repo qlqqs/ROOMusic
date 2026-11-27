@@ -6,9 +6,10 @@ import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, Disclosure, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
-import type { CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
+import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings, tokenText } from "../curation-text";
 import { useCurationConversations, useCurationProgress, useRetryCurationModel, useUpdateCurationSettings, type CurationSettingsChange } from "../hooks/use-curation";
+import { CorrectionsRow } from "./corrections-row";
 import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
 
@@ -21,9 +22,10 @@ const MAX_LIMIT_TOKENS = 1_000_000_000_000;
  * “模型判断”卡片（M7 D、E2，整理链 G，ADR 0009 第 6 节）：模型层的状态与暂停原因（能测试连接时行尾有按钮）、整理用的模型、同时运行数、
  * 单次最多发送、整理与艺人联网共用的每日 token 上限、今天的用量、待定项各状态的数目、最近的后台会话。
  * 模型与上限即改即存（照备份的“自动清理”：离开或回车时保存，勾“不限”立即保存），失败回到服务器的值并就近提示。
+ * 待定项之后是“模型修正”一行（ADR 0010 第 3 节），撤销修正之后由 app 的 refresh 刷新目录与详情。
  * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）；sameReviewModel：他的审查模型与有效的整理模型相同（U11）。
  */
-export function CurationModelSection({ settings, mine, sameReviewModel }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean }) {
+export function CurationModelSection({ settings, mine, sameReviewModel, refresh }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean; refresh: () => void }) {
   const progress = useCurationProgress(settings);
   const [savedText, setSavedText] = useState("");
   const neverEnabled = settings !== undefined && !settings.enabled && settings.enabled_at === null;
@@ -42,12 +44,12 @@ export function CurationModelSection({ settings, mine, sameReviewModel }: { sett
       }
     >
       {neverEnabled ? (
-        <p className={styles.groupNote}>打开总开关、并在 Agent 设置里配置好模型接口之后，识别仍由程序按规则完成，模型负责收尾的几种核对：错字还是有意写法、是否同一位艺人、艺人合并、同一张专辑的两份并入；有佐证的自动写入，其余记为未采用的建议。</p>
+        <p className={styles.groupNote}>打开总开关、并在 Agent 设置里配置好模型接口之后，识别仍由程序按规则完成；模型依据本地文件名与标签修正扫描的解读（每个值都核对出处），并负责收尾的几种核对：错字还是有意写法、是否同一位艺人、艺人合并、同一张专辑的两份并入。</p>
       ) : (
         <QueryContent query={progress} loading={<Skeleton label="正在加载模型判断" lines={4} />}>
           {(data) =>
             settings === undefined ? null : (
-              <ModelRows model={data.model} settings={settings} mine={mine} sameReviewModel={sameReviewModel} onSaved={setSavedText} />
+              <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} onSaved={setSavedText} refresh={refresh} />
             )
           }
         </QueryContent>
@@ -58,16 +60,20 @@ export function CurationModelSection({ settings, mine, sameReviewModel }: { sett
 
 function ModelRows({
   model,
+  correction,
   settings,
   mine,
   sameReviewModel,
   onSaved,
+  refresh,
 }: {
   model: CurationModelProgressDTO;
+  correction: CorrectionProgressDTO;
   settings: CurationSettingsDTO;
   mine: boolean;
   sameReviewModel: boolean;
   onSaved: (text: string) => void;
+  refresh: () => void;
 }) {
   const reason = model.unavailable_reason;
   const items = model.items;
@@ -124,6 +130,7 @@ function ModelRows({
         <span className={styles.value}>{counts.every(([, n]) => n === 0) ? "没有" : counts.map(([label, n]) => `${label} ${formatCount(n)}`).join(" · ")}</span>
       </SettingRow>
       {items.shelved > 0 ? <Disclosure title="搁置项" detail={`（${formatCount(items.shelved)}）`}><ShelvedItems /></Disclosure> : null}
+      <CorrectionsRow correction={correction} refresh={refresh} />
       <RecentConversations />
     </>
   );

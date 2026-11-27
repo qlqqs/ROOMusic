@@ -17,6 +17,9 @@ export const curationKeys = {
   relaxed: (generation: number) => viewerQueryKey(generation, "curation", "relaxed"),
   relaxedCounts: (generation: number) => viewerQueryKey(generation, "curation", "relaxed", "counts"),
   relaxedPage: (generation: number, scope: string, page: number) => viewerQueryKey(generation, "curation", "relaxed", scope, page),
+  /** 模型修正过的发行（整理页），按页。 */
+  corrections: (generation: number) => viewerQueryKey(generation, "curation", "corrections"),
+  correctionPage: (generation: number, page: number) => viewerQueryKey(generation, "curation", "corrections", page),
   evidenceCount: (generation: number, provider: string) => viewerQueryKey(generation, "curation", "evidence-count", provider),
   batches: (generation: number) => viewerQueryKey(generation, "curation", "batches"),
   batchPage: (generation: number, page: number) => viewerQueryKey(generation, "curation", "batches", page),

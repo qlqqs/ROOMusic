@@ -578,6 +578,8 @@ function invertChanges(changes: OperationChangesDTO): OperationChangesDTO {
   if (changes.kind === "release_auto_invalidation" || changes.kind === "track_auto_invalidation") return changes;
   // 模型归组的撤销记录与后端一致：分配与原分配互换。
   if (changes.kind === "local_model_grouping") return { kind: "local_model_grouping", assignments: changes.previous, previous: changes.assignments };
+  // 模型修正的撤销记录带被撤销的那一份。
+  if (changes.kind === "model_correction" || changes.kind === "model_correction_withdrawal") return changes;
   return { kind: "release_correction", fields: changes.fields.map((field) => ({ field: field.field, before: field.after, after: field.before })) };
 }
 
