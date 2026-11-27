@@ -23,6 +23,7 @@ const relaxedMatchPath = curationBase + "/relaxed-matches"
 type relaxedMatchList struct {
 	Items []struct {
 		ReleaseID           string    `json:"release_id"`
+		GroupID             string    `json:"group_id"`
 		Title               string    `json:"title"`
 		Artist              string    `json:"artist"`
 		AcceptedDifferences []string  `json:"accepted_differences"`
@@ -183,6 +184,10 @@ func TestPostgreSQLCurationRelaxedMatches(t *testing.T) {
 	f.undo(t, old)
 	f.match(t, rebound, "release", "manual", curation.ReleaseMatchResult{AcceptedDifferences: []string{"barcode_mismatch"}})
 
+	// 已建立外部组级对应的发行仍应返回最新的本地专辑组。
+	_, groupRevision, _ := f.state(t, group)
+	f.join(t, group, int(groupRevision), f.groupB)
+
 	f.counts(t, 5, 4)
 	check := func(path string, page, size, total int, wantIDs ...string) relaxedMatchList {
 		t.Helper()
@@ -194,6 +199,12 @@ func TestPostgreSQLCurationRelaxedMatches(t *testing.T) {
 		}
 		if got.Items == nil || got.Pagination.Page != page || got.Pagination.PageSize != size || got.Pagination.Total != total || !slices.Equal(ids, wantIDs) {
 			t.Fatalf("列表 %s 返回 %+v，期望第 %d 页、大小 %d、总计 %d、发行 %v", path, got, page, size, total, wantIDs)
+		}
+		for _, item := range got.Items {
+			currentGroup, _, _ := f.state(t, item.ReleaseID)
+			if item.GroupID != currentGroup {
+				t.Fatalf("发行 %s 的列表组 ID 为 %q，当前所属组为 %q", item.ReleaseID, item.GroupID, currentGroup)
+			}
 		}
 		return got
 	}
@@ -303,12 +314,16 @@ func recordRelaxedMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 		Subject: "release", TargetID: ids[0], Status: "matched", RuleVersion: program.MatchRuleVersion, MatchRuleVersion: program.MatchRuleVersion,
 	}))
 
-	for _, s := range []struct{ name, suffix string }{
-		{"counts", "/counts"},
-		{"all-page", "?scope=all&page=52&page_size=2"},
-		{"version-uncertain-page", "?scope=version_uncertain&page=2&page_size=2"},
+	for _, s := range []struct {
+		name, suffix string
+		releaseIDs   []string
+	}{
+		{"counts", "/counts", nil},
+		{"all-page", "?scope=all&page=52&page_size=2", []string{textOnly}},
+		{"version-uncertain-page", "?scope=version_uncertain&page=2&page_size=2", ids[2:4]},
 	} {
-		samples.record(sampleBase+s.name, f.application.request(t, http.MethodGet, relaxedMatchPath+s.suffix, nil, &f.admin, nil), http.StatusOK)
+		// 先登记原样本中的发行编号，使新增的组编号排在它们之后。
+		samples.record(sampleBase+s.name, f.application.request(t, http.MethodGet, relaxedMatchPath+s.suffix, nil, &f.admin, nil), http.StatusOK, s.releaseIDs...)
 	}
 	detail := f.application.request(t, http.MethodGet, curationBase+"/releases/"+ids[0]+"/match-results", nil, &f.admin, nil)
 	samples.record("curation/match-results-relaxed-hint", detail, http.StatusOK)

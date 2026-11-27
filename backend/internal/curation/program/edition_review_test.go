@@ -48,6 +48,8 @@ func TestExactEditionLocalIdentifiers(t *testing.T) {
 		{name: "精确编号跨发行组", lookups: []string{"barcode"}},
 		{name: "同组两个精确命中", lookups: []string{"barcode"}},
 		{name: "截断结果", lookups: []string{"barcode"}},
+		{name: "条码空页仍有未返回候选", lookups: []string{"barcode"}},
+		{name: "目录号空页仍有未返回候选", lookups: []string{"barcode", "catalog_number"}},
 		{name: "来源请求失败", lookups: []string{"barcode"}, wantErr: sources.ErrUnavailable},
 		{name: "详情结构不完整", lookups: []string{"barcode"}, wantErr: sources.ErrInvalidResponse},
 	} {
@@ -95,6 +97,17 @@ func TestExactEditionLocalIdentifiers(t *testing.T) {
 			case "截断结果":
 				count := 2
 				finder.byBarcode.Count, finder.byBarcode.Complete = &count, false
+			case "条码空页仍有未返回候选", "目录号空页仍有未返回候选":
+				e.ExternalID = "current-edition"
+				e.CatalogNumber = edition.Labels[0].CatalogNumber
+				e.Authenticity = map[string]metadata.Authenticity{"catalog_number": metadata.Real}
+				count, offset := 2, 0
+				incomplete := curation.ReleasePage{PageInfo: curation.PageInfo{Count: &count, Offset: &offset, Limit: 100}}
+				if tc.name == "条码空页仍有未返回候选" {
+					finder.byBarcode = incomplete
+				} else {
+					finder.byCatalog = incomplete
+				}
 			case "来源请求失败":
 				finder.queryError = tc.wantErr
 			case "详情结构不完整":
