@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeConflictPage, decodeCurationBatch, decodeCurationBatchPage, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeConflictPage, decodeCurationBatch, decodeCurationBatchPage, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -596,6 +596,12 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results-empty": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-recording-conflict": { status: 200, decode: decodeReleaseMatchResults, preservesWireShape: false },
+  "curation/match-results-relaxed-hint": { status: 200, decode: decodeReleaseMatchResults },
+  "curation/relaxed-matches/counts": { status: 200, decode: decodeRelaxedMatchCounts },
+  "curation/relaxed-matches/all-page": { status: 200, decode: decodeRelaxedMatchPage },
+  "curation/relaxed-matches/version-uncertain-page": { status: 200, decode: decodeRelaxedMatchPage },
+  "curation/relaxed-matches/revert-with-skipped": { status: 200, decode: decodeRelaxedRevert },
+  "curation/relaxed-matches/revert-next-page": { status: 200, decode: decodeRelaxedRevert },
   "curation/recheck": { status: 200, decode: decodeRetryCount },
   "curation/shelved": { status: 200, decode: decodeShelvedPage },
   "curation/shelved-retry": { status: 200, decode: decodeRetryCount },
@@ -756,6 +762,7 @@ const successContracts: Record<string, Contract> = {
 // 错误样本都用统一信封；这里同时记录界面要处理的错误码与状态码。
 const errorContracts: Record<string, { status: number; code: string }> = {
   "steward/conversation-busy": { status: 409, code: "conversation_busy" },
+  "curation/relaxed-matches/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
   "upnp/device-busy": { status: 409, code: "device_busy" },
   "upnp/disabled": { status: 409, code: "upnp_disabled" },
   "upnp/invalid-address": { status: 400, code: "invalid_address" },

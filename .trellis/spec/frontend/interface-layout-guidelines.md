@@ -56,7 +56,7 @@
 - 右栏顺序固定：发行信息 → 制作人员（不再列“专辑艺人”，没有其他条目时整块不出现）→ 曲目信息（`TrackInfo`）：标题、第几张第几首（曲号缺失时不写第几首）与时长，艺人（仅与专辑艺人不同时）、
   本曲独有署名（`ownTrackCredits` 去掉页头共同署名，再去掉名字已在曲目艺人里的演奏者）、格式、响度（app 经 `renderTrackFacts` 插槽给 player 的 `TrackLoudness`，catalog 不导入 player）。
   版面宽度 < 720px（右栏在曲目下方，`ResizeObserver` 量 `.layout`）时曲目信息改在底部弹出的 `ModalDialog` 里，内容相同。
-- 曲目区下方：“来源与证据”，管理员另有“外部识别”（`ReleaseMatchResults`，curation 提供、app 经 `renderAdminSections` 放入）与这个版本的操作记录。“外部识别”是 `Disclosure`，折叠时标题旁写出结论；每个来源一行——结论与平台名（“未匹配 · MusicBrainz”），查询时间、冲突在哪与“候选已撤销”在悬停提示与读屏名里；普通未匹配的行尾“重新查询”（只走程序，受理后停用并改称“已排上重查”）；有冲突的行下面列出候选（同整理页的 `MatchCandidates`）；认到之后和本地写法不同的 MusicBrainz 写法列成“字段 本地 → MusicBrainz”，能采用时行尾双向箭头图标“采用 MusicBrainz 的写法：…”（写自动层，可撤销）。还没有任何来源的记录时整块不显示。
+- 曲目区下方：“来源与证据”，管理员另有“外部识别”（`ReleaseMatchResults`，curation 提供、app 经 `renderAdminSections` 放入）与这个版本的操作记录。“外部识别”是 `Disclosure`，折叠时标题旁写出结论；每个来源一行——结论与平台名（“未匹配 · MusicBrainz”），查询时间、冲突在哪与“候选已撤销”在悬停提示与读屏名里；放宽规则认到的（`accepted_differences` 非空）在平台名后加约等号图标，按模型线索找到的（`found_via_hint`）加灯泡图标，两个图标对读屏隐藏，“接受的差异：…”与“按模型线索找到”写进同一个悬停提示与读屏名；普通未匹配的行尾“重新查询”（只走程序，受理后停用并改称“已排上重查”）；有冲突的行下面列出候选（同整理页的 `MatchCandidates`）；认到之后和本地写法不同的 MusicBrainz 写法列成“字段 本地 → MusicBrainz”，能采用时行尾双向箭头图标“采用 MusicBrainz 的写法：…”（写自动层，可撤销）。还没有任何来源的记录时整块不显示。
 
 ## 播放栏
 

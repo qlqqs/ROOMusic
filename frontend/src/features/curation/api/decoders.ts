@@ -202,12 +202,16 @@ const matchSelectionDecoder = d.object({
   selected_at: d.timestamp(),
   operation_ids: d.array(d.uuid(), { max: 50 }),
 });
+// accepted_differences 是程序放行时接受的软差异代码（例如 barcode_mismatch、duration_soft），没有时为空数组；
+// found_via_hint 表示候选是按模型给的查询线索找到的，匹配本身仍由程序按规则核对。
 const matchResultShape = {
   source: d.string({ min: 1, max: 100 }),
   status: d.oneOf(MATCH_RESULT_STATUSES),
   checked_at: d.nullable(d.timestamp()),
   reason: d.string({ max: 200 }),
   conflicts: d.array(d.string({ min: 1, max: 100 }), { max: 50 }),
+  accepted_differences: d.array(d.string({ min: 1, max: 100 }), { max: 50 }),
+  found_via_hint: d.boolean(),
   candidates: d.array(matchCandidateDecoder, { max: 50 }),
   snapshot_id: d.nullable(d.uuid()),
   selection: d.nullable(matchSelectionDecoder),
@@ -391,6 +395,43 @@ export const decodeCurationModelRetry = d.defineDecoder(modelProgressDecoder);
 export const decodeCurationBatch = d.defineDecoder(batchDecoder);
 export const decodeCurationBatchPage = d.defineDecoder(batchPageDecoder);
 export const decodeScopeRevert = d.defineDecoder(scopeRevertDecoder);
+
+// “放宽规则匹配”（design 1.7）：程序接受了软差异，或同组几版都对得上只认到组的自动匹配，按发行去重。
+// version_uncertain 指接受的差异含条码、目录号或介质，或同组多版通过后认到组。
+export const RELAXED_SCOPES = ["all", "version_uncertain"] as const;
+export type RelaxedScope = (typeof RELAXED_SCOPES)[number];
+const relaxedCountsDecoder = d.object({ all: count(), version_uncertain: count() });
+const relaxedMatchDecoder = d.object({
+  release_id: d.uuid(),
+  group_id: d.uuid(),
+  title: d.string({ max: 1000 }),
+  artist: d.string({ max: 1000 }),
+  accepted_differences: d.array(d.string({ min: 1, max: 100 }), { max: 50 }),
+  version_uncertain: d.boolean(),
+  level: d.oneOf(["release", "release_group"] as const),
+  checked_at: d.timestamp(),
+});
+const relaxedMatchPageDecoder = d.object({
+  items: d.array(relaxedMatchDecoder, { max: MAX_PAGE_ITEMS }),
+  pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: 100 }), total: count() }),
+});
+// 撤销的一段（至多 100 张发行）：affected_releases 是这一段至少撤掉一项的发行数，reverted 是撤掉的操作条数。
+const relaxedRevertDecoder = d.object({
+  affected_releases: count(),
+  reverted: count(),
+  next_cursor: d.nullable(d.string({ min: 1, max: 200 })),
+  skipped: d.array(d.object({ operation_id: d.uuid(), code: d.string({ min: 1, max: 64, pattern: /^[a-z0-9_]+$/ }) }), { max: d.unbounded }),
+});
+/** GET /admin/curation/relaxed-matches/counts */
+export const decodeRelaxedMatchCounts = d.defineDecoder(relaxedCountsDecoder);
+/** GET /admin/curation/relaxed-matches?scope=&page=&page_size= */
+export const decodeRelaxedMatchPage = d.defineDecoder(relaxedMatchPageDecoder);
+/** POST /admin/curation/relaxed-matches/revert */
+export const decodeRelaxedRevert = d.defineDecoder(relaxedRevertDecoder);
+export type RelaxedMatchCountsDTO = d.Infer<typeof relaxedCountsDecoder>;
+export type RelaxedMatchDTO = d.Infer<typeof relaxedMatchDecoder>;
+export type RelaxedMatchPageDTO = d.Infer<typeof relaxedMatchPageDecoder>;
+export type RelaxedRevertDTO = d.Infer<typeof relaxedRevertDecoder>;
 export const decodeSuppressionPage = d.defineDecoder(suppressionPageDecoder);
 export const decodeCurationExceptionPage = d.defineDecoder(exceptionPageDecoder);
 export const decodeCurationExceptionAccepted = d.defineDecoder(exceptionAcceptedDecoder);

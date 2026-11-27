@@ -50,3 +50,10 @@
   border-radius: 4px;
   color: var(--text-secondary);
 }
+
+/* 放宽规则放行、按模型线索找到的标记：与文字同色系的小图标，不另加底色。 */
+.mark {
+  flex: none;
+  align-self: center;
+  color: var(--text-secondary);
+}

@@ -2,7 +2,7 @@ import { fireEvent, isInaccessible, screen, waitFor, within } from "@testing-lib
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeReleaseDetail, type ReleaseGroupSummaryDTO } from "../features/catalog/api/decoders";
-import { decodeConflictPage, type ReleaseMatchResultDTO } from "../features/curation/api/decoders";
+import { decodeConflictPage, decodeReleaseMatchResults, type ReleaseMatchResultDTO } from "../features/curation/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
 import { albumGroup, albumGroups, groupDetailOf, mediaOf, releaseDetailOf, releaseEvidenceOf, releaseVersions } from "../test/catalog-data";
@@ -846,6 +846,40 @@ describe("专辑详情：外部识别", () => {
     expect(screen.queryByRole("button", { name: "重新查询" })).toBeNull();
   });
 
+  it("放宽规则认到的结论用图标标出，接受的差异与模型线索写进提示", async () => {
+    const album = symphonies();
+    const id = album.representative.id;
+    const { api } = setup({ groups: [album] });
+    const [matched] = decodeReleaseMatchResults(sampleBody("curation/match-results-matched")).results;
+    if (matched === undefined) throw new Error("缺少已匹配样本");
+    const relaxed: ReleaseMatchResultDTO = { ...matched, accepted_differences: ["barcode_mismatch", "duration_soft", "barcode_mismatch"], found_via_hint: true };
+    api.on("GET", matchPath(id), () => jsonResponse(200, { results: [relaxed] }));
+
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${album.id}` });
+    await user.click(await screen.findByText("外部识别"));
+    const row = (await screen.findByText("已匹配")).closest("li");
+    if (row === null) throw new Error("缺少已匹配的来源行");
+    const details = within(row).getByText(/接受的差异：条码对不上、时长略有出入 · 按模型线索找到$/);
+    expect(details.closest('[aria-hidden="true"]')).toBeNull();
+    expect(row.querySelector('[data-mark="accepted"]')?.getAttribute("aria-hidden")).toBe("true");
+    expect(row.querySelector('[data-mark="hint"]')?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("没有接受差异、不是按线索找到时不显示标记", async () => {
+    const album = symphonies();
+    const { api } = setup({ groups: [album] });
+    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/match-results-matched"));
+
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${album.id}` });
+    await user.click(await screen.findByText("外部识别"));
+    const row = (await screen.findByText("已匹配")).closest("li");
+    if (row === null) throw new Error("缺少已匹配的来源行");
+    expect(row.querySelector("[data-mark]")).toBeNull();
+    expect(within(row).queryByText(/接受的差异|按模型线索找到/)).toBeNull();
+  });
+
   it("在外部识别的冲突来源行列出供挑选的候选并允许重新查询", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
@@ -922,7 +956,7 @@ describe("专辑详情：外部识别", () => {
     const { api } = setup({ groups: [album] });
     const user = userEvent.setup();
     const checkedAt = "2026-01-05T08:30:00Z";
-    const queried = { checked_at: checkedAt, reason: "", conflicts: [], candidates: [], snapshot_id: null, selection: null };
+    const queried = { checked_at: checkedAt, reason: "", conflicts: [], accepted_differences: [], found_via_hint: false, candidates: [], snapshot_id: null, selection: null };
     const results: ReleaseMatchResultDTO[] = [
       { ...queried, source: "musicbrainz", status: "unmatched" },
       { ...queried, source: "acoustid", status: "unmatched", reason: "candidates_revoked" },

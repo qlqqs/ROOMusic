@@ -16,6 +16,9 @@ import {
   decodeCurationSettings,
   decodeCurationSource,
   decodeCurationSources,
+  decodeRelaxedMatchCounts,
+  decodeRelaxedMatchPage,
+  decodeRelaxedRevert,
   decodeScopeRevert,
   decodeSuppressionPage,
   type CurationBatchDTO,
@@ -30,6 +33,10 @@ import {
   type CurationSettingsDTO,
   type CurationSourceDTO,
   type CurationSourcesDTO,
+  type RelaxedMatchCountsDTO,
+  type RelaxedMatchPageDTO,
+  type RelaxedRevertDTO,
+  type RelaxedScope,
   type ScopeRevertDTO,
   type SuppressionPageDTO,
 } from "./decoders";
@@ -170,6 +177,26 @@ export type RevertScope = { kind: "batch"; id: string } | { kind: "provider"; pr
 export function revertCurationScope(scope: RevertScope, cursor: string | null, idempotencyKey: string): Promise<ApiResponse<ScopeRevertDTO>> {
   const body = cursor === null ? { scope } : { scope, cursor };
   return apiRequest({ method: "POST", path: "/api/v1/admin/curation/reverts", body, idempotencyKey }, decodeScopeRevert);
+}
+
+/** 放宽规则匹配的张数：全部与版本存疑（按发行去重）。 */
+export function fetchRelaxedMatchCounts(signal?: AbortSignal): Promise<ApiResponse<RelaxedMatchCountsDTO>> {
+  return apiRequest({ method: "GET", path: "/api/v1/admin/curation/relaxed-matches/counts", signal }, decodeRelaxedMatchCounts);
+}
+
+/** 放宽规则匹配的一页：按查询时间从新到旧。 */
+export function fetchRelaxedMatches(scope: RelaxedScope, page: number, pageSize: number, signal?: AbortSignal): Promise<ApiResponse<RelaxedMatchPageDTO>> {
+  const query = new URLSearchParams({ scope, page: String(page), page_size: String(pageSize) });
+  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/relaxed-matches?${query.toString()}`, signal }, decodeRelaxedMatchPage);
+}
+
+/**
+ * 撤销放宽规则匹配的一段（至多 100 张发行）：第一次不带游标，之后带上一段的 next_cursor，同一次撤销的各段用同一个幂等键与范围。
+ * 同键同范围同游标重放返回该段第一次的结果；同键换范围是 409 idempotency_conflict。
+ */
+export function revertRelaxedMatches(scope: RelaxedScope, cursor: string | null, idempotencyKey: string): Promise<ApiResponse<RelaxedRevertDTO>> {
+  const body = cursor === null ? { scope } : { scope, cursor };
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/relaxed-matches/revert", body, idempotencyKey }, decodeRelaxedRevert);
 }
 
 /** “不再提出”的标记，最新的在前。 */

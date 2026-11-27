@@ -1,5 +1,6 @@
 export { CurationBatchesSection } from "./components/curation-batches-section";
 export { CurationConflictsSection } from "./components/curation-conflicts-section";
+export { RelaxedMatchesSection } from "./components/relaxed-matches-section";
 export { CurationModelSection } from "./components/curation-model-section";
 export { CurationProgressSection } from "./components/curation-progress-section";
 export { ArtistWebQueueControl } from "./components/artist-web-queue-control";

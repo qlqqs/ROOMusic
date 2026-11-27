@@ -475,11 +475,11 @@ const membersRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/
 
 // batch_page、marker_page、conflict_page 是批次、“不再提出”与有冲突的专辑的页码，只在 2 及以上时出现；不合法的值显式写成 undefined。
 function CurationRoute() {
-  const { batch_page: batchPage, marker_page: markerPage, conflict_page: conflictPage } = curationRoute.useSearch();
+  const { batch_page: batchPage, marker_page: markerPage, conflict_page: conflictPage, relaxed_page: relaxedPage, relaxed_scope: relaxedScope } = curationRoute.useSearch();
   return (
     <AdminGate>
       <LazyPage>
-        <CurationPage batchPage={batchPage ?? 1} markerPage={markerPage ?? 1} conflictPage={conflictPage ?? 1} />
+        <CurationPage batchPage={batchPage ?? 1} markerPage={markerPage ?? 1} conflictPage={conflictPage ?? 1} relaxedPage={relaxedPage ?? 1} relaxedScope={relaxedScope ?? "all"} />
       </LazyPage>
     </AdminGate>
   );
@@ -488,10 +488,14 @@ function CurationRoute() {
 const curationRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/curation",
-  validateSearch: (search: Record<string, unknown>): { batch_page?: number | undefined; marker_page?: number | undefined; conflict_page?: number | undefined } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { batch_page?: number | undefined; marker_page?: number | undefined; conflict_page?: number | undefined; relaxed_page?: number | undefined; relaxed_scope?: "version_uncertain" | undefined } => ({
     batch_page: parsePageParam(search["batch_page"]),
     marker_page: parsePageParam(search["marker_page"]),
     conflict_page: parsePageParam(search["conflict_page"]),
+    relaxed_page: parsePageParam(search["relaxed_page"]),
+    relaxed_scope: search["relaxed_scope"] === "version_uncertain" ? "version_uncertain" : undefined,
   }),
   component: CurationRoute,
 });
