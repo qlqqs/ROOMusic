@@ -202,12 +202,16 @@ const matchSelectionDecoder = d.object({
   selected_at: d.timestamp(),
   operation_ids: d.array(d.uuid(), { max: 50 }),
 });
+// accepted_differences 是程序放行时接受的软差异代码（例如 barcode_mismatch、duration_soft），没有时为空数组；
+// found_via_hint 表示候选是按模型给的查询线索找到的，匹配本身仍由程序按规则核对。
 const matchResultShape = {
   source: d.string({ min: 1, max: 100 }),
   status: d.oneOf(MATCH_RESULT_STATUSES),
   checked_at: d.nullable(d.timestamp()),
   reason: d.string({ max: 200 }),
   conflicts: d.array(d.string({ min: 1, max: 100 }), { max: 50 }),
+  accepted_differences: d.array(d.string({ min: 1, max: 100 }), { max: 50 }),
+  found_via_hint: d.boolean(),
   candidates: d.array(matchCandidateDecoder, { max: 50 }),
   snapshot_id: d.nullable(d.uuid()),
   selection: d.nullable(matchSelectionDecoder),

@@ -134,6 +134,8 @@ for (const width of [1440, 390]) {
         checked_at: "2026-01-05T08:00:00Z",
         reason: "ambiguous_editions",
         conflicts: [],
+        accepted_differences: [],
+        found_via_hint: false,
         snapshot_id: "00000000-0000-4000-e000-000000000002",
         selection: null,
         candidates: ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"].map((id, index) => ({

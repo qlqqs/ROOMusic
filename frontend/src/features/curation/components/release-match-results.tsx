@@ -1,4 +1,4 @@
-import { ArrowLeftRight, RotateCcw } from "lucide-react";
+import { ArrowLeftRight, EqualApproximately, Lightbulb, RotateCcw } from "lucide-react";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, Disclosure, FailureNotice, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import { correctionFieldLabels, sourceName, trackFieldLabels } from "../../governance";
@@ -9,12 +9,14 @@ import { useAdoptMusicBrainzName } from "../hooks/use-match-decisions";
 import { MatchCandidates } from "./match-candidates";
 import styles from "./release-match-results.module.css";
 
-/** 查询时间、冲突在哪、候选已撤销：写进悬停提示与读屏名，不写成句子。 */
+/** 查询时间、冲突在哪、接受的差异、按模型线索找到、候选已撤销：写进悬停提示与读屏名，不写成句子。 */
 function resultDetails(result: ReleaseMatchResultDTO): string {
   const parts: string[] = [];
   if (result.checked_at !== null) parts.push(`${formatDateTime(result.checked_at)} 查询`);
   if (result.reason === "candidates_revoked") parts.push("候选已撤销");
   if (result.conflicts.length > 0) parts.push(`冲突：${[...new Set(result.conflicts.map(matchConflictText))].join("、")}`);
+  if (result.accepted_differences.length > 0) parts.push(`接受的差异：${[...new Set(result.accepted_differences.map(matchConflictText))].join("、")}`);
+  if (result.found_via_hint) parts.push("按模型线索找到");
   return parts.join(" · ");
 }
 
@@ -102,6 +104,9 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
           {matchStatusText[result.status]}
         </span>
         <span className={styles.platform}>{sourceName(result.source)}</span>
+        {/* 放宽规则放行与按线索找到只用图标标出，说法在同一个悬停提示与读屏名里。 */}
+        {result.accepted_differences.length > 0 ? <EqualApproximately size={14} aria-hidden="true" className={styles.mark} data-mark="accepted" /> : null}
+        {result.found_via_hint ? <Lightbulb size={14} aria-hidden="true" className={styles.mark} data-mark="hint" /> : null}
         {details === "" ? null : <VisuallyHidden>，{details}</VisuallyHidden>}
       </span>
       {tip.tooltip}

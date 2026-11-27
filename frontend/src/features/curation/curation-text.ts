@@ -320,20 +320,42 @@ export function tokenText(tokens: number): string {
 /** 一个来源的识别结论（ADR 0009 第 4.6 节）。 */
 export const matchStatusText: Record<MatchResultStatus, string> = { matched: "已匹配", unmatched: "未匹配", conflict: "有冲突" };
 
+// 冲突码与放行时接受的软差异码共用一张表（软差异见 design.md 1.2）。
 const matchConflictTexts: Record<string, string> = {
   track_count: "曲数不同",
+  media_count_mismatch: "碟数不同",
+  position_conflict: "曲序对不上",
+  inferred_positions: "曲号靠推断",
+  flattened_discs: "多碟放在了一个文件夹",
   duration_mismatch: "时长对不上",
+  duration_soft: "时长略有出入",
+  duration_outlier: "有一首时长相差较大",
   duration_missing: "缺少时长",
   title_mismatch: "标题对不上",
-  title_artist_mismatch: "标题或艺人对不上",
+  artist_mismatch: "艺人对不上",
+  title_artist_mismatch: "标题和艺人都对不上",
+  tag_text_mismatch: "曲名对不上",
   barcode_mismatch: "条码对不上",
   catalog_mismatch: "目录号对不上",
+  media_format_mismatch: "介质不同",
   isrc_mismatch: "ISRC 对不上",
   isrc_spread: "ISRC 分属不同发行",
+  acoustid_mismatch: "声纹对不上",
+  release_tag_mismatch: "和标签里的发行编号不符",
+  mixed_release_tags: "标签里有几个发行编号",
+  group_tag_mismatch: "和标签里的发行组编号不符",
+  artist_tag_mismatch: "和标签里的艺人编号不符",
+  disc_tag_mismatch: "和标签里的光盘编号不符",
+  recording_tag_mismatch: "和标签里的录音编号不符",
+  track_tag_mismatch: "和标签里的曲目编号不符",
+  pseudo_release: "外部条目是译写版",
+  existing_link: "已对应到别的专辑",
+  suppressed: "之前撤销过",
   different_release_groups: "同名专辑不在同一组",
   too_many: "候选太多",
   list_truncated: "候选列表不完整",
   ambiguous: "几个候选分不出",
+  request_limit: "查询次数已用完",
 };
 
 /** 冲突在哪：已知的代码写成短语，其余写“其他差异”。 */

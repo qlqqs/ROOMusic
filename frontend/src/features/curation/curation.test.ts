@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCurationProgress, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
-import { isPairedIdentityMarker, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
+import { conflictReasonText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
 import { dismissHint, hintDismissed, shouldShowFirstScanHint } from "./first-scan-hint";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
@@ -52,6 +52,23 @@ describe("一次性提示", () => {
 });
 
 describe("文案", () => {
+  it.each([
+    ["flattened_discs", "多碟放在了一个文件夹"],
+    ["duration_soft", "时长略有出入"],
+    ["duration_outlier", "有一首时长相差较大"],
+    ["request_limit", "查询次数已用完"],
+    ["title_artist_mismatch", "标题和艺人都对不上"],
+    ["inferred_positions", "曲号靠推断"],
+    ["mixed_release_tags", "标签里有几个发行编号"],
+  ] as const)("识别差异码 %s 写成短语", (code, text) => {
+    expect(matchConflictText(code)).toBe(text);
+  });
+
+  it("未知的识别差异码写成“其他差异”，冲突原因按短语去重", () => {
+    expect(matchConflictText("brand_new_code")).toBe("其他差异");
+    expect(conflictReasonText("", ["request_limit", "duration_soft", "request_limit"])).toBe("冲突：查询次数已用完、时长略有出入");
+  });
+
   it("识别队列写出专辑专属错误和重试时刻，声纹错误省略内部来源名", () => {
     const { queues } = decodeCurationProgress(sampleBody("curation/progress-album-retry"));
     const queue = queues.find(({ id }) => id === "release");
