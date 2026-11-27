@@ -272,7 +272,7 @@ func saveQueueProjection(ctx context.Context, tx *sql.Tx, rows []queueProjection
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO curation_work_states AS s
  (subject,target_id,rule_version,input_digest,status,queue_release_id,queue_class,queue_has_id,queue_gap,queue_artist_unlinked,queue_added_at,queue_identity,needs_work)
- SELECT p.subject,p.id,CASE p.subject WHEN 'release' THEN $2::smallint ELSE $3::smallint END,'',CASE WHEN p.skipped THEN 'done' ELSE 'pending' END,
+ SELECT p.subject,p.id,CASE p.subject WHEN 'release' THEN $2::smallint WHEN 'lyrics' THEN $4::smallint ELSE $3::smallint END,'',CASE WHEN p.skipped THEN 'done' ELSE 'pending' END,
  p.parent_id,p.class,p.has_id,p.gap,p.unlinked,p.added,p.identity_digest,p.need
  FROM jsonb_to_recordset($1::jsonb) AS p(subject text,id uuid,parent_id uuid,class text,has_id boolean,gap integer[],unlinked boolean,added timestamptz,identity_digest text,need boolean,skipped boolean)
  ON CONFLICT(subject,target_id) DO UPDATE SET status=CASE WHEN excluded.status='done' AND s.status='pending' THEN 'done'
@@ -281,6 +281,6 @@ func saveQueueProjection(ctx context.Context, tx *sql.Tx, rows []queueProjection
  queue_added_at=excluded.queue_added_at,queue_identity=excluded.queue_identity,needs_work=excluded.needs_work OR s.manual_requested_at IS NOT NULL
  WHERE (excluded.subject='release' AND (excluded.status='done' AND s.status='pending' OR excluded.needs_work AND s.status='done')) OR (s.queue_release_id,s.queue_class,s.queue_has_id,s.queue_gap,s.queue_artist_unlinked,s.queue_added_at,s.queue_identity,s.needs_work)
  IS DISTINCT FROM (excluded.queue_release_id,excluded.queue_class,excluded.queue_has_id,excluded.queue_gap,excluded.queue_artist_unlinked,excluded.queue_added_at,excluded.queue_identity,
- excluded.needs_work OR s.manual_requested_at IS NOT NULL)`, jsonValue(rows), MatchRuleVersion, resourceRuleVersion)
+ excluded.needs_work OR s.manual_requested_at IS NOT NULL)`, jsonValue(rows), MatchRuleVersion, resourceRuleVersion, lyricsRuleVersion)
 	return err
 }

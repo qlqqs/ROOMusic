@@ -28,6 +28,13 @@ func TestB3FingerprintNeedsWork(t *testing.T) {
 						t.Errorf("needsWork=%t，期望 %t", got, want)
 					}
 					for _, subject := range []string{"artwork", "lyrics"} {
+						state.RuleVersion = StoredRuleVersion
+						if subject == "lyrics" {
+							if !needsWork(subject, state, digest, now, available) {
+								t.Error("旧版歌词规则未登记重查")
+							}
+							state.RuleVersion = 102
+						}
 						if needsWork(subject, state, digest, now, available) {
 							t.Errorf("指纹可用性重开了 %s", subject)
 						}

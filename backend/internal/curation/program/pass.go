@@ -63,7 +63,7 @@ func needsWork(subject string, state curation.WorkState, digest string, now time
 		}
 		previous = state.FileDigest
 	}
-	if previous != digest || subject != "release" && state.RuleVersion != resourceRuleVersion {
+	if previous != digest || subject != "release" && state.RuleVersion != mediaRuleVersion(subject) {
 		return true
 	}
 	if state.Status == "try_later" {
@@ -184,7 +184,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	input := subjectEvidence(subject, *e, states.releases[e.ID])
 	digest := subjectDigest(subject, input, id)
 	workDigest := digest
-	version := resourceRuleVersion
+	version := mediaRuleVersion(subject)
 	var inputs releaseDigests
 	var offline *MatchResult
 	var review releaseReviewState
