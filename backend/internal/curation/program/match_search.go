@@ -32,6 +32,7 @@ type SearchPage struct {
 	Relaxed       bool                `json:"relaxed,omitempty"`
 }
 type MatchSnapshot struct {
+	GroupRequestsUsed    int                        `json:"group_requests_used,omitempty"`
 	CountRelaxed         bool                       `json:"count_relaxed,omitempty"`
 	NameOnlyArtist       bool                       `json:"name_only_artist,omitempty"`
 	FormatRelaxed        bool                       `json:"format_relaxed,omitempty"`
@@ -48,6 +49,10 @@ type MatchSnapshot struct {
 	RecordingIDs         map[string]map[string]bool `json:"recording_ids,omitempty"`
 }
 
+func (s MatchSnapshot) hasReleaseGroupSearch() bool {
+	return slices.ContainsFunc(s.Pages, func(p SearchPage) bool { return p.Kind == "release_group" })
+}
+
 // 断点只记录进入步骤时已有的证据，步骤内的读取重新走来源响应缓存。
 type matchRetry struct {
 	Files  string       `json:"files"`
@@ -57,8 +62,9 @@ type matchRetry struct {
 	Reason string       `json:"reason"`
 	Pages  []SearchPage `json:"pages,omitempty"`
 
-	Fingerprint string `json:"fingerprint,omitempty"`
-	resume      string
+	RequestsUsed int    `json:"requests_used,omitempty"`
+	Fingerprint  string `json:"fingerprint,omitempty"`
+	resume       string
 }
 
 func (r *matchRetry) enter(step string) bool {
@@ -239,8 +245,14 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	if opts.retry != nil {
 		opts.retry.Fingerprint = fingerprint
 	}
-	m, err := textSearch(ctx, searchInput, mode, names, f, rf, opts.Artists)
-
+	cursor := opts.retry
+	if cursor == nil {
+		cursor = &matchRetry{}
+	}
+	m, err := textSearch(ctx, searchInput, mode, names, f, rf, opts.Artists, cursor)
+	if m.Snapshot.hasReleaseGroupSearch() {
+		m.Snapshot.GroupRequestsUsed = cursor.RequestsUsed
+	}
 	m.Snapshot.Pages = append(prior, m.Snapshot.Pages...)
 	m.Fingerprint = fingerprint
 	return m, err
@@ -296,13 +308,14 @@ func searchIdentifier(e catalog.CurationEvidence, mode string) bool {
 }
 
 func identifierHits(q curation.ReleaseSearch, rows []sources.Release) ([]sources.Release, string) {
+	number := catalogNumberKey(q.CatalogNumber)
 	var barcode, catalog []sources.Release
 	for _, r := range rows {
 		if k := barcodeKey(r.Barcode); k != "" && slices.ContainsFunc(q.Barcodes, func(s string) bool { return k == barcodeKey(s) }) {
 			barcode = append(barcode, r)
 		}
-		if q.CatalogNumber != "" && slices.ContainsFunc(r.Labels, func(l sources.Label) bool {
-			return textnorm.CatalogNumber(l.CatalogNumber) == textnorm.CatalogNumber(q.CatalogNumber) && (q.Label == "" || sameText(q.Label, l.Name))
+		if number != "" && slices.ContainsFunc(r.Labels, func(l sources.Label) bool {
+			return catalogNumberKey(l.CatalogNumber) == number && (q.Label == "" || sameLabel(q.Label, l.Name))
 		}) {
 			catalog = append(catalog, r)
 		}
@@ -511,7 +524,7 @@ func textSearchEvidence(e catalog.CurationEvidence, mode string, snapshot MatchS
 	return e
 }
 
-func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, names SearchNames, f sources.ReleaseFinder, rf sources.RecordingFinder, af sources.ArtistFinder) (MatchResult, error) {
+func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, names SearchNames, f sources.ReleaseFinder, rf sources.RecordingFinder, af sources.ArtistFinder, cursor *matchRetry) (MatchResult, error) {
 	count := len(e.Tracks)
 	if mode == "single" {
 		count = 0
@@ -520,12 +533,31 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 	query := func(n SearchNames, num int, relaxed bool) (MatchResult, error) {
 		m, err := queryText(ctx, mode, e, n, num, relaxed, f, rf)
 		if err != nil {
+			m.Snapshot.Pages = pages
 			return m, err
+		}
+		groupFallback := false
+		if mode == "album" && len(m.Snapshot.Pages) > 0 {
+			page := m.Snapshot.Pages[len(m.Snapshot.Pages)-1]
+			groupFallback = !page.Complete && (len(m.Candidates) > 0 || page.Count != nil && *page.Count > 0)
 		}
 		pages = append(pages, m.Snapshot.Pages...)
 		m.Snapshot.Pages = slices.Clone(pages)
 		m.Snapshot.ArtistID = e.ArtistMBID
 		m.Snapshot.FormatRelaxed = relaxed
+		if groups, ok := f.(curation.ReleaseGroupFinder); ok && groupFallback {
+			groupCtx := sources.RequestPermit(func(context.Context) error {
+				if cursor.RequestsUsed >= matchRequestLimit {
+					return errJudgeBudget
+				}
+				cursor.RequestsUsed++
+				return nil
+			}).WithContext(ctx)
+			m.Snapshot.Pages[len(pages)-1].Kind = "release_truncated"
+			m, err = searchAlbumGroups(groupCtx, e, n, m, groups, f)
+			pages = m.Snapshot.Pages
+			return m, err
+		}
 		if len(m.Candidates) == 0 {
 			return m, nil
 		}
@@ -552,7 +584,7 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 				}
 			}
 			m, err = query(n, num, relaxed)
-			if err != nil || len(m.Candidates) > 0 {
+			if err != nil || len(m.Candidates) > 0 || m.Status == "uncertain" {
 				return m, err
 			}
 		}
@@ -574,7 +606,7 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 				}
 				m, err = query(SearchNames{ArtistID: e.ArtistMBID}, count, false)
 				m.ArtistEvidence, m.Snapshot.Artists = artists, artists
-				if err != nil || len(m.Candidates) > 0 {
+				if err != nil || len(m.Candidates) > 0 || m.Status == "uncertain" {
 					return m, err
 				}
 			}

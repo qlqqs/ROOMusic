@@ -30,17 +30,17 @@ func (s *Sources) ReleaseFinder(sourceID string) (sources.ReleaseFinder, bool) {
 	}
 	base := guardedRelease{guardedFinders{registration: r, gate: s}}
 	if pages, ok := r.Releases.(ReleasePageFinder); ok {
-		return guardedReleasePages{guardedRelease: base, pages: pages}, true
+		paged := guardedReleasePages{guardedRelease: base, pages: pages}
+		if groups, ok := r.Releases.(ReleaseGroupFinder); ok {
+			return guardedReleaseGroups{guardedReleasePages: paged, groups: groups}, true
+		}
+		return paged, true
 	}
 	return base, true
 }
 
 // ReleaseGroupDetails 与版本读取共用同一来源闸门。Complete 只对完整的版本清单为真。
-type ReleaseGroupDetails struct {
-	ID, Title string
-	Editions  []sources.Release
-	Complete  bool
-}
+type ReleaseGroupDetails = sources.ReleaseGroupDetails
 
 func (s *Sources) ReleaseGroupDetails(ctx context.Context, sourceID, groupID string) (ReleaseGroupDetails, error) {
 	r, ok := s.lookup(sourceID)
@@ -105,6 +105,32 @@ func (g guardedReleasePages) SearchReleasePage(ctx context.Context, query Releas
 		return ReleasePage{}, err
 	}
 	return g.pages.SearchReleasePage(ctx, query)
+}
+
+type guardedReleaseGroups struct {
+	guardedReleasePages
+	groups ReleaseGroupFinder
+}
+
+func (g guardedReleaseGroups) SearchReleaseGroupPage(ctx context.Context, q ReleaseGroupSearch) (ReleaseGroupPage, error) {
+	ctx, err := g.background(ctx)
+	if err != nil {
+		return ReleaseGroupPage{}, err
+	}
+	return g.groups.SearchReleaseGroupPage(ctx, q)
+}
+
+func (g guardedReleaseGroups) ReleaseGroupDetails(ctx context.Context, id string) (ReleaseGroupDetails, error) {
+	ctx, err := g.background(ctx)
+	if err != nil {
+		return ReleaseGroupDetails{}, err
+	}
+	if f, ok := g.groups.(interface {
+		ReleaseGroupForMatch(context.Context, string) (ReleaseGroupDetails, error)
+	}); ok {
+		return f.ReleaseGroupForMatch(ctx, id)
+	}
+	return g.groups.ReleaseGroupDetails(ctx, id)
 }
 
 func (g guardedRelease) ReleaseByID(ctx context.Context, id string) (sources.Release, error) {

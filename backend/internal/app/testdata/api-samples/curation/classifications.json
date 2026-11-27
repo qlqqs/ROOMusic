@@ -1,0 +1,16 @@
+{
+  "body": {
+    "releases": {
+      "has_gaps": 2,
+      "insufficient": 0,
+      "local_complete": 0,
+      "tagged_id": 0,
+      "total": 2
+    },
+    "versions": {
+      "external_match_rule": 110,
+      "local_rule": 4
+    }
+  },
+  "status": 200
+}

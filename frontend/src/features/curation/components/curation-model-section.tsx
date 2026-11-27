@@ -42,7 +42,7 @@ export function CurationModelSection({ settings, mine, sameReviewModel }: { sett
       }
     >
       {neverEnabled ? (
-        <p className={styles.groupNote}>打开总开关、并在 Agent 设置里配置好模型接口之后，程序定不了的交给模型；有佐证或通过曲目结构核对的自动写入，其余记为未采用的建议。</p>
+        <p className={styles.groupNote}>打开总开关、并在 Agent 设置里配置好模型接口之后，识别仍由程序按规则完成，模型负责收尾的几种核对：错字还是有意写法、是否同一位艺人、艺人合并、同一张专辑的两份并入；有佐证的自动写入，其余记为未采用的建议。</p>
       ) : (
         <QueryContent query={progress} loading={<Skeleton label="正在加载模型判断" lines={4} />}>
           {(data) =>

@@ -493,6 +493,21 @@ func (r *Requester) decodeResponse(ctx context.Context, spec requestSpec, res re
 	return res, nil
 }
 
+// RequestPermit 在已有许可内检查本次首发，缓存命中、重试和跳转沿用来源的计数语义。
+type RequestPermit func(context.Context) error
+
+func (p RequestPermit) WithContext(ctx context.Context) context.Context {
+	parent, _ := ctx.Value(requestPermitKey{}).(func(context.Context) error)
+	return WithRequestPermit(ctx, func(call context.Context) error {
+		if parent != nil {
+			if err := parent(call); err != nil {
+				return err
+			}
+		}
+		return p(call)
+	})
+}
+
 type requestPermitKey struct{}
 
 // WithRequestPermit 只在缓存未命中的首发前消耗本项许可。

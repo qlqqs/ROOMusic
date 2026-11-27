@@ -14,7 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
-func TestPostgreSQLProgramUpgrade109RechecksModelMatches(t *testing.T) {
+func TestPostgreSQLProgramUpgrade108ToCurrentRechecksModelMatches(t *testing.T) {
 	ctx := t.Context()
 	f := newShelvedPendingFixture(t, "release_match")
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
@@ -41,9 +41,6 @@ func TestPostgreSQLProgramUpgrade109RechecksModelMatches(t *testing.T) {
 	requirePendingRefreshOK(t, err)
 	model := curation.Source{Kind: "model", Provider: "synthetic", Basis: "同名录音与时长吻合"}
 	const oldVersion = 108
-	if MatchRuleVersion != 109 {
-		t.Fatalf("本回归使用 108 → 109，当前版本为 %d", MatchRuleVersion)
-	}
 
 	load := func(id string) (catalog.CurationEvidence, curation.WorkState) {
 		t.Helper()
@@ -128,8 +125,11 @@ func TestPostgreSQLProgramUpgrade109RechecksModelMatches(t *testing.T) {
 		e, s := load(id)
 		deferred, m, err := f.worker.prepareRelease(ctx, e, releaseInputs(e), &s)
 		requirePendingRefreshOK(t, err)
-		if !deferred || m != nil || (s.RequeryMatchVersion == 109) != recheck || s.MatchRuleVersion != 109 {
+		if !deferred || m != nil || (s.RequeryMatchVersion == MatchRuleVersion) != recheck || s.MatchRuleVersion != MatchRuleVersion {
 			t.Fatalf("升级登记异常，期望重查=%t，工作状态 %+v", recheck, s)
+		}
+		if recheck && MatchRuleVersion > 109 && s.RuleVersion != oldVersion {
+			t.Fatalf("跨过 109 后应保留旧结论的 108，由 legacyModel 接手续查：%+v", s)
 		}
 	}
 	prepare(programID, false)
@@ -172,7 +172,7 @@ func TestPostgreSQLProgramUpgrade109RechecksModelMatches(t *testing.T) {
 	count(1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2 AND method='search'`, programID, programExternal)
 }
 
-func TestPostgreSQLProgramUpgrade109ReidentifiesUnlinkedModelResults(t *testing.T) {
+func TestPostgreSQLProgramUpgradeReidentifiesUnlinkedModelResults(t *testing.T) {
 	for _, status := range []string{"conflict", "unmatched"} {
 		t.Run(status, func(t *testing.T) {
 			ctx := t.Context()
@@ -198,8 +198,8 @@ func TestPostgreSQLProgramUpgrade109ReidentifiesUnlinkedModelResults(t *testing.
 			requirePendingRefreshOK(t, f.worker.acknowledgeQueueItem(ctx, item))
 			requirePendingRefreshOK(t, f.worker.refreshItem(ctx, item))
 			upgraded := testQueueWorkState(t, f.worker, "release", f.releaseID)
-			if upgraded.Status != status || upgraded.MatchRuleVersion != 109 || upgraded.RequeryMatchVersion != 109 || matchMethod(upgraded) != "model" {
-				t.Fatalf("应保留旧结论并登记 109 重查，得到 %+v", upgraded)
+			if upgraded.Status != status || upgraded.MatchRuleVersion != MatchRuleVersion || upgraded.RequeryMatchVersion != MatchRuleVersion || matchMethod(upgraded) != "model" {
+				t.Fatalf("应保留旧结论并登记当前规则重查，得到 %+v", upgraded)
 			}
 
 			item = requireQueueItem(t, f.worker, "release")
@@ -214,9 +214,9 @@ func TestPostgreSQLProgramUpgrade109ReidentifiesUnlinkedModelResults(t *testing.
 			requirePendingRefreshOK(t, f.worker.refreshItem(ctx, item))
 
 			got := testQueueWorkState(t, f.worker, "release", f.releaseID)
-			if got.Status != "unmatched" || got.MatchRuleVersion != 109 || got.RequeryMatchVersion != 0 ||
+			if got.Status != "unmatched" || got.MatchRuleVersion != MatchRuleVersion || got.RequeryMatchVersion != 0 ||
 				got.Generation != generation+1 || matchMethod(got) != "search" {
-				t.Fatalf("普通查询无候选时应记录 109 的未匹配结论，得到 %+v", got)
+				t.Fatalf("普通查询无候选时应记录当前规则的未匹配结论，得到 %+v", got)
 			}
 			if f.finder.searches == 0 || len(f.finder.releaseReads) != 0 || len(f.finder.recordingReads) != 0 {
 				t.Fatalf("应按名称查询且无需按外部编号复核，搜索 %d 次、读取发行 %v、读取录音 %v",
@@ -226,7 +226,7 @@ func TestPostgreSQLProgramUpgrade109ReidentifiesUnlinkedModelResults(t *testing.
 			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT needs_work FROM curation_work_states
 				WHERE subject='release' AND target_id=$1`, f.releaseID).Scan(&needsWork))
 			if needsWork {
-				t.Fatal("109 重查结论应确认发行队列项")
+				t.Fatal("当前规则重查结论应确认发行队列项")
 			}
 			results, err := f.writer.ReleaseMatchResults(ctx, f.releaseID)
 			requirePendingRefreshOK(t, err)
@@ -238,7 +238,7 @@ func TestPostgreSQLProgramUpgrade109ReidentifiesUnlinkedModelResults(t *testing.
 	}
 }
 
-func TestPostgreSQLProgramUpgrade109ResumesModelRecheck(t *testing.T) {
+func TestPostgreSQLProgramUpgradeResumesModelRecheckFrom109(t *testing.T) {
 	ctx := t.Context()
 	f := newShelvedPendingFixture(t, "release_match")
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
@@ -257,7 +257,7 @@ func TestPostgreSQLProgramUpgrade109ResumesModelRecheck(t *testing.T) {
 	now := f.worker.opts.Now()
 	const generation = 7
 	state := curation.WorkState{Subject: "release", TargetID: f.releaseID, Status: "try_later",
-		RuleVersion: 109, MatchRuleVersion: 109, Generation: generation, NextAttemptAt: &now, RetryCount: 1,
+		RuleVersion: 109, MatchRuleVersion: MatchRuleVersion, Generation: generation, NextAttemptAt: &now, RetryCount: 1,
 		Result: jsonValue(releaseReviewState{Method: "model", Retry: &matchRetry{
 			Files: e.FileDigest, Step: "model_recheck", Kind: "album", Source: "musicbrainz", Reason: "invalid_response",
 		}})}

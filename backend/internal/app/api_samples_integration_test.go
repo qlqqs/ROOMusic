@@ -409,6 +409,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordExternalCurationSamples(t, samples)
 	recordCurationCLinkSamples(t, samples)
 	recordReleaseMatchResultSamples(t, samples)
+	recordReleaseGroupFallbackSamples(t, samples)
 	recordManualArtistWebSearchSamples(t, samples)
 	recordProgramMatchSamples(t, samples)
 	recordRelaxedMatchSamples(t, samples)

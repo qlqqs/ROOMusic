@@ -247,7 +247,7 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 }
 
 func releaseQueueNeeds(e catalog.CurationEvidence, state curation.WorkState, d releaseDigests, opts projectionOptions) bool {
-	if state.Status == "query_error" && state.MatchRuleVersion == MatchRuleVersion {
+	if state.Status == "query_error" && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
 		return false
 	}
 	if state.Status == "try_later" && state.RetrySource != "" && state.MatchRuleVersion == MatchRuleVersion {

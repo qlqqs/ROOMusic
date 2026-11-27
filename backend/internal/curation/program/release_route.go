@@ -56,7 +56,9 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	state := u.releaseState
 	fixed := (state.Status == "matched" || cursor.resume == "existing_link") && (e.ExternalID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != "")
 	modelVersion := matchedRecheckVersions["model"]
-	modelUpgrade := state.Status == "matched" && (modelVersion != 0 && state.RequeryMatchVersion == modelVersion || state.MatchRuleVersion < modelVersion)
+	// 跨过 109 直接升级时，投影已登记当前版本，原结论的规则版本仍在 RuleVersion。
+	legacyModel := state.RequeryMatchVersion != 0 && state.RuleVersion > 0 && state.RuleVersion < modelVersion
+	modelUpgrade := state.Status == "matched" && (state.RequeryMatchVersion == modelVersion && modelVersion != 0 || state.MatchRuleVersion < modelVersion || legacyModel)
 	retryModel := cursor.resume == "model_recheck" || cursor.resume == "edition_model_review"
 	modelRecheck := review.Method == "model" && hasRecheckableLink(e) && (modelUpgrade || retryModel)
 	due := state.Status == "matched" && state.NextAttemptAt != nil && !w.opts.Now().Before(*state.NextAttemptAt)
@@ -162,6 +164,9 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	case "uncertain":
 		out.status = "conflict"
 		if m.Method == "search" {
+			if m.Snapshot.hasReleaseGroupSearch() && (slices.Contains(out.match.Conflicts, "list_truncated") || slices.Contains(out.match.Conflicts, "ambiguous_editions") || slices.Contains(out.match.Conflicts, "request_limit")) {
+				break
+			}
 			if slices.Contains(out.match.Conflicts, "different_release_groups") || differentNamedGroups(curation.LocalSearchEvidence(e), out.match.Candidates) {
 				out.match.Conflicts = []string{"different_release_groups"}
 			} else {
