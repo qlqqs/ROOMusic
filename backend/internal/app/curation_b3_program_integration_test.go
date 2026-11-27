@@ -403,7 +403,12 @@ func TestPostgreSQLB3LegacyWorkReopenedOnce(t *testing.T) {
 		}
 		state := curation.WorkState{Subject: subject, TargetID: target, RuleVersion: program.StoredRuleVersion,
 			InputDigest: digest, Status: status, Result: data, Attempts: 6, Generation: 7}
-		if subject == "release" {
+		switch subject {
+		case "lyrics":
+			// 预置当前歌词规则版本，隔离歌词规则升级对旧指纹工作的影响。
+			const currentLyricsRuleVersion int16 = 102
+			state.RuleVersion = currentLyricsRuleVersion
+		case "release":
 			// 保留旧的无指纹结果，隔离当前规则版本，不让版本迁移先触发全量补查。
 			state.RuleVersion, state.MatchRuleVersion = program.MatchRuleVersion, program.MatchRuleVersion
 			state.FileDigest = evidence.FileDigest
