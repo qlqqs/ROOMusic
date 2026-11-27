@@ -63,6 +63,29 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 	}
 }
 
+func TestCheckFillFieldsTitlesFromFilenames(t *testing.T) {
+	for _, tc := range []struct{ filename, value, realTitle, reason string }{
+		{"1-01 星の海.flac", "星の海", "", ""},
+		{"1.01 星の海.flac", "星の海", "", ""},
+		{"7 Rings.flac", "Rings", "7 Rings", "real_tag_replacement"},
+	} {
+		t.Run(tc.filename, func(t *testing.T) {
+			segment := 1
+			file := FillFile{ID: "track", Path: "合成专辑/" + tc.filename}
+			if tc.realTitle != "" {
+				file.Tags = map[string][]string{"TITLE": {tc.realTitle}}
+				file.Real = map[string][]string{"title": {tc.realTitle}}
+			}
+			item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{file}}}}
+			got := CheckFillFields(item, []FillField{{
+				Target: "track", Field: "title", Value: tc.value,
+				Source: FillCitation{File: "track", Segment: &segment, Quote: tc.filename},
+			}})
+			assertFillReasons(t, got, []string{tc.reason})
+		})
+	}
+}
+
 func TestCheckFillFieldsBracketValues(t *testing.T) {
 	for _, tc := range []struct{ field, source, value string }{
 		{"year", "夜航 (2024-02-11)", "2024"},
@@ -130,6 +153,16 @@ func TestCheckFillFieldsRealTagsAndSharedFragments(t *testing.T) {
 		checks := CheckFillFields(copy, []FillField{
 			{"release", "album", "同名片段", tag("b", "ALBUM", "同名片段")},
 			{"release", "album_artist", "同名片段", tag("b", "ARTIST", "同名片段")},
+		})
+		assertFillReasons(t, checks, []string{"", ""})
+	})
+	t.Run("同一路径段可分别引用艺人和专辑", func(t *testing.T) {
+		item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
+			ID: "track", Path: "艺人 - 专辑/01 曲.flac",
+		}}}}}
+		checks := CheckFillFields(item, []FillField{
+			{Target: "release", Field: "album_artist", Value: "艺人", Source: FillCitation{File: "track", Segment: &dir, Quote: "艺人"}},
+			{Target: "release", Field: "album", Value: "专辑", Source: FillCitation{File: "track", Segment: &dir, Quote: "专辑"}},
 		})
 		assertFillReasons(t, checks, []string{"", ""})
 	})
