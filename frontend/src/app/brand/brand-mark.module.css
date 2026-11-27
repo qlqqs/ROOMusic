@@ -1,6 +1,7 @@
+/* 基线对齐：图片的基线是它的底边，文字基线因此落在图标底边上。图标轻微下沉，抵消字形在基线下的过冲。 */
 .mark {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.4em;
 }
 
@@ -8,4 +9,5 @@
   flex: none;
   width: 1.4em;
   height: 1.4em;
+  translate: 0 0.05em;
 }

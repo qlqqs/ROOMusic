@@ -1,7 +1,7 @@
-/* 版本号跟在字标后面。字标的基线取自图标底部，不能用 baseline 对齐；居中后由 .version 下移到文字基线。 */
+/* 版本号跟在字标后面，与 ROOMusic 文字、图标底边落在同一条基线上。 */
 .row {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   min-width: 0;
   max-width: 100%;
@@ -19,8 +19,6 @@
 
 /* 等宽次要色小字，不抢品牌的分量；预发布版本号较长时截断，完整版本在读屏名里。 */
 .version {
-  position: relative;
-  top: 1px;
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
