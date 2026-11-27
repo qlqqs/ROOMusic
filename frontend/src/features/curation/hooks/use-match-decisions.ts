@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useRef } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
-import { adoptMusicBrainzName, fetchCurationConflicts, selectMatchCandidate } from "../api/endpoints";
+import { adoptMusicBrainzName, fetchCurationConflicts, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
 import { curationKeys } from "../query-keys";
 
 /** 有冲突的专辑一页的条数。 */
@@ -50,5 +50,35 @@ export function useAdoptMusicBrainzName(releaseId: string, refresh: () => void) 
   return useMutation({
     mutationFn: (name: { targetId: string; field: string; basisOperationId: string; revision: number }) => adoptMusicBrainzName(releaseId, name, newIdempotencyKey()),
     onSuccess: () => refresh(),
+  });
+}
+
+export function useShelvedItems(page: number) {
+  const { generation } = useViewerScope();
+  return useQuery({
+    queryKey: [...curationKeys.all(generation), "shelved", page],
+    queryFn: ({ signal }) => fetchShelvedItems(page, signal),
+    select: (response) => response.data,
+    staleTime: 0,
+  });
+}
+
+export function useRetryCuration() {
+  const cache = useQueryClient();
+  const scope = useViewerScope();
+  const keys = useRef(new Map<string, string>());
+  return useMutation({
+    mutationFn: (target: string) => {
+      const key = keys.current.get(target) ?? newIdempotencyKey();
+      keys.current.set(target, key);
+      return retryCuration(target, key);
+    },
+    onSuccess: (_, target) => {
+      keys.current.delete(target);
+      if (scope.isCurrent()) {
+        void cache.invalidateQueries({ queryKey: curationKeys.progress(scope.generation) });
+        void cache.invalidateQueries({ queryKey: [...curationKeys.all(scope.generation), "shelved"] });
+      }
+    },
   });
 }

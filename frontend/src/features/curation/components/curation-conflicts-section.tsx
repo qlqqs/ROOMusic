@@ -5,6 +5,7 @@ import { Pagination, QueryContent, SettingsGroup, Skeleton } from "../../../shar
 import { sourceName } from "../../governance";
 import { conflictReasonText } from "../curation-text";
 import { useCurationConflicts } from "../hooks/use-match-decisions";
+import { RecheckButton } from "./release-match-results";
 import { MatchCandidates } from "./match-candidates";
 import styles from "./curation-sections.module.css";
 
@@ -46,6 +47,7 @@ export function CurationConflictsSection({ page, refresh }: { page: number; refr
                       {item.checked_at === null ? "" : ` · ${formatDateTime(item.checked_at)} 查询`}
                     </span>
                   </p>
+                  <RecheckButton releaseId={item.release_id} />
                   <MatchCandidates releaseId={item.release_id} source={item.source} snapshotId={item.snapshot_id} candidates={item.candidates} refresh={refresh} />
                 </li>
               ))}

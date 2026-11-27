@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"io"
 	"log/slog"
 	"net/http"
@@ -74,6 +75,17 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/classifications", h.admin(h.classifications))
 	mux.HandleFunc("GET "+base+"/releases/{id}/match-results", h.admin(h.releaseMatchResults))
 	mux.HandleFunc("POST "+base+"/releases/{id}/recheck", h.admin(h.recheckUnlisted))
+	mux.HandleFunc("POST "+base+"/recheck", h.admin(h.retryCuration("releases")))
+	mux.HandleFunc("GET "+base+"/shelved", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
+		page, size, ok := pagination(w, r)
+		if !ok {
+			return
+		}
+		result, err := h.writer.ShelvedItems(r.Context(), page, size)
+		h.respond(w, r, result, err)
+	}))
+	mux.HandleFunc("POST "+base+"/shelved/retry", h.admin(h.retryCuration("shelved")))
+	mux.HandleFunc("POST "+base+"/shelved/{id}/retry", h.admin(h.retryCuration("")))
 	mux.HandleFunc("GET "+base+"/progress", h.admin(h.progress))
 	mux.HandleFunc("POST "+base+"/model/retry", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		p, err := h.model.RetryModel(r.Context())
@@ -155,6 +167,21 @@ func (h *Handlers) recheckUnlisted(w http.ResponseWriter, r *http.Request, _ ide
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func (h *Handlers) retryCuration(scope string) func(http.ResponseWriter, *http.Request, identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		target := scope
+		if scope == "" {
+			target = r.PathValue("id")
+			if !uuid.Valid(target) {
+				h.respond(w, r, nil, operations.Invalid("invalid_input", "待定项编号无效"))
+				return
+			}
+		}
+		count, err := h.writer.RetryCuration(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), target)
+		h.respond(w, r, map[string]int{"count": count}, err)
+	}
 }
 
 func (h *Handlers) classifications(w http.ResponseWriter, r *http.Request, _ identity.User) {
@@ -326,6 +353,6 @@ func (h *Handlers) clearSuppression(w http.ResponseWriter, r *http.Request, _ id
 }
 
 func (h *Handlers) releaseMatchResults(w http.ResponseWriter, r *http.Request, _ identity.User) {
-	results, err := h.writer.ReleaseMatchResults(r.Context(), r.PathValue("id"))
-	h.respond(w, r, map[string]any{"results": results}, err)
+	results, eligible, err := h.writer.MatchResultsWithEligibility(r.Context(), r.PathValue("id"))
+	h.respond(w, r, map[string]any{"results": results, "recheckable": eligible}, err)
 }

@@ -202,12 +202,16 @@ func (s *Sources) SetEnabled(ctx context.Context, id, actorID string, enabled bo
 	if err := lockPluginSettings(ctx, tx, r, enabled); err != nil {
 		return SourceSettings{}, err
 	}
+	previous, err := s.sourceBeforeChange(ctx, tx, r)
+	if err != nil {
+		return SourceSettings{}, err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO curation_source_settings(source,enabled,updated_by) VALUES($1,$2,$3)
  ON CONFLICT(source) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=now()`, id, enabled, actorID)
 	if err != nil {
 		return SourceSettings{}, err
 	}
-	return s.committedSourceState(ctx, tx, r)
+	return s.committedSourceState(ctx, tx, r, previous)
 }
 
 // 管理员提交的开关和密钥只对当前确认的版本有效。行锁与升级、删除串行。
@@ -233,7 +237,18 @@ func lockPluginSettings(ctx context.Context, tx *sql.Tx, r SourceRegistration, e
 	return nil
 }
 
-func (s *Sources) committedSourceState(ctx context.Context, tx *sql.Tx, r SourceRegistration) (SourceSettings, error) {
+func (s *Sources) sourceBeforeChange(ctx context.Context, tx *sql.Tx, r SourceRegistration) (SourceSettings, error) {
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM curation_settings WHERE id=1 FOR UPDATE`); err != nil {
+		return SourceSettings{}, err
+	}
+	settings, err := loadSettings(ctx, tx)
+	if err != nil {
+		return SourceSettings{}, err
+	}
+	return s.sourceState(ctx, tx, r, settings)
+}
+
+func (s *Sources) committedSourceState(ctx context.Context, tx *sql.Tx, r SourceRegistration, previous SourceSettings) (SourceSettings, error) {
 	settings, err := loadSettings(ctx, tx)
 	if err != nil {
 		return SourceSettings{}, err
@@ -242,7 +257,49 @@ func (s *Sources) committedSourceState(ctx context.Context, tx *sql.Tx, r Source
 	if err != nil {
 		return SourceSettings{}, err
 	}
+	if !previous.Active && item.Active {
+		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=true,patrol_revision=patrol_revision+1,
+ requery_match_version=CASE WHEN subject='release' THEN COALESCE(match_rule_version,rule_version) ELSE requery_match_version END,
+ input_digest=CASE WHEN subject='release' THEN input_digest ELSE '' END,next_attempt_at=now(),updated_at=now(),
+ result=result-'judge'
+ WHERE subject IN ('release','artwork','lyrics') AND status<>'matched' AND ((result->'skipped_sources') ? $1 OR
+ ($1='acoustid' AND result->>'fingerprint'='unavailable'))`, item.ID)
+		if err != nil {
+			return SourceSettings{}, err
+		}
+	}
 	return item, tx.Commit()
+}
+
+// 把跳过的步骤写入该项结果。与配置写入共用设置行锁，来源在登记前已恢复时立即重新取项。
+func (s *Sources) NoteSkippedStep(ctx context.Context, subject, target, source, step string) (bool, error) {
+	r, ok := s.lookup(source)
+	if !ok {
+		return false, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	settings, err := loadSettings(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	item, err := s.sourceState(ctx, tx, r, settings)
+	if err != nil {
+		return false, err
+	}
+	if item.Active {
+		return true, tx.Commit()
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET result=result ||
+ jsonb_build_object('skipped_sources',COALESCE(result->'skipped_sources','{}'::jsonb) || jsonb_build_object($3::text,$4::text))
+ WHERE subject=$1 AND target_id=$2 AND result->'skipped_sources'->>$3 IS DISTINCT FROM $4`, subject, target, source, step)
+	if err != nil {
+		return false, err
+	}
+	return false, tx.Commit()
 }
 
 func (s *Sources) Check(ctx context.Context, id string) error {

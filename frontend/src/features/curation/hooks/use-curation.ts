@@ -160,11 +160,11 @@ export function useReleaseMatchResults(releaseId: string) {
   return useQuery({
     queryKey: curationKeys.matchResults(generation, releaseId),
     queryFn: ({ signal }) => fetchReleaseMatchResults(releaseId, signal),
-    select: (response) => response.data.results,
+    select: (response) => response.data,
   });
 }
 
-/** 手动重查一张普通未匹配的发行：受理后让这一张的结论与整理进度重新读取（结果由后台写回，可能要过一会儿才变）。 */
+/** 手动重查一张待重新识别的发行：受理后让这一张的结论与整理进度重新读取（结果由后台写回，可能要过一会儿才变）。 */
 export function useRecheckRelease(releaseId: string) {
   const queryClient = useQueryClient();
   const scope = useViewerScope();

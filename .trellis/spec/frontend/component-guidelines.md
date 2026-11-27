@@ -148,3 +148,5 @@ exact incidental DOM tree.
 See [Hook Guidelines](./hook-guidelines.md),
 [Type Safety](./type-safety.md), and the
 Core 0 UI requirements（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-rebuild/prd.md`）.
+
+自动整理页在结果计数旁提供批量重查图标，确认时显示发行数及已匹配发行的处理范围。在待定项计数处展开搁置详情，列出专辑、艺人、中文原因和时间，单项与全部重试均使用带提示及读屏名的图标。停用的来源队列显示原因。

@@ -200,6 +200,60 @@ func rejectionKey(f ModelFailure) string {
 	return fmt.Sprintf("reject/%d/%s", f.Status, detail)
 }
 
+// 只刷新本会话实际提交且返回过期的项，同批未提交项照常计空答。
+func (w *Writer) RefreshStaleSubmissions(ctx context.Context, conversation string, claimed []PendingItem) ([]PendingItem, error) {
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT p.id FROM curation_pending_items p
+ WHERE p.conversation_id=$1 AND p.status='in_progress' AND EXISTS (
+ SELECT FROM steward_messages m JOIN steward_tool_calls c ON c.message_id=m.id
+ WHERE m.conversation_id=p.conversation_id AND c.status='failed' AND c.error_code='item_stale'
+ AND lower(c.input->>'item_id')=p.id::text) ORDER BY p.id FOR UPDATE`, conversation)
+	if err != nil {
+		return nil, err
+	}
+	stale := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		stale[id] = true
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	var remaining []PendingItem
+	for _, p := range claimed {
+		if !stale[p.ID] {
+			remaining = append(remaining, p)
+			continue
+		}
+		if p.Kind == "local_cleanup" {
+			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE id=$1`, p.ID)
+			if err == nil {
+				err = ProjectLocalItems(ctx, tx, []string{p.TargetID}, nil)
+			}
+		} else {
+			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_model',conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now() WHERE id=$1`, p.ID)
+			if err == nil && (p.Kind == "release_match" || p.Kind == "recording_match") {
+				_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=true,patrol_revision=patrol_revision+1,
+ requery_match_version=COALESCE(match_rule_version,rule_version),next_attempt_at=now(),result=result-'judge',updated_at=now()
+ WHERE subject='release' AND target_id=$1 AND status IN ('conflict','unmatched')`, p.TargetID)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return remaining, tx.Commit()
+}
+
 func (w *Writer) FailModelItems(ctx context.Context, config, conversation string, items []PendingItem, f ModelFailure, now time.Time) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {

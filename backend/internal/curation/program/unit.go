@@ -10,6 +10,7 @@ import (
 )
 
 type unit struct {
+	skippedSources         map[string]string
 	judge                  *curation.JudgeCursor
 	w                      *Worker
 	subject, id, provider  string
@@ -23,6 +24,21 @@ type unit struct {
 	offline, programOnly   bool
 	identityDigest         string
 	fixedGeneration        bool
+}
+
+func (u *unit) skipped(ctx context.Context, source, step string) error {
+	recovered, err := u.w.sources.NoteSkippedStep(ctx, u.subject, u.id, source, step)
+	if err != nil {
+		return err
+	}
+	if recovered {
+		return errReleaseChanged
+	}
+	if u.skippedSources == nil {
+		u.skippedSources = map[string]string{}
+	}
+	u.skippedSources[source] = step
+	return nil
 }
 
 // 以目标 UUID 为命名空间，名称中的字段顺序固定。

@@ -121,6 +121,27 @@ const sameModelInputsSQL = `(COALESCE(p.identity_digest,p.input_digest)=COALESCE
 
 const keepModelRouteSQL = `(` + sameModelInputsSQL + ` OR p.source_retry_count>0)`
 
+// 各类待定项共用匹配规则升级的重试机会。旧的本地辅助和核对项从发行工作状态取得上次版本。
+func ReopenNoResultItems(ctx context.Context, tx *sql.Tx, releases []string, matchVersion int16) error {
+	_, err := tx.ExecContext(ctx, `WITH reopened AS (
+ UPDATE curation_pending_items p SET
+ status=CASE WHEN p.route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
+ empty_count=0,attempts=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
+ conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now(),match_rule_version=$2,
+ rule_version=CASE WHEN p.kind IN ('release_match','recording_match') THEN $2 ELSE p.rule_version END
+ FROM curation_work_states w WHERE w.subject='release' AND p.target_id=w.target_id
+ AND p.target_id=ANY($1::uuid[]) AND p.status='shelved' AND p.model_stop_code='no_result'
+ AND (COALESCE(p.match_rule_version,w.match_rule_version,w.rule_version)<>$2 OR
+ (p.kind IN ('release_match','recording_match') AND p.rule_version<>$2))
+ RETURNING p.id,p.target_id,p.kind),
+ rechecks AS (UPDATE curation_work_states SET requery_match_version=$2,needs_work=true,next_attempt_at=now(),result=result-'judge'
+ WHERE subject='release' AND status IN ('unmatched','conflict') AND target_id IN
+ (SELECT target_id FROM reopened WHERE kind IN ('release_match','recording_match')))
+ UPDATE curation_model_state SET pause_kind=NULL,reason_code=NULL,reason_detail=NULL,retry_at=NULL,streak_items='{}',streak_key=''
+ WHERE pause_kind='empty_replies' AND EXISTS(SELECT FROM reopened WHERE id=ANY(streak_items))`, releases, matchVersion)
+	return err
+}
+
 func UpsertPendingItem(ctx context.Context, q Execer, item PendingItem) error {
 	target, insert := item.TargetID, `INSERT INTO curation_pending_items AS p(target_type,target_id,kind,status,rule_version,input_digest,evidence,candidates,conflicts,match_rule_version,identity_digest,route)
  SELECT 'release',$1,$2,CASE WHEN $10 IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,$3,$4,$5,COALESCE($6::jsonb,'[]'),COALESCE($7::jsonb,'[]'),NULLIF($8::smallint,0),NULLIF($9,''),NULLIF($10,'')
@@ -144,7 +165,7 @@ func UpsertPendingItem(ctx context.Context, q Execer, item PendingItem) error {
  route=CASE WHEN `+keepModelRouteSQL+` AND p.route IN ('lookup','web') THEN p.route ELSE excluded.route END,
  status=CASE WHEN p.status='in_progress' THEN p.status WHEN `+keepModelRouteSQL+` AND p.route IN ('lookup','web')
  THEN 'waiting_route' ELSE excluded.status END,
- empty_count=CASE WHEN COALESCE(p.identity_digest,p.input_digest)=COALESCE(excluded.identity_digest,excluded.input_digest) THEN p.empty_count ELSE 0 END,
+ empty_count=CASE WHEN p.status='shelved' THEN 0 WHEN COALESCE(p.identity_digest,p.input_digest)=COALESCE(excluded.identity_digest,excluded.input_digest) THEN p.empty_count ELSE 0 END,
  single_request=p.single_request AND COALESCE(p.identity_digest,p.input_digest)=COALESCE(excluded.identity_digest,excluded.input_digest),
  model_stop_code=NULL,
  attempts=CASE WHEN p.status='shelved' THEN 0 ELSE p.attempts END,
@@ -154,7 +175,8 @@ func UpsertPendingItem(ctx context.Context, q Execer, item PendingItem) error {
  review_retries=CASE WHEN p.status='in_progress' THEN p.review_retries ELSE 0 END,
  next_attempt_at=CASE WHEN p.empty_count>0 AND COALESCE(p.identity_digest,p.input_digest)<>COALESCE(excluded.identity_digest,excluded.input_digest) THEN NULL WHEN p.status IN ('waiting_model','in_progress') OR (p.status='waiting_route' AND `+keepModelRouteSQL+`) THEN p.next_attempt_at END
  WHERE p.status IN ('waiting_model','waiting_route','in_progress')
- OR (p.status='shelved' AND (COALESCE(p.identity_digest,p.input_digest)<>COALESCE(excluded.identity_digest,excluded.input_digest) OR (p.model_stop_code IS NULL AND (p.candidates IS DISTINCT FROM excluded.candidates OR
+ OR (p.status='shelved' AND ((p.model_stop_code='no_result' AND (p.rule_version,p.match_rule_version)
+ IS DISTINCT FROM (excluded.rule_version,excluded.match_rule_version)) OR COALESCE(p.identity_digest,p.input_digest)<>COALESCE(excluded.identity_digest,excluded.input_digest) OR (p.model_stop_code IS NULL AND (p.candidates IS DISTINCT FROM excluded.candidates OR
      CASE WHEN p.identity_digest IS NOT NULL AND excluded.identity_digest IS NOT NULL THEN p.identity_digest<>excluded.identity_digest
           ELSE p.input_digest<>excluded.input_digest OR p.conflicts IS DISTINCT FROM excluded.conflicts END))))`, target, item.Kind, item.RuleVersion, item.InputDigest, item.Evidence, item.Candidates, item.Conflicts, item.MatchRuleVersion, item.IdentityDigest, item.Route)
 	return err

@@ -104,14 +104,19 @@ func (w *Worker) backfillFieldCredits(ctx context.Context, tx *sql.Tx, e catalog
 
 // 本地投影与模型待定项使用同一份目录输入。模型也可并发写入匹配结论。
 func updateReleaseProjection(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, s *curation.WorkState, d releaseDigests, version int16) error {
+	changed := (s.Status == "unmatched" || s.Status == "conflict") && (s.InputDigest != d.full || s.IdentityDigest != d.identity)
+	if changed {
+		s.RequeryMatchVersion = version
+	}
 	if err := refreshMatchItem(ctx, tx, e, *s, d, version); err != nil {
 		return err
 	}
 	err := tx.QueryRowContext(ctx, `UPDATE curation_work_states SET
  local_rule_version=$2,match_rule_version=$3,input_digest=$4,identity_digest=$5,gap_digest=$6,requery_match_version=NULLIF($7::smallint,0),
+ needs_work=needs_work OR $12, result=CASE WHEN $12 THEN result-'judge' ELSE result END,
  updated_at=now() WHERE subject='release' AND target_id=$1 AND generation=$8 AND input_digest=$9
- AND match_rule_version IS NOT DISTINCT FROM NULLIF($10::smallint,0) AND patrol_revision=$11 RETURNING updated_at`,
-		e.ID, LocalRuleVersion, version, d.full, d.identity, d.gap, s.RequeryMatchVersion, s.Generation, s.InputDigest, s.MatchRuleVersion, s.PatrolRevision).Scan(&s.UpdatedAt)
+ AND match_rule_version IS NOT DISTINCT FROM NULLIF($10::smallint,0) AND patrol_revision=$11 RETURNING updated_at,result`,
+		e.ID, LocalRuleVersion, version, d.full, d.identity, d.gap, s.RequeryMatchVersion, s.Generation, s.InputDigest, s.MatchRuleVersion, s.PatrolRevision, changed).Scan(&s.UpdatedAt, &s.Result)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errReleaseChanged
 	}
@@ -122,7 +127,7 @@ func updateReleaseProjection(ctx context.Context, tx *sql.Tx, e catalog.Curation
 	return err
 }
 
-// 刷新同一识别输入的模型证据与完整校验，保留原项状态、候选和会话。
+// 可领取项跟随当前证据。搁置项保留旧摘要供重判比较，在途项保留领取时的依据。
 func refreshMatchItem(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, previous curation.WorkState, d releaseDigests, version int16) error {
 	var result struct{ Method string }
 	if len(previous.Result) > 0 {
@@ -132,9 +137,8 @@ func refreshMatchItem(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidenc
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET
  match_rule_version=$3,identity_digest=$4,input_digest=$5,evidence=evidence || $6::jsonb
- WHERE target_id=$1 AND kind=$2 AND status IN ('waiting_model','waiting_route','shelved','in_progress')
- AND (identity_digest=$4 OR (identity_digest IS NULL AND input_digest=$7 AND input_digest=$5))`,
-		e.ID, matchItemKind(e), version, d.identity, d.full, jsonValue(pendingMatchEvidence(e, result.Method)), previous.InputDigest)
+ WHERE target_id=$1 AND kind=$2 AND status IN ('waiting_model','waiting_route')`,
+		e.ID, matchItemKind(e), version, d.identity, d.full, jsonValue(pendingMatchEvidence(e, result.Method)))
 	return err
 }
 

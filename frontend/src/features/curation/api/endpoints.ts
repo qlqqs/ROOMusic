@@ -8,6 +8,8 @@ import {
   decodeCurationModelRetry,
   decodeArtistWebQueue,
   decodeConflictPage,
+  decodeShelvedPage,
+  decodeRetryCount,
   decodeCurationProgress,
   decodeMatchSelection,
   decodeReleaseMatchResults,
@@ -92,7 +94,7 @@ export function fetchCurationProgress(signal?: AbortSignal): Promise<ApiResponse
 }
 
 /** 一张发行在各来源的识别结论（管理员），按来源排序；没有记录时为空数组。 */
-export function fetchReleaseMatchResults(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<{ results: ReleaseMatchResultDTO[] }>> {
+export function fetchReleaseMatchResults(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<{ results: ReleaseMatchResultDTO[]; recheckable?: boolean }>> {
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/releases/${releaseId}/match-results`, signal }, decodeReleaseMatchResults);
 }
 
@@ -184,4 +186,13 @@ export function clearSuppression(id: string): Promise<ApiResponse<null>> {
 /** 当前管理员名下的自动整理会话（M7 D），新的在前；不在普通会话列表里，打开、接回与续聊用管家的会话页。 */
 export function fetchCurationConversations(page: number, pageSize: number, signal?: AbortSignal): Promise<ApiResponse<CurationConversationPageDTO>> {
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/conversations?page=${page}&page_size=${pageSize}`, signal }, decodeCurationConversationPage);
+}
+
+export function fetchShelvedItems(page: number, signal?: AbortSignal) {
+  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/shelved?page=${page}&page_size=${CURATION_PAGE_SIZE}`, signal }, decodeShelvedPage);
+}
+
+export function retryCuration(target: string, idempotencyKey: string) {
+  const path = target === "releases" ? "recheck" : target === "shelved" ? "shelved/retry" : `shelved/${encodeURIComponent(target)}/retry`;
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/${path}`, idempotencyKey }, decodeRetryCount);
 }

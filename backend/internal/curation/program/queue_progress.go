@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -126,10 +127,45 @@ func (w *Worker) queueSnapshot(subject string, now time.Time) (curation.QueuePro
 	return p, m.reason, m.source
 }
 
+// 同一队列可有多个来源，任一可用时保留该队列自己的统计。
+func inactiveQueueSource(subject string, list []curation.SourceSettings) *curation.SourceSettings {
+	var caps []sources.Capability
+	switch subject {
+	case "release":
+		caps = []sources.Capability{sources.ReleaseLookup}
+	case "fingerprint":
+		caps = []sources.Capability{sources.FingerprintLookup}
+	case "lyrics":
+		caps = []sources.Capability{sources.LyricsLookup}
+	case "artwork":
+		caps = []sources.Capability{sources.CoverArt}
+	case "artist_media":
+		caps = []sources.Capability{sources.ArtistImageLookup, sources.ArtistBioLookup}
+	}
+	var inactive *curation.SourceSettings
+	for i := range list {
+		s := &list[i]
+		if !slices.ContainsFunc(caps, func(cap sources.Capability) bool { return slices.Contains(s.Capabilities, cap) }) {
+			continue
+		}
+		if s.Active {
+			return nil
+		}
+		if inactive == nil {
+			inactive = s
+		}
+	}
+	return inactive
+}
+
 func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, error) {
 	var result curation.ProgramQueues
 	now := w.opts.Now()
 	global := w.State()
+	list, err := w.sources.List(ctx)
+	if err != nil {
+		return result, err
+	}
 	for i, subject := range curation.ProgramQueueSubjects {
 		p, reason, source := w.queueSnapshot(subject, now)
 		remaining, ready, stable, err := w.queueCounts(ctx, subject)
@@ -164,10 +200,21 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 				return result, err
 			}
 		}
+		inactive := inactiveQueueSource(subject, list)
 		switch {
 		case global == "disabled" || global == "paused" || global == "waiting_for_scan":
 			p.State, reason = global, global
 			p.Source, p.RetryAt = nil, nil
+		case inactive != nil:
+			p.State, reason = "disabled", "source_disabled"
+			p.Source, p.RetryAt, p.InactiveReason = &inactive.ID, nil, inactive.InactiveReason
+			for _, key := range inactive.Keys {
+				if !key.Optional && !key.Configured {
+					p.MissingKey = key.Name
+					break
+				}
+			}
+			p.Ready = 0
 		case p.Remaining == 0:
 			p.State = "idle"
 			reason = ""
@@ -187,7 +234,9 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 				p.Ready = 0
 			}
 		}
-		if remaining == 0 {
+		if p.InactiveReason != nil {
+			p.ETASeconds = nil
+		} else if remaining == 0 {
 			eta := int64(0)
 			p.ETASeconds = &eta
 		} else if p.CompletedItemsPerSecond != nil && (reason == "" || p.RetryAt != nil) {

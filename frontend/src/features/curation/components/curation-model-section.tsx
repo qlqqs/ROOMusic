@@ -4,11 +4,12 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Button, Disclosure, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import type { CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings, tokenText } from "../curation-text";
 import { useCurationConversations, useCurationProgress, useRetryCurationModel, useUpdateCurationSettings, type CurationSettingsChange } from "../hooks/use-curation";
+import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
 
 const AGENT_SETTINGS = "/settings/agent";
@@ -122,6 +123,7 @@ function ModelRows({
       <SettingRow label="待定项" plainLabel>
         <span className={styles.value}>{counts.every(([, n]) => n === 0) ? "没有" : counts.map(([label, n]) => `${label} ${formatCount(n)}`).join(" · ")}</span>
       </SettingRow>
+      {items.shelved > 0 ? <Disclosure title="搁置项" detail={`（${formatCount(items.shelved)}）`}><ShelvedItems /></Disclosure> : null}
       <RecentConversations />
     </>
   );

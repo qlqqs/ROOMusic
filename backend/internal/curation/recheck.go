@@ -1,0 +1,84 @@
+package curation
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+)
+
+const visibleReleasesCTE = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `)`
+const shelvedFilterSQL = `p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingTargetVisibleSQL
+
+func (w *Writer) ShelvedItems(ctx context.Context, page, size int) (json.RawMessage, error) {
+	var data []byte
+	err := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, shelved AS (
+ SELECT p.id,p.target_id release_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
+ coalesce(p.model_stop_code,CASE WHEN p.shelved_reason IN ('unhandled','item_limit') THEN p.shelved_reason ELSE 'shelved' END) reason,coalesce(p.shelved_reason,'') detail,p.updated_at shelved_at
+ FROM curation_pending_items p JOIN release_effective r ON r.id=p.target_id WHERE `+shelvedFilterSQL+`)
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY shelved_at DESC,id)
+ FROM (SELECT * FROM shelved ORDER BY shelved_at DESC,id LIMIT $2 OFFSET ($1::int-1)*$2) i),'[]'),
+ 'pagination',jsonb_build_object('page',$1::int,'page_size',$2::int,'total',(SELECT count(*) FROM shelved)))`, page, size).Scan(&data)
+	return data, err
+}
+
+// 批量命令与计数收据一同提交，同一管理员重发原键时读取第一次的结果。
+func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (int, error) {
+	key, ok := operations.NormalizeKey(key)
+	if !ok {
+		return 0, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
+	}
+	if scope != "releases" && scope != "shelved" && !uuid.Valid(scope) {
+		return 0, operations.Invalid("invalid_input", "待定项编号无效")
+	}
+	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `INSERT INTO curation_recheck_receipts(actor_id,request_key,scope) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, actor, key, scope)
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	var count int
+	if n == 0 {
+		var saved string
+		err = tx.QueryRowContext(ctx, `SELECT scope,count FROM curation_recheck_receipts WHERE actor_id=$1 AND request_key=$2`, actor, key).Scan(&saved, &count)
+		if err != nil {
+			return 0, err
+		}
+		if saved != scope {
+			return 0, operations.Conflict("idempotency_conflict", "幂等键已用于其他请求")
+		}
+		return count, tx.Commit()
+	}
+	if scope == "releases" {
+		r, err = tx.ExecContext(ctx, visibleReleasesCTE+" "+queueRecheckSQL)
+	} else {
+		r, err = tx.ExecContext(ctx, visibleReleasesCTE+` UPDATE curation_pending_items p SET
+ status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
+ attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
+ conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now()
+ WHERE `+shelvedFilterSQL+` AND ($1='shelved' OR p.id::text=$1)`, scope)
+	}
+	if err != nil {
+		return 0, err
+	}
+	n, err = r.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	count = int(n)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_recheck_receipts SET count=$3 WHERE actor_id=$1 AND request_key=$2`, actor, key, count)
+	if err != nil {
+		return 0, err
+	}
+	return count, tx.Commit()
+}

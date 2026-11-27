@@ -587,3 +587,80 @@ func TestPostgreSQLJudgeUncertainArtistPairCanAskOnNewEvidence(t *testing.T) {
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM steward_tool_calls WHERE tool_name='submit_verification' AND status='succeeded'`)
 	requireCurationRuleRequestCount(t, f, 2)
 }
+
+func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
+	f := newSchedulerFixture(t)
+	f.configure(t, &f.admin)
+	stale := judgeBatchItem(t, f, f.a)
+	omitted := judgeBatchItem(t, f, f.b)
+	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	request := f.next(t, false)
+	requireCurationRuleItems(t, request, stale.ID, omitted.ID)
+	claimed := f.item(t, stale.ID)
+	before := b3WorkState(t, f.application, "release", f.a)
+
+	// 模型已领取旧依据。只更新本地标签，保留音频文件及其摘要。
+	mustExec(t, f.application, `UPDATE releases SET title='合成新标签' WHERE id=$1`, f.a)
+	answer := curation.JudgeAnswer{ItemID: stale.ID, Decision: "judge", SelectedID: f.remote.ID}
+	raw, err := json.Marshal(map[string]any{"items": []curation.JudgeAnswer{answer}})
+	requireCurationOK(t, err)
+	request.reply <- request.frame(t, map[string]string{"content": string(raw)}, "stop")
+
+	schedulerWait(t, "本批漏答项记录空答", func() bool { return f.item(t, omitted.ID).EmptyCount == 1 })
+	app := f.application
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
+		WHERE m.conversation_id=$1 AND c.tool_name='submit_judge' AND c.error_code='item_stale' AND c.input->>'item_id'=$2`, claimed.ConversationID, stale.ID)
+	got := f.item(t, stale.ID)
+	after := b3WorkState(t, app, "release", f.a)
+	if got.Status != "waiting_model" || got.ConversationID != "" || got.EmptyCount != claimed.EmptyCount ||
+		got.Attempts != claimed.Attempts || got.NextAttemptAt != nil {
+		t.Errorf("过期项应退出领取、立即重排且保留计数，领取时 %+v，收尾后 %+v", claimed, got)
+	}
+	if after.RequeryMatchVersion != program.MatchRuleVersion || after.NextAttemptAt == nil || after.FileDigest != before.FileDigest {
+		t.Errorf("过期项应登记程序重查并保留文件摘要，之前 %+v，之后 %+v", before, after)
+	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND needs_work`, f.a)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_model_state WHERE streak_items=ARRAY[$1::uuid] AND pause_kind IS NULL`, omitted.ID)
+}
+
+func TestPostgreSQLCurationConflictEvidenceReplacesSnapshotRound2(t *testing.T) {
+	f, _, choice, checked := selectionFixture(t)
+	f.clock.now.Store(checked.Add(time.Hour).UnixNano())
+	f.sourceEnabled(t, "lrclib", false)
+	app := f.application
+	ctx := t.Context()
+	entries, err := f.writer.LoadCurationEvidence(ctx, []string{f.a})
+	requireCurationOK(t, err)
+	before := f.stateFor(t, "release", f.a)
+	mustExec(t, app, `UPDATE curation_work_states SET identity_digest=$2,gap_digest=$3,local_rule_version=$4,
+	needs_work=false,next_attempt_at=now()+interval '90 days' WHERE target_id=$1`,
+		f.a, program.IdentityDigest(entries[f.a]), program.GapDigest(entries[f.a]), program.LocalRuleVersion)
+	requireCurationOK(t, curation.UpsertPendingItem(ctx, app.database, curation.PendingItem{
+		TargetID: f.a, Kind: "release_match", RuleVersion: program.StoredRuleVersion,
+		MatchRuleVersion: program.MatchRuleVersion, InputDigest: before.InputDigest, IdentityDigest: program.IdentityDigest(entries[f.a]),
+		Evidence: json.RawMessage(`{}`),
+	}))
+	oldID := programString(t, app, `SELECT id FROM curation_pending_items WHERE target_id=$1`, f.a)
+	// 去掉推断前使用的错误标签，保留曲目文件。
+	mustExec(t, app, `DELETE FROM track_identifiers WHERE kind='mb_release'`)
+	mustExec(t, app, `UPDATE releases SET title='合成纠正后标题' WHERE id=$1`, f.a)
+	f.run(t)
+
+	after := f.assertRelease(t, f.a, "unmatched", "search")
+	if after.FileDigest != before.FileDigest || after.InputDigest == before.InputDigest || after.Generation != before.Generation+1 {
+		t.Errorf("只改证据应重新查询一次，之前 %+v，之后 %+v", before, after)
+	}
+	rows, err := f.writer.ReleaseMatchResults(ctx, f.a)
+	requireCurationOK(t, err)
+	if len(rows) != 1 || rows[0].Status != "unmatched" || rows[0].SnapshotID == choice.SnapshotID ||
+		rows[0].CheckedAt == nil || !rows[0].CheckedAt.After(checked) || string(rows[0].Candidates) != "[]" {
+		t.Errorf("新查询应替换旧冲突结论与候选，实际 %+v", rows)
+	}
+	pending, err := f.writer.PendingItem(ctx, oldID)
+	requireCurationOK(t, err)
+	if pending.Status != "resolved" && (pending.InputDigest != after.InputDigest || pending.IdentityDigest != after.IdentityDigest) {
+		t.Errorf("旧待定项应结案或刷新到新摘要，待定 %+v，状态 %+v", pending, after)
+	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='release_match'
+	AND status<>'resolved' AND (input_digest IS DISTINCT FROM $2 OR identity_digest IS DISTINCT FROM $3)`, f.a, after.InputDigest, after.IdentityDigest)
+}

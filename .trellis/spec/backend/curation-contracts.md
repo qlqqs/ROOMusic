@@ -109,13 +109,19 @@
 
 管家操作没有程序批次，`LoadProgramChanges` 的 `OtherOperation` 会触发队列重新投影。程序维护按现有对应补署名、艺人和适用的封面、歌词；管家写入的自动署名字段按版本对应操作派生的键核对来源，复用字段署名回填。管理员点名执行独立于后台总开关，仍须通过 MusicBrainz 来源开关和扫描闸门。后台运行后才执行后续补齐。
 
-`POST /api/v1/admin/curation/releases/{id}/recheck` 不带请求体，仅对原因不是 `candidates_revoked` 的 `unmatched` 有效，写入新的待核对标记并返回 `202`，否则返回 `409 not_unlisted`。`POST /api/v1/admin/curation/model/retry` 触发当前模型失败段重试并返回模型进度。
+`POST /api/v1/admin/curation/releases/{id}/recheck` 不带请求体，对可见且可整理的未匹配、冲突、搁置发行登记程序重查，返回 `202`。同一张的待执行请求合并。已匹配或尚未处理的发行返回 `409 not_unlisted`。`POST /api/v1/admin/curation/model/retry` 触发当前模型失败段重试并返回模型进度。
+
+`POST /api/v1/admin/curation/recheck` 批量登记相同范围的发行。进度的 `releases.recheckable` 是按发行去重的可重查数，单张的 `match-results` 返回布尔值 `recheckable`。已撤销候选的抑制标记继续生效。
+
+`GET /api/v1/admin/curation/shelved` 使用标准分页，按搁置时间倒序、同一时间按项编号返回。每行有 `id, release_id, title, artist, reason, detail, shelved_at`。与模型进度共用可见性条件，独立的手动艺人批次另行统计。`POST …/shelved/{id}/retry` 重试单项，`POST …/shelved/retry` 重试全部。重试清除该项的停止原因、空答次数和退避时间，重新进入对应模型队列。批量重查与搁置重试都要求管理员、同源和 UUID 型 `Idempotency-Key`，返回 `{count}`。同一操作者重放同键同范围取得原数量，改变范围返回 `409 idempotency_conflict`。
 
 `POST /api/v1/admin/curation/releases/{id}/adopt-name` 接受 `{target_id,field,basis_operation_id,expected_revision}` 和 `Idempotency-Key`。`target_id` 为发行或曲目的目标，`field` 为可采用的名称字段。请求标识或依据不是 UUID 返回 `400 invalid_input`，依据操作不存在或不是当前 MusicBrainz 对应返回 `409 item_stale`，预期人工版本变化返回 `409 revision_conflict`，成功写人工层并返回 `{field,effective_value,revision,operation_id}`。
 
 ### 2.7 规则版本、摘要和分类
 
 扫描本地规则版本、外部识别规则版本和资料投影规则版本分别保存。声纹匹配和匹配后的同位艺人提案共用外部识别版本 `MatchRuleVersion=108`。升级到 108 时，仅对未匹配、冲突和查询出错的发行登记补查。已匹配发行保留原结论；同位艺人提案的新规则从后续新匹配起生效。本地辅助版本由 `LocalRuleVersion` 提供。发行工作状态同时保存 `local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `file_digest`。外部识别摘要取扫描值、人工修正和本地辅助写入的自动值，不读取外部资料写入的自动值，摘要变化才使当前项重新排队。人工修正、来源开关、抑制标记、扫描结束和过期重试会改变相应摘要。
+
+文件摘要不变时，未匹配或冲突发行的识别摘要、完整输入摘要有一项变化就登记当前版本的重查，搁置的识别任务也随发行重判。可领取项刷新本地证据，重查期间由程序先取新候选。在途项沿用领取时的依据。新程序结论替换原来源结论并结清或重建待定项。已匹配发行继续按原有规则维护对应。
 
 `GET /api/v1/admin/curation/classifications` 返回 `{versions:{local_rule,external_match_rule},releases}`，`releases` 按可见发行统计整理分类。分类和摘要用于稳定判定、队列优先级和升级重查，接口不把内部哈希暴露给普通曲库读取。
 
@@ -207,7 +213,7 @@
 
 AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
 
-声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按第 2.3 节核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合第 2.2 节条件时按名字查。单曲只接受唯一录音、标题相等和时长在 `max(5 秒,2%)` 容差内。声纹步骤提前查询后，识别队列直接消费缓存结果。声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
+声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按第 2.3 节核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合第 2.2 节条件时按名字查。单曲只接受唯一录音、标题相等和时长在 `max(5 秒,2%)` 容差内。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
 
 ### 4.2 队列取项、稳定确认和中断恢复
 
@@ -221,7 +227,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 各来源独立限速。429 和 503 请求在 10 秒内最多重试 5 次并遵循 `Retry-After`。其他可重试错误在队列路径立即暂停来源。来源连续失败按 5、10、20、40、80、160、180 秒暂停，随后按 `Retry-After` 等待，成功一次清零。来源恢复后从记录的失败步骤继续，前序结果走缓存。专属于一张发行的解析、参数拒绝或本地声纹错误按项计次，前两次间隔 5、10 秒，第三次状态为 `query_error`。来源等待不增加发行失败次数。
 
-`GET /api/v1/admin/curation/progress` 的 `queues` 固定五项，每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`invalid_response`、`invalid_query` 或 `fingerprint_failed`。声纹预查的速度统计只计实际 AcoustID 请求。
+`GET /api/v1/admin/curation/progress` 的 `queues` 固定五项，每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`invalid_response`、`invalid_query` 或 `fingerprint_failed`。声纹预查的速度统计只计实际 AcoustID 请求。 队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
 
 ## 5. 模型的三件事与调用规则
 
@@ -281,6 +287,8 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 调度顺序固定为本地辅助、识别判断、名字差异与艺人身份，其中手动艺人联网项优先于其他项，`release_merge` 与识别判断同属该档。每批最多领取五个到期项。完整请求输入按 JSON 估算，`max_request_tokens` 默认 128000，允许 1–10¹²。输出预算为 `min(8192,max(1,floor(预算/8)))`。放不下的项留到下一批，单项继续超限则逐步保留最多三个候选并搁置为内容过长。模型请求前检查日额度，每次实际使用按上游报告记账，艺人联网每位最多 10 次工具调用和 50000 token。
 
 请求成功决定或明确的 `undetermined` 才增加项级回答次数。失败、来源等待和缓存命中不增加次数。空返回只累计空答次数，5 秒、10 秒后重试，第三次结案为模型没有结果，不写成 `unmatched`。连续十个不同项被同一拒绝或空答时暂停当前模型段。连续空答的暂停说明为“模型没有按要求的格式提交结果”。模型批次 400 错误先拆成单项发送，单项仍被拒才按安全原因搁置。日额度达到上限时保留项和计数，进入下一日或提高额度后继续。
+
+调度器按本次会话中工具的失败码 `item_stale` 与输入 `item_id` 识别过期提交，只处置仍归本会话领取的项。识别项先重查发行，本地辅助项重建目录证据。该项跳过空答和连续失败统计，同批实际漏答的项继续计数。识别判断或匹配规则版本变化时，`no_result` 搁置项按新版本重开一次，清空空答次数并保存版本。
 
 ### 5.2 识别判断
 

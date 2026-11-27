@@ -1130,6 +1130,22 @@ describe("修改方案", () => {
 });
 
 describe("自动整理的会话（M7 D）", () => {
+  it("自动整理以工具结果收尾时视为完成", async () => {
+    const { api } = setup({
+      conversations: [conversationOf(id, {
+        kind: "curation",
+        mode: "steward",
+        messages: persistedRun("后台整理已提交", "结束").slice(0, -1),
+      })],
+    });
+    renderApp({ path: `/steward/${id}` });
+    const conversation = within(await screen.findByRole("region", { name: "对话" }));
+    expect(await conversation.findByText("后台整理已提交")).toBeTruthy();
+    expect(conversation.queryByText("这次回答没有完成")).toBeNull();
+    expect(conversation.queryByRole("button", { name: "继续" })).toBeNull();
+    expect(api.requestsTo("POST", `/api/v1/me/steward/conversations/${id}/continue`)).toHaveLength(0);
+  });
+
   it("标“自动整理”，没有模式菜单、Shift+Tab 不切换；不在会话列表里，打开后不记进面板", async () => {
     const { api } = setup({
       settings: settingsOf({ display_name: "小蓝", review_model: "" }),

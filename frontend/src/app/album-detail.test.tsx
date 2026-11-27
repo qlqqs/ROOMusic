@@ -843,14 +843,17 @@ describe("专辑详情：外部识别", () => {
     const row = matched.closest("li");
     if (row === null) throw new Error("缺少已匹配的来源行");
     expect(within(row).getByText("MusicBrainz")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新查询" })).toBeNull();
   });
 
-  it("在外部识别的冲突来源行列出供挑选的候选", async () => {
+  it("在外部识别的冲突来源行列出供挑选的候选并允许重新查询", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
     const item = decodeConflictPage(sampleBody("curation/conflicts")).items[0];
     if (item === undefined) throw new Error("缺少冲突候选样本");
-    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, { results: [item] }));
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, { results: [item], recheckable: true }));
+    const recheck = `/api/v1/admin/curation/releases/${album.representative.id}/recheck`;
+    api.on("POST", recheck, () => new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
@@ -862,6 +865,20 @@ describe("专辑详情：外部识别", () => {
     for (const candidate of item.candidates) {
       expect(within(row).getByRole("button", { name: `选这一版：${candidate.title}` })).toBeTruthy();
     }
+    await user.click(within(row).getByRole("button", { name: "重新查询" }));
+    expect(await within(row).findByRole("button", { name: "已排上重查" })).toHaveProperty("disabled", true);
+    expect(api.requestsTo("POST", recheck)).toHaveLength(1);
+  });
+
+  it("搁置发行没有来源结果时仍可重新查询", async () => {
+    const album = symphonies();
+    const { api } = setup({ groups: [album] });
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, { results: [], recheckable: true }));
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${album.id}` });
+
+    await user.click(await screen.findByText("外部识别"));
+    expect(screen.getByRole("button", { name: "重新查询" })).toHaveProperty("disabled", false);
   });
 
   it("显示字段及本地到 MusicBrainz 的写法，按修订和依据采用可采用的曲名", async () => {

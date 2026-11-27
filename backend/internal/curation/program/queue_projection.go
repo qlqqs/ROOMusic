@@ -127,6 +127,9 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		return err
 	}
 
+	if err = curation.ReopenNoResultItems(ctx, tx, ids, MatchRuleVersion); err != nil {
+		return err
+	}
 	if err = curation.ProjectLocalItems(ctx, tx, ids, entries); err != nil {
 		return err
 	}
@@ -162,6 +165,7 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 	var projected []queueProjection
 	var completed []mediaRecovery
 	var samples []string
+	var missingFingerprint []string
 	for _, row := range page {
 		e, visible := entries[row.ID]
 		if !visible {
@@ -175,6 +179,11 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		skipped := !allowed && len(e.StaleAuto) == 0 && (state.TargetID == "" || state.Status == "pending" || state.Status == "done")
 		if skipped {
 			need = false
+			if !opts.fingerprints {
+				if withFingerprint, _ := releaseAdmission(e, true); withFingerprint {
+					missingFingerprint = append(missingFingerprint, e.ID)
+				}
+			}
 		} else if allowed && state.Status == "done" && (state.FileDigest != d.file || state.InputDigest == "" || state.IdentityDigest != d.identity) {
 			need = true
 		}
@@ -205,6 +214,15 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 	}
 	if err := w.saveMediaProjection(ctx, tx, projected, completed, releaseMediaBindings); err != nil {
 		return err
+	}
+	if len(missingFingerprint) > 0 {
+		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET result=jsonb_set(result,'{skipped_sources}',
+ COALESCE(result->'skipped_sources','{}'::jsonb) || '{"acoustid":"fingerprint"}'::jsonb)
+ WHERE subject='release' AND target_id=ANY($1::uuid[])
+ AND result->'skipped_sources'->>'acoustid' IS DISTINCT FROM 'fingerprint'`, missingFingerprint)
+		if err != nil {
+			return err
+		}
 	}
 	if len(samples) > 0 {
 		_, err = tx.ExecContext(ctx, `INSERT INTO curation_work_states AS s(subject,target_id,rule_version,input_digest,status,generation,queue_release_id,needs_work)

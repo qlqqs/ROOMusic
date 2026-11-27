@@ -137,6 +137,8 @@ export const QUEUE_PAUSE_REASONS = [
 ] as const;
 const rate = () => d.nullable(d.number({ min: 0 }));
 const queueDecoder = d.object({
+  inactive_reason: d.optional(d.oneOf(SOURCE_INACTIVE_REASONS)),
+  missing_key: d.optional(d.string()),
   id: d.oneOf(PROGRAM_QUEUE_IDS),
   state: d.oneOf(QUEUE_STATES),
   remaining: count(),
@@ -158,6 +160,7 @@ const progressDecoder = d.object({
   // 识别结论（ADR 0009 第 4.6 节）：已匹配、未匹配（含候选已撤销）、有冲突；try_later 是等来源恢复后接着查的，
   // query_error 是只和这张专辑有关的错误连续 3 次后停下的（本地文件变了或规则升级才再查）。
   releases: d.object({
+    recheckable: d.optional(count()),
     matched: count(),
     unmatched: count(),
     conflict: count(),
@@ -210,7 +213,7 @@ const matchResultShape = {
   selection: d.nullable(matchSelectionDecoder),
 };
 const matchResultDecoder = d.object(matchResultShape);
-const matchResultsDecoder = d.object({ results: d.array(matchResultDecoder, { max: 50 }) });
+const matchResultsDecoder = d.object({ recheckable: d.optional(d.boolean()), results: d.array(matchResultDecoder, { max: 50 }) });
 /** POST /admin/curation/releases/{id}/match-selection：挑选成功后这一来源的结论（通常为 matched，带 selection）。 */
 export const decodeMatchSelection = d.defineDecoder(matchResultDecoder);
 // 有冲突的专辑一页（管理员）：每行是一张专辑在一个来源的结论，带专辑 ID 与标题。
@@ -419,3 +422,12 @@ export type CurationBatchPageDTO = d.Infer<typeof batchPageDecoder>;
 export type ScopeRevertDTO = d.Infer<typeof scopeRevertDecoder>;
 export type SuppressionDTO = d.Infer<typeof suppressionDecoder>;
 export type SuppressionPageDTO = d.Infer<typeof suppressionPageDecoder>;
+
+export const decodeRetryCount = d.defineDecoder(d.object({ count: count() }));
+export const decodeShelvedPage = d.defineDecoder(d.object({
+  items: d.array(d.object({
+    id: d.uuid(), release_id: d.uuid(), title: d.string(), artist: d.string(),
+    reason: d.string(), detail: d.string(), shelved_at: d.timestamp(),
+  }), { max: MAX_PAGE_ITEMS }),
+  pagination: paginationDecoder,
+}));

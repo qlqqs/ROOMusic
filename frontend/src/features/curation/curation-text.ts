@@ -63,6 +63,14 @@ export function etaText(seconds: number): string {
  * 否则写剩余、实测速度（每分钟多少项）与预计时间，没有速度样本时只写剩余。
  */
 export function queueText(queue: CurationQueueDTO, formatTime: (iso: string) => string): string {
+  if (queue.inactive_reason !== undefined) {
+    if (queue.inactive_reason === "key_missing") {
+      const name = queue.missing_key === "application" ? "应用密钥" : queue.missing_key === "user" ? "用户密钥" : "密钥";
+      return `未启用，缺${name}`;
+    }
+    if (queue.inactive_reason === "source_disabled") return "未启用，来源开关已关闭";
+    return `未启用，${sourceInactiveText(queue.inactive_reason) ?? "自动整理未启用"}`;
+  }
   if (queue.pause_reason !== null) {
     const reason = queuePauseText[queue.pause_reason];
     const albumRetry = albumRetryReasons.has(queue.pause_reason);
@@ -344,4 +352,15 @@ export function conflictReasonText(reason: string, conflicts: readonly string[])
   if (known !== undefined) return known;
   if (conflicts.length > 0) return `冲突：${[...new Set(conflicts.map(matchConflictText))].join("、")}`;
   return "和本地对不上";
+}
+
+export function shelvedReasonText(code: string, detail: string): string {
+  switch (code) {
+    case "unhandled": return "模型多次未处理这项任务";
+    case "no_result": return "模型没有提交结果";
+    case "content_too_long": return "内容超过单次请求上限";
+    case "item_limit": return "已达到单项用量上限";
+    case "request_rejected": return detail || "模型拒绝了请求";
+    default: return detail || "模型暂时无法判断";
+  }
 }

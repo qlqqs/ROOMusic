@@ -164,7 +164,7 @@ func (w *Worker) evaluate(ctx context.Context, u *unit, e catalog.CurationEviden
 			out, err = w.concludeMatch(ctx, u, e, m)
 		}
 		// 结论落库前补查艺人别名也属于当前步骤。
-		if err != nil && u.matchCursor.Step != "" {
+		if err != nil && !errors.Is(err, errReleaseChanged) && u.matchCursor.Step != "" {
 			return out, &stepFailure{&u.matchCursor, err}
 		}
 	}
@@ -204,7 +204,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		if err != nil {
 			return err
 		}
-		if state.Status == "query_error" && state.FileDigest == input.FileDigest && state.MatchRuleVersion == MatchRuleVersion {
+		if state.Status == "query_error" && state.ManualRequestedAt == nil && state.FileDigest == input.FileDigest && state.MatchRuleVersion == MatchRuleVersion {
 			return nil
 		}
 		deferred, offline, err = w.prepareRelease(ctx, input, inputs, &state)
@@ -303,6 +303,9 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	}
 	state.Status, state.Attempts, state.Generation = out.status, state.Attempts+1, u.generation
 	state.RetryCount, state.NextAttemptAt, state.Result = 0, nil, nil
+	if subject != "release" && out.status != "done" && len(u.skippedSources) > 0 {
+		state.Result = jsonValue(map[string]any{"skipped_sources": u.skippedSources})
+	}
 	out.checkedAt = w.opts.Now().UTC()
 	if out.status == "unmatched" && out.matchReason != "candidates_revoked" || out.status == "conflict" && slices.Contains(out.match.Conflicts, "ambiguous_editions") {
 		now = out.checkedAt
@@ -595,6 +598,7 @@ func releaseResult(out outcome) []byte {
 		Mode            string             `json:"mode"`
 		Method          string             `json:"method"`
 		Fingerprint     string             `json:"fingerprint"`
+		SkippedSources  map[string]string  `json:"skipped_sources,omitempty"`
 		ExternalID      string             `json:"external_id,omitempty"`
 		ExternalGroupID string             `json:"external_group_id,omitempty"`
 		Conflicts       []string           `json:"conflicts"`
@@ -603,6 +607,9 @@ func releaseResult(out outcome) []byte {
 		ArtistLinks     string             `json:"artist_links,omitempty"`
 		TrackFields     string             `json:"track_fields,omitempty"`
 	}{Provider: out.provider, Verification: m.Verification, releaseReviewState: out.review, Level: m.Level, Rule: m.Rule, Route: m.Route, Credits: m.Credits, ExternalGroupID: m.GroupID, Mode: m.Mode, Method: m.Method, Fingerprint: m.Fingerprint, Conflicts: out.resultConflicts(), Group: out.group, TrackFields: out.trackFields, ArtistLinks: out.artistLinks, ReleaseMerge: out.releaseMerge}
+	if m.Fingerprint == "unavailable" {
+		r.SkippedSources = map[string]string{"acoustid": "fingerprint"}
+	}
 	if out.status == "conflict" {
 		r.Snapshot = &m.Snapshot
 	}

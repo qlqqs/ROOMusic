@@ -527,6 +527,16 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 		Source: "musicbrainz", Status: "unmatched", CheckedAt: &checkedAt,
 	}))
 	samples.recordEmpty("curation/match-recheck", f.application.request(t, http.MethodPost, b+"/recheck", nil, &f.admin, nil), http.StatusAccepted)
+	mustExec(t, f.application, `INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,rule_version,input_digest,evidence,
+		model_stop_code,shelved_reason,updated_at) VALUES($1,'release',$2,'release_match','shelved',$3,'sample','{}','no_result','模型没给出结果',$4)`,
+		uuid.New(), f.b, program.MatchRuleVersion, checkedAt)
+	samples.record("curation/shelved", f.application.request(t, http.MethodGet, curationBase+"/shelved", nil, &f.admin, nil), http.StatusOK)
+	keyForRecheck := uuid.New()
+	samples.record("curation/recheck", f.application.request(t, http.MethodPost, curationBase+"/recheck", nil, &f.admin, idempotencyHeader(keyForRecheck)), http.StatusOK)
+	samples.record("errors/curation-recheck-key-conflict", f.application.request(t, http.MethodPost, curationBase+"/shelved/retry", nil, &f.admin,
+		map[string]string{"Idempotency-Key": keyForRecheck, "X-Request-ID": sampleRequestID}), http.StatusConflict)
+	samples.record("curation/shelved-retry", f.application.request(t, http.MethodPost, curationBase+"/shelved/retry", nil, &f.admin, idempotencyHeader(uuid.New())), http.StatusOK)
+
 	choiceFixture, matcher, choice, _ := selectionFixture(t)
 	app := choiceFixture.application
 	admin := &choiceFixture.admin

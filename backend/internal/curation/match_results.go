@@ -69,23 +69,28 @@ func SaveReleaseMatchResult(ctx context.Context, q Execer, id string, r ReleaseM
 }
 
 func (w *Writer) ReleaseMatchResults(ctx context.Context, id string) ([]ReleaseMatchResult, error) {
+	rows, _, err := w.MatchResultsWithEligibility(ctx, id)
+	return rows, err
+}
+
+func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]ReleaseMatchResult, bool, error) {
 	if !uuid.Valid(id) {
-		return nil, operations.Invalid("invalid_input", "发行编号无效")
+		return nil, false, operations.Invalid("invalid_input", "发行编号无效")
 	}
 	var data []byte
-	var visible bool
+	var visible, eligible bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT EXISTS(SELECT FROM visible WHERE id=$1),COALESCE((SELECT jsonb_agg((to_jsonb(r)-'release_id'-'selection') || jsonb_build_object('selection',CASE WHEN r.status='matched' AND r.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=r.source AND l.external_id=r.selection->>'external_id' AND (l.object_type='release' AND l.object_id=r.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=l.object_id AND m.release_id=r.release_id))) THEN r.selection-'key'-'snapshot_id' END) ORDER BY source)
- FROM curation_release_match_results r WHERE release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &data)
+ SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(r)-'release_id'-'selection') || jsonb_build_object('selection',CASE WHEN r.status='matched' AND r.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=r.source AND l.external_id=r.selection->>'external_id' AND (l.object_type='release' AND l.object_id=r.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=l.object_id AND m.release_id=r.release_id))) THEN r.selection-'key'-'snapshot_id' END) ORDER BY source)
+ FROM curation_release_match_results r WHERE release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &eligible, &data)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !visible {
-		return nil, operations.NotFound("not_found", "发行不存在")
+		return nil, false, operations.NotFound("not_found", "发行不存在")
 	}
 	var rows []ReleaseMatchResult
 	if err := json.Unmarshal(data, &rows); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for i, r := range rows {
 		if r.CheckedAt != nil {
@@ -93,7 +98,7 @@ func (w *Writer) ReleaseMatchResults(ctx context.Context, id string) ([]ReleaseM
 			rows[i].CheckedAt = &utc
 		}
 	}
-	return rows, nil
+	return rows, eligible, nil
 }
 
 type MatchSelection struct {

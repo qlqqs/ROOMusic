@@ -248,9 +248,6 @@ func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvid
 func (w *Worker) mediaFallback(ctx context.Context, u *unit, cap sources.Capability, run func(string) (string, error)) (string, error) {
 	builtin := subjectSource(u.subject)
 	ids := w.sources.PluginIDs(cap)
-	if len(ids) == 0 {
-		return run(builtin)
-	}
 	var failures mediaFailures
 	last := ""
 	for _, id := range append([]string{builtin}, ids...) {
@@ -262,6 +259,14 @@ func (w *Worker) mediaFallback(ctx context.Context, u *unit, cap sources.Capabil
 				return status, nil
 			}
 			continue
+		}
+		if failureCode(err) == "source_disabled" || errors.Is(err, sources.ErrInvalidKey) {
+			if markErr := u.skipped(ctx, id, u.subject); markErr != nil {
+				return "", markErr
+			}
+		}
+		if len(ids) == 0 {
+			return status, err
 		}
 		if abort := failures.record(ctx, id, 1, err); abort != nil {
 			return "", abort
