@@ -53,10 +53,12 @@ const (
 	ReleaseOpenGroupingIssue     = `(CASE WHEN EXISTS (SELECT 1 ` + GroupingIssueRows + ` AND NOT ` + GroupingReviewValid + `) THEN 1 ELSE 0 END)`
 	ReleaseReviewedGroupingIssue = `(CASE WHEN EXISTS (SELECT 1 ` + GroupingIssueRows + ` AND ` + GroupingReviewValid + `) THEN 1 ELSE 0 END)`
 
-	MissingTrackRows = `FROM tracks missing_track
+	// PresentAtMissingSource 兼容已腾空 source_identity 的旧行。虚拟路径包含 sheet、父文件、轨号与 INDEX。
+	PresentAtMissingSource = `EXISTS (SELECT FROM replaced_missing_sources replaced WHERE replaced.id=missing_track.id)`
+	MissingTrackRows       = `FROM tracks missing_track
 		JOIN media missing_medium ON missing_medium.id = missing_track.medium_id
 		WHERE missing_medium.release_id = releases.id
-		  AND missing_track.source_status = 'missing'`
+		  AND missing_track.source_status = 'missing' AND NOT ` + PresentAtMissingSource
 	// MissingTrackReviewValid 逐首判断：这首在核对的依据里，并且最后一次被看到的时间没变。核对之后新缺失的曲目不在依据里，照常计入。
 	MissingTrackReviewValid = `EXISTS (
 			SELECT 1 FROM release_issue_reviews review

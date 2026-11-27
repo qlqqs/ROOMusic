@@ -14,7 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 )
 
-const watchQuiet = 2 * time.Second
+const watchQuiet = 2 * time.Minute
 
 type directoryBatch struct {
 	removedTrees map[string]bool
@@ -22,6 +22,7 @@ type directoryBatch struct {
 	cookies      map[uint32]bool
 	due          time.Time
 	whole        bool
+	waiting      bool
 }
 
 type watchedRoot struct {
@@ -89,7 +90,28 @@ func (w *directoryWatcher) record(root *watchedRoot, event watchEvent) {
 	if w.roots[root.root.ID] != root {
 		return
 	}
-	batch := &directoryBatch{removedTrees: map[string]bool{}, directories: map[string]bool{}, cookies: map[uint32]bool{}, due: w.clock.Now().Add(watchQuiet), whole: event.overflow}
+	w.recordLocked(root, event, w.clock.Now().Add(watchQuiet), false)
+}
+
+// 扫描发现的年轻文件与监听事件走同一个批次队列；首次基线完成前也可挂上补扫。
+func (w *directoryWatcher) waitForFiles(root registeredRoot, dirs []string, due time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.roots == nil {
+		w.roots = map[string]*watchedRoot{}
+	}
+	current := w.roots[root.ID]
+	if current == nil {
+		current = &watchedRoot{root: root}
+		w.roots[root.ID] = current
+	}
+	if current.root.revision == root.revision {
+		w.recordLocked(current, watchEvent{dirs: dirs}, due, true)
+	}
+}
+
+func (w *directoryWatcher) recordLocked(root *watchedRoot, event watchEvent, due time.Time, waiting bool) {
+	batch := &directoryBatch{removedTrees: map[string]bool{}, directories: map[string]bool{}, cookies: map[uint32]bool{}, due: due, waiting: waiting, whole: event.overflow}
 	for _, dir := range event.dirs {
 		batch.directories[dir] = true
 		batch.directories[albumDirectory(dir)] = true
@@ -118,6 +140,10 @@ func (w *directoryWatcher) record(root *watchedRoot, event watchEvent) {
 			keep = append(keep, old)
 			continue
 		}
+		if old.due.After(batch.due) {
+			batch.due = old.due
+		}
+		batch.waiting = batch.waiting || old.waiting
 		batch.whole = batch.whole || old.whole
 		maps.Copy(batch.removedTrees, old.removedTrees)
 		maps.Copy(batch.directories, old.directories)
@@ -152,7 +178,7 @@ func (s *Service) attachWatch(ctx context.Context, r *watchedRoot, opened []stri
 		if w.roots[root.ID] == r {
 			r.mode = "scheduled"
 			r.network = errors.Is(err, errNetworkMount)
-			r.pending = nil
+			r.pending = slices.DeleteFunc(r.pending, func(b *directoryBatch) bool { return !b.waiting })
 		}
 		w.mu.Unlock()
 		if s.logger != nil {
@@ -175,15 +201,16 @@ func (s *Service) refreshWatches(ctx context.Context) error {
 	active := map[string]bool{}
 	w.mu.Lock()
 	for _, root := range roots {
+		prev := w.roots[root.ID]
 		if !root.baseline.Valid {
+			active[root.ID] = prev != nil && prev.root.revision == root.revision && len(prev.pending) > 0
 			continue
 		}
 		active[root.ID] = true
-		prev := w.roots[root.ID]
 		var opened []string
 		if prev != nil {
 			reprobe := prev.mode == "scheduled" && !prev.network && root.baseline.Time.After(prev.root.baseline.Time)
-			if root.revision == prev.root.revision && slices.Equal(root.Exclusions, prev.root.Exclusions) && !reprobe {
+			if prev.cancel != nil && root.revision == prev.root.revision && slices.Equal(root.Exclusions, prev.root.Exclusions) && !reprobe {
 				prev.root = root
 				continue
 			}
@@ -192,7 +219,9 @@ func (s *Service) refreshWatches(ctx context.Context) error {
 					opened = append(opened, path)
 				}
 			}
-			prev.cancel()
+			if prev.cancel != nil {
+				prev.cancel()
+			}
 		}
 		current := &watchedRoot{root: root}
 		if prev != nil && root.Path == prev.root.Path {
@@ -203,7 +232,9 @@ func (s *Service) refreshWatches(ctx context.Context) error {
 	}
 	for id, r := range w.roots {
 		if !active[id] {
-			r.cancel()
+			if r.cancel != nil {
+				r.cancel()
+			}
 			delete(w.roots, id)
 		}
 	}
@@ -236,13 +267,13 @@ func (s *Service) startWatchBatches(ctx context.Context, r registeredRoot, batch
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		current := w.roots[r.ID]
-		if current == nil || current.mode != "realtime" || current.root.revision != r.revision {
+		if current == nil || current.root.revision != r.revision {
 			return nil, nil
 		}
 		dirs := map[string]bool{}
 		trees := map[string]bool{}
 		for _, batch := range batches {
-			if !slices.Contains(current.pending, batch) || w.clock.Now().Before(batch.due) {
+			if (current.mode != "realtime" && !batch.waiting) || !slices.Contains(current.pending, batch) || w.clock.Now().Before(batch.due) {
 				return nil, nil
 			}
 			if batch.whole {
@@ -267,6 +298,9 @@ func (s *Service) handleWatchedRoot(ctx context.Context, id string, now time.Tim
 	root, mode := current.root, current.mode
 	var due []*directoryBatch
 	for _, batch := range current.pending {
+		if mode != "realtime" && !batch.waiting {
+			continue
+		}
 		if !batch.due.After(now) {
 			due = append(due, batch)
 		} else {
@@ -274,6 +308,17 @@ func (s *Service) handleWatchedRoot(ctx context.Context, id string, now time.Tim
 		}
 	}
 	w.mu.Unlock()
+	if len(due) > 0 {
+		result, err := s.startWatchBatches(ctx, root, due)
+		if err != nil || !result.Started {
+			return min(delay, time.Second)
+		}
+		w.mu.Lock()
+		current.pending = slices.DeleteFunc(current.pending, func(batch *directoryBatch) bool { return slices.Contains(due, batch) })
+		w.mu.Unlock()
+
+		return 0
+	}
 	if mode == "scheduled" {
 		if !root.lastPoll.Valid {
 			var anchor time.Time
@@ -297,16 +342,6 @@ func (s *Service) handleWatchedRoot(ctx context.Context, id string, now time.Tim
 		}
 		return time.Second
 	}
-	if mode != "realtime" || len(due) == 0 {
-		return delay
-	}
-	result, err := s.startWatchBatches(ctx, root, due)
-	if err != nil || !result.Started {
-		return min(delay, time.Second)
-	}
-	w.mu.Lock()
-	current.pending = slices.DeleteFunc(current.pending, func(batch *directoryBatch) bool { return slices.Contains(due, batch) })
-	w.mu.Unlock()
 	return delay
 }
 
@@ -317,7 +352,9 @@ func (s *Service) RunDirectoryWatcher(ctx context.Context) {
 	defer func() {
 		w.mu.Lock()
 		for _, root := range w.roots {
-			root.cancel()
+			if root.cancel != nil {
+				root.cancel()
+			}
 		}
 		clear(w.roots)
 		w.mu.Unlock()

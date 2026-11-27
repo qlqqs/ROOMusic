@@ -97,7 +97,7 @@ func TestDirectoryWatchDebounce(t *testing.T) {
 	record("Album")
 	clock.advance(time.Second)
 	record("Other")
-	clock.advance(999 * time.Millisecond)
+	clock.advance(2*time.Minute - time.Second - time.Millisecond)
 	due()
 	clock.advance(time.Millisecond)
 	due("Album")
@@ -105,7 +105,7 @@ func TestDirectoryWatchDebounce(t *testing.T) {
 	due()
 	clock.advance(time.Second)
 	due("Other")
-	clock.advance(time.Second)
+	clock.advance(2*time.Minute - time.Second)
 	due("Album", "Other")
 
 	root.pending = nil
@@ -115,7 +115,7 @@ func TestDirectoryWatchDebounce(t *testing.T) {
 	if len(root.pending) != 1 {
 		t.Fatalf("两张碟应共用一个安静窗口，现有 %d 个", len(root.pending))
 	}
-	clock.advance(1999 * time.Millisecond)
+	clock.advance(2*time.Minute - time.Millisecond)
 	due()
 	clock.advance(time.Millisecond)
 	due("Box", "Box/CD1", "Box/CD2")
@@ -124,7 +124,7 @@ func TestDirectoryWatchDebounce(t *testing.T) {
 	w.record(root, watchEvent{dirs: []string{"Old"}, removedTree: "Old", move: 23})
 	clock.advance(time.Second)
 	w.record(root, watchEvent{dirs: []string{"New"}, move: 23})
-	clock.advance(2 * time.Second)
+	clock.advance(2 * time.Minute)
 	due("Old", "New")
 	if len(root.pending) != 1 || !root.pending[0].removedTrees["Old"] {
 		t.Fatalf("同一 move cookie 的两端应在同批并保留移除子树：%+v", root.pending)

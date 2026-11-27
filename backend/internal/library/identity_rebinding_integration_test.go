@@ -6,12 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -46,6 +48,10 @@ func writeFixtureFile(t *testing.T, root registeredRoot, relativePath string, da
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("write fixture file: %v", err)
+	}
+	stable := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, stable, stable); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -490,11 +496,20 @@ func TestPostgreSQLReplacedContentGetsNewIdentity(t *testing.T) {
 	writeAudio(t, root, "Album/01.flac", audioFile{seed: 1, title: "Original", album: "Album", track: 1})
 	requireScanStatus(t, runTestScan(t, fixture, service, root), "succeeded")
 	oldID := presentTrackIDs(t, fixture, root.ID)["Album/01.flac"]
+	oldRelease := releaseOfTrack(t, fixture, oldID)
+
+	actor := uuid.New()
+	if _, err := fixture.database.Exec("INSERT INTO users(id,username,password_hash,role) VALUES($1,'listener','fixture','admin')", actor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.database.Exec("INSERT INTO favorite_tracks(user_id,track_id) VALUES($1,$2)", actor, oldID); err != nil {
+		t.Fatal(err)
+	}
 
 	// 原地换成另一份音频（例如重新抓轨）：同一路径不能证明内容相同。
 	writeAudio(t, root, "Album/01.flac", audioFile{seed: 2, title: "Replacement", album: "Album", track: 1})
-	future := time.Now().Add(time.Minute)
-	if err := os.Chtimes(filepath.Join(root.Path, "Album", "01.flac"), future, future); err != nil {
+	modified := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(filepath.Join(root.Path, "Album", "01.flac"), modified, modified); err != nil {
 		t.Fatalf("change modification time: %v", err)
 	}
 	scan := runTestScan(t, fixture, service, root)
@@ -517,6 +532,12 @@ func TestPostgreSQLReplacedContentGetsNewIdentity(t *testing.T) {
 		}
 	}
 	requireDiagnosticCount(t, fixture, scan.ID, "content_replaced", 1)
+	assertDatabaseCount(t, fixture, "SELECT COUNT(*) FROM favorite_tracks WHERE user_id=$1 AND track_id=$2", 1, actor, oldID)
+	claims, err := governance.NewStore(fixture.database).ListClaims(t.Context(), governance.ClaimListParams{Page: 1, PageSize: 20})
+	directoryOK(t, err)
+	if slices.ContainsFunc(claims.Items, func(entry governance.ClaimEntry) bool { return entry.Release.ID == oldRelease }) {
+		t.Errorf("仅有曲目收藏的旧发行 %s 出现在待认领列表中", oldRelease)
+	}
 }
 
 func TestPostgreSQLCueDirectoryRenameRebindsVirtualTracks(t *testing.T) {
@@ -636,8 +657,8 @@ func TestPostgreSQLUnchangedFilesReuseStoredFingerprints(t *testing.T) {
 
 	// 只有内容与修改时间变了的文件才重新计算。
 	writeAudio(t, root, "Album/02.flac", audioFile{seed: 3, title: "Two", album: "Album", track: 2, zeroMD5: true})
-	future := time.Now().Add(time.Minute)
-	if err := os.Chtimes(filepath.Join(root.Path, "Album", "02.flac"), future, future); err != nil {
+	modified := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(filepath.Join(root.Path, "Album", "02.flac"), modified, modified); err != nil {
 		t.Fatalf("change modification time: %v", err)
 	}
 	calls.Store(0)
@@ -736,13 +757,13 @@ func TestPostgreSQLIdentityRebindingReplacesContentAfterParseFailure(t *testing.
 	writeFixtureFile(t, root, "Broken/bad.mp3", []byte("not-an-mp3"))
 	scan := runTestScan(t, fixture, service, root)
 	requireScanStatus(t, scan, "succeeded")
-	requireDiagnosticCount(t, fixture, scan.ID, "content_replaced", 1)
+	requireDiagnosticCount(t, fixture, scan.ID, "content_replaced", 0)
 	requireDiagnosticCount(t, fixture, scan.ID, "unsupported_format", 1)
 	requireDiagnosticCount(t, fixture, scan.ID, "identity_deferred", 0)
-	if newID := presentTrackIDs(t, fixture, root.ID)["Album/01.flac"]; newID == "" || newID == oldID {
-		t.Fatalf("单文件失败不阻断换内容的新曲目入库：%q（旧 %q）", newID, oldID)
+	if newID := presentTrackIDs(t, fixture, root.ID)["Album/01.flac"]; newID != oldID {
+		t.Fatalf("单文件失败不阻断稳定曲目原地更新：%q（旧 %q）", newID, oldID)
 	}
-	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE id=$1::uuid AND source_status='missing' AND source_identity IS NULL`, 1, oldID)
+	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE id=$1::uuid AND source_status='present' AND source_identity IS NOT NULL`, 1, oldID)
 }
 
 func TestPostgreSQLTrackPathUniquenessOnlyConstrainsBoundRows(t *testing.T) {

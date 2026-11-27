@@ -188,7 +188,7 @@ func TestPostgreSQL整理安静窗口只发一次确认扫描(t *testing.T) {
 	var watchScan string
 	for watchScan == "" {
 		timer := watchClock.waitTimer(t)
-		if timer.delay == 2*time.Second {
+		if timer.delay == 2*time.Minute {
 			watchClock.fire(timer, watchClock.Now().Add(timer.delay))
 		}
 		watchScan = programString(t, app, `SELECT coalesce((SELECT id::text FROM scan_runs s

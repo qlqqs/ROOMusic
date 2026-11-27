@@ -2,7 +2,8 @@ import { Clock } from "lucide-react";
 import { StatusTag } from "../../../shared/ui";
 import type { ScanTrigger } from "../api/decoders";
 
-/** 每天自动扫描发起的扫描的标签；手动开始是常态，不显示。 */
+/** 在扫描记录上标明自动发起的来源。 */
 export function ScanTriggerTag({ trigger }: { trigger: ScanTrigger }) {
-  return trigger === "scheduled" ? <StatusTag icon={<Clock size={14} />}>自动</StatusTag> : null;
+  if (trigger !== "scheduled" && trigger !== "upgrade") return null;
+  return <StatusTag icon={<Clock size={14} />}>{trigger === "upgrade" ? "升级后" : "自动"}</StatusTag>;
 }

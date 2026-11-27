@@ -6,8 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -104,9 +102,7 @@ func TestArtistEvidenceScanRejectsOverflowWithDiagnostic(t *testing.T) {
 				data = append([]byte{'f', 'L', 'a', 'C', 0x84, byte(size >> 16), byte(size >> 8), byte(size)}, block...)
 				kind = "parse_failure"
 			}
-			if err := os.WriteFile(filepath.Join(root, "track."+format), data, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFixtureFile(t, registeredRoot{Path: root}, "track."+format, data)
 			diagnosticError := errors.New("诊断已捕获")
 			executor := &cleanupFailureScanExecutor{diagnosticError: diagnosticError}
 			err := (&Service{}).scanRoot(context.Background(), executor, "scan", registeredRoot{ID: "root", Path: root})

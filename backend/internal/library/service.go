@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 )
@@ -18,6 +19,7 @@ type Service struct {
 	scanContext       context.Context
 	scanWorkers       sync.WaitGroup
 	scanConcurrency   int
+	writeQuietPeriod  time.Duration
 	scanScheduleWake  chan struct{}
 	scanScheduleClock ScanSchedulerClock
 	scanScheduleMutex sync.Mutex
@@ -35,7 +37,13 @@ func NewService(scanContext context.Context, database *sql.DB, dataDirectory str
 	if scanContext == nil {
 		scanContext = context.Background()
 	}
-	return &Service{watch: newDirectoryWatcher(), database: database, dataDirectory: dataDirectory, logger: logger, scanContext: scanContext, scanConcurrency: 4, scanScheduleWake: make(chan struct{}, 1)}
+	return &Service{watch: newDirectoryWatcher(), writeQuietPeriod: watchQuiet, database: database, dataDirectory: dataDirectory, logger: logger, scanContext: scanContext, scanConcurrency: 4, scanScheduleWake: make(chan struct{}, 1)}
+}
+
+// WithWriteQuietPeriod 配置文件最后一次写入到允许入库的间隔，零值允许立即扫描。
+func (service *Service) WithWriteQuietPeriod(period time.Duration) *Service {
+	service.writeQuietPeriod = period
+	return service
 }
 
 // WithScanConcurrency 在扫描启动前配置读盘并发度，由组合根传入已校验的配置。

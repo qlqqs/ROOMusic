@@ -19,6 +19,9 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	107: `UPDATE scan_schedule SET parser_version=7,grouping_version=9 WHERE id=1;
+ UPDATE scan_runs SET trigger_kind='upgrade',upgrade_pending=(status='running');
+ UPDATE scan_reports SET waiting_for_write=3;`,
 	106: `UPDATE curation_work_states SET result=result || '{"judge":{"used":1,"next":0}}'::jsonb WHERE subject='release' AND target_id='e9800000-0000-4000-8000-000000000002';
  INSERT INTO curation_artist_negative_pairs(name_low,name_high,reason,model) VALUES('合成甲','合成乙','不同身份','mock-model');`,
 	104: `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
@@ -353,6 +356,15 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 103 {
 				rollbackExec(t, db, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,result,updated_at,next_attempt_at)
  VALUES('release','e9800000-0000-4000-8000-000000000002',104,repeat('a',64),'try_later','{"reason":"synthetic"}',now(),now());`)
+			}
+			if m.Version == 107 {
+				rollbackExec(t, db, `INSERT INTO scan_runs(id,status,started_at,finished_at,trigger_kind,whole_library) VALUES
+ ('c1070000-0000-4000-8000-000000000001','succeeded','2026-01-02T00:00:00Z','2026-01-02T00:01:00Z','scheduled',true),
+ ('c1070000-0000-4000-8000-000000000002','running','2026-01-02T00:02:00Z',NULL,'scheduled',true);
+ INSERT INTO scan_reports(scan_run_id,schema_version,finalized_at,files_counted,files_total,files_processed,
+ count_complete,files_changed,albums_added,albums_updated,albums_missing,tracks_added,tracks_updated,tracks_missing,
+ diagnostics_recorded,diagnostics_may_be_truncated,missing_reconciled)
+ VALUES ('c1070000-0000-4000-8000-000000000001',1,'2026-01-02T00:01:00Z',5,5,5,true,false,1,0,0,1,0,0,0,false,true);`)
 			}
 			if m.Version == 31 {
 				// 新信号引用升级前已有的发行，保证回退只需删除新版信号表。
@@ -798,6 +810,17 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 107 {
+				var reset bool
+				err := db.QueryRowContext(t.Context(), `SELECT
+ (SELECT count(*)=2 FROM scan_runs WHERE trigger_kind='scheduled' AND NOT upgrade_pending)
+ AND (SELECT waiting_for_write=0 FROM scan_reports)
+ AND (SELECT parser_version IS NULL AND grouping_version IS NULL FROM scan_schedule WHERE id=1)
+ AND to_regclass('replaced_missing_sources') IS NOT NULL`).Scan(&reset)
+				if err != nil || !reset {
+					t.Fatalf("0107 再升级后的旧扫描和新字段默认值：reset=%v err=%v", reset, err)
+				}
+			}
 			if artistWeb {
 				assertArtistWebMigrationSeed(t, db)
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {

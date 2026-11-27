@@ -103,6 +103,7 @@ type options struct {
 	renderer            *ffmpeg.Tool
 	scanSchedulerClock  library.ScanSchedulerClock
 	directoryWatchClock library.ScanSchedulerClock
+	writeQuietPeriod    *time.Duration
 	// 测试直接插入旧目录夹具时暂停后台，搜索测试再显式回填。
 	pauseCatalogMaintenance bool
 	disableProgram          bool
@@ -132,6 +133,11 @@ func WithCurationSources(music musicbrainz.Options, covers coverartarchive.Optio
 // WithScanSchedulerClock 为调度集成测试注入可控时钟与计时器。
 func WithScanSchedulerClock(clock library.ScanSchedulerClock) Option {
 	return func(settings *options) { settings.scanSchedulerClock = clock }
+}
+
+// WithWriteQuietPeriod 为扫描测试配置等待文件写完的时长。
+func WithWriteQuietPeriod(period time.Duration) Option {
+	return func(o *options) { o.writeQuietPeriod = &period }
 }
 
 // WithDirectoryWatchClock 为目录事件和单根轮询注入时钟。
@@ -240,6 +246,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	libraryService.SetAlbumFavoriteMover(personalService.MoveAlbumFavorites)
 	libraryService.WithScanSchedulerClock(assembly.scanSchedulerClock)
+	if assembly.writeQuietPeriod != nil {
+		libraryService.WithWriteQuietPeriod(*assembly.writeQuietPeriod)
+	}
 	if assembly.directoryWatchClock != nil {
 		libraryService.WithDirectoryWatchClock(assembly.directoryWatchClock)
 	}

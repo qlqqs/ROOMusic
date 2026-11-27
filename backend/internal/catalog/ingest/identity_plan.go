@@ -13,7 +13,7 @@ import (
 // 曲目身份规划：把 root 的暂存观察与在库曲目对上，决定每条保留下来的观察沿用哪条曲目、还是新建。
 //
 // 规则（详见任务 09-28-classical-i-identity-groups）：
-//   - 曲目先按当前来源身份匹配；同一来源身份下两边指纹都已知且不同，视为换了内容，新内容建新曲目。
+//   - 曲目先按当前来源身份匹配；同一来源身份下两边指纹都已知且不同，视为换了内容；完成指纹配对后，未被占用且无用户数据的旧曲目可原地更新。
 //   - 遍历完整的 root 中，没有匹配到身份的观察与“本轮消失”的曲目按指纹键配对，两侧都恰好一条才沿用原曲目。
 //   - 遍历不完整时不重绑定，含疑似移动或换内容观察的 scope 暂缓写入，留给下一次完整遍历。
 //   - Release 按曲目成员关系匹配：候选的保留曲目中严格过半当前属于同一个既有 Release 时沿用它，锚点只是位置信息。
@@ -422,9 +422,20 @@ func pairVanishedTracks(ctx context.Context, database StagingDB, scanID, rootID 
 		return err
 	}
 	rows.Close()
-	replaced, err := database.QueryContext(ctx, `SELECT DISTINCT COALESCE(fingerprint_path, relative_path) FROM scan_observations
+	// 先让改名或互换文件名的曲目按指纹归位，再处理确实留在同一路径的内容替换。
+	if _, err := database.ExecContext(ctx, `UPDATE scan_observations o SET planned_track_id=t.id
+		FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id
+		WHERE o.scan_run_id=$1 AND o.root_id=$2 AND o.candidate_key IS NOT NULL AND NOT o.withheld
+		  AND o.content_changed AND o.planned_track_id IS NULL AND o.matched_track_id=t.id
+		  AND NOT EXISTS (SELECT FROM scan_observations used WHERE used.scan_run_id=o.scan_run_id
+		    AND used.root_id=o.root_id AND used.planned_track_id=t.id)
+		  AND NOT `+hasSourceUserData, scanID, rootID); err != nil {
+		return err
+	}
+	replaced, err := database.QueryContext(ctx, `SELECT DISTINCT COALESCE(o.fingerprint_path, o.relative_path) FROM scan_observations o
 		WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND candidate_key IS NOT NULL AND NOT withheld
 		  AND content_changed AND planned_track_id IS NULL
+ AND NOT EXISTS (SELECT FROM scan_observations used WHERE used.scan_run_id=o.scan_run_id AND used.root_id=o.root_id AND used.planned_track_id=o.matched_track_id)
 		ORDER BY 1 LIMIT `+fmt.Sprint(maxPlanDiagnosticsPerKind), scanID, rootID)
 	if err != nil {
 		return err
