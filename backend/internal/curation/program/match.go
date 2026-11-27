@@ -170,11 +170,14 @@ func compareLength(local int, ms *int64) (comparable, matches bool) {
 		return false, false
 	}
 	seconds := float64(*ms) / 1000
-	return true, math.Abs(float64(local)-seconds) <= math.Max(3, seconds*0.01)
+	return true, math.Abs(float64(local)-seconds) <= math.Max(sources.MatchDurationToleranceSeconds, seconds*sources.MatchDurationToleranceFraction)
 }
 
 func releaseCandidates(method string, releases []sources.Release) []Candidate {
-	rows := slices.Clone(releases[:min(100, len(releases))])
+	if method != "search" {
+		releases = releases[:min(100, len(releases))]
+	}
+	rows := slices.Clone(releases)
 	slices.SortFunc(rows, func(a, b sources.Release) int { return cmp.Compare(a.ID, b.ID) })
 	out := make([]Candidate, 0, len(rows))
 	for _, r := range rows {

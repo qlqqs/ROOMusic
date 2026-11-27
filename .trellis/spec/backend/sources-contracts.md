@@ -129,11 +129,12 @@ type Declaration struct {
 | `SearchReleases` | `/release?query=release:"…" AND artist:"…" AND tracks:<n>`，空的条件不出现；`limit=10` |
 | `RecordingByID` | `/recording/<id>`，`inc=artist-credits isrcs releases` |
 | `RecordingsByISRC` | `/isrc/<ISRC>`，`inc=artist-credits releases`；输入规范化成 12 位大写，格式不对 `ErrInvalidQuery`；404 为空结果 |
-| `SearchRecordings` | `/recording?query=recording:"…" AND artist:"…"`，有时长时加 `dur:[毫秒−3000 TO 毫秒+3000]`；`limit=10` |
+| `SearchRecordings` | `/recording?query=recording:"…" AND artist:"…"`，有时长时加按结构容差反推的毫秒区间 `dur:[下界 TO 上界]`；`limit=10` |
 | `ArtistLinks` | `/artist/<id>`，`inc=url-rels`，从 wikidata、wikipedia 关系投影 Q 号与中文、英文条目标题 |
 | `ArtistByID` | `/artist/<id>`，`inc=aliases` |
 | `SearchArtists` | `/artist?query=artist:"…"`，`limit=10` |
 
+- 录音名字查询和程序结构核对共用 `sources.MatchDurationToleranceSeconds`（5 秒）和 `sources.MatchDurationToleranceFraction`（外部时长的 2%），取较大值。查询从本地时长反推区间，边界向外取整到毫秒。
 - 查询词放进引号前转义 Lucene 的特殊字符。没有任何条件的查询返回 `ErrInvalidQuery`，不出站。
 - MBID 只校验 36 位的 UUID 外形并转小写（真实数据里有版本位为 3 的），不合法返回 `ErrInvalidQuery`。
 - `DiscID(DiscTOC)` 是纯函数：首轨号 1、末轨号、lead-out、99 个轨偏移（不足补 0）按大写十六进制拼接后做 SHA-1，
@@ -242,7 +243,7 @@ type Declaration struct {
 
 | 源 | 发出的内容 |
 | --- | --- |
-| MusicBrainz | 外部 ID、条码、厂牌与编号、ISRC、标题与艺人的查询词、曲目数、由各轨时长推出的光盘目录 |
+| MusicBrainz | 外部 ID、条码、厂牌与编号、ISRC、标题与艺人的查询词、曲目数、发行年份、由各轨时长推出的光盘目录 |
 | Cover Art Archive | 外部 ID |
 | Wikidata | MusicBrainz 艺人 MBID 或 Wikidata 条目 ID |
 | Wikimedia Commons | Commons 文件名、960 宽度档及文件缩略图地址 |
@@ -287,6 +288,6 @@ CAA 的清单和图片重定向也接受此主机与端口，清单仍须跳到�
 
 安装的插件声明为 `plugin:<id>`，默认关，声明能力取自经校验的 describe，密钥名称、上游地址、最小请求间隔来自清单。四种媒体查询能力沿用本包接口。插件宿主的 GET 在 Requester 中使用 4 MiB 响应上限、按 Accept 区分的二进制缓存与真实出站前的密钥注入。启用 mock 后按插件和上游标识拼接替换路径。见[插件合同](plugin-contracts.md)。
 
-## 程序识别规则 105
+## 程序识别规则 108
 
-程序识别按第 23 节的 S8 顺序分开查询。目录号和厂牌应命中同一条厂牌记录；按艺人编号的最终查询接收单独 arid。分页结果包含完整性、曲数、碟数。组首发日期只需读 release-group 实体。
+程序识别按第 23 节的 S8 顺序分开查询。目录号和厂牌应命中同一条厂牌记录；按艺人编号的最终查询接收单独 arid。发行名字查询每页 100 条，曲数和年份条件分别用 `tracks` 和 `date`，后续页传 `offset`。每次请求都走来源许可、限速和响应缓存，结果保留上游总数、偏移、返回条数、曲数和碟数。组首发日期只需读 release-group 实体。

@@ -89,7 +89,7 @@ func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]cat
 	add("album_artist", credits(m.Artists), e.AlbumArtist == "" || e.LocalArtist != "")
 	add("label", externalLabel(m.Labels, false), e.Label == "")
 	add("catalog_number", externalLabel(m.Labels, true), e.CatalogNumber == "" && !e.CatalogNumberIsMCN)
-	add("barcode", m.Barcode, len(e.Barcodes) == 0)
+	add("barcode", m.Barcode, e.Barcode == "" && len(e.Barcodes) == 0)
 	if (e.Year == 0 || e.YearUncertain) && vacant("year") && len(m.Date) >= 4 {
 		y, err := strconv.ParseUint(m.Date[:4], 10, 16)
 		if err == nil && y > 0 {

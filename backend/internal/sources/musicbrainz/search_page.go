@@ -47,10 +47,10 @@ type ArtistPage struct {
 }
 
 type ReleaseSearch struct {
-	Title, Artist, ArtistID string
-	CatalogNumber, Label    string
-	TrackCount              int
-	Barcodes                []string
+	Title, Artist, ArtistID  string
+	CatalogNumber, Label     string
+	TrackCount, Year, Offset int
+	Barcodes                 []string
 }
 
 type RecordingSearch struct {
@@ -101,6 +101,9 @@ func (q ReleaseSearch) expression() (string, error) {
 		if q.TrackCount > 0 {
 			terms = append(terms, "tracks:"+strconv.Itoa(q.TrackCount))
 		}
+		if q.Year > 0 {
+			terms = append(terms, "date:"+strconv.Itoa(q.Year))
+		}
 		clauses = append(clauses, strings.Join(terms, " AND "))
 	}
 	switch len(clauses) {
@@ -112,8 +115,11 @@ func (q ReleaseSearch) expression() (string, error) {
 	return "(" + strings.Join(clauses, ") OR (") + ")", nil
 }
 
-func (c *Client) matchPage(ctx context.Context, kind, query string) ([]Entity, PageInfo, error) {
+func (c *Client) matchPage(ctx context.Context, kind, query string, offset int) ([]Entity, PageInfo, error) {
 	params := url.Values{"query": {query}, "limit": {strconv.Itoa(matchPageSize)}}
+	if offset > 0 {
+		params.Set("offset", strconv.Itoa(offset))
+	}
 	return c.entityPage(ctx, kind, params, kind+"s", matchPageSize)
 }
 
@@ -122,7 +128,7 @@ func (c *Client) SearchReleasePage(ctx context.Context, q ReleaseSearch) (Releas
 	if err != nil {
 		return ReleasePage{}, err
 	}
-	items, info, err := c.matchPage(ctx, "release", expression)
+	items, info, err := c.matchPage(ctx, "release", expression, q.Offset)
 	if err != nil {
 		return ReleasePage{}, err
 	}
@@ -138,6 +144,15 @@ func (c *Client) SearchReleasePage(ctx context.Context, q ReleaseSearch) (Releas
 		page.Counts[e.ID] = counts
 	}
 	return page, nil
+}
+
+// 核对以外部时长为基准，查询时用本地时长反推上下界并向外取整。
+func recordingDurationTerm(ms int64) string {
+	const absolute = 1000 * sources.MatchDurationToleranceSeconds
+	const fraction = sources.MatchDurationToleranceFraction
+	lower := max(int64(0), min(ms-absolute, int64(math.Floor(float64(ms)/(1+fraction)))))
+	upper := max(ms+absolute, int64(math.Ceil(float64(ms)/(1-fraction))))
+	return "dur:[" + strconv.FormatInt(lower, 10) + " TO " + strconv.FormatInt(upper, 10) + "]"
 }
 
 func (q RecordingSearch) expression() (string, error) {
@@ -159,11 +174,7 @@ func (q RecordingSearch) expression() (string, error) {
 		return "", sources.ErrInvalidQuery
 	}
 	if q.LengthMS != nil && *q.LengthMS > 0 {
-		ms := *q.LengthMS
-		// 本地以远端时长的 1% 核对；查询取逆区间并向外取整。
-		lower := max(int64(0), min(ms-3000, int64(math.Floor(float64(ms)/1.01))))
-		upper := max(ms+3000, int64(math.Ceil(float64(ms)/0.99)))
-		terms = append(terms, "dur:["+strconv.FormatInt(lower, 10)+" TO "+strconv.FormatInt(upper, 10)+"]")
+		terms = append(terms, recordingDurationTerm(*q.LengthMS))
 	}
 	return strings.Join(terms, " AND "), nil
 }
@@ -173,7 +184,7 @@ func (c *Client) SearchRecordingPage(ctx context.Context, q RecordingSearch) (Re
 	if err != nil {
 		return RecordingPage{}, err
 	}
-	items, info, err := c.matchPage(ctx, "recording", expression)
+	items, info, err := c.matchPage(ctx, "recording", expression, 0)
 	if err != nil {
 		return RecordingPage{}, err
 	}
@@ -189,7 +200,7 @@ func (c *Client) SearchArtistPage(ctx context.Context, name string) (ArtistPage,
 	if err != nil {
 		return ArtistPage{}, err
 	}
-	items, info, err := c.matchPage(ctx, "artist", query)
+	items, info, err := c.matchPage(ctx, "artist", query, 0)
 	if err != nil {
 		return ArtistPage{}, err
 	}
