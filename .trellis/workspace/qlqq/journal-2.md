@@ -728,3 +728,33 @@ star/unstar 原子批量写入、getStarred2、浏览实体带 starred；私有�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 79: 真机试用整理问题修复（R1–R7）
+<!-- trellis-session: v=2 fp=81a9b6b47844ce15 -->
+
+**Date**: 2026-11-27
+**Task**: 真机试用整理问题修复（R1–R7）
+**Branch**: `main`
+
+### Summary
+
+分析首次真机试用（15 张只匹配 1 张）：[MP3] 被当目录号、声纹不支持部分专辑、模型答复数字年份被判空回复、目录艺人优先于曲目标签、组合署名生成单人身份提案、歌词署名占位与团体成员、合并后显示目录写法。四条线 Codex 并行实现与分开测试，合入 main；构建、依赖门禁、改动包整包单测与前端用例通过。未部署实例。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4dc3a2b1` | fix(scan): 格式词不当目录号，目录艺人印证标签时用标签，歌词署名去占位 |
+| `d24d1550` | fix(curation): 声纹支持部分专辑，组合署名不提单人身份 |
+| `a36c6988` | fix(curation): 识别判断接受数字年份，暂停说明改为格式不符 |
+| `fb41170a` | fix(catalog): 路径推断的署名显示艺人主名 |
+| `62d0e584` | merge: fix/trial-scan（真机试用修复） |
+| `ac2af12c` | merge: fix/trial-program（真机试用修复） |
+| `ae828b91` | merge: fix/trial-model（真机试用修复） |
+| `c34d0511` | merge: fix/trial-display（真机试用修复） |
+| `00fc60a6` | docs(trellis): 真机试用整理修复任务文档 |
+
+### Status
+
+[OK] **Completed**
