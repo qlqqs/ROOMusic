@@ -41,12 +41,17 @@ func judgeFixtureItem(t *testing.T, f *schedulerFixture, target string, candidat
 
 func judgeFixtureAnswer(t *testing.T, f *schedulerFixture, p curation.PendingItem, answer curation.JudgeAnswer) {
 	t.Helper()
-	f.configure(t, &f.admin)
 	f.enable(t)
+	submitLegacyJudge(t, f, p, answer)
+}
+
+func submitLegacyJudge(t *testing.T, f *schedulerFixture, p curation.PendingItem, answer curation.JudgeAnswer) {
+	t.Helper()
+	conversation := modelConversation(t, f.curationFixture)
+	p = modelClaim(t, f.curationFixture, conversation, p)
 	answer.ItemID, answer.Decision = p.ID, "judge"
-	req := f.next(t, false)
-	requireCurationRuleItems(t, req, p.ID)
-	req.answerItems(t, answer)
+	ctx := curation.WithModelRun(t.Context(), &curation.ModelRun{Model: "test-main", ConversationID: conversation})
+	requireCurationOK(t, f.writer.SubmitJudge(ctx, p, answer))
 	modelWaitResolution(t, f, p.ID, "judge_submitted")
 }
 
@@ -185,17 +190,23 @@ func TestPostgreSQLLiveGapsReviewedEditions(t *testing.T) {
 		p := judgeFixtureItem(t, f, target)
 		judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{Groups: []curation.JudgeGroup{{Name: curation.JudgeName{Release: s.Local.Album, Artist: s.Local.Artist}}}})
 		clock.advance(t, 0)
-		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND status='conflict'`, target)
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_id=$1 OR object_id=ANY($2::uuid[])`, target, tracks)
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field IN ('barcode','label','catalog_number','year')`, target)
+		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_release_match_results
+			WHERE release_id=$1 AND source='musicbrainz' AND status='matched' AND multiple_editions AND found_via_hint`, target)
+		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links
+			WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2`, target, s.External.Releases[0].Group)
+		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links
+			WHERE (object_type='release' AND object_id=$1) OR (object_type='track' AND object_id=ANY($2::uuid[]))`, target, tracks)
+		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=2019`, target)
+		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values
+			WHERE release_id=$1 AND field IN ('barcode','label','catalog_number','edition')`, target)
 	})
 }
 
 func TestPostgreSQLLiveGapsSelection(t *testing.T) {
 	t.Run("围栏内混合回复逐项生效", func(t *testing.T) {
 		f := newSchedulerFixtureWithSources(t, &testLookupGate{}, nil)
-		good := modelRouteFixture(t, f, f.pending(t, f.a), "")
-		bad := modelRouteFixture(t, f, f.pending(t, f.b), "")
+		good := f.verification(t, f.a)
+		bad := f.verification(t, f.b)
 		f.configure(t, &f.admin)
 		f.enable(t)
 		q := f.next(t, false)
@@ -203,7 +214,7 @@ func TestPostgreSQLLiveGapsSelection(t *testing.T) {
 		if !strings.Contains(prompt, good.ID) || !strings.Contains(prompt, bad.ID) {
 			t.Fatalf("首批未同时领取两项：%s", prompt)
 		}
-		payload := fmt.Sprintf("{\"items\":[{\"item_id\":%q,\"decision\":\"undetermined\",\"reason\":\"无法区分\"},{\"item_id\":%q,\"decision\":\"select\",\"external_id\":%q}]}", good.ID, bad.ID, uuid.New())
+		payload := fmt.Sprintf(`{"items":[{"item_id":%q,"verdict":"keep","reason":"无法区分"},{"item_id":%q,"verdict":"无效决定"}]}`, good.ID, bad.ID)
 		q.reply <- q.frame(t, map[string]string{"content": "```json\n" + payload + "\n```"}, "stop")
 		schedulerWait(t, "缺答项排定重试", func() bool { return f.item(t, bad.ID).NextAttemptAt != nil })
 		f.clock.now.Store(f.item(t, bad.ID).NextAttemptAt.UnixNano())
@@ -217,11 +228,11 @@ func TestPostgreSQLLiveGapsSelection(t *testing.T) {
 	})
 	t.Run("三次无效后搁置", func(t *testing.T) {
 		f := newSchedulerFixtureWithSources(t, &testLookupGate{}, nil)
-		p := modelRouteFixture(t, f, f.pending(t, f.a), "")
+		p := f.verification(t, f.a)
 		f.configure(t, &f.admin)
 		f.enable(t)
 		for i := range 3 {
-			f.next(t, false).selectCandidate(t, p.ID, uuid.New())
+			f.next(t, false).answerItems(t, map[string]string{"item_id": p.ID, "verdict": "无效决定"})
 			if i < 2 {
 				schedulerWait(t, "无效决定延后", func() bool { return f.item(t, p.ID).NextAttemptAt != nil })
 				f.clock.now.Store(f.item(t, p.ID).NextAttemptAt.UnixNano())
@@ -239,23 +250,16 @@ func TestPostgreSQLLiveGapsModelEvidence(t *testing.T) {
 	s := liveGapsEditions(3)
 	wrong := cMatchAlbum("旧桥单曲", s.Local.Artist, 1, s.External.Artists[0].ID).External.Releases[0]
 	s.External.Releases = append(s.External.Releases, wrong)
-	gate := &testLookupGate{}
-	gate.ready.Store(true)
-	f := newSchedulerFixtureWithSources(t, gate, liveGapsSource(t, s))
+	f := newSchedulerFixtureWithSources(t, nil, liveGapsSource(t, s))
 	target, _ := liveGapsLocal(t, f, s, s.Local.Album)
 	item := f.pending(t, target)
-	f.configure(t, &f.admin)
-	f.enable(t)
-	request := f.next(t, false)
-	prompt := curationRulePrompt(t, request)
+	items := []curation.PendingItem{item}
+	matcher := program.NewModelMatcher(f.application.database, f.writer, nil)
+	requireCurationOK(t, matcher.AnnotatePendingEvidence(t.Context(), items))
+	prompt := string(items[0].Evidence)
 	for _, need := range []string{"authenticity", "duration_seconds", "disc", s.Local.Tracks[2].Title} {
 		if !strings.Contains(prompt, need) {
 			t.Errorf("首条消息缺少本地依据 %q", need)
 		}
 	}
-	if len(request.Tools) != 0 {
-		t.Fatal("识别请求带有工具")
-	}
-	request.undetermined(t, item.ID, "没有可核实的候选")
-	modelWaitResolution(t, f, item.ID, "undetermined")
 }

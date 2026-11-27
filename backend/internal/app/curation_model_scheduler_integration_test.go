@@ -289,6 +289,14 @@ func (f *schedulerFixture) pending(t *testing.T, target string) curation.Pending
 	return f.item(t, id)
 }
 
+func (f *schedulerFixture) verification(t *testing.T, target string) curation.PendingItem {
+	t.Helper()
+	id := queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
+		ReleaseID: target, Field: "title", Before: "合成原标题", After: "合成原标题甲", Structure: true,
+	})
+	return f.item(t, id)
+}
+
 func modelDigestForTarget(t *testing.T, f *schedulerFixture, target string) string {
 	t.Helper()
 	rows, err := catalog.LoadCurationEvidence(t.Context(), f.application.database, []string{target}, f.writer.ArtworkExists)
@@ -326,10 +334,10 @@ func TestPostgreSQLCurationModelStartsCurationConversation(t *testing.T) {
 	var ids []string
 	for i := 0; i < 6; i++ {
 		target, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: fmt.Sprintf("合成发行 %d", i), artist: "合成艺人", tracks: []string{"present"}})
-		item := f.pending(t, target)
+		item := f.verification(t, target)
 		ids = append(ids, item.ID)
 	}
-	f.enable(t)
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
 	request := f.next(t, false)
 	first := f.item(t, ids[0])
 	store := runtime.NewStore(f.application.database)
@@ -368,11 +376,9 @@ func TestPostgreSQLCurationModelShelveAndReopen(t *testing.T) {
 }
 
 func TestPostgreSQLCurationModelUnhandledThreeTimes(t *testing.T) {
-	gate := &testLookupGate{}
-	f := newSchedulerFixtureWithSources(t, gate, nil)
+	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	configureModelWeb(t, f)
-	item := modelRouteFixture(t, f, f.pending(t, f.a), "")
+	item := f.verification(t, f.a)
 	f.enable(t)
 	seen := map[string]bool{}
 	for i := 0; i < 3; i++ {
@@ -393,115 +399,62 @@ func TestPostgreSQLCurationModelUnhandledThreeTimes(t *testing.T) {
 	if got.Attempts != 0 || got.EmptyCount != 3 || got.ShelvedReason == nil || *got.ShelvedReason != "模型没给出结果" {
 		t.Fatalf("空答计次或结案原因错误：%+v", got)
 	}
+	// 即使历史项保留旧分流字段，调度器也不会领取识别项。
 	for _, route := range []string{"lookup", "web"} {
 		t.Run(route, func(t *testing.T) {
-			f.pause(t)
 			target, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: "历史路线 " + route, artist: "合成艺人", tracks: []string{"present"}})
 			item := modelRouteFixture(t, f, f.pending(t, target), route)
-			f.update(t, "PUT", curationBase+"/settings", map[string]bool{"paused": false})
-			q := f.next(t, false)
-			requireCurationRuleItems(t, q, item.ID)
-			q.undetermined(t, item.ID, "旧路线按当前识别协议完成")
-			modelWaitResolution(t, f, item.ID, "undetermined")
-			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND status='unmatched'`, target)
+			items, err := f.writer.ClaimPendingItems(t.Context(), modelConversation(t, f.curationFixture), f.clock.options().Now(), 10)
+			requireCurationOK(t, err)
+			if len(items) != 0 || f.item(t, item.ID).Status != "waiting_route" {
+				t.Fatalf("已停用的路线 %s 不应领取合成识别项：%+v", route, items)
+			}
 		})
 	}
 }
 
 func TestPostgreSQLCurationModelConcurrency(t *testing.T) {
-	f := newSchedulerFixture(t, WithCurationModel(true, model.Options{PollInterval: time.Hour}))
+	clock := newProgramClock()
+	f := newSchedulerFixture(t, WithCurationModel(true, model.Options{Now: clock.options().Now, PollInterval: 20 * time.Millisecond, BatchSize: 1}))
+	f.clock = clock
 	f.configure(t, &f.admin)
-	newRelease := func(title, artist string) string {
-		id, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: title, artist: artist, tracks: []string{"present"}})
-		return id
-	}
-	verify := func(release string) string {
-		return queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
-			ReleaseID: release, Field: "title", Before: "原题", After: "原提", Structure: true,
-		})
-	}
-	next := func() (metricsPending, schedulerRequest) {
-		t.Helper()
-		q := f.next(t, false)
-		var prompt string
-		requireCurationOK(t, json.Unmarshal(q.Messages[len(q.Messages)-1].Content, &prompt))
-		items, _, err := metricsPendingItems(prompt)
-		requireCurationOK(t, err)
-		if len(items) != 1 {
-			t.Fatalf("期望单项模型请求，收到 %s", prompt)
-		}
-		return items[0], q
-	}
-	checkProgress := func(running, concurrency int) {
-		t.Helper()
-		p := f.progress(t)
-		if p.Running != running || p.Concurrency != concurrency || p.State != "running" {
-			t.Fatalf("期望运行 %d 项、并发数 %d，进度 %+v", running, concurrency, p)
-		}
-	}
-
-	f.pending(t, f.a)
+	first := f.verification(t, f.a)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
-	patrol, patrolRequest := next()
-	if patrol.Kind != "release_match" || patrol.ReleaseID != f.a {
-		t.Fatalf("期望先领取发行巡检，收到 %+v", patrol)
+	initial := f.next(t, false)
+	requireCurationRuleItems(t, initial, first.ID)
+	var queued []curation.PendingItem
+	for _, label := range []string{"核对二", "核对三", "核对四", "等候补位"} {
+		queued = append(queued, curationRuleVerification(t, f, label))
 	}
-	checkProgress(1, 1)
-
-	sameRelease := verify(f.a)
-	sameArtist := verify(newRelease("同艺人的另一张专辑", "Artist A"))
-	verifyID := verify(newRelease("待核对专辑", "核对艺人"))
-	cleanup := modelPending(t, f.curationFixture, f.b, "local_cleanup", "合成本地整理")
-	mustExec(t, f.application, `UPDATE curation_pending_items SET evidence='{"directory_key":"合成目录"}' WHERE id=$1`, cleanup.ID)
-	selection := modelRouteFixture(t, f, f.pending(t, newRelease("待选专辑", "候选艺人")), "")
-	// 第一档候选已保存完整明细，本次无需向 MusicBrainz 查询。
-	candidates, err := json.Marshal([]program.Candidate{{ExternalID: f.remote.ID, Release: &sources.Release{
-		ID: f.remote.ID, Title: "待选专辑", Complete: true, Media: []sources.Medium{{Position: 1, Tracks: []sources.Track{{Position: 1, Title: "合成曲目"}}}},
-	}}})
-	requireCurationOK(t, err)
-	mustExec(t, f.application, `UPDATE curation_pending_items SET candidates=$2 WHERE id=$1`, selection.ID, candidates)
-
+	if p := f.progress(t); p.Running != 1 || p.Concurrency != 1 || p.Items.WaitingModel != 4 {
+		t.Fatalf("调整前应有一个在途项和四个待领项：%+v", p)
+	}
 	f.update(t, "PUT", curationBase+"/settings", map[string]int{"model_concurrency": 4})
-	active := map[string]schedulerRequest{patrol.ID: patrolRequest}
-	for range 3 {
-		item, request := next()
-		active[item.ID] = request
+	var active [3]schedulerRequest
+	for i := range active {
+		active[i] = f.next(t, false)
 	}
-	for _, id := range []string{patrol.ID, cleanup.ID, selection.ID, verifyID} {
-		if _, ok := active[id]; !ok {
-			t.Fatalf("并发请求缺少项 %s，实际领取巡检、本地整理、选择、核对共 %d 项", id, len(active))
-		}
+	if p := f.progress(t); p.Running != 4 || p.Concurrency != 4 || p.Items.WaitingModel != 1 {
+		t.Fatalf("调高并发后应有四个在途项：%+v", p)
 	}
-	for _, id := range []string{sameRelease, sameArtist} {
-		if p := f.item(t, id); p.Status != "waiting_model" || p.ConversationID != "" {
-			t.Fatalf("巡检运行时已领取冲突项 %+v", p)
-		}
-	}
-	checkProgress(4, 4)
 	f.update(t, "PUT", curationBase+"/settings", map[string]int{"model_concurrency": 1})
-	checkProgress(4, 1)
-	spare := verify(newRelease("可补位专辑", "补位艺人"))
-	active[selection.ID].selectCandidate(t, selection.ID, "")
-	delete(active, selection.ID)
-	schedulerWait(t, "第一档结束，保留其余三个在途请求", func() bool {
-		return f.item(t, selection.ID).Status == "resolved" && f.progress(t).Running == 3
+	initial.keepName(t, first.ID, "合成核对保留原名")
+	modelWaitResolution(t, f, first.ID, "undetermined")
+	schedulerWait(t, "调低并发后保留三个在途项", func() bool {
+		return f.progress(t).Running == 3
 	})
-	checkProgress(3, 1)
-	if p := f.item(t, spare); p.Status != "waiting_model" {
-		t.Fatalf("调低并发后提前补位 %+v", p)
+	last := queued[len(queued)-1]
+	if p := f.item(t, last.ID); p.Status != "waiting_model" || p.ConversationID != "" {
+		t.Fatalf("调低并发后提前补位：%+v", p)
 	}
 	f.update(t, "PUT", curationBase+"/settings", map[string]int{"model_concurrency": 4})
-	item, request := next()
-	if item.ID != spare {
-		t.Fatalf("期望调高后立即领取补位项 %s，实际 %+v", spare, item)
-	}
-	active[item.ID] = request
-	checkProgress(4, 4)
+	resumed := f.next(t, false)
+	requireCurationRuleItems(t, resumed, last.ID)
 	f.pause(t)
-	for _, q := range active {
-		q.complete(t)
+	resumed.complete(t)
+	for _, request := range active {
+		request.complete(t)
 	}
-	schedulerWait(t, "暂停后全部在途项退出", func() bool { return f.progress(t).Running == 0 })
 }
 
 func curationRulePending(t *testing.T, f *schedulerFixture, label string) curation.PendingItem {
@@ -510,6 +463,14 @@ func curationRulePending(t *testing.T, f *schedulerFixture, label string) curati
 		title: "合成标题 " + label, artist: "合成艺人 " + label, tracks: []string{"present"},
 	})
 	return f.pending(t, target)
+}
+
+func curationRuleVerification(t *testing.T, f *schedulerFixture, label string) curation.PendingItem {
+	t.Helper()
+	target, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{
+		title: "合成标题 " + label, artist: "合成艺人 " + label, tracks: []string{"present"},
+	})
+	return f.verification(t, target)
 }
 
 func curationRulePrompt(t *testing.T, request schedulerRequest) string {
@@ -533,24 +494,24 @@ func requireCurationRuleItems(t *testing.T, request schedulerRequest, want ...st
 	}
 }
 
-func (q schedulerRequest) undetermined(t *testing.T, id, reason string) {
+func (q schedulerRequest) keepName(t *testing.T, id, reason string) {
 	t.Helper()
-	decision, err := json.Marshal(map[string]any{"items": []map[string]string{{
-		"item_id": id, "decision": "undetermined", "reason": reason,
-	}}})
+	reply, err := json.Marshal(map[string][]curation.VerificationInput{
+		"items": {{ItemID: id, Verdict: "keep", Reason: reason}},
+	})
 	requireCurationOK(t, err)
-	q.reply <- q.frame(t, map[string]string{"content": string(decision)}, "stop")
+	q.reply <- q.frame(t, map[string]string{"content": string(reply)}, "stop")
 }
 
 func TestPostgreSQLCurationModelRulesPartialReply(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	a, b := f.pending(t, f.a), f.pending(t, f.b)
+	a, b := f.verification(t, f.a), f.verification(t, f.b)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
 	const reason = "合成曲序证据无法区分两个候选"
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, b.ID)
-	first.undetermined(t, a.ID, reason)
+	first.keepName(t, a.ID, reason)
 	modelWaitResolution(t, f, a.ID, "undetermined")
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND evidence->>'decision_reason'=$2 AND attempts=1 AND empty_count=0`, a.ID, reason)
 
@@ -614,12 +575,7 @@ func TestPostgreSQLCurationModelRulesFailureStreak(t *testing.T) {
 				target, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: "合成发行 " + label, artist: "合成艺人 " + label, tracks: []string{"present"}})
 				item := modelPending(t, f.curationFixture, target, "release_match", label)
 				conversation := modelConversation(t, f.curationFixture)
-				items, err := f.writer.ClaimPreparedSelection(t.Context(), conversation, clock.options().Now(), []curation.PendingItem{item})
-				requireCurationOK(t, err)
-				if len(items) != 1 || items[0].ID != item.ID {
-					t.Fatalf("期望领取 %s，实际 %+v", item.ID, items)
-				}
-				return conversation, items[0]
+				return conversation, modelClaim(t, f.curationFixture, conversation, item)
 			}
 			finish := func(failure curation.ModelFailure) {
 				t.Helper()
@@ -688,7 +644,7 @@ func TestPostgreSQLCurationModelRulesBatch400(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSchedulerFixture(t)
 			f.configure(t, &f.admin)
-			a, b := f.pending(t, f.a), f.pending(t, f.b)
+			a, b := f.verification(t, f.a), f.verification(t, f.b)
 			// 批拒绝时仍可判断当前名额是否已经释放。
 			f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
 			first := f.next(t, false)
@@ -714,7 +670,7 @@ func TestPostgreSQLCurationModelRulesBatch400(t *testing.T) {
 			if rejected.Status != "shelved" || rejected.Attempts != 0 || rejected.ShelvedReason == nil || !strings.Contains(*rejected.ShelvedReason, "模型拒绝了请求") {
 				t.Fatalf("单项拒绝应终止该项且允许同批另一项继续：%+v", rejected)
 			}
-			peer.undetermined(t, b.ID, "合成候选没有足够证据")
+			peer.keepName(t, b.ID, "合成候选没有足够证据")
 			modelWaitResolution(t, f, b.ID, "undetermined")
 			requireCurationRuleRequestCount(t, f, 3)
 		})
@@ -740,70 +696,53 @@ func curationRuleCandidates(t *testing.T, f *schedulerFixture, item curation.Pen
 func TestPostgreSQLCurationModelRulesBatchPacking(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	a, long := f.pending(t, f.a), f.pending(t, f.b)
-	short := curationRulePending(t, f, "补足首批")
-	recording := curationRulePending(t, f, "录音合同")
-	mustExec(t, f.application, `UPDATE curation_pending_items SET kind='recording_match' WHERE id=$1`, recording.ID)
-	curationRuleCandidates(t, f, a, []int{1}, 900)
-	curationRuleCandidates(t, f, long, []int{1}, 3150)
-	curationRuleCandidates(t, f, short, []int{1}, 30)
-	recID := uuid.New()
-	recJSON, err := json.Marshal([]program.Candidate{{ExternalID: recID, Recording: &sources.Recording{ID: recID, Title: "合成录音"}}})
-	requireCurationOK(t, err)
-	mustExec(t, f.application, `UPDATE curation_pending_items SET candidates=$2 WHERE id=$1`, recording.ID, recJSON)
-	const budget = 27500
+	a, long := f.verification(t, f.a), f.verification(t, f.b)
+	short := curationRuleVerification(t, f, "补足首批")
+	for _, tc := range []struct {
+		item curation.PendingItem
+		size int
+	}{{a, 900}, {long, 3150}, {short, 30}} {
+		mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('note',$2::text) WHERE id=$1`,
+			tc.item.ID, strings.Repeat("中日한", tc.size))
+	}
+	const budget = 22500
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": budget, "daily_token_limit": nil})
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, short.ID)
 	if first.outputLimit() != 0 || len(first.Tools) != 0 {
-		t.Fatalf("仅设输入预算的判断请求应省略输出上限及工具：%d/%v", first.outputLimit(), first.Tools)
+		t.Fatalf("仅设输入预算的核对请求应省略输出上限及工具：%d/%v", first.outputLimit(), first.Tools)
 	}
-	first.undetermined(t, a.ID, "合成证据不足")
+	first.answerItems(t,
+		curation.VerificationInput{ItemID: a.ID, Verdict: "keep", Reason: "保留原名"},
+		curation.VerificationInput{ItemID: short.ID, Verdict: "keep", Reason: "保留原名"},
+	)
 	second := f.next(t, false)
 	requireCurationRuleItems(t, second, long.ID)
-	second.undetermined(t, long.ID, "合成长候选证据不足")
-	third := f.next(t, false)
-	requireCurationRuleItems(t, third, recording.ID)
-	third.undetermined(t, recording.ID, "合成录音证据不足")
-	modelWaitResolution(t, f, recording.ID, "undetermined")
+	second.keepName(t, long.ID, "保留原名")
+	modelWaitResolution(t, f, long.ID, "undetermined")
 }
 
 func TestPostgreSQLCurationModelRulesTrimCandidates(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	item := f.pending(t, f.a)
-	candidates := curationRuleCandidates(t, f, item, []int{10, 90, 90, 70}, 900)
-	const localNote = "本地合成备注与标点：中日한"
-	mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('test_note',$2::text) WHERE id=$1`, item.ID, localNote)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": 23000})
-	q := f.next(t, false)
-	items, found, err := metricsPendingItems(curationRulePrompt(t, q))
+	curationRuleCandidates(t, f, item, []int{10, 90, 90, 70}, 900)
+	f.enable(t)
+	items, err := f.writer.SelectionItems(t.Context(), f.clock.options().Now(), 10, nil)
 	requireCurationOK(t, err)
-	if !found || len(items) != 1 || items[0].ID != item.ID {
-		t.Fatalf("裁剪应只发送原项：%+v", items)
-	}
-	var got []string
-	for _, candidate := range items[0].Candidates {
-		got = append(got, candidate.ID)
-	}
-	want := []string{candidates[1].ExternalID, candidates[2].ExternalID, candidates[3].ExternalID}
-	if !slices.Equal(got, want) || !strings.Contains(string(items[0].RawEvidence), localNote) || !strings.Contains(string(items[0].RawItem), "search_only") {
-		t.Errorf("应保留最高分的三个候选、同分原次序、本地备注和冲突，实际候选 %v，期望 %v，证据 %s", got, want, items[0].RawEvidence)
+	if len(items) != 0 {
+		t.Fatalf("规则 111 不应调度旧识别项：%+v", items)
 	}
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND jsonb_array_length(candidates)=4`, item.ID)
-	q.selectCandidate(t, item.ID, candidates[0].ExternalID)
-	schedulerWait(t, "未发送候选的决定计空答", func() bool { return f.item(t, item.ID).EmptyCount == 1 })
-	if got := f.item(t, item.ID); got.Attempts != 0 || got.Resolution != nil {
-		t.Fatalf("未发送候选不属于有效决定：%+v", got)
-	}
-	requireCurationRuleRequestCount(t, f, 1)
+	requireCurationRuleRequestCount(t, f, 0)
 }
 
 func TestPostgreSQLCurationModelRulesLongInputReopens(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	item := f.pending(t, f.a)
-	curationRuleCandidates(t, f, item, []int{90}, 1800)
+	item := f.verification(t, f.a)
+	mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('note',$2::text) WHERE id=$1`,
+		item.ID, strings.Repeat("中日한", 1800))
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": 1500})
 	schedulerWait(t, "单项仍超长，应在建会话前搁置", func() bool { return f.item(t, item.ID).Status == "shelved" })
 	got := f.item(t, item.ID)
@@ -815,7 +754,7 @@ func TestPostgreSQLCurationModelRulesLongInputReopens(t *testing.T) {
 	f.update(t, "PUT", curationBase+"/settings", map[string]int{"max_request_tokens": 128000})
 	reopened := f.next(t, false)
 	requireCurationRuleItems(t, reopened, item.ID)
-	reopened.undetermined(t, item.ID, "合成候选仍需人工判断")
+	reopened.keepName(t, item.ID, "保留原名")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 }
 
@@ -839,11 +778,11 @@ func TestPostgreSQLCurationModelRulesDirectoryAndPriority(t *testing.T) {
 	wholeDirectory := f.nextModel(t, "curation-override", false)
 	requireCurationRuleItems(t, wholeDirectory, directory...)
 	wholeDirectory.complete(t)
-	selection := f.nextModel(t, "curation-override", false)
-	requireCurationRuleItems(t, selection, match.ID)
-	selection.undetermined(t, match.ID, "合成候选证据不足")
 	verification := f.nextModel(t, "curation-override", false)
 	requireCurationRuleItems(t, verification, verify)
+	if p := f.item(t, match.ID); p.Status != "waiting_model" || p.ConversationID != "" {
+		t.Fatalf("应跳过旧识别项：%+v", p)
+	}
 	verification.complete(t)
 }
 
@@ -852,12 +791,12 @@ func TestPostgreSQLCurationModelRulesTargetMutualExclusion(t *testing.T) {
 	f := newSchedulerFixture(t, WithCurationModel(true, model.Options{Now: clock.options().Now, PollInterval: 20 * time.Millisecond, BatchSize: 1}))
 	f.clock = clock
 	f.configure(t, &f.admin)
-	first := f.pending(t, f.a)
+	first := f.verification(t, f.a)
 	conflicting := queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
-		ReleaseID: f.a, Field: "title", Before: "原题", After: "原提", Structure: true,
+		ReleaseID: f.a, Field: "album_artist", Before: "原题", After: "原提", Structure: true,
 	})
-	peer := f.pending(t, f.b)
-	waiting := curationRulePending(t, f, "并发上限后的发行")
+	peer := f.verification(t, f.b)
+	waiting := curationRuleVerification(t, f, "并发上限后的发行")
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
 
 	a, b := f.next(t, false), f.next(t, false)
@@ -871,14 +810,14 @@ func TestPostgreSQLCurationModelRulesTargetMutualExclusion(t *testing.T) {
 		t.Fatalf("同发行核对应等待其在途判断，并且并发最多两个：%+v", p)
 	}
 	requireCurationRuleRequestCount(t, f, 2)
-	a.undetermined(t, first.ID, "合成候选证据不足")
+	a.keepName(t, first.ID, "合成候选证据不足")
 	modelWaitResolution(t, f, first.ID, "undetermined")
 	third := f.next(t, false)
-	requireCurationRuleItems(t, third, waiting.ID)
-	third.undetermined(t, waiting.ID, "合成证据不足")
+	requireCurationRuleItems(t, third, conflicting)
+	third.keepName(t, conflicting, "同一发行的前序项已完成")
 	verification := f.next(t, false)
-	requireCurationRuleItems(t, verification, conflicting)
+	requireCurationRuleItems(t, verification, waiting.ID)
 	verification.complete(t)
-	b.undetermined(t, peer.ID, "合成证据不足")
+	b.keepName(t, peer.ID, "合成证据不足")
 	modelWaitResolution(t, f, peer.ID, "undetermined")
 }

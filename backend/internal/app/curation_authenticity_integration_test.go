@@ -199,7 +199,7 @@ func TestPostgreSQLCurationAuthenticityFromScan(t *testing.T) {
 		manual.Tracks[0].Authenticity["artist"] != metadata.Real {
 		t.Errorf("人工设值应为真实，人工设空应保留缺口及修正标志，得到 %+v", manual)
 	}
-	// 配置合成模型，让时长冲突的发行进入识别判断；带有效编号的发行仍由程序匹配。
+	// 配置合成模型，验证时长反证仍由程序结案。带有效编号的发行仍由程序匹配。
 	mustExec(t, app, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
 	f.enable(t)
 	clock.advance(t, time.Minute)
@@ -235,24 +235,23 @@ func requireCurationAuthenticitySearchEvidence(t *testing.T, app *integrationTes
 	if !sawInferred || !sawLooseLyrics {
 		t.Errorf("应实际发出推断专辑搜索和散放曲歌词查询，记录 %+v", requests)
 	}
-	id := programString(t, app, `SELECT id FROM curation_pending_items
- WHERE target_id=$1 AND kind='release_match' AND status='waiting_model' AND conflicts ? 'duration_mismatch'`, release)
-	want, err := f.writer.PendingItem(t.Context(), id)
-	requireCurationOK(t, err)
-	var candidates []program.Candidate
-	requireCurationOK(t, json.Unmarshal(want.Candidates, &candidates))
-	if len(candidates) != 1 || candidates[0].ExternalID != candidate {
-		t.Fatalf("推断名称的搜索应留下一项候选，得到 %+v", candidates)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='release_match'`, release)
+	state := b3WorkState(t, app, "release", release)
+	if state.Status != "unmatched" {
+		t.Fatalf("有时长反证的名称查询应判为未匹配：%+v", state)
 	}
-
-	// 识别判断在首条消息携带证据；复用调度器准备新旧待定项时调用的读取流程。
-	conversation := modelConversation(t, f)
-	claimed, err := f.writer.ClaimModelKind(t.Context(), conversation, time.Now(), 1, []string{"release"}, "select", release)
-	requireCurationOK(t, err)
-	if len(claimed) != 1 || claimed[0].ID != id {
-		t.Fatalf("识别判断应领取目标发行的待定项 %s，得到 %+v", id, claimed)
-	}
+	// 合成历史项，用现有入口验证已领取时能读到完整本地证据。
+	pending := modelPending(t, f, release, "release_match", state.InputDigest)
 	matcher := program.NewModelMatcher(app.database, f.writer, nil)
+	prepared := []curation.PendingItem{pending}
+	requireCurationOK(t, matcher.AnnotatePendingEvidence(t.Context(), prepared))
+	candidates, err := json.Marshal([]program.Candidate{{ExternalID: candidate}})
+	requireCurationOK(t, err)
+	mustExec(t, app, `UPDATE curation_pending_items SET evidence=$2,candidates=$3,identity_digest=$4,match_rule_version=$5 WHERE id=$1`,
+		pending.ID, prepared[0].Evidence, candidates, state.IdentityDigest, program.MatchRuleVersion)
+	conversation := modelConversation(t, f)
+	claimed := modelClaim(t, f, conversation, pending)
+	id := claimed.ID
 	assertEvidence := func(t *testing.T) {
 		t.Helper()
 		items, err := f.writer.ClaimedItems(t.Context(), conversation)

@@ -37,7 +37,7 @@ func TestPostgreSQLCurationTrackAutoSurvivesRescan(t *testing.T) {
 func TestPostgreSQLCurationUnavailableReviewPreservesWrites(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	_, _, item := f.matchFixture(t)
+	item := f.verification(t, f.a)
 	check := func() {
 		t.Helper()
 		for _, table := range []string{"operations", "release_auto_values", "track_auto_values", "external_links"} {
@@ -45,10 +45,9 @@ func TestPostgreSQLCurationUnavailableReviewPreservesWrites(t *testing.T) {
 		}
 	}
 	check()
-	item = modelRouteFixture(t, f, item, "")
 	f.enable(t)
-	f.next(t, false).selectCandidate(t, item.ID, f.remote.ID)
-	modelWaitResolution(t, f, item.ID, "judge_submitted")
+	f.next(t, false).keepName(t, item.ID, "保留原名")
+	modelWaitResolution(t, f, item.ID, "undetermined")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_reviews`)
 	check()
 }

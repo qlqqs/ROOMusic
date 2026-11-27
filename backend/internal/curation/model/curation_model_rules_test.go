@@ -9,11 +9,48 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/curation/program"
 )
 
 type curationRuleEstimateLauncher struct {
 	Launcher
 	size int64
+}
+
+type candidateBudgetLauncher struct{ Launcher }
+
+func (candidateBudgetLauncher) Estimate(_ context.Context, params RunParams) (int64, error) {
+	var candidates []program.Candidate
+	err := json.Unmarshal(params.Items[0].Candidates, &candidates)
+	return int64(len(candidates)), err
+}
+
+func TestCurationModelRulesTrimLegacyCandidates(t *testing.T) {
+	item := curation.PendingItem{
+		ID: "合成旧识别", Kind: "release_match",
+		Evidence: json.RawMessage(`{"authenticity":{},"release_group_match":"","test_note":"原始备注"}`),
+		Candidates: json.RawMessage(`[{"external_id":"低分","score":10},{"external_id":"高分一","score":90},
+			{"external_id":"高分二","score":90},{"external_id":"中分","score":70}]`),
+		Conflicts: json.RawMessage(`["search_only"]`),
+	}
+	work := &modelWork{budget: 3, items: []curation.PendingItem{item}}
+	s := &Scheduler{launcher: candidateBudgetLauncher{}}
+	got, err := s.prepareBatch(t.Context(), work)
+	if err != nil || len(got) != 1 || got[0].ID != item.ID {
+		t.Fatalf("旧识别项候选裁剪结果 %+v，错误 %v", got, err)
+	}
+	var candidates []program.Candidate
+	if err := json.Unmarshal(got[0].Candidates, &candidates); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, c := range candidates {
+		ids = append(ids, c.ExternalID)
+	}
+	if !slices.Equal(ids, []string{"高分一", "高分二", "中分"}) || string(got[0].Evidence) != string(item.Evidence) ||
+		string(got[0].Conflicts) != string(item.Conflicts) || string(work.items[0].Candidates) != string(item.Candidates) {
+		t.Fatalf("应保留三个最高分候选、同分原次序与本地依据：%+v", got[0])
+	}
 }
 
 func (l curationRuleEstimateLauncher) Estimate(_ context.Context, p RunParams) (int64, error) {

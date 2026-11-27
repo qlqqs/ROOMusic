@@ -86,8 +86,8 @@ func (k editionFieldWithdrawal) Revert(ctx context.Context, tx *sql.Tx, id strin
 	return k.Kind.Revert(ctx, tx, id, original)
 }
 
-// WithdrawEditionMatch 随同一事务中的新版本写入撤回旧对应和仍由本次匹配持有的补值。
-func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner string) error {
+// WithdrawEditionMatch 在调用方事务中撤回旧对应及其仍持有的补值，并为每项记录撤回依据。
+func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner, keyScope, basis string) error {
 	actor, err := activeEnabler(ctx, tx)
 	if err != nil {
 		return err
@@ -133,7 +133,11 @@ func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner str
 		case governance.TypeTrackAutoCorrection:
 			kind = editionFieldWithdrawal{WithFieldArtistLinks(governance.TrackAutoCorrectionOperations(w)), item.before}
 		}
-		spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(item.ID, "exact-edition"), Fingerprint: operations.Fingerprint([]string{item.ID, "exact-edition"}), Origin: &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "musicbrainz", Basis: "本地编号精确命中同组版本"}}
+		spec := operations.Spec{
+			Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(item.ID, keyScope),
+			Fingerprint: operations.Fingerprint([]string{item.ID, keyScope}),
+			Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "musicbrainz", Basis: basis},
+		}
 		if _, _, err = operations.RunInTx(ctx, tx, spec, operations.RevertExecutor(kind, item.ID)); err != nil {
 			return err
 		}

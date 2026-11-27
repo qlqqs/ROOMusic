@@ -241,7 +241,7 @@ func TestPostgreSQLCurationDisabledBeforeFirstEnable(t *testing.T) {
 	t.Run("model", func(t *testing.T) {
 		f := newSchedulerFixture(t)
 		f.configure(t, &f.admin)
-		f.pending(t, f.a)
+		f.verification(t, f.a)
 		select {
 		case q := <-f.requests:
 			t.Fatalf("首次开启前请求了模型 %s", q.Model)

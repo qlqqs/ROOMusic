@@ -66,6 +66,11 @@ func TestPostgreSQLStewardC6Migration54RoundTrip(t *testing.T) {
 	mustStore(t, err)
 	up64, err := migrations.Files.ReadFile("0064_auto_curation_model.sql")
 	mustStore(t, err)
+	// 0112 建立的版本对应视图依赖 0054 添加的 operations.origin。
+	down112, err := migrations.Files.ReadFile("0112_edition_matches.down.sql")
+	mustStore(t, err)
+	_, err = db.Exec(string(down112))
+	mustStore(t, err)
 	_, err = db.Exec(string(down64))
 	mustStore(t, err)
 	_, err = db.Exec(string(down55))

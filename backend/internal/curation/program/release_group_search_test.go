@@ -2,6 +2,8 @@ package program
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -242,6 +244,9 @@ type truncatedISRCGroupProbe struct {
 }
 
 func (f *truncatedISRCGroupProbe) SearchRecordingPage(context.Context, curation.RecordingSearch) (curation.RecordingPage, error) {
+	if f.recording.ID == "" {
+		return curation.RecordingPage{}, nil
+	}
 	return curation.RecordingPage{Items: []sources.Recording{f.recording}}, nil
 }
 
@@ -250,7 +255,11 @@ func TestAlbumGroupFallback341OnlyForNameTruncation(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			e, r := b3Album(1)
 			f := newGroupSearchProbe()
-			f.page = func(curation.ReleaseSearch) curation.ReleasePage {
+			var nameQueries int
+			f.page = func(q curation.ReleaseSearch) curation.ReleasePage {
+				if q.Title != "" {
+					nameQueries++
+				}
 				return curation.ReleasePage{Items: []sources.Release{r}}
 			}
 			var rf sources.RecordingFinder = f
@@ -283,8 +292,172 @@ func TestAlbumGroupFallback341OnlyForNameTruncation(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantMatch(t, got, "uncertain", "list_truncated")
-			if got.Method != method || len(f.groupQueries) != 0 || len(f.groupReads) != 0 {
+			if method == "isrc" || method == "acoustid" {
+				if got.Method != method || nameQueries == 0 || len(f.groupQueries) == 0 || len(f.groupReads) != 0 {
+					t.Fatalf("名字查询未找到发行组后应恢复 %s 截断：结论 %s，名字查询 %d，组查询 %v/%v", method, got.Method, nameQueries, f.groupQueries, f.groupReads)
+				}
+			} else if got.Method != method || nameQueries != 0 || len(f.groupQueries) != 0 || len(f.groupReads) != 0 {
 				t.Fatalf("设计 3.4.1：%s 截断应停在原步骤，得到 %s，组查询 %v/%v", method, got.Method, f.groupQueries, f.groupReads)
+			}
+		})
+	}
+}
+
+func TestAlbumGroupFallback111AfterRecordingTruncation(t *testing.T) {
+	for _, method := range []string{"isrc", "acoustid"} {
+		t.Run(method, func(t *testing.T) {
+			e, remote := b3Album(12)
+			e.Year = 2002
+			f := newGroupSearchProbe()
+			f.addGroup("album", e.Title, remote, 150, 12)
+			editions := f.editions["album"].Editions
+			var rf sources.RecordingFinder = f
+			var fp *FingerprintStep
+			wantFingerprint := "not_reached"
+			var lookups []string
+			if method == "isrc" {
+				const isrc = "USABC2300001"
+				e.Tracks[0].Identifiers["isrc"] = []string{isrc}
+				rf = &truncatedISRCGroupProbe{f, sources.Recording{ID: remote.Media[0].Tracks[0].RecordingID, Releases: editions[:25], ISRCs: []string{isrc}}}
+			} else {
+				wantFingerprint = "used"
+				releases := make([]sources.FingerprintRelease, len(editions))
+				for i, r := range editions {
+					releases[i] = sources.FingerprintRelease{ID: r.ID, TrackCount: 12}
+				}
+				recordings := map[string]string{}
+				for i, track := range e.Tracks {
+					recordings[track.ID] = remote.Media[0].Tracks[i].RecordingID
+				}
+				fp = &FingerprintStep{
+					Prints: b3Prints(func(string) FingerprintStatus { return FingerprintOK }),
+					Finder: b3FingerprintFinder(func(id string) ([]sources.FingerprintMatch, error) {
+						lookups = append(lookups, id)
+						return []sources.FingerprintMatch{{Score: 1, Recordings: []sources.FingerprintRecording{{ID: recordings[id], Releases: releases}}}}, nil
+					}),
+				}
+			}
+			got, err := matchWithOptions(t.Context(), e, f, rf, fp, MatchOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantMatch(t, got, "matched")
+			if got.Level != "release_group" || got.GroupID != "album" || !got.MultipleEditions || !got.reviewEdition() ||
+				got.Method != "search" || got.FoundViaHint || got.Fingerprint != wantFingerprint ||
+				!slices.Equal(f.calls, []string{"release:album-001", "release:album-002"}) ||
+				!slices.Equal(f.groupReads, []string{"album"}) || len(f.queries) != 4 ||
+				!slices.ContainsFunc(got.Snapshot.Pages, func(p SearchPage) bool { return p.Kind == "release_truncated" }) {
+				t.Fatalf("%s 截断后应经名字查询认到组并只读取两版：结论 %s/%s，声纹 %s，查询 %v，详情 %v", method, got.Method, got.Level, got.Fingerprint, f.queries, f.calls)
+			}
+			if method == "acoustid" && len(lookups) != 4 {
+				t.Fatalf("声纹查询 = %v，期望抽样查询四次", lookups)
+			}
+		})
+	}
+}
+
+type nameFailureGroupProbe struct {
+	*groupSearchProbe
+	fail bool
+}
+
+func (f *nameFailureGroupProbe) SearchReleasePage(ctx context.Context, q curation.ReleaseSearch) (curation.ReleasePage, error) {
+	if f.fail && q.Title != "" {
+		return curation.ReleasePage{}, sources.ErrUnavailable
+	}
+	return f.groupSearchProbe.SearchReleasePage(ctx, q)
+}
+
+func TestAlbumNameSearch111AfterFingerprintTruncation(t *testing.T) {
+	for _, name := range []string{"命中", "明确冲突", "无候选", "恢复后无候选", "名字不完整", "混合冲突"} {
+		t.Run(name, func(t *testing.T) {
+			e, r := b3Album(2)
+			r.Complete = true
+			f := &nameFailureGroupProbe{groupSearchProbe: newGroupSearchProbe()}
+			f.page = func(curation.ReleaseSearch) curation.ReleasePage { return editionPage() }
+			if name == "命中" || name == "明确冲突" {
+				if name == "明确冲突" {
+					length := int64(200000)
+					for i := range r.Media[0].Tracks {
+						r.Media[0].Tracks[i].LengthMS = &length
+					}
+				}
+				f.page = func(curation.ReleaseSearch) curation.ReleasePage { return editionPage(r) }
+			}
+			var lookups int
+			fp := &FingerprintStep{
+				Prints: b3Prints(func(string) FingerprintStatus { return FingerprintOK }),
+				Finder: b3FingerprintFinder(func(id string) ([]sources.FingerprintMatch, error) {
+					lookups++
+					offset := 0
+					if name == "混合冲突" && id == e.Tracks[1].ID {
+						offset = 101
+					}
+					releases := make([]sources.FingerprintRelease, 101)
+					for i := range releases {
+						releases[i].ID = fmt.Sprintf("fingerprint-%03d", offset+i)
+					}
+					return []sources.FingerprintMatch{{Score: 1, Recordings: []sources.FingerprintRecording{{ID: id + "-recording", Releases: releases}}}}, nil
+				}),
+			}
+			if name == "名字不完整" {
+				e.ArtistPlaceholder = true
+				// 保留识别准入所需的编号，ISRC 查无结果后照常查询声纹。
+				const isrc = "USABC2300001"
+				e.Tracks[0].Identifiers["isrc"] = []string{isrc}
+			}
+			cursor := &matchRetry{}
+			f.fail = name == "恢复后无候选"
+			rf := &truncatedISRCGroupProbe{groupSearchProbe: f.groupSearchProbe}
+			got, err := matchWithOptions(t.Context(), e, f, rf, fp, MatchOptions{retry: cursor})
+			if f.fail {
+				if !errors.Is(err, sources.ErrUnavailable) || cursor.Step != "name" || cursor.Truncated == nil || lookups != 2 {
+					t.Fatalf("名字查询失败应记录断点：错误 %v，断点 %+v，声纹查询 %d", err, cursor, lookups)
+				}
+				data, marshalErr := json.Marshal(cursor)
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				cursor = &matchRetry{}
+				if err := json.Unmarshal(data, cursor); err != nil {
+					t.Fatal(err)
+				}
+				cursor.resume = cursor.Step
+				f.fail = false
+				got, err = matchWithOptions(t.Context(), e, f, rf, fp, MatchOptions{retry: cursor})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lookups != 2 || got.Fingerprint != "used" {
+				t.Fatalf("应只查询两首声纹并保留其状态：次数 %d，状态 %s", lookups, got.Fingerprint)
+			}
+			switch name {
+			case "命中", "明确冲突":
+				if name == "命中" {
+					wantMatch(t, got, "matched")
+				} else {
+					wantMatch(t, got, "uncertain", "duration_mismatch")
+				}
+				if got.Method != "search" || len(got.Candidates) != 1 || got.Candidates[0].ExternalID != r.ID {
+					t.Fatalf("应采用名字查询结论，得到 %+v", got)
+				}
+			case "无候选", "恢复后无候选":
+				wantMatch(t, got, "uncertain", "list_truncated")
+				if got.Method != "acoustid" || len(got.Candidates) != 100 || len(f.queries) == 0 ||
+					!reflect.DeepEqual(got, *cursor.Truncated) ||
+					slices.ContainsFunc(got.Snapshot.Pages, func(p SearchPage) bool { return p.Kind == "release" }) {
+					t.Fatalf("应恢复步骤原候选和快照：方法 %s，候选 %d，快照 %+v", got.Method, len(got.Candidates), got.Snapshot)
+				}
+			default:
+				codes := []string{"list_truncated"}
+				if name == "混合冲突" {
+					codes = append([]string{"acoustid_spread"}, codes...)
+				}
+				wantMatch(t, got, "uncertain", codes...)
+				if got.Method != "acoustid" || len(f.queries) != 0 || cursor.Truncated != nil {
+					t.Fatalf("应停在声纹步骤：结论 %s，名字查询 %v", got.Method, f.queries)
+				}
 			}
 		})
 	}

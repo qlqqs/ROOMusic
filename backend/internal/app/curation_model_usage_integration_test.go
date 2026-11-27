@@ -24,16 +24,15 @@ func TestPostgreSQLCurationModelDailyLimit(t *testing.T) {
 		t.Fatalf("普通对话被计入整理用量 %+v", usage)
 	}
 
-	_, _, item := f.matchFixture(t)
-	item = modelRouteFixture(t, f, item, "")
+	item := f.verification(t, f.a)
 	const highInput = 120001
 	const limit = highInput + 7
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "daily_token_limit": limit, "model_concurrency": 1})
 	first := f.next(t, false)
-	second := f.pending(t, f.b)
+	second := f.verification(t, f.b)
 	first.inputTokens = highInput
-	first.selectCandidate(t, item.ID, f.remote.ID)
-	modelWaitResolution(t, f, item.ID, "judge_submitted")
+	first.keepName(t, item.ID, "达到额度前已领取的核对")
+	modelWaitResolution(t, f, item.ID, "undetermined")
 	if usage := f.progress(t).Today; usage.InputTokens != highInput || usage.OutputTokens != 7 {
 		t.Fatalf("主模型用量 %+v", usage)
 	}
@@ -48,10 +47,10 @@ func TestPostgreSQLCurationModelDailyLimit(t *testing.T) {
 		p := f.progress(t)
 		return p.State == "limit_reached" && p.Running == 0
 	})
-	if got := f.item(t, item.ID); got.Resolution == nil || *got.Resolution != "judge_submitted" {
+	if got := f.item(t, item.ID); got.Resolution == nil || *got.Resolution != "undetermined" {
 		t.Fatalf("达到上限后已开始的项未能写入：%+v", got)
 	}
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND result->'judge'->>'item_id'=$2`, item.TargetID, item.ID)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND id=$2 AND resolution='undetermined'`, item.TargetID, item.ID)
 	if got := f.item(t, second.ID); got.Status != "waiting_model" || got.ConversationID != "" || got.Attempts != 0 {
 		t.Fatalf("下一项应原样留在队列：%+v", got)
 	}
@@ -89,15 +88,16 @@ func TestPostgreSQLCurationModelUnconfiguredEnabler(t *testing.T) {
 	release, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: "合成正式专辑", artist: "合成正式艺人", tracks: []string{"present", "present"}})
 	track := programString(t, f.application, `SELECT t.id FROM tracks t JOIN media m ON t.medium_id=m.id WHERE m.release_id=$1 AND t.position=1`, release)
 	programTag(t, f.application, track, "mb_release", f.remote.ID)
+	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=CASE position WHEN 1 THEN 12 ELSE 16 END
+		WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
 	f.enable(t)
 	clock.advance(t, time.Minute)
-	// 三类待办均已入队，缺配置时程序仍能写入它识别出的对应关系。
-	selection := curationRulePending(t, f, "未配置的识别判断")
+	// 本地辅助和名字核对等待模型配置，程序仍写入自己识别出的对应。
 	local := curationRulePending(t, f, "未配置的本地辅助")
 	mustExec(t, f.application, `UPDATE curation_pending_items SET kind='local_cleanup',evidence='{"directory_key":"合成目录"}' WHERE id=$1`, local.ID)
-	verification := curationRulePending(t, f, "未配置的名字核对")
-	mustExec(t, f.application, `UPDATE curation_pending_items SET kind='verify_name' WHERE id=$1`, verification.ID)
-	b3RequireCount(t, f.application, 3, `SELECT count(*) FROM curation_pending_items WHERE id IN ($1,$2,$3) AND status='waiting_model' AND conversation_id IS NULL`, local.ID, selection.ID, verification.ID)
+	verification := curationRuleVerification(t, f, "未配置的名字核对")
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_pending_items WHERE id IN ($1,$2) AND status='waiting_model' AND conversation_id IS NULL`, local.ID, verification.ID)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_pending_items WHERE kind IN ('release_match','recording_match')`)
 	requireCurationRuleRequestCount(t, f, 0)
 	p := f.progress(t)
 	if p.State != "unavailable" || p.UnavailableReason == nil || *p.UnavailableReason != "not_configured" {
@@ -146,11 +146,11 @@ func TestPostgreSQLCurationModelRestartRecovery(t *testing.T) {
 func TestPostgreSQL整理自查的摘要计入当天总额度(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "daily_token_limit": 120008})
 	q := f.next(t, false)
 	q.inputTokens = 120001
-	q.undetermined(t, item.ID, "无需工具查询")
+	q.keepName(t, item.ID, "无需工具查询")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 	p := f.progress(t)
 	if p.State != "limit_reached" || p.Today.InputTokens != 120001 || p.Today.OutputTokens != 7 {
@@ -165,12 +165,12 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	configureModelWeb(t, f)
-	first := f.pending(t, f.a)
+	first := f.verification(t, f.a)
 
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2, "daily_token_limit": 30000})
 
 	a := f.next(t, false)
-	second := f.pending(t, f.b)
+	second := f.verification(t, f.b)
 	b := f.next(t, false)
 	if strings.Contains(string(a.Messages[len(a.Messages)-1].Content), second.ID) {
 		a, b = b, a
@@ -186,11 +186,11 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	thirdRelease, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{
 		title: "第三张专辑", artist: "第三位艺人", tracks: []string{"present"},
 	})
-	third := f.pending(t, thirdRelease)
+	third := f.verification(t, thirdRelease)
 
 	// 模拟首项恰好用完当日 30000 token，在途的第二项仍可记账。
 	a.inputTokens = 29993
-	a.undetermined(t, first.ID, "未找到发行依据")
+	a.keepName(t, first.ID, "未找到发行依据")
 	modelWaitResolution(t, f, first.ID, "undetermined")
 	schedulerWait(t, "第一项达到日额后仍有一项运行", func() bool {
 		p := f.progress(t)
@@ -201,7 +201,7 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	}
 
 	b.inputTokens = 33
-	b.undetermined(t, second.ID, "已在途的发行完成核对")
+	b.keepName(t, second.ID, "已在途的发行完成核对")
 	modelWaitResolution(t, f, second.ID, "undetermined")
 	schedulerWait(t, "在途项完成且腾出全部并发名额", func() bool { return f.progress(t).Running == 0 })
 	p := f.progress(t)
@@ -227,7 +227,7 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 
 	// 独立艺人队列按合同直接写共享账，不需要整理会话或待定项。
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, 100, 25))
-	a, b := f.pending(t, f.a), f.pending(t, f.b)
+	a, b := f.verification(t, f.a), f.verification(t, f.b)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{
 		"enabled": true, "daily_token_limit": 125, "model_concurrency": 1,
 	})
@@ -248,7 +248,7 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 		t.Fatalf("请求输出上限 %d，期望日余量减输入 = %d", first.outputLimit(), want)
 	}
 	first.inputTokens = limit + 13
-	first.undetermined(t, a.ID, "合成证据不足")
+	first.keepName(t, a.ID, "合成证据不足")
 	modelWaitResolution(t, f, a.ID, "undetermined")
 	p = requireCurationRulePause(t, f, "daily_limit", &nextDay)
 	if p.Today.InputTokens != limit+113 || p.Today.OutputTokens != 32 {
@@ -261,7 +261,7 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 	f.clock.now.Store(nextDay.UnixNano())
 	resumed := f.next(t, false)
 	requireCurationRuleItems(t, resumed, b.ID)
-	resumed.undetermined(t, b.ID, "合成候选结构不同")
+	resumed.keepName(t, b.ID, "合成候选结构不同")
 	modelWaitResolution(t, f, b.ID, "undetermined")
 	p = f.progress(t)
 	if p.Today.Date != nextDay.Format(time.DateOnly) || p.Today.InputTokens != 13 || p.Today.OutputTokens != 7 {
@@ -273,7 +273,7 @@ func TestPostgreSQLCurationModelDailyAllowanceCannotFitInput(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	f.update(t, "PUT", stewardBase+"/settings", map[string]string{"reasoning_effort": "high"})
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	const limit = 30000
 	now := f.clock.options().Now()
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, limit-5, 0))
@@ -298,6 +298,6 @@ func TestPostgreSQLCurationModelDailyAllowanceCannotFitInput(t *testing.T) {
 	if want := limit - modelWireInput(request.wire); int64(request.outputLimit()) != want || want <= 0 {
 		t.Fatalf("次日请求输出上限 %d，期望新日余量减输入 = %d", request.outputLimit(), want)
 	}
-	request.undetermined(t, item.ID, "次日合成证据不足")
+	request.keepName(t, item.ID, "次日合成证据不足")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 }

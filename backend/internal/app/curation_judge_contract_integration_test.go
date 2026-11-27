@@ -16,6 +16,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
+	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
 func TestPostgreSQLJudgeBackgroundDoesNotPatrolSearchOrReview(t *testing.T) {
@@ -31,14 +32,14 @@ func TestPostgreSQLJudgeBackgroundDoesNotPatrolSearchOrReview(t *testing.T) {
 	}))
 	f.configure(t, &f.admin)
 	configureModelWeb(t, f)
-	item := modelRouteFixture(t, f, f.pending(t, f.a), "")
+	item := f.verification(t, f.a)
 	f.enable(t)
 
 	request := f.next(t, false)
 	if len(request.Tools) != 0 || strings.Contains(curationRulePrompt(t, request), "submit_patrol") {
 		t.Fatalf("后台识别轮收到巡检、搜索或其他工具：%+v", request.Tools)
 	}
-	request.undetermined(t, item.ID, "本地轨道与外部资料无法定案")
+	request.keepName(t, item.ID, "本地轨道与外部资料无法定案")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 
 	f.clock.now.Add(int64(6 * time.Minute))
@@ -163,55 +164,45 @@ func TestPostgreSQLJudgeAdoptNameUsesCurrentBasis(t *testing.T) {
 
 func TestPostgreSQLJudgeBatchCommitsEachValidReply(t *testing.T) {
 	f := newSchedulerFixture(t)
-	f.configure(t, &f.admin)
+	f.enable(t)
 	a := judgeBatchItem(t, f, f.a)
 	b := judgeBatchItem(t, f, f.b)
 	c := curationRulePending(t, f, "定不了")
 	d := curationRulePending(t, f, "格式错误")
-	mustExec(t, f.application, `UPDATE curation_pending_items SET candidates='[]' WHERE id=$1`, b.ID)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
-	first := f.next(t, false)
-	requireCurationRuleItems(t, first, a.ID, b.ID, c.ID, d.ID)
-	prompt := curationRulePrompt(t, first)
-	offers, found, err := metricsPendingItems(prompt)
-	requireCurationOK(t, err)
-	if !found || !strings.Contains(prompt, f.remote.ID) || len(offers) != 4 {
-		t.Fatalf("实际模型请求缺少本批候选或任务：%s", prompt)
+	conversation := modelConversation(t, f.curationFixture)
+	for _, item := range []*curation.PendingItem{&a, &b, &c, &d} {
+		*item = modelClaim(t, f.curationFixture, conversation, *item)
 	}
 	group := curation.JudgeGroup{Name: curation.JudgeName{Release: "合成原文"}}
-	send := func(q schedulerRequest, rows []any) {
-		t.Helper()
-		raw, err := json.Marshal(map[string]any{"items": rows})
-		requireCurationOK(t, err)
-		q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
-	}
-	send(first, []any{
+	raw, err := json.Marshal(map[string][]any{"items": {
 		curation.JudgeAnswer{ItemID: a.ID, Decision: "judge", SelectedID: f.remote.ID, Groups: []curation.JudgeGroup{group}},
 		curation.JudgeAnswer{ItemID: b.ID, Decision: "judge", Groups: []curation.JudgeGroup{group}},
 		curation.JudgeAnswer{ItemID: c.ID, Decision: "undetermined", Reason: "当前证据无法定案"},
 		map[string]any{"item_id": d.ID, "decision": "judge", "groups": "无效形态"},
-	})
-	modelWaitResolution(t, f, a.ID, "judge_submitted")
-	modelWaitResolution(t, f, b.ID, "judge_submitted")
-	modelWaitResolution(t, f, c.ID, "undetermined")
-	for _, id := range []string{a.ID, b.ID} {
-		var saved struct{ Judge curation.JudgeAnswer }
-		requireCurationOK(t, json.Unmarshal(f.item(t, id).Evidence, &saved))
-		wantSelected := ""
-		if id == a.ID {
-			wantSelected = f.remote.ID
-		}
-		if saved.Judge.SelectedID != wantSelected || len(saved.Judge.Groups) != 1 || saved.Judge.Groups[0] != group {
-			t.Fatalf("选定候选与查证组应逐项持久化：%+v", saved.Judge)
+	}})
+	requireCurationOK(t, err)
+	batch := []curation.PendingItem{a, b, c, d}
+	actions, err := selectionActions(string(raw), batch)
+	requireCurationOK(t, err)
+	if len(actions) != 3 || actions[0].ID != a.ID || actions[1].ID != b.ID || actions[2].ID != c.ID {
+		t.Fatalf("有效答复应逐项生成动作：%+v", actions)
+	}
+	for i, item := range batch[:2] {
+		var answer curation.JudgeAnswer
+		requireCurationOK(t, json.Unmarshal(actions[i].Arguments, &answer))
+		requireCurationOK(t, f.writer.SubmitJudge(t.Context(), item, answer))
+		modelWaitResolution(t, f, item.ID, "judge_submitted")
+		var stored struct{ Judge curation.JudgeAnswer }
+		requireCurationOK(t, json.Unmarshal(f.item(t, item.ID).Evidence, &stored))
+		if stored.Judge.SelectedID != answer.SelectedID || len(stored.Judge.Groups) != 1 || stored.Judge.Groups[0] != group {
+			t.Fatalf("选定候选与查证组应逐项持久化：%+v", stored.Judge)
 		}
 	}
-	schedulerWait(t, "只对格式错误的行记录空答", func() bool { return f.item(t, d.ID).EmptyCount == 1 })
-	f.clock.now.Add(int64(5 * time.Second))
-	retry := f.next(t, false)
-	requireCurationRuleItems(t, retry, d.ID)
-	retry.undetermined(t, d.ID, "没有可用线索")
-	modelWaitResolution(t, f, d.ID, "undetermined")
-	requireCurationRuleRequestCount(t, f, 2)
+	requireCurationOK(t, f.writer.FinishUndetermined(t.Context(), c, conversation, "当前证据无法定案"))
+	modelWaitResolution(t, f, c.ID, "undetermined")
+	if got := f.item(t, d.ID); got.Status != "in_progress" || got.Resolution != nil {
+		t.Fatalf("格式错误的行不得结案：%+v", got)
+	}
 }
 
 func TestPostgreSQLJudgeClaimCannotWriteRetaggedAudiobook(t *testing.T) {
@@ -219,17 +210,13 @@ func TestPostgreSQLJudgeClaimCannotWriteRetaggedAudiobook(t *testing.T) {
 	f.configure(t, &f.admin)
 	item := modelRouteFixture(t, f, f.pending(t, f.a), "")
 	f.enable(t)
-	q := f.next(t, false)
-	claimed := f.item(t, item.ID)
+	claimed := modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), item)
 	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"audiobook":true}' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.a)
 
 	group := curation.JudgeGroup{Name: curation.JudgeName{Release: "合成有声节目"}}
 	answer := curation.JudgeAnswer{ItemID: item.ID, Decision: "judge", Groups: []curation.JudgeGroup{group}}
 	err := f.writer.SubmitJudge(t.Context(), claimed, answer)
 	curationCRequireProblem(t, err, http.StatusConflict, "item_stale")
-	raw, err := json.Marshal(map[string]any{"items": []curation.JudgeAnswer{answer}})
-	requireCurationOK(t, err)
-	q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND result ? 'judge'`, f.a)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, f.a)
 	queued, err := f.writer.SelectionItems(t.Context(), f.clock.options().Now(), 10, nil)
@@ -525,7 +512,7 @@ func TestPostgreSQLJudgeArtistPairConcurrentSingleDecision(t *testing.T) {
 	otherRelease, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{
 		title: "并行的独立发行", artist: "独立合成乐队", tracks: []string{"present"},
 	})
-	independent := f.pending(t, otherRelease)
+	independent := f.verification(t, otherRelease)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
 
 	var active, parallel schedulerRequest
@@ -543,13 +530,13 @@ func TestPostgreSQLJudgeArtistPairConcurrentSingleDecision(t *testing.T) {
 	if active.reply == nil || parallel.reply == nil || f.item(t, second).Status != "waiting_model" {
 		t.Fatalf("并发会话中只有同一无序名字对的首项可领取，反向项为 %+v", f.item(t, second))
 	}
-	parallel.undetermined(t, independent.ID, "独立发行的证据不足")
+	replyAndWaitJudgeVerification(t, f, parallel, curation.VerificationInput{ItemID: independent.ID, Verdict: "keep", Reason: "独立发行的证据不足"})
 	replyAndWaitJudgeVerification(t, f, active, curation.VerificationInput{ItemID: first, Verdict: "different", Reason: "合成身份核对"})
 	modelWaitResolution(t, f, first, "different")
 	modelWaitResolution(t, f, second, "different")
 	modelWaitResolution(t, f, independent.ID, "undetermined")
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_artist_negative_pairs WHERE model='test-main' AND reason='合成身份核对'`)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM steward_tool_calls WHERE tool_name='submit_verification' AND status='succeeded'`)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM steward_tool_calls WHERE tool_name='submit_verification' AND status='succeeded'`)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE operation_type='artist_merge'`)
 	requireCurationRuleRequestCount(t, f, 2)
 }
@@ -594,22 +581,39 @@ func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
 	stale := judgeBatchItem(t, f, f.a)
 	omitted := judgeBatchItem(t, f, f.b)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
-	request := f.next(t, false)
-	requireCurationRuleItems(t, request, stale.ID, omitted.ID)
-	claimed := f.item(t, stale.ID)
+	conversation := modelConversation(t, f.curationFixture)
+	claimed := modelClaim(t, f.curationFixture, conversation, stale)
+	omitted = modelClaim(t, f.curationFixture, conversation, omitted)
 	before := b3WorkState(t, f.application, "release", f.a)
 
 	// 模型已领取旧依据。只更新本地标签，保留音频文件及其摘要。
 	mustExec(t, f.application, `UPDATE releases SET title='合成新标签' WHERE id=$1`, f.a)
 	answer := curation.JudgeAnswer{ItemID: stale.ID, Decision: "judge", SelectedID: f.remote.ID}
-	raw, err := json.Marshal(map[string]any{"items": []curation.JudgeAnswer{answer}})
+	err := f.writer.SubmitJudge(t.Context(), claimed, answer)
+	curationCRequireProblem(t, err, http.StatusConflict, "item_stale")
+	raw, err := json.Marshal(answer)
 	requireCurationOK(t, err)
-	request.reply <- request.frame(t, map[string]string{"content": string(raw)}, "stop")
-
-	schedulerWait(t, "本批漏答项记录空答", func() bool { return f.item(t, omitted.ID).EmptyCount == 1 })
+	store := runtime.NewStore(f.application.database)
+	message, err := store.AppendMessage(t.Context(), f.admin.id, conversation, runtime.MessageInput{
+		Role: "assistant", Content: json.RawMessage(`{"role":"assistant"}`),
+		ToolCalls: []runtime.ToolCallInput{{Name: "submit_judge", Input: raw}},
+	})
+	requireCurationOK(t, err)
+	code := "item_stale"
+	requireCurationOK(t, store.FinishToolCall(t.Context(), f.admin.id, conversation, message.ToolCalls[0].ID,
+		runtime.ToolCallResult{Status: "failed", ErrorCode: &code}))
+	remaining, err := f.writer.RefreshStaleSubmissions(t.Context(), conversation, []curation.PendingItem{claimed, omitted})
+	requireCurationOK(t, err)
+	if len(remaining) != 1 || remaining[0].ID != omitted.ID {
+		t.Fatalf("收尾只应留下漏答项：%+v", remaining)
+	}
+	_ = f.progress(t)
+	config, err := f.writer.ModelState(t.Context())
+	requireCurationOK(t, err)
+	requireCurationOK(t, f.writer.FailModelItems(t.Context(), config.ConfigKey, conversation, remaining,
+		curation.ModelFailure{Class: "empty_reply"}, f.clock.options().Now()))
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND empty_count=1`, omitted.ID)
 	app := f.application
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
-		WHERE m.conversation_id=$1 AND c.tool_name='submit_judge' AND c.error_code='item_stale' AND c.input->>'item_id'=$2`, claimed.ConversationID, stale.ID)
 	got := f.item(t, stale.ID)
 	after := b3WorkState(t, app, "release", f.a)
 	if got.Status != "waiting_model" || got.ConversationID != "" || got.EmptyCount != claimed.EmptyCount ||

@@ -343,7 +343,9 @@ func TestPostgreSQLCurationProgramRestartArtworkReplay(t *testing.T) {
 	}
 	f.assertCount(t, 3, `SELECT count(*) FROM external_links WHERE operation_id=$1`, linkOwner)
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='external_link'`, f.a)
-	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'`, f.a)
+	f.assertCount(t, 2, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'`, f.a)
+	f.assertCount(t, 2, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
+		WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, linkOwner)
 	f.assertCount(t, fieldCount, `SELECT count(*) FROM release_auto_values WHERE release_id=$1`, f.a)
 	f.assertCount(t, 0, `SELECT count(*) FROM curation_batches WHERE closed_at IS NULL`)
 	requireExternalArtworkHTTP(t, f.application, &f.admin, stored, png)
@@ -486,7 +488,7 @@ func TestPostgreSQLCurationProgramRealRescan(t *testing.T) {
 	f.clock.advance(t, time.Minute)
 	changed := f.assertRelease(t, visible, "unmatched", "search")
 	f.assertCount(t, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1`, visible)
-	if changed.InputDigest == first.InputDigest || f.source.calls["SearchReleases"] != before["SearchReleases"]+2 {
+	if changed.InputDigest == first.InputDigest || f.source.calls["SearchReleases"]-before["SearchReleases"] != before["SearchReleases"] {
 		t.Fatalf("增加曲目后状态 %+v，调用 %v", changed, f.source.calls)
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 func TestPostgreSQL整理名字核对按新依据重排一次(t *testing.T) {
@@ -19,22 +20,24 @@ func TestPostgreSQL整理名字核对按新依据重排一次(t *testing.T) {
 		{"扫描变化后按当前依据核对", "合成正识专辑"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newSchedulerFixture(t)
+			artist := metricArtist{ID: uuid.New(), Name: "合成正式艺人"}
+			sample := cMatchAlbum(after, artist.Name, 5, artist.ID)
+			sample.External.Artists = []metricArtist{artist}
+			remote := sample.External.Releases[0]
+			f := newSchedulerFixtureWithSources(t, nil, liveGapsSource(t, sample))
 			app := f.application
-			release, tracks := b3ReleaseTracks(t, app, f.rootID, before, "合成正式艺人", 2)
-			mustExec(t, app, `UPDATE tracks SET duration_seconds=CASE position WHEN 1 THEN 12 ELSE 16 END
-				WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+			release, tracks := liveGapsLocal(t, f, sample, before)
 			item := queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
-				ReleaseID: release, Field: "title", Before: before, After: after, Structure: true, ExternalID: f.remote.ID, ExternalValue: after,
+				ReleaseID: release, Field: "title", Before: before, After: after, Structure: true, ExternalID: remote.ID, ExternalValue: after,
 			})
 
 			// 先入队，再建立发行和逐轨对应。第二例还模拟扫描原文在模型处理前发生变化。
 			f.enable(t)
-			link := curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(release, "",
-				curationCLink("release", release, f.remote.ID),
-				curationCLink("track", tracks[0], f.remote.Recordings[0]),
-				curationCLink("track", tracks[1], f.remote.Recordings[1]),
-			))
+			links := []curation.LinkIntent{curationCLink("release", release, remote.ID)}
+			for i, track := range tracks {
+				links = append(links, curationCLink("track", track, remote.Tracks[i].ID))
+			}
+			link := curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(release, "", links...))
 			if tc.scanned != before {
 				mustExec(t, app, `UPDATE releases SET title=$2 WHERE id=$1`, release, tc.scanned)
 			}
@@ -58,7 +61,7 @@ func TestPostgreSQL整理名字核对按新依据重排一次(t *testing.T) {
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, release)
 			var prompt string
 			requireCurationOK(t, json.Unmarshal(retry.Messages[len(retry.Messages)-1].Content, &prompt))
-			if !strings.Contains(prompt, link.OperationID) || !strings.Contains(prompt, f.remote.ID) || !strings.Contains(prompt, after) {
+			if !strings.Contains(prompt, link.OperationID) || !strings.Contains(prompt, remote.ID) || !strings.Contains(prompt, after) {
 				t.Fatalf("重排后的模型消息缺少当前发行的外部标题和对应依据：%s", prompt)
 			}
 			send(retry)
