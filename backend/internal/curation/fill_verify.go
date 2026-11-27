@@ -54,7 +54,7 @@ const FillNoiseWords = "FLAC|ALAC|MP3|WAV|APE|WEB-DL|WEB|CD-Rip|Hi-Res|Release|k
 
 var fillNoiseToken = regexp.MustCompile(`(?i)^(?:` + FillNoiseWords + `)$`)
 var fillNoise = regexp.MustCompile(`(?i)(?:^|\s+)(?:` + FillNoiseWords + `)$`)
-var fillVersion = regexp.MustCompile(`(?i)deluxe|edition|remaster|single|(?:^|\W)ep(?:$|\W)|豪华版|豪華版|限定|初回|周年|特典`)
+var fillVersion = regexp.MustCompile(`(?i)deluxe|edition|remaster|single|\b(?:ep|live|instrumental|remix|acoustic|edit|version|mix)\b|豪华版|豪華版|限定|初回|周年|特典`)
 var roleMarker = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:cv|vo|vocal|feat|ft|featuring|with)(?:$|[^a-z])`)
 
 func noteText(s string) string {
@@ -84,22 +84,85 @@ func fillArtist(field string) bool {
 	return field == "artist" || field == "album_artist"
 }
 
+func fillTitle(field string) bool {
+	return field == "album" || field == "title"
+}
+
 // 横线落在括注内时属于括注原文，不能把其中一段单独提为标题。
-func fillDashParts(s string) []string {
-	notes := fillNote.FindAllStringIndex(s, -1)
-	var parts []string
-	start := 0
-	for _, d := range fillDash.FindAllStringIndex(s, -1) {
+func fillDashIndexes(s string, notes [][]int) [][]int {
+	dashes := fillDash.FindAllStringIndex(s, -1)
+	outer := dashes[:0]
+	for _, d := range dashes {
 		for len(notes) > 0 && notes[0][1] <= d[0] {
 			notes = notes[1:]
 		}
 		if len(notes) > 0 && notes[0][0] <= d[0] && d[1] <= notes[0][1] {
 			continue
 		}
+		outer = append(outer, d)
+	}
+	return outer
+}
+
+func fillDashParts(s string) []string {
+	var parts []string
+	start := 0
+	for _, d := range fillDashIndexes(s, fillNote.FindAllStringIndex(s, -1)) {
 		parts = append(parts, s[start:d[0]])
 		start = d[1]
 	}
 	return append(parts, s[start:])
+}
+
+// 标题以完整的最外层括注为单位，避免改动版本或署名括注里的文字。
+var fillTitleBrackets = map[rune]rune{'（': '）', '(': ')', '[': ']', '【': '】', '{': '}', '｛': '｝'}
+
+func fillTitleNotes(s string) [][]int {
+	var stack []rune
+	var notes [][]int
+	var start int
+	for i, r := range s {
+		if close, open := fillTitleBrackets[r]; open {
+			if len(stack) == 0 {
+				start = i
+			}
+			stack = append(stack, close)
+		} else if len(stack) > 0 && stack[len(stack)-1] == r {
+			stack = stack[:len(stack)-1]
+			if len(stack) == 0 {
+				notes = append(notes, []int{start, i + utf8.RuneLen(r)})
+			}
+		}
+	}
+	return notes
+}
+
+func removeFillTitleNoise(s string) string {
+	var out strings.Builder
+	start := 0
+	for _, span := range fillTitleNotes(s) {
+		if noiseNote(s[span[0]:span[1]]) {
+			out.WriteString(s[start:span[0]])
+			start = span[1]
+		}
+	}
+	if start == 0 {
+		return strings.TrimSpace(s)
+	}
+	out.WriteString(s[start:])
+	return strings.TrimSpace(out.String())
+}
+
+func fillTitleArtist(s string, artists []string) bool {
+	if s == "" || fillVersion.MatchString(s) {
+		return false
+	}
+	if !slices.Contains(artists, s) && !slices.Contains(artists, removeFillTitleNoise(s)) {
+		return false
+	}
+	return !slices.ContainsFunc(fillTitleNotes(s), func(span []int) bool {
+		return roleMarker.MatchString(s[span[0]:span[1]])
+	})
 }
 
 func fillValues(source, field string, filename bool, artists []string) []string {
@@ -140,13 +203,13 @@ func fillValues(source, field string, filename bool, artists []string) []string 
 	for _, base := range bases {
 		if isArtist {
 			values = append(values, fillSplit.Split(base, -1)...)
-		} else if field == "album" {
-			for _, dash := range fillDash.FindAllStringIndex(base, -1) {
+		} else if fillTitle(field) {
+			for _, dash := range fillDashIndexes(base, fillTitleNotes(base)) {
 				left, right := base[:dash[0]], base[dash[1]:]
-				if left != "" && slices.Contains(artists, left) && !fillVersion.MatchString(left) {
+				if fillTitleArtist(left, artists) {
 					values = append(values, right)
 				}
-				if right != "" && slices.Contains(artists, right) && !fillVersion.MatchString(right) {
+				if fillTitleArtist(right, artists) {
 					values = append(values, left)
 				}
 			}
@@ -168,13 +231,8 @@ func fillValues(source, field string, filename bool, artists []string) []string 
 			values = append(values, strings.TrimSpace(clean), strings.TrimSpace(fillRolePrefix.ReplaceAllString(v, "")))
 			continue
 		}
-		if field == "album" {
-			values = append(values, strings.TrimSpace(fillNote.ReplaceAllStringFunc(v, func(note string) string {
-				if noiseNote(note) {
-					return ""
-				}
-				return note
-			})))
+		if fillTitle(field) {
+			values = append(values, removeFillTitleNoise(v))
 			continue
 		}
 		clean := strings.TrimSpace(fillNote.ReplaceAllString(v, ""))
@@ -244,7 +302,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		if !fillArtist(p.Field) {
 			count[fieldKey{p.Target, p.Field}]++
 		}
-		if p.Field != "album" && p.Field != "alias" {
+		if !fillTitle(p.Field) && p.Field != "alias" {
 			checks[i].Reason = verifyFillField(*r, *f, p, nil)
 		}
 		var role int
@@ -332,7 +390,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	}
 	for i := range checks {
 		c := &checks[i]
-		if !c.Accepted || (c.Field != "album" && c.Field != "alias") {
+		if !c.Accepted || (!fillTitle(c.Field) && c.Field != "alias") {
 			continue
 		}
 		ref := lookup[c.Source.File]

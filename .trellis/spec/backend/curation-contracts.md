@@ -361,13 +361,15 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 `backend/internal/curation/fill_verify.go` 的 `CheckFillFields(item FillItem, fields []FillField) []FillCheck` 要求逐字引文位于指定文件的标签或路径段中。完整来源和引文都须能导出值，真实标签只允许删除式清理，同一出处片段不能同时填专辑名和艺人。
 
 - 引文从标签、音频路径段 `segment`、CUE 路径段 `cue_segment` 或旧编码读法 `encoding + tag` 取得，段号从零开始。括注包括半角、全角圆括号、方括号、【】和花括号。地区、介质、版本词、目录号、条码和类型可取括注内的逗号分段。提示词与核对器共用 `FillNoiseWords`。
-- 专辑名只允许去首尾空白、文件扩展名、纯噪声括注和空白横线分开的艺人部分。其余括注和版本后缀保留，例如 `Deluxe Edition`、`- Single`。曲名可删除文件名中的编号前缀。年份可取日期开头的四位年。
+- 专辑名和曲名共用第 5.5 节的标题清理规则。归组可删括注，结果只作目录键线索。年份可取日期开头的四位年。
 - 署名按扫描层实际存储的艺人集合比较。多行拆分必须在完整出处中按序定位并重建连接符。可以去掉同一人的括注别名，另以 `alias` 提交；带 CV、Vo.、feat.、with 等角色标记的括注不作别名。修正不接收碟号、曲号或作词、作曲等角色署名。
 - 只读试填保留按范围选样、短编号还原、可选的查询线索探测、拆批以及每次出站的原答和用量报告。
 
 ### 5.5 模型修正层
 
 发行投影以 `loadLocalScopes(explicit=true)` 确定连通目录。迁移 0113 的 `curation_correction_scopes` 以 `directory_key` 为主键，存 `release_ids`、`source_digest`、`status`、`attempts`、`run_id`、`claimed_at`、`next_attempt_at`、`last_error`、`result`、`model`、`operation_id` 和 `finished_at`。源摘要按文件的路径、CUE、原标签、CUE 标签及旧编码原始字节计算。规则升级或模型配置改变保留已完成的范围。
+
+修正与试填使用同一条标题规则。专辑名和曲名只可去首尾空白、文件名扩展名、整段均为噪声词的括注，以及两侧带空白的横线分开的、有艺人出处支持的一侧。曲名还可去掉文件名开头的碟曲编号。两者均保留版本括注和后缀，包括豪华版、Deluxe、Edition、Single、EP、Live、Instrumental、Remix、Acoustic、Remaster、Remastered、Edit、Version、Mix 等。带 feat.、ft.、with 等署名的括注也要保留。例如 `01 夜航 (Live) [FLAC].flac` 可提取曲名 `夜航 (Live)`。
 
 新范围进入 `waiting`。调度器按运行 UUID 领取为 `in_progress`，每次运行共用一个模型批次，直接调用文本端点并计入本地日账。无会话和工具。一次最多八个范围，沿用整理的暂停、日额度、并发槽位、稳定性和服务商退避。格式错误或输出截断逐级拆半；单项输入超过请求上限以 `request_budget` 搁置。缺行、重行、摘要不符只影响对应项。失败第一次、第二次分别延后 5、10 秒，第三次进入 `shelved`；服务商退避保留次数。服务重启释放在途领取。范围出处变化回到 `waiting`，所有成员消失时删除。
 
