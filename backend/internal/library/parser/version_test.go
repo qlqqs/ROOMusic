@@ -22,8 +22,8 @@ func TestCacheVersionKnownExtensions(t *testing.T) {
 }
 
 func TestM4ACacheVersion(t *testing.T) {
-	if got := CacheVersion(".m4a"); got != "c6.f2" {
-		t.Errorf("CacheVersion(.m4a) = %q，期望 c6.f2", got)
+	if got, want := CacheVersion(".m4a"), fmt.Sprintf("c%d.f2", CommonVersion); got != want {
+		t.Errorf("CacheVersion(.m4a) = %q，期望 %q", got, want)
 	}
 }
 

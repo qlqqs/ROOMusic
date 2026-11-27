@@ -52,7 +52,10 @@ func parseFolderMetadata(name string) (folderMetadata, bool) {
 		return folderMetadata{}, false
 	}
 	if match := folderEACPattern.FindStringSubmatch(name); match != nil {
-		result := folderMetadata{AlbumArtist: match[3], Album: match[4], Catalog: match[2], MediaType: "cd", pattern: "EAC"}
+		result := folderMetadata{AlbumArtist: match[3], Album: match[4], Catalog: metadata.NormalizeValue(match[2]), MediaType: "cd", pattern: "EAC"}
+		if format := folderFormat(result.Catalog); format != "" {
+			result.format, result.Catalog = format, ""
+		}
 		applyFolderDate(match[1], &result)
 		result.Edition = match[5]
 		return finishFolderMetadata(result), true
@@ -209,6 +212,7 @@ func applyFolderBracketField(field string, result *folderMetadata) {
 	if bundleMedia != "" {
 		result.MediaType = bundleMedia
 	}
+	format := folderFormat(field)
 	switch {
 	case field == "":
 		return
@@ -216,12 +220,14 @@ func applyFolderBracketField(field string, result *folderMetadata) {
 		result.MediaType = field
 	case isFolderProvider(field):
 		result.provider = field
+	case format != "":
+		result.format = format
 	case folderCatalogPattern.MatchString(field):
 		result.Catalog = field
 	case folderBitDepthPattern.MatchString(field):
 		result.bitDepth = strings.ToLower(field)
 	default:
-		if format := folderFormat(field); format != "" {
+		if format := folderBundleFormat(field); format != "" {
 			result.format = format
 			if bitDepth := folderBitDepth(field); bitDepth != "" {
 				result.bitDepth = bitDepth
@@ -274,10 +280,18 @@ func folderBundleTokens(value string) []string {
 }
 
 func folderFormat(value string) string {
-	upper := strings.ToUpper(value)
-	for _, candidate := range []string{"FLAC", "MP3", "WAV", "AAC", "DSD"} {
-		if strings.Contains(upper, candidate) {
-			return strings.ToLower(candidate)
+	format := folderBundleFormat(value)
+	if suffix, ok := strings.CutPrefix(strings.ToLower(value), format); ok && strings.Trim(suffix, "0123456789") == "" {
+		return format
+	}
+	return ""
+}
+
+func folderBundleFormat(value string) string {
+	lower := strings.ToLower(value)
+	for _, format := range []string{"flac", "mp3", "wav", "aac", "dsd"} {
+		if strings.Contains(lower, format) {
+			return format
 		}
 	}
 	return ""
@@ -314,7 +328,10 @@ func parseFolderExtraFields(extra string, result *folderMetadata) {
 	catalogIndex := -1
 	unknown := make([]int, 0)
 	for index, field := range fields {
+		format := folderFormat(field)
 		switch {
+		case format != "":
+			result.format = format
 		case folderBitDepthPattern.MatchString(field):
 			result.bitDepth = strings.ToLower(field)
 		case folderCatalogPattern.MatchString(field):

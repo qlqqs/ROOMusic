@@ -1,6 +1,13 @@
 package ingest
 
-import "github.com/qlqq/roomusic/backend/internal/catalog/metadata"
+import (
+	"regexp"
+	"slices"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+)
 
 // applyCompilation 按候选实际曲目统计艺人分布与合辑标志。
 func applyCompilation(observations []SourceObservation, artist, albumArtist *FieldDecision) {
@@ -19,8 +26,18 @@ func applyCompilation(observations []SourceObservation, artist, albumArtist *Fie
 	if albumArtist.Reason == "tied_candidates" {
 		return
 	}
-	if albumArtist.Value != "" && !metadata.IsCompilationPlaceholder(albumArtist.Value) && (taggedAlbumArtist || albumArtist.Source == "folder") {
-		return
+	if albumArtist.Value != "" && !metadata.IsCompilationPlaceholder(albumArtist.Value) {
+		if taggedAlbumArtist {
+			return
+		}
+		if albumArtist.Source == "folder" {
+			if name := unanimousTrackArtist(observations); name != "" && folderArtistMatches(albumArtist.Value, name) {
+				setDistributedArtist(artist, albumArtist, FieldDecision{
+					Value: name, Candidates: []string{name}, Confidence: "high", Action: "auto_apply",
+				})
+			}
+			return
+		}
 	}
 	if metadata.IsCompilationPlaceholder(artist.Value) || compilations*2 > len(observations) {
 		*artist = FieldDecision{Field: "artist", Value: metadata.CompilationDisplayName, Source: "compilation", Confidence: "high", Action: "auto_apply", RuleID: "compilation_v1", Candidates: artist.Candidates}
@@ -29,14 +46,67 @@ func applyCompilation(observations []SourceObservation, artist, albumArtist *Fie
 	}
 	if !taggedAlbumArtist {
 		if name := counts.ReleaseArtist(len(observations)); name != "" {
-			*albumArtist = FieldDecision{Field: "album_artist", Value: name, Source: "artist_distribution", Confidence: "low", Action: "uncertain_apply", RuleID: "artist_distribution_v2", Reason: "inferred_value", Candidates: artist.Candidates}
-			*artist = *albumArtist
-			artist.Field = "artist"
-			if metadata.IsCompilationPlaceholder(name) {
-				artist.Value = metadata.CompilationDisplayName
+			setDistributedArtist(artist, albumArtist, FieldDecision{
+				Value: name, Candidates: artist.Candidates, Confidence: "low", Action: "uncertain_apply", Reason: "inferred_value",
+			})
+		}
+	}
+}
+
+func setDistributedArtist(artist, albumArtist *FieldDecision, decision FieldDecision) {
+	decision.Field = "album_artist"
+	decision.Source = "artist_distribution"
+	decision.RuleID = "artist_distribution_v3"
+	*albumArtist = decision
+	*artist = decision
+	artist.Field = "artist"
+	if metadata.IsCompilationPlaceholder(decision.Value) {
+		artist.Value = metadata.CompilationDisplayName
+	}
+}
+
+func unanimousTrackArtist(observations []SourceObservation) string {
+	var name string
+	for i, observation := range observations {
+		credit := firstTrackArtistCredit(observation)
+		if i > 0 && credit != name {
+			return ""
+		}
+		if metadata.FieldAuthenticity("artist", credit, observation.FieldSources["artist"], observation.InferredFields["artist"], false) != metadata.Real {
+			return ""
+		}
+		name = credit
+	}
+	return name
+}
+
+var folderArtistSeparator = regexp.MustCompile(`[&,;/、×\r\n\x00]|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+`)
+var invalidFilenameCharacter = regexp.MustCompile(`[/\\:*?"<>|]`)
+
+// 比较分隔符只用于核对目录署名；写入时仍保留曲目标签原文。
+func folderArtistMatches(folder, tag string) bool {
+	fold := func(value string) string { return cases.Fold().String(norm.NFKC.String(value)) }
+	parts := func(value string) []string {
+		var names []string
+		for _, part := range folderArtistSeparator.Split(fold(value), -1) {
+			if key := metadata.NormalizeValue(part); key != "" {
+				names = append(names, key)
+			}
+		}
+		return names
+	}
+	if names := parts(folder); len(names) > 0 && slices.Equal(names, parts(tag)) {
+		return true
+	}
+	if invalidFilenameCharacter.MatchString(tag) {
+		folderKey := metadata.NormalizeValue(fold(folder))
+		for _, replacement := range []string{" ", "_", ""} {
+			if folderKey == metadata.NormalizeValue(fold(invalidFilenameCharacter.ReplaceAllString(tag, replacement))) {
+				return true
 			}
 		}
 	}
+	return false
 }
 
 // 展示串已按名字排序。原始署名按出现序号和标签键取首项，与整理读取的次序一致。

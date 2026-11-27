@@ -3,6 +3,7 @@ package ingest
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -107,6 +108,96 @@ func TestOrganizeAlbumArtistVoteDistribution(t *testing.T) {
 				if !reflect.DeepEqual(track.Observation.ArtistTagEvidence, observations[i].ArtistTagEvidence) || track.Observation.Artist != observations[i].Artist {
 					t.Errorf("第 %d 轨原始署名被改写：%+v", i+1, track.Observation)
 				}
+			}
+		})
+	}
+}
+
+func TestOrganizeAlbumArtistUsesUnanimousTrackTagWhenFolderMatches(t *testing.T) {
+	const splitTag = "Artist A; Artist B"
+	const jointName = "Artist A & Artist B"
+	const duoName = "Simon & Garfunkel"
+	for _, tc := range []struct {
+		name, folder, albumTag string
+		trackTags              [2]string
+		want, source           string
+		wantNames              []string
+	}{
+		{
+			name: "目录连接符印证标签分号", folder: jointName, trackTags: [2]string{splitTag, splitTag},
+			want: splitTag, source: "artist_distribution", wantNames: []string{"Artist A", "Artist B"},
+		},
+		{
+			name: "目录与标签完全一致", folder: jointName, trackTags: [2]string{jointName, jointName},
+			want: jointName, source: "artist_distribution", wantNames: []string{jointName},
+		},
+		{
+			name: "全角连接符和大小写规范化", folder: "artist a ＆ ARTIST B", trackTags: [2]string{splitTag, splitTag},
+			want: splitTag, source: "artist_distribution", wantNames: []string{"Artist A", "Artist B"},
+		},
+		{
+			name: "非法字符替换为空格", folder: "22 7", trackTags: [2]string{"22/7", "22/7"},
+			want: "22/7", source: "artist_distribution", wantNames: []string{"22/7"},
+		},
+		{
+			name: "非法字符替换为下划线", folder: "AC_DC", trackTags: [2]string{"AC/DC", "AC/DC"},
+			want: "AC/DC", source: "artist_distribution", wantNames: []string{"AC/DC"},
+		},
+		{
+			name: "删除非法字符", folder: "ArtistAB", trackTags: [2]string{"ArtistA/B", "ArtistA/B"},
+			want: "ArtistA/B", source: "artist_distribution", wantNames: []string{"ArtistA/B"},
+		},
+		{
+			name: "各曲原始标签不同", folder: jointName, trackTags: [2]string{splitTag, "Artist A / Artist B"},
+			want: jointName, source: "folder", wantNames: []string{jointName},
+		},
+		{
+			name: "目录与标签艺人不同", folder: "Artist A & Artist C", trackTags: [2]string{splitTag, splitTag},
+			want: "Artist A & Artist C", source: "folder", wantNames: []string{"Artist A & Artist C"},
+		},
+		{
+			name: "目录与标签艺人顺序不同", folder: "Artist B & Artist A", trackTags: [2]string{splitTag, splitTag},
+			want: "Artist B & Artist A", source: "folder", wantNames: []string{"Artist B & Artist A"},
+		},
+		{
+			name: "真实专辑艺人优先", folder: jointName, albumTag: "Artist C", trackTags: [2]string{splitTag, splitTag},
+			want: "Artist C", source: "tag", wantNames: []string{"Artist C"},
+		},
+		{
+			name: "固定组合保留为一位", folder: duoName, trackTags: [2]string{duoName, duoName},
+			want: duoName, source: "artist_distribution", wantNames: []string{duoName},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			directory := tc.folder + " - Album (2020)"
+			observations := make([]SourceObservation, len(tc.trackTags))
+			for i, raw := range tc.trackTags {
+				observations[i] = SourceObservation{
+					RelativePath: fmt.Sprintf("%s/%02d.flac", directory, i+1), Directory: directory,
+					Album: "Album", TrackNumber: i + 1, SourceKind: "flac_vorbis_comment",
+					Artist: metadata.CanonicalTrackArtist(raw), AlbumArtist: tc.albumTag,
+					ArtistTagEvidence: []metadata.ArtistTagEvidence{
+						{Role: "track_artist", TagKey: "ARTIST", RawValue: raw, SourceKind: "flac_vorbis_comment"},
+					},
+				}
+			}
+			candidate := organizeSingleCandidate(t, observations...)
+			if candidate.Artist != tc.want || candidate.AlbumArtist != tc.want {
+				t.Errorf("发行艺人、专辑艺人 = %q / %q，期望均为 %q", candidate.Artist, candidate.AlbumArtist, tc.want)
+			}
+			for _, field := range []string{"artist", "album_artist"} {
+				index := slices.IndexFunc(candidate.Decisions, func(decision FieldDecision) bool { return decision.Field == field })
+				if index < 0 {
+					t.Errorf("缺少 %s 决定", field)
+					continue
+				}
+				got := candidate.Decisions[index]
+				if got.Value != tc.want || got.Source != tc.source || got.Confidence != "high" || got.Action != "auto_apply" || got.Reason != "" {
+					t.Errorf("%s 决定 = %+v，期望值 %q、来源 %q、high、auto_apply、无原因", field, got, tc.want, tc.source)
+				}
+			}
+			if names := metadata.CanonicalArtistNames(candidate.AlbumArtist); !slices.Equal(names, tc.wantNames) {
+				t.Errorf("专辑艺人拆分 = %q，期望 %q", names, tc.wantNames)
 			}
 		})
 	}

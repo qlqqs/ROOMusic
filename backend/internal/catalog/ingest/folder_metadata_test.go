@@ -59,6 +59,39 @@ func TestParseFolderMetadataSupportedPatterns(t *testing.T) {
 	}
 }
 
+func TestParseFolderMetadataSeparatesFormatsFromCatalogNumbers(t *testing.T) {
+	const base = "Artist - Album (2020)"
+	const eac = "[EAC][2020.01.02]"
+	for _, tc := range []struct {
+		name, folder              string
+		catalog, format, bitDepth string
+	}{
+		{name: "网页下载 MP3", folder: base + " {NetEase, WEB} [MP3]", format: "mp3"},
+		{name: "FLAC", folder: base + " [FLAC]", format: "flac"},
+		{name: "DSD64", folder: base + " [DSD64]", format: "dsd"},
+		{name: "DSD256", folder: base + " [DSD256]", format: "dsd"},
+		{name: "小写 AAC", folder: base + " [aac]", format: "aac"},
+		{name: "WAV", folder: base + " [WAV]", format: "wav"},
+		{name: "EAC 格式词", folder: eac + "[DSD64][Artist][Album]", format: "dsd"},
+		{name: "扩展字段格式词", folder: base + " {NetEase, WEB, MP3} [Deluxe Edition]", format: "mp3"},
+		{name: "扩展字段目录号与格式并存", folder: base + " {ABCD-1234, DSD256} [Deluxe Edition]", catalog: "ABCD-1234", format: "dsd"},
+		{name: "方括号目录号与格式并存", folder: base + " [ABCD-1234][MP3]", catalog: "ABCD-1234", format: "mp3"},
+		{name: "EAC 真实目录号", folder: eac + "[ABCD-1234][Artist][Album]", catalog: "ABCD-1234"},
+		{name: "含格式前缀的真实目录号", folder: base + " [DSD-1234]", catalog: "DSD-1234"},
+		{name: "组合格式与位深", folder: base + " [FLAC 24bit]", format: "flac", bitDepth: "24bit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, matched := parseFolderMetadata(tc.folder)
+			if !matched {
+				t.Fatalf("目录名 %q 未匹配", tc.folder)
+			}
+			if got.Catalog != tc.catalog || got.format != tc.format || got.bitDepth != tc.bitDepth {
+				t.Errorf("目录号、格式、位深 = %q / %q / %q，期望 %q / %q / %q", got.Catalog, got.format, got.bitDepth, tc.catalog, tc.format, tc.bitDepth)
+			}
+		})
+	}
+}
+
 func TestParseFolderMetadataRejectsUnmatchedAndOversizedNames(t *testing.T) {
 	if _, matched := parseFolderMetadata("plain-folder"); matched {
 		t.Fatal("普通目录名不应被当作结构化 metadata")

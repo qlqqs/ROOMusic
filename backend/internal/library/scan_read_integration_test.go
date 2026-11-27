@@ -231,7 +231,7 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 			t.Errorf("第 %d 次升版扫描统计 %+v", i+1, stats)
 		}
 		for path, e := range readIncrementalTestCache(t, f, root) {
-			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c6.f1" || e.SeenScanID != scan.ID {
+			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c7.f1" || e.SeenScanID != scan.ID {
 				t.Errorf("第 %d 次扫描 %s 的真实格式缓存 = %+v", i+1, path, e)
 			}
 		}

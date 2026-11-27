@@ -106,6 +106,61 @@ func TestLyricsCreditsDesignExamples(t *testing.T) {
 	}
 }
 
+func TestEmbeddedLyricsCreditsPlaceholdersAndGroupMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name, lyrics string
+		want         []metadata.Credit
+	}{
+		{name: "无作曲人", lyrics: "作曲：无"},
+		{name: "暂无作词人", lyrics: "作词：暂无"},
+		{name: "N/A", lyrics: "作词：N/A"},
+		{name: "None", lyrics: "作词：None"},
+		{name: "未知", lyrics: "作词：未知"},
+		{name: "共用占位词", lyrics: "作曲：UNKNOWN ARTIST"},
+		{name: "成员名为占位词", lyrics: "作词：Group：暂无"},
+		{
+			name: "全角团体分隔符", lyrics: "作词：Group：Member",
+			want: []metadata.Credit{{Role: "lyricist", Name: "Member", Source: "lyrics"}},
+		},
+		{
+			name: "半角团体分隔符", lyrics: "作词：Group:Member",
+			want: []metadata.Credit{{Role: "lyricist", Name: "Member", Source: "lyrics"}},
+		},
+		{
+			name: "工作室后缀", lyrics: "作词：Member@Studio",
+			want: []metadata.Credit{{Role: "lyricist", Name: "Member", Source: "lyrics"}},
+		},
+		{
+			name: "多个冒号保留全名", lyrics: "作词：Group:Team：Member",
+			want: []metadata.Credit{{Role: "lyricist", Name: "Group:Team：Member", Source: "lyrics"}},
+		},
+		{
+			name: "团体为空时保留全名", lyrics: "作词：:Member",
+			want: []metadata.Credit{{Role: "lyricist", Name: ":Member", Source: "lyrics"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			observation := parseLyricsFixture(t, "credits.flac", repairFLACComments("LYRICS="+tc.lyrics))
+			requireCredits(t, observation.Credits, tc.want)
+			requireLyrics(t, observation, tc.lyrics, LyricsSourceVorbisLyrics)
+		})
+	}
+}
+
+func TestExternalLyricsCreditsPlaceholdersAndGroupMembers(t *testing.T) {
+	observation := parseLyricsFixture(t, "credits.flac", repairFLACComments("LYRICS=作曲：Artist A"))
+	requireCredits(t, observation.Credits, []metadata.Credit{{Role: "composer", Name: "Artist A", Source: "lyrics"}})
+
+	const text = "[00:00.00]作曲：无\n[00:01.00]作词：Group:Member"
+	decoded, ok := DecodeExternalLyrics([]byte(text))
+	if !ok {
+		t.Fatal("外置歌词解码失败")
+	}
+	ApplyExternalLyrics(&observation, decoded)
+	requireCredits(t, observation.Credits, []metadata.Credit{{Role: "lyricist", Name: "Member", Source: "lyrics"}})
+	requireLyrics(t, observation, text, LyricsSourceLRCFile)
+}
+
 func TestLyricsCreditsNormalizeBeforeReadingHeader(t *testing.T) {
 	raw := "\ufeff\r\n[ti:歌名]\r\n[00:00.00][00:01.00]　作词　：　甲　\r\n\r\n[00:02.00]\r\n[00:03.00]　编曲　:　乙　\r\n正文\r\n作曲：不读取\r\n"
 	observation := parseLyricsFixture(t, "credits.flac", repairFLACComments("LYRICS="+raw))
