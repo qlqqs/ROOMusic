@@ -2,20 +2,24 @@
 package curation
 
 import (
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 type FillCitation struct {
-	File    string `json:"file_id"`
-	Tag     string `json:"tag,omitempty"`
-	Segment *int   `json:"segment,omitempty"`
-	Quote   string `json:"quote"`
+	File       string `json:"file_id"`
+	Tag        string `json:"tag,omitempty"`
+	CueSegment *int   `json:"cue_segment,omitempty"`
+	Encoding   string `json:"encoding,omitempty"`
+	Segment    *int   `json:"segment,omitempty"`
+	Quote      string `json:"quote"`
 }
 type FillField struct {
 	Target string       `json:"target"`
@@ -40,13 +44,35 @@ type FillHint struct {
 }
 
 var fillAlbumFields = []string{"album", "album_artist", "year", "album_type", "region", "medium", "edition", "catalog_number", "barcode"}
-var fillTrackFields = []string{"disc_number", "track_number", "title", "artist", "lyricist", "composer", "arranger", "conductor", "performer", "producer"}
-var fillSplit = regexp.MustCompile(`\s+[-–—]\s+|[,，、;/；&＆|×]|\s+(?i:feat\.?|ft\.?|featuring|with|x)\s+`)
+var fillTrackFields = []string{"title", "artist"}
+
+const fillArtistSeparators = `\s+[-–—]\s+|[,，、;；&＆|×]|\s+(?i:feat\.?|ft\.?|featuring|with|x)\s+`
+
+var fillSplitWithoutSlash = regexp.MustCompile(fillArtistSeparators)
+var fillSplit = regexp.MustCompile(fillArtistSeparators + `|[/／]`)
 var fillDash = regexp.MustCompile(`\s+[-–—]\s+`)
-var fillDigits = regexp.MustCompile(`[0-9]+`)
 var fillRolePrefix = regexp.MustCompile(`(?i)^(?:feat|ft|featuring|with|cv|vo|vocal)[.．：:\s]+`)
-var fillNote = regexp.MustCompile(`\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】`)
-var fillNoise = regexp.MustCompile(`(?i)(?:\s+|^)(?:flac|alac|mp3|wav|ape|web-dl|cd-rip|[0-9]+kbps)$`)
+var fillNote = regexp.MustCompile(`\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】|\{[^{}]*\}|｛[^｛｝]*｝`)
+
+const FillNoiseWords = "FLAC|ALAC|MP3|WAV|APE|WEB-DL|WEB|CD-Rip|Hi-Res|Release|kbps|[0-9]+(?:[.][0-9]+)?(?:kbps|bit|kHz)"
+
+var fillNoiseToken = regexp.MustCompile(`(?i)^(?:` + FillNoiseWords + `)$`)
+var fillNoise = regexp.MustCompile(`(?i)(?:^|\s+)(?:` + FillNoiseWords + `)$`)
+var fillVersion = regexp.MustCompile(`(?i)deluxe|edition|remaster|single|\b(?:ep|live|instrumental|remix|acoustic|edit|version|mix)\b|豪华版|豪華版|限定|初回|周年|特典`)
+var roleMarker = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:cv|vo|vocal|feat|ft|featuring|with)(?:$|[^a-z])`)
+
+func noteText(s string) string {
+	_, a := utf8.DecodeRuneInString(s)
+	_, b := utf8.DecodeLastRuneInString(s)
+	return strings.TrimSpace(s[a : len(s)-b])
+}
+func noiseNote(s string) bool {
+	words := strings.FieldsFunc(noteText(s), func(r rune) bool { return strings.ContainsRune(" ,，/;+、", r) })
+	return len(words) > 0 && !slices.ContainsFunc(words, func(w string) bool { return !fillNoiseToken.MatchString(w) })
+}
+func aliasNote(s string) bool {
+	return !noiseNote(s) && !fillVersion.MatchString(s) && !roleMarker.MatchString(s) && noteText(s) != ""
+}
 
 const fillPositionPrefix = `[0-9]{1,3}\s*[-._ ]\s*`
 
@@ -55,52 +81,119 @@ var fillTrackPosition = regexp.MustCompile(`^` + fillPositionPrefix + `(.+)$`)
 var fillDate = regexp.MustCompile(`^([0-9]{4})(?:[-/.][0-9]{1,2}){1,2}$`)
 
 func FillFieldNames() []string {
-	return slices.Concat(fillAlbumFields, fillTrackFields, []string{"group"})
+	return slices.Concat(fillAlbumFields, fillTrackFields, []string{"group", "alias"})
 }
 
 func fillArtist(field string) bool {
-	return field == "artist" || field == "album_artist" || slices.Contains(fillTrackFields[4:], field)
+	return field == "artist" || field == "album_artist"
+}
+
+func fillTitle(field string) bool {
+	return field == "album" || field == "title"
 }
 
 // 横线落在括注内时属于括注原文，不能把其中一段单独提为标题。
-func fillDashParts(s string) []string {
-	notes := fillNote.FindAllStringIndex(s, -1)
-	var parts []string
-	start := 0
-	for _, d := range fillDash.FindAllStringIndex(s, -1) {
+func fillDashIndexes(s string, notes [][]int) [][]int {
+	dashes := fillDash.FindAllStringIndex(s, -1)
+	outer := dashes[:0]
+	for _, d := range dashes {
 		for len(notes) > 0 && notes[0][1] <= d[0] {
 			notes = notes[1:]
 		}
 		if len(notes) > 0 && notes[0][0] <= d[0] && d[1] <= notes[0][1] {
 			continue
 		}
+		outer = append(outer, d)
+	}
+	return outer
+}
+
+func fillDashParts(s string) []string {
+	var parts []string
+	start := 0
+	for _, d := range fillDashIndexes(s, fillNote.FindAllStringIndex(s, -1)) {
 		parts = append(parts, s[start:d[0]])
 		start = d[1]
 	}
 	return append(parts, s[start:])
 }
 
-func fillValues(source, field string, filename bool) []string {
+// 标题以完整的最外层括注为单位，避免改动版本或署名括注里的文字。
+var fillTitleBrackets = map[rune]rune{'（': '）', '(': ')', '[': ']', '【': '】', '{': '}', '｛': '｝'}
+
+func fillTitleNotes(s string) [][]int {
+	var stack []rune
+	var notes [][]int
+	var start int
+	for i, r := range s {
+		if close, open := fillTitleBrackets[r]; open {
+			if len(stack) == 0 {
+				start = i
+			}
+			stack = append(stack, close)
+		} else if len(stack) > 0 && stack[len(stack)-1] == r {
+			stack = stack[:len(stack)-1]
+			if len(stack) == 0 {
+				notes = append(notes, []int{start, i + utf8.RuneLen(r)})
+			}
+		}
+	}
+	return notes
+}
+
+func removeFillTitleNoise(s string) string {
+	var out strings.Builder
+	start := 0
+	for _, span := range fillTitleNotes(s) {
+		if noiseNote(s[span[0]:span[1]]) {
+			out.WriteString(s[start:span[0]])
+			start = span[1]
+		}
+	}
+	if start == 0 {
+		return strings.TrimSpace(s)
+	}
+	out.WriteString(s[start:])
+	return strings.TrimSpace(out.String())
+}
+
+func fillTitleArtist(s string, artists []string) bool {
+	if s == "" || fillVersion.MatchString(s) {
+		return false
+	}
+	if !slices.Contains(artists, s) && !slices.Contains(artists, removeFillTitleNoise(s)) {
+		return false
+	}
+	return !slices.ContainsFunc(fillTitleNotes(s), func(span []int) bool {
+		return roleMarker.MatchString(s[span[0]:span[1]])
+	})
+}
+
+func fillValues(source, field string, filename bool, artists []string, artistSeparator *regexp.Regexp) []string {
 	s := strings.TrimSpace(source)
 	bases := []string{s}
 	isArtist := fillArtist(field)
 	switch field {
-	case "album", "title", "group":
+	case "album", "title", "group", "artist", "album_artist", "alias":
 	default:
 		for _, note := range fillNote.FindAllString(s, -1) {
 			_, left := utf8.DecodeRuneInString(note)
 			_, right := utf8.DecodeLastRuneInString(note)
-			bases = append(bases, strings.TrimSpace(note[left:len(note)-right]))
+			inside := strings.TrimSpace(note[left : len(note)-right])
+			bases = append(bases, inside)
+			if field != "year" {
+				bases = append(bases, strings.FieldsFunc(inside, func(r rune) bool { return r == ',' || r == '，' })...)
+			}
 		}
 	}
 	if filename {
 		ext := path.Ext(s)
 		switch strings.ToLower(ext) {
-		case ".mp3", ".m4a", ".flac", ".alac", ".ogg", ".opus", ".wav", ".ape", ".aiff", ".wma", ".aac", ".dsf", ".wv":
+		case ".cue", ".mp3", ".m4a", ".flac", ".alac", ".ogg", ".opus", ".wav", ".ape", ".aiff", ".wma", ".aac", ".dsf", ".wv":
 			bases = append(bases, strings.TrimSuffix(s, ext))
 		}
 		for _, base := range slices.Clone(bases) {
-			if m := fillPosition.FindStringSubmatch(base); m != nil {
+			if m := fillPosition.FindStringSubmatch(base); m != nil && field == "title" {
 				bases = append(bases, m[1])
 				if field == "title" {
 					if track := fillTrackPosition.FindStringSubmatch(m[1]); track != nil {
@@ -113,7 +206,17 @@ func fillValues(source, field string, filename bool) []string {
 	values := slices.Clone(bases)
 	for _, base := range bases {
 		if isArtist {
-			values = append(values, fillSplit.Split(base, -1)...)
+			values = append(values, artistSeparator.Split(base, -1)...)
+		} else if fillTitle(field) {
+			for _, dash := range fillDashIndexes(base, fillTitleNotes(base)) {
+				left, right := base[:dash[0]], base[dash[1]:]
+				if fillTitleArtist(left, artists) {
+					values = append(values, right)
+				}
+				if fillTitleArtist(right, artists) {
+					values = append(values, left)
+				}
+			}
 		} else {
 			values = append(values, fillDashParts(base)...)
 		}
@@ -123,7 +226,17 @@ func fillValues(source, field string, filename bool) []string {
 	}
 	for _, v := range slices.Clone(values) {
 		if isArtist {
-			values = append(values, strings.TrimSpace(fillRolePrefix.ReplaceAllString(v, "")))
+			clean := fillNote.ReplaceAllStringFunc(v, func(note string) string {
+				if aliasNote(note) {
+					return ""
+				}
+				return note
+			})
+			values = append(values, strings.TrimSpace(clean), strings.TrimSpace(fillRolePrefix.ReplaceAllString(v, "")))
+			continue
+		}
+		if fillTitle(field) {
+			values = append(values, removeFillTitleNoise(v))
 			continue
 		}
 		clean := strings.TrimSpace(fillNote.ReplaceAllString(v, ""))
@@ -135,32 +248,6 @@ func fillValues(source, field string, filename bool) []string {
 		}
 	}
 	return values
-}
-
-func fillNumberField(field string) bool { return field == "track_number" || field == "disc_number" }
-
-func sameFillNumber(a, b string) bool {
-	x, err := strconv.Atoi(a)
-	if err != nil || x <= 0 {
-		return false
-	}
-	y, err := strconv.Atoi(b)
-	return err == nil && x == y
-}
-
-// 在完整路径段中定位数字串，并确认一次完整的引文出现覆盖它的全部数字。
-func fillNumberQuoted(segment, quote, value string) bool {
-	for _, span := range fillDigits.FindAllStringIndex(segment, -1) {
-		if span[1]-span[0] > 3 || span[1]-span[0] > len(quote) || !sameFillNumber(segment[span[0]:span[1]], value) {
-			continue
-		}
-		first := max(0, span[1]-len(quote))
-		last := min(len(segment), span[0]+len(quote))
-		if strings.Contains(segment[first:last], quote) {
-			return true
-		}
-	}
-	return false
 }
 
 func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
@@ -194,6 +281,9 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	locations := make([]location, len(fields))
 	for i, p := range fields {
 		c := FillCheck{FillField: p}
+		if fillArtist(p.Field) {
+			count[fieldKey{p.Target, p.Field}]++
+		}
 		checks[i] = c
 		ref := lookup[p.Source.File]
 		r, f := ref.release, ref.file
@@ -202,6 +292,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 			continue
 		}
 		switch {
+		case p.Field == "alias" && (p.Target == r.ID || p.Target == f.ID):
 		case slices.Contains(fillAlbumFields, p.Field) && p.Target == r.ID:
 			checks[i].Scan = r.Scan[p.Field]
 		case slices.Contains(fillTrackFields, p.Field) && p.Target == f.ID:
@@ -212,8 +303,12 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 			checks[i].Reason = "invalid_target_or_field"
 			continue
 		}
-		count[fieldKey{p.Target, p.Field}]++
-		checks[i].Reason = verifyFillField(*r, *f, p)
+		if !fillArtist(p.Field) {
+			count[fieldKey{p.Target, p.Field}]++
+		}
+		if !fillTitle(p.Field) && p.Field != "alias" {
+			checks[i].Reason = verifyFillField(*r, *f, p, nil)
+		}
 		var role int
 		switch p.Field {
 		case "album":
@@ -224,8 +319,8 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 			continue
 		}
 		loc := location{f.ID, "tag/" + p.Source.Tag}
-		if n := p.Source.Segment; n != nil {
-			parts := f.segments()
+		n, parts := f.citationPath(p.Source)
+		if n != nil {
 			if p.Source.Tag != "" || *n < 0 || *n >= len(parts) {
 				continue
 			}
@@ -242,6 +337,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 	}
 	artists := map[fieldKey][]int{}
+	protected := map[fieldKey]bool{}
 	for i := range checks {
 		c := &checks[i]
 		loc := locations[i]
@@ -251,6 +347,9 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		if c.Reason == "" && !fillArtist(c.Field) && count[fieldKey{c.Target, c.Field}] > 1 {
 			c.Reason = "duplicate_field"
 		}
+		if c.Reason == "stored_single_artist" {
+			protected[fieldKey{c.Target, c.Field}] = true
+		}
 		c.Accepted = c.Reason == ""
 		if !c.Accepted {
 			continue
@@ -258,62 +357,112 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		if fillArtist(c.Field) {
 			k := fieldKey{c.Target, c.Field}
 			artists[k] = append(artists[k], i)
-		} else if fillNumberField(c.Field) {
-			c.Different = !sameFillNumber(c.Scan, c.Value)
 		} else {
 			c.Different = c.Scan != c.Value
 		}
 	}
 	// 一条署名可能分多行提交，比较同一目标字段的完整通过值集合。
-	for _, indices := range artists {
+	for key, indices := range artists {
 		scan := map[string]bool{}
-		for _, v := range fillSplit.Split(checks[indices[0]].Scan, -1) {
-			if name := strings.TrimSpace(v); name != "" {
-				scan[name] = true
+		c := checks[indices[0]]
+		ref := lookup[c.Source.File]
+		stored := scannedFillArtists(ref.release, ref.file, c.Field)
+		if len(stored) == 0 && c.Scan != "" {
+			scan[c.Scan] = true
+		}
+		for _, v := range stored {
+			if v != "" {
+				scan[v] = true
 			}
 		}
 		names := map[string]bool{}
 		for _, i := range indices {
 			names[checks[i].Value] = true
 		}
+		if count[key] > 1 {
+			split, source, ok := findArtistSplit(*ref.file, checks, indices)
+			reason := ""
+			switch {
+			case protected[key], fillArtistSeparator(stored, source) == fillSplitWithoutSlash && slices.ContainsFunc(split.Joins, func(join string) bool { return strings.ContainsAny(join, "/／") }):
+				reason = "stored_single_artist"
+			case !ok || len(indices) != count[key]:
+				reason = "invalid_split"
+			}
+			if reason != "" {
+				for _, i := range indices {
+					checks[i].Reason = reason
+					checks[i].Accepted = false
+				}
+				continue
+			}
+		}
 		different := !maps.Equal(scan, names)
 		for _, i := range indices {
 			checks[i].Different = different
 		}
 	}
+	for i := range checks {
+		c := &checks[i]
+		if !c.Accepted || (!fillTitle(c.Field) && c.Field != "alias") {
+			continue
+		}
+		ref := lookup[c.Source.File]
+		r, f := ref.release, ref.file
+		names := slices.Concat(r.Artists, f.Artists, f.Real["album_artist"], f.Real["artist"], []string{r.Scan["album_artist"], f.Scan["artist"]})
+		for _, key := range []fieldKey{{r.ID, "album_artist"}, {f.ID, "artist"}} {
+			for _, j := range artists[key] {
+				if checks[j].Accepted {
+					names = append(names, checks[j].Value)
+				}
+			}
+		}
+		c.Reason = verifyFillField(*r, *f, c.FillField, names)
+		c.Accepted = c.Reason == ""
+		c.Different = c.Accepted && c.Scan != c.Value
+	}
 	return checks
 }
 
-func verifyFillField(r FillRelease, f FillFile, p FillField) string {
+func (f FillFile) citationPath(c FillCitation) (*int, []string) {
+	if c.CueSegment != nil {
+		if f.Cue == "" {
+			return c.CueSegment, nil
+		}
+		return c.CueSegment, strings.Split(path.Clean(f.Cue), "/")
+	}
+	return c.Segment, f.segments()
+}
+
+func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) string {
 	cit := p.Source
 	if p.Value == "" || strings.TrimSpace(cit.Quote) == "" {
 		return "empty_value_or_quote"
 	}
-	isPath := cit.Segment != nil
-	if isPath == (cit.Tag != "") {
+	index, parts := f.citationPath(cit)
+	isPath := index != nil
+	if cit.Segment != nil && cit.CueSegment != nil || isPath && cit.Encoding != "" || isPath == (cit.Tag != "") {
 		return "invalid_source_selector"
 	}
 	var raw []string
 	filename := false
 	if isPath {
-		parts := f.segments()
-		i := *cit.Segment
+		i := *index
 		if i < 0 || i >= len(parts) {
 			return "unknown_path_segment"
 		}
 		raw = []string{parts[i]}
 		filename = i == len(parts)-1
 	} else {
-		raw = f.Tags[cit.Tag]
+		if cit.Encoding != "" {
+			if v := f.Readings[cit.Encoding][cit.Tag]; v != "" {
+				raw = []string{v}
+			}
+		} else {
+			raw = f.Tags[cit.Tag]
+		}
 	}
-	if fillNumberField(p.Field) {
-		if !isPath {
-			return "position_requires_path"
-		}
-		n, err := strconv.Atoi(p.Value)
-		if err != nil || n < 1 || strings.Trim(p.Value, "0123456789") != "" {
-			return "invalid_position"
-		}
+	if len(p.Value) > metadata.MaxTextBytes || strings.IndexFunc(p.Value, unicode.IsControl) >= 0 {
+		return "invalid_value"
 	}
 	if p.Field == "year" {
 		n, err := strconv.Atoi(p.Value)
@@ -321,6 +470,8 @@ func verifyFillField(r FillRelease, f FillFile, p FillField) string {
 			return "invalid_year"
 		}
 	}
+	stored := scannedFillArtists(&r, &f, p.Field)
+	reason := "unsupported_transformation"
 	found, derived := false, false
 	for _, s := range raw {
 		if !strings.Contains(s, cit.Quote) {
@@ -328,16 +479,37 @@ func verifyFillField(r FillRelease, f FillFile, p FillField) string {
 		}
 		found = true
 		// 同时核对整个标签或路径段，防止用任意截短的引文绕过允许的变换。
-		if fillNumberField(p.Field) {
-			if fillNumberQuoted(s, cit.Quote, p.Value) {
-				derived = true
+		if p.Field == "alias" {
+			if !isPath && !strings.EqualFold(cit.Tag, "artist") && !strings.EqualFold(cit.Tag, "albumartist") && !strings.EqualFold(cit.Tag, "album_artist") && !slices.Contains(f.Real["artist"], s) && !slices.Contains(f.Real["album_artist"], s) {
+				continue
+			}
+			for _, note := range fillNote.FindAllString(s, -1) {
+				if aliasNote(note) && noteText(note) == p.Value && strings.Contains(cit.Quote, p.Value) && (!isPath || slices.ContainsFunc(fillDashParts(s), func(part string) bool {
+					return strings.Contains(part, note) && (slices.Contains(artists, part) || slices.Contains(artists, strings.TrimSpace(strings.Replace(part, note, "", 1))))
+				})) {
+					derived = true
+					break
+				}
+			}
+			if derived {
 				break
 			}
 			continue
 		}
-		if slices.Contains(fillValues(s, p.Field, filename), p.Value) && slices.Contains(fillValues(cit.Quote, p.Field, filename), p.Value) {
+		if cit.Encoding != "" && cit.Tag != p.Field {
+			continue
+		}
+		matches := func(separator *regexp.Regexp) bool {
+			return slices.Contains(fillValues(s, p.Field, filename, artists, separator), p.Value) &&
+				slices.Contains(fillValues(cit.Quote, p.Field, filename, artists, separator), p.Value)
+		}
+		separator := fillArtistSeparator(stored, s)
+		if matches(separator) {
 			derived = true
 			break
+		}
+		if separator == fillSplitWithoutSlash && matches(fillSplit) {
+			reason = "stored_single_artist"
 		}
 	}
 	if !found {
@@ -348,26 +520,110 @@ func verifyFillField(r FillRelease, f FillFile, p FillField) string {
 		derived = derived && strings.Contains(cit.Quote, p.Value)
 	}
 	if !derived {
-		return "unsupported_transformation"
+		return reason
 	}
 	tag := p.Field
 	if tag == "medium" {
 		tag = "media_type"
 	}
-	reals := f.Real[tag]
+	if p.Field == "alias" {
+		return ""
+	}
+	reals := slices.Clone(f.Real[tag])
 	if p.Target == r.ID {
 		reals = nil
 		for _, t := range r.Files {
 			reals = append(reals, t.Real[tag]...)
 		}
 	}
+	if cit.Encoding != "" && cit.Tag == tag {
+		reals = append(reals, f.Readings[cit.Encoding][tag])
+	}
 	if len(reals) > 0 && !slices.ContainsFunc(reals, func(s string) bool {
-		if fillNumberField(p.Field) {
-			return sameFillNumber(s, p.Value)
-		}
-		return slices.Contains(fillValues(s, p.Field, false), p.Value)
+		return slices.Contains(fillValues(s, p.Field, false, artists, fillArtistSeparator(stored, s)), p.Value)
 	}) {
 		return "real_tag_replacement"
 	}
 	return ""
+}
+
+// 按答案顺序在一份完整署名中定位，别名不属于相邻两人的连接符。
+func fillSplitParts(raw string, names []string) (LocalSplit, bool) {
+	raw = strings.TrimSpace(fillNote.ReplaceAllStringFunc(raw, func(s string) string {
+		if aliasNote(s) {
+			return ""
+		}
+		return s
+	}))
+	out := LocalSplit{Parts: names}
+	rest := raw
+	for i, name := range names {
+		before, after, ok := strings.Cut(rest, name)
+		if !ok {
+			return LocalSplit{}, false
+		}
+		if i == 0 && strings.TrimSpace(before) != "" {
+			return LocalSplit{}, false
+		}
+		if i > 0 {
+			if len(fillSplit.FindStringIndex(before)) == 0 || strings.TrimSpace(fillSplit.ReplaceAllString(before, "")) != "" {
+				return LocalSplit{}, false
+			}
+			out.Joins = append(out.Joins, before)
+		}
+		rest = after
+	}
+	return out, strings.TrimSpace(rest) == ""
+}
+
+func sameSegment(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
+
+func scannedFillArtists(r *FillRelease, f *FillFile, field string) []string {
+	switch field {
+	case "album_artist":
+		return r.Artists
+	case "artist":
+		return f.Artists
+	}
+	return nil
+}
+
+func fillArtistSeparator(stored []string, source string) *regexp.Regexp {
+	if len(stored) == 1 && stored[0] == source && strings.ContainsAny(source, "/／") {
+		return fillSplitWithoutSlash
+	}
+	return fillSplit
+}
+
+func fillArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit, bool) {
+	split, _, ok := findArtistSplit(f, checks, indices)
+	return split, ok
+}
+
+func findArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit, string, bool) {
+	var names, raw []string
+	first := checks[indices[0]].Source
+	for _, i := range indices {
+		c := checks[i]
+		if c.Source.File != f.ID || c.Source.Tag != first.Tag || c.Source.Encoding != first.Encoding || !sameSegment(c.Source.Segment, first.Segment) || !sameSegment(c.Source.CueSegment, first.CueSegment) {
+			return LocalSplit{}, "", false
+		}
+		names = append(names, c.Value)
+	}
+	if n, parts := f.citationPath(first); n != nil && *n >= 0 && *n < len(parts) {
+		raw = []string{parts[*n]}
+	} else if first.Encoding != "" {
+		raw = []string{f.Readings[first.Encoding][first.Tag]}
+	} else {
+		raw = f.Tags[first.Tag]
+	}
+	for _, s := range raw {
+		if slices.ContainsFunc(indices, func(i int) bool { return !strings.Contains(s, checks[i].Source.Quote) }) {
+			continue
+		}
+		if split, ok := fillSplitParts(s, names); ok && len(split.raw()) <= metadata.MaxTextBytes {
+			return split, s, true
+		}
+	}
+	return LocalSplit{}, "", false
 }

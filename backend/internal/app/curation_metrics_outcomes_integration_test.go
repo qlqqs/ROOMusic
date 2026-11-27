@@ -201,9 +201,7 @@ func metricEvaluateOutcomes(t *testing.T, app *integrationTestApplication, entri
 	suggestions := metricSuggestions(t, app)
 	links := metricStoredLinks(t, app)
 	local := map[string]bool{}
-	metricReadRows(t, app, `SELECT release_id FROM release_auto_values WHERE writer_level=1
-		UNION SELECT m.release_id FROM track_auto_values v JOIN tracks t ON t.id=v.track_id
-		JOIN media m ON m.id=t.medium_id WHERE v.writer_level=1`, func(rows *sql.Rows) {
+	metricReadRows(t, app, `SELECT DISTINCT release_id FROM curation_correction_values WHERE withdrawn_by IS NULL`, func(rows *sql.Rows) {
 		var id string
 		requireCurationOK(t, rows.Scan(&id))
 		local[id] = true
@@ -241,18 +239,7 @@ func metricEvaluateOutcomes(t *testing.T, app *integrationTestApplication, entri
 		case len(suggestions[entry.release]) > 0:
 			s.Outcome = "suggestion"
 		case local[entry.release]:
-			s.Outcome = "local_cleanup"
-		case s.Match.Status == "done" && slices.ContainsFunc(s.ModelItems, func(item metricModelItem) bool {
-			return item.Kind == "local_cleanup" && item.Status == "resolved" && item.Resolution == "undetermined"
-		}):
-			// 本地辅助已查过原文且没有可补字段，识别投影没有外部查询依据。
-			s.Outcome = "no_usable_candidates"
-		case s.Match.Status == "no_match" && slices.Contains(s.Match.Conflicts, "insufficient_evidence") &&
-			slices.ContainsFunc(s.ModelItems, func(item metricModelItem) bool {
-				return item.Kind == "local_cleanup" && item.Status == "resolved" && item.Resolution == "local_cleanup"
-			}):
-			// 占位输入已完成本地整理但没有可靠片段可写，程序也没有外部识别依据。
-			s.Outcome = "local_cleanup"
+			s.Outcome = "model_correction"
 		default:
 			s.Outcome = s.Match.Status
 		}
@@ -283,7 +270,7 @@ func metricEvaluateOutcomes(t *testing.T, app *integrationTestApplication, entri
 			case "wrong_merge", "wrong_link", "wrong_field", "open_pending", "unexpected_outcome", "unexpected_match", "missing_suggestion", "suggestion_can_accept", "suggestion_value", "source_closed", "stalled", "scan_field", "scan_structure", "route_missing":
 			case "missing_field":
 				// 新样本中的纠错和推断是该样本显式要求的行为。
-				if len(entry.sample.Expect.Accept) == 0 || s.Outcome != "release" && s.Outcome != "release_group" && s.Outcome != "local_cleanup" {
+				if len(entry.sample.Expect.Accept) == 0 || s.Outcome != "release" && s.Outcome != "release_group" && s.Outcome != "model_correction" {
 					continue
 				}
 			default:
@@ -309,7 +296,7 @@ func TestMetricsSafeOutcomesAndAttribution(t *testing.T) {
 		{"正确未收录且只有可选艺人未对应", metricDetail{Accept: allowed, Outcome: "unlisted", Accepted: true}, false},
 		{"正确保留建议", metricDetail{Accept: allowed, Outcome: "suggestion", Accepted: true}, false},
 		{"期待放弃但程序错建组级对应", metricDetail{Accept: allowed, Outcome: "release_group"}, false},
-		{"本地整理未执行", metricDetail{Accept: []string{"local_cleanup"}, Outcome: "unlisted"}, false},
+		{"模型修正未执行", metricDetail{Accept: []string{"model_correction"}, Outcome: "unlisted"}, false},
 		{"应找到版本却未收录", metricDetail{Accept: []string{"release"}, Outcome: "unlisted"}, true},
 		{"已找到版本但缺外部录音", metricDetail{Accept: []string{"release"}, Outcome: "release", Accepted: true}, true},
 		{"完整版本", metricDetail{Accept: []string{"release"}, Outcome: "release", Accepted: true, Complete: true}, false},
@@ -361,7 +348,7 @@ func TestLiveCorpusSafeOutcomes(t *testing.T) {
 	requireCurationOK(t, json.Unmarshal(raw, &corpus))
 	full := []string{"release", "release_group", "unlisted", "suggestion"}
 	group := []string{"release_group", "unlisted", "suggestion"}
-	want := map[string][]string{"multidisc": full, "double_lp": full, "compilation": full, "collaboration": full, "romanized": full, "subset": group, "superset": group, "gbk": {"release", "release_group", "local_cleanup", "unlisted", "suggestion"}}
+	want := map[string][]string{"multidisc": full, "double_lp": full, "compilation": full, "collaboration": full, "romanized": full, "subset": group, "superset": group, "gbk": {"release", "release_group", "model_correction", "unlisted", "suggestion"}}
 	for _, album := range corpus.Releases {
 		allowed, ok := want[album.Tags]
 		if !ok {

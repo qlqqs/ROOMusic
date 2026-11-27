@@ -1,0 +1,281 @@
+package app
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+)
+
+const correctionAPI = curationBase + "/corrections"
+
+func correctionProgress(t *testing.T, f *curationFixture) curation.CorrectionProgress {
+	t.Helper()
+	var progress curation.Progress
+	getJSON(t, f.application, &f.admin, curationBase+"/progress", &progress)
+	return progress.Correction
+}
+
+func correctionPost(t *testing.T, f *curationFixture, endpoint, key string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	return f.application.request(t, http.MethodPost, endpoint, body, &f.admin, map[string]string{
+		"Idempotency-Key": key, "X-Request-ID": sampleRequestID,
+	})
+}
+
+func correctionOK(t *testing.T, r *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	if r.Code != http.StatusOK {
+		t.Fatalf("HTTP %d：%s", r.Code, r.Body)
+	}
+	return decodeJSONMap(t, r)
+}
+
+func seedCorrectionGateHistory(t *testing.T, f *curationFixture, release string, n, rejected int) {
+	t.Helper()
+	mustExec(t, f.application, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,result,finished_at)
+		VALUES('gate-history',ARRAY[$1::uuid],'synthetic-history','done',
+		(SELECT jsonb_agg(jsonb_build_object('accepted',i>$3)) FROM generate_series(1,$2) i),now())
+		ON CONFLICT(directory_key) DO UPDATE SET result=excluded.result,finished_at=excluded.finished_at`, release, n, rejected)
+}
+
+func TestPostgreSQLCorrectionRejectionGate(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	_, err := f.writer.SyncModelConfig(t.Context(), "config-old", "model-old")
+	requireCurationOK(t, err)
+	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "闸门目录", "闸门扫描")
+	for _, tc := range []struct {
+		fields, rejected int
+		paused           bool
+	}{
+		{99, 26, false},
+		{100, 25, false},
+		{100, 26, true},
+	} {
+		projectCorrections(t, f.application, release)
+		mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='waiting' WHERE directory_key<>'gate-history'`)
+		seedCorrectionGateHistory(t, f, f.b, tc.fields, tc.rejected)
+		run, item := claimCorrection(t, f.writer)
+		completeCorrection(t, f, run, f.batch(t, "model"), item)
+		got := correctionProgress(t, f)
+		if got.RejectionRate == nil || *got.RejectionRate != float64(tc.rejected)/float64(tc.fields) ||
+			(got.PauseReason != nil) != tc.paused || (got.ReasonDetail != nil) != tc.paused {
+			t.Fatalf("%d 个字段中拒绝 %d 个，期望暂停 %t，实际 %+v", tc.fields, tc.rejected, tc.paused, got)
+		}
+	}
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_model_state WHERE correction_pause='correction_rejections'`)
+	_, err = f.writer.SyncModelConfig(t.Context(), "config-new", "model-new")
+	requireCurationOK(t, err)
+	if got := correctionProgress(t, f); got.PauseReason != nil || got.RejectionRate != nil {
+		t.Fatalf("更换模型后应开始新的统计窗口，实际 %+v", got)
+	}
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`)
+	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='waiting' WHERE directory_key<>'gate-history'`)
+	seedCorrectionGateHistory(t, f, f.b, 100, 26)
+	run, item := claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, f.batch(t, "model"), item)
+	if got := correctionProgress(t, f); got.PauseReason == nil {
+		t.Fatalf("新窗口应独立触发暂停，实际 %+v", got)
+	}
+	correctionOK(t, correctionPost(t, f, correctionAPI+"/retry", uuid.New(), nil))
+	if got := correctionProgress(t, f); got.PauseReason != nil || got.RejectionRate != nil {
+		t.Fatalf("手动重试后应开始新的统计窗口，实际 %+v", got)
+	}
+}
+
+func TestPostgreSQLCorrectionManagement(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	a, _ := seedCorrectionRelease(t, f.application, f.rootID, "修正专辑", "扫描甲")
+	b, _ := seedCorrectionRelease(t, f.application, f.rootID, "修正专辑", "扫描乙")
+	projectCorrections(t, f.application, a, b)
+	if got := correctionProgress(t, f); got.Waiting != 1 || got.InProgress != 0 {
+		t.Fatalf("共享范围只计一个等待项：%+v", got)
+	}
+	run, item := claimCorrection(t, f.writer)
+	if got := correctionProgress(t, f); got.Waiting != 0 || got.InProgress != 1 {
+		t.Fatalf("领取后应计一个进行中的范围：%+v", got)
+	}
+	fields := []curation.FillField{correctionPathAlbum(item.Releases[0]), correctionPathAlbum(item.Releases[1])}
+	batch := f.batch(t, "model")
+	completeCorrection(t, f, run, batch, item, fields...)
+	if got := correctionProgress(t, f); got.CorrectedReleases != 2 || got.WrittenFields != 2 || got.Waiting != 0 || got.InProgress != 0 || got.Shelved != 0 || got.RejectionRate == nil || *got.RejectionRate != 0 {
+		t.Fatalf("两张发行的修正进度 %+v", got)
+	}
+	for _, page := range []string{"1", "2"} {
+		var list struct {
+			Items []struct {
+				Fields []struct{ Active bool }
+			}
+			Pagination struct{ Total int }
+		}
+		getJSON(t, f.application, &f.admin, correctionAPI+"?page_size=1&page="+page, &list)
+		if len(list.Items) != 1 || list.Pagination.Total != 2 || len(list.Items[0].Fields) != 1 || !list.Items[0].Fields[0].Active {
+			t.Fatalf("分页 %s 未返回单张生效修正：%+v", page, list)
+		}
+	}
+	key := uuid.New()
+	single := map[string]string{"scope": "release", "release_id": a}
+	for range 2 {
+		resp := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", key, single))
+		if resp["reverted"] != float64(1) || len(resp["skipped"].([]any)) != 0 {
+			t.Fatalf("单发行撤销和重放应各返回同一结果：%v", resp)
+		}
+	}
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE operation_type='model_correction_withdrawal'`)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, b)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, a)
+	all := map[string]string{"scope": "all"}
+	requireAPIError(t, correctionPost(t, f, correctionAPI+"/revert", key, all), 409, "idempotency_conflict")
+	requireAPIError(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "unknown"}), 400, "invalid_input")
+	requireAPIError(t, correctionPost(t, f, curationBase+"/releases/"+uuid.New()+"/correction", uuid.New(), nil), 404, "not_found")
+	resp := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(), all))
+	if resp["reverted"] != float64(1) || len(resp["skipped"].([]any)) != 0 {
+		t.Fatalf("全部撤销应撤销剩余发行：%v", resp)
+	}
+	refill := correctionOK(t, correctionPost(t, f, curationBase+"/releases/"+a+"/correction", uuid.New(), nil))
+	if refill["count"] != float64(1) {
+		t.Fatalf("手动重填应重排共享范围：%v", refill)
+	}
+	run, item = claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, batch, item, fields...)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id IN ($1,$2) AND field='title'`, a, b)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_values WHERE withdrawn_by IS NOT NULL`)
+
+	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='shelved',attempts=3,last_error='missing_row'`)
+	if got := correctionProgress(t, f); got.Shelved != 1 {
+		t.Fatalf("搁置进度 %+v", got)
+	}
+	key = uuid.New()
+	for range 2 {
+		if got := correctionOK(t, correctionPost(t, f, correctionAPI+"/retry", key, nil)); got["count"] != float64(1) {
+			t.Fatalf("重试和重放应各返回已重新排队的范围数：%v", got)
+		}
+	}
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting' AND attempts=0 AND last_error IS NULL`)
+}
+
+func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	f := newCurationFixture(t)
+	f.enable(t)
+	get := func(name, endpoint string) {
+		t.Helper()
+		samples.record("curation/"+name, f.application.request(t, http.MethodGet, endpoint, nil, &f.admin, map[string]string{"X-Request-ID": sampleRequestID}), http.StatusOK)
+	}
+	post := func(name, endpoint, key string, body any, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		response := correctionPost(t, f, endpoint, key, body)
+		samples.record("curation/"+name, response, status)
+		return response
+	}
+	a, _ := seedCorrectionRelease(t, f.application, f.rootID, "合成修正 [WEB]", "合成扫描")
+	projectCorrections(t, f.application, a)
+	run, item := claimCorrection(t, f.writer)
+	r := item.Releases[0]
+	dir := 0
+	file := r.Files[0].ID
+	completeCorrection(t, f, run, f.batch(t, "model"), item,
+		correctionPathAlbum(r),
+		curation.FillField{Target: a, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: file, Segment: &dir, Quote: "[WEB]"}},
+	)
+	get("progress-correction", curationBase+"/progress")
+	remote := autoRequest(a, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "接管的合成专辑"})
+	remote.OnlyEmpty = true
+	external, err := f.writer.Apply(t.Context(), remote)
+	requireCurationOK(t, err)
+	if len(external.Written) != 1 {
+		t.Fatalf("样本需要外部值接管路径修正：%+v", external)
+	}
+	get("corrections-page", correctionAPI+"?page=1&page_size=1")
+	all := map[string]string{"scope": "all"}
+	skipped := post("corrections-revert-skipped", correctionAPI+"/revert", uuid.New(), all, 200)
+	result := decodeJSONMap(t, skipped)
+	rows := result["skipped"].([]any)
+	if result["reverted"] != float64(0) || len(rows) != 1 || rows[0].(map[string]any)["code"] != "revert_conflict" {
+		t.Fatalf("样本需要一个被接管而不能撤销的修正：%s", skipped.Body)
+	}
+	f.undo(t, external.OperationID)
+	key := uuid.New()
+	single := map[string]string{"scope": "release", "release_id": a}
+	reverted := post("corrections-revert", correctionAPI+"/revert", key, single, 200)
+	if decodeJSONMap(t, reverted)["reverted"] != float64(1) {
+		t.Fatalf("样本需要成功撤销：%s", reverted.Body)
+	}
+	conflict := post("corrections-error-idempotency-conflict", correctionAPI+"/revert", key, all, 409)
+	requireAPIError(t, conflict, 409, "idempotency_conflict")
+	invalid := post("corrections-error-invalid-input", correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "unknown"}, 400)
+	requireAPIError(t, invalid, 400, "invalid_input")
+	missing := post("corrections-error-not-found", curationBase+"/releases/"+uuid.New()+"/correction", uuid.New(), nil, 404)
+	requireAPIError(t, missing, 404, "not_found")
+
+	refill := post("corrections-refill", curationBase+"/releases/"+a+"/correction", uuid.New(), nil, 200)
+	if decodeJSONMap(t, refill)["count"] != float64(1) {
+		t.Fatalf("样本需要重排一个范围：%s", refill.Body)
+	}
+	seedCorrectionGateHistory(t, f, f.b, 100, 30)
+	run, item = claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, f.batch(t, "model"), item)
+	if got := correctionProgress(t, f); got.PauseReason == nil || *got.PauseReason != "correction_rejections" {
+		t.Fatalf("样本需要拒绝暂停：%+v", got)
+	}
+	get("progress-correction-paused", curationBase+"/progress")
+	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='shelved', attempts=3,last_error='missing_row' WHERE directory_key=$1`, item.ID)
+	mustExec(t, f.application, `UPDATE curation_model_state SET correction_pause=NULL,correction_since=now() WHERE id`)
+	get("progress-correction-shelved", curationBase+"/progress")
+	retry := post("corrections-retry", correctionAPI+"/retry", uuid.New(), nil, 200)
+	if decodeJSONMap(t, retry)["count"] != float64(1) {
+		t.Fatalf("样本需要重试一个搁置范围：%s", retry.Body)
+	}
+}
+
+func TestPostgreSQLCorrectionOperationAPISamples(t *testing.T) {
+	f := newCurationFixture(t)
+	samples := newAPISampleRecorder(t, f.application)
+	samples.scope = "model-correction-operations"
+	mustExec(t, f.application, `UPDATE users SET username='correction-curator' WHERE id=$1`, f.admin.id)
+	f.enable(t)
+	a, _ := seedCorrectionRelease(t, f.application, f.rootID, "操作样本修正专辑", "合成甲")
+	b, _ := seedCorrectionRelease(t, f.application, f.rootID, "操作样本修正专辑", "合成乙")
+	projectCorrections(t, f.application, a, b)
+	run, item := claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, f.batch(t, "model"), item, correctionPathAlbum(item.Releases[0]), correctionPathAlbum(item.Releases[1]))
+	owner := programString(t, f.application, `SELECT operation_id FROM curation_correction_scopes WHERE directory_key=$1`, item.ID)
+	record := func(name string) map[string]map[string]any {
+		t.Helper()
+		response := f.application.request(t, http.MethodGet, "/api/v1/operations?release_id="+a, nil, &f.admin, map[string]string{"X-Request-ID": sampleRequestID})
+		samples.record("operations/"+name, response, http.StatusOK, owner)
+		byKind := map[string]map[string]any{}
+		for _, entry := range decodeJSONMap(t, response)["items"].([]any) {
+			op := entry.(map[string]any)
+			byKind[op["type"].(string)] = op
+		}
+		return byKind
+	}
+	checkCorrection := func(ops map[string]map[string]any, count float64) {
+		t.Helper()
+		correction := ops["model_correction"]
+		changes, ok := correction["changes"].(map[string]any)
+		if !ok || changes["kind"] != "model_correction" || changes["fields"] != count ||
+			correction["revertible"] != true || correction["reverted_by"] != nil {
+			t.Fatalf("修正操作应保留可撤销的剩余字段：%+v", correction)
+		}
+	}
+	checkCorrection(record("model-correction"), 2)
+	result := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "release", "release_id": a}))
+	if result["reverted"] != float64(1) {
+		t.Fatalf("样本需按发行部分撤销：%+v", result)
+	}
+	ops := record("model-correction-withdrawal")
+	checkCorrection(ops, 1)
+	withdrawal := ops["model_correction_withdrawal"]
+	changes, ok := withdrawal["changes"].(map[string]any)
+	if !ok || changes["kind"] != "model_correction_withdrawal" ||
+		withdrawal["revertible"] != false || withdrawal["reverted_by"] != nil {
+		t.Fatalf("部分撤销操作状态错误：%+v", withdrawal)
+	}
+	samples.finish()
+}

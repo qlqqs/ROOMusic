@@ -45,9 +45,15 @@ func metricStoredFields(t *testing.T, app *integrationTestApplication) map[strin
 		SELECT release_id,field,coalesce(text_value,year_value::text,to_jsonb(list_value)::text,'null'),operation_id FROM release_auto_values
 		UNION ALL SELECT track_id,field,text_value,operation_id FROM track_auto_values
 	) SELECT v.id,v.field,v.value,concat_ws('/',o.origin->>'provider_kind',o.origin->>'provider'),
-		o.before_state->'fields'->v.field->'effective',
-		o.after_state->'fields'->v.field->'effective'
-		FROM vals v JOIN operations o ON o.id=v.op`, func(rows *sql.Rows) {
+		coalesce(o.before_state->'fields'->v.field->'effective', correction.before_value, 'null'::jsonb),
+		coalesce(o.after_state->'fields'->v.field->'effective', correction.after_value, 'null'::jsonb)
+		FROM vals v JOIN operations o ON o.id=v.op
+		LEFT JOIN LATERAL (
+			SELECT to_jsonb(c.before_value) before_value, to_jsonb(c.value) after_value
+			FROM curation_correction_values c
+			WHERE c.operation_id=v.op AND coalesce(c.track_id,c.release_id)=v.id AND c.display_field=v.field
+			ORDER BY c.id DESC LIMIT 1
+		) correction ON o.operation_type='model_correction' `, func(rows *sql.Rows) {
 		var id, field string
 		var value metricRecordedValue
 		requireCurationOK(t, rows.Scan(&id, &field, &value.value, &value.source, &value.before, &value.after))

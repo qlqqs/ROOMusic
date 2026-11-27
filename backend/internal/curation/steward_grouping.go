@@ -81,7 +81,7 @@ func (in StewardGrouping) scope(ctx context.Context, tx *sql.Tx) (localAlbum, er
 		return localAlbum{}, operations.NotFound("not_found", "目录中没有已扫描的音频文件")
 	}
 	for {
-		scopes, err := loadLocalScopes(ctx, tx, seeds, nil, nil, true)
+		scopes, err := loadLocalScopes(ctx, tx, seeds, nil, true)
 		if err != nil {
 			return localAlbum{}, err
 		}

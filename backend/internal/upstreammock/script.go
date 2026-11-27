@@ -12,9 +12,10 @@ import (
 )
 
 type script struct {
-	Models         []string `json:"models"`
-	ArtistScenario string   `json:"artist_scenario"`
-	Rules          []rule   `json:"rules"`
+	Models             []string `json:"models"`
+	ArtistScenario     string   `json:"artist_scenario"`
+	CorrectionEncoding string   `json:"correction_encoding"`
+	Rules              []rule   `json:"rules"`
 }
 type rule struct {
 	When struct {
@@ -72,9 +73,10 @@ func loadScript(path string) (script, error) {
 }
 
 type modelInput struct {
-	Model           string
-	Input, Messages []wireMessage
-	Tools           []struct {
+	Model, Instructions string
+	System              json.RawMessage
+	Input, Messages     []wireMessage
+	Tools               []struct {
 		Type, Name string
 		Function   struct{ Name string }
 	}
@@ -85,6 +87,7 @@ type wireMessage struct {
 }
 type turn struct {
 	model, user, result    string
+	system                 string
 	pendingResult, baseURL string
 	curation               string
 	tools                  []string
@@ -92,7 +95,7 @@ type turn struct {
 }
 
 func (input modelInput) turn() turn {
-	t := turn{model: input.Model}
+	t := turn{model: input.Model, system: input.Instructions + modelText(input.System)}
 	for _, tool := range input.Tools {
 		name := tool.Name
 		if name == "" {
@@ -114,6 +117,8 @@ func (input modelInput) turn() turn {
 		case m.Role == "tool":
 			t.user = ""
 			_ = json.Unmarshal(m.Content, &t.result)
+		case m.Role == "system" || m.Role == "developer":
+			t.system += modelText(m.Content)
 		case m.Role == "user":
 			var plain string
 			if json.Unmarshal(m.Content, &plain) == nil {
@@ -143,7 +148,24 @@ func (input modelInput) turn() turn {
 	}
 	return t
 }
+func modelText(content json.RawMessage) string {
+	var plain string
+	if json.Unmarshal(content, &plain) == nil {
+		return plain
+	}
+	var blocks []struct{ Text string }
+	if json.Unmarshal(content, &blocks) == nil {
+		for _, block := range blocks {
+			plain += block.Text
+		}
+	}
+	return plain
+}
+
 func (s script) reply(t turn) reply {
+	if len(t.tools) == 0 && strings.Contains(t.system, "你在整理本地音乐目录。") {
+		return correctionReply(t.user, s.CorrectionEncoding)
+	}
 	if slices.Contains(t.tools, "roomusic_probe") {
 		return reply{Calls: []call{{"roomusic_probe", object{}}}}
 	}

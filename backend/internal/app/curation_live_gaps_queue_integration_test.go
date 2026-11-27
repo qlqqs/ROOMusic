@@ -104,8 +104,8 @@ func TestPostgreSQLLiveGapsWebSuggestionRetry(t *testing.T) {
 
 func TestPostgreSQLLiveGapsUpgrade(t *testing.T) {
 	t.Run("版本号", func(t *testing.T) {
-		if program.MatchRuleVersion < 104 || program.LocalRuleVersion != 4 || runtime.ReviewPolicyVersion != 7 {
-			t.Fatalf("匹配、本地、审查规则为 %d/%d/%d，匹配规则至少为 104，本地和审查规则应为 4/7", program.MatchRuleVersion, program.LocalRuleVersion, runtime.ReviewPolicyVersion)
+		if program.MatchRuleVersion < 104 || program.LocalRuleVersion != 5 || runtime.ReviewPolicyVersion != 7 {
+			t.Fatalf("匹配、本地、审查规则为 %d/%d/%d，匹配规则至少为 104，本地和审查规则应为 5/7", program.MatchRuleVersion, program.LocalRuleVersion, runtime.ReviewPolicyVersion)
 		}
 	})
 	for _, kind := range []string{"unmatched", "conflict", "track_count", "position_conflict", "artist_mismatch", "tag_text_mismatch", "matched"} {

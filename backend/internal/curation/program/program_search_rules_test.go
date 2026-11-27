@@ -351,3 +351,37 @@ func TestProgramReleaseAdmission(t *testing.T) {
 		})
 	}
 }
+
+func TestCorrectionAliasSearchOnlyAfterNoCandidates(t *testing.T) {
+	for _, hasCandidate := range []bool{false, true} {
+		name := "无候选后查别名"
+		if hasCandidate {
+			name = "原名已有候选时结束名字查询"
+		}
+		t.Run(name, func(t *testing.T) {
+			e, r := b3Album(5)
+			e.ID, e.LocalTitle, e.LocalArtist = "合成发行", r.Title, e.Artist
+			e.Title, e.Artist = "扫描标题", "扫描艺人"
+			e.LocalAliases = map[string]string{e.ID: "合成艺人别名"}
+			e.FieldSources = map[string]string{}
+			if e.Authenticity == nil {
+				e.Authenticity = map[string]metadata.Authenticity{}
+			}
+			f := &simpleNameFinder{}
+			if hasCandidate {
+				f.search = []sources.Release{r}
+			}
+			_, err := matchWithOptions(t.Context(), e, f, f, nil, MatchOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f.queries) == 0 || f.queries[0].Title != e.LocalTitle || f.queries[0].Artist != e.LocalArtist {
+				t.Fatalf("首查应使用修正的标题与艺人，实际 %+v", f.queries)
+			}
+			hasAlias := slices.ContainsFunc(f.queries, func(q sources.ReleaseQuery) bool { return q.Artist == e.LocalAliases[e.ID] })
+			if hasAlias == hasCandidate {
+				t.Fatalf("是否有原名候选=%v，名字查询 %+v", hasCandidate, f.queries)
+			}
+		})
+	}
+}
