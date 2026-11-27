@@ -19,6 +19,9 @@ func TestProgramAlbumGroupSummary(t *testing.T) {
 	}{
 		{"one", "matched", "release", "structure", 1, 5, 1},
 		{"two", "matched", "release_group", "unique_group", 2, 5, 0},
+		{"barcode_mismatch", "matched", "release_group", "structure", 2, 5, 2},
+		{"catalog_mismatch", "matched", "release_group", "structure", 2, 5, 2},
+		{"media_format_mismatch", "matched", "release_group", "structure", 2, 5, 2},
 		{"three", "matched", "release_group", "unique_group", 3, 5, 0},
 		{"four", "matched", "release_group", "unique_group", 4, 5, 0},
 		{"many", "matched", "release_group", "unique_group", 7, 5, 0},
@@ -52,8 +55,23 @@ func TestProgramAlbumGroupSummary(t *testing.T) {
 				if tc.name == "different-groups" && i == 0 {
 					r.Group.ID = "other-group"
 				}
+				r.Media = slices.Clone(r.Media)
+				if tc.name == "media_format_mismatch" {
+					e.MediaType = "CD"
+					r.Media[0].Format = []string{"CD-R", "Vinyl"}[i]
+				}
+				if i == 1 {
+					switch tc.name {
+					case "barcode_mismatch":
+						e.Barcodes = []string{base.Barcode}
+						r.Barcode = "4006381333931"
+					case "catalog_mismatch":
+						e.CatalogNumber = base.Labels[0].CatalogNumber
+						r.Labels = []sources.Label{{Name: base.Labels[0].Name, CatalogNumber: "CAT-2"}}
+					}
+				}
 				f.releases[r.ID] = r
-				r.Complete, r.Media = false, []sources.Medium{{Position: 1, TrackCount: tc.tracks}}
+				r.Complete, r.Media = false, []sources.Medium{{Position: 1, Format: r.Media[0].Format, TrackCount: tc.tracks}}
 				page.Items = append(page.Items, r)
 				if tc.name == "all-blocked" || tc.name == "partly-blocked" && i == 0 {
 					e.Suppressions = append(e.Suppressions, catalog.CurationSuppression{TargetType: "release", TargetID: e.ID,
@@ -68,6 +86,13 @@ func TestProgramAlbumGroupSummary(t *testing.T) {
 			if tc.level == "release_group" && (got.GroupID != base.Group.ID || got.GroupFirstReleaseDate != "1998-04-03" ||
 				got.Release != nil || len(got.Pairs) != 0 || got.Route != "") {
 				t.Fatalf("组级结果含版级对应、录音或待定路线，或缺少组首发：%+v", got)
+			}
+			switch tc.name {
+			case "barcode_mismatch", "catalog_mismatch", "media_format_mismatch":
+				wantSoftAlbumMatch(t, got, "release_group", base.Group.ID, tc.name)
+				if got.RepresentativeID != "" || len(got.TrackTitles) != 0 {
+					t.Fatalf("存在版本差异时不应补代表版曲名：%+v", got)
+				}
 			}
 			if tc.name == "inferred-title" && (!slices.Equal(f.releaseReads, []string{"remote-3"}) ||
 				got.RepresentativeID != "remote-3" || got.TrackTitles[e.Tracks[0].ID] != "外部首曲") {

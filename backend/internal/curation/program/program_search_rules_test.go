@@ -201,6 +201,12 @@ func TestProgramIdentifierSearchOrder(t *testing.T) {
 				t.Fatalf("查找方法 %q，期望 %q", result.Method, tc.method)
 			}
 			switch {
+			case tc.name == "tag-counterevidence":
+				wantSoftAlbumMatch(t, result, "release", r.ID, "duration_outlier")
+			case tc.name == "barcode-regional-edition":
+				wantSoftAlbumMatch(t, result, "release_group", r.Group.ID, "barcode_mismatch")
+			case tc.name == "catalog-label-counterevidence":
+				wantSoftAlbumMatch(t, result, "release_group", r.Group.ID, "catalog_mismatch")
 			case tc.conflict != "":
 				if result.Status != "uncertain" || !slices.Contains(result.Conflicts, tc.conflict) || result.Release != nil {
 					t.Fatalf("应保留 %q 反证并停止查找：%+v", tc.conflict, result)

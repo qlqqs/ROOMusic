@@ -9,7 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/upstreammock"
 )
 
-func TestPostgreSQL整理模型提交同组多版须有版本标识(t *testing.T) {
+func TestPostgreSQL整理模型提交同组多版按本地标识选版(t *testing.T) {
 	artist := metricArtist{ID: uuid.New(), Name: "合成艺人"}
 	s := cMatchAlbum("合成专辑", artist.Name, 5, artist.ID)
 	s.External.Artists = []metricArtist{artist}
@@ -23,7 +23,7 @@ func TestPostgreSQL整理模型提交同组多版须有版本标识(t *testing.T
 		name   string
 		tagged bool
 	}{
-		{"仅结构吻合时保留版本冲突", false},
+		{"仅结构吻合时认组", false},
 		{"本地版本编号吻合时写入具体版本", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,7 +62,9 @@ func TestPostgreSQL整理模型提交同组多版须有版本标识(t *testing.T
 				}
 				return
 			}
-			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND status='conflict'`, target)
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2`, target, first.Group)
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results
+                WHERE release_id=$1 AND source='musicbrainz' AND status='matched' AND found_via_hint AND accepted_differences='{}'`, target)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, target)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=ANY($1::uuid[])`, tracks)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field IN ('barcode','catalog_number','label')`, target)

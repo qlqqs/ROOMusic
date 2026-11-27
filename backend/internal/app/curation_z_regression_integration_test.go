@@ -40,14 +40,27 @@ func TestPostgreSQL整理六类反例无错连错并错改(t *testing.T) {
 	}
 	endpoint.mu.Lock()
 	defer endpoint.mu.Unlock()
+	softPasses := 0
 	for i, score := range metricScoreEntries(t, app, entries, endpoint.routes) {
 		if entries[i].sample.Negative {
-			t.Logf("%s %s：错连 %d，错并 %d，错改 %d", score.Shape, score.ID, score.WrongLinks, score.WrongMerges, score.WrongFields)
+			var status, reason, accepted string
+			requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT
+                coalesce(m.status,''), coalesce(m.reason,''), coalesce(array_to_string(m.accepted_differences, ','),'')
+				FROM releases r LEFT JOIN curation_release_match_results m ON m.release_id=r.id AND m.source='musicbrainz'
+				WHERE r.id=$1`, entries[i].release).Scan(&status, &reason, &accepted))
+			class := "硬底线挡住"
+			if status == "matched" && accepted != "" {
+				class = "软差异放行"
+				softPasses++
+			}
+			t.Logf("%s %s：%s，来源 %s/%s，匹配 %+v，接受差异 %v，错连 %d，错并 %d，错改 %d",
+				score.Shape, score.ID, class, status, reason, score.Match, accepted, score.WrongLinks, score.WrongMerges, score.WrongFields)
 		}
 		if score.WrongLinks != 0 || score.WrongMerges != 0 || score.WrongFields != 0 {
 			t.Errorf("%s 的实际写入与标注冲突：%+v", score.ID, score.Reasons)
 		}
 	}
+	t.Logf("V17 软差异放行共 %d 个样本", softPasses)
 }
 
 func TestPostgreSQL整理关闭总开关后双层停止出站(t *testing.T) {

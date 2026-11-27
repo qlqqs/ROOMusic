@@ -3,6 +3,7 @@
     "recheckable": true,
     "results": [
       {
+        "accepted_differences": [],
         "candidates": [
           {
             "artist": "合成单曲艺人",
@@ -97,6 +98,7 @@
         "conflicts": [
           "ambiguous"
         ],
+        "found_via_hint": false,
         "reason": "",
         "selection": null,
         "snapshot_id": "00000000-0000-4000-8000-000000000003",
