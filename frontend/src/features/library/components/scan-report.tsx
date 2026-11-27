@@ -22,7 +22,8 @@ const changeColumns: Column<ChangeRow>[] = [
 function filesText(report: ScanReportDTO): string {
   const { files } = report;
   const processed = `${report.status === "ready" ? "发现" : "已处理"} ${formatCount(files.processed)} 个`;
-  return files.changed && files.total !== null ? `${processed}（数文件时是 ${formatCount(files.total)} 个）` : processed;
+  const found = files.changed && files.total !== null ? `${processed}（数文件时是 ${formatCount(files.total)} 个）` : processed;
+  return files.waiting_for_write ? `${found}，等待写完 ${formatCount(files.waiting_for_write)} 个文件` : found;
 }
 
 function issuesText(report: ScanReportDTO): string {

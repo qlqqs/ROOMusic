@@ -59,6 +59,7 @@ type scanFeedback struct {
 	progressUnavailable       bool
 	invalid                   bool
 	changes                   *ingest.ScanFeedback
+	waitingFiles              int64
 	skipped                   int64
 	service                   *Service
 	executor                  scanExecutor

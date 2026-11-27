@@ -44,8 +44,29 @@ func (service *Service) RunScanScheduler(ctx context.Context, location *time.Loc
 	if clock == nil {
 		clock = scanSchedulerClock{}
 	}
+	// 启动恢复已经登记的升级扫描对 ActiveScan 可见，包括取得执行锁之前。
+	upgradeChecked := false
 	var lastHandledSlot time.Time
 	for ctx.Err() == nil {
+		if !upgradeChecked {
+			var pending bool
+			err := service.database.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM scan_runs WHERE upgrade_pending)`).Scan(&pending)
+			upgradeChecked = err == nil && !pending
+			if pending {
+				result, err := service.StartScan(ctx, StartOptions{Mode: ScanModeIncremental, Trigger: ScanTriggerUpgrade})
+				upgradeChecked = err == nil && result.Started
+			}
+			if !upgradeChecked && ctx.Err() == nil {
+				timer := clock.NewTimer(time.Second)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C():
+				}
+				continue
+			}
+		}
 		service.scanScheduleMutex.Lock()
 		// 读取快照前合并旧唤醒；读取期间的新保存留给下一轮，不能丢弃。
 		select {

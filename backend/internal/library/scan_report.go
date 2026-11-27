@@ -24,11 +24,12 @@ type ScanReportCounts struct {
 	Missing int64 `json:"missing"`
 }
 type ScanReportFiles struct {
-	Counted       int64  `json:"counted"`
-	Total         *int64 `json:"total"`
-	Processed     int64  `json:"processed"`
-	CountComplete bool   `json:"count_complete"`
-	Changed       bool   `json:"changed"`
+	WaitingForWrite int64  `json:"waiting_for_write"`
+	Counted         int64  `json:"counted"`
+	Total           *int64 `json:"total"`
+	Processed       int64  `json:"processed"`
+	CountComplete   bool   `json:"count_complete"`
+	Changed         bool   `json:"changed"`
 }
 type ScanReportIssues struct {
 	Recorded       int64 `json:"recorded"`
@@ -87,10 +88,10 @@ func (service *Service) GetScanReport(ctx context.Context, scanID string, page, 
 	}
 	result := ScanReport{ScanRunID: scanID, Status: scan.ReportStatus, ScanStatus: scan.Status}
 	var total sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT schema_version,finalized_at,missing_reconciled,files_counted,files_total,files_processed,count_complete,files_changed,
+	err = tx.QueryRowContext(ctx, `SELECT schema_version,finalized_at,missing_reconciled,files_counted,files_total,files_processed,count_complete,files_changed,waiting_for_write,
  albums_added,albums_updated,albums_missing,tracks_added,tracks_updated,tracks_missing,diagnostics_recorded,diagnostics_may_be_truncated
  FROM scan_reports WHERE scan_run_id=$1::uuid`, scanID).Scan(&result.SchemaVersion, &result.FinalizedAt, &result.MissingReconciled,
-		&result.Files.Counted, &total, &result.Files.Processed, &result.Files.CountComplete, &result.Files.Changed,
+		&result.Files.Counted, &total, &result.Files.Processed, &result.Files.CountComplete, &result.Files.Changed, &result.Files.WaitingForWrite,
 		&result.Albums.Added, &result.Albums.Updated, &result.Albums.Missing, &result.Tracks.Added, &result.Tracks.Updated, &result.Tracks.Missing, &result.Issues.Recorded, &result.Issues.MayBeTruncated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScanReport{}, ErrReportUnavailable
@@ -171,10 +172,10 @@ func finalizeScanFeedback(ctx context.Context, tx *sql.Tx, scanID, status string
 			if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid", scanID).Scan(&diagnostics); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO scan_reports(scan_run_id,schema_version,finalized_at,files_counted,files_total,files_processed,count_complete,files_changed,
+			_, err = tx.ExecContext(ctx, `INSERT INTO scan_reports(scan_run_id,schema_version,finalized_at,files_counted,files_total,files_processed,count_complete,files_changed,waiting_for_write,
  albums_added,albums_updated,albums_missing,tracks_added,tracks_updated,tracks_missing,diagnostics_recorded,diagnostics_may_be_truncated,missing_reconciled)
- VALUES($1::uuid,1,NOW(),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, scanID, f.progress.FilesCounted, f.progress.FilesTotal, f.progress.FilesProcessed,
-				f.progress.CountComplete, f.progress.FilesChanged, summary.Albums.Added, summary.Albums.Updated, summary.Albums.Missing, summary.Tracks.Added, summary.Tracks.Updated, summary.Tracks.Missing,
+ VALUES($1::uuid,1,NOW(),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, scanID, f.progress.FilesCounted, f.progress.FilesTotal, f.progress.FilesProcessed,
+				f.progress.CountComplete, f.progress.FilesChanged, f.waitingFiles, summary.Albums.Added, summary.Albums.Updated, summary.Albums.Missing, summary.Tracks.Added, summary.Tracks.Updated, summary.Tracks.Missing,
 				diagnostics, diagnostics >= 100, status == "succeeded")
 			return err
 		})

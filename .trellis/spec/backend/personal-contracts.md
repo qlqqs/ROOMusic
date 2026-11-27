@@ -34,6 +34,7 @@ Execute(ctx, userID, idempotencyKey string, command Command) (Result, error)
 
 本分支迁移为 `0021_favorites.sql`、`0022_playlists.sql`；主会话合入时可以按合并顺序改号，不编辑已部署迁移。
 
+- 扫描判断同路径内容替换与残留清理时，只读检查曲目和组收藏、评分、播放历史、歌单条目、撤销记录中的曲目与前驱、播放队列及人工修改。歌单请求收据按原样重放，艺人收藏与评分继续引用原艺人。受保护曲目的原 ID 及个人数据保留。
 - 收藏三表：`personal_favorite_state`、`favorite_tracks`、`favorite_albums`。typed FK 引用 tracks/release_groups，`ON DELETE RESTRICT`；按 user/target 唯一，按 user/created_at DESC/UUID ASC 分页，目标单列索引用于 FK 检查。专辑首次收藏保存安全标题/艺人回退。
 - 歌单四表：`personal_playlists`、`personal_playlist_items`、`personal_playlist_requests`、`personal_playlist_undo`。owner 复合 FK 防串用户；条目曲目唯一，BIGINT 排序键唯一约束可延迟；条目 id/added_at 不随排序改变。
 - 歌单 `revision` 初值 1、收藏集合初值 0，最大 `9007199254740991`。实际变化才递增；越界失败并回滚，不回绕。

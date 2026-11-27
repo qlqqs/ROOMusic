@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
@@ -15,6 +18,7 @@ import (
 
 // scanSlot 是遍历顺序中的一个条目；worker 只填充 audio 的解析结果，其余效果由 apply 执行。
 type scanSlot struct {
+	waitUntil                            time.Time
 	observedSize                         int64
 	relative                             string
 	audio                                []scanAudio
@@ -36,6 +40,7 @@ type scanAudio struct {
 	info                              fs.FileInfo
 	observation                       parser.AudioObservation
 	externalLyrics                    string
+	waitUntil                         time.Time
 	prepared, cached                  bool
 	err                               error
 	diagnosticKind, diagnosticMessage string
@@ -57,6 +62,9 @@ type scanPipeline struct {
 	changed                    map[string]bool
 	heldCueParents             map[string]bool
 	pending                    map[string]bool
+	waitingPaths               map[string]bool
+	waitingDirs                map[string]bool
+	waitUntil                  time.Time
 	stageFailed                func(error)
 	seen                       int64
 	walkErrorSeen, excludedHit bool
@@ -70,8 +78,47 @@ func newScanPipeline(ctx context.Context, service *Service, executor scanExecuto
 	return pipeline
 }
 
+func (pipeline *scanPipeline) youngUntil(info fs.FileInfo) time.Time {
+	if pipeline.service.writeQuietPeriod == 0 {
+		return time.Time{}
+	}
+	now := time.Now()
+	if clock := pipeline.service.watch.clock; clock != nil {
+		now = clock.Now()
+	}
+	due := info.ModTime().Add(pipeline.service.writeQuietPeriod)
+	if now.Before(due) {
+		return due
+	}
+	return time.Time{}
+}
+
+func (pipeline *scanPipeline) waitForFile(path string, due time.Time) {
+	if pipeline.waitingPaths == nil {
+		pipeline.waitingPaths = map[string]bool{}
+		pipeline.waitingDirs = map[string]bool{}
+	}
+	if !pipeline.waitingPaths[path] && pipeline.feedback != nil {
+		pipeline.feedback.add(&pipeline.feedback.waitingFiles)
+	}
+	pipeline.waitingPaths[path] = true
+	pipeline.waitingDirs[ingest.DirectoryOf(path)] = true
+	if due.After(pipeline.waitUntil) {
+		pipeline.waitUntil = due
+	}
+}
+
+func (pipeline *scanPipeline) scheduleWaitingFiles() {
+	if !pipeline.waitUntil.IsZero() {
+		pipeline.service.watch.waitForFiles(pipeline.root, slices.Collect(maps.Keys(pipeline.waitingDirs)), pipeline.waitUntil)
+	}
+}
+
 func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileInfo) (scanAudio, error) {
 	relative = ingest.NormalizedPath(relative)
+	if due := pipeline.youngUntil(info); !due.IsZero() {
+		return scanAudio{path: path, relative: relative, info: info, waitUntil: due}, nil
+	}
 	// CUE 与物理条目可能读同一父音频。先应用早先的写缓存，不能让命中与 worker 完成时机有关。
 	if pipeline.pending[relative] {
 		if err := pipeline.pool.Flush(); err != nil {
@@ -109,6 +156,11 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 	if err != nil {
 		slot.diagnostics = []scanDiagnostic{{"permission_error", "无法读取 CUE 文件"}}
 		slot.heldKind = ingest.HeldCueSheet
+		return slot, nil
+	}
+	if due := pipeline.youngUntil(before); !due.IsZero() {
+		slot.waitUntil, slot.heldKind = due, ingest.HeldCueSheet
+		slot.changedCueParents = []string{}
 		return slot, nil
 	}
 	document, err := parser.ParseCueSheet(path, pipeline.root.Path)
@@ -169,6 +221,9 @@ func (pipeline *scanPipeline) submit(slot scanSlot) error {
 			if audio.prepared && !audio.cached {
 				audio.info, audio.err = os.Stat(audio.path)
 				if audio.err == nil {
+					if audio.waitUntil = pipeline.youngUntil(audio.info); !audio.waitUntil.IsZero() {
+						continue
+					}
 					audio.observation, audio.err = parser.ParseAudioFile(audio.path)
 					if err := checkReadTime(audio.path, audio.info); err != nil {
 						audio.err = err
@@ -189,8 +244,16 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 	}
 	pipeline.walkErrorSeen = pipeline.walkErrorSeen || slot.walkError
 	pipeline.excludedHit = pipeline.excludedHit || slot.excluded
+	if !slot.waitUntil.IsZero() {
+		pipeline.waitForFile(slot.relative, slot.waitUntil)
+	}
 	for i := range slot.audio {
 		audio := &slot.audio[i]
+		if !audio.waitUntil.IsZero() {
+			pipeline.waitForFile(audio.relative, audio.waitUntil)
+			pipeline.feedback.observeHeld(pipeline.root.ID, audio.relative, audio.info.Size(), ingest.HeldFile)
+			audio.err = ingest.ErrSourceChanged
+		}
 		if pipeline.changed[audio.relative] {
 			audio.err = ingest.ErrSourceChanged
 			audio.cached = false
@@ -207,14 +270,26 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 				}
 			}
 		}
-		pipeline.cache.applyAudio(pipeline.ctx, *audio)
+		if audio.waitUntil.IsZero() {
+			pipeline.cache.applyAudio(pipeline.ctx, *audio)
+		}
 		delete(pipeline.pending, audio.relative)
 	}
 	if slot.cue != nil {
+		for _, audio := range slot.audio {
+			if !audio.waitUntil.IsZero() {
+				pipeline.waitingDirs[ingest.DirectoryOf(slot.relative)] = true
+				pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldCueSheet)
+				return pipeline.hold(ingest.HeldCueSheet, slot.relative)
+			}
+		}
 		return pipeline.applyCue(slot)
 	}
 	if len(slot.audio) > 0 {
 		audio := slot.audio[0]
+		if !audio.waitUntil.IsZero() {
+			return nil
+		}
 		if errors.Is(audio.err, ingest.ErrSourceChanged) {
 			return nil
 		}

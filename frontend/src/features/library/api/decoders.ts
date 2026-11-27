@@ -11,9 +11,15 @@ export type ScanStatus = (typeof scanStatuses)[number];
 export const scanModes = ["incremental", "full"] as const;
 export type ScanMode = (typeof scanModes)[number];
 
-/** 扫描的发起方：manual 是管理员手动开始（含改目录路径后的扫描），scheduled 是每天的自动扫描。 */
-export const scanTriggers = ["manual", "scheduled"] as const;
-export type ScanTrigger = (typeof scanTriggers)[number];
+/** 扫描的发起方：manual 是管理员手动开始（含改目录路径后的扫描），scheduled 是定时或监听扫描，upgrade 是规则升级后的扫描。 */
+export const scanTriggers = ["manual", "scheduled", "upgrade"] as const;
+export type ScanTrigger = (typeof scanTriggers)[number] | "unknown";
+
+const triggerCode = d.string({ min: 1, max: 64, pattern: /^[a-z][a-z0-9_]*$/ });
+const decodeTrigger: d.Decoder<ScanTrigger> = (input, path) => {
+  const code = triggerCode(input, path);
+  return scanTriggers.find((trigger) => trigger === code) ?? "unknown";
+};
 
 export const rootOperationKinds = ["create", "disable", "restore", "exclude", "unexclude", "relocate"] as const;
 export const rootOperationStatuses = ["succeeded", "failed"] as const;
@@ -204,7 +210,7 @@ const scanDecoder = d.object({
   scan_run_id: d.uuid(),
   status: d.oneOf(scanStatuses),
   mode: d.oneOf(scanModes),
-  trigger: d.oneOf(scanTriggers),
+  trigger: decodeTrigger,
   started_at: d.timestamp(),
   finished_at: d.nullable(d.timestamp()),
   cancel_requested_at: d.nullable(d.timestamp()),
@@ -280,6 +286,7 @@ const scanReportDecoder = d.object({
   finalized_at: d.timestamp(),
   missing_reconciled: d.boolean(),
   files: d.object({
+    waiting_for_write: d.optional(count()),
     counted: count(),
     total: d.nullable(count()),
     processed: count(),

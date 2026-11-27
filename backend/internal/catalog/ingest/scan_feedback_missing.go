@@ -73,6 +73,9 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		}
 		after = ids[len(ids)-1]
 	}
+	if err := cleanupReplacedSources(ctx, tx, rootIDs, directories); err != nil {
+		return err
+	}
 	return feedback.attempt(ctx, tx, func() error {
 		if err := snapshotFeedbackGraph(ctx, tx, true); err != nil {
 			return err

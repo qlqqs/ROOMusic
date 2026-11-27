@@ -24,11 +24,15 @@ func writeSyntheticTrack(t *testing.T, path string, md5 byte, comments ...string
 	}
 }
 
-// 手动驱动扫描的整理夹具固定每日调度与目录监听时钟；确认扫描仍由整理程序触发。
+// 暂停目录定时器时仍用文件系统的时间基准比较 mtime。
+type pausedDirectoryTimers struct{ sampleDirectoryWatchClock }
+
+func (pausedDirectoryTimers) Now() time.Time { return time.Now() }
+
+// 手动驱动扫描的整理夹具暂停每日调度与目录计时，确认扫描仍由整理程序触发。
 func withPausedScanTimers(o *options) {
-	clock := sampleDirectoryWatchClock{now: time.Unix(0, 0).UTC()}
-	o.scanSchedulerClock = clock
-	o.directoryWatchClock = clock
+	o.scanSchedulerClock = sampleDirectoryWatchClock{now: time.Unix(0, 0).UTC()}
+	o.directoryWatchClock = pausedDirectoryTimers{}
 }
 
 // runScan 启动一次扫描并等它成功结束。

@@ -10,6 +10,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
+	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -324,6 +325,7 @@ func safeDiagnosticMessage(kind, _ string) string {
 const (
 	ScanModeIncremental  = "incremental"
 	ScanModeFull         = "full"
+	ScanTriggerUpgrade   = "upgrade"
 	ScanTriggerManual    = "manual"
 	ScanTriggerScheduled = "scheduled"
 )
@@ -362,7 +364,7 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 	if mode != ScanModeIncremental && mode != ScanModeFull {
 		return StartResult{}, ErrInvalidScanMode
 	}
-	if trigger != ScanTriggerManual && trigger != ScanTriggerScheduled {
+	if trigger != ScanTriggerManual && trigger != ScanTriggerScheduled && trigger != ScanTriggerUpgrade {
 		return StartResult{}, ErrInvalidScanTrigger
 	}
 	service.scanMutex.Lock()
@@ -420,8 +422,26 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 			return StartResult{}, err
 		}
 	}
-	scanID := uuid.New()
-	if _, err := transaction.ExecContext(ctx, `INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_bp,phase_completed,phase_total,progress_updated_at,progress_seq,files_counted,files_processed,count_complete,files_changed,roots_total,report_state,skipped_files,scan_mode,trigger_kind,whole_library) VALUES($1::uuid,'running',NOW(),1,'counting',0,0,0,NOW(),0,0,0,false,false,0,'pending',0,$2,$3,$4)`, scanID, mode, trigger, targets == nil); err != nil {
+	var scanID string
+	err = transaction.QueryRowContext(ctx, "SELECT id::text FROM scan_runs WHERE upgrade_pending FOR UPDATE").Scan(&scanID)
+	if err == nil && trigger != ScanTriggerUpgrade {
+		_ = transaction.Rollback()
+		_ = execution.close(context.Background())
+		scan, err := service.GetScan(ctx, scanID)
+		return StartResult{Scan: scan}, err
+	}
+	switch {
+	case err == nil:
+		_, err = transaction.ExecContext(ctx, "UPDATE scan_runs SET upgrade_pending=false WHERE id=$1", scanID)
+	case errors.Is(err, sql.ErrNoRows) && trigger == ScanTriggerUpgrade:
+		_ = transaction.Rollback()
+		_ = execution.close(context.Background())
+		return StartResult{}, nil
+	case errors.Is(err, sql.ErrNoRows):
+		scanID = uuid.New()
+		_, err = transaction.ExecContext(ctx, newScanSQL, scanID, mode, trigger, targets == nil, false)
+	}
+	if err != nil {
 		_ = transaction.Rollback()
 		_ = execution.close(context.Background())
 		return StartResult{}, fmt.Errorf("%w: %v", ErrStartFailed, err)
@@ -538,6 +558,30 @@ func (service *Service) Diagnostics(ctx context.Context, scanID string) (Diagnos
 	return DiagnosticsPage{Items: items, Summary: scan.Diagnostics}, nil
 }
 
+const newScanSQL = `INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_bp,phase_completed,phase_total,
+ progress_updated_at,progress_seq,files_counted,files_processed,count_complete,files_changed,roots_total,report_state,
+ skipped_files,scan_mode,trigger_kind,whole_library,upgrade_pending)
+ VALUES($1::uuid,'running',NOW(),1,'counting',0,0,0,NOW(),0,0,0,false,false,0,'pending',0,$2,$3,$4,$5)`
+
+// registerUpgradeScan 与成功终态共用调度行。未记录版本的旧库在首次启动时补扫一次。
+func registerUpgradeScan(ctx context.Context, tx *sql.Tx) error {
+	var parserVersion, groupingVersion sql.NullInt64
+	if err := tx.QueryRowContext(ctx, "SELECT parser_version,grouping_version FROM scan_schedule WHERE id=1 FOR UPDATE").Scan(&parserVersion, &groupingVersion); err != nil {
+		return err
+	}
+	if parserVersion.Valid && parserVersion.Int64 == parser.CommonVersion && groupingVersion.Valid && groupingVersion.Int64 == ingest.GroupingVersion {
+		return nil
+	}
+	var needed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM library_roots WHERE status='active')
+		  AND EXISTS (SELECT FROM scan_runs WHERE whole_library AND status='succeeded')
+		  AND NOT EXISTS (SELECT FROM scan_runs WHERE trigger_kind='upgrade' AND status='running')`).Scan(&needed); err != nil || !needed {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, newScanSQL, uuid.New(), ScanModeIncremental, ScanTriggerUpgrade, true, true)
+	return err
+}
+
 // RecoverInterruptedScans 把上次进程遗留的运行中扫描标为 incomplete。仍有存活的扫描持有者时什么也不做。
 func RecoverInterruptedScans(ctx context.Context, database *sql.DB) (err error) {
 	holder, acquired, err := acquireScanExecution(ctx, database)
@@ -545,7 +589,15 @@ func RecoverInterruptedScans(ctx context.Context, database *sql.DB) (err error) 
 		return fmt.Errorf("acquire scan recovery lock: %w", err)
 	}
 	if !acquired {
-		return nil
+		tx, err := database.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := registerUpgradeScan(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	defer func() {
 		if closeErr := holder.close(context.Background()); closeErr != nil && err == nil {
@@ -560,13 +612,16 @@ func RecoverInterruptedScans(ctx context.Context, database *sql.DB) (err error) 
 	if err := recoverScanRows(ctx, transaction); err != nil {
 		return fmt.Errorf("recover interrupted scans: %w", err)
 	}
+	if err := registerUpgradeScan(ctx, transaction); err != nil {
+		return err
+	}
 	return transaction.Commit()
 }
 
 // 调用者必须先持有协调锁；仅清理本事务确认转为终态的扫描，不碰其它活扫描。
 func recoverScanRows(ctx context.Context, tx *sql.Tx) error {
 	for {
-		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM scan_runs WHERE status='running' ORDER BY id LIMIT 256 FOR UPDATE`)
+		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM scan_runs WHERE status='running' AND NOT upgrade_pending ORDER BY id LIMIT 256 FOR UPDATE`)
 		if err != nil {
 			return err
 		}

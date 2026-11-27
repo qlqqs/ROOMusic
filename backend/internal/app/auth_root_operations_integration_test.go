@@ -78,7 +78,7 @@ func newConfiguredIntegrationTestApplication(t *testing.T, logger *slog.Logger, 
 	settings.DataDirectory = dataDirectory
 	scanContext, cancelScans := context.WithCancel(context.Background())
 	// 旧接口夹具直接写 SQL，默认保留 legacy；搜索测试显式启动真实后台。
-	applied = append([]Option{func(settings *options) {
+	applied = append([]Option{WithWriteQuietPeriod(0), func(settings *options) {
 		settings.pauseCatalogMaintenance = true
 		settings.disableProgram = true
 		settings.disableModel = true

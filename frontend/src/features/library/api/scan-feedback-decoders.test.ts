@@ -78,6 +78,14 @@ describe("扫描反馈解码边界", () => {
 });
 
 describe("扫描报告解码边界", () => {
+  it("保留等待写完的文件数，并兼容旧报告", () => {
+    const old = decodeScanReport(report);
+    const withWaiting = (waiting_for_write: unknown) => ({ ...old, files: { ...old.files, waiting_for_write } });
+    expect(decodeScanReport(withWaiting(3)).files.waiting_for_write).toBe(3);
+    expect(old.files.waiting_for_write ?? 0).toBe(0);
+    for (const value of invalidCounts) expect(() => decodeScanReport(withWaiting(value))).toThrow(d.DecodeError);
+  });
+
   it.each(["scan_run_id", "schema_version", "status", "scan_status", "finalized_at", "missing_reconciled", "files", "albums", "tracks", "issues", "added_albums"])("必需字段 %s 不可缺失", (key) => {
     expect(() => decodeScanReport(without(report, [key]))).toThrow(d.DecodeError);
   });

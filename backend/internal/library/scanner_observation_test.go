@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -287,9 +286,7 @@ func TestScanRootReturnsDiagnosticPersistenceFailure(t *testing.T) {
 	diagnosticError := errors.New("diagnostic insert failed")
 	executor := &cleanupFailureScanExecutor{diagnosticError: diagnosticError}
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "broken.cue"), []byte("TRACK broken AUDIO\n"), 0o644); err != nil {
-		t.Fatalf("write malformed CUE: %v", err)
-	}
+	writeFixtureFile(t, registeredRoot{Path: root}, "broken.cue", []byte("TRACK broken AUDIO\n"))
 
 	err := (&Service{}).scanRoot(context.Background(), executor, "scan-id", registeredRoot{ID: "root-id", Path: root})
 	if !errors.Is(err, diagnosticError) {

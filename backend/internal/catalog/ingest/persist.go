@@ -64,6 +64,16 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 	if err != nil {
 		return "", err
 	}
+	changed, err := protectLateReplacements(ctx, tx, scanID, rootID, candidate, plans)
+	if err != nil {
+		return "", err
+	}
+	if changed {
+		plans, plannedReleaseID, err = loadTrackPlans(ctx, tx, scanID, rootID, candidate)
+		if err != nil {
+			return "", err
+		}
+	}
 	if err = feedback.beginCandidate(ctx, tx, plans, plannedReleaseID, rootID, candidate); err != nil {
 		return "", err
 	}

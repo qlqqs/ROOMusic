@@ -22,11 +22,11 @@ describe("定时扫描设置解码", () => {
 });
 
 describe("扫描发起方解码", () => {
-  it.each(["manual", "scheduled"])("保留发起方 %s", (trigger) => {
+  it.each(["manual", "scheduled", "upgrade"])("保留发起方 %s", (trigger) => {
     expect(decodeScan(withValue(scan, ["trigger"], trigger)).trigger).toBe(trigger);
   });
 
-  it("拒绝未知发起方", () => {
-    expect(() => decodeScan(withValue(scan, ["trigger"], "automatic"))).toThrow(d.DecodeError);
+  it("兼容新的扫描发起方", () => {
+    expect(decodeScan(withValue(scan, ["trigger"], "automatic")).trigger).toBe("unknown");
   });
 });

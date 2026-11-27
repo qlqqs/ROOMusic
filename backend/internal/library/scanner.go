@@ -297,6 +297,12 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 			}
 		}
 	}
+	if status == "succeeded" {
+		if _, err := transaction.ExecContext(ctx, `UPDATE scan_schedule SET parser_version=$2,grouping_version=$3 WHERE id=1
+		 AND EXISTS (SELECT FROM scan_runs WHERE id=$1 AND whole_library)`, scanID, parser.CommonVersion, ingest.GroupingVersion); err != nil {
+			return "", err
+		}
+	}
 	if err := finalizeScanFeedback(ctx, transaction, scanID, status, errorMessage, feedback); err != nil {
 		return "", err
 	}
@@ -383,6 +389,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, executor scanEx
 		complete = false
 		captureProcessingError(err)
 	})
+	defer pipeline.scheduleWaitingFiles()
 	defer pipeline.pool.Close()
 	var lyricsIndex sidecarLyricsIndex
 	err := root.walk(func(path string, entry fs.DirEntry, walkError error) error {
@@ -464,7 +471,9 @@ func (service *Service) scanRootWithOptions(ctx context.Context, executor scanEx
 		if err != nil {
 			return err
 		}
-		audio.externalLyrics = lyricsIndex.read(root.Path, path, filter)
+		if audio.waitUntil.IsZero() {
+			audio.externalLyrics = lyricsIndex.read(root.Path, path, filter)
+		}
 		slot.audio = []scanAudio{audio}
 		return pipeline.submit(slot)
 	})

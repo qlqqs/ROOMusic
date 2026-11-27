@@ -1,10 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { sampleBody } from "../../../test/api-samples";
 import { installFakeApi, installFakeSession } from "../../../test/fake-api";
 import { installLibraryApi, seedScan } from "../../../test/fake-library";
 import { jsonResponse, type RecordedRequest } from "../../../test/http";
 import { renderApp } from "../../../test/render-app";
+import { decodeScanReport } from "../api/decoders";
 
 const scanModes = [
   { mode: "incremental", button: "开始扫描", body: undefined },
@@ -108,4 +110,19 @@ describe("扫描记录与详情的模式标签", () => {
     expect(within(status).getByText("成功")).toBeTruthy();
     expect(within(status).queryByText("完整重扫") !== null).toBe(mode === "full");
   });
+});
+
+it("扫描报告显示等待写完的文件数", async () => {
+  const { api, library } = setup();
+  const scan = seedScan(library, { status: "succeeded", report_status: "ready", finished_at: "2026-01-02T00:01:00Z" });
+  const report = decodeScanReport(sampleBody("scan-feedback/report-ready"));
+  api.on("GET", `/api/v1/scans/${scan.id}/report`, () => jsonResponse(200, {
+    ...report,
+    scan_run_id: scan.id,
+    files: { ...report.files, waiting_for_write: 3 },
+  }));
+  renderApp({ path: `/settings/library/scans/${scan.id}` });
+
+  const region = await screen.findByRole("region", { name: "扫描报告" });
+  expect(await within(region).findByText(/等待写完 3 个文件/)).toBeTruthy();
 });
