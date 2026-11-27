@@ -184,7 +184,7 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, state curation.WorkSt
 			return err
 		}
 	} else {
-		if err := w.writer.WithdrawEditionMatch(ctx, tx, owner); err != nil {
+		if err := w.writer.WithdrawEditionMatch(ctx, tx, owner, "edition-upgrade-recheck", "规则升级后重新核对不通过"); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND match_operation_id=$2`, e.ID, owner); err != nil {
@@ -244,7 +244,7 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 		if previous.ExternalGroupID != edition.Group.ID {
 			return errUnverifiedEdition
 		}
-		if err := writer.WithdrawEditionMatch(ctx, tx, owner); err != nil {
+		if err := writer.WithdrawEditionMatch(ctx, tx, owner, "exact-edition", "本地编号精确命中同组版本"); err != nil {
 			return err
 		}
 		e, err := load()
