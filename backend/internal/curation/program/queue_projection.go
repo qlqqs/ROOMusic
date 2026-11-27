@@ -80,6 +80,9 @@ func (w *Worker) refreshQueueProjection(ctx context.Context) error {
 		}
 		after = &page[len(page)-1]
 	}
+	if _, err = w.db.ExecContext(ctx, `DELETE FROM curation_correction_scopes WHERE NOT EXISTS (SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))`); err != nil {
+		return err
+	}
 	return w.refreshArtists(ctx, nil)
 }
 
@@ -131,6 +134,9 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		return err
 	}
 	if err = curation.ProjectLocalItems(ctx, tx, ids, entries); err != nil {
+		return err
+	}
+	if err = curation.ProjectCorrectionScopes(ctx, tx, ids, entries); err != nil {
 		return err
 	}
 	missing, err := catalog.CurationMissingArtistLinks(ctx, tx, ids)

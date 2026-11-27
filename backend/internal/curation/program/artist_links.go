@@ -2,7 +2,6 @@ package program
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"maps"
 	"slices"
@@ -328,15 +327,6 @@ func mergeLinkedArtists(ctx context.Context, writer *curation.Writer, source cur
 
 type localCreditRequest struct{ trackID, role, raw string }
 type localCreditRequests []localCreditRequest
-
-func (requests localCreditRequests) project(ctx context.Context, tx *sql.Tx, releaseID string) error {
-	for _, r := range requests {
-		if err := curation.RequestLocalCreditSplit(ctx, tx, releaseID, r.trackID, r.role, "", r.raw); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 func planCreditSplits(local catalog.CurationArtistCredits, e catalog.CurationEvidence, m MatchResult) (splits []curation.CreditSplit, requests localCreditRequests) {
 	paired := map[string]string{}

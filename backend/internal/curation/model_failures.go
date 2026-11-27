@@ -72,7 +72,7 @@ func (w *Writer) SyncModelConfig(ctx context.Context, config, model string) (Mod
 		}
 	}
 	current, err = readModelState(tx.QueryRowContext(ctx, `UPDATE curation_model_state SET config_key=$1,model_key=$2,
-        pause_kind=NULL,reason_code=NULL,reason_detail=NULL,retry_at=NULL,backoff_seconds=0,streak_key='',streak_items='{}',tools_verified=false WHERE id RETURNING `+modelStateColumns, config, model))
+        correction_pause=CASE WHEN model_key=$2 THEN correction_pause END,correction_since=CASE WHEN model_key=$2 THEN correction_since ELSE now() END,pause_kind=NULL,reason_code=NULL,reason_detail=NULL,retry_at=NULL,backoff_seconds=0,streak_key='',streak_items='{}',tools_verified=false WHERE id RETURNING `+modelStateColumns, config, model))
 	if err != nil {
 		return ModelState{}, err
 	}

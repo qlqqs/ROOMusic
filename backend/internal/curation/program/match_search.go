@@ -580,6 +580,20 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 			}
 		}
 	}
+	alias := e.LocalAliases[e.ID]
+	if mode == "single" {
+		if e.Tracks[0].ArtistCorrected {
+			alias = ""
+		} else if a := e.LocalAliases[e.Tracks[0].ID]; a != "" {
+			alias = a
+		}
+	}
+	if alias != "" && names.ArtistID == "" && !slices.Contains(variants, alias) {
+		m, err = query(SearchNames{Title: names.Title, Artist: alias}, count, false)
+		if err != nil || len(m.Candidates) > 0 {
+			return m, err
+		}
+	}
 	m.Route = "lookup"
 	return m, nil
 }

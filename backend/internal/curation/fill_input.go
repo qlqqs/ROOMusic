@@ -10,27 +10,33 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
 type FillFile struct {
-	ID       string              `json:"file_id"`
-	Path     string              `json:"path"`
-	Cue      string              `json:"cue,omitempty"`
-	Tags     map[string][]string `json:"tags"`
-	Scan     map[string]string   `json:"scan"`
-	ScanTags metadata.ScanTags   `json:"scan_tags"`
+	TrackID      string                       `json:"-"`
+	Artists      []string                     `json:"scan_artists,omitempty"`
+	Readings     map[string]map[string]string `json:"readings,omitempty"`
+	LegacyDigest string                       `json:"-"`
+	ID           string                       `json:"file_id"`
+	Path         string                       `json:"path"`
+	Cue          string                       `json:"cue,omitempty"`
+	Tags         map[string][]string          `json:"tags"`
+	Scan         map[string]string            `json:"scan"`
+	ScanTags     metadata.ScanTags            `json:"scan_tags"`
 	// 标签原文按语义字段索引，供真实值保护与扫描署名比较使用。
 	Real    map[string][]string `json:"real_tag_fields,omitempty"`
 	CueTags []string            `json:"cue_tags,omitempty"`
 }
 type FillRelease struct {
-	ID     string            `json:"release_id"`
-	Scan   map[string]string `json:"scan"`
-	HasCue bool              `json:"has_cue"`
-	HasLog bool              `json:"has_log"`
-	Files  []FillFile        `json:"files"`
+	Artists []string          `json:"scan_artists,omitempty"`
+	ID      string            `json:"release_id"`
+	Scan    map[string]string `json:"scan"`
+	HasCue  bool              `json:"has_cue"`
+	HasLog  bool              `json:"has_log"`
+	Files   []FillFile        `json:"files"`
 }
 type FillSample struct {
 	Release string   `json:"release_id"`
@@ -53,7 +59,7 @@ type fillSample struct {
 	shapes     []string
 }
 
-func fillSeeds(ctx context.Context, tx *sql.Tx) ([]fillSample, error) {
+func fillSeeds(ctx context.Context, tx *sql.Tx, ids []string) ([]fillSample, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id::text, coalesce(mr.status,ws.status,'pending'),
  jsonb_strip_nulls(jsonb_build_object('album',r.title,'album_artist',coalesce(nullif(r.album_artist,''),r.artist),'year',r.year::text,
  'medium',r.media_type,'edition',r.edition,'catalog_number',r.catalog_number,'barcode',r.barcode)),
@@ -69,7 +75,7 @@ func fillSeeds(ctx context.Context, tx *sql.Tx) ([]fillSample, error) {
  coalesce(max((t.scan_tags->>'track_total')::int)>count(*),false) partial,
  count(DISTINCT t.artist)>1 AND EXISTS(SELECT FROM release_field_decisions d WHERE d.release_id=r.id AND d.selected_source='compilation') compilation
  FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present') a ON true
- ORDER BY r.id`)
+ WHERE ($1::uuid[] IS NULL OR r.id=ANY($1)) ORDER BY r.id`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +106,7 @@ func fillSeeds(ctx context.Context, tx *sql.Tx) ([]fillSample, error) {
 }
 
 func LoadFillItems(ctx context.Context, tx *sql.Tx, limit int) ([]FillItem, error) {
-	seeds, err := fillSeeds(ctx, tx)
+	seeds, err := fillSeeds(ctx, tx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -145,53 +151,116 @@ func LoadFillItems(ctx context.Context, tx *sql.Tx, limit int) ([]FillItem, erro
 		if len(ids) == 0 {
 			continue
 		}
-		scopes, err := loadLocalScopes(ctx, tx, ids, nil, nil, true)
+		items, err := loadFillScopes(ctx, tx, ids, nil, byID)
 		if err != nil {
 			return nil, err
 		}
-		var scopeIDs []string
-		for _, scope := range scopes {
-			scopeIDs = append(scopeIDs, scope.ReleaseIDs...)
-		}
-		scans, err := fillScanValues(ctx, tx, scopeIDs)
-		if err != nil {
-			return nil, err
-		}
-		bySeed := map[string]*localAlbum{}
-		for i := range scopes {
-			for _, id := range scopes[i].ReleaseIDs {
-				bySeed[id] = &scopes[i]
+		byRelease := make(map[string]FillItem)
+		for _, item := range items {
+			for _, r := range item.Releases {
+				byRelease[r.ID] = item
 			}
 		}
 		for _, id := range ids {
-			a := bySeed[id]
-			if seen[id] || a == nil {
+			item, ok := byRelease[id]
+			if !ok || seen[id] {
 				continue
 			}
-			item := FillItem{ID: a.DirectoryKey, Directories: a.Directories}
-			var sources []string
-			for _, r := range a.Releases {
+			for _, r := range item.Releases {
 				seen[r.ID] = true
-				s := byID[r.ID]
-				item.Sample = append(item.Sample, FillSample{Release: r.ID, Status: s.status, Shapes: s.shapes})
-				fr := FillRelease{ID: r.ID, Scan: s.scan, HasCue: s.cue, HasLog: s.log}
-				for _, t := range r.Tracks {
-					f := fillFile(t, scans[t.ID])
-					fr.Files = append(fr.Files, f)
-					sources = append(sources, operations.Fingerprint([]any{f.ID, f.Path, f.Cue, f.Tags, f.CueTags}))
-				}
-				item.Releases = append(item.Releases, fr)
 			}
-			slices.Sort(sources)
-			item.Digest = operations.Fingerprint(sources)
 			out = append(out, item)
 		}
 	}
 	return out, nil
 }
 
+func loadFillScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, seeds map[string]fillSample) ([]FillItem, error) {
+	scopes, err := loadLocalScopes(ctx, tx, ids, entries, true)
+	if err != nil {
+		return nil, err
+	}
+	var members []string
+	for _, a := range scopes {
+		members = append(members, a.ReleaseIDs...)
+	}
+	if len(members) == 0 {
+		return nil, nil
+	}
+	if seeds == nil {
+		rows, err := fillSeeds(ctx, tx, members)
+		if err != nil {
+			return nil, err
+		}
+		seeds = map[string]fillSample{}
+		for _, r := range rows {
+			seeds[r.id] = r
+		}
+	}
+	scans, err := fillScanValues(ctx, tx, members)
+	if err != nil {
+		return nil, err
+	}
+	artists, err := scanArtists(ctx, tx, members)
+	if err != nil {
+		return nil, err
+	}
+	var out []FillItem
+	for _, a := range scopes {
+		item := FillItem{ID: a.DirectoryKey, Directories: a.Directories}
+		var sources []string
+		for _, r := range a.Releases {
+			s := seeds[r.ID]
+			item.Sample = append(item.Sample, FillSample{Release: r.ID, Status: s.status, Shapes: s.shapes})
+			fr := FillRelease{ID: r.ID, Scan: s.scan, HasCue: s.cue, HasLog: s.log, Artists: artists[r.ID]}
+			for _, t := range r.Tracks {
+				f := fillFile(t, scans[t.ID])
+				f.Artists = artists[t.ID]
+				fr.Files = append(fr.Files, f)
+				src := []any{f.ID, f.Path, f.Cue, f.Tags, f.CueTags}
+				if f.LegacyDigest != "" {
+					src = append(src, f.LegacyDigest)
+				}
+				sources = append(sources, operations.Fingerprint(src))
+			}
+			item.Releases = append(item.Releases, fr)
+		}
+		slices.Sort(sources)
+		item.Digest = operations.Fingerprint(sources)
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func scanArtists(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (target) target::text,names FROM (
+ SELECT coalesce(c.release_id,c.track_id) target,c.role,jsonb_agg(n.spelling ORDER BY c.position,c.id) names
+ FROM artist_credits c JOIN artist_names n ON n.id=c.name_id
+ WHERE c.layer='scan' AND (c.release_id=ANY($1::uuid[]) AND c.role IN ('album_artist','release_artist')
+ OR c.role='track_artist' AND c.track_id IN (SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=ANY($1)))
+ GROUP BY target,c.role) credits ORDER BY target,role`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var id string
+		var raw []byte
+		var names []string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &names); err != nil {
+			return nil, err
+		}
+		out[id] = names
+	}
+	return out, rows.Err()
+}
+
 func fillFile(t localTrack, scan map[string]string) FillFile {
-	f := FillFile{ID: t.FileID, Path: t.Path, Cue: t.Cue, Tags: map[string][]string{}, Scan: map[string]string{}, Real: map[string][]string{}, ScanTags: t.ScanTags}
+	f := FillFile{Readings: t.Readings, LegacyDigest: t.LegacyDigest, TrackID: t.ID, ID: t.FileID, Path: t.Path, Cue: t.Cue, Tags: map[string][]string{}, Scan: map[string]string{}, Real: map[string][]string{}, ScanTags: t.ScanTags}
 	// 歌词和编码诊断不参与修正。
 	f.ScanTags.SyncedLyrics = ""
 	f.ScanTags.LegacyEncodings = nil

@@ -230,10 +230,11 @@ func (h *Handlers) StartBackground(ctx context.Context, p BackgroundParams) (*ru
 	return run, err
 }
 
+var ErrFillToolReply = errors.New("试填模型返回工具调用")
 var ErrFillOutputLimit = errors.New("试填模型达到输出上限")
 
 // FillTrialText 复用整理模型的认证与出站策略，直接读单个响应流。
-func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget int64) (string, provider.Usage, error) {
+func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget int64, remainingDay ...int64) (string, provider.Usage, error) {
 	var usage provider.Usage
 	user, settings, key, err := h.curationConfig(ctx, actor, override, true, false)
 	if err != nil {
@@ -251,6 +252,12 @@ func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, i
 	}
 	if size > budget {
 		return "", usage, &ModelUnavailable{Reason: "request_budget"}
+	}
+	if len(remainingDay) > 0 && remainingDay[0] >= 0 {
+		if remainingDay[0] <= size {
+			return "", usage, &ModelUnavailable{Reason: "daily_limit"}
+		}
+		req.MaxOutputTokens = int(remainingDay[0] - size)
 	}
 	stream, err := p.Stream(provider.SingleAttempt(ctx), req)
 	if err != nil {
@@ -278,7 +285,7 @@ func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, i
 				usage = *ev.Usage
 			}
 		case provider.EventToolCall, provider.EventSearch:
-			return safeAnswer(), usage, errors.New("试填模型返回工具调用")
+			return safeAnswer(), usage, ErrFillToolReply
 		case provider.EventDone:
 			if ev.Finish != nil && ev.Finish.Reason == provider.FinishOutputLimit {
 				return safeAnswer(), usage, ErrFillOutputLimit

@@ -24,7 +24,6 @@ const (
 )
 
 type Options struct {
-	LocalModelConfigured                         func(context.Context) (bool, error)
 	CachedReleaseCredits                         func(string) (*sources.Release, error)
 	Fingerprints                                 Fingerprints
 	ConfirmScan                                  func(context.Context) error

@@ -27,6 +27,7 @@ type Options struct {
 
 // Launcher 的实现负责管家会话、方案与运行生命周期。
 type Launcher interface {
+	CorrectionText(context.Context, string, string, int64, int64, []curation.FillItem) (CorrectionReply, error)
 	Availability(context.Context, string, string) (Configuration, error)
 	OnSettingsChanged(func())
 	Estimate(context.Context, RunParams) (int64, error)
@@ -106,6 +107,9 @@ func NewScheduler(db *sql.DB, writer *curation.Writer, sources *curation.Sources
 }
 
 func (s *Scheduler) recover(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',claimed_at=NULL,run_id=NULL WHERE status='in_progress'`); err != nil {
+		return err
+	}
 	if err := s.writer.CloseOpenBatches(ctx, "model"); err != nil {
 		return err
 	}
@@ -116,6 +120,7 @@ func (s *Scheduler) recover(ctx context.Context) error {
 }
 
 type modelWork struct {
+	corrections                []curation.CorrectionClaim
 	queueKind                  string
 	config                     string
 	verified                   bool
@@ -163,7 +168,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 			if e := s.db.QueryRowContext(ctx, `SELECT min(t) FROM (
             SELECT retry_at AS t FROM curation_model_state WHERE retry_at>$1
             UNION ALL SELECT min(next_attempt_at) FROM curation_pending_items
-             WHERE status IN ('waiting_model','waiting_route','in_progress') AND next_attempt_at>$1) deadlines`, now).Scan(&next); e == nil && next != nil {
+             WHERE status IN ('waiting_model','waiting_route','in_progress') AND next_attempt_at>$1 UNION ALL SELECT min(next_attempt_at) FROM curation_correction_scopes WHERE status='waiting' AND next_attempt_at>$1) deadlines`, now).Scan(&next); e == nil && next != nil {
 				delay = min(delay, next.Sub(now))
 			}
 			delay = min(delay, curation.NextBudgetDay(now).Sub(now))
@@ -227,18 +232,36 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	w, err := s.nextWork(ctx, actor, progress, now, excluded)
+	if err == nil && w == nil && progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {
+		claims, e := s.writer.ReadyCorrections(ctx, now, occupied)
+		if e != nil {
+			return false, e
+		}
+		if len(claims) > 0 {
+			w = &modelWork{actor: actor, config: progress.config.Key, model: progress.Model, budget: progress.budget, queueKind: string(Correction), corrections: claims}
+		}
+	}
 	if err != nil || w == nil {
 		return false, err
 	}
-	if !progress.allows(taskKind(w.items[0])) {
-		return false, s.release(ctx, w.conversation, false, nil)
-	}
-	keys, err := s.writer.ModelTargetKeys(ctx, itemIDs(w.items))
-	if err != nil {
-		if w.conversation != "" {
-			err = errors.Join(err, s.release(ctx, w.conversation, false, nil))
+	var keys []string
+	if w.queueKind == string(Correction) {
+		for _, c := range w.corrections {
+			for _, id := range c.Releases {
+				keys = append(keys, "release/"+id)
+			}
 		}
-		return false, err
+	} else {
+		if !progress.allows(taskKind(w.items[0])) {
+			return false, s.release(ctx, w.conversation, false, nil)
+		}
+		keys, err = s.writer.ModelTargetKeys(ctx, itemIDs(w.items))
+		if err != nil {
+			if w.conversation != "" {
+				err = errors.Join(err, s.release(ctx, w.conversation, false, nil))
+			}
+			return false, err
+		}
 	}
 	if !s.reserve(w, keys, progress.Concurrency) {
 		if w.conversation != "" {
@@ -289,6 +312,9 @@ func (s *Scheduler) reserve(w *modelWork, keys []string, concurrency int) bool {
 }
 
 func (s *Scheduler) process(ctx context.Context, w *modelWork) error {
+	if w.queueKind == string(Correction) {
+		return s.processCorrections(ctx, w)
+	}
 	items, conversation := w.items, w.conversation
 	kind := taskKind(items[0])
 	var err error

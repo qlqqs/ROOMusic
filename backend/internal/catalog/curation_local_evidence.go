@@ -2,8 +2,10 @@ package catalog
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -11,6 +13,7 @@ import (
 
 // LocalFile 保存核对本地辅助所需的扫描事实。SourcePath 对 CUE 虚轨仍唯一。
 type LocalFile struct {
+	LegacyDigest string                       `json:"-"`
 	SourcePath   string                       `json:"source_path"`
 	Size         int64                        `json:"size"`
 	Modified     int64                        `json:"modified_us"`
@@ -81,6 +84,9 @@ func LoadLocalFiles(ctx context.Context, q Queryer, ids []string) (map[string]Lo
 		}
 		f.Readings = localReadings(f)
 		for _, field := range []string{"album", "title", "artist", "album_artist"} {
+			if raw := f.Observations["legacy_bytes_"+field].Value; raw != "" {
+				f.LegacyDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(f.LegacyDigest+field+raw)))
+			}
 			delete(f.Observations, "legacy_bytes_"+field)
 		}
 		f.ScanTags.LegacyArtistParts = nil

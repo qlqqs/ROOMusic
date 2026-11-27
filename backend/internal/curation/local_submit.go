@@ -84,7 +84,7 @@ type localPlan struct {
 type localSubmission struct{ item PendingItem }
 
 func (s localSubmission) read(ctx context.Context, tx *sql.Tx) (localAlbum, error) {
-	scopes, err := localScopes(ctx, tx, []string{s.item.TargetID}, nil, nil)
+	scopes, err := localScopes(ctx, tx, []string{s.item.TargetID}, nil)
 	if err != nil {
 		return localAlbum{}, err
 	}
@@ -315,11 +315,8 @@ func (w *Writer) SubmitLocal(ctx context.Context, in LocalInput) error {
 		return operations.Invalid("invalid_input", "请选择提交或说明无法判断的原因")
 	}
 	plan := localPlan{Provider: NormalizeProvider(run.Model), Grouping: a.checkGrouping(in.Grouping)}
-	for _, r := range a.Releases {
-		plan.Targets = append(plan.Targets, r.checkedTargets(in)...)
-	}
-	if len(plan.Targets) == 0 && len(plan.Grouping) == 0 {
-		return operations.Invalid("invalid_input", "没有可由本地原文核实的结果")
+	if len(plan.Grouping) == 0 || len(in.Texts)+len(in.Encodings)+len(in.Splits) > 0 {
+		return operations.Invalid("invalid_input", "请提交可核对的归组与曲序")
 	}
 	raw, err := json.Marshal(plan)
 	if err != nil {
@@ -338,34 +335,9 @@ func (w *Writer) SubmitLocal(ctx context.Context, in LocalInput) error {
 	if err = json.Unmarshal(raw, &saved); err != nil {
 		return err
 	}
-	var batch string
-	for _, t := range saved.Targets {
-		if len(t.Fields) == 0 {
-			continue
-		}
-		if batch == "" {
-			batch, err = run.Batch(ctx)
-			if err != nil {
-				return err
-			}
-		}
-		r := Request{ReleaseID: t.Release, Fields: t.Fields, localSplits: t.Splits, local: &submission,
-			Source: Source{Kind: "model", Provider: saved.Provider, Basis: "模型从本地文件名、目录名或标签推断", WriterLevel: catalog.LevelModelLocal},
-			Key:    DerivedKey(item.ID, "local:"+t.Release+":"+t.Track), BatchID: batch, ConversationID: run.ConversationID}
-		_, err = w.applyFields(ctx, r, t.Track, t.Track != "")
-		var failure *operations.Failure
-		if err != nil && !(errors.As(err, &failure) && failure.Code == "nothing_to_apply") {
-			return err
-		}
+	batch, err := run.Batch(ctx)
+	if err != nil {
+		return err
 	}
-	if len(saved.Grouping) > 0 {
-		if batch == "" {
-			batch, err = run.Batch(ctx)
-			if err != nil {
-				return err
-			}
-		}
-		return w.writeLocalGrouping(ctx, submission, a, saved, batch, run.ConversationID)
-	}
-	return w.FinishModelItem(ctx, item, run.ConversationID, "local_cleanup")
+	return w.writeLocalGrouping(ctx, submission, a, saved, batch, run.ConversationID)
 }

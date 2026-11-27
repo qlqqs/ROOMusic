@@ -313,14 +313,21 @@ func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, defini
 			result.Skipped[name] = "lower_priority"
 			continue
 		}
+		replaceLocal := false
+		if exists && level >= catalog.LevelModelExternal && current.EffectiveLevel() == catalog.LevelModelLocal {
+			var fromTag bool
+			if err := tx.QueryRowContext(ctx, `SELECT coalesce(o.origin->>'mode'='model_correction' OR ($4 AND o.origin->>'mode'='local_cleanup'),false),EXISTS(
+                SELECT FROM curation_correction_values v WHERE v.operation_id=o.id AND coalesce(v.track_id,v.release_id)=$2 AND v.display_field=$3 AND v.sources @? '$[*].tag')
+                FROM operations o WHERE o.id=$1`, current.OperationID, id, name, level == catalog.LevelProgramExternal).Scan(&replaceLocal, &fromTag); err != nil {
+				return nil, Applied{}, err
+			}
+			if fromTag {
+				result.Skipped[name] = "occupied"
+				continue
+			}
+		}
 		if onlyEmpty {
 			_, manual := corrections[name]
-			replaceLocal := false
-			if exists && level == catalog.LevelProgramExternal && current.EffectiveLevel() == catalog.LevelModelLocal {
-				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM operations WHERE id=$1 AND origin->>'mode'='local_cleanup')`, current.OperationID).Scan(&replaceLocal); err != nil {
-					return nil, Applied{}, err
-				}
-			}
 			if manual || exists && !replaceLocal {
 				result.Skipped[name] = "occupied"
 				continue
