@@ -9,8 +9,12 @@ import (
 
 func correctionReply(input, encoding string) reply {
 	var items []struct {
-		ID       string `json:"item_id"`
-		Digest   string `json:"digest"`
+		ID          string `json:"item_id"`
+		Digest      string `json:"digest"`
+		Directories []struct {
+			ID   string `json:"directory_id"`
+			Path string
+		}
 		Releases []struct {
 			ID    string `json:"release_id"`
 			Files []struct {
@@ -27,6 +31,10 @@ func correctionReply(input, encoding string) reply {
 	rows := make([]object, 0, len(items))
 	for _, item := range items {
 		fields := []object{}
+		directoryIDs := make(map[string]string, len(item.Directories))
+		for _, directory := range item.Directories {
+			directoryIDs[directory.Path] = directory.ID
+		}
 		for _, release := range item.Releases {
 			if len(release.Files) == 0 {
 				continue
@@ -62,8 +70,13 @@ func correctionReply(input, encoding string) reply {
 					continue
 				}
 				quote := path.Base(dir)
-				field = correctionAlbumField(release.ID, strings.TrimSpace(quote),
-					object{"file_id": file.ID, "segment": strings.Count(dir, "/"), "quote": quote})
+				source := object{"segment": strings.Count(dir, "/"), "quote": quote}
+				if id := directoryIDs[dir]; id != "" {
+					source["directory_id"] = id
+				} else {
+					source["file_id"] = file.ID
+				}
+				field = correctionAlbumField(release.ID, strings.TrimSpace(quote), source)
 			}
 			fields = append(fields, field)
 		}

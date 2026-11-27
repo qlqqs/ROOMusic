@@ -36,6 +36,45 @@ INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value
 VALUES('release','e1130000-0000-4000-8000-000000000002','correction_medium','fixture','"WEB"','d1130000-0000-4000-8000-000000000002','f1130000-0000-4000-8000-000000000001');
 UPDATE curation_model_state SET correction_pause='correction_rejections',correction_since=now() WHERE id;`
 
+const correctionRetryRollbackFixture = `
+INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,attempts,last_error,next_attempt_at,run_id,claimed_at,result)
+SELECT directory,ARRAY['e1140000-0000-4000-8000-000000000001']::uuid[],directory,status,attempts,last_error,
+ '2026-01-04T00:00:00Z',run_id::uuid,claimed_at::timestamptz,'[{"accepted":false}]'
+FROM (VALUES
+ ('恢复范围','shelved',3,'invalid_row',NULL,NULL),
+ ('其他错误','shelved',3,'digest_mismatch',NULL,NULL),
+ ('无错误','shelved',3,NULL,NULL,NULL),
+ ('已在等待','waiting',1,'invalid_row',NULL,NULL),
+ ('已在处理','in_progress',2,'invalid_row','a1140000-0000-4000-8000-000000000002','2026-01-02T00:00:00Z'),
+ ('已经完成','done',2,'invalid_row',NULL,NULL)
+) AS fixture(directory,status,attempts,last_error,run_id,claimed_at);`
+
+func assertCorrectionRetryMigration(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var valid bool
+	err := db.QueryRowContext(t.Context(), `
+WITH expected(directory,status,attempts,last_error) AS (VALUES
+ ('恢复范围','waiting',0,NULL),
+ ('其他错误','shelved',3,'digest_mismatch'),
+ ('无错误','shelved',3,NULL),
+ ('已在等待','waiting',1,'invalid_row'),
+ ('已在处理','in_progress',2,'invalid_row'),
+ ('已经完成','done',2,'invalid_row')
+)
+SELECT count(*)=6 AND bool_and(coalesce(
+ actual.status=expected.status AND actual.attempts=expected.attempts
+ AND actual.last_error IS NOT DISTINCT FROM expected.last_error
+ AND actual.next_attempt_at IS NOT DISTINCT FROM (CASE WHEN expected.directory<>'恢复范围' THEN '2026-01-04T00:00:00Z'::timestamptz END)
+ AND actual.run_id IS NOT DISTINCT FROM (CASE WHEN expected.directory='已在处理' THEN 'a1140000-0000-4000-8000-000000000002'::uuid END)
+ AND actual.claimed_at IS NOT DISTINCT FROM (CASE WHEN expected.directory='已在处理' THEN '2026-01-02T00:00:00Z'::timestamptz END)
+ AND actual.source_digest=expected.directory AND actual.result='[{"accepted":false}]'::jsonb
+ AND actual.release_ids=ARRAY['e1140000-0000-4000-8000-000000000001']::uuid[],false))
+FROM curation_correction_scopes actual FULL JOIN expected ON actual.directory_key=expected.directory`).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatalf("0114 升级应只重排 invalid_row 搁置范围：valid=%t，错误 %v", valid, err)
+	}
+}
+
 func assertCorrectionMigrationConstraint(t *testing.T, db *sql.DB, statement, state string, args ...any) {
 	t.Helper()
 	tx, err := db.BeginTx(t.Context(), nil)
