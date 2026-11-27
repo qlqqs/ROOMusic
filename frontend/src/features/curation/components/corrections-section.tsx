@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CircleOff, RefreshCw, ScanSearch, Undo2 } from "lucide-react";
+import { CircleOff, RefreshCw, ScanSearch, Split, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { Button, ConfirmDialog, FailureNotice, Notice, Pagination, QueryContent, SettingsGroup, Skeleton, VisuallyHidden } from "../../../shared/ui";
@@ -11,10 +11,20 @@ import styles from "./corrections-section.module.css";
 
 type CorrectedRelease = CorrectionPageDTO["items"][number];
 
+/** 艺人字段前后文字相同，是把署名按原文的分隔符拆成了几位艺人。 */
+function splitOnly(entry: CorrectionEntryDTO): boolean {
+  return entry.before === entry.after && (entry.field === "album_artist" || entry.field === "artist");
+}
+
 /** 一个字段的说明（读屏名与悬停提示）：字段、修正前后、是否只供识别、是否仍生效，以及出处。 */
 function entryDescription(entry: CorrectionEntryDTO): string {
   const field = correctionFieldText(entry);
-  const change = entry.before === "" ? `${field}：${entry.after}` : `${field}：${entry.before} 改为 ${entry.after}`;
+  const change =
+    entry.before === ""
+      ? `${field}：${entry.after}`
+      : entry.before === entry.after
+        ? `${field}：${entry.after}（${splitOnly(entry) ? "按原文的分隔符拆成几位艺人，" : ""}显示不变）`
+        : `${field}：${entry.before} 改为 ${entry.after}`;
   const notes = [
     correctionForMatchingOnly(entry.field) ? "只供识别，不改显示" : "",
     entry.active ? "" : "已不再生效",
@@ -25,7 +35,7 @@ function entryDescription(entry: CorrectionEntryDTO): string {
 
 /**
  * 整理页的“模型修正的专辑”（ADR 0010 第 3 节）：模型修正过的发行，逐张列出每个字段修正前后的文字；
- * 只供识别的线索（类型、地区、介质、别名、归组）带放大镜，已不再生效的（被外部资料或人工修正接管、来源文字变了或已撤销）带划掉的圆，
+ * 只供识别的线索（类型、地区、介质、别名、归组）带放大镜，只把署名拆成几位、显示不变的带分叉，已不再生效的（被外部资料或人工修正接管、来源文字变了或已撤销）带划掉的圆，
  * 出处（文件、标签或路径段、引文）在悬停提示与读屏名里。每张可以撤销这张的修正，或重新修正它所在的目录。page 来自地址。
  */
 export function CorrectionsSection({ page, refresh }: { page: number; refresh: () => void }) {
@@ -135,7 +145,7 @@ export function CorrectionsSection({ page, refresh }: { page: number; refresh: (
   );
 }
 
-/** 一个字段：字段名、修正前（空时不写）→ 修正后；只供识别的带放大镜，已不再生效的带划掉的圆并淡显。 */
+/** 一个字段：字段名、修正前（空时或与修正后相同时不写）→ 修正后；拆分署名的带分叉，只供识别的带放大镜，已不再生效的带划掉的圆并淡显。 */
 function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
   const description = entryDescription(entry);
   const matchingOnly = correctionForMatchingOnly(entry.field);
@@ -143,13 +153,14 @@ function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
     <li className={entry.active ? styles.field : `${styles.field} ${styles.inactive}`} title={description}>
       <span aria-hidden="true">
         <span className={styles.label}>{correctionFieldText(entry)}</span>
-        {entry.before === "" ? null : (
+        {entry.before === "" || entry.before === entry.after ? null : (
           <>
             <span className={styles.before}>{entry.before}</span>
             <span className={styles.arrow}>→</span>
           </>
         )}
         <span className={styles.after}>{entry.after}</span>
+        {splitOnly(entry) ? <Split size={14} className={styles.mark} /> : null}
         {matchingOnly ? <ScanSearch size={14} className={styles.mark} /> : null}
         {entry.active ? null : <CircleOff size={14} className={styles.mark} />}
       </span>

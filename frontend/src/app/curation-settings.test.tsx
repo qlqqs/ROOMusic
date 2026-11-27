@@ -531,6 +531,16 @@ describe("模型修正（ADR 0010）", () => {
         sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 (Synth Singer)", tag: "ALBUMARTIST" }],
       },
       {
+        track_id: "00000000-0000-4000-a000-0000000000d1",
+        field: "artist",
+        before: "合成歌手 & 合成和声",
+        after: "合成歌手 & 合成和声",
+        directory_key: "dir-1",
+        operation_id: OPERATION,
+        active: true,
+        sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 & 合成和声", tag: "ARTIST" }],
+      },
+      {
         track_id: null,
         field: "medium",
         before: "",
@@ -583,6 +593,7 @@ describe("模型修正（ADR 0010）", () => {
     expect(link.getAttribute("href")).toBe(`/albums/${GROUP}?release=${RELEASE}`);
     expect(within(list).getByText("专辑艺人：合成歌手 (Synth Singer) 改为 合成歌手；出处 合成歌手/合成修正专辑/01.flac · 标签 ALBUMARTIST：「合成歌手 (Synth Singer)」")).toBeTruthy();
     expect(within(list).getByText(/^专辑艺人的别名：Synth Singer；只供识别，不改显示；出处/)).toBeTruthy();
+    expect(within(list).getByText("曲目艺人：合成歌手 & 合成和声（按原文的分隔符拆成几位艺人，显示不变）；出处 合成歌手/合成修正专辑/01.flac · 标签 ARTIST：「合成歌手 & 合成和声」")).toBeTruthy();
     expect(within(list).getByText("介质：WEB；只供识别，不改显示；已不再生效；出处 合成歌手/合成修正专辑 {WEB}/01.flac · 路径第 2 段：「WEB」")).toBeTruthy();
   });
 
