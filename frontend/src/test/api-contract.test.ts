@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeConflictPage, decodeCurationBatch, decodeCurationBatchPage, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeReleaseMatchResults, decodeScopeRevert, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeConflictPage, decodeCurationBatch, decodeCurationBatchPage, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -593,6 +593,9 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results-empty": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-recording-conflict": { status: 200, decode: decodeReleaseMatchResults, preservesWireShape: false },
+  "curation/recheck": { status: 200, decode: decodeRetryCount },
+  "curation/shelved": { status: 200, decode: decodeShelvedPage },
+  "curation/shelved-retry": { status: 200, decode: decodeRetryCount },
   "curation/batches": { status: 200, decode: decodeCurationBatchPage },
   "curation/batch": { status: 200, decode: decodeCurationBatch },
   "curation/scope-reverted": { status: 200, decode: decodeScopeRevert },
@@ -815,6 +818,7 @@ const errorContracts: Record<string, { status: number; code: string }> = {
   "playback-zones/responses/errors/volume-fixed": { status: 409, code: "volume_fixed" },
   "playback-zones/responses/errors/zone-offline": { status: 409, code: "zone_offline" },
   "errors/backup-deletions-invalid": { status: 400, code: "invalid_input" },
+  "errors/curation-recheck-key-conflict": { status: 409, code: "idempotency_conflict" },
   "curation/artist-web-search/error-model-not-configured": { status: 409, code: "model_not_configured" },
   "curation/artist-web-search/error-search-unconfigured": { status: 409, code: "search_unconfigured" },
   "curation/artist-web-search/error-source-disabled": { status: 409, code: "source_disabled" },

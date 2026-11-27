@@ -75,6 +75,11 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		return m, nil
 	}
 	if err := w.sources.Check(ctx, "musicbrainz"); err != nil {
+		if failureCode(err) == "source_disabled" {
+			if markErr := u.skipped(ctx, "musicbrainz", "release"); markErr != nil {
+				return MatchResult{}, markErr
+			}
+		}
 		return MatchResult{}, err
 	}
 	r, ok := w.sources.ReleaseFinder("musicbrainz")

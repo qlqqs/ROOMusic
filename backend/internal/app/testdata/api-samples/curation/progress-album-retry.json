@@ -81,14 +81,16 @@
       },
       {
         "completed_items_per_second": null,
-        "eta_seconds": 0,
+        "eta_seconds": null,
         "id": "fingerprint",
-        "pause_reason": null,
+        "inactive_reason": "fingerprint_unavailable",
+        "missing_key": "application",
+        "pause_reason": "source_disabled",
         "ready": 0,
         "remaining": 0,
         "retry_at": null,
-        "source": null,
-        "state": "idle",
+        "source": "acoustid",
+        "state": "disabled",
         "successful_requests_per_second": null
       }
     ],
@@ -97,11 +99,12 @@
       "matched": 0,
       "processed": 0,
       "query_error": 0,
+      "recheckable": 0,
       "total": 1,
       "try_later": 1,
       "unmatched": 0
     },
-    "rule_version": 106,
+    "rule_version": 107,
     "state": "idle"
   },
   "status": 200

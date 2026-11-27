@@ -97,11 +97,12 @@
       "matched": 0,
       "processed": 0,
       "query_error": 0,
+      "recheckable": 0,
       "total": 2,
       "try_later": 0,
       "unmatched": 0
     },
-    "rule_version": 106,
+    "rule_version": 107,
     "state": "unavailable"
   },
   "status": 200

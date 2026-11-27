@@ -643,12 +643,20 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		s.mu.Unlock()
 	}
 	// 收尾遇到暂时的数据库故障时，先完成本会话，再领取新项。
+	remaining := items
+	staleChecked := false
 	itemsFinished := false
 	for {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		var finishErr error
-		if !itemsFinished {
-			if err == nil && kind == ArtistWeb && (reason == "item_limit" || !sourceRetryAt(now).IsZero()) {
+		if !staleChecked {
+			remaining, finishErr = s.writer.RefreshStaleSubmissions(cleanup, conversation, items)
+			staleChecked = finishErr == nil
+		}
+		if staleChecked && !itemsFinished {
+			if len(remaining) == 0 {
+				finishErr = s.release(cleanup, conversation, false, nil)
+			} else if err == nil && kind == ArtistWeb && (reason == "item_limit" || !sourceRetryAt(now).IsZero()) {
 				// 最后一个回答可能已经提交候选，只处置仍属于本次领取的项。
 				current, readErr := s.writer.PendingItem(cleanup, p.ID)
 				finishErr = readErr
@@ -670,7 +678,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 						finishErr = s.release(cleanup, conversation, false, nil)
 					}
 				default:
-					finishErr = s.writer.FailModelItems(cleanup, w.config, conversation, items, *failure, now)
+					finishErr = s.writer.FailModelItems(cleanup, w.config, conversation, remaining, *failure, now)
 					if finishErr == nil {
 						finishErr = s.release(cleanup, conversation, false, nil)
 					}
@@ -678,7 +686,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 			} else if err == nil && (reason == "completed" || reason == "step_limit" || reason == "token_limit") {
 				finishErr = s.checkRunConditions(cleanup, actor, items)
 				if finishErr == nil {
-					finishErr = s.writer.FailModelItems(cleanup, w.config, conversation, items, curation.ModelFailure{Class: "empty_reply"}, now)
+					finishErr = s.writer.FailModelItems(cleanup, w.config, conversation, remaining, curation.ModelFailure{Class: "empty_reply"}, now)
 				} else if errors.Is(finishErr, ErrStopped) {
 					finishErr = nil
 				}

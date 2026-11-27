@@ -70,3 +70,33 @@ describe("接回时的对话内容（C10）", () => {
     expect(live.compactedAfter).toBe(detail.messages[2]?.id);
   });
 });
+
+describe("以工具结果收尾的会话", () => {
+  it.each(["curation", "chat"] as const)("按会话类型 %s 判断是否需要继续", (kind) => {
+    const finishedDetail: ConversationDetailDTO = {
+      ...detail,
+      kind,
+      status: "idle",
+      messages: [
+        message(1, "user", "处理合成任务", "2026-11-16T00:00:01Z"),
+        { ...message(2, "tool", "", finished), content: [{ type: "tool_result", tool_result: { call_id: "synthetic-call", content: "{}", is_error: false } }] },
+      ],
+    };
+    const empty: RunSnapshot = { runs: new Map(), ends: new Map(), detached: new Map() };
+    const view = threadOf(finishedDetail, empty, id);
+    expect(view.canContinue).toBe(kind === "chat");
+    expect(view.end).toEqual(kind === "chat" ? { kind: "incomplete" } : null);
+  });
+});
+
+it("整理会话中的用户追问中断后仍可继续", () => {
+  const followUp: ConversationDetailDTO = {
+    ...detail,
+    kind: "curation",
+    status: "idle",
+    messages: [...detail.messages, message(5, "user", "请查一下刚才那张专辑", finished)],
+  };
+  const empty: RunSnapshot = { runs: new Map(), ends: new Map(), detached: new Map() };
+  const view = threadOf(followUp, empty, id);
+  expect({ canContinue: view.canContinue, end: view.end }).toEqual({ canContinue: true, end: { kind: "incomplete" } });
+});

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { decodeConflictPage, decodeCurationSources } from "../features/curation/api/decoders";
 import type { OperationChangesDTO } from "../features/governance/api/decoders";
+import { formatDateTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
 import { albumGroup, failure } from "../test/catalog-data";
 import { enableCuration, refreshSources, respondToMatchSelection, seedBatch, seedSuppression, type CurationData } from "../test/curation-data";
@@ -78,6 +79,22 @@ describe("有冲突的专辑", () => {
     setup();
     renderApp({ path: "/settings/curation" });
     expect(await within(await group("有冲突的专辑")).findByText("没有分不出版本的专辑。")).toBeTruthy();
+  });
+
+  it("管理员可从冲突列表单张重新查询", async () => {
+    const { api, curation } = setup();
+    const [item] = decodeConflictPage(sampleBody("curation/conflicts")).items;
+    if (item === undefined) throw new Error("缺少冲突候选样本");
+    curation.conflicts = [item];
+    const path = `/api/v1/admin/curation/releases/${item.release_id}/recheck`;
+    api.on("POST", path, () => new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/curation" });
+
+    const section = within(await group("有冲突的专辑"));
+    await user.click(await section.findByRole("button", { name: "重新查询" }));
+    expect(await section.findByRole("button", { name: "已排上重查" })).toHaveProperty("disabled", true);
+    expect(api.requestsTo("POST", path)).toHaveLength(1);
   });
 
   it("列出单曲录音候选并提交所选录音", async () => {
@@ -246,6 +263,75 @@ describe("进度", () => {
   });
 });
 
+describe("批量重查与搁置", () => {
+  it("批量重查按可重查发行数确认，确认后提交一次", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.releases = { total: 10, processed: 10, matched: 7, unmatched: 1, conflict: 1, try_later: 0, query_error: 0, recheckable: 3 };
+    const path = "/api/v1/admin/curation/recheck";
+    api.on("POST", path, () => jsonResponse(200, { count: 3 }));
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/curation" });
+
+    const progress = within(await group("进度"));
+    const open = await progress.findByRole("button", { name: "全部重新查询" });
+    await user.click(open);
+    const dialog = within(await screen.findByRole("dialog", { name: "全部重新查询？" }));
+    expect(dialog.getByText("将重新查询 3 张专辑，已匹配的不动。")).toBeTruthy();
+    expect(api.requestsTo("POST", path)).toHaveLength(0);
+    await user.click(dialog.getByRole("button", { name: "取消" }));
+
+    await user.click(open);
+    const confirmed = within(await screen.findByRole("dialog", { name: "全部重新查询？" }));
+    await user.click(confirmed.getByRole("button", { name: "重新查询" }));
+    expect(await progress.findByText("已排队 3 张")).toBeTruthy();
+    const requests = api.requestsTo("POST", path);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+  });
+
+  it("搁置项展开后显示中文原因和时间，支持单项与全部重试", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.model.items = { ...curation.model.items, shelved: 2 };
+    const shelved_at = "2026-01-05T08:30:00Z";
+    let items = [
+      { id: "00000000-0000-4000-8000-0000000000a1", release_id: releaseOf(albumA()), title: "合成专辑甲", artist: "合成乐团", reason: "no_result", detail: "", shelved_at },
+      { id: "00000000-0000-4000-8000-0000000000a2", release_id: releaseOf(albumB()), title: "合成专辑乙", artist: "合成乐团", reason: "content_too_long", detail: "", shelved_at },
+    ];
+    const single = `/api/v1/admin/curation/shelved/${items[0]?.id}/retry`;
+    const all = "/api/v1/admin/curation/shelved/retry";
+    api.on("GET", "/api/v1/admin/curation/shelved?page=1&page_size=20", () => jsonResponse(200, { items, pagination: { page: 1, page_size: 20, total: items.length } }));
+    api.on("POST", single, () => {
+      items = items.slice(1);
+      return jsonResponse(200, { count: 1 });
+    });
+    api.on("POST", all, () => {
+      items = [];
+      return jsonResponse(200, { count: 1 });
+    });
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/curation" });
+
+    const model = within(await group("模型判断"));
+    await user.click(await model.findByText("搁置项"));
+    const title = await model.findByText("合成专辑甲");
+    const row = title.closest("li");
+    if (row === null) throw new Error("缺少搁置项");
+    expect(row.textContent).toContain("合成乐团 · 模型没有提交结果");
+    expect(within(row).getByText(formatDateTime(shelved_at)).getAttribute("datetime")).toBe(shelved_at);
+
+    await user.click(model.getByRole("button", { name: "重试：合成专辑甲" }));
+    await waitFor(() => expect(model.queryByText("合成专辑甲")).toBeNull());
+    expect(model.getByText("合成专辑乙")).toBeTruthy();
+    expect(api.requestsTo("POST", single)).toHaveLength(1);
+    expect(api.requestsTo("POST", all)).toHaveLength(0);
+    await user.click(model.getByRole("button", { name: "重试全部搁置项" }));
+    await waitFor(() => expect(model.queryByText("合成专辑乙")).toBeNull());
+    expect(api.requestsTo("POST", all)).toHaveLength(1);
+  });
+});
+
 describe("进度：队列、分类与佐证来源（整理链 G）", () => {
   const queue = (id: "release" | "artwork" | "lyrics" | "artist_media" | "fingerprint") => ({
     id,
@@ -278,6 +364,24 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     expect(within(progress).getByLabelText("歌词队列：剩 900 · 每分钟 15 项 · 约 1 小时")).toBeTruthy();
     expect(within(progress).getByLabelText("艺人资料队列：已完成")).toBeTruthy();
     expect(within(progress).getByLabelText("声纹队列：等文件拷完 · 剩 4")).toBeTruthy();
+  });
+
+  it("停用来源显示原因，已启用的空队列显示完成", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.queues = [
+      queue("release"),
+      queue("artwork"),
+      { ...queue("lyrics"), state: "disabled", inactive_reason: "source_disabled", pause_reason: "source_disabled", source: "lrclib", eta_seconds: null },
+      queue("artist_media"),
+      { ...queue("fingerprint"), state: "disabled", inactive_reason: "key_missing", missing_key: "application", pause_reason: "source_disabled", source: "acoustid", eta_seconds: null },
+    ];
+    renderApp({ path: "/settings/curation" });
+    const progress = within(await group("进度"));
+    expect(await progress.findByLabelText("声纹队列：未启用，缺应用密钥")).toBeTruthy();
+    expect(progress.getByLabelText("歌词队列：未启用，来源开关已关闭")).toBeTruthy();
+    expect(progress.queryByLabelText("声纹队列：已完成")).toBeNull();
+    expect(progress.getByLabelText("封面队列：已完成")).toBeTruthy();
   });
 
   it("结果写出已匹配、未匹配与有冲突；本地分类写四类计数", async () => {

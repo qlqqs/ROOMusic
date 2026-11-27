@@ -33,19 +33,22 @@ export type MusicBrainzName = {
 
 /**
  * 专辑详情的管理员区块“外部识别”：每个来源一行——结论与平台名（未匹配 · MusicBrainz），查询时间、冲突在哪和“候选已撤销”在悬停提示与读屏名里。
- * 普通未匹配（不是候选已撤销）的行尾有重查按钮，只走程序；有冲突的列出几张都对得上的候选，点一下就能定（ADR 0009 第 6.3 节）。
+ * 可重查的发行在行尾提供按钮，只走程序；有冲突的列出几张都对得上的候选，点一下就能定（ADR 0009 第 6.3 节）。
  * 认到之后和本地写法不同的 MusicBrainz 写法列在下面，能采用时一键采用（自动层，可撤销）。折叠时标题旁也写出结论。还没有任何来源的记录时不显示。
  */
 export function ReleaseMatchResults({ releaseId, names, refresh }: { releaseId: string; names: readonly MusicBrainzName[]; refresh: () => void }) {
   const results = useReleaseMatchResults(releaseId);
-  const items = results.data;
-  if (items === undefined || items.length === 0) return null;
+  if (results.data === undefined) return null;
+  const { results: items, recheckable } = results.data;
+  if (items.length === 0 && !recheckable) return null;
+  const retryRow = items.find(item => item.status === "conflict" || item.status === "unmatched");
   const summary = items.map((item) => `${matchStatusText[item.status]} · ${sourceName(item.source)}`).join("；");
   return (
-    <Disclosure title="外部识别" detail={`（${summary}）`}>
+    <Disclosure title="外部识别" detail={summary ? `（${summary}）` : ""}>
+      {recheckable && retryRow === undefined ? <RecheckButton releaseId={releaseId} /> : null}
       <ul className={styles.list}>
         {items.map((item) => (
-          <MatchResultRow key={item.source} releaseId={releaseId} result={item} refresh={refresh} />
+          <MatchResultRow key={item.source} releaseId={releaseId} result={item} refresh={refresh} eligible={recheckable !== false && item === retryRow} />
         ))}
       </ul>
       {names.length === 0 ? null : <MusicBrainzNames releaseId={releaseId} names={names} refresh={refresh} />}
@@ -89,10 +92,9 @@ function MusicBrainzNames({ releaseId, names, refresh }: { releaseId: string; na
   );
 }
 
-function MatchResultRow({ releaseId, result, refresh }: { releaseId: string; result: ReleaseMatchResultDTO; refresh: () => void }) {
+function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: boolean; releaseId: string; result: ReleaseMatchResultDTO; refresh: () => void }) {
   const details = resultDetails(result);
   const tip = useTooltip(details === "" ? undefined : details);
-  const recheckable = result.status === "unmatched" && result.reason !== "candidates_revoked";
   return (
     <li className={styles.row}>
       <span className={styles.result} {...tip.triggerProps}>
@@ -103,7 +105,7 @@ function MatchResultRow({ releaseId, result, refresh }: { releaseId: string; res
         {details === "" ? null : <VisuallyHidden>，{details}</VisuallyHidden>}
       </span>
       {tip.tooltip}
-      {recheckable ? <RecheckButton releaseId={releaseId} /> : null}
+      {eligible ? <RecheckButton releaseId={releaseId} /> : null}
       {result.status === "conflict" ? (
         <div className={styles.candidates}>
           <MatchCandidates releaseId={releaseId} source={result.source} snapshotId={result.snapshot_id} candidates={result.candidates} refresh={refresh} />
@@ -114,7 +116,7 @@ function MatchResultRow({ releaseId, result, refresh }: { releaseId: string; res
 }
 
 /** 重查一次（只走程序）；受理后按钮停用并说明已排上，结果由后台写回。 */
-function RecheckButton({ releaseId }: { releaseId: string }) {
+export function RecheckButton({ releaseId }: { releaseId: string }) {
   const recheck = useRecheckRelease(releaseId);
   return (
     <>

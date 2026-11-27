@@ -184,10 +184,11 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 			f.clock.advance(t, 6*time.Hour)
 			got := assertUnmatched(t)
 			if got.IdentityDigest != previous.IdentityDigest || got.GapDigest == previous.GapDigest ||
-				got.InputDigest == previous.InputDigest || got.Generation != previous.Generation ||
-				got.Attempts != previous.Attempts || f.source.calls["SearchReleases"] != searches {
-				t.Errorf("缺口变化应只更新缺口和完整摘要，之前 %+v，之后 %+v，调用 %v", previous, got, f.source.calls)
+				got.InputDigest == previous.InputDigest || got.Generation != previous.Generation+1 ||
+				got.Attempts != previous.Attempts+1 || f.source.calls["SearchReleases"] != searches+searchesPerIdentification {
+				t.Errorf("缺口和完整摘要变化应重新查询，之前 %+v，之后 %+v，调用 %v", previous, got, f.source.calls)
 			}
+			searches += searchesPerIdentification
 			previous = got
 		})
 	}
@@ -205,9 +206,10 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 			f.clock.advance(t, 6*time.Hour)
 			got := assertUnmatched(t)
 			if got.IdentityDigest == previous.IdentityDigest || got.FileDigest != previous.FileDigest ||
-				got.Generation != previous.Generation || got.Attempts != previous.Attempts || f.source.calls["SearchReleases"] != searches {
-				t.Errorf("重读解析信息只刷新识别摘要，之前 %+v，之后 %+v，调用 %v", previous, got, f.source.calls)
+				got.Generation != previous.Generation+1 || got.Attempts != previous.Attempts+1 || f.source.calls["SearchReleases"] != searches+searchesPerIdentification {
+				t.Errorf("识别摘要变化应重新查询，之前 %+v，之后 %+v，调用 %v", previous, got, f.source.calls)
 			}
+			searches += searchesPerIdentification
 			previous = got
 		})
 	}

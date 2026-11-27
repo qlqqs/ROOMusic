@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -81,6 +82,13 @@ func (w *Writer) SubmitJudge(ctx context.Context, p PendingItem, answer JudgeAns
 	defer tx.Rollback()
 	if err = CheckMatchItem(ctx, tx, p, p.ConversationID, false); err != nil {
 		return err
+	}
+	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{p.TargetID}, w.ArtworkExists)
+	if err != nil {
+		return err
+	}
+	if e, ok := entries[p.TargetID]; !ok || ReleaseDigest(e) != p.InputDigest || ReleaseIdentityDigest(e) != p.IdentityDigest {
+		return operations.Conflict("item_stale", "本地证据已变化")
 	}
 	raw, err := json.Marshal(answer)
 	if err != nil {

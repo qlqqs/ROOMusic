@@ -7,6 +7,7 @@ import { QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shar
 import type { CurationProgressDTO, CurationQueueDTO, CurationSettingsDTO } from "../api/decoders";
 import { programStateText, queueNames, queueText } from "../curation-text";
 import { useCurationClassifications, useCurationProgress } from "../hooks/use-curation";
+import { RecheckAllButton } from "./retry-items";
 import { EvidenceProviderRow } from "./evidence-provider-row";
 import styles from "./curation-sections.module.css";
 
@@ -84,6 +85,7 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
           {releases.try_later > 0 ? ` · 等待重试 ${formatCount(releases.try_later)}` : ""}
           {releases.query_error > 0 ? ` · 查询出错 ${formatCount(releases.query_error)}` : ""}
         </span>
+        <RecheckAllButton count={releases.recheckable ?? releases.unmatched + releases.conflict} />
       </SettingRow>
       {progress.state === "unavailable"
         ? null

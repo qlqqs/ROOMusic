@@ -209,24 +209,22 @@ func TestPostgreSQLCurationModelPlanAfterClaimRefresh(t *testing.T) {
 	requirePendingRefreshOK(t, err)
 	if state := after[release]; state.Status != "unmatched" || state.InputDigest == claimed.InputDigest ||
 		state.GapDigest == before[release].GapDigest || state.IdentityDigest != before[release].IdentityDigest ||
-		state.Generation != before[release].Generation || state.Attempts != before[release].Attempts || finder.searches != 1 {
-		t.Errorf("写入歌词应只刷新本地证据，刷新前 %+v，刷新后 %+v，搜索 %d 次", before[release], state, finder.searches)
+		state.Generation != before[release].Generation+1 || state.Attempts != before[release].Attempts+1 || finder.searches != 2 {
+		t.Errorf("完整证据变化应重新匹配，刷新前 %+v，刷新后 %+v，搜索 %d 次", before[release], state, finder.searches)
 	}
-
 	items, err := f.writer.ClaimedItems(ctx, claimed.ConversationID)
 	requirePendingRefreshOK(t, err)
-	if len(items) != 1 || items[0].ID != claimed.ID {
-		t.Fatalf("原会话应仍领取待定项 %s，得到 %+v", claimed.ID, items)
+	if len(items) != 0 {
+		t.Fatalf("旧会话仍持有已重判项：%+v", items)
 	}
-	if items[0].InputDigest != after[release].InputDigest || items[0].IdentityDigest != claimed.IdentityDigest {
-		t.Errorf("原待定项应更新完整摘要并保留识别摘要，得到 %+v", items[0])
+	fresh := f.claim(t, release, "release_match")
+	if fresh.ID == claimed.ID || fresh.InputDigest != after[release].InputDigest || fresh.IdentityDigest != claimed.IdentityDigest {
+		t.Fatalf("新领取项应与当前发行依据一致：%+v", fresh)
 	}
-	plan, err := NewModelMatcher(f.db, f.writer, gate).Plan(ctx, items[0], remote.ID)
-	if err != nil {
-		t.Fatalf("原领取会话的匹配预览失败（%s） %v", failureCode(err), err)
-	}
+	plan, err := NewModelMatcher(f.db, f.writer, gate).Plan(ctx, fresh, remote.ID)
+	requirePendingRefreshOK(t, err)
 	if plan.Target != remote.Title || len(plan.Changes) == 0 {
-		t.Fatalf("未生成发行 %q 的匹配预览，得到 %+v", remote.Title, plan)
+		t.Fatalf("新会话未生成发行 %q 的匹配预览，得到 %+v", remote.Title, plan)
 	}
 }
 
@@ -350,4 +348,79 @@ func TestPostgreSQLCurationExternalRuleUpgradePending(t *testing.T) {
 			t.Fatalf("离线写入版本 %s，期望 %s", linked, f.remote.ID)
 		}
 	})
+}
+
+func TestPostgreSQLCurationNoResultRuleUpgradeRound2(t *testing.T) {
+	f := newPendingRefreshFixture(t)
+	ctx := t.Context()
+	old, current := MatchRuleVersion-1, MatchRuleVersion
+	for _, tc := range []struct {
+		name, code, route, want string
+		version                 int16
+	}{
+		{"旧版空答识别", "no_result", "select", "waiting_model", old},
+		{"旧版空答资料查询", "no_result", "lookup", "waiting_route", old},
+		{"相同版本", "no_result", "select", "shelved", current},
+		{"用量上限", "item_limit", "select", "shelved", old},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			release, _ := f.release(t, tc.name, "合成乐队")
+			f.exec(t, `INSERT INTO curation_work_states(subject,target_id,rule_version,match_rule_version,input_digest,status,needs_work)
+				VALUES('release',$1,$2,$2,'合成摘要','conflict',false)`, release, tc.version)
+			requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, curation.PendingItem{
+				TargetID: release, Kind: "release_match", RuleVersion: tc.version, MatchRuleVersion: tc.version,
+				InputDigest: "合成摘要", IdentityDigest: "合成身份", Evidence: json.RawMessage(`{}`), Route: tc.route,
+			}))
+			f.exec(t, `UPDATE curation_pending_items SET status='shelved',empty_count=3,attempts=2,review_retries=1,
+				model_stop_code=$2,shelved_reason='合成原因',next_attempt_at=now()+interval '1 hour' WHERE target_id=$1`, release, tc.code)
+			var id string
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT id FROM curation_pending_items WHERE target_id=$1`, release).Scan(&id))
+			before, err := f.writer.PendingItem(ctx, id)
+			requirePendingRefreshOK(t, err)
+			f.exec(t, `UPDATE curation_model_state SET pause_kind='empty_replies',reason_code='empty_reply',
+				streak_key='empty_reply',streak_items=ARRAY[$1::uuid] WHERE id`, id)
+			reopen := func() curation.PendingItem {
+				t.Helper()
+				tx, err := f.db.BeginTx(ctx, nil)
+				requirePendingRefreshOK(t, err)
+				defer tx.Rollback()
+				requirePendingRefreshOK(t, curation.ReopenNoResultItems(ctx, tx, []string{release}, current))
+				requirePendingRefreshOK(t, tx.Commit())
+				got, err := f.writer.PendingItem(ctx, id)
+				requirePendingRefreshOK(t, err)
+				return got
+			}
+			got := reopen()
+			state, err := f.writer.ModelState(ctx)
+			requirePendingRefreshOK(t, err)
+			if tc.want == "shelved" {
+				if state.Pause == nil || *state.Pause != "empty_replies" {
+					t.Errorf("未重开搁置项时应保留空答暂停，实际 %+v", state)
+				}
+				if !reflect.DeepEqual(got, before) {
+					t.Fatalf("搁置项应保持原样，之前 %+v，之后 %+v", before, got)
+				}
+				return
+			}
+			var streak int
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT cardinality(streak_items) FROM curation_model_state WHERE id`).Scan(&streak))
+			if state.Pause != nil || streak != 0 {
+				t.Errorf("重开引起暂停的项后应清除空答暂停与计数，实际 %+v，连续项数 %d", state, streak)
+			}
+			if got.Status != tc.want || got.Route != tc.route || got.MatchRuleVersion != current || got.RuleVersion != current ||
+				got.InputDigest != before.InputDigest || got.EmptyCount != 0 || got.Attempts != 0 ||
+				got.ReviewRetries != 0 || got.NextAttemptAt != nil || got.ShelvedReason != nil {
+				t.Fatalf("新版本应重开空答项并清除计数和退避，实际 %+v", got)
+			}
+			states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{release})
+			requirePendingRefreshOK(t, err)
+			if state := states[release]; state.RequeryMatchVersion != current {
+				t.Errorf("重开的识别项应触发程序重查，实际 %+v", state)
+			}
+			f.exec(t, `UPDATE curation_pending_items SET status='shelved',empty_count=3,model_stop_code='no_result' WHERE id=$1`, id)
+			if again := reopen(); again.Status != "shelved" || again.EmptyCount != 3 {
+				t.Errorf("同版本再次搁置后应保持搁置，实际 %+v", again)
+			}
+		})
+	}
 }

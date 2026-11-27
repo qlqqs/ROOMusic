@@ -72,6 +72,10 @@ func (s *Sources) SetKey(ctx context.Context, id, name, actorID, key string) (So
 	if err := lockPluginSettings(ctx, tx, r, false); err != nil {
 		return SourceSettings{}, err
 	}
+	previous, err := s.sourceBeforeChange(ctx, tx, r)
+	if err != nil {
+		return SourceSettings{}, err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO curation_source_keys(source,name,updated_by,ciphertext,last_four)
  VALUES($1,$2,$3,$4,$5)
  ON CONFLICT(source,name) DO UPDATE SET updated_by=excluded.updated_by,updated_at=now(),ciphertext=excluded.ciphertext,
@@ -79,7 +83,7 @@ func (s *Sources) SetKey(ctx context.Context, id, name, actorID, key string) (So
 	if err != nil {
 		return SourceSettings{}, err
 	}
-	return s.committedSourceState(ctx, tx, r)
+	return s.committedSourceState(ctx, tx, r, previous)
 }
 
 func (s *Sources) ClearKey(ctx context.Context, id, name, actorID string) (SourceSettings, error) {
@@ -95,6 +99,10 @@ func (s *Sources) ClearKey(ctx context.Context, id, name, actorID string) (Sourc
 	if err := lockPluginSettings(ctx, tx, r, false); err != nil {
 		return SourceSettings{}, err
 	}
+	previous, err := s.sourceBeforeChange(ctx, tx, r)
+	if err != nil {
+		return SourceSettings{}, err
+	}
 	// 删除的行无法保存变更时间，通过源设置通知调度器。
 	_, err = tx.ExecContext(ctx, `WITH removed AS (
  DELETE FROM curation_source_keys WHERE source=$1 AND name=$2 RETURNING source)
@@ -103,7 +111,7 @@ func (s *Sources) ClearKey(ctx context.Context, id, name, actorID string) (Sourc
 	if err != nil {
 		return SourceSettings{}, err
 	}
-	return s.committedSourceState(ctx, tx, r)
+	return s.committedSourceState(ctx, tx, r, previous)
 }
 
 func loadKeySettings(ctx context.Context, tx *sql.Tx, d sources.Declaration) ([]SourceKeySettings, error) {

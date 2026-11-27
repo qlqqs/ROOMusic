@@ -157,7 +157,8 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
   }
   const stored = id === null ? undefined : snapshot.ends.get(id);
   const unfinishedPlans = run === null ? unfinishedPlanIdsOf(detail) : new Set<string>();
-  const canContinue = run === null && detail?.status === "idle" && (isIncomplete(messages) || unfinishedPlans.size > 0);
+  const endsWithCurationResult = detail?.kind === "curation" && messages.at(-1)?.role === "tool";
+  const canContinue = run === null && detail?.status === "idle" && (unfinishedPlans.size > 0 || (!endsWithCurationResult && isIncomplete(messages)));
   let end: ThreadView["end"] = null;
   if (run === null || run.phase === "settling") {
     if (stored !== undefined) end = stored;
