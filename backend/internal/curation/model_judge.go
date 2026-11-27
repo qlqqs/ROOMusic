@@ -1,6 +1,7 @@
 package curation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 
@@ -22,13 +23,33 @@ type JudgeGroup struct {
 		Kind  string `json:"kind"`
 		Value string `json:"value"`
 	} `json:"identifier,omitempty"`
-	Version struct {
-		Year    string `json:"year,omitempty"`
-		Country string `json:"country,omitempty"`
-		Edition string `json:"edition,omitempty"`
-		Medium  string `json:"medium,omitempty"`
-	} `json:"version,omitempty"`
-	AlbumType string `json:"album_type,omitempty"`
+	Version   JudgeVersion `json:"version,omitempty"`
+	AlbumType string       `json:"album_type,omitempty"`
+}
+
+type JudgeVersion struct {
+	Year    string `json:"year,omitempty"`
+	Country string `json:"country,omitempty"`
+	Edition string `json:"edition,omitempty"`
+	Medium  string `json:"medium,omitempty"`
+}
+
+func (v *JudgeVersion) UnmarshalJSON(raw []byte) error {
+	type fields JudgeVersion
+	in := struct {
+		*fields
+		Year json.RawMessage `json:"year"`
+	}{fields: (*fields)(v)}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&in); err != nil || len(in.Year) == 0 {
+		return err
+	}
+	if len(in.Year) == 4 && len(bytes.Trim(in.Year, "0123456789")) == 0 {
+		v.Year = string(in.Year)
+		return nil
+	}
+	return json.Unmarshal(in.Year, &v.Year)
 }
 
 type JudgeAnswer struct {

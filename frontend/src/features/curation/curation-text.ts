@@ -267,7 +267,7 @@ export function modelUnavailableText(reason: ModelUnavailableReason, mine: boole
     case "provider_quota":
       return "服务商的额度或余额不足，会定时自动再试。";
     case "empty_replies":
-      return "模型连续没有给出回答，测试连接成功后继续。";
+      return "模型没有按要求的格式提交结果，测试连接成功后继续。";
   }
 }
 
@@ -286,7 +286,7 @@ export function modelPauseText(kind: ModelPauseKind, detail: string | null, retr
     case "temporary":
       return `服务商暂时出错${because}${at === null ? "" : `，${at} 再试`}`;
     case "empty_replies":
-      return `模型连续没有给出回答${because}，测试连接成功后继续`;
+      return `${detail || "模型没有按要求的格式提交结果"}，测试连接成功后继续`;
     case "daily_limit":
       return `到了每日上限${at === null ? "" : `，${at} 继续`}`;
   }

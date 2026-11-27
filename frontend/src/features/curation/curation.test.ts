@@ -70,7 +70,7 @@ describe("文案", () => {
   it.each([
     ["configuration", "模型接口拒绝了请求，改好配置或测试连接成功后继续。", true],
     ["provider_quota", "服务商的额度或余额不足，会定时自动再试。", false],
-    ["empty_replies", "模型连续没有给出回答，测试连接成功后继续。", true],
+    ["empty_replies", "模型没有按要求的格式提交结果，测试连接成功后继续。", true],
     ["tool_unsupported_override", "你在 Agent 设置里把这个模型标成了不支持工具调用，换一个模型或改掉这项设置。", true],
   ] as const)("模型不可用原因 %s 对应文案与 Agent 设置入口", (reason, message, needsSettings) => {
     expect(modelUnavailableText(reason, true)).toBe(message);

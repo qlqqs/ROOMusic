@@ -277,7 +277,7 @@ func (w *Writer) FailModelItems(ctx context.Context, config, conversation string
 	if len(ids) >= 10 {
 		kind, reason := "configuration", "模型连续拒绝了十项相同类型的请求："+f.Message
 		if key == "empty" {
-			kind, reason = "empty_replies", "这个模型可能不支持工具调用，建议换一个"
+			kind, reason = "empty_replies", "模型没有按要求的格式提交结果"
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE curation_model_state SET pause_kind=$1,reason_code=$1,reason_detail=$2,retry_at=NULL WHERE config_key=$3 AND (pause_kind IS NULL OR pause_kind='temporary')`, kind, reason, config)
 		if err != nil {
