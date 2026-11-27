@@ -325,16 +325,18 @@ func TestPostgreSQL整理零候选按来源和模型分流(t *testing.T) {
 		if len(paths) != 3 || paths[0] != "/musicbrainz/ws/2/release" || paths[1] != paths[0] || paths[2] != "/musicbrainz/ws/2/artist" {
 			t.Errorf("无结果时应先放宽并查艺人，请求 %v", paths)
 		}
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND status='waiting_model' AND route='select'`, id)
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind IN ('release_match','recording_match')`, id)
 	})
 
-	t.Run("艺人不在库时先登记识别判断", func(t *testing.T) {
+	t.Run("艺人不在库且联网开启仍由程序结案", func(t *testing.T) {
 		response := app.request(t, http.MethodPut, curationBase+"/sources/web_search", map[string]bool{"enabled": true}, &admin, nil)
 		if response.Code != http.StatusOK {
 			t.Fatal(response.Code, response.Body.String())
 		}
 		id, _ := add(t, cMatchAlbum("未登记专辑四", "外部库没有的艺人二", 3, uuid.New()))
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND status='waiting_model' AND route='select' AND candidates='[]'`, id)
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results
+			WHERE release_id=$1 AND status='unmatched' AND candidates='[]'`, id)
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind IN ('release_match','recording_match')`, id)
 	})
 }
 
@@ -380,7 +382,7 @@ func TestPostgreSQL整理未收录九十天与管理员重查(t *testing.T) {
 	if searches != 2 || second.Status != "unmatched" || second.NextAttemptAt == nil || second.NextAttemptAt.Sub(begin) != 180*24*time.Hour || second.Generation != first.Generation+1 {
 		t.Fatalf("到期重查后应再次预约，搜索 %d，之前 %+v，之后 %+v", searches, first, second)
 	}
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='release_match'`, id)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='release_match'`, id)
 	clock.advance(t, 90*24*time.Hour)
 	third := b3WorkState(t, app, "release", id)
 	if third.Status != "unmatched" || third.Generation != second.Generation+1 || third.NextAttemptAt == nil || third.NextAttemptAt.Sub(begin) != 270*24*time.Hour {

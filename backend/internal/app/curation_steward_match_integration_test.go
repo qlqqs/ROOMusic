@@ -224,8 +224,9 @@ func TestPostgreSQLStewardMatchExternalAlbum(t *testing.T) {
 
 func TestPostgreSQLStewardMatchExternalRejections(t *testing.T) {
 	album, loose := stewardMatchAlbum("合成核对专辑", 2), stewardMatchLoose()
-	// 三曲候选不满足两曲本地专辑的组级覆盖下限。
+	// 三曲候选缺少一首本地曲目，不能靠部分覆盖认到组。
 	countMismatch := cMatchAlbum(album.Local.Album, album.Local.Artist, 3, album.External.Artists[0].ID).External.Releases[0]
+	countMismatch.Tracks[1].Title = "合成外部独有曲目"
 	durationMismatch := cMatchAlbum(album.Local.Album, album.Local.Artist, 2, album.External.Artists[0].ID).External.Releases[0]
 	durationMismatch.Tracks[0].Length += 40000
 	album.External.Releases = append(album.External.Releases, countMismatch, durationMismatch)

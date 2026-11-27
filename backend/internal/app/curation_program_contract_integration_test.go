@@ -136,7 +136,8 @@ func TestPostgreSQLProgramModelMatchSameKeyKeepsNewerConclusion(t *testing.T) {
 	key := uuid.New()
 	first, err := matcher.SelectMatch(ctx, f.a, f.admin.id, key, choice)
 	requireCurationOK(t, err)
-	if first.Status != "matched" || first.Selection == nil || len(first.Selection.OperationIDs) == 0 || first.CheckedAt == nil || !first.CheckedAt.Equal(checked) {
+	if first.Status != "matched" || first.SnapshotID != choice.SnapshotID || first.Selection == nil ||
+		len(first.Selection.OperationIDs) == 0 || first.CheckedAt == nil || !first.CheckedAt.After(checked) {
 		t.Fatalf("选择后缺少对应操作或来源结论 %+v", first)
 	}
 	replay, err := matcher.SelectMatch(ctx, f.a, f.admin.id, key, choice)
@@ -144,8 +145,9 @@ func TestPostgreSQLProgramModelMatchSameKeyKeepsNewerConclusion(t *testing.T) {
 	if !reflect.DeepEqual(first, replay) {
 		t.Fatalf("同键回放结果变化 %+v / %+v", first, replay)
 	}
-	newer := checked.Add(time.Hour)
-	next := curation.ReleaseMatchResult{Candidates: json.RawMessage("[]"), Source: "musicbrainz", Status: "conflict", CheckedAt: &newer, Conflicts: []string{"duration_mismatch"}}
+	newer := first.CheckedAt.Add(time.Hour)
+	next := curation.ReleaseMatchResult{Candidates: json.RawMessage("[]"), Source: "musicbrainz",
+		Status: "conflict", CheckedAt: &newer, Conflicts: []string{"duration_mismatch"}, AcceptedDifferences: []string{}}
 	requireCurationOK(t, curation.SaveReleaseMatchResult(ctx, f.application.database, f.a, next))
 	mustExec(t, f.application, `UPDATE curation_work_states SET generation=generation+1,status='conflict' WHERE subject='release' AND target_id=$1`, f.a)
 	state := f.stateFor(t, "release", f.a)
@@ -361,8 +363,8 @@ func TestPostgreSQLProgramPeriodicRecheckCallsAcoustID(t *testing.T) {
 		if state.Status != "unmatched" || hits() != 4+2*day || state.Generation != first.Generation+day+1 {
 			t.Fatalf("周期轮 %d 应再次查声纹，实际请求 %d 次，状态 %q，代次 %d", day+1, hits(), state.Status, state.Generation)
 		}
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items
- WHERE target_id=$1 AND kind='release_match' AND status='waiting_model' AND route='select'`, id)
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items
+ WHERE target_id=$1 AND kind IN ('release_match','recording_match')`, id)
 	}
 	response := app.request(t, http.MethodPost, curationBase+"/releases/"+id+"/recheck", nil, &admin, nil)
 	if response.Code != http.StatusAccepted {
@@ -393,6 +395,8 @@ func TestPostgreSQLProgramAdmissionPreservesLyrics(t *testing.T) {
 func TestPostgreSQLProgramOccupiedCandidateUsesRevokedReason(t *testing.T) {
 	f := newProgramFixture(t)
 	f.enable(t)
+	f.sourceEnabled(t, "lrclib", false)
+	f.sourceEnabled(t, "coverartarchive", false)
 	ctx := t.Context()
 	track, remote := f.tagged(t)
 	existing := uuid.New()
@@ -409,6 +413,7 @@ func TestPostgreSQLProgramOccupiedCandidateUsesRevokedReason(t *testing.T) {
 	}
 	f.clock.advance(t, 180*24*time.Hour)
 	if n := f.source.callCount("ReleaseByID"); n != 1 {
-		t.Errorf("占用的候选重复查询，累计 %d 次", n)
+		t.Errorf("占用的候选重复查询，累计 %d 次，处理前后识别摘要 %s → %s",
+			n, state.IdentityDigest, f.stateFor(t, "release", f.a).IdentityDigest)
 	}
 }

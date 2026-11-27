@@ -26,16 +26,16 @@ func TestPostgreSQLCurationModelConcurrentProviderCooldown(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSchedulerFixture(t)
 			f.configure(t, &f.admin)
-			failed := f.pending(t, f.a)
+			failed := f.verification(t, f.a)
 			f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
 			first := f.next(t, false)
 			firstConversation := f.item(t, failed.ID).ConversationID
-			active := f.pending(t, f.b)
+			active := f.verification(t, f.b)
 			second := f.next(t, false)
 			thirdRelease, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{
 				title: "排队中的专辑", artist: "第三位艺人", tracks: []string{"present"},
 			})
-			waiting := f.pending(t, thirdRelease)
+			waiting := f.verification(t, thirdRelease)
 			if tc.failure.retryAfter == "" {
 				first = f.lastProviderAttempt(t, first)
 			}
@@ -45,7 +45,7 @@ func TestPostgreSQLCurationModelConcurrentProviderCooldown(t *testing.T) {
 				t.Fatalf("模型服务故障计入失败次数：%+v", got)
 			}
 
-			second.selectCandidate(t, active.ID, "")
+			second.keepName(t, active.ID, "保留合成名字")
 			modelWaitResolution(t, f, active.ID, "undetermined")
 			f.clock.now.Add(int64(tc.cooldown - time.Second))
 			select {
@@ -159,7 +159,7 @@ func TestPostgreSQLCurationModelConcurrentProviderBackoff(t *testing.T) {
 func TestPostgreSQLCurationModelProviderCooldownResetsAfterSuccess(t *testing.T) {
 	f := newSchedulerFixtureWithSources(t, &testLookupGate{}, nil)
 	f.configure(t, &f.admin)
-	item := modelRouteFixture(t, f, f.pending(t, f.a), "")
+	item := f.verification(t, f.a)
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
 
 	exhaustRetries := func(request schedulerRequest, itemID string) {
@@ -189,13 +189,13 @@ func TestPostgreSQLCurationModelProviderCooldownResetsAfterSuccess(t *testing.T)
 		t.Fatal("没有恢复运行的事件订阅")
 	}
 	defer sub.Close()
-	recovered.selectCandidate(t, item.ID, "")
+	recovered.keepName(t, item.ID, "保留合成名字")
 	if reason := schedulerEnd(t, sub); reason != runtime.EndCompleted {
 		t.Fatalf("恢复运行的结束原因 %s，期望 %s", reason, runtime.EndCompleted)
 	}
 	modelWaitResolution(t, f, item.ID, "undetermined")
 
-	nextItem := f.pending(t, f.b)
+	nextItem := f.verification(t, f.b)
 	exhaustRetries(f.next(t, false), nextItem.ID)
 	resumed := f.afterProviderCooldown(t, 5*time.Second)
 	f.pause(t)
@@ -205,7 +205,7 @@ func TestPostgreSQLCurationModelProviderCooldownResetsAfterSuccess(t *testing.T)
 func TestPostgreSQLCurationModelProviderRetryAfterBeyondBudget(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	first := f.next(t, false)
 	conversation := f.item(t, item.ID).ConversationID
@@ -281,7 +281,7 @@ func TestPostgreSQLCurationModelStopConditions(t *testing.T) {
 		{"enabler_disabled", runtime.EndCurationStopped}, {"enabler_demoted", runtime.EndCurationStopped},
 		{"enabler_changed", runtime.EndCurationStopped}, {"endpoint_cleared", runtime.EndCancelled},
 		{"key_changed", runtime.EndCancelled}, {"limit", runtime.EndCompleted},
-		{"scan", runtime.EndCurationStopped}, {"musicbrainz_disabled", runtime.EndCurationStopped},
+		{"scan", runtime.EndCurationStopped}, {"musicbrainz_disabled", runtime.EndCompleted},
 		{"logout", runtime.EndCompleted}, {"paused_on_final_step", runtime.EndCurationStopped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -291,7 +291,7 @@ func TestPostgreSQLCurationModelStopConditions(t *testing.T) {
 			if tc.name == "enabler_changed" {
 				f.configure(t, &other)
 			}
-			item := f.pending(t, f.a)
+			item := f.verification(t, f.a)
 			f.enable(t)
 			first := f.next(t, false)
 			conversation := f.item(t, item.ID).ConversationID
@@ -329,7 +329,7 @@ func TestPostgreSQLCurationModelStopConditions(t *testing.T) {
 			case tc.reason == runtime.EndCancelled:
 				// 端点与密钥变化应在模型服务仍挂起时立即结束运行。
 			default:
-				first.selectCandidate(t, item.ID, "")
+				first.keepName(t, item.ID, "保留合成名字")
 			}
 			reason := schedulerEnd(t, sub)
 			if reason != tc.reason {
@@ -348,7 +348,7 @@ func TestPostgreSQLCurationModelStopConditions(t *testing.T) {
 				}
 				f.pause(t)
 				resumed.complete(t)
-			case "logout", "limit":
+			case "logout", "limit", "musicbrainz_disabled":
 				if got := f.item(t, item.ID); got.Resolution == nil || *got.Resolution != "undetermined" {
 					t.Fatalf("%s 后本项未能结案：%+v", tc.name, got)
 				}
@@ -391,7 +391,7 @@ func requireCurationRuleRequestCount(t *testing.T, f *schedulerFixture, want int
 func TestPostgreSQLCurationModelRulesUpstreamRetryAfter600(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	f.next(t, false).fail <- schedulerHTTPFailure{status: 503, retryAfter: "600"}
 	deadline := f.clock.options().Now().Add(600 * time.Second)
@@ -404,7 +404,7 @@ func TestPostgreSQLCurationModelRulesUpstreamRetryAfter600(t *testing.T) {
 	}
 
 	f.clock.now.Add(int64(time.Second))
-	f.next(t, false).selectCandidate(t, item.ID, "")
+	f.next(t, false).keepName(t, item.ID, "保留合成名字")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 	schedulerWait(t, "到点请求已结案", func() bool { return f.progress(t).Running == 0 })
 	requireCurationRuleRequestCount(t, f, 2)
@@ -413,7 +413,7 @@ func TestPostgreSQLCurationModelRulesUpstreamRetryAfter600(t *testing.T) {
 func TestPostgreSQLCurationModelRulesTemporaryBackoffCap(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	for _, seconds := range []int{5, 10, 20, 40, 80, 160, 180, 180} {
 		f.lastProviderAttempt(t, f.next(t, false)).fail <- schedulerHTTPFailure{status: 503, retryAfter: "invalid"}
@@ -421,9 +421,9 @@ func TestPostgreSQLCurationModelRulesTemporaryBackoffCap(t *testing.T) {
 		requireCurationRulePause(t, f, "temporary", &deadline)
 		f.clock.now.Store(deadline.UnixNano())
 	}
-	f.next(t, false).selectCandidate(t, item.ID, "")
+	f.next(t, false).keepName(t, item.ID, "保留合成名字")
 	modelWaitResolution(t, f, item.ID, "undetermined")
-	f.pending(t, f.b)
+	f.verification(t, f.b)
 	f.lastProviderAttempt(t, f.next(t, false)).fail <- schedulerHTTPFailure{status: 503}
 	deadline := f.clock.options().Now().Add(5 * time.Second)
 	requireCurationRulePause(t, f, "temporary", &deadline)
@@ -432,7 +432,7 @@ func TestPostgreSQLCurationModelRulesTemporaryBackoffCap(t *testing.T) {
 func TestPostgreSQLCurationModelRulesQuotaProbe(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	quota := schedulerHTTPFailure{status: 402, code: "insufficient_balance", message: "余额不足"}
 	f.next(t, false).fail <- quota
@@ -461,7 +461,7 @@ func TestPostgreSQLCurationModelRulesQuotaProbe(t *testing.T) {
 	}
 	f.clock.now.Store(secondProbeAt.UnixNano())
 	f.next(t, false).complete(t)
-	f.next(t, false).selectCandidate(t, item.ID, "")
+	f.next(t, false).keepName(t, item.ID, "保留合成名字")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 	requireCurationRuleRequestCount(t, f, 4)
 }
@@ -471,7 +471,7 @@ func TestPostgreSQLCurationModelRulesConfigurationUnlock(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			f := newSchedulerFixture(t)
 			f.configure(t, &f.admin)
-			item := f.pending(t, f.a)
+			item := f.verification(t, f.a)
 			f.enable(t)
 			f.next(t, false).fail <- schedulerHTTPFailure{status: 401, code: "invalid_api_key", message: "合成认证拒绝"}
 			p := requireCurationRulePause(t, f, "configuration", nil)
@@ -522,7 +522,7 @@ func TestPostgreSQLCurationModelRulesConfigurationUnlock(t *testing.T) {
 				}
 				resumed = f.next(t, false)
 			}
-			resumed.selectCandidate(t, item.ID, "")
+			resumed.keepName(t, item.ID, "保留合成名字")
 			modelWaitResolution(t, f, item.ID, "undetermined")
 		})
 	}
@@ -533,7 +533,7 @@ func TestPostgreSQLCurationModelRulesInFlightReplyWhilePaused(t *testing.T) {
 	f := newSchedulerFixture(t, WithCurationModel(true, model.Options{Now: clock.options().Now, PollInterval: 20 * time.Millisecond, BatchSize: 1}))
 	f.clock = clock
 	f.configure(t, &f.admin)
-	failed, active := f.pending(t, f.a), f.pending(t, f.b)
+	failed, active := f.verification(t, f.a), f.verification(t, f.b)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
 	first, second := f.next(t, false), f.next(t, false)
 	if strings.Contains(curationRulePrompt(t, first), active.ID) {
@@ -541,13 +541,16 @@ func TestPostgreSQLCurationModelRulesInFlightReplyWhilePaused(t *testing.T) {
 	}
 	requireCurationRuleItems(t, first, failed.ID)
 	requireCurationRuleItems(t, second, active.ID)
-	third := curationRulePending(t, f, "暂停期间的排队项")
+	thirdRelease, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{
+		title: "暂停期间的排队发行", artist: "合成艺人", tracks: []string{"present"},
+	})
+	third := f.verification(t, thirdRelease)
 	first.fail <- schedulerHTTPFailure{status: 401, code: "invalid_api_key", message: "合成认证失败"}
 	schedulerWait(t, "旧请求仍在途且配置暂停已生效", func() bool {
 		p := f.progress(t)
 		return p.Running == 1 && p.PauseKind != nil && *p.PauseKind == "configuration"
 	})
-	second.undetermined(t, active.ID, "允许在途回复结案")
+	second.keepName(t, active.ID, "允许在途回复结案")
 	modelWaitResolution(t, f, active.ID, "undetermined")
 	p := requireCurationRulePause(t, f, "configuration", nil)
 	if p.Today.InputTokens != 13 || p.Today.OutputTokens != 7 || f.item(t, active.ID).Attempts != 1 {

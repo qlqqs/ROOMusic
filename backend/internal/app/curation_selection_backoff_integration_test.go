@@ -41,9 +41,10 @@ func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testin
 		if i == 0 {
 			f.pause(t)
 			other, _ := liveGapsLocal(t, f, s, "同批独立的发行")
-			peer := judgeFixtureItem(t, f, other)
+			f.configure(t, &f.admin)
+			peer := f.verification(t, other)
 			f.update(t, "PUT", curationBase+"/settings", map[string]bool{"paused": false})
-			f.next(t, false).undetermined(t, peer.ID, "本地证据不足")
+			f.next(t, false).keepName(t, peer.ID, "本地证据不足")
 			modelWaitResolution(t, f, peer.ID, "undetermined")
 		}
 		clock.advance(t, d)
@@ -52,5 +53,5 @@ func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testin
 	if reads.Load() != 3 {
 		t.Fatalf("两次 503 与一次成功共三次，实际 %d", reads.Load())
 	}
-	requireCurationRuleRequestCount(t, f, 2)
+	requireCurationRuleRequestCount(t, f, 1)
 }

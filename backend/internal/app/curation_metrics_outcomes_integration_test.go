@@ -213,6 +213,10 @@ func metricEvaluateOutcomes(t *testing.T, app *integrationTestApplication, entri
 		s := &scores[i]
 		want := entry.sample.Expect.withOutcomeRules()
 		s.Accept = want.Accept
+		s.IdentificationCoverageGap = want.IdentificationCoverageGap
+		if want.IdentificationCoverageGap {
+			s.Complete = false
+		}
 		if entry.drainIssue != "" {
 			s.issue(metricIssue{Kind: "stalled", Target: s.ID, Expected: "整理完成", Actual: entry.drainIssue})
 		}
@@ -262,6 +266,11 @@ func metricEvaluateOutcomes(t *testing.T, app *integrationTestApplication, entri
 		if s.Outcome != metricWaitingSource && !metricAcceptsOutcome(s.Accept, s.Outcome) {
 			s.Reasons = append(s.Reasons, metricIssue{Kind: "unexpected_outcome", Target: s.ID, Expected: strings.Join(s.Accept, " 或 "), Actual: s.Outcome})
 		}
+		if m := want.Match; m != nil && (s.Match.Method != m.Method || s.Match.Rule != m.Rule || !slices.Equal(s.Match.Conflicts, m.Conflicts)) {
+			s.issue(metricIssue{Kind: "unexpected_match", Target: s.ID,
+				Expected: fmt.Sprintf("%s/%s %v", m.Method, m.Rule, m.Conflicts),
+				Actual:   fmt.Sprintf("%s/%s %v", s.Match.Method, s.Match.Rule, s.Match.Conflicts)})
+		}
 		for _, id := range append(slices.Collect(maps.Values(entry.artists)), entry.release) {
 			for _, run := range history[id] {
 				if run.closedUnavailable() {
@@ -271,7 +280,7 @@ func metricEvaluateOutcomes(t *testing.T, app *integrationTestApplication, entri
 		}
 		for _, issue := range s.Reasons {
 			switch issue.Kind {
-			case "wrong_merge", "wrong_link", "wrong_field", "open_pending", "unexpected_outcome", "missing_suggestion", "suggestion_can_accept", "suggestion_value", "source_closed", "stalled", "scan_field", "scan_structure", "route_missing":
+			case "wrong_merge", "wrong_link", "wrong_field", "open_pending", "unexpected_outcome", "unexpected_match", "missing_suggestion", "suggestion_can_accept", "suggestion_value", "source_closed", "stalled", "scan_field", "scan_structure", "route_missing":
 			case "missing_field":
 				// 新样本中的纠错和推断是该样本显式要求的行为。
 				if len(entry.sample.Expect.Accept) == 0 || s.Outcome != "release" && s.Outcome != "release_group" && s.Outcome != "local_cleanup" {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,7 +142,7 @@ func queueModelVerification(t *testing.T, f *schedulerFixture, kind string, v cu
 	defer tx.Rollback()
 	requireCurationOK(t, curation.QueueVerification(ctx, tx, kind, program.IdentityDigest(e[v.ReleaseID]), v))
 	requireCurationOK(t, tx.Commit())
-	return programString(t, f.application, `SELECT id FROM curation_pending_items WHERE kind=$1 AND target_id=$2`, kind, v.ReleaseID)
+	return programString(t, f.application, `SELECT id FROM curation_pending_items WHERE kind=$1 AND target_id=$2 AND evidence->>'field'=$3 AND evidence->>'before'=$4`, kind, v.ReleaseID, v.Field, v.Before)
 }
 
 func (q schedulerRequest) answerItems(t *testing.T, rows ...any) {
@@ -165,10 +164,10 @@ func TestPostgreSQL整理无佐证主张先联网再留建议(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	configureModelWeb(t, f)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
 	q := f.next(t, false)
-	q.undetermined(t, item.ID, "本地和候选资料均无佐证")
+	q.keepName(t, item.ID, "本地和候选资料均无佐证")
 	modelWaitResolution(t, f, item.ID, "undetermined")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_tool_calls WHERE tool_name IN ('web_search','fetch_page')`)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, item.ID)
@@ -189,9 +188,9 @@ func TestPostgreSQL整理模型记忆的事实只留建议(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	configureModelWeb(t, f)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	f.enable(t)
-	f.next(t, false).answerItems(t, map[string]any{"item_id": item.ID, "decision": "undetermined", "reason": "记忆中的厂牌无法在本地核实", "fact": map[string]string{"field": "label", "value": "合成厂牌"}})
+	f.next(t, false).answerItems(t, map[string]any{"item_id": item.ID, "verdict": "keep", "reason": "记忆中的厂牌无法在本地核实", "fact": map[string]string{"field": "label", "value": "合成厂牌"}})
 	schedulerWait(t, "答复处理完成", func() bool { return f.item(t, item.ID).Status != "in_progress" })
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1`, f.a)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, item.ID)
@@ -204,7 +203,7 @@ func TestPostgreSQL整理联网额度与单项额度(t *testing.T) {
 	item := f.startArtist(t, artist)
 	q := f.next(t, false)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "daily_token_limit": 20, "model_concurrency": 1})
-	offline := f.pending(t, f.a)
+	offline := f.verification(t, f.a)
 	q.tool(t, "shelve_pending_item", map[string]string{"item_id": item.ID, "reason": "没有可靠身份候选"})
 	f.waitArtistResolution(t, item.ID, "no_result")
 	p := f.progress(t)
@@ -228,25 +227,18 @@ func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 		{"外部特殊写法", "海岸的来信", "海岸来信", "keep"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			remote := b3NewRemoteRelease()
-			source := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/mb/release/"+remote.ID {
-					http.NotFound(w, r)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				fmt.Fprintf(w, `{"id":%q,"title":%q,"artist-credit":[{"name":"甲艺人"}],
-					"media":[{"position":1,"track-count":2,"tracks":[
-					{"id":"track-1","position":1,"title":"第一曲","length":12000,"recording":{"id":%q}},
-					{"id":"track-2","position":2,"title":"第二曲","length":16000,"recording":{"id":%q}}]}]}`,
-					remote.ID, tc.remote, remote.Recordings[0], remote.Recordings[1])
-			})
-			f := newSchedulerFixtureWithSources(t, nil, source)
-			target, tracks := b3ReleaseTracks(t, f.application, f.rootID, tc.local, "甲艺人", 2)
-			mustExec(t, f.application, `UPDATE tracks SET duration_seconds=CASE position WHEN 1 THEN 12 ELSE 16 END,
-				title=CASE position WHEN 1 THEN '第一曲' ELSE '第二曲' END WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, target)
+			artist := metricArtist{ID: uuid.New(), Name: "甲艺人"}
+			sample := cMatchAlbum(tc.remote, artist.Name, 5, artist.ID)
+			sample.External.Artists = []metricArtist{artist}
+			remote := sample.External.Releases[0]
+			f := newSchedulerFixtureWithSources(t, nil, liveGapsSource(t, sample))
+			target, tracks := liveGapsLocal(t, f, sample, tc.local)
 			f.enable(t)
-			link := curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(target, "", curationCLink("release", target, remote.ID), curationCLink("track", tracks[0], remote.Recordings[0]), curationCLink("track", tracks[1], remote.Recordings[1])))
+			links := []curation.LinkIntent{curationCLink("release", target, remote.ID)}
+			for i, track := range tracks {
+				links = append(links, curationCLink("track", track, remote.Tracks[i].ID))
+			}
+			link := curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(target, "", links...))
 			evidence, err := f.writer.LoadCurationEvidence(t.Context(), []string{target})
 			requireCurationOK(t, err)
 			tx, err := f.application.database.BeginTx(t.Context(), nil)
@@ -489,12 +481,9 @@ func TestPostgreSQL整理第二档按本地艺人打包(t *testing.T) {
 	conversation := modelConversation(t, f.curationFixture)
 	items, err := f.writer.ClaimModelKind(t.Context(), conversation, f.clock.options().Now(), 5, []string{"release"}, "select", "")
 	requireCurationOK(t, err)
-	if len(items) != len(releaseIDs) {
-		t.Fatalf("识别批次缺少发行 %+v", items)
+	if len(items) != 0 {
+		t.Fatalf("规则 111 不再领取历史识别批次：%+v", items)
 	}
-	for _, p := range items {
-		if p.Kind != "release_match" || !slices.Contains(releaseIDs, p.TargetID) {
-			t.Fatalf("识别批次混入意外项目 %+v", p)
-		}
-	}
+	b3RequireCount(t, f.application, len(releaseIDs), `SELECT count(*) FROM curation_pending_items
+		WHERE target_id=ANY($1::uuid[]) AND kind='release_match' AND conversation_id IS NULL`, releaseIDs)
 }

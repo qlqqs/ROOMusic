@@ -114,8 +114,9 @@ func TestPostgreSQLCurationStreamingSingleEnrichment(t *testing.T) {
 			clock.advance(t, time.Minute)
 			if sample.name == "isrc_placeholder" {
 				b3RequireReleaseResult(t, app, release, "conflict", method, wantFingerprint, "insufficient_corroboration")
-				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1
-					AND kind='recording_match' AND status='waiting_model' AND candidates->0->>'external_id'=$2`, release, recording)
+				b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='recording_match'`, release)
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1
+					AND status='conflict' AND candidates->0->>'external_id'=$2`, release, recording)
 				b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links`)
 				b3RequireCount(t, app, 0, `SELECT count(*) FROM track_auto_values`)
 				b3RequireCount(t, app, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title=$2 AND artist='未知艺术家'`, track, localTitle)

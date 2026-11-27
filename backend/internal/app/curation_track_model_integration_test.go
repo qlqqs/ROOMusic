@@ -18,12 +18,12 @@ func schedulerTrackCorrection(release, track string, revision int, field string,
 func TestPostgreSQL整理第一档禁用曲目字段直写(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	item := f.pending(t, f.a)
+	item := f.verification(t, f.a)
 	track, _ := externalTrack(t, f.application, f.a)
 	f.enable(t)
 	request := f.next(t, false)
 	if len(request.Tools) != 0 {
-		t.Fatalf("第一档附带工具 %+v", request.Tools)
+		t.Fatalf("收尾核对附带工具 %+v", request.Tools)
 	}
 	request.tool(t, "correct_track", schedulerTrackCorrection(f.a, track, 1, "title", setChange("模型曲名")))
 	schedulerWait(t, "无效工具答复释放项目", func() bool { return f.item(t, item.ID).EmptyCount == 1 })

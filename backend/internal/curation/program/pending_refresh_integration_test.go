@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
@@ -74,6 +73,16 @@ func (f pendingRefreshFixture) claim(t *testing.T, release, kind string) curatio
 	ctx := t.Context()
 	conversation, err := runtime.NewStore(f.db).CreateCurationConversation(ctx, f.adminID, "合成自动整理", "synthetic")
 	requirePendingRefreshOK(t, err)
+	if kind == "release_match" || kind == "recording_match" {
+		// 还原规则 110 下已由模型会话领取的识别项。
+		var id string
+		requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `UPDATE curation_pending_items SET status='in_progress',
+			conversation_id=$3,claimed_at=now(),updated_at=now(),next_attempt_at=NULL
+			WHERE target_id=$1 AND kind=$2 AND status IN ('waiting_model','waiting_route') RETURNING id`, release, kind, conversation.ID).Scan(&id))
+		item, err := f.writer.PendingItem(ctx, id)
+		requirePendingRefreshOK(t, err)
+		return item
+	}
 	items, err := f.writer.ClaimPendingItems(ctx, conversation.ID, time.Now(), 1)
 	requirePendingRefreshOK(t, err)
 	if len(items) != 1 || items[0].TargetID != release || items[0].Kind != kind ||
@@ -189,12 +198,21 @@ func TestPostgreSQLCurationModelPlanAfterClaimRefresh(t *testing.T) {
 	f.exec(t, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
 
 	requirePendingRefreshOK(t, worker.walk(ctx, false, nil, false))
-	claimed := f.claim(t, release, "release_match")
 	before, err := curation.LoadWorkStates(ctx, f.db, "release", []string{release})
 	requirePendingRefreshOK(t, err)
-	if state := before[release]; state.Status != "unmatched" || state.InputDigest != claimed.InputDigest {
-		t.Fatalf("初次判定状态为 %+v，领取的待定项为 %+v", state, claimed)
+	if state := before[release]; state.Status != "unmatched" {
+		t.Fatalf("初次判定状态为 %+v", state)
 	}
+	seed := func(state curation.WorkState) curation.PendingItem {
+		t.Helper()
+		requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, curation.PendingItem{
+			TargetID: release, Kind: "release_match", RuleVersion: StoredRuleVersion,
+			MatchRuleVersion: MatchRuleVersion, InputDigest: state.InputDigest, IdentityDigest: state.IdentityDigest,
+			Evidence: jsonValue(map[string]string{"method": "search"}), Candidates: jsonValue(releaseCandidates("search", []sources.Release{remote})),
+		}))
+		return f.claim(t, release, "release_match")
+	}
+	claimed := seed(before[release])
 
 	lyrics, err := f.writer.ApplyLyrics(ctx, curation.LyricsRequest{
 		TrackID: track, Text: "合成的外部歌词", Source: curation.Source{Kind: "source", Provider: "lrclib"},
@@ -217,7 +235,13 @@ func TestPostgreSQLCurationModelPlanAfterClaimRefresh(t *testing.T) {
 	if len(items) != 0 {
 		t.Fatalf("旧会话仍持有已重判项：%+v", items)
 	}
-	fresh := f.claim(t, release, "release_match")
+	var open int
+	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items
+		WHERE target_id=$1 AND kind='release_match' AND status<>'resolved'`, release).Scan(&open))
+	if open != 0 {
+		t.Fatalf("重新匹配后仍有 %d 个识别项", open)
+	}
+	fresh := seed(after[release])
 	if fresh.ID == claimed.ID || fresh.InputDigest != after[release].InputDigest || fresh.IdentityDigest != claimed.IdentityDigest {
 		t.Fatalf("新领取项应与当前发行依据一致：%+v", fresh)
 	}
@@ -229,125 +253,66 @@ func TestPostgreSQLCurationModelPlanAfterClaimRefresh(t *testing.T) {
 }
 
 func TestPostgreSQLCurationExternalRuleUpgradePending(t *testing.T) {
-	for _, tc := range []struct {
-		name           string
-		withCandidates bool
-	}{
-		{"有保存候选时离线重判", true},
-		{"零候选只登记和消费一次补查", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, scenario := range []string{"历史候选", "历史零候选", "可匹配的完整候选"} {
+		t.Run(scenario, func(t *testing.T) {
 			f := newShelvedPendingFixture(t, "release_match")
-			f.exec(t, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
-			ctx := t.Context()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
+			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
 			f.finder.search = []sources.Release{f.remote}
 			requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-			pending := f.pending(t)
-			requirePendingCandidates(t, pending, f.remote.ID)
-			if !tc.withCandidates {
-				// 101 曾把零候选交给模型。构造该历史行以验证离线升级与补查。
-				f.exec(t, "UPDATE curation_pending_items SET candidates='[]',conflicts='[]',evidence=evidence-'match_snapshot',route=NULL WHERE id=$1", pending.ID)
-				pending = f.pending(t)
-				f.finder.search = nil
+			before := testQueueWorkState(t, f.worker, "release", f.releaseID)
+			candidates := []Candidate{}
+			if scenario != "历史零候选" {
+				candidates = releaseCandidates("search", []sources.Release{f.remote})
 			}
-			read := func() curation.WorkState {
-				t.Helper()
-				states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{f.releaseID})
-				requirePendingRefreshOK(t, err)
-				return states[f.releaseID]
-			}
-			before := read()
 			old := MatchRuleVersion - 1
-			f.exec(t, "UPDATE curation_work_states SET match_rule_version=$2 WHERE subject='release' AND target_id=$1", f.releaseID, old)
-			f.exec(t, "UPDATE curation_pending_items SET match_rule_version=$2 WHERE id=$1", pending.ID, old)
-			// 离线维护先登记补查，完整工作队列会在同一轮排空中消费。
-			evidence, err := catalog.LoadCurationEvidence(ctx, f.db, []string{f.releaseID})
-			requirePendingRefreshOK(t, err)
-			e := evidence[f.releaseID]
-			state := read()
-			deferred, offlineMatch, err := f.worker.prepareRelease(ctx, e, releaseInputs(e), &state)
-			requirePendingRefreshOK(t, err)
-			if !deferred || offlineMatch != nil {
-				t.Fatalf("尚未定版的项应登记普通补查，得到 deferred=%t，离线结果 %+v", deferred, offlineMatch)
-			}
-			upgrade := read()
-			if f.finder.searches != 1 || len(f.finder.releaseReads) != 0 || upgrade.MatchRuleVersion != MatchRuleVersion ||
-				upgrade.Generation != before.Generation || upgrade.Attempts != before.Attempts || upgrade.Status != before.Status {
-				t.Fatalf("外部规则升级轮应离线复核并保留原结论，之前 %+v，之后 %+v，搜索 %d 次，读取 %v",
-					before, upgrade, f.finder.searches, f.finder.releaseReads)
-			}
-			got := f.pending(t)
-			if got.ID != pending.ID || got.MatchRuleVersion != MatchRuleVersion || got.IdentityDigest != pending.IdentityDigest ||
-				got.Status != pending.Status || !bytes.Equal(got.Candidates, pending.Candidates) {
-				t.Errorf("升级应更新原待定项版本并保留证据，之前 %+v，之后 %+v", pending, got)
-			}
-			expectedSearches := 2
-			if !tc.withCandidates {
-				expectedSearches = 3
-			}
-			if upgrade.RequeryMatchVersion != MatchRuleVersion {
-				t.Errorf("登记补查版本 %d，期望 %d", upgrade.RequeryMatchVersion, MatchRuleVersion)
+			requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, curation.PendingItem{
+				TargetID: f.releaseID, Kind: "release_match", RuleVersion: StoredRuleVersion, MatchRuleVersion: old,
+				InputDigest: before.InputDigest, IdentityDigest: before.IdentityDigest, Route: "select",
+				Evidence:   jsonValue(map[string]any{"match_snapshot": MatchSnapshot{Version: 1, Method: "search", CandidateSetComplete: true}}),
+				Candidates: jsonValue(candidates),
+			}))
+			pending := f.pending(t)
+			f.exec(t, `UPDATE curation_work_states SET match_rule_version=$2 WHERE subject='release' AND target_id=$1`, f.releaseID, old)
+			want := "unmatched"
+			switch scenario {
+			case "历史零候选":
+				f.finder.search = nil
+			case "可匹配的完整候选":
+				f.remote.Complete = true
+				f.finder.completePage = true
+				f.finder.search = []sources.Release{f.remote}
+				want = "matched"
 			}
 			requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-			after := read()
-			if !tc.withCandidates {
-				resolved := f.load(t, pending.ID)
-				if after.Status != "unmatched" || resolved.Status != "waiting_model" || resolved.Route != "select" {
-					t.Fatalf("历史零候选补查后应记为未匹配并交识别判断：状态 %+v，待定项 %+v", after, resolved)
-				}
+			after := testQueueWorkState(t, f.worker, "release", f.releaseID)
+			if after.Status != want || after.MatchRuleVersion != MatchRuleVersion || after.RequeryMatchVersion != 0 ||
+				after.Generation != before.Generation+1 || after.Attempts != before.Attempts+1 {
+				t.Fatalf("补查应按新规则处理一次：之前 %+v，之后 %+v", before, after)
+			}
+			got := f.load(t, pending.ID)
+			if got.Status != "resolved" || got.Resolution == nil || *got.Resolution != "superseded" ||
+				!bytes.Equal(got.Candidates, pending.Candidates) {
+				t.Fatalf("投影应结清原识别项并保留历史候选：%+v", got)
+			}
+			var count int
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items
+				WHERE target_id=$1 AND kind='release_match'`, f.releaseID).Scan(&count))
+			if count != 1 {
+				t.Fatalf("已有历史项之外生成了识别项：总数 %d", count)
+			}
+			searches := f.finder.searches
+			if searches < 2 || len(f.finder.releaseReads) != 0 {
+				t.Fatalf("应使用新查到的候选：搜索 %d，详情 %v", searches, f.finder.releaseReads)
 			}
 			requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-			if f.finder.searches != expectedSearches || len(f.finder.releaseReads) != 0 {
-				t.Errorf("后续轮累计搜索 %d 次，期望 %d 次，读取 %v", f.finder.searches, expectedSearches, f.finder.releaseReads)
-			}
-			if after.RequeryMatchVersion != 0 || after.Generation != before.Generation+1 ||
-				after.Attempts != before.Attempts+1 || !reflect.DeepEqual(read(), after) {
-				t.Errorf("补查后的状态应稳定，补查版本 %d，代次 %d -> %d，尝试 %d -> %d",
-					after.RequeryMatchVersion, before.Generation, after.Generation, before.Attempts, after.Attempts)
+			if f.finder.searches != searches {
+				t.Fatalf("后续重复补查：%d → %d", searches, f.finder.searches)
 			}
 		})
 	}
-	t.Run("完整旧快照也按新规则查询", func(t *testing.T) {
-		f := newShelvedPendingFixture(t, "release_match")
-		f.exec(t, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
-		ctx := t.Context()
-		requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
-		f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
-		f.finder.search = []sources.Release{f.remote}
-		requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-		pending := f.pending(t)
-		f.remote.Complete = true
-		count, offset := 1, 0
-		snapshot := MatchSnapshot{Version: 1, Method: "search", Pages: []SearchPage{{
-			PageInfo: curation.PageInfo{Count: &count, Offset: &offset, Limit: 100, Returned: 1, Complete: true},
-			Kind:     "release", IDs: []string{f.remote.ID},
-		}}}
-		candidates := releaseCandidates("search", []sources.Release{f.remote})
-		old := MatchRuleVersion - 1
-		f.exec(t, `UPDATE curation_pending_items SET match_rule_version=$2,candidates=$3,conflicts='[]',
- evidence=jsonb_set(evidence,'{match_snapshot}',$4::jsonb) WHERE id=$1`, pending.ID, old, jsonValue(candidates), jsonValue(snapshot))
-		f.exec(t, `UPDATE curation_work_states SET match_rule_version=$2 WHERE subject='release' AND target_id=$1`, f.releaseID, old)
-		f.finder.completePage = true
-		f.finder.search = []sources.Release{f.remote}
-		requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-		requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-		states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{f.releaseID})
-		requirePendingRefreshOK(t, err)
-		state := states[f.releaseID]
-		if state.Status != "matched" || state.MatchRuleVersion != MatchRuleVersion || f.finder.searches != 2 ||
-			len(f.finder.releaseReads) != 0 || f.finder.recordingSearches != 0 || len(f.finder.recordingReads) != 0 {
-			t.Fatalf("按新规则补查应使用本次取得的完整版本：状态 %+v，调用 %+v", state, f.finder)
-		}
-		got := f.load(t, pending.ID)
-		if got.Status != "resolved" || got.Resolution == nil || *got.Resolution != "program_matched" {
-			t.Fatalf("离线定版后原待定项没有结清：%+v", got)
-		}
-		var linked string
-		requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT external_id FROM external_links WHERE object_type='release' AND object_id=$1`, f.releaseID).Scan(&linked))
-		if linked != f.remote.ID {
-			t.Fatalf("离线写入版本 %s，期望 %s", linked, f.remote.ID)
-		}
-	})
 }
 
 func TestPostgreSQLCurationNoResultRuleUpgradeRound2(t *testing.T) {
@@ -355,20 +320,21 @@ func TestPostgreSQLCurationNoResultRuleUpgradeRound2(t *testing.T) {
 	ctx := t.Context()
 	old, current := MatchRuleVersion-1, MatchRuleVersion
 	for _, tc := range []struct {
-		name, code, route, want string
-		version                 int16
+		name, kind, code, route, want string
+		version                       int16
 	}{
-		{"旧版空答识别", "no_result", "select", "waiting_model", old},
-		{"旧版空答资料查询", "no_result", "lookup", "waiting_route", old},
-		{"相同版本", "no_result", "select", "shelved", current},
-		{"用量上限", "item_limit", "select", "shelved", old},
+		{"旧版空答识别", "release_match", "no_result", "select", "resolved", old},
+		{"旧版空答资料查询", "recording_match", "no_result", "lookup", "resolved", old},
+		{"旧版空答核对", "verify_name", "no_result", "", "waiting_model", old},
+		{"相同版本", "verify_name", "no_result", "", "shelved", current},
+		{"用量上限", "verify_name", "item_limit", "", "shelved", old},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			release, _ := f.release(t, tc.name, "合成乐队")
 			f.exec(t, `INSERT INTO curation_work_states(subject,target_id,rule_version,match_rule_version,input_digest,status,needs_work)
 				VALUES('release',$1,$2,$2,'合成摘要','conflict',false)`, release, tc.version)
 			requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, curation.PendingItem{
-				TargetID: release, Kind: "release_match", RuleVersion: tc.version, MatchRuleVersion: tc.version,
+				TargetID: release, Kind: tc.kind, RuleVersion: tc.version, MatchRuleVersion: tc.version,
 				InputDigest: "合成摘要", IdentityDigest: "合成身份", Evidence: json.RawMessage(`{}`), Route: tc.route,
 			}))
 			f.exec(t, `UPDATE curation_pending_items SET status='shelved',empty_count=3,attempts=2,review_retries=1,
@@ -407,15 +373,21 @@ func TestPostgreSQLCurationNoResultRuleUpgradeRound2(t *testing.T) {
 			if state.Pause != nil || streak != 0 {
 				t.Errorf("重开引起暂停的项后应清除空答暂停与计数，实际 %+v，连续项数 %d", state, streak)
 			}
-			if got.Status != tc.want || got.Route != tc.route || got.MatchRuleVersion != current || got.RuleVersion != current ||
+			if tc.want == "resolved" {
+				if got.Status != "resolved" || got.Resolution == nil || *got.Resolution != "superseded" || got.NextAttemptAt != nil {
+					t.Fatalf("应结清旧识别项：%+v", got)
+				}
+				return
+			}
+			if got.Status != tc.want || got.Route != tc.route || got.MatchRuleVersion != current || got.RuleVersion != before.RuleVersion ||
 				got.InputDigest != before.InputDigest || got.EmptyCount != 0 || got.Attempts != 0 ||
 				got.ReviewRetries != 0 || got.NextAttemptAt != nil || got.ShelvedReason != nil {
 				t.Fatalf("新版本应重开空答项并清除计数和退避，实际 %+v", got)
 			}
 			states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{release})
 			requirePendingRefreshOK(t, err)
-			if state := states[release]; state.RequeryMatchVersion != current {
-				t.Errorf("重开的识别项应触发程序重查，实际 %+v", state)
+			if state := states[release]; state.RequeryMatchVersion != 0 {
+				t.Errorf("重开收尾项后发行仍无需重查，实际 %+v", state)
 			}
 			f.exec(t, `UPDATE curation_pending_items SET status='shelved',empty_count=3,model_stop_code='no_result' WHERE id=$1`, id)
 			if again := reopen(); again.Status != "shelved" || again.EmptyCount != 3 {

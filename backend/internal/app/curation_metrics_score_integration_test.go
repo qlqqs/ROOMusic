@@ -15,6 +15,8 @@ type metricScore struct {
 }
 
 type metricDetail struct {
+	IdentificationCoverageGap bool `json:"identification_coverage_gap,omitempty"`
+
 	ID            string              `json:"id"`
 	Shape         string              `json:"shape"`
 	OracleInfoGap bool                `json:"oracle_information_gap,omitempty"`

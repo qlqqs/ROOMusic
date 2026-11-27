@@ -51,8 +51,24 @@ func TestPostgreSQLStewardHTTPProbeUnsupportedSavesAndOverrideAllowsMessages(t *
 	if settings.Endpoint != s.URL+"/changed" || settings.Protocol != "openai" || settings.Model != "probed-model" || !settings.KeySaved || settings.KeyLastFour != "5678" || settings.ProbedAt == nil || settings.UpdatedAt == nil {
 		t.Fatalf("不支持工具的有效探测没有保存设置：%s", w.Body)
 	}
-	if probe.Protocol != provider.ProtocolOpenAI || probe.ToolSupport != provider.ToolSupportUnsupported || len(probe.Models) != 1 || probe.Models[0].ID != "probed-model" || len(probe.Failures) != 2 || probe.ResponsesAvailable || probe.Failures[0].Step != "responses" || probe.Failures[0].Protocol != provider.ProtocolResponses || probe.Failures[0].Error.Kind != provider.ErrorToolUnsupported || probe.Failures[1].Step != "tools" || probe.Failures[1].Protocol != provider.ProtocolOpenAI || probe.Failures[1].Error.Kind != provider.ErrorToolUnsupported {
+	wantFailures := []struct {
+		step     string
+		protocol provider.Protocol
+	}{
+		{"responses", provider.ProtocolResponses},
+		{"tools", provider.ProtocolOpenAI},
+		{"reasoning_effort", provider.ProtocolOpenAI},
+	}
+	if probe.Protocol != provider.ProtocolOpenAI || probe.ToolSupport != provider.ToolSupportUnsupported ||
+		probe.ReasoningEffort != provider.ToolSupportUnsupported || probe.ResponsesAvailable ||
+		len(probe.Models) != 1 || probe.Models[0].ID != "probed-model" || len(probe.Failures) != len(wantFailures) {
 		t.Fatalf("不支持工具的报告不完整：%s", settings.ProbeResult)
+	}
+	for i, want := range wantFailures {
+		got := probe.Failures[i]
+		if got.Step != want.step || got.Protocol != want.protocol || got.Error == nil || got.Error.Kind != provider.ErrorToolUnsupported {
+			t.Fatalf("探测失败步骤 %d 应为 %s/%s 且标记工具不支持，得到 %+v", i+1, want.protocol, want.step, got)
+		}
 	}
 	read := f.request("admin", "GET", "me/steward/settings", nil)
 	apiStatus(t, read, 200, "")

@@ -52,6 +52,17 @@ func modelDigest(t *testing.T, f *programFixture) string {
 
 func modelClaim(t *testing.T, f *curationFixture, conversation string, want curation.PendingItem) curation.PendingItem {
 	t.Helper()
+	if want.Kind == "release_match" || want.Kind == "recording_match" {
+		// 规则 111 的调度器不再领取识别项。直接恢复旧会话已经领取的行，测试仍可使用的处理入口。
+		mustExec(t, f.application, `UPDATE curation_pending_items SET status='in_progress',conversation_id=$2,
+			claimed_at=now(),updated_at=now(),next_attempt_at=NULL WHERE id=$1 AND status IN ('waiting_model','waiting_route')`, want.ID, conversation)
+		item, err := f.writer.PendingItem(t.Context(), want.ID)
+		requireCurationOK(t, err)
+		if item.Status != "in_progress" || item.ConversationID != conversation {
+			t.Fatalf("合成旧识别项未绑定到会话：%+v", item)
+		}
+		return item
+	}
 	items, err := f.writer.ClaimPendingItems(t.Context(), conversation, time.Now(), 1)
 	requireCurationOK(t, err)
 	if len(items) != 1 || items[0].ID != want.ID {
@@ -108,6 +119,8 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 	f.enable(t)
 	remote := programAlbum("Album A", "Artist A")
 	f.source.releases[remote.ID] = remote
+	track, _ := externalTrack(t, f.application, f.a)
+	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
 	_, otherGroup := insertGroupedRelease(t, f.application, f.rootID,
 		groupedRelease{title: "已有版本", artist: "Artist A", tracks: []string{"present"}})
 	other := programString(t, f.application, `SELECT id FROM releases WHERE group_id=$1`, otherGroup)
@@ -124,22 +137,19 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 	batch := f.batch(t, "model")
 	opt := program.ApplyOptions{Key: uuid.New(), Batch: batch, PendingItemID: item.ID,
 		Source: curation.Source{Kind: "model", Provider: model, Basis: "合成比对依据"}}
-	_, err = matcher.Apply(ctx, plan, opt)
-	curationCRequireProblem(t, err, 409, "approval_required")
-	f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE batch_id=$1`, batch)
-	opt.ApprovedReviewID = uuid.New()
-
+	if !plan.Verification.Direct || plan.Verification.Contradicted {
+		t.Fatalf("逐轨结构及真实时长已经核实：%+v", plan.Verification)
+	}
 	got, err := matcher.Apply(ctx, plan, opt)
 	requireCurationOK(t, err)
-	if len(got.OperationIDs) != 3 || got.OperationID != got.OperationIDs[0] {
+	if len(got.OperationIDs) != 4 || got.OperationID != got.OperationIDs[0] {
 		t.Fatalf("匹配操作=%+v", got)
 	}
-	for i, kind := range []string{operations.TypeExternalLink, "release_auto_correction", "release_group_change"} {
+	for i, kind := range []string{operations.TypeExternalLink, "release_auto_correction", "release_auto_correction", "release_group_change"} {
 		f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE id=$1 AND operation_type=$2 AND batch_id=$3
 			AND origin->>'provider_kind'='model' AND origin->>'provider'='acme-model--x' AND origin->>'conversation_id'=$4`,
 			got.OperationIDs[i], kind, batch, item.ConversationID)
 	}
-	track, _ := externalTrack(t, f.application, f.a)
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, f.a, remote.ID)
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, track, remote.Media[0].Tracks[0].RecordingID)
 	f.assertCount(t, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='barcode' AND text_value=$2`, f.a, remote.Barcode)
@@ -156,7 +166,7 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 	if replay.OperationID != got.OperationID || !slices.Equal(replay.OperationIDs, got.OperationIDs) {
 		t.Fatalf("重放=%+v，首次=%+v", replay, got)
 	}
-	f.assertCount(t, 3, `SELECT count(*) FROM operations WHERE batch_id=$1`, batch)
+	f.assertCount(t, 4, `SELECT count(*) FROM operations WHERE batch_id=$1`, batch)
 	f.run(t)
 	if next := f.assertRelease(t, f.a, "matched", "model"); next.Attempts != state.Attempts || next.Generation != state.Generation {
 		t.Fatalf("程序重跑前后的工作状态为 %+v 和 %+v", state, next)
@@ -165,11 +175,11 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 	f.assertCount(t, 0, `SELECT count(*) FROM external_links WHERE operation_id=$1`, got.OperationID)
 	requireCurationOK(t, f.writer.CloseBatch(ctx, batch))
 	result := f.scope(t, curation.Scope{Kind: "batch", ID: batch}, "", uuid.New(), uuid.New())
-	if result.Reverted != 2 || len(result.Skipped) != 0 {
-		t.Fatalf("按批撤销=%+v，期望撤销余下两条", result)
+	if result.Reverted != 3 || len(result.Skipped) != 0 {
+		t.Fatalf("按批撤销=%+v，期望撤销余下三条", result)
 	}
 	f.assertCount(t, 1, `SELECT count(*) FROM releases WHERE id=$1 AND group_id=$2`, f.a, f.groupA)
-	f.assertCount(t, 0, `SELECT count(*) FROM release_auto_values WHERE operation_id=$1`, got.OperationIDs[1])
+	f.assertCount(t, 0, `SELECT count(*) FROM release_auto_values WHERE operation_id IN ($1,$2)`, got.OperationIDs[1], got.OperationIDs[2])
 }
 
 func TestPostgreSQLCurationModelRecording(t *testing.T) {

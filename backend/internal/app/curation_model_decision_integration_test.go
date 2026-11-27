@@ -140,7 +140,7 @@ func TestPostgreSQLCurationModelAPI(t *testing.T) {
 	checkSettings(map[string]any{"model": strings.Repeat("x", 200), "daily_token_limit": 1000000000000}, strings.Repeat("x", 200), float64(1000000000000))
 	checkSettings(map[string]string{"model": ""}, "", float64(1000000000000))
 	checkSettings(map[string]any{"daily_token_limit": nil}, "", nil)
-	f.pending(t, f.a)
+	f.verification(t, f.a)
 	p := f.progress(t)
 	if p.State != "disabled" || p.Items.WaitingModel != 1 || p.Items.InProgress != 0 || p.Items.WaitingHuman != 0 || p.Items.Shelved != 0 || p.DailyTokenLimit != nil || p.Today.Date != "2026-01-02" {
 		t.Fatalf("进度的模型段 %+v", p)
