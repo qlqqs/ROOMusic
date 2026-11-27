@@ -140,6 +140,7 @@
 | 字段 | 类型与含义 |
 | --- | --- |
 | `release_id`、`title`、`artist` | 本地发行 UUID、有效专辑名、有效专辑艺人；无专辑艺人时使用艺人。 |
+| `group_id` | 该发行当前所属的本地专辑组 UUID。专辑详情链接为 `/albums/{group_id}?release={release_id}`。 |
 | `accepted_differences` | 字符串数组。同组多版通过且没有软差异时为 `[]`。 |
 | `version_uncertain` | 布尔值，按上述版本存疑条件计算。 |
 | `level` | `release` 为具体版本，`release_group` 为发行组。 |

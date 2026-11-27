@@ -10,7 +10,7 @@ import (
 )
 
 const relaxedRows = visibleReleasesCTE + `, matches AS (
- SELECT m.*,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist
+ SELECT m.*,r.group_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist
  FROM curation_edition_matches m JOIN visible v ON v.id=m.release_id
  JOIN release_effective r ON r.id=m.release_id WHERE m.relaxed)`
 
@@ -27,7 +27,7 @@ func (w *Writer) RelaxedMatches(ctx context.Context, scope string, page, size in
 		return nil, operations.Invalid("invalid_input", "匹配范围无效")
 	}
 	var data []byte
-	err := w.db.QueryRowContext(ctx, relaxedRows+`, filtered AS(SELECT release_id,title,artist,accepted_differences,version_uncertain,level,checked_at FROM matches WHERE $1='all' OR version_uncertain)
+	err := w.db.QueryRowContext(ctx, relaxedRows+`, filtered AS(SELECT release_id,group_id,title,artist,accepted_differences,version_uncertain,level,checked_at FROM matches WHERE $1='all' OR version_uncertain)
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY checked_at DESC,release_id) FROM
  (SELECT * FROM filtered ORDER BY checked_at DESC,release_id LIMIT $3 OFFSET ($2::bigint-1)*$3) i),'[]'),
  'pagination',jsonb_build_object('page',$2::bigint,'page_size',$3::integer,'total',(SELECT count(*) FROM filtered)))`, scope, page, size).Scan(&data)

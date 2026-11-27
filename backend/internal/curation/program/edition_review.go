@@ -47,7 +47,7 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 			if err != nil {
 				return nil, "", err
 			}
-			if len(page.Items) > 0 && !page.Complete {
+			if !page.Complete && (len(page.Items) > 0 || page.Count != nil && *page.Count > 0) {
 				return nil, "", nil
 			}
 			list.items = page.Items
