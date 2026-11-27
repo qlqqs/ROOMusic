@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "艺人分隔符、歌词署名与占位规则（A 线）"}
+{"file": ".trellis/spec/backend/library-scan-grouping.md", "reason": "文件夹元数据与专辑艺人决策（A 线）"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "识别步骤、部分覆盖、署名拆分与模型调用规则（B、C 线）"}
+{"file": "docs/architecture/adr/0009-curation-chain-review.md", "reason": "整理链现行原则与版本规则"}
