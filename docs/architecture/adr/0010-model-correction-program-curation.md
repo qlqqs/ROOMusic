@@ -152,7 +152,7 @@
 
 ## 8. 落地位置
 
-任务记录在 `.trellis/tasks/11-27-model-authority/`：设计见 `design.md`，真机验收见 `research/`。
+任务记录在本机归档 `.trellis/tasks/archive/2026-11/11-27-model-authority/`（本机归档，不在仓库里）：设计见 `design.md`，真机验收见 `research/`。
 
 | 批次 | 内容 | 状态 |
 |---|---|---|

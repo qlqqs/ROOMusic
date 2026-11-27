@@ -1,6 +1,0 @@
-{"file": ".trellis/tasks/11-27-model-authority/design.md", "reason": "第 1 步规则与验收（1.1–1.13）、第 0 步试填命令（2.2）"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对改动后规格是否同步"}
-{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "核对请求计数改动"}
-{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "核对撤销与不再提出语义"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试覆盖与合成数据"}
-{"file": ".trellis/spec/frontend/index.md", "reason": "R2 前端改动的规范入口"}
