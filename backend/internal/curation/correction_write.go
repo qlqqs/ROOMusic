@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path"
 	"slices"
 	"strconv"
 
@@ -24,8 +25,9 @@ type correctionSnapshot struct {
 
 type correctionSource struct {
 	FillCitation
-	Path string `json:"path"`
-	Cue  string `json:"cue,omitempty"`
+	Directory string `json:"directory,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Cue       string `json:"cue,omitempty"`
 }
 type correctionValue struct {
 	release, track, field, display, scan, value string
@@ -46,13 +48,18 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 	var out []correctionValue
 	for _, r := range item.Releases {
 		files := map[string]FillFile{}
+		directories := map[string]bool{}
 		for _, f := range r.Files {
 			files[f.ID] = f
+			directories[path.Dir(f.Path)] = true
 		}
 		byField := map[[2]string][]int{}
 		var keys [][2]string
 		for i, c := range checks {
 			_, member := files[c.Source.File]
+			if dir := c.Source.Directory; dir != "" {
+				member = directories[dir] && (c.Target == r.ID || c.Field == "group" && c.Target == dir)
+			}
 			if !member || !c.Accepted || (!c.Different && correctionDisplay(c.Field) != "") {
 				continue
 			}
@@ -69,7 +76,9 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			for _, i := range indices {
 				source := checks[i].Source
 				f := files[source.File]
-				v.sources = append(v.sources, correctionSource{source, f.Path, f.Cue})
+				src := correctionSource{FillCitation: source, Path: f.Path, Cue: f.Cue, Directory: source.Directory}
+				src.FillCitation.Directory = ""
+				v.sources = append(v.sources, src)
 			}
 			if fillArtist(c.Field) && len(indices) > 1 {
 				split, ok := fillArtistSplit(files[c.Source.File], checks, indices)

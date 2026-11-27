@@ -359,11 +359,11 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 容器内执行 `roomusic curation fill-trial [--limit 50] [--batch 8] [--out 文件] [--probe-hints]`。CLI 通过数据目录的私有 Unix 套接字 `.runtime/fill-trial.sock` 使用运行中实例的整理模型。选样、配置与探测证据在同一只读快照内领取，随后关闭事务。模型调用零工具，认证由实例处理；试填不写业务表、会话、每日用量或来源缓存。可选 MusicBrainz 探测共用实例每秒一次的限速器，结果随 JSON 报告输出。
 
-模型行以短项号 `iN` 和真实来源 `digest` 双重绑定。发行 `rN`、曲目文件 `fN` 和目录 `dN` 在项内独立编号，从 1 开始；文件号跨本项所有发行连续，目录号按输入目录顺序。报告的 `albums[].input.id_map` 保存短号到真实项号、发行号、文件号或目录路径的对照。还原字段目标、出处文件和线索的发行号后才核对，未知出处记 `unknown_source_file`，未知字段目标记 `invalid_target_or_field`。记忆只用于查询线索。
+模型行以短项号 `iN` 和真实来源 `digest` 双重绑定。发行 `rN`、曲目文件 `fN` 和目录 `dN` 在项内独立编号，从 1 开始；文件号跨本项所有发行连续，目录号按输入目录顺序。报告的 `albums[].input.id_map` 保存短号到真实项号、发行号、文件号或目录路径的对照。还原字段目标、出处文件或目录和线索的发行号后才核对，未知出处编号分别记 `unknown_source_file` 或 `unknown_source_directory`，未知字段目标记 `invalid_target_or_field`。记忆只用于查询线索。
 
-`backend/internal/curation/fill_verify.go` 的 `CheckFillFields(item FillItem, fields []FillField) []FillCheck` 要求逐字引文位于指定文件的标签或路径段中。完整来源和引文都须能导出值，真实标签只允许删除式清理，同一出处片段不能同时填专辑名和艺人。
+`backend/internal/curation/fill_verify.go` 的 `CheckFillFields(item FillItem, fields []FillField) []FillCheck` 要求逐字引文位于指定文件的标签、音频或 CUE 路径段或指定目录的路径段中。完整来源和引文都须能导出值，真实标签只允许删除式清理，同一出处片段不能同时填专辑名和艺人。
 
-- 引文从标签、音频路径段 `segment`、CUE 路径段 `cue_segment` 或旧编码读法 `encoding + tag` 取得，段号从零开始。括注包括半角、全角圆括号、方括号、【】和花括号。地区、介质、版本词、目录号、条码和类型可取括注内的逗号分段。提示词与核对器共用 `FillNoiseWords`。
+- 引文从标签、音频路径段 `segment`、CUE 路径段 `cue_segment`、目录路径段 `directory_id + segment` 或旧编码读法 `encoding + tag` 取得，段号从零开始。括注包括半角、全角圆括号、方括号、【】和花括号。地区、介质、版本词、目录号、条码和类型可取括注内的逗号分段。提示词与核对器共用 `FillNoiseWords`。
 - 专辑名和曲名共用第 5.5 节的标题清理规则。归组可删括注，结果只作目录键线索。年份可取日期开头的四位年。
 - 署名按扫描层实际存储的艺人集合比较。多行拆分必须在完整出处中按序定位并重建连接符。可以去掉同一人的括注别名，另以 `alias` 提交；带 CV、Vo.、feat.、with 等角色标记的括注不作别名。修正不接收碟号、曲号或作词、作曲等角色署名。
 - 只读试填保留按范围选样、短编号还原、可选的查询线索探测、拆批以及每次出站的原答和用量报告。
@@ -371,6 +371,10 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 ### 5.5 模型修正层
 
 发行投影以 `loadLocalScopes(explicit=true)` 确定连通目录。迁移 0113 的 `curation_correction_scopes` 以 `directory_key` 为主键，存 `release_ids`、`source_digest`、`status`、`attempts`、`run_id`、`claimed_at`、`next_attempt_at`、`last_error`、`result`、`model`、`operation_id` 和 `finished_at`。源摘要按文件的路径、CUE、原标签、CUE 标签及旧编码原始字节计算。规则升级或模型配置改变保留已完成的范围。
+
+模型的每个字段须给出 `source` 和逐字 `quote`。文件标签用 `file_id + tag`（旧编码可加 `encoding`），音频路径用 `file_id + segment`，CUE 路径用 `file_id + cue_segment`，目录路径用 `directory_id + segment`。目录段号从零开始，按目录自身的相对路径用 `/` 分段。`group` 可引用本目录；发行字段可引用该发行直接含文件的目录；曲目字段引用本文件。核对结果中目录出处的 `directory_id` 已还原为目录路径。缺必填键、未知键、键值类型错误、重复键或混用出处形式时，该字段记 `invalid_source`，同一行其他字段继续核对。行的 `item_id/digest/fields` 必填，`hints` 可选；未知或重复的行级键仍使整行无效。
+
+迁移 0114 仅将 `shelved` 且 `last_error=invalid_row` 的范围放回 `waiting`，清零尝试次数并清除错误和下次尝试时间。其 down 为空操作，保留其后的领取和处理进度。
 
 修正与试填使用同一条标题规则。专辑名和曲名只可去首尾空白、文件名扩展名、整段均为噪声词的括注，以及两侧带空白的横线分开的、有艺人出处支持的一侧。曲名还可去掉文件名开头的碟曲编号。两者均保留版本括注和后缀，包括豪华版、Deluxe、Edition、Single、EP、Live、Instrumental、Remix、Acoustic、Remaster、Remastered、Edit、Version、Mix 等。带 feat.、ft.、with 等署名的括注也要保留。例如 `01 夜航 (Live) [FLAC].flac` 可提取曲名 `夜航 (Live)`。
 
@@ -389,7 +393,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | 管理员接口（前缀 `/api/v1/admin/curation`） | 请求与响应 |
 | --- | --- |
 | `GET /progress` | `correction` 含 `corrected_releases/written_fields/waiting/in_progress/shelved` 整数、可空 `rejection_rate` 比例及可空 `pause_reason/reason_detail`。前两项按当前有效记录计，后面三项按范围计。 |
-| `GET /corrections` | `page/page_size` 默认 1/50，最多 100。响应 `items[{release_id,group_id,title,artist,fields[{track_id,field,before,after,sources,directory_key,operation_id,active}]}]` 和 `pagination{page,page_size,total}`。出处含文件指纹、相对路径、引文和定位键。 |
+| `GET /corrections` | `page/page_size` 默认 1/50，最多 100。响应 `items[{release_id,group_id,title,artist,fields[{track_id,field,before,after,sources,directory_key,operation_id,active}]}]` 和 `pagination{page,page_size,total}`。文件出处含 `file_id/path/quote` 及相应定位键；目录出处为 `{directory,segment,quote}`，directory 是还原后的相对目录。 |
 | `POST /corrections/revert` | `{"scope":"all"}` 或 `{"scope":"release","release_id":"UUID"}`，返回 `{reverted,skipped:[{operation_id,code}],next_cursor:null}`。按发行撤销跨发行操作时仅撤目标成员，显示值及署名拆分沿用自动撤销，识别线索按目标和值写抑制。 |
 | `POST /corrections/retry` | 空请求体，将搁置范围放回待修正并解除拒绝率暂停，返回 `{"count":范围数}`。 |
 | `POST /releases/{id}/correction` | 空请求体，令该发行所在范围重新等待领取，返回 `{"count":范围数}`。 |
