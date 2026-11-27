@@ -22,7 +22,7 @@ export function Brand({ onNavigate }: { onNavigate?: () => void }) {
 function VersionTag({ onNavigate }: { onNavigate: (() => void) | undefined }) {
   const build = useBuildInfo();
   const version = build.data?.version;
-  const label = version === undefined ? null : version === null ? "dev" : `v${version}`;
+  const label = version === undefined ? null : version === null ? "dev" : version;
   const tip = useTooltip(label === null ? undefined : "关于");
   if (label === null) return null;
   return (

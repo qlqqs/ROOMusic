@@ -19,7 +19,7 @@ describe("左上角版本标签", () => {
     await screen.findByRole("heading", { level: 1, name: "概览" });
     const tag = (await screen.findAllByRole("link", { name: "版本 0.8.3，关于" }))[0];
     if (tag === undefined) throw new Error("没有版本标签");
-    expect(tag.textContent).toBe("v0.8.3");
+    expect(tag.textContent).toBe("0.8.3");
     await userEvent.click(tag);
     expect(history.location.pathname).toBe("/settings/about");
   });

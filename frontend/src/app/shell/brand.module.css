@@ -1,11 +1,13 @@
 .row {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .brand {
+  flex: none;
   color: var(--text-primary);
   font-family: var(--font-heading);
   font-size: var(--fs-18);
@@ -14,21 +16,21 @@
   text-decoration: none;
 }
 
-/* 细线框的等宽小字：跟在字标后面，不抢品牌的分量。 */
+/* 等宽次要色小字，跟在字标后面，不抢品牌的分量；侧栏放不下框线。预发布版本号较长时截断，完整版本在读屏名里。 */
 .version {
-  padding: 0 5px;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-decoration: none;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .version:hover {
-  border-color: currentColor;
   color: var(--text-accent);
+  text-decoration: underline;
 }
