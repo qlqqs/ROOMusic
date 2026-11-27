@@ -9,6 +9,7 @@ import { programStateText, queueNames, queueText } from "../curation-text";
 import { useCurationClassifications, useCurationProgress } from "../hooks/use-curation";
 import { RecheckAllButton } from "./retry-items";
 import { EvidenceProviderRow } from "./evidence-provider-row";
+import { RelaxedMatchesRow } from "./relaxed-matches-row";
 import styles from "./curation-sections.module.css";
 
 /** 已处理的比例：没有发行时为 0。 */
@@ -107,6 +108,7 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
           ))}
       <ClassificationRow />
       <EvidenceProviderRow refresh={refresh} />
+      <RelaxedMatchesRow refresh={refresh} />
       {progress.batch === null ? null : (
         <SettingRow label="当前批次" plainLabel>
           <span className={styles.value}>

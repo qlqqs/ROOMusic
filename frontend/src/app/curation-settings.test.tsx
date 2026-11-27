@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { decodeConflictPage, decodeCurationSources } from "../features/curation/api/decoders";
+import { decodeConflictPage, decodeCurationSources, type RelaxedMatchDTO } from "../features/curation/api/decoders";
 import type { OperationChangesDTO } from "../features/governance/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
@@ -417,6 +417,86 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     expect(screen.getByRole("menuitem", { name: "查看依据库内佐证的改动" })).toBeTruthy();
     await user.click(screen.getByRole("menuitem", { name: "撤销依据库内佐证的全部自动修改" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+});
+
+describe("放宽规则匹配", () => {
+  const relaxedOf = (index: number, overrides: Partial<RelaxedMatchDTO> = {}): RelaxedMatchDTO => ({
+    release_id: `00000000-0000-4000-a000-${String(index).padStart(12, "0")}`,
+    group_id: `00000000-0000-4000-b000-${String(index).padStart(12, "0")}`,
+    title: `合成专辑 ${index}`,
+    artist: "合成乐队",
+    accepted_differences: ["barcode_mismatch", "duration_soft"],
+    version_uncertain: true,
+    level: "release_group",
+    checked_at: `2026-01-0${(index % 9) + 1}T08:00:00Z`,
+    ...overrides,
+  });
+
+  it("进度里写全部与版本存疑的张数；列表链到这一版的详情，可以只看版本存疑的", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.relaxed = [
+      relaxedOf(1),
+      relaxedOf(2, { accepted_differences: ["title_mismatch"], version_uncertain: false, level: "release" }),
+      relaxedOf(3, { accepted_differences: [], version_uncertain: true }),
+    ];
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/curation" });
+    const progress = await group("进度");
+    expect(await within(progress).findByLabelText("全部 3 张")).toBeTruthy();
+    expect(within(progress).getByLabelText("版本存疑 2 张")).toBeTruthy();
+
+    const list = await group("放宽规则匹配的专辑");
+    const first = await within(list).findByRole("link", { name: "合成专辑 1" });
+    expect(first.getAttribute("href")).toBe(`/albums/${relaxedOf(1).group_id}?release=${relaxedOf(1).release_id}`);
+    expect(within(list).getByText(/认到组 · 接受的差异：条码对不上、时长略有出入 ·/)).toBeTruthy();
+    expect(within(list).getByText(/认到版本 · 接受的差异：标题对不上 ·/)).toBeTruthy();
+    expect(within(list).getByText(/认到组 · 同组几版都对得上 ·/)).toBeTruthy();
+    expect(within(list).getAllByText("，版本存疑")).toHaveLength(2);
+
+    await user.click(within(list).getByRole("button", { name: "版本存疑" }));
+    await waitFor(() => expect(within(list).queryByRole("link", { name: "合成专辑 2" })).toBeNull());
+    expect(within(list).getByRole("link", { name: "合成专辑 3" })).toBeTruthy();
+    expect(within(list).getByRole("button", { name: "版本存疑" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("没有放宽规则匹配时列表说明没有，撤销项停用", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/curation" });
+    const list = await group("放宽规则匹配的专辑");
+    expect(await within(list).findByText("没有按放宽规则认到的专辑。")).toBeTruthy();
+    const progress = await group("进度");
+    await within(progress).findByLabelText("全部 0 张");
+    await user.click(within(progress).getByRole("button", { name: "放宽规则匹配的更多操作" }));
+    expect((screen.getByRole("menuitem", { name: "撤销全部放宽规则匹配" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("menuitem", { name: "只撤版本存疑的" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("只撤版本存疑的：确认框写明张数与“不再提出”，分段撤销用同一个幂等键，结果写撤了几张", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.revertPageSize = 2;
+    curation.relaxed = [relaxedOf(1), relaxedOf(2), relaxedOf(3), relaxedOf(4, { accepted_differences: ["title_mismatch"], version_uncertain: false, level: "release" })];
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/curation" });
+    const progress = await group("进度");
+    await within(progress).findByLabelText("版本存疑 3 张");
+    await user.click(within(progress).getByRole("button", { name: "放宽规则匹配的更多操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "只撤版本存疑的" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "撤销版本存疑的放宽规则匹配？" }));
+    expect(dialog.getByText(/撤掉 3 张专辑的外部对应/)).toBeTruthy();
+    expect(dialog.getByText("撤销之后，这些对应不会再自动提出；需要时可以在“不再提出”里清除。")).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: "撤销" }));
+    expect(await within(progress).findByText("撤销了 3 张。")).toBeTruthy();
+    const requests = api.requestsTo("POST", "/api/v1/admin/curation/relaxed-matches/revert");
+    expect(requests.map((request) => request.body)).toEqual([{ scope: "version_uncertain" }, { scope: "version_uncertain", cursor: relaxedOf(2).release_id }]);
+    const keys = new Set(requests.map((request) => request.headers.get("Idempotency-Key")));
+    expect(keys.size).toBe(1);
+    expect(curation.relaxed.map((item) => item.release_id)).toEqual([relaxedOf(4).release_id]);
+    expect(await within(progress).findByLabelText("全部 1 张")).toBeTruthy();
   });
 });
 

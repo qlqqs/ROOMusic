@@ -13,6 +13,10 @@ export const curationKeys = {
   /** 一张发行在各来源的识别结论（专辑详情的管理员区块）。 */
   matchResults: (generation: number, releaseId: string) => viewerQueryKey(generation, "curation", "match-results", releaseId),
   classifications: (generation: number) => viewerQueryKey(generation, "curation", "classifications"),
+  /** 放宽规则匹配的计数与分页列表（整理页）。 */
+  relaxed: (generation: number) => viewerQueryKey(generation, "curation", "relaxed"),
+  relaxedCounts: (generation: number) => viewerQueryKey(generation, "curation", "relaxed", "counts"),
+  relaxedPage: (generation: number, scope: string, page: number) => viewerQueryKey(generation, "curation", "relaxed", scope, page),
   evidenceCount: (generation: number, provider: string) => viewerQueryKey(generation, "curation", "evidence-count", provider),
   batches: (generation: number) => viewerQueryKey(generation, "curation", "batches"),
   batchPage: (generation: number, page: number) => viewerQueryKey(generation, "curation", "batches", page),

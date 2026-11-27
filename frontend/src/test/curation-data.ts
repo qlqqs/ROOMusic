@@ -9,6 +9,7 @@ import type {
   CurationSettingsDTO,
   CurationSourceDTO,
   ProgramState,
+  RelaxedMatchDTO,
   SuppressionDTO,
 } from "../features/curation/api/decoders";
 import { failure, type ApiResult } from "./catalog-data";
@@ -57,6 +58,10 @@ export type CurationData = {
   classifications: CurationClassificationsDTO["releases"] | null;
   /** 有冲突的专辑（ADR 0009 第 6.3 节）：默认没有；挑选一张后从这里移除。 */
   conflicts: ConflictPageDTO["items"];
+  /** 放宽规则匹配（design 1.7）：默认没有；整批撤销后从这里移除。每张算一条可撤销的操作。 */
+  relaxed: RelaxedMatchDTO[];
+  /** 放宽规则匹配撤销：幂等键对应的范围（同键换范围回 409）。 */
+  relaxedReverts: Map<string, string>;
   /** 五条程序队列（整理链 B）；为 null 时都空闲、已排空。 */
   queues: CurationQueueDTO[] | null;
 };
@@ -91,6 +96,8 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     suppressions: [],
     classifications: null,
     conflicts: [],
+    relaxed: [],
+    relaxedReverts: new Map(),
     queues: null,
     revertPageSize: 100,
     fingerprintAvailable: true,
@@ -329,6 +336,37 @@ export function respondToScopeRevert(data: CurationData, key: string | null, bod
   const last = candidates.at(-1);
   const more = last !== undefined && after.filter((record) => record.revertedBy === null && !candidates.includes(record)).length > 0;
   return { status: 200, body: { next_cursor: more && last !== undefined ? last.id : null, reverted, skipped } };
+}
+
+/** 放宽规则匹配的计数：按发行去重的全部与版本存疑。 */
+export function respondToRelaxedCounts(data: CurationData): ApiResult {
+  return { status: 200, body: { all: data.relaxed.length, version_uncertain: data.relaxed.filter((item) => item.version_uncertain).length } };
+}
+
+/** 放宽规则匹配的一页：scope 只认 all 与 version_uncertain，按查询时间从新到旧。 */
+export function respondToRelaxedMatches(data: CurationData, query: URLSearchParams): ApiResult {
+  const scope = query.get("scope") ?? "all";
+  if (scope !== "all" && scope !== "version_uncertain") return failure(400, "invalid_input", "范围无效");
+  const ordered = data.relaxed.filter((item) => scope === "all" || item.version_uncertain).sort((a, b) => b.checked_at.localeCompare(a.checked_at) || a.release_id.localeCompare(b.release_id));
+  const result = paged(ordered, query);
+  if ("status" in result) return result;
+  return { status: 200, body: { items: result.slice, pagination: { page: result.page, page_size: result.pageSize, total: ordered.length } } };
+}
+
+/** 整批撤销放宽规则匹配的一段：每段至多 revertPageSize 张，游标是上一段最后一张的发行编号；同键换范围回 409。 */
+export function respondToRelaxedRevert(data: CurationData, key: string | null, body: unknown): ApiResult {
+  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  const request = typeof body === "object" && body !== null ? (body as { scope?: unknown; cursor?: unknown }) : {};
+  const scope = request.scope;
+  if (scope !== "all" && scope !== "version_uncertain") return failure(400, "invalid_input", "范围无效");
+  const previous = data.relaxedReverts.get(key);
+  if (previous !== undefined && previous !== scope) return failure(409, "idempotency_conflict", "同一个幂等键用于不同的范围");
+  data.relaxedReverts.set(key, scope);
+  const candidates = data.relaxed.filter((item) => scope === "all" || item.version_uncertain).slice(0, data.revertPageSize);
+  data.relaxed = data.relaxed.filter((item) => !candidates.includes(item));
+  const more = data.relaxed.some((item) => scope === "all" || item.version_uncertain);
+  const last = candidates.at(-1);
+  return { status: 200, body: { affected_releases: candidates.length, reverted: candidates.length, next_cursor: more && last !== undefined ? last.release_id : null, skipped: [] } };
 }
 
 export function respondToSuppressions(data: CurationData, query: URLSearchParams): ApiResult {
