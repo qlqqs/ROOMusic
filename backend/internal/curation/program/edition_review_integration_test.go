@@ -501,7 +501,7 @@ func TestPostgreSQLProgramEditionUpgrade111Recheck(t *testing.T) {
 			f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
 			if state.Status != "matched" || state.MatchRuleVersion != MatchRuleVersion || state.Generation != 7 ||
 				state.RequeryMatchVersion != 0 || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(f.now.Add(editionReviewInterval)) {
-				t.Fatalf("保留旧对应后应完成 111 重查并安排 90 天复核：%+v", state)
+				t.Fatalf("保留旧对应后应完成规则 %d 的重查并安排 90 天复核：%+v", MatchRuleVersion, state)
 			}
 			f.count(t, 0, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND needs_work`, f.releaseID)
 		})

@@ -124,7 +124,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 				if err != nil {
 					return m, err
 				}
-				return m, w.finishEditionUpgrade(ctx, state, e, owner, m)
+				return m, w.finishEditionUpgrade(ctx, u, e, owner, m)
 			}
 		}
 	}
