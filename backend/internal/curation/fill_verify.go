@@ -44,10 +44,14 @@ var fillTrackFields = []string{"disc_number", "track_number", "title", "artist",
 var fillSplit = regexp.MustCompile(`\s+[-–—]\s+|[,，、;/；&＆|×]|\s+(?i:feat\.?|ft\.?|featuring|with|x)\s+`)
 var fillDash = regexp.MustCompile(`\s+[-–—]\s+`)
 var fillDigits = regexp.MustCompile(`[0-9]+`)
-var fillRolePrefix = regexp.MustCompile(`(?i)^(?:feat|ft|featuring|with|cv|vo|vocal)[.：:\s]+`)
+var fillRolePrefix = regexp.MustCompile(`(?i)^(?:feat|ft|featuring|with|cv|vo|vocal)[.．：:\s]+`)
 var fillNote = regexp.MustCompile(`\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】`)
 var fillNoise = regexp.MustCompile(`(?i)(?:\s+|^)(?:flac|alac|mp3|wav|ape|web-dl|cd-rip|[0-9]+kbps)$`)
-var fillPosition = regexp.MustCompile(`(?i)^(?:cd|disc|disk|track)?\s*([0-9]{1,3})(?:\s*[-._ ]\s*(.+))?$`)
+
+const fillPositionPrefix = `[0-9]{1,3}\s*[-._ ]\s*`
+
+var fillPosition = regexp.MustCompile(`(?i)^(?:cd|disc|disk|track)?\s*` + fillPositionPrefix + `(.+)$`)
+var fillTrackPosition = regexp.MustCompile(`^` + fillPositionPrefix + `(.+)$`)
 var fillDate = regexp.MustCompile(`^([0-9]{4})(?:[-/.][0-9]{1,2}){1,2}$`)
 
 func FillFieldNames() []string {
@@ -96,8 +100,13 @@ func fillValues(source, field string, filename bool) []string {
 			bases = append(bases, strings.TrimSuffix(s, ext))
 		}
 		for _, base := range slices.Clone(bases) {
-			if m := fillPosition.FindStringSubmatch(base); m != nil && m[2] != "" {
-				bases = append(bases, m[2])
+			if m := fillPosition.FindStringSubmatch(base); m != nil {
+				bases = append(bases, m[1])
+				if field == "title" {
+					if track := fillTrackPosition.FindStringSubmatch(m[1]); track != nil {
+						bases = append(bases, track[1])
+					}
+				}
 			}
 		}
 	}
@@ -156,7 +165,16 @@ func fillNumberQuoted(segment, quote, value string) bool {
 
 func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	checks := make([]FillCheck, len(fields))
-	type citeKey struct{ file, locator, quote string }
+	type location struct{ owner, locator string }
+	type citedText struct {
+		location
+		text string
+	}
+	const (
+		albumRole = 1 << iota
+		artistRole
+		bothRoles = albumRole | artistRole
+	)
 	type fileRef struct {
 		release *FillRelease
 		file    *FillFile
@@ -171,9 +189,9 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	}
 	type fieldKey struct{ target, field string }
 	count := map[fieldKey]int{}
-	album := map[citeKey]bool{}
-	artist := map[citeKey]bool{}
-	keys := make([]citeKey, len(fields))
+	quoteRoles := map[citedText]int{}
+	valueRoles := map[citedText]int{}
+	locations := make([]location, len(fields))
 	for i, p := range fields {
 		c := FillCheck{FillField: p}
 		checks[i] = c
@@ -195,25 +213,39 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 			continue
 		}
 		count[fieldKey{p.Target, p.Field}]++
-		key := citeKey{f.ID, p.Source.Tag, p.Source.Quote}
-		if n := p.Source.Segment; n != nil && *n >= 0 && *n < len(f.segments()) {
-			key.file = r.ID
-			key.locator = "path/" + strings.Join(f.segments()[:*n+1], "/")
-		}
-		keys[i] = key
-		if p.Field == "album" {
-			album[keys[i]] = true
-		}
-		if p.Field == "artist" || p.Field == "album_artist" {
-			artist[keys[i]] = true
-		}
 		checks[i].Reason = verifyFillField(*r, *f, p)
+		var role int
+		switch p.Field {
+		case "album":
+			role = albumRole
+		case "artist", "album_artist":
+			role = artistRole
+		default:
+			continue
+		}
+		loc := location{f.ID, "tag/" + p.Source.Tag}
+		if n := p.Source.Segment; n != nil {
+			parts := f.segments()
+			if p.Source.Tag != "" || *n < 0 || *n >= len(parts) {
+				continue
+			}
+			loc = location{r.ID, "path/" + strings.Join(parts[:*n+1], "/")}
+		} else if p.Source.Tag == "" {
+			continue
+		}
+		locations[i] = loc
+		if p.Source.Quote != "" {
+			quoteRoles[citedText{loc, p.Source.Quote}] |= role
+		}
+		if p.Value != "" {
+			valueRoles[citedText{loc, p.Value}] |= role
+		}
 	}
 	artists := map[fieldKey][]int{}
 	for i := range checks {
 		c := &checks[i]
-		k := keys[i]
-		if (c.Field == "album" || c.Field == "artist" || c.Field == "album_artist") && k.quote != "" && album[k] && artist[k] {
+		loc := locations[i]
+		if quoteRoles[citedText{loc, c.Source.Quote}] == bothRoles || valueRoles[citedText{loc, c.Value}] == bothRoles {
 			c.Reason = "album_artist_reused_fragment"
 		}
 		if c.Reason == "" && !fillArtist(c.Field) && count[fieldKey{c.Target, c.Field}] > 1 {
