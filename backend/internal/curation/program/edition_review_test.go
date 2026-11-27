@@ -15,17 +15,27 @@ import (
 type editionQueryFixture struct {
 	b3MatchFinder
 	byBarcode, byCatalog curation.ReleasePage
+	byName               func(curation.ReleaseSearch) curation.ReleasePage
 	lookups              []string
 	queryError           error
+	queryErrorAt         int
 }
 
 func (f *editionQueryFixture) SearchReleasePage(_ context.Context, q curation.ReleaseSearch) (curation.ReleasePage, error) {
+	err := f.queryError
+	if f.queryErrorAt > 0 && len(f.lookups)+1 != f.queryErrorAt {
+		err = nil
+	}
+	if q.Title != "" && f.byName != nil {
+		f.lookups = append(f.lookups, "name:"+q.Title)
+		return f.byName(q), err
+	}
 	if len(q.Barcodes) != 0 {
 		f.lookups = append(f.lookups, "barcode")
-		return f.byBarcode, f.queryError
+		return f.byBarcode, err
 	}
 	f.lookups = append(f.lookups, "catalog_number")
-	return f.byCatalog, f.queryError
+	return f.byCatalog, err
 }
 
 func editionPage(rows ...sources.Release) curation.ReleasePage {

@@ -367,7 +367,7 @@
   {
     "id": "one-char",
     "program": "unlisted",
-    "script": "release",
+    "script": "unlisted",
     "local": {
       "directory": "one-char",
       "format": "flac",
@@ -457,24 +457,9 @@
       ]
     },
     "expect": {
-      "release": "8de13d13-2f17-5b01-a240-fad58c36e35a",
-      "group": "e26ca902-d26d-5b18-bd76-50a3538ff14f",
-      "recordings": [
-        "74253cd7-87f1-53e4-95dc-17b1c7e08d37",
-        "2d9a0a75-7450-5bde-83d6-5e31353b1a08",
-        "e3a7174e-720b-5e0a-97f8-67a805273420",
-        "bc20bf2f-4c07-5ed0-a410-dee2bf1fad7c"
-      ],
-      "artists": {
-        "潮芦社": "a9d0ed0d-81ec-5278-92b1-011d450a2750"
-      },
-      "fields": {
-        "label": "弦湾唱片",
-        "album_artist": "潮芦社"
+      "scan": {
+        "title": "枝航圃"
       }
-    },
-    "optional_script_fields": {
-      "title": "枝航谱"
     }
   },
   {

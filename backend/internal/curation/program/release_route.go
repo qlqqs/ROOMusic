@@ -62,9 +62,11 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	retryModel := cursor.resume == "model_recheck" || cursor.resume == "edition_model_review"
 	modelRecheck := review.Method == "model" && hasRecheckableLink(e) && (modelUpgrade || retryModel)
 	due := state.Status == "matched" && state.NextAttemptAt != nil && !w.opts.Now().Before(*state.NextAttemptAt)
-	upgrade := state.RequeryMatchVersion != 0 || state.Status == "matched" && state.MatchRuleVersion < MatchRuleVersion
+	// 抑制标记等同版变更也会登记重查。只有跨过原结论的版本才继续升级识别。
+	editionUpgrade := state.Status == "matched" && (state.MatchRuleVersion < MatchRuleVersion ||
+		state.RequeryMatchVersion == MatchRuleVersion && state.RuleVersion < MatchRuleVersion) || cursor.EditionUpgrade
 	retryEdition := cursor.resume == "edition_review" || cursor.resume == "edition_model_review"
-	editionReview := (e.ExternalID != "" || e.ReleaseGroupMatchID != "") && (state.ManualRequestedAt != nil || due || upgrade || retryEdition)
+	editionReview := (e.ExternalID != "" || e.ReleaseGroupMatchID != "") && (state.ManualRequestedAt != nil || due || state.RequeryMatchVersion != 0 || editionUpgrade || retryEdition)
 	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed && !modelRecheck && !editionReview {
 		m := newMatch("album", "")
 		if e.CandidateKind == "loose_unknown" {
@@ -88,17 +90,33 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	}
 	a, _ := w.sources.ArtistFinder("musicbrainz")
 	if editionReview {
+		cursor.EditionUpgrade = editionUpgrade
 		if modelRecheck {
 			cursor.enter("edition_model_review")
 		} else {
 			cursor.enter("edition_review")
 		}
-		handled, err := w.reviewExactEdition(ctx, u, e, r, modelRecheck)
+		handled, owner, err := w.reviewExactEdition(ctx, u, e, r, modelRecheck)
 		if err != nil {
 			return MatchResult{}, err
 		}
 		if handled {
 			return MatchResult{}, errReleaseChanged
+		}
+		if owner != "" {
+			if review.Method == "model" {
+				modelRecheck = true
+			} else {
+				search, err := w.editionUpgradeEvidence(ctx, e, owner)
+				if err != nil {
+					return MatchResult{}, err
+				}
+				m, err := matchWithOptions(ctx, search, r, f, step, MatchOptions{Artists: a, retry: cursor})
+				if err != nil {
+					return m, err
+				}
+				return m, w.finishEditionUpgrade(ctx, u, e, owner, m)
+			}
 		}
 	}
 	if modelRecheck {
@@ -144,7 +162,7 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 		}
 		out.group, out.artistLinks, out.proposals, err = w.applyMatch(ctx, u, e, m, &out)
 		if errors.Is(err, errArtistCreditUnconfirmed) {
-			out.match.Status, out.match.Route = "uncertain", "select"
+			out.match.Status = "uncertain"
 			out.match.Level, out.match.Rule = "", ""
 			err = nil
 		} else if err == nil {
@@ -187,17 +205,7 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	if slices.Contains(out.match.Conflicts, "ambiguous_editions") {
 		out.matchReason = "ambiguous_editions"
 	}
-	if out.status == "conflict" || out.status == "unmatched" && out.matchReason == "" {
-		model, err := curation.MatchModelConfigured(ctx, w.db)
-		if err != nil {
-			return out, err
-		}
-		if model && !u.programOnly {
-			out.match.Route = "select"
-		} else {
-			out.match.Route = ""
-		}
-	}
+	out.match.Route = ""
 	return out, nil
 }
 

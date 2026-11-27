@@ -117,7 +117,7 @@ func runMetricSamples(t *testing.T, samples []metricSample) (*integrationTestApp
 		var batch []metricEntry
 		for _, s := range samples[i:end] {
 			e := metricScannedEntry(t, app, s)
-			target := metricsModelTarget{SampleID: s.ID, ReleaseID: s.Expect.Release, GroupID: s.Expect.Group, GroupMatch: s.Expect.GroupMatch, Suggestions: s.Expect.Suggestions, Fields: s.Expect.Fields}
+			target := metricsModelTarget{SampleID: s.ID, ReleaseID: s.Expect.Release, GroupID: s.Expect.Group, GroupMatch: s.Expect.GroupMatch, Suggestions: s.Expect.Suggestions, Fields: s.Expect.Fields, CorrectionShape: s.Shape}
 			if len(s.Expect.Recordings) == 1 {
 				target.RecordingID = s.Expect.Recordings[0]
 			}

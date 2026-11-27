@@ -62,9 +62,11 @@ type matchRetry struct {
 	Reason string       `json:"reason"`
 	Pages  []SearchPage `json:"pages,omitempty"`
 
-	RequestsUsed int    `json:"requests_used,omitempty"`
-	Fingerprint  string `json:"fingerprint,omitempty"`
-	resume       string
+	RequestsUsed   int          `json:"requests_used,omitempty"`
+	Fingerprint    string       `json:"fingerprint,omitempty"`
+	EditionUpgrade bool         `json:"edition_upgrade,omitempty"`
+	Truncated      *MatchResult `json:"truncated,omitempty"`
+	resume         string
 }
 
 func (r *matchRetry) enter(step string) bool {
@@ -96,9 +98,11 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	hasID := searchIdentifier(searchInput, mode)
 	completeNames := names.Title != "" && (names.Artist != "" || e.Compilation && mode == "album")
 	emptyNames := names.Title == "" && names.Artist == ""
+	var truncated *MatchResult
 	var prior []SearchPage
 	if opts.retry != nil {
 		prior = opts.retry.Pages
+		truncated = opts.retry.Truncated
 	}
 	enter := func(step string) bool {
 		if !opts.retry.enter(step) {
@@ -112,7 +116,9 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	if hasID {
 		if mode == "single" {
 			m, err := singleIdentifiers(ctx, e, rf, enter)
-			if m.Status != "" || err != nil {
+			if err == nil && m.Method == "isrc" && completeNames && onlyListTruncated(m) {
+				truncated = &m
+			} else if m.Status != "" || err != nil {
 				return m, err
 			}
 			prior = append(prior, m.Snapshot.Pages...)
@@ -207,24 +213,35 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 				prior = append(prior, isrcs.pages...)
 				if isrcs.hit {
 					isrcs.pages = prior
-					return checkCandidates(ctx, f, e, "isrc", isrcs, opts)
+					m, err := checkCandidates(ctx, f, e, "isrc", isrcs, opts)
+					if err != nil || !completeNames || !onlyListTruncated(m) {
+						return m, err
+					}
+					truncated = &m
 				}
 			}
 		}
 	}
 	fingerprint := "unavailable"
+	if truncated != nil {
+		fingerprint = truncated.Fingerprint
+	}
 	if opts.retry != nil && opts.retry.resume == "name" && opts.retry.Fingerprint != "" {
 		fingerprint = opts.retry.Fingerprint
 	}
 	var queriedPrint bool
-	if enter("acoustid") && fp != nil && (hasID || completeNames || emptyNames) {
+	if truncated == nil && enter("acoustid") && fp != nil && (hasID || completeNames || emptyNames) {
 		m, state, err := fp.match(ctx, mode, e, f, rf)
 		fingerprint = state
 		queriedPrint = state == "used" && !m.noFingerprintQuery
 		if m.Status != "" || err != nil {
 			m.Snapshot.Pages = append(prior, m.Snapshot.Pages...)
 			m.Fingerprint = state
-			return m, err
+			if err != nil || !completeNames || !onlyListTruncated(m) {
+				return m, err
+			}
+			truncated = &m
+			prior = m.Snapshot.Pages
 		}
 	}
 	if !completeNames {
@@ -244,18 +261,26 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	enter("name")
 	if opts.retry != nil {
 		opts.retry.Fingerprint = fingerprint
+		opts.retry.Truncated = truncated
 	}
 	cursor := opts.retry
 	if cursor == nil {
 		cursor = &matchRetry{}
 	}
 	m, err := textSearch(ctx, searchInput, mode, names, f, rf, opts.Artists, cursor)
+	if err == nil && truncated != nil && m.Status == "no_match" && len(m.Candidates) == 0 {
+		return *truncated, nil
+	}
 	if m.Snapshot.hasReleaseGroupSearch() {
 		m.Snapshot.GroupRequestsUsed = cursor.RequestsUsed
 	}
 	m.Snapshot.Pages = append(prior, m.Snapshot.Pages...)
 	m.Fingerprint = fingerprint
 	return m, err
+}
+
+func onlyListTruncated(m MatchResult) bool {
+	return m.Status == "uncertain" && len(m.Conflicts) == 1 && m.Conflicts[0] == "list_truncated"
 }
 
 func releaseAdmission(e catalog.CurationEvidence, fingerprints bool) (allowed, hasID bool) {

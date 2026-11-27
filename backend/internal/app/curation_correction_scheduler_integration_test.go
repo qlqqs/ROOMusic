@@ -85,7 +85,7 @@ func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
 	request := f.nextModel(t, "mock-model", false)
 	requireCurationRuleItems(t, request, verify)
-	request.undetermined(t, verify, "本地出处无法确认")
+	request.keepName(t, verify, "本地出处无法确认")
 	first := f.nextModel(t, "mock-model", false)
 	correctionRequestItems(t, first, 8)
 	conversations := countRows(t, f.application, `SELECT count(*) FROM steward_conversations`)

@@ -31,6 +31,11 @@ func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testin
 	target, _ := liveGapsLocal(t, f, s, s.Local.Album)
 	p := judgeFixtureItem(t, f, target, program.Candidate{ExternalID: remote, Method: "search"})
 	judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{SelectedID: remote})
+	answerCorrection := func() {
+		request := f.next(t, false)
+		items := correctionRequestItems(t, request, 1)
+		request.answerItems(t, map[string]any{"item_id": items[0].ID, "digest": items[0].Digest, "fields": []any{}, "hints": []any{}})
+	}
 	clock.advance(t, 0)
 	for i, d := range []time.Duration{12 * time.Second, 24 * time.Second} {
 		deadline := clock.options().Now().Add(d)
@@ -41,16 +46,24 @@ func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testin
 		if i == 0 {
 			f.pause(t)
 			other, _ := liveGapsLocal(t, f, s, "同批独立的发行")
-			peer := judgeFixtureItem(t, f, other)
+			f.configure(t, &f.admin)
+			peer := f.verification(t, other)
 			f.update(t, "PUT", curationBase+"/settings", map[string]bool{"paused": false})
-			f.next(t, false).undetermined(t, peer.ID, "本地证据不足")
+			f.next(t, false).keepName(t, peer.ID, "本地证据不足")
 			modelWaitResolution(t, f, peer.ID, "undetermined")
+			answerCorrection()
 		}
 		clock.advance(t, d)
+		if i == 0 {
+			answerCorrection()
+		}
 	}
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links WHERE object_id=$1 AND external_id=$2`, target, remote)
 	if reads.Load() != 3 {
 		t.Fatalf("两次 503 与一次成功共三次，实际 %d", reads.Load())
 	}
-	requireCurationRuleRequestCount(t, f, 2)
+	schedulerWait(t, "两个独立修正范围完成", func() bool {
+		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) == 2
+	})
+	requireCurationRuleRequestCount(t, f, 3)
 }

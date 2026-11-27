@@ -18,7 +18,7 @@ export function CurationPage({ batchPage, markerPage, conflictPage, relaxedPage 
   const curationModel = settings.data === undefined ? "" : settings.data.model || (models?.model ?? "");
   const sameReviewModel = mine && models !== undefined && curationModel !== "" && models.reviewModel === curationModel;
   return (
-    <Page title="自动整理" description="打开之后，后台把曲库与外部资料对上，自动补封面、歌词与空着的信息；程序拿不准的由模型判断。每一项都能撤销。">
+    <Page title="自动整理" description="打开之后，后台把曲库与外部资料对上，自动补封面、歌词与空着的信息；拿不准的署名与合并由模型核对。每一项都能撤销。">
       <CurationSwitchSection />
       <CurationProgressSection settings={settings.data} refresh={refresh} />
       <CurationModelSection settings={settings.data} mine={mine} sameReviewModel={sameReviewModel} />

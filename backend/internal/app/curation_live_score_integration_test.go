@@ -16,6 +16,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
+	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
 type liveSampleScore struct {
@@ -490,11 +491,13 @@ func TestPostgreSQLCurationLiveAttributionScope(t *testing.T) {
 	// 用同一合成发行核对两套评分。「尝试次数未增加」也允许此前已有失败尝试。
 	item := uuid.New()
 	entries[0].sample.Expect = album.Expect
+	actor := programString(t, app, `SELECT enabled_by FROM curation_settings WHERE id=1`)
+	historical, err := runtime.NewStore(app.database).CreateCurationConversation(t.Context(), actor, "合成历史来源重试", "synthetic")
+	requireCurationOK(t, err)
+	conversation := historical.ID
 	tx, err := app.database.BeginTx(t.Context(), nil)
 	requireCurationOK(t, err)
 	defer tx.Rollback()
-	var conversation string
-	requireCurationOK(t, tx.QueryRowContext(t.Context(), `SELECT id FROM steward_conversations WHERE kind='curation' LIMIT 1`).Scan(&conversation))
 	_, err = tx.ExecContext(t.Context(), `INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,route,rule_version,input_digest,evidence,attempts)
 		VALUES($1,'release',$2,'release_match','waiting_route','lookup',1,'合成重试','{}',1)`, item, entries[0].release)
 	requireCurationOK(t, err)

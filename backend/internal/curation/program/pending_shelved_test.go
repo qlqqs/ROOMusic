@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -87,16 +88,15 @@ func (f shelvedPendingFixture) pending(t *testing.T) curation.PendingItem {
 	return f.load(t, id)
 }
 
-func (f shelvedPendingFixture) rejudge(t *testing.T) {
+func (f shelvedPendingFixture) seedLegacyMatchItem(t *testing.T, candidates []Candidate) curation.PendingItem {
 	t.Helper()
-	// 消费已登记的补查机会，用真实外部结果检查搁置项是否应重开。
-	f.exec(t, "UPDATE curation_work_states SET requery_match_version=$2 WHERE subject='release' AND target_id=$1", f.releaseID, MatchRuleVersion)
-	requirePendingRefreshOK(t, f.worker.walk(t.Context(), false, nil, false))
-	states, err := curation.LoadWorkStates(t.Context(), f.db, "release", []string{f.releaseID})
-	requirePendingRefreshOK(t, err)
-	if state := states[f.releaseID]; state.RequeryMatchVersion != 0 {
-		t.Fatalf("程序未消费补查机会，工作状态为 %+v", state)
-	}
+	state := testQueueWorkState(t, f.worker, "release", f.releaseID)
+	requirePendingRefreshOK(t, curation.UpsertPendingItem(t.Context(), f.db, curation.PendingItem{
+		TargetID: f.releaseID, Kind: f.kind, RuleVersion: StoredRuleVersion, MatchRuleVersion: MatchRuleVersion - 1,
+		InputDigest: state.InputDigest, IdentityDigest: state.IdentityDigest, Route: "select",
+		Evidence: jsonValue(map[string]string{"method": "search"}), Candidates: jsonValue(candidates),
+	}))
+	return f.claim(t, f.releaseID, f.kind)
 }
 
 func requirePendingCandidates(t *testing.T, item curation.PendingItem, wantIDs ...string) {
@@ -114,76 +114,59 @@ func requirePendingCandidates(t *testing.T, item curation.PendingItem, wantIDs .
 
 // RunShelvedPendingCases 复用包内工作者夹具，人工决定由外部测试调用模型层入口。
 func RunShelvedPendingCases(t *testing.T, decline func(context.Context, *sql.DB, *curation.Writer, *ModelMatcher, string, string) (curation.ModelException, error)) {
-	t.Run("new_candidates", func(t *testing.T) {
-		f := newShelvedPendingFixture(t, "release_match")
-		ctx := t.Context()
-		oldCandidate := sources.Release{ID: uuid.New(), Title: "旧合成候选"}
-		f.finder.search = []sources.Release{oldCandidate}
-		requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-		first := f.claim(t, f.releaseID, f.kind)
-		requirePendingCandidates(t, first, oldCandidate.ID)
-		requirePendingRefreshOK(t, f.writer.ReleaseClaimed(ctx, first.ConversationID, true, nil))
-		claimed := f.claim(t, f.releaseID, f.kind)
-		const reason = "旧候选证据不足"
-		requirePendingRefreshOK(t, f.writer.ShelvePendingItem(ctx, claimed.ID, claimed.ConversationID, reason))
-		shelved := f.load(t, first.ID)
-		if shelved.Status != "shelved" || shelved.Attempts != 1 || shelved.ShelvedReason == nil || *shelved.ShelvedReason != reason {
-			t.Fatalf("搁置后应保留一次未处理次数及搁置原因，得到 %+v", shelved)
-		}
-
-		candidate := sources.Release{ID: uuid.New(), Title: "新合成候选"}
-		f.finder.search = []sources.Release{candidate}
-		f.rejudge(t)
-		got := f.pending(t)
-		if f.finder.searches != 2 || got.ID != shelved.ID || got.IdentityDigest != shelved.IdentityDigest ||
-			got.InputDigest != shelved.InputDigest || got.Status != "waiting_model" || got.Attempts != 0 || got.ShelvedReason != nil {
-			t.Fatalf("同摘要下出现新候选应重开原项 %s，清零次数并清空原因，得到状态 %s、摘要 %s、次数 %d、原因 %v",
-				shelved.ID, got.Status, got.InputDigest, got.Attempts, got.ShelvedReason)
-		}
-		requirePendingCandidates(t, got, candidate.ID)
-	})
-
 	for _, kind := range []string{"release_match", "recording_match"} {
-		t.Run("same_candidates/"+kind, func(t *testing.T) {
-			f := newShelvedPendingFixture(t, kind)
-			ctx := t.Context()
-			firstID, secondID := uuid.New(), uuid.New()
-			if secondID < firstID {
-				firstID, secondID = secondID, firstID
-			}
-			f.finder.search = []sources.Release{{ID: secondID, Title: "第二个发行"}, {ID: firstID, Title: "第一个发行"}}
-			f.finder.recordingSearch = []sources.Recording{{ID: secondID, Title: "第二段录音"}, {ID: firstID, Title: "第一段录音"}}
-			requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-			claimed := f.claim(t, f.releaseID, kind)
-			requirePendingCandidates(t, claimed, firstID, secondID)
-			requirePendingRefreshOK(t, f.writer.ShelvePendingItem(ctx, claimed.ID, claimed.ConversationID, "搜索候选不足以确认"))
-			shelved := f.load(t, claimed.ID)
+		for _, change := range []string{"候选新增", "候选换序", "证据改变"} {
+			t.Run(kind+"/"+change, func(t *testing.T) {
+				f := newShelvedPendingFixture(t, kind)
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				firstID, secondID := uuid.New(), uuid.New()
+				if secondID < firstID {
+					firstID, secondID = secondID, firstID
+				}
+				f.finder.search = []sources.Release{{ID: firstID, Title: "第一个发行"}, {ID: secondID, Title: "第二个发行"}}
+				f.finder.recordingSearch = []sources.Recording{{ID: firstID, Title: "第一段录音"}, {ID: secondID, Title: "第二段录音"}}
+				requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
+				var candidates []Candidate
+				if kind == "release_match" {
+					candidates = releaseCandidates("search", f.finder.search)
+				} else {
+					candidates = recordingCandidates("search", f.finder.recordingSearch)
+				}
+				claimed := f.seedLegacyMatchItem(t, candidates)
+				requirePendingCandidates(t, claimed, firstID, secondID)
+				requirePendingRefreshOK(t, f.writer.ShelvePendingItem(ctx, claimed.ID, claimed.ConversationID, "搜索候选不足以确认"))
 
-			slices.Reverse(f.finder.search)
-			slices.Reverse(f.finder.recordingSearch)
-			f.rejudge(t)
-			if searches := f.finder.searches + f.finder.recordingSearches; searches != 2 {
-				t.Fatalf("应实际重新搜索以核对换序，搜索 %d 次", searches)
-			}
-			if got := f.pending(t); !reflect.DeepEqual(got, shelved) {
-				t.Fatalf("外部结果只换序时应保留搁置项，重判前状态 %s、候选 %s、冲突 %s，重判后状态 %s、候选 %s、冲突 %s",
-					shelved.Status, shelved.Candidates, shelved.Conflicts, got.Status, got.Candidates, got.Conflicts)
-			}
-
-			// 识别输入真正改变后，即使候选集合相同也应重新开放。
-			if kind == "release_match" {
-				f.exec(t, "UPDATE releases SET title='新专辑标题',curation_member_signature=decode(repeat('01',32),'hex') WHERE id=$1", f.releaseID)
-			} else {
-				f.exec(t, "UPDATE tracks SET title='新录音标题',source_modified_at=now() WHERE source_status='present' AND medium_id IN (SELECT id FROM media WHERE release_id=$1)", f.releaseID)
-			}
-			requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-			updated := f.pending(t)
-			if updated.ID != claimed.ID || updated.Status != "waiting_model" || updated.IdentityDigest == claimed.IdentityDigest ||
-				updated.Attempts != 0 || updated.ShelvedReason != nil {
-				t.Fatalf("识别输入变化应重开原待定项，原项 %+v，更新后 %+v", shelved, updated)
-			}
-			requirePendingCandidates(t, updated, firstID, secondID)
-		})
+				switch change {
+				case "候选新增":
+					f.finder.search = append(f.finder.search, sources.Release{ID: uuid.New(), Title: "新增发行"})
+					f.finder.recordingSearch = append(f.finder.recordingSearch, sources.Recording{ID: uuid.New(), Title: "新增录音"})
+				case "候选换序":
+					slices.Reverse(f.finder.search)
+					slices.Reverse(f.finder.recordingSearch)
+				case "证据改变":
+					if kind == "release_match" {
+						f.exec(t, "UPDATE releases SET title='新专辑标题',curation_member_signature=decode(repeat('01',32),'hex') WHERE id=$1", f.releaseID)
+					} else {
+						f.exec(t, "UPDATE tracks SET title='新录音标题',source_modified_at=now() WHERE source_status='present' AND medium_id IN (SELECT id FROM media WHERE release_id=$1)", f.releaseID)
+					}
+				}
+				f.exec(t, "UPDATE curation_work_states SET requery_match_version=$2,needs_work=true WHERE subject='release' AND target_id=$1", f.releaseID, MatchRuleVersion)
+				requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
+				got := f.load(t, claimed.ID)
+				if got.Status != "resolved" || got.Resolution == nil || *got.Resolution != "superseded" {
+					t.Fatalf("投影应结清旧识别项：%+v", got)
+				}
+				requirePendingCandidates(t, got, firstID, secondID)
+				var count int
+				requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items
+					WHERE target_id=$1 AND kind=$2`, f.releaseID, kind).Scan(&count))
+				state := testQueueWorkState(t, f.worker, "release", f.releaseID)
+				if count != 1 || state.RequeryMatchVersion != 0 || f.finder.searches+f.finder.recordingSearches < 2 {
+					t.Fatalf("应消费补查且不生成新识别项，项数 %d，状态 %+v", count, state)
+				}
+			})
+		}
 	}
 
 	t.Run("declined_exception", func(t *testing.T) {
@@ -193,7 +176,7 @@ func RunShelvedPendingCases(t *testing.T, decline func(context.Context, *sql.DB,
 		f.finder.completePage = true
 		candidateID := f.remote.ID
 		requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-		item := f.claim(t, f.releaseID, f.kind)
+		item := f.seedLegacyMatchItem(t, releaseCandidates("search", f.finder.search))
 		plan, err := f.matcher.Plan(ctx, item, candidateID)
 		requirePendingRefreshOK(t, err)
 		exceptionID, err := f.writer.CreateException(ctx, curation.ModelException{

@@ -150,6 +150,13 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
        (match_rule_version<>$2 OR file_digest IS DISTINCT FROM curation_release_file_digest(s.target_id))`, ids, MatchRuleVersion); err != nil {
 		return err
 	}
+	// 使用仍由自动识别持有的对应登记升级，避免回填先把版本号推进而漏掉复核。
+	if _, err = tx.ExecContext(ctx, `UPDATE curation_work_states s SET requery_match_version=$2,needs_work=true
+ FROM curation_edition_matches m WHERE s.subject='release' AND s.target_id=m.release_id AND s.target_id=ANY($1::uuid[])
+ AND s.status='matched' AND (m.level='release_group' OR m.version_uncertain)
+ AND coalesce(s.match_rule_version,s.rule_version)<$2 AND s.requery_match_version IS DISTINCT FROM $2`, ids, MatchRuleVersion); err != nil {
+		return err
+	}
 	releases, err := curation.LoadWorkStates(ctx, tx, "release", ids)
 	if err != nil {
 		return err

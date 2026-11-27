@@ -51,9 +51,6 @@ func TestPostgreSQLCurationFixedSelectedReport(t *testing.T) {
 						}
 					}
 				} else {
-					if (sample.ID == "one-char" || sample.ID == "romanized") && row.Requests[modelEndpoint] == 0 {
-						t.Errorf("脚本轮没有模型调用：%v", row.Requests)
-					}
 					if row.Requests["openai/chat/v1/models"] != 0 || row.Requests["openai/v1/models"] != 0 {
 						t.Errorf("配置探测记入业务请求：%v", row.Requests)
 					}
@@ -85,25 +82,12 @@ func TestPostgreSQLCurationFixedSelectedReport(t *testing.T) {
 						t.Errorf("程序应按结构命中已知版本并保留本地转写标题：%+v", row)
 					}
 				case "one-char":
-					if mode == "script" {
-						const wantCalls = 3 // 识别、名字核对、修正各一次。
-						if row.Requests[modelEndpoint] != wantCalls || len(row.Wrong) != 0 {
-							t.Errorf("模型只运行必要的判断，且零错写：%+v", row)
-						}
-						for i, recording := range sample.Expect.Recordings {
-							file := sample.Local.Tracks[i].File
-							if !slices.Equal(row.Links[file+"/track"], []string{recording}) {
-								t.Errorf("%s 实际录音 %v，期望 %s", file, row.Links[file+"/track"], recording)
-							}
-						}
-						if !row.Correct || row.Requests["musicbrainz/release/search"] == 0 ||
-							row.Requests[lookup] == 0 || !slices.Contains(row.MatchStatus, "matched/model") ||
-							!slices.Equal(row.Links["专辑/release"], []string{sample.Expect.Release}) ||
-							row.Writes["专辑/title"] != sample.External.Releases[0].Title {
-							t.Errorf("正确名字应触发查询、匹配预期版本并纠正标题：%+v", row)
-						}
-					} else if row.Actual != "unlisted" || !slices.Equal(row.MatchStatus, []string{"unmatched/search"}) || len(row.Links)+len(row.Writes) != 0 {
-						t.Errorf("程序应保留本地错字样本：%+v", row)
+					if row.Actual != "unlisted" || !slices.Equal(row.MatchStatus, []string{"unmatched/search"}) ||
+						len(row.Links)+len(row.Writes)+len(row.Wrong)+len(row.ScanDiff) != 0 || row.Requests["musicbrainz/release/search"] == 0 {
+						t.Errorf("缺少本地依据时应按原文查询并保留未匹配结果：%+v", row)
+					}
+					if mode == "script" && row.Requests[modelEndpoint] != 1 {
+						t.Errorf("脚本轮应只运行一次本地出处修正：%+v", row)
 					}
 				case "unlisted-01", "id-conflict":
 					if row.Actual != row.Expected || len(row.Links)+len(row.Writes) != 0 ||
@@ -402,6 +386,13 @@ func TestPostgreSQLCurationFixedScoring(t *testing.T) {
 		}},
 		{"negative-link-allowed-only-in-script", func(t *testing.T) {
 			s := negative
+			remote := s.External.Releases[0]
+			// 构造仅脚本轮可采纳的评分输入，原单字样本在两个模式都应保留原文。
+			s.Script = "release"
+			s.Expect = metricExpect{Release: remote.ID, Group: remote.Group}
+			for _, track := range remote.Tracks {
+				s.Expect.Recordings = append(s.Expect.Recordings, track.ID)
+			}
 			putReleaseLinks(t, s, negativePart)
 			row := newFixedRow(s, "program")
 			row.score(t, app, s, negativePart, nil)
@@ -435,8 +426,8 @@ func assertFixedJudgeQueries(t *testing.T, sample fixedSample, mode string, quer
 	}
 	title := sample.External.Releases[0].Title
 	corrected := slices.IndexFunc(search, func(q string) bool { return strings.Contains(q, title) })
-	if (mode == "program" || sample.ID == "romanized") && corrected >= 0 || mode == "script" && sample.ID == "one-char" && corrected < 1 {
-		t.Errorf("%s/%s 只在单字样本的脚本轮允许核对已有识别线索：%v", sample.ID, mode, search)
+	if len(search) == 0 || corrected >= 0 {
+		t.Errorf("%s/%s 应只查询本地名字：%v", sample.ID, mode, search)
 	}
 }
 

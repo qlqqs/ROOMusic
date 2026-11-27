@@ -139,9 +139,9 @@ type programFixture struct {
 	done   chan struct{}
 }
 
-func newProgramFixture(t *testing.T) *programFixture {
+func newProgramFixture(t *testing.T, opts ...Option) *programFixture {
 	t.Helper()
-	f := &programFixture{curationFixture: newCurationFixture(t), source: newProgramSource(), clock: newProgramClock()}
+	f := &programFixture{curationFixture: newCurationFixture(t, opts...), source: newProgramSource(), clock: newProgramClock()}
 	// 留下一张可见发行，其他形态由用例逐个加入。
 	mustExec(t, f.application, `UPDATE tracks SET source_status='missing' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.b)
 	f.gate = curation.NewSources(f.application.database,
@@ -194,6 +194,7 @@ func (f *programFixture) tagged(t *testing.T) (string, sources.Release) {
 	t.Helper()
 	track, _ := externalTrack(t, f.application, f.a)
 	r := programAlbum("Album A", "Artist A")
+	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=$2 WHERE id=$1`, track, float64(*r.Media[0].Tracks[0].LengthMS)/1000)
 	f.source.releases[r.ID] = r
 	programTag(t, f.application, track, "mb_release", r.ID)
 	return track, r

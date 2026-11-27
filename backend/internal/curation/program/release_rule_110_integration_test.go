@@ -71,11 +71,11 @@ func TestPostgreSQLProgramUpgrade110DrainsReleaseQueue(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			id := releases[i]
 			state := states[id]
-			if state.MatchRuleVersion != 110 || state.RequeryMatchVersion != 0 {
+			if state.MatchRuleVersion != MatchRuleVersion || state.RequeryMatchVersion != 0 {
 				t.Fatalf("设计 3.4.3：升级待办未完成，状态 %s，规则 %d，待重查版本 %d", state.Status, state.MatchRuleVersion, state.RequeryMatchVersion)
 			}
 			if status != "matched" {
-				if state.Status != "unmatched" || state.RuleVersion != 110 || state.Generation != generation+1 || matchMethod(state) != "search" {
+				if state.Status != "unmatched" || state.RuleVersion != MatchRuleVersion || state.Generation != generation+1 || matchMethod(state) != "search" {
 					t.Fatalf("旧的 %s 应重新识别一次，得到 %+v", status, state)
 				}
 				return
@@ -130,8 +130,8 @@ func TestPostgreSQLProgramUpgrade110ReviewsCatalogMismatch(t *testing.T) {
 			requirePendingRefreshOK(t, f.worker.refreshReleaseQueue(ctx, f.releaseID))
 			requirePendingRefreshOK(t, f.worker.processQueueItem(ctx, f.queue(t)))
 			projected := testQueueWorkState(t, f.worker, "release", f.releaseID)
-			if projected.RequeryMatchVersion != 110 || len(f.query.lookups) != 0 {
-				t.Fatalf("旧版 %s 对应应登记 110 的专门换版复核，得到 %+v/%v", level, projected, f.query.lookups)
+			if projected.RequeryMatchVersion != MatchRuleVersion || len(f.query.lookups) != 0 {
+				t.Fatalf("旧版 %s 对应应登记规则 %d 的换版复核，得到 %+v/%v", level, MatchRuleVersion, projected, f.query.lookups)
 			}
 			if err := f.worker.processQueueItem(ctx, f.queue(t)); !errors.Is(err, errReleaseChanged) {
 				t.Fatalf("组内应按本地目录号提交确切版本，得到 %v", err)

@@ -120,7 +120,7 @@ func TestPostgreSQLB3AcoustIDProgram(t *testing.T) {
 		ambiguous        bool
 	}{
 		{name: "占位专辑对上"},
-		{name: "待定项带分数", ambiguous: true},
+		{name: "跨组冲突候选带分数", ambiguous: true},
 		{name: "应用密钥无效仍搜索", invalidKey: "application", code: 4},
 		{name: "用户密钥无效仍搜索", invalidKey: "user", code: 6},
 	} {
@@ -164,7 +164,7 @@ func TestPostgreSQLB3AcoustIDProgram(t *testing.T) {
 				case "/mb/release/" + alternate.ID:
 					alternate.writeMusicBrainz(w)
 				case "/mb/release":
-					fmt.Fprintf(w, `{"count":1,"releases":[{"id":%q,"title":"合成真实标签","artist-credit":[{"name":"合成艺人"}]}]}`, remote.ID)
+					fmt.Fprintf(w, `{"count":1,"offset":0,"releases":[{"id":%q,"title":"合成真实标签","artist-credit":[{"name":"合成艺人"}]}]}`, remote.ID)
 				case "/covers/release/" + remote.ID + "/", "/covers/release-group/" + remote.Group + "/", "/lyrics/api/get", "/lyrics/api/search":
 					http.NotFound(w, r)
 				default:
@@ -228,11 +228,12 @@ func TestPostgreSQLB3AcoustIDProgram(t *testing.T) {
 					t.Errorf("AcoustID 请求=%d，搜索请求=%d，均期望 1", lookups, searches)
 				}
 			case tc.ambiguous:
-				b3RequireReleaseResult(t, app, release, "conflict", "acoustid", "used", "ambiguous")
-				raw := programString(t, app, `SELECT candidates FROM curation_pending_items WHERE target_id=$1 AND kind='release_match' AND status='waiting_model'`, release)
+				b3RequireReleaseResult(t, app, release, "conflict", "acoustid", "used", "different_release_groups")
+				b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='release_match'`, release)
+				raw := programString(t, app, `SELECT candidates FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz'`, release)
 				var candidates []program.Candidate
 				if err := json.Unmarshal([]byte(raw), &candidates); err != nil || len(candidates) != 2 {
-					t.Fatalf("待定项候选=%s，错误=%v", raw, err)
+					t.Fatalf("识别结果候选=%s，错误=%v", raw, err)
 				}
 				want := map[string]bool{remote.ID: true, alternate.ID: true}
 				for _, candidate := range candidates {

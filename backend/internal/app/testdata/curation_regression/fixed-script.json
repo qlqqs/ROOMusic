@@ -24,24 +24,6 @@
     },
     {
       "when": {
-        "item_kind": "release_match",
-        "last_user_contains": "枝航圃"
-      },
-      "reply": {
-        "text": "{\"decision\":\"judge\",\"groups\":[{\"name\":{\"release\":\"枝航谱\"}}]}"
-      }
-    },
-    {
-      "when": {
-        "item_kind": "verify_name",
-        "last_user_contains": "枝航圃"
-      },
-      "reply": {
-        "text": "{\"verdict\":\"typo\",\"reason\":\"扫描标题错字\"}"
-      }
-    },
-    {
-      "when": {
         "item_kind": "verify_name",
         "last_user_contains": "沉心"
       },
