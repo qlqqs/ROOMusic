@@ -66,6 +66,8 @@ SearXNG 地址使用模型端点的 URL 校验规则；仅本次 PUT 提交了 s
 - `provider.NewResponses(client, endpoint, key)` 与既有适配器使用同一出站客户端、超时、取消、SSE 大小上限与错误分类。
 - `provider.Request.NativeSearch bool` 由已认证入口根据 `search_source=native` 和 `effectiveNativeSearch=supported` 同时决定。
   `ForceTool` 非空时两种协议都不附加搜索工具。C7 继续只发独立的 submit_review 请求，不读取主会话或 provider_blocks。
+- 模型设置的 `reasoning_effort` 分别映射到 Responses 的 `reasoning.effort`、Chat Completions 的 `reasoning_effort` 和 Messages 的 `output_config.effort`。Messages 普通调用同时带 `thinking: {"type":"adaptive"}`。强制工具时只传 effort；端点拒绝强制选择时改用 `tool_choice: {"type":"auto"}` 并在系统提示末尾写明必须调用原工具。OpenAI 两协议拒绝强制选择时使用字符串 `"auto"` 和同一提示。审查仍校验唯一的 `submit_review` 调用。
+- `MaxOutputTokens=0` 时 OpenAI 两协议省略输出字段。Messages 从 128000 起，在端点指明输出上限过高时，优先采用错误里的模型上限重试一次；未给出可解析上限时依次尝试 64000、32000、8192。显式余量更小时取小值。协商过的上限、强制工具降级及明确拒绝的思考参数按基础地址、模型和协议在进程内复用。HTTP 或首个流事件拒绝参数可重发；已经交付的流事件不重放。
 - Responses 请求为 `POST {base}/responses`，`stream:true`、`store:false`、`input`、可选 instructions/max_output_tokens；
   include 含 reasoning.encrypted_content，搜索时另含 web_search_call.action.sources。
   不发送 max_tool_calls：[OpenAI 官方请求文档](https://developers.openai.com/api/reference/resources/responses/methods/create)有这个参数，

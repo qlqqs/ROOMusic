@@ -124,7 +124,7 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 		return p.Run.TaskKind == string(model.ArtistWeb) && l.sources != nil && l.sources.Check(ctx, "web_search") == nil
 	}
 	params := stewardapi.BackgroundParams{
-		RemainingItemBudget: p.RemainingItemBudget, ChargeEstimatedUsage: p.ChargeEstimatedUsage, RequestBudget: p.Budget, Verified: p.Verified, UserID: p.Run.ActorID, ConversationID: p.Run.ConversationID, Model: p.Run.Model, Text: p.Text, ItemID: p.Run.PendingItemID, ClaimDigests: p.Run.ClaimDigests,
+		DailyOutputBudget: p.DailyOutputBudget, RemainingItemBudget: p.RemainingItemBudget, ChargeEstimatedUsage: p.ChargeEstimatedUsage, RequestBudget: p.Budget, Verified: p.Verified, UserID: p.Run.ActorID, ConversationID: p.Run.ConversationID, Model: p.Run.Model, Text: p.Text, ItemID: p.Run.PendingItemID, ClaimDigests: p.Run.ClaimDigests,
 		WebSearchEnabled: webEnabled,
 		SystemSuffix:     backgroundPrompt(model.TaskKind(p.Run.TaskKind)),
 		BeforeRequest:    func(ctx context.Context) error { return curationRunError(p.BeforeRequest(ctx)) },

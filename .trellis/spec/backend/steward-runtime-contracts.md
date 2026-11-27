@@ -88,7 +88,9 @@ Shutdown 关闭准入、取消全部并最多等待 10 秒；main 在 HTTP 等�
 ### 1. 范围与触发
 
 记忆归调用者本人；运行开始只读一次并追加到主模型系统提示词。独立审查不消费记忆、主对话历史或历史摘要。
-历史摘要在上次主模型请求输入用量严格大于 120000 token 且有较早回合可压缩时触发；已有成功摘要时，该主模型消息的 created_at 还须严格晚于 summary_updated_at。未知用量不估算，不回退找更早的已知用量；摘要成功而随后主模型请求失败时，下次运行不会仅凭旧用量再次摘要。
+对话每次出站前按协议请求估算输入。超过 272000 时立即压缩早先的完整回合并重新估算，保留最近六回合。摘要输入本身过长时按完整回合分段。仍超限以 `context_limit` 结束本次运行。
+
+历史摘要在上次主模型请求输入用量严格大于 200000 token 且有较早回合可压缩时触发；已有成功摘要时，该主模型消息的 created_at 还须严格晚于 summary_updated_at。未知用量不估算，不回退找更早的已知用量；摘要成功而随后主模型请求失败时，下次运行不会仅凭旧用量再次摘要。
 每条 user 消息开始一个回合，保留最近 6 个回合（含当前回合）的完整助手/工具链。prepare 及仍需下一步模型请求时检查，最终回答后不额外摘要。
 
 ### 2. 签名与存储
@@ -164,9 +166,9 @@ MCP 的成员开关和每次工具调用身份复查沿用原合同；关闭后�
 摘要输入是一条 user 消息：previous_summary 来源块包住旧摘要，conversation_history 来源块包住待压缩回合的角色/内容 JSON。
 两块都用 escapeSource；不注入 memoryBlock，不包含记忆工具参数/结果、页面上下文或模型搜索不透明块。
 保留普通文本和其他工具调用，每条工具结果截至 2000 rune 后加 `[工具结果已截短]`；原始消息不受影响。
-使用本次 RunParams.Provider（本人端点、密钥和同一出站客户端）及 Model（对话模型），无 Tools/ForceTool/NativeSearch，MaxOutputTokens=2000、context 超时 60 秒。摘要层只调用一次 Provider，HTTP 429、503 沿用下述请求内重试。
+使用本次 RunParams.Provider（本人端点、密钥和同一出站客户端）及 Model（对话模型），无 Tools/ForceTool/NativeSearch，输出随模型，落盘时最多 64 KiB，context 超时 60 秒。每段完整回合调用一次 Provider，HTTP 429、503 沿用下述请求内重试。
 内部消费 Provider 流，只接受正常结束且非空的 UTF-8 文本，拒绝 NUL、工具调用、截断/中断和关闭失败；输出防止异常端点无限流入的硬上限为 64 KiB。
-摘要不产生 text/search/citations SSE；最终用量快照沿用 recordUsage，已知输入和输出计入本次总量/400000 上限及 usage 事件，未知不估算，不另算主循环步骤。
+摘要不产生 text/search/citations SSE；最终用量快照沿用 recordUsage，已知输入和输出计入本次总量/2000000 上限及 usage 事件，未知不估算，不另算主循环步骤。
 成功重放在系统提示词之后、分界后历史之前放一条 user 来源块：
 
 ```text
@@ -188,7 +190,7 @@ MCP 的成员开关和每次工具调用身份复查沿用原合同；关闭后�
 | 已有 50 条时新增 | 409 memory_limit_reached / memory_limit_reached |
 | 他人或不存在的合法 ID | 404 not_found / not_found |
 | 成员开关关闭时 POST/PATCH | 403 steward_disabled |
-| 摘要阈值等于 120000、未知用量、可摘要范围为空 | 不调用摘要模型，沿用已有摘要或完整历史 |
+| 当前估算输入在上限内，且上次输入等于 200000、未知或可摘要范围为空 | 不调用摘要模型，沿用已有摘要或完整历史 |
 | 摘要超时、模型失败、空结果、存储失败 | 无 history_compacted；日志记录固定类别，本次运行重放完整历史 |
 
 ### 5. 正确、基线与错误案例
@@ -201,7 +203,7 @@ MCP 的成员开关和每次工具调用身份复查沿用原合同；关闭后�
 
 测试代理补充：同用户并发新增上限、50 条时更新、500/501 中文字符、空白/NUL、他人隔离、成员关闭 GET/DELETE 与 POST/PATCH、同源检查；
 MCP 只读可 list、不可 remember/forget；记忆只读一次/排序/8000 转义预算、本人模型隔离、C7 不含记忆；
-摘要 120000/120001、未知用量、最近 6 回合、工具链完整、旧摘要增量、工具结果截短、丢弃搜索块和记忆工具输入输出、同端点模型与 60 秒/2000 上限、失败全历史回退、用量累计、详情正文不泄漏和 SSE 分界。
+摘要 200000/200001、未知用量、最近 6 回合、工具链完整、旧摘要增量、工具结果截短、丢弃搜索块和记忆工具输入输出、同端点模型、60 秒超时和 64 KiB 持久化上限、失败全历史回退、用量累计、详情正文不泄漏和 SSE 分界。
 本实现步骤只运行 go build ./...、限定包 go vet、runtime 现有测试；未新增/改写测试，未跑数据库集成，依赖规则与接口样本由测试代理登记。
 
 ### 7. 错误与正确实现对照
@@ -607,17 +609,17 @@ UUID 校验格式并转小写；分页默认 `page=1/page_size=20`，页码最�
 
 ```text
 Settings = {endpoint, key_last_four, key_saved, key_needs_reentry, protocol: ""|"openai"|"messages"|"responses", model, review_model, display_name,
-            default_mode: "assistant"|"steward"|"operator",
+            default_mode: "assistant"|"steward"|"operator", reasoning_effort: "low"|"medium"|"high",
             probe_result: ProbeResult|null, probed_at: time|null, overrides: Overrides, updated_at: time|null, unread_conversation_count: int}
 Overrides = {protocol?: "openai"|"messages"|"responses", model?: string, tool_support?: "supported"|"unsupported"|"unconfirmed"}
-ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_support, failures?: [{step: "endpoint"|"models"|"tools", protocol?, error: {kind, status_code?, message}}]}
+ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_support, reasoning_effort?: "supported"|"unsupported", failures?: [{step: "endpoint"|"models"|"tools"|"responses"|"native_search"|"reasoning_effort", protocol?, error: {kind, status_code?, message}}]}
 ```
 
 - 从未保存过时 `default_mode` 为 `assistant`，`updated_at: null`（样本 settings-empty）。响应里永远没有密钥明文与密文。
 - `key_saved`：库里有密文。`key_needs_reentry`：密文用当前实例密钥解不开（实例密钥文件换了或丢了）；其余设置保留。
 - `key_last_four`：密钥最后四个 Unicode 字符，不足四个时是全部。
 
-`PUT` 请求 `{endpoint?, key?, protocol?, model?, review_model?, display_name?, default_mode?, overrides?}`，省略的键保留原值；`key` 以外的键写 `null` 等同省略：
+`PUT` 请求 `{endpoint?, key?, protocol?, model?, review_model?, reasoning_effort?, display_name?, default_mode?, overrides?}`，省略的键保留原值；`key` 以外的键写 `null` 等同省略：
 
 | 字段 | 校验 |
 | --- | --- |
@@ -625,6 +627,7 @@ ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_su
 | `key` | 只写。省略保留已存密钥；`null` 清除已存密钥（样本 settings-cleared-key）；字符串必须去空白后非空且不含控制字符，用 `secret.Seal(user_id, "steward.model", key)` 加密后保存 |
 | `protocol` | `""`、`openai`、`messages` 或 `responses` |
 | `model` | 去首尾空白 |
+| `reasoning_effort` | 默认 `medium`，支持 `low`、`medium`、`high`，其他值返回 `400 invalid_input` |
 | `review_model` | 去首尾空白，空串跟随本次对话模型；省略保留，不改变主模型探测结果 |
 | `display_name` | 去首尾空白，≤ 20 个字符；空表示默认名字 |
 | `default_mode` | `assistant`、`steward` 或 `operator`，其他值返回 `400 invalid_input`。仅改此字段不会取消运行 |
@@ -643,7 +646,7 @@ ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_su
    清除已存密钥；本次请求没有给 `protocol` 时把 `protocol` 置空，给了则保留提交的值。请求带了新密钥或 `key: null` 时不触发。
 2. 出现下列任一变化时，清除 `probe_result` 与 `probed_at`；本次请求提交了 `overrides` 时保存提交的值，没有提交时把已存的 `overrides` 置为 `{}`：
    `endpoint` 文本变化；`protocol` 变化；生效协议变化；密钥变化（提交的新密钥与已存明文不同或已存的解不开，或清除了已有密钥）。
-3. 否则，`model` 或生效模型变化时：已存 `probe_result` 的 `tool_support` 改成 `unconfirmed` 并去掉 `step: "tools"` 的失败记录，
+3. 否则，`model` 或生效模型变化时：已存 `probe_result` 的 `tool_support` 改成 `unconfirmed`，移除思考强度结论及 `tools`、`reasoning_effort` 两步的失败记录，
    `probed_at` 不变；`overrides.tool_support` 去掉；请求里给了 `model` 时 `overrides.model` 也去掉。
 4. 其余情况不动 `probe_result`，`overrides` 按请求替换或保留。
 
@@ -795,6 +798,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | --- | --- | --- |
 | `completed` | — | 模型给出了不含工具请求的回答 |
 | `step_limit` | — | 用完 24 次模型请求 |
+| `context_limit` | `message` | 输入压缩后仍超过 272000，提示“对话太长，请新开一个对话。”。沿用会话置 idle、完成时间与未读状态落库、done 事件与回放路径 |
 | `token_limit` | — | 累计用量达到上限，或模型因输出上限停止（包括截断在工具参数中间） |
 | `cancelled` | — | 调用了取消接口、身份/设置取消钩子、应用关闭，或后台凭据复查不通过 |
 | `provider_error` | `error_kind`、`error_code`、`message`、`status_code?` | 模型请求失败或流没有完整结束。`error_kind` 与 `error_code` 按第 6 节的分类表（`provider_unreachable`、`provider_timeout`、`egress_denied`、`provider_no_tool_support`）；`message` 是适配器脱敏后的错误信息（最多 500 个字符），为空时用分类表的固定消息；`status_code` 是端点返回的 HTTP 状态，没有收到响应时省略 |
@@ -815,7 +819,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 
 ## 6. 模型协议与探测
 
-`provider.Provider.Stream(ctx, Request) (Stream, error)`；`Request = {Model, System, Messages, Tools, MaxOutputTokens}`，不带采样参数。
+`provider.Provider.Stream(ctx, Request) (Stream, error)`；`Request = {Model, System, Messages, Tools, MaxOutputTokens, ReasoningEffort}`，不带采样参数。
 `Stream.Next()` 同步拉取，统一事件为 `text`、`tool_call`（完整参数）、`opaque`、`usage`（累计快照）、`done`（结束原因）。
 
 | 项 | `openai`（Chat Completions） | `messages`（Messages） |
@@ -823,7 +827,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | 资源路径 | `chat/completions`、`models` | `messages`、`models` |
 | 认证头（密钥为空时不发） | `Authorization: Bearer <key>` | `Authorization: Bearer <key>`；主机是 `api.deepseek.com` 时改用 `x-api-key` |
 | 版本头 | — | `anthropic-version: 2026-10-21` |
-| 请求体 | `model`、`messages`（系统提示词作首条 `system`）、`stream: true`、`stream_options.include_usage: true`、`tools`、`max_tokens`（地址命中 OpenAI 预设即 `api.openai.com` 时改用 `max_completion_tokens`） | `model`、`max_tokens`、`stream: true`、`system`、`messages`、`tools` |
+| 请求体 | `model`、`messages`（系统提示词作首条 `system`）、`stream: true`、`stream_options.include_usage: true`、`tools`、可选的 `reasoning_effort`。有限输出预算时带 `max_tokens`（地址命中 OpenAI 预设即 `api.openai.com` 时改用 `max_completion_tokens`） | `model`、`max_tokens`、`stream: true`、`system`、`messages`、`tools` |
 | 工具结果 | 每个结果一条 `role: tool` 消息，错误只能写在内容里 | 并入用户轮次的 `tool_result` 块（排在文本之前），带 `is_error` |
 | 工具调用 | 按 `index` 累积 `id`、名称、参数分片；也接受整块参数 | `tool_use` 块，参数来自 `input_json_delta` 或起始块的 `input`，必须是对象 |
 | 不透明块 | `refusal` 文本 | `text`、`tool_use` 以外的内容块原样保留（思考块连同签名） |
@@ -909,8 +913,8 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 | 常量（`runtime/run.go`） | 值 | 含义 |
 | --- | --- | --- |
 | `maxSteps` | 24 | 一次运行最多发起的模型请求数 |
-| `maxRunTokens` | 400,000 | 累计输入加输出 token；只累计两项用量都已知的步骤，缺失不估算 |
-| `maxOutputTokens` | 8,192 | 每次模型请求的输出上限 |
+| `maxRunTokens` | 2,000,000 | 累计输入加输出 token；只累计两项用量都已知的步骤，缺失不估算 |
+| `contextInputLimit` | 272,000 | 单次对话输入上限，含提示、消息、工具与协议开销 |
 | `finalizeTimeout` | 5 秒 | 每次落库收尾与释放会话的时限（不受取消影响） |
 | `titleCharacters` | 32 | 默认标题长度 |
 | 工具输出上限（`tool/registry.go`） | 默认 64 KiB | 读文件工具的上限见第 2 节 |
@@ -939,7 +943,7 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 
 | 情况 | 结果 |
 | --- | --- |
-| 该步结束后累计用量 ≥ 400,000，或模型因输出上限停止 | `token_limit`；这一步请求的工具不执行。截断在工具参数中间时，那个调用已被适配器丢弃（第 6 节），不落库 |
+| 该步结束后累计用量 ≥ 2,000,000，或模型因输出上限停止 | `token_limit`；这一步请求的工具不执行。截断在工具参数中间时，那个调用已被适配器丢弃（第 6 节），不落库 |
 | 第 24 步仍请求工具 | 这些工具照常执行并落库，然后 `step_limit` |
 | 运行上下文取消（主动停止、取消钩子或关闭） | `cancelled`；中止模型流，用脱离取消的 5 秒收尾 context 保存本步已产生文本，标记 finish_reason=pause_turn，供继续接口接续；未完成的工具参数不保存 |
 | `Stream`/`Next` 返回错误或流未完整结束 | `provider_error`，带 `error_kind`、适配器的 `Message` 与 `StatusCode`；该步不落库 |

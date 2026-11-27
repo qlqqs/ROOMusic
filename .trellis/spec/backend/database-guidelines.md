@@ -314,3 +314,7 @@ Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-
 规则升级登记与扫描执行共用 `scan_runs`，部分唯一索引限制待执行的升级任务。成功的全库终态与调度表的两项规则版本一起提交。回退将升级记录映射为定时扫描，再删除版本、等待标记和报告计数。
 
 成功扫描收尾只清理本次覆盖范围内同一来源已有 present 曲目的无用户数据 missing 行，继而清理因此为空的发行与组。曲目和发行上的人工状态、认领涉及的状态、非整理操作（含 `operations_release_targets`）以及组上的个人数据均受保护。删除时按发行、组、曲目锁定并复核保护条件；自动值和待定项由外键清理，无目标外键的工作状态及外部对应显式清理。问题列表与批量摘要通过 `LEFT JOIN replaced_missing_sources` 按曲目 ID 排除已替换来源。批量摘要按本批发行连接后再聚合，逐轨在计数过滤条件内查找同源曲目会重复扫描 `tracks`。历史曲目的来源身份已腾空时仍可用根和路径判断；CUE 虚拟路径含轨位置。
+
+## 模型预算与用户思考强度（0110）
+
+`curation_settings.max_request_tokens` 的默认值由 128000 改为 272000。升级同时更新值为 128000 的行，回退将默认和存量的 272000 改回 128000。其他自定值保留。`steward_user_settings.reasoning_effort` 为 `text NOT NULL DEFAULT 'medium'`，CHECK 只接受 `low`、`medium`、`high`，回退删除此列。

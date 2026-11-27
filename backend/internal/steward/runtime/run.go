@@ -17,11 +17,11 @@ import (
 )
 
 const (
-	maxSteps              = 24              // 一次运行最多发起 24 次模型请求。
-	maxRunTokens    int64 = 400000          // 只累计输入、输出用量均已知的步骤，最多 400,000 token。
-	maxOutputTokens       = 8192            // 每次模型请求最多输出 8,192 token。
-	finalizeTimeout       = 5 * time.Second // 每次持久化收尾及释放会话最多等待五秒。
-	titleCharacters       = 32              // 默认标题取第一条用户消息的前 32 个 Unicode 字符。
+	maxSteps                = 24      // 一次运行最多发起 24 次模型请求。
+	maxRunTokens      int64 = 2000000 // 只累计输入、输出用量均已知的步骤。
+	contextInputLimit       = 272000
+	finalizeTimeout         = 5 * time.Second // 每次持久化收尾及释放会话最多等待五秒。
+	titleCharacters         = 32              // 默认标题取第一条用户消息的前 32 个 Unicode 字符。
 )
 
 type runState struct {
@@ -343,13 +343,15 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 		}
 		s.step++
 		request := mainRequest(s.params, s.conversation.Mode, s.memoryBlock, messages, definitions)
-		if budget := s.params.RequestBudget; budget > 0 {
-			size, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
-			if err != nil {
-				return RunEnd{}, err
+		if !s.params.Background {
+			var end RunEnd
+			request, end, err = s.fitConversation(ctx, request)
+			if err != nil || end.Reason != "" {
+				return end, err
 			}
-			if size > budget {
-				return RunEnd{Reason: EndProviderError, ProviderFailure: &provider.Error{Class: "content_too_long", Message: "内容太长"}}, nil
+			messages = request.Messages
+			if s.inputTokens+s.outputTokens >= maxRunTokens {
+				return RunEnd{Reason: EndTokenLimit}, nil
 			}
 		}
 		step, err := s.readStep(ctx, request)
@@ -512,14 +514,10 @@ func mainRequest(p RunParams, mode, memory string, messages []provider.Message, 
 	if !p.Background && slices.ContainsFunc(tools, func(d provider.ToolDefinition) bool { return d.Name == skills.LoadToolName }) {
 		prompt += skillPrompt(skills.List(p.Caller.User))
 	}
-	output := maxOutputTokens
-	if p.RequestBudget > 0 {
-		output = int(min(maxOutputTokens, max(1, p.RequestBudget/8)))
-	}
-	return provider.Request{Model: p.Model, System: prompt + p.SystemSuffix + memory, Messages: messages, Tools: tools, MaxOutputTokens: output, NativeSearch: p.NativeSearch}
+	return provider.Request{Model: p.Model, System: prompt + p.SystemSuffix + memory, Messages: messages, Tools: tools, ReasoningEffort: p.modelEffort(p.Model), NativeSearch: p.NativeSearch}
 }
 
-// EstimateBackground 与新会话首步共用提示、工具、协议编码和输出预留。
+// EstimateBackground 与新会话首步共用提示、工具、协议编码估算输入。
 func (r *Runner) EstimateBackground(ctx context.Context, p RunParams) (int64, error) {
 	p.Background = true
 	tools := modelTools(r.registry.ListContext(ctx, p.Caller))
@@ -529,44 +527,74 @@ func (r *Runner) EstimateBackground(ctx context.Context, p RunParams) (int64, er
 
 type requestCheckError struct{ error }
 
+func (s *runState) prepareBackgroundRequest(ctx context.Context, r provider.Request) (provider.Request, int64, error) {
+	if s.params.BeforeRequest != nil {
+		if err := s.params.BeforeRequest(ctx); err != nil {
+			return r, 0, &requestCheckError{err}
+		}
+	}
+	if s.params.RemainingItemBudget == nil && s.params.DailyOutputBudget == nil && s.params.RequestBudget == 0 {
+		return r, 0, nil
+	}
+	var itemTokens int64
+	if s.params.RemainingItemBudget != nil {
+		calls, tokens := s.params.RemainingItemBudget()
+		if calls <= 0 || tokens <= 0 {
+			return r, 0, &requestCheckError{ErrItemLimit}
+		}
+		r.MaxNativeSearchCalls = calls
+		itemTokens = tokens
+	}
+	input, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, r)
+	if err != nil {
+		return r, 0, err
+	}
+	if s.params.RequestBudget > 0 && input > s.params.RequestBudget {
+		return r, 0, &provider.Error{Class: "content_too_long", Message: "内容太长"}
+	}
+	if s.params.DailyOutputBudget != nil {
+		output := s.params.DailyOutputBudget(input)
+		if output < 0 {
+			return r, 0, &requestCheckError{ErrRunStopped}
+		}
+		r.MaxOutputTokens = int(output)
+	}
+	if itemTokens == 0 {
+		return r, 0, nil
+	}
+	if itemTokens <= input {
+		return r, 0, &requestCheckError{ErrItemLimit}
+	}
+	output := itemTokens - input
+	if r.MaxOutputTokens > 0 {
+		output = min(output, int64(r.MaxOutputTokens))
+	}
+	r.MaxOutputTokens = int(output)
+	return r, input + output, nil
+}
+
+func (s *runState) chargeMissingUsage(ctx context.Context, estimate int64, u provider.Usage) error {
+	if estimate > 0 && u.InputTokens == nil && u.OutputTokens == nil {
+		return s.params.ChargeEstimatedUsage(context.WithoutCancel(ctx), estimate)
+	}
+	return nil
+}
+
 func (s *runState) readStep(ctx context.Context, request provider.Request) (modelStep, error) {
-	if s.params.RequestBudget == 0 {
+	if s.params.RequestBudget == 0 && s.params.DailyOutputBudget == nil && s.params.RemainingItemBudget == nil {
 		return s.readModel(ctx, request)
 	}
 	ctx = provider.SingleAttempt(ctx)
-	checkRequest := func() error {
-		if s.params.BeforeRequest != nil {
-			return s.params.BeforeRequest(ctx)
-		}
-		return nil
-	}
-	if err := checkRequest(); err != nil {
-		return modelStep{}, &requestCheckError{err}
-	}
 	started := time.Now()
 	for attempt := 1; ; attempt++ {
-		var estimate int64
-		if s.params.RemainingItemBudget != nil {
-			calls, tokens := s.params.RemainingItemBudget()
-			if tokens <= 0 || calls <= 0 {
-				return modelStep{}, &requestCheckError{ErrItemLimit}
-			}
-			request.MaxNativeSearchCalls = calls
-			size, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
-			if err != nil {
-				return modelStep{}, err
-			}
-			input := size - int64(request.MaxOutputTokens)
-			if input >= tokens {
-				return modelStep{}, &requestCheckError{ErrItemLimit}
-			}
-			request.MaxOutputTokens = int(min(int64(request.MaxOutputTokens), tokens-input))
-			estimate = input + int64(request.MaxOutputTokens)
+		prepared, estimate, err := s.prepareBackgroundRequest(ctx, request)
+		if err != nil {
+			return modelStep{}, err
 		}
 		var events []Event
 		sink := s.sink
 		s.sink = func(e Event) { events = append(events, e) }
-		step, err := s.readModel(ctx, request)
+		step, err := s.readModel(ctx, prepared)
 		s.sink = sink
 		if estimate > 0 {
 			if n := nativeSearchCount(step.content.Searches); n > 0 {
@@ -575,10 +603,8 @@ func (s *runState) readStep(ctx context.Context, request provider.Request) (mode
 				}
 			}
 		}
-		if estimate > 0 && step.usage.InputTokens == nil && step.usage.OutputTokens == nil {
-			if chargeErr := s.params.ChargeEstimatedUsage(context.WithoutCancel(ctx), estimate); chargeErr != nil {
-				return step, chargeErr
-			}
+		if chargeErr := s.chargeMissingUsage(ctx, estimate, step.usage); chargeErr != nil {
+			return step, chargeErr
 		}
 
 		if err == nil {
@@ -605,9 +631,6 @@ func (s *runState) readStep(ctx context.Context, request provider.Request) (mode
 			return step, err
 		}
 		s.recordUsage(ctx, UsageMain, step.usage)
-		if checkErr := checkRequest(); checkErr != nil {
-			return modelStep{}, &requestCheckError{checkErr}
-		}
 	}
 }
 

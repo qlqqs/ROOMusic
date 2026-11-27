@@ -39,6 +39,7 @@ const (
 
 // Error 是可用 errors.As 读取的失败，不保留密钥、请求头或原始请求。
 type Error struct {
+	parameter  string
 	Code       string         `json:"-"`
 	Class      string         `json:"-"`
 	RetryDelay *time.Duration `json:"-"`
@@ -78,6 +79,7 @@ func responseFailure(status int, data []byte, key string) *Error {
 		Error json.RawMessage `json:"error"`
 	}
 	var detail struct {
+		Param   string          `json:"param"`
 		Message string          `json:"message"`
 		Type    string          `json:"type"`
 		Code    json.RawMessage `json:"code"`
@@ -121,6 +123,7 @@ func responseFailure(status int, data []byte, key string) *Error {
 		code = detail.Type
 	}
 	err.Code = safeErrorCode(code, key)
+	err.parameter = safeErrorCode(detail.Param, key)
 	hasCode := func(values ...string) bool {
 		for _, v := range values {
 			if v == code || v == detail.Type {

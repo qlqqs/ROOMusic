@@ -20,6 +20,8 @@ func (h *Handlers) OnModelSettingsChanged(wake func()) { h.modelWake = wake }
 
 // BackgroundParams 由调度器提供本次整理批次、首条消息或待重审方案。
 type BackgroundParams struct {
+	// DailyOutputBudget 用最近检查的日余量减去输入；无日限额返回零，余额不足返回负数。
+	DailyOutputBudget    func(int64) int64
 	RemainingItemBudget  func() (int, int64)
 	ChargeEstimatedUsage func(context.Context, int64) error
 
@@ -151,6 +153,7 @@ func (h *Handlers) EstimateCuration(ctx context.Context, r *runtime.Runner, p Ba
 		return 0, err
 	}
 	return r.EstimateBackground(ctx, runtime.RunParams{Caller: tool.Caller{User: user, Source: tool.SourceCuration, Mode: "steward"},
+		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		Model: settings.Model, Protocol: provider.Protocol(settings.Protocol), Endpoint: settings.Endpoint, DisplayName: settings.DisplayName,
 		Selection: p.Selection, SystemSuffix: p.SystemSuffix, RequestBudget: p.RequestBudget, Text: p.Text})
 }
@@ -213,8 +216,9 @@ func (h *Handlers) StartBackground(ctx context.Context, p BackgroundParams) (*ru
 		}
 	}
 	run, err := h.supervisor.Start(ctx, runtime.RunParams{
-		RemainingItemBudget: p.RemainingItemBudget, ChargeEstimatedUsage: p.ChargeEstimatedUsage, RequestBudget: p.RequestBudget, Background: true, BackgroundItemID: p.ItemID, BackgroundClaims: p.ClaimDigests, Selection: p.Selection, OnToolCalls: p.OnToolCalls, StepLimit: p.StepLimit, NativeSearch: nativeSearch, ConversationID: p.ConversationID, Text: p.Text,
-		Caller:   tool.Caller{User: user, Source: tool.SourceCuration, Mode: "steward"},
+		DailyOutputBudget: p.DailyOutputBudget, RemainingItemBudget: p.RemainingItemBudget, ChargeEstimatedUsage: p.ChargeEstimatedUsage, RequestBudget: p.RequestBudget, Background: true, BackgroundItemID: p.ItemID, BackgroundClaims: p.ClaimDigests, Selection: p.Selection, OnToolCalls: p.OnToolCalls, StepLimit: p.StepLimit, NativeSearch: nativeSearch, ConversationID: p.ConversationID, Text: p.Text,
+		Caller:          tool.Caller{User: user, Source: tool.SourceCuration, Mode: "steward"},
+		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		Provider: model, Model: p.Model, Protocol: provider.Protocol(settings.Protocol),
 		Endpoint: settings.Endpoint, DisplayName: settings.DisplayName, SkipMemory: true, SystemSuffix: p.SystemSuffix,
 		BeforeRequest: p.BeforeRequest, BeforeStep: beforeStep, Usage: p.Usage, Finished: closeClient,
@@ -240,17 +244,13 @@ func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, i
 		return "", usage, backgroundOutboundFailure(err)
 	}
 	defer closeClient()
-	req := provider.Request{Model: settings.Model, System: system, MaxOutputTokens: 8192, Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: input}}}}}
+	req := provider.Request{Model: settings.Model, System: system, ReasoningEffort: reasoningEffort(settings, settings.Model), Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: input}}}}}
 	size, err := provider.RequestTokens(provider.Protocol(settings.Protocol), settings.Endpoint, req)
 	if err != nil {
 		return "", usage, err
 	}
 	if size > budget {
-		available := budget - (size - int64(req.MaxOutputTokens))
-		if available <= 0 {
-			return "", usage, &ModelUnavailable{Reason: "request_budget"}
-		}
-		req.MaxOutputTokens = int(available)
+		return "", usage, &ModelUnavailable{Reason: "request_budget"}
 	}
 	stream, err := p.Stream(provider.SingleAttempt(ctx), req)
 	if err != nil {

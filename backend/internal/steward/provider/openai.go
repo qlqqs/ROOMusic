@@ -64,6 +64,9 @@ func (a *adapter) openAIRequest(request Request) (map[string]any, error) {
 		messages = append(messages, wire)
 	}
 	body := map[string]any{"model": request.Model, "messages": messages, "stream": true, "stream_options": map[string]bool{"include_usage": true}}
+	if request.ReasoningEffort != "" {
+		body["reasoning_effort"] = request.ReasoningEffort
+	}
 	if request.MaxOutputTokens > 0 {
 		field := "max_tokens"
 		u, _ := parseEndpoint(a.endpoint)
@@ -82,6 +85,10 @@ func (a *adapter) openAIRequest(request Request) (map[string]any, error) {
 			tools = append(tools, map[string]any{"type": "function", "function": function})
 		}
 		body["tools"] = tools
+	}
+	if request.autoTool {
+		body["tool_choice"] = "auto"
+		body["parallel_tool_calls"] = false
 	}
 	if request.ForceTool != "" {
 		body["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": request.ForceTool}}

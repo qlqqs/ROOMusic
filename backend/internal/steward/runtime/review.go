@@ -264,8 +264,14 @@ func (s *runState) reviewEvidence(ctx context.Context, items []PlanItem) ([]revi
 	return result, nil
 }
 
+type reviewOptions struct {
+	background bool
+	effort     string
+	prepare    func(context.Context, provider.Request) (provider.Request, error)
+}
+
 // callReview 只消费独立调用，不把任何审查正文或不透明块传入主对话或日志。
-func callReview(ctx context.Context, p provider.Provider, model string, items []PlanItem, evidence []reviewEvidence, background ...bool) ([]ReviewItem, provider.Usage, error) {
+func callReview(ctx context.Context, p provider.Provider, model string, items []PlanItem, evidence []reviewEvidence, options ...reviewOptions) ([]ReviewItem, provider.Usage, error) {
 	proposals := make([]reviewProposal, 0, len(items))
 	for _, item := range items {
 		proposals = append(proposals, reviewProposal{item.ID, item.Tool, item.Revertible})
@@ -280,10 +286,21 @@ func callReview(ctx context.Context, p provider.Provider, model string, items []
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	prompt := ReviewSystemPrompt
-	if len(background) > 0 && background[0] {
+	var opts reviewOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	if opts.background {
 		prompt += "\n这是后台整理的提案。如果有结构反证或缺少独立佐证，说明理由。拒绝与无法确认都会结束该项并保存未采用的建议。"
 	}
-	stream, err := p.Stream(ctx, provider.Request{Model: model, System: prompt, Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: string(raw)}}}}, Tools: []provider.ToolDefinition{{Name: "submit_review", Description: "提交所有方案项的独立审查结论", InputSchema: json.RawMessage(reviewSchema)}}, ForceTool: "submit_review", MaxOutputTokens: maxOutputTokens})
+	request := provider.Request{Model: model, System: prompt, Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: string(raw)}}}}, Tools: []provider.ToolDefinition{{Name: "submit_review", Description: "提交所有方案项的独立审查结论", InputSchema: json.RawMessage(reviewSchema)}}, ForceTool: "submit_review", ReasoningEffort: opts.effort}
+	if opts.prepare != nil {
+		request, err = opts.prepare(ctx, request)
+		if err != nil {
+			return nil, provider.Usage{}, err
+		}
+	}
+	stream, err := p.Stream(ctx, request)
 	if err != nil {
 		return nil, provider.Usage{}, err
 	}

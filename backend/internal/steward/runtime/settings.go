@@ -26,9 +26,10 @@ type ProbeResult struct {
 
 // UserSettings 是当前用户的管家设置；传输层应单独投影响应，不返回密文。
 type UserSettings struct {
-	SearchSource string
-	SearXNGURL   string
-	SearchKey    *EncryptedKey `json:"-"`
+	EffortUnsupportedModel string
+	SearchSource           string
+	SearXNGURL             string
+	SearchKey              *EncryptedKey `json:"-"`
 	// UserID 是设置所属用户。
 	UserID string
 	// Endpoint 是模型端点地址，空字符串表示未配置。
@@ -37,9 +38,10 @@ type UserSettings struct {
 	Key *EncryptedKey `json:"-"`
 	// Protocol 是 openai、messages 或 responses，空字符串表示未配置。
 	Protocol string
-	// Model 是对话模型，空字符串表示未配置。
-	ReviewModel string
-	Model       string
+	// ReasoningEffort 为用户选择的低、中、高三个协议档位之一。
+	ReasoningEffort string
+	ReviewModel     string
+	Model           string
 	// DisplayName 为空时使用默认显示名字。
 	DisplayName string
 	// DefaultMode 是新会话的默认模式。
@@ -74,9 +76,10 @@ type UserSettingsInput struct {
 	Key *EncryptedKey
 	// Protocol 是 openai、messages 或 responses，空字符串表示未配置。
 	Protocol string
-	// Model 是对话模型，空字符串表示未配置。
-	ReviewModel string
-	Model       string
+	// ReasoningEffort 为用户选择的低、中、高三个协议档位之一。
+	ReasoningEffort string
+	ReviewModel     string
+	Model           string
 	// DisplayName 为空时恢复默认显示名字。
 	DisplayName string
 	// DefaultMode 为空时保留已保存的默认模式。
@@ -88,7 +91,7 @@ type UserSettingsInput struct {
 }
 
 const modelColumns = `user_id::text,endpoint,key_ciphertext,key_last_four,protocol,model,
- display_name,probe_result,probed_at,overrides,updated_at,review_model,search_source,searxng_url`
+ display_name,probe_result,probed_at,overrides,updated_at,review_model,search_source,searxng_url,reasoning_effort`
 const settingsColumns = modelColumns + `,search_key_ciphertext,search_key_last_four,default_mode`
 
 // GetModelSettings 为后台模型连接读取配置，不取搜索服务的凭据。
@@ -112,7 +115,7 @@ func ReadUserSettings(ctx context.Context, q interface {
 func readSettingsRow(row *sql.Row) (UserSettings, error) {
 	settings, err := scanSettings(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		return UserSettings{SearchSource: "none", DefaultMode: "assistant"}, nil
+		return UserSettings{SearchSource: "none", DefaultMode: "assistant", ReasoningEffort: "medium"}, nil
 	}
 	return settings, storeError("读取管家设置", err)
 }
@@ -141,6 +144,9 @@ func (s *Store) UpdateUserSettings(ctx context.Context, userID string, update fu
 	input, err := update(current)
 	if err != nil {
 		return UserSettings{}, err
+	}
+	if input.ReasoningEffort == "" {
+		input.ReasoningEffort = current.ReasoningEffort
 	}
 	if input.DefaultMode == "" {
 		input.DefaultMode = current.DefaultMode
@@ -172,21 +178,21 @@ func saveUserSettings(ctx context.Context, tx *sql.Tx, userID string, input User
 		probe, probedAt = input.Probe.Result, &input.Probe.ProbedAt
 	}
 	settings, err := scanSettings(tx.QueryRowContext(ctx, `INSERT INTO steward_user_settings
- (user_id,endpoint,key_ciphertext,key_last_four,protocol,model,display_name,probe_result,probed_at,overrides,review_model,search_source,searxng_url,search_key_ciphertext,search_key_last_four,default_mode)
- VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,COALESCE($10::jsonb,'{}'::jsonb),$13,$14,$15,$16,$17,$19)
+ (user_id,endpoint,key_ciphertext,key_last_four,protocol,model,display_name,probe_result,probed_at,overrides,review_model,search_source,searxng_url,search_key_ciphertext,search_key_last_four,default_mode,reasoning_effort)
+ VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,COALESCE($10::jsonb,'{}'::jsonb),$13,$14,$15,$16,$17,$19,$20)
  ON CONFLICT (user_id) DO UPDATE SET endpoint=EXCLUDED.endpoint,
  key_ciphertext=CASE WHEN $11 THEN EXCLUDED.key_ciphertext ELSE steward_user_settings.key_ciphertext END,
  key_last_four=CASE WHEN $11 THEN EXCLUDED.key_last_four ELSE steward_user_settings.key_last_four END,
  search_source=EXCLUDED.search_source,searxng_url=EXCLUDED.searxng_url,
  search_key_ciphertext=CASE WHEN $18 THEN EXCLUDED.search_key_ciphertext ELSE steward_user_settings.search_key_ciphertext END,
  search_key_last_four=CASE WHEN $18 THEN EXCLUDED.search_key_last_four ELSE steward_user_settings.search_key_last_four END,
- review_model=EXCLUDED.review_model,protocol=EXCLUDED.protocol,model=EXCLUDED.model,display_name=EXCLUDED.display_name,default_mode=EXCLUDED.default_mode,
+ reasoning_effort=EXCLUDED.reasoning_effort,review_model=EXCLUDED.review_model,protocol=EXCLUDED.protocol,model=EXCLUDED.model,display_name=EXCLUDED.display_name,default_mode=EXCLUDED.default_mode,
  probe_result=CASE WHEN $12 THEN EXCLUDED.probe_result ELSE steward_user_settings.probe_result END,
  probed_at=CASE WHEN $12 THEN EXCLUDED.probed_at ELSE steward_user_settings.probed_at END,
  overrides=COALESCE($10::jsonb,steward_user_settings.overrides),updated_at=clock_timestamp()
  RETURNING `+settingsColumns, userID, input.Endpoint, ciphertext, lastFour, input.Protocol,
 		input.Model, input.DisplayName, probe, probedAt, input.Overrides, input.Key != nil || input.ClearKey, input.Probe != nil || input.ClearProbe,
-		input.ReviewModel, input.SearchSource, input.SearXNGURL, searchCiphertext, searchLastFour, input.SearchKey != nil || input.ClearSearchKey, input.DefaultMode))
+		input.ReviewModel, input.SearchSource, input.SearXNGURL, searchCiphertext, searchLastFour, input.SearchKey != nil || input.ClearSearchKey, input.DefaultMode, input.ReasoningEffort))
 	return settings, storeError("保存管家设置", err)
 }
 
@@ -198,7 +204,7 @@ func scanSettings(row scanner) (UserSettings, error) {
 	err := row.Scan(&settings.UserID, &settings.Endpoint, &key.Ciphertext, &key.LastFour,
 		&settings.Protocol, &settings.Model, &settings.DisplayName, (*[]byte)(&probe), &probedAt,
 		(*[]byte)(&settings.Overrides), &settings.UpdatedAt, &settings.ReviewModel, &settings.SearchSource,
-		&settings.SearXNGURL, &searchKey.Ciphertext, &searchKey.LastFour, &settings.DefaultMode)
+		&settings.SearXNGURL, &settings.ReasoningEffort, &searchKey.Ciphertext, &searchKey.LastFour, &settings.DefaultMode)
 	if err != nil {
 		return UserSettings{}, err
 	}
