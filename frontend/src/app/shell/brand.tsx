@@ -17,7 +17,7 @@ export function Brand({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** 版本号：在字标下方；读到前和读取失败时不占位，开发构建没有版本号时显示 dev。点开是“设置 › 关于”，悬停只加下划线，不弹提示（会挡住字标）。 */
+/** 版本号：跟在字标后面；读到前和读取失败时不占位，开发构建没有版本号时显示 dev。点开是“设置 › 关于”，悬停只加下划线，不弹提示（会挡住字标）。 */
 function VersionTag({ onNavigate }: { onNavigate: (() => void) | undefined }) {
   const build = useBuildInfo();
   const version = build.data?.version;

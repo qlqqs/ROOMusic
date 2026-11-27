@@ -1,8 +1,8 @@
-/* 版本号在字标下方，左端对齐 ROOMusic 文字（图标 1.4em 加间距 0.4em，按品牌字号算）。 */
+/* 版本号跟在字标后面。字标的基线取自图标底部，不能用 baseline 对齐；居中后由 .version 下移到文字基线。 */
 .row {
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
 }
@@ -19,13 +19,12 @@
 
 /* 等宽次要色小字，不抢品牌的分量；预发布版本号较长时截断，完整版本在读屏名里。 */
 .version {
+  position: relative;
+  top: 1px;
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  max-width: calc(100% - var(--fs-18) * 1.8);
-  margin-top: 0;
-  margin-left: calc(var(--fs-18) * 1.8);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   line-height: 12px;
