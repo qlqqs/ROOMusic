@@ -30,6 +30,7 @@ import {
   type MemoryListDTO,
   type NativeSearchSupport,
   type Protocol,
+  type ReasoningEffort,
   type SearchSource,
   type SearchTestDTO,
   type SettingsDTO,
@@ -59,6 +60,8 @@ export type SettingsPatch = {
   review_model?: string;
   display_name?: string;
   default_mode?: StewardMode;
+  /** 思考强度：只接受 low、medium、high。 */
+  reasoning_effort?: ReasoningEffort;
   overrides?: { protocol?: Protocol; model?: string; tool_support?: ToolSupport; native_search?: NativeSearchSupport };
   /** 联网搜索（C8）：来源是 native 而生效的自带搜索不是 supported 时 400 invalid_input；成员的 SearXNG 地址按模型端点的出站规则检查。 */
   search_source?: SearchSource;

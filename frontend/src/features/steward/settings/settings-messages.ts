@@ -55,7 +55,7 @@ export const nativeSearchLabels: Readonly<Record<NativeSearchSupport, string>> =
   unknown: "还没有确认",
 };
 
-export const probeStepLabels = { endpoint: "检查接口地址", models: "读取模型列表", tools: "试调用工具", responses: "检查 Responses 接口", native_search: "试用自带搜索" } as const;
+export const probeStepLabels = { endpoint: "检查接口地址", models: "读取模型列表", tools: "试调用工具", responses: "检查 Responses 接口", native_search: "试用自带搜索", reasoning_effort: "试用思考强度" } as const;
 
 const failureKindLabels: Readonly<Record<string, string>> = {
   egress_denied: "地址不允许连接",

@@ -72,6 +72,24 @@ it("在模式组选择 Steward 只提交默认模式", async () => {
   await waitFor(() => expect(api.requestsTo("PUT", settingsPath).map((request) => request.body)).toEqual([{ default_mode: "steward" }]));
 });
 
+it("思考强度在模型组里，默认“中”；选“高”只提交思考强度", async () => {
+  const { api } = await openAgent({ settings: settingsOf({ reasoning_effort: "medium" }) });
+  const model = within(await screen.findByRole("region", { name: "模型" }));
+  const efforts = model.getByRole("radiogroup", { name: "思考强度" });
+  expect((within(efforts).getByRole("radio", { name: "中" }) as HTMLInputElement).checked).toBe(true);
+  expect(model.queryByText(/当前模型不支持，已忽略/)).toBeNull();
+  await userEvent.click(within(efforts).getByRole("radio", { name: "高" }));
+  await waitFor(() => expect(api.requestsTo("PUT", settingsPath).map((request) => request.body)).toEqual([{ reasoning_effort: "high" }]));
+});
+
+it("检测确认模型不支持思考强度：设置说明与检测结果都注明已忽略", async () => {
+  const probe = (settingsOf().probe_result ?? {}) as Record<string, unknown>;
+  await openAgent({ settings: settingsOf({ reasoning_effort: "high", probe_result: { ...probe, reasoning_effort: "unsupported" } }) });
+  const model = within(await screen.findByRole("region", { name: "模型" }));
+  expect(model.getByText(/当前模型不支持，已忽略。$/)).toBeTruthy();
+  expect(within(model.getByRole("region", { name: "检测结果" })).getByText("不支持，已忽略")).toBeTruthy();
+});
+
 describe("设置 › Agent › 联网搜索（C8）", () => {
   const searchTestPath = "/api/v1/me/steward/settings/search-test";
   const source = (name: RegExp) => group("联网搜索").getByRole("radio", { name });
@@ -209,7 +227,7 @@ describe("设置 › Agent › 模型", () => {
     const result = within(screen.getByRole("region", { name: "检测结果" }));
     expect(result.getByText("这次检测的结果（没有保存）")).toBeTruthy();
     expect(result.getByRole("list", { name: "没有通过的步骤" }).textContent).toBe(
-      "检查 Responses 接口（OpenAI Responses 接口）：认证失败，请检查密钥，接口返回 401：[已隐藏]试调用工具（OpenAI 兼容接口）：认证失败，请检查密钥，接口返回 401：[已隐藏]",
+      "检查 Responses 接口（OpenAI Responses 接口）：认证失败，请检查密钥，接口返回 401：[已隐藏]试调用工具（OpenAI 兼容接口）：认证失败，请检查密钥，接口返回 401：[已隐藏]试用思考强度（OpenAI 兼容接口）：认证失败，请检查密钥，接口返回 401：[已隐藏]",
     );
     expect(result.queryByRole("button", { name: "修改调用工具" })).toBeNull();
     // 原设置不变：地址与已存密钥一行照旧。
