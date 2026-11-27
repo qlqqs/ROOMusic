@@ -98,6 +98,8 @@
 
 历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存。原因是 `candidates_revoked` 的 `unmatched` 和原因是 `ambiguous_editions` 的 `conflict` 均按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销。规则升级默认重查未匹配、冲突、查询出错，以及自动认组或版本存疑的对应。规则 109 额外复核旧的 `method=model` 对应，110 沿用默认范围。复核只适用于当前已匹配、且有可复核对应（发行、发行组或散曲的录音对应）的发行，或正从复核游标恢复的发行。上一轮模型路由留下的 `method=model` 冲突和未匹配同样登记 `requery_match_version`，但按当前规则重新识别。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
 
+即使发行已登记当前 `match_rule_version`，只要 `requery_match_version` 等于当前版本，队列仍会重查 `query_error`；保存结果时清除重查标记，若结论仍为 `query_error`，则等待本地变化或下一次规则升级。
+
 ### 2.5 识别结论的存储
 
 `curation_work_states` 以 `(subject,target_id)` 为主键。`subject` 可为 `release`、`artwork`、`lyrics`、`artist_media` 或 `fingerprint`，并保存 `needs_work`、`manual_requested_at`、`queue_release_id`、`queue_class`、`queue_has_id`、`queue_gap`、`queue_artist_unlinked`、`queue_added_at`、`queue_identity`、`patrol_revision`、`local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `requery_match_version`。发行结果原因还包括 `request_limit`、`ambiguous_editions`。其中 `artwork` 目标为发行，`lyrics` 目标为曲目。表保存 `rule_version`、`input_digest`、`file_digest`、`status`、`attempts`、`generation`、`retry_count`、`next_attempt_at`、`result`、`queue_release_id` 和 `updated_at`。发行状态约束包含 `pending`、`matched`、`uncertain`、`no_match`、`try_later`、`done`、`unlisted`、`no_usable_candidates`、`unmatched`、`conflict` 和 `query_error`。`file_digest` 由 SQL 函数 `curation_release_file_digest()` 计算，包含成员根、相对路径、字节数、微秒修改时间和 `releases.curation_member_signature`，使用 CUE 的上级路径。视图 `curation_eligible_releases` 只包含有 present 音频且不含播客或有声书标记的发行。

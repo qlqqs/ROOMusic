@@ -84,7 +84,7 @@ func (w *Worker) runJudge(ctx context.Context, e catalog.CurationEvidence, c *cu
 		var used int
 		err := w.db.QueryRowContext(ctx, `UPDATE curation_work_states SET result=jsonb_set(result,'{judge,used}',to_jsonb(coalesce((result->'judge'->>'used')::int,0)+1))
  WHERE subject='release' AND target_id=$1 AND result->'judge'->>'item_id'=$2 AND file_digest=curation_release_file_digest(target_id)
- AND generation=$3 AND match_rule_version=$4 AND (result->'judge'->>'used')::int < $6 RETURNING (result->'judge'->>'used')::int`, e.ID, c.ItemID, c.Generation, c.Version, matchRequestLimit).Scan(&used)
+ AND generation=$3 AND match_rule_version=$4 AND (result->'judge'->>'used')::int < $5 RETURNING (result->'judge'->>'used')::int`, e.ID, c.ItemID, c.Generation, c.Version, matchRequestLimit).Scan(&used)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errReleaseChanged
 		}

@@ -208,7 +208,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		if err != nil {
 			return err
 		}
-		if state.Status == "query_error" && state.ManualRequestedAt == nil && state.FileDigest == input.FileDigest && state.MatchRuleVersion == MatchRuleVersion {
+		if state.Status == "query_error" && state.ManualRequestedAt == nil && state.FileDigest == input.FileDigest && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
 			return nil
 		}
 		deferred, offline, err = w.prepareRelease(ctx, input, inputs, &state)
