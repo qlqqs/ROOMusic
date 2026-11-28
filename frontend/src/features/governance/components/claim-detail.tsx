@@ -16,8 +16,8 @@ type Review = ClaimDetailDTO["reviews"][number];
 function CorrectionsSection({ corrections }: { corrections: readonly Correction[] }) {
   const columns: readonly Column<Correction>[] = [
     { id: "field", header: "字段", rowHeader: true, cell: (item) => correctionFieldLabels[item.field] },
-    { id: "correction", header: "你改成了", cell: (item) => intentText(item.correction) },
-    { id: "scan", header: "扫描值", cell: (item) => displayValue(item.scan_value) },
+    { id: "correction", header: "你改成了", cell: (item) => intentText(item.correction, item.field) },
+    { id: "scan", header: "扫描值", cell: (item) => displayValue(item.scan_value, item.field) },
   ];
   return (
     <section className={styles.section} aria-labelledby="claim-corrections">

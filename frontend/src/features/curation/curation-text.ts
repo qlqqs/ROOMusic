@@ -234,7 +234,7 @@ export function suppressionValueText(item: SuppressionDTO): string {
     if (value["mode"] === "null") return "留空";
     const raw = value["value"];
     if (typeof raw === "string" || typeof raw === "number") return displayValue(raw);
-    if (Array.isArray(raw) && raw.every((part) => typeof part === "string")) return displayValue(raw as string[]);
+    if (Array.isArray(raw) && raw.every((part) => typeof part === "string")) return displayValue(raw as string[], item.subject);
     return "—";
   }
   const source = typeof value["source"] === "string" ? sourceName(value["source"]) : null;

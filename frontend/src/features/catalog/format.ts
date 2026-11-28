@@ -100,12 +100,38 @@ export function formatGenres(genres: readonly string[]): string {
  * 侧栏“此版本”的条目：厂牌、编号、条码、版本说明、来源类型与介质类型。没有值的条目不列出，
  * 不写“未知”：很多资料库的文件根本没有这些标签，满屏的“未知”只是噪声。流派已经写在页头的概况里，这里不重复。
  */
-export function releaseFacts(release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type">): ReleaseFact[] {
+/** MusicBrainz 发行组的主类型与副类型（与后端 catalog 包的类型表一致，顺序就是规范顺序）。两张表没有重名。 */
+export const ALBUM_PRIMARY_TYPES = ["Album", "Single", "EP", "Broadcast", "Other"] as const;
+export const ALBUM_SECONDARY_TYPES = [
+  "Compilation",
+  "Soundtrack",
+  "Spokenword",
+  "Interview",
+  "Audiobook",
+  "Audio drama",
+  "Live",
+  "Remix",
+  "DJ-mix",
+  "Mixtape/Street",
+  "Demo",
+  "Field recording",
+] as const;
+
+/** 专辑类型的显示：与 MusicBrainz 网站相同，主副类型用“ + ”连接，如“Album + Live”。 */
+export function formatAlbumTypes(types: readonly string[]): string {
+  return types.join(" + ");
+}
+
+export function releaseFacts(
+  release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> & Partial<Pick<ReleaseDetailDTO, "album_types">>,
+): ReleaseFact[] {
   const source = release.source_type === null ? null : mediaText(release.source_type);
   const media = release.media_type === null ? null : mediaText(release.media_type);
   // 来源与介质写法相同（数字版、整张抓轨的 CD 大多如此）时只列一行“介质”，字段仍记介质类型，人工修正标记照常显示。
   const sameMedia = source !== null && media !== null && source.trim() !== "" && source === media;
+  const types = release.album_types ?? [];
   const candidates: [string, string, string | null][] = [
+    ["类型", "album_type", types.length === 0 ? null : formatAlbumTypes(types)],
     ["厂牌", "label", release.label],
     ["编号", "catalog_number", release.catalog_number],
     ["条码", "barcode", release.barcode],

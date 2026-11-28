@@ -1,13 +1,14 @@
 import { MAX_GENRES, type CorrectableField, type CorrectionFieldDTO, type CorrectionStateDTO, type FieldValue } from "./api/decoders";
 import type { CorrectionChangeBody, CorrectionChanges } from "./api/endpoints";
 import { canBeEmpty, correctionFieldLabels } from "./labels";
+import { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES } from "../catalog/format";
 
 // 编辑发行信息的草稿模型。每个字段三选一：使用扫描值（没有修正）、自定义（改成某个值）、留空（明确设为空）。
 // 草稿只记录用户动过的字段（DraftEdits）：没动过的字段始终显示最新的基线，所以别人在此期间改了某个字段、基线刷新之后，
 // 提交不会把我没碰过的字段静默改回去；动过的字段保留我的输入，并与最新的基线比较。
 
 export type FieldMode = "scan" | "custom" | "empty";
-/** text 是输入框里的内容；list 只有流派用：已经加成标签的流派（text 是还没加成标签的那一项）。 */
+/** text 是输入框里的内容；list 只有列表字段用：流派是已经加成标签的流派（text 是还没加成标签的那一项），专辑类型是选中的类型。 */
 export type FieldDraft = { mode: FieldMode; text: string; list: string[] };
 export type DraftEdits = Partial<Record<CorrectableField, FieldDraft>>;
 
@@ -59,6 +60,23 @@ export function addGenres(list: readonly string[], text: string): string[] {
   return next;
 }
 
+const ALBUM_TYPE_ORDER: readonly string[] = [...ALBUM_PRIMARY_TYPES, ...ALBUM_SECONDARY_TYPES];
+
+/** 专辑类型按规范顺序排列（主类型在前，副类型按类型表顺序），去掉重复与表外的值；与后端存放的顺序一致。 */
+export function sortAlbumTypes(types: readonly string[]): string[] {
+  return ALBUM_TYPE_ORDER.filter((type) => types.includes(type));
+}
+
+/** 是不是主类型（Album、Single、EP、Broadcast、Other）。 */
+export function isPrimaryAlbumType(type: string): boolean {
+  return (ALBUM_PRIMARY_TYPES as readonly string[]).includes(type);
+}
+
+/** 两个列表逐项相同（顺序也算）。 */
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
 /** 流派草稿要提交的列表：输入框里还没加成标签的内容也算。 */
 function genresOf(draft: FieldDraft): string[] {
   return addGenres(draft.list, draft.text);
@@ -82,6 +100,10 @@ export function fieldError(field: CorrectableField, draft: FieldDraft): string |
   const label = correctionFieldLabels[field];
   if (draft.mode === "scan") return null;
   if (draft.mode === "empty") return canBeEmpty(field) ? null : `${label}不能留空。`;
+  if (field === "album_type") {
+    // 选择框只给出类型表里的值；一个都没选时按“留空”提交，不算错误。
+    return draft.list.filter(isPrimaryAlbumType).length > 1 ? "主类型只能选一个。" : null;
+  }
   if (field === "genre") {
     // 一个都没有时按“留空”提交，不算错误。
     const genres = genresOf(draft);
@@ -109,12 +131,18 @@ function changeOf(field: CorrectionFieldDTO, draft: FieldDraft): CorrectionChang
     case "empty":
       return baseline?.mode === "null" ? null : { mode: "null" };
     case "custom": {
+      if (field.field === "album_type") {
+        const types = sortAlbumTypes(draft.list);
+        if (types.length === 0) return baseline?.mode === "null" ? null : { mode: "null" };
+        const current = baseline?.mode === "set" && Array.isArray(baseline.value) ? baseline.value : null;
+        return current !== null && sameList(current, types) ? null : { mode: "set", value: types };
+      }
       if (field.field === "genre") {
         const genres = genresOf(draft);
         if (genres.length === 0) return baseline?.mode === "null" ? null : { mode: "null" };
         const current = baseline?.mode === "set" && Array.isArray(baseline.value) ? baseline.value : null;
         // 按整个列表比较：顺序不同也是修改（管理员可以把主流派放在第一个）。
-        return current !== null && current.length === genres.length && current.every((genre, index) => genre === genres[index]) ? null : { mode: "set", value: genres };
+        return current !== null && sameList(current, genres) ? null : { mode: "set", value: genres };
       }
       const text = normalizeText(draft.text);
       const value = field.field === "year" ? Number(text) : text;

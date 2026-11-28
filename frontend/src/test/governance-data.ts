@@ -140,7 +140,7 @@ export function governanceDataOf(catalog: CatalogData): GovernanceData {
 }
 
 const uuidOf = (prefix: string, index: number) => `00000000-0000-4000-8000-${prefix}${String(index).padStart(11, "0")}`;
-const emptyCorrections = (): Record<CorrectableField, Intent> => ({ title: null, album_artist: null, year: null, genre: null, label: null, catalog_number: null, edition: null, barcode: null });
+const emptyCorrections = (): Record<CorrectableField, Intent> => ({ title: null, album_artist: null, year: null, genre: null, label: null, catalog_number: null, edition: null, barcode: null, album_type: null });
 
 /** 发行的修正状态：第一次用到时按专辑数据里的详情建立（详情里的值就是扫描值）。不存在或不可见返回 undefined。 */
 function stateOf(data: GovernanceData, releaseId: string): ReleaseState | undefined {
@@ -158,6 +158,7 @@ function stateOf(data: GovernanceData, releaseId: string): ReleaseState | undefi
       catalog_number: detail.catalog_number,
       edition: detail.edition,
       barcode: detail.barcode,
+      album_type: (detail.album_types ?? []).length === 0 ? null : [...(detail.album_types ?? [])],
     },
     corrections: emptyCorrections(),
     uncertain: new Set(),
@@ -308,6 +309,10 @@ function syncRelease(data: GovernanceData, releaseId: string): void {
     catalog_number: text("catalog_number"),
     edition: text("edition"),
     barcode: text("barcode"),
+    album_types: (() => {
+      const value = effectiveOf(state, "album_type");
+      return Array.isArray(value) ? value : [];
+    })(),
     credits: detail.credits.map((credit) => (credit.role === "album_artist" ? { ...credit, name: albumArtistText } : credit)),
     revision: state.revision,
     corrected_fields: correctedFieldsOf(state),

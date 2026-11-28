@@ -12,7 +12,7 @@ const MAX_RELEASE_EVIDENCE = 100;
 const MAX_EVIDENCE_CANDIDATES = 20;
 const MAX_EVIDENCE_SOURCE_REFS = 100;
 const MAX_EVIDENCE_TEXT = 500; // 证据里的值、候选、原因码与来源引用，后端按 500 字节截断
-const MAX_CORRECTED_FIELDS = 16; // 有人工修正的字段名；后端目前可修正 8 个字段，留出余量
+const MAX_CORRECTED_FIELDS = 16; // 有人工修正的字段名；后端目前可修正 9 个字段，留出余量
 const MAX_MERGED_RELEASES = 256; // 并入一个发行的其他发行；每个至少一碟，不会超过发行的碟数上限
 const MAX_COMPARED_FORMATS = 32; // 版本对比里一个版本的不同音频参数组合（maxComparedFormats）
 
@@ -242,6 +242,9 @@ const releaseDetailDecoder = d.object({
   ...releaseSummaryShape,
   candidate_kind: d.string({ min: 1 }),
   genres: d.array(d.string({ min: 1 }), { max: 20 }),
+  // 专辑类型：MusicBrainz 发行组的主类型与副类型（如 ["Album", "Live"]），后端已按规范顺序排好；没有时是空数组。
+  // 按可选解码：回退到还没有这个字段的后端时页面照常显示。
+  album_types: d.optional(d.array(d.string({ min: 1, max: 64 }), { max: 13 })),
   catalog_number: d.nullable(d.string()),
   edition: d.nullable(d.string()),
   label: d.nullable(d.string()),

@@ -1,0 +1,61 @@
+/* 与 TextField、流派标签输入同样的标签字号；主类型下拉与 Segmented 的窄屏下拉同样的边框。 */
+.field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.label {
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.sublabel {
+  padding-top: 5px;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.select {
+  justify-self: start;
+  min-height: var(--control-height);
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-13);
+}
+
+.select:hover:not(:disabled) {
+  border-color: var(--color-neutral-800);
+}
+
+.select:focus-visible {
+  border-color: var(--color-accent-700);
+  outline-offset: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.error {
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}

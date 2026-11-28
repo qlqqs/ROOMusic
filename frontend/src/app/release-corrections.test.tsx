@@ -64,7 +64,7 @@ describe("编辑发行信息：入口与读取", () => {
     expect(field(dialog, "厂牌").queryByText(/自动补全/)).toBeNull();
   });
 
-  it("管理员打开对话框才读取修正状态：八个字段、扫描值、不确定标记与“确认扫描值”", async () => {
+  it("管理员打开对话框才读取修正状态：九个字段、扫描值、不确定标记与“确认扫描值”", async () => {
     const { api, governance } = setup();
     markUncertain(governance, releaseId, ["title", "year"]);
     const user = userEvent.setup();
@@ -75,7 +75,7 @@ describe("编辑发行信息：入口与读取", () => {
     const dialog = await openEditor(user);
     await within(dialog).findByRole("group", { name: prefixed("标题") });
     expect(api.requestsTo("GET", correctionsPath)).toHaveLength(1);
-    expect(within(dialog).getAllByRole("group").map((group) => group.querySelector("legend")?.textContent)).toEqual(["标题", "专辑艺人", "年份", "流派", "厂牌", "编号", "版本说明", "条码"]);
+    expect(within(dialog).getAllByRole("group").map((group) => group.querySelector("legend")?.textContent)).toEqual(["标题", "专辑艺人", "年份", "流派", "厂牌", "编号", "版本说明", "条码", "专辑类型"]);
     expect(field(dialog, "标题").getByText("Sample Symphonies")).toBeTruthy();
     expect(field(dialog, "年份").getByText("1998")).toBeTruthy();
     // 标题与专辑艺人不能留空；其余字段三选一。
@@ -184,6 +184,33 @@ describe("编辑发行信息：保存", () => {
       expected_revision: 1,
       changes: { genre: { mode: "set", value: ["Baroque", "Jazz"] } },
     });
+  });
+
+  it("专辑类型从类型表里选：主类型单选、副类型按下即选，保存规范顺序的列表；保存后发行信息写成“EP + Live”", async () => {
+    const { api } = setup();
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${groupId}` });
+    const dialog = await openEditor(user);
+    await within(dialog).findByRole("group", { name: prefixed("专辑类型") });
+    const types = field(dialog, "专辑类型");
+    await user.click(types.getByRole("radio", { name: "自定义" }));
+    const live = types.getByRole("button", { name: "Live" });
+    const compilation = types.getByRole("button", { name: "Compilation" });
+    // 先按副类型再选主类型，保存的仍是主类型在前、副类型按类型表的顺序；再按一次取消选中。
+    await user.click(live);
+    await user.click(compilation);
+    expect(live.getAttribute("aria-pressed")).toBe("true");
+    await user.click(compilation);
+    expect(compilation.getAttribute("aria-pressed")).toBe("false");
+    const primary = types.getByRole("combobox", { name: "主类型" });
+    expect(within(primary).getAllByRole("option").map((option) => option.textContent)).toEqual(["无", "Album", "Single", "EP", "Broadcast", "Other"]);
+    await user.selectOptions(primary, "EP");
+
+    await user.click(saveButton(dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "编辑发行信息" })).toBeNull());
+    expect(patchRequests(api)[0]?.body).toEqual({ expected_revision: 1, changes: { album_type: { mode: "set", value: ["EP", "Live"] } } });
+    const facts = await screen.findByRole("region", { name: "发行信息" });
+    expect(await within(facts).findByText("EP + Live")).toBeTruthy();
   });
 
   it("输入有问题时不能保存：年份必须是整数，自定义不能为空，标题不能留空（没有这个选项）", async () => {
