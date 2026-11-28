@@ -2,11 +2,9 @@ package app
 
 import (
 	"encoding/json"
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"strings"
 	"testing"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -68,7 +66,6 @@ func TestPostgreSQLStewardReviewTrackEvidence(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	track, scannedTitle := externalTrack(t, f.application, f.a)
-	scannedArtist := programString(t, f.application, `SELECT artist FROM tracks WHERE id=$1`, track)
 	f.enable(t)
 	recording := uuid.New()
 	curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(f.a, "", curationCLink("track", track, recording)))
@@ -84,12 +81,17 @@ func TestPostgreSQLStewardReviewTrackEvidence(t *testing.T) {
 		Evidence []struct {
 			Facts struct {
 				Targets []struct {
-					Type, ID string
-					Revision int64
-					Data     struct {
+					Type, ID, Source string
+					Revision         int64
+					Data             struct {
 						ReleaseID string `json:"release_id"`
-						Source    string
-						Fields    []governance.CorrectionField
+						Current   []struct {
+							Field, Value, Source string
+						}
+						Layers []struct {
+							Field, Layer, Value, Source string
+							Shown, Valid                bool
+						}
 					}
 				}
 				External struct {
@@ -116,16 +118,25 @@ func TestPostgreSQLStewardReviewTrackEvidence(t *testing.T) {
 	}
 	target := facts.Targets[1]
 	if target.Type != "track" || target.ID != track || target.Revision != manual.Revision ||
-		target.Data.ReleaseID != f.a || target.Data.Source != "catalog_effective_untrusted" {
+		target.Data.ReleaseID != f.a || target.Source != "catalog_read_summary" {
 		t.Fatalf("曲目审查目标 %+v", target)
 	}
-	fields := map[string]governance.CorrectionField{}
-	for _, field := range target.Data.Fields {
-		fields[field.Field] = field
+	current := target.Data.Current
+	if len(current) != 1 || current[0].Field != "title" || current[0].Value != "现有人工曲名" || current[0].Source != "catalog_effective_untrusted" {
+		t.Fatalf("曲目审查当前值 %+v", current)
 	}
-	if len(target.Data.Fields) != len(catalog.EditableTrackFields) || fields["title"].ScanValue != scannedTitle || fields["title"].EffectiveValue != "现有人工曲名" ||
-		fields["artist"].ScanValue != scannedArtist || fields["artist"].EffectiveValue != "现有自动艺人" {
-		t.Fatalf("曲目审查字段 %+v", target.Data.Fields)
+	layers := target.Data.Layers
+	wantValues := map[string]string{"scan": scannedTitle, "manual": "现有人工曲名"}
+	for _, row := range layers {
+		value, ok := wantValues[row.Layer]
+		if !ok || row.Field != "title" || row.Value != value || row.Source != "catalog_"+row.Layer+"_untrusted" ||
+			!row.Valid || row.Shown != (row.Layer == "manual") {
+			t.Fatalf("曲目审查分层取值 %+v", layers)
+		}
+		delete(wantValues, row.Layer)
+	}
+	if len(wantValues) != 0 || strings.Contains(content, "现有自动艺人") {
+		t.Fatalf("曲目审查只应包含标题字段：%s", content)
 	}
 	external := facts.External
 	if external.Source != "program_untrusted_external" || len(external.Data) != 1 || external.Data[0].ReleaseID != f.a || len(external.Data[0].Links) != 1 {

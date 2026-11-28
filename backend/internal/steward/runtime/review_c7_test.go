@@ -20,6 +20,63 @@ import (
 
 const c7ReviewOpaqueContent = "synthetic-c7-encrypted-reasoning"
 
+func TestC7ReviewEvidenceOmitsTrackLyricsPreview(t *testing.T) {
+	const beforeLyrics = "synthetic-before-lyrics"
+	const afterLyrics = "synthetic-after-lyrics"
+	registry := tool.NewRegistry()
+	err := registry.Register(tool.Definition{
+		Name: "correct_track", MinRole: tool.RoleAdmin, Scope: tool.ScopeShared, Revertible: true,
+		Input: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`), Output: json.RawMessage(`{"type":"object"}`),
+		Handler: func(context.Context, tool.Caller, json.RawMessage) (json.RawMessage, error) {
+			t.Fatal("读取审查证据时执行了修正")
+			return nil, nil
+		},
+		Preview: func(context.Context, tool.Caller, json.RawMessage) (tool.Preview, error) {
+			return tool.Preview{Changes: []tool.Change{
+				{Field: "lyrics", Before: beforeLyrics, After: afterLyrics},
+				{Field: "title", Before: "旧曲名", After: "新曲名"},
+			}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := NewRunner(&backgroundRunStore{}, registry, slog.Default()).WithReviewEvidence(func(context.Context, tool.Caller, PlanItem) (ReviewEvidenceFacts, error) {
+		return ReviewEvidenceFacts{Targets: json.RawMessage(`[]`)}, nil
+	})
+	params := runParams(nil)
+	params.Caller.User.Role = "admin"
+	state := runState{Runner: runner, params: params}
+	evidence, err := state.reviewEvidence(t.Context(), []PlanItem{{ID: "track-item", Tool: "correct_track", Input: json.RawMessage(`{}`)}})
+	if err != nil || len(evidence) != 1 {
+		t.Fatalf("审查证据=%+v，错误=%v", evidence, err)
+	}
+	raw, err := json.Marshal(evidence[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Preview struct {
+			Source string
+			Data   []tool.Change
+		}
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	omitted := map[string]any{"omitted": true}
+	want := []tool.Change{
+		{Field: "lyrics", Before: omitted, After: omitted},
+		{Field: "title", Before: "旧曲名", After: "新曲名"},
+	}
+	if payload.Preview.Source != "backend_preview_untrusted_values" || !reflect.DeepEqual(payload.Preview.Data, want) {
+		t.Errorf("审查预览=%+v，期望改动=%+v", payload.Preview, want)
+	}
+	if strings.Contains(string(raw), beforeLyrics) || strings.Contains(string(raw), afterLyrics) {
+		t.Error("审查证据泄露歌词原文")
+	}
+}
+
 func TestC7ReviewRejectsInvalidResults(t *testing.T) {
 	item := `{"item_id":"a","decision":"approved","risk":"low","reasons":["证据充分"]}`
 	cases := map[string]string{
