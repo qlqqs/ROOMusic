@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,7 @@ func TestPostgreSQLCorrectionsAPIRejectsUnauthorizedAndInvalidRequestsWithoutSid
 		{name: "idempotency key that is not a UUID", user: &environment.admin, release: environment.releaseID, key: "not-a-uuid", body: valid, status: 400, code: "invalid_input"},
 		{name: "body that is not an object", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: "not an object", status: 400, code: "invalid_json"},
 		{name: "expected revision zero", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(0, map[string]any{"genre": setChange([]string{"爵士"})}), status: 400, code: "invalid_input"},
-		{name: "unknown field", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"source_type": setChange("CD")}), status: 400, code: "invalid_correction"},
+		{name: "unknown field", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"unknown_field": setChange("CD")}), status: 400, code: "invalid_correction"},
 		{name: "title set to empty", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"title": nullChange}), status: 400, code: "invalid_correction"},
 		{name: "album artist set to empty", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"album_artist": nullChange}), status: 400, code: "invalid_correction"},
 		{name: "blank text", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"genre": setChange([]string{"   "})}), status: 400, code: "invalid_correction"},
@@ -158,7 +159,7 @@ func TestPostgreSQLCorrectionsAPIStateAndSuccess(t *testing.T) {
 	for _, field := range state.Fields {
 		names = append(names, field.Field)
 	}
-	if state.ReleaseID != environment.releaseID || state.Revision != 1 || !reflect.DeepEqual(names, []string{"title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_type"}) {
+	if state.ReleaseID != environment.releaseID || state.Revision != 1 || !reflect.DeepEqual(names, []string{"title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_types", "release_date", "album_title", "media_type", "source_type", "country", "status", "packaging", "language", "script", "release_group_title", "first_release_date", "media_formats", "disc_ids", "artwork"}) {
 		t.Fatalf("GET corrections = release %s revision %d fields %v", state.ReleaseID, state.Revision, names)
 	}
 	if title := state.Fields[0]; title.ScanValue != "原始标题" || title.EffectiveValue != "原始标题" || title.Correction != nil || !title.Uncertain {
@@ -201,8 +202,8 @@ func TestPostgreSQLCorrectionsAPIStateAndSuccess(t *testing.T) {
 		}
 		decoded := decodeJSONMap(t, detail)
 		if decoded["title"] != "修正后的标题" || decoded["year"] != float64(1975) || !reflect.DeepEqual(decoded["genres"], []any{}) || decoded["label"] != "原始厂牌" || decoded["revision"] != float64(2) ||
-			!reflect.DeepEqual(decoded["corrected_fields"], []any{"title", "year", "genre"}) {
-			t.Errorf("%s detail = title %v year %v genres %v label %v revision %v corrected %v", name, decoded["title"], decoded["year"], decoded["genres"], decoded["label"], decoded["revision"], decoded["corrected_fields"])
+			!slices.Equal(detailManualFields(decoded), []string{"album_title", "genre", "title", "year"}) {
+			t.Errorf("%s detail = title %v year %v genres %v label %v revision %v corrected %v", name, decoded["title"], decoded["year"], decoded["genres"], decoded["label"], decoded["revision"], decoded["field_layers"])
 		}
 		for key := range decoded {
 			if strings.Contains(key, "operation") || strings.Contains(key, "actor") {
@@ -211,8 +212,8 @@ func TestPostgreSQLCorrectionsAPIStateAndSuccess(t *testing.T) {
 		}
 	}
 	// 没有修正的发行：空数组而不是 null。
-	if other := decodeJSONMap(t, application.request(t, http.MethodGet, "/api/v1/releases/"+environment.releaseID, nil, &environment.ordinary, nil)); other["corrected_fields"] == nil {
-		t.Error("corrected_fields must be an array")
+	if other := decodeJSONMap(t, application.request(t, http.MethodGet, "/api/v1/releases/"+environment.releaseID, nil, &environment.ordinary, nil)); other["field_layers"] == nil {
+		t.Error("missing field_layers")
 	}
 	var list releaseListResponse
 	getJSON(t, application, &environment.ordinary, "/api/v1/releases?q="+"修正后", &list)
@@ -370,7 +371,7 @@ func TestPostgreSQLCorrectionsAPIConcurrentRequests(t *testing.T) {
 		}
 	}
 	var stored string
-	if err := application.database.QueryRow(`SELECT text_value FROM release_corrections WHERE release_id=$1::uuid AND field='edition'`, environment.releaseID).Scan(&stored); err != nil {
+	if err := application.database.QueryRow(`SELECT value #>> '{}' FROM release_corrections WHERE release_id=$1::uuid AND field='edition'`, environment.releaseID).Scan(&stored); err != nil {
 		t.Fatalf("read the stored edition: %v", err)
 	}
 	if operations, _, revision := environment.counts(t); succeeded != 1 || conflicted != overlappingRootRequests-1 || operations != 2 || revision != 3 || stored != winner {
@@ -443,8 +444,8 @@ func TestPostgreSQLCorrectionsSurviveARealRescanAndShowEverywhere(t *testing.T) 
 	}
 	detail := detailOf()
 	if detail["title"] != "Alpha Album (corrected)" || detail["year"] != nil || !reflect.DeepEqual(detail["genres"], []any{}) || detail["label"] != "Zulu Label" ||
-		!reflect.DeepEqual(detail["corrected_fields"], []any{"title", "album_artist", "year", "genre"}) {
-		t.Fatalf("detail = title %v year %v genres %v label %v corrected %v", detail["title"], detail["year"], detail["genres"], detail["label"], detail["corrected_fields"])
+		!slices.Equal(detailManualFields(detail), []string{"album_artist", "album_title", "genre", "title", "year"}) {
+		t.Fatalf("detail = title %v year %v genres %v label %v corrected %v", detail["title"], detail["year"], detail["genres"], detail["label"], detail["field_layers"])
 	}
 	if credits, _ := detail["credits"].([]any); len(credits) != 1 || credits[0].(map[string]any)["name"] != "Corrected Pianist" {
 		t.Fatalf("credits = %v; want the corrected album artist", detail["credits"])
@@ -470,15 +471,17 @@ func TestPostgreSQLCorrectionsSurviveARealRescanAndShowEverywhere(t *testing.T) 
 	}
 	var evidence struct {
 		Fields []struct {
-			Field string  `json:"field"`
-			Value *string `json:"value"`
+			Field   string
+			Layer   string
+			TrackID string `json:"track_id"`
+			Value   any
 		} `json:"fields"`
 	}
 	getJSON(t, application, &admin, "/api/v1/releases/"+zuluID+"/evidence", &evidence)
 	scannedTitle := ""
 	for _, field := range evidence.Fields {
-		if field.Field == "title" && field.Value != nil {
-			scannedTitle = *field.Value
+		if field.Field == "title" && field.Layer == "scan" && field.TrackID == "" {
+			scannedTitle, _ = field.Value.(string)
 		}
 	}
 	if scannedTitle != "Zulu Album Remastered" {
@@ -519,7 +522,18 @@ func TestPostgreSQLCorrectionsSurviveARealRescanAndShowEverywhere(t *testing.T) 
 	patch(map[string]any{"title": clearChange, "album_artist": clearChange, "year": clearChange, "genre": clearChange})
 	detail = detailOf()
 	if detail["title"] != "Zulu Album Remastered" || detail["album_artist"] != "Zulu Pianist Revised" || detail["year"] != float64(2010) || !reflect.DeepEqual(detail["genres"], []any{"Baroque"}) ||
-		!reflect.DeepEqual(detail["corrected_fields"], []any{}) {
-		t.Fatalf("after clearing: title %v, album artist %v, year %v, genres %v, corrected %v; want the latest scanned values", detail["title"], detail["album_artist"], detail["year"], detail["genres"], detail["corrected_fields"])
+		len(detailManualFields(detail)) != 0 {
+		t.Fatalf("after clearing: title %v, album artist %v, year %v, genres %v, corrected %v; want the latest scanned values", detail["title"], detail["album_artist"], detail["year"], detail["genres"], detail["field_layers"])
 	}
+}
+
+func detailManualFields(detail map[string]any) []string {
+	var fields []string
+	for name, value := range detail["field_layers"].(map[string]any) {
+		if value.(map[string]any)["layer"] == "manual" {
+			fields = append(fields, name)
+		}
+	}
+	slices.Sort(fields)
+	return fields
 }

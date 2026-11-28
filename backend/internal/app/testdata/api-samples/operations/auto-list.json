@@ -21,7 +21,7 @@
                   "operation_id": "00000000-0000-4000-8000-000000000002",
                   "value": "合成自动标题"
                 },
-                "effective": "合成自动标题"
+                "effective": "Album A"
               },
               "field": "title"
             },
@@ -35,7 +35,7 @@
                   "mode": "null",
                   "operation_id": "00000000-0000-4000-8000-000000000002"
                 },
-                "effective": null
+                "effective": 1998
               },
               "field": "year"
             }
@@ -73,7 +73,7 @@
                   "operation_id": "00000000-0000-4000-8000-000000000002",
                   "value": "合成自动标题"
                 },
-                "effective": "合成自动标题"
+                "effective": "Album A"
               },
               "before": {
                 "auto": null,
@@ -87,7 +87,7 @@
                   "mode": "null",
                   "operation_id": "00000000-0000-4000-8000-000000000002"
                 },
-                "effective": null
+                "effective": 1998
               },
               "before": {
                 "auto": null,

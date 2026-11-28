@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReleaseMediumDTO } from "./api/decoders";
-import { albumArtistOf, versionLabelOf, albumMeta, creditsText, groupCredits, isFieldCorrected, mediaText, mediumHeading, releaseFacts, totalDuration } from "./format";
+import { albumArtistOf, versionLabelOf, albumMeta, creditsText, fieldLayerLabel, fieldLayerOf, formatReleaseDate, groupCredits, mediaText, mediumHeading, regionName, releaseFacts, totalDuration } from "./format";
 
 describe("albumMeta", () => {
   it("年份、碟数（多于一张才写）与曲目数，用间隔号连接，写法与详情页概况相同", () => {
@@ -46,6 +46,8 @@ function medium(durations: (number | null)[]): ReleaseMediumDTO {
       cue: null,
       credits: [],
       work: null,
+      works: [],
+      field_layers: {},
     })),
   };
 }
@@ -127,6 +129,18 @@ describe("releaseFacts", () => {
     expect(releaseFacts({ ...empty, album_types: [] })).toEqual([]);
   });
 
+  it("发行日期只在比年份细时列出；首发日期与发行日期相同（不是再版）时不列；地区写中文名", () => {
+    expect(releaseFacts({ ...empty, release_date: "2021-05-14", first_release_date: "1998", country: "JP" })).toEqual([
+      { label: "发行日期", value: "2021 年 5 月 14 日", field: "release_date" },
+      { label: "首发日期", value: "1998 年", field: "first_release_date" },
+      { label: "地区", value: "日本", field: "country" },
+    ]);
+    expect(releaseFacts({ ...empty, release_date: "2021", first_release_date: "2021" })).toEqual([]);
+    expect(releaseFacts({ ...empty, release_date: "2021-05", first_release_date: "2021-05" })).toEqual([
+      { label: "发行日期", value: "2021 年 5 月", field: "release_date" },
+    ]);
+  });
+
   it("来源类型与介质类型显示名相同时只列一行“介质”，字段记介质类型；不同时分两行", () => {
     expect(releaseFacts({ ...empty, source_type: "web", media_type: "web" })).toEqual([{ label: "介质", value: "Digital Media", field: "media_type" }]);
     // 写法不同但同属数字版（扫描值与标签原文），显示名相同，也合并。
@@ -157,17 +171,37 @@ describe("mediaText", () => {
   });
 });
 
-describe("isFieldCorrected", () => {
-  it("字段名在人工修正的清单里就是已修正", () => {
-    expect(isFieldCorrected(["title", "genre"], "genre")).toBe(true);
-    expect(isFieldCorrected(["title"], "genre")).toBe(false);
-    expect(isFieldCorrected([], "title")).toBe(false);
+describe("fieldLayerOf", () => {
+  it("按统一字段名取显示层；页面上的“艺人”“类型”换成专辑艺人与 album_types", () => {
+    const layers = { album_artist: { layer: "manual" as const }, album_types: { layer: "model" as const }, label: { layer: "external" as const, source: "musicbrainz" } };
+    expect(fieldLayerOf(layers, "label")).toEqual({ layer: "external", source: "musicbrainz" });
+    expect(fieldLayerOf(layers, "artist")).toEqual({ layer: "manual" });
+    expect(fieldLayerOf(layers, "album_type")).toEqual({ layer: "model" });
+    expect(fieldLayerOf(layers, "year")).toBeUndefined();
   });
 
-  it("专辑艺人的修正同时覆盖证据里的“艺人”，反过来不成立", () => {
-    expect(isFieldCorrected(["album_artist"], "artist")).toBe(true);
-    expect(isFieldCorrected(["album_artist"], "album_artist")).toBe(true);
-    expect(isFieldCorrected(["title"], "artist")).toBe(false);
+  it("来源标记的文字：外部层写来源名，扫描值不加标记", () => {
+    expect(fieldLayerLabel({ layer: "manual" })).toBe("人工修改");
+    expect(fieldLayerLabel({ layer: "external", source: "musicbrainz" })).toBe("来自 MusicBrainz");
+    expect(fieldLayerLabel({ layer: "external", source: "" })).toBe("来自 外部资料");
+    expect(fieldLayerLabel({ layer: "model" })).toBe("模型修正");
+    expect(fieldLayerLabel({ layer: "program" })).toBe("程序推断");
+    expect(fieldLayerLabel({ layer: "scan" })).toBeUndefined();
+  });
+});
+
+describe("日期与地区", () => {
+  it("日期按精度写", () => {
+    expect(formatReleaseDate("2021")).toBe("2021 年");
+    expect(formatReleaseDate("2021-05")).toBe("2021 年 5 月");
+    expect(formatReleaseDate("2021-05-04")).toBe("2021 年 5 月 4 日");
+    expect(formatReleaseDate("May 2021")).toBe("May 2021");
+  });
+
+  it("地区代码写中文名；MusicBrainz 的全球、欧洲另写", () => {
+    expect(regionName("XW")).toBe("全球");
+    expect(regionName("xe")).toBe("欧洲");
+    expect(regionName("JP")).toBe("日本");
   });
 });
 

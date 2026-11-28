@@ -25,14 +25,23 @@ type artist struct {
 	Media   artistMedia `json:"media"`
 }
 type group struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Type  string `json:"primary-type"`
-	Date  string `json:"first-release-date"`
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Type           string   `json:"primary-type"`
+	SecondaryTypes []string `json:"secondary-types,omitempty"`
+	Date           string   `json:"first-release-date"`
 }
 type artistCredit struct{ Artist, JoinPhrase string }
 
+type mockRole struct{ Type, Artist string }
+type mockWork struct {
+	ID, Title string
+	Roles     []mockRole
+}
 type recording struct {
+	Related                 []struct{ Type, Recording string }
+	Roles                   []mockRole
+	Works                   []mockWork
 	Credits                 []artistCredit
 	ID, Title, Artist, ISRC string
 	Length                  int
@@ -42,6 +51,8 @@ type medium struct {
 	Tracks []struct{ ID, Recording string }
 }
 type release struct {
+	Packaging, Language, Script, Disambiguation                             string
+	Genres, Tags                                                            []string
 	Credits                                                                 []artistCredit
 	ID, Title, Artist, Group, Country, Date, Barcode, Label, Catalog, Image string
 	Media                                                                   []medium

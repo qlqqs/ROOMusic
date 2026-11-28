@@ -65,7 +65,7 @@ func (w *Writer) ApplyLyrics(ctx context.Context, request LyricsRequest) (Extern
 		var local sql.NullString
 		var occupied bool
 		if err := tx.QueryRowContext(ctx, `SELECT t.title,t.lyrics,e.track_id IS NOT NULL
-   FROM track_effective t LEFT JOIN track_external_lyrics e ON e.track_id=t.id WHERE t.id=$1::uuid`, id).Scan(&title, &local, &occupied); err != nil {
+   FROM tracks t LEFT JOIN track_external_lyrics e ON e.track_id=t.id WHERE t.id=$1::uuid`, id).Scan(&title, &local, &occupied); err != nil {
 			return operations.Outcome{}, err
 		}
 		if _, valid := catalog.ParseLyrics(local.String); valid {
@@ -81,9 +81,12 @@ func (w *Writer) ApplyLyrics(ctx context.Context, request LyricsRequest) (Extern
 		if suppressed {
 			return applied.skip("suppressed")
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO track_external_lyrics(track_id,lyrics,content_hash,source,external_id,operation_id)
-    VALUES($1::uuid,$2,$3,$4,$5,$6::uuid)`, id, normalized, hash, identity.Source, identity.ExternalID, operationID)
+		_, err = tx.ExecContext(ctx, `INSERT INTO track_external_lyrics(track_id,lyrics,content_hash,source,external_id,operation_id,scan_basis)
+    VALUES($1::uuid,$2,$3,$4,$5,$6::uuid,coalesce(to_jsonb($7::text),'null'::jsonb))`, id, normalized, hash, identity.Source, identity.ExternalID, operationID, local)
 		if err != nil {
+			return operations.Outcome{}, err
+		}
+		if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
 			return operations.Outcome{}, err
 		}
 		after := lyricsState{id, title, lyricsValue{identity, hash, parsed.Kind, len(parsed.Lines)}}

@@ -39,7 +39,7 @@ func (handlers *Handlers) writeOperationError(responseWriter http.ResponseWriter
 	httpserver.WriteError(responseWriter, request, status, code, message)
 }
 
-// releaseCorrections 返回发行的修正状态（管理员）：当前人工修改版本号与八个可修正字段的扫描值、修正、有效值与不确定标记。
+// releaseCorrections 返回发行的修正状态（管理员）：当前人工修改版本号与可修正字段的扫描值、修正、有效值与不确定标记。
 // 检查顺序是 401、403、400（非 UUID）、404（不存在或没有可见曲目）、200。
 func (handlers *Handlers) releaseCorrections(responseWriter http.ResponseWriter, request *http.Request) {
 	if _, ok := handlers.guard.RequireAdmin(responseWriter, request); !ok {

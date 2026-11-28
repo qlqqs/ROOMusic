@@ -27,7 +27,11 @@ func (trackCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID s
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	return applyTrackCorrection(ctx, tx, operationID, state, before.Fields)
+	var written trackCorrectionRecord
+	if err := json.Unmarshal(original.After, &written); err != nil {
+		return operations.Outcome{}, err
+	}
+	return applyTrackCorrection(ctx, tx, operationID, state, before.Fields, original.ID, written.Fields)
 }
 
 func (trackCorrectionKind) PreviewRevert(ctx context.Context, q operations.Queryer, record operations.Record) ([]operations.PreviewChange, error) {
@@ -56,7 +60,7 @@ func (trackCorrectionKind) Describe(ctx context.Context, q operations.Queryer, r
 		if json.Unmarshal(record.Before, &before) == nil && json.Unmarshal(record.After, &after) == nil && after.TrackID != "" {
 			tracks[record.ID] = after.TrackID
 			var fields []correctionFieldChange
-			for _, field := range catalog.TrackCorrectableFields {
+			for _, field := range catalog.EditableTrackFields {
 				if _, changed := after.Fields[field.Name]; changed {
 					fields = append(fields, correctionFieldChange{Field: field.Name,
 						Before: correctionFieldState{Correction: before.Fields[field.Name], Effective: before.Effective[field.Name]},

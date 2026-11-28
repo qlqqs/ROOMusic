@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
-	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
 const (
@@ -22,9 +21,9 @@ const (
 	maxReleaseCredits      = 100
 	maxTrackCredits        = 100
 	MaxReleaseTrackCredits = 10000
-	MaxReleaseEvidence     = 100
-	MaxEvidenceSourceRefs  = 100
-	legacyCandidateKind    = "legacy"
+
+	MaxEvidenceSourceRefs = 100
+	legacyCandidateKind   = "legacy"
 	// releaseSearchPredicate 是 Release 搜索的命中条件（参数 $1 已转义 LIKE 通配符）：标题、艺人、专辑艺人，
 	// 或任一 present 曲目的标题。/releases 与 /release-groups 共用它，保证搜索语义一致。
 	releaseSearchPredicate = `(
@@ -78,14 +77,20 @@ type ReleasePage struct {
 	Total int64
 }
 
+type ReleaseDates struct {
+	ReleaseDate      *string `json:"release_date"`
+	FirstReleaseDate *string `json:"first_release_date"`
+	Country          *string `json:"country"`
+}
+
 // ReleaseHeader 是详情里不属于摘要的 Release 字段；流派为空列表，其余空白文本以 nil 表示。
 type ReleaseHeader struct {
+	ReleaseDates
 	CandidateKind                          string
 	Genres                                 []string
 	CatalogNumber, Edition, Label, Barcode *string
 	Revision                               int64
-	CorrectedFields                        []string
-	AutoFields                             []string
+	FieldLayers                            map[string]ShownField
 }
 
 // listReleasesLegacy 保留旧匹配与浏览顺序；非空 q 的调用方已开启同一读取快照。
@@ -131,6 +136,7 @@ func (s *Store) listReleasesLegacy(ctx context.Context, params ListParams) (Rele
 func (s *Store) LoadReleaseHeader(ctx context.Context, releaseID string) (ReleaseHeader, error) {
 	var candidateKind, catalogNumber, edition, label, barcode sql.NullString
 	var canonicalID, genresJSON string
+	var dates ReleaseDates
 	genres := []string{}
 	var revision int64
 	err := s.database.QueryRowContext(ctx, `SELECT
@@ -141,28 +147,30 @@ func (s *Store) LoadReleaseHeader(ctx context.Context, releaseID string) (Releas
 		NULLIF(BTRIM(edition),''),
 		NULLIF(BTRIM(label),''),
 		NULLIF(BTRIM(barcode),''),
-		edit_revision
-		FROM release_effective WHERE id=$1::uuid`, releaseID).Scan(&canonicalID, &candidateKind, &genresJSON, &catalogNumber, &edition, &label, &barcode, &revision)
+		edit_revision,
+    (SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL AND field='release_date' AND shown),
+    (SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL AND field='first_release_date' AND shown),
+    (SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL AND field='country' AND shown)
+  FROM release_effective WHERE id=$1::uuid`, releaseID).Scan(&canonicalID, &candidateKind, &genresJSON, &catalogNumber, &edition, &label, &barcode, &revision, &dates.ReleaseDate, &dates.FirstReleaseDate, &dates.Country)
 	if err != nil {
 		return ReleaseHeader{}, err
 	}
 	if err := json.Unmarshal([]byte(genresJSON), &genres); err != nil {
 		return ReleaseHeader{}, err
 	}
-	fields, err := loadReleaseFieldNames(ctx, s.database, []string{canonicalID})
+	fields, err := s.ShownFieldLayers(ctx, canonicalID, "")
 	if err != nil {
 		return ReleaseHeader{}, err
 	}
 	return ReleaseHeader{
-		CandidateKind:   normalizeCandidateKind(candidateKind.String),
-		Genres:          genres,
-		CatalogNumber:   releasesql.StringPointerFromNull(catalogNumber),
-		Edition:         releasesql.StringPointerFromNull(edition),
-		Label:           releasesql.StringPointerFromNull(label),
-		Barcode:         releasesql.StringPointerFromNull(barcode),
-		Revision:        revision,
-		CorrectedFields: fields[canonicalID].corrected,
-		AutoFields:      fields[canonicalID].automatic,
+		ReleaseDates: dates, CandidateKind: normalizeCandidateKind(candidateKind.String),
+		Genres:        genres,
+		CatalogNumber: releasesql.StringPointerFromNull(catalogNumber),
+		Edition:       releasesql.StringPointerFromNull(edition),
+		Label:         releasesql.StringPointerFromNull(label),
+		Barcode:       releasesql.StringPointerFromNull(barcode),
+		Revision:      revision,
+		FieldLayers:   fields,
 	}, nil
 }
 
@@ -187,23 +195,28 @@ func (s *Store) LoadReleaseSummary(ctx context.Context, releaseID string) (Relea
 
 func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]ReleaseMedium, error) {
 	return browseRead(ctx, s, func(snapshot *Store) ([]ReleaseMedium, error) {
-		return snapshot.loadReleaseMedia(ctx, releaseID)
+		return snapshot.loadReleaseMedia(ctx, releaseID, "")
 	})
 }
 
-func (s *Store) loadReleaseMedia(ctx context.Context, releaseID string) ([]ReleaseMedium, error) {
+func (s *Store) loadReleaseMedia(ctx context.Context, releaseID, trackID string) ([]ReleaseMedium, error) {
+	var optionalTrack *string
+	if trackID != "" {
+		optionalTrack = &trackID
+	}
 	rows, err := s.database.QueryContext(ctx, `SELECT
 		m.id::text,m.position,m.title,
 		t.id::text,t.title,t.artist,t.position,t.relative_path,t.source_kind,
 		NULLIF(dd.duration_seconds,0),NULLIF(BTRIM(t.codec),''),NULLIF(t.bit_depth,0),NULLIF(t.sample_rate,0),NULLIF(t.channels,0),NULLIF(t.bitrate,0),
 		t.cue_index_frames,t.cue_end_frames,NULLIF(BTRIM(t.cue_isrc),''),`+releasesql.TrackArtistRefsProjection+`,
-		t.work_index,t.work_title,t.movement_title
+		t.work_index,t.work_title,t.movement_title,
+ coalesce((SELECT nullif(value,'null'::jsonb) FROM catalog_field_layers WHERE track_id=t.id AND field='works' AND shown),'[]')
 		FROM media m
 		JOIN track_effective t ON t.medium_id=m.id AND t.source_status='present'
 		LEFT JOIN track_display_durations dd ON dd.track_id=t.id
-		WHERE m.release_id=$1::uuid
+		WHERE m.release_id=$1::uuid AND ($3::uuid IS NULL OR t.id=$3)
 		ORDER BY m.position,m.id,COALESCE(t.sort_position,t.position),t.id
-		LIMIT $2`, releaseID, MaxReleaseTrackRows+1)
+		LIMIT $2`, releaseID, MaxReleaseTrackRows+1, optionalTrack)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +236,7 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 		}
 		var mediumID, mediumTitle, trackID, trackTitle, trackArtist, sourcePath, sourceKind string
 		var mediumPosition, trackPosition int
-		var artistRefs []byte
+		var works, artistRefs []byte
 		var duration sql.NullFloat64
 		var codec, isrc, workTitle, movementTitle sql.NullString
 		var bitDepth, sampleRate, channels, bitrate, cueIndex, cueEnd, workIndex sql.NullInt64
@@ -232,7 +245,7 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 			&trackID, &trackTitle, &trackArtist, &trackPosition, &sourcePath, &sourceKind,
 			&duration, &codec, &bitDepth, &sampleRate, &channels, &bitrate,
 			&cueIndex, &cueEnd, &isrc, &artistRefs,
-			&workIndex, &workTitle, &movementTitle,
+			&workIndex, &workTitle, &movementTitle, &works,
 		); err != nil {
 			return nil, err
 		}
@@ -259,6 +272,9 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 			Channels:        releasesql.IntPointerFromNull(channels),
 			Bitrate:         releasesql.IntPointerFromNull(bitrate),
 			Credits:         []ReleaseCredit{},
+		}
+		if err := json.Unmarshal(works, &track.Works); err != nil {
+			return nil, err
 		}
 		if workIndex.Valid {
 			track.Work = &ReleaseTrackWork{
@@ -295,12 +311,17 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 	}
 	creditRows, err := s.database.QueryContext(ctx, `SELECT
 		t.id::text,c.role,c.name,c.detail
-		FROM track_credits c
-		JOIN tracks t ON t.id=c.track_id AND t.source_status='present'
+ FROM catalog_field_layers credit
+ JOIN tracks t ON t.id=credit.track_id AND t.source_status='present'
+ CROSS JOIN LATERAL (
+ SELECT role,name,detail,position FROM track_credits WHERE track_id=t.id AND credit.layer='scan'
+ UNION ALL
+ SELECT item->>'role',item->>'name',NULL,ord FROM jsonb_array_elements(nullif(credit.value,'null')) WITH ORDINALITY external(item,ord) WHERE credit.layer='external'
+ ) c
 		JOIN media m ON m.id=t.medium_id
-		WHERE m.release_id=$1::uuid
+		WHERE credit.release_id=$1 AND credit.field='role_credits' AND credit.shown AND ($3::uuid IS NULL OR t.id=$3)
 		ORDER BY m.position,m.id,COALESCE(t.sort_position,t.position),t.id,c.position,c.role,c.name
-		LIMIT $2`, releaseID, MaxReleaseTrackCredits+1)
+		LIMIT $2`, releaseID, MaxReleaseTrackCredits+1, optionalTrack)
 	if err != nil {
 		return nil, err
 	}
@@ -349,15 +370,14 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 	for id := range trackLocations {
 		trackIDs = append(trackIDs, id)
 	}
-	names, err := loadTrackFieldNames(ctx, s.database, trackIDs)
+	names, err := s.shownLayers(ctx, trackIDs, true)
 	if err != nil {
 		return nil, err
 	}
 	for id, marks := range names {
 		location := trackLocations[id]
 		track := &media[location.medium].Tracks[location.track]
-		track.CorrectedFields = marks.corrected
-		track.AutoFields = marks.automatic
+		track.FieldLayers = marks
 	}
 	return media, nil
 }
@@ -372,15 +392,12 @@ func (s *Store) LoadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
 
 func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]ReleaseCredit, error) {
 	rows, err := s.database.QueryContext(ctx, `WITH album_artist_override AS (
- SELECT text_value FROM (
-   SELECT text_value, 1 AS priority FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
-   UNION ALL
-   SELECT text_value, 2 FROM release_auto_values WHERE release_id=$1::uuid AND field='album_artist'
- ) layers ORDER BY priority LIMIT 1
+ SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL
+ AND field='album_artist' AND shown AND layer<>'scan'
 ) SELECT role,name,NULL::text,`+releasesql.ReleaseCreditArtistRefsProjection+` FROM (
  SELECT credit.role,credit.name,credit.position FROM release_credits credit
  WHERE credit.release_id=$1::uuid AND (credit.role<>'album_artist' OR NOT EXISTS (SELECT 1 FROM album_artist_override))
- UNION ALL SELECT 'album_artist',text_value,1 FROM album_artist_override
+ UNION ALL SELECT 'album_artist',text_value,1 FROM album_artist_override WHERE text_value IS NOT NULL
  ) credits ORDER BY position,role,name LIMIT $2`, releaseID, maxReleaseCredits+1)
 	if err != nil {
 		return nil, err
@@ -419,80 +436,16 @@ func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
 	return credits, nil
 }
 
-func (s *Store) LoadReleaseEvidenceSummary(ctx context.Context, releaseID string) ([]ReleaseEvidenceSummary, error) {
-	rows, err := s.database.QueryContext(ctx, `SELECT field_key,selected_source,confidence,action,rule_id FROM release_field_decisions WHERE release_id=$1::uuid ORDER BY field_key LIMIT $2`, releaseID, MaxReleaseEvidence+1)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	evidence := make([]ReleaseEvidenceSummary, 0)
-	for rows.Next() {
-		if len(evidence) == MaxReleaseEvidence {
-			return nil, errors.New("release evidence projection exceeds bound")
-		}
-		var item ReleaseEvidenceSummary
-		if err := rows.Scan(&item.Field, &item.Source, &item.Confidence, &item.Action, &item.RuleID); err != nil {
-			return nil, err
-		}
-		evidence = append(evidence, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return evidence, nil
+func (s *Store) LoadReleaseEvidence(ctx context.Context, releaseID string) (ReleaseEvidence, error) {
+	return browseRead(ctx, s, func(snapshot *Store) (ReleaseEvidence, error) { return snapshot.releaseEvidence(ctx, releaseID) })
 }
 
-func (s *Store) LoadReleaseEvidence(ctx context.Context, releaseID string) (ReleaseEvidence, error) {
-	result := ReleaseEvidence{ReleaseID: releaseID, Fields: []ReleaseFieldEvidence{}}
-	rows, err := s.database.QueryContext(ctx, `SELECT
-		field_key,COALESCE(selected_value #>> '{}',''),selected_source,confidence,action,rule_id,candidates::text,COALESCE(reason,'')
-		FROM release_field_decisions
-		WHERE release_id=$1::uuid
-		ORDER BY field_key
-		LIMIT $2`, releaseID, MaxReleaseEvidence+1)
+func (s *Store) releaseEvidence(ctx context.Context, releaseID string) (ReleaseEvidence, error) {
+	fields, err := s.layerEvidence(ctx, releaseID)
 	if err != nil {
 		return ReleaseEvidence{}, err
 	}
-	for rows.Next() {
-		if len(result.Fields) == MaxReleaseEvidence {
-			result.Truncated = true
-			break
-		}
-		var item ReleaseFieldEvidence
-		var value, reason string
-		var candidatesJSON sql.NullString
-		if err := rows.Scan(&item.Field, &value, &item.Source, &item.Confidence, &item.Action, &item.RuleID, &candidatesJSON, &reason); err != nil {
-			rows.Close()
-			return ReleaseEvidence{}, err
-		}
-		if strings.TrimSpace(value) != "" {
-			bounded := releasesql.BoundedDisplayString(value)
-			item.Value = &bounded
-			result.Truncated = result.Truncated || bounded != value
-		}
-		item.Candidates = []string{}
-		if candidatesJSON.Valid {
-			candidates, truncated, decodeErr := releasesql.DecodeBoundedStringArray(candidatesJSON.String, releasesql.MaxEvidenceCandidates, false)
-			if decodeErr != nil {
-				rows.Close()
-				return ReleaseEvidence{}, decodeErr
-			}
-			item.Candidates = candidates
-			result.Truncated = result.Truncated || truncated
-		}
-		if strings.TrimSpace(reason) != "" {
-			bounded := releasesql.BoundedDisplayString(reason)
-			item.ReasonCode = &bounded
-			result.Truncated = result.Truncated || bounded != reason
-		}
-		result.Fields = append(result.Fields, item)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return ReleaseEvidence{}, err
-	}
-	rows.Close()
-
+	result := ReleaseEvidence{ReleaseID: releaseID, Fields: fields}
 	var grouping ReleaseGroupingEvidence
 	var sourceRefsJSON, reason string
 	err = s.database.QueryRowContext(ctx, `SELECT candidate_kind,rule_id,source_refs::text,COALESCE(reason,'') FROM release_grouping_evidence WHERE release_id=$1::uuid ORDER BY observed_at DESC,id DESC LIMIT 1`, releaseID).Scan(&grouping.CandidateKind, &grouping.RuleID, &sourceRefsJSON, &reason)
@@ -526,7 +479,6 @@ func scanReleaseSummary(row interface{ Scan(...any) error }) (ReleaseSummary, er
 // ReleaseSummaryColumns 收集 releasesql.ReleaseSummaryProjection 的原始列。ScanTargets 给出 Scan 的目标（调用方可以在后面追加自己的列），
 // Summary 再解释 nullable 列并校验封面；列表、详情与按组投影都经过它，只有一处解释这些列。
 type ReleaseSummaryColumns struct {
-	manualTitle, completedScope                                        bool
 	result                                                             ReleaseSummary
 	albumTypes, artistRefs, albumArtistRefs                            []byte
 	albumArtist, sourceType, mediaType, artworkResourceID, artworkMIME sql.NullString
@@ -537,8 +489,7 @@ func (columns *ReleaseSummaryColumns) ScanTargets() []any {
 	return []any{
 		&columns.result.ID,
 		&columns.result.Title,
-		&columns.manualTitle,
-		&columns.completedScope,
+		&columns.result.AlbumTitle,
 		&columns.result.GroupTitle,
 		&columns.result.Edition,
 		&columns.result.Artist,
@@ -563,13 +514,6 @@ func (columns *ReleaseSummaryColumns) Summary() (ReleaseSummary, error) {
 	result := columns.result
 	if err := json.Unmarshal(columns.albumTypes, &result.AlbumTypes); err != nil {
 		return ReleaseSummary{}, err
-	}
-	result.AlbumTitle, result.Edition, result.AlbumTypes = metadata.AlbumDisplay(result.Title, result.Edition, result.AlbumTypes, !columns.completedScope)
-	switch {
-	case columns.manualTitle:
-		result.AlbumTitle = result.Title
-	case result.GroupTitle != nil:
-		result.AlbumTitle = *result.GroupTitle
 	}
 	result.AlbumArtist = releasesql.StringPointerFromNull(columns.albumArtist)
 	result.Year = releasesql.IntPointerFromNull(columns.year)
@@ -632,11 +576,8 @@ func releaseArtworkFromProjection(resourceID, mime sql.NullString, width, height
 	if presentColumns != 4 {
 		return nil, errors.New("incomplete artwork projection")
 	}
-	if resourceID.String == "" || len(resourceID.String) > maxArtworkResourceID ||
-		resourceID.String == "." || resourceID.String == ".." ||
-		!utf8.ValidString(resourceID.String) || strings.ContainsAny(resourceID.String, `/\\`) ||
-		strings.IndexFunc(resourceID.String, unicode.IsControl) >= 0 {
-		return nil, errors.New("unsafe artwork resource identifier")
+	if err := validateArtworkRef(resourceID.String); err != nil {
+		return nil, err
 	}
 	switch mime.String {
 	case "image/jpeg", "image/png", "image/gif", "image/webp":
@@ -680,4 +621,14 @@ func escapeLikePattern(query string) string {
 	query = strings.ReplaceAll(query, `~`, `~~`)
 	query = strings.ReplaceAll(query, `%`, `~%`)
 	return strings.ReplaceAll(query, `_`, `~_`)
+}
+
+func validateArtworkRef(id string) error {
+	if id == "" || len(id) > maxArtworkResourceID ||
+		id == "." || id == ".." ||
+		!utf8.ValidString(id) || strings.ContainsAny(id, `/\\`) ||
+		strings.IndexFunc(id, unicode.IsControl) >= 0 {
+		return errors.New("unsafe artwork resource identifier")
+	}
+	return nil
 }

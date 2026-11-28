@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -46,7 +47,7 @@ func TestParseCorrectionChanges(t *testing.T) {
 	}
 
 	for name, raw := range map[string]map[string]RawCorrectionChange{
-		"unknown field":                  {"source_type": rawChange("set", `"CD"`)},
+		"unknown field":                  {"unknown_field": rawChange("set", `"CD"`)},
 		"track-level field":              {"track_title": rawChange("set", `"x"`)},
 		"unknown mode":                   {"genre": rawChange("replace", `["x"]`)},
 		"missing mode":                   {"genre": rawChange("", `["x"]`)},
@@ -210,10 +211,11 @@ func TestPostgreSQLCorrectionStateTransitions(t *testing.T) {
 
 	// 初始状态：没有修正；没有专辑艺人时扫描值是展示艺人；年份 0 与缺失的文本是 null。
 	state, err := fixture.governance.LoadCorrectionState(ctx, release.releaseID)
-	if err != nil || state.Revision != 1 || state.ReleaseID != release.releaseID || len(state.Fields) != len(catalog.CorrectableFieldNames()) {
+	if err != nil || state.Revision != 1 || state.ReleaseID != release.releaseID || len(state.Fields) != len(catalog.EditableReleaseFields) {
 		t.Fatalf("initial state = %+v, %v", state, err)
 	}
-	for index, name := range catalog.CorrectableFieldNames() {
+	for index, field := range catalog.EditableReleaseFields {
+		name := field.Name
 		if state.Fields[index].Field != name || state.Fields[index].Correction != nil {
 			t.Fatalf("field %d = %+v, want %q without a correction", index, state.Fields[index], name)
 		}
@@ -407,6 +409,7 @@ func TestPostgreSQLConfirmingTheScannedValueClearsAttention(t *testing.T) {
 	fixture.decision(release.releaseID, "title", "uncertain_apply")
 	fixture.decision(release.releaseID, "artist", "uncertain_apply")
 	fixture.decision(release.releaseID, "year", "uncertain_apply")
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	attention := func() int64 {
 		t.Helper()
 		summary, err := fixture.store.LoadReleaseSummary(context.Background(), release.releaseID)
@@ -465,10 +468,10 @@ func TestPostgreSQLCorrectedValuesAreConsistentAcrossReads(t *testing.T) {
 		t.Fatalf("group search = %+v, %v", groups, err)
 	}
 	header, err := fixture.store.LoadReleaseHeader(ctx, zulu.releaseID)
-	if err != nil || header.Revision != 2 || !reflect.DeepEqual(header.CorrectedFields, []string{"title", "album_artist", "year"}) {
+	if err != nil || header.Revision != 2 || header.FieldLayers["title"].Layer != "manual" || header.FieldLayers["album_artist"].Layer != "manual" || header.FieldLayers["year"].Layer != "manual" {
 		t.Fatalf("header = %+v, %v; want revision 2 and the corrected fields in the fixed order", header, err)
 	}
-	if untouched, err := fixture.store.LoadReleaseHeader(ctx, beta.releaseID); err != nil || untouched.Revision != 1 || untouched.CorrectedFields == nil || len(untouched.CorrectedFields) != 0 {
+	if untouched, err := fixture.store.LoadReleaseHeader(ctx, beta.releaseID); err != nil || untouched.Revision != 1 || untouched.FieldLayers["title"].Layer != "scan" {
 		t.Fatalf("an uncorrected release header = %+v, %v; want revision 1 and an empty, non-nil list", untouched, err)
 	}
 }

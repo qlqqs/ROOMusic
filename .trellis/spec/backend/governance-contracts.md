@@ -29,14 +29,13 @@ M7 子任务 A（2026-11）增加**自动层**：后台自动整理写的发行�
 - **`releases.edit_revision`**（`BIGINT NOT NULL DEFAULT 1`，`> 0`）：发行的人工修改版本号。**只有受控操作（修正、归组、核对、撤销）递增，扫描从不改它。**
   字段修正、归组与核对共用同一个号，所以撤销规则只有一句话：只能撤销这个发行**最近一次**修改。
 - **`release_corrections`**：当前意图，主键 `(release_id, field)`；无行即无修正。`set` 钉住值（即使等于扫描值），`null` 设空（标题、专辑艺人不可）。
-  年份 1–9999，其余文本非空且 ≤4096 字节；流派和专辑类型用 `list_value TEXT[]`，见[多流派合同](./genre-contracts.md)。
+  迁移 0122 将人工表的旧值列收为 `value jsonb`。设值保存对应类型的 JSON，设空保存 SQL NULL。
   `operation_id` 引用设下意图的操作，外键 `DEFERRABLE INITIALLY DEFERRED`（执行器后插入记录）。
 - **`release_effective`**（视图）：列与 `releases` 同名，可修正字段换成有效值：`title`、`album_artist`、`year`、`genres`、`label`、`catalog_number`、
   `edition`、`barcode`、`album_types` 取修正值（`null` 为空）；没有修正时取自动层的值（0058，同样 `null` 为空），两者都没有才取扫描值；
   展示艺人 `artist` 跟随专辑艺人的修正与自动值；另带 `edit_revision`；其余列原样。
   每个字段在修正表与自动层的主键上各一次 `LEFT JOIN`，不被引用的列对应的连接会被优化器去掉。
-- 可修正字段固定为九个，顺序固定：`title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition`、`barcode`、`album_type`
-  （后端 `catalog.CorrectableFields` 与前端 `CORRECTABLE_FIELDS` 一致，样本契约测试守住）。
+- 发行、曲目的人工表分别以 `(release_id, field)`、`(track_id, field)` 为主键。字段名与值种类由 `fieldresolve` 的可编辑声明决定。迁移时 `album_type` 改为 `album_types`。旧客户端的 PATCH 仍可传旧键，由入口换成统一名并沿用原幂等指纹；同时传两个键返回 400。回退恢复旧值列并删除旧版无法表示的新增字段意图，保留历史操作记录。
 - 组（`release_groups`）在 M3 没有自己的字段（M4 起有默认版本与专辑的版本号，见[默认版本合同](./default-version-contracts.md)），**从不删除**：
   撤销归组要回到原来的组 ID，空组的地址随之恢复。
 
@@ -81,10 +80,19 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
 
 ### 4.1 修正
 
-- `GET /api/v1/releases/{id}/corrections`：`{release_id, revision, fields:[{field, scan_value, correction, effective_value, uncertain}]}`，九个字段固定顺序；
-  `correction` 为 `null`、`{mode:"set", value}` 或 `{mode:"null"}`；年份为整数，流派和专辑类型为非空数组或 null，其余为字符串。流派 `uncertain` 恒为 false；其他字段表示扫描处理是
-  `uncertain_apply`（专辑艺人还看 `artist` 字段）。专辑艺人的 `scan_value` 是扫描的专辑艺人，没有时是扫描的展示艺人（即页面显示的值）。
-  发行不存在或没有可见曲目 `404 not_found`。
+发行与曲目接口按下表接受人工设值，字段可用性以 `fieldresolve.Field.Editable` 为准。
+
+| 值的形状 | 发行字段 | 曲目字段 |
+| --- | --- | --- |
+| 字符串 | `title`、`album_title`、`album_artist`、`label`、`catalog_number`、`barcode`、`edition`、`media_type`、`source_type`、`country`、`status`、`packaging`、`language`、`script`、`release_group_title` | `title`、`artist`、`track_number`、`lyrics`、`recording_title` |
+| 整数 | `year` | `disc_number`、`duration_ms` |
+| 日期字符串（YYYY、YYYY-MM、YYYY-MM-DD） | `release_date`、`first_release_date` | |
+| 字符串数组 | `genre`、`album_types`、`media_formats`、`disc_ids` | `isrc` |
+| 封面对象 `{"ref":"…"}` | `artwork` | `artwork` |
+| 署名数组，每项含 `role`、`name`、可选 `mbid` | | `role_credits` |
+| 作品数组，每项含 `title`、`credits` 署名数组，可含 `mbid` | | `works` |
+
+- `GET /api/v1/releases/{id}/corrections` 返回 `{release_id, revision, fields:[{field, scan_value, correction, auto, effective_value, uncertain}]}`。原有九个字段保留次序，其余按字段声明次序追加。`correction` 为 null、`{mode:"set", value}` 或 `{mode:"null"}`。流派的 `uncertain` 恒为 false，专辑艺人的不确定性同时参考扫描的 artist。专辑艺人缺扫描值时显示扫描的展示艺人。发行不可见或不存在时返回 404。
 - `PATCH /api/v1/releases/{id}/corrections`：`{expected_revision, changes:{<field>:{mode:"set",value}|{mode:"null"}|{mode:"clear"}}}`。
   没写的字段不变；`clear` 删除修正、显示当前自动值，缺少自动值时回到扫描值；不改变状态的条目（没有修正时 `clear`、与现有修正相同的 `set`）忽略，全部被忽略 `400 no_changes`。
   文本规范化（去首尾空白、内部连续空白折叠）后不能为空（清空用 `null`）、无控制字符、不超过 4096 字节；年份 1–9999；
@@ -133,7 +141,7 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
 - **需要关注**：`uncertain_apply` 的字段决定如果该字段有修正（`set` 或 `null`）或有自动值就不计数，`artist` 由专辑艺人的修正或自动值覆盖；分组原因与缺失曲目照旧计数；
   清除修正、撤销自动值后扫描的不确定重新计入。M4 第二项起被仍然有效的核对压下的问题也不计数（[核对合同](./issue-review-contracts.md)第 3 节）。
 - **制作人员**：详情的专辑级署名里，专辑艺人有修正或自动值时用有效的专辑艺人替换扫描写入的 `album_artist` 署名。
-- **证据**：发行详情增加 `revision` 与 `corrected_fields`（有修正的字段名，固定顺序，没有时是空数组，所有登录成员可见，不含修正值的来源与操作者）；
+- **证据**：发行详情增加 `revision` 与 `field_layers`（所有登录成员可见，每个字段标出显示层）；
   证据摘要与管理员完整证据照旧写扫描结论，不把人工选择伪装成高置信标签。
 
 ## 6. 撤销规则
@@ -151,7 +159,7 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
 
 ## 7. 与扫描的关系
 
-- 扫描只更新 `releases` 的扫描值与证据，不碰 `release_corrections`、`release_auto_values`、`edit_revision`、`auto_revision`、`operations`、`releases.group_id`（既有发行），也不更新组行（M4 的默认版本列）：
+- 扫描只更新 `releases` 的扫描值与证据，不碰 `release_corrections`、`release_external_values`、模型值表、`edit_revision`、`auto_revision`、`operations`、`releases.group_id`（既有发行），也不更新组行（M4 的默认版本列）：
   修正按视图继续生效、人工归组保持，这是结构保证而不是约定（真实重扫用例守住，见第 9 节）。
 - 扫描值在打开编辑框与提交之间变化不算冲突：`set` 与 `null` 的结果与扫描值无关；`clear` 的结果是提交时的自动值或扫描值，响应返回实际有效值。
 - **已知限制（G8）**：成员关系不连续而新建发行时（整张替换等），新发行按扫描值显示、单独成组；旧发行的修正与归组留在旧发行上（不可见但保留，记录里 `visible: false`），
@@ -228,11 +236,11 @@ I1 来源读取仍遵循[艺人合同](./artist-contracts.md)，不改治理记�
 
 ## 曲目修正（人工层）
 
-管理员通过 `GET /api/v1/tracks/{id}/corrections` 读取一首在库曲目的 `track_id`、当前 `release_id`、曲目人工版本 `revision` 和 `fields`。字段按 `title`、`artist` 排列，每项含 `field`、`scan_value`、`correction`、`auto`、`effective_value`、`uncertain`。后者取扫描观察的推断标记。没有意图时对应层返回 JSON null。管理员校验先于 UUID 校验，曲目缺失或不存在返回 404。
+管理员通过 `GET /api/v1/tracks/{id}/corrections` 读取一首在库曲目的 `track_id`、当前 `release_id`、曲目人工版本 `revision` 和 `fields`。字段以 `title`、`artist` 开头，其余按声明次序排列，每项含 `field`、`scan_value`、`correction`、`auto`、`effective_value`、`uncertain`。后者取扫描观察的推断标记。没有意图时对应层返回 JSON null。管理员校验先于 UUID 校验，曲目缺失或不存在返回 404。
 
-同一路径的 PATCH 沿用发行修正的同源、管理员、UUID、幂等键和请求体检查顺序。请求提供正整数 `expected_revision` 与 `changes`。两个字段都接受 `set` 和 `clear`。文本经发行修正的规范化后必须非空，限 4096 字节。`null` 或未知字段返回 `400 invalid_correction`，所有意图都与原来相同返回 `400 no_changes`。例如清除已有标题修正会立即显示当前自动值，缺少自动值时显示扫描值。
+同一路径的 PATCH 沿用发行修正的同源、管理员、UUID、幂等键和请求体检查顺序。请求提供正整数 `expected_revision` 与 `changes`。字段接受 `set`、`null`、`clear`，标题与艺人须保留非空值。歌词沿用歌词解析和换行规范化，介质沿用介质归一规则，署名角色用小写。非法值或字段返回 `400 invalid_correction`，所有意图都与原来相同返回 `400 no_changes`。例如清除已有标题修正会立即显示当前自动值，缺少自动值时显示扫描值。
 
-`operations.Run` 在幂等锁内取得 CATP，再锁曲目当前所属发行与曲目。版本过期返回 `409 revision_conflict`。成功时单独递增 `tracks.edit_revision`，返回最新状态与 `operation_id`。同键同义重放原响应。标题与艺人修正都在事务内刷新曲目搜索，艺人修正同时刷新所属发行的署名。发行详情的曲目用可选 `corrected_fields`、`auto_fields` 标明各字段当前生效的层。
+`operations.Run` 在幂等锁内取得 CATP，再锁曲目当前所属发行与曲目。版本过期返回 `409 revision_conflict`。成功时单独递增 `tracks.edit_revision`，返回最新状态与 `operation_id`。同键同义重放原响应。写入或撤销在事务内先重算所属发行的字段，再刷新搜索；艺人及角色署名变化也刷新署名投影。发行详情的曲目用必填 `field_layers` 标明各字段当前生效的层。
 
 操作类型 `track_correction` 以当时所属发行为目标，前后快照含 `track_id`、`track_title`、改动字段的意图与当时的有效值。列表按曲目的在库状态与当前曲目版本判断能否撤销。撤销恢复之前的人工意图，并递增曲目版本。曲目已缺失或后续人工版本变化时返回 `409 revert_conflict`。同发行另一首曲目的编辑可以独立撤销。曲目移到另一发行后，撤销记录属于它当前的发行，原记录保留原目标。同路径替换文件产生新曲目 ID，原修正随原曲目保留。
 

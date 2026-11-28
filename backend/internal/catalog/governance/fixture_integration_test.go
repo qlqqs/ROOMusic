@@ -119,18 +119,16 @@ func (fixture *effectiveFixture) correct(releaseID, field string, value any) {
 		VALUES($1::uuid,$2::uuid,'release_correction','release',$3::uuid,$4::uuid,'f',1,2,'{}','{}','{}','test')`, operationID, fixture.actorID, releaseID, uuid.New()); err != nil {
 		fixture.t.Fatalf("insert operation: %v", err)
 	}
-	statement, arguments := "", []any{releaseID, field, value, operationID}
-	switch value.(type) {
-	case nil:
-		statement, arguments = `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1::uuid,$2,'null',$3::uuid)`, []any{releaseID, field, operationID}
-	case []string:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,$2,'set',$3::text[],$4::uuid)`
-	case int:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,year_value,operation_id) VALUES($1::uuid,$2,'set',$3,$4::uuid)`
-	default:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,$2,'set',$3,$4::uuid)`
+	mode := "null"
+	var raw []byte
+	if value != nil {
+		mode = "set"
+		raw, err = json.Marshal(value)
+		if err != nil {
+			fixture.t.Fatal(err)
+		}
 	}
-	if _, err := transaction.Exec(statement, arguments...); err != nil {
+	if _, err := transaction.Exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,$2,$3,$4::jsonb,$5)`, releaseID, field, mode, raw, operationID); err != nil {
 		fixture.t.Fatalf("insert correction %s: %v", field, err)
 	}
 	if err := transaction.Commit(); err != nil {
@@ -187,9 +185,7 @@ type issueCounts struct {
 func (fixture *effectiveFixture) issueCounts(releaseID string) issueCounts {
 	fixture.t.Helper()
 	var counts issueCounts
-	query := `SELECT ` + releasesql.ReleaseOpenFieldIssues + `, ` + releasesql.ReleaseOpenGroupingIssue + `, ` + releasesql.ReleaseOpenMissingTracks + `, ` +
-		releasesql.ReleaseReviewedFieldIssues + `, ` + releasesql.ReleaseReviewedGroupingIssue + `, ` + releasesql.ReleaseReviewedMissingTracks +
-		` FROM ` + releasesql.ReleaseSource + ` WHERE releases.id = $1::uuid`
+	query := `SELECT ` + releasesql.AttentionCounts + ` FROM catalog_attention_reviews a WHERE release_id=$1`
 	if err := fixture.database.QueryRow(query, releaseID).Scan(&counts.openFields, &counts.openGrouping, &counts.openMissing,
 		&counts.reviewedFields, &counts.reviewedGrouping, &counts.reviewedMissing); err != nil {
 		fixture.t.Fatalf("read issue counts: %v", err)
@@ -217,18 +213,18 @@ func (fixture *effectiveFixture) reviewIssue(releaseID, issue string) {
 	fixture.t.Helper()
 	operationID := uuid.New()
 	statement := `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-		SELECT decision.release_id, decision.field_key, ` + releasesql.FieldIssueBasis + `, $3::uuid
+		SELECT decision.release_id, decision.field_key, jsonb_build_object('reason',decision.reason,'value',decision.selected_value,'candidates',decision.candidates), $3::uuid
 		FROM release_field_decisions decision WHERE decision.release_id = $1::uuid AND decision.field_key = $2`
 	arguments := []any{releaseID, issue, operationID}
 	switch issue {
 	case "grouping":
 		statement = `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-			SELECT grouping.release_id, 'grouping', ` + releasesql.GroupingIssueBasis + `, $2::uuid
+			SELECT grouping.release_id, 'grouping', jsonb_build_object('reason',grouping.reason,'source_refs',grouping.source_refs), $2::uuid
 			FROM release_grouping_evidence grouping WHERE grouping.release_id = $1::uuid`
 		arguments = []any{releaseID, operationID}
 	case "missing_tracks":
 		statement = `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-			SELECT $1::uuid, 'missing_tracks', jsonb_build_object('tracks', jsonb_object_agg(missing_track.id::text, ` + releasesql.MissingTrackSeenAt + `)), $2::uuid
+			SELECT $1::uuid, 'missing_tracks', jsonb_build_object('tracks', jsonb_object_agg(missing_track.id::text, (EXTRACT(EPOCH FROM missing_track.observed_at)*1000000)::bigint)), $2::uuid
 			FROM tracks missing_track JOIN media missing_medium ON missing_medium.id = missing_track.medium_id
 			WHERE missing_medium.release_id = $1::uuid AND missing_track.source_status = 'missing'`
 		arguments = []any{releaseID, operationID}

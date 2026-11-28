@@ -65,6 +65,7 @@ func insertGroupedRelease(t *testing.T, application *integrationTestApplication,
 			t.Fatalf("insert uncertain decision: %v", err)
 		}
 	}
+	refreshFixtureLayers(t, application, releaseID)
 	return releaseID, groupID
 }
 

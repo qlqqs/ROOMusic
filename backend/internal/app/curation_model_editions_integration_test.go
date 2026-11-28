@@ -58,7 +58,7 @@ func TestPostgreSQL整理模型提交同组多版按本地标识选版(t *testin
 					b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1 AND external_id=$2`, track, first.Tracks[i].ID)
 				}
 				for field, value := range map[string]string{"catalog_number": first.Catalog, "label": first.Label} {
-					b3RequireCount(t, app, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field=$2 AND text_value=$3`, target, field, value)
+					b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field=$2 AND text_value=$3`, target, field, value)
 				}
 				return
 			}
@@ -67,7 +67,7 @@ func TestPostgreSQL整理模型提交同组多版按本地标识选版(t *testin
                 WHERE release_id=$1 AND source='musicbrainz' AND status='matched' AND found_via_hint AND accepted_differences='{}'`, target)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, target)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=ANY($1::uuid[])`, tracks)
-			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field IN ('barcode','catalog_number','label')`, target)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field IN ('barcode','catalog_number','label')`, target)
 			checkedOther := false
 			for _, r := range cMatchRequests(t, mock) {
 				if r.Path == "/musicbrainz/ws/2/release/"+second.ID {

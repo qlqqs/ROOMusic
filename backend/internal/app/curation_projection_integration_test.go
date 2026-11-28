@@ -38,7 +38,7 @@ func TestPostgreSQLCurationRescan(t *testing.T) {
 		t.Fatal(err)
 	}
 	var before string
-	if err := app.database.QueryRow("SELECT xmin::text FROM release_auto_values WHERE release_id=$1 AND field='title'", id).Scan(&before); err != nil {
+	if err := app.database.QueryRow("SELECT xmin::text FROM release_external_values WHERE release_id=$1 AND field='title'", id).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	for _, scanned := range []string{"Original", "Retagged edition"} {
@@ -48,8 +48,8 @@ func TestPostgreSQLCurationRescan(t *testing.T) {
 		runScan(t, app, &admin)
 		var title, effective, owner, rowVersion string
 		var revision int
-		err := app.database.QueryRow(`SELECT r.title,e.title,a.operation_id::text,a.xmin::text,r.auto_revision FROM releases r JOIN release_effective e ON e.id=r.id JOIN release_auto_values a ON a.release_id=r.id AND a.field='title' WHERE r.id=$1`, id).Scan(&title, &effective, &owner, &rowVersion, &revision)
-		if err != nil || title != scanned || effective != "自动标题" || owner != applied.OperationID || rowVersion != before || revision != 2 {
+		err := app.database.QueryRow(`SELECT r.title,e.title,a.operation_id::text,a.xmin::text,r.auto_revision FROM releases r JOIN release_effective e ON e.id=r.id JOIN release_external_values a ON a.release_id=r.id AND a.field='title' WHERE r.id=$1`, id).Scan(&title, &effective, &owner, &rowVersion, &revision)
+		if err != nil || title != scanned || effective != scanned || owner != applied.OperationID || rowVersion != before || revision != 2 {
 			t.Fatalf("重扫 %q：扫描=%q，有效=%q，操作=%q，行版本=%s（原 %s），自动版本=%d，错误=%v", scanned, title, effective, owner, rowVersion, before, revision, err)
 		}
 	}

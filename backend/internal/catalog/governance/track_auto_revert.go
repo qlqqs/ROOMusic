@@ -36,20 +36,24 @@ func (k trackAutoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, id stri
 	if isInvalidation(prior.Fields) {
 		return revertInvalidation(ctx, tx, locked, original, prior.Fields, true)
 	}
+	var after trackAutoRecord
+	if err := json.Unmarshal(original.After, &after); err != nil {
+		return operations.Outcome{}, err
+	}
 	next := make(map[string]*ownedAutoIntent, len(prior.Fields))
-	for _, field := range catalog.TrackCorrectableFields {
-		entry, ok := prior.Fields[field.Name]
-		if !ok {
-			continue
+	for _, name := range OrderedAutoNames(catalog.TrackCorrectableFields, prior.Fields) {
+		entry := prior.Fields[name]
+		next[name], err = locked.prepareUndo(ctx, name, after.Fields[name].Auto, entry.Auto)
+		if err != nil {
+			return operations.Outcome{}, err
 		}
-		current, ok := locked.Current(field.Name)
+		current, ok := locked.Current(name)
 		if !ok {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"的自动值已移除")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除")
 		}
 		if current.OperationID != original.ID {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"已被操作 "+current.OperationID+" 改写")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已被操作 "+current.OperationID+" 改写")
 		}
-		next[field.Name] = entry.Auto
 	}
 	out, err := locked.replace(ctx, next)
 	if err != nil {
@@ -81,7 +85,7 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 	for _, r := range records {
 		ids = append(ids, r.ID)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT operation_id::text,track_id::text,field FROM track_auto_values WHERE operation_id=ANY($1::uuid[])`, ids)
+	rows, err := q.QueryContext(ctx, `SELECT operation_id::text,track_id::text,field FROM catalog_owned_field_values WHERE track_id IS NOT NULL AND operation_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +114,10 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 		}
 		d.Revertible = record.Type != operations.TypeRevert && record.RevertedByID == "" && len(after.Fields) > 0
 		var changes []map[string]any
-		for _, field := range catalog.TrackCorrectableFields {
-			if state, ok := after.Fields[field.Name]; ok {
-				changes = append(changes, map[string]any{"field": field.Name, "before": before.Fields[field.Name].display(), "after": state.display()})
-				d.Revertible = d.Revertible && owners[[3]string{record.ID, after.TrackID, field.Name}]
-			}
+		for _, name := range OrderedAutoNames(catalog.TrackCorrectableFields, after.Fields) {
+			state := after.Fields[name]
+			changes = append(changes, map[string]any{"field": name, "before": before.Fields[name].display(), "after": state.display()})
+			d.Revertible = d.Revertible && owners[[3]string{record.ID, after.TrackID, name}]
 		}
 		kind := TypeTrackAutoCorrection
 		if isInvalidation(after.Fields) {
@@ -140,6 +143,9 @@ func (trackAutoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Q
 	}
 	var changes []operations.PreviewChange
 	for _, f := range state.Fields {
+		if _, legacy := findCorrectionField(catalog.TrackCorrectableFields, f.Field); !legacy {
+			continue
+		}
 		prior, ok := before.Fields[f.Field]
 		if !ok {
 			continue
@@ -147,10 +153,13 @@ func (trackAutoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Q
 		after := f.ScanValue
 		if f.Correction != nil {
 			after = f.Correction.Value
-		} else if prior.Auto != nil {
-			after = prior.Auto.Value
+		} else {
+			after, err = previewAutoField(ctx, q, "track", before.TrackID, f.Field, record, prior, after)
+			if err != nil {
+				return nil, err
+			}
 		}
 		changes = append(changes, operations.PreviewChange{Field: f.Field, Before: f.EffectiveValue, After: after})
 	}
-	return changes, nil
+	return previewAdditionalFields(ctx, q, record, before.TrackID, before.Fields, changes)
 }

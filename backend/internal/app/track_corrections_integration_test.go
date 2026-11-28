@@ -35,6 +35,7 @@ func newTrackCorrectionFixture(t *testing.T, statuses ...string) trackCorrection
 	f := trackCorrectionFixture{app: app, admin: app.createUser(t, "admin"), member: app.createUser(t, "user")}
 	f.searchReleaseFixture = insertSearchRelease(t, app, searchRoot(t, app), groupedRelease{title: "合成发行", artist: "专辑艺人", tracks: statuses})
 	mustExec(t, app, `UPDATE tracks SET title=$2,artist=$3,duration_seconds=200,codec='flac',sample_rate=44100,channels=2 WHERE id=$1::uuid`, f.trackIDs[0], scanTrackTitle, scanTrackArtist)
+	refreshFixtureLayers(t, app, f.releaseID)
 	return f
 }
 
@@ -67,8 +68,8 @@ func requireTrackCorrectionResult(t *testing.T, response *httptest.ResponseRecor
 
 func requireTrackCorrectionFields(t *testing.T, state governance.TrackCorrectionState, revision int64, scanned, effective [2]string, corrected [2]bool) {
 	t.Helper()
-	if state.Revision != revision || len(state.Fields) != 2 {
-		t.Fatalf("曲目修正的版本或字段不匹配：%+v，期望版本 %d 与两个字段", state, revision)
+	if state.Revision != revision || len(state.Fields) != len(catalog.EditableTrackFields) {
+		t.Fatalf("曲目修正的版本或字段不匹配：%+v，期望版本 %d 与全部可编辑字段", state, revision)
 	}
 	for i, name := range []string{"title", "artist"} {
 		field := state.Fields[i]
@@ -126,7 +127,7 @@ func TestPostgreSQLTrackCorrectionAPI(t *testing.T) {
 		{"非法版本先于字段", track, key, "invalid_input", &f.admin, correctionBody(0, map[string]any{"title": nullChange}), nil, 400},
 		{"字段校验先于查询", unknown, key, "invalid_correction", &f.admin, badChange, nil, 400},
 		{"艺人不能为空", track, key, "invalid_correction", &f.admin, correctionBody(1, map[string]any{"artist": setChange(" ")}), nil, 400},
-		{"未知字段", track, key, "invalid_correction", &f.admin, correctionBody(1, map[string]any{"track_number": setChange("2")}), nil, 400},
+		{"未知字段", track, key, "invalid_correction", &f.admin, correctionBody(1, map[string]any{"unknown_field": setChange("2")}), nil, 400},
 		{"空修改", track, key, "no_changes", &f.admin, correctionBody(1, map[string]any{}), nil, 400},
 		{"无修正可清除", track, key, "no_changes", &f.admin, correctionBody(1, map[string]any{"artist": clearChange}), nil, 400},
 		{"未知曲目", unknown, key, "not_found", &f.admin, valid, nil, 404},

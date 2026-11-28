@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 )
 
 const artistGapPredicate = `NOT EXISTS (SELECT 1 FROM artist_projection_releases p
@@ -151,6 +152,11 @@ func processArtistBatch(ctx context.Context, conn *sql.Conn, state artistState, 
 		return result, errors.New("artist projection phase has inconsistent progress")
 	}
 	if len(refresh) > 0 {
+		if result.Kind == "release" {
+			if err := fieldlayers.RefreshReleases(ctx, tx, refresh); err != nil {
+				return result, err
+			}
+		}
 		if err = refreshFunc(ctx, tx, refresh); err != nil {
 			return result, err
 		}
@@ -265,14 +271,14 @@ const artistReleaseNameInputsSQL = `WITH scoped_tracks AS MATERIALIZED (
 ), inputs(raw) AS (
  SELECT artist FROM releases WHERE id=$1::uuid
  UNION ALL SELECT album_artist FROM releases WHERE id=$1::uuid
- UNION ALL SELECT text_value FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
- UNION ALL SELECT text_value FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
- UNION ALL SELECT text_value FROM release_auto_values WHERE release_id=$1::uuid AND field='album_artist'
- UNION ALL SELECT text_value FROM release_auto_values WHERE release_id=$1::uuid AND field='album_artist'
+ UNION ALL SELECT value #>> '{}' FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
+ UNION ALL SELECT value #>> '{}' FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
+ UNION ALL SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE track_id IS NULL AND shown AND layer IN ('model','external') AND release_id=$1::uuid AND field='album_artist'
+ UNION ALL SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE track_id IS NULL AND shown AND layer IN ('model','external') AND release_id=$1::uuid AND field='album_artist'
  UNION ALL SELECT c.text_value FROM scoped_tracks t CROSS JOIN LATERAL (
- SELECT text_value FROM track_corrections WHERE track_id=t.id AND field='artist' OFFSET 0) c
+ SELECT value #>> '{}' AS text_value FROM track_corrections WHERE track_id=t.id AND field='artist' OFFSET 0) c
  UNION ALL SELECT a.text_value FROM scoped_tracks t CROSS JOIN LATERAL (
- SELECT text_value FROM track_auto_values WHERE track_id=t.id AND field='artist' OFFSET 0) a
+ SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE shown AND layer IN ('model','external') AND track_id=t.id AND field='artist' OFFSET 0) a
  UNION ALL SELECT artist FROM scoped_tracks
  UNION ALL SELECT o.value FROM scoped_tracks t CROSS JOIN LATERAL (
  SELECT value FROM track_observations WHERE track_id=t.id AND field_name='artist' OFFSET 0) o

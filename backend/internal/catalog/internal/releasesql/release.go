@@ -1,9 +1,7 @@
 package releasesql
 
 const (
-	// ReleaseSource 是所有读取投影的 Release 来源：视图 release_effective 在扫描值之上叠加人工修正（迁移 0017），
-	// 别名仍叫 releases，所以下面的谓词、投影与 ../../groups.go、../../track_placement.go 里的 releases.* 列都解析到有效值。
-	// 没有修正时它与 releases 表的读取结果逐列相同。扫描与身份规划不经过它，仍读写 releases 本表。
+	// ReleaseSource 将有效视图保留为既有查询使用的 releases 别名。扫描与身份规划读基础表。
 	ReleaseSource = `release_effective releases`
 
 	ReleaseVisiblePredicate = `EXISTS (
@@ -15,22 +13,14 @@ const (
 	)`
 
 	// ReleaseAttentionExpression 是“需要关注”：三类待处理问题的数目之和（见 issues.go）。
-	ReleaseAttentionExpression = `(` + ReleaseOpenFieldIssues + ` + ` + ReleaseOpenGroupingIssue + ` + ` + ReleaseOpenMissingTracks + `)`
+	ReleaseAttentionExpression = "(SELECT count(*)" + attentionRows + " AND NOT reviewed)"
 
-	// 完成且无需写值的范围也经过了模型判断。按发行撤销排除本成员，整批撤销排除整个范围。
-	completedCorrectionScope = `EXISTS (
-		SELECT FROM curation_correction_scopes s
-		WHERE s.release_ids @> ARRAY[releases.id] AND s.status='done'
-		  AND NOT EXISTS (SELECT FROM operations undo WHERE undo.reverts_operation_id=s.operation_id)
-		  AND NOT EXISTS (SELECT FROM curation_correction_values v WHERE v.operation_id=s.operation_id
-		                  AND v.release_id=releases.id AND v.withdrawn_by IS NOT NULL)
-	)`
+	AlbumTitleProjection = `coalesce((SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=releases.id AND track_id IS NULL AND field='album_title' AND shown),'')`
 
 	releaseSummaryIdentityProjection = `releases.id::text,
 		releases.title,
-		EXISTS (SELECT FROM release_corrections c WHERE c.release_id=releases.id AND c.field='title'),
-		` + completedCorrectionScope + `,
-		catalog_correction_group_title(releases.group_id),
+		` + AlbumTitleProjection + `,
+		(SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=releases.id AND track_id IS NULL AND field='album_title' AND layer='model' AND valid),
 		NULLIF(BTRIM(releases.edition), ''),
 		releases.artist,
 		NULLIF(BTRIM(releases.album_artist), ''),
@@ -38,10 +28,7 @@ const (
 		NULLIF(BTRIM(releases.source_type), ''),
 		NULLIF(BTRIM(releases.media_type), ''),to_jsonb(releases.album_types)`
 
-	ReleaseSummaryArtworkProjection = `COALESCE(release_artwork.storage_key, release_external_artwork.storage_key),
-		COALESCE(release_artwork.mime_type, release_external_artwork.mime_type),
-		COALESCE(release_artwork.width, release_external_artwork.width),
-		COALESCE(release_artwork.height, release_external_artwork.height)`
+	ReleaseSummaryArtworkProjection = `release_artwork.storage_key,release_artwork.mime_type,release_artwork.width,release_artwork.height`
 )
 
 var ReleaseSummaryProjection = releaseSummaryIdentityProjection + `,
@@ -58,9 +45,15 @@ var ReleaseSummaryProjection = releaseSummaryIdentityProjection + `,
 		` + ReleaseAttentionExpression + `,` + ReleaseSummaryArtworkProjection + `,` + releaseSummaryArtistRefsProjection
 
 const (
-	ReleaseSummaryArtworkJoin = ` LEFT JOIN release_artworks release_artwork
-		ON release_artwork.release_id = releases.id
-		LEFT JOIN release_external_artworks release_external_artwork ON release_external_artwork.release_id = releases.id AND release_artwork.release_id IS NULL`
+	ReleaseSummaryArtworkJoin = ` LEFT JOIN catalog_field_layers cover ON cover.release_id=releases.id AND cover.track_id IS NULL
+      AND cover.field='artwork' AND cover.shown
+    LEFT JOIN LATERAL (
+      SELECT storage_key,mime_type,width,height FROM release_artworks WHERE storage_key=cover.value->>'ref'
+      UNION ALL SELECT storage_key,mime_type,width,height FROM release_external_artworks WHERE storage_key=cover.value->>'ref'
+      UNION ALL SELECT storage_key,mime,width,height FROM artist_manual_artworks WHERE storage_key=cover.value->>'ref'
+      UNION ALL SELECT storage_key,mime,width,height FROM artist_external_artworks WHERE storage_key=cover.value->>'ref'
+      LIMIT 1
+    ) release_artwork ON true`
 
 	// ReleaseGroupMemberOrder 是代表版本规则：先是管理员指定的默认版本（release_groups.default_release_id），
 	// 再是年份最早（没有年份排最后）、创建时间、ID。第一项只有在默认版本是这个组的可见成员时才会让某一行排到最前：

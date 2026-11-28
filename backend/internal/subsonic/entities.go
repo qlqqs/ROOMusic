@@ -49,7 +49,7 @@ func genreFields(genres []string) (string, []protocol.ItemGenre) {
 }
 
 func Song(t catalog.BrowseTrack, state PersonalState) protocol.Song {
-	s := protocol.Song{ID: t.TrackID, Parent: t.GroupID, AlbumID: t.GroupID, Album: t.Release.Title, Title: t.Title,
+	s := protocol.Song{ID: t.TrackID, Parent: t.GroupID, AlbumID: t.GroupID, Album: t.Release.AlbumTitle, Title: t.Title,
 		Artist: t.Artist, DisplayArtist: t.Artist, Artists: artistRefs(t.ArtistRefs), Track: t.Position, DiscNumber: t.Disc,
 		Year: t.Release.Year, Size: t.Size, Suffix: t.Suffix, Type: "music", MediaType: "song", SortName: t.Title, MusicBrainzID: t.MusicBrainzID,
 		BitRate: t.Source.Bitrate, BitDepth: t.Source.BitDepth, SamplingRate: t.Source.SampleRate, ChannelCount: t.Source.Channels, Starred: starred(state), UserRating: state.Rating}
@@ -101,7 +101,7 @@ func audioMIME(suffix string) string {
 
 func Album(a catalog.BrowseAlbum, state PersonalState) protocol.Album {
 	r := a.Representative
-	p := protocol.Album{ID: a.ID, Name: r.Title, SortName: r.Title, Year: r.Year, SongCount: r.TrackCount, Duration: int(a.Duration),
+	p := protocol.Album{ID: a.ID, Name: r.AlbumTitle, SortName: r.AlbumTitle, Year: r.Year, SongCount: r.TrackCount, Duration: int(a.Duration),
 		Created: a.AddedAt.UTC().Format(time.RFC3339Nano), MusicBrainzID: a.MusicBrainzID, Starred: starred(state), UserRating: state.Rating}
 	p.Artist, p.Artists = albumArtists(r)
 	p.DisplayArtist = p.Artist

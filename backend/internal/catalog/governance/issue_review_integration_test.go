@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -91,6 +92,7 @@ func (fixture *correctionFixture) issueRelease(title string) (placementRelease, 
 	fixture.uncertainField(release.releaseID, "media_type", "CD", []string{"CD", "Vinyl"})
 	fixture.groupingConflict(release.releaseID, `["dir/01.flac","dir/02.flac"]`)
 	missing := []string{fixture.track(release, "缺失一", "missing", 10.0), fixture.track(release, "缺失二", "missing", 10.0)}
+	testsupport.CompleteAttentionFixture(fixture.t, fixture.database, release.releaseID)
 	return release, missing
 }
 
@@ -142,6 +144,7 @@ func TestPostgreSQLIssueReviewStateTransitions(t *testing.T) {
 	}
 	// 过期的核对也能取消，也能再次核对（覆盖过期的行，记住现在的依据）。
 	fixture.uncertainField(release.releaseID, "media_type", "CD", []string{"CD", "Vinyl", "SACD"})
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	if got := counts(); got.openFields != 1 || got.reviewedFields != 1 {
 		t.Fatalf("after the media candidates changed: %+v, want the media type open again", got)
 	}
@@ -150,6 +153,7 @@ func TestPostgreSQLIssueReviewStateTransitions(t *testing.T) {
 		t.Fatalf("re-reviewing a stale review left %s, counts %+v", operationID, counts())
 	}
 	fixture.uncertainField(release.releaseID, "media_type", "CD", []string{"CD"})
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	fixture.mustReview(release.releaseID, IssueMediaType, IssueUnreview)
 	if basis, _ := fixture.storedReview(release.releaseID, IssueMediaType); basis != "" {
 		t.Fatalf("unreviewing a stale review left %s", basis)
@@ -157,6 +161,7 @@ func TestPostgreSQLIssueReviewStateTransitions(t *testing.T) {
 
 	// 缺失曲目部分过期（核对之后又有曲目缺失）时可以再次核对，新的依据覆盖全部缺失曲目。
 	fixture.track(release, "核对之后缺失的曲目", "missing", 10.0)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	if got := counts(); got.openMissing != 1 || got.reviewedMissing != 2 {
 		t.Fatalf("after another track went missing: %+v", got)
 	}
@@ -235,6 +240,7 @@ func TestPostgreSQLIssueBasisTokenIsStable(t *testing.T) {
 	}
 	token := fixture.issueBasis(release.releaseID, IssueGrouping)
 	fixture.groupingConflict(release.releaseID, `[ "dir/01.flac",   "dir/02.flac" ]`)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	if fixture.issueBasis(release.releaseID, IssueGrouping) != token {
 		t.Fatal("rewriting the same grouping evidence changed the token")
 	}
@@ -244,10 +250,12 @@ func TestPostgreSQLIssueBasisTokenIsStable(t *testing.T) {
 	// 缺失曲目：同一时间相等，曲目再次出现后不等。
 	missingToken := fixture.issueBasis(release.releaseID, IssueMissingTracks)
 	fixture.exec(`UPDATE tracks SET observed_at = observed_at WHERE medium_id=$1::uuid`, release.mediumID)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	if fixture.issueBasis(release.releaseID, IssueMissingTracks) != missingToken {
 		t.Fatal("the missing-tracks token changed without a change in the tracks")
 	}
 	fixture.exec(`UPDATE tracks SET observed_at = observed_at + INTERVAL '1 second' WHERE medium_id=$1::uuid AND source_status='missing'`, release.mediumID)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	if fixture.issueBasis(release.releaseID, IssueMissingTracks) == missingToken {
 		t.Fatal("the missing-tracks token did not change after the tracks were seen again")
 	}
@@ -294,6 +302,7 @@ func TestPostgreSQLRevertIssueReview(t *testing.T) {
 	// 恢复的核对现在过期也照样恢复：问题照样计入，核对行回来（详情据此说明“核对之后情况变了”）。
 	unreview = fixture.mustReview(release.releaseID, IssueSourceType, IssueUnreview)
 	fixture.uncertainField(release.releaseID, "source_type", "CD", []string{"CD", "SACD", "DVD-Audio"})
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	fixture.mustRevert(kind, unreview.OperationID)
 	if _, operationID := fixture.storedReview(release.releaseID, IssueSourceType); operationID != review.OperationID {
 		t.Fatalf("reverting the unreview restored %q, want the stale review %s", operationID, review.OperationID)

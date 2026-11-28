@@ -5,10 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
-const Version = 7
+const Version = 9 + fieldlayers.Version
 
 var ErrVersion = errors.New("artist projection version mismatch")
 

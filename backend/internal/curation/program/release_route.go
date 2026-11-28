@@ -155,7 +155,7 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	out.match = m
 	if m.Status == "matched" {
 		if !u.offline && u.judge == nil {
-			if err = supplementGroup(ctx, w.sources, "musicbrainz", e, &m); err != nil {
+			if err = supplementGroup(ctx, w.sources, "musicbrainz", &m); err != nil {
 				return out, err
 			}
 			out.match = m
@@ -235,12 +235,12 @@ func (e *stepFailure) Error() string { return e.err.Error() }
 func (e *stepFailure) Unwrap() error { return e.err }
 
 // 组级候选缺日期或类型时共用同一次查询，保留候选已有的资料。
-func supplementGroup(ctx context.Context, gate *curation.Sources, source string, e catalog.CurationEvidence, m *MatchResult) error {
+func supplementGroup(ctx context.Context, gate *curation.Sources, source string, m *MatchResult) error {
 	if m.Level != "release_group" || m.GroupID == "" {
 		return nil
 	}
-	needDate := m.GroupFirstReleaseDate == "" && e.Year == 0 && !e.Corrected["year"] && !e.Automatic["year"]
-	needType := m.GroupPrimaryType == "" && len(m.GroupSecondaryTypes) == 0 && !e.Corrected["album_type"]
+	needDate := m.GroupFirstReleaseDate == ""
+	needType := m.GroupPrimaryType == "" && len(m.GroupSecondaryTypes) == 0
 	if !needDate && !needType {
 		return nil
 	}

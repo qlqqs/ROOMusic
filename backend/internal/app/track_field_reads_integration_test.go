@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -81,8 +81,14 @@ func TestPostgreSQLTrackFieldReads(t *testing.T) {
 			}
 			row := detail.Media[0].Tracks[0]
 			checkFields(t, "发行详情", row.ID, row.Title, row.Artist)
-			if !reflect.DeepEqual(row.CorrectedFields, fields) || row.AutoFields != nil {
-				t.Errorf("曲目标记为人工 %v、自动 %v，期望人工 %v 且省略自动", row.CorrectedFields, row.AutoFields, fields)
+			for _, field := range []string{"title", "artist"} {
+				want := "scan"
+				if slices.Contains(fields, field) {
+					want = "manual"
+				}
+				if row.FieldLayers[field].Layer != want {
+					t.Errorf("%s 来源=%v，期望 %s", field, row.FieldLayers[field], want)
+				}
 			}
 			var summaries struct {
 				Items []catalog.TrackSummary `json:"items"`
@@ -158,8 +164,8 @@ func TestPostgreSQLTrackFieldReads(t *testing.T) {
 	mustExec(t, app, `WITH automatic AS (
 		INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
 		VALUES(gen_random_uuid(),$2::uuid,'track_auto_correction','release',$3::uuid,gen_random_uuid(),'auto',1,2,'{}','{}','{}','fixture') RETURNING id
-	) INSERT INTO track_auto_values(track_id,field,mode,text_value,operation_id)
-	SELECT $1::uuid,field,'set',text_value,automatic.id FROM automatic
+	) INSERT INTO track_external_values(track_id,field,source,mode,value,operation_id)
+	SELECT $1::uuid,field,'fixture','set',to_jsonb(text_value),automatic.id FROM automatic
 	CROSS JOIN (VALUES ('title','自动中曲'),('artist','自动演奏者')) AS fixture(field,text_value)`, track, f.admin.id, f.releaseID)
 	f.patchTrack(t, track, 1, map[string]any{"title": setChange(fixedTrackTitle), "artist": setChange(fixedTrackArtist)})
 	t.Run("人工值优先于自动值", func(t *testing.T) { assertReads(t, fixedTrackTitle, fixedTrackArtist, []string{"title", "artist"}) })

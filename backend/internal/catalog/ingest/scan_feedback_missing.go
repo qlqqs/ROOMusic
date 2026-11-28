@@ -3,8 +3,6 @@ package ingest
 import (
 	"context"
 	"database/sql"
-
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 )
 
 // MarkMissingSourcesWithFeedback 保持全根一个终态事务；核心更新和变更记账各按 256 行处理。
@@ -67,8 +65,8 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		if len(ids) == 0 {
 			break
 		}
-		// 搜索属于核心目录事务，不放入可降级的反馈保存点。
-		if err := searchindex.RefreshTrackVisibility(ctx, tx, ids); err != nil {
+		// 取值、艺人与搜索投影属于核心目录事务，不放入可降级的反馈保存点。
+		if err := refreshMissingProjections(ctx, tx, ids); err != nil {
 			return err
 		}
 		after = ids[len(ids)-1]

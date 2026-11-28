@@ -58,7 +58,7 @@ func TestPostgreSQL整理名字核对按新依据重排一次(t *testing.T) {
 			}
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
 				WHERE m.conversation_id=$1 AND c.tool_name='submit_verification' AND c.output->>'status'='requeued'`, old.ConversationID)
-			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, release)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title'`, release)
 			var prompt string
 			requireCurationOK(t, json.Unmarshal(retry.Messages[len(retry.Messages)-1].Content, &prompt))
 			if !strings.Contains(prompt, link.OperationID) || !strings.Contains(prompt, remote.ID) || !strings.Contains(prompt, after) {
@@ -78,7 +78,7 @@ func TestPostgreSQL整理名字核对按新依据重排一次(t *testing.T) {
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM operations WHERE id=$1 AND origin->>'provider_kind'='model'`, op)
 			f.undo(t, op)
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, tc.scanned)
-			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, release)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title'`, release)
 		})
 	}
 }

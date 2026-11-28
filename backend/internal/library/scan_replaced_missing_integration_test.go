@@ -54,8 +54,8 @@ func TestPostgreSQLScanCleansReplacedMissingSourcesAndEmptyReleases(t *testing.T
 	 VALUES('release',$1,1,'fixture','no_match'),('lyrics',$2,1,'fixture','done')`, old.release, old.track)
 	directoryExec(t, f, `INSERT INTO curation_pending_items(target_type,target_id,kind,status,rule_version,input_digest,evidence)
 	 VALUES('release',$1,'release_match','waiting_model',1,'fixture','{}')`, old.release)
-	directoryExec(t, f, `INSERT INTO release_auto_values(release_id,field,mode,text_value,operation_id)
-	 VALUES($1,'title','set','Automatic title',$2)`, old.release, autoOp)
+	directoryExec(t, f, `INSERT INTO release_external_values(release_id,field,source,mode,value,operation_id)
+	 VALUES($1,'title','fixture','set',to_jsonb('Automatic title'::text),$2)`, old.release, autoOp)
 
 	// 模拟旧库在规则升级前就已留下同名残留。
 	directoryExec(t, f, "UPDATE scan_schedule SET parser_version=0 WHERE id=1")
@@ -72,7 +72,7 @@ func TestPostgreSQLScanCleansReplacedMissingSourcesAndEmptyReleases(t *testing.T
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM release_groups WHERE id=$1", 0, old.group)
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM curation_work_states WHERE target_id IN ($1,$2)", 0, old.release, old.track)
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM curation_pending_items WHERE target_id=$1", 0, old.release)
-	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM release_auto_values WHERE release_id=$1", 0, old.release)
+	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1", 0, old.release)
 	requireTrackAt(t, presentTrackIDs(t, f, root.ID), path, liveID)
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM tracks WHERE id=$1 AND source_status='missing'", 1, neverReturned.track)
 }
@@ -129,8 +129,8 @@ func TestPostgreSQLScanProtectsEachKindOfUserDataOnReplacedMissingSources(t *tes
 		{"歌单撤销前一首", `INSERT INTO personal_playlist_undo(user_id,playlist_id,token,item_id,track_id,previous_track_id,order_key,added_at,original_position,removal_revision)
 		 SELECT actor,playlist,gen_random_uuid(),gen_random_uuid(),live,track,1,now(),1,1 FROM fixture`},
 		{"播放队列", "INSERT INTO playback_queue_entries(zone_id,entry_id,position,track_id) SELECT zone,gen_random_uuid(),0,track FROM fixture"},
-		{"曲目修正", "INSERT INTO track_corrections(track_id,field,mode,text_value,operation_id) SELECT track,'title','set','Edited',op FROM fixture"},
-		{"发行修正", "INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) SELECT release,'title','set','Edited',op FROM fixture"},
+		{"曲目修正", "INSERT INTO track_corrections(track_id,field,mode,value,operation_id) SELECT track,'title','set',to_jsonb('Edited'::text),op FROM fixture"},
+		{"发行修正", "INSERT INTO release_corrections(release_id,field,mode,value,operation_id) SELECT release,'title','set',to_jsonb('Edited'::text),op FROM fixture"},
 		{"问题核对", "INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id) SELECT release,'missing_tracks','{}',op FROM fixture"},
 		{"人工外部对应", `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
 		 SELECT gen_random_uuid(),'fixture','release',release,'synthetic','manual','certain' FROM fixture`},

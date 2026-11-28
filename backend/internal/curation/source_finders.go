@@ -2,8 +2,10 @@ package curation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -133,12 +135,30 @@ func (g guardedReleaseGroups) ReleaseGroupDetails(ctx context.Context, id string
 	return g.groups.ReleaseGroupDetails(ctx, id)
 }
 
+// 整理读取完整发行时保存原文；相同请求只保留最新响应。
+func (g guardedRelease) releaseDetails() sources.ReleaseFinder {
+	finder := g.registration.Releases
+	capturing, ok := finder.(interface {
+		WithReleaseSnapshots(func(context.Context, string, string, json.RawMessage, time.Time) error) sources.ReleaseFinder
+	})
+	if !ok {
+		return finder
+	}
+	return capturing.WithReleaseSnapshots(func(ctx context.Context, id, request string, body json.RawMessage, fetchedAt time.Time) error {
+		_, err := g.gate.db.ExecContext(ctx, `INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+ VALUES($1,'release',$2,$3,$4,$5) ON CONFLICT(source,entity_type,entity_id,request)
+ DO UPDATE SET body=excluded.body,fetched_at=excluded.fetched_at
+ WHERE external_snapshots.fetched_at < excluded.fetched_at`, g.registration.Declaration.ID, id, request, body, fetchedAt)
+		return err
+	})
+}
+
 func (g guardedRelease) ReleaseByID(ctx context.Context, id string) (sources.Release, error) {
 	ctx, err := g.background(ctx)
 	if err != nil {
 		return sources.Release{}, err
 	}
-	return g.registration.Releases.ReleaseByID(ctx, id)
+	return g.releaseDetails().ReleaseByID(ctx, id)
 }
 
 func (g guardedRelease) ReleasesByBarcode(ctx context.Context, barcode string) ([]sources.Release, error) {
@@ -162,7 +182,7 @@ func (g guardedRelease) ReleasesByDisc(ctx context.Context, toc sources.DiscTOC)
 	if err != nil {
 		return sources.DiscMatch{}, err
 	}
-	return g.registration.Releases.ReleasesByDisc(ctx, toc)
+	return g.releaseDetails().ReleasesByDisc(ctx, toc)
 }
 
 func (g guardedRelease) SearchReleases(ctx context.Context, query sources.ReleaseQuery) ([]sources.Release, error) {

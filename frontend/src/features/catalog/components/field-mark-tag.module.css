@@ -1,0 +1,16 @@
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 18px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  color: var(--text-secondary, var(--color-neutral-700));
+  vertical-align: middle;
+  cursor: default;
+}
+
+.mark[data-layer="manual"] {
+  color: var(--text-accent);
+}

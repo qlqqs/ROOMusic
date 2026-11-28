@@ -19,6 +19,9 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	124: attentionRollbackNewReviews,
+	122: `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
+ SELECT target_id,'country','set','"JP"',id FROM operations WHERE fingerprint='album-type-fixture';`,
 	116: roleCreditRollbackFixture,
 	115: `UPDATE releases SET album_types=ARRAY['Album','Live'] WHERE id='e1130000-0000-4000-8000-000000000002';
  INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id)
@@ -361,6 +364,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 120 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, correctionRollbackFixture)
+			}
 			if m.Version == 117 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, correctionGroupRollbackSeed)
@@ -370,10 +377,14 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, roleCreditRollbackSeed)
 				assertCorrectionMigrationConstraint(t, db, tryRoleCreditCorrection, "23514")
 			}
-			if m.Version == 115 {
+			if m.Version == 115 || m.Version == 122 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
  VALUES(gen_random_uuid(),'f1130000-0000-4000-8000-000000000001','release_correction','release','e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'album-type-fixture',1,2,'{}','{}','{}','fixture');`)
+			}
+			if m.Version == 122 {
+				rollbackExec(t, db, `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id)
+				SELECT target_id,'album_type','set',ARRAY['EP'],id FROM operations WHERE fingerprint='album-type-fixture'`)
 			}
 			if m.Version == 113 {
 				rollbackExec(t, db, correctionRollbackSeed)
@@ -655,8 +666,23 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 114 {
 				rollbackExec(t, db, rollbackFixtures[m.Version])
 			}
+			externalSnapshots := m.Name == "0121_external_snapshots.sql"
+			if externalSnapshots {
+				rollbackExec(t, db, externalSnapshotsRollbackBaseline)
+			}
+			if m.Version == 124 {
+				rollbackExec(t, db, attentionRollbackBaseline)
+			}
+			var fieldProjectionDisplay string
+			if m.Version == 123 {
+				rollbackExec(t, db, fieldProjectionRollbackSeed)
+				fieldProjectionDisplay = fieldProjectionRollbackDisplay(t, db)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 123 {
+				assertFieldProjectionMigrationCandidates(t, db)
+			}
 			if m.Version == 117 {
 				rollbackExec(t, db, correctionGroupRollbackMove)
 				assertCorrectionGroupMigration(t, db)
@@ -750,6 +776,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if fixture != "" && m.Version != 114 {
 				rollbackExec(t, db, fixture)
 			}
+			if m.Version == 124 {
+				assertAttentionRollbackProjection(t, db, true)
+			}
 			if m.Version == 113 {
 				assertCorrectionMigrationConstraint(t, db, `UPDATE curation_correction_scopes SET attempts=4`, "23514")
 				assertCorrectionMigrationConstraint(t, db, `UPDATE curation_correction_scopes SET status='in_progress'`, "23514")
@@ -813,6 +842,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				// 以回退前的完整目录数据作期望，仍检查下行没有误改任何目录列。
 				s0.Data["library_roots"] = rollbackSnapshot(t, db).Data["library_roots"]
 			}
+			if externalSnapshots {
+				// 回退应恢复人工候选编号与普通匹配的空引用，并保留原冲突结论。
+				rollbackExec(t, db, externalSnapshotsRollbackUpgradeData)
+			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
 			if m.Version == 116 {
@@ -863,11 +896,31 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 					t.Fatalf("0035 下行不应撤销已改路径或版本：path=%q revision=%d err=%v", path, revision, err)
 				}
 			}
+			if m.Version == 123 {
+				if after := fieldProjectionRollbackDisplay(t, db); after != fieldProjectionDisplay {
+					t.Errorf("0123 回退未恢复显示视图数据：改前 %s，回退后 %s", fieldProjectionDisplay, after)
+				}
+			}
 			if diff := postgrestest.Diff(s0, s2); len(diff) > 0 {
-				t.Fatalf("升级→回退不一致：\n%s", strings.Join(diff, "\n"))
+				if m.Version == 123 {
+					t.Errorf("升级→回退不一致：\n%s", strings.Join(diff, "\n"))
+				} else {
+					t.Fatalf("升级→回退不一致：\n%s", strings.Join(diff, "\n"))
+				}
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 123 {
+				assertFieldProjectionMigrationCandidates(t, db)
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Errorf("0123 再次升级改变了分层数据：\n%s", strings.Join(diff, "\n"))
+				}
+			}
+			if m.Version == 120 {
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0120 再次升级改变了分层数据：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 117 {
 				assertCorrectionGroupMigration(t, db)
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
@@ -921,12 +974,78 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if diff := postgrestest.Diff(countsOnly(s1), countsOnly(s3)); len(diff) > 0 {
 				t.Fatalf("再次升级结构/行数不一致：\n%s", strings.Join(diff, "\n"))
 			}
+			if m.Version == 124 {
+				assertAttentionRollbackProjection(t, db, false)
+			}
 			if m.Version == 116 {
 				rollbackExec(t, db, roleCreditRollbackFixture)
 			}
 		})
 	}
 }
+
+const attentionRollbackBaseline = `
+ INSERT INTO users(id,username,password_hash,role)
+ VALUES('a1240000-0000-4000-8000-000000000001','attention-roundtrip','synthetic','admin');
+ INSERT INTO release_groups(id) VALUES('a1240000-0000-4000-8000-000000000002');
+ INSERT INTO releases(id,group_id,title,artist,year,media_type)
+ VALUES('a1240000-0000-4000-8000-000000000003','a1240000-0000-4000-8000-000000000002','合成待办发行','合成艺人',2026,'cd');
+ INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
+ VALUES('a1240000-0000-4000-8000-000000000004','a1240000-0000-4000-8000-000000000001','release_issue_review','release',
+ 'a1240000-0000-4000-8000-000000000003',gen_random_uuid(),'fixture',1,2,'{}','{}','{}','fixture');
+ INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason)
+ VALUES('a1240000-0000-4000-8000-000000000003','year','2026','tag','medium','uncertain_apply','majority_v1','[2026,2025]','inconsistent_candidates'),
+       ('a1240000-0000-4000-8000-000000000003','media_type','"cd"','tag','medium','uncertain_apply','majority_v1','["cd","vinyl"]','inconsistent_candidates');
+ INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ VALUES('a1240000-0000-4000-8000-000000000003','media_type','{"candidates":["cd","vinyl"],"value":"cd","reason":"inconsistent_candidates"}',
+ 'a1240000-0000-4000-8000-000000000004');
+ INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
+ VALUES('release','a1240000-0000-4000-8000-000000000003',1,'synthetic','unmatched');`
+
+const attentionRollbackNewReviews = `
+ SELECT catalog_refresh_attention(ARRAY['a1240000-0000-4000-8000-000000000003'::uuid]);
+ UPDATE release_issue_reviews v SET basis=a.basis FROM catalog_attention_reviews a
+ WHERE v.release_id=a.release_id AND v.issue='media_type' AND a.issue=v.issue;
+ INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ SELECT release_id,issue,basis,'a1240000-0000-4000-8000-000000000004'
+ FROM catalog_attention_reviews WHERE issue='uncertain:year';`
+
+func assertAttentionRollbackProjection(t *testing.T, db *sql.DB, yearReviewed bool) {
+	t.Helper()
+	// 用状态变化触发投影，在再升级后同时验证触发器和旧核对依据。
+	rollbackExec(t, db, `UPDATE curation_work_states SET status='conflict' WHERE target_id='a1240000-0000-4000-8000-000000000003';
+ UPDATE curation_work_states SET status='unmatched' WHERE target_id='a1240000-0000-4000-8000-000000000003';`)
+	var media, year, total int
+	err := db.QueryRowContext(t.Context(), `SELECT
+ count(*) FILTER (WHERE issue='media_type' AND reviewed),
+ count(*) FILTER (WHERE issue='uncertain:year' AND reviewed=$1), count(*)
+ FROM catalog_attention_reviews WHERE release_id='a1240000-0000-4000-8000-000000000003'`, yearReviewed).Scan(&media, &year, &total)
+	if err != nil || media != 1 || year != 1 || total != 2 {
+		t.Errorf("0124 投影共 %d 条，沿用核对的介质条目 %d 条，核对状态为 %v 的年份条目 %d 条，期望 2、1、1，错误 %v",
+			total, media, yearReviewed, year, err)
+	}
+}
+
+const externalSnapshotsRollbackBaseline = `
+ INSERT INTO release_groups(id) VALUES ('e1210000-0000-4000-8000-000000000001');
+ INSERT INTO releases(id,group_id,title,artist) VALUES
+ ('e1210000-0000-4000-8000-000000000011','e1210000-0000-4000-8000-000000000001','人工选择合成发行','测试艺人'),
+ ('e1210000-0000-4000-8000-000000000012','e1210000-0000-4000-8000-000000000001','普通匹配合成发行','测试艺人'),
+ ('e1210000-0000-4000-8000-000000000013','e1210000-0000-4000-8000-000000000001','冲突合成发行','测试艺人');
+ INSERT INTO curation_release_match_results(release_id,source,status,snapshot_id,selection) VALUES
+ ('e1210000-0000-4000-8000-000000000011','musicbrainz','matched','e1210000-0000-4000-8000-000000000021',
+  '{"snapshot_id":"e1210000-0000-4000-8000-000000000021","external_id":"e1210000-0000-4000-8000-000000000031"}'),
+ ('e1210000-0000-4000-8000-000000000012','musicbrainz','matched',NULL,NULL),
+ ('e1210000-0000-4000-8000-000000000013','musicbrainz','conflict','e1210000-0000-4000-8000-000000000023',NULL);`
+
+const externalSnapshotsRollbackUpgradeData = `
+ INSERT INTO external_snapshots(id,source,entity_type,entity_id,request,body,fetched_at) VALUES
+ ('e1210000-0000-4000-8000-000000000041','musicbrainz','release','e1210000-0000-4000-8000-000000000031',
+  '/ws/2/release/e1210000-0000-4000-8000-000000000031?fmt=json',
+  '{"id":"e1210000-0000-4000-8000-000000000031","unknown":[null,"合成"]}','2026-06-01T12:00:00Z');
+ UPDATE curation_release_match_results SET snapshot_id='e1210000-0000-4000-8000-000000000041'
+ WHERE release_id IN ('e1210000-0000-4000-8000-000000000011','e1210000-0000-4000-8000-000000000012')
+ AND source='musicbrainz';`
 
 func assertArtistWebMigrationSeed(t *testing.T, db *sql.DB) {
 	t.Helper()

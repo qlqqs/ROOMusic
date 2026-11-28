@@ -73,7 +73,7 @@ func TestPostgreSQLArtistWebSearchAlbumStructure(t *testing.T) {
 				}
 				if tc.linkType != "release" {
 					b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_id=$1 AND object_type='release'`, release)
-					b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field IN ('label','catalog_number','barcode','country','edition_date')`, release)
+					b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field IN ('label','catalog_number','barcode','country','edition_date')`, release)
 				}
 				if tc.name == "cross_group" {
 					b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_id IN ($1,$2)`, release, group)

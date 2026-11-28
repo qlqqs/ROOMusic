@@ -10,14 +10,40 @@
         "artist": "Sample Orchestra",
         "barcode": "0123456789012",
         "catalog_number": "SL-0001",
-        "corrected_fields": [
-          "title",
-          "year",
-          "genre",
-          "label"
-        ],
         "duration_seconds": 720,
         "edition": "Remastered",
+        "field_layers": {
+          "album_artist": {
+            "layer": "scan"
+          },
+          "album_title": {
+            "layer": "manual"
+          },
+          "artwork": {
+            "layer": "scan"
+          },
+          "barcode": {
+            "layer": "scan"
+          },
+          "catalog_number": {
+            "layer": "scan"
+          },
+          "edition": {
+            "layer": "scan"
+          },
+          "genre": {
+            "layer": "manual"
+          },
+          "label": {
+            "layer": "manual"
+          },
+          "title": {
+            "layer": "manual"
+          },
+          "year": {
+            "layer": "manual"
+          }
+        },
         "formats": [
           {
             "bit_depth": 16,
@@ -45,9 +71,25 @@
         "artist": "Sample Pianist",
         "barcode": null,
         "catalog_number": null,
-        "corrected_fields": [],
         "duration_seconds": 240,
         "edition": null,
+        "field_layers": {
+          "album_artist": {
+            "layer": "scan"
+          },
+          "album_title": {
+            "layer": "scan"
+          },
+          "artwork": {
+            "layer": "scan"
+          },
+          "title": {
+            "layer": "scan"
+          },
+          "year": {
+            "layer": "scan"
+          }
+        },
         "formats": [
           {
             "bit_depth": 16,
@@ -72,9 +114,22 @@
         "artist": "Sample Cue Artist",
         "barcode": null,
         "catalog_number": null,
-        "corrected_fields": [],
         "duration_seconds": 240,
         "edition": null,
+        "field_layers": {
+          "album_artist": {
+            "layer": "scan"
+          },
+          "album_title": {
+            "layer": "scan"
+          },
+          "title": {
+            "layer": "scan"
+          },
+          "year": {
+            "layer": "scan"
+          }
+        },
         "formats": [
           {
             "bit_depth": 16,

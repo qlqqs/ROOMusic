@@ -86,7 +86,7 @@ func TestPostgreSQL整理发行组对应的封面归组和撤销(t *testing.T) {
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2`, e.release, group)
 		b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, e.release)
 		b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=ANY($1::uuid[])`, e.tracks)
-		b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field<>'year'`, e.release)
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field<>'year'`, e.release)
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=2019`, e.release)
 		b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='release_match'`, e.release)
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_external_artworks WHERE release_id=$1`, e.release)

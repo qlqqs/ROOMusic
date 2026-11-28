@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -71,7 +72,7 @@ func (f *curationFixture) undo(t *testing.T, id string) map[string]any {
 func (f *curationFixture) textOwner(t *testing.T, field, value, owner string) {
 	t.Helper()
 	var gotValue, gotOwner string
-	err := f.application.database.QueryRow(`SELECT text_value,operation_id::text FROM release_auto_values WHERE release_id=$1 AND field=$2`, f.a, field).Scan(&gotValue, &gotOwner)
+	err := f.application.database.QueryRow(`SELECT text_value,operation_id::text FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field=$2`, f.a, field).Scan(&gotValue, &gotOwner)
 	if owner == "" && err == sql.ErrNoRows {
 		return
 	}
@@ -141,7 +142,7 @@ func TestPostgreSQLCurationFieldPriority(t *testing.T) {
 		_, revision = f.correct(t, f.a, revision, changes)
 		read(manual)
 		_, revision = f.correct(t, f.a, revision, clear)
-		read(auto)
+		read(scan)
 		f.undo(t, id)
 		read(scan)
 	}
@@ -402,6 +403,7 @@ func TestPostgreSQLCurationAttention(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
 	mustExec(t, f.application, `UPDATE release_field_decisions SET field_key='artist' WHERE release_id=$1`, f.a)
+	testsupport.CompleteAttentionFixture(t, f.application.database, f.a)
 	check := func(want int64) {
 		t.Helper()
 		var s catalog.ReleaseSummary

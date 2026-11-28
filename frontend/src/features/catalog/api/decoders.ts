@@ -8,11 +8,9 @@ const MAX_RELEASE_TRACKS = 10_000; // 整张发行版本合计，不是每个介
 const MAX_RELEASE_CREDITS = 100;
 const MAX_TRACK_CREDITS = 100;
 const MAX_RELEASE_TRACK_CREDITS = 10_000; // 整张发行版本所有曲目的署名合计
-const MAX_RELEASE_EVIDENCE = 100;
 const MAX_EVIDENCE_CANDIDATES = 20;
 const MAX_EVIDENCE_SOURCE_REFS = 100;
 const MAX_EVIDENCE_TEXT = 500; // 证据里的值、候选、原因码与来源引用，后端按 500 字节截断
-const MAX_CORRECTED_FIELDS = 16; // 有人工修正的字段名；后端目前可修正 9 个字段，留出余量
 const MAX_MERGED_RELEASES = 256; // 并入一个发行的其他发行；每个至少一碟，不会超过发行的碟数上限
 const MAX_COMPARED_FORMATS = 32; // 版本对比里一个版本的不同音频参数组合（maxComparedFormats）
 
@@ -119,6 +117,25 @@ const audioFormatDecoder = d.object({
   track_count: d.integer({ min: 1 }),
 });
 
+const layerDecoder = d.oneOf(["manual", "model", "scan", "external", "program"] as const);
+const layerShape = { layer: layerDecoder, source: d.optional(d.string()) };
+const shownFieldDecoder = d.object(layerShape);
+
+function checkSource<T extends d.Infer<typeof shownFieldDecoder>>(field: T, path: string): T {
+  if ((field.layer === "external") !== (field.source !== undefined)) {
+    throw new d.DecodeError(path, "外部层须提供来源名");
+  }
+  return field;
+}
+
+const fieldLayersDecoder: d.Decoder<Record<string, d.Infer<typeof shownFieldDecoder>>> = (input, path) => {
+  if (!isRecord(input)) throw new d.DecodeError(path, "字段来源应为对象");
+  return Object.fromEntries(Object.entries(input).map(([name, row]) => {
+    const fieldPath = path + "." + name;
+    return [name, checkSource(shownFieldDecoder(row, fieldPath), fieldPath)];
+  }));
+};
+
 const comparedReleaseDecoder = d.object({
   id: d.uuid(),
   title: d.string(),
@@ -138,10 +155,7 @@ const comparedReleaseDecoder = d.object({
   track_count: d.integer({ min: 0 }),
   duration_seconds: d.nullable(d.number({ min: 0 })),
   formats: d.array(audioFormatDecoder, { max: MAX_COMPARED_FORMATS }),
-  // 字段名按字符串解码（与发行详情一致）：后端新增可修正字段不会让对比失败。
-  corrected_fields: d.array(d.string({ min: 1, max: 64 }), { max: MAX_CORRECTED_FIELDS }),
-  // 显示的值来自自动整理的字段（没有人工修正、有自动值；M7 E1）；没有时后端省略这个键。
-  auto_fields: d.optional(d.array(d.string({ min: 1, max: 64 }), { max: MAX_CORRECTED_FIELDS })),
+  field_layers: fieldLayersDecoder,
 });
 
 const releaseComparisonDecoder = d.object({
@@ -175,6 +189,37 @@ const workDecoder = d.object({
   movement: d.nullable(d.string()),
 });
 
+export type FieldJSON = string | number | boolean | null | FieldJSON[] | { [key: string]: FieldJSON };
+const fieldJSON: d.Decoder<FieldJSON> = (value, path) => {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return d.number()(value, path);
+  if (Array.isArray(value)) return value.map((item: unknown, i) => fieldJSON(item, path + "[" + i + "]"));
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fieldJSON(item, path + "." + key)]));
+  throw new d.DecodeError(path, "应为 JSON 值");
+};
+/** 统一编码的字段值（任意 JSON）：取值来历与修改记录共用。 */
+export const fieldJSONDecoder = fieldJSON;
+const fieldKeyShape = { field: d.string({ min: 1 }), track_id: d.optional(d.uuid()) };
+const valueShape = { ...layerShape, value: fieldJSON };
+const candidateShape = { ...valueShape, valid: d.boolean(), reason: d.optional(d.string({ min: 1 })) };
+const candidateDecoder = d.object(candidateShape);
+const provenanceRow = d.object({
+  ...fieldKeyShape,
+  ...valueShape,
+  overridden: d.array((input, path) => checkSource(candidateDecoder(input, path), path), { max: d.unbounded }),
+});
+const provenanceDecoder = d.array((input, path) => checkSource(provenanceRow(input, path), path), { max: d.unbounded });
+
+const workCredit = d.object({
+  role: d.string({ min: 1 }),
+  name: d.string({ min: 1 }),
+  mbid: d.optional(d.string()),
+});
+const externalWork = d.object({
+  title: d.string({ min: 1 }),
+  mbid: d.optional(d.string()),
+  credits: d.array(workCredit, { max: d.unbounded }),
+});
 const trackDecoder = d.object({
   id: d.uuid(),
   title: d.string(),
@@ -194,9 +239,8 @@ const trackDecoder = d.object({
   credits: d.array(creditDecoder, { max: MAX_TRACK_CREDITS }),
   // 古典作品：同一发行里相邻且 index 相同的曲目属于同一作品；movement 为 null 时行内显示曲目标题。
   work: d.nullable(workDecoder),
-  // 曲目标题、曲目艺人（M7 I）被人工修正或自动补全了哪些；没有时后端省略。
-  corrected_fields: d.optional(d.array(d.oneOf(["title", "artist"] as const), { max: 2 })),
-  auto_fields: d.optional(d.array(d.oneOf(["title", "artist"] as const), { max: 2 })),
+  works: d.array(externalWork, { max: d.unbounded }),
+  field_layers: fieldLayersDecoder,
 });
 
 const mediumDecoder = d.object({
@@ -236,16 +280,6 @@ const mediaDecoder: d.Decoder<d.Infer<typeof mediumDecoder>[]> = (input, path) =
   });
 };
 
-// 证据摘要：所有登录用户都能读；字段、来源、可信度与处理方式都是后端的词表，按字符串解码。
-const evidenceSummaryShape = {
-  field: d.string({ min: 1 }),
-  source: d.string(),
-  confidence: d.string(),
-  action: d.string(),
-  rule_id: d.string(),
-};
-const evidenceSummaryDecoder = d.object(evidenceSummaryShape);
-
 const releaseDetailDecoder = d.object({
   ...releaseSummaryShape,
   candidate_kind: d.string({ min: 1 }),
@@ -256,13 +290,12 @@ const releaseDetailDecoder = d.object({
   barcode: d.nullable(d.string()),
   media: mediaDecoder,
   credits: d.array(creditDecoder, { max: MAX_RELEASE_CREDITS }),
-  evidence: d.array(evidenceSummaryDecoder, { max: MAX_RELEASE_EVIDENCE }),
-  // 人工修改版本号（修正、归组与撤销共用；管理员写操作用它做预期版本）与有人工修正的字段名。字段名按字符串解码：
-  // 后端新增可修正字段不会让页面解码失败，显示时由 labels 给已知值中文标签。
+  field_layers: fieldLayersDecoder,
+  provenance: provenanceDecoder,
+  release_date: d.nullable(d.string()),
+  first_release_date: d.nullable(d.string()),
+  country: d.nullable(d.string()),
   revision: d.integer({ min: 1 }),
-  corrected_fields: d.array(d.string({ min: 1, max: 64 }), { max: MAX_CORRECTED_FIELDS }),
-  // 显示的值来自自动整理的字段：没有人工修正、有自动值（包括自动设空）；没有时后端省略这个键（M7 E1）。
-  auto_fields: d.optional(d.array(d.string({ min: 1, max: 64 }), { max: MAX_CORRECTED_FIELDS })),
   // 整张并入这个发行的其他发行（M7 H）：只有管理员的响应带这个键；revertible 为 false 时（之后有人工的结构操作，或来源被改过）不能撤销。
   merged_releases: d.optional(d.array(d.object({ id: d.uuid(), title: d.string(), operation_id: d.uuid(), revertible: d.boolean() }), { max: MAX_MERGED_RELEASES })),
   // 已认到的版本在 MusicBrainz 上的写法（ADR 0009 第 6.4 节）：只列和本地写法不同的；can_adopt 为 true 时管理员可以一键采用，
@@ -299,12 +332,58 @@ const sourceRefDecoder: d.Decoder<string> = (input, path) => {
   return value;
 };
 
-const fieldEvidenceDecoder = d.object({
-  ...evidenceSummaryShape,
-  value: d.nullable(d.string({ max: MAX_EVIDENCE_TEXT })),
-  candidates: d.array(d.string({ max: MAX_EVIDENCE_TEXT }), { max: MAX_EVIDENCE_CANDIDATES }),
-  reason_code: d.nullable(d.string({ max: MAX_EVIDENCE_TEXT })),
+const modelCitation = d.object({
+  quote: d.string({ max: d.unbounded }),
+  file_id: d.optional(d.string()),
+  directory_id: d.optional(d.string()),
+  path: d.optional(d.string()),
+  directory: d.optional(d.string()),
+  cue: d.optional(d.string()),
+  tag: d.optional(d.string()),
+  segment: d.optional(d.integer()),
+  cue_segment: d.optional(d.integer()),
+  occurrence_index: d.optional(d.integer()),
+  encoding: d.optional(d.string()),
 });
+
+const evidenceObject = d.object({
+  operation_id: d.optional(d.uuid()),
+  model: d.optional(d.string()),
+  sources: d.optional(d.array(modelCitation, { max: d.unbounded })),
+  reason: d.optional(d.string()),
+  tags: d.optional(d.array(d.object({
+    path: d.string(),
+    tag: d.string(),
+    quote: d.string({ max: d.unbounded }),
+  }), { max: d.unbounded })),
+  source_kind: d.optional(d.string()),
+  field_key: d.optional(d.string()),
+  directory: d.optional(d.string()),
+  path: d.optional(d.string()),
+  candidates: d.optional(d.array(fieldJSON, { max: d.unbounded })),
+  observed_value: d.optional(fieldJSON),
+  rule_id: d.optional(d.string()),
+  confidence: d.optional(d.string()),
+  inferred: d.optional(d.boolean()),
+  external_id: d.optional(d.string()),
+  snapshot_id: d.optional(d.uuid()),
+  fetched_at: d.optional(d.timestamp()),
+  description: d.optional(d.string()),
+  inputs: d.optional(d.array(d.object({
+    field: d.string({ min: 1 }),
+    layer: layerDecoder,
+    value: fieldJSON,
+  }), { max: d.unbounded })),
+});
+
+const evidenceRow = d.object({
+  ...fieldKeyShape,
+  ...candidateShape,
+  shown: d.boolean(),
+  evidence: evidenceObject,
+});
+const fieldEvidenceDecoder: d.Decoder<d.Infer<typeof evidenceRow>> = (input, path) =>
+  checkSource(evidenceRow(input, path), path);
 
 const groupingEvidenceDecoder = d.object({
   candidate_kind: d.string({ min: 1 }),
@@ -315,7 +394,7 @@ const groupingEvidenceDecoder = d.object({
 
 const releaseEvidenceDecoder = d.object({
   release_id: d.uuid(),
-  fields: d.array(fieldEvidenceDecoder, { max: MAX_RELEASE_EVIDENCE }),
+  fields: d.array(fieldEvidenceDecoder, { max: d.unbounded }),
   grouping: d.nullable(groupingEvidenceDecoder),
   truncated: d.boolean(),
 });
@@ -340,6 +419,7 @@ export const decodeReleaseGroupPage = d.defineDecoder(releaseGroupPageDecoder);
 export const decodeReleaseGroupAddedPage = d.defineDecoder(releaseGroupAddedPageDecoder);
 export const decodeRecentlyAdded = d.defineDecoder(recentlyAddedDecoder);
 export const decodeReleaseGroupDetail = d.defineDecoder(releaseGroupDetailDecoder);
+export const decodeTrackDetail = d.defineDecoder(trackDecoder);
 export const decodeReleaseDetail = d.defineDecoder(releaseDetailDecoder);
 export const decodeReleaseComparison = d.defineDecoder(releaseComparisonDecoder);
 export const decodeReleaseEvidence = d.defineDecoder(releaseEvidenceDecoder);
@@ -364,7 +444,8 @@ export type ReleaseTrackDTO = d.Infer<typeof trackDecoder>;
 export type ReleaseCreditDTO = d.Infer<typeof creditDecoder>;
 export type ReleaseTrackWorkDTO = d.Infer<typeof workDecoder>;
 export type ReleaseCueDTO = d.Infer<typeof cueDecoder>;
-export type ReleaseEvidenceSummaryDTO = d.Infer<typeof evidenceSummaryDecoder>;
+export type FieldProvenanceDTO = d.Infer<typeof provenanceRow>;
+export type ShownFieldDTO = d.Infer<typeof shownFieldDecoder>;
 export type ReleaseEvidenceDTO = d.Infer<typeof releaseEvidenceDecoder>;
 export type ReleaseFieldEvidenceDTO = d.Infer<typeof fieldEvidenceDecoder>;
 export type ReleaseGroupingEvidenceDTO = d.Infer<typeof groupingEvidenceDecoder>;

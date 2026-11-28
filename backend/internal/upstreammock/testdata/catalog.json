@@ -127,6 +127,19 @@
       "title": "潮汐信箱",
       "artist": "10000000-0000-4000-8000-000000000001",
       "isrc": "QMZ9X2400001",
+      "roles": [
+        {"type": "instrument", "artist": "10000000-0000-4000-8000-000000000001"},
+        {"type": "producer", "artist": "10000000-0000-4000-8000-000000000004"}
+      ],
+      "works": [{
+        "id": "70000000-0000-4000-8000-000000000001",
+        "title": "潮汐信箱",
+        "roles": [
+          {"type": "composer", "artist": "10000000-0000-4000-8000-000000000003"},
+          {"type": "lyricist", "artist": "10000000-0000-4000-8000-000000000002"},
+          {"type": "arranger", "artist": "10000000-0000-4000-8000-000000000004"}
+        ]
+      }],
       "length": 180000
     },
     {
@@ -160,6 +173,11 @@
       "country": "CN",
       "date": "2021-05-14",
       "barcode": "0900000000001",
+      "packaging": "Jewel Case",
+      "language": "zho",
+      "script": "Hans",
+      "genres": ["folk"],
+      "tags": ["coastal"],
       "label": "折线合成唱片",
       "catalog": "FOLD-001",
       "image": "cover.png",

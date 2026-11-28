@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -67,34 +68,27 @@ func restoredIntent(field catalog.CorrectableField, intent *catalog.CorrectionIn
 	if intent == nil {
 		return nil, nil
 	}
-	switch {
-	case intent.Mode == catalog.CorrectionNull && intent.Value == nil:
+	if intent.Mode == catalog.CorrectionNull && intent.Value == nil && !field.Required {
 		return &catalog.CorrectionIntent{Mode: catalog.CorrectionNull}, nil
-	case intent.Mode != catalog.CorrectionSet:
-	case field.Name == "album_type":
-		raw, err := json.Marshal(intent.Value)
-		if err != nil {
-			return nil, err
-		}
-		change, err := parseCorrectionValue(field, raw)
-		if err != nil {
-			return nil, err
-		}
-		return nextIntent(field, change), nil
-	case field.IsList:
-		if genres, valid := genreListFrom(intent.Value); valid {
-			return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: genres}, nil
-		}
-	case field.IsYear:
-		if year, isNumber := intent.Value.(float64); isNumber && year == float64(int(year)) && year >= 1 && year <= 9999 {
-			return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: int(year)}, nil
-		}
-	default:
-		if text, isText := intent.Value.(string); isText && text != "" {
-			return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: text}, nil
+	}
+	if intent.Mode != catalog.CorrectionSet {
+		return nil, fmt.Errorf("recorded correction for %s is malformed", field.Name)
+	}
+	value := intent.Value
+	if field.Name == "genre" {
+		if text, ok := value.(string); ok {
+			value = []string{text}
 		}
 	}
-	return nil, fmt.Errorf("recorded correction for %s is malformed", field.Name)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	change, err := parseCorrectionValue(field, raw)
+	if err != nil {
+		return nil, err
+	}
+	return nextIntent(field, change), nil
 }
 
 // Revert 把被这条修正改过的字段恢复成它之前的意图（没有修正、设值或设空），清除修正后显示当前自动值或扫描值。
@@ -110,18 +104,25 @@ func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if err := json.Unmarshal(original.Before, &recorded); err != nil {
 		return operations.Outcome{}, fmt.Errorf("decode recorded correction state: %w", err)
 	}
+	var written correctionRecordState
+	if err := json.Unmarshal(original.After, &written); err != nil {
+		return operations.Outcome{}, err
+	}
+	canonicalAlbumType(written.Fields)
+	canonicalAlbumType(recorded.Fields)
 	current, err := catalog.LoadCorrectionIntents(ctx, tx, original.TargetID)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	effectiveBefore, err := loadFieldValues(ctx, tx, releasesql.ReleaseSource, original.TargetID)
+	effectiveBefore, err := loadManualReleaseValues(ctx, tx, releasesql.ReleaseSource, original.TargetID)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
 
+	withManualValues(effectiveBefore, current)
 	before := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
 	after := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
-	for index, field := range catalog.CorrectableFields {
+	for _, field := range catalog.EditableReleaseFields {
 		intent, wasChanged := recorded.Fields[field.Name]
 		if !wasChanged {
 			continue
@@ -135,25 +136,33 @@ func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 		} else {
 			before.Fields[field.Name] = nil
 		}
-		before.Effective[field.Name] = effectiveBefore[index]
+		before.Effective[field.Name] = effectiveBefore[field.Name]
 		after.Fields[field.Name] = restored
-		if err := writeIntent(ctx, tx, original.TargetID, field, restored, operationID); err != nil {
+		owner := original.ID
+		present := written.Fields[field.Name] != nil
+		if !present {
+			owner = ""
+		}
+		if err := writeManualIntent(ctx, tx, LayerField{Target: "release", ID: original.TargetID, Field: field.Name, Layer: "manual"}, restored, operationID, owner, !present); err != nil {
 			return operations.Outcome{}, err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id=$1::uuid`, original.TargetID); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := refreshGovernedRelease(ctx, tx, original.TargetID); err != nil {
+	if err := RefreshReleaseFields(ctx, tx, original.TargetID); err != nil {
 		return operations.Outcome{}, err
 	}
-	effectiveAfter, err := loadFieldValues(ctx, tx, releasesql.ReleaseSource, original.TargetID)
+	effectiveAfter, err := loadManualReleaseValues(ctx, tx, releasesql.ReleaseSource, original.TargetID)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	for index, field := range catalog.CorrectableFields {
+	for _, field := range catalog.EditableReleaseFields {
 		if _, restoredField := after.Fields[field.Name]; restoredField {
-			after.Effective[field.Name] = effectiveAfter[index]
+			after.Effective[field.Name] = effectiveAfter[field.Name]
+			if intent := after.Fields[field.Name]; intent != nil {
+				after.Effective[field.Name] = intent.Value
+			}
 		}
 	}
 	return operations.Outcome{
@@ -177,6 +186,8 @@ type correctionFieldState struct {
 
 // normalizeGenres 只转换历史流派的展示形状，不改写操作记录；无效记录沿用 changes 为 null 的合同。
 func (state correctionRecordState) normalizeGenres() bool {
+	canonicalAlbumType(state.Fields)
+	canonicalAlbumType(state.Effective)
 	if intent := state.Fields["genre"]; intent != nil && intent.Mode == catalog.CorrectionSet {
 		genres, valid := genreListFrom(intent.Value)
 		if !valid {
@@ -205,7 +216,7 @@ func (correctionKind) Describe(ctx context.Context, database operations.Queryer,
 		var before, after correctionRecordState
 		if json.Unmarshal(record.Before, &before) == nil && json.Unmarshal(record.After, &after) == nil && before.normalizeGenres() && after.normalizeGenres() {
 			fields := []correctionFieldChange{}
-			for _, field := range catalog.CorrectableFields {
+			for _, field := range catalog.EditableReleaseFields {
 				if _, changed := after.Fields[field.Name]; changed {
 					fields = append(fields, correctionFieldChange{
 						Field:  field.Name,
@@ -297,9 +308,6 @@ func (k groupChangeKind) revertGroup(ctx context.Context, tx *sql.Tx, operationI
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET group_id=$2::uuid, edit_revision = edit_revision + 1 WHERE id=$1::uuid`, original.TargetID, origin); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := refreshGovernedRelease(ctx, tx, original.TargetID); err != nil {
-		return operations.Outcome{}, err
-	}
 	if !withdraw && recordedAfter.Action == GroupJoin && len(original.Origin) > 0 {
 		var source operations.Origin
 		if err := json.Unmarshal(original.Origin, &source); err != nil {
@@ -314,6 +322,9 @@ func (k groupChangeKind) revertGroup(ctx context.Context, tx *sql.Tx, operationI
 	return operations.Outcome{
 		TargetType: operations.TargetRelease, TargetID: original.TargetID,
 		ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
+		AfterRecord: func(ctx context.Context, tx *sql.Tx) error {
+			return projections.RefreshGroups(ctx, tx, original.TargetID, []string{locked.groupID, origin})
+		},
 		Before: groupRecordState{GroupID: locked.groupID, GroupTitle: currentTitle},
 		After:  groupRecordState{GroupID: origin, GroupTitle: originTitle},
 	}, nil

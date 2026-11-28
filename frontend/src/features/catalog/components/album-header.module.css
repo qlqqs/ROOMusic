@@ -57,6 +57,14 @@
   overflow-wrap: anywhere;
 }
 
+.titleLine {
+  min-width: 0;
+}
+
+.titleLine h1 {
+  display: inline;
+}
+
 /* 全部曲目共有的署名：组名用次要色，人名用主文字色；一组不拆开，组与组之间留空，放不下时在组之间换行。 */
 .credits {
   position: relative;

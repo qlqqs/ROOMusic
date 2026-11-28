@@ -11,7 +11,7 @@
     "barcode": null,
     "candidate_kind": "ordinary_directory",
     "catalog_number": null,
-    "corrected_fields": [],
+    "country": null,
     "credits": [
       {
         "artist_refs": [],
@@ -21,36 +21,21 @@
       }
     ],
     "edition": null,
-    "evidence": [
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "album_artist",
-        "rule_id": "majority_v1",
-        "source": "cue_sheet"
+    "field_layers": {
+      "album_artist": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "artist",
-        "rule_id": "majority_v1",
-        "source": "cue_sheet"
+      "album_title": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "title",
-        "rule_id": "majority_v1",
-        "source": "cue_sheet"
+      "title": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "year",
-        "rule_id": "majority_v1",
-        "source": "cue_sheet"
+      "year": {
+        "layer": "scan"
       }
-    ],
+    },
+    "first_release_date": null,
     "genres": [],
     "group_title": null,
     "id": "00000000-0000-4000-8000-000000000001",
@@ -77,13 +62,34 @@
               "start_seconds": 0
             },
             "duration_seconds": 120,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "isrc": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": 44100,
             "source": "image.flac#index-0",
             "source_kind": "cue_virtual",
             "title": "Cue One",
-            "work": null
+            "work": null,
+            "works": []
           },
           {
             "artist": "Sample Cue Artist",
@@ -101,13 +107,34 @@
               "start_seconds": 120
             },
             "duration_seconds": 120,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "isrc": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000004",
             "position": 2,
             "sample_rate": 44100,
             "source": "image.flac#index-9000",
             "source_kind": "cue_virtual",
             "title": "Cue Two",
-            "work": null
+            "work": null,
+            "works": []
           }
         ]
       }
@@ -116,6 +143,121 @@
     "medium_count": 1,
     "merged_releases": [],
     "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_artist",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Cue Artist"
+      },
+      {
+        "field": "album_title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Cue Album"
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Cue Album"
+      },
+      {
+        "field": "year",
+        "layer": "scan",
+        "overridden": [],
+        "value": 2005
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Sample Cue Artist"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 120000
+      },
+      {
+        "field": "isrc",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": [
+          "XXAAA0500001"
+        ]
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Cue One"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Sample Cue Artist"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 120000
+      },
+      {
+        "field": "isrc",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": [
+          "XXAAA0500002"
+        ]
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Cue Two"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "2"
+      }
+    ],
+    "release_date": null,
     "revision": 1,
     "source_type": null,
     "title": "Sample Cue Album",

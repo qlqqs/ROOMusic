@@ -15,6 +15,8 @@ import (
 )
 
 type Writer struct {
+	artistReleaseTx  *sql.Tx
+	artistReleaseID  string
 	releaseArtworks  releaseArtworkReader
 	matchTransaction *stewardMatchTransaction
 	confirmGrouping  func(context.Context) error

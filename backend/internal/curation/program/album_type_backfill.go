@@ -13,41 +13,30 @@ import (
 const AlbumTypeRuleVersion int16 = 1
 
 func albumTypeBackfillGroup(e catalog.CurationEvidence, state curation.WorkState) string {
-	if state.AlbumTypeVersion >= AlbumTypeRuleVersion || e.Corrected["album_type"] || e.Automatic["album_type"] {
+	if e.ExternalID != "" || state.AlbumTypeVersion >= AlbumTypeRuleVersion {
 		return ""
 	}
-	return subjectEvidence("album_type", e, state).ExternalGroupID
+	return e.ReleaseGroupMatchID
 }
 
 // 发行队列串行处理组查询，按组和规则版本保存结果，含上游明确没有类型的情况。
-func (w *Worker) backfillGroupTypes(ctx context.Context, releaseID, groupID string) ([]string, error) {
+func (w *Worker) backfillGroupTypes(ctx context.Context, groupID string) ([]string, error) {
 	var types []string
-	if releaseID != "" && w.opts.CachedReleaseCredits != nil {
-		r, err := w.opts.CachedReleaseCredits(releaseID)
-		if err != nil {
-			return nil, err
-		}
-		if r != nil && r.Group.ID == groupID {
-			types = groupAlbumTypes(r.Group)
-		}
+	var raw []byte
+	err := w.db.QueryRowContext(ctx, `SELECT to_jsonb(album_types) FROM curation_album_type_groups WHERE group_mbid=$1 AND rule_version=$2`, groupID, AlbumTypeRuleVersion).Scan(&raw)
+	if err == nil {
+		err = json.Unmarshal(raw, &types)
+		return types, err
 	}
-	if len(types) == 0 {
-		var raw []byte
-		err := w.db.QueryRowContext(ctx, `SELECT to_jsonb(album_types) FROM curation_album_type_groups WHERE group_mbid=$1 AND rule_version=$2`, groupID, AlbumTypeRuleVersion).Scan(&raw)
-		if err == nil {
-			err = json.Unmarshal(raw, &types)
-			return types, err
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		g, err := w.sources.GroupMetadata(ctx, "musicbrainz", groupID)
-		if err != nil {
-			return nil, sourceFailure(ctx, "musicbrainz", err)
-		}
-		types = groupAlbumTypes(g)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
-	_, err := w.db.ExecContext(ctx, `INSERT INTO curation_album_type_groups(group_mbid,rule_version,album_types) VALUES($1,$2,coalesce($3::text[],'{}'))
+	g, err := w.sources.GroupMetadata(ctx, "musicbrainz", groupID)
+	if err != nil {
+		return nil, sourceFailure(ctx, "musicbrainz", err)
+	}
+	types = groupAlbumTypes(g)
+	_, err = w.db.ExecContext(ctx, `INSERT INTO curation_album_type_groups(group_mbid,rule_version,album_types) VALUES($1,$2,coalesce($3::text[],'{}'))
  ON CONFLICT(group_mbid,rule_version) DO UPDATE SET album_types=excluded.album_types WHERE cardinality(curation_album_type_groups.album_types)=0 AND cardinality(excluded.album_types)>0`, groupID, AlbumTypeRuleVersion, types)
 	return types, err
 }
@@ -56,7 +45,7 @@ func (w *Worker) backfillAlbumType(ctx context.Context, e catalog.CurationEviden
 	if err := w.sources.Check(ctx, "musicbrainz"); err != nil {
 		return err
 	}
-	types, err := w.backfillGroupTypes(ctx, e.ExternalID, groupID)
+	types, err := w.backfillGroupTypes(ctx, groupID)
 	if err != nil {
 		return err
 	}
@@ -65,7 +54,7 @@ func (w *Worker) backfillAlbumType(ctx context.Context, e catalog.CurationEviden
 		u := unit{w: w, subject: "album_type", id: e.ID, ruleVersion: AlbumTypeRuleVersion}
 		err = u.writeInBatch(ctx, groupID, func(batch, key string) error {
 			_, err := w.writer.Apply(ctx, curation.Request{
-				ReleaseID: e.ID, Fields: map[string]catalog.CorrectionIntent{"album_type": intent}, OnlyEmpty: true,
+				ReleaseID: e.ID, Fields: map[string]catalog.CorrectionIntent{"album_type": intent},
 				Source:  albumTypeSource(e.MatchOperationID),
 				BatchID: batch, Key: key,
 				CheckEvidence: func(ctx context.Context, tx *sql.Tx) error {

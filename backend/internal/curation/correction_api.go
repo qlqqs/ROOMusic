@@ -10,13 +10,13 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-const correctionActive = `v.withdrawn_by IS NULL AND CASE
- WHEN v.display_field IS NULL THEN EXISTS(SELECT FROM curation_correction_scopes s WHERE s.directory_key=v.directory_key AND s.operation_id=v.operation_id AND s.source_digest=v.source_digest)
-  AND (v.field<>'alias' OR (NOT EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id AND m.field='album_artist') AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field='artist')))
- WHEN v.track_id IS NULL THEN EXISTS(SELECT FROM release_auto_values a JOIN releases r ON r.id=a.release_id WHERE (a.scan_basis IS NULL OR a.scan_basis=to_jsonb(r)->v.display_field) AND a.release_id=v.release_id AND a.operation_id=v.operation_id AND a.field=v.display_field)
- AND NOT EXISTS(SELECT FROM release_corrections m WHERE m.release_id=v.release_id AND m.field=v.display_field)
- ELSE EXISTS(SELECT FROM track_auto_values a JOIN tracks t ON t.id=a.track_id WHERE (a.scan_basis IS NULL OR a.scan_basis=to_jsonb(t)->v.display_field) AND a.track_id=v.track_id AND a.operation_id=v.operation_id AND a.field=v.display_field)
- AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field=v.display_field) END`
+const correctionActive = `v.withdrawn_by IS NULL AND EXISTS(SELECT FROM curation_correction_scopes s
+ WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest) AND v.release_id=ANY(s.release_ids))
+ AND (v.display_field IS NULL OR EXISTS(SELECT FROM catalog_field_layers f
+     WHERE f.release_id=v.release_id AND f.track_id IS NOT DISTINCT FROM v.track_id
+       AND f.field=CASE v.display_field WHEN 'album_type' THEN 'album_types' ELSE v.display_field END AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid))
+ AND NOT EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id AND m.field=CASE v.field WHEN 'album_type' THEN 'album_types' WHEN 'medium' THEN 'media_type' WHEN 'region' THEN 'country' WHEN 'alias' THEN 'album_artist' ELSE v.display_field END)
+ AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'artist' END))`
 
 type CorrectionProgress struct {
 	CorrectedReleases int      `json:"corrected_releases"`
@@ -84,6 +84,19 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 		}
 		if release != "" && n == 0 {
 			return nil, operations.NotFound("not_found", "发行没有可修正的目录范围")
+		}
+		if release != "" {
+			rows, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes WHERE $1=ANY(release_ids)`, release)
+			if err != nil {
+				return nil, err
+			}
+			ids, err := correctionIDs(rows)
+			if err != nil {
+				return nil, err
+			}
+			if err := governance.RefreshFieldLayers(ctx, tx, ids); err != nil {
+				return nil, err
+			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE curation_model_state SET correction_pause=NULL,correction_since=now() WHERE id AND correction_pause IS NOT NULL`)
 		return res, err

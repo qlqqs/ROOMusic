@@ -196,3 +196,30 @@ describe("confirmScanDraft", () => {
     expect(confirmScanDraft(missing)).toEqual({ mode: "empty", text: "", list: [] });
   });
 });
+
+describe("新增的发行字段", () => {
+  const custom = (text: string) => ({ mode: "custom" as const, text, list: [] });
+
+  it("发行日期与首发日期按精度填写，月与日要真实存在", () => {
+    for (const field of ["release_date", "first_release_date"] as const) {
+      expect(fieldError(field, custom("2021"))).toBeNull();
+      expect(fieldError(field, custom("2021-05"))).toBeNull();
+      expect(fieldError(field, custom("2020-02-29"))).toBeNull();
+      expect(fieldError(field, custom("2021-02-29"))).toBe("请按 2021、2021-05 或 2021-05-14 填写。");
+      expect(fieldError(field, custom("2021-13"))).toBe("请按 2021、2021-05 或 2021-05-14 填写。");
+      expect(fieldError(field, custom("May 2021"))).toBe("请按 2021、2021-05 或 2021-05-14 填写。");
+      expect(fieldError(field, { mode: "empty", text: "", list: [] })).toBeNull();
+    }
+  });
+
+  it("地区是两位代码，提交时转成大写", () => {
+    expect(fieldError("country", custom("jp"))).toBeNull();
+    expect(fieldError("country", custom("Japan"))).toBe("请填写两位地区代码，如 CN、JP、US；全球写 XW。");
+    const state = decodeCorrectionState(sampleBody("corrections/get"));
+    expect(planChanges(state, { country: custom("jp") }).changes).toEqual({ country: { mode: "set", value: "JP" } });
+  });
+
+  it("显示名不能留空", () => {
+    expect(fieldError("album_title", { mode: "empty", text: "", list: [] })).toBe("专辑名（显示名）不能留空。");
+  });
+});

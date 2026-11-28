@@ -15,7 +15,8 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 		fields := make([]any, 0, len(issues.Fields))
 		for _, field := range issues.Fields {
 			fields = append(fields, map[string]any{
-				"field": field.Field, "value": field.Value, "reason_code": field.ReasonCode,
+				"field": field.Field, "kind": field.Kind, "track_id": field.TrackID, "track_title": field.TrackTitle, "disc": field.Disc, "position": field.Position,
+				"issue": field.Issue, "value": field.Value, "reason_code": field.ReasonCode,
 				"candidates": field.Candidates, "reviewable": field.Reviewable,
 				"basis": field.Basis, "status": field.Status, "review": presentReview(field.Review),
 			})

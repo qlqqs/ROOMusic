@@ -7,10 +7,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
-const ProjectionVersion = 4
+const ProjectionVersion = 5 + fieldlayers.Version
 
 var ErrVersionMismatch = errors.New("catalog search projection version mismatch")
 

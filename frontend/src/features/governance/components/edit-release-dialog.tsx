@@ -1,5 +1,5 @@
 import { PencilLine, TriangleAlert, Wand } from "lucide-react";
-import { sourceName } from "../change-summary";
+import { autoValueShown, sourceName } from "../change-summary";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { Button, FailureNotice, ModalDialog, Notice, Skeleton, StatusTag, TextField } from "../../../shared/ui";
@@ -38,8 +38,8 @@ const modeLabels: Readonly<Record<FieldMode, string>> = { scan: "使用扫描值
 
 /**
  * 一个字段：扫描值与当前显示、三选一与自定义输入。扫描结果不确定的字段多一个“确认扫描值”。
- * 有自动整理补上的值时（M7 E1）：不用人工修正的那一项显示的是自动补全的值，所以那一项叫“使用自动补全的值”，并写出当前显示的值与来源；
- * 这时不出现“确认扫描值”（确认会写一条人工修正，盖掉自动补全的值）。没有自动值时与之前完全相同。
+ * 页面显示的是自动整理补上的值时（M7 E1；外部值只在本地没有值时显示）：不用人工修正的那一项叫“使用自动补全的值”，并写出当前显示的值与来源；
+ * 这时不出现“确认扫描值”（确认会写一条人工修正，盖掉自动补全的值）。有自动值但被扫描值盖住时与没有自动值相同。
  */
 function FieldEditor({ field, focused, reason, draft, error, disabled, onChange }: FieldEditorProps) {
   const ref = useRef<HTMLFieldSetElement>(null);
@@ -52,8 +52,11 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
   const label = correctionFieldLabels[field.field];
   const modes: FieldMode[] = canBeEmpty(field.field) ? ["scan", "custom", "empty"] : ["scan", "custom"];
   // 已经有修正时不需要“确认”：扫描结论已经被人工结果取代。
-  const canConfirm = field.uncertain && field.correction === null && field.auto === null && draft.mode === "scan";
-  const modeLabel = (mode: FieldMode) => (mode === "scan" && field.auto !== null ? "使用自动补全的值" : modeLabels[mode]);
+  const autoShown = autoValueShown(field);
+  const canConfirm = field.uncertain && field.correction === null && !autoShown && draft.mode === "scan";
+  // 显示名没有扫描值：不改时按完整原名与版本说明、类型自动得出。
+  const derived = field.field === "album_title";
+  const modeLabel = (mode: FieldMode) => (mode === "scan" && derived ? "按原名自动得出" : mode === "scan" && autoShown ? "使用自动补全的值" : modeLabels[mode]);
   const select = (mode: FieldMode) => onChange({ mode, text: draft.text, list: draft.list });
 
   return (
@@ -73,8 +76,8 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
       ) : null}
       <div className={styles.facts}>
         <p className={styles.fact}>
-          <span className={styles.factLabel}>扫描值</span>
-          <span className={styles.factValue}>{displayValue(field.scan_value, field.field)}</span>
+          <span className={styles.factLabel}>{derived ? "当前显示" : "扫描值"}</span>
+          <span className={styles.factValue}>{displayValue(derived ? field.effective_value : field.scan_value, field.field)}</span>
           {field.uncertain ? (
             <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
               扫描结果不确定
@@ -82,7 +85,7 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
           ) : null}
         </p>
         {field.correction === null ? (
-          field.auto === null ? null : (
+          field.auto === null || !autoShown ? null : (
             <p className={styles.fact}>
               <span className={styles.factLabel}>当前显示</span>
               <span className={styles.factValue}>{displayValue(field.effective_value, field.field)}</span>
@@ -91,7 +94,7 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
               </StatusTag>
             </p>
           )
-        ) : (
+        ) : derived ? null : (
           <p className={styles.fact}>
             <span className={styles.factLabel}>当前显示</span>
             <span className={styles.factValue}>{displayValue(field.effective_value, field.field)}</span>
@@ -255,7 +258,7 @@ function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release
 }
 
 /**
- * 编辑发行信息（管理员）：九个字段各自三选一——使用扫描值、自定义、留空（标题与专辑艺人不能留空）。
+ * 编辑发行信息（管理员）：页面上显示的发行字段各自三选一——使用扫描值、自定义、留空（标题、显示名与专辑艺人不能留空）。
  * 只提交动过且确有变化的字段，带上读取时的人工修改版本号。409 时对话框保持打开、草稿保留并重新载入最新状态；
  * 结果不确定时“保存”变成用同一个幂等键“重试保存”；成功后对话框关闭，页面上的提示给出“撤销”。
  */

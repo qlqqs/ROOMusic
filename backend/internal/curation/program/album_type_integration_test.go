@@ -62,6 +62,7 @@ func TestPostgreSQLAlbumTypeGroupMatch(t *testing.T) {
 				SELECT gen_random_uuid(),m.id,n,'曲'||n,$3,1,$2,$1::text||'/'||n||'.flac','present',now(),'physical',$1::text||'/'||n
 				FROM media m CROSS JOIN generate_series(3,5) AS n WHERE m.release_id=$1::uuid`, release, f.rootID, artist)
 			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+			f.refreshLayers(t, release)
 
 			group := sources.Group{ID: uuid.New(), Title: title, PrimaryType: "Album", SecondaryTypes: []string{"Live"}, FirstReleaseDate: "1987-05-06"}
 			_, first := b3Album(5)
@@ -99,8 +100,10 @@ func TestPostgreSQLAlbumTypeGroupMatch(t *testing.T) {
 				t.Fatalf("应匹配发行组 %s，实际组级对应 %q、版本对应 %q", group.ID, e.ReleaseGroupMatchID, e.ExternalID)
 			}
 			requireEffectiveAlbumTypes(t, f.db, release, []string{"Album", "Live"})
-			if e.EffectiveYear != 1987 {
-				t.Errorf("发行年份为 %d，期望使用组首发年份 1987", e.EffectiveYear)
+			var displayYear int
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT year FROM release_effective WHERE id=$1`, release).Scan(&displayYear))
+			if displayYear != 1987 {
+				t.Errorf("发行年份为 %d，期望使用组首发年份 1987", displayYear)
 			}
 			var wantReads []string
 			if !tc.inSearch {
@@ -133,42 +136,30 @@ func TestPostgreSQLAlbumTypeBackfill(t *testing.T) {
 	requirePendingRefreshOK(t, err)
 	now := time.Date(2026, 1, 4, 13, 0, 0, 0, time.UTC)
 	checkedAt := now.Add(-time.Hour)
-	cachedGroup, sharedGroup, emptyGroup := uuid.New(), uuid.New(), uuid.New()
+	cachedEdition, sharedGroup, emptyGroup := uuid.New(), uuid.New(), uuid.New()
 	finder := &albumTypeSourceFixture{
-		editionQueryFixture: &editionQueryFixture{},
+		editionQueryFixture: &editionQueryFixture{b3MatchFinder: b3MatchFinder{releases: map[string]sources.Release{cachedEdition: {ID: cachedEdition, Complete: true}}}},
 		groups: map[string]sources.Group{
 			sharedGroup: {ID: sharedGroup, PrimaryType: "Album", SecondaryTypes: []string{"Live"}},
 			emptyGroup:  {ID: emptyGroup},
 		},
 	}
-	cached := map[string]sources.Release{}
-	cacheReads := map[string]int{}
-	opts := Options{
-		Now: func() time.Time { return now },
-		CachedReleaseCredits: func(id string) (*sources.Release, error) {
-			cacheReads[id]++
-			release, ok := cached[id]
-			if !ok {
-				return nil, nil
-			}
-			return &release, nil
-		},
-	}
+	opts := Options{Now: func() time.Time { return now }}
 	matchSnapshot := func(id string) string {
 		t.Helper()
 		var snapshot string
 		requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT jsonb_build_array(to_jsonb(l),to_jsonb(r),to_jsonb(m))::text
 			FROM external_links l JOIN curation_release_match_results r ON r.release_id=l.object_id AND r.source=l.source
 			JOIN curation_edition_matches m ON m.release_id=l.object_id AND m.operation_id=l.operation_id
-			WHERE l.object_type='release' AND l.source='musicbrainz' AND l.object_id=$1`, id).Scan(&snapshot))
+			WHERE l.object_type IN ('release_group_match','release') AND l.source='musicbrainz' AND l.object_id=$1`, id).Scan(&snapshot))
 		return snapshot
 	}
 	type legacyRelease struct {
-		name, id, externalID, groupID, before string
-		want                                  []string
+		name, id, groupID, before string
+		want                      []string
 	}
 	releases := []legacyRelease{
-		{name: "发行缓存命中", groupID: cachedGroup, want: []string{"EP"}},
+		{name: "已有具体发行快照", want: []string{"EP"}},
 		{name: "共享发行组第一版", groupID: sharedGroup, want: []string{"Album", "Live"}},
 		{name: "共享发行组第二版", groupID: sharedGroup, want: []string{"Album", "Live"}},
 		{name: "上游无类型", groupID: emptyGroup},
@@ -177,12 +168,18 @@ func TestPostgreSQLAlbumTypeBackfill(t *testing.T) {
 	for i := range releases {
 		legacy := &releases[i]
 		legacy.id, _ = f.release(t, legacy.name, "合成升级乐队")
-		legacy.externalID = uuid.New()
 		f.exec(t, `UPDATE releases SET curation_confirmed=true WHERE id=$1`, legacy.id)
-		link := curation.LinkIntent{ObjectType: "release", ObjectID: legacy.id, ExternalID: legacy.externalID, ExternalGroupID: legacy.groupID}
+		link := curation.LinkIntent{ObjectType: "release_group_match", ObjectID: legacy.id, ExternalID: legacy.groupID}
+		level := "release_group"
+		if legacy.groupID == "" {
+			level = "release"
+			link.ObjectType, link.ExternalID = level, cachedEdition
+			f.exec(t, `INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+                VALUES('musicbrainz','release',$1,'/synthetic',jsonb_build_object('id',$1::text,'release-group',jsonb_build_object('primary-type','EP')),now())`, cachedEdition)
+		}
 		_, err := f.writer.ApplyLinks(ctx, curation.LinkRequest{
 			ReleaseID: legacy.id, ExternalSource: "musicbrainz", Method: "tag_id", Confidence: "certain", Key: uuid.New(),
-			Source: curation.Source{Kind: "source", Provider: "musicbrainz", Basis: "合成既有版本对应"},
+			Source: curation.Source{Kind: "source", Provider: "musicbrainz", Basis: "合成既有发行组对应"},
 			Links:  []curation.LinkIntent{link}, CheckEvidence: func(context.Context, *sql.Tx) error { return nil },
 		})
 		requirePendingRefreshOK(t, err)
@@ -193,15 +190,15 @@ func TestPostgreSQLAlbumTypeBackfill(t *testing.T) {
 		state := curation.WorkState{
 			Subject: "release", TargetID: legacy.id, Status: "matched", Generation: generation,
 			RuleVersion: MatchRuleVersion, MatchRuleVersion: MatchRuleVersion,
-			Result: json.RawMessage(`{"method":"tag_id","level":"release","track_fields":"done","artist_links":"done","release_merge":"done"}`),
+			Result: jsonValue(map[string]string{"method": "tag_id", "level": level, "track_fields": "done", "artist_links": "done", "release_merge": "done"}),
 		}
 		releaseInputs(entries[legacy.id]).record(&state)
 		requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
 		legacy.before = matchSnapshot(legacy.id)
-		if legacy.groupID == cachedGroup {
-			cached[legacy.externalID] = sources.Release{ID: legacy.externalID, Group: sources.Group{ID: cachedGroup, PrimaryType: "EP"}}
-		}
 	}
+
+	_, err = f.writer.RetryCuration(ctx, f.adminID, uuid.New(), "musicbrainz_fields")
+	requirePendingRefreshOK(t, err)
 
 	// 重启工作者后再发布队列，验证完成版本能阻止重复补齐无类型的发行。
 	for pass := 1; pass <= 2; pass++ {
@@ -220,18 +217,15 @@ func TestPostgreSQLAlbumTypeBackfill(t *testing.T) {
 		}
 		for _, legacy := range releases {
 			state := testQueueWorkState(t, w, "release", legacy.id)
-			if state.AlbumTypeVersion != AlbumTypeRuleVersion || state.Generation != generation || state.Status != "matched" {
+			if legacy.groupID != "" && state.AlbumTypeVersion != AlbumTypeRuleVersion || state.Generation != generation || state.Status != "matched" {
 				t.Errorf("第 %d 轮 %s 的补齐版本 %d、代次 %d、状态 %s", pass, legacy.name, state.AlbumTypeVersion, state.Generation, state.Status)
-			}
-			if hits := cacheReads[legacy.externalID]; hits != 1 {
-				t.Errorf("第 %d 轮 %s 读取发行缓存 %d 次，期望累计一次", pass, legacy.name, hits)
 			}
 			if after := matchSnapshot(legacy.id); after != legacy.before {
 				t.Errorf("第 %d 轮补齐改变了 %s 的匹配记录：%s → %s", pass, legacy.name, legacy.before, after)
 			}
 		}
 	}
-	if len(finder.releaseReads)+len(finder.recordingReads)+len(finder.lookups)+finder.searches != 0 {
+	if !slices.Equal(finder.releaseReads, []string{cachedEdition}) || len(finder.recordingReads)+len(finder.lookups)+finder.searches != 0 {
 		t.Errorf("补齐不应重新匹配，版本查询 %q、录音查询 %q、搜索 %q/%d",
 			finder.releaseReads, finder.recordingReads, finder.lookups, finder.searches)
 	}

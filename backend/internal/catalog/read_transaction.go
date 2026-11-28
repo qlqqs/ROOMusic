@@ -58,3 +58,11 @@ func readWithLocalJITOff[T any](ctx context.Context, database ReadTransactionBeg
 func ReadWithLocalJITOff[T any](ctx context.Context, database ReadTransactionBeginner, read func(*sql.Tx) (T, error)) (T, error) {
 	return readWithLocalJITOff(ctx, database, read)
 }
+
+// ReadSnapshot 让跨多个查询的详情及字段来源共用一个目录快照。
+func ReadSnapshot[T any](ctx context.Context, s *Store, read func(Queryer) (T, error)) (T, error) {
+	if db, ok := s.database.(ReadTransactionBeginner); ok {
+		return readWithLocalJITOff(ctx, db, func(tx *sql.Tx) (T, error) { return read(tx) })
+	}
+	return read(s.database)
+}

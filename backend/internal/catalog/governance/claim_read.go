@@ -83,7 +83,7 @@ const claimEntryProjection = `releases.id::text, releases.title, releases.artist
 	COALESCE((SELECT string_agg(claim_correction.field, ',' ORDER BY claim_correction.field) FROM release_corrections claim_correction WHERE claim_correction.release_id = releases.id), ''),
 	(SELECT COUNT(*) FROM releases claim_sibling WHERE claim_sibling.group_id = releases.group_id AND claim_sibling.id <> releases.id),
 	EXISTS (SELECT 1 FROM release_groups claim_default WHERE claim_default.default_release_id = releases.id),
-	COALESCE((SELECT string_agg(claim_review.issue, ',' ORDER BY claim_review.issue) FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id), '')`
+	COALESCE((SELECT string_agg(claim_review.issue, ',' ORDER BY claim_review.issue) FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id AND claim_review.issue NOT LIKE '%:%'), '')`
 
 const claimEntrySource = ` FROM ` + releasesql.ReleaseSource + ` LEFT JOIN library_roots claim_root ON claim_root.id = releases.source_root_id`
 
@@ -263,13 +263,13 @@ func (s *Store) LoadClaim(ctx context.Context, releaseID string) (ClaimDetail, e
 	if err != nil {
 		return ClaimDetail{}, err
 	}
-	scanned, err := loadFieldValues(ctx, s.database, "releases", releaseID)
+	scanned, err := loadManualReleaseValues(ctx, s.database, "releases", releaseID)
 	if err != nil {
 		return ClaimDetail{}, err
 	}
-	for index, field := range catalog.CorrectableFields {
+	for _, field := range catalog.EditableReleaseFields {
 		if intent, ok := intents[field.Name]; ok {
-			detail.Corrections = append(detail.Corrections, ClaimCorrection{Field: field.Name, Correction: intent, ScanValue: scanned[index]})
+			detail.Corrections = append(detail.Corrections, ClaimCorrection{Field: field.Name, Correction: intent, ScanValue: scanned[field.Name]})
 		}
 	}
 	siblings, err := s.database.QueryContext(ctx, `SELECT releases.id::text, releases.title, `+releasesql.ReleaseVisiblePredicate+` FROM `+releasesql.ReleaseSource+`

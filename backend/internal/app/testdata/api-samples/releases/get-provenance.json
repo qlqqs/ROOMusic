@@ -1,0 +1,178 @@
+{
+  "body": {
+    "album_artist": null,
+    "album_artist_refs": [],
+    "album_title": "合成专辑",
+    "album_types": [],
+    "artist": "合成艺人",
+    "artist_refs": [],
+    "artwork": null,
+    "attention_count": 0,
+    "barcode": "9876543210123",
+    "candidate_kind": "ordinary_directory",
+    "catalog_number": null,
+    "country": null,
+    "credits": [],
+    "edition": "黑胶版",
+    "field_layers": {
+      "album_title": {
+        "layer": "program"
+      },
+      "barcode": {
+        "layer": "scan"
+      },
+      "edition": {
+        "layer": "model"
+      },
+      "label": {
+        "layer": "external",
+        "source": "musicbrainz"
+      },
+      "title": {
+        "layer": "scan"
+      },
+      "year": {
+        "layer": "manual"
+      }
+    },
+    "first_release_date": null,
+    "genres": [],
+    "group_title": null,
+    "id": "00000000-0000-4000-8000-000000000001",
+    "label": "合成唱片",
+    "media": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "position": 1,
+        "title": "Medium",
+        "tracks": [
+          {
+            "artist": "合成艺人",
+            "artist_refs": [],
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": null,
+            "credits": [],
+            "cue": null,
+            "duration_seconds": null,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
+            "id": "00000000-0000-4000-8000-000000000003",
+            "position": 1,
+            "sample_rate": null,
+            "source": "合成专辑 (黑胶版).flac",
+            "source_kind": "physical",
+            "title": "合成专辑 (黑胶版) track 1",
+            "work": null,
+            "works": []
+          }
+        ]
+      }
+    ],
+    "media_type": null,
+    "medium_count": 1,
+    "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_title",
+        "layer": "program",
+        "overridden": [],
+        "value": "合成专辑"
+      },
+      {
+        "field": "barcode",
+        "layer": "scan",
+        "overridden": [
+          {
+            "layer": "external",
+            "reason": "stale",
+            "source": "musicbrainz",
+            "valid": false,
+            "value": "1234567890123"
+          }
+        ],
+        "value": "9876543210123"
+      },
+      {
+        "field": "edition",
+        "layer": "model",
+        "overridden": [
+          {
+            "layer": "external",
+            "source": "musicbrainz",
+            "valid": true,
+            "value": "外部版本"
+          }
+        ],
+        "value": "黑胶版"
+      },
+      {
+        "field": "label",
+        "layer": "external",
+        "overridden": [],
+        "source": "musicbrainz",
+        "value": "合成唱片"
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "合成专辑 (黑胶版)"
+      },
+      {
+        "field": "year",
+        "layer": "manual",
+        "overridden": [],
+        "value": 1998
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "合成艺人"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "合成专辑 (黑胶版) track 1"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      }
+    ],
+    "release_date": null,
+    "revision": 2,
+    "source_type": null,
+    "title": "合成专辑 (黑胶版)",
+    "track_count": 1,
+    "year": 1998
+  },
+  "status": 200
+}

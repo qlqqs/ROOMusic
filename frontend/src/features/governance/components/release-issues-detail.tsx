@@ -5,7 +5,8 @@ import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { DataTable, IconLink, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
 import { albumArtistOf, Cover, evidenceFieldLabel, reasonCodeLabel } from "../../catalog";
-import type { FieldIssueDTO, GroupingIssueDTO, IssueReviewDTO, MissingTrackDTO, MissingTracksIssueDTO, ReleaseIssuesDTO } from "../api/decoders";
+import type { FieldIssueDTO, GroupingIssueDTO, IssueReviewDTO, MissingTrackDTO, MissingTracksIssueDTO, ReleaseIssuesDTO, ReviewableIssue } from "../api/decoders";
+import { fieldIssueKindLabels } from "../labels";
 import { ValueDistribution } from "./value-distribution";
 import styles from "./release-issues-detail.module.css";
 
@@ -19,9 +20,9 @@ type ReleaseIssuesDetailProps = {
   headerActions?: ReactNode;
 };
 
-/** 可以核对的一类问题：字段（来源类型、介质类型）或者整节（归组冲突、缺失曲目）。 */
+/** 可以核对的一条问题：一个字段条目（核对键见 reviewIssueLabel）或者整节（归组冲突、缺失曲目）。 */
 export type ReviewSubject =
-  | { issue: "source_type" | "media_type"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null; value: string | null }
+  | { issue: ReviewableIssue; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null; value: string | null }
   | { issue: "grouping" | "missing_tracks"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
 
 const none = (
@@ -51,17 +52,32 @@ function ReviewState({ status, review, staleText }: { status: "open" | "reviewed
   );
 }
 
+/** 字段名；曲目字段写“第 1 张第 3 首《曲名》· 标题”，让人知道是哪一首。 */
+function fieldNameOf(field: FieldIssueDTO): string {
+  const name = evidenceFieldLabel(field.field);
+  if (field.track_id === undefined || field.track_id === null) return name;
+  const place = [field.disc === null || field.disc === undefined ? null : `第 ${field.disc} 张`, field.position === null || field.position === undefined ? null : `第 ${field.position} 首`]
+    .filter((part) => part !== null)
+    .join("");
+  const title = field.track_title === null || field.track_title === undefined ? "" : `《${field.track_title}》`;
+  const where = `${place}${title}`;
+  return where === "" ? `曲目的${name}` : `${where} · ${name}`;
+}
+
 function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fields: readonly FieldIssueDTO[] } & Omit<ReleaseIssuesDetailProps, "issues" | "headerActions">) {
   return (
     <section className={styles.section} aria-labelledby="issues-fields">
       <h3 id="issues-fields" tabIndex={-1} className={styles.sectionTitle}>
         <Tag size={16} aria-hidden="true" />
-        拿不准的字段 <span className={styles.sectionCount}>{formatCount(fields.length)}</span>
+        需要核对的字段 <span className={styles.sectionCount}>{formatCount(fields.length)}</span>
       </h3>
       <ul className={styles.ledger}>
         {fields.map((field) => (
-          <li key={field.field} className={styles.ledgerRow}>
-            <span className={styles.fieldName}>{evidenceFieldLabel(field.field)}</span>
+          <li key={field.issue ?? `${field.track_id ?? ""}:${field.field}`} className={styles.ledgerRow}>
+            <span className={styles.fieldName}>
+              {fieldNameOf(field)}
+              {field.kind === undefined ? null : <StatusTag tone="outline">{fieldIssueKindLabels[field.kind] ?? field.kind}</StatusTag>}
+            </span>
             <div className={styles.fieldValue}>
               <span className={styles.value}>{field.value ?? none}</span>
               {field.reason_code === null ? null : (
@@ -78,7 +94,7 @@ function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fiel
               {field.reviewable && field.basis !== null ? (
                 <>
                   <ReviewState status={field.status} review={field.review} staleText="核对之后各曲目的值变了" />
-                  {renderReviewAction?.({ issue: field.field as "source_type" | "media_type", basis: field.basis, status: field.status, review: field.review, value: field.value })}
+                  {renderReviewAction?.({ issue: field.issue ?? (field.field as ReviewableIssue), basis: field.basis, status: field.status, review: field.review, value: field.value })}
                 </>
               ) : (
                 renderFieldAction?.(field)

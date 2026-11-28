@@ -57,3 +57,18 @@
   align-items: center;
   gap: var(--space-1) var(--space-2);
 }
+
+/* dt/dd 成对包在 div 里（dl 允许），对网格来说透明。 */
+.fact {
+  display: contents;
+}
+
+.reason {
+  color: var(--text-secondary);
+}
+
+.tag {
+  margin-inline: var(--space-1);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--text-secondary);
+}

@@ -1,5 +1,6 @@
-import type { ClaimSummaryDTO, CorrectionIntentDTO, DefaultVersionDTO, FieldValue, OperationChangesDTO, OperationItemDTO, OperationOriginDTO } from "./api/decoders";
-import { correctionFieldLabels, displayValue, reviewableIssueLabels, trackFieldLabels } from "./labels";
+import type { FieldJSON } from "../catalog/api/decoders";
+import type { ClaimSummaryDTO, DefaultVersionDTO, OperationChangesDTO, OperationItemDTO, OperationOriginDTO } from "./api/decoders";
+import { correctionFieldLabels, displayValue, releaseFieldLabel, reviewableIssueLabels, reviewIssueLabel, trackFieldLabel } from "./labels";
 
 /**
  * 操作的来源标签：审查批准后自动执行的写“管家（审查通过）”（C7），管家确认方案后执行的写“管家（确认）”，管家直接执行的写“管家（直接执行）”，
@@ -30,6 +31,14 @@ const sourceNames: Record<string, string> = {
   // 模型依据库内写法写入的修改（整理链 E），不是外部源，但按同样的方式筛选与撤销。
   library_evidence: "库内佐证",
 };
+
+/**
+ * 页面上显示的是不是自动值（外部资料或模型）：没有人工修正、有自动值，且当前显示的值与扫描值不同。
+ * 层序是 人工 > 模型 > 扫描 > 外部，外部值只在本地没有值时显示，所以有自动值不等于显示的是它。
+ */
+export function autoValueShown(field: { correction: unknown; auto: unknown; scan_value: unknown; effective_value: unknown }): boolean {
+  return field.correction === null && field.auto !== null && JSON.stringify(field.effective_value) !== JSON.stringify(field.scan_value);
+}
 
 /** 外部源的显示名。 */
 export function sourceName(source: string): string {
@@ -146,8 +155,16 @@ function artistScopeText(scope: { name_count: number; release_count: number; tra
 }
 
 /** 自动层的一个值：没有自动值写“无”，明确留空写“留空”，其余写值本身。 */
-function autoText(auto: CorrectionIntentDTO | null, field: string): string {
+type HistoryIntent = { mode: "set" | "null"; value?: FieldJSON | undefined };
+
+function autoText(auto: HistoryIntent | null, field: string): string {
   if (auto === null) return "无";
+  return auto.mode === "null" || auto.value === undefined ? "留空" : displayValue(auto.value, field);
+}
+
+/** 曲目的自动值：没有写“（无）”（与曲目记录原来的写法一致）。 */
+function trackAutoText(auto: HistoryIntent | null, field: string): string {
+  if (auto === null) return "（无）";
   return auto.mode === "null" || auto.value === undefined ? "留空" : displayValue(auto.value, field);
 }
 
@@ -161,9 +178,8 @@ function externalReleaseText(external: { title: string; artist: string; date: st
   return `${title}${external.artist === "" ? "" : `— ${external.artist}`}${detail === "" ? "" : `（${detail}）`}`;
 }
 
-function sameValue(a: FieldValue | null, b: FieldValue | null): boolean {
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, index) => item === b[index]);
-  return a === b;
+function sameValue(a: FieldJSON | null, b: FieldJSON | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[] {
@@ -227,7 +243,7 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   if (changes.kind === "release_issue_review") {
     const [from, to] = reverse ? [changes.to, changes.from] : [changes.from, changes.to];
     const trackCount = (to.reviewed ? to : from).track_count;
-    const label = trackCount === null ? reviewableIssueLabels[changes.issue] : `${reviewableIssueLabels[changes.issue]}（${trackCount} 首）`;
+    const label = trackCount === null ? reviewIssueLabel(changes.issue) : `${reviewIssueLabel(changes.issue)}（${trackCount} 首）`;
     return [`${label}：${to.reviewed ? "标记为已核对" : "取消核对"}`];
   }
   // 外部封面与外部歌词只在本地没有时补上，撤销就是去掉；本地的封面与歌词不受影响。
@@ -265,15 +281,15 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
       const note = to.correction === null ? "（恢复为扫描值或自动补全的值）" : "";
-      return `《${changes.track.title}》${trackFieldLabels[field.field]}：${displayValue(from.effective)} → ${displayValue(to.effective)}${note}`;
+      return `《${changes.track.title}》${trackFieldLabel(field.field)}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
     });
   }
   if (changes.kind === "track_auto_correction") {
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
-      const label = `《${changes.track.title}》${trackFieldLabels[field.field]}`;
-      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${from.auto?.value ?? "（无）"} → ${to.auto?.value ?? "（无）"}（人工修正优先，显示不变）`;
-      return `${label}：${displayValue(from.effective)} → ${displayValue(to.effective)}${to.auto === null ? "（取消自动补全）" : ""}`;
+      const label = `《${changes.track.title}》${trackFieldLabel(field.field)}`;
+      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${trackAutoText(from.auto, field.field)} → ${trackAutoText(to.auto, field.field)}（页面显示的仍是人工修改或文件里的值）`;
+      return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${to.auto === null ? "（取消自动补全）" : ""}`;
     });
   }
   // 自动值作废：依据的扫描值变了，显示回到新的扫描值；撤销是恢复自动值。
@@ -281,18 +297,18 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     const prefix = changes.kind === "track_auto_invalidation" ? `《${changes.track.title}》` : "";
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
-      const label = `${prefix}${changes.kind === "track_auto_invalidation" ? trackFieldLabels[field.field as keyof typeof trackFieldLabels] : correctionFieldLabels[field.field as keyof typeof correctionFieldLabels]}`;
+      const label = `${prefix}${changes.kind === "track_auto_invalidation" ? trackFieldLabel(field.field) : releaseFieldLabel(field.field)}`;
       const note = reverse ? "（恢复自动值）" : "（标签变了，自动值作废）";
-      if (sameValue(from.effective, to.effective)) return `${label}：自动值作废，显示不变（人工修正优先）`;
+      if (sameValue(from.effective, to.effective)) return `${label}：自动值作废，显示不变（页面显示的是人工修改或文件里的值）`;
       return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
     });
   }
   if (changes.kind === "release_auto_correction") {
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
-      const label = correctionFieldLabels[field.field];
-      // 有人工修正时自动值不生效，显示的值没有变：这时写自动值本身的变化，并说明人工修正仍然优先。
-      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${autoText(from.auto, field.field)} → ${autoText(to.auto, field.field)}（人工修正优先，显示不变）`;
+      const label = releaseFieldLabel(field.field);
+      // 人工修改与文件里的值排在外部值前面：它们在时自动值不显示，显示的值没有变，这时写自动值本身的变化并说明原因。
+      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${autoText(from.auto, field.field)} → ${autoText(to.auto, field.field)}（页面显示的仍是人工修改或文件里的值）`;
       const note = to.auto === null ? "（取消自动补全）" : to.auto.mode === "null" ? "（留空）" : "";
       return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
     });
@@ -300,7 +316,7 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   return changes.fields.map((field) => {
     const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
     const note = to.correction === null ? "（恢复为扫描值）" : to.correction.mode === "null" ? "（留空）" : "";
-    return `${correctionFieldLabels[field.field]}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
+    return `${releaseFieldLabel(field.field)}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
   });
 }
 

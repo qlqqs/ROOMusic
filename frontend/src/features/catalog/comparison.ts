@@ -2,11 +2,11 @@ import { dsdRateName } from "../../shared/lib/dsd";
 import { formatDuration } from "../../shared/lib/duration";
 import { formatCount } from "../../shared/lib/number";
 import type { AudioFormatDTO, ComparedReleaseDTO } from "./api/decoders";
-import { albumArtistOf, formatGenres, isFieldAutoFilled, isFieldCorrected, mediaText } from "./format";
+import { albumArtistOf, fieldLayerOf, formatGenres, mediaText, type FieldLayer } from "./format";
 import { codecLabel } from "./labels";
 
 // 版本对比表的数据模型：把接口给的各版本字段整理成“字段 × 版本”的行。只做显示规则（哪些行出现、哪些格与基准不同、
-// 哪些值有人工修正），不做任何质量判断：音频格式只列出编码与参数，不排名，也不称“最高音质”。
+// 哪些值带来源标记），不做任何质量判断：音频格式只列出编码与参数，不排名，也不称“最高音质”。
 
 /** 采样率按千赫兹显示，去掉多余的小数：44100 写 44.1 kHz，48000 写 48 kHz，22050 写 22.05 kHz。 */
 export function formatSampleRate(hertz: number): string {
@@ -38,10 +38,8 @@ export type ComparisonCell = {
   lines: readonly string[];
   /** 与第一列（基准）的值不同；第一列自己永远是 false。 */
   differs: boolean;
-  /** 这个字段有人工修正：显示的是管理员改过的值。 */
-  corrected: boolean;
-  /** 显示的值来自自动整理（M7 E1）；有人工修正时为 false。 */
-  autoFilled: boolean;
+  /** 显示的值来自哪一层（人工、外部、模型、程序加来源标记；扫描值或这一行不对应字段时为 undefined）。 */
+  layer: FieldLayer | undefined;
 };
 
 export type ComparisonRow = {
@@ -54,7 +52,7 @@ export type ComparisonRow = {
 type RowSpec = {
   key: string;
   label: string;
-  /** 对应的可修正字段名（与发行详情的 corrected_fields 相同），用来标出“人工修正”。 */
+  /** 对应的统一字段名（与 field_layers 的键相同），用来标出来源。 */
   field?: string;
   /** 只在各版本不同时才出现：相同时它已经是页面的标题与说明，不需要再列一行。 */
   onlyWhenDifferent?: boolean;
@@ -77,8 +75,8 @@ const ROWS: readonly RowSpec[] = [
   { key: "catalog_number", label: "编号", field: "catalog_number", lines: (release) => text(release.catalog_number) },
   { key: "barcode", label: "条码", field: "barcode", lines: (release) => text(release.barcode) },
   { key: "genre", label: "流派", field: "genre", lines: (release) => text(formatGenres(release.genres)) },
-  { key: "source_type", label: "来源类型", lines: (release) => mediaLines(release.source_type) },
-  { key: "media_type", label: "介质类型", lines: (release) => mediaLines(release.media_type) },
+  { key: "source_type", label: "来源类型", field: "source_type", lines: (release) => mediaLines(release.source_type) },
+  { key: "media_type", label: "介质类型", field: "media_type", lines: (release) => mediaLines(release.media_type) },
   {
     key: "content",
     label: "介质与曲目",
@@ -113,8 +111,7 @@ export function comparisonRows(releases: readonly ComparedReleaseDTO[]): Compari
           (release, index): ComparisonCell => ({
             lines: lines[index] ?? [],
             differs: index > 0 && keys[index] !== baseline,
-            corrected: spec.field !== undefined && isFieldCorrected(release.corrected_fields, spec.field),
-            autoFilled: spec.field !== undefined && isFieldAutoFilled(release.auto_fields, release.corrected_fields, spec.field),
+            layer: spec.field === undefined ? undefined : fieldLayerOf(release.field_layers, spec.field),
           }),
         ),
       },

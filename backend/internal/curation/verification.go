@@ -348,7 +348,7 @@ func nameMajority(ctx context.Context, q operations.Queryer, v VerificationCandi
  JOIN artist_credits ac ON ac.id=c.credit_id WHERE c.role=$5 AND ac.layer<>'auto')
  SELECT m.basis,r.id,CASE $3 WHEN 'title' THEN r.title ELSE r.` + artistField + ` END
  FROM members m JOIN ` + relation + ` r ON r.id=m.id WHERE r.id<>$2
- AND NOT EXISTS(SELECT FROM ` + object + `_auto_values a WHERE a.` + column + `=r.id AND a.field=$3)
+ AND NOT EXISTS(SELECT FROM catalog_` + object + `_display_fields a WHERE a.` + column + `=r.id AND a.field=$3)
  ORDER BY m.basis,r.id`
 	rows, err := q.QueryContext(ctx, query, v.ExternalID, id, v.Field, object, role)
 	if err != nil {
@@ -406,7 +406,7 @@ func libraryArtistEvidence(ctx context.Context, q operations.Queryer, v Verifica
 	rows, err := q.QueryContext(ctx, `SELECT DISTINCT c.artist_id,r.id,r.title,
  (SELECT count(*) FROM tracks t JOIN media m ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present')
  FROM artist_effective_credits c JOIN artist_credits ac ON ac.id=c.credit_id JOIN release_effective r ON r.id=c.release_id
- WHERE c.artist_id IN ($1,$2) AND ac.layer<>'auto' AND NOT EXISTS(SELECT FROM release_auto_values a WHERE a.release_id=r.id AND a.field='title')
+ WHERE c.artist_id IN ($1,$2) AND ac.layer<>'auto' AND NOT EXISTS(SELECT FROM catalog_field_layers a WHERE a.track_id IS NULL AND a.shown AND a.layer IN ('model','external') AND a.release_id=r.id AND a.field='title')
  ORDER BY c.artist_id,r.id`, v.ArtistA, v.ArtistB)
 	if err != nil {
 		return nil, err

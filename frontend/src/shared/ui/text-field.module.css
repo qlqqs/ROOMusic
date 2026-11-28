@@ -75,3 +75,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* 多行输入：高度随行数，可以竖向拉高；行距比单行宽松一点。 */
+.multiline {
+  resize: vertical;
+  line-height: 1.5;
+  font-family: inherit;
+}

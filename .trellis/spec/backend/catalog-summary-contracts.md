@@ -2,6 +2,10 @@
 
 从 Catalog REST 合同的第2节原样拆出，维护历史、收藏与歌单的公共读取端口；HTTP、权限与其余读取仍见[Catalog REST 合同](./catalog-rest-contracts.md)。
 
+## 字段显示与标记
+
+迁移 0123 建立 `catalog_field_layers`。发行行的 `track_id` 为空，每条曲目行同时记录所属发行。每个对象、字段、层和来源的组合唯一，每个对象和字段最多一条 `shown` 行。发行和曲目的有效视图将显示行转换成原有的 SQL 列类型。摘要的 `album_title` 读取对应显示行，`group_title` 读取有效的模型归组行。发行和曲目的 `corrected_fields` 取当前显示的人工字段，`auto_fields` 取当前显示的模型、外部、程序字段。
+
 ## 公共签名与边界
 
 - 播放历史（阶段 P / M5）只经 catalog 的三个公开读取函数使用目录：`Store.LoadTrackDuration`（present 曲目的时长，未知为 0）与
@@ -12,9 +16,7 @@
   `TrackAudioFacts` 为 `SourceKind string; Codec *string; BitDepth,SampleRate,Channels,Bitrate *int`，wire 名称见[播放历史合同](./listening-contracts.md)。
   时长未知/非正/非有限为 null，codec 空白为 null，音频整数未知/非正为 null；source_kind 非空，不返回路径、root ID、指纹或文件时间。
   曲目与按不同发行物化的摘要 CTE 同一语句快照，每发行只算一次摘要，复用有效值来源和封面安全投影；不查文件系统。
-  M5 批量优化把请求所涉发行的 present 介质数、present 曲目数与未核对缺失来源数合并为一次分组聚合，不再每个发行重复三次计数。
-  `releasesql.BatchSummaryCountsCTE` 只消费本批去重的 `summary_release_ids`；`BatchSummaryProjection` 与单发行投影共用有效值/封面列，
-  缺失来源去重及核对依据表达式、字段/归组 attention 规则沿用原实现。两种投影仍由同一 `ReleaseSummaryColumns` 解释，不改外形、可见性、上限或完整摘要计数。
+  `BatchSummaryCountsCTE` 仅聚合本批去重发行的 present 介质数与曲目数。批量及单发行摘要的 `attention_count` 读取同一发行在 `catalog_attention_reviews` 中尚未核对的条目数。整理中的发行计零，组计数为可见成员之和。具体规则见[元数据问题与核对合同](./issue-review-contracts.md)。
   **缺失摘要例外**：历史保留 missing 曲目的当前发行/组和上次扫描事实，即使该发行全部 missing、present 计数为 0；只在此批量函数不加发行可见性谓词，
   不扩大列表/详情可见性（详情仍可能 404）。缺少历史引用对象或安全投影失败时 listening 整体 503，不静默丢项。
 - 收藏与歌单（M5）的新增公开批量读取位于 `personal_reads.go`、`track_collection_stats.go`，消费者不联表 catalog 私表：
@@ -42,7 +44,7 @@
 
 `edition` 和 `album_types` 先取 `release_effective` 的显示值。当前发行属于已完成且有效的模型修正范围时，只按这两个字段判断；模型完成检查但无需写入的范围也在内。其余发行缺少显示字段时，依次从上述类型后缀补 Single 或 EP，再从末尾括注补版本说明。程序接受英文版本词 Edition、Version、Ver.、Remaster、Remastered、Deluxe、Anniversary、Expanded、Instrumental、Acoustic、Live、Remix、Remixes、Clean、Explicit、Bonus Track、Bonus Tracks、Unplugged，以及中日文词尾「版」「バージョン」。英文按词边界匹配，可与中日文相邻。没有适用值时 `edition` 返回 null，`album_types` 返回空数组。
 
-程序兜底低于扫描值和有效模型值，仅在读取摘要时计算。发行列表、入口代表及版本列表、详情、搜索结果、艺人和个人读取、曲目所属发行、管家工具共用该摘要。搜索继续使用完整版本名，剥去末尾片段所得的显示名也能按子串命中。
+程序兜底随发行取值表一起重算。摘要直接读取显示行。发行列表、入口代表及版本列表、详情、搜索结果、艺人和个人读取、曲目所属发行、管家工具共用该摘要。搜索继续使用完整版本名，剥去末尾片段所得的显示名也能按子串命中。
 
 ## M5 艺人引用
 
@@ -71,3 +73,17 @@
 
 艺人数据未就绪（`ErrArtistCatalogPreparing`）时 `artists`、`composers` 为 null，不报错。样本 `internal/app/testdata/api-samples/catalog/stats.json` 与 `stats-artists-preparing.json`；
 测试 `go test ./internal/app/ -run 'TestPostgreSQL(CatalogStats|APIResponseSamples)' -count=1`（四个数与对应列表总数相等、艺人未就绪为 null）。
+
+## 字段分层推导
+
+`catalog/fieldresolve.Resolve(object, inputs)` 处理一次发行或一首曲目。字段表由 `NewRegistry` 建立，列出统一键、对象、合同 JSON 种类、比较方法、可显示和可人工修改标记、层序与原有字段名。公共视图 `catalog_layer_values` 的十列依次对应 `Candidate` 的 `ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext`。加载器按对象分组，把扫描依据按统一字段名交给 `Object.ScanBasis`。模型的 `valid_context` 含 `scope_valid`、`withdrawn` 和递增修正记录号 `sequence`，`evidence` 用修正记录的出处数组，非空 `tag` 标识标签引文。
+
+默认层序为人工、模型、扫描、外部、程序。发行标题和专辑艺人、曲目标题和艺人的扫描名若为占位文字，或其当前原文来自低可信来源，外部层排在该扫描行之前。扫描行仍然有效；出处的 `fallback_reason` 分别记作 `placeholder`、`low_trust_source`。明确写入的人工 JSON null 占据人工层。模型和外部需要与当前扫描依据相符，模型还须属于有效范围且未撤回。同字段同层先取有效值，模型再按标签引文、最新记录择优。结果保留有效和失效候选的层、来源、操作、值、出处及层序（从 1 开始）。外部每个来源各保留一行，同层按来源名升序择首个有效值。没有候选的层无需物化空行。
+
+`Rows.Display(field)` 读标了 `Shown` 的行，`Rows.LocalFirst(field)` 按该字段的层序读人工、模型、扫描中的首个有效值。模型线索 `group` 与 `alias` 供识别读取。角色署名的显示行保存扫描文字，`Rows.RoleCreditParts()` 读人工、模型、程序中的第一份有效拆分。程序默认按通用姓名规则拆分，`Object.ProtectedRoleName` 可提供本批已知的完整姓名。歌词和封面按人工、扫描、外部取值。介质取人工、模型、扫描。模型归组入口标题由有效归组操作提供，`group` 线索只参与识别。
+
+类型、版本说明、专辑显示名均调用 `metadata.AlbumDisplay`。类型与版本说明先取已有显示值；发行没有已完成的有效修正范围时，程序可以补当前缺项。显示名优先取人工改名，再取模型归组入口标题，最后按实际显示的类型与版本说明剥后缀。人工清空类型或版本说明也会影响剥取结果。
+
+比较显示值与外部值调用 `Registry.Field(objectType, field)` 返回声明上的 `Equal`。日期按双方共有精度比较；流派和 ISRC 按集合比较；碟片格式按碟序比较。人名和标题按统一宽度的名字键比较，编号保留前导零。比较不改写原始行。扩展时在自己的注册表中用 `RegisterLayer` 登记有效条件或同层择优，用 `RegisterField` 添加或替换声明；推导字段排在依赖字段之后。
+
+`internal/fieldlayers.RefreshReleases` 在调用者的写事务中取得目录写锁，按发行读取公共视图、调用推导并替换发行和所属曲目的全部行。扫描原值作为当前依据，保留数组、数字和 JSON null。归组操作先登记操作记录，再重算新旧入口的成员。需要同步下游的写入路径由 `internal/projections.Refresh` 依次刷新取值表、受影响的艺人和搜索对象。取值表版本参与搜索及艺人投影版本，搜索和艺人各自的发行回填阶段在写下游投影前重算字段。

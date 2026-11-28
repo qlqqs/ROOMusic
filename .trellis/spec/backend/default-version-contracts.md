@@ -76,9 +76,9 @@ M4 的第一项（2026-10）让管理员为多版本专辑指定**默认版本**
 
 - **响应**：`{group_id, default_release_id, release_count, releases: [...]}`。成员是可见版本，顺序与上限和组详情一致（代表版本规则，最多 100 个），
   `release_count` 是完整数量，`default_release_id` 的判定与组详情相同。每个成员：`id, title, artist, album_artist, year, edition, label, catalog_number,
-  barcode, genres, source_type, media_type, medium_count, track_count, duration_seconds, formats, corrected_fields`。
+  barcode, genres, source_type, media_type, medium_count, track_count, duration_seconds, formats, field_layers`。
   - `genres` 是完整有序列表（无值为 `[]`），顺序或内容不同均算不同，见[多流派合同](./genre-contracts.md)。
-  - 文本字段是有效值（经 `release_effective`），空白规范为 `null`；`corrected_fields` 与发行详情相同（固定顺序，没有时是空数组）。
+  - 文本字段是有效值（经 `release_effective`），空白规范为 `null`；`field_layers` 与发行详情共用显示层投影。
   - `medium_count`、`track_count`、`duration_seconds` 只计 `present` 曲目。`duration_seconds` 是总时长：**只要有一首曲目的时长未知**（零、负数与非有限值都算未知）
     **就是 `null`**，不拿已知的部分冒充总数，与专辑详情头部的规则一致（部分之和会让两个版本的差异看起来是真的）。
   - `formats` 是 `present` 曲目按 `(codec, bit_depth, sample_rate)` 分组的 `[{codec, bit_depth, sample_rate, track_count}]`（未知参数为 `null`），
@@ -113,7 +113,7 @@ M4 的第一项（2026-10）让管理员为多版本专辑指定**默认版本**
 - `internal/catalog`：`governance/group_default_integration_test.go`——设定后代表版本、列表排序、组详情的成员顺序与标题快照都跟着变，没有设定时逐项不变；
   失效（不可见、被移出）与回来重新生效；钉住自动选出的版本、清除失效中的默认版本；`not_in_group`、`no_changes`、过期版本与 404 都没有副作用；
   撤销恢复每种前态（含失效中的前态）、之后又有调整时 `revert_conflict`、同键重放；`Describe` 的专辑、改动与可撤销；
-  设定与归组同时进行不死锁、对同一个版本的设定与移出串行。`comparison_integration_test.go`——有效值与 `corrected_fields`、只计 present 曲目、
+  设定与归组同时进行不死锁、对同一个版本的设定与移出串行。`comparison_integration_test.go`——有效值与 `field_layers`、只计 present 曲目、
   未知时长、格式分组与排序与 32 组上限、成员顺序与默认版本、100 个上限与固定查询数、404。`governance/group_default_test.go`：指纹。
 - `internal/operations`：`group_target_integration_test.go`——迁移后的约束拒绝未知的类型与目标类型、并集筛选（分页与总数）、撤销响应的目标。
 - `internal/app`：`group_default_api_integration_test.go`——401、跨源与非管理员 403、各种 400 都没有副作用；设定、清除、撤销与读取；同键重放与同键异义；

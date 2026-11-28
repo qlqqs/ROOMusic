@@ -118,7 +118,7 @@ func TestPostgreSQLCurationStreamingSingleEnrichment(t *testing.T) {
 				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1
 					AND status='conflict' AND candidates->0->>'external_id'=$2`, release, recording)
 				b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links`)
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM track_auto_values`)
+				b3RequireCount(t, app, 0, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)`)
 				b3RequireCount(t, app, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title=$2 AND artist='未知艺术家'`, track, localTitle)
 				return
 			}
@@ -127,7 +127,7 @@ func TestPostgreSQLCurationStreamingSingleEnrichment(t *testing.T) {
 					AND object_id=$1 AND source='musicbrainz' AND method='isrc' AND external_id=$2`, otherTrack, otherRecording)
 				b3RequireReleaseResult(t, app, otherRelease, "matched", method, wantFingerprint, "")
 			} else {
-				b3RequireCount(t, app, 1, `SELECT count(*) FROM track_auto_values WHERE track_id=$1 AND field='artist' AND text_value=$2`, track, artist)
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1 AND field='artist' AND text_value=$2`, track, artist)
 			}
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='track'
 				AND object_id=$1 AND source='musicbrainz' AND method=$2 AND external_id=$3`, track, method, recording)

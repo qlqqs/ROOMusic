@@ -85,8 +85,8 @@ func TestPostgreSQLFolderYearConflictAndMatchedYear(t *testing.T) {
 	}
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`,
 		conflictID, conflict.External.Releases[0].ID)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='year' AND year_value=2019`, conflictID)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='year'`, consistentID)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year' AND year_value=2019`, conflictID)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year'`, consistentID)
 	requireYear(conflictID, 2019)
 	requireYear(consistentID, 2020)
 	checkYearIssue(conflictID, false)

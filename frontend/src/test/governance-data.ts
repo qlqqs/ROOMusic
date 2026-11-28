@@ -140,7 +140,7 @@ export function governanceDataOf(catalog: CatalogData): GovernanceData {
 }
 
 const uuidOf = (prefix: string, index: number) => `00000000-0000-4000-8000-${prefix}${String(index).padStart(11, "0")}`;
-const emptyCorrections = (): Record<CorrectableField, Intent> => ({ title: null, album_artist: null, year: null, genre: null, label: null, catalog_number: null, edition: null, barcode: null, album_type: null });
+const emptyCorrections = (): Record<CorrectableField, Intent> => Object.fromEntries(CORRECTABLE_FIELDS.map((field) => [field, null])) as Record<CorrectableField, Intent>;
 
 /** 发行的修正状态：第一次用到时按专辑数据里的详情建立（详情里的值就是扫描值）。不存在或不可见返回 undefined。 */
 function stateOf(data: GovernanceData, releaseId: string): ReleaseState | undefined {
@@ -159,6 +159,12 @@ function stateOf(data: GovernanceData, releaseId: string): ReleaseState | undefi
       edition: detail.edition,
       barcode: detail.barcode,
       album_type: (detail.album_types ?? []).length === 0 ? null : [...(detail.album_types ?? [])],
+      album_title: detail.album_title,
+      release_date: detail.release_date,
+      first_release_date: detail.first_release_date,
+      country: detail.country,
+      media_type: detail.media_type,
+      source_type: detail.source_type,
     },
     corrections: emptyCorrections(),
     uncertain: new Set(),
@@ -202,7 +208,11 @@ function stateDTO(releaseId: string, state: ReleaseState): CorrectionStateDTO {
   };
 }
 
-const correctedFieldsOf = (state: ReleaseState): CorrectableField[] => CORRECTABLE_FIELDS.filter((field) => state.corrections[field] !== null);
+/** 有人工修正的字段在 field_layers 里标为人工层（统一字段名：album_type 写 album_types，专辑艺人同时是展示艺人）。 */
+const fieldLayersOf = (state: ReleaseState): Record<string, { layer: "manual" }> =>
+  Object.fromEntries(
+    CORRECTABLE_FIELDS.filter((field) => state.corrections[field] !== null).map((field) => [field === "album_type" ? "album_types" : field, { layer: "manual" as const }]),
+  );
 
 // ---- 专辑数据里的组与版本 ----
 
@@ -283,8 +293,10 @@ function syncRelease(data: GovernanceData, releaseId: string): void {
   const albumArtist = effectiveOf(state, "album_artist");
   const albumArtistText = typeof albumArtist === "string" ? albumArtist : state.baseArtist;
   const year = effectiveOf(state, "year");
+  // 人工改过的名字就是显示名（夹具里扫描标题本来就没有可剥的后缀，所以两者相同）。
   const summaryPatch = {
     title: String(effectiveOf(state, "title")),
+    album_title: String(effectiveOf(state, "title")),
     album_artist: albumArtistText,
     artist: state.corrections.album_artist === null ? state.baseArtist : albumArtistText,
     year: typeof year === "number" ? year : null,
@@ -315,7 +327,7 @@ function syncRelease(data: GovernanceData, releaseId: string): void {
     })(),
     credits: detail.credits.map((credit) => (credit.role === "album_artist" ? { ...credit, name: albumArtistText } : credit)),
     revision: state.revision,
-    corrected_fields: correctedFieldsOf(state),
+    field_layers: fieldLayersOf(state),
   });
   sortGroups(data.catalog);
 }
@@ -729,13 +741,20 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
   const missing = state.seed.missing ?? [];
   const groupingReviewed = state.seed.grouping != null && reviewValid(state, "grouping");
   return {
+    // 夹具里的字段问题都是扫描拿不准（uncertain）；模型与外部不一致、模型被拒由各自的测试直接给接口响应。
     open: {
       fields: fields.filter((field) => !reviewedField(field.field)).length,
+      uncertain: fields.filter((field) => !reviewedField(field.field)).length,
+      model_external_mismatch: 0,
+      model_rejected: 0,
       grouping: state.seed.grouping != null && !groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => !trackReviewed(state, track)).length,
     },
     reviewed: {
       fields: fields.filter((field) => reviewedField(field.field)).length,
+      uncertain: fields.filter((field) => reviewedField(field.field)).length,
+      model_external_mismatch: 0,
+      model_rejected: 0,
       grouping: groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => trackReviewed(state, track)).length,
     },
@@ -784,6 +803,11 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
       const reviewable = field.field === "source_type" || field.field === "media_type";
       const issue = field.field as ReviewableIssue;
       return {
+        kind: "uncertain",
+        track_id: null,
+        track_title: null,
+        disc: null,
+        position: null,
         field: field.field,
         value: field.value,
         reason_code: field.reason,
@@ -874,6 +898,9 @@ export function respondToIssues(data: GovernanceData, query: URLSearchParams): A
   const summaryOf = (side: "open" | "reviewed") => ({
     all: rows.filter((row) => has(row[side], null)).length,
     fields: rows.filter((row) => has(row[side], "fields")).length,
+    uncertain: rows.filter((row) => has(row[side], "uncertain")).length,
+    model_external_mismatch: rows.filter((row) => has(row[side], "model_external_mismatch")).length,
+    model_rejected: rows.filter((row) => has(row[side], "model_rejected")).length,
     grouping: rows.filter((row) => has(row[side], "grouping")).length,
     missing_tracks: rows.filter((row) => has(row[side], "missing_tracks")).length,
   });
@@ -998,8 +1025,10 @@ export function respondToClaimHints(data: GovernanceData, releaseId: string): Ap
 
 // ---- 认领的预览与写入 ----
 
+// 认领只转移对象级的四类核对（字段条目的核对留在原版本上）。
+type ClaimIssue = (typeof REVIEWABLE_ISSUES)[number];
 /** 后端认领的核对类别顺序（claimReviewOrder）；前端 REVIEWABLE_ISSUES 的顺序不同，预览按后端的来。 */
-const CLAIM_REVIEW_ORDER: readonly ReviewableIssue[] = ["source_type", "media_type", "grouping", "missing_tracks"];
+const CLAIM_REVIEW_ORDER: readonly ClaimIssue[] = ["source_type", "media_type", "grouping", "missing_tracks"];
 
 /** 目标现在的修正意图（与旧版本的 correction 同形状）。 */
 function intentDTO(intent: Intent): { mode: "set"; value: string | number | string[] } | { mode: "null" } | undefined {
@@ -1091,7 +1120,7 @@ function summarizeClaimPlan(plan: ClaimPlan) {
   const pick = (action: string) => ({
     corrections: plan.items.filter((item) => item.kind === "correction" && (action === "move" ? item.action === "move" : item.action === "skip")).map((item) => item.field as CorrectableField),
     album: plan.items.some((item) => item.kind === "album" && (action === "move" ? item.action === "move" : item.action === "skip")),
-    reviews: plan.items.filter((item) => item.kind === "review" && (action === "move" ? item.action === "move" : item.action === "skip")).map((item) => item.issue as ReviewableIssue),
+    reviews: plan.items.filter((item) => item.kind === "review" && (action === "move" ? item.action === "move" : item.action === "skip")).map((item) => item.issue as ClaimIssue),
   });
   const defaults = plan.items.filter((item) => item.kind === "default");
   return {

@@ -33,8 +33,8 @@ func TestPostgreSQLAlbumTypeExactRelease(t *testing.T) {
 	f.assertRelease(t, f.a, "matched", "tag_id")
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links
 		WHERE object_type='release' AND source='musicbrainz' AND object_id=$1 AND external_id=$2`, f.a, remote.ID)
-	f.assertCount(t, 1, `SELECT count(*) FROM release_auto_values
-		WHERE release_id=$1 AND field='album_type' AND list_value=ARRAY['Album','Compilation','Live']`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)
+		WHERE release_id=$1 AND field='album_types' AND list_value=ARRAY['Album','Compilation','Live']`, f.a)
 }
 
 func TestPostgreSQLAlbumTypeTagPrecedesExternalAndUndo(t *testing.T) {
@@ -58,7 +58,7 @@ func TestPostgreSQLAlbumTypeTagPrecedesExternalAndUndo(t *testing.T) {
 	b3Enable(t, app, admin)
 	clock.advance(t, time.Minute)
 	requireAlbumTypeDetail(t, app, &admin, release, []string{"Single"})
-	operation := programString(t, app, `SELECT operation_id FROM release_auto_values WHERE release_id=$1 AND field='album_type' AND list_value=ARRAY['Album']`, release)
+	operation := programString(t, app, `SELECT operation_id FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='album_types' AND list_value=ARRAY['Album']`, release)
 	cMatchFixture(app, admin).undo(t, operation)
 	requireAlbumTypeDetail(t, app, &admin, release, []string{"Single"})
 }
@@ -77,7 +77,7 @@ func TestPostgreSQLAlbumTypeManualCorrectionSurvivesRematch(t *testing.T) {
 		t.Helper()
 		var detail catalog.ReleaseDetail
 		getJSON(t, app, &f.admin, "/api/v1/releases/"+f.a, &detail)
-		body := correctionBody(int(detail.Revision), map[string]any{"album_type": change})
+		body := correctionBody(int(detail.Revision), map[string]any{"album_types": change})
 		response := app.request(t, http.MethodPatch, "/api/v1/releases/"+f.a+"/corrections", body, &f.admin, idempotencyHeader(uuid.New()))
 		if response.Code != http.StatusOK {
 			t.Fatalf("修正类型返回 HTTP %d，响应 %s", response.Code, response.Body)
@@ -98,12 +98,12 @@ func TestPostgreSQLAlbumTypeManualCorrectionSurvivesRematch(t *testing.T) {
 		t.Fatal("重新扫描后未按已有 MusicBrainz 版本再次匹配")
 	}
 	detail := requireAlbumTypeDetail(t, app, &f.admin, f.a, []string{"EP"})
-	if !slices.Contains(detail.CorrectedFields, "album_type") {
-		t.Errorf("发行详情缺少人工修正标记，实际字段 %q", detail.CorrectedFields)
+	if detail.FieldLayers["album_types"].Layer != "manual" {
+		t.Errorf("发行详情缺少人工修正标记，实际字段 %v", detail.FieldLayers)
 	}
 
 	patch(clearChange)
-	requireAlbumTypeDetail(t, app, &f.admin, f.a, []string{"Album"})
+	requireAlbumTypeDetail(t, app, &f.admin, f.a, []string{"Broadcast"})
 }
 
 func TestPostgreSQLAlbumTypeCorrectionValidation(t *testing.T) {
@@ -116,7 +116,7 @@ func TestPostgreSQLAlbumTypeCorrectionValidation(t *testing.T) {
 		{name: "表外值", types: []string{"Live Album"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := correctionBody(1, map[string]any{"album_type": setChange(tc.types)})
+			body := correctionBody(1, map[string]any{"album_types": setChange(tc.types)})
 			response := env.patch(t, &env.admin, env.releaseID, uuid.New(), body)
 			requireAPIError(t, response, http.StatusBadRequest, "invalid_correction")
 			if !strings.Contains(response.Body.String(), "专辑类型") {

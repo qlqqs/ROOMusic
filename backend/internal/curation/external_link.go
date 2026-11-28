@@ -191,7 +191,7 @@ func addUnoccupiedLink(ctx context.Context, tx *sql.Tx, l Link) (string, error) 
 func (w *Writer) ApplyLinks(ctx context.Context, request LinkRequest) (LinkApplied, error) {
 	return w.applyLinks(ctx, nil, request)
 }
-func (w *Writer) ApplyArtistReleaseLinks(ctx context.Context, tx *sql.Tx, item PendingItem, request LinkRequest) (LinkApplied, error) {
+func (w *Writer) ApplyArtistReleaseLinks(ctx context.Context, tx *sql.Tx, item PendingItem, request LinkRequest, fields func(*Writer) error) (LinkApplied, error) {
 	// 艺人项和艺人写锁由外层对应事务持有，发行必须属于该项领取时的证据。
 	var allowed bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p, jsonb_array_elements(p.evidence->'albums') a
@@ -203,7 +203,15 @@ func (w *Writer) ApplyArtistReleaseLinks(ctx context.Context, tx *sql.Tx, item P
 	if !allowed {
 		return LinkApplied{}, operations.Conflict("item_stale", "发行不属于本次艺人核对")
 	}
-	return w.applyLinks(ctx, tx, request)
+	applied, err := w.applyLinks(ctx, tx, request)
+	var failure *operations.Failure
+	if err != nil && !(errors.As(err, &failure) && failure.Code == "nothing_to_apply") {
+		return applied, err
+	}
+	scoped := *w
+	scoped.artistReleaseTx = tx
+	scoped.artistReleaseID = request.ReleaseID
+	return applied, fields(&scoped)
 }
 func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkRequest) (LinkApplied, error) {
 	external, err := musicBrainzSource(request.ExternalSource, request.Source)

@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 )
 
 // TxBeginner 只描述封面关联短事务所需的数据库能力。
@@ -43,6 +46,9 @@ func (s *Store) bindWithFeedback(ctx context.Context, database TxBeginner, relea
 			err = errors.Join(err, s.Discard(context.WithoutCancel(ctx), database, stored.Key))
 		}
 	}()
+	if err := writegate.Lock(ctx, tx); err != nil {
+		return err
+	}
 	if feedback != nil {
 		if err := feedback.CaptureArtworkBefore(ctx, tx, releaseID); err != nil {
 			return err
@@ -69,6 +75,9 @@ func (s *Store) bindWithFeedback(ctx context.Context, database TxBeginner, relea
 			releaseID, stored.Hash, stored.MIMEType, stored.Width, stored.Height, stored.Key, sourceType)
 	}
 	if err != nil {
+		return err
+	}
+	if err := fieldlayers.RefreshRelease(ctx, tx, releaseID); err != nil {
 		return err
 	}
 	if feedback != nil {

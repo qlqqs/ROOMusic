@@ -9,7 +9,7 @@
 
 - 读取：`GET /api/v1/releases/{id}`、`GET /api/v1/release-groups/{id}/comparison` 返回 `genres: []string`。
 - 修正：`PATCH /api/v1/releases/{id}/corrections` 保持字段键 `genre`，例如 `{"expected_revision":3,"changes":{"genre":{"mode":"set","value":["Jazz","Pop"]}}}`。
-- 存储：`releases.genres TEXT[]`，`release_corrections.list_value TEXT[]`；规则入口为 `SplitGenres(values ...string) []string`、`GenreKey(value string) string`、`chooseGenres(observations []SourceObservation) FieldDecision`。
+- 存储：`releases.genres TEXT[]`，`release_corrections.value jsonb`（字符串数组）；规则入口为 `SplitGenres(values ...string) []string`、`GenreKey(value string) string`、`chooseGenres(observations []SourceObservation) FieldDecision`。
 
 ## 3. 拆分、整理与读写合同
 
@@ -23,13 +23,13 @@
 
 ### 读取与人工意图
 
-- `releases.genres TEXT[] NOT NULL DEFAULT '{}'`；`release_effective.genres` 无修正取扫描列表，null 修正取空列表，set 修正取 `list_value`。
+- `releases.genres TEXT[] NOT NULL DEFAULT '{}'`；`release_effective.genres` 无修正取扫描列表，null 修正取空列表，set 修正取 `value` 数组。
 - 详情、版本对比返回 `genres: []string`，无值为 `[]`，不并存旧 `genre`。SQL 经 `to_jsonb(...)::text` 与 JSON 解码读取数组，不依赖驱动数组扫描。
 - 可修正字段键与八字段顺序不变，仍用 `genre`。修正状态的 `scan_value/effective_value` 为非空数组或 null，`uncertain` 恒为 false。
 - set 仅接收字符串数组；逐项 NormalizeValue、丢空、按 GenreKey 去重，保留管理员顺序，**不拆数组项里的分隔符**。每项无控制字符、≤4096 字节，去重后 1–20 项。
 - 非数组报 `invalid_correction / 流派必须是文本列表`；清理后空报“流派至少填一个；要清空请选择留空”；超限报“流派最多 20 个”。null/clear 语义不变。
 - 指纹记录规范化后的完整列表；sameIntent 用列表逐项比较，顺序不同是不同意图。
-- 历史操作不迁移。`genreListFrom` 将旧字符串转换成单项列表；新列表保持顺序。撤销修正、撤销认领共用 restoredIntent；修正记录展示统一输出数组或 null。认领详情读取当前修正的 list_value，认领摘要不输出意图值。
+- 历史操作不迁移。`genreListFrom` 将旧字符串转换成单项列表；新列表保持顺序。撤销修正、撤销认领共用 restoredIntent；修正记录展示统一输出数组或 null。认领详情读取当前修正的 value，认领摘要不输出意图值。
 
 ### 迁移
 

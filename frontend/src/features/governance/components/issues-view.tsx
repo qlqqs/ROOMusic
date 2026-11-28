@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, FileX, Split, Tag } from "lucide-react";
+import { ArrowLeft, FileQuestion, FileX, GitCompareArrows, Hourglass, ShieldX, Split, Tag } from "lucide-react";
 import { useCallback, useRef, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
@@ -35,6 +35,9 @@ const filterName = (name: string, count: string | null) => (count === null ? nam
 
 const categoryIcons: Readonly<Record<IssueCategory, ReactNode>> = {
   fields: <Tag size={14} />,
+  uncertain: <FileQuestion size={14} />,
+  model_external_mismatch: <GitCompareArrows size={14} />,
+  model_rejected: <ShieldX size={14} />,
   grouping: <Split size={14} />,
   missing_tracks: <FileX size={14} />,
 };
@@ -83,6 +86,12 @@ function IssueFilters({ search, summary }: { search: IssuesSearch; summary: Issu
         items={categoryItems}
         renderLink={(item, props) => <Link to="/issues" search={{ status: search.status, category: ISSUE_CATEGORIES.find((known) => known === item.key) }} activeOptions={{ explicitUndefined: true }} {...props} />}
       />
+      {summary?.processing === undefined || summary.processing === 0 ? null : (
+        <p className={styles.processing}>
+          <Hourglass size={14} aria-hidden="true" />
+          另有 {formatCount(summary.processing)} 个版本还在整理中，整理完才判定要不要核对。
+        </p>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { Button, Panel } from "../../../shared/ui";
 import type { ReleaseCreditDTO, ReleaseTrackDTO } from "../api/decoders";
 import { groupTrackCredits, ownTrackCredits } from "../track-credits";
 import { ArtistNames } from "./artist-names";
+import { FieldMarkTag } from "./field-mark-tag";
 import styles from "./track-info.module.css";
 
 /** 选中曲目在版本里的位置：多张介质时写第几张。 */
@@ -50,18 +51,23 @@ function trackCredits(track: ReleaseTrackDTO, shared: ReadonlySet<string>): read
 
 /**
  * 专辑页右栏的“曲目信息”：单击曲目行（或菜单里的“曲目信息”）时出现。标题、第几张第几首与时长，下面是艺人（与专辑艺人不同时）、
- * 本曲独有的署名、格式与响度，有数据才写。右上角“关闭”取消选中。
+ * 作品、本曲独有的署名、格式与响度，有数据才写；不是扫描值的项带来源标记。右上角“关闭”取消选中。
  */
 export function TrackInfo({ track, place, albumArtist, sharedCredits, renderExtraFacts, headingRef, onClose }: TrackInfoProps) {
   const title = track.title.trim() === "" ? "（无标题）" : track.title;
   const artist = track.artist.trim();
   const credits = groupTrackCredits(trackCredits(track, sharedCredits));
   const format = formatText(track);
+  // 外部资料（MusicBrainz）给的作品名；同名去重，保留顺序。
+  const works = Array.from(new Set(track.works.map((work) => work.title)));
   const placeText = [place.disc === null ? null : `第 ${place.disc} 张`, place.number === null ? null : `第 ${place.number} 首`, track.duration_seconds === null ? null : formatDuration(track.duration_seconds)].filter((part) => part !== null).join(" · ");
   return (
     <Panel title="曲目信息" headingRef={headingRef} action={<Button variant="icon" icon={<X size={16} />} label="关闭曲目信息" onClick={onClose} />}>
       <div className={styles.lead}>
-        <p className={styles.title}>{title}</p>
+        <p className={styles.title}>
+          {title}
+          <FieldMarkTag layers={track.field_layers} field="title" />
+        </p>
         <p className={styles.place}>{placeText}</p>
       </div>
       <dl className={styles.facts}>
@@ -70,6 +76,16 @@ export function TrackInfo({ track, place, albumArtist, sharedCredits, renderExtr
             <dt>艺人</dt>
             <dd>
               <ArtistNames text={artist} refs={track.artist_refs} />
+              <FieldMarkTag layers={track.field_layers} field="artist" />
+            </dd>
+          </>
+        )}
+        {works.length === 0 ? null : (
+          <>
+            <dt>作品</dt>
+            <dd>
+              {works.join("、")}
+              <FieldMarkTag layers={track.field_layers} field="works" />
             </dd>
           </>
         )}
@@ -83,6 +99,7 @@ export function TrackInfo({ track, place, albumArtist, sharedCredits, renderExtr
                   <ArtistNames text={credit.name} refs={credit.artist_refs} />
                 </Fragment>
               ))}
+              <FieldMarkTag layers={track.field_layers} field="role_credits" />
             </dd>
           </Fragment>
         ))}

@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { Panel } from "../../../shared/ui";
 import type { ReleaseDetailDTO } from "../api/decoders";
 import type { ReleaseCreditDTO } from "../api/decoders";
-import { fieldMarksOf, releaseFacts } from "../format";
+import { releaseFacts } from "../format";
 import { ArtistNames } from "./artist-names";
 import { creditRoleLabel } from "../labels";
 import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
@@ -35,10 +35,10 @@ export function ReleaseFacts({ release, versioned }: ReleaseFactsProps) {
                 <dt>{fact.label}</dt>
                 <dd>
                   {fact.value}
-                  {hasFieldMark(fieldMarksOf(release), fact.field) ? (
+                  {hasFieldMark(release.field_layers, fact.field) ? (
                     <>
                       {" "}
-                      <FieldMarkTag marks={fieldMarksOf(release)} field={fact.field} />
+                      <FieldMarkTag layers={release.field_layers} field={fact.field} />
                     </>
                   ) : null}
                 </dd>

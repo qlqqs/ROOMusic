@@ -14,7 +14,7 @@ import (
 const TypeTrackAutoCorrection = "track_auto_correction"
 
 type LockedAutoTrack struct {
-	tx              *sql.Tx
+	fieldStorage
 	state           TrackCorrectionState
 	releaseRevision int64
 }
@@ -50,20 +50,12 @@ func lockAutoTrack(ctx context.Context, tx *sql.Tx, id string, present bool) (*L
 	if err != nil {
 		return nil, err
 	}
-	return &LockedAutoTrack{tx, state, revision}, nil
+	return &LockedAutoTrack{fieldStorage{tx: tx, target: "track", id: id}, state, revision}, nil
 }
 
 func (t *LockedAutoTrack) ReleaseID() string           { return t.state.ReleaseID }
 func (t *LockedAutoTrack) EditRevision() int64         { return t.state.Revision }
 func (t *LockedAutoTrack) State() TrackCorrectionState { return t.state }
-func (t *LockedAutoTrack) Current(name string) (catalog.AutoValue, bool) {
-	for _, f := range t.state.Fields {
-		if f.Field == name && f.Auto != nil {
-			return *f.Auto, true
-		}
-	}
-	return catalog.AutoValue{}, false
-}
 
 type trackAutoRecord struct {
 	TrackID    string                    `json:"track_id"`
@@ -71,40 +63,44 @@ type trackAutoRecord struct {
 	Fields     map[string]autoFieldState `json:"fields"`
 }
 
-func trackAutoSnapshot(state TrackCorrectionState, changes map[string]*ownedAutoIntent) trackAutoRecord {
+func trackAutoSnapshot(state TrackCorrectionState, changes map[string]*ownedAutoIntent, old map[string]catalog.AutoValue) trackAutoRecord {
 	out := trackAutoRecord{TrackID: state.TrackID, Fields: make(map[string]autoFieldState, len(changes))}
+	for name, value := range changes {
+		entry := autoFieldState{Auto: value}
+		if old != nil {
+			entry.Auto = nil
+			if v, ok := old[name]; ok {
+				entry.Auto = ownedIntent(v)
+			}
+		}
+		out.Fields[name] = entry
+	}
 	for _, f := range state.Fields {
 		if f.Field == "title" {
-			out.TrackTitle = f.EffectiveValue.(string)
+			out.TrackTitle, _ = f.EffectiveValue.(string)
 		}
-		if _, ok := changes[f.Field]; !ok {
-			continue
+		if entry, ok := out.Fields[f.Field]; ok {
+			entry.Effective = f.EffectiveValue
+			out.Fields[f.Field] = entry
 		}
-		entry := autoFieldState{Effective: f.EffectiveValue}
-		if f.Auto != nil {
-			entry.Auto = ownedIntent(*f.Auto)
-		}
-		out.Fields[f.Field] = entry
 	}
 	return out
 }
 
-func (t *LockedAutoTrack) Write(ctx context.Context, id string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, expected map[string]json.RawMessage) (operations.Outcome, error) {
-	return writeAutoFields(ctx, t, id, fields, level, expected)
+func (t *LockedAutoTrack) Write(ctx context.Context, id string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage, snapshot string) (operations.Outcome, error) {
+	return writeAutoFields(ctx, t, id, fields, level, basis, snapshot)
 }
 
 func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAutoIntent) (operations.Outcome, error) {
 	if len(next) == 0 {
 		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有需要写入的曲目自动值")
 	}
+	before := trackAutoSnapshot(t.state, next, t.current)
+	if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, before.Fields); err != nil {
+		return operations.Outcome{}, err
+	}
 	for name, value := range next {
-		var err error
-		if value == nil {
-			_, err = t.tx.ExecContext(ctx, `DELETE FROM track_auto_values WHERE track_id=$1 AND field=$2`, t.state.TrackID, name)
-		} else {
-			_, err = t.tx.ExecContext(ctx, `INSERT INTO track_auto_values(track_id,field,mode,text_value,operation_id,writer_level,scan_basis) VALUES($1,$2,'set',$3,$4,NULLIF($5::smallint,0),$6::jsonb)
- ON CONFLICT(track_id,field) DO UPDATE SET text_value=excluded.text_value,operation_id=excluded.operation_id,writer_level=excluded.writer_level,scan_basis=excluded.scan_basis`, t.state.TrackID, name, value.Value, value.OperationID, value.WriterLevel, []byte(value.ScanBasis))
-		}
+		err := t.write(ctx, name, value)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -120,10 +116,14 @@ func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAut
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: t.ReleaseID(), ExpectedRevision: t.releaseRevision, ResultRevision: t.releaseRevision + 1, Before: trackAutoSnapshot(t.state, next), After: trackAutoSnapshot(after, next)}, nil
+	nextState := trackAutoSnapshot(after, next, nil)
+	if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, nextState.Fields); err != nil {
+		return operations.Outcome{}, err
+	}
+	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: t.ReleaseID(), ExpectedRevision: t.releaseRevision, ResultRevision: t.releaseRevision + 1, Before: before, After: nextState}, nil
 }
 
-func (t *LockedAutoTrack) scanBasis(ctx context.Context) (map[string]json.RawMessage, error) {
+func (t *LockedAutoTrack) ScanBasis(ctx context.Context) (map[string]json.RawMessage, error) {
 	scan := make(map[string]json.RawMessage, len(t.state.Fields))
 	for _, f := range t.state.Fields {
 		value, err := json.Marshal(f.ScanValue)

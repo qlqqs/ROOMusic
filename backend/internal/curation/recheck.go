@@ -27,10 +27,20 @@ func (w *Writer) ShelvedItems(ctx context.Context, page, size int) (json.RawMess
 
 // 批量命令与计数收据一同提交，同一管理员重发原键时读取第一次的结果。
 func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (int, error) {
-	if scope != "releases" && scope != "shelved" && !uuid.Valid(scope) {
+	if scope != "musicbrainz_fields" && scope != "releases" && scope != "shelved" && !uuid.Valid(scope) {
 		return 0, operations.Invalid("invalid_input", "待定项编号无效")
 	}
 	return w.retryWithReceipt(ctx, actor, key, scope, func(tx *sql.Tx) (sql.Result, error) {
+		if scope == "musicbrainz_fields" {
+			return tx.ExecContext(ctx, `INSERT INTO curation_work_states AS s(subject,target_id,rule_version,input_digest,status,queue_release_id,needs_work,result)
+ SELECT 'release',l.object_id,0,'','pending',l.object_id,true,
+ jsonb_build_object('snapshot_fields_request',jsonb_build_object('edition',l.external_id,'key',$1::text))
+ FROM external_links l JOIN curation_eligible_releases e ON e.id=l.object_id
+ WHERE l.source='musicbrainz' AND l.object_type='release'
+ ON CONFLICT(subject,target_id) DO UPDATE SET result=s.result||excluded.result,needs_work=true,updated_at=now(),
+ patrol_revision=s.patrol_revision+1
+ WHERE NOT s.result ? 'snapshot_fields_request' AND s.result->>'snapshot_fields' IS DISTINCT FROM excluded.result->'snapshot_fields_request'->>'edition'`, key)
+		}
 		if scope == "releases" {
 			return tx.ExecContext(ctx, visibleReleasesCTE+" "+queueRecheckSQL)
 		} else {

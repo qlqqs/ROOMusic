@@ -5,7 +5,7 @@ import { Button, Notice } from "../../../shared/ui";
 import type { ClaimResultDTO } from "../api/decoders";
 import { claimResultText } from "../claim-text";
 import type { ReleaseCommand, ReleaseCommandResult, ReleaseCommandState, RevertSubject } from "../hooks/use-release-commands";
-import { correctionFieldLabels, reviewableIssueLabels } from "../labels";
+import { correctionFieldLabels, reviewIssueLabel } from "../labels";
 import { governanceFailureMessages } from "./governance-messages";
 
 type ReleaseCommandNoticeProps = {
@@ -58,7 +58,7 @@ function successText(command: ReleaseCommand, result: ReleaseCommandResult): str
     case "merge":
       return `已把《${command.kind === "merge" ? command.source.title : ""}》并入这个版本。`;
     case "review": {
-      const label = reviewableIssueLabels[result.result.issue];
+      const label = reviewIssueLabel(result.result.issue);
       return result.result.reviewed ? `已把“${label}”标记为已核对。` : `已取消“${label}”的核对。`;
     }
     case "revert":

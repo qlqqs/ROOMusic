@@ -40,7 +40,7 @@ func TestPostgreSQLCurationUnavailableReviewPreservesWrites(t *testing.T) {
 	item := f.verification(t, f.a)
 	check := func() {
 		t.Helper()
-		for _, table := range []string{"operations", "release_auto_values", "track_auto_values", "external_links"} {
+		for _, table := range []string{"operations", "(SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)", "(SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)", "external_links"} {
 			b3RequireCount(t, f.application, 0, "SELECT count(*) FROM "+table)
 		}
 	}

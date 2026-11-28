@@ -46,14 +46,14 @@ func TestPostgreSQL整理第一档禁用字段修改且对话可审查(t *testin
 	q.tool(t, "correct_release", schedulerCorrection(f.a, revision, "edition", setChange("模型版本")))
 	schedulerWait(t, "无效工具答复释放项目", func() bool { return f.item(t, item.ID).EmptyCount == 1 })
 	f.pause(t)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='edition'`, f.a)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='edition'`, f.a)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_reviews`)
 	chat := f.startChat(t)
 	f.next(t, false).tool(t, "correct_release", schedulerCorrection(f.a, revision, "edition", setChange("对话版本")))
 	f.next(t, true).review(t, "approved")
 	f.next(t, false).complete(t)
 	finishSchedulerChat(t, chat)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_corrections WHERE release_id=$1 AND field='edition' AND text_value='对话版本'`, f.a)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_corrections WHERE release_id=$1 AND field='edition' AND value #>> '{}'='对话版本'`, f.a)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND edition='对话版本'`, f.a)
 }
 

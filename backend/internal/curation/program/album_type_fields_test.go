@@ -38,11 +38,11 @@ func TestProgramReleaseTypeFieldPlanning(t *testing.T) {
 		want     []string
 	}{
 		{name: "已有扫描值", evidence: scanned, group: sources.Group{PrimaryType: "Album"}, want: []string{"Album"}},
-		{name: "已有人工修正", evidence: corrected, group: sources.Group{PrimaryType: "Album"}},
+		{name: "已有人工修正", evidence: corrected, group: sources.Group{PrimaryType: "Album"}, want: []string{"Album"}},
 		{name: "上游无值", evidence: scanned},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			check(t, missingFields(tc.evidence, sources.Release{Group: tc.group}), tc.want)
+			check(t, groupFields(tc.evidence, MatchResult{GroupPrimaryType: tc.group.PrimaryType, GroupSecondaryTypes: tc.group.SecondaryTypes}), tc.want)
 		})
 	}
 	for _, rule := range []string{"partial_subset", "partial_superset"} {

@@ -27,13 +27,14 @@ func (claimKind) Type() string { return operations.TypeReleaseClaim }
 
 // restoreClaimSide 把一个发行的人工状态写成 side：先清掉现有的修正与核对行，再原样写回（连同原来的 operation_id），
 // 并恢复它所在的组。调用方已经锁住发行行与涉及的记录。
-func restoreClaimSide(ctx context.Context, tx *sql.Tx, side claimSide) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM release_corrections WHERE release_id=$1::uuid`, side.ReleaseID); err != nil {
+func restoreClaimSide(ctx context.Context, tx *sql.Tx, side, current claimSide) error {
+	if err := clearClaimCorrections(ctx, tx, current); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid`, side.ReleaseID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`, side.ReleaseID, claimReviewOrder); err != nil {
 		return err
 	}
+	canonicalAlbumType(side.Corrections)
 	for _, name := range claimedFieldOrder {
 		correction, ok := side.Corrections[name]
 		if !ok {
@@ -151,10 +152,10 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 	}
 
 	// 恢复前态。
-	if err := restoreClaimSide(ctx, tx, before.Source); err != nil {
+	if err := restoreClaimSide(ctx, tx, before.Source, after.Source); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := restoreClaimSide(ctx, tx, before.Target); err != nil {
+	if err := restoreClaimSide(ctx, tx, before.Target, after.Target); err != nil {
 		return operations.Outcome{}, err
 	}
 	for _, id := range groupIDs {
@@ -166,7 +167,7 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 	}
 
 	for _, id := range []string{sourceID, targetID} {
-		if err := refreshGovernedRelease(ctx, tx, id); err != nil {
+		if err := RefreshReleaseFields(ctx, tx, id); err != nil {
 			return operations.Outcome{}, err
 		}
 	}

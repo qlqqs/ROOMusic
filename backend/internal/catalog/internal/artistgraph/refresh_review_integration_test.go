@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
@@ -101,6 +102,9 @@ func (f *graphReviewFixture) track(name, status string) string {
 }
 func (f *graphReviewFixture) refresh() {
 	f.t.Helper()
+	if err := fieldlayers.RefreshRelease(f.ctx, f.tx, f.release); err != nil {
+		f.t.Fatal(err)
+	}
 	if err := artistgraph.Refresh(f.ctx, f.tx, []string{f.release}); err != nil {
 		f.t.Fatal(err)
 	}
@@ -129,7 +133,7 @@ func TestPostgreSQLArtistGraphReviewVotesAndMissing(t *testing.T) {
 		t.Fatalf("缺失轨仍参与计票：%q", got)
 	}
 	f.exec(`UPDATE releases SET album_artist='Beyonce',artist='Beyonce' WHERE id=$1::uuid`, f.release)
-	f.exec(`INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'album_artist','set','Beyoncé',$2::uuid)`, f.release, f.operation)
+	f.exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'album_artist','set',to_jsonb('Beyoncé'::text),$2::uuid)`, f.release, f.operation)
 	f.exec(`UPDATE tracks SET source_status='present' WHERE id=$1::uuid`, first)
 	f.refresh()
 	if got := f.profile("beyonce"); got != "Beyoncé" {

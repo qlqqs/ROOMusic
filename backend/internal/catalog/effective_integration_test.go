@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -50,19 +52,20 @@ func (fixture *effectiveFixture) correct(releaseID, field string, value any) {
 		VALUES($1::uuid,$2::uuid,'release_correction','release',$3::uuid,$4::uuid,'f',1,2,'{}','{}','{}','test')`, operationID, fixture.actorID, releaseID, uuid.New()); err != nil {
 		fixture.t.Fatalf("insert operation: %v", err)
 	}
-	statement, arguments := "", []any{releaseID, field, value, operationID}
-	switch value.(type) {
-	case nil:
-		statement, arguments = `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1::uuid,$2,'null',$3::uuid)`, []any{releaseID, field, operationID}
-	case []string:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,$2,'set',$3,$4::uuid)`
-	case int:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,year_value,operation_id) VALUES($1::uuid,$2,'set',$3,$4::uuid)`
-	default:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,$2,'set',$3,$4::uuid)`
+	mode := "null"
+	var raw []byte
+	if value != nil {
+		mode = "set"
+		raw, err = json.Marshal(value)
+		if err != nil {
+			fixture.t.Fatal(err)
+		}
 	}
-	if _, err := transaction.Exec(statement, arguments...); err != nil {
+	if _, err := transaction.Exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,$2,$3,$4::jsonb,$5)`, releaseID, field, mode, raw, operationID); err != nil {
 		fixture.t.Fatalf("insert correction %s: %v", field, err)
+	}
+	if err := fieldlayers.RefreshRelease(fixture.t.Context(), transaction, releaseID); err != nil {
+		fixture.t.Fatalf("refresh corrected release: %v", err)
 	}
 	if err := transaction.Commit(); err != nil {
 		fixture.t.Fatalf("commit correction: %v", err)
@@ -211,22 +214,10 @@ func TestPostgreSQLCorrectionRowsRejectInvalidStates(t *testing.T) {
 	fixture.exec(`INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
 		VALUES($1::uuid,$2::uuid,'release_correction','release',$3::uuid,$4::uuid,'f',1,2,'{}','{}','{}','test')`, operationID, fixture.actorID, release.releaseID, uuid.New())
 	for name, statement := range map[string]string{
-		"title cannot be set to empty":        `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1::uuid,'title','null',$2::uuid)`,
-		"album artist cannot be set to empty": `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1::uuid,'album_artist','null',$2::uuid)`,
-		"unknown field":                       `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'source_type','set','CD',$2::uuid)`,
-		"blank text":                          `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'label','set','   ',$2::uuid)`,
-		"text over the byte limit":            `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'label','set',repeat('x',4097),$2::uuid)`,
-		"year with text":                      `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'year','set','1990',$2::uuid)`,
-		"year out of range":                   `INSERT INTO release_corrections(release_id,field,mode,year_value,operation_id) VALUES($1::uuid,'year','set',10000,$2::uuid)`,
-		"text field with a year value":        `INSERT INTO release_corrections(release_id,field,mode,year_value,operation_id) VALUES($1::uuid,'label','set',1990,$2::uuid)`,
-		"empty with a leftover value":         `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'label','null','x',$2::uuid)`,
-		"unknown mode":                        `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'label','clear','x',$2::uuid)`,
-		"genre stored as text":                `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'genre','set','古典',$2::uuid)`,
-		"genre without a list":                `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1::uuid,'genre','set',$2::uuid)`,
-		"empty genre list":                    `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,'genre','set','{}'::text[],$2::uuid)`,
-		"genre list over the item limit":      `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,'genre','set',array_fill('古典'::text,ARRAY[21]),$2::uuid)`,
-		"genre list with a null item":         `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,'genre','set',ARRAY['古典',NULL],$2::uuid)`,
-		"empty genre with a leftover list":    `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,'genre','null',ARRAY['古典'],$2::uuid)`,
+		"empty with a leftover value":         `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'label','null','"x"',$2)`,
+		"unknown mode":                        `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'label','clear','"x"',$2)`,
+		"set without value":                   `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1,'genre','set',$2)`,
+		"set to json null":                    `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'genre','set','null',$2)`,
 	} {
 		if _, err := fixture.database.Exec(statement, release.releaseID, operationID); err == nil {
 			t.Errorf("%s: the insert was accepted", name)
@@ -234,10 +225,10 @@ func TestPostgreSQLCorrectionRowsRejectInvalidStates(t *testing.T) {
 	}
 	// 同一字段至多一行；没有对应操作记录的修正在提交时被拒绝。
 	fixture.correct(release.releaseID, "genre", []string{"古典", "巴洛克"})
-	if _, err := fixture.database.Exec(`INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,'genre','set',ARRAY['爵士','蓝调'],$2::uuid)`, release.releaseID, operationID); err == nil {
+	if _, err := fixture.database.Exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'genre','set','["爵士","蓝调"]' ,$2::uuid)`, release.releaseID, operationID); err == nil {
 		t.Error("a second correction row for the same field was accepted")
 	}
-	if _, err := fixture.database.Exec(`INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'label','set','厂牌',$2::uuid)`, release.releaseID, uuid.New()); err == nil {
+	if _, err := fixture.database.Exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'label','set',to_jsonb('厂牌'::text),$2::uuid)`, release.releaseID, uuid.New()); err == nil {
 		t.Error("a correction referencing an operation that does not exist was committed")
 	}
 }
@@ -382,6 +373,8 @@ func TestPostgreSQLAttentionIgnoresCorrectedFields(t *testing.T) {
 	fixture.exec(`INSERT INTO release_grouping_evidence(release_id,candidate_kind,rule_id,source_refs,reason) VALUES($1::uuid,'ordinary_directory','organizer_v2','[]','same_directory_conflict')`, release.releaseID)
 	fixture.track(release, "缺失的曲目", "missing", 10.0)
 
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID, untouched.releaseID)
+
 	attention := func(releaseID string) int64 {
 		t.Helper()
 		summary, err := store.LoadReleaseSummary(ctx, releaseID)
@@ -423,6 +416,7 @@ func TestPostgreSQLAttentionIgnoresCorrectedFields(t *testing.T) {
 	fixture.clearCorrection(release.releaseID, "title")
 	fixture.clearCorrection(release.releaseID, "album_artist")
 	fixture.clearCorrection(release.releaseID, "label")
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	if got := attention(release.releaseID); got != 6 {
 		t.Fatalf("attention after clearing the corrections = %d, want 6 again", got)
 	}

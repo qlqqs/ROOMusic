@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -16,7 +17,13 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
+type ReleaseFieldSnapshot struct {
+	ID, FileDigest string
+	FetchedAt      time.Time
+}
+
 type Source struct {
+	Snapshot         *ReleaseFieldSnapshot   `json:"-"`
 	MatchOperationID string                  `json:"-"`
 	WriterLevel      catalog.AutoWriterLevel `json:"-"`
 	Kind             string
@@ -25,6 +32,7 @@ type Source struct {
 }
 
 type Request struct {
+	recordingID   string
 	ArtistCredit  *ReleaseArtistCredit
 	CheckEvidence func(context.Context, *sql.Tx) error
 
@@ -33,14 +41,14 @@ type Request struct {
 	verification                *verificationWrite
 	ExpectedRevision            int64
 	ConfirmedBy, ConversationID string
-	OnlyEmpty                   bool
-	ExpectedScan                map[string]json.RawMessage
-	ReleaseID                   string
-	Fields                      map[string]catalog.CorrectionIntent
-	Source                      Source
-	BatchID                     string
-	Key                         string
-	RequestID                   string
+
+	ExpectedScan map[string]json.RawMessage
+	ReleaseID    string
+	Fields       map[string]catalog.CorrectionIntent
+	Source       Source
+	BatchID      string
+	Key          string
+	RequestID    string
 }
 
 type Applied struct {
@@ -56,25 +64,28 @@ func (w *Writer) Apply(ctx context.Context, request Request) (Applied, error) {
 }
 
 type TrackRequest struct {
+	RecordingID                 string
 	ArtistCredit                *ReleaseArtistCredit
 	TrackID, ReleaseID          string
 	ExpectedRevision            int64
 	ConfirmedBy, ConversationID string
-	OnlyEmpty                   bool
-	ExpectedScan                map[string]json.RawMessage
-	Fields                      map[string]catalog.CorrectionIntent
-	Source                      Source
-	BatchID, Key, RequestID     string
+
+	ExpectedScan            map[string]json.RawMessage
+	Fields                  map[string]catalog.CorrectionIntent
+	Source                  Source
+	BatchID, Key, RequestID string
 }
 
 func (w *Writer) ApplyTrack(ctx context.Context, r TrackRequest) (Applied, error) {
-	return w.applyFields(ctx, Request{ArtistCredit: r.ArtistCredit, ReleaseID: r.ReleaseID, ExpectedRevision: r.ExpectedRevision, ConfirmedBy: r.ConfirmedBy, ConversationID: r.ConversationID, OnlyEmpty: r.OnlyEmpty, ExpectedScan: r.ExpectedScan, Fields: r.Fields, Source: r.Source, BatchID: r.BatchID, Key: r.Key, RequestID: r.RequestID}, strings.ToLower(r.TrackID), true)
+	return w.applyFields(ctx, Request{recordingID: r.RecordingID, ArtistCredit: r.ArtistCredit, ReleaseID: r.ReleaseID, ExpectedRevision: r.ExpectedRevision, ConfirmedBy: r.ConfirmedBy, ConversationID: r.ConversationID, ExpectedScan: r.ExpectedScan, Fields: r.Fields, Source: r.Source, BatchID: r.BatchID, Key: r.Key, RequestID: r.RequestID}, strings.ToLower(r.TrackID), true)
 }
 
 type autoFieldTarget interface {
+	SelectSource(context.Context, string, catalog.AutoWriterLevel, map[string]catalog.CorrectionIntent) error
 	Current(string) (catalog.AutoValue, bool)
+	ScanBasis(context.Context) (map[string]json.RawMessage, error)
 	EditRevision() int64
-	Write(context.Context, string, map[string]catalog.CorrectionIntent, catalog.AutoWriterLevel, map[string]json.RawMessage) (operations.Outcome, error)
+	Write(context.Context, string, map[string]catalog.CorrectionIntent, catalog.AutoWriterLevel, map[string]json.RawMessage, string) (operations.Outcome, error)
 }
 
 func (w *Writer) applyFields(ctx context.Context, request Request, trackID string, track bool) (Applied, error) {
@@ -99,15 +110,23 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	}
 	normalize := governance.NormalizeAutoFields
 	kind, target, idField, id := operations.TypeReleaseAutoCorrection, "release", "release_id", strings.ToLower(request.ReleaseID)
-	definitions := catalog.CorrectableFields
 	if track {
 		normalize = governance.NormalizeTrackAutoFields
 		kind, target, idField, id = governance.TypeTrackAutoCorrection, "track", "track_id", trackID
-		definitions = catalog.TrackCorrectableFields
 	}
-	fields, err := normalize(request.Fields)
-	if err != nil {
-		return Applied{}, err
+	fields := request.Fields
+	snapshotID := ""
+	if source.Snapshot != nil {
+		snapshotID = source.Snapshot.ID
+		if !uuid.Valid(snapshotID) || source.Provider != "musicbrainz" || level != catalog.LevelProgramExternal {
+			return Applied{}, operations.Invalid("invalid_input", "发行字段缺少有效快照")
+		}
+	} else {
+		var err error
+		fields, err = normalize(fields)
+		if err != nil {
+			return Applied{}, err
+		}
 	}
 	releaseID := strings.ToLower(request.ReleaseID)
 	actor, err := w.writerActor(ctx, request.BatchID, request.ConfirmedBy, request.ConversationID)
@@ -115,13 +134,22 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		return Applied{}, err
 	}
 	fingerprint := map[string]any{"type": kind, idField: id, "fields": fields, "provider": source.Provider}
+	if snapshotID != "" {
+		fingerprint["snapshot_id"] = snapshotID
+		fingerprint["file_digest"] = source.Snapshot.FileDigest
+	}
 	if request.ExpectedRevision != 0 {
 		fingerprint["expected_revision"] = request.ExpectedRevision
 	}
-	if request.OnlyEmpty {
-		fingerprint["only_empty"] = true
+	var legacyFingerprints []string
+	if level == catalog.LevelProgramExternal || level == catalog.LevelModelLocal {
+		legacyFingerprints = append(legacyFingerprints, operations.Fingerprint(fingerprint))
 	}
-	legacyFingerprint := operations.Fingerprint(fingerprint)
+	if level == catalog.LevelProgramExternal || level == catalog.LevelModelExternal {
+		fingerprint["only_empty"] = true
+		legacyFingerprints = append(legacyFingerprints, operations.Fingerprint(fingerprint))
+		delete(fingerprint, "only_empty")
+	}
 	fingerprint["writer_level"] = level
 	if len(request.localSplits) > 0 {
 		fingerprint["splits"] = request.localSplits
@@ -138,6 +166,8 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		Origin:      &operations.Origin{ConversationID: request.ConversationID, Source: "curation", ProviderKind: source.Kind, Provider: source.Provider, Basis: source.Basis},
 		Fingerprint: operations.Fingerprint(fingerprint),
 	}
+	fingerprint["only_empty"] = true
+	legacyFingerprints = append(legacyFingerprints, operations.Fingerprint(fingerprint))
 	if request.local != nil {
 		spec.Origin.Mode = "local_cleanup"
 	}
@@ -161,7 +191,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := checkWrite(ctx, tx, spec, request.ConfirmedBy, releaseID, request.ExpectedRevision, locked.EditRevision()); err != nil {
+		if err := w.checkFieldWrite(ctx, tx, spec, request, releaseID, locked.EditRevision()); err != nil {
 			return operations.Outcome{}, err
 		}
 		if request.CheckEvidence != nil {
@@ -179,19 +209,31 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 				return operations.Outcome{}, err
 			}
 		}
-		if request.local != nil || request.ExpectedRevision != 0 && request.Source.Kind == "model" {
-			manual, err := loadManualFields(ctx, tx, target, id)
-			if err != nil {
-				return operations.Outcome{}, err
-			}
-			for field := range fields {
-				if _, ok := manual[field]; ok {
-					return operations.Outcome{}, operations.Conflict("manual_override", "字段已有人工修正")
+		if err = locked.SelectSource(ctx, source.Provider, level, fields); err != nil {
+			return operations.Outcome{}, err
+		}
+		var basis map[string]json.RawMessage
+		if source.Snapshot != nil {
+			basis, err = snapshotScanBasis(ctx, tx, releaseID, trackID, request, fields)
+		} else {
+			basis, err = locked.ScanBasis(ctx)
+		}
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		if request.ExpectedScan != nil {
+			for name := range fields {
+				same, err := governance.SameScanBasis(request.ExpectedScan[name], basis[name])
+				if err != nil {
+					return operations.Outcome{}, err
+				}
+				if !same {
+					return operations.Outcome{}, operations.Conflict("item_stale", "计划依据的扫描值已变更")
 				}
 			}
 		}
 		var write map[string]catalog.CorrectionIntent
-		write, applied, err = filterAutoFields(ctx, tx, target, id, definitions, locked, fields, request.OnlyEmpty, level)
+		write, applied, err = filterAutoFields(ctx, tx, target, id, locked, fields, level, basis, snapshotID)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -228,9 +270,9 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			}
 		}
 		if len(write) == 0 {
-			return operations.Outcome{}, operations.Conflict("nothing_to_apply", "字段已占用、相同、已有更高级别的值或已标记为不再提出")
+			return operations.Outcome{}, operations.Conflict("nothing_to_apply", "字段值相同或已标记为不再提出")
 		}
-		out, err := locked.Write(ctx, operationID, write, level, request.ExpectedScan)
+		out, err := locked.Write(ctx, operationID, write, level, basis, snapshotID)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -270,7 +312,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			case "nothing_to_apply":
 				return applied, err
 			case "idempotency_conflict":
-				return w.legacyAutoReplay(ctx, request, spec, level, legacyFingerprint, err)
+				return w.legacyAutoReplay(ctx, request, spec, legacyFingerprints, err)
 			}
 		}
 		return Applied{}, err
@@ -281,61 +323,21 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	return applied, nil
 }
 
-func loadManualFields(ctx context.Context, tx *sql.Tx, target, id string) (map[string]catalog.CorrectionIntent, error) {
-	if target == "track" {
-		return catalog.LoadTrackCorrectionIntents(ctx, tx, id)
-	}
-	return catalog.LoadCorrectionIntents(ctx, tx, id)
-}
-
-func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, definitions []catalog.CorrectableField, locked autoFieldTarget, fields map[string]catalog.CorrectionIntent, onlyEmpty bool, level catalog.AutoWriterLevel) (map[string]catalog.CorrectionIntent, Applied, error) {
-	var corrections map[string]catalog.CorrectionIntent
-	if onlyEmpty {
-		var err error
-		corrections, err = loadManualFields(ctx, tx, target, id)
-		if err != nil {
-			return nil, Applied{}, err
-		}
-	}
+func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, locked autoFieldTarget, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage, snapshotID string) (map[string]catalog.CorrectionIntent, Applied, error) {
 	write := make(map[string]catalog.CorrectionIntent, len(fields))
 	result := Applied{Written: []string{}, Skipped: map[string]string{}}
-	for _, field := range definitions {
-		name := field.Name
-		intent, ok := fields[name]
-		if !ok {
-			continue
-		}
+	definitions := catalog.CorrectableFields
+	if target == "track" {
+		definitions = catalog.TrackCorrectableFields
+	}
+	for _, name := range governance.OrderedAutoNames(definitions, fields) {
+		intent := fields[name]
 		current, exists := locked.Current(name)
-		if exists && level < current.EffectiveLevel() {
-			result.Skipped[name] = "lower_priority"
-			continue
-		}
-		replaceLocal := false
-		programAlbumType := name == "album_type" && level == catalog.LevelProgramExternal
-		if exists && !programAlbumType && level >= catalog.LevelModelExternal && current.EffectiveLevel() == catalog.LevelModelLocal {
-			var fromTag bool
-			if err := tx.QueryRowContext(ctx, `SELECT coalesce(o.origin->>'mode'='model_correction' OR ($4 AND o.origin->>'mode'='local_cleanup'),false),EXISTS(
-                SELECT FROM curation_correction_values v WHERE v.operation_id=o.id AND coalesce(v.track_id,v.release_id)=$2 AND v.display_field=$3 AND v.sources @? '$[*].tag')
-                FROM operations o WHERE o.id=$1`, current.OperationID, id, name, level == catalog.LevelProgramExternal).Scan(&replaceLocal, &fromTag); err != nil {
-				return nil, Applied{}, err
-			}
-			if fromTag {
-				result.Skipped[name] = "occupied"
-				continue
-			}
-		}
-		if onlyEmpty {
-			_, manual := corrections[name]
-			if manual || exists && !replaceLocal && !programAlbumType {
-				result.Skipped[name] = "occupied"
-				continue
-			}
-		}
 		_, hash, err := governance.AutoValueKey(name, intent)
 		if err != nil {
 			return nil, Applied{}, err
 		}
-		suppressed, err := suppressionExists(ctx, tx, target, id, name, hash)
+		suppressed, err := governance.FieldSuppressed(ctx, tx, target, id, name, intent)
 		if err != nil {
 			return nil, Applied{}, err
 		}
@@ -348,7 +350,11 @@ func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, defini
 			if err != nil {
 				return nil, Applied{}, err
 			}
-			if currentHash == hash && current.EffectiveLevel() == level {
+			sameBasis, err := governance.SameScanBasis(current.ScanBasis, basis[name])
+			if err != nil {
+				return nil, Applied{}, err
+			}
+			if currentHash == hash && current.WriterLevel == level && sameBasis && current.SnapshotID == snapshotID {
 				result.Skipped[name] = "unchanged"
 				continue
 			}
@@ -360,20 +366,10 @@ func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, defini
 }
 
 // 0088 之前的操作指纹没有级别。只重放旧写入入口原本就能产生的请求。
-func (w *Writer) legacyAutoReplay(ctx context.Context, r Request, spec operations.Spec, level catalog.AutoWriterLevel, fingerprint string, conflict error) (Applied, error) {
-	legacyLevel := catalog.LevelProgramExternal
-	if r.Source.Kind == "model" {
-		legacyLevel = catalog.LevelModelLocal
-		if r.OnlyEmpty {
-			legacyLevel = catalog.LevelModelExternal
-		}
-	}
-	if level != legacyLevel {
-		return Applied{}, conflict
-	}
+func (w *Writer) legacyAutoReplay(ctx context.Context, r Request, spec operations.Spec, fingerprints []string, conflict error) (Applied, error) {
 	var raw []byte
 	err := w.db.QueryRowContext(ctx, `SELECT response FROM operations WHERE actor_id=$1 AND idempotency_key=$2
-	AND fingerprint=$3 AND origin->>'provider_kind'=$4`, spec.ActorID, spec.Key, fingerprint, r.Source.Kind).Scan(&raw)
+	AND fingerprint=ANY($3::text[]) AND origin->>'provider_kind'=$4`, spec.ActorID, spec.Key, fingerprints, r.Source.Kind).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Applied{}, conflict
 	}

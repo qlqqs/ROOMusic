@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -73,33 +74,28 @@ func externalLabel(labels []sources.Label, number bool) string {
 	return only
 }
 
-func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]catalog.CorrectionIntent {
+func externalReleaseFields(e catalog.CurationEvidence, m sources.Release) map[string]catalog.CorrectionIntent {
 	fields := map[string]catalog.CorrectionIntent{}
-	vacant := func(name string) bool {
-		return !e.Corrected[name] && (!e.Automatic[name] || e.PathCorrections[name] || name == "title" && e.LocalTitle != "" || name == "album_artist" && e.LocalArtist != "")
-	}
-	add := func(name, value string, gap bool) {
+	add := func(name, value string) {
 		value = metadata.NormalizeValue(value)
-		if (gap || e.PathCorrections[name]) && vacant(name) && value != "" && len(value) <= metadata.MaxTextBytes && strings.IndexFunc(value, unicode.IsControl) < 0 {
+		if value != "" && len(value) <= metadata.MaxTextBytes && strings.IndexFunc(value, unicode.IsControl) < 0 {
 			fields[name] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: value}
 		}
 	}
-	add("title", m.Title, e.TitlePlaceholder || e.LocalTitle != "")
-	add("album_artist", credits(m.Artists), e.AlbumArtist == "" || e.LocalArtist != "")
-	add("edition", m.Disambiguation, e.Edition == "")
-	add("label", externalLabel(m.Labels, false), e.Label == "")
-	add("catalog_number", externalLabel(m.Labels, true), e.CatalogNumber == "" && !e.CatalogNumberIsMCN)
-	add("barcode", m.Barcode, e.Barcode == "" && len(e.Barcodes) == 0)
-	if (e.Year == 0 || e.YearUncertain || e.PathCorrections["year"]) && vacant("year") && len(m.Date) >= 4 {
+	add("title", m.Title)
+	add("album_artist", credits(m.Artists))
+	add("edition", m.Disambiguation)
+	add("label", externalLabel(m.Labels, false))
+	add("catalog_number", externalLabel(m.Labels, true))
+	add("barcode", m.Barcode)
+	if len(m.Date) >= 4 {
 		y, err := strconv.ParseUint(m.Date[:4], 10, 16)
 		if err == nil && y > 0 {
 			fields["year"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: int(y)}
 		}
 	}
-	if !e.Corrected["album_type"] {
-		if types := groupAlbumTypes(m.Group); len(types) > 0 {
-			fields["album_type"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: types}
-		}
+	if types := groupAlbumTypes(m.Group); len(types) > 0 {
+		fields["album_type"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: types}
 	}
 	for name, intent := range fields {
 		// 写入口根据规范化后的意图做最终判断；已读到的标记无需打开批次。
@@ -125,7 +121,7 @@ func groupFields(e catalog.CurationEvidence, m MatchResult) map[string]catalog.C
 	if m.Rule != "partial_subset" && m.Rule != "partial_superset" {
 		r.Title, r.Artists = m.GroupTitle, m.Credits
 	}
-	return missingFields(e, r)
+	return externalReleaseFields(e, r)
 }
 
 type groupPlan struct {
@@ -247,7 +243,7 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 	case m.Level == "artist":
 		return "", "", nil, errArtistCreditUnconfirmed
 	}
-	out.trackRequests = p.tracks
+	out.trackRequests, out.releaseFields, out.snapshotID = p.tracks, p.fields, p.snapshotID
 	group, err = writeMatch(ctx, w.db, w.writer, p, u.write, nil)
 	if m.Level == "artist" && (failureCode(err) == "occupied" || failureCode(err) == "suppressed") {
 		return "", "", nil, errArtistCreditUnconfirmed
@@ -286,15 +282,17 @@ func afterGroupMatch(before, after catalog.CurationEvidence, out outcome) catalo
 }
 
 type matchWritePlan struct {
-	splits           []curation.CreditSplit
-	albumCredit      *curation.ReleaseArtistCredit
-	trackTitleSource string
-	artists          []curation.LinkIntent
-	tracks           []curation.TrackRequest
-	evidence         catalog.CurationEvidence
-	group            groupPlan
-	links            curation.LinkRequest
-	fields           map[string]catalog.CorrectionIntent
+	snapshotFetchedAt time.Time
+	snapshotID        string
+	splits            []curation.CreditSplit
+	albumCredit       *curation.ReleaseArtistCredit
+	trackTitleSource  string
+	artists           []curation.LinkIntent
+	tracks            []curation.TrackRequest
+	evidence          catalog.CurationEvidence
+	group             groupPlan
+	links             curation.LinkRequest
+	fields            map[string]catalog.CorrectionIntent
 }
 
 func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvidence, m MatchResult) (matchWritePlan, error) {
@@ -322,7 +320,6 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 		}
 		basis = fmt.Sprintf("MusicBrainz 发行 %s，依据%s", r.ID, methodNames[m.Method])
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release", ObjectID: e.ID, ExternalID: r.ID, ExternalGroupID: r.Group.ID})
-		fields = missingFields(e, *r)
 	} else if m.Level == "release_group" {
 		fields = groupFields(e, m)
 		request.External = curation.ExternalSummary{Title: summaryText(m.GroupTitle), Artist: summaryText(credits(m.Credits)), DiscCount: len(e.DiscPositions()), TrackCount: len(e.Tracks)}
@@ -346,8 +343,9 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 		}
 	}
 	p := matchWritePlan{evidence: e, group: plan, links: request, fields: fields}
-	if m.Release != nil && fields["album_artist"].Mode != "" {
-		p.albumCredit = &curation.ReleaseArtistCredit{ReleaseID: m.Release.ID, Artists: m.Release.Artists}
+	if m.Release != nil {
+		err := p.planSnapshot(ctx, db, m)
+		return p, err
 	}
 	if m.Method != "model" || m.RepresentativeID != "" {
 		p.tracks = planTrackFields(e, m)
@@ -359,7 +357,7 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 type matchStep func(context.Context, string, func(batch, key string) error) error
 
 func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Writer, p matchWritePlan, write matchStep, opIDs *[]string) (string, error) {
-	e, plan, request, fields := p.evidence, p.group, p.links, p.fields
+	e, plan, request := p.evidence, p.group, p.links
 	record := func(id string) {
 		if opIDs != nil && id != "" {
 			*opIDs = append(*opIDs, id)
@@ -390,7 +388,13 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 	}
 	// 只关联本次自动对应派生的操作。重试时依据当前对应的所有者恢复关联。
 	isEditionMatch := len(request.Links) > 0 && (request.Links[0].ObjectType == "release" || request.Links[0].ObjectType == "release_group_match")
-	if isEditionMatch && request.ConfirmedBy == "" {
+	if p.snapshotID != "" {
+		owner, err := releaseMatchOwner(ctx, db, e.ID, request.Links[0].ExternalID)
+		if err != nil {
+			return "", err
+		}
+		request.Source.MatchOperationID = owner
+	} else if isEditionMatch && request.ConfirmedBy == "" {
 		link := request.Links[0]
 		if slices.Contains(applied.Written, link) {
 			request.Source.MatchOperationID = applied.OperationID
@@ -412,10 +416,21 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 	if err := writeArtistLinks(ctx, db, writer, artistRequest, p.artists, p.splits, write); err != nil {
 		return "", err
 	}
+	if err := writeMatchFields(ctx, writer, p, request, write, record); err != nil {
+		return "", err
+	}
+	return writeMatchGroup(ctx, writer, e, plan, request, write, record)
+}
+
+func writeMatchFields(ctx context.Context, writer *curation.Writer, p matchWritePlan, request curation.LinkRequest, write matchStep, record func(string)) error {
+	if p.snapshotID != "" {
+		return writeSnapshotFields(ctx, writer, p, request, write, record)
+	}
+	e := p.evidence
 	editionFields := map[string]catalog.CorrectionIntent{}
 	basicFields := map[string]catalog.CorrectionIntent{}
 	var typeFields map[string]catalog.CorrectionIntent
-	for name, value := range fields {
+	for name, value := range p.fields {
 		switch name {
 		case "album_type":
 			typeFields = map[string]catalog.CorrectionIntent{name: value}
@@ -430,32 +445,32 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 			return nil
 		}
 		return write(ctx, step, func(batch, key string) error {
-			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: credit, OnlyEmpty: true, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: source, BatchID: batch, Key: key})
+			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: credit, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: source, BatchID: batch, Key: key})
 			record(result.OperationID)
 			return err
 		})
 	}
 	basicStep := "fields"
-	if isEditionMatch && request.Links[0].ObjectType == "release" {
+	if len(request.Links) > 0 && request.Links[0].ObjectType == "release" {
 		basicStep = "basic_fields"
 	}
 	if err := applyFields(basicStep, basicFields, request.Source, p.albumCredit); err != nil {
-		return "", err
+		return err
 	}
 	if err := applyFields("edition_fields", editionFields, request.Source, nil); err != nil {
-		return "", err
+		return err
 	}
 	if err := applyFields("album_type", typeFields, albumTypeSource(request.Source.MatchOperationID), nil); err != nil {
-		return "", err
+		return err
 	}
 	trackOrigin := request
 	if p.trackTitleSource != "" {
 		trackOrigin.Source.Basis += "，曲名取自发行 " + p.trackTitleSource
 	}
 	if err := writeTrackFields(ctx, writer, p.tracks, trackOrigin, write, record); err != nil {
-		return "", err
+		return err
 	}
-	return writeMatchGroup(ctx, writer, e, plan, request, write, record)
+	return nil
 }
 
 func writeMatchGroup(ctx context.Context, writer *curation.Writer, e catalog.CurationEvidence, plan groupPlan, request curation.LinkRequest, write matchStep, record func(string)) (string, error) {

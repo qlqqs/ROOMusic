@@ -67,6 +67,7 @@ func (w *Writer) SuppressCreditParts(ctx context.Context, tx *sql.Tx, owner, tar
 	return len(splits) > 0, nil
 }
 func suppressField(ctx context.Context, tx *sql.Tx, target, id, field string, value catalog.CorrectionIntent, revertID, actorID string) error {
+	field = governance.SuppressionField(field)
 	raw, hash, err := governance.AutoValueKey(field, value)
 	if err != nil {
 		return err

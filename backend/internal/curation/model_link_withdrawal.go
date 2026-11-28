@@ -42,7 +42,7 @@ func (w *Writer) WithdrawModelLink(ctx context.Context, tx *sql.Tx, releaseID, k
   AND o.origin->>'conversation_id'=$2 AND o.origin->>'provider_kind'='model' AND o.origin->>'source'='curation'
   AND o.origin->>'basis'=(SELECT origin->>'basis' FROM operations WHERE id=$3)
   AND NOT EXISTS (SELECT FROM jsonb_object_keys(o.after_state->'fields') f WHERE NOT EXISTS
-    (SELECT FROM release_auto_values a WHERE a.release_id=o.target_id AND a.field=f AND a.operation_id=o.id))
+    (SELECT FROM catalog_owned_field_values a WHERE a.track_id IS NULL AND a.release_id=o.target_id AND a.field=CASE f WHEN 'album_type' THEN 'album_types' ELSE f END AND a.operation_id=o.id))
   ORDER BY o.result_revision DESC`, releaseID, conversation, owner)
 		if err != nil {
 			return err
@@ -97,8 +97,8 @@ func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner, ke
  FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
  CROSS JOIN LATERAL (
   SELECT jsonb_object_agg(f.key,f.value) fields FROM jsonb_each(o.before_state->'fields') f
-  WHERE EXISTS(SELECT FROM release_auto_values a WHERE a.operation_id=o.id AND a.field=f.key)
-     OR EXISTS(SELECT FROM track_auto_values a WHERE a.operation_id=o.id AND a.field=f.key)
+  WHERE EXISTS(SELECT FROM catalog_owned_field_values a WHERE a.operation_id=o.id
+               AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END)
  ) owned WHERE d.match_operation_id=$1 AND owned.fields IS NOT NULL
  AND o.operation_type IN ('release_auto_correction','track_auto_correction') ORDER BY o.created_at DESC,o.result_revision DESC`, owner)
 	if err != nil {

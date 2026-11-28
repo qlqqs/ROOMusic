@@ -1,11 +1,28 @@
 import { decode as d } from "../../../shared/api";
 // 直接取 catalog 的解码器模块而不是公开入口：公开入口连带导入组件与 CSS，Playwright（Node）里的受控后端导入这个文件时加载不了。
-import { releaseSummaryDecoder } from "../../catalog/api/decoders";
+import { fieldJSONDecoder, releaseSummaryDecoder } from "../../catalog/api/decoders";
 import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summary";
 
 // 发行字段修正（M3）的响应解码。可修正的字段与后端 backend/internal/catalog/corrections.go 的 correctableFields 一致，
 // 顺序也是接口返回的顺序。后端新增可修正字段时，样本契约测试先失败，在这里补上才算确认前端已经知道。
-export const CORRECTABLE_FIELDS = ["title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_type"] as const;
+// 编辑发行信息里能改的字段：页面上显示的发行字段（封面另有入口）。顺序由接口给出。
+export const CORRECTABLE_FIELDS = [
+  "title",
+  "album_title",
+  "album_artist",
+  "year",
+  "release_date",
+  "first_release_date",
+  "country",
+  "genre",
+  "label",
+  "catalog_number",
+  "edition",
+  "barcode",
+  "album_type",
+  "media_type",
+  "source_type",
+] as const;
 export type CorrectableField = (typeof CORRECTABLE_FIELDS)[number];
 
 const MAX_FIELD_TEXT = 4096; // 修正值的字节上限（后端 maxCorrectionTextBytes）；扫描值同样有界
@@ -47,31 +64,81 @@ const correctionFieldDecoder = d.object({
   uncertain: d.boolean(),
 });
 
+const releaseManualFields = [...CORRECTABLE_FIELDS, "album_types", "release_date", "album_title", "media_type", "source_type", "country", "status", "packaging", "language", "script", "release_group_title", "first_release_date", "media_formats", "disc_ids", "artwork"] as const;
+const trackManualFields = ["title", "artist", "role_credits", "track_number", "disc_number", "duration_ms", "lyrics", "isrc", "artwork", "recording_title", "works"] as const;
+const credit = d.object({ role: d.string(), name: d.string(), mbid: d.optional(d.string()) });
+const credits = d.array(credit, { max: d.unbounded });
+const work = d.object({ title: d.string(), mbid: d.optional(d.string()), credits });
+const artworkRef = d.object({ ref: d.string({ min: 1, max: d.unbounded }) });
+type ManualValue = FieldValue | d.Infer<typeof artworkRef> | d.Infer<typeof credit>[] | d.Infer<typeof work>[];
+
+function manualValueDecoder(field: string): d.Decoder<ManualValue> {
+  switch (field) {
+    case "year": return d.integer({ min: 1, max: 9999 });
+    case "disc_number": case "duration_ms": return d.integer();
+    case "genre": case "album_types": case "album_type": case "disc_ids": case "isrc": case "media_formats":
+      return d.array(d.string({ max: d.unbounded }), { max: d.unbounded });
+    case "role_credits": return credits;
+    case "works": return d.array(work, { max: d.unbounded });
+    case "artwork": return artworkRef;
+    case "lyrics": return d.string({ max: 65536 });
+    default: return d.string({ max: MAX_FIELD_TEXT });
+  }
+}
+
+function manualFields(names: readonly string[]) {
+  const fieldKey = d.oneOf(names);
+  const named = d.object({ field: fieldKey });
+  return d.array((raw, path) => {
+    const value = manualValueDecoder(named(raw, path).field);
+    const intent = { mode: d.oneOf(["set", "null"]), value: d.optional(value) };
+    return d.object({
+      field: fieldKey, scan_value: d.nullable(value), correction: d.nullable(d.object(intent)),
+      auto: d.nullable(d.object({ ...intent, operation_id: d.uuid(), provider_kind: d.oneOf(["source", "model"]), provider: d.string({ max: MAX_PROVIDER }) })),
+      effective_value: d.nullable(value), uncertain: d.boolean(),
+    })(raw, path);
+  }, { max: names.length });
+}
+
+export const releaseManualFieldsDecoder = manualFields(releaseManualFields);
+export const trackManualFieldsDecoder = manualFields(trackManualFields);
+
+// 现有编辑页沿用已实现的控件；新界面可直接使用完整字段解码器。
+function editorFields<T>(rows: typeof releaseManualFieldsDecoder, editorNames: readonly string[], decodeField: d.Decoder<T>): d.Decoder<T[]> {
+  return (input, path) => {
+    const seen = new Set<string>();
+    return rows(input, path).flatMap((item, index) => {
+      const field = item.field === "album_types" ? "album_type" : item.field;
+      if (seen.has(field)) throw new d.DecodeError(`${path}[${index}].field`, "字段重复");
+      seen.add(field);
+      return editorNames.includes(field) ? [{ order: editorNames.indexOf(field), value: decodeField({ ...item, field }, `${path}[${index}]`) }] : [];
+    })
+      // 编辑框按页面上的字段顺序排（显示名紧跟标题、日期与地区跟着年份），不按接口返回的顺序。
+      .sort((a, b) => a.order - b.order)
+      .map((entry) => entry.value);
+  };
+}
+
 const correctionStateShape = {
   release_id: d.uuid(),
   revision: d.integer({ min: 1 }),
-  fields: d.array(correctionFieldDecoder, { max: CORRECTABLE_FIELDS.length }),
+  fields: editorFields(releaseManualFieldsDecoder, CORRECTABLE_FIELDS, correctionFieldDecoder),
 };
 
 const correctionStateDecoder = d.object(correctionStateShape);
 
-// 曲目字段修正（M7 I）：曲目标题与曲目艺人，各自的人工修改版本号（不占发行的版本号）；两个字段都必填，修正只有 set。
-export const TRACK_CORRECTABLE_FIELDS = ["title", "artist"] as const;
+// 曲目字段修正（M7 I）：页面上显示的曲目字段，各自的人工修改版本号（不占发行的版本号）。曲目标题与曲目艺人必填；
+// 其余字段可以明确设空。值按统一编码（曲号是文字，碟号是整数，角色署名与作品是对象数组，歌词保留换行）。
+export const TRACK_CORRECTABLE_FIELDS = ["title", "artist", "track_number", "disc_number", "role_credits", "works", "lyrics"] as const;
 export type TrackCorrectableField = (typeof TRACK_CORRECTABLE_FIELDS)[number];
-const trackTextDecoder = d.string({ max: MAX_FIELD_TEXT });
-const trackCorrectionFieldDecoder = d.object({
-  field: d.oneOf(TRACK_CORRECTABLE_FIELDS),
-  scan_value: d.nullable(trackTextDecoder),
-  correction: d.nullable(d.object({ mode: d.literal("set"), value: trackTextDecoder })),
-  auto: d.nullable(d.object({ mode: d.literal("set"), value: trackTextDecoder, operation_id: d.uuid(), provider_kind: d.oneOf(["source", "model"] as const), provider: d.string({ min: 1, max: MAX_PROVIDER }) })),
-  effective_value: d.nullable(trackTextDecoder),
-  uncertain: d.boolean(),
-});
+type TrackManualRow = d.Infer<typeof trackManualFieldsDecoder>[number];
+// 行已经按字段的值种类解码过（manualFields），这里只收窄字段名。
+const trackCorrectionFieldDecoder: d.Decoder<TrackManualRow & { field: TrackCorrectableField }> = (input) => input as TrackManualRow & { field: TrackCorrectableField };
 const trackCorrectionStateShape = {
   track_id: d.uuid(),
   release_id: d.uuid(),
   revision: d.integer({ min: 1 }),
-  fields: d.array(trackCorrectionFieldDecoder, { max: TRACK_CORRECTABLE_FIELDS.length }),
+  fields: editorFields(trackManualFieldsDecoder, TRACK_CORRECTABLE_FIELDS, trackCorrectionFieldDecoder),
 };
 const trackCorrectionStateDecoder = d.object(trackCorrectionStateShape);
 const trackCorrectionResultDecoder = d.object({ ...trackCorrectionStateShape, operation_id: d.uuid() });
@@ -97,12 +164,17 @@ const groupDefaultResultDecoder = d.object({
 
 // 核对问题（M4 第二项）：可以标记为已核对的四类问题，与后端 backend/internal/catalog/issue_review.go 的取值一致。
 export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type"] as const;
-export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number];
+type FieldIssueKind = "uncertain" | "model_external_mismatch" | "model_rejected";
+export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number] | `${FieldIssueKind}:${string}`;
+const issueKeyDecoder = d.string({
+  max: 128,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|(uncertain|model_external_mismatch|model_rejected):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+}) as d.Decoder<ReviewableIssue>;
 
 // 核对或取消核对成功的响应：发行、问题、现在是否有核对、新的人工修改版本号与这次操作的 ID（撤销用）。
 const issueReviewResultDecoder = d.object({
   release_id: d.uuid(),
-  issue: d.oneOf(REVIEWABLE_ISSUES),
+  issue: issueKeyDecoder,
   reviewed: d.boolean(),
   revision: d.integer({ min: 1 }),
   operation_id: d.uuid(),
@@ -110,7 +182,6 @@ const issueReviewResultDecoder = d.object({
 
 // 问题列表与版本的问题（管理员）。上限与后端一致（backend/internal/catalog/issue_read.go）：超界的响应整体拒绝。
 const MAX_ISSUE_PAGE_ITEMS = 100;
-const MAX_FIELD_ISSUES = 100; // 字段决定的上限（maxReleaseEvidence）
 const MAX_ISSUE_CANDIDATES = 20;
 const MAX_ISSUE_SOURCE_REFS = 100;
 const MAX_ISSUE_SIBLINGS = 20;
@@ -120,14 +191,20 @@ const MAX_ISSUE_TEXT = 500; // 值、候选、原因码与来源路径，后端�
 const ISSUE_STATUSES = ["open", "reviewed"] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 
-const issueCountsDecoder = d.object({
+const fieldIssueCounts = {
   fields: d.integer({ min: 0 }),
+  uncertain: d.integer({ min: 0 }),
+  model_external_mismatch: d.integer({ min: 0 }),
+  model_rejected: d.integer({ min: 0 }),
+};
+const issueCountsDecoder = d.object({
+  ...fieldIssueCounts,
   grouping: d.integer({ min: 0, max: 1 }),
   missing_tracks: d.integer({ min: 0 }),
 });
 const issueSummaryCountsDecoder = d.object({
   all: d.integer({ min: 0 }),
-  fields: d.integer({ min: 0 }),
+  ...fieldIssueCounts,
   grouping: d.integer({ min: 0 }),
   missing_tracks: d.integer({ min: 0 }),
 });
@@ -143,7 +220,7 @@ const issueListItemDecoder = d.object({
 });
 const issuePageDecoder = d.object({
   items: d.array(issueListItemDecoder, { max: MAX_ISSUE_PAGE_ITEMS }),
-  summary: d.object({ open: issueSummaryCountsDecoder, reviewed: issueSummaryCountsDecoder }),
+  summary: d.object({ open: issueSummaryCountsDecoder, reviewed: issueSummaryCountsDecoder, processing: d.optional(d.integer({ min: 0 })) }),
   pagination: d.object({
     page: d.integer({ min: 1 }),
     page_size: d.integer({ min: 1, max: MAX_ISSUE_PAGE_ITEMS }),
@@ -161,8 +238,14 @@ const issueReviewDecoder = d.object({
 const basisDecoder = d.string({ min: 64, max: 64 });
 const issueTextDecoder = d.string({ max: MAX_ISSUE_TEXT });
 
-// 字段名按字符串解码（与证据一致）；只有来源类型与介质类型 reviewable 为真，并带依据令牌。
+// 每个字段条目带独立核对键，曲目字段同时给出曲目编号。
 const fieldIssueDecoder = d.object({
+  kind: d.optional(d.oneOf(["uncertain", "model_external_mismatch", "model_rejected"] as const)),
+  track_id: d.optional(d.nullable(d.uuid())),
+  track_title: d.nullable(d.string()),
+  disc: d.nullable(d.integer({ min: 0 })),
+  position: d.nullable(d.integer({ min: 0 })),
+  issue: d.optional(issueKeyDecoder),
   field: d.string({ min: 1, max: 64 }),
   value: d.nullable(issueTextDecoder),
   reason_code: d.nullable(issueTextDecoder),
@@ -208,7 +291,7 @@ const releaseIssuesDecoder = d.object({
   revision: d.integer({ min: 1 }),
   release: releaseSummaryDecoder,
   edition: d.nullable(d.string()),
-  fields: d.array(fieldIssueDecoder, { max: MAX_FIELD_ISSUES }),
+  fields: d.array(fieldIssueDecoder, { max: Number.MAX_SAFE_INTEGER }),
   grouping: d.nullable(groupingIssueDecoder),
   missing_tracks: d.nullable(missingTracksIssueDecoder),
 });
@@ -250,73 +333,55 @@ const operationAlbumDecoder = d.object({ id: d.uuid(), title: d.string(), visibl
 // 目标是艺人的记录（M5 ⑤）：艺人现在的名字；已经合并进别的艺人时 redirect_artist_id 是现在的艺人，没有可显示的曲目时 visible 为 false。
 const operationArtistDecoder = d.object({ id: d.uuid(), name: d.string(), visible: d.boolean(), redirect_artist_id: d.nullable(d.uuid()) });
 
-const fieldStateDecoder = d.object({ correction: d.nullable(correctionDecoder), effective: d.nullable(fieldValueDecoder) });
+// 修改记录里的字段与值：字段是统一字段名（人工能改的发行与曲目字段、外部资料补上的全部字段），值按统一编码原样记录（任意 JSON）。
+// 新字段不会让操作记录读不出来；显示时字段名与值由 labels 与 catalog 的格式化给出，不认识的原样显示。
+const historyFieldDecoder = d.string({ min: 1, max: 64 });
+const historyValueDecoder = fieldJSONDecoder;
+const historyIntentDecoder = d.object({ mode: d.oneOf(["set", "null"] as const), value: d.optional(historyValueDecoder) });
+const fieldStateDecoder = d.object({ correction: d.nullable(historyIntentDecoder), effective: d.nullable(historyValueDecoder) });
 const correctionChangesDecoder = d.object({
   kind: d.literal("release_correction"),
-  fields: d.array(
-    d.object({ field: d.oneOf(CORRECTABLE_FIELDS), before: fieldStateDecoder, after: fieldStateDecoder }),
-    { max: CORRECTABLE_FIELDS.length },
-  ),
+  fields: d.array(d.object({ field: historyFieldDecoder, before: fieldStateDecoder, after: fieldStateDecoder }), { max: d.unbounded }),
 });
-// 自动整理写入发行字段（M7 A）：前后是自动层的意图（没有自动值为 null）与当时的有效值。有人工修正时有效值不随自动值变化。
+// 自动整理写入发行字段（M7 A）：前后是自动层的意图（没有自动值为 null）与当时的有效值。有效值按层序得出，自动值被排在前面的值盖住时不变。
 // auto 另带写入这个值的操作：撤销恢复的是前态的值与它原来的写入者。
 // 整理链 F 起另带写入方级别（4 程序依据外部源 … 1 模型从本地文字整理）与写入时依据的扫描值；升级前写入的没有这两项。
 const writerLevelDecoder = d.optional(d.integer({ min: 1, max: 4 }));
 const ownedAutoDecoder = d.object({
   mode: d.oneOf(["set", "null"] as const),
-  value: d.optional(fieldValueDecoder),
+  value: d.optional(historyValueDecoder),
   operation_id: d.uuid(),
   writer_level: writerLevelDecoder,
-  scan_basis: d.optional(d.nullable(fieldValueDecoder)),
+  scan_basis: d.optional(d.nullable(historyValueDecoder)),
 });
-const autoFieldStateDecoder = d.object({ auto: d.nullable(ownedAutoDecoder), effective: d.nullable(fieldValueDecoder) });
+const autoFieldStateDecoder = d.object({ auto: d.nullable(ownedAutoDecoder), effective: d.nullable(historyValueDecoder) });
 const autoCorrectionChangesDecoder = d.object({
   kind: d.literal("release_auto_correction"),
-  fields: d.array(
-    d.object({ field: d.oneOf(CORRECTABLE_FIELDS), before: autoFieldStateDecoder, after: autoFieldStateDecoder }),
-    { max: CORRECTABLE_FIELDS.length },
-  ),
+  fields: d.array(d.object({ field: historyFieldDecoder, before: autoFieldStateDecoder, after: autoFieldStateDecoder }), { max: d.unbounded }),
 });
-// 曲目字段的人工修正与自动补全（M7 I）：形状同发行的两种，另带曲目（当前的有效标题）；字段只有曲目标题与曲目艺人。
+// 曲目字段的人工修正与自动补全（M7 I）：形状同发行的两种，另带曲目（当前的有效标题）。
 const trackRefDecoder = d.object({ id: d.uuid(), title: d.string() });
-const trackFieldStateDecoder = d.object({ correction: d.nullable(d.object({ mode: d.literal("set"), value: trackTextDecoder })), effective: d.nullable(trackTextDecoder) });
 const trackCorrectionChangesDecoder = d.object({
   kind: d.literal("track_correction"),
   track: trackRefDecoder,
-  fields: d.array(d.object({ field: d.oneOf(TRACK_CORRECTABLE_FIELDS), before: trackFieldStateDecoder, after: trackFieldStateDecoder }), { max: TRACK_CORRECTABLE_FIELDS.length }),
+  fields: d.array(d.object({ field: historyFieldDecoder, before: fieldStateDecoder, after: fieldStateDecoder }), { max: d.unbounded }),
 });
-const trackOwnedAutoDecoder = d.object({
-  mode: d.literal("set"),
-  value: trackTextDecoder,
-  operation_id: d.uuid(),
-  writer_level: writerLevelDecoder,
-  scan_basis: d.optional(d.nullable(trackTextDecoder)),
-});
-const trackAutoFieldStateDecoder = d.object({ auto: d.nullable(trackOwnedAutoDecoder), effective: d.nullable(trackTextDecoder) });
 const trackAutoCorrectionChangesDecoder = d.object({
   kind: d.literal("track_auto_correction"),
   track: trackRefDecoder,
-  fields: d.array(d.object({ field: d.oneOf(TRACK_CORRECTABLE_FIELDS), before: trackAutoFieldStateDecoder, after: trackAutoFieldStateDecoder }), { max: TRACK_CORRECTABLE_FIELDS.length }),
+  fields: d.array(d.object({ field: historyFieldDecoder, before: autoFieldStateDecoder, after: autoFieldStateDecoder }), { max: d.unbounded }),
 });
 // 自动值作废（整理链 F）：自动值依据的扫描值变了（例如标签改了），自动值退出有效值。记录沿用自动修正的操作类型，
 // 前后两侧另带当时的扫描值；撤销作废恢复原来的自动值。
-const invalidationFieldStateDecoder = d.object({ auto: d.nullable(ownedAutoDecoder), effective: d.nullable(fieldValueDecoder), scan_value: d.nullable(fieldValueDecoder) });
+const invalidationFieldStateDecoder = d.object({ auto: d.nullable(ownedAutoDecoder), effective: d.nullable(historyValueDecoder), scan_value: d.nullable(historyValueDecoder) });
 const autoInvalidationChangesDecoder = d.object({
   kind: d.literal("release_auto_invalidation"),
-  fields: d.array(
-    d.object({ field: d.oneOf(CORRECTABLE_FIELDS), before: invalidationFieldStateDecoder, after: invalidationFieldStateDecoder }),
-    { max: CORRECTABLE_FIELDS.length },
-  ),
-});
-const trackInvalidationFieldStateDecoder = d.object({
-  auto: d.nullable(trackOwnedAutoDecoder),
-  effective: d.nullable(trackTextDecoder),
-  scan_value: d.nullable(trackTextDecoder),
+  fields: d.array(d.object({ field: historyFieldDecoder, before: invalidationFieldStateDecoder, after: invalidationFieldStateDecoder }), { max: d.unbounded }),
 });
 const trackAutoInvalidationChangesDecoder = d.object({
   kind: d.literal("track_auto_invalidation"),
   track: trackRefDecoder,
-  fields: d.array(d.object({ field: d.oneOf(TRACK_CORRECTABLE_FIELDS), before: trackInvalidationFieldStateDecoder, after: trackInvalidationFieldStateDecoder }), { max: TRACK_CORRECTABLE_FIELDS.length }),
+  fields: d.array(d.object({ field: historyFieldDecoder, before: invalidationFieldStateDecoder, after: invalidationFieldStateDecoder }), { max: d.unbounded }),
 });
 // 自动整理补的外部封面与外部歌词（M7 B2）：本地没有时才写入，一个发行一张、一首曲目一份；撤销就是去掉它。
 // 来源是外部源的标识，外部编号按不可信文本显示。封面的 resource_id 在撤销之后可能已经读不到图片。
@@ -396,7 +461,7 @@ const defaultChangesDecoder = d.object({ kind: d.literal("release_group_default"
 const issueReviewStateDecoder = d.object({ reviewed: d.boolean(), track_count: d.nullable(d.integer({ min: 0 })) });
 const issueReviewChangesDecoder = d.object({
   kind: d.literal("release_issue_review"),
-  issue: d.oneOf(REVIEWABLE_ISSUES),
+  issue: issueKeyDecoder,
   from: issueReviewStateDecoder,
   to: issueReviewStateDecoder,
 });

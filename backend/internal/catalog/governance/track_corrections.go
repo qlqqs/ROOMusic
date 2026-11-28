@@ -3,13 +3,14 @@ package governance
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -34,16 +35,23 @@ func (s *Store) LoadTrackCorrectionState(ctx context.Context, trackID string) (T
 }
 
 func (s *Store) loadTrackCorrectionState(ctx context.Context, trackID string, present bool) (TrackCorrectionState, error) {
+	names := make([]string, len(catalog.EditableTrackFields))
+	for i, f := range catalog.EditableTrackFields {
+		names[i] = f.Name
+	}
 	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text, m.release_id::text, t.edit_revision,
-		f.field, f.scan_value, f.effective, COALESCE(obs.inferred,false),
-		c.text_value, a.text_value, a.operation_id::text, o.origin->>'provider_kind', o.origin->>'provider',COALESCE(a.writer_level,0),a.scan_basis
-		FROM tracks t JOIN media m ON m.id=t.medium_id JOIN track_effective e ON e.id=t.id
-		CROSS JOIN LATERAL (VALUES (1,'title',t.title,e.title),(2,'artist',t.artist,e.artist)) f(position,field,scan_value,effective)
+		f.field, scan.fields->f.field, COALESCE(obs.inferred,false), c.mode,c.value,
+		a.mode,a.value,a.operation_id::text,o.origin->>'provider_kind',o.origin->>'provider',coalesce(a.writer_level,0),a.scan_basis,
+		coalesce(a.hidden_by_scan,false),effective.value
+        FROM tracks t JOIN media m ON m.id=t.medium_id
+        CROSS JOIN LATERAL (SELECT catalog_track_scan_fields(t,m) AS fields) scan
+        CROSS JOIN unnest($3::text[]) WITH ORDINALITY AS f(field,position)
 		LEFT JOIN track_observations obs ON obs.track_id=t.id AND obs.field_name=f.field
 		LEFT JOIN track_corrections c ON c.track_id=t.id AND c.field=f.field
-		LEFT JOIN track_auto_values a ON a.track_id=t.id AND a.field=f.field
-		LEFT JOIN operations o ON o.id=a.operation_id
-		WHERE t.id=$1::uuid AND (NOT $2 OR t.source_status='present') ORDER BY f.position`, trackID, present)
+		LEFT JOIN catalog_automatic_values a ON a.track_id IS NOT NULL AND a.track_id=t.id AND a.field=f.field
+		LEFT JOIN catalog_field_layers effective ON effective.track_id=t.id AND effective.field=f.field AND effective.shown
+        LEFT JOIN operations o ON o.id=a.operation_id
+		WHERE t.id=$1::uuid AND (NOT $2 OR t.source_status='present') ORDER BY f.position`, trackID, present, names)
 	if err != nil {
 		return TrackCorrectionState{}, fmt.Errorf("%w: load track corrections: %w", catalog.ErrQuery, err)
 	}
@@ -54,18 +62,38 @@ func (s *Store) loadTrackCorrectionState(ctx context.Context, trackID string, pr
 		var corrected, automatic, operation, providerKind, provider sql.NullString
 		var level catalog.AutoWriterLevel
 		var basis []byte
-		var scan, effective string
-		if err := rows.Scan(&state.TrackID, &state.ReleaseID, &state.Revision, &f.Field, &scan, &effective, &f.Uncertain,
-			&corrected, &automatic, &operation, &providerKind, &provider, &level, &basis); err != nil {
+		var hiddenByScan bool
+		var scan, manualValue, autoValue, shown []byte
+		if err := rows.Scan(&state.TrackID, &state.ReleaseID, &state.Revision, &f.Field, &scan, &f.Uncertain,
+			&corrected, &manualValue, &automatic, &autoValue, &operation, &providerKind, &provider, &level, &basis, &hiddenByScan, &shown); err != nil {
 			return TrackCorrectionState{}, fmt.Errorf("%w: read track correction field: %w", catalog.ErrQuery, err)
 		}
-		f.ScanValue, f.EffectiveValue = scan, effective
-		if corrected.Valid {
-			f.Correction = &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: corrected.String}
+		if len(scan) > 0 {
+			if err := json.Unmarshal(scan, &f.ScanValue); err != nil {
+				return TrackCorrectionState{}, err
+			}
 		}
 		if automatic.Valid {
-			f.Auto = &catalog.AutoValue{Mode: catalog.CorrectionSet, Value: automatic.String, OperationID: operation.String,
-				ProviderKind: providerKind.String, Provider: provider.String, WriterLevel: level, ScanBasis: basis}
+			intent, err := catalog.DecodeManualIntent(f.Field, automatic.String, autoValue)
+			if err != nil {
+				return TrackCorrectionState{}, err
+			}
+			f.Auto = &catalog.AutoValue{Mode: intent.Mode, Value: intent.Value, OperationID: operation.String,
+				ProviderKind: providerKind.String, Provider: provider.String, WriterLevel: level, ScanBasis: basis, HiddenByScan: hiddenByScan}
+		}
+		if len(shown) > 0 && string(shown) != "null" {
+			v, err := catalog.DecodeManualIntent(f.Field, catalog.CorrectionSet, shown)
+			if err != nil {
+				return TrackCorrectionState{}, err
+			}
+			f.EffectiveValue = v.Value
+		}
+		if corrected.Valid {
+			intent, err := catalog.DecodeManualIntent(f.Field, corrected.String, manualValue)
+			if err != nil {
+				return TrackCorrectionState{}, err
+			}
+			f.Correction = &intent
 		}
 		state.Fields = append(state.Fields, f)
 	}
@@ -74,6 +102,9 @@ func (s *Store) loadTrackCorrectionState(ctx context.Context, trackID string, pr
 	}
 	if len(state.Fields) == 0 {
 		return TrackCorrectionState{}, catalog.ErrTrackNotFound
+	}
+	if err := previewManualClears(ctx, s.database, "track", trackID, state.Fields); err != nil {
+		return TrackCorrectionState{}, err
 	}
 	return state, nil
 }
@@ -88,9 +119,9 @@ type TrackCorrectionRequest struct {
 func (r TrackCorrectionRequest) Fingerprint() string {
 	changes := make(map[string]any, len(r.Changes))
 	for name, change := range r.Changes {
-		entry := map[string]string{"mode": change.Mode}
+		entry := map[string]any{"mode": change.Mode}
 		if change.Mode == catalog.CorrectionSet {
-			entry["value"] = change.Text
+			entry["value"] = change.SetValue(name)
 		}
 		changes[name] = entry
 	}
@@ -137,12 +168,12 @@ func TrackCorrectionExecutor(request TrackCorrectionRequest) operations.Executor
 			return operations.Outcome{}, operations.Conflict("revision_conflict", "这首曲目刚被修改过，请刷新后再试")
 		}
 		changes := map[string]*catalog.CorrectionIntent{}
-		for _, field := range catalog.TrackCorrectableFields {
+		for _, field := range catalog.EditableTrackFields {
 			if change, ok := request.Changes[field.Name]; ok {
 				changes[field.Name] = nextIntent(field, change)
 			}
 		}
-		return applyTrackCorrection(ctx, tx, operationID, state, changes)
+		return applyTrackCorrection(ctx, tx, operationID, state, changes, "", nil)
 	}
 }
 
@@ -158,7 +189,7 @@ func (s TrackCorrectionState) snapshot(changes map[string]*catalog.CorrectionInt
 	}}
 	for _, f := range s.Fields {
 		if f.Field == "title" {
-			record.TrackTitle = f.EffectiveValue.(string)
+			record.TrackTitle, _ = f.EffectiveValue.(string)
 		}
 		if _, changed := changes[f.Field]; changed {
 			record.Fields[f.Field] = f.Correction
@@ -168,24 +199,22 @@ func (s TrackCorrectionState) snapshot(changes map[string]*catalog.CorrectionInt
 	return record
 }
 
-func applyTrackCorrection(ctx context.Context, tx *sql.Tx, operationID string, state TrackCorrectionState, changes map[string]*catalog.CorrectionIntent) (operations.Outcome, error) {
+func applyTrackCorrection(ctx context.Context, tx *sql.Tx, operationID string, state TrackCorrectionState, changes map[string]*catalog.CorrectionIntent, undoID string, written map[string]*catalog.CorrectionIntent) (operations.Outcome, error) {
 	for _, f := range state.Fields {
 		intent, requested := changes[f.Field]
 		if !requested {
 			continue
 		}
-		if (intent == nil && f.Correction == nil) || (intent != nil && f.Correction != nil && *intent == *f.Correction) {
+		if undoID == "" && reflect.DeepEqual(intent, f.Correction) {
 			delete(changes, f.Field)
 			continue
 		}
-		var err error
-		if intent == nil {
-			_, err = tx.ExecContext(ctx, `DELETE FROM track_corrections WHERE track_id=$1::uuid AND field=$2`, state.TrackID, f.Field)
-		} else {
-			_, err = tx.ExecContext(ctx, `INSERT INTO track_corrections(track_id,field,mode,text_value,operation_id)
-				VALUES ($1::uuid,$2,'set',$3,$4::uuid) ON CONFLICT(track_id,field)
-				DO UPDATE SET text_value=EXCLUDED.text_value, operation_id=EXCLUDED.operation_id`, state.TrackID, f.Field, intent.Value, operationID)
+		restoreAbsent := undoID != "" && written[f.Field] == nil
+		owner := undoID
+		if restoreAbsent {
+			owner = ""
 		}
+		err := writeManualIntent(ctx, tx, LayerField{Target: "track", ID: state.TrackID, Field: f.Field, Layer: "manual"}, intent, operationID, owner, restoreAbsent)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -197,7 +226,8 @@ func applyTrackCorrection(ctx context.Context, tx *sql.Tx, operationID string, s
 		return operations.Outcome{}, err
 	}
 	_, artistChanged := changes["artist"]
-	if err := refreshGovernedTrack(ctx, tx, state.ReleaseID, state.TrackID, artistChanged); err != nil {
+	_, rolesChanged := changes["role_credits"]
+	if err := refreshGovernedTrack(ctx, tx, state.ReleaseID, state.TrackID, artistChanged || rolesChanged); err != nil {
 		return operations.Outcome{}, err
 	}
 	next, err := NewStore(tx).LoadTrackCorrectionState(ctx, state.TrackID)
@@ -211,10 +241,9 @@ func applyTrackCorrection(ctx context.Context, tx *sql.Tx, operationID string, s
 }
 
 func refreshGovernedTrack(ctx context.Context, tx *sql.Tx, releaseID, trackID string, artistChanged bool) error {
+	changes := projections.Changes{Releases: []string{releaseID}, SearchTracks: []string{trackID}}
 	if artistChanged {
-		if err := artistgraph.Refresh(ctx, tx, []string{releaseID}); err != nil {
-			return err
-		}
+		changes.ArtistReleases = changes.Releases
 	}
-	return searchindex.RefreshTrack(ctx, tx, trackID)
+	return projections.Refresh(ctx, tx, changes)
 }

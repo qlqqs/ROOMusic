@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
@@ -50,7 +52,7 @@ func persistArtistEvidence(ctx context.Context, tx *sql.Tx, trackID string, evid
 	}
 	return nil
 }
-func refreshMissingArtists(ctx context.Context, tx *sql.Tx, ids []string) error {
+func refreshMissingProjections(ctx context.Context, tx *sql.Tx, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -72,7 +74,10 @@ func refreshMissingArtists(ctx context.Context, tx *sql.Tx, ids []string) error 
 	if err != nil {
 		return err
 	}
-	return artistgraph.Refresh(ctx, tx, releases)
+	if err := projections.Refresh(ctx, tx, projections.Changes{Releases: releases, ArtistReleases: releases}); err != nil {
+		return err
+	}
+	return searchindex.RefreshTrackVisibility(ctx, tx, ids)
 }
 
 // 已由解析器分开的明确多值保留；紧凑斜杠只有在整串不匹配已有名字时才拆开。

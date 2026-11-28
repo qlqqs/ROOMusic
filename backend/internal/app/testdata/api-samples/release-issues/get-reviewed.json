@@ -12,32 +12,57 @@
           "CD",
           "Vinyl"
         ],
+        "disc": null,
         "field": "media_type",
+        "issue": "media_type",
+        "kind": "uncertain",
+        "position": null,
         "reason_code": "inconsistent_candidates",
         "review": null,
         "reviewable": true,
         "status": "open",
+        "track_id": null,
+        "track_title": null,
         "value": "CD"
+      },
+      {
+        "basis": "0000000000000000000000000000000000000000000000000000000000000002",
+        "candidate_track_counts": null,
+        "candidates": [
+          "Sample Quartet"
+        ],
+        "disc": 1,
+        "field": "artist",
+        "issue": "uncertain:00000000-0000-4000-8000-000000000001:artist",
+        "kind": "uncertain",
+        "position": 1,
+        "reason_code": "inferred_value",
+        "review": null,
+        "reviewable": true,
+        "status": "open",
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "track_title": "Sample Split Album track 1",
+        "value": "Sample Quartet"
       }
     ],
-    "group_id": "00000000-0000-4000-8000-000000000001",
+    "group_id": "00000000-0000-4000-8000-000000000002",
     "grouping": {
-      "basis": "0000000000000000000000000000000000000000000000000000000000000002",
+      "basis": "0000000000000000000000000000000000000000000000000000000000000003",
       "reason_codes": [
         "same_directory_conflict"
       ],
       "review": {
-        "operation_id": "00000000-0000-4000-8000-000000000002",
+        "operation_id": "00000000-0000-4000-8000-000000000003",
         "reviewed_at": "2026-01-01T00:00:01Z",
         "reviewer": {
-          "id": "00000000-0000-4000-8000-000000000003",
+          "id": "00000000-0000-4000-8000-000000000004",
           "username": "curator"
         }
       },
       "siblings": [
         {
-          "group_id": "00000000-0000-4000-8000-000000000004",
-          "release_id": "00000000-0000-4000-8000-000000000005",
+          "group_id": "00000000-0000-4000-8000-000000000005",
+          "release_id": "00000000-0000-4000-8000-000000000006",
           "title": "Sample Split Album II"
         }
       ],
@@ -49,29 +74,29 @@
       "truncated": false
     },
     "missing_tracks": {
-      "basis": "0000000000000000000000000000000000000000000000000000000000000003",
+      "basis": "0000000000000000000000000000000000000000000000000000000000000004",
       "count": 2,
       "review": {
-        "operation_id": "00000000-0000-4000-8000-000000000006",
+        "operation_id": "00000000-0000-4000-8000-000000000007",
         "reviewed_at": "2026-01-01T00:00:02Z",
         "reviewer": {
-          "id": "00000000-0000-4000-8000-000000000003",
+          "id": "00000000-0000-4000-8000-000000000004",
           "username": "curator"
         }
       },
       "status": "open",
       "tracks": [
         {
-          "id": "00000000-0000-4000-8000-000000000007",
+          "id": "00000000-0000-4000-8000-000000000008",
           "last_seen_at": "2026-01-01T00:00:00Z",
           "medium_position": 1,
           "position": 2,
           "reviewed": true,
-          "source": "00000000-0000-4000-8000-000000000008/1.flac",
+          "source": "00000000-0000-4000-8000-000000000009/1.flac",
           "title": "Sample Split Album track 2"
         },
         {
-          "id": "00000000-0000-4000-8000-000000000009",
+          "id": "00000000-0000-4000-8000-000000000010",
           "last_seen_at": "2026-01-01T00:00:03Z",
           "medium_position": 1,
           "position": 3,
@@ -90,10 +115,10 @@
       "artist": "Sample Quartet",
       "artist_refs": [],
       "artwork": null,
-      "attention_count": 2,
+      "attention_count": 3,
       "edition": "Live",
       "group_title": null,
-      "id": "00000000-0000-4000-8000-000000000008",
+      "id": "00000000-0000-4000-8000-000000000009",
       "media_type": null,
       "medium_count": 1,
       "source_type": null,
@@ -101,7 +126,7 @@
       "track_count": 1,
       "year": 2012
     },
-    "release_id": "00000000-0000-4000-8000-000000000008",
+    "release_id": "00000000-0000-4000-8000-000000000009",
     "revision": 5
   },
   "status": 200

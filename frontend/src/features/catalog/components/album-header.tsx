@@ -7,7 +7,7 @@ import type { ReleaseDetailDTO, ReleaseSummaryDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { albumArtistRefsOf } from "../api/track-summary";
 import { formatSpokenDuration } from "../../../shared/lib/duration";
-import { albumArtistOf, fieldMarksOf, formatGenres, totalDuration } from "../format";
+import { albumArtistOf, formatGenres, totalDuration, type FieldLayers } from "../format";
 import styles from "./album-header.module.css";
 import { ArtistNames } from "./artist-names";
 import { Cover } from "./cover";
@@ -84,12 +84,12 @@ function SharedCredits({ groups }: { groups: readonly TrackCreditGroup[] }) {
  * 专辑详情的页头（经 Page 的 header 插槽替换默认页头，渲染唯一的 h1，文字与页面标题相同）：
  * 标题上方是“‹ 专辑”（读屏名“返回专辑列表”）；封面在左，右侧依次是专辑名、专辑艺人、一行概况、全部曲目共有的署名与操作区，整体底对齐封面。
  * 容器窄（手机）时封面放大居中，文字与操作行一起居中。
- * “需要关注”只是提示核对，这里不把它写成错误；旁边的“查看来源与证据”展开页面底部的那个区块并滚过去。
+ * “需要关注”只是提示核对，这里不把它写成错误；旁边的“查看取值来历”展开页面底部的那个区块并滚过去。
  */
 const noFilters: AlbumSearch = {};
 
 export function AlbumHeader({ release, detail, list = noFilters, compactTitle = false, actions }: AlbumHeaderProps) {
-  const marks = detail === undefined ? { corrected: [], auto: undefined } : fieldMarksOf(detail);
+  const marks: FieldLayers = detail === undefined ? {} : detail.field_layers;
   const artist = albumArtistOf(release);
   const media = detail?.media;
   const shared = useMemo(() => (media === undefined ? [] : sharedTrackCredits(media).groups), [media]);
@@ -105,10 +105,15 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
         </div>
         <div className={styles.info}>
           <div className={styles.heading} data-compact={compactTitle ? "" : undefined}>
-            <h1>{release.album_title}</h1>
+            {/* 来源图标在标题外面：读屏的标题名只是专辑名，图标另读。h1 行内显示，图标跟在标题末尾、随对齐方式走。 */}
+            <div className={styles.titleLine}>
+              <h1>{release.album_title}</h1>
+              <FieldMarkTag layers={marks} field="album_title" />
+            </div>
             {artist === "" ? null : (
               <p className={styles.artist}>
                 <ArtistNames text={artist} refs={albumArtistRefsOf(release)} />
+                <FieldMarkTag layers={marks} field="album_artist" />
               </p>
             )}
           </div>
@@ -120,7 +125,7 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
                   {fact.value}
                   {fact.field !== undefined && hasFieldMark(marks, fact.field) ? (
                     <span className={styles.factTag}>
-                      <FieldMarkTag marks={marks} field={fact.field} />
+                      <FieldMarkTag layers={marks} field={fact.field} />
                     </span>
                   ) : null}
                 </li>
@@ -134,9 +139,9 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
               <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
                 需要关注
               </StatusTag>{" "}
-              {/* 直接展开页面底部的“来源与证据”并滚过去，不让人自己往下找。 */}
+              {/* 直接展开页面底部的“取值来历”并滚过去，不让人自己往下找。 */}
               <button type="button" className={styles.evidenceLink} onClick={() => revealDisclosure(EVIDENCE_SECTION_ID)}>
-                查看来源与证据
+                查看取值来历
               </button>
             </p>
           ) : null}

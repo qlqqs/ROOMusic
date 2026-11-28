@@ -4,8 +4,7 @@ import type { ComparedReleaseDTO } from "../api/decoders";
 import { versionLabel, type ComparisonCell, type ComparisonRow } from "../comparison";
 import styles from "./comparison-table.module.css";
 import { DefaultVersionTag } from "./default-version-tag";
-import { AutoFilledTag } from "./auto-filled-tag";
-import { ManualCorrectionTag } from "./manual-correction-tag";
+import { FieldLayerMark } from "./field-mark-tag";
 
 type ComparisonTableProps = {
   releases: readonly ComparedReleaseDTO[];
@@ -16,7 +15,7 @@ type ComparisonTableProps = {
   renderViewLink: (release: ComparedReleaseDTO, index: number) => ReactNode;
 };
 
-/** 一个格的内容。与基准列不同的值加下划线并带读屏文字（不只靠颜色）；没有值写“—”；人工修正带标记。 */
+/** 一个格的内容。与基准列不同的值加下划线并带读屏文字（不只靠颜色）；没有值写“—”；非扫描值带来源标记。 */
 function CellValue({ cell }: { cell: ComparisonCell }) {
   const empty = cell.lines.length === 0;
   const lines = empty ? null : cell.lines.length === 1 ? <span className={styles.text}>{cell.lines[0]}</span> : (
@@ -40,17 +39,7 @@ function CellValue({ cell }: { cell: ComparisonCell }) {
       ) : (
         lines
       )}
-      {cell.corrected ? (
-        <>
-          {" "}
-          <ManualCorrectionTag />
-        </>
-      ) : cell.autoFilled ? (
-        <>
-          {" "}
-          <AutoFilledTag />
-        </>
-      ) : null}
+      {cell.layer === undefined ? null : <FieldLayerMark layer={cell.layer} />}
       {cell.differs ? <VisuallyHidden>（与{versionLabel(0)} 不同）</VisuallyHidden> : null}
     </div>
   );

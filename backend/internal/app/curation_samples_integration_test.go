@@ -118,6 +118,7 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	samples.forbid(f.admin.token)
 	track, _ := f.tagged(t)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
+	refreshFixtureLayers(t, app, f.a)
 
 	single, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{
 		title: "合成冲突单曲", artist: "合成单曲艺人", tracks: []string{"present"},
@@ -126,6 +127,7 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	mustExec(t, app, `UPDATE releases SET candidate_kind='loose_unknown' WHERE id=$1`, single)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=100,title='合成单曲录音' WHERE id=$1`, singleTrack)
 	programTag(t, app, singleTrack, "isrc", isrc)
+	refreshFixtureLayers(t, app, single)
 	length := int64(100000)
 	artist := []sources.Credit{{Name: "合成单曲艺人"}}
 	// 候选按固定录音编号排序。两种写法归一后都能通过曲名核对。

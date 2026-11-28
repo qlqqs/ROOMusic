@@ -215,7 +215,7 @@ const subjectText: Record<string, string> = {
 
 /** 标记的类别：字段名，或封面、歌词、外部对应、归组；曲目上的标题与艺人（M7 I）写“曲目标题”“曲目艺人”。 */
 export function suppressionSubjectText(item: SuppressionDTO): string {
-  if (item.target_type === "track" && (item.subject === "title" || item.subject === "artist")) return trackFieldLabels[item.subject];
+  if (item.target_type === "track" && trackFieldLabels[item.subject] !== undefined) return trackFieldLabels[item.subject] ?? item.subject;
   if (item.subject in correctionFieldLabels) return correctionFieldLabels[item.subject as CorrectableField];
   return subjectText[item.subject] ?? item.subject;
 }

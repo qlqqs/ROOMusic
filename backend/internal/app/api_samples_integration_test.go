@@ -22,6 +22,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -316,6 +317,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 		VALUES($1::uuid,$2,'image/webp',640,480,'sample-cover.webp','embedded')`, releaseID, strings.Repeat("c", 64)); err != nil {
 		t.Fatalf("insert artwork fixture: %v", err)
 	}
+	refreshFixtureLayers(t, application, releaseID)
 	samples.record("release-groups/list-one-with-artwork", call(http.MethodGet, "/api/v1/release-groups?page_size=1", nil, admin), http.StatusOK)
 
 	// 目录恢复与操作记录；再补一条失败记录（当前后端不会写入失败操作，但表允许，界面必须能显示）。
@@ -394,7 +396,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	// 默认版本（M4）：它改变这张专辑的代表版本，并新增专辑目标的记录，所以放在上面的样本之后，已有样本不受影响。
 	recordGroupDefaultSamples(t, application, samples, call, admin)
 	// 核对问题（M4 第二项）：新建一张有问题的合成专辑，放在最后，已有样本不受影响。
-	recordIssueReviewSamples(t, application, samples, call, admin)
+	recordIssueReviewSamples(t, samples)
 	recordClaimSamples(t, application, samples, call, admin)
 	recordAudioAnalysisSamples(t, application, samples, call, admin)
 	// 改路径样本放在最后，不改变之前的目录、操作记录与扫描样本。
@@ -415,7 +417,6 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordRelaxedMatchSamples(t, samples)
 	recordAlbumRetryProgressSample(t, samples)
 	recordModelQuotaProgressSample(t, samples)
-	recordModelCorrectionSamples(t, samples)
 	samples.finish()
 }
 
@@ -1011,6 +1012,7 @@ func recordListeningSamples(t *testing.T, application *integrationTestApplicatio
 		VALUES($1::uuid,$2,'image/webp',640,480,'sample-listening-cover.webp','embedded')`, releaseID, strings.Repeat("d", 64)); err != nil {
 		t.Fatalf("insert artwork fixture: %v", err)
 	}
+	refreshFixtureLayers(t, application, releaseID)
 	key := func(suffix string) map[string]string {
 		return map[string]string{"Idempotency-Key": "00000000-0000-4000-8000-00000000" + suffix}
 	}
@@ -1021,10 +1023,11 @@ func recordListeningSamples(t *testing.T, application *integrationTestApplicatio
 	samples.record("listening/plays-cleared", call(http.MethodDelete, "/api/v1/me/plays", nil, admin), http.StatusOK)
 }
 
-// recordCorrectionSamples 记录发行字段修正接口：修正状态、设值与设空的成功响应、修正后的状态与详情（带 corrected_fields），
+// recordCorrectionSamples 记录发行字段修正接口：修正状态、设值与设空的成功响应、修正后的状态与详情（带字段来源），
 // 以及无效修正、没有变化与过期版本三种错误。素材是 recordAlbumDetailSamples 扫描出的合成双碟专辑。
 func recordCorrectionSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
 	t.Helper()
+	recordProvenanceSamples(t, samples)
 	var releaseID string
 	if err := application.database.QueryRow(`SELECT id::text FROM releases WHERE title='Sample Symphonies'`).Scan(&releaseID); err != nil {
 		t.Fatalf("read the release to correct: %v", err)
@@ -1067,6 +1070,7 @@ func recordTrackCorrectionSamples(t *testing.T, application *integrationTestAppl
 		"artist": map[string]string{"mode": "set", "value": "合成演奏者"},
 	}}
 	samples.record("tracks/corrections-patched", call(http.MethodPatch, path, body, admin, idempotencyHeader(uuid.New())), http.StatusOK)
+	samples.record("tracks/get", call(http.MethodGet, "/api/v1/tracks/"+trackID, nil, admin), http.StatusOK)
 	samples.record("releases/get-track-corrected", call(http.MethodGet, "/api/v1/releases/"+releaseID, nil, admin), http.StatusOK)
 	samples.record("operations/track-correction-list", call(http.MethodGet, "/api/v1/operations?release_id="+releaseID, nil, admin), http.StatusOK)
 	samples.record("errors/track-revision-conflict", call(http.MethodPatch, path, body, admin, idempotencyHeader(uuid.New())), http.StatusConflict)
@@ -1132,6 +1136,7 @@ func writeAutoInvalidationSampleOperations(t *testing.T, f *curationFixture) {
 	applyTrackAuto(t, f, trackAutoRequest(track, f.a, "fixture-catalog", "", map[string]any{"title": "合成自动曲目标题"}))
 	mustExec(t, app, `UPDATE releases SET title='重扫后的发行标题' WHERE id=$1`, f.a)
 	mustExec(t, app, `UPDATE tracks SET title='重扫后的曲目标题' WHERE id=$1`, track)
+	refreshFixtureLayers(t, app, f.a)
 	_, err := f.writer.LoadCurationEvidence(t.Context(), []string{f.a})
 	requireCurationOK(t, err)
 }
@@ -1168,12 +1173,28 @@ func recordGroupDefaultSamples(t *testing.T, application *integrationTestApplica
 // 依据已变化、过期版本号与筛选条件无效三种错误，以及这张专辑的操作记录。素材是直接写库的两张同一目录的合成专辑：
 // 一张有拿不准的介质类型、归组冲突与一首缺失曲目，另一张只有归组冲突（扫描从不改这些行，与扫描造出的相同；
 // 真实重扫见 TestPostgreSQLIssueReviewsSurviveARealRescan）。
-func recordIssueReviewSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
+func recordIssueReviewSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
+	// 整理中计数覆盖可见曲库；用独立夹具固定它的分母。
+	application := newIntegrationTestApplication(t)
+	user := application.createUser(t, "admin")
+	admin := &user
+	mustExec(t, application, `UPDATE users SET username='curator' WHERE id=$1`, user.id)
+	samples.forbid(user.token)
+	call := func(method, path string, body any, user *integrationTestUser, extra ...map[string]string) *httptest.ResponseRecorder {
+		headers := map[string]string{"X-Request-ID": sampleRequestID}
+		for _, h := range extra {
+			for k, v := range h {
+				headers[k] = v
+			}
+		}
+		return application.request(t, method, path, body, user, headers)
+	}
 	rootID := uuid.New()
 	mustExec(t, application, `INSERT INTO library_roots(id,path,status,revision) VALUES($1::uuid,$2,'active',1)`, rootID, filepath.Join(application.allowedRoot, "issues"))
 	releaseID, _ := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Split Album", artist: "Sample Quartet", year: 2012, tracks: []string{"present", "missing"}})
 	siblingID, _ := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Split Album II", artist: "Sample Quartet", year: 2012, tracks: []string{"present"}})
+	insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Pending Album", artist: "Sample Quartet", tracks: []string{"present"}})
 	mustExec(t, application, `UPDATE releases SET relative_directory='split', edition='Live' WHERE id=$1::uuid OR id=$2::uuid`, releaseID, siblingID)
 	mustExec(t, application, `UPDATE releases SET edition=NULL WHERE id=$1::uuid`, siblingID)
 	for _, id := range []string{releaseID, siblingID} {
@@ -1181,6 +1202,7 @@ func recordIssueReviewSamples(t *testing.T, application *integrationTestApplicat
 	}
 	mustExec(t, application, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason)
 		VALUES($1::uuid,'media_type',to_jsonb('CD'::text),'tag','medium','uncertain_apply','majority_v1',to_jsonb(ARRAY['CD','Vinyl']::text[]),'inconsistent_candidates')`, releaseID)
+	testsupport.CompleteAttentionFixture(t, application.database, releaseID, siblingID)
 	samples.record("release-issues/list", call(http.MethodGet, "/api/v1/release-issues", nil, admin), http.StatusOK)
 	samples.record("release-issues/get", call(http.MethodGet, "/api/v1/releases/"+releaseID+"/issues", nil, admin), http.StatusOK)
 	samples.record("errors/invalid-filter", call(http.MethodGet, "/api/v1/release-issues?status=ignored", nil, admin), http.StatusBadRequest)
@@ -1211,6 +1233,12 @@ func recordIssueReviewSamples(t *testing.T, application *integrationTestApplicat
 	mustExec(t, application, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
 		SELECT $2::uuid, media.id, 3, 'Sample Split Album track 3', 'Sample Quartet', 1, $3::uuid, 'split/03.flac', 'missing', NOW(), 'physical' FROM media WHERE media.release_id=$1::uuid`, releaseID, uuid.New(), rootID)
 	mustExec(t, application, `UPDATE release_field_decisions SET candidate_track_counts='[1,0]' WHERE release_id=$1 AND field_key='media_type'`, releaseID)
+	scanID := uuid.New()
+	mustExec(t, application, `INSERT INTO scan_runs(id,status,started_at) VALUES($1,'succeeded',now())`, scanID)
+	mustExec(t, application, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+        SELECT t.id,$2,'artist','filename_fallback',true,t.artist FROM tracks t JOIN media m ON m.id=t.medium_id
+        WHERE m.release_id=$1 AND t.source_status='present'`, releaseID, scanID)
+	testsupport.CompleteAttentionFixture(t, application.database, releaseID)
 	samples.record("release-issues/get-reviewed", call(http.MethodGet, "/api/v1/releases/"+releaseID+"/issues", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-reviewed", call(http.MethodGet, "/api/v1/release-issues?status=reviewed", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-missing-tracks", call(http.MethodGet, "/api/v1/release-issues?category=missing_tracks&page_size=1", nil, admin), http.StatusOK)
@@ -1235,10 +1263,11 @@ func recordClaimSamples(t *testing.T, application *integrationTestApplication, s
 	operationID := uuid.New()
 	mustExec(t, application, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
 		SELECT $1::uuid, id, 'release_correction', 'release', $2::uuid, $3::uuid, 'f', 1, 2, '{}', '{}', '{}', 'sample' FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`, operationID, sourceID, uuid.New())
-	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'title','set','Sample Replaced Album (corrected)',$2::uuid),($1::uuid,'label','set','Sample Label',$2::uuid)`, sourceID, operationID)
+	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'title','set',to_jsonb('Sample Replaced Album (corrected)'::text),$2::uuid),($1::uuid,'label','set',to_jsonb('Sample Label'::text),$2::uuid)`, sourceID, operationID)
 	mustExec(t, application, `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
 		SELECT release_id, 'grouping', jsonb_build_object('reason', reason, 'source_refs', source_refs), $2::uuid FROM release_grouping_evidence WHERE release_id=$1::uuid`, sourceID, operationID)
-	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'label','set','Sample New Label',$2::uuid)`, targetID, operationID)
+	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'label','set',to_jsonb('Sample New Label'::text),$2::uuid)`, targetID, operationID)
+	refreshFixtureLayers(t, application, sourceID, targetID)
 
 	key := func(suffix string) map[string]string {
 		return map[string]string{"Idempotency-Key": "00000000-0000-4000-8000-00000000" + suffix}
@@ -1596,7 +1625,8 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
-	if name == "operations/model-correction.json" || name == "operations/model-correction-withdrawal.json" {
+	if name == "operations/model-correction.json" || name == "operations/model-correction-withdrawal.json" ||
+		strings.HasPrefix(name, "curation/corrections-") || strings.HasPrefix(name, "curation/progress-correction") {
 		return recorder.scope == "model-correction-operations"
 	}
 	if strings.HasPrefix(name, "steward/tokens/") {
@@ -1853,4 +1883,24 @@ func isPersonalAPISample(name string) bool {
 	return strings.HasPrefix(name, "favorites/") || strings.HasPrefix(name, "ratings/") ||
 		strings.HasPrefix(name, "playlists/") || strings.HasPrefix(name, "errors/personal-") ||
 		strings.HasPrefix(name, "errors/rating-")
+}
+
+func recordProvenanceSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	f := newConfiguredCorrectionGroupFixture(t)
+	const directory = "合成专辑 (黑胶版)"
+	release, track := seedCorrectionRelease(t, f.application, f.rootID, directory, "合成专辑 (黑胶版)")
+	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"黑胶版"}]}' WHERE id=$1`, track)
+	projectCorrections(t, f.application, release)
+	run, item := claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, f.batch(t, "model"), item, curation.FillField{Target: release, Field: "edition", Value: "黑胶版", Source: curation.FillCitation{File: item.Releases[0].Files[0].ID, Tag: "COMMENT", Quote: "黑胶版"}})
+	f.apply(t, release, "musicbrainz", "", map[string]any{"label": "合成唱片", "edition": "外部版本", "barcode": "1234567890123"})
+	mustExec(t, f.application, `WITH snap AS (INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+ VALUES('musicbrainz','release',$2,'/synthetic',jsonb_build_object('label','合成唱片','barcode','1234567890123','disambiguation','外部版本'),now()) RETURNING id)
+ UPDATE release_external_values SET snapshot_id=snap.id FROM snap WHERE release_id=$1 AND source='musicbrainz'`, release, uuid.New())
+	mustExec(t, f.application, `UPDATE releases SET barcode='9876543210123' WHERE id=$1`, release)
+	_, revision, _ := f.state(t, release)
+	f.correct(t, release, int(revision), map[string]any{"year": setChange(1998)})
+	samples.record("releases/get-provenance", f.application.request(t, http.MethodGet, "/api/v1/releases/"+release, nil, &f.ordinary, nil), http.StatusOK)
+	samples.record("releases/evidence-provenance", f.application.request(t, http.MethodGet, "/api/v1/releases/"+release+"/evidence", nil, &f.admin, nil), http.StatusOK)
 }

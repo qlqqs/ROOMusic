@@ -12,8 +12,8 @@ func TestPostgreSQLArtistGraphReadyMaskedScanCreatesProfile(t *testing.T) {
 	f := newGraphReviewFixture(t)
 	f.track("", "present")
 	f.exec(`UPDATE catalog_projection_state SET target_generation=7 WHERE capability='artists'`)
-	f.exec(`INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id)
- VALUES($1::uuid,'album_artist','set','人工覆盖署名',$2::uuid)`, f.release, f.operation)
+	f.exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
+ VALUES($1::uuid,'album_artist','set',to_jsonb('人工覆盖署名'::text),$2::uuid)`, f.release, f.operation)
 	f.refresh()
 	// ready 前实际准备孤立种子，不手工写任何完成代次。
 	if err := artistgraph.RefreshProfiles(f.ctx, f.tx, []string{"a0000000-0000-4000-8000-000000000001"}); err != nil {

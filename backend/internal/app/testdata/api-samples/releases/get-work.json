@@ -11,7 +11,7 @@
     "barcode": null,
     "candidate_kind": "ordinary_directory",
     "catalog_number": null,
-    "corrected_fields": [],
+    "country": null,
     "credits": [
       {
         "artist_refs": [],
@@ -21,29 +21,18 @@
       }
     ],
     "edition": null,
-    "evidence": [
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "album_artist",
-        "rule_id": "majority_v1",
-        "source": "tag"
+    "field_layers": {
+      "album_artist": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "artist",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "album_title": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "title",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "title": {
+        "layer": "scan"
       }
-    ],
+    },
+    "first_release_date": null,
     "genres": [],
     "group_title": null,
     "id": "00000000-0000-4000-8000-000000000001",
@@ -64,6 +53,29 @@
             "credits": [],
             "cue": null,
             "duration_seconds": 240,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "lyrics": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              },
+              "works": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": 44100,
@@ -74,7 +86,13 @@
               "index": 1,
               "movement": "I. Prelude",
               "title": "Cello Suite No. 1 in G major, BWV 1007"
-            }
+            },
+            "works": [
+              {
+                "credits": [],
+                "title": "Cello Suite No. 1 in G major, BWV 1007"
+              }
+            ]
           },
           {
             "artist": "Sample Cellist",
@@ -86,6 +104,26 @@
             "credits": [],
             "cue": null,
             "duration_seconds": 240,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              },
+              "works": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000004",
             "position": 2,
             "sample_rate": 44100,
@@ -96,7 +134,13 @@
               "index": 1,
               "movement": "II. Allemande",
               "title": "Cello Suite No. 1 in G major, BWV 1007"
-            }
+            },
+            "works": [
+              {
+                "credits": [],
+                "title": "Cello Suite No. 1 in G major, BWV 1007"
+              }
+            ]
           }
         ]
       }
@@ -105,6 +149,128 @@
     "medium_count": 1,
     "merged_releases": [],
     "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_artist",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Cellist"
+      },
+      {
+        "field": "album_title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Cello Suites"
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Cello Suites"
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Sample Cellist"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 240000
+      },
+      {
+        "field": "lyrics",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "[00:01.00]External sample line\n[00:02.50]外置歌词样本"
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Cello Suite No. 1 in G major, BWV 1007: I. Prelude"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      },
+      {
+        "field": "works",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": [
+          {
+            "credits": [],
+            "title": "Cello Suite No. 1 in G major, BWV 1007"
+          }
+        ]
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Sample Cellist"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 240000
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Cello Suite No. 1 in G major, BWV 1007: II. Allemande"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "2"
+      },
+      {
+        "field": "works",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": [
+          {
+            "credits": [],
+            "title": "Cello Suite No. 1 in G major, BWV 1007"
+          }
+        ]
+      }
+    ],
+    "release_date": null,
     "revision": 1,
     "source_type": null,
     "title": "Sample Cello Suites",

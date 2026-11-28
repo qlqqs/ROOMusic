@@ -16,7 +16,7 @@
     "barcode": null,
     "candidate_kind": "ordinary_directory",
     "catalog_number": null,
-    "corrected_fields": [],
+    "country": null,
     "credits": [
       {
         "artist_refs": [],
@@ -26,36 +26,24 @@
       }
     ],
     "edition": null,
-    "evidence": [
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "album_artist",
-        "rule_id": "majority_v1",
-        "source": "tag"
+    "field_layers": {
+      "album_artist": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "artist",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "album_title": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "title",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "artwork": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "year",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "title": {
+        "layer": "scan"
+      },
+      "year": {
+        "layer": "scan"
       }
-    ],
+    },
+    "first_release_date": null,
     "genres": [],
     "group_title": null,
     "id": "00000000-0000-4000-8000-000000000001",
@@ -76,13 +64,31 @@
             "credits": [],
             "cue": null,
             "duration_seconds": 240,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": 44100,
             "source": "01.flac",
             "source_kind": "flac_vorbis_comment",
             "title": "Prelude No. 1",
-            "work": null
+            "work": null,
+            "works": []
           }
         ]
       }
@@ -91,6 +97,76 @@
     "medium_count": 1,
     "merged_releases": [],
     "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_artist",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Pianist"
+      },
+      {
+        "field": "album_title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Preludes"
+      },
+      {
+        "field": "artwork",
+        "layer": "scan",
+        "overridden": [],
+        "value": {
+          "ref": "sample-cover.webp"
+        }
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Preludes"
+      },
+      {
+        "field": "year",
+        "layer": "scan",
+        "overridden": [],
+        "value": 2001
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Sample Pianist"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 240000
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Prelude No. 1"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      }
+    ],
+    "release_date": null,
     "revision": 1,
     "source_type": null,
     "title": "Sample Preludes",

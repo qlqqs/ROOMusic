@@ -93,6 +93,7 @@ func (handlers *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/release-groups/{id}/comparison", handlers.releaseGroupComparison)
 	mux.HandleFunc("POST /api/v1/release-groups/{id}/default", handlers.setReleaseGroupDefault)
 	mux.HandleFunc("GET /api/v1/artworks/{id}", handlers.artworkResource)
+	mux.HandleFunc("GET /api/v1/tracks/{id}", handlers.trackDetail)
 	mux.HandleFunc("GET /api/v1/tracks/{id}/lyrics", handlers.trackLyrics)
 	mux.HandleFunc("GET /api/v1/tracks/{id}/analysis", handlers.trackAnalysis)
 	mux.HandleFunc("POST /api/v1/tracks/summaries", handlers.trackSummaries)
@@ -182,29 +183,9 @@ func (handlers *Handlers) releaseDetail(responseWriter http.ResponseWriter, requ
 	}
 
 	store := handlers.store
-	summary, err := store.LoadReleaseSummary(request.Context(), releaseID)
+	detail, err := store.LoadReleaseDetail(request.Context(), releaseID)
 	if err != nil {
 		handlers.writeReleaseLoadError(responseWriter, request, err)
-		return
-	}
-	header, err := store.LoadReleaseHeader(request.Context(), releaseID)
-	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法读取发行版本详情")
-		return
-	}
-	media, err := store.LoadReleaseMedia(request.Context(), releaseID)
-	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法读取发行版本详情")
-		return
-	}
-	credits, err := store.LoadReleaseCredits(request.Context(), releaseID)
-	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法读取发行版本署名")
-		return
-	}
-	evidence, err := store.LoadReleaseEvidenceSummary(request.Context(), releaseID)
-	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法读取整理证据")
 		return
 	}
 	if handlers.refreshNames != nil {
@@ -218,24 +199,11 @@ func (handlers *Handlers) releaseDetail(responseWriter http.ResponseWriter, requ
 	for i := range names {
 		names[i].CanAdopt = names[i].CanAdopt && user.Role == "admin"
 	}
-	detail := catalog.ReleaseDetail{MusicBrainzNames: names,
-		ReleaseSummary:  summary,
-		CandidateKind:   header.CandidateKind,
-		Genres:          header.Genres,
-		CatalogNumber:   header.CatalogNumber,
-		Label:           header.Label,
-		Barcode:         header.Barcode,
-		Media:           media,
-		Credits:         credits,
-		Evidence:        evidence,
-		Revision:        header.Revision,
-		CorrectedFields: header.CorrectedFields,
-	}
+	detail.MusicBrainzNames = names
 	response := struct {
 		catalog.ReleaseDetail
-		AutoFields     []string                    `json:"auto_fields,omitempty"`
 		MergedReleases *[]governance.MergedRelease `json:"merged_releases,omitempty"`
-	}{ReleaseDetail: detail, AutoFields: header.AutoFields}
+	}{ReleaseDetail: detail}
 	if user.Role == "admin" {
 		merged, err := handlers.governance.LoadMergedReleases(request.Context(), releaseID)
 		if err != nil {
@@ -281,6 +249,28 @@ func (handlers *Handlers) releaseEvidence(responseWriter http.ResponseWriter, re
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, result)
+}
+
+func (handlers *Handlers) trackDetail(responseWriter http.ResponseWriter, request *http.Request) {
+	if _, err := handlers.guard.Authenticate(request); err != nil {
+		handlers.guard.WriteUnauthenticated(responseWriter, request)
+		return
+	}
+	trackID := request.PathValue("id")
+	if !uuid.Valid(trackID) {
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "曲目标识无效")
+		return
+	}
+	track, err := handlers.store.LoadTrackDetail(request.Context(), trackID)
+	if errors.Is(err, catalog.ErrTrackNotFound) {
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "曲目不存在")
+		return
+	}
+	if err != nil {
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法读取曲目详情")
+		return
+	}
+	httpserver.WriteJSON(responseWriter, http.StatusOK, track)
 }
 
 // trackLyrics 返回曲目的内嵌歌词：所有登录成员可读；检查顺序是 401、400（非 UUID）、404（不存在或非 present）、200。

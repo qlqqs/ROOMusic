@@ -17,12 +17,6 @@ import (
 
 const correctionMode = "model_correction"
 
-type correctionSnapshot struct {
-	Release string          `json:"release_id"`
-	Track   string          `json:"track_id,omitempty"`
-	State   json.RawMessage `json:"state"`
-}
-
 type correctionSource struct {
 	FillCitation
 	Directory string `json:"directory,omitempty"`
@@ -45,19 +39,6 @@ func correctionDisplay(field string) string {
 	return ""
 }
 
-// 类型和介质保留原始线索、出处与撤销语义，另存显示用的规范值。
-func correctionDisplayValue(field, value string) string {
-	switch field {
-	case "album_type":
-		if types, valid := catalog.NormalizeAlbumTypes([]string{value}); valid && len(types) == 1 {
-			return types[0]
-		}
-	case "medium":
-		return metadata.NormalizeMediaType(value)
-	}
-	return ""
-}
-
 func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 	var out []correctionValue
 	for _, r := range item.Releases {
@@ -74,7 +55,7 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			if dir := c.Source.Directory; dir != "" {
 				member = directories[dir] && (c.Target == r.ID || c.Field == "group" && c.Target == dir)
 			}
-			if !member || !c.Accepted || (!c.Different && correctionDisplay(c.Field) != "") {
+			if !member || !c.Accepted {
 				continue
 			}
 			if IsRoleCreditField(c.Field) {
@@ -120,7 +101,7 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 	return out
 }
 
-// 一份范围的所有槽位和出处共用一个操作编号，撤销快照沿用已有的发行、曲目自动字段合同。
+// 同一范围的值和出处共用一个操作编号。
 func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, model string, original FillItem, answers []FillCheck) error {
 	ids := fillMembers(original)
 	tx, err := w.db.BeginTx(ctx, nil)
@@ -170,19 +151,15 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 			return err
 		}
 		res, _, err := operations.RunInTx(ctx, tx, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
-			var before, after []correctionSnapshot
+
 			var changed []operations.Target
 			for _, v := range values {
-				applied, b, a, err := writeCorrectionValue(ctx, tx, item, op, v)
+				applied, err := writeCorrectionValue(ctx, tx, item, op, v)
 				if err != nil {
 					return operations.Outcome{}, err
 				}
 				if !applied {
 					continue
-				}
-				if b != nil {
-					before = append(before, correctionSnapshot{v.release, v.track, b})
-					after = append(after, correctionSnapshot{v.release, v.track, a})
 				}
 				changed = append(changed, operations.Target{Type: "release", ID: v.release})
 			}
@@ -193,7 +170,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 			if err != nil {
 				return operations.Outcome{}, err
 			}
-			o, err := externalOutcome(ctx, lock, before, after)
+			o, err := externalOutcome(ctx, lock, nil, nil)
 			o.Targets = changed
 			o.Response = map[string]string{"operation_id": op}
 			return o, err
@@ -211,7 +188,10 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err != nil {
 		return err
 	}
-	if err = refreshCorrectionRoleOwners(ctx, tx, []string{previousOwner, owner}, ""); err != nil {
+	if err = governance.RefreshFieldLayers(ctx, tx, ids); err != nil {
+		return err
+	}
+	if err = refreshCorrectionFieldOwners(ctx, tx, []string{previousOwner, owner}, ""); err != nil {
 		return err
 	}
 	afterEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
@@ -249,41 +229,80 @@ func requeueCorrectionChanges(ctx context.Context, tx *sql.Tx, beforeEvidence, a
 
 var errNoCorrection = errors.New("范围内没有需要写入的修正")
 
-func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op string, v correctionValue) (bool, json.RawMessage, json.RawMessage, error) {
+func correctionIntent(field, value string) (catalog.CorrectionIntent, error) {
+	intent := catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: metadata.NormalizeValue(value)}
+	if field == "year" {
+		year, err := strconv.Atoi(value)
+		if err != nil {
+			return intent, err
+		}
+		intent.Value = year
+	}
+	return intent, nil
+}
+
+func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op string, v correctionValue) (bool, error) {
 	kind, id := "release", v.release
 	if v.track != "" {
 		kind, id = "track", v.track
 	}
+	subject, hash := "correction_"+v.field, operations.Fingerprint(v.value)
+	var basis []byte
+	if v.display != "" {
+		v.value = metadata.NormalizeValue(v.value)
+		intent, err := correctionIntent(v.display, v.value)
+		if err != nil {
+			return false, err
+		}
+		subject = v.display
+		_, hash, err = governance.AutoValueKey(subject, intent)
+		if err != nil {
+			return false, err
+		}
+	}
+	field := v.field
+	switch field {
+	case "composer", "lyricist", "arranger", "conductor", "performer", "producer":
+		field = "role_credits"
+	case "album":
+		field = "title"
+	case "medium":
+		field = "media_type"
+	case "album_type":
+		field = "album_types"
+	case "region":
+		field = "country"
+	}
+	err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT scan_basis FROM catalog_layer_values
+		WHERE release_id=$1 AND track_id IS NOT DISTINCT FROM nullif($2,'')::uuid
+		AND field=$3 AND layer='scan'),'null'::jsonb)`, v.release, v.track, field).Scan(&basis)
+	if err != nil {
+		return false, err
+	}
+	blocked, err := suppressionExists(ctx, tx, kind, id, subject, hash)
+	if err != nil || blocked {
+		return false, err
+	}
+	if v.split != nil {
+		field := v.display
+		if field == "" {
+			field = v.field
+		}
+		blocked, err = suppressionExists(ctx, tx, kind, id, "credit_parts_"+field, v.split.splitKey())
+		if err != nil || blocked {
+			return false, err
+		}
+		if err = storeLocalSplit(ctx, tx, op, *v.split); err != nil {
+			return false, err
+		}
+	}
 	raw, err := json.Marshal(v.sources)
 	if err != nil {
-		return false, nil, nil, err
+		return false, err
 	}
-	var before, after []byte
-	if v.display == "" {
-		subject, hash := "correction_"+v.field, operations.Fingerprint(v.value)
-		if v.split != nil {
-			subject, hash = "credit_parts_"+v.field, v.split.splitKey()
-		}
-		blocked, err := suppressionExists(ctx, tx, kind, id, subject, hash)
-		if err != nil || blocked {
-			return false, nil, nil, err
-		}
-		if v.split != nil {
-			if err = storeLocalSplit(ctx, tx, op, *v.split); err != nil {
-				return false, nil, nil, err
-			}
-		}
-	} else {
-		b, a, ok, err := writeCorrectionField(ctx, tx, op, kind, id, v, raw)
-		if err != nil || !ok {
-			return false, nil, nil, err
-		}
-		before, after = b, a
-		v.value = metadata.NormalizeValue(v.value)
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,display_value)
- VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),coalesce($11::jsonb->'fields'->$6->>'effective',$7),$8,$9,$10,nullif($12,''))`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, before, correctionDisplayValue(v.field, v.value))
-	return err == nil, before, after, err
+	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,scan_basis)
+ VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis)
+	return err == nil, err
 }
 
 // 最近最多二十个已完成范围，在同一模型或手动重试后的窗口内按字段数计。
@@ -295,81 +314,4 @@ func updateCorrectionGate(ctx context.Context, tx *sql.Tx) error {
 	}
 	_, err := tx.ExecContext(ctx, correctionWindow+`UPDATE curation_model_state SET correction_pause='correction_rejections' FROM rates WHERE id AND n>=100 AND rejected*4>n`)
 	return err
-}
-
-func writeCorrectionField(ctx context.Context, tx *sql.Tx, op, kind, id string, v correctionValue, sources json.RawMessage) ([]byte, []byte, bool, error) {
-	var target autoFieldTarget
-	var err error
-	defs := catalog.CorrectableFields
-	normalize := governance.NormalizeAutoFields
-	if kind == "track" {
-		target, err = governance.LockAutoTrack(ctx, tx, id)
-		defs = catalog.TrackCorrectableFields
-		normalize = governance.NormalizeTrackAutoFields
-	} else {
-		target, err = governance.LockAutoRelease(ctx, tx, id)
-	}
-	if err != nil {
-		return nil, nil, false, err
-	}
-	manual, err := loadManualFields(ctx, tx, kind, id)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	if _, ok := manual[v.display]; ok {
-		return nil, nil, false, nil
-	}
-	var value any = v.value
-	if v.display == "year" {
-		value, err = strconv.Atoi(v.value)
-		if err != nil {
-			return nil, nil, false, err
-		}
-	}
-	intents, err := normalize(map[string]catalog.CorrectionIntent{v.display: {Mode: catalog.CorrectionSet, Value: value}})
-	if err != nil {
-		return nil, nil, false, err
-	}
-	fields, applied, err := filterAutoFields(ctx, tx, kind, id, defs, target, intents, false, catalog.LevelModelLocal)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	if applied.Skipped[v.display] == "unchanged" {
-		current, _ := target.Current(v.display)
-		var same bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_correction_values WHERE operation_id=$1 AND coalesce(track_id,release_id)=$2 AND display_field=$3 AND sources=$4::jsonb)`, current.OperationID, id, v.display, sources).Scan(&same); err != nil {
-			return nil, nil, false, err
-		}
-		if !same {
-			fields = intents
-		}
-	}
-	if len(fields) == 0 {
-		return nil, nil, false, nil
-	}
-	if v.split != nil {
-		s := v.split
-		blocked, err := suppressionExists(ctx, tx, kind, id, "credit_parts_"+v.display, s.splitKey())
-		if err != nil || blocked {
-			return nil, nil, false, err
-		}
-		if err = storeLocalSplit(ctx, tx, op, *s); err != nil {
-			return nil, nil, false, err
-		}
-	}
-	o, err := target.Write(ctx, op, fields, catalog.LevelModelLocal, nil)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	if fillArtist(v.field) {
-		if err = refreshFieldArtistLinks(ctx, tx, v.release, op, nil); err != nil {
-			return nil, nil, false, err
-		}
-	}
-	before, err := json.Marshal(o.Before)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	after, err := json.Marshal(o.After)
-	return before, after, err == nil, err
 }

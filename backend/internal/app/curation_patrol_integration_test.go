@@ -62,7 +62,7 @@ func TestPostgreSQLCorrectionUntypedFilenamesUseCorrectionScope(t *testing.T) {
 		t.Errorf("无标签范围应进入修正层：%v", usage)
 	}
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE kind='local_cleanup' AND target_id=$1`, entry.release)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='label'`, entry.release)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, entry.release)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=ANY($1::uuid[])`, entry.tracks)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE $1::uuid=ANY(release_ids) AND status='done'`, entry.release)
 	for _, req := range cMatchRequests(t, mock) {
@@ -101,7 +101,7 @@ func TestPostgreSQLCorrectionTitlePreservesTrackPositions(t *testing.T) {
 	if got := assistSnapshot(t, app); got != before {
 		t.Fatalf("修正改变了扫描值、碟号或曲序：%s -> %s", before, got)
 	}
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM track_auto_values v JOIN operations o ON o.id=v.operation_id
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL) v JOIN operations o ON o.id=v.operation_id
 		WHERE v.field='title' AND v.text_value='纸灯 (Live)' AND v.writer_level=1 AND o.origin->>'mode'='model_correction'`)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM track_auto_values`)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)`)
 }

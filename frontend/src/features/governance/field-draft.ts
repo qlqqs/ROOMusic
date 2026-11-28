@@ -117,9 +117,28 @@ export function fieldError(field: CorrectableField, draft: FieldDraft): string |
   if (field === "year") {
     return /^\d{1,4}$/.test(text) && Number(text) >= 1 ? null : "请填写有效的年份。";
   }
+  if (field === "release_date" || field === "first_release_date") {
+    return validDate(text) ? null : "请按 2021、2021-05 或 2021-05-14 填写。";
+  }
+  if (field === "country") {
+    return /^[A-Za-z]{2}$/.test(text) ? null : "请填写两位地区代码，如 CN、JP、US；全球写 XW。";
+  }
   if (hasControlCharacter(text)) return "含有不允许的字符。";
   if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) return "内容太长了。";
   return null;
+}
+
+/** 日期按精度可以只写年、年月或年月日，月与日要是真实存在的日期。 */
+function validDate(text: string): boolean {
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(text);
+  if (match === null) return false;
+  const [, year, month, day] = match;
+  if (Number(year) < 1) return false;
+  if (month === undefined) return true;
+  if (Number(month) < 1 || Number(month) > 12) return false;
+  if (day === undefined) return true;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  return date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
 }
 
 /** 草稿对应的修改；相对基线没有变化时是 null（不提交）。 */
@@ -145,7 +164,7 @@ function changeOf(field: CorrectionFieldDTO, draft: FieldDraft): CorrectionChang
         return current !== null && sameList(current, genres) ? null : { mode: "set", value: genres };
       }
       const text = normalizeText(draft.text);
-      const value = field.field === "year" ? Number(text) : text;
+      const value = field.field === "year" ? Number(text) : field.field === "country" ? text.toUpperCase() : text;
       return baseline?.mode === "set" && baseline.value === value ? null : { mode: "set", value };
     }
   }

@@ -17,13 +17,17 @@ const (
 )
 
 type lockedAutoFields interface {
+	storage() *fieldStorage
 	Current(string) (catalog.AutoValue, bool)
 	EditRevision() int64
-	scanBasis(context.Context) (map[string]json.RawMessage, error)
+	ScanBasis(context.Context) (map[string]json.RawMessage, error)
 	replace(context.Context, map[string]*ownedAutoIntent) (operations.Outcome, error)
 }
 
-func sameScanValue(a, b json.RawMessage) (bool, error) {
+func SameScanBasis(a, b json.RawMessage) (bool, error) {
+	if a == nil || b == nil {
+		return a == nil && b == nil, nil
+	}
 	var left, right any
 	if err := json.Unmarshal(a, &left); err != nil {
 		return false, err
@@ -53,17 +57,31 @@ func InvalidateAutoFields(ctx context.Context, tx *sql.Tx, releaseID string, can
 		}
 		target = r
 	}
-	scan, err := target.scanBasis(ctx)
+	scan, err := target.ScanBasis(ctx)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
 	remove := map[string]*ownedAutoIntent{}
 	for name, owner := range candidate.Owners {
+		storage := target.storage()
+		var layer, source string
+		err = tx.QueryRowContext(ctx, `SELECT CASE WHEN model THEN 'model' ELSE 'external' END,source
+ FROM catalog_owned_field_values WHERE coalesce(track_id,release_id)=$1 AND field=$2 AND operation_id=$3`, storage.id, fieldName(name), owner).Scan(&layer, &source)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		if err = storage.selectField(ctx, name, layer, source); err != nil {
+			return operations.Outcome{}, err
+		}
+		storage.undo[name] = owner
 		current, ok := target.Current(name)
 		if !ok || current.OperationID != owner || current.ScanBasis == nil {
 			continue
 		}
-		same, err := sameScanValue(current.ScanBasis, scan[name])
+		same, err := SameScanBasis(current.ScanBasis, scan[name])
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -110,20 +128,24 @@ func revertibleInvalidations(ctx context.Context, q operations.Queryer, ids []st
 		return allowed, nil
 	}
 	target := `JOIN releases ON releases.id=o.target_id
-	LEFT JOIN release_auto_values a ON a.release_id=releases.id AND a.field=f.key`
+	LEFT JOIN catalog_owned_field_values a ON a.track_id IS NULL AND a.release_id=releases.id AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END`
 	current := `(` + releasesql.ScanFieldsJSON + `)->f.key`
 	if track {
 		target = `JOIN tracks t ON t.id=(o.after_state->>'track_id')::uuid
-		LEFT JOIN track_auto_values a ON a.track_id=t.id AND a.field=f.key`
+		LEFT JOIN catalog_owned_field_values a ON a.track_id IS NOT NULL AND a.track_id=t.id AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END`
 		current = `CASE f.key WHEN 'title' THEN to_jsonb(t.title) WHEN 'artist' THEN to_jsonb(t.artist) END`
 	}
+	target += ` AND a.source=coalesce(owner.origin->>'provider','') AND a.model=(
+ catalog_model_writer((o.before_state->'fields'->f.key->'auto'->>'writer_level')::int,owner.origin))`
 	rows, err := q.QueryContext(ctx, `SELECT o.id::text,bool_and(a.operation_id IS NULL AND (`+current+`)=f.value->'scan_value'
-		AND NOT EXISTS (SELECT FROM operations later WHERE later.target_id=o.target_id
+		AND NOT EXISTS (SELECT FROM operations later JOIN operations prior_owner ON prior_owner.id=(later.before_state->'fields'->f.key->'auto'->>'operation_id')::uuid WHERE later.target_id=o.target_id
+ AND prior_owner.origin->>'provider' IS NOT DISTINCT FROM owner.origin->>'provider' AND
+ (catalog_model_writer((later.before_state->'fields'->f.key->'auto'->>'writer_level')::int,prior_owner.origin)) = (catalog_model_writer((o.before_state->'fields'->f.key->'auto'->>'writer_level')::int,owner.origin))
 		AND later.operation_type=o.operation_type AND later.result_revision>o.result_revision
 		AND later.after_state->>'track_id' IS NOT DISTINCT FROM o.after_state->>'track_id'
 		AND (later.after_state->'fields'->f.key) ? 'scan_value'
 		AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=later.id)))
-		FROM operations o CROSS JOIN LATERAL jsonb_each(o.after_state->'fields') f `+target+`
+		FROM operations o CROSS JOIN LATERAL jsonb_each(o.after_state->'fields') f JOIN operations owner ON owner.id=(o.before_state->'fields'->f.key->'auto'->>'operation_id')::uuid `+target+`
 		WHERE o.id=ANY($1::uuid[]) GROUP BY o.id`, ids)
 	if err != nil {
 		return nil, err
@@ -151,6 +173,15 @@ func revertInvalidation(ctx context.Context, tx *sql.Tx, target lockedAutoFields
 	next := make(map[string]*ownedAutoIntent, len(prior))
 	scan := make(map[string]json.RawMessage, len(prior))
 	for name, field := range prior {
+		storage := target.storage()
+		k, err := storage.operationField(ctx, name, field.Auto)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		if err = storage.selectField(ctx, name, k.Layer, k.Source); err != nil {
+			return operations.Outcome{}, err
+		}
+		storage.restore = true
 		field.Auto.ScanBasis = field.InvalidatingScan
 		next[name] = field.Auto
 		scan[name] = field.InvalidatingScan

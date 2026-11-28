@@ -303,8 +303,8 @@ func TestPostgreSQLRevertAPIUndoesCorrectionsAndGroupChangesAndReplays(t *testin
 		t.Fatalf("after the revert: %q, %v; want the scanned values", title, year)
 	}
 	detail := decodeJSONMap(t, application.request(t, http.MethodGet, "/api/v1/releases/"+environment.a, nil, &environment.ordinary, nil))
-	if !reflect.DeepEqual(detail["corrected_fields"], []any{}) || detail["revision"] != float64(revision+1) {
-		t.Fatalf("detail after the revert: corrected %v, revision %v", detail["corrected_fields"], detail["revision"])
+	if len(detailManualFields(detail)) != 0 || detail["revision"] != float64(revision+1) {
+		t.Fatalf("detail after the revert: corrected %v, revision %v", detail["field_layers"], detail["revision"])
 	}
 
 	// 同键同义：重放同一份响应，不再撤销；同键异义：冲突；不同的键再撤销同一条：already_reverted。
