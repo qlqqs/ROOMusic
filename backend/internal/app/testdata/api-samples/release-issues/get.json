@@ -9,14 +9,17 @@
           "CD",
           "Vinyl"
         ],
+        "disc": null,
         "field": "media_type",
         "issue": "media_type",
         "kind": "uncertain",
+        "position": null,
         "reason_code": "inconsistent_candidates",
         "review": null,
         "reviewable": true,
         "status": "open",
         "track_id": null,
+        "track_title": null,
         "value": "CD"
       }
     ],

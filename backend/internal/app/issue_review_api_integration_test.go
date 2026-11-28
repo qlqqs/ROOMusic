@@ -446,7 +446,7 @@ func TestPostgreSQLIssueReadAPI(t *testing.T) {
 			t.Fatalf("%s: open %+v does not sum to attention_count %d", item.Release.ID, item.Open, item.Release.AttentionCount)
 		}
 	}
-	if listing.Summary.Open != (governance.IssueSummaryCounts{All: 2, Fields: 2, Grouping: 1, MissingTracks: 1}) {
+	if listing.Summary.Open != (governance.IssueSummaryCounts{All: 2, Fields: 2, Uncertain: 2, Grouping: 1, MissingTracks: 1}) {
 		t.Fatalf("summary = %+v", listing.Summary)
 	}
 

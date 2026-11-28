@@ -146,7 +146,7 @@ export function revertOperation(operationId: string, idempotencyKey: string): Pr
 export type IssueListParams = {
   status: "open" | "reviewed";
   /** 只看这一类问题；undefined 是全部类别。 */
-  category?: "fields" | "grouping" | "missing_tracks" | undefined;
+  category?: "fields" | "uncertain" | "model_external_mismatch" | "model_rejected" | "grouping" | "missing_tracks" | undefined;
   page: number;
   pageSize: number;
   signal?: AbortSignal | undefined;

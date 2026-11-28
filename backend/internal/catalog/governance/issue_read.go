@@ -27,9 +27,12 @@ const (
 	IssueStatusOpen     = "open"
 	IssueStatusReviewed = "reviewed"
 
-	IssueCategoryFields        = "fields"
-	IssueCategoryGrouping      = "grouping"
-	IssueCategoryMissingTracks = "missing_tracks"
+	IssueCategoryFields                = "fields"
+	IssueCategoryUncertain             = "uncertain"
+	IssueCategoryModelExternalMismatch = "model_external_mismatch"
+	IssueCategoryModelRejected         = "model_rejected"
+	IssueCategoryGrouping              = "grouping"
+	IssueCategoryMissingTracks         = "missing_tracks"
 )
 
 // IssueListParams 是问题列表的已校验参数：Status 是 open 或 reviewed，Category 为空表示全部类别，Page 与 PageSize 都大于 0。
@@ -40,12 +43,15 @@ type IssueListParams struct {
 
 // IssueCounts 是一个版本（或全库）三类问题的数目。
 type IssueCounts struct {
-	Fields        int64 `json:"fields"`
-	Grouping      int64 `json:"grouping"`
-	MissingTracks int64 `json:"missing_tracks"`
+	Fields                int64 `json:"fields"`
+	Uncertain             int64 `json:"uncertain"`
+	ModelExternalMismatch int64 `json:"model_external_mismatch"`
+	ModelRejected         int64 `json:"model_rejected"`
+	Grouping              int64 `json:"grouping"`
+	MissingTracks         int64 `json:"missing_tracks"`
 }
 
-// IssueListItem 是问题列表的一行：版本摘要（attention_count 等于 Open 三项之和）、所在的组、版本说明，以及待处理与已核对的数目。
+// IssueListItem 是问题列表的一行：版本摘要（attention_count 等于 Open 的字段、归组、缺失之和）、所在的组、版本说明，以及待处理与已核对的数目。
 type IssueListItem struct {
 	Release  catalog.ReleaseSummary `json:"release"`
 	GroupID  string                 `json:"group_id"`
@@ -56,10 +62,13 @@ type IssueListItem struct {
 
 // IssueSummaryCounts 是筛选项上的数字：有某类问题的版本数（All 是有任意一类的版本数）。
 type IssueSummaryCounts struct {
-	All           int64 `json:"all"`
-	Fields        int64 `json:"fields"`
-	Grouping      int64 `json:"grouping"`
-	MissingTracks int64 `json:"missing_tracks"`
+	All                   int64 `json:"all"`
+	Fields                int64 `json:"fields"`
+	Uncertain             int64 `json:"uncertain"`
+	ModelExternalMismatch int64 `json:"model_external_mismatch"`
+	ModelRejected         int64 `json:"model_rejected"`
+	Grouping              int64 `json:"grouping"`
+	MissingTracks         int64 `json:"missing_tracks"`
 }
 
 // IssueSummary 是两种状态下的筛选项数字；它不随类别筛选与分页变化。
@@ -76,10 +85,16 @@ type IssuePage struct {
 	Summary IssueSummary
 }
 
-// issueCountsCTE 为每个可见版本算出六个数目（三类待处理，再三类已核对），列表、总数与筛选项数字都从它读。
+// issueCountsCTE 为每个可见版本按状态、类别和字段种类统计条目，列表、总数与筛选项数字都从它读。
 const issueCountsCTE = `issue_counts AS (
 		SELECT releases.id,NOT state.ready AS processing,
-        ` + releasesql.AttentionCounts + `
+        ` + releasesql.AttentionCounts + `,
+        count(*) FILTER (WHERE a.kind='uncertain' AND NOT a.reviewed) AS open_uncertain,
+        count(*) FILTER (WHERE a.kind='model_external_mismatch' AND NOT a.reviewed) AS open_model_external_mismatch,
+        count(*) FILTER (WHERE a.kind='model_rejected' AND NOT a.reviewed) AS open_model_rejected,
+        count(*) FILTER (WHERE a.kind='uncertain' AND a.reviewed) AS reviewed_uncertain,
+        count(*) FILTER (WHERE a.kind='model_external_mismatch' AND a.reviewed) AS reviewed_model_external_mismatch,
+        count(*) FILTER (WHERE a.kind='model_rejected' AND a.reviewed) AS reviewed_model_rejected
         FROM releases JOIN catalog_attention_release_state state ON state.release_id=releases.id
         LEFT JOIN catalog_attention_reviews a ON a.release_id=releases.id
         WHERE ` + releasesql.ReleaseVisiblePredicate + ` GROUP BY releases.id,state.ready
@@ -92,10 +107,8 @@ func issueFilter(status, category string) string {
 		prefix = "reviewed_"
 	}
 	switch category {
-	case IssueCategoryFields:
-		return prefix + "fields > 0"
-	case IssueCategoryGrouping:
-		return prefix + "grouping > 0"
+	case IssueCategoryFields, IssueCategoryGrouping, IssueCategoryUncertain, IssueCategoryModelExternalMismatch, IssueCategoryModelRejected:
+		return prefix + category + " > 0"
 	case IssueCategoryMissingTracks:
 		return prefix + "missing > 0"
 	}
@@ -108,16 +121,22 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 	summaryQuery := `WITH ` + issueCountsCTE + ` SELECT
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, "") + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryFields) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryUncertain) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelExternalMismatch) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelRejected) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryGrouping) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryMissingTracks) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, "") + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryFields) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryUncertain) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelExternalMismatch) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelRejected) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryGrouping) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryMissingTracks) + `), COUNT(*) FILTER (WHERE processing)
 		FROM issue_counts`
 	open, reviewed := &page.Summary.Open, &page.Summary.Reviewed
-	if err := s.database.QueryRowContext(ctx, summaryQuery).Scan(&open.All, &open.Fields, &open.Grouping, &open.MissingTracks,
-		&reviewed.All, &reviewed.Fields, &reviewed.Grouping, &reviewed.MissingTracks, &page.Summary.Processing); err != nil {
+	if err := s.database.QueryRowContext(ctx, summaryQuery).Scan(&open.All, &open.Fields, &open.Uncertain, &open.ModelExternalMismatch, &open.ModelRejected, &open.Grouping, &open.MissingTracks,
+		&reviewed.All, &reviewed.Fields, &reviewed.Uncertain, &reviewed.ModelExternalMismatch, &reviewed.ModelRejected, &reviewed.Grouping, &reviewed.MissingTracks, &page.Summary.Processing); err != nil {
 		return IssuePage{}, fmt.Errorf("%w: count issues: %w", catalog.ErrQuery, err)
 	}
 	counts := page.Summary.Open
@@ -127,6 +146,12 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 	switch params.Category {
 	case IssueCategoryFields:
 		page.Total = counts.Fields
+	case IssueCategoryUncertain:
+		page.Total = counts.Uncertain
+	case IssueCategoryModelExternalMismatch:
+		page.Total = counts.ModelExternalMismatch
+	case IssueCategoryModelRejected:
+		page.Total = counts.ModelRejected
 	case IssueCategoryGrouping:
 		page.Total = counts.Grouping
 	case IssueCategoryMissingTracks:
@@ -137,8 +162,10 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 
 	rows, err := s.database.QueryContext(ctx, `WITH `+issueCountsCTE+` SELECT `+releasesql.ReleaseSummaryProjection+`,
 			releases.group_id::text,
-			issue_counts.open_fields, issue_counts.open_grouping, issue_counts.open_missing,
-			issue_counts.reviewed_fields, issue_counts.reviewed_grouping, issue_counts.reviewed_missing
+			issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_external_mismatch, issue_counts.open_model_rejected,
+			issue_counts.open_grouping, issue_counts.open_missing,
+			issue_counts.reviewed_fields, issue_counts.reviewed_uncertain, issue_counts.reviewed_model_external_mismatch, issue_counts.reviewed_model_rejected,
+			issue_counts.reviewed_grouping, issue_counts.reviewed_missing
 		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
 		WHERE `+issueFilter(params.Status, params.Category)+`
 		ORDER BY LOWER(releases.title), LOWER(releases.artist), releases.id
@@ -151,8 +178,8 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		var columns catalog.ReleaseSummaryColumns
 		var item IssueListItem
 		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID,
-			&item.Open.Fields, &item.Open.Grouping, &item.Open.MissingTracks,
-			&item.Reviewed.Fields, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
+			&item.Open.Fields, &item.Open.Uncertain, &item.Open.ModelExternalMismatch, &item.Open.ModelRejected, &item.Open.Grouping, &item.Open.MissingTracks,
+			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelExternalMismatch, &item.Reviewed.ModelRejected, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
 			return IssuePage{}, err
 		}
 		if item.Release, err = columns.Summary(); err != nil {
@@ -181,6 +208,9 @@ type Reviewer struct {
 type FieldIssue struct {
 	Kind                 string           `json:"kind"`
 	TrackID              *string          `json:"track_id"`
+	TrackTitle           *string          `json:"track_title"`
+	Disc                 *int             `json:"disc"`
+	Position             *int             `json:"position"`
 	Issue                string           `json:"issue"`
 	Field                string           `json:"field"`
 	Value                *string          `json:"value"`
@@ -344,11 +374,13 @@ func (s *Store) loadIssueReviews(ctx context.Context, releaseID string) (map[str
 }
 
 func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, reviews map[string]*IssueReviewInfo) error {
-	rows, err := s.database.QueryContext(ctx, `SELECT field,kind,track_id::text,issue,coalesce(basis->>'value',basis->>'shown',''),
+	rows, err := s.database.QueryContext(ctx, `SELECT field,kind,track_id::text,t.title,coalesce(t.disc_number,m.position),t.position,issue,coalesce(basis->>'value',basis->>'shown',''),
      coalesce(basis->>'reason',kind),coalesce((SELECT jsonb_agg(v #>> '{}' ORDER BY n)
         FROM jsonb_array_elements(nullif(basis->'candidates','null')) WITH ORDINALITY e(v,n)),'[]')::text,
      nullif(basis->'candidate_track_counts','null'),basis::text,reviewed
-     FROM catalog_attention_reviews WHERE release_id=$1 AND kind NOT IN ('grouping','missing')
+     FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
+     LEFT JOIN media m ON m.id=t.medium_id
+     WHERE a.release_id=$1 AND kind NOT IN ('grouping','missing')
      ORDER BY track_id NULLS FIRST,field,kind`, result.ReleaseID)
 	if err != nil {
 		return fmt.Errorf("%w: load field issues: %w", catalog.ErrQuery, err)
@@ -359,7 +391,7 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 		var value, reason, candidates, basis string
 		var counts []byte
 		var reviewed bool
-		if err := rows.Scan(&issue.Field, &issue.Kind, &issue.TrackID, &issue.Issue, &value, &reason, &candidates, &counts, &basis, &reviewed); err != nil {
+		if err := rows.Scan(&issue.Field, &issue.Kind, &issue.TrackID, &issue.TrackTitle, &issue.Disc, &issue.Position, &issue.Issue, &value, &reason, &candidates, &counts, &basis, &reviewed); err != nil {
 			return err
 		}
 		if bounded := releasesql.BoundedDisplayString(value); bounded != "" {
@@ -495,8 +527,11 @@ func ParseIssueListCategory(values []string) (string, bool) {
 	switch {
 	case len(values) == 0:
 		return "", true
-	case len(values) == 1 && (values[0] == IssueCategoryFields || values[0] == IssueCategoryGrouping || values[0] == IssueCategoryMissingTracks):
-		return values[0], true
+	case len(values) == 1:
+		switch values[0] {
+		case IssueCategoryFields, IssueCategoryGrouping, IssueCategoryMissingTracks, IssueCategoryUncertain, IssueCategoryModelExternalMismatch, IssueCategoryModelRejected:
+			return values[0], true
+		}
 	}
 	return "", false
 }

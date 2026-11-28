@@ -139,14 +139,14 @@ describe("decodeIssuePage", () => {
   it("解码问题列表：版本摘要、版本说明、待处理与已核对的数目，以及筛选项上的数字", () => {
     const decoded = decodeIssuePage(page);
     expect(decoded.items.map((item) => [item.release.title, item.edition, item.open])).toEqual([
-      ["Sample Split Album", "Live", { fields: 1, grouping: 1, missing_tracks: 1 }],
-      ["Sample Split Album II", null, { fields: 0, grouping: 1, missing_tracks: 0 }],
+      ["Sample Split Album", "Live", { fields: 1, uncertain: 1, model_external_mismatch: 0, model_rejected: 0, grouping: 1, missing_tracks: 1 }],
+      ["Sample Split Album II", null, { fields: 0, uncertain: 0, model_external_mismatch: 0, model_rejected: 0, grouping: 1, missing_tracks: 0 }],
     ]);
     for (const item of decoded.items) {
       expect(item.open.fields + item.open.grouping + item.open.missing_tracks).toBe(item.release.attention_count);
     }
-    expect(decoded.summary.open).toEqual({ all: 2, fields: 1, grouping: 2, missing_tracks: 1 });
-    expect(decodeIssuePage(reviewed).items[0]?.reviewed).toEqual({ fields: 0, grouping: 1, missing_tracks: 1 });
+    expect(decoded.summary.open).toEqual({ all: 2, fields: 1, uncertain: 1, model_external_mismatch: 0, model_rejected: 0, grouping: 2, missing_tracks: 1 });
+    expect(decodeIssuePage(reviewed).items[0]?.reviewed).toEqual({ fields: 0, uncertain: 0, model_external_mismatch: 0, model_rejected: 0, grouping: 1, missing_tracks: 1 });
   });
 
   it.each([
@@ -168,7 +168,7 @@ describe("decodeReleaseIssues", () => {
 
   it("解码版本的问题：字段（只有来源与介质类型可以核对）、归组冲突与同一目录的其他版本、缺失曲目", () => {
     const decoded = decodeReleaseIssues(issues);
-    expect(decoded.fields).toEqual([expect.objectContaining({ field: "media_type", value: "CD", candidates: ["CD", "Vinyl"], reviewable: true, status: "open", review: null })]);
+    expect(decoded.fields).toEqual([expect.objectContaining({ field: "media_type", track_id: null, track_title: null, disc: null, position: null, value: "CD", candidates: ["CD", "Vinyl"], reviewable: true, status: "open", review: null })]);
     expect(decoded.grouping).toMatchObject({ reason_codes: ["same_directory_conflict"], source_refs: ["split/01.flac", "split/02.flac"], status: "open" });
     expect(decoded.grouping?.siblings.map((sibling) => sibling.title)).toEqual(["Sample Split Album II"]);
     expect(decoded.missing_tracks).toMatchObject({ count: 1, truncated: false, status: "open" });
@@ -176,6 +176,7 @@ describe("decodeReleaseIssues", () => {
 
   it("核对之后：归组冲突已核对并带核对人；之后又有曲目缺失时缺失曲目回到待处理，核对仍在", () => {
     const decoded = decodeReleaseIssues(reviewed);
+    expect(decoded.fields.find((field) => field.track_id)).toMatchObject({ track_title: "Sample Split Album track 1", disc: 1, position: 1 });
     expect(decoded.grouping).toMatchObject({ status: "reviewed", review: { reviewer: { username: "curator" } } });
     expect(decoded.missing_tracks).toMatchObject({ count: 2, status: "open", review: { reviewer: { username: "curator" } } });
     expect(decoded.missing_tracks?.tracks.map((track) => track.reviewed)).toEqual([true, false]);
@@ -360,14 +361,13 @@ describe("decodeRevertResult", () => {
 });
 
 describe("自动整理（M7 A）的样本", () => {
-  it("修正状态带自动层：自动设值与自动留空，各带写入的操作与来源；有效值是三层结果", () => {
+  it("修正状态分别给出自动写入、来源与当前显示值", () => {
     const state = decodeCorrectionState(sampleBody("corrections/get-auto"));
     const title = state.fields.find((field) => field.field === "title");
     const year = state.fields.find((field) => field.field === "year");
-    expect(title).toMatchObject({ correction: null, auto: { mode: "set", value: "合成自动标题", provider_kind: "source", provider: "fixture-catalog" }, effective_value: "合成自动标题" });
-    expect(year).toMatchObject({ scan_value: 1998, correction: null, auto: { mode: "null", provider: "fixture-catalog" }, effective_value: null });
-    expect(year?.auto).not.toHaveProperty("value");
-    expect(state.fields.filter((field) => field.auto !== null)).toHaveLength(2);
+    expect(title).toMatchObject({ correction: null, auto: { mode: "set", value: "合成自动标题", provider_kind: "source", provider: "fixture-catalog" }, effective_value: "Album A" });
+    expect(year).toMatchObject({ scan_value: 1998, correction: null, auto: null, effective_value: 1998 });
+    expect(state.fields.filter((field) => field.auto !== null)).toHaveLength(1);
   });
 
   it("没有自动值的修正状态每个字段的 auto 是 null；缺少 auto 或来源种类未知时拒绝", () => {
@@ -395,8 +395,8 @@ describe("自动整理（M7 A）的样本", () => {
     expect(revert?.batch_id).toBeUndefined();
     if (written?.changes?.kind !== "release_auto_correction") throw new Error("样本里没有自动整理的改动");
     expect(written.changes.fields.map((field) => [field.field, field.before.auto, field.after.auto?.mode, field.after.effective])).toEqual([
-      ["title", null, "set", "合成自动标题"],
-      ["year", null, "null", null],
+      ["title", null, "set", "Album A"],
+      ["year", null, "null", 1998],
     ]);
   });
 

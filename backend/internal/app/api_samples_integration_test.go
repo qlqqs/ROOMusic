@@ -1233,6 +1233,11 @@ func recordIssueReviewSamples(t *testing.T, samples *apiSampleRecorder) {
 	mustExec(t, application, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
 		SELECT $2::uuid, media.id, 3, 'Sample Split Album track 3', 'Sample Quartet', 1, $3::uuid, 'split/03.flac', 'missing', NOW(), 'physical' FROM media WHERE media.release_id=$1::uuid`, releaseID, uuid.New(), rootID)
 	mustExec(t, application, `UPDATE release_field_decisions SET candidate_track_counts='[1,0]' WHERE release_id=$1 AND field_key='media_type'`, releaseID)
+	scanID := uuid.New()
+	mustExec(t, application, `INSERT INTO scan_runs(id,status,started_at) VALUES($1,'succeeded',now())`, scanID)
+	mustExec(t, application, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+        SELECT t.id,$2,'artist','filename_fallback',true,t.artist FROM tracks t JOIN media m ON m.id=t.medium_id
+        WHERE m.release_id=$1 AND t.source_status='present'`, releaseID, scanID)
 	testsupport.CompleteAttentionFixture(t, application.database, releaseID)
 	samples.record("release-issues/get-reviewed", call(http.MethodGet, "/api/v1/releases/"+releaseID+"/issues", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-reviewed", call(http.MethodGet, "/api/v1/release-issues?status=reviewed", nil, admin), http.StatusOK)
