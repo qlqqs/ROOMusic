@@ -1,5 +1,6 @@
 .detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   min-width: 0;
 }
@@ -24,8 +25,10 @@
   border-radius: var(--radius-md);
 }
 
+/* 只有一列也写成 minmax(0, 1fr)：隐式的 auto 列会被不换行的目录名撑宽。 */
 .localText {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
 }
