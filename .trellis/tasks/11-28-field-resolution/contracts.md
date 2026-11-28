@@ -139,3 +139,35 @@ A0 分三条并行工作流，在集成分支 `task/field-provenance` 上合并�
 - `curation_release_match_results.snapshot_id` 有两种用途：冲突时存候选校验键，匹配时存原文快照引用，所以整列不加外键；`*_external_values.snapshot_id` 只有一种用途，加外键。
 - MusicBrainz 多厂牌、多编号：按返回顺序用“; ”连接。碟片格式未知时，该碟位置留空字符串，保住碟序。
 - MusicBrainz 曲目映射的键：发行曲目 MBID（不用录音 MBID，避免同一录音出现在多个曲位时互相覆盖）。
+
+## 8. A1 并行合同
+
+A1 分三条并行工作流：
+
+- **A1a 公共视图与取值表：** 迁移 0123。
+- **A1b 人工表改形：** 迁移 0122。
+- **A1c MusicBrainz 接线：** 不建迁移。
+
+### 人工表新形状（A1b 在 0122 改）
+
+- `release_corrections(release_id, field, mode, value jsonb, operation_id, …原有其余列)`，主键 `(release_id, field)`。
+  - `mode` 取 `set` 或 `null`。
+  - `mode='null'` 时 `value` 为 SQL NULL，表示人工清空。
+  - 原有的 text/year/list 三列迁成 `value` 后删除。
+- `track_corrections` 同形，主键 `(track_id, field)`。
+- 字段名用第 1 节的统一名，旧名 `album_type` 迁成 `album_types`。不再用 CHECK 限定字段名，由字段表（`fieldresolve` 的可人工修改字段）在 Go 写入口校验。
+- 0122 同时更新所有读人工表的现有视图（S1 的过渡视图、`release_effective` / `track_effective` 等），显示结果不变。
+
+### 公共视图与取值表（A1a 在 0123 建）
+
+- `catalog_layer_values` 按第 6 节建，人工层按上面的新形状读取。
+- `catalog_field_layers` 按 design.md 2.2 建。
+- `release_effective` / `track_effective` 改为读取值表的显示行，列名不变。
+- 退役 `release_governed_values`、S1 的过渡视图、0119 的 `display_value` 与 `catalog_model_display_values`。
+- `*_external_values.snapshot_id` 加外键，指向 `external_snapshots`。
+
+### 取值表重算入口（A1a 提供，A1b、A1c 调用）
+
+- Go 函数形如 `MarkReleasesDirty(ctx, tx, releaseIDs...)`，在写入事务内登记。
+- 提交后按发行增量重算，或在同一事务内同步重算，由 A1a 定，并在报告里写明。
+- A1b、A1c 在各自写入路径调用这个入口。A1a 未合入前，A1b、A1c 先调用一个桩，签名以 A1a 报告为准；A1a 会先把签名写进本文件，合并时由主代理统一。
