@@ -244,6 +244,8 @@ export type CorrectionState = "active" | "inactive";
 const conflictPageDecoder = d.object({
   items: d.array(d.object({
     release_id: d.uuid(),
+    group_id: d.uuid(),
+    directory: d.string({ max: d.unbounded }),
     title: d.string(),
     artist: d.string({ max: d.unbounded }),
     artwork: d.nullable(artworkDecoder),

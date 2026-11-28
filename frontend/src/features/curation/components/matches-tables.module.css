@@ -1,0 +1,273 @@
+/* 外部匹配的“放宽匹配”与“模型修正”两个标签页：顶部一行工具（分段、说明、更多操作），下面是表格或分块。 */
+.pane {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-top: var(--space-4);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.hint {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.toolbarEnd {
+  margin-inline-start: auto;
+}
+
+.muted {
+  color: var(--text-secondary);
+}
+
+/* 表格在窄屏可以横向滚动；仅供读屏的表头文字是绝对定位的，定位祖先必须是这个滚动容器，否则会把整页撑宽。 */
+.tableWrap {
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+}
+
+.table th {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--text-secondary);
+  font-weight: 500;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-divider);
+  vertical-align: middle;
+}
+
+/* 整行可点：专辑名的链接铺满整行（伪元素），行尾的箭头只是提示。 */
+.linkRow {
+  position: relative;
+}
+
+.linkRow:hover,
+.linkRow:focus-within {
+  background: var(--color-hover);
+}
+
+.rowLink {
+  color: var(--text-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.rowLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.rowLink:hover {
+  text-decoration: underline;
+}
+
+.coverCell {
+  width: 44px;
+}
+
+.cover {
+  display: block;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.titleCell {
+  min-width: 12em;
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.mark {
+  display: inline-flex;
+  margin-inline-start: 6px;
+  color: var(--text-accent);
+  vertical-align: -2px;
+}
+
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.time {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.table th.time {
+  text-align: end;
+}
+
+.chevron {
+  width: 24px;
+  color: var(--text-secondary);
+}
+
+/* 模型修正：每张专辑一块，头部是封面、专辑名与两个图标操作，下面是逐项的修正。 */
+.blocks {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.block {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.block[data-inactive] {
+  background: transparent;
+}
+
+.blockHead {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.blockCover {
+  display: block;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.blockTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.blockTitle a {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.blockTitle a:hover {
+  text-decoration: underline;
+}
+
+.actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.entries {
+  display: grid;
+  margin: 0;
+  padding: 0 0 0 52px;
+  list-style: none;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: minmax(7em, max-content) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 32px;
+  border-top: 1px solid var(--color-divider);
+  font-size: var(--fs-13);
+}
+
+.entry[data-inactive] {
+  color: var(--text-secondary);
+}
+
+.entryLabel {
+  color: var(--text-secondary);
+}
+
+.change {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.before {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-neutral-500);
+}
+
+.arrow {
+  flex: none;
+  color: var(--color-neutral-600);
+}
+
+.after {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.entry[data-inactive] .after {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.entryMarks {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+.markIcon {
+  display: inline-flex;
+  padding: 0 4px;
+}
+
+@media (max-width: 599px) {
+  .entries {
+    padding-inline-start: 0;
+  }
+
+  .entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .entryLabel {
+    grid-column: 1 / -1;
+    padding-top: var(--space-1);
+  }
+}

@@ -1220,12 +1220,25 @@ describe("API 样本契约", () => {
     if (contract.preservesWireShape !== false) expect(decoded).toEqual(sample.body);
   });
 
-  it("冲突样本包含六类计数，以及有封面和无封面的发行", () => {
+  it("冲突样本包含六类计数，以及发行的专辑组、相对目录和可空封面", () => {
     const page = decodeConflictPage(loadApiSample("curation/conflicts").body);
     expect(page.summary.total).toBe(page.pagination.total);
     expect(page.summary.categories).toEqual({ structure: 1, duration: 1, text: 1, identifier: 1, grouping: 2, other: 1 });
-    expect(page.items[0]).toMatchObject({ reason: "ambiguous_editions", conflicts: [], categories: ["grouping"] });
+    expect(page.items[0]).toMatchObject({ reason: "ambiguous_editions", conflicts: [], categories: ["grouping"], directory: "Album A" });
+    expect(page.items[1]?.directory).toBe("合成跨类别冲突发行");
+    for (const item of page.items) expect(item.group_id).not.toBe(item.release_id);
     expect(page.items.map((item) => item.artwork)).toEqual([null, expect.objectContaining({ mime: "image/webp" })]);
+  });
+
+  it("冲突列表要求专辑组与目录，允许目录为空字符串", () => {
+    const page = decodeConflictPage(loadApiSample("curation/conflicts-recording").body);
+    const [item] = page.items;
+    if (item === undefined) throw new Error("缺少冲突样本");
+    const { group_id: _group, ...withoutGroup } = item;
+    const { directory: _directory, ...withoutDirectory } = item;
+    expect(() => decodeConflictPage({ ...page, items: [withoutGroup] })).toThrow();
+    expect(() => decodeConflictPage({ ...page, items: [withoutDirectory] })).toThrow();
+    expect(decodeConflictPage({ ...page, items: [{ ...item, directory: "" }] }).items[0]?.directory).toBe("");
   });
 
   it("放宽匹配样本含封面和空封面，模型修正样本保留生效和失效字段", () => {

@@ -4,16 +4,17 @@ import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { governanceKeys } from "../../governance";
 import { fetchCorrections, refillCorrection, retryCorrections, revertCorrections, type CorrectionRevertTarget } from "../api/endpoints";
+import type { CorrectionState } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 
 export const CORRECTION_PAGE_SIZE = 20;
 
-/** 模型修正过的发行的一页（整理页的“模型修正的专辑”）。 */
-export function useCorrections(page: number) {
+/** 模型修正过的发行的一页（外部匹配页的“模型修正”）：state 是生效中（至少一项仍生效）或已不再生效；summary 两边都数。 */
+export function useCorrections(page: number, state: CorrectionState) {
   const { generation } = useViewerScope();
   return useQuery({
-    queryKey: curationKeys.correctionPage(generation, page),
-    queryFn: ({ signal }) => fetchCorrections(page, CORRECTION_PAGE_SIZE, signal),
+    queryKey: curationKeys.correctionPage(generation, state, page),
+    queryFn: ({ signal }) => fetchCorrections(page, CORRECTION_PAGE_SIZE, signal, state),
     select: (response) => response.data,
     placeholderData: keepPreviousData,
     staleTime: 0,

@@ -28,7 +28,7 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
     pageCount: pagination === undefined ? 0 : pageCountOf(pagination.total, pagination.page_size),
     ready: pagination !== undefined && !batches.isPlaceholderData,
     onOutOfRange: (lastPage) =>
-      void navigate({ to: "/settings/curation", search: (previous) => ({ ...previous, batch_page: lastPage > 1 ? lastPage : undefined }), replace: true }),
+      void navigate({ to: "/settings/library", search: (previous) => ({ ...previous, tab: "records", log: "batches", batch_page: lastPage > 1 ? lastPage : undefined }), replace: true }),
   });
 
   const askRevert = (batch: CurationBatchDTO) => {
@@ -83,7 +83,7 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
                 page={listed.pagination.page}
                 pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
                 renderLink={(targetPage, props) => (
-                  <Link to="/settings/curation" search={(previous) => ({ ...previous, batch_page: targetPage > 1 ? targetPage : undefined })} {...props} />
+                  <Link to="/settings/library" search={(previous) => ({ ...previous, tab: "records", log: "batches", batch_page: targetPage > 1 ? targetPage : undefined })} {...props} />
                 )}
               />
             )}

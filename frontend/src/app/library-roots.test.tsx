@@ -53,7 +53,7 @@ async function rootActions(name: string): Promise<string[]> {
 async function openLibrary(options: Parameters<typeof setup>[0] = {}) {
   const context = setup(options);
   const rendered = renderApp({ path: "/settings/library" });
-  await heading("音乐目录");
+  await heading("曲库");
   await waitFor(() => expect(hasRoot("classical-a")).toBe(true));
   return { ...context, ...rendered };
 }
@@ -83,11 +83,11 @@ async function expectAddDialogClosedAndCleared() {
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "添加音乐目录" })).toBeNull());
 }
 
-describe("音乐目录页：访问与列表", () => {
-  it("管理员看到目录、扫描、扫描记录与目录操作记录四个区段（目录在前，不与页面标题“音乐目录”重名）；目录只显示名称，只有停用的有状态标签", async () => {
+describe("曲库：访问与目录列表", () => {
+  it("目录与扫描标签页中目录在扫描前，只有停用的目录有状态标签", async () => {
     await openLibrary();
     const sections = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
-    expect(sections.filter((name) => name !== null && ["扫描", "目录", "音乐目录", "扫描记录", "目录操作记录"].includes(name))).toEqual(["目录", "扫描", "扫描记录", "目录操作记录"]);
+    expect(sections.filter((name) => name !== null && ["扫描", "目录", "音乐目录", "扫描记录", "目录操作记录"].includes(name))).toEqual(["目录", "扫描"]);
     expect(within(rowOf("classical-a")).queryByText("启用")).toBeNull();
     expect(within(rowOf("classical-a")).queryByText("已停用")).toBeNull();
     expect(await rootActions("classical-a")).toEqual(["不扫描的文件夹…", "改路径…", "停用目录"]);
@@ -95,20 +95,47 @@ describe("音乐目录页：访问与列表", () => {
     expect(await rootActions("classical-b")).toEqual(["不扫描的文件夹…", "改路径…", "恢复目录"]);
     // 不显示服务器路径。
     expect(rootList().textContent).not.toContain("/music");
-    expect(document.title).toBe("音乐目录 · ROOMusic");
+    expect(document.title).toBe("曲库 · ROOMusic");
   });
 
-  it("设置分栏里管理员有“音乐目录”，当前页有 aria-current", async () => {
+  it("目录行显示服务器返回的曲目数", async () => {
+    await openLibrary();
+    expect(rowOf("classical-a").textContent).toContain("1 首");
+    expect(rowOf("classical-b").textContent).toContain("0 首");
+  });
+
+  it.each([
+    { modes: ["realtime", "realtime"], state: "实时监听" },
+    { modes: ["scheduled", "scheduled"], state: "定时扫描" },
+    { modes: ["realtime", "scheduled"], state: "1 个实时监听" },
+  ] as const)("目录流程步骤说明 $state", async ({ modes, state }) => {
+    const { library } = setup();
+    library.roots = library.roots.map((root, index) => ({ ...root, status: "active", scan_watch_mode: modes[index] ?? null }));
+    renderApp({ path: "/settings/library" });
+    const flow = within(await screen.findByRole("list", { name: "曲库的处理流程" }));
+    expect(await flow.findByRole("link", { name: `目录：2 个，${state}` })).toBeTruthy();
+  });
+
+  it("首次扫描前未知的监听方式不显示成定时扫描", async () => {
+    const { library } = setup();
+    library.roots = library.roots.map((root) => ({ ...root, scan_watch_mode: null }));
+    renderApp({ path: "/settings/library" });
+    const flow = within(await screen.findByRole("list", { name: "曲库的处理流程" }));
+    const directory = await flow.findByRole("link", { name: /^目录：1 个/ });
+    expect(directory.getAttribute("aria-label")).not.toContain("定时扫描");
+  });
+
+  it("设置分栏里管理员有“曲库”，当前页有 aria-current", async () => {
     await openLibrary();
     const nav = screen.getByRole("navigation", { name: "设置" });
-    expect(within(nav).getByRole("link", { name: "音乐目录" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "曲库" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("成员直接访问：显示“需要管理员权限”，不请求任何管理接口，导航里也没有这一项", async () => {
     const { api } = setup({ role: "user" });
     renderApp({ path: "/settings/library" });
     expect(await heading("需要管理员权限")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "音乐目录" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "曲库" })).toBeNull();
     for (const path of [rootsPath, "/api/v1/library-root-operations", "/api/v1/scans/active", "/api/v1/scans"]) {
       expect(api.requestsTo("GET", path)).toHaveLength(0);
     }
@@ -118,7 +145,8 @@ describe("音乐目录页：访问与列表", () => {
     setup({ library: { roots: [], operations: [] } });
     renderApp({ path: "/settings/library" });
     expect(await screen.findByText(/还没有音乐目录/)).toBeTruthy();
-    expect(screen.getByText("还没有目录操作记录。")).toBeTruthy();
+    await openRootOperations();
+    expect(await screen.findByText("还没有目录操作记录。")).toBeTruthy();
   });
 });
 
@@ -494,7 +522,7 @@ describe("修改目录路径", () => {
     });
   }
 
-  it("确认改路径成功后才自动 POST 扫描，202 时关闭对话框并进入扫描详情", async () => {
+  it("确认改路径成功后才自动 POST 扫描，202 时关闭对话框并在曲库显示活动扫描", async () => {
     const { api, library, history } = await openLibrary();
     const pending = deferred<Response>();
     api.on("POST", relocatePath, () => pending.promise);
@@ -508,9 +536,11 @@ describe("修改目录路径", () => {
     expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
 
     pending.resolve(relocatedResponse(library));
-    expect(await heading("扫描详情")).toBeTruthy();
+    const scan = within(await screen.findByRole("region", { name: "扫描" }));
+    const detail = await scan.findByRole("link", { name: "查看扫描详情" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(history.location.pathname).toBe(`/settings/library/scans/${library.activeScanId}`);
+    expect(history.location.href).toBe("/settings/library");
+    expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
     const [scanRequest] = api.requestsTo("POST", "/api/v1/scans");
     expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(1);
     expect(scanRequest?.body).toBeUndefined();
@@ -558,9 +588,15 @@ describe("修改目录路径", () => {
   });
 });
 
+async function openRootOperations() {
+  await userEvent.click(within(await screen.findByRole("navigation", { name: "曲库" })).getByRole("link", { name: "记录" }));
+  await userEvent.click(within(await screen.findByRole("navigation", { name: "记录" })).getByRole("link", { name: "目录操作" }));
+}
+
 describe("目录操作记录", () => {
   it("显示时间、目录、操作与结果（不显示内部版本号），失败的说明原因而不显示错误码，目录名由目录 ID 对应，对应不上的显示占位", async () => {
     await openLibrary();
+    await openRootOperations();
     const table = await screen.findByRole("table", { name: "目录操作记录" });
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["时间", "目录", "操作", "结果"]);
     expect(within(table).queryByText(/Revision|错误码|operation_failed/)).toBeNull();
@@ -589,6 +625,7 @@ describe("目录操作记录", () => {
         ],
       },
     });
+    await openRootOperations();
     const table = await screen.findByRole("table", { name: "目录操作记录" });
     const rows = within(table).getAllByRole("row").slice(1);
     for (const row of rows) expect(within(row).getAllByRole("cell")[3]?.textContent?.replace(/\s+/g, "")).toBe("失败操作没有完成。");
@@ -599,6 +636,7 @@ describe("目录操作记录", () => {
     await openLibrary();
     await chooseRootAction("classical-b", "恢复目录");
     await screen.findByText(/已恢复目录“classical-b”/);
+    await openRootOperations();
     const table = await screen.findByRole("table", { name: "目录操作记录" });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(8));
     const first = within(within(table).getAllByRole("row")[1] as HTMLElement).getAllByRole("cell");

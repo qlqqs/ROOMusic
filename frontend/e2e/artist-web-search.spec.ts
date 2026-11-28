@@ -171,7 +171,7 @@ for (const width of [390, 1440]) {
       inactive_reason: "search_unconfigured",
       requirements: [{ kind: "model", ready: true }, { kind: "search", ready: false }],
     });
-    await page.goto("/settings/curation");
+    await page.goto("/settings/library?tab=sources");
     const sources = page.getByRole("region", { name: "外部源" });
     const toggle = sources.getByRole("switch", { name: "网络搜索" });
     await expect(toggle).toBeDisabled();

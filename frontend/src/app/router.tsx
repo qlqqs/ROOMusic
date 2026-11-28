@@ -3,6 +3,7 @@ import { sanitizeRedirect, type SessionController } from "../features/auth";
 import { albumListSearchFromState, parseAlbumDetailSearch, parseAlbumSearch, type AlbumDetailSearch, type AlbumSearch } from "../features/catalog";
 import { parseClaimsSearch, parseIssuesSearch, parseOperationsSearch, type ClaimsSearch, type IssuesSearch, type OperationsSearch } from "../features/governance";
 import { parseSearchPageSearch, type SearchPageSearch } from "../features/search";
+import { parseMatchesSearch, type MatchesSearch } from "../features/curation";
 import { parseArtistDetailSearch, parseArtistsSearch, type ArtistDetailSearch, type ArtistsSearch } from "../features/artists";
 import { parsePageParam } from "../shared/lib/pagination";
 import { isUuid } from "../shared/lib/ids";
@@ -26,19 +27,21 @@ import { ArtistDetailPage } from "./routes/artist-detail-page";
 import { ArtistsPage } from "./routes/artists-page";
 import { SetupPage } from "./routes/setup-page";
 import { LazyPage } from "./routes/lazy-page";
+import { legacyCurationTarget } from "./routes/legacy-curation";
+import type { LibrarySearch } from "./routes/library-page";
 
 // 管理页与播放设置页按需加载：成员首屏不下载这些代码与样式。AdminGate、守卫与 validateSearch 仍在下面的静态路由里，
 // 非管理员在 AdminGate 处止步，不会下载代码块。
 const ArtistCandidatesPage = lazyRouteComponent(() => import("./routes/artist-candidates-page"), "ArtistCandidatesPage");
 const IssuesPage = lazyRouteComponent(() => import("./routes/issues-page"), "IssuesPage");
 const ClaimsPage = lazyRouteComponent(() => import("./routes/claims-page"), "ClaimsPage");
+const MatchesPage = lazyRouteComponent(() => import("./routes/matches-page"), "MatchesPage");
 const PlaybackSettingsPage = lazyRouteComponent(() => import("./routes/playback-settings-page"), "PlaybackSettingsPage");
 const AgentSettingsPage = lazyRouteComponent(() => import("./routes/agent-settings-page"), "AgentSettingsPage");
 const LibraryPage = lazyRouteComponent(() => import("./routes/library-page"), "LibraryPage");
 const ScanDetail = lazyRouteComponent(() => import("../features/library"), "ScanDetail");
 const MembersPage = lazyRouteComponent(() => import("./routes/members-page"), "MembersPage");
 const OperationsPage = lazyRouteComponent(() => import("./routes/operations-page"), "OperationsPage");
-const CurationPage = lazyRouteComponent(() => import("./routes/curation-page"), "CurationPage");
 const BackupsPage = lazyRouteComponent(() => import("./routes/backups-page"), "BackupsPage");
 const LanDevicesPage = lazyRouteComponent(() => import("./routes/lan-devices-page"), "LanDevicesPage");
 const NetworkPage = lazyRouteComponent(() => import("./routes/network-page"), "NetworkPage");
@@ -356,6 +359,25 @@ const claimsRoute = createRoute({
   component: ClaimsRoute,
 });
 
+// 外部匹配：tab 是标签页（有冲突时没有），release、category 属于有冲突，scope 属于放宽匹配，state 属于模型修正，page 是当前标签页的页码；
+// 不合法的值显式写成 undefined。
+function MatchesRoute() {
+  return (
+    <AdminGate>
+      <LazyPage>
+        <MatchesPage search={matchesRoute.useSearch()} />
+      </LazyPage>
+    </AdminGate>
+  );
+}
+
+const matchesRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/matches",
+  validateSearch: (search: Record<string, unknown>): MatchesSearch => parseMatchesSearch(search),
+  component: MatchesRoute,
+});
+
 // 设置：/settings 没有内容，转到所有人都有的“账号”（替换历史项，返回键不会回到 /settings）。分栏由布局显示，各管理栏仍由 AdminGate 把关：
 // 非管理员显示“需要管理员权限”，不渲染页面内容，也就不会调用管理接口。
 // 管家：/steward 是面板里正在看的会话（没有时是空白的新对话），/steward/$conversationId 是指定的会话。所有登录用户都能打开；
@@ -423,22 +445,26 @@ function AgentSettingsRoute() {
 const agentSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/agent", component: AgentSettingsRoute });
 
 function LibraryRoute() {
-  const { scan_page: scanPage } = libraryRoute.useSearch();
   return (
     <AdminGate>
       <LazyPage>
-        <LibraryPage scanPage={scanPage ?? 1} />
+        <LibraryPage search={libraryRoute.useSearch()} />
       </LazyPage>
     </AdminGate>
   );
 }
 
-// scan_page 是扫描记录的页码，只在 2 及以上时出现；不合法的值显式写成 undefined（路由把校验结果合并到原始查询串上）。
+// tab 是标签页（目录与扫描时没有），log 是“记录”里的分段（扫描记录时没有）；scan_page、batch_page、marker_page 是扫描记录、整理批次与“不再提出”的页码，
+// 只在 2 及以上时出现。不合法的值显式写成 undefined（路由把校验结果合并到原始查询串上）。
 const libraryRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/library",
-  validateSearch: (search: Record<string, unknown>): { scan_page?: number | undefined } => ({
+  validateSearch: (search: Record<string, unknown>): LibrarySearch => ({
+    tab: search["tab"] === "curation" || search["tab"] === "sources" || search["tab"] === "records" ? search["tab"] : undefined,
+    log: search["log"] === "roots" || search["log"] === "batches" || search["log"] === "markers" ? search["log"] : undefined,
     scan_page: parsePageParam(search["scan_page"]),
+    batch_page: parsePageParam(search["batch_page"]),
+    marker_page: parsePageParam(search["marker_page"]),
   }),
   component: LibraryRoute,
 });
@@ -473,32 +499,13 @@ function MembersRoute() {
 
 const membersRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/members", component: MembersRoute });
 
-// batch_page、marker_page、conflict_page、correction_page 是批次、“不再提出”、有冲突的专辑与模型修正的专辑的页码，只在 2 及以上时出现；不合法的值显式写成 undefined。
-function CurationRoute() {
-  const { batch_page: batchPage, marker_page: markerPage, conflict_page: conflictPage, relaxed_page: relaxedPage, relaxed_scope: relaxedScope, correction_page: correctionPage } = curationRoute.useSearch();
-  return (
-    <AdminGate>
-      <LazyPage>
-        <CurationPage batchPage={batchPage ?? 1} markerPage={markerPage ?? 1} conflictPage={conflictPage ?? 1} relaxedPage={relaxedPage ?? 1} relaxedScope={relaxedScope ?? "all"} correctionPage={correctionPage ?? 1} />
-      </LazyPage>
-    </AdminGate>
-  );
-}
-
+// 旧的“自动整理”栏目拆进了“曲库”和“外部匹配”：按旧参数换到新地址（替换历史项，返回键不会回到旧地址再跳一次）。
 const curationRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/curation",
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { batch_page?: number | undefined; marker_page?: number | undefined; conflict_page?: number | undefined; relaxed_page?: number | undefined; relaxed_scope?: "version_uncertain" | undefined; correction_page?: number | undefined } => ({
-    batch_page: parsePageParam(search["batch_page"]),
-    marker_page: parsePageParam(search["marker_page"]),
-    conflict_page: parsePageParam(search["conflict_page"]),
-    relaxed_page: parsePageParam(search["relaxed_page"]),
-    relaxed_scope: search["relaxed_scope"] === "version_uncertain" ? "version_uncertain" : undefined,
-    correction_page: parsePageParam(search["correction_page"]),
-  }),
-  component: CurationRoute,
+  beforeLoad: ({ search }) => {
+    throw redirect({ ...legacyCurationTarget(search as Record<string, unknown>), replace: true });
+  },
 });
 
 // page 是记录的页码（2 及以上），release 是只看某个版本的记录，group 是看某张专辑的记录（默认版本）；不合法的值显式写成 undefined。
@@ -607,6 +614,7 @@ const routeTree = rootRoute.addChildren([
     meRoute.addChildren([meIndexRoute, likedRoute, historyRoute, favoritesRoute, ratingsRoute, playlistsRoute, playlistDetailRoute]),
     issuesRoute,
     claimsRoute,
+    matchesRoute,
     artistCandidatesRoute,
     stewardRoute,
     stewardConversationRoute,

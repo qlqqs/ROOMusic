@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
@@ -9,16 +10,15 @@ import { useScanHistory } from "../hooks/use-scan-history";
 import { scanPhase, skippedFileCount, skippedFilesText } from "../scan-status";
 import { ScanModeTag } from "./scan-mode-tag";
 import { ScanPhaseTag } from "./scan-phase-tag";
-import { ScanTriggerTag } from "./scan-trigger-tag";
+import { ScanTriggerIcon } from "./scan-trigger-tag";
 import styles from "./scan-history-section.module.css";
 
-/** 状态标签，自动扫描与完整重扫另有标签；成功但跳过了文件时，旁边的“跳过 N 个文件”进入这次扫描的详情看诊断。 */
+/** 状态标签，完整重扫另有标签（触发方式在单独一列，只放图标）；成功但跳过了文件时，旁边的“跳过 N 个文件”进入这次扫描的详情看诊断。 */
 function ScanStatusCell({ scan }: { scan: ScanDTO }) {
   const skipped = skippedFileCount(scan);
   return (
     <span className={styles.status}>
       <ScanPhaseTag phase={scanPhase(scan)} />
-      <ScanTriggerTag trigger={scan.trigger} />
       <ScanModeTag mode={scan.mode} />
       {skipped === null ? null : (
         <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }}>
@@ -33,6 +33,7 @@ function ScanStatusCell({ scan }: { scan: ScanDTO }) {
 const columns: Column<ScanDTO>[] = [
   { id: "started", header: "开始时间", rowHeader: true, cell: (scan) => formatDateTime(scan.started_at) },
   { id: "status", header: "状态", cell: (scan) => <ScanStatusCell scan={scan} /> },
+  { id: "trigger", header: "触发", cell: (scan) => <ScanTriggerIcon trigger={scan.trigger} /> },
   {
     id: "finished",
     header: "结束时间",
@@ -45,9 +46,8 @@ const columns: Column<ScanDTO>[] = [
     hideLabelWhenStacked: true,
     // 每一行的链接文字相同：开始时间放进可访问名称，读屏的链接列表里能分辨是哪一次扫描。
     cell: (scan) => (
-      <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }}>
-        查看详情
-        <VisuallyHidden>（{formatDateTime(scan.started_at)} 开始的扫描）</VisuallyHidden>
+      <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }} className={styles.detailLink} aria-label={`查看详情（${formatDateTime(scan.started_at)} 开始的扫描）`}>
+        <ChevronRight size={16} aria-hidden="true" />
       </Link>
     ),
   },
@@ -68,7 +68,7 @@ export function ScanHistorySection({ page }: { page: number }) {
     pageCount: pagination === undefined ? 0 : pageCountOf(pagination.total, pagination.page_size),
     ready: pagination !== undefined && !history.isPlaceholderData,
     onOutOfRange: (lastPage) =>
-      void navigate({ to: "/settings/library", search: (previous) => ({ ...previous, scan_page: lastPage > 1 ? lastPage : undefined }), replace: true }),
+      void navigate({ to: "/settings/library", search: (previous) => ({ ...previous, tab: "records", log: undefined, scan_page: lastPage > 1 ? lastPage : undefined }), replace: true }),
   });
 
   const data = history.data;
@@ -85,7 +85,7 @@ export function ScanHistorySection({ page }: { page: number }) {
               page={data.pagination.page}
               pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
               renderLink={(target, props) => (
-                <Link to="/settings/library" search={(previous) => ({ ...previous, scan_page: target > 1 ? target : undefined })} {...props} />
+                <Link to="/settings/library" search={(previous) => ({ ...previous, tab: "records", log: undefined, scan_page: target > 1 ? target : undefined })} {...props} />
               )}
             />
           </div>

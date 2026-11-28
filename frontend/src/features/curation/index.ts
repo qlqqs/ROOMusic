@@ -1,7 +1,8 @@
 export { CurationBatchesSection } from "./components/curation-batches-section";
-export { CurationConflictsSection } from "./components/curation-conflicts-section";
-export { RelaxedMatchesSection } from "./components/relaxed-matches-section";
-export { CorrectionsSection } from "./components/corrections-section";
+export { CurationFlowSteps } from "./components/curation-flow-steps";
+export { MatchesView } from "./components/matches-view";
+export { parseMatchesSearch, type MatchesSearch } from "./matches-search";
+export { useCachedConflictCount } from "./hooks/use-cached-conflict-count";
 export { CurationModelSection } from "./components/curation-model-section";
 export { CurationProgressSection } from "./components/curation-progress-section";
 export { ArtistWebQueueControl } from "./components/artist-web-queue-control";

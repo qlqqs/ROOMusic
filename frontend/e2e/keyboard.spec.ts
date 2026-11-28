@@ -129,14 +129,14 @@ test.describe("键盘", () => {
   test("扫描记录：键盘翻页并进入详情，焦点环可见", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.seedHistory(25);
-    await page.goto("/settings/library");
+    await page.goto("/settings/library?tab=records");
     const nav = page.getByRole("navigation", { name: "扫描记录分页" });
     await expect(nav.getByText("第 1 / 2 页")).toBeVisible();
 
     await nav.getByRole("link", { name: "下一页" }).focus();
     await expectVisibleFocusRing(page, "下一页链接");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/settings\/library\?scan_page=2$/);
+    await expect(page).toHaveURL(/\/settings\/library\?tab=records&scan_page=2$/);
     await expect(nav.getByText("第 2 / 2 页")).toBeVisible();
 
     const detail = page.getByRole("table", { name: "扫描记录" }).getByRole("link", { name: /^查看详情/ }).first();

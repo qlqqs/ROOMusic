@@ -8,6 +8,7 @@ export { EmptyState } from "./empty-state";
 export { FailureNotice } from "./failure-notice";
 export { FilterChip } from "./filter-chip";
 export { IconLink, type IconLinkProps } from "./icon-link";
+export { FlowStep, FlowSteps, type FlowStepLinkProps } from "./flow-steps";
 export { LinkSegments, type LinkSegment, type LinkSegmentProps } from "./link-segments";
 export { QueueMark, QueueRowContent, queueRowClassName } from "./queue-row";
 export { FilterField, type FilterCommitMode } from "./filter-field";

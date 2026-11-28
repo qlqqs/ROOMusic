@@ -285,3 +285,149 @@
   vertical-align: -2px;
   color: var(--text-secondary);
 }
+
+/* 链到外部匹配的计数（模型修正的张数）：金色文字加箭头，整块是一个链接。 */
+.countLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.countLink:hover {
+  background: var(--color-hover);
+}
+
+/* 模型设置表单的底部：未保存的提示、放弃改动与“保存”靠右。 */
+.saveRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+}
+
+.unsaved {
+  color: var(--text-accent);
+  font-size: var(--fs-13);
+}
+
+/* 识别结果的堆叠条与图例：已匹配金色、未匹配灰、有冲突金色斜纹（不只靠颜色：图例写名字与数目）。 */
+.result {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  max-width: 420px;
+  margin-inline-start: auto;
+}
+
+.stack {
+  display: flex;
+  overflow: hidden;
+  block-size: 8px;
+  border-radius: 999px;
+  background: var(--color-neutral-200);
+}
+
+.stackPart[data-part="matched"],
+.dot[data-part="matched"] {
+  background: var(--color-accent);
+}
+
+.stackPart[data-part="unmatched"],
+.dot[data-part="unmatched"] {
+  background: var(--color-neutral-400);
+}
+
+.stackPart[data-part="conflict"],
+.dot[data-part="conflict"] {
+  background: repeating-linear-gradient(135deg, var(--color-accent) 0 3px, var(--color-accent-100) 3px 6px);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+  justify-content: flex-end;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.legendItem {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+}
+
+/* 五条队列：五格并排（窄时自动换行），每格图标与名字、下面一行状态。 */
+.queueGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 1px;
+  background: var(--color-divider);
+}
+
+.queueCell {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: color-mix(in srgb, white 45%, var(--color-bg));
+}
+
+.queueName {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 500;
+}
+
+.queueName svg {
+  color: var(--text-accent);
+}
+
+.queueState {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+
+.queueCell[data-state="running"] .queueState {
+  color: var(--text-accent);
+}
+
+/* 外部来源：卡片够宽时两列，每格是一个来源（开关行加它的密钥行）；格间一条淡分隔线。 */
+.sourceGrid {
+  display: grid;
+  gap: 1px;
+  background: var(--color-divider);
+}
+
+@container settings-card (min-width: 720px) {
+  .sourceGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sourceCell {
+  min-width: 0;
+  background: color-mix(in srgb, white 45%, var(--color-bg));
+}
+
+.sourceCell > * + * {
+  border-top: 1px solid var(--color-divider);
+}

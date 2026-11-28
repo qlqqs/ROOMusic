@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight, LogOut, Settings } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { roleLabels, useLogout, useViewerScope } from "../../features/auth";
+import { useCachedConflictCount } from "../../features/curation";
 import { useCachedTodoCounts } from "../../features/governance";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
@@ -19,7 +20,7 @@ import styles from "./me-page.module.css";
 export function MePage() {
   const { viewer } = useViewerScope();
   const artists = useArtistsAvailable();
-  const todoCounts = useCachedTodoCounts();
+  const todoCounts = { ...useCachedTodoCounts(), conflicts: useCachedConflictCount() };
   const logout = useLogout();
   const groups = visibleNavGroups(viewer.role, { artists });
   const myMusic = groups.find((group) => group.label === "我的音乐")?.items.filter((item) => item.playlists !== true) ?? [];
@@ -97,7 +98,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", artistCandidates: "组待确认的重复艺人" } as const;
+const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", conflicts: "张有冲突的专辑", artistCandidates: "组待确认的重复艺人" } as const;
 
 /** 一个入口：图标、名称；待办入口有数量（大于 0）时右侧是计数，可访问名称仍是入口名，数量经 aria-describedby 补充。 */
 function EntryRow({ item, count = null }: { item: NavItem; count?: number | null }) {

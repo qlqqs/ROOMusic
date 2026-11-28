@@ -3,17 +3,18 @@ import { useRef } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { adoptMusicBrainzName, fetchCurationConflicts, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
+import type { ConflictCategory } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 
 /** 有冲突的专辑一页的条数。 */
 export const CONFLICT_PAGE_SIZE = 20;
 
-/** 有冲突的专辑一页（整理页）。 */
-export function useCurationConflicts(page: number) {
+/** 有冲突的专辑一页（外部匹配页）：category 为 undefined 时是全部；summary 不随类别与分页变化。 */
+export function useCurationConflicts(page: number, category?: ConflictCategory) {
   const { generation } = useViewerScope();
   return useQuery({
-    queryKey: curationKeys.conflictPage(generation, page),
-    queryFn: ({ signal }) => fetchCurationConflicts(page, CONFLICT_PAGE_SIZE, signal),
+    queryKey: curationKeys.conflictPage(generation, category ?? "all", page),
+    queryFn: ({ signal }) => fetchCurationConflicts(page, CONFLICT_PAGE_SIZE, signal, category),
     select: (response) => response.data,
     placeholderData: keepPreviousData,
     staleTime: 0,

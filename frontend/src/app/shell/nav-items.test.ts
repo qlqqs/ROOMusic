@@ -9,13 +9,13 @@ describe("聆听、我的音乐与管理导航", () => {
     expect(visibleNavGroups("user").map((group) => ({ label: group.label, items: group.items.map((item) => item.label) }))).toEqual([listening, myMusic]);
   });
   it("管理员额外看到“管理”分组的待办，不再显示配置入口或系统分组", () => {
-    expect(visibleNavGroups("admin").map((group) => ({ label: group.label, items: group.items.map((item) => item.label) }))).toEqual([listening, myMusic, { label: "管理", items: ["元数据", "待认领", "重复艺人"] }]);
+    expect(visibleNavGroups("admin").map((group) => ({ label: group.label, items: group.items.map((item) => item.label) }))).toEqual([listening, myMusic, { label: "管理", items: ["元数据", "外部匹配", "待认领", "重复艺人"] }]);
   });
   it.each(["user", "admin"] as const)("艺人能力不可用时 %s 不显示艺人和候选入口", (role) => {
     expect(visibleNavGroups(role, { artists: false }).map((group) => ({ label: group.label, items: group.items.map((item) => item.label) }))).toEqual([
       { label: "聆听", items: ["概览", "专辑"] },
       myMusic,
-      ...(role === "admin" ? [{ label: "管理", items: ["元数据", "待认领"] }] : []),
+      ...(role === "admin" ? [{ label: "管理", items: ["元数据", "外部匹配", "待认领"] }] : []),
     ]);
   });
   it.each(["user", "admin"] as const)("%s 的侧栏导航里没有管家入口（宽屏在顶栏）", (role) => {

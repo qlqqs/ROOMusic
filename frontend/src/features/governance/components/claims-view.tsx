@@ -11,7 +11,7 @@ import { Button, Notice, Pagination, QueryContent, Skeleton, VisuallyHidden } fr
 import type { ClaimEntryDTO } from "../api/decoders";
 import type { ClaimsSearch } from "../claims-search";
 import { useClaim, useClaims } from "../hooks/use-claims";
-import { useContainerWide } from "../hooks/use-container-wide";
+import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
 import { ClaimDetail } from "./claim-detail";
 import { ClaimList } from "./claim-list";

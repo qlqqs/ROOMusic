@@ -9,7 +9,6 @@ import { programStateText, queueNames, queueText } from "../curation-text";
 import { useCurationClassifications, useCurationProgress } from "../hooks/use-curation";
 import { RecheckAllButton } from "./retry-items";
 import { EvidenceProviderRow } from "./evidence-provider-row";
-import { RelaxedMatchesRow } from "./relaxed-matches-row";
 import styles from "./curation-sections.module.css";
 
 /** 已处理的比例：没有发行时为 0。 */
@@ -27,7 +26,7 @@ const queueIcons: Record<CurationQueueDTO["id"], ReactNode> = {
 
 /**
  * “进度”卡片：后台的状态、已处理与总数（进度条的数值来自服务器）、各类结果的计数、五条队列（整理链 B）、本地分类、
- * 依据库内或网页写入的修改与当前批次；拿不准的待定项写在“模型判断”里。
+ * 依据库内或网页写入的修改与当前批次；有冲突的数目链到“外部匹配”，放宽匹配与逐张的修正也在那里；拿不准的待定项写在“模型判断”里。
  * 从未打开过时收成一行；后台工作时每 10 秒刷新（见 progressRefetchInterval）。
  */
 export function CurationProgressSection({ settings, refresh }: { settings: CurationSettingsDTO | undefined; refresh: () => void }) {
@@ -81,34 +80,26 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
         </span>
       </SettingRow>
       <SettingRow label="结果" plainLabel>
-        <span className={styles.value}>
-          已匹配 {formatCount(releases.matched)} · 未匹配 {formatCount(releases.unmatched)} · 有冲突 {formatCount(releases.conflict)}
-          {releases.try_later > 0 ? ` · 等待重试 ${formatCount(releases.try_later)}` : ""}
-          {releases.query_error > 0 ? ` · 查询出错 ${formatCount(releases.query_error)}` : ""}
-        </span>
+        <ResultBar releases={releases} />
         <RecheckAllButton count={releases.recheckable ?? releases.unmatched + releases.conflict} />
       </SettingRow>
-      {progress.state === "unavailable"
-        ? null
-        : progress.queues.map((queue) => (
-            <SettingRow
-              key={queue.id}
-              label={
-                <span className={styles.iconLabel} title={`${queueNames[queue.id]}队列`}>
-                  {queueIcons[queue.id]}
-                  {queueNames[queue.id]}
-                </span>
-              }
-              plainLabel
-            >
-              <span className={styles.value} aria-label={`${queueNames[queue.id]}队列：${queueText(queue, formatDateTime)}`}>
+      {progress.state === "unavailable" ? null : (
+        <div className={styles.queueGrid} role="list" aria-label="五条队列" data-settings-flush="">
+          {progress.queues.map((queue) => (
+            <div key={queue.id} role="listitem" className={styles.queueCell} data-state={queue.state} aria-label={`${queueNames[queue.id]}队列：${queueText(queue, formatDateTime)}`}>
+              <span className={styles.queueName} aria-hidden="true">
+                {queueIcons[queue.id]}
+                {queueNames[queue.id]}
+              </span>
+              <span className={styles.queueState} aria-hidden="true">
                 {queueText(queue, formatDateTime)}
               </span>
-            </SettingRow>
+            </div>
           ))}
+        </div>
+      )}
       <ClassificationRow />
       <EvidenceProviderRow refresh={refresh} />
-      <RelaxedMatchesRow refresh={refresh} />
       {progress.batch === null ? null : (
         <SettingRow label="当前批次" plainLabel>
           <span className={styles.value}>
@@ -120,6 +111,39 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
         </SettingRow>
       )}
     </>
+  );
+}
+
+/**
+ * 识别结果的堆叠条：已匹配（金色）、未匹配（灰）、有冲突（金色斜纹），宽度按张数；图例写数目，有冲突链到外部匹配。
+ * 等待重试与查询出错不在条里，跟在图例后面。
+ */
+function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) {
+  const parts = [
+    { key: "matched", label: "已匹配", count: releases.matched },
+    { key: "unmatched", label: "未匹配", count: releases.unmatched },
+    { key: "conflict", label: "有冲突", count: releases.conflict },
+  ] as const;
+  const sum = parts.reduce((total, part) => total + part.count, 0);
+  const summary = parts.map((part) => `${part.label} ${formatCount(part.count)}`).join("，");
+  return (
+    <span className={styles.result}>
+      {sum === 0 ? null : (
+        <span className={styles.stack} role="img" aria-label={summary}>
+          {parts.map((part) => (part.count === 0 ? null : <span key={part.key} className={styles.stackPart} data-part={part.key} style={{ inlineSize: `${((part.count / sum) * 100).toFixed(2)}%` }} />))}
+        </span>
+      )}
+      <span className={styles.legend}>
+        {parts.map((part) => (
+          <span key={part.key} className={styles.legendItem}>
+            <span className={styles.dot} data-part={part.key} aria-hidden="true" />
+            {part.key === "conflict" && part.count > 0 ? <Link to="/matches">有冲突 {formatCount(part.count)}</Link> : `${part.label} ${formatCount(part.count)}`}
+          </span>
+        ))}
+        {releases.try_later > 0 ? <span className={styles.legendItem}>等待重试 {formatCount(releases.try_later)}</span> : null}
+        {releases.query_error > 0 ? <span className={styles.legendItem}>查询出错 {formatCount(releases.query_error)}</span> : null}
+      </span>
+    </span>
   );
 }
 

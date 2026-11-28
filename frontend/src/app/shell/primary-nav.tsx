@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import type { UserRole } from "../../features/auth";
 import { useCatalogState } from "../../features/catalog";
+import { useCachedConflictCount } from "../../features/curation";
 import { useCachedTodoCounts } from "../../features/governance";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
@@ -21,7 +22,7 @@ export function useArtistsAvailable(): boolean {
 /** 主导航：导航用链接，当前页由 aria-current 表达。 */
 export function PrimaryNav({ role }: { role: UserRole }) {
   const artists = useArtistsAvailable();
-  const todoCounts = useCachedTodoCounts();
+  const todoCounts = { ...useCachedTodoCounts(), conflicts: useCachedConflictCount() };
   const nowPlaying = useNowPlayingOrigin();
   return (
     <nav className={styles.nav} aria-label="主导航">
@@ -48,7 +49,7 @@ export function PrimaryNav({ role }: { role: UserRole }) {
   );
 }
 
-const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", artistCandidates: "组待确认的重复艺人" } as const;
+const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", conflicts: "张有冲突的专辑", artistCandidates: "组待确认的重复艺人" } as const;
 
 const NOW_PLAYING_TEXT = "正在播放这里的曲目";
 

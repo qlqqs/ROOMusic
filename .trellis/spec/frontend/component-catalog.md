@@ -19,6 +19,11 @@
 | `DataTable` | 真正的 `<table>`（有 caption、`rowHeader`）；以**容器宽度**（CSS 容器查询，小于 640px）而不是视口宽度决定是否堆叠成“标签：值”，因为带侧栏时 768px 视口里内容区只有约 500px；不产生任何横向滚动（局部滚动区需要可聚焦，会引入额外的无障碍负担）。列选项：`truncate`（宽表单行省略，`max-width: 0` 让列宽按 `width` 比例分配，`cellTitle` 给悬停全文）、`secondary`（堆叠时不带标签，与其他 secondary 列在行标题下合成一行“·”分隔的小字）；`contextRows` 给行加 `data-context-row` |
 | `Disclosure`（M3） | 页面底部折叠的区块（“来源与证据”“修改记录”）：原生 `<details>` 的展开状态由 React 持有，**折叠时不渲染内容**（没有可聚焦的隐藏控件，内容里的请求也在展开后才发出），展开时挂载；标题行是原生 `summary`（Enter 与空格展开），可经 `summaryRef` 取到，区块外的操作结束后可把焦点带回；换对象时用 `key` 回到折叠 |
 | `Pagination`（F3） | `<nav>` 带可访问名称（如“扫描记录分页”，同一页面可能不止一个分页），内容是“上一页”“第 x / y 页”“下一页”；当前页 `aria-current="page"`；到头的方向显示为 `aria-disabled` 的文字而不是消失，布局不跳动；只有一页或没有数据时不渲染；链接由调用方经 `renderLink` 生成（通常是路由 `Link`，组件不依赖路由），上一页与下一页带 `rel`。页码的 URL 约定见[状态规范](./state-management.md) |
+| `LinkSegments`（2026-11-28） | 写进地址的筛选与页内标签页：每项是调用方渲染的路由链接（当前项 `aria-current="page"`，读屏名“名称，数目”）。`segments` 是相连的分段（状态），`chips` 是胶囊（类别，可以只放图标与数目，说法进悬停提示），`tabs` 是底边细线的标签页（外部匹配、曲库）；不能选的项渲染成 `aria-disabled` 的文字。链接要带 `activeOptions={{ explicitUndefined: true }}`，否则路由会把省略参数的那项也标成当前项 |
+| `QueueRowContent`、`QueueMark`、`queueRowClassName`（2026-11-28） | 队列列表一行的内容（40px 封面、最多两行的标题、副标题、右侧标记，`done` 时打勾变灰）；行本身是调用方渲染的链接，完整说明写进链接的读屏名，标记 `aria-hidden` |
+| `IconLink`（2026-11-28） | 只有图标的链接（“打开这张专辑”），`label` 是读屏名也是悬停提示 |
+| `FlowSteps`、`FlowStep`（2026-11-28） | 设置 › 曲库的流程条：`<ol>` 一行排开，步间细线，窄屏两列；每步是调用方渲染的链接，读屏名“名字：现状”，`tone` 为 `active`（转动的细环，尊重减少动态效果）或 `attention`（金色）。步骤由 library 与 curation 各自提供（`LibraryFlowSteps`、`CurationFlowSteps`），app 组合 |
+| `useStickyItems`、`useQueueKeys`、`useContainerWide`、`useCachedCount`（`shared/lib`，2026-11-28） | 队列的公共行为：处理完的项按原位置留在列表里并标 `done`（同一范围内；翻页占位数据不算），`J`/`K` 切换（输入框与对话框里不响应），容器宽度决定两栏还是顺序导航（看容器不看视口），侧栏待办数字只读缓存 |
 
 2026-11-14 新增的 `SettingsGroup`、`SettingRow`、`Segmented`、`Switch`、`MenuAction.group`、`TextField labelHidden` 与 `useMediaQuery` 的约定见[界面布局与交互约定](./interface-layout-guidelines.md)。
 

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { enableCuration, seedBatch, seedSuppression } from "../src/test/curation-data";
 import { seedAutoOperation } from "../src/test/governance-data";
 import { expectMinimumFontSize, expectNoHorizontalOverflow, expectNoSeriousViolations } from "./support/checks";
@@ -42,22 +43,24 @@ function seedCuration(mock: ApiMock) {
   });
 }
 
+const curationPath = "/settings/library?tab=curation";
+const libraryTabs = (page: Page) => page.getByRole("navigation", { name: "曲库", exact: true });
+
 for (const width of [1440, 375, 390]) {
-  test(`自动整理设置 ${width}：七组、确认框与撤销对话框的布局`, async ({ page, backend }) => {
+  test(`自动整理设置 ${width}：整理、来源、记录与确认对话框的布局`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "curator" });
     seedCuration(mock);
-    await page.goto("/settings/curation");
-    await expect(page.getByRole("heading", { name: "自动整理", exact: true, level: 1 })).toBeVisible();
-    for (const name of ["进度", "模型判断", "有冲突的专辑", "外部源", "批次", "不再提出"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+    await page.goto(curationPath);
+    await expect(page.getByRole("heading", { name: "曲库", exact: true, level: 1 })).toBeVisible();
+    for (const name of ["进度", "模型判断"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
     await expect(page.getByText("正在整理", { exact: true })).toBeVisible();
-    await expect(page.getByRole("table", { name: "自动整理的批次" }).getByRole("row")).toHaveCount(2);
     await expectNoHorizontalOverflow(page, `自动整理 ${width}`);
     await expectNoSeriousViolations(page, `自动整理 ${width}`);
     await expectMinimumFontSize(page, `自动整理 ${width}`);
-    await page.screenshot({ path: `/tmp/roomusic-e1-curation-${width}.png`, fullPage: true });
 
     // AcoustID 的两把密钥：点“填写”展开的输入框与保存后的末四位都不撑出横向滚动。
+    await libraryTabs(page).getByRole("link", { name: "外部来源" }).click();
     const sources = page.getByRole("region", { name: "外部源", exact: true });
     for (const [label, value] of [["应用密钥", "abcdEFGH1234"], ["用户密钥", "userKEY9876"]] as const) {
       await sources.getByRole("button", { name: `填写 AcoustID 的${label}` }).click();
@@ -69,9 +72,9 @@ for (const width of [1440, 375, 390]) {
     await expect(sources.getByText("已保存，末四位 1234")).toBeVisible();
     await expect(sources.getByText("已保存，末四位 9876")).toBeVisible();
     await expectNoHorizontalOverflow(page, `应用密钥 ${width}`);
-    await sources.screenshot({ path: `/tmp/roomusic-b3-sources-${width}.png` });
 
     // 关掉再打开：打开前的确认框在视野内、不溢出。
+    await libraryTabs(page).getByRole("link", { name: "自动整理" }).click();
     await page.getByRole("switch", { name: "自动整理" }).click();
     await expect(page.getByRole("switch", { name: "暂停" })).toHaveCount(0);
     await page.getByRole("switch", { name: "自动整理" }).click();
@@ -83,6 +86,12 @@ for (const width of [1440, 375, 390]) {
     await expect(page.getByRole("switch", { name: "暂停" })).toBeVisible();
 
     // 撤销这一批：对话框不溢出，完成后写出权威总数，只发一段请求。
+    await libraryTabs(page).getByRole("link", { name: "记录" }).click();
+    const records = page.getByRole("navigation", { name: "记录", exact: true });
+    await records.getByRole("link", { name: "不再提出" }).click();
+    await expect(page.getByRole("region", { name: "不再提出", exact: true })).toBeVisible();
+    await records.getByRole("link", { name: "整理批次" }).click();
+    await expect(page.getByRole("table", { name: "自动整理的批次" }).getByRole("row")).toHaveCount(2);
     await page.getByRole("button", { name: /开始的批次的操作/ }).click();
     await page.getByRole("menuitem", { name: "撤销这一批" }).click();
     const dialog = page.getByRole("dialog", { name: "撤销这一批？" });
@@ -96,7 +105,7 @@ for (const width of [1440, 375, 390]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`模型判断与有冲突的专辑 ${width}：用量、设置与挑选候选的布局`, async ({ page, backend }) => {
+  test(`模型判断 ${width}：用量、设置与会话入口的布局`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "curator" });
     seedCuration(mock);
@@ -125,56 +134,37 @@ for (const width of [1440, 390]) {
         updated_at: "2026-01-05T08:10:00Z",
       },
     ];
-    mock.curation.conflicts = [
-      {
-        release_id: "00000000-0000-4000-e000-000000000001",
-        artist: "合成艺人",
-        artwork: null,
-        categories: [],
-        title: "A Very Long Album Title That Should Wrap Anywhere Without Overflowing The Card",
-        source: "musicbrainz",
-        status: "conflict",
-        checked_at: "2026-01-05T08:00:00Z",
-        reason: "ambiguous_editions",
-        conflicts: [],
-        accepted_differences: [],
-        found_via_hint: false,
-        snapshot_id: "00000000-0000-4000-e000-000000000002",
-        selection: null,
-        candidates: ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"].map((id, index) => ({
-          source: "musicbrainz",
-          entity: "release" as const,
-          external_id: id,
-          title: `合成专辑（第 ${index + 1} 版）`,
-          artist: "合成艺人",
-          release_group_id: "33333333-3333-4333-8333-333333333333",
-          date: index === 0 ? "2001-04-01" : "2011-04-01",
-          country: index === 0 ? "JP" : "XW",
-          barcode: "",
-          catalog_numbers: null,
-          method: "search",
-          status: "",
-          track_count: 12,
-        })),
-      },
-    ];
-    await page.goto("/settings/curation");
+    await page.goto(curationPath);
     const model = page.getByRole("region", { name: "模型判断", exact: true });
     await expect(model.getByText("正在判断", { exact: true })).toBeVisible();
     await expect(model.getByRole("progressbar", { name: "今天的用量" })).toBeVisible();
     await expect(model.getByRole("link", { name: "自动整理 01-05 08:00" })).toBeVisible();
-    const conflicts = page.getByRole("region", { name: "有冲突的专辑", exact: true });
-    await expect(conflicts.getByRole("button", { name: /^选这一版/ })).toHaveCount(2);
-    await expectNoHorizontalOverflow(page, `模型判断与有冲突的专辑 ${width}`);
-    await expectNoSeriousViolations(page, `模型判断与有冲突的专辑 ${width}`);
-    await expectMinimumFontSize(page, `模型判断与有冲突的专辑 ${width}`);
-    await model.screenshot({ path: `/tmp/roomusic-e2-model-${width}.png` });
-    await conflicts.screenshot({ path: `/tmp/roomusic-e2-conflicts-${width}.png` });
-
-    await conflicts.getByRole("button", { name: /^选这一版/ }).first().click();
-    await expect(conflicts.getByText("没有分不出版本的专辑。")).toBeVisible();
+    await expect(model.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
+    await expectNoHorizontalOverflow(page, `模型判断 ${width}`);
+    await expectNoSeriousViolations(page, `模型判断 ${width}`);
+    await expectMinimumFontSize(page, `模型判断 ${width}`);
   });
 }
+
+test("曲库模型设置未改动时，保存按钮不可用；回车只保存已改字段", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  seedCuration(mock);
+  await page.goto(curationPath);
+  const model = page.getByRole("region", { name: "模型判断", exact: true });
+  const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
+  const save = model.getByRole("button", { name: "保存", exact: true });
+  await expect(concurrency).toHaveValue("4");
+  await expect(save).toBeDisabled();
+  await concurrency.fill("8");
+  await concurrency.press("Tab");
+  await expect(model.getByText("有未保存的改动")).toBeVisible();
+  const writes = () => mock.callsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
+  expect(writes()).toEqual([]);
+  await concurrency.press("Enter");
+  await expect(model.getByText("已保存。")).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(writes()).toEqual([{ model_concurrency: 8 }]);
+});
 
 test("操作记录按批次筛选：依据换行、不溢出（375）", async ({ page, backend }) => {
   await page.setViewportSize({ width: 375, height: 900 });
@@ -187,9 +177,10 @@ test("操作记录按批次筛选：依据换行、不溢出（375）", async ({
   await expectNoSeriousViolations(page, "按批次筛选的操作记录 375");
 });
 
-test("成员看不到自动整理栏，直接打开地址是需要管理员权限，不请求接口", async ({ page, backend }) => {
+test("成员打开旧自动整理地址时重定向到曲库权限页，不请求整理接口", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "listener" });
   await page.goto("/settings/curation");
+  await expect(page).toHaveURL(/\/settings\/library\?tab=curation$/);
   await expect(page.getByRole("heading", { name: "需要管理员权限", level: 1 })).toBeVisible();
   expect(mock.calls.filter((call) => call.path.startsWith("/api/v1/admin/curation"))).toHaveLength(0);
 });

@@ -22,6 +22,17 @@
   color: var(--color-neutral-600);
 }
 
+.text {
+  display: grid;
+  min-width: 0;
+}
+
+.count {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
 .name {
   min-width: 0;
   font-weight: 500;

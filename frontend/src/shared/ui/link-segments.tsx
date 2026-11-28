@@ -28,8 +28,8 @@ export type LinkSegmentProps = {
 type LinkSegmentsProps = {
   /** 这一组的名称（nav 的 aria-label）。 */
   label: string;
-  /** segments：相连的分段（状态切换）；chips：胶囊（类别筛选），可以只放图标。 */
-  variant: "segments" | "chips";
+  /** segments：相连的分段（状态切换）；chips：胶囊（类别筛选），可以只放图标；tabs：页内的标签页（底边细线，当前项金色下划线）。 */
+  variant: "segments" | "chips" | "tabs";
   items: readonly LinkSegment[];
   /** 由调用方渲染链接（路由在 feature 里），把 props 原样传给链接。 */
   renderLink: (item: LinkSegment, props: LinkSegmentProps) => ReactNode;
@@ -62,12 +62,13 @@ function Segment({ item, variant, renderLink }: { item: LinkSegment; variant: Li
 }
 
 /**
- * 写进地址的筛选（状态、类别）：每项是链接，当前项带 aria-current。segments 是相连的分段控件，chips 是胶囊，可以只放图标与数目。
+ * 写进地址的筛选（状态、类别）与页内标签页：每项是链接，当前项带 aria-current。segments 是相连的分段控件，chips 是胶囊，可以只放图标与数目，
+ * tabs 是带底边的标签页（外部匹配、设置 › 曲库）。
  * 不能选的项（数目为 0）是不可点的文字。链接由调用方渲染，这个组件不依赖路由。
  */
 export function LinkSegments({ label, variant, items, renderLink }: LinkSegmentsProps) {
   return (
-    <nav aria-label={label} className={variant === "segments" ? styles.segmentGroup : styles.chipGroup}>
+    <nav aria-label={label} className={variant === "segments" ? styles.segmentGroup : variant === "tabs" ? styles.tabGroup : styles.chipGroup}>
       {items.map((item) => (
         <Segment key={item.key} item={item} variant={variant} renderLink={renderLink} />
       ))}

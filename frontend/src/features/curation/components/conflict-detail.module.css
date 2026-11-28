@@ -1,0 +1,272 @@
+.detail {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* 本地卡片：72px 封面、本地的标题与事实；右上是打开与重新查询。 */
+.local {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-4);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.cover {
+  display: block;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+
+.localText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.localLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.title {
+  font-size: var(--fs-18);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+  margin-top: var(--space-1);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 悬停到曲数和本地不同的候选时，本地的曲数套一圈金色虚线：一眼看出差在哪。 */
+.trackFact {
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  outline: 1.5px dashed transparent;
+  transition: outline-color 120ms ease, background-color 120ms ease;
+}
+
+.trackFact[data-hot] {
+  outline-color: var(--color-accent);
+  background: var(--color-accent-100);
+}
+
+.directory {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headActions {
+  display: flex;
+  gap: 2px;
+}
+
+.recheck {
+  display: inline-flex;
+}
+
+.recheck[data-spinning] svg {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recheck[data-spinning] svg {
+    animation: none;
+  }
+}
+
+.why {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--fs-13);
+}
+
+.muted {
+  color: var(--text-secondary);
+}
+
+.noticeActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+/* 候选表在窄屏可以横向滚动，不撑宽页面；仅供读屏的表头以它为定位祖先。 */
+.tableWrap {
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+}
+
+.table th {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--text-secondary);
+  font-weight: 500;
+  text-align: start;
+}
+
+.table td {
+  padding: 6px var(--space-2);
+  border-bottom: 1px solid var(--color-divider);
+  vertical-align: middle;
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--color-hover);
+}
+
+.row[data-state="picked"] {
+  background: var(--color-selected);
+}
+
+.row[data-state="failed"] td {
+  border-bottom-color: transparent;
+}
+
+.groupRow td {
+  background: color-mix(in srgb, var(--color-neutral-200) 45%, transparent);
+}
+
+.groupTitle {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.groupTitle > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  align-items: baseline;
+}
+
+.titleCell {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.titleCell[data-sub] {
+  padding-inline-start: 44px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.table th.count {
+  text-align: end;
+}
+
+/* 和本地对不上的值：金色虚线下划线；对得上的曲数加粗。 */
+[data-mismatch] {
+  text-decoration: underline dashed var(--color-accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+[data-match] {
+  font-weight: 600;
+}
+
+.action {
+  width: 1%;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.picked {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  color: var(--text-accent);
+}
+
+.pending {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.errorRow td {
+  padding-top: 0;
+  color: var(--color-warning);
+  font-size: var(--fs-13);
+}
+
+.showAll {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-accent);
+  font: inherit;
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+
+.showAll:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 599px) {
+  .local {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .cover {
+    width: 56px;
+    height: 56px;
+  }
+
+  .headActions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}

@@ -52,6 +52,14 @@ import {
   respondToDeclineException,
   respondToCurationConflicts,
   respondToMatchSelection,
+  respondToMatchResults,
+  respondToRelaxedCounts,
+  respondToRelaxedMatches,
+  respondToRelaxedRevert,
+  respondToCorrections as respondToModelCorrections,
+  respondToCorrectionRevert,
+  respondToCorrectionRetry,
+  respondToCorrectionRefill,
   respondToCurationConversations,
   respondToUpdateCurationSettings,
   type CurationData,
@@ -563,6 +571,19 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     const curationMarker = /^\/api\/v1\/admin\/curation\/suppressions\/([^/]+)$/.exec(path);
     if (curationMarker !== null && method === "DELETE") return guarded(method, path, true, () => respondToClearSuppression(mock.curation, curationMarker[1] ?? ""));
     if (key === "GET /api/v1/admin/curation/conflicts") return guarded(method, path, true, () => respondToCurationConflicts(mock.curation, search));
+    const releaseCuration = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/(match-results|recheck|correction)$/.exec(path);
+    if (releaseCuration !== null) {
+      const [, releaseId = "", action] = releaseCuration;
+      if (action === "match-results" && method === "GET") return guarded(method, path, true, () => respondToMatchResults(mock.curation, releaseId));
+      if (action === "recheck" && method === "POST") return guarded(method, path, true, () => ({ status: 202, body: null }));
+      if (action === "correction" && method === "POST") return guarded(method, path, true, () => respondToCorrectionRefill(mock.curation, releaseId));
+    }
+    if (key === "GET /api/v1/admin/curation/relaxed-matches/counts") return guarded(method, path, true, () => respondToRelaxedCounts(mock.curation));
+    if (key === "GET /api/v1/admin/curation/relaxed-matches") return guarded(method, path, true, () => respondToRelaxedMatches(mock.curation, search));
+    if (key === "POST /api/v1/admin/curation/relaxed-matches/revert") return guarded(method, path, true, () => respondToRelaxedRevert(mock.curation, headers["idempotency-key"] ?? null, body));
+    if (key === "GET /api/v1/admin/curation/corrections") return guarded(method, path, true, () => respondToModelCorrections(mock.curation, search));
+    if (key === "POST /api/v1/admin/curation/corrections/revert") return guarded(method, path, true, () => respondToCorrectionRevert(mock.curation, headers["idempotency-key"] ?? null, body));
+    if (key === "POST /api/v1/admin/curation/corrections/retry") return guarded(method, path, true, () => respondToCorrectionRetry(mock.curation));
     const matchSelection = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/match-selection$/.exec(path);
     if (matchSelection !== null && method === "POST") return guarded(method, path, true, () => respondToMatchSelection(mock.curation, matchSelection[1] ?? "", body));
     const curationException = /^\/api\/v1\/admin\/curation\/exceptions\/([^/]+)\/(accept|decline)$/.exec(path);

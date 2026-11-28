@@ -37,7 +37,7 @@ afterEach(() => {
   Reflect.deleteProperty(document, "visibilityState");
 });
 
-describe("音乐目录页：扫描区段", () => {
+describe("曲库：扫描区段", () => {
   it("没有活动扫描：显示空闲提示，提供“开始扫描”", async () => {
     setup();
     renderApp({ path: "/settings/library" });
@@ -45,14 +45,18 @@ describe("音乐目录页：扫描区段", () => {
     expect(screen.getByRole("button", { name: "开始扫描" })).toBeTruthy();
   });
 
-  it("开始扫描（202）后进入该扫描的详情页", async () => {
-    const { api } = setup();
+  it("开始扫描（202）后留在曲库，当场显示进度并提供详情链接", async () => {
+    const { api, library } = setup();
     const { history } = renderApp({ path: "/settings/library" });
     await userEvent.click(await screen.findByRole("button", { name: "开始扫描" }));
 
-    expect(await heading("扫描详情")).toBeTruthy();
-    expect(history.location.pathname).toMatch(/^\/settings\/library\/scans\/[0-9a-f-]{36}$/);
-    expect(within(await statusPanel()).getByText("运行中")).toBeTruthy();
+    const scan = within(await screen.findByRole("region", { name: "扫描" }));
+    const detail = await scan.findByRole("link", { name: "查看扫描详情" });
+    expect(history.location.href).toBe("/settings/library");
+    expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
+    expect(scan.getByRole("progressbar", { name: "扫描进度" }).getAttribute("aria-valuetext")).toBe("正在准备");
+    expect(scan.getByText("运行中")).toBeTruthy();
+    expect(scan.getByRole("button", { name: "停止扫描" })).toHaveProperty("disabled", false);
     const [request] = api.requestsTo("POST", "/api/v1/scans");
     expect(request?.body).toBeUndefined();
   });
@@ -73,7 +77,7 @@ describe("音乐目录页：扫描区段", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "开始扫描" })).toBeNull());
   });
 
-  it("503 scan_coordination_unavailable：说明无法协调扫描任务并提供重试，重试成功后进入详情", async () => {
+  it("503 scan_coordination_unavailable：说明无法协调扫描任务并提供重试，重试成功后就地显示活动扫描", async () => {
     const { library } = setup();
     library.startScanFailure = jsonResponse(
       503,
@@ -88,8 +92,9 @@ describe("音乐目录页：扫描区段", () => {
 
     library.startScanFailure = null;
     await userEvent.click(within(alert).getByRole("button", { name: "重试" }));
-    expect(await heading("扫描详情")).toBeTruthy();
-    expect(history.location.pathname).toMatch(/^\/settings\/library\/scans\//);
+    expect(await screen.findByRole("link", { name: "查看扫描详情" })).toBeTruthy();
+    expect(history.location.href).toBe("/settings/library");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("有活动扫描：显示阶段、开始时间、诊断数与详情链接，不提供“开始扫描”", async () => {
@@ -103,6 +108,22 @@ describe("音乐目录页：扫描区段", () => {
     expect(within(section).getByText("运行中")).toBeTruthy();
     expect(within(section).getByRole("link", { name: "查看扫描详情" }).getAttribute("href")).toBe(`/settings/library/scans/${scan.id}`);
     expect(screen.queryByRole("button", { name: "开始扫描" })).toBeNull();
+  });
+
+  it("曲库扫描行可以就地停止，收到受理响应后改名、停用并保持在本页", async () => {
+    const { api, library } = setup();
+    const active = seedScan(library, {}, true);
+    const { history } = renderApp({ path: "/settings/library" });
+    const scan = within(await screen.findByRole("region", { name: "扫描" }));
+    const stop = await scan.findByRole("button", { name: "停止扫描" });
+    const status = scan.getByText("运行中");
+    expect(stop.parentElement?.parentElement?.contains(status)).toBe(true);
+    await userEvent.click(stop);
+    expect(await scan.findByRole("button", { name: "正在停止扫描" })).toHaveProperty("disabled", true);
+    expect(scan.getByText("取消请求中")).toBeTruthy();
+    expect(scan.queryByText("已取消")).toBeNull();
+    expect(history.location.href).toBe("/settings/library");
+    expect(api.requestsTo("POST", `${scanPath(active)}/cancel`)).toHaveLength(1);
   });
 
   it("取消请求中的活动扫描显示“取消请求中”，不显示成已取消", async () => {
@@ -164,10 +185,10 @@ function rowAt(table: HTMLElement, index: number): HTMLElement {
 
 const lastScanListRequest = (api: ReturnType<typeof setup>["api"]) => api.requestsTo("GET", "/api/v1/scans").at(-1)?.path;
 
-describe("音乐目录页：扫描记录", () => {
+describe("曲库：扫描记录", () => {
   it("没有扫描：说明还没有记录，不显示表格与分页", async () => {
     setup();
-    renderApp({ path: "/settings/library" });
+    renderApp({ path: "/settings/library?tab=records" });
     const region = await historyRegion();
     expect(await within(region).findByText("还没有扫描记录。")).toBeTruthy();
     expect(within(region).queryByRole("table")).toBeNull();
@@ -184,7 +205,7 @@ describe("音乐目录页：扫描记录", () => {
     });
     const succeeded = seedScan(library, { status: "succeeded", started_at: "2026-01-02T00:00:00Z", finished_at: "2026-01-02T00:02:00Z" });
     const canceling = seedScan(library, { started_at: "2026-01-03T00:00:00Z", cancel_requested_at: "2026-01-03T00:00:10Z" }, true);
-    renderApp({ path: "/settings/library" });
+    renderApp({ path: "/settings/library?tab=records" });
 
     const table = await historyTable();
     expect(historyRows(table)).toHaveLength(3);
@@ -199,17 +220,42 @@ describe("音乐目录页：扫描记录", () => {
     expect(within(third).getByText("1,234")).toBeTruthy();
     expect(within(third).getByText(formatDateTime(failed.finished_at ?? ""))).toBeTruthy();
 
-    // 每行的链接文字相同，开始时间在可访问名称里，读屏的链接列表里分得清。
+    // 每行只有图标，开始时间在链接的可访问名称里。
     const link = within(third).getByRole("link", { name: `查看详情（${formatDateTime(failed.started_at)} 开始的扫描）` });
     expect(link.getAttribute("href")).toBe(`/settings/library/scans/${failed.id}`);
+    expect(link.textContent).toBe("");
+    expect(link.querySelector("svg")).toBeTruthy();
     expect(within(await historyRegion()).getByText("共 3 次扫描")).toBeTruthy();
+  });
+
+  it("扫描记录为触发方式单列图标及读屏文字，状态仅显示扫描状态", async () => {
+    const { library } = setup();
+    const triggers = [
+      ["manual", "手动开始"],
+      ["scheduled", "每天自动扫描"],
+      ["upgrade", "升级后自动扫描"],
+      ["unknown", "其他方式开始"],
+    ] as const;
+    seedHistory(library, triggers.length, (index) => ({ trigger: triggers[index]?.[0] ?? "unknown" }));
+    renderApp({ path: "/settings/library?tab=records" });
+    const table = await historyTable();
+    const headers = within(table).getAllByRole("columnheader").map((header) => header.textContent);
+    expect(headers).toContain("触发");
+    const triggerIndex = headers.indexOf("触发") - 1;
+    const statusIndex = headers.indexOf("状态") - 1;
+    for (const [index, [, label]] of [...triggers].reverse().entries()) {
+      const cells = within(rowAt(table, index)).getAllByRole("cell");
+      expect(cells[triggerIndex]?.textContent).toContain(label);
+      expect(cells[triggerIndex]?.querySelector("svg")).toBeTruthy();
+      expect(cells[statusIndex]?.textContent).toBe("成功");
+    }
   });
 
   it("从记录进入详情：显示该次扫描的状态", async () => {
     const { library } = setup();
     const scan = seedHistory(library, 1, () => ({ status: "incomplete" }))[0];
     if (scan === undefined) throw new Error("没有预置扫描");
-    renderApp({ path: "/settings/library" });
+    renderApp({ path: "/settings/library?tab=records" });
     await userEvent.click(await within(await historyTable()).findByRole("link", { name: /^查看详情/ }));
     expect(await heading("扫描详情")).toBeTruthy();
     expect(within(await statusPanel()).getByText("不完整")).toBeTruthy();
@@ -218,7 +264,7 @@ describe("音乐目录页：扫描记录", () => {
   it("超过一页：显示分页，翻页更新地址（第 1 页不写参数），两端的上一页与下一页不可用，翻页请求带页码与页大小", async () => {
     const { api, library } = setup();
     seedHistory(library, 45);
-    const { history } = renderApp({ path: "/settings/library" });
+    const { history } = renderApp({ path: "/settings/library?tab=records" });
     const nav = await screen.findByRole("navigation", { name: "扫描记录分页" });
     expect(within(nav).getByText("第 1 / 3 页").getAttribute("aria-current")).toBe("page");
     expect(within(nav).queryByRole("link", { name: "上一页" })).toBeNull();
@@ -226,29 +272,29 @@ describe("音乐目录页：扫描记录", () => {
     expect(lastScanListRequest(api)).toBe("/api/v1/scans?page=1&page_size=20");
 
     await userEvent.click(within(nav).getByRole("link", { name: "下一页" }));
-    await waitFor(() => expect(history.location.search).toBe("?scan_page=2"));
+    await waitFor(() => expect(history.location.search).toBe("?tab=records&scan_page=2"));
     await waitFor(() => expect(within(screen.getByRole("navigation", { name: "扫描记录分页" })).getByText("第 2 / 3 页")).toBeTruthy());
     expect(lastScanListRequest(api)).toBe("/api/v1/scans?page=2&page_size=20");
     expect(historyRows(await historyTable())).toHaveLength(20);
 
     await userEvent.click(within(screen.getByRole("navigation", { name: "扫描记录分页" })).getByRole("link", { name: "下一页" }));
-    await waitFor(() => expect(history.location.search).toBe("?scan_page=3"));
+    await waitFor(() => expect(history.location.search).toBe("?tab=records&scan_page=3"));
     await waitFor(() => expect(historyRows(screen.getByRole("table", { name: "扫描记录" }))).toHaveLength(5));
     const last = screen.getByRole("navigation", { name: "扫描记录分页" });
     expect(within(last).getByText("第 3 / 3 页")).toBeTruthy();
     expect(within(last).queryByRole("link", { name: "下一页" })).toBeNull();
 
     await userEvent.click(within(last).getByRole("link", { name: "上一页" }));
-    await waitFor(() => expect(history.location.search).toBe("?scan_page=2"));
+    await waitFor(() => expect(history.location.search).toBe("?tab=records&scan_page=2"));
     await userEvent.click(within(await screen.findByRole("navigation", { name: "扫描记录分页" })).getByRole("link", { name: "上一页" }));
-    await waitFor(() => expect(history.location.search).toBe(""));
+    await waitFor(() => expect(history.location.search).toBe("?tab=records"));
     await waitFor(() => expect(within(screen.getByRole("navigation", { name: "扫描记录分页" })).getByText("第 1 / 3 页")).toBeTruthy());
   });
 
   it("一页放得下时不显示分页", async () => {
     const { library } = setup();
     seedHistory(library, 20);
-    renderApp({ path: "/settings/library" });
+    renderApp({ path: "/settings/library?tab=records" });
     expect(historyRows(await historyTable())).toHaveLength(20);
     expect(screen.queryByRole("navigation", { name: "扫描记录分页" })).toBeNull();
   });
@@ -265,16 +311,17 @@ describe("音乐目录页：扫描记录", () => {
   ])("地址 %s：请求第 %i 页，不合法的值回到第 1 页", async (search, expectedPage) => {
     const { api, library } = setup();
     seedHistory(library, 45);
-    renderApp({ path: `/settings/library${search}` });
+    renderApp({ path: `/settings/library?tab=records&${search.slice(1)}` });
     await historyTable();
-    expect(api.requestsTo("GET", "/api/v1/scans").map((request) => request.path)).toEqual([`/api/v1/scans?page=${expectedPage}&page_size=20`]);
+    const expectedPages = expectedPage === 1 ? [1] : [1, expectedPage];
+    expect(api.requestsTo("GET", "/api/v1/scans").map((request) => request.path).sort()).toEqual(expectedPages.map((page) => `/api/v1/scans?page=${page}&page_size=20`));
   });
 
   it("页码超出末页：用替换历史的方式改到末页，不新增历史项，并显示末页的内容", async () => {
     const { library } = setup();
     seedHistory(library, 45);
-    const { history } = renderApp({ path: "/settings/library?scan_page=99" });
-    await waitFor(() => expect(history.location.search).toBe("?scan_page=3"));
+    const { history } = renderApp({ path: "/settings/library?tab=records&scan_page=99" });
+    await waitFor(() => expect(history.location.search).toBe("?tab=records&scan_page=3"));
     await waitFor(() => expect(historyRows(screen.getByRole("table", { name: "扫描记录" }))).toHaveLength(5));
     expect(within(screen.getByRole("navigation", { name: "扫描记录分页" })).getByText("第 3 / 3 页")).toBeTruthy();
     expect(history.length).toBe(1);
@@ -282,9 +329,9 @@ describe("音乐目录页：扫描记录", () => {
 
   it("没有扫描时带了页码：回到第 1 页的空态，地址里不再有参数", async () => {
     setup();
-    const { history } = renderApp({ path: "/settings/library?scan_page=3" });
+    const { history } = renderApp({ path: "/settings/library?tab=records&scan_page=3" });
     expect(await within(await historyRegion()).findByText(/还没有扫描记录/)).toBeTruthy();
-    await waitFor(() => expect(history.location.search).toBe(""));
+    await waitFor(() => expect(history.location.search).toBe("?tab=records"));
     expect(history.length).toBe(1);
   });
 
@@ -292,12 +339,12 @@ describe("音乐目录页：扫描记录", () => {
     const { api, library } = setup();
     seedHistory(library, 2);
     api.on("GET", "/api/v1/scans", () => sampleResponse("errors/database-unavailable"));
-    renderApp({ path: "/settings/library" });
+    renderApp({ path: "/settings/library?tab=records" });
     const region = await historyRegion();
     // 503 会被自动重试（最多 2 次，带退避），耗尽后才显示错误。
     const alert = await within(region).findByRole("alert", {}, { timeout: 8000 });
     expect(within(alert).queryByText(/请求 ID/)).toBeNull();
-    expect(within(screen.getByRole("list", { name: "音乐目录列表" })).getByText("classical-a", { exact: true })).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "曲库的处理流程" })).getByRole("link", { name: /^目录：1 个/ })).toBeTruthy();
 
     api.on("GET", "/api/v1/scans", () => jsonResponse(200, sampleBody("scans/list")));
     await userEvent.click(within(alert).getByRole("button", { name: "重试" }));
@@ -308,28 +355,31 @@ describe("音乐目录页：扫描记录", () => {
   it("已有扫描在运行（200）：留在本页，扫描记录随之刷新并出现这个运行中的扫描", async () => {
     const { library } = setup();
     seedHistory(library, 1);
-    renderApp({ path: "/settings/library" });
-    const button = await screen.findByRole("button", { name: "开始扫描" });
+    renderApp({ path: "/settings/library?tab=records" });
     expect(historyRows(await historyTable())).toHaveLength(1);
+    await userEvent.click(screen.getByRole("link", { name: "目录与扫描" }));
+    const button = await screen.findByRole("button", { name: "开始扫描" });
     // 界面还显示“没有活动扫描”时，别处已经开始了扫描。
     seedScan(library, { started_at: "2026-02-01T00:00:00Z" }, true);
     await userEvent.click(button);
+    await screen.findByRole("link", { name: "查看这个扫描" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "曲库" })).getByRole("link", { name: "记录" }));
 
     await waitFor(() => expect(historyRows(screen.getByRole("table", { name: "扫描记录" }))).toHaveLength(2));
     expect(within(rowAt(screen.getByRole("table", { name: "扫描记录" }), 0)).getByText("运行中")).toBeTruthy();
   });
 
-  it("活动扫描结束：卡片更新的同时，扫描记录里的“运行中”也变成终态", async () => {
+  it("活动扫描结束：记录页的流程条与扫描记录一起更新为结束", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { library } = setup();
     const scan = seedScan(library, { started_at: "2026-02-01T00:00:00Z" }, true);
-    renderApp({ path: "/settings/library" });
+    renderApp({ path: "/settings/library?tab=records" });
     expect(within(rowAt(await historyTable(), 0)).getByText("运行中")).toBeTruthy();
 
     library.scans.set(scan.id, { ...scan, status: "failed", finished_at: "2026-02-01T00:03:00Z" });
     library.activeScanId = null;
     await tick(5000);
-    expect(await screen.findByText("没有正在运行的扫描。")).toBeTruthy();
+    expect(await within(screen.getByRole("list", { name: "曲库的处理流程" })).findByRole("link", { name: /^扫描：.*完成$/ })).toBeTruthy();
     await waitFor(() => expect(within(rowAt(screen.getByRole("table", { name: "扫描记录" }), 0)).getByText("失败")).toBeTruthy());
     expect(within(rowAt(screen.getByRole("table", { name: "扫描记录" }), 0)).queryByText("进行中")).toBeNull();
   });
@@ -338,17 +388,18 @@ describe("音乐目录页：扫描记录", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { library } = setup();
     const scan = seedScan(library, { started_at: "2026-02-01T00:00:00Z" }, true);
-    renderApp({ path: "/settings/library" });
+    renderApp({ path: "/settings/library?tab=records" });
     expect(within(rowAt(await historyTable(), 0)).getByText("运行中")).toBeTruthy();
 
-    await userEvent.click(await screen.findByRole("link", { name: "查看扫描详情" }));
+    await userEvent.click(within(await historyTable()).getByRole("link", { name: /^查看详情/ }));
     const panel = await statusPanel();
     library.scans.set(scan.id, { ...scan, status: "succeeded", finished_at: "2026-02-01T00:01:00Z" });
     library.activeScanId = null;
     await tick(2000);
     await waitFor(() => expect(within(panel).getByRole("status").textContent).toBe("成功"));
 
-    await userEvent.click(screen.getByRole("link", { name: "返回音乐目录" }));
+    await userEvent.click(screen.getByRole("link", { name: "返回曲库" }));
+    await userEvent.click(within(await screen.findByRole("navigation", { name: "曲库" })).getByRole("link", { name: "记录" }));
     await waitFor(() => expect(within(rowAt(screen.getByRole("table", { name: "扫描记录" }), 0)).getByText("成功")).toBeTruthy());
   });
 });
@@ -424,7 +475,7 @@ describe("扫描详情：状态", () => {
     expect(reads()).toBe(settled);
 
     // 终态让活动扫描的缓存过期：回到扫描目录页时立刻显示没有活动扫描，而不是等 30 秒的保鲜期或下一次轮询。
-    await userEvent.click(screen.getByRole("link", { name: "返回音乐目录" }));
+    await userEvent.click(screen.getByRole("link", { name: "返回曲库" }));
     expect(await screen.findByText("没有正在运行的扫描。")).toBeTruthy();
   });
 
@@ -605,7 +656,7 @@ describe("扫描详情：访问", () => {
     renderApp({ path: "/settings/library/scans/not-a-uuid" });
     expect(await heading("扫描不存在")).toBeTruthy();
     expect(api.requests.filter((request) => request.path.includes("/api/v1/scans/"))).toHaveLength(0);
-    expect(screen.getByRole("link", { name: "返回音乐目录" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "返回曲库" })).toBeTruthy();
   });
 
   it("扫描 ID 是 UUID 但服务器返回 404：同样显示“扫描不存在”，不显示诊断区段", async () => {

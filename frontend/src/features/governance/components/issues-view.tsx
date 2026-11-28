@@ -8,7 +8,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
 import { Button, LinkSegments, Notice, Pagination, QueryContent, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
-import { useContainerWide } from "../hooks/use-container-wide";
+import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import { useIssues, useReleaseIssues } from "../hooks/use-issues";
 import { issueCategoryLabels } from "../issue-text";
 import { ISSUE_CATEGORIES, type IssueCategory, type IssuesSearch } from "../issues-search";
