@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "识别与选版规则（第 71 行）、规则版本与升级重查"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "代码质量与测试约定"}
+{"file": "docs/architecture/adr/0010-model-correction-program-curation.md", "reason": "程序整理层规则与第 7 节版本线索的现状"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "前端规范索引"}
