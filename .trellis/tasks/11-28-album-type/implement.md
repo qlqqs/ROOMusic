@@ -32,9 +32,8 @@
    - 验证：`npm run lint && npm run typecheck && npx vitest run <改动文件对应的测试>`。
 4. **审阅合入。**
    - 依赖门禁：`go test ./internal/app/ -run TestPackageDependencyDirections`；
-   - 改动包的单测（不连库）；
-   - 子代理已跑过的定向集成用例不复跑；
-   - 前端跑 `npm run test`。
+   - 子代理已跑过的单测和定向集成用例不复跑；合并有冲突时只跑冲突文件影响的用例；
+   - 前端只跑改动文件对应的测试，不跑 `npm run test` 全套。
 5. **文档。**
    - ADR 0010 第 3 节注明：专辑类型的显示值来自 MusicBrainz 和标签，修正层的仍只供识别；
    - 整理合同补 `album_type` 字段。
