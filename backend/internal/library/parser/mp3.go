@@ -98,7 +98,7 @@ func parseID3Frames(data []byte, observation *AudioObservation, major, tagFlags 
 			continue
 		}
 		switch frameID {
-		case "PCST", "PCSp", "TDRL", "COMM", "SYLT":
+		case "PCST", "PCSp", "COMM", "SYLT":
 			if payload, ok := id3FramePayload(frame, major, formatFlags); ok {
 				switch frameID {
 				case "COMM":
@@ -134,122 +134,67 @@ func parseID3Frames(data []byte, observation *AudioObservation, major, tagFlags 
 			}
 			continue
 		}
-		if frameID != "TIT1" && frameID != "MVNM" && frameID != "MVIN" && frameID != "TIT2" && frameID != "TPE1" && frameID != "TPE2" && frameID != "TPE3" && frameID != "TALB" && frameID != "TRCK" && frameID != "TPOS" && frameID != "TCON" && frameID != "TDRC" && frameID != "TYER" && frameID != "TSRC" && frameID != "TCOM" && frameID != "TPUB" && frameID != "TXXX" && frameID != "TCMP" && frameID != "TDOR" && frameID != "TORY" && frameID != "TEXT" && frameID != "TIPL" && frameID != "IPLS" && frameID != "TMCL" {
+		spec := audioTagKeys[frameID]
+		paired := personnelTagKind(frameID) != ""
+		if spec.field == "" && frameID != "TXXX" && !paired {
 			continue
 		}
-		if len(frame) < 2 {
+		payload, ok := id3FramePayload(frame, major, formatFlags)
+		if !ok || len(payload) < 2 {
 			continue
 		}
-		if frameID == "TIPL" || frameID == "IPLS" || frameID == "TMCL" {
-			if payload, ok := id3FramePayload(frame, major, formatFlags); ok {
-				if err := addID3PairedCredits(observation, frameID, payload); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		if frameID == "TIT1" || frameID == "MVNM" || frameID == "MVIN" || frameID == "TXXX" || frameID == "TCMP" || frameID == "TDOR" || frameID == "TORY" {
-			payload, ok := id3FramePayload(frame, major, formatFlags)
-			if !ok {
-				continue
-			}
-			if frameID == "TXXX" {
-				if err := parseID3TXXX(payload, observation); err != nil {
-					return err
-				}
-				continue
-			}
-			for _, raw := range decodeID3ArtistValues(payload) {
-				if err := setAudioTag(observation, frameID, raw); err != nil {
-					return err
-				}
+		if paired {
+			if err := addID3PairedCredits(observation, frameID, payload); err != nil {
+				return err
 			}
 			continue
 		}
-		if role := artistTagRole(frameID); role != "" {
-			payload, ok := id3FramePayload(frame, major, formatFlags)
-			if !ok {
-				continue
-			}
-			for _, raw := range decodeID3ArtistValues(payload) {
-				if payload[0] == 0 {
-					observation.markLatinArtist(frameID, raw)
-				}
-				if err := captureArtistTag(observation, frameID, raw); err != nil {
-					return err
-				}
-				if role != "track_artist" && role != "album_artist" {
-					addTagCredits(observation, frameID, raw)
-				}
+		if frameID == "TXXX" {
+			if err := parseID3TXXX(payload, observation); err != nil {
+				return err
 			}
 			continue
 		}
 		if frameID == "TCON" {
-			if payload, ok := id3FramePayload(frame, major, formatFlags); ok {
-				for _, raw := range decodeID3ArtistValues(payload) {
-					genre := strings.TrimSpace(raw)
-					if !observation.scanInput.firstGenreSeen {
-						observation.scanInput.firstGenreSeen = true
-						switch genre {
-						case "Podcast":
-							observation.fileTags().Podcast = true
-							continue
-						case "Literature":
-							observation.fileTags().Audiobook = true
-							continue
-						}
+			for _, raw := range decodeID3ArtistValues(payload) {
+				genre := strings.TrimSpace(raw)
+				if !observation.scanInput.firstGenreSeen {
+					observation.scanInput.firstGenreSeen = true
+					switch genre {
+					case "Podcast":
+						observation.fileTags().Podcast = true
+						continue
+					case "Literature":
+						observation.fileTags().Audiobook = true
+						continue
 					}
-					code := genre
-					if strings.HasPrefix(code, "(") && strings.HasSuffix(code, ")") {
-						code = code[1 : len(code)-1]
+				}
+				code := genre
+				if strings.HasPrefix(code, "(") && strings.HasSuffix(code, ")") {
+					code = code[1 : len(code)-1]
+				}
+				if strings.Trim(code, "0123456789") == "" {
+					if n, err := strconv.Atoi(code); err == nil && n < len(id3v1Genres) {
+						genre = id3v1Genres[n]
 					}
-					if strings.Trim(code, "0123456789") == "" {
-						if n, err := strconv.Atoi(code); err == nil && n < len(id3v1Genres) {
-							genre = id3v1Genres[n]
-						}
-					}
-					observation.Genres = metadata.SplitGenres(append(observation.Genres, genre)...)
+				}
+				if err := setAudioTag(observation, frameID, genre); err != nil {
+					return err
 				}
 			}
 			continue
 		}
-		payload, ok := id3FramePayload(frame, major, formatFlags)
-		if !ok || len(payload) == 0 {
-			continue
-		}
-		value := decodeID3Text(payload)
-		observation.collectScanTag(frameID, value)
-		if frameID == "TIT2" || frameID == "TALB" {
-			field := "title"
-			if frameID == "TALB" {
-				field = "album"
-			}
-			delete(observation.LegacyText, field)
+		for _, raw := range decodeID3ArtistValues(payload) {
+			previous := observation.scanInput.selected[spec.field].priority
 			if payload[0] == 0 {
-				raw, _, _ := bytes.Cut(payload[1:], []byte{0})
-				rememberID3Text(observation, field, raw)
+				observation.markLatinArtist(frameID, raw)
 			}
-		}
-		switch frameID {
-		case "TIT2":
-			observation.Title = value
-		case "TALB":
-			observation.Album = value
-		case "TRCK":
-			setTrackNumber(observation, value)
-		case "TPOS":
-			observation.DiscNumber = parseNumber(value)
-		case "TDRC", "TYER":
-			observation.Year = ParseYear(value)
-		case "TSRC":
-			observation.ISRC = value
-			if payload, ok := id3FramePayload(frame, major, formatFlags); ok {
-				for _, raw := range decodeID3ArtistValues(payload) {
-					observation.Identifiers = metadata.AppendIdentifierValues(observation.Identifiers, metadata.IdentifierISRC, raw)
-				}
+			if err := setAudioTag(observation, frameID, raw); err != nil {
+				return err
 			}
-		case "TPUB":
-			observation.Label = value
+			if payload[0] == 0 && previous != observation.scanInput.selected[spec.field].priority && (spec.field == "title" || spec.field == "album") {
+				rememberID3Text(observation, spec.field, latinBytes(raw))
+			}
 		}
 	}
 	return nil
@@ -539,28 +484,10 @@ func parseID3TXXX(frame []byte, observation *AudioObservation) error {
 	}
 	description := strings.ToUpper(strings.TrimSpace(parts[0]))
 	values := parts[1:]
-	if kind := metadata.IdentifierKindForTag(description); kind != "" {
-		for _, raw := range values {
-			observation.Identifiers = metadata.AppendIdentifierValues(observation.Identifiers, kind, raw)
-		}
-		return nil
-	}
 	key := "TXXX:" + description
-	switch description {
-	case "ALBUMARTIST", "ALBUM_ARTIST", "ALBUM ARTIST", "ALBUMPERFORMER", "FEATURING", "COMPILATION", "ORIGINALDATE", "ORIGINALYEAR", "WORK", "MOVEMENTNAME", "MOVEMENT", "MOVEMENTNUMBER", "MOVEMENTTOTAL",
-		"BARCODE", "UPC", "EAN", "CATALOGNUMBER", "CATALOG", "CATALOGNO":
-	default:
-		kind := personnelTagKind(description)
-		if kind == "INVOLVEDPEOPLE" {
-			// 参与人员表中的 NUL 是工种/名字配对边界。
-			return setAudioTag(observation, key, strings.Join(values, "\x00"))
-		}
-		if kind != "PERSONNEL" && len(creditTagRoles(description)) == 0 {
-			for _, raw := range values {
-				observation.collectScanTag(description, raw)
-			}
-			return nil
-		}
+	if personnelTagKind(description) == "INVOLVEDPEOPLE" {
+		// NUL 是工种和名字的配对边界。
+		return setAudioTag(observation, key, strings.Join(values, "\x00"))
 	}
 	for _, raw := range values {
 		if frame[0] == 0 {

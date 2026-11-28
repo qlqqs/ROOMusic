@@ -15,6 +15,7 @@ import (
 // 只保留有固定优先级的键；长文本在读取时先分类。
 type scanTagInput struct {
 	values         map[string]string
+	selected       map[string]selectedTag
 	syncedPriority int
 	firstGenreSeen bool
 	bootlegType    bool
@@ -55,7 +56,7 @@ func (o *AudioObservation) collectSynced(priority int, raw string) {
 }
 
 func (o *AudioObservation) collectScanTag(key, value string) {
-	key = strings.TrimPrefix(strings.TrimPrefix(strings.ToUpper(key), "TXXX:"), "----:")
+	key = tagName(key)
 	switch key {
 	case "COMMENT", "DESCRIPTION", "COMM", "©CMT":
 		text := strings.TrimSpace(strings.ReplaceAll(value, "\x00", ""))
@@ -86,18 +87,14 @@ func (o *AudioObservation) collectScanTag(key, value string) {
 		if strings.EqualFold(strings.TrimSpace(value), "bootleg") {
 			o.scanInput.bootlegType = true
 		}
-	case "TRCK", "TRACK", "TRACKNUMBER", "TRACKTOTAL", "TRACKCOUNT", "TOTALTRACKS",
-		"TPOS", "DISCNUMBER", "DISC", "MEDIA", "DISC #", "DISCTOTAL", "DISCCOUNT", "TOTALDISCS", "DISCC", "MEDIACOUNT",
-		"TDOR", "TDRC", "TDRL", "RELEASED", "DATE", "YEAR", "TYER", "RELEASEDATE", "ORIGINALDATE", "TORY", "ORIGINALRELEASEDATE",
-		"RECORDING DATE", "PERFORMANCE DATE", "RECORDINGDATE", "PERFORMANCEDATE",
-		"RECORDING START DATE", "PERFORMANCE START DATE", "RECORDINGSTARTDATE", "PERFORMANCESTARTDATE",
-		"RECORDING END DATE", "PERFORMANCE END DATE", "RECORDINGENDDATE", "PERFORMANCEENDDATE",
-		"ISSINGLE", "LIVE", "BOOTLEG", "ISEXTENDEDPLAY", "ISSOUNDTRACK", "PRIMARYVERSION", "BESTVERSION",
+	case "ISSINGLE", "LIVE", "BOOTLEG", "ISEXTENDEDPLAY", "ISSOUNDTRACK", "PRIMARYVERSION", "BESTVERSION",
 		"REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_PEAK":
 		if o.scanInput.values == nil {
 			o.scanInput.values = map[string]string{}
 		}
-		o.scanInput.values[key] = strings.TrimSpace(value)
+		if o.scanInput.values[key] == "" {
+			o.scanInput.values[key] = strings.TrimSpace(value)
+		}
 	}
 }
 
@@ -123,31 +120,17 @@ func scanInt(raw string) (int, bool) {
 	return n, err == nil
 }
 
-func scanTotal(values map[string]string, numberKeys, totalKeys []string, canonical string) int {
-	var total int
-	for _, key := range numberKeys {
-		raw := values[key]
-		if raw == "" {
-			continue
-		}
-		n, den, ok := strings.Cut(raw, "/")
-		if ok && n != "" {
-			total, _ = scanInt(den)
-		}
-		break
-	}
-	if total == 0 {
-		for _, key := range totalKeys {
-			if raw := values[key]; raw != "" {
-				total, _ = scanInt(raw)
-				break
-			}
-		}
-	}
-	if n, ok := scanInt(values[canonical]); ok {
+func scanTotal(number, fallback, canonical string) int {
+	if n, ok := scanInt(canonical); ok {
 		return n
 	}
-	return total
+	if numerator, denominator, ok := strings.Cut(number, "/"); ok && numerator != "" {
+		if n, ok := scanInt(denominator); ok && n != 0 {
+			return n
+		}
+	}
+	n, _ := scanInt(fallback)
+	return n
 }
 
 func scanDate(raw string) *metadata.ScanDate {
@@ -155,7 +138,7 @@ func scanDate(raw string) *metadata.ScanDate {
 	if len(parts) == 2 && len(parts[1]) == 4 && strings.Trim(parts[1], "0123456789") == "" {
 		if year, err := strconv.Atoi(parts[1]); err == nil && year > 0 {
 			month, err := strconv.Atoi(parts[0])
-			if err == nil && strings.Trim(parts[0], "0123456789") == "" && month <= 255 {
+			if err == nil && strings.Trim(parts[0], "0123456789") == "" && month >= 1 && month <= 12 {
 				return &metadata.ScanDate{Year: year, Month: month}
 			}
 			for m := time.January; m <= time.December; m++ {
@@ -189,48 +172,44 @@ func finalScanTags(o *AudioObservation) {
 		o.collectSYLT(frame)
 	}
 	o.scanInput = scanTagInput{}
-	if len(values) == 0 && !input.bootlegType {
+	statusBootleg := strings.EqualFold(o.Status, "bootleg")
+	if len(values) == 0 && !input.bootlegType && !statusBootleg && len(input.selected) == 0 {
 		return
 	}
 	tags := o.fileTags()
-	tags.TrackTotal = scanTotal(values, []string{"TRCK", "TRACK", "TRACKNUMBER"}, []string{"TRACKTOTAL", "TRACKCOUNT", "TOTALTRACKS"}, "TRACKCOUNT")
-	discKeys := []string{"TPOS", "DISCNUMBER", "DISC", "MEDIA", "DISC #"}
-	tags.DiscTotal = scanTotal(values, discKeys, []string{"DISCTOTAL", "DISCCOUNT", "TOTALDISCS", "DISCC"}, "MEDIACOUNT")
+	selected := input.selected
+	tags.TrackTotal = scanTotal(selected["track_number"].value, selected["track_total"].value, selected["track_count"].value)
+	tags.DiscTotal = scanTotal(selected["disc_number"].value, selected["disc_total"].value, selected["media_count"].value)
 	if tags.DiscTotal != 0 {
-		disc := o.DiscNumber
-		for _, key := range discKeys {
-			if value := values[key]; value != "" {
-				disc = max(disc, parseNumber(value))
-				break
+		tags.DiscTotal = max(tags.DiscTotal, 1, o.DiscNumber)
+	}
+	if release := selected["release_date"]; release.value != "" {
+		tags.ReleaseDate = scanDate(release.value)
+		dayMonth := selected["day_month"].value
+		if release.name == "TYER" && len(release.value) == 4 && len(dayMonth) == 4 {
+			if full := scanDate(release.value + "-" + dayMonth[2:] + "-" + dayMonth[:2]); full.Day != 0 {
+				tags.ReleaseDate = full
 			}
 		}
-		tags.DiscTotal = max(tags.DiscTotal, max(1, disc))
-	}
-	for _, key := range []string{"TDOR", "TDRC", "TDRL", "RELEASED", "DATE", "YEAR", "TYER"} {
-		if raw, ok := values[key]; ok {
-			tags.ReleaseDate = scanDate(raw)
-			break
-		}
-	}
-	if raw, ok := values["RELEASEDATE"]; ok {
-		tags.ReleaseDate = scanDate(raw)
+		o.Year = tags.ReleaseDate.Year
 	}
 	for _, spec := range []struct {
-		dst  **metadata.ScanDate
-		keys []string
+		field string
+		dst   **metadata.ScanDate
 	}{
-		{&tags.OriginalReleaseDate, []string{"ORIGINALDATE", "TDOR", "TORY", "ORIGINALRELEASEDATE"}},
-		{&tags.RecordingDate, []string{"RECORDING DATE", "PERFORMANCE DATE", "RECORDINGDATE", "PERFORMANCEDATE"}},
-		{&tags.RecordingStartDate, []string{"RECORDING START DATE", "PERFORMANCE START DATE", "RECORDINGSTARTDATE", "PERFORMANCESTARTDATE"}},
-		{&tags.RecordingEndDate, []string{"RECORDING END DATE", "PERFORMANCE END DATE", "RECORDINGENDDATE", "PERFORMANCEENDDATE"}},
+		{"original_date", &tags.OriginalReleaseDate},
+		{"recording_date", &tags.RecordingDate},
+		{"recording_start_date", &tags.RecordingStartDate},
+		{"recording_end_date", &tags.RecordingEndDate},
 	} {
-		for _, key := range spec.keys {
-			if raw, ok := values[key]; ok {
-				*spec.dst = scanDate(raw)
-			}
+		if raw := selected[spec.field].value; raw != "" {
+			*spec.dst = scanDate(raw)
 		}
 	}
-	if input.bootlegType {
+	if o.Year == 0 && tags.OriginalReleaseDate != nil {
+		o.Year = tags.OriginalReleaseDate.Year
+	}
+	if input.bootlegType || statusBootleg {
 		v := true
 		tags.Bootleg = &v
 	}
@@ -263,5 +242,4 @@ func finalScanTags(o *AudioObservation) {
 	if reflect.ValueOf(*tags).IsZero() {
 		o.ScanTags = nil
 	}
-
 }

@@ -290,6 +290,21 @@ func decisionProvenanceField(observation SourceObservation, field string) string
 	return field
 }
 
+var releaseScanFields = []string{"country", "status", "language", "script", "release_date", "first_release_date"}
+
+func scanDateText(date *metadata.ScanDate) string {
+	if date == nil || date.Year == 0 {
+		return ""
+	}
+	if date.Day != 0 {
+		return fmt.Sprintf("%04d-%02d-%02d", date.Year, date.Month, date.Day)
+	}
+	if date.Month != 0 {
+		return fmt.Sprintf("%04d-%02d", date.Year, date.Month)
+	}
+	return fmt.Sprintf("%04d", date.Year)
+}
+
 func fieldValue(o SourceObservation, field string) string {
 	switch field {
 	case "title":
@@ -315,6 +330,22 @@ func fieldValue(o SourceObservation, field string) string {
 		return o.Label
 	case "barcode":
 		return o.Barcode
+	case "country":
+		return o.Country
+	case "status":
+		return o.Status
+	case "language":
+		return o.Language
+	case "script":
+		return o.Script
+	case "release_date":
+		if o.ScanTags != nil {
+			return scanDateText(o.ScanTags.ReleaseDate)
+		}
+	case "first_release_date":
+		if o.ScanTags != nil {
+			return scanDateText(o.ScanTags.OriginalReleaseDate)
+		}
 	case "source_type":
 		return o.SourceType
 	case "album_type":
@@ -962,6 +993,12 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 				c.Decisions = append(c.Decisions, optionalDecision)
 			}
 		}
+		for _, field := range releaseScanFields {
+			decision := chooseValue(tracks, field, func(o SourceObservation) string { return fieldValue(o, field) })
+			if decision.Value != "" || decision.Reason == "tied_candidates" {
+				c.Decisions = append(c.Decisions, decision)
+			}
+		}
 		c.Title = albumDecision.Value
 		if c.Title == "" {
 			c.Title = unknownCandidateTitle
@@ -986,16 +1023,29 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 		c.GroupingRefs = observationRefs(obs)
 		for _, o := range tracks {
 			disc := observationDiscNumber(o)
-			if title := parentPlans[b.scope].titles[disc]; b.originalKind == CandidateMultiDisc && title != "" {
-				c.MediumTitles[disc] = title
-			}
 			position := o.TrackNumber
 			if position < 1 || o.InferredFields["track_number"] && o.FieldSources["track_number"] != "filename_fallback" && o.FieldSources["track_number"] != "vinyl_side" && o.FieldSources["track_number"] != "model_inferred" {
 				position = 0
 			}
 			c.Mediums[disc] = append(c.Mediums[disc], OrganizedTrack{Observation: o, Position: position, Disc: disc})
 		}
-		for disc := range c.Mediums {
+		for disc, mediumTracks := range c.Mediums {
+			title := ""
+			if b.originalKind == CandidateMultiDisc {
+				title = parentPlans[b.scope].titles[disc]
+			}
+			if title == "" {
+				title = mediumTracks[0].Observation.MediumTitle
+				for _, track := range mediumTracks[1:] {
+					if track.Observation.MediumTitle != title {
+						title = ""
+						break
+					}
+				}
+			}
+			if title != "" {
+				c.MediumTitles[disc] = title
+			}
 			discardConflictingFilenamePositions(c.Mediums[disc])
 			assignFallbackTrackPositions(c.Mediums[disc])
 		}

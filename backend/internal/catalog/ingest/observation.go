@@ -60,6 +60,11 @@ type SourceObservation struct {
 	Lyrics                string                       `json:"lyrics,omitempty"`
 	LyricsSource          string                       `json:"lyrics_source,omitempty"`
 	AlbumTypes            []string                     `json:"album_types,omitempty"`
+	Country               string                       `json:"country,omitempty"`
+	Status                string                       `json:"status,omitempty"`
+	Language              string                       `json:"language,omitempty"`
+	Script                string                       `json:"script,omitempty"`
+	MediumTitle           string                       `json:"medium_title,omitempty"`
 	MediaType             string                       `json:"media_type,omitempty"`
 	MovementName          string                       `json:"movement_name,omitempty"`
 	MovementNumber        int                          `json:"movement_number,omitempty"`
@@ -98,6 +103,11 @@ func (o SourceObservation) fieldObservations() []fieldObservation {
 	for _, optional := range []fieldObservation{{Name: "source_type", Value: o.SourceType}, {Name: "media_type", Value: o.MediaType}, {Name: "album_type", Value: strings.Join(o.AlbumTypes, "; ")}, {Name: "genre", Value: strings.Join(o.Genres, "; ")}, {Name: "catalog_number", Value: o.CatalogNumber}, {Name: "edition", Value: o.Edition}, {Name: "label", Value: o.Label}, {Name: "barcode", Value: o.Barcode}, {Name: "isrc", Value: o.CueISRC}} {
 		if optional.Value != "" {
 			fields = append(fields, optional)
+		}
+	}
+	for _, name := range releaseScanFields {
+		if value := fieldValue(o, name); value != "" {
+			fields = append(fields, fieldObservation{Name: name, Value: value})
 		}
 	}
 	for i := range fields {

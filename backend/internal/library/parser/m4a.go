@@ -540,6 +540,17 @@ func parseM4AItem(reader io.ReaderAt, atom m4aAtom, observation *AudioObservatio
 	return nil
 }
 
+// iTunes 的 gnre 从 1 开始，沿用 ID3v1 及 Winamp 扩展的流派次序。
+var m4aGenres = append(id3v1Genres,
+	"Folk", "Folk-Rock", "National Folk", "Swing", "Fast Fusion", "Bebob", "Latin", "Revival", "Celtic", "Bluegrass",
+	"Avantgarde", "Gothic Rock", "Progressive Rock", "Psychedelic Rock", "Symphonic Rock", "Slow Rock", "Big Band", "Chorus", "Easy Listening", "Acoustic",
+	"Humour", "Speech", "Chanson", "Opera", "Chamber Music", "Sonata", "Symphony", "Booty Bass", "Primus", "Porn Groove",
+	"Satire", "Slow Jam", "Club", "Tango", "Samba", "Folklore", "Ballad", "Power Ballad", "Rhythmic Soul", "Freestyle",
+	"Duet", "Punk Rock", "Drum Solo", "A Cappella", "Euro-House", "Dance Hall", "Goa", "Drum & Bass", "Club-House", "Hardcore",
+	"Terror", "Indie", "BritPop", "Negerpunk", "Polsk Punk", "Beat", "Christian Gangsta Rap", "Heavy Metal", "Black Metal", "Crossover",
+	"Contemporary Christian", "Christian Rock", "Merengue", "Salsa", "Thrash Metal", "Anime", "JPop", "SynthPop",
+)
+
 func parseM4AItemValue(itemType string, value, typeCode []byte, observation *AudioObservation) error {
 	if observation.RawAtoms == nil {
 		observation.RawAtoms = make(map[string]string)
@@ -547,18 +558,18 @@ func parseM4AItemValue(itemType string, value, typeCode []byte, observation *Aud
 	if itemType == "trkn" || itemType == "disk" {
 		if len(value) >= 6 {
 			number := int(binary.BigEndian.Uint16(value[2:4]))
-			total := strconv.Itoa(int(binary.BigEndian.Uint16(value[4:6])))
-			if itemType == "trkn" {
-				observation.collectScanTag("TRACKCOUNT", total)
-			} else {
-				observation.collectScanTag("MEDIACOUNT", total)
-			}
-			if itemType == "trkn" {
-				if number > 0 {
-					observation.TrackNumber = number
+			total := int(binary.BigEndian.Uint16(value[4:6]))
+			if total > 0 {
+				key := "TRACKCOUNT"
+				if itemType == "disk" {
+					key = "MEDIACOUNT"
 				}
-			} else if number > 0 {
-				observation.DiscNumber = number
+				if err := setAudioTag(observation, key, strconv.Itoa(total)); err != nil {
+					return err
+				}
+			}
+			if number > 0 {
+				return setAudioTag(observation, itemType, strconv.Itoa(number))
 			}
 		}
 		return nil
@@ -569,15 +580,18 @@ func parseM4AItemValue(itemType string, value, typeCode []byte, observation *Aud
 		}
 		return nil
 	}
-	switch itemType {
-	case "\xa9cmt":
-		observation.collectScanTag("©CMT", decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))
-	case "\xa9day":
-		observation.collectScanTag("DATE", decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))
+	if itemType == "gnre" {
+		if len(value) == 2 {
+			code := int(binary.BigEndian.Uint16(value))
+			if code > 0 && code <= len(m4aGenres) {
+				return setAudioTag(observation, itemType, m4aGenres[code-1])
+			}
+		}
+		return nil
 	}
 	if itemType == "cpil" {
-		if len(value) == 1 && value[0] != 0 {
-			observation.Compilation = true
+		if len(value) == 1 {
+			return setAudioTag(observation, itemType, strconv.FormatBool(value[0] != 0))
 		}
 		return nil
 	}
@@ -598,93 +612,36 @@ func parseM4AItemValue(itemType string, value, typeCode []byte, observation *Aud
 		return nil
 	}
 	key := strings.ReplaceAll(itemType, "\xa9", "©")
-	if role := artistTagRole(key); role != "" {
-		raw := decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode))
-		if err := captureArtistTag(observation, key, raw); err != nil {
-			return err
+	raw := decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode))
+	if text := metadata.BoundedText(raw); text != "" {
+		if _, present := observation.RawAtoms[itemType]; present || len(observation.RawAtoms) < maxM4ARawAtoms {
+			observation.RawAtoms[itemType] = text
 		}
 	}
-	text := decodeM4AText(value, binary.BigEndian.Uint32(typeCode))
-	if text == "" {
-		return nil
-	}
-	if _, present := observation.RawAtoms[itemType]; present || len(observation.RawAtoms) < maxM4ARawAtoms {
-		observation.RawAtoms[itemType] = text
-	}
-	switch itemType {
-	case "\xa9wrk", "\xa9mvn":
-		collectWorkTag(observation, key, text)
-	case "\xa9nam":
-		observation.Title = text
-	case "\xa9alb":
-		observation.Album = text
-	case "\xa9pub":
-		return setAudioTag(observation, "PUBLISHER", text)
-	case "\xa9gen":
-		observation.Genres = metadata.SplitGenres(append(observation.Genres, decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))...)
-	case "\xa9day":
-		observation.Year = ParseYear(text)
-	case "\xa9wrt", "\xa9con", "\xa9prf":
-		addTagCredits(observation, key, decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))
-	}
-	return nil
+	return setAudioTag(observation, key, raw)
 }
 
 func parseM4AFreeformValue(mean, name string, value, typeCode []byte, observation *AudioObservation) error {
 	if mean != "com.apple.iTunes" || observation == nil {
 		return nil
 	}
-	if kind := metadata.IdentifierKindForTag(name); kind != "" {
-		raw := decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode))
-		observation.Identifiers = metadata.AppendIdentifierValues(observation.Identifiers, kind, strings.Trim(raw, "\x00"))
-		return nil
-	}
 	key := "----:" + name
-	name = strings.ToUpper(strings.TrimSpace(name))
-	if kind := personnelTagKind(name); kind == "PERSONNEL" || kind == "INVOLVEDPEOPLE" {
-		return setAudioTag(observation, key, decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))
+	raw := decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode))
+	if err := setAudioTag(observation, key, raw); err != nil {
+		return err
 	}
-	if role := artistTagRole(name); role != "" {
-		raw := decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode))
-		if err := captureArtistTagRole(observation, role, key, raw); err != nil {
-			return err
+	// RawAtoms 的旧证据只收录厂牌和编号，其余原文由 RawTags 按容器键保存。
+	switch audioTagKeys[tagName(name)].field {
+	case "label", "barcode", "catalog_number":
+		if text := metadata.BoundedText(raw); text != "" {
+			if observation.RawAtoms == nil {
+				observation.RawAtoms = make(map[string]string)
+			}
+			key = "----:" + tagName(name)
+			if _, present := observation.RawAtoms[key]; present || len(observation.RawAtoms) < maxM4ARawAtoms {
+				observation.RawAtoms[key] = text
+			}
 		}
-		if role != "track_artist" && role != "album_artist" {
-			addTagCredits(observation, name, raw)
-		}
-		return nil
-	}
-	if name != "ORIGINALDATE" && name != "ORIGINALYEAR" {
-		observation.collectScanTag(name, decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))
-	}
-	if collectWorkTag(observation, name, decodeM4AText(value, binary.BigEndian.Uint32(typeCode))) {
-		return nil
-	}
-	if name == "COMPILATION" || name == "ORIGINALDATE" || name == "ORIGINALYEAR" {
-		return setAudioTag(observation, key, decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))
-	}
-	text := decodeM4AText(value, binary.BigEndian.Uint32(typeCode))
-	if text == "" {
-		return nil
-	}
-	switch name {
-	case "UPC":
-		if observation.Barcode == "" {
-			observation.Barcode = text
-		}
-	case "LABEL", "PUBLISHER", "ORGANIZATION", "BARCODE", "EAN", "CATALOGNUMBER", "CATALOG", "CATALOGNO":
-		if err := setAudioTag(observation, name, text); err != nil {
-			return err
-		}
-	default:
-		return nil
-	}
-	if observation.RawAtoms == nil {
-		observation.RawAtoms = make(map[string]string)
-	}
-	key = "----:" + name
-	if _, present := observation.RawAtoms[key]; present || len(observation.RawAtoms) < maxM4ARawAtoms {
-		observation.RawAtoms[key] = text
 	}
 	return nil
 }

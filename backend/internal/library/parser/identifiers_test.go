@@ -178,7 +178,7 @@ func TestParseIdentifierInvalidValuesKeepFileReadable(t *testing.T) {
 		"MUSICBRAINZ_DISCID=" + testDiscID,
 	})
 	got := parseLyricsFixture(t, "track.flac", data)
-	if got.Title != "Readable Track" || got.ISRC != "bad; us-x1z-25-00001" {
+	if got.Title != "Readable Track" || got.ISRC != "gb-a1b-25-00003" {
 		t.Errorf("标题或原始 ISRC 字段错误，实际 %q / %q", got.Title, got.ISRC)
 	}
 	requireParsedIdentifiers(t, got,
@@ -199,9 +199,9 @@ func TestParseIdentifierReleaseFieldsAndLegacyISRC(t *testing.T) {
 		isrc, label string
 		values      []string
 	}{
-		{"MP3-TXXX", "track.mp3", identifierID3(4, tags), "", "", []string{"GBA1B2500003"}},
+		{"MP3-TXXX", "track.mp3", identifierID3(4, tags), "gb-a1b-25-00003", "", []string{"GBA1B2500003"}},
 		{"MP3-TXXX与TSRC及TPUB", "track.mp3", withLegacy, "us-x1z-25-00001", "Fixture Label", []string{"USX1Z2500001", "USX1Z2500002", "GBA1B2500003"}},
-		{"M4A自由格式", "track.m4a", identifierM4A(tags), "", "", []string{"GBA1B2500003"}},
+		{"M4A自由格式", "track.m4a", identifierM4A(tags), "gb-a1b-25-00003", "", []string{"GBA1B2500003"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := parseLyricsFixture(t, tc.file, tc.content)

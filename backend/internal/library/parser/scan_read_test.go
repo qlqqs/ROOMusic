@@ -179,18 +179,14 @@ func TestScanReadTagForms(t *testing.T) {
 		if s := id3.ScanTags; s == nil || s.TrackTotal != 12 || s.DiscTotal != 3 || !reflect.DeepEqual(s.ReleaseDate, &metadata.ScanDate{Year: 1995}) {
 			t.Fatalf("ID3 快照 = %+v", s)
 		}
-		atom := func(key string, number, total uint16) []byte {
-			b := make([]byte, 8)
-			binary.BigEndian.PutUint16(b[2:4], number)
-			binary.BigEndian.PutUint16(b[4:6], total)
-			return repairM4AAtom(key, repairM4AData(0, b))
-		}
 		items := bytes.Join([][]byte{
-			atom("trkn", 2, 12),
-			atom("disk", 3, 2),
+			localFieldMP4Number("trkn", 2, 12),
+			localFieldMP4Number("disk", 3, 2),
+			localFieldMP4Number("trkn", 4, 15),
+			localFieldMP4Number("disk", 5, 7),
 			repairM4AAtom("\xa9day", repairM4AData(1, []byte("1999-04-08"))),
 		}, nil)
-		got := parseLyricsFixture(t, "tags.m4a", lyricsM4A("alac", items))
+		got := parseLyricsFixture(t, "tags.m4a", localFieldM4A(items))
 		if s := got.ScanTags; s == nil || got.TrackNumber != 2 || got.DiscNumber != 3 || s.TrackTotal != 12 || s.DiscTotal != 3 ||
 			!reflect.DeepEqual(s.ReleaseDate, &metadata.ScanDate{Year: 1999, Month: 4, Day: 8}) {
 			t.Fatalf("MP4 编号 = %d/%d，快照 = %+v", got.TrackNumber, got.DiscNumber, s)
@@ -201,7 +197,7 @@ func TestScanReadTagForms(t *testing.T) {
 			keys []string
 			get  func(*metadata.ScanTags) *metadata.ScanDate
 		}{
-			{[]string{"TDOR", "TDRC", "TDRL", "RELEASED", "DATE", "YEAR", "RELEASEDATE"}, func(s *metadata.ScanTags) *metadata.ScanDate { return s.ReleaseDate }},
+			{[]string{"TDRC", "TDRL", "RELEASED", "DATE", "YEAR", "RELEASEDATE"}, func(s *metadata.ScanTags) *metadata.ScanDate { return s.ReleaseDate }},
 			{[]string{"ORIGINALDATE", "TDOR", "TORY", "ORIGINALRELEASEDATE"}, func(s *metadata.ScanTags) *metadata.ScanDate { return s.OriginalReleaseDate }},
 			{[]string{"RECORDING DATE", "PERFORMANCE DATE", "RECORDINGDATE", "PERFORMANCEDATE"}, func(s *metadata.ScanTags) *metadata.ScanDate { return s.RecordingDate }},
 			{[]string{"RECORDING START DATE", "PERFORMANCE START DATE", "RECORDINGSTARTDATE", "PERFORMANCESTARTDATE"}, func(s *metadata.ScanTags) *metadata.ScanDate { return s.RecordingStartDate }},
@@ -232,9 +228,9 @@ func TestScanReadTagForms(t *testing.T) {
 			"ORIGINALRELEASEDATE=bad", "RECORDING DATE=1981", "PERFORMANCEDATE=1982"}
 		for range 2 {
 			s := scanReadVorbis(t, input...).ScanTags
-			if s == nil || !reflect.DeepEqual(s.ReleaseDate, &metadata.ScanDate{Year: 2024, Month: 3}) ||
-				!reflect.DeepEqual(s.OriginalReleaseDate, &metadata.ScanDate{}) ||
-				!reflect.DeepEqual(s.RecordingDate, &metadata.ScanDate{Year: 1982}) {
+			if s == nil || !reflect.DeepEqual(s.ReleaseDate, &metadata.ScanDate{Year: 2019}) ||
+				!reflect.DeepEqual(s.OriginalReleaseDate, &metadata.ScanDate{Year: 1990}) ||
+				!reflect.DeepEqual(s.RecordingDate, &metadata.ScanDate{Year: 1981}) {
 				t.Errorf("日期优先级输入 %v 的快照 = %+v", input, s)
 			}
 			slices.Reverse(input)

@@ -11,22 +11,11 @@ import (
 
 // creditTagRoles 只接受已约定的署名键，不把其它标签内容误当署名。
 func creditTagRoles(key string) []metadata.RoleAssignment {
-	key = strings.TrimPrefix(strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(key)), "TXXX:"), "----:")
+	key = tagName(key)
+	if spec, ok := audioTagKeys[key]; ok {
+		key = strings.ToUpper(spec.field)
+	}
 	switch key {
-	case "TCOM", "©WRT":
-		key = "COMPOSER"
-	case "TEXT", "AUTHOR", "IWRI":
-		key = "LYRICIST"
-	case "TPE3", "©CON":
-		key = "CONDUCTOR"
-	case "PERFORMERS", "©PRF":
-		key = "PERFORMER"
-	case "SOLOISTS":
-		key = "SOLOIST"
-	case "MIXARTIST", "REMIXED BY":
-		key = "REMIXER"
-	case "IPRO":
-		key = "PRODUCER"
 	case "ENSEMBLE", "ORCHESTRA":
 		return metadata.MapInstrument(key)
 	case "COMPOSER", "LYRICIST", "WRITER", "ARRANGER", "CONDUCTOR", "PRODUCER", "MIXER", "ENGINEER", "REMIXER", "DJMIXER", "PERFORMER", "SOLOIST", "LIBRETTIST", "LIBRETTO", "VOCALS", "VOCALIST":

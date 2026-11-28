@@ -18,27 +18,30 @@ type workTags struct {
 }
 
 func collectWorkTag(observation *AudioObservation, key, value string) bool {
-	key = strings.ToUpper(key)
-	key = strings.TrimPrefix(strings.TrimPrefix(key, "TXXX:"), "----:")
+	key = tagName(key)
+	spec := audioTagKeys[key]
 	var destination *string
 	tags := &observation.workTags
-	switch key {
-	case "WORK":
+	switch spec.field {
+	case "work":
 		destination = &tags.work
-	case "TIT1", "©WRK":
-		destination = &tags.nativeWork
-		tags.id3Grouping = key == "TIT1"
-	case "MOVEMENTNAME":
+		if spec.priority == 1 {
+			destination = &tags.nativeWork
+			tags.id3Grouping = key == "TIT1"
+		}
+	case "movement_name":
 		destination = &tags.movementName
-	case "MVNM", "©MVN":
-		destination = &tags.nativeMovementName
-	case "MOVEMENTNUMBER":
+		if spec.priority == 1 {
+			destination = &tags.nativeMovementName
+		}
+	case "movement_number":
 		destination = &tags.movementNumber
-	case "MVIN", "©MVI":
-		destination = &tags.nativeMovementNumber
-	case "MOVEMENT":
+		if spec.priority == 1 {
+			destination = &tags.nativeMovementNumber
+		}
+	case "movement":
 		destination = &tags.movement
-	case "MOVEMENTTOTAL", "©MVC":
+	case "movement_total":
 		// 总乐章数不进入观察与展示合同。
 		return true
 	default:

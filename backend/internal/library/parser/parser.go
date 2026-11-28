@@ -41,6 +41,11 @@ type AudioObservation struct {
 	SourceType              string
 	AlbumTypeTags           []string `json:",omitempty"`
 	MediaType               string
+	Country                 string `json:",omitempty"`
+	Status                  string `json:",omitempty"`
+	Language                string `json:",omitempty"`
+	Script                  string `json:",omitempty"`
+	MediumTitle             string `json:",omitempty"`
 	Edition                 string
 	Label                   string
 	Barcode                 string
@@ -59,7 +64,6 @@ type AudioObservation struct {
 
 	scanInput       scanTagInput
 	latinArtistTags map[int]bool
-	originalYears   [8]int
 	workTags        workTags
 	artworkFront    bool
 	rawTags         *rawTagCollector
