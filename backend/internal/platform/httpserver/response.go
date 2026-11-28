@@ -13,14 +13,20 @@ type APIError struct {
 
 // APIErrorDetail 是 APIError 的错误详情。
 type APIErrorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Details map[string]string `json:"details,omitempty"`
 }
 
 // WriteError 写出统一错误信封；request_id 取自中间件已回写的 X-Request-ID 响应头。
 func WriteError(responseWriter http.ResponseWriter, request *http.Request, status int, code, message string) {
+	WriteErrorDetails(responseWriter, request, status, code, message, nil)
+}
+
+// WriteErrorDetails 写出含业务字段定位信息的统一错误信封。
+func WriteErrorDetails(responseWriter http.ResponseWriter, request *http.Request, status int, code, message string, details map[string]string) {
 	requestID := responseWriter.Header().Get("X-Request-ID")
-	WriteJSON(responseWriter, status, APIError{Error: APIErrorDetail{Code: code, Message: message}, RequestID: requestID})
+	WriteJSON(responseWriter, status, APIError{Error: APIErrorDetail{Code: code, Message: message, Details: details}, RequestID: requestID})
 }
 
 // DecodeJSON 以 1 MiB 上限解码请求体；失败时写出 400 invalid_json 并返回 false。

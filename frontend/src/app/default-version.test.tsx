@@ -294,15 +294,15 @@ describe("修改记录与操作记录里的默认版本", () => {
     const { history } = await openAlbum(context, context.versions[2]);
     await onVersion("5 首");
     await user.click(historySummary());
-    const table = await screen.findByRole("table", { name: "修改记录" });
-    const [request] = context.api.requestsTo("GET", "/api/v1/operations");
+    const timeline = within(await screen.findByRole("list", { name: "修改记录" }));
+    const [request] = context.api.requestsTo("GET", "/api/v1/operations/groups");
     expect(request?.path).toContain(`release_id=${context.versions[2].id}`);
     expect(request?.path).toContain(`group_id=${context.album.id}`);
-    expect(within(table).getByText("设定默认版本")).toBeTruthy();
-    expect(within(table).getByText("默认版本：自动选择 → 《Sample Symphonies》（1999 · Remastered）")).toBeTruthy();
+    await user.click(timeline.getByRole("button", { name: /^设定默认版本/ }));
+    expect(timeline.getByText("默认版本：自动选择 → 《Sample Symphonies》（1999 · Remastered）")).toBeTruthy();
     expect(screen.getByRole("link", { name: "全部记录" }).getAttribute("href")).toBe(`/settings/operations?release=${context.versions[2].id}&group=${context.album.id}`);
 
-    await user.click(within(table).getByRole("button", { name: /^撤销/ }));
+    await user.click(timeline.getByRole("button", { name: /^撤销/ }));
     const dialog = await screen.findByRole("dialog", { name: "撤销这次默认版本调整？" });
     expect(within(dialog).getByText("默认版本：《Sample Symphonies》（1999 · Remastered） → 自动选择")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));

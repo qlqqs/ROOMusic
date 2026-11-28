@@ -130,6 +130,8 @@
 
 `GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences` 和 `found_via_hint`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
+`status: "matched"` 的结果还带 `release_summary: {external_id,title,artist,label,date,country,disc_count,track_count,local_disc_count,local_track_count,method}`，各键均可为 JSON null。优先读取当前对应所绑定的 `external_link` 操作，外部字段缺失时查该结论保存的发行快照；核对时的本地碟曲数取操作记录，历史无记录时为 null。`external_id` 为已对应的具体发行编号。仅认到组或录音时没有此编号，也没有外部发行碟曲数。属于一张唱片的数个标签条目指向同一厂牌时给该厂牌，厂牌有歧义时给 null。`method` 沿用对应原来的标识，例如 `acoustid` 或 `artist_credit`。其他状态省略 `release_summary`。
+
 冲突结果写入 `curation_release_match_results.candidates` 时最多保留 50 条，与前端 `matchCandidateDecoder` 的上限一致。单组按原顺序截取，多组按组首次出现的次序轮流取，每组内部保留原顺序。超过 50 组时展示前 50 组的各一条。快照标识按完整的可选候选计算。管理员从显示的候选中挑选，程序核对 `snapshot_id` 和已保存的候选，再读取详情核对。存储中的原始候选继续供管理员挑选时核验。
 
 上述两个 GET 接口的候选只输出 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
@@ -165,7 +167,26 @@
 
 `GET /api/v1/admin/curation/shelved` 使用标准分页，按搁置时间倒序、同一时间按项编号返回。每行有 `id, release_id, title, artist, reason, detail, shelved_at`。与模型进度共用可见性条件，独立的手动艺人批次另行统计。`POST …/shelved/{id}/retry` 重试单项，`POST …/shelved/retry` 重试全部。重试清除该项的停止原因、空答次数和退避时间，重新进入对应模型队列。批量重查与搁置重试都要求管理员、同源和 UUID 型 `Idempotency-Key`，返回 `{count}`。同一操作者重放同键同范围取得原数量，改变范围返回 `409 idempotency_conflict`。
 
-`POST /api/v1/admin/curation/releases/{id}/adopt-name` 接受 `{target_id,field,basis_operation_id,expected_revision}` 和 `Idempotency-Key`。`target_id` 为发行或曲目的目标，`field` 为可采用的名称字段。请求标识或依据不是 UUID 返回 `400 invalid_input`，依据操作不存在或不是当前 MusicBrainz 对应返回 `409 item_stale`，预期人工版本变化返回 `409 revision_conflict`，成功写人工层并返回 `{field,effective_value,revision,operation_id}`。
+#### 采用 MusicBrainz 写法
+
+专辑详情依据 `musicbrainz_names` 的当前名称项调用管理员接口。写入要求同源和 UUID 型 `Idempotency-Key`。
+
+- `POST /api/v1/admin/curation/releases/{id}/adopt-name` 接受 `{target_id,field,basis_operation_id,expected_revision}`，写人工层并返回 `{field,effective_value,revision,operation_id}`。
+- `POST /api/v1/admin/curation/releases/{id}/adopt-names` 接受 `{items:[{target_id,field,basis_operation_id,expected_revision}]}`，返回 `{batch_id,count,items:[{target_id,field,effective_value,revision,operation_id}]}`。`count` 为字段项数，`items` 按请求顺序返回。同一目标的不同字段共用目标人工版本，写成一条现有的发行或曲目人工修正，因此相应响应项的 `operation_id`、`revision` 相同。
+- 发行或其曲目是合法目标。每项依赖仍生效的 MusicBrainz 对应，字段由对应提供（发行 `title`、`album_artist`，曲目 `title`、`artist`）。批量接口接受 1 至 500 项；同一目标和字段仅可出现一次。同键同义重放完整原收据。
+
+| 情形 | 响应 |
+| --- | --- |
+| JSON 损坏或含未知键 | `400 invalid_json` |
+| 标识或幂等键非 UUID、版本号小于 1，或批量的字段无效、重复、为空或超限 | `400 invalid_input` |
+| 目标当前不可见 | `404 not_found` |
+| 名称值无法通过人工修正字段的校验 | `400 invalid_correction` |
+| 依据过期或并非此发行的名称项 | `409 item_stale` |
+| 目标人工版本变化 | `409 revision_conflict` |
+| 幂等键已用于不同请求 | `409 idempotency_conflict` |
+| 修正执行器没有可写入的内容 | `400 no_changes` |
+
+批量的 `item_stale` 和 `revision_conflict` 带 `error.details: {target_id,field}`，整个请求回滚。空列表示没有可提交的建议，详情只把有效值与 MusicBrainz 写法不同的项交给采用界面。一次请求采用同一曲目的两种写法时，两项都传读取到的同一个 `expected_revision`，一次递增该曲目的版本号。验证须覆盖多目标原子提交、同目标多字段、同键重放、过期与修订冲突定位、空列表和 501 项拒绝。按发行撤销批次见[受治理操作合同](./governance-contracts.md#44-操作分组与按发行撤销批次)。
 
 #### 放宽规则匹配与版本保护
 
@@ -523,11 +544,12 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `POST /api/v1/admin/curation/releases/{id}/external-match` | 管理员按当前证据确认版本或发行组 |
 | `POST /api/v1/admin/curation/releases/{id}/match-selection` | 管理员选择识别候选 |
 | `POST /api/v1/admin/curation/releases/{id}/adopt-name` | 采用名称建议 |
+| `POST /api/v1/admin/curation/releases/{id}/adopt-names` | 在同一事务中采用多项名称建议 |
 | `POST /api/v1/admin/curation/model/retry` | 重试模型队列 |
 | `POST /api/v1/admin/curation/exceptions/{id}/accept` | 接受艺人候选 |
 | `POST /api/v1/admin/curation/exceptions/{id}/decline` | 否掉艺人候选 |
 
-设置响应还包含 `model_concurrency`、`model`、`daily_token_limit`、`max_request_tokens` 和 `paused`，关闭状态的 `inactive_reason` 为 `disabled`。批次项目字段为 `{id,tier,opened_at,closed_at,operations,reverted}`。批量撤销请求为 `{scope:{kind:"batch",id}|{kind:"provider",provider},cursor}`，响应为 `{reverted,skipped:[{operation_id,code}],next_cursor}`。源项目字段为 `{id,name,capabilities,enabled,active,keys,requirements,upstreams,inactive_reason}`。抑制项目字段为 `{id,target_type,target_id,subject,value_hash,value,operation_id,created_by,created_at}`。
+设置响应还包含 `model_concurrency`、`model`、`daily_token_limit`、`max_request_tokens` 和 `paused`，关闭状态的 `inactive_reason` 为 `disabled`。批次项目字段为 `{id,tier,opened_at,closed_at,operations,reverted}`。批量撤销请求为 `{scope:{kind:"batch",id,release_id?}|{kind:"provider",provider},cursor}`，响应为 `{reverted,skipped:[{operation_id,code}],next_cursor}`。`release_id` 限定撤销的发行范围，见[受治理操作合同](./governance-contracts.md#44-操作分组与按发行撤销批次)。源项目字段为 `{id,name,capabilities,enabled,active,keys,requirements,upstreams,inactive_reason}`。抑制项目字段为 `{id,target_type,target_id,subject,value_hash,value,operation_id,created_by,created_at}`。
 
 设置 PUT 接受 `enabled`、`paused`、`model`、`daily_token_limit`、`max_request_tokens` 和 `model_concurrency` 的部分更新，至少提供一个字段。`model` 最多 200 字节，空串表示使用开启者管家模型。`daily_token_limit` 接受 null 或 1–10¹² 的整数，`max_request_tokens` 必须为 1–10¹² 的整数，`model_concurrency` 只能为 1–16。仅从关闭到开启 `enabled` 时记录调用者并清除 `paused`，关闭不清除已有自动层。提高 `max_request_tokens` 会重新打开因 `content_too_long` 搁置的项，切换模型会重置已停下的项。模型 PUT 的字段变化不改变程序输入摘要。
 

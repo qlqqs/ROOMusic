@@ -8,7 +8,7 @@ export { AttentionSummary } from "./components/attention-summary";
 export { LibraryEmptyState } from "./components/library-empty-state";
 export { LibraryStats } from "./components/library-stats";
 export { RecentlyAddedPanel } from "./components/recently-added-panel";
-export { albumArtistOf, albumMeta, formatGenres } from "./format";
+export { albumArtistOf, albumMeta, formatGenres, regionName } from "./format";
 export { evidenceFieldLabel, reasonCodeLabel } from "./labels";
 export { albumListSearchFromState, MAX_SEARCH_BYTES, parseAlbumDetailSearch, parseAlbumSearch, parseSearchText, type AlbumDetailSearch, type AlbumSearch } from "./album-search";
 export { artworkPath, fetchTrackSummaries } from "./api/endpoints";
@@ -18,6 +18,8 @@ export { artistFilterRoles, artistInitialGroups, artistMetaText, artistRoleLabel
 export { ArtistLinksScope, ArtistNames, useArtistLinksReady } from "./components/artist-names";
 export { ArtistMeta } from "./components/artist-meta";
 export { AlbumGridLayout, AlbumGridSkeleton } from "./components/album-grid";
+export type { MusicBrainzNameDTO } from "./api/decoders";
+export type { RenderAdoptNames } from "./components/evidence-section";
 export type { ArtistRefDTO, ArtworkDTO, ReleaseDetailDTO, ReleaseGroupSummaryDTO, ReleaseMediumDTO, ReleaseSummaryDTO, ReleaseTrackDTO } from "./api/decoders";
 export type { CatalogStateDTO } from "./api/decoders";
 export { catalogKeys, catalogStateKeys } from "./query-keys";

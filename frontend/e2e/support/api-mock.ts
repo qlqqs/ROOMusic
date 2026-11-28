@@ -30,6 +30,8 @@ import {
   respondToGroupDefault,
   respondToIssueReview,
   respondToIssues,
+  respondToAdoptNames,
+  respondToOperationGroups,
   respondToOperations,
   respondToReleaseIssues,
   respondToRevert,
@@ -571,9 +573,12 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     const curationMarker = /^\/api\/v1\/admin\/curation\/suppressions\/([^/]+)$/.exec(path);
     if (curationMarker !== null && method === "DELETE") return guarded(method, path, true, () => respondToClearSuppression(mock.curation, curationMarker[1] ?? ""));
     if (key === "GET /api/v1/admin/curation/conflicts") return guarded(method, path, true, () => respondToCurationConflicts(mock.curation, search));
-    const releaseCuration = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/(match-results|recheck|correction)$/.exec(path);
+    const releaseCuration = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/(match-results|recheck|correction|adopt-names?)$/.exec(path);
     if (releaseCuration !== null) {
       const [, releaseId = "", action] = releaseCuration;
+      if (method === "POST" && (action === "adopt-name" || action === "adopt-names")) {
+        return guarded(method, path, true, () => respondToAdoptNames(mock.governance, releaseId, headers["idempotency-key"] ?? null, body, action === "adopt-names"));
+      }
       if (action === "match-results" && method === "GET") return guarded(method, path, true, () => respondToMatchResults(mock.curation, releaseId));
       if (action === "recheck" && method === "POST") return guarded(method, path, true, () => ({ status: 202, body: null }));
       if (action === "correction" && method === "POST") return guarded(method, path, true, () => respondToCorrectionRefill(mock.curation, releaseId));
@@ -592,6 +597,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       return guarded(method, path, true, () => (curationException[2] === "accept" ? respondToAcceptException(mock.curation, id) : respondToDeclineException(mock.curation, id)));
     }
     if (key === "GET /api/v1/admin/curation/conversations") return guarded(method, path, true, () => respondToCurationConversations(mock.curation, search));
+    if (key === "GET /api/v1/operations/groups") return guarded(method, path, true, () => respondToOperationGroups(mock.governance, search));
     if (key === "GET /api/v1/operations") return guarded(method, path, true, () => respondToOperations(mock.governance, search));
     const operationRevert = /^\/api\/v1\/operations\/([^/]+)\/revert$/.exec(path);
     if (operationRevert !== null && method === "POST") {

@@ -94,18 +94,25 @@ type Failure struct {
 	Class   Class
 	Code    string
 	Message string
+	Details map[string]string
 }
 
 func (failure *Failure) Error() string { return failure.Code + ": " + failure.Message }
 
 // Invalid、NotFound 与 Conflict 构造对应类别的 Failure。
-func Invalid(code, message string) *Failure { return &Failure{ClassInvalid, code, message} }
+func Invalid(code, message string) *Failure {
+	return &Failure{Class: ClassInvalid, Code: code, Message: message}
+}
 
 // NotFound 构造目标不存在的 Failure。
-func NotFound(code, message string) *Failure { return &Failure{ClassNotFound, code, message} }
+func NotFound(code, message string) *Failure {
+	return &Failure{Class: ClassNotFound, Code: code, Message: message}
+}
 
 // Conflict 构造与当前状态冲突的 Failure。
-func Conflict(code, message string) *Failure { return &Failure{ClassConflict, code, message} }
+func Conflict(code, message string) *Failure {
+	return &Failure{Class: ClassConflict, Code: code, Message: message}
+}
 
 var errIdempotencyConflict = Conflict("idempotency_conflict", "幂等键已用于其他请求")
 

@@ -1,0 +1,16 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.failure {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + var(--space-1));
+  left: 50%;
+  width: min(18rem, 70vw);
+  transform: translateX(-50%);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}

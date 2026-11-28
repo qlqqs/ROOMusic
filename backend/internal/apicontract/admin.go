@@ -1,6 +1,11 @@
 package apicontract
 
 const (
+	DefaultOperationGroupLimit = 8
+	MaxOperationGroupLimit     = 50
+)
+
+const (
 	OperationSourceCuration = "curation"
 	LibraryRootDisabled     = "disabled"
 	ScanModeIncremental     = "incremental"

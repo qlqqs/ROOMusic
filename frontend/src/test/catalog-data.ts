@@ -219,6 +219,21 @@ export function releaseDetailOf(summary: ReleaseSummaryDTO, overrides: ReleaseDe
   };
 }
 
+/** 为证据区块准备一处本地与 MusicBrainz 的差异，同时保留扫描样本的出处。 */
+export function seedEvidenceComparison(data: Pick<CatalogData, "releases">, summary: ReleaseSummaryDTO): ReleaseDetailDTO {
+  const release = data.releases.get(summary.id) ?? releaseDetailOf(summary);
+  const compared = {
+    ...release,
+    provenance: release.provenance.map((row) =>
+      row.field === "album_artist" && row.track_id === undefined
+        ? { ...row, overridden: [{ layer: "external" as const, source: "musicbrainz", value: "External Orchestra", valid: true }] }
+        : row,
+    ),
+  };
+  data.releases.set(release.id, compared);
+  return compared;
+}
+
 /** 版本的完整证据：缺省取样本（九个字段加归组证据），release_id 换成这个版本。 */
 export function releaseEvidenceOf(release: Pick<ReleaseDetailDTO, "id">, overrides: Partial<ReleaseEvidenceDTO> = {}): ReleaseEvidenceDTO {
   return { ...sampleEvidence, release_id: release.id, ...overrides };

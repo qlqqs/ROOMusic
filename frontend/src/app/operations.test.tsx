@@ -1,14 +1,15 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { decodeOperationPage } from "../features/governance/api/decoders";
+import { decodeOperationGroupPage, decodeOperationPage, type OperationGroupDTO } from "../features/governance/api/decoders";
 import { sampleBody } from "../test/api-samples";
 import { artistMediaOperations } from "../test/artist-media-operations";
 import { albumGroup } from "../test/catalog-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
+import { installCurationApi } from "../test/fake-curation";
 import { installGovernanceApi } from "../test/fake-governance";
-import { respondToCorrect, respondToGroupChange, respondToRevert, type GovernanceData } from "../test/governance-data";
+import { respondToCorrect, respondToGroupChange, respondToRevert, seedAutoOperation, type GovernanceData } from "../test/governance-data";
 import { jsonResponse } from "../test/http";
 import { albumMoreButton } from "../test/album-actions";
 import { renderApp } from "../test/render-app";
@@ -447,25 +448,24 @@ describe("专辑详情：修改记录", () => {
     renderApp({ path: detailPath(albumC()) });
     await heading("Gamma Sonatas");
     await screen.findByText("Track 01");
-    expect(api.requestsTo("GET", "/api/v1/operations")).toHaveLength(0);
-    expect(screen.queryByRole("table", { name: "修改记录" })).toBeNull();
+    expect(api.requestsTo("GET", "/api/v1/operations/groups")).toHaveLength(0);
+    expect(screen.queryByRole("list", { name: "修改记录" })).toBeNull();
 
     await user.click(historySummary());
-    const table = await screen.findByRole("table", { name: "修改记录" });
-    // 只有这个版本的记录，没有“专辑”列。
-    expect(within(table).getAllByRole("row")).toHaveLength(2);
-    expect(within(table).queryByRole("columnheader", { name: "专辑" })).toBeNull();
-    expect(within(table).getByText(/^流派：/)).toBeTruthy();
-    const [request] = api.requestsTo("GET", "/api/v1/operations");
+    const timeline = await screen.findByRole("list", { name: "修改记录" });
+    expect(within(timeline).getAllByRole("listitem")).toHaveLength(1);
+    await user.click(within(timeline).getByRole("button", { name: /^修改发行信息/ }));
+    expect(within(timeline).getByText(/^流派：/)).toBeTruthy();
+    const [request] = api.requestsTo("GET", "/api/v1/operations/groups");
     // 同时请求这个版本与它所在专辑的记录（专辑级的默认版本记录也在这里），“全部记录”带同样的两个筛选。
     expect(request?.path).toContain(`release_id=${releaseOf(albumC())}`);
     expect(request?.path).toContain(`group_id=${albumC().id}`);
-    expect(request?.path).toContain("page_size=5");
-    expect(screen.getByText("共 1 条。")).toBeTruthy();
+    expect(request?.path).toContain("limit=8");
+    expect(screen.queryByText(/批更早的/)).toBeNull();
     expect(screen.getByRole("link", { name: "全部记录" }).getAttribute("href")).toBe(`/settings/operations?release=${releaseOf(albumC())}&group=${albumC().id}`);
   });
 
-  it("没有记录时说明；记录多于 5 条时只显示最近 5 条并给出总数", async () => {
+  it("没有记录时说明；记录多于 8 批时只显示最近 8 批并给出更早的批数", async () => {
     const { governance } = setup();
     const user = userEvent.setup();
     renderApp({ path: detailPath(albumC()) });
@@ -475,13 +475,13 @@ describe("专辑详情：修改记录", () => {
     expect(await screen.findByText("还没有修改记录。")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "全部记录" })).toBeNull();
 
-    for (let revision = 1; revision <= 7; revision += 1) correct(governance, releaseOf(albumC()), revision, "label", `Label ${revision}`);
+    for (let revision = 1; revision <= 10; revision += 1) correct(governance, releaseOf(albumC()), revision, "label", `Label ${revision}`);
     // 收起再展开是新的挂载：每次展开都重新读取，别的管理员刚做的修改也能看到。
     await user.click(historySummary());
     await user.click(historySummary());
-    const table = await screen.findByRole("table", { name: "修改记录" });
-    expect(within(table).getAllByRole("row")).toHaveLength(6);
-    expect(screen.getByText("只显示最近 5 条，共 7 条。")).toBeTruthy();
+    const timeline = await screen.findByRole("list", { name: "修改记录" });
+    expect(within(timeline).getAllByRole("listitem")).toHaveLength(8);
+    expect(screen.getByText("还有 2 批更早的")).toBeTruthy();
   });
 
   it("在“修改记录”里撤销：结果提示显示在记录区（折叠区块外），头部的操作区没有这条提示，列表随之刷新", async () => {
@@ -492,8 +492,8 @@ describe("专辑详情：修改记录", () => {
     await heading("Gamma Sonatas");
     await screen.findByText("Track 01");
     await user.click(historySummary());
-    const table = await screen.findByRole("table", { name: "修改记录" });
-    await user.click(within(table).getByRole("button", { name: /^撤销/ }));
+    const timeline = await screen.findByRole("list", { name: "修改记录" });
+    await user.click(within(timeline).getByRole("button", { name: /^撤销/ }));
     const dialog = await screen.findByRole("dialog", { name: "撤销这次修改？" });
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -502,7 +502,7 @@ describe("专辑详情：修改记录", () => {
     // 提示与折叠面板同属“修改记录”区块，不在页头的操作区里。
     const header = albumMoreButton().closest("header");
     expect(header?.contains(notice)).toBe(false);
-    await waitFor(() => expect(within(screen.getByRole("table", { name: "修改记录" })).getAllByRole("row")).toHaveLength(3));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "修改记录" })).getAllByRole("listitem")).toHaveLength(2));
     // 焦点回到标题行（触发撤销的按钮已经消失）。
     await waitFor(() => expect(document.activeElement).toBe(historySummary().closest("summary")));
   });
@@ -515,13 +515,100 @@ describe("专辑详情：修改记录", () => {
     await heading("Sample Symphonies");
     await screen.findByText("Track 01");
     await user.click(historySummary());
-    const table = await screen.findByRole("table", { name: "修改记录" });
-    await user.click(within(table).getByRole("button", { name: /^撤销/ }));
+    const timeline = await screen.findByRole("list", { name: "修改记录" });
+    await user.click(within(timeline).getByRole("button", { name: /^撤销/ }));
     const dialog = await screen.findByRole("dialog", { name: "撤销这次归组调整？" });
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(history.location.pathname).toBe(detailPath(albumA())));
     expect(await screen.findByText("已撤销这次归组调整，这个版本回到了原来的专辑。")).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "版本" })).toBeNull();
+  });
+
+  it("分组标题区分单一类型和混合类型，自动补全合并，超过两种写等", async () => {
+    const { api } = setup();
+    const [sample] = decodeOperationGroupPage(sampleBody("operations/groups-by-release")).items;
+    if (sample === undefined) throw new Error("缺少分组样本");
+    const batch = (entries: NonNullable<OperationGroupDTO["types"]>, fields: OperationGroupDTO["field_summary"] = []): OperationGroupDTO => ({
+      ...sample,
+      batch_id: nextKey(),
+      item: null,
+      type: entries.length > 1 ? "mixed" : (entries[0]?.type ?? sample.type),
+      count: entries.reduce((sum, entry) => sum + entry.count, 0),
+      types: entries,
+      field_summary: fields,
+    });
+    const summary: OperationGroupDTO["field_summary"] = [
+      ...["title", "label", "country", "edition", "year"].map((field) => ({ field, target: "release" as const, count: 1, shown_count: 1 })),
+      { field: "isrc", target: "track", count: 5, shown_count: 3 },
+      { field: "lyrics", target: "track", count: 4, shown_count: 0 },
+    ];
+    const items = [
+      sample,
+      batch([{ type: "track_correction", count: 2 }]),
+      batch([{ type: "release_external_artwork", count: 2 }, { type: "track_external_lyrics", count: 1 }]),
+      batch([{ type: "track_auto_correction", count: 5 }, { type: "release_auto_correction", count: 1 }], summary),
+      batch([{ type: "track_external_lyrics", count: 4 }, { type: "release_external_artwork", count: 3 }, { type: "external_link", count: 1 }]),
+    ];
+    api.on("GET", "/api/v1/operations/groups", () => jsonResponse(200, { items, total: items.length }));
+    const user = userEvent.setup();
+    renderApp({ path: detailPath(albumC()) });
+    await user.click(await screen.findByText("修改记录"));
+    const timeline = within(await screen.findByRole("list", { name: "修改记录" }));
+    expect(timeline.getByRole("button", { name: /^修改曲目信息，/ })).toBeTruthy();
+    expect(timeline.getByRole("button", { name: /^修改曲目信息\s*2 条/ })).toBeTruthy();
+    expect(timeline.getByRole("button", { name: /^自动补封面、自动补歌词/ })).toBeTruthy();
+    expect(timeline.getByRole("button", { name: /^自动补歌词、自动补封面 等/ })).toBeTruthy();
+
+    const details = timeline.getByRole("button", { name: /^自动补全专辑与曲目信息/ });
+    expect(timeline.queryByText("专辑")).toBeNull();
+    await user.click(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(timeline.getByText("专辑").nextElementSibling?.textContent).toBe("标题、厂牌、地区、版本说明 等 5 个");
+    expect(timeline.getByText("ISRC", { exact: true }).nextElementSibling?.textContent).toBe("3 首");
+    expect(timeline.getByText("ISRC、歌词也写了新值，页面仍显示原来的值。")).toBeTruthy();
+    await user.click(details);
+    expect(timeline.queryByText("专辑")).toBeNull();
+  });
+
+  it("确认后按游标撤完这一版本的批次，合计撤销和跳过项，其他版本不变", async () => {
+    const { api, governance } = setup();
+    const curation = installCurationApi(api, governance);
+    curation.revertPageSize = 1;
+    const batch = nextKey();
+    const releaseId = releaseOf(albumC());
+    const seed = (id: string, owned = true) => seedAutoOperation(governance, {
+      type: "release_auto_correction", releaseId: id, provider: "musicbrainz", batchId: batch, owned: () => owned,
+      changes: { kind: "release_auto_correction", fields: [] },
+    });
+    const first = seed(releaseId);
+    const outside = seed(releaseOf(albumA()));
+    const skipped = seed(releaseId, false);
+    const latest = seed(releaseId);
+    const user = userEvent.setup();
+    renderApp({ path: detailPath(albumC()) });
+    await user.click(await screen.findByText("修改记录"));
+    const timeline = within(await screen.findByRole("list", { name: "修改记录" }));
+    await user.click(timeline.getByRole("button", { name: "撤销这批：自动补全发行信息（3 条）" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "撤销「自动补全发行信息」这一批？" }));
+    expect(dialog.getByText(/这张专辑在这一批里的 3 条修改/)).toBeTruthy();
+    const path = "/api/v1/admin/curation/reverts";
+    expect(api.requestsTo("POST", path)).toHaveLength(0);
+    await user.click(dialog.getByRole("button", { name: "撤销这批" }));
+    expect(await screen.findByText("已撤销 2 条，1 条之后又被改过，没有动。")).toBeTruthy();
+
+    const scope = { kind: "batch", id: batch, release_id: releaseId };
+    const requests = api.requestsTo("POST", path);
+    expect(requests.map(({ body }) => body)).toEqual([{ scope }, { scope, cursor: latest }, { scope, cursor: skipped }]);
+    expect(new Set(requests.map((request) => request.headers.get("Idempotency-Key"))).size).toBe(3);
+    expect(api.requestsTo("POST", revertPath(first))).toHaveLength(0);
+    for (const id of [first, latest]) expect(governance.operations.find((operation) => operation.id === id)?.revertedBy).toBeTruthy();
+    for (const id of [outside, skipped]) expect(governance.operations.find((operation) => operation.id === id)?.revertedBy).toBeNull();
+    const blocked = await timeline.findByRole("button", { name: "撤销这批：自动补全发行信息（3 条）" });
+    expect(blocked).toHaveProperty("disabled", true);
+    await user.hover(blocked);
+    expect(await screen.findByText("不能撤销：当前无法撤销", { selector: '[aria-hidden="true"]' })).toBeTruthy();
+    await user.click(blocked);
+    expect(api.requestsTo("POST", path)).toHaveLength(3);
   });
 
   it("普通成员没有“修改记录”，也从不请求操作记录接口", async () => {
@@ -531,7 +618,7 @@ describe("专辑详情：修改记录", () => {
     await heading("Gamma Sonatas");
     await screen.findByText("Track 01");
     expect(screen.queryByText("修改记录")).toBeNull();
-    expect(api.requestsTo("GET", "/api/v1/operations")).toHaveLength(0);
+    expect(api.requestsTo("GET", "/api/v1/operations/groups")).toHaveLength(0);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { ReleaseGroupSummaryDTO, ReleaseSummaryDTO } from "../features/catalog/api/decoders";
+import type { FieldProvenanceDTO, MusicBrainzNameDTO, ReleaseDetailDTO, ReleaseGroupSummaryDTO, ReleaseSummaryDTO, ReleaseTrackDTO } from "../features/catalog/api/decoders";
 import {
   CORRECTABLE_FIELDS,
   REVIEWABLE_ISSUES,
@@ -16,10 +16,12 @@ import {
   type IssueListItemDTO,
   type OperationChangesDTO,
   type OperationItemDTO,
+  type OperationGroupDTO,
   type OperationOriginDTO,
   type ReleaseIssuesDTO,
   type ReviewableIssue,
 } from "../features/governance/api/decoders";
+import { loadApiSample } from "./api-samples";
 import { failure, groupDetailFor, releaseDetailFor, releaseSummaryFor, type ApiResult, type CatalogData } from "./catalog-data";
 
 // 受治理操作（字段修正、人工归组、默认版本、撤销、操作记录）的接口行为，依据后端 backend/internal/catalog 的 corrections.go、group_change.go、
@@ -41,10 +43,10 @@ type ReleaseState = {
   baseArtist: string;
 };
 
-/** 自动整理写的四种记录（M7）：撤销按“这一格仍是这条操作写的”判断，不看人工修改版本号。 */
-export const AUTO_OPERATION_TYPES = ["release_auto_correction", "release_external_artwork", "track_external_lyrics", "external_link"] as const;
+/** 自动整理写的记录（M7）：撤销按“这一格仍是这条操作写的”判断，不看人工修改版本号。 */
+export const AUTO_OPERATION_TYPES = ["release_auto_correction", "track_auto_correction", "release_external_artwork", "track_external_lyrics", "external_link"] as const;
 type AutoOperationType = (typeof AUTO_OPERATION_TYPES)[number];
-type OperationType = "release_correction" | "release_group_change" | "release_group_default" | "release_issue_review" | "release_claim" | "revert" | AutoOperationType;
+type OperationType = "release_correction" | "release_group_change" | "release_group_default" | "release_issue_review" | "release_claim" | "track_correction" | "revert" | AutoOperationType;
 const isAutoType = (type: OperationType): type is AutoOperationType => (AUTO_OPERATION_TYPES as readonly string[]).includes(type);
 
 /** 记录的目标：发行（修正、归组）或专辑（默认版本）。 */
@@ -208,6 +210,20 @@ function stateDTO(releaseId: string, state: ReleaseState): CorrectionStateDTO {
   };
 }
 
+function withoutManualProvenance(row: FieldProvenanceDTO): FieldProvenanceDTO {
+  const [previous, ...overridden] = row.overridden;
+  if (row.layer !== "manual" || previous === undefined) return row;
+  const { source: _source, ...rest } = row;
+  const { layer, value, source } = previous;
+  return { ...rest, layer, value, ...(source === undefined ? {} : { source }), overridden };
+}
+
+function manualProvenance(row: FieldProvenanceDTO, value: FieldProvenanceDTO["value"]): FieldProvenanceDTO {
+  const { source, ...rest } = row;
+  const previous = { layer: row.layer, value: row.value, ...(source === undefined ? {} : { source }), valid: true };
+  return { ...rest, layer: "manual", value, overridden: [previous, ...row.overridden] };
+}
+
 /** 有人工修正的字段在 field_layers 里标为人工层（统一字段名：album_type 写 album_types，专辑艺人同时是展示艺人）。 */
 const fieldLayersOf = (state: ReleaseState): Record<string, { layer: "manual" }> =>
   Object.fromEntries(
@@ -328,6 +344,13 @@ function syncRelease(data: GovernanceData, releaseId: string): void {
     credits: detail.credits.map((credit) => (credit.role === "album_artist" ? { ...credit, name: albumArtistText } : credit)),
     revision: state.revision,
     field_layers: fieldLayersOf(state),
+    provenance: detail.provenance.map((row) => {
+      if (row.track_id !== undefined) return row;
+      const field = CORRECTABLE_FIELDS.find((name) => (name === "album_type" ? "album_types" : name) === row.field);
+      if (field === undefined) return row;
+      const base = withoutManualProvenance(row);
+      return state.corrections[field] === null ? base : manualProvenance(base, effectiveOf(state, field));
+    }),
   });
   sortGroups(data.catalog);
 }
@@ -435,6 +458,102 @@ export function respondToCorrect(data: GovernanceData, releaseId: string, key: s
     },
   );
   return remember(data, key, fingerprint, { status: 200, body: { ...stateDTO(releaseId, state), operation_id: record.id } });
+}
+
+type NameRequest = { target_id?: string; field?: string; basis_operation_id?: string; expected_revision?: number };
+
+function applyAdoptedNames(release: ReleaseDetailDTO, names: readonly MusicBrainzNameDTO[], revision: number, restore: boolean): ReleaseDetailDTO {
+  const updateTrack = (track: ReleaseTrackDTO): ReleaseTrackDTO => {
+    const changes = names.filter((name) => name.target_type === "track" && name.target_id === track.id);
+    if (changes.length === 0) return track;
+    const field_layers = { ...track.field_layers };
+    const patch: Partial<ReleaseTrackDTO> = {};
+    for (const name of changes) {
+      const value = restore ? name.effective_value : name.musicbrainz_value;
+      if (name.field === "title" || name.field === "artist") patch[name.field] = value ?? "";
+      if (restore) delete field_layers[name.field];
+      else field_layers[name.field] = { layer: "manual" };
+    }
+    return { ...track, ...patch, field_layers };
+  };
+  return {
+    ...release,
+    media: release.media.map((medium) => ({ ...medium, tracks: medium.tracks.map(updateTrack) })),
+    musicbrainz_names: release.musicbrainz_names.map((name) => {
+      const original = names.find((item) => item.target_id === name.target_id && item.field === name.field);
+      return original === undefined ? name : { ...original, effective_value: restore ? original.effective_value : original.musicbrainz_value, can_adopt: restore, revision };
+    }),
+    provenance: release.provenance.map((row) => {
+      const name = names.find((item) => item.target_type === "track" && row.track_id === item.target_id && row.field === item.field);
+      return name === undefined ? row : restore ? withoutManualProvenance(row) : manualProvenance(row, name.musicbrainz_value);
+    }),
+  };
+}
+
+/** 先校验整批写法的依据与修订号，再按目标生成可撤销的修改记录。 */
+export function respondToAdoptNames(data: GovernanceData, releaseId: string, key: string | null, body: unknown, batch: boolean): ApiResult {
+  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  const fingerprint = JSON.stringify({ releaseId, body, batch });
+  const replay = replayOrConflict(data, key, fingerprint);
+  if (replay !== null) return replay;
+  const release = releaseDetailFor(data.catalog, releaseId);
+  if (release === undefined) return failure(404, "not_found", "发行版本不存在");
+  const items = batch ? (body as { items?: NameRequest[] } | null)?.items : [body as NameRequest];
+  if (!Array.isArray(items) || items.length < 1) return loadApiSample("errors/adopt-names-empty");
+  if (items.length > 500) return loadApiSample("errors/adopt-names-limit");
+
+  const targets = new Map<string, MusicBrainzNameDTO[]>();
+  for (const item of items) {
+    const name = release.musicbrainz_names.find((entry) => entry.target_id === item?.target_id && entry.field === item.field && entry.basis_operation_id === item.basis_operation_id);
+    if (name === undefined || !name.can_adopt) return loadApiSample("errors/adopt-names-stale");
+    if (name.revision !== item.expected_revision || (name.target_type === "release" && release.revision !== item.expected_revision)) return loadApiSample("errors/adopt-names-revision-conflict");
+    const names = targets.get(name.target_id) ?? [];
+    if (names.some((entry) => entry.field === name.field)) return failure(400, "invalid_input", "同一目标的字段不能重复采用");
+    names.push(name);
+    targets.set(name.target_id, names);
+  }
+
+  const batchId = batch ? uuidOf("b", data.counter + 1) : undefined;
+  const adopted = [];
+  for (const names of targets.values()) {
+    const [first] = names;
+    if (first === undefined) throw new Error("采用写法的目标为空");
+    const revision = first.revision + 1;
+    const changeRelease = (restore: boolean) => {
+      const current = releaseDetailFor(data.catalog, releaseId);
+      if (current !== undefined) data.catalog.releases.set(releaseId, applyAdoptedNames(current, names, revision + Number(restore), restore));
+    };
+    let record: OperationRecord;
+    if (first.target_type === "release") {
+      const changes = Object.fromEntries(names.map((name) => [name.field, { mode: "set", value: name.musicbrainz_value }]));
+      const corrected = respondToCorrect(data, releaseId, `${key}:release`, { expected_revision: first.revision, changes });
+      if (corrected.status !== 200) return corrected;
+      const latest = data.operations.at(-1);
+      if (latest === undefined) throw new Error("采用写法后缺少发行修正记录");
+      const restore = latest.restore;
+      latest.restore = () => {
+        restore();
+        changeRelease(true);
+      };
+      record = latest;
+    } else {
+      const track = release.media.flatMap((medium) => medium.tracks).find(({ id }) => id === first.target_id);
+      record = nextOperation(data, "track_correction", { type: "release", id: releaseId }, revision, {
+        kind: "track_correction",
+        track: { id: first.target_id, title: names.find((name) => name.field === "title")?.musicbrainz_value ?? track?.title ?? "" },
+        fields: names.map((name) => ({
+          field: name.field,
+          before: { correction: null, effective: name.effective_value },
+          after: { correction: { mode: "set", value: name.musicbrainz_value }, effective: name.musicbrainz_value },
+        })),
+      }, () => changeRelease(true));
+      record.owned = () => releaseDetailFor(data.catalog, releaseId)?.musicbrainz_names?.some((name) => name.target_id === first.target_id && name.field === first.field && name.revision === revision) === true;
+    }
+    if (batchId !== undefined) record.batchId = batchId;
+    changeRelease(false);
+    for (const name of names) adopted.push({ target_id: name.target_id, field: name.field, effective_value: name.musicbrainz_value, revision, operation_id: record.id });
+  }
+  return remember(data, key, fingerprint, { status: 200, body: batch ? { batch_id: batchId, count: adopted.length, items: adopted } : adopted[0] });
 }
 
 // ---- 人工归组 ----
@@ -630,24 +749,86 @@ function itemOf(data: GovernanceData, record: OperationRecord): OperationItemDTO
   const groupId = groupIdOf(data.catalog, releaseId);
   const state = data.releases.get(releaseId);
   const release = detail === undefined || groupId === undefined ? null : { id: releaseId, title: detail.title, group_id: groupId, visible: true };
+  if (record.type === "track_correction") return { ...common, release, album: null, artist: null, revertible: notReverted && release !== null && record.owned?.() === true };
   // 自动整理的记录不看版本号与可见性：只看这一格是否仍是它写的。撤销记录的类型是 revert，按原记录的规则不适用。
   if (isAutoType(record.type)) return { ...common, release, album: null, artist: null, revertible: notReverted && (record.owned?.() ?? true) };
   return { ...common, release, album: null, artist: null, revertible: notReverted && release !== null && state !== undefined && state.revision === record.resultRevision };
+}
+
+function operationsForAlbum(data: GovernanceData, query: URLSearchParams): OperationRecord[] {
+  const releaseId = query.get("release_id");
+  const groupId = query.get("group_id");
+  if (releaseId === null && groupId === null) return [...data.operations];
+  return data.operations.filter((record) => record.target.id === (record.target.type === "release" ? releaseId : groupId));
+}
+
+function summarizeOperationFields(records: readonly OperationRecord[]): OperationGroupDTO["field_summary"] {
+  const fields = new Map<string, OperationGroupDTO["field_summary"][number]>();
+  for (const { changes } of records) {
+    if (changes.kind !== "release_correction" && changes.kind !== "track_correction" && changes.kind !== "release_auto_correction" && changes.kind !== "track_auto_correction") continue;
+    const target = changes.kind.startsWith("track_") ? "track" : "release";
+    for (const { field, before, after } of changes.fields) {
+      const key = `${target}:${field}`;
+      const summary = fields.get(key) ?? { field, target, count: 0, shown_count: 0 };
+      summary.count += 1;
+      const effective = JSON.stringify(after.effective);
+      const auto = "auto" in after ? after.auto : null;
+      if (effective !== JSON.stringify(before.effective) && (auto === null || effective === JSON.stringify(auto.mode === "null" ? null : auto.value))) summary.shown_count += 1;
+      fields.set(key, summary);
+    }
+  }
+  return [...fields.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, summary]) => summary);
+}
+
+/** 版本与所在专辑的记录按批次合并，无批号的各自成组。 */
+export function respondToOperationGroups(data: GovernanceData, query: URLSearchParams): ApiResult {
+  const limit = Number(query.get("limit") ?? 8);
+  if (query.getAll("limit").length > 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) return failure(400, "invalid_input", "limit 必须为 1 至 50");
+  const groups = new Map<string, OperationRecord[]>();
+  for (const record of operationsForAlbum(data, query).reverse()) {
+    const key = record.batchId ?? record.id;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [record]);
+    else group.push(record);
+  }
+  const items = [...groups.values()].slice(0, limit).map((records): OperationGroupDTO => {
+    const [latest] = records;
+    if (latest === undefined) throw new Error("修改记录分组为空");
+    const operations = records.map((record) => itemOf(data, record));
+    const counts = new Map<OperationItemDTO["type"], number>();
+    for (const { type } of operations) counts.set(type, (counts.get(type) ?? 0) + 1);
+    const types = [...counts].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+    const type = types.length > 1 ? "mixed" : latest.type;
+    const revertable = operations.some((item) => item.revertible);
+    return {
+      batch_id: latest.batchId ?? null,
+      ...(latest.target.type === "release" ? { release_id: latest.target.id } : {}),
+      created_at: latest.createdAt,
+      earliest_at: records.at(-1)?.createdAt ?? latest.createdAt,
+      actor: data.actor,
+      origin: latest.origin ?? null,
+      type,
+      count: records.length,
+      types,
+      field_summary: summarizeOperationFields(records),
+      revertable,
+      not_revertible_reason: revertable ? null : type === "revert" ? "已完成" : records.every((record) => record.revertedBy !== null) ? "已撤销" : "当前无法撤销",
+      ...(records.length === 1 ? { item: itemOf(data, latest) } : {}),
+    };
+  });
+  return { status: 200, body: { items, total: groups.size } };
 }
 
 export function respondToOperations(data: GovernanceData, query: URLSearchParams): ApiResult {
   const page = Number(query.get("page") ?? "1");
   const pageSize = Number(query.get("page_size") ?? "50");
   if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failure(400, "invalid_pagination", "分页参数无效");
-  const releaseId = query.get("release_id");
-  const groupId = query.get("group_id");
   const source = query.get("source");
   const provider = query.get("provider");
   const batchId = query.get("batch_id");
   if (source !== null && source !== "curation") return failure(400, "invalid_input", "来源只接受 curation");
   // 目标筛选之间取并集（这个版本自己的记录，加上这张专辑的记录）；自动整理的筛选与它们之间是“并且”，provider 隐含 source=curation。
-  const matching = data.operations
-    .filter((record) => (releaseId === null && groupId === null) || (releaseId !== null && record.target.type === "release" && record.target.id === releaseId) || (groupId !== null && record.target.type === "release_group" && record.target.id === groupId))
+  const matching = operationsForAlbum(data, query)
     .filter((record) => (source === null && provider === null) || record.origin?.source === "curation")
     .filter((record) => provider === null || record.origin?.provider === provider)
     .filter((record) => batchId === null || record.batchId === batchId)
@@ -668,7 +849,7 @@ export function respondToRevert(data: GovernanceData, operationId: string, key: 
   if (original === undefined) return failure(404, "not_found", "操作记录不存在");
   if (original.type === "revert") return failure(409, "not_revertible", "撤销不能再被撤销；需要的话请重新修改");
   if (original.revertedBy !== null) return failure(409, "already_reverted", "这条操作已经撤销过了");
-  if (isAutoType(original.type)) {
+  if (isAutoType(original.type) || original.type === "track_correction") {
     // 自动整理：这一格已被更晚的改写时冲突；否则恢复，不动人工修改版本号。
     if (!(original.owned?.() ?? true)) return failure(409, "revert_conflict", "这个值之后又被自动整理改写，不能撤销这一条");
     original.restore();

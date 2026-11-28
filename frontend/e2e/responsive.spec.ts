@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { accountLayoutScenes, expectLogoutInViewport, openAccountScene } from "./support/account-password";
 import type { Page } from "@playwright/test";
 import { sampleBody } from "../src/test/api-samples";
-import { albumGroup, albumGroups } from "../src/test/catalog-data";
+import { albumGroup, albumGroups, seedEvidenceComparison } from "../src/test/catalog-data";
 import { personalTracksOf, PERSONAL_LISTENER_ID, seedFavoriteTracks, seedPersonalTracks, seedPlaylist } from "../src/test/personal-data";
 import { respondToCorrect } from "../src/test/governance-data";
 import type { DiagnosticsPageDTO } from "../src/features/library/api/decoders";
@@ -53,11 +53,11 @@ const longDetail: Case = {
   title: LONG_TITLE,
 };
 
-/** 展开管理员的完整证据：证据表格与归组依据在页面的最下面，也是文档被撑高问题最容易出现的地方。 */
+/** 展开取值来历并打开管理员的出处浮层。 */
 const expandEvidence = async (page: Page) => {
-  await page.locator("summary", { hasText: "来源与证据" }).click();
-  await page.getByRole("button", { name: "查看完整证据" }).click();
-  await expect(page.getByRole("table", { name: "字段证据" })).toBeVisible();
+  await page.locator("summary", { hasText: "取值来历" }).click();
+  await page.getByRole("button", { name: "专辑艺人的出处" }).click();
+  await expect(page.getByRole("dialog", { name: "专辑艺人的出处" }).getByText("3 个文件")).toBeVisible();
 };
 
 const detailCases: Case[] = [
@@ -71,12 +71,13 @@ const detailCases: Case[] = [
     title: "Sample Symphonies",
   },
   {
-    name: "专辑详情（多版本，多介质，管理员展开完整证据）",
+    name: "专辑详情（多版本，多介质，管理员展开取值来历与出处）",
     options: { signedInAs: "curator" },
     prepare: (mock) => {
       const group = multiVersionGroup();
       mock.groups = [group];
       seedVersions(mock, group);
+      seedEvidenceComparison(mock, group.representative);
     },
     path: () => `/albums/${multiVersionGroup().id}`,
     title: "Symphony No. 9 in D minor, Op. 125 “Choral”",
@@ -95,7 +96,16 @@ const detailCases: Case[] = [
   },
   { name: "专辑不存在", options: { signedInAs: "listener" }, path: () => "/albums/00000000-0000-4000-8000-0000000000aa", title: "专辑不存在" },
   longList,
-  { ...longDetail, name: "专辑详情（长内容，管理员展开完整证据）", options: { signedInAs: "curator" }, after: expandEvidence },
+  {
+    ...longDetail,
+    name: "专辑详情（长内容，管理员展开取值来历与出处）",
+    options: { signedInAs: "curator" },
+    prepare: (mock) => {
+      longDetail.prepare?.(mock);
+      seedEvidenceComparison(mock, longContentGroup().representative);
+    },
+    after: expandEvidence,
+  },
   longDetail,
 ];
 
@@ -108,7 +118,7 @@ function seedOperations(mock: ApiMock, releaseId: string, count: number): void {
   }
 }
 
-/** 操作记录页（管理员）与专辑详情里展开的“修改记录”：表格在窄屏堆叠成逐条卡片，最后一条带超长的改动内容。 */
+/** 操作记录页与专辑详情分别检查展开后的超长修改内容。 */
 const operationCases: Case[] = [
   {
     name: "操作记录（多页，含超长改动内容）",
@@ -132,7 +142,9 @@ const operationCases: Case[] = [
     title: "Sample Symphonies",
     after: async (page) => {
       await page.locator("summary", { hasText: "修改记录" }).click();
-      await expect(page.getByRole("table", { name: "修改记录" })).toBeVisible();
+      const timeline = page.getByRole("list", { name: "修改记录" });
+      await timeline.getByRole("button", { name: /^修改发行信息/ }).first().click();
+      await expect(timeline.getByText(/^厂牌：/)).toBeVisible();
     },
   },
 ];

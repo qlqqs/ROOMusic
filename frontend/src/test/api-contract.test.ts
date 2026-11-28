@@ -90,6 +90,8 @@ import {
   decodeIssueReviewResult,
   decodeMergePreview,
   decodeMergeResult,
+  decodeBatchRevert,
+  decodeOperationGroupPage,
   decodeOperationPage,
   decodeReleaseIssues,
   decodeRevertResult,
@@ -157,6 +159,19 @@ const decodeLegacyReleasePage = d.defineDecoder(d.object({
 
 // 浏览器直出时代的预检：升级时已打开的旧标签页还在用，新前端不再消费（design.md §8，下一个版本删除），样本原样放行。
 const retiredByZones = (input: unknown) => input;
+
+// 界面采用成功后重新读取详情，响应形状在接口契约测试中验证。
+const decodeAdoptedNames = d.defineDecoder(d.object({
+  batch_id: d.uuid(),
+  count: d.integer({ min: 1, max: 500 }),
+  items: d.array(d.object({
+    target_id: d.uuid(),
+    field: d.string(),
+    operation_id: d.uuid(),
+    revision: d.integer({ min: 1 }),
+    effective_value: d.string(),
+  }), { max: 500 }),
+}));
 
 const successContracts: Record<string, Contract> = {
   // 播放区响应把 wire 字段、时间与曲目摘要转换为客户端模型。
@@ -633,6 +648,8 @@ const successContracts: Record<string, Contract> = {
   "curation/shelved-retry": { status: 200, decode: decodeRetryCount },
   "curation/batches": { status: 200, decode: decodeCurationBatchPage },
   "curation/batch": { status: 200, decode: decodeCurationBatch },
+  "curation/adopt-names": { status: 200, decode: decodeAdoptedNames },
+  "curation/scope-release-reverted": { status: 200, decode: decodeBatchRevert },
   "curation/scope-reverted": { status: 200, decode: decodeScopeRevert },
   "curation/suppressions": { status: 200, decode: decodeSuppressionPage },
   "curation/suppressions-release-merge": { status: 200, decode: decodeSuppressionPage },
@@ -643,6 +660,8 @@ const successContracts: Record<string, Contract> = {
   "group-changes/detached": { status: 200, decode: decodeGroupChangeResult },
   "group-defaults/set": { status: 200, decode: decodeGroupDefaultResult },
   "operations/list": { status: 200, decode: decodeOperationPage },
+  "operations/groups-by-release": { status: 200, decode: decodeOperationGroupPage },
+  "operations/groups-empty": { status: 200, decode: decodeOperationGroupPage },
   "operations/list-by-release": { status: 200, decode: decodeOperationPage },
   "operations/list-by-group": { status: 200, decode: decodeOperationPage },
   "operations/reverted": { status: 200, decode: decodeRevertResult },
@@ -786,7 +805,7 @@ const successContracts: Record<string, Contract> = {
 };
 
 // 错误样本都用统一信封；这里同时记录界面要处理的错误码与状态码。
-const errorContracts: Record<string, { status: number; code: string }> = {
+const errorContracts: Record<string, { status: number; code: string; hasDetails?: boolean }> = {
   "steward/conversation-busy": { status: 409, code: "conversation_busy" },
   "curation/relaxed-matches/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
   "curation/corrections-error-idempotency-conflict": { status: 409, code: "idempotency_conflict" },
@@ -859,6 +878,11 @@ const errorContracts: Record<string, { status: number; code: string }> = {
   "errors/backup-deletions-invalid": { status: 400, code: "invalid_input" },
   "errors/curation-recheck-key-conflict": { status: 409, code: "idempotency_conflict" },
   "errors/curation-conflicts-invalid-state": { status: 400, code: "invalid_input" },
+  "errors/adopt-names-empty": { status: 400, code: "invalid_input" },
+  "errors/adopt-names-limit": { status: 400, code: "invalid_input" },
+  "errors/adopt-names-revision-conflict": { status: 409, code: "revision_conflict", hasDetails: true },
+  "errors/adopt-names-stale": { status: 409, code: "item_stale", hasDetails: true },
+  "errors/operation-groups-limit": { status: 400, code: "invalid_input" },
   "errors/curation-external-match-preview-stale": { status: 409, code: "item_stale" },
   "errors/curation-external-match-stale": { status: 409, code: "item_stale" },
   "errors/curation-match-dismissal-invalid": { status: 400, code: "invalid_input" },
@@ -1316,7 +1340,14 @@ describe("API 样本契约", () => {
     const sample = loadApiSample(name);
     expect(sample.status).toBe(contract.status);
     const envelope = decodeErrorEnvelope(sample.body);
-    expect(envelope).toEqual(sample.body);
+    if (contract.hasDetails) {
+      const wire = sample.body as { error: { code: string; message: string; details: unknown }; request_id: string };
+      const { details, ...error } = wire.error;
+      expect(details).toEqual({ field: "title", target_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+      expect(envelope).toEqual({ ...wire, error });
+    } else {
+      expect(envelope).toEqual(sample.body);
+    }
     expect(envelope.error.code).toBe(contract.code);
     expect(envelope.request_id).toBe("sample-request");
   });

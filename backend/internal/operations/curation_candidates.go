@@ -2,6 +2,8 @@ package operations
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -13,7 +15,7 @@ type RevertCandidate struct {
 }
 
 // CurationRevertCandidates 按批次或来源倒序取一段尚未撤销的操作。
-func CurationRevertCandidates(ctx context.Context, db Queryer, batchID, provider string, before time.Time, beforeID string, limit int) ([]RevertCandidate, error) {
+func CurationRevertCandidates(ctx context.Context, db Queryer, batchID, provider string, before time.Time, beforeID string, limit int, targets ...Target) ([]RevertCandidate, error) {
 	scope := "o.batch_id=$1::uuid"
 	value := batchID
 	if provider != "" {
@@ -30,6 +32,15 @@ func CurationRevertCandidates(ctx context.Context, db Queryer, batchID, provider
 	if beforeID != "" {
 		query += " AND (o.created_at,o.id)<($3::timestamptz,$4::uuid)"
 		args = append(args, before, beforeID)
+	}
+	if len(targets) > 0 {
+		// 曲目操作的主目标也是发行。只取主目标，避免把仅关联本发行的其他操作撤销。
+		clauses := make([]string, 0, len(targets))
+		for _, target := range targets {
+			clauses = append(clauses, fmt.Sprintf("(o.target_type=$%d AND o.target_id=$%d::uuid)", len(args)+1, len(args)+2))
+			args = append(args, target.Type, target.ID)
+		}
+		query += " AND (" + strings.Join(clauses, " OR ") + ")"
 	}
 	rows, err := db.QueryContext(ctx, query+" ORDER BY o.created_at DESC,o.id DESC LIMIT $2", args...)
 	if err != nil {

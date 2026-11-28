@@ -1,6 +1,8 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
-import { fetchOperations } from "../api/endpoints";
+import type { BatchRevertDTO } from "../api/decoders";
+import { fetchOperationGroups, fetchOperations, revertOperationBatch } from "../api/endpoints";
 import { governanceKeys } from "../query-keys";
 
 /** 操作记录页每页的条数（后端默认 50，上限 100）；显式传给后端，不依赖它的默认值。 */
@@ -49,5 +51,46 @@ export function useOperations({ releaseId, groupId, artistId, curation, page, pa
     select: (response) => response.data,
     placeholderData: keepPreviousData,
     staleTime: 0,
+  });
+}
+
+/** 专辑详情的修改记录一次读几组：一批算一组。更早的在操作记录页。 */
+export const RELEASE_HISTORY_GROUP_LIMIT = 8;
+
+/** 专辑详情的修改记录（管理员）：这个版本与这张专辑的记录按批合并，最新的组在前。 */
+export function useOperationGroups(releaseId: string, groupId: string) {
+  const { generation } = useViewerScope();
+  return useQuery({
+    queryKey: governanceKeys.operationGroups(generation, releaseId, groupId),
+    staleTime: 0,
+    queryFn: ({ signal }) => fetchOperationGroups({ releaseId, groupId, limit: RELEASE_HISTORY_GROUP_LIMIT, signal }),
+    select: (response) => response.data,
+  });
+}
+
+/**
+ * 撤销一批里这个版本的修改：按游标一段段撤到底，合计撤了几条、跳过几条（之后又被改过的不动）。
+ * 无论成败都刷新操作记录与页面数据，界面显示服务器当前的状态。
+ */
+export function useRevertOperationBatch(releaseId: string, refresh: () => void) {
+  const queryClient = useQueryClient();
+  const { generation } = useViewerScope();
+  return useMutation({
+    mutationFn: async (batchId: string) => {
+      let cursor: string | null = null;
+      let reverted = 0;
+      let skipped = 0;
+      do {
+        const { data }: { data: BatchRevertDTO } = await revertOperationBatch(batchId, releaseId, cursor, newIdempotencyKey());
+        reverted += data.reverted;
+        skipped += data.skipped.length;
+        cursor = data.next_cursor;
+      } while (cursor !== null);
+      return { reverted, skipped };
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: governanceKeys.all(generation) });
+      refresh();
+    },
   });
 }

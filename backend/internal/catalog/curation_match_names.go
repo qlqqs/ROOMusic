@@ -37,7 +37,10 @@ func (s *Store) MatchNames(ctx context.Context, release string) ([]MatchName, er
 		if err := rows.Scan(&n.TargetType, &n.TargetID, &n.Field, &n.LocalValue, &n.EffectiveValue, &n.MusicBrainzValue, &n.BasisOperationID, &n.ExternalID, &n.Revision); err != nil {
 			return nil, err
 		}
-		n.CanAdopt = n.EffectiveValue != n.MusicBrainzValue
+		if n.EffectiveValue == n.MusicBrainzValue {
+			continue
+		}
+		n.CanAdopt = true
 		result = append(result, n)
 	}
 	return result, rows.Err()

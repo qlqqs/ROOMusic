@@ -104,33 +104,9 @@
     "musicbrainz_names": [
       {
         "basis_operation_id": "00000000-0000-4000-8000-000000000004",
-        "can_adopt": false,
-        "effective_value": "Artist A",
-        "external_id": "00000000-0000-4000-8000-000000000005",
-        "field": "album_artist",
-        "local_value": "Artist A",
-        "musicbrainz_value": "Artist A",
-        "revision": 1,
-        "target_id": "00000000-0000-4000-8000-000000000001",
-        "target_type": "release"
-      },
-      {
-        "basis_operation_id": "00000000-0000-4000-8000-000000000004",
-        "can_adopt": false,
-        "effective_value": "Album A",
-        "external_id": "00000000-0000-4000-8000-000000000005",
-        "field": "title",
-        "local_value": "Album A",
-        "musicbrainz_value": "Album A",
-        "revision": 1,
-        "target_id": "00000000-0000-4000-8000-000000000001",
-        "target_type": "release"
-      },
-      {
-        "basis_operation_id": "00000000-0000-4000-8000-000000000004",
         "can_adopt": true,
         "effective_value": "Album A track 1",
-        "external_id": "00000000-0000-4000-8000-000000000006",
+        "external_id": "00000000-0000-4000-8000-000000000005",
         "field": "title",
         "local_value": "Album A track 1",
         "musicbrainz_value": "合成外部曲名",
