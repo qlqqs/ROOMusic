@@ -22,7 +22,7 @@ const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
 };
 
 /**
- * “全库处理”表里扫描的一行（表由曲库页拼装，后面接自动整理的几行）。
+ * “全库处理”表里程序扫描的一行（表由曲库页拼装，后面接自动整理的几行）。
  * 现状是进行中的百分比（链到详情）或最近一次的结束时间与结果；操作是“扫描改动”（只读新增、改动和删除的文件）与
  * 并排的“全部重新扫描”（每个文件都重读，先确认），两个按钮的作用写在悬停提示里。表里的按钮样式统一：次要按钮加同一个循环图标。进行中时操作换成“停止扫描”图标。
  * 还没有启用的目录时现状写明先添加目录，两个按钮停用（悬停仍有说明）。开始扫描的结果、停止失败的提示排在这一行下方。
@@ -68,7 +68,7 @@ export function ScanRows() {
       <>
         <Button
           icon={<RotateCw size={16} />}
-          tooltip="不管文件有没有变，重新读取每个文件、重新整理每张专辑，比较慢；改了标签却没被发现时用"
+          tooltip="用程序重新读取每个文件，比扫描改动慢很多"
           disabled={noRoots || start.isPending}
           onClick={() => setConfirmFull(true)}
         >
@@ -88,7 +88,7 @@ export function ScanRows() {
   }
 
   return (
-    <ProcessRow icon={<FolderSync size={16} />} name="扫描" status={status} action={action} feedback={<StartScanFeedback start={start} begin={begin} />}>
+    <ProcessRow icon={<FolderSync size={16} />} name="程序扫描" status={status} action={action} feedback={<StartScanFeedback start={start} begin={begin} />}>
       <ConfirmDialog
         open={confirmFull}
         title="全部重新扫描？"
@@ -97,8 +97,8 @@ export function ScanRows() {
         onCancel={() => setConfirmFull(false)}
         onConfirm={() => start.mutate("full", { onSettled: () => setConfirmFull(false) })}
       >
-        <p>不管文件有没有变，都重新读取每个文件的标签、重新整理每张专辑，比平时的扫描慢很多。读出来的内容没变的专辑，自动整理不会重做。</p>
-        <p>改了标签却没被发现，或者怀疑曲库数据不对时用；程序升级后不需要。</p>
+        <p>用程序重新扫描整个曲库，打开自动整理的情况下，只有内容有变动的专辑会进入模型环节。</p>
+        <p>单独让模型重做，用「全部重新修正」「全部重新判断」。</p>
       </ConfirmDialog>
     </ProcessRow>
   );

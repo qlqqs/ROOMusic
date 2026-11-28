@@ -14,12 +14,14 @@ type ConfirmDialogProps = {
   pending?: boolean;
   /** 阻塞性错误留在对话框内，不只用短暂提示。 */
   error?: ReactNode;
+  /** 确认的前提还没就绪（例如数量还在读取）：确认按钮停用。 */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
 
 /** 破坏性或影响范围较大的操作确认。初始焦点在“取消”上，避免回车直接确认。 */
-export function ConfirmDialog({ open, title, children, confirmLabel, pending = false, error, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, children, confirmLabel, pending = false, error, confirmDisabled = false, onConfirm, onCancel }: ConfirmDialogProps) {
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -43,7 +45,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, pending = f
           <Button ref={cancelRef} onClick={onCancel} disabled={pending}>
             取消
           </Button>
-          <Button variant="primary" busy={pending} onClick={onConfirm}>
+          <Button variant="primary" busy={pending} disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </div>

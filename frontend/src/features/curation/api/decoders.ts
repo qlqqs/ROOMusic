@@ -156,6 +156,26 @@ const queueDecoder = d.object({
 // rejection_rate 是最近完成的范围里核对被拒的比例（0–1），还没有核对过的字段时为 null；pause_reason 为 correction_rejections 时修正已暂停，
 // reason_detail 是给人看的说明（不可信文本）。
 export const CORRECTION_PAUSE_REASONS = ["correction_rejections"] as const;
+// 全库重扫（R6）：两种方式与四个阶段，按执行顺序；没配模型或暂停时模型的两个阶段跳过，MusicBrainz 停用时查询阶段跳过。
+export const REDO_RUN_MODES = ["keep_settled", "redo_settled"] as const;
+export type RedoRunMode = (typeof REDO_RUN_MODES)[number];
+export const REDO_STAGES = ["scan", "corrections", "query", "judgement"] as const;
+export type RedoStage = (typeof REDO_STAGES)[number];
+const redoRunDecoder = d.object({
+  id: d.uuid(),
+  mode: d.oneOf(REDO_RUN_MODES),
+  state: d.oneOf(["running", "succeeded", "failed", "canceled"] as const),
+  stage: d.oneOf([...REDO_STAGES, "done"] as const),
+  stage_index: count(),
+  // 各阶段的状态与剩余数（还没开始或没有可数的时为 null）。
+  stages: d.array(d.object({ name: d.oneOf(REDO_STAGES), state: d.oneOf(["pending", "running", "done", "skipped"] as const), remaining: d.nullable(count()) }), { max: REDO_STAGES.length }),
+  reason: d.nullable(d.string({ max: 2000 })),
+  skipped: d.array(d.oneOf(REDO_STAGES), { max: REDO_STAGES.length }),
+  started_at: d.timestamp(),
+  finished_at: d.nullable(d.timestamp()),
+});
+export type RedoRunDTO = d.Infer<typeof redoRunDecoder>;
+
 const correctionProgressDecoder = d.object({
   corrected_releases: count(),
   written_fields: count(),
@@ -165,6 +185,8 @@ const correctionProgressDecoder = d.object({
   rejection_rate: d.nullable(d.number({ min: 0, max: 1 })),
   pause_reason: d.nullable(d.oneOf(CORRECTION_PAUSE_REASONS)),
   reason_detail: d.nullable(d.string({ max: 500 })),
+  // 「全部重新修正」排上、还没重做完的目录。
+  redo_waiting: count(),
 });
 
 const progressDecoder = d.object({
@@ -173,6 +195,8 @@ const progressDecoder = d.object({
   last_pass_finished_at: d.nullable(d.timestamp()),
   model: modelProgressDecoder,
   pending: d.object({ waiting_model: count() }),
+  // 进行中或最近一次的全库重扫；从没有过时为 null。
+  redo_run: d.nullable(redoRunDecoder),
   queues: d.array(queueDecoder, { min: PROGRAM_QUEUE_IDS.length, max: PROGRAM_QUEUE_IDS.length }),
   // 识别结论（ADR 0009 第 4.6 节）：已匹配、未匹配（含候选已撤销）、有冲突；try_later 是等来源恢复后接着查的，
   // query_error 是只和这张专辑有关的错误连续 3 次后停下的（本地文件变了或规则升级才再查）。
@@ -611,6 +635,20 @@ export type SuppressionDTO = d.Infer<typeof suppressionDecoder>;
 export type SuppressionPageDTO = d.Infer<typeof suppressionPageDecoder>;
 
 export const decodeRetryCount = d.defineDecoder(d.object({ count: count() }));
+// 全库重做的确认框只写数量（R7）：各按钮涉及多少，模型与外部查询能不能用，进行中的全库重扫。
+export const decodeRedoPreview = d.defineDecoder(d.object({
+  corrections: d.object({ scopes: count() }),
+  // excluded：人工选定、驳回，管家写的，以及靠模型找到或认定的，全部重新查询也不动。
+  query: d.object({ unsettled: count(), all: count(), excluded: count(), available: d.boolean(), reason: d.nullable(d.string({ max: 500 })) }),
+  // untraceable：找不到当初执行的操作、没法重判的模型结论。
+  judgement: d.object({ unsettled: count(), all: count(), untraceable: count() }),
+  model: d.object({ available: d.boolean(), reason: d.nullable(d.string({ max: 500 })) }),
+  run: d.nullable(redoRunDecoder),
+}));
+export type RedoPreviewDTO = ReturnType<typeof decodeRedoPreview>;
+export const decodeJudgementRedo = d.defineDecoder(d.object({ count: count(), reopened: count(), rejudged: count() }));
+export const decodeRedoRun = d.defineDecoder(d.object({ run: redoRunDecoder }));
+
 export const decodeShelvedPage = d.defineDecoder(d.object({
   items: d.array(d.object({
     id: d.uuid(), release_id: d.uuid(), title: d.string(), artist: d.string(),

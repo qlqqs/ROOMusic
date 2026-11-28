@@ -83,7 +83,7 @@ export type CurationData = {
   };
 };
 
-const NO_CORRECTIONS: CorrectionProgressDTO = { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null };
+const NO_CORRECTIONS: CorrectionProgressDTO = { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null, redo_waiting: 0 };
 
 const ADMIN = { id: "00000000-0000-4000-8000-000000000002", username: "curator" };
 
@@ -287,6 +287,7 @@ export function respondToCurationProgress(data: CurationData): ApiResult {
       last_pass_finished_at: stateOf(data) === "idle" && data.settings.enabled ? "2026-01-05T00:10:00Z" : null,
       model: modelProgressOf(data),
       pending: { waiting_model: data.model.items.waiting_model },
+      redo_run: null,
       queues: data.queues ?? idleQueues(),
       releases: data.releases,
       rule_version: 101,

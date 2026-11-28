@@ -112,6 +112,8 @@ export function useSetCurationSourceKey() {
 export function progressRefetchInterval(progress: CurationProgressDTO | undefined, settings: CurationSettingsDTO | undefined): number | false {
   if (progress === undefined) return false;
   if (progress.state === "running" || progress.state === "waiting_for_scan") return 10_000;
+  // 全库重扫进行中：行内的阶段与剩余数跟着更新。
+  if (progress.redo_run?.state === "running") return 10_000;
   // 模型层在跑或等重新审查时也 10 秒（M7 D）。
   if (progress.model.state === "running" || progress.model.state === "waiting_review") return 10_000;
   if (settings !== undefined) {

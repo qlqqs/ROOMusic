@@ -624,6 +624,7 @@ describe("模型修正（ADR 0010）", () => {
     rejection_rate: 0.04,
     pause_reason: null,
     reason_detail: null,
+    redo_waiting: 0,
     ...overrides,
   });
 

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, PluginsSection, SuppressionsSection, useCurationSettings } from "../../features/curation";
+import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, PluginsSection, RedoRunRow, SuppressionsSection, useCurationSettings } from "../../features/curation";
 import { useViewerScope } from "../../features/auth";
 import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows, ScanScheduleControl } from "../../features/library";
 import { useStewardModels } from "../../features/steward";
@@ -34,9 +34,9 @@ type TabKey = (typeof tabs)[number]["key"];
 type LogKey = (typeof logs)[number]["key"];
 
 /**
- * “全库处理”：整个曲库范围的手动处理集中在这一张卡片，一张四列对齐的处理表（图标、名称、现状、操作），按处理的先后排：
- * 扫描（扫描改动、全部重新扫描），然后是自动整理的外部查询、模型判断与模型修正，最后是每天自动扫描这项设置。按钮的作用写在悬停提示里。
- * 其他标签只显示状态；单张专辑的重新查询与逐项的重试留在各自的位置。
+ * “全库处理”：整个曲库范围的手动处理集中在这一张卡片，一张四列对齐的处理表（图标、名称、现状、操作），按整理链的实际顺序排：
+ * 程序扫描（扫描改动、全部重新扫描），自动整理的模型修正、外部查询与模型判断（各有全部重做），全库重扫（从头依次重跑整条链），
+ * 最后是每天自动扫描这项设置。按钮的作用写在悬停提示里。其他标签只显示状态；单张专辑的重新查询与逐项的重试留在各自的位置。
  */
 function ProcessingSection() {
   return (
@@ -44,6 +44,7 @@ function ProcessingSection() {
       <ProcessTable label="全库处理">
         <ScanRows />
         <CurationProcessRows />
+        <RedoRunRow />
         <ScanScheduleControl />
       </ProcessTable>
     </SettingsGroup>
