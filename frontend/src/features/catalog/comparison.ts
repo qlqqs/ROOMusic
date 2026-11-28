@@ -2,7 +2,7 @@ import { dsdRateName } from "../../shared/lib/dsd";
 import { formatDuration } from "../../shared/lib/duration";
 import { formatCount } from "../../shared/lib/number";
 import type { AudioFormatDTO, ComparedReleaseDTO } from "./api/decoders";
-import { albumArtistOf, formatGenres, isFieldAutoFilled, isFieldCorrected } from "./format";
+import { albumArtistOf, formatGenres, isFieldAutoFilled, isFieldCorrected, mediaText } from "./format";
 import { codecLabel } from "./labels";
 
 // 版本对比表的数据模型：把接口给的各版本字段整理成“字段 × 版本”的行。只做显示规则（哪些行出现、哪些格与基准不同、
@@ -66,6 +66,8 @@ const text = (value: string | null): string[] => {
   return trimmed === "" ? [] : [trimmed];
 };
 
+const mediaLines = (value: string | null): string[] => text(value === null ? null : mediaText(value));
+
 const ROWS: readonly RowSpec[] = [
   { key: "title", label: "标题", field: "title", onlyWhenDifferent: true, lines: (release) => [release.title] },
   { key: "album_artist", label: "专辑艺人", field: "album_artist", onlyWhenDifferent: true, lines: (release) => [albumArtistOf(release)] },
@@ -75,8 +77,8 @@ const ROWS: readonly RowSpec[] = [
   { key: "catalog_number", label: "编号", field: "catalog_number", lines: (release) => text(release.catalog_number) },
   { key: "barcode", label: "条码", field: "barcode", lines: (release) => text(release.barcode) },
   { key: "genre", label: "流派", field: "genre", lines: (release) => text(formatGenres(release.genres)) },
-  { key: "source_type", label: "来源类型", lines: (release) => text(release.source_type) },
-  { key: "media_type", label: "介质类型", lines: (release) => text(release.media_type) },
+  { key: "source_type", label: "来源类型", lines: (release) => mediaLines(release.source_type) },
+  { key: "media_type", label: "介质类型", lines: (release) => mediaLines(release.media_type) },
   {
     key: "content",
     label: "介质与曲目",
@@ -90,9 +92,14 @@ const ROWS: readonly RowSpec[] = [
 /**
  * 对比表的行。所有版本都没有值的行不出现；标题与专辑艺人只在各版本不同时才出现；个别版本没有值的格 lines 为空。
  * 以第一个版本为基准：与它不同的格 differs 为真（没有值与有值也算不同）。
+ * 每个版本的来源类型与介质类型写法都相同时，只留一行“介质”，与侧栏的写法一致。
  */
 export function comparisonRows(releases: readonly ComparedReleaseDTO[]): ComparisonRow[] {
-  return ROWS.flatMap((spec) => {
+  const sameMedia = releases.every((release) => mediaLines(release.source_type).join("\n") === mediaLines(release.media_type).join("\n"));
+  const rows = sameMedia
+    ? ROWS.flatMap((spec) => (spec.key === "source_type" ? [] : spec.key === "media_type" ? [{ ...spec, label: "介质" }] : [spec]))
+    : ROWS;
+  return rows.flatMap((spec) => {
     const lines = releases.map((release) => spec.lines(release));
     const keys = lines.map((entry) => entry.join("\n"));
     const baseline = keys[0];

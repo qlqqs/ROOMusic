@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReleaseMediumDTO } from "./api/decoders";
-import { albumArtistOf, albumMeta, creditsText, groupCredits, isFieldCorrected, mediumHeading, releaseFacts, totalDuration } from "./format";
+import { albumArtistOf, albumMeta, creditsText, groupCredits, isFieldCorrected, mediaText, mediumHeading, releaseFacts, totalDuration } from "./format";
 
 describe("albumMeta", () => {
   it("年份、碟数（多于一张才写）与曲目数，用间隔号连接，写法与详情页概况相同", () => {
@@ -114,9 +114,37 @@ describe("releaseFacts", () => {
       { label: "编号", value: "C-1", field: "catalog_number" },
       { label: "条码", value: "012", field: "barcode" },
       { label: "版本说明", value: "Remastered", field: "edition" },
-      { label: "来源类型", value: "CD", field: "source_type" },
-      { label: "介质类型", value: "CD", field: "media_type" },
+      { label: "介质", value: "CD", field: "media_type" },
     ]);
+  });
+
+  it("来源类型与介质类型显示名相同时只列一行“介质”，字段记介质类型；不同时分两行", () => {
+    expect(releaseFacts({ ...empty, source_type: "web", media_type: "web" })).toEqual([{ label: "介质", value: "Digital Media", field: "media_type" }]);
+    // 写法不同但同属数字版（扫描值与标签原文），显示名相同，也合并。
+    expect(releaseFacts({ ...empty, source_type: "web", media_type: "Digital Media" })).toEqual([{ label: "介质", value: "Digital Media", field: "media_type" }]);
+    expect(releaseFacts({ ...empty, source_type: "vinyl", media_type: "web" })).toEqual([
+      { label: "来源类型", value: "Vinyl", field: "source_type" },
+      { label: "介质类型", value: "Digital Media", field: "media_type" },
+    ]);
+  });
+
+  it("只有其中一项有值时，用它自己的名称", () => {
+    expect(releaseFacts({ ...empty, source_type: "cd" })).toEqual([{ label: "来源类型", value: "CD", field: "source_type" }]);
+    expect(releaseFacts({ ...empty, media_type: "sacd" })).toEqual([{ label: "介质类型", value: "SACD", field: "media_type" }]);
+  });
+});
+
+describe("mediaText", () => {
+  it("扫描归一的值与常见标签原文按 MusicBrainz 写法显示，不区分大小写", () => {
+    expect(["web", "WEB", "WEB-DL", "web_dl", "webdl", "download", "Digital", "digital media"].map(mediaText)).toEqual(Array(8).fill("Digital Media"));
+    expect(["cd", "CD", "Compact Disc"].map(mediaText)).toEqual(["CD", "CD", "CD"]);
+    expect(["vinyl", "LP"].map(mediaText)).toEqual(["Vinyl", "Vinyl"]);
+    expect(mediaText("sacd")).toBe("SACD");
+  });
+
+  it("不认识的原文原样显示", () => {
+    expect(mediaText("Hybrid SACD")).toBe("Hybrid SACD");
+    expect(mediaText("Cassette")).toBe("Cassette");
   });
 });
 

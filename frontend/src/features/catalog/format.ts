@@ -101,13 +101,43 @@ export function formatGenres(genres: readonly string[]): string {
  * 不写“未知”：很多资料库的文件根本没有这些标签，满屏的“未知”只是噪声。流派已经写在页头的概况里，这里不重复。
  */
 export function releaseFacts(release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type">): ReleaseFact[] {
+  const source = release.source_type === null ? null : mediaText(release.source_type);
+  const media = release.media_type === null ? null : mediaText(release.media_type);
+  // 来源与介质写法相同（数字版、整张抓轨的 CD 大多如此）时只列一行“介质”，字段仍记介质类型，人工修正标记照常显示。
+  const sameMedia = source !== null && media !== null && source.trim() !== "" && source === media;
   const candidates: [string, string, string | null][] = [
     ["厂牌", "label", release.label],
     ["编号", "catalog_number", release.catalog_number],
     ["条码", "barcode", release.barcode],
     ["版本说明", "edition", release.edition],
-    ["来源类型", "source_type", release.source_type],
-    ["介质类型", "media_type", release.media_type],
+    ...(sameMedia
+      ? ([["介质", "media_type", media]] as [string, string, string | null][])
+      : ([
+          ["来源类型", "source_type", source],
+          ["介质类型", "media_type", media],
+        ] as [string, string, string | null][])),
   ];
   return candidates.flatMap(([label, field, value]) => (value === null || value.trim() === "" ? [] : [{ label, value, field }]));
+}
+
+/**
+ * 介质的显示名：扫描归一后的值（web、cd、vinyl、sacd）与常见标签原文按 MusicBrainz 的写法显示，
+ * 与程序整理比对介质用的是同一组家族；不认识的原文原样显示。只改显示，存储与接口里的值不变。
+ */
+const MEDIA_NAMES: Record<string, string> = {
+  web: "Digital Media",
+  "web-dl": "Digital Media",
+  webdl: "Digital Media",
+  download: "Digital Media",
+  digital: "Digital Media",
+  "digital media": "Digital Media",
+  cd: "CD",
+  "compact disc": "CD",
+  vinyl: "Vinyl",
+  lp: "Vinyl",
+  sacd: "SACD",
+};
+
+export function mediaText(value: string): string {
+  return MEDIA_NAMES[value.trim().toLowerCase().replaceAll("_", "-")] ?? value;
 }
