@@ -17,15 +17,15 @@
   text-decoration: none;
 }
 
-/* 等宽次要色小字，不抢品牌的分量；预发布版本号较长时截断，完整版本在读屏名里。 */
+/* 等宽次要色小字（设计最小字号 12px），不抢品牌的分量；预发布版本号较长时截断，完整版本在读屏名里。 */
 .version {
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
-  line-height: 12px;
+  line-height: 14px;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
