@@ -34,7 +34,7 @@ B 与 C 共用第 3.1 节的队列组件，C 先做队列组件（元数据页�
   - `identifier`：`barcode_mismatch`、`catalog_mismatch`、`media_format_mismatch`、`pseudo_release`、`isrc_mismatch`、`isrc_spread`、`acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`release_tag_mismatch`、`mixed_release_tags`、`group_tag_mismatch`、`artist_tag_mismatch`、`disc_tag_mismatch`、`recording_tag_mismatch`、`track_tag_mismatch`
   - `grouping`：`different_release_groups`、`ambiguous_editions`、`ambiguous`、`too_many`、`list_truncated`
   - `other`：其余（`request_limit`、`insufficient_evidence`、`insufficient_corroboration`、`existing_link`、`suppressed` 及将来新增的代码）
-- 每项新增 `categories: string[]`（这张专辑的冲突代码落在哪些类别，去重、按上面的顺序）。
+- 每项新增 `categories: string[]`（去重、按上面的顺序）。类别由 `conflicts` 与非空的 `reason` 一起决定。
 - `category` 参数只接受上面六个值，其他值 400 `invalid_input`；筛选条件是该项的冲突代码至少有一个属于这个类别。
 - 页面新增 `summary: { total, categories: { structure, duration, text, identifier, grouping, other } }`：不随筛选与分页变化，各类别是含该类别的张数（一张可计入多个类别）。`total` 与不筛选时的 `pagination.total` 相同，侧栏数字用它。
 - 实现：在 `MatchConflicts` 的 `conflicts` CTE（`backend/internal/curation/match_results.go:115-124`）上加筛选；计数用 `unnest(conflicts)` 映射到类别后 `count(DISTINCT release_id)`。映射在 Go 里定义，以参数数组传给 SQL（两个平行数组：代码、类别），不在 SQL 里写死。

@@ -11,6 +11,7 @@
         "revision": 1,
         "scan_watch_mode": "realtime",
         "status": "active",
+        "track_count": 1,
         "updated_at": "2026-01-01T00:00:00Z"
       },
       {
@@ -23,6 +24,7 @@
         "revision": 2,
         "scan_watch_mode": null,
         "status": "disabled",
+        "track_count": 0,
         "updated_at": "2026-01-01T00:00:02Z"
       }
     ]

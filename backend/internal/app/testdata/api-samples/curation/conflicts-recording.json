@@ -3,6 +3,8 @@
     "items": [
       {
         "accepted_differences": [],
+        "artist": "合成单曲艺人",
+        "artwork": null,
         "candidates": [
           {
             "artist": "合成单曲艺人",
@@ -35,6 +37,9 @@
             "track_count": 0
           }
         ],
+        "categories": [
+          "grouping"
+        ],
         "checked_at": "2026-01-01T00:00:00Z",
         "conflicts": [
           "ambiguous"
@@ -52,6 +57,17 @@
     "pagination": {
       "page": 1,
       "page_size": 20,
+      "total": 1
+    },
+    "summary": {
+      "categories": {
+        "duration": 0,
+        "grouping": 1,
+        "identifier": 0,
+        "other": 0,
+        "structure": 0,
+        "text": 0
+      },
       "total": 1
     }
   },

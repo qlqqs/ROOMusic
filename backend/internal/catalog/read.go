@@ -580,6 +580,34 @@ func (columns *ReleaseSummaryColumns) Summary() (ReleaseSummary, error) {
 	return result, nil
 }
 
+// ReleaseArtworks 按发行编号批量读取与专辑摘要相同的封面投影。
+func (s *Store) ReleaseArtworks(ctx context.Context, releaseIDs []string) (map[string]*ReleaseArtwork, error) {
+	result := make(map[string]*ReleaseArtwork, len(releaseIDs))
+	if len(releaseIDs) == 0 {
+		return result, nil
+	}
+	rows, err := s.database.QueryContext(ctx, `SELECT releases.id, `+releasesql.ReleaseSummaryArtworkProjection+
+		` FROM releases`+releasesql.ReleaseSummaryArtworkJoin+` WHERE releases.id = ANY($1::uuid[])`, releaseIDs)
+	if err != nil {
+		return nil, fmt.Errorf("%w: load release artworks: %w", ErrQuery, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var resourceID, mime sql.NullString
+		var width, height sql.NullInt64
+		if err := rows.Scan(&id, &resourceID, &mime, &width, &height); err != nil {
+			return nil, err
+		}
+		art, err := releaseArtworkFromProjection(resourceID, mime, width, height)
+		if err != nil {
+			return nil, err
+		}
+		result[id] = art
+	}
+	return result, rows.Err()
+}
+
 func releaseArtworkFromProjection(resourceID, mime sql.NullString, width, height sql.NullInt64) (*ReleaseArtwork, error) {
 	presentColumns := 0
 	for _, present := range []bool{resourceID.Valid, mime.Valid, width.Valid, height.Valid} {

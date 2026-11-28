@@ -3,6 +3,8 @@
     "items": [
       {
         "accepted_differences": [],
+        "artist": "Artist A",
+        "artwork": null,
         "candidates": [
           {
             "artist": "Artist A",
@@ -20,7 +22,10 @@
             "track_count": 1
           }
         ],
-        "checked_at": "2026-01-01T00:00:00Z",
+        "categories": [
+          "grouping"
+        ],
+        "checked_at": "2026-01-01T00:00:01Z",
         "conflicts": [],
         "found_via_hint": false,
         "reason": "ambiguous_editions",
@@ -30,12 +35,59 @@
         "source": "musicbrainz",
         "status": "conflict",
         "title": "Album A"
+      },
+      {
+        "accepted_differences": [],
+        "artist": "合成艺人",
+        "artwork": {
+          "height": 240,
+          "mime": "image/webp",
+          "resource_id": "curation-cover.webp",
+          "width": 320
+        },
+        "candidates": [],
+        "categories": [
+          "structure",
+          "duration",
+          "text",
+          "identifier",
+          "grouping",
+          "other"
+        ],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [
+          "track_count",
+          "duration_mismatch",
+          "artist_mismatch",
+          "barcode_mismatch",
+          "ambiguous_editions",
+          "insufficient_evidence"
+        ],
+        "found_via_hint": false,
+        "reason": "track_count",
+        "release_id": "00000000-0000-4000-8000-000000000005",
+        "selection": null,
+        "snapshot_id": null,
+        "source": "musicbrainz",
+        "status": "conflict",
+        "title": "合成跨类别冲突发行"
       }
     ],
     "pagination": {
       "page": 1,
       "page_size": 20,
-      "total": 1
+      "total": 2
+    },
+    "summary": {
+      "categories": {
+        "duration": 1,
+        "grouping": 2,
+        "identifier": 1,
+        "other": 1,
+        "structure": 1,
+        "text": 1
+      },
+      "total": 2
     }
   },
   "status": 200

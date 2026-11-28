@@ -20,7 +20,7 @@ const BatchSummaryCountsCTE = `summary_counts AS MATERIALIZED (
 const BatchSummaryProjection = releaseSummaryIdentityProjection + `,
  COALESCE(summary_counts.medium_count,0),COALESCE(summary_counts.track_count,0),
  (` + ReleaseOpenFieldIssues + ` + ` + ReleaseOpenGroupingIssue + ` + COALESCE(summary_counts.missing_count,0)),
- ` + releaseSummaryArtworkProjection + `,COALESCE(summary_artist_refs.artist_refs,'[]'::jsonb),COALESCE(summary_artist_refs.album_artist_refs,'[]'::jsonb)`
+ ` + ReleaseSummaryArtworkProjection + `,COALESCE(summary_artist_refs.artist_refs,'[]'::jsonb),COALESCE(summary_artist_refs.album_artist_refs,'[]'::jsonb)`
 
 const BatchSummaryJoins = ` LEFT JOIN summary_counts ON summary_counts.release_id=releases.id
  LEFT JOIN summary_artist_refs ON summary_artist_refs.release_id=releases.id` + ReleaseSummaryArtworkJoin

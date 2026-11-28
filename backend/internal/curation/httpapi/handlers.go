@@ -48,7 +48,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		rows, err := h.writer.Corrections(r.Context(), page, size)
+		rows, err := h.writer.Corrections(r.Context(), page, size, r.URL.Query()["state"]...)
 		h.respond(w, r, rows, err)
 	}))
 	mux.HandleFunc("POST "+base+"/corrections/revert", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
@@ -108,7 +108,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 			h.respond(w, r, nil, operations.Invalid("invalid_input", "分页参数无效"))
 			return
 		}
-		result, err := h.writer.MatchConflicts(r.Context(), page, size)
+		result, err := h.writer.MatchConflicts(r.Context(), page, size, r.URL.Query()["category"]...)
 		h.respond(w, r, result, err)
 	}))
 	mux.HandleFunc("POST "+base+"/releases/{id}/match-selection", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {

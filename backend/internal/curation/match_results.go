@@ -112,13 +112,37 @@ type MatchChoice struct {
 	ExternalID string `json:"external_id"`
 }
 
-func (w *Writer) MatchConflicts(ctx context.Context, page, size int) (json.RawMessage, error) {
-	var data []byte
-	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`), conflicts AS (
- SELECT m.*,r.title FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
- JOIN curation_eligible_releases eligible ON eligible.id=v.id WHERE m.status='conflict')
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(m)-'multiple_editions'-'match_operation_id') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id) FROM
- (SELECT * FROM conflicts ORDER BY checked_at DESC,release_id LIMIT $2 OFFSET ($1::int-1)*$2) m),'[]'),
- 'pagination',jsonb_build_object('page',$1::int,'page_size',$2::int,'total',(SELECT count(*) FROM conflicts)))`, page, size).Scan(&data)
-	return data, err
+func (w *Writer) MatchConflicts(ctx context.Context, page, size int, filter ...string) (json.RawMessage, error) {
+	category := ""
+	if len(filter) > 0 {
+		if len(filter) != 1 || !validConflictCategory(filter[0]) {
+			return nil, operations.Invalid("invalid_input", "冲突类别无效")
+		}
+		category = filter[0]
+	}
+	codes, categories := conflictCodeMapping()
+	row := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`),
+ mapping AS (SELECT * FROM unnest($4::text[], $5::text[]) AS m(code, category)),
+ conflicts AS (
+   SELECT m.*,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
+     ARRAY(SELECT category FROM (
+       SELECT DISTINCT coalesce(mapping.category,'other') AS category
+       FROM (
+         SELECT unnest(m.conflicts) AS code
+         UNION ALL SELECT m.reason WHERE m.reason <> ''
+       ) c LEFT JOIN mapping USING(code)
+     ) item_categories ORDER BY array_position($6::text[],category)) categories
+   FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
+   JOIN curation_eligible_releases eligible ON eligible.id=v.id WHERE m.status='conflict'
+ ), filtered AS (SELECT * FROM conflicts WHERE $3::text='' OR $3=ANY(categories)),
+ category_counts AS (
+   SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) GROUP BY category
+ )
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(m)-'multiple_editions'-'match_operation_id') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
+ (SELECT * FROM filtered ORDER BY checked_at DESC,release_id,source LIMIT $2 OFFSET ($1::bigint-1)*$2) m),'[]'),
+ 'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
+ 'summary',jsonb_build_object('total',(SELECT count(*) FROM conflicts),'categories',
+   (SELECT jsonb_object_agg(category,coalesce(n,0)) FROM unnest($6::text[]) c(category) LEFT JOIN category_counts USING(category))))`,
+		page, size, category, codes, categories, conflictCategories)
+	return w.pageWithArtworks(ctx, row)
 }

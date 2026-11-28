@@ -4,6 +4,7 @@
     "fields": [
       {
         "basis": "0000000000000000000000000000000000000000000000000000000000000001",
+        "candidate_track_counts": null,
         "candidates": [
           "CD",
           "Vinyl"

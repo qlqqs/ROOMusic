@@ -23,6 +23,7 @@ type RootInfo struct {
 
 // RootMonitoring 仅出现在目录列表，已持久化的操作收据保持原字段。
 type RootMonitoring struct {
+	TrackCount          int     `json:"track_count"`
 	ScanWatchMode       *string `json:"scan_watch_mode"`
 	PollIntervalMinutes int     `json:"poll_interval_minutes"`
 }
@@ -33,11 +34,12 @@ const rootResponseQuery = `SELECT r.id::text,r.path,r.status,r.revision,r.create
 		FILTER (WHERE e.relative_path IS NOT NULL)), '[]'::json)
 	FROM library_roots r LEFT JOIN library_root_exclusions e ON e.root_id=r.id`
 
-func scanRootResponse(row interface{ Scan(...any) error }) (RootInfo, error) {
+func scanRootResponse(row interface{ Scan(...any) error }, extra ...any) (RootInfo, error) {
 	var root RootInfo
 	var path string
 	var exclusions []byte
-	if err := row.Scan(&root.ID, &path, &root.Status, &root.Revision, &root.CreatedAt, &root.UpdatedAt, &root.interval, &exclusions); err != nil {
+	fields := []any{&root.ID, &path, &root.Status, &root.Revision, &root.CreatedAt, &root.UpdatedAt, &root.interval, &exclusions}
+	if err := row.Scan(append(fields, extra...)...); err != nil {
 		return RootInfo{}, err
 	}
 	if err := json.Unmarshal(exclusions, &root.ExcludedPaths); err != nil {
@@ -50,18 +52,23 @@ func scanRootResponse(row interface{ Scan(...any) error }) (RootInfo, error) {
 
 // ListRoots 返回按登记路径排序的目录及排除项。
 func (service *Service) ListRoots(ctx context.Context) ([]RootInfo, error) {
-	rows, err := service.database.QueryContext(ctx, rootResponseQuery+" GROUP BY r.id ORDER BY r.path")
+	rows, err := service.database.QueryContext(ctx, `SELECT roots.*, COALESCE(counts.track_count,0)
+		FROM (`+rootResponseQuery+` GROUP BY r.id) roots
+		LEFT JOIN (SELECT source_root_id, count(*) AS track_count FROM tracks WHERE source_status='present' GROUP BY source_root_id) counts
+			ON counts.source_root_id=roots.id::uuid
+		ORDER BY roots.path`)
 	if err != nil {
 		return nil, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
 	}
 	defer rows.Close()
 	roots := []RootInfo{}
 	for rows.Next() {
-		root, scanErr := scanRootResponse(rows)
+		var trackCount int
+		root, scanErr := scanRootResponse(rows, &trackCount)
 		if scanErr != nil {
 			return nil, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: scanErr}
 		}
-		root.RootMonitoring = &RootMonitoring{PollIntervalMinutes: root.interval, ScanWatchMode: service.watchMode(root.ID, root.Revision)}
+		root.RootMonitoring = &RootMonitoring{TrackCount: trackCount, PollIntervalMinutes: root.interval, ScanWatchMode: service.watchMode(root.ID, root.Revision)}
 		roots = append(roots, root)
 	}
 	if rowsErr := rows.Err(); rowsErr != nil {

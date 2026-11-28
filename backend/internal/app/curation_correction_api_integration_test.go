@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -106,18 +107,45 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	if got := correctionProgress(t, f); got.CorrectedReleases != 2 || got.WrittenFields != 2 || got.Waiting != 0 || got.InProgress != 0 || got.Shelved != 0 || got.RejectionRate == nil || *got.RejectionRate != 0 {
 		t.Fatalf("两张发行的修正进度 %+v", got)
 	}
-	for _, page := range []string{"1", "2"} {
-		var list struct {
-			Items []struct {
-				Fields []struct{ Active bool }
-			}
-			Pagination struct{ Total int }
-		}
-		getJSON(t, f.application, &f.admin, correctionAPI+"?page_size=1&page="+page, &list)
-		if len(list.Items) != 1 || list.Pagination.Total != 2 || len(list.Items[0].Fields) != 1 || !list.Items[0].Fields[0].Active {
-			t.Fatalf("分页 %s 未返回单张生效修正：%+v", page, list)
-		}
+	wantArtwork := seedCurationListArtwork(t, f.application, a)
+	type correctionSummary struct{ Active, Inactive int }
+	type correctionItem struct {
+		ReleaseID string                  `json:"release_id"`
+		Artwork   *catalog.ReleaseArtwork `json:"artwork"`
+		Fields    []struct{ Active bool }
 	}
+	check := func(query string, summary correctionSummary, total int, active bool) []correctionItem {
+		t.Helper()
+		var list struct {
+			Items      []correctionItem
+			Pagination struct{ Total int }
+			Summary    correctionSummary
+		}
+		getJSON(t, f.application, &f.admin, correctionAPI+query, &list)
+		if list.Items == nil || len(list.Items) != min(total, 1) || list.Pagination.Total != total || list.Summary != summary {
+			t.Fatalf("修正列表 %s 返回 %+v，期望总数 %d、统计 %+v", query, list, total, summary)
+		}
+		for _, row := range list.Items {
+			if len(row.Fields) != 1 || row.Fields[0].Active != active {
+				t.Fatalf("修正列表 %s 的发行 %s 字段为 %+v，期望一条且 active=%t", query, row.ReleaseID, row.Fields, active)
+			}
+			if row.ReleaseID == a && (row.Artwork == nil || *row.Artwork != wantArtwork) || row.ReleaseID == b && row.Artwork != nil {
+				t.Fatalf("修正发行 %s 的封面错误：%+v", row.ReleaseID, row.Artwork)
+			}
+		}
+		return list.Items
+	}
+	bothActive := correctionSummary{Active: 2}
+	seen := map[string]bool{}
+	for _, page := range []string{"1", "2"} {
+		row := check("?page_size=1&page="+page, bothActive, 2, true)[0]
+		seen[row.ReleaseID] = true
+	}
+	if !seen[a] || !seen[b] {
+		t.Fatalf("默认生效列表分页得到 %v，期望发行 %s、%s", seen, a, b)
+	}
+	check("?state=inactive", bothActive, 0, false)
+	requireAPIError(t, f.application.request(t, http.MethodGet, correctionAPI+"?state=unknown", nil, &f.admin, nil), http.StatusBadRequest, "invalid_input")
 	key := uuid.New()
 	single := map[string]string{"scope": "release", "release_id": a}
 	for range 2 {
@@ -129,6 +157,13 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE operation_type='model_correction_withdrawal'`)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, b)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, a)
+	split := correctionSummary{Active: 1, Inactive: 1}
+	if got := check("?state=active", split, 1, true)[0].ReleaseID; got != b {
+		t.Fatalf("生效列表的发行是 %s，期望 %s", got, b)
+	}
+	if got := check("?state=inactive", split, 1, false)[0].ReleaseID; got != a {
+		t.Fatalf("失效列表的发行是 %s，期望 %s", got, a)
+	}
 	all := map[string]string{"scope": "all"}
 	requireAPIError(t, correctionPost(t, f, correctionAPI+"/revert", key, all), 409, "idempotency_conflict")
 	requireAPIError(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "unknown"}), 400, "invalid_input")
@@ -294,6 +329,7 @@ func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 	if len(external.Written) != 1 {
 		t.Fatalf("样本需要外部值接管路径修正：%+v", external)
 	}
+	seedCurationListArtwork(t, f.application, a)
 	get("corrections-page", correctionAPI+"?page=1&page_size=1")
 	all := map[string]string{"scope": "all"}
 	skipped := post("corrections-revert-skipped", correctionAPI+"/revert", uuid.New(), all, 200)

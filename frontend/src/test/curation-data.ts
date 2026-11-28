@@ -1,18 +1,19 @@
-import type {
-  CorrectionPageDTO,
-  CorrectionProgressDTO,
-  ConflictPageDTO,
-  CurationClassificationsDTO,
-  CurationConversationDTO,
-  CurationExceptionDTO,
-  CurationModelProgressDTO,
-  CurationProgressDTO,
-  CurationQueueDTO,
-  CurationSettingsDTO,
-  CurationSourceDTO,
-  ProgramState,
-  RelaxedMatchDTO,
-  SuppressionDTO,
+import {
+  CONFLICT_CATEGORIES,
+  type CorrectionPageDTO,
+  type CorrectionProgressDTO,
+  type ConflictPageDTO,
+  type CurationClassificationsDTO,
+  type CurationConversationDTO,
+  type CurationExceptionDTO,
+  type CurationModelProgressDTO,
+  type CurationProgressDTO,
+  type CurationQueueDTO,
+  type CurationSettingsDTO,
+  type CurationSourceDTO,
+  type ProgramState,
+  type RelaxedMatchDTO,
+  type SuppressionDTO,
 } from "../features/curation/api/decoders";
 import { failure, type ApiResult } from "./catalog-data";
 import { operationsOf, respondToRevert, type GovernanceData } from "./governance-data";
@@ -494,7 +495,22 @@ export function respondToCurationConversations(data: CurationData, search: URLSe
 export function respondToCurationConflicts(data: CurationData, search: URLSearchParams): ApiResult {
   const page = Number(search.get("page") ?? "1");
   const size = Number(search.get("page_size") ?? "20");
-  return { status: 200, body: { items: data.conflicts.slice((page - 1) * size, page * size), pagination: { page, page_size: size, total: data.conflicts.length } } };
+  const filters = search.getAll("category");
+  const category = CONFLICT_CATEGORIES.find((value) => value === filters[0]);
+  if (filters.length > 1 || (filters.length === 1 && category === undefined)) return failure(400, "invalid_input", "冲突类别无效");
+  const rows = category === undefined ? data.conflicts : data.conflicts.filter((item) => item.categories.includes(category));
+  const categories = Object.fromEntries(CONFLICT_CATEGORIES.map((value) => [
+    value,
+    new Set(data.conflicts.filter((item) => item.categories.includes(value)).map((item) => item.release_id)).size,
+  ]));
+  return {
+    status: 200,
+    body: {
+      items: rows.slice((page - 1) * size, page * size),
+      pagination: { page, page_size: size, total: rows.length },
+      summary: { total: data.conflicts.length, categories },
+    },
+  };
 }
 
 /** 挑一张候选：快照对不上回 409 item_stale；否则这张专辑记为已匹配并从有冲突的列表里移除。 */
@@ -503,7 +519,7 @@ export function respondToMatchSelection(data: CurationData, releaseId: string, b
   const item = data.conflicts.find((conflict) => conflict.release_id === releaseId && conflict.snapshot_id === choice.snapshot_id);
   if (item === undefined || !item.candidates.some((candidate) => candidate.external_id === choice.external_id)) return failure(409, "item_stale", "候选已经变了");
   data.conflicts = data.conflicts.filter((conflict) => conflict !== item);
-  const { release_id: _release, title: _title, ...result } = item;
+  const { release_id: _release, title: _title, artist: _artist, artwork: _artwork, categories: _categories, ...result } = item;
   return {
     status: 200,
     body: { ...result, status: "matched", reason: "", conflicts: [], candidates: [], selection: { external_id: choice.external_id, selected_by: ADMIN.id, selected_at: "2026-01-05T00:20:00Z", operation_ids: [] } },
@@ -518,9 +534,22 @@ function recountCorrections(data: CurationData) {
 }
 
 export function respondToCorrections(data: CurationData, query: URLSearchParams): ApiResult {
-  const result = paged(data.corrections.items, query);
+  const filters = query.getAll("state");
+  const state = filters[0] ?? "active";
+  if (filters.length > 1 || (state !== "active" && state !== "inactive")) return failure(400, "invalid_input", "模型修正状态无效");
+  const active = data.corrections.items.filter((item) => item.fields.some((entry) => entry.active));
+  const inactive = data.corrections.items.filter((item) => item.fields.every((entry) => !entry.active));
+  const rows = state === "active" ? active : inactive;
+  const result = paged(rows, query);
   if ("status" in result) return result;
-  return { status: 200, body: { items: result.slice, pagination: { page: result.page, page_size: result.pageSize, total: data.corrections.items.length } } };
+  return {
+    status: 200,
+    body: {
+      items: result.slice,
+      pagination: { page: result.page, page_size: result.pageSize, total: rows.length },
+      summary: { active: active.length, inactive: inactive.length },
+    },
+  };
 }
 
 /** 撤销修正：全部，或一张发行的；被撤的字段标为不再生效，每张算一次操作。 */

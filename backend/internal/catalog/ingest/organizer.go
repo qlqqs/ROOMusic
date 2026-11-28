@@ -36,6 +36,7 @@ type CandidateAnchor struct {
 type FieldDecision struct {
 	Field, Value, Source, Confidence, Action, RuleID, Reason string
 	Candidates                                               []string
+	CandidateTrackCounts                                     []int
 }
 
 // OrganizedTrack 是已归入某个 Medium 的一条曲目来源及其排定的位置与碟号。
@@ -99,11 +100,25 @@ func chooseValue(obs []SourceObservation, field string, get func(SourceObservati
 	if field == "title" {
 		inferenceField = "album"
 	}
+	// 标题的不同写法沿用选值时的归并键，展示拼写仍由原有票数决定。
+	key := func(value string) string {
+		if field == "title" {
+			if merged := textnorm.MergeKey(value); merged != "" {
+				return merged
+			}
+		}
+		return value
+	}
+	trackCounts := make(map[string]int)
 	authoritative := make([]SourceObservation, 0, len(obs))
 	for _, observation := range obs {
 		provenanceField := decisionProvenanceField(observation, inferenceField)
-		if !observation.InferredFields[provenanceField] && metadata.NormalizeValue(get(observation)) != "" {
+		value := metadata.NormalizeValue(get(observation))
+		if !observation.InferredFields[provenanceField] && value != "" {
 			authoritative = append(authoritative, observation)
+			if observation.SourceKind != "folder" {
+				trackCounts[key(value)]++
+			}
 		}
 	}
 	decisionObservations := obs
@@ -115,10 +130,7 @@ func chooseValue(obs []SourceObservation, field string, get func(SourceObservati
 		spellings := map[string]string{}
 		totals := map[string]int{}
 		for v, count := range counts {
-			k := textnorm.MergeKey(v)
-			if k == "" {
-				k = v
-			}
+			k := key(v)
 			totals[k] += count
 			old := spellings[k]
 			if old == "" || count > counts[old] || count == counts[old] && v < old {
@@ -131,7 +143,7 @@ func chooseValue(obs []SourceObservation, field string, get func(SourceObservati
 		}
 	}
 	if len(counts) == 0 {
-		return FieldDecision{Field: field, RuleID: "field_missing_v1", Confidence: "low", Action: "uncertain_apply", Reason: "field_missing"}
+		return FieldDecision{Field: field, RuleID: "field_missing_v1", Confidence: "low", Action: "uncertain_apply", Reason: "field_missing", CandidateTrackCounts: []int{}}
 	}
 	values := make([]string, 0, len(counts))
 	for value := range counts {
@@ -179,14 +191,19 @@ func chooseValue(obs []SourceObservation, field string, get func(SourceObservati
 	if len(values) > maxDecisionCandidates {
 		values = values[:maxDecisionCandidates]
 	}
-	return FieldDecision{Field: field, Value: selected, Source: source, Confidence: confidence, Action: action, RuleID: "majority_v1", Reason: reason, Candidates: values}
+	candidateTrackCounts := make([]int, len(values))
+	for i, value := range values {
+		candidateTrackCounts[i] = trackCounts[key(value)]
+	}
+	return FieldDecision{Field: field, Value: selected, Source: source, Confidence: confidence, Action: action, RuleID: "majority_v1", Reason: reason, Candidates: values, CandidateTrackCounts: candidateTrackCounts}
 }
 
 // chooseGenres 按包含流派的曲目数合并列表，同票时按展示名称排序；多流派不产生字段问题。
 func chooseGenres(observations []SourceObservation) FieldDecision {
 	type genreVotes struct {
-		tracks    int
-		spellings map[string]int
+		tracks         int
+		observedTracks int
+		spellings      map[string]int
 	}
 	votes := make(map[string]*genreVotes)
 	for _, observation := range observations {
@@ -196,6 +213,9 @@ func chooseGenres(observations []SourceObservation) FieldDecision {
 				votes[key] = &genreVotes{spellings: make(map[string]int)}
 			}
 			votes[key].tracks++
+			if observation.SourceKind != "folder" && !observation.InferredFields["genre"] {
+				votes[key].observedTracks++
+			}
 			votes[key].spellings[genre]++
 		}
 	}
@@ -223,6 +243,9 @@ func chooseGenres(observations []SourceObservation) FieldDecision {
 	}
 	if len(decision.Candidates) > maxDecisionCandidates {
 		decision.Candidates = decision.Candidates[:maxDecisionCandidates]
+	}
+	for _, genre := range decision.Candidates {
+		decision.CandidateTrackCounts = append(decision.CandidateTrackCounts, votes[metadata.GenreKey(genre)].observedTracks)
 	}
 	decision.Value = decision.Candidates[0]
 source:
@@ -575,8 +598,17 @@ func chooseYear(observations []SourceObservation) FieldDecision {
 	if !slices.Contains(decision.Candidates, folderYear) {
 		if len(decision.Candidates) == maxDecisionCandidates {
 			decision.Candidates = decision.Candidates[:maxDecisionCandidates-1]
+			decision.CandidateTrackCounts = decision.CandidateTrackCounts[:maxDecisionCandidates-1]
+		}
+		// 目录年份也可能是截断前的曲目候选。
+		count := 0
+		for _, track := range tracks {
+			if !track.InferredFields["year"] && getYear(track) == folderYear {
+				count++
+			}
 		}
 		decision.Candidates = append(decision.Candidates, folderYear)
+		decision.CandidateTrackCounts = append(decision.CandidateTrackCounts, count)
 	}
 	if decision.Value != "" && decision.Value != folderYear {
 		decision.Confidence, decision.Action, decision.Reason = "low", "uncertain_apply", "inconsistent_candidates"
@@ -907,7 +939,7 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 			}
 			fallback = metadata.StripFormatNoise(fallback)
 			if fallback != "" && fallback != "." {
-				albumDecision = FieldDecision{Field: "title", Value: fallback, Source: "folder_fallback", Confidence: "low", Action: "uncertain_apply", RuleID: rule, Reason: "inferred_value", Candidates: []string{fallback}}
+				albumDecision = FieldDecision{Field: "title", Value: fallback, Source: "folder_fallback", Confidence: "low", Action: "uncertain_apply", RuleID: rule, Reason: "inferred_value", Candidates: []string{fallback}, CandidateTrackCounts: []int{0}}
 			}
 		}
 		artistDecision := chooseReleaseArtist(decisionObservations)
@@ -1028,7 +1060,7 @@ func ApplyRipLogEvidence(candidate *OrganizedCandidate, sourceRefs []string) {
 	}
 	candidate.GroupingRefs = mergeEvidenceRefs(sourceRefs, candidate.GroupingRefs)
 	decision := func(field string) FieldDecision {
-		return FieldDecision{Field: field, Value: "CD", Source: "rip_log", Confidence: "high", Action: "auto_apply", RuleID: "rip_log_cd_v1", Candidates: []string{"CD"}}
+		return FieldDecision{Field: field, Value: "CD", Source: "rip_log", Confidence: "high", Action: "auto_apply", RuleID: "rip_log_cd_v1", Candidates: []string{"CD"}, CandidateTrackCounts: []int{0}}
 	}
 	apply := func(field string, target *string) {
 		index := -1

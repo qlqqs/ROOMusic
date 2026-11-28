@@ -1,3 +1,4 @@
+import { artworkDecoder } from "../../catalog/api/decoders";
 import { decode as d } from "../../../shared/api";
 
 // 自动整理的管理员接口（M7 A、B1、C、D；合同 backend curation-contracts.md 第 7、11、15、17 节）。
@@ -236,10 +237,24 @@ const matchResultDecoder = d.object(matchResultShape);
 const matchResultsDecoder = d.object({ recheckable: d.optional(d.boolean()), results: d.array(matchResultDecoder, { max: 50 }) });
 /** POST /admin/curation/releases/{id}/match-selection：挑选成功后这一来源的结论（通常为 matched，带 selection）。 */
 export const decodeMatchSelection = d.defineDecoder(matchResultDecoder);
-// 有冲突的专辑一页（管理员）：每行是一张专辑在一个来源的结论，带专辑 ID 与标题。
+export const CONFLICT_CATEGORIES = ["structure", "duration", "text", "identifier", "grouping", "other"] as const;
+export type ConflictCategory = (typeof CONFLICT_CATEGORIES)[number];
+export type CorrectionState = "active" | "inactive";
+
 const conflictPageDecoder = d.object({
-  items: d.array(d.object({ release_id: d.uuid(), title: d.string(), ...matchResultShape }), { max: 100 }),
-  pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: 100 }), total: d.integer({ min: 0 }) }),
+  items: d.array(d.object({
+    release_id: d.uuid(),
+    title: d.string(),
+    artist: d.string({ max: d.unbounded }),
+    artwork: d.nullable(artworkDecoder),
+    categories: d.array(d.oneOf(CONFLICT_CATEGORIES), { max: CONFLICT_CATEGORIES.length }),
+    ...matchResultShape,
+  }), { max: MAX_PAGE_ITEMS }),
+  pagination: paginationDecoder,
+  summary: d.object({
+    total: count(),
+    categories: d.object({ structure: count(), duration: count(), text: count(), identifier: count(), grouping: count(), other: count() }),
+  }),
 });
 // 模型修正的记录（ADR 0010 第 3 节）：按发行分页，同一发行的字段新的在前。field 是修正层的字段名（album 是专辑名，track_id 不为 null 的 title、artist 是曲目的）；
 // before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效（被外部资料或人工修正接管、来源文字变了、或已撤销）。
@@ -272,10 +287,11 @@ const correctionEntryDecoder = d.object({
 });
 const correctionPageDecoder = d.object({
   items: d.array(
-    d.object({ release_id: d.uuid(), group_id: d.uuid(), title: d.string({ max: d.unbounded }), artist: d.string({ max: d.unbounded }), fields: d.array(correctionEntryDecoder, { max: d.unbounded }) }),
+    d.object({ release_id: d.uuid(), group_id: d.uuid(), title: d.string({ max: d.unbounded }), artist: d.string({ max: d.unbounded }), artwork: d.nullable(artworkDecoder), fields: d.array(correctionEntryDecoder, { max: d.unbounded }) }),
     { max: MAX_PAGE_ITEMS },
   ),
-  pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: MAX_PAGE_ITEMS }), total: count() }),
+  pagination: paginationDecoder,
+  summary: d.object({ active: count(), inactive: count() }),
 });
 /** GET /admin/curation/corrections：模型修正过的发行，分页。 */
 export const decodeCorrectionPage = d.defineDecoder(correctionPageDecoder);
@@ -469,6 +485,7 @@ export const RELAXED_SCOPES = ["all", "version_uncertain"] as const;
 export type RelaxedScope = (typeof RELAXED_SCOPES)[number];
 const relaxedCountsDecoder = d.object({ all: count(), version_uncertain: count() });
 const relaxedMatchDecoder = d.object({
+  artwork: d.nullable(artworkDecoder),
   release_id: d.uuid(),
   group_id: d.uuid(),
   title: d.string({ max: 1000 }),

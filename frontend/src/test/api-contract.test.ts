@@ -1220,6 +1220,31 @@ describe("API 样本契约", () => {
     if (contract.preservesWireShape !== false) expect(decoded).toEqual(sample.body);
   });
 
+  it("冲突样本包含六类计数，以及有封面和无封面的发行", () => {
+    const page = decodeConflictPage(loadApiSample("curation/conflicts").body);
+    expect(page.summary.total).toBe(page.pagination.total);
+    expect(page.summary.categories).toEqual({ structure: 1, duration: 1, text: 1, identifier: 1, grouping: 2, other: 1 });
+    expect(page.items[0]).toMatchObject({ reason: "ambiguous_editions", conflicts: [], categories: ["grouping"] });
+    expect(page.items.map((item) => item.artwork)).toEqual([null, expect.objectContaining({ mime: "image/webp" })]);
+  });
+
+  it("放宽匹配样本含封面和空封面，模型修正样本保留生效和失效字段", () => {
+    const relaxed = decodeRelaxedMatchPage(loadApiSample("curation/relaxed-matches/version-uncertain-page").body);
+    expect(relaxed.items.map((item) => item.artwork)).toEqual([expect.objectContaining({ mime: "image/webp" }), null]);
+    const corrections = decodeCorrectionPage(loadApiSample("curation/corrections-page").body);
+    expect(corrections.summary).toEqual({ active: 1, inactive: 0 });
+    expect(corrections.items[0]?.artwork).toMatchObject({ mime: "image/webp" });
+    expect(corrections.items[0]?.fields.map((field) => field.active)).toEqual([true, false]);
+  });
+
+  it("发行问题样本覆盖有曲目数和未记录曲目数，目录样本覆盖有曲目和空目录", () => {
+    const counts = (name: string) => decodeReleaseIssues(loadApiSample(name).body).fields.find((field) => field.field === "media_type")?.candidate_track_counts;
+    expect(counts("release-issues/get")).toBeNull();
+    expect(counts("release-issues/get-reviewed")).toEqual([1, 0]);
+    const roots = decodeRootList(loadApiSample("library-roots/list").body);
+    expect(roots.items.map((root) => root.track_count)).toEqual([1, 0]);
+  });
+
   it.each(sampleNames.filter((name) => name in emptyResponseContracts))("空响应样本 %s 没有响应体", (name) => {
     const contract = emptyResponseContracts[name];
     if (contract === undefined) throw new Error(`缺少契约：${name}`);

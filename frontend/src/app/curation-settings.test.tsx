@@ -425,6 +425,7 @@ describe("放宽规则匹配", () => {
     release_id: `00000000-0000-4000-a000-${String(index).padStart(12, "0")}`,
     group_id: `00000000-0000-4000-b000-${String(index).padStart(12, "0")}`,
     title: `合成专辑 ${index}`,
+    artwork: null,
     artist: "合成乐队",
     accepted_differences: ["barcode_mismatch", "duration_soft"],
     version_uncertain: true,
@@ -508,6 +509,7 @@ describe("模型修正（ADR 0010）", () => {
     release_id: RELEASE,
     group_id: GROUP,
     title: "合成修正专辑",
+    artwork: null,
     artist: "合成歌手",
     fields: [
       {
@@ -650,7 +652,8 @@ describe("模型修正（ADR 0010）", () => {
     await user.click(dialog.getByRole("button", { name: "撤销" }));
     expect(await within(list).findByText("撤销了 1 次修正。")).toBeTruthy();
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/revert").map((request) => request.body)).toEqual([{ scope: "release", release_id: RELEASE }]);
-    await waitFor(() => expect((within(list).getByRole("button", { name: "撤销《合成修正专辑》的模型修正" }) as HTMLButtonElement).disabled).toBe(true));
+    expect(await within(list).findByText("模型还没有修正过专辑。")).toBeTruthy();
+    expect(within(list).queryByRole("link", { name: "合成修正专辑" })).toBeNull();
   });
 });
 

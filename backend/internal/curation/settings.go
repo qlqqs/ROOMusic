@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -14,6 +15,7 @@ import (
 )
 
 type Writer struct {
+	releaseArtworks  releaseArtworkReader
 	matchTransaction *stewardMatchTransaction
 	confirmGrouping  func(context.Context) error
 	artists          *governance.ArtistGovernance
@@ -23,10 +25,14 @@ type Writer struct {
 }
 
 func NewWriter(db *sql.DB, dataDirectory string, logger *slog.Logger) *Writer {
+	return NewWriterWithReleaseArtworks(db, dataDirectory, logger, catalog.NewStore(db))
+}
+
+func NewWriterWithReleaseArtworks(db *sql.DB, dataDirectory string, logger *slog.Logger, reader releaseArtworkReader) *Writer {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Writer{db: db, artworks: artwork.NewStore(dataDirectory), logger: logger}
+	return &Writer{db: db, releaseArtworks: reader, artworks: artwork.NewStore(dataDirectory), logger: logger}
 }
 
 // ArtworkExists 检查自动封面写入使用的同一个受管存储。

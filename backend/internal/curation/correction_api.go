@@ -41,15 +41,23 @@ func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, er
 	}
 	return p, err
 }
-func (w *Writer) Corrections(ctx context.Context, page, size int) (json.RawMessage, error) {
-	var raw []byte
-	err := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, corrected AS (SELECT DISTINCT v.release_id FROM curation_correction_values v JOIN visible e ON e.id=v.release_id),
- paged AS(SELECT r.id AS release_id,r.title,r.group_id,coalesce(nullif(r.album_artist,''),r.artist,'') artist FROM corrected JOIN release_effective r ON r.id=release_id ORDER BY r.id LIMIT $2 OFFSET ($1::bigint-1)*$2)
+func (w *Writer) Corrections(ctx context.Context, page, size int, states ...string) (json.RawMessage, error) {
+	if len(states) > 1 || (len(states) == 1 && states[0] != "active" && states[0] != "inactive") {
+		return nil, operations.Invalid("invalid_input", "模型修正状态无效")
+	}
+	active := len(states) == 0 || states[0] == "active"
+	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, corrected AS (
+   SELECT v.release_id,bool_or(`+correctionActive+`) active
+   FROM curation_correction_values v JOIN visible e ON e.id=v.release_id GROUP BY v.release_id
+ ),
+ filtered AS (SELECT release_id FROM corrected WHERE active=$3::boolean),
+ paged AS(SELECT r.id AS release_id,r.title,r.group_id,coalesce(nullif(r.album_artist,''),r.artist,'') artist FROM filtered JOIN release_effective r ON r.id=release_id ORDER BY r.id LIMIT $2 OFFSET ($1::bigint-1)*$2)
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('fields',
  (SELECT jsonb_agg(jsonb_build_object('track_id',v.track_id,'field',v.field,'before',v.before_value,'after',v.value,
  'sources',v.sources,'directory_key',v.directory_key,'operation_id',v.operation_id,'active',`+correctionActive+`) ORDER BY v.id DESC) FROM curation_correction_values v WHERE v.release_id=p.release_id)) ORDER BY p.release_id) FROM paged p),'[]'),
- 'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM corrected)))`, page, size).Scan(&raw)
-	return raw, err
+ 'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
+ 'summary',(SELECT jsonb_build_object('active',count(*) FILTER (WHERE active),'inactive',count(*) FILTER (WHERE NOT active)) FROM corrected))`, page, size, active)
+	return w.pageWithArtworks(ctx, row)
 }
 
 func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release string) (int, error) {

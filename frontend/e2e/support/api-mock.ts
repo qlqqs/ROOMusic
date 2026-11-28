@@ -441,7 +441,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
           const name = requested.split("/").filter(Boolean).pop() ?? requested;
           let root = mock.roots.find((candidate) => candidate.name === name);
           if (root === undefined) {
-            root = { id: uuidOf("a", counter++), path: name, name, status: "active", revision: 1, created_at: now(), updated_at: now(), excluded_paths: [], scan_watch_mode: null, poll_interval_minutes: 60 };
+            root = { id: uuidOf("a", counter++), path: name, name, status: "active", revision: 1, created_at: now(), updated_at: now(), excluded_paths: [], track_count: 0, scan_watch_mode: null, poll_interval_minutes: 60 };
             mock.roots = [...mock.roots, root];
           }
           recordOperation({ operation: "create", status: "succeeded", root_id: root.id, revision: root.revision });

@@ -60,6 +60,13 @@ func TestPostgreSQLRootPollAndSettings(t *testing.T) {
 	}
 	requireRoot(root, nil, 60, 1)
 	requireRoot(other, nil, 60, 1)
+	insertGroupedRelease(t, app, root, groupedRelease{title: "合成发行", artist: "合成艺人", tracks: []string{"present", "present", "missing"}})
+	if got := readRoot(root)["track_count"]; got != float64(2) {
+		t.Fatalf("含缺失曲目的目录曲目数为 %v，期望 2", got)
+	}
+	if got := readRoot(other)["track_count"]; got != float64(0) {
+		t.Fatalf("空目录曲目数为 %v，期望 0", got)
+	}
 	for _, minutes := range []int{15, 60, 240, 720, 1440} {
 		t.Run(fmt.Sprintf("%d分钟", minutes), func(t *testing.T) {
 			save(minutes)

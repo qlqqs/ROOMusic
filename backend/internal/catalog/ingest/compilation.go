@@ -34,21 +34,21 @@ func applyCompilation(observations []SourceObservation, artist, albumArtist *Fie
 		if albumArtist.Source == "folder" {
 			if name := unanimousTrackArtist(observations); name != "" && folderArtistMatches(albumArtist.Value, name) {
 				setDistributedArtist(artist, albumArtist, FieldDecision{
-					Value: name, Candidates: []string{name}, Confidence: "high", Action: "auto_apply",
+					Value: name, CandidateTrackCounts: []int{len(observations)}, Candidates: []string{name}, Confidence: "high", Action: "auto_apply",
 				})
 			}
 			return
 		}
 	}
 	if metadata.IsCompilationPlaceholder(artist.Value) || compilations*2 > len(observations) {
-		*artist = FieldDecision{Field: "artist", Value: metadata.CompilationDisplayName, Source: "compilation", Confidence: "high", Action: "auto_apply", RuleID: "compilation_v1", Candidates: artist.Candidates}
+		*artist = FieldDecision{Field: "artist", Value: metadata.CompilationDisplayName, Source: "compilation", Confidence: "high", Action: "auto_apply", RuleID: "compilation_v1", CandidateTrackCounts: artist.CandidateTrackCounts, Candidates: artist.Candidates}
 		*albumArtist = FieldDecision{}
 		return
 	}
 	if !taggedAlbumArtist {
 		if name := counts.ReleaseArtist(len(observations)); name != "" {
 			setDistributedArtist(artist, albumArtist, FieldDecision{
-				Value: name, Candidates: artist.Candidates, Confidence: "low", Action: "uncertain_apply", Reason: "inferred_value",
+				Value: name, CandidateTrackCounts: artist.CandidateTrackCounts, Candidates: artist.Candidates, Confidence: "low", Action: "uncertain_apply", Reason: "inferred_value",
 			})
 		}
 	}

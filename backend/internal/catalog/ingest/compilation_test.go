@@ -54,7 +54,7 @@ func TestApplyCompilation(t *testing.T) {
 			}
 			want := FieldDecision{
 				Field: "artist", Value: "群星", Source: "compilation", Confidence: "high",
-				Action: "auto_apply", RuleID: "compilation_v1", Candidates: beforeArtist.Candidates,
+				Action: "auto_apply", RuleID: "compilation_v1", Candidates: beforeArtist.Candidates, CandidateTrackCounts: beforeArtist.CandidateTrackCounts,
 			}
 			if !reflect.DeepEqual(artist, want) {
 				t.Fatalf("合辑决定 = %+v，期望 %+v", artist, want)

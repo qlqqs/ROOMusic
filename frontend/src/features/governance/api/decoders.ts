@@ -167,6 +167,7 @@ const fieldIssueDecoder = d.object({
   value: d.nullable(issueTextDecoder),
   reason_code: d.nullable(issueTextDecoder),
   candidates: d.array(issueTextDecoder, { max: MAX_ISSUE_CANDIDATES }),
+  candidate_track_counts: d.nullable(d.array(d.integer({ min: 0 }), { max: MAX_ISSUE_CANDIDATES })),
   reviewable: d.boolean(),
   basis: d.nullable(basisDecoder),
   status: d.oneOf(ISSUE_STATUSES),
