@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "取值层次与自动值"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试约定"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端质量约定"}
+{"file": ".trellis/spec/backend/genre-contracts.md", "reason": "列表型字段的现有约定"}
+{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "修正接口校验"}
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "标签解析"}

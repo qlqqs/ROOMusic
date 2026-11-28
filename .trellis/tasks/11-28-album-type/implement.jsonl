@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "取值层次、自动值写入、规则版本与补齐"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "代码质量与测试约定"}
+{"file": "docs/architecture/adr/0010-model-correction-program-curation.md", "reason": "第 3 节：修正层 album_type 只供识别，取值先后"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "前端规范索引"}
+{"file": ".trellis/spec/backend/genre-contracts.md", "reason": "流派是现有的列表型可修正字段，album_type 照它的形状做"}
+{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "人工修正接口与字段校验"}
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "标签解析约定"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移与视图约定"}
