@@ -25,7 +25,7 @@ func (c *Client) ReleaseGroupForMatch(ctx context.Context, id string) (sources.R
 	}
 	editions := releases(group.Releases)
 	for i := range editions {
-		editions[i].Group = sources.Group{ID: group.ID, Title: group.Title, FirstReleaseDate: group.FirstReleaseDate}
+		editions[i].Group = group.GroupMetadata()
 	}
 	return sources.ReleaseGroupDetails{ID: group.ID, Title: group.Title, Editions: editions, Complete: true}, nil
 }

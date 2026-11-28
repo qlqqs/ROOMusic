@@ -496,7 +496,7 @@ func scanReleaseSummary(row interface{ Scan(...any) error }) (ReleaseSummary, er
 // Summary 再解释 nullable 列并校验封面；列表、详情与按组投影都经过它，只有一处解释这些列。
 type ReleaseSummaryColumns struct {
 	result                                                             ReleaseSummary
-	artistRefs, albumArtistRefs                                        []byte
+	albumTypes, artistRefs, albumArtistRefs                            []byte
 	albumArtist, sourceType, mediaType, artworkResourceID, artworkMIME sql.NullString
 	year, artworkWidth, artworkHeight                                  sql.NullInt64
 }
@@ -510,6 +510,7 @@ func (columns *ReleaseSummaryColumns) ScanTargets() []any {
 		&columns.year,
 		&columns.sourceType,
 		&columns.mediaType,
+		&columns.albumTypes,
 		&columns.result.MediumCount,
 		&columns.result.TrackCount,
 		&columns.result.AttentionCount,
@@ -524,6 +525,9 @@ func (columns *ReleaseSummaryColumns) ScanTargets() []any {
 
 func (columns *ReleaseSummaryColumns) Summary() (ReleaseSummary, error) {
 	result := columns.result
+	if err := json.Unmarshal(columns.albumTypes, &result.AlbumTypes); err != nil {
+		return ReleaseSummary{}, err
+	}
 	result.AlbumArtist = releasesql.StringPointerFromNull(columns.albumArtist)
 	result.Year = releasesql.IntPointerFromNull(columns.year)
 	result.SourceType = releasesql.StringPointerFromNull(columns.sourceType)

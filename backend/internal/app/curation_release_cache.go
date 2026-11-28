@@ -16,7 +16,7 @@ import (
 )
 
 // 升级只读 ReleaseByID 的 JSON 响应缓存。GET 键使用 Requester 的规范化地址，
-// 仅投影署名及录音编号，沿用来源缓存的有效期。
+// 投影发行组资料、署名及录音编号，沿用来源缓存的有效期。
 func cachedReleaseCredits(directory, baseURL string, now func() time.Time) func(string) (*sources.Release, error) {
 	if directory == "" {
 		return nil
@@ -58,6 +58,9 @@ func cachedReleaseCredits(directory, baseURL string, now func() time.Time) func(
 			return out
 		}
 		r := &sources.Release{ID: id, Artists: project(entity.ArtistCredit)}
+		if entity.ReleaseGroup != nil {
+			r.Group = entity.ReleaseGroup.GroupMetadata()
+		}
 		for _, disc := range entity.Media {
 			var medium sources.Medium
 			for _, t := range disc.Tracks {

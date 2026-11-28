@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -613,7 +614,8 @@ func buildPhysicalSourceObservation(observation parser.AudioObservation, relativ
 	if sourceKind == "mp3_id3v1" {
 		sourceKind = "mp3_id3v2"
 	}
-	return ingest.SourceObservation{Format: observation.Format, ScanTags: observation.ScanTags, VinylSide: observation.VinylSide, LegacyText: observation.LegacyText, RelativePath: relativePath, Directory: ingest.DirectoryOf(relativePath), Title: observation.Title, Album: observation.Album, AlbumArtist: observation.AlbumArtist, Artist: observation.Artist, SourceType: observation.SourceType, MediaType: observation.MediaType, Genres: append([]string(nil), observation.Genres...), Identifiers: observation.Identifiers, CatalogNumber: observation.Catalog, Work: observation.Work, MovementName: observation.MovementName, MovementNumber: observation.MovementNumber, Edition: observation.Edition, Label: observation.Label, Barcode: observation.Barcode, Year: observation.Year, TrackNumber: observation.TrackNumber, DiscNumber: observation.DiscNumber, SourceKind: sourceKind, InferredFields: observation.InferredFields, FieldSources: observationFieldSources(observation), DurationSeconds: observation.DurationSeconds, Codec: observation.Codec, Compilation: observation.Compilation, BitDepth: observation.BitDepth, SampleRate: observation.SampleRate, Channels: observation.Channels, Bitrate: observation.Bitrate, Artwork: observation.Artwork, ArtworkMIME: observation.ArtworkMIME, ArtworkRelativePath: relativePath, ParserVersion: parser.CacheVersion(observation.Format), Credits: append([]metadata.Credit(nil), observation.Credits...), ArtistTagEvidence: append([]metadata.ArtistTagEvidence(nil), observation.ArtistTagEvidence...), Lyrics: observation.Lyrics, LyricsSource: observation.LyricsSource, ContentFingerprint: observation.ContentFingerprint}
+	albumTypes, _ := catalog.NormalizeAlbumTypes(observation.AlbumTypeTags)
+	return ingest.SourceObservation{Format: observation.Format, ScanTags: observation.ScanTags, VinylSide: observation.VinylSide, LegacyText: observation.LegacyText, RelativePath: relativePath, Directory: ingest.DirectoryOf(relativePath), Title: observation.Title, Album: observation.Album, AlbumArtist: observation.AlbumArtist, Artist: observation.Artist, SourceType: observation.SourceType, MediaType: observation.MediaType, AlbumTypes: albumTypes, Genres: append([]string(nil), observation.Genres...), Identifiers: observation.Identifiers, CatalogNumber: observation.Catalog, Work: observation.Work, MovementName: observation.MovementName, MovementNumber: observation.MovementNumber, Edition: observation.Edition, Label: observation.Label, Barcode: observation.Barcode, Year: observation.Year, TrackNumber: observation.TrackNumber, DiscNumber: observation.DiscNumber, SourceKind: sourceKind, InferredFields: observation.InferredFields, FieldSources: observationFieldSources(observation), DurationSeconds: observation.DurationSeconds, Codec: observation.Codec, Compilation: observation.Compilation, BitDepth: observation.BitDepth, SampleRate: observation.SampleRate, Channels: observation.Channels, Bitrate: observation.Bitrate, Artwork: observation.Artwork, ArtworkMIME: observation.ArtworkMIME, ArtworkRelativePath: relativePath, ParserVersion: parser.CacheVersion(observation.Format), Credits: append([]metadata.Credit(nil), observation.Credits...), ArtistTagEvidence: append([]metadata.ArtistTagEvidence(nil), observation.ArtistTagEvidence...), Lyrics: observation.Lyrics, LyricsSource: observation.LyricsSource, ContentFingerprint: observation.ContentFingerprint}
 }
 
 // isCueCatalogBarcode 校验 UPC-A 或 EAN-13。保留条码的前导零。
@@ -720,6 +722,7 @@ func buildCueVirtualObservation(parent parser.AudioObservation, document parser.
 			identifiers = append(identifiers, id)
 		}
 	}
+	albumTypes, _ := catalog.NormalizeAlbumTypes(observation.AlbumTypeTags)
 	return ingest.SourceObservation{
 		Format: observation.Format, ScanTags: observation.ScanTags,
 		LegacyText:            observation.LegacyText,
@@ -732,6 +735,7 @@ func buildCueVirtualObservation(parent parser.AudioObservation, document parser.
 		Artist:                observation.Artist,
 		SourceType:            observation.SourceType,
 		MediaType:             observation.MediaType,
+		AlbumTypes:            albumTypes,
 		Genres:                append([]string(nil), observation.Genres...),
 		CatalogNumber:         observation.Catalog,
 		Work:                  observation.Work,

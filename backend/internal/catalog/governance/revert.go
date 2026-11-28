@@ -71,7 +71,17 @@ func restoredIntent(field catalog.CorrectableField, intent *catalog.CorrectionIn
 	case intent.Mode == catalog.CorrectionNull && intent.Value == nil:
 		return &catalog.CorrectionIntent{Mode: catalog.CorrectionNull}, nil
 	case intent.Mode != catalog.CorrectionSet:
-	case field.Name == "genre":
+	case field.Name == "album_type":
+		raw, err := json.Marshal(intent.Value)
+		if err != nil {
+			return nil, err
+		}
+		change, err := parseCorrectionValue(field, raw)
+		if err != nil {
+			return nil, err
+		}
+		return nextIntent(field, change), nil
+	case field.IsList:
 		if genres, valid := genreListFrom(intent.Value); valid {
 			return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: genres}, nil
 		}

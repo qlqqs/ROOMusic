@@ -91,12 +91,12 @@ func requireCurationProblem(t *testing.T, err error, code, reason string) {
 	}
 }
 
-// A-V1：八个字段逐个核对三层。每个可空字段都分别在自动层和人工层显式设空。
+// A-V1：发行字段逐个核对三层。每个可空字段都分别在自动层和人工层显式设空。
 func TestPostgreSQLCurationFieldPriority(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
-	mustExec(t, f.application, `UPDATE releases SET album_artist='扫描艺人',genres=ARRAY['扫描流派'],label='扫描厂牌',catalog_number='S-1',edition='扫描版本',barcode='111' WHERE id=$1`, f.a)
-	scan := map[string]any{"title": "Album A", "album_artist": "扫描艺人", "year": float64(1998), "genre": []any{"扫描流派"}, "label": "扫描厂牌", "catalog_number": "S-1", "edition": "扫描版本", "barcode": "111"}
+	mustExec(t, f.application, `UPDATE releases SET album_artist='扫描艺人',album_types=ARRAY['Single'],genres=ARRAY['扫描流派'],label='扫描厂牌',catalog_number='S-1',edition='扫描版本',barcode='111' WHERE id=$1`, f.a)
+	scan := map[string]any{"title": "Album A", "album_artist": "扫描艺人", "year": float64(1998), "album_type": []any{"Single"}, "genre": []any{"扫描流派"}, "label": "扫描厂牌", "catalog_number": "S-1", "edition": "扫描版本", "barcode": "111"}
 	read := func(want map[string]any) {
 		t.Helper()
 		var state struct {
@@ -121,8 +121,8 @@ func TestPostgreSQLCurationFieldPriority(t *testing.T) {
 	revision := 1
 	read(scan)
 	for i := 0; i < 2; i++ {
-		auto := map[string]any{"title": fmt.Sprintf("自动标题%d", i), "album_artist": fmt.Sprintf("自动艺人%d", i), "year": float64(2010), "genre": []any{"自动流派"}, "label": "自动厂牌", "catalog_number": "A-1", "edition": "自动版", "barcode": "222"}
-		manual := map[string]any{"title": "人工标题", "album_artist": "人工艺人", "year": float64(2020), "genre": []any{"人工流派"}, "label": "人工厂牌", "catalog_number": "M-1", "edition": "人工版", "barcode": "333"}
+		auto := map[string]any{"title": fmt.Sprintf("自动标题%d", i), "album_artist": fmt.Sprintf("自动艺人%d", i), "year": float64(2010), "album_type": []any{"Album"}, "genre": []any{"自动流派"}, "label": "自动厂牌", "catalog_number": "A-1", "edition": "自动版", "barcode": "222"}
+		manual := map[string]any{"title": "人工标题", "album_artist": "人工艺人", "year": float64(2020), "album_type": []any{"EP"}, "genre": []any{"人工流派"}, "label": "人工厂牌", "catalog_number": "M-1", "edition": "人工版", "barcode": "333"}
 		changes, clear := map[string]any{}, map[string]any{}
 		for name, v := range manual {
 			changes[name] = setChange(v)

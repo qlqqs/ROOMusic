@@ -56,7 +56,7 @@ func StewardTools(db *sql.DB, resolution governance.ArtistResolutionRefresher) [
 	mergePair := `"target_release_id":` + idSchema + `,"source_release_id":` + idSchema
 	artist := `"artist_id":` + idSchema + `,"expected_revision":` + revisionSchema
 	changes := map[string]any{}
-	for _, name := range []string{"title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode"} {
+	for _, name := range catalog.CorrectableFieldNames() {
 		changes[name] = map[string]any{"type": "object", "additionalProperties": false, "required": []string{"mode"}, "properties": map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"set", "null", "clear"}}, "value": map[string]any{}}}
 	}
 	changeSchema, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": changes})

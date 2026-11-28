@@ -23,7 +23,7 @@ const (
 		NULLIF(BTRIM(releases.album_artist), ''),
 		NULLIF(releases.year, 0),
 		NULLIF(BTRIM(releases.source_type), ''),
-		NULLIF(BTRIM(releases.media_type), '')`
+		NULLIF(BTRIM(releases.media_type), ''),to_jsonb(releases.album_types)`
 
 	releaseSummaryArtworkProjection = `COALESCE(release_artwork.storage_key, release_external_artwork.storage_key),
 		COALESCE(release_artwork.mime_type, release_external_artwork.mime_type),
@@ -57,7 +57,7 @@ const (
 		(NULLIF(releases.year, 0) IS NULL), NULLIF(releases.year, 0), releases.created_at, releases.id`
 )
 
-// ScanFieldsJSON 取发行基础表的八个原始扫描字段。
+// ScanFieldsJSON 取发行基础表的可修正字段的扫描值。
 const ScanFieldsJSON = `jsonb_build_object('title',releases.title,'album_artist',releases.album_artist,'year',releases.year,
-    'genre',releases.genres,'label',releases.label,'catalog_number',releases.catalog_number,
+    'genre',releases.genres,'album_type',releases.album_types,'label',releases.label,'catalog_number',releases.catalog_number,
     'barcode',releases.barcode,'edition',releases.edition)`

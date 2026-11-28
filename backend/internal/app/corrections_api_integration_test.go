@@ -158,7 +158,7 @@ func TestPostgreSQLCorrectionsAPIStateAndSuccess(t *testing.T) {
 	for _, field := range state.Fields {
 		names = append(names, field.Field)
 	}
-	if state.ReleaseID != environment.releaseID || state.Revision != 1 || !reflect.DeepEqual(names, []string{"title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode"}) {
+	if state.ReleaseID != environment.releaseID || state.Revision != 1 || !reflect.DeepEqual(names, []string{"title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_type"}) {
 		t.Fatalf("GET corrections = release %s revision %d fields %v", state.ReleaseID, state.Revision, names)
 	}
 	if title := state.Fields[0]; title.ScanValue != "原始标题" || title.EffectiveValue != "原始标题" || title.Correction != nil || !title.Uncertain {

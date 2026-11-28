@@ -29,13 +29,13 @@ M7 子任务 A（2026-11）增加**自动层**：后台自动整理写的发行�
 - **`releases.edit_revision`**（`BIGINT NOT NULL DEFAULT 1`，`> 0`）：发行的人工修改版本号。**只有受控操作（修正、归组、核对、撤销）递增，扫描从不改它。**
   字段修正、归组与核对共用同一个号，所以撤销规则只有一句话：只能撤销这个发行**最近一次**修改。
 - **`release_corrections`**：当前意图，主键 `(release_id, field)`；无行即无修正。`set` 钉住值（即使等于扫描值），`null` 设空（标题、专辑艺人不可）。
-  年份 1–9999，其余文本非空且 ≤4096 字节；0032 起流派用 `list_value TEXT[]`，见[多流派合同](./genre-contracts.md)。
+  年份 1–9999，其余文本非空且 ≤4096 字节；流派和专辑类型用 `list_value TEXT[]`，见[多流派合同](./genre-contracts.md)。
   `operation_id` 引用设下意图的操作，外键 `DEFERRABLE INITIALLY DEFERRED`（执行器后插入记录）。
 - **`release_effective`**（视图）：列与 `releases` 同名，可修正字段换成有效值：`title`、`album_artist`、`year`、`genres`、`label`、`catalog_number`、
-  `edition`、`barcode` 取修正值（`null` 为空）；没有修正时取自动层的值（0058，同样 `null` 为空），两者都没有才取扫描值；
+  `edition`、`barcode`、`album_types` 取修正值（`null` 为空）；没有修正时取自动层的值（0058，同样 `null` 为空），两者都没有才取扫描值；
   展示艺人 `artist` 跟随专辑艺人的修正与自动值；另带 `edit_revision`；其余列原样。
   每个字段在修正表与自动层的主键上各一次 `LEFT JOIN`，不被引用的列对应的连接会被优化器去掉。
-- 可修正字段固定为八个，顺序固定：`title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition`、`barcode`
+- 可修正字段固定为九个，顺序固定：`title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition`、`barcode`、`album_type`
   （后端 `catalog.CorrectableFields` 与前端 `CORRECTABLE_FIELDS` 一致，样本契约测试守住）。
 - 组（`release_groups`）在 M3 没有自己的字段（M4 起有默认版本与专辑的版本号，见[默认版本合同](./default-version-contracts.md)），**从不删除**：
   撤销归组要回到原来的组 ID，空组的地址随之恢复。
@@ -81,12 +81,12 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
 
 ### 4.1 修正
 
-- `GET /api/v1/releases/{id}/corrections`：`{release_id, revision, fields:[{field, scan_value, correction, effective_value, uncertain}]}`，八个字段固定顺序；
-  `correction` 为 `null`、`{mode:"set", value}` 或 `{mode:"null"}`；年份为整数，流派为非空数组或 null，其余为字符串。流派 `uncertain` 恒为 false；其他字段表示扫描处理是
+- `GET /api/v1/releases/{id}/corrections`：`{release_id, revision, fields:[{field, scan_value, correction, effective_value, uncertain}]}`，九个字段固定顺序；
+  `correction` 为 `null`、`{mode:"set", value}` 或 `{mode:"null"}`；年份为整数，流派和专辑类型为非空数组或 null，其余为字符串。流派 `uncertain` 恒为 false；其他字段表示扫描处理是
   `uncertain_apply`（专辑艺人还看 `artist` 字段）。专辑艺人的 `scan_value` 是扫描的专辑艺人，没有时是扫描的展示艺人（即页面显示的值）。
   发行不存在或没有可见曲目 `404 not_found`。
 - `PATCH /api/v1/releases/{id}/corrections`：`{expected_revision, changes:{<field>:{mode:"set",value}|{mode:"null"}|{mode:"clear"}}}`。
-  没写的字段不变；`clear` 删除修正、回到**当前**扫描值；不改变状态的条目（没有修正时 `clear`、与现有修正相同的 `set`）忽略，全部被忽略 `400 no_changes`。
+  没写的字段不变；`clear` 删除修正、显示当前自动值，缺少自动值时回到扫描值；不改变状态的条目（没有修正时 `clear`、与现有修正相同的 `set`）忽略，全部被忽略 `400 no_changes`。
   文本规范化（去首尾空白、内部连续空白折叠）后不能为空（清空用 `null`）、无控制字符、不超过 4096 字节；年份 1–9999；
   未知字段、非法修改方式、标题与专辑艺人设空都是 `400 invalid_correction`（带可直接展示的说明）。
   执行：`SELECT … FROM releases WHERE id = ? FOR UPDATE`，发行须存在且可见（至少一条 `present` 曲目），`edit_revision = expected_revision`

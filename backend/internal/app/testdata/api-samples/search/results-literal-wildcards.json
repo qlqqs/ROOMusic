@@ -31,6 +31,7 @@
         "release": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_types": [],
           "artist": "合成艺人",
           "artist_refs": [
             {

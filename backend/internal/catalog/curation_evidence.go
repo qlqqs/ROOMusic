@@ -92,6 +92,7 @@ type CurationTrack struct {
 }
 
 type CurationEvidence struct {
+	MatchOperationID                     string            `json:"-"`
 	LocalAliases                         map[string]string `json:"local_aliases,omitempty"`
 	PathCorrections                      map[string]bool   `json:"path_corrections,omitempty"`
 	AutomaticTitle, AutomaticAlbumArtist string            `json:"-"`
@@ -202,7 +203,7 @@ const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest
      WHERE release_id=releases.id),'{}'::jsonb),
  COALESCE((SELECT jsonb_agg(position ORDER BY position,id) FROM media WHERE release_id=releases.id),'[]'::jsonb),
  lo.release_id IS NOT NULL,ea.storage_key,COALESCE(rl.external_id,''),COALESCE(rg.external_group_id,gm.external_id,''),COALESCE(gm.external_id,''),
- COALESCE(gl.external_id,''),
+ COALESCE(rl.operation_id::text,gm.operation_id::text,''), COALESCE(gl.external_id,''),
  COALESCE((SELECT COALESCE(NULLIF(o.origin->>'source',''),'rest') FROM operations o
     WHERE o.operation_type='release_group_change' AND o.target_type='release' AND o.target_id=releases.id
       AND NOT EXISTS(SELECT 1 FROM operations undo WHERE undo.reverts_operation_id=o.id)
@@ -242,7 +243,7 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 		var artworkKey sql.NullString
 		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.MediaType, &versionTerms, &values, &corrected,
 			&automatic, &stale, &e.LocalTitle, &e.LocalArtist, &localNumber, &localBarcode, &aliases, &replaceable, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
-			&e.GroupExternalID, &e.GroupChangeSource, &e.YearUncertain); err != nil {
+			&e.MatchOperationID, &e.GroupExternalID, &e.GroupChangeSource, &e.YearUncertain); err != nil {
 			return nil, err
 		}
 		var fields struct {

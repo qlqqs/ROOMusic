@@ -96,6 +96,11 @@ func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]cat
 			fields["year"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: int(y)}
 		}
 	}
+	if !e.Corrected["album_type"] {
+		if types := groupAlbumTypes(m.Group); len(types) > 0 {
+			fields["album_type"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: types}
+		}
+	}
 	for name, intent := range fields {
 		// 写入口根据规范化后的意图做最终判断；已读到的标记无需打开批次。
 		raw, _ := json.Marshal(intent)
@@ -106,19 +111,21 @@ func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]cat
 	return fields
 }
 
-func groupYearField(e catalog.CurationEvidence, date string) map[string]catalog.CorrectionIntent {
-	fields := missingFields(e, sources.Release{Date: date})
-	if year, ok := fields["year"]; ok {
-		return map[string]catalog.CorrectionIntent{"year": year}
-	}
-	return nil
+func albumTypeSource(matchOperationID string) curation.Source {
+	return curation.Source{MatchOperationID: matchOperationID, Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: "MusicBrainz 发行组类型"}
+}
+
+func groupAlbumTypes(g sources.Group) []string {
+	types, _ := catalog.NormalizeAlbumTypes(append([]string{g.PrimaryType}, g.SecondaryTypes...))
+	return types
 }
 
 func groupFields(e catalog.CurationEvidence, m MatchResult) map[string]catalog.CorrectionIntent {
-	if m.Rule == "partial_subset" || m.Rule == "partial_superset" {
-		return groupYearField(e, m.GroupFirstReleaseDate)
+	r := sources.Release{Date: m.GroupFirstReleaseDate, Group: sources.Group{PrimaryType: m.GroupPrimaryType, SecondaryTypes: m.GroupSecondaryTypes}}
+	if m.Rule != "partial_subset" && m.Rule != "partial_superset" {
+		r.Title, r.Artists = m.GroupTitle, m.Credits
 	}
-	return missingFields(e, sources.Release{Title: m.GroupTitle, Artists: m.Credits, Date: m.GroupFirstReleaseDate})
+	return missingFields(e, r)
 }
 
 type groupPlan struct {
@@ -407,20 +414,23 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 	}
 	editionFields := map[string]catalog.CorrectionIntent{}
 	basicFields := map[string]catalog.CorrectionIntent{}
+	var typeFields map[string]catalog.CorrectionIntent
 	for name, value := range fields {
 		switch name {
+		case "album_type":
+			typeFields = map[string]catalog.CorrectionIntent{name: value}
 		case "edition", "label", "barcode", "catalog_number":
 			editionFields[name] = value
 		default:
 			basicFields[name] = value
 		}
 	}
-	applyFields := func(step string, fields map[string]catalog.CorrectionIntent, credit *curation.ReleaseArtistCredit) error {
+	applyFields := func(step string, fields map[string]catalog.CorrectionIntent, source curation.Source, credit *curation.ReleaseArtistCredit) error {
 		if len(fields) == 0 {
 			return nil
 		}
 		return write(ctx, step, func(batch, key string) error {
-			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: credit, OnlyEmpty: true, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: request.Source, BatchID: batch, Key: key})
+			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: credit, OnlyEmpty: true, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: source, BatchID: batch, Key: key})
 			record(result.OperationID)
 			return err
 		})
@@ -429,10 +439,13 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 	if isEditionMatch && request.Links[0].ObjectType == "release" {
 		basicStep = "basic_fields"
 	}
-	if err := applyFields(basicStep, basicFields, p.albumCredit); err != nil {
+	if err := applyFields(basicStep, basicFields, request.Source, p.albumCredit); err != nil {
 		return "", err
 	}
-	if err := applyFields("edition_fields", editionFields, nil); err != nil {
+	if err := applyFields("edition_fields", editionFields, request.Source, nil); err != nil {
+		return "", err
+	}
+	if err := applyFields("album_type", typeFields, albumTypeSource(request.Source.MatchOperationID), nil); err != nil {
 		return "", err
 	}
 	trackOrigin := request

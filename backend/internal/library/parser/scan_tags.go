@@ -79,7 +79,10 @@ func (o *AudioObservation) collectScanTag(key, value string) {
 		o.collectSynced(5, value)
 	case "USLT":
 		o.collectSynced(6, value)
-	case "MEDIATYPE", "MEDIA_TYPE", "RELEASETYPE", "RELEASE_TYPE", "MUSICBRAINZ ALBUM TYPE":
+	case "MEDIATYPE", "MEDIA_TYPE", "RELEASETYPE", "RELEASE_TYPE", "MUSICBRAINZ ALBUM TYPE", "MUSICBRAINZ_ALBUMTYPE":
+		if key != "MEDIATYPE" && key != "MEDIA_TYPE" {
+			o.AlbumTypeTags = append(o.AlbumTypeTags, splitAlbumTypeTag(value)...)
+		}
 		if strings.EqualFold(strings.TrimSpace(value), "bootleg") {
 			o.scanInput.bootlegType = true
 		}
@@ -96,6 +99,23 @@ func (o *AudioObservation) collectScanTag(key, value string) {
 		}
 		o.scanInput.values[key] = strings.TrimSpace(value)
 	}
+}
+
+// Mixtape/Street 的斜线属于类型名，同一标签的其他斜线分隔类型。
+func splitAlbumTypeTag(value string) []string {
+	var values []string
+	for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' || r == '\x00' }) {
+		tokens := strings.Split(part, "/")
+		for i := 0; i < len(tokens); i++ {
+			if i+1 < len(tokens) && strings.EqualFold(strings.TrimSpace(tokens[i]), "Mixtape") && strings.EqualFold(strings.TrimSpace(tokens[i+1]), "Street") {
+				values = append(values, "Mixtape/Street")
+				i++
+			} else {
+				values = append(values, tokens[i])
+			}
+		}
+	}
+	return values
 }
 
 func scanInt(raw string) (int, bool) {

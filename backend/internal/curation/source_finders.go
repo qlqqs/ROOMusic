@@ -60,26 +60,26 @@ func (s *Sources) ReleaseGroupDetails(ctx context.Context, sourceID, groupID str
 	return finder.ReleaseGroupDetails(ctx, groupID)
 }
 
-func (s *Sources) GroupFirstReleaseDate(ctx context.Context, sourceID, groupID string) (string, error) {
+func (s *Sources) GroupMetadata(ctx context.Context, sourceID, groupID string) (sources.Group, error) {
 	r, ok := s.lookup(sourceID)
 	if !ok {
-		return "", sources.ErrUnavailable
+		return sources.Group{}, sources.ErrUnavailable
 	}
 	f, ok := r.Releases.(interface {
-		GroupFirstReleaseDate(context.Context, string) (string, error)
+		GroupMetadata(context.Context, string) (sources.Group, error)
 	})
 	if !ok {
-		return "", nil
+		return sources.Group{}, nil
 	}
 	ctx, err := (guardedFinders{registration: r, gate: s}).background(ctx)
 	if err != nil {
-		return "", err
+		return sources.Group{}, err
 	}
-	date, err := f.GroupFirstReleaseDate(ctx, groupID)
+	group, err := f.GroupMetadata(ctx, groupID)
 	if errors.Is(err, sources.ErrNotFound) {
-		return "", nil
+		return sources.Group{}, nil
 	}
-	return date, err
+	return group, err
 }
 
 func (s *Sources) ReleaseGroupEditions(ctx context.Context, sourceID, groupID string) ([]string, bool, error) {

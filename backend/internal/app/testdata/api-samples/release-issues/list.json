@@ -12,6 +12,7 @@
         "release": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_types": [],
           "artist": "Sample Quartet",
           "artist_refs": [],
           "artwork": null,
@@ -41,6 +42,7 @@
         "release": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_types": [],
           "artist": "Sample Quartet",
           "artist_refs": [],
           "artwork": null,

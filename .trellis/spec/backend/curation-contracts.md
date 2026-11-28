@@ -68,7 +68,7 @@
 
 接受软差异需要结构吻合，且专辑名、专辑艺人或过半真实曲名按位置吻合。标题、名字和曲名比对忽略紧邻汉字或假名的空格，保留西文词间空格。主要文字按拉丁、汉字、含假名日文、谚文、西里尔等区分。标题与艺人同时有差异时，`title_artist_mismatch` 要求两个字段各自跨文字或放宽后同名。跨文字且无文字吻合时，须多于四首并有全部时长。少于半数曲目有可比时长时，只能由真实条码或目录号、一致的 ISRC 或声纹、文件里的发行组编号，或八成真实曲名加上本地真实标题或艺人佐证。模型线索和推断文字不能充当独立佐证。四首及以下、外部组主类型 Single 或古典要求全部时长在严格线内；只有标题或艺人其中一项属于放宽后同名或跨文字译名时才接受该项差异。同文字的两个不同标题仍算反证。
 
-名字查询按碟序和曲序比对，模型方法另核对明确的曲目位置。标签发行编号可用明确的碟号和曲号核实子集，按原编号对应到版本。完整的本地单碟对外部多碟时，编号类方法按顺序配对。条码要求曲数及标题、艺人、时长之一，目录号要求曲数及厂牌或时长，碟号要求曲数及标题或艺人，ISRC 和声纹分别要求逐位置核实相应编号。接受条码、目录号或介质差异时只认到组，最多补专辑名、公共艺人署名和首发年份。严格地区版仅条码不同、按位置配对、ISRC 核实且真实曲名全部吻合时可认到版本。多于四首、非古典、非合辑且摘要结构齐全、无反证时，同组多版可直接认组。有曲目编号或摘要差异时进入详情核对，多个候选均通过时，有唯一的本地条码、目录号或版本线索才选版。选版时介质按家族比对。本地数字介质只用于缩小选版范围，有数字版时只在数字版中核对其他版本线索，候选中没有数字版时忽略介质条件。普通同组多版可由最早版本补推断曲名。
+名字查询按碟序和曲序比对，模型方法另核对明确的曲目位置。标签发行编号可用明确的碟号和曲号核实子集，按原编号对应到版本。完整的本地单碟对外部多碟时，编号类方法按顺序配对。条码要求曲数及标题、艺人、时长之一，目录号要求曲数及厂牌或时长，碟号要求曲数及标题或艺人，ISRC 和声纹分别要求逐位置核实相应编号。接受条码、目录号或介质差异时只认到组，最多补专辑名、公共艺人署名、首发年份和发行组类型。严格地区版仅条码不同、按位置配对、ISRC 核实且真实曲名全部吻合时可认到版本。多于四首、非古典、非合辑且摘要结构齐全、无反证时，同组多版可直接认组。有曲目编号或摘要差异时进入详情核对，多个候选均通过时，有唯一的本地条码、目录号或版本线索才选版。选版时介质按家族比对。本地数字介质只用于缩小选版范围，有数字版时只在数字版中核对其他版本线索，候选中没有数字版时忽略介质条件。普通同组多版可由最早版本补推断曲名。
 
 目录号查询结果、`catalog_mismatch`、候选精确命中和换版复核共用目录号比较键。先用 `textnorm.CatalogNumber` 做宽度、大小写、假名、字表及空白和横线规范化，再删除点和斜线。`H-011`、`h 011` 和 `H.0/11` 相同；`ＳＲＣＬ－１１４１３` 等于 `SRCL-11413`，与 `SRCL-11414` 不同。查询仍使用标签中的目录号。
 
@@ -192,7 +192,11 @@
 
 ### 3.1 自动字段层
 
-`release_auto_values` 以 `(release_id, field)` 保存自动值，字段为 `title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition` 和 `barcode`，包含 `mode`、`text_value`、`year_value`、`list_value`、`operation_id`、`writer_level` 和可空 `scan_basis`。`mode` 为 `set` 或 `null`，标题和专辑艺人不能为 `null`，年份范围 1–9999，流派列表 1–20 项，其余文本非空且最多 4096 字节。`release_effective` 按人工修正、自动值、扫描值取第一个存在的值，明确设空不会继续向下取。`releases.auto_revision` 每次自动写入和撤销加一，扫描不写入。自动层和人工修正分别使用自己的操作记录和版本号。
+`release_auto_values` 以 `(release_id, field)` 保存自动值，字段为 `title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition`、`barcode` 和 `album_type`，包含 `mode`、`text_value`、`year_value`、`list_value`、`operation_id`、`writer_level` 和可空 `scan_basis`。`mode` 为 `set` 或 `null`，标题和专辑艺人不能为 `null`，年份范围 1–9999，流派列表 1–20 项，专辑类型列表 1–13 项，其余文本非空且最多 4096 字节。`release_effective` 按人工修正、自动值、扫描值取第一个存在的值，明确设空不会继续向下取。`releases.auto_revision` 每次自动写入和撤销加一，扫描不写入。自动层和人工修正分别使用自己的操作记录和版本号。
+
+发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。`partial_subset`、`partial_superset` 可补组类型和首发年份。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部类型高于扫描标签，人工修正及同值抑制优先。MusicBrainz 类型操作的依据为“MusicBrainz 发行组类型”，类型独立于扫描值，因此该行的 `scan_basis` 为 SQL NULL。
+
+程序整理在既有发行队列中检查 `AlbumTypeRuleVersion`。仍持有 MusicBrainz 发行组关联、没有类型自动值和人工意图、且工作行 `album_type_version` 落后的发行进入补齐。先取本地有效发行响应缓存中的同组类型，再按组编号和版本复用 `curation_album_type_groups` 的结果；缺少结果时由 MusicBrainz 后台队列查询。组结果可为空。补齐完成后记版本，暂时失败沿用来源退避，保留待补状态。在线匹配处理类型后也记版本。补齐复核当前对应和字段占用，保留原匹配结论、代次和复查安排。
 
 匹配成功时，扫描年份缺失或其字段决定为 `low/uncertain_apply`，且没有人工修正、已有自动值或同值抑制时，匹配可将外部年份写入自动层。
 
@@ -434,7 +438,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 | 表 | 字段和约束 |
 | --- | --- |
-| `release_auto_values` | `(release_id,field)` 主键，八个字段的 `mode`、`text_value`、`year_value`、`list_value`、`operation_id`、`writer_level` 和 `scan_basis`。标题和专辑艺人不能设空 |
+| `release_auto_values` | `(release_id,field)` 主键，九个字段的 `mode`、`text_value`、`year_value`、`list_value`、`operation_id`、`writer_level` 和 `scan_basis`。标题和专辑艺人不能设空 |
 | `releases` | `auto_revision BIGINT NOT NULL DEFAULT 1`、`curation_attempted_change_at` |
 | `operations` | `batch_id UUID` 可空，`origin` 含 `provider_kind`、`provider`、`basis`。自动字段类型为 `release_auto_correction` |
 | `curation_batches` | `id`、`tier`（`program` 或 `model`）、`opened_at`、`closed_at`、`actor_id`。详情实时统计 `operations` 和 `reverted` |
@@ -510,7 +514,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 | 断言范围 | 测试锚点 |
 | --- | --- |
-| 八个发行字段三层优先级、自动值和人工值隔离、重扫不改自动层、自动写入并发与撤销顺序 | `TestPostgreSQLCurationFieldPriority`、`TestPostgreSQLCurationRescan`、`TestPostgreSQLCurationIndependentRevisions`、`TestPostgreSQLCurationRevertOrder` |
+| 发行字段三层优先级、自动值和人工值隔离、重扫不改自动层、自动写入并发与撤销顺序 | `TestPostgreSQLCurationFieldPriority`、`TestPostgreSQLCurationRescan`、`TestPostgreSQLCurationIndependentRevisions`、`TestPostgreSQLCurationRevertOrder` |
 | 曲目字段 `OnlyEmpty`、人工优先、自动撤销、按批和按来源撤销、发行与曲目版本独立 | `TestPostgreSQLTrackAutoApply`、`TestPostgreSQLTrackAutoRevert`、`TestPostgreSQLTrackAutoBatchRevert`、`TestPostgreSQLTrackAutoIndependentRevisions` |
 | 外部对应、封面、歌词的读取优先、文件回滚、重扫保持和 `AfterCommit` 清理 | `TestPostgreSQLExternalArtworkPriority`、`TestPostgreSQLExternalArtworkRescan`、`TestPostgreSQLExternalArtworkApply`、`TestPostgreSQLExternalArtworkRevert`、`TestPostgreSQLExternalLyricsPriority`、`TestPostgreSQLExternalConcurrent` |
 | 程序六步查询、单曲查询、相反证据、曲目数和时长边界、命中即停 | `TestAlbumCorroboration`、`TestAlbumMethodRequirements`、`TestSingleRules`、`TestAlbumContraryEvidence`、`TestFirstHitStopsLookup` |

@@ -119,9 +119,9 @@ func subjectSource(subject string) string {
 	}
 }
 
-// 旧的发行对应缺少操作后态。只有已核对为同一外部发行时，封面才可退到匹配结果中的专辑。
+// 旧的发行对应缺少操作后态。只有已核对为同一外部发行时，封面与专辑类型才可使用匹配结果中的组编号。
 func subjectEvidence(subject string, e catalog.CurationEvidence, state curation.WorkState) catalog.CurationEvidence {
-	if subject == "artwork" && e.ExternalGroupID == "" && e.ExternalID != "" && state.Status == "matched" {
+	if (subject == "artwork" || subject == "album_type") && e.ExternalGroupID == "" && e.ExternalID != "" && state.Status == "matched" {
 		var matched struct {
 			ID    string `json:"external_id"`
 			Group string `json:"external_group_id"`
@@ -180,6 +180,9 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	switch subject {
 	case "release":
 		state = states.releases[id]
+		if groupID := albumTypeBackfillGroup(*e, state); groupID != "" && state.ManualRequestedAt == nil {
+			return w.backfillAlbumType(ctx, *e, state, groupID)
+		}
 	case "artwork":
 		state = states.artworks[id]
 	case "lyrics":
@@ -440,6 +443,9 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 		}
 	}
 	if state.Subject == "release" && out.updatesMatchResult() {
+		if out.status == "matched" && !out.match.Offline {
+			state.AlbumTypeVersion = AlbumTypeRuleVersion
+		}
 		checked := out.checkedAt
 		r := curation.ReleaseMatchResult{Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts(), AcceptedDifferences: out.match.AcceptedDifferences, FoundViaHint: out.match.FoundViaHint, MultipleEditions: out.match.MultipleEditions}
 		if out.status == "conflict" {

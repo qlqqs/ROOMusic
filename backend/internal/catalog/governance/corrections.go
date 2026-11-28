@@ -44,18 +44,33 @@ func findCorrectionField(fields []catalog.CorrectableField, name string) (catalo
 }
 
 // RawCorrectionChange 是请求体里对一个字段的修改：Mode 是 set、null 或 clear，Value 只有 set 时有值
-// （年份是整数，流派是文本列表，其余是字符串）。
+// （年份是整数，流派和专辑类型是文本列表，其余是字符串）。
 type RawCorrectionChange struct {
 	Mode  string          `json:"mode"`
 	Value json.RawMessage `json:"value"`
 }
 
-// CorrectionChange 是校验并规范化之后的修改：set 时年份用 Year，流派用 Genres，其余用 Text。
+// CorrectionChange 是校验并规范化之后的修改：set 时年份用 Year，流派用 Genres，专辑类型用 AlbumTypes，文本用 Text。
 type CorrectionChange struct {
-	Mode   string
-	Text   string
-	Year   int
-	Genres []string
+	Mode       string
+	Text       string
+	Year       int
+	Genres     []string
+	AlbumTypes []string
+}
+
+// SetValue 返回已通过字段校验的 set 值。
+func (change CorrectionChange) SetValue(name string) any {
+	switch name {
+	case "year":
+		return change.Year
+	case "genre":
+		return change.Genres
+	case "album_type":
+		return change.AlbumTypes
+	default:
+		return change.Text
+	}
 }
 
 func invalidCorrection(format string, arguments ...any) *operations.Failure {
@@ -97,8 +112,8 @@ func parseCorrectionChanges(raw map[string]RawCorrectionChange, fields []catalog
 			changes[name] = CorrectionChange{Mode: catalog.CorrectionNull}
 		case catalog.CorrectionSet:
 			if !hasValue {
-				if field.Name == "genre" {
-					return nil, invalidCorrection("流派必须是文本列表")
+				if field.IsList {
+					return nil, invalidCorrection("%s必须是文本列表", field.Label)
 				}
 				return nil, invalidCorrection("%s需要一个值；要清空请选择留空", field.Label)
 			}
@@ -122,7 +137,18 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 		}
 		return CorrectionChange{Mode: catalog.CorrectionSet, Year: year}, nil
 	}
-	if field.Name == "genre" {
+	if field.Name == "album_type" {
+		var values []string
+		if err := json.Unmarshal(raw, &values); err != nil {
+			return CorrectionChange{}, invalidCorrection("%s必须是文本列表", field.Label)
+		}
+		types, valid := catalog.NormalizeAlbumTypes(values)
+		if !valid || len(types) == 0 {
+			return CorrectionChange{}, invalidCorrection("专辑类型须从类型表中选择，且最多选择一个主类型")
+		}
+		return CorrectionChange{Mode: catalog.CorrectionSet, AlbumTypes: types}, nil
+	}
+	if field.IsList {
 		return parseGenreCorrection(field, raw)
 	}
 	var text string
@@ -198,13 +224,7 @@ func (request CorrectionRequest) Fingerprint() string {
 	for name, change := range request.Changes {
 		entry := map[string]any{"mode": change.Mode}
 		if change.Mode == catalog.CorrectionSet {
-			if field, _ := correctableFieldNamed(name); field.IsYear {
-				entry["value"] = change.Year
-			} else if name == "genre" {
-				entry["value"] = change.Genres
-			} else {
-				entry["value"] = change.Text
-			}
+			entry["value"] = change.SetValue(name)
 		}
 		changes[name] = entry
 	}
@@ -215,7 +235,7 @@ func (request CorrectionRequest) Fingerprint() string {
 }
 
 // CorrectionField 是编辑发行信息时一个字段的状态：扫描值、当前的修正意图（没有时为 null）、有效值，
-// 以及扫描对这个字段的处理是否不确定。年份的值是整数，流派是文本列表，其余是字符串；没有值时是 null。
+// 以及扫描对这个字段的处理是否不确定。年份的值是整数，流派和专辑类型是文本列表，其余是字符串；没有值时是 null。
 type CorrectionField struct {
 	Field          string                    `json:"field"`
 	ScanValue      any                       `json:"scan_value"`
@@ -233,7 +253,7 @@ func (f CorrectionField) ValueAfterClear() any {
 	return f.ScanValue
 }
 
-// CorrectionState 是一张发行的修正状态：当前人工修改版本号与八个字段（固定顺序）。
+// CorrectionState 是一张发行的修正状态：当前人工修改版本号与可修正字段（固定顺序）。
 type CorrectionState struct {
 	ReleaseID string            `json:"release_id"`
 	Revision  int64             `json:"revision"`
@@ -246,22 +266,22 @@ type CorrectionResult struct {
 	OperationID string `json:"operation_id"`
 }
 
-// correctionValueProjection 读取八个字段的值，列顺序与 catalog.CorrectableFields 一致。专辑艺人与页面显示一致：
+// correctionValueProjection 读取可修正字段的值，列顺序与 catalog.CorrectableFields 一致。专辑艺人与页面显示一致：
 // 没有专辑艺人时是展示艺人。读 releases 得到扫描值，读 release_effective 得到有效值。
 const correctionValueProjection = `releases.title,
 		COALESCE(NULLIF(BTRIM(releases.album_artist), ''), releases.artist),
 		NULLIF(releases.year, 0),
 		to_jsonb(releases.genres)::text, NULLIF(BTRIM(releases.label), ''), NULLIF(BTRIM(releases.catalog_number), ''),
-		NULLIF(BTRIM(releases.edition), ''), NULLIF(BTRIM(releases.barcode), '')`
+		NULLIF(BTRIM(releases.edition), ''), NULLIF(BTRIM(releases.barcode), ''),to_jsonb(releases.album_types)`
 
-// loadFieldValues 读取八个字段的值（字符串、整数、非空流派列表或 nil）；source 是 releases（扫描值）或 releasesql.ReleaseSource（有效值）。
+// loadFieldValues 读取可修正字段的值（字符串、整数、非空文本列表或 nil）；source 是 releases（扫描值）或 releasesql.ReleaseSource（有效值）。
 func loadFieldValues(ctx context.Context, database catalog.Queryer, source, releaseID string) ([]any, error) {
 	var title, albumArtist string
 	var year sql.NullInt64
 	var label, catalogNumber, edition, barcode sql.NullString
-	var genresJSON string
+	var genresJSON, albumTypesJSON string
 	if err := database.QueryRowContext(ctx, "SELECT "+correctionValueProjection+" FROM "+source+" WHERE releases.id=$1::uuid", releaseID).
-		Scan(&title, &albumArtist, &year, &genresJSON, &label, &catalogNumber, &edition, &barcode); err != nil {
+		Scan(&title, &albumArtist, &year, &genresJSON, &label, &catalogNumber, &edition, &barcode, &albumTypesJSON); err != nil {
 		return nil, err
 	}
 	text := func(value sql.NullString) any {
@@ -282,7 +302,15 @@ func loadFieldValues(ctx context.Context, database catalog.Queryer, source, rele
 	if len(genres) > 0 {
 		genreValue = genres
 	}
-	return []any{title, albumArtist, yearValue, genreValue, text(label), text(catalogNumber), text(edition), text(barcode)}, nil
+	var types []string
+	if err := json.Unmarshal([]byte(albumTypesJSON), &types); err != nil {
+		return nil, err
+	}
+	var typeValue any
+	if len(types) > 0 {
+		typeValue = types
+	}
+	return []any{title, albumArtist, yearValue, genreValue, text(label), text(catalogNumber), text(edition), text(barcode), typeValue}, nil
 }
 
 // loadCorrectionState 读取发行的修正状态；发行不存在或没有可见曲目时返回 ErrReleaseNotFound。第一条查询先读版本号：
@@ -475,13 +503,7 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 func nextIntent(field catalog.CorrectableField, change CorrectionChange) *catalog.CorrectionIntent {
 	switch change.Mode {
 	case catalog.CorrectionSet:
-		if field.IsYear {
-			return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: change.Year}
-		}
-		if field.Name == "genre" {
-			return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: change.Genres}
-		}
-		return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: change.Text}
+		return &catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: change.SetValue(field.Name)}
 	case catalog.CorrectionNull:
 		return &catalog.CorrectionIntent{Mode: catalog.CorrectionNull}
 	default:
@@ -496,7 +518,7 @@ func sameIntent(field catalog.CorrectableField, previous catalog.CorrectionInten
 	if previous.Mode != next.Mode {
 		return false
 	}
-	if field.Name == "genre" && next.Mode == catalog.CorrectionSet {
+	if field.IsList && next.Mode == catalog.CorrectionSet {
 		return slices.Equal(previous.Value.([]string), next.Value.([]string))
 	}
 	return previous.Value == next.Value
@@ -521,7 +543,7 @@ func intentColumns(field catalog.CorrectableField, next *catalog.CorrectionInten
 	var year sql.NullInt64
 	var genres []string
 	if next.Mode == catalog.CorrectionSet {
-		if field.Name == "genre" {
+		if field.IsList {
 			genres = next.Value.([]string)
 		} else if value, isYear := next.Value.(int); isYear {
 			year = sql.NullInt64{Int64: int64(value), Valid: true}

@@ -45,13 +45,13 @@ var loadTrackSummariesSQL = `WITH selected_tracks AS MATERIALIZED (
  WHERE t.id = ANY($1::text[]::uuid[])
 ), summary_release_ids AS MATERIALIZED (
  SELECT DISTINCT release_id AS id FROM selected_tracks
-), ` + releasesql.SelectedTrackArtistRefsCTE + `, ` + releasesql.BatchSummaryCountsCTE + `, ` + releasesql.BatchSummaryArtistRefsCTE + `, summaries (id,title,artist,album_artist,year,source_type,media_type,medium_count,track_count,attention_count,artwork_key,artwork_mime,artwork_width,artwork_height,artist_refs,album_artist_refs,group_id) AS MATERIALIZED (
+), ` + releasesql.SelectedTrackArtistRefsCTE + `, ` + releasesql.BatchSummaryCountsCTE + `, ` + releasesql.BatchSummaryArtistRefsCTE + `, summaries (id,title,artist,album_artist,year,source_type,media_type,album_types,medium_count,track_count,attention_count,artwork_key,artwork_mime,artwork_width,artwork_height,artist_refs,album_artist_refs,group_id) AS MATERIALIZED (
  SELECT ` + releasesql.BatchSummaryProjection + `, releases.group_id::text
  FROM ` + releasesql.ReleaseSource + ` JOIN summary_release_ids ON summary_release_ids.id=releases.id` + releasesql.BatchSummaryJoins + `
 )
 SELECT t.id::text,t.title,t.artist,t.source_status='present',t.duration_seconds,
  t.source_kind,t.codec,t.bit_depth,t.sample_rate,t.channels,t.bitrate,
- s.id,s.title,s.artist,s.album_artist,s.year,s.source_type,s.media_type,s.medium_count,s.track_count,s.attention_count,
+ s.id,s.title,s.artist,s.album_artist,s.year,s.source_type,s.media_type,s.album_types,s.medium_count,s.track_count,s.attention_count,
  s.artwork_key,s.artwork_mime,s.artwork_width,s.artwork_height,s.artist_refs,s.album_artist_refs,s.group_id,COALESCE(track_artist_refs.artist_refs,'[]'::jsonb)
 FROM selected_tracks t JOIN summaries s ON s.id=t.release_id::text
  LEFT JOIN track_artist_refs ON track_artist_refs.track_id=t.id`

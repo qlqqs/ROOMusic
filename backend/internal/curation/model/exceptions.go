@@ -185,14 +185,7 @@ func compareChanges(e curation.ModelException, changes []program.MatchChange) er
 func correctionIntent(name string, c governance.CorrectionChange) catalog.CorrectionIntent {
 	value := catalog.CorrectionIntent{Mode: c.Mode}
 	if c.Mode == catalog.CorrectionSet {
-		switch name {
-		case "year":
-			value.Value = c.Year
-		case "genre":
-			value.Value = c.Genres
-		default:
-			value.Value = c.Text
-		}
+		value.Value = c.SetValue(name)
 	}
 	return value
 }
