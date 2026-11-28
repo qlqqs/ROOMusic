@@ -170,7 +170,7 @@ func TestPostgreSQL整理无佐证主张先联网再留建议(t *testing.T) {
 	f.enable(t)
 	q := f.next(t, false)
 	q.keepName(t, item.ID, "本地和候选资料均无佐证")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_tool_calls WHERE tool_name IN ('web_search','fetch_page')`)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, item.ID)
 	requireCurationRuleRequestCount(t, f, 1)
@@ -276,7 +276,7 @@ func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 					op := programString(t, f.application, `SELECT operation_id FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title' AND writer_level=3`, target)
 					f.undo(t, op)
 				} else {
-					modelWaitResolution(t, f, verify, "undetermined")
+					modelWaitResolution(t, f, verify, "kept")
 					b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, verify)
 				}
 			} else {

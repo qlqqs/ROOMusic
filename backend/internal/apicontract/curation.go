@@ -18,6 +18,14 @@ const (
 	RequeryUnsettled = "unsettled"
 )
 
+const JudgementUnsettled = "unsettled"
+
+type JudgementRedoResult struct {
+	Count    int `json:"count"`
+	Reopened int `json:"reopened"`
+	Rejudged int `json:"rejudged"`
+}
+
 // RequeryCounts 中 All 和 Excluded 合计为所有可见且可整理的发行数。
 type RequeryCounts struct {
 	Unsettled int `json:"unsettled"`

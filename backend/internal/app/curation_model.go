@@ -285,7 +285,6 @@ func selectionActions(reply string, items []curation.PendingItem) ([]provider.To
 					action.Arguments, _ = json.Marshal(map[string]any{"item_id": item.ID, "basis": map[string]string{"note": v.Reason}})
 				} else if v.Verdict == "keep" || v.Verdict == "undetermined" {
 					action.Name = "shelve_pending_item"
-					action.Arguments, _ = json.Marshal(map[string]string{"item_id": item.ID, "reason": v.Reason})
 				} else {
 					continue
 				}

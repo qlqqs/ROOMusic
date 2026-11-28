@@ -38,7 +38,7 @@ func StewardTools(w *curation.Writer, m *program.ModelMatcher, mockHost ...sourc
 		a.backgroundMergeReleases(),
 		a.verificationTool(available), a.identityTool(available),
 		{Name: "shelve_pending_item", Description: "结束当前项并保存判断理由", Scope: tool.ScopePersonal, MinRole: tool.RoleAdmin, Available: available,
-			Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"item_id":` + idSchema + `,"reason":` + noteSchema + `},"required":["item_id","reason"]}`), Output: json.RawMessage(`{"type":"object"}`), Handler: a.shelve},
+			Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"item_id":` + idSchema + `,"reason":` + noteSchema + `,"verdict":{"type":"string","enum":["keep","undetermined"]}},"required":["item_id","reason"]}`), Output: json.RawMessage(`{"type":"object"}`), Handler: a.shelve},
 	}
 }
 
@@ -224,8 +224,9 @@ func (a adapter) resolve(ctx context.Context, c tool.Caller, raw json.RawMessage
 }
 func (a adapter) shelve(ctx context.Context, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 	var in struct {
-		ID     string `json:"item_id"`
-		Reason string `json:"reason"`
+		ID      string `json:"item_id"`
+		Reason  string `json:"reason"`
+		Verdict string `json:"verdict"`
 	}
 	if json.Unmarshal(raw, &in) != nil {
 		return nil, invalid()
@@ -239,7 +240,14 @@ func (a adapter) shelve(ctx context.Context, c tool.Caller, raw json.RawMessage)
 		return nil, err
 	}
 	ctx = bindItem(ctx, run, c, item)
-	if item.ArtistWebGeneration != nil && run.Abandon != nil {
+	status := "undetermined"
+	if in.Verdict != "" && (item.Kind != "release_merge" || (in.Verdict != "keep" && in.Verdict != "undetermined")) {
+		return nil, invalid()
+	}
+	if in.Verdict == "keep" {
+		status = "kept"
+		err = a.writer.FinishKept(ctx, item, run.ConversationID, in.Reason)
+	} else if item.ArtistWebGeneration != nil && run.Abandon != nil {
 		err = run.Abandon(ctx, item.ID, in.Reason)
 	} else {
 		err = a.writer.FinishUndetermined(ctx, item, run.ConversationID, in.Reason)
@@ -247,7 +255,7 @@ func (a adapter) shelve(ctx context.Context, c tool.Caller, raw json.RawMessage)
 	if err != nil {
 		return nil, toolError(err)
 	}
-	return json.Marshal(map[string]string{"item_id": item.ID, "status": "undetermined"})
+	return json.Marshal(map[string]string{"item_id": item.ID, "status": status})
 }
 
 func (a adapter) submitJudge(ctx context.Context, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
