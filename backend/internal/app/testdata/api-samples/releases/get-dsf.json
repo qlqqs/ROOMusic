@@ -16,7 +16,7 @@
     "edition": null,
     "field_layers": {
       "album_title": {
-        "layer": "program"
+        "layer": "scan"
       },
       "title": {
         "layer": "scan"
@@ -79,7 +79,7 @@
     "provenance": [
       {
         "field": "album_title",
-        "layer": "program",
+        "layer": "scan",
         "overridden": [],
         "value": "dsf"
       },

@@ -26,7 +26,7 @@
         "layer": "scan"
       },
       "album_title": {
-        "layer": "program"
+        "layer": "scan"
       },
       "barcode": {
         "layer": "scan"
@@ -303,7 +303,7 @@
       },
       {
         "field": "album_title",
-        "layer": "program",
+        "layer": "scan",
         "overridden": [],
         "value": "Sample Symphonies"
       },

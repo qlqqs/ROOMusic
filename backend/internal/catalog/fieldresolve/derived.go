@@ -115,8 +115,11 @@ func deriveAlbumTitle(_ Object, rows Rows) *Candidate {
 	}
 	typeRow, types := displayValue[[]string](rows, "album_types")
 	editionRow, edition := displayValue[*string](rows, "edition")
-	name, _, _ = metadata.AlbumDisplay(name, edition, types, false)
-	return programValue("album_title", "album_display", name, title, editionRow, typeRow)
+	display, _, _ := metadata.AlbumDisplay(name, edition, types, false)
+	if display == name {
+		return nil
+	}
+	return programValue("album_title", "album_display", display, title, editionRow, typeRow)
 }
 
 func deriveRoleParts(obj Object, rows Rows) *Candidate {

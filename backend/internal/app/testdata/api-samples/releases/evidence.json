@@ -8,7 +8,6 @@
           ],
           "confidence": "high",
           "field_key": "album_artist",
-          "reason": "",
           "rule_id": "majority_v1",
           "source_kind": "tag",
           "tags": [
@@ -37,23 +36,17 @@
       },
       {
         "evidence": {
-          "description": "按显示的版本说明和专辑类型去掉标题末尾括注",
-          "inputs": [
-            {
-              "field": "title",
-              "layer": "scan",
-              "value": "Sample Symphonies"
-            },
-            {
-              "field": "edition",
-              "layer": "scan",
-              "value": "Remastered"
-            }
+          "candidates": [
+            "Sample Symphonies"
           ],
-          "rule_id": "album_display"
+          "confidence": "high",
+          "description": "与完整原名相同",
+          "field_key": "title",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
         },
         "field": "album_title",
-        "layer": "program",
+        "layer": "scan",
         "shown": true,
         "valid": true,
         "value": "Sample Symphonies"
@@ -78,7 +71,6 @@
           ],
           "confidence": "high",
           "field_key": "barcode",
-          "reason": "",
           "rule_id": "majority_v1",
           "source_kind": "tag"
         },
@@ -95,7 +87,6 @@
           ],
           "confidence": "high",
           "field_key": "catalog_number",
-          "reason": "",
           "rule_id": "majority_v1",
           "source_kind": "tag"
         },
@@ -112,7 +103,6 @@
           ],
           "confidence": "high",
           "field_key": "edition",
-          "reason": "",
           "rule_id": "majority_v1",
           "source_kind": "tag"
         },
@@ -130,7 +120,6 @@
           ],
           "confidence": "high",
           "field_key": "genre",
-          "reason": "",
           "rule_id": "genre_union_v1",
           "source_kind": "tag"
         },
@@ -150,7 +139,6 @@
           ],
           "confidence": "high",
           "field_key": "label",
-          "reason": "",
           "rule_id": "majority_v1",
           "source_kind": "tag"
         },
@@ -167,7 +155,6 @@
           ],
           "confidence": "high",
           "field_key": "title",
-          "reason": "",
           "rule_id": "majority_v1",
           "source_kind": "tag"
         },
@@ -184,7 +171,6 @@
           ],
           "confidence": "high",
           "field_key": "year",
-          "reason": "",
           "rule_id": "majority_v1",
           "source_kind": "tag"
         },

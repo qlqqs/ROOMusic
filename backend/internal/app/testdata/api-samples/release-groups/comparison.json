@@ -78,7 +78,7 @@
             "layer": "scan"
           },
           "album_title": {
-            "layer": "program"
+            "layer": "scan"
           },
           "artwork": {
             "layer": "scan"
@@ -121,7 +121,7 @@
             "layer": "scan"
           },
           "album_title": {
-            "layer": "program"
+            "layer": "scan"
           },
           "title": {
             "layer": "scan"

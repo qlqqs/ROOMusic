@@ -1,6 +1,7 @@
 package fieldresolve_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	fr "github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
@@ -33,6 +34,17 @@ func TestResolveAlbumTitlePrecedence(t *testing.T) {
 }
 
 func TestResolveAlbumTitleFallback(t *testing.T) {
+	for _, layer := range []string{fr.Scan, fr.External, fr.Model, fr.Manual} {
+		original := candidate("title", layer, `"夜曲"`)
+		original.Source = "合成来源"
+		rows := fr.Resolve(observedObject(fr.Release, "title"), []fr.Candidate{original})
+		shown := requireDisplay(t, rows, "album_title", layer, string(original.Value))
+		var evidence struct{ Description string }
+		if len(rowsFor(rows, "album_title")) != 1 || shown.Source != original.Source ||
+			json.Unmarshal(shown.Evidence, &evidence) != nil || evidence.Description != "与完整原名相同" {
+			t.Errorf("%s 原名的来源或依据不符：%+v", layer, shown)
+		}
+	}
 	for _, tc := range []struct {
 		name, title, display, albumTypes, edition string
 	}{
@@ -48,14 +60,18 @@ func TestResolveAlbumTitleFallback(t *testing.T) {
 			inputs := []fr.Candidate{candidate("title", fr.Scan, tc.title)}
 			rows := fr.Resolve(obj, inputs)
 			requireDisplay(t, rows, "title", fr.Scan, tc.title)
-			requireDisplay(t, rows, "album_title", fr.Program, tc.display)
+			layer := fr.Program
+			if tc.display == tc.title {
+				layer = fr.Scan
+			}
+			requireDisplay(t, rows, "album_title", layer, tc.display)
 			requireDisplay(t, rows, "album_types", fr.Program, tc.albumTypes)
 			requireDisplay(t, rows, "edition", fr.Program, tc.edition)
 
 			obj.CompletedScope = true
 			rows = fr.Resolve(obj, inputs)
 			requireDisplay(t, rows, "title", fr.Scan, tc.title)
-			requireDisplay(t, rows, "album_title", fr.Program, tc.title)
+			requireDisplay(t, rows, "album_title", fr.Scan, tc.title)
 			requireDisplay(t, rows, "album_types", "", "")
 			requireDisplay(t, rows, "edition", "", "")
 		})
@@ -80,7 +96,11 @@ func TestResolveAlbumTitleUsesDisplayedTypeAndEdition(t *testing.T) {
 				candidate("album_types", fr.Manual, tc.albumTypes),
 				candidate("edition", fr.Manual, tc.edition),
 			})
-			requireDisplay(t, rows, "album_title", fr.Program, tc.display)
+			layer := fr.Program
+			if tc.display == title {
+				layer = fr.Scan
+			}
+			requireDisplay(t, rows, "album_title", layer, tc.display)
 			requireDisplay(t, rows, "album_types", fr.Manual, tc.albumTypes)
 			requireDisplay(t, rows, "edition", fr.Manual, tc.edition)
 		})

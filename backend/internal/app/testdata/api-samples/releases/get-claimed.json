@@ -116,13 +116,7 @@
       {
         "field": "album_title",
         "layer": "manual",
-        "overridden": [
-          {
-            "layer": "program",
-            "valid": true,
-            "value": "Sample Replaced Album (corrected)"
-          }
-        ],
+        "overridden": [],
         "value": "Sample Replaced Album (corrected)"
       },
       {
