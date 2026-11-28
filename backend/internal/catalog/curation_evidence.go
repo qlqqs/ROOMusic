@@ -658,12 +658,13 @@ func loadMatchArtistIDs(ctx context.Context, q Queryer, ids []string, result map
 func loadStaleFields(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence) error {
 	rows, err := q.QueryContext(ctx, `SELECT f.release_id,coalesce(f.track_id::text,''),
  jsonb_object_agg(CASE f.field WHEN 'album_types' THEN 'album_type' ELSE f.field END,f.operation_id)
- FROM catalog_field_layers f JOIN catalog_owned_field_values owned ON owned.release_id=f.release_id
+ FROM catalog_field_layers f JOIN catalog_layer_values owned ON owned.release_id=f.release_id
  AND owned.track_id IS NOT DISTINCT FROM f.track_id AND owned.field=f.field AND owned.source=f.source
- AND owned.operation_id=f.operation_id AND owned.model=(f.layer='model')
+ AND owned.operation_id=f.operation_id AND owned.layer=f.layer AND owned.valid_context @> '{"stored":true}'
  LEFT JOIN catalog_layer_values scan ON scan.release_id=f.release_id AND scan.track_id IS NOT DISTINCT FROM f.track_id
  AND scan.field=f.field AND scan.layer='scan'
  WHERE f.release_id=ANY($1::uuid[]) AND NOT f.valid AND f.layer IN ('model','external')
+ AND NOT (owned.layer='external' AND coalesce(owned.evidence ? 'snapshot_id',false))
  AND owned.scan_basis<>coalesce(scan.scan_basis,'null'::jsonb) AND (f.track_id IS NULL OR EXISTS
  (SELECT FROM tracks t WHERE t.id=f.track_id AND t.source_status='present'))
  GROUP BY f.release_id,f.track_id,f.operation_id ORDER BY f.release_id,f.track_id,f.operation_id`, ids)

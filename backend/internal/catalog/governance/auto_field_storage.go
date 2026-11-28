@@ -123,12 +123,13 @@ func previewAutoField(ctx context.Context, q operations.Queryer, target, id, fie
  SELECT $3::jsonb AS entry,original.after_state->'fields'->$2::text->'auto' AS written,original.origin
  FROM operations original WHERE original.id=$1)
  SELECT CASE WHEN k.model THEN 'model' ELSE 'external' END,coalesce(owner.origin->>'provider',''),
- coalesce(entry->'value','null'),entry->'scan_basis',(catalog_unscoped_context(owner.id, original_target.release_id, original_target.track_id,$4,(entry->>'writer_level')::smallint)->>'sequence')::bigint
+ coalesce(entry->'value','null'),entry->'scan_basis',jsonb_strip_nulls(jsonb_build_object('snapshot_id',entry->>'snapshot_id')),
+ (catalog_unscoped_context(owner.id, original_target.release_id, original_target.track_id,$4,(entry->>'writer_level')::smallint)->>'sequence')::bigint
  FROM previous JOIN operations owner ON owner.id=(entry->>'operation_id')::uuid
  CROSS JOIN LATERAL (SELECT owner.target_id AS release_id, nullif(owner.after_state->>'track_id','')::uuid AS track_id) original_target
  CROSS JOIN LATERAL (SELECT catalog_model_writer((entry->>'writer_level')::int,owner.origin) AS model) k
  WHERE written='null'::jsonb OR (owner.origin->>'provider' IS NOT DISTINCT FROM previous.origin->>'provider'
- AND k.model=catalog_model_writer((written->>'writer_level')::int,previous.origin))`, record.ID, field, previous, fieldName(field)).Scan(&candidate.Layer, &candidate.Source, &raw, &candidate.ScanBasis, &candidate.ValidContext.Sequence)
+ AND k.model=catalog_model_writer((written->>'writer_level')::int,previous.origin))`, record.ID, field, previous, fieldName(field)).Scan(&candidate.Layer, &candidate.Source, &raw, &candidate.ScanBasis, &candidate.Evidence, &candidate.ValidContext.Sequence)
 	var replacement *fieldresolve.Candidate
 	if err == nil {
 		candidate.Field = fieldName(field)

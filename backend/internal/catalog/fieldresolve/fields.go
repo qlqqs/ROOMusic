@@ -69,7 +69,7 @@ func NewRegistry() *Registry {
 			}
 			return basisReason(o, c)
 		}, Prefer: preferModel},
-		External: {InvalidReason: basisReason, BySource: true},
+		External: {InvalidReason: externalBasisReason, BySource: true},
 	}}
 
 	// 字段依赖次序为完整名、类型、版本说明、显示名。

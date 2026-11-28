@@ -39,7 +39,9 @@ func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (i
  WHERE l.source='musicbrainz' AND l.object_type='release'
  ON CONFLICT(subject,target_id) DO UPDATE SET result=s.result||excluded.result,needs_work=true,updated_at=now(),
  patrol_revision=s.patrol_revision+1
- WHERE NOT s.result ? 'snapshot_fields_request' AND s.result->>'snapshot_fields' IS DISTINCT FROM excluded.result->'snapshot_fields_request'->>'edition'`, key)
+ WHERE NOT s.result ? 'snapshot_fields_request'
+ AND (s.result->>'snapshot_fields' IS DISTINCT FROM excluded.result->'snapshot_fields_request'->>'edition'
+ OR s.result->'snapshot_fields_version' IS DISTINCT FROM to_jsonb($2::integer))`, key, SnapshotFieldsVersion)
 		}
 		if scope == "releases" {
 			return tx.ExecContext(ctx, visibleReleasesCTE+" "+queueRecheckSQL)
