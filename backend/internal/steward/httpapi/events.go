@@ -141,7 +141,7 @@ func (h *Handlers) startRun(w http.ResponseWriter, r *http.Request, user identit
 	}
 	run, err := h.supervisor.Start(r.Context(), runtime.RunParams{
 		Finished: closeClient,
-		Check:    h.runCredentialCheck(r, user, settings), Caller: tool.Caller{User: user, Source: "chat", RequestID: r.Header.Get("X-Request-ID")},
+		Check:    h.runCredentialCheck(r, user, settings), Caller: tool.Caller{User: user, Source: tool.SourceChat, CanViewImages: canViewImages(settings, modelName), RequestID: r.Header.Get("X-Request-ID")},
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		ReviewPlanID: reviewPlanID, ReviewModel: settings.ReviewModel, Decision: decision, ConversationID: id, Text: text, Context: messageContext, Continue: continuation, DisplayName: settings.DisplayName,
 		Provider: model, Model: modelName, Protocol: provider.Protocol(settings.Protocol), Endpoint: settings.Endpoint,
@@ -338,4 +338,12 @@ func writeEvent(w http.ResponseWriter, event any) error {
 	payload = append(payload, raw...)
 	payload = append(payload, '\n', '\n')
 	return writeAndFlush(w, payload)
+}
+
+func canViewImages(settings runtime.UserSettings, model string) bool {
+	if settings.Probe == nil || model != settings.Model {
+		return false
+	}
+	var result provider.ProbeResult
+	return json.Unmarshal(settings.Probe.Result, &result) == nil && result.Protocol == provider.Protocol(settings.Protocol) && result.Vision == provider.VisionYes
 }

@@ -163,6 +163,8 @@ func RequestTokens(protocol Protocol, endpoint string, request Request) (int64, 
 	a := adapter{protocol: protocol, endpoint: endpoint}
 	request.MaxOutputTokens = 0
 	request = a.cachedRequest(request)
+	messages, count := withoutImages(request.Messages)
+	request.Messages = messages
 	raw, err := a.encodeRequest(request)
 	if err != nil {
 		return 0, err
@@ -177,7 +179,7 @@ func RequestTokens(protocol Protocol, endpoint string, request Request) (int64, 
 		letters = 0
 		estimate += int64((utf8.RuneLen(r) + 1) / 2)
 	}
-	return estimate + (letters+3)/4, nil
+	return estimate + (letters+3)/4 + count*1600, nil
 }
 
 type singleAttemptKey struct{}

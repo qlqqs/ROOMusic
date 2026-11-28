@@ -35,7 +35,8 @@ type BlockType string
 
 const (
 	// BlockText 表示文本。
-	BlockText BlockType = "text"
+	BlockText  BlockType = "text"
+	BlockImage BlockType = "image"
 	// BlockToolCall 表示完整工具调用。
 	BlockToolCall BlockType = "tool_call"
 	// BlockToolResult 表示工具结果。
@@ -56,6 +57,7 @@ type Message struct {
 
 // ContentBlock 由 Type 选择载荷；除 Text 外的载荷使用指针区分缺失。
 type ContentBlock struct {
+	Image *Image `json:"-"`
 	// Type 是内容类型。
 	Type BlockType `json:"type"`
 	// Text 是文本内容。
@@ -80,6 +82,7 @@ type ToolCall struct {
 
 // ToolResult 是提供给模型的工具结果；JSON 输出由调用方编码为 Content 文本。
 type ToolResult struct {
+	Images []Image `json:"-"`
 	// CallID 对应 ToolCall.ID。
 	CallID string `json:"call_id"`
 	// Content 是结果或错误的文本。

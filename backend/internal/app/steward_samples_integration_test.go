@@ -71,13 +71,30 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":[{"id":"synthetic-model"}]}`)
 			return
 		}
-		var request map[string]any
+		var request struct {
+			ReasoningEffort string `json:"reasoning_effort"`
+			MaxTokens       int    `json:"max_tokens"`
+			Messages        []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
 			http.Error(w, "invalid synthetic request", http.StatusBadRequest)
 			return
 		}
-		if request["reasoning_effort"] != nil && request["max_tokens"] == float64(16) {
+		if len(request.Messages) == 1 && bytes.Contains(request.Messages[0].Content, []byte(`"image_url":`)) {
+			switch mode.Load() {
+			case 0, 7:
+				io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"红\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+				return
+			case 1:
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":{"message":"model does not support image inputs"}}`)
+				return
+			}
+		}
+		if request.ReasoningEffort != "" && request.MaxTokens == 16 {
 			switch mode.Load() {
 			case 7:
 				w.WriteHeader(http.StatusBadRequest)

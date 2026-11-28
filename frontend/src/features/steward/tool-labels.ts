@@ -395,6 +395,17 @@ export function toolResultOf(name: string, input: unknown, output: unknown): str
   return toolLabels[name]?.result?.(input, output) ?? toolCountOf(name, input, output);
 }
 
+/** 读文件读到的图片（文件夹图片或音频内嵌封面）：缩略图接口所需的根与根内路径；没有图片时是 null。 */
+export function toolImageOf(name: string, output: unknown): { rootId: string; path: string; embedded: boolean } | null {
+  if (name !== "read_library_file" || !isRecord(output)) return null;
+  const image = output["image"];
+  if (!isRecord(image)) return null;
+  const rootId = image["root_id"];
+  const path = image["path"];
+  if (typeof rootId !== "string" || rootId === "" || typeof path !== "string" || path === "") return null;
+  return { rootId, path, embedded: image["source"] === "embedded" };
+}
+
 /** 改动类工具（播放控制、收藏、歌单与历史的写入、曲库与艺人的治理）；只读工具与未登记的工具不算。 */
 export function toolWritesOf(name: string): boolean {
   const known = toolLabels[name];

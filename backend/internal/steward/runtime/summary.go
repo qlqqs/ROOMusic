@@ -49,7 +49,7 @@ func (s *runState) compactEarlierTurns(ctx context.Context, history []Message) {
 
 // 每一步连同工具声明和页面上下文估算；压缩后用实际回放内容再次检查。
 func (s *runState) fitConversation(ctx context.Context, request provider.Request) (provider.Request, RunEnd, error) {
-	size, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
+	size, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, s.withPendingImages(request))
 	if err != nil || size <= contextInputLimit {
 		return request, RunEnd{}, err
 	}
@@ -65,7 +65,7 @@ func (s *runState) fitConversation(ctx context.Context, request provider.Request
 	if err != nil {
 		return request, RunEnd{}, err
 	}
-	size, err = provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
+	size, err = provider.RequestTokens(s.params.Protocol, s.params.Endpoint, s.withPendingImages(request))
 	if err == nil && size > contextInputLimit {
 		return request, RunEnd{Reason: EndContextLimit, Message: "对话太长，请新开一个对话。"}, nil
 	}

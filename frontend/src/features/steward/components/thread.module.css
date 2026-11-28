@@ -375,6 +375,17 @@
 }
 
 /* 联网搜索的结果（C8）：过程条目下面一列标题与域名，缩进到名称那一列。 */
+.stepThumb {
+  grid-column: 2 / -1;
+  display: block;
+  width: 48px;
+  height: 48px;
+  margin: 2px 0;
+  object-fit: cover;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+}
+
 .stepSources {
   grid-column: 2 / -1;
   display: grid;

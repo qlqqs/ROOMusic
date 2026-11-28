@@ -495,7 +495,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | 工具 | 参数（* 必填） | 输出 |
 | --- | --- | --- |
 | `list_library_directory` | `root_id`*、`path`（空或省略表示根）、分页 | `{path, items, pagination}`，按名称排序。各项含 `name,type,size_bytes`，链接只含 `name,type`。扫描归属在可选的 `owners` 中，每项含 `release_id,release_title`，曲目另含 `disc_number,track_number` |
-| `read_library_file` | `root_id`*、`path`* | `{path,type,size_bytes}`，文本另有 `text,encoding`，音频另有 `format,audio,tags`，图片另有 `format,width,height` |
+| `read_library_file` | `root_id`*、`path`* | `{path,type,size_bytes}`，文本另有 `text,encoding`，音频另有 `format,audio,tags`，图片另有 `format,width,height`，文件夹图片和内嵌封面均带 `image` |
 | `load_skill` | `name`* | `{name,text}`，`text` 为包含头部的 Markdown 全文 |
 
 - `root_id` 取自 `list_library_roots`。路径以 `/` 分段，最多 4 KiB。绝对路径与含 `..` 的路径返回 `validation_failed`。
@@ -505,7 +505,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
   曲目按根 ID 和物理路径、CUE sheet、CUE 父音频反查，只取 `source_status='present'`。附件按发行来源根和附件相对路径反查。
   工具生成的路径字段只返回根内相对路径。
 - `.cue .log .nfo .txt .m3u .m3u8` 上限 64 KiB 原始字节，超出返回 `too_large`。音频解析使用已打开的句柄，仅投影已解析的标签、
-  编号、注释与容器参数。图片只读头部尺寸。解码失败返回 `invalid_file`。普通文件的封面字节、歌词、原始标签字节均不投影。
+  编号、注释与容器参数。图片解码失败返回 `invalid_file`。封面按[看图合同](./steward-image-contracts.md)随本轮请求附带。工具 JSON 省略封面字节、歌词与原始标签字节。
 
 ### 内置技能
 

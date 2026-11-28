@@ -17,6 +17,10 @@ func responsesRequest(request Request) (map[string]any, error) {
 			}
 			continue
 		}
+		if wire, ok := userImageMessage(ProtocolResponses, message); ok {
+			input = append(input, wire)
+			continue
+		}
 		for _, block := range message.Content {
 			switch block.Type {
 			case BlockText:
@@ -30,6 +34,9 @@ func responsesRequest(request Request) (map[string]any, error) {
 				input = append(input, map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Name, "arguments": string(arguments)})
 			case BlockToolResult:
 				input = append(input, map[string]any{"type": "function_call_output", "call_id": block.ToolResult.CallID, "output": block.ToolResult.Content})
+				if len(block.ToolResult.Images) > 0 {
+					input = append(input, toolImageMessage(ProtocolResponses, block.ToolResult.Images))
+				}
 			case BlockOpaque:
 				if block.Opaque.Protocol == ProtocolResponses {
 					input = append(input, block.Opaque.Data)

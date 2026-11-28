@@ -54,6 +54,9 @@ const SourceMCP = "mcp"
 // Caller 携带入口提供的当前已认证用户与调用来源。
 // 入口负责取得当前用户，工具处理器仍须按 User 限定具体资源的可见范围。
 type Caller struct {
+	CanViewImages bool `json:"-"`
+	attachments   *[]Attachment
+
 	ReviewID       string
 	ReviewDecision string
 	// 以下字段只由已认证的后端入口与运行时设置，不从工具参数读取。
@@ -146,6 +149,7 @@ func (d Definition) RoleDeniedError() *Error {
 
 // Result 是一次成功调用的有界结果。
 type Result struct {
+	Attachments []Attachment `json:"-"`
 	// Output 是完整 JSON；截断时改为承载原始 JSON 文本前缀的 JSON 字符串。
 	// 截断结果不再符合工具声明的输出 schema，读取方必须同时检查 Truncated。
 	Output json.RawMessage `json:"output"`

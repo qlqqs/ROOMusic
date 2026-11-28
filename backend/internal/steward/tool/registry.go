@@ -122,6 +122,10 @@ func (registry *Registry) Invoke(ctx context.Context, caller Caller, name string
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+	var attachments []Attachment
+	if caller.Source == SourceChat && caller.CanViewImages {
+		caller.attachments = &attachments
+	}
 	output, err := definition.Handler(ctx, caller, input)
 	if err != nil {
 		return Result{}, fmt.Errorf("invoke tool %q: %w", name, err)
@@ -134,7 +138,7 @@ func (registry *Registry) Invoke(ctx context.Context, caller Caller, name string
 		limit = maxOutputBytes
 	}
 	bounded, truncated := boundOutput(output, limit)
-	return Result{Output: bounded, Truncated: truncated, Untrusted: definition.Untrusted}, nil
+	return Result{Output: bounded, Truncated: truncated, Untrusted: definition.Untrusted, Attachments: attachments}, nil
 }
 
 // BoundResult 为执行结果与已提交操作的对账结果应用同一输出上限。
