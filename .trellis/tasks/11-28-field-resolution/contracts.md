@@ -113,8 +113,8 @@ A0 分三条并行工作流，在集成分支 `task/field-provenance` 上合并�
 
 ## 5. `fieldresolve` 接口（S2 定义，S1 与 S3 不依赖）
 
-- 输入为同一发行或曲目的各层候选，每条包含 `{ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext}`。值、出处和扫描依据使用 `json.RawMessage`。当前扫描依据按第 1 节统一字段名提供。明确观察到该字段为空时，依据为 JSON `null`；缺少依据的模型或外部候选无效。
-- 模型的 `valid_context` 包含 `scope_valid`（当前修正范围有效）、`withdrawn`（已撤回）和 `sequence`（修正记录的递增编号）。模型和外部都须匹配当前扫描依据，模型还要求 `scope_valid=true` 且 `withdrawn=false`。
+- 输入为同一发行或曲目的各层候选，每条包含 `{ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext}`。值、出处和扫描依据使用 `json.RawMessage`。当前扫描依据按第 1 节统一字段名提供。模型或外部候选的已存依据为 SQL NULL 或缺失时，按升级前的旧值跳过过期判断。已记录的依据须与当前扫描依据相符，其中 JSON `null` 表示明确观察到字段为空。
+- 模型的 `valid_context` 包含 `scope_valid`（当前修正范围有效）、`withdrawn`（已撤回）和 `sequence`（修正记录的递增编号）。模型要求 `scope_valid=true` 且 `withdrawn=false`。范围修正按目录键、文件摘要和发行在 `release_ids` 中判定范围归属。同范围重跑沿用的值保留原写入操作编号。
 - 模型的 `evidence` 使用原修正记录的 `sources` 数组。同一字段有多个有效模型候选时，优先取数组中含非空 `tag` 的引文，同级取 `sequence` 最大者。
 - 输出行包含 `{Field, Layer, Source, Rank, Value, Valid, Shown, Evidence, OperationID}`。物化行按「对象、字段、层、来源」唯一，同一字段的每个外部来源各保留一行。显示取到外部层时，按来源名字典序升序选第一个有效来源。无候选的层省略。
 - 层名固定为 `manual`、`model`、`scan`、`external`、`program`。
@@ -168,7 +168,7 @@ A1 分三条并行工作流：
 
 ### 取值表重算入口（签名由主代理定，A1a 实现，A1b、A1c 调用）
 
-- 沿用 `searchindex.RefreshRelease(ctx, tx, id)` 的做法，在写入事务内同步重算。新包 `backend/internal/catalog/internal/fieldlayers` 提供以下函数：
+- 沿用 `searchindex.RefreshRelease(ctx, tx, id)` 的做法，在写入事务内同步重算。取得目录写锁后，按发行编号升序锁住本批发行行，再读取候选并替换取值。新包 `backend/internal/catalog/internal/fieldlayers` 提供以下函数：
   - `RefreshRelease(ctx context.Context, tx *sql.Tx, releaseID string) error`：重算该发行与它所有曲目的全部字段。
   - `RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error`
   - `RefreshTracks(ctx context.Context, tx *sql.Tx, trackIDs []string) error`：按曲目找到所属发行后重算。

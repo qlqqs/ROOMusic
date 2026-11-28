@@ -1,5 +1,5 @@
 // Package fieldresolve 按发行或曲目的字段声明推导各层取值。默认层序为人工、模型、
-// 扫描、外部、程序。人工显式清空仍有效；模型和外部须匹配当前扫描依据，模型还须
+// 扫描、外部、程序。人工显式清空仍有效；模型和外部有已存扫描依据时须与当前值匹配，模型还须
 // 属于当前有效范围且未撤回。有效模型引文中标签优先，其次取最新记录。
 // NewRegistry 返回独立声明表；注册字段或层、调整字段的 Layers 后重新 Resolve
 // 即可使用新规则。依赖其他显示字段的推导声明排在依赖项之后。
@@ -341,7 +341,10 @@ func basisReason(obj Object, c Candidate) string {
 
 func sameBasis(obj Object, c Candidate) bool {
 	current := obj.ScanBasis[c.Field]
-	if len(current) == 0 || len(c.ScanBasis) == 0 {
+	if len(c.ScanBasis) == 0 {
+		return true
+	}
+	if len(current) == 0 {
 		return false
 	}
 	if bytes.Equal(current, c.ScanBasis) {

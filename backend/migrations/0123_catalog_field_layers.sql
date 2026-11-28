@@ -52,8 +52,8 @@ RETURNS jsonb LANGUAGE sql STABLE PARALLEL SAFE AS $$
      SELECT FROM curation_correction_values v
      WHERE o.origin->>'mode'='model_correction' AND v.operation_id=owner AND v.track_id IS NOT DISTINCT FROM target_track
        AND v.display_field=slot AND (v.withdrawn_by IS NOT NULL OR NOT EXISTS (
-         SELECT FROM curation_correction_scopes s WHERE (s.directory_key,s.source_digest,s.operation_id)=
-             (v.directory_key,v.source_digest,v.operation_id) AND v.release_id=ANY(s.release_ids)))),
+         SELECT FROM curation_correction_scopes s WHERE (s.directory_key,s.source_digest)=
+             (v.directory_key,v.source_digest) AND v.release_id=ANY(s.release_ids)))),
    'withdrawn',EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=owner),
    'stored',true,'writer_level',level,'written_at',coalesce(o.created_at,now()),
    'sequence',coalesce((SELECT max(v.id) FROM curation_correction_values v JOIN operations prior ON prior.id=v.operation_id
@@ -92,11 +92,11 @@ SELECT coalesce(m.release_id,v.release_id),v.track_id,
     CASE v.field WHEN 'album_type' THEN jsonb_build_array(v.value)
                  WHEN 'year' THEN to_jsonb(v.value::integer) ELSE to_jsonb(v.value) END,
     v.sources,v.scan_basis,v.operation_id,
-    jsonb_build_object('scope_valid',s.operation_id IS NOT NULL,'withdrawn',v.withdrawn_by IS NOT NULL,'sequence',v.id,'writer_level',1)
+    jsonb_build_object('scope_valid',s.directory_key IS NOT NULL,'withdrawn',v.withdrawn_by IS NOT NULL,'sequence',v.id,'writer_level',1)
 FROM curation_correction_values v
 LEFT JOIN tracks t ON t.id=v.track_id LEFT JOIN media m ON m.id=t.medium_id
 LEFT JOIN operations o ON o.id=v.operation_id
-LEFT JOIN curation_correction_scopes s ON (s.directory_key,s.source_digest,s.operation_id)=(v.directory_key,v.source_digest,v.operation_id)
+LEFT JOIN curation_correction_scopes s ON (s.directory_key,s.source_digest)=(v.directory_key,v.source_digest)
     AND v.release_id=ANY(s.release_ids)
 WHERE v.field NOT IN ('composer','lyricist','arranger','conductor','performer','producer')
 UNION ALL
@@ -105,17 +105,17 @@ SELECT m.release_id,t.id,'role_credits','model',coalesce(o.origin->>'provider','
        jsonb_agg(jsonb_build_object('role',v.field,'name',part.name) ORDER BY v.id,part.ord),
        jsonb_path_query_array(jsonb_agg(v.sources ORDER BY v.id,part.ord),'$[*][*]'),
        v.scan_basis,v.operation_id,
-       jsonb_build_object('scope_valid',s.operation_id IS NOT NULL,'withdrawn',bool_or(v.withdrawn_by IS NOT NULL),
+       jsonb_build_object('scope_valid',s.directory_key IS NOT NULL,'withdrawn',bool_or(v.withdrawn_by IS NOT NULL),
                           'sequence',max(v.id),'writer_level',1)
 FROM curation_correction_values v JOIN tracks t ON t.id=v.track_id JOIN media m ON m.id=t.medium_id
 JOIN local_credit_parts p ON (p.operation_id,p.target_id,p.role,p.raw)=(v.operation_id,v.track_id,v.field,v.before_value)
  AND p.source_ref=t.id::text||'/'||(v.sources->0->>'tag')||'/'||(v.sources->0->>'occurrence_index')
 CROSS JOIN LATERAL jsonb_array_elements_text(p.parts) WITH ORDINALITY part(name,ord)
 LEFT JOIN operations o ON o.id=v.operation_id
-LEFT JOIN curation_correction_scopes s ON (s.directory_key,s.source_digest,s.operation_id)=(v.directory_key,v.source_digest,v.operation_id)
+LEFT JOIN curation_correction_scopes s ON (s.directory_key,s.source_digest)=(v.directory_key,v.source_digest)
  AND v.release_id=ANY(s.release_ids)
 WHERE v.field IN ('composer','lyricist','arranger','conductor','performer','producer')
-GROUP BY m.release_id,t.id,o.origin->>'provider',v.scan_basis,v.operation_id,s.operation_id
+GROUP BY m.release_id,t.id,o.origin->>'provider',v.scan_basis,v.operation_id,(s.directory_key IS NOT NULL)
 UNION ALL
 -- 归组操作及其两个修正记录必须仍持有当前入口。
 SELECT r.id,NULL,'album_title','model','group_title',to_jsonb(g.group_key),v.sources,

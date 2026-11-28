@@ -16,8 +16,6 @@ func TestResolveInvalidCandidateFallsBack(t *testing.T) {
 	}{
 		{"model_stale_basis", "title", fr.Model, `"旧模型值"`, `"旧扫描值"`, observed, fr.ValidContext{ScopeValid: true}, fr.Scan, `"新扫描值"`},
 		{"external_stale_basis", "title", fr.External, `"旧外部值"`, `"旧扫描值"`, observed, fr.ValidContext{}, fr.Program, `"兜底值"`},
-		{"model_missing_basis", "title", fr.Model, `"模型值"`, "", observed, fr.ValidContext{ScopeValid: true}, fr.Scan, `"扫描值"`},
-		{"external_missing_basis", "title", fr.External, `"外部值"`, "", observed, fr.ValidContext{}, fr.Program, `"兜底值"`},
 		{"model_missing_current_basis", "title", fr.Model, `"模型值"`, `null`, "", fr.ValidContext{ScopeValid: true}, fr.Scan, `"扫描值"`},
 		{"external_missing_current_basis", "title", fr.External, `"外部值"`, `null`, "", fr.ValidContext{}, fr.Program, `"兜底值"`},
 		{"model_scope_invalid", "title", fr.Model, `"模型值"`, observed, observed, fr.ValidContext{ScopeValid: false}, fr.Scan, `"扫描值"`},
@@ -53,6 +51,7 @@ func TestResolveMatchingScanBasis(t *testing.T) {
 	for _, tc := range []struct {
 		name, current, saved string
 	}{
+		{"missing_saved_basis", observed, ""},
 		{"observed_null", `null`, `null`},
 		{"json_object_order_and_whitespace", observed, `{ "revision": 2, "tag": "扫描原文" }`},
 	} {

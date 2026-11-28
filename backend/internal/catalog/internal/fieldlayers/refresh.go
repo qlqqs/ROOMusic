@@ -69,6 +69,10 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 	if err := writegate.Lock(ctx, tx); err != nil {
 		return err
 	}
+	// 按发行编号取得行锁，后续读取候选及替换取值共用本事务。
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM releases WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`, releaseIDs); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, candidateQuery+` WHERE release_id=ANY($1::uuid[])`+candidateOrder, releaseIDs)
 	if err != nil {
 		return err
