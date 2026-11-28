@@ -20,15 +20,17 @@ describe("decodeCorrectionState", () => {
   const initial = sampleBody("corrections/get");
   const corrected = sampleBody("corrections/get-corrected");
 
-  it("解码没有修正的状态：九个字段按固定顺序，修正为 null，有效值等于扫描值", () => {
+  it("解码没有修正的状态：可编辑的字段按页面上的顺序，修正为 null，有效值等于扫描值", () => {
     const state = decodeCorrectionState(initial);
     expect(state.revision).toBe(1);
     expect(state.fields.map((field) => field.field)).toEqual([...CORRECTABLE_FIELDS]);
     for (const field of state.fields) {
       expect(field.correction).toBeNull();
-      expect(field.effective_value).toEqual(field.scan_value);
+      // 显示名没有扫描层：由完整原名按规则得出。
+      if (field.field === "album_title") expect(field).toMatchObject({ scan_value: null, effective_value: "Sample Symphonies" });
+      else expect(field.effective_value).toEqual(field.scan_value);
     }
-    expect(state.fields[2]).toMatchObject({ field: "year", scan_value: 1998 });
+    expect(state.fields[3]).toMatchObject({ field: "year", scan_value: 1998 });
   });
 
   it("解码修正后的状态：改成某个值、明确设为空（没有 value）、没有修正三种互不混淆", () => {
@@ -315,7 +317,7 @@ describe("decodeOperationPage", () => {
     ["缺少 album", without(page, ["items", 0, "album"])],
     ["album 缺少 visible", withValue(page, ["items", 0, "album"], { id: "00000000-0000-4000-8000-0000000000aa", title: "某张专辑" })],
     ["album 的 id 不是 UUID", withValue(page, ["items", 0, "album"], { id: "album-1", title: "某张专辑", visible: true })],
-    ["修正字段名未知", withValue(page, ["items", 3, "changes", "fields", 0, "field"], "source_type")],
+    ["修正字段名未知", withValue(page, ["items", 3, "changes", "fields", 0, "field"], "packaging")],
     ["归组快照缺少组 ID", without(page, ["items", 0, "changes", "from", "group_id"])],
     ["默认版本快照缺少版本 ID", without(groupPage, ["items", 0, "changes", "to", "default", "release_id"])],
     ["核对问题的问题未知", withValue(sampleBody("operations/list-issue-reviews"), ["items", 0, "changes", "issue"], "title")],

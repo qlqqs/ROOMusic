@@ -5,7 +5,24 @@ import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summ
 
 // 发行字段修正（M3）的响应解码。可修正的字段与后端 backend/internal/catalog/corrections.go 的 correctableFields 一致，
 // 顺序也是接口返回的顺序。后端新增可修正字段时，样本契约测试先失败，在这里补上才算确认前端已经知道。
-export const CORRECTABLE_FIELDS = ["title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_type"] as const;
+// 编辑发行信息里能改的字段：页面上显示的发行字段（封面另有入口）。顺序由接口给出。
+export const CORRECTABLE_FIELDS = [
+  "title",
+  "album_title",
+  "album_artist",
+  "year",
+  "release_date",
+  "first_release_date",
+  "country",
+  "genre",
+  "label",
+  "catalog_number",
+  "edition",
+  "barcode",
+  "album_type",
+  "media_type",
+  "source_type",
+] as const;
 export type CorrectableField = (typeof CORRECTABLE_FIELDS)[number];
 
 const MAX_FIELD_TEXT = 4096; // 修正值的字节上限（后端 maxCorrectionTextBytes）；扫描值同样有界
@@ -94,8 +111,11 @@ function editorFields<T>(rows: typeof releaseManualFieldsDecoder, editorNames: r
       const field = item.field === "album_types" ? "album_type" : item.field;
       if (seen.has(field)) throw new d.DecodeError(`${path}[${index}].field`, "字段重复");
       seen.add(field);
-      return editorNames.includes(field) ? [decodeField({ ...item, field }, `${path}[${index}]`)] : [];
-    });
+      return editorNames.includes(field) ? [{ order: editorNames.indexOf(field), value: decodeField({ ...item, field }, `${path}[${index}]`) }] : [];
+    })
+      // 编辑框按页面上的字段顺序排（显示名紧跟标题、日期与地区跟着年份），不按接口返回的顺序。
+      .sort((a, b) => a.order - b.order)
+      .map((entry) => entry.value);
   };
 }
 

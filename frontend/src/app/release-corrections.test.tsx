@@ -80,7 +80,7 @@ describe("编辑发行信息：入口与读取", () => {
     expect(field(dialog, "厂牌").queryByText(/自动补全/)).toBeNull();
   });
 
-  it("管理员打开对话框才读取修正状态：九个字段、扫描值、不确定标记与“确认扫描值”", async () => {
+  it("管理员打开对话框才读取修正状态：页面上显示的发行字段、扫描值、不确定标记与“确认扫描值”", async () => {
     const { api, governance } = setup();
     markUncertain(governance, releaseId, ["title", "year"]);
     const user = userEvent.setup();
@@ -91,7 +91,23 @@ describe("编辑发行信息：入口与读取", () => {
     const dialog = await openEditor(user);
     await within(dialog).findByRole("group", { name: prefixed("标题") });
     expect(api.requestsTo("GET", correctionsPath)).toHaveLength(1);
-    expect(within(dialog).getAllByRole("group").map((group) => group.querySelector("legend")?.textContent)).toEqual(["标题", "专辑艺人", "年份", "流派", "厂牌", "编号", "版本说明", "条码", "专辑类型"]);
+    expect(within(dialog).getAllByRole("group").map((group) => group.querySelector("legend")?.textContent)).toEqual([
+      "标题",
+      "专辑名（显示名）",
+      "专辑艺人",
+      "年份",
+      "发行日期",
+      "首发日期",
+      "地区",
+      "流派",
+      "厂牌",
+      "编号",
+      "版本说明",
+      "条码",
+      "专辑类型",
+      "介质类型",
+      "来源类型",
+    ]);
     expect(field(dialog, "标题").getByText("Sample Symphonies")).toBeTruthy();
     expect(field(dialog, "年份").getByText("1998")).toBeTruthy();
     // 标题与专辑艺人不能留空；其余字段三选一。

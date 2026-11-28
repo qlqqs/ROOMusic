@@ -6,14 +6,20 @@ import { CORRECTABLE_FIELDS, type CorrectableField, type FieldValue, type Review
 /** 可修正字段的中文名；与发行详情、证据里的同名字段一一对应。 */
 export const correctionFieldLabels: Readonly<Record<CorrectableField, string>> = {
   title: "标题",
+  album_title: "专辑名（显示名）",
   album_artist: "专辑艺人",
   year: "年份",
+  release_date: "发行日期",
+  first_release_date: "首发日期",
+  country: "地区",
   genre: "流派",
   label: "厂牌",
   catalog_number: "编号",
   edition: "版本说明",
   barcode: "条码",
   album_type: "专辑类型",
+  media_type: "介质类型",
+  source_type: "来源类型",
 };
 
 /** 对象级、可以标记为已核对的问题的中文名：问题页、操作记录与“修改记录”共用。 */
@@ -45,9 +51,9 @@ export function reviewIssueLabel(issue: ReviewableIssue): string {
   return `${parts.length === 3 ? "曲目的" : ""}${evidenceFieldLabel(field)}（${kind}）`;
 }
 
-/** 标题与专辑艺人不能留空；其余字段可以明确设为空。 */
+/** 标题、显示名与专辑艺人不能留空；其余字段可以明确设为空。 */
 export function canBeEmpty(field: CorrectableField): boolean {
-  return field !== "title" && field !== "album_artist";
+  return field !== "title" && field !== "album_title" && field !== "album_artist";
 }
 
 /**

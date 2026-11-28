@@ -140,7 +140,7 @@ export function governanceDataOf(catalog: CatalogData): GovernanceData {
 }
 
 const uuidOf = (prefix: string, index: number) => `00000000-0000-4000-8000-${prefix}${String(index).padStart(11, "0")}`;
-const emptyCorrections = (): Record<CorrectableField, Intent> => ({ title: null, album_artist: null, year: null, genre: null, label: null, catalog_number: null, edition: null, barcode: null, album_type: null });
+const emptyCorrections = (): Record<CorrectableField, Intent> => Object.fromEntries(CORRECTABLE_FIELDS.map((field) => [field, null])) as Record<CorrectableField, Intent>;
 
 /** 发行的修正状态：第一次用到时按专辑数据里的详情建立（详情里的值就是扫描值）。不存在或不可见返回 undefined。 */
 function stateOf(data: GovernanceData, releaseId: string): ReleaseState | undefined {
@@ -159,6 +159,12 @@ function stateOf(data: GovernanceData, releaseId: string): ReleaseState | undefi
       edition: detail.edition,
       barcode: detail.barcode,
       album_type: (detail.album_types ?? []).length === 0 ? null : [...(detail.album_types ?? [])],
+      album_title: detail.album_title,
+      release_date: detail.release_date,
+      first_release_date: detail.first_release_date,
+      country: detail.country,
+      media_type: detail.media_type,
+      source_type: detail.source_type,
     },
     corrections: emptyCorrections(),
     uncertain: new Set(),
