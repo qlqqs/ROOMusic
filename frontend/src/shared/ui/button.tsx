@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef, ReactNode } from "react";
+import { useId, type ComponentPropsWithRef, type ReactNode } from "react";
 import { cx } from "../lib/class-names";
 import styles from "./button.module.css";
 import { useTooltip } from "./tooltip";
@@ -16,10 +16,12 @@ type BaseProps = Omit<ComponentPropsWithRef<"button">, "className" | "style" | "
  * - primary：区块里唯一的主要操作，保留描边的按钮外观；
  * - secondary（默认）：其余文字按钮，无边框，悬停或按下才有浅底；
  * - icon：只有图标，无边框；label 是读屏名，也是悬停提示（tooltip 可以另给提示文字）。
+ * 文字按钮也可以给 tooltip：悬停时弹出一行说明按钮做什么，读屏经 aria-describedby 读到同样的话。
+ * 给了 tooltip 的文字按钮停用时用 aria-disabled 而不是 disabled（点击被忽略），鼠标移上去仍能看到说明。
  */
 type ButtonProps = BaseProps &
   (
-    | { variant?: "primary" | "secondary"; icon?: ReactNode; label?: never; tooltip?: never; children?: ReactNode }
+    | { variant?: "primary" | "secondary"; icon?: ReactNode; label?: never; tooltip?: string; children?: ReactNode }
     | { variant: "icon"; icon: ReactNode; label: string; tooltip?: string; children?: never }
   );
 
@@ -36,18 +38,26 @@ export function Button({
   onPointerLeave,
   onPointerDown,
   children,
+  disabled,
+  "aria-describedby": describedBy,
   ...rest
 }: ButtonProps) {
-  const tip = useTooltip(variant === "icon" ? (tooltip ?? label) : undefined);
+  const describedId = useId();
+  const textTip = variant !== "icon" && tooltip !== undefined ? tooltip : undefined;
+  const tip = useTooltip(variant === "icon" ? (tooltip ?? label) : textTip);
+  // 文字按钮带说明时，停用只是外观与点击上的停用，指针事件照常，悬停能看到说明。
+  const soft = textTip !== undefined && disabled === true;
   return (
     <>
       <button
         aria-label={label}
         {...rest}
+        aria-describedby={textTip === undefined ? describedBy : [describedBy, describedId].filter(Boolean).join(" ")}
+        disabled={soft ? undefined : disabled}
         type={type}
         className={cx(styles.button, styles[variant])}
         aria-busy={busy ? true : undefined}
-        aria-disabled={busy ? true : undefined}
+        aria-disabled={busy || soft ? true : undefined}
         onPointerEnter={(event) => {
           tip.triggerProps.onPointerEnter(event);
           onPointerEnter?.(event);
@@ -61,7 +71,7 @@ export function Button({
           onPointerDown?.(event);
         }}
         onClick={(event) => {
-          if (busy) {
+          if (busy || soft) {
             event.preventDefault();
             return;
           }
@@ -75,6 +85,12 @@ export function Button({
         )}
         {children}
       </button>
+      {/* 说明放在按钮外（放里面会并进按钮的名字）；hidden 的元素照样能被 aria-describedby 引用。 */}
+      {textTip === undefined ? null : (
+        <span id={describedId} hidden>
+          {textTip}
+        </span>
+      )}
       {tip.tooltip}
     </>
   );

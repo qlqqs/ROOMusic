@@ -16,7 +16,7 @@ describe("处理表", () => {
         >
           <div role="dialog" aria-label="扫描确认" />
         </ProcessRow>
-        <ProcessRow icon={<span>图标</span>} name="模型判断" status="没有搁置项" />
+        <ProcessRow icon={<span>图标</span>} name="模型判断" action={<button aria-disabled="true">重新判断</button>} />
       </ProcessTable>,
     );
 
@@ -26,14 +26,16 @@ describe("处理表", () => {
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(Array.from(list.children)).toEqual(rows);
-    const [scanRow] = rows;
-    if (scanRow === undefined) throw new Error("缺少扫描行");
+    const [scanRow, judgementRow] = rows;
+    if (scanRow === undefined || judgementRow === undefined) throw new Error("缺少处理行");
     const scan = within(scanRow);
     expect(scan.getByText("扫描")).toBeTruthy();
     expect(scan.getByText("还没有扫描过")).toBeTruthy();
     expect(scan.getByRole("button", { name: "扫描改动" })).toBeTruthy();
     expect(scan.getByRole("status").textContent).toBe("已提交");
     expect(scan.getByRole("dialog", { name: "扫描确认" }).parentElement).toBe(scanRow);
+    expect(judgementRow.querySelector(`.${styles.status}`)).toBeNull();
+    expect(within(judgementRow).getByRole("button", { name: "重新判断" })).toBeTruthy();
   });
 
   it.each([
@@ -42,7 +44,7 @@ describe("处理表", () => {
   ])("省略$name时不渲染对应容器", ({ className }) => {
     render(
       <ProcessTable label="全库处理">
-        <ProcessRow icon={<span>图标</span>} name="模型判断" status="没有搁置项" />
+        <ProcessRow icon={<span>图标</span>} name="扫描" status="还没有扫描过" />
       </ProcessTable>,
     );
 

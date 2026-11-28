@@ -6,6 +6,7 @@ export { RootSummary } from "./components/root-summary";
 export { ScanDetail } from "./components/scan-detail";
 export { ScanHistorySection } from "./components/scan-history-section";
 export { ScanRows } from "./components/scan-section";
+export { ScanScheduleControl } from "./components/scan-schedule-control";
 export { ScanSummary } from "./components/scan-summary";
 export { LibraryFlowSteps } from "./components/library-flow-steps";
 export { scanReportsQueryKey } from "./query-keys";
