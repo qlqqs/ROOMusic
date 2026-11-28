@@ -19,6 +19,8 @@ const (
 
 	releaseSummaryIdentityProjection = `releases.id::text,
 		releases.title,
+		catalog_correction_group_title(releases.group_id),
+		NULLIF(BTRIM(releases.edition), ''),
 		releases.artist,
 		NULLIF(BTRIM(releases.album_artist), ''),
 		NULLIF(releases.year, 0),

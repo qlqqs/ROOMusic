@@ -88,6 +88,53 @@ FROM (VALUES
  ('已经完成','done',2,'invalid_row',NULL,NULL)
 ) AS fixture(directory,status,attempts,last_error,run_id,claimed_at);`
 
+const correctionGroupRollbackSeed = `
+INSERT INTO library_roots(id,path) VALUES('c1170000-0000-4000-8000-000000000001','/synthetic/correction-group-rollback');
+INSERT INTO release_groups(id) VALUES('e1170000-0000-4000-8000-000000000001');
+INSERT INTO releases(id,group_id,title,artist)
+VALUES('e1170000-0000-4000-8000-000000000002','e1170000-0000-4000-8000-000000000001','合成发行周年版','合成艺人');
+INSERT INTO media(id,release_id,position) VALUES
+ ('c1170000-0000-4000-8000-000000000002','e1130000-0000-4000-8000-000000000002',1),
+ ('c1170000-0000-4000-8000-000000000003','e1170000-0000-4000-8000-000000000002',1);
+INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,observed_at)
+SELECT gen_random_uuid(),id,1,'合成曲目','合成艺人','c1170000-0000-4000-8000-000000000001',id::text||'.flac','present',now()
+FROM media;
+INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
+VALUES('d1170000-0000-4000-8000-000000000001','f1130000-0000-4000-8000-000000000001','model_correction','release',
+ 'e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'correction-group-keys',1,2,'[]','[]','{}','fixture');
+INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,operation_id,finished_at)
+VALUES('合成目录',ARRAY['e1130000-0000-4000-8000-000000000002','e1170000-0000-4000-8000-000000000002']::uuid[],
+ 'source','done','d1170000-0000-4000-8000-000000000001',now());
+INSERT INTO curation_correction_values(directory_key,source_digest,release_id,field,before_value,value,sources,operation_id)
+SELECT s.directory_key,s.source_digest,r.id,'group',r.title,'合成归组键','[{"quote":"合成归组键"}]',s.operation_id
+FROM curation_correction_scopes s JOIN releases r ON r.id=ANY(s.release_ids);`
+
+const correctionGroupRollbackMove = `
+INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id,origin)
+SELECT 'd1170000-0000-4000-8000-000000000002','f1130000-0000-4000-8000-000000000001','release_group_change','release',
+ member.release_id,gen_random_uuid(),'correction-group-join',1,2,
+ jsonb_build_object('group_id','e1170000-0000-4000-8000-000000000001'),
+ jsonb_build_object('action','join','group_id','e1130000-0000-4000-8000-000000000001','correction_key',member.value,
+   'anchor_release_id',anchor.release_id,'anchor_value_id',anchor.id,'member_value_id',member.id),
+ '{}','fixture','{"source":"curation","provider":"model_correction"}'
+FROM curation_correction_values member CROSS JOIN curation_correction_values anchor
+WHERE member.release_id='e1170000-0000-4000-8000-000000000002' AND anchor.release_id='e1130000-0000-4000-8000-000000000002';
+UPDATE releases SET group_id='e1130000-0000-4000-8000-000000000001',edit_revision=2
+WHERE id='e1170000-0000-4000-8000-000000000002';`
+
+func assertCorrectionGroupMigration(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var keyCount, joinCount int
+	var groupTitle sql.NullString
+	err := db.QueryRowContext(t.Context(), `SELECT
+ (SELECT count(*) FROM curation_release_group_keys WHERE group_key='合成归组键'),
+ (SELECT count(*) FROM curation_owned_group_joins WHERE operation_id='d1170000-0000-4000-8000-000000000002'),
+ catalog_correction_group_title('e1130000-0000-4000-8000-000000000001')`).Scan(&keyCount, &joinCount, &groupTitle)
+	if err != nil || keyCount != 2 || joinCount != 1 || !groupTitle.Valid || groupTitle.String != "合成归组键" {
+		t.Fatalf("0117 的有效键数=%d、归组操作数=%d、入口标题=%+v，错误=%v", keyCount, joinCount, groupTitle, err)
+	}
+}
+
 func assertCorrectionRetryMigration(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var valid bool

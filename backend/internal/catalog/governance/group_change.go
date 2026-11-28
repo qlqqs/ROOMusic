@@ -24,6 +24,7 @@ const (
 
 // GroupChangeRequest 是一次已校验的归组请求：Action 是 join 或 detach，join 时 GroupID 是目标组（小写 UUID）。
 type GroupChangeRequest struct {
+	Correction       *CorrectionGroupEvidence
 	ReleaseID        string // 小写 UUID
 	ExpectedRevision int64
 	Action           string
@@ -55,7 +56,16 @@ type groupRecordState struct {
 	GroupTitle string `json:"group_title"`
 }
 
+// CorrectionGroupEvidence 绑定成员与目标入口中用作依据的两条模型修正值。
+type CorrectionGroupEvidence struct {
+	Key           string `json:"correction_key"`
+	AnchorID      string `json:"anchor_release_id"`
+	MemberValueID int64  `json:"member_value_id"`
+	AnchorValueID int64  `json:"anchor_value_id"`
+}
+
 type groupAfterState struct {
+	*CorrectionGroupEvidence
 	groupRecordState
 	Action string `json:"action"`
 }
@@ -173,7 +183,7 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 			Targets:          releaseTargets(request.ReleaseID),
 			ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
 			Before: groupRecordState{GroupID: current, GroupTitle: currentTitle},
-			After:  groupAfterState{groupRecordState{GroupID: target, GroupTitle: targetTitle}, request.Action},
+			After:  groupAfterState{request.Correction, groupRecordState{GroupID: target, GroupTitle: targetTitle}, request.Action},
 			Response: GroupChangeResult{
 				ReleaseID: strings.ToLower(request.ReleaseID), GroupID: target, PreviousGroupID: current,
 				Revision: locked.revision + 1, OperationID: operationID,

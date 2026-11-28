@@ -69,7 +69,11 @@ func (w *Writer) writerActor(ctx context.Context, batch, confirmed, conversation
 		return run.ActorID, nil
 	}
 	var actor *string
-	if err := w.db.QueryRowContext(ctx, "SELECT enabled_by::text FROM curation_settings WHERE id=1").Scan(&actor); err != nil {
+	var q operations.Queryer = w.db
+	if w.matchTransaction != nil {
+		q = w.matchTransaction.tx
+	}
+	if err := q.QueryRowContext(ctx, "SELECT enabled_by::text FROM curation_settings WHERE id=1").Scan(&actor); err != nil {
 		return "", err
 	}
 	if actor == nil {

@@ -80,7 +80,10 @@ func (w *Worker) refreshQueueProjection(ctx context.Context) error {
 		}
 		after = &page[len(page)-1]
 	}
-	if _, err = w.db.ExecContext(ctx, `DELETE FROM curation_correction_scopes WHERE NOT EXISTS (SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))`); err != nil {
+	if err = w.writer.PruneCorrectionScopes(ctx); err != nil {
+		return err
+	}
+	if err := w.writer.ReconcileCorrectionGroups(ctx); err != nil {
 		return err
 	}
 	return w.refreshArtists(ctx, nil)
@@ -100,6 +103,9 @@ func (w *Worker) refreshReleaseQueue(ctx context.Context, releaseID string) erro
 		return err
 	}
 	if err := w.projectReleasePage(ctx, []catalog.CurationCursor{row}, opts); err != nil {
+		return err
+	}
+	if err := w.writer.RefreshReleaseCorrectionGroups(ctx, releaseID); err != nil {
 		return err
 	}
 	artists, err := w.creditedTargets(ctx, "release_id", []string{releaseID})

@@ -26,16 +26,25 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 		return err
 	}
 	keys := make([]string, 0, len(items))
-	var digests []string
+	type scopeState struct {
+		Digest  string   `json:"digest"`
+		Members []string `json:"members"`
+	}
+	current := make(map[string]scopeState, len(items))
 	for _, item := range items {
 		keys = append(keys, item.ID)
-		digests = append(digests, item.Digest)
+		current[item.ID] = scopeState{item.Digest, fillMembers(item)}
 	}
-	// 范围删除或重领前记下实际拥有角色拆分的操作，同一事务撤下旧投影。
+	state, err := json.Marshal(current)
+	if err != nil {
+		return err
+	}
+	// 范围删除或重领前记下持有角色拆分或归组键的操作，覆盖范围内本页之外的成员。
 	rows, err := tx.QueryContext(ctx, `SELECT s.operation_id::text FROM curation_correction_scopes s
  WHERE (s.directory_key=ANY($2::text[]) OR s.release_ids && $1::uuid[])
- AND NOT EXISTS(SELECT FROM unnest($2::text[],$3::text[]) i(key,digest) WHERE (i.key,i.digest)=(s.directory_key,s.source_digest))
- AND EXISTS(SELECT FROM local_credit_parts p WHERE p.operation_id=s.operation_id AND p.role NOT IN ('release_artist','album_artist','track_artist'))`, ids, keys, digests)
+ AND ($3::jsonb->s.directory_key) IS DISTINCT FROM jsonb_build_object('digest',s.source_digest,'members',s.release_ids)
+ AND (EXISTS(SELECT FROM local_credit_parts p WHERE p.operation_id=s.operation_id AND p.role NOT IN ('release_artist','album_artist','track_artist'))
+ OR EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=s.operation_id AND v.field='group' AND v.withdrawn_by IS NULL))`, ids, keys, state)
 	if err != nil {
 		return err
 	}
@@ -65,7 +74,53 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	if err != nil {
 		return err
 	}
+	return refreshInvalidatedCorrectionOwners(ctx, tx, owners)
+}
+
+func refreshInvalidatedCorrectionOwners(ctx context.Context, tx *sql.Tx, owners []string) error {
+	if len(owners) == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT release_id::text FROM curation_correction_values WHERE operation_id=ANY($1::uuid[]) AND field='group' AND withdrawn_by IS NULL`, owners)
+	if err != nil {
+		return err
+	}
+	ids, err := correctionIDs(rows)
+	if err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		if err := refreshCorrectionGroups(ctx, tx, ids, false, ""); err != nil {
+			return err
+		}
+	}
 	return refreshCorrectionRoleOwners(ctx, tx, owners, "")
+}
+
+// PruneCorrectionScopes 在最后一个成员也已不可见时撤下该范围和依赖它的操作。
+func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `WITH removed AS (
+ DELETE FROM curation_correction_scopes WHERE NOT EXISTS (SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))
+ RETURNING operation_id) SELECT operation_id::text FROM removed WHERE operation_id IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	owners, err := correctionIDs(rows)
+	if err != nil {
+		return err
+	}
+	if err := refreshInvalidatedCorrectionOwners(ctx, tx, owners); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func correctionIDs(rows *sql.Rows) ([]string, error) {

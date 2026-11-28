@@ -23,6 +23,7 @@
               "name": "失联艺人"
             }
           ],
+          "album_types": [],
           "artist": "失联艺人",
           "artist_refs": [
             {
@@ -33,6 +34,8 @@
           ],
           "artwork": null,
           "attention_count": 1,
+          "edition": null,
+          "group_title": null,
           "id": "00000000-0000-4000-8000-000000000003",
           "media_type": null,
           "medium_count": 0,

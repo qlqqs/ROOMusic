@@ -14,6 +14,18 @@ export function albumMeta(release: Pick<ReleaseSummaryDTO, "year" | "medium_coun
   return parts.join(" · ");
 }
 
+/** 专辑入口的标题：模型按归组键把几个版本合成一个入口时用归组键（如“White Light/White Heat”），否则用这个版本的专辑名。 */
+export function albumTitleOf(release: Pick<ReleaseSummaryDTO, "title"> & Partial<Pick<ReleaseSummaryDTO, "group_title">>): string {
+  const groupTitle = release.group_title?.trim();
+  return groupTitle === undefined || groupTitle === "" ? release.title : groupTitle;
+}
+
+/** 版本切换里区分版本用的名字：有版本说明时用版本说明（如“Deluxe Edition”），否则用这个版本的专辑名。 */
+export function versionLabelOf(release: Pick<ReleaseSummaryDTO, "title"> & Partial<Pick<ReleaseSummaryDTO, "edition">>): string {
+  const edition = release.edition?.trim();
+  return edition === undefined || edition === "" ? release.title : edition;
+}
+
 /** 专辑艺人；没有专辑艺人时退回到艺人（K2）。 */
 export function albumArtistOf(release: Pick<ReleaseSummaryDTO, "album_artist" | "artist">): string {
   return release.album_artist ?? release.artist;
@@ -123,22 +135,19 @@ export function formatAlbumTypes(types: readonly string[]): string {
 }
 
 export function releaseFacts(
-  release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> &
-    Partial<Pick<ReleaseDetailDTO, "album_types" | "title">>,
+  release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> & Partial<Pick<ReleaseDetailDTO, "album_types">>,
 ): ReleaseFact[] {
   const source = release.source_type === null ? null : mediaText(release.source_type);
   const media = release.media_type === null ? null : mediaText(release.media_type);
   // 来源与介质写法相同（数字版、整张抓轨的 CD 大多如此）时只列一行“介质”，字段仍记介质类型，人工修正标记照常显示。
   const sameMedia = source !== null && media !== null && source.trim() !== "" && source === media;
   const types = release.album_types ?? [];
-  // 版本说明已经写在专辑名里（如“… (Deluxe Edition)”）时不再列一遍；专辑名照原文显示，列表里各版本仍能分开。
-  const edition = release.edition !== null && release.title !== undefined && looseText(release.title).includes(looseText(release.edition)) ? null : release.edition;
   const candidates: [string, string, string | null][] = [
     ["类型", "album_type", types.length === 0 ? null : formatAlbumTypes(types)],
     ["厂牌", "label", release.label],
     ["编号", "catalog_number", release.catalog_number],
     ["条码", "barcode", release.barcode],
-    ["版本说明", "edition", edition],
+    ["版本说明", "edition", release.edition],
     ...(sameMedia
       ? ([["介质", "media_type", media]] as [string, string, string | null][])
       : ([
@@ -147,11 +156,6 @@ export function releaseFacts(
         ] as [string, string, string | null][])),
   ];
   return candidates.flatMap(([label, field, value]) => (value === null || value.trim() === "" ? [] : [{ label, value, field }]));
-}
-
-/** 比较包含关系用：忽略大小写与空白的多少。 */
-function looseText(value: string): string {
-  return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 /**

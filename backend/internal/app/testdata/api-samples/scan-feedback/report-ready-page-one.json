@@ -12,10 +12,13 @@
             "representative": {
               "album_artist": "Pianist",
               "album_artist_refs": [],
+              "album_types": [],
               "artist": "Pianist",
               "artist_refs": [],
               "artwork": null,
               "attention_count": 2,
+              "edition": null,
+              "group_title": null,
               "id": "00000000-0000-4000-8000-000000000002",
               "media_type": null,
               "medium_count": 1,
@@ -54,7 +57,8 @@
       "count_complete": true,
       "counted": 5,
       "processed": 5,
-      "total": 5
+      "total": 5,
+      "waiting_for_write": 0
     },
     "finalized_at": "2026-01-01T00:00:01Z",
     "issues": {

@@ -8,7 +8,7 @@ import { Button, FailureNotice, ModalDialog, Notice, Page, Panel, QueryContent, 
 import type { ReleaseDetailDTO, ReleaseGroupDetailDTO, ReleaseSummaryDTO, ReleaseTrackDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { albumArtistRefsOf } from "../api/track-summary";
-import { albumArtistOf } from "../format";
+import { albumArtistOf, albumTitleOf } from "../format";
 import { useAlbum } from "../hooks/use-album";
 import { useRelease } from "../hooks/use-release";
 import { catalogKeys } from "../query-keys";
@@ -242,8 +242,8 @@ function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, re
       : renderReleaseActions?.({ release: detail.data, groupId, releaseCount: group.release_count, groupRevision: group.revision, defaultReleaseId: group.default_release_id, admin: isAdmin });
   const content = (
     <Page
-      title={selected.title}
-      header={<AlbumHeader release={selected} detail={detail.data} list={list} compactTitle={selected.title.length > LONG_TITLE_CHARS} actions={actions} />}
+      title={albumTitleOf(selected)}
+      header={<AlbumHeader release={selected} detail={detail.data} list={list} compactTitle={albumTitleOf(selected).length > LONG_TITLE_CHARS} actions={actions} />}
     >
       {groupFailure}
       {group.release_count > 1 ? (

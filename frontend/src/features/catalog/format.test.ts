@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReleaseMediumDTO } from "./api/decoders";
-import { albumArtistOf, albumMeta, creditsText, groupCredits, isFieldCorrected, mediaText, mediumHeading, releaseFacts, totalDuration } from "./format";
+import { albumArtistOf, albumTitleOf, versionLabelOf, albumMeta, creditsText, groupCredits, isFieldCorrected, mediaText, mediumHeading, releaseFacts, totalDuration } from "./format";
 
 describe("albumMeta", () => {
   it("年份、碟数（多于一张才写）与曲目数，用间隔号连接，写法与详情页概况相同", () => {
@@ -137,13 +137,6 @@ describe("releaseFacts", () => {
     ]);
   });
 
-  it("版本说明已写在专辑名里时不再列；不在专辑名里时照常列", () => {
-    expect(releaseFacts({ ...empty, title: "White Light/White Heat (Deluxe Edition)", edition: "Deluxe  edition" })).toEqual([]);
-    expect(releaseFacts({ ...empty, title: "White Light/White Heat", edition: "Deluxe Edition" })).toEqual([
-      { label: "版本说明", value: "Deluxe Edition", field: "edition" },
-    ]);
-  });
-
   it("只有其中一项有值时，用它自己的名称", () => {
     expect(releaseFacts({ ...empty, source_type: "cd" })).toEqual([{ label: "来源类型", value: "CD", field: "source_type" }]);
     expect(releaseFacts({ ...empty, media_type: "sacd" })).toEqual([{ label: "介质类型", value: "SACD", field: "media_type" }]);
@@ -175,5 +168,18 @@ describe("isFieldCorrected", () => {
     expect(isFieldCorrected(["album_artist"], "artist")).toBe(true);
     expect(isFieldCorrected(["album_artist"], "album_artist")).toBe(true);
     expect(isFieldCorrected(["title"], "artist")).toBe(false);
+  });
+});
+
+describe("专辑入口标题与版本名", () => {
+  it("有归组键标题时入口用它，否则用专辑名", () => {
+    expect(albumTitleOf({ title: "White Light/White Heat (Deluxe Edition)", group_title: "White Light/White Heat" })).toBe("White Light/White Heat");
+    expect(albumTitleOf({ title: "Hounds of Love", group_title: null })).toBe("Hounds of Love");
+    expect(albumTitleOf({ title: "Hounds of Love" })).toBe("Hounds of Love");
+  });
+
+  it("版本名优先用版本说明", () => {
+    expect(versionLabelOf({ title: "White Light/White Heat (Deluxe Edition)", edition: "Deluxe Edition" })).toBe("Deluxe Edition");
+    expect(versionLabelOf({ title: "Hounds of Love", edition: " " })).toBe("Hounds of Love");
   });
 });

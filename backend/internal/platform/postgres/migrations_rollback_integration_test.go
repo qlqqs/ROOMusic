@@ -361,6 +361,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 117 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, correctionGroupRollbackSeed)
+			}
 			if m.Version == 116 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, roleCreditRollbackSeed)
@@ -653,7 +657,16 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 117 {
+				rollbackExec(t, db, correctionGroupRollbackMove)
+				assertCorrectionGroupMigration(t, db)
+			}
 			s1 := rollbackSnapshot(t, db)
+			if m.Version == 117 {
+				// 已提交的入口移动和治理历史在降级后继续保留。
+				s0.Data["releases"] = s1.Data["releases"]
+				s0.Data["operations"] = s1.Data["operations"]
+			}
 			if m.Version == 114 {
 				assertCorrectionRetryMigration(t, db)
 				// 下行保留升级后已重新领取的进度。
@@ -855,6 +868,12 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 117 {
+				assertCorrectionGroupMigration(t, db)
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0117 再次升级未保留已归组业务数据：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 114 && s2.Data["curation_correction_scopes"] != s3.Data["curation_correction_scopes"] {
 				t.Fatalf("0114 再升级改变了范围进度：%s → %s", s2.Data["curation_correction_scopes"], s3.Data["curation_correction_scopes"])
 			}

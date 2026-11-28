@@ -58,7 +58,7 @@ func releaseReader(store *catalog.Store) func(context.Context, input) (any, erro
 			Pagination map[string]any `json:"pagination"`
 		}{catalog.ReleaseDetail{
 			ReleaseSummary: summary, CandidateKind: header.CandidateKind, Genres: header.Genres,
-			CatalogNumber: header.CatalogNumber, Edition: header.Edition, Label: header.Label, Barcode: header.Barcode,
+			CatalogNumber: header.CatalogNumber, Label: header.Label, Barcode: header.Barcode,
 			Media: media, Credits: credits, Evidence: evidence, Revision: header.Revision, CorrectedFields: header.CorrectedFields,
 		}, pagination(p, int64(total))}, nil
 	}
