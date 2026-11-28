@@ -1083,7 +1083,8 @@ describe("专辑详情：取值来历", () => {
     const table = await releaseTable();
     expect(details?.hasAttribute("open")).toBe(true);
     const rows = within(table).getAllByRole("row");
-    expect(rows).toHaveLength(10); // 表头加九个字段
+    expect(rows).toHaveLength(11); // 表头加十个字段（含标签 DATE 读出的发行日期）
+    expect(rows.some((row) => within(row).queryByRole("rowheader")?.textContent === "发行日期")).toBe(true);
     expect(within(rows[1] as HTMLElement).getByRole("rowheader").textContent).toBe("专辑艺人");
     expect(within(rows[1] as HTMLElement).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Sample Orchestra", "扫描", "—"]);
     // 曲目只列不是扫描值、或有其他层值的字段：样本里角色署名有程序拆分。
