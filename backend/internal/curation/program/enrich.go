@@ -222,12 +222,14 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 			}
 			return err
 		}
-	} else if !u.programOnly {
+	} else if !u.programOnly || u.fullRequery {
 		// 查询出站后可能刚被人工确认不对应，在对应写锁内复核。
 		p.links.CheckEvidence = func(ctx context.Context, tx *sql.Tx) error {
-			var dismissed bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)`, e.ID).Scan(&dismissed)
-			if err == nil && dismissed {
+			var stale bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)
+ OR ($2 AND NOT EXISTS (SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1
+ AND generation=$3 AND redo_requested_at=$4))`, e.ID, u.fullRequery, u.releaseState.Generation, u.releaseState.RedoRequestedAt).Scan(&stale)
+			if err == nil && stale {
 				return errReleaseChanged
 			}
 			return err

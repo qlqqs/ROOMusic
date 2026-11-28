@@ -26,7 +26,7 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  SELECT work.target_id,work.queue_release_id,r.queue_identity,r.generation,work.manual_requested_at,work.patrol_revision,
  ` + queueRankSQL + ` rank,r.queue_gap,r.queue_artist_unlinked,r.queue_added_at,
  (work.queue_release_id IS NULL OR stable.id IS NOT NULL) stable,
- (work.needs_work OR work.next_attempt_at<=$2) due,
+ (work.next_attempt_at<=$2 OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL)) due,
  work.result->'retry'->>'source' retry_source,work.result->'retry'->>'reason' retry_reason,work.next_attempt_at,
  (work.subject<>'release' OR NOT EXISTS (SELECT FROM curation_work_states fp
  WHERE fp.subject='fingerprint' AND fp.needs_work AND fp.queue_release_id=r.target_id
@@ -36,6 +36,7 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  FROM curation_work_states work LEFT JOIN curation_work_states r ON r.subject='release' AND r.target_id=work.queue_release_id
  CROSS JOIN LATERAL (SELECT work.subject,
      CASE WHEN work.subject='fingerprint' THEN r.manual_requested_at ELSE work.manual_requested_at END manual_requested_at,
+     CASE WHEN work.subject='fingerprint' THEN r.redo_requested_at ELSE work.redo_requested_at END redo_requested_at,
      CASE WHEN work.subject='fingerprint' THEN r.attempts ELSE work.attempts END attempts) s
  CROSS JOIN curation_settings settings
  LEFT JOIN visible v ON v.id=work.queue_release_id
@@ -79,7 +80,7 @@ func (w *Worker) acknowledgeQueueItem(ctx context.Context, item queueItem) error
 	if item.Subject == "fingerprint" {
 		return nil
 	}
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=false,manual_requested_at=NULL
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=false,manual_requested_at=NULL,redo_requested_at=NULL,result=result-'full_requery'
  WHERE subject=$1 AND target_id=$2 AND needs_work AND manual_requested_at IS NOT DISTINCT FROM $3::timestamptz AND patrol_revision=$4`,
 		item.Subject, item.TargetID, item.ManualRequestedAt, item.PatrolRevision)
 	return err

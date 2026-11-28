@@ -158,6 +158,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/releases/{id}/match-results", h.admin(h.releaseMatchResults))
 	mux.HandleFunc("POST "+base+"/releases/{id}/recheck", h.admin(h.recheckUnlisted))
 	mux.HandleFunc("POST "+base+"/musicbrainz/fields/backfill", h.admin(h.retryCuration("musicbrainz_fields")))
+	mux.HandleFunc("POST "+base+"/requery", h.admin(h.requery))
 	mux.HandleFunc("POST "+base+"/recheck", h.admin(h.retryCuration("releases")))
 	mux.HandleFunc("GET "+base+"/shelved", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		page, size, ok := pagination(w, r)
@@ -254,6 +255,21 @@ func (h *Handlers) recheckUnlisted(w http.ResponseWriter, r *http.Request, _ ide
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func (h *Handlers) requery(w http.ResponseWriter, r *http.Request, actor identity.User) {
+	var body struct {
+		Scope string `json:"scope"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.Scope != apicontract.RequeryAll {
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "重查范围必须为 all"))
+		return
+	}
+	count, err := h.writer.RequeryAll(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"))
+	h.respond(w, r, map[string]int{"count": count}, err)
 }
 
 func (h *Handlers) retryCuration(scope string) func(http.ResponseWriter, *http.Request, identity.User) {

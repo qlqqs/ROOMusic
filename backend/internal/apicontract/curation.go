@@ -13,6 +13,11 @@ const (
 
 func ConflictStates() []string { return []string{ConflictOpen, ConflictDismissed} }
 
+const (
+	RequeryAll       = "all"
+	RequeryUnsettled = "unsettled"
+)
+
 const RelaxedMatchAll = "all"
 
 func RelaxedMatchScopes() []string { return []string{RelaxedMatchAll, "version_uncertain"} }

@@ -20,7 +20,7 @@ type WorkState struct {
 	InputDigest, Status                                     string
 	RetrySource                                             string
 	Attempts, Generation, RetryCount                        int
-	NextAttemptAt, ManualRequestedAt                        *time.Time
+	NextAttemptAt, ManualRequestedAt, RedoRequestedAt       *time.Time
 	Result                                                  json.RawMessage
 	UpdatedAt                                               time.Time
 }
@@ -60,7 +60,7 @@ type Execer interface {
 
 func LoadWorkStates(ctx context.Context, q operations.Queryer, subject string, targetIDs []string) (map[string]WorkState, error) {
 	rows, err := q.QueryContext(ctx, `SELECT subject,target_id::text,rule_version,input_digest,status,attempts,generation,retry_count,next_attempt_at,result,updated_at,
- COALESCE(local_rule_version,0),COALESCE(match_rule_version,0),COALESCE(requery_match_version,0),COALESCE(identity_digest,''),COALESCE(gap_digest,''),manual_requested_at,patrol_revision,coalesce(file_digest,''),COALESCE(result->'retry'->>'source',''),album_type_version,
+ COALESCE(local_rule_version,0),COALESCE(match_rule_version,0),COALESCE(requery_match_version,0),COALESCE(identity_digest,''),COALESCE(gap_digest,''),manual_requested_at,redo_requested_at,patrol_revision,coalesce(file_digest,''),COALESCE(result->'retry'->>'source',''),album_type_version,
  coalesce((SELECT d.file_digest FROM curation_active_match_dismissals d WHERE s.subject='release' AND d.release_id=s.target_id),'')
  FROM curation_work_states s WHERE subject=$1 AND target_id=ANY($2::uuid[])`, subject, targetIDs)
 	if err != nil {
@@ -70,7 +70,7 @@ func LoadWorkStates(ctx context.Context, q operations.Queryer, subject string, t
 	states := make(map[string]WorkState)
 	for rows.Next() {
 		var s WorkState
-		if err := rows.Scan(&s.Subject, &s.TargetID, &s.RuleVersion, &s.InputDigest, &s.Status, &s.Attempts, &s.Generation, &s.RetryCount, &s.NextAttemptAt, &s.Result, &s.UpdatedAt, &s.LocalRuleVersion, &s.MatchRuleVersion, &s.RequeryMatchVersion, &s.IdentityDigest, &s.GapDigest, &s.ManualRequestedAt, &s.PatrolRevision, &s.FileDigest, &s.RetrySource, &s.AlbumTypeVersion, &s.DismissedFileDigest); err != nil {
+		if err := rows.Scan(&s.Subject, &s.TargetID, &s.RuleVersion, &s.InputDigest, &s.Status, &s.Attempts, &s.Generation, &s.RetryCount, &s.NextAttemptAt, &s.Result, &s.UpdatedAt, &s.LocalRuleVersion, &s.MatchRuleVersion, &s.RequeryMatchVersion, &s.IdentityDigest, &s.GapDigest, &s.ManualRequestedAt, &s.RedoRequestedAt, &s.PatrolRevision, &s.FileDigest, &s.RetrySource, &s.AlbumTypeVersion, &s.DismissedFileDigest); err != nil {
 			return nil, err
 		}
 		states[s.TargetID] = s
@@ -83,12 +83,18 @@ func SaveWorkState(ctx context.Context, q Execer, s WorkState) error {
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE($10::jsonb,'{}'),NULLIF($11::smallint,0),NULLIF($12::smallint,0),NULLIF($13::smallint,0),NULLIF($14,''),NULLIF($15,''),NULLIF($17,''),$18)
  ON CONFLICT(subject,target_id) DO UPDATE SET rule_version=excluded.rule_version,input_digest=excluded.input_digest,status=excluded.status,
  album_type_version=greatest(curation_work_states.album_type_version,excluded.album_type_version),
- attempts=excluded.attempts,generation=excluded.generation,retry_count=excluded.retry_count,result=excluded.result,updated_at=now(),
+ attempts=excluded.attempts,generation=excluded.generation,retry_count=excluded.retry_count,result=CASE
+ WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16 AND curation_work_states.result ? 'full_requery'
+ THEN (excluded.result-'retry'-'judge') || jsonb_build_object('full_requery',curation_work_states.result->'full_requery')
+ WHEN curation_work_states.redo_requested_at IS NOT NULL AND excluded.status='try_later' THEN excluded.result
+ ELSE excluded.result-'full_requery' END,updated_at=now(),
  local_rule_version=excluded.local_rule_version,match_rule_version=excluded.match_rule_version,requery_match_version=excluded.requery_match_version,
  identity_digest=excluded.identity_digest,gap_digest=excluded.gap_digest,file_digest=excluded.file_digest,
  needs_work=curation_work_states.manual_requested_at IS DISTINCT FROM $16::timestamptz,
- manual_requested_at=CASE WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16 THEN curation_work_states.manual_requested_at END,
- next_attempt_at=CASE WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16 AND excluded.status='unmatched'
+ manual_requested_at=CASE WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16
+ OR curation_work_states.redo_requested_at IS NOT NULL AND excluded.status='try_later' THEN curation_work_states.manual_requested_at END,
+ redo_requested_at=CASE WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16 OR excluded.status='try_later' THEN curation_work_states.redo_requested_at END,
+ next_attempt_at=CASE WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16 AND (excluded.status='unmatched' OR curation_work_states.redo_requested_at IS NOT NULL)
  THEN curation_work_states.next_attempt_at ELSE excluded.next_attempt_at END`,
 		s.Subject, s.TargetID, s.RuleVersion, s.InputDigest, s.Status, s.Attempts, s.Generation, s.RetryCount, s.NextAttemptAt, s.Result, s.LocalRuleVersion, s.MatchRuleVersion, s.RequeryMatchVersion, s.IdentityDigest, s.GapDigest, s.ManualRequestedAt, s.FileDigest, s.AlbumTypeVersion)
 	return err

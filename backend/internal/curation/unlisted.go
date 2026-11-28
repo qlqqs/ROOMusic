@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -19,6 +21,69 @@ const recheckEligibleSQL = `s.subject='release' AND EXISTS(SELECT FROM visible J
 const queueRecheckSQL = `UPDATE curation_work_states s SET needs_work=true,
  manual_requested_at=COALESCE(s.manual_requested_at,clock_timestamp()),next_attempt_at=LEAST(COALESCE(s.next_attempt_at,now()),now()),updated_at=now()
  WHERE ` + recheckEligibleSQL
+
+// 人工选定或驳回的发行在预览和入队时使用同一条件。散曲的对应挂在曲目上。
+const requeryReleasesCTE = visibleReleasesCTE + `, linked AS (
+ SELECT l.object_type,l.object_id,(o.origin->>'source' IS DISTINCT FROM 'curation' OR o.origin ? 'confirmed_by') human,
+ o.origin->>'provider'='steward' steward FROM external_links l LEFT JOIN operations o ON o.id=l.operation_id
+ WHERE l.source='musicbrainz' AND l.object_type IN ('release','release_group_match','track')
+), protected_links AS (SELECT * FROM linked WHERE human OR steward), exclusions AS (
+ SELECT object_id AS id,human FROM protected_links WHERE object_type IN ('release','release_group_match')
+ UNION ALL SELECT m.release_id,l.human FROM protected_links l JOIN tracks t ON t.id=l.object_id JOIN media m ON m.id=t.medium_id
+ JOIN releases r ON r.id=m.release_id WHERE l.object_type='track' AND r.candidate_kind='loose_unknown'
+ UNION ALL SELECT release_id,true FROM curation_active_match_dismissals
+ UNION ALL SELECT release_id,true FROM curation_release_match_results WHERE source='musicbrainz' AND selection IS NOT NULL
+), scope AS (
+ SELECT v.id, (` + recheckEligibleSQL + `) unsettled, coalesce(x.human,false) excluded_human,
+ x.id IS NULL AND NOT coalesce(m.found_via_hint,false)
+ AND NOT coalesce(s.result->>'method'='model' AND (s.status='matched' OR m.status='matched' OR m.match_operation_id IS NOT NULL),false) eligible
+ FROM visible v JOIN curation_eligible_releases e ON e.id=v.id
+ LEFT JOIN (SELECT id,bool_or(human) human FROM exclusions GROUP BY id) x ON x.id=v.id
+ LEFT JOIN curation_work_states s ON s.subject='release' AND s.target_id=v.id
+ LEFT JOIN curation_release_match_results m ON m.release_id=v.id AND m.source='musicbrainz')`
+
+type RequeryCounts struct {
+	Unsettled     int `json:"unsettled"`
+	All           int `json:"all"`
+	ExcludedHuman int `json:"excluded_human"`
+}
+
+func (w *Writer) RequeryCounts(ctx context.Context) (RequeryCounts, error) {
+	var counts RequeryCounts
+	err := w.db.QueryRowContext(ctx, requeryReleasesCTE+` SELECT count(*) FILTER (WHERE unsettled),
+ count(*) FILTER (WHERE eligible),count(*) FILTER (WHERE excluded_human) FROM scope`).Scan(&counts.Unsettled, &counts.All, &counts.ExcludedHuman)
+	return counts, err
+}
+
+// QueueRequery 供全库重扫在推进阶段的同一事务中登记工作；阶段用同一时间戳追踪剩余量。
+func QueueRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Time) (sql.Result, error) {
+	if scope == apicontract.RequeryUnsettled {
+		return tx.ExecContext(ctx, visibleReleasesCTE+` UPDATE curation_work_states s SET needs_work=true,
+   manual_requested_at=$1,redo_requested_at=$1,result=result-'full_requery',next_attempt_at=NULL,updated_at=now() WHERE `+recheckEligibleSQL, stamp)
+	}
+	if scope != apicontract.RequeryAll {
+		return nil, operations.Invalid("invalid_input", "重查范围无效")
+	}
+	return tx.ExecContext(ctx, requeryReleasesCTE+` INSERT INTO curation_work_states AS s
+ (subject,target_id,queue_release_id,rule_version,input_digest,status,needs_work,manual_requested_at,redo_requested_at,result)
+ SELECT 'release',id,id,0,'','pending',true,$1,$1,jsonb_build_object('full_requery',$1::timestamptz) FROM scope
+ WHERE eligible
+ ON CONFLICT(subject,target_id) DO UPDATE SET needs_work=true,queue_release_id=excluded.queue_release_id,manual_requested_at=$1,redo_requested_at=$1,
+ next_attempt_at=NULL,retry_count=0,result=(s.result-'retry'-'judge') || excluded.result,updated_at=now()`, stamp)
+}
+
+func (w *Writer) RequeryAll(ctx context.Context, actor, key string) (int, error) {
+	return w.retryWithReceipt(ctx, actor, key, "releases/all", func(tx *sql.Tx) (sql.Result, error) {
+		return QueueRequery(ctx, tx, apicontract.RequeryAll, time.Now().UTC())
+	})
+}
+
+func (w *Writer) RequeryRemaining(ctx context.Context, stamp *time.Time) (int, error) {
+	var count int
+	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
+ WHERE s.subject='release' AND s.redo_requested_at IS NOT NULL AND ($1::timestamptz IS NULL OR s.redo_requested_at=$1)`, stamp).Scan(&count)
+	return count, err
+}
 
 // RecheckUnlisted 安排可见发行重查，包含未匹配、冲突、搁置以及可以精确换版的对应。
 func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
