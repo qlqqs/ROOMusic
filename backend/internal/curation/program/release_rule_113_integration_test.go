@@ -16,7 +16,7 @@ import (
 )
 
 func TestPostgreSQLProgramRule113MediaFamilyUpgrade(t *testing.T) {
-	const oldVersion, newVersion, generation = 112, 113, 7
+	const oldVersion, newVersion, generation = 112, MatchRuleVersion, 7
 	const groupTitle, exactTitle, artist = "合成组级专辑", "合成确切专辑", "合成乐队"
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -102,8 +102,8 @@ func TestPostgreSQLProgramRule113MediaFamilyUpgrade(t *testing.T) {
 	groupState := testQueueWorkState(t, w, "release", groupRelease)
 	exactState := testQueueWorkState(t, w, "release", exactRelease)
 	if groupState.MatchRuleVersion != oldVersion || groupState.RequeryMatchVersion != newVersion || exactState.RequeryMatchVersion != 0 {
-		t.Fatalf("规则 113 应登记组级重查，组级版本 %d、待重查版本 %d、确切版待重查版本 %d",
-			groupState.MatchRuleVersion, groupState.RequeryMatchVersion, exactState.RequeryMatchVersion)
+		t.Fatalf("规则 %d 应登记组级重查，组级版本 %d、待重查版本 %d、确切版待重查版本 %d",
+			newVersion, groupState.MatchRuleVersion, groupState.RequeryMatchVersion, exactState.RequeryMatchVersion)
 	}
 	requirePendingRefreshOK(t, w.drainQueues(ctx, []string{"release"}))
 	if !slices.Contains(finder.lookups, "name:"+groupTitle) || slices.Contains(finder.lookups, "name:"+exactTitle) || slices.Contains(finder.releaseReads, exactExternalID) {

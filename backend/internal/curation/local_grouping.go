@@ -94,11 +94,11 @@ func (a localAlbum) checkedGrouping(input *LocalGroup, pathsByID map[string]stri
 					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("第 %d 张专辑的碟 %d 曲 %d 重复：%q、%q", index+1, p.Disc, p.Track, prior, t.SourcePath))
 				}
 				used[pos] = t.SourcePath
-				if t.Track > 0 && t.Observations["track_number"].Source != "model_inferred" && t.Track != p.Track {
+				if t.Track > 0 && !t.Observations["track_number"].Inferred && t.Track != p.Track {
 					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 的真实曲号为 %d，与提交的 %d 冲突", t.SourcePath, t.Track, p.Track))
 				}
 				disc := t.Observations["disc_number"]
-				if disc.Value != "" && disc.Source != "model_inferred" && disc.Source != "default_fallback" && t.Disc != p.Disc {
+				if disc.Value != "" && !disc.Inferred && t.Disc != p.Disc {
 					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 的真实碟号为 %d，与提交的 %d 冲突", t.SourcePath, t.Disc, p.Disc))
 				}
 				result = append(result, groupPlacement{t.SourcePath, t.Path, key, p.Disc, p.Track, t.Size, t.Modified, t.Root, t.CueStart, t.CueEnd})

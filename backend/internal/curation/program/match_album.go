@@ -74,10 +74,7 @@ func barcodeKey(s string) string {
 		}
 		return -1
 	}, s)
-	if len(digits) == 13 && digits[0] == '0' {
-		return digits[1:]
-	}
-	return digits
+	return strings.TrimLeft(digits, "0")
 }
 
 var catalogSeparators = strings.NewReplacer(".", "", "/", "")
@@ -541,9 +538,13 @@ func matchedEditions(result MatchResult, passed []verifiedEdition) MatchResult {
 }
 
 func inferredBarcode(e catalog.CurationEvidence, barcode string) bool {
+	key := barcodeKey(barcode)
+	if key == "" {
+		return false
+	}
 	inferred := false
 	for i, raw := range e.Barcodes {
-		if barcodeKey(raw) != barcodeKey(barcode) {
+		if barcodeKey(raw) != key {
 			continue
 		}
 		if i >= len(e.BarcodeAuthenticity) || e.BarcodeAuthenticity[i] == metadata.Real {
