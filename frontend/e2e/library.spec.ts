@@ -1,4 +1,5 @@
 import { sampleBody } from "../src/test/api-samples";
+import { decodeRedoRun } from "../src/features/curation/api/decoders";
 import { enableCuration } from "../src/test/curation-data";
 import type { DiagnosticsPageDTO } from "../src/features/library/api/decoders";
 import { expect, test } from "./support/fixtures";
@@ -178,6 +179,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
   curation.releases = { total: 12345, processed: 10340, matched: 8489, unmatched: 1203, conflict: 648, try_later: 345, query_error: 117 };
   curation.model.items = { ...curation.model.items, shelved: 123 };
   curation.corrections.progress = { ...curation.corrections.progress, shelved: 24, pause_reason: "correction_rejections", rejection_rate: 0.31 };
+  curation.redo.run = decodeRedoRun(sampleBody("curation/redo-run-cancel")).run;
 
   for (const width of [375, 1280]) {
     await test.step(`${width} 像素`, async () => {
@@ -194,15 +196,16 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
         const list = card.getByRole("list", { name: "全库处理" });
         const rows = list.getByRole("listitem");
         const columns = [
-          ["扫描", page.getByText("还没有扫描过", { exact: true })],
+          ["程序扫描", page.getByText("还没有扫描过", { exact: true })],
+          ["模型修正", page.getByText("已暂停：核对时被拒的比例过高（31%）", { exact: true })],
           ["外部查询", page.getByText(/^未匹配 1,203 ·/)],
           ["模型判断", page.getByText("搁置 123 项", { exact: true })],
-          ["模型修正", page.getByText("已暂停：核对时被拒的比例过高（31%）", { exact: true })],
+          ["全库重扫", page.getByText(/已停止$/)],
           ["每天自动扫描", page.getByRole("combobox", { name: "自动扫描时间" })],
         ] as const;
         await expect(rows).toHaveCount(columns.length);
-        const positions = await Promise.all(columns.map(async ([name, status]) => {
-          const row = rows.filter({ has: page.getByText(name, { exact: true }) });
+        const positions = await Promise.all(columns.map(async ([name, status], index) => {
+          const row = rows.nth(index);
           const label = row.getByText(name, { exact: true });
           const current = row.locator(status);
           await expect(current).toBeVisible();
@@ -235,13 +238,68 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
 
     curation.model.items = { ...curation.model.items, shelved: 0 };
     await page.reload();
-    const judgement = card.getByRole("button", { name: "重新判断" });
+    const judgement = card.getByRole("button", { name: "重新判断", exact: true });
     const judgementTip = page.getByText("模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次", { exact: true }).filter({ visible: true });
     await expect(judgement).toHaveAttribute("aria-disabled", "true");
     await expect(judgementTip).toHaveCount(0);
     await judgement.hover();
     await expect(judgementTip).toBeVisible();
   });
+});
+
+test("全库处理在 390 像素下显示六行，全库重扫确认框通过 axe 并可开始和停止", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  enableCuration(mock.curation);
+  mock.curation.redo.corrections = { scopes: 28 };
+  mock.curation.redo.query = { unsettled: 12, all: 734, excluded: 16, available: true, reason: null };
+  mock.curation.redo.judgement = { unsettled: 32, all: 175, untraceable: 4 };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/settings/library");
+
+  const card = processing(page);
+  const rows = card.getByRole("list", { name: "全库处理" }).getByRole("listitem");
+  const names = ["程序扫描", "模型修正", "外部查询", "模型判断", "全库重扫", "每天自动扫描"];
+  await expect(rows).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) {
+    await expect(rows.nth(index).getByText(name, { exact: true })).toBeVisible();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expectNoHorizontalOverflow(page, "全库处理 390");
+  expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await expectNoSeriousViolations(page, "全库处理 390");
+
+  await card.getByRole("button", { name: "已定的也重来" }).click();
+  const dialog = page.getByRole("dialog", { name: "全库重扫：已定的也重来？" });
+  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+  const steps = dialog.getByRole("list", { name: "依次执行" }).getByRole("listitem");
+  await expect(steps).toHaveText([
+    "程序扫描重新读取每个文件",
+    "模型修正28 个目录",
+    "外部查询734 张，包括已确定的",
+    "模型判断175 项，结论变了才替换",
+  ]);
+  await expect(dialog.getByText(/已经确定的匹配会重查.*之后人工改过的也会被覆盖/)).toHaveCSS("color", "rgb(179, 38, 30)");
+  const bounds = await dialog.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    return { left, right, width: window.innerWidth, overflow: element.scrollWidth - element.clientWidth };
+  });
+  expect(bounds.left).toBeGreaterThanOrEqual(0);
+  expect(bounds.right).toBeLessThanOrEqual(bounds.width);
+  expect(bounds.overflow).toBeLessThanOrEqual(0);
+  await expectNoSeriousViolations(page, "全库重扫确认框 390");
+
+  await dialog.getByRole("button", { name: "开始重扫" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(card.getByText("第 1 步 程序扫描")).toBeVisible();
+  const [started] = mock.callsTo("POST", "/api/v1/admin/curation/redo-runs");
+  expect(started?.body).toEqual({ mode: "redo_settled" });
+  expect(started?.idempotencyKey).toMatch(uuidPattern);
+  const runId = mock.curation.redo.run?.id;
+  expect(runId).toMatch(uuidPattern);
+  await card.getByRole("button", { name: "停止全库重扫" }).click();
+  await expect(card.getByText(/已停止$/)).toBeVisible();
+  const [canceled] = mock.callsTo("POST", `/api/v1/admin/curation/redo-runs/${runId}/cancel`);
+  expect(canceled?.idempotencyKey).toMatch(uuidPattern);
 });
 
 test.describe("扫描", () => {

@@ -61,7 +61,7 @@ export function CurationProcessRows() {
 function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases"]; block: string | null }) {
   const [open, setOpen] = useState(false);
   const retry = useRetryCuration();
-  const all = useRequeryAllAction(block);
+  const all = useRequeryAllAction(block, retry.reset);
   const count = releases.recheckable ?? releases.unmatched + releases.conflict;
   const extra = [releases.try_later > 0 ? `等待重试 ${formatCount(releases.try_later)}` : null, releases.query_error > 0 ? `查询出错 ${formatCount(releases.query_error)}` : null].filter((part) => part !== null);
   const status =
@@ -100,7 +100,10 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
         pending={retry.isPending}
         error={retry.isError ? <FailureNotice error={retry.error} context="write" /> : undefined}
         onCancel={() => setOpen(false)}
-        onConfirm={() => retry.mutate("releases", { onSuccess: () => setOpen(false) })}
+        onConfirm={() => {
+          all.reset();
+          retry.mutate("releases", { onSuccess: () => setOpen(false) });
+        }}
       >
         <p>将重新查询 {formatCount(count)} 张专辑：没匹配上、有冲突和搁置的，以及只认到专辑组或版本拿不准的。确定认到版本的不动。</p>
       </ConfirmDialog>
@@ -111,7 +114,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
 /** 模型判断：搁置项（模型多次没给出可用结论）的数目；没有搁置时“重新判断”停用。逐项的重试在“自动整理 › 模型判断”的搁置项列表里。 */
 function JudgementRow({ shelved, block }: { shelved: number; block: string | null }) {
   const retry = useRetryCuration();
-  const all = useRedoJudgementsAction(block);
+  const all = useRedoJudgementsAction(block, retry.reset);
   return (
     <ProcessRow
       icon={<Scale size={16} />}
@@ -124,7 +127,10 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
             tooltip="模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次"
             busy={retry.isPending}
             disabled={shelved === 0}
-            onClick={() => retry.mutate("shelved")}
+            onClick={() => {
+              all.reset();
+              retry.mutate("shelved");
+            }}
           >
             重新判断
           </Button>
@@ -149,7 +155,7 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
 /** 模型修正：搁置的目录（模型三次都没给出可用结果）；拒绝率过高而暂停时写明原因，按钮是“继续修正”。两者是同一个请求，没事可做时按钮停用。 */
 function CorrectionRow({ correction, block }: { correction: CorrectionProgressDTO; block: string | null }) {
   const retry = useRetryCorrections();
-  const all = useRedoCorrectionsAction(block);
+  const all = useRedoCorrectionsAction(block, retry.reset);
   const paused = correction.pause_reason !== null;
   const share = correction.rejection_rate === null ? "" : `（${Math.round(correction.rejection_rate * 100)}%）`;
   const parts = [correction.shelved === 0 ? null : `搁置 ${formatCount(correction.shelved)} 个目录`, correction.redo_waiting === 0 ? null : `待重新修正 ${formatCount(correction.redo_waiting)} 个`].filter((part) => part !== null);
@@ -170,7 +176,10 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
             }
             busy={retry.isPending}
             disabled={!paused && correction.shelved === 0}
-            onClick={() => retry.mutate()}
+            onClick={() => {
+              all.reset();
+              retry.mutate();
+            }}
           >
             {paused ? "继续修正" : "重新修正"}
           </Button>

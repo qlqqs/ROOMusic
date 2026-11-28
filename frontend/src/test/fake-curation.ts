@@ -1,4 +1,5 @@
 import { curationDataOf, respondToCorrectionRefill, respondToCorrectionRetry, respondToCorrectionRevert, respondToCorrections, respondToRelaxedCounts, respondToRelaxedMatches, respondToRelaxedRevert, respondToCurationConflicts, respondToMatchSelection, respondToMatchDismissal, respondToMatchResults, respondToAcceptException, respondToClearSuppression, respondToCurationConversations, respondToDeclineException, respondToCurationBatch, respondToCurationBatches, respondToCurationClassifications, respondToCurationProgress, respondToRetryCurationModel, respondToCurationSettings, respondToCurationSources, respondToScopeRevert, respondToSetCurationSource, respondToSetCurationSourceKey, respondToSuppressions, respondToUpdateCurationSettings, type CurationData } from "./curation-data";
+import { respondToCancelRedoRun, respondToRedoCorrections, respondToRedoJudgements, respondToRedoPreview, respondToRequeryAll, respondToStartRedoRun } from "./curation-data";
 import { failure } from "./catalog-data";
 import type { FakeApi } from "./fake-api";
 import type { GovernanceData } from "./governance-data";
@@ -29,6 +30,13 @@ export function installCurationApi(api: FakeApi, governance: GovernanceData | nu
   });
   api.on("DELETE", keyPath, (request) => answer(respondToSetCurationSourceKey(data, idFrom(request.path, keyPath), keyName(request.path), null)));
   api.on("GET", `${base}/progress`, () => answer(respondToCurationProgress(data)));
+  api.on("GET", `${base}/redo/preview`, () => answer(respondToRedoPreview(data)));
+  api.on("POST", `${base}/corrections/redo`, () => answer(respondToRedoCorrections(data)));
+  api.on("POST", `${base}/requery`, (request) => answer(respondToRequeryAll(data, request.body)));
+  api.on("POST", `${base}/judgements/redo`, (request) => answer(respondToRedoJudgements(data, request.body)));
+  api.on("POST", `${base}/redo-runs`, (request) => answer(respondToStartRedoRun(data, request.body)));
+  const cancelRedoPath = /^\/api\/v1\/admin\/curation\/redo-runs\/([^/]+)\/cancel$/;
+  api.on("POST", cancelRedoPath, (request) => answer(respondToCancelRedoRun(data, idFrom(request.path, cancelRedoPath))));
   api.on("GET", `${base}/classifications`, () => answer(respondToCurationClassifications(data)));
   api.on("POST", `${base}/model/retry`, () => answer(respondToRetryCurationModel(data)));
   api.on("GET", `${base}/batches`, (request) => answer(respondToCurationBatches(data, searchOf(request.path))));

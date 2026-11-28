@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeConflictPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeConflictPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -149,7 +149,33 @@ import { memoryStorage } from "./memory-storage";
 // 契约测试：所有样本静态登记并双向核对。JSON 响应交给生产 decoder，保留 wire 形状的结果必须与样本相同；
 // 转换为模型的响应与事件明确标记，字段映射由各 feature 的 decoder 测试负责。
 // 修正状态（发行与曲目）的字段按编辑框的顺序重排、只保留可编辑的字段，属于转换。请求、空响应与媒体头不冒充 JSON 响应。
-type Contract = { status: number; decode: (input: unknown) => unknown; preservesWireShape?: boolean };
+type Contract = {
+  status: number;
+  decode: (input: unknown) => unknown;
+  preservesWireShape?: boolean;
+  expectedDecoded?: (body: unknown) => unknown;
+};
+
+function omitWireField(input: unknown, section: string, field: string) {
+  if (typeof input !== "object" || input === null) throw new Error("样本响应应为对象");
+  const body: Record<string, unknown> = Object.fromEntries(Object.entries(input));
+  const sectionBody = body[section];
+  if (typeof sectionBody !== "object" || sectionBody === null) throw new Error(`样本缺少对象字段 ${section}`);
+  body[section] = Object.fromEntries(Object.entries(sectionBody).filter(([key]) => key !== field));
+  return body;
+}
+
+// 这两个统计暂未用于展示，其余字段与原始响应逐项比较。
+const curationProgressContract: Contract = {
+  status: 200,
+  decode: decodeCurationProgress,
+  expectedDecoded: (body) => omitWireField(body, "model", "rejudge"),
+};
+const redoPreviewContract: Contract = {
+  status: 200,
+  decode: decodeRedoPreview,
+  expectedDecoded: (body) => omitWireField(body, "judgement", "by_kind"),
+};
 
 // 旧 /releases 列表未被界面消费，合同测试复用生产摘要 decoder 验证兼容形状。
 const decodeLegacyReleasePage = d.defineDecoder(d.object({
@@ -602,9 +628,9 @@ const successContracts: Record<string, Contract> = {
   "curation/source-updated": { status: 200, decode: decodeCurationSource },
   "curation/source-key-set": { status: 200, decode: decodeCurationSource },
   "curation/source-key-cleared": { status: 200, decode: decodeCurationSource },
-  "curation/progress": { status: 200, decode: decodeCurationProgress },
-  "curation/progress-album-retry": { status: 200, decode: decodeCurationProgress },
-  "curation/progress-model-provider-quota": { status: 200, decode: decodeCurationProgress },
+  "curation/progress": curationProgressContract,
+  "curation/progress-album-retry": curationProgressContract,
+  "curation/progress-model-provider-quota": curationProgressContract,
   "curation/conflicts": { status: 200, decode: decodeConflictPage },
   "curation/conflicts-dismissed": { status: 200, decode: decodeConflictPage },
   "curation/external-match-preview": { status: 200, decode: decodeExternalMatchPreview, preservesWireShape: false },
@@ -635,14 +661,24 @@ const successContracts: Record<string, Contract> = {
   "curation/corrections-revert-skipped": { status: 200, decode: decodeCorrectionRevert },
   "curation/corrections-retry": { status: 200, decode: decodeRetryCount },
   "curation/corrections-refill": { status: 200, decode: decodeRetryCount },
-  "curation/progress-correction": { status: 200, decode: decodeCurationProgress },
-  "curation/progress-correction-paused": { status: 200, decode: decodeCurationProgress },
-  "curation/progress-correction-shelved": { status: 200, decode: decodeCurationProgress },
+  "curation/progress-correction": curationProgressContract,
+  "curation/progress-correction-paused": curationProgressContract,
+  "curation/progress-correction-shelved": curationProgressContract,
   "curation/relaxed-matches/counts": { status: 200, decode: decodeRelaxedMatchCounts },
   "curation/relaxed-matches/all-page": { status: 200, decode: decodeRelaxedMatchPage },
   "curation/relaxed-matches/version-uncertain-page": { status: 200, decode: decodeRelaxedMatchPage },
   "curation/relaxed-matches/revert-with-skipped": { status: 200, decode: decodeRelaxedRevert },
   "curation/relaxed-matches/revert-next-page": { status: 200, decode: decodeRelaxedRevert },
+  "curation/progress-redo": curationProgressContract,
+  "curation/redo-preview": redoPreviewContract,
+  "curation/redo-preview-running": redoPreviewContract,
+  "curation/redo-preview-unavailable": redoPreviewContract,
+  "curation/redo-run-start": { status: 202, decode: decodeRedoRun },
+  "curation/redo-run-cancel": { status: 200, decode: decodeRedoRun },
+  "curation/redo-corrections": { status: 200, decode: decodeRetryCount },
+  "curation/redo-requery": { status: 200, decode: decodeRetryCount },
+  "curation/redo-judgements-unsettled": { status: 200, decode: decodeJudgementRedo },
+  "curation/redo-judgements-all": { status: 200, decode: decodeJudgementRedo },
   "curation/recheck": { status: 200, decode: decodeRetryCount },
   "curation/shelved": { status: 200, decode: decodeShelvedPage },
   "curation/shelved-retry": { status: 200, decode: decodeRetryCount },
@@ -805,7 +841,9 @@ const successContracts: Record<string, Contract> = {
 };
 
 // 错误样本都用统一信封；这里同时记录界面要处理的错误码与状态码。
-const errorContracts: Record<string, { status: number; code: string; hasDetails?: boolean }> = {
+const adoptNamesErrorDetails = { field: "title", target_id: expect.stringMatching(/^[0-9a-f-]{36}$/) };
+
+const errorContracts: Record<string, { status: number; code: string; details?: unknown }> = {
   "steward/conversation-busy": { status: 409, code: "conversation_busy" },
   "curation/relaxed-matches/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
   "curation/corrections-error-idempotency-conflict": { status: 409, code: "idempotency_conflict" },
@@ -880,8 +918,8 @@ const errorContracts: Record<string, { status: number; code: string; hasDetails?
   "errors/curation-conflicts-invalid-state": { status: 400, code: "invalid_input" },
   "errors/adopt-names-empty": { status: 400, code: "invalid_input" },
   "errors/adopt-names-limit": { status: 400, code: "invalid_input" },
-  "errors/adopt-names-revision-conflict": { status: 409, code: "revision_conflict", hasDetails: true },
-  "errors/adopt-names-stale": { status: 409, code: "item_stale", hasDetails: true },
+  "errors/adopt-names-revision-conflict": { status: 409, code: "revision_conflict", details: adoptNamesErrorDetails },
+  "errors/adopt-names-stale": { status: 409, code: "item_stale", details: adoptNamesErrorDetails },
   "errors/operation-groups-limit": { status: 400, code: "invalid_input" },
   "errors/curation-external-match-preview-stale": { status: 409, code: "item_stale" },
   "errors/curation-external-match-stale": { status: 409, code: "item_stale" },
@@ -1026,6 +1064,8 @@ const errorContracts: Record<string, { status: number; code: string; hasDetails?
   "errors/revert-conflict": { status: 409, code: "revert_conflict" },
   "errors/not-found-operation": { status: 404, code: "not_found" },
   "errors/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
+  "errors/redo-running": { status: 409, code: "redo_running", details: loadApiSample("curation/redo-run-start").body },
+  "errors/redo-scan-running": { status: 409, code: "scan_running" },
   "errors/not-found-scan": { status: 404, code: "not_found" },
   "errors/not-found-api": { status: 404, code: "not_found" },
   "errors/invalid-id": { status: 400, code: "invalid_id" },
@@ -1262,7 +1302,7 @@ describe("API 样本契约", () => {
     const sample = loadApiSample(name);
     expect(sample.status).toBe(contract.status);
     const decoded = contract.decode(sample.body);
-    if (contract.preservesWireShape !== false) expect(decoded).toEqual(sample.body);
+    if (contract.preservesWireShape !== false) expect(decoded).toEqual(contract.expectedDecoded === undefined ? sample.body : contract.expectedDecoded(sample.body));
   });
 
   it("冲突样本包含六类计数，以及发行的专辑组、相对目录和可空封面", () => {
@@ -1340,10 +1380,10 @@ describe("API 样本契约", () => {
     const sample = loadApiSample(name);
     expect(sample.status).toBe(contract.status);
     const envelope = decodeErrorEnvelope(sample.body);
-    if (contract.hasDetails) {
+    if (contract.details !== undefined) {
       const wire = sample.body as { error: { code: string; message: string; details: unknown }; request_id: string };
       const { details, ...error } = wire.error;
-      expect(details).toEqual({ field: "title", target_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+      expect(details).toEqual(contract.details);
       expect(envelope).toEqual({ ...wire, error });
     } else {
       expect(envelope).toEqual(sample.body);

@@ -205,7 +205,7 @@ describe("全库处理：自动整理", () => {
     if (row === null) throw new Error("缺少自动整理行");
     expect(within(row).getByText("自动整理")).toBeTruthy();
     expect(within(row).getByText("没有打开")).toBeTruthy();
-    for (const label of ["外部查询", "模型判断", "模型修正"]) expect(processing.queryByText(label)).toBeNull();
+    for (const label of ["外部查询", "模型判断", "模型修正", "全库重扫"]) expect(processing.queryByText(label)).toBeNull();
     await user.click(link);
     expect(history.location.href).toBe("/settings/library?tab=curation");
     expect(await screen.findByRole("switch", { name: "自动整理" })).toHaveProperty("checked", false);
@@ -242,13 +242,13 @@ describe("全库处理：自动整理", () => {
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
   });
 
-  it("按扫描、外部查询、模型判断、模型修正、每天自动扫描的顺序显示五行", async () => {
+  it("按程序扫描、模型修正、外部查询、模型判断、全库重扫、每天自动扫描的顺序显示六行", async () => {
     const { curation } = setup();
     enableCuration(curation);
     renderApp({ path: "/settings/library" });
     const processing = within(await screen.findByRole("list", { name: "全库处理" }));
     await processing.findByRole("button", { name: "重新判断" });
-    const names = ["扫描", "外部查询", "模型判断", "模型修正", "每天自动扫描"];
+    const names = ["程序扫描", "模型修正", "外部查询", "模型判断", "全库重扫", "每天自动扫描"];
     expect(processing.getAllByRole("listitem")).toEqual(
       names.map((name) => processing.getByText(name, { exact: true }).closest("li")),
     );
