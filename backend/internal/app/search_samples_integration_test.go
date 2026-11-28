@@ -29,6 +29,7 @@ func recordSearchSamples(t *testing.T, samples *apiSampleRecorder) {
 	for i, credit := range []struct{ role, name string }{{"composer", "久石譲"}, {"conductor", "指揮者"}, {"performer", "演奏者"}, {"producer", "製作人"}} {
 		mustExec(t, app, `INSERT INTO track_credits(track_id,role,name,position) VALUES($1::uuid,$2,$3,$4)`, fixture.trackIDs[0], credit.role, credit.name, i+1)
 	}
+	refreshFixtureLayers(t, app, fixture.releaseID)
 	for _, title := range []string{"Tune", "Tune extended", "A Tune inside", "literal%_~"} {
 		insertSearchRelease(t, app, root, groupedRelease{title: title, artist: "合成艺人", tracks: []string{"present"}})
 	}

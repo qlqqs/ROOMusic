@@ -24,12 +24,7 @@
         "uncertain": false
       },
       {
-        "auto": {
-          "mode": "null",
-          "operation_id": "00000000-0000-4000-8000-000000000001",
-          "provider": "fixture-catalog",
-          "provider_kind": "source"
-        },
+        "auto": null,
         "correction": null,
         "effective_value": 1998,
         "field": "year",

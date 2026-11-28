@@ -17,6 +17,7 @@ func seedCurationListArtwork(t *testing.T, app *integrationTestApplication, rele
 	artwork := catalog.ReleaseArtwork{ResourceID: "curation-cover.webp", MIME: "image/webp", Width: 320, Height: 240}
 	mustExec(t, app, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
 		VALUES($1,$2,$3,$4,$5,$6,'embedded')`, releaseID, strings.Repeat("c", 64), artwork.MIME, artwork.Width, artwork.Height, artwork.ResourceID)
+	refreshFixtureLayers(t, app, releaseID)
 	return artwork
 }
 

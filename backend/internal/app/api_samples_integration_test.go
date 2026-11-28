@@ -1012,6 +1012,7 @@ func recordListeningSamples(t *testing.T, application *integrationTestApplicatio
 		VALUES($1::uuid,$2,'image/webp',640,480,'sample-listening-cover.webp','embedded')`, releaseID, strings.Repeat("d", 64)); err != nil {
 		t.Fatalf("insert artwork fixture: %v", err)
 	}
+	refreshFixtureLayers(t, application, releaseID)
 	key := func(suffix string) map[string]string {
 		return map[string]string{"Idempotency-Key": "00000000-0000-4000-8000-00000000" + suffix}
 	}
@@ -1135,6 +1136,7 @@ func writeAutoInvalidationSampleOperations(t *testing.T, f *curationFixture) {
 	applyTrackAuto(t, f, trackAutoRequest(track, f.a, "fixture-catalog", "", map[string]any{"title": "合成自动曲目标题"}))
 	mustExec(t, app, `UPDATE releases SET title='重扫后的发行标题' WHERE id=$1`, f.a)
 	mustExec(t, app, `UPDATE tracks SET title='重扫后的曲目标题' WHERE id=$1`, track)
+	refreshFixtureLayers(t, app, f.a)
 	_, err := f.writer.LoadCurationEvidence(t.Context(), []string{f.a})
 	requireCurationOK(t, err)
 }
@@ -1260,6 +1262,7 @@ func recordClaimSamples(t *testing.T, application *integrationTestApplication, s
 	mustExec(t, application, `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
 		SELECT release_id, 'grouping', jsonb_build_object('reason', reason, 'source_refs', source_refs), $2::uuid FROM release_grouping_evidence WHERE release_id=$1::uuid`, sourceID, operationID)
 	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'label','set',to_jsonb('Sample New Label'::text),$2::uuid)`, targetID, operationID)
+	refreshFixtureLayers(t, application, sourceID, targetID)
 
 	key := func(suffix string) map[string]string {
 		return map[string]string{"Idempotency-Key": "00000000-0000-4000-8000-00000000" + suffix}
