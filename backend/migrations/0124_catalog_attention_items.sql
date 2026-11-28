@@ -70,18 +70,11 @@ BEGIN
     LEFT JOIN recordings rec ON rec.track_id=f.track_id
     GROUP BY f.release_id,f.track_id,f.field
  ), decisions AS (
-    SELECT d.release_id,NULL::uuid AS track_id,
+    SELECT d.release_id,
        CASE d.field_key WHEN 'artist' THEN 'album_artist' WHEN 'album_type' THEN 'album_types' ELSE d.field_key END AS field,
        to_jsonb(d)-ARRAY['id','release_id','scan_run_id','observed_at'] AS decision
     FROM release_field_decisions d JOIN ready USING (release_id)
-    WHERE d.action='uncertain_apply' AND (d.reason IS DISTINCT FROM 'inferred_value'
-      OR d.selected_source NOT IN ('default_fallback','display_fallback','folder_fallback','path_order_fallback','model_inferred','compilation'))
-    UNION ALL
-    SELECT m.release_id,t.id,o.field_name,jsonb_build_object('field_key',o.field_name,'selected_source',o.source_kind,
-        'selected_value',o.value,'reason','inferred_value','candidates',jsonb_build_array(o.value))
-    FROM ready JOIN media m USING (release_id) JOIN tracks t ON t.medium_id=m.id JOIN track_observations o ON o.track_id=t.id
-    WHERE t.source_status='present' AND o.inferred AND o.field_name IN ('title','artist','disc_number','track_number','isrc')
-      AND o.source_kind NOT IN ('default_fallback','display_fallback','folder_fallback','path_order_fallback','model_inferred','compilation') AND o.value<>''
+    WHERE d.action='uncertain_apply' AND d.reason IS DISTINCT FROM 'inferred_value'
  ), rejected AS (
     SELECT r.release_id,s.release_ids,s.directory_key,s.source_digest,s.model,c AS check_result,
        CASE c->>'field' WHEN 'album' THEN 'title' WHEN 'album_type' THEN 'album_types' WHEN 'medium' THEN 'media_type'
@@ -109,13 +102,13 @@ BEGIN
           AND t.source_status='present' AND c.check_result->>'target'=coalesce(nullif(regexp_replace(
           coalesce(t.cue_parent_relative_path,t.relative_path),'(^|/)[^/]*$',''),''),'.'))
  ), causes AS (
-    SELECT release_id,track_id,field,'uncertain' AS kind,
+    SELECT release_id,NULL::uuid AS track_id,field,'uncertain' AS kind,
        jsonb_build_object('decisions',jsonb_agg(decision ORDER BY decision->>'field_key'),
        'reason',(array_agg(decision->>'reason' ORDER BY decision->>'field_key'))[1],
        'value',(array_agg(decision->'selected_value' ORDER BY decision->>'field_key'))[1],
        'candidates',(array_agg(decision->'candidates' ORDER BY decision->>'field_key'))[1],
        'candidate_track_counts',(array_agg(decision->'candidate_track_counts' ORDER BY decision->>'field_key'))[1]) AS detail
-    FROM decisions GROUP BY release_id,track_id,field
+    FROM decisions GROUP BY release_id,field
     UNION ALL
     SELECT release_id,track_id,field,'model_external_mismatch',jsonb_build_object('value',shown,'candidates',
       (SELECT jsonb_agg(v->'value' ORDER BY ord) FROM jsonb_array_elements(rows) WITH ORDINALITY e(v,ord)

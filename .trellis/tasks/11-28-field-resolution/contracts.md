@@ -172,5 +172,6 @@ A1 分三条并行工作流：
   - `RefreshRelease(ctx context.Context, tx *sql.Tx, releaseID string) error`：重算该发行与它所有曲目的全部字段。
   - `RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error`
   - `RefreshTracks(ctx context.Context, tx *sql.Tx, trackIDs []string) error`：按曲目找到所属发行后重算。
+- 可重复读事务的快照可能早于取得目录写锁，插入时快照外的冲突以 `40001` 返回并由调用方重试，插入行数与待写入行数不符时返回取值行重复错误。
 - 取值表变化会影响搜索投影：调用方先刷新取值表，再刷新搜索。A1a 写清楚这个顺序由谁保证。
 - A1a 合入前，A1b、A1c 在 `fieldlayers` 包里先放一个同签名、什么都不做的函数（各自分支里自建该文件）。合并时以 A1a 的实现为准，桩文件丢弃。
