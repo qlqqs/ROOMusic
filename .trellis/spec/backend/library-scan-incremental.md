@@ -18,11 +18,11 @@
 #### 缓存与延迟封面
 
 - 缓存值为 `parser.AudioObservation` 去掉 `Artwork` 字节后的 JSON，保留 `ArtworkMIME`；超过 1 MiB 不缓存。缓存只保存解析器原始输出，不能把 organizer 或 CUE 覆盖后的观察写回缓存。
-- 增量命中必须同时满足 root/规范相对路径、文件大小、mtime 截到微秒和缓存版本一致。成功解析使用真实格式的 `parser.CacheVersion`；稳定读取后判型为 `ErrUnknownFormat` 时存 `c<CommonVersion>.unknown` 及空 JSON 对象。未知格式命中直接报告 unsupported_format 并保住旧来源。不做整秒降精度、Unicode 身份合并或内存目录树缓存。
+- 增量命中必须同时满足 root/规范相对路径、文件大小、mtime 截到微秒和缓存版本一致。成功解析使用真实格式的 `parser.CacheVersion`；稳定读取后的未知格式存 `c<CommonVersion>.unknown2` 及空 JSON 对象。旧 `.unknown` 项在升级后重新判型。全零文件头导致的 `incomplete_file` 撤回旧缓存，下轮即使大小、mtime 都相同也重新解析。未知格式命中直接报告 unsupported_format 并保住旧来源。不做整秒降精度、Unicode 身份合并或内存目录树缓存。
 - `ParseCueDocument(path, duration CueDurationReader, containmentRoot ...string)` 的父音频时长由调用方注入（`CueDurationReader func(string) (float64,error)`，直接解析实现为 `parser.AudioDuration`）：scanner 使用同一解析缓存，未命中才解析、计入 `files_parsed` 并写缓存；parser 其他调用方显式传入直接解析的默认实现，不保留旧签名包装，CUE sheet 每轮解析和末轨区间语义不变（2026-11-08 用户批准补充）。
 - 物理文件通过过滤、安全校验和 Stat 后才查缓存；CUE sheet 每次重新解析以保留诊断，父音频复用同一缓存。进入目录查询 `LIMIT 2001`，内存至多保留 2000 条；溢出部分及跨目录 CUE 父文件逐条查询。
 - 缓存只保存 parser 原始观察，不保存 organizer 推断结果；命中后仍经槽位按序构造并暂存观察，排空后执行 CUE 对齐、碟父目录范围对齐和 organizer。文件名的轨号、碟号与标题清理每轮重新判定，不因解析缓存冻结；附属目录封面候选在保存阶段按当前过滤规则列举，只有候选需要重写时才读取封面。
-- 解析成功或得到稳定的未知格式结果时，在槽位按序应用时于扫描 holder 上 upsert，写 `seen_scan_id=本次`；不等待候选提交，因为缓存只取决于源文件与解析器版本。I/O、已识别格式的解析失败、读取中变化均不缓存；两类命中项应用时登记 seen，按有界批次更新，目录切换及根排空后刷新。
+- 解析成功或得到稳定的未知格式结果时，在槽位按序应用时于扫描 holder 上 upsert，写 `seen_scan_id=本次`；不等待候选提交，因为缓存只取决于源文件与解析器版本。I/O、文件不完整、已识别格式的解析失败、读取中变化均不缓存；两类命中项应用时登记 seen，按有界批次更新，目录切换及根排空后刷新。
 - 遍历结束、未取消且无 `walk_error` 时清理本根 `seen_scan_id IS DISTINCT FROM 本次` 的缓存项，涵盖过滤、排除、删除和读失败来源；取消或目录读失败不清理。缓存读写/清理失败只记 WARN `library.scan.parse_cache_failed`，按未命中处理，不改变扫描完整性，不额外重试或引入替代存储。
 - 缓存命中且 MIME 非空时，观察置 `ArtworkDeferred=true`；`StageObservation` 在同一 `organization_scope` 且同一 `artwork_scope` 内去重，把 `artwork` 或 `artwork_deferred` 都算封面，后来者同时清除字节、MIME 与 deferred；因此同目录不同专辑、同一多碟专辑的各物理碟目录各按格式保留一份，同目录同专辑的不同格式版本各保留一份，无专辑证据的根目录文件，以及无专辑证据且标题与曲目艺人均来自标签的子目录物理文件，各按路径保留内嵌封面。`EmbeddedArtworks()` 按碟序/曲序列出全部有字节或 deferred 的观察，`EmbeddedArtwork()` 返回其首个。
 - 保存候选封面时，deferred 观察经路径安全校验后现读音频取封面；读取失败记 `artwork_unreadable` 后继续下一首内嵌、再下一档文件夹封面；第 1 档精确名命中时不读 deferred（`artwork_deferred_loads` 只统计实际现读次数）。受管封面存储/绑定/清理失败仍阻断完整成功。候选被跳过时不触发 deferred 读取。
@@ -32,7 +32,7 @@
 - 读取带 ID3v2 的 FLAC 时，`parser.CommonVersion` 从 7 升到 8。旧的未知格式键 `c7.unknown` 也会失效，使带 ID3v2 的 FLAC 在下次扫描重新判型。缓存以路径、大小、微秒 mtime 定位，按观察内真实格式核对解析版本。旧观察缺少格式或版本不匹配时重新读取。命中时无需打开文件头。升级后的第一次扫描重读一次，实际读取量随格式和缓存而异。
 - M4A 的独立版本为 2（当前 `c9.f2`），其余格式为 1（`c9.f1`）。只有 `alac` 读取 sample entry 的 `samplesize`，有效 ALAC cookie 的位深优先。AAC 的 `mp4a` 和 `enca` 位深为 0，写入数据库为 NULL。
 - `AudioObservation` 字段、类型、含义或共用解析规则（兜底、分隔、多值、歌词、日期以及 parser 内编号推断）改变，升 `CommonVersion`，使所有格式重新解析；只改某格式读取，升该格式版本；新增格式只加版本 1，不使其他格式失效。
-- `ingest.GroupingVersion=9`。覆盖同样观察所产生的 Release 图，包括 organizer、folder_metadata、抓轨证据、字段决定、归组证据、署名/艺人、流派、作品、搜索投影字段与封面选择。只改这些规则时仅升归组版本，使所有候选重写并继续使用有效的解析缓存。
+- `ingest.GroupingVersion=11`。覆盖同样观察所产生的 Release 图，包括 organizer、folder_metadata、抓轨证据、字段决定、归组证据、署名/艺人、流派、作品、搜索投影字段与封面选择。只改这些规则时仅升归组版本，使所有候选重写并继续使用有效的解析缓存。
   - 2026-11-25 清空 `same_dir_split` 无专辑标签候选的推断专辑名，与 AAC 位深改动同批，从 4 升到 5。
   - 2026-11-24 子目录零散单曲按路径归组并保留各自的内嵌封面，从 3 升到 4。
   - 2026-11-26 混放归组、真实曲号与附属文件从 7 升到 8。仅升级这批规则时解析缓存仍可命中，候选重写一次。
@@ -73,4 +73,4 @@
 
 ## 正在写入的来源
 
-音频与 CUE 进入解析或缓存匹配前按 mtime 等待 2 分钟。扫描用保住来源的路径跳过负向对账，报告按每根的物理路径去重记录 `files.waiting_for_write`。每根把涉及目录放入一个监听批次，截止时间取最年轻文件的 mtime 加 2 分钟，网络根和等待首次监听基线的根也能补扫。补扫再发现写入时按新的 mtime 续期。应用集成夹具默认用写入静止时长 0 立即扫描；验证静止窗口的用例使用 2 分钟。
+音频与 CUE 进入解析或缓存匹配前按 mtime 等待 2 分钟。扫描用保住来源的路径跳过负向对账，报告按每根的物理路径去重记录 `files.waiting_for_write`。每根把涉及目录放入一个监听批次，截止时间取最年轻文件的 mtime 加 2 分钟，网络根和等待首次监听基线的根也能补扫。补扫再发现写入时按新的 mtime 续期。静止窗口过后仍无法判型且文件头全为零时，该物理路径也计入等待。身份规划前按目录补扫范围暂缓相关归组，保留旧曲目，后续扫描重新探测。应用集成夹具默认用写入静止时长 0 立即扫描；验证静止窗口的用例使用 2 分钟。

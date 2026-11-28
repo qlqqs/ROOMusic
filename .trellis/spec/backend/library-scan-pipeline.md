@@ -10,7 +10,7 @@
   扫描保留这些音频参数和标签，不在此拒绝浮点、DSD 或特殊位深；播放白名单与位深关卡另行决定能否交付。
   `wavpack_dsd` 的位深记 1，采样率记原生 DSD 采样率（基础率 × `0x0e` 子块的倍率 × 8），时长为头部总样本数（每个计数打包 8 个 DSD 位）× 8 ÷ 原生采样率；仍只入库、浏览，不播放。
   WavPack 总样本数已知时只读取取得参数所需的首个声道组，有声道信息子块则首块即可停止；未知时才遍历全部块头累计样本数。
-- 支持格式的扩展名、`.aac .wma .mka .tak` 和无扩展名均可进入探测。读出支持的格式即按真实格式解析；无可识别的文件头记 unsupported_format，已识别后结构损坏记 parse_failure。
+- 支持格式的扩展名、`.aac .wma .mka .tak` 和无扩展名均可进入探测。读出支持的格式即按真实格式解析；无法判型时，文件非空且前 4 KiB（较短时取全部）全为零，记 `incomplete_file` 并暂缓所在目录。其他未知格式记 `unsupported_format`，已识别后结构损坏记 `parse_failure`。
   扩展名表统一由 `library/scan_filter.go` 维护；不支持格式按下表诊断、计跳过并保住旧来源，不令 root 不完整。
 - APE/WavPack 共用 APEv2 页脚标签（可位于 ID3v1 之前），文本多值逐个交给 `setAudioTag`，`TRACK`/`DISC` 映射到位置键；
   前封面只接收 JPEG/PNG，畸形标签整段忽略。AIFF 读取 ID3 块，`NAME`/`AUTH` 只补缺失值；WAV 读取 `id3 `/`ID3 ` 块（与 AIFF 共用 `parseID3Chunk`），ID3 为准，`LIST/INFO` 在全部块读完后只补缺失字段与未出现的署名角色，块顺序不影响结果；
@@ -25,6 +25,7 @@
 | 隐藏项、名单、用户排除、非候选扩展名 | 无 | 不计、不保住 | 完整 |
 | 候选断链或越界链接 | `broken_or_escaped_link` | 1，file（CUE 为 cue_sheet） | 完整 |
 | 候选 Stat 失败 / 非普通文件 | `permission_error` / `non_regular_file` | 1，file（CUE 为 cue_sheet） | 完整 |
+| 音频文件头全为零且无法判型 | `incomplete_file` / “文件不完整，可能还在下载” | 物理文件计等待及跳过，受影响的 CUE sheet 也计跳过；整目录暂缓归组，保住已有曲目 | 完整 |
 | 不支持格式 / 音频解析失败 | `unsupported_format` / `parse_failure` | 1，file | 完整 |
 | 音频、CUE 读取前后修改时间变化 | 跳过变化来源 | 每个文件或 sheet 一次，撤回本轮相关暂存与缓存，保住已有物理及虚拟来源 | 完整 |
 | 子目录读不了 | `walk_error` / “文件夹读不了” | 每目录 1，directory | 完整 |

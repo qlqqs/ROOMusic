@@ -60,7 +60,7 @@ func inferFilenameNumbers(stem string) filenameNumbers {
 			if match[2] >= 0 {
 				result.Disc = filenameNumber(stem[match[2]:match[3]])
 				result.pattern = "disc_track"
-				if strings.ContainsAny(stem[match[3]:match[4]], "-._") {
+				if strings.IndexFunc(stem[match[3]:match[4]], unicode.IsSpace) < 0 {
 					result.pattern = "explicit_disc_track"
 				}
 				result.firstEnd = filenamePrefixEnd(stem, match[3])

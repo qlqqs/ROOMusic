@@ -3,13 +3,15 @@ package parser
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 )
 
 var ErrUnknownFormat = errors.New("无法识别音频格式")
+var ErrIncompleteFile = fmt.Errorf("%w：文件不完整，可能还在下载", ErrUnknownFormat)
 
 func detectFormat(reader io.ReaderAt, size int64) (string, int64, error) {
-	var head [16]byte
+	var head [4096]byte
 	n, err := reader.ReadAt(head[:], 0)
 	if err != nil && err != io.EOF {
 		return "", 0, err
@@ -26,7 +28,7 @@ func detectFormat(reader io.ReaderAt, size int64) (string, int64, error) {
 		if end == size {
 			return ".mp3", end, nil
 		}
-		n, err = reader.ReadAt(head[:], end)
+		n, err = reader.ReadAt(head[:16], end)
 		if err != nil && err != io.EOF {
 			return "", 0, err
 		}
@@ -43,6 +45,9 @@ func detectFormat(reader io.ReaderAt, size int64) (string, int64, error) {
 		return "", 0, ErrUnknownFormat
 	}
 	format, err := detectUntaggedFormat(reader, size, b)
+	if errors.Is(err, ErrUnknownFormat) && n > 0 && len(bytes.Trim(b, "\x00")) == 0 {
+		err = ErrIncompleteFile
+	}
 	return format, 0, err
 }
 

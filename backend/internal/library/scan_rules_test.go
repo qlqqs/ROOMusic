@@ -220,6 +220,53 @@ func TestScannerOnlyDiagnosesKnownUnsupportedAudioExtensions(t *testing.T) {
 	})
 }
 
+func TestScannerDiagnosesIncompleteAndUnknownAudio(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, message string
+		offset              int
+	}{
+		{"pending.m4a", "incomplete_file", "文件不完整，可能还在下载", 4096},
+		{"pending.flac", "incomplete_file", "文件不完整，可能还在下载", 4096},
+		{"unknown.flac", "unsupported_format", "不支持的音频格式", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, tc.name)
+			data := make([]byte, 64*1024)
+			copy(data[tc.offset:], "unrecognized content")
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, parseErr := parser.ParseAudioFile(path)
+			if parseErr == nil {
+				t.Fatal("合成文件被识别为有效音频")
+			}
+			stop := errors.New("已捕获诊断")
+			executor := &cleanupFailureScanExecutor{diagnosticError: stop}
+			pipeline := &scanPipeline{
+				ctx: t.Context(), service: &Service{}, executor: executor,
+				cache: &parseCache{}, scanID: "scan-id", root: registeredRoot{ID: "root-id", Path: root},
+			}
+			err = pipeline.apply(scanSlot{relative: tc.name, audio: []scanAudio{{
+				path: path, relative: tc.name, info: info, err: parseErr,
+			}}})
+			if !errors.Is(err, stop) {
+				t.Fatalf("应用音频解析结果 = %v，期望写入诊断", err)
+			}
+			if got := executor.diagnosticKinds; len(got) != 1 || got[0] != tc.kind {
+				t.Errorf("诊断类别 = %v，期望 [%s]", got, tc.kind)
+			}
+			if got := executor.diagnosticMessages; len(got) != 1 || got[0] != tc.message {
+				t.Errorf("诊断文字 = %q，期望 [%q]", got, tc.message)
+			}
+		})
+	}
+}
+
 func TestTrackSourceIdentityIsStableOnlyForSameRootAndPath(t *testing.T) {
 	originalIdentity, err := createTrackSourceIdentity("root-one", "album/./song.mp3")
 	if err != nil {

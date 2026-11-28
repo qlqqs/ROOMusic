@@ -17,8 +17,8 @@ const (
 	maxParseCacheBytes       = 1 << 20
 )
 
-// 未知格式的探测结果只随通用规则升版。
-var unknownFormatCacheVersion = "c" + strconv.Itoa(parser.CommonVersion) + ".unknown"
+// 旧的 unknown 项可能来自未下载的文件头，升级后单独重探这类缓存。
+var unknownFormatCacheVersion = "c" + strconv.Itoa(parser.CommonVersion) + ".unknown2"
 
 type incrementalStats struct {
 	filesParsed, parseCacheHits, parseCacheWrites              int64
@@ -155,7 +155,7 @@ func (cache *parseCache) applyAudio(ctx context.Context, audio scanAudio) {
 		return
 	}
 	cache.stats.filesParsed++
-	if errors.Is(audio.err, parser.ErrUnknownFormat) {
+	if errors.Is(audio.err, parser.ErrUnknownFormat) && !errors.Is(audio.err, parser.ErrIncompleteFile) {
 		cache.write(ctx, audio, unknownFormatCacheVersion, []byte("{}"))
 		return
 	}

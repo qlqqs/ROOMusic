@@ -16,6 +16,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -530,6 +531,16 @@ func (service *Service) scanRootWithOptions(ctx context.Context, executor scanEx
 			if err := ingest.AlignModelStagingScopes(ctx, executor, scanID, root.ID); err != nil {
 				complete = false
 				captureProcessingError(err)
+			}
+		}
+		if len(pipeline.incompleteDirs) > 0 {
+			// 与目录补扫共用多碟、CUE 和已有分组的范围，避免只保存半张专辑。
+			dirs, err := root.expandDirectories(ctx, executor, scanTarget{directories: slices.Collect(maps.Keys(pipeline.incompleteDirs))})
+			if err == nil {
+				err = ingest.HoldIncompleteDirectories(ctx, executor, scanID, root.ID, dirs)
+			}
+			if err != nil {
+				return errors.Join(err, pipeline.diagnose("", "staging_write_failure", "无法暂缓不完整文件所在目录"))
 			}
 		}
 		// 先规划曲目身份（遍历已经结束，complete 即遍历证据是否完整）；规划失败时暂存行没有完整的规划，不能写入。
@@ -1521,7 +1532,7 @@ func (service *Service) recordDiagnosticWith(context context.Context, executor s
 		return err
 	}
 	switch kind {
-	case "unsupported_format", "parse_failure", "permission_error":
+	case "unsupported_format", "parse_failure", "permission_error", "incomplete_file":
 	default:
 		return nil
 	}
@@ -1536,7 +1547,7 @@ func (service *Service) recordDiagnosticWith(context context.Context, executor s
 	), displaced AS (
 		DELETE FROM scan_diagnostics WHERE id=(
 			SELECT id FROM ranked
-			WHERE (kind NOT IN ('unsupported_format','parse_failure','permission_error') OR occurrence>1)
+			WHERE (kind NOT IN ('unsupported_format','parse_failure','permission_error','incomplete_file') OR occurrence>1)
 			AND NOT EXISTS (SELECT 1 FROM ranked WHERE kind=$3)
 			ORDER BY id DESC LIMIT 1
 		) RETURNING id
