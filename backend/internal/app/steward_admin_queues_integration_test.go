@@ -2,10 +2,12 @@ package app
 
 import (
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
 )
 
@@ -68,4 +70,50 @@ func TestPostgreSQLStewardAdminQueuesConflictPlan(t *testing.T) {
 	if countRows(t, app, "SELECT count(*) FROM operations") != before {
 		t.Error("方案确认前出现了写入操作")
 	}
+}
+
+func TestPostgreSQLStewardAdminQueuesDismissalPlan(t *testing.T) {
+	f, _, choice, _ := selectionFixture(t)
+	app := f.application
+	model := newStewardAPIFixture(t, app, f.admin)
+	conversation := model.conversation(t, "assistant")
+	const (
+		dismissTool = "api_dismiss_match_conflict"
+		listTool    = "api_list_conflicts"
+		reason      = "标题或艺人有差异，曲目不足以支持对应"
+	)
+	response := model.askSteps(t, conversation, "这张合成发行的标题或艺人与候选不一致，处理外部匹配冲突",
+		stewardAPIStep{"call_api", map[string]any{"tool": listTool, "input": map[string]any{"state": "open"}}},
+		stewardAPIStep{"call_api", map[string]any{"tool": dismissTool, "input": map[string]any{
+			"id": f.a, "source": choice.Source, "snapshot_id": choice.SnapshotID, "reason": reason,
+		}}},
+	)
+	plan := model.plan(t, response, dismissTool)
+	if !plan.Items[0].Revertible {
+		t.Fatalf("确认不对应方案应标为可撤销，实际 %+v", plan.Items[0])
+	}
+	f.assertCount(t, 0, `SELECT count(*) FROM curation_match_dismissals WHERE release_id=$1`, f.a)
+	requireStewardAPIStatus(t, model.confirm(t, conversation, plan, nil, nil), http.StatusOK)
+	out := stewardAPICallOutput(t, model.call(t, conversation, dismissTool))
+	operationID, _ := out["operation_id"].(string)
+	if !uuid.Valid(operationID) {
+		t.Fatalf("确认方案未返回有效收据：%v", out)
+	}
+	f.assertCount(t, 1, `SELECT count(*) FROM curation_active_match_dismissals
+ WHERE release_id=$1 AND operation_id=$2 AND reason=$3`, f.a, operationID, reason)
+
+	model.ask(t, conversation, listTool, map[string]any{"state": "dismissed"})
+	list := model.call(t, conversation, listTool)
+	stewardAPICallOutput(t, list)
+	var result struct {
+		Items []struct {
+			ReleaseID string `json:"release_id"`
+		}
+	}
+	requireCurationOK(t, json.Unmarshal(list.Output, &result))
+	if len(result.Items) != 1 || result.Items[0].ReleaseID != f.a {
+		t.Fatalf("工具应转发 state=dismissed 并列出刚忽略的发行 %s，实际 %s", f.a, list.Output)
+	}
+	f.undo(t, operationID)
+	f.assertCount(t, 0, `SELECT count(*) FROM curation_match_dismissals WHERE release_id=$1`, f.a)
 }

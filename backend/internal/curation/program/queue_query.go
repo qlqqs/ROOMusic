@@ -41,6 +41,9 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  LEFT JOIN visible v ON v.id=work.queue_release_id
  LEFT JOIN curation_stable_releases stable ON stable.id=work.queue_release_id
  WHERE work.subject=$1 AND settings.id=1
+ AND (work.subject NOT IN ('release','fingerprint') OR s.manual_requested_at IS NOT NULL
+      OR r.status='try_later' AND r.result->>'manual_recheck'='true'
+      OR NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=r.target_id))
  AND (work.needs_work OR (work.queue_release_id IS NOT NULL AND ((work.status IN ('try_later','unmatched','conflict') OR work.subject='release' AND work.status='matched') AND work.next_attempt_at<=$2 OR work.subject='release' AND work.status='try_later' AND work.result ? 'retry')))
  AND (v.id IS NOT NULL OR (work.subject='artist_media' AND work.queue_release_id IS NULL))
  AND (work.subject NOT IN ('lyrics','fingerprint') OR EXISTS (SELECT FROM tracks t JOIN media m ON m.id=t.medium_id

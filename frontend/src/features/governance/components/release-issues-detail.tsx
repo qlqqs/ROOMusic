@@ -12,7 +12,7 @@ import styles from "./release-issues-detail.module.css";
 
 type ReleaseIssuesDetailProps = {
   issues: ReleaseIssuesDTO;
-  /** 不能核对的字段行尾的操作（打开编辑并定位到这个字段）：由调用方提供，这个组件只负责呈现问题。 */
+  /** 每个字段行尾的编辑操作（打开编辑并定位到这个字段），可以核对的字段排在核对操作之后：由调用方提供，这个组件只负责呈现问题。 */
   renderFieldAction?: ((field: FieldIssueDTO) => ReactNode) | undefined;
   /** 可以核对的字段与归组、缺失曲目两节的核对操作。 */
   renderReviewAction?: ((issue: ReviewSubject) => ReactNode) | undefined;
@@ -110,9 +110,8 @@ function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fiel
                   <ReviewState status={field.status} review={field.review} staleText="核对之后各曲目的值变了" />
                   {renderReviewAction?.({ issue: field.issue ?? (field.field as ReviewableIssue), basis: field.basis, status: field.status, review: field.review, value: field.value })}
                 </>
-              ) : (
-                renderFieldAction?.(field)
-              )}
+              ) : null}
+              {renderFieldAction?.(field)}
             </div>
           </li>
         ))}

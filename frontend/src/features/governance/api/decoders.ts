@@ -324,6 +324,7 @@ const OPERATION_TYPES = [
   "artist_external_bio",
   "model_correction",
   "model_correction_withdrawal",
+  "curation_match_dismissal",
 ] as const;
 export type OperationType = (typeof OPERATION_TYPES)[number];
 
@@ -511,6 +512,13 @@ const localModelGroupingChangesDecoder = d.object({
 // 按发行撤回其中一张时另记一条 model_correction_withdrawal（它自己不能再撤销）。
 const modelCorrectionChangesDecoder = d.object({ kind: d.literal("model_correction"), fields: d.integer({ min: 0 }) });
 const modelCorrectionWithdrawalChangesDecoder = d.object({ kind: d.literal("model_correction_withdrawal") });
+// 外部匹配冲突确认不对应：来源、当时的候选快照与理由（不可信文本）；撤销记录带的是被撤销的那一条的内容。
+const matchDismissalChangesDecoder = d.object({
+  kind: d.literal("curation_match_dismissal"),
+  source: d.string({ min: 1, max: MAX_PROVIDER }),
+  snapshot_id: d.uuid(),
+  reason: d.string({ max: 4000 }),
+});
 
 // 艺人的治理（M5 ⑤，都不能撤销：合并的反向是拆开，改名的反向是再改名）。名字是当时的快照。
 const artistSnapshotDecoder = d.object({ id: d.uuid(), name: d.string() });
@@ -551,7 +559,8 @@ type OperationChanges =
   | d.Infer<typeof autoInvalidationChangesDecoder>
   | d.Infer<typeof trackAutoInvalidationChangesDecoder>
   | d.Infer<typeof modelCorrectionChangesDecoder>
-  | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>;
+  | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>
+  | d.Infer<typeof matchDismissalChangesDecoder>;
 // 按 kind 选择解码器；未知的 kind 整体拒绝（后端新增操作类型时，样本契约测试先失败，在这里补上才算确认前端已经知道）。
 const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   const kind = typeof input === "object" && input !== null && "kind" in input ? input.kind : undefined;
@@ -579,14 +588,16 @@ const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   if (kind === "artist_candidate_ignore") return artistIgnoreChangesDecoder(input, path);
   if (kind === "model_correction") return modelCorrectionChangesDecoder(input, path);
   if (kind === "model_correction_withdrawal") return modelCorrectionWithdrawalChangesDecoder(input, path);
+  if (kind === "curation_match_dismissal") return matchDismissalChangesDecoder(input, path);
   throw new d.DecodeError(`${path}.kind`, "不是已知的操作类型");
 };
 
 // 操作的来源（M6 C6）：经管家对话（确认方案后执行时带 plan_id，直接执行时没有）或 MCP 令牌；页面上的操作没有来源（null 或省略）。
 // C7：Steward 模式下审查批准后执行的项另带 review_id 与该项的审查结论 review_decision。
 // M7 A：后台自动整理的操作来源是 curation，带来源的种类（外部源或模型）、标识与依据的摘要；标识与依据按不可信文本显示。
+// web：页面上的按组对应（与管家共用写入，须带来源），显示上与没有来源的页面操作相同。
 const operationOriginDecoder = d.object({
-  source: d.oneOf(["chat", "mcp", "curation"] as const),
+  source: d.oneOf(["chat", "mcp", "curation", "web"] as const),
   provider_kind: d.optional(d.nullable(d.oneOf(["source", "model"] as const))),
   provider: d.optional(d.nullable(d.string({ max: MAX_PROVIDER }))),
   basis: d.optional(d.nullable(d.string({ max: 500 }))),

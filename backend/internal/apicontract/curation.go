@@ -6,6 +6,13 @@ func ConflictCategories() []string {
 	return []string{"structure", "duration", "text", "identifier", "grouping", "other"}
 }
 
+const (
+	ConflictOpen      = "open"
+	ConflictDismissed = "dismissed"
+)
+
+func ConflictStates() []string { return []string{ConflictOpen, ConflictDismissed} }
+
 const RelaxedMatchAll = "all"
 
 func RelaxedMatchScopes() []string { return []string{RelaxedMatchAll, "version_uncertain"} }

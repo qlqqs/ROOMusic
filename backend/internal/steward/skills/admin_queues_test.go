@@ -46,7 +46,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 	definitions = append(definitions, governancetools.StewardTools(nil, nil)...)
 	definitions = append(definitions, librarytools.BrowseTools(nil)...)
 	definitions = append(definitions, librarytools.ConfigTools(nil, nil, nil)...)
-	definitions = append(definitions, curationtools.RegroupLocalFiles(nil))
+	definitions = append(definitions, curationtools.RegroupLocalFiles(nil), curationtools.MatchReleaseExternal(nil))
 	definitions = append(definitions, web.New(nil, nil, nil, nil).StewardTools()...)
 	definitions = append(definitions, apitools.Definitions(http.NewServeMux(), nil)...)
 	registered := make(map[string]bool, len(definitions))
@@ -56,7 +56,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 
 	// 技能中的工具、字段和筛选值都用行内代码。
 	fieldsAndFilters := []string{
-		"input_schema", "raw_tags", "inferred_fields", "issue", "basis", "basis_token", "source", "snapshot_id", "external_id",
+		"input_schema", "raw_tags", "inferred_fields", "issue", "basis", "basis_token", "source", "snapshot_id", "external_id", "reason",
 		"fields", "uncertain", "model_external_mismatch", "model_rejected", "grouping", "missing_tracks",
 	}
 	inlineName := regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)*)`")

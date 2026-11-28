@@ -87,6 +87,8 @@ var Exclusions = map[string]string{
 	"PATCH /api/v1/me/playback/devices/{device_id}":                        "个人播放设备协议与播放区控制",
 	"PATCH /api/v1/me/steward/conversations/{id}":                          "用户对话管理",
 	"PATCH /api/v1/me/steward/memories/{id}":                               "个人记忆管理",
+	"POST /api/v1/admin/curation/releases/{id}/external-match/preview":     "管家通过 match_release_external 预览对应",
+	"POST /api/v1/admin/curation/releases/{id}/external-match":             "管家通过 match_release_external 确认对应",
 	"POST /api/v1/admin/plugins/preview":                                   "上传二进制插件压缩包取得预览令牌",
 	"POST /api/v1/auth/login":                                              "身份认证与首次初始化",
 	"POST /api/v1/auth/logout":                                             "身份认证与首次初始化",

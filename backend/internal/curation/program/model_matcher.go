@@ -27,11 +27,7 @@ func NewModelMatcher(db *sql.DB, writer *curation.Writer, sources *curation.Sour
 	return &ModelMatcher{db: db, writer: writer, sources: sources}
 }
 
-type MatchChange struct {
-	Field  string `json:"field"`
-	Before any    `json:"before"`
-	After  any    `json:"after"`
-}
+type MatchChange = curation.MatchChange
 type MatchPlan struct {
 	Verification MatchVerification `json:"verification"`
 	Changes      []MatchChange     `json:"changes"`
@@ -52,10 +48,7 @@ type ApplyOptions struct {
 	Source                                                 curation.Source
 	Key, Batch, ConfirmedBy, PendingItemID, ConversationID string
 }
-type MatchApplied struct {
-	OperationID  string   `json:"operation_id,omitempty"`
-	OperationIDs []string `json:"operation_ids"`
-}
+type MatchApplied = curation.MatchApplied
 
 func staleItem() error { return operations.Conflict("item_stale", "待定项证据已变更") }
 func (m *ModelMatcher) evidence(ctx context.Context, q operations.Queryer, id string) (catalog.CurationEvidence, error) {
@@ -244,12 +237,12 @@ func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, exte
 		return MatchPlan{}, operations.Conflict("nothing_to_apply", "已有相同的外部对应")
 	}
 	if match.Level == "release_group" {
-		plan.Changes = []MatchChange{{"release_group_match", optionalText(e.ReleaseGroupMatchID), groupID}}
+		plan.Changes = []MatchChange{{Field: "release_group_match", Before: optionalText(e.ReleaseGroupMatchID), After: groupID}}
 		for _, track := range p.tracks {
-			plan.Changes = append(plan.Changes, MatchChange{"track_title/" + track.TrackID, track.ExpectedScan["title"], track.Fields["title"].Value})
+			plan.Changes = append(plan.Changes, MatchChange{Field: "track_title/" + track.TrackID, Before: track.ExpectedScan["title"], After: track.Fields["title"].Value})
 		}
 	} else {
-		plan.Changes = []MatchChange{{"external_link", optionalText(before), externalID}, {"track_links", linked, len(match.Pairs)}}
+		plan.Changes = []MatchChange{{Field: "external_link", Before: optionalText(before), After: externalID}, {Field: "track_links", Before: linked, After: len(match.Pairs)}}
 	}
 	for _, field := range catalog.CorrectableFields {
 		if intent, ok := p.fields[field.Name]; ok {
@@ -260,14 +253,14 @@ func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, exte
 			case "album_artist":
 				old = albumArtist(e)
 			}
-			plan.Changes = append(plan.Changes, MatchChange{field.Name, old, intent.Value})
+			plan.Changes = append(plan.Changes, MatchChange{Field: field.Name, Before: old, After: intent.Value})
 		}
 	}
 	if p.group.link {
-		plan.Changes = append(plan.Changes, MatchChange{"group_external_link", nil, groupID})
+		plan.Changes = append(plan.Changes, MatchChange{Field: "group_external_link", Before: nil, After: groupID})
 	}
 	if p.group.joinID != "" {
-		plan.Changes = append(plan.Changes, MatchChange{"group", e.GroupID, p.group.joinID})
+		plan.Changes = append(plan.Changes, MatchChange{Field: "group", Before: e.GroupID, After: p.group.joinID})
 	}
 	return plan, nil
 }

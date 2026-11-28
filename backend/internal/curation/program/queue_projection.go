@@ -152,8 +152,9 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 	// 文件内容变化或规则升级才重新开启终止项。只检查有断点的发行。
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_work_states s SET status='pending',retry_count=0,result=result-'retry',
        next_attempt_at=NULL,needs_work=true,input_digest='',identity_digest=NULL,generation=generation+1,updated_at=now()
-       WHERE subject='release' AND target_id=ANY($1::uuid[]) AND result ? 'retry' AND
-       (match_rule_version<>$2 OR file_digest IS DISTINCT FROM curation_release_file_digest(s.target_id))`, ids, MatchRuleVersion); err != nil {
+       WHERE subject='release' AND target_id=ANY($1::uuid[]) AND result ? 'retry'
+       AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=s.target_id)
+       AND (match_rule_version<>$2 OR file_digest IS DISTINCT FROM curation_release_file_digest(s.target_id))`, ids, MatchRuleVersion); err != nil {
 		return err
 	}
 	// 使用仍由自动识别持有的对应登记升级，避免回填先把版本号推进而漏掉复核。
@@ -260,6 +261,9 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 }
 
 func releaseQueueNeeds(e catalog.CurationEvidence, state curation.WorkState, d releaseDigests, opts projectionOptions) bool {
+	if skipDismissedMatch(state, d.file) {
+		return false
+	}
 	if snapshotRequest(state) != nil || albumTypeBackfillGroup(e, state) != "" {
 		return true
 	}

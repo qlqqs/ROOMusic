@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "item_stale",
+      "message": "待定项证据已变更"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

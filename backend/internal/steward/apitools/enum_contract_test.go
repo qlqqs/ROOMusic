@@ -14,8 +14,11 @@ import (
 func TestEndpointEnumContracts(t *testing.T) {
 	fields := endpointInputFields(t)
 	const conflictCategory = "api_list_conflicts.category"
+	const conflictState = "api_list_conflicts.state"
 	want := map[string][]string{
 		conflictCategory:                                    apicontract.ConflictCategories(),
+		conflictState:                                       apicontract.ConflictStates(),
+		"api_dismiss_match_conflict.source":                 {apicontract.MusicBrainz},
 		"api_select_match.source":                           {apicontract.MusicBrainz},
 		"api_list_relaxed_matches.scope":                    append(apicontract.RelaxedMatchScopes(), ""),
 		"api_revert_relaxed_matches.scope":                  apicontract.RelaxedMatchScopes(),
@@ -69,8 +72,11 @@ func TestEndpointEnumContracts(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			got := fields[path].Enum
 			assertEndpointEnum(t, got, want[path])
-			if path == conflictCategory {
+			switch path {
+			case conflictCategory:
 				assertEndpointEnum(t, got, []string{"structure", "duration", "text", "identifier", "grouping", "other"})
+			case conflictState:
+				assertEndpointEnum(t, got, []string{"open", "dismissed"})
 			}
 		})
 	}

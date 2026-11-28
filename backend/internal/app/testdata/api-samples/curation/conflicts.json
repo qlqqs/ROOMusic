@@ -28,6 +28,7 @@
         "checked_at": "2026-01-01T00:00:01Z",
         "conflicts": [],
         "directory": "Album A",
+        "dismissal": null,
         "found_via_hint": false,
         "group_id": "00000000-0000-4000-8000-000000000003",
         "reason": "ambiguous_editions",
@@ -66,6 +67,7 @@
           "insufficient_evidence"
         ],
         "directory": "合成跨类别冲突发行",
+        "dismissal": null,
         "found_via_hint": false,
         "group_id": "00000000-0000-4000-8000-000000000006",
         "reason": "track_count",
@@ -91,6 +93,7 @@
         "structure": 1,
         "text": 1
       },
+      "dismissed": 0,
       "total": 2
     }
   },

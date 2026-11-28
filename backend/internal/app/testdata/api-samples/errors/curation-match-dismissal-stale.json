@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "item_stale",
+      "message": "冲突快照已变化"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

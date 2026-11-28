@@ -3,7 +3,10 @@ package curation
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -119,6 +122,17 @@ type MatchChoice struct {
 }
 
 func (w *Writer) MatchConflicts(ctx context.Context, page, size int, filter ...string) (json.RawMessage, error) {
+	return w.MatchConflictsByState(ctx, page, size, filter, nil)
+}
+
+func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filter, states []string) (json.RawMessage, error) {
+	state := apicontract.ConflictOpen
+	if len(states) > 0 {
+		if len(states) != 1 || !slices.Contains(apicontract.ConflictStates(), states[0]) {
+			return nil, operations.Invalid("invalid_input", "冲突处理状态无效")
+		}
+		state = states[0]
+	}
 	category := ""
 	if len(filter) > 0 {
 		if len(filter) != 1 || !validConflictCategory(filter[0]) {
@@ -132,6 +146,7 @@ func (w *Writer) MatchConflicts(ctx context.Context, page, size int, filter ...s
  conflicts AS (
    SELECT m.*,r.group_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
      coalesce(r.relative_directory,'') AS directory,
+     CASE WHEN d.operation_id IS NOT NULL THEN jsonb_build_object('operation_id',d.operation_id,'reason',d.reason,'created_at',d.created_at) END AS dismissal,
      ARRAY(SELECT category FROM (
        SELECT DISTINCT coalesce(mapping.category,'other') AS category
        FROM (
@@ -140,16 +155,17 @@ func (w *Writer) MatchConflicts(ctx context.Context, page, size int, filter ...s
        ) c LEFT JOIN mapping USING(code)
      ) item_categories ORDER BY array_position($6::text[],category)) categories
    FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
-   JOIN curation_eligible_releases eligible ON eligible.id=v.id WHERE m.status='conflict'
- ), filtered AS (SELECT * FROM conflicts WHERE $3::text='' OR $3=ANY(categories)),
+   JOIN curation_eligible_releases eligible ON eligible.id=v.id
+   LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict'
+ ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (dismissal IS NOT NULL)=($7='dismissed')),
  category_counts AS (
-   SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) GROUP BY category
+   SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category
  )
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(m)-'multiple_editions'-'match_operation_id') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
  (SELECT * FROM filtered ORDER BY checked_at DESC,release_id,source LIMIT $2 OFFSET ($1::bigint-1)*$2) m),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
- 'summary',jsonb_build_object('total',(SELECT count(*) FROM conflicts),'categories',
+ 'summary',jsonb_build_object('total',(SELECT count(*) FROM conflicts WHERE dismissal IS NULL),'dismissed',(SELECT count(*) FROM conflicts WHERE dismissal IS NOT NULL),'categories',
    (SELECT jsonb_object_agg(category,coalesce(n,0)) FROM unnest($6::text[]) c(category) LEFT JOIN category_counts USING(category))))`,
-		page, size, category, codes, categories, conflictCategories)
+		page, size, category, codes, categories, conflictCategories, state)
 	return w.pageWithArtworks(ctx, row)
 }

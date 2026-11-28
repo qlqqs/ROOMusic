@@ -1,5 +1,5 @@
 import { PencilLine, TriangleAlert, Wand } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
@@ -101,12 +101,21 @@ function planOf(state: TrackCorrectionStateDTO, edits: Partial<Record<TrackCorre
   return { changes, errors, fields: Object.keys(changes) as TrackCorrectableField[] };
 }
 
-function FieldEditor({ field, draft, error, disabled, onChange }: { field: TrackField; draft: Draft; error: string | null; disabled: boolean; onChange: (draft: Draft) => void }) {
+type FieldEditorProps = { field: TrackField; focused: boolean; reason: string | null; draft: Draft; error: string | null; disabled: boolean; onChange: (draft: Draft) => void };
+
+function FieldEditor({ field, focused, reason, draft, error, disabled, onChange }: FieldEditorProps) {
+  const ref = useRef<HTMLFieldSetElement>(null);
+  // 从元数据页的字段条目打开时定位到这个字段（与编辑发行信息相同：滚到中间、焦点落在选中的单选项上、金色框）。
+  useEffect(() => {
+    if (!focused) return;
+    ref.current?.scrollIntoView({ block: "center" });
+    ref.current?.querySelector<HTMLInputElement>("input:checked, input")?.focus({ preventScroll: true });
+  }, [focused]);
   const name = useId();
   const label = trackFieldLabels[field.field] ?? field.field;
   const autoShown = autoValueShown(field);
   return (
-    <fieldset className={styles.field} disabled={disabled}>
+    <fieldset ref={ref} className={styles.field} data-focused={focused ? "" : undefined} disabled={disabled}>
       <legend className={styles.legend}>
         {label}
         {field.correction === null ? null : (
@@ -115,6 +124,11 @@ function FieldEditor({ field, draft, error, disabled, onChange }: { field: Track
           </StatusTag>
         )}
       </legend>
+      {focused && reason !== null ? (
+        <p className={styles.focusReason}>
+          <TriangleAlert size={13} aria-hidden="true" /> 拿不准：{reason}
+        </p>
+      ) : null}
       <div className={styles.facts}>
         <p className={styles.fact}>
           <span className={styles.factLabel}>扫描值</span>
@@ -169,7 +183,9 @@ function FieldEditor({ field, draft, error, disabled, onChange }: { field: Track
   );
 }
 
-function EditFields({ state, trackId, refresh, onClose }: { state: TrackCorrectionStateDTO; trackId: string; refresh: () => Promise<unknown> | void; onClose: () => void }) {
+type EditFieldsProps = { state: TrackCorrectionStateDTO; trackId: string; focusField: TrackCorrectableField | null; focusReason: string | null; refresh: () => Promise<unknown> | void; onClose: () => void };
+
+function EditFields({ state, trackId, focusField, focusReason, refresh, onClose }: EditFieldsProps) {
   const summaryId = useId();
   const queryClient = useQueryClient();
   const scope = useViewerScope();
@@ -201,6 +217,8 @@ function EditFields({ state, trackId, refresh, onClose }: { state: TrackCorrecti
           <FieldEditor
             key={field.field}
             field={field}
+            focused={field.field === focusField}
+            reason={field.field === focusField ? focusReason : null}
             draft={draftOf(field, edits)}
             error={plan.errors[field.field] ?? null}
             disabled={save.isPending}
@@ -239,8 +257,23 @@ function EditFields({ state, trackId, refresh, onClose }: { state: TrackCorrecti
  * 标题与艺人不能留空，其余字段自定义成空内容就是留空。
  * 只提交确有变化的字段，带上这首曲目自己的人工修改版本号；409 时重新载入、保留输入；结果不确定时用同一个幂等键“重试保存”。
  * 打开时才读取状态（不缓存）；保存之后刷新治理数据并调 app 的刷新（专辑详情、搜索等）。
+ * 给了 focusField 时打开后定位到这个字段（元数据页的曲目字段条目），focusReason 是条目上写的原因。
  */
-export function EditTrackDialog({ trackId, trackTitle, refresh, onClose }: { trackId: string; trackTitle: string; refresh: () => Promise<unknown> | void; onClose: () => void }) {
+export function EditTrackDialog({
+  trackId,
+  trackTitle,
+  focusField = null,
+  focusReason = null,
+  refresh,
+  onClose,
+}: {
+  trackId: string;
+  trackTitle: string;
+  focusField?: TrackCorrectableField | null | undefined;
+  focusReason?: string | null | undefined;
+  refresh: () => Promise<unknown> | void;
+  onClose: () => void;
+}) {
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { generation } = useViewerScope();
@@ -260,7 +293,7 @@ export function EditTrackDialog({ trackId, trackTitle, refresh, onClose }: { tra
           修正曲目信息：{trackTitle}
         </h2>
         {corrections.data !== undefined ? (
-          <EditFields state={corrections.data} trackId={trackId} refresh={refresh} onClose={onClose} />
+          <EditFields state={corrections.data} trackId={trackId} focusField={focusField} focusReason={focusReason} refresh={refresh} onClose={onClose} />
         ) : (
           <>
             {corrections.isError ? (

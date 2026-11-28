@@ -35,7 +35,7 @@ func matchItemKind(e catalog.CurationEvidence) string {
 
 // prepareRelease 在输入相同时维护本地状态。外部规则升级单独完成离线复核，普通查询留给后续轮次。
 func (w *Worker) prepareRelease(ctx context.Context, e catalog.CurationEvidence, d releaseDigests, s *curation.WorkState) (bool, *MatchResult, error) {
-	if s.TargetID == "" {
+	if s.TargetID == "" || s.DismissedFileDigest != "" && s.DismissedFileDigest == d.file {
 		return false, nil, nil
 	}
 	version := s.MatchRuleVersion
@@ -105,7 +105,7 @@ func (w *Worker) backfillFieldCredits(ctx context.Context, tx *sql.Tx, e catalog
 
 // 本地投影与模型待定项使用同一份目录输入。模型也可并发写入匹配结论。
 func updateReleaseProjection(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, s *curation.WorkState, d releaseDigests, version int16) error {
-	changed := (s.Status == "unmatched" || s.Status == "conflict") && (s.InputDigest != d.full || s.IdentityDigest != d.identity)
+	changed := (s.DismissedFileDigest == "" || s.DismissedFileDigest != d.file) && (s.Status == "unmatched" || s.Status == "conflict") && (s.InputDigest != d.full || s.IdentityDigest != d.identity)
 	if changed {
 		s.RequeryMatchVersion = version
 	}
