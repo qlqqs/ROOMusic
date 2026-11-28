@@ -1,14 +1,12 @@
 import { useId, useState, type ReactNode } from "react";
-import { formatDuration } from "../../../shared/lib/duration";
 import { formatCount } from "../../../shared/lib/number";
 import { Button, DataTable, Disclosure, FailureNotice, Notice, Skeleton, type Column } from "../../../shared/ui";
-import type { FieldJSON, FieldProvenanceDTO, ReleaseDetailDTO, ReleaseEvidenceDTO, ReleaseFieldEvidenceDTO, ReleaseGroupingEvidenceDTO } from "../api/decoders";
-import { externalSourceName, formatAlbumTypes, formatReleaseDate, mediaText, regionName } from "../format";
+import type { FieldProvenanceDTO, ReleaseDetailDTO, ReleaseEvidenceDTO, ReleaseFieldEvidenceDTO, ReleaseGroupingEvidenceDTO } from "../api/decoders";
+import { externalSourceName, fieldValueText } from "../format";
 import { useReleaseEvidence } from "../hooks/use-release-evidence";
 import {
   candidateKindLabel,
   confidenceLabel,
-  creditRoleLabel,
   evidenceFieldLabel,
   evidenceSourceLabel,
   fieldLayerName,
@@ -19,42 +17,6 @@ import styles from "./evidence-section.module.css";
 import { FieldLayerMark } from "./field-mark-tag";
 
 const none = "—";
-
-function isRecord(value: FieldJSON): value is { [key: string]: FieldJSON } {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** 一个取值的文字：值按统一 JSON 编码给出，这里按字段写成页面上的样子。人工清空写“（已清空）”。 */
-export function fieldValueText(field: string, value: FieldJSON): string {
-  if (value === null) return "（已清空）";
-  if (typeof value === "boolean") return value ? "是" : "否";
-  if (typeof value === "number") return field === "duration_ms" ? formatDuration(value / 1000) : String(value);
-  if (typeof value === "string") {
-    if (value.trim() === "") return none;
-    if (field === "media_type" || field === "source_type") return mediaText(value);
-    if (field === "release_date" || field === "first_release_date") return formatReleaseDate(value);
-    if (field === "country") return regionName(value);
-    if (field === "lyrics") return `歌词（${formatCount(value.split("\n").filter((line) => line.trim() !== "").length)} 行）`;
-    return value;
-  }
-  if (Array.isArray(value)) {
-    if (value.length === 0) return none;
-    if (value.every((item) => typeof item === "string")) {
-      const items = value as string[];
-      return field === "album_types" ? formatAlbumTypes(items) : items.join("、");
-    }
-    return value
-      .map((item) => {
-        if (!isRecord(item)) return fieldValueText(field, item);
-        if (typeof item.name === "string") return typeof item.role === "string" ? `${creditRoleLabel(item.role)}：${item.name}` : item.name;
-        if (typeof item.title === "string") return item.title;
-        return JSON.stringify(item);
-      })
-      .join("；");
-  }
-  if (typeof value.ref === "string") return "封面图片";
-  return JSON.stringify(value);
-}
 
 /** 层的名字；外部层写来源名（MusicBrainz）。 */
 function layerText(layer: string, source: string | undefined): string {

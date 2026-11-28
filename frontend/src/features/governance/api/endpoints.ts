@@ -41,6 +41,7 @@ import {
   type MergePreviewDTO,
   type MergeResultDTO,
   type CorrectableField,
+  type TrackCorrectableField,
   type CorrectionResultDTO,
   type CorrectionStateDTO,
   type TrackCorrectionResultDTO,
@@ -343,7 +344,8 @@ export function fetchArtistCandidates(params: { page: number; pageSize: number; 
 }
 
 /** 一个曲目字段的修改：set 写人工修正，clear 去掉人工修正（显示回到自动补全的值或扫描值）。两个字段都不能留空。 */
-export type TrackCorrectionChange = { mode: "set"; value: string } | { mode: "clear" };
+/** 曲目字段的一项修改：set 带统一编码的值（文字、整数、署名或作品数组），null 是明确留空，clear 去掉人工修正。 */
+export type TrackCorrectionChange = { mode: "set"; value: unknown } | { mode: "null" } | { mode: "clear" };
 
 /** 修正曲目信息用的状态（M7 I，仅管理员）：这首曲目自己的人工修改版本号与曲目标题、曲目艺人两个字段。 */
 export function fetchTrackCorrections(trackId: string, signal?: AbortSignal): Promise<ApiResponse<TrackCorrectionStateDTO>> {
@@ -354,7 +356,7 @@ export function fetchTrackCorrections(trackId: string, signal?: AbortSignal): Pr
 export function correctTrack(
   trackId: string,
   expectedRevision: number,
-  changes: Partial<Record<"title" | "artist", TrackCorrectionChange>>,
+  changes: Partial<Record<TrackCorrectableField, TrackCorrectionChange>>,
   idempotencyKey: string,
 ): Promise<ApiResponse<TrackCorrectionResultDTO>> {
   return apiRequest(

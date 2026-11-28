@@ -8,7 +8,7 @@ function labeller(names: Readonly<Record<string, string>>): (value: string) => s
 }
 
 /** 署名角色（专辑级与曲目级共用）。 */
-export const creditRoleLabel = labeller({
+const CREDIT_ROLE_NAMES: Readonly<Record<string, string>> = {
   album_artist: "专辑艺人",
   lyricist: "作词",
   composer: "作曲",
@@ -16,7 +16,16 @@ export const creditRoleLabel = labeller({
   conductor: "指挥",
   performer: "演奏",
   producer: "制作人",
-});
+};
+
+export const creditRoleLabel = labeller(CREDIT_ROLE_NAMES);
+
+/** 署名角色的键：中文名（“作曲”）或键本身（“composer”）都认，大小写不论；不认识的写法转成小写原样用。 */
+export function creditRoleKey(text: string): string {
+  const trimmed = text.trim();
+  const byName = Object.entries(CREDIT_ROLE_NAMES).find(([, name]) => name === trimmed);
+  return byName === undefined ? trimmed.toLowerCase() : byName[0];
+}
 
 /** 署名的细分：乐器与工种的规范键（后端 metadata/credit_roles.go）；其余是标签或歌词里的原写法，原样显示。 */
 export const creditDetailLabel = labeller({

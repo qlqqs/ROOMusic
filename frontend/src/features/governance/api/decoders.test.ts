@@ -231,6 +231,13 @@ describe("decodeOperationPage", () => {
   const filtered = sampleBody("operations/list-by-release");
   const groupPage = sampleBody("operations/list-by-group");
 
+  it("修改记录里不认识的字段名与结构化的值照样读出（外部资料补上的新字段不会让记录页读不出来）", () => {
+    const page = sampleBody("operations/list");
+    const decoded = decodeOperationPage(withValue(withValue(page, ["items", 3, "changes", "fields", 0, "field"], "packaging"), ["items", 3, "changes", "fields", 0, "after", "effective"], [{ role: "composer", name: "某人" }]));
+    const changes = decoded.items[3]?.changes;
+    expect(changes !== null && changes !== undefined && "fields" in changes ? changes.fields[0]?.field : undefined).toBe("packaging");
+  });
+
   it("解码操作记录：谁、哪张专辑、改了什么、撤销关系与能不能撤销", () => {
     const decoded = decodeOperationPage(page);
     expect(decoded.pagination).toEqual({ page: 1, page_size: 10, total: 4 });
@@ -317,7 +324,6 @@ describe("decodeOperationPage", () => {
     ["缺少 album", without(page, ["items", 0, "album"])],
     ["album 缺少 visible", withValue(page, ["items", 0, "album"], { id: "00000000-0000-4000-8000-0000000000aa", title: "某张专辑" })],
     ["album 的 id 不是 UUID", withValue(page, ["items", 0, "album"], { id: "album-1", title: "某张专辑", visible: true })],
-    ["修正字段名未知", withValue(page, ["items", 3, "changes", "fields", 0, "field"], "packaging")],
     ["归组快照缺少组 ID", without(page, ["items", 0, "changes", "from", "group_id"])],
     ["默认版本快照缺少版本 ID", without(groupPage, ["items", 0, "changes", "to", "default", "release_id"])],
     ["核对问题的问题未知", withValue(sampleBody("operations/list-issue-reviews"), ["items", 0, "changes", "issue"], "title")],

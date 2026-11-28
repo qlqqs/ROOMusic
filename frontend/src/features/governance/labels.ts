@@ -1,5 +1,6 @@
 // 直接取 catalog 的格式化模块：这个文件也被 Playwright（Node）里的受控后端间接导入，公开入口连带组件与 CSS 加载不了。
-import { formatAlbumTypes, formatGenres } from "../catalog/format";
+import { fieldValueText, formatAlbumTypes, formatGenres } from "../catalog/format";
+import type { FieldJSON } from "../catalog/api/decoders";
 import { evidenceFieldLabel } from "../catalog/labels";
 import { CORRECTABLE_FIELDS, type CorrectableField, type FieldValue, type ReviewableIssue } from "./api/decoders";
 
@@ -60,13 +61,41 @@ export function canBeEmpty(field: CorrectableField): boolean {
  * 扫描值、修正值或有效值的显示：没有值写“（空）”，年份显示为数字，流派列表写成“国语流行乐 · 台语流行乐”，
  * 专辑类型（传入 field）写成“Album + Live”。
  */
-export function displayValue(value: FieldValue | null, field?: string): string {
-  const text = Array.isArray(value) ? (field === "album_type" ? formatAlbumTypes(value) : formatGenres(value)) : value === null ? "" : String(value);
+export function displayValue(value: FieldValue | FieldJSON | null, field?: string): string {
+  if (value === null) return "（空）";
+  const plainList = Array.isArray(value) && value.every((item) => typeof item === "string");
+  const plain = typeof value === "string" || typeof value === "number" || plainList;
+  // 旧有的九个字段（文字、年份、流派与类型列表）照原来的写法；新字段与结构化的值（署名、作品、日期、地区等）用目录的格式化。
+  if (!plain || (field !== undefined && !(LEGACY_FIELDS as readonly string[]).includes(field))) {
+    const text = fieldValueText(field === "album_type" ? "album_types" : (field ?? ""), value);
+    return text === "—" ? "（空）" : text;
+  }
+  const text = Array.isArray(value) ? (field === "album_type" ? formatAlbumTypes(value as string[]) : formatGenres(value as string[])) : String(value);
   return text === "" ? "（空）" : text;
 }
 
+const LEGACY_FIELDS = ["title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_type", "artist"] as const;
+
 /** 曲目字段（M7 I）的中文名。 */
-export const trackFieldLabels: Readonly<Record<"title" | "artist", string>> = { title: "曲目标题", artist: "曲目艺人" };
+export const trackFieldLabels: Readonly<Record<string, string>> = {
+  title: "曲目标题",
+  artist: "曲目艺人",
+  track_number: "曲号",
+  disc_number: "碟号",
+  role_credits: "角色署名",
+  works: "作品",
+  lyrics: "歌词",
+};
+
+/** 修改记录里发行字段的中文名：编辑框里的名字优先，其余（外部资料补上的字段）用取值来历的字段名；不认识的原样显示。 */
+export function releaseFieldLabel(field: string): string {
+  return (correctionFieldLabels as Readonly<Record<string, string>>)[field] ?? evidenceFieldLabel(field === "album_types" ? "album_types" : field);
+}
+
+/** 修改记录里曲目字段的中文名。 */
+export function trackFieldLabel(field: string): string {
+  return trackFieldLabels[field] ?? `曲目${evidenceFieldLabel(field)}`;
+}
 
 /** 问题里的字段名（证据字段）对应的可修正字段；不能在“编辑发行信息”里直接修改的字段为 null。 */
 export function correctableFieldOf(field: string): CorrectableField | null {

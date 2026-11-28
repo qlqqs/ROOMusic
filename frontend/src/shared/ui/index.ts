@@ -16,6 +16,7 @@ export { ModalDialog } from "./modal-dialog";
 export { Notice } from "./notice";
 export { Skeleton } from "./skeleton";
 export { StatusTag } from "./status-tag";
+export { TextArea } from "./text-area";
 export { TextField } from "./text-field";
 export { useTooltip } from "./tooltip";
 export { VisuallyHidden } from "./visually-hidden";

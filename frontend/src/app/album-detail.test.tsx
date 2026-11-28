@@ -462,6 +462,59 @@ describe("专辑详情：修正曲目信息（M7 I）", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("曲号、碟号、角色署名、作品与歌词也能修正：一行一项的字段按行解析，空内容是留空，格式不对就地提示", async () => {
+    const album = symphonies({ medium_count: 1, track_count: 1 });
+    const { api } = setup({ groups: [album] });
+    api.on("GET", /^\/api\/v1\/tracks\/[^/]+\/corrections$/, () => sampleResponse("tracks/corrections-get"));
+    api.on("PATCH", /^\/api\/v1\/tracks\/[^/]+\/corrections$/, () => sampleResponse("tracks/corrections-patched"));
+    renderApp({ path: `/albums/${album.id}` });
+    await screen.findByText("Track 01");
+    const [row] = trackRows();
+    if (row === undefined) throw new Error("缺少曲目行");
+    await userEvent.click(within(row).getByRole("button", { name: "更多操作" }));
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "修正曲目信息…" }));
+    const dialog = await screen.findByRole("dialog", { name: /修正曲目信息/ });
+    await within(dialog).findByRole("group", { name: /曲目标题/ });
+    expect(within(dialog).getAllByRole("group").map((group) => group.querySelector("legend")?.textContent)).toEqual([
+      "曲目标题人工修正",
+      "曲目艺人",
+      "曲号",
+      "碟号",
+      "角色署名",
+      "作品",
+      "歌词",
+    ].map((name) => (name === "曲目标题人工修正" ? expect.stringMatching(/^曲目标题/) : name)));
+
+    const group = (name: string) => within(dialog).getByRole("group", { name: new RegExp(`^${name}`) });
+    const custom = async (name: string) => {
+      await userEvent.click(within(group(name)).getByRole("radio", { name: "自定义" }));
+      return within(group(name)).getByRole("textbox", { name: `${name}（自定义）` });
+    };
+    const disc = await custom("碟号");
+    await userEvent.clear(disc);
+    await userEvent.type(disc, "零");
+    expect(within(dialog).getByText("请填写从 1 开始的碟号。")).toBeTruthy();
+    await userEvent.clear(disc);
+    await userEvent.type(disc, "2");
+    const credits = await custom("角色署名");
+    await userEvent.type(credits, "作曲：张三{enter}lyricist: 李四");
+    const works = await custom("作品");
+    await userEvent.type(works, "无题");
+    await custom("歌词");
+    await userEvent.click(within(dialog).getByRole("button", { name: "保存修改" }));
+    await waitFor(() =>
+      expect(api.requestsTo("PATCH", /\/api\/v1\/tracks\/[^/]+\/corrections$/)[0]?.body).toEqual({
+        expected_revision: 1,
+        changes: {
+          disc_number: { mode: "set", value: 2 },
+          role_credits: { mode: "set", value: [{ role: "composer", name: "张三" }, { role: "lyricist", name: "李四" }] },
+          works: { mode: "set", value: [{ title: "无题", credits: [] }] },
+          lyrics: { mode: "null" },
+        },
+      }),
+    );
+  });
+
   it("成员的曲目菜单里没有修正曲目信息", async () => {
     const album = symphonies({ medium_count: 1, track_count: 1 });
     setup({ role: "user", groups: [album] });

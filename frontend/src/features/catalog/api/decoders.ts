@@ -197,6 +197,8 @@ const fieldJSON: d.Decoder<FieldJSON> = (value, path) => {
   if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fieldJSON(item, path + "." + key)]));
   throw new d.DecodeError(path, "应为 JSON 值");
 };
+/** 统一编码的字段值（任意 JSON）：取值来历与修改记录共用。 */
+export const fieldJSONDecoder = fieldJSON;
 const fieldKeyShape = { field: d.string({ min: 1 }), track_id: d.optional(d.uuid()) };
 const valueShape = { ...layerShape, value: fieldJSON };
 const candidateShape = { ...valueShape, valid: d.boolean(), reason: d.optional(d.string({ min: 1 })) };
