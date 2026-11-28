@@ -146,9 +146,9 @@ function artistScopeText(scope: { name_count: number; release_count: number; tra
 }
 
 /** 自动层的一个值：没有自动值写“无”，明确留空写“留空”，其余写值本身。 */
-function autoText(auto: CorrectionIntentDTO | null): string {
+function autoText(auto: CorrectionIntentDTO | null, field: string): string {
   if (auto === null) return "无";
-  return auto.mode === "null" || auto.value === undefined ? "留空" : displayValue(auto.value);
+  return auto.mode === "null" || auto.value === undefined ? "留空" : displayValue(auto.value, field);
 }
 
 // 匹配依据的中文名：程序层的六种依据；以后新增的（如模型判断）按标识原样显示。
@@ -284,7 +284,7 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
       const label = `${prefix}${changes.kind === "track_auto_invalidation" ? trackFieldLabels[field.field as keyof typeof trackFieldLabels] : correctionFieldLabels[field.field as keyof typeof correctionFieldLabels]}`;
       const note = reverse ? "（恢复自动值）" : "（标签变了，自动值作废）";
       if (sameValue(from.effective, to.effective)) return `${label}：自动值作废，显示不变（人工修正优先）`;
-      return `${label}：${displayValue(from.effective)} → ${displayValue(to.effective)}${note}`;
+      return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
     });
   }
   if (changes.kind === "release_auto_correction") {
@@ -292,15 +292,15 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
       const label = correctionFieldLabels[field.field];
       // 有人工修正时自动值不生效，显示的值没有变：这时写自动值本身的变化，并说明人工修正仍然优先。
-      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${autoText(from.auto)} → ${autoText(to.auto)}（人工修正优先，显示不变）`;
+      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${autoText(from.auto, field.field)} → ${autoText(to.auto, field.field)}（人工修正优先，显示不变）`;
       const note = to.auto === null ? "（取消自动补全）" : to.auto.mode === "null" ? "（留空）" : "";
-      return `${label}：${displayValue(from.effective)} → ${displayValue(to.effective)}${note}`;
+      return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
     });
   }
   return changes.fields.map((field) => {
     const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
     const note = to.correction === null ? "（恢复为扫描值）" : to.correction.mode === "null" ? "（留空）" : "";
-    return `${correctionFieldLabels[field.field]}：${displayValue(from.effective)} → ${displayValue(to.effective)}${note}`;
+    return `${correctionFieldLabels[field.field]}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
   });
 }
 

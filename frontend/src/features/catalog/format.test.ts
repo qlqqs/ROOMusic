@@ -118,6 +118,15 @@ describe("releaseFacts", () => {
     ]);
   });
 
+  it("专辑类型写在第一行，主副类型按 MusicBrainz 的写法用“ + ”连接；没有类型（或旧接口没有这个键）时不列", () => {
+    expect(releaseFacts({ ...empty, album_types: ["Album", "Compilation", "Live"], label: "L" })).toEqual([
+      { label: "类型", value: "Album + Compilation + Live", field: "album_type" },
+      { label: "厂牌", value: "L", field: "label" },
+    ]);
+    expect(releaseFacts({ ...empty, album_types: ["EP"] })).toEqual([{ label: "类型", value: "EP", field: "album_type" }]);
+    expect(releaseFacts({ ...empty, album_types: [] })).toEqual([]);
+  });
+
   it("来源类型与介质类型显示名相同时只列一行“介质”，字段记介质类型；不同时分两行", () => {
     expect(releaseFacts({ ...empty, source_type: "web", media_type: "web" })).toEqual([{ label: "介质", value: "Digital Media", field: "media_type" }]);
     // 写法不同但同属数字版（扫描值与标签原文），显示名相同，也合并。

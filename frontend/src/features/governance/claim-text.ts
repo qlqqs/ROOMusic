@@ -70,8 +70,8 @@ export function claimResultText(sourceTitle: string, targetTitle: string, result
 }
 
 /** 修正意图的说明：改成某个值，或明确设为空。 */
-export function intentText(intent: CorrectionIntentDTO): string {
-  return intent.mode === "null" ? "设为空" : `改成“${displayValue(intent.value ?? null)}”`;
+export function intentText(intent: CorrectionIntentDTO, field?: string): string {
+  return intent.mode === "null" ? "设为空" : `改成“${displayValue(intent.value ?? null, field)}”`;
 }
 
 /** 预览里一项的去向的短标签：会迁移、保留，还是改回自动选择。用文字表达，不只靠颜色。 */
@@ -108,7 +108,7 @@ function reviewEffectText(item: ClaimItemDTO): string {
 function skipReasonText(item: ClaimItemDTO, albumTitle: string): string {
   switch (item.reason) {
     case "target_has_correction":
-      return `这个版本已经有自己的修正（${item.to === undefined ? "" : intentText(item.to)}），以它为准。`;
+      return `这个版本已经有自己的修正（${item.to === undefined ? "" : intentText(item.to, item.field)}），以它为准。`;
     case "target_has_review":
       return "这个版本已经核对过这一类问题，以它为准。";
     case "target_in_album":
@@ -128,7 +128,7 @@ export function claimItemText(item: ClaimItemDTO, detail: Pick<ClaimDetailDTO, "
   switch (item.kind) {
     case "correction": {
       const name = item.field === undefined ? "字段" : correctionFieldLabels[item.field];
-      const old = item.from === undefined ? "" : intentText(item.from);
+      const old = item.from === undefined ? "" : intentText(item.from, item.field);
       return item.action === "move"
         ? { heading: `修正 · ${name}`, body: `旧版本的“${name}”${old}，迁到这个版本。` }
         : { heading: `修正 · ${name}`, body: `${skipReasonText(item, albumTitle)}旧版本的“${name}”${old}。` };

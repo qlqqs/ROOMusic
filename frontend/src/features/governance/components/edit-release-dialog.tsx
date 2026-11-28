@@ -9,6 +9,7 @@ import { useReleaseCorrections } from "../hooks/use-release-corrections";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { canBeEmpty, correctionFieldLabels, displayValue } from "../labels";
 import styles from "./edit-release-dialog.module.css";
+import { AlbumTypeInput } from "./album-type-input";
 import { GenreTagsInput } from "./genre-tags-input";
 import { governanceFailureMessages } from "./governance-messages";
 
@@ -56,7 +57,7 @@ function FieldEditor({ field, draft, error, disabled, onChange }: FieldEditorPro
       <div className={styles.facts}>
         <p className={styles.fact}>
           <span className={styles.factLabel}>扫描值</span>
-          <span className={styles.factValue}>{displayValue(field.scan_value)}</span>
+          <span className={styles.factValue}>{displayValue(field.scan_value, field.field)}</span>
           {field.uncertain ? (
             <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
               扫描结果不确定
@@ -67,7 +68,7 @@ function FieldEditor({ field, draft, error, disabled, onChange }: FieldEditorPro
           field.auto === null ? null : (
             <p className={styles.fact}>
               <span className={styles.factLabel}>当前显示</span>
-              <span className={styles.factValue}>{displayValue(field.effective_value)}</span>
+              <span className={styles.factValue}>{displayValue(field.effective_value, field.field)}</span>
               <StatusTag tone="neutral" icon={<Wand size={12} />}>
                 自动补全 · {sourceName(field.auto.provider)}
               </StatusTag>
@@ -76,7 +77,7 @@ function FieldEditor({ field, draft, error, disabled, onChange }: FieldEditorPro
         ) : (
           <p className={styles.fact}>
             <span className={styles.factLabel}>当前显示</span>
-            <span className={styles.factValue}>{displayValue(field.effective_value)}</span>
+            <span className={styles.factValue}>{displayValue(field.effective_value, field.field)}</span>
           </p>
         )}
       </div>
@@ -88,7 +89,9 @@ function FieldEditor({ field, draft, error, disabled, onChange }: FieldEditorPro
           </label>
         ))}
       </div>
-      {draft.mode === "custom" && field.field === "genre" ? (
+      {draft.mode === "custom" && field.field === "album_type" ? (
+        <AlbumTypeInput label={`${label}（自定义）`} list={draft.list} error={error} onChange={(list) => onChange({ mode: "custom", text: "", list })} />
+      ) : draft.mode === "custom" && field.field === "genre" ? (
         <GenreTagsInput label={`${label}（自定义）`} list={draft.list} text={draft.text} error={error} onChange={(list, text) => onChange({ mode: "custom", text, list })} />
       ) : draft.mode === "custom" ? (
         <TextField
@@ -231,7 +234,7 @@ function EditReleaseForm({ titleId, headingRef, release, commands, onClose }: Ed
 }
 
 /**
- * 编辑发行信息（管理员）：八个字段各自三选一——使用扫描值、自定义、留空（标题与专辑艺人不能留空）。
+ * 编辑发行信息（管理员）：九个字段各自三选一——使用扫描值、自定义、留空（标题与专辑艺人不能留空）。
  * 只提交动过且确有变化的字段，带上读取时的人工修改版本号。409 时对话框保持打开、草稿保留并重新载入最新状态；
  * 结果不确定时“保存”变成用同一个幂等键“重试保存”；成功后对话框关闭，页面上的提示给出“撤销”。
  */

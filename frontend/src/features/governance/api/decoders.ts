@@ -5,14 +5,14 @@ import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summ
 
 // 发行字段修正（M3）的响应解码。可修正的字段与后端 backend/internal/catalog/corrections.go 的 correctableFields 一致，
 // 顺序也是接口返回的顺序。后端新增可修正字段时，样本契约测试先失败，在这里补上才算确认前端已经知道。
-export const CORRECTABLE_FIELDS = ["title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode"] as const;
+export const CORRECTABLE_FIELDS = ["title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_type"] as const;
 export type CorrectableField = (typeof CORRECTABLE_FIELDS)[number];
 
 const MAX_FIELD_TEXT = 4096; // 修正值的字节上限（后端 maxCorrectionTextBytes）；扫描值同样有界
 
 export const MAX_GENRES = 20; // 每张专辑最多的流派数（后端同样的上限）
 
-// 年份是 1 到 9999 的整数，流派是字符串列表，其余字段是字符串；按值的运行时类型选择解码器，字段与类型的对应由后端保证。
+// 年份是 1 到 9999 的整数，流派与专辑类型是字符串列表，其余字段是字符串；按值的运行时类型选择解码器，字段与类型的对应由后端保证。
 export type FieldValue = string | number | string[];
 const fieldValueDecoder: d.Decoder<FieldValue> = (input, path) =>
   typeof input === "number"

@@ -20,7 +20,7 @@ describe("decodeCorrectionState", () => {
   const initial = sampleBody("corrections/get");
   const corrected = sampleBody("corrections/get-corrected");
 
-  it("解码没有修正的状态：八个字段按固定顺序，修正为 null，有效值等于扫描值", () => {
+  it("解码没有修正的状态：九个字段按固定顺序，修正为 null，有效值等于扫描值", () => {
     const state = decodeCorrectionState(initial);
     expect(state.revision).toBe(1);
     expect(state.fields.map((field) => field.field)).toEqual([...CORRECTABLE_FIELDS]);
@@ -45,7 +45,7 @@ describe("decodeCorrectionState", () => {
     ["缺少 revision", without(initial, ["revision"])],
     ["revision 为 0", withValue(initial, ["revision"], 0)],
     ["缺少 fields", without(initial, ["fields"])],
-    ["字段多于八个", withValue(initial, ["fields"], Array.from({ length: 9 }, () => (initial as { fields: unknown[] }).fields[0]))],
+    ["字段多于九个", withValue(initial, ["fields"], Array.from({ length: 10 }, () => (initial as { fields: unknown[] }).fields[0]))],
     ["未知字段名", withValue(initial, ["fields", 0, "field"], "source_type")],
     ["release_id 不是 UUID", withValue(initial, ["release_id"], "release-1")],
     ["缺少 uncertain", without(initial, ["fields", 0, "uncertain"])],

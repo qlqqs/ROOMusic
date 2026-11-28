@@ -1,5 +1,5 @@
 // 直接取 catalog 的格式化模块：这个文件也被 Playwright（Node）里的受控后端间接导入，公开入口连带组件与 CSS 加载不了。
-import { formatGenres } from "../catalog/format";
+import { formatAlbumTypes, formatGenres } from "../catalog/format";
 import type { CorrectableField, FieldValue, ReviewableIssue } from "./api/decoders";
 
 /** 可修正字段的中文名；与发行详情、证据里的同名字段一一对应。 */
@@ -12,6 +12,7 @@ export const correctionFieldLabels: Readonly<Record<CorrectableField, string>> =
   catalog_number: "编号",
   edition: "版本说明",
   barcode: "条码",
+  album_type: "专辑类型",
 };
 
 /** 可以标记为已核对的问题的中文名：问题页、操作记录与“修改记录”共用。 */
@@ -27,9 +28,12 @@ export function canBeEmpty(field: CorrectableField): boolean {
   return field !== "title" && field !== "album_artist";
 }
 
-/** 扫描值、修正值或有效值的显示：没有值写“（空）”，年份显示为数字，流派列表写成“国语流行乐 · 台语流行乐”。 */
-export function displayValue(value: FieldValue | null): string {
-  const text = Array.isArray(value) ? formatGenres(value) : value === null ? "" : String(value);
+/**
+ * 扫描值、修正值或有效值的显示：没有值写“（空）”，年份显示为数字，流派列表写成“国语流行乐 · 台语流行乐”，
+ * 专辑类型（传入 field）写成“Album + Live”。
+ */
+export function displayValue(value: FieldValue | null, field?: string): string {
+  const text = Array.isArray(value) ? (field === "album_type" ? formatAlbumTypes(value) : formatGenres(value)) : value === null ? "" : String(value);
   return text === "" ? "（空）" : text;
 }
 

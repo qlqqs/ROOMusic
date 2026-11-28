@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCorrectionState, type CorrectableField, type CorrectionFieldDTO, type CorrectionStateDTO } from "./api/decoders";
-import { baselineDraft, confirmScanDraft, draftOf, fieldError, normalizeText, planChanges, type DraftEdits } from "./field-draft";
+import { displayValue } from "./labels";
+import { baselineDraft, confirmScanDraft, draftOf, fieldError, normalizeText, planChanges, sortAlbumTypes, type DraftEdits } from "./field-draft";
 
 const initial = decodeCorrectionState(sampleBody("corrections/get"));
 const corrected = decodeCorrectionState(sampleBody("corrections/get-corrected"));
@@ -147,6 +148,38 @@ describe("planChanges", () => {
     const edits: DraftEdits = { title: { mode: "custom", text: "我的标题", list: [] } };
     expect(planChanges(refreshed, edits).changes).toEqual({ title: { mode: "set", value: "我的标题" } });
     expect(draftOf(fieldOf(refreshed, "genre"), edits).mode).toBe("empty");
+  });
+});
+
+describe("专辑类型", () => {
+  // 专辑类型的修正状态：样本之外单独构造，扫描值来自本地标签。
+  const typeField = (scan: string[] | null, correction: CorrectionFieldDTO["correction"] = null): CorrectionFieldDTO => ({
+    field: "album_type",
+    scan_value: scan,
+    correction,
+    auto: null,
+    effective_value: correction === null ? scan : correction.mode === "null" ? null : (correction.value ?? null),
+    uncertain: false,
+  });
+  const stateWith = (field: CorrectionFieldDTO): CorrectionStateDTO => ({ release_id: initial.release_id, revision: 3, fields: [field] });
+
+  it("修改记录与对话框里的值：专辑类型用“ + ”连接，流派仍用“ · ”", () => {
+    expect(displayValue(["Album", "Live"], "album_type")).toBe("Album + Live");
+    expect(displayValue(["Jazz", "Funk"], "genre")).toBe("Jazz · Funk");
+  });
+
+  it("按规范顺序提交：主类型在前，副类型按类型表顺序，表外的值去掉", () => {
+    expect(sortAlbumTypes(["Live", "Bogus", "Compilation", "Album"])).toEqual(["Album", "Compilation", "Live"]);
+    expect(planChanges(stateWith(typeField(["Single"])), { album_type: { mode: "custom", text: "", list: ["Live", "Album"] } }).changes).toEqual({
+      album_type: { mode: "set", value: ["Album", "Live"] },
+    });
+  });
+
+  it("主类型只能选一个；一个都没选按留空提交；与已有修正相同（顺序不同也算相同）不提交", () => {
+    expect(fieldError("album_type", { mode: "custom", text: "", list: ["Album", "Single"] })).toBe("主类型只能选一个。");
+    expect(planChanges(stateWith(typeField(["Album"])), { album_type: { mode: "custom", text: "", list: [] } }).changes).toEqual({ album_type: { mode: "null" } });
+    const corrected = stateWith(typeField(null, { mode: "set", value: ["Album", "Live"] }));
+    expect(planChanges(corrected, { album_type: { mode: "custom", text: "", list: ["Live", "Album"] } })).toEqual({ changes: {}, fields: [], errors: {} });
   });
 });
 

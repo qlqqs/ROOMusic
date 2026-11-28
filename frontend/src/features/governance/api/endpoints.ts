@@ -66,7 +66,7 @@ export type CorrectionChanges = Partial<Record<CorrectableField, CorrectionChang
 // 下面所有写接口都要求幂等键（UUID）与同源请求：同一个键、同一个请求体重放会得到第一次的响应，不会重复执行；
 // 发行 ID 与操作 ID 由调用方先用 isUuid 校验，不是 UUID 的值不会发请求。
 
-/** 编辑发行信息用的修正状态（仅管理员）：当前人工修改版本号与八个字段的扫描值、修正、有效值与不确定标记。 */
+/** 编辑发行信息用的修正状态（仅管理员）：当前人工修改版本号与九个字段的扫描值、修正、有效值与不确定标记。 */
 export function fetchCorrections(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<CorrectionStateDTO>> {
   return apiRequest({ method: "GET", path: `/api/v1/releases/${releaseId}/corrections`, signal }, decodeCorrectionState);
 }
