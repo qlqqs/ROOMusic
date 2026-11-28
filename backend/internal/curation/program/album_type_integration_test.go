@@ -62,6 +62,7 @@ func TestPostgreSQLAlbumTypeGroupMatch(t *testing.T) {
 				SELECT gen_random_uuid(),m.id,n,'曲'||n,$3,1,$2,$1::text||'/'||n||'.flac','present',now(),'physical',$1::text||'/'||n
 				FROM media m CROSS JOIN generate_series(3,5) AS n WHERE m.release_id=$1::uuid`, release, f.rootID, artist)
 			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+			f.refreshLayers(t, release)
 
 			group := sources.Group{ID: uuid.New(), Title: title, PrimaryType: "Album", SecondaryTypes: []string{"Live"}, FirstReleaseDate: "1987-05-06"}
 			_, first := b3Album(5)
@@ -99,8 +100,10 @@ func TestPostgreSQLAlbumTypeGroupMatch(t *testing.T) {
 				t.Fatalf("应匹配发行组 %s，实际组级对应 %q、版本对应 %q", group.ID, e.ReleaseGroupMatchID, e.ExternalID)
 			}
 			requireEffectiveAlbumTypes(t, f.db, release, []string{"Album", "Live"})
-			if e.EffectiveYear != 1987 {
-				t.Errorf("发行年份为 %d，期望使用组首发年份 1987", e.EffectiveYear)
+			var displayYear int
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT year FROM release_effective WHERE id=$1`, release).Scan(&displayYear))
+			if displayYear != 1987 {
+				t.Errorf("发行年份为 %d，期望使用组首发年份 1987", displayYear)
 			}
 			var wantReads []string
 			if !tc.inSearch {

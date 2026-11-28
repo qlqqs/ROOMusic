@@ -114,7 +114,7 @@
 
 整理读取 MusicBrainz 发行详情时，同一次查询包含碟片、录音、ISRC、流派、标签及录音与作品的关系。精确光盘命中提供曲序，光盘接口不支持深层关系，需核实的版本沿用候选详情队列。发行与发行组的结构化流派进入 `genre`，自由标签保留在快照。作品的艺人关系同时进入作品的 `credits` 与曲目的 `role_credits`，角色采用来源关系类型的小写名。局部日期保留来源精度。
 
-`external_snapshots` 以 `(source, entity_type, entity_id, request)` 唯一标记一次请求形状，保存原始 JSON 对象及对应的 `fetched_at`。命中有效的 HTTP 缓存沿用条目的存储时间，后一次取回同一请求时更新原行。结论写入事务按当前发行对应登记快照编号。冲突结论的 `snapshot_id` 仍是候选集校验键，管理员确认后由 `selection.snapshot_id` 保留原校验键供重放。仅认到发行组或录音的结论没有具体发行快照。降级 0121 会移除原文并恢复人工选择的候选编号。
+`external_snapshots` 以 `(source, entity_type, entity_id, request)` 唯一标记一次请求形状，保存原始 JSON 对象及对应的 `fetched_at`。命中有效的 HTTP 缓存沿用条目的存储时间，后一次取回同一请求时更新原行。结论写入事务按当前发行对应登记快照编号。冲突结论的 `snapshot_id` 仍是候选集校验键，管理员确认后由 `selection.snapshot_id` 保留原校验键供重放；若该次选择缺少发行原文，匹配结论的 `snapshot_id` 也沿用候选校验键。仅认到发行组或录音的结论没有具体发行快照。降级 0121 会移除原文并恢复人工选择的候选编号。
 
 `curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
 
@@ -209,7 +209,7 @@
 
 发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。`partial_subset`、`partial_superset` 可补组类型和首发年份。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入检查同值抑制。显示时，本地类型标签优先于完整的外部类型列表。具体发行的类型与其他发行字段共用快照和扫描依据。只认到组时沿用组类型操作，依据为“MusicBrainz 发行组类型”。
 
-具体发行匹配、人工选版和艺人认定附带的发行对应都使用 `ReleaseFieldValues` 解析原文。按 MusicBrainz 发行编号选取 `external_snapshots` 中 `fetched_at` 最新、同一时刻 `request` 字典序最小的发行详情。发行行和以发行曲目 MBID 对位的曲目行都记录这一快照编号、各自的字段操作编号和当时的扫描依据。文件摘要、发行对应、录音对应和快照取回时间在写锁内复核。关联操作写入 `operations_match_writes`，对应失效时按持有操作撤下该来源的快照字段。在事务内先重算发行及所属曲目的取值，再刷新艺人和搜索投影。
+具体发行匹配、人工选版和艺人认定附带的发行对应在有原文时使用 `ReleaseFieldValues` 解析全部字段。只有已解析实体时，按旧规则分步写基本字段、版本字段、类型以及可核对的曲名和艺人，外部值行的 `snapshot_id` 为 SQL NULL。按 MusicBrainz 发行编号选取 `external_snapshots` 中 `fetched_at` 最新、同一时刻 `request` 字典序最小的发行详情。发行行和以发行曲目 MBID 对位的曲目行都记录这一快照编号、各自的字段操作编号和当时的扫描依据。文件摘要、发行对应、录音对应和快照取回时间在写锁内复核。关联操作写入 `operations_match_writes`，对应失效时按持有操作撤下该来源的快照字段。在事务内先重算发行及所属曲目的取值，再刷新艺人和搜索投影。
 
 管理员可携带 UUID 格式的 `Idempotency-Key` 调用 `POST /api/v1/admin/curation/musicbrainz/fields/backfill`。响应的 `count` 是此次登记的发行数，同一请求键重放原计数。现有发行队列处理仍持有具体版本对应且尚未完成该版快照字段补齐的发行。每项调用一次 `ReleaseByID`，由同一 MusicBrainz 客户端执行请求限速并复用 30 天有效响应缓存。字段与完成标记同事务提交。来源暂时不可用时保留请求，上游明确返回未找到时记为 `unavailable`。组级类型回填在同一发行队列按组编号和 `AlbumTypeRuleVersion` 复用 `curation_album_type_groups`，包含上游类型为空的结果。
 

@@ -39,7 +39,7 @@ func snapshotScanBasis(ctx context.Context, tx *sql.Tx, id, track string, r Requ
 }
 
 func (w *Writer) checkFieldWrite(ctx context.Context, tx *sql.Tx, spec operations.Spec, r Request, id string, revision int64) error {
-	if w.artistReleaseTx != nil && w.artistReleaseTx == tx && r.Source.Snapshot != nil && w.artistReleaseID == id {
+	if w.artistReleaseTx != nil && w.artistReleaseTx == tx && w.artistReleaseID == id {
 		// 艺人认定的外层事务已检查领取者和发行归属。
 		return nil
 	}

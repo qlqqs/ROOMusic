@@ -55,11 +55,19 @@ func MusicBrainzTrackIDs(e catalog.CurationEvidence, m MatchResult) map[string]s
 	return ids
 }
 
-// 已存的旧候选可能没有原文；保留对应，由发行详情回填处理。
+// 旧候选和只提供解析实体的来源没有原文，沿用基本、版本和曲目字段的写入规则。
 func (p *matchWritePlan) planSnapshot(ctx context.Context, db operations.Queryer, m MatchResult) error {
 	var raw []byte
 	err := db.QueryRowContext(ctx, `SELECT id,body,fetched_at FROM external_snapshots WHERE source='musicbrainz' AND entity_type='release' AND entity_id=$1 ORDER BY fetched_at DESC,request LIMIT 1`, m.Release.ID).Scan(&p.snapshotID, &raw, &p.snapshotFetchedAt)
 	if errors.Is(err, sql.ErrNoRows) {
+		p.fields = externalReleaseFields(p.evidence, *m.Release)
+		if p.fields["album_artist"].Mode != "" {
+			p.albumCredit = &curation.ReleaseArtistCredit{ReleaseID: m.Release.ID, Artists: m.Release.Artists}
+		}
+		if m.Method != "model" || m.RepresentativeID != "" {
+			p.tracks = planTrackFields(p.evidence, m)
+			p.trackTitleSource = m.RepresentativeID
+		}
 		return nil
 	}
 	if err != nil {
