@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "解析器标签读取与各格式规则"}
+{"file": ".trellis/spec/backend/library-folder-contracts.md", "reason": "管家目录与文件读取工具的契约"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "解析缓存的内容不能被改变"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试与验证约定"}

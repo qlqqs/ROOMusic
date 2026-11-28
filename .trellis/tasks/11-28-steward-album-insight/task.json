@@ -1,0 +1,31 @@
+{
+  "id": "steward-album-insight",
+  "name": "steward-album-insight",
+  "title": "管家补能力：原始标签、封面、通用接口、管理队列",
+  "description": "管家读取原始标签与封面，经通用接口工具覆盖全部管理功能，四个管理页列表可一键交给管家处理",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "qlqq",
+  "assignee": "qlqq",
+  "createdAt": "2026-11-28",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-28-raw-tags",
+    "11-28-cover-view",
+    "11-28-issue-handoff",
+    "11-28-steward-tool-parity"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

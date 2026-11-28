@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "打开面板、新对话与草稿"}
+{"file": ".trellis/spec/frontend/governance-components.md", "reason": "元数据、待认领、重复艺人页组件"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "按钮与悬停提示约定"}
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "技能加载"}

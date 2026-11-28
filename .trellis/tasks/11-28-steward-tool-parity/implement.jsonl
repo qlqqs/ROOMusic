@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "工具注册、方案卡与免确认"}
+{"file": ".trellis/spec/backend/steward-review-contracts.md", "reason": "审查模型的批准规则"}
+{"file": ".trellis/spec/backend/agent-and-operation-guidelines.md", "reason": "代理写入与操作记录"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "错误码与响应"}
+{"file": ".trellis/spec/backend/identity-contracts.md", "reason": "身份、会话与 Origin 检查"}
+{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "方案卡与工具过程显示"}
+{"file": ".trellis/spec/backend/identity-origin-contracts.md", "reason": "Origin/CSRF 检查与进程内调用放行"}

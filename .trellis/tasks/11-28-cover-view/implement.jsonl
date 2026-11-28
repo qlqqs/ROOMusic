@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "工具结果、持久化、重放与压缩"}
+{"file": ".trellis/spec/backend/steward-config-contracts.md", "reason": "模型探测与设置"}
+{"file": ".trellis/spec/backend/steward-web-contracts.md", "reason": "模型协议与请求体"}
+{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "封面缩放现有行为"}
+{"file": ".trellis/spec/backend/library-folder-contracts.md", "reason": "read_library_file 契约"}
+{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "Agent 设置与管家界面"}
