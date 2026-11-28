@@ -98,9 +98,8 @@
         "overridden": [
           {
             "layer": "external",
-            "reason": "stale",
             "source": "musicbrainz",
-            "valid": false,
+            "valid": true,
             "value": "1234567890123"
           }
         ],
