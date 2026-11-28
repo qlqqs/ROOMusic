@@ -12,6 +12,7 @@ import { installFakeApi, installFakeSession, installOverviewApi } from "../test/
 import { installCatalogApi } from "../test/fake-catalog";
 import { installCurationApi } from "../test/fake-curation";
 import { installGovernanceApi } from "../test/fake-governance";
+import { installLibraryApi } from "../test/fake-library";
 import { jsonResponse } from "../test/http";
 import { seedAutoOperation, type GovernanceData } from "../test/governance-data";
 import { renderApp } from "../test/render-app";
@@ -25,6 +26,7 @@ function setup(options: { role?: "admin" | "user" } = {}) {
   const api = installFakeApi();
   installFakeSession(api, { current: options.role === "user" ? "listener" : "curator" });
   installOverviewApi(api);
+  installLibraryApi(api);
   const catalog = installCatalogApi(api, { groups: [albumA(), albumB()] });
   const governance = installGovernanceApi(api, catalog);
   const curation = installCurationApi(api, governance);
@@ -191,34 +193,117 @@ describe("进度", () => {
   });
 });
 
-describe("批量重查与搁置", () => {
-  it("批量重查按可重查发行数确认，确认后提交一次", async () => {
+describe("全库处理：自动整理", () => {
+  it("从未打开时只显示自动整理一行，“去打开”进入自动整理标签", async () => {
+    setup();
+    const user = userEvent.setup();
+    const { history } = renderApp({ path: "/settings/library" });
+    const processing = within(await group("全库处理"));
+    const link = await processing.findByRole("link", { name: "去打开" });
+    expect(processing.getByText("自动整理")).toBeTruthy();
+    for (const label of ["外部查询", "模型判断", "模型修正"]) expect(processing.queryByText(label)).toBeNull();
+    await user.click(link);
+    expect(history.location.href).toBe("/settings/library?tab=curation");
+    expect(await screen.findByRole("switch", { name: "自动整理" })).toHaveProperty("checked", false);
+  });
+
+  it("显示外部查询的状态；按可重查发行数确认后提交一次并显示结果", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
-    curation.releases = { total: 10, processed: 10, matched: 7, unmatched: 1, conflict: 1, try_later: 0, query_error: 0, recheckable: 3 };
+    curation.releases = { total: 10, processed: 6, matched: 4, unmatched: 1, conflict: 1, try_later: 2, query_error: 1, recheckable: 3 };
     const path = "/api/v1/admin/curation/recheck";
     api.on("POST", path, () => jsonResponse(200, { count: 3 }));
     const user = userEvent.setup();
-    renderApp({ path: "/settings/library?tab=curation" });
+    renderApp({ path: "/settings/library" });
 
-    const progress = within(await group("进度"));
-    const open = await progress.findByRole("button", { name: "全部重新查询" });
+    const processing = within(await group("全库处理"));
+    const open = await processing.findByRole("button", { name: "重新查询…" });
+    expect(processing.getByText("外部查询")).toBeTruthy();
+    expect(processing.getByText(/^未匹配 1 ·/).textContent).toBe("未匹配 1 · 有冲突 1 · 等待重试 2 · 查询出错 1");
+    expect(processing.getByRole("link", { name: "有冲突 1" }).getAttribute("href")).toBe("/matches");
+    expect(processing.queryByRole("link", { name: "去打开" })).toBeNull();
     await user.click(open);
-    const dialog = within(await screen.findByRole("dialog", { name: "全部重新查询？" }));
-    expect(dialog.getByText("将重新查询 3 张专辑，已匹配的不动。")).toBeTruthy();
+    const dialog = within(await screen.findByRole("dialog", { name: "重新查询？" }));
+    expect(dialog.getByText("将重新查询 3 张专辑：没匹配上、有冲突和搁置的，以及只认到专辑组或版本拿不准的。确定认到版本的不动。")).toBeTruthy();
     expect(api.requestsTo("POST", path)).toHaveLength(0);
     await user.click(dialog.getByRole("button", { name: "取消" }));
+    expect(api.requestsTo("POST", path)).toHaveLength(0);
 
     await user.click(open);
-    const confirmed = within(await screen.findByRole("dialog", { name: "全部重新查询？" }));
+    const confirmed = within(await screen.findByRole("dialog", { name: "重新查询？" }));
     await user.click(confirmed.getByRole("button", { name: "重新查询" }));
-    expect(await progress.findByText("已排队 3 张")).toBeTruthy();
+    expect(await processing.findByText("已排上重新查询 3 张，结果由后台写回。")).toBeTruthy();
     const requests = api.requestsTo("POST", path);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
   });
 
-  it("搁置项展开后显示中文原因和时间，支持单项与全部重试", async () => {
+  it("可重查数及搁置数均为零时显示空状态，停用三个批量操作", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.releases.recheckable = 0;
+    renderApp({ path: "/settings/library" });
+    const processing = within(await group("全库处理"));
+    expect(await processing.findByText("未匹配 0 · 有冲突 0")).toBeTruthy();
+    expect(processing.getByText("没有搁置项")).toBeTruthy();
+    expect(processing.getByText("没有搁置的目录")).toBeTruthy();
+    for (const name of ["重新查询…", "重新判断", "重新修正"]) {
+      expect(processing.getByRole("button", { name })).toHaveProperty("disabled", true);
+    }
+  });
+
+  it("重新判断把全部搁置项放回待判断，并显示重新判断的数量", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.model.items = { ...curation.model.items, shelved: 2 };
+    const path = "/api/v1/admin/curation/shelved/retry";
+    api.on("POST", path, () => {
+      const { shelved, waiting_model } = curation.model.items;
+      curation.model.items = { ...curation.model.items, shelved: 0, waiting_model: waiting_model + shelved };
+      return jsonResponse(200, { count: shelved });
+    });
+    renderApp({ path: "/settings/library" });
+    const processing = within(await group("全库处理"));
+    expect(await processing.findByText("搁置 2 项")).toBeTruthy();
+    expect(processing.getByText("模型判断")).toBeTruthy();
+    await userEvent.click(processing.getByRole("button", { name: "重新判断" }));
+    expect(await processing.findByText("已放回 2 项，模型稍后重新判断。")).toBeTruthy();
+    expect(await processing.findByText("没有搁置项")).toBeTruthy();
+    expect(processing.getByRole("button", { name: "重新判断" })).toHaveProperty("disabled", true);
+    expect(api.requestsTo("POST", path)).toHaveLength(1);
+  });
+
+  it("重新修正放回搁置的目录并显示成功提示", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.corrections.progress = { ...curation.corrections.progress, waiting: 3, shelved: 2 };
+    renderApp({ path: "/settings/library" });
+    const processing = within(await group("全库处理"));
+    expect(await processing.findByText("搁置 2 个目录")).toBeTruthy();
+    expect(processing.getByText("模型修正")).toBeTruthy();
+    await userEvent.click(processing.getByRole("button", { name: "重新修正" }));
+    expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
+    expect(await processing.findByText("没有搁置的目录")).toBeTruthy();
+    expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
+  });
+});
+
+describe("自动整理：进度入口与逐项重试", () => {
+  it("进度结果行通过链接进入全库处理的重新查询入口", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.releases = { ...curation.releases, total: 1, processed: 1, unmatched: 1 };
+    const user = userEvent.setup();
+    const { history } = renderApp({ path: "/settings/library?tab=curation" });
+    const progress = within(await group("进度"));
+    const link = await progress.findByRole("link", { name: "重新查询在“目录与扫描 › 全库处理”里" });
+    expect(progress.queryByRole("button", { name: "全部重新查询" })).toBeNull();
+    await user.click(link);
+    expect(history.location.href).toBe("/settings/library");
+    expect(await within(await group("全库处理")).findByRole("button", { name: "重新查询…" })).toHaveProperty("disabled", false);
+  });
+
+  it("搁置项展开后显示中文原因和时间，保留逐项重试入口", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     curation.model.items = { ...curation.model.items, shelved: 2 };
@@ -228,14 +313,9 @@ describe("批量重查与搁置", () => {
       { id: "00000000-0000-4000-8000-0000000000a2", release_id: releaseOf(albumB()), title: "合成专辑乙", artist: "合成乐团", reason: "content_too_long", detail: "", shelved_at },
     ];
     const single = `/api/v1/admin/curation/shelved/${items[0]?.id}/retry`;
-    const all = "/api/v1/admin/curation/shelved/retry";
     api.on("GET", "/api/v1/admin/curation/shelved?page=1&page_size=20", () => jsonResponse(200, { items, pagination: { page: 1, page_size: 20, total: items.length } }));
     api.on("POST", single, () => {
       items = items.slice(1);
-      return jsonResponse(200, { count: 1 });
-    });
-    api.on("POST", all, () => {
-      items = [];
       return jsonResponse(200, { count: 1 });
     });
     const user = userEvent.setup();
@@ -244,6 +324,7 @@ describe("批量重查与搁置", () => {
     const model = within(await group("模型判断"));
     await user.click(await model.findByText("搁置项"));
     const title = await model.findByText("合成专辑甲");
+    expect(model.queryByRole("button", { name: "重试全部搁置项" })).toBeNull();
     const row = title.closest("li");
     if (row === null) throw new Error("缺少搁置项");
     expect(row.textContent).toContain("合成乐团 · 模型没有提交结果");
@@ -253,10 +334,7 @@ describe("批量重查与搁置", () => {
     await waitFor(() => expect(model.queryByText("合成专辑甲")).toBeNull());
     expect(model.getByText("合成专辑乙")).toBeTruthy();
     expect(api.requestsTo("POST", single)).toHaveLength(1);
-    expect(api.requestsTo("POST", all)).toHaveLength(0);
-    await user.click(model.getByRole("button", { name: "重试全部搁置项" }));
-    await waitFor(() => expect(model.queryByText("合成专辑乙")).toBeNull());
-    expect(api.requestsTo("POST", all)).toHaveLength(1);
+    expect(api.requestsTo("POST", "/api/v1/admin/curation/shelved/retry")).toHaveLength(0);
   });
 });
 
@@ -516,24 +594,36 @@ describe("模型修正（ADR 0010）", () => {
     ...overrides,
   });
 
-  it("模型判断里写已修正与待修正；拒绝率过高暂停时写明原因，重试解除暂停并放回搁置的目录", async () => {
+  it("模型判断说明暂停原因，从全库处理继续修正后更新待修正数", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     curation.corrections.progress = progressOf({ shelved: 2, rejection_rate: 0.31, pause_reason: "correction_rejections", reason_detail: "最近完成范围的拒绝率超过 25%" });
     const user = userEvent.setup();
     renderApp({ path: "/settings/library?tab=curation" });
-    const model = await group("模型判断");
-    const link = await within(model).findByRole("link", { name: "已修正 1 张，在外部匹配里查看" });
+    const model = within(await group("模型判断"));
+    const link = await model.findByRole("link", { name: "已修正 1 张，在外部匹配里查看" });
     expect(link.getAttribute("href")).toBe("/matches?tab=corrections");
-    expect(within(model).queryByRole("button", { name: "模型修正的更多操作" })).toBeNull();
-    expect(within(model).getByLabelText("待修正 5 个目录")).toBeTruthy();
-    expect(within(model).getByLabelText("搁置 2 个目录")).toBeTruthy();
-    expect(within(model).getByText("核对时被拒的比例过高（31%），修正已暂停；换一个整理模型，或点“重试”继续。")).toBeTruthy();
-    await user.click(within(model).getByRole("button", { name: "重试模型修正" }));
-    await waitFor(() => expect(within(model).queryByText(/修正已暂停/)).toBeNull());
+    expect(model.queryByRole("button", { name: "模型修正的更多操作" })).toBeNull();
+    expect(model.getByLabelText("待修正 5 个目录")).toBeTruthy();
+    expect(model.getByLabelText("搁置 2 个目录")).toBeTruthy();
+    expect(model.getByText("核对时被拒的比例过高（31%），修正已暂停；换一个整理模型，或在“目录与扫描 › 全库处理”里继续修正。")).toBeTruthy();
+    expect(model.queryByRole("button", { name: "重试模型修正" })).toBeNull();
+
+    const tabs = within(screen.getByRole("navigation", { name: "曲库" }));
+    await user.click(tabs.getByRole("link", { name: "目录与扫描" }));
+    const processing = within(await group("全库处理"));
+    expect(await processing.findByText("已暂停：核对时被拒的比例过高（31%）")).toBeTruthy();
+    expect(processing.queryByRole("button", { name: "重新修正" })).toBeNull();
+    await user.click(processing.getByRole("button", { name: "继续修正" }));
+    expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
+    expect(await processing.findByRole("button", { name: "重新修正" })).toHaveProperty("disabled", true);
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
-    expect(await within(model).findByLabelText("待修正 7 个目录")).toBeTruthy();
-    expect(within(model).queryByLabelText(/搁置 \d+ 个目录/)).toBeNull();
+
+    await user.click(tabs.getByRole("link", { name: "自动整理" }));
+    const refreshed = within(await group("模型判断"));
+    expect(await refreshed.findByLabelText("待修正 7 个目录")).toBeTruthy();
+    expect(refreshed.queryByLabelText(/搁置 \d+ 个目录/)).toBeNull();
+    expect(refreshed.queryByText(/修正已暂停/)).toBeNull();
   });
 
   it("修正的专辑逐个字段写修正前后与出处；只供识别、已不再生效的有标注；专辑名链到这一版", async () => {
@@ -559,7 +649,6 @@ describe("模型修正（ADR 0010）", () => {
     await screen.findByRole("link", { name: "模型修正，0 张" });
     await user.click(screen.getByRole("button", { name: "模型修正的更多操作" }));
     expect((screen.getByRole("menuitem", { name: "撤销全部模型修正" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("menuitem", { name: "重试搁置的目录" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("撤销全部：确认框写明会留下“不再提出”，带幂等键；撤销后已修正归零", async () => {

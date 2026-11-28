@@ -4,6 +4,7 @@ export { MatchesView } from "./components/matches-view";
 export { parseMatchesSearch, type MatchesSearch } from "./matches-search";
 export { useCachedConflictCount } from "./hooks/use-cached-conflict-count";
 export { CurationModelSection } from "./components/curation-model-section";
+export { CurationProcessRows } from "./components/curation-process-rows";
 export { CurationProgressSection } from "./components/curation-progress-section";
 export { ArtistWebQueueControl } from "./components/artist-web-queue-control";
 export { CurationSourcesSection } from "./components/curation-sources-section";
