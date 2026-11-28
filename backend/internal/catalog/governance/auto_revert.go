@@ -94,40 +94,102 @@ func (k autoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID 
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	next := make(map[string]*ownedAutoIntent, len(prior.Fields))
-	for _, name := range OrderedAutoNames(catalog.CorrectableFields, prior.Fields) {
-		entry := prior.Fields[name]
-		next[name], err = locked.prepareUndo(ctx, name, after.Fields[name].Auto, entry.Auto)
+	return revertAutoFields(ctx, tx, original, operationID, locked, prior.Fields, after.Fields, catalog.CorrectableFields, k.suppressions, k.suppressions.SuppressReleaseValue)
+}
+
+// 只还原仍由旧操作持有的槽位；被改写的槽位仍按原快照写抑制。
+func revertAutoFields(ctx context.Context, tx *sql.Tx, original operations.Record, id string, locked lockedAutoFields, prior, after map[string]autoFieldState, definitions []catalog.CorrectableField, writer any, suppress func(context.Context, *sql.Tx, string, string, catalog.CorrectionIntent, string, string) error) (operations.Outcome, error) {
+	store := locked.storage()
+	next := make(map[string]*ownedAutoIntent, len(prior))
+	for _, name := range OrderedAutoNames(definitions, prior) {
+		value := after[name].Auto
+		if value == nil {
+			return operations.Outcome{}, errors.New("撤销快照缺少自动值")
+		}
+		old, err := store.prepareUndo(ctx, name, value, prior[name].Auto)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		current, exists := locked.Current(name)
-		if !exists {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除")
-		}
-		if current.OperationID != original.ID {
+		current, exists := store.Current(name)
+		if exists && current.OperationID == original.ID {
+			next[name] = old
+		} else if !operations.ForcedRevert(ctx) {
+			if !exists {
+				return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除")
+			}
 			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已被操作 "+current.OperationID+" 改写")
 		}
 	}
-	outcome, err := locked.replace(ctx, next)
+	var out operations.Outcome
+	var err error
+	if len(next) > 0 {
+		out, err = locked.replace(ctx, next)
+	} else {
+		out, err = supersededAutoOutcome(ctx, locked, original.TargetID, after)
+	}
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	for name := range next {
-		handled, err := suppressCreditParts(ctx, tx, k.suppressions, original.ID, "release", locked.id, name, operationID)
+	for name := range prior {
+		handled, err := suppressCreditParts(ctx, tx, writer, original.ID, store.target, store.id, name, id)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if handled {
-			continue
-		}
-		value := locked.current[name]
-		if err := k.suppressions.SuppressReleaseValue(ctx, tx, locked.id, name, value.Intent(), operationID, operations.ActorID(ctx)); err != nil {
-			return operations.Outcome{}, err
+		if !handled {
+			intent := after[name].Auto.CorrectionIntent
+			if current, ok := store.Current(name); ok && current.OperationID == original.ID {
+				intent = current.Intent()
+			}
+			if err = suppress(ctx, tx, store.id, name, intent, id, operations.ActorID(ctx)); err != nil {
+				return operations.Outcome{}, err
+			}
 		}
 	}
-	outcome.ResponseRevision = locked.editRevision
-	return outcome, nil
+	out.RevertDetails.Superseded = len(next) == 0
+	out.ResponseRevision = locked.EditRevision()
+	return out, nil
+}
+
+// 旧值均已失效，只记录本次抑制产生的版本，并保留真实的字段快照。
+func supersededAutoOutcome(ctx context.Context, locked lockedAutoFields, releaseID string, written map[string]autoFieldState) (operations.Outcome, error) {
+	store := locked.storage()
+	var snapshot any
+	var fields map[string]autoFieldState
+	var trackID string
+	if track, ok := locked.(*LockedAutoTrack); ok {
+		names := make(map[string]*ownedAutoIntent, len(written))
+		for name := range written {
+			names[name] = nil
+		}
+		state := trackAutoSnapshot(track.state, names, store.current)
+		releaseID, trackID, fields, snapshot = track.ReleaseID(), state.TrackID, state.Fields, state
+	} else {
+		effective, err := loadFieldValues(ctx, store.tx, releasesql.ReleaseSource, releaseID)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		fields = make(map[string]autoFieldState, len(written))
+		for name := range written {
+			entry := autoFieldState{}
+			if value, ok := store.Current(name); ok {
+				entry.Auto = ownedIntent(value)
+			}
+			fields[name] = entry
+		}
+		for i, def := range catalog.CorrectableFields {
+			if entry, ok := fields[def.Name]; ok {
+				entry.Effective = effective[i]
+				fields[def.Name] = entry
+			}
+		}
+		snapshot = autoRecordState{Fields: fields}
+	}
+	if _, err := loadAdditionalEffective(ctx, store.tx, releaseID, trackID, fields); err != nil {
+		return operations.Outcome{}, err
+	}
+	out := operations.Outcome{TargetType: operations.TargetRelease, TargetID: releaseID, Before: snapshot, After: snapshot}
+	err := store.tx.QueryRowContext(ctx, `UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1 RETURNING auto_revision-1,auto_revision`, releaseID).Scan(&out.ExpectedRevision, &out.ResultRevision)
+	return out, err
 }
 
 func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, records []operations.Record) (map[string]operations.Description, error) {

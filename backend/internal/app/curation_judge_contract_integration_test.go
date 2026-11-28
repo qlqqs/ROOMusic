@@ -367,8 +367,8 @@ func TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLJudgeSameArtistMergeAndRevert(t *testing.T) {
-	f := newArtistMergeFixture(t)
+func applyJudgedArtistMerge(t *testing.T, f *artistMergeFixture) string {
+	t.Helper()
 	f.seedEvidence(t)
 	ctx := t.Context()
 	e, err := f.writer.LoadCurationEvidence(ctx, []string{f.a})
@@ -388,6 +388,12 @@ func TestPostgreSQLJudgeSameArtistMergeAndRevert(t *testing.T) {
 	op, err := f.writer.ApplyVerification(ctx, item, plan, f.batch(t, "model"), uuid.New(), "synthetic")
 	requireCurationOK(t, err)
 
+	return op
+}
+
+func TestPostgreSQLJudgeSameArtistMergeAndRevert(t *testing.T) {
+	f := newArtistMergeFixture(t)
+	op := applyJudgedArtistMerge(t, f)
 	target := programString(t, f.application, `SELECT redirect_artist_id FROM artist_overrides WHERE redirect_operation_id=$1`, op)
 	path := "/api/v1/artists/" + target + "/merged-sources"
 	var rows governance.ArtistMergedSources

@@ -61,6 +61,40 @@ type RevertResult struct {
 	Revision           int64  `json:"revision"`
 }
 
+type forcedRevertKey struct{}
+
+// WithForcedRevert 供影子重判在撤销旧结论的事务中使用。
+func WithForcedRevert(ctx context.Context) context.Context {
+	return context.WithValue(ctx, forcedRevertKey{}, true)
+}
+
+func ForcedRevert(ctx context.Context) bool {
+	forced, _ := ctx.Value(forcedRevertKey{}).(bool)
+	return forced
+}
+
+// RemovedLink 标识重判时实际删除的人工对应及其写入操作。
+type RemovedLink struct {
+	ID          string `json:"id"`
+	Source      string `json:"source"`
+	ObjectType  string `json:"object_type"`
+	ObjectID    string `json:"object_id"`
+	ExternalID  string `json:"external_id"`
+	OperationID string `json:"operation_id,omitempty"`
+}
+
+// ForcedRevertDetails 区分普通撤销、越过人工修改和旧结论已失效。
+type ForcedRevertDetails struct {
+	Forced       bool          `json:"forced,omitempty"`
+	Superseded   bool          `json:"superseded,omitempty"`
+	RemovedLinks []RemovedLink `json:"removed_links,omitempty"`
+}
+
+type ForcedRevertResult struct {
+	RevertResult
+	ForcedRevertDetails
+}
+
 // RevertExecutor 返回撤销的执行器，交给 Run 执行（Spec.Type 为 TypeRevert）。它先锁住并重新读取原记录，所以对同一条记录的并发撤销
 // 串行；不存在返回 404 not_found，本身是撤销返回 409 not_revertible，已被撤销返回 409 already_reverted；之后交给 kind 撤销业务变化。
 func RevertExecutor(kind Kind, originalID string) Executor {

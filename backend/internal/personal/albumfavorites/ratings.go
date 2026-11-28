@@ -53,7 +53,7 @@ func mergedRatingSnapshot(ctx context.Context, tx *sql.Tx, source, target string
 	return before, rows.Err()
 }
 
-func restoreMergedAlbumRatings(ctx context.Context, tx *sql.Tx, target string, before []MergedAlbumRating) error {
+func restoreMergedAlbumRatings(ctx context.Context, tx *sql.Tx, target string, before []MergedAlbumRating, additive bool) error {
 	raw, err := json.Marshal(before)
 	if err != nil {
 		return err
@@ -69,6 +69,6 @@ func restoreMergedAlbumRatings(ctx context.Context, tx *sql.Tx, target string, b
 	INSERT INTO rating_albums(user_id,group_id,rating,rated_at,saved_title,saved_artist)
 	SELECT user_id,group_id,rating,rated_at,saved_title,saved_artist FROM snapshot
 	ON CONFLICT(user_id,group_id) DO UPDATE SET rating=excluded.rating,rated_at=excluded.rated_at,
-		saved_title=excluded.saved_title,saved_artist=excluded.saved_artist`, raw, target)
+		saved_title=excluded.saved_title,saved_artist=excluded.saved_artist WHERE NOT $3`, raw, target, additive)
 	return err
 }
