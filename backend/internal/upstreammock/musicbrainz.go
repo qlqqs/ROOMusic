@@ -30,6 +30,21 @@ func (d dataset) credit(id string, credits []artistCredit) []object {
 }
 func (d dataset) releaseEntity(v release, inc includes) object {
 	row := object{"id": v.ID, "title": v.Title, "barcode": v.Barcode, "date": v.Date, "country": v.Country, "status": "Official", "track-count": v.trackCount()}
+	row["packaging"] = v.Packaging
+	row["disambiguation"] = v.Disambiguation
+	row["text-representation"] = object{"language": v.Language, "script": v.Script}
+	for _, field := range []struct {
+		key   string
+		names []string
+	}{{"genres", v.Genres}, {"tags", v.Tags}} {
+		if inc.has(field.key) {
+			names := []object{}
+			for _, name := range field.names {
+				names = append(names, object{"name": name, "count": 1})
+			}
+			row[field.key] = names
+		}
+	}
 	if inc.has("artist-credits") {
 		row["artist-credit"] = d.credit(v.Artist, v.Credits)
 	}
@@ -48,9 +63,13 @@ func (d dataset) releaseEntity(v release, inc includes) object {
 			}
 			if inc.has("recordings") {
 				tracks := []object{}
+				recordingInc := inc
+				if !inc.has("recording-level-rels") {
+					recordingInc = slices.DeleteFunc(slices.Clone(inc), func(v string) bool { return strings.HasSuffix(v, "-rels") })
+				}
 				for j, t := range m.Tracks {
 					rec := d.recording(t.Recording)
-					track := object{"id": t.ID, "position": j + 1, "number": strconv.Itoa(j + 1), "title": rec.Title, "length": rec.Length, "recording": d.recordingEntity(rec, inc)}
+					track := object{"id": t.ID, "position": j + 1, "number": strconv.Itoa(j + 1), "title": rec.Title, "length": rec.Length, "recording": d.recordingEntity(rec, recordingInc)}
 					if inc.has("artist-credits") {
 						track["artist-credit"] = d.credit(rec.Artist, rec.Credits)
 					}
@@ -72,6 +91,28 @@ func (d dataset) recordingEntity(v recording, inc includes) object {
 	if inc.has("isrcs") {
 		row["isrcs"] = []string{v.ISRC}
 	}
+	if inc.has("recording-rels") || inc.has("work-rels") || inc.has("artist-rels") {
+		relations := []object{}
+		if inc.has("artist-rels") {
+			relations = append(relations, d.roleRelations(v.Roles)...)
+		}
+		if inc.has("recording-rels") {
+			for _, r := range v.Related {
+				other := d.recording(r.Recording)
+				relations = append(relations, object{"type": r.Type, "target-type": "recording", "recording": object{"id": other.ID, "title": other.Title}})
+			}
+		}
+		if inc.has("work-rels") {
+			for _, w := range v.Works {
+				work := object{"id": w.ID, "title": w.Title}
+				if inc.has("work-level-rels") && inc.has("artist-rels") {
+					work["relations"] = d.roleRelations(w.Roles)
+				}
+				relations = append(relations, object{"type": "performance", "target-type": "work", "work": work})
+			}
+		}
+		row["relations"] = relations
+	}
 	if inc.has("releases") {
 		rels := []object{}
 		for _, rel := range d.Releases {
@@ -83,6 +124,15 @@ func (d dataset) recordingEntity(v recording, inc includes) object {
 	}
 	return row
 }
+func (d dataset) roleRelations(roles []mockRole) []object {
+	relations := []object{}
+	for _, r := range roles {
+		a := d.artist(r.Artist)
+		relations = append(relations, object{"type": r.Type, "target-type": "artist", "artist": object{"id": a.ID, "name": a.Name}})
+	}
+	return relations
+}
+
 func (d dataset) artistEntity(a artist, inc includes) object {
 	row := object{"id": a.ID, "name": a.Name, "sort-name": a.Sort, "country": a.Country, "type": a.Type, "disambiguation": a.Note}
 	if inc.has("url-rels") {
@@ -124,7 +174,7 @@ func (d dataset) artistEntity(a artist, inc includes) object {
 	return row
 }
 func (d dataset) groupEntity(g group, inc includes) object {
-	row := object{"id": g.ID, "title": g.Title, "primary-type": g.Type, "first-release-date": g.Date}
+	row := object{"id": g.ID, "title": g.Title, "primary-type": g.Type, "first-release-date": g.Date, "secondary-types": g.SecondaryTypes}
 	rels := []object{}
 	for _, r := range d.Releases {
 		if r.Group == g.ID {

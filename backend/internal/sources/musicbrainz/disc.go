@@ -68,7 +68,12 @@ func (c *Client) ReleasesByDisc(ctx context.Context, toc sources.DiscTOC) (sourc
 			if result.Exact && !completeDiscRelease(e) {
 				return false, false
 			}
-			result.Releases = append(result.Releases, release(e, result.Exact))
+			r := release(e, result.Exact)
+			// 光盘接口有完整曲序，但不支持录音和作品的深层关系。整理通过候选筛选后按发行编号取全。
+			if c.saveRelease != nil {
+				r.Complete = false
+			}
+			result.Releases = append(result.Releases, r)
 		}
 		return len(result.Releases) == 0, true
 	})

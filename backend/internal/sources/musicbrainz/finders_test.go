@@ -61,7 +61,7 @@ func TestLookupProjections(t *testing.T) {
 	id := strings.ToUpper(fixtureMBID)
 	credits := []sources.Credit{{ArtistID: "art", Name: "署名", JoinPhrase: " & "}}
 	t.Run("release", func(t *testing.T) {
-		c := queryClient(t, "release/"+fixtureMBID, url.Values{"inc": {"recordings isrcs artist-credits labels release-groups media discids"}}, 200, releaseJSON)
+		c := queryClient(t, "release/"+fixtureMBID, url.Values{"inc": {"recordings isrcs artist-credits labels release-groups media discids genres tags recording-level-rels work-rels work-level-rels artist-rels recording-rels"}}, 200, releaseJSON)
 		got, err := c.ReleaseByID(ctx, id)
 		if err != nil {
 			t.Fatal(err)

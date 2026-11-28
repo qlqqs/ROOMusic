@@ -2,11 +2,14 @@ package musicbrainz
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/qlqq/roomusic/backend/internal/sources"
@@ -26,12 +29,44 @@ func field(terms []string, name, value string) []string {
 	return append(terms, name+`:"`+luceneEscapes.Replace(value)+`"`)
 }
 
+const legacyReleaseIncludes = "recordings isrcs artist-credits labels release-groups media discids"
+const ReleaseIncludes = legacyReleaseIncludes + " genres tags recording-level-rels work-rels work-level-rels artist-rels recording-rels"
+
 func (c *Client) ReleaseByID(ctx context.Context, id string) (sources.Release, error) {
-	e, err := c.Lookup(ctx, "release", id, []string{"recordings", "isrcs", "artist-credits", "labels", "release-groups", "media", "discids"})
+	if !uuid.Valid(id) {
+		return sources.Release{}, sources.ErrInvalidQuery
+	}
+	request, err := releaseURL(c.baseURL, id, ReleaseIncludes)
 	if err != nil {
 		return sources.Release{}, err
 	}
-	return release(e, true), nil
+	var observed time.Time
+	var item Entity
+	var raw json.RawMessage
+	err = c.requests.GetJSON(ctx, request.String(), func(body []byte) (bool, bool) {
+		var e Entity
+		if json.Unmarshal(body, &e) != nil || e.ID == "" || !hasReleaseTracks(e) {
+			return false, false
+		}
+		item, raw = e, body
+		if c.saveRelease != nil {
+			observed = c.now()
+		}
+		return false, true
+	})
+	if err != nil {
+		return sources.Release{}, err
+	}
+	if c.saveRelease != nil {
+		fetchedAt := observed
+		if entry, err := readCachedRelease(c.cacheDir, request, observed); err == nil && entry != nil && entry.Body == string(raw) {
+			fetchedAt = entry.StoredAt
+		}
+		if err := c.saveRelease(ctx, item.ID, request.RequestURI(), raw, fetchedAt); err != nil {
+			return sources.Release{}, err
+		}
+	}
+	return release(item, true), nil
 }
 
 func (c *Client) searchReleases(ctx context.Context, q string, limit int) ([]sources.Release, error) {

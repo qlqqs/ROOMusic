@@ -52,9 +52,15 @@ func SaveReleaseMatchResult(ctx context.Context, q Execer, id string, r ReleaseM
 	if len(r.Candidates) == 0 {
 		r.Candidates = json.RawMessage("[]")
 	}
-	_, err := q.ExecContext(ctx, `INSERT INTO curation_release_match_results
- (release_id,source,status,checked_at,reason,conflicts,snapshot_id,candidates,selection,accepted_differences,found_via_hint,multiple_editions,match_operation_id) VALUES ($1,$2,$3,$4,$5,coalesce($6::text[],'{}'),nullif($7,'')::uuid,$8,NULL,coalesce($9::text[],'{}'),$10,$11,
- (SELECT l.operation_id FROM external_links l WHERE $3='matched' AND l.source=$2 AND l.object_id=$1 AND l.object_type IN ('release','release_group_match') ORDER BY l.object_type LIMIT 1))
+	_, err := q.ExecContext(ctx, `WITH matched AS (
+ SELECT object_type,external_id,operation_id FROM external_links
+ WHERE $3='matched' AND source=$2 AND object_id=$1 AND object_type IN ('release','release_group_match') ORDER BY object_type LIMIT 1
+ )
+ INSERT INTO curation_release_match_results
+ (release_id,source,status,checked_at,reason,conflicts,snapshot_id,candidates,selection,accepted_differences,found_via_hint,multiple_editions,match_operation_id) VALUES ($1,$2,$3,$4,$5,coalesce($6::text[],'{}'),COALESCE(nullif($7,'')::uuid,
+ (SELECT s.id FROM matched m JOIN external_snapshots s ON s.entity_id=m.external_id AND s.source=$2 AND s.entity_type='release'
+ WHERE m.object_type='release' ORDER BY s.fetched_at DESC,s.request LIMIT 1)),$8,NULL,coalesce($9::text[],'{}'),$10,$11,
+ (SELECT operation_id FROM matched))
  ON CONFLICT(release_id,source) DO UPDATE SET status=excluded.status,match_operation_id=excluded.match_operation_id,multiple_editions=excluded.multiple_editions,accepted_differences=excluded.accepted_differences,found_via_hint=excluded.found_via_hint,
  checked_at=COALESCE(excluded.checked_at,curation_release_match_results.checked_at),reason=excluded.reason,conflicts=excluded.conflicts,snapshot_id=excluded.snapshot_id,candidates=excluded.candidates,selection=CASE WHEN excluded.status='matched' AND curation_release_match_results.status='matched' AND curation_release_match_results.match_operation_id IS NOT DISTINCT FROM excluded.match_operation_id THEN curation_release_match_results.selection END`,
 		id, r.Source, r.Status, r.CheckedAt, r.Reason, r.Conflicts, r.SnapshotID, r.Candidates, r.AcceptedDifferences, r.FoundViaHint, r.MultipleEditions)

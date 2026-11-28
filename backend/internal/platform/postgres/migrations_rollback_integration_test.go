@@ -659,6 +659,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 114 {
 				rollbackExec(t, db, rollbackFixtures[m.Version])
 			}
+			externalSnapshots := m.Name == "0121_external_snapshots.sql"
+			if externalSnapshots {
+				rollbackExec(t, db, externalSnapshotsRollbackBaseline)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			if m.Version == 117 {
@@ -817,6 +821,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				// 以回退前的完整目录数据作期望，仍检查下行没有误改任何目录列。
 				s0.Data["library_roots"] = rollbackSnapshot(t, db).Data["library_roots"]
 			}
+			if externalSnapshots {
+				// 回退应恢复人工候选编号与普通匹配的空引用，并保留原冲突结论。
+				rollbackExec(t, db, externalSnapshotsRollbackUpgradeData)
+			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
 			if m.Version == 116 {
@@ -936,6 +944,27 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+const externalSnapshotsRollbackBaseline = `
+ INSERT INTO release_groups(id) VALUES ('e1210000-0000-4000-8000-000000000001');
+ INSERT INTO releases(id,group_id,title,artist) VALUES
+ ('e1210000-0000-4000-8000-000000000011','e1210000-0000-4000-8000-000000000001','人工选择合成发行','测试艺人'),
+ ('e1210000-0000-4000-8000-000000000012','e1210000-0000-4000-8000-000000000001','普通匹配合成发行','测试艺人'),
+ ('e1210000-0000-4000-8000-000000000013','e1210000-0000-4000-8000-000000000001','冲突合成发行','测试艺人');
+ INSERT INTO curation_release_match_results(release_id,source,status,snapshot_id,selection) VALUES
+ ('e1210000-0000-4000-8000-000000000011','musicbrainz','matched','e1210000-0000-4000-8000-000000000021',
+  '{"snapshot_id":"e1210000-0000-4000-8000-000000000021","external_id":"e1210000-0000-4000-8000-000000000031"}'),
+ ('e1210000-0000-4000-8000-000000000012','musicbrainz','matched',NULL,NULL),
+ ('e1210000-0000-4000-8000-000000000013','musicbrainz','conflict','e1210000-0000-4000-8000-000000000023',NULL);`
+
+const externalSnapshotsRollbackUpgradeData = `
+ INSERT INTO external_snapshots(id,source,entity_type,entity_id,request,body,fetched_at) VALUES
+ ('e1210000-0000-4000-8000-000000000041','musicbrainz','release','e1210000-0000-4000-8000-000000000031',
+  '/ws/2/release/e1210000-0000-4000-8000-000000000031?fmt=json',
+  '{"id":"e1210000-0000-4000-8000-000000000031","unknown":[null,"合成"]}','2026-06-01T12:00:00Z');
+ UPDATE curation_release_match_results SET snapshot_id='e1210000-0000-4000-8000-000000000041'
+ WHERE release_id IN ('e1210000-0000-4000-8000-000000000011','e1210000-0000-4000-8000-000000000012')
+ AND source='musicbrainz';`
 
 func assertArtistWebMigrationSeed(t *testing.T, db *sql.DB) {
 	t.Helper()
