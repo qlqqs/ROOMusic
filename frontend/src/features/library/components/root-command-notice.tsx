@@ -9,7 +9,7 @@ type RootCommandNoticeProps = {
   /** 用同一个幂等键重试上一个命令（只在结果不确定时提供）。 */
   onRetry: () => void;
   onDismiss: () => void;
-  /** 新添加了一个可以扫描的目录时，提示里直接给“开始扫描”（不用回到页面上方找）；不给时没有这个按钮。 */
+  /** 新添加了一个可以扫描的目录时，提示里直接给“扫描改动”（不用回到页面上方找）；不给时没有这个按钮。 */
   onStartScan?: (() => void) | undefined;
   /** 开始扫描的请求进行中。 */
   scanPending?: boolean;
@@ -59,7 +59,7 @@ export function RootCommandNotice({ state, onRetry, onDismiss, onStartScan, scan
           scannable ? (
             <>
               <Button variant="primary" icon={<Play size={16} />} busy={scanPending} onClick={onStartScan}>
-                {scanPending ? "正在开始…" : "开始扫描"}
+                {scanPending ? "正在开始…" : "扫描改动"}
               </Button>
               {dismiss}
             </>

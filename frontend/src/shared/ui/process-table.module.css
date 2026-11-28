@@ -1,0 +1,125 @@
+/*
+ * 处理表：四列——图标 | 名称（按最长的名称定宽）| 现状（占满余下宽度，左对齐）| 操作（靠右）。
+ * 行用 subgrid 继承表的列，来自不同 feature 的行也上下对齐；行间一条从名称起的淡分隔线。
+ */
+.table {
+  display: grid;
+  grid-template-columns: 16px max-content minmax(0, 1fr) auto;
+  /* 列间距也设在表上：subgrid 的行若另设不同的间距，差值会从首尾两列里扣掉。 */
+  column-gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  /* 左右留边放在表上：subgrid 的行若自带左右内边距，会挤占首尾两列（图标列会被压成 0）。 */
+  padding: 0 var(--space-4);
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: var(--space-2);
+  min-height: 56px;
+  padding-block: var(--space-2);
+}
+
+/* 分隔线从名称起、伸到卡片右边；行之间可能夹着关着的对话框，所以用 ~ 而不是 +。 */
+.row ~ .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--space-4));
+  left: calc(16px + var(--space-3));
+  border-top: 1px solid var(--color-divider);
+}
+
+.icon {
+  grid-column: 1;
+  display: inline-flex;
+  color: var(--text-secondary);
+}
+
+.name {
+  grid-column: 2;
+  padding-right: var(--space-4);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status {
+  grid-column: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.action {
+  grid-column: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  justify-self: end;
+}
+
+.feedback:empty {
+  display: none;
+}
+
+.feedback {
+  display: grid;
+  grid-column: 2 / -1;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* 卡片窄时：图标 | 名称 | 操作 一行，现状换到名称下方。 */
+@container settings-card (max-width: 639px) {
+  .table {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+  }
+
+  .row {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    grid-template-areas:
+      "icon name action"
+      ". status status"
+      ". feedback feedback";
+    row-gap: var(--space-1);
+    padding-block: var(--space-3);
+  }
+
+  .icon {
+    grid-area: icon;
+  }
+
+  .name {
+    grid-area: name;
+    padding-right: 0;
+    white-space: normal;
+  }
+
+  .status {
+    grid-area: status;
+  }
+
+  .action {
+    grid-area: action;
+  }
+
+  .feedback {
+    grid-area: feedback;
+    margin-top: var(--space-1);
+  }
+}

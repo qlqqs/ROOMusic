@@ -198,9 +198,12 @@ describe("全库处理：自动整理", () => {
     setup();
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/settings/library" });
-    const processing = within(await group("全库处理"));
+    const processing = within(await screen.findByRole("list", { name: "全库处理" }));
     const link = await processing.findByRole("link", { name: "去打开" });
-    expect(processing.getByText("自动整理")).toBeTruthy();
+    const row = link.closest("li");
+    if (row === null) throw new Error("缺少自动整理行");
+    expect(within(row).getByText("自动整理")).toBeTruthy();
+    expect(within(row).getByText("没有打开")).toBeTruthy();
     for (const label of ["外部查询", "模型判断", "模型修正"]) expect(processing.queryByText(label)).toBeNull();
     await user.click(link);
     expect(history.location.href).toBe("/settings/library?tab=curation");
@@ -238,17 +241,21 @@ describe("全库处理：自动整理", () => {
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
   });
 
-  it("可重查数及搁置数均为零时显示空状态，停用三个批量操作", async () => {
+  it("都匹配上了且没有可重查或搁置项时，外部查询、模型判断与模型修正行均没有按钮", async () => {
     const { curation } = setup();
     enableCuration(curation);
-    curation.releases.recheckable = 0;
+    curation.releases = { total: 4, processed: 4, matched: 4, unmatched: 0, conflict: 0, try_later: 0, query_error: 0, recheckable: 0 };
     renderApp({ path: "/settings/library" });
-    const processing = within(await group("全库处理"));
-    expect(await processing.findByText("未匹配 0 · 有冲突 0")).toBeTruthy();
-    expect(processing.getByText("没有搁置项")).toBeTruthy();
-    expect(processing.getByText("没有搁置的目录")).toBeTruthy();
-    for (const name of ["重新查询…", "重新判断", "重新修正"]) {
-      expect(processing.getByRole("button", { name })).toHaveProperty("disabled", true);
+    const processing = within(await screen.findByRole("list", { name: "全库处理" }));
+    for (const [name, status] of [
+      ["外部查询", "都匹配上了"],
+      ["模型判断", "没有搁置项"],
+      ["模型修正", "没有搁置的目录"],
+    ] as const) {
+      const row = (await processing.findByText(status)).closest("li");
+      if (row === null) throw new Error(`缺少${name}行`);
+      expect(within(row).getByText(name)).toBeTruthy();
+      expect(within(row).queryByRole("button", { hidden: true })).toBeNull();
     }
   });
 
@@ -269,7 +276,7 @@ describe("全库处理：自动整理", () => {
     await userEvent.click(processing.getByRole("button", { name: "重新判断" }));
     expect(await processing.findByText("已放回 2 项，模型稍后重新判断。")).toBeTruthy();
     expect(await processing.findByText("没有搁置项")).toBeTruthy();
-    expect(processing.getByRole("button", { name: "重新判断" })).toHaveProperty("disabled", true);
+    expect(processing.queryByRole("button", { name: "重新判断" })).toBeNull();
     expect(api.requestsTo("POST", path)).toHaveLength(1);
   });
 
@@ -284,6 +291,7 @@ describe("全库处理：自动整理", () => {
     await userEvent.click(processing.getByRole("button", { name: "重新修正" }));
     expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
     expect(await processing.findByText("没有搁置的目录")).toBeTruthy();
+    expect(processing.queryByRole("button", { name: "重新修正" })).toBeNull();
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
   });
 });
@@ -616,7 +624,8 @@ describe("模型修正（ADR 0010）", () => {
     expect(processing.queryByRole("button", { name: "重新修正" })).toBeNull();
     await user.click(processing.getByRole("button", { name: "继续修正" }));
     expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
-    expect(await processing.findByRole("button", { name: "重新修正" })).toHaveProperty("disabled", true);
+    expect(await processing.findByText("没有搁置的目录")).toBeTruthy();
+    expect(processing.queryByRole("button", { name: /^(继续|重新)修正$/ })).toBeNull();
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
 
     await user.click(tabs.getByRole("link", { name: "自动整理" }));
