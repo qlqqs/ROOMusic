@@ -1,4 +1,4 @@
-import { curationDataOf, respondToCorrectionRefill, respondToCorrectionRetry, respondToCorrectionRevert, respondToCorrections, respondToRelaxedCounts, respondToRelaxedMatches, respondToRelaxedRevert, respondToCurationConflicts, respondToMatchSelection, respondToAcceptException, respondToClearSuppression, respondToCurationConversations, respondToDeclineException, respondToCurationBatch, respondToCurationBatches, respondToCurationClassifications, respondToCurationProgress, respondToRetryCurationModel, respondToCurationSettings, respondToCurationSources, respondToScopeRevert, respondToSetCurationSource, respondToSetCurationSourceKey, respondToSuppressions, respondToUpdateCurationSettings, type CurationData } from "./curation-data";
+import { curationDataOf, respondToCorrectionRefill, respondToCorrectionRetry, respondToCorrectionRevert, respondToCorrections, respondToRelaxedCounts, respondToRelaxedMatches, respondToRelaxedRevert, respondToCurationConflicts, respondToMatchSelection, respondToMatchResults, respondToAcceptException, respondToClearSuppression, respondToCurationConversations, respondToDeclineException, respondToCurationBatch, respondToCurationBatches, respondToCurationClassifications, respondToCurationProgress, respondToRetryCurationModel, respondToCurationSettings, respondToCurationSources, respondToScopeRevert, respondToSetCurationSource, respondToSetCurationSourceKey, respondToSuppressions, respondToUpdateCurationSettings, type CurationData } from "./curation-data";
 import { failure } from "./catalog-data";
 import type { FakeApi } from "./fake-api";
 import type { GovernanceData } from "./governance-data";
@@ -44,6 +44,8 @@ export function installCurationApi(api: FakeApi, governance: GovernanceData | nu
   api.on("POST", `${base}/corrections/revert`, (request) => answer(respondToCorrectionRevert(data, request.headers.get("Idempotency-Key"), request.body)));
   api.on("POST", `${base}/corrections/retry`, () => answer(respondToCorrectionRetry(data)));
   api.on("POST", /^\/api\/v1\/admin\/curation\/releases\/[^/]+\/correction$/, (request) => answer(respondToCorrectionRefill(data, idFrom(request.path, /\/releases\/([^/]+)\/correction$/))));
+  const resultsPath = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/match-results$/;
+  api.on("GET", resultsPath, (request) => answer(respondToMatchResults(data, idFrom(request.path, resultsPath))));
   api.on("POST", /^\/api\/v1\/admin\/curation\/releases\/[^/]+\/match-selection$/, (request) =>
     answer(respondToMatchSelection(data, idFrom(request.path, /\/releases\/([^/]+)\/match-selection$/), request.body)),
   );

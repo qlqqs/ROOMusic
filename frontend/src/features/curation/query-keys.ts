@@ -7,19 +7,19 @@ export const curationKeys = {
   progress: (generation: number) => viewerQueryKey(generation, "curation", "progress"),
   /** “整理艺人”全量队列的状态。 */
   artistWebQueue: (generation: number) => viewerQueryKey(generation, "curation", "artist-web-queue"),
-  /** 有冲突的专辑（整理页）。 */
+  /** 有冲突的专辑（外部匹配页），按类别与页。 */
   conflicts: (generation: number) => viewerQueryKey(generation, "curation", "conflicts"),
-  conflictPage: (generation: number, page: number) => viewerQueryKey(generation, "curation", "conflicts", page),
+  conflictPage: (generation: number, category: string, page: number) => viewerQueryKey(generation, "curation", "conflicts", category, page),
   /** 一张发行在各来源的识别结论（专辑详情的管理员区块）。 */
   matchResults: (generation: number, releaseId: string) => viewerQueryKey(generation, "curation", "match-results", releaseId),
   classifications: (generation: number) => viewerQueryKey(generation, "curation", "classifications"),
-  /** 放宽规则匹配的计数与分页列表（整理页）。 */
+  /** 放宽规则匹配的计数与分页列表（外部匹配页）。 */
   relaxed: (generation: number) => viewerQueryKey(generation, "curation", "relaxed"),
   relaxedCounts: (generation: number) => viewerQueryKey(generation, "curation", "relaxed", "counts"),
   relaxedPage: (generation: number, scope: string, page: number) => viewerQueryKey(generation, "curation", "relaxed", scope, page),
-  /** 模型修正过的发行（整理页），按页。 */
+  /** 模型修正过的发行（外部匹配页），按生效状态与页。 */
   corrections: (generation: number) => viewerQueryKey(generation, "curation", "corrections"),
-  correctionPage: (generation: number, page: number) => viewerQueryKey(generation, "curation", "corrections", page),
+  correctionPage: (generation: number, state: string, page: number) => viewerQueryKey(generation, "curation", "corrections", state, page),
   evidenceCount: (generation: number, provider: string) => viewerQueryKey(generation, "curation", "evidence-count", provider),
   batches: (generation: number) => viewerQueryKey(generation, "curation", "batches"),
   batchPage: (generation: number, page: number) => viewerQueryKey(generation, "curation", "batches", page),

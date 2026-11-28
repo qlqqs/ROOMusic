@@ -30,20 +30,23 @@ function expectScanRequest(request: RecordedRequest | undefined, body: { mode: "
 }
 
 describe.each(scanModes)("扫描区段：$button", ({ mode, button, body }) => {
-  it("202 新建扫描后进入详情，按钮发出约定的真实请求", async () => {
+  it("202 新建扫描后留在曲库，按钮发出约定的真实请求", async () => {
     const { api, library } = setup();
     const { history } = renderApp({ path: "/settings/library" });
     await userEvent.click(await screen.findByRole("button", { name: button }));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "扫描详情" })).toBeTruthy();
-    expect(history.location.pathname).toBe(`/settings/library/scans/${library.activeScanId}`);
+    const detail = await screen.findByRole("link", { name: "查看扫描详情" });
+    expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
+    expect(history.location.pathname).toBe("/settings/library");
     const requests = api.requestsTo("POST", "/api/v1/scans");
     expect(requests).toHaveLength(1);
     expectScanRequest(requests[0], body);
     expect(library.scans.get(library.activeScanId ?? "")?.mode).toBe(mode);
-    const status = await screen.findByRole("region", { name: "状态" });
+    const status = await screen.findByRole("region", { name: "扫描" });
     expect(within(status).getByText("运行中")).toBeTruthy();
-    expect(within(status).queryByText("完整重扫") !== null).toBe(mode === "full");
+    await userEvent.click(detail);
+    const details = await screen.findByRole("region", { name: "状态" });
+    expect(within(details).queryByText("完整重扫") !== null).toBe(mode === "full");
   });
 
   it("200 返回已有扫描时留在本页，不覆盖服务端实际模式", async () => {
@@ -86,8 +89,9 @@ describe.each(scanModes)("扫描区段：$button", ({ mode, button, body }) => {
 
     library.startScanFailure = null;
     await userEvent.click(within(alert).getByRole("button", { name: "重试" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "扫描详情" })).toBeTruthy();
-    expect(history.location.pathname).toBe(`/settings/library/scans/${library.activeScanId}`);
+    const detail = await screen.findByRole("link", { name: "查看扫描详情" });
+    expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
+    expect(history.location.pathname).toBe("/settings/library");
     const requests = api.requestsTo("POST", "/api/v1/scans");
     expect(requests).toHaveLength(2);
     for (const request of requests) expectScanRequest(request, body);
@@ -99,7 +103,7 @@ describe("扫描记录与详情的模式标签", () => {
   it.each(["incremental", "full"] as const)("%s 只在完整重扫时显示标签", async (mode) => {
     const { library } = setup();
     const scan = seedScan(library, { mode, status: "succeeded", finished_at: "2026-01-02T00:01:00Z" });
-    const { history } = renderApp({ path: "/settings/library" });
+    const { history } = renderApp({ path: "/settings/library?tab=records" });
 
     const table = await screen.findByRole("table", { name: "扫描记录" });
     expect(within(table).queryByText("完整重扫") !== null).toBe(mode === "full");

@@ -1,12 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { decodeConflictPage, decodeCurationSources, type CorrectionPageDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
+import { decodeCurationSources, type CorrectionPageDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
 import type { OperationChangesDTO } from "../features/governance/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
 import { albumGroup, failure } from "../test/catalog-data";
-import { enableCuration, refreshSources, respondToMatchSelection, seedBatch, seedSuppression, type CurationData } from "../test/curation-data";
+import { enableCuration, refreshSources, respondToUpdateCurationSettings, seedBatch, seedSuppression, type CurationData } from "../test/curation-data";
+import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { installCurationApi } from "../test/fake-curation";
@@ -55,112 +56,31 @@ const heading = (name: string) => screen.findByRole("heading", { level: 1, name 
 const group = (name: string) => screen.findByRole("region", { name });
 
 describe("自动整理设置：入口与权限", () => {
-  it("管理员在设置分栏看到“自动整理”，点进去是设置页的七组", async () => {
-    setup();
+  it("管理员从曲库进入自动整理，设置栏目只显示曲库", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.releases = { ...curation.releases, total: 3, processed: 3, conflict: 3 };
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/settings/account" });
     const nav = await screen.findByRole("navigation", { name: "设置" });
-    await user.click(within(nav).getByRole("link", { name: "自动整理" }));
-    expect(await heading("自动整理")).toBeTruthy();
-    expect(history.location.pathname).toBe("/settings/curation");
-    for (const name of ["自动整理", "进度", "模型判断", "有冲突的专辑", "外部源", "批次", "不再提出"]) expect(await group(name)).toBeTruthy();
+    expect(within(nav).queryByRole("link", { name: "自动整理" })).toBeNull();
+    await user.click(within(nav).getByRole("link", { name: "曲库" }));
+    expect(await heading("曲库")).toBeTruthy();
+    const tabs = within(await screen.findByRole("navigation", { name: "曲库" }));
+    await user.click(tabs.getByRole("link", { name: "自动整理" }));
+    expect(history.location.href).toBe("/settings/library?tab=curation");
+    expect(tabs.getByRole("link", { name: "自动整理" }).getAttribute("aria-current")).toBe("page");
+    for (const name of ["自动整理", "进度", "模型判断"]) expect(await group(name)).toBeTruthy();
+    const progress = within(await group("进度"));
+    expect((await progress.findByRole("link", { name: "有冲突 3" })).getAttribute("href")).toBe("/matches");
+    expect(progress.queryByText("放宽规则匹配")).toBeNull();
   });
 
   it("成员打开地址看到需要管理员权限，不请求自动整理接口", async () => {
     const { api } = setup({ role: "user" });
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     expect(await screen.findByRole("heading", { level: 1, name: "需要管理员权限" })).toBeTruthy();
     expect(api.requests.filter((request) => request.path.startsWith("/api/v1/admin/curation"))).toHaveLength(0);
-  });
-});
-
-describe("有冲突的专辑", () => {
-  it("空列表显示没有分不出版本的专辑", async () => {
-    setup();
-    renderApp({ path: "/settings/curation" });
-    expect(await within(await group("有冲突的专辑")).findByText("没有分不出版本的专辑。")).toBeTruthy();
-  });
-
-  it("管理员可从冲突列表单张重新查询", async () => {
-    const { api, curation } = setup();
-    const [item] = decodeConflictPage(sampleBody("curation/conflicts")).items;
-    if (item === undefined) throw new Error("缺少冲突候选样本");
-    curation.conflicts = [item];
-    const path = `/api/v1/admin/curation/releases/${item.release_id}/recheck`;
-    api.on("POST", path, () => new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
-    const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-
-    const section = within(await group("有冲突的专辑"));
-    await user.click(await section.findByRole("button", { name: "重新查询" }));
-    expect(await section.findByRole("button", { name: "已排上重查" })).toHaveProperty("disabled", true);
-    expect(api.requestsTo("POST", path)).toHaveLength(1);
-  });
-
-  it("列出单曲录音候选并提交所选录音", async () => {
-    const { api, curation } = setup();
-    curation.conflicts = decodeConflictPage(sampleBody("curation/conflicts-recording")).items;
-    const item = curation.conflicts[0];
-    const [first, second] = item?.candidates ?? [];
-    if (item === undefined || first === undefined || second === undefined) throw new Error("缺少单曲录音冲突样本");
-    expect([first.entity, second.entity]).toEqual(["recording", "recording"]);
-
-    const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const section = within(await group("有冲突的专辑"));
-    expect(await section.findByRole("button", { name: `选这一版：${first.title}` })).toBeTruthy();
-    await user.click(section.getByRole("button", { name: `选这一版：${second.title}` }));
-    expect(await section.findByText("没有分不出版本的专辑。")).toBeTruthy();
-
-    const requests = api.requestsTo("POST", `/api/v1/admin/curation/releases/${item.release_id}/match-selection`);
-    expect(requests.map(({ body }) => body)).toEqual([{ source: item.source, snapshot_id: item.snapshot_id, external_id: second.external_id }]);
-  });
-
-  it.each([
-    ["item_stale", "候选已经变了，页面刷新后请再看一下。"],
-    ["insufficient_corroboration", "这一版的曲目结构和本地对不上，没有写入。"],
-  ])("列出候选，挑选遇到 %s 后同键重试，成功后移除这一条", async (code, message) => {
-    const { api, curation } = setup();
-    const item = decodeConflictPage(sampleBody("curation/conflicts")).items[0];
-    const sample = item?.candidates[0];
-    if (item === undefined || sample === undefined) throw new Error("缺少冲突候选样本");
-    const first = { ...sample, title: "原始发行", country: "JP", date: "1998" };
-    const second = { ...first, external_id: releaseOf(albumB()), title: "再版", country: "GB", date: "2003" };
-    curation.conflicts = [{ ...item, release_id: releaseOf(albumA()), title: albumA().representative.title, candidates: [first, second] }];
-
-    const path = `/api/v1/admin/curation/releases/${releaseOf(albumA())}/match-selection`;
-    let attempts = 0;
-    api.on("POST", path, ({ body }) => {
-      attempts++;
-      if (attempts === 1) return httpFailure(409, code, message);
-      const result = respondToMatchSelection(curation, releaseOf(albumA()), body);
-      return jsonResponse(result.status, result.body);
-    });
-
-    const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const section = within(await group("有冲突的专辑"));
-    expect(await section.findByRole("button", { name: "选这一版：原始发行" })).toBeTruthy();
-    expect(section.getByText("1998 · JP · 1 首")).toBeTruthy();
-    expect(section.getByText("2003 · GB · 1 首")).toBeTruthy();
-
-    const pick = () => section.getByRole("button", { name: "选这一版：再版" });
-    await user.click(pick());
-    expect((await section.findByRole("alert")).textContent).toContain(message);
-    await user.click(pick());
-    expect(await section.findByText("没有分不出版本的专辑。")).toBeTruthy();
-    expect(section.queryByRole("button", { name: /^选这一版/ })).toBeNull();
-    expect(section.queryByText(albumA().representative.title)).toBeNull();
-
-    const requests = api.requestsTo("POST", path);
-    expect(requests.map(({ body }) => body)).toEqual(Array.from({ length: 2 }, () => ({
-      source: item.source,
-      snapshot_id: item.snapshot_id,
-      external_id: second.external_id,
-    })));
-    const key = requests[0]?.headers.get("Idempotency-Key");
-    expect(key).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
-    expect(requests[1]?.headers.get("Idempotency-Key")).toBe(key);
   });
 });
 
@@ -169,7 +89,7 @@ describe("总开关与暂停", () => {
     const { api, curation } = setup();
     curation.sources = curation.sources.map((source) => (source.id === "lrclib" ? { ...source, enabled: false } : source));
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const toggle = await screen.findByRole("switch", { name: "自动整理" });
     expect(screen.queryByRole("switch", { name: "暂停" })).toBeNull();
 
@@ -195,7 +115,7 @@ describe("总开关与暂停", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     await user.click(await screen.findByRole("switch", { name: "暂停" }));
     await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")[0]?.body).toEqual({ paused: true }));
     await user.click(screen.getByRole("switch", { name: "自动整理" }));
@@ -204,31 +124,37 @@ describe("总开关与暂停", () => {
     await waitFor(() => expect(screen.queryByRole("switch", { name: "暂停" })).toBeNull());
   });
 
-  it("同时运行：越界提示，合法值离开时保存；状态写出同时在跑的项数", async () => {
+  it("同时运行：提交时检查范围，合法值可点击保存；状态写出同时在跑的项数", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     curation.model = { ...curation.model, state: "running", items: { ...curation.model.items, in_progress: 3 }, running: 3 };
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = await group("模型判断");
     expect(await within(model).findByText(/同时 3\/4 项/)).toBeTruthy();
     const input = within(model).getByRole("spinbutton", { name: "同时运行" });
     await user.clear(input);
     await user.type(input, "20");
     await user.tab();
+    expect(within(model).queryByText("填 1 到 16 之间的整数。")).toBeNull();
+    const save = within(model).getByRole("button", { name: "保存" });
+    await user.click(save);
     expect(within(model).getByText("填 1 到 16 之间的整数。")).toBeTruthy();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
     await user.clear(input);
     await user.type(input, "8");
     await user.tab();
-    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").at(-1)?.body).toEqual({ model_concurrency: 8 }));
+    expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
+    await user.click(save);
+    expect(await within(model).findByText("已保存。")).toBeTruthy();
+    expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ model_concurrency: 8 }]);
   });
 
   it("保存失败时回到服务器的值并就近提示", async () => {
     const { api } = setup();
     api.on("PUT", "/api/v1/admin/curation/settings", () => new Response(JSON.stringify({ error: { code: "database_unavailable", message: "数据库暂时不可用" }, request_id: "r" }), { status: 503, headers: { "Content-Type": "application/json" } }));
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     await user.click(await screen.findByRole("switch", { name: "自动整理" }));
     await user.click(within(await screen.findByRole("dialog", { name: "打开自动整理？" })).getByRole("button", { name: "打开" }));
     expect(await screen.findByText("设置没有改成")).toBeTruthy();
@@ -240,7 +166,7 @@ describe("进度", () => {
   it("从未打开过时收成一行；打开后写出状态与计数", async () => {
     const { curation } = setup();
     curation.releases = { total: 12, processed: 4, matched: 3, unmatched: 0, conflict: 1, try_later: 0, query_error: 0 };
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const progress = await group("进度");
     expect(await within(progress).findByText("未打开 · 曲库共 12 个发行")).toBeTruthy();
   });
@@ -253,11 +179,13 @@ describe("进度", () => {
     curation.state = "running";
     curation.releases = { total: 10, processed: 4, matched: 3, unmatched: 0, conflict: 1, try_later: 2, query_error: 0 };
     curation.model.items = { ...curation.model.items, waiting_model: 1 };
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const progress = await group("进度");
     expect(await within(progress).findByText("正在整理")).toBeTruthy();
     expect(within(progress).getByRole("progressbar", { name: "已处理的发行" }).getAttribute("aria-valuenow")).toBe("4");
-    expect(within(progress).getByText("结果").parentElement?.parentElement?.textContent).toBe("结果已匹配 3 · 未匹配 0 · 有冲突 1 · 等待重试 2");
+    expect(within(progress).getByRole("img", { name: "已匹配 3，未匹配 0，有冲突 1" })).toBeTruthy();
+    expect(within(progress).getByRole("link", { name: "有冲突 1" }).getAttribute("href")).toBe("/matches");
+    expect(within(progress).getByText("等待重试 2")).toBeTruthy();
     expect(within(await group("模型判断")).getByText("等模型 1 · 处理中 0 · 搁置 0")).toBeTruthy();
     expect(within(progress).getByRole("link", { name: "查看改动" }).getAttribute("href")).toBe(`/settings/operations?batch=${BATCH}`);
   });
@@ -271,7 +199,7 @@ describe("批量重查与搁置", () => {
     const path = "/api/v1/admin/curation/recheck";
     api.on("POST", path, () => jsonResponse(200, { count: 3 }));
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
 
     const progress = within(await group("进度"));
     const open = await progress.findByRole("button", { name: "全部重新查询" });
@@ -311,7 +239,7 @@ describe("批量重查与搁置", () => {
       return jsonResponse(200, { count: 1 });
     });
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
 
     const model = within(await group("模型判断"));
     await user.click(await model.findByText("搁置项"));
@@ -346,7 +274,7 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     retry_at: null,
   });
 
-  it("每条队列一行：剩余、每分钟多少项与预计时间；被限流时写来源与恢复时刻；排空写已完成", async () => {
+  it("五格队列：剩余、每分钟多少项与预计时间；被限流时写来源与恢复时刻；排空写已完成", async () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.state = "running";
@@ -357,13 +285,17 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
       queue("artist_media"),
       { ...queue("fingerprint"), remaining: 4, eta_seconds: null, pause_reason: "waiting_for_stability" },
     ];
-    renderApp({ path: "/settings/curation" });
-    const progress = await group("进度");
-    expect(await within(progress).findByLabelText(/^识别队列：MusicBrainz 限流，约 .+ 恢复 · 剩 120$/)).toBeTruthy();
-    expect(within(progress).getByLabelText("封面队列：剩 30 · 每分钟 30 项 · 约 1 分钟")).toBeTruthy();
-    expect(within(progress).getByLabelText("歌词队列：剩 900 · 每分钟 15 项 · 约 1 小时")).toBeTruthy();
-    expect(within(progress).getByLabelText("艺人资料队列：已完成")).toBeTruthy();
-    expect(within(progress).getByLabelText("声纹队列：等文件拷完 · 剩 4")).toBeTruthy();
+    renderApp({ path: "/settings/library?tab=curation" });
+    const grid = within(await screen.findByRole("list", { name: "五条队列" }));
+    expect(grid.getAllByRole("listitem")).toHaveLength(5);
+    const names = [
+      /^识别队列：MusicBrainz 限流，约 .+ 恢复 · 剩 120$/,
+      "封面队列：剩 30 · 每分钟 30 项 · 约 1 分钟",
+      "歌词队列：剩 900 · 每分钟 15 项 · 约 1 小时",
+      "艺人资料队列：已完成",
+      "声纹队列：等文件拷完 · 剩 4",
+    ];
+    expect(names.map((name) => grid.getByRole("listitem", { name }))).toEqual(grid.getAllByRole("listitem"));
   });
 
   it("停用来源显示原因，已启用的空队列显示完成", async () => {
@@ -376,7 +308,7 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
       queue("artist_media"),
       { ...queue("fingerprint"), state: "disabled", inactive_reason: "key_missing", missing_key: "application", pause_reason: "source_disabled", source: "acoustid", eta_seconds: null },
     ];
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const progress = within(await group("进度"));
     expect(await progress.findByLabelText("声纹队列：未启用，缺应用密钥")).toBeTruthy();
     expect(progress.getByLabelText("歌词队列：未启用，来源开关已关闭")).toBeTruthy();
@@ -384,14 +316,34 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     expect(progress.getByLabelText("封面队列：已完成")).toBeTruthy();
   });
 
+  it("曲库流程的补全步骤在还有待做的队列时说明实际状态", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.queues = [
+      queue("release"),
+      { ...queue("artwork"), remaining: 2, eta_seconds: null, pause_reason: "waiting_for_stability" },
+      { ...queue("lyrics"), state: "paused", remaining: 5, eta_seconds: null, pause_reason: "rate_limited", source: "lrclib" },
+      queue("artist_media"),
+      queue("fingerprint"),
+    ];
+    renderApp({ path: "/settings/library?tab=curation" });
+    const progress = within(await group("进度"));
+    expect(await progress.findByLabelText(/^歌词队列：LRCLIB 限流.*剩 5$/)).toBeTruthy();
+    const flow = within(screen.getByRole("list", { name: "曲库的处理流程" }));
+    const enrich = flow.getByRole("link", { name: /^补全：/ });
+    expect(enrich.getAttribute("aria-label")).toBe("补全：封面等待中，歌词限流");
+  });
+
   it("结果写出已匹配、未匹配与有冲突；本地分类写四类计数", async () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.releases = { total: 10, processed: 10, matched: 6, unmatched: 4, conflict: 0, try_later: 0, query_error: 0 };
     curation.classifications = { total: 10, tagged_id: 2, has_gaps: 5, local_complete: 2, insufficient: 1 };
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const progress = await group("进度");
-    expect((await within(progress).findByText("结果")).parentElement?.parentElement?.textContent).toBe("结果已匹配 6 · 未匹配 4 · 有冲突 0");
+    expect(await within(progress).findByRole("img", { name: "已匹配 6，未匹配 4，有冲突 0" })).toBeTruthy();
+    expect(within(progress).getByText("有冲突 0")).toBeTruthy();
+    expect(within(progress).queryByRole("link", { name: "有冲突 0" })).toBeNull();
     expect(await within(progress).findByText("带编号 2 · 有缺口 5 · 本地完整 2 · 信息不足 1")).toBeTruthy();
   });
 
@@ -399,9 +351,10 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.releases = { total: 10, processed: 10, matched: 6, unmatched: 2, conflict: 0, try_later: 0, query_error: 2 };
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const progress = await group("进度");
-    expect((await within(progress).findByText("结果")).parentElement?.parentElement?.textContent).toBe("结果已匹配 6 · 未匹配 2 · 有冲突 0 · 查询出错 2");
+    expect(await within(progress).findByRole("img", { name: "已匹配 6，未匹配 2，有冲突 0" })).toBeTruthy();
+    expect(within(progress).getByText("查询出错 2")).toBeTruthy();
   });
 
   it("依据库内或网页写入：各写条数，菜单里可以查看与整批撤销", async () => {
@@ -409,7 +362,7 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     enableCuration(curation);
     seedAutoOperation(governance, { type: "external_link", releaseId: releaseOf(albumA()), changes: linkChanges("Sample Symphonies"), provider: "library_evidence" });
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const progress = await group("进度");
     expect(await within(progress).findByLabelText("库内佐证 1 条")).toBeTruthy();
     expect(await within(progress).findByLabelText("网络搜索 0 条")).toBeTruthy();
@@ -434,7 +387,7 @@ describe("放宽规则匹配", () => {
     ...overrides,
   });
 
-  it("进度里写全部与版本存疑的张数；列表链到这一版的详情，可以只看版本存疑的", async () => {
+  it("分段写全部与版本存疑的张数；表格链到这一版的详情，可以只看版本存疑的", async () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.relaxed = [
@@ -443,37 +396,35 @@ describe("放宽规则匹配", () => {
       relaxedOf(3, { accepted_differences: [], version_uncertain: true }),
     ];
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const progress = await group("进度");
-    expect(await within(progress).findByLabelText("全部 3 张")).toBeTruthy();
-    expect(within(progress).getByLabelText("版本存疑 2 张")).toBeTruthy();
-
-    const list = await group("放宽规则匹配的专辑");
-    const first = await within(list).findByRole("link", { name: "合成专辑 1" });
+    const { history } = renderApp({ path: "/matches?tab=relaxed" });
+    const range = within(await screen.findByRole("navigation", { name: "放宽匹配的范围" }));
+    expect(await range.findByRole("link", { name: "全部，3 张", current: "page" })).toBeTruthy();
+    const uncertain = range.getByRole("link", { name: "版本存疑，2 张" });
+    const list = within(await screen.findByRole("table"));
+    const first = list.getByRole("link", { name: "合成专辑 1" });
     expect(first.getAttribute("href")).toBe(`/albums/${relaxedOf(1).group_id}?release=${relaxedOf(1).release_id}`);
-    expect(within(list).getByText(/认到组 · 接受的差异：条码对不上、时长略有出入 ·/)).toBeTruthy();
-    expect(within(list).getByText(/认到版本 · 接受的差异：标题对不上 ·/)).toBeTruthy();
-    expect(within(list).getByText(/认到组 · 同组几版都对得上 ·/)).toBeTruthy();
-    expect(within(list).getAllByText("，版本存疑")).toHaveLength(2);
+    expect(list.getAllByText("认到组")).toHaveLength(2);
+    expect(list.getByText("认到版本")).toBeTruthy();
+    for (const text of ["条码对不上", "时长略有出入", "标题对不上", "同组几版都对得上"]) expect(list.getByText(text)).toBeTruthy();
+    expect(list.getAllByText("，版本存疑")).toHaveLength(2);
 
-    await user.click(within(list).getByRole("button", { name: "版本存疑" }));
-    await waitFor(() => expect(within(list).queryByRole("link", { name: "合成专辑 2" })).toBeNull());
-    expect(within(list).getByRole("link", { name: "合成专辑 3" })).toBeTruthy();
-    expect(within(list).getByRole("button", { name: "版本存疑" }).getAttribute("aria-pressed")).toBe("true");
+    await user.click(uncertain);
+    await waitFor(() => expect(list.queryByRole("link", { name: "合成专辑 2" })).toBeNull());
+    expect(list.getByRole("link", { name: "合成专辑 3" })).toBeTruthy();
+    expect(history.location.search).toBe("?tab=relaxed&scope=version_uncertain");
+    expect(range.getByRole("link", { name: "版本存疑，2 张", current: "page" })).toBeTruthy();
   });
 
   it("没有放宽规则匹配时列表说明没有，撤销项停用", async () => {
     const { curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const list = await group("放宽规则匹配的专辑");
-    expect(await within(list).findByText("没有按放宽规则认到的专辑。")).toBeTruthy();
-    const progress = await group("进度");
-    await within(progress).findByLabelText("全部 0 张");
-    await user.click(within(progress).getByRole("button", { name: "放宽规则匹配的更多操作" }));
-    expect((screen.getByRole("menuitem", { name: "撤销全部放宽规则匹配" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("menuitem", { name: "只撤版本存疑的" }) as HTMLButtonElement).disabled).toBe(true);
+    renderApp({ path: "/matches?tab=relaxed" });
+    expect(await screen.findByText("没有按放宽规则认到的专辑。")).toBeTruthy();
+    await screen.findByRole("link", { name: "全部，0 张" });
+    await user.click(screen.getByRole("button", { name: "放宽匹配的更多操作" }));
+    expect((screen.getByRole("menuitem", { name: /^撤销全部放宽匹配/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("menuitem", { name: /^只撤版本存疑的/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("只撤版本存疑的：确认框写明张数与“不再提出”，分段撤销用同一个幂等键，结果写撤了几张", async () => {
@@ -482,22 +433,21 @@ describe("放宽规则匹配", () => {
     curation.revertPageSize = 2;
     curation.relaxed = [relaxedOf(1), relaxedOf(2), relaxedOf(3), relaxedOf(4, { accepted_differences: ["title_mismatch"], version_uncertain: false, level: "release" })];
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const progress = await group("进度");
-    await within(progress).findByLabelText("版本存疑 3 张");
-    await user.click(within(progress).getByRole("button", { name: "放宽规则匹配的更多操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "只撤版本存疑的" }));
+    renderApp({ path: "/matches?tab=relaxed" });
+    await screen.findByRole("link", { name: "版本存疑，3 张" });
+    await user.click(screen.getByRole("button", { name: "放宽匹配的更多操作" }));
+    await user.click(screen.getByRole("menuitem", { name: /^只撤版本存疑的/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "撤销版本存疑的放宽规则匹配？" }));
     expect(dialog.getByText(/撤掉 3 张专辑的外部对应/)).toBeTruthy();
-    expect(dialog.getByText("撤销之后，这些对应不会再自动提出；需要时可以在“不再提出”里清除。")).toBeTruthy();
+    expect(dialog.getByText("撤销之后，这些对应不会再自动提出；需要时可以在“曲库 › 记录 › 不再提出”里清除。")).toBeTruthy();
     await user.click(dialog.getByRole("button", { name: "撤销" }));
-    expect(await within(progress).findByText("撤销了 3 张。")).toBeTruthy();
+    expect(await screen.findByText("撤销了 3 张。")).toBeTruthy();
     const requests = api.requestsTo("POST", "/api/v1/admin/curation/relaxed-matches/revert");
     expect(requests.map((request) => request.body)).toEqual([{ scope: "version_uncertain" }, { scope: "version_uncertain", cursor: relaxedOf(2).release_id }]);
     const keys = new Set(requests.map((request) => request.headers.get("Idempotency-Key")));
     expect(keys.size).toBe(1);
     expect(curation.relaxed.map((item) => item.release_id)).toEqual([relaxedOf(4).release_id]);
-    expect(await within(progress).findByLabelText("全部 1 张")).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "全部，1 张" })).toBeTruthy();
   });
 });
 
@@ -571,9 +521,11 @@ describe("模型修正（ADR 0010）", () => {
     enableCuration(curation);
     curation.corrections.progress = progressOf({ shelved: 2, rejection_rate: 0.31, pause_reason: "correction_rejections", reason_detail: "最近完成范围的拒绝率超过 25%" });
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = await group("模型判断");
-    expect(await within(model).findByLabelText("已修正 1 张")).toBeTruthy();
+    const link = await within(model).findByRole("link", { name: "已修正 1 张，在外部匹配里查看" });
+    expect(link.getAttribute("href")).toBe("/matches?tab=corrections");
+    expect(within(model).queryByRole("button", { name: "模型修正的更多操作" })).toBeNull();
     expect(within(model).getByLabelText("待修正 5 个目录")).toBeTruthy();
     expect(within(model).getByLabelText("搁置 2 个目录")).toBeTruthy();
     expect(within(model).getByText("核对时被拒的比例过高（31%），修正已暂停；换一个整理模型，或点“重试”继续。")).toBeTruthy();
@@ -589,26 +541,23 @@ describe("模型修正（ADR 0010）", () => {
     enableCuration(curation);
     curation.corrections.progress = progressOf();
     curation.corrections.items = [corrected()];
-    renderApp({ path: "/settings/curation" });
-    const list = await group("模型修正的专辑");
-    const link = await within(list).findByRole("link", { name: "合成修正专辑" });
+    renderApp({ path: "/matches?tab=corrections" });
+    const link = await screen.findByRole("link", { name: "合成修正专辑" });
     expect(link.getAttribute("href")).toBe(`/albums/${GROUP}?release=${RELEASE}`);
-    expect(within(list).getByText("专辑艺人：合成歌手 (Synth Singer) 改为 合成歌手；出处 合成歌手/合成修正专辑/01.flac · 标签 ALBUMARTIST：「合成歌手 (Synth Singer)」")).toBeTruthy();
-    expect(within(list).getByText(/^专辑艺人的别名：Synth Singer；只供识别，不改显示；出处/)).toBeTruthy();
-    expect(within(list).getByText("曲目艺人：合成歌手 & 合成和声（按原文的分隔符拆成几位艺人，显示不变）；出处 合成歌手/合成修正专辑/01.flac · 标签 ARTIST：「合成歌手 & 合成和声」")).toBeTruthy();
-    expect(within(list).getByText("介质：WEB；只供识别，不改显示；已不再生效；出处 目录 合成歌手/合成修正专辑 {WEB} · 第 2 段：「WEB」")).toBeTruthy();
+    expect(screen.getByText("专辑艺人：合成歌手 (Synth Singer) 改为 合成歌手；出处 合成歌手/合成修正专辑/01.flac · 标签 ALBUMARTIST：「合成歌手 (Synth Singer)」")).toBeTruthy();
+    expect(screen.getByText(/^专辑艺人的别名：Synth Singer；只供识别，不改显示；出处/)).toBeTruthy();
+    expect(screen.getByText("曲目艺人：合成歌手 & 合成和声（按原文的分隔符拆成几位艺人，显示不变）；出处 合成歌手/合成修正专辑/01.flac · 标签 ARTIST：「合成歌手 & 合成和声」")).toBeTruthy();
+    expect(screen.getByText("介质：WEB；只供识别，不改显示；已不再生效；出处 目录 合成歌手/合成修正专辑 {WEB} · 第 2 段：「WEB」")).toBeTruthy();
   });
 
   it("没有修正时列表说明没有，“撤销全部”停用", async () => {
     const { curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const list = await group("模型修正的专辑");
-    expect(await within(list).findByText("模型还没有修正过专辑。")).toBeTruthy();
-    const model = await group("模型判断");
-    await within(model).findByLabelText("已修正 0 张");
-    await user.click(within(model).getByRole("button", { name: "模型修正的更多操作" }));
+    renderApp({ path: "/matches?tab=corrections" });
+    expect(await screen.findByText("模型还没有修正过专辑。")).toBeTruthy();
+    await screen.findByRole("link", { name: "模型修正，0 张" });
+    await user.click(screen.getByRole("button", { name: "模型修正的更多操作" }));
     expect((screen.getByRole("menuitem", { name: "撤销全部模型修正" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("menuitem", { name: "重试搁置的目录" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -619,19 +568,19 @@ describe("模型修正（ADR 0010）", () => {
     curation.corrections.progress = progressOf();
     curation.corrections.items = [corrected()];
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const model = await group("模型判断");
-    await within(model).findByLabelText("已修正 1 张");
-    await user.click(within(model).getByRole("button", { name: "模型修正的更多操作" }));
+    renderApp({ path: "/matches?tab=corrections" });
+    await screen.findByRole("link", { name: "模型修正，1 张" });
+    await screen.findByRole("link", { name: "生效中，1 张" });
+    await user.click(screen.getByRole("button", { name: "模型修正的更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "撤销全部模型修正" }));
     const dialog = within(await screen.findByRole("dialog", { name: "撤销全部模型修正？" }));
-    expect(dialog.getByText("撤销之后，同样的值不会再自动写入；需要时可以在“不再提出”里清除。")).toBeTruthy();
+    expect(dialog.getByText("撤销之后，同样的值不会再自动写入；需要时可以在“曲库 › 记录 › 不再提出”里清除。")).toBeTruthy();
     await user.click(dialog.getByRole("button", { name: "撤销" }));
-    expect(await within(model).findByText("撤销了 1 次修正。")).toBeTruthy();
+    expect(await screen.findByText("撤销了 1 次修正。")).toBeTruthy();
     const requests = api.requestsTo("POST", "/api/v1/admin/curation/corrections/revert");
     expect(requests.map((request) => request.body)).toEqual([{ scope: "all" }]);
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await within(model).findByLabelText("已修正 0 张")).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "模型修正，0 张" })).toBeTruthy();
   });
 
   it("按张撤销只撤这一张；重新修正把这张所在的目录放回待修正", async () => {
@@ -640,20 +589,19 @@ describe("模型修正（ADR 0010）", () => {
     curation.corrections.progress = progressOf();
     curation.corrections.items = [corrected()];
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const list = await group("模型修正的专辑");
-    await user.click(await within(list).findByRole("button", { name: "重新修正《合成修正专辑》所在的目录" }));
-    expect(await within(list).findByText("已放回待修正，模型稍后会重新修正这个目录。")).toBeTruthy();
+    renderApp({ path: "/matches?tab=corrections" });
+    await user.click(await screen.findByRole("button", { name: "重新修正《合成修正专辑》所在的目录" }));
+    expect(await screen.findByText("已放回待修正，模型稍后会重新修正这个目录。")).toBeTruthy();
     expect(curation.corrections.refills).toEqual([RELEASE]);
 
-    await user.click(within(list).getByRole("button", { name: "撤销《合成修正专辑》的模型修正" }));
+    await user.click(screen.getByRole("button", { name: "撤销《合成修正专辑》的模型修正" }));
     const dialog = within(await screen.findByRole("dialog", { name: "撤销《合成修正专辑》的模型修正？" }));
     expect(dialog.getByText("撤掉模型给这张专辑写入的值，回到扫描的解读；同一目录里其他专辑的修正保留。")).toBeTruthy();
     await user.click(dialog.getByRole("button", { name: "撤销" }));
-    expect(await within(list).findByText("撤销了 1 次修正。")).toBeTruthy();
+    expect(await screen.findByText("撤销了 1 次修正。")).toBeTruthy();
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/revert").map((request) => request.body)).toEqual([{ scope: "release", release_id: RELEASE }]);
-    expect(await within(list).findByText("模型还没有修正过专辑。")).toBeTruthy();
-    expect(within(list).queryByRole("link", { name: "合成修正专辑" })).toBeNull();
+    expect(await screen.findByText("模型还没有修正过专辑。")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "合成修正专辑" })).toBeNull();
   });
 });
 
@@ -661,7 +609,7 @@ describe("外部源", () => {
   it("总开关关着时在分组层面说明；开关即改即存，关着的源不另写原因", async () => {
     const { api, curation } = setup();
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("自动整理没有打开，后台不使用任何外部源。")).toBeTruthy();
     enableCuration(curation);
@@ -677,7 +625,7 @@ describe("外部源", () => {
     seedBatchOperations(governance, curation);
     curation.revertPageSize = 1;
     const user = userEvent.setup();
-    const { history } = renderApp({ path: "/settings/curation" });
+    const { history } = renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     await user.click(await within(sources).findByRole("button", { name: "MusicBrainz 的更多操作" }));
     await user.click(await screen.findByRole("menuitem", { name: "撤销来自 MusicBrainz 的全部自动修改" }));
@@ -707,7 +655,7 @@ describe("AcoustID 与两把密钥", () => {
   it("确认框写明 AcoustID 收到什么，密钥没填全时注明“填入密钥后”", async () => {
     setup();
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     await user.click(await screen.findByRole("switch", { name: "自动整理" }));
     const dialog = await screen.findByRole("dialog", { name: "打开自动整理？" });
     const item = within(dialog).getByText("AcoustID").closest("li");
@@ -718,7 +666,7 @@ describe("AcoustID 与两把密钥", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("填好下面的密钥后才能用。")).toBeTruthy();
     expect(within(sources).queryByRole("button", { name: "AcoustID 的更多操作" })).toBeNull();
@@ -774,7 +722,7 @@ describe("AcoustID 与两把密钥", () => {
     source.keys = source.keys.filter((key) => key.name === "user");
     refreshSources(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("填好下面的密钥后才能用。")).toBeTruthy();
     expect(within(sources).queryByRole("button", { name: "填写 AcoustID 的应用密钥" })).toBeNull();
@@ -799,7 +747,7 @@ describe("AcoustID 与两把密钥", () => {
     ];
     refreshSources(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("密钥无效，请重新填写。")).toBeTruthy();
     expect(within(sources).getAllByText(/AcoustID 说这把密钥无效/)).toHaveLength(1);
@@ -816,7 +764,7 @@ describe("AcoustID 与两把密钥", () => {
     enableCuration(curation);
     curation.fingerprintAvailable = false;
     refreshSources(curation);
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("这台服务器缺少指纹工具（fpcalc），暂时不能使用。")).toBeTruthy();
   });
@@ -826,7 +774,7 @@ describe("AcoustID 与两把密钥", () => {
     enableCuration(curation);
     curation.bundledKeyRejected = true;
     refreshSources(curation);
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("ROOMusic 内置的应用密钥被 AcoustID 拒绝了，升级到新版本后恢复。")).toBeTruthy();
   });
@@ -836,7 +784,7 @@ describe("AcoustID 与两把密钥", () => {
     enableCuration(curation);
     api.on("PUT", "/api/v1/admin/curation/sources/acoustid/keys/user", () => jsonResponse(400, { error: { code: "invalid_input", message: "密钥无效" }, request_id: "r1" }));
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     await user.click(await within(sources).findByRole("button", { name: "填写 AcoustID 的用户密钥" }));
     await user.type(within(sources).getByLabelText("用户密钥"), "bad key");
@@ -851,7 +799,7 @@ describe("批次", () => {
     const { api, governance, curation } = setup();
     seedBatchOperations(governance, curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=records&log=batches" });
     const batches = await group("批次");
     const table = await within(batches).findByRole("table", { name: "自动整理的批次" });
     expect(within(table).getAllByRole("row")).toHaveLength(2);
@@ -867,7 +815,7 @@ describe("批次", () => {
 
   it("没有批次时写空态", async () => {
     setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=records&log=batches" });
     expect(await within(await group("批次")).findByText("还没有自动整理的记录。")).toBeTruthy();
   });
 });
@@ -880,7 +828,7 @@ describe("不再提出", () => {
     seedSuppression(curation, { id: "00000000-0000-4000-8000-0000000000d2", target_type: "release", target_id: releaseOf(albumB()), subject: "artwork", value: { source: "coverartarchive", external_id: "42" }, operation_id: operation, created_at: "2026-01-05T00:00:01Z" });
     seedSuppression(curation, { id: "00000000-0000-4000-8000-0000000000d3", target_type: "release", target_id: releaseOf(albumB()), subject: "artwork_source", value: { source: "coverartarchive", external_id: "42" }, operation_id: operation, created_at: "2026-01-05T00:00:01Z" });
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=records&log=markers" });
     const markers = await group("不再提出");
     const table = await within(markers).findByRole("table", { name: "不再提出的标记" });
     expect(within(table).getAllByRole("row")).toHaveLength(3);
@@ -935,7 +883,7 @@ describe("概览", () => {
 describe("模型判断（E2）", () => {
   it("从未打开过时只有一句说明，不显示控件", async () => {
     setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = await group("模型判断");
     expect(await within(model).findByText(/打开总开关、并在 Agent 设置里配置好模型接口之后/)).toBeTruthy();
     expect(within(model).queryByRole("textbox")).toBeNull();
@@ -966,7 +914,7 @@ describe("模型判断（E2）", () => {
         updated_at: "2026-01-05T08:10:00Z",
       },
     ];
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = await group("模型判断");
     expect(await within(model).findByText(/暂时不能判断：你还没有配置管家的模型接口。/)).toBeTruthy();
     expect(within(model).queryByRole("button", { name: "测试模型连接" })).toBeNull();
@@ -1012,7 +960,7 @@ describe("模型判断（E2）", () => {
     curation.model.unavailableReason = "provider_error";
     curation.model.pause = pause;
     curation.model.canRetry = false;
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = within(await group("模型判断"));
     expect(await model.findByText(`暂时不能判断：${reason}。`)).toBeTruthy();
     expect(model.queryByText(/模型接口最近出错了/)).toBeNull();
@@ -1025,7 +973,7 @@ describe("模型判断（E2）", () => {
     curation.model.state = "limit_reached";
     curation.model.pause = { kind: "daily_limit", detail: null, retryAt };
     curation.model.today = { input_tokens: 9_000_000, output_tokens: 1_000_000 };
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = within(await group("模型判断"));
     expect(await model.findByText("今天的用量到了上限，明天继续")).toBeTruthy();
     expect(model.queryByText(/到了每日上限/)).toBeNull();
@@ -1038,7 +986,7 @@ describe("模型判断（E2）", () => {
     curation.model.pause = { kind: "configuration", detail: "合成接口拒绝认证", retryAt: null };
     curation.model.canRetry = true;
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = within(await group("模型判断"));
     const pause = /合成接口拒绝认证/;
     expect(await model.findByText(pause)).toBeTruthy();
@@ -1055,7 +1003,7 @@ describe("模型判断（E2）", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = within(await group("模型判断"));
     const input = await model.findByRole("spinbutton", {
       name: "单次最多发送",
@@ -1066,7 +1014,7 @@ describe("模型判断（E2）", () => {
       await user.clear(input);
       await user.type(input, invalid);
       expect((input as HTMLInputElement).value).toBe(invalid);
-      await user.tab();
+      await user.keyboard("{Enter}");
       expect(model.getByText("填 1 到 1,000,000,000,000 之间的整数。")).toBeTruthy();
       expect(input.getAttribute("aria-invalid")).toBe("true");
     }
@@ -1074,66 +1022,131 @@ describe("模型判断（E2）", () => {
   });
 
   it.each([
-    { action: "离开", tokens: 1, press: "{Tab}" },
-    { action: "回车", tokens: 1_000_000_000_000, press: "{Enter}" },
-  ])("单次最多发送在$action时保存合法值 $tokens", async ({ tokens, press }) => {
+    { action: "点击保存", tokens: 1 },
+    { action: "回车", tokens: 1_000_000_000_000 },
+  ])("单次最多发送用$action提交合法值 $tokens", async ({ tokens, action }) => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     const model = within(await group("模型判断"));
     const input = await model.findByRole("spinbutton", { name: "单次最多发送" });
     await user.clear(input);
     await user.type(input, String(tokens));
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
-    await user.keyboard(press);
+    if (action === "回车") {
+      await user.keyboard("{Enter}");
+    } else {
+      await user.tab();
+      expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
+      await user.click(model.getByRole("button", { name: "保存" }));
+    }
     expect(await model.findByText("已保存。")).toBeTruthy();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map((request) => request.body)).toEqual([{ max_request_tokens: tokens }]);
     expect((input as HTMLInputElement).value).toBe(String(tokens));
   });
 
-  it("整理用的模型与每日上限即改即存：回车保存模型，填万 token 离开时保存，勾“不限”立即保存；超出范围提示", async () => {
+  it("一起提交四个字段；上限越界时整份草稿不发送，保存后只提交再次改动的字段", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const model = await group("模型判断");
-    const name = await within(model).findByRole("textbox", { name: "整理用的模型" });
-    expect(within(model).getByText("整理与艺人联网每天共用 1,000 万 token，达到后当天不再发起新的请求。")).toBeTruthy();
-    expect(within(model).queryByText("联网每日上限")).toBeNull();
-    await user.type(name, "  curation-model  {Enter}");
-    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").at(-1)?.body).toEqual({ model: "curation-model" }));
-    expect(await within(model).findByText("已保存。")).toBeTruthy();
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    const name = await model.findByRole("textbox", { name: "整理用的模型" });
+    const limit = model.getByRole("spinbutton", { name: "每日上限" });
+    const save = model.getByRole("button", { name: "保存" });
+    const requests = () => api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
+    expect(save).toHaveProperty("disabled", true);
+    expect(model.getByText("整理与艺人联网每天共用 1,000 万 token，达到后当天不再发起新的请求。")).toBeTruthy();
+    expect(model.queryByText("联网每日上限")).toBeNull();
 
-    const limit = within(model).getByRole("spinbutton", { name: "每日上限" });
-    expect((limit as HTMLInputElement).value).toBe("1000");
+    await user.type(name, "  curation-model  ");
+    const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
+    await user.clear(concurrency);
+    await user.type(concurrency, "8");
+    const requestSize = model.getByRole("spinbutton", { name: "单次最多发送" });
+    await user.clear(requestSize);
+    await user.type(requestSize, "64000");
     await user.clear(limit);
     await user.type(limit, "0");
     await user.tab();
-    expect(await within(model).findByText("填 1 到 100,000,000 之间的整数。")).toBeTruthy();
+    expect(model.getByText("有未保存的改动")).toBeTruthy();
+    expect(requests()).toEqual([]);
+    await user.click(save);
+    expect(model.getByText("填 1 到 100,000,000 之间的整数。")).toBeTruthy();
+    expect(requests()).toEqual([]);
     await user.clear(limit);
-    await user.type(limit, "500");
-    await user.tab();
-    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").at(-1)?.body).toEqual({ daily_token_limit: 5_000_000 }));
-    expect(await within(model).findByText("整理与艺人联网每天共用 500 万 token，达到后当天不再发起新的请求。")).toBeTruthy();
+    await user.type(limit, "500{Enter}");
+    expect(await model.findByText("已保存。")).toBeTruthy();
+    expect(requests()).toEqual([{ model: "curation-model", model_concurrency: 8, max_request_tokens: 64_000, daily_token_limit: 5_000_000 }]);
+    expect(model.getByText("整理与艺人联网每天共用 500 万 token，达到后当天不再发起新的请求。")).toBeTruthy();
 
-    await user.click(within(within(model).getByRole("group", { name: "每日上限" })).getByRole("checkbox", { name: "不限" }));
-    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").at(-1)?.body).toEqual({ daily_token_limit: null }));
-    expect(await within(model).findByText("不限：整理与艺人联网不按天停下。")).toBeTruthy();
-    expect(within(model).queryByRole("progressbar", { name: "今天的用量" })).toBeNull();
+    const unlimited = model.getByRole("checkbox", { name: "不限" });
+    await user.click(unlimited);
+    expect(limit).toHaveProperty("disabled", true);
+    expect(requests()).toHaveLength(1);
+    await user.click(save);
+    expect(await model.findByText("不限：整理与艺人联网不按天停下。")).toBeTruthy();
+    expect(requests().slice(1)).toEqual([{ daily_token_limit: null }]);
+    expect(model.queryByRole("progressbar", { name: "今天的用量" })).toBeNull();
+    expect(save).toHaveProperty("disabled", true);
+    expect(model.queryByText("有未保存的改动")).toBeNull();
+    await user.click(unlimited);
+    expect(document.activeElement).toBe(limit);
+    await user.click(model.getByRole("button", { name: "放弃改动" }));
+    expect(unlimited).toHaveProperty("checked", true);
+    expect(requests()).toHaveLength(2);
   });
 
-  it("保存失败时回到服务器的值并就近提示", async () => {
+  it("保存尚未返回时编辑的字段在请求成功后继续保留为草稿", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    const pending = deferred<void>();
+    const path = "/api/v1/admin/curation/settings";
+    api.on("PUT", path, async ({ body }) => {
+      await pending.promise;
+      const result = respondToUpdateCurationSettings(curation, body);
+      return jsonResponse(result.status, result.body);
+    });
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    const name = await model.findByRole("textbox", { name: "整理用的模型" });
+    const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
+    await user.type(name, "curation-model{Enter}");
+    try {
+      await model.findByRole("button", { name: "正在保存…" });
+      await user.clear(concurrency);
+      await user.type(concurrency, "8");
+      expect(concurrency).toHaveProperty("value", "8");
+    } finally {
+      pending.resolve();
+    }
+
+    await model.findByRole("button", { name: "保存" });
+    expect(api.requestsTo("PUT", path).map(({ body }) => body)).toEqual([{ model: "curation-model" }]);
+    expect(concurrency).toHaveProperty("value", "8");
+    expect(model.getByText("有未保存的改动")).toBeTruthy();
+  });
+
+  it("保存失败保留草稿并就近提示，放弃改动恢复服务器值", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     api.on("PUT", "/api/v1/admin/curation/settings", () => httpFailure(503, "database_unavailable", "数据库不可用"));
     const user = userEvent.setup();
-    renderApp({ path: "/settings/curation" });
-    const model = await group("模型判断");
-    const name = await within(model).findByRole("textbox", { name: "整理用的模型" });
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    const name = await model.findByRole("textbox", { name: "整理用的模型" });
     await user.type(name, "x{Enter}");
-    await waitFor(() => expect((name as HTMLInputElement).value).toBe(""));
-    expect(await within(model).findByRole("alert")).toBeTruthy();
+    expect(await model.findByRole("alert")).toBeTruthy();
+    expect(name).toHaveProperty("value", "x");
+    expect(model.getByText("有未保存的改动")).toBeTruthy();
+    expect(model.getByRole("button", { name: "保存" })).toHaveProperty("disabled", false);
+    await user.click(model.getByRole("button", { name: "放弃改动" }));
+    expect(name).toHaveProperty("value", "");
+    expect(model.queryByRole("alert")).toBeNull();
+    expect(model.queryByText("有未保存的改动")).toBeNull();
+    expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(1);
   });
 });
 
@@ -1146,7 +1159,7 @@ describe("M8 艺人资料外部源", () => {
 
   it("显示五个来源的能力、三把密钥的标签和说明，Wikidata 没有改动菜单", async () => {
     setupArtistSources();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = within(await group("外部源"));
     for (const [name, capability] of [
       ["Wikidata", /艺人/],
@@ -1178,7 +1191,7 @@ describe("M8 艺人资料外部源", () => {
 
   it("打开整理前说明五个艺人资料源会收到哪些数据", async () => {
     setupArtistSources();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=curation" });
     await userEvent.click(await screen.findByRole("switch", { name: "自动整理" }));
     const dialog = within(await screen.findByRole("dialog", { name: "打开自动整理？" }));
     for (const [name, data] of [
@@ -1194,7 +1207,7 @@ describe("M8 艺人资料外部源", () => {
 
   it("Wikidata 的来源说明不把查得的结果归入 MusicBrainz", async () => {
     setupArtistSources();
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = within(await group("外部源"));
     const wikidata = await sources.findByRole("switch", { name: "Wikidata", description: /艺人/ });
     const descriptionId = wikidata.getAttribute("aria-describedby");
@@ -1209,7 +1222,7 @@ describe("M8 艺人资料外部源", () => {
     project.optional = true;
     enableCuration(curation);
     curation.sources = curation.sources.map((source) => source.id === fanart.id ? { ...source, active: true, inactive_reason: null } : source);
-    renderApp({ path: "/settings/curation" });
+    renderApp({ path: "/settings/library?tab=sources" });
     const sources = within(await group("外部源"));
     await userEvent.click(await sources.findByRole("button", { name: /^填写 Fanart\.tv 的项目密钥/ }));
     const form = sources.getByRole("form", { name: /^Fanart\.tv 的项目密钥/ });

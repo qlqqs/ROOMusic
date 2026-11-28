@@ -21,11 +21,11 @@ const MAX_LIMIT_TOKENS = 1_000_000_000_000;
 /**
  * “模型判断”卡片（M7 D、E2，整理链 G，ADR 0009 第 6 节）：模型层的状态与暂停原因（能测试连接时行尾有按钮）、整理用的模型、同时运行数、
  * 单次最多发送、整理与艺人联网共用的每日 token 上限、今天的用量、待定项各状态的数目、最近的后台会话。
- * 模型与上限即改即存（照备份的“自动清理”：离开或回车时保存，勾“不限”立即保存），失败回到服务器的值并就近提示。
- * 待定项之后是“模型修正”一行（ADR 0010 第 3 节），撤销修正之后由 app 的 refresh 刷新目录与详情。
+ * 模型、同时运行、单次最多发送与每日上限是一张表单，改完点“保存”（没有改动时停用，有改动时提示未保存），失败保留草稿并就近提示。
+ * 待定项之后是“模型修正”一行（ADR 0010 第 3 节）：数目链到“外部匹配 › 模型修正”，逐张的修正与撤销都在那里。
  * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）；sameReviewModel：他的审查模型与有效的整理模型相同（U11）。
  */
-export function CurationModelSection({ settings, mine, sameReviewModel, refresh }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean; refresh: () => void }) {
+export function CurationModelSection({ settings, mine, sameReviewModel }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean }) {
   const progress = useCurationProgress(settings);
   const [savedText, setSavedText] = useState("");
   const neverEnabled = settings !== undefined && !settings.enabled && settings.enabled_at === null;
@@ -49,7 +49,7 @@ export function CurationModelSection({ settings, mine, sameReviewModel, refresh 
         <QueryContent query={progress} loading={<Skeleton label="正在加载模型判断" lines={4} />}>
           {(data) =>
             settings === undefined ? null : (
-              <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} onSaved={setSavedText} refresh={refresh} />
+              <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} onSaved={setSavedText} />
             )
           }
         </QueryContent>
@@ -65,7 +65,6 @@ function ModelRows({
   mine,
   sameReviewModel,
   onSaved,
-  refresh,
 }: {
   model: CurationModelProgressDTO;
   correction: CorrectionProgressDTO;
@@ -73,7 +72,6 @@ function ModelRows({
   mine: boolean;
   sameReviewModel: boolean;
   onSaved: (text: string) => void;
-  refresh: () => void;
 }) {
   const reason = model.unavailable_reason;
   const items = model.items;
@@ -110,10 +108,7 @@ function ModelRows({
         </span>
         {model.can_retry ? <RetryModelButton /> : null}
       </SettingRow>
-      <ModelField settings={settings} sameReviewModel={sameReviewModel} onSaved={onSaved} />
-      <ConcurrencyField settings={settings} onSaved={onSaved} />
-      <RequestSizeField settings={settings} hint={model.context_hint} onSaved={onSaved} />
-      <LimitField settings={settings} onSaved={onSaved} />
+      <ModelForm settings={settings} hint={model.context_hint} sameReviewModel={sameReviewModel} onSaved={onSaved} />
       <SettingRow label="今天" description={todayNote} plainLabel>
         <span className={styles.meterValue}>
           {limit === null ? null : (
@@ -130,33 +125,100 @@ function ModelRows({
         <span className={styles.value}>{counts.every(([, n]) => n === 0) ? "没有" : counts.map(([label, n]) => `${label} ${formatCount(n)}`).join(" · ")}</span>
       </SettingRow>
       {items.shelved > 0 ? <Disclosure title="搁置项" detail={`（${formatCount(items.shelved)}）`}><ShelvedItems /></Disclosure> : null}
-      <CorrectionsRow correction={correction} refresh={refresh} />
+      <CorrectionsRow correction={correction} />
       <RecentConversations />
     </>
   );
 }
 
-/** 整理用的模型：空串表示用开启者的对话模型；离开或回车时保存（去掉首尾空白，至多 200 字节）。 */
-function ModelField({ settings, sameReviewModel, onSaved }: { settings: CurationSettingsDTO; sameReviewModel: boolean; onSaved: (text: string) => void }) {
-  const update = useUpdateCurationSettings();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const value = draft ?? settings.model;
-  const commit = () => {
-    if (draft === null) return;
-    const next = draft.trim();
-    if (utf8ByteLength(next) > MAX_MODEL_BYTES) {
-      setError("模型名太长了（至多 200 字节）。");
-      return;
-    }
-    setError(null);
-    if (next === settings.model) {
-      setDraft(null);
-      return;
-    }
-    save(update, { model: next }, onSaved, () => setDraft(null));
+type ModelDraft = { model: string; concurrency: string; requestSize: string; limit: string; unlimited: boolean };
+type ModelErrors = Partial<Record<"model" | "concurrency" | "requestSize" | "limit", string>>;
+
+/** 每日上限的单位：服务器的值是整万（或不限）时按万 token 编辑，否则按 token（编辑时不四舍五入）。 */
+function limitUnit(limit: number | null): number {
+  return limit === null || limit % WAN === 0 ? WAN : 1;
+}
+
+function draftOf(settings: CurationSettingsDTO): ModelDraft {
+  const unit = limitUnit(settings.daily_token_limit);
+  return {
+    model: settings.model,
+    concurrency: String(settings.model_concurrency),
+    requestSize: String(settings.max_request_tokens),
+    limit: settings.daily_token_limit === null ? String(1000) : String(settings.daily_token_limit / unit),
+    unlimited: settings.daily_token_limit === null,
   };
-  const description = sameReviewModel ? (
+}
+
+const integerIn = (text: string, min: number, max: number): number | null => {
+  const trimmed = text.trim();
+  const number = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  return number >= min && number <= max ? number : null;
+};
+
+/** 校验草稿并算出要提交的改动（只含和服务器不同的字段）；有错误时 change 为 null。 */
+function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: CurationSettingsChange | null; errors: ModelErrors } {
+  const errors: ModelErrors = {};
+  const change: CurationSettingsChange = {};
+  const model = draft.model.trim();
+  if (utf8ByteLength(model) > MAX_MODEL_BYTES) errors.model = "模型名太长了（至多 200 字节）。";
+  else if (model !== settings.model) change.model = model;
+  const concurrency = integerIn(draft.concurrency, 1, 16);
+  if (concurrency === null) errors.concurrency = "填 1 到 16 之间的整数。";
+  else if (concurrency !== settings.model_concurrency) change.model_concurrency = concurrency;
+  const requestSize = integerIn(draft.requestSize, 1, MAX_LIMIT_TOKENS);
+  if (requestSize === null) errors.requestSize = `填 1 到 ${formatCount(MAX_LIMIT_TOKENS)} 之间的整数。`;
+  else if (requestSize !== settings.max_request_tokens) change.max_request_tokens = requestSize;
+  if (draft.unlimited) {
+    if (settings.daily_token_limit !== null) change.daily_token_limit = null;
+  } else {
+    const unit = limitUnit(settings.daily_token_limit);
+    const limit = integerIn(draft.limit, 1, MAX_LIMIT_TOKENS / unit);
+    if (limit === null) errors.limit = `填 1 到 ${formatCount(MAX_LIMIT_TOKENS / unit)} 之间的整数。`;
+    else if (limit * unit !== settings.daily_token_limit) change.daily_token_limit = limit * unit;
+  }
+  return { change: Object.keys(errors).length > 0 ? null : change, errors };
+}
+
+/**
+ * 模型设置是一张表单：整理用的模型、同时运行、单次最多发送、每日上限一起编辑，底部一个“保存”。
+ * 没有改动时“保存”停用；有改动时旁边写“有未保存的改动”；回车等于点“保存”。只提交和服务器不同的字段，
+ * 成功后写“已保存。”并回到服务器的值，失败时保留草稿并就近提示。
+ */
+function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: CurationSettingsDTO; hint: string | null; sameReviewModel: boolean; onSaved: (text: string) => void }) {
+  const update = useUpdateCurationSettings();
+  const [draft, setDraft] = useState<ModelDraft | null>(null);
+  const [errors, setErrors] = useState<ModelErrors>({});
+  const limitRef = useRef<HTMLInputElement>(null);
+  const form = draft ?? draftOf(settings);
+  const pending = changeOf(form, settings);
+  const dirty = draft !== null && (pending.change === null || Object.keys(pending.change).length > 0);
+  const edit = (patch: Partial<ModelDraft>, field?: keyof ModelErrors) => {
+    setDraft({ ...form, ...patch });
+    if (field !== undefined) setErrors((current) => ({ ...current, [field]: undefined }));
+    onSaved("");
+  };
+  const submit = () => {
+    if (!dirty || update.isPending) return;
+    const { change, errors: found } = changeOf(form, settings);
+    setErrors(found);
+    if (change === null) return;
+    // 只清掉提交时的那份草稿：保存期间又改了的，留着并照旧提示未保存。
+    const submitted = draft;
+    update.mutate(change, {
+      onSuccess: () => {
+        setDraft((current) => (current === submitted ? null : current));
+        onSaved("已保存。");
+      },
+    });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    submit();
+  };
+  const unit = limitUnit(settings.daily_token_limit);
+  const modelDescription = sameReviewModel ? (
     <>
       审查模型与它相同，审查的独立性有限；可以在 <Link to={AGENT_SETTINGS}>Agent 设置</Link>里另选一个审查模型。
     </>
@@ -164,239 +226,143 @@ function ModelField({ settings, sameReviewModel, onSaved }: { settings: Curation
     "空着就用开启者的对话模型。"
   );
   return (
-    <SettingRow label="整理用的模型" description={description} plainLabel>
-      {(ids) => (
-        <div className={styles.field}>
-          <input
-            id={ids.controlId}
-            className={styles.input}
-            aria-label="整理用的模型"
-            aria-describedby={ids.descriptionId}
-            aria-invalid={error === null ? undefined : true}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="与对话模型相同"
-            value={value}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setError(null);
+    <>
+      <SettingRow label="整理用的模型" description={modelDescription} plainLabel>
+        {(ids) => (
+          <div className={styles.field}>
+            <input
+              id={ids.controlId}
+              className={styles.input}
+              aria-label="整理用的模型"
+              aria-describedby={ids.descriptionId}
+              aria-invalid={errors.model === undefined ? undefined : true}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="与对话模型相同"
+              value={form.model}
+              onChange={(event) => edit({ model: event.target.value }, "model")}
+              onKeyDown={onKeyDown}
+            />
+            <FieldError error={errors.model ?? null} />
+          </div>
+        )}
+      </SettingRow>
+      <SettingRow label="同时运行" description="模型同时处理的项数；同一艺人的项不会同时跑。服务商限速时会自动放慢。">
+        {(ids) => (
+          <div className={styles.field}>
+            <div className={styles.limitRow}>
+              <input
+                id={ids.controlId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={16}
+                step={1}
+                className={styles.limitInput}
+                aria-describedby={ids.descriptionId}
+                aria-invalid={errors.concurrency === undefined ? undefined : true}
+                value={form.concurrency}
+                onChange={(event) => edit({ concurrency: event.target.value }, "concurrency")}
+                onKeyDown={onKeyDown}
+              />
+              <span className={styles.unit} aria-hidden="true">
+                项
+              </span>
+            </div>
+            <FieldError error={errors.concurrency ?? null} />
+          </div>
+        )}
+      </SettingRow>
+      <SettingRow label="单次最多发送" description={`一次请求最多带多少 token，只算发送的内容，超出时分批发送。${hint ?? ""}`}>
+        {(ids) => (
+          <div className={styles.field}>
+            <div className={styles.limitRow}>
+              <input
+                id={ids.controlId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_LIMIT_TOKENS}
+                step={1}
+                className={styles.limitInput}
+                aria-describedby={ids.descriptionId}
+                aria-invalid={errors.requestSize === undefined ? undefined : true}
+                value={form.requestSize}
+                onChange={(event) => edit({ requestSize: event.target.value }, "requestSize")}
+                onKeyDown={onKeyDown}
+              />
+              <span className={styles.unit} aria-hidden="true">
+                token
+              </span>
+            </div>
+            <FieldError error={errors.requestSize ?? null} />
+          </div>
+        )}
+      </SettingRow>
+      <SettingRow label="每日上限" description={limitDescription(settings.daily_token_limit)} plainLabel>
+        {(ids) => (
+          <div role="group" aria-labelledby={ids.labelId} className={styles.field}>
+            <div className={styles.limitRow}>
+              <input
+                ref={limitRef}
+                id={ids.controlId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_LIMIT_TOKENS / unit}
+                step={1}
+                className={styles.limitInput}
+                aria-label="每日上限"
+                aria-invalid={errors.limit === undefined || form.unlimited ? undefined : true}
+                disabled={form.unlimited}
+                value={form.limit}
+                onChange={(event) => edit({ limit: event.target.value }, "limit")}
+                onKeyDown={onKeyDown}
+              />
+              <span className={styles.unit} aria-hidden="true">
+                {unit === WAN ? "万 token" : "token"}
+              </span>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={form.unlimited}
+                  onChange={(event) => {
+                    const unlimited = event.target.checked;
+                    flushSync(() => edit({ unlimited }, "limit"));
+                    if (!unlimited) limitRef.current?.focus();
+                  }}
+                />
+                <span>不限</span>
+              </label>
+            </div>
+            <FieldError error={form.unlimited ? null : (errors.limit ?? null)} />
+          </div>
+        )}
+      </SettingRow>
+      <div className={styles.saveRow}>
+        {dirty ? <span className={styles.unsaved}>有未保存的改动</span> : null}
+        {dirty ? (
+          <Button
+            onClick={() => {
+              setDraft(null);
+              setErrors({});
+              update.reset();
             }}
-            onBlur={commit}
-            onKeyDown={(event) => onEnter(event, commit)}
-          />
-          <FieldError error={error} />
-          {update.isError ? <FailureNotice error={update.error} context="write" /> : null}
-        </div>
-      )}
-    </SettingRow>
+          >
+            放弃改动
+          </Button>
+        ) : null}
+        <Button variant="primary" busy={update.isPending} disabled={!dirty} onClick={submit}>
+          {update.isPending ? "正在保存…" : "保存"}
+        </Button>
+      </div>
+      {update.isError ? <FailureNotice error={update.error} context="write" /> : null}
+    </>
   );
 }
 
 function limitDescription(limit: number | null): string {
   return limit === null ? "不限：整理与艺人联网不按天停下。" : `整理与艺人联网每天共用 ${tokenText(limit)} token，达到后当天不再发起新的请求。`;
-}
-
-/**
- * 每日上限：单位万 token（服务器的值不是整万时改用 token，编辑时不四舍五入）；勾“不限”立即保存，
- * 取消“不限”只解除停用并聚焦数字框，离开或回车时保存。
- */
-function LimitField({ settings, onSaved }: { settings: CurationSettingsDTO; onSaved: (text: string) => void }) {
-  const update = useUpdateCurationSettings();
-  const field = "daily_token_limit";
-  const limit = settings[field];
-  const label = "每日上限";
-  const inWan = limit === null || limit % WAN === 0;
-  const unit = inWan ? WAN : 1;
-  const max = MAX_LIMIT_TOKENS / unit;
-  const serverText = limit === null ? String(1000) : String(limit / unit);
-  const [draft, setDraft] = useState<{ value: string; unlimited: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const form = draft ?? { value: serverText, unlimited: limit === null };
-  const reset = () => setDraft(null);
-
-  const commit = (next: { value: string; unlimited: boolean }) => {
-    if (next.unlimited) {
-      setError(null);
-      if (limit === null) return reset();
-      return save(update, { [field]: null }, onSaved, reset);
-    }
-    const text = next.value.trim();
-    const number = /^\d+$/.test(text) ? Number(text) : Number.NaN;
-    if (!(number >= 1 && number <= max)) {
-      setError(`填 1 到 ${formatCount(max)} 之间的整数。`);
-      return;
-    }
-    setError(null);
-    const tokens = number * unit;
-    if (tokens === limit) return reset();
-    save(update, { [field]: tokens }, onSaved, reset);
-  };
-
-  return (
-    <SettingRow label={label} description={limitDescription(limit)} plainLabel>
-      {(ids) => (
-        <div role="group" aria-labelledby={ids.labelId} className={styles.field}>
-          <div className={styles.limitRow}>
-            <input
-              ref={inputRef}
-              id={ids.controlId}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={max}
-              step={1}
-              className={styles.limitInput}
-              aria-label={label}
-              aria-invalid={error === null || form.unlimited ? undefined : true}
-              disabled={form.unlimited}
-              value={form.value}
-              onChange={(event) => {
-                setDraft({ ...form, value: event.target.value });
-                setError(null);
-              }}
-              onBlur={() => {
-                if (draft !== null) commit(draft);
-              }}
-              onKeyDown={(event) => onEnter(event, () => draft !== null && commit(draft))}
-            />
-            <span className={styles.unit} aria-hidden="true">
-              {inWan ? "万 token" : "token"}
-            </span>
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                checked={form.unlimited}
-                onChange={(event) => {
-                  const unlimited = event.target.checked;
-                  const next = { ...form, unlimited };
-                  flushSync(() => setDraft(next));
-                  if (unlimited) commit(next);
-                  else inputRef.current?.focus();
-                }}
-              />
-              <span>不限</span>
-            </label>
-          </div>
-          <FieldError error={form.unlimited ? null : error} />
-          {update.isError ? <FailureNotice error={update.error} context="write" /> : null}
-        </div>
-      )}
-    </SettingRow>
-  );
-}
-
-/**
- * 同时运行的模型任务数（1–16）：离开或回车时保存。同一艺人的项不会同时跑；用 MusicBrainz 查询的任务仍按它的限速排队。
- */
-function ConcurrencyField({ settings, onSaved }: { settings: CurationSettingsDTO; onSaved: (text: string) => void }) {
-  const update = useUpdateCurationSettings();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const value = draft ?? String(settings.model_concurrency);
-  const reset = () => setDraft(null);
-  const commit = () => {
-    if (draft === null) return;
-    const text = draft.trim();
-    const number = /^\d+$/.test(text) ? Number(text) : Number.NaN;
-    if (!(number >= 1 && number <= 16)) {
-      setError("填 1 到 16 之间的整数。");
-      return;
-    }
-    setError(null);
-    if (number === settings.model_concurrency) return reset();
-    save(update, { model_concurrency: number }, onSaved, reset);
-  };
-  return (
-    <SettingRow label="同时运行" description="模型同时处理的项数；同一艺人的项不会同时跑。服务商限速时会自动放慢。">
-      {(ids) => (
-        <div className={styles.field}>
-          <div className={styles.limitRow}>
-            <input
-              id={ids.controlId}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={16}
-              step={1}
-              className={styles.limitInput}
-              aria-describedby={ids.descriptionId}
-              aria-invalid={error === null ? undefined : true}
-              value={value}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setError(null);
-              }}
-              onBlur={commit}
-              onKeyDown={(event) => onEnter(event, commit)}
-            />
-            <span className={styles.unit} aria-hidden="true">
-              项
-            </span>
-          </div>
-          <FieldError error={error} />
-          {update.isError ? <FailureNotice error={update.error} context="write" /> : null}
-        </div>
-      )}
-    </SettingRow>
-  );
-}
-
-/**
- * 单次最多发送（token，1 到 10¹²）：一次请求按估算最多带多少输入（不算输出，输出不设上限），超出时分批，单张专辑放不下时先去掉分数最低的候选。
- * 离开或回车时保存；hint 是服务器给的设置提示（例如本机模型按实际加载的上下文长度设置）。
- */
-function RequestSizeField({ settings, hint, onSaved }: { settings: CurationSettingsDTO; hint: string | null; onSaved: (text: string) => void }) {
-  const update = useUpdateCurationSettings();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const value = draft ?? String(settings.max_request_tokens);
-  const reset = () => setDraft(null);
-  const commit = () => {
-    if (draft === null) return;
-    const text = draft.trim();
-    const number = /^\d+$/.test(text) ? Number(text) : Number.NaN;
-    if (!(number >= 1 && number <= MAX_LIMIT_TOKENS)) {
-      setError(`填 1 到 ${formatCount(MAX_LIMIT_TOKENS)} 之间的整数。`);
-      return;
-    }
-    setError(null);
-    if (number === settings.max_request_tokens) return reset();
-    save(update, { max_request_tokens: number }, onSaved, reset);
-  };
-  return (
-    <SettingRow label="单次最多发送" description={`一次请求最多带多少 token，只算发送的内容，超出时分批发送。${hint ?? ""}`}>
-      {(ids) => (
-        <div className={styles.field}>
-          <div className={styles.limitRow}>
-            <input
-              id={ids.controlId}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={MAX_LIMIT_TOKENS}
-              step={1}
-              className={styles.limitInput}
-              aria-describedby={ids.descriptionId}
-              aria-invalid={error === null ? undefined : true}
-              value={value}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setError(null);
-              }}
-              onBlur={commit}
-              onKeyDown={(event) => onEnter(event, commit)}
-            />
-            <span className={styles.unit} aria-hidden="true">
-              token
-            </span>
-          </div>
-          <FieldError error={error} />
-          {update.isError ? <FailureNotice error={update.error} context="write" /> : null}
-        </div>
-      )}
-    </SettingRow>
-  );
 }
 
 /** 状态行尾的“测试模型连接”：用开启者的配置发一次小请求，成功后暂停解除；失败时就近提示。只在服务器说能测试时出现。 */
@@ -442,22 +408,4 @@ function FieldError({ error }: { error: string | null }) {
       <span>{error}</span>
     </p>
   );
-}
-
-function onEnter(event: KeyboardEvent<HTMLInputElement>, commit: () => void) {
-  if (event.key !== "Enter") return;
-  event.preventDefault();
-  commit();
-}
-
-/** 提交一项设置：成功写“已保存。”，失败时清掉草稿回到服务器的值（错误由调用方在字段下显示）。 */
-function save(update: ReturnType<typeof useUpdateCurationSettings>, change: CurationSettingsChange, onSaved: (text: string) => void, reset: () => void) {
-  onSaved("");
-  update.mutate(change, {
-    onSuccess: () => {
-      reset();
-      onSaved("已保存。");
-    },
-    onError: reset,
-  });
 }

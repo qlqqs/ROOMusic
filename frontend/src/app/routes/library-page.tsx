@@ -1,17 +1,121 @@
-import { RootOperationsSection, RootSection, ScanHistorySection, ScanSection } from "../../features/library";
-import { Page } from "../../shared/ui";
+import { Link } from "@tanstack/react-router";
+import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, PluginsSection, SuppressionsSection, useCurationSettings } from "../../features/curation";
+import { useViewerScope } from "../../features/auth";
+import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanSection } from "../../features/library";
+import { useStewardModels } from "../../features/steward";
+import { FlowSteps, LinkSegments, Page, type LinkSegment } from "../../shared/ui";
+import { useReleaseDataRefresh } from "./use-release-refresh";
+import styles from "./library-page.module.css";
+
+/** 曲库的标签页（目录与扫描是默认的，不写进地址）与“记录”里的分段（扫描记录是默认的）。 */
+export type LibrarySearch = {
+  tab?: "curation" | "sources" | "records" | undefined;
+  log?: "roots" | "batches" | "markers" | undefined;
+  scan_page?: number | undefined;
+  batch_page?: number | undefined;
+  marker_page?: number | undefined;
+};
+
+const tabs = [
+  { key: "dirs", label: "目录与扫描" },
+  { key: "curation", label: "自动整理" },
+  { key: "sources", label: "外部来源" },
+  { key: "records", label: "记录" },
+] as const;
+
+const logs = [
+  { key: "scans", label: "扫描" },
+  { key: "roots", label: "目录操作" },
+  { key: "batches", label: "整理批次" },
+  { key: "markers", label: "不再提出" },
+] as const;
+
+type TabKey = (typeof tabs)[number]["key"];
+type LogKey = (typeof logs)[number]["key"];
+
+/** 自动整理一页：总开关与暂停、进度、模型判断（整理用的模型、上限、模型修正的入口）。 */
+function CurationTab() {
+  const refresh = useReleaseDataRefresh();
+  const settings = useCurationSettings();
+  const { viewer } = useViewerScope();
+  const models = useStewardModels();
+  const mine = settings.data?.enabled_by?.id === viewer.id;
+  const curationModel = settings.data === undefined ? "" : settings.data.model || (models?.model ?? "");
+  const sameReviewModel = mine && models !== undefined && curationModel !== "" && models.reviewModel === curationModel;
+  return (
+    <>
+      <CurationSwitchSection />
+      <CurationProgressSection settings={settings.data} refresh={refresh} />
+      <CurationModelSection settings={settings.data} mine={mine} sameReviewModel={sameReviewModel} />
+    </>
+  );
+}
+
+function SourcesTab() {
+  const refresh = useReleaseDataRefresh();
+  const settings = useCurationSettings();
+  return (
+    <>
+      <CurationSourcesSection settings={settings.data} refresh={refresh} />
+      <PluginsSection />
+    </>
+  );
+}
+
+function RecordsTab({ search }: { search: LibrarySearch }) {
+  const refresh = useReleaseDataRefresh();
+  const log: LogKey = search.log ?? "scans";
+  const items: LinkSegment[] = logs.map((item) => ({ key: item.key, label: item.label, current: log === item.key, accessibleName: item.label }));
+  return (
+    <>
+      <div className={styles.logs}>
+        <LinkSegments
+          label="记录"
+          variant="segments"
+          items={items}
+          renderLink={(item, props) => <Link to="/settings/library" search={{ tab: "records", log: item.key === "scans" ? undefined : (item.key as Exclude<LogKey, "scans">) }} activeOptions={{ explicitUndefined: true }} {...props} />}
+        />
+      </div>
+      {log === "scans" ? <ScanHistorySection page={search.scan_page ?? 1} /> : null}
+      {log === "roots" ? <RootOperationsSection /> : null}
+      {log === "batches" ? <CurationBatchesSection page={search.batch_page ?? 1} refresh={refresh} /> : null}
+      {log === "markers" ? <SuppressionsSection page={search.marker_page ?? 1} /> : null}
+    </>
+  );
+}
 
 /**
- * 音乐目录：先是音乐目录（第一次使用时要做的第一件事），再是扫描，后面是两份记录——扫描记录与目录操作记录。
- * 管理员专用，由路由层的 AdminGate 把关。scanPage 是扫描记录的页码（URL 的 scan_page，第 1 页没有该参数）。
+ * 曲库（管理员）：从目录读取音乐，再自动对上外部资料。顶部的流程条写每一步的现状（目录、扫描、识别、补全、等你决定），点一下去对应的标签页或外部匹配；
+ * 四个标签页写进地址（tab）：目录与扫描、自动整理、外部来源、记录（扫描、目录操作、整理批次与“不再提出”四段，log）。
+ * 管理员专用，由路由层的 AdminGate 把关。各分区组件沿用原来的，只是按标签页重新组合。
  */
-export function LibraryPage({ scanPage }: { scanPage: number }) {
+export function LibraryPage({ search }: { search: LibrarySearch }) {
+  const settings = useCurationSettings();
+  const tab: TabKey = search.tab ?? "dirs";
+  const items: LinkSegment[] = tabs.map((item) => ({ key: item.key, label: item.label, current: tab === item.key, accessibleName: item.label }));
   return (
-    <Page title="音乐目录" description="资料库从这些目录读取音乐文件。">
-      <RootSection />
-      <ScanSection />
-      <ScanHistorySection page={scanPage} />
-      <RootOperationsSection />
+    <Page title="曲库" description="从目录读取音乐，再自动对上外部资料。">
+      <FlowSteps label="曲库的处理流程">
+        <LibraryFlowSteps />
+        <CurationFlowSteps settings={settings.data} />
+      </FlowSteps>
+      <LinkSegments
+        label="曲库"
+        variant="tabs"
+        items={items}
+        renderLink={(item, props) => <Link to="/settings/library" search={{ tab: item.key === "dirs" ? undefined : (item.key as Exclude<TabKey, "dirs">) }} activeOptions={{ explicitUndefined: true }} {...props} />}
+      />
+      <div className={styles.pane}>
+        {tab === "dirs" ? (
+          <>
+            <RootSection />
+            <ScanSection />
+          </>
+        ) : null}
+        {tab === "curation" ? <CurationTab /> : null}
+        {tab === "sources" ? <SourcesTab /> : null}
+        {tab === "records" ? <RecordsTab search={search} /> : null}
+      </div>
     </Page>
   );
 }

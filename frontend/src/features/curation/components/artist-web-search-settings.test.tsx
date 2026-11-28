@@ -29,7 +29,7 @@ it.each([
     inactive_reason: searchReady ? "source_disabled" : "search_unconfigured",
     requirements: [{ kind: "model", ready: modelReady }, { kind: "search", ready: searchReady }],
   });
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const sources = within(await screen.findByRole("region", { name: "外部源" }));
   const toggle = await sources.findByRole<HTMLInputElement>("switch", { name: "网络搜索" });

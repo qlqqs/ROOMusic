@@ -1,15 +1,15 @@
-import { AudioLines, BarChart3, Bot, DatabaseBackup, FolderSearch, Globe, History, Info, MonitorSmartphone, Speaker, UserRound, Users, Wand, type LucideIcon } from "lucide-react";
+import { AudioLines, BarChart3, Bot, DatabaseBackup, Globe, History, Info, LibraryBig, MonitorSmartphone, Speaker, UserRound, Users, type LucideIcon } from "lucide-react";
 import type { UserRole } from "../../features/auth";
 
 export type SettingsSection = {
-  to: "/settings/account" | "/settings/playback" | "/settings/agent" | "/settings/library" | "/settings/members" | "/settings/curation" | "/settings/operations" | "/settings/backups" | "/settings/devices" | "/settings/network" | "/settings/clients" | "/settings/insights" | "/settings/about";
+  to: "/settings/account" | "/settings/playback" | "/settings/agent" | "/settings/library" | "/settings/members" | "/settings/operations" | "/settings/backups" | "/settings/devices" | "/settings/network" | "/settings/clients" | "/settings/insights" | "/settings/about";
   label: string;
   icon: LucideIcon;
   /** 只有管理员看到；页面仍由路由里的 AdminGate 把关，后端也独立鉴权，这里只决定显示。 */
   adminOnly: boolean;
   /** 分栏里的小标题；没有的栏目排在最前、不带小标题。 */
   group?: "管理";
-  /** 内容区更宽（扫描目录里有目录列表与记录表格）。 */
+  /** 内容区更宽（曲库里有目录列表与记录表格）。 */
   wide?: boolean;
 };
 
@@ -18,9 +18,8 @@ export const settingsSections: readonly SettingsSection[] = [
   { to: "/settings/playback", label: "播放", icon: AudioLines, adminOnly: false },
   { to: "/settings/agent", label: "Agent", icon: Bot, adminOnly: false },
   { to: "/settings/about", label: "关于", icon: Info, adminOnly: false },
-  { to: "/settings/library", label: "音乐目录", icon: FolderSearch, adminOnly: true, group: "管理", wide: true },
+  { to: "/settings/library", label: "曲库", icon: LibraryBig, adminOnly: true, group: "管理", wide: true },
   { to: "/settings/members", label: "成员", icon: Users, adminOnly: true, group: "管理" },
-  { to: "/settings/curation", label: "自动整理", icon: Wand, adminOnly: true, group: "管理" },
   { to: "/settings/devices", label: "局域网设备", icon: Speaker, adminOnly: true, group: "管理" },
   { to: "/settings/network", label: "网络", icon: Globe, adminOnly: true, group: "管理" },
   { to: "/settings/clients", label: "第三方客户端", icon: MonitorSmartphone, adminOnly: true, group: "管理" },
@@ -34,7 +33,7 @@ export function visibleSettingsSections(role: UserRole): SettingsSection[] {
   return settingsSections.filter((section) => !section.adminOnly || role === "admin");
 }
 
-/** 地址所在的栏目：扫描详情（/settings/library/scans/…）算在“音乐目录”下。 */
+/** 地址所在的栏目：扫描详情（/settings/library/scans/…）算在“曲库”下。 */
 export function settingsSectionAt(pathname: string): SettingsSection | undefined {
   return settingsSections.find((section) => pathname === section.to || pathname.startsWith(`${section.to}/`));
 }

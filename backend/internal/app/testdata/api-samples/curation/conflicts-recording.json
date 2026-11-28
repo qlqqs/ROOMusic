@@ -44,11 +44,13 @@
         "conflicts": [
           "ambiguous"
         ],
+        "directory": "合成冲突单曲",
         "found_via_hint": false,
+        "group_id": "00000000-0000-4000-8000-000000000003",
         "reason": "",
-        "release_id": "00000000-0000-4000-8000-000000000003",
+        "release_id": "00000000-0000-4000-8000-000000000004",
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000004",
+        "snapshot_id": "00000000-0000-4000-8000-000000000005",
         "source": "musicbrainz",
         "status": "conflict",
         "title": "合成冲突单曲"

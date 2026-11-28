@@ -1,0 +1,112 @@
+.flow {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin: 0;
+  padding: var(--space-4) 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  min-width: 0;
+}
+
+/* 步与步之间的细线：从这一步的图标右侧连到下一步的图标左侧。 */
+.step + .step::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  right: calc(50% + 22px);
+  left: calc(-50% + 22px);
+  border-top: 1px solid var(--color-divider);
+}
+
+.link {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border-radius: var(--radius-lg);
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+
+.link:hover {
+  background: var(--color-hover);
+}
+
+.knob {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-divider);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--text-secondary);
+}
+
+.step[data-tone="active"] .knob {
+  color: var(--text-accent);
+}
+
+.step[data-tone="active"] .knob::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1.5px solid transparent;
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: turn 1.2s linear infinite;
+}
+
+.step[data-tone="attention"] .knob {
+  border-color: var(--color-accent);
+  background: var(--color-accent-100);
+  color: var(--text-accent);
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step[data-tone="active"] .knob::after {
+    animation: none;
+    border-color: var(--color-accent);
+  }
+}
+
+.name {
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+.value {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.step[data-tone="attention"] .value {
+  color: var(--text-accent);
+}
+
+@media (max-width: 599px) {
+  .flow {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-2);
+  }
+
+  .step + .step::before {
+    display: none;
+  }
+}

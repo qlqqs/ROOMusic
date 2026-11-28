@@ -1,11 +1,11 @@
-import { ArrowRightLeft, Award, ClipboardCheck, Combine, Disc3, Heart, History, LayoutDashboard, ListMusic, MicVocal, Sparkles, Star, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, Award, ClipboardCheck, Combine, Disc3, Globe2, Heart, History, LayoutDashboard, ListMusic, MicVocal, Sparkles, Star, type LucideIcon } from "lucide-react";
 import type { UserRole } from "../../features/auth";
 
 /** 管家入口的图标（星光，常见的 AI 标识，与“自动补全”同一套），宽屏顶栏与窄屏标签栏共用。 */
 export const StewardIcon: LucideIcon = Sparkles;
 
 export type NavItem = {
-  to: "/" | "/albums" | "/artists" | "/me/liked" | "/me/favorites" | "/me/ratings" | "/me/history" | "/me/playlists" | "/issues" | "/claims" | "/artist-candidates";
+  to: "/" | "/albums" | "/artists" | "/me/liked" | "/me/favorites" | "/me/ratings" | "/me/history" | "/me/playlists" | "/issues" | "/matches" | "/claims" | "/artist-candidates";
   label: string;
   icon: LucideIcon;
   /** 只有管理员看到；后端仍然独立鉴权，这里只决定显示。 */
@@ -17,7 +17,7 @@ export type NavItem = {
   /** “我的歌单”：旁边有展开收起按钮，展开后列出歌单。 */
   playlists?: true;
   /** 待办入口：本会话已经读到数量时在右侧显示（取自缓存，不为此发请求）。 */
-  todo?: "issues" | "claims" | "artistCandidates";
+  todo?: "issues" | "conflicts" | "claims" | "artistCandidates";
 };
 
 // 只列真实可用的页面。扫描目录、成员、操作记录与备份在设置页里（入口是侧栏底部的齿轮按钮）。
@@ -32,6 +32,7 @@ const navItems: readonly NavItem[] = [
   { to: "/me/history", label: "播放历史", icon: History, adminOnly: false, group: "我的音乐" },
   { to: "/me/playlists", label: "我的歌单", icon: ListMusic, adminOnly: false, group: "我的音乐", playlists: true },
   { to: "/issues", label: "元数据", icon: ClipboardCheck, adminOnly: true, group: "管理", todo: "issues" },
+  { to: "/matches", label: "外部匹配", icon: Globe2, adminOnly: true, group: "管理", todo: "conflicts" },
   { to: "/claims", label: "待认领", icon: ArrowRightLeft, adminOnly: true, group: "管理", todo: "claims" },
   { to: "/artist-candidates", label: "重复艺人", icon: Combine, adminOnly: true, group: "管理", artists: true, todo: "artistCandidates" },
 ];

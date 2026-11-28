@@ -118,7 +118,7 @@
 
 ### 2.6 识别接口与结论读取
 
-`GET /api/v1/admin/curation/conflicts?page=&page_size=&category=` 只返回可见且仍有整理资格的冲突结果，每个发行和来源一项。响应含 `items`、`pagination`、`summary`。每项包含发行标识、标题、有效专辑艺人 `artist`（空时取艺人）、`artwork`、来源、状态、查询时间、原因、冲突代码、去重后的 `categories`、候选、`snapshot_id` 和置空的 `selection`。冲突、放宽匹配、模型修正列表的 `artwork` 均与专辑摘要相同，含 `resource_id`、`mime`、`width`、`height`，无封面时为 `null`。
+`GET /api/v1/admin/curation/conflicts?page=&page_size=&category=` 只返回可见且仍有整理资格的冲突结果，每个发行和来源一项。响应含 `items`、`pagination`、`summary`。每项包含发行标识、所属专辑组 `group_id`（UUID）、发行目录 `directory`（相对路径字符串，无目录时为空字符串）、标题、有效专辑艺人 `artist`（空时取艺人）、`artwork`、来源、状态、查询时间、原因、冲突代码、去重后的 `categories`、候选、`snapshot_id` 和置空的 `selection`。`group_id` 和 `directory` 均为必填的只读字段，分别取自 `release_effective.group_id` 和 `release_effective.relative_directory`。冲突、放宽匹配、模型修正列表的 `artwork` 均与专辑摘要相同，含 `resource_id`、`mime`、`width`、`height`，无封面时为 `null`。
 
 类别由 `conflicts` 与非空的 `reason` 一起决定。可选参数 `category` 按冲突代码所属类别筛选，命中任一代码即列出。类别按 `structure`、`duration`、`text`、`identifier`、`grouping`、`other` 排列，映射见 `backend/internal/curation/conflict_categories.go`，未列出的代码归 `other`。省略参数返回全部，重复传入或值无效时返回 `400 invalid_input`。`pagination.total` 是筛选后的结果数；`summary.total` 是未筛选的结果数，`summary.categories` 始终含六个类别及其去重发行数，跨类发行在每个命中的类别计一次。摘要覆盖全部页。
 

@@ -36,7 +36,7 @@ for (const width of [390, 1440]) {
   test(`${width}px：上传、安装、打开外部源、删除插件，页面与确认框无横向溢出`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "curator" });
-    await page.goto("/settings/curation");
+    await page.goto("/settings/library?tab=sources");
     const card = cardOn(page);
     const sources = page.getByRole("region", { name: "外部源", exact: true });
     const toggle = sources.getByRole("switch", { name: `${name}（插件）` });
@@ -81,7 +81,7 @@ for (const width of [390, 1440]) {
 
 test("删除失败后，提示应在仍打开的确认框内可读", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
-  await page.goto("/settings/curation");
+  await page.goto("/settings/library?tab=sources");
   const preview = await uploadForPreview(page);
   await preview.getByRole("button", { name: "安装", exact: true }).click();
   await expect(preview).toBeHidden();

@@ -124,7 +124,8 @@ func (w *Writer) MatchConflicts(ctx context.Context, page, size int, filter ...s
 	row := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`),
  mapping AS (SELECT * FROM unnest($4::text[], $5::text[]) AS m(code, category)),
  conflicts AS (
-   SELECT m.*,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
+   SELECT m.*,r.group_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
+     coalesce(r.relative_directory,'') AS directory,
      ARRAY(SELECT category FROM (
        SELECT DISTINCT coalesce(mapping.category,'other') AS category
        FROM (

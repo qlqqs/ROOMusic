@@ -2,6 +2,7 @@ import { correctionFieldLabels, displayValue, sourceName, trackFieldLabels, type
 import { formatCount } from "../../shared/lib/number";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
+  ConflictCategory,
   CorrectionEntryDTO,
   CorrectionField,
   CorrectionSourceDTO,
@@ -366,6 +367,16 @@ export function matchConflictText(code: string): string {
   return matchConflictTexts[code] ?? "其他差异";
 }
 
+/** 冲突类别（外部匹配页的筛选）：短名放在悬停提示与读屏名里，图标由组件给。 */
+export const conflictCategoryLabels: Readonly<Record<ConflictCategory, string>> = {
+  structure: "曲目结构对不上",
+  duration: "时长对不上",
+  text: "标题或艺人对不上",
+  identifier: "条码、ISRC 等编号对不上",
+  grouping: "分不出是哪一版",
+  other: "其他差异",
+};
+
 const conflictReasonTexts: Record<string, string> = {
   ambiguous_editions: "几版都对得上，分不出是哪一版",
   different_release_groups: "几张同名专辑不在同一个发行组",
@@ -425,11 +436,10 @@ export function correctionForMatchingOnly(field: CorrectionField): boolean {
   return field === "album_type" || field === "region" || field === "medium" || field === "alias" || field === "group";
 }
 
-/** 一处出处（不可信文本，按文本节点显示）：文件路径或目录，取自哪个标签、旧编码、路径段或 CUE 路径段，以及引文。 */
-export function correctionSourceText(source: CorrectionSourceDTO): string {
+/** 一处出处拆成三段（不可信文本，按文本节点显示）：文件路径或目录、取自哪里（标签、旧编码、路径段或 CUE 路径段）、引文。 */
+export function correctionSourceParts(source: CorrectionSourceDTO): { path: string; where: string; quote: string } {
   if (source.directory !== undefined) {
-    const segment = source.segment === undefined ? "" : ` · 第 ${formatCount(source.segment + 1)} 段`;
-    return `目录 ${source.directory}${segment}：「${source.quote}」`;
+    return { path: source.directory, where: source.segment === undefined ? "目录名" : `目录名第 ${formatCount(source.segment + 1)} 段`, quote: source.quote };
   }
   let where = "";
   if (source.tag !== undefined) where = source.encoding === undefined ? `标签 ${source.tag}` : `标签 ${source.tag}（按 ${source.encoding} 读）`;
@@ -437,7 +447,17 @@ export function correctionSourceText(source: CorrectionSourceDTO): string {
   else if (source.cue_segment !== undefined) where = `CUE 路径第 ${formatCount(source.cue_segment + 1)} 段`;
   else if (source.segment !== undefined) where = `路径第 ${formatCount(source.segment + 1)} 段`;
   const path = source.cue !== undefined && source.cue_segment !== undefined ? source.cue : (source.path ?? "");
-  return `${path}${where === "" ? "" : ` · ${where}`}：「${source.quote}」`;
+  return { path, where, quote: source.quote };
+}
+
+/** 一处出处的一句话（读屏名与悬停提示）：文件路径或目录，取自哪个标签、旧编码、路径段或 CUE 路径段，以及引文。 */
+export function correctionSourceText(source: CorrectionSourceDTO): string {
+  if (source.directory !== undefined) {
+    const segment = source.segment === undefined ? "" : ` · 第 ${formatCount(source.segment + 1)} 段`;
+    return `目录 ${source.directory}${segment}：「${source.quote}」`;
+  }
+  const { path, where, quote } = correctionSourceParts(source);
+  return `${path}${where === "" ? "" : ` · ${where}`}：「${quote}」`;
 }
 
 /** 修正层暂停的原因。rate 是最近完成范围的拒绝率（0–1）。 */

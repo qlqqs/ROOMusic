@@ -336,7 +336,7 @@ const states: State[] = [
     },
   },
   {
-    name: "音乐目录",
+    name: "曲库",
     options: { signedInAs: "curator" },
     reach: async (page) => {
       await page.goto("/settings/library");
@@ -344,26 +344,26 @@ const states: State[] = [
     },
   },
   {
-    name: "音乐目录（扫描记录，第一页）",
+    name: "曲库（扫描记录，第一页）",
     options: { signedInAs: "curator" },
     reach: async (page, mock) => {
       mock.seedHistory(25);
-      await page.goto("/settings/library");
+      await page.goto("/settings/library?tab=records");
       await expect(page.getByRole("table", { name: "扫描记录" })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "扫描记录分页" }).getByText("第 1 / 2 页")).toBeVisible();
     },
   },
   {
-    name: "音乐目录（扫描记录，末页）",
+    name: "曲库（扫描记录，末页）",
     options: { signedInAs: "curator" },
     reach: async (page, mock) => {
       mock.seedHistory(25);
-      await page.goto("/settings/library?scan_page=2");
+      await page.goto("/settings/library?tab=records&scan_page=2");
       await expect(page.getByRole("navigation", { name: "扫描记录分页" }).getByText("第 2 / 2 页")).toBeVisible();
     },
   },
   {
-    name: "音乐目录（停用确认对话框）",
+    name: "曲库（停用确认对话框）",
     options: { signedInAs: "curator" },
     reach: async (page) => {
       await page.goto("/settings/library");
@@ -372,7 +372,7 @@ const states: State[] = [
     },
   },
   {
-    name: "音乐目录（目录菜单）",
+    name: "曲库（目录菜单）",
     options: { signedInAs: "curator" },
     reach: async (page) => {
       await page.goto("/settings/library");
@@ -381,7 +381,7 @@ const states: State[] = [
     },
   },
   {
-    name: "音乐目录（添加后的结果提示）",
+    name: "曲库（添加后的结果提示）",
     options: { signedInAs: "curator" },
     reach: async (page) => {
       await page.goto("/settings/library");
@@ -393,7 +393,7 @@ const states: State[] = [
     },
   },
   {
-    name: "音乐目录（添加对话框的字段错误）",
+    name: "曲库（添加对话框的字段错误）",
     options: { signedInAs: "curator" },
     reach: async (page) => {
       await page.goto("/settings/library");

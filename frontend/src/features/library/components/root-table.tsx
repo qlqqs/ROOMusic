@@ -1,4 +1,5 @@
 import { CirclePause, Folder, FolderMinus, FolderPen, MoreHorizontal, RotateCcw, Ban } from "lucide-react";
+import { formatCount } from "../../../shared/lib/number";
 import { MenuButton, StatusTag, type MenuAction } from "../../../shared/ui";
 import type { RootDTO, RootListItemDTO } from "../api/decoders";
 import { RootWatchMode } from "./root-watch-mode";
@@ -24,7 +25,7 @@ function RootStatusTag({ status }: { status: RootDTO["status"] }) {
 }
 
 /**
- * 音乐目录列表：每个目录一行——文件夹图标、目录名（接口只给路径的最后一段，不显示服务器路径）、监听方式（实时监听或定时扫描及其间隔）、停用时的状态，
+ * 音乐目录列表：每个目录一行——文件夹图标、目录名（接口只给路径的最后一段，不显示服务器路径）与其下的曲目数、监听方式（实时监听或定时扫描及其间隔）、停用时的状态，
  * 行尾“更多”菜单里是不扫描的文件夹、改路径与停用/恢复。
  * 停用要确认，恢复直接执行；改路径与不扫描的文件夹在对话框里设置。
  */
@@ -42,7 +43,10 @@ export function RootTable({ roots, busy, onDisable, onRestore, onEditExclusions,
         return (
           <li key={root.id} className={styles.row}>
             <Folder className={styles.icon} size={18} aria-hidden="true" />
-            <span className={styles.name}>{root.name}</span>
+            <span className={styles.text}>
+              <span className={styles.name}>{root.name}</span>
+              <span className={styles.count}>{formatCount(root.track_count)} 首</span>
+            </span>
             <span className={styles.watch}>
               <RootWatchMode root={root} />
             </span>

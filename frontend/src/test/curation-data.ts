@@ -519,11 +519,28 @@ export function respondToMatchSelection(data: CurationData, releaseId: string, b
   const item = data.conflicts.find((conflict) => conflict.release_id === releaseId && conflict.snapshot_id === choice.snapshot_id);
   if (item === undefined || !item.candidates.some((candidate) => candidate.external_id === choice.external_id)) return failure(409, "item_stale", "候选已经变了");
   data.conflicts = data.conflicts.filter((conflict) => conflict !== item);
-  const { release_id: _release, title: _title, artist: _artist, artwork: _artwork, categories: _categories, ...result } = item;
+  const {
+    release_id: _release,
+    group_id: _group,
+    directory: _directory,
+    title: _title,
+    artist: _artist,
+    artwork: _artwork,
+    categories: _categories,
+    ...result
+  } = item;
   return {
     status: 200,
     body: { ...result, status: "matched", reason: "", conflicts: [], candidates: [], selection: { external_id: choice.external_id, selected_by: ADMIN.id, selected_at: "2026-01-05T00:20:00Z", operation_ids: [] } },
   };
+}
+
+/** 一张发行在各来源的识别结论：取有冲突列表里这张发行的项（去掉列表专用的字段）；没有时是空数组。 */
+export function respondToMatchResults(data: CurationData, releaseId: string): ApiResult {
+  const results = data.conflicts
+    .filter((conflict) => conflict.release_id === releaseId)
+    .map(({ release_id: _release, group_id: _group, directory: _directory, title: _title, artist: _artist, artwork: _artwork, categories: _categories, ...result }) => result);
+  return { status: 200, body: { recheckable: results.length > 0, results } };
 }
 
 // ---- 模型修正（ADR 0010 第 3 节）----

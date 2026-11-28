@@ -91,7 +91,7 @@ describe("概览资料库状态表", () => {
     expect(hrefOf("扫描")).toBe("/settings/library");
     expect(hrefOf("音频分析")).toBeNull();
     expect(hrefOf("需要关注")).toBe("/albums?attention=required");
-    expect(hrefOf("自动整理")).toBe("/settings/curation");
+    expect(hrefOf("自动整理")).toBe("/settings/library?tab=curation");
     expect(statusRow(table, "自动整理").textContent).toContain("未打开");
     expect(hrefOf("音乐目录")).toBe("/settings/library");
     expect(hrefOf("成员")).toBe("/settings/members");

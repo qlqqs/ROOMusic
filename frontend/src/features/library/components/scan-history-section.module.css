@@ -19,3 +19,25 @@
   gap: var(--space-2) var(--space-4);
   padding: 0 2px;
 }
+
+.trigger {
+  position: relative;
+  display: inline-flex;
+  color: var(--text-secondary);
+}
+
+/* 行尾进入详情的箭头：图标链接，读屏名写明是哪一次扫描。 */
+.detailLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+}
+
+.detailLink:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}

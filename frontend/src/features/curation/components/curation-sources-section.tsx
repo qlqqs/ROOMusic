@@ -1,6 +1,6 @@
 import { Globe, MoreHorizontal } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
 import { fetchOperations } from "../../governance/api/endpoints";
 import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
@@ -46,7 +46,7 @@ function SourceDescription({ source }: { source: CurationSourceDTO }) {
 }
 
 /**
- * “外部源”卡片：每个源一行，说明写它提供什么，开关即改即存；各行自己不能用的原因另起一行（总开关等共同原因写在分组层面）。
+ * “外部源”卡片：每个源一格（卡片够宽时两列），说明写它提供什么，开关即改即存；各行自己不能用的原因另起一行（总开关等共同原因写在分组层面）。
  * 行尾菜单：查看来自这个源的自动修改（操作记录按来源筛选）、撤销来自它的全部自动修改（分段撤销，见 ScopeRevertDialog）；
  * 只用来识别、自己不写入的源（AcoustID）没有这个菜单。需要密钥的源开着时，下面每把密钥一行（AcoustID 在发布镜像里只有用户密钥，没有内置应用密钥的构建另有应用密钥），没填时收成“未填写 · 填写”。
  */
@@ -83,7 +83,7 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
       {note === null ? null : <p className={styles.groupNote}>{note}</p>}
       <QueryContent query={sources} loading={<Skeleton label="正在加载外部源" lines={3} />}>
         {(data) => (
-          <>
+          <div className={styles.sourceGrid} data-settings-flush="">
             {data.items.map((source) => {
               const checked = setSource.isPending && setSource.variables.id === source.id ? setSource.variables.enabled : source.enabled;
               const actions = [
@@ -95,7 +95,7 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
                 { id: "revert", label: `撤销来自 ${source.name} 的全部自动修改`, danger: true, onSelect: () => askRevert(source) },
               ];
               return (
-                <Fragment key={source.id}>
+                <div key={source.id} className={styles.sourceCell}>
                   <SettingRow
                     label={
                       source.id === "web_search" ? (
@@ -139,10 +139,10 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
                         />
                       ))
                     : null}
-                </Fragment>
+                </div>
               );
             })}
-          </>
+          </div>
         )}
       </QueryContent>
       <ScopeRevertDialog

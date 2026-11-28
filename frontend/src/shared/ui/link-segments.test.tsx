@@ -22,6 +22,24 @@ describe("LinkSegments", () => {
     expect(status.getByRole("link", { name: "已核对，0 个版本", current: false }).getAttribute("href")).toBe("/issues?status=reviewed");
   });
 
+  it("标签页保留链接语义，当前页带 aria-current", () => {
+    render(
+      <LinkSegments
+        label="外部匹配"
+        variant="tabs"
+        items={[
+          { key: "", label: "有冲突", icon: <span>◇</span>, count: "2", accessibleName: "有冲突，2 张", current: true },
+          { key: "relaxed", label: "放宽匹配", accessibleName: "放宽匹配", current: false },
+        ]}
+        renderLink={(item, props) => <a href={item.key === "" ? "/matches" : `/matches?tab=${item.key}`} {...props} />}
+      />,
+    );
+    const tabs = within(screen.getByRole("navigation", { name: "外部匹配" }));
+    expect(tabs.getByRole("link", { name: "有冲突，2 张", current: "page" }).textContent).toContain("有冲突2");
+    expect(tabs.getByRole("link", { name: "放宽匹配", current: false }).getAttribute("href")).toBe("/matches?tab=relaxed");
+    expect(tabs.queryByRole("tab")).toBeNull();
+  });
+
   it("停用的图标筛选仍有读屏名，没有链接地址，也不能用 Tab 聚焦", async () => {
     const user = userEvent.setup();
     render(

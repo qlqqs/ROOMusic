@@ -8,9 +8,8 @@ describe("设置分栏", () => {
       { label: "播放", to: "/settings/playback" },
       { label: "Agent", to: "/settings/agent" },
       { label: "关于", to: "/settings/about" },
-      { label: "音乐目录", to: "/settings/library" },
+      { label: "曲库", to: "/settings/library" },
       { label: "成员", to: "/settings/members" },
-      { label: "自动整理", to: "/settings/curation" },
       { label: "局域网设备", to: "/settings/devices" },
       { label: "网络", to: "/settings/network" },
       { label: "第三方客户端", to: "/settings/clients" },
@@ -27,6 +26,6 @@ describe("设置分栏", () => {
       { label: "Agent", to: "/settings/agent" },
       { label: "关于", to: "/settings/about" },
     ]);
-    expect(visibleSettingsSections("admin")).toHaveLength(13);
+    expect(visibleSettingsSections("admin")).toHaveLength(12);
   });
 });

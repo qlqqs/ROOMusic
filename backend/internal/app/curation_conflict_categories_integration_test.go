@@ -24,12 +24,19 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 	f := newCurationFixture(t)
 	app := f.application
 	const albumArtist = "合成专辑艺人"
-	mustExec(t, app, `UPDATE releases SET album_artist=$2 WHERE id=$1`, f.a, albumArtist)
-	mustExec(t, app, `UPDATE releases SET album_artist='',artist='合成扫描艺人' WHERE id=$1`, f.b)
+	const directory = "合成专辑艺人/合成发行"
+	mustExec(t, app, `UPDATE releases SET album_artist=$2,relative_directory=$3 WHERE id=$1`, f.a, albumArtist, directory)
+	mustExec(t, app, `UPDATE releases SET album_artist='',artist='合成扫描艺人',relative_directory='' WHERE id=$1`, f.b)
 	wantArtwork := seedCurationListArtwork(t, app, f.a)
-	reasonOnly, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{
-		title: "合成歧义发行", artist: "合成艺人", tracks: []string{"present"},
+	const reasonOnlyDirectory = "合成歧义发行"
+	reasonOnly, reasonOnlyGroup := insertGroupedRelease(t, app, f.rootID, groupedRelease{
+		title: reasonOnlyDirectory, artist: "合成艺人", tracks: []string{"present"},
 	})
+	wantLocations := map[string]struct{ group, directory string }{
+		f.a:        {f.groupA, directory},
+		f.b:        {f.groupB, ""},
+		reasonOnly: {reasonOnlyGroup, reasonOnlyDirectory},
+	}
 	checked := time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC)
 	earlier := checked.Add(-time.Hour)
 	oldest := earlier.Add(-time.Hour)
@@ -49,6 +56,8 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 	wantCounts := map[string]int{"structure": 1, "duration": 2, "text": 0, "identifier": 0, "grouping": 1, "other": 1}
 	type conflictItem struct {
 		ReleaseID  string                  `json:"release_id"`
+		GroupID    string                  `json:"group_id"`
+		Directory  *string                 `json:"directory"`
 		Artist     string                  `json:"artist"`
 		Reason     string                  `json:"reason"`
 		Conflicts  []string                `json:"conflicts"`
@@ -77,6 +86,10 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 			t.Fatalf("冲突列表 %q 的统计为 %+v，期望总数 3、类别 %v", query, got.Summary, wantCounts)
 		}
 		for _, item := range got.Items {
+			want := wantLocations[item.ReleaseID]
+			if item.GroupID != want.group || item.Directory == nil || *item.Directory != want.directory {
+				t.Fatalf("发行 %s 的专辑组或目录错误：%+v，期望 %+v", item.ReleaseID, item, want)
+			}
 			switch item.ReleaseID {
 			case f.a:
 				if item.Artist != albumArtist || item.Artwork == nil || *item.Artwork != wantArtwork ||

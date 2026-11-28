@@ -114,7 +114,7 @@ async function openDelete(user: ReturnType<typeof userEvent.setup>) {
 it("上传 ZIP 预检并展示安装确认信息，确认后两个列表刷新且新来源默认关闭", async () => {
   const { api, user } = setup();
   const requests = mockPreview({ status: 200, body: previewWithKeys });
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const card = within(await pluginsCard());
   expect(await card.findByText(empty)).toBeTruthy();
@@ -147,7 +147,7 @@ it("上传 ZIP 预检并展示安装确认信息，确认后两个列表刷新�
 it("取消预检确认后不安装，同一个 ZIP 可以再次预检", async () => {
   const { api, user } = setup();
   const requests = mockPreview(loadApiSample("plugins/preview"));
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const card = await pluginsCard();
   const file = await upload(user, card);
@@ -167,7 +167,7 @@ it("取消预检确认后不安装，同一个 ZIP 可以再次预检", async ()
 it("预检返回 invalid_plugin 时显示包格式提示且不打开确认框", async () => {
   const { api, user } = setup();
   mockPreview(failure(400, "invalid_plugin", "插件包或预检信息无效"));
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const card = await pluginsCard();
   await upload(user, card);
@@ -181,7 +181,7 @@ it("预检返回 invalid_plugin 时显示包格式提示且不打开确认框", 
 it("列表中 hash_changed 的插件显示需要重新确认", async () => {
   const { api } = setup();
   api.on("GET", base, () => sampleResponse("plugins/hash-changed"));
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const card = within(await pluginsCard());
   expect(await card.findByText("需要重新确认")).toBeTruthy();
@@ -191,7 +191,7 @@ it("列表中 hash_changed 的插件显示需要重新确认", async () => {
 
 it("取消删除保留插件，确认删除后插件和外部源同时消失", async () => {
   const { api, user } = setup({ alreadyInstalled: true });
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   expect(await sourceSwitch()).toBeTruthy();
   const dialog = await openDelete(user);
@@ -211,11 +211,12 @@ it("取消删除保留插件，确认删除后插件和外部源同时消失", a
 it("打开自动整理前，用插件的名称和访问地址说明发给它的数据", async () => {
   const { curation, user } = setup();
   curation.sources.push({ ...source, active: false, inactive_reason: "curation_disabled" });
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const toggle = await sourceSwitch();
   expect(toggle).toHaveProperty("checked", true);
   expect(descriptionOf(toggle)).toContain(`访问 ${upstream}`);
+  await user.click(within(screen.getByRole("navigation", { name: "曲库" })).getByRole("link", { name: "自动整理" }));
   await user.click(await screen.findByRole("switch", { name: "自动整理" }));
   const dialog = within(await screen.findByRole("dialog", { name: "打开自动整理？" }));
   expect(dialog.getByText(name, { exact: true }).closest("li")?.textContent).toContain(`插件决定的查询内容，只会发往 ${upstream}`);
@@ -229,7 +230,7 @@ it("从外部源启用插件后，插件卡片也应显示已启用", async () =
     item = { ...item, enabled: true };
     return jsonResponse(200, { ...source, active: false, inactive_reason: "curation_disabled" });
   });
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const card = within(await pluginsCard());
   expect(await card.findByText(name, { exact: true })).toBeTruthy();
@@ -247,7 +248,7 @@ it("从外部源启用插件后，插件卡片也应显示已启用", async () =
 it("外部源里的可选插件密钥不应标为 ROOMusic 内置", async () => {
   const { curation } = setup();
   curation.sources.push(enabledSourceWithOptionalKey);
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   const key = await within(await sourcesCard()).findByRole("button", { name: `填写 ${name} 的personal` });
   expect(descriptionOf(key) ?? "", "可选插件密钥由管理员自行配置").not.toContain("ROOMusic 已内置");
@@ -256,9 +257,10 @@ it("外部源里的可选插件密钥不应标为 ROOMusic 内置", async () => 
 it("打开自动整理的确认框不应把可选插件密钥写成请求的前置条件", async () => {
   const { curation, user } = setup();
   curation.sources.push(enabledSourceWithOptionalKey);
-  renderApp({ path: "/settings/curation" });
+  renderApp({ path: "/settings/library?tab=sources" });
 
   expect(await sourceSwitch()).toHaveProperty("checked", true);
+  await user.click(within(screen.getByRole("navigation", { name: "曲库" })).getByRole("link", { name: "自动整理" }));
   await user.click(await screen.findByRole("switch", { name: "自动整理" }));
   const dialog = within(await screen.findByRole("dialog", { name: "打开自动整理？" }));
   const disclosure = dialog.getByText(name, { exact: true }).closest("li")?.textContent ?? "";

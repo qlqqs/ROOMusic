@@ -20,7 +20,7 @@ export function CurationSummary() {
   const settings = useCurationSettings();
   const progress = useCurationProgress(settings.data);
   const link = ({ className, children }: { className: string; children: ReactNode }) => (
-    <Link to="/settings/curation" className={className}>
+    <Link to="/settings/library" search={{ tab: "curation" }} className={className}>
       {children}
     </Link>
   );
@@ -59,7 +59,7 @@ function AdminFirstScanHint({ userId }: { userId: string }) {
       title="曲库扫描好了"
       action={
         <span className={styles.footerRow}>
-          <Link to="/settings/curation">前往设置</Link>
+          <Link to="/settings/library" search={{ tab: "curation" }}>前往设置</Link>
           <Button
             onClick={() => {
               dismissHint(userId);

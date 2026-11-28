@@ -7,4 +7,5 @@ export { ScanDetail } from "./components/scan-detail";
 export { ScanHistorySection } from "./components/scan-history-section";
 export { ScanSection } from "./components/scan-section";
 export { ScanSummary } from "./components/scan-summary";
+export { LibraryFlowSteps } from "./components/library-flow-steps";
 export { scanReportsQueryKey } from "./query-keys";

@@ -137,6 +137,14 @@ operation payloads in the URL.
 - 我的音乐（2026-11-07 起）：`/me` 渲染“我的”页，汇集个人、设置与管理员入口；`/me/favorites?tab=tracks` 由 `/me/favorites` 路由的 `beforeLoad` 读校验后的 `tab` 转到 `/me/liked`，
   只带 `page`（2 及以上），该重定向替换历史项。`/me/favorites` 的 `tab` 只认 `artists`，其他值当作默认的专辑。
 
+- 管理队列（2026-11-28）：`/issues`（`status`、`category`、`page`、`release`）、`/claims`（`page`、`release`）、`/artist-candidates`（`status`、`page`）、
+  `/matches`（`tab` 省略=有冲突 / `relaxed` / `corrections`；有冲突用 `release`、`category`，放宽匹配用 `scope=version_uncertain`，模型修正用 `state=inactive`，`page` 属于当前标签页；
+  换标签页时清掉其他标签页的参数）。选中项、筛选与页码都在地址里，越界页码按上面的约定替换到末页。
+- 曲库（2026-11-28）：`/settings/library` 的 `tab`（省略=目录与扫描 / `curation` / `sources` / `records`）、`log`（记录里的分段：省略=扫描 / `roots` / `batches` / `markers`）、
+  `scan_page`、`batch_page`、`marker_page`。`/settings/curation` 留作重定向（`app/routes/legacy-curation.ts`，替换历史项）：`batch_page`、`marker_page` 去曲库的记录，
+  `conflict_page`、`relaxed_page`/`relaxed_scope`、`correction_page` 去 `/matches` 对应的标签页，没有参数去曲库的“自动整理”。
+- 侧栏待办数字只读缓存（`shared/lib/use-cached-count.ts`）：元数据、待认领、重复艺人由 governance 的 `useCachedTodoCounts` 给，外部匹配由 curation 的 `useCachedConflictCount` 给（冲突列表的 `summary.total`），app 合并；不为数字单独发请求。
+
 ## Local And Global State
 
 Keep state local until two distant, active consumers truly need the same
