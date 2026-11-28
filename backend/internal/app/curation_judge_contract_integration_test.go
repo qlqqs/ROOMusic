@@ -40,12 +40,12 @@ func TestPostgreSQLJudgeBackgroundDoesNotPatrolSearchOrReview(t *testing.T) {
 		t.Fatalf("后台识别轮收到巡检、搜索或其他工具：%+v", request.Tools)
 	}
 	request.keepName(t, item.ID, "本地轨道与外部资料无法定案")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 
 	f.clock.now.Add(int64(6 * time.Minute))
 	select {
 	case next := <-f.requests:
-		t.Fatalf("定不了后再次启动后台模型 %s，工具 %+v", next.Model, next.Tools)
+		t.Fatalf("保留原名后再次启动后台模型 %s，工具 %+v", next.Model, next.Tools)
 	case <-time.After(120 * time.Millisecond):
 	}
 	app := f.application
@@ -357,7 +357,10 @@ func TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection(t *testing.T) {
 			replyAndWaitJudgeVerification(t, f, req, curation.VerificationInput{
 				ItemID: itemID, Verdict: verdict, Reason: "合成名字核对决定",
 			})
-			if verdict != "typo" {
+			switch verdict {
+			case "keep":
+				modelWaitResolution(t, f, itemID, "kept")
+			case "undetermined":
 				modelWaitResolution(t, f, itemID, "undetermined")
 			}
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, want)
@@ -540,7 +543,7 @@ func TestPostgreSQLJudgeArtistPairConcurrentSingleDecision(t *testing.T) {
 	replyAndWaitJudgeVerification(t, f, active, curation.VerificationInput{ItemID: first, Verdict: "different", Reason: "合成身份核对"})
 	modelWaitResolution(t, f, first, "different")
 	modelWaitResolution(t, f, second, "different")
-	modelWaitResolution(t, f, independent.ID, "undetermined")
+	modelWaitResolution(t, f, independent.ID, "kept")
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_artist_negative_pairs WHERE model='test-main' AND reason='合成身份核对'`)
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM steward_tool_calls WHERE tool_name='submit_verification' AND status='succeeded'`)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE operation_type='artist_merge'`)

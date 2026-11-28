@@ -32,7 +32,7 @@ func TestPostgreSQLCurationModelDailyLimit(t *testing.T) {
 	second := f.verification(t, f.b)
 	first.inputTokens = highInput
 	first.keepName(t, item.ID, "达到额度前已领取的核对")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	if usage := f.progress(t).Today; usage.InputTokens != highInput || usage.OutputTokens != 7 {
 		t.Fatalf("主模型用量 %+v", usage)
 	}
@@ -47,10 +47,10 @@ func TestPostgreSQLCurationModelDailyLimit(t *testing.T) {
 		p := f.progress(t)
 		return p.State == "limit_reached" && p.Running == 0
 	})
-	if got := f.item(t, item.ID); got.Resolution == nil || *got.Resolution != "undetermined" {
+	if got := f.item(t, item.ID); got.Resolution == nil || *got.Resolution != "kept" {
 		t.Fatalf("达到上限后已开始的项未能写入：%+v", got)
 	}
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND id=$2 AND resolution='undetermined'`, item.TargetID, item.ID)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND id=$2 AND resolution='kept'`, item.TargetID, item.ID)
 	if got := f.item(t, second.ID); got.Status != "waiting_model" || got.ConversationID != "" || got.Attempts != 0 {
 		t.Fatalf("下一项应原样留在队列：%+v", got)
 	}
@@ -151,7 +151,7 @@ func TestPostgreSQL整理自查的摘要计入当天总额度(t *testing.T) {
 	q := f.next(t, false)
 	q.inputTokens = 120001
 	q.keepName(t, item.ID, "无需工具查询")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	p := f.progress(t)
 	if p.State != "limit_reached" || p.Today.InputTokens != 120001 || p.Today.OutputTokens != 7 {
 		t.Fatalf("单次识别的实耗 %+v", p)
@@ -191,7 +191,7 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	// 模拟首项恰好用完当日 30000 token，在途的第二项仍可记账。
 	a.inputTokens = 29993
 	a.keepName(t, first.ID, "未找到发行依据")
-	modelWaitResolution(t, f, first.ID, "undetermined")
+	modelWaitResolution(t, f, first.ID, "kept")
 	schedulerWait(t, "第一项达到日额后仍有一项运行", func() bool {
 		p := f.progress(t)
 		return p.Running == 1 && p.Today.InputTokens == 29993 && p.Today.OutputTokens == 7
@@ -202,7 +202,7 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 
 	b.inputTokens = 33
 	b.keepName(t, second.ID, "已在途的发行完成核对")
-	modelWaitResolution(t, f, second.ID, "undetermined")
+	modelWaitResolution(t, f, second.ID, "kept")
 	schedulerWait(t, "在途项完成且腾出全部并发名额", func() bool { return f.progress(t).Running == 0 })
 	p := f.progress(t)
 	if p.Today.InputTokens != 30026 || p.Today.OutputTokens != 14 || p.State != "limit_reached" {
@@ -249,7 +249,7 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 	}
 	first.inputTokens = limit + 13
 	first.keepName(t, a.ID, "合成证据不足")
-	modelWaitResolution(t, f, a.ID, "undetermined")
+	modelWaitResolution(t, f, a.ID, "kept")
 	p = requireCurationRulePause(t, f, "daily_limit", &nextDay)
 	if p.Today.InputTokens != limit+113 || p.Today.OutputTokens != 32 {
 		t.Fatalf("已在途的实耗应完整写进同一天：%+v", p)
@@ -262,7 +262,7 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 	resumed := f.next(t, false)
 	requireCurationRuleItems(t, resumed, b.ID)
 	resumed.keepName(t, b.ID, "合成候选结构不同")
-	modelWaitResolution(t, f, b.ID, "undetermined")
+	modelWaitResolution(t, f, b.ID, "kept")
 	p = f.progress(t)
 	if p.Today.Date != nextDay.Format(time.DateOnly) || p.Today.InputTokens != 13 || p.Today.OutputTokens != 7 {
 		t.Fatalf("次日日界应使用新日账：%+v", p)
@@ -299,5 +299,5 @@ func TestPostgreSQLCurationModelDailyAllowanceCannotFitInput(t *testing.T) {
 		t.Fatalf("次日请求输出上限 %d，期望新日余量减输入 = %d", request.outputLimit(), want)
 	}
 	request.keepName(t, item.ID, "次日合成证据不足")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 }

@@ -47,7 +47,7 @@ func TestPostgreSQLCurationUnavailableReviewPreservesWrites(t *testing.T) {
 	check()
 	f.enable(t)
 	f.next(t, false).keepName(t, item.ID, "保留原名")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_reviews`)
 	check()
 }

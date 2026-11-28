@@ -220,8 +220,8 @@ func TestPostgreSQLLiveGapsSelection(t *testing.T) {
 		f.clock.now.Store(f.item(t, bad.ID).NextAttemptAt.UnixNano())
 		next := f.next(t, false)
 		g, b := f.item(t, good.ID), f.item(t, bad.ID)
-		if g.Resolution == nil || *g.Resolution != "undetermined" || g.Attempts != 1 || b.Attempts != 0 || b.EmptyCount != 1 || strings.Contains(string(next.Messages[len(next.Messages)-1].Content), good.ID) {
-			t.Fatalf("定不了的项应结案并计次，不合格项单独重试；有效项 %s/%s attempts=%d，不合格项 %s/%s attempts=%d", g.Status, g.Route, g.Attempts, b.Status, b.Route, b.Attempts)
+		if g.Resolution == nil || *g.Resolution != "kept" || g.Attempts != 1 || b.Attempts != 0 || b.EmptyCount != 1 || strings.Contains(string(next.Messages[len(next.Messages)-1].Content), good.ID) {
+			t.Fatalf("保持不改的项应结案并计次，不合格项单独重试；有效项 %s/%s attempts=%d，不合格项 %s/%s attempts=%d", g.Status, g.Route, g.Attempts, b.Status, b.Route, b.Attempts)
 		}
 		f.pause(t)
 		next.complete(t)
