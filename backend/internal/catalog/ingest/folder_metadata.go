@@ -136,26 +136,13 @@ func parseFolderMetadata(name string) (folderMetadata, bool) {
 func finishFolderMetadata(result folderMetadata) folderMetadata {
 	result.AlbumArtist = metadata.StripFormatNoise(result.AlbumArtist)
 	result.Album = metadata.StripFormatNoise(result.Album)
-	result.MediaType = normalizeFolderToken(result.MediaType)
+	result.MediaType = metadata.NormalizeMediaType(result.MediaType)
 	result.SourceType = folderSourceType(result.MediaType)
 	result.Edition = metadata.NormalizeValue(result.Edition)
 	result.Label = metadata.NormalizeValue(result.Label)
 	result.Catalog = metadata.NormalizeValue(result.Catalog)
 	result.format = strings.ToLower(metadata.NormalizeValue(result.format))
 	return result
-}
-
-func normalizeFolderToken(value string) string {
-	value = strings.ToLower(metadata.NormalizeValue(value))
-	value = strings.ReplaceAll(value, "_", "-")
-	switch value {
-	case "web-dl", "webdl", "download", "digital":
-		return "web"
-	case "compact disc":
-		return "cd"
-	default:
-		return value
-	}
 }
 
 func folderSourceType(media string) string {

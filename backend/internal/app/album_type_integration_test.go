@@ -37,7 +37,7 @@ func TestPostgreSQLAlbumTypeExactRelease(t *testing.T) {
 		WHERE release_id=$1 AND field='album_type' AND list_value=ARRAY['Album','Compilation','Live']`, f.a)
 }
 
-func TestPostgreSQLAlbumTypeExternalOverridesTagAndUndo(t *testing.T) {
+func TestPostgreSQLAlbumTypeTagPrecedesExternalAndUndo(t *testing.T) {
 	artist := metricArtist{ID: uuid.New(), Name: "合成类型艺人"}
 	sample := cMatchAlbum("合成标签单曲", artist.Name, 3, artist.ID)
 	sample.External.Artists = []metricArtist{artist}
@@ -57,8 +57,8 @@ func TestPostgreSQLAlbumTypeExternalOverridesTagAndUndo(t *testing.T) {
 
 	b3Enable(t, app, admin)
 	clock.advance(t, time.Minute)
-	requireAlbumTypeDetail(t, app, &admin, release, []string{"Album"})
-	operation := programString(t, app, `SELECT operation_id FROM release_auto_values WHERE release_id=$1 AND field='album_type'`, release)
+	requireAlbumTypeDetail(t, app, &admin, release, []string{"Single"})
+	operation := programString(t, app, `SELECT operation_id FROM release_auto_values WHERE release_id=$1 AND field='album_type' AND list_value=ARRAY['Album']`, release)
 	cMatchFixture(app, admin).undo(t, operation)
 	requireAlbumTypeDetail(t, app, &admin, release, []string{"Single"})
 }

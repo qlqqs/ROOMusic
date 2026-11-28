@@ -44,6 +44,20 @@ func correctionDisplay(field string) string {
 	}
 	return ""
 }
+
+// 类型和介质保留原始线索、出处与撤销语义，另存显示用的规范值。
+func correctionDisplayValue(field, value string) string {
+	switch field {
+	case "album_type":
+		if types, valid := catalog.NormalizeAlbumTypes([]string{value}); valid && len(types) == 1 {
+			return types[0]
+		}
+	case "medium":
+		return metadata.NormalizeMediaType(value)
+	}
+	return ""
+}
+
 func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 	var out []correctionValue
 	for _, r := range item.Releases {
@@ -259,8 +273,8 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 		before, after = b, a
 		v.value = metadata.NormalizeValue(v.value)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id)
- VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),coalesce($11::jsonb->'fields'->$6->>'effective',$7),$8,$9,$10)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, before)
+	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,display_value)
+ VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),coalesce($11::jsonb->'fields'->$6->>'effective',$7),$8,$9,$10,nullif($12,''))`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, before, correctionDisplayValue(v.field, v.value))
 	return err == nil, before, after, err
 }
 
