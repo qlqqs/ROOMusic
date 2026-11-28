@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	129: artistAliasRollbackFixture,
 	124: attentionRollbackNewReviews,
 	122: `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
  SELECT target_id,'country','set','"JP"',id FROM operations WHERE fingerprint='album-type-fixture';`,
@@ -678,8 +679,14 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, fieldProjectionRollbackSeed)
 				fieldProjectionDisplay = fieldProjectionRollbackDisplay(t, db)
 			}
+			if m.Version == 129 {
+				rollbackExec(t, db, artistAliasRollbackBaseline)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 129 {
+				assertArtistAliasMigrationBackfill(t, db)
+			}
 			if m.Version == 123 {
 				assertFieldProjectionMigrationCandidates(t, db)
 			}
@@ -961,6 +968,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			if m.Version == 102 {
 				assertProgramMatchMigration(t, db)
+			}
+			if m.Version == 129 {
+				assertArtistAliasMigrationBackfill(t, db)
 			}
 			// 再升级只比较结构和行数；种子 UUID、时间等合法非确定值不应误报。
 			countsOnly := func(snapshot postgrestest.SchemaSnapshot) postgrestest.SchemaSnapshot {

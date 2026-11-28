@@ -48,7 +48,7 @@
 
 ## M5 艺人引用
 
-发行摘要的 `artist`、`album_artist` 分别按两个角色的链接顺序用 ` / ` 连接 `ArtistRef.name`。该角色没有链接时保留有效原文。列表、概览、搜索、收藏、详情和 Subsonic 共用此读取结果。
+发行摘要的 `artist`、`album_artist` 分别按两个角色的链接顺序用 ` / ` 连接各身份的有效主名 `ArtistRef.name`。曲目摘要按原署名替换名字，保留连接词；扫描字段存成斜杠串时，读取对应的原始艺人标签还原连接词和顺序。艺人引用按身份去重，未能完整匹配的文字以这些主名连接。该角色没有链接时保留有效原文。列表、概览、搜索、收藏、详情和 Subsonic 共用此读取结果。元数据核对页的列表与详情页头使用 `ReleaseSummaryColumns.MetadataSummary`，文字取有效字段原文；核对项与候选值取自核对依据。
 
 上述 ReleaseSummary 增加 `artist_refs/album_artist_refs`，TrackSummary 增加 `artist_refs`；均为必传数组。形状与就绪/快照规则见[艺人合同](./artist-contracts.md)。`releasesql.BatchSummaryArtistRefsCTE` 与 `SelectedTrackArtistRefsCTE` 仅聚合本次ID集合，同一SQL检查代次并加载有效关联，不能按字符串猜身份。各数组最多100项，读101项用于检测超限，超限或profile损坏整批失败。
 

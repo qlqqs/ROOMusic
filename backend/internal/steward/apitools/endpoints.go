@@ -116,6 +116,8 @@ var Endpoints = []Endpoint{
 	endpoint("POST artists/{id}/merge", "merge_artist", "合并重复艺人", "重复艺人", reversible, revision, required("source_artist_id", text), required("source_expected_revision", integer)),
 	endpoint("POST artists/{id}/split-preview", "preview_artist_split", "预览艺人拆分并取得依据", "重复艺人", read, required("mode", stringEnum(apicontract.ArtistSplitModes()...)), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema)),
 	endpoint("POST artists/{id}/split", "split_artist", "拆分艺人署名", "重复艺人", write, revision, required("mode", stringEnum(apicontract.ArtistSplitModes()...)), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema), required("basis", text), required("target", splitTarget)),
+	endpoint("POST artists/{id}/aliases", "add_artist_alias", "添加艺人别名", "艺人", reversible, revision, required("name", text)),
+	endpoint("DELETE artists/{id}/aliases/{alias_id}", "remove_artist_alias", "删除艺人别名", "艺人", reversible, revision),
 	endpoint("PATCH artists/{id}/name", "rename_artist", "更新艺人名称", "重复艺人", reversible, revision, required("mode", stringEnum(apicontract.ArtistRenameModes()...)), optional("name", text)),
 	endpoint("POST artists/{id}/candidate-ignore", "ignore_artist_candidate", "忽略或恢复重复艺人候选", "重复艺人", reversible, revision, required("other_artist_id", text), required("other_expected_revision", integer), required("key_pairs", keyPairs), required("ignored", boolean)),
 

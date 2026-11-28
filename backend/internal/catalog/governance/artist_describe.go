@@ -23,6 +23,7 @@ type artistChangedDisplay struct {
 }
 type artistChangeDescription struct {
 	Kind         string                `json:"kind"`
+	Name         string                `json:"name,omitempty"`
 	Source       *artistChangeName     `json:"source,omitempty"`
 	Target       *artistChangeName     `json:"target,omitempty"`
 	OtherArtist  *artistChangeName     `json:"other_artist,omitempty"`
@@ -74,12 +75,15 @@ func decodeArtistChanges(record operations.Record) (*artistChangeDescription, st
 		} else {
 			valid = valid && changes.Mode == "" && changes.Target.ID == record.TargetID
 		}
+	case operations.TypeArtistAliasAdd, operations.TypeArtistAliasRemove:
+		name, err := NormalizeArtistName(changes.Name)
+		valid = err == nil && name == changes.Name && changes == (artistChangeDescription{Kind: changes.Kind, Name: name})
 	case operations.TypeArtistRename:
 		valid = validArtistDisplay(changes.From) && validArtistDisplay(changes.To) && changes.Source == nil && changes.Target == nil && changes.OtherArtist == nil && changes.Ignored == nil && changes.NameCount == nil && changes.ReleaseCount == nil && changes.TrackCount == nil && changes.Mode == ""
 	case operations.TypeArtistCandidateIgnore:
 		valid = validArtistChangeName(changes.OtherArtist) && changes.Ignored != nil && changes.Source == nil && changes.Target == nil && changes.From == nil && changes.To == nil && changes.NameCount == nil && changes.ReleaseCount == nil && changes.TrackCount == nil && changes.Mode == ""
 	}
-	if !valid {
+	if !valid || (changes.Kind != operations.TypeArtistAliasAdd && changes.Kind != operations.TypeArtistAliasRemove && changes.Name != "") {
 		return nil, ""
 	}
 	for _, a := range after.Artists {
@@ -194,16 +198,20 @@ func LoadOperationArtists(ctx context.Context, q operations.Queryer, ids []strin
 // ArtistOperations 为艺人操作装配收藏解析和自动合并标记写入能力。
 func ArtistOperations(g *ArtistGovernance, s ArtistSuppressionWriter) []operations.Kind {
 	k := artistReverter{governance: g, suppressions: s}
-	return []operations.Kind{ArtistMergeKind{k}, ArtistSplitKind{}, ArtistRenameKind{k}, ArtistCandidateIgnoreKind{k}}
+	return []operations.Kind{ArtistMergeKind{k}, ArtistSplitKind{}, ArtistRenameKind{k}, ArtistAliasAddKind{k}, ArtistAliasRemoveKind{k}, ArtistCandidateIgnoreKind{k}}
 }
 
 type ArtistMergeKind struct{ artistReverter }
 type ArtistSplitKind struct{}
+type ArtistAliasAddKind struct{ artistReverter }
+type ArtistAliasRemoveKind struct{ artistReverter }
 type ArtistRenameKind struct{ artistReverter }
 type ArtistCandidateIgnoreKind struct{ artistReverter }
 
 func (ArtistMergeKind) Type() string           { return operations.TypeArtistMerge }
 func (ArtistSplitKind) Type() string           { return operations.TypeArtistSplit }
+func (ArtistAliasAddKind) Type() string        { return operations.TypeArtistAliasAdd }
+func (ArtistAliasRemoveKind) Type() string     { return operations.TypeArtistAliasRemove }
 func (ArtistRenameKind) Type() string          { return operations.TypeArtistRename }
 func (ArtistCandidateIgnoreKind) Type() string { return operations.TypeArtistCandidateIgnore }
 

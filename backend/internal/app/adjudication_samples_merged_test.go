@@ -33,8 +33,8 @@ func recordAdjudicationMergedSources(f *artistSamples) {
 	summary := adjudicationRecord(f, "tracks-summaries-after-merge", f.call("POST", "/api/v1/tracks/summaries", map[string]any{"track_ids": []string{f.releases[1].trackIDs[0]}}, &f.member), 200)
 	track := artistSampleItems(f.t, summary, 1)[0].(map[string]any)
 	refs := track["artist_refs"].([]any)
-	if len(refs) != 1 || refs[0].(map[string]any)["artist_id"] != f.primary || refs[0].(map[string]any)["name"] != "Teresa Teng" {
-		f.t.Fatalf("治理成功后摘要没有刷新引用或丢失署名原文：%v", track)
+	if len(refs) != 1 || refs[0].(map[string]any)["artist_id"] != f.primary || refs[0].(map[string]any)["name"] != "邓丽君" || track["artist"] != "邓丽君" {
+		f.t.Fatalf("治理成功后摘要应显示合并目标的默认名称：%v", track)
 	}
 	split := func(keys any, target map[string]any) map[string]any {
 		scope := map[string]any{"mode": "aliases", "name_key_ids": keys}

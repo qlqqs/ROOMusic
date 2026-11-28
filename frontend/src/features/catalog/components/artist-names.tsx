@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { createContext, Fragment, useContext, type ReactNode } from "react";
 import type { ArtistRefDTO } from "../api/decoders";
+import { artistNameJoiners } from "../format";
 import { useCatalogState } from "../hooks/use-catalog-state";
 
 // 艺人名能不能做成链接：只有艺人数据已经就绪（artists_state=ready）才行。整理中、状态还没读到时一律是纯文字，
@@ -26,20 +27,23 @@ type ArtistNamesProps = {
 };
 
 /**
- * 艺人名：就绪且有对应艺人时，每位艺人是一个链接（文字用接口给出的 name，多位之间用“ / ”，与显示文字的拼法一致），
- * 否则是原样的文字。不用于专辑卡片：卡片整张是链接，里面不能再嵌套链接。
+ * 艺人名：就绪且有对应艺人时，每位艺人是一个链接，文字用接口给出的 name（艺人的默认名称）。显示文字里按顺序找得到每位艺人时，
+ * 保留原文的连接词（“A feat. B”），否则多位之间用“ / ”，与后端拼的显示文字一致。没有就绪或没有对应艺人时是原样的文字。
+ * 不用于专辑卡片：卡片整张是链接，里面不能再嵌套链接。
  */
 export function ArtistNames({ text, refs }: ArtistNamesProps) {
   const linked = useArtistLinksReady();
   if (!linked || refs.length === 0) return <>{text}</>;
+  const joiners = artistNameJoiners(text, refs.map((ref) => ref.name)) ?? ["", ...refs.slice(1).map(() => " / "), ""];
   return (
     <>
+      {joiners[0]}
       {refs.map((ref, index) => (
         <Fragment key={`${ref.artist_id}:${index}`}>
-          {index === 0 ? null : " / "}
           <Link to="/artists/$artistId" params={{ artistId: ref.artist_id }}>
             {ref.name}
           </Link>
+          {joiners[index + 1]}
         </Fragment>
       ))}
     </>

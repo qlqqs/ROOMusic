@@ -104,7 +104,7 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 
 专辑的 `name`、`sortName` 和歌曲的 `album` 使用所属发行摘要的 `album_title`。按专辑名称排序时使用代表发行的同一显示名。
 
-专辑的 `artist`、`displayArtist` 与歌曲的 `displayAlbumArtist` 共用代表发行摘要文字，有链接时各艺人以 ` / ` 连接，按专辑艺人字段的有效值回退。
+专辑的 `artist`、`displayArtist` 与歌曲的 `displayAlbumArtist` 共用代表发行摘要文字，有链接时各艺人的有效主名按身份去重后以 ` / ` 连接，按专辑艺人字段的有效值回退。歌曲的 `artist`、`displayArtist` 取曲目摘要中的主名显示串，保留可匹配的原连接词；`artists[]` 与 `albumArtists[]` 也使用有效主名。歌词精确匹配仍使用此前的曲目字段文字，路径推断使用原有的主名匹配。
 
 ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，艺人是艺人 ID。歌曲的 `parent` 与 `albumId` 都是专辑组 ID。`coverArt` 是 `al-<组 ID>` 或 `ar-<艺人 ID>`，歌单是 `pl-<歌单 ID>`。不可用（全部曲目缺失）的专辑不出现在任何列表里。
 

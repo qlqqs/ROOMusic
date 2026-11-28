@@ -58,6 +58,7 @@ func TestPostgreSQLArtistAPIResponseSamples(t *testing.T) {
 	recordArtistQueueLimit(t, f.samples)
 	recordArtistCorrectionSearchSamples(t, f.samples)
 	recordArtistMediaSamples(f)
+	recordManualAliasSamples(t, f.samples)
 	for _, name := range strings.Fields(artistRequiredSamples) {
 		if _, ok := f.samples.samples[name]; !ok {
 			t.Fatalf("缺少艺人场景样本：%s", name)
@@ -229,7 +230,6 @@ type artistSamples struct {
 	admin, member                 integrationTestUser
 	primary, alias, same, missing string
 	releases                      []searchReleaseFixture
-	trackCount                    int
 }
 
 func newArtistSamples(t *testing.T) *artistSamples {
@@ -258,6 +258,8 @@ func newArtistSamplesForApp(t *testing.T, app *integrationTestApplication) *arti
 	f.same = f.id(3)
 	f.missing = f.id(4)
 	root := searchRoot(t, app)
+	var releaseIDs []string
+	trackCount := 0
 	for i, spec := range []struct {
 		title, artist string
 		states        []string
@@ -268,19 +270,26 @@ func newArtistSamplesForApp(t *testing.T, app *integrationTestApplication) *arti
 		{"同名乙专辑", "同名艺人", []string{"present"}},
 		{"暂不可用专辑", "失联艺人", []string{"missing"}},
 	} {
-		r := insertSearchRelease(t, app, root, groupedRelease{title: spec.title, artist: spec.artist, tracks: spec.states})
-		mustExec(t, app, `UPDATE releases SET album_artist=artist,created_at='2026-01-01T00:00:00Z'::timestamptz+($2::int*interval '1 day') WHERE id=$1::uuid`, r.releaseID, i)
-		for j, oldID := range r.trackIDs {
-			f.trackCount++
-			id := fmt.Sprintf("e0000000-0000-4000-8000-%012d", f.trackCount)
-			mustExec(t, app, `UPDATE tracks SET id=$2::uuid,title=$3,artist=$4,duration_seconds=120,source_kind='flac_vorbis_comment',codec='flac',sample_rate=44100,bit_depth=16,channels=2 WHERE id=$1::uuid`, oldID, id, fmt.Sprintf("曲目%d-%d", i+1, j+1), spec.artist)
-			r.trackIDs[j] = id
+		trackIDs := make([]string, len(spec.states))
+		for j := range trackIDs {
+			trackCount++
+			trackIDs[j] = fmt.Sprintf("e0000000-0000-4000-8000-%012d", trackCount)
 		}
+		r := insertSearchRelease(t, app, root, groupedRelease{title: spec.title, artist: spec.artist, tracks: spec.states, trackIDs: trackIDs})
+		mustExec(t, app, `UPDATE releases SET album_artist=artist,created_at='2026-01-01T00:00:00Z'::timestamptz+($2::int*interval '1 day') WHERE id=$1::uuid`, r.releaseID, i)
+		for j, id := range r.trackIDs {
+			mustExec(t, app, `UPDATE tracks SET title=$2,duration_seconds=120,source_kind='flac_vorbis_comment',codec='flac',sample_rate=44100,bit_depth=16,channels=2 WHERE id=$1::uuid`, id, fmt.Sprintf("曲目%d-%d", i+1, j+1))
+		}
+		releaseIDs = append(releaseIDs, r.releaseID)
 		f.releases = append(f.releases, r)
 	}
 	for i, role := range []string{"composer", "conductor", "performer", "producer"} {
 		mustExec(t, app, `INSERT INTO track_credits(track_id,role,name,position) VALUES($1::uuid,$2,$3,1)`, f.releases[0].trackIDs[0], role, names[4+i])
 	}
+	// 缺失曲目在整理结束后才进入待办，保留原样本的缺失场景。
+	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
+ SELECT 'release',id,1,'artist-sample','unmatched' FROM releases WHERE id=ANY($1::uuid[])`, []string{f.releases[0].releaseID, f.releases[4].releaseID})
+	refreshFixtureLayers(t, app, releaseIDs...)
 	return f
 }
 func (f *artistSamples) id(n int) string { return fmt.Sprintf("b0000000-0000-4000-8000-%012d", n) }
@@ -428,6 +437,9 @@ func recordArtistCorrectionSearchSamples(t *testing.T, samples *apiSampleRecorde
 	samples.forbid(app.dataDirectory)
 	fixture := insertSearchRelease(t, app, searchRoot(t, app), groupedRelease{title: "修正前目录词", artist: "原始录音者", tracks: []string{"present", "present", "missing"}})
 	mustExec(t, app, `UPDATE tracks SET title='独立曲目' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1::uuid)`, fixture.releaseID)
+	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
+ VALUES('release',$1::uuid,1,'artist-correction-sample','unmatched')`, fixture.releaseID)
+	refreshFixtureLayers(t, app, fixture.releaseID)
 	oldTitle := "修正前目录词"
 	for index, mode := range []string{"legacy", "normalized"} {
 		if mode == "normalized" {
@@ -899,11 +911,12 @@ func recordArtistQueueLimit(t *testing.T, s *apiSampleRecorder) {
 	f := newArtistSamples(t)
 	s.forbid(f.admin.token)
 	s.forbid(f.app.allowedRoot)
-	// 只增加合成目录事实，署名由真实后台构建，完整队列走 HTTP；不提交一万项巨型 golden。
+	f.publish()
+	// 真实后台先建立发行级署名。队列会把这条署名展开到下列合成曲目，仍通过 HTTP 校验完整结果。
 	mustExec(t, f.app, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind,duration_seconds)
  SELECT ('f0000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,t.medium_id,n+10,'边界曲目'||n,'邓丽君',1,t.source_root_id,'queue-limit-'||n||'.flac','present',NOW(),'flac_vorbis_comment',120
  FROM tracks t CROSS JOIN generate_series(1,9999)n WHERE t.id=$1::uuid`, f.releases[0].trackIDs[0])
-	f.publish()
+	refreshFixtureLayers(t, f.app, f.releases[0].releaseID)
 	response := f.call("GET", "/api/v1/artists/"+f.primary+"/queue", nil, &f.admin)
 	if response.Code != 200 {
 		t.Fatalf("超限队列：%d %s", response.Code, response.Body.String())
@@ -1024,6 +1037,8 @@ artists/detail-web-search artists/web-search artists/detail artists/detail-unava
 artists/albums artists/role-tracks artists/role-tracks-missing artists/queue artists/queue-empty artists/queue-random
 governance/artist-merge governance/artist-merge-replayed governance/artist-split-preview-aliases governance/artist-split-preview-albums
 governance/artist-split-new governance/artist-split-restored-id governance/artist-name-set governance/artist-name-auto
+governance/artist-alias-add governance/artist-alias-remove artists/names-manual
+artists/errors/alias-exists artists/errors/alias-in-use artists/errors/alias-not-found
 governance/artist-candidates governance/artist-candidates-empty governance/artist-ignore governance/artist-unignore
 governance/artist-candidates-after-rescan governance/artist-candidates-new-key-pair
 governance/artist-candidates-ignored governance/artist-candidates-ignored-empty artists/errors/invalid-candidate-filter

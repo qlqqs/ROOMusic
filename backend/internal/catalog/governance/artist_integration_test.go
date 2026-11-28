@@ -845,7 +845,7 @@ func TestPostgreSQLArtistMergeScopeBudgetIsAtomic(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLArtistRenameDoesNotRetainOldManualNamesOrStealKeys(t *testing.T) {
+func TestPostgreSQLArtistRenameRetainsManualAliasesWithoutStealingKeys(t *testing.T) {
 	f := newArtistFixture(t)
 	for index, name := range []string{"Alpha", "第二人工名", "第三人工名"} {
 		request := ArtistRenameRequest{ArtistID: f.beta, ExpectedRevision: int64(index + 1), Mode: "set", Name: &name}
@@ -856,9 +856,9 @@ func TestPostgreSQLArtistRenameDoesNotRetainOldManualNamesOrStealKeys(t *testing
 			t.Fatal("rename stole another artist's name key")
 		}
 	}
-	var oldManual bool
-	if err := f.database.QueryRow(`SELECT EXISTS(SELECT 1 FROM artist_search_names WHERE artist_id=$1::uuid AND original_value IN ('Alpha','第二人工名'))`, f.beta).Scan(&oldManual); err != nil || oldManual {
-		t.Fatal("old pure manual names became permanent aliases", err)
+	var aliasCount int
+	if err := f.database.QueryRow(`SELECT count(*) FROM artist_search_names WHERE artist_id=$1::uuid AND original_value IN ('Alpha','第二人工名') AND manual_alias_id IS NOT NULL`, f.beta).Scan(&aliasCount); err != nil || aliasCount != 2 {
+		t.Fatalf("旧主名应保留为两个手动别名，实际 %d，错误 %v", aliasCount, err)
 	}
 	request := ArtistRenameRequest{ArtistID: f.beta, ExpectedRevision: 4, Mode: "auto"}
 	if _, err := f.run(operations.TypeArtistRename, uuid.New(), request.Fingerprint(), f.governor.RenameExecutor(request)); err != nil {
@@ -868,8 +868,8 @@ func TestPostgreSQLArtistRenameDoesNotRetainOldManualNamesOrStealKeys(t *testing
 	if err := f.database.QueryRow(`SELECT effective_display_name FROM artist_profiles WHERE artist_id=$1::uuid`, f.beta).Scan(&current); err != nil || current != "Beta" {
 		t.Fatalf("auto display=%s error=%v", current, err)
 	}
-	if err := f.database.QueryRow(`SELECT EXISTS(SELECT 1 FROM artist_search_names WHERE artist_id=$1::uuid AND original_value='第三人工名')`, f.beta).Scan(&oldManual); err != nil || oldManual {
-		t.Fatal("auto retained old pure manual name", err)
+	if err := f.database.QueryRow(`SELECT count(*) FROM artist_search_names WHERE artist_id=$1::uuid AND original_value='第三人工名' AND manual_alias_id IS NOT NULL`, f.beta).Scan(&aliasCount); err != nil || aliasCount != 1 {
+		t.Fatalf("恢复自动后仍应保留手动别名，实际 %d，错误 %v", aliasCount, err)
 	}
 }
 

@@ -61,7 +61,7 @@ func (s *Store) MatchTrackForLyrics(ctx context.Context, artist, title string) (
 				return TrackSummary{}, err
 			}
 			for _, hit := range items.([]SearchTrackItem) {
-				if (titleKey == "" || normalize(hit.Title) == titleKey) && (artistKey == "" || normalize(hit.Artist) == artistKey) {
+				if (titleKey == "" || normalize(hit.Title) == titleKey) && (artistKey == "" || normalize(hit.lyricsMatchArtist) == artistKey) {
 					return hit.TrackSummary, nil
 				}
 			}

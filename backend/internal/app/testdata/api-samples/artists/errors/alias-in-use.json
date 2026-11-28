@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "alias_in_use",
+      "message": "请先更换这位艺人的默认名称"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

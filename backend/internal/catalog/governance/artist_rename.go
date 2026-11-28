@@ -30,6 +30,13 @@ func (g *ArtistGovernance) RenameExecutor(request ArtistRenameRequest) operation
 		if err != nil {
 			return operations.Outcome{}, err
 		}
+		before, after := emptyArtistState(), emptyArtistState()
+		if request.Name != nil {
+			after.Alias, err = ensureArtistAlias(ctx, tx, request.ArtistID, *request.Name, operationID)
+			if err != nil {
+				return operations.Outcome{}, err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO artist_overrides(artist_id,display_name,name_operation_id)
    VALUES($1::uuid,$2,$3::uuid) ON CONFLICT(artist_id) DO UPDATE SET display_name=EXCLUDED.display_name,name_operation_id=EXCLUDED.name_operation_id`, request.ArtistID, request.Name, operationID); err != nil {
 			return operations.Outcome{}, err
@@ -45,7 +52,6 @@ func (g *ArtistGovernance) RenameExecutor(request ArtistRenameRequest) operation
 			return operations.Outcome{}, err
 		}
 		afterArtist := artists[request.ArtistID]
-		before, after := emptyArtistState(), emptyArtistState()
 		before.Artists = append(before.Artists, beforeArtist)
 		after.Artists = append(after.Artists, afterArtist)
 		fromSource, toSource := "auto", "auto"

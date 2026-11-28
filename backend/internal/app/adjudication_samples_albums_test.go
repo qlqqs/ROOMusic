@@ -24,6 +24,7 @@ func prepareAdjudicationAlbums(f *artistSamples) {
 	r := insertSearchRelease(t, f.app, rootID, groupedRelease{title: "独立发行署名", artist: "Alpha Singer", tracks: []string{"present"}})
 	mustExec(t, f.app, `UPDATE releases SET album_artist='Beta Singer',created_at='2026-02-01T00:00:00Z' WHERE id=$1::uuid`, r.releaseID)
 	mustExec(t, f.app, `UPDATE tracks SET artist='Gamma Singer' WHERE id=$1::uuid`, r.trackIDs[0])
+	refreshFixtureLayers(t, f.app, f.releases[1].releaseID, f.releases[3].releaseID, r.releaseID)
 }
 
 func recordAdjudicationAlbums(f *artistSamples) {

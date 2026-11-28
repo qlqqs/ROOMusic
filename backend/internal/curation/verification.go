@@ -668,7 +668,7 @@ func artistPairNames(ctx context.Context, q operations.Queryer, v VerificationCa
 	err := q.QueryRowContext(ctx, `WITH expected(id,name) AS (VALUES($1::uuid,$2::text),($3::uuid,$4::text))
  SELECT count(*) FROM expected e JOIN artists a ON a.id=e.id LEFT JOIN artist_profiles p ON p.artist_id=a.id
  WHERE NOT EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=e.id AND o.redirect_artist_id IS NOT NULL)
- AND (e.name IN(a.initial_name,p.effective_display_name) OR EXISTS(SELECT FROM artist_search_names n WHERE n.artist_id=e.id AND n.original_value=e.name))`, v.ArtistA, v.Before, v.ArtistB, v.After).Scan(&count)
+ AND (e.name IN(a.initial_name,p.effective_display_name) OR EXISTS(SELECT FROM artist_search_names n WHERE n.manual_alias_id IS NULL AND n.artist_id=e.id AND n.original_value=e.name))`, v.ArtistA, v.Before, v.ArtistB, v.After).Scan(&count)
 	if err == nil && count != 2 {
 		return staleVerification()
 	}
@@ -684,7 +684,7 @@ func queueCreditMerges(ctx context.Context, tx *sql.Tx, item PendingItem, v Veri
 	names := append([]string{p.External.PrimaryName, p.External.CreditName}, p.External.Aliases...)
 	rows, err := tx.QueryContext(ctx, `WITH linked AS (
  SELECT l.object_id id FROM external_links l WHERE l.source='musicbrainz' AND l.object_type='artist' AND l.external_id=$1
- UNION SELECT artist_id FROM artist_search_names WHERE original_value=ANY($2::text[])),
+ UNION SELECT artist_id FROM artist_search_names WHERE manual_alias_id IS NULL AND original_value=ANY($2::text[])),
  roots AS (SELECT DISTINCT COALESCE(o.redirect_artist_id,l.id) id FROM linked l LEFT JOIN artist_overrides o ON o.artist_id=l.id)
  SELECT a.id,coalesce(p.effective_display_name,a.initial_name) FROM roots r JOIN artists a ON a.id=r.id LEFT JOIN artist_profiles p ON p.artist_id=a.id WHERE a.id<>$3 ORDER BY a.id`, v.ExternalID, names, v.ArtistA)
 	if err != nil {

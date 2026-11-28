@@ -14,7 +14,7 @@ export function installArtistsApi(api: FakeApi, data: ArtistData = artistDataOf(
     const response = respondToArtistSummaries(data, request.body);
     return jsonResponse(response.status, response.body);
   });
-  for (const method of ["GET", "POST", "PATCH"]) {
+  for (const method of ["GET", "POST", "PATCH", "DELETE"]) {
     api.on(method, /^\/api\/v1\/(?:artists(?:\/.*)?|artist-candidates)$/, (request) => {
       const url = new URL(request.path, "http://localhost");
       if (session !== undefined) {

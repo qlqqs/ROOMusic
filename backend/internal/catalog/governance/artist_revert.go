@@ -60,6 +60,33 @@ func decodeArtistRevert(r operations.Record, change *artistChangeDescription) *a
 		p.ids = append(p.ids, old.ID)
 		ids[old.ID] = true
 	}
+	if b.Alias != nil || a.Alias != nil {
+		var alias *artistAliasState
+		switch r.Type {
+		case operations.TypeArtistAliasAdd, operations.TypeArtistRename:
+			alias = a.Alias
+			if b.Alias != nil || alias == nil || alias.ArtistID != r.TargetID || !sameString(alias.OperationID, &r.ID) {
+				return nil
+			}
+		case operations.TypeArtistAliasRemove:
+			alias = b.Alias
+			if a.Alias != nil || alias == nil {
+				return nil
+			}
+		default:
+			return nil
+		}
+		if !uuid.Valid(alias.ID) || !uuid.Valid(alias.ArtistID) || !validOptionalID(alias.OperationID) || alias.CreatedAt.IsZero() {
+			return nil
+		}
+		if r.Type == operations.TypeArtistRename {
+			if !sameString(a.Artists[0].DisplayName, &alias.Name) {
+				return nil
+			}
+		} else if alias.Name != change.Name {
+			return nil
+		}
+	}
 	switch r.Type {
 	case operations.TypeArtistMerge:
 		if len(p.ids) < 2 || p.ids[1] != change.Source.ID || len(a.Ignores) != 0 || b.Artists[0].RedirectArtistID != nil ||
@@ -92,6 +119,10 @@ func decodeArtistRevert(r operations.Record, change *artistChangeDescription) *a
 			keys[old.KeyID] = true
 		}
 		if len(keys) != *change.NameCount {
+			return nil
+		}
+	case operations.TypeArtistAliasAdd, operations.TypeArtistAliasRemove:
+		if len(p.ids) != 1 || len(a.Bindings)+len(a.Assignments)+len(a.Ignores) != 0 || (a.Alias == nil && b.Alias == nil) {
 			return nil
 		}
 	case operations.TypeArtistRename:
@@ -136,6 +167,8 @@ const artistSnapshotSQL = `SELECT o.id, jsonb_build_object(
    LEFT JOIN artist_profiles p ON p.artist_id=a.id LEFT JOIN artist_overrides ov ON ov.artist_id=a.id
    CROSS JOIN LATERAL (SELECT a.id,COALESCE(p.effective_display_name,a.initial_name) AS name,
      a.edit_revision AS revision,ov.display_name,ov.name_operation_id,ov.redirect_artist_id,ov.redirect_operation_id) identity),'[]'),
+ 'alias', (SELECT to_jsonb(m)-'name_hash' FROM artist_manual_aliases m
+   WHERE m.id=coalesce(o.after_state->'alias'->>'id',o.before_state->'alias'->>'id')::uuid),
  'bindings', COALESCE((SELECT jsonb_agg(jsonb_build_object('key_id',k.id,'artist_id',COALESCE(b.artist_id,k.initial_artist_id),
      'operation_id',b.operation_id) ORDER BY item.ord)
    FROM jsonb_array_elements(o.after_state->'bindings') WITH ORDINALITY item(v,ord)
@@ -160,6 +193,9 @@ const noLaterArtistOperationSQL = ` AND NOT EXISTS (SELECT 1 FROM operations r W
 func (p *artistRevertPlan) matches(current artistRecordState) bool {
 	a := p.after
 	if len(current.Artists) != len(a.Artists) {
+		return false
+	}
+	if !sameAlias(current.Alias, a.Alias) {
 		return false
 	}
 	switch p.change.Kind {
@@ -189,6 +225,13 @@ func (p *artistRevertPlan) matches(current artistRecordState) bool {
 	return true
 }
 
+func sameAlias(a, b *artistAliasState) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.ID == b.ID && a.ArtistID == b.ArtistID && a.Name == b.Name && sameString(a.OperationID, b.OperationID) && a.CreatedAt.Equal(b.CreatedAt)
+}
+
 func artistRevertible(ctx context.Context, q operations.Queryer, plans map[string]*artistRevertPlan) (map[string]artistRecordState, error) {
 	result := map[string]artistRecordState{}
 	if len(plans) == 0 {
@@ -210,7 +253,11 @@ func artistRevertible(ctx context.Context, q operations.Queryer, plans map[strin
 	}
 	rows, err := q.QueryContext(ctx, artistSnapshotSQL+noLaterArtistOperationSQL+` AND NOT EXISTS (
  SELECT 1 FROM jsonb_array_elements_text($2::jsonb->o.id::text) prior(id)
- WHERE NOT EXISTS (SELECT 1 FROM operations w WHERE w.id=prior.id::uuid))`, ids, references)
+ WHERE NOT EXISTS (SELECT 1 FROM operations w WHERE w.id=prior.id::uuid))
+ AND (o.operation_type<>'artist_alias_remove' OR EXISTS (
+ WITH RECURSIVE family(id) AS (SELECT o.target_id UNION SELECT ov.artist_id FROM artist_overrides ov JOIN family f ON ov.redirect_artist_id=f.id)
+ SELECT FROM family WHERE id=(o.before_state->'alias'->>'artist_id')::uuid AND NOT EXISTS (
+ SELECT FROM artist_manual_aliases m WHERE m.artist_id=family.id AND m.name_hash=sha256(convert_to(o.before_state->'alias'->>'name','UTF8')))))`, ids, references)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +306,8 @@ func (p *artistRevertPlan) previousWriters() []string {
 		}
 	case operations.TypeArtistRename:
 		add(p.before.Artists[0].NameOperationID)
+	case operations.TypeArtistAliasRemove:
+		add(p.before.Alias.OperationID)
 	case operations.TypeArtistCandidateIgnore:
 		for i, pair := range p.before.Ignores {
 			if !sameString(pair.OperationID, p.after.Ignores[i].OperationID) {
@@ -301,7 +350,7 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 		return operations.Outcome{}, artistRevertConflict()
 	}
 	var releases []string
-	if r.Type != operations.TypeArtistCandidateIgnore {
+	if r.Type == operations.TypeArtistMerge || r.Type == operations.TypeArtistRename {
 		releases, _, err = affectedArtistReleases(ctx, tx, p.ids)
 		if err != nil {
 			return operations.Outcome{}, err
@@ -319,6 +368,10 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 			}
 			mapping[old.ID] = resolved
 		}
+	case operations.TypeArtistAliasRemove:
+		old := p.before.Alias
+		_, err = tx.ExecContext(ctx, `INSERT INTO artist_manual_aliases(id,artist_id,name,name_hash,operation_id,created_at)
+ VALUES($1,$2,$3,sha256(convert_to($3,'UTF8')),$4,$5)`, old.ID, old.ArtistID, old.Name, old.OperationID, old.CreatedAt)
 	case operations.TypeArtistRename:
 		old := p.before.Artists[0]
 		_, err = tx.ExecContext(ctx, `UPDATE artist_overrides SET display_name=$2,name_operation_id=$3 WHERE artist_id=$1`, old.ID, old.DisplayName, old.NameOperationID)
@@ -327,6 +380,11 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 	}
 	if err != nil {
 		return operations.Outcome{}, err
+	}
+	if p.after.Alias != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM artist_manual_aliases WHERE id=$1 AND operation_id=$2`, p.after.Alias.ID, r.ID); err != nil {
+			return operations.Outcome{}, err
+		}
 	}
 	if err = incrementArtists(ctx, tx, p.ids[:min(2, len(p.ids))]); err != nil {
 		return operations.Outcome{}, err

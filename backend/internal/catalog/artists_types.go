@@ -37,11 +37,11 @@ type ArtistListParams struct {
 }
 
 type ArtistName struct {
-	ID            string `json:"id"`
-	KeyID         string `json:"key_id"`
-	Name          string `json:"name"`
-	IsDisplayName bool   `json:"is_display_name"`
-	Origin        string `json:"origin"`
+	ID            string  `json:"id"`
+	KeyID         *string `json:"key_id"`
+	Name          string  `json:"name"`
+	IsDisplayName bool    `json:"is_display_name"`
+	Origin        string  `json:"origin"`
 }
 
 type ArtistRoleCount struct {
