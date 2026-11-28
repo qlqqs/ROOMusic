@@ -57,17 +57,24 @@ func SupportsReviewEvidence(name string) bool {
 // ReadReviewTargets 只调用现有公开读取方法；不返回原始标签候选、路径、歌词或核对人。
 func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *governance.Store, raw json.RawMessage) ([]ReviewTarget, error) {
 	var p struct {
-		TrackID              string `json:"track_id"`
-		ReleaseID            string `json:"release_id"`
-		SourceReleaseID      string `json:"source_release_id"`
-		MergeSourceReleaseID string `json:"merge_source_release_id"`
-		GroupID              string `json:"group_id"`
-		ArtistID             string `json:"artist_id"`
-		SourceArtistID       string `json:"source_artist_id"`
-		OtherArtistID        string `json:"other_artist_id"`
+		Issue                string                     `json:"issue"`
+		Changes              map[string]json.RawMessage `json:"changes"`
+		TrackID              string                     `json:"track_id"`
+		ReleaseID            string                     `json:"release_id"`
+		SourceReleaseID      string                     `json:"source_release_id"`
+		MergeSourceReleaseID string                     `json:"merge_source_release_id"`
+		GroupID              string                     `json:"group_id"`
+		ArtistID             string                     `json:"artist_id"`
+		SourceArtistID       string                     `json:"source_artist_id"`
+		OtherArtistID        string                     `json:"other_artist_id"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
+	}
+	if p.Issue != "" || p.Changes != nil || p.TrackID != "" {
+		return catalog.ReadSnapshot(ctx, store, func(q catalog.Queryer) ([]ReviewTarget, error) {
+			return readFieldReviewTargets(ctx, q, strings.ToLower(p.ReleaseID), strings.ToLower(p.TrackID), p.Issue, p.Changes)
+		})
 	}
 	targets := []ReviewTarget{}
 	seen := map[string]bool{}
@@ -110,22 +117,9 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 			if field.TrackID != "" || field.Layer != "scan" {
 				continue
 			}
-			var scan struct {
-				Source     string `json:"source_kind"`
-				Confidence string
-				Candidates []json.RawMessage
-			}
-			if err := json.Unmarshal(field.Evidence, &scan); err != nil {
+			if err := appendReviewScan(&data.Fields, field); err != nil {
 				return nil, err
 			}
-			if scan.Confidence == "" {
-				continue
-			}
-			candidates := map[string]bool{}
-			for _, value := range scan.Candidates {
-				candidates[string(value)] = true
-			}
-			data.Fields = append(data.Fields, reviewField{field.Field, scan.Source, scan.Confidence, len(candidates), len(candidates) == 1})
 		}
 		current, err := issues.LoadReleaseIssues(ctx, id)
 		if err != nil {
@@ -144,16 +138,6 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 			data.OpenIssues["missing_tracks"] = current.MissingTracks.Count
 		}
 		targets = append(targets, ReviewTarget{Type: "release", ID: id, Revision: state.Revision, Source: "catalog_read_summary", Data: data})
-	}
-	if p.TrackID != "" {
-		state, err := issues.LoadTrackCorrectionState(ctx, p.TrackID)
-		if err != nil {
-			return nil, err
-		}
-		if !strings.EqualFold(p.ReleaseID, state.ReleaseID) {
-			return nil, catalog.ErrTrackNotFound
-		}
-		targets = append(targets, ReviewTarget{Type: "track", ID: state.TrackID, Revision: state.Revision, Source: "catalog_read_summary", Data: map[string]any{"release_id": state.ReleaseID, "fields": state.Fields, "source": "catalog_effective_untrusted"}})
 	}
 	if p.GroupID != "" {
 		group, err := store.LoadReleaseGroup(ctx, strings.ToLower(p.GroupID))
@@ -191,4 +175,24 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 		targets = append(targets, ReviewTarget{Type: "artist", ID: detail.Artist.ID, Revision: detail.Revision, Source: "catalog_read_summary", Data: data})
 	}
 	return targets, nil
+}
+
+func appendReviewScan(fields *[]reviewField, field catalog.ReleaseFieldEvidence) error {
+	var scan struct {
+		Source     string `json:"source_kind"`
+		Confidence string
+		Candidates []json.RawMessage
+	}
+	if err := json.Unmarshal(field.Evidence, &scan); err != nil {
+		return err
+	}
+	if scan.Confidence == "" {
+		return nil
+	}
+	candidates := map[string]bool{}
+	for _, value := range scan.Candidates {
+		candidates[string(value)] = true
+	}
+	*fields = append(*fields, reviewField{field.Field, scan.Source, scan.Confidence, len(candidates), len(candidates) == 1})
+	return nil
 }
