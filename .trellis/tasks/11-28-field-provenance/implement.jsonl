@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/catalog-summary-contracts.md", "reason": "发行摘要、显示名与发行信息的合同"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "修正层、自动值写入与识别输入的合同"}
+{"file": ".trellis/tasks/11-28-field-resolution/research/current-resolution.md", "reason": "现状：各字段取值路径与重复实现"}
+{"file": "docs/architecture/adr/0010-model-correction-program-curation.md", "reason": "四层结构与取值先后的决定"}
