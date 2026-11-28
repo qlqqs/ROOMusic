@@ -1,6 +1,8 @@
 /* 外部匹配“有冲突”的队列：与元数据、待认领同一套两栏布局（列表 380px，详情占余下的宽度）。 */
+/* 顺序导航时也是一列 minmax(0, 1fr)：隐式的 auto 列会被不换行的长内容（目录名）撑宽。 */
 .view {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   min-width: 0;
 }

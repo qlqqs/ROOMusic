@@ -68,6 +68,7 @@
 }
 
 .directory {
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   color: var(--text-secondary);
