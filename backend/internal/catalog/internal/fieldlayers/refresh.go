@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistnames"
@@ -69,6 +70,10 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 	if err := writegate.Lock(ctx, tx); err != nil {
 		return err
 	}
+	// 按发行编号取得行锁，后续读取候选及替换取值共用本事务。
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM releases WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`, releaseIDs); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, candidateQuery+` WHERE release_id=ANY($1::uuid[])`+candidateOrder, releaseIDs)
 	if err != nil {
 		return err
@@ -105,12 +110,21 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown)
+	// 可重复读事务的快照可能早于取得目录写锁，快照外的冲突以 40001 返回，由调用方重试。
+	result, err := tx.ExecContext(ctx, `INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown)
 		SELECT release_id,track_id,field,layer,source,rank,coalesce(value,'null'::jsonb),valid,shown,evidence,operation_id,equals_shown
 		FROM jsonb_to_recordset($1::jsonb) r(release_id uuid,track_id uuid,field text,layer text,source text,
-		rank integer,value jsonb,valid boolean,shown boolean,evidence jsonb,operation_id uuid,equals_shown boolean)`, data)
+		rank integer,value jsonb,valid boolean,shown boolean,evidence jsonb,operation_id uuid,equals_shown boolean)
+		ON CONFLICT (release_id,track_id,field,layer,source) DO NOTHING`, data)
 	if err != nil {
 		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if inserted != int64(len(batch)) {
+		return fmt.Errorf("取值行重复，预期写入 %d 行，实际写入 %d 行", len(batch), inserted)
 	}
 	_, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention($1::uuid[])`, releaseIDs)
 	return err

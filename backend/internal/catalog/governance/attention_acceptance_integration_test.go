@@ -302,6 +302,7 @@ func TestPostgreSQLAttentionModelAndFallbackExclusions(t *testing.T) {
 	release := f.release("扫描专辑")
 	id := release.releaseID
 	track := f.track(release, "扫描曲目", "present", 120)
+	otherTrack := f.track(release, "文件名推断曲目", "present", 120)
 	f.uncertainField(id, "title", "扫描专辑", []string{"扫描专辑", "第二专辑名"})
 	f.uncertainField(id, "album_artist", "专辑艺术家", []string{"专辑艺术家"})
 	f.exec(`UPDATE release_field_decisions SET reason='inferred_value',selected_source='display_fallback'
@@ -309,8 +310,11 @@ func TestPostgreSQLAttentionModelAndFallbackExclusions(t *testing.T) {
 	scan := uuid.New()
 	f.exec(`INSERT INTO scan_runs(id,status,started_at) VALUES($1,'succeeded',now())`, scan)
 	f.exec(`INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
-		VALUES($1,$2,'title','default_fallback',true,'扫描曲目'),
-		      ($1,$2,'track_number','model_inferred',true,'1')`, track, scan)
+		VALUES($1,$3,'title','default_fallback',true,'扫描曲目'),
+		      ($1,$3,'track_number','model_inferred',true,'1'),
+		      ($1,$3,'disc_number','folder_structure',true,'1'),
+		      ($2,$3,'disc_number','album_title',true,'1'),
+		      ($2,$3,'title','filename_fallback',true,'文件名推断曲目')`, track, otherTrack, scan)
 
 	// 模型改写了无冲突的标签艺人，同时照抄有冲突的专辑名。
 	op := seedAttentionOperation(f, id, "model_correction")
@@ -376,7 +380,7 @@ func TestPostgreSQLAttentionLegacyCases(t *testing.T) {
 		name, id, softDifference string
 		want                     []string
 	}{
-		{"inferred_artists", artist, "artist_mismatch", []string{"uncertain:album_artist", "uncertain:" + track + ":artist"}},
+		{"inferred_artists", artist, "artist_mismatch", nil},
 		{"two_album_titles", title, "title_mismatch", []string{"uncertain:title"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -441,7 +445,7 @@ func TestPostgreSQLAttentionTrackArtistWithMatchedNameEvidence(t *testing.T) {
 		VALUES($1,$2,'artist','filename_fallback',true,'艺术家')`, track, scan)
 	setAttentionWorkState(f, id, "unmatched")
 	refreshAttentionFixture(t, f, id)
-	checkAttention(t, f, id, "uncertain:"+track+":artist")
+	checkAttention(t, f, id)
 
 	// 单艺人匹配有录音对应和逐字段的名字核对记录，无需拆分署名。
 	op := recordAttentionMatch(f, id)

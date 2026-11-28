@@ -102,6 +102,147 @@ func TestPostgreSQLFieldLayersScopedModelAndMusicBrainz(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLFieldLayersScopeRerunRetainsValues(t *testing.T) {
+	for _, mode := range []string{"真实重跑", "沿用旧行的已存范围"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newCurationFixture(t)
+			f.enable(t)
+			app := f.application
+			release, track := seedCorrectionRelease(t, app, f.rootID, "合成重跑目录", "合成发行")
+			mustExec(t, app, `UPDATE releases SET edition='扫描版本',media_type='web' WHERE id=$1`, release)
+			mustExec(t, app, `UPDATE tracks SET scan_tags='{"comments":[
+				{"key":"COMMENT","value":"合成发行 (Deluxe Edition)"},{"key":"COMMENT","value":"合成发行 [CD]"}]}' WHERE id=$1`, track)
+			projectCorrections(t, app, release)
+
+			edition := projectedField{release, "", "edition"}
+			medium := projectedField{release, "", "media_type"}
+			complete := func(run string, item curation.FillItem) {
+				t.Helper()
+				file := item.Releases[0].Files[0].ID
+				completeCorrection(t, f, run, f.batch(t, "model"), item,
+					curation.FillField{Target: release, Field: "edition", Value: scopedEdition,
+						Source: curation.FillCitation{File: file, Tag: "COMMENT", Quote: "合成发行 (Deluxe Edition)"}},
+					curation.FillField{Target: release, Field: "medium", Value: "CD",
+						Source: curation.FillCitation{File: file, Tag: "COMMENT", Quote: "合成发行 [CD]"}})
+			}
+			scopeOwner := func(key string) string {
+				t.Helper()
+				return programString(t, app, `SELECT coalesce(operation_id::text,'') FROM curation_correction_scopes
+					WHERE directory_key=$1 AND status='done'`, key)
+			}
+			requireAccepted := func(key string) {
+				t.Helper()
+				b3RequireCount(t, app, 2, `SELECT count(DISTINCT answer->>'field')
+					FROM curation_correction_scopes s CROSS JOIN LATERAL jsonb_array_elements(s.result) answer
+					WHERE s.directory_key=$1 AND s.status='done' AND answer->>'target'=$2
+					AND answer->>'field' IN ('edition','medium') AND answer->'accepted'='true'`, key, release)
+			}
+			storedRows := func() string {
+				t.Helper()
+				return programString(t, app, `SELECT jsonb_agg(jsonb_build_array(id,operation_id,field) ORDER BY id)::text
+					FROM curation_correction_values WHERE release_id=$1 AND field IN ('edition','medium')`, release)
+			}
+
+			run, item := claimCorrection(t, f.writer)
+			complete(run, item)
+			first := scopeOwner(item.ID)
+			if !uuid.Valid(first) {
+				t.Fatalf("首轮完成范围没有操作编号，实际 %q", first)
+			}
+			requireAccepted(item.ID)
+			b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_values
+				WHERE operation_id=$1 AND release_id=$2 AND field IN ('edition','medium') AND scan_basis IS NOT NULL`, first, release)
+			edition.requireDisplay(t, app, "model", scopedEdition)
+			medium.requireDisplay(t, app, "model", "cd")
+			original := storedRows()
+
+			if mode == "真实重跑" {
+				count, err := f.writer.RetryCorrections(t.Context(), f.admin.id, uuid.New(), release)
+				requireCurationOK(t, err)
+				if count != 1 {
+					t.Fatalf("期望重跑一个范围，实际 %d", count)
+				}
+				nextRun, nextItem := claimCorrection(t, f.writer)
+				if nextItem.ID != item.ID || nextItem.Digest != item.Digest {
+					t.Fatalf("重跑的范围或文件摘要变化：%s/%s → %s/%s", item.ID, item.Digest, nextItem.ID, nextItem.Digest)
+				}
+				complete(nextRun, nextItem)
+			} else {
+				// 复刻第二次操作完成且结果保留两项 accepted、值行仍归第一次操作的存储形状。
+				mustExec(t, app, `WITH rerun AS (
+					INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,
+					 expected_revision,result_revision,before_state,after_state,response,request_id,origin)
+					SELECT $2::uuid,actor_id,operation_type,target_type,target_id,gen_random_uuid(),fingerprint,
+					 result_revision,result_revision+1,before_state,after_state,jsonb_build_object('operation_id',$2::uuid::text),request_id,origin
+					FROM operations WHERE id=$1 RETURNING id
+				)
+				UPDATE curation_correction_scopes SET operation_id=rerun.id,attempts=attempts+1,finished_at=now()
+				FROM rerun WHERE directory_key=$3`, first, uuid.New(), item.ID)
+				refreshFixtureLayers(t, app, release)
+			}
+			next := scopeOwner(item.ID)
+			if !uuid.Valid(next) || next == first {
+				t.Errorf("重跑应完成一条新操作，首次 %q，重跑 %q", first, next)
+			}
+			requireAccepted(item.ID)
+			edition.requireDisplay(t, app, "model", scopedEdition)
+			medium.requireDisplay(t, app, "model", "cd")
+			const validModelRows = `SELECT count(*) FROM catalog_field_layers
+				WHERE release_id=$1 AND track_id IS NULL AND layer='model' AND field IN ('edition','media_type')
+				AND operation_id=$2 AND valid`
+
+			if mode == "真实重跑" {
+				b3RequireCount(t, app, 2, validModelRows+` AND shown`, release, next)
+				b3RequireCount(t, app, 2, `SELECT count(*) FROM catalog_layer_values
+					WHERE release_id=$1 AND track_id IS NULL AND layer='model' AND field IN ('edition','media_type')
+					AND operation_id=$2 AND valid_context @> '{"scope_valid":true,"withdrawn":false}'`, release, first)
+
+				f.undo(t, next)
+				b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_values
+					WHERE release_id=$1 AND operation_id=$2 AND field IN ('edition','medium') AND withdrawn_by IS NOT NULL`, release, next)
+				b3RequireCount(t, app, 2, validModelRows+` AND shown`, release, first)
+				edition.requireDisplay(t, app, "model", scopedEdition)
+				medium.requireDisplay(t, app, "model", "cd")
+				return
+			}
+			if got := storedRows(); got != original {
+				t.Errorf("重跑应沿用首次写入的 edition 与 medium 行，首次为 %s，重跑后为 %s", original, got)
+			}
+			b3RequireCount(t, app, 2, validModelRows+` AND shown`, release, first)
+			requireInvalid := func(t *testing.T) {
+				t.Helper()
+				edition.requireLayer(t, app, expectedFieldLayer{"model", scopedEdition, false, false})
+				medium.requireLayer(t, app, expectedFieldLayer{"model", "cd", false, false})
+				edition.requireDisplay(t, app, "scan", "扫描版本")
+				medium.requireDisplay(t, app, "scan", "web")
+			}
+			t.Run("文件摘要变化", func(t *testing.T) {
+				mustExec(t, app, `UPDATE curation_correction_scopes SET source_digest=source_digest||'-changed' WHERE directory_key=$1`, item.ID)
+				refreshFixtureLayers(t, app, release)
+				requireInvalid(t)
+			})
+			mustExec(t, app, `UPDATE curation_correction_scopes SET source_digest=$2 WHERE directory_key=$1`, item.ID, item.Digest)
+			t.Run("发行移出范围", func(t *testing.T) {
+				mustExec(t, app, `UPDATE curation_correction_scopes SET release_ids=ARRAY[$2::uuid] WHERE directory_key=$1`, item.ID, f.a)
+				refreshFixtureLayers(t, app, release)
+				requireInvalid(t)
+			})
+			mustExec(t, app, `UPDATE curation_correction_scopes SET release_ids=ARRAY[$2::uuid] WHERE directory_key=$1`, item.ID, release)
+			refreshFixtureLayers(t, app, release)
+			t.Run("撤回原写入操作", func(t *testing.T) {
+				edition.requireDisplay(t, app, "model", scopedEdition)
+				result := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "all"}))
+				if result["reverted"] != float64(1) {
+					t.Errorf("应撤回一次旧写入操作，实际 %v", result)
+				}
+				b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_values
+					WHERE release_id=$1 AND operation_id=$2 AND field IN ('edition','medium') AND withdrawn_by IS NOT NULL`, release, first)
+				requireInvalid(t)
+			})
+		})
+	}
+}
+
 func TestPostgreSQLFieldLayersRevertBySource(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
