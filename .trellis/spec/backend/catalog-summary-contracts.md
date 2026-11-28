@@ -31,9 +31,16 @@
     `BatchSummaryProjection`，由 `ReleaseSummaryColumns` 校验有效值与安全封面。`ReleaseCount` 是完整可见成员数，不套组详情的 100 成员截断。
     不可用组不泄露隐藏成员或坏封面；可见代表封面损坏则整批失败，不返回部分结果。查询执行失败保留 `ErrQuery` 与原始错误链；上层负责安全错误信封。
 
-## 入口标题与版本说明
+## 专辑显示名与发行信息
 
-发行摘要和嵌入它的发行详情均返回可空字符串 `group_title` 和 `edition`。`group_title` 是由有效模型归组操作形成的入口名称；其余入口用代表版本的 `title`。`edition` 取该发行在 `release_effective` 中的版本说明，空白返回 null。版本自己的 `title` 保留原有语义。普通摘要和批量摘要共用这两列。
+发行摘要的 `title` 为当前有效的完整版本名，`album_title` 为必填的专辑显示名。人工修正的标题原样显示；其次取有效模型归组操作产生的 `group_title`。没有这两项时，从 `title` 末尾依次处理两段，每段最多一次：
+
+1. 末尾横线后的 Single 或 EP 与显示的 `album_types` 中任一值相符时，去掉该后缀。横线接受 `-`、`–`、`—`，忽略大小写和横线两侧空白。
+2. 末尾成对的 `()`、`（）`、`[]` 或 `［］` 内文与显示的 `edition` 相符时，去掉整段。比较时去首尾空白、折叠连续空白并忽略大小写。去掉后只剩空白或标点则用完整版本名。
+
+`edition` 和 `album_types` 先取 `release_effective` 的显示值。当前发行属于已完成且有效的模型修正范围时，只按这两个字段判断；模型完成检查但无需写入的范围也在内。其余发行缺少显示字段时，依次从上述类型后缀补 Single 或 EP，再从末尾括注补版本说明。程序接受英文版本词 Edition、Version、Ver.、Remaster、Remastered、Deluxe、Anniversary、Expanded、Instrumental、Acoustic、Live、Remix、Remixes、Clean、Explicit、Bonus Track、Bonus Tracks、Unplugged，以及中日文词尾「版」「バージョン」。英文按词边界匹配，可与中日文相邻。没有适用值时 `edition` 返回 null，`album_types` 返回空数组。
+
+兜底值低于扫描值，仅在读取摘要时计算。发行列表、入口代表及版本列表、详情、搜索结果、艺人和个人读取、曲目所属发行、管家工具共用该摘要。搜索继续使用完整版本名，剥去末尾片段所得的显示名也能按子串命中。
 
 ## M5 艺人引用
 

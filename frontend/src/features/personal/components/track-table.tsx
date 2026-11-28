@@ -93,13 +93,13 @@ export function TrackTableRow({ track, number, actions, handle, ref, style, drag
         <div role="cell" title={trackArtistOf(track)}>
           <ArtistNames text={trackArtistOf(track)} refs={trackArtistRefsOf(track)} />
         </div>
-        <div role="cell" title={release.title}>
+        <div role="cell" title={release.album_title}>
           {track.present ? (
             <Link to="/albums/$groupId" params={{ groupId: track.group_id }} search={{ release: release.id }}>
-              {release.title}
+              {release.album_title}
             </Link>
           ) : (
-            release.title
+            release.album_title
           )}
         </div>
         <div role="cell" className={styles.year}>

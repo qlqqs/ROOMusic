@@ -29,7 +29,7 @@ export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
         cellTitle: (item) => trackTitleOf(item),
         cell: (item) => {
           const title = trackTitleOf(item);
-          const note = matchNote(item.match, [title, trackArtistOf(item), item.release.title]);
+          const note = matchNote(item.match, [title, trackArtistOf(item), item.release.album_title]);
           return (
             <span className={item.present ? undefined : styles.missing}>
               <span className={styles.title}>{title}</span>
@@ -58,14 +58,14 @@ export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
         truncate: true,
         width: "26%",
         secondary: true,
-        cellTitle: (item) => item.release.title,
+        cellTitle: (item) => item.release.album_title,
         cell: (item) =>
           item.present ? (
             <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: item.release.id }}>
-              {item.release.title}
+              {item.release.album_title}
             </Link>
           ) : (
-            <span className={styles.missing}>{item.release.title}</span>
+            <span className={styles.missing}>{item.release.album_title}</span>
           ),
       },
       {

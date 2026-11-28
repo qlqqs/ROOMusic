@@ -12,6 +12,7 @@
           "release": {
             "album_artist": null,
             "album_artist_refs": [],
+            "album_title": "合成发行",
             "album_types": [],
             "artist": "测试艺人",
             "artist_refs": [],
@@ -50,6 +51,7 @@
           "release": {
             "album_artist": null,
             "album_artist_refs": [],
+            "album_title": "合成发行",
             "album_types": [],
             "artist": "测试艺人",
             "artist_refs": [],
@@ -88,6 +90,7 @@
           "release": {
             "album_artist": null,
             "album_artist_refs": [],
+            "album_title": "合成发行",
             "album_types": [],
             "artist": "测试艺人",
             "artist_refs": [],

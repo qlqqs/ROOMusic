@@ -138,7 +138,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 	}
 
 	rows, err := s.database.QueryContext(ctx, `WITH `+issueCountsCTE+` SELECT `+releasesql.ReleaseSummaryProjection+`,
-			releases.group_id::text, NULLIF(BTRIM(releases.edition), ''),
+			releases.group_id::text,
 			issue_counts.open_fields, issue_counts.open_grouping, issue_counts.open_missing,
 			issue_counts.reviewed_fields, issue_counts.reviewed_grouping, issue_counts.reviewed_missing
 		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
@@ -152,8 +152,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 	for rows.Next() {
 		var columns catalog.ReleaseSummaryColumns
 		var item IssueListItem
-		var edition sql.NullString
-		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID, &edition,
+		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID,
 			&item.Open.Fields, &item.Open.Grouping, &item.Open.MissingTracks,
 			&item.Reviewed.Fields, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
 			return IssuePage{}, err
@@ -161,7 +160,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		if item.Release, err = columns.Summary(); err != nil {
 			return IssuePage{}, err
 		}
-		item.Edition = releasesql.StringPointerFromNull(edition)
+		item.Edition = item.Release.Edition
 		page.Items = append(page.Items, item)
 	}
 	return page, rows.Err()
@@ -291,12 +290,12 @@ func issueStatus(open bool) string {
 // LoadReleaseIssues 读取一个可见版本的全部问题；不存在或不可见时返回 ErrReleaseNotFound。
 func (s *Store) LoadReleaseIssues(ctx context.Context, releaseID string) (ReleaseIssues, error) {
 	result := ReleaseIssues{ReleaseID: releaseID, Fields: []FieldIssue{}}
-	var sourceRoot, directory, edition sql.NullString
+	var sourceRoot, directory sql.NullString
 	var columns catalog.ReleaseSummaryColumns
 	err := s.database.QueryRowContext(ctx, `SELECT `+releasesql.ReleaseSummaryProjection+`, releases.group_id::text, releases.edit_revision,
-			releases.source_root_id::text, releases.relative_directory, NULLIF(BTRIM(releases.edition), '')
+			releases.source_root_id::text, releases.relative_directory
 		FROM `+releasesql.ReleaseSource+releasesql.ReleaseSummaryArtworkJoin+` WHERE releases.id=$1::uuid AND `+releasesql.ReleaseVisiblePredicate, releaseID).
-		Scan(append(columns.ScanTargets(), &result.GroupID, &result.Revision, &sourceRoot, &directory, &edition)...)
+		Scan(append(columns.ScanTargets(), &result.GroupID, &result.Revision, &sourceRoot, &directory)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ReleaseIssues{}, catalog.ErrReleaseNotFound
 	}
@@ -306,7 +305,7 @@ func (s *Store) LoadReleaseIssues(ctx context.Context, releaseID string) (Releas
 	if result.Release, err = columns.Summary(); err != nil {
 		return ReleaseIssues{}, err
 	}
-	result.Edition = releasesql.StringPointerFromNull(edition)
+	result.Edition = result.Release.Edition
 	reviews, err := s.loadIssueReviews(ctx, releaseID)
 	if err != nil {
 		return ReleaseIssues{}, err

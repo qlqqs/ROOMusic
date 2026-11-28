@@ -2,7 +2,6 @@ package governance
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -91,7 +90,7 @@ func (s *Store) LoadClaimSuggestions(ctx context.Context, sourceID string) ([]Cl
 				AND releases.relative_directory = origin.relative_directory
 			WHERE origin.source_root_id IS NOT NULL AND origin.relative_directory IS NOT NULL
 		)
-		SELECT `+releasesql.ReleaseSummaryProjection+`, releases.group_id::text, NULLIF(BTRIM(releases.edition), ''),
+		SELECT `+releasesql.ReleaseSummaryProjection+`, releases.group_id::text,
 			COALESCE(same_files.hits, 0), same_files.release_id IS NOT NULL, same_directory.release_id IS NOT NULL
 		FROM `+releasesql.ReleaseSource+releasesql.ReleaseSummaryArtworkJoin+`
 		LEFT JOIN same_files ON same_files.release_id = releases.id
@@ -109,15 +108,14 @@ func (s *Store) LoadClaimSuggestions(ctx context.Context, sourceID string) ([]Cl
 	for rows.Next() {
 		var columns catalog.ReleaseSummaryColumns
 		var suggestion ClaimSuggestion
-		var edition sql.NullString
 		var byFiles, byDirectory bool
-		if err := rows.Scan(append(columns.ScanTargets(), &suggestion.GroupID, &edition, &suggestion.SameFiles, &byFiles, &byDirectory)...); err != nil {
+		if err := rows.Scan(append(columns.ScanTargets(), &suggestion.GroupID, &suggestion.SameFiles, &byFiles, &byDirectory)...); err != nil {
 			return nil, err
 		}
 		if suggestion.Release, err = columns.Summary(); err != nil {
 			return nil, err
 		}
-		suggestion.Edition = releasesql.StringPointerFromNull(edition)
+		suggestion.Edition = suggestion.Release.Edition
 		suggestion.Reasons = []string{}
 		if byFiles {
 			suggestion.Reasons = append(suggestion.Reasons, ClaimReasonSameFiles)

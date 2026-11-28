@@ -2,6 +2,7 @@
   "body": {
     "album_artist": "Artist A",
     "album_artist_refs": [],
+    "album_title": "Album A",
     "album_types": [],
     "artist": "Artist A",
     "artist_refs": [],

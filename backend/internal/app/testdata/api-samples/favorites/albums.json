@@ -10,6 +10,7 @@
           "representative": {
             "album_artist": null,
             "album_artist_refs": [],
+            "album_title": "专辑",
             "album_types": [],
             "artist": "艺术家",
             "artist_refs": [],

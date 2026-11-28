@@ -2,6 +2,7 @@
   "body": {
     "album_artist": "Sample Cue Artist",
     "album_artist_refs": [],
+    "album_title": "Sample Cue Album",
     "album_types": [],
     "artist": "Sample Cue Artist",
     "artist_refs": [],

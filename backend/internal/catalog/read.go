@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
 const (
@@ -525,6 +526,7 @@ func scanReleaseSummary(row interface{ Scan(...any) error }) (ReleaseSummary, er
 // ReleaseSummaryColumns 收集 releasesql.ReleaseSummaryProjection 的原始列。ScanTargets 给出 Scan 的目标（调用方可以在后面追加自己的列），
 // Summary 再解释 nullable 列并校验封面；列表、详情与按组投影都经过它，只有一处解释这些列。
 type ReleaseSummaryColumns struct {
+	manualTitle, completedScope                                        bool
 	result                                                             ReleaseSummary
 	albumTypes, artistRefs, albumArtistRefs                            []byte
 	albumArtist, sourceType, mediaType, artworkResourceID, artworkMIME sql.NullString
@@ -535,6 +537,8 @@ func (columns *ReleaseSummaryColumns) ScanTargets() []any {
 	return []any{
 		&columns.result.ID,
 		&columns.result.Title,
+		&columns.manualTitle,
+		&columns.completedScope,
 		&columns.result.GroupTitle,
 		&columns.result.Edition,
 		&columns.result.Artist,
@@ -559,6 +563,13 @@ func (columns *ReleaseSummaryColumns) Summary() (ReleaseSummary, error) {
 	result := columns.result
 	if err := json.Unmarshal(columns.albumTypes, &result.AlbumTypes); err != nil {
 		return ReleaseSummary{}, err
+	}
+	result.AlbumTitle, result.Edition, result.AlbumTypes = metadata.AlbumDisplay(result.Title, result.Edition, result.AlbumTypes, !columns.completedScope)
+	switch {
+	case columns.manualTitle:
+		result.AlbumTitle = result.Title
+	case result.GroupTitle != nil:
+		result.AlbumTitle = *result.GroupTitle
 	}
 	result.AlbumArtist = releasesql.StringPointerFromNull(columns.albumArtist)
 	result.Year = releasesql.IntPointerFromNull(columns.year)

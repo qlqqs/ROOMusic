@@ -15,13 +15,13 @@ export function AlbumResults({ items }: { items: readonly SearchAlbumItemDTO[] }
       {items.map((item) => {
         const release = item.group.representative;
         const artist = albumArtistOf(release);
-        const note = matchNote(item.match, [release.title, artist]);
+        const note = matchNote(item.match, [release.album_title, artist]);
         const matched = item.matched_release_id === release.id ? undefined : item.matched_release_id;
         return (
           <li key={item.group.id} className={styles.item}>
             <Link to="/albums/$groupId" params={{ groupId: item.group.id }} search={{ release: matched }} className={styles.card}>
-              <Cover artwork={release.artwork} title={release.title} variant="card" />
-              <span className={styles.title}>{release.title}</span> <span className={styles.artist}>{artist}</span>{" "}
+              <Cover artwork={release.artwork} title={release.album_title} variant="card" />
+              <span className={styles.title}>{release.album_title}</span> <span className={styles.artist}>{artist}</span>{" "}
               <span className={styles.meta}>{albumMeta(release)}</span>
               {note === null ? null : (
                 <>

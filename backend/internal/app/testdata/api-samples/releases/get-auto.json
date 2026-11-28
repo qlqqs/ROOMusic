@@ -2,6 +2,7 @@
   "body": {
     "album_artist": null,
     "album_artist_refs": [],
+    "album_title": "合成自动标题",
     "album_types": [],
     "artist": "Artist A",
     "artist_refs": [],

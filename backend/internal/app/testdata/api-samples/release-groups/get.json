@@ -9,6 +9,7 @@
       {
         "album_artist": "Sample Orchestra",
         "album_artist_refs": [],
+        "album_title": "Sample Symphonies",
         "album_types": [],
         "artist": "Sample Orchestra",
         "artist_refs": [],
@@ -28,6 +29,7 @@
     "representative": {
       "album_artist": "Sample Orchestra",
       "album_artist_refs": [],
+      "album_title": "Sample Symphonies",
       "album_types": [],
       "artist": "Sample Orchestra",
       "artist_refs": [],

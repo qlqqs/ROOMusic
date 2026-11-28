@@ -9,6 +9,7 @@
         "representative": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_title": "Tune",
           "album_types": [],
           "artist": "合成艺人",
           "artist_refs": [
@@ -39,6 +40,7 @@
         "representative": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_title": "Tune extended",
           "album_types": [],
           "artist": "合成艺人",
           "artist_refs": [
@@ -69,6 +71,7 @@
         "representative": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_title": "A Tune inside",
           "album_types": [],
           "artist": "合成艺人",
           "artist_refs": [

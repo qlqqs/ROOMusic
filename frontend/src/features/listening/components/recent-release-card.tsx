@@ -16,8 +16,8 @@ export function RecentReleaseCard({ item, action }: { item: RecentReleaseDTO; ac
   return (
     <li className={styles.item}>
       <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: release.id }} className={styles.card}>
-        <Cover artwork={release.artwork} title={release.title} variant="card" />
-        <span className={styles.title}>{release.title}</span> <span className={styles.artist}>{albumArtistOf(release)}</span>{" "}
+        <Cover artwork={release.artwork} title={release.album_title} variant="card" />
+        <span className={styles.title}>{release.album_title}</span> <span className={styles.artist}>{albumArtistOf(release)}</span>{" "}
         <span className={styles.meta}>
           <VisuallyHidden>上次播放</VisuallyHidden>{" "}
           <time dateTime={item.last_played_at}>{formatRelativeTime(item.last_played_at)}</time>

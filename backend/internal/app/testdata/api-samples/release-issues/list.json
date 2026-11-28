@@ -12,6 +12,7 @@
         "release": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_title": "Sample Split Album",
           "album_types": [],
           "artist": "Sample Quartet",
           "artist_refs": [],
@@ -44,6 +45,7 @@
         "release": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_title": "Sample Split Album II",
           "album_types": [],
           "artist": "Sample Quartet",
           "artist_refs": [],
