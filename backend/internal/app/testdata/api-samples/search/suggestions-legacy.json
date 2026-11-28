@@ -12,6 +12,7 @@
             "representative": {
               "album_artist": null,
               "album_artist_refs": [],
+              "album_title": "原版专辑",
               "album_types": [],
               "artist": "原版艺人",
               "artist_refs": [],
@@ -78,6 +79,7 @@
           "release": {
             "album_artist": "さユり",
             "album_artist_refs": [],
+            "album_title": "ＡＢＣ 愛",
             "album_types": [],
             "artist": "Beyoncé",
             "artist_refs": [],

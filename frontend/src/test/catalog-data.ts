@@ -55,6 +55,8 @@ export function albumGroup(index: number, overrides: GroupOverrides = {}): Relea
       ...base.representative,
       id: uuidOf("b", index),
       title: overrides.title ?? `Album ${label}`,
+      // 夹具的专辑名没有可剥的版本括注和类型后缀，显示名与原名相同。
+      album_title: overrides.title ?? `Album ${label}`,
       artist: overrides.artist ?? `Artist ${label}`,
       album_artist: overrides.album_artist === undefined ? null : overrides.album_artist,
       year: overrides.year === undefined ? 2000 + (index % 20) : overrides.year,

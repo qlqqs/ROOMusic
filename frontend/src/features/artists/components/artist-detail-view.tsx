@@ -194,8 +194,8 @@ function ArtistAlbumCard({ item, meta }: { item: ArtistAlbumDTO; meta: string })
   return (
     <li className={styles.album}>
       <Link to="/albums/$groupId" params={{ groupId: item.group.id }} search={{ release: credited }} className={styles.card}>
-        <Cover artwork={release.artwork} title={release.title} variant="card" />
-        <span className={styles.cardTitle}>{release.title}</span> <span className={styles.cardMeta}>{meta}</span>
+        <Cover artwork={release.artwork} title={release.album_title} variant="card" />
+        <span className={styles.cardTitle}>{release.album_title}</span> <span className={styles.cardMeta}>{meta}</span>
         {item.group.release_count > 1 ? (
           <span className={styles.cardTags}>
             <StatusTag>{item.group.release_count} 个版本</StatusTag>
@@ -315,14 +315,14 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
         truncate: true,
         width: "26%",
         secondary: true,
-        cellTitle: (item) => item.release.title,
+        cellTitle: (item) => item.release.album_title,
         cell: (item) =>
           item.present ? (
             <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: item.release.id }}>
-              {item.release.title}
+              {item.release.album_title}
             </Link>
           ) : (
-            <span className={styles.missing}>{item.release.title}</span>
+            <span className={styles.missing}>{item.release.album_title}</span>
           ),
       },
       { id: "actions", header: "操作", headerContent: <VisuallyHidden>操作</VisuallyHidden>, hideLabelWhenStacked: true, besideRowHeader: true, cell: (item) => renderTrackActions(item) },

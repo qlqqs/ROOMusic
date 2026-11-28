@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReleaseMediumDTO } from "./api/decoders";
-import { albumArtistOf, albumTitleOf, versionLabelOf, albumMeta, creditsText, groupCredits, isFieldCorrected, mediaText, mediumHeading, releaseFacts, totalDuration } from "./format";
+import { albumArtistOf, versionLabelOf, albumMeta, creditsText, groupCredits, isFieldCorrected, mediaText, mediumHeading, releaseFacts, totalDuration } from "./format";
 
 describe("albumMeta", () => {
   it("年份、碟数（多于一张才写）与曲目数，用间隔号连接，写法与详情页概况相同", () => {
@@ -171,15 +171,19 @@ describe("isFieldCorrected", () => {
   });
 });
 
-describe("专辑入口标题与版本名", () => {
-  it("有归组键标题时入口用它，否则用专辑名", () => {
-    expect(albumTitleOf({ title: "White Light/White Heat (Deluxe Edition)", group_title: "White Light/White Heat" })).toBe("White Light/White Heat");
-    expect(albumTitleOf({ title: "Hounds of Love", group_title: null })).toBe("Hounds of Love");
-    expect(albumTitleOf({ title: "Hounds of Love" })).toBe("Hounds of Love");
-  });
-
+describe("版本名", () => {
   it("版本名优先用版本说明", () => {
     expect(versionLabelOf({ title: "White Light/White Heat (Deluxe Edition)", edition: "Deluxe Edition" })).toBe("Deluxe Edition");
     expect(versionLabelOf({ title: "Hounds of Love", edition: " " })).toBe("Hounds of Love");
+  });
+});
+
+describe("发行信息里的原名", () => {
+  const facts = { label: null, catalog_number: null, barcode: null, edition: "Live Piano Session II", source_type: null, media_type: null, album_types: ["Single"] };
+  it("专辑显示名去掉了版本说明和类型后缀时，列出标签原名", () => {
+    expect(releaseFacts({ ...facts, title: "给你的歌 (Live Piano Session II) - Single", album_title: "给你的歌" })[0]).toEqual({ label: "原名", value: "给你的歌 (Live Piano Session II) - Single", field: "title" });
+  });
+  it("显示名与原名相同时不列", () => {
+    expect(releaseFacts({ ...facts, title: "13 Reasons Why (Season 3)", album_title: "13 Reasons Why (Season 3)" }).map((fact) => fact.label)).not.toContain("原名");
   });
 });

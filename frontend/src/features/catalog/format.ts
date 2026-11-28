@@ -14,12 +14,6 @@ export function albumMeta(release: Pick<ReleaseSummaryDTO, "year" | "medium_coun
   return parts.join(" · ");
 }
 
-/** 专辑入口的标题：模型按归组键把几个版本合成一个入口时用归组键（如“White Light/White Heat”），否则用这个版本的专辑名。 */
-export function albumTitleOf(release: Pick<ReleaseSummaryDTO, "title"> & Partial<Pick<ReleaseSummaryDTO, "group_title">>): string {
-  const groupTitle = release.group_title?.trim();
-  return groupTitle === undefined || groupTitle === "" ? release.title : groupTitle;
-}
-
 /** 版本切换里区分版本用的名字：有版本说明时用版本说明（如“Deluxe Edition”），否则用这个版本的专辑名。 */
 export function versionLabelOf(release: Pick<ReleaseSummaryDTO, "title"> & Partial<Pick<ReleaseSummaryDTO, "edition">>): string {
   const edition = release.edition?.trim();
@@ -135,14 +129,18 @@ export function formatAlbumTypes(types: readonly string[]): string {
 }
 
 export function releaseFacts(
-  release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> & Partial<Pick<ReleaseDetailDTO, "album_types">>,
+  release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> &
+    Partial<Pick<ReleaseDetailDTO, "album_types" | "title" | "album_title">>,
 ): ReleaseFact[] {
   const source = release.source_type === null ? null : mediaText(release.source_type);
   const media = release.media_type === null ? null : mediaText(release.media_type);
   // 来源与介质写法相同（数字版、整张抓轨的 CD 大多如此）时只列一行“介质”，字段仍记介质类型，人工修正标记照常显示。
   const sameMedia = source !== null && media !== null && source.trim() !== "" && source === media;
   const types = release.album_types ?? [];
+  // 专辑名显示的是去掉版本说明和类型后缀后的名字，标签里的完整原名在这里留一行，与显示名相同时不列。
+  const original = release.title !== undefined && release.title !== release.album_title ? release.title : null;
   const candidates: [string, string, string | null][] = [
+    ["原名", "title", original],
     ["类型", "album_type", types.length === 0 ? null : formatAlbumTypes(types)],
     ["厂牌", "label", release.label],
     ["编号", "catalog_number", release.catalog_number],

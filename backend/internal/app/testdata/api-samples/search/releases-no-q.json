@@ -4,6 +4,7 @@
       {
         "album_artist": null,
         "album_artist_refs": [],
+        "album_title": "A Tune inside",
         "album_types": [],
         "artist": "合成艺人",
         "artist_refs": [
@@ -28,6 +29,7 @@
       {
         "album_artist": null,
         "album_artist_refs": [],
+        "album_title": "literal%_~",
         "album_types": [],
         "artist": "合成艺人",
         "artist_refs": [
@@ -52,6 +54,7 @@
       {
         "album_artist": null,
         "album_artist_refs": [],
+        "album_title": "Tune",
         "album_types": [],
         "artist": "合成艺人",
         "artist_refs": [
@@ -76,6 +79,7 @@
       {
         "album_artist": null,
         "album_artist_refs": [],
+        "album_title": "Tune extended",
         "album_types": [],
         "artist": "合成艺人",
         "artist_refs": [
@@ -100,6 +104,7 @@
       {
         "album_artist": null,
         "album_artist_refs": [],
+        "album_title": "原版专辑",
         "album_types": [],
         "artist": "原版艺人",
         "artist_refs": [
@@ -130,6 +135,7 @@
             "name": "さユり"
           }
         ],
+        "album_title": "ＡＢＣ 愛",
         "album_types": [],
         "artist": "Beyoncé",
         "artist_refs": [

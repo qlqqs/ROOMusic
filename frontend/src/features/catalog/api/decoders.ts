@@ -38,6 +38,7 @@ export const artistRefsDecoder = d.array(artistRefDecoder, { max: MAX_ARTIST_REF
 
 // 摘要：列表里的代表版本、组详情里的成员、发行版本详情的头部共用同一个形状。
 const releaseSummaryShape = {
+  album_title: d.string(),
   group_title: d.optional(d.nullable(d.string())),
   edition: d.optional(d.nullable(d.string())),
   id: d.uuid(),

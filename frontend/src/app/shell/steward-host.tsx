@@ -45,7 +45,7 @@ function useCachedTitle<T>(queryKey: readonly unknown[] | null, pick: (data: T) 
   return useSyncExternalStore(subscribe, () => (queryKey === null ? undefined : cachedTitle(client, queryKey, pick)));
 }
 
-const albumTitleOf = (group: ReleaseGroupSummaryDTO) => group.representative.title;
+const albumTitleOf = (group: ReleaseGroupSummaryDTO) => group.representative.album_title;
 const playlistNameOf = (detail: { playlist: PlaylistSummaryDTO }) => detail.playlist.name;
 
 /** 正在看的页面：专辑、艺人、歌单页带对象 ID 与（缓存里读到的）标题，其他页面带路径与页面名；整页对话里是 null。 */

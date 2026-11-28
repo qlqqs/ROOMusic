@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { StatusTag } from "../../../shared/ui";
 import type { ReleaseGroupSummaryDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
-import { albumArtistOf, albumMeta, albumTitleOf } from "../format";
+import { albumArtistOf, albumMeta } from "../format";
 import { Cover } from "./cover";
 import styles from "./album-card.module.css";
 
@@ -28,8 +28,8 @@ export function AlbumCard({ group, search, renderPlay }: AlbumCardProps) {
   return (
     <li className={styles.item}>
       <Link to="/albums/$groupId" params={{ groupId: group.id }} state={{ albumList: search }} className={styles.card}>
-        <Cover artwork={release.artwork} title={albumTitleOf(release)} variant="card" />
-        <span className={styles.title}>{albumTitleOf(release)}</span> <span className={styles.artist}>{albumArtistOf(release)}</span>{" "}
+        <Cover artwork={release.artwork} title={release.album_title} variant="card" />
+        <span className={styles.title}>{release.album_title}</span> <span className={styles.artist}>{albumArtistOf(release)}</span>{" "}
         <span className={styles.meta}>{albumMeta(release)}</span>
         {group.release_count > 1 || group.attention_count > 0 ? (
           <span className={styles.tags}>

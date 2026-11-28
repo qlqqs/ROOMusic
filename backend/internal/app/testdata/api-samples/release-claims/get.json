@@ -80,6 +80,7 @@
         "release": {
           "album_artist": null,
           "album_artist_refs": [],
+          "album_title": "Sample Replaced Album (new rip)",
           "album_types": [],
           "artist": "Sample Trio",
           "artist_refs": [],

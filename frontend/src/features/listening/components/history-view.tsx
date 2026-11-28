@@ -122,15 +122,15 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
         truncate: true,
         width: "22%",
         secondary: true,
-        cellTitle: (item) => item.release.title,
+        cellTitle: (item) => item.release.album_title,
         cell: (item) => (
           <Muted item={item}>
             {item.present ? (
               <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: item.release.id }}>
-                {item.release.title}
+                {item.release.album_title}
               </Link>
             ) : (
-              item.release.title
+              item.release.album_title
             )}
           </Muted>
         ),

@@ -17,8 +17,19 @@ const (
 	// ReleaseAttentionExpression 是“需要关注”：三类待处理问题的数目之和（见 issues.go）。
 	ReleaseAttentionExpression = `(` + ReleaseOpenFieldIssues + ` + ` + ReleaseOpenGroupingIssue + ` + ` + ReleaseOpenMissingTracks + `)`
 
+	// 完成且无需写值的范围也经过了模型判断。按发行撤销排除本成员，整批撤销排除整个范围。
+	completedCorrectionScope = `EXISTS (
+		SELECT FROM curation_correction_scopes s
+		WHERE s.release_ids @> ARRAY[releases.id] AND s.status='done'
+		  AND NOT EXISTS (SELECT FROM operations undo WHERE undo.reverts_operation_id=s.operation_id)
+		  AND NOT EXISTS (SELECT FROM curation_correction_values v WHERE v.operation_id=s.operation_id
+		                  AND v.release_id=releases.id AND v.withdrawn_by IS NOT NULL)
+	)`
+
 	releaseSummaryIdentityProjection = `releases.id::text,
 		releases.title,
+		EXISTS (SELECT FROM release_corrections c WHERE c.release_id=releases.id AND c.field='title'),
+		` + completedCorrectionScope + `,
 		catalog_correction_group_title(releases.group_id),
 		NULLIF(BTRIM(releases.edition), ''),
 		releases.artist,

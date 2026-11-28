@@ -9,6 +9,7 @@
       {
         "album_artist": "Sample Orchestra",
         "album_artist_refs": [],
+        "album_title": "Sample Symphonies (corrected)",
         "album_types": [],
         "artist": "Sample Orchestra",
         "artist_refs": [],
@@ -32,6 +33,7 @@
       {
         "album_artist": "Sample Pianist",
         "album_artist_refs": [],
+        "album_title": "Sample Preludes",
         "album_types": [],
         "artist": "Sample Pianist",
         "artist_refs": [],
@@ -55,6 +57,7 @@
       {
         "album_artist": "Sample Cue Artist",
         "album_artist_refs": [],
+        "album_title": "Sample Cue Album",
         "album_types": [],
         "artist": "Sample Cue Artist",
         "artist_refs": [],
@@ -74,6 +77,7 @@
     "representative": {
       "album_artist": "Sample Orchestra",
       "album_artist_refs": [],
+      "album_title": "Sample Symphonies (corrected)",
       "album_types": [],
       "artist": "Sample Orchestra",
       "artist_refs": [],

@@ -7,7 +7,7 @@ import type { ReleaseDetailDTO, ReleaseSummaryDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { albumArtistRefsOf } from "../api/track-summary";
 import { formatSpokenDuration } from "../../../shared/lib/duration";
-import { albumArtistOf, albumTitleOf, fieldMarksOf, formatGenres, totalDuration } from "../format";
+import { albumArtistOf, fieldMarksOf, formatGenres, totalDuration } from "../format";
 import styles from "./album-header.module.css";
 import { ArtistNames } from "./artist-names";
 import { Cover } from "./cover";
@@ -101,11 +101,11 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
       </Link>
       <div className={styles.hero}>
         <div className={styles.cover}>
-          <Cover artwork={release.artwork} title={albumTitleOf(release)} variant="detail" />
+          <Cover artwork={release.artwork} title={release.album_title} variant="detail" />
         </div>
         <div className={styles.info}>
           <div className={styles.heading} data-compact={compactTitle ? "" : undefined}>
-            <h1>{albumTitleOf(release)}</h1>
+            <h1>{release.album_title}</h1>
             {artist === "" ? null : (
               <p className={styles.artist}>
                 <ArtistNames text={artist} refs={albumArtistRefsOf(release)} />

@@ -206,10 +206,10 @@ export function GlobalSearchBox({ currentQuery, onNavigate, className }: GlobalS
     if (option.kind === "album") {
       const release = option.item.group.representative;
       const artist = albumArtistOf(release);
-      const note = matchNote(option.item.match, [release.title, artist]);
+      const note = matchNote(option.item.match, [release.album_title, artist]);
       return (
         <div key={`album-${option.item.group.id}`} {...common}>
-          <span className={styles.primary}>{release.title}</span>
+          <span className={styles.primary}>{release.album_title}</span>
           <span className={styles.secondary}>{artist}</span>
           {note === null ? null : <span className={styles.note}>{note}</span>}
         </div>
@@ -218,12 +218,12 @@ export function GlobalSearchBox({ currentQuery, onNavigate, className }: GlobalS
     const { item } = option;
     const title = trackTitleOf(item);
     const artist = trackArtistOf(item);
-    const note = matchNote(item.match, [title, artist, item.release.title]);
+    const note = matchNote(item.match, [title, artist, item.release.album_title]);
     return (
       <div key={`track-${item.track_id}`} {...common}>
         <span className={styles.primary}>{title}</span>
         <span className={styles.secondary}>
-          {artist} · {item.release.title}
+          {artist} · {item.release.album_title}
         </span>
         {note === null ? null : <span className={styles.note}>{note}</span>}
       </div>
