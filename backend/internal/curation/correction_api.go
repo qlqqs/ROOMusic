@@ -10,13 +10,11 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-const correctionActive = `v.withdrawn_by IS NULL AND CASE
- WHEN v.display_field IS NULL THEN EXISTS(SELECT FROM curation_correction_scopes s WHERE s.directory_key=v.directory_key AND s.operation_id=v.operation_id AND s.source_digest=v.source_digest)
-  AND (v.field<>'alias' OR (NOT EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id AND m.field='album_artist') AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field='artist')))
- WHEN v.track_id IS NULL THEN EXISTS(SELECT FROM release_auto_values a JOIN releases r ON r.id=a.release_id WHERE (a.scan_basis IS NULL OR a.scan_basis=to_jsonb(r)->v.display_field) AND a.release_id=v.release_id AND a.operation_id=v.operation_id AND a.field=v.display_field)
- AND NOT EXISTS(SELECT FROM release_corrections m WHERE m.release_id=v.release_id AND m.field=v.display_field)
- ELSE EXISTS(SELECT FROM track_auto_values a JOIN tracks t ON t.id=a.track_id WHERE (a.scan_basis IS NULL OR a.scan_basis=to_jsonb(t)->v.display_field) AND a.track_id=v.track_id AND a.operation_id=v.operation_id AND a.field=v.display_field)
- AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field=v.display_field) END`
+const correctionActive = `v.withdrawn_by IS NULL AND EXISTS(SELECT FROM curation_correction_scopes s
+ WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest) AND v.release_id=ANY(s.release_ids))
+ AND (v.display_field IS NULL OR (CASE WHEN v.track_id IS NULL THEN EXISTS(SELECT FROM catalog_release_automatic_fields a WHERE a.release_id=v.release_id AND a.field=v.display_field AND a.operation_id=v.operation_id) ELSE EXISTS(SELECT FROM catalog_track_automatic_fields a WHERE a.track_id=v.track_id AND a.field=v.display_field AND a.operation_id=v.operation_id) END))
+ AND NOT EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'album_artist' END))
+ AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'artist' END))`
 
 type CorrectionProgress struct {
 	CorrectedReleases int      `json:"corrected_releases"`

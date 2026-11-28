@@ -38,13 +38,13 @@ func LoadCurationArtistCredits(ctx context.Context, q Queryer, releaseID string)
 	rows, err := q.QueryContext(ctx, `WITH scoped AS (
  SELECT c.track_id,c.role,c.name_id,c.position FROM artist_credits c
  WHERE c.release_id=$1 AND c.layer=CASE WHEN EXISTS(
- SELECT 1 FROM release_corrections WHERE release_id=$1 AND field='album_artist') THEN 'correction' WHEN EXISTS (SELECT FROM release_auto_values a JOIN local_credit_parts p
+ SELECT 1 FROM release_corrections WHERE release_id=$1 AND field='album_artist') THEN 'correction' WHEN EXISTS (SELECT FROM catalog_release_display_fields a JOIN local_credit_parts p
  ON p.operation_id=a.operation_id AND p.target_id=a.release_id WHERE a.release_id=$1 AND a.field='album_artist') THEN 'auto' ELSE 'scan' END
  UNION ALL
  SELECT c.track_id,c.role,c.name_id,c.position FROM media m JOIN tracks t ON t.medium_id=m.id
  JOIN artist_credits c ON c.track_id=t.id WHERE m.release_id=$1 AND t.source_status='present' AND c.role IN ('track_artist','composer','performer','conductor')
  AND c.layer=CASE WHEN c.role<>'track_artist' THEN 'scan' WHEN EXISTS(SELECT 1 FROM track_corrections WHERE track_id=t.id AND field='artist')
- THEN 'correction' WHEN EXISTS (SELECT FROM track_auto_values a JOIN local_credit_parts p
+ THEN 'correction' WHEN EXISTS (SELECT FROM catalog_track_display_fields a JOIN local_credit_parts p
  ON p.operation_id=a.operation_id AND p.target_id=a.track_id WHERE a.track_id=t.id AND a.field='artist' AND p.role='track_artist') THEN 'auto' ELSE 'scan' END)
  SELECT COALESCE(c.track_id::text,''),c.role,c.position,n.spelling,COALESCE(o.redirect_artist_id,route.artist_id)::text
  FROM scoped c JOIN artist_names n ON n.id=c.name_id JOIN artist_name_keys k ON k.id=n.key_id
@@ -126,12 +126,12 @@ func EffectiveAutoArtistCredits(ctx context.Context, q Queryer, releaseID, track
 
 // EffectiveExternalAutoCreditsSQL 按艺人读取生效的外部自动署名位置和字段写入者。
 const EffectiveExternalAutoCreditsSQL = `SELECT c.artist_id,c.position,c.release_id,a.operation_id FROM artist_effective_credits c
-	JOIN release_auto_values a ON a.release_id=c.release_id AND a.field='album_artist' AND a.writer_level IN (3,4)
+	JOIN catalog_release_display_fields a ON a.release_id=c.release_id AND a.field='album_artist' AND a.writer_level IN (3,4)
 	JOIN artist_credits fact ON fact.id=c.credit_id AND fact.layer='auto'
 	WHERE c.artist_id=ANY($1::uuid[]) AND c.role='album_artist'
 	UNION ALL
 	SELECT c.artist_id,c.position,m.release_id,a.operation_id FROM artist_effective_credits c
-	JOIN track_auto_values a ON a.track_id=c.track_id AND a.field='artist' AND a.writer_level IN (3,4)
+	JOIN catalog_track_display_fields a ON a.track_id=c.track_id AND a.field='artist' AND a.writer_level IN (3,4)
 	JOIN artist_credits fact ON fact.id=c.credit_id AND fact.layer='auto'
 	JOIN tracks t ON t.id=c.track_id AND t.source_status='present' JOIN media m ON m.id=t.medium_id
 	WHERE c.artist_id=ANY($1::uuid[]) AND c.role='track_artist'`

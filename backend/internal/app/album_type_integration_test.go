@@ -33,7 +33,7 @@ func TestPostgreSQLAlbumTypeExactRelease(t *testing.T) {
 	f.assertRelease(t, f.a, "matched", "tag_id")
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links
 		WHERE object_type='release' AND source='musicbrainz' AND object_id=$1 AND external_id=$2`, f.a, remote.ID)
-	f.assertCount(t, 1, `SELECT count(*) FROM release_auto_values
+	f.assertCount(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields
 		WHERE release_id=$1 AND field='album_type' AND list_value=ARRAY['Album','Compilation','Live']`, f.a)
 }
 
@@ -58,7 +58,7 @@ func TestPostgreSQLAlbumTypeTagPrecedesExternalAndUndo(t *testing.T) {
 	b3Enable(t, app, admin)
 	clock.advance(t, time.Minute)
 	requireAlbumTypeDetail(t, app, &admin, release, []string{"Single"})
-	operation := programString(t, app, `SELECT operation_id FROM release_auto_values WHERE release_id=$1 AND field='album_type' AND list_value=ARRAY['Album']`, release)
+	operation := programString(t, app, `SELECT operation_id FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='album_type' AND list_value=ARRAY['Album']`, release)
 	cMatchFixture(app, admin).undo(t, operation)
 	requireAlbumTypeDetail(t, app, &admin, release, []string{"Single"})
 }

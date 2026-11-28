@@ -406,9 +406,9 @@ func TestPostgreSQLCurationFixedScoring(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Cleanup(func() {
 				mustExec(t, app, `DELETE FROM external_links`)
-				mustExec(t, app, `DELETE FROM release_auto_values`)
+				mustExec(t, app, `DELETE FROM release_external_values`)
 				mustExec(t, app, `DELETE FROM release_corrections`)
-				mustExec(t, app, `DELETE FROM track_auto_values`)
+				mustExec(t, app, `DELETE FROM track_external_values`)
 				mustExec(t, app, `DELETE FROM curation_work_states`)
 			})
 			tc.run(t)
@@ -449,7 +449,7 @@ func assertFixedLocalTitleConclusion(t *testing.T, app *integrationTestApplicati
 		t.Fatalf("%s 工作状态与 MusicBrainz 结论应同为 %s，实际 %s、%+v", mode, want, state.Status, rows)
 	}
 	if mode == "script" {
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_auto_values v JOIN operations o ON o.id=v.operation_id
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields v JOIN operations o ON o.id=v.operation_id
 			WHERE v.release_id=$1 AND v.field='title' AND o.origin->>'mode'='model_correction' AND v.text_value='微雨塘'`, release)
 	}
 }

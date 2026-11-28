@@ -13,7 +13,7 @@ import (
 const AlbumTypeRuleVersion int16 = 1
 
 func albumTypeBackfillGroup(e catalog.CurationEvidence, state curation.WorkState) string {
-	if state.AlbumTypeVersion >= AlbumTypeRuleVersion || e.Corrected["album_type"] || e.Automatic["album_type"] {
+	if state.AlbumTypeVersion >= AlbumTypeRuleVersion {
 		return ""
 	}
 	return subjectEvidence("album_type", e, state).ExternalGroupID
@@ -65,7 +65,7 @@ func (w *Worker) backfillAlbumType(ctx context.Context, e catalog.CurationEviden
 		u := unit{w: w, subject: "album_type", id: e.ID, ruleVersion: AlbumTypeRuleVersion}
 		err = u.writeInBatch(ctx, groupID, func(batch, key string) error {
 			_, err := w.writer.Apply(ctx, curation.Request{
-				ReleaseID: e.ID, Fields: map[string]catalog.CorrectionIntent{"album_type": intent}, OnlyEmpty: true,
+				ReleaseID: e.ID, Fields: map[string]catalog.CorrectionIntent{"album_type": intent},
 				Source:  albumTypeSource(e.MatchOperationID),
 				BatchID: batch, Key: key,
 				CheckEvidence: func(ctx context.Context, tx *sql.Tx) error {

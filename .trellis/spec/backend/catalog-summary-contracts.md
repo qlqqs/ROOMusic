@@ -2,6 +2,10 @@
 
 从 Catalog REST 合同的第2节原样拆出，维护历史、收藏与歌单的公共读取端口；HTTP、权限与其余读取仍见[Catalog REST 合同](./catalog-rest-contracts.md)。
 
+## 字段显示与标记
+
+迁移 0120 后，发行与曲目摘要从 `release_effective`、`track_effective` 读取显示值。人工意图优先，其次为有效模型值、扫描值和外部值。同一字段可以同时保存多个外部来源。外部资料被本地值盖住时仍计入 `auto_fields`，该标记也包含模型字段。有人工意图时字段列入 `corrected_fields`。专辑显示名沿用下文的归组标题规则。
+
 ## 公共签名与边界
 
 - 播放历史（阶段 P / M5）只经 catalog 的三个公开读取函数使用目录：`Store.LoadTrackDuration`（present 曲目的时长，未知为 0）与

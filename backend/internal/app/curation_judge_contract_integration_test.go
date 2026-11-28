@@ -361,7 +361,7 @@ func TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection(t *testing.T) {
 				modelWaitResolution(t, f, itemID, "undetermined")
 			}
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, want)
-			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, release)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, release)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, itemID)
 		})
 	}

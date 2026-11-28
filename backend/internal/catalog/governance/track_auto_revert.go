@@ -36,11 +36,19 @@ func (k trackAutoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, id stri
 	if isInvalidation(prior.Fields) {
 		return revertInvalidation(ctx, tx, locked, original, prior.Fields, true)
 	}
+	var after trackAutoRecord
+	if err := json.Unmarshal(original.After, &after); err != nil {
+		return operations.Outcome{}, err
+	}
 	next := make(map[string]*ownedAutoIntent, len(prior.Fields))
 	for _, field := range catalog.TrackCorrectableFields {
 		entry, ok := prior.Fields[field.Name]
 		if !ok {
 			continue
+		}
+		next[field.Name], err = locked.prepareUndo(ctx, field.Name, after.Fields[field.Name].Auto, entry.Auto)
+		if err != nil {
+			return operations.Outcome{}, err
 		}
 		current, ok := locked.Current(field.Name)
 		if !ok {
@@ -49,7 +57,6 @@ func (k trackAutoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, id stri
 		if current.OperationID != original.ID {
 			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"已被操作 "+current.OperationID+" 改写")
 		}
-		next[field.Name] = entry.Auto
 	}
 	out, err := locked.replace(ctx, next)
 	if err != nil {
@@ -81,7 +88,7 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 	for _, r := range records {
 		ids = append(ids, r.ID)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT operation_id::text,track_id::text,field FROM track_auto_values WHERE operation_id=ANY($1::uuid[])`, ids)
+	rows, err := q.QueryContext(ctx, `SELECT operation_id::text,track_id::text,field FROM catalog_track_stored_fields WHERE operation_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -147,8 +154,11 @@ func (trackAutoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Q
 		after := f.ScanValue
 		if f.Correction != nil {
 			after = f.Correction.Value
-		} else if prior.Auto != nil {
-			after = prior.Auto.Value
+		} else {
+			after, err = previewAutoField(ctx, q, "track", before.TrackID, f.Field, record, prior, after)
+			if err != nil {
+				return nil, err
+			}
 		}
 		changes = append(changes, operations.PreviewChange{Field: f.Field, Before: f.EffectiveValue, After: after})
 	}

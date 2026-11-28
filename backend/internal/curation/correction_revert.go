@@ -35,9 +35,7 @@ func (k CorrectionOperations) Describe(ctx context.Context, q operations.Queryer
 	for i, r := range records {
 		ids[i] = r.ID
 	}
-	rows, err := q.QueryContext(ctx, `SELECT v.operation_id::text,count(*),bool_and(v.display_field IS NULL OR CASE WHEN v.track_id IS NULL THEN
- EXISTS(SELECT FROM release_auto_values a WHERE a.release_id=v.release_id AND a.field=v.display_field AND a.operation_id=v.operation_id)
- ELSE EXISTS(SELECT FROM track_auto_values a WHERE a.track_id=v.track_id AND a.field=v.display_field AND a.operation_id=v.operation_id) END)
+	rows, err := q.QueryContext(ctx, `SELECT v.operation_id::text,count(*)
  FROM curation_correction_values v WHERE v.operation_id=ANY($1::uuid[]) AND v.withdrawn_by IS NULL GROUP BY v.operation_id`, ids)
 	if err != nil {
 		return nil, err
@@ -47,11 +45,11 @@ func (k CorrectionOperations) Describe(ctx context.Context, q operations.Queryer
 	for rows.Next() {
 		var id string
 		var n int
-		var available bool
-		if err := rows.Scan(&id, &n, &available); err != nil {
+
+		if err := rows.Scan(&id, &n); err != nil {
 			return nil, err
 		}
-		out[id] = operations.Description{Changes: map[string]any{"kind": correctionMode, "fields": n}, Revertible: available}
+		out[id] = operations.Description{Changes: map[string]any{"kind": correctionMode, "fields": n}, Revertible: true}
 	}
 	return out, rows.Err()
 }
@@ -63,23 +61,19 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return out, err
 	}
-	var snapshots []correctionSnapshot
-	if err := json.Unmarshal(record.Before, &snapshots); err != nil {
-		return out, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,display_field IS NULL FROM curation_correction_values WHERE operation_id=$1 AND withdrawn_by IS NULL AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
+	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,coalesce(display_field,'') FROM curation_correction_values WHERE operation_id=$1 AND withdrawn_by IS NULL AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
 	if err != nil {
 		return out, err
 	}
 	targets := map[string]bool{}
 	type value struct {
 		release, track, field, text string
-		clue                        bool
+		display                     string
 	}
 	var values []value
 	for rows.Next() {
 		var v value
-		if err = rows.Scan(&v.release, &v.track, &v.field, &v.text, &v.clue); err != nil {
+		if err = rows.Scan(&v.release, &v.track, &v.field, &v.text, &v.display); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -98,22 +92,6 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if err != nil {
 		return out, err
 	}
-	for i := len(snapshots) - 1; i >= 0; i-- {
-		s := snapshots[i]
-		if !targets[s.Release] {
-			continue
-		}
-		part := record
-		part.TargetID = s.Release
-		part.Before = s.State
-		kind := governance.AutoCorrectionOperations(k.Writer)
-		if s.Track != "" {
-			kind = governance.TrackAutoCorrectionOperations(k.Writer)
-		}
-		if _, err = WithFieldArtistLinks(kind).Revert(ctx, tx, id, part); err != nil {
-			return out, err
-		}
-	}
 	suppressedRoles := map[[2]string]bool{}
 	for _, v := range values {
 		if IsRoleCreditField(v.field) {
@@ -126,12 +104,25 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 			}
 			continue
 		}
-		if !v.clue {
-			continue
-		}
 		kind, target := "release", v.release
 		if v.track != "" {
 			kind, target = "track", v.track
+		}
+		if v.display != "" {
+			handled, err := k.Writer.SuppressCreditParts(ctx, tx, record.ID, kind, target, v.display, id, operations.ActorID(ctx))
+			if err != nil {
+				return out, err
+			}
+			if !handled {
+				intent, err := correctionIntent(v.display, v.text)
+				if err != nil {
+					return out, err
+				}
+				if err = suppressField(ctx, tx, kind, target, v.display, intent, id, operations.ActorID(ctx)); err != nil {
+					return out, err
+				}
+			}
+			continue
 		}
 		if err = insertSuppression(ctx, tx, kind, target, "correction_"+v.field, operations.Fingerprint(v.text), v.text, id, operations.ActorID(ctx)); err != nil {
 			return out, err
@@ -143,7 +134,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if err = refreshCorrectionGroups(ctx, tx, changedIDs, false, ""); err != nil {
 		return out, err
 	}
-	if err = refreshCorrectionRoleOwners(ctx, tx, []string{record.ID}, release); err != nil {
+	if err = refreshCorrectionFieldOwners(ctx, tx, []string{record.ID}, release); err != nil {
 		return out, err
 	}
 	after, err := catalog.LoadCurationEvidence(ctx, tx, changedIDs)

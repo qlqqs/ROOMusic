@@ -105,7 +105,7 @@ func artistMediaPage(ctx context.Context, db catalog.Queryer, pageSQL string, ar
 			FROM credited_tracks c JOIN curation_stable_releases stable ON stable.id=c.release_id JOIN release_effective r ON r.id=c.release_id
 			LEFT JOIN release_field_decisions d ON d.release_id=r.id AND d.field_key='title'
 			LEFT JOIN release_corrections rc ON rc.release_id=r.id AND rc.field='title'
-			LEFT JOIN release_auto_values a ON a.release_id=r.id AND a.field='title'
+			LEFT JOIN catalog_release_display_fields a ON a.release_id=r.id AND a.field='title'
 			WHERE c.canonical_id=p.canonical_id ORDER BY r.title,r.year,r.id LIMIT 8
 		) sample),
 		(SELECT COALESCE(jsonb_agg(to_jsonb(sample) ORDER BY name),'[]') FROM (
@@ -114,7 +114,7 @@ func artistMediaPage(ctx context.Context, db catalog.Queryer, pageSQL string, ar
 			FROM credited_tracks c JOIN curation_stable_releases stable ON stable.id=c.release_id JOIN track_effective t ON t.id=c.id
 			LEFT JOIN track_observations o ON o.track_id=t.id AND o.field_name='title'
 			LEFT JOIN track_corrections tc ON tc.track_id=t.id AND tc.field='title'
-			LEFT JOIN track_auto_values a ON a.track_id=t.id AND a.field='title'
+			LEFT JOIN catalog_track_display_fields a ON a.track_id=t.id AND a.field='title'
 			WHERE c.canonical_id=p.canonical_id ORDER BY t.title,t.id LIMIT 12
 		) sample),
 		EXISTS(SELECT FROM credited_tracks c WHERE c.canonical_id=p.canonical_id),

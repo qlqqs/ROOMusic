@@ -64,11 +64,9 @@ func AutoValueKey(field string, intent catalog.CorrectionIntent) (json.RawMessag
 
 // LockedAutoRelease 只在取得目录写锁与发行行锁的事务内使用。
 type LockedAutoRelease struct {
-	tx           *sql.Tx
-	id           string
 	revision     int64
 	editRevision int64
-	current      map[string]catalog.AutoValue
+	fieldStorage
 }
 
 // LockAutoRelease 锁定可见发行，供调用方随后在同一事务内核对设置、批次与不再提出标记。
@@ -84,7 +82,7 @@ func lockAutoRelease(ctx context.Context, tx *sql.Tx, releaseID string, requireV
 }
 
 func lockAutoReleaseRow(ctx context.Context, tx *sql.Tx, releaseID string, requireVisible bool) (*LockedAutoRelease, error) {
-	locked := &LockedAutoRelease{tx: tx, id: releaseID}
+	locked := &LockedAutoRelease{fieldStorage: fieldStorage{tx: tx, target: "release", id: releaseID}}
 	var err error
 	if requireVisible {
 		err = tx.QueryRowContext(ctx, `SELECT auto_revision,edit_revision FROM releases WHERE releases.id=$1::uuid AND `+
@@ -96,10 +94,6 @@ func lockAutoReleaseRow(ctx context.Context, tx *sql.Tx, releaseID string, requi
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, operations.NotFound("not_found", "发行版本不存在")
 	}
-	if err != nil {
-		return nil, err
-	}
-	locked.current, err = catalog.LoadAutoValues(ctx, tx, releaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -135,13 +129,8 @@ func (r *LockedAutoRelease) Bump(ctx context.Context) (expected, result int64, e
 	return expected, r.revision, err
 }
 
-// Current 返回锁定时该字段的自动值；没有记录与明确设空可以区分。
-func (r *LockedAutoRelease) Current(field string) (catalog.AutoValue, bool) {
-	value, ok := r.current[field]
-	return value, ok
-}
-
 type ownedAutoIntent struct {
+	SnapshotID string `json:"snapshot_id,omitempty"`
 	catalog.CorrectionIntent
 	OperationID string                  `json:"operation_id"`
 	WriterLevel catalog.AutoWriterLevel `json:"writer_level,omitempty"`
@@ -149,7 +138,7 @@ type ownedAutoIntent struct {
 }
 
 func ownedIntent(v catalog.AutoValue) *ownedAutoIntent {
-	return &ownedAutoIntent{CorrectionIntent: v.Intent(), OperationID: v.OperationID, WriterLevel: v.WriterLevel, ScanBasis: v.ScanBasis}
+	return &ownedAutoIntent{CorrectionIntent: v.Intent(), OperationID: v.OperationID, WriterLevel: v.WriterLevel, ScanBasis: v.ScanBasis, SnapshotID: v.SnapshotID}
 }
 
 type autoFieldState struct {
@@ -171,35 +160,17 @@ type autoRecordState struct {
 }
 
 // Write 写入已由 NormalizeAutoFields 规范化、由调用方过滤后的字段，返回供 Run 保存的前后态。
-func (r *LockedAutoRelease) Write(ctx context.Context, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, expected map[string]json.RawMessage) (operations.Outcome, error) {
-	return writeAutoFields(ctx, r, operationID, fields, level, expected)
+func (r *LockedAutoRelease) Write(ctx context.Context, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage) (operations.Outcome, error) {
+	return writeAutoFields(ctx, r, operationID, fields, level, basis)
 }
 
-func writeAutoFields(ctx context.Context, target lockedAutoFields, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, expected map[string]json.RawMessage) (operations.Outcome, error) {
+func writeAutoFields(ctx context.Context, target lockedAutoFields, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage) (operations.Outcome, error) {
 	if len(fields) == 0 {
 		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有需要写入的自动值")
 	}
-	scan, err := target.scanBasis(ctx)
-	if err != nil {
-		return operations.Outcome{}, err
-	}
 	next := make(map[string]*ownedAutoIntent, len(fields))
 	for name, intent := range fields {
-		if expected != nil {
-			same, err := sameScanValue(expected[name], scan[name])
-			if err != nil {
-				return operations.Outcome{}, err
-			}
-			if !same {
-				return operations.Outcome{}, operations.Conflict("item_stale", "计划依据的扫描值已变更")
-			}
-		}
-		basis := scan[name]
-		// MusicBrainz 发行组类型独立于扫描标签，标签变化不会使它过期。
-		if name == "album_type" && level == catalog.LevelProgramExternal {
-			basis = nil
-		}
-		next[name] = &ownedAutoIntent{CorrectionIntent: intent, OperationID: operationID, WriterLevel: level, ScanBasis: basis}
+		next[name] = &ownedAutoIntent{CorrectionIntent: intent, OperationID: operationID, WriterLevel: level, ScanBasis: basis[name]}
 	}
 	return target.replace(ctx, next)
 }
@@ -222,14 +193,14 @@ func (r *LockedAutoRelease) replace(ctx context.Context, next map[string]*ownedA
 			previous.Auto = ownedIntent(old)
 		}
 		before.Fields[field.Name] = previous
-		if err := r.writeIntent(ctx, field, value); err != nil {
+		if err := r.write(ctx, field.Name, value); err != nil {
 			return operations.Outcome{}, err
 		}
 	}
 	if _, err := r.tx.ExecContext(ctx, "UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1::uuid", r.id); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := refreshGovernedRelease(ctx, r.tx, r.id); err != nil {
+	if err := RefreshReleaseFields(ctx, r.tx, r.id); err != nil {
 		return operations.Outcome{}, err
 	}
 	effective, err = loadFieldValues(ctx, r.tx, releasesql.ReleaseSource, r.id)
@@ -244,20 +215,6 @@ func (r *LockedAutoRelease) replace(ctx context.Context, next map[string]*ownedA
 	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: r.id, ExpectedRevision: r.revision, ResultRevision: r.revision + 1, Before: before, After: after}, nil
 }
 
-func (r *LockedAutoRelease) scanBasis(ctx context.Context) (map[string]json.RawMessage, error) {
+func (r *LockedAutoRelease) ScanBasis(ctx context.Context) (map[string]json.RawMessage, error) {
 	return catalog.ReleaseScanBasis(ctx, r.tx, r.id)
-}
-
-func (r *LockedAutoRelease) writeIntent(ctx context.Context, field catalog.CorrectableField, value *ownedAutoIntent) error {
-	if value == nil {
-		_, err := r.tx.ExecContext(ctx, "DELETE FROM release_auto_values WHERE release_id=$1 AND field=$2", r.id, field.Name)
-		return err
-	}
-	text, year, genres := intentColumns(field, &value.CorrectionIntent)
-	_, err := r.tx.ExecContext(ctx, `INSERT INTO release_auto_values(release_id,field,mode,text_value,year_value,list_value,operation_id,writer_level,scan_basis)
-		VALUES($1,$2,$3,$4,$5,$6::text[],$7,NULLIF($8::smallint,0),$9::jsonb) ON CONFLICT(release_id,field) DO UPDATE SET
-		mode=excluded.mode,text_value=excluded.text_value,year_value=excluded.year_value,list_value=excluded.list_value,
-		operation_id=excluded.operation_id,writer_level=excluded.writer_level,scan_basis=excluded.scan_basis`,
-		r.id, field.Name, value.Mode, text, year, genres, value.OperationID, value.WriterLevel, []byte(value.ScanBasis))
-	return err
 }

@@ -80,11 +80,19 @@ func (k autoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID 
 	if isInvalidation(prior.Fields) {
 		return revertInvalidation(ctx, tx, locked, original, prior.Fields, false)
 	}
+	after, err := readAutoState(original.After)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
 	next := make(map[string]*ownedAutoIntent, len(prior.Fields))
 	for _, field := range catalog.CorrectableFields {
 		entry, changed := prior.Fields[field.Name]
 		if !changed {
 			continue
+		}
+		next[field.Name], err = locked.prepareUndo(ctx, field.Name, after.Fields[field.Name].Auto, entry.Auto)
+		if err != nil {
+			return operations.Outcome{}, err
 		}
 		current, exists := locked.Current(field.Name)
 		if !exists {
@@ -93,7 +101,6 @@ func (k autoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID 
 		if current.OperationID != original.ID {
 			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"已被操作 "+current.OperationID+" 改写")
 		}
-		next[field.Name] = entry.Auto
 	}
 	outcome, err := locked.replace(ctx, next)
 	if err != nil {
@@ -125,18 +132,18 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 	for id := range infos {
 		ids = append(ids, id)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT release_id::text, field, operation_id::text FROM release_auto_values WHERE release_id=ANY($1::uuid[])`, ids)
+	rows, err := q.QueryContext(ctx, `SELECT release_id::text, field, operation_id::text FROM catalog_release_stored_fields WHERE release_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	owners := map[[2]string]string{}
+	owners := map[[3]string]bool{}
 	for rows.Next() {
 		var id, field, owner string
 		if err := rows.Scan(&id, &field, &owner); err != nil {
 			return nil, err
 		}
-		owners[[2]string{id, field}] = owner
+		owners[[3]string{id, field, owner}] = true
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -163,7 +170,7 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 					break
 				}
 				changes = append(changes, map[string]any{"field": field.Name, "before": prior.display(), "after": next.display()})
-				d.Revertible = d.Revertible && owners[[2]string{record.TargetID, field.Name}] == record.ID
+				d.Revertible = d.Revertible && owners[[3]string{record.TargetID, field.Name, record.ID}]
 			}
 			if len(changes) == len(before.Fields) {
 				kind := operations.TypeReleaseAutoCorrection
@@ -209,8 +216,11 @@ func (autoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Querye
 		after := scan[i]
 		if correction, ok := corrections[field.Name]; ok {
 			after = correction.Value
-		} else if prior.Auto != nil {
-			after = prior.Auto.Value
+		} else {
+			after, err = previewAutoField(ctx, q, "release", record.TargetID, field.Name, record, prior, after)
+			if err != nil {
+				return nil, err
+			}
 		}
 		changes = append(changes, operations.PreviewChange{Field: field.Name, Before: effective[i], After: after})
 	}

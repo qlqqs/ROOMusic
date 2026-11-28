@@ -31,7 +31,7 @@ func requireProgramTrackFields(t *testing.T, f *programFixture, release, track, 
 	t.Helper()
 	f.assertCount(t, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title=$2 AND artist=$3`, track, title, artist)
 	f.assertCount(t, written, `
-		SELECT count(*) FROM track_auto_values v JOIN operations o ON o.id=v.operation_id
+		SELECT count(*) FROM track_external_values v JOIN operations o ON o.id=v.operation_id
 		WHERE v.track_id=$1 AND o.target_id=$2 AND o.operation_type='track_auto_correction'
 		  AND o.origin->>'provider_kind'='source' AND o.origin->>'provider'='musicbrainz'`, track, release)
 }
@@ -85,12 +85,11 @@ func TestPostgreSQLCurationProgramTrackFields(t *testing.T) {
 		f.assertCount(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND result->>'track_fields'='done'`, release)
 	}
 	requireProgramTrackFields(t, f, album, tracks[0], "外部曲名 1", "外部艺人 1", 2)
-	requireProgramTrackFields(t, f, album, tracks[1], "外部曲名 2", "外部艺人 2", 2)
-	requireProgramTrackFields(t, f, album, tracks[2], "人工曲名", "既有自动艺人", 0)
-	requireTrackAutoOwner(t, f.curationFixture, tracks[2], "artist", "既有自动艺人", automatic)
-	requireTrackAutoOwner(t, f.curationFixture, tracks[2], "title", "", "")
+	requireProgramTrackFields(t, f, album, tracks[1], "02-文件名", "外部艺人 2", 2)
+	requireProgramTrackFields(t, f, album, tracks[2], "人工曲名", "外部艺人 3", 2)
+	f.assertCount(t, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND source='fixture' AND field='artist' AND operation_id=$2`, tracks[2], automatic)
 	requireProgramTrackFields(t, f, album, tracks[3], "04-文件名", "未知艺术家", 0)
-	f.assertCount(t, 0, `SELECT count(*) FROM track_auto_values WHERE track_id=$1`, tracks[3])
+	f.assertCount(t, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, tracks[3])
 	requireProgramTrackFields(t, f, single, singleTrack, "单曲曲名", "单曲艺人", 2)
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='track' AND object_id=$1 AND external_id=$2`, singleTrack, recording.ID)
 }
@@ -146,7 +145,7 @@ func TestPostgreSQLCurationTrackFieldsBackfillOnce(t *testing.T) {
 				if !reflect.DeepEqual(after, before) {
 					t.Fatalf("暂时失败改变工作状态，之前 %+v，之后 %+v", before, after)
 				}
-				f.assertCount(t, 0, `SELECT count(*) FROM track_auto_values WHERE track_id=$1`, track)
+				f.assertCount(t, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, track)
 				return
 			}
 			var result map[string]any
@@ -157,9 +156,9 @@ func TestPostgreSQLCurationTrackFieldsBackfillOnce(t *testing.T) {
 				t.Fatalf("补做结果 %+v，状态之前 %+v，之后 %+v", result, before, after)
 			}
 			if tc.marker == "done" {
-				requireProgramTrackFields(t, f, f.a, track, "补做曲名", "Artist A", 1)
+				requireProgramTrackFields(t, f, f.a, track, "存量文件名", "Artist A", 1)
 			} else {
-				f.assertCount(t, 0, `SELECT count(*) FROM track_auto_values WHERE track_id=$1`, track)
+				f.assertCount(t, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, track)
 			}
 			// 完整轮询会再次读到扫描层的待补标题。
 			f.clock.advance(t, 7*time.Hour)
@@ -206,7 +205,7 @@ func TestPostgreSQLCurationLyricsUsesEffectiveArtist(t *testing.T) {
 		curation.SourceRegistration{Declaration: lrclib.Declaration(), Lyrics: lyrics}).WithScanCheck(f.scanCheck)
 	f.run(t)
 
-	requireProgramTrackFields(t, f, f.a, track, scannedTitle, "补全歌词艺人", 1)
+	requireProgramTrackFields(t, f, f.a, track, scannedTitle, "补全歌词艺人", 2)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM tracks WHERE id=$1 AND artist='未知艺术家'`, track)
 	want := []sources.LyricsQuery{{Title: scannedTitle, Artist: "补全歌词艺人", Album: "Album A", DurationSeconds: 100}}
 	if !reflect.DeepEqual(lyrics.queries, want) {

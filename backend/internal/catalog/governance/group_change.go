@@ -175,7 +175,7 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 		if _, err := tx.ExecContext(ctx, `UPDATE releases SET group_id=$2::uuid, edit_revision = edit_revision + 1 WHERE id=$1::uuid`, request.ReleaseID, target); err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := refreshGovernedRelease(ctx, tx, request.ReleaseID); err != nil {
+		if err := RefreshReleaseFields(ctx, tx, request.ReleaseID); err != nil {
 			return operations.Outcome{}, err
 		}
 		return operations.Outcome{

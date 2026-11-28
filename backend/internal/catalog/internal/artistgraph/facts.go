@@ -31,8 +31,8 @@ type localArtistSource struct {
 
 func localArtistNames(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]localArtistSource, error) {
 	rows, err := tx.QueryContext(ctx, `WITH owners AS (
- SELECT a.operation_id,a.release_id AS target FROM release_auto_values a WHERE a.field='album_artist' AND a.release_id=ANY($1::uuid[])
- UNION ALL SELECT a.operation_id,t.id FROM media m JOIN tracks t ON t.medium_id=m.id JOIN track_auto_values a ON a.track_id=t.id AND a.field='artist' WHERE m.release_id=ANY($1::uuid[])
+ SELECT a.operation_id,a.release_id AS target FROM catalog_release_display_fields a WHERE a.field='album_artist' AND a.release_id=ANY($1::uuid[])
+ UNION ALL SELECT a.operation_id,t.id FROM media m JOIN tracks t ON t.medium_id=m.id JOIN catalog_track_display_fields a ON a.track_id=t.id AND a.field='artist' WHERE m.release_id=ANY($1::uuid[])
  ), parts AS (
  SELECT p.* FROM owners o JOIN local_credit_parts p ON (p.operation_id,p.target_id)=(o.operation_id,o.target) WHERE p.role IN ('album_artist','track_artist','release_artist')
  ), sources AS (
@@ -140,7 +140,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='artist'),''),
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='album_artist'),'')
  FROM releases r LEFT JOIN release_corrections c ON c.release_id=r.id AND c.field='album_artist'
- LEFT JOIN release_auto_values a ON a.release_id=r.id AND a.field='album_artist' WHERE r.id=ANY($1::uuid[]) ORDER BY r.id`, ids)
+ LEFT JOIN catalog_release_display_fields a ON a.release_id=r.id AND a.field='album_artist' WHERE r.id=ANY($1::uuid[]) ORDER BY r.id`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
  COALESCE((SELECT jsonb_agg(jsonb_build_object('role',c.role,'name',c.name,'source',c.source) ORDER BY c.role,c.position,c.id) FROM track_credits c WHERE c.track_id=t.id),'[]'::jsonb)
  FROM tracks t JOIN media m ON m.id=t.medium_id LEFT JOIN track_observations o ON o.track_id=t.id AND o.field_name='artist'
  LEFT JOIN track_corrections tc ON tc.track_id=t.id AND tc.field='artist'
- LEFT JOIN track_auto_values ta ON ta.track_id=t.id AND ta.field='artist'
+ LEFT JOIN catalog_track_display_fields ta ON ta.track_id=t.id AND ta.field='artist'
  WHERE m.release_id=ANY($1::uuid[]) ORDER BY t.id`, ids)
 	if err != nil {
 		return nil, err
@@ -282,12 +282,12 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
  WHERE r.id=p.release_id AND r.id=ANY($1::uuid[]) AND
  CASE WHEN p.track_id IS NULL THEN
     EXISTS(SELECT FROM release_corrections c WHERE c.release_id=r.id AND c.field='album_artist')
-    OR EXISTS(SELECT FROM release_auto_values a WHERE a.release_id=r.id AND a.field='album_artist')
+    OR EXISTS(SELECT FROM catalog_release_display_fields a WHERE a.release_id=r.id AND a.field='album_artist')
     OR p.local_text<>btrim(CASE p.role WHEN 'release_artist' THEN r.artist ELSE coalesce(r.album_artist,'') END)
  ELSE NOT EXISTS(SELECT FROM tracks t JOIN media m ON m.id=t.medium_id
     WHERE t.id=p.track_id AND m.release_id=p.release_id AND t.source_status='present' AND btrim(t.artist)=p.local_text
     AND NOT EXISTS(SELECT FROM track_corrections c WHERE c.track_id=t.id AND c.field='artist')
-    AND NOT EXISTS(SELECT FROM track_auto_values a WHERE a.track_id=t.id AND a.field='artist')) END`, ids); err != nil {
+    AND NOT EXISTS(SELECT FROM catalog_track_display_fields a WHERE a.track_id=t.id AND a.field='artist')) END`, ids); err != nil {
 		return nil, err
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT CASE WHEN track_id IS NULL THEN release_id::text END,track_id::text,role,name,position

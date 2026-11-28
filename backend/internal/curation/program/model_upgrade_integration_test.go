@@ -158,7 +158,7 @@ func TestPostgreSQLProgramUpgrade108ToCurrentRechecksModelMatches(t *testing.T) 
 	if got, s := load(f.releaseID); got.ExternalID != "" || got.Tracks[0].ExternalID != "" || s.Status != "pending" || s.Generation != 8 {
 		t.Fatalf("应撤回错误单曲和同次录音对应并重新排队：%+v / %+v", got, s)
 	}
-	count(0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='barcode'`, f.releaseID)
+	count(0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='barcode'`, f.releaseID)
 	count(0, `SELECT count(*) FROM curation_suppressions WHERE target_id IN ($1,$2)`, f.releaseID, wrongTrack)
 	count(0, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1`, f.releaseID)
 	// 重查只读取旧编号，随后新一轮才按本地原声带名查询。

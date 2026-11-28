@@ -144,7 +144,7 @@ func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id=$1::uuid`, original.TargetID); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := refreshGovernedRelease(ctx, tx, original.TargetID); err != nil {
+	if err := RefreshReleaseFields(ctx, tx, original.TargetID); err != nil {
 		return operations.Outcome{}, err
 	}
 	effectiveAfter, err := loadFieldValues(ctx, tx, releasesql.ReleaseSource, original.TargetID)
@@ -297,7 +297,7 @@ func (k groupChangeKind) revertGroup(ctx context.Context, tx *sql.Tx, operationI
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET group_id=$2::uuid, edit_revision = edit_revision + 1 WHERE id=$1::uuid`, original.TargetID, origin); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := refreshGovernedRelease(ctx, tx, original.TargetID); err != nil {
+	if err := RefreshReleaseFields(ctx, tx, original.TargetID); err != nil {
 		return operations.Outcome{}, err
 	}
 	if !withdraw && recordedAfter.Action == GroupJoin && len(original.Origin) > 0 {

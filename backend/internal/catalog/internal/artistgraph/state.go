@@ -8,7 +8,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
-const Version = 7
+const Version = 8
 
 var ErrVersion = errors.New("artist projection version mismatch")
 

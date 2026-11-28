@@ -375,7 +375,7 @@ func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
  SELECT text_value FROM (
    SELECT text_value, 1 AS priority FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
    UNION ALL
-   SELECT text_value, 2 FROM release_auto_values WHERE release_id=$1::uuid AND field='album_artist'
+   SELECT text_value, 2 FROM catalog_release_display_fields WHERE release_id=$1::uuid AND field='album_artist'
  ) layers ORDER BY priority LIMIT 1
 ) SELECT role,name,NULL::text,`+releasesql.ReleaseCreditArtistRefsProjection+` FROM (
  SELECT credit.role,credit.name,credit.position FROM release_credits credit

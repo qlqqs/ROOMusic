@@ -361,6 +361,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 120 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, correctionRollbackFixture)
+			}
 			if m.Version == 117 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, correctionGroupRollbackSeed)
@@ -868,6 +872,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 120 {
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0120 再次升级改变了分层数据：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 117 {
 				assertCorrectionGroupMigration(t, db)
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {

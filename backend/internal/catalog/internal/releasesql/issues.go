@@ -27,7 +27,7 @@ const (
 			  AND correction.field = CASE decision.field_key WHEN 'artist' THEN 'album_artist' ELSE decision.field_key END
 		  )
 		  AND NOT EXISTS (
-			SELECT 1 FROM release_auto_values auto_value
+			SELECT 1 FROM catalog_release_automatic_fields auto_value
 			WHERE auto_value.release_id = decision.release_id
 			  AND auto_value.field = CASE decision.field_key WHEN 'artist' THEN 'album_artist' ELSE decision.field_key END
 		  )`

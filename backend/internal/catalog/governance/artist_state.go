@@ -226,7 +226,10 @@ func affectedArtistReleases(ctx context.Context, q operations.Queryer, ids []str
 	tracks, err := countArtistParticipants(ctx, q, ids, nil, nil)
 	return releases, tracks, err
 }
-func refreshGovernedRelease(ctx context.Context, tx *sql.Tx, id string) error {
+func RefreshTrackFields(ctx context.Context, tx *sql.Tx, id string) error {
+	return searchindex.RefreshTrack(ctx, tx, id)
+}
+func RefreshReleaseFields(ctx context.Context, tx *sql.Tx, id string) error {
 	if err := artistgraph.Refresh(ctx, tx, []string{id}); err != nil {
 		return err
 	}

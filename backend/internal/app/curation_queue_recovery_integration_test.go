@@ -85,7 +85,7 @@ func TestPostgreSQL整理重启复用响应及已提交写入(t *testing.T) {
 	f.start(t)
 	waitForStop("对应写入后")
 	owner := f.linkOwner(t, f.a)
-	f.assertCount(t, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='label'`, f.a)
+	f.assertCount(t, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='label'`, f.a)
 
 	connect(f.scanCheck)
 	f.run(t)
@@ -94,7 +94,7 @@ func TestPostgreSQL整理重启复用响应及已提交写入(t *testing.T) {
 		t.Fatalf("恢复后的结论 %+v，对应操作 %s，MusicBrainz 请求数 %d", state, f.linkOwner(t, f.a), requests.Load())
 	}
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='external_link'`, f.a)
-	f.assertCount(t, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='label'`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='label'`, f.a)
 	f.assertCount(t, 2, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'`, f.a)
 	f.assertCount(t, 2, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
 		WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)

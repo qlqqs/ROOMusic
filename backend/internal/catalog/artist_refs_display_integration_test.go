@@ -122,8 +122,8 @@ func TestPostgreSQLArtistRefsReleaseDisplayBySource(t *testing.T) {
  INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
  VALUES($1::uuid,$2::uuid,'release_auto_correction','release',$3::uuid,$4::uuid,'f',1,2,'{}','{}','{}','test') RETURNING id
  )
- INSERT INTO release_auto_values(release_id,field,mode,text_value,operation_id)
- SELECT $3::uuid,'album_artist','set',$5,id FROM operation`, uuid.New(), f.actorID, r.releaseID, uuid.New(), artistDisplayAlias)
+ INSERT INTO release_unscoped_model_values(release_id,field,source,mode,value,operation_id)
+ SELECT $3::uuid,'album_artist','fixture','set',to_jsonb($5::text),id FROM operation`, uuid.New(), f.actorID, r.releaseID, uuid.New(), artistDisplayAlias)
 		}
 	}
 	target := publishMergedArtistDisplayFixture(t, f.placementFixture, artistDisplayAlias, secondAlias)

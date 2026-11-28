@@ -160,26 +160,28 @@ func TestPostgreSQLCorrectionWritesAuthorityAndArtistProjection(t *testing.T) {
 	}
 	completeCorrection(t, f, run, f.batch(t, "model"), item, fields...)
 	b3RequireCount(t, f.application, 3, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field IN ('album','title','artist')`, release)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field IN ('year','album_artist')`, release)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field IN ('year','album_artist')`, release)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM local_credit_parts WHERE target_id=$1 AND parts='["青空","白云","青空"]' AND joins='[" feat. "," & "]'`, track)
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM artist_credits WHERE track_id=$1 AND role='track_artist' AND layer='auto'`, track)
 
 	batch := f.batch(t, "program")
 	replacement := autoRequest(release, "musicbrainz", batch, map[string]any{"title": "外部专辑"})
-	replacement.OnlyEmpty = true
+
 	external, err := f.writer.Apply(t.Context(), replacement)
 	requireCurationOK(t, err)
 	if len(external.Written) != 1 || len(external.Skipped) != 0 {
-		t.Fatalf("外部值应接管路径专辑名，实际 %+v", external)
+		t.Fatalf("外部值应保存路径专辑名的对应值，实际 %+v", external)
 	}
 	title, err := f.writer.ApplyTrack(t.Context(), curation.TrackRequest{
-		TrackID: track, ReleaseID: release, BatchID: batch, Key: uuid.New(), OnlyEmpty: true, Source: replacement.Source,
+		TrackID: track, ReleaseID: release, BatchID: batch, Key: uuid.New(), Source: replacement.Source,
 		Fields: map[string]catalog.CorrectionIntent{"title": autoIntent("外部曲名")},
 	})
-	requireCurationProblem(t, err, "nothing_to_apply", "字段已占用")
-	if len(title.Written) != 0 || title.Skipped["title"] != "occupied" {
-		t.Fatalf("标签修正应占住自动曲名槽位，实际 %+v", title)
+	requireCurationOK(t, err)
+	if len(title.Written) != 1 {
+		t.Fatalf("外部曲名写入 %+v", title)
 	}
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND operation_id=$2`, track, title.OperationID)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title='合成曲 (Live)'`, track)
 	f.undo(t, external.OperationID)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='出处专辑' AND year=2025`, release)
 }
@@ -225,10 +227,10 @@ func TestPostgreSQLCorrectionLegacyReadingBlocksExternalWrite(t *testing.T) {
 	completeCorrection(t, f, run, f.batch(t, "model"), item, field)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, value)
 	req := autoRequest(release, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "外部专辑"})
-	req.OnlyEmpty = true
+
 	applied, err := f.writer.Apply(t.Context(), req)
-	requireCurationProblem(t, err, "nothing_to_apply", "字段已占用")
-	if applied.Skipped["title"] != "occupied" {
+	requireCurationOK(t, err)
+	if len(applied.Written) != 1 {
 		t.Fatalf("旧编码读法应与真实标签同权：%+v", applied)
 	}
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, value)

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 )
@@ -87,7 +89,7 @@ func loadReleaseFieldNames(ctx context.Context, database Queryer, releaseIDs []s
 	return loadFieldNames(ctx, database, releaseIDs, CorrectableFields, `SELECT release_id::text, field, true FROM release_corrections
 		WHERE release_id=ANY($1::text[]::uuid[])
 		UNION ALL
-		SELECT release_id::text, field, false FROM release_auto_values
+		SELECT release_id::text, field, false FROM catalog_release_automatic_fields
 		WHERE release_id=ANY($1::text[]::uuid[])`)
 }
 
@@ -95,7 +97,7 @@ func loadTrackFieldNames(ctx context.Context, database Queryer, ids []string) (m
 	return loadFieldNames(ctx, database, ids, TrackCorrectableFields, `SELECT track_id::text, field, true FROM track_corrections
 		WHERE track_id=ANY($1::text[]::uuid[])
 		UNION ALL
-		SELECT track_id::text, field, false FROM track_auto_values
+		SELECT track_id::text, field, false FROM catalog_track_automatic_fields
 		WHERE track_id=ANY($1::text[]::uuid[])`)
 }
 
@@ -124,6 +126,9 @@ func loadFieldNames(ctx context.Context, database Queryer, ids []string, order [
 	}
 	namesByID := make(map[string]fieldNames, len(ids))
 	for _, id := range ids {
+		if _, done := namesByID[id]; done {
+			continue
+		}
 		fields := fieldsByID[id]
 		names := fieldNames{corrected: []string{}}
 		for _, field := range order {
@@ -132,6 +137,14 @@ func loadFieldNames(ctx context.Context, database Queryer, ids []string, order [
 				names.corrected = append(names.corrected, field.Name)
 			case present:
 				names.automatic = append(names.automatic, field.Name)
+			}
+			delete(fields, field.Name)
+		}
+		for _, name := range slices.Sorted(maps.Keys(fields)) {
+			if fields[name] {
+				names.corrected = append(names.corrected, name)
+			} else {
+				names.automatic = append(names.automatic, name)
 			}
 		}
 		namesByID[id] = names
@@ -175,19 +188,10 @@ const (
 	LevelProgramExternal
 )
 
-// EffectiveLevel 只在读取缺少级别的旧自动行时使用。
-func (v AutoValue) EffectiveLevel() AutoWriterLevel {
-	if v.WriterLevel != 0 {
-		return v.WriterLevel
-	}
-	if v.ProviderKind == "source" {
-		return LevelProgramExternal
-	}
-	return LevelModelExternal
-}
-
 // AutoValue 是自动层当前的意图与来源。明确留空时只记录模式。
 type AutoValue struct {
+	HiddenByScan bool            `json:"-"`
+	SnapshotID   string          `json:"-"`
 	WriterLevel  AutoWriterLevel `json:"-"`
 	ScanBasis    json.RawMessage `json:"-"`
 	Mode         string          `json:"mode"`
@@ -204,8 +208,9 @@ func (v AutoValue) Intent() CorrectionIntent {
 
 func LoadAutoValues(ctx context.Context, database Queryer, releaseID string) (map[string]AutoValue, error) {
 	rows, err := database.QueryContext(ctx, `SELECT a.field, a.mode, a.text_value, a.year_value, to_jsonb(a.list_value)::text,
- a.operation_id::text, o.origin->>'provider_kind', o.origin->>'provider', COALESCE(a.writer_level,0),a.scan_basis
- FROM release_auto_values a JOIN operations o ON o.id=a.operation_id WHERE a.release_id=$1::uuid`, releaseID)
+ a.operation_id::text, coalesce(o.origin->>'provider_kind',''), coalesce(o.origin->>'provider',''), COALESCE(a.writer_level,0),a.scan_basis,
+ NOT a.model AND NOT catalog_release_external_gap(base,a.field)
+ FROM catalog_release_automatic_fields a JOIN releases base ON base.id=a.release_id JOIN operations o ON o.id=a.operation_id WHERE a.release_id=$1::uuid AND a.field=ANY($2::text[])`, releaseID, CorrectableFieldNames())
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +222,7 @@ func LoadAutoValues(ctx context.Context, database Queryer, releaseID string) (ma
 		var basis []byte
 		var text, list sql.NullString
 		var year sql.NullInt64
-		if err := rows.Scan(&name, &value.Mode, &text, &year, &list, &value.OperationID, &value.ProviderKind, &value.Provider, &value.WriterLevel, &basis); err != nil {
+		if err := rows.Scan(&name, &value.Mode, &text, &year, &list, &value.OperationID, &value.ProviderKind, &value.Provider, &value.WriterLevel, &basis, &value.HiddenByScan); err != nil {
 			return nil, err
 		}
 		intent, err := decodeIntent(name, value.Mode, text, list, year)
@@ -255,8 +260,9 @@ func LoadTrackCorrectionIntents(ctx context.Context, database Queryer, trackID s
 
 func LoadTrackAutoValues(ctx context.Context, database Queryer, trackID string) (map[string]AutoValue, error) {
 	rows, err := database.QueryContext(ctx, `SELECT a.field, a.mode, a.text_value, a.operation_id::text,
-		o.origin->>'provider_kind', o.origin->>'provider', COALESCE(a.writer_level,0),a.scan_basis
-		FROM track_auto_values a JOIN operations o ON o.id=a.operation_id WHERE a.track_id=$1::uuid`, trackID)
+		coalesce(o.origin->>'provider_kind',''), coalesce(o.origin->>'provider',''), COALESCE(a.writer_level,0),a.scan_basis,
+ NOT a.model AND NOT catalog_track_external_gap(base,a.field)
+		FROM catalog_track_automatic_fields a JOIN tracks base ON base.id=a.track_id JOIN operations o ON o.id=a.operation_id WHERE a.track_id=$1::uuid AND a.field IN ('title','artist')`, trackID)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +272,7 @@ func LoadTrackAutoValues(ctx context.Context, database Queryer, trackID string) 
 		var field, text string
 		var value AutoValue
 		var basis []byte
-		if err := rows.Scan(&field, &value.Mode, &text, &value.OperationID, &value.ProviderKind, &value.Provider, &value.WriterLevel, &basis); err != nil {
+		if err := rows.Scan(&field, &value.Mode, &text, &value.OperationID, &value.ProviderKind, &value.Provider, &value.WriterLevel, &basis, &value.HiddenByScan); err != nil {
 			return nil, err
 		}
 		value.Value = text

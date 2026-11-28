@@ -57,14 +57,14 @@ func planTrackFields(e catalog.CurationEvidence, m MatchResult) []curation.Track
 	for _, t := range e.Tracks {
 		id := pairs[t.ID]
 		value, ok := recordings[id]
-		if title := m.TrackTitles[t.ID]; m.Level == "release_group" && title != "" && t.TitleInferred {
+		if title := m.TrackTitles[t.ID]; m.Level == "release_group" && title != "" {
 			value = names{title: metadata.NormalizeValue(title)}
 		} else if id == "" || !ok || ambiguous[id] {
 			continue
 		}
 		fields := map[string]catalog.CorrectionIntent{}
-		add := func(name, text string, gap bool) {
-			if !gap || text == "" || len(text) > metadata.MaxTextBytes || strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		add := func(name, text string) {
+			if text == "" || len(text) > metadata.MaxTextBytes || strings.IndexFunc(text, unicode.IsControl) >= 0 {
 				return
 			}
 			intent := catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: text}
@@ -72,10 +72,10 @@ func planTrackFields(e catalog.CurationEvidence, m MatchResult) []curation.Track
 				fields[name] = intent
 			}
 		}
-		add("title", value.title, t.TitlePlaceholder || t.TitleInferred || t.LocalTitle != "")
-		add("artist", value.artist, t.ArtistPlaceholder || t.LocalArtist != "")
+		add("title", value.title)
+		add("artist", value.artist)
 		if len(fields) > 0 {
-			requests = append(requests, curation.TrackRequest{ArtistCredit: artistCredits[id], ReleaseID: e.ID, TrackID: t.ID, OnlyEmpty: true, Fields: fields, ExpectedScan: map[string]json.RawMessage{"title": jsonValue(t.Title), "artist": jsonValue(t.Artist)}})
+			requests = append(requests, curation.TrackRequest{ArtistCredit: artistCredits[id], ReleaseID: e.ID, TrackID: t.ID, Fields: fields, ExpectedScan: map[string]json.RawMessage{"title": jsonValue(t.ScanTitle), "artist": jsonValue(t.ScanArtist)}})
 		}
 	}
 	return requests
@@ -120,7 +120,7 @@ func matchBackfills(s curation.WorkState, e catalog.CurationEvidence) (tracks, a
 	}
 	if result["track_fields"] == nil {
 		for _, t := range e.Tracks {
-			if t.ExternalID != "" && (t.TitlePlaceholder || t.TitleInferred || t.ArtistPlaceholder) {
+			if t.ExternalID != "" {
 				tracks = true
 				break
 			}
