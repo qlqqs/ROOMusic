@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	116: roleCreditRollbackFixture,
 	115: `UPDATE releases SET album_types=ARRAY['Album','Live'] WHERE id='e1130000-0000-4000-8000-000000000002';
  INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id)
  SELECT target_id,'album_type','set',ARRAY['EP'],id FROM operations WHERE fingerprint='album-type-fixture';
@@ -360,6 +361,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 116 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, roleCreditRollbackSeed)
+				assertCorrectionMigrationConstraint(t, db, tryRoleCreditCorrection, "23514")
+			}
 			if m.Version == 115 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
@@ -796,6 +802,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 116 {
+				assertCorrectionMigrationConstraint(t, db, tryRoleCreditCorrection, "23514")
+			}
 			if m.Version == 113 {
 				assertCorrectionMigrationConstraint(t, db, correctionOperationSQL, "23514", "model_correction")
 				assertCorrectionMigrationConstraint(t, db, correctionOperationSQL, "23514", "model_correction_withdrawal")
@@ -892,6 +901,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			if diff := postgrestest.Diff(countsOnly(s1), countsOnly(s3)); len(diff) > 0 {
 				t.Fatalf("再次升级结构/行数不一致：\n%s", strings.Join(diff, "\n"))
+			}
+			if m.Version == 116 {
+				rollbackExec(t, db, roleCreditRollbackFixture)
 			}
 		})
 	}

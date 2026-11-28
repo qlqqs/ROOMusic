@@ -245,7 +245,7 @@ const conflictPageDecoder = d.object({
 // before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效（被外部资料或人工修正接管、来源文字变了、或已撤销）。
 // sources 是逐字出处，四种之一：文件标签（file_id、path、tag，旧编码另有 encoding）、文件路径段（file_id、path、segment）、
 // CUE 路径段（file_id、path、cue、cue_segment）、目录路径段（directory、segment）；都带引文 quote。
-export const CORRECTION_FIELDS = ["album", "album_artist", "year", "edition", "catalog_number", "barcode", "title", "artist", "album_type", "region", "medium", "alias", "group"] as const;
+export const CORRECTION_FIELDS = ["album", "album_artist", "year", "edition", "catalog_number", "barcode", "title", "artist", "album_type", "region", "medium", "alias", "group", "lyricist", "composer", "arranger", "conductor", "performer", "producer"] as const;
 export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
 const correctionSourceDecoder = d.object({
   file_id: d.optional(d.string({ min: 1, max: 200 })),
@@ -257,6 +257,8 @@ const correctionSourceDecoder = d.object({
   encoding: d.optional(d.string({ max: 100 })),
   segment: d.optional(d.integer({ min: 0 })),
   cue_segment: d.optional(d.integer({ min: 0 })),
+  // 同一标签有多份时是第几份（从 0 起），只在角色署名拆分里出现。
+  occurrence_index: d.optional(d.integer({ min: 0 })),
 });
 const correctionEntryDecoder = d.object({
   track_id: d.nullable(d.uuid()),

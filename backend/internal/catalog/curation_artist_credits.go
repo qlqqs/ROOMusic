@@ -45,7 +45,7 @@ func LoadCurationArtistCredits(ctx context.Context, q Queryer, releaseID string)
  JOIN artist_credits c ON c.track_id=t.id WHERE m.release_id=$1 AND t.source_status='present' AND c.role IN ('track_artist','composer','performer','conductor')
  AND c.layer=CASE WHEN c.role<>'track_artist' THEN 'scan' WHEN EXISTS(SELECT 1 FROM track_corrections WHERE track_id=t.id AND field='artist')
  THEN 'correction' WHEN EXISTS (SELECT FROM track_auto_values a JOIN local_credit_parts p
- ON p.operation_id=a.operation_id AND p.target_id=a.track_id WHERE a.track_id=t.id AND a.field='artist') THEN 'auto' ELSE 'scan' END)
+ ON p.operation_id=a.operation_id AND p.target_id=a.track_id WHERE a.track_id=t.id AND a.field='artist' AND p.role='track_artist') THEN 'auto' ELSE 'scan' END)
  SELECT COALESCE(c.track_id::text,''),c.role,c.position,n.spelling,COALESCE(o.redirect_artist_id,route.artist_id)::text
  FROM scoped c JOIN artist_names n ON n.id=c.name_id JOIN artist_name_keys k ON k.id=n.key_id
  LEFT JOIN artist_assignment_overrides ot ON ot.track_id=c.track_id AND ot.key_id=k.id
@@ -139,4 +139,9 @@ const EffectiveExternalAutoCreditsSQL = `SELECT c.artist_id,c.position,c.release
 // RefreshMatchCredits 在持有目录写锁的事务内按外部署名位置重建。
 func RefreshMatchCredits(ctx context.Context, tx *sql.Tx, id string) error {
 	return artistgraph.Refresh(ctx, tx, []string{id})
+}
+
+// RefreshRoleCredits 在目录写事务内重建角色拆分影响的发行。
+func RefreshRoleCredits(ctx context.Context, tx *sql.Tx, ids []string) error {
+	return artistgraph.Refresh(ctx, tx, ids)
 }

@@ -16,6 +16,7 @@ import (
 )
 
 type FillFile struct {
+	RoleCredits  []metadata.ArtistTagEvidence `json:"role_credits,omitempty"`
 	TrackID      string                       `json:"-"`
 	Artists      []string                     `json:"scan_artists,omitempty"`
 	Readings     map[string]map[string]string `json:"readings,omitempty"`
@@ -293,6 +294,9 @@ func fillFile(t localTrack, scan map[string]string) FillFile {
 		f.ID = operations.Fingerprint([]string{t.Root, t.SourcePath})
 	}
 	for _, c := range t.Credits {
+		if IsRoleCreditField(c.Role) {
+			f.RoleCredits = append(f.RoleCredits, c)
+		}
 		if strings.HasPrefix(c.SourceKind, "cue") {
 			f.CueTags = appendOnce(f.CueTags, c.TagKey)
 		}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -57,6 +58,9 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 	}
 	return w.retryWithReceipt(ctx, actor, key, "correction/"+release, func(tx *sql.Tx) (sql.Result, error) {
 		if release != "" {
+			if err := governance.LockCatalogWrites(ctx, tx); err != nil {
+				return nil, err
+			}
 			if err := ProjectCorrectionScopes(ctx, tx, []string{release}, nil); err != nil {
 				return nil, err
 			}

@@ -2,8 +2,63 @@ package metadata
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestSplitRoleCreditNames(t *testing.T) {
+	long := []string{"甲一", "甲二", "甲三", "甲四", "乙一", "乙二", "乙三", "乙四", "丙一", "丙二", "丙三", "丙四"}
+	for _, tc := range []struct {
+		raw  string
+		want []string
+	}{
+		{"Lou Reed, 约翰凯尔, Sterling Morrison & Maureen Ann Tucker", []string{"Lou Reed", "约翰凯尔", "Sterling Morrison", "Maureen Ann Tucker"}},
+		{"A & B", []string{"A", "B"}},
+		{"甲＆乙", []string{"甲", "乙"}},
+		{"甲，乙", []string{"甲", "乙"}},
+		{"米津玄師/田中隼人", []string{"米津玄師", "田中隼人"}},
+		{strings.Join(long, "/"), long},
+		{"AC/DC", []string{"AC", "DC"}},
+		{"A/ B", []string{"A/ B"}},
+		{"A//B", []string{"A//B"}},
+		{"A&B", []string{"A&B"}},
+		{"A,B", []string{"A,B"}},
+		{"Simon and Garfunkel", []string{"Simon and Garfunkel"}},
+		{"合成甲（别名，旧名） & 合成乙(别名, 旧名)", []string{"合成甲（别名，旧名）", "合成乙(别名, 旧名)"}},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			if got := SplitRoleCreditNames(tc.raw); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("角色署名分段 = %q，期望 %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoleCreditJoins(t *testing.T) {
+	const raw = "甲（甲, 乙 and 丙），  乙 and 丙 & 丁／戊"
+	comma := strings.Index(raw, "，")
+	and := strings.LastIndex(raw, " and ")
+	ampersand := strings.Index(raw, " & ")
+	slash := strings.Index(raw, "／")
+	commaSpan := [2]int{comma, comma + len("，  ")}
+	andSpan := [2]int{and, and + len(" and ")}
+	ampersandSpan := [2]int{ampersand, ampersand + len(" & ")}
+	slashSpan := [2]int{slash, slash + len("／")}
+	for _, tc := range []struct {
+		name     string
+		allowAnd bool
+		want     [][2]int
+	}{
+		{"program", false, [][2]int{commaSpan, ampersandSpan, slashSpan}},
+		{"model", true, [][2]int{commaSpan, andSpan, ampersandSpan, slashSpan}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RoleCreditJoins(raw, tc.allowAnd); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("角色署名连接词字节范围 = %v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestSplitCompactCreditNames(t *testing.T) {
 	for _, tc := range []struct {

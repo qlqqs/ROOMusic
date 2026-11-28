@@ -218,16 +218,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			if _, ok := write[field]; !ok && applied.Skipped[field] != "unchanged" {
 				continue
 			}
-			parts, err := json.Marshal(split.Parts)
-			if err != nil {
-				return operations.Outcome{}, err
-			}
-			joins, err := json.Marshal(split.Joins)
-			if err != nil {
-				return operations.Outcome{}, err
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO local_credit_parts(operation_id,target_id,role,source_ref,raw,parts,joins) VALUES($1,$2,$3,$4,$5,$6,$7)`, operationID, id, split.Role, split.Ref, split.raw(), parts, joins)
-			if err != nil {
+			if err = storeLocalSplit(ctx, tx, operationID, split); err != nil {
 				return operations.Outcome{}, err
 			}
 			if applied.Skipped[field] == "unchanged" {
@@ -392,4 +383,17 @@ func (w *Writer) legacyAutoReplay(ctx context.Context, r Request, spec operation
 	var result Applied
 	err = json.Unmarshal(raw, &result)
 	return result, err
+}
+
+func storeLocalSplit(ctx context.Context, tx *sql.Tx, operationID string, split LocalSplit) error {
+	parts, err := json.Marshal(split.Parts)
+	if err != nil {
+		return err
+	}
+	joins, err := json.Marshal(split.Joins)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO local_credit_parts(operation_id,target_id,role,source_ref,raw,parts,joins) VALUES($1,$2,$3,$4,$5,$6,$7)`, operationID, split.Target, split.Role, split.Ref, split.raw(), parts, joins)
+	return err
 }

@@ -14,6 +14,7 @@ import (
 )
 
 type FillCitation struct {
+	Occurrence  *int   `json:"occurrence_index,omitempty"`
 	DecodeError string `json:"-"`
 	File        string `json:"file_id,omitempty"`
 	Directory   string `json:"directory_id,omitempty"`
@@ -31,10 +32,12 @@ type FillField struct {
 }
 type FillCheck struct {
 	FillField
-	Accepted  bool   `json:"accepted"`
-	Reason    string `json:"reason,omitempty"`
-	Scan      string `json:"scan_value"`
-	Different bool   `json:"different"`
+	Parts     []string `json:"parts,omitempty"`
+	Joins     []string `json:"joins,omitempty"`
+	Accepted  bool     `json:"accepted"`
+	Reason    string   `json:"reason,omitempty"`
+	Scan      string   `json:"scan_value"`
+	Different bool     `json:"different"`
 }
 type FillHint struct {
 	Release string `json:"release_id"`
@@ -83,7 +86,7 @@ var fillTrackPosition = regexp.MustCompile(`^` + fillPositionPrefix + `(.+)$`)
 var fillDate = regexp.MustCompile(`^([0-9]{4})(?:[-/.][0-9]{1,2}){1,2}$`)
 
 func FillFieldNames() []string {
-	return slices.Concat(fillAlbumFields, fillTrackFields, []string{"group", "alias"})
+	return slices.Concat(fillAlbumFields, fillTrackFields, []string{"group", "alias", "lyricist", "composer", "arranger", "conductor", "performer", "producer"})
 }
 
 func fillArtist(field string) bool {
