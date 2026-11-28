@@ -413,7 +413,7 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 		state.Generation++
 		state.Attempts++
 		state.MatchRuleVersion, state.RuleVersion, state.RequeryMatchVersion = MatchRuleVersion, MatchRuleVersion, 0
-		state.Result = releaseResult(outcome{status: "matched", group: group, trackFields: "done", match: m})
+		state.Result = releaseResult(outcome{status: "matched", snapshotID: p.snapshotID, group: group, trackFields: "done", match: m})
 		state.NextAttemptAt = nil
 		state.RetryCount = 0
 		if m.reviewEdition() {
@@ -427,6 +427,6 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 		if err = saveNameDifferences(ctx, tx, fresh, m); err != nil {
 			return err
 		}
-		return curation.SaveReleaseMatchResult(ctx, tx, id, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", CheckedAt: &now, AcceptedDifferences: m.AcceptedDifferences})
+		return curation.SaveReleaseMatchResult(ctx, tx, id, curation.ReleaseMatchResult{SnapshotID: p.snapshotID, Source: "musicbrainz", Status: "matched", CheckedAt: &now, AcceptedDifferences: m.AcceptedDifferences})
 	})
 }

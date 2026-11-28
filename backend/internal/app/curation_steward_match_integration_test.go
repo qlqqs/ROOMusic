@@ -180,10 +180,11 @@ func TestPostgreSQLStewardMatchExternalAlbum(t *testing.T) {
  AND text_value=$2 AND writer_level=$3 AND operation_id=ANY($4::uuid[])`, in.ReleaseID, remote.Label, catalog.LevelProgramExternal, out.OperationIDs)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='year'
  AND year_value=2019 AND operation_id=ANY($2::uuid[])`, in.ReleaseID, out.OperationIDs)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, in.ReleaseID)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM release_external_values v JOIN curation_release_match_results m USING(release_id,source,snapshot_id)
+ WHERE v.release_id=$1 AND v.source='musicbrainz' AND v.field='title' AND v.scan_basis IS NOT NULL`, in.ReleaseID)
 	b3RequireCount(t, app, len(out.OperationIDs), `SELECT count(*) FROM operations WHERE id=ANY($1::uuid[])
  AND batch_id IS NULL AND actor_id=$2 AND origin->>'source'='chat' AND origin->>'provider_kind'='source'
- AND origin->>'provider'='steward'`, out.OperationIDs, f.admin.id)
+ AND origin->>'provider'=CASE WHEN operation_type='external_link' THEN 'steward' ELSE 'musicbrainz' END`, out.OperationIDs, f.admin.id)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz'
  AND status='matched' AND checked_at IS NOT NULL AND selection IS NULL`, in.ReleaseID)
 	state := b3WorkState(t, app, "release", in.ReleaseID)

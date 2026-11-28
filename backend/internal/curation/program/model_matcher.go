@@ -449,7 +449,11 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 		}
 		return err
 	}
-	group, err := writeMatch(ctx, m.db, m.writer, p, write, &out.OperationIDs)
+	var q operations.Queryer = m.db
+	if opt.selectionTx != nil {
+		q = opt.selectionTx
+	}
+	group, err := writeMatch(ctx, q, m.writer, p, write, &out.OperationIDs)
 	if err != nil {
 		return MatchApplied{}, err
 	}
@@ -497,7 +501,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 	if err != nil {
 		return MatchApplied{}, err
 	}
-	conclusion := outcome{status: "matched", group: group, match: plan.match, trackRequests: p.tracks, releaseMerge: mergeDone}
+	conclusion := outcome{status: "matched", group: group, match: plan.match, releaseFields: p.fields, snapshotID: p.snapshotID, trackRequests: p.tracks, releaseMerge: mergeDone}
 	if opt.selectionTx != nil {
 		conclusion.provider = opt.Source.Provider
 	}
@@ -529,7 +533,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 		next := checked.Add(editionReviewInterval)
 		state.NextAttemptAt = &next
 	}
-	if err := curation.SaveReleaseMatchResult(ctx, tx, fresh.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", CheckedAt: &checked, AcceptedDifferences: plan.match.AcceptedDifferences, FoundViaHint: plan.match.FoundViaHint, MultipleEditions: plan.match.MultipleEditions}); err != nil {
+	if err := curation.SaveReleaseMatchResult(ctx, tx, fresh.ID, curation.ReleaseMatchResult{SnapshotID: p.snapshotID, Source: "musicbrainz", Status: "matched", CheckedAt: &checked, AcceptedDifferences: plan.match.AcceptedDifferences, FoundViaHint: plan.match.FoundViaHint, MultipleEditions: plan.match.MultipleEditions}); err != nil {
 		return MatchApplied{}, err
 	}
 	if err := curation.SaveWorkState(ctx, tx, state); err != nil {
@@ -589,6 +593,8 @@ type confirmedLocalNames struct {
 // 已采纳的匹配分多条受治理操作写入。快照只保存重放所需的候选、对应与可变证据，
 // 曲库路径等未改动证据重读后用原 input_digest 核对。
 type confirmedMatch struct {
+	FieldSnapshotID                                                          string     `json:"field_snapshot_id,omitempty"`
+	FieldSnapshotTime                                                        *time.Time `json:"field_snapshot_time,omitempty"`
 	Match                                                                    MatchResult
 	Links                                                                    []curation.LinkIntent
 	External                                                                 curation.ExternalSummary
@@ -608,6 +614,10 @@ func (p MatchPlan) ConfirmationSnapshot() ([]byte, error) {
 		GroupResult: p.write.group.result, JoinID: p.write.group.joinID, LinkGroup: p.write.group.link,
 		GroupID: e.GroupID, GroupExternalID: e.GroupExternalID, GroupChangeSource: e.GroupChangeSource,
 		ExternalID: e.ExternalID, ExternalGroupID: e.ExternalGroupID, ReleaseGroupMatchID: e.ReleaseGroupMatchID, Automatic: e.Automatic}
+	if p.write.snapshotID != "" {
+		s.FieldSnapshotID = p.write.snapshotID
+		s.FieldSnapshotTime = &p.write.snapshotFetchedAt
+	}
 	if e.LocalTitle != "" || e.LocalArtist != "" {
 		s.LocalNames = &confirmedLocalNames{e.LocalTitle, e.LocalArtist}
 	}
@@ -667,16 +677,20 @@ func (m *ModelMatcher) ResumeConfirmation(ctx context.Context, item curation.Pen
 	write := matchWritePlan{evidence: before, group: groupPlan{result: s.GroupResult, joinID: s.JoinID, link: s.LinkGroup},
 		links: curation.LinkRequest{ReleaseID: item.TargetID, ExternalSource: "musicbrainz", Method: s.Match.Method, Confidence: "certain", External: s.External, Links: s.Links}}
 	if s.Match.Release != nil {
-		write.fields = externalReleaseFields(before, *s.Match.Release)
-		write.albumCredit = &curation.ReleaseArtistCredit{ReleaseID: s.Match.Release.ID, Artists: s.Match.Release.Artists}
+		if err := write.planSnapshot(ctx, m.db, s.Match); err != nil {
+			return MatchPlan{}, err
+		}
+		if s.FieldSnapshotTime != nil && (s.FieldSnapshotID != write.snapshotID || !s.FieldSnapshotTime.Equal(write.snapshotFetchedAt)) {
+			return MatchPlan{}, staleItem()
+		}
 	} else if s.Match.Level == "release_group" {
 		write.fields = groupFields(before, s.Match)
 	}
-	if s.Match.Method != "model" || s.Match.RepresentativeID != "" {
+	if s.Match.Release == nil && (s.Match.Method != "model" || s.Match.RepresentativeID != "") {
 		write.tracks = planTrackFields(before, s.Match)
 		write.trackTitleSource = s.Match.RepresentativeID
 	}
-	if ReleaseDigest(afterMatch(before, fresh, outcome{match: s.Match, group: group, trackRequests: write.tracks})) != ReleaseDigest(fresh) {
+	if ReleaseDigest(afterMatch(before, fresh, outcome{match: s.Match, group: group, releaseFields: write.fields, trackRequests: write.tracks})) != ReleaseDigest(fresh) {
 		return MatchPlan{}, staleItem()
 	}
 	var verification MatchVerification

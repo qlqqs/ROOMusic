@@ -103,7 +103,7 @@ var packageRules = map[string]packageRule{
 	"curation/model":                    {imports: []string{"curation", "curation/program", "catalog", "catalog/governance", "operations", "platform/uuid"}},
 	"curation/stewardtools":             {imports: []string{"curation", "curation/program", "catalog", "catalog/governance", "operations", "platform/egress", "platform/uuid", "sources", "steward/tool"}, http: true},
 	"curation/httpapi":                  {imports: []string{"curation", "identity", "operations", "platform/httpserver", "platform/uuid"}, http: true},
-	"curation/program":                  {imports: []string{"curation", "catalog", "catalog/metadata", "catalog/textnorm", "operations", "sources", "platform/uuid"}},
+	"curation/program":                  {imports: []string{"sources/musicbrainz", "curation", "catalog", "catalog/metadata", "catalog/textnorm", "operations", "sources", "platform/uuid"}},
 	"operations":                        {imports: []string{"platform/uuid"}},
 	"operations/httpapi":                {imports: []string{"identity", "operations", "platform/httpserver", "platform/uuid"}, http: true},
 	"library/parser":                    {imports: []string{"catalog/metadata", "catalog/classical", "playback/dsdio"}},

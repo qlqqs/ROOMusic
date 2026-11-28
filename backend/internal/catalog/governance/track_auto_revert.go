@@ -41,21 +41,18 @@ func (k trackAutoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, id stri
 		return operations.Outcome{}, err
 	}
 	next := make(map[string]*ownedAutoIntent, len(prior.Fields))
-	for _, field := range catalog.TrackCorrectableFields {
-		entry, ok := prior.Fields[field.Name]
-		if !ok {
-			continue
-		}
-		next[field.Name], err = locked.prepareUndo(ctx, field.Name, after.Fields[field.Name].Auto, entry.Auto)
+	for _, name := range OrderedAutoNames(catalog.TrackCorrectableFields, prior.Fields) {
+		entry := prior.Fields[name]
+		next[name], err = locked.prepareUndo(ctx, name, after.Fields[name].Auto, entry.Auto)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		current, ok := locked.Current(field.Name)
+		current, ok := locked.Current(name)
 		if !ok {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"的自动值已移除")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除")
 		}
 		if current.OperationID != original.ID {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"已被操作 "+current.OperationID+" 改写")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已被操作 "+current.OperationID+" 改写")
 		}
 	}
 	out, err := locked.replace(ctx, next)
@@ -117,11 +114,10 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 		}
 		d.Revertible = record.Type != operations.TypeRevert && record.RevertedByID == "" && len(after.Fields) > 0
 		var changes []map[string]any
-		for _, field := range catalog.TrackCorrectableFields {
-			if state, ok := after.Fields[field.Name]; ok {
-				changes = append(changes, map[string]any{"field": field.Name, "before": before.Fields[field.Name].display(), "after": state.display()})
-				d.Revertible = d.Revertible && owners[[3]string{record.ID, after.TrackID, field.Name}]
-			}
+		for _, name := range OrderedAutoNames(catalog.TrackCorrectableFields, after.Fields) {
+			state := after.Fields[name]
+			changes = append(changes, map[string]any{"field": name, "before": before.Fields[name].display(), "after": state.display()})
+			d.Revertible = d.Revertible && owners[[3]string{record.ID, after.TrackID, name}]
 		}
 		kind := TypeTrackAutoCorrection
 		if isInvalidation(after.Fields) {
@@ -162,5 +158,5 @@ func (trackAutoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Q
 		}
 		changes = append(changes, operations.PreviewChange{Field: f.Field, Before: f.EffectiveValue, After: after})
 	}
-	return changes, nil
+	return previewAdditionalFields(ctx, q, record, before.TrackID, before.Fields, changes)
 }

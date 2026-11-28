@@ -36,6 +36,10 @@ func (w *Writer) MatchWrite(ctx context.Context, origin operations.Origin, reque
 }
 
 func (w *Writer) runMatchOperation(ctx context.Context, spec operations.Spec, execute operations.Executor) (operations.Result, error) {
+	if w.artistReleaseTx != nil {
+		result, _, err := operations.RunInTx(ctx, w.artistReleaseTx, spec, execute)
+		return result, err
+	}
 	scope := w.matchTransaction
 	if scope == nil {
 		return operations.Run(ctx, w.db, spec, execute)

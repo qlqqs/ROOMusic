@@ -71,7 +71,7 @@ func TestMusicBrainzTrackIDs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			evidence := catalog.CurationEvidence{Tracks: tc.tracks}
 			match := program.MatchResult{Release: release, Pairs: tc.pairs}
-			if got := MusicBrainzTrackIDs(evidence, match); !maps.Equal(got, tc.want) {
+			if got := program.MusicBrainzTrackIDs(evidence, match); !maps.Equal(got, tc.want) {
 				t.Errorf("发行曲目对应期望 %v，实际 %v", tc.want, got)
 			}
 		})

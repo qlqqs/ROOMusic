@@ -160,17 +160,17 @@ type autoRecordState struct {
 }
 
 // Write 写入已由 NormalizeAutoFields 规范化、由调用方过滤后的字段，返回供 Run 保存的前后态。
-func (r *LockedAutoRelease) Write(ctx context.Context, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage) (operations.Outcome, error) {
-	return writeAutoFields(ctx, r, operationID, fields, level, basis)
+func (r *LockedAutoRelease) Write(ctx context.Context, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage, snapshot string) (operations.Outcome, error) {
+	return writeAutoFields(ctx, r, operationID, fields, level, basis, snapshot)
 }
 
-func writeAutoFields(ctx context.Context, target lockedAutoFields, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage) (operations.Outcome, error) {
+func writeAutoFields(ctx context.Context, target lockedAutoFields, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage, snapshot string) (operations.Outcome, error) {
 	if len(fields) == 0 {
 		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有需要写入的自动值")
 	}
 	next := make(map[string]*ownedAutoIntent, len(fields))
 	for name, intent := range fields {
-		next[name] = &ownedAutoIntent{CorrectionIntent: intent, OperationID: operationID, WriterLevel: level, ScanBasis: basis[name]}
+		next[name] = &ownedAutoIntent{CorrectionIntent: intent, OperationID: operationID, WriterLevel: level, ScanBasis: basis[name], SnapshotID: snapshot}
 	}
 	return target.replace(ctx, next)
 }
@@ -183,18 +183,25 @@ func (r *LockedAutoRelease) replace(ctx context.Context, next map[string]*ownedA
 	}
 	before := autoRecordState{Fields: make(map[string]autoFieldState, len(next))}
 	after := autoRecordState{Fields: make(map[string]autoFieldState, len(next))}
-	for i, field := range catalog.CorrectableFields {
-		value, changed := next[field.Name]
-		if !changed {
-			continue
-		}
-		previous := autoFieldState{Effective: effective[i]}
-		if old, exists := r.current[field.Name]; exists {
+	for name := range next {
+		previous := autoFieldState{}
+		if old, exists := r.current[name]; exists {
 			previous.Auto = ownedIntent(old)
 		}
-		before.Fields[field.Name] = previous
-		if err := r.write(ctx, field.Name, value); err != nil {
+		before.Fields[name] = previous
+	}
+	if _, err := loadAdditionalEffective(ctx, r.tx, r.id, "", before.Fields); err != nil {
+		return operations.Outcome{}, err
+	}
+	for name, value := range next {
+		if err := r.write(ctx, name, value); err != nil {
 			return operations.Outcome{}, err
+		}
+	}
+	for i, field := range catalog.CorrectableFields {
+		if entry, ok := before.Fields[field.Name]; ok {
+			entry.Effective = effective[i]
+			before.Fields[field.Name] = entry
 		}
 	}
 	if _, err := r.tx.ExecContext(ctx, "UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1::uuid", r.id); err != nil {
@@ -207,10 +214,16 @@ func (r *LockedAutoRelease) replace(ctx context.Context, next map[string]*ownedA
 	if err != nil {
 		return operations.Outcome{}, err
 	}
+	for name, value := range next {
+		after.Fields[name] = autoFieldState{Auto: value}
+	}
 	for i, field := range catalog.CorrectableFields {
 		if value, ok := next[field.Name]; ok {
 			after.Fields[field.Name] = autoFieldState{Auto: value, Effective: effective[i]}
 		}
+	}
+	if _, err := loadAdditionalEffective(ctx, r.tx, r.id, "", after.Fields); err != nil {
+		return operations.Outcome{}, err
 	}
 	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: r.id, ExpectedRevision: r.revision, ResultRevision: r.revision + 1, Before: before, After: after}, nil
 }

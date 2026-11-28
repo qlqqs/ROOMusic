@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -16,7 +17,13 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
+type ReleaseFieldSnapshot struct {
+	ID, FileDigest string
+	FetchedAt      time.Time
+}
+
 type Source struct {
+	Snapshot         *ReleaseFieldSnapshot   `json:"-"`
 	MatchOperationID string                  `json:"-"`
 	WriterLevel      catalog.AutoWriterLevel `json:"-"`
 	Kind             string
@@ -25,6 +32,7 @@ type Source struct {
 }
 
 type Request struct {
+	recordingID   string
 	ArtistCredit  *ReleaseArtistCredit
 	CheckEvidence func(context.Context, *sql.Tx) error
 
@@ -56,6 +64,7 @@ func (w *Writer) Apply(ctx context.Context, request Request) (Applied, error) {
 }
 
 type TrackRequest struct {
+	RecordingID                 string
 	ArtistCredit                *ReleaseArtistCredit
 	TrackID, ReleaseID          string
 	ExpectedRevision            int64
@@ -68,7 +77,7 @@ type TrackRequest struct {
 }
 
 func (w *Writer) ApplyTrack(ctx context.Context, r TrackRequest) (Applied, error) {
-	return w.applyFields(ctx, Request{ArtistCredit: r.ArtistCredit, ReleaseID: r.ReleaseID, ExpectedRevision: r.ExpectedRevision, ConfirmedBy: r.ConfirmedBy, ConversationID: r.ConversationID, ExpectedScan: r.ExpectedScan, Fields: r.Fields, Source: r.Source, BatchID: r.BatchID, Key: r.Key, RequestID: r.RequestID}, strings.ToLower(r.TrackID), true)
+	return w.applyFields(ctx, Request{recordingID: r.RecordingID, ArtistCredit: r.ArtistCredit, ReleaseID: r.ReleaseID, ExpectedRevision: r.ExpectedRevision, ConfirmedBy: r.ConfirmedBy, ConversationID: r.ConversationID, ExpectedScan: r.ExpectedScan, Fields: r.Fields, Source: r.Source, BatchID: r.BatchID, Key: r.Key, RequestID: r.RequestID}, strings.ToLower(r.TrackID), true)
 }
 
 type autoFieldTarget interface {
@@ -76,7 +85,7 @@ type autoFieldTarget interface {
 	Current(string) (catalog.AutoValue, bool)
 	ScanBasis(context.Context) (map[string]json.RawMessage, error)
 	EditRevision() int64
-	Write(context.Context, string, map[string]catalog.CorrectionIntent, catalog.AutoWriterLevel, map[string]json.RawMessage) (operations.Outcome, error)
+	Write(context.Context, string, map[string]catalog.CorrectionIntent, catalog.AutoWriterLevel, map[string]json.RawMessage, string) (operations.Outcome, error)
 }
 
 func (w *Writer) applyFields(ctx context.Context, request Request, trackID string, track bool) (Applied, error) {
@@ -101,15 +110,23 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	}
 	normalize := governance.NormalizeAutoFields
 	kind, target, idField, id := operations.TypeReleaseAutoCorrection, "release", "release_id", strings.ToLower(request.ReleaseID)
-	definitions := catalog.CorrectableFields
 	if track {
 		normalize = governance.NormalizeTrackAutoFields
 		kind, target, idField, id = governance.TypeTrackAutoCorrection, "track", "track_id", trackID
-		definitions = catalog.TrackCorrectableFields
 	}
-	fields, err := normalize(request.Fields)
-	if err != nil {
-		return Applied{}, err
+	fields := request.Fields
+	snapshotID := ""
+	if source.Snapshot != nil {
+		snapshotID = source.Snapshot.ID
+		if !uuid.Valid(snapshotID) || source.Provider != "musicbrainz" || level != catalog.LevelProgramExternal {
+			return Applied{}, operations.Invalid("invalid_input", "发行字段缺少有效快照")
+		}
+	} else {
+		var err error
+		fields, err = normalize(fields)
+		if err != nil {
+			return Applied{}, err
+		}
 	}
 	releaseID := strings.ToLower(request.ReleaseID)
 	actor, err := w.writerActor(ctx, request.BatchID, request.ConfirmedBy, request.ConversationID)
@@ -117,6 +134,10 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		return Applied{}, err
 	}
 	fingerprint := map[string]any{"type": kind, idField: id, "fields": fields, "provider": source.Provider}
+	if snapshotID != "" {
+		fingerprint["snapshot_id"] = snapshotID
+		fingerprint["file_digest"] = source.Snapshot.FileDigest
+	}
 	if request.ExpectedRevision != 0 {
 		fingerprint["expected_revision"] = request.ExpectedRevision
 	}
@@ -170,7 +191,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := checkWrite(ctx, tx, spec, request.ConfirmedBy, releaseID, request.ExpectedRevision, locked.EditRevision()); err != nil {
+		if err := w.checkFieldWrite(ctx, tx, spec, request, releaseID, locked.EditRevision()); err != nil {
 			return operations.Outcome{}, err
 		}
 		if request.CheckEvidence != nil {
@@ -191,7 +212,12 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		if err = locked.SelectSource(ctx, source.Provider, level, fields); err != nil {
 			return operations.Outcome{}, err
 		}
-		basis, err := locked.ScanBasis(ctx)
+		var basis map[string]json.RawMessage
+		if source.Snapshot != nil {
+			basis, err = snapshotScanBasis(ctx, tx, releaseID, trackID, request, fields)
+		} else {
+			basis, err = locked.ScanBasis(ctx)
+		}
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -211,7 +237,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			delete(basis, "album_type")
 		}
 		var write map[string]catalog.CorrectionIntent
-		write, applied, err = filterAutoFields(ctx, tx, target, id, definitions, locked, fields, level, basis)
+		write, applied, err = filterAutoFields(ctx, tx, target, id, locked, fields, level, basis, snapshotID)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -250,7 +276,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		if len(write) == 0 {
 			return operations.Outcome{}, operations.Conflict("nothing_to_apply", "字段值相同或已标记为不再提出")
 		}
-		out, err := locked.Write(ctx, operationID, write, level, basis)
+		out, err := locked.Write(ctx, operationID, write, level, basis, snapshotID)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -301,15 +327,15 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	return applied, nil
 }
 
-func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, definitions []catalog.CorrectableField, locked autoFieldTarget, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage) (map[string]catalog.CorrectionIntent, Applied, error) {
+func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, locked autoFieldTarget, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage, snapshotID string) (map[string]catalog.CorrectionIntent, Applied, error) {
 	write := make(map[string]catalog.CorrectionIntent, len(fields))
 	result := Applied{Written: []string{}, Skipped: map[string]string{}}
-	for _, field := range definitions {
-		name := field.Name
-		intent, ok := fields[name]
-		if !ok {
-			continue
-		}
+	definitions := catalog.CorrectableFields
+	if target == "track" {
+		definitions = catalog.TrackCorrectableFields
+	}
+	for _, name := range governance.OrderedAutoNames(definitions, fields) {
+		intent := fields[name]
 		current, exists := locked.Current(name)
 		_, hash, err := governance.AutoValueKey(name, intent)
 		if err != nil {
@@ -332,7 +358,7 @@ func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, defini
 			if err != nil {
 				return nil, Applied{}, err
 			}
-			if currentHash == hash && current.WriterLevel == level && sameBasis {
+			if currentHash == hash && current.WriterLevel == level && sameBasis && current.SnapshotID == snapshotID {
 				result.Skipped[name] = "unchanged"
 				continue
 			}

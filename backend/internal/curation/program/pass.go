@@ -119,9 +119,9 @@ func subjectSource(subject string) string {
 	}
 }
 
-// 旧的发行对应缺少操作后态。只有已核对为同一外部发行时，封面与专辑类型才可使用匹配结果中的组编号。
+// 旧的发行对应缺少操作后态。只有已核对为同一外部发行时，封面才可使用匹配结果中的组编号。
 func subjectEvidence(subject string, e catalog.CurationEvidence, state curation.WorkState) catalog.CurationEvidence {
-	if (subject == "artwork" || subject == "album_type") && e.ExternalGroupID == "" && e.ExternalID != "" && state.Status == "matched" {
+	if subject == "artwork" && e.ExternalGroupID == "" && e.ExternalID != "" && state.Status == "matched" {
 		var matched struct {
 			ID    string `json:"external_id"`
 			Group string `json:"external_group_id"`
@@ -134,6 +134,8 @@ func subjectEvidence(subject string, e catalog.CurationEvidence, state curation.
 }
 
 type outcome struct {
+	releaseFields    map[string]catalog.CorrectionIntent
+	snapshotID       string
 	keepSourceResult bool
 	provider         string
 
@@ -180,6 +182,9 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	switch subject {
 	case "release":
 		state = states.releases[id]
+		if req := snapshotRequest(state); req != nil {
+			return w.backfillReleaseSnapshot(ctx, *e, state, *req)
+		}
 		if groupID := albumTypeBackfillGroup(*e, state); groupID != "" && state.ManualRequestedAt == nil {
 			return w.backfillAlbumType(ctx, *e, state, groupID)
 		}
@@ -447,7 +452,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 			state.AlbumTypeVersion = AlbumTypeRuleVersion
 		}
 		checked := out.checkedAt
-		r := curation.ReleaseMatchResult{Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts(), AcceptedDifferences: out.match.AcceptedDifferences, FoundViaHint: out.match.FoundViaHint, MultipleEditions: out.match.MultipleEditions}
+		r := curation.ReleaseMatchResult{SnapshotID: out.snapshotID, Source: "musicbrainz", Status: out.status, CheckedAt: &checked, Reason: out.matchReason, Conflicts: out.resultConflicts(), AcceptedDifferences: out.match.AcceptedDifferences, FoundViaHint: out.match.FoundViaHint, MultipleEditions: out.match.MultipleEditions}
 		if out.status == "conflict" {
 			rows := out.match.modelCandidates()
 			for i := range rows {
@@ -524,6 +529,9 @@ func afterMatchFields(before, after catalog.CurationEvidence, fields map[string]
 		auto = make(map[string]bool)
 	}
 	for field := range fields {
+		if field == "album_types" && after.Automatic["album_type"] {
+			auto["album_type"] = true
+		}
 		if after.Automatic[field] {
 			auto[field] = true
 		}
@@ -547,7 +555,7 @@ func afterMatch(before, after catalog.CurationEvidence, out outcome) catalog.Cur
 		if out.group == "linked" && after.GroupExternalID == r.Group.ID {
 			before.GroupExternalID = r.Group.ID
 		}
-		before = afterMatchFields(before, after, externalReleaseFields(before, *r))
+		before = afterMatchFields(before, after, out.releaseFields)
 	}
 	partners := make(map[string]string, len(out.match.Pairs))
 	for _, p := range out.match.Pairs {
@@ -614,6 +622,7 @@ func releaseResult(out outcome) []byte {
 		Group               string             `json:"group,omitempty"`
 		ReleaseMerge        string             `json:"release_merge,omitempty"`
 		ArtistLinks         string             `json:"artist_links,omitempty"`
+		SnapshotFields      string             `json:"snapshot_fields,omitempty"`
 		TrackFields         string             `json:"track_fields,omitempty"`
 	}{AcceptedDifferences: m.AcceptedDifferences, FoundViaHint: m.FoundViaHint, Provider: out.provider, Verification: m.Verification, releaseReviewState: out.review, Level: m.Level, Rule: m.Rule, Route: m.Route, Credits: m.Credits, ExternalGroupID: m.GroupID, Mode: m.Mode, Method: m.Method, Fingerprint: m.Fingerprint, Conflicts: out.resultConflicts(), Group: out.group, TrackFields: out.trackFields, ArtistLinks: out.artistLinks, ReleaseMerge: out.releaseMerge}
 	if m.Fingerprint == "unavailable" {
@@ -623,6 +632,9 @@ func releaseResult(out outcome) []byte {
 		r.Snapshot = &m.Snapshot
 	}
 	if m.Release != nil {
+		if out.snapshotID != "" {
+			r.SnapshotFields = m.Release.ID
+		}
 		r.ExternalID, r.ExternalGroupID = m.Release.ID, m.Release.Group.ID
 	}
 	if out.matchReason == "candidates_revoked" {

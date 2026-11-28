@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -65,33 +66,39 @@ type trackAutoRecord struct {
 
 func trackAutoSnapshot(state TrackCorrectionState, changes map[string]*ownedAutoIntent, old map[string]catalog.AutoValue) trackAutoRecord {
 	out := trackAutoRecord{TrackID: state.TrackID, Fields: make(map[string]autoFieldState, len(changes))}
+	for name, value := range changes {
+		entry := autoFieldState{Auto: value}
+		if old != nil {
+			entry.Auto = nil
+			if v, ok := old[name]; ok {
+				entry.Auto = ownedIntent(v)
+			}
+		}
+		out.Fields[name] = entry
+	}
 	for _, f := range state.Fields {
 		if f.Field == "title" {
 			out.TrackTitle = f.EffectiveValue.(string)
 		}
-		if _, ok := changes[f.Field]; !ok {
-			continue
+		if entry, ok := out.Fields[f.Field]; ok {
+			entry.Effective = f.EffectiveValue
+			out.Fields[f.Field] = entry
 		}
-		entry := autoFieldState{Effective: f.EffectiveValue}
-		entry.Auto = changes[f.Field]
-		if old != nil {
-			entry.Auto = nil
-			if v, ok := old[f.Field]; ok {
-				entry.Auto = ownedIntent(v)
-			}
-		}
-		out.Fields[f.Field] = entry
 	}
 	return out
 }
 
-func (t *LockedAutoTrack) Write(ctx context.Context, id string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage) (operations.Outcome, error) {
-	return writeAutoFields(ctx, t, id, fields, level, basis)
+func (t *LockedAutoTrack) Write(ctx context.Context, id string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage, snapshot string) (operations.Outcome, error) {
+	return writeAutoFields(ctx, t, id, fields, level, basis, snapshot)
 }
 
 func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAutoIntent) (operations.Outcome, error) {
 	if len(next) == 0 {
 		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有需要写入的曲目自动值")
+	}
+	before := trackAutoSnapshot(t.state, next, t.current)
+	if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, before.Fields); err != nil {
+		return operations.Outcome{}, err
 	}
 	for name, value := range next {
 		err := t.write(ctx, name, value)
@@ -102,6 +109,9 @@ func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAut
 	if _, err := t.tx.ExecContext(ctx, `UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1`, t.ReleaseID()); err != nil {
 		return operations.Outcome{}, err
 	}
+	if err := fieldlayers.RefreshRelease(ctx, t.tx, t.ReleaseID()); err != nil {
+		return operations.Outcome{}, err
+	}
 	_, artist := next["artist"]
 	if err := refreshGovernedTrack(ctx, t.tx, t.ReleaseID(), t.state.TrackID, artist); err != nil {
 		return operations.Outcome{}, err
@@ -110,7 +120,11 @@ func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAut
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: t.ReleaseID(), ExpectedRevision: t.releaseRevision, ResultRevision: t.releaseRevision + 1, Before: trackAutoSnapshot(t.state, next, t.current), After: trackAutoSnapshot(after, next, nil)}, nil
+	nextState := trackAutoSnapshot(after, next, nil)
+	if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, nextState.Fields); err != nil {
+		return operations.Outcome{}, err
+	}
+	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: t.ReleaseID(), ExpectedRevision: t.releaseRevision, ResultRevision: t.releaseRevision + 1, Before: before, After: nextState}, nil
 }
 
 func (t *LockedAutoTrack) ScanBasis(ctx context.Context) (map[string]json.RawMessage, error) {

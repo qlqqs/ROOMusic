@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -42,16 +43,38 @@ func (l Link) insertArgs() []any {
 
 // PutLink 由 PostgreSQL 18 在同一次冲突更新中返回旧行，并发替换时也能得到实际被替换的值。
 func PutLink(ctx context.Context, tx *sql.Tx, l Link) (*Link, error) {
-	return previousLink(tx.QueryRowContext(ctx, `WITH changed AS (
+	prior, err := previousLink(tx.QueryRowContext(ctx, `WITH changed AS (
  `+insertLinkSQL+`
  ON CONFLICT(source,object_type,object_id) DO UPDATE SET external_id=excluded.external_id,method=excluded.method,
  confidence=excluded.confidence,operation_id=excluded.operation_id,artist_primary_name=excluded.artist_primary_name,created_at=now()
  RETURNING OLD.*
  ) SELECT `+linkColumns+` FROM changed WHERE id IS NOT NULL`, l.insertArgs()...))
+	if err == nil && prior != nil && prior.Source == "musicbrainz" && prior.ExternalID != l.ExternalID {
+		err = withdrawLinkedFields(ctx, tx, *prior)
+	}
+	return prior, err
 }
 
 func RemoveLink(ctx context.Context, tx *sql.Tx, source, objectType, objectID string) (*Link, error) {
-	return previousLink(tx.QueryRowContext(ctx, `DELETE FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 RETURNING `+linkColumns, source, objectType, objectID))
+	prior, err := previousLink(tx.QueryRowContext(ctx, `DELETE FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 RETURNING `+linkColumns, source, objectType, objectID))
+	if err == nil && prior != nil && source == "musicbrainz" {
+		err = withdrawLinkedFields(ctx, tx, *prior)
+	}
+	return prior, err
+}
+
+func withdrawLinkedFields(ctx context.Context, tx *sql.Tx, link Link) error {
+	if link.ObjectType != "release" && link.ObjectType != "track" {
+		return nil
+	}
+	if err := governance.WithdrawSnapshotFields(ctx, tx, link.ObjectType, link.ObjectID, link.ExternalID); err != nil {
+		return err
+	}
+	// 同一版本重新对应或曲位改变后，允许维护队列重新补齐。
+	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET result=result-'snapshot_fields'
+ WHERE subject='release' AND result ? 'snapshot_fields' AND target_id=CASE WHEN $2='release' THEN $1::uuid
+ ELSE (SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=$1::uuid) END`, link.ObjectID, link.ObjectType)
+	return err
 }
 
 func LinksOf(ctx context.Context, q operations.Queryer, objectType string, objectIDs []string) ([]Link, error) {

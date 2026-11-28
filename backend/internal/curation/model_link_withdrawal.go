@@ -97,7 +97,7 @@ func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner, ke
  FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
  CROSS JOIN LATERAL (
   SELECT jsonb_object_agg(f.key,f.value) fields FROM jsonb_each(o.before_state->'fields') f
-  WHERE EXISTS(SELECT FROM catalog_release_stored_fields a WHERE a.operation_id=o.id AND a.field=f.key)
+  WHERE EXISTS(SELECT FROM catalog_release_stored_fields a WHERE a.operation_id=o.id AND (a.field=f.key OR a.field='album_type' AND f.key='album_types'))
      OR EXISTS(SELECT FROM catalog_track_stored_fields a WHERE a.operation_id=o.id AND a.field=f.key)
  ) owned WHERE d.match_operation_id=$1 AND owned.fields IS NOT NULL
  AND o.operation_type IN ('release_auto_correction','track_auto_correction') ORDER BY o.created_at DESC,o.result_revision DESC`, owner)

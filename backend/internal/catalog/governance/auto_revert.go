@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -44,6 +46,8 @@ func AutoCorrectionOperations(suppressions AutoSuppressionWriter) operations.Kin
 
 func (autoCorrectionKind) Type() string { return operations.TypeReleaseAutoCorrection }
 
+var autoFields = fieldresolve.NewRegistry()
+
 func readAutoState(raw json.RawMessage) (autoRecordState, error) {
 	var state autoRecordState
 	if err := json.Unmarshal(raw, &state); err != nil {
@@ -55,7 +59,13 @@ func readAutoState(raw json.RawMessage) (autoRecordState, error) {
 	for name, snapshot := range state.Fields {
 		field, ok := correctableFieldNamed(name)
 		if !ok {
-			return autoRecordState{}, fmt.Errorf("自动操作记录含有未知字段 %q", name)
+			if _, known := autoFields.Field(fieldresolve.Release, name); !known {
+				return autoRecordState{}, errors.New("自动操作记录的字段无效")
+			}
+			continue
+		}
+		if snapshot.Auto != nil && snapshot.Auto.SnapshotID != "" {
+			continue
 		}
 		if snapshot.Auto != nil {
 			intent, err := restoredIntent(field, &snapshot.Auto.CorrectionIntent)
@@ -85,21 +95,18 @@ func (k autoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID 
 		return operations.Outcome{}, err
 	}
 	next := make(map[string]*ownedAutoIntent, len(prior.Fields))
-	for _, field := range catalog.CorrectableFields {
-		entry, changed := prior.Fields[field.Name]
-		if !changed {
-			continue
-		}
-		next[field.Name], err = locked.prepareUndo(ctx, field.Name, after.Fields[field.Name].Auto, entry.Auto)
+	for _, name := range OrderedAutoNames(catalog.CorrectableFields, prior.Fields) {
+		entry := prior.Fields[name]
+		next[name], err = locked.prepareUndo(ctx, name, after.Fields[name].Auto, entry.Auto)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		current, exists := locked.Current(field.Name)
+		current, exists := locked.Current(name)
 		if !exists {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"的自动值已移除")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除")
 		}
 		if current.OperationID != original.ID {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", field.Label+"已被操作 "+current.OperationID+" 改写")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已被操作 "+current.OperationID+" 改写")
 		}
 	}
 	outcome, err := locked.replace(ctx, next)
@@ -143,7 +150,7 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 		if err := rows.Scan(&id, &field, &owner); err != nil {
 			return nil, err
 		}
-		owners[[3]string{id, field, owner}] = true
+		owners[[3]string{id, fieldName(field), owner}] = true
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -160,17 +167,14 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 		if bErr == nil && aErr == nil && len(before.Fields) == len(after.Fields) {
 			changes := make([]map[string]any, 0, len(before.Fields))
 			d.Revertible = record.Type != operations.TypeRevert && record.RevertedByID == ""
-			for _, field := range catalog.CorrectableFields {
-				prior, ok := before.Fields[field.Name]
-				if !ok {
-					continue
-				}
-				next, ok := after.Fields[field.Name]
+			for _, name := range OrderedAutoNames(catalog.CorrectableFields, before.Fields) {
+				prior := before.Fields[name]
+				next, ok := after.Fields[name]
 				if !ok {
 					break
 				}
-				changes = append(changes, map[string]any{"field": field.Name, "before": prior.display(), "after": next.display()})
-				d.Revertible = d.Revertible && owners[[3]string{record.TargetID, field.Name, record.ID}]
+				changes = append(changes, map[string]any{"field": name, "before": prior.display(), "after": next.display()})
+				d.Revertible = d.Revertible && owners[[3]string{record.TargetID, fieldName(name), record.ID}]
 			}
 			if len(changes) == len(before.Fields) {
 				kind := operations.TypeReleaseAutoCorrection
@@ -224,5 +228,18 @@ func (autoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Querye
 		}
 		changes = append(changes, operations.PreviewChange{Field: field.Name, Before: effective[i], After: after})
 	}
-	return changes, nil
+	return previewAdditionalFields(ctx, q, record, "", before.Fields, changes)
+}
+
+// OrderedAutoNames 保留已有字段的展示顺序，其余字段按名字排列。
+func OrderedAutoNames[T any](definitions []catalog.CorrectableField, fields map[string]T) []string {
+	names := make([]string, 0, len(fields))
+	rest := maps.Clone(fields)
+	for _, field := range definitions {
+		if _, ok := rest[field.Name]; ok {
+			names = append(names, field.Name)
+			delete(rest, field.Name)
+		}
+	}
+	return append(names, slices.Sorted(maps.Keys(rest))...)
 }

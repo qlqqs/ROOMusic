@@ -135,7 +135,7 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 	}
 	opt.Finish = func(ctx context.Context, tx *sql.Tx, ids []string) error {
 		saved := map[string]any{"external_id": in.ExternalID, "selected_by": actor, "selected_at": time.Now().UTC(), "operation_ids": ids, "key": key, "snapshot_id": snapshot}
-		_, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=$3,snapshot_id=coalesce(snapshot_id,$4::uuid) WHERE release_id=$1 AND source=$2`, id, in.Source, jsonValue(saved), snapshot)
+		_, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=$3 WHERE release_id=$1 AND source=$2`, id, in.Source, jsonValue(saved))
 		if err != nil {
 			return err
 		}

@@ -32,23 +32,6 @@ func releaseTrackCredits(r *sources.Release) map[string]*curation.ReleaseArtistC
 }
 
 func planTrackFields(e catalog.CurationEvidence, m MatchResult) []curation.TrackRequest {
-	type names struct{ title, artist string }
-	recordings := map[string]names{}
-	ambiguous := map[string]bool{}
-	artistCredits := releaseTrackCredits(m.Release)
-	if r := m.Release; r != nil {
-		for _, medium := range r.Media {
-			for _, t := range medium.Tracks {
-				value := names{metadata.NormalizeValue(t.Title), metadata.NormalizeValue(credits(t.Artists))}
-				if old, ok := recordings[t.RecordingID]; ok && old != value {
-					ambiguous[t.RecordingID] = true
-				}
-				recordings[t.RecordingID] = value
-			}
-		}
-	} else if r := m.Recording; r != nil {
-		recordings[r.ID] = names{metadata.NormalizeValue(r.Title), metadata.NormalizeValue(credits(r.Artists))}
-	}
 	pairs := map[string]string{}
 	for _, pair := range m.Pairs {
 		pairs[pair.TrackID] = pair.RecordingID
@@ -56,10 +39,12 @@ func planTrackFields(e catalog.CurationEvidence, m MatchResult) []curation.Track
 	var requests []curation.TrackRequest
 	for _, t := range e.Tracks {
 		id := pairs[t.ID]
-		value, ok := recordings[id]
-		if title := m.TrackTitles[t.ID]; m.Level == "release_group" && title != "" {
-			value = names{title: metadata.NormalizeValue(title)}
-		} else if id == "" || !ok || ambiguous[id] {
+		var title, artist string
+		if name := m.TrackTitles[t.ID]; m.Level == "release_group" && name != "" {
+			title = metadata.NormalizeValue(name)
+		} else if r := m.Recording; r != nil && r.ID == id {
+			title, artist = metadata.NormalizeValue(r.Title), metadata.NormalizeValue(credits(r.Artists))
+		} else {
 			continue
 		}
 		fields := map[string]catalog.CorrectionIntent{}
@@ -72,10 +57,10 @@ func planTrackFields(e catalog.CurationEvidence, m MatchResult) []curation.Track
 				fields[name] = intent
 			}
 		}
-		add("title", value.title)
-		add("artist", value.artist)
+		add("title", title)
+		add("artist", artist)
 		if len(fields) > 0 {
-			requests = append(requests, curation.TrackRequest{ArtistCredit: artistCredits[id], ReleaseID: e.ID, TrackID: t.ID, Fields: fields, ExpectedScan: map[string]json.RawMessage{"title": jsonValue(t.ScanTitle), "artist": jsonValue(t.ScanArtist)}})
+			requests = append(requests, curation.TrackRequest{ReleaseID: e.ID, TrackID: t.ID, Fields: fields, ExpectedScan: map[string]json.RawMessage{"title": jsonValue(t.ScanTitle), "artist": jsonValue(t.ScanArtist)}})
 		}
 	}
 	return requests
@@ -83,7 +68,11 @@ func planTrackFields(e catalog.CurationEvidence, m MatchResult) []curation.Track
 
 func writeTrackFields(ctx context.Context, writer *curation.Writer, requests []curation.TrackRequest, origin curation.LinkRequest, write matchStep, record func(string)) error {
 	for _, r := range requests {
-		err := write(ctx, "track_fields/"+r.TrackID, func(batch, key string) error {
+		step := "track_fields/"
+		if origin.Source.Snapshot != nil {
+			step = "track_snapshot_fields/"
+		}
+		err := write(ctx, step+r.TrackID, func(batch, key string) error {
 			r.BatchID, r.Key, r.Source = batch, key, origin.Source
 			r.ConfirmedBy, r.ConversationID = origin.ConfirmedBy, origin.ConversationID
 			applied, err := writer.ApplyTrack(ctx, r)
@@ -136,7 +125,7 @@ func (w *Worker) linkedTracks(ctx context.Context, e catalog.CurationEvidence) (
 			match.Pairs = append(match.Pairs, TrackPair{t.ID, t.ExternalID})
 		}
 	}
-	if e.CandidateKind != "loose_unknown" {
+	if e.ExternalID != "" || e.CandidateKind != "loose_unknown" {
 		finder, ok := w.sources.ReleaseFinder("musicbrainz")
 		if !ok {
 			return match, sources.ErrUnavailable
@@ -164,6 +153,9 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 	}
 	if err := w.sources.Check(ctx, "musicbrainz"); err != nil {
 		return err
+	}
+	if tracks && e.ExternalID != "" {
+		return w.backfillReleaseSnapshot(ctx, *e, s, snapshotBackfillRequest{Edition: e.ExternalID})
 	}
 	var local catalog.CurationArtistCredits
 	if artists {

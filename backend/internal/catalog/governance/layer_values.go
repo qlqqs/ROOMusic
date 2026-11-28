@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -83,10 +84,6 @@ func (k LayerField) read(ctx context.Context, tx *sql.Tx) (*LayerValue, error) {
 }
 
 func (k LayerField) suppressed(ctx context.Context, tx *sql.Tx, v *LayerValue) (bool, error) {
-	subject := k.Field
-	if subject == "album_types" {
-		subject = "album_type"
-	}
 	var value any
 	if v.Mode != "null" {
 		decoder := json.NewDecoder(bytes.NewReader(v.Value))
@@ -95,10 +92,19 @@ func (k LayerField) suppressed(ctx context.Context, tx *sql.Tx, v *LayerValue) (
 			return false, err
 		}
 	}
-	return FieldSuppressed(ctx, tx, k.Target, k.ID, subject, catalog.CorrectionIntent{Mode: v.Mode, Value: value})
+	return FieldSuppressed(ctx, tx, k.Target, k.ID, k.Field, catalog.CorrectionIntent{Mode: v.Mode, Value: value})
+}
+
+// SuppressionField 保留历史抑制记录使用的专辑类型名。
+func SuppressionField(field string) string {
+	if field == "album_types" {
+		return "album_type"
+	}
+	return field
 }
 
 func FieldSuppressed(ctx context.Context, tx *sql.Tx, target, id, field string, intent catalog.CorrectionIntent) (bool, error) {
+	field = SuppressionField(field)
 	_, hash, err := AutoValueKey(field, intent)
 	if err != nil {
 		return false, err
@@ -115,6 +121,11 @@ func WriteLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 	table, err := k.table()
 	if err != nil {
 		return nil, false, err
+	}
+	if change.Next != nil && change.Next.SnapshotID != "" {
+		if _, ok := autoFields.Field(fieldresolve.ObjectType(k.Target), k.Field); !ok {
+			return nil, false, operations.Invalid("invalid_input", "快照字段未登记")
+		}
 	}
 	if err = writegate.Lock(ctx, tx); err != nil {
 		return nil, false, err
@@ -192,8 +203,10 @@ func WriteLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 		args = append(args, v.SnapshotID)
 	}
 	if change.UndoOwner == "" {
-		update += ` WHERE (stored.mode, stored.value, stored.writer_level, stored.scan_basis)
-			IS DISTINCT FROM (excluded.mode, excluded.value, excluded.writer_level, excluded.scan_basis)`
+		update += ` WHERE (stored.mode, stored.value, stored.writer_level, stored.scan_basis) IS DISTINCT FROM (excluded.mode, excluded.value, excluded.writer_level, excluded.scan_basis)`
+		if k.Layer == "external" {
+			update += " OR stored.snapshot_id IS DISTINCT FROM excluded.snapshot_id"
+		}
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO "+table+" AS stored("+columns+") VALUES("+values+") ON CONFLICT("+idColumn+",field,source) DO UPDATE SET "+update, args...)
 	return prior, false, err
