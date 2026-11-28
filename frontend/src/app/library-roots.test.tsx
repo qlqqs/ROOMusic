@@ -217,6 +217,8 @@ describe("新增目录", () => {
     await addRoot("/music/new-album");
 
     expect(await screen.findByText(/已添加目录“new-album”/)).toBeTruthy();
+    const directory = within(screen.getByRole("region", { name: "目录" }));
+    expect(directory.getByRole("button", { name: "扫描改动" })).toBeTruthy();
     const [request] = api.requestsTo("POST", rootsPath);
     expect(request?.body).toEqual({ path: "/music/new-album" });
     expect(request?.headers.get("Idempotency-Key")).toMatch(uuidPattern);
@@ -536,8 +538,8 @@ describe("修改目录路径", () => {
     expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
 
     pending.resolve(relocatedResponse(library));
-    const scan = within(await screen.findByRole("region", { name: "全库处理" }));
-    const detail = await scan.findByRole("link", { name: "查看扫描详情" });
+    const scan = within(await screen.findByRole("list", { name: "全库处理" }));
+    const detail = await scan.findByRole("link", { name: "正在准备" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(history.location.href).toBe("/settings/library");
     expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);

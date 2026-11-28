@@ -3,7 +3,7 @@ import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, Curati
 import { useViewerScope } from "../../features/auth";
 import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows } from "../../features/library";
 import { useStewardModels } from "../../features/steward";
-import { FlowSteps, LinkSegments, Page, SettingsGroup, type LinkSegment } from "../../shared/ui";
+import { FlowSteps, LinkSegments, Page, ProcessTable, SettingsGroup, type LinkSegment } from "../../shared/ui";
 import { useReleaseDataRefresh } from "./use-release-refresh";
 import styles from "./library-page.module.css";
 
@@ -34,14 +34,17 @@ type TabKey = (typeof tabs)[number]["key"];
 type LogKey = (typeof logs)[number]["key"];
 
 /**
- * “全库处理”：整个曲库范围的重做集中在这一张卡片，按处理的先后排：扫描（开始扫描、完整重扫、每天自动扫描），
- * 然后是自动整理的外部查询、模型判断与模型修正。其他标签只显示状态；单张专辑的重新查询与逐项的重试留在各自的位置。
+ * “全库处理”：整个曲库范围的手动处理集中在这一张卡片，一张四列对齐的处理表（图标、名称、现状、操作），按处理的先后排：
+ * 扫描（扫描改动、全部重新读取在菜单里）、每天自动扫描，然后是自动整理的外部查询、模型判断与模型修正。
+ * 其他标签只显示状态；单张专辑的重新查询与逐项的重试留在各自的位置。
  */
 function ProcessingSection() {
   return (
     <SettingsGroup title="全库处理">
-      <ScanRows />
-      <CurationProcessRows />
+      <ProcessTable label="全库处理">
+        <ScanRows />
+        <CurationProcessRows />
+      </ProcessTable>
     </SettingsGroup>
   );
 }
