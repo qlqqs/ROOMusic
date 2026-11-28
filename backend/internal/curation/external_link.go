@@ -28,12 +28,15 @@ type LinkIntent struct {
 func (l LinkIntent) key() string { return l.ObjectType + ":" + l.ObjectID }
 
 type ExternalSummary struct {
-	DiscCount  int    `json:"disc_count,omitempty"`
-	TrackCount int    `json:"track_count,omitempty"`
-	Title      string `json:"title"`
-	Artist     string `json:"artist"`
-	Date       string `json:"date"`
-	Country    string `json:"country"`
+	DiscCount       int    `json:"disc_count,omitempty"`
+	TrackCount      int    `json:"track_count,omitempty"`
+	LocalDiscCount  int    `json:"local_disc_count,omitempty"`
+	LocalTrackCount int    `json:"local_track_count,omitempty"`
+	Title           string `json:"title"`
+	Artist          string `json:"artist"`
+	Label           string `json:"label,omitempty"`
+	Date            string `json:"date"`
+	Country         string `json:"country"`
 }
 type LinkRequest struct {
 	verification                *verificationWrite
@@ -72,7 +75,7 @@ func (r LinkRequest) normalizedLinks() ([]LinkIntent, error) {
 	if len(r.Links) == 0 || !linkCode.MatchString(r.Method) || !linkCode.MatchString(r.Confidence) {
 		return nil, operations.Invalid("invalid_input", "对应、匹配方法或置信度无效")
 	}
-	for _, value := range []string{r.External.Title, r.External.Artist, r.External.Date, r.External.Country} {
+	for _, value := range []string{r.External.Title, r.External.Artist, r.External.Label, r.External.Date, r.External.Country} {
 		if len(value) > 500 || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 			return nil, operations.Invalid("invalid_input", "外部展示信息无效")
 		}

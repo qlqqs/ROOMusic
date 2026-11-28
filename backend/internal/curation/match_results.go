@@ -14,17 +14,18 @@ import (
 )
 
 type ReleaseMatchResult struct {
-	MultipleEditions    bool            `json:"-"`
-	AcceptedDifferences []string        `json:"accepted_differences"`
-	FoundViaHint        bool            `json:"found_via_hint"`
-	SnapshotID          string          `json:"snapshot_id,omitempty"`
-	Candidates          json.RawMessage `json:"candidates"`
-	Selection           *MatchSelection `json:"selection"`
-	Source              string          `json:"source"`
-	Status              string          `json:"status"`
-	CheckedAt           *time.Time      `json:"checked_at"`
-	Reason              string          `json:"reason"`
-	Conflicts           []string        `json:"conflicts"`
+	ReleaseSummary      *MatchedReleaseSummary `json:"release_summary,omitempty"`
+	MultipleEditions    bool                   `json:"-"`
+	AcceptedDifferences []string               `json:"accepted_differences"`
+	FoundViaHint        bool                   `json:"found_via_hint"`
+	SnapshotID          string                 `json:"snapshot_id,omitempty"`
+	Candidates          json.RawMessage        `json:"candidates"`
+	Selection           *MatchSelection        `json:"selection"`
+	Source              string                 `json:"source"`
+	Status              string                 `json:"status"`
+	CheckedAt           *time.Time             `json:"checked_at"`
+	Reason              string                 `json:"reason"`
+	Conflicts           []string               `json:"conflicts"`
 }
 
 // MarshalJSON 保证识别结论始终带有快照字段。没有候选快照时使用 JSON null。
@@ -87,23 +88,42 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 	var data []byte
 	var visible, eligible bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(m)-'release_id'-'selection') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',CASE WHEN m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id))) THEN m.selection-'key'-'snapshot_id' END) ORDER BY source)
- FROM curation_release_match_results m WHERE release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &eligible, &data)
+ SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(m)-'release_id'-'selection') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',CASE WHEN m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id))) THEN m.selection-'key'-'snapshot_id' END,
+ 'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
+ 'summary_method', coalesce(o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
+ FROM curation_release_match_results m
+ LEFT JOIN LATERAL (
+   SELECT l.object_type,l.external_id,l.operation_id,l.method
+   FROM external_links l
+   WHERE m.status='matched' AND l.source=m.source AND (m.match_operation_id IS NULL OR l.operation_id=m.match_operation_id)
+     AND ((l.object_type IN ('release','release_group_match') AND l.object_id=m.release_id)
+       OR (l.object_type='track' AND EXISTS (SELECT FROM tracks t JOIN media d ON d.id=t.medium_id WHERE t.id=l.object_id AND d.release_id=m.release_id)))
+   ORDER BY l.object_type,l.object_id LIMIT 1
+ ) link ON true
+ LEFT JOIN operations o ON o.id=link.operation_id AND o.operation_type='external_link'
+ LEFT JOIN external_snapshots snap ON m.status='matched' AND snap.id=m.snapshot_id AND snap.source=m.source AND snap.entity_type='release'
+   AND (link.object_type IS NULL OR (link.object_type='release' AND snap.entity_id=link.external_id))
+ WHERE m.release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &eligible, &data)
 	if err != nil {
 		return nil, false, err
 	}
 	if !visible {
 		return nil, false, operations.NotFound("not_found", "发行不存在")
 	}
-	var rows []ReleaseMatchResult
-	if err := json.Unmarshal(data, &rows); err != nil {
+	var stored []releaseMatchRead
+	if err := json.Unmarshal(data, &stored); err != nil {
 		return nil, false, err
 	}
-	for i, r := range rows {
+	rows := make([]ReleaseMatchResult, 0, len(stored))
+	for _, r := range stored {
 		if r.CheckedAt != nil {
 			utc := r.CheckedAt.UTC()
-			rows[i].CheckedAt = &utc
+			r.CheckedAt = &utc
 		}
+		if r.Status == "matched" {
+			r.ReleaseSummary = r.summary()
+		}
+		rows = append(rows, r.ReleaseMatchResult)
 	}
 	return rows, eligible, nil
 }

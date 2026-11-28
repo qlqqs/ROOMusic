@@ -323,10 +323,15 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 		}
 	}
 	if r := m.Release; r != nil {
-		request.External = curation.ExternalSummary{Title: summaryText(r.Title), Artist: summaryText(credits(r.Artists)), Date: summaryText(r.Date), Country: summaryText(r.Country)}
+		request.External = curation.ExternalSummary{Title: summaryText(r.Title), Artist: summaryText(credits(r.Artists)), Label: summaryText(externalLabel(r.Labels, false)), Date: summaryText(r.Date), Country: summaryText(r.Country)}
 		request.External.DiscCount = len(r.Media)
 		for _, disc := range r.Media {
-			request.External.TrackCount += max(disc.TrackCount, len(disc.Tracks))
+			count := max(disc.TrackCount, len(disc.Tracks))
+			if count == 0 {
+				request.External.TrackCount = 0
+				break
+			}
+			request.External.TrackCount += count
 		}
 		basis = fmt.Sprintf("MusicBrainz 发行 %s，依据%s", r.ID, methodNames[m.Method])
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release", ObjectID: e.ID, ExternalID: r.ID, ExternalGroupID: r.Group.ID})
@@ -346,6 +351,7 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 	if plan.link {
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release_group", ObjectID: e.GroupID, ExternalID: groupID})
 	}
+	request.External.LocalDiscCount, request.External.LocalTrackCount = len(e.DiscPositions()), len(e.Tracks)
 	request.Source = curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", Basis: basis}
 	for _, pair := range m.Pairs {
 		if pair.RecordingID != "" {

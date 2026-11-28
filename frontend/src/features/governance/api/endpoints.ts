@@ -25,9 +25,13 @@ import {
   decodeMergePreview,
   decodeMergeResult,
   decodeOperationPage,
+  decodeOperationGroupPage,
+  decodeBatchRevert,
   decodeReleaseIssues,
   decodeRevertResult,
   type ArtistCandidatePageDTO,
+  type BatchRevertDTO,
+  type OperationGroupPageDTO,
   type ArtistIgnoreResultDTO,
   type ArtistMergeResultDTO,
   type ArtistMergedSourceDTO,
@@ -128,6 +132,18 @@ export type OperationListParams = {
   batchId?: string | undefined;
   signal?: AbortSignal | undefined;
 };
+
+/** 专辑详情的修改记录（仅管理员）：按批合并，最新的组在前；发行与专辑两个筛选取并集。 */
+export function fetchOperationGroups(params: { releaseId: string; groupId: string; limit: number; signal?: AbortSignal | undefined }): Promise<ApiResponse<OperationGroupPageDTO>> {
+  const query = new URLSearchParams({ release_id: params.releaseId, group_id: params.groupId, limit: String(params.limit) });
+  return apiRequest({ method: "GET", path: `/api/v1/operations/groups?${query}`, signal: params.signal }, decodeOperationGroupPage);
+}
+
+/** 撤销一批里这个版本（及其曲目、所在专辑）的修改；一段最多 100 条，有 next_cursor 时用它继续。 */
+export function revertOperationBatch(batchId: string, releaseId: string, cursor: string | null, idempotencyKey: string): Promise<ApiResponse<BatchRevertDTO>> {
+  const scope = { kind: "batch", id: batchId, release_id: releaseId };
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/reverts", body: cursor === null ? { scope } : { scope, cursor }, idempotencyKey }, decodeBatchRevert);
+}
 
 /** 操作记录（仅管理员）：按时间倒序分页，可按发行与专辑筛选（都给出时取并集）。 */
 export function fetchOperations(params: OperationListParams): Promise<ApiResponse<OperationPageDTO>> {

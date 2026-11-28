@@ -1,74 +1,224 @@
 .note {
-  max-width: 70ch;
   color: var(--text-secondary);
   font-size: var(--fs-13);
 }
 
-.full {
+/* 对照表：每一行各自一个网格（列宽相同），不依赖跨行的自动排位。 */
+.head,
+.row {
   display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-divider);
+  grid-template-columns: 9rem minmax(0, 1fr) 2.75rem minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: center;
 }
 
-.detail {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.subheading {
-  font-size: var(--fs-15);
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  font-size: var(--fs-13);
-}
-
-.facts dt {
+.head {
+  padding: var(--space-2) 0;
   color: var(--text-secondary);
+  font-size: var(--fs-12);
 }
 
-.facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.head > span:nth-child(2),
+.head > span:nth-child(4) {
+  padding-left: 14px;
 }
 
-.plainList {
-  display: grid;
-  gap: 2px;
+.rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.path {
-  overflow-wrap: anywhere;
+.row {
+  min-height: 56px;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-divider);
 }
 
-.fieldCell {
-  display: inline-flex;
+.row:hover {
+  background: var(--color-hover);
+}
+
+.field {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
+  padding-left: 2px;
+  font-weight: 600;
 }
 
-/* dt/dd 成对包在 div 里（dl 允许），对网格来说透明。 */
-.fact {
-  display: contents;
+.count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
 }
 
-.reason {
+/* 一边的值：小金点标出页面正在显示的那一边，另一边是次要文字色。 */
+.value {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--text-secondary);
 }
 
-.tag {
-  margin-inline: var(--space-1);
-  font-family: var(--font-mono, ui-monospace, monospace);
+.value::before {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  content: "";
+}
+
+.value[data-shown] {
+  color: var(--text-primary);
+}
+
+.value[data-shown]::before {
+  background: var(--color-accent);
+}
+
+.plain {
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  color: var(--color-neutral-500);
+}
+
+.rejected {
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+  border-radius: 999px;
+  color: var(--color-warning);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.extra {
+  padding: 0 7px;
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
   color: var(--text-secondary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  cursor: help;
+}
+
+.source {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+/* 出处按钮：指针设备上悬停或聚焦这一行时才出现，触屏上一直显示。 */
+.sourceButton {
+  margin-left: auto;
+}
+
+@media (hover: hover) {
+  .row:not(:hover, :focus-within) .sourceButton {
+    opacity: 0;
+  }
+}
+
+/* 中间一列：圆形的“采用”按钮（页面给出的按钮放在这里）。 */
+.adopt {
+  display: flex;
+  justify-content: center;
+}
+
+.adopt button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--color-accent);
+  border-radius: 50%;
+  color: var(--text-accent);
+}
+
+.adopt button:hover:not(:disabled) {
+  background: var(--color-accent);
+  color: var(--color-bg);
+}
+
+/* 底部浅色带：外部补上的字段与一致的项数。 */
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-4);
+  padding: var(--space-3) 14px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-surface) 55%, transparent);
+}
+
+.footLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.chips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: 1px 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
+  background: var(--color-bg);
+  font-size: var(--fs-12);
+  cursor: help;
+}
+
+.chipCount {
+  margin-left: var(--space-1);
+  color: var(--text-secondary);
+}
+
+.same {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+@media (max-width: 640px) {
+  .head,
+  .row {
+    grid-template-columns: minmax(0, 1fr) 2.25rem minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .head > span:first-child {
+    display: none;
+  }
+
+  .field {
+    grid-column: 1 / -1;
+  }
+
+  .foot {
+    display: grid;
+  }
+
+  .same {
+    margin-left: 0;
+  }
 }

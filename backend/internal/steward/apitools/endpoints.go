@@ -55,7 +55,7 @@ var (
 		"kind":%s,"artist_id":{"type":"string"},"display_name":{"type":"string"},"expected_revision":{"type":"integer"}
 	},"required":["kind"]}`, stringEnum(apicontract.ArtistSplitTargets()...))
 	revertScope = fmt.Sprintf(`{"type":"object","additionalProperties":false,"properties":{
-		"kind":%s,"id":{"type":"string"},"provider":{"type":"string"}
+		"kind":%s,"id":{"type":"string"},"provider":{"type":"string"},"release_id":{"type":"string"}
 	},"required":["kind"]}`, stringEnum(apicontract.CurationRevertKinds()...))
 	modelOverrides = fmt.Sprintf(`{"type":"object","additionalProperties":false,"properties":{
 		"native_search":%s,"protocol":%s,"model":{"type":"string"},"tool_support":%s
@@ -142,6 +142,7 @@ var Endpoints = []Endpoint{
 	endpoint("POST release-groups/{id}/default", "set_group_default", "设置专辑的默认版本", "元数据", reversible, revision, required("release_id", `{}`)),
 
 	endpoint("GET operations", "list_operations", "查询曲库操作记录", "操作记录", read, pageNumber, pageSize, optional("source", stringEnum(apicontract.OperationSourceCuration, "")), optional("provider", text), optional("batch_id", text), optional("release_id", text), optional("group_id", text), optional("artist_id", text)).redact("items.*.origin", "items.*.actor.username", "items.*.changes.fields.field=lyrics"),
+	endpoint("GET operations/groups", "list_operation_groups", "按批次汇总曲库操作记录", "操作记录", read, optional("release_id", text), optional("group_id", text), optional("limit", integer)).redact("items.*.origin", "items.*.actor.username", "items.*.item.origin", "items.*.item.actor.username", "items.*.item.changes.fields.field=lyrics"),
 	endpoint("POST operations/{id}/revert", "revert_operation", "撤销指定的曲库操作", "操作记录", write).redact("fields.field=lyrics"),
 
 	endpoint("GET library-folders", "list_library_folders", "浏览可登记目录的绝对路径", "曲库设置", read, optional("root_id", text), optional("path", text)).unsafeOutput(),

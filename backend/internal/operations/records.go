@@ -64,11 +64,12 @@ const (
 		LEFT JOIN operations original ON original.id = o.reverts_operation_id`
 )
 
-func scanRecord(row interface{ Scan(...any) error }) (Record, error) {
+func scanRecord(row interface{ Scan(...any) error }, extra ...any) (Record, error) {
 	var record Record
 	var before, after []byte
-	if err := row.Scan(&record.ID, &record.ActorID, &record.Type, &record.TargetType, &record.TargetID,
-		&record.ExpectedRevision, &record.ResultRevision, &before, &after, &record.RevertsID, &record.OriginalType, &record.RevertedByID, &record.CreatedAt, (*[]byte)(&record.Origin), &record.BatchID); err != nil {
+	columns := []any{&record.ID, &record.ActorID, &record.Type, &record.TargetType, &record.TargetID,
+		&record.ExpectedRevision, &record.ResultRevision, &before, &after, &record.RevertsID, &record.OriginalType, &record.RevertedByID, &record.CreatedAt, (*[]byte)(&record.Origin), &record.BatchID}
+	if err := row.Scan(append(columns, extra...)...); err != nil {
 		return Record{}, err
 	}
 	record.Before, record.After = before, after

@@ -576,6 +576,29 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 	}
 	samples.record("releases/match-names", app.request(t, http.MethodGet, "/api/v1/releases/"+choiceFixture.a, nil, admin, nil), http.StatusOK)
 
+	const groups = "/api/v1/operations/groups"
+	mustExec(t, app, `UPDATE users SET username='合成管理员' WHERE id=$1`, admin.id)
+	write := func(in []curation.AdoptName) *httptest.ResponseRecorder {
+		return app.request(t, http.MethodPost, path+"/adopt-names", map[string]any{"items": in}, admin,
+			map[string]string{"Idempotency-Key": uuid.New(), "X-Request-ID": sampleRequestID})
+	}
+	item := curation.AdoptName{TargetID: names[0].TargetID, Field: names[0].Field, Basis: names[0].BasisOperationID, Revision: names[0].Revision}
+	stale, changed := item, item
+	stale.Basis = uuid.New()
+	changed.Revision++
+	samples.record("errors/adopt-names-stale", write([]curation.AdoptName{stale}), http.StatusConflict)
+	samples.record("errors/adopt-names-revision-conflict", write([]curation.AdoptName{changed}), http.StatusConflict)
+	samples.record("errors/adopt-names-empty", write([]curation.AdoptName{}), http.StatusBadRequest)
+	samples.record("errors/adopt-names-limit", write(make([]curation.AdoptName, 501)), http.StatusBadRequest)
+	samples.record("operations/groups-empty", app.request(t, http.MethodGet, groups+"?release_id="+uuid.New(), nil, admin, nil), http.StatusOK)
+	samples.record("errors/operation-groups-limit", app.request(t, http.MethodGet, groups+"?limit=51", nil, admin,
+		map[string]string{"X-Request-ID": sampleRequestID}), http.StatusBadRequest)
+	adopted := write([]curation.AdoptName{item})
+	samples.record("curation/adopt-names", adopted, http.StatusOK)
+	samples.record("operations/groups-by-release", app.request(t, http.MethodGet, groups+"?release_id="+choiceFixture.a+"&limit=1", nil, admin, nil), http.StatusOK)
+	scope := curation.Scope{Kind: "batch", ID: decodeJSONMap(t, adopted)["batch_id"].(string), ReleaseID: choiceFixture.a}
+	samples.record("curation/scope-release-reverted", app.request(t, http.MethodPost, curationBase+"/reverts",
+		map[string]any{"scope": scope}, admin, idempotencyHeader(uuid.New())), http.StatusOK)
 }
 
 func recordRootScanIntervalSamples(t *testing.T, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser, rootID string) {

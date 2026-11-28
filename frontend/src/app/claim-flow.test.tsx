@@ -535,9 +535,9 @@ describe("认领记录：修改记录里的撤销", () => {
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${oldAlbum}`));
 
     await user().click(await screen.findByText("修改记录"));
-    const table = await screen.findByRole("table", { name: "修改记录" });
-    const row = within(table).getAllByRole("row")[1] as HTMLElement;
-    expect(row.textContent).toContain("认领");
+    const timeline = within(await screen.findByRole("list", { name: "修改记录" }));
+    const row = timeline.getByRole("listitem");
+    await user().click(within(row).getByRole("button", { name: /^认领/ }));
     expect(row.textContent).toContain("从《Album Old》（已不可见）认领：修正 厂牌；专辑");
     await user().click(within(row).getByRole("button", { name: /撤销/ }));
     const dialog = await screen.findByRole("dialog", { name: "撤销这次认领？" });

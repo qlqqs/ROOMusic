@@ -5,7 +5,7 @@
 ## 基线与迁移
 
 - 依赖 `task/integration-1128`（迁移 0126–0129，改动 `correction_write.go`、`verification.go`、`model_judge.go`、`work_states.go`、`artist_revert.go` 等同一批文件）先合入 main，本任务从合入后的 main 建分支。
-- 本任务迁移编号为 0130（`0130_curation_redo.sql`/`.down.sql`）；开工时 main 已有更高编号就顺延。
+- 本任务迁移编号为 0131（`0131_curation_redo.sql`/`.down.sql`）：0130 已由专辑页三块任务（`0130_manual_operation_batches`）占用。
 
 ## 组成
 

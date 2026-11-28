@@ -5,7 +5,7 @@ import { decodeReleaseDetail, type ReleaseGroupSummaryDTO } from "../features/ca
 import { decodeConflictPage, decodeReleaseMatchResults, type ReleaseMatchResultDTO } from "../features/curation/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
-import { albumGroup, albumGroups, groupDetailOf, mediaOf, releaseDetailOf, releaseEvidenceOf, releaseVersions } from "../test/catalog-data";
+import { albumGroup, albumGroups, groupDetailOf, mediaOf, releaseDetailOf, releaseEvidenceOf, releaseVersions, seedEvidenceComparison } from "../test/catalog-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { jsonResponse, sampleResponse } from "../test/http";
@@ -699,12 +699,12 @@ describe("专辑详情：多版本", () => {
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
     await userEvent.click(screen.getByText("取值来历"));
-    expect(await screen.findByRole("table", { name: "版本字段" })).toBeTruthy();
+    expect(await screen.findByText(/项一致/)).toBeTruthy();
 
     await userEvent.click(versionLink(2));
     await waitFor(() => expect(headerFact("曲目")).toBe("4 首"));
     await screen.findByText("Track 2-01");
-    expect(screen.queryByRole("table", { name: "版本字段" })).toBeNull();
+    expect(screen.queryByText(/项一致/)).toBeNull();
     expect(document.querySelector("details")?.hasAttribute("open")).toBe(false);
   });
 });
@@ -894,53 +894,62 @@ describe("专辑详情：外部识别", () => {
     expect(api.requestsTo("POST", /^\/api\/v1\/admin\/curation\/releases\/[^/]+\/recheck$/)).toHaveLength(0);
   });
 
-  it("已匹配且快照为 null 时显示外部识别结论", async () => {
+  it("已匹配且没有发行摘要时显示原来的结论行", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/match-results-matched"));
+    const [matched] = decodeReleaseMatchResults(sampleBody("curation/match-results-matched")).results;
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, { results: [{ ...matched, release_summary: undefined }] }));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
     await user.click(await screen.findByText("外部识别"));
-    const matched = await screen.findByText("已匹配");
-    const row = matched.closest("li");
+    const row = (await screen.findByText("已匹配")).closest("li");
     if (row === null) throw new Error("缺少已匹配的来源行");
     expect(within(row).getByText("MusicBrainz")).toBeTruthy();
+    expect(within(row).queryByRole("link")).toBeNull();
     expect(screen.queryByRole("button", { name: "重新查询" })).toBeNull();
   });
 
-  it("放宽规则认到的结论用图标标出，接受的差异与模型线索写进提示", async () => {
+  it.each([true, false])("有发行摘要时显示对应发行与标签，碟曲数一致=%s", async (sameCounts) => {
     const album = symphonies();
-    const id = album.representative.id;
     const { api } = setup({ groups: [album] });
     const [matched] = decodeReleaseMatchResults(sampleBody("curation/match-results-matched")).results;
-    if (matched === undefined) throw new Error("缺少已匹配样本");
-    const relaxed: ReleaseMatchResultDTO = { ...matched, accepted_differences: ["barcode_mismatch", "duration_soft", "barcode_mismatch"], found_via_hint: true };
-    api.on("GET", matchPath(id), () => jsonResponse(200, { results: [relaxed] }));
+    if (matched?.release_summary === undefined) throw new Error("缺少对应发行摘要");
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, {
+      recheckable: true,
+      results: [{ ...matched, release_summary: { ...matched.release_summary, country: "GB", local_disc_count: sameCounts ? 1 : 2, local_track_count: sameCounts ? 1 : 3 } }],
+    }));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
     await user.click(await screen.findByText("外部识别"));
-    const row = (await screen.findByText("已匹配")).closest("li");
-    if (row === null) throw new Error("缺少已匹配的来源行");
-    const details = within(row).getByText(/接受的差异：条码对不上、时长略有出入 · 按模型线索找到$/);
-    expect(details.closest('[aria-hidden="true"]')).toBeNull();
-    expect(row.querySelector('[data-mark="accepted"]')?.getAttribute("aria-hidden")).toBe("true");
-    expect(row.querySelector('[data-mark="hint"]')?.getAttribute("aria-hidden")).toBe("true");
+    const link = await screen.findByRole("link", { name: /Album A.*MusicBrainz/ });
+    const row = link.closest("li");
+    if (row === null) throw new Error("缺少对应发行行");
+    const match = within(row);
+    expect(link.getAttribute("href")).toBe(`https://musicbrainz.org/release/${matched.release_summary.external_id}`);
+    expect(match.getByText("Artist A")).toBeTruthy();
+    expect(match.getByLabelText("厂牌：唱片社")).toBeTruthy();
+    expect(match.getByLabelText("发行日期 2020-03-01：2020")).toBeTruthy();
+    expect(match.getByLabelText(/^地区：/).textContent).toBe("英国");
+    expect(match.getByLabelText(/^按什么认到的：/)).toBeTruthy();
+    const counts = match.getByLabelText(sameCounts ? "和本地的碟数、首数一致：1 碟 1 首" : "本地是 2 碟 3 首：1 碟 1 首");
+    expect(counts.querySelector("svg") !== null).toBe(sameCounts);
+    expect(match.getByText(formatDateTime(matched.checked_at ?? ""))).toBeTruthy();
+    expect(match.getByRole("button", { name: "重新查询" })).toBeTruthy();
+    expect(match.queryByText(/放宽匹配|按模型线索找到/)).toBeNull();
   });
 
-  it("没有接受差异、不是按线索找到时不显示标记", async () => {
+  it("放宽规则和模型线索写进对应发行的标签与提示", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/match-results-matched"));
+    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/match-results-relaxed-hint"));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
     await user.click(await screen.findByText("外部识别"));
-    const row = (await screen.findByText("已匹配")).closest("li");
-    if (row === null) throw new Error("缺少已匹配的来源行");
-    expect(row.querySelector("[data-mark]")).toBeNull();
-    expect(within(row).queryByText(/接受的差异|按模型线索找到/)).toBeNull();
+    expect(await screen.findByLabelText(/接受的差异：.*：放宽匹配/)).toBeTruthy();
+    expect(screen.getByLabelText(/匹配仍由程序核对：按模型线索找到/)).toBeTruthy();
   });
 
   it("在外部识别的冲突来源行列出供挑选的候选并允许重新查询", async () => {
@@ -978,31 +987,39 @@ describe("专辑详情：外部识别", () => {
     expect(screen.getByRole("button", { name: "重新查询" })).toHaveProperty("disabled", false);
   });
 
-  it("显示字段及本地到 MusicBrainz 的写法，按修订和依据采用可采用的曲名", async () => {
+  it("采用按钮在曲名对照行里，专辑标题的不可采用写法没有按钮", async () => {
     const album = symphonies();
     const id = album.representative.id;
-    const { api } = setup({ groups: [album] });
+    const { api, catalog } = setup({ groups: [album] });
     const fixture = decodeReleaseDetail(sampleBody("releases/match-names"));
     const adoptable = fixture.musicbrainz_names.find((name) => name.can_adopt);
     if (adoptable === undefined) throw new Error("缺少可采用的曲名样本");
     const names = [adoptable, {
-      ...adoptable, target_type: "release", target_id: id,
+      ...adoptable, target_type: "release" as const, target_id: id,
       effective_value: "本地专辑名", local_value: "本地专辑名", musicbrainz_value: "外部专辑名", can_adopt: false,
     }];
-    api.on("GET", `/api/v1/releases/${id}`, () => jsonResponse(200, { ...releaseDetailOf(album.representative), musicbrainz_names: names }));
-    api.on("GET", matchPath(id), () => sampleResponse("curation/match-results"));
+    catalog.releases.set(id, releaseDetailOf(album.representative, {
+      musicbrainz_names: names,
+      provenance: names.map((name) => ({
+        field: name.field, ...(name.target_type === "track" ? { track_id: name.target_id } : {}),
+        layer: "scan", value: name.local_value,
+        overridden: [{ layer: "external", source: "musicbrainz", value: name.musicbrainz_value, valid: true }],
+      })),
+    }));
     const path = `/api/v1/admin/curation/releases/${id}/adopt-name`;
     api.on("POST", path, () => jsonResponse(200, { operation_id: adoptable.basis_operation_id }));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
-    await user.click(await screen.findByText("外部识别"));
-    expect(await screen.findByText("MusicBrainz 的写法")).toBeTruthy();
-    expect(screen.getByText("曲目的曲目标题").parentElement?.textContent).toContain(`${adoptable.local_value} → ${adoptable.musicbrainz_value}`);
-    expect(screen.getByText("本地专辑名 → 外部专辑名")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "采用 MusicBrainz 的写法：外部专辑名" })).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: `采用 MusicBrainz 的写法：${adoptable.musicbrainz_value}` }));
+    await user.click(await screen.findByText("取值来历"));
+    const [release, track] = within(await screen.findByRole("list", { name: "和外部资料不同的字段" })).getAllByRole("listitem");
+    if (release === undefined || track === undefined) throw new Error("缺少专辑与曲目的对照行");
+    expect(release.textContent).toContain("本地专辑名");
+    expect(release.textContent).toContain("外部专辑名");
+    expect(within(release).queryByRole("button", { name: /采用/ })).toBeNull();
+    expect(track.textContent).toContain(adoptable.local_value);
+    expect(track.textContent).toContain(adoptable.musicbrainz_value);
+    await user.click(within(track).getByRole("button", { name: "采用MusicBrainz的写法" }));
     const requests = api.requestsTo("POST", path);
     expect(requests.map(({ body }) => body)).toEqual([{
       target_id: adoptable.target_id,
@@ -1067,222 +1084,164 @@ describe("专辑详情：外部识别", () => {
 });
 
 describe("专辑详情：取值来历", () => {
-  const releaseTable = () => screen.findByRole("table", { name: "版本字段" });
+  const compareList = () => screen.findByRole("list", { name: "和外部资料不同的字段" });
 
-  it("所有登录用户都有折叠的“取值来历”：默认折叠且不渲染内容，展开后逐字段列显示的值、来自哪一层与其他层的值", async () => {
+  it("成员默认看到折叠区块，展开后只列差异、没有出处入口，收起后卸载内容", async () => {
     const album = symphonies();
-    setup({ role: "user", groups: [album] });
+    const { api, catalog } = setup({ role: "user", groups: [album] });
+    const release = seedEvidenceComparison(catalog, album.representative);
     renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
+    const summary = await screen.findByText("取值来历");
+    expect(summary.closest("details")?.hasAttribute("open")).toBe(false);
+    expect(screen.queryByRole("list", { name: "和外部资料不同的字段" })).toBeNull();
 
-    const details = document.querySelector("details");
-    expect(details?.hasAttribute("open")).toBe(false);
-    expect(screen.queryByRole("table", { name: "版本字段" })).toBeNull();
+    await userEvent.click(summary);
+    const list = within(await compareList());
+    expect(list.getByRole("listitem").textContent).toContain("专辑艺人");
+    expect(screen.getByText(`${release.provenance.length - 1} 项一致`)).toBeTruthy();
+    expect(list.queryByRole("button", { name: /出处|采用/ })).toBeNull();
+    expect(evidenceRequests(api)).toHaveLength(0);
 
-    await userEvent.click(screen.getByText("取值来历"));
-    const table = await releaseTable();
-    expect(details?.hasAttribute("open")).toBe(true);
-    const rows = within(table).getAllByRole("row");
-    expect(rows).toHaveLength(11); // 表头加十个字段（含标签 DATE 读出的发行日期）
-    expect(rows.some((row) => within(row).queryByRole("rowheader")?.textContent === "发行日期")).toBe(true);
-    expect(within(rows[1] as HTMLElement).getByRole("rowheader").textContent).toBe("专辑艺人");
-    expect(within(rows[1] as HTMLElement).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Sample Orchestra", "扫描", "—"]);
-    // 曲目只列不是扫描值、或有其他层值的字段：样本里角色署名有程序拆分。
-    expect(screen.getByRole("table", { name: "曲目字段" })).toBeTruthy();
-
-    await userEvent.click(screen.getByText("取值来历"));
-    await waitFor(() => expect(screen.queryByRole("table", { name: "版本字段" })).toBeNull());
+    await userEvent.click(summary);
+    expect(screen.queryByRole("list", { name: "和外部资料不同的字段" })).toBeNull();
   });
 
-  it("非扫描值带来源图标，被盖住的值与没用上的原因列在后面", async () => {
+  it("显示模型修正、拒用原因与补上的字段，忽略过期值", async () => {
     const album = symphonies();
     const { catalog } = setup({ role: "user", groups: [album] });
-    catalog.releases.set(
-      album.representative.id,
-      releaseDetailOf(album.representative, {
-        field_layers: { label: { layer: "external", source: "musicbrainz" }, edition: { layer: "model" } },
-        provenance: [
-          { field: "edition", layer: "model", value: "Live Piano Session II", overridden: [{ layer: "scan", value: "", valid: true }] },
-          {
-            field: "label",
-            layer: "external",
-            source: "musicbrainz",
-            value: "Sample Records",
-            overridden: [{ layer: "model", value: "Old Label", valid: false, reason: "stale" }],
-          },
-        ],
-      }),
-    );
-    renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    await userEvent.click(screen.getByText("取值来历"));
-    const rows = within(await releaseTable()).getAllByRole("row");
-    expect(within(rows[1] as HTMLElement).getByRole("img", { name: "模型修正" })).toBeTruthy();
-    expect(within(rows[2] as HTMLElement).getByRole("img", { name: "来自 MusicBrainz" })).toBeTruthy();
-    expect(within(rows[2] as HTMLElement).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
-      "Sample Records",
-      "MusicBrainz",
-      "模型修正：Old Label（文件已改动，这个值已过期）",
-    ]);
-  });
-
-  it("普通用户从不请求完整依据接口，也没有“查看完整依据”按钮", async () => {
-    const album = symphonies();
-    const { api } = setup({ role: "user", groups: [album] });
-    renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    await userEvent.click(screen.getByText("取值来历"));
-    await releaseTable();
-    expect(screen.queryByRole("button", { name: /完整依据/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "完整依据" })).toBeNull();
-    expect(evidenceRequests(api)).toHaveLength(0);
-  });
-
-  it("管理员：展开后才出现“查看完整依据”；点之前没有请求，点之后请求一次并逐层列出取值与出处，归组依据单列", async () => {
-    const album = symphonies();
-    const { api } = setup({ groups: [album] });
-    renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    expect(screen.queryByRole("button", { name: "查看完整依据" })).toBeNull();
-    await userEvent.click(screen.getByText("取值来历"));
-    const button = await screen.findByRole("button", { name: "查看完整依据" });
-    expect(evidenceRequests(api)).toHaveLength(0);
-
-    await userEvent.click(button);
-    const fields = await screen.findByRole("table", { name: "逐层依据" });
-    expect(evidenceRequests(api).map((request) => request.path)).toEqual([`/api/v1/releases/${album.representative.id}/evidence`]);
-    const first = within(fields).getAllByRole("row")[1] as HTMLElement;
-    expect(within(first).getByRole("rowheader").textContent).toBe("专辑艺人");
-    // 扫描层的依据：来源、标签键、标签原文所在的文件。
-    expect(first.textContent).toContain("音频标签");
-    expect(first.textContent).toContain("ALBUMARTIST");
-    expect(first.textContent).toContain("double-album/d1-01.flac");
-
-    expect(screen.getByRole("heading", { level: 4, name: "归组依据" })).toBeTruthy();
-    const grouping = screen.getByText("归组方式").closest("dl");
-    expect(grouping?.textContent).toContain("普通目录");
-    expect(grouping?.textContent).toContain("organizer_v2");
-    expect(grouping?.textContent).toContain("double-album/d1-01.flac");
-    await userEvent.click(screen.getByRole("button", { name: "重新加载完整依据" }));
-    await waitFor(() => expect(evidenceRequests(api)).toHaveLength(2));
-  });
-
-  it("完整依据加载中：按钮忙碌、有占位，焦点不丢", async () => {
-    const album = symphonies();
-    const { api } = setup({ groups: [album] });
-    let finish!: (response: Response) => void;
-    const gate = new Promise<Response>((resolve) => {
-      finish = resolve;
-    });
-    api.on("GET", /^\/api\/v1\/releases\/[^/]+\/evidence$/, () => gate);
-    renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    await userEvent.click(screen.getByText("取值来历"));
-    await userEvent.click(await screen.findByRole("button", { name: "查看完整依据" }));
-
-    const busy = await screen.findByRole("button", { name: "正在加载…" });
-    expect(busy.getAttribute("aria-busy")).toBe("true");
-    expect(document.activeElement).toBe(busy);
-    expect(screen.getByText("正在加载完整依据")).toBeTruthy();
-    finish(sampleResponse("errors/not-found-release"));
-    expect(await screen.findByRole("alert")).toBeTruthy();
-  });
-
-  it("完整依据被截断：提示内容过长，仍显示已有部分", async () => {
-    const album = symphonies();
-    const { catalog } = setup({ groups: [album] });
-    catalog.evidence.set(album.representative.id, releaseEvidenceOf(album.representative, { truncated: true }));
-    renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    await userEvent.click(screen.getByText("取值来历"));
-    await userEvent.click(await screen.findByRole("button", { name: "查看完整依据" }));
-    expect(await screen.findByText("依据太长，只显示了前面一部分。")).toBeTruthy();
-    expect(screen.getByRole("table", { name: "逐层依据" })).toBeTruthy();
-  });
-
-  it("模型层的依据写原文与位置，程序层写规则说明与依据的值，失效的层写原因", async () => {
-    const album = symphonies();
-    const { catalog } = setup({ groups: [album] });
-    catalog.evidence.set(album.representative.id, releaseEvidenceOf(album.representative, {
-      fields: [
-        {
-          field: "edition",
-          layer: "model",
-          value: "Instrumental Edition",
-          valid: false,
-          reason: "stale",
-          shown: false,
-          evidence: { model: "sample-model", sources: [{ path: "a/01.flac", tag: "ALBUM", quote: "爱,一直存在 (Instrumental Edition)" }] },
-        },
-        {
-          field: "album_title",
-          layer: "program",
-          value: "爱,一直存在",
-          valid: true,
-          shown: true,
-          evidence: { description: "按显示的版本说明去掉末尾括注", inputs: [{ field: "title", layer: "scan", value: "爱,一直存在 (Instrumental Edition)" }] },
-        },
+    catalog.releases.set(album.representative.id, releaseDetailOf(album.representative, {
+      provenance: [
+        { field: "edition", layer: "model", value: "Live Piano Session II", overridden: [{ layer: "scan", value: "Piano Session", valid: true }] },
+        { field: "label", layer: "external", source: "musicbrainz", value: "Sample Records", overridden: [{ layer: "model", value: "Old Label", valid: false, reason: "stale" }] },
+        { field: "album_types", layer: "external", source: "musicbrainz", value: ["Album"], overridden: [{ layer: "scan", value: "?", valid: false, reason: "invalid_value" }] },
       ],
     }));
     renderApp({ path: `/albums/${album.id}` });
     await userEvent.click(await screen.findByText("取值来历"));
-    await userEvent.click(await screen.findByRole("button", { name: "查看完整依据" }));
-
-    const rows = within(await screen.findByRole("table", { name: "逐层依据" })).getAllByRole("row");
-    expect(rows[1]?.textContent).toContain("文件已改动，这个值已过期");
-    expect(rows[1]?.textContent).toContain("sample-model");
-    expect(rows[1]?.textContent).toContain("a/01.flac");
-    expect(rows[1]?.textContent).toContain("爱,一直存在 (Instrumental Edition)");
-    expect(rows[2]?.textContent).toContain("显示中");
-    expect(rows[2]?.textContent).toContain("按显示的版本说明去掉末尾括注");
-    expect(rows[2]?.textContent).toContain("标题（扫描）：爱,一直存在 (Instrumental Edition)");
+    const list = within(await compareList());
+    expect(list.getByRole("img", { name: "模型修正" })).toBeTruthy();
+    expect(list.getByText("值不合格式")).toBeTruthy();
+    expect(screen.getByLabelText("厂牌：Sample Records，来自MusicBrainz")).toBeTruthy();
+    expect(screen.queryByText(/Old Label/)).toBeNull();
   });
 
-  it("没有归组依据、没有字段依据：各自说明", async () => {
+  function setupSource() {
     const album = symphonies();
-    const { catalog } = setup({ groups: [album] });
+    const context = setup({ groups: [album] });
+    seedEvidenceComparison(context.catalog, album.representative);
+    return { album, ...context };
+  }
+
+  async function openSource() {
+    await userEvent.click(await screen.findByText("取值来历"));
+    const button = await screen.findByRole("button", { name: "专辑艺人的出处" });
+    await userEvent.click(button);
+    const dialog = within(await screen.findByRole("dialog", { name: "专辑艺人的出处" }));
+    return { button, dialog };
+  }
+
+  it("管理员点出处才发请求，显示扫描标签、文件数与规则，关闭重开共用缓存", async () => {
+    const { album, api } = setupSource();
+    renderApp({ path: `/albums/${album.id}` });
+    expect(screen.queryByRole("button", { name: /出处/ })).toBeNull();
+    await userEvent.click(await screen.findByText("取值来历"));
+    const button = await screen.findByRole("button", { name: "专辑艺人的出处" });
+    expect(evidenceRequests(api)).toHaveLength(0);
+
+    await userEvent.click(button);
+    const dialog = within(await screen.findByRole("dialog", { name: "专辑艺人的出处" }));
+    expect(await dialog.findByText("音频标签")).toBeTruthy();
+    expect(dialog.getByText("ALBUMARTIST")).toBeTruthy();
+    expect(dialog.getByText("3 个文件")).toBeTruthy();
+    expect(dialog.getByText("majority_v1")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(document.activeElement).toBe(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(button);
+    expect(await screen.findByText("3 个文件")).toBeTruthy();
+    expect(evidenceRequests(api).map((request) => request.path)).toEqual([`/api/v1/releases/${album.representative.id}/evidence`]);
+  });
+
+  it("出处读取时显示占位并保持触发按钮的焦点", async () => {
+    const { album, api } = setupSource();
+    let finish!: (response: Response) => void;
+    const gate = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    api.on("GET", `/api/v1/releases/${album.representative.id}/evidence`, () => gate);
+    renderApp({ path: `/albums/${album.id}` });
+    const { button, dialog } = await openSource();
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    expect(dialog.getByText("正在读取出处")).toBeTruthy();
+    finish(sampleResponse("errors/not-found-release"));
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+  });
+
+  it("依据被截断时说明只显示部分，并保留已返回的字段出处", async () => {
+    const { album, catalog } = setupSource();
+    catalog.evidence.set(album.representative.id, releaseEvidenceOf(album.representative, { truncated: true }));
+    renderApp({ path: `/albums/${album.id}` });
+    const { dialog } = await openSource();
+    expect(await dialog.findByText("3 个文件")).toBeTruthy();
+    expect(dialog.getByText("依据太长，只显示了前面一部分。")).toBeTruthy();
+  });
+
+  it("浮层保留有效模型的文件和原文、程序的规则，省略过期层", async () => {
+    const { album, catalog } = setupSource();
+    catalog.evidence.set(album.representative.id, releaseEvidenceOf(album.representative, {
+      fields: [
+        { field: "album_artist", layer: "model", value: "Sample Orchestra", valid: true, shown: true, evidence: { model: "sample-model", sources: [{ path: "a/01.flac", tag: "ALBUMARTIST", quote: "Sample Orchestra" }] } },
+        { field: "album_artist", layer: "program", value: "Sample Orchestra", valid: true, shown: false, evidence: { description: "从曲目署名推断", inputs: [{ field: "artist", layer: "scan", value: "Sample Orchestra" }] } },
+        { field: "album_artist", layer: "scan", value: "Stale", valid: false, shown: false, reason: "stale", evidence: { path: "stale.flac" } },
+      ],
+    }));
+    renderApp({ path: `/albums/${album.id}` });
+    const { dialog } = await openSource();
+    expect(await dialog.findByText("sample-model")).toBeTruthy();
+    expect(dialog.getByText("a/01.flac")).toBeTruthy();
+    expect(dialog.getByText("Sample Orchestra")).toBeTruthy();
+    expect(dialog.getByText("从曲目署名推断")).toBeTruthy();
+    expect(dialog.queryByText("stale.flac")).toBeNull();
+  });
+
+  it("没有该字段的出处时就地说明", async () => {
+    const { album, catalog } = setupSource();
     catalog.evidence.set(album.representative.id, releaseEvidenceOf(album.representative, { fields: [], grouping: null }));
     renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    await userEvent.click(screen.getByText("取值来历"));
-    await userEvent.click(await screen.findByRole("button", { name: "查看完整依据" }));
-    expect(await screen.findByText("没有字段依据。")).toBeTruthy();
-    expect(screen.getByText("没有归组依据。")).toBeTruthy();
+    const { dialog } = await openSource();
+    expect(await dialog.findByText("没有记录出处。")).toBeTruthy();
   });
 
   it.each([
-    ["403", "errors/forbidden", "你没有权限查看完整依据。"],
+    ["403", "errors/forbidden", "你没有权限查看出处。"],
     ["404", "errors/not-found-release", "这个版本已经找不到了，可能刚重新扫描过。"],
-  ])("完整依据 %s：就地提示，页面其他部分不受影响", async (_status, sample, message) => {
-    const album = symphonies();
-    const { catalog } = setup({ groups: [album] });
+  ])("出处 %s 就地提示，关闭重开可以重新读取", async (_status, sample, message) => {
+    const { album, catalog } = setupSource();
     catalog.evidenceFailure = sampleResponse(sample);
     renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    await userEvent.click(screen.getByText("取值来历"));
-    await userEvent.click(await screen.findByRole("button", { name: "查看完整依据" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(message);
-    expect(screen.getByRole("table", { name: "版本字段" })).toBeTruthy();
+    const { button, dialog } = await openSource();
+    expect((await dialog.findByRole("alert")).textContent).toContain(message);
+    expect(await compareList()).toBeTruthy();
     expect(screen.getByText("Track 1-01")).toBeTruthy();
     catalog.evidenceFailure = null;
-    await userEvent.click(screen.getByRole("button", { name: "重新加载完整依据" }));
-    expect(await screen.findByRole("table", { name: "逐层依据" })).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(button);
+    await userEvent.click(button);
+    const reopened = within(await screen.findByRole("dialog", { name: "专辑艺人的出处" }));
+    expect(await reopened.findByText("3 个文件")).toBeTruthy();
+    expect(reopened.queryByRole("alert")).toBeNull();
   });
 
-  it("完整依据 503：错误（不显示请求 ID），页面其他部分不受影响", async () => {
-    const album = symphonies();
-    const { catalog } = setup({ groups: [album] });
+  it("出处 503 就地提示且不显示请求 ID", async () => {
+    const { album, catalog } = setupSource();
     catalog.evidenceFailure = sampleResponse("errors/database-unavailable");
-    renderApp({ path: `/albums/${album.id}` });
-    await screen.findByText("Track 1-01");
-    await userEvent.click(screen.getByText("取值来历"));
-    await userEvent.click(await screen.findByRole("button", { name: "查看完整依据" }));
-    const alert = await screen.findByRole("alert", {}, { timeout: 8000 });
+    const { runtime } = renderApp({ path: `/albums/${album.id}` });
+    runtime.queryClient.setDefaultOptions({ queries: { retry: false } });
+    const { dialog } = await openSource();
+    const alert = await dialog.findByRole("alert");
     expect(within(alert).queryByText(/请求 ID/)).toBeNull();
-    expect(screen.getByRole("table", { name: "版本字段" })).toBeTruthy();
-  }, 15_000);
+    expect(await compareList()).toBeTruthy();
+  });
 
   it("需要关注的版本：头部有标签，“查看取值来历”展开页面底部的那个区块并把焦点放上去；没有需要关注的版本没有这个标签", async () => {
     const attention = symphonies({ attention_count: 2 });
@@ -1320,8 +1279,8 @@ describe("专辑详情：取值来历", () => {
       album.representative.id,
       releaseDetailOf(album.representative, {
         provenance: [
-          { field: "year", layer: "scan", value: 1998, overridden: [] },
-          { field: "new_field", layer: "scan", value: "x", overridden: [{ layer: "model", value: "y", valid: false, reason: "new_reason" }] },
+          { field: "year", layer: "scan", value: 1998, overridden: [{ layer: "external", source: "musicbrainz", value: 2000, valid: true }] },
+          { field: "new_field", layer: "scan", value: "x", overridden: [{ layer: "external", source: "future_source", value: "z", valid: true }, { layer: "model", value: "y", valid: false, reason: "new_reason" }] },
         ],
         credits: [
           { role: "unknown_role", name: "Someone Else" },
@@ -1333,12 +1292,10 @@ describe("专辑详情：取值来历", () => {
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
     await userEvent.click(screen.getByText("取值来历"));
-    const rows = within(await releaseTable()).getAllByRole("row");
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "字段显示的值来自其他层的值",
-      "年份1998扫描—",
-      "new_fieldx扫描模型修正：y（new_reason）",
-    ]);
+    const rows = within(await compareList());
+    expect(rows.getByText("年份")).toBeTruthy();
+    expect(rows.getByText("new_field")).toBeTruthy();
+    expect(rows.getByText("future_source")).toBeTruthy();
     const credits = within(screen.getByRole("region", { name: "制作人员" }));
     expect(credits.queryByText("专辑艺人")).toBeNull();
     expect(credits.getByText("unknown_role").nextElementSibling?.textContent).toBe("Someone Else");

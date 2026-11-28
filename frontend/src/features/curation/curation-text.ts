@@ -324,6 +324,19 @@ export function tokenText(tokens: number): string {
 /** 一个来源的识别结论（ADR 0009 第 4.6 节）。 */
 export const matchStatusText: Record<MatchResultStatus, string> = { matched: "已匹配", unmatched: "未匹配", conflict: "有冲突" };
 
+/** 按什么认到的（外部识别里的小标签）。 */
+export const matchMethodText: Record<string, string> = {
+  acoustid: "声纹",
+  tag_id: "标签里的编号",
+  isrc: "ISRC",
+  artist_credit: "艺人与曲目",
+  split_credit: "拆分后的署名",
+  album_structure: "专辑结构",
+  search: "搜索",
+  model: "模型线索",
+  independent_review: "人工复核",
+};
+
 // 冲突码与放行时接受的软差异码共用一张表（软差异见 design.md 1.2）。
 const matchConflictTexts: Record<string, string> = {
   track_count: "曲数不同",

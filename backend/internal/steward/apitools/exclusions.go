@@ -2,6 +2,7 @@ package apitools
 
 // Exclusions 按应用主路由表的完整模式逐条说明排除原因。
 var Exclusions = map[string]string{
+	"POST /api/v1/admin/curation/releases/{id}/adopt-names": "专辑详情按当前名称依据和目标修订号一次采用多项，管家使用单项采用工具",
 	"/":                                      "前端页面",
 	"/api":                                   "API 未匹配请求处理",
 	"/api/":                                  "API 未匹配请求处理",

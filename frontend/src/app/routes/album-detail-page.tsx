@@ -1,9 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Info, MoreHorizontal, PencilLine } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { AlbumDetailView, type AlbumSearch, type ReleaseActionsContext, type ReleaseDetailDTO, type ReleaseTrackDTO } from "../../features/catalog";
-import { EditTrackDialog, ReleaseHistory, useReleaseAdminActions, useReleaseCommands, type ReleaseCommands } from "../../features/governance";
-import { ReleaseMatchResults } from "../../features/curation";
+import { AlbumDetailView, type AlbumSearch, type ReleaseActionsContext, type ReleaseDetailDTO, type ReleaseTrackDTO, type RenderAdoptNames } from "../../features/catalog";
+import { EditTrackDialog, governanceKeys, ReleaseHistory, useReleaseAdminActions, useReleaseCommands, type ReleaseCommands } from "../../features/governance";
+import { AdoptNamesButton, ReleaseMatchResults } from "../../features/curation";
 import { AddToPlaylistButton, FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { playerTrackOf, playerTracksOf, TrackLoudness, useAlbumPlayback, useCurrentTrackMarker } from "../../features/player";
 import { useViewerScope } from "../../features/auth";
@@ -118,7 +119,8 @@ function AlbumTrackActions({ release, track, groupId, showInfo, onEdit }: { rele
  * 头部与每一行的心形共用一个收藏状态范围（整个版本一次读取）。
  */
 export function AlbumDetailPage(props: AlbumDetailPageProps) {
-  const { viewer } = useViewerScope();
+  const { viewer, generation } = useViewerScope();
+  const queryClient = useQueryClient();
   const isAdmin = viewer.role === "admin";
   // 只订阅当前曲目与播放状态：音量、队列与进度变化不重绘整张曲目表。
   const marker = useCurrentTrackMarker();
@@ -164,19 +166,25 @@ export function AlbumDetailPage(props: AlbumDetailPageProps) {
   const renderAdminSections = useCallback(
     ({ release, groupId: currentGroupId }: { release: ReleaseDetailDTO; groupId: string }) => (
       <>
-        <ReleaseMatchResults key={`match-${release.id}`} releaseId={release.id} names={release.musicbrainz_names} refresh={refresh} />
-        <ReleaseHistory key={`history-${release.id}`} release={{ id: release.id, title: release.title }} groupId={currentGroupId} commands={historyCommands} />
+        <ReleaseMatchResults key={`match-${release.id}`} releaseId={release.id} refresh={refresh} />
+        <ReleaseHistory key={`history-${release.id}`} release={{ id: release.id, title: release.title }} groupId={currentGroupId} commands={historyCommands} refresh={refresh} />
       </>
     ),
     [historyCommands, refresh],
   );
+  // 采用后同时刷新曲目显示、写法对照与已展开的修改记录。
+  const refreshAfterAdopt = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: governanceKeys.all(generation) });
+    void refresh();
+  }, [generation, queryClient, refresh]);
+  const renderAdoptNames = useCallback<RenderAdoptNames>(({ release, names, label }) => <AdoptNamesButton key={names.map((name) => name.target_id).join()} releaseId={release.id} names={names} label={label} refresh={refreshAfterAdopt} />, [refreshAfterAdopt]);
   return (
     <>
       <AlbumDetailView {...props} isAdmin={isAdmin}
         currentTrackId={marker.trackId} currentTrackLabel={marker.label} currentTrackPlaying={marker.playing}
         renderReleaseScope={renderReleaseScope}
         renderReleaseActions={renderReleaseActions} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts}
-        {...(isAdmin ? { renderAdminSections } : {})} />
+        {...(isAdmin ? { renderAdminSections, renderAdoptNames } : {})} />
       {editingTrack === null ? null : <EditTrackDialog trackId={editingTrack.id} trackTitle={editingTrack.title} refresh={refresh} onClose={() => setEditingTrack(null)} />}
     </>
   );

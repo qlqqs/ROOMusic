@@ -100,7 +100,7 @@ func (w *Writer) Batch(ctx context.Context, id string) (Batch, error) {
 	if !uuid.Valid(id) {
 		return Batch{}, operations.Invalid("invalid_id", "批次标识无效")
 	}
-	b, err := scanBatch(w.db.QueryRowContext(ctx, batchProjection+" WHERE b.id=$1::uuid", id))
+	b, err := scanBatch(w.db.QueryRowContext(ctx, batchProjection+" WHERE b.id=$1::uuid AND b.tier IN ('program','model')", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Batch{}, operations.NotFound("not_found", "整理批次不存在")
 	}
@@ -109,10 +109,10 @@ func (w *Writer) Batch(ctx context.Context, id string) (Batch, error) {
 
 func (w *Writer) Batches(ctx context.Context, page, pageSize int) ([]Batch, int64, error) {
 	var total int64
-	if err := w.db.QueryRowContext(ctx, "SELECT count(*) FROM curation_batches").Scan(&total); err != nil {
+	if err := w.db.QueryRowContext(ctx, "SELECT count(*) FROM curation_batches WHERE tier IN ('program','model')").Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := w.db.QueryContext(ctx, batchProjection+" ORDER BY b.opened_at DESC,b.id DESC LIMIT $1 OFFSET $2", pageSize, (page-1)*pageSize)
+	rows, err := w.db.QueryContext(ctx, batchProjection+" WHERE b.tier IN ('program','model') ORDER BY b.opened_at DESC,b.id DESC LIMIT $1 OFFSET $2", pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, 0, err
 	}

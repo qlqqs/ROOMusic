@@ -221,7 +221,22 @@ const matchSelectionDecoder = d.object({
 });
 // accepted_differences 是程序放行时接受的软差异代码（例如 barcode_mismatch、duration_soft），没有时为空数组；
 // found_via_hint 表示候选是按模型给的查询线索找到的，匹配本身仍由程序按规则核对。
+// release_summary：认到之后对应的发行（只在 matched 时有）：外部的标题、艺人、厂牌、日期、地区与碟曲数，本地碟曲数，以及按什么认到的；拿不到的为 null。
+const releaseSummaryDecoder = d.object({
+  external_id: d.nullable(d.uuid()),
+  title: d.nullable(d.string({ max: 2000 })),
+  artist: d.nullable(d.string({ max: 2000 })),
+  label: d.nullable(d.string({ max: 2000 })),
+  date: d.nullable(d.string({ max: 32 })),
+  country: d.nullable(d.string({ max: 16 })),
+  disc_count: d.nullable(d.integer({ min: 0 })),
+  track_count: d.nullable(d.integer({ min: 0 })),
+  local_disc_count: d.nullable(d.integer({ min: 0 })),
+  local_track_count: d.nullable(d.integer({ min: 0 })),
+  method: d.nullable(d.string({ max: 64 })),
+});
 const matchResultShape = {
+  release_summary: d.optional(releaseSummaryDecoder),
   source: d.string({ min: 1, max: 100 }),
   status: d.oneOf(MATCH_RESULT_STATUSES),
   checked_at: d.nullable(d.timestamp()),
@@ -360,6 +375,7 @@ export type MatchCandidateDTO = d.Infer<typeof matchCandidateDecoder>;
 /** GET /admin/curation/releases/{id}/match-results：按来源排序，没有记录时为空数组。 */
 export const decodeReleaseMatchResults = d.defineDecoder(matchResultsDecoder);
 export type ReleaseMatchResultDTO = d.Infer<typeof matchResultDecoder>;
+export type MatchReleaseSummaryDTO = d.Infer<typeof releaseSummaryDecoder>;
 
 /**
  * “整理艺人”的全量队列（ADR 0009 第 7 节）：把没对上 MusicBrainz 的艺人逐个联网查找，专辑艺人在前，合辑各首的艺人在后。

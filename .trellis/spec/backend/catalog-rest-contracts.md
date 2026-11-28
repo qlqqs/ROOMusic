@@ -40,6 +40,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 - `album_title` 实际剥掉版本或类型后缀时才产生程序候选。未改写时沿用完整标题的显示层与来源，管理员依据的 `description` 为“与完整原名相同”。与已选显示名相同的程序候选省略。
 - `GET /api/v1/tracks/{id}` 对所有登录成员返回与发行详情内相同的曲目对象。非 UUID 返回 400，未登录返回 401，缺失曲目或已不可见返回 404。曲目必带 `works` 数组，每个作品为 `{title, mbid?, credits:[{role,name,mbid?}]}`。角色署名仍用 `credits` 返回，本地有扫描署名时保留工种和顺序，本地无署名时显示有效外部关系。角色拆分行保留为取值依据。
 - 发行详情另带 `release_date`、`first_release_date`、`country`，无显示值时为 JSON null。日期字符串保留原有年、月、日精度。包装、语言文字、碟格式、碟 ID、发行状态及 ISRC 等字段有显示行时同样进入来源投影。
+- 发行详情的 `musicbrainz_names` 只列仍绑定有效对应、且 `musicbrainz_value` 与 `effective_value` 字符串不同的名称项。采用后相同的项从该数组移除，数组为空时返回 `[]`。仅管理员获得 `can_adopt: true`。单项与整组采用见[自动整理合同](./curation-contracts.md#采用-musicbrainz-写法)。
 - 发行详情必带 `provenance` 数组，一项为 `{field, track_id?, value, layer, source?, overridden:[{layer, source?, value, valid, reason?}]}`。先列发行，随后按详情曲序列现存曲目，同一对象按字段名排序。每项对应一个显示行，`overridden` 按物化层序、来源名排序，包含其他有效或无效行，没有时为 `[]`。人工清空编码为 JSON null，列表、角色、作品和封面保留字段表的 JSON 编码。取值、来源和本页曲目在同一只读快照内读取。
 - `reason` 取物化依据中记录的 `withdrawn`、`scope_invalid`、`stale` 或 `invalid_value`。占位文字及低可信扫描行降到外部层之后时仍可能有效，此时 `valid:true`，`reason` 为 `placeholder` 或 `low_trust_source`。公开来历只返回层和值。
 - 管理员 `GET /api/v1/releases/{id}/evidence` 返回 `{release_id,fields:[{field,track_id?,layer,source?,value,valid,shown,reason?,evidence}],grouping,truncated}`，逐字段逐层列出已存依据，包括仅有无效行的字段。归组依据仍为 `{candidate_kind,rule_id,source_refs,reason_codes}` 或 null，`truncated` 标记归组引用或原因经过过滤、截断。普通成员访问返回 403。

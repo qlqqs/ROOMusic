@@ -19,7 +19,11 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
-	130: currentCorrectionScopeRollbackFixture,
+	130: `INSERT INTO curation_batches(id,tier,closed_at,actor_id)
+ SELECT 'd1300000-0000-4000-8000-000000000001','manual',now(),actor_id
+ FROM operations WHERE fingerprint='manual-batch-rollback';
+ UPDATE operations SET batch_id='d1300000-0000-4000-8000-000000000001' WHERE fingerprint='manual-batch-rollback';`,
+	132: currentCorrectionScopeRollbackFixture,
 	129: artistAliasRollbackFixture,
 	128: modelCorrectionFieldsRollbackFixture,
 	126: matchDismissalRollbackFixture,
@@ -696,12 +700,21 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, artistAliasRollbackBaseline)
 			}
 			if m.Version == 130 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
+ VALUES('d1300000-0000-4000-8000-000000000002','f1130000-0000-4000-8000-000000000001','release_correction','release',
+ 'e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'manual-batch-rollback',1,2,'{}','{}','{}','fixture');
+ INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
+ VALUES('e1130000-0000-4000-8000-000000000002','title','set','"手动采用名称"','d1300000-0000-4000-8000-000000000002');
+ UPDATE releases SET edit_revision=2 WHERE id='e1130000-0000-4000-8000-000000000002';`)
+			}
+			if m.Version == 132 {
 				rollbackExec(t, db, rollbackFixtures[m.Version])
 				assertCurrentCorrectionScopeMigration(t, db, false)
 			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
-			if m.Version == 130 {
+			if m.Version == 132 {
 				assertCurrentCorrectionScopeMigration(t, db, true)
 			}
 			if m.Version == 129 {
@@ -800,8 +813,16 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if rollbackNeedsFixture(s0, s1) && !ok {
 				t.Fatalf("迁移 %d 改变旧约束或枚举，必须补 rollbackFixtures 的新取值数据", m.Version)
 			}
-			if fixture != "" && m.Version != 114 && m.Version != 130 {
+			if fixture != "" && m.Version != 114 && m.Version != 132 {
 				rollbackExec(t, db, fixture)
+			}
+			if m.Version == 130 {
+				var manual bool
+				err := db.QueryRowContext(t.Context(), `SELECT b.tier='manual' AND b.closed_at IS NOT NULL
+ FROM operations o JOIN curation_batches b ON b.id=o.batch_id WHERE o.fingerprint='manual-batch-rollback'`).Scan(&manual)
+				if err != nil || !manual {
+					t.Fatalf("0130 修正操作应已归入关闭的手动批次：manual=%v，错误=%v", manual, err)
+				}
 			}
 			if m.Version == 126 {
 				var active int
@@ -881,7 +902,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
-			if m.Version == 130 {
+			if m.Version == 132 {
 				assertCurrentCorrectionScopeMigration(t, db, false)
 			}
 			if m.Version == 128 {
@@ -949,7 +970,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
-			if m.Version == 130 {
+			if m.Version == 132 {
 				assertCurrentCorrectionScopeMigration(t, db, true)
 			}
 			if m.Version == 123 {

@@ -9,6 +9,7 @@ export { CurationProgressSection } from "./components/curation-progress-section"
 export { ArtistWebQueueControl } from "./components/artist-web-queue-control";
 export { CurationSourcesSection } from "./components/curation-sources-section";
 export { ReleaseMatchResults } from "./components/release-match-results";
+export { AdoptNamesButton } from "./components/adopt-names-button";
 export { PluginsSection } from "./components/plugins-section";
 export { CurationSummary, FirstScanHint } from "./components/curation-summary";
 export { CurationSwitchSection } from "./components/curation-switch-section";

@@ -133,6 +133,24 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
   属于批次的记录带 `batch_id`，不属于的省略这个键，所以既有样本不变。
 - 记录永久保留，没有清理，不提供“回滚到某点”。
 
+### 4.4 操作分组与按发行撤销批次
+
+专辑详情的修改记录使用管理员接口 `GET /api/v1/operations/groups?release_id=&group_id=&limit=`。`release_id` 与 `group_id` 沿用单条列表的并集语义，包括该发行关联的操作、以该发行为来源的认领及该专辑组的操作。先筛选再按 `batch_id` 合组。无批号的记录各成一组。组按组内最新时间倒序，同一时间按组标识倒序。`limit` 默认为 8，接受 1 至 50 的整数。非 UUID 的筛选值返回 `400 invalid_id`，`limit` 无效返回 `400 invalid_input`。管理员权限校验先于参数校验。
+
+响应为 `{items,total}`，`total` 是应用 `limit` 前的组数。`items` 每项为 `{batch_id,release_id,item,created_at,earliest_at,actor:{id,username},origin,type,types,count,field_summary,revertable,not_revertible_reason}`。无组时返回 `{items:[],total:0}`。无批号时 `batch_id` 为 null。`created_at` 与 `earliest_at` 分别为组内最新和最早时间，`actor`、`origin` 取最新记录，`type` 在类型不同时为 `mixed`，`count` 是筛选后组内操作数。任一记录当前可撤销时 `revertable` 为 true，`not_revertible_reason` 为 null。其余组显示当前原因，例如全部操作已撤销时为 `已撤销`。
+
+`types` 为筛选后的组内操作类型汇总 `[{type,count}]`，按条数降序，同数时按类型名升序。单一类型的组也有一项，各项的条数之和等于组的 `count`。
+
+`release_id` 取组内最新记录的发行主目标，包括以发行作为主目标的曲目操作。最新记录的主目标为专辑组或艺人时为 null。`count` 等于 1 时，`item` 返回与 `GET /api/v1/operations` 的 `items` 元素同形的操作，可用于单条撤销确认框。组内有多条记录时 `item` 为 null。
+
+`field_summary` 是 `{field,target,count,shown_count}` 数组，`target` 取 `release` 或 `track`。字段写入的次数计入 `count`；只有有效值确实改变的条目才计入 `shown_count`。写入自动值时还要求结果有效值等于该次写入的自动值，明确清空按 null 判定。多次写入同一字段分别计数。没有逐字段投影的操作返回空汇总。例如续写三首曲目的自动标题，其中两首展示新标题，返回 `{field:"title",target:"track",count:3,shown_count:2}`。
+
+批量操作按 `POST /api/v1/admin/curation/reverts` 撤销，请求为 `{scope:{kind:"batch",id:<batch_id>,release_id:<release_id>},cursor?}`，要求管理员、同源和 UUID 型 `Idempotency-Key`。提供 `release_id` 时，仅选该批次里主目标为此发行的操作（包括其曲目操作）及该发行当前所属专辑组的操作。只在记录中过滤关联到该发行的其他目标不会进入撤销。省略 `release_id` 时按原有范围处理整批。`release_id` 只接受 UUID，不能随 `kind:"provider"` 传入，否则返回 `400 invalid_input`。每段按时间倒序撤销最多 100 条，响应为 `{reverted,skipped:[{operation_id,code}],next_cursor}`。继续同一范围时传 `next_cursor`，等于 null 表示结束。已不能撤销的操作沿用单操作的错误码进入 `skipped`；其他可撤销的项继续处理。
+
+迁移 0130 扩展 `curation_batches.tier`，手动整组采用创建一条已关闭的 `manual` 批次。参与的人工修正记录使用现有 `operations.batch_id` 外键，并与整批幂等收据在同一事务提交。自动整理的批次列表仍只列程序与模型批次。手动整组采用在专辑详情使用同一个 `curation/reverts` 入口，既有单条人工修正撤销器负责每个目标回退。降级清除人工批次关联与批次行，保留人工值和操作记录。
+
+验证须覆盖混合类型、组时间顺序、无批号、总数和字段可见计数；按发行撤销须覆盖同批的其他发行保持原值、同组的默认版本、部分冲突跳过和人工批次撤销。单条记录先进 `limit` 会截掉组内的其余曲目，分组接口须先确定最近的组，再读取选中组的完整记录。
+
 ## 5. 有效值投影
 
 - 所有 catalog 读取（列表、详情、搜索、排序、分页、按组读取、代表版本规则、最近播放的曲目位置）的发行来源是常量

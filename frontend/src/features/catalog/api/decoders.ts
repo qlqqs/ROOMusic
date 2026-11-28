@@ -445,6 +445,7 @@ export type ReleaseCreditDTO = d.Infer<typeof creditDecoder>;
 export type ReleaseTrackWorkDTO = d.Infer<typeof workDecoder>;
 export type ReleaseCueDTO = d.Infer<typeof cueDecoder>;
 export type FieldProvenanceDTO = d.Infer<typeof provenanceRow>;
+export type MusicBrainzNameDTO = ReleaseDetailDTO["musicbrainz_names"][number];
 export type ShownFieldDTO = d.Infer<typeof shownFieldDecoder>;
 export type ReleaseEvidenceDTO = d.Infer<typeof releaseEvidenceDecoder>;
 export type ReleaseFieldEvidenceDTO = d.Infer<typeof fieldEvidenceDecoder>;

@@ -97,7 +97,7 @@ func assertCurrentCorrectionScopeMigration(t *testing.T, db *sql.DB, upgraded bo
 		wantOld = 0
 	}
 	if err != nil || current != 2 || old != wantOld || candidates != 4 {
-		t.Fatalf("0130（升级=%t）模型行：当前有效=%d、旧轮有效=%d、候选=%d，期望 2/%d/4，错误 %v",
+		t.Fatalf("0132（升级=%t）模型行：当前有效=%d、旧轮有效=%d、候选=%d，期望 2/%d/4，错误 %v",
 			upgraded, current, old, candidates, wantOld, err)
 	}
 }

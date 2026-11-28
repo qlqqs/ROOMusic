@@ -1,11 +1,12 @@
-import { ArrowLeftRight, EqualApproximately, Lightbulb, RotateCcw } from "lucide-react";
+import { Check, EqualApproximately, ExternalLink, Lightbulb, RotateCcw } from "lucide-react";
+import { regionName } from "../../catalog";
 import { formatDateTime } from "../../../shared/lib/time";
+import { formatCount } from "../../../shared/lib/number";
 import { Button, Disclosure, FailureNotice, useTooltip, VisuallyHidden } from "../../../shared/ui";
-import { correctionFieldLabels, sourceName, trackFieldLabels } from "../../governance";
-import type { ReleaseMatchResultDTO } from "../api/decoders";
-import { matchConflictText, matchStatusText } from "../curation-text";
+import { sourceName } from "../../governance";
+import type { MatchReleaseSummaryDTO, ReleaseMatchResultDTO } from "../api/decoders";
+import { matchConflictText, matchMethodText, matchStatusText } from "../curation-text";
 import { useRecheckRelease, useReleaseMatchResults } from "../hooks/use-curation";
-import { useAdoptMusicBrainzName } from "../hooks/use-match-decisions";
 import { MatchCandidates } from "./match-candidates";
 import styles from "./release-match-results.module.css";
 
@@ -20,25 +21,13 @@ function resultDetails(result: ReleaseMatchResultDTO): string {
   return parts.join(" · ");
 }
 
-/** 专辑详情里 MusicBrainz 的写法（只列和本地写法不同的）。 */
-export type MusicBrainzName = {
-  target_type: "release" | "track";
-  target_id: string;
-  field: string;
-  local_value: string;
-  effective_value: string;
-  musicbrainz_value: string;
-  basis_operation_id: string;
-  revision: number;
-  can_adopt: boolean;
-};
-
 /**
- * 专辑详情的管理员区块“外部识别”：每个来源一行——结论与平台名（未匹配 · MusicBrainz），查询时间、冲突在哪和“候选已撤销”在悬停提示与读屏名里。
- * 可重查的发行在行尾提供按钮，只走程序；有冲突的列出几张都对得上的候选，点一下就能定（ADR 0009 第 6.3 节）。
- * 认到之后和本地写法不同的 MusicBrainz 写法列在下面，能采用时一键采用（自动层，可撤销）。折叠时标题旁也写出结论。还没有任何来源的记录时不显示。
+ * 专辑详情的管理员区块“外部识别”：只回答“对应到了哪个发行”。
+ * - 已匹配且有摘要：一行发行名（链到外部资料库）与艺人，下面一排小标签（厂牌、年份、地区、碟曲数是否与本地一致、按什么认到的），行尾查询时间与重新查询。
+ * - 其余：结论与平台名（未匹配 · MusicBrainz），查询时间、冲突在哪和“候选已撤销”在悬停提示与读屏名里；有冲突的列出候选，点一下就能定（ADR 0009 第 6.3 节）。
+ * 和本地写法不同的外部写法在“取值来历”的对照里采用，这里不再列。折叠时标题旁写出结论。还没有任何来源的记录时不显示。
  */
-export function ReleaseMatchResults({ releaseId, names, refresh }: { releaseId: string; names: readonly MusicBrainzName[]; refresh: () => void }) {
+export function ReleaseMatchResults({ releaseId, refresh }: { releaseId: string; refresh: () => void }) {
   const results = useReleaseMatchResults(releaseId);
   if (results.data === undefined) return null;
   const { results: items, recheckable } = results.data;
@@ -47,50 +36,92 @@ export function ReleaseMatchResults({ releaseId, names, refresh }: { releaseId: 
   const summary = items.map((item) => `${matchStatusText[item.status]} · ${sourceName(item.source)}`).join("；");
   return (
     <Disclosure title="外部识别" detail={summary ? `（${summary}）` : ""}>
-      {recheckable && retryRow === undefined ? <RecheckButton releaseId={releaseId} /> : null}
+      {recheckable && retryRow === undefined && !items.some((item) => item.status === "matched" && item.release_summary !== undefined) ? <RecheckButton releaseId={releaseId} /> : null}
       <ul className={styles.list}>
-        {items.map((item) => (
-          <MatchResultRow key={item.source} releaseId={releaseId} result={item} refresh={refresh} eligible={recheckable !== false && item === retryRow} />
-        ))}
+        {items.map((item) =>
+          item.status === "matched" && item.release_summary !== undefined ? (
+            <MatchedRow key={item.source} releaseId={releaseId} result={item} summary={item.release_summary} eligible={recheckable === true && retryRow === undefined} />
+          ) : (
+            <MatchResultRow key={item.source} releaseId={releaseId} result={item} refresh={refresh} eligible={recheckable !== false && item === retryRow} />
+          ),
+        )}
       </ul>
-      {names.length === 0 ? null : <MusicBrainzNames releaseId={releaseId} names={names} refresh={refresh} />}
     </Disclosure>
   );
 }
 
-/** 字段的说法：专辑上的字段用发行字段名，曲目上的加“曲目的”。 */
-function nameFieldLabel(name: MusicBrainzName): string {
-  if (name.target_type === "track") return `曲目的${(trackFieldLabels as Record<string, string>)[name.field] ?? name.field}`;
-  return (correctionFieldLabels as Record<string, string>)[name.field] ?? name.field;
+/** 外部资料库里这个发行的页面；只认得 MusicBrainz。 */
+function externalUrl(source: string, id: string | null): string | null {
+  return source === "musicbrainz" && id !== null ? `https://musicbrainz.org/release/${id}` : null;
 }
 
-/** MusicBrainz 的写法：本地写法 → MusicBrainz 写法；能采用时行尾一键采用，依据过期时就近提示。 */
-function MusicBrainzNames({ releaseId, names, refresh }: { releaseId: string; names: readonly MusicBrainzName[]; refresh: () => void }) {
-  const adopt = useAdoptMusicBrainzName(releaseId, refresh);
+/** 小标签：一项事实一个；碟曲数与本地一致时标勾，不一致时写出本地的数。 */
+function summaryTags(summary: MatchReleaseSummaryDTO): { key: string; text: string; tone?: "ok" | "warn"; tip?: string }[] {
+  const tags: { key: string; text: string; tone?: "ok" | "warn"; tip?: string }[] = [];
+  if (summary.label !== null && summary.label !== "") tags.push({ key: "label", text: summary.label, tip: "厂牌" });
+  if (summary.date !== null && summary.date !== "") tags.push({ key: "date", text: summary.date.slice(0, 4), tip: `发行日期 ${summary.date}` });
+  if (summary.country !== null && summary.country !== "") tags.push({ key: "country", text: regionName(summary.country), tip: "地区" });
+  if (summary.disc_count !== null && summary.track_count !== null) {
+    const text = `${formatCount(summary.disc_count)} 碟 ${formatCount(summary.track_count)} 首`;
+    if (summary.local_disc_count === null || summary.local_track_count === null) tags.push({ key: "count", text });
+    else if (summary.local_disc_count === summary.disc_count && summary.local_track_count === summary.track_count) tags.push({ key: "count", text, tone: "ok", tip: "和本地的碟数、首数一致" });
+    else tags.push({ key: "count", text, tone: "warn", tip: `本地是 ${formatCount(summary.local_disc_count)} 碟 ${formatCount(summary.local_track_count)} 首` });
+  }
+  if (summary.method !== null) tags.push({ key: "method", text: matchMethodText[summary.method] ?? summary.method, tip: "按什么认到的" });
+  return tags;
+}
+
+function SummaryTag({ tag }: { tag: ReturnType<typeof summaryTags>[number] }) {
+  const tip = useTooltip(tag.tip);
   return (
-    <>
-      <p className={styles.namesTitle}>MusicBrainz 的写法</p>
-      <ul className={styles.list}>
-        {names.map((name) => (
-          <li key={`${name.target_id}/${name.field}`} className={styles.row}>
-            <span className={styles.name}>
-              <span className={styles.field}>{nameFieldLabel(name)}</span>
-              {name.effective_value} → {name.musicbrainz_value}
-            </span>
-            {name.can_adopt ? (
-              <Button
-                variant="icon"
-                icon={<ArrowLeftRight size={16} />}
-                label={`采用 MusicBrainz 的写法：${name.musicbrainz_value}`}
-                disabled={adopt.isPending}
-                onClick={() => adopt.mutate({ targetId: name.target_id, field: name.field, basisOperationId: name.basis_operation_id, revision: name.revision })}
-              />
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      {adopt.isError ? <FailureNotice error={adopt.error} context="write" messages={{ revision_conflict: "写法刚变过，页面刷新后请再看一下。", item_stale: "依据已经变了，页面刷新后请再看一下。" }} /> : null}
-    </>
+    <li className={styles.tag} data-tone={tag.tone} {...tip.triggerProps} tabIndex={tag.tip === undefined ? undefined : 0} aria-label={tag.tip === undefined ? undefined : `${tag.tip}：${tag.text}`}>
+      {tag.tone === "ok" ? <Check size={11} aria-hidden="true" /> : null}
+      <span aria-hidden={tag.tip === undefined ? undefined : true}>{tag.text}</span>
+      {tip.tooltip}
+    </li>
+  );
+}
+
+/** 已匹配：对应到的发行一行，下面一排小标签；查询时间与重新查询在行尾。 */
+function MatchedRow({ releaseId, result, summary, eligible }: { releaseId: string; result: ReleaseMatchResultDTO; summary: MatchReleaseSummaryDTO; eligible: boolean }) {
+  const url = externalUrl(result.source, summary.external_id);
+  const title = summary.title ?? sourceName(result.source);
+  const tags = summaryTags(summary);
+  if (result.accepted_differences.length > 0) tags.push({ key: "relaxed", text: "放宽匹配", tip: `接受的差异：${[...new Set(result.accepted_differences.map(matchConflictText))].join("、")}` });
+  if (result.found_via_hint) tags.push({ key: "hint", text: "按模型线索找到", tip: "候选是按模型给的查询线索找到的，匹配仍由程序核对" });
+  return (
+    <li className={styles.matched}>
+      <span className={styles.seal} aria-hidden="true">
+        <Check size={18} />
+      </span>
+      <div className={styles.main}>
+        <p className={styles.title}>
+          <VisuallyHidden>已对应 {sourceName(result.source)} 的发行：</VisuallyHidden>
+          {url === null ? (
+            <span className={styles.titleText}>{title}</span>
+          ) : (
+            <a className={styles.titleText} href={url} target="_blank" rel="noreferrer">
+              {title}
+              <ExternalLink size={13} aria-hidden="true" className={styles.external} />
+              <VisuallyHidden>（在 {sourceName(result.source)} 打开）</VisuallyHidden>
+            </a>
+          )}
+          {summary.artist === null ? null : <span className={styles.artist}>{summary.artist}</span>}
+        </p>
+        <ul className={styles.tags}>
+          {tags.map((tag) => (
+            <SummaryTag key={tag.key} tag={tag} />
+          ))}
+        </ul>
+      </div>
+      {result.checked_at === null ? null : (
+        <span className={styles.when}>
+          {formatDateTime(result.checked_at)}
+          <VisuallyHidden> 查询</VisuallyHidden>
+        </span>
+      )}
+      {eligible ? <RecheckButton releaseId={releaseId} /> : null}
+    </li>
   );
 }
 

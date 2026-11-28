@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,7 @@ func New(database *sql.DB, guard *identity.Guard, logger *slog.Logger, kinds ...
 // Register 在 mux 上注册操作记录路由。
 func (handlers *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/operations", handlers.listOperations)
+	mux.HandleFunc("GET /api/v1/operations/groups", handlers.listOperationGroups)
 	mux.HandleFunc("POST /api/v1/operations/{id}/revert", handlers.revertOperation)
 }
 
@@ -109,20 +111,8 @@ func (handlers *Handlers) listOperations(responseWriter http.ResponseWriter, req
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "批次标识无效")
 		return
 	}
-	if releaseID := request.URL.Query().Get("release_id"); releaseID != "" {
-		if !uuid.Valid(releaseID) {
-			httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "发行版本标识无效")
-			return
-		}
-		params.Targets = append(params.Targets, operations.Target{Type: operations.TargetRelease, ID: strings.ToLower(releaseID)})
-		params.Sources = append(params.Sources, strings.ToLower(releaseID))
-	}
-	if groupID := request.URL.Query().Get("group_id"); groupID != "" {
-		if !uuid.Valid(groupID) {
-			httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "专辑标识无效")
-			return
-		}
-		params.Targets = append(params.Targets, operations.Target{Type: operations.TargetReleaseGroup, ID: strings.ToLower(groupID)})
+	if !parseAlbumTargets(responseWriter, request, &params) {
+		return
 	}
 
 	if artistID := request.URL.Query().Get("artist_id"); artistID != "" {
@@ -138,27 +128,14 @@ func (handlers *Handlers) listOperations(responseWriter http.ResponseWriter, req
 		handlers.writeListError(responseWriter, request, err)
 		return
 	}
-	// 每种类型一次批量查询：撤销记录的状态与它所撤销的操作同类型。
-	byType := map[string][]operations.Record{}
+	descriptions, err := handlers.describeOperations(request.Context(), listed.Items)
+	if err != nil {
+		handlers.writeListError(responseWriter, request, err)
+		return
+	}
 	actorIDs := make([]string, 0, len(listed.Items))
 	for _, record := range listed.Items {
-		byType[record.ChangeType()] = append(byType[record.ChangeType()], record)
 		actorIDs = append(actorIDs, record.ActorID)
-	}
-	descriptions := map[string]operations.Description{}
-	for changeType, records := range byType {
-		kind, registered := handlers.kinds[changeType]
-		if !registered {
-			continue
-		}
-		described, err := kind.Describe(request.Context(), handlers.database, records)
-		if err != nil {
-			handlers.writeListError(responseWriter, request, err)
-			return
-		}
-		for id, description := range described {
-			descriptions[id] = description
-		}
 	}
 	names, err := handlers.guard.Usernames(request.Context(), actorIDs)
 	if err != nil {
@@ -168,20 +145,70 @@ func (handlers *Handlers) listOperations(responseWriter http.ResponseWriter, req
 
 	items := make([]operationItem, 0, len(listed.Items))
 	for _, record := range listed.Items {
-		description := descriptions[record.ID]
-		items = append(items, operationItem{
-			ID: record.ID, Type: record.Type, CreatedAt: record.CreatedAt, Origin: record.Origin, BatchID: record.BatchID,
-			Actor:   actorItem{ID: record.ActorID, Username: names[record.ActorID]},
-			Release: description.Release, Album: description.Album, Artist: description.Artist, Changes: description.Changes,
-			Reverts: optionalID(record.RevertsID), RevertedBy: optionalID(record.RevertedByID),
-			// 撤销记录不能再被撤销，已被撤销的操作也不能再撤销；其余由类型判断目标现在是否还能撤销。
-			Revertible: description.Revertible && record.Type != operations.TypeRevert && record.RevertedByID == "",
-		})
+		items = append(items, describeOperation(record, descriptions[record.ID], names[record.ActorID]))
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
 		"items":      items,
 		"pagination": map[string]any{"page": page, "page_size": pageSize, "total": listed.Total},
 	})
+}
+
+func describeOperation(record operations.Record, description operations.Description, username string) operationItem {
+	return operationItem{
+		ID: record.ID, Type: record.Type, CreatedAt: record.CreatedAt, Origin: record.Origin, BatchID: record.BatchID,
+		Actor:   actorItem{ID: record.ActorID, Username: username},
+		Release: description.Release, Album: description.Album, Artist: description.Artist, Changes: description.Changes,
+		Reverts: optionalID(record.RevertsID), RevertedBy: optionalID(record.RevertedByID),
+		Revertible: canRevert(record, description),
+	}
+}
+
+func parseAlbumTargets(w http.ResponseWriter, r *http.Request, params *operations.ListParams) bool {
+	query := r.URL.Query()
+	if releaseID := query.Get("release_id"); releaseID != "" {
+		if !uuid.Valid(releaseID) {
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", "发行版本标识无效")
+			return false
+		}
+		releaseID = strings.ToLower(releaseID)
+		params.Targets = append(params.Targets, operations.Target{Type: operations.TargetRelease, ID: releaseID})
+		params.Sources = append(params.Sources, releaseID)
+	}
+	if groupID := query.Get("group_id"); groupID != "" {
+		if !uuid.Valid(groupID) {
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", "专辑标识无效")
+			return false
+		}
+		params.Targets = append(params.Targets, operations.Target{Type: operations.TargetReleaseGroup, ID: strings.ToLower(groupID)})
+	}
+	return true
+}
+
+func (handlers *Handlers) describeOperations(ctx context.Context, items []operations.Record) (map[string]operations.Description, error) {
+	// 每种类型一次批量查询。撤销记录的状态与它所撤销的操作同类型。
+	byType := map[string][]operations.Record{}
+	for _, record := range items {
+		byType[record.ChangeType()] = append(byType[record.ChangeType()], record)
+	}
+	descriptions := map[string]operations.Description{}
+	for changeType, records := range byType {
+		kind, registered := handlers.kinds[changeType]
+		if !registered {
+			continue
+		}
+		described, err := kind.Describe(ctx, handlers.database, records)
+		if err != nil {
+			return nil, err
+		}
+		for id, description := range described {
+			descriptions[id] = description
+		}
+	}
+	return descriptions, nil
+}
+
+func canRevert(record operations.Record, description operations.Description) bool {
+	return description.Revertible && record.Type != operations.TypeRevert && record.RevertedByID == ""
 }
 
 func (handlers *Handlers) writeListError(responseWriter http.ResponseWriter, request *http.Request, err error) {

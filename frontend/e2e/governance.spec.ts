@@ -1,4 +1,7 @@
-import { albumGroup, groupDetailOf, releaseVersions } from "../src/test/catalog-data";
+import { decodeReleaseDetail } from "../src/features/catalog/api/decoders";
+import { decodeReleaseMatchResults } from "../src/features/curation/api/decoders";
+import { sampleBody } from "../src/test/api-samples";
+import { albumGroup, groupDetailOf, releaseDetailOf, releaseVersions } from "../src/test/catalog-data";
 import { markUncertain, respondToCorrect } from "../src/test/governance-data";
 import type { ApiMock } from "./support/api-mock";
 import { expectMinimumFontSize, expectNoHorizontalOverflow, expectNoSeriousViolations, expectVisibleFocusRing, widths } from "./support/checks";
@@ -139,6 +142,13 @@ test.describe("编辑发行信息", () => {
   test("“确认扫描值”：不确定的字段点一下就存成修正", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.groups = [symphonies()];
+    const release = releaseDetailOf(symphonies().representative);
+    mock.releases.set(release.id, {
+      ...release,
+      provenance: release.provenance.map((row) => row.field === "title" && row.track_id === undefined
+        ? { ...row, overridden: [{ layer: "external", source: "musicbrainz", value: "External Title", valid: true }] }
+        : row),
+    });
     markUncertain(mock.governance, releaseId(), ["title"]);
     await page.goto(detailPath());
     await chooseAlbumAction(page, "编辑发行信息");
@@ -150,9 +160,9 @@ test.describe("编辑发行信息", () => {
     await expect(dialog).toBeHidden();
     const [call] = mock.callsTo("PATCH", `/api/v1/releases/${releaseId()}/corrections`);
     expect(call?.body).toEqual({ expected_revision: 1, changes: { title: { mode: "set", value: "Sample Symphonies" } } });
-    // 之后详情的证据里，这个字段标出“人工修正”。
-    await page.locator("summary", { hasText: "来源与证据" }).click();
-    await expect(page.getByRole("table", { name: "证据摘要" }).getByText("人工修正")).toBeVisible();
+    // 之后取值来历里，这个字段标出“人工修改”。
+    await page.locator("summary", { hasText: "取值来历" }).click();
+    await expect(page.getByRole("list", { name: "和外部资料不同的字段" }).getByRole("img", { name: "人工修改" })).toBeVisible();
   });
 
   test("409：别人刚改过这张专辑，对话框保留输入并显示最新状态，再保存成功", async ({ page, backend }) => {
@@ -458,23 +468,80 @@ test.describe("操作记录", () => {
     await page.goto(detailPath());
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
     await expect(page.getByText("Track 1-01")).toBeVisible();
-    expect(mock.callsTo("GET", "/api/v1/operations")).toHaveLength(0);
+    expect(mock.callsTo("GET", "/api/v1/operations/groups")).toHaveLength(0);
 
     await page.locator("summary", { hasText: "修改记录" }).click();
-    const table = page.getByRole("table", { name: "修改记录" });
-    await expect(table.getByRole("row")).toHaveCount(2);
-    await expect(table.getByRole("columnheader", { name: "专辑" })).toHaveCount(0);
-    await expect(page.getByText("共 1 条。")).toBeVisible();
-    await table.getByRole("button", { name: /^撤销/ }).click();
+    const timeline = page.getByRole("list", { name: "修改记录" });
+    await expect(timeline.getByRole("listitem")).toHaveCount(1);
+    expect(mock.callsTo("GET", "/api/v1/operations/groups")).toHaveLength(1);
+    await timeline.getByRole("button", { name: /^撤销/ }).click();
     await page.getByRole("dialog", { name: "撤销这次修改？" }).getByRole("button", { name: "撤销" }).click();
     await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
-    await expect(table.getByRole("row")).toHaveCount(3);
+    await expect(timeline.getByRole("listitem")).toHaveCount(2);
     await expect(page.locator("summary", { hasText: "修改记录" })).toBeFocused();
 
     await page.getByRole("link", { name: "全部记录" }).click();
     // “全部记录”带这个版本与它所在专辑的两个筛选（专辑级的默认版本记录也在其中）。
     await expect(page).toHaveURL(new RegExp(`/settings/operations\\?release=${releaseId()}&group=${symphonies().id}$`));
     await expect(page.getByText("只显示这个版本和它所在的专辑的记录。")).toBeVisible();
+  });
+
+  test("专辑详情整组采用外部写法后立即出现修改记录，可按批撤销，390px 下三块均可用", async ({ page, backend }) => {
+    const mock = await backend.start({ signedInAs: "curator" });
+    mock.groups = [symphonies()];
+    mock.curation.revertPageSize = 1;
+    const release = releaseDetailOf(symphonies().representative);
+    const [sampleName] = decodeReleaseDetail(sampleBody("releases/match-names")).musicbrainz_names;
+    if (sampleName === undefined) throw new Error("缺少 MusicBrainz 写法样本");
+    const names = release.media.flatMap((medium) => medium.tracks).slice(0, 2).map((track, index) => ({
+      ...sampleName, target_id: track.id, local_value: track.title, effective_value: track.title, musicbrainz_value: `外部曲名 ${index + 1}`,
+    }));
+    mock.releases.set(release.id, {
+      ...release, musicbrainz_names: names,
+      provenance: names.map((name) => ({
+        field: name.field, track_id: name.target_id, layer: "scan", value: name.local_value,
+        overridden: [{ layer: "external", source: "musicbrainz", value: name.musicbrainz_value, valid: true }],
+      })),
+    });
+    mock.curation.matchResults.set(release.id, decodeReleaseMatchResults(sampleBody("curation/match-results-matched")));
+
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(detailPath());
+    await page.locator("summary", { hasText: "外部识别" }).click();
+    const external = page.getByRole("link", { name: /Album A.*MusicBrainz/ });
+    await expect(external).toHaveAttribute("href", "https://musicbrainz.org/release/00000000-0000-4000-8000-000000000001");
+    await page.locator("summary", { hasText: "修改记录" }).click();
+    await expect(page.getByText("还没有修改记录。")).toBeVisible();
+    await page.locator("summary", { hasText: "取值来历" }).click();
+
+    const comparison = page.getByRole("list", { name: "和外部资料不同的字段" });
+    await expect(comparison.getByRole("listitem")).toHaveCount(1);
+    const adopt = comparison.getByRole("button", { name: "2 首都采用MusicBrainz的写法" });
+    await adopt.click();
+    const [adoptRequest] = mock.callsTo("POST", `/api/v1/admin/curation/releases/${release.id}/adopt-names`);
+    expect(adoptRequest?.body).toEqual({ items: names.map((name) => ({
+      target_id: name.target_id, field: name.field, basis_operation_id: name.basis_operation_id, expected_revision: name.revision,
+    })) });
+    const first = names[0];
+    if (first === undefined) throw new Error("缺少曲名");
+    const firstMedium = page.getByRole("region", { name: /^第 1 张/ });
+    await expect(firstMedium.getByText(first.musicbrainz_value, { exact: true })).toBeVisible();
+    await expect(adopt).toHaveCount(0);
+
+    const timeline = page.getByRole("list", { name: "修改记录" });
+    await timeline.getByRole("button", { name: /^修改曲目信息/ }).click();
+    await expect(timeline.getByText("2 首", { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "专辑详情的取值来历、外部识别和修改记录 @390px");
+    await expectNoSeriousViolations(page, "专辑详情的取值来历、外部识别和修改记录 @390px");
+
+    await timeline.getByRole("button", { name: "撤销这批：修改曲目信息（2 条）" }).click();
+    const confirm = page.getByRole("dialog", { name: "撤销「修改曲目信息」这一批？" });
+    await expect(confirm.getByText(/这张专辑在这一批里的 2 条修改/)).toBeVisible();
+    await confirm.getByRole("button", { name: "撤销这批" }).click();
+    await expect(page.getByText("已撤销 2 条。")).toBeVisible();
+    await expect(firstMedium.getByText(first.local_value, { exact: true })).toBeVisible();
+    await expect(adopt).toBeVisible();
+    expect(mock.callsTo("POST", "/api/v1/admin/curation/reverts")).toHaveLength(2);
   });
 
   test("普通成员：导航里没有“操作记录”，直接访问显示需要管理员权限，从不请求记录接口", async ({ page, backend }) => {
@@ -489,6 +556,7 @@ test.describe("操作记录", () => {
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
     await expect(page.getByText("Track 1-01")).toBeVisible();
     await expect(page.locator("summary", { hasText: "修改记录" })).toHaveCount(0);
+    expect(mock.callsTo("GET", "/api/v1/operations/groups")).toHaveLength(0);
   });
 });
 
@@ -541,13 +609,17 @@ test.describe("操作记录：宽度与无障碍", () => {
   test("五种宽度下专辑详情展开的“修改记录”（含撤销提示）没有横向溢出，通过 axe", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.groups = [symphonies()];
-    seedLabelCorrections(mock, 7, (index) => (index === 6 ? longTitle : `Label ${index + 1}`));
+    seedLabelCorrections(mock, 10, (index) => (index === 9 ? longTitle : `Label ${index + 1}`));
     await page.goto(detailPath());
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
     await page.locator("summary", { hasText: "修改记录" }).click();
-    await expect(page.getByRole("table", { name: "修改记录" }).getByRole("row")).toHaveCount(6);
-    await expect(page.getByText("只显示最近 5 条，共 7 条。")).toBeVisible();
-    await page.getByRole("table", { name: "修改记录" }).getByRole("button", { name: /^撤销/ }).click();
+    const timeline = page.getByRole("list", { name: "修改记录" });
+    await expect(timeline.getByRole("listitem")).toHaveCount(8);
+    await expect(page.getByText("还有 2 批更早的")).toBeVisible();
+    const latest = timeline.getByRole("listitem").first();
+    await latest.getByRole("button", { name: /^修改发行信息/ }).click();
+    await expect(latest.getByText(/^厂牌：/)).toBeVisible();
+    await latest.getByRole("button", { name: /^撤销/ }).click();
     await page.getByRole("dialog", { name: "撤销这次修改？" }).getByRole("button", { name: "撤销" }).click();
     await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
     for (const width of widths) {
