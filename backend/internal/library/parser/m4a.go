@@ -16,7 +16,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
-func parseM4A(file *os.File) (AudioObservation, error) {
+func parseM4A(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
@@ -29,6 +29,7 @@ func parseM4A(file *os.File) (AudioObservation, error) {
 		SourceKind:     "m4a",
 		InferredFields: map[string]bool{},
 		RawAtoms:       make(map[string]string),
+		rawTags:        rawTags,
 	}
 	budget := m4aParseBudget{remaining: maxM4AMetadataTotal, atomsRemaining: maxM4AAtoms}
 	var foundFTYP bool
@@ -466,6 +467,7 @@ func parseM4AItem(reader io.ReaderAt, atom m4aAtom, observation *AudioObservatio
 	children := 0
 	freeformMean := ""
 	freeformName := ""
+	var rawMean, rawName string
 	type itemData struct {
 		value    []byte
 		typeCode [4]byte
@@ -509,13 +511,22 @@ func parseM4AItem(reader io.ReaderAt, atom m4aAtom, observation *AudioObservatio
 			text := decodeM4AText(payload[4:], 1)
 			if child.Type == "mean" {
 				freeformMean = text
+				if observation.rawTags != nil {
+					rawMean = string(bytes.TrimRight(payload[4:], "\x00"))
+				}
 			} else {
 				freeformName = text
+				if observation.rawTags != nil {
+					rawName = string(bytes.TrimRight(payload[4:], "\x00"))
+				}
 			}
 		}
 		offset = child.End
 	}
 	for _, value := range values {
+		if rawTags := observation.rawTags; rawTags != nil && !rawTags.truncated {
+			rawTags.addM4A(itemType, rawMean, rawName, value.value, binary.BigEndian.Uint32(value.typeCode[:]))
+		}
 		if itemType == "----" {
 			if err := parseM4AFreeformValue(freeformMean, freeformName, value.value, value.typeCode[:], observation); err != nil {
 				return err
@@ -685,8 +696,13 @@ func decodeM4AText(value []byte, dataType uint32) string {
 }
 
 func decodeM4ARawText(value []byte, dataType uint32) string {
+	text, _ := decodeM4ATextValue(value, dataType)
+	return text
+}
+
+func decodeM4ATextValue(value []byte, dataType uint32) (string, bool) {
 	if len(value) == 0 {
-		return ""
+		return "", true
 	}
 	if dataType == 2 || (len(value) >= 2 && ((value[0] == 0xff && value[1] == 0xfe) || (value[0] == 0xfe && value[1] == 0xff))) {
 		littleEndian := len(value) >= 2 && value[0] == 0xff && value[1] == 0xfe
@@ -694,7 +710,7 @@ func decodeM4ARawText(value []byte, dataType uint32) string {
 			value = value[2:]
 		}
 		if len(value)%2 != 0 {
-			return ""
+			return "", false
 		}
 		units := make([]uint16, len(value)/2)
 		for i := range units {
@@ -705,13 +721,34 @@ func decodeM4ARawText(value []byte, dataType uint32) string {
 			}
 		}
 		if !validUTF16Units(units) {
-			return ""
+			return "", false
 		}
-		return strings.TrimRight(string(utf16.Decode(units)), "\x00")
+		return strings.TrimRight(string(utf16.Decode(units)), "\x00"), true
 	}
 	value = bytes.TrimRight(value, "\x00")
 	if utf8.Valid(value) {
-		return string(value)
+		return string(value), true
 	}
-	return ""
+	return "", false
+}
+
+func (c *rawTagCollector) addM4A(atom, mean, name string, value []byte, dataType uint32) {
+	if dataType != 1 && dataType != 2 {
+		return
+	}
+	key := atom
+	if rest, ok := strings.CutPrefix(atom, "\xa9"); ok {
+		key = "©" + rest
+	}
+	if atom == "----" {
+		if mean == "" || name == "" || excludedRawTag(name) {
+			return
+		}
+		key = "----:" + mean + ":" + name
+	} else if excludedRawTag(key) {
+		return
+	}
+	if text, ok := decodeM4ATextValue(value, dataType); ok {
+		c.add(key, text)
+	}
 }

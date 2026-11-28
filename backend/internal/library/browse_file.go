@@ -20,16 +20,18 @@ var (
 
 // LibraryFileRead 是安全打开文件后返回的类型、大小和可读取内容。
 type LibraryFileRead struct {
-	Path      string         `json:"path"`
-	Type      string         `json:"type"`
-	SizeBytes int64          `json:"size_bytes"`
-	Encoding  string         `json:"encoding,omitempty"`
-	Text      *string        `json:"text,omitempty"`
-	Format    string         `json:"format,omitempty"`
-	Width     int            `json:"width,omitempty"`
-	Height    int            `json:"height,omitempty"`
-	Audio     *LibraryAudio  `json:"audio,omitempty"`
-	Tags      map[string]any `json:"tags,omitempty"`
+	Path             string          `json:"path"`
+	Type             string          `json:"type"`
+	SizeBytes        int64           `json:"size_bytes"`
+	Encoding         string          `json:"encoding,omitempty"`
+	Text             *string         `json:"text,omitempty"`
+	Format           string          `json:"format,omitempty"`
+	Width            int             `json:"width,omitempty"`
+	Height           int             `json:"height,omitempty"`
+	Audio            *LibraryAudio   `json:"audio,omitempty"`
+	Tags             map[string]any  `json:"tags,omitempty"`
+	RawTags          []parser.RawTag `json:"raw_tags,omitzero"`
+	RawTagsTruncated bool            `json:"raw_tags_truncated,omitempty"`
 }
 
 // LibraryAudio 是已解析的容器参数。
@@ -79,7 +81,7 @@ func (s *Service) ReadLibraryFile(ctx context.Context, rootID, relative string) 
 		if !isScannableAudio(ext) {
 			break
 		}
-		parsed, err := parser.ParseOpenedAudioFile(file, relative)
+		parsed, err := parser.ParseOpenedAudioFileWithRawTags(file, relative)
 		if out.Type == "other" && errors.Is(err, parser.ErrUnknownFormat) {
 			break
 		}
@@ -91,6 +93,8 @@ func (s *Service) ReadLibraryFile(ctx context.Context, rootID, relative string) 
 		out.Audio = &LibraryAudio{Codec: parsed.Codec, DurationSeconds: parsed.DurationSeconds,
 			SampleRate: parsed.SampleRate, Channels: parsed.Channels, BitDepth: parsed.BitDepth, Bitrate: parsed.Bitrate}
 		out.Tags = libraryAudioTags(parsed)
+		out.RawTags = parsed.RawTags
+		out.RawTagsTruncated = parsed.RawTagsTruncated
 	}
 	return out, nil
 }
@@ -110,7 +114,7 @@ func libraryFileType(ext string) string {
 }
 
 func libraryAudioTags(o parser.AudioObservation) map[string]any {
-	// 只投影用于辨认发行的标签与参数，保持原始标签和歌词留在解析器内部。
+	// 投影用于辨认发行的标签与参数。
 	tags := map[string]any{
 		"title": o.Title, "artist": o.Artist, "album": o.Album, "album_artist": o.AlbumArtist,
 		"compilation": o.Compilation, "track_number": o.TrackNumber, "disc_number": o.DiscNumber,

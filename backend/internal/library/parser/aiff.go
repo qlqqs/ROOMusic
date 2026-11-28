@@ -16,12 +16,12 @@ type aiffChunk struct {
 	start, size int64
 }
 
-func parseAIFF(file *os.File) (AudioObservation, error) {
+func parseAIFF(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
 	}
-	observation := AudioObservation{SourceKind: "aiff_id3", Codec: "aiff"}
+	observation := AudioObservation{SourceKind: "aiff_id3", Codec: "aiff", rawTags: rawTags}
 	var foundCOMM, foundSSND bool
 	var name, author string
 	err = walkAIFFChunks(context.Background(), file, info.Size(), func(chunk aiffChunk, compressed bool) error {
@@ -58,8 +58,14 @@ func parseAIFF(file *os.File) (AudioObservation, error) {
 				}
 			case "NAME":
 				name = string(bytes.TrimRight(data, "\x00"))
+				if rawTags != nil {
+					rawTags.add(chunk.id, name)
+				}
 			case "AUTH":
 				author = string(bytes.TrimRight(data, "\x00"))
+				if rawTags != nil {
+					rawTags.add(chunk.id, author)
+				}
 			}
 		}
 		return nil
@@ -184,8 +190,16 @@ func aiffSoundRange(reader io.ReaderAt, chunk aiffChunk) (int64, int64, error) {
 }
 
 func parseID3Chunk(data []byte, observation *AudioObservation) error {
+	frames, err := id3ChunkFrames(data)
+	if err != nil {
+		return err
+	}
+	return parseID3Frames(frames, observation, data[3], data[5])
+}
+
+func id3ChunkFrames(data []byte) ([]byte, error) {
 	if len(data) < 10 || string(data[:3]) != "ID3" || data[6]|data[7]|data[8]|data[9] >= 0x80 {
-		return fmt.Errorf("invalid ID3 chunk header")
+		return nil, fmt.Errorf("invalid ID3 chunk header")
 	}
 	length := int(data[6])<<21 | int(data[7])<<14 | int(data[8])<<7 | int(data[9])
 	end := 10 + length
@@ -193,7 +207,7 @@ func parseID3Chunk(data []byte, observation *AudioObservation) error {
 		end += 10
 	}
 	if end > len(data) {
-		return fmt.Errorf("truncated ID3 chunk tag")
+		return nil, fmt.Errorf("truncated ID3 chunk tag")
 	}
-	return parseID3Frames(data[10:10+length], observation, data[3], data[5])
+	return data[10 : 10+length], nil
 }

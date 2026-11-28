@@ -14,7 +14,7 @@ type apeHeader struct {
 	md5                            [16]byte
 }
 
-func parseAPE(file *os.File) (AudioObservation, error) {
+func parseAPE(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
@@ -27,10 +27,11 @@ func parseAPE(file *os.File) (AudioObservation, error) {
 		SourceKind: "ape_apev2", Codec: "ape", SampleRate: header.sampleRate,
 		Channels: header.channels, BitDepth: header.bitDepth,
 		DurationSeconds: float64(header.totalSamples) / float64(header.sampleRate),
+		rawTags:         rawTags,
 	}
 	observation.Bitrate = estimatedBitrateKbps(info.Size(), observation.DurationSeconds)
 	observation.ContentFingerprint = apeMD5Fingerprint(header)
-	if err := readAPEv2(file, info.Size(), &observation); err != nil {
+	if err := readAPEv2(file, info.Size(), &observation, true); err != nil {
 		return AudioObservation{}, err
 	}
 	finalizeTags(&observation)

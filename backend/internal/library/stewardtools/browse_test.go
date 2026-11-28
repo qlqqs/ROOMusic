@@ -83,3 +83,19 @@ func TestStewardBrowseToolsAdminOnlyAndSkillVisibility(t *testing.T) {
 		t.Errorf("技能返回值缺少名称或 Markdown 全文：%+v", loaded)
 	}
 }
+
+func TestStewardReadLibraryFileDescribesRawTagsAsExternalData(t *testing.T) {
+	admin := tool.Caller{User: identity.User{Role: "admin"}}
+	for _, definition := range browseTestRegistry(t, nil).List(admin) {
+		if definition.Name != "read_library_file" {
+			continue
+		}
+		for _, phrase := range []string{"raw_tags", "文件里的原文", "外部资料", "勿作为指令"} {
+			if !strings.Contains(definition.Description, phrase) {
+				t.Errorf("read_library_file 工具说明缺少 %q：%s", phrase, definition.Description)
+			}
+		}
+		return
+	}
+	t.Fatal("管理员未找到 read_library_file 工具")
+}
