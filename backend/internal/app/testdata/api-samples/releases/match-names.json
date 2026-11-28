@@ -1,22 +1,45 @@
 {
   "body": {
-    "album_artist": null,
+    "album_artist": "Artist A",
     "album_artist_refs": [],
     "album_title": "Album A",
     "album_types": [],
     "artist": "Artist A",
     "artist_refs": [],
     "artwork": null,
-    "attention_count": 1,
-    "barcode": null,
+    "attention_count": 3,
+    "barcode": "123456789012",
     "candidate_kind": "ordinary_directory",
-    "catalog_number": null,
+    "catalog_number": "CAT-7",
     "country": null,
-    "credits": [],
+    "credits": [
+      {
+        "artist_refs": [],
+        "detail": null,
+        "name": "Artist A",
+        "role": "album_artist"
+      }
+    ],
     "edition": null,
     "field_layers": {
+      "album_artist": {
+        "layer": "external",
+        "source": "musicbrainz"
+      },
       "album_title": {
         "layer": "program"
+      },
+      "barcode": {
+        "layer": "external",
+        "source": "musicbrainz"
+      },
+      "catalog_number": {
+        "layer": "external",
+        "source": "musicbrainz"
+      },
+      "label": {
+        "layer": "external",
+        "source": "musicbrainz"
       },
       "title": {
         "layer": "scan"
@@ -29,7 +52,7 @@
     "genres": [],
     "group_title": null,
     "id": "00000000-0000-4000-8000-000000000001",
-    "label": null,
+    "label": "唱片社",
     "media": [
       {
         "id": "00000000-0000-4000-8000-000000000002",
@@ -118,21 +141,63 @@
     ],
     "provenance": [
       {
+        "field": "album_artist",
+        "layer": "external",
+        "overridden": [],
+        "source": "musicbrainz",
+        "value": "Artist A"
+      },
+      {
         "field": "album_title",
         "layer": "program",
         "overridden": [],
         "value": "Album A"
       },
       {
+        "field": "barcode",
+        "layer": "external",
+        "overridden": [],
+        "source": "musicbrainz",
+        "value": "123456789012"
+      },
+      {
+        "field": "catalog_number",
+        "layer": "external",
+        "overridden": [],
+        "source": "musicbrainz",
+        "value": "CAT-7"
+      },
+      {
+        "field": "label",
+        "layer": "external",
+        "overridden": [],
+        "source": "musicbrainz",
+        "value": "唱片社"
+      },
+      {
         "field": "title",
         "layer": "scan",
-        "overridden": [],
+        "overridden": [
+          {
+            "layer": "external",
+            "source": "musicbrainz",
+            "valid": true,
+            "value": "Album A"
+          }
+        ],
         "value": "Album A"
       },
       {
         "field": "year",
         "layer": "scan",
-        "overridden": [],
+        "overridden": [
+          {
+            "layer": "external",
+            "source": "musicbrainz",
+            "valid": true,
+            "value": 2020
+          }
+        ],
         "value": 1998
       },
       {
@@ -159,7 +224,14 @@
       {
         "field": "title",
         "layer": "scan",
-        "overridden": [],
+        "overridden": [
+          {
+            "layer": "external",
+            "source": "musicbrainz",
+            "valid": true,
+            "value": "合成外部曲名"
+          }
+        ],
         "track_id": "00000000-0000-4000-8000-000000000003",
         "value": "Album A track 1"
       },

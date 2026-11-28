@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/sources"
@@ -129,14 +130,14 @@ func (m *ModelMatcher) ApplyArtistIdentity(ctx context.Context, plan ArtistIdent
 				}
 				var fieldIDs []string
 				applied, err := m.writer.ApplyArtistReleaseLinks(ctx, tx, plan.item, links, func(w *curation.Writer) error {
-					if plan.write.snapshotID == "" {
+					if plan.result.Release == nil {
 						return nil
 					}
 					owner, err := releaseMatchOwner(ctx, tx, plan.release, plan.result.Release.ID)
 					if err != nil {
 						return err
 					}
-					links.Source.MatchOperationID = owner
+					links.Source = curation.Source{Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: links.Source.Basis, MatchOperationID: owner}
 					write := func(ctx context.Context, step string, fn func(string, string) error) error {
 						err := fn(opt.Batch, curation.DerivedKey(links.Key, step))
 						if failureCode(err) == "nothing_to_apply" {
@@ -144,7 +145,7 @@ func (m *ModelMatcher) ApplyArtistIdentity(ctx context.Context, plan ArtistIdent
 						}
 						return err
 					}
-					return writeSnapshotFields(ctx, w, plan.write, links, write, func(id string) {
+					return writeMatchFields(ctx, w, plan.write, links, write, func(id string) {
 						if id != "" {
 							fieldIDs = append(fieldIDs, id)
 						}
