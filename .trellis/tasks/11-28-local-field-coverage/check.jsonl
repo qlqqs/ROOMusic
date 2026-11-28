@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端验证要求"}
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "核对各格式键表一致"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对模型字段核对规则"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端验证要求"}

@@ -1,0 +1,7 @@
+{"file": ".trellis/tasks/11-28-artist-aliases/research/display-names.md", "reason": "各处名字显示来源与操作模式"}
+{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "艺人身份、主名、署名显示与撤销合同"}
+{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "治理操作与撤销规则"}
+{"file": ".trellis/spec/backend/catalog-summary-contracts.md", "reason": "摘要艺人文字"}
+{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "Subsonic 艺人字段"}
+{"file": ".trellis/spec/backend/search-contracts.md", "reason": "艺人别名搜索"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移写法"}

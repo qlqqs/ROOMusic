@@ -1,0 +1,7 @@
+{"file": ".trellis/tasks/11-28-local-field-coverage/research/scanner-tags.md", "reason": "扫描器缺口与先后规则核查"}
+{"file": ".trellis/tasks/11-28-local-field-coverage/research/model-fields.md", "reason": "模型可修正字段缺口与改动位置"}
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "标签到字段映射合同"}
+{"file": ".trellis/spec/backend/library-scan-grouping.md", "reason": "介质标题、发行候选与决定"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "解析缓存版本与重新解析"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "模型修正字段、核对与撤销合同"}
+{"file": ".trellis/spec/backend/catalog-summary-contracts.md", "reason": "取值层与扫描层视图"}

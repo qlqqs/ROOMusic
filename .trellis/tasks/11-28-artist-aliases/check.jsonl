@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "核对主名、署名与撤销规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量要求"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移往返与集成验证"}
+{"file": ".trellis/spec/frontend/artist-guidelines.md", "reason": "艺人页与艺人引用的前端约定"}
