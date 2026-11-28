@@ -33,7 +33,8 @@ func (w *Writer) SuppressTrackValue(ctx context.Context, tx *sql.Tx, trackID, fi
 	return suppressField(ctx, tx, "track", trackID, field, value, revertID, actorID)
 }
 func (w *Writer) SuppressCreditParts(ctx context.Context, tx *sql.Tx, owner, target, id, field, revertID, actor string) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT parts,joins FROM local_credit_parts WHERE operation_id=$1 AND target_id=$2`, owner, id)
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT parts,joins FROM local_credit_parts WHERE operation_id=$1 AND target_id=$2 AND
+ (role=$3 OR ($3='artist' AND role='track_artist') OR ($3='album_artist' AND role='release_artist'))`, owner, id, field)
 	if err != nil {
 		return false, err
 	}

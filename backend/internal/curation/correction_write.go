@@ -63,6 +63,13 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			if !member || !c.Accepted || (!c.Different && correctionDisplay(c.Field) != "") {
 				continue
 			}
+			if IsRoleCreditField(c.Field) {
+				f := files[c.Target]
+				split := LocalSplit{Target: f.TrackID, Role: c.Field, Ref: f.TrackID + "/" + c.Source.Tag + "/" + strconv.Itoa(*c.Source.Occurrence), Parts: c.Parts, Joins: c.Joins}
+				out = append(out, correctionValue{release: r.ID, track: f.TrackID, field: c.Field, scan: c.Scan, value: c.Value, split: &split,
+					sources: []correctionSource{{FillCitation: c.Source, Path: f.Path, Cue: f.Cue}}})
+				continue
+			}
 			k := [2]string{c.Target, c.Field}
 			if byField[k] == nil {
 				keys = append(keys, k)
@@ -110,8 +117,8 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err = governance.LockCatalogWrites(ctx, tx); err != nil {
 		return err
 	}
-	var digest string
-	err = tx.QueryRowContext(ctx, `SELECT source_digest FROM curation_correction_scopes WHERE directory_key=$1 AND run_id=$2 FOR UPDATE`, original.ID, run).Scan(&digest)
+	var digest, previousOwner string
+	err = tx.QueryRowContext(ctx, `SELECT source_digest,coalesce(operation_id::text,'') FROM curation_correction_scopes WHERE directory_key=$1 AND run_id=$2 FOR UPDATE`, original.ID, run).Scan(&digest, &previousOwner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -140,11 +147,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return err
 	}
 	item := rebuilt[pos]
-	fields := make([]FillField, len(answers))
-	for i, c := range answers {
-		fields[i] = c.FillField
-	}
-	checks := CheckFillFields(item, fields)
+	checks := CheckFillAnswers(item, answers)
 	values := correctionWrites(item, checks)
 	var owner string
 	if len(values) > 0 {
@@ -194,6 +197,9 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err != nil {
 		return err
 	}
+	if err = refreshCorrectionRoleOwners(ctx, tx, []string{previousOwner, owner}, ""); err != nil {
+		return err
+	}
 	afterEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
 	if err != nil {
 		return err
@@ -229,9 +235,18 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 	}
 	var before, after []byte
 	if v.display == "" {
-		blocked, err := suppressionExists(ctx, tx, kind, id, "correction_"+v.field, operations.Fingerprint(v.value))
+		subject, hash := "correction_"+v.field, operations.Fingerprint(v.value)
+		if v.split != nil {
+			subject, hash = "credit_parts_"+v.field, v.split.splitKey()
+		}
+		blocked, err := suppressionExists(ctx, tx, kind, id, subject, hash)
 		if err != nil || blocked {
 			return false, nil, nil, err
+		}
+		if v.split != nil {
+			if err = storeLocalSplit(ctx, tx, op, *v.split); err != nil {
+				return false, nil, nil, err
+			}
 		}
 	} else {
 		b, a, ok, err := writeCorrectionField(ctx, tx, op, kind, id, v, raw)
@@ -313,15 +328,7 @@ func writeCorrectionField(ctx context.Context, tx *sql.Tx, op, kind, id string, 
 		if err != nil || blocked {
 			return nil, nil, false, err
 		}
-		parts, err := json.Marshal(s.Parts)
-		if err != nil {
-			return nil, nil, false, err
-		}
-		joins, err := json.Marshal(s.Joins)
-		if err != nil {
-			return nil, nil, false, err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO local_credit_parts(operation_id,target_id,role,source_ref,raw,parts,joins) VALUES($1,$2,$3,$4,$5,$6,$7)`, op, id, s.Role, s.Ref, v.value, parts, joins); err != nil {
+		if err = storeLocalSplit(ctx, tx, op, *s); err != nil {
 			return nil, nil, false, err
 		}
 	}

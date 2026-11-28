@@ -72,9 +72,7 @@ func SplitCompactCreditNames(raw string) []string {
 			if depth != 0 || i == start || end == len(raw) {
 				continue
 			}
-			before, _ := utf8.DecodeLastRuneInString(raw[:i])
-			after, _ := utf8.DecodeRuneInString(raw[end:])
-			if unicode.IsSpace(before) || unicode.IsSpace(after) || strings.ContainsRune("/／", before) || strings.ContainsRune("/／", after) {
+			if !compactCreditSlash(raw, i, end) {
 				continue
 			}
 			parts = append(parts, raw[start:i])
@@ -139,4 +137,78 @@ func CanonicalTrackArtist(raw string) string {
 	names := CanonicalArtistNames(raw)
 	sort.Strings(names)
 	return strings.Join(names, " / ")
+}
+
+func compactCreditSlash(raw string, start, end int) bool {
+	if start == 0 || end == len(raw) {
+		return false
+	}
+	before, _ := utf8.DecodeLastRuneInString(raw[:start])
+	after, _ := utf8.DecodeRuneInString(raw[end:])
+	return !unicode.IsSpace(before) && !unicode.IsSpace(after) && !strings.ContainsRune("/／", before) && !strings.ContainsRune("/／", after)
+}
+
+// RoleCreditJoins 给出角色署名中可作连接词的字节范围，包含紧邻连接词的空白。
+// 模型可以保留姓名内部的分隔符，只选用其中一部分边界。
+func RoleCreditJoins(raw string, allowAnd bool) [][2]int {
+	var joins [][2]int
+	depth, end := 0, 0
+	for i, r := range raw {
+		if i < end {
+			continue
+		}
+		switch r {
+		case '(', '（':
+			depth++
+		case ')', '）':
+			if depth > 0 {
+				depth--
+			}
+		}
+		if depth != 0 {
+			continue
+		}
+		size := 0
+		switch {
+		case strings.HasPrefix(raw[i:], ", "):
+			size = 2
+		case r == '，' || r == '＆' || r == '\n' || r == '\r' || r == 0:
+			size = utf8.RuneLen(r)
+		case strings.HasPrefix(raw[i:], " & "):
+			size = len(" & ")
+		case allowAnd && strings.HasPrefix(raw[i:], " and "):
+			size = len(" and ")
+		case (r == '/' || r == '／') && compactCreditSlash(raw, i, i+utf8.RuneLen(r)):
+			size = utf8.RuneLen(r)
+		default:
+			for _, sep := range artistSeparatorRules {
+				if strings.HasPrefix(raw[i:], sep) {
+					size = len(sep)
+					break
+				}
+			}
+		}
+		if size == 0 {
+			continue
+		}
+		start := len(strings.TrimRightFunc(raw[:i], unicode.IsSpace))
+		end = len(raw) - len(strings.TrimLeftFunc(raw[i+size:], unicode.IsSpace))
+		joins = append(joins, [2]int{start, end})
+	}
+	return joins
+}
+
+func SplitRoleCreditNames(raw string) []string {
+	var names []string
+	start := 0
+	for _, span := range RoleCreditJoins(raw, false) {
+		if span[0] > start {
+			names = append(names, raw[start:span[0]])
+		}
+		start = span[1]
+	}
+	if start < len(raw) {
+		names = append(names, raw[start:])
+	}
+	return names
 }

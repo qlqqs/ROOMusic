@@ -406,6 +406,12 @@ const modelCorrectionFieldLabels: Record<CorrectionField, string> = {
   medium: "介质",
   alias: "别名",
   group: "归组",
+  lyricist: "作词署名拆分",
+  composer: "作曲署名拆分",
+  arranger: "编曲署名拆分",
+  conductor: "指挥署名拆分",
+  performer: "演奏署名拆分",
+  producer: "制作人署名拆分",
 };
 
 /** 修正的字段名；别名按目标写成“专辑艺人的别名”“曲目艺人的别名”。 */
@@ -427,6 +433,7 @@ export function correctionSourceText(source: CorrectionSourceDTO): string {
   }
   let where = "";
   if (source.tag !== undefined) where = source.encoding === undefined ? `标签 ${source.tag}` : `标签 ${source.tag}（按 ${source.encoding} 读）`;
+  if (source.tag !== undefined && source.occurrence_index !== undefined) where += ` 第 ${formatCount(source.occurrence_index + 1)} 项`;
   else if (source.cue_segment !== undefined) where = `CUE 路径第 ${formatCount(source.cue_segment + 1)} 段`;
   else if (source.segment !== undefined) where = `路径第 ${formatCount(source.segment + 1)} 段`;
   const path = source.cue !== undefined && source.cue_segment !== undefined ? source.cue : (source.path ?? "");

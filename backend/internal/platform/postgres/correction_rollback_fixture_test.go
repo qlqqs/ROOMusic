@@ -36,6 +36,45 @@ INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value
 VALUES('release','e1130000-0000-4000-8000-000000000002','correction_medium','fixture','"WEB"','d1130000-0000-4000-8000-000000000002','f1130000-0000-4000-8000-000000000001');
 UPDATE curation_model_state SET correction_pause='correction_rejections',correction_since=now() WHERE id;`
 
+const roleCreditRollbackSeed = `
+INSERT INTO library_roots(id,path) VALUES('c1160000-0000-4000-8000-000000000001','/synthetic/role-credit-rollback');
+INSERT INTO media(id,release_id,position) VALUES('c1160000-0000-4000-8000-000000000002','e1130000-0000-4000-8000-000000000002',1);
+INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,observed_at)
+VALUES('c1160000-0000-4000-8000-000000000003','c1160000-0000-4000-8000-000000000002',1,'合成曲目','合成甲 / 合成乙',
+ 'c1160000-0000-4000-8000-000000000001','synthetic.flac',now());
+INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
+VALUES('d1160000-0000-4000-8000-000000000001','f1130000-0000-4000-8000-000000000001','model_correction','release',
+ 'e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'role-credit-rollback',1,2,'[]','[]','{}','fixture');
+INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,before_value,value,sources,operation_id)
+VALUES('合成目录','source','e1130000-0000-4000-8000-000000000002','c1160000-0000-4000-8000-000000000003',
+ 'artist','合成甲 / 合成乙','合成甲 / 合成乙','[{"tag":"ARTIST","occurrence_index":0,"quote":"合成甲 / 合成乙"}]',
+ 'd1160000-0000-4000-8000-000000000001');
+INSERT INTO local_credit_parts(operation_id,target_id,role,source_ref,raw,parts,joins)
+VALUES('d1160000-0000-4000-8000-000000000001','c1160000-0000-4000-8000-000000000003','track_artist',
+ 'c1160000-0000-4000-8000-000000000003/ARTIST/0','合成甲 / 合成乙','["合成甲","合成乙"]','[" / "]');
+INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value,operation_id,created_by)
+VALUES('track','c1160000-0000-4000-8000-000000000003','credit_parts_track_artist','fixture',
+ '{"parts":["合成甲","合成乙"],"joins":[" / "]}','d1160000-0000-4000-8000-000000000001','f1130000-0000-4000-8000-000000000001');`
+
+const roleCreditRollbackFixture = `
+INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,before_value,value,sources,operation_id)
+SELECT directory_key,source_digest,release_id,track_id,role,'合成丙 & 合成丁','合成丙 / 合成丁',
+ jsonb_build_array(jsonb_build_object('tag',upper(role),'occurrence_index',0,'quote','合成丙 & 合成丁')),operation_id
+FROM curation_correction_values CROSS JOIN unnest(ARRAY['lyricist','composer','arranger','conductor','performer','producer']) AS role
+WHERE field='artist';
+INSERT INTO local_credit_parts(operation_id,target_id,role,source_ref,raw,parts,joins)
+SELECT operation_id,track_id,field,track_id::text||'/'||upper(field)||'/0','合成丙 & 合成丁','["合成丙","合成丁"]','[" & "]'
+FROM curation_correction_values WHERE field<>'artist';
+INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value,operation_id,created_by)
+SELECT 'track',v.track_id,'credit_parts_'||v.field,'fixture','{"parts":["合成丙","合成丁"],"joins":[" & "]}',
+ v.operation_id,o.actor_id
+FROM curation_correction_values v JOIN operations o ON o.id=v.operation_id WHERE v.field<>'artist';`
+
+const tryRoleCreditCorrection = `
+INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,before_value,value,sources,operation_id)
+SELECT directory_key,source_digest,release_id,track_id,'composer',before_value,value,sources,operation_id
+FROM curation_correction_values WHERE field='artist'`
+
 const correctionRetryRollbackFixture = `
 INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,attempts,last_error,next_attempt_at,run_id,claimed_at,result)
 SELECT directory,ARRAY['e1140000-0000-4000-8000-000000000001']::uuid[],directory,status,attempts,last_error,

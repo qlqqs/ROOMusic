@@ -34,7 +34,7 @@ func localArtistNames(ctx context.Context, tx *sql.Tx, ids []string) (map[string
  SELECT a.operation_id,a.release_id AS target FROM release_auto_values a WHERE a.field='album_artist' AND a.release_id=ANY($1::uuid[])
  UNION ALL SELECT a.operation_id,t.id FROM media m JOIN tracks t ON t.medium_id=m.id JOIN track_auto_values a ON a.track_id=t.id AND a.field='artist' WHERE m.release_id=ANY($1::uuid[])
  ), parts AS (
- SELECT p.* FROM owners o JOIN local_credit_parts p ON (p.operation_id,p.target_id)=(o.operation_id,o.target)
+ SELECT p.* FROM owners o JOIN local_credit_parts p ON (p.operation_id,p.target_id)=(o.operation_id,o.target) WHERE p.role IN ('album_artist','track_artist','release_artist')
  ), sources AS (
  SELECT DISTINCT p.operation_id,p.target_id,e.track_id,e.role FROM parts p JOIN artist_tag_evidence e
  ON e.track_id::text=split_part(p.source_ref,'/',1) AND p.source_ref=e.track_id::text||'/'||e.tag_key||'/'||e.occurrence_index::text
@@ -90,23 +90,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	add := func(releaseID, trackID, role, raw, layer string) error {
-		if !nonempty(raw) {
-			return nil
-		}
-		names := metadata.CanonicalArtistNames(raw)
-		if layer == "auto" {
-			id := trackID
-			if id == "" {
-				id = releaseID
-			}
-			for _, source := range localSources[id] {
-				if metadata.CanonicalTrackArtist(metadata.NormalizeValue(strings.Join(source.raw, " / "))) == metadata.CanonicalTrackArtist(metadata.NormalizeValue(raw)) {
-					names = source.names
-					break
-				}
-			}
-		}
+	addNames := func(releaseID, trackID, role, layer string, names []string) error {
 		if len(names) > 100 {
 			return fmt.Errorf("artist subject exceeds name budget")
 		}
@@ -132,6 +116,25 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 			facts = append(facts, f)
 		}
 		return nil
+	}
+	add := func(releaseID, trackID, role, raw, layer string) error {
+		if !nonempty(raw) {
+			return nil
+		}
+		names := metadata.CanonicalArtistNames(raw)
+		if layer == "auto" {
+			id := trackID
+			if id == "" {
+				id = releaseID
+			}
+			for _, source := range localSources[id] {
+				if metadata.CanonicalTrackArtist(metadata.NormalizeValue(strings.Join(source.raw, " / "))) == metadata.CanonicalTrackArtist(metadata.NormalizeValue(raw)) {
+					names = source.names
+					break
+				}
+			}
+		}
+		return addNames(releaseID, trackID, role, layer, names)
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT r.id::text,r.artist,COALESCE(r.album_artist,''),COALESCE(c.text_value,''),COALESCE(a.text_value,''),
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='artist'),''),
@@ -183,7 +186,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,t.artist,COALESCE(tc.text_value,''),COALESCE(ta.text_value,''),o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
  COALESCE((SELECT jsonb_agg(e.raw_value ORDER BY e.occurrence_index,e.tag_key) FROM artist_tag_evidence e WHERE e.track_id=t.id AND e.role='track_artist'),'[]'::jsonb),
- COALESCE((SELECT jsonb_agg(jsonb_build_object('role',c.role,'name',c.name) ORDER BY c.role,c.position,c.id) FROM track_credits c WHERE c.track_id=t.id),'[]'::jsonb)
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('role',c.role,'name',c.name,'source',c.source) ORDER BY c.role,c.position,c.id) FROM track_credits c WHERE c.track_id=t.id),'[]'::jsonb)
  FROM tracks t JOIN media m ON m.id=t.medium_id LEFT JOIN track_observations o ON o.track_id=t.id AND o.field_name='artist'
  LEFT JOIN track_corrections tc ON tc.track_id=t.id AND tc.field='artist'
  LEFT JOIN track_auto_values ta ON ta.track_id=t.id AND ta.field='artist'
@@ -216,6 +219,11 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		ID     string `json:"id"`
 		Artist string `json:"artist"`
 	}
+	roleEvidence, err := roleSources(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	roleInputs := make(map[string][]roleSource)
 	changes := []trackArtistChange{}
 	for _, t := range tracks {
 		var rawNames []string
@@ -247,11 +255,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		if err = add("", t.id, "track_artist", t.automatic, "auto"); err != nil {
 			return nil, err
 		}
-		for _, c := range credits {
-			if err = add("", t.id, c.Role, c.Name, "scan"); err != nil {
-				return nil, err
-			}
-		}
+		roleInputs[t.id] = trackRoleSources(credits, roleEvidence[t.id])
 	}
 	// 只写实际恢复了显示署名的轨，按固定小批完整推进；搜索私表及 revision 仍由 searchindex 拥有。
 	changedIDs := make([]string, 0, len(changes))
@@ -302,6 +306,23 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	known, err := protectedRoleNames(ctx, tx, roleInputs, facts)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tracks {
+		positions := map[string]int{}
+		for _, source := range roleInputs[t.id] {
+			first := len(facts)
+			if err = addNames("", t.id, source.Role, "scan", roleNames(source, known)); err != nil {
+				return nil, err
+			}
+			for i := first; i < len(facts); i++ {
+				positions[source.Role]++
+				facts[i].Position = positions[source.Role]
+			}
+		}
 	}
 	names := make([]string, 0, len(facts))
 	for _, f := range facts {

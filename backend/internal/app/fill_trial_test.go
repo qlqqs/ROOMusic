@@ -369,7 +369,9 @@ func TestFillTrialPromptMatchesCorrectionEvidenceRules(t *testing.T) {
 		"曲名还可去掉文件名开头的碟曲编号",
 		"在括注内按逗号切分",
 		curation.FillNoiseWords,
-		"不填碟号、曲号或作词、作曲等角色署名",
+		"不填碟号、曲号",
+		"角色署名单独按本文件 role_credits 的条目提交",
+		"交替拼回姓名和连接词须逐字等于完整 quote",
 	} {
 		if !strings.Contains(fillTrialPrompt, rule) {
 			t.Errorf("修正提示词缺少核对规则 %q", rule)

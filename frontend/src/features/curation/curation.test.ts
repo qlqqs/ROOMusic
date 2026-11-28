@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCurationProgress, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
-import { conflictReasonText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
+import { conflictReasonText, correctionFieldText, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
 import { dismissHint, hintDismissed, shouldShowFirstScanHint } from "./first-scan-hint";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
@@ -116,5 +116,14 @@ describe("文案", () => {
     expect(skippedReason("something_new")).toBe("没能撤销");
     expect(skippedReason("database_unavailable")).toBe("暂时没能撤销，可以再试一次");
     expect(skippedSummary([{ code: "revert_conflict" }, { code: "revert_conflict" }, { code: "already_reverted" }])).toEqual(["之后又被改动 2 条", "已经撤销 1 条"]);
+  });
+});
+
+describe("模型修正的角色署名拆分", () => {
+  it("字段名按角色写，出处写出同一标签的第几项", () => {
+    expect(correctionFieldText({ field: "composer", track_id: "t" })).toBe("作曲署名拆分");
+    expect(correctionFieldText({ field: "lyricist", track_id: "t" })).toBe("作词署名拆分");
+    expect(correctionSourceText({ file_id: "f", path: "a/01.flac", tag: "COMPOSER", occurrence_index: 1, quote: "甲 & 乙" })).toContain("标签 COMPOSER 第 2 项");
+    expect(correctionSourceText({ file_id: "f", path: "a/01.flac", tag: "COMPOSER", quote: "甲 & 乙" })).not.toContain("第");
   });
 });

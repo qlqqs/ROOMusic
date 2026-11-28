@@ -57,6 +57,9 @@ func (k CorrectionOperations) Revert(ctx context.Context, tx *sql.Tx, id string,
 }
 func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id string, record operations.Record, release string) (operations.Outcome, error) {
 	var out operations.Outcome
+	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
+		return out, err
+	}
 	var snapshots []correctionSnapshot
 	if err := json.Unmarshal(record.Before, &snapshots); err != nil {
 		return out, err
@@ -103,7 +106,18 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 			return out, err
 		}
 	}
+	suppressedRoles := map[[2]string]bool{}
 	for _, v := range values {
+		if IsRoleCreditField(v.field) {
+			key := [2]string{v.track, v.field}
+			if !suppressedRoles[key] {
+				if _, err = k.Writer.SuppressCreditParts(ctx, tx, record.ID, "track", v.track, v.field, id, operations.ActorID(ctx)); err != nil {
+					return out, err
+				}
+				suppressedRoles[key] = true
+			}
+			continue
+		}
 		if !v.clue {
 			continue
 		}
@@ -116,6 +130,9 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_values SET withdrawn_by=$2 WHERE operation_id=$1 AND withdrawn_by IS NULL AND ($3='' OR release_id=nullif($3,'')::uuid)`, record.ID, id, release); err != nil {
+		return out, err
+	}
+	if err = refreshCorrectionRoleOwners(ctx, tx, []string{record.ID}, release); err != nil {
 		return out, err
 	}
 	target := values[0].release
