@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	132: curationRedoRollbackFixture,
 	130: `INSERT INTO curation_batches(id,tier,closed_at,actor_id)
  SELECT 'd1300000-0000-4000-8000-000000000001','manual',now(),actor_id
  FROM operations WHERE fingerprint='manual-batch-rollback';
@@ -707,6 +708,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
  VALUES('e1130000-0000-4000-8000-000000000002','title','set','"手动采用名称"','d1300000-0000-4000-8000-000000000002');
  UPDATE releases SET edit_revision=2 WHERE id='e1130000-0000-4000-8000-000000000002';`)
 			}
+			if m.Version == 132 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, curationRedoRollbackBaseline)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			if m.Version == 129 {
@@ -959,6 +964,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 132 {
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0132 再次升级未恢复结构与原数据：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 123 {
 				assertFieldProjectionMigrationCandidates(t, db)
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
