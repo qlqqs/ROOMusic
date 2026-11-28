@@ -40,6 +40,8 @@ down 拒绝仍有自有碟的来源，将现存并入碟还原到来源及原碟
 
 ## 发行级状态与撤销
 
+> 强制撤销模型做的自动并入：只越过「之后有分组调整」，其余检查照旧（失败码 `later_claim`、`later_merge`、`source_has_media`、`source_revision_changed`、`merge_changed`）；收藏与评分增量恢复，并入后新加的保留。见[全库重做合同](./curation-redo-contracts.md)第 5 节。
+
 A 的发行级状态对合并后的曲目生效。B 的修正、自动层、封面、外部对应、核对、默认版本、艺人覆盖、组与整理工作状态保留在 B。B 不可见时默认版本指向按既有规则失效，待认领谓词排除 B。
 
 B 组失去最后一个可见发行时转移其专辑收藏。每行前态记录 user_id、group_id、created_at、saved_title、saved_artist、target_existed。撤销按原值恢复来源收藏，只有目标收藏由本次合并创建且时间与快照仍匹配时才删除。每个受影响用户的收藏版本在一次操作中只递增一次。
