@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -400,10 +399,7 @@ func MarkMissingSources(ctx context.Context, tx *sql.Tx, scanID string, rootIDs 
 		if err != nil {
 			return err
 		}
-		if err = refreshMissingArtists(ctx, tx, ids); err != nil {
-			return err
-		}
-		if err = searchindex.RefreshTrackVisibility(ctx, tx, ids); err != nil {
+		if err = refreshMissingProjections(ctx, tx, ids); err != nil {
 			return err
 		}
 	}

@@ -15,6 +15,9 @@ const BatchSummaryCountsCTE = `summary_counts AS MATERIALIZED (
  GROUP BY missing_medium.release_id
 )`
 
+// BatchSummaryColumns 供批量读取方给摘要的投影列命名。
+const BatchSummaryColumns = `id,title,album_title,group_title,edition,artist,album_artist,year,source_type,media_type,album_types,medium_count,track_count,attention_count,artwork_key,artwork_mime,artwork_width,artwork_height,artist_refs,album_artist_refs`
+
 // BatchSummaryProjection 与 ReleaseSummaryProjection 的列顺序、有效值和安全封面合同完全相同。
 // 曲目计数来自 BatchSummaryCountsCTE，refs 来自 BatchSummaryArtistRefsCTE；字段问题与归组规则不变。
 const BatchSummaryProjection = releaseSummaryIdentityProjection + `,

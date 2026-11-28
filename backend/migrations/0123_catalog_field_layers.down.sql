@@ -1,7 +1,17 @@
 DROP VIEW track_display_durations;
 ALTER VIEW track_scanned_durations RENAME TO track_display_durations;
 
-ALTER TABLE curation_correction_values ADD COLUMN display_value text;
+DROP VIEW catalog_automatic_values,catalog_owned_field_values,catalog_layer_values;
+
+-- 按 0119、0120 的顺序重建末尾三列，按修正记录主键恢复原有的扫描依据和自动值槽。
+CREATE TEMP TABLE saved_correction_basis ON COMMIT DROP AS
+SELECT id,scan_basis,previous_auto_slot FROM curation_correction_values
+WHERE scan_basis IS NOT NULL OR previous_auto_slot IS NOT NULL;
+ALTER TABLE curation_correction_values DROP COLUMN scan_basis, DROP COLUMN previous_auto_slot;
+ALTER TABLE curation_correction_values ADD COLUMN display_value text,
+    ADD COLUMN scan_basis jsonb, ADD COLUMN previous_auto_slot jsonb;
+UPDATE curation_correction_values v SET scan_basis=s.scan_basis, previous_auto_slot=s.previous_auto_slot
+FROM saved_correction_basis s WHERE s.id=v.id;
 
 -- 仅回填仍由当前目录范围持有的线索。原文、出处、操作快照与撤销标记继续按原样保存。
 WITH current_values AS (
@@ -164,7 +174,6 @@ LEFT JOIN catalog_track_display_fields atitle ON atitle.track_id=t.id AND atitle
 LEFT JOIN catalog_track_display_fields aa ON aa.track_id=t.id AND aa.field='artist';
 
 
-DROP VIEW catalog_automatic_values,catalog_owned_field_values,catalog_layer_values;
 DROP TABLE catalog_field_layers;
 DROP FUNCTION catalog_unscoped_context(uuid,uuid,uuid,text,smallint);
 DROP FUNCTION catalog_release_scan_fields(releases),catalog_track_scan_fields(tracks,media);

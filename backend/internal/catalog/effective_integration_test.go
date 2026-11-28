@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -61,6 +62,9 @@ func (fixture *effectiveFixture) correct(releaseID, field string, value any) {
 	}
 	if _, err := transaction.Exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,$2,$3,$4::jsonb,$5)`, releaseID, field, mode, raw, operationID); err != nil {
 		fixture.t.Fatalf("insert correction %s: %v", field, err)
+	}
+	if err := fieldlayers.RefreshRelease(fixture.t.Context(), transaction, releaseID); err != nil {
+		fixture.t.Fatalf("refresh corrected release: %v", err)
 	}
 	if err := transaction.Commit(); err != nil {
 		fixture.t.Fatalf("commit correction: %v", err)
