@@ -151,7 +151,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		if err = ProjectCorrectionScopes(ctx, tx, ids, nil); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',run_id=NULL,claimed_at=NULL WHERE run_id=$1 AND directory_key=$2`, run, original.ID)
+		_, err = tx.ExecContext(ctx, releaseCorrectionClaims+` WHERE run_id=$1 AND directory_key=$2`, run, original.ID)
 		if err != nil {
 			return err
 		}
@@ -204,7 +204,8 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=least(3,attempts+1),result=$3,model=$4,operation_id=nullif($5,'')::uuid,finished_at=now(),run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL WHERE directory_key=$1 AND run_id=$2`, item.ID, run, raw, model, owner)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=least(3,attempts+1),result=$3,model=$4,operation_id=nullif($5,'')::uuid,
+ finished_at=now(),run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,redo_requested_at=NULL WHERE directory_key=$1 AND run_id=$2`, item.ID, run, raw, model, owner)
 	if err != nil {
 		return err
 	}

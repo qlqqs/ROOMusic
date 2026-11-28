@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -22,6 +23,7 @@ type CorrectionProgress struct {
 	CorrectedReleases int      `json:"corrected_releases"`
 	WrittenFields     int      `json:"written_fields"`
 	Waiting           int      `json:"waiting"`
+	RedoWaiting       int      `json:"redo_waiting"`
 	InProgress        int      `json:"in_progress"`
 	Shelved           int      `json:"shelved"`
 	RejectionRate     *float64 `json:"rejection_rate"`
@@ -33,8 +35,9 @@ func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, er
 	var p CorrectionProgress
 	err := w.db.QueryRowContext(ctx, correctionWindow+`, current_values AS(SELECT v.release_id FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id WHERE `+correctionActive+`)
  SELECT (SELECT count(DISTINCT release_id) FROM current_values),(SELECT count(*) FROM current_values),
- count(*) FILTER(WHERE status='waiting'),count(*) FILTER(WHERE status='in_progress'),count(*) FILTER(WHERE status='shelved'),
- (SELECT rejected::float8/nullif(n,0) FROM rates),(SELECT correction_pause FROM curation_model_state WHERE id) FROM curation_correction_scopes`).Scan(&p.CorrectedReleases, &p.WrittenFields, &p.Waiting, &p.InProgress, &p.Shelved, &p.RejectionRate, &p.PauseReason)
+ count(*) FILTER(WHERE status='waiting'),count(*) FILTER(WHERE `+correctionRedoPending+` AND run_id IS NULL),
+ count(*) FILTER(WHERE run_id IS NOT NULL),count(*) FILTER(WHERE status='shelved'),
+ (SELECT rejected::float8/nullif(n,0) FROM rates),(SELECT correction_pause FROM curation_model_state WHERE id) FROM curation_correction_scopes`).Scan(&p.CorrectedReleases, &p.WrittenFields, &p.Waiting, &p.RedoWaiting, &p.InProgress, &p.Shelved, &p.RejectionRate, &p.PauseReason)
 	if p.PauseReason != nil {
 		detail := "最近完成范围的拒绝率超过 25%，建议更换整理模型或手动重试。"
 		p.ReasonDetail = &detail
@@ -60,7 +63,33 @@ func (w *Writer) Corrections(ctx context.Context, page, size int, states ...stri
 	return w.pageWithArtworks(ctx, row)
 }
 
+const correctionRedoEligible = `status='shelved' OR (status='done' AND run_id IS NULL)`
+
+func (w *Writer) CorrectionRedoCount(ctx context.Context) (int, error) {
+	var count int
+	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM curation_correction_scopes WHERE `+correctionRedoEligible).Scan(&count)
+	return count, err
+}
+
+// QueueCorrectionRedo 与全库重扫的阶段推进共用事务，阶段按时间戳追踪待重做的已完成范围。
+func QueueCorrectionRedo(ctx context.Context, tx *sql.Tx, stamp time.Time) (sql.Result, error) {
+	res, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET
+ status=CASE WHEN status='shelved' THEN 'waiting' ELSE status END,
+ redo_requested_at=CASE WHEN status='done' THEN $1::timestamptz END,
+ attempts=0,last_error=NULL,next_attempt_at=NULL WHERE `+correctionRedoEligible, stamp)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE curation_model_state SET correction_pause=NULL,correction_since=now() WHERE id`)
+	return res, err
+}
+
 func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release string) (int, error) {
+	if release == apicontract.CorrectionRetryAll {
+		return w.retryWithReceipt(ctx, actor, key, "correction/"+release, func(tx *sql.Tx) (sql.Result, error) {
+			return QueueCorrectionRedo(ctx, tx, time.Now().UTC())
+		})
+	}
 	if release != "" && !uuid.Valid(release) {
 		return 0, operations.Invalid("invalid_id", "发行编号无效")
 	}
@@ -73,7 +102,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 				return nil, err
 			}
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',run_id=NULL,claimed_at=NULL,attempts=0,last_error=NULL,next_attempt_at=NULL
+		res, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',run_id=NULL,claimed_at=NULL,attempts=0,last_error=NULL,next_attempt_at=NULL,redo_requested_at=NULL
  WHERE ($1='' AND status='shelved') OR nullif($1,'')::uuid=ANY(release_ids)`, release)
 		if err != nil {
 			return nil, err

@@ -30,6 +30,7 @@ const RelaxedMatchAll = "all"
 func RelaxedMatchScopes() []string { return []string{RelaxedMatchAll, "version_uncertain"} }
 
 const CorrectionActive = "active"
+const CorrectionRetryAll = "all"
 
 func CorrectionStates() []string { return []string{CorrectionActive, "inactive"} }
 

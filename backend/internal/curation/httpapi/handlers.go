@@ -69,15 +69,9 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		result, err := h.reverter.RevertCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Release, r.Header.Get("X-Request-ID"))
 		h.respond(w, r, result, err)
 	}))
-	retryCorrection := h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
-		count, err := h.writer.RetryCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), r.PathValue("id"))
-		if err == nil {
-			h.model.Wake()
-		}
-		h.respond(w, r, map[string]int{"count": count}, err)
-	})
-	mux.HandleFunc("POST "+base+"/corrections/retry", retryCorrection)
-	mux.HandleFunc("POST "+base+"/releases/{id}/correction", retryCorrection)
+	mux.HandleFunc("POST "+base+"/corrections/retry", h.admin(h.retryCorrection("")))
+	mux.HandleFunc("POST "+base+"/corrections/redo", h.admin(h.retryCorrection(apicontract.CorrectionRetryAll)))
+	mux.HandleFunc("POST "+base+"/releases/{id}/correction", h.admin(h.retryCorrection("")))
 	mux.HandleFunc("GET "+base+"/relaxed-matches/counts", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		counts, err := h.writer.RelaxedMatchCounts(r.Context())
 		h.respond(w, r, counts, err)
@@ -270,6 +264,24 @@ func (h *Handlers) requery(w http.ResponseWriter, r *http.Request, actor identit
 	}
 	count, err := h.writer.RequeryAll(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"))
 	h.respond(w, r, map[string]int{"count": count}, err)
+}
+
+func (h *Handlers) retryCorrection(scope string) func(http.ResponseWriter, *http.Request, identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		target := scope
+		if id := r.PathValue("id"); id != "" {
+			if !uuid.Valid(id) {
+				h.respond(w, r, nil, operations.Invalid("invalid_id", "发行编号无效"))
+				return
+			}
+			target = id
+		}
+		count, err := h.writer.RetryCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), target)
+		if err == nil {
+			h.model.Wake()
+		}
+		h.respond(w, r, map[string]int{"count": count}, err)
+	}
 }
 
 func (h *Handlers) retryCuration(scope string) func(http.ResponseWriter, *http.Request, identity.User) {

@@ -107,7 +107,7 @@ func NewScheduler(db *sql.DB, writer *curation.Writer, sources *curation.Sources
 }
 
 func (s *Scheduler) recover(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',claimed_at=NULL,run_id=NULL WHERE status='in_progress'`); err != nil {
+	if err := s.writer.RecoverCorrections(ctx); err != nil {
 		return err
 	}
 	if err := s.writer.CloseOpenBatches(ctx, "model"); err != nil {
@@ -168,7 +168,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 			if e := s.db.QueryRowContext(ctx, `SELECT min(t) FROM (
             SELECT retry_at AS t FROM curation_model_state WHERE retry_at>$1
             UNION ALL SELECT min(next_attempt_at) FROM curation_pending_items
-             WHERE status IN ('waiting_model','waiting_route','in_progress') AND next_attempt_at>$1 UNION ALL SELECT min(next_attempt_at) FROM curation_correction_scopes WHERE status='waiting' AND next_attempt_at>$1) deadlines`, now).Scan(&next); e == nil && next != nil {
+             WHERE status IN ('waiting_model','waiting_route','in_progress') AND next_attempt_at>$1
+            UNION ALL SELECT min(next_attempt_at) FROM curation_correction_scopes
+             WHERE run_id IS NULL AND (status='waiting' OR (status='done' AND redo_requested_at IS NOT NULL)) AND next_attempt_at>$1) deadlines`, now).Scan(&next); e == nil && next != nil {
 				delay = min(delay, next.Sub(now))
 			}
 			delay = min(delay, curation.NextBudgetDay(now).Sub(now))
