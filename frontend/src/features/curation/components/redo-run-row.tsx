@@ -3,10 +3,10 @@ import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, FailureNotice, Notice, ProcessRow } from "../../../shared/ui";
-import type { CurationProgressDTO, RedoPreviewDTO, RedoRunDTO, RedoRunMode, RedoStage } from "../api/decoders";
+import type { RedoPreviewDTO, RedoRunDTO, RedoRunMode, RedoStage } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useCancelRedoRun, useRedoPreview, useStartRedoRun } from "../hooks/use-redo";
-import { Caution, modelBlock, redoFailureMessages } from "./redo-actions";
+import { Caution, redoFailureMessages } from "./redo-actions";
 import styles from "./redo.module.css";
 
 const stageName: Record<RedoStage, string> = { scan: "程序扫描", corrections: "模型修正", query: "外部查询", judgement: "模型判断" };
@@ -30,18 +30,18 @@ function runStatus(run: RedoRunDTO): ReactNode {
 }
 
 /** 确认框里一步的范围：模型不能用或外部查询停用时写“跳过”与原因。 */
-function stageScope(stage: RedoStage, mode: RedoRunMode, data: RedoPreviewDTO, model: string | null): { scope: string; skipped: boolean } {
+function stageScope(stage: RedoStage, mode: RedoRunMode, data: RedoPreviewDTO): { scope: string; skipped: boolean } {
   if (stage === "scan") return { scope: "重新读取每个文件", skipped: false };
   if (stage === "query") {
     if (!data.query.available) return { scope: `跳过：${data.query.reason ?? "外部查询停用"}`, skipped: true };
     return mode === "keep_settled" ? { scope: `没定的 ${formatCount(data.query.unsettled)} 张`, skipped: false } : { scope: `${formatCount(data.query.all)} 张，包括已确定的`, skipped: false };
   }
-  if (model !== null) return { scope: `跳过：${model}`, skipped: true };
+  if (!data.model.available) return { scope: `跳过：${data.model.reason ?? "整理模型不可用"}`, skipped: true };
   if (stage === "corrections") return { scope: `${formatCount(data.corrections.scopes)} 个目录`, skipped: false };
   return mode === "keep_settled" ? { scope: `没定论的 ${formatCount(data.judgement.unsettled)} 项`, skipped: false } : { scope: `${formatCount(data.judgement.all)} 项，结论变了才替换`, skipped: false };
 }
 
-function RunDialog({ mode, model, onClose }: { mode: RedoRunMode | null; model: string | null; onClose: () => void }) {
+function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () => void }) {
   const preview = useRedoPreview(mode !== null);
   const start = useStartRedoRun();
   const data = preview.data;
@@ -63,7 +63,7 @@ function RunDialog({ mode, model, onClose }: { mode: RedoRunMode | null; model: 
         <>
           <ol className={styles.stages} aria-label="依次执行">
             {(["scan", "corrections", "query", "judgement"] as const).map((stage) => {
-              const { scope, skipped } = stageScope(stage, shown, data, model);
+              const { scope, skipped } = stageScope(stage, shown, data);
               return (
                 <li key={stage} className={styles.stage} data-skipped={skipped ? "" : undefined}>
                   <span className={styles.stageName}>{stageName[stage]}</span>
@@ -101,7 +101,7 @@ export function RedoRunRow() {
   const progress = useCurationProgress(settings.data);
   const [mode, setMode] = useState<RedoRunMode | null>(null);
   const neverEnabled = settings.data !== undefined && !settings.data.enabled && settings.data.enabled_at === null;
-  const data: CurationProgressDTO | undefined = progress.data;
+  const data = progress.data;
   if (neverEnabled || data === undefined) return null;
   const run = data.redo_run;
   const running = run?.state === "running";
@@ -126,7 +126,7 @@ export function RedoRunRow() {
       }
       feedback={run !== null && run.state === "failed" && run.reason !== null ? <Notice tone="warning">全库重扫没做完：{run.reason}</Notice> : null}
     >
-      <RunDialog mode={mode} model={modelBlock(data.model)} onClose={() => setMode(null)} />
+      <RunDialog mode={mode} onClose={() => setMode(null)} />
     </ProcessRow>
   );
 }

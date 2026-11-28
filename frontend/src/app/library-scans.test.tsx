@@ -22,7 +22,7 @@ const heading = (name: string) => screen.findByRole("heading", { level: 1, name 
 const processing = async () => within(await screen.findByRole("list", { name: "全库处理" }));
 async function scanRow() {
   const list = await processing();
-  const row = list.getByText("扫描", { exact: true }).closest("li");
+  const row = list.getByText("程序扫描", { exact: true }).closest("li");
   if (row === null) throw new Error("缺少扫描行");
   return within(row);
 }

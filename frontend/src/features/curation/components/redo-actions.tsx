@@ -31,6 +31,7 @@ export function redoLock(progress: CurationProgressDTO): string | null {
 /** 模型环节能不能用（R7）：没配模型或模型层暂停时，模型的全部重做停用；到每日上限或临时退避只是排队等。 */
 export function modelBlock(model: CurationProgressDTO["model"]): string | null {
   if (!model.configured) return "还没配置整理模型";
+  if (model.pause_kind === "configuration" || model.pause_kind === "empty_replies") return "模型层已暂停";
   if (model.state === "paused" && model.pause_kind !== "daily_limit" && model.pause_kind !== "temporary") return "模型层已暂停";
   return null;
 }
@@ -42,10 +43,10 @@ function PreviewState({ preview }: { preview: ReturnType<typeof useRedoPreview> 
 }
 
 /** 一个全部重做：行尾的按钮、行内的确认框、行下方的结果提示，由所在的行分别摆放。 */
-export type RedoAction = { button: ReactNode; dialog: ReactNode; feedback: ReactNode };
+export type RedoAction = { button: ReactNode; dialog: ReactNode; feedback: ReactNode; reset: () => void };
 
 /** 模型修正一行的「全部重新修正」：所有目录交给模型重做（R3）。 */
-export function useRedoCorrectionsAction(block: string | null): RedoAction {
+export function useRedoCorrectionsAction(block: string | null, resetRetry: () => void): RedoAction {
   const [open, setOpen] = useState(false);
   const preview = useRedoPreview(open);
   const redo = useRedoCorrections();
@@ -70,7 +71,10 @@ export function useRedoCorrectionsAction(block: string | null): RedoAction {
         confirmDisabled={data === undefined || data.corrections.scopes === 0}
         error={redo.isError ? <FailureNotice error={redo.error} context="write" messages={redoFailureMessages} /> : undefined}
         onCancel={() => setOpen(false)}
-        onConfirm={() => redo.mutate(undefined, { onSuccess: () => setOpen(false) })}
+        onConfirm={() => {
+          resetRetry();
+          redo.mutate(undefined, { onSuccess: () => setOpen(false) });
+        }}
       >
         {data === undefined ? (
           <PreviewState preview={preview} />
@@ -83,11 +87,12 @@ export function useRedoCorrectionsAction(block: string | null): RedoAction {
       </ConfirmDialog>
     ),
     feedback: redo.isSuccess && !open ? <Notice tone="success">已排上 {formatCount(redo.data.data.count)} 个目录，模型稍后重新修正。</Notice> : null,
+    reset: redo.reset,
   };
 }
 
 /** 外部查询一行的「全部重新查询」：已确定的匹配也重查（R4），红色警告写明后果。 */
-export function useRequeryAllAction(block: string | null): RedoAction {
+export function useRequeryAllAction(block: string | null, resetRetry: () => void): RedoAction {
   const [open, setOpen] = useState(false);
   const preview = useRedoPreview(open);
   const requery = useRequeryAll();
@@ -113,7 +118,10 @@ export function useRequeryAllAction(block: string | null): RedoAction {
         confirmDisabled={data === undefined || unavailable !== null || data.query.all === 0}
         error={requery.isError ? <FailureNotice error={requery.error} context="write" messages={redoFailureMessages} /> : undefined}
         onCancel={() => setOpen(false)}
-        onConfirm={() => requery.mutate(undefined, { onSuccess: () => setOpen(false) })}
+        onConfirm={() => {
+          resetRetry();
+          requery.mutate(undefined, { onSuccess: () => setOpen(false) });
+        }}
       >
         {data === undefined ? (
           <PreviewState preview={preview} />
@@ -129,6 +137,7 @@ export function useRequeryAllAction(block: string | null): RedoAction {
       </ConfirmDialog>
     ),
     feedback: requery.isSuccess && !open ? <Notice tone="success">已排上 {formatCount(requery.data.data.count)} 张，结果由后台写回。</Notice> : null,
+    reset: requery.reset,
   };
 }
 
@@ -147,7 +156,7 @@ function Choice({ value, current, name, count, note, onPick }: { value: Judgemen
 }
 
 /** 模型判断一行的「全部重新判断」：一个按钮，确认框里二选一（R5），全部重判用红色警告。 */
-export function useRedoJudgementsAction(block: string | null): RedoAction {
+export function useRedoJudgementsAction(block: string | null, resetRetry: () => void): RedoAction {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<JudgementMode>("unsettled");
   const preview = useRedoPreview(open);
@@ -174,12 +183,16 @@ export function useRedoJudgementsAction(block: string | null): RedoAction {
         confirmDisabled={data === undefined || count === 0}
         error={redo.isError ? <FailureNotice error={redo.error} context="write" messages={redoFailureMessages} /> : undefined}
         onCancel={() => setOpen(false)}
-        onConfirm={() => redo.mutate(mode, { onSuccess: () => setOpen(false) })}
+        onConfirm={() => {
+          resetRetry();
+          redo.mutate(mode, { onSuccess: () => setOpen(false) });
+        }}
       >
         {data === undefined ? <PreviewState preview={preview} /> : <JudgementChoices data={data} mode={mode} onPick={setMode} />}
       </ConfirmDialog>
     ),
     feedback: redo.isSuccess && !open ? <Notice tone="success">已放回 {formatCount(redo.data.data.count)} 项，模型稍后重新判断。</Notice> : null,
+    reset: redo.reset,
   };
 }
 
