@@ -62,40 +62,55 @@ func relaxedName(a, b string) bool {
 	return equivalentName(relaxedTitle(a), relaxedTitle(b))
 }
 
-// 版次文字必须来自本地，参与比对的条件须全部吻合。
-func localVersionMatchesWith(e catalog.CurationEvidence, r sources.Release, useMedia bool) bool {
-	useMedia = useMedia && e.MediaType != ""
-	if e.Edition == "" && !useMedia && len(e.ScanVersionTerms) == 0 {
-		return false
-	}
-	containsTerm := func(term string) bool {
-		return sameText(term, r.Country) || strings.Contains(textnorm.MatchText(r.Title+" "+r.Disambiguation), textnorm.MatchText(term))
-	}
-	if e.Edition != "" && !containsTerm(e.Edition) {
-		return false
-	}
-	for _, term := range e.ScanVersionTerms {
-		if !containsTerm(term) {
-			return false
-		}
-	}
-	return !useMedia || releaseHasMedia(e, r)
-}
-
+// 每条线索须在候选中有命中才参与取交集。分别命中不同版本时仍只认组。
 func versionCandidates(e catalog.CurationEvidence, rows []sources.Release) []int {
-	filter := func(useMedia bool) []int {
-		var matches []int
+	hits := make([]int, len(rows))
+	required := 0
+	count := func(minimum int, matches func(sources.Release) bool) {
+		found := false
 		for i, r := range rows {
-			if localVersionMatchesWith(e, r, useMedia) {
-				matches = append(matches, i)
+			if hits[i] >= minimum && matches(r) {
+				hits[i]++
+				found = true
 			}
 		}
-		return matches
+		if found {
+			required++
+		}
 	}
-	matches := filter(true)
-	if len(matches) == 0 && localMediaFamily(e.MediaType) == mediaDigital &&
-		!slices.ContainsFunc(rows, func(r sources.Release) bool { return releaseHasMedia(e, r) }) {
-		return filter(false)
+	clues := e.LocalVersionClues()
+	containsTerm := func(r sources.Release, term string) bool {
+		key := textnorm.MatchText(term)
+		return key != "" && strings.Contains(textnorm.MatchText(r.Title+" "+r.Disambiguation), key)
+	}
+	editionMatches := func(r sources.Release) bool { return containsTerm(r, clues.Edition) }
+	mediaMatches := func(r sources.Release) bool { return releaseHasMedia(e, r) }
+	preferEdition := e.Corrected["edition"] || e.ModelVersionClues.Edition != ""
+	if preferEdition && clues.Edition != "" {
+		count(0, editionMatches)
+	}
+	if clues.Region != "" {
+		count(0, func(r sources.Release) bool { return sameText(r.Country, clues.Region) })
+	}
+	if e.ModelVersionClues.Medium != "" {
+		count(0, mediaMatches)
+	}
+	// 扫描括注混合版本词和地区，先在人工或模型字段命中的候选中核对。
+	preferred := required
+	for _, term := range e.ScanVersionTerms {
+		count(preferred, func(r sources.Release) bool { return containsTerm(r, term) || sameText(r.Country, term) })
+	}
+	if !preferEdition && clues.Edition != "" {
+		count(0, editionMatches)
+	}
+	if e.ModelVersionClues.Medium == "" && clues.Medium != "" {
+		count(0, mediaMatches)
+	}
+	var matches []int
+	for i, n := range hits {
+		if required > 0 && n == required {
+			matches = append(matches, i)
+		}
 	}
 	return matches
 }

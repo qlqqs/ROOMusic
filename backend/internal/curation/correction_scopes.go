@@ -39,12 +39,12 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	if err != nil {
 		return err
 	}
-	// 范围删除或重领前记下持有角色拆分或归组键的操作，覆盖范围内本页之外的成员。
+	// 范围删除或重领前记下持有角色拆分、归组键或选版线索的操作，覆盖范围内本页之外的成员。
 	rows, err := tx.QueryContext(ctx, `SELECT s.operation_id::text FROM curation_correction_scopes s
  WHERE (s.directory_key=ANY($2::text[]) OR s.release_ids && $1::uuid[])
  AND ($3::jsonb->s.directory_key) IS DISTINCT FROM jsonb_build_object('digest',s.source_digest,'members',s.release_ids)
  AND (EXISTS(SELECT FROM local_credit_parts p WHERE p.operation_id=s.operation_id AND p.role NOT IN ('release_artist','album_artist','track_artist'))
- OR EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=s.operation_id AND v.field='group' AND v.withdrawn_by IS NULL))`, ids, keys, state)
+ OR EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=s.operation_id AND v.field IN ('group','medium','region') AND v.withdrawn_by IS NULL))`, ids, keys, state)
 	if err != nil {
 		return err
 	}
@@ -52,8 +52,23 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	if err != nil {
 		return err
 	}
+	var clueIDs []string
+	var before map[string]catalog.CurationEvidence
 	if len(owners) > 0 {
 		if err = governance.LockCatalogWrites(ctx, tx); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT release_id::text FROM curation_correction_values
+ WHERE operation_id=ANY($1::uuid[]) AND field IN ('medium','region') AND withdrawn_by IS NULL`, owners)
+		if err != nil {
+			return err
+		}
+		clueIDs, err = correctionIDs(rows)
+		if err != nil {
+			return err
+		}
+		before, err = catalog.LoadCurationEvidence(ctx, tx, clueIDs)
+		if err != nil {
 			return err
 		}
 	}
@@ -74,7 +89,23 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	if err != nil {
 		return err
 	}
-	return refreshInvalidatedCorrectionOwners(ctx, tx, owners)
+	if err := refreshInvalidatedCorrectionOwners(ctx, tx, owners); err != nil {
+		return err
+	}
+	if len(clueIDs) == 0 {
+		return nil
+	}
+	after, err := catalog.LoadCurationEvidence(ctx, tx, clueIDs)
+	if err != nil {
+		return err
+	}
+	for id, fresh := range after {
+		if e, ok := entries[id]; ok {
+			e.ModelVersionClues = fresh.ModelVersionClues
+			entries[id] = e
+		}
+	}
+	return requeueCorrectionChanges(ctx, tx, before, after)
 }
 
 func refreshInvalidatedCorrectionOwners(ctx context.Context, tx *sql.Tx, owners []string) error {

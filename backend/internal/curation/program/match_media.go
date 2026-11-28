@@ -49,10 +49,11 @@ func externalMediaFamily(format string) mediaFamily {
 }
 
 func releaseHasMedia(e catalog.CurationEvidence, r sources.Release) bool {
-	family := localMediaFamily(e.MediaType)
+	medium := e.LocalVersionClues().Medium
+	family := localMediaFamily(medium)
 	return slices.ContainsFunc(r.Media, func(m sources.Medium) bool {
 		if family == "" {
-			return sameText(e.MediaType, m.Format)
+			return sameText(medium, m.Format)
 		}
 		return externalMediaFamily(m.Format) == family
 	})

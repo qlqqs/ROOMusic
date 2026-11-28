@@ -218,17 +218,8 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if ReleaseIdentityDigest(beforeEvidence[id]) == ReleaseIdentityDigest(afterEvidence[id]) {
-			continue
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=true,patrol_revision=patrol_revision+1,updated_at=now(),
- status=CASE WHEN status='matched' THEN status ELSE 'pending' END,
- next_attempt_at=CASE WHEN status='matched' THEN now() END,result=result-'judge'-'retry',retry_count=0
- WHERE subject='release' AND target_id=$1 AND (status<>'matched' OR EXISTS(SELECT FROM curation_edition_matches WHERE release_id=$1 AND (level='release_group' OR version_uncertain)))`, id)
-		if err != nil {
-			return err
-		}
+	if err = requeueCorrectionChanges(ctx, tx, beforeEvidence, afterEvidence); err != nil {
+		return err
 	}
 	if err = refreshCorrectionGroups(ctx, tx, ids, true, batch); err != nil {
 		return err
@@ -237,6 +228,23 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return err
 	}
 	return tx.Commit()
+}
+
+func requeueCorrectionChanges(ctx context.Context, tx *sql.Tx, beforeEvidence, afterEvidence map[string]catalog.CurationEvidence) error {
+	for id, after := range afterEvidence {
+		before := beforeEvidence[id]
+		if ReleaseIdentityDigest(before) == ReleaseIdentityDigest(after) {
+			continue
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=true,patrol_revision=patrol_revision+1,updated_at=now(),
+ status=CASE WHEN status='matched' THEN status ELSE 'pending' END,
+ next_attempt_at=CASE WHEN status='matched' THEN now() END,result=(result-'judge'-'retry') || CASE WHEN status='matched' AND $2 THEN '{"version_clues_changed":true}'::jsonb ELSE '{}' END,retry_count=0
+ WHERE subject='release' AND target_id=$1 AND (status<>'matched' OR EXISTS(SELECT FROM curation_edition_matches WHERE release_id=$1 AND (level='release_group' OR version_uncertain)))`, id, before.ModelVersionClues != after.ModelVersionClues)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var errNoCorrection = errors.New("范围内没有需要写入的修正")

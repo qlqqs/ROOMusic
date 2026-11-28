@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -91,7 +92,14 @@ type CurationTrack struct {
 	LocalLyrics, ExternalLyrics bool
 }
 
+type VersionClues struct {
+	Edition string `json:"edition,omitempty"`
+	Medium  string `json:"medium,omitempty"`
+	Region  string `json:"region,omitempty"`
+}
+
 type CurationEvidence struct {
+	ModelVersionClues                    VersionClues      `json:"model_version_clues,omitzero"`
 	MatchOperationID                     string            `json:"-"`
 	LocalAliases                         map[string]string `json:"local_aliases,omitempty"`
 	PathCorrections                      map[string]bool   `json:"path_corrections,omitempty"`
@@ -130,6 +138,16 @@ type CurationEvidence struct {
 	Media        []int
 	Tracks       []CurationTrack
 	Suppressions []CurationSuppression
+}
+
+// LocalVersionClues 只用于同组候选选版。人工清空版本说明也优先于模型。
+func (e CurationEvidence) LocalVersionClues() VersionClues {
+	clues := e.ModelVersionClues
+	if e.Corrected["edition"] || clues.Edition == "" {
+		clues.Edition = e.Edition
+	}
+	clues.Medium = cmp.Or(clues.Medium, e.MediaType)
+	return clues
 }
 
 // LoadCurationEvidence 按页读取修正层与扫描层。传入受管封面存储的 Exists 可同时核对外部文件。
@@ -192,6 +210,13 @@ const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest
  ` + releasesql.ScanFieldsJSON + ` || COALESCE(c.values,'{}'::jsonb),
  COALESCE(c.present,'{}'::jsonb),
  COALESCE(a.values,'{}'::jsonb),a.stale,COALESCE(a.local->>'title',''),COALESCE(a.local->>'album_artist',''),coalesce(a.local->>'catalog_number',''),coalesce(a.local->>'barcode',''),
+ COALESCE((SELECT jsonb_object_agg(v.field,v.value ORDER BY v.id)
+ FROM curation_correction_values v WHERE v.release_id=releases.id AND v.track_id IS NULL AND v.withdrawn_by IS NULL
+ AND ((v.field IN ('medium','region') AND EXISTS(SELECT FROM curation_correction_scopes s
+ WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest) AND v.release_id=ANY(s.release_ids)))
+ OR (v.field='edition' AND NOT coalesce(c.present ? 'edition',false) AND EXISTS(SELECT FROM release_auto_values av
+ WHERE av.release_id=v.release_id AND av.field='edition' AND av.operation_id=v.operation_id
+ AND (av.scan_basis IS NULL OR av.scan_basis=(` + releasesql.ScanFieldsJSON + `)->'edition'))))), '{}'),
  COALESCE((SELECT jsonb_object_agg(coalesce(v.track_id,v.release_id)::text,v.value ORDER BY v.id) FROM curation_correction_values v
  JOIN curation_correction_scopes s ON s.directory_key=v.directory_key AND s.operation_id=v.operation_id AND s.source_digest=v.source_digest
  WHERE v.release_id=releases.id AND v.field='alias' AND v.withdrawn_by IS NULL
@@ -238,11 +263,11 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 	for rows.Next() {
 		var e CurationEvidence
 		var localNumber, localBarcode string
-		var aliases, replaceable []byte
+		var aliases, replaceable, modelVersionClues []byte
 		var values, corrected, automatic, stale, decisions, media, versionTerms []byte
 		var artworkKey sql.NullString
 		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.MediaType, &versionTerms, &values, &corrected,
-			&automatic, &stale, &e.LocalTitle, &e.LocalArtist, &localNumber, &localBarcode, &aliases, &replaceable, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
+			&automatic, &stale, &e.LocalTitle, &e.LocalArtist, &localNumber, &localBarcode, &modelVersionClues, &aliases, &replaceable, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
 			&e.MatchOperationID, &e.GroupExternalID, &e.GroupChangeSource, &e.YearUncertain); err != nil {
 			return nil, err
 		}
@@ -265,7 +290,7 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 		for _, column := range []struct {
 			raw    []byte
 			target any
-		}{{aliases, &e.LocalAliases}, {replaceable, &e.PathCorrections}, {values, &fields}, {values, &e.FieldInputs}, {corrected, &e.Corrected}, {automatic, &autoValues}, {decisions, &sources}, {media, &e.Media}, {versionTerms, &e.ScanVersionTerms}} {
+		}{{modelVersionClues, &e.ModelVersionClues}, {aliases, &e.LocalAliases}, {replaceable, &e.PathCorrections}, {values, &fields}, {values, &e.FieldInputs}, {corrected, &e.Corrected}, {automatic, &autoValues}, {decisions, &sources}, {media, &e.Media}, {versionTerms, &e.ScanVersionTerms}} {
 			if err := json.Unmarshal(column.raw, column.target); err != nil {
 				return nil, err
 			}

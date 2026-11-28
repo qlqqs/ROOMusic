@@ -479,8 +479,21 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 			versions := versionCandidates(e, rows)
 			if len(exact) == 1 && !exact[0].comparison.groupOnly() {
 				passed = exact
-			} else if len(exact) == 0 && len(versions) == 1 && !passed[versions[0]].comparison.groupOnly() {
-				passed = []verifiedEdition{passed[versions[0]]}
+			} else if len(exact) == 0 && len(versions) == 1 {
+				v := passed[versions[0]]
+				// 只有已通过核对的同组多版才用修正介质取代扫描介质的软差异。
+				if e.ModelVersionClues.Medium != "" && slices.Contains(v.comparison.accepted, "media_format_mismatch") && releaseHasMedia(e, *v.release) {
+					v.comparison.accepted = slices.DeleteFunc(slices.Clone(v.comparison.accepted), func(code string) bool { return code == "media_format_mismatch" })
+				}
+				if !v.comparison.groupOnly() {
+					passed = []verifiedEdition{v}
+					for _, candidate := range result.Candidates {
+						if candidate.ExternalID == v.release.ID {
+							candidate.Verification.AcceptedDifferences = v.comparison.accepted
+							break
+						}
+					}
+				}
 			}
 		}
 		if len(passed) > 1 {

@@ -243,6 +243,14 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 	if err := lockEditionEvidence(ctx, tx, w.writer, state, e, owner); err != nil {
 		return err
 	}
+	review, err := previousReview(state)
+	if err != nil {
+		return err
+	}
+	// 版本线索只可缩小同组候选。此次复核未选出具体版本时，保留原对应。
+	if review.VersionCluesChanged && !same {
+		inconclusive = true
+	}
 	if same || inconclusive {
 		now := w.opts.Now().UTC()
 		var next *time.Time
@@ -252,7 +260,7 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',rule_version=$2,match_rule_version=$2,requery_match_version=NULL,
  next_attempt_at=$3,retry_count=0,manual_requested_at=NULL,needs_work=false,
- result=(result-'retry'-'manual_recheck') || CASE WHEN $4 THEN jsonb_build_object('accepted_differences',coalesce($5::text[],'{}')) ELSE '{}'::jsonb END,updated_at=now()
+ result=(result-'retry'-'manual_recheck'-'version_clues_changed') || CASE WHEN $4 THEN jsonb_build_object('accepted_differences',coalesce($5::text[],'{}')) ELSE '{}'::jsonb END,updated_at=now()
  WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, next, same, m.AcceptedDifferences); err != nil {
 			return err
 		}
@@ -335,6 +343,13 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 	if verified {
 		groupID = previous.ReleaseGroupMatchID
 		scope, basis = "edition-upgrade-match", "规则升级后认到确切版本"
+		review, err := previousReview(u.releaseState)
+		if err != nil {
+			return err
+		}
+		if review.VersionCluesChanged {
+			basis = "本地版本线索变化后认到确切版本"
+		}
 	}
 	return w.writer.MatchWrite(ctx, operations.Origin{Source: "curation"}, "", func(tx *sql.Tx, writer *curation.Writer) error {
 		id := previous.ID

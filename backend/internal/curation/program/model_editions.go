@@ -101,8 +101,15 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 			return MatchResult{}, err
 		}
 	}
-	hasVersion := localVersionMatchesWith(e, *selected, true)
-	if len(passed) > 1 && !hasVersion {
+	selectedVersion := func() bool {
+		rows := make([]sources.Release, 0, len(passed))
+		for _, v := range passed {
+			rows = append(rows, *v.release)
+		}
+		versions := versionCandidates(e, rows)
+		return len(versions) == 1 && versions[0] == 0
+	}
+	if len(passed) > 1 && !selectedVersion() {
 		return matchedEditions(match, passed), nil
 	}
 	ids, complete, err := m.sources.ReleaseGroupEditions(ctx, "musicbrainz", selected.Group.ID)
@@ -115,8 +122,8 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		}
 	}
 	if len(passed) > 1 {
-		if hasVersion && complete && slices.Contains(ids, selected.ID) && !slices.ContainsFunc(passed[1:], func(v verifiedEdition) bool {
-			return v.comparison.exactEdition || localVersionMatchesWith(e, *v.release, true)
+		if complete && slices.Contains(ids, selected.ID) && selectedVersion() && !slices.ContainsFunc(passed[1:], func(v verifiedEdition) bool {
+			return v.comparison.exactEdition
 		}) {
 			return match, nil
 		}
