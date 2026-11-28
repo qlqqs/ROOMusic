@@ -15,6 +15,7 @@ import (
 
 // 重查期间仍保留首次未收录的时间，来源退避后从同一模式接上。
 type releaseReviewState struct {
+	FullRequery         *time.Time            `json:"full_requery,omitempty"`
 	VersionCluesChanged bool                  `json:"version_clues_changed,omitempty"`
 	Method              string                `json:"method,omitempty"`
 	Judge               *curation.JudgeCursor `json:"judge,omitempty"`
@@ -23,6 +24,25 @@ type releaseReviewState struct {
 	UnlistedSince       *time.Time            `json:"unlisted_since,omitempty"`
 	RecheckedAt         *time.Time            `json:"rechecked_at,omitempty"`
 	Reason              string                `json:"reason,omitempty"`
+}
+
+func stateFullRequery(s curation.WorkState, review releaseReviewState) bool {
+	return s.RedoRequestedAt != nil && review.FullRequery != nil && s.RedoRequestedAt.Equal(*review.FullRequery)
+}
+
+// 历史对应的操作可能没有发行组编号，只使用与当前发行编号一致的旧结论。
+func existingMatchGroup(e catalog.CurationEvidence, s curation.WorkState) string {
+	if e.ExternalGroupID != "" || e.ExternalID == "" {
+		return e.ExternalGroupID
+	}
+	var matched struct {
+		ID    string `json:"external_id"`
+		Group string `json:"external_group_id"`
+	}
+	if json.Unmarshal(s.Result, &matched) == nil && matched.ID == e.ExternalID {
+		return matched.Group
+	}
+	return ""
 }
 
 func previousReview(s curation.WorkState) (releaseReviewState, error) {
@@ -44,7 +64,8 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	if err != nil {
 		return MatchResult{}, err
 	}
-	if c := review.Judge; c != nil && c.Files == e.FileDigest && c.Version == MatchRuleVersion && c.Generation == u.releaseState.Generation && u.releaseState.IdentityDigest == u.identityDigest {
+	u.fullRequery = stateFullRequery(u.releaseState, review)
+	if c := review.Judge; !u.fullRequery && c != nil && c.Files == e.FileDigest && c.Version == MatchRuleVersion && c.Generation == u.releaseState.Generation && u.releaseState.IdentityDigest == u.identityDigest {
 		cursor.Step = "model_hints"
 		u.programOnly = true
 		u.judge = c
@@ -68,7 +89,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		state.RequeryMatchVersion == MatchRuleVersion && state.RuleVersion < MatchRuleVersion) || cursor.EditionUpgrade || review.VersionCluesChanged
 	retryEdition := cursor.resume == "edition_review" || cursor.resume == "edition_model_review"
 	editionReview := (e.ExternalID != "" || e.ReleaseGroupMatchID != "") && (state.ManualRequestedAt != nil || due || state.RequeryMatchVersion != 0 || editionUpgrade || retryEdition)
-	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed && !modelRecheck && !editionReview {
+	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed && !modelRecheck && !editionReview && !(u.fullRequery && hasRecheckableLink(e)) {
 		m := newMatch("album", "")
 		if e.CandidateKind == "loose_unknown" {
 			m.Mode = "single"
@@ -90,6 +111,12 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		return MatchResult{}, operations.Conflict("source_disabled", "识别来源未启用")
 	}
 	a, _ := w.sources.ArtistFinder("musicbrainz")
+	if u.fullRequery && hasRecheckableLink(e) {
+		if review.Method == "model" {
+			return MatchResult{}, errQueueUnchanged
+		}
+		return w.requeryLinkedRelease(ctx, u, e, r, f, step, a)
+	}
 	if editionReview {
 		cursor.EditionUpgrade = editionUpgrade
 		if modelRecheck {

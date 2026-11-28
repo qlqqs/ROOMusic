@@ -13,6 +13,18 @@ const (
 
 func ConflictStates() []string { return []string{ConflictOpen, ConflictDismissed} }
 
+const (
+	RequeryAll       = "all"
+	RequeryUnsettled = "unsettled"
+)
+
+// RequeryCounts 中 All 和 Excluded 合计为所有可见且可整理的发行数。
+type RequeryCounts struct {
+	Unsettled int `json:"unsettled"`
+	All       int `json:"all"`
+	Excluded  int `json:"excluded"`
+}
+
 const RelaxedMatchAll = "all"
 
 func RelaxedMatchScopes() []string { return []string{RelaxedMatchAll, "version_uncertain"} }

@@ -8,7 +8,8 @@ import (
 )
 
 // QueueRankSQL 共用发行排序投影 r、当前主题 s 与实例设置 settings。
-const QueueRankSQL = `CASE WHEN s.manual_requested_at IS NOT NULL THEN 0
+const QueueRankSQL = `CASE WHEN s.manual_requested_at=s.redo_requested_at THEN 5
+ WHEN s.manual_requested_at IS NOT NULL THEN 0
  WHEN r.queue_added_at>settings.queue_baseline_at AND COALESCE(s.attempts,0)=0 THEN 1
  WHEN r.queue_has_id THEN 2 WHEN r.queue_class IN ('has_gaps','insufficient') THEN 3 ELSE 4 END`
 
@@ -19,7 +20,7 @@ const modelKindSQL = `CASE WHEN p.artist_web_generation IS NOT NULL THEN 'artist
 const modelQueueFromSQL = ` FROM curation_pending_items p
  LEFT JOIN curation_work_states work ON
  (work.subject=CASE p.target_type WHEN 'artist' THEN 'artist_media' ELSE 'release' END AND work.target_id=COALESCE(p.artist_id,p.target_id))
- CROSS JOIN LATERAL (SELECT work.manual_requested_at, p.attempts) s
+ CROSS JOIN LATERAL (SELECT work.manual_requested_at,work.redo_requested_at, p.attempts) s
  LEFT JOIN curation_work_states r ON r.subject='release' AND r.target_id=COALESCE(p.target_id,work.queue_release_id)
  CROSS JOIN curation_settings settings
  WHERE settings.id=1 AND p.status IN ('waiting_model','waiting_route') AND (p.artist_web_generation IS NOT NULL OR ` + PendingTargetVisibleSQL + `)
