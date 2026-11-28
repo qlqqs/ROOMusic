@@ -837,3 +837,38 @@ star/unstar 原子批量写入、getStarred2、浏览实体带 starred；私有�
 ### Next Steps
 
 - 新建“专辑类型”任务（决定见 temp/album-type-decisions.md）
+
+
+## Session 82: 专辑类型：MusicBrainz 发行组类型、标签补缺、人工可改
+<!-- trellis-session: v=2 fp=1faf50583e9c4027 -->
+
+**Date**: 2026-11-28
+**Task**: 专辑类型：MusicBrainz 发行组类型、标签补缺、人工可改
+**Branch**: `main`
+
+### Summary
+
+album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本或组写 MB 组类型、已匹配发行后台补齐；发行信息按 MusicBrainz 写法“Album + Live”显示，编辑对话框主类型单选副类型多选。生产 37 个已匹配发行全部补上类型，错连 0。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `74813ef7` | docs(trellis): 专辑类型任务规划 |
+| `1a264d2b` | feat(backend): 专辑类型 album_type：MusicBrainz 发行组类型、标签补缺、人工可改 |
+| `275e390a` | feat(frontend): 专辑类型显示与人工修改 |
+| `7f3780b8` | fix(frontend): 发行摘要与版本对比解码 album_types |
+| `f6179d61` | docs(adr): ADR 0010 第 3 节补注专辑类型的显示来源 |
+| `3b0f40e3` | docs(trellis): 专辑类型真机验收记录 |
+
+### Testing
+
+- [OK] 定向单测与 AlbumType 集成用例、按名字重录样本、依赖门禁、引用改动样本的 21 个前端测试文件；未跑全量
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 无
