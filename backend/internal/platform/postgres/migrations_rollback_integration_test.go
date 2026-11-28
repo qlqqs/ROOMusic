@@ -669,8 +669,16 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if externalSnapshots {
 				rollbackExec(t, db, externalSnapshotsRollbackBaseline)
 			}
+			var fieldProjectionDisplay string
+			if m.Version == 123 {
+				rollbackExec(t, db, fieldProjectionRollbackSeed)
+				fieldProjectionDisplay = fieldProjectionRollbackDisplay(t, db)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 123 {
+				assertFieldProjectionMigrationCandidates(t, db)
+			}
 			if m.Version == 117 {
 				rollbackExec(t, db, correctionGroupRollbackMove)
 				assertCorrectionGroupMigration(t, db)
@@ -881,11 +889,26 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 					t.Fatalf("0035 下行不应撤销已改路径或版本：path=%q revision=%d err=%v", path, revision, err)
 				}
 			}
+			if m.Version == 123 {
+				if after := fieldProjectionRollbackDisplay(t, db); after != fieldProjectionDisplay {
+					t.Errorf("0123 回退未恢复显示视图数据：改前 %s，回退后 %s", fieldProjectionDisplay, after)
+				}
+			}
 			if diff := postgrestest.Diff(s0, s2); len(diff) > 0 {
-				t.Fatalf("升级→回退不一致：\n%s", strings.Join(diff, "\n"))
+				if m.Version == 123 {
+					t.Errorf("升级→回退不一致：\n%s", strings.Join(diff, "\n"))
+				} else {
+					t.Fatalf("升级→回退不一致：\n%s", strings.Join(diff, "\n"))
+				}
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 123 {
+				assertFieldProjectionMigrationCandidates(t, db)
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Errorf("0123 再次升级改变了分层数据：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 120 {
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
 					t.Fatalf("0120 再次升级改变了分层数据：\n%s", strings.Join(diff, "\n"))

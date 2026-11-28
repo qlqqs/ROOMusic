@@ -138,3 +138,21 @@ func TestPostgreSQLArtistGraphScopedNamesPreserveRoutes(t *testing.T) {
 		t.Fatalf("重定向来源人工别名丢失：%q", got)
 	}
 }
+
+func TestPostgreSQLFieldProjectionArtistNormalization(t *testing.T) {
+	f := newGraphReviewFixture(t)
+	track := f.track(" 未规范署名 / 未规范署名 ", "present")
+	f.exec(`INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+		VALUES($1,$2,'artist','tag',false,'未规范署名 / 未规范署名')`, track, f.scan)
+	f.refresh()
+	if got := f.text(`SELECT artist FROM tracks WHERE id=$1`, track); got != "未规范署名" {
+		t.Fatalf("艺人规范化未更新扫描值，实际 %q", got)
+	}
+	if got := f.text(`SELECT artist FROM track_effective WHERE id=$1`, track); got != "未规范署名" {
+		t.Errorf("有效艺人为 %q，期望规范化后的 %q", got, "未规范署名")
+	}
+	if n := f.count(`SELECT count(*) FROM catalog_field_layers WHERE release_id=$1 AND track_id=$2
+		AND field='artist' AND layer='scan' AND source='tag' AND value='"未规范署名"' AND valid AND shown`, f.release, track); n != 1 {
+		t.Errorf("规范化后有效扫描层有 %d 行，期望 1 行", n)
+	}
+}
