@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
@@ -65,7 +66,17 @@ func (f pendingRefreshFixture) release(t *testing.T, title, artist string) (stri
 		VALUES($1,$3,1,'曲1',$4,1,$5,$1::uuid::text || '.flac','present',now(),'physical',$1::uuid::text),
 		      ($2,$3,2,'曲2',$4,1,$5,$2::uuid::text || '.flac','present',now(),'physical',$2::uuid::text)`,
 		firstTrack, uuid.New(), medium, artist, f.rootID)
+	f.refreshLayers(t, release)
 	return release, firstTrack
+}
+
+func (f pendingRefreshFixture) refreshLayers(t *testing.T, release string) {
+	t.Helper()
+	tx, err := f.db.BeginTx(t.Context(), nil)
+	requirePendingRefreshOK(t, err)
+	defer tx.Rollback()
+	requirePendingRefreshOK(t, governance.RefreshFieldLayers(t.Context(), tx, []string{release}))
+	requirePendingRefreshOK(t, tx.Commit())
 }
 
 func (f pendingRefreshFixture) claim(t *testing.T, release, kind string) curation.PendingItem {

@@ -134,7 +134,7 @@ func TestPostgreSQLProgramRule116EditionClueAuthority(t *testing.T) {
 	})
 	requirePendingRefreshOK(t, err)
 	external := assertEdition(externalID, "", false, "")
-	if !external.Automatic["edition"] || external.ModelVersionClues.Edition != "" || IdentityDigest(external) != IdentityDigest(externalBefore) {
+	if external.Automatic["edition"] || external.ModelVersionClues.Edition != "" || IdentityDigest(external) != IdentityDigest(externalBefore) {
 		t.Fatalf("外部版本说明不应改变本地识别摘要：自动字段 %v，模型线索 %+v", external.Automatic, external.ModelVersionClues)
 	}
 }
@@ -144,6 +144,7 @@ func TestPostgreSQLProgramRule116CorrectionClueRemovalQueuesRelease(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			f := newPendingRefreshFixture(t)
 			ctx := t.Context()
+			requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 			_, err := f.writer.SetSettings(ctx, f.adminID, true)
 			requirePendingRefreshOK(t, err)
 			id, first := f.release(t, "合成唱片", "合成乐队")
@@ -204,6 +205,7 @@ func TestPostgreSQLProgramRule116CorrectionClueReviewsExistingMatch(t *testing.T
 				result=result || '{"artist_links":"done","release_merge":"done"}'::jsonb
 				WHERE subject='release' AND target_id=$1`, f.releaseID)
 			f.edition.Disambiguation = "Deluxe Edition"
+			f.saveSnapshot(t)
 			other := f.edition
 			other.ID, other.Disambiguation = uuid.New(), "Standard Edition"
 			if tc.ambiguous {

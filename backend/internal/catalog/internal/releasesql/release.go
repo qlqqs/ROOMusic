@@ -15,9 +15,11 @@ const (
 	// ReleaseAttentionExpression 是“需要关注”：三类待处理问题的数目之和（见 issues.go）。
 	ReleaseAttentionExpression = "(SELECT count(*)" + attentionRows + " AND NOT reviewed)"
 
+	AlbumTitleProjection = `coalesce((SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=releases.id AND track_id IS NULL AND field='album_title' AND shown),'')`
+
 	releaseSummaryIdentityProjection = `releases.id::text,
 		releases.title,
-		coalesce((SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=releases.id AND track_id IS NULL AND field='album_title' AND shown),''),
+		` + AlbumTitleProjection + `,
 		(SELECT value #>> '{}' FROM catalog_field_layers WHERE release_id=releases.id AND track_id IS NULL AND field='album_title' AND layer='model' AND valid),
 		NULLIF(BTRIM(releases.edition), ''),
 		releases.artist,

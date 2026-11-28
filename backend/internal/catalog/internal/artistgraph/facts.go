@@ -32,8 +32,8 @@ type localArtistSource struct {
 
 func localArtistNames(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]localArtistSource, error) {
 	rows, err := tx.QueryContext(ctx, `WITH owners AS (
- SELECT a.operation_id,a.release_id AS target FROM catalog_field_layers a WHERE a.track_id IS NULL AND a.shown AND a.layer IN ('model','external') AND a.field='album_artist' AND a.release_id=ANY($1::uuid[])
- UNION ALL SELECT a.operation_id,t.id FROM media m JOIN tracks t ON t.medium_id=m.id JOIN catalog_field_layers a ON a.shown AND a.layer IN ('model','external') AND a.track_id=t.id AND a.field='artist' WHERE m.release_id=ANY($1::uuid[])
+ SELECT operation_id,coalesce(track_id,release_id) AS target FROM catalog_field_layers
+ WHERE shown AND layer='model' AND `+ArtistFieldsScope+`
  ), parts AS (
  SELECT p.* FROM owners o JOIN local_credit_parts p ON (p.operation_id,p.target_id)=(o.operation_id,o.target) WHERE p.role IN ('album_artist','track_artist','release_artist')
  ), sources AS (
@@ -87,10 +87,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 	facts := []creditFact{}
 	// 同一曲目同人同角色的多种细分只建一条事实，避免同批 upsert 重复命中。
 	seenTrackCredits := make(map[[4]string]bool)
-	localSources, err := localArtistNames(ctx, tx, ids)
-	if err != nil {
-		return nil, err
-	}
+	var localSources map[string][]localArtistSource
 	addNames := func(releaseID, trackID, role, layer string, names []string) error {
 		if len(names) > 100 {
 			return fmt.Errorf("artist subject exceeds name budget")
@@ -137,22 +134,21 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		}
 		return addNames(releaseID, trackID, role, layer, names)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT r.id::text,r.artist,COALESCE(r.album_artist,''),COALESCE(c.value #>> '{}',''),COALESCE(a.value #>> '{}',''),
+	rows, err := tx.QueryContext(ctx, `SELECT r.id::text,r.artist,COALESCE(r.album_artist,''),
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='artist'),''),
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='album_artist'),'')
- FROM releases r LEFT JOIN release_corrections c ON c.release_id=r.id AND c.field='album_artist'
- LEFT JOIN catalog_field_layers a ON a.track_id IS NULL AND a.shown AND a.layer IN ('model','external') AND a.release_id=r.id AND a.field='album_artist' WHERE r.id=ANY($1::uuid[]) ORDER BY r.id`, ids)
+ FROM releases r WHERE r.id=ANY($1::uuid[]) ORDER BY r.id`, ids)
 	if err != nil {
 		return nil, err
 	}
 	type release struct {
-		id, artist, album, correction, auto string
-		artistSource, albumSource           string
+		id, artist, album         string
+		artistSource, albumSource string
 	}
 	var releases []release
 	for rows.Next() {
 		var r release
-		if err = rows.Scan(&r.id, &r.artist, &r.album, &r.correction, &r.auto, &r.artistSource, &r.albumSource); err != nil {
+		if err = rows.Scan(&r.id, &r.artist, &r.album, &r.artistSource, &r.albumSource); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -174,38 +170,26 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 				return nil, err
 			}
 		}
-		for _, credit := range []struct{ layer, name string }{{"correction", r.correction}, {"auto", r.auto}} {
-			if credit.name == "" || metadata.IsCompilationPlaceholder(credit.name) {
-				continue
-			}
-			for _, role := range []string{"release_artist", "album_artist"} {
-				if err = add(r.id, "", role, credit.name, credit.layer); err != nil {
-					return nil, err
-				}
-			}
-		}
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,t.artist,COALESCE(tc.value #>> '{}',''),COALESCE(ta.value #>> '{}',''),o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
+	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,t.artist,o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
  COALESCE((SELECT jsonb_agg(e.raw_value ORDER BY e.occurrence_index,e.tag_key) FROM artist_tag_evidence e WHERE e.track_id=t.id AND e.role='track_artist'),'[]'::jsonb),
  COALESCE((SELECT jsonb_agg(jsonb_build_object('role',c.role,'name',c.name,'source',c.source) ORDER BY c.role,c.position,c.id) FROM track_credits c WHERE c.track_id=t.id),'[]'::jsonb)
  FROM tracks t JOIN media m ON m.id=t.medium_id LEFT JOIN track_observations o ON o.track_id=t.id AND o.field_name='artist'
- LEFT JOIN track_corrections tc ON tc.track_id=t.id AND tc.field='artist'
- LEFT JOIN catalog_field_layers ta ON ta.shown AND ta.layer IN ('model','external') AND ta.track_id=t.id AND ta.field='artist'
  WHERE m.release_id=ANY($1::uuid[]) ORDER BY t.id`, ids)
 	if err != nil {
 		return nil, err
 	}
 	type track struct {
-		id, artist, correction, automatic string
-		raw                               sql.NullString
-		source                            string
-		inferred                          bool
-		evidence, credits                 []byte
+		id, artist        string
+		raw               sql.NullString
+		source            string
+		inferred          bool
+		evidence, credits []byte
 	}
 	var tracks []track
 	for rows.Next() {
 		var t track
-		if err = rows.Scan(&t.id, &t.artist, &t.correction, &t.automatic, &t.raw, &t.source, &t.inferred, &t.evidence, &t.credits); err != nil {
+		if err = rows.Scan(&t.id, &t.artist, &t.raw, &t.source, &t.inferred, &t.evidence, &t.credits); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -250,12 +234,6 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 				changes = append(changes, trackArtistChange{t.id, display})
 			}
 		}
-		if err = add("", t.id, "track_artist", t.correction, "correction"); err != nil {
-			return nil, err
-		}
-		if err = add("", t.id, "track_artist", t.automatic, "auto"); err != nil {
-			return nil, err
-		}
 		roleInputs[t.id] = trackRoleSources(credits, roleEvidence[t.id])
 	}
 	// 只写实际恢复了显示署名的轨，按固定小批完整推进；搜索私表及 revision 仍由 searchindex 拥有。
@@ -281,17 +259,54 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		return nil, err
 	}
 
+	localSources, err = localArtistNames(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),layer,value #>> '{}'
+ FROM catalog_field_layers WHERE shown AND layer<>'scan' AND value<>'null' AND `+ArtistFieldsScope, ids)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var releaseID, trackID, layer, name string
+		if err = rows.Scan(&releaseID, &trackID, &layer, &name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		factLayer := "auto"
+		if layer == "manual" {
+			factLayer = "correction"
+		}
+		roles := []string{"track_artist"}
+		if trackID == "" {
+			if metadata.IsCompilationPlaceholder(name) {
+				continue
+			}
+			roles = []string{"release_artist", "album_artist"}
+		}
+		for _, role := range roles {
+			if err = add(releaseID, trackID, role, name, factLayer); err != nil {
+				rows.Close()
+				return nil, err
+			}
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
 	// 扫描全文或字段层变化即撤下旧依据；保留原扫描事实以便恢复。
 	if _, err = tx.ExecContext(ctx, `DELETE FROM release_match_credit_parts p USING releases r
  WHERE r.id=p.release_id AND r.id=ANY($1::uuid[]) AND
  CASE WHEN p.track_id IS NULL THEN
-    EXISTS(SELECT FROM release_corrections c WHERE c.release_id=r.id AND c.field='album_artist')
-    OR EXISTS(SELECT FROM catalog_field_layers a WHERE a.track_id IS NULL AND a.shown AND a.layer IN ('model','external') AND a.release_id=r.id AND a.field='album_artist')
+    EXISTS(SELECT FROM catalog_field_layers a WHERE a.track_id IS NULL AND a.release_id=r.id
+        AND a.field='album_artist' AND a.shown AND a.layer<>'scan')
     OR p.local_text<>btrim(CASE p.role WHEN 'release_artist' THEN r.artist ELSE coalesce(r.album_artist,'') END)
  ELSE NOT EXISTS(SELECT FROM tracks t JOIN media m ON m.id=t.medium_id
     WHERE t.id=p.track_id AND m.release_id=p.release_id AND t.source_status='present' AND btrim(t.artist)=p.local_text
-    AND NOT EXISTS(SELECT FROM track_corrections c WHERE c.track_id=t.id AND c.field='artist')
-    AND NOT EXISTS(SELECT FROM catalog_field_layers a WHERE a.shown AND a.layer IN ('model','external') AND a.track_id=t.id AND a.field='artist')) END`, ids); err != nil {
+    AND NOT EXISTS(SELECT FROM catalog_field_layers a WHERE a.track_id=t.id AND a.field='artist' AND a.shown AND a.layer<>'scan')) END`, ids); err != nil {
 		return nil, err
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT CASE WHEN track_id IS NULL THEN release_id::text END,track_id::text,role,name,position

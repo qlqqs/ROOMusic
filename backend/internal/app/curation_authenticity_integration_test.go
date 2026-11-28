@@ -206,8 +206,8 @@ func TestPostgreSQLCurationAuthenticityFromScan(t *testing.T) {
 	if state := b3WorkState(t, app, "release", tagged.ID); state.Status != "matched" {
 		t.Errorf("对照发行应完成标签匹配并有回填机会，得到 %+v", state)
 	}
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year'`, tagged.ID)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1 AND field='artist'`, tagTrack.ID)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers WHERE track_id IS NULL AND release_id=$1 AND field='year' AND layer='external' AND source='musicbrainz' AND valid AND NOT shown`, tagged.ID)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers WHERE track_id=$1 AND field='artist' AND layer='external' AND source='musicbrainz' AND valid AND NOT shown`, tagTrack.ID)
 	requireCurationAuthenticitySearchEvidence(t, app, mock, f, folder.ID, releaseID)
 }
 

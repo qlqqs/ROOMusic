@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -43,17 +42,14 @@ type BrowseAlbum struct {
 
 // 默认版本的筛选先于年份、流派和分页，避免其它版本的标签改变一张专辑的归属。
 const browseReleases = `representatives AS (
- SELECT DISTINCT ON (releases.group_id) releases.id,releases.group_id,releases.title,
+ SELECT DISTINCT ON (releases.group_id) releases.id,releases.group_id,` + releasesql.AlbumTitleProjection + ` AS title,
  COALESCE(NULLIF(releases.album_artist,''),releases.artist) AS artist,releases.genres,NULLIF(releases.year,0) AS year,
  min(releases.created_at) OVER (PARTITION BY releases.group_id) AS added_at
  FROM ` + releasesql.ReleaseSource + ` WHERE ` + releasesql.ReleaseVisiblePredicate + `
  ORDER BY releases.group_id,` + releasesql.ReleaseGroupMemberOrder + `)`
 
 func browseRead[T any](ctx context.Context, s *Store, read func(*Store) (T, error)) (T, error) {
-	if db, ok := s.database.(ReadTransactionBeginner); ok {
-		return readWithLocalJITOff(ctx, db, func(tx *sql.Tx) (T, error) { return read(NewStore(tx)) })
-	}
-	return read(s)
+	return ReadSnapshot(ctx, s, func(q Queryer) (T, error) { return read(NewStore(q)) })
 }
 
 func (s *Store) ListBrowseAlbums(ctx context.Context, p BrowseAlbumParams) ([]BrowseAlbum, error) {

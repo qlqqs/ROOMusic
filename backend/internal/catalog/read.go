@@ -372,11 +372,11 @@ func (s *Store) LoadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
 func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]ReleaseCredit, error) {
 	rows, err := s.database.QueryContext(ctx, `WITH album_artist_override AS (
  SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL
- AND field='album_artist' AND shown AND layer<>'scan' AND value<>'null'
+ AND field='album_artist' AND shown AND layer<>'scan'
 ) SELECT role,name,NULL::text,`+releasesql.ReleaseCreditArtistRefsProjection+` FROM (
  SELECT credit.role,credit.name,credit.position FROM release_credits credit
  WHERE credit.release_id=$1::uuid AND (credit.role<>'album_artist' OR NOT EXISTS (SELECT 1 FROM album_artist_override))
- UNION ALL SELECT 'album_artist',text_value,1 FROM album_artist_override
+ UNION ALL SELECT 'album_artist',text_value,1 FROM album_artist_override WHERE text_value IS NOT NULL
  ) credits ORDER BY position,role,name LIMIT $2`, releaseID, maxReleaseCredits+1)
 	if err != nil {
 		return nil, err

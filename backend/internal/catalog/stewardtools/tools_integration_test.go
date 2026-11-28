@@ -62,6 +62,17 @@ func catalogToolFixture(t *testing.T) (*sql.DB, string, string, string, string) 
 		exec(`INSERT INTO artist_credits(id,release_id,track_id,role,name_id,position,layer) VALUES($1,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid,$4,$5,1,'scan')`, credit, target.release, target.track, target.role, nameID)
 		exec(`INSERT INTO artist_effective_credits(credit_id,release_id,track_id,role,name_id,artist_id,position) VALUES($1,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid,$4,$5,$6,1)`, credit, target.release, target.track, target.role, nameID, artist)
 	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := governance.RefreshFieldLayers(ctx, tx, []string{release}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
 	return db, group, release, track, artist
 }
 func assertSafeCatalogOutput(t *testing.T, raw []byte) {
@@ -70,8 +81,8 @@ func assertSafeCatalogOutput(t *testing.T, raw []byte) {
 	if err := json.Unmarshal(raw, &value); err != nil {
 		t.Fatal(err)
 	}
-	var walk func(any)
-	walk = func(v any) {
+	var walk func(string, any)
+	walk = func(parent string, v any) {
 		switch x := v.(type) {
 		case string:
 			if strings.HasPrefix(x, "/") || strings.Contains(x, "synthetic-private-lyrics") {
@@ -79,18 +90,18 @@ func assertSafeCatalogOutput(t *testing.T, raw []byte) {
 			}
 		case []any:
 			for _, child := range x {
-				walk(child)
+				walk(parent, child)
 			}
 		case map[string]any:
 			for key, child := range x {
-				if key == "lyrics" {
+				if key == "lyrics" && parent != "field_layers" {
 					t.Error("lyrics field leaked")
 				}
-				walk(child)
+				walk(key, child)
 			}
 		}
 	}
-	walk(value)
+	walk("", value)
 }
 func TestPostgreSQLStewardCatalogToolsRolesPrivacyAndPagination(t *testing.T) {
 	db, group, release, track, artist := catalogToolFixture(t)

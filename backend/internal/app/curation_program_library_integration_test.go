@@ -219,8 +219,9 @@ func TestPostgreSQLCurationEvidenceProjection(t *testing.T) {
 		return entries[f.a]
 	}
 	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100.1 WHERE id=$1`, track)
+	refreshFixtureLayers(t, f.application, f.a)
 	e := read()
-	if e.Title != "人工标题" || e.Year != 0 || !e.Corrected["year"] || !e.Automatic["label"] || e.Label != "" || !e.CatalogNumberIsMCN || e.CatalogNumber != "" || !slices.Equal(e.Barcodes, []string{"999", "0123456789012"}) || len(e.Tracks) != 1 || e.Tracks[0].DurationSeconds != 100 {
+	if e.Title != "人工标题" || e.Year != 0 || !e.Corrected["year"] || e.Automatic["label"] || e.Label != "" || !e.CatalogNumberIsMCN || e.CatalogNumber != "" || !slices.Equal(e.Barcodes, []string{"999", "0123456789012"}) || len(e.Tracks) != 1 || e.Tracks[0].DurationSeconds != 100 {
 		t.Fatalf("%+v", e)
 	}
 	original := program.ReleaseDigest(e)
