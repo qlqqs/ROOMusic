@@ -71,3 +71,15 @@
 
 艺人数据未就绪（`ErrArtistCatalogPreparing`）时 `artists`、`composers` 为 null，不报错。样本 `internal/app/testdata/api-samples/catalog/stats.json` 与 `stats-artists-preparing.json`；
 测试 `go test ./internal/app/ -run 'TestPostgreSQL(CatalogStats|APIResponseSamples)' -count=1`（四个数与对应列表总数相等、艺人未就绪为 null）。
+
+## 字段分层推导
+
+`catalog/fieldresolve.Resolve(object, inputs)` 处理一次发行或一首曲目。字段表由 `NewRegistry` 建立，列出统一键、对象、合同 JSON 种类、比较方法、可显示和可人工修改标记、层序与原有字段名。公共视图 `catalog_layer_values` 的十列依次对应 `Candidate` 的 `ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext`。加载器按对象分组，把扫描依据按统一字段名交给 `Object.ScanBasis`。模型的 `valid_context` 含 `scope_valid`、`withdrawn` 和递增修正记录号 `sequence`，`evidence` 用修正记录的出处数组，非空 `tag` 标识标签引文。
+
+默认层序为人工、模型、扫描、外部、程序。明确写入的人工 JSON null 占据人工层。模型和外部需要与当前扫描依据相符，模型还须属于有效范围且未撤回。同字段同层先取有效值，模型再按标签引文、最新记录择优。结果保留有效和失效候选的层、来源、操作、值、出处及层序（从 1 开始）。外部每个来源各保留一行，同层按来源名升序择首个有效值。没有候选的层无需物化空行。
+
+`Rows.Display(field)` 读标了 `Shown` 的行，`Rows.LocalFirst(field)` 按该字段的层序读人工、模型、扫描中的首个有效值。模型线索 `group` 与 `alias` 供识别读取。角色署名的显示行保存扫描文字，`Rows.RoleCreditParts()` 读人工、模型、程序中的第一份有效拆分。程序默认按通用姓名规则拆分，`Object.ProtectedRoleName` 可提供本批已知的完整姓名。歌词和封面按人工、扫描、外部取值。介质取人工、模型、扫描。模型归组入口标题由有效归组操作提供，`group` 线索只参与识别。
+
+类型、版本说明、专辑显示名均调用 `metadata.AlbumDisplay`。类型与版本说明先取已有显示值；发行没有已完成的有效修正范围时，程序可以补当前缺项。显示名优先取人工改名，再取模型归组入口标题，最后按实际显示的类型与版本说明剥后缀。人工清空类型或版本说明也会影响剥取结果。
+
+比较显示值与外部值调用 `Registry.Field(objectType, field)` 返回声明上的 `Equal`。日期按双方共有精度比较；流派和 ISRC 按集合比较；碟片格式按碟序比较。人名和标题按统一宽度的名字键比较，编号保留前导零。比较不改写原始行。扩展时在自己的注册表中用 `RegisterLayer` 登记有效条件或同层择优，用 `RegisterField` 添加或替换声明；推导字段排在依赖字段之后。S2 交付纯推导接口，物化与现有查询的切换属于后续集成。

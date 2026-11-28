@@ -1,0 +1,88 @@
+package fieldresolve_test
+
+import (
+	"testing"
+
+	fr "github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
+)
+
+func TestResolveAlbumTitlePrecedence(t *testing.T) {
+	obj := observedObject(fr.Release, "album_title", "group")
+	inputs := []fr.Candidate{
+		candidate("album_title", fr.Manual, `"人工显示名 (Deluxe Edition)"`),
+		candidate("title", fr.Manual, `"人工完整名 - Single"`),
+		candidate("group_title", fr.Model, `"模型入口标题 - EP"`),
+		candidate("group", fr.Model, `"仅用于识别的归组线索"`),
+		candidate("title", fr.Scan, `"远处的灯 (Deluxe Edition) - Single"`),
+	}
+	for i, tc := range []struct{ name, layer, value string }{
+		{"manual_album_title", fr.Manual, `"人工显示名 (Deluxe Edition)"`},
+		{"manual_full_title", fr.Manual, `"人工完整名 - Single"`},
+		{"model_group_entry_title", fr.Model, `"模型入口标题 - EP"`},
+		{"program_strips_suffixes", fr.Program, `"远处的灯"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := fr.Resolve(obj, inputs[i:])
+			row := requireDisplay(t, rows, "album_title", tc.layer, tc.value)
+			if tc.layer == fr.Program && row.Source != "album_display" {
+				t.Errorf("程序显示名的来源为 %q，期望 album_display", row.Source)
+			}
+			requireDisplay(t, rows, "group", "", "")
+		})
+	}
+}
+
+func TestResolveAlbumTitleFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, title, display, albumTypes, edition string
+	}{
+		{"deluxe_edition", `"远处的灯 (Deluxe Edition)"`, `"远处的灯"`, "", `"Deluxe Edition"`},
+		{"single", `"风的颜色 - Single"`, `"风的颜色"`, `["Single"]`, ""},
+		{"ep", `"天亮以后 - EP"`, `"天亮以后"`, `["EP"]`, ""},
+		{"season_title", `"13 Reasons Why (Season 3)"`, `"13 Reasons Why (Season 3)"`, "", ""},
+		{"mini_ep", `"Mini-EP"`, `"Mini-EP"`, "", ""},
+		{"edition_and_single", `"远处的灯 (Deluxe Edition) - Single"`, `"远处的灯"`, `["Single"]`, `"Deluxe Edition"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := observedObject(fr.Release)
+			inputs := []fr.Candidate{candidate("title", fr.Scan, tc.title)}
+			rows := fr.Resolve(obj, inputs)
+			requireDisplay(t, rows, "title", fr.Scan, tc.title)
+			requireDisplay(t, rows, "album_title", fr.Program, tc.display)
+			requireDisplay(t, rows, "album_types", fr.Program, tc.albumTypes)
+			requireDisplay(t, rows, "edition", fr.Program, tc.edition)
+
+			obj.CompletedScope = true
+			rows = fr.Resolve(obj, inputs)
+			requireDisplay(t, rows, "title", fr.Scan, tc.title)
+			requireDisplay(t, rows, "album_title", fr.Program, tc.title)
+			requireDisplay(t, rows, "album_types", "", "")
+			requireDisplay(t, rows, "edition", "", "")
+		})
+	}
+}
+
+func TestResolveAlbumTitleUsesDisplayedTypeAndEdition(t *testing.T) {
+	const title = `"远处的灯 (Deluxe Edition) - Single"`
+	for _, tc := range []struct {
+		name, albumTypes, edition, display string
+		completedScope                     bool
+	}{
+		{"explicit_values_with_completed_scope", `["Single"]`, `"Deluxe Edition"`, `"远处的灯"`, true},
+		{"different_edition_is_kept_in_title", `["Single"]`, `"Studio Edition"`, `"远处的灯 (Deluxe Edition)"`, true},
+		{"manual_edition_clear_stops_fallback", `["Single"]`, `null`, `"远处的灯 (Deluxe Edition)"`, false},
+		{"manual_type_clear_stops_fallback", `null`, `"Deluxe Edition"`, title, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := fr.Object{Type: fr.Release, CompletedScope: tc.completedScope}
+			rows := fr.Resolve(obj, []fr.Candidate{
+				candidate("title", fr.Scan, title),
+				candidate("album_types", fr.Manual, tc.albumTypes),
+				candidate("edition", fr.Manual, tc.edition),
+			})
+			requireDisplay(t, rows, "album_title", fr.Program, tc.display)
+			requireDisplay(t, rows, "album_types", fr.Manual, tc.albumTypes)
+			requireDisplay(t, rows, "edition", fr.Manual, tc.edition)
+		})
+	}
+}
