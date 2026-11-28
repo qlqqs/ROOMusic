@@ -85,14 +85,8 @@ func TestPostgreSQLCorrectionScopeProjectionAndInFlightEvidence(t *testing.T) {
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_correction_scopes`)
 }
 
-func TestPostgreSQLCorrectionScopeRestartRejectsOldRun(t *testing.T) {
-	f := newCurationFixture(t)
-	f.enable(t)
-	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "重启目录", "扫描标题")
-	projectCorrections(t, f.application, release)
-	run, item := claimCorrection(t, f.writer)
-	batch, err := f.writer.OpenBatch(t.Context(), "model")
-	requireCurationOK(t, err)
+func restartCorrectionScheduler(t *testing.T, f *curationFixture) {
+	t.Helper()
 	f.application.shutdown()
 	requireCurationOK(t, f.application.app.WaitForCurationProgram(t.Context()))
 	ctx, stop := context.WithCancel(t.Context())
@@ -109,6 +103,17 @@ func TestPostgreSQLCorrectionScopeRestartRejectsOldRun(t *testing.T) {
 			requireCurationOK(t, join(wait))
 		}
 	})
+}
+
+func TestPostgreSQLCorrectionScopeRestartRejectsOldRun(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "重启目录", "扫描标题")
+	projectCorrections(t, f.application, release)
+	run, item := claimCorrection(t, f.writer)
+	batch, err := f.writer.OpenBatch(t.Context(), "model")
+	requireCurationOK(t, err)
+	restartCorrectionScheduler(t, f)
 	schedulerWait(t, "重启释放修正领取", func() bool {
 		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting' AND run_id IS NULL AND claimed_at IS NULL`) == 1
 	})
