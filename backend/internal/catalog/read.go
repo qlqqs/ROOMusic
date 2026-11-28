@@ -373,7 +373,7 @@ func (s *Store) LoadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
 func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]ReleaseCredit, error) {
 	rows, err := s.database.QueryContext(ctx, `WITH album_artist_override AS (
  SELECT text_value FROM (
-   SELECT text_value, 1 AS priority FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
+   SELECT value #>> '{}' AS text_value, 1 AS priority FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
    UNION ALL
    SELECT text_value, 2 FROM catalog_release_display_fields WHERE release_id=$1::uuid AND field='album_artist'
  ) layers ORDER BY priority LIMIT 1

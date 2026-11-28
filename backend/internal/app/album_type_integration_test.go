@@ -77,7 +77,7 @@ func TestPostgreSQLAlbumTypeManualCorrectionSurvivesRematch(t *testing.T) {
 		t.Helper()
 		var detail catalog.ReleaseDetail
 		getJSON(t, app, &f.admin, "/api/v1/releases/"+f.a, &detail)
-		body := correctionBody(int(detail.Revision), map[string]any{"album_type": change})
+		body := correctionBody(int(detail.Revision), map[string]any{"album_types": change})
 		response := app.request(t, http.MethodPatch, "/api/v1/releases/"+f.a+"/corrections", body, &f.admin, idempotencyHeader(uuid.New()))
 		if response.Code != http.StatusOK {
 			t.Fatalf("修正类型返回 HTTP %d，响应 %s", response.Code, response.Body)
@@ -98,12 +98,12 @@ func TestPostgreSQLAlbumTypeManualCorrectionSurvivesRematch(t *testing.T) {
 		t.Fatal("重新扫描后未按已有 MusicBrainz 版本再次匹配")
 	}
 	detail := requireAlbumTypeDetail(t, app, &f.admin, f.a, []string{"EP"})
-	if !slices.Contains(detail.CorrectedFields, "album_type") {
+	if !slices.Contains(detail.CorrectedFields, "album_types") {
 		t.Errorf("发行详情缺少人工修正标记，实际字段 %q", detail.CorrectedFields)
 	}
 
 	patch(clearChange)
-	requireAlbumTypeDetail(t, app, &f.admin, f.a, []string{"Album"})
+	requireAlbumTypeDetail(t, app, &f.admin, f.a, []string{"Broadcast"})
 }
 
 func TestPostgreSQLAlbumTypeCorrectionValidation(t *testing.T) {
@@ -116,7 +116,7 @@ func TestPostgreSQLAlbumTypeCorrectionValidation(t *testing.T) {
 		{name: "表外值", types: []string{"Live Album"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := correctionBody(1, map[string]any{"album_type": setChange(tc.types)})
+			body := correctionBody(1, map[string]any{"album_types": setChange(tc.types)})
 			response := env.patch(t, &env.admin, env.releaseID, uuid.New(), body)
 			requireAPIError(t, response, http.StatusBadRequest, "invalid_correction")
 			if !strings.Contains(response.Body.String(), "专辑类型") {

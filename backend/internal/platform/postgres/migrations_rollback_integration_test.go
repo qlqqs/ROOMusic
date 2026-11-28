@@ -19,6 +19,8 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	122: `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
+ SELECT target_id,'country','set','"JP"',id FROM operations WHERE fingerprint='album-type-fixture';`,
 	116: roleCreditRollbackFixture,
 	115: `UPDATE releases SET album_types=ARRAY['Album','Live'] WHERE id='e1130000-0000-4000-8000-000000000002';
  INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id)
@@ -374,10 +376,14 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, roleCreditRollbackSeed)
 				assertCorrectionMigrationConstraint(t, db, tryRoleCreditCorrection, "23514")
 			}
-			if m.Version == 115 {
+			if m.Version == 115 || m.Version == 122 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
  VALUES(gen_random_uuid(),'f1130000-0000-4000-8000-000000000001','release_correction','release','e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'album-type-fixture',1,2,'{}','{}','{}','fixture');`)
+			}
+			if m.Version == 122 {
+				rollbackExec(t, db, `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id)
+				SELECT target_id,'album_type','set',ARRAY['EP'],id FROM operations WHERE fingerprint='album-type-fixture'`)
 			}
 			if m.Version == 113 {
 				rollbackExec(t, db, correctionRollbackSeed)

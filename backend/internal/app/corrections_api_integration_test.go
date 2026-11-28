@@ -101,7 +101,7 @@ func TestPostgreSQLCorrectionsAPIRejectsUnauthorizedAndInvalidRequestsWithoutSid
 		{name: "idempotency key that is not a UUID", user: &environment.admin, release: environment.releaseID, key: "not-a-uuid", body: valid, status: 400, code: "invalid_input"},
 		{name: "body that is not an object", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: "not an object", status: 400, code: "invalid_json"},
 		{name: "expected revision zero", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(0, map[string]any{"genre": setChange([]string{"爵士"})}), status: 400, code: "invalid_input"},
-		{name: "unknown field", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"source_type": setChange("CD")}), status: 400, code: "invalid_correction"},
+		{name: "unknown field", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"unknown_field": setChange("CD")}), status: 400, code: "invalid_correction"},
 		{name: "title set to empty", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"title": nullChange}), status: 400, code: "invalid_correction"},
 		{name: "album artist set to empty", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"album_artist": nullChange}), status: 400, code: "invalid_correction"},
 		{name: "blank text", user: &environment.admin, release: environment.releaseID, key: uuid.New(), body: correctionBody(1, map[string]any{"genre": setChange([]string{"   "})}), status: 400, code: "invalid_correction"},
@@ -158,7 +158,7 @@ func TestPostgreSQLCorrectionsAPIStateAndSuccess(t *testing.T) {
 	for _, field := range state.Fields {
 		names = append(names, field.Field)
 	}
-	if state.ReleaseID != environment.releaseID || state.Revision != 1 || !reflect.DeepEqual(names, []string{"title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_type"}) {
+	if state.ReleaseID != environment.releaseID || state.Revision != 1 || !reflect.DeepEqual(names, []string{"title", "album_artist", "year", "genre", "label", "catalog_number", "edition", "barcode", "album_types", "release_date", "album_title", "media_type", "source_type", "country", "status", "packaging", "language", "script", "release_group_title", "first_release_date", "media_formats", "disc_ids", "artwork"}) {
 		t.Fatalf("GET corrections = release %s revision %d fields %v", state.ReleaseID, state.Revision, names)
 	}
 	if title := state.Fields[0]; title.ScanValue != "原始标题" || title.EffectiveValue != "原始标题" || title.Correction != nil || !title.Uncertain {
@@ -370,7 +370,7 @@ func TestPostgreSQLCorrectionsAPIConcurrentRequests(t *testing.T) {
 		}
 	}
 	var stored string
-	if err := application.database.QueryRow(`SELECT text_value FROM release_corrections WHERE release_id=$1::uuid AND field='edition'`, environment.releaseID).Scan(&stored); err != nil {
+	if err := application.database.QueryRow(`SELECT value #>> '{}' FROM release_corrections WHERE release_id=$1::uuid AND field='edition'`, environment.releaseID).Scan(&stored); err != nil {
 		t.Fatalf("read the stored edition: %v", err)
 	}
 	if operations, _, revision := environment.counts(t); succeeded != 1 || conflicted != overlappingRootRequests-1 || operations != 2 || revision != 3 || stored != winner {

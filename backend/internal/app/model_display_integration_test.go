@@ -90,9 +90,9 @@ func TestPostgreSQLModelDisplayAlbumTypePriority(t *testing.T) {
 	checkTag(t, "Other")
 
 	_, revision, _ := f.state(t, tagRelease)
-	_, next := f.correct(t, tagRelease, int(revision), map[string]any{"album_type": setChange([]string{"EP"})})
+	_, next := f.correct(t, tagRelease, int(revision), map[string]any{"album_types": setChange([]string{"EP"})})
 	checkTag(t, "EP")
-	f.correct(t, tagRelease, next, map[string]any{"album_type": clearChange})
+	f.correct(t, tagRelease, next, map[string]any{"album_types": clearChange})
 	checkTag(t, "Other")
 }
 

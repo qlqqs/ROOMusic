@@ -47,10 +47,62 @@ const correctionFieldDecoder = d.object({
   uncertain: d.boolean(),
 });
 
+const releaseManualFields = [...CORRECTABLE_FIELDS, "album_types", "release_date", "album_title", "media_type", "source_type", "country", "status", "packaging", "language", "script", "release_group_title", "first_release_date", "media_formats", "disc_ids", "artwork"] as const;
+const trackManualFields = ["title", "artist", "role_credits", "track_number", "disc_number", "duration_ms", "lyrics", "isrc", "artwork", "recording_title", "works"] as const;
+const credit = d.object({ role: d.string(), name: d.string(), mbid: d.optional(d.string()) });
+const credits = d.array(credit, { max: d.unbounded });
+const work = d.object({ title: d.string(), mbid: d.optional(d.string()), credits });
+const artworkRef = d.object({ ref: d.string({ min: 1, max: d.unbounded }) });
+type ManualValue = FieldValue | d.Infer<typeof artworkRef> | d.Infer<typeof credit>[] | d.Infer<typeof work>[];
+
+function manualValueDecoder(field: string): d.Decoder<ManualValue> {
+  switch (field) {
+    case "year": return d.integer({ min: 1, max: 9999 });
+    case "disc_number": case "duration_ms": return d.integer();
+    case "genre": case "album_types": case "album_type": case "disc_ids": case "isrc": case "media_formats":
+      return d.array(d.string({ max: d.unbounded }), { max: d.unbounded });
+    case "role_credits": return credits;
+    case "works": return d.array(work, { max: d.unbounded });
+    case "artwork": return artworkRef;
+    case "lyrics": return d.string({ max: 65536 });
+    default: return d.string({ max: MAX_FIELD_TEXT });
+  }
+}
+
+function manualFields(names: readonly string[]) {
+  const fieldKey = d.oneOf(names);
+  const named = d.object({ field: fieldKey });
+  return d.array((raw, path) => {
+    const value = manualValueDecoder(named(raw, path).field);
+    const intent = { mode: d.oneOf(["set", "null"]), value: d.optional(value) };
+    return d.object({
+      field: fieldKey, scan_value: d.nullable(value), correction: d.nullable(d.object(intent)),
+      auto: d.nullable(d.object({ ...intent, operation_id: d.uuid(), provider_kind: d.oneOf(["source", "model"]), provider: d.string({ max: MAX_PROVIDER }) })),
+      effective_value: d.nullable(value), uncertain: d.boolean(),
+    })(raw, path);
+  }, { max: names.length });
+}
+
+export const releaseManualFieldsDecoder = manualFields(releaseManualFields);
+export const trackManualFieldsDecoder = manualFields(trackManualFields);
+
+// 现有编辑页沿用已实现的控件；新界面可直接使用完整字段解码器。
+function editorFields<T>(rows: typeof releaseManualFieldsDecoder, editorNames: readonly string[], decodeField: d.Decoder<T>): d.Decoder<T[]> {
+  return (input, path) => {
+    const seen = new Set<string>();
+    return rows(input, path).flatMap((item, index) => {
+      const field = item.field === "album_types" ? "album_type" : item.field;
+      if (seen.has(field)) throw new d.DecodeError(`${path}[${index}].field`, "字段重复");
+      seen.add(field);
+      return editorNames.includes(field) ? [decodeField({ ...item, field }, `${path}[${index}]`)] : [];
+    });
+  };
+}
+
 const correctionStateShape = {
   release_id: d.uuid(),
   revision: d.integer({ min: 1 }),
-  fields: d.array(correctionFieldDecoder, { max: CORRECTABLE_FIELDS.length }),
+  fields: editorFields(releaseManualFieldsDecoder, CORRECTABLE_FIELDS, correctionFieldDecoder),
 };
 
 const correctionStateDecoder = d.object(correctionStateShape);
@@ -71,7 +123,7 @@ const trackCorrectionStateShape = {
   track_id: d.uuid(),
   release_id: d.uuid(),
   revision: d.integer({ min: 1 }),
-  fields: d.array(trackCorrectionFieldDecoder, { max: TRACK_CORRECTABLE_FIELDS.length }),
+  fields: editorFields(trackManualFieldsDecoder, TRACK_CORRECTABLE_FIELDS, trackCorrectionFieldDecoder),
 };
 const trackCorrectionStateDecoder = d.object(trackCorrectionStateShape);
 const trackCorrectionResultDecoder = d.object({ ...trackCorrectionStateShape, operation_id: d.uuid() });

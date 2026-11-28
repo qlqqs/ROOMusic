@@ -129,7 +129,7 @@ func TestPostgreSQLArtistGraphReviewVotesAndMissing(t *testing.T) {
 		t.Fatalf("缺失轨仍参与计票：%q", got)
 	}
 	f.exec(`UPDATE releases SET album_artist='Beyonce',artist='Beyonce' WHERE id=$1::uuid`, f.release)
-	f.exec(`INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'album_artist','set','Beyoncé',$2::uuid)`, f.release, f.operation)
+	f.exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'album_artist','set',to_jsonb('Beyoncé'::text),$2::uuid)`, f.release, f.operation)
 	f.exec(`UPDATE tracks SET source_status='present' WHERE id=$1::uuid`, first)
 	f.refresh()
 	if got := f.profile("beyonce"); got != "Beyoncé" {

@@ -40,6 +40,8 @@ func (k LayerField) table() (string, error) {
 		return "", fmt.Errorf("未知字段对象 %q", k.Target)
 	}
 	switch k.Layer {
+	case "manual":
+		return k.Target + "_corrections", nil
 	case "external":
 		return k.Target + "_external_values", nil
 	case "model":
@@ -67,7 +69,12 @@ func (k LayerField) read(ctx context.Context, tx *sql.Tx) (*LayerValue, error) {
 	}
 	var v LayerValue
 	var raw, basis []byte
-	err = tx.QueryRowContext(ctx, "SELECT mode,value,operation_id,coalesce(writer_level,0),scan_basis,"+snapshot+" FROM "+table+" WHERE "+k.Target+"_id=$1 AND field=$2 AND source=$3", k.ID, k.Field, k.Source).Scan(&v.Mode, &raw, &v.OperationID, &v.WriterLevel, &basis, &v.SnapshotID)
+	if k.Layer == "manual" {
+		err = tx.QueryRowContext(ctx, "SELECT mode,value,operation_id FROM "+table+" WHERE "+k.Target+"_id=$1 AND field=$2", k.ID, k.Field).Scan(&v.Mode, &raw, &v.OperationID)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT mode,value,operation_id,coalesce(writer_level,0),scan_basis,"+snapshot+" FROM "+table+" WHERE "+k.Target+"_id=$1 AND field=$2 AND source=$3", k.ID, k.Field, k.Source).Scan(&v.Mode, &raw, &v.OperationID, &v.WriterLevel, &basis, &v.SnapshotID)
+	}
+
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -124,7 +131,7 @@ func WriteLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 		if prior != nil {
 			return prior, false, operations.Conflict("revert_conflict", "字段已重新写入")
 		}
-	} else {
+	} else if k.Layer != "manual" {
 		if change.Next == nil {
 			return prior, false, errors.New("移除字段需要原操作编号")
 		}
@@ -133,6 +140,42 @@ func WriteLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 		}
 	}
 	idColumn := k.Target + "_id"
+	if k.Layer == "manual" {
+		fields := catalog.EditableReleaseFields
+		if k.Target == "track" {
+			fields = catalog.EditableTrackFields
+		}
+		field, ok := findCorrectionField(fields, k.Field)
+		if !ok {
+			return prior, false, invalidCorrection("不能修正这个字段")
+		}
+		if change.Next == nil {
+			_, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+idColumn+"=$1 AND field=$2", k.ID, k.Field)
+			return prior, false, err
+		}
+		v := change.Next
+		normalized, err := parseCorrectionChange(field, RawCorrectionChange{Mode: v.Mode, Value: v.Value})
+		if err != nil {
+			return prior, false, err
+		}
+		var value []byte
+		switch v.Mode {
+		case catalog.CorrectionSet:
+			value, err = json.Marshal(normalized.SetValue(k.Field))
+			if err != nil {
+				return prior, false, err
+			}
+		case catalog.CorrectionNull:
+		default:
+			return prior, false, invalidCorrection("人工意图须为设值或留空")
+		}
+		query := "INSERT INTO " + table + " AS stored(" + idColumn + ",field,mode,value,operation_id) VALUES($1,$2,$3,$4::jsonb,$5) ON CONFLICT(" + idColumn + ",field) DO UPDATE SET mode=excluded.mode,value=excluded.value,operation_id=excluded.operation_id"
+		if change.UndoOwner == "" {
+			query += " WHERE (stored.mode,stored.value) IS DISTINCT FROM (excluded.mode,excluded.value)"
+		}
+		_, err = tx.ExecContext(ctx, query, k.ID, k.Field, v.Mode, value, v.OperationID)
+		return prior, false, err
+	}
 	if change.Next == nil {
 		_, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+idColumn+"=$1 AND field=$2 AND source=$3 AND operation_id=$4", k.ID, k.Field, k.Source, change.UndoOwner)
 		return prior, false, err

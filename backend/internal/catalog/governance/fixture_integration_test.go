@@ -119,18 +119,16 @@ func (fixture *effectiveFixture) correct(releaseID, field string, value any) {
 		VALUES($1::uuid,$2::uuid,'release_correction','release',$3::uuid,$4::uuid,'f',1,2,'{}','{}','{}','test')`, operationID, fixture.actorID, releaseID, uuid.New()); err != nil {
 		fixture.t.Fatalf("insert operation: %v", err)
 	}
-	statement, arguments := "", []any{releaseID, field, value, operationID}
-	switch value.(type) {
-	case nil:
-		statement, arguments = `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1::uuid,$2,'null',$3::uuid)`, []any{releaseID, field, operationID}
-	case []string:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id) VALUES($1::uuid,$2,'set',$3::text[],$4::uuid)`
-	case int:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,year_value,operation_id) VALUES($1::uuid,$2,'set',$3,$4::uuid)`
-	default:
-		statement = `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,$2,'set',$3,$4::uuid)`
+	mode := "null"
+	var raw []byte
+	if value != nil {
+		mode = "set"
+		raw, err = json.Marshal(value)
+		if err != nil {
+			fixture.t.Fatal(err)
+		}
 	}
-	if _, err := transaction.Exec(statement, arguments...); err != nil {
+	if _, err := transaction.Exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,$2,$3,$4::jsonb,$5)`, releaseID, field, mode, raw, operationID); err != nil {
 		fixture.t.Fatalf("insert correction %s: %v", field, err)
 	}
 	if err := transaction.Commit(); err != nil {

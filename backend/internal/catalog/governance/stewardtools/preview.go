@@ -43,7 +43,10 @@ func (a adapter) preview(ctx context.Context, name string, raw json.RawMessage) 
 			if !ok {
 				continue
 			}
-			var after any = change.Text
+			var after any
+			if change.Mode == catalog.CorrectionSet {
+				after = change.SetValue(field.Field)
+			}
 			if change.Mode == catalog.CorrectionClear {
 				after = field.ValueAfterClear()
 			}

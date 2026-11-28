@@ -136,7 +136,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		}
 		return addNames(releaseID, trackID, role, layer, names)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT r.id::text,r.artist,COALESCE(r.album_artist,''),COALESCE(c.text_value,''),COALESCE(a.text_value,''),
+	rows, err := tx.QueryContext(ctx, `SELECT r.id::text,r.artist,COALESCE(r.album_artist,''),COALESCE(c.value #>> '{}',''),COALESCE(a.text_value,''),
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='artist'),''),
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='album_artist'),'')
  FROM releases r LEFT JOIN release_corrections c ON c.release_id=r.id AND c.field='album_artist'
@@ -184,7 +184,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 			}
 		}
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,t.artist,COALESCE(tc.text_value,''),COALESCE(ta.text_value,''),o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
+	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,t.artist,COALESCE(tc.value #>> '{}',''),COALESCE(ta.text_value,''),o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
  COALESCE((SELECT jsonb_agg(e.raw_value ORDER BY e.occurrence_index,e.tag_key) FROM artist_tag_evidence e WHERE e.track_id=t.id AND e.role='track_artist'),'[]'::jsonb),
  COALESCE((SELECT jsonb_agg(jsonb_build_object('role',c.role,'name',c.name,'source',c.source) ORDER BY c.role,c.position,c.id) FROM track_credits c WHERE c.track_id=t.id),'[]'::jsonb)
  FROM tracks t JOIN media m ON m.id=t.medium_id LEFT JOIN track_observations o ON o.track_id=t.id AND o.field_name='artist'

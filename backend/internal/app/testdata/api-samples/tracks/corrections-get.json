@@ -16,6 +16,78 @@
         "field": "artist",
         "scan_value": "未知艺术家",
         "uncertain": true
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "role_credits",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": "1",
+        "field": "track_number",
+        "scan_value": "1",
+        "uncertain": true
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": 1,
+        "field": "disc_number",
+        "scan_value": 1,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": 500,
+        "field": "duration_ms",
+        "scan_value": 500,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "lyrics",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "isrc",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "artwork",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "recording_title",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "works",
+        "scan_value": null,
+        "uncertain": false
       }
     ],
     "release_id": "00000000-0000-4000-8000-000000000001",

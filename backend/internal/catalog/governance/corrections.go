@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
+	"maps"
+	"reflect"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,7 +26,7 @@ import (
 // 明确设为空（null）；没有这一行就是“没有修正”，字段显示自动值或扫描值。写入只经 operations.Run 的共同流程（鉴权、
 // 幂等、预期版本与操作记录由它和传输层负责），这里提供它的执行器与读取投影。
 
-// 修正文本与列表的上限；列表形状也受 release_corrections_value_ck 约束。
+// 普通文本及流派列表沿用编辑接口的上限。
 const (
 	maxCorrectionTextBytes = 4096
 	maxCorrectionGenres    = 20
@@ -44,7 +46,7 @@ func findCorrectionField(fields []catalog.CorrectableField, name string) (catalo
 }
 
 // RawCorrectionChange 是请求体里对一个字段的修改：Mode 是 set、null 或 clear，Value 只有 set 时有值
-// （年份是整数，流派和专辑类型是文本列表，其余是字符串）。
+// 编码使用字段声明的种类。
 type RawCorrectionChange struct {
 	Mode  string          `json:"mode"`
 	Value json.RawMessage `json:"value"`
@@ -52,6 +54,7 @@ type RawCorrectionChange struct {
 
 // CorrectionChange 是校验并规范化之后的修改：set 时年份用 Year，流派用 Genres，专辑类型用 AlbumTypes，文本用 Text。
 type CorrectionChange struct {
+	Value      any
 	Mode       string
 	Text       string
 	Year       int
@@ -61,12 +64,15 @@ type CorrectionChange struct {
 
 // SetValue 返回已通过字段校验的 set 值。
 func (change CorrectionChange) SetValue(name string) any {
+	if change.Value != nil {
+		return change.Value
+	}
 	switch name {
 	case "year":
 		return change.Year
 	case "genre":
 		return change.Genres
-	case "album_type":
+	case "album_type", "album_types":
 		return change.AlbumTypes
 	default:
 		return change.Text
@@ -81,11 +87,18 @@ func invalidCorrection(format string, arguments ...any) *operations.Failure {
 // （文本去掉首尾空白并折叠内部空白后不能为空、不含控制字符、不超过 4096 字节；年份是 1 到 9999 的整数）；
 // null 只用于可以留空的字段；clear 不带值。任何一项无效都整体拒绝，返回 invalid_correction。
 func ParseCorrectionChanges(raw map[string]RawCorrectionChange) (map[string]CorrectionChange, error) {
-	return parseCorrectionChanges(raw, catalog.CorrectableFields)
+	if _, legacy := raw["album_type"]; legacy {
+		if _, duplicate := raw["album_types"]; duplicate {
+			return nil, invalidCorrection("专辑类型重复")
+		}
+		raw = maps.Clone(raw)
+		canonicalAlbumType(raw)
+	}
+	return parseCorrectionChanges(raw, catalog.EditableReleaseFields)
 }
 
 func ParseTrackCorrectionChanges(raw map[string]RawCorrectionChange) (map[string]CorrectionChange, error) {
-	return parseCorrectionChanges(raw, catalog.TrackCorrectableFields)
+	return parseCorrectionChanges(raw, catalog.EditableTrackFields)
 }
 
 func parseCorrectionChanges(raw map[string]RawCorrectionChange, fields []catalog.CorrectableField) (map[string]CorrectionChange, error) {
@@ -95,38 +108,42 @@ func parseCorrectionChanges(raw map[string]RawCorrectionChange, fields []catalog
 		if !known {
 			return nil, invalidCorrection("不能修正这个字段")
 		}
-		hasValue := len(bytes.TrimSpace(item.Value)) > 0 && !bytes.Equal(bytes.TrimSpace(item.Value), []byte("null"))
-		switch item.Mode {
-		case catalog.CorrectionClear:
-			if hasValue {
-				return nil, invalidCorrection("%s：清除修正时不能带值", field.Label)
-			}
-			changes[name] = CorrectionChange{Mode: catalog.CorrectionClear}
-		case catalog.CorrectionNull:
-			if field.Required {
-				return nil, invalidCorrection("%s不能留空", field.Label)
-			}
-			if hasValue {
-				return nil, invalidCorrection("%s：留空时不能带值", field.Label)
-			}
-			changes[name] = CorrectionChange{Mode: catalog.CorrectionNull}
-		case catalog.CorrectionSet:
-			if !hasValue {
-				if field.IsList {
-					return nil, invalidCorrection("%s必须是文本列表", field.Label)
-				}
-				return nil, invalidCorrection("%s需要一个值；要清空请选择留空", field.Label)
-			}
-			change, err := parseCorrectionValue(field, item.Value)
-			if err != nil {
-				return nil, err
-			}
-			changes[name] = change
-		default:
-			return nil, invalidCorrection("%s：修改方式无效", field.Label)
+		change, err := parseCorrectionChange(field, item)
+		if err != nil {
+			return nil, err
 		}
+		changes[name] = change
 	}
 	return changes, nil
+}
+
+func parseCorrectionChange(field catalog.CorrectableField, item RawCorrectionChange) (CorrectionChange, error) {
+	hasValue := len(bytes.TrimSpace(item.Value)) > 0 && !bytes.Equal(bytes.TrimSpace(item.Value), []byte("null"))
+	switch item.Mode {
+	case catalog.CorrectionClear:
+		if hasValue {
+			return CorrectionChange{}, invalidCorrection("%s：清除修正时不能带值", field.Label)
+		}
+		return CorrectionChange{Mode: catalog.CorrectionClear}, nil
+	case catalog.CorrectionNull:
+		if field.Required {
+			return CorrectionChange{}, invalidCorrection("%s不能留空", field.Label)
+		}
+		if hasValue {
+			return CorrectionChange{}, invalidCorrection("%s：留空时不能带值", field.Label)
+		}
+		return CorrectionChange{Mode: catalog.CorrectionNull}, nil
+	case catalog.CorrectionSet:
+		if !hasValue {
+			if field.IsList {
+				return CorrectionChange{}, invalidCorrection("%s必须是文本列表", field.Label)
+			}
+			return CorrectionChange{}, invalidCorrection("%s需要一个值；要清空请选择留空", field.Label)
+		}
+		return parseCorrectionValue(field, item.Value)
+	default:
+		return CorrectionChange{}, invalidCorrection("%s：修改方式无效", field.Label)
+	}
 }
 
 func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (CorrectionChange, error) {
@@ -137,7 +154,7 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 		}
 		return CorrectionChange{Mode: catalog.CorrectionSet, Year: year}, nil
 	}
-	if field.Name == "album_type" {
+	if field.Name == "album_type" || field.Name == "album_types" {
 		var values []string
 		if err := json.Unmarshal(raw, &values); err != nil {
 			return CorrectionChange{}, invalidCorrection("%s必须是文本列表", field.Label)
@@ -148,8 +165,18 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 		}
 		return CorrectionChange{Mode: catalog.CorrectionSet, AlbumTypes: types}, nil
 	}
-	if field.IsList {
+	if field.Name == "genre" {
 		return parseGenreCorrection(field, raw)
+	}
+	if field.Declaration.Editable {
+		value, valid := field.Declaration.ManualValue(raw)
+		if !valid {
+			return CorrectionChange{}, invalidCorrection("%s的值不符合字段格式", field.Label)
+		}
+		if field.Declaration.Kind != fieldresolve.Text || field.Name == "lyrics" {
+			return CorrectionChange{Mode: catalog.CorrectionSet, Value: value}, nil
+		}
+		raw, _ = json.Marshal(value)
 	}
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
@@ -226,6 +253,10 @@ func (request CorrectionRequest) Fingerprint() string {
 		if change.Mode == catalog.CorrectionSet {
 			entry["value"] = change.SetValue(name)
 		}
+		// 升级前的幂等收据已使用旧键计算指纹。
+		if name == "album_types" {
+			name = "album_type"
+		}
 		changes[name] = entry
 	}
 	return operations.Fingerprint(map[string]any{
@@ -235,8 +266,9 @@ func (request CorrectionRequest) Fingerprint() string {
 }
 
 // CorrectionField 是编辑发行信息时一个字段的状态：扫描值、当前的修正意图（没有时为 null）、有效值，
-// 以及扫描对这个字段的处理是否不确定。年份的值是整数，流派和专辑类型是文本列表，其余是字符串；没有值时是 null。
+// 以及扫描对该字段的处理是否不确定。
 type CorrectionField struct {
+	afterClear     any
 	Field          string                    `json:"field"`
 	ScanValue      any                       `json:"scan_value"`
 	Correction     *catalog.CorrectionIntent `json:"correction"`
@@ -247,6 +279,10 @@ type CorrectionField struct {
 
 // ValueAfterClear 返回清除人工修正后实际显示的值，包括自动层明确设空的情况。
 func (f CorrectionField) ValueAfterClear() any {
+	if f.Field == "album_title" || f.Field == "artwork" {
+		return f.afterClear
+	}
+
 	if f.Auto != nil && !f.Auto.HiddenByScan {
 		return f.Auto.Value
 	}
@@ -313,6 +349,51 @@ func loadFieldValues(ctx context.Context, database catalog.Queryer, source, rele
 	return []any{title, albumArtist, yearValue, genreValue, text(label), text(catalogNumber), text(edition), text(barcode), typeValue}, nil
 }
 
+// loadManualReleaseValues 将过渡视图的列投影到统一名；额外字段由人工 JSON 覆盖。
+func loadManualReleaseValues(ctx context.Context, q catalog.Queryer, source, id string) (map[string]any, error) {
+	old, err := loadFieldValues(ctx, q, source, id)
+	if err != nil {
+		return nil, err
+	}
+	values := map[string]any{}
+	if source == releasesql.ReleaseSource {
+		summary, err := catalog.NewStore(q).LoadReleaseSummary(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		values["album_title"] = summary.AlbumTitle
+		if summary.Artwork != nil {
+			values["artwork"] = fieldresolve.ArtworkRef{Ref: summary.Artwork.ResourceID}
+		}
+		if summary.MediaType != nil {
+			values["media_type"] = *summary.MediaType
+		}
+		if summary.SourceType != nil {
+			values["source_type"] = *summary.SourceType
+		}
+	} else {
+		var raw []byte
+		if err := q.QueryRowContext(ctx, `SELECT jsonb_build_object('media_type',nullif(media_type,''),'source_type',nullif(source_type,''),
+			'artwork',(SELECT jsonb_build_object('ref',storage_key) FROM release_artworks WHERE release_id=releases.id))
+			FROM releases WHERE id=$1`, id).Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &values); err != nil {
+			return nil, err
+		}
+	}
+	for i, f := range catalog.CorrectableFields {
+		values[fieldName(f.Name)] = old[i]
+	}
+	return values, nil
+}
+
+func withManualValues(values map[string]any, intents map[string]catalog.CorrectionIntent) {
+	for name, intent := range intents {
+		values[name] = intent.Value
+	}
+}
+
 // loadCorrectionState 读取发行的修正状态；发行不存在或没有可见曲目时返回 ErrReleaseNotFound。第一条查询先读版本号：
 // 读取期间若有修改提交，返回的版本号比数据旧，提交修改时会得到版本冲突，不会基于过期的状态覆盖新状态。
 func loadCorrectionState(ctx context.Context, database catalog.Queryer, releaseID string) (CorrectionState, error) {
@@ -325,11 +406,11 @@ func loadCorrectionState(ctx context.Context, database catalog.Queryer, releaseI
 	if err != nil {
 		return CorrectionState{}, err
 	}
-	scanned, err := loadFieldValues(ctx, database, "releases", releaseID)
+	scanned, err := loadManualReleaseValues(ctx, database, "releases", releaseID)
 	if err != nil {
 		return CorrectionState{}, err
 	}
-	effective, err := loadFieldValues(ctx, database, releasesql.ReleaseSource, releaseID)
+	effective, err := loadManualReleaseValues(ctx, database, releasesql.ReleaseSource, releaseID)
 	if err != nil {
 		return CorrectionState{}, err
 	}
@@ -345,15 +426,20 @@ func loadCorrectionState(ctx context.Context, database catalog.Queryer, releaseI
 	if err != nil {
 		return CorrectionState{}, err
 	}
-	state.Fields = make([]CorrectionField, len(catalog.CorrectableFields))
-	for index, field := range catalog.CorrectableFields {
-		item := CorrectionField{Field: field.Name, ScanValue: scanned[index], EffectiveValue: effective[index],
+	state.Fields = make([]CorrectionField, len(catalog.EditableReleaseFields))
+	for index, field := range catalog.EditableReleaseFields {
+		item := CorrectionField{afterClear: effective[field.Name], Field: field.Name, ScanValue: scanned[field.Name], EffectiveValue: effective[field.Name],
 			// 展示艺人的不确定由专辑艺人的修正覆盖，所以两个字段的不确定都算作专辑艺人的。
 			Uncertain: field.Name != "genre" && (uncertain[field.Name] || (field.Name == "album_artist" && uncertain["artist"]))}
 		if intent, corrected := intents[field.Name]; corrected {
 			item.Correction = &intent
+			item.EffectiveValue = intent.Value
 		}
-		if auto, ok := autoValues[field.Name]; ok {
+		autoName := field.Name
+		if autoName == "album_types" {
+			autoName = "album_type"
+		}
+		if auto, ok := autoValues[autoName]; ok {
 			item.Auto = &auto
 		}
 		state.Fields[index] = item
@@ -374,7 +460,7 @@ func loadUncertainFields(ctx context.Context, database catalog.Queryer, releaseI
 		if err := rows.Scan(&key); err != nil {
 			return nil, err
 		}
-		uncertain[key] = true
+		uncertain[fieldName(key)] = true
 	}
 	return uncertain, rows.Err()
 }
@@ -396,6 +482,13 @@ func (s *Store) LoadCorrectionState(ctx context.Context, releaseID string) (Corr
 type correctionRecordState struct {
 	Fields    map[string]*catalog.CorrectionIntent `json:"fields"`
 	Effective map[string]any                       `json:"effective"`
+}
+
+func canonicalAlbumType[V any](fields map[string]V) {
+	if old, ok := fields["album_type"]; ok {
+		fields["album_types"] = old
+		delete(fields, "album_type")
+	}
 }
 
 // lockedRelease 是被锁住的发行行里受控操作关心的两项：当前的人工修改版本号与所在的组。
@@ -446,15 +539,16 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		effectiveBefore, err := loadFieldValues(ctx, tx, releasesql.ReleaseSource, request.ReleaseID)
+		effectiveBefore, err := loadManualReleaseValues(ctx, tx, releasesql.ReleaseSource, request.ReleaseID)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
 
 		before := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
 		after := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
+		withManualValues(effectiveBefore, current)
 		var changedFields []string
-		for index, field := range catalog.CorrectableFields {
+		for _, field := range catalog.EditableReleaseFields {
 			change, requested := request.Changes[field.Name]
 			if !requested {
 				continue
@@ -470,7 +564,7 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 			} else {
 				before.Fields[field.Name] = nil
 			}
-			before.Effective[field.Name] = effectiveBefore[index]
+			before.Effective[field.Name] = effectiveBefore[field.Name]
 			after.Fields[field.Name] = next
 			if err := writeIntent(ctx, tx, request.ReleaseID, field, next, operationID); err != nil {
 				return operations.Outcome{}, err
@@ -489,7 +583,7 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		for index, field := range catalog.CorrectableFields {
+		for index, field := range catalog.EditableReleaseFields {
 			if _, changed := after.Fields[field.Name]; changed {
 				after.Effective[field.Name] = state.Fields[index].EffectiveValue
 			}
@@ -522,38 +616,23 @@ func sameIntent(field catalog.CorrectableField, previous catalog.CorrectionInten
 	if previous.Mode != next.Mode {
 		return false
 	}
-	if field.IsList && next.Mode == catalog.CorrectionSet {
-		return slices.Equal(previous.Value.([]string), next.Value.([]string))
-	}
-	return previous.Value == next.Value
+	return reflect.DeepEqual(previous.Value, next.Value)
 }
 
-// writeIntent 写下字段的新意图：next 为 nil 删除修正行，否则插入或替换（operation_id 记下设下它的操作）。
+// writeIntent 供发行修改、认领及认领撤销共用。
 func writeIntent(ctx context.Context, tx *sql.Tx, releaseID string, field catalog.CorrectableField, next *catalog.CorrectionIntent, operationID string) error {
-	if next == nil {
-		_, err := tx.ExecContext(ctx, "DELETE FROM release_corrections WHERE release_id=$1 AND field=$2", releaseID, field.Name)
-		return err
-	}
-	text, year, genres := intentColumns(field, next)
-	_, err := tx.ExecContext(ctx, `INSERT INTO release_corrections(release_id,field,mode,text_value,year_value,list_value,operation_id)
-		VALUES($1,$2,$3,$4,$5,$6::text[],$7) ON CONFLICT(release_id,field) DO UPDATE SET
-		mode=excluded.mode,text_value=excluded.text_value,year_value=excluded.year_value,list_value=excluded.list_value,operation_id=excluded.operation_id`,
-		releaseID, field.Name, next.Mode, text, year, genres, operationID)
-	return err
+	return writeManualIntent(ctx, tx, LayerField{Target: "release", ID: releaseID, Field: field.Name, Layer: fieldresolve.Manual}, next, operationID, "", false)
 }
 
-func intentColumns(field catalog.CorrectableField, next *catalog.CorrectionIntent) (sql.NullString, sql.NullInt64, []string) {
-	var text sql.NullString
-	var year sql.NullInt64
-	var genres []string
-	if next.Mode == catalog.CorrectionSet {
-		if field.IsList {
-			genres = next.Value.([]string)
-		} else if value, isYear := next.Value.(int); isYear {
-			year = sql.NullInt64{Int64: int64(value), Valid: true}
-		} else {
-			text = sql.NullString{String: next.Value.(string), Valid: true}
+func writeManualIntent(ctx context.Context, tx *sql.Tx, key LayerField, next *catalog.CorrectionIntent, operationID, undoOwner string, restoreAbsent bool) error {
+	change := LayerChange{LayerField: key, UndoOwner: undoOwner, RestoreAbsent: restoreAbsent}
+	if next != nil {
+		raw, err := json.Marshal(next.Value)
+		if err != nil {
+			return err
 		}
+		change.Next = &LayerValue{Mode: next.Mode, Value: raw, OperationID: operationID}
 	}
-	return text, year, genres
+	_, _, err := WriteLayerValue(ctx, tx, change)
+	return err
 }

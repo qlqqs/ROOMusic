@@ -15,6 +15,7 @@ func (correctionKind) PreviewRevert(ctx context.Context, q operations.Queryer, r
 	if err := json.Unmarshal(record.Before, &before); err != nil {
 		return nil, err
 	}
+	canonicalAlbumType(before.Fields)
 	state, err := NewStore(q).LoadCorrectionState(ctx, record.TargetID)
 	if err != nil {
 		return nil, err
@@ -53,6 +54,8 @@ func (claimKind) PreviewRevert(_ context.Context, _ operations.Queryer, record o
 	changes := []operations.PreviewChange{}
 	for _, pair := range [][2]claimSide{{before.Source, after.Source}, {before.Target, after.Target}} {
 		from, to := pair[0], pair[1]
+		canonicalAlbumType(from.Corrections)
+		canonicalAlbumType(to.Corrections)
 		prefix := to.Title + "."
 		for _, field := range claimedFieldOrder {
 			var old, next any

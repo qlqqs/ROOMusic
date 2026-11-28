@@ -12,7 +12,7 @@ const MAX_RELEASE_EVIDENCE = 100;
 const MAX_EVIDENCE_CANDIDATES = 20;
 const MAX_EVIDENCE_SOURCE_REFS = 100;
 const MAX_EVIDENCE_TEXT = 500; // 证据里的值、候选、原因码与来源引用，后端按 500 字节截断
-const MAX_CORRECTED_FIELDS = 16; // 有人工修正的字段名；后端目前可修正 9 个字段，留出余量
+const MAX_CORRECTED_FIELDS = 23; // 发行字段表中的可编辑项数
 const MAX_MERGED_RELEASES = 256; // 并入一个发行的其他发行；每个至少一碟，不会超过发行的碟数上限
 const MAX_COMPARED_FORMATS = 32; // 版本对比里一个版本的不同音频参数组合（maxComparedFormats）
 
@@ -195,7 +195,7 @@ const trackDecoder = d.object({
   // 古典作品：同一发行里相邻且 index 相同的曲目属于同一作品；movement 为 null 时行内显示曲目标题。
   work: d.nullable(workDecoder),
   // 曲目标题、曲目艺人（M7 I）被人工修正或自动补全了哪些；没有时后端省略。
-  corrected_fields: d.optional(d.array(d.oneOf(["title", "artist"] as const), { max: 2 })),
+  corrected_fields: d.optional(d.array(d.string({ min: 1, max: 64 }), { max: 11 })),
   auto_fields: d.optional(d.array(d.oneOf(["title", "artist"] as const), { max: 2 })),
 });
 

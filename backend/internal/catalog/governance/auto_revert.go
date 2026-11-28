@@ -214,7 +214,7 @@ func (autoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Querye
 			continue
 		}
 		after := scan[i]
-		if correction, ok := corrections[field.Name]; ok {
+		if correction, ok := corrections[fieldName(field.Name)]; ok {
 			after = correction.Value
 		} else {
 			after, err = previewAutoField(ctx, q, "release", record.TargetID, field.Name, record, prior, after)

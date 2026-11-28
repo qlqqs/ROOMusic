@@ -27,7 +27,7 @@ type Work struct {
 	Credits []Credit `json:"credits"`
 }
 
-type artwork struct {
+type ArtworkRef struct {
 	Ref string `json:"ref"`
 }
 
@@ -63,7 +63,7 @@ func (f Field) value(c Candidate) (json.RawMessage, bool) {
 			return c.Value, false
 		}
 	}
-	_, ok := f.Kind.decode(raw)
+	_, ok := f.decode(raw)
 	return raw, ok
 }
 
@@ -83,6 +83,25 @@ func validDate(value string) bool {
 
 func validCredit(c Credit) bool { return nonblank(c.Role) && nonblank(c.Name) }
 
+func (f Field) decode(raw json.RawMessage) (any, bool) {
+	if f.Comparison == OrderedWords {
+		// 介质格式允许某张碟的格式未知，空字符串保留其位置。
+		var slots []*string
+		if json.Unmarshal(raw, &slots) != nil || len(slots) == 0 {
+			return nil, false
+		}
+		values := make([]string, len(slots))
+		for i, slot := range slots {
+			if slot == nil {
+				return nil, false
+			}
+			values[i] = *slot
+		}
+		return values, true
+	}
+	return f.Kind.decode(raw)
+}
+
 func (kind Kind) decode(raw json.RawMessage) (any, bool) {
 	if isNull(raw) {
 		return nil, false
@@ -101,7 +120,7 @@ func (kind Kind) decode(raw json.RawMessage) (any, bool) {
 		ok := json.Unmarshal(raw, &values) == nil && len(values) > 0 && !slices.ContainsFunc(values, func(v string) bool { return !nonblank(v) })
 		return values, ok
 	case Artwork:
-		var value artwork
+		var value ArtworkRef
 		ok := json.Unmarshal(raw, &value) == nil && nonblank(value.Ref)
 		return value, ok
 	case Credits:
@@ -123,8 +142,8 @@ func (f Field) Equal(left, right json.RawMessage) bool {
 	if isNull(left) || isNull(right) {
 		return isNull(left) && isNull(right)
 	}
-	a, ok := f.Kind.decode(left)
-	b, valid := f.Kind.decode(right)
+	a, ok := f.decode(left)
+	b, valid := f.decode(right)
 	if !ok || !valid {
 		return false
 	}
@@ -212,4 +231,47 @@ func creditKeys(credits []Credit) []string {
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)
+}
+
+// ManualValue 按字段声明校验人工设值，返回统一编码所对应的 Go 值。
+func (f Field) ManualValue(raw json.RawMessage) (any, bool) {
+	if !f.Editable || isNull(raw) {
+		return nil, false
+	}
+	if f.Prepare != nil {
+		var ok bool
+		raw, ok = f.Prepare(Candidate{Field: f.Name, Layer: Manual, Value: raw})
+		if !ok {
+			return nil, false
+		}
+	}
+	v, ok := f.decode(raw)
+	if !ok {
+		return nil, false
+	}
+	switch x := v.(type) {
+	case string:
+		if f.Comparison == Media {
+			return metadata.NormalizeMediaType(x), ok
+		}
+	case int64:
+		return int(x), ok
+	case []Credit:
+		normalizeRoles(x)
+	case []Work:
+		for i := range x {
+			if x[i].Credits == nil {
+				return nil, false
+			}
+			normalizeRoles(x[i].Credits)
+		}
+	}
+	return v, ok
+}
+
+func normalizeRoles(credits []Credit) {
+	for i := range credits {
+		credits[i].Role = strings.ToLower(strings.TrimSpace(credits[i].Role))
+		credits[i].Name = strings.TrimSpace(credits[i].Name)
+	}
 }

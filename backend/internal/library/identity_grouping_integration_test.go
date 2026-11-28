@@ -140,7 +140,7 @@ func TestPostgreSQLScanGroupingSplitMergeKeepsRecordsOnOwningUUID(t *testing.T) 
 				}
 			}
 			assertDatabaseCount(t, f.libraryFixture, `SELECT count(*) FROM release_corrections WHERE
-				(release_id=$1::uuid AND text_value='手动甲' OR release_id=$2::uuid AND text_value='手动乙') AND field='title'`, 2, alpha, beta)
+				(release_id=$1::uuid AND value #>> '{}'='手动甲' OR release_id=$2::uuid AND value #>> '{}'='手动乙') AND field='title'`, 2, alpha, beta)
 			assertDatabaseCount(t, f.libraryFixture, `SELECT count(*) FROM external_links WHERE object_type='release' AND source='musicbrainz'
 				AND (object_id=$1::uuid AND external_id=$3 OR object_id=$2::uuid AND external_id=$4)`, 2, alpha, beta, aMatch, bMatch)
 			assertDatabaseCount(t, f.libraryFixture, `SELECT count(*) FROM release_groups WHERE id IN ($1::uuid,$2::uuid)`, 2, oldGroup, betaGroup)

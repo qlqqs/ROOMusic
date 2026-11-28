@@ -56,8 +56,8 @@ const (
 
 // claimedFieldOrder 是修正字段的固定顺序，预览与记录里字段按它排列。
 var claimedFieldOrder = func() []string {
-	names := make([]string, len(catalog.CorrectableFields))
-	for index, field := range catalog.CorrectableFields {
+	names := make([]string, len(catalog.EditableReleaseFields))
+	for index, field := range catalog.EditableReleaseFields {
 		names[index] = field.Name
 	}
 	return names
@@ -222,31 +222,20 @@ func loadClaimSide(ctx context.Context, database operations.Queryer, releaseID s
 		Scan(&side.Title, &side.GroupID, &side.Revision); err != nil {
 		return claimSide{}, err
 	}
-	rows, err := database.QueryContext(ctx, `SELECT field, mode, text_value, year_value, to_jsonb(list_value)::text, operation_id::text FROM release_corrections WHERE release_id=$1::uuid`, releaseID)
+	rows, err := database.QueryContext(ctx, `SELECT field, mode, value, operation_id::text FROM release_corrections WHERE release_id=$1::uuid`, releaseID)
 	if err != nil {
 		return claimSide{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var name, mode, operationID string
-		var text, listJSON sql.NullString
-		var year sql.NullInt64
-		if err := rows.Scan(&name, &mode, &text, &year, &listJSON, &operationID); err != nil {
+		var raw []byte
+		if err := rows.Scan(&name, &mode, &raw, &operationID); err != nil {
 			return claimSide{}, err
 		}
-		intent := catalog.CorrectionIntent{Mode: mode}
-		switch {
-		case mode != catalog.CorrectionSet:
-		case catalog.IsReleaseListField(name):
-			var genres []string
-			if err := json.Unmarshal([]byte(listJSON.String), &genres); err != nil {
-				return claimSide{}, err
-			}
-			intent.Value = genres
-		case year.Valid:
-			intent.Value = int(year.Int64)
-		default:
-			intent.Value = text.String
+		intent, err := catalog.DecodeManualIntent(name, mode, raw)
+		if err != nil {
+			return claimSide{}, err
 		}
 		side.Corrections[name] = claimedCorrection{Intent: intent, OperationID: operationID}
 	}
@@ -540,6 +529,16 @@ func lockClaimGroups(ctx context.Context, tx *sql.Tx, sourceID, targetID string)
 	return rows.Err()
 }
 
+func clearClaimCorrections(ctx context.Context, tx *sql.Tx, side claimSide) error {
+	for field, current := range side.Corrections {
+		change := LayerChange{LayerField: LayerField{Target: "release", ID: side.ReleaseID, Field: fieldName(field), Layer: "manual"}, UndoOwner: current.OperationID}
+		if _, _, err := WriteLayerValue(ctx, tx, change); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // executeClaimPlan 按计划写入，并返回操作记录与响应。
 func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snapshot claimSnapshot, plan claimPlan) (operations.Outcome, error) {
 	sourceID, targetID := snapshot.Source.ReleaseID, snapshot.Target.ReleaseID
@@ -589,7 +588,7 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 			}
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM release_corrections WHERE release_id=$1::uuid`, sourceID); err != nil {
+	if err := clearClaimCorrections(ctx, tx, snapshot.Source); err != nil {
 		return operations.Outcome{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid`, sourceID); err != nil {
@@ -687,7 +686,7 @@ func loadClaimRecordState(ctx context.Context, tx *sql.Tx, snapshot claimSnapsho
 
 // correctableFieldByName 按名字找可修正字段。
 func correctableFieldByName(name string) (catalog.CorrectableField, bool) {
-	for _, field := range catalog.CorrectableFields {
+	for _, field := range catalog.EditableReleaseFields {
 		if field.Name == name {
 			return field, true
 		}

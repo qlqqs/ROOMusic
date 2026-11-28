@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 )
 
@@ -20,11 +21,12 @@ const (
 
 // CorrectableField 描述首批可修正的一个发行字段（G2）。
 type CorrectableField struct {
-	Name     string
-	Label    string // 用于错误说明的中文名
-	IsYear   bool
-	IsList   bool
-	Required bool // 不能设为空：标题与专辑艺人
+	Declaration fieldresolve.Field
+	Name        string
+	Label       string // 用于错误说明的中文名
+	IsYear      bool
+	IsList      bool
+	Required    bool // 不能设为空：标题与专辑艺人
 }
 
 // CorrectableFields 的顺序就是接口里 fields 的顺序，也是 correctionValueProjection 的列顺序。
@@ -38,6 +40,34 @@ var CorrectableFields = []CorrectableField{
 	{Name: "edition", Label: "版本说明"},
 	{Name: "barcode", Label: "条码"},
 	{Name: "album_type", Label: "专辑类型", IsList: true},
+}
+
+// 人工入口由字段表决定。先列出原有字段，以保持操作摘要和编辑接口的顺序。
+var (
+	manualRegistry        = fieldresolve.NewRegistry()
+	EditableReleaseFields = editableFields(fieldresolve.Release, CorrectableFields)
+	EditableTrackFields   = editableFields(fieldresolve.Track, TrackCorrectableFields)
+)
+
+func editableFields(object fieldresolve.ObjectType, legacy []CorrectableField) []CorrectableField {
+	fields := make([]CorrectableField, 0)
+	seen := map[string]bool{}
+	for _, f := range legacy {
+		if f.Name == "album_type" {
+			f.Name = "album_types"
+		}
+		if decl, ok := manualRegistry.Field(object, f.Name); ok && decl.Editable {
+			f.Declaration = decl
+			fields = append(fields, f)
+			seen[f.Name] = true
+		}
+	}
+	for _, f := range manualRegistry.Fields {
+		if f.Object == object && f.Editable && !seen[f.Name] {
+			fields = append(fields, CorrectableField{Name: f.Name, Label: f.Name, IsList: f.Kind == fieldresolve.List, Declaration: f})
+		}
+	}
+	return fields
 }
 
 // CorrectableFieldNames 返回可修正字段的名称，按接口里的固定顺序。
@@ -57,26 +87,73 @@ type CorrectionIntent struct {
 
 // LoadCorrectionIntents 读取发行当前的修正意图，键是字段名。
 func LoadCorrectionIntents(ctx context.Context, database Queryer, releaseID string) (map[string]CorrectionIntent, error) {
-	rows, err := database.QueryContext(ctx, `SELECT field, mode, text_value, year_value, to_jsonb(list_value)::text FROM release_corrections WHERE release_id=$1::uuid`, releaseID)
+	return loadManualIntents(ctx, database, "SELECT field, mode, value FROM release_corrections WHERE release_id=$1", releaseID)
+}
+
+func loadManualIntents(ctx context.Context, database Queryer, query, id string) (map[string]CorrectionIntent, error) {
+	rows, err := database.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	intents := map[string]CorrectionIntent{}
 	for rows.Next() {
-		var name, mode string
-		var text, listJSON sql.NullString
-		var year sql.NullInt64
-		if err := rows.Scan(&name, &mode, &text, &year, &listJSON); err != nil {
+		var field, mode string
+		var raw []byte
+		if err := rows.Scan(&field, &mode, &raw); err != nil {
 			return nil, err
 		}
-		intent, err := decodeIntent(name, mode, text, listJSON, year)
+		intent, err := DecodeManualIntent(field, mode, raw)
 		if err != nil {
 			return nil, err
 		}
-		intents[name] = intent
+		intents[field] = intent
 	}
 	return intents, rows.Err()
+}
+
+// DecodeManualIntent 恢复人工表的 JSON 值及设空意图。
+func DecodeManualIntent(field, mode string, raw []byte) (CorrectionIntent, error) {
+	intent := CorrectionIntent{Mode: mode}
+	if mode == CorrectionNull {
+		return intent, nil
+	}
+	// 同名的发行与曲目字段使用同一 JSON 种类。
+	decl, ok := manualRegistry.Field(fieldresolve.Release, field)
+	if !ok {
+		decl, _ = manualRegistry.Field(fieldresolve.Track, field)
+	}
+	var dst any
+	switch decl.Kind {
+	case fieldresolve.Artwork:
+		dst = new(fieldresolve.ArtworkRef)
+	case fieldresolve.List:
+		dst = new([]string)
+	case fieldresolve.Int:
+		dst = new(int)
+	case fieldresolve.Credits:
+		dst = new([]fieldresolve.Credit)
+	case fieldresolve.Works:
+		dst = new([]fieldresolve.Work)
+	default:
+		dst = &intent.Value
+	}
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return CorrectionIntent{}, err
+	}
+	switch v := dst.(type) {
+	case *fieldresolve.ArtworkRef:
+		intent.Value = *v
+	case *[]string:
+		intent.Value = *v
+	case *int:
+		intent.Value = *v
+	case *[]fieldresolve.Credit:
+		intent.Value = *v
+	case *[]fieldresolve.Work:
+		intent.Value = *v
+	}
+	return intent, nil
 }
 
 type fieldNames struct {
@@ -86,15 +163,15 @@ type fieldNames struct {
 
 // loadReleaseFieldNames 批量读取两个来源的字段名，按 CorrectableFields 排序，人工修正优先。
 func loadReleaseFieldNames(ctx context.Context, database Queryer, releaseIDs []string) (map[string]fieldNames, error) {
-	return loadFieldNames(ctx, database, releaseIDs, CorrectableFields, `SELECT release_id::text, field, true FROM release_corrections
+	return loadFieldNames(ctx, database, releaseIDs, EditableReleaseFields, `SELECT release_id::text, field, true FROM release_corrections
 		WHERE release_id=ANY($1::text[]::uuid[])
 		UNION ALL
-		SELECT release_id::text, field, false FROM catalog_release_automatic_fields
+		SELECT release_id::text, CASE field WHEN 'album_type' THEN 'album_types' ELSE field END, false FROM catalog_release_automatic_fields
 		WHERE release_id=ANY($1::text[]::uuid[])`)
 }
 
 func loadTrackFieldNames(ctx context.Context, database Queryer, ids []string) (map[string]fieldNames, error) {
-	return loadFieldNames(ctx, database, ids, TrackCorrectableFields, `SELECT track_id::text, field, true FROM track_corrections
+	return loadFieldNames(ctx, database, ids, EditableTrackFields, `SELECT track_id::text, field, true FROM track_corrections
 		WHERE track_id=ANY($1::text[]::uuid[])
 		UNION ALL
 		SELECT track_id::text, field, false FROM catalog_track_automatic_fields
@@ -242,20 +319,7 @@ var TrackCorrectableFields = []CorrectableField{
 }
 
 func LoadTrackCorrectionIntents(ctx context.Context, database Queryer, trackID string) (map[string]CorrectionIntent, error) {
-	rows, err := database.QueryContext(ctx, `SELECT field, mode, text_value FROM track_corrections WHERE track_id=$1::uuid`, trackID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	intents := map[string]CorrectionIntent{}
-	for rows.Next() {
-		var field, mode, text string
-		if err := rows.Scan(&field, &mode, &text); err != nil {
-			return nil, err
-		}
-		intents[field] = CorrectionIntent{Mode: mode, Value: text}
-	}
-	return intents, rows.Err()
+	return loadManualIntents(ctx, database, "SELECT field, mode, value FROM track_corrections WHERE track_id=$1", trackID)
 }
 
 func LoadTrackAutoValues(ctx context.Context, database Queryer, trackID string) (map[string]AutoValue, error) {

@@ -7,8 +7,8 @@ func TestPostgreSQLArtistGraphCompilationSkipsReleasePlaceholders(t *testing.T) 
 	track := f.track("曲目艺人", "present")
 	placeholderTrack := f.track("群星", "present")
 	f.exec(`UPDATE releases SET artist='群星',album_artist='Various Artists' WHERE id=$1::uuid`, f.release)
-	f.exec(`INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id)
- VALUES($1::uuid,'album_artist','set','ＶＡ',$2::uuid)`, f.release, f.operation)
+	f.exec(`INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
+ VALUES($1::uuid,'album_artist','set',to_jsonb('ＶＡ'::text),$2::uuid)`, f.release, f.operation)
 	f.refresh()
 
 	if n := f.count(`SELECT count(*) FROM artist_credits WHERE release_id=$1::uuid`, f.release); n != 0 {

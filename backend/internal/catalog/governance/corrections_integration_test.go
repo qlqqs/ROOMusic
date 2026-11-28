@@ -46,7 +46,7 @@ func TestParseCorrectionChanges(t *testing.T) {
 	}
 
 	for name, raw := range map[string]map[string]RawCorrectionChange{
-		"unknown field":                  {"source_type": rawChange("set", `"CD"`)},
+		"unknown field":                  {"unknown_field": rawChange("set", `"CD"`)},
 		"track-level field":              {"track_title": rawChange("set", `"x"`)},
 		"unknown mode":                   {"genre": rawChange("replace", `["x"]`)},
 		"missing mode":                   {"genre": rawChange("", `["x"]`)},
@@ -210,10 +210,11 @@ func TestPostgreSQLCorrectionStateTransitions(t *testing.T) {
 
 	// 初始状态：没有修正；没有专辑艺人时扫描值是展示艺人；年份 0 与缺失的文本是 null。
 	state, err := fixture.governance.LoadCorrectionState(ctx, release.releaseID)
-	if err != nil || state.Revision != 1 || state.ReleaseID != release.releaseID || len(state.Fields) != len(catalog.CorrectableFieldNames()) {
+	if err != nil || state.Revision != 1 || state.ReleaseID != release.releaseID || len(state.Fields) != len(catalog.EditableReleaseFields) {
 		t.Fatalf("initial state = %+v, %v", state, err)
 	}
-	for index, name := range catalog.CorrectableFieldNames() {
+	for index, field := range catalog.EditableReleaseFields {
+		name := field.Name
 		if state.Fields[index].Field != name || state.Fields[index].Correction != nil {
 			t.Fatalf("field %d = %+v, want %q without a correction", index, state.Fields[index], name)
 		}

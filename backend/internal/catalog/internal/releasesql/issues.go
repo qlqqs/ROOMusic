@@ -24,7 +24,7 @@ const (
 		  AND NOT EXISTS (
 			SELECT 1 FROM release_corrections correction
 			WHERE correction.release_id = decision.release_id
-			  AND correction.field = CASE decision.field_key WHEN 'artist' THEN 'album_artist' ELSE decision.field_key END
+			  AND correction.field = CASE decision.field_key WHEN 'artist' THEN 'album_artist' WHEN 'album_type' THEN 'album_types' ELSE decision.field_key END
 		  )
 		  AND NOT EXISTS (
 			SELECT 1 FROM catalog_release_automatic_fields auto_value

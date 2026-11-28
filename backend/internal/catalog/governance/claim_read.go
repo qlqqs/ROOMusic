@@ -263,13 +263,13 @@ func (s *Store) LoadClaim(ctx context.Context, releaseID string) (ClaimDetail, e
 	if err != nil {
 		return ClaimDetail{}, err
 	}
-	scanned, err := loadFieldValues(ctx, s.database, "releases", releaseID)
+	scanned, err := loadManualReleaseValues(ctx, s.database, "releases", releaseID)
 	if err != nil {
 		return ClaimDetail{}, err
 	}
-	for index, field := range catalog.CorrectableFields {
+	for _, field := range catalog.EditableReleaseFields {
 		if intent, ok := intents[field.Name]; ok {
-			detail.Corrections = append(detail.Corrections, ClaimCorrection{Field: field.Name, Correction: intent, ScanValue: scanned[index]})
+			detail.Corrections = append(detail.Corrections, ClaimCorrection{Field: field.Name, Correction: intent, ScanValue: scanned[field.Name]})
 		}
 	}
 	siblings, err := s.database.QueryContext(ctx, `SELECT releases.id::text, releases.title, `+releasesql.ReleaseVisiblePredicate+` FROM `+releasesql.ReleaseSource+`

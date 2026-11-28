@@ -129,8 +129,8 @@ func TestPostgreSQLScanProtectsEachKindOfUserDataOnReplacedMissingSources(t *tes
 		{"歌单撤销前一首", `INSERT INTO personal_playlist_undo(user_id,playlist_id,token,item_id,track_id,previous_track_id,order_key,added_at,original_position,removal_revision)
 		 SELECT actor,playlist,gen_random_uuid(),gen_random_uuid(),live,track,1,now(),1,1 FROM fixture`},
 		{"播放队列", "INSERT INTO playback_queue_entries(zone_id,entry_id,position,track_id) SELECT zone,gen_random_uuid(),0,track FROM fixture"},
-		{"曲目修正", "INSERT INTO track_corrections(track_id,field,mode,text_value,operation_id) SELECT track,'title','set','Edited',op FROM fixture"},
-		{"发行修正", "INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) SELECT release,'title','set','Edited',op FROM fixture"},
+		{"曲目修正", "INSERT INTO track_corrections(track_id,field,mode,value,operation_id) SELECT track,'title','set',to_jsonb('Edited'::text),op FROM fixture"},
+		{"发行修正", "INSERT INTO release_corrections(release_id,field,mode,value,operation_id) SELECT release,'title','set',to_jsonb('Edited'::text),op FROM fixture"},
 		{"问题核对", "INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id) SELECT release,'missing_tracks','{}',op FROM fixture"},
 		{"人工外部对应", `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
 		 SELECT gen_random_uuid(),'fixture','release',release,'synthetic','manual','certain' FROM fixture`},

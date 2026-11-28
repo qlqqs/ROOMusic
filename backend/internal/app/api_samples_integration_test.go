@@ -1234,10 +1234,10 @@ func recordClaimSamples(t *testing.T, application *integrationTestApplication, s
 	operationID := uuid.New()
 	mustExec(t, application, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
 		SELECT $1::uuid, id, 'release_correction', 'release', $2::uuid, $3::uuid, 'f', 1, 2, '{}', '{}', '{}', 'sample' FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`, operationID, sourceID, uuid.New())
-	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'title','set','Sample Replaced Album (corrected)',$2::uuid),($1::uuid,'label','set','Sample Label',$2::uuid)`, sourceID, operationID)
+	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'title','set',to_jsonb('Sample Replaced Album (corrected)'::text),$2::uuid),($1::uuid,'label','set',to_jsonb('Sample Label'::text),$2::uuid)`, sourceID, operationID)
 	mustExec(t, application, `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
 		SELECT release_id, 'grouping', jsonb_build_object('reason', reason, 'source_refs', source_refs), $2::uuid FROM release_grouping_evidence WHERE release_id=$1::uuid`, sourceID, operationID)
-	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id) VALUES($1::uuid,'label','set','Sample New Label',$2::uuid)`, targetID, operationID)
+	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'label','set',to_jsonb('Sample New Label'::text),$2::uuid)`, targetID, operationID)
 
 	key := func(suffix string) map[string]string {
 		return map[string]string{"Idempotency-Key": "00000000-0000-4000-8000-00000000" + suffix}

@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -230,6 +231,9 @@ func RefreshTrackFields(ctx context.Context, tx *sql.Tx, id string) error {
 	return searchindex.RefreshTrack(ctx, tx, id)
 }
 func RefreshReleaseFields(ctx context.Context, tx *sql.Tx, id string) error {
+	if err := fieldlayers.RefreshRelease(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := artistgraph.Refresh(ctx, tx, []string{id}); err != nil {
 		return err
 	}

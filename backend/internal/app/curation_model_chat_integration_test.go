@@ -53,7 +53,7 @@ func TestPostgreSQL整理第一档禁用字段修改且对话可审查(t *testin
 	f.next(t, true).review(t, "approved")
 	f.next(t, false).complete(t)
 	finishSchedulerChat(t, chat)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_corrections WHERE release_id=$1 AND field='edition' AND text_value='对话版本'`, f.a)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_corrections WHERE release_id=$1 AND field='edition' AND value #>> '{}'='对话版本'`, f.a)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND edition='对话版本'`, f.a)
 }
 

@@ -324,8 +324,8 @@ func TestPostgreSQLRunAfterCommit(t *testing.T) {
 		if err != nil {
 			return out, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO release_corrections(release_id,field,mode,text_value,operation_id)
-			VALUES($1,'title','set','合成标题',$2)`, f.releaseID, uuid.New())
+		_, err = tx.ExecContext(ctx, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
+			VALUES($1,'title','set',to_jsonb('合成标题'::text),$2)`, f.releaseID, uuid.New())
 		if err != nil {
 			t.Errorf("延迟外键的插入提前失败：%v", err)
 		}
@@ -371,8 +371,8 @@ func TestPostgreSQLRunLetsRowsReferenceTheOperationBeingRecorded(t *testing.T) {
 	ctx := context.Background()
 	correct := func(operationID string) Executor {
 		return func(ctx context.Context, tx *sql.Tx, _ string) (Outcome, error) {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO release_corrections(release_id, field, mode, text_value, operation_id)
-				VALUES($1::uuid, 'title', 'set', '修正后的标题', $2::uuid)`, fixture.releaseID, operationID); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO release_corrections(release_id, field, mode, value, operation_id)
+				VALUES($1::uuid, 'title', 'set', to_jsonb('修正后的标题'::text), $2::uuid)`, fixture.releaseID, operationID); err != nil {
 				return Outcome{}, err
 			}
 			return fixture.bump(1, nil)(ctx, tx, operationID)

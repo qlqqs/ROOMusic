@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"strings"
 	"testing"
 
@@ -49,7 +50,7 @@ func TestPostgreSQLStewardCorrectTrackManual(t *testing.T) {
 	finishSchedulerChat(t, chat)
 	b3RequireCount(t, f.application, 1, `
 		SELECT count(*) FROM track_corrections c JOIN track_effective t ON t.id=c.track_id
-		WHERE c.track_id=$1 AND c.field='artist' AND c.text_value='对话艺人' AND t.artist=c.text_value AND t.edit_revision=2`, track)
+		WHERE c.track_id=$1 AND c.field='artist' AND c.value #>> '{}'='对话艺人' AND t.artist=c.value #>> '{}' AND t.edit_revision=2`, track)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE operation_type='track_correction' AND target_id=$1 AND actor_id=$2 AND batch_id IS NULL`, f.a, f.admin.id)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, track)
 }
@@ -122,7 +123,7 @@ func TestPostgreSQLStewardReviewTrackEvidence(t *testing.T) {
 	for _, field := range target.Data.Fields {
 		fields[field.Field] = field
 	}
-	if len(target.Data.Fields) != 2 || fields["title"].ScanValue != scannedTitle || fields["title"].EffectiveValue != "现有人工曲名" ||
+	if len(target.Data.Fields) != len(catalog.EditableTrackFields) || fields["title"].ScanValue != scannedTitle || fields["title"].EffectiveValue != "现有人工曲名" ||
 		fields["artist"].ScanValue != scannedArtist || fields["artist"].EffectiveValue != "现有自动艺人" {
 		t.Fatalf("曲目审查字段 %+v", target.Data.Fields)
 	}

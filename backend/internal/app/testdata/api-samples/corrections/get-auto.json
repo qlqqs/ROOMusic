@@ -10,7 +10,7 @@
           "value": "合成自动标题"
         },
         "correction": null,
-        "effective_value": "合成自动标题",
+        "effective_value": "Album A",
         "field": "title",
         "scan_value": "Album A",
         "uncertain": false
@@ -31,7 +31,7 @@
           "provider_kind": "source"
         },
         "correction": null,
-        "effective_value": null,
+        "effective_value": 1998,
         "field": "year",
         "scan_value": 1998,
         "uncertain": false
@@ -80,7 +80,119 @@
         "auto": null,
         "correction": null,
         "effective_value": null,
-        "field": "album_type",
+        "field": "album_types",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "release_date",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": "Album A",
+        "field": "album_title",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "media_type",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "source_type",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "country",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "status",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "packaging",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "language",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "script",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "release_group_title",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "first_release_date",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "media_formats",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "disc_ids",
+        "scan_value": null,
+        "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "artwork",
         "scan_value": null,
         "uncertain": false
       }

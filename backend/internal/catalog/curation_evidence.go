@@ -241,8 +241,8 @@ const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest
      WHERE release_id=releases.id AND field_key='year' AND confidence='low' AND action='uncertain_apply')
  FROM releases
  LEFT JOIN LATERAL (
-    SELECT jsonb_object_agg(field,COALESCE(to_jsonb(text_value),to_jsonb(year_value),to_jsonb(list_value))) AS values,
-           jsonb_object_agg(field,true) AS present FROM release_corrections WHERE release_id=releases.id
+    SELECT jsonb_object_agg(CASE field WHEN 'album_types' THEN 'album_type' ELSE field END,value) AS values,
+           jsonb_object_agg(CASE field WHEN 'album_types' THEN 'album_type' ELSE field END,true) AS present FROM release_corrections WHERE release_id=releases.id
  ) c ON true
  LEFT JOIN LATERAL (
     SELECT jsonb_object_agg(field,COALESCE(to_jsonb(text_value),to_jsonb(year_value),to_jsonb(list_value))) FILTER (WHERE valid) AS values,
@@ -405,10 +405,10 @@ func (e *CurationEvidence) setCurationBarcodes(barcode string, fromCue bool) {
 	}
 }
 
-const curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,COALESCE(ct.text_value,t.title),COALESCE(ca.text_value,t.artist),
+const curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,COALESCE(ct.value #>> '{}',t.title),COALESCE(ca.value #>> '{}',t.artist),
  COALESCE((SELECT raw_value FROM artist_tag_evidence WHERE track_id=t.id AND role='track_artist'
     ORDER BY occurrence_index,tag_key COLLATE "C" LIMIT 1),''),
- COALESCE(ct.text_value,CASE WHEN valid.title THEN atitle.text_value END,t.title),COALESCE(ca.text_value,CASE WHEN valid.artist THEN aa.text_value END,t.artist),
+ COALESCE(ct.value #>> '{}',CASE WHEN valid.title THEN atitle.text_value END,t.title),COALESCE(ca.value #>> '{}',CASE WHEN valid.artist THEN aa.text_value END,t.artist),
  COALESCE((SELECT jsonb_object_agg(field_name,jsonb_build_object('source',source_kind,'inferred',inferred,'value',value))
     FROM track_observations WHERE track_id=t.id AND field_name IS NOT NULL
     AND ($2 OR field_name IN ('title','artist','track_number','disc_number'))),'{}'::jsonb),
