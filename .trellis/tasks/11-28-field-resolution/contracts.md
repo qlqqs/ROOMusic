@@ -166,8 +166,11 @@ A1 分三条并行工作流：
 - 退役 `release_governed_values`、S1 的过渡视图、0119 的 `display_value` 与 `catalog_model_display_values`。
 - `*_external_values.snapshot_id` 加外键，指向 `external_snapshots`。
 
-### 取值表重算入口（A1a 提供，A1b、A1c 调用）
+### 取值表重算入口（签名由主代理定，A1a 实现，A1b、A1c 调用）
 
-- Go 函数形如 `MarkReleasesDirty(ctx, tx, releaseIDs...)`，在写入事务内登记。
-- 提交后按发行增量重算，或在同一事务内同步重算，由 A1a 定，并在报告里写明。
-- A1b、A1c 在各自写入路径调用这个入口。A1a 未合入前，A1b、A1c 先调用一个桩，签名以 A1a 报告为准；A1a 会先把签名写进本文件，合并时由主代理统一。
+- 沿用 `searchindex.RefreshRelease(ctx, tx, id)` 的做法，在写入事务内同步重算。新包 `backend/internal/catalog/internal/fieldlayers` 提供以下函数：
+  - `RefreshRelease(ctx context.Context, tx *sql.Tx, releaseID string) error`：重算该发行与它所有曲目的全部字段。
+  - `RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error`
+  - `RefreshTracks(ctx context.Context, tx *sql.Tx, trackIDs []string) error`：按曲目找到所属发行后重算。
+- 取值表变化会影响搜索投影：调用方先刷新取值表，再刷新搜索。A1a 写清楚这个顺序由谁保证。
+- A1a 合入前，A1b、A1c 在 `fieldlayers` 包里先放一个同签名、什么都不做的函数（各自分支里自建该文件）。合并时以 A1a 的实现为准，桩文件丢弃。
