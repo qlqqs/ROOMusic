@@ -51,6 +51,9 @@
       "label": {
         "layer": "manual"
       },
+      "release_date": {
+        "layer": "scan"
+      },
       "title": {
         "layer": "manual"
       },
@@ -372,6 +375,12 @@
         "value": "Corrected Label"
       },
       {
+        "field": "release_date",
+        "layer": "scan",
+        "overridden": [],
+        "value": "1998"
+      },
+      {
         "field": "title",
         "layer": "manual",
         "overridden": [
@@ -680,7 +689,7 @@
         "value": "1"
       }
     ],
-    "release_date": null,
+    "release_date": "1998",
     "revision": 2,
     "source_type": null,
     "title": "Sample Symphonies (corrected)",

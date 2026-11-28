@@ -51,10 +51,10 @@ func newClaimRescanEnvironment(t *testing.T, albums ...string) *claimRescanEnvir
 func trackName(number int) string { return "0" + string(rune('0'+number)) + ".flac" }
 
 // write 写一首合成曲目：md5 决定音频内容，标题前缀区分新旧。
-func (environment *claimRescanEnvironment) write(t *testing.T, album string, number int, md5 byte, prefix string) {
+func (environment *claimRescanEnvironment) write(t *testing.T, album string, number int, md5 byte, prefix string, tags ...string) {
 	t.Helper()
-	writeSyntheticTrack(t, filepath.Join(environment.library, album, trackName(number)), md5,
-		"TITLE="+prefix+" "+album+" "+trackName(number), "ARTIST=Pianist", "ALBUM="+album, "TRACKNUMBER="+string(rune('0'+number)))
+	baseTags := []string{"TITLE=" + prefix + " " + album + " " + trackName(number), "ARTIST=Pianist", "ALBUM=" + album, "TRACKNUMBER=" + string(rune('0'+number))}
+	writeSyntheticTrack(t, filepath.Join(environment.library, album, trackName(number)), md5, append(baseTags, tags...)...)
 }
 
 // releaseIDs 返回这个目录下的发行：先是现在可见的，再是不可见的（旧的）。每种情形只会有一个。

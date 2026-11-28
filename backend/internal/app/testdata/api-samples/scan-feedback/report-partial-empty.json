@@ -18,7 +18,8 @@
       "count_complete": true,
       "counted": 0,
       "processed": 0,
-      "total": 0
+      "total": 0,
+      "waiting_for_write": 0
     },
     "finalized_at": "2026-01-01T00:00:00Z",
     "issues": {

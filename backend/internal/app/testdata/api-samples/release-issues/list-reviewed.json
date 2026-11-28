@@ -5,12 +5,12 @@
         "edition": "Live",
         "group_id": "00000000-0000-4000-8000-000000000001",
         "open": {
-          "fields": 2,
+          "fields": 1,
           "grouping": 0,
           "missing_tracks": 1,
           "model_external_mismatch": 0,
           "model_rejected": 0,
-          "uncertain": 2
+          "uncertain": 1
         },
         "release": {
           "album_artist": null,
@@ -20,7 +20,7 @@
           "artist": "Sample Quartet",
           "artist_refs": [],
           "artwork": null,
-          "attention_count": 3,
+          "attention_count": 2,
           "edition": "Live",
           "group_title": null,
           "id": "00000000-0000-4000-8000-000000000002",

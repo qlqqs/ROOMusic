@@ -36,6 +36,9 @@
       "artwork": {
         "layer": "scan"
       },
+      "release_date": {
+        "layer": "scan"
+      },
       "title": {
         "layer": "scan"
       },
@@ -119,6 +122,12 @@
         }
       },
       {
+        "field": "release_date",
+        "layer": "scan",
+        "overridden": [],
+        "value": "2001"
+      },
+      {
         "field": "title",
         "layer": "scan",
         "overridden": [],
@@ -166,7 +175,7 @@
         "value": "1"
       }
     ],
-    "release_date": null,
+    "release_date": "2001",
     "revision": 1,
     "source_type": null,
     "title": "Sample Preludes",

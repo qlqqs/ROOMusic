@@ -37,6 +37,9 @@
           "label": {
             "layer": "manual"
           },
+          "release_date": {
+            "layer": "scan"
+          },
           "title": {
             "layer": "manual"
           },
@@ -81,6 +84,9 @@
             "layer": "scan"
           },
           "artwork": {
+            "layer": "scan"
+          },
+          "release_date": {
             "layer": "scan"
           },
           "title": {

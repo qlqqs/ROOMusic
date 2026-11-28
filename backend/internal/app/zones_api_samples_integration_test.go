@@ -124,6 +124,7 @@ func (c zonesSampleCalls) device(name string) zones.RegisterDeviceResult {
 
 func TestPostgreSQLZonesAPIResponseSamples(t *testing.T) {
 	f := newZonesSampleFixture(t)
+	refreshFixtureLayers(t, f.integrationTestApplication, f.release)
 	samples := newAPISampleRecorder(t, f.integrationTestApplication)
 	samples.scope = "playback-zones"
 	samples.forbid(f.user.token)
