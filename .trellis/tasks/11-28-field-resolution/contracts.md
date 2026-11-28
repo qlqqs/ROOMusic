@@ -116,3 +116,17 @@ A0 分三条并行工作流，在集成分支 `task/field-provenance` 上合并�
 - 输入：一个对象（发行或曲目）的各层候选，每条为 `{Layer, Source, Field, Value json.RawMessage, ScanBasis, OperationID, Evidence}`，另附有效性所需的上下文。上下文包括当前扫描依据、模型值所属修正范围是否有效、是否已撤回。
 - 输出：每字段每层一行 `{Field, Layer, Source, Rank, Value, Valid, Shown, Evidence}`，即 `catalog_field_layers` 的行形状（design.md 2.2）。
 - 层名固定为 `manual`、`model`、`scan`、`external`、`program`。
+
+## 6. 统一的读写入口（用户 2026-11-28 定：代码统一，表按层保留）
+
+- **公共视图 `catalog_layer_values`（A1 建）：** 四层转成同一种行，列为 `(release_id, track_id, field, layer, source, value jsonb, evidence jsonb, scan_basis, operation_id, valid_context jsonb)`。`fieldresolve` 的加载只读这个视图，其他代码不再直接读各层的表。
+  - 人工层：读人工值表。
+  - 模型层：读 `curation_correction_values`，字段名按第 1 节映射。
+  - 扫描层：读 `releases` / `tracks` 的列，以及候选值。
+  - 外部层：读外部值表。
+- **写入与撤销入口：** Go 里只有一个写入入口，各层按同一个约定实现。
+  - 只写本层自己的行。
+  - 撤销按 `operation_id` 删除或恢复本层的行。
+  - 抑制检查在入口里统一做。
+  - S1 先把外部层接上这个入口，并把接口设计成人工层、模型层将来能直接接入。模型层的修正记录仍由整理链自己写。
+- **人工表改形（A1 做）：** `release_corrections` / `track_corrections` 改成和外部值表同形，即一字段一行、`value jsonb`、不再限定字段名。表仍然分开放，保证外部值的批量清理删不到人工值。
