@@ -252,7 +252,7 @@ func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchR
 	if unknownGroup || e.Classical || e.Compilation || len(e.Tracks) <= 4 || len(groupRows) < 2 {
 		return MatchResult{}, false, nil
 	}
-	exact, version := 0, 0
+	exact := 0
 	for _, i := range details {
 		r := *result.Candidates[i].Release
 		var c comparison
@@ -266,9 +266,6 @@ func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchR
 		if c.exactEdition {
 			exact++
 		}
-		if localVersionMatches(e, r) {
-			version++
-		}
 	}
 	if sharedGroup(groupRows) == "" {
 		if !slices.ContainsFunc(groupRows, func(r sources.Release) bool { return r.Group.ID == "" }) {
@@ -276,7 +273,7 @@ func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchR
 		}
 		return MatchResult{}, false, nil
 	}
-	if len(groupRows) != len(details) || needsFullGroupCheck(e) || exact == 1 || exact == 0 && version == 1 {
+	if len(groupRows) != len(details) || needsFullGroupCheck(e) || exact == 1 || exact == 0 && len(versionCandidates(e, groupRows)) == 1 {
 		return MatchResult{}, false, nil
 	}
 	m := groupMatch(result, groupRows, "unique_group")

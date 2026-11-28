@@ -62,9 +62,10 @@ func relaxedName(a, b string) bool {
 	return equivalentName(relaxedTitle(a), relaxedTitle(b))
 }
 
-// 版次文字必须来自本地；所有给出的条件同时指向某一版才参与消歧。
-func localVersionMatches(e catalog.CurationEvidence, r sources.Release) bool {
-	if e.Edition == "" && e.MediaType == "" && len(e.ScanVersionTerms) == 0 {
+// 版次文字必须来自本地，参与比对的条件须全部吻合。
+func localVersionMatchesWith(e catalog.CurationEvidence, r sources.Release, useMedia bool) bool {
+	useMedia = useMedia && e.MediaType != ""
+	if e.Edition == "" && !useMedia && len(e.ScanVersionTerms) == 0 {
 		return false
 	}
 	containsTerm := func(term string) bool {
@@ -78,7 +79,25 @@ func localVersionMatches(e catalog.CurationEvidence, r sources.Release) bool {
 			return false
 		}
 	}
-	return e.MediaType == "" || slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return sameText(e.MediaType, m.Format) })
+	return !useMedia || releaseHasMedia(e, r)
+}
+
+func versionCandidates(e catalog.CurationEvidence, rows []sources.Release) []int {
+	filter := func(useMedia bool) []int {
+		var matches []int
+		for i, r := range rows {
+			if localVersionMatchesWith(e, r, useMedia) {
+				matches = append(matches, i)
+			}
+		}
+		return matches
+	}
+	matches := filter(true)
+	if len(matches) == 0 && localMediaFamily(e.MediaType) == mediaDigital &&
+		!slices.ContainsFunc(rows, func(r sources.Release) bool { return releaseHasMedia(e, r) }) {
+		return filter(false)
+	}
+	return matches
 }
 
 func editionDifference(s string) bool {

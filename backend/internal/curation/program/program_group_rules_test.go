@@ -21,7 +21,7 @@ func TestProgramAlbumGroupSummary(t *testing.T) {
 		{"two", "matched", "release_group", "unique_group", 2, 5, 0},
 		{"barcode_mismatch", "matched", "release_group", "structure", 2, 5, 2},
 		{"catalog_mismatch", "matched", "release_group", "structure", 2, 5, 2},
-		{"media_format_mismatch", "matched", "release_group", "structure", 2, 5, 2},
+		{"media_format_mismatch", "matched", "release", "structure", 2, 5, 2},
 		{"three", "matched", "release_group", "unique_group", 3, 5, 0},
 		{"four", "matched", "release_group", "unique_group", 4, 5, 0},
 		{"many", "matched", "release_group", "unique_group", 7, 5, 0},
@@ -88,10 +88,16 @@ func TestProgramAlbumGroupSummary(t *testing.T) {
 				t.Fatalf("组级结果含版级对应、录音或待定路线，或缺少组首发：%+v", got)
 			}
 			switch tc.name {
-			case "barcode_mismatch", "catalog_mismatch", "media_format_mismatch":
+			case "barcode_mismatch", "catalog_mismatch":
 				wantSoftAlbumMatch(t, got, "release_group", base.Group.ID, tc.name)
 				if got.RepresentativeID != "" || len(got.TrackTitles) != 0 {
 					t.Fatalf("存在版本差异时不应补代表版曲名：%+v", got)
+				}
+			case "media_format_mismatch":
+				if got.Release == nil || got.Release.ID != "remote-0" || !slices.ContainsFunc(got.Candidates, func(c Candidate) bool {
+					return c.ExternalID == "remote-1" && c.Verification != nil && slices.Contains(c.Verification.AcceptedDifferences, tc.name)
+				}) {
+					t.Fatalf("应认到 CD-R 版并保留黑胶候选的介质差异：%+v", got)
 				}
 			}
 			if tc.name == "inferred-title" && (!slices.Equal(f.releaseReads, []string{"remote-3"}) ||

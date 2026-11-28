@@ -473,19 +473,17 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 			if sharedGroup(rows) == "" {
 				return uncertain(result, "different_release_groups")
 			}
-			var exact, versions []verifiedEdition
+			var exact []verifiedEdition
 			for _, v := range passed {
-				if localVersionMatches(e, *v.release) {
-					versions = append(versions, v)
-				}
 				if v.comparison.exactEdition {
 					exact = append(exact, v)
 				}
 			}
+			versions := versionCandidates(e, rows)
 			if len(exact) == 1 && !exact[0].comparison.groupOnly() {
 				passed = exact
-			} else if len(exact) == 0 && len(versions) == 1 && !versions[0].comparison.groupOnly() {
-				passed = versions
+			} else if len(exact) == 0 && len(versions) == 1 && !passed[versions[0]].comparison.groupOnly() {
+				passed = []verifiedEdition{passed[versions[0]]}
 			}
 		}
 		if len(passed) > 1 {

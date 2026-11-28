@@ -101,7 +101,7 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 			return MatchResult{}, err
 		}
 	}
-	hasVersion := localVersionMatches(e, *selected)
+	hasVersion := localVersionMatchesWith(e, *selected, true)
 	if len(passed) > 1 && !hasVersion {
 		return matchedEditions(match, passed), nil
 	}
@@ -116,7 +116,7 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 	}
 	if len(passed) > 1 {
 		if hasVersion && complete && slices.Contains(ids, selected.ID) && !slices.ContainsFunc(passed[1:], func(v verifiedEdition) bool {
-			return v.comparison.exactEdition || localVersionMatches(e, *v.release)
+			return v.comparison.exactEdition || localVersionMatchesWith(e, *v.release, true)
 		}) {
 			return match, nil
 		}
