@@ -57,10 +57,9 @@
         },
         "field": "barcode",
         "layer": "external",
-        "reason": "stale",
         "shown": false,
         "source": "musicbrainz",
-        "valid": false,
+        "valid": true,
         "value": "1234567890123"
       },
       {

@@ -10,6 +10,9 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
+// SnapshotFieldsVersion 区分旧版可能已按扫描依据作废的快照字段。
+const SnapshotFieldsVersion = 1
+
 // 调用者取得目录锁后，再核对原文、具体发行对应和本次匹配的文件依据。
 func snapshotScanBasis(ctx context.Context, tx *sql.Tx, id, track string, r Request, fields map[string]catalog.CorrectionIntent) (map[string]json.RawMessage, error) {
 	var raw []byte

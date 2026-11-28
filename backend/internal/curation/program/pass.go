@@ -635,6 +635,7 @@ func releaseResult(out outcome) []byte {
 		ReleaseMerge        string             `json:"release_merge,omitempty"`
 		ArtistLinks         string             `json:"artist_links,omitempty"`
 		SnapshotFields      string             `json:"snapshot_fields,omitempty"`
+		SnapshotVersion     int                `json:"snapshot_fields_version,omitempty"`
 		TrackFields         string             `json:"track_fields,omitempty"`
 	}{AcceptedDifferences: m.AcceptedDifferences, FoundViaHint: m.FoundViaHint, Provider: out.provider, Verification: m.Verification, releaseReviewState: out.review, Level: m.Level, Rule: m.Rule, Route: m.Route, Credits: m.Credits, ExternalGroupID: m.GroupID, Mode: m.Mode, Method: m.Method, Fingerprint: m.Fingerprint, Conflicts: out.resultConflicts(), Group: out.group, TrackFields: out.trackFields, ArtistLinks: out.artistLinks, ReleaseMerge: out.releaseMerge}
 	if m.Fingerprint == "unavailable" {
@@ -646,6 +647,7 @@ func releaseResult(out outcome) []byte {
 	if m.Release != nil {
 		if out.snapshotID != "" {
 			r.SnapshotFields = m.Release.ID
+			r.SnapshotVersion = curation.SnapshotFieldsVersion
 		}
 		r.ExternalID, r.ExternalGroupID = m.Release.ID, m.Release.Group.ID
 	}

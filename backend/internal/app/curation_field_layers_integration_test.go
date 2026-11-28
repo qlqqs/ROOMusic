@@ -49,6 +49,15 @@ func requireExternalEdition(t *testing.T, f *curationFixture, release, source, v
 		release, source, value, owner)
 }
 
+func requireHiddenExternalEdition(t *testing.T, f *curationFixture, release, source, value, owner string) {
+	t.Helper()
+	requireExternalEdition(t, f, release, source, value, owner)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_field_layers
+		WHERE release_id=$1 AND track_id IS NULL AND field='edition' AND layer='external'
+		AND source=$2 AND value=to_jsonb($3::text) AND operation_id=$4 AND valid AND NOT shown`,
+		release, source, value, owner)
+}
+
 func TestPostgreSQLFieldLayersScopedModelAndMusicBrainz(t *testing.T) {
 	for _, tc := range []struct {
 		name, scan string
@@ -92,12 +101,8 @@ func TestPostgreSQLFieldLayersScopedModelAndMusicBrainz(t *testing.T) {
 			}
 			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_values
 				WHERE release_id=$1 AND field='edition' AND withdrawn_by IS NOT NULL`, release)
-			requireExternalEdition(t, f, release, "musicbrainz", "另一外部版本", next)
-			want := tc.scan
-			if want == "" {
-				want = "另一外部版本"
-			}
-			requireShownEdition(t, f.application, release, want)
+			requireHiddenExternalEdition(t, f, release, "musicbrainz", "另一外部版本", next)
+			requireShownEdition(t, f.application, release, tc.scan)
 		})
 	}
 }
@@ -251,8 +256,10 @@ func TestPostgreSQLFieldLayersRevertBySource(t *testing.T) {
 			f.undo(t, undo)
 			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_external_values
 				WHERE release_id=$1 AND field='edition' AND source=$2`, release, source)
-			requireExternalEdition(t, f, release, keptSource, value, keep)
-			requireShownEdition(t, f.application, release, value)
+			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_field_layers
+				WHERE release_id=$1 AND track_id IS NULL AND field='edition' AND layer='external' AND source=$2`, release, source)
+			requireHiddenExternalEdition(t, f, release, keptSource, value, keep)
+			requireShownEdition(t, f.application, release, "")
 			f.undo(t, keep)
 			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1`, release)
 		})
@@ -266,8 +273,9 @@ func TestPostgreSQLFieldLayersRevertBySource(t *testing.T) {
 		requireExternalEdition(t, f, release, "musicbrainz", "新 MB 版本", last)
 		requireExternalEdition(t, f, release, "fixture", "合成源版本", other)
 		f.undo(t, last)
-		requireExternalEdition(t, f, release, "musicbrainz", "旧 MB 版本", first)
-		requireExternalEdition(t, f, release, "fixture", "合成源版本", other)
+		requireHiddenExternalEdition(t, f, release, "musicbrainz", "旧 MB 版本", first)
+		requireHiddenExternalEdition(t, f, release, "fixture", "合成源版本", other)
+		requireShownEdition(t, f.application, release, "")
 	})
 }
 

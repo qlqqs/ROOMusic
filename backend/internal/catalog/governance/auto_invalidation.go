@@ -78,7 +78,7 @@ func InvalidateAutoFields(ctx context.Context, tx *sql.Tx, releaseID string, can
 		}
 		storage.undo[name] = owner
 		current, ok := target.Current(name)
-		if !ok || current.OperationID != owner || current.ScanBasis == nil {
+		if !ok || current.OperationID != owner || current.ScanBasis == nil || current.SnapshotID != "" {
 			continue
 		}
 		same, err := SameScanBasis(current.ScanBasis, scan[name])
