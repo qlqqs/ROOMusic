@@ -140,6 +140,9 @@ func TestParseLyricsWithNothingToShow(t *testing.T) {
 }
 
 func TestParseLyricsLimits(t *testing.T) {
+	const maxLyricsLines = 2000
+	const maxLyricsLineRunes = 1000
+
 	t.Run("synced lines are capped after sorting", func(t *testing.T) {
 		var raw strings.Builder
 		// 倒序写入：保留的是时间最早的 2,000 行。

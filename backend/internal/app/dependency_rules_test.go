@@ -86,6 +86,7 @@ var packageRules = map[string]packageRule{
 	"platform/postgres/postgrestest":    {imports: []string{"platform/uuid"}},
 	"catalog/internal/releasesql":       {imports: []string{"catalog/internal/artistgraph", "catalog/textnorm"}},
 	"catalog/classical":                 {},
+	"catalog/fieldresolve":              {imports: []string{"catalog/metadata", "catalog/textnorm"}},
 	"catalog/metadata":                  {},
 	"catalog/textnorm":                  {},
 	"catalog/internal/artistgraph":      {imports: []string{"catalog/textnorm", "catalog/metadata", "catalog/internal/searchindex", "platform/uuid"}},

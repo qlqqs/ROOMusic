@@ -113,6 +113,8 @@ A0 分三条并行工作流，在集成分支 `task/field-provenance` 上合并�
 
 ## 5. `fieldresolve` 接口（S2 定义，S1 与 S3 不依赖）
 
-- 输入：一个对象（发行或曲目）的各层候选，每条为 `{Layer, Source, Field, Value json.RawMessage, ScanBasis, OperationID, Evidence}`，另附有效性所需的上下文。上下文包括当前扫描依据、模型值所属修正范围是否有效、是否已撤回。
-- 输出：每字段每层一行 `{Field, Layer, Source, Rank, Value, Valid, Shown, Evidence}`，即 `catalog_field_layers` 的行形状（design.md 2.2）。
+- 输入为同一发行或曲目的各层候选，每条包含 `{ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext}`。值、出处和扫描依据使用 `json.RawMessage`。当前扫描依据按第 1 节统一字段名提供。明确观察到该字段为空时，依据为 JSON `null`；缺少依据的模型或外部候选无效。
+- 模型的 `valid_context` 包含 `scope_valid`（当前修正范围有效）、`withdrawn`（已撤回）和 `sequence`（修正记录的递增编号）。模型和外部都须匹配当前扫描依据，模型还要求 `scope_valid=true` 且 `withdrawn=false`。
+- 模型的 `evidence` 使用原修正记录的 `sources` 数组。同一字段有多个有效模型候选时，优先取数组中含非空 `tag` 的引文，同级取 `sequence` 最大者。
+- 输出行包含 `{Field, Layer, Source, Rank, Value, Valid, Shown, Evidence, OperationID}`。物化行按「对象、字段、层、来源」唯一，同一字段的每个外部来源各保留一行。显示取到外部层时，按来源名字典序升序选第一个有效来源。无候选的层省略。
 - 层名固定为 `manual`、`model`、`scan`、`external`、`program`。
