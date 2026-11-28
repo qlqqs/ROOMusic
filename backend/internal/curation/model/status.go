@@ -214,6 +214,12 @@ func (s *Scheduler) ArtistWebQueue(ctx context.Context, configured bool) (curati
 	return s.writer.ArtistWebQueue(ctx, configured, s.options.Now())
 }
 
+// RedoModelStatus 复用调度器的配置、暂停与额度判断，阶段轮询无需再汇总全库待定项。
+func (s *Scheduler) RedoModelStatus(ctx context.Context) (curation.ModelProgress, error) {
+	conditions, _, err := s.conditions(ctx, true)
+	return conditions.ModelProgress, err
+}
+
 func (s *Scheduler) ModelStatus(ctx context.Context) (curation.ModelProgress, error) {
 	conditions, _, err := s.conditions(ctx, true)
 	p := conditions.ModelProgress
@@ -224,6 +230,13 @@ func (s *Scheduler) ModelStatus(ctx context.Context) (curation.ModelProgress, er
  SELECT count(*) FILTER (WHERE status IN ('waiting_model','waiting_route')),count(*) FILTER (WHERE status='in_progress'),
  0,count(*) FILTER (WHERE status='shelved')
  FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND `+curation.PendingTargetVisibleSQL).Scan(&p.Items.WaitingModel, &p.Items.InProgress, &p.Items.WaitingHuman, &p.Items.Shelved)
+	if err != nil {
+		return p, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status IN ('waiting_model','waiting_route')),
+ count(*) FILTER (WHERE resolution='rejudge_unchanged'),count(*) FILTER (WHERE resolution IN ('rejudge_replaced','rejudge_replaced_forced')),
+ count(*) FILTER (WHERE resolution='rejudge_superseded'),count(*) FILTER (WHERE resolution='rejudge_failed' OR status='shelved')
+ FROM curation_pending_items WHERE kind='rejudge'`).Scan(&p.Rejudge.Waiting, &p.Rejudge.Unchanged, &p.Rejudge.Replaced, &p.Rejudge.Superseded, &p.Rejudge.Failed)
 	s.mu.RLock()
 	p.Running = s.running
 	if s.probing {

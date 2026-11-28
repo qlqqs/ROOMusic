@@ -12,6 +12,12 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
+// 已经出站的请求可在管理员取消后提交一次。新的手动请求、扫描代次或文件依据仍会让旧答复失效。
+// 调用处的第 5 个参数均为领取时的请求时间。
+const canceledQueryRequestSQL = `(manual_requested_at IS NULL AND redo_requested_at IS NULL AND EXISTS (
+ SELECT FROM curation_redo_runs WHERE stage='query' AND state='canceled' AND stage_stamp=$5::timestamptz))`
+const sameEditionRequestSQL = `(manual_requested_at IS NOT DISTINCT FROM $5::timestamptz OR ` + canceledQueryRequestSQL + `)`
+
 // 散曲的对应操作属于曲目；普通专辑的对应操作属于发行或发行组。
 func requeryOwner(ctx context.Context, q operations.Queryer, e catalog.CurationEvidence) (string, error) {
 	kind, id, external := "release", e.ID, e.ExternalID

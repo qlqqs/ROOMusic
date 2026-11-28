@@ -1,0 +1,58 @@
+{
+  "body": {
+    "corrections": {
+      "scopes": 1
+    },
+    "judgement": {
+      "all": 0,
+      "by_kind": {},
+      "unsettled": 0,
+      "untraceable": 0
+    },
+    "model": {
+      "available": true,
+      "reason": null
+    },
+    "query": {
+      "all": 3,
+      "available": true,
+      "excluded": 0,
+      "reason": null,
+      "unsettled": 0
+    },
+    "run": {
+      "finished_at": null,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "mode": "redo_settled",
+      "reason": null,
+      "skipped": [],
+      "stage": "scan",
+      "stage_index": 0,
+      "stages": [
+        {
+          "name": "scan",
+          "remaining": null,
+          "state": "running"
+        },
+        {
+          "name": "corrections",
+          "remaining": null,
+          "state": "pending"
+        },
+        {
+          "name": "query",
+          "remaining": null,
+          "state": "pending"
+        },
+        {
+          "name": "judgement",
+          "remaining": null,
+          "state": "pending"
+        }
+      ],
+      "started_at": "2026-01-01T00:00:00Z",
+      "state": "running"
+    }
+  },
+  "status": 200
+}

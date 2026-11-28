@@ -24,6 +24,7 @@ type Matcher interface {
 	SelectMatch(context.Context, string, string, string, curation.MatchChoice) (curation.ReleaseMatchResult, error)
 }
 type Handlers struct {
+	redo       *curation.RedoRunner
 	candidates curation.ExceptionResolver
 	matcher    Matcher
 	model      curation.ModelScheduler
@@ -40,9 +41,19 @@ func New(writer *curation.Writer, reverter *curation.Reverter, sources *curation
 	return &Handlers{candidates: candidates, model: model, matcher: matcher, sources: sources, writer: writer, reverter: reverter, program: program, versions: versions, guard: guard, logger: logger}
 }
 
+func (h *Handlers) WithRedoRunner(redo *curation.RedoRunner) *Handlers {
+	h.redo = redo
+	return h
+}
+
 func (h *Handlers) Register(mux *http.ServeMux) {
 	h.registerArtistMedia(mux)
 	const base = "/api/v1/admin/curation"
+	if h.redo != nil {
+		mux.HandleFunc("GET "+base+"/redo/preview", h.admin(h.redoPreview))
+		mux.HandleFunc("POST "+base+"/redo-runs", h.admin(h.startRedo))
+		mux.HandleFunc("POST "+base+"/redo-runs/{id}/cancel", h.admin(h.cancelRedo))
+	}
 	// 整理艺人复用原有候选决策地址，只接收手动批次的身份候选。
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/accept", h.admin(h.decideArtistCandidate))
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/decline", h.admin(h.decideArtistCandidate))
@@ -214,6 +225,11 @@ func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, result any, e
 			return
 		}
 		httpserver.WriteJSON(w, http.StatusOK, result)
+		return
+	}
+	var active *curation.RedoRunning
+	if errors.As(err, &active) {
+		httpserver.WriteJSON(w, http.StatusConflict, map[string]any{"error": map[string]any{"code": "redo_running", "message": active.Error(), "details": apicontract.RedoRunResult{Run: active.Run}}, "request_id": w.Header().Get("X-Request-ID")})
 		return
 	}
 	status, code, message := operations.Problem(err)
@@ -509,4 +525,29 @@ func (h *Handlers) externalMatch(preview bool) func(http.ResponseWriter, *http.R
 		result, err := h.matcher.SelectExternal(r.Context(), in, actor.ID, r.Header.Get("Idempotency-Key"), operations.Origin{Source: "web", ConfirmedBy: actor.ID}, r.Header.Get("X-Request-ID"))
 		h.respond(w, r, result, err)
 	}
+}
+
+func (h *Handlers) redoPreview(w http.ResponseWriter, r *http.Request, _ identity.User) {
+	p, err := h.redo.Preview(r.Context())
+	h.respond(w, r, p, err)
+}
+
+func (h *Handlers) startRedo(w http.ResponseWriter, r *http.Request, actor identity.User) {
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	run, err := h.redo.Start(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Mode)
+	if err != nil {
+		h.respond(w, r, nil, err)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusAccepted, apicontract.RedoRunResult{Run: run})
+}
+
+func (h *Handlers) cancelRedo(w http.ResponseWriter, r *http.Request, actor identity.User) {
+	run, err := h.redo.Cancel(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), r.PathValue("id"))
+	h.respond(w, r, apicontract.RedoRunResult{Run: run}, err)
 }

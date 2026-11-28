@@ -19,7 +19,8 @@ function runStatus(run: RedoRunDTO): ReactNode {
     const current = run.stages.find((stage) => stage.state === "running");
     if (current === undefined) return "正在准备";
     const left = current.remaining === null || current.name === "scan" ? "" : `（剩 ${formatCount(current.remaining)} ${stageUnit[current.name]}）`;
-    return `第 ${formatCount(run.stage_index + 1)} 步 ${stageName[current.name]}${left}`;
+    // 进行中的 reason 是这一步在等什么（每日额度、模型暂停等）。
+    return `第 ${formatCount(run.stage_index + 1)} 步 ${stageName[current.name]}${left}${run.reason === null ? "" : ` · ${run.reason}`}`;
   }
   const when = run.finished_at === null ? "" : `${formatDateTime(run.finished_at)} `;
   if (run.state === "succeeded") return `${when}完成`;

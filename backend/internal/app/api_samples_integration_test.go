@@ -24,6 +24,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/library"
@@ -275,6 +276,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	samples.record("scans/active-running", call(http.MethodGet, "/api/v1/scans/active", nil, admin), http.StatusOK)
 	samples.record("scans/get-running", call(http.MethodGet, "/api/v1/scans/"+firstScan, nil, admin), http.StatusOK)
 	samples.record("scans/start-existing", call(http.MethodPost, "/api/v1/scans", nil, admin), http.StatusOK)
+	samples.record("errors/redo-scan-running", call(http.MethodPost, curationBase+"/redo-runs", map[string]string{"mode": "keep_settled"}, admin, idempotencyHeader(uuid.New())), http.StatusConflict)
 	unavailableA := libraryA + "-unavailable"
 	if err := os.Rename(libraryA, unavailableA); err != nil {
 		t.Fatalf("暂时移走登记根：%v", err)
@@ -408,6 +410,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordLocalGroupingSample(t, application, samples, call, admin)
 
 	recordCurationSamples(t, samples)
+	recordRedoSamples(t, samples)
 	recordExternalCurationSamples(t, samples)
 	recordCurationCLinkSamples(t, samples)
 	recordReleaseMatchResultSamples(t, samples)
@@ -419,6 +422,46 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordAlbumRetryProgressSample(t, samples)
 	recordModelQuotaProgressSample(t, samples)
 	samples.finish()
+}
+
+func recordRedoSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	f := newSchedulerFixture(t, WithCurationModel(false, model.Options{Now: newProgramClock().options().Now}))
+	f.curationFixture.enable(t)
+	samples.forbid(f.admin.token)
+	request := func(name, method, path string, body any, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		response := f.application.request(t, method, curationBase+path, body, &f.admin, map[string]string{"Idempotency-Key": uuid.New(), "X-Request-ID": sampleRequestID})
+		samples.record(name, response, status)
+		return response
+	}
+	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "重扫样本", "合成专辑")
+	projectCorrections(t, f.application, release)
+	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='done',finished_at=now() WHERE $1=ANY(release_ids)`, release)
+	for i, resolution := range []string{"undetermined", "kept"} {
+		item := judgementRedoRow{id: uuid.New(), kind: "verify_name", target: []string{f.a, f.b}[i], status: "resolved", resolution: resolution, ruleVersion: program.StoredRuleVersion}
+		item.insert(t, f.curationFixture, time.Now())
+	}
+	request("curation/redo-preview-unavailable", "GET", "/redo/preview", nil, 200)
+	f.configure(t, &f.admin)
+	request("curation/redo-preview", "GET", "/redo/preview", nil, 200)
+	request("curation/redo-corrections", "POST", "/corrections/redo", nil, 200)
+	request("curation/redo-requery", "POST", "/requery", map[string]string{"scope": "all"}, 200)
+	for _, mode := range []string{"unsettled", "all"} {
+		request("curation/redo-judgements-"+mode, "POST", "/judgements/redo", map[string]string{"mode": mode}, 200)
+	}
+
+	// 持有目录投影锁，使样本里的真实扫描在取消前一直处于运行中，进度读取仍可读取投影。
+	gate, err := f.application.database.BeginTx(t.Context(), nil)
+	requireCurationOK(t, err)
+	defer gate.Rollback()
+	requireCurationOK(t, governance.LockCatalogWrites(t.Context(), gate))
+	start := request("curation/redo-run-start", "POST", "/redo-runs", map[string]string{"mode": "redo_settled"}, 202)
+	id := decodeJSONMap(t, start)["run"].(map[string]any)["id"].(string)
+	request("curation/redo-preview-running", "GET", "/redo/preview", nil, 200)
+	request("errors/redo-running", "POST", "/redo-runs", map[string]string{"mode": "keep_settled"}, 409)
+	request("curation/progress-redo", "GET", "/progress", nil, 200)
+	request("curation/redo-run-cancel", "POST", "/redo-runs/"+id+"/cancel", nil, 200)
 }
 
 func recordManualArtistWebSearchSamples(t *testing.T, samples *apiSampleRecorder) {

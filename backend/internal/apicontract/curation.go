@@ -1,6 +1,8 @@
 // Package apicontract 提供后端接口和管家工具共用的固定参数取值。
 package apicontract
 
+import "time"
+
 // 冲突类别按外部匹配页的展示顺序排列。
 func ConflictCategories() []string {
 	return []string{"structure", "duration", "text", "identifier", "grouping", "other"}
@@ -76,3 +78,62 @@ func MatchedNameFields() []string {
 func ArtistLinkSources() []string  { return []string{MusicBrainz, Wikidata} }
 func ArtistBioLanguages() []string { return []string{"zh", "en"} }
 func ArtistMediaFields() []string  { return []string{ArtistMediaBio, ArtistMediaImage} }
+
+const (
+	RedoKeepSettled = "keep_settled"
+	RedoSettled     = "redo_settled"
+)
+
+type RedoStage struct {
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	Remaining *int   `json:"remaining"`
+}
+
+type RedoRun struct {
+	ID         string      `json:"id"`
+	Mode       string      `json:"mode"`
+	State      string      `json:"state"`
+	Stage      string      `json:"stage"`
+	StageIndex int         `json:"stage_index"`
+	Stages     []RedoStage `json:"stages"`
+	Reason     *string     `json:"reason"`
+	Skipped    []string    `json:"skipped"`
+	StartedAt  time.Time   `json:"started_at"`
+	FinishedAt *time.Time  `json:"finished_at"`
+}
+
+type RedoRunResult struct {
+	Run *RedoRun `json:"run"`
+}
+
+type RedoAvailability struct {
+	Available bool    `json:"available"`
+	Reason    *string `json:"reason"`
+}
+
+type RedoPreview struct {
+	Corrections struct {
+		Scopes int `json:"scopes"`
+	} `json:"corrections"`
+	Query struct {
+		RequeryCounts
+		RedoAvailability
+	} `json:"query"`
+	Judgement struct {
+		Unsettled   int            `json:"unsettled"`
+		All         int            `json:"all"`
+		ByKind      map[string]int `json:"by_kind"`
+		Untraceable int            `json:"untraceable"`
+	} `json:"judgement"`
+	Model RedoAvailability `json:"model"`
+	Run   *RedoRun         `json:"run"`
+}
+
+type RejudgeProgress struct {
+	Waiting    int `json:"waiting"`
+	Unchanged  int `json:"unchanged"`
+	Replaced   int `json:"replaced"`
+	Superseded int `json:"superseded"`
+	Failed     int `json:"failed"`
+}

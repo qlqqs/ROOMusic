@@ -150,6 +150,12 @@ func (w *Writer) retryWithReceipt(ctx context.Context, actor, key, scope string,
 	if !fresh {
 		return count, tx.Commit()
 	}
+	switch scope {
+	case "correction/all", "releases/all", "judge/unsettled":
+		if err := guardStandaloneRedo(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
 	r, err := retry(tx)
 	if err != nil {
 		return 0, err
@@ -320,6 +326,9 @@ func (w *Writer) redoAllJudgements(ctx context.Context, actor, key string) (apic
 		return result, err
 	}
 	if fresh {
+		if err := guardStandaloneRedo(ctx, tx); err != nil {
+			return result, err
+		}
 		result, err = w.QueueAllJudgements(ctx, tx, actor, key)
 		if err != nil {
 			return result, err

@@ -90,7 +90,8 @@ func SaveWorkState(ctx context.Context, q Execer, s WorkState) error {
  ELSE excluded.result-'full_requery' END,updated_at=now(),
  local_rule_version=excluded.local_rule_version,match_rule_version=excluded.match_rule_version,requery_match_version=excluded.requery_match_version,
  identity_digest=excluded.identity_digest,gap_digest=excluded.gap_digest,file_digest=excluded.file_digest,
- needs_work=curation_work_states.manual_requested_at IS DISTINCT FROM $16::timestamptz,
+ needs_work=curation_work_states.manual_requested_at IS DISTINCT FROM $16::timestamptz AND (curation_work_states.manual_requested_at IS NOT NULL
+ OR NOT EXISTS (SELECT FROM curation_redo_runs WHERE state='canceled' AND stage='query' AND stage_stamp=$16)),
  manual_requested_at=CASE WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16
  OR curation_work_states.redo_requested_at IS NOT NULL AND excluded.status='try_later' THEN curation_work_states.manual_requested_at END,
  redo_requested_at=CASE WHEN curation_work_states.manual_requested_at IS DISTINCT FROM $16 OR excluded.status='try_later' THEN curation_work_states.redo_requested_at END,

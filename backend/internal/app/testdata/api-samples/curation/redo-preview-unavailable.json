@@ -1,0 +1,28 @@
+{
+  "body": {
+    "corrections": {
+      "scopes": 1
+    },
+    "judgement": {
+      "all": 2,
+      "by_kind": {
+        "verify_name": 2
+      },
+      "unsettled": 1,
+      "untraceable": 0
+    },
+    "model": {
+      "available": false,
+      "reason": "还没配置整理模型"
+    },
+    "query": {
+      "all": 3,
+      "available": true,
+      "excluded": 0,
+      "reason": null,
+      "unsettled": 0
+    },
+    "run": null
+  },
+  "status": 200
+}

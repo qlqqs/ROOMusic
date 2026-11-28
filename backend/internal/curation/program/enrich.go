@@ -228,7 +228,7 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 			var stale bool
 			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)
  OR ($2 AND NOT EXISTS (SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1
- AND generation=$3 AND redo_requested_at=$4))`, e.ID, u.fullRequery, u.releaseState.Generation, u.releaseState.RedoRequestedAt).Scan(&stale)
+ AND generation=$3 AND (redo_requested_at=$5 OR updated_at=$4 AND `+canceledQueryRequestSQL+`)))`, e.ID, u.fullRequery, u.releaseState.Generation, u.releaseState.UpdatedAt, u.releaseState.RedoRequestedAt).Scan(&stale)
 			if err == nil && stale {
 				return errReleaseChanged
 			}

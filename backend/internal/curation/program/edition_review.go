@@ -122,7 +122,7 @@ func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.Cura
 	state := u.releaseState
 	res, err := w.db.ExecContext(ctx, `UPDATE curation_work_states s SET status='matched',result=result-'manual_recheck'-'retry',retry_count=0,requery_match_version=NULL,
  manual_requested_at=NULL,redo_requested_at=NULL,needs_work=false,next_attempt_at=$4,updated_at=now()
- WHERE subject='release' AND target_id=$1 AND generation=$2 AND updated_at=$3 AND manual_requested_at IS NOT DISTINCT FROM $5::timestamptz
+ WHERE subject='release' AND target_id=$1 AND generation=$2 AND updated_at=$3 AND `+sameEditionRequestSQL+`
  AND curation_release_file_digest(target_id)=$6 AND EXISTS (SELECT FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$7)`, e.ID, state.Generation, state.UpdatedAt, w.opts.Now().Add(editionReviewInterval), state.ManualRequestedAt, e.FileDigest, owner)
 	if err != nil {
 		return false, "", err
@@ -314,7 +314,7 @@ func lockEditionEvidence(ctx context.Context, tx *sql.Tx, writer *curation.Write
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
  WHERE s.subject='release' AND e.id=$1 AND ($6 OR EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=e.id
  AND m.operation_id=$2 AND (m.version_uncertain OR m.level='release_group')))
- AND s.generation=$3 AND s.updated_at=$4 AND manual_requested_at IS NOT DISTINCT FROM $5::timestamptz FOR UPDATE OF s)`,
+ AND s.generation=$3 AND s.updated_at=$4 AND `+sameEditionRequestSQL+` FOR UPDATE OF s)`,
 		id, owner, state.Generation, state.UpdatedAt, state.ManualRequestedAt, full).Scan(&current)
 	if err != nil {
 		return err

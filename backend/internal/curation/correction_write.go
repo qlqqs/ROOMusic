@@ -134,7 +134,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	}
 	var digest, previousOwner string
 	var redo bool
-	err = tx.QueryRowContext(ctx, `SELECT source_digest,coalesce(operation_id::text,''),redo_requested_at IS NOT NULL
+	err = tx.QueryRowContext(ctx, `SELECT source_digest,coalesce(operation_id::text,''),status='done'
  FROM curation_correction_scopes WHERE directory_key=$1 AND run_id=$2 FOR UPDATE`, original.ID, run).Scan(&digest, &previousOwner, &redo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

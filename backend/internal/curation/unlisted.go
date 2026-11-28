@@ -74,8 +74,12 @@ func (w *Writer) RequeryAll(ctx context.Context, actor, key string) (int, error)
 }
 
 func (w *Writer) RequeryRemaining(ctx context.Context, stamp *time.Time) (int, error) {
+	return requeryRemaining(ctx, w.db, stamp)
+}
+
+func requeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Time) (int, error) {
 	var count int
-	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
  WHERE s.subject='release' AND s.redo_requested_at IS NOT NULL AND ($1::timestamptz IS NULL OR s.redo_requested_at=$1)`, stamp).Scan(&count)
 	return count, err
 }
