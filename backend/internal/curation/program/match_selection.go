@@ -205,7 +205,7 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		}
 	}
 	if external {
-		if err := supplementGroup(ctx, m.sources, selected.Source, e, &match); err != nil {
+		if err := supplementGroup(ctx, m.sources, selected.Source, &match); err != nil {
 			return MatchPlan{}, err
 		}
 	}

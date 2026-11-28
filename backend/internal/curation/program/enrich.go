@@ -73,33 +73,28 @@ func externalLabel(labels []sources.Label, number bool) string {
 	return only
 }
 
-func missingFields(e catalog.CurationEvidence, m sources.Release) map[string]catalog.CorrectionIntent {
+func externalReleaseFields(e catalog.CurationEvidence, m sources.Release) map[string]catalog.CorrectionIntent {
 	fields := map[string]catalog.CorrectionIntent{}
-	vacant := func(name string) bool {
-		return !e.Corrected[name] && (!e.Automatic[name] || e.PathCorrections[name] || name == "title" && e.LocalTitle != "" || name == "album_artist" && e.LocalArtist != "")
-	}
-	add := func(name, value string, gap bool) {
+	add := func(name, value string) {
 		value = metadata.NormalizeValue(value)
-		if (gap || e.PathCorrections[name]) && vacant(name) && value != "" && len(value) <= metadata.MaxTextBytes && strings.IndexFunc(value, unicode.IsControl) < 0 {
+		if value != "" && len(value) <= metadata.MaxTextBytes && strings.IndexFunc(value, unicode.IsControl) < 0 {
 			fields[name] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: value}
 		}
 	}
-	add("title", m.Title, e.TitlePlaceholder || e.LocalTitle != "")
-	add("album_artist", credits(m.Artists), e.AlbumArtist == "" || e.LocalArtist != "")
-	add("edition", m.Disambiguation, e.Edition == "")
-	add("label", externalLabel(m.Labels, false), e.Label == "")
-	add("catalog_number", externalLabel(m.Labels, true), e.CatalogNumber == "" && !e.CatalogNumberIsMCN)
-	add("barcode", m.Barcode, e.Barcode == "" && len(e.Barcodes) == 0)
-	if (e.Year == 0 || e.YearUncertain || e.PathCorrections["year"]) && vacant("year") && len(m.Date) >= 4 {
+	add("title", m.Title)
+	add("album_artist", credits(m.Artists))
+	add("edition", m.Disambiguation)
+	add("label", externalLabel(m.Labels, false))
+	add("catalog_number", externalLabel(m.Labels, true))
+	add("barcode", m.Barcode)
+	if len(m.Date) >= 4 {
 		y, err := strconv.ParseUint(m.Date[:4], 10, 16)
 		if err == nil && y > 0 {
 			fields["year"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: int(y)}
 		}
 	}
-	if !e.Corrected["album_type"] {
-		if types := groupAlbumTypes(m.Group); len(types) > 0 {
-			fields["album_type"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: types}
-		}
+	if types := groupAlbumTypes(m.Group); len(types) > 0 {
+		fields["album_type"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: types}
 	}
 	for name, intent := range fields {
 		// 写入口根据规范化后的意图做最终判断；已读到的标记无需打开批次。
@@ -125,7 +120,7 @@ func groupFields(e catalog.CurationEvidence, m MatchResult) map[string]catalog.C
 	if m.Rule != "partial_subset" && m.Rule != "partial_superset" {
 		r.Title, r.Artists = m.GroupTitle, m.Credits
 	}
-	return missingFields(e, r)
+	return externalReleaseFields(e, r)
 }
 
 type groupPlan struct {
@@ -322,7 +317,7 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 		}
 		basis = fmt.Sprintf("MusicBrainz 发行 %s，依据%s", r.ID, methodNames[m.Method])
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release", ObjectID: e.ID, ExternalID: r.ID, ExternalGroupID: r.Group.ID})
-		fields = missingFields(e, *r)
+		fields = externalReleaseFields(e, *r)
 	} else if m.Level == "release_group" {
 		fields = groupFields(e, m)
 		request.External = curation.ExternalSummary{Title: summaryText(m.GroupTitle), Artist: summaryText(credits(m.Credits)), DiscCount: len(e.DiscPositions()), TrackCount: len(e.Tracks)}
@@ -430,7 +425,7 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 			return nil
 		}
 		return write(ctx, step, func(batch, key string) error {
-			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: credit, OnlyEmpty: true, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: source, BatchID: batch, Key: key})
+			result, err := writer.Apply(ctx, curation.Request{ArtistCredit: credit, ExpectedScan: e.FieldInputs, ConfirmedBy: request.ConfirmedBy, ConversationID: request.ConversationID, ReleaseID: e.ID, Fields: fields, Source: source, BatchID: batch, Key: key})
 			record(result.OperationID)
 			return err
 		})

@@ -203,7 +203,7 @@ func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, exte
 	if err != nil {
 		return MatchPlan{}, err
 	}
-	if err := supplementGroup(ctx, m.sources, "musicbrainz", e, &match); err != nil {
+	if err := supplementGroup(ctx, m.sources, "musicbrainz", &match); err != nil {
 		return MatchPlan{}, err
 	}
 	p, err := planMatch(ctx, m.db, e, match)
@@ -667,7 +667,7 @@ func (m *ModelMatcher) ResumeConfirmation(ctx context.Context, item curation.Pen
 	write := matchWritePlan{evidence: before, group: groupPlan{result: s.GroupResult, joinID: s.JoinID, link: s.LinkGroup},
 		links: curation.LinkRequest{ReleaseID: item.TargetID, ExternalSource: "musicbrainz", Method: s.Match.Method, Confidence: "certain", External: s.External, Links: s.Links}}
 	if s.Match.Release != nil {
-		write.fields = missingFields(before, *s.Match.Release)
+		write.fields = externalReleaseFields(before, *s.Match.Release)
 		write.albumCredit = &curation.ReleaseArtistCredit{ReleaseID: s.Match.Release.ID, Artists: s.Match.Release.Artists}
 	} else if s.Match.Level == "release_group" {
 		write.fields = groupFields(before, s.Match)

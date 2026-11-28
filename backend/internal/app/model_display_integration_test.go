@@ -17,7 +17,7 @@ func applyMusicBrainzGroupType(t *testing.T, f *curationFixture, release string)
 	applied, err := f.writer.Apply(t.Context(), curation.Request{
 		ReleaseID: release,
 		Key:       uuid.New(),
-		OnlyEmpty: true,
+
 		Source: curation.Source{
 			Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal,
 			Basis: "MusicBrainz 发行组类型", MatchOperationID: match.OperationID,

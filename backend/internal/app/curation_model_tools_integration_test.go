@@ -131,7 +131,7 @@ func TestPostgreSQLCurationToolsAutoCorrectRelease(t *testing.T) {
 	}{
 		{"clear", f.a, "edition", clearChange, "invalid_correction"},
 		{"out_of_batch", f.b, "edition", setChange("其他发行"), "out_of_batch"},
-		{"manual_override", f.a, "label", setChange("模型厂牌"), "manual_override"},
+		{"under_manual", f.a, "label", setChange("模型厂牌"), ""},
 		{"set", f.a, "edition", setChange("模型版本"), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,7 +147,7 @@ func TestPostgreSQLCurationToolsAutoCorrectRelease(t *testing.T) {
 			requireCurationOK(t, err)
 			var result curation.Applied
 			requireCurationOK(t, json.Unmarshal(out, &result))
-			f.textOwner(t, "edition", "模型版本", result.OperationID)
+			f.textOwner(t, tc.field, tc.change.(map[string]any)["value"].(string), result.OperationID)
 			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE id=$1 AND batch_id=$2 AND actor_id=$3
 				AND origin->>'conversation_id'=$4 AND origin->>'provider_kind'='model'
 				AND origin->>'provider'='acme-model--x' AND origin->>'basis'=$5 AND octet_length(origin->>'basis')=500`,

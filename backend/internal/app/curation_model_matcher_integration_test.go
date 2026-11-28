@@ -152,8 +152,8 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 	}
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, f.a, remote.ID)
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, track, remote.Media[0].Tracks[0].RecordingID)
-	f.assertCount(t, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='barcode' AND text_value=$2`, f.a, remote.Barcode)
-	f.assertCount(t, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='label'`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='barcode' AND text_value=$2`, f.a, remote.Barcode)
+	f.assertCount(t, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='label'`, f.a)
 	f.assertCount(t, 1, `SELECT count(*) FROM releases WHERE id=$1 AND group_id=$2`, f.a, otherGroup)
 
 	state := f.assertRelease(t, f.a, "matched", "model")
@@ -179,7 +179,7 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 		t.Fatalf("按批撤销=%+v，期望撤销余下三条", result)
 	}
 	f.assertCount(t, 1, `SELECT count(*) FROM releases WHERE id=$1 AND group_id=$2`, f.a, f.groupA)
-	f.assertCount(t, 0, `SELECT count(*) FROM release_auto_values WHERE operation_id IN ($1,$2)`, got.OperationIDs[1], got.OperationIDs[2])
+	f.assertCount(t, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE operation_id IN ($1,$2)`, got.OperationIDs[1], got.OperationIDs[2])
 }
 
 func TestPostgreSQLCurationModelRecording(t *testing.T) {

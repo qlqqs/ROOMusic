@@ -36,6 +36,6 @@ func TestPostgreSQLCorrectionDirectoryTitleAndArtistSearchEvidence(t *testing.T)
 		search.FieldSources["title"] != "model_inferred" || search.FieldSources["album_artist"] != "model_inferred" {
 		t.Fatalf("识别应读取修正的标题与艺人：%q、%q、%v", search.Title, search.AlbumArtist, search.FieldSources)
 	}
-	b3RequireCount(t, app, 2, `SELECT count(*) FROM release_auto_values v JOIN operations o ON o.id=v.operation_id
+	b3RequireCount(t, app, 2, `SELECT count(*) FROM catalog_release_automatic_fields v JOIN operations o ON o.id=v.operation_id
 		WHERE release_id=$1 AND v.writer_level=1 AND o.origin->>'mode'='model_correction'`, id)
 }

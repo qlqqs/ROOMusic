@@ -1,8 +1,6 @@
 package app
 
 import (
-	"maps"
-	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -151,22 +149,16 @@ func TestPostgreSQLCurationCOnlyEmpty(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
 	f.correct(t, f.a, 1, map[string]any{"title": setChange("人工标题"), "year": nullChange})
-	old := f.apply(t, f.a, "fixture", "", map[string]any{"label": "自动厂牌", "edition": nil})
+	f.apply(t, f.a, "fixture", "", map[string]any{"label": "自动厂牌", "edition": nil})
 	req := autoRequest(f.a, "fixture", "", map[string]any{
 		"title": "新标题", "year": 2020, "label": "新厂牌", "edition": "新版本", "barcode": "1234",
 	})
-	req.OnlyEmpty = true
+
 	got, err := f.writer.Apply(t.Context(), req)
-	if err != nil || !uuid.Valid(got.OperationID) || !slices.Equal(got.Written, []string{"barcode"}) || !maps.Equal(got.Skipped,
-		map[string]string{"title": "occupied", "year": "occupied", "label": "occupied", "edition": "occupied"}) {
-		t.Fatalf("OnlyEmpty=%+v，期望只写条码，人工和自动层的非空值与显式空占位均跳过，错误=%v", got, err)
+	if err != nil || len(got.Written) != len(req.Fields) || len(got.Skipped) != 0 {
+		t.Fatalf("外部字段写入 %+v，错误 %v", got, err)
 	}
-	f.textOwner(t, "title", "", "")
-	f.textOwner(t, "year", "", "")
-	f.textOwner(t, "label", "自动厂牌", old)
+	f.textOwner(t, "label", "新厂牌", got.OperationID)
 	f.textOwner(t, "barcode", "1234", got.OperationID)
-	if n := countRows(t, f.application, `SELECT count(*) FROM release_auto_values
- WHERE release_id=$1 AND field='edition' AND mode='null' AND operation_id=$2`, f.a, old); n != 1 {
-		t.Fatalf("自动设空的原行保留数=%d，期望 1", n)
-	}
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='人工标题' AND year IS NULL`, f.a)
 }

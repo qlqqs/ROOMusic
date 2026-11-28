@@ -632,7 +632,7 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 	}
 
 	for _, id := range []string{sourceID, targetID} {
-		if err := refreshGovernedRelease(ctx, tx, id); err != nil {
+		if err := RefreshReleaseFields(ctx, tx, id); err != nil {
 			return operations.Outcome{}, err
 		}
 	}

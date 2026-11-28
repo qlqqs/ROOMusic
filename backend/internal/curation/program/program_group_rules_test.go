@@ -186,7 +186,12 @@ func TestProgramGroupYearField(t *testing.T) {
 			if tc.change != nil {
 				tc.change(&ev)
 			}
-			if got := groupFields(ev, MatchResult{Rule: "partial_subset", GroupFirstReleaseDate: tc.date}); len(got) != 0 {
+			got := groupFields(ev, MatchResult{Rule: "partial_subset", GroupFirstReleaseDate: tc.date})
+			if tc.date == "1998" && tc.name != "suppressed-year" {
+				if got["year"].Value != 1998 {
+					t.Fatalf("外部年份=%+v", got)
+				}
+			} else if len(got) != 0 {
 				t.Fatalf("意外的年份写入 %+v", got)
 			}
 		})

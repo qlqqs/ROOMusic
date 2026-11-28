@@ -79,7 +79,7 @@ func IsMissingSourceMatch(err error) bool {
 	return errors.Is(err, sources.ErrNotFound) || errors.Is(err, sources.ErrInvalidQuery)
 }
 
-// CheckModelCorrection 在形成待审提案前使用与写入相同的版本、人工优先及不再提出规则。
+// CheckModelCorrection 在形成待审提案前使用与写入相同的版本和不再提出规则。
 func (w *Writer) CheckModelCorrection(ctx context.Context, id string, revision int64, changes map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel) error {
 	return w.checkModelFields(ctx, id, "", false, revision, changes, level)
 }
@@ -126,23 +126,11 @@ func (w *Writer) checkModelFields(ctx context.Context, releaseID, trackID string
 	if revision != locked.EditRevision() {
 		return operations.Conflict("revision_conflict", "版本已变更")
 	}
-	manual, err := loadManualFields(ctx, tx, target, id)
-	if err != nil {
-		return err
-	}
-	for name := range fields {
-		if _, ok := manual[name]; ok {
-			return operations.Conflict("manual_override", "字段已有人工修正")
-		}
-	}
-	written, result, err := filterAutoFields(ctx, tx, target, id, definitions, locked, fields, false, level)
+	written, result, err := filterAutoFields(ctx, tx, target, id, definitions, locked, fields, level, nil)
 	if err != nil {
 		return err
 	}
 	for _, reason := range result.Skipped {
-		if reason == "lower_priority" {
-			return operations.Conflict("nothing_to_apply", "提案含更高级别已写入的字段")
-		}
 		if reason == "suppressed" {
 			return operations.Conflict("nothing_to_apply", "提案含已标记不再提出的字段值")
 		}

@@ -247,7 +247,7 @@ type CorrectionField struct {
 
 // ValueAfterClear 返回清除人工修正后实际显示的值，包括自动层明确设空的情况。
 func (f CorrectionField) ValueAfterClear() any {
-	if f.Auto != nil {
+	if f.Auto != nil && !f.Auto.HiddenByScan {
 		return f.Auto.Value
 	}
 	return f.ScanValue
@@ -482,7 +482,7 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 		if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id=$1::uuid`, request.ReleaseID); err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := refreshGovernedRelease(ctx, tx, request.ReleaseID); err != nil {
+		if err := RefreshReleaseFields(ctx, tx, request.ReleaseID); err != nil {
 			return operations.Outcome{}, err
 		}
 		state, err := loadCorrectionState(ctx, tx, request.ReleaseID)

@@ -151,7 +151,7 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
 
 ## 7. 与扫描的关系
 
-- 扫描只更新 `releases` 的扫描值与证据，不碰 `release_corrections`、`release_auto_values`、`edit_revision`、`auto_revision`、`operations`、`releases.group_id`（既有发行），也不更新组行（M4 的默认版本列）：
+- 扫描只更新 `releases` 的扫描值与证据，不碰 `release_corrections`、`release_external_values`、模型值表、`edit_revision`、`auto_revision`、`operations`、`releases.group_id`（既有发行），也不更新组行（M4 的默认版本列）：
   修正按视图继续生效、人工归组保持，这是结构保证而不是约定（真实重扫用例守住，见第 9 节）。
 - 扫描值在打开编辑框与提交之间变化不算冲突：`set` 与 `null` 的结果与扫描值无关；`clear` 的结果是提交时的自动值或扫描值，响应返回实际有效值。
 - **已知限制（G8）**：成员关系不连续而新建发行时（整张替换等），新发行按扫描值显示、单独成组；旧发行的修正与归组留在旧发行上（不可见但保留，记录里 `visible: false`），

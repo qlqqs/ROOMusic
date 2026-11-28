@@ -30,10 +30,10 @@ func applyTrackAuto(t *testing.T, f *curationFixture, r curation.TrackRequest) s
 func requireTrackAutoOwner(t *testing.T, f *curationFixture, track, field, value, owner string) {
 	t.Helper()
 	if owner == "" {
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM track_auto_values WHERE track_id=$1 AND field=$2`, track, field)
+		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1 AND field=$2`, track, field)
 		return
 	}
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_auto_values WHERE track_id=$1 AND field=$2 AND text_value=$3 AND operation_id=$4`, track, field, value, owner)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1 AND field=$2 AND text_value=$3 AND operation_id=$4`, track, field, value, owner)
 }
 
 func correctTrackForCuration(t *testing.T, f *curationFixture, track string, revision int, changes map[string]any) governance.TrackCorrectionResult {
@@ -55,14 +55,14 @@ func TestPostgreSQLTrackAutoApply(t *testing.T) {
 		return trackAutoRequest(track, f.a, "fixture", "", values)
 	}
 	manual := correctTrackForCuration(t, f, track, 1, map[string]any{"title": setChange("人工标题")})
-	onlyEmpty := request(map[string]any{"title": "外部标题", "artist": "外部艺人"})
-	onlyEmpty.OnlyEmpty = true
-	result, err := f.writer.ApplyTrack(t.Context(), onlyEmpty)
+	externalFields := request(map[string]any{"title": "外部标题", "artist": "外部艺人"})
+
+	result, err := f.writer.ApplyTrack(t.Context(), externalFields)
 	requireCurationOK(t, err)
-	if !slices.Equal(result.Written, []string{"artist"}) || !maps.Equal(result.Skipped, map[string]string{"title": "occupied"}) {
-		t.Fatalf("只补空缺的结果 %+v", result)
+	if !slices.Equal(result.Written, []string{"title", "artist"}) || len(result.Skipped) != 0 {
+		t.Fatalf("外部字段写入结果 %+v", result)
 	}
-	requireTrackAutoOwner(t, f, track, "title", "", "")
+	requireTrackAutoOwner(t, f, track, "title", "外部标题", result.OperationID)
 	requireTrackAutoOwner(t, f, track, "artist", "外部艺人", result.OperationID)
 
 	expectSkipped := func(r curation.TrackRequest, want map[string]string) {
@@ -73,24 +73,23 @@ func TestPostgreSQLTrackAutoApply(t *testing.T) {
 			t.Fatalf("跳过结果=%+v，期望原因 %v", applied, want)
 		}
 	}
-	onlyEmpty.Key = uuid.New()
-	expectSkipped(onlyEmpty, map[string]string{"title": "occupied", "artist": "occupied"})
+	externalFields.Key = uuid.New()
+	expectSkipped(externalFields, map[string]string{"title": "unchanged", "artist": "unchanged"})
 	model := request(map[string]any{"title": "模型标题", "artist": "模型艺人"})
 	model.ExpectedRevision, model.Source.Kind = manual.Revision, "model"
-	_, err = f.writer.ApplyTrack(t.Context(), model)
-	curationCRequireProblem(t, err, 409, "manual_override")
-	requireTrackAutoOwner(t, f, track, "artist", "外部艺人", result.OperationID)
+	modelOwner := applyTrackAuto(t, f, model)
+	requireTrackAutoOwner(t, f, track, "artist", "模型艺人", modelOwner)
 
 	stale := request(map[string]any{"artist": "其他发行艺人"})
 	stale.ReleaseID = f.b
 	_, err = f.writer.ApplyTrack(t.Context(), stale)
 	curationCRequireProblem(t, err, 409, "item_stale")
 
-	shadow := applyTrackAuto(t, f, request(map[string]any{"title": "外部标题"}))
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title='人工标题' AND artist='外部艺人'`, track)
-	expectSkipped(request(map[string]any{"title": "外部标题"}), map[string]string{"title": "unchanged"})
+	shadow := applyTrackAuto(t, f, request(map[string]any{"title": "另一个外部标题"}))
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title='人工标题' AND artist='模型艺人'`, track)
+	expectSkipped(request(map[string]any{"title": "另一个外部标题"}), map[string]string{"title": "unchanged"})
 	f.undo(t, shadow)
-	expectSkipped(request(map[string]any{"title": "外部标题", "artist": "外部艺人"}), map[string]string{"title": "suppressed", "artist": "unchanged"})
+	expectSkipped(request(map[string]any{"title": "另一个外部标题", "artist": "外部艺人"}), map[string]string{"title": "suppressed", "artist": "unchanged"})
 }
 
 func TestPostgreSQLTrackAutoRevert(t *testing.T) {
@@ -101,13 +100,13 @@ func TestPostgreSQLTrackAutoRevert(t *testing.T) {
 	newValues := trackAutoRequest(track, f.a, "second", "", map[string]any{"title": "新标题", "artist": "新艺人"})
 	second := applyTrackAuto(t, f, newValues)
 
-	requireAPIError(t, f.revert(t, &f.admin, first, uuid.New()), 409, "revert_conflict")
+	f.undo(t, first)
 	requireTrackAutoOwner(t, f, track, "title", "新标题", second)
 	requireTrackAutoOwner(t, f, track, "artist", "新艺人", second)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_suppressions WHERE target_id=$1`, track)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_suppressions WHERE target_id=$1`, track)
 
 	reverted := f.undo(t, second)
-	requireTrackAutoOwner(t, f, track, "title", "旧标题", first)
+	requireTrackAutoOwner(t, f, track, "title", "", "")
 	requireTrackAutoOwner(t, f, track, "artist", "", "")
 	b3RequireCount(t, f.application, 2, `
 		SELECT count(*) FROM curation_suppressions
@@ -121,7 +120,6 @@ func TestPostgreSQLTrackAutoRevert(t *testing.T) {
 		t.Fatalf("撤销后重新提出的结果 %+v", got)
 	}
 
-	f.undo(t, first)
 	requireTrackAutoOwner(t, f, track, "title", "", "")
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title=$2`, track, scannedTitle)
 }
@@ -215,7 +213,7 @@ func TestPostgreSQLTrackAutoConcurrent(t *testing.T) {
 	queue := func(value string, waiters int) <-chan outcome {
 		t.Helper()
 		r := trackAutoRequest(track, f.a, "fixture", "", map[string]any{"title": value})
-		r.OnlyEmpty = true
+
 		done := make(chan outcome, 1)
 		go func() {
 			result, err := f.writer.ApplyTrack(ctx, r)
@@ -239,10 +237,10 @@ func TestPostgreSQLTrackAutoConcurrent(t *testing.T) {
 	requireCurationOK(t, tx.Rollback())
 	winner, loser := <-first, <-second
 	requireCurationOK(t, winner.err)
-	curationCRequireProblem(t, loser.err, 409, "nothing_to_apply")
-	if !uuid.Valid(winner.result.OperationID) || !slices.Equal(winner.result.Written, []string{"title"}) || loser.result.Skipped["title"] != "occupied" {
+	requireCurationOK(t, loser.err)
+	if !uuid.Valid(winner.result.OperationID) || !slices.Equal(winner.result.Written, []string{"title"}) || !slices.Equal(loser.result.Written, []string{"title"}) {
 		t.Fatalf("并发写入结果 %+v / %+v", winner.result, loser.result)
 	}
-	requireTrackAutoOwner(t, f, track, "title", "先排队的值", winner.result.OperationID)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='track_auto_correction'`, f.a)
+	requireTrackAutoOwner(t, f, track, "title", "后排队的值", loser.result.OperationID)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='track_auto_correction'`, f.a)
 }

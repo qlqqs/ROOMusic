@@ -61,6 +61,7 @@ type CurationObservation struct {
 }
 
 type CurationTrack struct {
+	ScanTitle, ScanArtist                                            string                           `json:"-"`
 	Comments                                                         []metadata.ScanComment           `json:"-"`
 	FirstArtistCredit                                                string                           `json:"-"`
 	Legacy                                                           LegacyCandidates                 `json:"-"`
@@ -108,7 +109,7 @@ type CurationEvidence struct {
 	Legacy                               LegacyCandidates  `json:"-"`
 	LocalTitle                           string            `json:"local_title,omitempty"`
 	LocalArtist                          string            `json:"local_artist,omitempty"`
-	// 补空计划采用的字段输入，人工字段会由写入事务跳过。
+	// 保存写入时复核的原始扫描依据。
 	FieldInputs map[string]json.RawMessage `json:"-"`
 	// 由整理写入方在受治理事务中复核。
 	StaleAuto                                         []StaleAutoFields                `json:"-"`
@@ -175,6 +176,9 @@ func LoadCurationEvidence(ctx context.Context, q Queryer, releaseIDs []string, a
 	if err := loadCurationTracks(ctx, q, releaseIDs, result, true); err != nil {
 		return nil, err
 	}
+	if err := loadStaleFields(ctx, q, releaseIDs, result); err != nil {
+		return nil, err
+	}
 	if err := loadMatchArtistIDs(ctx, q, releaseIDs, result); err != nil {
 		return nil, err
 	}
@@ -208,20 +212,20 @@ const curationReleaseLinkJoin = `
 const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest(releases.id),releases.group_id::text,COALESCE(releases.candidate_kind,''),
  releases.artist,COALESCE(releases.media_type,''),to_jsonb(releases.scan_version_terms),
  ` + releasesql.ScanFieldsJSON + ` || COALESCE(c.values,'{}'::jsonb),
- COALESCE(c.present,'{}'::jsonb),
- COALESCE(a.values,'{}'::jsonb),a.stale,COALESCE(a.local->>'title',''),COALESCE(a.local->>'album_artist',''),coalesce(a.local->>'catalog_number',''),coalesce(a.local->>'barcode',''),
+ COALESCE(c.present,'{}'::jsonb), ` + releasesql.ScanFieldsJSON + `,
+ COALESCE(a.values,'{}'::jsonb),COALESCE(a.local->>'title',''),COALESCE(a.local->>'album_artist',''),coalesce(a.local->>'catalog_number',''),coalesce(a.local->>'barcode',''),
  COALESCE((SELECT jsonb_object_agg(v.field,v.value ORDER BY v.id)
  FROM curation_correction_values v WHERE v.release_id=releases.id AND v.track_id IS NULL AND v.withdrawn_by IS NULL
  AND ((v.field IN ('medium','region') AND EXISTS(SELECT FROM curation_correction_scopes s
  WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest) AND v.release_id=ANY(s.release_ids)))
- OR (v.field='edition' AND NOT coalesce(c.present ? 'edition',false) AND EXISTS(SELECT FROM release_auto_values av
+ OR (v.field='edition' AND NOT coalesce(c.present ? 'edition',false) AND EXISTS(SELECT FROM catalog_release_automatic_fields av
  WHERE av.release_id=v.release_id AND av.field='edition' AND av.operation_id=v.operation_id
  AND (av.scan_basis IS NULL OR av.scan_basis=(` + releasesql.ScanFieldsJSON + `)->'edition'))))), '{}'),
  COALESCE((SELECT jsonb_object_agg(coalesce(v.track_id,v.release_id)::text,v.value ORDER BY v.id) FROM curation_correction_values v
  JOIN curation_correction_scopes s ON s.directory_key=v.directory_key AND s.operation_id=v.operation_id AND s.source_digest=v.source_digest
  WHERE v.release_id=releases.id AND v.field='alias' AND v.withdrawn_by IS NULL
  AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field='artist')),'{}'),
- COALESCE((SELECT jsonb_object_agg(v.display_field,true) FROM curation_correction_values v JOIN release_auto_values av
+ COALESCE((SELECT jsonb_object_agg(v.display_field,true) FROM curation_correction_values v JOIN catalog_release_automatic_fields av
  ON av.release_id=v.release_id AND av.operation_id=v.operation_id AND av.field=v.display_field
  WHERE v.release_id=releases.id AND v.track_id IS NULL AND (av.scan_basis IS NULL OR av.scan_basis=(` + releasesql.ScanFieldsJSON + `)->v.display_field) AND NOT (v.sources @? '$[*].tag')),'{}'),
  COALESCE((SELECT jsonb_object_agg(field_key,selected_source) FROM release_field_decisions
@@ -242,9 +246,8 @@ const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest
  ) c ON true
  LEFT JOIN LATERAL (
     SELECT jsonb_object_agg(field,COALESCE(to_jsonb(text_value),to_jsonb(year_value),to_jsonb(list_value))) FILTER (WHERE valid) AS values,
-           jsonb_object_agg(field,operation_id) FILTER (WHERE NOT valid) AS stale,
            jsonb_object_agg(field,text_value) FILTER (WHERE valid AND writer_level=1 AND o.origin->>'mode' IN ('local_cleanup','model_correction')) AS local
-    FROM release_auto_values LEFT JOIN operations o ON o.id=operation_id AND writer_level=1
+    FROM catalog_release_display_fields LEFT JOIN operations o ON o.id=operation_id AND writer_level=1
     CROSS JOIN LATERAL (SELECT scan_basis IS NULL OR scan_basis=(` + releasesql.ScanFieldsJSON + `)->field AS valid) validity
     WHERE release_id=releases.id
  ) a ON true
@@ -264,10 +267,10 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 		var e CurationEvidence
 		var localNumber, localBarcode string
 		var aliases, replaceable, modelVersionClues []byte
-		var values, corrected, automatic, stale, decisions, media, versionTerms []byte
+		var scanInputs, values, corrected, automatic, decisions, media, versionTerms []byte
 		var artworkKey sql.NullString
-		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.MediaType, &versionTerms, &values, &corrected,
-			&automatic, &stale, &e.LocalTitle, &e.LocalArtist, &localNumber, &localBarcode, &modelVersionClues, &aliases, &replaceable, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
+		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.MediaType, &versionTerms, &values, &corrected, &scanInputs,
+			&automatic, &e.LocalTitle, &e.LocalArtist, &localNumber, &localBarcode, &modelVersionClues, &aliases, &replaceable, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
 			&e.MatchOperationID, &e.GroupExternalID, &e.GroupChangeSource, &e.YearUncertain); err != nil {
 			return nil, err
 		}
@@ -278,19 +281,12 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 			Genre                          []string
 			Year                           int
 		}
-		if stale != nil {
-			var fields StaleAutoFields
-			if err := json.Unmarshal(stale, &fields.Owners); err != nil {
-				return nil, err
-			}
-			e.StaleAuto = append(e.StaleAuto, fields)
-		}
 		var sources map[string]string
 		var autoValues map[string]json.RawMessage
 		for _, column := range []struct {
 			raw    []byte
 			target any
-		}{{modelVersionClues, &e.ModelVersionClues}, {aliases, &e.LocalAliases}, {replaceable, &e.PathCorrections}, {values, &fields}, {values, &e.FieldInputs}, {corrected, &e.Corrected}, {automatic, &autoValues}, {decisions, &sources}, {media, &e.Media}, {versionTerms, &e.ScanVersionTerms}} {
+		}{{modelVersionClues, &e.ModelVersionClues}, {aliases, &e.LocalAliases}, {replaceable, &e.PathCorrections}, {values, &fields}, {scanInputs, &e.FieldInputs}, {corrected, &e.Corrected}, {automatic, &autoValues}, {decisions, &sources}, {media, &e.Media}, {versionTerms, &e.ScanVersionTerms}} {
 			if err := json.Unmarshal(column.raw, column.target); err != nil {
 				return nil, err
 			}
@@ -409,7 +405,7 @@ func (e *CurationEvidence) setCurationBarcodes(barcode string, fromCue bool) {
 	}
 }
 
-const curationTrackSQL = `SELECT m.release_id::text,t.id::text,COALESCE(ct.text_value,t.title),COALESCE(ca.text_value,t.artist),
+const curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,COALESCE(ct.text_value,t.title),COALESCE(ca.text_value,t.artist),
  COALESCE((SELECT raw_value FROM artist_tag_evidence WHERE track_id=t.id AND role='track_artist'
     ORDER BY occurrence_index,tag_key COLLATE "C" LIMIT 1),''),
  COALESCE(ct.text_value,CASE WHEN valid.title THEN atitle.text_value END,t.title),COALESCE(ca.text_value,CASE WHEN valid.artist THEN aa.text_value END,t.artist),
@@ -417,7 +413,6 @@ const curationTrackSQL = `SELECT m.release_id::text,t.id::text,COALESCE(ct.text_
     FROM track_observations WHERE track_id=t.id AND field_name IS NOT NULL
     AND ($2 OR field_name IN ('title','artist','track_number','disc_number'))),'{}'::jsonb),
  ct.track_id IS NOT NULL,ca.track_id IS NOT NULL,atitle.track_id IS NOT NULL AND valid.title,aa.track_id IS NOT NULL AND valid.artist,
- CASE WHEN NOT valid.title THEN atitle.operation_id::text END,CASE WHEN NOT valid.artist THEN aa.operation_id::text END,
  m.position,t.disc_number,t.position,COALESCE(t.work_title,''),
  EXISTS(SELECT FROM track_identifiers WHERE track_id=t.id AND kind IN ('mb_work','acoustid') AND value<>''),
  COALESCE(round((CASE WHEN dd.duration_seconds>0 AND dd.duration_seconds<'Infinity'::float8
@@ -434,8 +429,8 @@ const curationTrackSQL = `SELECT m.release_id::text,t.id::text,COALESCE(ct.text_
  FROM media m JOIN tracks t ON t.medium_id=m.id AND t.source_status='present'
  LEFT JOIN track_corrections ct ON ct.track_id=t.id AND ct.field='title'
  LEFT JOIN track_corrections ca ON ca.track_id=t.id AND ca.field='artist'
- LEFT JOIN track_auto_values atitle ON atitle.track_id=t.id AND atitle.field='title'
- LEFT JOIN track_auto_values aa ON aa.track_id=t.id AND aa.field='artist'
+ LEFT JOIN catalog_track_display_fields atitle ON atitle.track_id=t.id AND atitle.field='title'
+ LEFT JOIN catalog_track_display_fields aa ON aa.track_id=t.id AND aa.field='artist'
  LEFT JOIN operations ot ON ot.id=atitle.operation_id AND atitle.writer_level=1
  LEFT JOIN operations oa ON oa.id=aa.operation_id AND aa.writer_level=1
  CROSS JOIN LATERAL (SELECT atitle.scan_basis IS NULL OR atitle.scan_basis=to_jsonb(t.title) AS title,
@@ -454,10 +449,10 @@ func loadCurationTracks(ctx context.Context, q Queryer, ids []string, result map
 	for rows.Next() {
 		var t CurationTrack
 		var releaseID string
-		var lyrics, staleTitle, staleArtist sql.NullString
+		var lyrics sql.NullString
 		var identifiers, observations, comments []byte
-		if err := rows.Scan(&releaseID, &t.ID, &t.Title, &t.Artist, &t.FirstArtistCredit, &t.EffectiveTitle, &t.EffectiveArtist,
-			&observations, &t.TitleCorrected, &t.ArtistCorrected, &t.TitleAutomatic, &t.ArtistAutomatic, &staleTitle, &staleArtist, &t.Disc, &t.DiscNumber, &t.Position, &t.WorkTitle,
+		if err := rows.Scan(&releaseID, &t.ID, &t.ScanTitle, &t.ScanArtist, &t.Title, &t.Artist, &t.FirstArtistCredit, &t.EffectiveTitle, &t.EffectiveArtist,
+			&observations, &t.TitleCorrected, &t.ArtistCorrected, &t.TitleAutomatic, &t.ArtistAutomatic, &t.Disc, &t.DiscNumber, &t.Position, &t.WorkTitle,
 			&t.OtherIdentifier, &t.DurationSeconds, &t.RelativePath, &t.LocalTitle, &t.LocalArtist, &t.SourceKind, &t.SourceRootID, &t.CueSheetPath, &t.ParentFile, &t.CueISRC,
 			&t.CueIndexFrames, &t.CueEndFrames, &lyrics, &t.ExternalLyrics, &t.ExternalID, &identifiers, &comments); err != nil {
 			return err
@@ -542,16 +537,6 @@ func loadCurationTracks(ctx context.Context, q Queryer, ids []string, result map
 					return err
 				}
 				e.collectLegacyField(&t, name, o.Value, metadata.LegacyDecodings(raw))
-			}
-			if staleTitle.Valid || staleArtist.Valid {
-				owners := map[string]string{}
-				if staleTitle.Valid {
-					owners["title"] = staleTitle.String
-				}
-				if staleArtist.Valid {
-					owners["artist"] = staleArtist.String
-				}
-				e.StaleAuto = append(e.StaleAuto, StaleAutoFields{TrackID: t.ID, Owners: owners})
 			}
 			e.Classical = e.Classical || t.WorkTitle != ""
 			e.Tracks = append(e.Tracks, t)
@@ -680,6 +665,37 @@ func loadMatchArtistIDs(ctx context.Context, q Queryer, ids []string, result map
 		}
 		if role == selected {
 			e.ArtistMBID = mbid
+			result[id] = e
+		}
+	}
+	return rows.Err()
+}
+
+// 同字段可有多个来源，按原操作分开作废，保证撤销能独立恢复它们。
+func loadStaleFields(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence) error {
+	rows, err := q.QueryContext(ctx, `SELECT release_id,track, jsonb_object_agg(field,operation_id) FROM (
+ SELECT releases.id AS release_id,'' AS track,a.field,a.operation_id FROM releases JOIN catalog_release_stored_fields a ON a.release_id=releases.id
+ WHERE releases.id=ANY($1::uuid[]) AND a.scan_basis<>(`+releasesql.ScanFieldsJSON+`)->a.field
+ UNION ALL SELECT m.release_id,t.id::text,a.field,a.operation_id FROM media m JOIN tracks t ON t.medium_id=m.id
+ JOIN catalog_track_stored_fields a ON a.track_id=t.id
+ WHERE m.release_id=ANY($1::uuid[]) AND t.source_status='present' AND a.field IN ('title','artist') AND a.scan_basis<>to_jsonb(t)->a.field
+ ) stale GROUP BY release_id,track,operation_id ORDER BY release_id,track,operation_id`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var candidate StaleAutoFields
+		var raw []byte
+		if err = rows.Scan(&id, &candidate.TrackID, &raw); err != nil {
+			return err
+		}
+		if err = json.Unmarshal(raw, &candidate.Owners); err != nil {
+			return err
+		}
+		if e, ok := result[id]; ok {
+			e.StaleAuto = append(e.StaleAuto, candidate)
 			result[id] = e
 		}
 	}

@@ -363,7 +363,7 @@ func recordRelaxedMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	}
 	samples.record(sampleBase+"revert-with-skipped", first[0], http.StatusOK)
 	f.suppressions(t, ids[0], 1)
-	if owner := programString(t, f.application, `SELECT operation_id FROM release_auto_values WHERE release_id=$1 AND field='edition'`, ids[0]); owner != differentOwner {
+	if owner := programString(t, f.application, `SELECT operation_id FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='edition'`, ids[0]); owner != differentOwner {
 		t.Fatalf("跳过冲突后当前字段持有者 %s，期望 %s", owner, differentOwner)
 	}
 	f.counts(t, 3, 2)

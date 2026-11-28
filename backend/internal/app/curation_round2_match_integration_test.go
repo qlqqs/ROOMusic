@@ -18,7 +18,7 @@ func TestPostgreSQL整理匹配地区版保留本地条码(t *testing.T) {
 		t.Helper()
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, target, remote)
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND barcode=$2 AND label=$3`, target, localBarcode, label)
-		b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='barcode'`, target)
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='barcode'`, target)
 	}
 
 	t.Run("程序按名字认组并保留本地条码", func(t *testing.T) {
@@ -44,7 +44,7 @@ func TestPostgreSQL整理匹配地区版保留本地条码(t *testing.T) {
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2`, entry.release, r.Group)
 		b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, entry.release)
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND barcode=$2`, entry.release, localBarcode)
-		b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field IN ('barcode','catalog_number','label','edition')`, entry.release)
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field IN ('barcode','catalog_number','label','edition')`, entry.release)
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results
             WHERE release_id=$1 AND source='musicbrainz' AND status='matched' AND accepted_differences=ARRAY['barcode_mismatch'] AND NOT found_via_hint`, entry.release)
 		var barcodeLookup, titleLookup, detailRead bool

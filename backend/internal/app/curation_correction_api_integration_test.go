@@ -155,8 +155,8 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 		}
 	}
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE operation_type='model_correction_withdrawal'`)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, b)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, a)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, b)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, a)
 	split := correctionSummary{Active: 1, Inactive: 1}
 	if got := check("?state=active", split, 1, true)[0].ReleaseID; got != b {
 		t.Fatalf("生效列表的发行是 %s，期望 %s", got, b)
@@ -178,7 +178,7 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	}
 	run, item = claimCorrection(t, f.writer)
 	completeCorrection(t, f, run, batch, item, fields...)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_auto_values WHERE release_id IN ($1,$2) AND field='title'`, a, b)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id IN ($1,$2) AND field='title'`, a, b)
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_values WHERE withdrawn_by IS NOT NULL`)
 
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='shelved',attempts=3,last_error='missing_row'`)
@@ -240,13 +240,13 @@ func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='夜航 [WEB]'`, a)
 
 	replacement := autoRequest(a, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "外部夜航"})
-	replacement.OnlyEmpty = true
+
 	external, err := f.writer.Apply(t.Context(), replacement)
 	requireCurationOK(t, err)
 	if len(external.Written) != 1 || len(external.Skipped) != 0 {
-		t.Fatalf("外部值应接管目录修正：%+v", external)
+		t.Fatalf("外部值应独立保存：%+v", external)
 	}
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='外部夜航'`, a)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='夜航 [WEB]'`, a)
 
 	var page struct {
 		Items []struct {
@@ -271,7 +271,7 @@ func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 		active bool
 		source map[string]any
 	}{
-		{a, "album"}:  {"夜航 [WEB]", false, directorySource},
+		{a, "album"}:  {"夜航 [WEB]", true, directorySource},
 		{a, "group"}:  {"夜航", true, directorySource},
 		{b, "group"}:  {"夜航", true, directorySource},
 		{b, "medium"}: {"WEB", true, fileSource},
@@ -322,29 +322,29 @@ func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 		curation.FillField{Target: a, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: file, Segment: &dir, Quote: "[WEB]"}},
 	)
 	get("progress-correction", curationBase+"/progress")
-	remote := autoRequest(a, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "接管的合成专辑"})
-	remote.OnlyEmpty = true
+	remote := autoRequest(a, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "外部合成专辑"})
+
 	external, err := f.writer.Apply(t.Context(), remote)
 	requireCurationOK(t, err)
 	if len(external.Written) != 1 {
-		t.Fatalf("样本需要外部值接管路径修正：%+v", external)
+		t.Fatalf("样本需要同时保存外部值与路径修正：%+v", external)
 	}
+	f.correct(t, a, 1, map[string]any{"title": setChange("人工核对的合成专辑")})
 	seedCurationListArtwork(t, f.application, a)
 	get("corrections-page", correctionAPI+"?page=1&page_size=1")
 	all := map[string]string{"scope": "all"}
-	skipped := post("corrections-revert-skipped", correctionAPI+"/revert", uuid.New(), all, 200)
-	result := decodeJSONMap(t, skipped)
-	rows := result["skipped"].([]any)
-	if result["reverted"] != float64(0) || len(rows) != 1 || rows[0].(map[string]any)["code"] != "revert_conflict" {
-		t.Fatalf("样本需要一个被接管而不能撤销的修正：%s", skipped.Body)
-	}
-	f.undo(t, external.OperationID)
 	key := uuid.New()
 	single := map[string]string{"scope": "release", "release_id": a}
 	reverted := post("corrections-revert", correctionAPI+"/revert", key, single, 200)
 	if decodeJSONMap(t, reverted)["reverted"] != float64(1) {
 		t.Fatalf("样本需要成功撤销：%s", reverted.Body)
 	}
+	skipped := post("corrections-revert-skipped", correctionAPI+"/revert", uuid.New(), all, 200)
+	result := decodeJSONMap(t, skipped)
+	if result["reverted"] != float64(0) || len(result["skipped"].([]any)) != 0 {
+		t.Fatalf("已撤销的范围应返回空结果：%s", skipped.Body)
+	}
+	f.undo(t, external.OperationID)
 	conflict := post("corrections-error-idempotency-conflict", correctionAPI+"/revert", key, all, 409)
 	requireAPIError(t, conflict, 409, "idempotency_conflict")
 	invalid := post("corrections-error-invalid-input", correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "unknown"}, 400)
@@ -417,5 +417,6 @@ func TestPostgreSQLCorrectionOperationAPISamples(t *testing.T) {
 		withdrawal["revertible"] != false || withdrawal["reverted_by"] != nil {
 		t.Fatalf("部分撤销操作状态错误：%+v", withdrawal)
 	}
+	recordModelCorrectionSamples(t, samples)
 	samples.finish()
 }

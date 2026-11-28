@@ -112,8 +112,8 @@ func (f *stewardMatchFixture) snapshot(t *testing.T) string {
  (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM releases r),
  (SELECT jsonb_agg(to_jsonb(g) ORDER BY g.id) FROM release_groups g),
  (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM external_links l),
- (SELECT jsonb_agg(to_jsonb(v) ORDER BY v.release_id,v.field) FROM release_auto_values v),
- (SELECT jsonb_agg(to_jsonb(v) ORDER BY v.track_id,v.field) FROM track_auto_values v),
+ (SELECT jsonb_agg(to_jsonb(v) ORDER BY v.release_id,v.field) FROM catalog_release_automatic_fields v),
+ (SELECT jsonb_agg(to_jsonb(v) ORDER BY v.track_id,v.field) FROM catalog_track_automatic_fields v),
  (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.release_id,r.source) FROM curation_release_match_results r),
  (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.release_id) FROM release_external_artworks a),
  (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.subject,s.target_id) FROM curation_work_states s),
@@ -176,11 +176,11 @@ func TestPostgreSQLStewardMatchExternalAlbum(t *testing.T) {
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='track'
  AND object_id=$1 AND external_id=$2 AND operation_id=$3`, track, remote.Tracks[i].ID, out.OperationID)
 	}
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='label'
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='label'
  AND text_value=$2 AND writer_level=$3 AND operation_id=ANY($4::uuid[])`, in.ReleaseID, remote.Label, catalog.LevelProgramExternal, out.OperationIDs)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='year'
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='year'
  AND year_value=2019 AND operation_id=ANY($2::uuid[])`, in.ReleaseID, out.OperationIDs)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1 AND field='title'`, in.ReleaseID)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, in.ReleaseID)
 	b3RequireCount(t, app, len(out.OperationIDs), `SELECT count(*) FROM operations WHERE id=ANY($1::uuid[])
  AND batch_id IS NULL AND actor_id=$2 AND origin->>'source'='chat' AND origin->>'provider_kind'='source'
  AND origin->>'provider'='steward'`, out.OperationIDs, f.admin.id)
@@ -331,8 +331,8 @@ func TestPostgreSQLStewardMatchExternalRevertAndSourceGate(t *testing.T) {
 		f.undo(t, id)
 	}
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE operation_id=ANY($1::uuid[])`, out.OperationIDs)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_auto_values WHERE release_id=$1`, in.ReleaseID)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM track_auto_values WHERE operation_id=ANY($1::uuid[])`, out.OperationIDs)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, in.ReleaseID)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE operation_id=ANY($1::uuid[])`, out.OperationIDs)
 	if got := programString(t, app, `SELECT COALESCE(label,'') FROM release_effective WHERE id=$1`, in.ReleaseID); got != beforeLabel {
 		t.Fatalf("撤销后厂牌 %q，期望 %q", got, beforeLabel)
 	}
