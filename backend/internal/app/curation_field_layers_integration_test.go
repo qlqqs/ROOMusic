@@ -102,8 +102,8 @@ func TestPostgreSQLFieldLayersScopedModelAndMusicBrainz(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLFieldLayersScopeRerunRetainsValues(t *testing.T) {
-	for _, mode := range []string{"真实重跑", "沿用旧行的已存范围"} {
+func TestPostgreSQLFieldLayersScopeRerunReplacesOwnership(t *testing.T) {
+	for _, mode := range []string{"真实重跑", "操作编号已换但只有旧值"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newCurationFixture(t)
 			f.enable(t)
@@ -125,11 +125,6 @@ func TestPostgreSQLFieldLayersScopeRerunRetainsValues(t *testing.T) {
 					curation.FillField{Target: release, Field: "medium", Value: "CD",
 						Source: curation.FillCitation{File: file, Tag: "COMMENT", Quote: "合成发行 [CD]"}})
 			}
-			scopeOwner := func(key string) string {
-				t.Helper()
-				return programString(t, app, `SELECT coalesce(operation_id::text,'') FROM curation_correction_scopes
-					WHERE directory_key=$1 AND status='done'`, key)
-			}
 			requireAccepted := func(key string) {
 				t.Helper()
 				b3RequireCount(t, app, 2, `SELECT count(DISTINCT answer->>'field')
@@ -145,7 +140,7 @@ func TestPostgreSQLFieldLayersScopeRerunRetainsValues(t *testing.T) {
 
 			run, item := claimCorrection(t, f.writer)
 			complete(run, item)
-			first := scopeOwner(item.ID)
+			first := correctionScopeOperation(t, f, item)
 			if !uuid.Valid(first) {
 				t.Fatalf("首轮完成范围没有操作编号，实际 %q", first)
 			}
@@ -157,15 +152,7 @@ func TestPostgreSQLFieldLayersScopeRerunRetainsValues(t *testing.T) {
 			original := storedRows()
 
 			if mode == "真实重跑" {
-				count, err := f.writer.RetryCorrections(t.Context(), f.admin.id, uuid.New(), release)
-				requireCurationOK(t, err)
-				if count != 1 {
-					t.Fatalf("期望重跑一个范围，实际 %d", count)
-				}
-				nextRun, nextItem := claimCorrection(t, f.writer)
-				if nextItem.ID != item.ID || nextItem.Digest != item.Digest {
-					t.Fatalf("重跑的范围或文件摘要变化：%s/%s → %s/%s", item.ID, item.Digest, nextItem.ID, nextItem.Digest)
-				}
+				nextRun, nextItem := claimCorrectionAgain(t, f, release, item)
 				complete(nextRun, nextItem)
 			} else {
 				// 复刻第二次操作完成且结果保留两项 accepted、值行仍归第一次操作的存储形状。
@@ -180,35 +167,34 @@ func TestPostgreSQLFieldLayersScopeRerunRetainsValues(t *testing.T) {
 				FROM rerun WHERE directory_key=$3`, first, uuid.New(), item.ID)
 				refreshFixtureLayers(t, app, release)
 			}
-			next := scopeOwner(item.ID)
+			next := correctionScopeOperation(t, f, item)
 			if !uuid.Valid(next) || next == first {
 				t.Errorf("重跑应完成一条新操作，首次 %q，重跑 %q", first, next)
 			}
 			requireAccepted(item.ID)
-			edition.requireDisplay(t, app, "model", scopedEdition)
-			medium.requireDisplay(t, app, "model", "cd")
 			const validModelRows = `SELECT count(*) FROM catalog_field_layers
 				WHERE release_id=$1 AND track_id IS NULL AND layer='model' AND field IN ('edition','media_type')
 				AND operation_id=$2 AND valid`
 
 			if mode == "真实重跑" {
+				edition.requireDisplay(t, app, "model", scopedEdition)
+				medium.requireDisplay(t, app, "model", "cd")
 				b3RequireCount(t, app, 2, validModelRows+` AND shown`, release, next)
 				b3RequireCount(t, app, 2, `SELECT count(*) FROM catalog_layer_values
 					WHERE release_id=$1 AND track_id IS NULL AND layer='model' AND field IN ('edition','media_type')
-					AND operation_id=$2 AND valid_context @> '{"scope_valid":true,"withdrawn":false}'`, release, first)
+					AND operation_id=$2 AND valid_context @> '{"scope_valid":false,"withdrawn":false}'`, release, first)
 
 				f.undo(t, next)
 				b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_values
 					WHERE release_id=$1 AND operation_id=$2 AND field IN ('edition','medium') AND withdrawn_by IS NOT NULL`, release, next)
-				b3RequireCount(t, app, 2, validModelRows+` AND shown`, release, first)
-				edition.requireDisplay(t, app, "model", scopedEdition)
-				medium.requireDisplay(t, app, "model", "cd")
+				b3RequireCount(t, app, 0, validModelRows, release, first)
+				edition.requireDisplay(t, app, "scan", "扫描版本")
+				medium.requireDisplay(t, app, "scan", "web")
 				return
 			}
 			if got := storedRows(); got != original {
-				t.Errorf("重跑应沿用首次写入的 edition 与 medium 行，首次为 %s，重跑后为 %s", original, got)
+				t.Errorf("历史值应保留首次写入的操作编号，首次为 %s，重跑后为 %s", original, got)
 			}
-			b3RequireCount(t, app, 2, validModelRows+` AND shown`, release, first)
 			requireInvalid := func(t *testing.T) {
 				t.Helper()
 				edition.requireLayer(t, app, expectedFieldLayer{"model", scopedEdition, false, false})
@@ -216,6 +202,11 @@ func TestPostgreSQLFieldLayersScopeRerunRetainsValues(t *testing.T) {
 				edition.requireDisplay(t, app, "scan", "扫描版本")
 				medium.requireDisplay(t, app, "scan", "web")
 			}
+			requireInvalid(t)
+			mustExec(t, app, `UPDATE curation_correction_scopes SET operation_id=$2 WHERE directory_key=$1`, item.ID, first)
+			refreshFixtureLayers(t, app, release)
+			edition.requireDisplay(t, app, "model", scopedEdition)
+			medium.requireDisplay(t, app, "model", "cd")
 			t.Run("文件摘要变化", func(t *testing.T) {
 				mustExec(t, app, `UPDATE curation_correction_scopes SET source_digest=source_digest||'-changed' WHERE directory_key=$1`, item.ID)
 				refreshFixtureLayers(t, app, release)
