@@ -29,27 +29,26 @@ type AudioFormat struct {
 
 // ComparedRelease 是对比表里的一列。DurationSeconds 是总时长：只要有一首曲目的时长未知（零、负数与非有限值都算未知），
 // 就是 nil，不拿已知的部分冒充总数（与发行详情页头部的规则一致）；
-// Formats 按曲目数降序、再按编码、位深、采样率排序，没有曲目时是空数组。CorrectedFields 和 AutoFields 与发行详情相同。
+// Formats 按曲目数降序、再按编码、位深、采样率排序，没有曲目时是空数组。FieldLayers 与发行详情相同。
 type ComparedRelease struct {
-	AlbumTypes      []string      `json:"album_types"`
-	ID              string        `json:"id"`
-	Title           string        `json:"title"`
-	Artist          string        `json:"artist"`
-	AlbumArtist     *string       `json:"album_artist"`
-	Year            *int          `json:"year"`
-	Edition         *string       `json:"edition"`
-	Label           *string       `json:"label"`
-	CatalogNumber   *string       `json:"catalog_number"`
-	Barcode         *string       `json:"barcode"`
-	Genres          []string      `json:"genres"`
-	SourceType      *string       `json:"source_type"`
-	MediaType       *string       `json:"media_type"`
-	MediumCount     int64         `json:"medium_count"`
-	TrackCount      int64         `json:"track_count"`
-	DurationSeconds *float64      `json:"duration_seconds"`
-	Formats         []AudioFormat `json:"formats"`
-	CorrectedFields []string      `json:"corrected_fields"`
-	AutoFields      []string      `json:"auto_fields,omitempty"`
+	AlbumTypes      []string              `json:"album_types"`
+	ID              string                `json:"id"`
+	Title           string                `json:"title"`
+	Artist          string                `json:"artist"`
+	AlbumArtist     *string               `json:"album_artist"`
+	Year            *int                  `json:"year"`
+	Edition         *string               `json:"edition"`
+	Label           *string               `json:"label"`
+	CatalogNumber   *string               `json:"catalog_number"`
+	Barcode         *string               `json:"barcode"`
+	Genres          []string              `json:"genres"`
+	SourceType      *string               `json:"source_type"`
+	MediaType       *string               `json:"media_type"`
+	MediumCount     int64                 `json:"medium_count"`
+	TrackCount      int64                 `json:"track_count"`
+	DurationSeconds *float64              `json:"duration_seconds"`
+	Formats         []AudioFormat         `json:"formats"`
+	FieldLayers     map[string]ShownField `json:"field_layers"`
 }
 
 // ReleaseComparison 是版本对比的响应。ReleaseCount 是完整的可见版本数，可以大于 Releases 的长度；
@@ -141,14 +140,12 @@ func (s *Store) LoadReleaseComparison(ctx context.Context, groupID string) (Rele
 	if err := s.loadComparedFormats(ctx, ids, index, comparison.Releases); err != nil {
 		return ReleaseComparison{}, err
 	}
-	fields, err := loadReleaseFieldNames(ctx, s.database, ids)
+	fields, err := s.shownLayers(ctx, ids, false)
 	if err != nil {
 		return ReleaseComparison{}, err
 	}
 	for position, id := range ids {
-		names := fields[id]
-		comparison.Releases[position].CorrectedFields = names.corrected
-		comparison.Releases[position].AutoFields = names.automatic
+		comparison.Releases[position].FieldLayers = fields[id]
 	}
 	return comparison, nil
 }

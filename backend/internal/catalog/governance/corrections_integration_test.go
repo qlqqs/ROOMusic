@@ -468,10 +468,10 @@ func TestPostgreSQLCorrectedValuesAreConsistentAcrossReads(t *testing.T) {
 		t.Fatalf("group search = %+v, %v", groups, err)
 	}
 	header, err := fixture.store.LoadReleaseHeader(ctx, zulu.releaseID)
-	if err != nil || header.Revision != 2 || !reflect.DeepEqual(header.CorrectedFields, []string{"title", "album_artist", "year"}) {
+	if err != nil || header.Revision != 2 || header.FieldLayers["title"].Layer != "manual" || header.FieldLayers["album_artist"].Layer != "manual" || header.FieldLayers["year"].Layer != "manual" {
 		t.Fatalf("header = %+v, %v; want revision 2 and the corrected fields in the fixed order", header, err)
 	}
-	if untouched, err := fixture.store.LoadReleaseHeader(ctx, beta.releaseID); err != nil || untouched.Revision != 1 || untouched.CorrectedFields == nil || len(untouched.CorrectedFields) != 0 {
+	if untouched, err := fixture.store.LoadReleaseHeader(ctx, beta.releaseID); err != nil || untouched.Revision != 1 || untouched.FieldLayers["title"].Layer != "scan" {
 		t.Fatalf("an uncorrected release header = %+v, %v; want revision 1 and an empty, non-nil list", untouched, err)
 	}
 }

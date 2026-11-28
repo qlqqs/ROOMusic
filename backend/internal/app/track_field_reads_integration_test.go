@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -81,8 +81,14 @@ func TestPostgreSQLTrackFieldReads(t *testing.T) {
 			}
 			row := detail.Media[0].Tracks[0]
 			checkFields(t, "发行详情", row.ID, row.Title, row.Artist)
-			if !reflect.DeepEqual(row.CorrectedFields, fields) || row.AutoFields != nil {
-				t.Errorf("曲目标记为人工 %v、自动 %v，期望人工 %v 且省略自动", row.CorrectedFields, row.AutoFields, fields)
+			for _, field := range []string{"title", "artist"} {
+				want := "scan"
+				if slices.Contains(fields, field) {
+					want = "manual"
+				}
+				if row.FieldLayers[field].Layer != want {
+					t.Errorf("%s 来源=%v，期望 %s", field, row.FieldLayers[field], want)
+				}
 			}
 			var summaries struct {
 				Items []catalog.TrackSummary `json:"items"`

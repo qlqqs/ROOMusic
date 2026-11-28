@@ -25,7 +25,7 @@ type comparisonResponse struct {
 		Formats         []struct {
 			TrackCount int `json:"track_count"`
 		} `json:"formats"`
-		CorrectedFields []string `json:"corrected_fields"`
+		Layers map[string]struct{ Layer string } `json:"field_layers"`
 	} `json:"releases"`
 }
 
@@ -51,7 +51,7 @@ func TestPostgreSQLComparisonAPIPermissionsErrorsAndReads(t *testing.T) {
 	}
 	first := automatic.Releases[0]
 	if first.Title != "Album A" || first.Year == nil || *first.Year != 1998 || first.MediumCount != 1 || first.TrackCount != 1 || first.DurationSeconds != nil ||
-		len(first.Formats) != 1 || first.Formats[0].TrackCount != 1 || first.CorrectedFields == nil || len(first.CorrectedFields) != 0 {
+		len(first.Formats) != 1 || first.Formats[0].TrackCount != 1 || first.Layers["title"].Layer != "scan" {
 		t.Fatalf("version A in the comparison = %+v", first)
 	}
 

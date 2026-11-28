@@ -1,6 +1,11 @@
 package catalog
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
+)
 
 // 以下类型是 Release 读取投影，JSON 标签是 REST 合同的一部分，由 catalog REST 合同规范约束。
 
@@ -39,24 +44,24 @@ type ReleaseTrackWork struct {
 }
 
 type ReleaseTrack struct {
-	CorrectedFields []string          `json:"corrected_fields,omitempty"`
-	AutoFields      []string          `json:"auto_fields,omitempty"`
-	ID              string            `json:"id"`
-	Title           string            `json:"title"`
-	Artist          string            `json:"artist"`
-	ArtistRefs      []ArtistRef       `json:"artist_refs"`
-	Position        int               `json:"position"`
-	Source          string            `json:"source"`
-	SourceKind      string            `json:"source_kind"`
-	DurationSeconds *float64          `json:"duration_seconds"`
-	Codec           *string           `json:"codec"`
-	BitDepth        *int              `json:"bit_depth"`
-	SampleRate      *int              `json:"sample_rate"`
-	Channels        *int              `json:"channels"`
-	Bitrate         *int              `json:"bitrate"`
-	Cue             *ReleaseCue       `json:"cue"`
-	Work            *ReleaseTrackWork `json:"work"`
-	Credits         []ReleaseCredit   `json:"credits"`
+	Works           []fieldresolve.Work   `json:"works"`
+	FieldLayers     map[string]ShownField `json:"field_layers"`
+	ID              string                `json:"id"`
+	Title           string                `json:"title"`
+	Artist          string                `json:"artist"`
+	ArtistRefs      []ArtistRef           `json:"artist_refs"`
+	Position        int                   `json:"position"`
+	Source          string                `json:"source"`
+	SourceKind      string                `json:"source_kind"`
+	DurationSeconds *float64              `json:"duration_seconds"`
+	Codec           *string               `json:"codec"`
+	BitDepth        *int                  `json:"bit_depth"`
+	SampleRate      *int                  `json:"sample_rate"`
+	Channels        *int                  `json:"channels"`
+	Bitrate         *int                  `json:"bitrate"`
+	Cue             *ReleaseCue           `json:"cue"`
+	Work            *ReleaseTrackWork     `json:"work"`
+	Credits         []ReleaseCredit       `json:"credits"`
 }
 
 type ReleaseMedium struct {
@@ -80,36 +85,47 @@ type ReleaseCredit struct {
 	ArtistRefs []ArtistRef `json:"artist_refs"`
 }
 
-type ReleaseEvidenceSummary struct {
-	Field      string `json:"field"`
-	Source     string `json:"source"`
-	Confidence string `json:"confidence"`
-	Action     string `json:"action"`
-	RuleID     string `json:"rule_id"`
-}
-
 type ReleaseDetail struct {
+	ReleaseDates
 	MusicBrainzNames []MatchName `json:"musicbrainz_names"`
 	ReleaseSummary
-	CandidateKind string                   `json:"candidate_kind"`
-	Genres        []string                 `json:"genres"`
-	CatalogNumber *string                  `json:"catalog_number"`
-	Label         *string                  `json:"label"`
-	Barcode       *string                  `json:"barcode"`
-	Media         []ReleaseMedium          `json:"media"`
-	Credits       []ReleaseCredit          `json:"credits"`
-	Evidence      []ReleaseEvidenceSummary `json:"evidence"`
+	CandidateKind string                `json:"candidate_kind"`
+	Genres        []string              `json:"genres"`
+	CatalogNumber *string               `json:"catalog_number"`
+	Label         *string               `json:"label"`
+	Barcode       *string               `json:"barcode"`
+	Media         []ReleaseMedium       `json:"media"`
+	Credits       []ReleaseCredit       `json:"credits"`
+	FieldLayers   map[string]ShownField `json:"field_layers"`
+	Provenance    []FieldProvenance     `json:"provenance"`
 	// Revision 是发行的人工修改版本号（修正、归组与撤销共用；扫描从不改它），写操作用它做预期版本。
-	// CorrectedFields 是有人工修正的字段名（固定顺序，没有时为空数组），不含修正值的来源与操作者。
-	Revision        int64    `json:"revision"`
-	CorrectedFields []string `json:"corrected_fields"`
+	Revision int64 `json:"revision"`
+}
+
+type FieldValue struct {
+	ShownField
+	Value json.RawMessage `json:"value"`
+}
+
+type OverriddenValue struct {
+	FieldValue
+	Valid  bool   `json:"valid"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type FieldProvenance struct {
+	Field   string `json:"field"`
+	TrackID string `json:"track_id,omitempty"`
+	FieldValue
+	Overridden []OverriddenValue `json:"overridden"`
 }
 
 type ReleaseFieldEvidence struct {
-	ReleaseEvidenceSummary
-	Value      *string  `json:"value"`
-	Candidates []string `json:"candidates"`
-	ReasonCode *string  `json:"reason_code"`
+	Field   string `json:"field"`
+	TrackID string `json:"track_id,omitempty"`
+	OverriddenValue
+	Shown    bool            `json:"shown"`
+	Evidence json.RawMessage `json:"evidence"`
 }
 
 type ReleaseGroupingEvidence struct {

@@ -472,7 +472,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | `get_artist` | 成员 | `id`* | `LoadArtist`（名字固定为服务层首批 20 条） | — |
 | `list_artist_albums` | 成员 | `id`*、`q`、`participation`：`any`、分页 | `ListArtistAlbums` | `participation=appears_on` 见[艺人 REST 接口](./artist-contracts.md#rest) |
 | `list_artist_tracks` | 成员 | `id`*、`role`*、分页 | `ListArtistTracks` | — |
-| `get_release_evidence` | 管理员 | `id`* | `LoadReleaseEvidence`（先确认版本存在） | 来源路径是音乐目录以下的相对路径；没有标签原始 JSON 与歌词 |
+| `get_release_evidence` | 管理员 | `id`* | `LoadProvenance`（先确认版本存在） | 返回字段的显示层和被覆盖的值，省略歌词、路径、引文 |
 | `list_release_issues` | 管理员 | `status`：`open`（默认）/`reviewed`、`category`：`fields/grouping/missing_tracks`、分页 | `governance.Store.ListIssues` → `{items, summary, pagination}` | — |
 | `get_release_issues` | 管理员 | `id`*、分页 | `LoadReleaseIssues`；`missing_tracks.pagination` 只分缺失曲目明细 | 核对信息只留 `{operation_id, reviewed_at}`，含依据令牌、不含核对人 |
 | `list_scans` | 管理员 | 分页 | `library.Service.ListScans` → `{items, pagination}` | `root_progress` 只有 `{index, total, id}`，没有根目录名称 |

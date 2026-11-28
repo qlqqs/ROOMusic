@@ -3,9 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"maps"
-	"slices"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
@@ -155,73 +153,6 @@ func DecodeManualIntent(field, mode string, raw []byte) (CorrectionIntent, error
 	return intent, nil
 }
 
-type fieldNames struct {
-	corrected []string
-	automatic []string
-}
-
-// loadReleaseFieldNames 批量读取两个来源的字段名，按 CorrectableFields 排序，人工修正优先。
-func loadReleaseFieldNames(ctx context.Context, database Queryer, releaseIDs []string) (map[string]fieldNames, error) {
-	return loadFieldNames(ctx, database, releaseIDs, EditableReleaseFields, `SELECT release_id::text,field,layer='manual' FROM catalog_field_layers
-		WHERE release_id=ANY($1::uuid[]) AND track_id IS NULL AND shown AND layer IN ('manual','model','external','program')`)
-}
-
-func loadTrackFieldNames(ctx context.Context, database Queryer, ids []string) (map[string]fieldNames, error) {
-	return loadFieldNames(ctx, database, ids, EditableTrackFields, `SELECT track_id::text,field,layer='manual' FROM catalog_field_layers
-		WHERE track_id=ANY($1::uuid[]) AND shown AND layer IN ('manual','model','external','program')`)
-}
-
-func loadFieldNames(ctx context.Context, database Queryer, ids []string, order []CorrectableField, query string) (map[string]fieldNames, error) {
-	rows, err := database.QueryContext(ctx, query, ids)
-	if err != nil {
-		return nil, fmt.Errorf("%w: load field names: %w", ErrQuery, err)
-	}
-	defer rows.Close()
-	fieldsByID := make(map[string]map[string]bool, len(ids))
-	for rows.Next() {
-		var id, field string
-		var corrected bool
-		if err := rows.Scan(&id, &field, &corrected); err != nil {
-			return nil, err
-		}
-		fields := fieldsByID[id]
-		if fields == nil {
-			fields = make(map[string]bool, len(order))
-			fieldsByID[id] = fields
-		}
-		fields[field] = fields[field] || corrected
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	namesByID := make(map[string]fieldNames, len(ids))
-	for _, id := range ids {
-		if _, done := namesByID[id]; done {
-			continue
-		}
-		fields := fieldsByID[id]
-		names := fieldNames{corrected: []string{}}
-		for _, field := range order {
-			switch corrected, present := fields[field.Name]; {
-			case corrected:
-				names.corrected = append(names.corrected, field.Name)
-			case present:
-				names.automatic = append(names.automatic, field.Name)
-			}
-			delete(fields, field.Name)
-		}
-		for _, name := range slices.Sorted(maps.Keys(fields)) {
-			if fields[name] {
-				names.corrected = append(names.corrected, name)
-			} else {
-				names.automatic = append(names.automatic, name)
-			}
-		}
-		namesByID[id] = names
-	}
-	return namesByID, nil
-}
-
 func IsReleaseListField(name string) bool {
 	for _, field := range CorrectableFields {
 		if field.Name == name {
@@ -320,20 +251,36 @@ type ShownField struct {
 }
 
 func (s *Store) ShownFieldLayers(ctx context.Context, releaseID, trackID string) (map[string]ShownField, error) {
-	rows, err := s.database.QueryContext(ctx, `SELECT field,layer,CASE WHEN layer='external' THEN source END
- FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NOT DISTINCT FROM nullif($2,'')::uuid AND shown`, releaseID, trackID)
+	id := strings.ToLower(releaseID)
+	if trackID != "" {
+		id = strings.ToLower(trackID)
+	}
+	layers, err := s.shownLayers(ctx, []string{id}, trackID != "")
+	return layers[id], err
+}
+
+func (s *Store) shownLayers(ctx context.Context, ids []string, tracks bool) (map[string]map[string]ShownField, error) {
+	column, predicate := "release_id", "track_id IS NULL AND release_id=ANY($1::uuid[])"
+	if tracks {
+		column, predicate = "track_id", "track_id=ANY($1::uuid[])"
+	}
+	rows, err := s.database.QueryContext(ctx, `SELECT `+column+`::text,field,layer,CASE WHEN layer='external' THEN source END
+ FROM catalog_field_layers WHERE shown AND `+predicate, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	layers := map[string]ShownField{}
+	layers := make(map[string]map[string]ShownField, len(ids))
+	for _, id := range ids {
+		layers[id] = map[string]ShownField{}
+	}
 	for rows.Next() {
-		var name string
+		var id, name string
 		var field ShownField
-		if err := rows.Scan(&name, &field.Layer, &field.Source); err != nil {
+		if err := rows.Scan(&id, &name, &field.Layer, &field.Source); err != nil {
 			return nil, err
 		}
-		layers[name] = field
+		layers[id][name] = field
 	}
 	return layers, rows.Err()
 }

@@ -7,29 +7,22 @@
     "artist": "未知艺术家",
     "artist_refs": [],
     "artwork": null,
-    "attention_count": 2,
+    "attention_count": 0,
     "barcode": null,
     "candidate_kind": "ordinary_directory",
     "catalog_number": null,
-    "corrected_fields": [],
+    "country": null,
     "credits": [],
     "edition": null,
-    "evidence": [
-      {
-        "action": "uncertain_apply",
-        "confidence": "low",
-        "field": "artist",
-        "rule_id": "majority_v1",
-        "source": "display_fallback"
+    "field_layers": {
+      "album_title": {
+        "layer": "program"
       },
-      {
-        "action": "uncertain_apply",
-        "confidence": "low",
-        "field": "title",
-        "rule_id": "majority_v1",
-        "source": "folder_fallback"
+      "title": {
+        "layer": "scan"
       }
-    ],
+    },
+    "first_release_date": null,
     "genres": [],
     "group_title": null,
     "id": "00000000-0000-4000-8000-000000000001",
@@ -50,13 +43,31 @@
             "credits": [],
             "cue": null,
             "duration_seconds": 0.5,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": 5644800,
             "source": "01.dff",
             "source_kind": "dff_diin",
             "title": "01",
-            "work": null
+            "work": null,
+            "works": []
           }
         ]
       }
@@ -65,6 +76,56 @@
     "medium_count": 1,
     "merged_releases": [],
     "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_title",
+        "layer": "program",
+        "overridden": [],
+        "value": "dff"
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "dff"
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "未知艺术家"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 500
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "01"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      }
+    ],
+    "release_date": null,
     "revision": 1,
     "source_type": null,
     "title": "dff",

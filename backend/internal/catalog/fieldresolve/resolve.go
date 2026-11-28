@@ -108,16 +108,17 @@ func (rows Rows) first(field string, layers ...string) (LayerRow, bool) {
 	return LayerRow{}, false
 }
 
-// RoleCreditParts 返回角色署名拆分；Display("role_credits") 返回扫描原文。
+// RoleCreditParts 返回角色署名拆分；显示值优先采用扫描原文，其后采用有效外部署名。
 func (rows Rows) RoleCreditParts() (LayerRow, bool) {
 	return rows.first(roleCredits, rolePartLayers...)
 }
 
 // LayerRule 控制候选有效性、同层择优与是否按来源分别保留行。
 type LayerRule struct {
-	Valid    func(Object, Candidate) bool
-	Prefer   func(candidate, current Candidate) bool
-	BySource bool
+	Valid         func(Object, Candidate) bool
+	InvalidReason func(Object, Candidate) string
+	Prefer        func(candidate, current Candidate) bool
+	BySource      bool
 }
 
 type Registry struct {
@@ -254,7 +255,14 @@ func (rule LayerRule) selectRows(f Field, obj Object, layer string, rank int, ca
 		}
 		v, valid := f.value(c)
 		c.Field = f.Name
-		valid = valid && (rule.Valid == nil || rule.Valid(obj, c))
+		reason := ""
+		if rule.InvalidReason != nil {
+			reason = rule.InvalidReason(obj, c)
+		}
+		if reason == "" && (!valid || (rule.Valid != nil && !rule.Valid(obj, c))) {
+			reason = "invalid_value"
+		}
+		valid = reason == ""
 		source := ""
 		if rule.BySource {
 			source = c.Source
@@ -271,6 +279,12 @@ func (rule LayerRule) selectRows(f Field, obj Object, layer string, rank int, ca
 		}
 		row := LayerRow{Field: f.Name, Layer: layer, Source: c.Source, OperationID: c.OperationID,
 			Value: v, Evidence: c.Evidence, Rank: rank, Valid: valid}
+		if !valid {
+			row.Evidence = encode(struct {
+				Reason   string          `json:"invalid_reason"`
+				Original json.RawMessage `json:"original,omitempty"`
+			}{reason, c.Evidence})
+		}
 		slots[source] = choice{row, c}
 	}
 	rows := make(Rows, 0, len(slots))
@@ -279,6 +293,13 @@ func (rule LayerRule) selectRows(f Field, obj Object, layer string, rank int, ca
 	}
 	slices.SortFunc(rows, func(a, b LayerRow) int { return strings.Compare(a.Source, b.Source) })
 	return rows
+}
+
+func basisReason(obj Object, c Candidate) string {
+	if sameBasis(obj, c) {
+		return ""
+	}
+	return "stale"
 }
 
 func sameBasis(obj Object, c Candidate) bool {

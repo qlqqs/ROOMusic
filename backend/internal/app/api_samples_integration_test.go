@@ -317,6 +317,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 		VALUES($1::uuid,$2,'image/webp',640,480,'sample-cover.webp','embedded')`, releaseID, strings.Repeat("c", 64)); err != nil {
 		t.Fatalf("insert artwork fixture: %v", err)
 	}
+	refreshFixtureLayers(t, application, releaseID)
 	samples.record("release-groups/list-one-with-artwork", call(http.MethodGet, "/api/v1/release-groups?page_size=1", nil, admin), http.StatusOK)
 
 	// 目录恢复与操作记录；再补一条失败记录（当前后端不会写入失败操作，但表允许，界面必须能显示）。
@@ -1021,10 +1022,11 @@ func recordListeningSamples(t *testing.T, application *integrationTestApplicatio
 	samples.record("listening/plays-cleared", call(http.MethodDelete, "/api/v1/me/plays", nil, admin), http.StatusOK)
 }
 
-// recordCorrectionSamples 记录发行字段修正接口：修正状态、设值与设空的成功响应、修正后的状态与详情（带 corrected_fields），
+// recordCorrectionSamples 记录发行字段修正接口：修正状态、设值与设空的成功响应、修正后的状态与详情（带字段来源），
 // 以及无效修正、没有变化与过期版本三种错误。素材是 recordAlbumDetailSamples 扫描出的合成双碟专辑。
 func recordCorrectionSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
 	t.Helper()
+	recordProvenanceSamples(t, samples)
 	var releaseID string
 	if err := application.database.QueryRow(`SELECT id::text FROM releases WHERE title='Sample Symphonies'`).Scan(&releaseID); err != nil {
 		t.Fatalf("read the release to correct: %v", err)
@@ -1067,6 +1069,7 @@ func recordTrackCorrectionSamples(t *testing.T, application *integrationTestAppl
 		"artist": map[string]string{"mode": "set", "value": "合成演奏者"},
 	}}
 	samples.record("tracks/corrections-patched", call(http.MethodPatch, path, body, admin, idempotencyHeader(uuid.New())), http.StatusOK)
+	samples.record("tracks/get", call(http.MethodGet, "/api/v1/tracks/"+trackID, nil, admin), http.StatusOK)
 	samples.record("releases/get-track-corrected", call(http.MethodGet, "/api/v1/releases/"+releaseID, nil, admin), http.StatusOK)
 	samples.record("operations/track-correction-list", call(http.MethodGet, "/api/v1/operations?release_id="+releaseID, nil, admin), http.StatusOK)
 	samples.record("errors/track-revision-conflict", call(http.MethodPatch, path, body, admin, idempotencyHeader(uuid.New())), http.StatusConflict)
@@ -1872,4 +1875,24 @@ func isPersonalAPISample(name string) bool {
 	return strings.HasPrefix(name, "favorites/") || strings.HasPrefix(name, "ratings/") ||
 		strings.HasPrefix(name, "playlists/") || strings.HasPrefix(name, "errors/personal-") ||
 		strings.HasPrefix(name, "errors/rating-")
+}
+
+func recordProvenanceSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	f := newConfiguredCorrectionGroupFixture(t)
+	const directory = "合成专辑 (黑胶版)"
+	release, track := seedCorrectionRelease(t, f.application, f.rootID, directory, "合成专辑 (黑胶版)")
+	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"黑胶版"}]}' WHERE id=$1`, track)
+	projectCorrections(t, f.application, release)
+	run, item := claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, f.batch(t, "model"), item, curation.FillField{Target: release, Field: "edition", Value: "黑胶版", Source: curation.FillCitation{File: item.Releases[0].Files[0].ID, Tag: "COMMENT", Quote: "黑胶版"}})
+	f.apply(t, release, "musicbrainz", "", map[string]any{"label": "合成唱片", "edition": "外部版本", "barcode": "1234567890123"})
+	mustExec(t, f.application, `WITH snap AS (INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+ VALUES('musicbrainz','release',$2,'/synthetic',jsonb_build_object('label','合成唱片','barcode','1234567890123','disambiguation','外部版本'),now()) RETURNING id)
+ UPDATE release_external_values SET snapshot_id=snap.id FROM snap WHERE release_id=$1 AND source='musicbrainz'`, release, uuid.New())
+	mustExec(t, f.application, `UPDATE releases SET barcode='9876543210123' WHERE id=$1`, release)
+	_, revision, _ := f.state(t, release)
+	f.correct(t, release, int(revision), map[string]any{"year": setChange(1998)})
+	samples.record("releases/get-provenance", f.application.request(t, http.MethodGet, "/api/v1/releases/"+release, nil, &f.ordinary, nil), http.StatusOK)
+	samples.record("releases/evidence-provenance", f.application.request(t, http.MethodGet, "/api/v1/releases/"+release+"/evidence", nil, &f.admin, nil), http.StatusOK)
 }

@@ -1,9 +1,8 @@
 package app
 
 import (
-	"encoding/json"
 	"net/http"
-	"slices"
+	"reflect"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -19,11 +18,10 @@ func TestPostgreSQLCurationE1ReleaseAutoFields(t *testing.T) {
 	f.correct(t, f.a, 1, map[string]any{"title": setChange("人工标题 A"), "label": setChange("人工厂牌")})
 
 	type releaseFields struct {
-		ID        string          `json:"id"`
-		Auto      json.RawMessage `json:"auto_fields"`
-		Corrected []string        `json:"corrected_fields"`
+		ID     string                            `json:"id"`
+		Layers map[string]struct{ Layer string } `json:"field_layers"`
 	}
-	check := func(t *testing.T, autoB, correctedB []string) {
+	check := func(t *testing.T, titleB string) {
 		t.Helper()
 		var comparison struct{ Releases []releaseFields }
 		path := comparisonPath(f.groupA)
@@ -36,41 +34,30 @@ func TestPostgreSQLCurationE1ReleaseAutoFields(t *testing.T) {
 			compared[release.ID] = release
 		}
 		for _, want := range []struct {
-			id              string
-			auto, corrected []string
+			id     string
+			layers map[string]string
 		}{
-			{f.a, []string{"album_artist", "year"}, []string{"title", "label"}},
-			{f.b, autoB, correctedB},
+			{f.a, map[string]string{"album_artist": "external", "year": "scan", "title": "manual", "label": "manual"}},
+			{f.b, map[string]string{"title": titleB}},
 		} {
 			detailPath := "/api/v1/releases/" + want.id
 			var detail releaseFields
 			getJSON(t, f.application, &f.ordinary, detailPath, &detail)
-			for _, response := range []struct {
-				path string
-				got  releaseFields
-			}{{detailPath, detail}, {path, compared[want.id]}} {
-				got := response.got
-				if got.ID != want.id || got.Corrected == nil || !slices.Equal(got.Corrected, want.corrected) {
-					t.Errorf("%s 的版本 %s：id=%s，corrected_fields=%v，期望 %v", response.path, want.id, got.ID, got.Corrected, want.corrected)
-				}
-				if want.auto == nil {
-					if got.Auto != nil {
-						t.Errorf("%s 的版本 %s：auto_fields 应省略，实际为 %s", response.path, want.id, got.Auto)
-					}
-					continue
-				}
-				var auto []string
-				if err := json.Unmarshal(got.Auto, &auto); err != nil || !slices.Equal(auto, want.auto) {
-					t.Errorf("%s 的版本 %s：auto_fields=%s，期望 %v，解析错误=%v", response.path, want.id, got.Auto, want.auto, err)
+			if detail.ID != want.id || !reflect.DeepEqual(detail.Layers, compared[want.id].Layers) {
+				t.Fatalf("详情与版本对比来源不一致：%+v %+v", detail, compared[want.id])
+			}
+			for name, layer := range want.layers {
+				if got := detail.Layers[name].Layer; got != layer {
+					t.Errorf("%s 显示层为 %q，期望 %q", name, got, layer)
 				}
 			}
 		}
 	}
-	t.Run("另一个版本没有自动值", func(t *testing.T) { check(t, nil, nil) })
+	t.Run("另一个版本没有自动值", func(t *testing.T) { check(t, "scan") })
 	f.apply(t, f.b, "fixture-catalog", "", map[string]any{"title": "自动标题 B"})
-	t.Run("另一个版本有不同的自动字段", func(t *testing.T) { check(t, []string{"title"}, nil) })
+	t.Run("另一个版本有不同的自动字段", func(t *testing.T) { check(t, "scan") })
 	f.correct(t, f.b, revisionB, map[string]any{"title": setChange("人工标题 B")})
-	t.Run("另一个版本的自动值均被人工修正覆盖", func(t *testing.T) { check(t, nil, []string{"title"}) })
+	t.Run("另一个版本的自动值均被人工修正覆盖", func(t *testing.T) { check(t, "manual") })
 }
 
 func e1SuppressionIDs(t *testing.T, f *curationFixture) map[string]string {

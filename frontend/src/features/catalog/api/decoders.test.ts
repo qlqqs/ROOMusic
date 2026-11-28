@@ -125,13 +125,13 @@ describe("decodeReleaseComparison", () => {
       year: null,
       label: "Corrected Label",
       genres: ["Romantic", "Classical"],
-      corrected_fields: ["title", "year", "genre", "label"],
+      field_layers: { title: {layer: "manual"}, year: {layer: "manual"}, genre: {layer: "manual"}, label: {layer: "manual"} },
       medium_count: 2,
       track_count: 3,
       duration_seconds: 720,
       formats: [{ codec: "flac", bit_depth: 16, sample_rate: 44100, track_count: 3 }],
     });
-    expect(decoded.releases[1]?.corrected_fields).toEqual([]);
+    expect(decoded.releases[1]?.field_layers.title?.layer).toEqual("scan");
   });
 
   it("自动选择时 default_release_id 是 null；时长与格式参数未知时是 null", () => {
@@ -164,7 +164,7 @@ describe("decodeReleaseComparison", () => {
     ["release_count 为 0", withValue(comparison, ["release_count"], 0)],
     ["缺少 releases", without(comparison, ["releases"])],
     ["版本缺少 formats", without(comparison, ["releases", 0, "formats"])],
-    ["版本缺少 corrected_fields", without(comparison, ["releases", 0, "corrected_fields"])],
+    ["版本缺少 field_layers", without(comparison, ["releases", 0, "field_layers"])],
     ["版本缺少 duration_seconds", without(comparison, ["releases", 0, "duration_seconds"])],
     ["时长为负", withValue(comparison, ["releases", 0, "duration_seconds"], -1)],
     ["年份为 0", withValue(comparison, ["releases", 0, "year"], 0)],
@@ -206,24 +206,24 @@ describe("decodeReleaseDetail", () => {
     expect(first?.credits.map((credit) => credit.role)).toEqual(["lyricist", "composer", "arranger", "conductor", "performer"]);
     expect(first).toMatchObject({ duration_seconds: 240, codec: "flac", bit_depth: 16, sample_rate: 44100, channels: 2, bitrate: null, cue: null });
     expect(release.credits).toEqual([{ role: "album_artist", name: "Sample Orchestra", detail: null, artist_refs: [] }]);
-    expect(release.evidence).toHaveLength(9);
+    expect(release.provenance).toContainEqual(expect.objectContaining({field: "album_artist", layer: "scan", value: "Sample Orchestra"}));
   });
 
   it("解码人工修改版本号与有人工修正的字段名", () => {
-    expect(decodeReleaseDetail(double)).toMatchObject({ revision: 1, corrected_fields: [] });
+    expect(decodeReleaseDetail(double)).toMatchObject({ revision: 1, field_layers: { title: {layer: "scan"} } });
     expect(decodeReleaseDetail(sampleBody("releases/get-corrected"))).toMatchObject({
       title: "Sample Symphonies (corrected)",
       year: null,
       label: "Corrected Label",
       genres: ["Romantic", "Classical"],
       revision: 2,
-      corrected_fields: ["title", "year", "genre", "label"],
+      field_layers: { title: {layer: "manual"}, year: {layer: "manual"}, genre: {layer: "manual"}, label: {layer: "manual"} },
     });
   });
 
-  it("修正字段名按字符串解码：后端新增可修正字段不会让页面解码失败；最多 16 个", () => {
-    expect(decodeReleaseDetail(withValue(double, ["corrected_fields"], ["title", "some_future_field"])).corrected_fields).toEqual(["title", "some_future_field"]);
-    expect(() => decodeReleaseDetail(withValue(double, ["corrected_fields"], Array.from({ length: 17 }, () => "title")))).toThrow(d.DecodeError);
+  it("字段来源保留统一字段名并校验外部来源", () => {
+    expect(decodeReleaseDetail(withValue(double, ["field_layers"], { future_field: {layer:"program"} })).field_layers).toEqual({ future_field: {layer:"program"} });
+    expect(() => decodeReleaseDetail(withValue(double, ["field_layers"], { title: {layer:"external"} }))).toThrow(d.DecodeError);
   });
 
   it("解码单曲专辑：大多数版本字段为空，封面存在", () => {
@@ -240,7 +240,7 @@ describe("decodeReleaseDetail", () => {
   });
 
   it("词表字段按字符串解码：后端新增的来源、处理方式与分类不会让解码失败", () => {
-    const changed = withValue(withValue(withValue(double, ["evidence", 0, "source"], "future_source"), ["evidence", 0, "action"], "future_action"), ["candidate_kind"], "future_kind");
+    const changed = withValue(double, ["candidate_kind"], "future_kind");
     expect(decodeReleaseDetail(changed)).toMatchObject({ candidate_kind: "future_kind" });
   });
 
@@ -271,26 +271,23 @@ describe("decodeReleaseDetail", () => {
     expect(() => decodeReleaseDetail(release(1, 101))).toThrow(d.DecodeError);
   });
 
-  it("Release 署名与证据摘要各最多 100 条", () => {
+  it("Release 署名最多 100 条", () => {
     const credit = { role: "producer", name: "Someone", detail: null, artist_refs: [] };
-    const evidence = (double as { evidence: unknown[] }).evidence[0];
     expect(decodeReleaseDetail(withValue(double, ["credits"], cloneItems(credit, 100))).credits).toHaveLength(100);
     expect(() => decodeReleaseDetail(withValue(double, ["credits"], cloneItems(credit, 101)))).toThrow(d.DecodeError);
-    expect(decodeReleaseDetail(withValue(double, ["evidence"], cloneItems(evidence, 100))).evidence).toHaveLength(100);
-    expect(() => decodeReleaseDetail(withValue(double, ["evidence"], cloneItems(evidence, 101)))).toThrow(d.DecodeError);
   });
 
   it.each([
     ["缺少 media", without(double, ["media"])],
     ["缺少 candidate_kind", without(double, ["candidate_kind"])],
     ["缺少 credits", without(double, ["credits"])],
-    ["缺少 evidence", without(double, ["evidence"])],
+    ["缺少 provenance", without(double, ["provenance"])],
     ["缺少 revision", without(double, ["revision"])],
     ["revision 为 0", withValue(double, ["revision"], 0)],
     ["revision 是字符串", withValue(double, ["revision"], "1")],
-    ["缺少 corrected_fields", without(double, ["corrected_fields"])],
-    ["corrected_fields 不是数组", withValue(double, ["corrected_fields"], null)],
-    ["corrected_fields 含空字符串", withValue(double, ["corrected_fields"], [""])],
+    ["缺少 field_layers", without(double, ["field_layers"])],
+    ["field_layers 不是对象", withValue(double, ["field_layers"], null)],
+    ["未知层", withValue(double, ["field_layers", "title", "layer"], "invalid")],
     ["label 是数字", withValue(double, ["label"], 5)],
     ["曲目缺少 id", without(double, ["media", 0, "tracks", 0, "id"])],
     ["曲目 id 不是 UUID", withValue(double, ["media", 0, "tracks", 0, "id"], "track-1")],
@@ -303,7 +300,7 @@ describe("decodeReleaseDetail", () => {
     ["封面宽度为 0", withValue(single, ["artwork", "width"], 0)],
     ["CUE 起始帧是字符串", withValue(cue, ["media", 0, "tracks", 0, "cue", "index_frames"], "0")],
     ["CUE 缺少 isrc 字段", without(cue, ["media", 0, "tracks", 0, "cue", "isrc"])],
-    ["证据缺少规则", without(double, ["evidence", 0, "rule_id"])],
+    ["来历缺少覆盖层", without(double, ["provenance", 0, "overridden"])],
   ])("拒绝：%s", (_name, input) => {
     expect(() => decodeReleaseDetail(input)).toThrow(d.DecodeError);
   });
@@ -316,17 +313,10 @@ describe("decodeReleaseEvidence", () => {
   it("解码管理员证据：字段值、候选、分组规则与来源引用", () => {
     const decoded = decodeReleaseEvidence(evidence);
     expect(decoded.truncated).toBe(false);
-    expect(decoded.fields).toHaveLength(9);
-    expect(decoded.fields[0]).toEqual({
-      field: "album_artist",
-      source: "tag",
-      confidence: "high",
-      action: "auto_apply",
-      rule_id: "majority_v1",
-      value: "Sample Orchestra",
-      candidates: ["Sample Orchestra"],
-      reason_code: null,
-    });
+    expect(decoded.fields).toContainEqual(expect.objectContaining({
+      field: "album_artist", layer:"scan", shown:true, valid:true,value:"Sample Orchestra",
+      evidence:expect.objectContaining({source_kind:"tag",confidence:"high",rule_id:"majority_v1",candidates:["Sample Orchestra"]}),
+    }));
     expect(decoded.grouping).toEqual({
       candidate_kind: "ordinary_directory",
       rule_id: "organizer_v2",
@@ -341,11 +331,9 @@ describe("decodeReleaseEvidence", () => {
     expect(decoded.truncated).toBe(true);
   });
 
-  it("字段证据最多 100 项，候选与原因码最多 20 个，来源引用最多 100 个", () => {
+  it("逐层证据可以超过 100 项，归组的原因码和来源引用有上限", () => {
     expect(decodeReleaseEvidence(withValue(evidence, ["fields"], cloneItems(field, 100))).fields).toHaveLength(100);
-    expect(() => decodeReleaseEvidence(withValue(evidence, ["fields"], cloneItems(field, 101)))).toThrow(d.DecodeError);
-    expect(decodeReleaseEvidence(withValue(evidence, ["fields", 0, "candidates"], Array.from({ length: 20 }, (_, index) => `候选 ${index}`))).fields[0]?.candidates).toHaveLength(20);
-    expect(() => decodeReleaseEvidence(withValue(evidence, ["fields", 0, "candidates"], Array.from({ length: 21 }, (_, index) => `候选 ${index}`)))).toThrow(d.DecodeError);
+    expect(decodeReleaseEvidence(withValue(evidence, ["fields"], cloneItems(field, 101))).fields).toHaveLength(101);
     expect(decodeReleaseEvidence(withValue(evidence, ["grouping", "reason_codes"], Array.from({ length: 20 }, (_, index) => `原因 ${index}`))).grouping?.reason_codes).toHaveLength(20);
     expect(() => decodeReleaseEvidence(withValue(evidence, ["grouping", "reason_codes"], Array.from({ length: 21 }, (_, index) => `原因 ${index}`)))).toThrow(d.DecodeError);
     const refs = (count: number) => Array.from({ length: count }, (_, index) => `album/${index}.flac`);
@@ -353,9 +341,7 @@ describe("decodeReleaseEvidence", () => {
     expect(() => decodeReleaseEvidence(withValue(evidence, ["grouping", "source_refs"], refs(101)))).toThrow(d.DecodeError);
   });
 
-  it("值、候选与来源引用都不超过 500 个字符", () => {
-    expect(() => decodeReleaseEvidence(withValue(evidence, ["fields", 0, "value"], "长".repeat(501)))).toThrow(d.DecodeError);
-    expect(() => decodeReleaseEvidence(withValue(evidence, ["fields", 0, "candidates", 0], "长".repeat(501)))).toThrow(d.DecodeError);
+  it("归组来源引用不超过 500 个字符", () => {
     expect(() => decodeReleaseEvidence(withValue(evidence, ["grouping", "source_refs", 0], `album/${"a".repeat(500)}`))).toThrow(d.DecodeError);
   });
 
@@ -382,9 +368,9 @@ describe("decodeReleaseEvidence", () => {
     ["缺少 truncated", without(evidence, ["truncated"])],
     ["truncated 是字符串", withValue(evidence, ["truncated"], "false")],
     ["缺少 grouping", without(evidence, ["grouping"])],
-    ["字段证据缺少候选", without(evidence, ["fields", 0, "candidates"])],
-    ["字段证据缺少 reason_code", without(evidence, ["fields", 0, "reason_code"])],
-    ["字段值是数字", withValue(evidence, ["fields", 0, "value"], 5)],
+    ["字段证据缺少依据", without(evidence, ["fields", 0, "evidence"])],
+    ["字段证据缺少 valid", without(evidence, ["fields", 0, "valid"])],
+    ["缺少字段值", without(evidence, ["fields", 0, "value"])],
     ["分组缺少规则", without(evidence, ["grouping", "rule_id"])],
   ])("拒绝：%s", (_name, input) => {
     expect(() => decodeReleaseEvidence(input)).toThrow(d.DecodeError);

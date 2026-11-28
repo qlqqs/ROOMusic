@@ -1,0 +1,39 @@
+{
+  "body": {
+    "artist": "合成演奏者",
+    "artist_refs": [],
+    "bit_depth": 1,
+    "bitrate": 5644,
+    "channels": 2,
+    "codec": "dsf",
+    "credits": [],
+    "cue": null,
+    "duration_seconds": 0.5,
+    "field_layers": {
+      "artist": {
+        "layer": "manual"
+      },
+      "disc_number": {
+        "layer": "scan"
+      },
+      "duration_ms": {
+        "layer": "scan"
+      },
+      "title": {
+        "layer": "manual"
+      },
+      "track_number": {
+        "layer": "scan"
+      }
+    },
+    "id": "00000000-0000-4000-8000-000000000001",
+    "position": 1,
+    "sample_rate": 2822400,
+    "source": "01.dsf",
+    "source_kind": "dsf_id3",
+    "title": "合成前奏曲",
+    "work": null,
+    "works": []
+  },
+  "status": 200
+}

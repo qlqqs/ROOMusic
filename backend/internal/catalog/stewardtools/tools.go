@@ -89,7 +89,7 @@ func StewardTools(store *catalog.Store, issues *governance.Store) []tool.Definit
 			}),
 		definition("get_album", "查看一张专辑的详情及版本时使用，id 是专辑组 UUID。返回专辑摘要、默认版本、releases 和代表版本的 field_layers；pagination 只对 releases 分页，服务层最多提供前 100 个版本，releases_truncated 标明是否超过此上限。"+pageDescription,
 			tool.RoleMember, idProperty+","+pageProperties, `"id"`, detailReader(store, albumReader)),
-		definition("get_release", "查看发行版本及曲目时使用，id 是版本 UUID。返回版本详情、署名、证据摘要、media 和字段显示来源 field_layers；pagination 对所有介质的曲目统一分页，空介质不返回。不含歌词正文。"+pageDescription,
+		definition("get_release", "查看发行版本及曲目时使用，id 是版本 UUID。返回版本详情、署名、取值来历、media 和字段显示来源 field_layers；pagination 对所有介质的曲目统一分页，空介质不返回。不含歌词正文。"+pageDescription,
 			tool.RoleMember, idProperty+","+pageProperties, `"id"`, detailReader(store, releaseReader)),
 		definition("get_track", "查看单首曲目时使用，id 是曲目 UUID。返回安全曲目摘要、字段显示来源 field_layers 及 detail（曲序、音频事实、作品、署名和文件名）；缺失曲目的 detail 为 null。不读取歌词，不分页。",
 			tool.RoleMember, idProperty, `"id"`, detailReader(store, trackReader)),
@@ -114,7 +114,7 @@ func StewardTools(store *catalog.Store, issues *governance.Store) []tool.Definit
 			func(ctx context.Context, p input) (any, error) {
 				return store.ListArtistTracks(ctx, p.ID, p.Role, p.Page, p.PageSize)
 			}),
-		definition("get_release_evidence", "管理员追溯版本标签值与整理来源时使用，id 为版本 UUID。返回字段选中值、扫描候选值、来源类别、置信度、规则与归组相对来源路径。沿用接口的有界证据与 truncated 标记，不分页；不返回歌词或原始文件。",
+		definition("get_release_evidence", "管理员追溯版本标签值与整理来源时使用，id 为版本 UUID。返回字段的显示值、层与被覆盖的候选值，省略歌词、路径和引文。",
 			tool.RoleAdmin, idProperty, `"id"`, evidenceReader(store)),
 		definition("list_release_issues", "管理员查找待关注版本时使用。status 默认为 open，也可为 reviewed；category 可为 fields、grouping、missing_tracks，省略时列全部类别。返回版本摘要、问题计数、summary 与 pagination。"+pageDescription,
 			tool.RoleAdmin, `"status":{"type":"string","enum":["open","reviewed"]},"category":{"type":"string","enum":["fields","grouping","missing_tracks"]},`+pageProperties, "",
