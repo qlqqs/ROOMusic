@@ -673,7 +673,8 @@ describe("模型修正（ADR 0010）", () => {
     expect(screen.getByText("专辑艺人：合成歌手 (Synth Singer) 改为 合成歌手；出处 合成歌手/合成修正专辑/01.flac · 标签 ALBUMARTIST：「合成歌手 (Synth Singer)」")).toBeTruthy();
     expect(screen.getByText(/^专辑艺人的别名：Synth Singer；只供识别，不改显示；出处/)).toBeTruthy();
     expect(screen.getByText("曲目艺人：合成歌手 & 合成和声（按原文的分隔符拆成几位艺人，显示不变）；出处 合成歌手/合成修正专辑/01.flac · 标签 ARTIST：「合成歌手 & 合成和声」")).toBeTruthy();
-    expect(screen.getByText("介质：WEB；只供识别，不改显示；已不再生效；出处 目录 合成歌手/合成修正专辑 {WEB} · 第 2 段：「WEB」")).toBeTruthy();
+    // 介质的修正已经进入显示，不再标“只供识别”。
+    expect(screen.getByText("介质：WEB；已不再生效；出处 目录 合成歌手/合成修正专辑 {WEB} · 第 2 段：「WEB」")).toBeTruthy();
   });
 
   it("没有修正时列表说明没有，“撤销全部”停用", async () => {

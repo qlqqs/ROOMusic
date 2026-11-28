@@ -63,11 +63,14 @@ type fillSample struct {
 func fillSeeds(ctx context.Context, tx *sql.Tx, ids []string) ([]fillSample, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id::text, coalesce(mr.status,ws.status,'pending'),
  jsonb_strip_nulls(jsonb_build_object('album',r.title,'album_artist',coalesce(nullif(r.album_artist,''),r.artist),'year',r.year::text,
- 'medium',r.media_type,'edition',r.edition,'catalog_number',r.catalog_number,'barcode',r.barcode)),
+ 'label',r.label,'genre',array_to_string(r.genres,'; '),'album_type',array_to_string(r.album_types,'; '),
+ 'release_date',dates.scan->>'release_date','region',dates.scan->>'country','medium',r.media_type,'edition',r.edition,'catalog_number',r.catalog_number,'barcode',r.barcode)),
  a.n,a.multidisc,a.m4a,a.cue OR coalesce(g.source_refs @? '$[*] ? (@ like_regex "[.]cue$" flag "i")',false),coalesce(g.source_refs @? '$[*] ? (@ like_regex "[.]log$" flag "i")',false),
  coalesce(mr.reason='partial_subset' OR ws.result->>'rule'='partial_subset',false) OR a.partial,
  coalesce(array_length(r.scan_version_terms,1),0)>0,coalesce(a.compilation,false)
  FROM curation_eligible_releases v JOIN releases r ON r.id=v.id
+ LEFT JOIN LATERAL (SELECT jsonb_object_agg(field,value) scan FROM catalog_layer_values
+ WHERE release_id=r.id AND track_id IS NULL AND layer='scan' AND field IN ('release_date','country')) dates ON true
  LEFT JOIN curation_release_match_results mr ON mr.release_id=r.id AND mr.source='musicbrainz'
  LEFT JOIN curation_work_states ws ON ws.subject='release' AND ws.target_id=r.id
  LEFT JOIN release_grouping_evidence g ON g.release_id=r.id
@@ -307,7 +310,17 @@ func fillFile(t localTrack, scan map[string]string) FillFile {
 	for _, c := range t.ScanTags.Comments {
 		f.Tags[c.Key] = appendOnce(f.Tags[c.Key], c.Value)
 	}
+	if raw := scan["isrc"]; raw != "" {
+		for id := range strings.SplitSeq(raw, "; ") {
+			f.Real["isrc"] = appendOnce(f.Real["isrc"], id)
+			f.Tags["isrc"] = appendOnce(f.Tags["isrc"], id)
+		}
+	}
 	for k, v := range t.Identifiers {
+		// 识别用的 ISRC 可以来自人工或模型，核对只引用上面的文件值。
+		if k == "isrc" {
+			continue
+		}
 		for _, s := range v {
 			f.Tags[k] = appendOnce(f.Tags[k], s)
 		}
@@ -327,7 +340,9 @@ func fillCreditField(role string) string {
 func (f FillFile) segments() []string { return strings.Split(path.Clean(f.Path), "/") }
 
 func fillScanValues(ctx context.Context, tx *sql.Tx, ids []string) (map[string]map[string]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.id::text,jsonb_build_object('title',t.title,'artist',t.artist,'disc_number',t.disc_number::text,'track_number',t.position::text)
+	rows, err := tx.QueryContext(ctx, `SELECT t.id::text,jsonb_build_object('title',t.title,'artist',t.artist,'disc_number',t.disc_number::text,'track_number',t.position::text,
+ 'isrc',coalesce((SELECT string_agg(i.value,'; ' ORDER BY i.ordinal,i.value) FROM track_identifiers i
+ WHERE i.track_id=t.id AND i.kind='isrc'),t.cue_isrc))
  || coalesce((SELECT jsonb_object_agg(role,names) FROM (SELECT c.role,string_agg(c.name,' / ' ORDER BY c.position) names
  FROM track_credits c WHERE c.track_id=t.id AND c.role IN ('lyricist','composer','arranger','conductor','performer','producer') GROUP BY c.role) credits),'{}'::jsonb)
  FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[]) AND t.source_status='present'`, ids)

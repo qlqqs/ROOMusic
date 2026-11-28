@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -71,16 +70,6 @@ func isNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw),
 
 func nonblank(value string) bool { return strings.TrimSpace(value) != "" }
 
-func validDate(value string) bool {
-	for _, layout := range []string{"2006", "2006-01", "2006-01-02"} {
-		if len(value) == len(layout) {
-			_, err := time.Parse(layout, value)
-			return err == nil
-		}
-	}
-	return false
-}
-
 func validCredit(c Credit) bool { return nonblank(c.Role) && nonblank(c.Name) }
 
 func (f Field) decode(raw json.RawMessage) (any, bool) {
@@ -109,7 +98,7 @@ func (kind Kind) decode(raw json.RawMessage) (any, bool) {
 	switch kind {
 	case Text, Date:
 		var value string
-		ok := json.Unmarshal(raw, &value) == nil && nonblank(value) && (kind != Date || validDate(value))
+		ok := json.Unmarshal(raw, &value) == nil && nonblank(value) && (kind != Date || metadata.ValidDate(value))
 		return value, ok
 	case Int:
 		var value int64

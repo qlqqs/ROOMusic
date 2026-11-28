@@ -16,8 +16,8 @@ const correctionActive = `v.withdrawn_by IS NULL AND EXISTS(SELECT FROM curation
  WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest) AND v.release_id=ANY(s.release_ids))
  AND (v.display_field IS NULL OR EXISTS(SELECT FROM catalog_field_layers f
      WHERE f.release_id=v.release_id AND f.track_id IS NOT DISTINCT FROM v.track_id
-       AND f.field=CASE v.display_field WHEN 'album_type' THEN 'album_types' ELSE v.display_field END AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid))
- AND NOT EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id AND m.field=CASE v.field WHEN 'album_type' THEN 'album_types' WHEN 'medium' THEN 'media_type' WHEN 'region' THEN 'country' WHEN 'alias' THEN 'album_artist' ELSE v.display_field END)
+       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid))
+ AND NOT EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'album_artist' END))
  AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'artist' END))`
 
 type CorrectionProgress struct {

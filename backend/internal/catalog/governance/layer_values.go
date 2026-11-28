@@ -95,13 +95,8 @@ func (k LayerField) suppressed(ctx context.Context, tx *sql.Tx, v *LayerValue) (
 	return FieldSuppressed(ctx, tx, k.Target, k.ID, k.Field, catalog.CorrectionIntent{Mode: v.Mode, Value: value})
 }
 
-// SuppressionField 保留历史抑制记录使用的专辑类型名。
-func SuppressionField(field string) string {
-	if field == "album_types" {
-		return "album_type"
-	}
-	return field
-}
+// SuppressionField 将旧的专辑类型字段名映射到统一显示字段。
+func SuppressionField(field string) string { return fieldName(field) }
 
 func FieldSuppressed(ctx context.Context, tx *sql.Tx, target, id, field string, intent catalog.CorrectionIntent) (bool, error) {
 	field = SuppressionField(field)

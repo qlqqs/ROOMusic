@@ -407,11 +407,15 @@ const modelCorrectionFieldLabels: Record<CorrectionField, string> = {
   album: "专辑名",
   album_artist: "专辑艺人",
   year: "年份",
+  release_date: "发行日期",
+  label: "厂牌",
+  genre: "流派",
   edition: "版本",
   catalog_number: "目录号",
   barcode: "条码",
   title: "曲名",
   artist: "曲目艺人",
+  isrc: "ISRC",
   album_type: "专辑类型",
   region: "地区",
   medium: "介质",
@@ -431,9 +435,9 @@ export function correctionFieldText(entry: Pick<CorrectionEntryDTO, "field" | "t
   return modelCorrectionFieldLabels[entry.field];
 }
 
-/** 只供识别、不改显示的字段：专辑类型、地区、介质、别名、归组。 */
+/** 只供识别、不改显示的字段：别名、归组。专辑类型、地区、介质的修正已经进入显示（0119 起）。 */
 export function correctionForMatchingOnly(field: CorrectionField): boolean {
-  return field === "album_type" || field === "region" || field === "medium" || field === "alias" || field === "group";
+  return field === "alias" || field === "group";
 }
 
 /** 一处出处拆成三段（不可信文本，按文本节点显示）：文件路径或目录、取自哪里（标签、旧编码、路径段或 CUE 路径段）、引文。 */
