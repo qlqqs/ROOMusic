@@ -71,7 +71,7 @@ func (f *curationFixture) undo(t *testing.T, id string) map[string]any {
 func (f *curationFixture) textOwner(t *testing.T, field, value, owner string) {
 	t.Helper()
 	var gotValue, gotOwner string
-	err := f.application.database.QueryRow(`SELECT text_value,operation_id::text FROM catalog_release_automatic_fields WHERE release_id=$1 AND field=$2`, f.a, field).Scan(&gotValue, &gotOwner)
+	err := f.application.database.QueryRow(`SELECT text_value,operation_id::text FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field=$2`, f.a, field).Scan(&gotValue, &gotOwner)
 	if owner == "" && err == sql.ErrNoRows {
 		return
 	}

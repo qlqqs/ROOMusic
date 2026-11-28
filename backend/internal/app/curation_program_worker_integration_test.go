@@ -285,7 +285,7 @@ func TestPostgreSQLCurationProgramRestart(t *testing.T) {
 	}
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE operation_type='external_link' AND target_id=$1`, f.a)
 	f.assertCount(t, 0, `SELECT count(*) FROM curation_batches WHERE closed_at IS NULL`)
-	f.assertCount(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='label'`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, f.a)
 }
 
 func programFinishedScan(t *testing.T, f *programFixture) {
@@ -304,7 +304,7 @@ func TestPostgreSQLCurationProgramRestartArtworkReplay(t *testing.T) {
 	requireExternalFile(t, path, png)
 	oldOperation := programString(t, f.application, `SELECT operation_id FROM release_external_artworks WHERE release_id=$1`, f.a)
 	linkOwner := f.linkOwner(t, f.a)
-	fieldCount := countRows(t, f.application, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, f.a)
+	fieldCount := countRows(t, f.application, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, f.a)
 	removeExternalFixture(t, path)
 
 	f.run(t)
@@ -346,7 +346,7 @@ func TestPostgreSQLCurationProgramRestartArtworkReplay(t *testing.T) {
 	f.assertCount(t, 2, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'`, f.a)
 	f.assertCount(t, 2, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
 		WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, linkOwner)
-	f.assertCount(t, fieldCount, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, f.a)
+	f.assertCount(t, fieldCount, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, f.a)
 	f.assertCount(t, 0, `SELECT count(*) FROM curation_batches WHERE closed_at IS NULL`)
 	requireExternalArtworkHTTP(t, f.application, &f.admin, stored, png)
 }

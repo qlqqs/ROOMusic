@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -167,9 +167,7 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 			if err = persistArtistEvidence(ctx, tx, trackID, observation.ArtistTagEvidence); err != nil {
 				return "", err
 			}
-			if err = searchindex.RefreshTrack(ctx, tx, trackID); err != nil {
-				return "", err
-			}
+
 		}
 	}
 	// 除本候选的扫描碟，也清掉因来源文件搬进目标目录而刚被腾空的并入碟。
@@ -223,16 +221,13 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 		ON CONFLICT(release_id) DO UPDATE SET candidate_kind=EXCLUDED.candidate_kind,rule_id=EXCLUDED.rule_id,source_refs=EXCLUDED.source_refs,reason=EXCLUDED.reason,scan_run_id=EXCLUDED.scan_run_id,observed_at=NOW()`, releaseID, candidate.Anchor.Kind, "organizer_v2", refs, strings.Join(candidate.Attention, ";"), scanID); err != nil {
 		return "", err
 	}
-	if err = artistgraph.Refresh(ctx, tx, append(artistReleaseIDs, releaseID)); err != nil {
-		return "", err
-	}
-	if err = searchindex.RefreshRelease(ctx, tx, releaseID); err != nil {
-		return "", err
-	}
+	affected := append(artistReleaseIDs, releaseID)
+	search := []string{releaseID}
 	if mergeTargetID != "" {
-		if err = searchindex.RefreshRelease(ctx, tx, mergeTargetID); err != nil {
-			return "", err
-		}
+		search = append(search, mergeTargetID)
+	}
+	if err = projections.Refresh(ctx, tx, projections.Changes{Releases: affected, ArtistReleases: affected, SearchReleases: search, SearchTracks: trackIDs}); err != nil {
+		return "", err
 	}
 	if err = feedback.finishCandidate(ctx, tx, releaseID, trackIDs); err != nil {
 		return "", err

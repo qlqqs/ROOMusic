@@ -52,7 +52,7 @@ func TestPostgreSQLStewardCorrectTrackManual(t *testing.T) {
 		SELECT count(*) FROM track_corrections c JOIN track_effective t ON t.id=c.track_id
 		WHERE c.track_id=$1 AND c.field='artist' AND c.value #>> '{}'='对话艺人' AND t.artist=c.value #>> '{}' AND t.edit_revision=2`, track)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE operation_type='track_correction' AND target_id=$1 AND actor_id=$2 AND batch_id IS NULL`, f.a, f.admin.id)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, track)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1`, track)
 }
 
 func TestPostgreSQLCurationExceptionTrackAcceptDecline(t *testing.T) {

@@ -6,8 +6,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/personal/albumfavorites"
 )
@@ -52,13 +51,8 @@ func lockMergeReleases(ctx context.Context, tx *sql.Tx, target, source string) e
 }
 
 func refreshMergeReleases(ctx context.Context, tx *sql.Tx, target, source string) error {
-	if err := artistgraph.Refresh(ctx, tx, []string{target, source}); err != nil {
-		return err
-	}
-	if err := searchindex.RefreshRelease(ctx, tx, target); err != nil {
-		return err
-	}
-	return searchindex.RefreshRelease(ctx, tx, source)
+	ids := []string{target, source}
+	return projections.Refresh(ctx, tx, projections.Changes{Releases: ids, ArtistReleases: ids, SearchReleases: ids})
 }
 
 func releaseTargets(ids ...string) []operations.Target {

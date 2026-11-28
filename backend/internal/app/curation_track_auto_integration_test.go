@@ -30,10 +30,10 @@ func applyTrackAuto(t *testing.T, f *curationFixture, r curation.TrackRequest) s
 func requireTrackAutoOwner(t *testing.T, f *curationFixture, track, field, value, owner string) {
 	t.Helper()
 	if owner == "" {
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1 AND field=$2`, track, field)
+		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1 AND field=$2`, track, field)
 		return
 	}
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1 AND field=$2 AND text_value=$3 AND operation_id=$4`, track, field, value, owner)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1 AND field=$2 AND text_value=$3 AND operation_id=$4`, track, field, value, owner)
 }
 
 func correctTrackForCuration(t *testing.T, f *curationFixture, track string, revision int, changes map[string]any) governance.TrackCorrectionResult {

@@ -532,7 +532,7 @@ func lockClaimGroups(ctx context.Context, tx *sql.Tx, sourceID, targetID string)
 func clearClaimCorrections(ctx context.Context, tx *sql.Tx, side claimSide) error {
 	for field, current := range side.Corrections {
 		change := LayerChange{LayerField: LayerField{Target: "release", ID: side.ReleaseID, Field: fieldName(field), Layer: "manual"}, UndoOwner: current.OperationID}
-		if _, _, err := WriteLayerValue(ctx, tx, change); err != nil {
+		if _, _, err := writeLayerValue(ctx, tx, change); err != nil {
 			return err
 		}
 	}

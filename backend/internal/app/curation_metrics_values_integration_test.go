@@ -42,8 +42,8 @@ func metricStoredLinks(t *testing.T, app *integrationTestApplication) map[metric
 func metricStoredFields(t *testing.T, app *integrationTestApplication) map[string]map[string]metricRecordedValue {
 	fields := map[string]map[string]metricRecordedValue{}
 	metricReadRows(t, app, `WITH vals(id,field,value,op) AS (
-		SELECT release_id,field,coalesce(text_value,year_value::text,to_jsonb(list_value)::text,'null'),operation_id FROM catalog_release_automatic_fields
-		UNION ALL SELECT track_id,field,text_value,operation_id FROM catalog_track_automatic_fields
+		SELECT release_id,field,coalesce(text_value,year_value::text,to_jsonb(list_value)::text,'null'),operation_id FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)
+		UNION ALL SELECT track_id,field,text_value,operation_id FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)
 	) SELECT v.id,v.field,v.value,concat_ws('/',o.origin->>'provider_kind',o.origin->>'provider'),
 		coalesce(o.before_state->'fields'->v.field->'effective', correction.before_value, 'null'::jsonb),
 		coalesce(o.after_state->'fields'->v.field->'effective', correction.after_value, 'null'::jsonb)

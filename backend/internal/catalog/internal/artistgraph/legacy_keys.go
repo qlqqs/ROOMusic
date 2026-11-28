@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistnames"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
@@ -19,34 +20,8 @@ type legacyRoute struct {
 	manual                    bool
 }
 
-// 旧键只可能在标点两侧多一个空格。常见名字枚举哈希走唯一索引；标点多的名字先按去空格等值筛选，再核对完整键。
-func punctuationSpaceVariants(key string) []string {
-	variants := []string{""}
-	var prev rune
-	start := 0
-	for i, r := range key {
-		if i != 0 && (unicode.IsPunct(prev) || unicode.IsPunct(r)) {
-			if len(variants) >= 32 {
-				return nil
-			}
-			for n := range variants {
-				variants[n] += key[start:i]
-			}
-			for _, v := range slices.Clone(variants) {
-				variants = append(variants, v+" ")
-			}
-			start = i
-		}
-		prev = r
-	}
-	for i := range variants {
-		variants[i] += key[start:]
-	}
-	return variants
-}
-
 func legacyKeyFilter(key string) (string, any) {
-	variants := punctuationSpaceVariants(key)
+	variants := artistnames.PunctuationSpaceVariants(key)
 	if variants == nil {
 		return "replace(k.normalized_key,' ','')=$1", strings.ReplaceAll(key, " ", "")
 	}
@@ -273,7 +248,7 @@ func KnownName(ctx context.Context, tx *sql.Tx, raw string) (bool, error) {
 	}
 	key := textnorm.Text(raw)
 	hash := sha256.Sum256([]byte(key))
-	variants := punctuationSpaceVariants(key)
+	variants := artistnames.PunctuationSpaceVariants(key)
 	var known, published bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM artist_name_keys WHERE normalization_version=$1 AND key_hash=$2 AND normalized_key=$3)
  OR EXISTS(SELECT FROM artist_search_names WHERE normalization_version=$1

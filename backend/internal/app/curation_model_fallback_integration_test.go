@@ -194,7 +194,7 @@ func TestPostgreSQL整理模型记忆的事实只留建议(t *testing.T) {
 	f.enable(t)
 	f.next(t, false).answerItems(t, map[string]any{"item_id": item.ID, "verdict": "keep", "reason": "记忆中的厂牌无法在本地核实", "fact": map[string]string{"field": "label", "value": "合成厂牌"}})
 	schedulerWait(t, "答复处理完成", func() bool { return f.item(t, item.ID).Status != "in_progress" })
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, f.a)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, f.a)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, item.ID)
 	requireCurationRuleRequestCount(t, f, 1)
 }
@@ -273,7 +273,7 @@ func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 					if !found {
 						t.Fatalf("修正接口未同时显示原值和有效值：%+v", correction.Fields)
 					}
-					op := programString(t, f.application, `SELECT operation_id FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title' AND writer_level=3`, target)
+					op := programString(t, f.application, `SELECT operation_id FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title' AND writer_level=3`, target)
 					f.undo(t, op)
 				} else {
 					modelWaitResolution(t, f, verify, "undetermined")
@@ -283,7 +283,7 @@ func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='verify_name' AND evidence->>'field'='title'`, target)
 			}
 			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, target, tc.local)
-			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, target)
+			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title'`, target)
 		})
 	}
 }

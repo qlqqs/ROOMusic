@@ -72,7 +72,7 @@ func TestPostgreSQLScanCleansReplacedMissingSourcesAndEmptyReleases(t *testing.T
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM release_groups WHERE id=$1", 0, old.group)
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM curation_work_states WHERE target_id IN ($1,$2)", 0, old.release, old.track)
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM curation_pending_items WHERE target_id=$1", 0, old.release)
-	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM catalog_release_automatic_fields WHERE release_id=$1", 0, old.release)
+	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1", 0, old.release)
 	requireTrackAt(t, presentTrackIDs(t, f, root.ID), path, liveID)
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM tracks WHERE id=$1 AND source_status='missing'", 1, neverReturned.track)
 }

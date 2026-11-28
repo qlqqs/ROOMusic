@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -175,13 +176,13 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 		if _, err := tx.ExecContext(ctx, `UPDATE releases SET group_id=$2::uuid, edit_revision = edit_revision + 1 WHERE id=$1::uuid`, request.ReleaseID, target); err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := RefreshReleaseFields(ctx, tx, request.ReleaseID); err != nil {
-			return operations.Outcome{}, err
-		}
 		return operations.Outcome{
 			TargetType: operations.TargetRelease, TargetID: request.ReleaseID,
 			Targets:          releaseTargets(request.ReleaseID),
 			ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
+			AfterRecord: func(ctx context.Context, tx *sql.Tx) error {
+				return projections.RefreshGroups(ctx, tx, request.ReleaseID, []string{current, target})
+			},
 			Before: groupRecordState{GroupID: current, GroupTitle: currentTitle},
 			After:  groupAfterState{request.Correction, groupRecordState{GroupID: target, GroupTitle: targetTitle}, request.Action},
 			Response: GroupChangeResult{

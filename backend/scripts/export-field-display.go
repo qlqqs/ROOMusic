@@ -9,7 +9,6 @@ import (
 	"os"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
 func main() {
@@ -31,34 +30,17 @@ func export(ctx context.Context) error {
 	}
 	defer tx.Rollback()
 	out := json.NewEncoder(os.Stdout)
-	rows, err := tx.QueryContext(ctx, `SELECT to_jsonb(r),r.title,nullif(btrim(r.edition),''),to_jsonb(r.album_types),
- EXISTS(SELECT FROM release_corrections m WHERE m.release_id=r.id AND m.field='title'),
- catalog_correction_group_title(r.group_id),EXISTS(SELECT FROM curation_correction_scopes s
- WHERE s.release_ids @> ARRAY[r.id] AND s.status='done'
- AND NOT EXISTS(SELECT FROM operations u WHERE u.reverts_operation_id=s.operation_id)
- AND NOT EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=s.operation_id AND v.release_id=r.id AND v.withdrawn_by IS NOT NULL))
- FROM release_effective r ORDER BY r.id`)
+	rows, err := tx.QueryContext(ctx, `SELECT to_jsonb(r),coalesce((SELECT value #>> '{}' FROM catalog_field_layers
+ WHERE release_id=r.id AND track_id IS NULL AND field='album_title' AND shown),'') FROM release_effective r ORDER BY r.id`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var row, types json.RawMessage
-		var title string
-		var edition, group *string
-		var manual, done bool
-		if err = rows.Scan(&row, &title, &edition, &types, &manual, &group, &done); err != nil {
+		var row json.RawMessage
+		var album string
+		if err = rows.Scan(&row, &album); err != nil {
 			return err
-		}
-		var albums []string
-		if err = json.Unmarshal(types, &albums); err != nil {
-			return err
-		}
-		album, _, _ := metadata.AlbumDisplay(title, edition, albums, !done)
-		if manual {
-			album = title
-		} else if group != nil {
-			album = *group
 		}
 		if err = out.Encode(struct {
 			Release json.RawMessage `json:"release"`

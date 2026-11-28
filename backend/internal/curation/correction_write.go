@@ -39,19 +39,6 @@ func correctionDisplay(field string) string {
 	return ""
 }
 
-// 类型和介质保留原始线索、出处与撤销语义，另存显示用的规范值。
-func correctionDisplayValue(field, value string) string {
-	switch field {
-	case "album_type":
-		if types, valid := catalog.NormalizeAlbumTypes([]string{value}); valid && len(types) == 1 {
-			return types[0]
-		}
-	case "medium":
-		return metadata.NormalizeMediaType(value)
-	}
-	return ""
-}
-
 func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 	var out []correctionValue
 	for _, r := range item.Releases {
@@ -201,6 +188,9 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err != nil {
 		return err
 	}
+	if err = governance.RefreshFieldLayers(ctx, tx, ids); err != nil {
+		return err
+	}
 	if err = refreshCorrectionFieldOwners(ctx, tx, []string{previousOwner, owner}, ""); err != nil {
 		return err
 	}
@@ -269,10 +259,25 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 		if err != nil {
 			return false, err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT to_jsonb(t)->$2::text FROM "+kind+"s t WHERE id=$1", id, v.display).Scan(&basis)
-		if err != nil {
-			return false, err
-		}
+	}
+	field := v.field
+	switch field {
+	case "composer", "lyricist", "arranger", "conductor", "performer", "producer":
+		field = "role_credits"
+	case "album":
+		field = "title"
+	case "medium":
+		field = "media_type"
+	case "album_type":
+		field = "album_types"
+	case "region":
+		field = "country"
+	}
+	err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT scan_basis FROM catalog_layer_values
+		WHERE release_id=$1 AND track_id IS NOT DISTINCT FROM nullif($2,'')::uuid
+		AND field=$3 AND layer='scan'),'null'::jsonb)`, v.release, v.track, field).Scan(&basis)
+	if err != nil {
+		return false, err
 	}
 	blocked, err := suppressionExists(ctx, tx, kind, id, subject, hash)
 	if err != nil || blocked {
@@ -295,8 +300,8 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,display_value,scan_basis)
- VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,nullif($11,''),$12)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, correctionDisplayValue(v.field, v.value), basis)
+	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,scan_basis)
+ VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis)
 	return err == nil, err
 }
 

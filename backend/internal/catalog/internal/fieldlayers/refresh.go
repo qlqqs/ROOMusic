@@ -1,0 +1,272 @@
+// Package fieldlayers 在目录写事务内按发行维护字段取值表。
+package fieldlayers
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistnames"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
+)
+
+// Version 变化时维护入口重新登记搜索与艺人投影，并重算字段。
+const Version = 2
+
+const candidateQuery = `SELECT release_id::text,track_id::text,field,layer,source,
+ value,evidence,scan_basis,operation_id::text,valid_context FROM catalog_layer_values`
+
+// 同一修正序号时，排在它之后写入的无范围操作先送入 Resolve。
+const candidateOrder = ` ORDER BY valid_context->>'written_at' DESC NULLS LAST,source,operation_id`
+
+type objectKey struct {
+	release, track string
+}
+
+type fieldObject struct {
+	fieldresolve.Object
+	input []fieldresolve.Candidate
+}
+
+type projected struct {
+	ReleaseID string  `json:"release_id"`
+	TrackID   *string `json:"track_id"`
+	fieldresolve.LayerRow
+}
+
+func RefreshRelease(ctx context.Context, tx *sql.Tx, releaseID string) error {
+	return RefreshReleases(ctx, tx, []string{releaseID})
+}
+
+func RefreshTracks(ctx context.Context, tx *sql.Tx, trackIDs []string) error {
+	if len(trackIDs) == 0 {
+		return nil
+	}
+	if err := writegate.Lock(ctx, tx); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT m.release_id::text FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=ANY($1::uuid[])`, trackIDs)
+	if err != nil {
+		return err
+	}
+	releases, err := readIDs(rows)
+	if err != nil {
+		return err
+	}
+	return RefreshReleases(ctx, tx, releases)
+}
+
+func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error {
+	if len(releaseIDs) == 0 {
+		return nil
+	}
+	if err := writegate.Lock(ctx, tx); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, candidateQuery+` WHERE release_id=ANY($1::uuid[])`+candidateOrder, releaseIDs)
+	if err != nil {
+		return err
+	}
+	objects, err := loadObjects(ctx, tx, rows)
+	if err != nil {
+		return err
+	}
+	// 曲目移入其他发行后，旧发行上的取值也须在本次替换中删除。
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE release_id=ANY($1::uuid[])
+		OR track_id IN (SELECT t.id FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[]))`, releaseIDs); err != nil {
+		return err
+	}
+	var batch []projected
+	for key, obj := range objects {
+		var track *string
+		if key.track != "" {
+			track = &key.track
+		}
+		for _, row := range fieldresolve.Resolve(obj.Object, obj.input) {
+			batch = append(batch, projected{key.release, track, row})
+		}
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	data, err := json.Marshal(batch)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id)
+		SELECT release_id,track_id,field,layer,source,rank,coalesce(value,'null'::jsonb),valid,shown,evidence,operation_id
+		FROM jsonb_to_recordset($1::jsonb) r(release_id uuid,track_id uuid,field text,layer text,source text,
+		rank integer,value jsonb,valid boolean,shown boolean,evidence jsonb,operation_id uuid)`, data)
+	return err
+}
+
+func loadObjects(ctx context.Context, q queryer, rows *sql.Rows) (map[objectKey]*fieldObject, error) {
+	defer rows.Close()
+	objects := map[objectKey]*fieldObject{}
+	for rows.Next() {
+		var c fieldresolve.Candidate
+		var value, evidence, basis, contextJSON []byte
+		if err := rows.Scan(&c.ReleaseID, &c.TrackID, &c.Field, &c.Layer, &c.Source, &value, &evidence, &basis, &c.OperationID, &contextJSON); err != nil {
+			return nil, err
+		}
+		var metadata struct {
+			fieldresolve.ValidContext
+			CompletedScope bool `json:"completed_scope"`
+		}
+		if contextJSON != nil {
+			if err := json.Unmarshal(contextJSON, &metadata); err != nil {
+				return nil, err
+			}
+		}
+		c.ValidContext = metadata.ValidContext
+		c.Value, c.Evidence, c.ScanBasis = value, evidence, basis
+		key := objectKey{release: c.ReleaseID}
+		kind := fieldresolve.Release
+		if c.TrackID != nil {
+			key.track = *c.TrackID
+			kind = fieldresolve.Track
+		}
+		obj := objects[key]
+		if obj == nil {
+			obj = &fieldObject{Object: fieldresolve.Object{Type: kind, ScanBasis: map[string]json.RawMessage{}}}
+			objects[key] = obj
+		}
+		if c.Layer == fieldresolve.Scan {
+			obj.ScanBasis[c.Field] = basis
+			if c.Field == "title" && kind == fieldresolve.Release {
+				obj.CompletedScope = metadata.CompletedScope
+				obj.ScanBasis["album_title"] = basis
+			}
+			if string(value) == "null" {
+				continue
+			}
+		}
+		obj.input = append(obj.input, c)
+	}
+	// 外部专有字段和模型识别线索没有对应扫描列，在本次扫描中的依据为 JSON null。
+	for _, obj := range objects {
+		for _, c := range obj.input {
+			if _, ok := obj.ScanBasis[c.Field]; !ok {
+				obj.ScanBasis[c.Field] = json.RawMessage("null")
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := protectRoleNames(ctx, q, objects); err != nil {
+		return nil, err
+	}
+	return objects, nil
+}
+
+// 角色拆分与艺人投影共用整体姓名依据。本批新扫描的艺人可能尚未进入艺人投影。
+func protectRoleNames(ctx context.Context, q queryer, objects map[objectKey]*fieldObject) error {
+	if err := textnorm.LoadEmbedded(); err != nil {
+		return err
+	}
+	var keys []string
+	for _, obj := range objects {
+		for _, c := range obj.input {
+			if c.Field != "role_credits" || c.Layer != fieldresolve.Scan {
+				continue
+			}
+			var credits []fieldresolve.Credit
+			if err := json.Unmarshal(c.Value, &credits); err != nil {
+				return err
+			}
+			for _, credit := range credits {
+				for _, name := range metadata.CanonicalArtistNames(credit.Name) {
+					if len(metadata.RoleCreditJoins(name, false)) > 0 {
+						keys = append(keys, textnorm.Text(name))
+					}
+				}
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, obj := range objects {
+		var main []fieldresolve.Candidate
+		for _, c := range obj.input {
+			if c.Field == "artist" || c.Field == "album_artist" {
+				main = append(main, c)
+			}
+		}
+		for _, row := range fieldresolve.Resolve(obj.Object, main) {
+			if !row.Shown {
+				continue
+			}
+			var raw string
+			if err := json.Unmarshal(row.Value, &raw); err != nil {
+				return err
+			}
+			for _, name := range metadata.CanonicalArtistNames(raw) {
+				known[textnorm.Text(name)] = true
+			}
+		}
+	}
+	known, err := artistnames.Protect(ctx, q, known, keys)
+	if err != nil {
+		return err
+	}
+	for _, obj := range objects {
+		obj.ProtectedRoleName = func(name string) bool { return known[textnorm.Text(name)] }
+	}
+	return nil
+}
+
+func readIDs(rows *sql.Rows) ([]string, error) {
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+type queryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// Preview 在同一组候选中撤下操作，并按同一声明表推导撤销后的字段。
+func Preview(ctx context.Context, q queryer, kind, id, field, owner string, prior *fieldresolve.Candidate) (json.RawMessage, error) {
+	return preview(ctx, q, kind, id, field, "operation_id IS DISTINCT FROM $2::uuid", owner, prior)
+}
+
+func PreviewManualClear(ctx context.Context, q queryer, kind, id, field string) (json.RawMessage, error) {
+	return preview(ctx, q, kind, id, field, "(layer <> 'manual' OR field <> $2)", field, nil)
+}
+
+func preview(ctx context.Context, q queryer, kind, id, field, filter, param string, prior *fieldresolve.Candidate) (json.RawMessage, error) {
+	predicate := "release_id=$1 AND track_id IS NULL"
+	if kind == "track" {
+		predicate = "track_id=$1"
+	}
+	rows, err := q.QueryContext(ctx, candidateQuery+" WHERE "+predicate+" AND "+filter+candidateOrder, id, param)
+	if err != nil {
+		return nil, err
+	}
+	objects, err := loadObjects(ctx, q, rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, obj := range objects {
+		if prior != nil {
+			obj.input = append(obj.input, *prior)
+		}
+		row, _ := fieldresolve.Resolve(obj.Object, obj.input).Display(field)
+		return row.Value, nil
+	}
+	return nil, sql.ErrNoRows
+}

@@ -40,6 +40,16 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	if err != nil {
 		return err
 	}
+	changedRows, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(s.release_ids)::text FROM curation_correction_scopes s
+ WHERE (s.directory_key=ANY($2::text[]) OR s.release_ids && $1::uuid[])
+ AND ($3::jsonb->s.directory_key) IS DISTINCT FROM jsonb_build_object('digest',s.source_digest,'members',s.release_ids)`, ids, keys, state)
+	if err != nil {
+		return err
+	}
+	changed, err := correctionIDs(changedRows)
+	if err != nil {
+		return err
+	}
 	// 范围删除或重领前记下持有角色拆分、归组键或选版线索的操作，覆盖范围内本页之外的成员。
 	rows, err := tx.QueryContext(ctx, `SELECT s.operation_id::text FROM curation_correction_scopes s
  WHERE (s.directory_key=ANY($2::text[]) OR s.release_ids && $1::uuid[])
@@ -92,6 +102,9 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	if err := refreshInvalidatedCorrectionOwners(ctx, tx, owners); err != nil {
 		return err
 	}
+	if err := governance.RefreshFieldLayers(ctx, tx, changed); err != nil {
+		return err
+	}
 	if len(clueIDs) == 0 {
 		return nil
 	}
@@ -137,6 +150,15 @@ func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return err
 	}
+	members, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes
+ WHERE NOT EXISTS(SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))`)
+	if err != nil {
+		return err
+	}
+	changed, err := correctionIDs(members)
+	if err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `WITH removed AS (
  DELETE FROM curation_correction_scopes WHERE NOT EXISTS (SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))
  RETURNING operation_id) SELECT operation_id::text FROM removed WHERE operation_id IS NOT NULL`)
@@ -148,6 +170,9 @@ func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
 		return err
 	}
 	if err := refreshInvalidatedCorrectionOwners(ctx, tx, owners); err != nil {
+		return err
+	}
+	if err := governance.RefreshFieldLayers(ctx, tx, changed); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -173,7 +198,7 @@ func refreshCorrectionFieldOwners(ctx context.Context, tx *sql.Tx, owners []stri
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT v.release_id::text,coalesce(v.track_id::text,'')
  FROM curation_correction_values v WHERE v.operation_id=ANY($1::uuid[])
- AND (v.display_field IS NOT NULL OR v.display_value IS NOT NULL OR v.field IN ('composer','lyricist','arranger','conductor','performer','producer'))
+
  AND ($2='' OR v.release_id=nullif($2,'')::uuid) ORDER BY 1,2`, owners, release)
 	if err != nil {
 		return err

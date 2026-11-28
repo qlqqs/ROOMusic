@@ -155,6 +155,9 @@ func (w *Writer) ApplyArtwork(ctx context.Context, request ArtworkRequest) (Exte
 		if err != nil {
 			return operations.Outcome{}, err
 		}
+		if err := governance.RefreshFieldLayers(ctx, tx, []string{id}); err != nil {
+			return operations.Outcome{}, err
+		}
 		next := artworkValue{identity, stored.Key, stored.Hash, stored.MIMEType, stored.Width, stored.Height}
 		out, err := externalOutcome(ctx, release, map[string]any{"artwork": prior}, map[string]any{"artwork": next})
 		out.Response = ExternalApplied{OperationID: operationID}
@@ -236,6 +239,9 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	}
 	if n == 0 {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", "补充内容已移除或已被其他操作替换")
+	}
+	if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
+		return operations.Outcome{}, err
 	}
 	if err := change.marker.insert(ctx, tx, change.value, operationID); err != nil {
 		return operations.Outcome{}, err

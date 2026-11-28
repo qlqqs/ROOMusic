@@ -298,10 +298,10 @@ func TestPostgreSQLProgramGroupFirstReleaseYear(t *testing.T) {
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2`, release, group)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, release)
 			if tc.want == 0 {
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, release)
+				b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, release)
 			} else {
-				b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='year' AND year_value=$2`, release, tc.want)
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field<>'year'`, release)
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year' AND year_value=$2`, release, tc.want)
+				b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field<>'year'`, release)
 			}
 			for _, req := range cMatchRequests(t, mock) {
 				if strings.HasPrefix(req.Path, "/musicbrainz/ws/2/release/") {

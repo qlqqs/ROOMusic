@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -307,9 +308,6 @@ func (k groupChangeKind) revertGroup(ctx context.Context, tx *sql.Tx, operationI
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET group_id=$2::uuid, edit_revision = edit_revision + 1 WHERE id=$1::uuid`, original.TargetID, origin); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := RefreshReleaseFields(ctx, tx, original.TargetID); err != nil {
-		return operations.Outcome{}, err
-	}
 	if !withdraw && recordedAfter.Action == GroupJoin && len(original.Origin) > 0 {
 		var source operations.Origin
 		if err := json.Unmarshal(original.Origin, &source); err != nil {
@@ -324,6 +322,9 @@ func (k groupChangeKind) revertGroup(ctx context.Context, tx *sql.Tx, operationI
 	return operations.Outcome{
 		TargetType: operations.TargetRelease, TargetID: original.TargetID,
 		ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
+		AfterRecord: func(ctx context.Context, tx *sql.Tx) error {
+			return projections.RefreshGroups(ctx, tx, original.TargetID, []string{locked.groupID, origin})
+		},
 		Before: groupRecordState{GroupID: locked.groupID, GroupTitle: currentTitle},
 		After:  groupRecordState{GroupID: origin, GroupTitle: originTitle},
 	}, nil

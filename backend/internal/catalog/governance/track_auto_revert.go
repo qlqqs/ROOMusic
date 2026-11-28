@@ -85,7 +85,7 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 	for _, r := range records {
 		ids = append(ids, r.ID)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT operation_id::text,track_id::text,field FROM catalog_track_stored_fields WHERE operation_id=ANY($1::uuid[])`, ids)
+	rows, err := q.QueryContext(ctx, `SELECT operation_id::text,track_id::text,field FROM catalog_owned_field_values WHERE track_id IS NOT NULL AND operation_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +143,9 @@ func (trackAutoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Q
 	}
 	var changes []operations.PreviewChange
 	for _, f := range state.Fields {
+		if _, legacy := findCorrectionField(catalog.TrackCorrectableFields, f.Field); !legacy {
+			continue
+		}
 		prior, ok := before.Fields[f.Field]
 		if !ok {
 			continue

@@ -7,7 +7,6 @@ import (
 	"errors"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -78,7 +77,7 @@ func trackAutoSnapshot(state TrackCorrectionState, changes map[string]*ownedAuto
 	}
 	for _, f := range state.Fields {
 		if f.Field == "title" {
-			out.TrackTitle = f.EffectiveValue.(string)
+			out.TrackTitle, _ = f.EffectiveValue.(string)
 		}
 		if entry, ok := out.Fields[f.Field]; ok {
 			entry.Effective = f.EffectiveValue
@@ -107,9 +106,6 @@ func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAut
 		}
 	}
 	if _, err := t.tx.ExecContext(ctx, `UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1`, t.ReleaseID()); err != nil {
-		return operations.Outcome{}, err
-	}
-	if err := fieldlayers.RefreshRelease(ctx, t.tx, t.ReleaseID()); err != nil {
 		return operations.Outcome{}, err
 	}
 	_, artist := next["artist"]

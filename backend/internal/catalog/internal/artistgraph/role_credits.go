@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistnames"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
@@ -20,7 +20,8 @@ type roleSource struct {
 func roleSources(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]roleSource, error) {
 	rows, err := tx.QueryContext(ctx, `WITH parts AS (
  SELECT p.target_id,p.role,p.source_ref,p.raw,p.parts
- FROM curation_correction_values v JOIN curation_correction_scopes s ON (s.directory_key,s.source_digest,s.operation_id)=(v.directory_key,v.source_digest,v.operation_id)
+ FROM curation_correction_values v JOIN catalog_field_layers f ON f.track_id=v.track_id
+ AND f.field='role_credits' AND f.valid AND f.layer='model' AND f.operation_id=v.operation_id
  JOIN local_credit_parts p ON (p.operation_id,p.target_id,p.role)=(v.operation_id,v.track_id,v.field)
  AND p.raw=v.before_value AND p.source_ref=p.target_id::text||'/'||(v.sources->0->>'tag')||'/'||(v.sources->0->>'occurrence_index')
  WHERE v.release_id=ANY($1::uuid[]) AND v.withdrawn_by IS NULL
@@ -129,48 +130,7 @@ func protectedRoleNames(ctx context.Context, tx *sql.Tx, inputs map[string][]rol
 			}
 		}
 	}
-	keys = uniqueIDs(keys)
-	if len(keys) == 0 {
-		return known, nil
-	}
-	var variants, longKeys []string
-	for _, key := range keys {
-		names := punctuationSpaceVariants(key)
-		if names == nil {
-			longKeys = append(longKeys, strings.ReplaceAll(key, " ", ""))
-			names = []string{key}
-		}
-		variants = append(variants, names...)
-	}
-	rows, err := tx.QueryContext(ctx, `WITH lookup AS (SELECT unnest($1::text[]) AS name),
- matching AS (
- SELECT k.id,k.normalized_key,k.initial_artist_id FROM lookup w JOIN artist_name_keys k ON k.key_hash=sha256(convert_to(w.name,'UTF8')) AND k.normalized_key=w.name
- UNION ALL SELECT k.id,k.normalized_key,k.initial_artist_id FROM artist_name_keys k WHERE k.normalization_version=1 AND replace(k.normalized_key,' ','')=ANY($2::text[])
- ), linked AS (
- SELECT coalesce(o.redirect_artist_id,l.object_id) artist_id FROM external_links l LEFT JOIN artist_overrides o ON o.artist_id=l.object_id
- WHERE l.source='musicbrainz' AND l.object_type='artist'
- )
- SELECT k.normalized_key FROM matching k LEFT JOIN artist_name_bindings b ON b.key_id=k.id
- LEFT JOIN artist_overrides o ON o.artist_id=coalesce(b.artist_id,k.initial_artist_id)
- WHERE EXISTS(SELECT FROM artist_names n JOIN artist_credits c ON c.name_id=n.id
- WHERE n.key_id=k.id AND c.role IN ('release_artist','album_artist','track_artist'))
- OR EXISTS(SELECT FROM linked l WHERE l.artist_id=coalesce(o.redirect_artist_id,b.artist_id,k.initial_artist_id))
- UNION SELECT s.original_value FROM lookup w JOIN artist_search_names s ON md5(s.normalized_value)=md5(w.name)
- AND s.normalized_value=w.name JOIN linked l USING(artist_id)
- UNION SELECT s.original_value FROM linked l JOIN artist_search_names s USING(artist_id)
- WHERE replace(s.normalized_value,' ','')=ANY($2::text[])`, variants, longKeys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		if err = rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		known[textnorm.Text(name)] = true
-	}
-	return known, rows.Err()
+	return artistnames.Protect(ctx, tx, known, keys)
 }
 
 func roleNames(s roleSource, known map[string]bool) []string {

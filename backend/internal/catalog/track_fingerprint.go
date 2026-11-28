@@ -36,7 +36,7 @@ func (s *Store) LoadFingerprintSource(ctx context.Context, trackID string, versi
  CASE WHEN f.status='done' OR f.failure_category='too_short'
       THEN f.status END,COALESCE(f.fingerprint,''),COALESCE(f.duration_seconds,0),COALESCE(f.failure_category,'')
  FROM tracks t JOIN library_roots lr ON lr.id=t.source_root_id
- LEFT JOIN track_display_durations dd ON dd.track_id=t.id
+ LEFT JOIN track_scanned_durations dd ON dd.track_id=t.id
  LEFT JOIN track_acoustic_fingerprints f ON f.track_id=t.id AND f.pipeline_version=$2
   AND (f.content_fingerprint,f.source_size,f.source_modified_at,f.cue_index_frames,f.cue_end_frames)
       IS NOT DISTINCT FROM (t.content_fingerprint,t.source_size,t.source_modified_at,t.cue_index_frames,t.cue_end_frames)

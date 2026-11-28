@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
-	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
 const (
@@ -372,11 +371,8 @@ func (s *Store) LoadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
 
 func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]ReleaseCredit, error) {
 	rows, err := s.database.QueryContext(ctx, `WITH album_artist_override AS (
- SELECT text_value FROM (
-   SELECT value #>> '{}' AS text_value, 1 AS priority FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
-   UNION ALL
-   SELECT text_value, 2 FROM catalog_release_display_fields WHERE release_id=$1::uuid AND field='album_artist'
- ) layers ORDER BY priority LIMIT 1
+ SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL
+ AND field='album_artist' AND shown AND layer<>'scan' AND value<>'null'
 ) SELECT role,name,NULL::text,`+releasesql.ReleaseCreditArtistRefsProjection+` FROM (
  SELECT credit.role,credit.name,credit.position FROM release_credits credit
  WHERE credit.release_id=$1::uuid AND (credit.role<>'album_artist' OR NOT EXISTS (SELECT 1 FROM album_artist_override))
@@ -526,7 +522,6 @@ func scanReleaseSummary(row interface{ Scan(...any) error }) (ReleaseSummary, er
 // ReleaseSummaryColumns 收集 releasesql.ReleaseSummaryProjection 的原始列。ScanTargets 给出 Scan 的目标（调用方可以在后面追加自己的列），
 // Summary 再解释 nullable 列并校验封面；列表、详情与按组投影都经过它，只有一处解释这些列。
 type ReleaseSummaryColumns struct {
-	manualTitle, completedScope                                        bool
 	result                                                             ReleaseSummary
 	albumTypes, artistRefs, albumArtistRefs                            []byte
 	albumArtist, sourceType, mediaType, artworkResourceID, artworkMIME sql.NullString
@@ -537,8 +532,7 @@ func (columns *ReleaseSummaryColumns) ScanTargets() []any {
 	return []any{
 		&columns.result.ID,
 		&columns.result.Title,
-		&columns.manualTitle,
-		&columns.completedScope,
+		&columns.result.AlbumTitle,
 		&columns.result.GroupTitle,
 		&columns.result.Edition,
 		&columns.result.Artist,
@@ -563,13 +557,6 @@ func (columns *ReleaseSummaryColumns) Summary() (ReleaseSummary, error) {
 	result := columns.result
 	if err := json.Unmarshal(columns.albumTypes, &result.AlbumTypes); err != nil {
 		return ReleaseSummary{}, err
-	}
-	result.AlbumTitle, result.Edition, result.AlbumTypes = metadata.AlbumDisplay(result.Title, result.Edition, result.AlbumTypes, !columns.completedScope)
-	switch {
-	case columns.manualTitle:
-		result.AlbumTitle = result.Title
-	case result.GroupTitle != nil:
-		result.AlbumTitle = *result.GroupTitle
 	}
 	result.AlbumArtist = releasesql.StringPointerFromNull(columns.albumArtist)
 	result.Year = releasesql.IntPointerFromNull(columns.year)

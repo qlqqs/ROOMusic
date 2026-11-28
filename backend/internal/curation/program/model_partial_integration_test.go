@@ -139,7 +139,7 @@ func TestPostgreSQL模型提交部分吻合补读异组(t *testing.T) {
 				}
 			}
 			var autoValues int
-			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, releaseID).Scan(&autoValues))
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, releaseID).Scan(&autoValues))
 			if autoValues != 0 {
 				t.Errorf("部分吻合不应写入发行字段，实际有 %d 项自动值", autoValues)
 			}

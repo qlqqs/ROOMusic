@@ -155,8 +155,8 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 		}
 	}
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE operation_type='model_correction_withdrawal'`)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, b)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title'`, a)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title'`, b)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title'`, a)
 	split := correctionSummary{Active: 1, Inactive: 1}
 	if got := check("?state=active", split, 1, true)[0].ReleaseID; got != b {
 		t.Fatalf("生效列表的发行是 %s，期望 %s", got, b)
@@ -178,7 +178,7 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	}
 	run, item = claimCorrection(t, f.writer)
 	completeCorrection(t, f, run, batch, item, fields...)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id IN ($1,$2) AND field='title'`, a, b)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id IN ($1,$2) AND field='title'`, a, b)
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_values WHERE withdrawn_by IS NOT NULL`)
 
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='shelved',attempts=3,last_error='missing_row'`)

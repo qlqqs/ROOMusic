@@ -7,6 +7,7 @@ package fieldresolve
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -190,20 +191,59 @@ type choice struct {
 
 func (r *Registry) fieldRows(f Field, obj Object, candidates []Candidate) Rows {
 	var rows Rows
-	shown := false
 	for i, layer := range f.Layers {
 		rule, registered := r.Layers[layer]
-		if !registered {
-			continue
+		if registered {
+			rows = append(rows, rule.selectRows(f, obj, layer, i+1, candidates)...)
 		}
-		selected := rule.selectRows(f, obj, layer, i+1, candidates)
-		for _, row := range selected {
-			row.Shown = !shown && row.Valid && f.Displayable && (f.ShowLayers == nil || slices.Contains(f.ShowLayers, layer))
-			shown = shown || row.Shown
-			rows = append(rows, row)
+	}
+	if f.ScanFallback != nil {
+		f.rankScanFallback(rows)
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.Valid && f.Displayable && (f.ShowLayers == nil || slices.Contains(f.ShowLayers, row.Layer)) {
+			row.Shown = true
+			break
 		}
 	}
 	return rows
+}
+
+// 保留扫描值及其有效性，只将该层移到外部层之后。其余层和外部来源之间的顺序沿用声明。
+func (f Field) rankScanFallback(rows Rows) {
+	for i := range rows {
+		row := &rows[i]
+		if row.Layer != Scan || !row.Valid {
+			continue
+		}
+		reason := f.ScanFallback(*row)
+		if reason == "" {
+			return
+		}
+		var evidence map[string]json.RawMessage
+		if len(row.Evidence) > 0 && json.Unmarshal(row.Evidence, &evidence) != nil {
+			evidence = map[string]json.RawMessage{"observation": row.Evidence}
+		}
+		if evidence == nil {
+			evidence = make(map[string]json.RawMessage)
+		}
+		evidence["fallback_reason"] = encode(reason)
+		row.Evidence = encode(evidence)
+
+		from, to := row.Rank, slices.Index(f.Layers, External)+1
+		if from >= to {
+			return
+		}
+		for j := range rows {
+			if rows[j].Rank > from && rows[j].Rank <= to {
+				rows[j].Rank--
+			}
+		}
+		row.Rank = to
+		slices.SortStableFunc(rows, func(a, b LayerRow) int { return cmp.Compare(a.Rank, b.Rank) })
+		return
+	}
 }
 
 func (rule LayerRule) selectRows(f Field, obj Object, layer string, rank int, candidates []Candidate) Rows {

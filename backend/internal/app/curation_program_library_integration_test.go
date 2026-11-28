@@ -117,7 +117,7 @@ func TestPostgreSQLCurationProgramLibrary(t *testing.T) {
 			f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1 AND external_id=$2 AND method=$3`, tc.track, tc.recording, tc.method)
 			if tc.name == "isrc_single" {
 				f.assertCount(t, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, tc.id)
-				f.assertCount(t, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, tc.id)
+				f.assertCount(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, tc.id)
 				if f.stateFor(t, "artwork", tc.id).Status != "" || f.stateFor(t, "lyrics", tc.track).Status != "done" {
 					t.Fatal("单曲的封面或歌词状态错误")
 				}
@@ -126,7 +126,7 @@ func TestPostgreSQLCurationProgramLibrary(t *testing.T) {
 			owner := f.linkOwner(t, tc.id)
 			f.assertCount(t, tc.tracks+2, `SELECT count(*) FROM external_links WHERE operation_id=$1`, owner)
 			f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE operation_id=$1 AND object_type='release' AND external_id=$2`, owner, tc.remote)
-			f.assertCount(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='year' AND year_value=2020`, tc.id)
+			f.assertCount(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year' AND year_value=2020`, tc.id)
 		})
 	}
 }
@@ -143,7 +143,7 @@ func TestPostgreSQLCurationProgramOnlyEmpty(t *testing.T) {
 	f.run(t)
 	f.assertRelease(t, f.a, "matched", "tag_id")
 	f.assertCount(t, 1, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND field='catalog_number' AND source='fixture' AND operation_id=$2`, f.a, old)
-	f.assertCount(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='album_artist' AND text_value='Artist A'`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='album_artist' AND text_value='Artist A'`, f.a)
 	f.assertCount(t, 3, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source='musicbrainz' AND field IN ('title','year','label')`, f.a)
 	f.assertCount(t, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND field='barcode'`, f.a)
 	if got := programString(t, f.application, `SELECT label FROM release_effective WHERE id=$1`, f.a); got != "人工厂牌" {

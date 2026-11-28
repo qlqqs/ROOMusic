@@ -232,10 +232,6 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 				}
 			}
 		}
-		// MusicBrainz 发行组类型独立于本地标签。
-		if level == catalog.LevelProgramExternal {
-			delete(basis, "album_type")
-		}
 		var write map[string]catalog.CorrectionIntent
 		write, applied, err = filterAutoFields(ctx, tx, target, id, locked, fields, level, basis, snapshotID)
 		if err != nil {

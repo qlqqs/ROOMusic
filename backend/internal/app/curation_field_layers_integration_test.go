@@ -178,10 +178,13 @@ func TestPostgreSQLFieldLayersWriteLayerValue(t *testing.T) {
 	}
 
 	snapshot := uuid.New()
+	_, err = tx.ExecContext(t.Context(), `INSERT INTO external_snapshots(id,source,entity_type,entity_id,request,body,fetched_at)
+	 VALUES($1,'musicbrainz','release','synthetic','fixture','{}',now())`, snapshot)
+	requireCurationOK(t, err)
 	for _, tc := range []struct {
 		target, id, field, value string
 	}{
-		{"track", track, "credits", `[{"role":"composer","name":"合成作曲者"}]`},
+		{"track", track, "role_credits", `[{"role":"composer","name":"合成作曲者"}]`},
 		{"track", track, "works", `[{"title":"合成作品","credits":[{"role":"lyricist","name":"合成作词者"}]}]`},
 		{"release", f.a, "media_formats", `["CD","Vinyl"]`},
 	} {
@@ -271,6 +274,11 @@ func TestPostgreSQLFieldLayersProgramStoresCoveredValues(t *testing.T) {
 	mustExec(t, f.application, `UPDATE releases SET label='扫描厂牌',edition='扫描版本' WHERE id=$1`, f.a)
 	remote.Disambiguation = "外部版本"
 	f.source.releases[remote.ID] = remote
+	// 这个内存来源只返回解析结果，补上发行详情请求对应的合成快照。
+	mustExec(t, f.application, `INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+		VALUES('musicbrainz','release',$1,'/synthetic',jsonb_build_object('id',$1::text,'disambiguation',$2::text,
+			'label-info',jsonb_build_array(jsonb_build_object('label',jsonb_build_object('name',$3::text)))),now())`,
+		remote.ID, remote.Disambiguation, remote.Labels[0].Name)
 
 	f.run(t)
 	f.assertRelease(t, f.a, "matched", "tag_id")
@@ -281,9 +289,18 @@ func TestPostgreSQLFieldLayersProgramStoresCoveredValues(t *testing.T) {
 	f.assertCount(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND label='扫描厂牌' AND edition='扫描版本'`, f.a)
 }
 
+// 直接用 SQL 模拟扫描写入的夹具，和 ingest 一样在发布新扫描结果前刷新投影。
+func refreshFixtureLayers(t *testing.T, app *integrationTestApplication, ids ...string) {
+	t.Helper()
+	tx, err := app.database.BeginTx(t.Context(), nil)
+	requireCurationOK(t, err)
+	defer tx.Rollback()
+	requireCurationOK(t, governance.RefreshFieldLayers(t.Context(), tx, ids))
+	requireCurationOK(t, tx.Commit())
+}
+
 func TestPostgreSQLFieldLayersExpireBeforeEvidenceRead(t *testing.T) {
 	t.Run("无范围模型与外部", func(t *testing.T) {
-		t.Skip("A1 取值表上线后启用：显示按 scan_basis 即时失效")
 		f := newCurationFixture(t)
 		f.enable(t)
 		mustExec(t, f.application, `UPDATE releases SET edition='旧扫描版本' WHERE id=$1`, f.a)
@@ -295,23 +312,24 @@ func TestPostgreSQLFieldLayersExpireBeforeEvidenceRead(t *testing.T) {
 		requireShownEdition(t, f.application, f.a, "模型版本")
 
 		mustExec(t, f.application, `UPDATE releases SET edition='新扫描版本' WHERE id=$1`, f.a)
+		refreshFixtureLayers(t, f.application, f.a)
 		requireShownEdition(t, f.application, f.a, "新扫描版本")
 		entries, err := f.writer.LoadCurationEvidence(t.Context(), []string{f.a})
 		requireCurationOK(t, err)
 		if got := entries[f.a].Edition; got != "新扫描版本" {
 			t.Errorf("识别证据版本 = %q，期望新扫描版本", got)
 		}
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_stored_fields WHERE release_id=$1 AND field='edition'`, f.a)
+		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_owned_field_values WHERE track_id IS NULL AND release_id=$1 AND field='edition'`, f.a)
 		b3RequireCount(t, f.application, 2, `SELECT count(*) FROM operations WHERE target_id=$1 AND origin->>'provider'='scan'`, f.a)
 	})
 	t.Run("扫描变成空缺时旧外部值仍作废", func(t *testing.T) {
-		t.Skip("A1 取值表上线后启用：显示按 scan_basis 即时失效")
 		f := newCurationFixture(t)
 		f.enable(t)
 		mustExec(t, f.application, `UPDATE releases SET edition='旧扫描版本' WHERE id=$1`, f.a)
 		f.apply(t, f.a, "musicbrainz", "", map[string]any{"edition": "旧外部版本"})
 		requireShownEdition(t, f.application, f.a, "旧扫描版本")
 		mustExec(t, f.application, `UPDATE releases SET edition=NULL WHERE id=$1`, f.a)
+		refreshFixtureLayers(t, f.application, f.a)
 		requireShownEdition(t, f.application, f.a, "")
 	})
 	t.Run("范围模型依据变化", func(t *testing.T) {
@@ -322,6 +340,7 @@ func TestPostgreSQLFieldLayersExpireBeforeEvidenceRead(t *testing.T) {
 		f.apply(t, release, "musicbrainz", "", map[string]any{"edition": "外部版本"})
 		requireShownEdition(t, f.application, release, scopedEdition)
 		mustExec(t, f.application, `UPDATE releases SET edition='新扫描版本' WHERE id=$1`, release)
+		refreshFixtureLayers(t, f.application, release)
 		requireShownEdition(t, f.application, release, "新扫描版本")
 	})
 }

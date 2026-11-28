@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
@@ -70,6 +71,9 @@ func refreshMissingArtists(ctx context.Context, tx *sql.Tx, ids []string) error 
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
+		return err
+	}
+	if err := fieldlayers.RefreshReleases(ctx, tx, releases); err != nil {
 		return err
 	}
 	return artistgraph.Refresh(ctx, tx, releases)

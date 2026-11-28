@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -279,14 +280,7 @@ type CorrectionField struct {
 
 // ValueAfterClear 返回清除人工修正后实际显示的值，包括自动层明确设空的情况。
 func (f CorrectionField) ValueAfterClear() any {
-	if f.Field == "album_title" || f.Field == "artwork" {
-		return f.afterClear
-	}
-
-	if f.Auto != nil && !f.Auto.HiddenByScan {
-		return f.Auto.Value
-	}
-	return f.ScanValue
+	return f.afterClear
 }
 
 // CorrectionState 是一张发行的修正状态：当前人工修改版本号与可修正字段（固定顺序）。
@@ -349,38 +343,39 @@ func loadFieldValues(ctx context.Context, database catalog.Queryer, source, rele
 	return []any{title, albumArtist, yearValue, genreValue, text(label), text(catalogNumber), text(edition), text(barcode), typeValue}, nil
 }
 
-// loadManualReleaseValues 将过渡视图的列投影到统一名；额外字段由人工 JSON 覆盖。
+// 编辑状态与操作记录沿用基础字段的类型和空值约定，宽字段取对应的扫描行或显示行。
 func loadManualReleaseValues(ctx context.Context, q catalog.Queryer, source, id string) (map[string]any, error) {
-	old, err := loadFieldValues(ctx, q, source, id)
+	values := map[string]any{}
+	predicate := "shown"
+	if source == "releases" {
+		predicate = "layer='scan'"
+	}
+	rows, err := q.QueryContext(ctx, `SELECT field,value FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL AND `+predicate, id)
 	if err != nil {
 		return nil, err
 	}
-	values := map[string]any{}
-	if source == releasesql.ReleaseSource {
-		summary, err := catalog.NewStore(q).LoadReleaseSummary(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		values["album_title"] = summary.AlbumTitle
-		if summary.Artwork != nil {
-			values["artwork"] = fieldresolve.ArtworkRef{Ref: summary.Artwork.ResourceID}
-		}
-		if summary.MediaType != nil {
-			values["media_type"] = *summary.MediaType
-		}
-		if summary.SourceType != nil {
-			values["source_type"] = *summary.SourceType
-		}
-	} else {
+	defer rows.Close()
+	for rows.Next() {
+		var field string
 		var raw []byte
-		if err := q.QueryRowContext(ctx, `SELECT jsonb_build_object('media_type',nullif(media_type,''),'source_type',nullif(source_type,''),
-			'artwork',(SELECT jsonb_build_object('ref',storage_key) FROM release_artworks WHERE release_id=releases.id))
-			FROM releases WHERE id=$1`, id).Scan(&raw); err != nil {
+		if err := rows.Scan(&field, &raw); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(raw, &values); err != nil {
-			return nil, err
+		if string(raw) != "null" {
+			intent, err := catalog.DecodeManualIntent(field, catalog.CorrectionSet, raw)
+			if err != nil {
+				return nil, err
+			}
+			values[field] = intent.Value
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	old, err := loadFieldValues(ctx, q, source, id)
+	if err != nil {
+		return nil, err
 	}
 	for i, f := range catalog.CorrectableFields {
 		values[fieldName(f.Name)] = old[i]
@@ -435,16 +430,39 @@ func loadCorrectionState(ctx context.Context, database catalog.Queryer, releaseI
 			item.Correction = &intent
 			item.EffectiveValue = intent.Value
 		}
-		autoName := field.Name
-		if autoName == "album_types" {
-			autoName = "album_type"
-		}
-		if auto, ok := autoValues[autoName]; ok {
+		if auto, ok := autoValues[field.Name]; ok {
 			item.Auto = &auto
 		}
 		state.Fields[index] = item
 	}
+	if err := previewManualClears(ctx, database, "release", releaseID, state.Fields); err != nil {
+		return CorrectionState{}, err
+	}
 	return state, nil
+}
+
+// 逐个预览清除当前人工字段，保留同一次操作写入的其他字段。
+func previewManualClears(ctx context.Context, q catalog.Queryer, kind, id string, fields []CorrectionField) error {
+	for i := range fields {
+		f := &fields[i]
+		f.afterClear = f.EffectiveValue
+		if f.Correction == nil {
+			continue
+		}
+		raw, err := fieldlayers.PreviewManualClear(ctx, q, kind, id, f.Field)
+		if err != nil {
+			return err
+		}
+		f.afterClear = nil
+		if len(raw) > 0 && string(raw) != "null" {
+			intent, err := catalog.DecodeManualIntent(f.Field, catalog.CorrectionSet, raw)
+			if err != nil {
+				return err
+			}
+			f.afterClear = intent.Value
+		}
+	}
+	return nil
 }
 
 // loadUncertainFields 返回扫描对哪些字段的处理是 uncertain_apply。
@@ -633,6 +651,6 @@ func writeManualIntent(ctx context.Context, tx *sql.Tx, key LayerField, next *ca
 		}
 		change.Next = &LayerValue{Mode: next.Mode, Value: raw, OperationID: operationID}
 	}
-	_, _, err := WriteLayerValue(ctx, tx, change)
+	_, _, err := writeLayerValue(ctx, tx, change)
 	return err
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -227,17 +228,20 @@ func affectedArtistReleases(ctx context.Context, q operations.Queryer, ids []str
 	tracks, err := countArtistParticipants(ctx, q, ids, nil, nil)
 	return releases, tracks, err
 }
+
+// RefreshFieldLayers 用于整理事务中范围或出处变化后的同步重算。
+func RefreshFieldLayers(ctx context.Context, tx *sql.Tx, ids []string) error {
+	return fieldlayers.RefreshReleases(ctx, tx, ids)
+}
 func RefreshTrackFields(ctx context.Context, tx *sql.Tx, id string) error {
+	if err := fieldlayers.RefreshTracks(ctx, tx, []string{id}); err != nil {
+		return err
+	}
 	return searchindex.RefreshTrack(ctx, tx, id)
 }
 func RefreshReleaseFields(ctx context.Context, tx *sql.Tx, id string) error {
-	if err := fieldlayers.RefreshRelease(ctx, tx, id); err != nil {
-		return err
-	}
-	if err := artistgraph.Refresh(ctx, tx, []string{id}); err != nil {
-		return err
-	}
-	return searchindex.RefreshRelease(ctx, tx, id)
+	ids := []string{id}
+	return projections.Refresh(ctx, tx, projections.Changes{Releases: ids, ArtistReleases: ids, SearchReleases: ids})
 }
 func (g *ArtistGovernance) refresh(ctx context.Context, tx *sql.Tx, releases []string, artistIDs []string, mapping map[string]string) error {
 	if err := artistgraph.Refresh(ctx, tx, releases); err != nil {

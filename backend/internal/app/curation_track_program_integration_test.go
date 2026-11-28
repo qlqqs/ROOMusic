@@ -89,7 +89,7 @@ func TestPostgreSQLCurationProgramTrackFields(t *testing.T) {
 	requireProgramTrackFields(t, f, album, tracks[2], "人工曲名", "外部艺人 3", 2)
 	f.assertCount(t, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND source='fixture' AND field='artist' AND operation_id=$2`, tracks[2], automatic)
 	requireProgramTrackFields(t, f, album, tracks[3], "04-文件名", "未知艺术家", 0)
-	f.assertCount(t, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, tracks[3])
+	f.assertCount(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1`, tracks[3])
 	requireProgramTrackFields(t, f, single, singleTrack, "单曲曲名", "单曲艺人", 2)
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='track' AND object_id=$1 AND external_id=$2`, singleTrack, recording.ID)
 }
@@ -145,7 +145,7 @@ func TestPostgreSQLCurationTrackFieldsBackfillOnce(t *testing.T) {
 				if !reflect.DeepEqual(after, before) {
 					t.Fatalf("暂时失败改变工作状态，之前 %+v，之后 %+v", before, after)
 				}
-				f.assertCount(t, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, track)
+				f.assertCount(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1`, track)
 				return
 			}
 			var result map[string]any
@@ -158,7 +158,7 @@ func TestPostgreSQLCurationTrackFieldsBackfillOnce(t *testing.T) {
 			if tc.marker == "done" {
 				requireProgramTrackFields(t, f, f.a, track, "存量文件名", "Artist A", 1)
 			} else {
-				f.assertCount(t, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, track)
+				f.assertCount(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1`, track)
 			}
 			// 完整轮询会再次读到扫描层的待补标题。
 			f.clock.advance(t, 7*time.Hour)

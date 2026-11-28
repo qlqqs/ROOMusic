@@ -70,8 +70,8 @@ func TestPostgreSQL自动值随标签重扫作废且可撤销(t *testing.T) {
 	// 重扫写入基础表，整理证据读取复核依据并登记作废。
 	readEvidence()
 	requireAutoLayerTitles(t, f, release, track, "新发行标题", "新曲目标题")
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, release)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=$1`, track)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, release)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1`, track)
 	checkSuppressions := func() {
 		t.Helper()
 		b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_suppressions WHERE target_id IN ($1,$2)`, release, track)
@@ -110,9 +110,9 @@ func TestPostgreSQL自动值随标签重扫作废且可撤销(t *testing.T) {
 	checkSuppressions()
 	readEvidence()
 	requireAutoLayerTitles(t, f, release, track, "新发行标题", "新曲目标题")
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)
  WHERE release_id=$1 AND operation_id=$2 AND writer_level=4 AND scan_basis=to_jsonb('新发行标题'::text)`, release, releaseOp)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_track_automatic_fields
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)
  WHERE track_id=$1 AND operation_id=$2 AND writer_level=4 AND scan_basis=to_jsonb('新曲目标题'::text)`, track, trackOp)
 	list(2)
 }
@@ -139,9 +139,9 @@ func TestPostgreSQL没有扫描依据的旧自动值保留(t *testing.T) {
 		t.Fatalf("旧发行的整理证据未保留自动标题：%+v", entry)
 	}
 	requireAutoLayerTitles(t, f, release, track, "新发行标题", "新曲目标题")
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)
  WHERE release_id=$1 AND operation_id=$2 AND writer_level IS NULL AND scan_basis IS NULL`, release, releaseOp)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_track_automatic_fields
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)
  WHERE track_id=$1 AND operation_id=$2 AND writer_level IS NULL AND scan_basis IS NULL`, track, trackOp)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM operations WHERE target_id=$1 AND origin->>'provider'='scan'`, release)
 }
@@ -160,13 +160,13 @@ func TestPostgreSQL自动写入四级先后矩阵(t *testing.T) {
 					name, id, extra, ownerSQL string
 					apply                     func(*testing.T, curation.Source, map[string]any) (curation.Applied, error)
 				}{
-					{"发行", release, "edition", `SELECT count(*) FROM catalog_release_stored_fields WHERE release_id=$1 AND field='title'
+					{"发行", release, "edition", `SELECT count(*) FROM catalog_owned_field_values WHERE track_id IS NULL AND release_id=$1 AND field='title'
  AND value=to_jsonb($2::text) AND operation_id=$3 AND writer_level=$4`, func(t *testing.T, source curation.Source, values map[string]any) (curation.Applied, error) {
 						req := autoRequest(release, source.Provider, "", values)
 						req.Source = source
 						return f.writer.Apply(t.Context(), req)
 					}},
-					{"曲目", track, "artist", `SELECT count(*) FROM catalog_track_stored_fields WHERE track_id=$1 AND field='title'
+					{"曲目", track, "artist", `SELECT count(*) FROM catalog_owned_field_values WHERE track_id IS NOT NULL AND track_id=$1 AND field='title'
  AND value=to_jsonb($2::text) AND operation_id=$3 AND writer_level=$4`, func(t *testing.T, source curation.Source, values map[string]any) (curation.Applied, error) {
 						req := trackAutoRequest(track, release, source.Provider, "", values)
 						req.Source = source

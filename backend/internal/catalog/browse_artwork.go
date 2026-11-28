@@ -9,7 +9,7 @@ import (
 // AlbumArtwork 只读代表版本的封面键，供图片列表请求和条件请求使用。
 func (s *Store) AlbumArtwork(ctx context.Context, id string) (string, error) {
 	var key *string
-	err := s.database.QueryRowContext(ctx, `SELECT COALESCE(release_artwork.storage_key,release_external_artwork.storage_key)
+	err := s.database.QueryRowContext(ctx, `SELECT release_artwork.storage_key
  FROM `+releasesql.ReleaseSource+releasesql.ReleaseSummaryArtworkJoin+`
  WHERE releases.group_id=$1::uuid AND `+releasesql.ReleaseVisiblePredicate+
 		" ORDER BY "+releasesql.ReleaseGroupMemberOrder+" LIMIT 1", id).Scan(&key)
@@ -42,10 +42,10 @@ func (s *Store) ArtistArtwork(ctx context.Context, id string) (string, error) {
 		}
 		var key string
 		err = snapshot.database.QueryRowContext(ctx, "WITH "+artistParticipationCTE+", "+browseReleases+`
- SELECT COALESCE(release_artwork.storage_key,release_external_artwork.storage_key)
+ SELECT release_artwork.storage_key
  FROM representatives releases `+releasesql.ReleaseSummaryArtworkJoin+`
  WHERE releases.group_id IN (SELECT group_id FROM artist_participation WHERE present)
- AND COALESCE(release_artwork.storage_key,release_external_artwork.storage_key) IS NOT NULL
+ AND release_artwork.storage_key IS NOT NULL
  ORDER BY lower(releases.title) COLLATE "C",releases.group_id LIMIT 1`, []string{canonical}).Scan(&key)
 		return key, err
 	})

@@ -449,7 +449,7 @@ func assertFixedLocalTitleConclusion(t *testing.T, app *integrationTestApplicati
 		t.Fatalf("%s 工作状态与 MusicBrainz 结论应同为 %s，实际 %s、%+v", mode, want, state.Status, rows)
 	}
 	if mode == "script" {
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_release_automatic_fields v JOIN operations o ON o.id=v.operation_id
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL) v JOIN operations o ON o.id=v.operation_id
 			WHERE v.release_id=$1 AND v.field='title' AND o.origin->>'mode'='model_correction' AND v.text_value='微雨塘'`, release)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"errors"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -100,7 +102,7 @@ func (s *fieldStorage) write(ctx context.Context, field string, value *ownedAuto
 		}
 		change.Next = &LayerValue{value.Mode, raw, value.OperationID, value.WriterLevel, value.ScanBasis, value.SnapshotID}
 	}
-	_, blocked, err := WriteLayerValue(ctx, s.tx, change)
+	_, blocked, err := writeLayerValue(ctx, s.tx, change)
 	if blocked {
 		return operations.Conflict("nothing_to_apply", "字段已标记为不再提出")
 	}
@@ -116,26 +118,35 @@ func previewAutoField(ctx context.Context, q operations.Queryer, target, id, fie
 	if err != nil {
 		return nil, err
 	}
+	var candidate fieldresolve.Candidate
 	err = q.QueryRowContext(ctx, `WITH previous AS (
- SELECT $4::jsonb AS entry, (original.after_state->'fields'->$2::text->'auto') AS written,
- original.origin AS origin FROM operations original WHERE original.id=$3
- ), choices AS (
- SELECT value, model, cited_tag, correction_id, created_at, source FROM catalog_`+target+`_field_candidates
- WHERE `+target+`_id=$1 AND field=$2 AND operation_id<>$3
- UNION ALL SELECT coalesce(entry->'value','null'),k.model,false,0,owner.created_at,owner.origin->>'provider'
+ SELECT $3::jsonb AS entry,original.after_state->'fields'->$2::text->'auto' AS written,original.origin
+ FROM operations original WHERE original.id=$1)
+ SELECT CASE WHEN k.model THEN 'model' ELSE 'external' END,coalesce(owner.origin->>'provider',''),
+ coalesce(entry->'value','null'),entry->'scan_basis',(catalog_unscoped_context(owner.id, original_target.release_id, original_target.track_id,$4,(entry->>'writer_level')::smallint)->>'sequence')::bigint
  FROM previous JOIN operations owner ON owner.id=(entry->>'operation_id')::uuid
+ CROSS JOIN LATERAL (SELECT owner.target_id AS release_id, nullif(owner.after_state->>'track_id','')::uuid AS track_id) original_target
  CROSS JOIN LATERAL (SELECT catalog_model_writer((entry->>'writer_level')::int,owner.origin) AS model) k
  WHERE written='null'::jsonb OR (owner.origin->>'provider' IS NOT DISTINCT FROM previous.origin->>'provider'
- AND k.model=(catalog_model_writer((written->>'writer_level')::int,previous.origin)))
- )
- SELECT choices.value FROM choices CROSS JOIN `+target+`s base WHERE base.id=$1
- AND (model OR catalog_`+target+`_external_gap(base,$2))
- ORDER BY choices.model DESC,choices.cited_tag DESC,choices.created_at DESC,choices.correction_id DESC,choices.source LIMIT 1`, id, field, record.ID, previous).Scan(&raw)
+ AND k.model=catalog_model_writer((written->>'writer_level')::int,previous.origin))`, record.ID, field, previous, fieldName(field)).Scan(&candidate.Layer, &candidate.Source, &raw, &candidate.ScanBasis, &candidate.ValidContext.Sequence)
+	var replacement *fieldresolve.Candidate
+	if err == nil {
+		candidate.Field = fieldName(field)
+		candidate.ValidContext.ScopeValid = true
+		candidate.Value = raw
+		replacement = &candidate
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	raw, err = fieldlayers.Preview(ctx, q, target, id, fieldName(field), record.ID, replacement)
 	if errors.Is(err, sql.ErrNoRows) {
 		return scan, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) == 0 {
+		return nil, nil
 	}
 	var value any
 	err = json.Unmarshal(raw, &value)

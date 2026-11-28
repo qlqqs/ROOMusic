@@ -159,11 +159,11 @@ func TestPostgreSQLLiveGapsGroupTitle(t *testing.T) {
 			f.next(t, false).answerItems(t, curation.VerificationInput{ItemID: id, Verdict: "typo", Reason: "核对目录中同组版本的标题"})
 			if tc.editionKeepsOriginal {
 				modelWaitResolution(t, f, id, "undetermined")
-				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1`, target)
-				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_track_automatic_fields WHERE track_id=ANY($1::uuid[])`, tracks)
+				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, target)
+				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=ANY($1::uuid[])`, tracks)
 			} else {
 				modelWaitResolution(t, f, id, "model_verified")
-				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_release_automatic_fields a JOIN releases r ON r.id=a.release_id WHERE r.id=$1 AND r.title=$2 AND a.field='title' AND a.text_value=$3 AND a.writer_level=3`, target, original, v.After)
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL) a JOIN releases r ON r.id=a.release_id WHERE r.id=$1 AND r.title=$2 AND a.field='title' AND a.text_value=$3 AND a.writer_level=3`, target, original, v.After)
 			}
 			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE (object_type='release' AND object_id=$1) OR (object_type='track' AND object_id=ANY($2::uuid[]))`, target, tracks)
 		})
@@ -197,7 +197,7 @@ func TestPostgreSQLLiveGapsReviewedEditions(t *testing.T) {
 		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links
 			WHERE (object_type='release' AND object_id=$1) OR (object_type='track' AND object_id=ANY($2::uuid[]))`, target, tracks)
 		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=2019`, target)
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_release_automatic_fields
+		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)
 			WHERE release_id=$1 AND field IN ('barcode','label','catalog_number','edition')`, target)
 	})
 }

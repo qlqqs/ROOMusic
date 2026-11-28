@@ -168,7 +168,8 @@ type Spec struct {
 
 // Outcome 是执行器在事务内完成业务变化之后交给 Run 记录的结果。
 type Outcome struct {
-	AfterCommit      func() // 仅在本次事务成功提交后执行。
+	AfterRecord      func(context.Context, *sql.Tx) error // 与操作记录一起提交的派生值。
+	AfterCommit      func()                               // 仅在本次事务成功提交后执行。
 	TargetType       string
 	TargetID         string
 	Targets          []Target // 额外受影响目标；艺人主目标也自动记入关联。
@@ -312,6 +313,11 @@ func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Resu
 	}
 	if err := insertOperationTargets(ctx, tx, operationID, outcome); err != nil {
 		return Result{}, nil, classify("insert operation targets", err)
+	}
+	if outcome.AfterRecord != nil {
+		if err := outcome.AfterRecord(ctx, tx); err != nil {
+			return Result{}, nil, classify("refresh operation projections", err)
+		}
 	}
 	return Result{OperationID: operationID, Response: response}, outcome.AfterCommit, nil
 }

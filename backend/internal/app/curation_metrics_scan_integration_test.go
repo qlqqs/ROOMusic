@@ -96,7 +96,7 @@ func metricFixtureIssues(t *testing.T, app *integrationTestApplication, e metric
 	check("local_title", want.LocalTitle, ev.LocalTitle)
 	if want.LocalTitle != "" {
 		var level int
-		requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT coalesce(max(writer_level),0) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='title' AND text_value=$2`, e.release, want.LocalTitle).Scan(&level))
+		requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT coalesce(max(writer_level),0) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title' AND text_value=$2`, e.release, want.LocalTitle).Scan(&level))
 		check("local_title_writer_level", "1", fmt.Sprint(level))
 	}
 	if want.Compilation != nil {

@@ -117,6 +117,22 @@ func FieldSuppressed(ctx context.Context, tx *sql.Tx, target, id, field string, 
 // WriteLayerValue 在调用方事务内写入或撤销单个来源，返回本位置的前态和抑制结果。
 // 普通写入的意图、级别及扫描依据均相同时，保留原操作归属。
 func WriteLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior *LayerValue, suppressed bool, err error) {
+	prior, suppressed, err = writeLayerValue(ctx, tx, change)
+	if err != nil || suppressed {
+		return prior, suppressed, err
+	}
+	if change.Target == "track" {
+		var releaseID string
+		if err = tx.QueryRowContext(ctx, `SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=$1`, change.ID).Scan(&releaseID); err == nil {
+			err = refreshGovernedTrack(ctx, tx, releaseID, change.ID, change.Field == "artist" || change.Field == "role_credits")
+		}
+	} else {
+		err = RefreshReleaseFields(ctx, tx, change.ID)
+	}
+	return prior, false, err
+}
+
+func writeLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior *LayerValue, suppressed bool, err error) {
 	k := change.LayerField
 	table, err := k.table()
 	if err != nil {

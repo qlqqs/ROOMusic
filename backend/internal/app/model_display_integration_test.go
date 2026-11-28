@@ -84,9 +84,10 @@ func TestPostgreSQLModelDisplayAlbumTypePriority(t *testing.T) {
 
 	// 模型核对每个发行字段只接受一条建议。补入一条序号较新的路径值，验证显示同时遇到两种引文时先选标签。
 	mustExec(t, f.application, `INSERT INTO curation_correction_values
-		(directory_key,source_digest,release_id,field,before_value,value,sources,operation_id,display_value)
-		SELECT directory_key,source_digest,$2,field,before_value,value,sources,operation_id,display_value
+		(directory_key,source_digest,release_id,field,before_value,value,sources,operation_id,scan_basis)
+		SELECT directory_key,source_digest,$2,field,before_value,value,sources,operation_id,scan_basis
 		FROM curation_correction_values WHERE release_id=$1 AND field='album_type' AND withdrawn_by IS NULL`, pathRelease, tagRelease)
+	refreshFixtureLayers(t, f.application, tagRelease)
 	checkTag(t, "Other")
 
 	_, revision, _ := f.state(t, tagRelease)
@@ -171,7 +172,7 @@ func TestPostgreSQLModelDisplayMediumTitleAndWithdrawal(t *testing.T) {
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_scopes
 		WHERE status='done' AND operation_id IS NOT NULL AND release_ids && ARRAY[$1::uuid,$2::uuid]`, vinyl, web)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_values
-		WHERE release_id=$1 AND field='medium' AND value='WEB-DL' AND display_value='web' AND withdrawn_by IS NULL`, web)
+		WHERE release_id=$1 AND field='medium' AND value='WEB-DL' AND withdrawn_by IS NULL AND EXISTS(SELECT FROM catalog_field_layers f WHERE f.operation_id=curation_correction_values.operation_id AND f.field='media_type' AND f.shown AND f.value=to_jsonb('web'::text))`, web)
 
 	check(t, vinyl, albumTitleFields{title: vinylTitle, albumTitle: "X", albumTypes: []string{"Single"}}, &vinylMedia, "cd")
 	check(t, web, webScan, &webMedia, "sacd")

@@ -19,13 +19,13 @@ func BackfillFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, extern
 	}
 	rows, err := tx.QueryContext(ctx, `WITH fields AS (
 		SELECT '' AS track, '' AS recording, a.operation_id,a.text_value,a.writer_level,r.created_at AS linked_at
-		FROM external_links r JOIN catalog_release_display_fields a ON a.release_id=r.object_id AND a.field='album_artist'
+		FROM external_links r JOIN catalog_automatic_values a ON a.track_id IS NULL AND a.shown AND a.release_id=r.object_id AND a.field='album_artist'
 		WHERE r.source='musicbrainz' AND r.object_type='release' AND r.object_id=$1 AND r.external_id=$2 AND a.mode='set'
 		UNION ALL
 		SELECT t.id::text,l.external_id,a.operation_id,a.text_value,a.writer_level,greatest(r.created_at,l.created_at)
 		FROM external_links r JOIN media m ON m.release_id=r.object_id JOIN tracks t ON t.medium_id=m.id AND t.source_status='present'
 		JOIN external_links l ON l.source='musicbrainz' AND l.object_type='track' AND l.object_id=t.id
-		JOIN catalog_track_display_fields a ON a.track_id=t.id AND a.field='artist' AND a.mode='set'
+		JOIN catalog_automatic_values a ON a.shown AND a.track_id=t.id AND a.field='artist' AND a.mode='set'
 		WHERE r.source='musicbrainz' AND r.object_type='release' AND r.object_id=$1 AND r.external_id=$2
 	)
 	SELECT f.track,f.recording,o.id,o.idempotency_key,owner.idempotency_key,f.text_value,f.writer_level,

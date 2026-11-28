@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 )
 
@@ -51,6 +52,11 @@ func processBatch(ctx context.Context, conn *sql.Conn, state searchindex.State, 
 	rows.Close()
 	if err != nil {
 		return result, err
+	}
+	if result.Kind == "release" {
+		if err = fieldlayers.RefreshReleases(ctx, tx, ids); err != nil {
+			return result, err
+		}
 	}
 	for _, id := range ids {
 		written, err := searchindex.Apply(ctx, tx, state, result.Kind, id)

@@ -183,7 +183,7 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 		f.releaseID, wantYear, f.edition.Disambiguation, wantLabel, f.edition.Barcode, wantCatalogNumber)
 	f.count(t, 3, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
 	f.count(t, 1, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
-		JOIN catalog_release_automatic_fields a ON a.operation_id=o.id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'
+		JOIN catalog_automatic_values a ON a.track_id IS NULL AND a.operation_id=o.id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'
 		AND o.origin->>'basis'='MusicBrainz 发行组类型' AND a.release_id=$2 AND a.field='album_type'`, owner, f.releaseID)
 	requireEffectiveAlbumTypes(t, f.db, f.releaseID, []string{"Album"})
 	f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
@@ -191,10 +191,10 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 		AND origin->>'basis'=$3`, f.oldOwner, f.oldFields, basis)
 	f.count(t, 0, `SELECT count(*) FROM curation_suppressions`)
 	if f.newerField != "" {
-		f.count(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='album_artist' AND operation_id=$2 AND text_value='较新署名'`, f.releaseID, f.newerField)
+		f.count(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='album_artist' AND operation_id=$2 AND text_value='较新署名'`, f.releaseID, f.newerField)
 	}
 	if f.newerScanYear != 0 {
-		f.count(t, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND field='year'`, f.releaseID)
+		f.count(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year'`, f.releaseID)
 	}
 	state := testQueueWorkState(t, f.worker, "release", f.releaseID)
 	if state.Status != "matched" || state.Generation != 8 || state.RuleVersion != MatchRuleVersion || state.MatchRuleVersion != MatchRuleVersion ||
@@ -208,7 +208,7 @@ func (f *editionReviewFixture) assertOldMatch(t *testing.T) {
 	t.Helper()
 	f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldOwner)
 	f.count(t, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND checked_at=$2 AND match_operation_id=$3`, f.releaseID, f.checkedAt, f.oldOwner)
-	f.count(t, 2, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
+	f.count(t, 2, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
 	f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
 	f.count(t, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, f.releaseID, f.edition.ID)
 }
@@ -465,7 +465,7 @@ func TestPostgreSQLProgramEditionUpgradeToExactEdition(t *testing.T) {
 				}
 				f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1
 					AND operation_id=$2 AND level='release' AND checked_at=$3`, f.releaseID, f.oldOwner, f.now)
-				f.count(t, 2, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
+				f.count(t, 2, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
 				f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
 				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
 					AND status='matched' AND rule_version=$2 AND match_rule_version=$2 AND generation=7
@@ -475,7 +475,7 @@ func TestPostgreSQLProgramEditionUpgradeToExactEdition(t *testing.T) {
 
 			owner := f.assertReplacedWithBasis(t, "catalog_number", basis)
 			f.count(t, 0, `SELECT count(*) FROM external_links WHERE operation_id=$1`, f.oldOwner)
-			f.count(t, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE operation_id=$1`, f.oldFields)
+			f.count(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND operation_id=$1`, f.oldFields)
 			f.count(t, 1, `SELECT count(*) FROM operations WHERE id=$1 AND origin->>'basis'=$2`, owner, basis)
 			for i, track := range f.edition.Media[0].Tracks {
 				f.count(t, 1, `SELECT count(*) FROM external_links l JOIN tracks t ON t.id=l.object_id
@@ -486,7 +486,7 @@ func TestPostgreSQLProgramEditionUpgradeToExactEdition(t *testing.T) {
 			for _, fields := range [][]string{{"album_artist", "year"}, {"barcode", "edition", "label"}} {
 				f.count(t, 1, `SELECT count(*) FROM (
 					SELECT o.id FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
-					JOIN catalog_release_automatic_fields a ON a.operation_id=o.id
+					JOIN catalog_automatic_values a ON a.track_id IS NULL AND a.operation_id=o.id
 					WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction' AND o.origin->>'basis'=$2
 					GROUP BY o.id HAVING array_agg(a.field ORDER BY a.field)=$3::text[]
 				) writes`, owner, basis, fields)
@@ -618,8 +618,8 @@ func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
 			if name == "确定冲突" {
 				f.count(t, 0, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1`, f.releaseID)
 				f.count(t, 0, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1`, f.releaseID)
-				f.count(t, 0, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
-				f.count(t, 1, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND operation_id=$2 AND field='album_artist'`, f.releaseID, f.newerField)
+				f.count(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
+				f.count(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND operation_id=$2 AND field='album_artist'`, f.releaseID, f.newerField)
 				f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
 				f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)
 					AND origin->>'basis'='规则升级后重新核对不通过'`, f.oldOwner, f.oldFields)
@@ -632,7 +632,7 @@ func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
 				return
 			}
 			f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2 AND checked_at=$3`, f.releaseID, f.oldOwner, f.now)
-			f.count(t, 2, `SELECT count(*) FROM catalog_release_automatic_fields WHERE release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
+			f.count(t, 2, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND operation_id=$2`, f.releaseID, f.oldFields)
 			f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
 			if state.Status != "matched" || state.MatchRuleVersion != MatchRuleVersion || state.Generation != 7 ||
 				state.RequeryMatchVersion != 0 || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(f.now.Add(editionReviewInterval)) {

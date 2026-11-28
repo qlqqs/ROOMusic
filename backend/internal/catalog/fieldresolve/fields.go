@@ -29,6 +29,8 @@ type Field struct {
 	// ShowLayers 只在同一字段还存有识别或拆分依据时限制显示来源。
 	ShowLayers []string
 	Derive     func(Object, Rows) *Candidate
+	// ScanFallback 返回扫描值排在外部值之后的原因，空串表示沿用声明层序。
+	ScanFallback func(LayerRow) string
 	// Prepare 将旧槽位的显示值转为统一编码；失败的原文保留在无效行。
 	Prepare func(Candidate) (json.RawMessage, bool)
 }
@@ -69,8 +71,9 @@ func NewRegistry() *Registry {
 	}
 	clue := func(f *Field) { f.Displayable, f.Editable = false, false; f.Layers = []string{Model} }
 
-	add(Release, "title", Text, Name, original(Model, "album"))
-	add(Release, "album_artist", Text, Name)
+	scanName := func(f *Field) { f.ScanFallback = scanNameFallback }
+	add(Release, "title", Text, Name, original(Model, "album"), scanName)
+	add(Release, "album_artist", Text, Name, scanName)
 	add(Release, "year", Int, Number)
 	add(Release, "release_date", Date, DatePrecision)
 	add(Release, "genre", List, WordSet, original(Scan, "genres"))
@@ -97,8 +100,8 @@ func NewRegistry() *Registry {
 	add(Release, "group", Text, Name, clue)
 	add(Release, "alias", Text, Name, clue)
 
-	add(Track, "title", Text, Name)
-	add(Track, "artist", Text, Name)
+	add(Track, "title", Text, Name, scanName)
+	add(Track, "artist", Text, Name, scanName)
 	add(Track, roleCredits, Credits, CreditNames, layers(slices.Concat(rolePartLayers, []string{Scan, External})...),
 		func(f *Field) { f.ShowLayers = []string{Scan} }, derive(deriveRoleParts))
 	add(Track, "track_number", Text, Position, original(Scan, "position"))

@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -48,13 +49,19 @@ func WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, target, id, externa
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	var tracks []string
 	for _, c := range changes {
-		if _, _, err := WriteLayerValue(ctx, tx, c); err != nil {
+		if c.Target == "track" {
+			tracks = append(tracks, c.ID)
+		}
+		if _, _, err := writeLayerValue(ctx, tx, c); err != nil {
 			return err
 		}
 	}
 	if len(changes) > 0 {
-		return RefreshReleaseFields(ctx, tx, release)
+		ids := []string{release}
+		slices.Sort(tracks)
+		return projections.Refresh(ctx, tx, projections.Changes{Releases: ids, ArtistReleases: ids, SearchReleases: ids, SearchTracks: slices.Compact(tracks)})
 	}
 	return nil
 }

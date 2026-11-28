@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -163,19 +162,13 @@ type fieldNames struct {
 
 // loadReleaseFieldNames 批量读取两个来源的字段名，按 CorrectableFields 排序，人工修正优先。
 func loadReleaseFieldNames(ctx context.Context, database Queryer, releaseIDs []string) (map[string]fieldNames, error) {
-	return loadFieldNames(ctx, database, releaseIDs, EditableReleaseFields, `SELECT release_id::text, field, true FROM release_corrections
-		WHERE release_id=ANY($1::text[]::uuid[])
-		UNION ALL
-		SELECT release_id::text, CASE field WHEN 'album_type' THEN 'album_types' ELSE field END, false FROM catalog_release_automatic_fields
-		WHERE release_id=ANY($1::text[]::uuid[])`)
+	return loadFieldNames(ctx, database, releaseIDs, EditableReleaseFields, `SELECT release_id::text,field,layer='manual' FROM catalog_field_layers
+		WHERE release_id=ANY($1::uuid[]) AND track_id IS NULL AND shown AND layer IN ('manual','model','external','program')`)
 }
 
 func loadTrackFieldNames(ctx context.Context, database Queryer, ids []string) (map[string]fieldNames, error) {
-	return loadFieldNames(ctx, database, ids, EditableTrackFields, `SELECT track_id::text, field, true FROM track_corrections
-		WHERE track_id=ANY($1::text[]::uuid[])
-		UNION ALL
-		SELECT track_id::text, field, false FROM catalog_track_automatic_fields
-		WHERE track_id=ANY($1::text[]::uuid[])`)
+	return loadFieldNames(ctx, database, ids, EditableTrackFields, `SELECT track_id::text,field,layer='manual' FROM catalog_field_layers
+		WHERE track_id=ANY($1::uuid[]) AND shown AND layer IN ('manual','model','external','program')`)
 }
 
 func loadFieldNames(ctx context.Context, database Queryer, ids []string, order []CorrectableField, query string) (map[string]fieldNames, error) {
@@ -238,24 +231,6 @@ func IsReleaseListField(name string) bool {
 	return false
 }
 
-func decodeIntent(name, mode string, text, listJSON sql.NullString, year sql.NullInt64) (CorrectionIntent, error) {
-	intent := CorrectionIntent{Mode: mode}
-	switch {
-	case mode != CorrectionSet:
-	case IsReleaseListField(name):
-		var genres []string
-		if err := json.Unmarshal([]byte(listJSON.String), &genres); err != nil {
-			return CorrectionIntent{}, err
-		}
-		intent.Value = genres
-	case year.Valid:
-		intent.Value = int(year.Int64)
-	default:
-		intent.Value = text.String
-	}
-	return intent, nil
-}
-
 type AutoWriterLevel int16
 
 const (
@@ -284,31 +259,32 @@ func (v AutoValue) Intent() CorrectionIntent {
 }
 
 func LoadAutoValues(ctx context.Context, database Queryer, releaseID string) (map[string]AutoValue, error) {
-	rows, err := database.QueryContext(ctx, `SELECT a.field, a.mode, a.text_value, a.year_value, to_jsonb(a.list_value)::text,
- a.operation_id::text, coalesce(o.origin->>'provider_kind',''), coalesce(o.origin->>'provider',''), COALESCE(a.writer_level,0),a.scan_basis,
- NOT a.model AND NOT catalog_release_external_gap(base,a.field)
- FROM catalog_release_automatic_fields a JOIN releases base ON base.id=a.release_id JOIN operations o ON o.id=a.operation_id WHERE a.release_id=$1::uuid AND a.field=ANY($2::text[])`, releaseID, CorrectableFieldNames())
+	return loadAutomaticValues(ctx, database, "a.release_id=$1 AND a.track_id IS NULL", releaseID)
+}
+
+func loadAutomaticValues(ctx context.Context, q Queryer, predicate, id string) (map[string]AutoValue, error) {
+	rows, err := q.QueryContext(ctx, `SELECT a.field,a.mode,a.value,a.operation_id::text,
+ coalesce(o.origin->>'provider_kind',''),coalesce(o.origin->>'provider',''),coalesce(a.writer_level,0),a.scan_basis,a.hidden_by_scan
+ FROM catalog_automatic_values a LEFT JOIN operations o ON o.id=a.operation_id WHERE `+predicate, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	values := map[string]AutoValue{}
 	for rows.Next() {
-		var name string
+		var field string
 		var value AutoValue
-		var basis []byte
-		var text, list sql.NullString
-		var year sql.NullInt64
-		if err := rows.Scan(&name, &value.Mode, &text, &year, &list, &value.OperationID, &value.ProviderKind, &value.Provider, &value.WriterLevel, &basis, &value.HiddenByScan); err != nil {
+		var raw, basis []byte
+		if err := rows.Scan(&field, &value.Mode, &raw, &value.OperationID, &value.ProviderKind, &value.Provider, &value.WriterLevel, &basis, &value.HiddenByScan); err != nil {
 			return nil, err
 		}
-		intent, err := decodeIntent(name, value.Mode, text, list, year)
+		intent, err := DecodeManualIntent(field, value.Mode, raw)
 		if err != nil {
 			return nil, err
 		}
 		value.Value = intent.Value
 		value.ScanBasis = basis
-		values[name] = value
+		values[field] = value
 	}
 	return values, rows.Err()
 }
@@ -323,27 +299,7 @@ func LoadTrackCorrectionIntents(ctx context.Context, database Queryer, trackID s
 }
 
 func LoadTrackAutoValues(ctx context.Context, database Queryer, trackID string) (map[string]AutoValue, error) {
-	rows, err := database.QueryContext(ctx, `SELECT a.field, a.mode, a.text_value, a.operation_id::text,
-		coalesce(o.origin->>'provider_kind',''), coalesce(o.origin->>'provider',''), COALESCE(a.writer_level,0),a.scan_basis,
- NOT a.model AND NOT catalog_track_external_gap(base,a.field)
-		FROM catalog_track_automatic_fields a JOIN tracks base ON base.id=a.track_id JOIN operations o ON o.id=a.operation_id WHERE a.track_id=$1::uuid AND a.field IN ('title','artist')`, trackID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	values := map[string]AutoValue{}
-	for rows.Next() {
-		var field, text string
-		var value AutoValue
-		var basis []byte
-		if err := rows.Scan(&field, &value.Mode, &text, &value.OperationID, &value.ProviderKind, &value.Provider, &value.WriterLevel, &basis, &value.HiddenByScan); err != nil {
-			return nil, err
-		}
-		value.Value = text
-		value.ScanBasis = basis
-		values[field] = value
-	}
-	return values, rows.Err()
+	return loadAutomaticValues(ctx, database, "a.track_id=$1", trackID)
 }
 
 // ReleaseScanBasis 返回可修正字段在同一基础表行上的扫描值，包括 JSON null。

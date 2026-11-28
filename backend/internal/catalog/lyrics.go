@@ -77,11 +77,11 @@ func (s *Store) MatchTrackForLyrics(ctx context.Context, artist, title string) (
 // trackID 必须是 UUID 文本，由调用方在传输层校验。
 func (s *Store) LoadTrackLyrics(ctx context.Context, trackID string) (TrackLyrics, error) {
 	var id string
-	var raw, online sql.NullString
-	var external bool
-	// lrc_file 是迁移 0050 约束中的来源键，与 parser.LyricsSourceLRCFile 同值。
-	err := s.database.QueryRowContext(ctx, `SELECT t.id::text,t.lyrics,COALESCE(t.lyrics_source='lrc_file',false),e.lyrics
- FROM tracks t LEFT JOIN track_external_lyrics e ON e.track_id=t.id WHERE t.id=$1::uuid AND t.source_status='present'`, trackID).Scan(&id, &raw, &external, &online)
+	var raw, layer sql.NullString
+	var sidecar bool
+	err := s.database.QueryRowContext(ctx, `SELECT t.id::text,f.value #>> '{}',f.layer,coalesce(t.lyrics_source='lrc_file',false)
+ FROM tracks t LEFT JOIN catalog_field_layers f ON f.track_id=t.id AND f.field='lyrics' AND f.shown
+ WHERE t.id=$1 AND t.source_status='present'`, trackID).Scan(&id, &raw, &layer, &sidecar)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TrackLyrics{}, ErrTrackNotFound
 	}
@@ -91,15 +91,11 @@ func (s *Store) LoadTrackLyrics(ctx context.Context, trackID string) (TrackLyric
 	result := TrackLyrics{TrackID: id}
 	if raw.Valid {
 		if lyrics, ok := ParseLyrics(raw.String); ok {
-			if external {
+			if layer.String == "external" {
+				lyrics.Source = LyricsSourceOnline
+			} else if layer.String == "scan" && sidecar {
 				lyrics.Source = LyricsSourceExternal
 			}
-			result.Lyrics = &lyrics
-		}
-	}
-	if result.Lyrics == nil && online.Valid {
-		if lyrics, ok := ParseLyrics(online.String); ok {
-			lyrics.Source = LyricsSourceOnline
 			result.Lyrics = &lyrics
 		}
 	}

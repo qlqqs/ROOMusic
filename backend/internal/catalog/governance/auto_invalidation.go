@@ -65,7 +65,8 @@ func InvalidateAutoFields(ctx context.Context, tx *sql.Tx, releaseID string, can
 	for name, owner := range candidate.Owners {
 		storage := target.storage()
 		var layer, source string
-		err = tx.QueryRowContext(ctx, "SELECT CASE WHEN model THEN 'model' ELSE 'external' END,source FROM catalog_"+storage.target+"_stored_fields WHERE "+storage.target+"_id=$1 AND field=$2 AND operation_id=$3", storage.id, name, owner).Scan(&layer, &source)
+		err = tx.QueryRowContext(ctx, `SELECT CASE WHEN model THEN 'model' ELSE 'external' END,source
+ FROM catalog_owned_field_values WHERE coalesce(track_id,release_id)=$1 AND field=$2 AND operation_id=$3`, storage.id, fieldName(name), owner).Scan(&layer, &source)
 		if err == sql.ErrNoRows {
 			continue
 		}
@@ -127,11 +128,11 @@ func revertibleInvalidations(ctx context.Context, q operations.Queryer, ids []st
 		return allowed, nil
 	}
 	target := `JOIN releases ON releases.id=o.target_id
-	LEFT JOIN catalog_release_stored_fields a ON a.release_id=releases.id AND a.field=f.key`
+	LEFT JOIN catalog_owned_field_values a ON a.track_id IS NULL AND a.release_id=releases.id AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END`
 	current := `(` + releasesql.ScanFieldsJSON + `)->f.key`
 	if track {
 		target = `JOIN tracks t ON t.id=(o.after_state->>'track_id')::uuid
-		LEFT JOIN catalog_track_stored_fields a ON a.track_id=t.id AND a.field=f.key`
+		LEFT JOIN catalog_owned_field_values a ON a.track_id IS NOT NULL AND a.track_id=t.id AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END`
 		current = `CASE f.key WHEN 'title' THEN to_jsonb(t.title) WHEN 'artist' THEN to_jsonb(t.artist) END`
 	}
 	target += ` AND a.source=coalesce(owner.origin->>'provider','') AND a.model=(

@@ -214,20 +214,18 @@ const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest
  ` + releasesql.ScanFieldsJSON + ` || COALESCE(c.values,'{}'::jsonb),
  COALESCE(c.present,'{}'::jsonb), ` + releasesql.ScanFieldsJSON + `,
  COALESCE(a.values,'{}'::jsonb),COALESCE(a.local->>'title',''),COALESCE(a.local->>'album_artist',''),coalesce(a.local->>'catalog_number',''),coalesce(a.local->>'barcode',''),
- COALESCE((SELECT jsonb_object_agg(v.field,v.value ORDER BY v.id)
- FROM curation_correction_values v WHERE v.release_id=releases.id AND v.track_id IS NULL AND v.withdrawn_by IS NULL
- AND ((v.field IN ('medium','region') AND EXISTS(SELECT FROM curation_correction_scopes s
- WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest) AND v.release_id=ANY(s.release_ids)))
- OR (v.field='edition' AND NOT coalesce(c.present ? 'edition',false) AND EXISTS(SELECT FROM catalog_release_automatic_fields av
- WHERE av.release_id=v.release_id AND av.field='edition' AND av.operation_id=v.operation_id
- AND (av.scan_basis IS NULL OR av.scan_basis=(` + releasesql.ScanFieldsJSON + `)->'edition'))))), '{}'),
- COALESCE((SELECT jsonb_object_agg(coalesce(v.track_id,v.release_id)::text,v.value ORDER BY v.id) FROM curation_correction_values v
- JOIN curation_correction_scopes s ON s.directory_key=v.directory_key AND s.operation_id=v.operation_id AND s.source_digest=v.source_digest
- WHERE v.release_id=releases.id AND v.field='alias' AND v.withdrawn_by IS NULL
- AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field='artist')),'{}'),
- COALESCE((SELECT jsonb_object_agg(v.display_field,true) FROM curation_correction_values v JOIN catalog_release_automatic_fields av
- ON av.release_id=v.release_id AND av.operation_id=v.operation_id AND av.field=v.display_field
- WHERE v.release_id=releases.id AND v.track_id IS NULL AND (av.scan_basis IS NULL OR av.scan_basis=(` + releasesql.ScanFieldsJSON + `)->v.display_field) AND NOT (v.sources @? '$[*].tag')),'{}'),
+ COALESCE((SELECT jsonb_object_agg(v.field,v.value) FROM catalog_field_layers f JOIN curation_correction_values v
+ ON v.release_id=f.release_id AND v.operation_id=f.operation_id AND v.track_id IS NULL
+ AND v.field=CASE f.field WHEN 'media_type' THEN 'medium' WHEN 'country' THEN 'region' ELSE f.field END
+ AND v.sources=f.evidence AND v.withdrawn_by IS NULL
+ WHERE f.release_id=releases.id AND f.track_id IS NULL AND f.valid AND f.layer='model'
+ AND f.field IN ('media_type','country','edition') AND NOT coalesce(c.present ? f.field,false)), '{}'),
+ COALESCE((SELECT jsonb_object_agg(coalesce(f.track_id,f.release_id)::text,f.value) FROM catalog_field_layers f
+ WHERE f.release_id=releases.id AND f.field='alias' AND f.layer='model' AND f.valid
+ AND NOT EXISTS(SELECT FROM catalog_field_layers m WHERE m.release_id=f.release_id AND m.track_id IS NOT DISTINCT FROM f.track_id AND m.field=CASE WHEN f.track_id IS NULL THEN 'album_artist' ELSE 'artist' END AND m.shown AND m.layer='manual')),'{}'),
+ COALESCE((SELECT jsonb_object_agg(f.field,true) FROM catalog_field_layers f
+ WHERE f.release_id=releases.id AND f.track_id IS NULL AND f.shown AND f.layer='model'
+ AND jsonb_typeof(f.evidence)='array' AND NOT (f.evidence @? '$[*].tag')),'{}'),
  COALESCE((SELECT jsonb_object_agg(field_key,selected_source) FROM release_field_decisions
      WHERE release_id=releases.id),'{}'::jsonb),
  COALESCE((SELECT jsonb_agg(position ORDER BY position,id) FROM media WHERE release_id=releases.id),'[]'::jsonb),
@@ -241,15 +239,14 @@ const curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest
      WHERE release_id=releases.id AND field_key='year' AND confidence='low' AND action='uncertain_apply')
  FROM releases
  LEFT JOIN LATERAL (
-    SELECT jsonb_object_agg(CASE field WHEN 'album_types' THEN 'album_type' ELSE field END,value) AS values,
-           jsonb_object_agg(CASE field WHEN 'album_types' THEN 'album_type' ELSE field END,true) AS present FROM release_corrections WHERE release_id=releases.id
+    SELECT jsonb_object_agg(CASE field WHEN 'album_types' THEN 'album_type' ELSE field END,value) AS values,jsonb_object_agg(CASE field WHEN 'album_types' THEN 'album_type' ELSE field END,true) AS present
+    FROM catalog_field_layers WHERE release_id=releases.id AND track_id IS NULL AND layer='manual' AND shown
  ) c ON true
  LEFT JOIN LATERAL (
-    SELECT jsonb_object_agg(field,COALESCE(to_jsonb(text_value),to_jsonb(year_value),to_jsonb(list_value))) FILTER (WHERE valid) AS values,
-           jsonb_object_agg(field,text_value) FILTER (WHERE valid AND writer_level=1 AND o.origin->>'mode' IN ('local_cleanup','model_correction')) AS local
-    FROM catalog_release_display_fields LEFT JOIN operations o ON o.id=operation_id AND writer_level=1
-    CROSS JOIN LATERAL (SELECT scan_basis IS NULL OR scan_basis=(` + releasesql.ScanFieldsJSON + `)->field AS valid) validity
-    WHERE release_id=releases.id
+    SELECT jsonb_object_agg(CASE f.field WHEN 'album_types' THEN 'album_type' ELSE f.field END,f.value) AS values,
+           jsonb_object_agg(f.field,f.value) FILTER (WHERE f.layer='model' AND o.origin->>'mode' IN ('local_cleanup','model_correction')) AS local
+    FROM catalog_field_layers f LEFT JOIN operations o ON o.id=f.operation_id
+    WHERE f.release_id=releases.id AND f.track_id IS NULL AND f.shown AND f.layer IN ('model','external')
  ) a ON true
  LEFT JOIN release_artworks lo ON lo.release_id=releases.id
  LEFT JOIN release_external_artworks ea ON ea.release_id=releases.id
@@ -408,18 +405,18 @@ func (e *CurationEvidence) setCurationBarcodes(barcode string, fromCue bool) {
 const curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,COALESCE(ct.value #>> '{}',t.title),COALESCE(ca.value #>> '{}',t.artist),
  COALESCE((SELECT raw_value FROM artist_tag_evidence WHERE track_id=t.id AND role='track_artist'
     ORDER BY occurrence_index,tag_key COLLATE "C" LIMIT 1),''),
- COALESCE(ct.value #>> '{}',CASE WHEN valid.title THEN atitle.text_value END,t.title),COALESCE(ca.value #>> '{}',CASE WHEN valid.artist THEN aa.text_value END,t.artist),
+ COALESCE(ct.value #>> '{}',atitle.value #>> '{}',t.title),COALESCE(ca.value #>> '{}',aa.value #>> '{}',t.artist),
  COALESCE((SELECT jsonb_object_agg(field_name,jsonb_build_object('source',source_kind,'inferred',inferred,'value',value))
     FROM track_observations WHERE track_id=t.id AND field_name IS NOT NULL
     AND ($2 OR field_name IN ('title','artist','track_number','disc_number'))),'{}'::jsonb),
- ct.track_id IS NOT NULL,ca.track_id IS NOT NULL,atitle.track_id IS NOT NULL AND valid.title,aa.track_id IS NOT NULL AND valid.artist,
+ ct.track_id IS NOT NULL,ca.track_id IS NOT NULL,atitle.track_id IS NOT NULL,aa.track_id IS NOT NULL,
  m.position,t.disc_number,t.position,COALESCE(t.work_title,''),
  EXISTS(SELECT FROM track_identifiers WHERE track_id=t.id AND kind IN ('mb_work','acoustid') AND value<>''),
  COALESCE(round((CASE WHEN dd.duration_seconds>0 AND dd.duration_seconds<'Infinity'::float8
      THEN dd.duration_seconds END)::numeric),0)::bigint,
  COALESCE(t.cue_parent_relative_path,t.relative_path,''),
- COALESCE(CASE WHEN valid.title AND ct.track_id IS NULL AND ot.origin->>'mode' IN ('local_cleanup','model_correction') THEN atitle.text_value END,''),
- COALESCE(CASE WHEN valid.artist AND ca.track_id IS NULL AND oa.origin->>'mode' IN ('local_cleanup','model_correction') THEN aa.text_value END,''),
+ COALESCE(CASE WHEN ct.track_id IS NULL AND ot.origin->>'mode' IN ('local_cleanup','model_correction') THEN atitle.value #>> '{}' END,''),
+ COALESCE(CASE WHEN ca.track_id IS NULL AND oa.origin->>'mode' IN ('local_cleanup','model_correction') THEN aa.value #>> '{}' END,''),
  t.source_kind,t.source_root_id::text,COALESCE(t.cue_sheet_path,''),COALESCE(t.cue_parent_relative_path,''),COALESCE(t.cue_isrc,''),
  t.cue_index_frames,t.cue_end_frames,CASE WHEN $2 THEN t.lyrics END,el.track_id IS NOT NULL,COALESCE(tl.external_id,''),
  COALESCE((SELECT jsonb_object_agg(tags.kind,tags.ids) FROM (
@@ -427,15 +424,13 @@ const curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,
      WHERE track_id=t.id AND kind IN ('mb_release','mb_release_group','mb_recording','mb_track','mb_artist','mb_album_artist','mb_disc','isrc')
      GROUP BY kind) tags),'{}'::jsonb),coalesce(t.scan_tags->'comments','[]'::jsonb)
  FROM media m JOIN tracks t ON t.medium_id=m.id AND t.source_status='present'
- LEFT JOIN track_corrections ct ON ct.track_id=t.id AND ct.field='title'
- LEFT JOIN track_corrections ca ON ca.track_id=t.id AND ca.field='artist'
- LEFT JOIN catalog_track_display_fields atitle ON atitle.track_id=t.id AND atitle.field='title'
- LEFT JOIN catalog_track_display_fields aa ON aa.track_id=t.id AND aa.field='artist'
- LEFT JOIN operations ot ON ot.id=atitle.operation_id AND atitle.writer_level=1
- LEFT JOIN operations oa ON oa.id=aa.operation_id AND aa.writer_level=1
- CROSS JOIN LATERAL (SELECT atitle.scan_basis IS NULL OR atitle.scan_basis=to_jsonb(t.title) AS title,
-     aa.scan_basis IS NULL OR aa.scan_basis=to_jsonb(t.artist) AS artist) valid
- LEFT JOIN track_display_durations dd ON dd.track_id=t.id
+ LEFT JOIN catalog_field_layers ct ON ct.track_id=t.id AND ct.field='title' AND ct.layer='manual' AND ct.shown
+ LEFT JOIN catalog_field_layers ca ON ca.track_id=t.id AND ca.field='artist' AND ca.layer='manual' AND ca.shown
+ LEFT JOIN catalog_field_layers atitle ON atitle.shown AND atitle.layer IN ('model','external') AND atitle.track_id=t.id AND atitle.field='title'
+ LEFT JOIN catalog_field_layers aa ON aa.shown AND aa.layer IN ('model','external') AND aa.track_id=t.id AND aa.field='artist'
+ LEFT JOIN operations ot ON ot.id=atitle.operation_id AND atitle.layer='model'
+ LEFT JOIN operations oa ON oa.id=aa.operation_id AND aa.layer='model'
+ LEFT JOIN track_scanned_durations dd ON dd.track_id=t.id
  LEFT JOIN track_external_lyrics el ON el.track_id=t.id
  LEFT JOIN external_links tl ON tl.source='musicbrainz' AND tl.object_type='track' AND tl.object_id=t.id
  WHERE m.release_id=ANY($1::uuid[]) ORDER BY m.release_id,m.position,COALESCE(t.sort_position,t.position),t.id`
@@ -674,10 +669,10 @@ func loadMatchArtistIDs(ctx context.Context, q Queryer, ids []string, result map
 // 同字段可有多个来源，按原操作分开作废，保证撤销能独立恢复它们。
 func loadStaleFields(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence) error {
 	rows, err := q.QueryContext(ctx, `SELECT release_id,track, jsonb_object_agg(field,operation_id) FROM (
- SELECT releases.id AS release_id,'' AS track,a.field,a.operation_id FROM releases JOIN catalog_release_stored_fields a ON a.release_id=releases.id
- WHERE releases.id=ANY($1::uuid[]) AND a.scan_basis<>(`+releasesql.ScanFieldsJSON+`)->a.field
+ SELECT releases.id AS release_id,'' AS track,CASE a.field WHEN 'album_types' THEN 'album_type' ELSE a.field END AS field,a.operation_id FROM releases JOIN catalog_owned_field_values a ON a.track_id IS NULL AND a.release_id=releases.id
+ WHERE releases.id=ANY($1::uuid[]) AND a.scan_basis<>catalog_release_scan_fields(releases)->a.field
  UNION ALL SELECT m.release_id,t.id::text,a.field,a.operation_id FROM media m JOIN tracks t ON t.medium_id=m.id
- JOIN catalog_track_stored_fields a ON a.track_id=t.id
+ JOIN catalog_owned_field_values a ON a.track_id IS NOT NULL AND a.track_id=t.id
  WHERE m.release_id=ANY($1::uuid[]) AND t.source_status='present' AND a.field IN ('title','artist') AND a.scan_basis<>to_jsonb(t)->a.field
  ) stale GROUP BY release_id,track,operation_id ORDER BY release_id,track,operation_id`, ids)
 	if err != nil {

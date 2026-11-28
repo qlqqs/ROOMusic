@@ -22,14 +22,9 @@ const (
 		WHERE decision.release_id = releases.id
 		  AND decision.action = 'uncertain_apply'
 		  AND NOT EXISTS (
-			SELECT 1 FROM release_corrections correction
-			WHERE correction.release_id = decision.release_id
-			  AND correction.field = CASE decision.field_key WHEN 'artist' THEN 'album_artist' WHEN 'album_type' THEN 'album_types' ELSE decision.field_key END
-		  )
-		  AND NOT EXISTS (
-			SELECT 1 FROM catalog_release_automatic_fields auto_value
-			WHERE auto_value.release_id = decision.release_id
-			  AND auto_value.field = CASE decision.field_key WHEN 'artist' THEN 'album_artist' ELSE decision.field_key END
+			SELECT 1 FROM catalog_field_layers f WHERE f.release_id=decision.release_id AND f.track_id IS NULL
+			  AND f.shown AND f.layer IN ('manual','model','external') AND f.field=CASE decision.field_key
+			        WHEN 'artist' THEN 'album_artist' WHEN 'album_type' THEN 'album_types' ELSE decision.field_key END
 		  )`
 	// FieldReviewValid 在这个字段有依据相同的核对时为真（只有来源类型、介质类型可能有核对行）。
 	FieldReviewValid = `EXISTS (

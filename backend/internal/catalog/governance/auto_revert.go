@@ -139,7 +139,7 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 	for id := range infos {
 		ids = append(ids, id)
 	}
-	rows, err := q.QueryContext(ctx, `SELECT release_id::text, field, operation_id::text FROM catalog_release_stored_fields WHERE release_id=ANY($1::uuid[])`, ids)
+	rows, err := q.QueryContext(ctx, `SELECT release_id::text, field, operation_id::text FROM catalog_owned_field_values WHERE track_id IS NULL AND release_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}
