@@ -190,11 +190,12 @@ func reserveRecheckReceipt(ctx context.Context, tx *sql.Tx, actor, key, scope st
 	return true, 0, nil
 }
 
-const shadowJudgementsSQL = `, shadow AS (
+// 原地重开按问题去重。影子逐项关联已执行的决定，同名艺人的后续题目仍可能属于另一条操作。
+const shadowJudgementsSQL = `shadow AS (
  SELECT p.id,p.kind,p.target_id,p.rule_version,p.input_digest,p.evidence,p.candidates,p.conflicts,
  p.decision_operation_id,o.before_state,o.after_state
- FROM latest JOIN curation_pending_items p USING(id) LEFT JOIN operations o ON o.id=p.decision_operation_id
- WHERE p.status='resolved' AND ((p.kind IN ('verify_name','verify_artist_credit','verify_artist_merge') AND p.resolution='model_verified')
+ FROM curation_pending_items p LEFT JOIN operations o ON o.id=p.decision_operation_id
+ WHERE p.artist_web_generation IS NULL AND p.status='resolved' AND ((p.kind IN ('verify_name','verify_artist_credit','verify_artist_merge') AND p.resolution='model_verified')
  OR (p.kind='release_merge' AND p.resolution='model_merged'))
  AND NOT EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status='accepted')
  AND NOT EXISTS(SELECT FROM curation_pending_items s WHERE s.kind='rejudge' AND s.status NOT IN ('resolved','shelved') AND s.evidence->>'of'=p.id::text)
@@ -212,7 +213,7 @@ type AllJudgementCounts struct {
 
 func (w *Writer) CountAllJudgements(ctx context.Context) (AllJudgementCounts, error) {
 	result := AllJudgementCounts{ByKind: map[string]int{}}
-	rows, err := w.db.QueryContext(ctx, reopenJudgementsCTE(allJudgementStatusSQL)+shadowJudgementsSQL+`
+	rows, err := w.db.QueryContext(ctx, reopenJudgementsCTE(allJudgementStatusSQL)+", "+shadowJudgementsSQL+`
  SELECT kind,count(*) FILTER (WHERE traceable),count(*) FILTER (WHERE NOT traceable) FROM (
  SELECT p.kind,true traceable FROM reopen JOIN curation_pending_items p USING(id)
  UNION ALL SELECT kind,decision_operation_id IS NOT NULL FROM shadow) q GROUP BY kind`, LocalRuleVersion)
@@ -244,7 +245,7 @@ func (w *Writer) QueueAllJudgements(ctx context.Context, tx *sql.Tx, actor, runI
 		return result, err
 	}
 	result.Reopened = int(n)
-	rows, err := tx.QueryContext(ctx, latestJudgementsCTE+shadowJudgementsSQL+`
+	rows, err := tx.QueryContext(ctx, "WITH "+shadowJudgementsSQL+`
  INSERT INTO curation_pending_items AS existing(target_type,target_id,kind,status,rule_version,input_digest,evidence)
  SELECT 'release',target_id,'rejudge','waiting_model',rule_version,input_digest,jsonb_build_object(
  'of',id,'of_kind',kind,'prior_verdict',CASE kind WHEN 'release_merge' THEN 'merge' WHEN 'verify_name' THEN 'typo' ELSE 'same' END,

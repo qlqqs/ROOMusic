@@ -281,8 +281,8 @@ func TestPostgreSQLJudgeDifferentChoicesOnlyOneCommits(t *testing.T) {
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='external_link'`, f.a)
 }
 
-func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
-	f := newArtistProgram(t)
+func claimedArtistCredit(t *testing.T, f *programFixture) (curation.PendingItem, string, string) {
+	t.Helper()
 	track, release := f.tagged(t)
 	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
 	release.Artists = []sources.Credit{{Name: "不同写法的合成乐团", ArtistID: uuid.New()}}
@@ -297,10 +297,24 @@ func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
 	pending, err := f.writer.PendingItem(ctx, itemID)
 	requireCurationOK(t, err)
 	item := modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), pending)
+	return item, artist, release.Artists[0].ArtistID
+}
+
+func applySameArtist(t *testing.T, f *curationFixture, item curation.PendingItem) string {
+	t.Helper()
+	ctx := t.Context()
 	plan, err := f.writer.VerificationPlan(ctx, item, curation.VerificationInput{ItemID: item.ID, Verdict: "same", Reason: "同一署名位置的合成异名"}, nil)
 	requireCurationOK(t, err)
 	op, err := f.writer.ApplyVerification(ctx, item, plan, f.batch(t, "model"), uuid.New(), "synthetic")
 	requireCurationOK(t, err)
+
+	return op
+}
+
+func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
+	f := newArtistProgram(t)
+	item, artist, external := claimedArtistCredit(t, f)
+	op := applySameArtist(t, f.curationFixture, item)
 
 	path := "/api/v1/artists/" + artist
 	read := func() catalog.ArtistLinks {
@@ -310,7 +324,7 @@ func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
 		return detail.Links
 	}
 	links := read()
-	if !links.JudgedByModel || links.MusicBrainz == nil || *links.MusicBrainz != release.Artists[0].ArtistID || links.OperationID == nil || *links.OperationID != op {
+	if !links.JudgedByModel || links.MusicBrainz == nil || *links.MusicBrainz != external || links.OperationID == nil || *links.OperationID != op {
 		t.Fatalf("艺人对应应带同一人的模型操作依据：%+v，操作 %s", links, op)
 	}
 	f.undo(t, op)
