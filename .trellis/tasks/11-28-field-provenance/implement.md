@@ -33,4 +33,5 @@
 ## 开始前
 
 - 本任务在 `task.py start` 前补 `implement.jsonl` / `check.jsonl`。
-- 部署顺序：main 上另一会话的管理页改动（迁移 0118 等）尚未上线，本批上线前先确定是否先单独部署那一批。
+- 部署顺序（用户 2026-11-28 定）：main 上未上线的 0118、0119、规则 116 与管理页改版等本批一起上线；上线核对加上 一首遗憾的歌/More Than Us 剥后缀、Hounds of Love/Load 显示黑胶、VU 选版、规则 116 重新识别后的匹配与冲突数。
+- 并行方式：A0 分 S1 分层存储、S2 fieldresolve 纯包、S3 MusicBrainz 全量字段三条并行，合同见 `../11-28-field-resolution/contracts.md`；工作分支合入集成分支 `task/field-provenance`，A 全部完成前不合入 main。
