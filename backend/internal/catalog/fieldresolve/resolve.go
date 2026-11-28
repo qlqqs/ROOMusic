@@ -178,11 +178,48 @@ func (r *Registry) Resolve(object Object, inputs []Candidate) Rows {
 		rows = append(rows, r.fieldRows(f, object, candidates)...)
 		if f.Derive != nil {
 			if derived := f.Derive(object, rows); derived != nil {
-				rows = append(rows[:start], r.fieldRows(f, object, append(candidates, *derived))...)
+				shown, _ := rows[start:].Display(f.Name)
+				if f.InheritFrom == "" || !bytes.Equal(derived.Value, shown.Value) {
+					rows = append(rows[:start], r.fieldRows(f, object, append(candidates, *derived))...)
+				}
+			} else if f.InheritFrom != "" {
+				if original, ok := rows[:start].Display(f.InheritFrom); ok {
+					rows = append(rows[:start], f.inheritTitle(rows[start:], original)...)
+				}
 			}
 		}
 	}
 	return rows
+}
+
+// 继承已核验的完整名。直接指定的专辑显示名、模型归组名保持原来的优先级。
+func (f Field) inheritTitle(rows Rows, original LayerRow) Rows {
+	inherited := original
+	inherited.Field = f.Name
+	inherited.Rank = len(f.Layers)
+	inherited.Evidence = encode(struct {
+		InheritedFrom string          `json:"inherited_from"`
+		Description   string          `json:"description"`
+		Original      json.RawMessage `json:"original,omitempty"`
+	}{original.Field, "与完整原名相同", original.Evidence})
+	for i, row := range rows {
+		if row.Layer == inherited.Layer && row.Source == inherited.Source {
+			if row.Valid {
+				if row.Shown && bytes.Equal(row.Value, inherited.Value) && reflect.DeepEqual(row.OperationID, inherited.OperationID) {
+					rows[i].Evidence = inherited.Evidence
+				}
+				return rows
+			}
+			rows = slices.Delete(rows, i, i+1)
+			break
+		}
+	}
+	shown, ok := rows.Display(f.Name)
+	if ok && bytes.Equal(shown.Value, inherited.Value) {
+		return rows
+	}
+	inherited.Shown = !ok
+	return append(rows, inherited)
 }
 
 type choice struct {

@@ -26,7 +26,7 @@
         "layer": "scan"
       },
       "album_title": {
-        "layer": "program"
+        "layer": "scan"
       },
       "title": {
         "layer": "scan"
@@ -152,7 +152,7 @@
       },
       {
         "field": "album_title",
-        "layer": "program",
+        "layer": "scan",
         "overridden": [],
         "value": "Sample Cue Album"
       },

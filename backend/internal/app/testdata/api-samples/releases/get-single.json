@@ -31,7 +31,7 @@
         "layer": "scan"
       },
       "album_title": {
-        "layer": "program"
+        "layer": "scan"
       },
       "artwork": {
         "layer": "scan"
@@ -106,7 +106,7 @@
       },
       {
         "field": "album_title",
-        "layer": "program",
+        "layer": "scan",
         "overridden": [],
         "value": "Sample Preludes"
       },

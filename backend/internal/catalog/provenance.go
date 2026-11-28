@@ -61,7 +61,7 @@ func (s *Store) layerEvidence(ctx context.Context, releaseID string) ([]ReleaseF
  WHEN 'scan' THEN jsonb_strip_nulls(jsonb_build_object('source_kind',coalesce(d.selected_source,nullif(f.source,'')),
      'field_key',coalesce(d.field_key,obs.field_name),'directory',CASE WHEN f.source LIKE 'folder%' THEN r.relative_directory END,
      'path',t.relative_path,'rule_id',d.rule_id,'candidates',coalesce(d.candidates,jsonb_build_array(f.value)),
-     'confidence',d.confidence,'inferred',obs.inferred,'observed_value',obs.value,'reason',d.reason,
+     'confidence',d.confidence,'inferred',obs.inferred,'observed_value',obs.value,'reason',nullif(d.reason,''),
      'tags',tags.items))
  WHEN 'program' THEN jsonb_build_object('rule_id',f.source,'description',CASE f.field
      WHEN 'album_title' THEN '按显示的版本说明和专辑类型去掉标题末尾括注'
@@ -71,11 +71,11 @@ func (s *Store) layerEvidence(ctx context.Context, releaseID string) ([]ReleaseF
      FROM jsonb_array_elements(f.detail) WITH ORDINALITY ref(item,ord)
      JOIN catalog_field_layers i ON i.release_id=f.release_id AND i.track_id IS NOT DISTINCT FROM f.track_id AND i.field=ref.item->>'field'
          AND i.layer=ref.item->>'layer' AND i.source=coalesce(ref.item->>'source','')),'[]'::jsonb))
- ELSE jsonb_strip_nulls(jsonb_build_object('operation_id',f.operation_id)) END
+ ELSE jsonb_strip_nulls(jsonb_build_object('operation_id',f.operation_id)) END || jsonb_strip_nulls(jsonb_build_object('description',f.evidence->>'description'))
  FROM layers f LEFT JOIN tracks t ON t.id=f.track_id LEFT JOIN media m ON m.id=t.medium_id
  JOIN releases r ON r.id=f.release_id
  LEFT JOIN release_field_decisions d ON f.layer='scan' AND f.track_id IS NULL AND d.release_id=f.release_id
-     AND d.field_key=CASE f.field WHEN 'album_types' THEN 'album_type' ELSE f.field END
+     AND d.field_key=CASE f.field WHEN 'album_types' THEN 'album_type' ELSE coalesce(f.evidence->>'inherited_from',f.field) END
  LEFT JOIN track_observations obs ON f.layer='scan' AND obs.track_id=f.track_id AND obs.field_name=f.field
  LEFT JOIN LATERAL (
    SELECT jsonb_agg(jsonb_build_object('path',src.relative_path,'tag',a.tag_key,'quote',a.raw_value)

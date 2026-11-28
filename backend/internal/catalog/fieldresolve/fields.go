@@ -29,6 +29,8 @@ type Field struct {
 	// ShowLayers 只在同一字段还存有识别或拆分依据时限制显示来源。
 	ShowLayers []string
 	Derive     func(Object, Rows) *Candidate
+	// InheritFrom 是无需程序改写时沿用显示行的原字段。
+	InheritFrom string
 	// ScanFallback 返回扫描值排在外部值之后的原因，空串表示沿用声明层序。
 	ScanFallback func(LayerRow) string
 	// Prepare 将旧槽位的显示值转为统一编码；失败的原文保留在无效行。
@@ -90,7 +92,7 @@ func NewRegistry() *Registry {
 		prepare(prepareAlbumTypes), derive(deriveAlbumTypes))
 	add(Release, "edition", Text, Name, derive(deriveEdition))
 	add(Release, "album_title", Text, Name, layers(Manual, Model, Program),
-		original(Manual, "title"), original(Model, "group_title"), derive(deriveAlbumTitle))
+		original(Manual, "title"), original(Model, "group_title"), derive(deriveAlbumTitle), func(f *Field) { f.InheritFrom = "title" })
 	add(Release, "media_type", Text, Media, layers(Manual, Model, Scan), original(Model, "medium"), prepare(prepareMedia))
 	add(Release, "source_type", Text, Word)
 	add(Release, "country", Text, Word, original(Model, "region"))

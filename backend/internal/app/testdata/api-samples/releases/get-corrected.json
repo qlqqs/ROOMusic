@@ -312,13 +312,7 @@
       {
         "field": "album_title",
         "layer": "manual",
-        "overridden": [
-          {
-            "layer": "program",
-            "valid": true,
-            "value": "Sample Symphonies (corrected)"
-          }
-        ],
+        "overridden": [],
         "value": "Sample Symphonies (corrected)"
       },
       {
