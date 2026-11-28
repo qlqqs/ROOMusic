@@ -142,7 +142,7 @@ features/governance/
 - 通用 `operations` 拥有 Change Set 与审批的状态及受支持的恢复界面，不是通用 toast（尚未建立；M3 的操作记录与撤销界面在 `governance`）。
 - `shared/api` 拥有同源请求、凭据、请求关联、响应体处理、错误信封、重试策略与解码原语；feature 的端点与 DTO 留在 feature。
   `fetch` 只在 `shared/api/request.ts` 中调用，由 ESLint 规则保证。
-- `shared/ui` 放至少两处使用的、无策略的表现组件：不发请求、不判断角色、不引用 feature（M3 把折叠面板抽成 `Disclosure`，“来源与证据”与“修改记录”共用）。
+- `shared/ui` 放至少两处使用的、无策略的表现组件：不发请求、不判断角色、不引用 feature（M3 把折叠面板抽成 `Disclosure`，“取值来历”与“修改记录”共用）。
 
 ## Import Rules
 

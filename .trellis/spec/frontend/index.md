@@ -7,7 +7,7 @@
 （服务器状态的唯一缓存）、CSS Modules 加集中的全局设计变量、系统无衬线字体栈（2026-11-07 起不再自托管字体，见 `frontend/DESIGN.md` 3.2）；直接依赖全部精确固定。
 生产页面由 Go 同源提供；构建产物写入被忽略的 `backend/cmd/roomusic/web/dist`，生产镜像构建时生成并内嵌，不随源码提交。
 2026-10-03：M1b 在这个外壳上增加了专辑浏览：`/albums`（搜索、需要关注筛选、分页、封面卡片）与 `/albums/$groupId`（头部、版本导航、介质与曲目、发行信息、
-折叠的来源与证据，管理员可按需读完整证据），详见[状态](./state-management.md)、[组件](./component-catalog.md)与[质量](./quality-guidelines.md)规范。
+折叠的取值来历，管理员可按需读逐层依据），详见[状态](./state-management.md)、[组件](./component-catalog.md)与[质量](./quality-guidelines.md)规范。
 
 播放器入口与生命周期见[播放与个人状态](./playback-and-personal-state.md)、[播放器规范](./player-design-guidelines.md)及
 [播放区协议](../backend/playback-zone-contracts.md)（2026-11-09 起播放由服务端播放区统一处理，直出与派生退役）。M2b 增加 ALAC 的服务端无损派生与内嵌歌词（见[歌词合同](../backend/lyrics-contracts.md)），阶段 P 增加按用户隔离的服务端播放历史与概览的“最近播放”（见[播放历史合同](../backend/listening-contracts.md)）；
@@ -18,7 +18,7 @@
 不再是默认要求；仍适用的队列语义与安全边界保留在本层规范。
 
 2026-10：M3 增加管理员的受治理写操作（`features/governance`）：专辑详情里编辑发行信息、调整归组与撤销，“资料库”下的“操作记录”页与详情里的“修改记录”；
-普通成员没有编辑入口，只看到有效值与“人工修正”标记（后端合同见[受治理操作合同](../backend/governance-contracts.md)）。
+普通成员没有编辑入口，只看到有效值与来源图标（后端合同见[受治理操作合同](../backend/governance-contracts.md)）。
 M4 的第一项增加默认版本（管理员在专辑详情设定、可撤销）与版本对比（所有成员，专辑详情的“对比版本”），合同见[默认版本与版本对比合同](../backend/default-version-contracts.md)；
 第二项增加管理员的“元数据”页（`/issues`：按版本列出问题，核对、取消核对与撤销），合同见[元数据问题与核对合同](../backend/issue-review-contracts.md)；第三项增加管理员的“待认领”页（`/claims`：把已不可见的旧版本上的修改认领给新版本，可撤销），合同见[认领合同](../backend/claim-contracts.md)。依赖与路由方案的决策见
 [前端基础 ADR](../../../docs/architecture/adr/0001-frontend-foundations.md) 决策记录，阶段和
