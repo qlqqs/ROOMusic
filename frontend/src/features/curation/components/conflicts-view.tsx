@@ -10,6 +10,7 @@ import { useStickyItems } from "../../../shared/lib/use-sticky-items";
 import { LinkSegments, Pagination, QueryContent, QueueMark, QueueRowContent, queueRowClassName, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { Cover } from "../../catalog";
 import { CONFLICT_CATEGORIES, type ConflictCategory, type ConflictPageDTO } from "../api/decoders";
+import { StewardHandoffButton } from "../../steward";
 import { conflictCategoryLabels, conflictReasonText } from "../curation-text";
 import { useCurationConflicts } from "../hooks/use-match-decisions";
 import type { MatchesSearch } from "../matches-search";
@@ -122,6 +123,7 @@ export function ConflictsView({ search, refresh }: { search: MatchesSearch; refr
     select,
   );
   const next = nextPending(entries, releaseOf, search.release);
+  const summary = conflicts.data?.summary;
   const selectedItem = search.release === undefined ? undefined : entries.find((entry) => entry.item.release_id === search.release)?.item;
 
   const list = (
@@ -129,7 +131,13 @@ export function ConflictsView({ search, refresh }: { search: MatchesSearch; refr
       <VisuallyHidden>
         <h2 id="conflicts-list-title">有冲突的专辑</h2>
       </VisuallyHidden>
-      <CategoryFilter category={search.category} summary={conflicts.data?.summary} />
+      <div className={styles.listHead}>
+        <CategoryFilter category={search.category} summary={conflicts.data?.summary} />
+        <StewardHandoffButton
+          prompt={`处理外部匹配页有冲突的专辑${search.category === undefined ? "" : `（类别：${conflictCategoryLabels[search.category]}）`}`}
+          count={summary === undefined ? undefined : search.category === undefined ? summary.total : summary.categories[search.category]}
+        />
+      </div>
       <QueryContent query={conflicts} loading={<Skeleton label="正在加载有冲突的专辑" lines={6} />}>
         {(data) =>
           outOfRange ? (

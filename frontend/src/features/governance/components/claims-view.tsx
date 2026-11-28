@@ -17,6 +17,7 @@ import { ClaimDetail } from "./claim-detail";
 import { ClaimList } from "./claim-list";
 import { undoIntent } from "./release-admin-actions";
 import { ReleaseCommandNotice } from "./release-command-notice";
+import { StewardHandoffButton } from "../../steward";
 import styles from "./claims-view.module.css";
 
 /** 两栏的最小容器宽度：列表 380px 加详情的合理宽度；更窄时改为顺序导航（先列表、后详情）。 */
@@ -119,6 +120,9 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
       <VisuallyHidden>
         <h2 id="claims-list-title">留有修改的旧版本</h2>
       </VisuallyHidden>
+      <div className={styles.listHead}>
+        <StewardHandoffButton prompt="处理待认领页的版本" count={pagination?.total} />
+      </div>
       <QueryContent query={claims} loading={<Skeleton label="正在加载待认领的版本" lines={6} />}>
         {(data) =>
           outOfRange ? (

@@ -8,6 +8,8 @@ import { expectMinimumFontSize, expectNoDocumentScroll, expectNoHorizontalOverfl
 import { expect, test } from "./support/fixtures";
 import { tabTo } from "./support/keyboard";
 import { heading, mainNav, uuidPattern } from "./support/locators";
+import { installStewardMock, seedConversation } from "./support/steward";
+import { expectStewardHandoff } from "./support/steward-handoff";
 
 // 元数据（M4 第二项）：管理员的问题页按版本列出问题，核对、取消核对、撤销与编辑发行信息。受控后端与 Vitest 共用
 // src/test/governance-data.ts 的问题与核对行为（依据令牌、过期、各种 409），所以页面能走完整的流程；宽度、axe 与键盘路径在真实浏览器里检查。
@@ -49,6 +51,38 @@ const section = (page: Page, name: string) => page.locator("section").filter({ h
 const issueList = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "有问题的版本" }) });
 
 test.describe("元数据：主流程", () => {
+  test("问题状态旁的交给管家预填待处理提示，光标留在末尾", async ({ page, backend }) => {
+    const mock = await backend.start({ signedInAs: "curator" });
+    start(mock);
+    const steward = await installStewardMock(page, { displayName: "管家" });
+    await page.goto("/issues");
+    const list = issueList(page);
+    await expect(list.getByRole("navigation", { name: "问题状态" })).toBeVisible();
+    const prompt = "处理元数据页待处理的问题";
+    const input = await expectStewardHandoff(page, list.getByRole("button", { name: "交给管家" }), steward, prompt);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveJSProperty("selectionStart", prompt.length);
+    await expect(input).toHaveJSProperty("selectionEnd", prompt.length);
+  });
+
+  test("窄屏交给管家打开整页新对话，保留草稿且不发送", async ({ page, backend }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mock = await backend.start({ signedInAs: "curator" });
+    start(mock);
+    const steward = await installStewardMock(page, { displayName: "管家" });
+    seedConversation(steward, "上一次的对话", "看看最近加入的专辑");
+    await page.goto("/issues?category=grouping");
+
+    await issueList(page).getByRole("button", { name: "交给管家" }).click();
+
+    await expect(page).toHaveURL(/\/steward$/);
+    const input = page.getByRole("region", { name: "对话" }).getByRole("textbox", { name: "问问管家" });
+    await expect(input).toHaveValue("处理元数据页待处理的问题（类别：归组）");
+    await expect(input).not.toBeFocused();
+    await expect(page.getByRole("complementary", { name: "管家" })).toHaveCount(0);
+    expect(steward.requests.filter(({ method }) => method === "POST")).toEqual([]);
+  });
+
   test("从导航进入，选中版本；核对归组冲突后数字与列表一起变化，提示里的“撤销”恢复；取消核对与它的撤销也成立", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     start(mock);

@@ -34,15 +34,19 @@ type stewardAPIModelRequest struct {
 	} `json:"messages"`
 }
 
+type stewardAPIStep struct {
+	name  string
+	input map[string]any
+}
+
 type stewardAPIFixture struct {
 	app   *integrationTestApplication
 	admin integrationTestUser
 	store *runtime.Store
 
-	mu       sync.Mutex
-	nextTool string
-	nextArgs json.RawMessage
-	wire     []json.RawMessage
+	mu    sync.Mutex
+	steps []stewardAPIWireCall
+	wire  []json.RawMessage
 }
 
 func newStewardAPIFixture(t *testing.T, app *integrationTestApplication, admin integrationTestUser) *stewardAPIFixture {
@@ -58,17 +62,19 @@ func newStewardAPIFixture(t *testing.T, app *integrationTestApplication, admin i
 		f.mu.Lock()
 		f.wire = append(f.wire, raw)
 		id := "parity-" + strconv.Itoa(len(f.wire))
-		name, args := f.nextTool, f.nextArgs
-		f.nextTool, f.nextArgs = "", nil
+		var step stewardAPIWireCall
+		if len(f.steps) != 0 {
+			step, f.steps = f.steps[0], f.steps[1:]
+		}
 		f.mu.Unlock()
 
 		w.Header().Set("Content-Type", "text/event-stream")
-		if name == "" {
+		if step.Function.Name == "" {
 			fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			return
 		}
-		arguments, _ := json.Marshal(string(args))
-		fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":%q,\"type\":\"function\",\"function\":{\"name\":%q,\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", id, name, arguments)
+		arguments, _ := json.Marshal(step.Function.Arguments)
+		fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":%q,\"type\":\"function\",\"function\":{\"name\":%q,\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", id, step.Function.Name, arguments)
 	}))
 	t.Cleanup(server.Close)
 	settings := map[string]string{"endpoint": server.URL, "model": "parity-main", "review_model": "parity-review", "protocol": "openai"}
@@ -101,14 +107,23 @@ func (f *stewardAPIFixture) ask(t *testing.T, conversation, name string, input m
 
 func (f *stewardAPIFixture) askTool(t *testing.T, conversation, name string, input map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
-	args, err := json.Marshal(input)
-	if err != nil {
-		t.Fatal(err)
+	return f.askSteps(t, conversation, "验证合成接口操作", stewardAPIStep{name, input})
+}
+
+func (f *stewardAPIFixture) askSteps(t *testing.T, conversation, prompt string, steps ...stewardAPIStep) *httptest.ResponseRecorder {
+	t.Helper()
+	calls := make([]stewardAPIWireCall, len(steps))
+	for i, step := range steps {
+		args, err := json.Marshal(step.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls[i].Function.Name, calls[i].Function.Arguments = step.name, string(args)
 	}
 	f.mu.Lock()
-	f.nextTool, f.nextArgs = name, args
+	f.steps = calls
 	f.mu.Unlock()
-	response := f.app.request(t, http.MethodPost, stewardAPIConversations+"/"+conversation+"/messages", map[string]string{"text": "验证合成接口操作"}, &f.admin, nil)
+	response := f.app.request(t, http.MethodPost, stewardAPIConversations+"/"+conversation+"/messages", map[string]string{"text": prompt}, &f.admin, nil)
 	requireStewardAPIStatus(t, response, http.StatusOK)
 	return response
 }

@@ -1,12 +1,14 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setDockOpen } from "../features/steward/dock-store";
 import { formatDateTime } from "../shared/lib/time";
 import { claimDetail, claimReleaseId } from "../test/claim-data";
 import { alpha, beta, narrowContainer, reviewedAt, setup } from "../test/claims-setup";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { installGovernanceApi } from "../test/fake-governance";
+import { installStewardApi, settingsOf } from "../test/fake-steward";
 import { respondToClaims, seedClaim } from "../test/governance-data";
 import { jsonResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
@@ -16,7 +18,19 @@ const claimList = () => screen.getByRole("heading", { level: 2, name: "留有修
 // 列表里的旧版本链接：位于列表的 ul 内，不含分页导航里的页码链接。
 const listLinks = () => within(claimList()).getAllByRole("link").filter((link) => link.closest("ul") !== null && link.closest("nav") === null);
 
+afterEach(() => setDockOpen(false));
+
 describe("待认领页：入口与权限", () => {
+  it("从待认领列表交给管家，草稿指向待认领的版本", async () => {
+    const { api } = setup();
+    installStewardApi(api, { settings: settingsOf({ display_name: "管家" }) });
+    renderApp({ path: "/claims" });
+    await screen.findByText("共 3 个版本");
+    await userEvent.click(await within(claimList()).findByRole("button", { name: "交给管家" }));
+    const panel = await screen.findByRole("complementary", { name: "管家" });
+    expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理待认领页的版本");
+  });
+
   it("管理员在“管理”下看到“待认领”，点进去是待认领页，不显示数量", async () => {
     setup();
     const user = userEvent.setup();

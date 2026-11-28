@@ -5,6 +5,8 @@ import { candidateGood, candidateMismatch, conflictAlbumTitle, seedMatches } fro
 import { expectMinimumFontSize, expectNoDocumentScroll, expectNoHorizontalOverflow, expectNoSeriousViolations } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 import { heading } from "./support/locators";
+import { installStewardMock } from "./support/steward";
+import { expectStewardHandoff } from "./support/steward-handoff";
 
 const matchesTabs = (page: Page) => page.getByRole("navigation", { name: "外部匹配", exact: true });
 const libraryTabs = (page: Page) => page.getByRole("navigation", { name: "曲库", exact: true });
@@ -32,6 +34,21 @@ const libraryScenes = [
   { name: "外部来源", path: "/settings/library?tab=sources", ready: (page: Page) => page.getByRole("switch", { name: "MusicBrainz" }) },
   { name: "记录", path: "/settings/library?tab=records", ready: (page: Page) => page.getByRole("table", { name: "扫描记录" }) },
 ];
+
+test("只有冲突列表显示交给管家，点击预填当前类别的提示", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  seedMatches(mock.curation, mock);
+  const steward = await installStewardMock(page, { displayName: "管家" });
+  await page.goto("/matches?category=structure");
+  await expectStewardHandoff(page, queue(page).getByRole("button", { name: "交给管家" }), steward, "处理外部匹配页有冲突的专辑（类别：曲目结构对不上）");
+
+  for (const name of [/^放宽匹配/, /^模型修正/]) {
+    const tab = matchesTabs(page).getByRole("link", { name });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("button", { name: "交给管家" })).toHaveCount(0);
+  }
+});
 
 for (const width of [1440, 800, 375]) {
   for (const { name, path, count, ready } of matchScenes) {

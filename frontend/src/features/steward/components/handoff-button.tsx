@@ -1,0 +1,38 @@
+import { useNavigate } from "@tanstack/react-router";
+import { Sparkles } from "lucide-react";
+import { useMediaQuery } from "../../../shared/lib/use-media-query";
+import { Button } from "../../../shared/ui";
+import { saveDraft, setDockOpen, startBlankConversation } from "../dock-store";
+import { useStewardEntry } from "../hooks/use-steward-settings";
+
+/**
+ * 管理列表头部的“交给管家”：打开面板、开一个新对话，把一句处理这个列表的提示填进输入框，焦点在末尾，由用户补充后自己发；不自动发出。
+ * 提示只说哪个页面的哪个列表（带当前筛选），具体的项由管家自己用工具查。
+ * 窄屏（小于 768px）没有停靠面板：转到管家整页的新对话，提示同样在输入框里。
+ * 管家不可用（被管理员关闭、还没配置）时不显示；列表为空或还没读到数目时停用，悬停说明原因。
+ * data-steward-handoff 让外壳认出焦点来自这里，面板就绪后把焦点移进输入框。
+ */
+export function StewardHandoffButton({ prompt, count }: { prompt: string; count: number | undefined }) {
+  const { available, configured, name } = useStewardEntry();
+  const narrow = useMediaQuery("(max-width: 767px)");
+  const navigate = useNavigate();
+  if (!available || !configured) return null;
+  const tooltip =
+    count === undefined ? "正在读取列表" : count === 0 ? "列表是空的，没有要处理的" : `开一个新对话，把处理这个列表的提示填进输入框，你补充后再发给${name}`;
+  return (
+    <Button
+      icon={<Sparkles size={14} aria-hidden="true" />}
+      disabled={count === undefined || count === 0}
+      tooltip={tooltip}
+      data-steward-handoff=""
+      onClick={() => {
+        startBlankConversation();
+        saveDraft("new", prompt);
+        if (narrow) void navigate({ to: "/steward" });
+        else setDockOpen(true, { focus: true });
+      }}
+    >
+      交给{name}
+    </Button>
+  );
+}

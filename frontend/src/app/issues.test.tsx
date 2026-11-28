@@ -1,10 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import { setDockOpen } from "../features/steward/dock-store";
 import { albumGroup } from "../test/catalog-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { installGovernanceApi } from "../test/fake-governance";
+import { installStewardApi, settingsOf } from "../test/fake-steward";
 import { markUncertain, respondToIssueReview, respondToIssues, respondToReleaseIssues, scanIssues, seedIssues, type GovernanceData } from "../test/governance-data";
 import { jsonResponse } from "../test/http";
 import { albumAdminActions, chooseAlbumAction } from "../test/album-actions";
@@ -42,6 +44,7 @@ const issueList = () => screen.getByRole("heading", { level: 2, name: "有问题
 const originalResizeObserver = globalThis.ResizeObserver;
 afterEach(() => {
   globalThis.ResizeObserver = originalResizeObserver;
+  setDockOpen(false);
 });
 function narrowContainer(width: number) {
   globalThis.ResizeObserver = class {
@@ -56,6 +59,21 @@ function narrowContainer(width: number) {
 }
 
 describe("元数据页：入口与权限", () => {
+  it("从问题状态右侧交给管家，草稿带上当前类别", async () => {
+    const { api } = setup();
+    installStewardApi(api, { settings: settingsOf({ display_name: "管家" }) });
+    const user = userEvent.setup();
+    renderApp({ path: "/issues" });
+    await user.click(await screen.findByRole("link", { name: "归组，1 个版本" }));
+    const status = screen.getByRole("navigation", { name: "问题状态" });
+    const button = await screen.findByRole("button", { name: "交给管家" });
+    expect(status.nextElementSibling).toBe(button);
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+    await user.click(button);
+    const panel = await screen.findByRole("complementary", { name: "管家" });
+    expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理元数据页待处理的问题（类别：归组）");
+  });
+
   it("管理员在“管理”下看到“元数据”，点进去是元数据页，不显示数量", async () => {
     setup();
     const user = userEvent.setup();

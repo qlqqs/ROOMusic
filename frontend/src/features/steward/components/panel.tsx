@@ -32,7 +32,15 @@ export function StewardPanel({ id, onClose, canTakeFocus }: { id: string; onClos
   useEffect(() => {
     if (!dock.focusPending || !contentReady) return;
     // 加载期间用户已经把焦点挪去别处时不抢。
-    if (canTakeFocus()) (panel.current?.querySelector("textarea") ?? panel.current)?.focus();
+    if (canTakeFocus()) {
+      const input = panel.current?.querySelector("textarea");
+      if (input === null || input === undefined) panel.current?.focus();
+      else {
+        // 填好的提示（列表交给管家）接着写：光标放在末尾。
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
     clearDockFocus();
   }, [dock.focusPending, contentReady, canTakeFocus]);
 

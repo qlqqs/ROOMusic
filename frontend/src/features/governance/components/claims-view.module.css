@@ -112,3 +112,9 @@
   max-width: 34em;
   font-size: var(--fs-13);
 }
+
+/* 列表头部右边的“交给管家”。 */
+.listHead {
+  display: flex;
+  justify-content: flex-end;
+}

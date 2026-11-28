@@ -2,6 +2,8 @@ import { expect, test } from "./support/fixtures";
 import { artistHeaderMore, artistKeyActivate, artistKeyAdmin, artistTabTo } from "./support/artists";
 import { seedArtistsE2E } from "./support/artist-seed";
 import { expectFocusStaysInDialog } from "./support/keyboard";
+import { installStewardMock } from "./support/steward";
+import { expectStewardHandoff } from "./support/steward-handoff";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
@@ -143,6 +145,15 @@ test("艺人稳定性：纯键盘改主名与改回默认，Esc 和焦点陷阱�
   expect(calls[0]?.idempotencyKey).toMatch(uuid);
   expect(calls[1]?.idempotencyKey).toMatch(uuid);
   expect(calls[0]?.idempotencyKey).not.toBe(calls[1]?.idempotencyKey);
+});
+
+test("重复艺人候选状态旁的交给管家预填待处理候选的提示", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  seedArtistsE2E(mock);
+  const steward = await installStewardMock(page, { displayName: "管家" });
+  await page.goto("/artist-candidates");
+  await expect(page.getByRole("navigation", { name: "候选状态" })).toBeVisible();
+  await expectStewardHandoff(page, page.getByRole("button", { name: "交给管家" }), steward, "处理重复艺人页待处理的候选");
 });
 
 test("艺人稳定性：候选只提示、纯键盘忽略与恢复提示", async ({ page, backend }) => {

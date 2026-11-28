@@ -8,6 +8,8 @@ import { expectMinimumFontSize, expectNoDocumentScroll, expectNoHorizontalOverfl
 import { expect, test } from "./support/fixtures";
 import { focusedName, tabTo } from "./support/keyboard";
 import { heading, mainNav, uuidPattern } from "./support/locators";
+import { installStewardMock } from "./support/steward";
+import { expectStewardHandoff } from "./support/steward-handoff";
 
 // 待认领与认领（M4 第三项）：管理员把已不可见的旧版本上的人工修改迁给扫描新建的发行。受控后端与 Vitest 共用 src/test/governance-data.ts 的预览与认领行为
 // （令牌、两个版本号、幂等重放、各种 409、撤销），所以页面能走完整的流程；宽度、axe 与键盘路径在真实浏览器里检查。
@@ -46,6 +48,15 @@ function start(mock: ApiMock) {
   seedClaim(mock.governance, claimDetail(2, { title: "Haydn: Piano Sonatas", artist: "Piano Duo", directory: "Haydn", lastSeenAt: "2026-01-10T08:00:00Z" }));
   seedClaim(mock.governance, claimDetail(3, { title: "Mozart: Serenades", artist: "Wind Ensemble", directory: "", lastSeenAt: "2025-12-01T08:00:00Z" }));
 }
+
+test("待认领列表的交给管家预填待认领版本的提示", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  start(mock);
+  const steward = await installStewardMock(page, { displayName: "管家" });
+  await page.goto("/claims");
+  const list = page.getByRole("region", { name: "留有修改的旧版本" });
+  await expectStewardHandoff(page, list.getByRole("button", { name: "交给管家" }), steward, "处理待认领页的版本");
+});
 
 /** 长内容：标题超过 1000 字，目录与修正值是没有空格的长串，推荐也是长标题，用来检查各种宽度下的换行。 */
 function startLong(mock: ApiMock) {
