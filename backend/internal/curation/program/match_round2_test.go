@@ -66,14 +66,19 @@ func TestAlbumNameFallbackAfterISRC(t *testing.T) {
 	}
 }
 
-func TestAlbumNameFallbackAfterISRCSpread(t *testing.T) {
+func TestAlbumNameFallbackAfterISRCConflict(t *testing.T) {
 	for _, tc := range []struct {
-		name             string
-		missingName, hit bool
+		name, searchResult                  string
+		missingName, truncated              bool
+		wantLevel, wantStatus, wantConflict string
 	}{
-		{name: "名字命中并通过结构核对", hit: true},
-		{name: "名字查询无候选"},
-		{name: "缺少专辑名", missingName: true},
+		{name: "ISRC 分散后名字命中只认组", searchResult: "matched", wantLevel: "release_group"},
+		{name: "ISRC 分散后名字查询无候选", wantStatus: "conflict", wantConflict: "isrc_spread"},
+		{name: "ISRC 分散且缺少专辑名", missingName: true, wantStatus: "conflict", wantConflict: "isrc_spread"},
+		{name: "ISRC 分散后名字候选核对未通过", searchResult: "track_count", wantStatus: "conflict", wantConflict: "isrc_spread"},
+		{name: "ISRC 分散后采用名字查询的跨组冲突", searchResult: "different_release_groups", wantStatus: "conflict", wantConflict: "different_release_groups"},
+		{name: "ISRC 截断后名字命中认到确切版本", truncated: true, searchResult: "matched", wantLevel: "release"},
+		{name: "ISRC 截断后名字候选核对未通过", truncated: true, searchResult: "track_count", wantStatus: "unmatched"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, target := b3Album(2)
@@ -82,9 +87,16 @@ func TestAlbumNameFallbackAfterISRCSpread(t *testing.T) {
 				e.Title = ""
 			}
 			isrcs := []string{"USABC2300001", "USABC2300002"}
-			disjoint := []sources.Recording{
+			recordings := []sources.Recording{
 				{ID: "recording-a", ISRCs: isrcs[:1], Releases: []sources.Release{{ID: "edition-a"}}},
 				{ID: "recording-b", ISRCs: isrcs[1:], Releases: []sources.Release{{ID: "edition-b"}}},
+			}
+			wantPrior := "isrc_spread"
+			if tc.truncated {
+				for i := range 24 {
+					recordings[0].Releases = append(recordings[0].Releases, sources.Release{ID: fmt.Sprintf("other-edition-%d", i)})
+				}
+				wantPrior = "list_truncated"
 			}
 			for i, code := range isrcs {
 				e.Tracks[i].CueISRC = code
@@ -96,38 +108,92 @@ func TestAlbumNameFallbackAfterISRCSpread(t *testing.T) {
 					if !slices.Equal(q.ISRCs, isrcs) {
 						t.Fatalf("查询 ISRC %v，期望 %v", q.ISRCs, isrcs)
 					}
-					return disjoint
+					return recordings
 				},
 				releasesFor: func(q curation.ReleaseSearch) []sources.Release {
 					if q.Title != target.Title || q.Artist != e.Artist {
 						t.Fatalf("名字查询应使用合成专辑名和艺人，实际 %+v", q)
 					}
 					nameQueried = true
-					if tc.hit {
+					switch tc.searchResult {
+					case "matched":
 						return []sources.Release{target}
+					case "track_count":
+						short := target
+						short.ID = "short-edition"
+						short.Media = slices.Clone(target.Media)
+						short.Media[0].Tracks = short.Media[0].Tracks[:1]
+						return []sources.Release{short}
+					case "different_release_groups":
+						other := target
+						other.ID, other.Group.ID = "other-edition", "other-group"
+						return []sources.Release{target, other}
 					}
 					return nil
 				},
 			}
 
-			got, err := Match(t.Context(), e, f, f)
+			u := &unit{}
+			got, err := matchWithOptions(t.Context(), e, f, f, nil, MatchOptions{retry: &u.matchCursor})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if nameQueried != !tc.missingName {
 				t.Fatalf("名字查询=%t，缺少专辑名=%t，实际查询 %v", nameQueried, tc.missingName, f.calls)
 			}
-			if tc.hit {
-				wantSoftAlbumMatch(t, got, "release", target.ID)
-				if got.Method != "search" || got.Rule != "structure" || len(got.Pairs) != len(e.Tracks) {
-					t.Fatalf("应采用名字查询和结构核对的结论，实际 %+v", got)
+			prior := u.matchCursor.Truncated
+			if nameQueried {
+				if prior == nil {
+					t.Fatal("名字转查前应保留 ISRC 冲突")
+				}
+				wantMatch(t, *prior, "uncertain", wantPrior)
+			}
+			if tc.wantLevel != "" {
+				wantID := target.ID
+				if tc.wantLevel == "release_group" {
+					wantID = target.Group.ID
+				}
+				wantSoftAlbumMatch(t, got, tc.wantLevel, wantID)
+				if got.Method != "search" || got.Rule != "structure" || got.MultipleEditions != (tc.wantLevel == "release_group") {
+					t.Fatalf("名字查询应给出 %s 级结构核对结论，实际 %+v", tc.wantLevel, got)
+				}
+				if tc.wantLevel == "release" && len(got.Pairs) != len(e.Tracks) {
+					t.Fatalf("确切版本应逐首对应，实际 %+v", got.Pairs)
 				}
 				return
 			}
 
-			wantMatch(t, got, "uncertain", "isrc_spread")
+			if tc.searchResult != "" {
+				wantMatch(t, got, "uncertain", tc.searchResult)
+				if got.Method != "search" || len(got.Candidates) == 0 {
+					t.Fatalf("结案前应有名字查询候选及核对结果，实际 %+v", got)
+				}
+			}
+			out, err := (&Worker{}).concludeMatch(t.Context(), u, e, got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wantConflicts []string
+			if tc.wantConflict != "" {
+				wantConflicts = []string{tc.wantConflict}
+			}
+			if out.status != tc.wantStatus || !slices.Equal(out.resultConflicts(), wantConflicts) {
+				t.Fatalf("结案状态 %s、冲突 %v，期望 %s、%v", out.status, out.resultConflicts(), tc.wantStatus, wantConflicts)
+			}
+			if tc.wantConflict != "isrc_spread" {
+				if out.match.Method != "search" || !reflect.DeepEqual(out.match.Candidates, got.Candidates) ||
+					!reflect.DeepEqual(out.match.Snapshot, got.Snapshot) {
+					t.Fatalf("应保留名字查询的候选和快照，实际 %+v", out.match)
+				}
+				return
+			}
+
+			got = out.match
 			if got.Method != "isrc" || got.Release != nil {
 				t.Fatalf("应保留 ISRC 判定且无选定版本，实际 %+v", got)
+			}
+			if prior != nil && (!reflect.DeepEqual(got.Candidates, prior.Candidates) || !reflect.DeepEqual(got.Snapshot, prior.Snapshot)) {
+				t.Fatalf("应保留转查前的 ISRC 候选和快照，实际 %+v", got)
 			}
 			var candidateIDs []string
 			for _, c := range got.Candidates {

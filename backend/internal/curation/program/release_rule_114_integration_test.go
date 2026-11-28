@@ -17,7 +17,7 @@ import (
 )
 
 func TestPostgreSQLProgramRule114BarcodeUpgrade(t *testing.T) {
-	const oldVersion, newVersion, generation = 113, 114, 7
+	const oldVersion, newVersion, generation = 113, MatchRuleVersion, 7
 	const title, artist = "合成条码专辑", "合成乐队"
 	const localBarcode, remoteBarcode = "00123456789012", "123456789012"
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -83,7 +83,7 @@ func TestPostgreSQLProgramRule114BarcodeUpgrade(t *testing.T) {
 	requirePendingRefreshOK(t, w.refreshQueueProjection(ctx))
 	queued := testQueueWorkState(t, w, "release", releaseID)
 	if queued.MatchRuleVersion != oldVersion || queued.RequeryMatchVersion != newVersion {
-		t.Fatalf("规则 114 应登记组级对应的重查，实际 %+v", queued)
+		t.Fatalf("规则 %d 应登记组级对应的重查，实际 %+v", newVersion, queued)
 	}
 	requirePendingRefreshOK(t, w.drainQueues(ctx, []string{"release"}))
 
@@ -96,7 +96,7 @@ func TestPostgreSQLProgramRule114BarcodeUpgrade(t *testing.T) {
 	}
 	state = testQueueWorkState(t, w, "release", releaseID)
 	if state.Status != "matched" || state.MatchRuleVersion != newVersion || state.RequeryMatchVersion != 0 || state.Generation != generation+1 {
-		t.Fatalf("规则 114 重查完成状态不符，实际 %+v", state)
+		t.Fatalf("规则 %d 重查完成状态不符，实际 %+v", newVersion, state)
 	}
 	var persisted bool
 	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT EXISTS (
