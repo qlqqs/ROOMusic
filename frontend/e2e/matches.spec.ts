@@ -27,7 +27,7 @@ const matchScenes = [
 ];
 
 const libraryScenes = [
-  { name: "目录与扫描", path: "/settings/library", ready: (page: Page) => page.getByRole("button", { name: "开始扫描" }) },
+  { name: "目录与扫描", path: "/settings/library", ready: (page: Page) => page.getByRole("button", { name: "扫描改动" }) },
   { name: "自动整理", path: "/settings/library?tab=curation", ready: (page: Page) => page.getByRole("region", { name: "模型判断" }) },
   { name: "外部来源", path: "/settings/library?tab=sources", ready: (page: Page) => page.getByRole("switch", { name: "MusicBrainz" }) },
   { name: "记录", path: "/settings/library?tab=records", ready: (page: Page) => page.getByRole("table", { name: "扫描记录" }) },

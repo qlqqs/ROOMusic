@@ -1,55 +1,110 @@
-import { Play, RefreshCw, Square } from "lucide-react";
-import { Button, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Link } from "@tanstack/react-router";
+import { FolderSync, RotateCw, Square } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { formatDateTime } from "../../../shared/lib/time";
+import { Button, ConfirmDialog, FailureNotice, ProcessRow } from "../../../shared/ui";
+import type { ScanDTO } from "../api/decoders";
 import { useActiveScan } from "../hooks/use-active-scan";
 import { summarizeRoots, useRoots } from "../hooks/use-roots";
 import { useBeginScan, useCancelScan } from "../hooks/use-scan-commands";
+import { useScanHistory } from "../hooks/use-scan-history";
+import { progressPercent } from "../scan-progress";
+import { scanPhase } from "../scan-status";
 import { scanFailureMessages } from "./root-messages";
-import { ActiveScan } from "./active-scan";
-import { ScanScheduleControl } from "./scan-schedule-control";
 import { StartScanFeedback } from "./start-scan-feedback";
 
+/** 最近一次扫描结束的说法：时间加结果。 */
+const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
+  succeeded: "完成",
+  failed: "失败",
+  canceled: "已停止",
+  incomplete: "没扫完",
+};
+
 /**
- * 音乐目录页的“扫描”卡片：有活动扫描时显示它并链接到详情，没有时一行写明现状，右侧是“完整重扫”（每个文件重新读取）与本页唯一的主要按钮“开始扫描”。
- * 还没有启用的目录时两个按钮不可用，说明先添加目录（扫描一个空的目录列表没有意义）。
- * 新建的扫描（202）就地显示在这一行：阶段、进度、详情链接与“停止扫描”图标；已有扫描在运行（200）时不新建，提示并链接到那一个。
- * 卡片第二行是“每天自动扫描”的开关与整点，不论有没有扫描在运行都显示。开始扫描的结果在卡片下方。
+ * “全库处理”表里扫描的一行（表由曲库页拼装，后面接自动整理的几行）。
+ * 现状是进行中的百分比（链到详情）或最近一次的结束时间与结果；操作是“扫描改动”（只读新增、改动和删除的文件）与
+ * 并排的“全部重新扫描”（每个文件都重读，先确认），两个按钮的作用写在悬停提示里。表里的按钮样式统一：次要按钮加同一个循环图标。进行中时操作换成“停止扫描”图标。
+ * 还没有启用的目录时现状写明先添加目录，两个按钮停用（悬停仍有说明）。开始扫描的结果、停止失败的提示排在这一行下方。
+ * 每天自动扫描是单独的一行（ScanScheduleControl），由曲库页排在表的最后。
  */
-export function ScanSection() {
+export function ScanRows() {
   const active = useActiveScan();
   const roots = useRoots();
+  const history = useScanHistory(1);
   const { start, begin } = useBeginScan();
-  const pendingMode = start.isPending ? start.variables : null;
-  // 目录列表还没读到时按有目录处理，按钮不先禁用再放开。
+  const [confirmFull, setConfirmFull] = useState(false);
   const noRoots = roots.data !== undefined && summarizeRoots(roots.data).active === 0;
+  const scan = active.data;
+  const last = history.data?.items[0];
+
+  let status: ReactNode;
+  let action: ReactNode = null;
+  if (active.isError) {
+    status = "无法读取扫描状态";
+    action = <Button onClick={() => void active.refetch()}>重试</Button>;
+  } else if (scan === undefined) {
+    status = "正在读取…";
+  } else if (scan !== null) {
+    const percent = progressPercent(scan);
+    const stopping = scanPhase(scan) === "cancel_requested";
+    status = (
+      <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }}>
+        {stopping ? "正在停止" : percent === null ? "正在准备" : `正在扫描 ${percent}%`}
+      </Link>
+    );
+    action = <StopScan scanId={scan.id} requested={scan.cancel_requested_at !== null} />;
+  } else {
+    status = noRoots ? (
+      "还没有目录，先在上面添加"
+    ) : last === undefined || last.status === "running" || last.finished_at === null ? (
+      history.data === undefined ? null : "还没有扫描过"
+    ) : (
+      <Link to="/settings/library/scans/$scanId" params={{ scanId: last.id }}>
+        {formatDateTime(last.finished_at)} {finishedWord[last.status]}
+      </Link>
+    );
+    action = (
+      <>
+        <Button
+          icon={<RotateCw size={16} />}
+          tooltip="不管文件有没有变，重新读取每个文件、重新整理每张专辑，比较慢；改了标签却没被发现时用"
+          disabled={noRoots || start.isPending}
+          onClick={() => setConfirmFull(true)}
+        >
+          全部重新扫描
+        </Button>
+        <Button
+          icon={<RotateCw size={16} />}
+          tooltip="只读取新增、改动和删除的文件，没变的跳过，很快"
+          busy={start.isPending && start.variables === "incremental"}
+          disabled={noRoots || start.isPending}
+          onClick={() => begin()}
+        >
+          扫描改动
+        </Button>
+      </>
+    );
+  }
 
   return (
-    <SettingsGroup title="扫描" footer={<StartScanFeedback start={start} begin={begin} />}>
-      <QueryContent query={active} loading={<Skeleton label="正在加载扫描状态" lines={2} />}>
-        {(scan) =>
-          scan === null ? (
-            <SettingRow
-              label={noRoots ? "还没有可以扫描的目录。" : "没有正在运行的扫描。"}
-              description={noRoots ? "先在上面添加音乐目录。" : "完整重扫会重新读取每个文件。"}
-              plainLabel
-            >
-              <Button icon={<RefreshCw size={16} />} busy={start.isPending} disabled={noRoots} onClick={() => begin("full")}>
-                {pendingMode === "full" ? "正在开始…" : "完整重扫"}
-              </Button>
-              <Button variant="primary" icon={<Play size={16} />} busy={start.isPending} disabled={noRoots} onClick={() => begin()}>
-                {pendingMode === "incremental" ? "正在开始…" : "开始扫描"}
-              </Button>
-            </SettingRow>
-          ) : (
-            <ActiveScan scan={scan} detailLink actions={<StopScan scanId={scan.id} requested={scan.cancel_requested_at !== null} />} />
-          )
-        }
-      </QueryContent>
-      <ScanScheduleControl />
-    </SettingsGroup>
+    <ProcessRow icon={<FolderSync size={16} />} name="扫描" status={status} action={action} feedback={<StartScanFeedback start={start} begin={begin} />}>
+      <ConfirmDialog
+        open={confirmFull}
+        title="全部重新扫描？"
+        confirmLabel="全部重新扫描"
+        pending={start.isPending}
+        onCancel={() => setConfirmFull(false)}
+        onConfirm={() => start.mutate("full", { onSettled: () => setConfirmFull(false) })}
+      >
+        <p>不管文件有没有变，都重新读取每个文件的标签、重新整理每张专辑，比平时的扫描慢很多。读出来的内容没变的专辑，自动整理不会重做。</p>
+        <p>改了标签却没被发现，或者怀疑曲库数据不对时用；程序升级后不需要。</p>
+      </ConfirmDialog>
+    </ProcessRow>
   );
 }
 
-/** 扫描行里的“停止扫描”：请求被接受后按钮停用并改名“正在停止”，终态以后续读取为准；失败就近提示。 */
+/** “停止扫描”：请求被接受后按钮停用并改名“正在停止扫描”，终态以后续读取为准；失败提示排在扫描行下方。 */
 function StopScan({ scanId, requested }: { scanId: string; requested: boolean }) {
   const cancel = useCancelScan(scanId);
   return (

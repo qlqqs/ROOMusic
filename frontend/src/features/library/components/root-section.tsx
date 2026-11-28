@@ -49,7 +49,7 @@ export function RootSection() {
     <SettingsGroup
       title="目录"
       action={
-        // 还没有目录时这是第一步，用主要按钮的样子（此时“开始扫描”不可用，页面上仍只有一个主要操作）。
+        // 还没有目录时这是第一步，用主要按钮的样子（此时“扫描改动”不可用，页面上仍只有一个主要操作）。
         <Button
           variant={roots.data?.length === 0 ? "primary" : "secondary"}
           icon={<Plus size={16} />}

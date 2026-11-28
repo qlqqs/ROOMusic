@@ -1,27 +1,12 @@
-import { ListRestart, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, Pagination, QueryContent, Skeleton } from "../../../shared/ui";
+import { Button, FailureNotice, Pagination, QueryContent, Skeleton } from "../../../shared/ui";
 import { shelvedReasonText } from "../curation-text";
 import { useRetryCuration, useShelvedItems } from "../hooks/use-match-decisions";
 import styles from "./curation-sections.module.css";
 
-export function RecheckAllButton({ count }: { count: number }) {
-  const [open, setOpen] = useState(false);
-  const retry = useRetryCuration();
-  return (
-    <>
-      <Button variant="icon" icon={<ListRestart size={16} />} label="全部重新查询" disabled={count === 0} onClick={() => { retry.reset(); setOpen(true); }} />
-      <ConfirmDialog open={open} title="全部重新查询？" confirmLabel="重新查询" pending={retry.isPending}
-        error={retry.isError ? <FailureNotice error={retry.error} context="write" /> : undefined}
-        onCancel={() => setOpen(false)} onConfirm={() => retry.mutate("releases", { onSuccess: () => setOpen(false) })}>
-        <p>将重新查询 {count} 张专辑，已匹配的不动。</p>
-      </ConfirmDialog>
-      {retry.isSuccess ? <span role="status">已排队 {retry.data.data.count} 张</span> : null}
-    </>
-  );
-}
-
+/** 模型判断的搁置项列表：逐项重试；全部放回重新判断在“曲库 › 目录与扫描 › 全库处理”。 */
 export function ShelvedItems() {
   const [page, setPage] = useState(1);
   const query = useShelvedItems(page);
@@ -31,7 +16,6 @@ export function ShelvedItems() {
     <QueryContent query={query} loading={<Skeleton label="正在加载搁置项" lines={2} />}>
       {({ items, pagination }) => (
         <>
-          <Button variant="icon" icon={<ListRestart size={16} />} label="重试全部搁置项" disabled={retry.isPending || pagination.total === 0} onClick={() => submit("shelved")} />
           <ul className={styles.linkList}>
             {items.map(item => (
               <li key={item.id}>

@@ -31,14 +31,38 @@ describe("Button", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("disabled 的按钮不可点击", async () => {
+  it("没有悬停说明的停用按钮使用原生 disabled，点击不触发回调", async () => {
     const onClick = vi.fn();
     render(
       <Button disabled onClick={onClick}>
         恢复
       </Button>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "恢复" }));
+    const button = screen.getByRole("button", { name: "恢复" });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    await userEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it.each(["primary", "secondary"] as const)("%s 文字按钮通过 aria-describedby 提供单独的说明", (variant) => {
+    const tooltip = "只读取新增、改动和删除的文件";
+    render(<Button variant={variant} tooltip={tooltip}>扫描改动</Button>);
+
+    const button = screen.getByRole("button", { name: "扫描改动", description: tooltip });
+    const description = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+    expect(description?.textContent).toBe(tooltip);
+    expect(description?.hasAttribute("hidden")).toBe(true);
+    expect(button.contains(description)).toBe(false);
+  });
+
+  it("带悬停说明的停用按钮使用 aria-disabled，点击不触发回调", async () => {
+    const onClick = vi.fn();
+    render(<Button disabled tooltip="没有搁置的项目可重试" onClick={onClick}>重新判断</Button>);
+
+    const button = screen.getByRole("button", { name: "重新判断" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    await userEvent.click(button);
     expect(onClick).not.toHaveBeenCalled();
   });
 

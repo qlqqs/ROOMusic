@@ -29,6 +29,7 @@ export { SettingRow, SettingsGroup, type SettingRowIds } from "./settings-group"
 export { SortMenu, type SortOption } from "./sort-menu";
 export { StatList, type Stat } from "./stat-list";
 export { PendingStatusRow, StatusRow, StatusTable } from "./status-table";
+export { ProcessRow, ProcessTable } from "./process-table";
 export { useShelf } from "./shelf";
 export { Switch } from "./switch";
 

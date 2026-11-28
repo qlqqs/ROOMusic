@@ -7,8 +7,7 @@ import { Button, ConfirmDialog, FailureNotice, LinkSegments, MenuButton, Notice,
 import { Cover } from "../../catalog";
 import type { CorrectionEntryDTO, CorrectionPageDTO, CorrectionState } from "../api/decoders";
 import { correctionFieldText, correctionForMatchingOnly, correctionSourceText } from "../curation-text";
-import { useCorrections, useRefillCorrection, useRetryCorrections, useRevertCorrections } from "../hooks/use-corrections";
-import { useCurationProgress } from "../hooks/use-curation";
+import { useCorrections, useRefillCorrection, useRevertCorrections } from "../hooks/use-corrections";
 import { CorrectionSourcePopover } from "./correction-source-popover";
 import { RevertResult } from "./corrections-row";
 import styles from "./matches-tables.module.css";
@@ -90,13 +89,10 @@ function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
  */
 export function CorrectionsView({ state, page, refresh }: { state: CorrectionState; page: number; refresh: () => void }) {
   const corrections = useCorrections(page, state);
-  const progress = useCurationProgress();
   const revert = useRevertCorrections(refresh);
-  const retry = useRetryCorrections();
   const refill = useRefillCorrection();
   const [target, setTarget] = useState<CorrectedRelease | "all" | null>(null);
   const summary = corrections.data?.summary;
-  const correction = progress.data?.correction;
   const segments: LinkSegment[] = (["active", "inactive"] as const).map((key) => {
     const label = key === "active" ? "生效中" : "已不再生效";
     const count = summary === undefined ? null : formatCount(summary[key]);
@@ -123,23 +119,11 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
             iconOnly
             icon={<MoreHorizontal size={18} />}
             actions={[
-              {
-                id: "retry",
-                label: correction === undefined || correction.shelved === 0 ? "重试搁置的目录" : `重试搁置的目录（${formatCount(correction.shelved)} 个）`,
-                disabled: correction === undefined || (correction.shelved === 0 && correction.pause_reason === null),
-                onSelect: () => retry.mutate(),
-              },
               { id: "revert-all", label: "撤销全部模型修正", danger: true, disabled: summary === undefined || summary.active === 0, onSelect: () => confirmRevert("all") },
             ]}
           />
         </span>
       </div>
-      {retry.isError ? <FailureNotice error={retry.error} context="write" /> : null}
-      {retry.isSuccess ? (
-        <Notice tone="success" action={<Button onClick={retry.reset}>知道了</Button>}>
-          已放回待修正，模型稍后会重新修正这些目录。
-        </Notice>
-      ) : null}
       {revert.isSuccess && target === null ? <RevertResult reverted={revert.data.data.reverted} skipped={revert.data.data.skipped} onDismiss={revert.reset} /> : null}
       {refill.isError ? <FailureNotice error={refill.error} context="write" /> : null}
       <QueryContent query={corrections} loading={<Skeleton label="正在加载模型修正" lines={4} />}>

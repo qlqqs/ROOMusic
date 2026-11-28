@@ -286,7 +286,7 @@ it("修正按生效状态分段，出处浮层高亮原文并可用 Esc 或点�
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("模型修正暂停时可以从更多操作重试搁置目录", async () => {
+it("模型修正暂停且有搁置目录时，更多操作仍只提供撤销全部", async () => {
   const { curation } = setup();
   curation.corrections.progress = { ...curation.corrections.progress, shelved: 2, waiting: 3, pause_reason: "correction_rejections" };
   const user = userEvent.setup();
@@ -294,10 +294,9 @@ it("模型修正暂停时可以从更多操作重试搁置目录", async () => {
   const menuButton = await screen.findByRole("button", { name: "模型修正的更多操作" });
   await (await tabs()).findByRole("link", { name: "模型修正，1 张" });
   await user.click(menuButton);
-  await user.click(await screen.findByRole("menuitem", { name: "重试搁置的目录（2 个）" }));
-  expect(await screen.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
-  expect(curation.corrections.retries).toBe(1);
-  expect(curation.corrections.progress).toMatchObject({ waiting: 5, shelved: 0, pause_reason: null });
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.getByRole("menuitem", { name: "撤销全部模型修正" })).toHaveProperty("disabled", false);
+  expect(menu.queryByRole("menuitem", { name: /重试搁置的目录/ })).toBeNull();
 });
 
 it("旧入口重定向替换当前历史项", async () => {

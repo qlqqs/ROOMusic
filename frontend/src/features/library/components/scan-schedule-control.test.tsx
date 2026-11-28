@@ -27,9 +27,17 @@ async function changeSchedule(enabled: boolean) {
 
 async function expectShown(enabled: boolean, hour: number) {
   await waitFor(() => {
-    expect(screen.getByRole<HTMLInputElement>("switch", { name: "每天自动扫描" }).checked).toBe(enabled);
-    if (enabled) expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "自动扫描时间" }).value).toBe(String(hour));
-    else expect(screen.queryByRole("combobox", { name: "自动扫描时间" })).toBeNull();
+    const toggle = screen.getByRole<HTMLInputElement>("switch", { name: "每天自动扫描" });
+    expect(toggle.checked).toBe(enabled);
+    const row = toggle.closest("li");
+    if (row === null) throw new Error("缺少每天自动扫描行");
+    const schedule = within(row);
+    if (enabled) {
+      expect(schedule.getByRole<HTMLSelectElement>("combobox", { name: "自动扫描时间" }).value).toBe(String(hour));
+    } else {
+      expect(schedule.getByText("关闭")).toBeTruthy();
+      expect(schedule.queryByRole("combobox", { name: "自动扫描时间" })).toBeNull();
+    }
   });
 }
 

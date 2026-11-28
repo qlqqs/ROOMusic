@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { AudioWaveform, Disc3, FileText, Image, UserRound } from "lucide-react";
+import { AudioWaveform, ChevronRight, Disc3, FileText, Image, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -7,7 +7,6 @@ import { QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shar
 import type { CurationProgressDTO, CurationQueueDTO, CurationSettingsDTO } from "../api/decoders";
 import { programStateText, queueNames, queueText } from "../curation-text";
 import { useCurationClassifications, useCurationProgress } from "../hooks/use-curation";
-import { RecheckAllButton } from "./retry-items";
 import { EvidenceProviderRow } from "./evidence-provider-row";
 import styles from "./curation-sections.module.css";
 
@@ -81,7 +80,10 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
       </SettingRow>
       <SettingRow label="结果" plainLabel>
         <ResultBar releases={releases} />
-        <RecheckAllButton count={releases.recheckable ?? releases.unmatched + releases.conflict} />
+        <Link to="/settings/library" search={{}} className={styles.countLink} aria-label="重新查询在“目录与扫描 › 全库处理”里">
+          <span aria-hidden="true">全库处理</span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </Link>
       </SettingRow>
       {progress.state === "unavailable" ? null : (
         <div className={styles.queueGrid} role="list" aria-label="五条队列" data-settings-flush="">
