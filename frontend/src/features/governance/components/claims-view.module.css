@@ -7,7 +7,12 @@
 /* 两栏：列表 380px（DESIGN 3.4 的 --layout-issue-list-width），详情占余下的宽度、最多 860px。 */
 .view[data-layout="columns"] {
   grid-template-columns: var(--layout-issue-list-width) minmax(0, 1fr);
-  align-items: start;
+  align-items: stretch;
+  gap: 0;
+}
+
+.view[data-layout="columns"] .detailColumn {
+  padding: var(--space-4) 0 var(--space-4) var(--space-6);
 }
 
 .listColumn {
@@ -18,6 +23,7 @@
 }
 
 .view[data-layout="columns"] .listColumn {
+  padding-block-start: var(--space-4);
   padding-inline-end: var(--space-4);
   border-inline-end: 1px solid var(--color-divider);
 }
@@ -54,5 +60,55 @@
 
 .note {
   color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+/* 空状态：虚线封面（文件不见了）到实线封面（新版本）的示意。 */
+.emptyState {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: 64px var(--space-4);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.emptyPicture {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-2);
+  color: var(--color-accent);
+}
+
+.emptyGone,
+.emptyNew {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-sm);
+}
+
+.emptyGone {
+  border: 1.5px dashed var(--color-neutral-400);
+  color: var(--color-neutral-500);
+}
+
+.emptyNew {
+  background: var(--color-neutral-200);
+  box-shadow: 0 0 0 4px var(--color-surface), 0 0 0 5px var(--color-divider);
+  color: var(--color-neutral-600);
+}
+
+.emptyTitle {
+  color: var(--text-primary);
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+
+.emptyText {
+  max-width: 34em;
   font-size: var(--fs-13);
 }

@@ -33,6 +33,13 @@
   border-radius: var(--radius-md);
 }
 
+/* 从元数据页的铅笔进来的字段：金色框加浅底，一眼找到。 */
+.field[data-focused] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-100);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -117,4 +124,12 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+.focusReason {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-accent);
+  font-size: var(--fs-12);
 }

@@ -38,12 +38,14 @@ function setup(options: { ignored?: boolean; count?: number } = {}) {
 }
 
 const statusNav = () => within(screen.getByRole("navigation", { name: "候选状态" }));
+const pendingStatus = /^待处理(?:，|$)/;
+const ignoredStatus = /^已忽略(?:，|$)/;
+const reasonRow = (text: string) => (_: string, element: Element | null) => element?.tagName === "LI" && element.textContent === text;
 
 function expectSelected(status: "pending" | "ignored") {
   const nav = statusNav();
-  expect(nav.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page")).toHaveLength(1);
-  expect(nav.getByRole("link", { name: status === "ignored" ? "已忽略" : "待处理" }).getAttribute("aria-current")).toBe("page");
-  expect(nav.getByRole("link", { name: status === "ignored" ? "待处理" : "已忽略" }).getAttribute("aria-current")).toBeNull();
+  const selected = nav.getByRole("link", { name: status === "ignored" ? ignoredStatus : pendingStatus });
+  expect(nav.getAllByRole("link", { current: "page" }).map((link) => link.getAttribute("aria-label"))).toEqual([selected.getAttribute("aria-label")]);
 }
 
 describe("重复艺人的理由文案", () => {
@@ -52,22 +54,26 @@ describe("重复艺人的理由文案", () => {
       name: "bracket_alias inner，带括号的名字在左侧",
       reason: { kind: "bracket_alias", left_name: "杨璐（羊鹿鹿）", right_name: "羊鹿鹿", bracket_side: "left", alias_part: "inner" },
       expected: "“杨璐（羊鹿鹿）”括号里写着“羊鹿鹿”，可能是别名，也可能是所属团体",
+      highlighted: ["羊鹿鹿"],
     },
     {
       name: "bracket_alias outer，带括号的名字在右侧",
       reason: { kind: "bracket_alias", left_name: "杨璐", right_name: "杨璐（羊鹿鹿）", bracket_side: "right", alias_part: "outer" },
       expected: "“杨璐（羊鹿鹿）”括号里写着“羊鹿鹿”，可能是别名，也可能是所属团体",
+      highlighted: ["羊鹿鹿"],
     },
     {
       name: "album_track_one_to_one 保留专辑与曲目艺人的文案",
       reason: { kind: "album_track_one_to_one", left_name: "周杰伦", right_name: "Jay Chou", album_artist_name: "Jay Chou", track_artist_name: "周杰伦" },
       expected: "同一张专辑的专辑艺人写“Jay Chou”，曲目艺人写“周杰伦”",
+      highlighted: ["Jay Chou", "周杰伦"],
     },
-  ] as const)("$name", async ({ reason, expected }) => {
+  ] as const)("$name", async ({ reason, expected, highlighted }) => {
     const context = setup();
     context.original.reasons = [{ ...reason, release_id: artistTestId(30_000) }];
     renderApp({ path: "/artist-candidates" });
-    expect((await screen.findByText(expected, { exact: true })).textContent).toBe(expected);
+    const row = await screen.findByText(reasonRow(expected));
+    expect(Array.from(row.querySelectorAll("mark"), (part) => part.textContent)).toEqual(highlighted);
   });
 
   it("同一对在不同专辑上的相同理由只显示一次，角色互换的理由仍显示", async () => {
@@ -83,8 +89,8 @@ describe("重复艺人的理由文案", () => {
     ];
     original.evidence_count = 3;
     renderApp({ path: "/artist-candidates" });
-    await screen.findByText("同一张专辑的专辑艺人写“A”，曲目艺人写“B”");
-    expect(screen.getAllByText(/^同一张专辑的专辑艺人写/).map((item) => item.textContent)).toEqual([
+    const first = await screen.findByText(reasonRow("同一张专辑的专辑艺人写“A”，曲目艺人写“B”"));
+    expect(within(first.parentElement as HTMLElement).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "同一张专辑的专辑艺人写“A”，曲目艺人写“B”",
       "同一张专辑的专辑艺人写“B”，曲目艺人写“A”",
     ]);
@@ -117,7 +123,7 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     const index = ignored ? (page === 2 ? 0 : 20) : (page === 2 ? 20 : 0);
     const pair = context.data.candidates[index];
     if (pair === undefined) throw new Error("缺少分页候选夹具");
-    const name = ignored ? `恢复“${pair.left.name}”和“${pair.right.name}”的提示` : `忽略“${pair.left.name}”和“${pair.right.name}”`;
+    const name = ignored ? `恢复提示：“${pair.left.name}”和“${pair.right.name}”` : `忽略“${pair.left.name}”和“${pair.right.name}”`;
     await screen.findByRole("button", { name });
     const key = governanceKeys.artistCandidatePage(runtime.session.currentGeneration(), { page, pageSize: ARTIST_CANDIDATE_PAGE_SIZE, ignored });
     await waitFor(() => expect(runtime.queryClient.getQueryState(key)).toMatchObject({ status: "success", fetchStatus: "idle" }));
@@ -130,13 +136,12 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     const context = setup({ ignored: true });
     renderApp({ path: "/artist-candidates?status=ignored" });
     const pair = context.original;
-    await screen.findByRole("button", { name: `恢复“${pair.left.name}”和“${pair.right.name}”的提示` });
+    await screen.findByRole("button", { name: `恢复提示：“${pair.left.name}”和“${pair.right.name}”` });
     expectSelected("ignored");
-    expect(screen.getByRole("heading", { level: 2, name: "已忽略" })).toBeTruthy();
-    expect(queryOf(context.api.requestsTo("GET", candidatesPath)[0]?.path ?? "").get("ignored")).toBe("true");
+    expect(screen.getByRole("heading", { level: 2, name: "已忽略的候选" })).toBeTruthy();
+    expect(context.api.requestsTo("GET", candidatesPath).some((request) => queryOf(request.path).get("ignored") === "true")).toBe(true);
     expect(screen.queryByRole("button", { name: /合并|忽略/ })).toBeNull();
-    expect(statusNav().getByRole("link", { name: "待处理" }).getAttribute("href")).toBe("/artist-candidates");
-    expect(statusNav().getByRole("link", { name: "待处理" }).getAttribute("aria-current")).toBeNull();
+    expect(statusNav().getByRole("link", { name: pendingStatus }).getAttribute("href")).toBe("/artist-candidates");
   });
 
   it("忽略后进已忽略，再恢复先读取双方最新详情，提交 ignored:false，两个列表重读且导航返回保持", async () => {
@@ -144,11 +149,15 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     const pair = context.original;
     const { runtime, history } = renderApp({ path: "/artist-candidates" });
     const ignoreName = `忽略“${pair.left.name}”和“${pair.right.name}”`;
-    const restoreName = `恢复“${pair.left.name}”和“${pair.right.name}”的提示`;
+    const restoreName = `恢复提示：“${pair.left.name}”和“${pair.right.name}”`;
     await context.user.click(await screen.findByRole("button", { name: ignoreName }));
-    await screen.findByText(`以后不再提示“${pair.left.name}”和“${pair.right.name}”重复。`);
-    await context.user.click(statusNav().getByRole("link", { name: "已忽略" }));
-    await screen.findByRole("button", { name: restoreName });
+    await screen.findByText("已忽略，这两个名字不再提示。");
+    await context.user.click(statusNav().getByRole("link", { name: ignoredStatus }));
+    await waitFor(() => expect(queryOf(history.location.href).get("status")).toBe("ignored"));
+    const ignoredList = within(await screen.findByRole("region", { name: "已忽略的候选" }));
+    const restore = await ignoredList.findByRole("button", { name: restoreName });
+    expect(restore.textContent).toBe("");
+    expect(ignoredList.queryByText("已忽略，这两个名字不再提示。")).toBeNull();
     expectSelected("ignored");
     const pendingKey = governanceKeys.artistCandidatePage(runtime.session.currentGeneration(), { page: 1, pageSize: ARTIST_CANDIDATE_PAGE_SIZE, ignored: false });
     // 忽略后的待处理列表已成功重读；恢复前它不是已失效的旧缓存。
@@ -165,20 +174,22 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     const start = context.api.requests.length;
     context.api.on("GET", leftPath, () => leftGate.promise);
     context.api.on("GET", rightPath, () => rightGate.promise);
-    await context.user.click(screen.getByRole("button", { name: restoreName }));
+    await context.user.click(restore);
     await waitFor(() => {
       expect(context.api.requests.slice(start).filter((request) => request.method === "GET" && request.path === leftPath)).toHaveLength(1);
       expect(context.api.requests.slice(start).filter((request) => request.method === "GET" && request.path === rightPath)).toHaveLength(1);
     });
     expect(context.api.requestsTo("POST", writePath)).toHaveLength(1);
-    expect(screen.getByRole("button", { name: restoreName }).getAttribute("aria-busy")).toBe("true");
+    expect(restore.getAttribute("aria-busy")).toBe("true");
     await act(async () => { leftGate.resolve(jsonResponse(200, left)); });
     expect(context.api.requestsTo("POST", writePath)).toHaveLength(1);
     await act(async () => { rightGate.resolve(jsonResponse(200, right)); });
-    await screen.findByText(`已恢复“${pair.left.name}”和“${pair.right.name}”的提示。`);
-    await screen.findByText("没有忽略过的候选。");
-    // 切回待处理之前直接证明非当前缓存已失效，不靠 staleTime: 0 的重新挂载请求蒙混通过。
-    expect(runtime.queryClient.getQueryState(pendingKey)?.isInvalidated).toBe(true);
+    await screen.findByText("已恢复提示，回到待处理。");
+    // 切回待处理之前，待处理的缓存已重读并包含恢复的候选。
+    await waitFor(() => expect(runtime.queryClient.getQueryState(pendingKey)).toMatchObject({
+      fetchStatus: "idle",
+      data: { data: { pagination: { total: 1 } } },
+    }));
     const writes = context.api.requestsTo("POST", writePath);
     expect(writes).toHaveLength(2);
     expect(writes[1]?.body).toEqual({ expected_revision: 7, other_artist_id: pair.right.id, other_expected_revision: 9, key_pairs: pair.key_pairs, ignored: false });
@@ -186,10 +197,9 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     expect(writes[1]?.headers.get("Idempotency-Key")).not.toBe(writes[0]?.headers.get("Idempotency-Key"));
     const afterRestore = context.api.requestsTo("GET", candidatesPath).slice(reads);
     expect(afterRestore.some((request) => queryOf(request.path).get("ignored") === "true")).toBe(true);
-    const pendingReads = context.api.requestsTo("GET", candidatesPath).filter((request) => !queryOf(request.path).has("ignored")).length;
-    await context.user.click(statusNav().getByRole("link", { name: "待处理" }));
+    await context.user.click(statusNav().getByRole("link", { name: pendingStatus }));
     await screen.findByRole("button", { name: ignoreName });
-    await waitFor(() => expect(context.api.requestsTo("GET", candidatesPath).filter((request) => !queryOf(request.path).has("ignored")).length).toBeGreaterThan(pendingReads));
+    expect(afterRestore.some((request) => !queryOf(request.path).has("ignored"))).toBe(true);
     expectSelected("pending");
     expect(history.location.pathname).toBe("/artist-candidates");
     expect(queryOf(history.location.href).has("status")).toBe(false);
@@ -204,27 +214,48 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     const context = setup({ ignored: true, count: 21 });
     const { history } = renderApp({ path: "/artist-candidates?status=ignored&page=99" });
     await waitFor(() => expect(queryOf(history.location.href).get("page")).toBe("2"));
-    await screen.findByRole("button", { name: "恢复“候选甲 1”和“候选乙 1”的提示" });
+    await screen.findByRole("button", { name: "恢复提示：“候选甲 1”和“候选乙 1”" });
     expectSelected("ignored");
-    expect(statusNav().getByRole("link", { name: "待处理" }).getAttribute("aria-current")).toBeNull();
     // 已忽略以最近插入的在前：第 21 条排在第一页，最早的第 1 条排在第二页。
     expect(queryOf(history.location.href).get("status")).toBe("ignored");
     const pagination = within(screen.getByRole("navigation", { name: "候选分页" }));
     for (const link of pagination.getAllByRole("link")) expect(queryOf(link.getAttribute("href") ?? "").get("status")).toBe("ignored");
     await context.user.click(pagination.getByRole("link", { name: "上一页" }));
-    await screen.findByRole("button", { name: "恢复“候选甲 21”和“候选乙 21”的提示" });
+    await screen.findByRole("button", { name: "恢复提示：“候选甲 21”和“候选乙 21”" });
     expect(queryOf(history.location.href).get("status")).toBe("ignored");
     expect(queryOf(history.location.href).has("page")).toBe(false);
     await context.user.click(within(screen.getByRole("navigation", { name: "候选分页" })).getByRole("link", { name: "下一页" }));
     await waitFor(() => expect(queryOf(history.location.href).get("page")).toBe("2"));
     expectSelected("ignored");
-    expect(statusNav().getByRole("link", { name: "待处理" }).getAttribute("aria-current")).toBeNull();
     expect(context.api.requestsTo("GET", candidatesPath).some((request) => queryOf(request.path).get("page") === "2" && queryOf(request.path).get("ignored") === "true")).toBe(true);
-    await context.user.click(statusNav().getByRole("link", { name: "待处理" }));
+    await context.user.click(statusNav().getByRole("link", { name: pendingStatus }));
     await screen.findByText("现在没有需要确认的候选。");
     expect(queryOf(history.location.href).has("status")).toBe(false);
     expect(queryOf(history.location.href).has("page")).toBe(false);
     expectSelected("pending");
+  });
+
+  it("侧栏只显示待处理总数，两个分段各有自己的计数，忽略后待处理数立即减少", async () => {
+    const { api, data, user } = setup({ count: 3 });
+    const pair = data.candidates[2]?.key_pairs[0];
+    if (pair === undefined) throw new Error("缺少已忽略候选夹具");
+    data.ignored.add(identity(pair.left_key_id, pair.right_key_id));
+    renderApp({ path: "/artists" });
+    const nav = within(await screen.findByRole("navigation", { name: "主导航" }));
+    const link = await nav.findByRole("link", { name: "重复艺人" });
+    expect(link.hasAttribute("aria-describedby")).toBe(false);
+    expect(api.requestsTo("GET", candidatesPath)).toHaveLength(0);
+
+    await user.click(link);
+    const filters = within(await screen.findByRole("navigation", { name: "候选状态" }));
+    await filters.findByRole("link", { name: "待处理，2 条" });
+    await filters.findByRole("link", { name: "已忽略，1 条" });
+    expect((await nav.findByRole("link", { name: "重复艺人", description: "2 组待确认的重复艺人" })).textContent).toBe("重复艺人2");
+
+    await user.click(await screen.findByRole("button", { name: "忽略“候选甲 1”和“候选乙 1”" }));
+    await filters.findByRole("link", { name: "已忽略，2 条" });
+    await filters.findByRole("link", { name: "待处理，1 条" });
+    expect((await nav.findByRole("link", { name: "重复艺人", description: "1 组待确认的重复艺人" })).textContent).toBe("重复艺人1");
   });
 
   it("真实空列表样本显示已忽略空态，不显示恢复按钮或分页", async () => {
@@ -237,7 +268,7 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     expect(screen.queryByRole("navigation", { name: "候选分页" })).toBeNull();
   });
 
-  it.each(["pending", "false", "IGNORED", "unknown", "true", ""])("validateSearch 丢弃非法 status=%s，不请求 ignored", async (status) => {
+  it.each(["pending", "false", "IGNORED", "unknown", "true", ""])("validateSearch 丢弃非法 status=%s，显示待处理的候选", async (status) => {
     const context = setup();
     const { runtime } = renderApp({ path: `/artist-candidates?status=${status}` });
     const pair = context.original;
@@ -246,7 +277,7 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     expect(search).toBeDefined();
     if (search !== undefined && "status" in search) expect(search.status).toBeUndefined();
     expectSelected("pending");
-    expect(context.api.requestsTo("GET", candidatesPath).every((request) => !queryOf(request.path).has("ignored"))).toBe(true);
+    expect(context.api.requestsTo("GET", candidatesPath).some((request) => !queryOf(request.path).has("ignored"))).toBe(true);
   });
 
   it("已忽略的真实非空样本沿用候选 decoder，无字段丢失", () => {

@@ -56,12 +56,12 @@ test.describe("元数据：主流程", () => {
     await mainNav(page).getByRole("link", { name: "元数据", exact: true }).click();
     await expect(heading(page, "元数据")).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await issueList(page).getByRole("link", { name: /^Bach: Cello Suites Remastered/ }).click();
+    await issueList(page).getByRole("link", { name: /^Bach: Cello Suites，Remastered/ }).click();
     await expect(page).toHaveURL(new RegExp(`release=${releaseOf(suites())}`));
     const shown = detail(page, "Bach: Cello Suites");
     await expect(shown.getByText(/需要关注：4/)).toBeVisible();
 
-    await section(page, "同一目录的归组冲突").getByRole("button", { name: "标记为已核对：归组冲突" }).click();
+    await section(page, "同一目录的归组冲突").getByRole("button", { name: "确实是几个版本：归组冲突" }).click();
     await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
     const [review] = reviewCalls(mock, releaseOf(suites()));
     expect(review?.body).toEqual({ expected_revision: 1, issue: "grouping", action: "review", basis: expect.stringMatching(/^[0-9a-f]{64}$/) });
@@ -73,16 +73,16 @@ test.describe("元数据：主流程", () => {
     await page.getByRole("button", { name: "撤销", exact: true }).click();
     await expect(page.getByText("已撤销这次核对，问题恢复到之前的状态。")).toBeVisible();
     await expect(shown.getByText(/需要关注：4/)).toBeVisible();
-    await expect(section(page, "同一目录的归组冲突").getByRole("button", { name: "标记为已核对：归组冲突" })).toBeVisible();
+    await expect(section(page, "同一目录的归组冲突").getByRole("button", { name: "确实是几个版本：归组冲突" })).toBeVisible();
 
     // 缺失曲目：核对、取消核对、撤销取消核对（回到已核对）。
-    await section(page, "缺失的曲目（1 首）").getByRole("button", { name: "标记为已核对：缺失曲目" }).click();
+    await section(page, "缺失的曲目 1 首").getByRole("button", { name: "不需要了：缺失曲目" }).click();
     await expect(page.getByText(/已把“缺失曲目”标记为已核对/)).toBeVisible();
-    await section(page, "缺失的曲目（1 首）").getByRole("button", { name: "取消核对：缺失曲目" }).click();
+    await section(page, "缺失的曲目 1 首").getByRole("button", { name: "取消核对：缺失曲目" }).click();
     await expect(page.getByText("已取消“缺失曲目”的核对。")).toBeVisible();
     await page.getByRole("button", { name: "撤销", exact: true }).click();
     await expect(page.getByText("已撤销这次核对，问题恢复到之前的状态。")).toBeVisible();
-    await expect(section(page, "缺失的曲目（1 首）").getByRole("button", { name: "取消核对：缺失曲目" })).toBeVisible();
+    await expect(section(page, "缺失的曲目 1 首").getByRole("button", { name: "取消核对：缺失曲目" })).toBeVisible();
     expect(mock.callsTo("POST", /\/revert$/)).toHaveLength(2);
   });
 
@@ -92,25 +92,34 @@ test.describe("元数据：主流程", () => {
     await page.goto(issuesPath(releaseOf(suites())));
     await expect(detail(page, "Bach: Cello Suites")).toBeVisible();
     scanIssues(mock.governance, releaseOf(suites()), { ...mock.governance.issues.get(releaseOf(suites()))?.seed, grouping: { sourceRefs: ["Fournier/Suites/09.flac"] } });
-    await section(page, "同一目录的归组冲突").getByRole("button", { name: "标记为已核对：归组冲突" }).click();
+    await section(page, "同一目录的归组冲突").getByRole("button", { name: "确实是几个版本：归组冲突" }).click();
     await expect(page.getByText("这个问题刚刚变了")).toBeVisible();
     await expect(section(page, "同一目录的归组冲突").getByText("Fournier/Suites/09.flac")).toBeVisible();
-    await section(page, "同一目录的归组冲突").getByRole("button", { name: "标记为已核对：归组冲突" }).click();
+    await section(page, "同一目录的归组冲突").getByRole("button", { name: "确实是几个版本：归组冲突" }).click();
     await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
   });
 
   test("拿不准的标题用“编辑发行信息”确认扫描值：问题消失，版本留在原处说明没有待处理的问题", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     start(mock);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(issuesPath(releaseOf(quartets())));
-    await section(page, "拿不准的字段").getByRole("button", { name: "编辑发行信息" }).click();
+    await page.getByRole("button", { name: "在编辑发行信息里处理标题" }).click();
     const dialog = page.getByRole("dialog", { name: /编辑发行信息/ });
-    await dialog.getByRole("button", { name: "确认扫描值" }).click();
+    const title = dialog.getByRole("group", { name: "标题", exact: true });
+    await expect(title).toHaveAttribute("data-focused", "");
+    await expect(title.getByRole("radio", { checked: true })).toBeFocused();
+    await title.getByRole("button", { name: "确认扫描值" }).click();
     await dialog.getByRole("button", { name: "保存修改" }).click();
     await expect(page.getByText(/已保存修改：标题/)).toBeVisible();
     await expect(page.getByText("已经没有问题了。")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Beethoven: String Quartets" })).toBeVisible();
-    await expect(issueList(page).getByRole("link", { name: /^Beethoven/ })).toHaveCount(0);
+    const done = issueList(page).getByRole("link", { name: /^Beethoven.*已处理$/ });
+    await expect(done).toHaveAttribute("aria-current", "page");
+    await expect(done.locator("[data-done]")).toBeVisible();
+    await page.getByRole("button", { name: "下一项" }).click();
+    await expect(page).toHaveURL(new RegExp(`release=${releaseOf(suites())}`));
+    await expect(detail(page, "Bach: Cello Suites")).toBeVisible();
   });
 
   test("专辑详情的“查看问题”打开问题页并选中这个版本", async ({ page, backend }) => {
@@ -126,6 +135,7 @@ test.describe("元数据：主流程", () => {
     const mock = await backend.start({ signedInAs: "listener" });
     start(mock);
     await page.goto("/");
+    await expect(heading(page, "概览")).toBeVisible();
     await expect(mainNav(page).getByRole("link", { name: "元数据", exact: true })).toHaveCount(0);
     await page.goto(issuesPath());
     await expect(heading(page, "需要管理员权限")).toBeVisible();
@@ -142,9 +152,9 @@ test.describe("元数据：布局与可访问性", () => {
     startLong(mock);
     // 一个已核对、一个过期的状态也在页面上：已核对标签与“核对之后情况变了”的说明都要经过 axe。
     await page.goto(issuesPath(releaseOf(longAlbum())));
-    await section(page, "同一目录的归组冲突").getByRole("button", { name: "标记为已核对：归组冲突" }).click();
+    await section(page, "同一目录的归组冲突").getByRole("button", { name: "确实是几个版本：归组冲突" }).click();
     await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
-    await section(page, "拿不准的字段").getByRole("button", { name: "标记为已核对：来源类型" }).click();
+    await section(page, "拿不准的字段 1").getByRole("button", { name: `确认是 ${LONG_TOKEN.slice(0, 120)}：来源类型` }).click();
     await expect(page.getByText(/已把“来源类型”标记为已核对/)).toBeVisible();
     scanIssues(mock.governance, releaseOf(longAlbum()), {
       ...mock.governance.issues.get(releaseOf(longAlbum()))?.seed,
@@ -183,17 +193,17 @@ test.describe("元数据：布局与可访问性", () => {
     start(mock);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(issuesPath());
-    await expect(issueList(page).getByRole("link", { name: /^Bach: Cello Suites Remastered/ })).toBeVisible();
+    await expect(issueList(page).getByRole("link", { name: /^Bach: Cello Suites，Remastered/ })).toBeVisible();
     await tabTo(page, (name) => name === "归组，1 个版本", 40);
     await expectVisibleFocusRing(page, "归组筛选");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/category=grouping/);
-    await tabTo(page, (name) => name.startsWith("Bach: Cello Suites Remastered"), 10);
+    await tabTo(page, (name) => name.startsWith("Bach: Cello Suites，Remastered"), 10);
     await expectVisibleFocusRing(page, "问题列表的版本");
     await page.keyboard.press("Enter");
     await expect(detail(page, "Bach: Cello Suites")).toBeVisible();
-    await tabTo(page, (name) => name === "标记为已核对：归组冲突", 30);
-    await expectVisibleFocusRing(page, "标记为已核对");
+    await tabTo(page, (name) => name === "确实是几个版本：归组冲突", 30);
+    await expectVisibleFocusRing(page, "确实是几个版本");
     await page.keyboard.press("Enter");
     await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
     // 按钮换成“取消核对”：焦点没有掉回页面顶部，而是在这一节的标题上，下一次 Tab 就到“取消核对”。
@@ -203,7 +213,7 @@ test.describe("元数据：布局与可访问性", () => {
     await tabTo(page, (name) => name === "撤销", 30);
     await page.keyboard.press("Enter");
     await expect(page.getByText("已撤销这次核对，问题恢复到之前的状态。")).toBeVisible();
-    await tabTo(page, (name) => name === "标记为已核对：归组冲突", 30);
+    await tabTo(page, (name) => name === "确实是几个版本：归组冲突", 30);
     await page.keyboard.press("Enter");
     await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
     await tabTo(page, (name) => name === "取消核对：归组冲突", 30);

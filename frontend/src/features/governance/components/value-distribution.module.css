@@ -1,0 +1,61 @@
+.distribution {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bar {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-surface);
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+}
+
+.legend,
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-12);
+}
+
+.tags {
+  gap: 4px;
+}
+
+.tag {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--color-hover);
+  line-height: 20px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 4px;
+  border-radius: 2px;
+}
+
+.value {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}

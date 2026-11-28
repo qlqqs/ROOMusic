@@ -19,7 +19,7 @@ type ArtistCommandNoticeProps = {
 function successText(command: ArtistCommand, result: ArtistCommandResult): string {
   switch (result.kind) {
     case "merge":
-      return command.kind === "merge" ? `已把“${command.source.name}”并入“${command.artist.name}”。` : "已合并。";
+      return command.kind === "merge" ? `已把“${command.source.name}”并入“${command.artist.name}”，“${command.source.name}”成为别名。可以从操作记录撤销。` : "已合并。";
     case "split":
       return command.kind === "split" ? `已拆出“${command.targetName}”。` : "已拆开。";
     case "rename":
@@ -59,6 +59,11 @@ export function ArtistCommandNotice({ state, artistId, hideFailure, onUnignore, 
             {result.kind === "split" ? (
               <Link to="/artists/$artistId" params={{ artistId: result.result.target.id }}>
                 {command.kind === "split" ? `打开“${command.targetName}”` : "打开新艺人"}
+              </Link>
+            ) : null}
+            {result.kind === "merge" && command.kind === "merge" && artistId === null ? (
+              <Link to="/artists/$artistId" params={{ artistId: command.artist.id }}>
+                打开“{command.artist.name}”
               </Link>
             ) : null}
             {result.kind === "ignore" && result.result.ignored && onUnignore !== undefined ? (

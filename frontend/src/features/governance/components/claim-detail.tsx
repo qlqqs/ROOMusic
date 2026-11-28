@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
+import { ArrowRight, BadgeCheck, Disc3, FolderOpen, PencilLine } from "lucide-react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { DataTable, type Column } from "../../../shared/ui";
+import { DataTable, VisuallyHidden, type Column } from "../../../shared/ui";
 import type { ClaimDetailDTO } from "../api/decoders";
 import { intentText, locationText } from "../claim-text";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
@@ -14,17 +15,30 @@ type Correction = ClaimDetailDTO["corrections"][number];
 type Review = ClaimDetailDTO["reviews"][number];
 
 function CorrectionsSection({ corrections }: { corrections: readonly Correction[] }) {
-  const columns: readonly Column<Correction>[] = [
-    { id: "field", header: "字段", rowHeader: true, cell: (item) => correctionFieldLabels[item.field] },
-    { id: "correction", header: "你改成了", cell: (item) => intentText(item.correction, item.field) },
-    { id: "scan", header: "扫描值", cell: (item) => displayValue(item.scan_value, item.field) },
-  ];
   return (
     <section className={styles.section} aria-labelledby="claim-corrections">
-      <h3 id="claim-corrections" tabIndex={-1}>
-        字段修正（{formatCount(corrections.length)} 项）
+      <h3 id="claim-corrections" tabIndex={-1} className={styles.sectionTitle}>
+        <PencilLine size={16} aria-hidden="true" />
+        字段修正 <span className={styles.sectionCount}>{formatCount(corrections.length)} 项</span>
       </h3>
-      <DataTable caption="旧版本上的字段修正" columns={columns} rows={corrections} rowKey={(item) => item.field} />
+      <ul className={styles.ledger} aria-label="旧版本上的字段修正">
+        {corrections.map((item) => (
+          <li key={item.field} className={styles.ledgerRow}>
+            <span className={styles.ledgerKey}>{correctionFieldLabels[item.field]}</span>
+            <span className={styles.change}>
+              <span className={styles.old}>
+                <VisuallyHidden>扫描值：</VisuallyHidden>
+                {displayValue(item.scan_value, item.field)}
+              </span>
+              <ArrowRight size={13} aria-hidden="true" className={styles.arrow} />
+              <span className={styles.new}>
+                <VisuallyHidden>你改成了：</VisuallyHidden>
+                {intentText(item.correction, item.field)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -33,7 +47,8 @@ function AlbumSection({ detail }: { detail: ClaimDetailDTO }) {
   if (detail.album === null && detail.default_of.length === 0) return null;
   return (
     <section className={styles.section} aria-labelledby="claim-album">
-      <h3 id="claim-album" tabIndex={-1}>
+      <h3 id="claim-album" tabIndex={-1} className={styles.sectionTitle}>
+        <Disc3 size={16} aria-hidden="true" />
         所在的专辑
       </h3>
       {detail.album === null ? null : (
@@ -75,8 +90,9 @@ function ReviewsSection({ reviews }: { reviews: readonly Review[] }) {
   ];
   return (
     <section className={styles.section} aria-labelledby="claim-reviews">
-      <h3 id="claim-reviews" tabIndex={-1}>
-        问题核对（{formatCount(reviews.length)} 项）
+      <h3 id="claim-reviews" tabIndex={-1} className={styles.sectionTitle}>
+        <BadgeCheck size={16} aria-hidden="true" />
+        问题核对 <span className={styles.sectionCount}>{formatCount(reviews.length)} 项</span>
       </h3>
       <DataTable caption="旧版本上的问题核对" columns={columns} rows={reviews} rowKey={(item) => item.issue} />
     </section>
@@ -102,13 +118,29 @@ export function ClaimDetail({ detail, targetId, onSelectTarget, commands }: Clai
   return (
     <article className={styles.detail} aria-labelledby="claim-detail-title">
       <header className={styles.header}>
-        <h2 id="claim-detail-title" className={styles.title}>
-          {release.title}
-        </h2>
-        <p className={styles.meta}>{[release.artist, release.edition].filter((part) => part !== null).join(" · ")}</p>
-        <p className={styles.meta}>
-          扫描时没找到它的音乐文件，最后一次是 {formatDateTime(detail.last_seen_at)} 在 {locationText(detail.location)} 看到的。
-        </p>
+        <span className={styles.gone} aria-hidden="true">
+          <Disc3 size={26} strokeWidth={1.25} />
+        </span>
+        <div className={styles.headText}>
+          <h2 id="claim-detail-title" className={styles.title}>
+            {release.title}
+          </h2>
+          <p className={styles.meta}>
+            {release.artist}
+            {release.edition === null ? null : (
+              <>
+                {" "}
+                <span className={styles.edition}>{release.edition}</span>
+              </>
+            )}
+          </p>
+          <p className={styles.where}>
+            <FolderOpen size={13} aria-hidden="true" />
+            <span>
+              扫描时没找到它的音乐文件，最后一次是 {formatDateTime(detail.last_seen_at)} 在 {locationText(detail.location)} 看到的。
+            </span>
+          </p>
+        </div>
       </header>
       <p className={styles.explain}>
         你在这个旧版本上做的修改现在看不到效果，下面是它留着的修改。
@@ -117,7 +149,7 @@ export function ClaimDetail({ detail, targetId, onSelectTarget, commands }: Clai
       <AlbumSection detail={detail} />
       {detail.reviews.length === 0 ? null : <ReviewsSection reviews={detail.reviews} />}
       <section className={styles.section} aria-labelledby="claim-target">
-        <h3 id="claim-target" tabIndex={-1}>
+        <h3 id="claim-target" tabIndex={-1} className={styles.sectionTitle}>
           选择接替它的版本
         </h3>
         <p className={styles.explain}>旧版本上的修改会迁给你选的版本，新版本已有的修改不会被覆盖。</p>

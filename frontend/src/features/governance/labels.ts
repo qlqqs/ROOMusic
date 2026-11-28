@@ -1,6 +1,6 @@
 // 直接取 catalog 的格式化模块：这个文件也被 Playwright（Node）里的受控后端间接导入，公开入口连带组件与 CSS 加载不了。
 import { formatAlbumTypes, formatGenres } from "../catalog/format";
-import type { CorrectableField, FieldValue, ReviewableIssue } from "./api/decoders";
+import { CORRECTABLE_FIELDS, type CorrectableField, type FieldValue, type ReviewableIssue } from "./api/decoders";
 
 /** 可修正字段的中文名；与发行详情、证据里的同名字段一一对应。 */
 export const correctionFieldLabels: Readonly<Record<CorrectableField, string>> = {
@@ -39,3 +39,8 @@ export function displayValue(value: FieldValue | null, field?: string): string {
 
 /** 曲目字段（M7 I）的中文名。 */
 export const trackFieldLabels: Readonly<Record<"title" | "artist", string>> = { title: "曲目标题", artist: "曲目艺人" };
+
+/** 问题里的字段名（证据字段）对应的可修正字段；不能在“编辑发行信息”里直接修改的字段为 null。 */
+export function correctableFieldOf(field: string): CorrectableField | null {
+  return CORRECTABLE_FIELDS.find((known) => known === field) ?? null;
+}

@@ -55,11 +55,12 @@ describe("待认领页：列表", () => {
     const { api } = setup();
     renderApp({ path: "/claims" });
     await screen.findByRole("link", { name: /Alpha Suites \(corrected\)/ });
-    expect(listLinks().map((link) => link.textContent)).toEqual([
-      `Alpha Suites (corrected) classical / Alpha/Suites 最后一次看到 ${formatDateTime("2026-01-20T08:00:00Z")} 修正 2 项`,
-      `Gamma Sonatas 原来在《Gamma Sonatas Collection》的专辑里 classical / Gamma 最后一次看到 ${formatDateTime("2026-01-10T08:00:00Z")} 修正 1 项 · 专辑 · 默认版本 · 核对 2 项`,
-      `Delta Partitas classical 最后一次看到 ${formatDateTime("2025-12-01T08:00:00Z")} 修正 2 项`,
+    expect(listLinks().map((link) => link.getAttribute("aria-label"))).toEqual([
+      `Alpha Suites (corrected)，Remaster，classical / Alpha/Suites，最后一次看到 ${formatDateTime("2026-01-20T08:00:00Z")}，修正 2 项`,
+      `Gamma Sonatas，原来在《Gamma Sonatas Collection》的专辑里，classical / Gamma，最后一次看到 ${formatDateTime("2026-01-10T08:00:00Z")}，修正 1 项 · 专辑 · 默认版本 · 核对 2 项`,
+      `Delta Partitas，classical，最后一次看到 ${formatDateTime("2025-12-01T08:00:00Z")}，修正 2 项`,
     ]);
+    expect(listLinks()[0]?.textContent).toContain("Remaster · Alpha Cellist");
     expect(screen.getByText("共 3 个版本")).toBeTruthy();
     expect(screen.getByText("从列表里选一个版本。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-claims").at(-1)?.path).toBe("/api/v1/release-claims?page=1&page_size=30");
@@ -71,7 +72,9 @@ describe("待认领页：列表", () => {
     installOverviewApi(api);
     installGovernanceApi(api, installCatalogApi(api, { groups: [alpha()] }));
     renderApp({ path: "/claims" });
-    expect(await screen.findByText("没有待认领的版本。")).toBeTruthy();
+    expect(await screen.findByText("没有待认领的版本", { exact: true })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Alpha Suites/ })).toBeNull();
+    expect(screen.queryByText("从列表里选一个版本。")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "待认领列表分页" })).toBeNull();
     // 读到的总数是 0：侧栏不显示计数徽标，也不补充描述。
     const link = within(screen.getByRole("navigation", { name: "主导航" })).getByRole("link", { name: "待认领" });
@@ -144,11 +147,10 @@ describe("待认领页：详情", () => {
     expect(listLinks()[0]?.getAttribute("aria-current")).toBe("page");
     expect(screen.getByText(/扫描时没找到它的音乐文件，最后一次是 .* 在 classical \/ Alpha\/Suites 看到的。/)).toBeTruthy();
 
-    const corrections = screen.getByRole("table", { name: "旧版本上的字段修正" });
-    expect(within(corrections).getAllByRole("row").map((row) => row.textContent)).toEqual([
-      "字段你改成了扫描值",
-      "标题改成“Old Edition 1 (corrected)”Old Edition 1",
-      "流派改成“Baroque”（空）",
+    const corrections = screen.getByRole("list", { name: "旧版本上的字段修正" });
+    expect(within(corrections).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "标题扫描值：Old Edition 1你改成了：改成“Old Edition 1 (corrected)”",
+      "流派扫描值：（空）你改成了：改成“Baroque”",
     ]);
     // 没有专辑与核对的节不出现。
     expect(screen.queryByRole("heading", { level: 3, name: "所在的专辑" })).toBeNull();
@@ -184,10 +186,11 @@ describe("待认领页：详情", () => {
       `来源类型curator${formatDateTime(reviewedAt)}`,
       `归组冲突（用户已不存在）${formatDateTime(reviewedAt)}`,
     ]);
-    expect(screen.getByRole("heading", { level: 3, name: "字段修正（1 项）" })).toBeTruthy();
-    expect(screen.getByText("没有找到文件或目录相同的版本，可以在下面搜索。")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "字段修正 1 项" })).toBeTruthy();
+    expect(screen.getByText("没有推荐的版本")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "搜索其他版本" })).toBeTruthy();
     // 年份明确设为空，扫描值是 2003。
-    expect(within(screen.getByRole("table", { name: "旧版本上的字段修正" })).getAllByRole("row")[1]?.textContent).toBe("年份设为空2003");
+    expect(within(screen.getByRole("list", { name: "旧版本上的字段修正" })).getByRole("listitem").textContent).toBe("年份扫描值：2003你改成了：设为空");
   });
 
   it("没有修正的旧版本没有“字段修正”节；只是自己那个组的默认版本（不在多版本专辑里）时只写默认版本", async () => {
@@ -207,7 +210,7 @@ describe("待认领页：详情", () => {
     const album = screen.getByRole("heading", { level: 3, name: "所在的专辑" }).closest("section") as HTMLElement;
     expect(within(album).queryByText(/同在/)).toBeNull();
     expect(within(album).getByText("它是《Epsilon Etudes》这张专辑的默认版本。")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 3, name: "问题核对（1 项）" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "问题核对 1 项" })).toBeTruthy();
   });
 
   it("地址里的 release 刷新后仍然选中；不是 UUID 的值被丢弃", async () => {

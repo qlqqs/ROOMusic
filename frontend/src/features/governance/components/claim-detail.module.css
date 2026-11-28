@@ -1,6 +1,6 @@
 .detail {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-5, 20px);
   align-content: start;
   min-width: 0;
   max-width: 860px;
@@ -8,8 +8,103 @@
 
 .header {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
   min-width: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+/* 旧版本的文件已经不在：虚线框代替封面。 */
+.gone {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 72px;
+  height: 72px;
+  border: 1.5px dashed var(--color-neutral-400);
+  border-radius: var(--radius-sm);
+  color: var(--color-neutral-500);
+}
+
+.headText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.where {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+.sectionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-15);
+}
+
+.sectionCount {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-weight: 400;
+}
+
+.ledger {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-divider);
+  list-style: none;
+}
+
+.ledgerRow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-divider);
+  font-size: var(--fs-13);
+}
+
+.ledgerKey {
+  color: var(--text-secondary);
+}
+
+.change {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.old {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-neutral-500);
+}
+
+.arrow {
+  align-self: center;
+  color: var(--color-neutral-600);
+}
+
+/* 改成的值：金色下划线，DESIGN 2 的“差异下划线”。 */
+.new {
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--color-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 
 .title {
@@ -30,8 +125,6 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-divider);
 }
 
 .explain {
@@ -58,4 +151,13 @@
 
 .hidden {
   color: var(--text-secondary);
+}
+
+/* 版本说明：与标签同样的淡底，但可以换行（长串不撑出横向滚动）。 */
+.edition {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--color-hover);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
 }

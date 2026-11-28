@@ -1,15 +1,142 @@
 .detail {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-5, 20px);
   align-content: start;
   min-width: 0;
   max-width: 860px;
 }
 
+.detail {
+  container-type: inline-size;
+}
+
+/* 头部：72px 封面、标题与标签、右侧操作；窄时操作换到下一行。 */
 .header {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: start;
   min-width: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.cover {
+  width: 72px;
+}
+
+.headText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+@container (max-width: 560px) {
+  .header {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .cover {
+    width: 56px;
+  }
+
+  .headActions {
+    grid-column: 1 / -1;
+  }
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sectionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-15);
+}
+
+.sectionCount {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 拿不准的字段：一行一项的账簿——字段名、值与原因、各曲目的值、操作。 */
+.ledger {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-divider);
+  list-style: none;
+}
+
+.ledgerRow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+@container (max-width: 640px) {
+  .ledgerRow {
+    grid-template-columns: 80px minmax(0, 1fr);
+  }
+
+  .fieldValues,
+  .fieldAction {
+    grid-column: 2;
+  }
+}
+
+.fieldValue {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.value {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.fieldValues {
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.fieldAction {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
 }
 
 .title {
@@ -30,8 +157,6 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-divider);
 }
 
 .explain {
@@ -93,5 +218,17 @@
 
 /* 字段名（“介质类型”）不在字中间折行：窄表格里宁可让其他列多折几行。 */
 .fieldName {
+  padding-top: 1px;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
   white-space: nowrap;
+}
+
+/* 版本说明：与标签同样的淡底，但可以换行（长串不撑出横向滚动）。 */
+.edition {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--color-hover);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
 }

@@ -1,0 +1,85 @@
+/* 分段：一圈细线里相连的几段，当前段白底加轻阴影；胶囊：圆角，当前项金色轻底。都不只靠颜色表达当前项。 */
+.segmentGroup {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, #fff 35%, transparent);
+}
+
+.chipGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.wrap {
+  display: inline-flex;
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.segments {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+.chips {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+
+a.item:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+.segments[aria-current="page"] {
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.chips[aria-current="page"] {
+  background: var(--color-selected);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.item[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.icon {
+  display: inline-flex;
+}
+
+.count {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.chips[aria-current="page"] .count {
+  color: inherit;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .segments,
+  .chips {
+    min-height: 36px;
+  }
+}

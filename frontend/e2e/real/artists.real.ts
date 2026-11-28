@@ -135,7 +135,7 @@ async function mergeThroughUI(page: Page, target: Artist, source: Artist) {
   await choice.check();
   await dialog.getByRole("button", { name: "合并", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(`已把“${source.name}”并入“${target.name}”。`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`已把“${source.name}”并入“${target.name}”，“${source.name}”成为别名。可以从操作记录撤销。`, { exact: true })).toBeVisible();
   expect((await artistDetail(page.request, source.id)).redirect_artist_id).toBe(target.id);
   expect((await singleArtist(page.request, source.name)).id).toBe(target.id);
 }

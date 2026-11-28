@@ -135,6 +135,7 @@ test.describe("待认领：主流程", () => {
     await expect(page).toHaveURL(new RegExp(`release=${oldId}`));
     const shown = claimDetailOf(page, "Bach: Cello Suites (my corrections)");
     await expect(shown.getByText(/扫描时没找到它的音乐文件/)).toBeVisible();
+    await expect(claimButton(page, "Bach: Cello Suites (new rip)")).toHaveCount(0);
 
     await pickSuggestion(page, "Bach: Cello Suites \\(new rip\\)").check();
     await expect(page).toHaveURL(new RegExp(`target=${suitesId()}`));
@@ -151,13 +152,17 @@ test.describe("待认领：主流程", () => {
     const [call] = claimCalls(mock, suitesId());
     expect(call?.body).toEqual({ expected_revision: expect.any(Number), source_release_id: oldId, source_revision: 2, preview: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(call?.idempotencyKey).toMatch(uuidPattern);
-    await expect(claimList(page).getByRole("link", { name: /^Bach: Cello Suites \(my corrections\)/ })).toHaveCount(0);
-    await expect(page.getByText("这个版本已经不需要认领了。")).toBeVisible();
+    const done = claimList(page).getByRole("link", { name: /^Bach: Cello Suites \(my corrections\).*已认领$/ });
+    await expect(done).toHaveAttribute("aria-current", "page");
+    await expect(done.locator("[data-done]")).toBeVisible();
+    await expect(page.getByText("这个版本已经不需要认领了。")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "下一项" })).toBeVisible();
     await expect(page.getByRole("link", { name: "打开这张专辑" })).toHaveAttribute("href", /\/albums\/00000000-0000-4000-8000-0000000000f7\?release=/);
 
     await page.getByRole("button", { name: "撤销", exact: true }).click();
     await expect(page.getByText("已撤销这次认领，修改还给了旧版本。")).toBeVisible();
-    await expect(claimList(page).getByRole("link", { name: /^Bach: Cello Suites \(my corrections\)/ })).toBeVisible();
+    await expect(claimList(page).getByRole("link", { name: /^Bach: Cello Suites \(my corrections\).*修正 2 项/ })).toBeVisible();
+    await expect(done).toHaveCount(0);
     expect(mock.callsTo("POST", /\/revert$/)).toHaveLength(1);
   });
 
@@ -182,8 +187,17 @@ test.describe("待认领：主流程", () => {
     const mock = await backend.start({ signedInAs: "curator" });
     start(mock);
     await page.goto(claimsPath(claimReleaseId(3)));
+    const toggle = page.getByRole("button", { name: "搜索其他版本", expanded: false });
     const search = page.getByRole("search", { name: "搜索其他版本" });
-    await search.getByRole("textbox", { name: /搜索其他版本/ }).fill("Delta");
+    await expect(search).toBeHidden();
+    await toggle.click();
+    const query = search.getByRole("textbox", { name: "搜索其他版本" });
+    await expect(query).toBeFocused();
+    await query.press("Escape");
+    await expect(search).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+    await query.fill("Delta");
     await search.getByRole("button", { name: "搜索" }).click();
     await page.getByRole("group", { name: "选择专辑" }).getByRole("radio", { name: /Delta Concertos/ }).check();
     const versions = page.getByRole("group", { name: "选择《Delta Concertos》的版本" });
@@ -334,6 +348,7 @@ test.describe("待认领：布局与可访问性", () => {
     for (const width of [320, 375, 600, 767, 768, 900, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(claimsPath(oldId));
+      await page.getByRole("button", { name: "搜索其他版本", expanded: false }).click();
       const search = page.getByRole("search", { name: "搜索其他版本" });
       await expect(search).toBeVisible();
       await page.evaluate(() => document.fonts.ready);

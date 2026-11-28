@@ -127,8 +127,8 @@ test("旧版本出现在“待认领”：写明原来的专辑、位置和留�
   await expect(level2(page, one.corrected)).toBeVisible();
 
   // 留着的修改明细。
-  await expect(page.getByRole("table", { name: "旧版本上的字段修正" })).toContainText(`改成“${one.corrected}”`);
-  await expect(page.getByRole("table", { name: "旧版本上的字段修正" })).toContainText(one.album);
+  await expect(page.getByRole("list", { name: "旧版本上的字段修正" })).toContainText(`改成“${one.corrected}”`);
+  await expect(page.getByRole("list", { name: "旧版本上的字段修正" })).toContainText(one.album);
   await expect(page.getByText(`它是《${two}》这张专辑的默认版本。`)).toBeVisible();
   await expect(page.getByRole("table", { name: "旧版本上的问题核对" })).toContainText("归组冲突");
 

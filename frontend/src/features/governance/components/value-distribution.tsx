@@ -1,0 +1,47 @@
+import { formatCount } from "../../../shared/lib/number";
+import styles from "./value-distribution.module.css";
+
+/** 分布条的颜色：第一项（多数值）金色，其余依次变浅。 */
+const SHADES = ["var(--color-accent)", "var(--color-neutral-500)", "var(--color-neutral-400)", "var(--color-neutral-300)"];
+const shadeOf = (index: number) => SHADES[Math.min(index, SHADES.length - 1)];
+
+/**
+ * 一个拿不准的字段在各曲目上的取值：有逐值曲目数时画一条分布条，图例写“值 · N 首”（只来自目录名的值写“目录名”）；
+ * 没有曲目数（旧数据，等下次整理）时只列出值的标签。分布条整体是一张图，读屏名写全各值与曲目数。
+ */
+export function ValueDistribution({ values, counts }: { values: readonly string[]; counts: readonly number[] | null | undefined }) {
+  if (values.length === 0) return null;
+  const usable = counts !== null && counts !== undefined && counts.length === values.length ? counts : null;
+  if (usable === null) {
+    return (
+      <ul className={styles.tags} aria-label="各曲目的值">
+        {values.map((value) => (
+          <li key={value} className={styles.tag}>
+            {value}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  const total = usable.reduce((sum, count) => sum + count, 0);
+  const label = values.map((value, index) => `${value}：${usable[index] === 0 ? "来自目录名" : `${formatCount(usable[index] ?? 0)} 首`}`).join("，");
+  return (
+    <div className={styles.distribution}>
+      {total === 0 ? null : (
+        <div className={styles.bar} role="img" aria-label={`各曲目的值：${label}`}>
+          {values.map((value, index) =>
+            (usable[index] ?? 0) === 0 ? null : <span key={value} style={{ width: `${((usable[index] ?? 0) / total) * 100}%`, background: shadeOf(index) }} />,
+          )}
+        </div>
+      )}
+      <ul className={styles.legend} aria-hidden={total === 0 ? undefined : true}>
+        {values.map((value, index) => (
+          <li key={value}>
+            <span className={styles.swatch} style={{ background: shadeOf(index) }} />
+            <span className={styles.value}>{value}</span> <span className={styles.count}>{usable[index] === 0 ? "目录名" : `${formatCount(usable[index] ?? 0)} 首`}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

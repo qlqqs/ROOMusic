@@ -1,0 +1,21 @@
+.wrap {
+  display: inline-flex;
+}
+
+.link {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+}
+
+.link:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+.icon {
+  display: inline-flex;
+}

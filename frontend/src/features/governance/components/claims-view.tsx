@@ -1,11 +1,14 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowLeft, ArrowRight, Disc3 } from "lucide-react";
+import { useCallback, useEffect, useRef } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Notice, Pagination, QueryContent, Skeleton } from "../../../shared/ui";
+import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
+import { useStickyItems } from "../../../shared/lib/use-sticky-items";
+import { Button, Notice, Pagination, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import type { ClaimEntryDTO } from "../api/decoders";
 import type { ClaimsSearch } from "../claims-search";
 import { useClaim, useClaims } from "../hooks/use-claims";
 import { useContainerWide } from "../hooks/use-container-wide";
@@ -29,11 +32,12 @@ type ClaimsViewProps = {
  * 一个待认领的旧版本：读取、加载与失败态；成功后交给详情组件。换版本时按 key 重新挂载。
  * 版本已不需要认领（404：它的文件回来了，或已经认领过）时就地说明，不给无用的“重试”。
  */
-function ClaimDetailPane({ releaseId, targetId, commands }: { releaseId: string; targetId: string | undefined; commands: ReleaseCommands }) {
+function ClaimDetailPane({ releaseId, targetId, done, commands }: { releaseId: string; targetId: string | undefined; done: boolean; commands: ReleaseCommands }) {
   const claim = useClaim(releaseId);
   const navigate = useNavigate();
   if (claim.status === "error" && isHttpFailure(failureOf(claim.error), 404, "not_found")) {
-    return <Notice tone="warning">这个版本已经不需要认领了。</Notice>;
+    // 刚在这里认领完：上方的结果提示已经说明了，不再重复一条警告。
+    return done ? null : <Notice tone="warning">这个版本已经不需要认领了。</Notice>;
   }
   return (
     <QueryContent query={claim} loading={<Skeleton label="正在加载这个版本留着的修改" lines={6} />}>
@@ -47,6 +51,25 @@ function ClaimDetailPane({ releaseId, targetId, commands }: { releaseId: string;
         />
       )}
     </QueryContent>
+  );
+}
+
+/** 空状态：虚线封面到实线封面的示意，说明这里会出现什么。 */
+function ClaimsEmpty() {
+  return (
+    <div className={styles.emptyState}>
+      <div className={styles.emptyPicture} aria-hidden="true">
+        <span className={styles.emptyGone}>
+          <Disc3 size={28} strokeWidth={1.25} />
+        </span>
+        <ArrowRight size={20} />
+        <span className={styles.emptyNew}>
+          <Disc3 size={28} strokeWidth={1.25} />
+        </span>
+      </div>
+      <p className={styles.emptyTitle}>没有待认领的版本</p>
+      <p className={styles.emptyText}>重新扫描后某个版本的文件不见了，你在它上面改过的字段、核对和默认版本会留在这里，等你迁到新版本。</p>
+    </div>
   );
 }
 
@@ -75,20 +98,36 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
     onOutOfRange: (lastPage) => void navigate({ to: "/claims", search: (previous) => ({ ...previous, page: lastPage > 1 ? lastPage : undefined }), replace: true }),
   });
 
+  const keyOf = useCallback((item: ClaimEntryDTO) => item.release.id, []);
+  const entries = useStickyItems(claims.data?.items, keyOf, String(page), claims.isPlaceholderData);
+  const select = (release: string) => void navigate({ to: "/claims", search: (previous) => ({ ...previous, release, target: undefined }) });
+  useQueueKeys(
+    entries.map((entry) => entry.item.release.id),
+    search.release,
+    select,
+  );
+  const next = nextPending(entries, keyOf, search.release);
+  const nextButton =
+    next === undefined ? undefined : (
+      <Button onClick={() => select(next)}>
+        下一项
+      </Button>
+    );
+
   const list = (
     <section className={styles.listColumn} aria-labelledby="claims-list-title">
-      <h2 id="claims-list-title" className={styles.listTitle}>
-        留有修改的旧版本
-      </h2>
+      <VisuallyHidden>
+        <h2 id="claims-list-title">留有修改的旧版本</h2>
+      </VisuallyHidden>
       <QueryContent query={claims} loading={<Skeleton label="正在加载待认领的版本" lines={6} />}>
         {(data) =>
           outOfRange ? (
             <Skeleton label="正在加载待认领的版本" lines={6} />
-          ) : data.pagination.total === 0 ? (
-            <p className={styles.empty}>没有待认领的版本。</p>
+          ) : data.pagination.total === 0 && entries.length === 0 ? (
+            <ClaimsEmpty />
           ) : (
             <div aria-busy={claims.isPlaceholderData} className={styles.listBody}>
-              <ClaimList items={data.items} selectedId={search.release} />
+              <ClaimList entries={entries} selectedId={search.release} />
               <p className={styles.note}>共 {formatCount(data.pagination.total)} 个版本</p>
               <Pagination
                 label="待认领列表分页"
@@ -107,7 +146,7 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
     search.release === undefined ? (
       <p className={styles.placeholder}>从列表里选一个版本。</p>
     ) : (
-      <ClaimDetailPane key={search.release} releaseId={search.release} targetId={search.target} commands={commands} />
+      <ClaimDetailPane key={search.release} releaseId={search.release} targetId={search.target} done={entries.some((entry) => entry.done && entry.item.release.id === search.release)} commands={commands} />
     );
   // 结果提示就近放在详情上方。认领之后旧版本从待认领里消失，详情随之变成“不需要认领”的说明，所以提示不属于哪个版本的详情：
   // 不限定版本（releaseId 为 null）。成功时带“撤销”和“打开这张专辑”。
@@ -123,9 +162,14 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
       }}
       onRetry={() => commands.retry()}
       onDismiss={commands.dismiss}
+      extraAction={nextButton}
     />
   );
 
+  // 没有待认领的版本：只有空状态，不分栏。
+  if (claims.data !== undefined && claims.data.pagination.total === 0 && entries.length === 0 && search.release === undefined) {
+    return <ClaimsEmpty />;
+  }
   return (
     <div ref={containerRef} className={styles.view} data-layout={wide ? "columns" : "sequential"}>
       {wide ? (

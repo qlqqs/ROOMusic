@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { describeFailure, isHttpFailure } from "../../../shared/api";
 import { Button, Notice } from "../../../shared/ui";
 import type { ClaimResultDTO } from "../api/decoders";
@@ -24,6 +24,8 @@ type ReleaseCommandNoticeProps = {
    * 调用方在成功时把焦点放到这里。没有提供时成功提示不包这一层。
    */
   successFocusRef?: Ref<HTMLDivElement> | undefined;
+  /** 成功提示里“撤销”之后的附加操作（队列页的“下一项”）。 */
+  extraAction?: ReactNode | undefined;
 };
 
 const revertedText: Readonly<Record<RevertSubject, string>> = {
@@ -77,7 +79,7 @@ function OpenClaimedAlbum({ command, result }: { command: ReleaseCommand; result
  * 管理员写操作的结果（编辑、归组、默认版本、认领、撤销）：成功、明确的拒绝与结果不确定各有不同的文案和下一步。
  * 成功提示里有“撤销”（撤销本身的成功提示没有）；结果就近显示在操作区，不使用全局 toast。
  */
-export function ReleaseCommandNotice({ state, releaseId, hideFailure, onUndo, onRetry, onDismiss, successFocusRef }: ReleaseCommandNoticeProps) {
+export function ReleaseCommandNotice({ state, releaseId, hideFailure, onUndo, onRetry, onDismiss, successFocusRef, extraAction }: ReleaseCommandNoticeProps) {
   if (state.status === "idle" || (releaseId !== null && state.command.release.id !== releaseId)) return null;
   const dismiss = (
     <Button onClick={onDismiss}>
@@ -102,6 +104,7 @@ export function ReleaseCommandNotice({ state, releaseId, hideFailure, onUndo, on
                 撤销
               </Button>
             )}
+            {extraAction}
             {dismiss}
           </>
         }
