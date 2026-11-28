@@ -36,6 +36,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
   与 `default_release_id`（生效中的默认版本，M4；失效或没有设定时为 `null`，非空时等于 `releases[0].id`）；组摘要（列表）没有这两个字段。
   两个接口都只读；人工归组由治理合同的 `POST /releases/{id}/group` 提供，默认版本由 `POST /release-groups/{id}/default` 提供。
 - 发行详情的 `revision` 是人工修改版本。发行详情、其中的曲目、独立曲目详情和版本对比里的每个版本必传 `field_layers`，键为统一字段名，值为 `{"layer":"scan"}` 或 `{"layer":"external","source":"musicbrainz"}`。只列取值表中的显示行，空对象编码为 `{}`。层名为 `manual | model | scan | external | program`，外部层必带来源名，历史未知来源为空字符串。
+- 发行流派（`genre`）和版本说明（`edition`）的外部值照常保存，有效候选在取值表中标为 `valid=true, shown=false`。只有外部值时，`field_layers` 省略该字段；从标题推断出版本说明时，显示程序层。
 - `album_title` 实际剥掉版本或类型后缀时才产生程序候选。未改写时沿用完整标题的显示层与来源，管理员依据的 `description` 为“与完整原名相同”。与已选显示名相同的程序候选省略。
 - `GET /api/v1/tracks/{id}` 对所有登录成员返回与发行详情内相同的曲目对象。非 UUID 返回 400，未登录返回 401，缺失曲目或已不可见返回 404。曲目必带 `works` 数组，每个作品为 `{title, mbid?, credits:[{role,name,mbid?}]}`。角色署名仍用 `credits` 返回，本地有扫描署名时保留工种和顺序，本地无署名时显示有效外部关系。角色拆分行保留为取值依据。
 - 发行详情另带 `release_date`、`first_release_date`、`country`，无显示值时为 JSON null。日期字符串保留原有年、月、日精度。包装、语言文字、碟格式、碟 ID、发行状态及 ISRC 等字段有显示行时同样进入来源投影。

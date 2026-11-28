@@ -26,7 +26,7 @@ type Field struct {
 	Layers                []string
 	// Original 给出本层原有字段名；输入同时接受统一名。值使用统一 JSON 编码。
 	Original map[string]string
-	// ShowLayers 只在同一字段还存有识别或拆分依据时限制显示来源。
+	// ShowLayers 限定可成为显示行的层，其他层仍保留候选值和依据。nil 表示允许全部层。
 	ShowLayers []string
 	Derive     func(Object, Rows) *Candidate
 	// InheritFrom 是无需程序改写时沿用显示行的原字段。
@@ -65,6 +65,7 @@ func NewRegistry() *Registry {
 		r.RegisterField(f)
 	}
 	layers := func(names ...string) func(*Field) { return func(f *Field) { f.Layers = names } }
+	showLayers := func(names ...string) func(*Field) { return func(f *Field) { f.ShowLayers = names } }
 	original := func(layer, name string) func(*Field) {
 		return func(f *Field) {
 			if f.Original == nil {
@@ -80,17 +81,18 @@ func NewRegistry() *Registry {
 	clue := func(f *Field) { f.Displayable, f.Editable = false, false; f.Layers = []string{Model} }
 
 	scanName := func(f *Field) { f.ScanFallback = scanNameFallback }
+	localDisplay := showLayers(Manual, Model, Scan, Program)
 	add(Release, "title", Text, Name, original(Model, "album"), scanName)
 	add(Release, "album_artist", Text, Name, scanName)
 	add(Release, "year", Int, Number)
 	add(Release, "release_date", Date, DatePrecision)
-	add(Release, "genre", List, WordSet, original(Scan, "genres"))
+	add(Release, "genre", List, WordSet, original(Scan, "genres"), localDisplay)
 	add(Release, "label", Text, Name)
 	add(Release, "catalog_number", Text, Identifier)
 	add(Release, "barcode", Text, Identifier)
 	add(Release, "album_types", List, WordSet, original(Model, "album_type"), original(Manual, "album_type"),
 		prepare(prepareAlbumTypes), derive(deriveAlbumTypes))
-	add(Release, "edition", Text, Name, derive(deriveEdition))
+	add(Release, "edition", Text, Name, localDisplay, derive(deriveEdition))
 	add(Release, "album_title", Text, Name, layers(Manual, Model, Program),
 		original(Manual, "title"), original(Model, "group_title"), derive(deriveAlbumTitle), func(f *Field) { f.InheritFrom = "title" })
 	add(Release, "media_type", Text, Media, layers(Manual, Model, Scan), original(Model, "medium"), prepare(prepareMedia))
@@ -111,7 +113,7 @@ func NewRegistry() *Registry {
 	add(Track, "title", Text, Name, scanName)
 	add(Track, "artist", Text, Name, scanName)
 	add(Track, roleCredits, Credits, CreditNames, layers(slices.Concat(rolePartLayers, []string{Scan, External})...),
-		func(f *Field) { f.ShowLayers = []string{Scan, External} }, derive(deriveRoleParts))
+		showLayers(Scan, External), derive(deriveRoleParts))
 	add(Track, "track_number", Text, Position, original(Scan, "position"))
 	add(Track, "disc_number", Int, Number, original(Scan, "media.position"))
 	add(Track, "duration_ms", Int, Number, original(Scan, "duration_seconds"))

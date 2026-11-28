@@ -143,6 +143,9 @@ func TestResolveContractFieldLayers(t *testing.T) {
 					if shown == "" || tc.field == "role_credits" && tc.layers[first] == fr.External {
 						shown = tc.layers[first]
 					}
+					if shown == fr.External && tc.kind == fr.Release && (tc.field == "genre" || tc.field == "edition") {
+						shown = fr.Program
+					}
 					for i, row := range rows {
 						rank := first + i + 1
 						layer, value := tc.layers[rank-1], tc.values[rank-1]
