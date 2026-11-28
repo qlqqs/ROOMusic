@@ -22,36 +22,31 @@ const queueRecheckSQL = `UPDATE curation_work_states s SET needs_work=true,
  manual_requested_at=COALESCE(s.manual_requested_at,clock_timestamp()),next_attempt_at=LEAST(COALESCE(s.next_attempt_at,now()),now()),updated_at=now()
  WHERE ` + recheckEligibleSQL
 
-// 人工选定或驳回的发行在预览和入队时使用同一条件。散曲的对应挂在曲目上。
-const requeryReleasesCTE = visibleReleasesCTE + `, linked AS (
- SELECT l.object_type,l.object_id,(o.origin->>'source' IS DISTINCT FROM 'curation' OR o.origin ? 'confirmed_by') human,
- o.origin->>'provider'='steward' steward FROM external_links l LEFT JOIN operations o ON o.id=l.operation_id
+// 预览和入队共用人工、管家和模型匹配的排除条件。散曲的对应挂在曲目上。
+const requeryReleasesCTE = visibleReleasesCTE + `, protected_links AS (
+ SELECT l.object_type,l.object_id FROM external_links l LEFT JOIN operations o ON o.id=l.operation_id
  WHERE l.source='musicbrainz' AND l.object_type IN ('release','release_group_match','track')
-), protected_links AS (SELECT * FROM linked WHERE human OR steward), exclusions AS (
- SELECT object_id AS id,human FROM protected_links WHERE object_type IN ('release','release_group_match')
- UNION ALL SELECT m.release_id,l.human FROM protected_links l JOIN tracks t ON t.id=l.object_id JOIN media m ON m.id=t.medium_id
+ AND (o.origin->>'source' IS DISTINCT FROM 'curation' OR o.origin ? 'confirmed_by' OR o.origin->>'provider'='steward')
+), exclusions AS (
+ SELECT object_id AS id FROM protected_links WHERE object_type IN ('release','release_group_match')
+ UNION ALL SELECT m.release_id FROM protected_links l JOIN tracks t ON t.id=l.object_id JOIN media m ON m.id=t.medium_id
  JOIN releases r ON r.id=m.release_id WHERE l.object_type='track' AND r.candidate_kind='loose_unknown'
- UNION ALL SELECT release_id,true FROM curation_active_match_dismissals
- UNION ALL SELECT release_id,true FROM curation_release_match_results WHERE source='musicbrainz' AND selection IS NOT NULL
+ UNION ALL SELECT release_id FROM curation_active_match_dismissals
+ UNION ALL SELECT release_id FROM curation_release_match_results WHERE source='musicbrainz' AND selection IS NOT NULL
 ), scope AS (
- SELECT v.id, (` + recheckEligibleSQL + `) unsettled, coalesce(x.human,false) excluded_human,
- x.id IS NULL AND NOT coalesce(m.found_via_hint,false)
+ SELECT v.id, (` + recheckEligibleSQL + `) unsettled,
+ NOT EXISTS (SELECT FROM exclusions x WHERE x.id=v.id) AND NOT coalesce(m.found_via_hint,false)
  AND NOT coalesce(s.result->>'method'='model' AND (s.status='matched' OR m.status='matched' OR m.match_operation_id IS NOT NULL),false) eligible
  FROM visible v JOIN curation_eligible_releases e ON e.id=v.id
- LEFT JOIN (SELECT id,bool_or(human) human FROM exclusions GROUP BY id) x ON x.id=v.id
  LEFT JOIN curation_work_states s ON s.subject='release' AND s.target_id=v.id
  LEFT JOIN curation_release_match_results m ON m.release_id=v.id AND m.source='musicbrainz')`
 
-type RequeryCounts struct {
-	Unsettled     int `json:"unsettled"`
-	All           int `json:"all"`
-	ExcludedHuman int `json:"excluded_human"`
-}
+type RequeryCounts = apicontract.RequeryCounts
 
 func (w *Writer) RequeryCounts(ctx context.Context) (RequeryCounts, error) {
 	var counts RequeryCounts
 	err := w.db.QueryRowContext(ctx, requeryReleasesCTE+` SELECT count(*) FILTER (WHERE unsettled),
- count(*) FILTER (WHERE eligible),count(*) FILTER (WHERE excluded_human) FROM scope`).Scan(&counts.Unsettled, &counts.All, &counts.ExcludedHuman)
+ count(*) FILTER (WHERE eligible),count(*) FILTER (WHERE NOT eligible) FROM scope`).Scan(&counts.Unsettled, &counts.All, &counts.Excluded)
 	return counts, err
 }
 
