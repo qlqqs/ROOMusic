@@ -1,0 +1,14 @@
+{
+  "body": {
+    "error": {
+      "code": "item_stale",
+      "details": {
+        "field": "title",
+        "target_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "message": "名称对应已变化"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

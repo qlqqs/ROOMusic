@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { accountAxeScenes, chooseMemberAction, openAccountScene } from "./support/account-password";
 import type { Page } from "@playwright/test";
 import { sampleBody } from "../src/test/api-samples";
-import { albumGroup, albumGroups } from "../src/test/catalog-data";
+import { albumGroup, albumGroups, seedEvidenceComparison } from "../src/test/catalog-data";
 import { personalTracksOf, PERSONAL_LISTENER_ID, seedFavoriteTracks, seedPersonalTracks, seedPlaylist } from "../src/test/personal-data";
 import { LONG_TITLE, longContentGroup, multiVersionGroup, seedLongContent, seedVersions, singleVersionGroup } from "./support/albums-data";
 import type { DiagnosticsPageDTO } from "../src/features/library/api/decoders";
@@ -245,40 +245,43 @@ const states: State[] = [
     },
   },
   {
-    name: "专辑详情（成员展开证据摘要）",
+    name: "专辑详情（成员展开取值来历）",
     options: { signedInAs: "listener" },
     reach: async (page, mock) => {
       const group = multiVersionGroup();
       mock.groups = [group];
       seedVersions(mock, group);
+      seedEvidenceComparison(mock, group.representative);
       await page.goto(`/albums/${group.id}`);
-      await page.locator("summary", { hasText: "来源与证据" }).click();
-      await expect(page.getByRole("table", { name: "证据摘要" })).toBeVisible();
+      await page.locator("summary", { hasText: "取值来历" }).click();
+      await expect(page.getByRole("list", { name: "和外部资料不同的字段" })).toBeVisible();
     },
   },
   {
-    name: "专辑详情（管理员的完整证据）",
+    name: "专辑详情（管理员查看出处）",
     options: { signedInAs: "curator" },
     reach: async (page, mock) => {
       const group = multiVersionGroup();
       mock.groups = [group];
       seedVersions(mock, group);
+      seedEvidenceComparison(mock, group.representative);
       await page.goto(`/albums/${group.id}`);
-      await page.locator("summary", { hasText: "来源与证据" }).click();
-      await page.getByRole("button", { name: "查看完整证据" }).click();
-      await expect(page.getByRole("table", { name: "字段证据" })).toBeVisible();
+      await page.locator("summary", { hasText: "取值来历" }).click();
+      await page.getByRole("button", { name: "专辑艺人的出处" }).click();
+      await expect(page.getByRole("dialog", { name: "专辑艺人的出处" }).getByText("3 个文件")).toBeVisible();
     },
   },
   {
-    name: "专辑详情（完整证据读取被拒绝）",
+    name: "专辑详情（出处读取被拒绝）",
     options: { signedInAs: "curator" },
     reach: async (page, mock) => {
       const group = singleVersionGroup();
       mock.groups = [group];
       mock.forbid.add(`GET /api/v1/releases/${group.representative.id}/evidence`);
+      seedEvidenceComparison(mock, group.representative);
       await page.goto(`/albums/${group.id}`);
-      await page.locator("summary", { hasText: "来源与证据" }).click();
-      await page.getByRole("button", { name: "查看完整证据" }).click();
+      await page.locator("summary", { hasText: "取值来历" }).click();
+      await page.getByRole("button", { name: "专辑艺人的出处" }).click();
       await expect(page.getByRole("alert")).toBeVisible();
     },
   },

@@ -12,6 +12,7 @@ import {
   type CurationSettingsDTO,
   type CurationSourceDTO,
   type ProgramState,
+  type decodeReleaseMatchResults,
   type RelaxedMatchDTO,
   type SuppressionDTO,
 } from "../features/curation/api/decoders";
@@ -61,6 +62,8 @@ export type CurationData = {
   classifications: CurationClassificationsDTO["releases"] | null;
   /** 有冲突的专辑（ADR 0009 第 6.3 节）：默认没有；挑选一张后从这里移除。 */
   conflicts: ConflictPageDTO["items"];
+  /** 已登记发行的外部识别结果，可由后端样本设置。 */
+  matchResults: Map<string, ReturnType<typeof decodeReleaseMatchResults>>;
   /** 放宽规则匹配（design 1.7）：默认没有；整批撤销后从这里移除。每张算一条可撤销的操作。 */
   relaxed: RelaxedMatchDTO[];
   /** 放宽规则匹配撤销：幂等键对应的范围（同键换范围回 409）。 */
@@ -112,6 +115,7 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     suppressions: [],
     classifications: null,
     conflicts: [],
+    matchResults: new Map(),
     relaxed: [],
     relaxedReverts: new Map(),
     queues: null,
@@ -326,18 +330,18 @@ export function seedBatch(data: CurationData, batch: { id: string; openedAt: str
  */
 export function respondToScopeRevert(data: CurationData, key: string | null, body: unknown): ApiResult {
   if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
-  const request = typeof body === "object" && body !== null ? (body as { scope?: { kind?: unknown; id?: unknown; provider?: unknown }; cursor?: unknown }) : {};
+  const request = typeof body === "object" && body !== null ? (body as { scope?: { kind?: unknown; id?: unknown; provider?: unknown; release_id?: unknown }; cursor?: unknown }) : {};
   const scope = request.scope;
   const matches =
     scope?.kind === "batch" && typeof scope.id === "string"
-      ? (record: { batchId?: string }) => record.batchId === scope.id
+      ? (record: { batchId?: string; target: { type: string; id: string } }) => record.batchId === scope.id && (scope.release_id === undefined || (record.target.type === "release" && record.target.id === scope.release_id))
       : scope?.kind === "provider" && typeof scope.provider === "string"
         ? (record: { origin?: { source: string; provider?: string | null } }) => record.origin?.source === "curation" && record.origin.provider === scope.provider
         : null;
   if (matches === null) return failure(400, "invalid_input", "范围无效");
   const governance = data.governance;
   if (governance === null) return { status: 200, body: { next_cursor: null, reverted: 0, skipped: [] } };
-  const all = [...operationsOf(governance)].reverse().filter((record) => record.type !== "revert" && matches(record as never));
+  const all = [...operationsOf(governance)].reverse().filter((record) => record.type !== "revert" && matches(record));
   const cursor = typeof request.cursor === "string" ? request.cursor : null;
   const after = cursor === null ? all : all.slice(all.findIndex((record) => record.id === cursor) + 1);
   const candidates = after.filter((record) => record.revertedBy === null).slice(0, data.revertPageSize);
@@ -562,6 +566,8 @@ export function respondToDismissalRevert(data: CurationData, operationId: string
 
 /** 一张发行在各来源的识别结论：取有冲突列表里这张发行的项（去掉列表专用的字段）；没有时是空数组。 */
 export function respondToMatchResults(data: CurationData, releaseId: string): ApiResult {
+  const registered = data.matchResults.get(releaseId);
+  if (registered !== undefined) return { status: 200, body: registered };
   const results = data.conflicts
     .filter((conflict) => conflict.release_id === releaseId)
     .map(({ release_id: _release, group_id: _group, directory: _directory, title: _title, artist: _artist, artwork: _artwork, categories: _categories, ...result }) => result);

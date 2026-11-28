@@ -177,6 +177,22 @@ export function adoptMusicBrainzName(releaseId: string, name: { targetId: string
   );
 }
 
+/**
+ * 整组采用 MusicBrainz 的写法（例如 34 首曲目艺人）：一个事务，任一项依据过期则整组不写，回 409；
+ * 写入的修改归为同一批，可在修改记录里整批撤销。成功只需知道已写入。
+ */
+export function adoptMusicBrainzNames(releaseId: string, names: readonly { targetId: string; field: string; basisOperationId: string; revision: number }[], idempotencyKey: string): Promise<ApiResponse<null>> {
+  return apiRequest(
+    {
+      method: "POST",
+      path: `/api/v1/admin/curation/releases/${releaseId}/adopt-names`,
+      body: { items: names.map((name) => ({ target_id: name.targetId, field: name.field, basis_operation_id: name.basisOperationId, expected_revision: name.revision })) },
+      idempotencyKey,
+    },
+    () => null,
+  );
+}
+
 /** 手动重查一张普通未匹配的发行（只走程序，不交模型）；服务器接受后返回 202 空体，结果由后台写回。 */
 export function recheckRelease(releaseId: string): Promise<ApiResponse<null>> {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/recheck` }, () => null);

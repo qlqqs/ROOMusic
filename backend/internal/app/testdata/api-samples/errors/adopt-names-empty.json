@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_input",
+      "message": "采用项须为 1 至 500 条"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

@@ -140,6 +140,16 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		result, err := h.writer.AdoptName(r.Context(), r.PathValue("id"), actor.ID, r.Header.Get("Idempotency-Key"), in)
 		h.respond(w, r, result, err)
 	}))
+	mux.HandleFunc("POST "+base+"/releases/{id}/adopt-names", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		var in struct {
+			Items []curation.AdoptName `json:"items"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		result, err := h.writer.AdoptNames(r.Context(), r.PathValue("id"), actor.ID, r.Header.Get("Idempotency-Key"), r.Header.Get("X-Request-ID"), in.Items)
+		h.respond(w, r, result, err)
+	}))
 	mux.HandleFunc("GET "+base+"/sources", h.admin(h.listSources))
 	mux.HandleFunc("PUT "+base+"/sources/{id}", h.admin(h.setSource))
 	mux.HandleFunc("PUT "+base+"/sources/{id}/keys/{name}", h.admin(h.setSourceKey))
@@ -220,6 +230,10 @@ func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, result any, e
 	}
 	if status >= 500 {
 		h.logger.ErrorContext(r.Context(), "自动整理请求失败", "request_id", r.Header.Get("X-Request-ID"), "error", err)
+	}
+	if failure != nil && len(failure.Details) > 0 {
+		httpserver.WriteErrorDetails(w, r, status, code, message, failure.Details)
+		return
 	}
 	httpserver.WriteError(w, r, status, code, message)
 }

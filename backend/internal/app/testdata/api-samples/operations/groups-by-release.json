@@ -1,0 +1,82 @@
+{
+  "body": {
+    "items": [
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "合成管理员"
+        },
+        "batch_id": "00000000-0000-4000-8000-000000000002",
+        "count": 1,
+        "created_at": "2026-01-01T00:00:00Z",
+        "earliest_at": "2026-01-01T00:00:00Z",
+        "field_summary": [
+          {
+            "count": 1,
+            "field": "title",
+            "shown_count": 1,
+            "target": "track"
+          }
+        ],
+        "item": {
+          "actor": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "username": "合成管理员"
+          },
+          "album": null,
+          "artist": null,
+          "batch_id": "00000000-0000-4000-8000-000000000002",
+          "changes": {
+            "fields": [
+              {
+                "after": {
+                  "correction": {
+                    "mode": "set",
+                    "value": "合成外部曲名"
+                  },
+                  "effective": "合成外部曲名"
+                },
+                "before": {
+                  "correction": null,
+                  "effective": "Album A track 1"
+                },
+                "field": "title"
+              }
+            ],
+            "kind": "track_correction",
+            "track": {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "title": "合成外部曲名"
+            }
+          },
+          "created_at": "2026-01-01T00:00:00Z",
+          "id": "00000000-0000-4000-8000-000000000004",
+          "origin": null,
+          "release": {
+            "group_id": "00000000-0000-4000-8000-000000000005",
+            "id": "00000000-0000-4000-8000-000000000006",
+            "title": "Album A",
+            "visible": true
+          },
+          "reverted_by": null,
+          "revertible": true,
+          "reverts": null,
+          "type": "track_correction"
+        },
+        "not_revertible_reason": null,
+        "origin": null,
+        "release_id": "00000000-0000-4000-8000-000000000006",
+        "revertable": true,
+        "type": "track_correction",
+        "types": [
+          {
+            "count": 1,
+            "type": "track_correction"
+          }
+        ]
+      }
+    ],
+    "total": 7
+  },
+  "status": 200
+}

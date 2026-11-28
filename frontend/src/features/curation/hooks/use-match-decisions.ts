@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { revertOperation } from "../../governance";
-import { adoptMusicBrainzName, applyExternalMatch, dismissMatchConflict, fetchCurationConflicts, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
+import { adoptMusicBrainzName, adoptMusicBrainzNames, applyExternalMatch, dismissMatchConflict, fetchCurationConflicts, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
 import type { ConflictCategory, ConflictState } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 
@@ -111,6 +111,17 @@ export function useUndoDismissal(releaseId: string, refresh: () => void) {
 export function useAdoptMusicBrainzName(releaseId: string, refresh: () => void) {
   return useMutation({
     mutationFn: (name: { targetId: string; field: string; basisOperationId: string; revision: number }) => adoptMusicBrainzName(releaseId, name, newIdempotencyKey()),
+    onSuccess: () => refresh(),
+  });
+}
+
+/** 采用一行的 MusicBrainz 写法：一项走单条接口，多项走整组接口（同一批，可整批撤销）。 */
+export function useAdoptMusicBrainzNames(releaseId: string, refresh: () => void) {
+  return useMutation({
+    mutationFn: (names: readonly { targetId: string; field: string; basisOperationId: string; revision: number }[]) => {
+      const [only] = names;
+      return names.length === 1 && only !== undefined ? adoptMusicBrainzName(releaseId, only, newIdempotencyKey()) : adoptMusicBrainzNames(releaseId, names, newIdempotencyKey());
+    },
     onSuccess: () => refresh(),
   });
 }

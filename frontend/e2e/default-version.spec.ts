@@ -215,8 +215,10 @@ test.describe("默认版本的记录", () => {
     const versions = start(mock);
     const second = versions[1];
     if (second === undefined) throw new Error("没有第二个版本");
-    mock.releases.set(second.id, releaseDetailOf({ ...second, title: LONG_TITLE.slice(0, 300) }, { edition: LONG_TITLE.slice(0, 120) }));
-    mock.groupDetails.set(album().id, { ...(mock.groupDetails.get(album().id) as NonNullable<ReturnType<typeof mock.groupDetails.get>>), releases: versions.map((version) => (version.id === second.id ? { ...version, title: LONG_TITLE.slice(0, 300) } : version)) });
+    const title = LONG_TITLE.slice(0, 300);
+    const longVersion = { ...second, title, album_title: title };
+    mock.releases.set(second.id, releaseDetailOf(longVersion, { edition: LONG_TITLE.slice(0, 120) }));
+    mock.groupDetails.set(album().id, { ...(mock.groupDetails.get(album().id) as NonNullable<ReturnType<typeof mock.groupDetails.get>>), releases: versions.map((version) => (version.id === second.id ? longVersion : version)) });
     seedDefault(mock, second.id, 1, 1);
 
     await page.goto("/settings/operations");
@@ -240,7 +242,9 @@ test.describe("默认版本的记录", () => {
     await page.goto(groupPath());
     await expect(heading(page, LONG_TITLE.slice(0, 300))).toBeVisible();
     await page.locator("summary", { hasText: "修改记录" }).click();
-    await expect(page.getByRole("table", { name: "修改记录" }).getByText("设定默认版本", { exact: true })).toBeVisible();
+    const timeline = page.getByRole("list", { name: "修改记录" });
+    await timeline.getByRole("button", { name: /^设定默认版本/ }).click();
+    await expect(timeline.getByText(/^默认版本：自动选择/)).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready);

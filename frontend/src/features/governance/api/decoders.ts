@@ -642,6 +642,33 @@ const operationPageDecoder = d.object({
   }),
 });
 
+// 专辑详情的修改记录按批合并（GET /operations/groups）：同一批的记录一组，没有批号的各自一组；field_summary 按字段汇总条数，
+// shown_count 是写入后页面确实显示新值的条数；组里只有一条时 item 是这条记录（走单条撤销），多条时为 null（整批撤销）。
+const MAX_OPERATION_GROUPS = 50;
+const operationGroupDecoder = d.object({
+  batch_id: d.nullable(d.uuid()),
+  release_id: d.optional(d.nullable(d.uuid())),
+  created_at: d.timestamp(),
+  earliest_at: d.timestamp(),
+  actor: operationActorDecoder,
+  origin: d.nullable(operationOriginDecoder),
+  type: d.oneOf([...OPERATION_TYPES, "mixed"] as const),
+  count: d.integer({ min: 1 }),
+  // 组内各操作类型与条数（条数多的在前）：一批里常混着几种，标题据此写。
+  types: d.optional(d.array(d.object({ type: d.oneOf(OPERATION_TYPES), count: d.integer({ min: 1 }) }), { max: 64 })),
+  field_summary: d.array(d.object({ field: d.string({ min: 1, max: 64 }), target: d.oneOf(["release", "track"] as const), count: d.integer({ min: 0 }), shown_count: d.integer({ min: 0 }) }), { max: 200 }),
+  revertable: d.boolean(),
+  not_revertible_reason: d.nullable(d.string({ max: 200 })),
+  item: d.optional(d.nullable(operationItemDecoder)),
+});
+const operationGroupPageDecoder = d.object({ items: d.array(operationGroupDecoder, { max: MAX_OPERATION_GROUPS }), total: d.integer({ min: 0 }) });
+// 按批撤销（专辑详情里“撤销这批”）：这一段撤了几条、跳过哪些（之后又被改过等）、下一段的游标。
+const batchRevertDecoder = d.object({
+  reverted: d.integer({ min: 0 }),
+  skipped: d.array(d.object({ operation_id: d.uuid(), code: d.string({ min: 1, max: 100 }) }), { max: 1000 }),
+  next_cursor: d.nullable(d.string({ max: 500 })),
+});
+
 // 撤销成功的响应：新的撤销记录、被撤销的记录、目标（发行或专辑）与目标新的人工修改版本号。
 const revertResultDecoder = d.object({
   operation_id: d.uuid(),
@@ -944,6 +971,8 @@ export const decodeIssueReviewResult = d.defineDecoder(issueReviewResultDecoder)
 export const decodeIssuePage = d.defineDecoder(issuePageDecoder);
 export const decodeReleaseIssues = d.defineDecoder(releaseIssuesDecoder);
 export const decodeOperationPage = d.defineDecoder(operationPageDecoder);
+export const decodeOperationGroupPage = d.defineDecoder(operationGroupPageDecoder);
+export const decodeBatchRevert = d.defineDecoder(batchRevertDecoder);
 export const decodeRevertResult = d.defineDecoder(revertResultDecoder);
 export const decodeClaimPage = d.defineDecoder(claimPageDecoder);
 export const decodeClaimDetail = d.defineDecoder(claimDetailDecoder);
@@ -975,6 +1004,9 @@ export type MissingTracksIssueDTO = d.Infer<typeof missingTracksIssueDecoder>;
 export type ReleaseIssuesDTO = d.Infer<typeof releaseIssuesDecoder>;
 export type DefaultVersionDTO = d.Infer<typeof defaultVersionDecoder>;
 export type OperationItemDTO = d.Infer<typeof operationItemDecoder>;
+export type OperationGroupDTO = d.Infer<typeof operationGroupDecoder>;
+export type OperationGroupPageDTO = d.Infer<typeof operationGroupPageDecoder>;
+export type BatchRevertDTO = d.Infer<typeof batchRevertDecoder>;
 export type OperationOriginDTO = d.Infer<typeof operationOriginDecoder>;
 export type OperationPageDTO = d.Infer<typeof operationPageDecoder>;
 export type OperationChangesDTO = OperationChanges;

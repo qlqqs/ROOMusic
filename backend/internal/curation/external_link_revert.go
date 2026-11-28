@@ -159,6 +159,8 @@ func (externalLinkKind) Describe(ctx context.Context, q operations.Queryer, reco
 			raw = r.Before
 		}
 		if s, err := readLinkState(raw); err == nil {
+			// 历史记录的现有摘要格式只展示外部基本信息。
+			s.External.Label, s.External.LocalDiscCount, s.External.LocalTrackCount = "", 0, 0
 			change := externalLinkChanges{Kind: operations.TypeExternalLink, linkState: s}
 			if r.Type == operations.TypeRevert {
 				var result struct {

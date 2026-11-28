@@ -15,7 +15,7 @@ import { catalogKeys } from "../query-keys";
 import { sharedTrackCredits } from "../track-credits";
 import styles from "./album-detail-view.module.css";
 import { AlbumHeader } from "./album-header";
-import { EvidenceSection } from "./evidence-section";
+import { EvidenceSection, type RenderAdoptNames } from "./evidence-section";
 import { ReleaseFacts } from "./release-facts";
 import { ReleaseMedia, type TrackLocate } from "./release-media";
 import { TrackInfo, type TrackPlace } from "./track-info";
@@ -53,6 +53,8 @@ type PlaybackSlots = {
 type AdminSlots = {
   /** 管理员的页面区块（修改记录），放在“来源与证据”之后；折叠与读取由区块自己负责。同样由页面按角色传入，这里再用 isAdmin 把一道。 */
   renderAdminSections?: ((context: { release: ReleaseDetailDTO; groupId: string }) => ReactNode) | undefined;
+  /** 取值来历里“采用外部写法”的按钮（管理员）：catalog 不发写请求，由页面给出。 */
+  renderAdoptNames?: RenderAdoptNames | undefined;
 };
 
 type AlbumDetailViewProps = PlaybackSlots & AdminSlots & {
@@ -155,7 +157,7 @@ function useTrackSelection() {
   return { selectedId, headingRef, toggle, show, clear };
 }
 
-function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSections, renderTrackActions, renderTrackFacts, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: PlaybackSlots & Pick<AdminSlots, "renderAdminSections"> & LocateSlot & { groupId: string; release: ReleaseDetailDTO; versioned: boolean; isAdmin: boolean }) {
+function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: PlaybackSlots & Pick<AdminSlots, "renderAdminSections" | "renderAdoptNames"> & LocateSlot & { groupId: string; release: ReleaseDetailDTO; versioned: boolean; isAdmin: boolean }) {
   const selection = useTrackSelection();
   const { show } = selection;
   // 版本与插槽不变时保持同一个函数，曲目行才能跳过重绘。
@@ -191,7 +193,7 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
           </div>
         </ModalDialog>
       ) : null}
-      <EvidenceSection key={`evidence-${release.id}`} release={release} isAdmin={isAdmin} />
+      <EvidenceSection key={`evidence-${release.id}`} release={release} isAdmin={isAdmin} renderAdopt={isAdmin ? renderAdoptNames : undefined} />
       {isAdmin ? renderAdminSections?.({ release, groupId }) : null}
     </>
   );
@@ -233,7 +235,7 @@ function ReleaseGone({ groupId, group, selected }: { groupId: string; group: Rel
  * 选中版本的整页：页头（经 Page 的 header 插槽，由 AlbumHeader 渲染 h1）、版本导航、曲目、发行信息与证据。
  * 头部用组详情里的摘要先渲染，操作区与曲目区等版本详情；组详情刷新失败但还有旧数据时，错误显示在页头下方。
  */
-function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, renderReleaseActions, renderAdminSections, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: ReleaseBodyProps & { groupFailure: ReactNode }) {
+function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, renderReleaseActions, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: ReleaseBodyProps & { groupFailure: ReactNode }) {
   const detail = useRelease(selected.id);
   const gone = detail.isError && isHttpFailure(failureOf(detail.error), 404);
   const actions =
@@ -253,7 +255,7 @@ function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, re
         <ReleaseGone groupId={groupId} group={group} selected={selected} />
       ) : (
         <QueryContent query={detail} loading={<Skeleton label="正在加载曲目" lines={6} />}>
-          {(data) => <ReleaseContent groupId={groupId} release={data} versioned={group.release_count > 1} isAdmin={isAdmin} renderAdminSections={renderAdminSections} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />}
+          {(data) => <ReleaseContent groupId={groupId} release={data} versioned={group.release_count > 1} isAdmin={isAdmin} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />}
         </QueryContent>
       )}
     </Page>
@@ -267,7 +269,7 @@ function canonicalRelease(group: ReleaseGroupDetailDTO, requested: string | unde
   return member === undefined || member.id === group.representative.id ? undefined : member.id;
 }
 
-function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin, renderReleaseActions, renderAdminSections, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying }: AlbumDetailViewProps) {
+function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin, renderReleaseActions, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying }: AlbumDetailViewProps) {
   const group = useAlbum(groupId);
   const navigate = useNavigate();
   const data = group.data;
@@ -310,7 +312,7 @@ function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin,
     );
   }
   const groupFailure = group.status === "error" ? <FailureNotice error={group.error} action={<Button onClick={() => void group.refetch()}>重试</Button>} /> : null;
-  return <ReleaseBody groupId={groupId} group={data} groupFailure={groupFailure} selected={selected} list={list} isAdmin={isAdmin} renderReleaseActions={renderReleaseActions} renderAdminSections={renderAdminSections} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} renderReleaseScope={renderReleaseScope} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />;
+  return <ReleaseBody groupId={groupId} group={data} groupFailure={groupFailure} selected={selected} list={list} isAdmin={isAdmin} renderReleaseActions={renderReleaseActions} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} renderReleaseScope={renderReleaseScope} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />;
 }
 
 /**

@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_input",
+      "message": "limit 必须为 1 至 50"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

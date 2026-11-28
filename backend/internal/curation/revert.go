@@ -15,9 +15,10 @@ import (
 )
 
 type Scope struct {
-	Kind     string `json:"kind"`
-	ID       string `json:"id,omitempty"`
-	Provider string `json:"provider,omitempty"`
+	Kind      string `json:"kind"`
+	ID        string `json:"id,omitempty"`
+	Provider  string `json:"provider,omitempty"`
+	ReleaseID string `json:"release_id,omitempty"`
 }
 
 type SkippedRevert struct {
@@ -49,8 +50,8 @@ func (r *Reverter) RevertScope(ctx context.Context, actorID string, scope Scope,
 		return RevertResult{}, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
 	}
 	switch {
-	case scope.Kind == apicontract.CurationRevertBatch && uuid.Valid(scope.ID) && scope.Provider == "":
-	case scope.Kind == apicontract.CurationRevertProvider && scope.ID == "" && providerPattern.MatchString(scope.Provider):
+	case scope.Kind == apicontract.CurationRevertBatch && uuid.Valid(scope.ID) && scope.Provider == "" && (scope.ReleaseID == "" || uuid.Valid(scope.ReleaseID)):
+	case scope.Kind == apicontract.CurationRevertProvider && scope.ID == "" && scope.ReleaseID == "" && providerPattern.MatchString(scope.Provider):
 	default:
 		return RevertResult{}, operations.Invalid("invalid_input", "撤销范围无效")
 	}
@@ -65,7 +66,19 @@ func (r *Reverter) RevertScope(ctx context.Context, actorID string, scope Scope,
 		before, beforeID = parsed, id
 	}
 	const limit = 100
-	items, err := operations.CurationRevertCandidates(ctx, r.db, scope.ID, scope.Provider, before, beforeID, limit+1)
+	var targets []operations.Target
+	if scope.ReleaseID != "" {
+		var groupID sql.NullString
+		err := r.db.QueryRowContext(ctx, `SELECT (SELECT group_id::text FROM releases WHERE id=$1::uuid)`, scope.ReleaseID).Scan(&groupID)
+		if err != nil {
+			return RevertResult{}, err
+		}
+		targets = append(targets, operations.Target{Type: operations.TargetRelease, ID: scope.ReleaseID})
+		if groupID.Valid {
+			targets = append(targets, operations.Target{Type: operations.TargetReleaseGroup, ID: groupID.String})
+		}
+	}
+	items, err := operations.CurationRevertCandidates(ctx, r.db, scope.ID, scope.Provider, before, beforeID, limit+1, targets...)
 	if err != nil {
 		return RevertResult{}, err
 	}
