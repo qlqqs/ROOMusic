@@ -34,11 +34,12 @@ func (executor failingScanExecutor) QueryRowContext(context.Context, string, ...
 }
 
 type cleanupFailureScanExecutor struct {
-	cleanupCalls     int
-	cleanupFailureAt int
-	cleanupError     error
-	diagnosticError  error
-	diagnosticKinds  []string
+	cleanupCalls       int
+	cleanupFailureAt   int
+	cleanupError       error
+	diagnosticError    error
+	diagnosticKinds    []string
+	diagnosticMessages []string
 }
 
 func (executor *cleanupFailureScanExecutor) BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error) {
@@ -60,6 +61,11 @@ func (executor *cleanupFailureScanExecutor) ExecContext(_ context.Context, query
 		if len(arguments) >= 3 {
 			if kind, ok := arguments[2].(string); ok {
 				executor.diagnosticKinds = append(executor.diagnosticKinds, kind)
+			}
+		}
+		if len(arguments) >= 4 {
+			if message, ok := arguments[3].(string); ok {
+				executor.diagnosticMessages = append(executor.diagnosticMessages, message)
 			}
 		}
 		return nil, executor.diagnosticError

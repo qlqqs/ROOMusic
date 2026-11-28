@@ -42,6 +42,24 @@ func TouchHeldSources(ctx context.Context, db Execer, scanID, rootID string) (in
 	return result.RowsAffected()
 }
 
+// HoldIncompleteDirectories 在范围对齐后撤回整个受影响的归组范围，保住已有物理及虚拟曲目。
+// 目录按直属文件匹配，根目录也只保住根下的文件。
+func HoldIncompleteDirectories(ctx context.Context, db Execer, scanID, rootID string, directories []string) error {
+	_, err := db.ExecContext(ctx, `WITH affected AS (
+ SELECT DISTINCT organization_scope FROM scan_observations
+ WHERE scan_run_id=$1 AND root_id=$2 AND (
+   observation->>'directory'=ANY($3::text[]) OR regexp_replace(fingerprint_path,'(^|/)[^/]*$','')=ANY($3))
+ ), discarded AS (
+ DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2
+ AND organization_scope IN (SELECT organization_scope FROM affected) RETURNING relative_path
+ )
+ INSERT INTO scan_held_sources(scan_run_id,root_id,kind,relative_path)
+ SELECT $1,$2,'file',t.relative_path FROM tracks t WHERE t.source_root_id=$2 AND t.source_status='present'
+ AND (`+trackDirectorySQL+`=ANY($3) OR t.relative_path IN (SELECT relative_path FROM discarded))
+ ON CONFLICT DO NOTHING`, scanID, rootID, directories)
+	return err
+}
+
 // RootHasPresentTracks 为扫描空根保护查询既有来源。
 func RootHasPresentTracks(ctx context.Context, db queryer, rootID string) (bool, error) {
 	var present bool

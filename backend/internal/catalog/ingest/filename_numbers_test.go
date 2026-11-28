@@ -81,6 +81,11 @@ func TestFilenameDirectoryAcceptanceAndDowngrade(t *testing.T) {
 		{"四位写法过半", "0103 Song", []string{"0104 Other"}, 1, 3, "Song"},
 		{"单文件显式碟轨号", "1-03 Song", nil, 1, 3, "Song"},
 		{"显式碟轨号不要求过半", "1-03 Song", []string{"1-04 Other", "Intro", "Finale"}, 1, 3, "Song"},
+		{"曲号点空格后保留数字标题", "2. 2 X 4", []string{"1. 开场", "3. 终曲"}, 0, 2, "2 X 4"},
+		{"紧凑连字符碟轨号", "1-02 标题", []string{"1. 开场", "3. 终曲"}, 1, 2, "标题"},
+		{"紧凑点号碟轨号", "1.02 标题", []string{"1. 开场", "3. 终曲"}, 1, 2, "标题"},
+		{"紧凑下划线碟轨号", "1_02 标题", []string{"1. 开场", "3. 终曲"}, 1, 2, "标题"},
+		{"碟号点空格写法过半", "1. 02 标题", []string{"1. 01 开场", "终曲"}, 1, 2, "标题"},
 		{"歌名数字降级", "01 99 Luftballons", []string{"02 xx"}, 0, 1, "99 Luftballons"},
 		{"三四位不是同一种写法", "103 Song", []string{"0104 Other"}, 0, 0, "103 Song"},
 		{"拒绝三位后继续末尾规则", "103 Song 7", []string{"Other"}, 0, 7, "103 Song 7"},
@@ -96,6 +101,9 @@ func TestFilenameDirectoryAcceptanceAndDowngrade(t *testing.T) {
 			numbers := prepareFilenameEvidence(items)[items[0].RelativePath]
 			if numbers.Disc != tc.disc || numbers.Track != tc.track || items[0].Title != tc.title {
 				t.Fatalf("目录采信 = %d/%d/%q，期望 %d/%d/%q", numbers.Disc, numbers.Track, items[0].Title, tc.disc, tc.track, tc.title)
+			}
+			if got := items[0]; got.DiscNumber != max(tc.disc, 1) || got.TrackNumber != max(tc.track, 1) {
+				t.Errorf("曲目碟号/曲号 = %d/%d，期望 %d/%d", got.DiscNumber, got.TrackNumber, max(tc.disc, 1), max(tc.track, 1))
 			}
 		})
 	}

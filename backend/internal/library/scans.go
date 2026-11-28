@@ -287,6 +287,8 @@ func safeDiagnosticKind(kind string) string {
 	return kind
 }
 
+const incompleteFileMessage = "文件不完整，可能还在下载"
+
 func safeDiagnosticMessage(kind, _ string) string {
 	switch kind {
 	case "root_empty":
@@ -305,6 +307,8 @@ func safeDiagnosticMessage(kind, _ string) string {
 		return "音频文件解析失败"
 	case "unsupported_format":
 		return "音频格式暂不支持"
+	case "incomplete_file":
+		return incompleteFileMessage
 	case "staging_write_failure", "staging_read_failure":
 		return "扫描观察暂存失败"
 	case "non_regular_file":

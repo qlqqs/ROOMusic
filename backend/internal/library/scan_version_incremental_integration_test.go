@@ -223,22 +223,22 @@ func runVersionUpgradedScan(t *testing.T, format bool) {
 	}
 }
 
-func TestPostgreSQLScanGroupingVersionNineToTen(t *testing.T) {
+func TestPostgreSQLScanGroupingVersionTenToEleven(t *testing.T) {
 	if os.Getenv("ROOMUSIC_TEST_SCAN_VERSION_CASE") == t.Name() {
 		f, root := openVersionScanFixture(t)
-		if ingest.GroupingVersion != 9 {
-			t.Fatalf("旧进程归组版本 = %d，期望 9", ingest.GroupingVersion)
+		if ingest.GroupingVersion != 10 {
+			t.Fatalf("旧进程归组版本 = %d，期望 10", ingest.GroupingVersion)
 		}
 		service := scannerTestApplication(f)
 		requireScanStatus(t, runTestScan(t, f, service, root), "succeeded")
 		assertDatabaseCount(t, f, `SELECT count(*) FROM library_parse_cache WHERE root_id=$1::uuid AND parser_version=$2`, 1, root.ID, parser.CacheVersion(".flac"))
 		return
 	}
-	if ingest.GroupingVersion != 10 {
-		t.Fatalf("当前归组版本 = %d，期望 10", ingest.GroupingVersion)
+	if ingest.GroupingVersion != 11 {
+		t.Fatalf("当前归组版本 = %d，期望 11", ingest.GroupingVersion)
 	}
 	f := newLibraryFixture(t)
-	root := insertScannerRoot(t, f, "grouping-version-nine-to-ten")
+	root := insertScannerRoot(t, f, "grouping-version-ten-to-eleven")
 	service, logs := newIncrementalTestService(t, f)
 	writeAudio(t, root, "Album/One.flac", audioFile{seed: 77, title: "One", album: "Album", track: 1})
 	source := filepath.Join("..", "catalog", "ingest", "version.go")
@@ -248,11 +248,11 @@ func TestPostgreSQLScanGroupingVersionNineToTen(t *testing.T) {
 	release := releaseIDsByTitle(t, f, root.ID)["Album"]
 	cache := readIncrementalTestCache(t, f, root)["Album/One.flac"]
 	if cache.ParserVersion != parser.CacheVersion(".flac") || release == "" || ids["Album/One.flac"] == "" {
-		t.Fatalf("版本 9 未建立解析缓存、发行和曲目：缓存=%s，发行=%q，曲目=%v", cache.ParserVersion, release, ids)
+		t.Fatalf("版本 10 未建立解析缓存、发行和曲目：缓存=%s，发行=%q，曲目=%v", cache.ParserVersion, release, ids)
 	}
 	_, upgraded := runIncrementalTestScan(t, service, logs, root)
 	if upgraded.FilesParsed != 0 || upgraded.ParseCacheWrites != 0 || upgraded.ParseCacheHits != 1 || upgraded.CandidatesWritten != 1 || upgraded.CandidatesSkipped != 0 {
-		t.Errorf("9→10 应复用解析缓存且重写候选：%+v", upgraded)
+		t.Errorf("10→11 应复用解析缓存且重写候选：%+v", upgraded)
 	}
 	state := readIncrementalTestCandidateStates(t, f, root)
 	assertIncrementalTestCandidateRewrites(t, before, state, release)

@@ -83,7 +83,7 @@ M5 新增全根预计数、逐根加权进度与事务内变更记账；候选/�
 - EAC 多文件 sheet 在一轨仅有 `INDEX 00` 时切换 `FILE`，该轨继续接受新文件中的 `INDEX 01`。保留上一文件与前置间隙的帧位置，曲目归属、起点和区间按 `INDEX 01` 所在文件计算。
 - 专辑页只给 `source_kind=cue_virtual` 的轨道显示“CUE 分轨”。至少有一轨且全部为虚拟轨时，在页头显示一次。
 - 每张 sheet 的 FILE 路径与 INDEX 问题合记一条 `cue_reference`，保留首个示例和问题总数，消息最多 512 字节。每个 FILE 的状态和每轨区间仍分别保留。
-- 每次扫描最多记录 100 条诊断。满额后，`unsupported_format`、`parse_failure`、`permission_error` 各保留首例，用新出现的保底类别替换最近一条可让出的记录。报告记录到 100 条时仍标为可能截断。
+- 每次扫描最多记录 100 条诊断。满额后，`unsupported_format`、`incomplete_file`、`parse_failure`、`permission_error` 各保留首例，用新出现的保底类别替换最近一条可让出的记录。报告记录到 100 条时仍标为可能截断。
 
 ### 排除子文件夹
 

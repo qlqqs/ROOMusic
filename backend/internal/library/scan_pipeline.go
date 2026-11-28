@@ -59,11 +59,12 @@ type scanPipeline struct {
 	cache                      *parseCache
 	feedback                   *scanFeedback
 	pool                       *workpool.Ordered[scanSlot]
-	changed                    map[string]bool
+	changed                    map[string]error
 	heldCueParents             map[string]bool
 	pending                    map[string]bool
 	waitingPaths               map[string]bool
 	waitingDirs                map[string]bool
+	incompleteDirs             map[string]bool
 	waitUntil                  time.Time
 	stageFailed                func(error)
 	seen                       int64
@@ -72,7 +73,7 @@ type scanPipeline struct {
 
 func newScanPipeline(ctx context.Context, service *Service, executor scanExecutor, scanID string, root registeredRoot, cache *parseCache, feedback *scanFeedback, stageFailed func(error)) *scanPipeline {
 	pipeline := &scanPipeline{ctx: ctx, service: service, executor: executor, scanID: scanID, root: root,
-		cache: cache, feedback: feedback, changed: make(map[string]bool), pending: make(map[string]bool), stageFailed: stageFailed}
+		cache: cache, feedback: feedback, changed: make(map[string]error), pending: make(map[string]bool), stageFailed: stageFailed}
 	workers := service.scanWorkerCount()
 	pipeline.pool = workpool.NewOrdered(ctx, workers, 2*workers, pipeline.apply)
 	return pipeline
@@ -125,8 +126,8 @@ func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileIn
 			return scanAudio{}, err
 		}
 	}
-	if pipeline.changed[relative] {
-		return scanAudio{path: path, relative: relative, info: info, err: ingest.ErrSourceChanged}, nil
+	if err := pipeline.changed[relative]; err != nil {
+		return scanAudio{path: path, relative: relative, info: info, err: err}, nil
 	}
 	audio := scanAudio{path: path, relative: relative, info: info, prepared: true,
 		diagnosticKind: "parse_failure", diagnosticMessage: "CUE 引用音频解析失败"}
@@ -248,36 +249,13 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 		pipeline.waitForFile(slot.relative, slot.waitUntil)
 	}
 	for i := range slot.audio {
-		audio := &slot.audio[i]
-		if !audio.waitUntil.IsZero() {
-			pipeline.waitForFile(audio.relative, audio.waitUntil)
-			pipeline.feedback.observeHeld(pipeline.root.ID, audio.relative, audio.info.Size(), ingest.HeldFile)
-			audio.err = ingest.ErrSourceChanged
+		if err := pipeline.applyAudio(slot.relative, &slot.audio[i]); err != nil {
+			return err
 		}
-		if pipeline.changed[audio.relative] {
-			audio.err = ingest.ErrSourceChanged
-			audio.cached = false
-		}
-		if errors.Is(audio.err, ingest.ErrSourceChanged) && !pipeline.changed[audio.relative] {
-			_, count, err := ingest.DiscardChangedFile(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, audio.relative)
-			if err != nil {
-				return err
-			}
-			pipeline.changed[audio.relative] = true
-			for range count {
-				if pipeline.feedback != nil {
-					pipeline.feedback.skip(pipeline.ctx)
-				}
-			}
-		}
-		if audio.waitUntil.IsZero() {
-			pipeline.cache.applyAudio(pipeline.ctx, *audio)
-		}
-		delete(pipeline.pending, audio.relative)
 	}
 	if slot.cue != nil {
 		for _, audio := range slot.audio {
-			if !audio.waitUntil.IsZero() {
+			if !audio.waitUntil.IsZero() || errors.Is(audio.err, parser.ErrIncompleteFile) {
 				pipeline.waitingDirs[ingest.DirectoryOf(slot.relative)] = true
 				pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldCueSheet)
 				return pipeline.hold(ingest.HeldCueSheet, slot.relative)
@@ -287,10 +265,7 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 	}
 	if len(slot.audio) > 0 {
 		audio := slot.audio[0]
-		if !audio.waitUntil.IsZero() {
-			return nil
-		}
-		if errors.Is(audio.err, ingest.ErrSourceChanged) {
+		if errors.Is(audio.err, ingest.ErrSourceChanged) || errors.Is(audio.err, parser.ErrIncompleteFile) {
 			return nil
 		}
 		if audio.err != nil {
@@ -330,6 +305,51 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 		return pipeline.hold(slot.heldKind, slot.relative)
 	}
 	return slot.terminalError
+}
+
+func (pipeline *scanPipeline) applyAudio(relative string, audio *scanAudio) error {
+	if !audio.waitUntil.IsZero() {
+		audio.err = ingest.ErrSourceChanged
+	}
+	previous := pipeline.changed[audio.relative]
+	if previous != nil {
+		audio.err = previous
+		audio.cached = false
+	}
+	incomplete := errors.Is(audio.err, parser.ErrIncompleteFile)
+	if incomplete && previous == nil {
+		if err := pipeline.diagnose(audio.relative, "incomplete_file", incompleteFileMessage); err != nil {
+			return err
+		}
+	}
+	if incomplete {
+		if pipeline.incompleteDirs == nil {
+			pipeline.incompleteDirs = make(map[string]bool)
+		}
+		pipeline.incompleteDirs[ingest.DirectoryOf(audio.relative)] = true
+		pipeline.incompleteDirs[ingest.DirectoryOf(relative)] = true
+	}
+	if !audio.waitUntil.IsZero() || incomplete && previous == nil {
+		pipeline.waitForFile(audio.relative, audio.waitUntil)
+		pipeline.feedback.observeHeld(pipeline.root.ID, audio.relative, audio.info.Size(), ingest.HeldFile)
+	}
+	if (incomplete || errors.Is(audio.err, ingest.ErrSourceChanged)) && previous == nil {
+		_, count, err := ingest.DiscardChangedFile(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, audio.relative)
+		if err != nil {
+			return err
+		}
+		pipeline.changed[audio.relative] = audio.err
+		for range count {
+			if pipeline.feedback != nil {
+				pipeline.feedback.skip(pipeline.ctx)
+			}
+		}
+	}
+	if audio.waitUntil.IsZero() {
+		pipeline.cache.applyAudio(pipeline.ctx, *audio)
+	}
+	delete(pipeline.pending, audio.relative)
+	return nil
 }
 
 // 变化的 sheet 可能尚未读全 FILE 声明，合并上次入库与本次安全解析出的父路径。
