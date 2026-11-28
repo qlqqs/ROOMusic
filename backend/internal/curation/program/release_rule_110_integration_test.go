@@ -25,6 +25,15 @@ func (f *ruleUpgradeSearchProbe) SearchReleasePage(ctx context.Context, q curati
 }
 
 func TestPostgreSQLProgramUpgrade110DrainsReleaseQueue(t *testing.T) {
+	assertLegacyReleaseUpgradeDrainsQueue(t, 109)
+}
+
+func TestPostgreSQLProgramRule116DrainsReleaseQueue(t *testing.T) {
+	assertLegacyReleaseUpgradeDrainsQueue(t, 115)
+}
+
+func assertLegacyReleaseUpgradeDrainsQueue(t *testing.T, oldVersion int16) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	f := newPendingRefreshFixture(t)
@@ -36,7 +45,7 @@ func TestPostgreSQLProgramUpgrade110DrainsReleaseQueue(t *testing.T) {
 		Declaration: musicbrainz.Declaration(), Releases: finder, Recordings: finder,
 	})
 	w := NewWorker(f.db, f.writer, gate, func(context.Context) (bool, error) { return false, nil }, nil, Options{})
-	const oldVersion, generation = 109, 7
+	const generation = 7
 	oldChecked := time.Now().Add(-time.Hour)
 	var releases []string
 	statuses := []string{"unmatched", "conflict", "query_error", "matched"}
@@ -72,7 +81,7 @@ func TestPostgreSQLProgramUpgrade110DrainsReleaseQueue(t *testing.T) {
 			id := releases[i]
 			state := states[id]
 			if state.MatchRuleVersion != MatchRuleVersion || state.RequeryMatchVersion != 0 {
-				t.Fatalf("设计 3.4.3：升级待办未完成，状态 %s，规则 %d，待重查版本 %d", state.Status, state.MatchRuleVersion, state.RequeryMatchVersion)
+				t.Fatalf("从规则 %d 升级的待办未完成，状态 %s，规则 %d，待重查版本 %d", oldVersion, state.Status, state.MatchRuleVersion, state.RequeryMatchVersion)
 			}
 			if status != "matched" {
 				if state.Status != "unmatched" || state.RuleVersion != MatchRuleVersion || state.Generation != generation+1 || matchMethod(state) != "search" {
@@ -96,8 +105,9 @@ func TestPostgreSQLProgramUpgrade110DrainsReleaseQueue(t *testing.T) {
 			}
 			titles = append(titles, chunk[0])
 		}
-		if !slices.Contains(titles, "合成升级 unmatched") || !slices.Contains(titles, "合成升级 conflict") ||
-			slices.Contains(titles, "合成升级 matched") || len(finder.releaseReads) != 0 {
+		slices.Sort(titles)
+		want := []string{"合成升级 conflict", "合成升级 query_error", "合成升级 unmatched"}
+		if !slices.Equal(titles, want) || len(finder.releaseReads) != 0 {
 			t.Fatalf("队列应继续处理下一张待重查发行，实际名字查询 %v，编号详情 %v", finder.titles, finder.releaseReads)
 		}
 		if next, found, err := w.nextQueueItem(ctx, "release"); err != nil || found {

@@ -434,3 +434,85 @@ func TestAlbumSameGroupEditionsUseExactLocalEdition(t *testing.T) {
 		})
 	}
 }
+
+func TestAlbumSameGroupEditionsUseModelVersionClues(t *testing.T) {
+	for _, tc := range []struct {
+		name, scanMedium, exact, want string
+		clues                         catalog.VersionClues
+		third                         bool
+	}{
+		{name: "版本说明唯一", clues: catalog.VersionClues{Edition: "Deluxe Edition"}, want: "deluxe"},
+		{name: "版本说明命中多版", clues: catalog.VersionClues{Edition: "Deluxe Edition"}, third: true},
+		{name: "版本说明无命中", clues: catalog.VersionClues{Edition: "Anniversary Edition"}},
+		{name: "扫描未填介质", clues: catalog.VersionClues{Medium: "Vinyl"}, want: "deluxe"},
+		{name: "模型介质优先于扫描CD", clues: catalog.VersionClues{Medium: "Vinyl"}, scanMedium: "CD", want: "deluxe"},
+		{name: "介质无命中", clues: catalog.VersionClues{Medium: "Cassette"}},
+		{name: "模型CD不制造介质冲突", clues: catalog.VersionClues{Medium: "CD"}, want: "standard"},
+		{name: "地区按国家规范化比对", clues: catalog.VersionClues{Region: " jp "}, want: "deluxe"},
+		{name: "地区不匹配时不使用消歧说明", clues: catalog.VersionClues{Region: "Japan"}},
+		{name: "各线索均命中多版但交集唯一", clues: catalog.VersionClues{Edition: "Deluxe Edition", Medium: "CD", Region: "US"}, third: true, want: "deluxe-cd"},
+		{name: "线索命中不同版本", clues: catalog.VersionClues{Edition: "Deluxe Edition", Medium: "Vinyl", Region: "US"}},
+		{name: "未命中的线索不阻止其他线索选版", clues: catalog.VersionClues{Edition: "Anniversary Edition", Medium: "Cassette", Region: "JP"}, want: "deluxe"},
+		{name: "真实条码优先", clues: catalog.VersionClues{Edition: "Deluxe Edition", Medium: "Vinyl", Region: "JP"}, exact: "barcode", want: "standard"},
+		{name: "真实目录号优先", clues: catalog.VersionClues{Edition: "Deluxe Edition", Medium: "Vinyl", Region: "JP"}, exact: "catalog_number", want: "standard"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, standard := b3Album(5)
+			e.MediaType, e.ModelVersionClues = tc.scanMedium, tc.clues
+			standard.ID, standard.Country, standard.Disambiguation, standard.Complete = "standard", "US", "Standard Edition", true
+			deluxe := standard
+			deluxe.ID, deluxe.Country, deluxe.Disambiguation = "deluxe", "JP", "Deluxe Edition, Japan"
+			deluxe.Barcode = "4006381333931"
+			deluxe.Labels = []sources.Label{{Name: e.Label, CatalogNumber: "CAT-2"}}
+			deluxe.Media = slices.Clone(standard.Media)
+			deluxe.Media[0].Format = "12\" Vinyl"
+			rows := []sources.Release{standard, deluxe}
+			if tc.third {
+				third := standard
+				third.ID, third.Disambiguation = "deluxe-cd", "Deluxe Edition"
+				rows = append(rows, third)
+			}
+			switch tc.exact {
+			case "barcode":
+				e.Barcodes = []string{standard.Barcode}
+				e.BarcodeAuthenticity = []metadata.Authenticity{metadata.Real}
+			case "catalog_number":
+				e.CatalogNumber = standard.Labels[0].CatalogNumber
+				e.Authenticity = map[string]metadata.Authenticity{"catalog_number": metadata.Real}
+			}
+
+			assertMatch := func(t *testing.T, got MatchResult) {
+				t.Helper()
+				if tc.want == "" {
+					wantSoftAlbumMatch(t, got, "release_group", standard.Group.ID)
+					if !got.MultipleEditions {
+						t.Fatalf("应保留同组多版结论：%+v", got)
+					}
+					return
+				}
+				wantSoftAlbumMatch(t, got, "release", tc.want)
+				if got.MultipleEditions || len(got.Pairs) != len(e.Tracks) {
+					t.Fatalf("应认到唯一版并逐首对应：%+v", got)
+				}
+			}
+			t.Run("详情", func(t *testing.T) {
+				assertMatch(t, DecideAlbum(e, "search", rows))
+			})
+			t.Run("搜索摘要", func(t *testing.T) {
+				finder := &b3MatchFinder{releases: make(map[string]sources.Release, len(rows))}
+				summaries := make([]sources.Release, 0, len(rows))
+				for _, row := range rows {
+					finder.releases[row.ID] = row
+					row.Complete = false
+					row.Media = []sources.Medium{{Position: 1, TrackCount: len(e.Tracks), Format: row.Media[0].Format}}
+					summaries = append(summaries, row)
+				}
+				got, err := decideSearchAlbum(t.Context(), e, albumPageResult(editionPage(summaries...), false), &searchDetails{finder: finder, attempted: map[string]bool{}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertMatch(t, got)
+			})
+		})
+	}
+}

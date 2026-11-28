@@ -131,8 +131,9 @@ func newEditionReviewFixture(t *testing.T, tc editionReviewCase) *editionReviewF
 		}
 	}
 	next := f.checkedAt.Add(editionReviewInterval)
+	// 换版夹具中的旧对应已完成独立的专辑类型回填。
 	state := curation.WorkState{Subject: "release", TargetID: f.releaseID, Status: "matched", Generation: 7,
-		RuleVersion: MatchRuleVersion, MatchRuleVersion: MatchRuleVersion, NextAttemptAt: &next,
+		RuleVersion: MatchRuleVersion, MatchRuleVersion: MatchRuleVersion, AlbumTypeVersion: AlbumTypeRuleVersion, NextAttemptAt: &next,
 		Result: jsonValue(map[string]any{"method": method, "track_fields": "done"})}
 	if tc.trigger == "规则升级" {
 		state.RuleVersion, state.MatchRuleVersion = MatchRuleVersion-1, MatchRuleVersion-1
@@ -180,7 +181,11 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 	}
 	f.count(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=$2 AND edition=$3 AND label=$4 AND barcode=$5 AND catalog_number=$6`,
 		f.releaseID, wantYear, f.edition.Disambiguation, wantLabel, f.edition.Barcode, wantCatalogNumber)
-	f.count(t, 2, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
+	f.count(t, 3, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
+	f.count(t, 1, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
+		JOIN release_auto_values a ON a.operation_id=o.id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'
+		AND o.origin->>'basis'='MusicBrainz 发行组类型' AND a.release_id=$2 AND a.field='album_type'`, owner, f.releaseID)
+	requireEffectiveAlbumTypes(t, f.db, f.releaseID, []string{"Album"})
 	f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
 	f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)
 		AND origin->>'basis'=$3`, f.oldOwner, f.oldFields, basis)
@@ -344,7 +349,7 @@ func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
 		requirePendingRefreshOK(t, err)
 		state := curation.WorkState{
 			Subject: "release", TargetID: id, Status: "matched", RuleVersion: previous, MatchRuleVersion: previous,
-			Generation: 7, NextAttemptAt: group.NextAttemptAt,
+			AlbumTypeVersion: AlbumTypeRuleVersion, Generation: 7, NextAttemptAt: group.NextAttemptAt,
 			Result: jsonValue(map[string]any{"method": "search", "level": "release", "track_fields": "done", "artist_links": "done", "release_merge": "done"}),
 		}
 		releaseInputs(rows[id]).record(&state)
@@ -582,6 +587,8 @@ func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
 			requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
 			f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND requery_match_version=$2`, f.releaseID, MatchRuleVersion)
 			requirePendingRefreshOK(t, f.worker.processQueueItem(ctx, f.queue(t)))
+			f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+				AND match_rule_version=$2 AND requery_match_version=$2 AND needs_work`, f.releaseID, MatchRuleVersion)
 			if name == "来源失败后恢复" {
 				f.query.queryError = sources.ErrUnavailable
 				err := f.worker.processQueueItem(ctx, f.queue(t))

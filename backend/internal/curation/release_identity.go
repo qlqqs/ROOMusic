@@ -84,12 +84,20 @@ func ReleaseIdentityDigest(e catalog.CurationEvidence) string {
 		Work          string
 	}
 	input := struct {
-		Aliases                          map[string]string `json:",omitempty"`
+		ModelVersionClues                catalog.VersionClues `json:",omitzero"`
+		Edition                          identityField        `json:",omitzero"`
+		ScanVersionTerms                 []string             `json:",omitempty"`
+		Aliases                          map[string]string    `json:",omitempty"`
 		Previous, GroupMatch, ArtistMBID string
 		Classical, Compilation           bool
 		Tracks                           []trackText
 		Markers                          []catalog.CurationSuppression
-	}{Aliases: e.LocalAliases, Previous: structureDigest(e), GroupMatch: e.ReleaseGroupMatchID, ArtistMBID: e.ArtistMBID, Classical: e.Classical, Compilation: e.Compilation}
+	}{
+		ModelVersionClues: e.ModelVersionClues, ScanVersionTerms: e.ScanVersionTerms,
+		Edition: identityField{Value: e.LocalVersionClues().Edition, Corrected: e.Corrected["edition"]},
+		Aliases: e.LocalAliases, Previous: structureDigest(e), GroupMatch: e.ReleaseGroupMatchID,
+		ArtistMBID: e.ArtistMBID, Classical: e.Classical, Compilation: e.Compilation,
+	}
 	for _, t := range e.Tracks {
 		input.Tracks = append(input.Tracks, trackText{
 			Title:  identityField{t.Title, t.TitleObservation.Source, t.TitleObservation.Inferred, t.TitleCorrected},

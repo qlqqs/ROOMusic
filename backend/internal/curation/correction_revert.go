@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -90,6 +93,11 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if len(values) == 0 {
 		return out, operations.Conflict("already_reverted", "修正值已经撤销")
 	}
+	changedIDs := slices.Sorted(maps.Keys(targets))
+	before, err := catalog.LoadCurationEvidence(ctx, tx, changedIDs)
+	if err != nil {
+		return out, err
+	}
 	for i := len(snapshots) - 1; i >= 0; i-- {
 		s := snapshots[i]
 		if !targets[s.Release] {
@@ -132,14 +140,17 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_values SET withdrawn_by=$2 WHERE operation_id=$1 AND withdrawn_by IS NULL AND ($3='' OR release_id=nullif($3,'')::uuid)`, record.ID, id, release); err != nil {
 		return out, err
 	}
-	var changedIDs []string
-	for releaseID := range targets {
-		changedIDs = append(changedIDs, releaseID)
-	}
 	if err = refreshCorrectionGroups(ctx, tx, changedIDs, false, ""); err != nil {
 		return out, err
 	}
 	if err = refreshCorrectionRoleOwners(ctx, tx, []string{record.ID}, release); err != nil {
+		return out, err
+	}
+	after, err := catalog.LoadCurationEvidence(ctx, tx, changedIDs)
+	if err != nil {
+		return out, err
+	}
+	if err = requeueCorrectionChanges(ctx, tx, before, after); err != nil {
 		return out, err
 	}
 	target := values[0].release

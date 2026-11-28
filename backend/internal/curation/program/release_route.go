@@ -15,13 +15,14 @@ import (
 
 // 重查期间仍保留首次未收录的时间，来源退避后从同一模式接上。
 type releaseReviewState struct {
-	Method        string                `json:"method,omitempty"`
-	Judge         *curation.JudgeCursor `json:"judge,omitempty"`
-	Retry         *matchRetry           `json:"retry,omitempty"`
-	Manual        bool                  `json:"manual_recheck,omitempty"`
-	UnlistedSince *time.Time            `json:"unlisted_since,omitempty"`
-	RecheckedAt   *time.Time            `json:"rechecked_at,omitempty"`
-	Reason        string                `json:"reason,omitempty"`
+	VersionCluesChanged bool                  `json:"version_clues_changed,omitempty"`
+	Method              string                `json:"method,omitempty"`
+	Judge               *curation.JudgeCursor `json:"judge,omitempty"`
+	Retry               *matchRetry           `json:"retry,omitempty"`
+	Manual              bool                  `json:"manual_recheck,omitempty"`
+	UnlistedSince       *time.Time            `json:"unlisted_since,omitempty"`
+	RecheckedAt         *time.Time            `json:"rechecked_at,omitempty"`
+	Reason              string                `json:"reason,omitempty"`
 }
 
 func previousReview(s curation.WorkState) (releaseReviewState, error) {
@@ -62,9 +63,9 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	retryModel := cursor.resume == "model_recheck" || cursor.resume == "edition_model_review"
 	modelRecheck := review.Method == "model" && hasRecheckableLink(e) && (modelUpgrade || retryModel)
 	due := state.Status == "matched" && state.NextAttemptAt != nil && !w.opts.Now().Before(*state.NextAttemptAt)
-	// 抑制标记等同版变更也会登记重查。只有跨过原结论的版本才继续升级识别。
+	// 规则升级和版本线索变化都可继续同组识别，抑制标记等其他复核只查精确编号。
 	editionUpgrade := state.Status == "matched" && (state.MatchRuleVersion < MatchRuleVersion ||
-		state.RequeryMatchVersion == MatchRuleVersion && state.RuleVersion < MatchRuleVersion) || cursor.EditionUpgrade
+		state.RequeryMatchVersion == MatchRuleVersion && state.RuleVersion < MatchRuleVersion) || cursor.EditionUpgrade || review.VersionCluesChanged
 	retryEdition := cursor.resume == "edition_review" || cursor.resume == "edition_model_review"
 	editionReview := (e.ExternalID != "" || e.ReleaseGroupMatchID != "") && (state.ManualRequestedAt != nil || due || state.RequeryMatchVersion != 0 || editionUpgrade || retryEdition)
 	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed && !modelRecheck && !editionReview {
@@ -104,7 +105,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 			return MatchResult{}, errReleaseChanged
 		}
 		if owner != "" {
-			if review.Method == "model" {
+			if review.Method == "model" && !review.VersionCluesChanged {
 				modelRecheck = true
 			} else {
 				search, err := w.editionUpgradeEvidence(ctx, e, owner)
