@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -122,7 +123,7 @@ func (handlers *Handlers) updateRoot(w http.ResponseWriter, r *http.Request) {
 	if !httpserver.DecodeJSON(w, r, &in) {
 		return
 	}
-	if in.Status != "disabled" || in.ExpectedRevision < 1 {
+	if in.Status != apicontract.LibraryRootDisabled || in.ExpectedRevision < 1 {
 		httpserver.WriteError(w, r, 400, "invalid_input", "状态或 revision 无效")
 		return
 	}

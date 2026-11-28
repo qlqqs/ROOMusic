@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -178,7 +180,7 @@ func (k manualMediaKind) put(ctx context.Context, r ArtistEditRequest, value man
 
 func (w *Writer) PutArtistBio(ctx context.Context, r ArtistEditRequest, text, lang string) (operations.Result, error) {
 	text = strings.TrimSpace(text)
-	if (lang != "zh" && lang != "en") || text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 4000 {
+	if !slices.Contains(apicontract.ArtistBioLanguages(), lang) || text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 4000 {
 		return operations.Result{}, operations.Invalid("invalid_input", "艺人简介文本或语言无效")
 	}
 	return manualBioKind(w).put(ctx, r, manualMedia{Text: text, Lang: lang}, nil)

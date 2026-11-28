@@ -2,7 +2,9 @@ package apitools
 
 import (
 	"encoding/json"
+	"fmt"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -22,34 +24,59 @@ var (
 func correctionFields(fields []catalog.CorrectableField) field {
 	props := map[string]any{}
 	for _, f := range fields {
-		props[f.Name] = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"mode": map[string]any{"enum": []string{"set", "null", "clear"}}, "value": map[string]any{}}, "required": []string{"mode"}}
+		modes := []string{catalog.CorrectionSet}
+		if !f.Required {
+			modes = append(modes, catalog.CorrectionNull)
+		}
+		modes = append(modes, catalog.CorrectionClear)
+		props[f.Name] = map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"mode":  map[string]any{"enum": modes},
+				"value": map[string]any{},
+			},
+			"required": []string{"mode"},
+		}
 	}
 	data, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": props})
 	return required("changes", string(data))
 }
 
-const (
-	splitTarget    = `{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string"},"artist_id":{"type":"string"},"display_name":{"type":"string"},"expected_revision":{"type":"integer"}},"required":["kind"]}`
-	keyPairs       = `{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"left_key_id":{"type":"string"},"right_key_id":{"type":"string"}},"required":["left_key_id","right_key_id"]}}`
-	revertScope    = `{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["batch","provider"]},"id":{"type":"string"},"provider":{"type":"string"}},"required":["kind"]}`
-	modelOverrides = `{"type":"object","additionalProperties":false,"properties":{"native_search":{"type":"string"},"protocol":{"type":"string"},"model":{"type":"string"},"tool_support":{"type":"string"}}}`
+func stringEnum(values ...string) string {
+	data, _ := json.Marshal(values)
+	return `{"type":"string","enum":` + string(data) + `}`
+}
+
+const keyPairs = `{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"left_key_id":{"type":"string"},"right_key_id":{"type":"string"}},"required":["left_key_id","right_key_id"]}}`
+
+var (
+	splitTarget = fmt.Sprintf(`{"type":"object","additionalProperties":false,"properties":{
+		"kind":%s,"artist_id":{"type":"string"},"display_name":{"type":"string"},"expected_revision":{"type":"integer"}
+	},"required":["kind"]}`, stringEnum(apicontract.ArtistSplitTargets()...))
+	revertScope = fmt.Sprintf(`{"type":"object","additionalProperties":false,"properties":{
+		"kind":%s,"id":{"type":"string"},"provider":{"type":"string"}
+	},"required":["kind"]}`, stringEnum(apicontract.CurationRevertKinds()...))
+	modelOverrides = fmt.Sprintf(`{"type":"object","additionalProperties":false,"properties":{
+		"native_search":%s,"protocol":%s,"model":{"type":"string"},"tool_support":%s
+	}}`, stringEnum(apicontract.NativeSearchOverrides()...), stringEnum(apicontract.ModelProtocols()...), stringEnum(apicontract.ToolSupportOverrides()...))
 )
 
 // Endpoints 登记工具用途、权限、参数和出参过滤；路径变量自动成为必填文本字段。
 var Endpoints = []Endpoint{
 
-	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", text)),
-	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", "选择外部匹配冲突的候选版本", "外部匹配", write, required("source", text), required("snapshot_id", text), required("external_id", text)),
+	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...))),
+	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", "选择外部匹配冲突的候选版本", "外部匹配", write, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("external_id", text)),
 	endpoint("GET admin/curation/relaxed-matches/counts", "count_relaxed_matches", "统计放宽匹配的发行", "外部匹配", read),
-	endpoint("GET admin/curation/relaxed-matches", "list_relaxed_matches", "列出放宽匹配的发行", "外部匹配", read, pageNumber, pageSize, optional("scope", text)),
-	endpoint("POST admin/curation/relaxed-matches/revert", "revert_relaxed_matches", "分段撤销放宽匹配", "外部匹配", write, required("scope", text), optional("cursor", text)),
-	endpoint("GET admin/curation/corrections", "list_corrections", "列出模型修正的发行和字段", "外部匹配", read, pageNumber, pageSize, optional("state", text)).redact("items.*.fields.field=lyrics", "items.*.fields.*.sources", "items.*.fields.*.directory_key"),
-	endpoint("POST admin/curation/corrections/revert", "revert_corrections", "撤销指定发行或全部模型修正", "外部匹配", write, optional("scope", text), optional("release_id", text)),
+	endpoint("GET admin/curation/relaxed-matches", "list_relaxed_matches", "列出放宽匹配的发行", "外部匹配", read, pageNumber, pageSize, optional("scope", stringEnum(append(apicontract.RelaxedMatchScopes(), "")...))),
+	endpoint("POST admin/curation/relaxed-matches/revert", "revert_relaxed_matches", "分段撤销放宽匹配", "外部匹配", write, required("scope", stringEnum(apicontract.RelaxedMatchScopes()...)), optional("cursor", text)),
+	endpoint("GET admin/curation/corrections", "list_corrections", "列出模型修正的发行和字段", "外部匹配", read, pageNumber, pageSize, optional("state", stringEnum(apicontract.CorrectionStates()...))).redact("items.*.fields.field=lyrics", "items.*.fields.*.sources", "items.*.fields.*.directory_key"),
+	endpoint("POST admin/curation/corrections/revert", "revert_corrections", "撤销指定发行或全部模型修正", "外部匹配", write, optional("scope", stringEnum(apicontract.CorrectionRevertScopes()...)), optional("release_id", text)),
 	endpoint("POST admin/curation/corrections/retry", "retry_corrections", "重新处理模型修正", "外部匹配", write),
 	endpoint("POST admin/curation/releases/{id}/correction", "retry_release_correction", "重新对这张发行提出模型修正", "外部匹配", write),
 	endpoint("GET admin/curation/releases/{id}/match-results", "get_match_results", "查询发行的外部匹配结果", "外部匹配", read),
 	endpoint("POST admin/curation/releases/{id}/recheck", "recheck_release", "重新查询一张发行的外部匹配", "外部匹配", write),
-	endpoint("POST admin/curation/releases/{id}/adopt-name", "adopt_musicbrainz_name", "采用MusicBrainz提供的名称", "外部匹配", reversible, required("target_id", text), required("field", text), required("basis_operation_id", text), revision),
+	endpoint("POST admin/curation/releases/{id}/adopt-name", "adopt_musicbrainz_name", "采用MusicBrainz提供的名称", "外部匹配", reversible, required("target_id", text), required("field", stringEnum(apicontract.MatchedNameFields()...)), required("basis_operation_id", text), revision),
 
 	endpoint("GET admin/curation/settings", "get_curation_settings", "查看自动整理设置", "自动整理设置", read),
 	endpoint("PUT admin/curation/settings", "update_curation_settings", "修改自动整理设置、模型和额度", "自动整理设置", write, optional("enabled", boolean), optional("paused", boolean), optional("model", text), optional("model_concurrency", integer), optional("daily_token_limit", `{}`), optional("max_request_tokens", integer)),
@@ -77,19 +104,19 @@ var Endpoints = []Endpoint{
 	endpoint("DELETE admin/curation/artist-web-search", "stop_artist_web_queue", "停止艺人联网整理", "艺人", write),
 	endpoint("GET artists/{id}/web-search", "get_artist_web_search", "查看艺人联网整理状态", "艺人", read),
 	endpoint("POST artists/{id}/web-search", "start_artist_web_search", "启动指定艺人的联网整理", "艺人", write),
-	endpoint("PUT artists/{id}/bio", "update_artist_bio", "修改艺人简介", "艺人", reversible, revision, required("text", text), required("lang", text)),
-	endpoint("PUT artists/{id}/links", "update_artist_links", "保存艺人来源链接", "艺人", reversible, revision, required("source", text), required("external_id", text)),
+	endpoint("PUT artists/{id}/bio", "update_artist_bio", "修改艺人简介", "艺人", reversible, revision, required("text", text), required("lang", stringEnum(apicontract.ArtistBioLanguages()...))),
+	endpoint("PUT artists/{id}/links", "update_artist_links", "保存艺人来源链接", "艺人", reversible, revision, required("source", stringEnum(apicontract.ArtistLinkSources()...)), required("external_id", text)),
 	endpoint("POST artists/{id}/link-preview", "preview_artist_link", "预览艺人来源链接", "艺人", read, required("url", text)),
-	endpoint("POST artists/{id}/media/reject", "reject_artist_media", "拒绝艺人素材", "艺人", write, revision, required("field", text)),
+	endpoint("POST artists/{id}/media/reject", "reject_artist_media", "拒绝艺人素材", "艺人", write, revision, required("field", stringEnum(apicontract.ArtistMediaFields()...))),
 	endpoint("POST admin/curation/exceptions/{id}/accept", "accept_artist_candidate", "采纳艺人身份或素材建议", "艺人", sensitive).redact("exception.input", "exception.evidence", "exception.preview"),
 	endpoint("POST admin/curation/exceptions/{id}/decline", "decline_artist_candidate", "拒绝艺人身份或素材建议", "艺人", write).redact("exception.input", "exception.evidence", "exception.preview"),
 
 	endpoint("GET artist-candidates", "list_artist_candidates", "列出重复艺人候选", "重复艺人", read, pageNumber, pageSize, optional("ignored", boolean)),
 	endpoint("GET artists/{id}/merged-sources", "get_merged_artists", "查看艺人已合并的来源", "重复艺人", read),
 	endpoint("POST artists/{id}/merge", "merge_artist", "合并重复艺人", "重复艺人", reversible, revision, required("source_artist_id", text), required("source_expected_revision", integer)),
-	endpoint("POST artists/{id}/split-preview", "preview_artist_split", "预览艺人拆分并取得依据", "重复艺人", read, required("mode", text), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema)),
-	endpoint("POST artists/{id}/split", "split_artist", "拆分艺人署名", "重复艺人", write, revision, required("mode", text), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema), required("basis", text), required("target", splitTarget)),
-	endpoint("PATCH artists/{id}/name", "rename_artist", "更新艺人名称", "重复艺人", reversible, revision, required("mode", text), optional("name", text)),
+	endpoint("POST artists/{id}/split-preview", "preview_artist_split", "预览艺人拆分并取得依据", "重复艺人", read, required("mode", stringEnum(apicontract.ArtistSplitModes()...)), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema)),
+	endpoint("POST artists/{id}/split", "split_artist", "拆分艺人署名", "重复艺人", write, revision, required("mode", stringEnum(apicontract.ArtistSplitModes()...)), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema), required("basis", text), required("target", splitTarget)),
+	endpoint("PATCH artists/{id}/name", "rename_artist", "更新艺人名称", "重复艺人", reversible, revision, required("mode", stringEnum(apicontract.ArtistRenameModes()...)), optional("name", text)),
 	endpoint("POST artists/{id}/candidate-ignore", "ignore_artist_candidate", "忽略或恢复重复艺人候选", "重复艺人", reversible, revision, required("other_artist_id", text), required("other_expected_revision", integer), required("key_pairs", keyPairs), required("ignored", boolean)),
 
 	endpoint("GET release-claims", "list_release_claims", "列出待认领的旧版本", "待认领", read, pageNumber, pageSize),
@@ -101,23 +128,23 @@ var Endpoints = []Endpoint{
 	endpoint("GET releases/{id}/merge-preview", "preview_release_merge", "预览发行合并并取得令牌", "元数据", read, required("source", text)),
 	endpoint("POST releases/{id}/merge", "merge_releases", "合并两个发行版本", "元数据", reversible, required("source_release_id", text), required("token", text)),
 	endpoint("GET releases/{id}/issues", "get_release_issues", "查看版本的元数据问题", "元数据", read).redact("fields.field=lyrics", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer"),
-	endpoint("GET release-issues", "list_release_issues", "列出需要核对的元数据问题", "元数据", read, pageNumber, pageSize, optional("status", text), optional("category", text)),
-	endpoint("POST releases/{id}/issue-review", "review_issue", "核对发行的元数据问题", "元数据", reversible, revision, required("issue", text), required("action", text), optional("basis", text)),
+	endpoint("GET release-issues", "list_release_issues", "列出需要核对的元数据问题", "元数据", read, pageNumber, pageSize, optional("status", stringEnum(apicontract.IssueListStatuses()...)), optional("category", stringEnum(apicontract.IssueListCategories()...))),
+	endpoint("POST releases/{id}/issue-review", "review_issue", "核对发行的元数据问题", "元数据", reversible, revision, required("issue", text), required("action", stringEnum(apicontract.IssueReviewActions()...)), optional("basis", text)),
 	endpoint("GET releases/{id}/evidence", "get_release_evidence", "查看版本的整理证据", "元数据", read).redact("fields.field=lyrics", "fields.*.evidence", "grouping.source_refs"),
 	endpoint("GET releases/{id}/corrections", "get_release_corrections", "查看发行字段修正", "元数据", read),
 	endpoint("PATCH releases/{id}/corrections", "correct_release", "修正发行元数据", "元数据", reversible, revision, correctionFields(catalog.EditableReleaseFields)),
 	endpoint("GET tracks/{id}/corrections", "get_track_corrections", "查看曲目字段修正", "元数据", read).redact("fields.field=lyrics"),
 	endpoint("PATCH tracks/{id}/corrections", "correct_track", "修正曲目元数据", "元数据", reversible, revision, correctionFields(catalog.EditableTrackFields)).redact("fields.field=lyrics"),
-	endpoint("POST releases/{id}/group", "change_group", "更改发行的专辑归组", "元数据", reversible, revision, required("action", text), optional("group_id", text)),
+	endpoint("POST releases/{id}/group", "change_group", "更改发行的专辑归组", "元数据", reversible, revision, required("action", stringEnum(apicontract.ReleaseGroupActions()...)), optional("group_id", text)),
 	endpoint("POST release-groups/{id}/default", "set_group_default", "设置专辑的默认版本", "元数据", reversible, revision, required("release_id", `{}`)),
 
-	endpoint("GET operations", "list_operations", "查询曲库操作记录", "操作记录", read, pageNumber, pageSize, optional("source", text), optional("provider", text), optional("batch_id", text), optional("release_id", text), optional("group_id", text), optional("artist_id", text)).redact("items.*.origin", "items.*.actor.username", "items.*.changes.fields.field=lyrics"),
+	endpoint("GET operations", "list_operations", "查询曲库操作记录", "操作记录", read, pageNumber, pageSize, optional("source", stringEnum(apicontract.OperationSourceCuration, "")), optional("provider", text), optional("batch_id", text), optional("release_id", text), optional("group_id", text), optional("artist_id", text)).redact("items.*.origin", "items.*.actor.username", "items.*.changes.fields.field=lyrics"),
 	endpoint("POST operations/{id}/revert", "revert_operation", "撤销指定的曲库操作", "操作记录", write).redact("fields.field=lyrics"),
 
 	endpoint("GET library-folders", "list_library_folders", "浏览可登记目录的绝对路径", "曲库设置", read, optional("root_id", text), optional("path", text)).unsafeOutput(),
 	endpoint("GET library-roots", "list_library_roots", "查看曲库目录和扫描间隔", "曲库设置", read).redact("items.*.path"),
 	endpoint("POST library-roots", "add_library_root", "添加曲库目录", "曲库设置", sensitive).user(folderPath).redact("path"),
-	endpoint("PATCH library-roots/{id}", "disable_library_root", "停用曲库目录", "曲库设置", write, revision, required("status", text)).redact("path"),
+	endpoint("PATCH library-roots/{id}", "disable_library_root", "停用曲库目录", "曲库设置", write, revision, required("status", stringEnum(apicontract.LibraryRootDisabled))).redact("path"),
 	endpoint("POST library-roots/{id}/restore", "restore_library_root", "恢复曲库目录", "曲库设置", write, revision).redact("path"),
 	endpoint("POST library-roots/{id}/relocate", "relocate_library_root", "更换曲库目录的位置", "曲库设置", sensitive, revision).user(folderPath).redact("path"),
 	endpoint("PUT library-roots/{id}/scan-interval", "set_root_scan_interval", "设置曲库目录扫描间隔", "曲库设置", write, required("poll_interval_minutes", integer)),
@@ -127,7 +154,7 @@ var Endpoints = []Endpoint{
 	endpoint("GET scan-schedule", "get_scan_schedule", "查看定时扫描设置", "曲库设置", read),
 	endpoint("PUT scan-schedule", "set_scan_schedule", "保存定时扫描时间", "曲库设置", write, required("enabled", boolean), required("hour", integer)),
 	endpoint("GET scans", "list_scans", "列出扫描记录", "曲库设置", read, pageNumber, pageSize).redact("items.*.root_progress.name"),
-	endpoint("POST scans", "start_scan", "启动曲库扫描", "曲库设置", write, optional("mode", text)).redact("root_progress.name"),
+	endpoint("POST scans", "start_scan", "启动曲库扫描", "曲库设置", write, optional("mode", stringEnum(apicontract.ScanModes()...))).redact("root_progress.name"),
 	endpoint("GET scans/active", "get_active_scan", "查看正在运行的扫描", "曲库设置", read).redact("scan.root_progress.name"),
 	endpoint("GET scans/{id}", "get_scan", "查看一次扫描的状态", "曲库设置", read).redact("root_progress.name"),
 	endpoint("POST scans/{id}/cancel", "cancel_scan", "取消扫描", "曲库设置", write).redact("root_progress.name"),
@@ -146,18 +173,18 @@ var Endpoints = []Endpoint{
 	endpoint("POST system/backups/deletions", "delete_backups", "批量删除指定备份", "备份", sensitive, required("names", stringsSchema)).redact("overview.status.directory"),
 
 	endpoint("GET admin/network/proxy", "get_network_proxy", "查看出站网络代理配置", "网络", read).redact("host", "username"),
-	endpoint("PUT admin/network/proxy", "set_network_proxy", "设置出站网络代理", "网络", sensitive, required("enabled", boolean), required("scheme", text), optional("host", text), optional("port", integer), optional("username", text), required("version", integer)).user(proxyPassword).redact("host", "username"),
-	endpoint("POST admin/network/proxy/test", "test_network_proxy", "测试出站代理连接", "网络", sensitive, optional("enabled", boolean), required("scheme", text), required("host", text), required("port", integer), optional("username", text), optional("version", integer)).user(proxyPassword),
+	endpoint("PUT admin/network/proxy", "set_network_proxy", "设置出站网络代理", "网络", sensitive, required("enabled", boolean), required("scheme", stringEnum(apicontract.ProxySchemes()...)), optional("host", text), optional("port", integer), optional("username", text), required("version", integer)).user(proxyPassword).redact("host", "username"),
+	endpoint("POST admin/network/proxy/test", "test_network_proxy", "测试出站代理连接", "网络", sensitive, optional("enabled", boolean), required("scheme", stringEnum(apicontract.ProxySchemes()...)), required("host", text), required("port", integer), optional("username", text), optional("version", integer)).user(proxyPassword),
 
 	endpoint("GET admin/upnp/settings", "get_lan_settings", "查看局域网设备发现与共享设置", "局域网设备", read),
 	endpoint("PUT admin/upnp/settings", "set_lan_settings", "修改局域网设备发现和共享设置", "局域网设备", sensitive, optional("enabled", boolean), optional("shared", boolean), optional("slimproto_enabled", boolean), optional("upnp_enabled", boolean), optional("cast_enabled", boolean), optional("airplay_enabled", boolean)),
 	endpoint("GET admin/upnp/devices", "list_lan_devices", "查看局域网设备和分配情况", "局域网设备", read).redact("items.*.address"),
-	endpoint("POST admin/upnp/devices", "add_lan_device", "登记局域网播放设备", "局域网设备", sensitive, required("address", text), optional("kind", text)).redact("address"),
+	endpoint("POST admin/upnp/devices", "add_lan_device", "登记局域网播放设备", "局域网设备", sensitive, required("address", text), optional("kind", stringEnum(append(apicontract.ManualLANDeviceKinds(), "")...))).redact("address"),
 	endpoint("DELETE admin/upnp/devices/{udn}", "remove_lan_device", "移除局域网播放设备", "局域网设备", sensitive),
 	endpoint("POST admin/upnp/devices/{udn}/pair/start", "begin_pairing", "开始局域网设备配对", "局域网设备", sensitive),
 	endpoint("POST admin/upnp/devices/{udn}/pair/finish", "finish_pairing", "完成局域网设备配对", "局域网设备", sensitive).user(tool.UserField{Name: "pin", Label: "设备配对码", Secret: true}),
 	endpoint("PUT admin/upnp/devices/{udn}/grants", "set_lan_grants", "分配设备给指定成员", "局域网设备", sensitive, required("user_ids", stringsSchema)),
-	endpoint("PUT admin/upnp/devices/{udn}/format", "set_lan_format", "设置设备播放格式", "局域网设备", write, required("codec", text), optional("max_sample_rate", `{}`), optional("max_bit_depth", integer), optional("volume", text)),
+	endpoint("PUT admin/upnp/devices/{udn}/format", "set_lan_format", "设置设备播放格式", "局域网设备", write, required("codec", stringEnum(apicontract.LANDeviceCodecs()...)), optional("max_sample_rate", `{}`), optional("max_bit_depth", integer), optional("volume", stringEnum(apicontract.SlimProtoVolumeModes()...))),
 
 	endpoint("GET admin/subsonic", "get_subsonic_settings", "查看第三方客户端开关", "第三方客户端", read),
 	endpoint("PUT admin/subsonic", "set_subsonic_enabled", "修改第三方客户端开关", "第三方客户端", sensitive, required("enabled", boolean)),
@@ -167,7 +194,7 @@ var Endpoints = []Endpoint{
 	endpoint("DELETE admin/plugins/{id}", "remove_plugin", "卸载数据源插件", "数据源插件", sensitive),
 
 	endpoint("GET me/steward/settings", "get_model_settings", "查看当前管理员的管家模型设置", "Agent 设置", read).redact("key_last_four", "search_key_last_four", "endpoint", "searxng_url"),
-	endpoint("PUT me/steward/settings", "update_model_settings", "更新管家模型和搜索设置", "Agent 设置", sensitive, optional("reasoning_effort", text), optional("search_source", text), optional("searxng_url", text), optional("endpoint", text), optional("protocol", text), optional("model", text), optional("review_model", text), optional("display_name", text), optional("default_mode", text), optional("overrides", modelOverrides)).user(modelKey, tool.UserField{Name: "search_key", Label: "搜索密钥", Secret: true, Optional: true, EmptyAsNull: true}).redact("key_last_four", "search_key_last_four", "endpoint", "searxng_url"),
+	endpoint("PUT me/steward/settings", "update_model_settings", "更新管家模型和搜索设置", "Agent 设置", sensitive, optional("reasoning_effort", stringEnum(apicontract.ReasoningEfforts()...)), optional("search_source", stringEnum(apicontract.SearchSources()...)), optional("searxng_url", text), optional("endpoint", text), optional("protocol", stringEnum(append(apicontract.ModelProtocols(), "")...)), optional("model", text), optional("review_model", text), optional("display_name", text), optional("default_mode", stringEnum(apicontract.ConversationModes()...)), optional("overrides", modelOverrides)).user(modelKey, tool.UserField{Name: "search_key", Label: "搜索密钥", Secret: true, Optional: true, EmptyAsNull: true}).redact("key_last_four", "search_key_last_four", "endpoint", "searxng_url"),
 	endpoint("POST me/steward/settings/probe", "probe_model", "探测管家模型连接与工具能力", "Agent 设置", sensitive, optional("endpoint", text), optional("model", text)).user(modelKey).redact("key_last_four", "search_key_last_four", "endpoint", "searxng_url"),
 	endpoint("POST me/steward/settings/search-test", "test_search", "测试管家网页搜索", "Agent 设置", read),
 	endpoint("GET admin/steward/settings", "get_instance_settings", "查看成员使用管家的权限", "Agent 设置", read),

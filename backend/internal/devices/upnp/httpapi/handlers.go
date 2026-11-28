@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/cast"
 	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
@@ -133,7 +134,7 @@ func (h *Handlers) add(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Kind == "" {
-		body.Kind = "upnp"
+		body.Kind = apicontract.LANDeviceUPnP
 	}
 	item, err := h.service.Add(r.Context(), body.Kind, body.Address)
 	respond(w, r, item, err)

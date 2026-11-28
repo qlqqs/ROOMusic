@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
 )
 
@@ -71,7 +72,7 @@ func (s *Service) configureSlimPlayer(ctx context.Context, key string, declared 
 }
 
 func (s *Service) setSlimFormat(ctx context.Context, key string, f DeviceFormat) (DeviceFormat, error) {
-	if f.Codec != "flac" || f.MaxBitDepth != 0 || (f.Volume != "number" && f.Volume != "fixed") {
+	if f.Codec != apicontract.LANCodecFLAC || f.MaxBitDepth != 0 || !slices.Contains(apicontract.SlimProtoVolumeModes(), f.Volume) {
 		return DeviceFormat{}, ErrSlimProtoFormat
 	}
 	switch f.MaxSampleRate {

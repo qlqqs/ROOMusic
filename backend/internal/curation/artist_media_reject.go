@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -34,9 +35,9 @@ func (k manualMediaKind) displayed(ctx context.Context, q operations.Queryer, ca
 func (w *Writer) RejectArtistMedia(ctx context.Context, r ArtistEditRequest, field string) (operations.Result, error) {
 	manual, auto := manualImageKind(w), artistImageKind(w)
 	switch field {
-	case "bio":
+	case apicontract.ArtistMediaBio:
 		manual, auto = manualBioKind(w), artistBioKind(w)
-	case "image":
+	case apicontract.ArtistMediaImage:
 	default:
 		return operations.Result{}, operations.Invalid("invalid_input", "艺人资料字段无效")
 	}

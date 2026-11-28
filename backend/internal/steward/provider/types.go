@@ -4,6 +4,8 @@ package provider
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 )
 
 // Protocol 标记不透明内容所属的模型协议。
@@ -11,11 +13,11 @@ type Protocol string
 
 const (
 	// ProtocolOpenAI 表示兼容 Chat Completions 的协议。
-	ProtocolOpenAI Protocol = "openai"
+	ProtocolOpenAI Protocol = apicontract.ModelProtocolOpenAI
 	// ProtocolResponses 表示 OpenAI Responses 协议。
-	ProtocolResponses Protocol = "responses"
+	ProtocolResponses Protocol = apicontract.ModelProtocolResponses
 	// ProtocolMessages 表示兼容 Anthropic Messages 的协议。
-	ProtocolMessages Protocol = "messages"
+	ProtocolMessages Protocol = apicontract.ModelProtocolMessages
 )
 
 // Role 是运行时消息的角色，系统提示单独放在 Request 中。

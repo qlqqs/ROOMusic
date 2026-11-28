@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -29,8 +30,8 @@ const (
 
 // 核对请求的两个动作。
 const (
-	IssueReview   = "review"
-	IssueUnreview = "unreview"
+	IssueReview   = apicontract.IssueReview
+	IssueUnreview = apicontract.IssueUnreview
 )
 
 // ReviewableIssue 报告 issue 是否是可以核对的问题。

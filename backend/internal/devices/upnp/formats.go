@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 )
 
 type DeviceFormat struct {
@@ -118,10 +121,10 @@ func (s *Service) SetFormat(ctx context.Context, udn string, f DeviceFormat) (De
 	if deviceKind(udn) == "airplay" {
 		return s.setAirPlayFormat(ctx, udn, f)
 	}
-	if deviceKind(udn) != "cast" || f.MaxBitDepth != 0 || (f.Codec != "mp3" && f.Codec != "aac" && f.Codec != "flac") {
+	if deviceKind(udn) != "cast" || f.MaxBitDepth != 0 || !slices.Contains(apicontract.CastCodecs(), f.Codec) {
 		return DeviceFormat{}, ErrFormat
 	}
-	if f.MaxSampleRate != 44100 && f.MaxSampleRate != 48000 && !(f.Codec == "flac" && f.MaxSampleRate == 96000) {
+	if f.MaxSampleRate != 44100 && f.MaxSampleRate != 48000 && !(f.Codec == apicontract.LANCodecFLAC && f.MaxSampleRate == 96000) {
 		return DeviceFormat{}, ErrFormat
 	}
 	if err := s.requireDevice(ctx, udn); err != nil {
@@ -135,7 +138,7 @@ func (s *Service) SetFormat(ctx context.Context, udn string, f DeviceFormat) (De
 func (s *Service) setAirPlayFormat(ctx context.Context, key string, f DeviceFormat) (DeviceFormat, error) {
 	standard := f.MaxSampleRate == 44100 && f.MaxBitDepth == 16
 	high := f.MaxSampleRate == 48000 && f.MaxBitDepth == 24
-	if f.Codec != "alac" || !(standard || high) {
+	if f.Codec != apicontract.LANCodecALAC || !(standard || high) {
 		return DeviceFormat{}, ErrAirPlayFormat
 	}
 	row, ok := s.protocols["airplay"].registry.Lookup(key)

@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -107,12 +108,12 @@ func (s *ArtistSplitScope) Normalize() error {
 		return err
 	}
 	switch s.Mode {
-	case "aliases":
+	case apicontract.ArtistSplitAliases:
 		if len(s.GroupIDs) != 0 {
 			return invalidArtistScope()
 		}
 		s.GroupIDs = nil
-	case "albums":
+	case apicontract.ArtistSplitAlbums:
 		s.GroupIDs, err = artistIDs(s.GroupIDs, maxArtistGroups, true)
 	default:
 		return invalidArtistScope()
@@ -148,7 +149,7 @@ func (r *ArtistSplitRequest) Normalize() error {
 	}
 	r.Basis = strings.ToLower(r.Basis)
 	switch r.Target.Kind {
-	case "new":
+	case apicontract.ArtistSplitNew:
 		if r.Target.ArtistID != "" || r.Target.ExpectedRevision != 0 {
 			return invalidArtistScope()
 		}
@@ -159,7 +160,7 @@ func (r *ArtistSplitRequest) Normalize() error {
 			}
 			r.Target.DisplayName = &value
 		}
-	case "restore":
+	case apicontract.ArtistSplitRestore:
 		if r.Target.DisplayName != nil {
 			return invalidArtistScope()
 		}
@@ -192,7 +193,7 @@ func (r *ArtistRenameRequest) Normalize() error {
 	}
 	r.ArtistID = strings.ToLower(r.ArtistID)
 	switch r.Mode {
-	case "set":
+	case apicontract.ArtistRenameSet:
 		if r.Name == nil {
 			return operations.Invalid("invalid_artist_name", "艺人名不能为空")
 		}
@@ -201,7 +202,7 @@ func (r *ArtistRenameRequest) Normalize() error {
 			return err
 		}
 		r.Name = &name
-	case "auto":
+	case apicontract.ArtistRenameAuto:
 		if r.Name != nil {
 			return operations.Invalid("invalid_input", "恢复自动名称不能带名称")
 		}

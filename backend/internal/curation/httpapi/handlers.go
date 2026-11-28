@@ -5,16 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 type Matcher interface {
@@ -59,7 +60,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if !decode(w, r, &body) {
 			return
 		}
-		if !(body.Scope == "all" && body.Release == "" || (body.Scope == "release" || body.Scope == "") && uuid.Valid(body.Release)) {
+		if !(body.Scope == apicontract.CorrectionRevertAll && body.Release == "" || (body.Scope == apicontract.CorrectionRevertRelease || body.Scope == "") && uuid.Valid(body.Release)) {
 			h.respond(w, r, nil, operations.Invalid("invalid_input", "请选择全部或指定一张发行"))
 			return
 		}
@@ -86,7 +87,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		}
 		scope := r.URL.Query().Get("scope")
 		if scope == "" {
-			scope = "all"
+			scope = apicontract.RelaxedMatchAll
 		}
 		rows, err := h.writer.RelaxedMatches(r.Context(), scope, page, size)
 		h.respond(w, r, rows, err)

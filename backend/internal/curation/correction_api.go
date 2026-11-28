@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -42,10 +44,10 @@ func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, er
 	return p, err
 }
 func (w *Writer) Corrections(ctx context.Context, page, size int, states ...string) (json.RawMessage, error) {
-	if len(states) > 1 || (len(states) == 1 && states[0] != "active" && states[0] != "inactive") {
+	if len(states) > 1 || (len(states) == 1 && !slices.Contains(apicontract.CorrectionStates(), states[0])) {
 		return nil, operations.Invalid("invalid_input", "模型修正状态无效")
 	}
-	active := len(states) == 0 || states[0] == "active"
+	active := len(states) == 0 || states[0] == apicontract.CorrectionActive
 	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, corrected AS (
    SELECT v.release_id,bool_or(`+correctionActive+`) active
    FROM curation_correction_values v JOIN visible e ON e.id=v.release_id GROUP BY v.release_id

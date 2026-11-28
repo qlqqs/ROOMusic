@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
@@ -19,8 +20,8 @@ import (
 
 // 归组的两个动作。
 const (
-	GroupJoin   = "join"
-	GroupDetach = "detach"
+	GroupJoin   = apicontract.GroupJoin
+	GroupDetach = apicontract.GroupDetach
 )
 
 // GroupChangeRequest 是一次已校验的归组请求：Action 是 join 或 detach，join 时 GroupID 是目标组（小写 UUID）。

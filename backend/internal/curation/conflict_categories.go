@@ -1,9 +1,13 @@
 package curation
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
+)
 
 // 顺序也是列表中类别的展示顺序。未登记的代码统一归入 other。
-var conflictCategories = []string{"structure", "duration", "text", "identifier", "grouping", "other"}
+var conflictCategories = apicontract.ConflictCategories()
 
 var conflictCategoryCodes = map[string][]string{
 	"structure":  {"track_count", "media_count_mismatch", "position_conflict", "inferred_positions", "flattened_discs", "disc_fuzzy", "disc_spread"},

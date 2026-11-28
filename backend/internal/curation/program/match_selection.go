@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -18,7 +19,7 @@ import (
 
 func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, in curation.MatchChoice) (curation.ReleaseMatchResult, error) {
 	var out curation.ReleaseMatchResult
-	if !uuid.Valid(id) || !uuid.Valid(key) || !uuid.Valid(in.ExternalID) || !uuid.Valid(in.SnapshotID) || in.Source != "musicbrainz" {
+	if !uuid.Valid(id) || !uuid.Valid(key) || !uuid.Valid(in.ExternalID) || !uuid.Valid(in.SnapshotID) || in.Source != apicontract.MusicBrainz {
 		return out, operations.Invalid("invalid_input", "选择参数无效")
 	}
 	// 在多步治理操作之间串行化同张发行的选择。事务关闭自动释放锁。

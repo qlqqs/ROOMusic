@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -48,8 +49,8 @@ func (r *Reverter) RevertScope(ctx context.Context, actorID string, scope Scope,
 		return RevertResult{}, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
 	}
 	switch {
-	case scope.Kind == "batch" && uuid.Valid(scope.ID) && scope.Provider == "":
-	case scope.Kind == "provider" && scope.ID == "" && providerPattern.MatchString(scope.Provider):
+	case scope.Kind == apicontract.CurationRevertBatch && uuid.Valid(scope.ID) && scope.Provider == "":
+	case scope.Kind == apicontract.CurationRevertProvider && scope.ID == "" && providerPattern.MatchString(scope.Provider):
 	default:
 		return RevertResult{}, operations.Invalid("invalid_input", "撤销范围无效")
 	}

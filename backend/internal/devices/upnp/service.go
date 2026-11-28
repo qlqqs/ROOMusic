@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/cast"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
@@ -65,9 +66,9 @@ func NewService(ctx context.Context, db *sql.DB, registry *Registry, credentials
 	s := &Service{
 		lifecycle: ctx, db: db, registry: registry, cast: receivers, airplayCredentials: credentials, clock: ptp.Client{Address: ptpAddress}, pendingPIN: make(map[string]*pinChallenge),
 		protocols: map[string]*protocol{
-			"upnp":    {registry: registry},
-			"cast":    {registry: castRegistry{receivers}},
-			"airplay": {registry: airplayRegistry{airplay.NewRegistryWithLogger(registry.logger)}},
+			apicontract.LANDeviceUPnP:    {registry: registry},
+			apicontract.LANDeviceCast:    {registry: castRegistry{receivers}},
+			apicontract.LANDeviceAirPlay: {registry: airplayRegistry{airplay.NewRegistryWithLogger(registry.logger)}},
 		},
 	}
 	s.slim = slimproto.NewRegistry("", registry.logger, s.configureSlimPlayer)
@@ -326,7 +327,7 @@ func disabledProtocol(kind string) error {
 func (s *Service) Add(ctx context.Context, kind, address string) (AdminDevice, error) {
 	s.mu.RLock()
 	p := s.protocols[kind]
-	if p == nil || kind == "slimproto" {
+	if p == nil || !slices.Contains(apicontract.ManualLANDeviceKinds(), kind) {
 		s.mu.RUnlock()
 		return AdminDevice{}, ErrKind
 	}

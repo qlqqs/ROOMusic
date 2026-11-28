@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 )
@@ -24,15 +26,15 @@ const (
 
 // 问题列表的状态与类别筛选。
 const (
-	IssueStatusOpen     = "open"
-	IssueStatusReviewed = "reviewed"
+	IssueStatusOpen     = apicontract.IssueStatusOpen
+	IssueStatusReviewed = apicontract.IssueStatusReviewed
 
-	IssueCategoryFields                = "fields"
-	IssueCategoryUncertain             = "uncertain"
-	IssueCategoryModelExternalMismatch = "model_external_mismatch"
-	IssueCategoryModelRejected         = "model_rejected"
-	IssueCategoryGrouping              = "grouping"
-	IssueCategoryMissingTracks         = "missing_tracks"
+	IssueCategoryFields                = apicontract.IssueCategoryFields
+	IssueCategoryUncertain             = apicontract.IssueCategoryUncertain
+	IssueCategoryModelExternalMismatch = apicontract.IssueCategoryModelExternalMismatch
+	IssueCategoryModelRejected         = apicontract.IssueCategoryModelRejected
+	IssueCategoryGrouping              = apicontract.IssueCategoryGrouping
+	IssueCategoryMissingTracks         = apicontract.IssueCategoryMissingTracks
 )
 
 // IssueListParams 是问题列表的已校验参数：Status 是 open 或 reviewed，Category 为空表示全部类别，Page 与 PageSize 都大于 0。
@@ -517,7 +519,7 @@ func ParseIssueListStatus(values []string) (string, bool) {
 	switch {
 	case len(values) == 0:
 		return IssueStatusOpen, true
-	case len(values) == 1 && (values[0] == IssueStatusOpen || values[0] == IssueStatusReviewed):
+	case len(values) == 1 && slices.Contains(apicontract.IssueListStatuses(), values[0]):
 		return values[0], true
 	}
 	return "", false
@@ -527,11 +529,8 @@ func ParseIssueListCategory(values []string) (string, bool) {
 	switch {
 	case len(values) == 0:
 		return "", true
-	case len(values) == 1:
-		switch values[0] {
-		case IssueCategoryFields, IssueCategoryGrouping, IssueCategoryMissingTracks, IssueCategoryUncertain, IssueCategoryModelExternalMismatch, IssueCategoryModelRejected:
-			return values[0], true
-		}
+	case len(values) == 1 && slices.Contains(apicontract.IssueListCategories(), values[0]):
+		return values[0], true
 	}
 	return "", false
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
@@ -96,7 +97,7 @@ func (handlers *Handlers) listOperations(responseWriter http.ResponseWriter, req
 	}
 	query := request.URL.Query()
 	params := operations.ListParams{Page: page, PageSize: pageSize, Source: query.Get("source"), Provider: query.Get("provider"), BatchID: query.Get("batch_id")}
-	if params.Source != "" && params.Source != "curation" {
+	if params.Source != "" && params.Source != apicontract.OperationSourceCuration {
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "操作来源无效")
 		return
 	}

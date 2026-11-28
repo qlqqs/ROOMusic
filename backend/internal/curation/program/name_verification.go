@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -25,7 +26,7 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []cura
 	}
 	if m.Level == "release_group" {
 		if all && m.GroupID != "" && e.ReleaseGroupMatchID == m.GroupID && m.GroupTitle != "" {
-			return []curation.VerificationCandidate{{ReleaseID: e.ID, Field: "title", Before: e.Title, After: m.GroupTitle, ExternalID: m.GroupID, ExternalType: "release_group"}}
+			return []curation.VerificationCandidate{{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title, After: m.GroupTitle, ExternalID: m.GroupID, ExternalType: "release_group"}}
 		}
 		if v := groupTitleCandidate(e, m.GroupID, m.GroupTitle); v != nil {
 			return []curation.VerificationCandidate{*v}
@@ -55,8 +56,8 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []cura
 		if e.ExternalID != r.ID {
 			return nil
 		}
-		add("", "title", e.Title, r.Title, r.ID, e.Authenticity["title"], e.Corrected["title"] || e.Automatic["title"])
-		add("", "album_artist", e.AlbumArtist, credits(r.Artists), r.ID, e.Authenticity["album_artist"], e.Corrected["album_artist"] || e.Automatic["album_artist"])
+		add("", apicontract.MatchedNameTitle, e.Title, r.Title, r.ID, e.Authenticity["title"], e.Corrected["title"] || e.Automatic["title"])
+		add("", apicontract.MatchedNameAlbumArtist, e.AlbumArtist, credits(r.Artists), r.ID, e.Authenticity["album_artist"], e.Corrected["album_artist"] || e.Automatic["album_artist"])
 		for _, disc := range r.Media {
 			for _, t := range disc.Tracks {
 				recordings[t.RecordingID] = t
@@ -80,8 +81,8 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []cura
 		if !ok || t.ExternalID != ext.RecordingID {
 			continue
 		}
-		add(t.ID, "title", t.Title, cmp.Or(ext.Title, ext.RecordingTitle), ext.RecordingID, t.Authenticity["title"], t.TitleCorrected || t.TitleAutomatic)
-		add(t.ID, "artist", t.Artist, credits(ext.Artists), ext.RecordingID, t.Authenticity["artist"], t.ArtistCorrected || t.ArtistAutomatic)
+		add(t.ID, apicontract.MatchedNameTitle, t.Title, cmp.Or(ext.Title, ext.RecordingTitle), ext.RecordingID, t.Authenticity["title"], t.TitleCorrected || t.TitleAutomatic)
+		add(t.ID, apicontract.MatchedNameArtist, t.Artist, credits(ext.Artists), ext.RecordingID, t.Authenticity["artist"], t.ArtistCorrected || t.ArtistAutomatic)
 	}
 	return values
 }
@@ -91,7 +92,7 @@ func groupTitleCandidate(e catalog.CurationEvidence, id, title string) *curation
 		e.Authenticity["title"] != metadata.Real || e.Title == "" || e.Corrected["title"] || e.Automatic["title"] {
 		return nil
 	}
-	return &curation.VerificationCandidate{ReleaseID: e.ID, Field: "title", Before: e.Title, After: title,
+	return &curation.VerificationCandidate{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title, After: title,
 		ExternalType: "release_group", ExternalID: id, ExternalValue: title, Structure: true}
 }
 

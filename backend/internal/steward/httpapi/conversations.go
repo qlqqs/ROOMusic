@@ -3,9 +3,11 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
@@ -85,7 +87,7 @@ func (h *Handlers) conversationPage(w http.ResponseWriter, r *http.Request, user
 }
 
 func validConversationMode(mode string) bool {
-	return mode == "assistant" || mode == "steward" || mode == "operator"
+	return slices.Contains(apicontract.ConversationModes(), mode)
 }
 
 func (h *Handlers) createConversation(w http.ResponseWriter, r *http.Request, user identity.User) {

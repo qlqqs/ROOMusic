@@ -6,11 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
 )
@@ -98,7 +100,7 @@ func (s *Service) publish(v Settings, ciphertext []byte) {
 
 func (e *Endpoint) validate(required bool) error {
 	e.Host = strings.TrimSpace(e.Host)
-	if e.Scheme != "http" && e.Scheme != "socks5" {
+	if !slices.Contains(apicontract.ProxySchemes(), e.Scheme) {
 		return ErrInvalid
 	}
 	if required && (e.Port == nil || e.Host == "") {

@@ -7,7 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 )
 
 // ToolSupport 是通过实际流式请求取得的工具能力结论。
@@ -15,11 +18,11 @@ type ToolSupport string
 
 const (
 	// ToolSupportSupported 表示完整流中调用了探测工具且结束原因要求执行工具。
-	ToolSupportSupported ToolSupport = "supported"
+	ToolSupportSupported ToolSupport = apicontract.ToolSupportSupported
 	// ToolSupportUnsupported 表示端点明确报告不支持工具调用。
-	ToolSupportUnsupported ToolSupport = "unsupported"
+	ToolSupportUnsupported ToolSupport = apicontract.ToolSupportUnsupported
 	// ToolSupportUnconfirmed 表示未探测、未调用工具或失败原因不足以判断能力。
-	ToolSupportUnconfirmed ToolSupport = "unconfirmed"
+	ToolSupportUnconfirmed ToolSupport = apicontract.ToolSupportUnconfirmed
 )
 
 // Model 是端点模型列表中的模型，不从列表推断客户端工具能力。
@@ -311,14 +314,14 @@ func toolFailure(err error) (ToolSupport, error) {
 type NativeSearchSupport string
 
 const (
-	NativeSearchSupported   NativeSearchSupport = "supported"
-	NativeSearchUnsupported NativeSearchSupport = "unsupported"
-	NativeSearchUnknown     NativeSearchSupport = "unknown"
+	NativeSearchSupported   NativeSearchSupport = apicontract.NativeSearchSupported
+	NativeSearchUnsupported NativeSearchSupport = apicontract.NativeSearchUnsupported
+	NativeSearchUnknown     NativeSearchSupport = apicontract.NativeSearchUnknown
 )
 
 // ValidNativeSearch 校验设置覆盖项，不从模型名称推断能力。
 func ValidNativeSearch(value NativeSearchSupport) bool {
-	return value == NativeSearchSupported || value == NativeSearchUnsupported || value == NativeSearchUnknown
+	return slices.Contains(apicontract.NativeSearchOverrides(), string(value))
 }
 
 // UnmarshalJSON 只提取当前模型的搜索能力，不将供应方能力字典扩展成设置接口。

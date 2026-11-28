@@ -7,13 +7,14 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
-	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
 
 func invalidInput(w http.ResponseWriter, r *http.Request) {
@@ -100,5 +101,5 @@ func normalizeHost(host string) string {
 }
 
 func validProtocol(protocol string) bool {
-	return protocol == string(provider.ProtocolOpenAI) || protocol == string(provider.ProtocolMessages) || protocol == string(provider.ProtocolResponses)
+	return slices.Contains(apicontract.ModelProtocols(), protocol)
 }

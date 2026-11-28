@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -61,7 +62,7 @@ func readArtistLinkRows(ctx context.Context, q operations.Queryer, id string) ([
 func (w *Writer) artistLinkSpec(ctx context.Context, r ArtistLinkRequest) (operations.Spec, error) {
 	key, ok := operations.NormalizeKey(r.Key)
 	if !ok || !uuid.Valid(r.ArtistID) || r.ExpectedRevision < 1 ||
-		!(r.ExternalSource == "musicbrainz" && uuid.Valid(r.ExternalID) || r.ExternalSource == "wikidata" && sources.ValidWikidataID(r.ExternalID)) {
+		!(r.ExternalSource == apicontract.MusicBrainz && uuid.Valid(r.ExternalID) || r.ExternalSource == apicontract.Wikidata && sources.ValidWikidataID(r.ExternalID)) {
 		return operations.Spec{}, operations.Invalid("invalid_input", "艺人、外部对应、版本或幂等键无效")
 	}
 	fp := operations.Fingerprint(map[string]any{"type": operations.TypeArtistLink, "artist_id": r.ArtistID, "source": r.ExternalSource, "external_id": r.ExternalID, "expected_revision": r.ExpectedRevision, "writer": r.Source, "batch_id": r.BatchID, "conversation_id": r.ConversationID, "confirmed_by": r.ConfirmedBy})
@@ -79,7 +80,7 @@ func (w *Writer) artistLinkSpec(ctx context.Context, r ArtistLinkRequest) (opera
 
 func (w *Writer) ApplyArtistLink(ctx context.Context, gate *Sources, r ArtistLinkRequest) (ArtistLinkApplied, error) {
 	r.ArtistID = strings.ToLower(r.ArtistID)
-	if r.ExternalSource == "musicbrainz" {
+	if r.ExternalSource == apicontract.MusicBrainz {
 		r.ExternalID = strings.ToLower(r.ExternalID)
 	}
 	spec, err := w.artistLinkSpec(ctx, r)

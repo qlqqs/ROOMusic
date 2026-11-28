@@ -7,10 +7,12 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
@@ -175,13 +177,13 @@ func (h *Handlers) putSettings(w http.ResponseWriter, r *http.Request, user iden
 }
 
 func validSettingsInput(input *settingsInput) bool {
-	if input.ReasoningEffort != nil && *input.ReasoningEffort != "low" && *input.ReasoningEffort != "medium" && *input.ReasoningEffort != "high" {
+	if input.ReasoningEffort != nil && !slices.Contains(apicontract.ReasoningEfforts(), *input.ReasoningEffort) {
 		return false
 	}
 	if input.DefaultMode != nil && !validConversationMode(*input.DefaultMode) {
 		return false
 	}
-	if input.SearchSource != nil && *input.SearchSource != "none" && *input.SearchSource != "searxng" && *input.SearchSource != "tavily" && *input.SearchSource != "native" {
+	if input.SearchSource != nil && !slices.Contains(apicontract.SearchSources(), *input.SearchSource) {
 		return false
 	}
 	if input.SearXNGURL != nil {
@@ -237,7 +239,7 @@ func validSettingsInput(input *settingsInput) bool {
 				return false
 			}
 		}
-		if o.ToolSupport != nil && *o.ToolSupport != provider.ToolSupportSupported && *o.ToolSupport != provider.ToolSupportUnsupported && *o.ToolSupport != provider.ToolSupportUnconfirmed {
+		if o.ToolSupport != nil && !slices.Contains(apicontract.ToolSupportOverrides(), string(*o.ToolSupport)) {
 			return false
 		}
 	}

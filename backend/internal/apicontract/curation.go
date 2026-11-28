@@ -1,0 +1,47 @@
+// Package apicontract 提供后端接口和管家工具共用的固定参数取值。
+package apicontract
+
+// 冲突类别按外部匹配页的展示顺序排列。
+func ConflictCategories() []string {
+	return []string{"structure", "duration", "text", "identifier", "grouping", "other"}
+}
+
+const RelaxedMatchAll = "all"
+
+func RelaxedMatchScopes() []string { return []string{RelaxedMatchAll, "version_uncertain"} }
+
+const CorrectionActive = "active"
+
+func CorrectionStates() []string { return []string{CorrectionActive, "inactive"} }
+
+const (
+	CorrectionRevertAll     = "all"
+	CorrectionRevertRelease = "release"
+	CurationRevertBatch     = "batch"
+	CurationRevertProvider  = "provider"
+)
+
+func CorrectionRevertScopes() []string {
+	return []string{CorrectionRevertAll, CorrectionRevertRelease, ""}
+}
+
+func CurationRevertKinds() []string { return []string{CurationRevertBatch, CurationRevertProvider} }
+
+const (
+	MusicBrainz = "musicbrainz"
+	Wikidata    = "wikidata"
+
+	MatchedNameTitle       = "title"
+	MatchedNameAlbumArtist = "album_artist"
+	MatchedNameArtist      = "artist"
+	ArtistMediaBio         = "bio"
+	ArtistMediaImage       = "image"
+)
+
+func MatchedNameFields() []string {
+	return []string{MatchedNameTitle, MatchedNameAlbumArtist, MatchedNameArtist}
+}
+
+func ArtistLinkSources() []string  { return []string{MusicBrainz, Wikidata} }
+func ArtistBioLanguages() []string { return []string{"zh", "en"} }
+func ArtistMediaFields() []string  { return []string{ArtistMediaBio, ArtistMediaImage} }

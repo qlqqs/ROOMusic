@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -20,7 +22,9 @@ func (w *Writer) RelaxedMatchCounts(ctx context.Context) (map[string]int, error)
 	return map[string]int{"all": total, "version_uncertain": uncertain}, err
 }
 
-func validMatchScope(scope string) bool { return scope == "all" || scope == "version_uncertain" }
+func validMatchScope(scope string) bool {
+	return slices.Contains(apicontract.RelaxedMatchScopes(), scope)
+}
 
 func (w *Writer) RelaxedMatches(ctx context.Context, scope string, page, size int) (json.RawMessage, error) {
 	if !validMatchScope(scope) {

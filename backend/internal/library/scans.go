@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
@@ -327,8 +328,8 @@ func safeDiagnosticMessage(kind, _ string) string {
 }
 
 const (
-	ScanModeIncremental  = "incremental"
-	ScanModeFull         = "full"
+	ScanModeIncremental  = apicontract.ScanModeIncremental
+	ScanModeFull         = apicontract.ScanModeFull
 	ScanTriggerUpgrade   = "upgrade"
 	ScanTriggerManual    = "manual"
 	ScanTriggerScheduled = "scheduled"
