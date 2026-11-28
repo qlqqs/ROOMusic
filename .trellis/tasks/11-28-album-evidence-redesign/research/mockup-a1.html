@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>专辑详情底部三块 · 交互稿</title>
+<style>
+  .rm {
+    --paper: #f3f2f2; --surface: #eae9e9; --ink: #201f1d; --ink-2: #605d5d; --ink-3: #7d7979;
+    --gold: #b68235; --gold-text: #7d5411; --gold-wash: color-mix(in srgb, #b68235 11%, transparent);
+    --rule: color-mix(in srgb, #201f1d 12%, transparent); --hover: color-mix(in srgb, #201f1d 5%, transparent);
+    --warn: #b3261e;
+    background: var(--paper); color: var(--ink);
+    font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    padding: 28px 32px 40px; max-width: 980px; margin: 0 auto; box-sizing: border-box;
+  }
+  .rm *, .rm *::before, .rm *::after { box-sizing: border-box; }
+  .rm button { font: inherit; color: inherit; }
+  .rm :focus-visible { outline: 2px solid var(--gold-text); outline-offset: 2px; border-radius: 2px; }
+  .note { color: var(--ink-2); font-size: 13px; margin: 0 0 18px; }
+
+  /* 折叠区块：沿用现有 Disclosure 的样子 */
+  .block { border-top: 1px solid var(--rule); padding: 14px 0 6px; }
+  .block > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; font-weight: 600; font-size: 16px; white-space: nowrap; }
+  .toggle svg { transition: transform .15s; }
+  .block[data-open="false"] .toggle svg { transform: rotate(-90deg); }
+  .block[data-open="false"] .body { display: none; }
+  .meta { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .meta b { color: var(--ink); font-weight: 600; }
+  .body { padding: 10px 0 10px 24px; }
+
+  /* 取值来历：一行一个“需要看的”字段 */
+  .row { display: grid; grid-template-columns: 128px 1fr auto; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); align-items: start; }
+  .row:last-of-type { border-bottom: 0; }
+  .field { font-weight: 600; }
+  .field small { display: block; font-weight: 400; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .vals { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: baseline; }
+  .src { justify-self: start; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); background: none; border: 0; padding: 0 0 0 0; cursor: default; white-space: nowrap; }
+  .src[data-shown] { color: var(--ink); }
+  .src[data-shown]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
+  .src:not([data-shown])::before { content: ""; width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--ink-3); }
+  .src.link { cursor: pointer; text-decoration: underline dotted var(--ink-3); text-underline-offset: 3px; }
+  .v { overflow-wrap: anywhere; }
+  .v.dim { color: var(--ink-2); }
+  .v .why { color: var(--warn); font-size: 12px; margin-left: 6px; }
+  ins.d { text-decoration: none; background: var(--gold-wash); box-shadow: inset 0 -2px 0 var(--gold); border-radius: 1px; padding: 0 1px; }
+  del.d { text-decoration: none; box-shadow: inset 0 -2px 0 var(--ink-3); padding: 0 1px; }
+  .acts { display: flex; gap: 6px; align-items: center; }
+  .btn { border: 1px solid var(--ink-3); background: transparent; border-radius: 4px; padding: 2px 10px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--hover); }
+  .btn.quiet { border-color: transparent; color: var(--gold-text); padding: 2px 6px; }
+  .btn.quiet:hover { text-decoration: underline; background: none; }
+  .ibtn { border: 0; background: none; width: 28px; height: 28px; border-radius: 4px; display: inline-grid; place-items: center; cursor: pointer; color: var(--ink-2); }
+  .ibtn:hover { background: var(--hover); color: var(--ink); }
+  .done { font-size: 13px; color: var(--gold-text); display: inline-flex; gap: 6px; align-items: center; }
+  .sub { grid-column: 2 / -1; margin: 6px 0 0; padding: 0; list-style: none; border-left: 2px solid var(--rule); }
+  .sub li { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 4px 0 4px 12px; align-items: baseline; }
+  .sub li:hover { background: var(--hover); }
+  .sub .pair { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .sub .arrow { color: var(--ink-3); }
+  .expand { background: none; border: 0; padding: 0; color: var(--gold-text); cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+  .expand svg { transition: transform .15s; }
+  .expand[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+  .filled { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--rule); display: grid; grid-template-columns: 128px 1fr; gap: 6px 16px; }
+  .filled .field { font-weight: 400; color: var(--ink-2); font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { position: relative; border: 1px solid var(--rule); border-radius: 999px; padding: 0 9px; font-size: 12.5px; background: none; cursor: help; }
+  .chip:hover, .chip:focus-visible { border-color: var(--gold); }
+  .chip .n { color: var(--ink-2); margin-left: 3px; font-variant-numeric: tabular-nums; }
+  .rest { margin: 14px 0 0; color: var(--ink-2); font-size: 13px; }
+
+  /* 出处浮层 */
+  .pop { position: absolute; z-index: 5; width: min(440px, calc(100% - 32px)); background: #fbfaf9; border: 1px solid var(--rule); border-radius: 7px; box-shadow: 0 3px 10px color-mix(in srgb, #2d2b2b 16%, transparent); padding: 12px 14px; font-size: 13px; }
+  .pop h4 { margin: 0 0 6px; font-size: 13px; }
+  .pop dl { margin: 0; display: grid; grid-template-columns: 64px 1fr; gap: 4px 10px; }
+  .pop dt { color: var(--ink-2); }
+  .pop dd { margin: 0; overflow-wrap: anywhere; }
+  .pop code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; background: var(--surface); padding: 0 4px; border-radius: 2px; }
+  .tip { position: absolute; z-index: 6; background: var(--ink); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 4px; white-space: nowrap; pointer-events: none; }
+
+  /* 外部识别 */
+  .match { display: grid; grid-template-columns: 36px 1fr auto; gap: 4px 14px; align-items: center; }
+  .seal { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--gold); display: grid; place-items: center; color: var(--gold-text); }
+  .match .title { font-weight: 600; }
+  .match .title a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--rule); }
+  .match .title a:hover { border-color: var(--gold); }
+  .facts { color: var(--ink-2); font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+  .facts span + span::before { content: none; }
+
+  /* 修改记录：账簿 */
+  .ledger { list-style: none; margin: 0; padding: 0; }
+  .entry { display: grid; grid-template-columns: 92px 18px 1fr auto; gap: 0 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); align-items: start; }
+  .entry:last-child { border-bottom: 0; }
+  .when { font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 13px; line-height: 1.35; padding-top: 1px; }
+  .when b { display: block; color: var(--ink); font-weight: 500; }
+  .who { padding-top: 3px; color: var(--ink-2); }
+  .what .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .what .head strong { font-weight: 600; }
+  .what .by { color: var(--ink-2); font-size: 12.5px; }
+  .what .lines { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  .what .lines li { padding: 2px 0; display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
+  .what .lines .k { color: var(--ink-2); }
+  .what .hidden-note { color: var(--ink-2); font-size: 12.5px; margin: 6px 0 0; }
+  .entry[data-reverted] .what .head strong { text-decoration: line-through; color: var(--ink-2); }
+  .more { display: flex; justify-content: space-between; color: var(--ink-2); font-size: 13px; padding-top: 10px; }
+  .more a { color: var(--gold-text); }
+
+  dialog { border: 1px solid var(--rule); border-radius: 7px; padding: 18px 20px; max-width: 420px; background: #fbfaf9; color: var(--ink); }
+  dialog::backdrop { background: color-mix(in srgb, #201f1d 30%, transparent); }
+  dialog h3 { margin: 0 0 8px; font-size: 16px; }
+  dialog p { margin: 0 0 14px; color: var(--ink-2); }
+  dialog .acts { justify-content: flex-end; }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  .annot { margin: 28px 0 0; padding: 12px 14px; border: 1px dashed var(--gold); border-radius: 7px; font-size: 13px; color: var(--ink-2); background: color-mix(in srgb, #b68235 5%, transparent); }
+  .annot strong { color: var(--ink); }
+  .annot ol { margin: 6px 0 0; padding-left: 18px; }
+
+  @media (max-width: 640px) {
+    .rm { padding: 20px 16px 32px; }
+    .body { padding-left: 0; }
+    .row { grid-template-columns: 1fr auto; }
+    .row .field { grid-column: 1 / -1; }
+    .sub { grid-column: 1 / -1; }
+    .filled { grid-template-columns: 1fr; }
+    .entry { grid-template-columns: 64px 1fr auto; }
+    .entry .who { display: none; }
+    .what .lines li { grid-template-columns: 1fr; gap: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .rm * { transition: none !important; } }
+</style>
+</head>
+<body style="margin:0;background:#f3f2f2">
+<div class="rm" id="app">
+  <p class="note">交互稿，数据取自《Civil Disobedience》（Leæther Strip，3 碟 34 首）。可以点采用、出处、撤销这批；按钮只改本页状态。</p>
+
+  <!-- 取值来历 -->
+  <section class="block" data-open="true" id="prov">
+    <header>
+      <button class="toggle" aria-expanded="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>取值来历</button>
+      <span class="meta"><b id="disagreeCount">5</b> 处和外部资料不一致　文件里没有的 <b>137</b> 项由外部补上</span>
+    </header>
+    <div class="body">
+      <div id="rows"></div>
+      <div class="filled">
+        <div class="field">外部补上的</div>
+        <div class="chips" id="filled"></div>
+      </div>
+      <p class="rest">其余 168 项文件和 MusicBrainz 写法一致，不列出。</p>
+    </div>
+  </section>
+
+  <!-- 外部识别 -->
+  <section class="block" data-open="true">
+    <header>
+      <button class="toggle" aria-expanded="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>外部识别</button>
+      <span class="meta">已对应 MusicBrainz</span>
+    </header>
+    <div class="body">
+      <div class="match">
+        <span class="seal" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <div>
+          <div class="title"><a href="#" onclick="return false" title="在 MusicBrainz 打开这个发行">Civil Disobedience — Leæther Strip</a></div>
+          <div class="facts"><span>Alfa Matrix</span><span>2008-04-11</span><span>比利时</span><span>3 碟 34 首，与本地一致</span><span>依据声学指纹</span></div>
+        </div>
+        <div class="acts">
+          <span class="meta" title="最近一次查询">11-28 02:35</span>
+          <button class="ibtn" aria-label="重新查询（只走程序）" data-tip="重新查询（只走程序）"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 修改记录 -->
+  <section class="block" data-open="true">
+    <header>
+      <button class="toggle" aria-expanded="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>修改记录</button>
+      <span class="meta">5 次改动，共 52 条</span>
+    </header>
+    <div class="body">
+      <ol class="ledger" id="ledger"></ol>
+      <div class="more"><span>按批合并显示；逐条明细在操作记录页。</span><a href="#" onclick="return false">全部记录</a></div>
+    </div>
+  </section>
+
+  <div class="annot">
+    <strong>和现在的区别</strong>
+    <ol>
+      <li>取值来历从 316 行表格变成 5 行：只列和外部资料不一致、被拒用或人工/模型改过的字段；曲目层同样的差异合成一行（不逐首列出），差异字符用金色下划线标出。</li>
+      <li>「MusicBrainz 的写法」（70 行，大多两边看起来一样）并进取值来历，「采用」就在不一致的那一行；外部识别只回答“对应到了哪个发行”。</li>
+      <li>时长只差零点几秒、两边显示一样的不算不一致；外部补上的字段收成一行标签，悬停看值。</li>
+      <li>点值后面的「文件」「MusicBrainz」看出处（管理员）：哪个文件、哪个标签、按什么规则；替代现在整页展开的「完整依据」。</li>
+      <li>修改记录按批合并：同一次自动整理的 35 条成一行，写明改了什么、哪些写了但没显示；可整批撤销。</li>
+    </ol>
+  </div>
+
+  <dialog id="confirm"><h3 id="cTitle"></h3><p id="cBody"></p><div class="acts"><button class="btn" value="cancel" id="cNo">取消</button><button class="btn primary" id="cYes">撤销这批</button></div></dialog>
+</div>
+
+<script>
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
+
+  // 字符级差异：只标出不同的字，金色下划线是外部的写法，灰色是文件的写法。
+  function diff(a, b) {
+    const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const A = [], B = []; let i = 0, j = 0;
+    while (i < n && j < m) { if (a[i] === b[j]) { A.push([a[i], 0]); B.push([b[j], 0]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) { A.push([a[i++], 1]); } else { B.push([b[j++], 1]); } }
+    while (i < n) A.push([a[i++], 1]); while (j < m) B.push([b[j++], 1]);
+    const render = (parts, tag) => { const span = h('span', { class: 'v' }); let buf = '', mark = 0; const flush = () => { if (!buf) return; span.append(mark ? h(tag, { class: 'd' }, buf) : document.createTextNode(buf)); buf = ''; }; for (const [c, k] of parts) { if (k !== mark) { flush(); mark = k; } buf += c; } flush(); return span; };
+    return [render(A, 'del'), render(B, 'ins')];
+  }
+
+  const evidence = {
+    file_artist: { title: '专辑艺人 · 文件', rows: [['来源', 'CUE 文件（专辑）'], ['标签', '<code>PERFORMER</code>'], ['文件', '34 个文件都写作 Leaether Strip'], ['规则', '取多数（可信度高）']] },
+    mb: { title: 'MusicBrainz', rows: [['发行', '<code>4a143649…</code>'], ['取回', '11-28 13:02']] },
+    file_title: { title: '曲目标题 · 文件', rows: [['标签', '<code>TITLE</code>'], ['文件', 'CD2/01. Leaether Strip - A Whore For Jesus.flac']] },
+    file_genre: { title: '流派 · 文件', rows: [['来源', 'CUE 文件（专辑）'], ['标签', '<code>GENRE</code>'], ['规则', '各文件取并集']] },
+    file_type: { title: '类型 · 文件', rows: [['标签', '<code>RELEASETYPE</code>'], ['原值', '（空）'], ['结果', '不合格式，没有用']] },
+  };
+
+  const titles = [["I Said I'm Sorry", 'I Said I’m Sorry'], ['Pissing On My Territory', 'Pissing on My Territory'], ["It Hurts Doesn't It", 'It Hurts Doesn’t It'], ["The Devil's Daughter", 'The Devil’s Daughter'], ['A Whore For Jesus', 'A Whore for Jesus'], ['I Wear Black On The Inside', 'I Wear Black on the Inside'], ['Machineries Of Joy', 'Machineries of Joy'], ['In The Arms Of A Demon', 'In the Arms of a Demon'], ['The Cradle Of Death', 'The Cradle of Death'], ["The Evil In Putin's Eyes", 'The Evil in Putin’s Eyes'], ["You Don't Look The Same", 'You Don’t Look the Same']];
+
+  const rows = [
+    { field: '专辑艺人', file: 'Leaether Strip', ext: 'Leæther Strip', adopt: '采用', ev: 'file_artist' },
+    { field: '曲目艺人', count: '34 首', file: 'Leaether Strip', ext: 'Leæther Strip', adopt: '34 首都采用', ev: 'file_artist' },
+    { field: '曲目标题', count: '11 首', summary: '撇号和大小写不同', list: titles, adopt: '11 首都采用', ev: 'file_title' },
+    { field: '流派', file: 'Electro-Industrial/EBM', ext: 'ebm、electro、electronic', plain: true, ev: 'file_genre', hint: '流派不提供采用：两边是不同的分类法' },
+    { field: '类型', shownExt: 'Album', rejected: '文件里的值不合格式，没有用', ev: 'file_type' },
+  ];
+
+  let open = 5;
+  const rowsEl = $('#rows');
+  const updateCount = () => { $('#disagreeCount').textContent = open; };
+
+  function srcBtn(label, shown, evKey) {
+    const b = h('button', { class: 'src link', ...(shown ? { 'data-shown': true } : {}), 'aria-haspopup': 'dialog', title: shown ? '页面显示的是这个值，点开看出处' : '没有显示，点开看出处' }, label);
+    b.addEventListener('click', (e) => { e.stopPropagation(); showPop(b, evidence[evKey]); });
+    return b;
+  }
+
+  function adoptCell(label, onAdopt) {
+    const wrap = h('div', { class: 'acts' });
+    const btn = h('button', { class: 'btn', title: '改用 MusicBrainz 的写法（写入自动层，可撤销）' }, label);
+    btn.addEventListener('click', () => { onAdopt(); wrap.replaceChildren(h('span', { class: 'done' }, '已采用', h('button', { class: 'btn quiet', onclick: () => location.reload() }, '撤销'))); });
+    wrap.append(btn);
+    return wrap;
+  }
+
+  for (const r of rows) {
+    const row = h('div', { class: 'row' });
+    row.append(h('div', { class: 'field' }, r.field, r.count ? h('small', {}, r.count) : null));
+    const vals = h('div', { class: 'vals' });
+    if (r.list) {
+      vals.append(srcBtn('文件', true, r.ev), h('span', { class: 'v' }, r.summary));
+      const [a0, b0] = diff(r.list[4][0], r.list[4][1]);
+      vals.append(h('span', { class: 'src' }, '例'), h('span', { class: 'v dim' }, a0, '  →  ', b0));
+      row.append(vals, adoptCell(r.adopt, () => { open--; updateCount(); }));
+    } else if (r.rejected) {
+      vals.append(srcBtn('MusicBrainz', true, 'mb'), h('span', { class: 'v' }, r.shownExt));
+      vals.append(srcBtn('文件', false, r.ev), h('span', { class: 'v dim' }, '（空）', h('span', { class: 'why' }, r.rejected)));
+      row.append(vals, h('div'));
+    } else {
+      const [da, db] = r.plain ? [h('span', { class: 'v' }, r.file), h('span', { class: 'v' }, r.ext)] : diff(r.file, r.ext);
+      vals.append(srcBtn('文件', true, r.ev), da, srcBtn('MusicBrainz', false, 'mb'), db);
+      row.append(vals, r.plain ? h('div', { class: 'acts' }, h('span', { class: 'meta', title: r.hint }, '不提供采用')) : adoptCell(r.adopt, () => { open--; updateCount(); }));
+    }
+    rowsEl.append(row);
+  }
+
+  const filled = [['条码', '882951711125'], ['编号', 'AM-2111-TCD'], ['厂牌', 'Alfa Matrix'], ['地区', '比利时'], ['发行日期', '2008-04-11'], ['首发日期', '2008-04-11'], ['语言', '英语'], ['碟 ID', '3 张碟'], ['发行状态', '正式'], ['ISRC', '12 首', 12], ['录音标题', '34 首', 34], ['作品', '34 首', 34], ['作者', '33 首：Claus Larsen', 33], ['歌词 · LRCLIB', '12 首', 12]];
+  for (const [k, v, n] of filled) {
+    const c = h('button', { class: 'chip', 'data-tip': v }, k, n ? h('span', { class: 'n' }, n) : null);
+    $('#filled').append(c);
+  }
+
+  // 出处浮层
+  let pop = null;
+  function showPop(anchor, ev) {
+    closePop();
+    pop = h('div', { class: 'pop', role: 'dialog', 'aria-label': ev.title });
+    pop.innerHTML = `<h4>${ev.title}</h4><dl>${ev.rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+    document.body.append(pop);
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(12, Math.min(r.left + scrollX, innerWidth - pop.offsetWidth - 12)) + 'px';
+    pop.style.top = r.bottom + scrollY + 6 + 'px';
+  }
+  function closePop() { pop?.remove(); pop = null; }
+  document.addEventListener('click', (e) => { if (pop && !pop.contains(e.target)) closePop(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+
+  // 悬停提示
+  let tip = null;
+  document.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-tip]'); tip?.remove(); tip = null; if (!t) return; tip = h('div', { class: 'tip' }, t.dataset.tip); document.body.append(tip); const r = t.getBoundingClientRect(); tip.style.left = r.left + scrollX + 'px'; tip.style.top = r.top + scrollY - tip.offsetHeight - 6 + 'px'; });
+
+  // 修改记录（按批）
+  const ledger = [
+    { d: '11-28', t: '13:02', icon: 'auto', title: '按 MusicBrainz 补全曲目信息', by: '自动整理 · MusicBrainz', n: 35, lines: [['ISRC', '12 首'], ['录音标题、作品', '34 首'], ['作者', '33 首'], ['专辑', '语言、文字、发行状态、碟 ID 等 13 项']], hidden: '另给专辑艺人、流派，以及曲目的标题、艺人、时长写了 MusicBrainz 的值；页面仍显示文件里的值，差别见取值来历。', revertable: true },
+    { d: '11-28', t: '03:51', icon: 'auto', title: '补上专辑类型 Album', by: '自动整理 · MusicBrainz 发行组', n: 1, lines: [], revertable: true },
+    { d: '11-28', t: '02:37', icon: 'model', title: '模型修正 3 个字段', by: '模型修正 · gpt-6.2-astra', n: 1, lines: [], revertable: true },
+    { d: '11-28', t: '02:35', icon: 'auto', title: '加上 12 首歌词', by: '自动整理 · LRCLIB', n: 11, lines: [], revertable: true },
+    { d: '11-28', t: '02:35', icon: 'link', title: '对应到 MusicBrainz 发行', by: '自动整理 · 依据声学指纹', n: 2, lines: [['发行', 'Civil Disobedience（Alfa Matrix，2008，比利时）'], ['补上', '厂牌、编号、条码、版本']], revertable: true },
+  ];
+  const icons = {
+    auto: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+    model: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  };
+  const dlg = $('#confirm');
+  for (const e of ledger) {
+    const li = h('li', { class: 'entry' });
+    const who = h('span', { class: 'who', title: e.by }); who.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icons[e.icon]}</svg>`;
+    const what = h('div', { class: 'what' }, h('div', { class: 'head' }, h('strong', {}, e.title), h('span', { class: 'by' }, e.by + (e.n > 1 ? `，${e.n} 条` : ''))));
+    if (e.lines.length) what.append(h('ul', { class: 'lines' }, e.lines.map(([k, v]) => h('li', {}, h('span', { class: 'k' }, k), h('span', {}, v)))));
+    if (e.hidden) what.append(h('p', { class: 'hidden-note' }, e.hidden));
+    const act = h('div', { class: 'acts' });
+    const rb = h('button', { class: 'btn', title: e.n > 1 ? `撤销这一批的 ${e.n} 条` : '撤销' }, e.n > 1 ? '撤销这批' : '撤销');
+    rb.addEventListener('click', () => {
+      $('#cTitle').textContent = `撤销「${e.title}」？`;
+      $('#cBody').textContent = e.n > 1 ? `这一批的 ${e.n} 条改动一起撤销，页面回到改动前；之后又被改过的字段不动。` : '页面回到改动前；之后又被改过的不动。';
+      dlg.showModal();
+      $('#cYes').onclick = () => { dlg.close(); li.setAttribute('data-reverted', ''); act.replaceChildren(h('span', { class: 'meta' }, '已撤销')); };
+    });
+    $('#cNo').onclick = () => dlg.close();
+    act.append(rb);
+    li.append(h('div', { class: 'when' }, h('b', {}, e.t), e.d), who, what, act);
+    $('#ledger').append(li);
+  }
+
+  // 折叠
+  document.querySelectorAll('.block > header .toggle').forEach((b) => b.addEventListener('click', () => { const s = b.closest('.block'); const o = s.dataset.open === 'true'; s.dataset.open = String(!o); b.setAttribute('aria-expanded', String(!o)); }));
+})();
+</script>
+</body>
+</html>

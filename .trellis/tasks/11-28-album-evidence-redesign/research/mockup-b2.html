@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>专辑详情底部三块 · 交互稿 b</title>
+<style>
+  .rm {
+    --paper: #f3f2f2; --sheet: #f8f7f7; --surface: #eae9e9; --ink: #201f1d; --ink-2: #605d5d; --ink-3: #9b9797;
+    --gold: #b68235; --gold-text: #7d5411; --gold-wash: color-mix(in srgb, #b68235 13%, transparent);
+    --rule: color-mix(in srgb, #201f1d 10%, transparent); --hover: color-mix(in srgb, #201f1d 5%, transparent);
+    --warn: #b3261e;
+    background: var(--paper); color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    padding: 32px; max-width: 920px; margin: 0 auto; box-sizing: border-box;
+    display: grid; gap: 36px;
+  }
+  .rm *, .rm *::before, .rm *::after { box-sizing: border-box; }
+  .rm button { font: inherit; color: inherit; }
+  .rm :focus-visible { outline: 2px solid var(--gold-text); outline-offset: 2px; border-radius: 3px; }
+  svg { flex: none; }
+
+  /* 区块：标题一行，右边是这一块最重要的一个数 */
+  .block > header { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
+  .block > header .icon { color: var(--gold); }
+  .block > header h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .block > header .count { margin-left: auto; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .block > header .count b { font-size: 18px; color: var(--ink); font-weight: 600; margin-right: 3px; }
+
+  /* 取值来历：三列对齐的对照表 */
+  .rm [hidden] { display: none !important; }
+  .cmp .hd, .cmp .line { display: grid; grid-template-columns: 132px minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; column-gap: 8px; }
+  .cmp .hd { font-size: 12px; color: var(--ink-3); padding: 12px 0 8px; }
+  .cmp .hd .a { grid-column: 2; padding-left: 14px; }
+  .cmp .hd .b { grid-column: 4; padding-left: 14px; }
+  .cmp .line { border-top: 1px solid var(--rule); min-height: 56px; padding: 8px 0; }
+  .cmp .line:hover { background: var(--hover); }
+  .cmp .line > * { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .f { font-weight: 600; padding-left: 2px !important; }
+  .f .n { font-weight: 400; font-size: 12px; color: var(--ink-2); background: var(--surface); border-radius: 999px; padding: 0 7px; font-variant-numeric: tabular-nums; }
+  .val { overflow-wrap: anywhere; color: var(--ink-3); }
+  .val.on { color: var(--ink); }
+  .val.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); flex: none; }
+  .val:not(.on)::before { content: ""; width: 6px; height: 6px; flex: none; }
+  .val .more { font-size: 12px; color: var(--ink-2); border: 1px solid var(--rule); border-radius: 999px; padding: 0 7px; white-space: nowrap; cursor: help; }
+  .val .bad { font-size: 12px; color: var(--warn); border: 1px solid color-mix(in srgb, #b3261e 35%, transparent); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+  .mid { justify-content: center; }
+  ins.d { text-decoration: none; background: var(--gold-wash); box-shadow: inset 0 -2px 0 var(--gold); border-radius: 1px; }
+  del.d { text-decoration: none; box-shadow: inset 0 -2px 0 var(--ink-3); }
+  .val.on ins.d { box-shadow: inset 0 -2px 0 var(--gold); }
+
+  .adopt { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--gold); background: var(--sheet); color: var(--gold-text); display: grid; place-items: center; cursor: pointer; }
+  .adopt:hover { background: var(--gold); color: #fff; }
+  .adopt[disabled] { border-color: var(--rule); color: var(--ink-3); cursor: default; background: transparent; }
+  .src { margin-left: auto; width: 26px; height: 26px; border: 0; border-radius: 4px; background: none; color: var(--ink-3); display: grid; place-items: center; cursor: pointer; opacity: 0; }
+  .line:hover .src, .src:focus-visible { opacity: 1; }
+  .src:hover { color: var(--ink); background: var(--hover); }
+
+  .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; padding: 12px 14px; background: var(--sheet); border-radius: 7px; }
+  .foot .lab { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+  .chip { border: 1px solid var(--rule); border-radius: 999px; padding: 1px 10px; font-size: 12.5px; background: var(--paper); cursor: help; }
+  .chip .n { color: var(--ink-3); margin-left: 4px; }
+  .foot .same { font-size: 12.5px; color: var(--ink-3); display: inline-flex; align-items: center; gap: 5px; }
+
+  /* 外部识别：一行 */
+  .match { display: flex; align-items: center; gap: 14px; padding: 16px 2px 4px; }
+  .seal { width: 40px; height: 40px; border-radius: 50%; background: var(--gold-wash); color: var(--gold-text); display: grid; place-items: center; }
+  .match .main { min-width: 0; flex: 1; }
+  .match .t { flex-wrap: wrap; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .match .t a { color: inherit; text-decoration: none; }
+  .match .t a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .tag { font-size: 12px; color: var(--ink-2); background: var(--surface); border-radius: 4px; padding: 1px 8px; display: inline-flex; align-items: center; gap: 4px; }
+  .tag.ok { color: var(--gold-text); background: var(--gold-wash); }
+  .when { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ibtn { width: 32px; height: 32px; border: 0; border-radius: 4px; background: none; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
+  .ibtn:hover { background: var(--hover); color: var(--ink); }
+
+  /* 修改记录：时间线 */
+  .tl { list-style: none; margin: 0; padding: 8px 0 0; }
+  .ev { display: grid; grid-template-columns: 52px 28px 1fr auto; align-items: start; column-gap: 12px; }
+  .ev .time { font-size: 13px; font-variant-numeric: tabular-nums; padding-top: 12px; text-align: right; }
+  .ev .time small { display: block; font-size: 11.5px; color: var(--ink-3); }
+  .ev .rail { position: relative; align-self: stretch; display: flex; justify-content: center; }
+  .ev .rail::before { content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--rule); }
+  .ev:first-child .rail::before { top: 22px; }
+  .ev:last-child .rail::before { bottom: calc(100% - 22px); }
+  .ev .dot { position: relative; margin-top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--paper); border: 1px solid var(--rule); display: grid; place-items: center; color: var(--ink-2); }
+  .ev[data-kind="model"] .dot { color: var(--gold-text); border-color: var(--gold); }
+  .ev .body { padding: 10px 0 14px; min-width: 0; }
+  .ev .sum { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 2px 0; cursor: pointer; text-align: left; }
+  .ev .sum .x { font-weight: 600; }
+  .ev .sum .c { font-size: 12px; color: var(--ink-2); background: var(--surface); border-radius: 999px; padding: 0 7px; }
+  .ev .sum .chev { color: var(--ink-3); transition: transform .15s; }
+  .ev .sum[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .ev .who { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+  .ev .detail { margin-top: 8px; display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; padding: 10px 12px; background: var(--sheet); border-radius: 7px; }
+  .ev .detail .k { color: var(--ink-2); }
+  .ev .detail .quiet { grid-column: 1 / -1; color: var(--ink-3); font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+  .ev .act { padding-top: 8px; }
+  .ev[data-reverted] .sum .x { text-decoration: line-through; color: var(--ink-3); }
+  .all { display: flex; justify-content: flex-end; padding-top: 6px; }
+  .all a { font-size: 13px; color: var(--gold-text); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+
+  .pop { position: absolute; z-index: 5; width: 320px; background: #fdfcfc; border: 1px solid var(--rule); border-radius: 7px; box-shadow: 0 3px 10px color-mix(in srgb, #2d2b2b 16%, transparent); padding: 12px 14px; font-size: 13px; }
+  .pop dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; }
+  .pop dt { color: var(--ink-3); }
+  .pop dd { margin: 0; overflow-wrap: anywhere; }
+  .pop code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; background: var(--surface); padding: 0 4px; border-radius: 2px; }
+  .tip { position: absolute; z-index: 6; background: var(--ink); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 4px; max-width: 260px; pointer-events: none; }
+  dialog { border: 1px solid var(--rule); border-radius: 7px; padding: 18px 20px; max-width: 380px; background: #fdfcfc; color: var(--ink); }
+  dialog::backdrop { background: color-mix(in srgb, #201f1d 30%, transparent); }
+  dialog h3 { margin: 0 0 8px; font-size: 15px; }
+  dialog p { margin: 0 0 16px; color: var(--ink-2); font-size: 13px; }
+  dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+  .btn { border: 1px solid var(--ink-3); background: transparent; border-radius: 4px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  @media (max-width: 640px) {
+    .rm { padding: 20px 16px; gap: 28px; }
+    .cmp .hd, .cmp .line { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); row-gap: 6px; }
+    .cmp .hd .a { grid-column: 1; padding-left: 14px; }
+    .cmp .hd .b { grid-column: 3; padding-left: 14px; }
+    .cmp .line > .f { grid-column: 1 / -1; }
+    .src { display: none; }
+    .ev { grid-template-columns: 44px 24px 1fr auto; column-gap: 8px; }
+    .foot { display: grid; gap: 10px; }
+    .chips { flex: none; }
+    .match { flex-wrap: wrap; }
+    .match .main { flex-basis: calc(100% - 54px); }
+    .match .t { flex-wrap: wrap; }
+    .match .when { margin-left: 54px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .rm * { transition: none !important; } }
+</style>
+</head>
+<body style="margin:0;background:#f3f2f2">
+<div class="rm">
+
+  <section class="block" aria-labelledby="h1">
+    <header>
+      <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+      <h2 id="h1">取值来历</h2>
+      <span class="count"><b id="nDiff">5</b>处不同</span>
+    </header>
+    <div class="cmp" id="cmp">
+      <div class="hd"><span class="a">你的文件</span><span class="b">MusicBrainz</span></div>
+    </div>
+    <div class="foot">
+      <span class="lab"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>MusicBrainz 补上</span>
+      <div class="chips" id="chips"></div>
+      <span class="same" data-tip="这些字段文件和 MusicBrainz 写法一样"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>168 项一致</span>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h2">
+    <header>
+      <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>
+      <h2 id="h2">外部识别</h2>
+      <span class="count">已对应</span>
+    </header>
+    <div class="match">
+      <span class="seal" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <div class="main">
+        <div class="t"><a href="#" onclick="return false">Civil Disobedience</a><span style="font-weight:400;color:var(--ink-2)">Leæther Strip</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--ink-3)" aria-label="在 MusicBrainz 打开"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></div>
+        <div class="tags">
+          <span class="tag">Alfa Matrix</span><span class="tag">2008</span><span class="tag">比利时</span>
+          <span class="tag ok" data-tip="和本地的碟数、首数一致"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>3 碟 34 首</span>
+          <span class="tag" data-tip="依据声学指纹对上">声纹</span>
+        </div>
+      </div>
+      <span class="when" data-tip="最近一次查询">11-28 02:35</span>
+      <button class="ibtn" aria-label="重新查询" data-tip="重新查询（只走程序）"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h3">
+    <header>
+      <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></svg>
+      <h2 id="h3">修改记录</h2>
+      <span class="count"><b>5</b>次</span>
+    </header>
+    <ol class="tl" id="tl"></ol>
+    <div class="all"><a href="#" onclick="return false">全部记录<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></a></div>
+  </section>
+
+  <dialog id="dlg"><h3 id="dT"></h3><p id="dB"></p><div class="row"><button class="btn" id="dNo">取消</button><button class="btn primary" id="dYes">撤销</button></div></dialog>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'html') e.innerHTML = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } for (const c of kids.flat(Infinity)) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
+  const svg = (d, w = 16) => h('span', { html: `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${d}</svg>`, style: 'display:inline-grid' });
+  const I = { adopt: '<path d="M19 12H5M11 18l-6-6 6-6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>', chev: '<path d="m9 6 6 6-6 6"/>', eyeoff: '<path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.4 5.2A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.3 3.2M6.1 6.1A17 17 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 4-.9"/>', auto: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>', model: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>', lyric: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>' };
+
+  function diff(a, b) {
+    const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const A = [], B = []; let i = 0, j = 0;
+    while (i < n && j < m) { if (a[i] === b[j]) { A.push([a[i], 0]); B.push([b[j], 0]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) A.push([a[i++], 1]); else B.push([b[j++], 1]); }
+    while (i < n) A.push([a[i++], 1]); while (j < m) B.push([b[j++], 1]);
+    const out = (parts, tag) => { const f = document.createDocumentFragment(); let buf = '', mk = 0; const fl = () => { if (buf) f.append(mk ? h(tag, { class: 'd' }, buf) : document.createTextNode(buf)); buf = ''; }; for (const [c, k] of parts) { if (k !== mk) { fl(); mk = k; } buf += c; } fl(); return h('span', {}, f); };
+    return [out(A, 'del'), out(B, 'ins')];
+  }
+
+  const ev = {
+    artist: [['来源', 'CUE 文件 · <code>PERFORMER</code>'], ['文件', '34 个都写作 Leaether Strip'], ['规则', '取多数']],
+    title: [['来源', '标签 <code>TITLE</code>'], ['文件', '11 个与 MusicBrainz 不同']],
+    genre: [['来源', 'CUE 文件 · <code>GENRE</code>'], ['规则', '各文件合并']],
+    type: [['来源', '标签 <code>RELEASETYPE</code>'], ['原值', '空']],
+  };
+  const lines = [
+    { f: '专辑艺人', a: 'Leaether Strip', b: 'Leæther Strip', adopt: '采用 MusicBrainz 写法', ev: 'artist' },
+    { f: '曲目艺人', n: '34 首', a: 'Leaether Strip', b: 'Leæther Strip', adopt: '34 首都采用 MusicBrainz 写法', ev: 'artist' },
+    { f: '曲目标题', n: '11 首', a: 'A Whore For Jesus', b: 'A Whore for Jesus', more: '+10', moreTip: '另有 10 首撇号或大小写不同', adopt: '11 首都采用 MusicBrainz 写法', ev: 'title' },
+    { f: '流派', a: 'Electro-Industrial/EBM', b: 'ebm、electro、electronic', plain: true, noAdopt: '流派两边分类法不同，不提供采用', ev: 'genre' },
+    { f: '类型', a: '', bad: '不合格式', b: 'Album', shownRight: true, plain: true, ev: 'type' },
+  ];
+  let left = lines.length;
+  const cmp = $('#cmp');
+  for (const L of lines) {
+    const line = h('div', { class: 'line' });
+    const [da, db] = L.plain ? [h('span', {}, L.a || '—'), h('span', {}, L.b)] : diff(L.a, L.b);
+    const va = h('div', { class: 'val' + (L.shownRight ? '' : ' on') }, da, L.bad ? h('span', { class: 'bad' }, L.bad) : null, L.more ? h('span', { class: 'more', 'data-tip': L.moreTip }, L.more) : null);
+    const vb = h('div', { class: 'val' + (L.shownRight ? ' on' : '') }, db);
+    const src = h('button', { class: 'src', 'aria-label': `${L.f}的出处`, 'data-tip': '出处' }, svg(I.info, 15));
+    src.addEventListener('click', (e) => { e.stopPropagation(); pop(src, ev[L.ev]); });
+    vb.append(src);
+    const mid = h('div', { class: 'mid' });
+    if (!L.plain) {
+      const b = h('button', { class: 'adopt', 'aria-label': L.adopt, 'data-tip': L.adopt }, svg(I.adopt, 15));
+      b.addEventListener('click', () => { va.classList.remove('on'); vb.classList.add('on'); b.disabled = true; b.dataset.tip = '已采用，可在修改记录撤销'; $('#nDiff').textContent = --left; });
+      mid.append(b);
+    } else if (L.noAdopt) {
+      mid.append(h('button', { class: 'adopt', disabled: true, 'aria-label': L.noAdopt, 'data-tip': L.noAdopt }, svg(I.adopt, 15)));
+    }
+    line.append(h('div', { class: 'f' }, L.f, L.n ? h('span', { class: 'n' }, L.n) : null), va, mid, vb);
+    cmp.append(line);
+  }
+
+  for (const [k, v, n] of [['条码', '882951711125'], ['编号', 'AM-2111-TCD'], ['厂牌', 'Alfa Matrix'], ['地区', '比利时'], ['发行日期', '2008-04-11'], ['语言', '英语'], ['碟 ID', '3 张碟'], ['ISRC', '12 首', 12], ['作品', '34 首', 34], ['作者', '33 首', 33], ['歌词', '12 首，来自 LRCLIB', 12]])
+    $('#chips').append(h('span', { class: 'chip', tabindex: 0, 'data-tip': v }, k, n ? h('span', { class: 'n' }, n) : null));
+
+  const events = [
+    { t: '13:02', d: '11-28', k: 'auto', x: '补全曲目信息', c: '35 条', who: '自动整理 · MusicBrainz', detail: [['ISRC', '12 首'], ['录音标题、作品', '34 首'], ['作者', '33 首'], ['专辑', '语言、文字、碟 ID 等 13 项']], quiet: '标题、艺人、时长也写了 MusicBrainz 的值，页面仍显示文件里的', batch: 35 },
+    { t: '03:51', d: '11-28', k: 'auto', x: '补上专辑类型', who: '自动整理 · MusicBrainz', detail: [['类型', 'Album']] },
+    { t: '02:37', d: '11-28', k: 'model', x: '模型修正 3 个字段', who: '模型 · gpt-6.2-astra', detail: [['字段', '展开后按字段列出']] },
+    { t: '02:35', d: '11-28', k: 'lyric', x: '加上歌词', c: '12 首', who: '自动整理 · LRCLIB', batch: 11 },
+    { t: '02:35', d: '11-28', k: 'link', x: '对应到 MusicBrainz', who: '自动整理 · 声纹', detail: [['补上', '厂牌、编号、条码、版本']], batch: 2 },
+  ];
+  const dlg = $('#dlg');
+  for (const E of events) {
+    const li = h('li', { class: 'ev', 'data-kind': E.k });
+    const body = h('div', { class: 'body' });
+    const sum = h('button', { class: 'sum', 'aria-expanded': 'false' }, h('span', { class: 'x' }, E.x), E.c ? h('span', { class: 'c' }, E.c) : null, E.detail || E.quiet ? h('span', { class: 'chev' }, svg(I.chev, 13)) : null);
+    body.append(sum, h('div', { class: 'who' }, E.who));
+    if (E.detail || E.quiet) {
+      const det = h('div', { class: 'detail', hidden: true }, (E.detail || []).map(([k, v]) => [h('span', { class: 'k' }, k), h('span', {}, v)]), E.quiet ? h('span', { class: 'quiet' }, svg(I.eyeoff, 13), E.quiet) : null);
+      body.append(det);
+      sum.addEventListener('click', () => { const o = sum.getAttribute('aria-expanded') === 'true'; sum.setAttribute('aria-expanded', String(!o)); det.hidden = o; });
+    }
+    const label = E.batch > 1 ? `撤销这批（${E.batch} 条）` : '撤销';
+    const rb = h('button', { class: 'ibtn', 'aria-label': label, 'data-tip': label }, svg(I.undo, 16));
+    rb.addEventListener('click', () => {
+      $('#dT').textContent = `撤销「${E.x}」？`;
+      $('#dB').textContent = E.batch > 1 ? `这张专辑在这一批里的 ${E.batch} 条改动一起撤销；之后又被改过的字段不动。` : '回到改动前；之后又被改过的不动。';
+      dlg.showModal();
+      $('#dYes').onclick = () => { dlg.close(); li.setAttribute('data-reverted', ''); rb.disabled = true; rb.dataset.tip = '已撤销'; };
+    });
+    li.append(h('div', { class: 'time' }, E.t, h('small', {}, E.d)), h('div', { class: 'rail' }, h('span', { class: 'dot' }, svg(I[E.k], 13))), body, h('div', { class: 'act' }, rb));
+    $('#tl').append(li);
+  }
+  $('#dNo').onclick = () => dlg.close();
+
+  let p = null;
+  function pop(anchor, rows) { close(); p = h('div', { class: 'pop', role: 'dialog' }); p.innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`; document.body.append(p); const r = anchor.getBoundingClientRect(); p.style.left = Math.max(12, Math.min(r.right + scrollX - p.offsetWidth, innerWidth - p.offsetWidth - 12)) + 'px'; p.style.top = r.bottom + scrollY + 6 + 'px'; }
+  function close() { p?.remove(); p = null; }
+  document.addEventListener('click', (e) => { if (p && !p.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  let tip = null;
+  const showTip = (t) => { tip?.remove(); tip = null; if (!t) return; tip = h('div', { class: 'tip' }, t.dataset.tip); document.body.append(tip); const r = t.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - tip.offsetWidth - 8)) + 'px'; tip.style.top = r.top + scrollY - tip.offsetHeight - 6 + 'px'; };
+  document.addEventListener('pointerover', (e) => showTip(e.target.closest('[data-tip]')));
+  document.addEventListener('focusin', (e) => showTip(e.target.closest('[data-tip]')));
+})();
+</script>
+</body>
+</html>
