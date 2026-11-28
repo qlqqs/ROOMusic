@@ -86,6 +86,8 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 
 ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每条credit加artist_refs，数组必传、最多100。所有共享摘要须在同一SQL/只读快照里判断ready并读取refs；未就绪返回[]，不读半图。`releasesql.ArtistRefsReady`的目标/已发布规范化版本须取`textnorm.Version`，目标/已发布投影版本须取`artistgraph.Version`，不得硬编码协议版本。catalog延迟敏感只读入口复用readWithLocalJITOff，事务后恢复的集成测试不可省。
 
+作词、作曲、编曲、指挥、演奏和制作署名保留 `credit.name` 原文。曲目级引用从同曲目同角色的有效署名取值，发行级引用汇总该发行现存曲目的同角色有效署名。有效姓名必须等于原文，或等于 `metadata.RoleCreditJoins(name, true)` 边界间的连续片段。保留片段内部连接词，例如 `A & B and C` 可匹配 `A & B` 和 `C`，引用按片段在原文中首次匹配的位置排列。原文为 `B, C` 的署名只与对应片段匹配，同轨同角色的另一条署名 `A` 不进入该组引用。发行内同名不同身份分别保留。读取时以同一快照取得原文、就绪状态和有效署名，超过 100 个匹配引用时返回读取错误。
+
 - `GET /artist-candidates`（管理员）：不带`ignored`或`ignored=false`时是待处理候选，SQL与排序不变。`ignored=true`（2026-11-05）列出已忽略的名字对，同样按艺人对分组、每100对一块，`ArtistPage[ArtistCandidate]`形态不变；按忽略操作的`operations.created_at`取组内最大值降序，再按evidence_count降序。两位艺人已合并（解析到同一位）的不在任何一个列表里；同一对艺人部分名字对被忽略时两个列表各出现一次。其他值或参数重复为`400 invalid_filter`。恢复沿用`POST /artists/{id}/candidate-ignore`传`ignored:false`，执行器不变。
 
 ### 艺人图片与简介

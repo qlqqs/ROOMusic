@@ -210,7 +210,16 @@ type searchHit struct {
 }
 
 func (s *Store) searchPage(ctx context.Context, plan searchPlan, limit, offset int) ([]searchHit, bool, error) {
-	return s.searchPageFiltered(ctx, plan, limit, offset, false)
+	hits, hasMore, err := s.searchPageFiltered(ctx, plan, limit, offset, false)
+	if err != nil {
+		return nil, false, err
+	}
+	if plan.mode == "normalized" {
+		if err := s.loadSearchRoleCreditArtists(ctx, hits); err != nil {
+			return nil, false, err
+		}
+	}
+	return hits, hasMore, nil
 }
 
 func (s *Store) searchPageFiltered(ctx context.Context, plan searchPlan, limit, offset int, attention bool) ([]searchHit, bool, error) {

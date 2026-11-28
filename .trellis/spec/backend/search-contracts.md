@@ -139,6 +139,8 @@ q 去首尾空白后最多 200 UTF-8 字节；新接口拒绝非法 UTF-8 与非
 
 名字匹配先查artist_search_names，再经有效署名关系传播到发行/曲目；单轨credit不得泄漏到兄弟轨。主名匹配用artist_name，别名为artist_alias并返回明确artist_id/alias及传播role；计数/排序/分页仍沿原1000阈值，旧路由精确total不变。艺人数组项目为`{artist:ArtistSummary,match}`。
 
+规范化搜索在同一快照为已选页的角色署名命中补充 `match.artist_id`。身份按同曲目同角色的有效署名与原文边界匹配，规则见[艺人合同](./artist-contracts.md)。仅匹配唯一有效身份时返回 ID，其余返回 null；命中原文仍由 `match.original` 提供。
+
 release_artist/album_artist/track_artist多名按保守拆分分别保存有position的搜索值，单条original保持4096字节预算，不截掉整串末端署名。姓名索引原始/规范化字段与generation仍由Go产生；合并源人工主名通过source_artist_id派生别名，不抢全局名字键。完整身份/整理/DTO规则与验收规模见[艺人合同](./artist-contracts.md)，性能结论以任务报告为准。
 
 ### 联合回填验收的证据边界
