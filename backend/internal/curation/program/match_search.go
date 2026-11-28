@@ -268,8 +268,23 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 		cursor = &matchRetry{}
 	}
 	m, err := textSearch(ctx, searchInput, mode, names, f, rf, opts.Artists, cursor)
-	if err == nil && truncated != nil && m.Status == "no_match" && len(m.Candidates) == 0 {
-		return *truncated, nil
+	if err == nil && truncated != nil {
+		if canFallbackToName(*truncated, "isrc_spread") {
+			if m.Status != "matched" && m.Status != "uncertain" {
+				return *truncated, nil
+			}
+			if m.Status == "matched" && m.Level == "release" {
+				if m.Release.Group.ID == "" {
+					return *truncated, nil
+				}
+				// ISRC 没有共同版本，名字命中只支持认组，沿用组级版本存疑标记。
+				m = groupMatch(m, []sources.Release{*m.Release}, m.Rule)
+				m.Release, m.Pairs = nil, nil
+				m.MultipleEditions = true
+			}
+		} else if m.Status == "no_match" && len(m.Candidates) == 0 {
+			return *truncated, nil
+		}
 	}
 	if m.Snapshot.hasReleaseGroupSearch() {
 		m.Snapshot.GroupRequestsUsed = cursor.RequestsUsed

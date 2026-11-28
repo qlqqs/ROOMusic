@@ -186,6 +186,8 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 			}
 			if slices.Contains(out.match.Conflicts, "different_release_groups") || differentNamedGroups(curation.LocalSearchEvidence(e), out.match.Candidates) {
 				out.match.Conflicts = []string{"different_release_groups"}
+			} else if prior := u.matchCursor.Truncated; prior != nil && canFallbackToName(*prior, "isrc_spread") {
+				out.match = *prior
 			} else {
 				out.status = "unmatched"
 			}
