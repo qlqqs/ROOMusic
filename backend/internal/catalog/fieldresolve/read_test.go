@@ -118,14 +118,14 @@ func TestRoleCreditParts(t *testing.T) {
 			}
 		})
 	}
-	t.Run("external_relationship_is_evidence_only", func(t *testing.T) {
+	t.Run("external_relationship_without_local_text", func(t *testing.T) {
 		rows := fr.Resolve(obj, []fr.Candidate{external})
-		requireDisplay(t, rows, field, "", "")
+		requireDisplay(t, rows, field, fr.External, string(external.Value))
 		if row, ok := rows.RoleCreditParts(); ok {
 			t.Errorf("只有外部关系时应无拆分，得到 %s/%s", row.Layer, row.Value)
 		}
-		if len(rows) != 1 || rows[0].Layer != fr.External || !rows[0].Valid || rows[0].Shown {
-			t.Errorf("应保留一条有效非显示的外部关系，得到 %+v", rows)
+		if len(rows) != 1 || rows[0].Layer != fr.External || !rows[0].Valid || !rows[0].Shown {
+			t.Errorf("应保留一条有效显示的外部关系，得到 %+v", rows)
 		}
 	})
 }

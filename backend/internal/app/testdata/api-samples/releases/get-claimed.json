@@ -11,13 +11,24 @@
     "barcode": null,
     "candidate_kind": "ordinary_directory",
     "catalog_number": null,
-    "corrected_fields": [
-      "title",
-      "label"
-    ],
+    "country": null,
     "credits": [],
     "edition": null,
-    "evidence": [],
+    "field_layers": {
+      "album_title": {
+        "layer": "manual"
+      },
+      "label": {
+        "layer": "manual"
+      },
+      "title": {
+        "layer": "manual"
+      },
+      "year": {
+        "layer": "scan"
+      }
+    },
+    "first_release_date": null,
     "genres": [],
     "group_title": null,
     "id": "00000000-0000-4000-8000-000000000001",
@@ -38,13 +49,28 @@
             "credits": [],
             "cue": null,
             "duration_seconds": null,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": null,
             "source": "0.flac",
             "source_kind": "physical",
             "title": "Sample Replaced Album (new rip) track 1",
-            "work": null
+            "work": null,
+            "works": []
           },
           {
             "artist": "Sample Trio",
@@ -56,13 +82,28 @@
             "credits": [],
             "cue": null,
             "duration_seconds": null,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000004",
             "position": 2,
             "sample_rate": null,
             "source": "1.flac",
             "source_kind": "physical",
             "title": "Sample Replaced Album (new rip) track 2",
-            "work": null
+            "work": null,
+            "works": []
           }
         ]
       }
@@ -71,6 +112,101 @@
     "medium_count": 1,
     "merged_releases": [],
     "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_title",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "program",
+            "valid": true,
+            "value": "Sample Replaced Album (corrected)"
+          }
+        ],
+        "value": "Sample Replaced Album (corrected)"
+      },
+      {
+        "field": "label",
+        "layer": "manual",
+        "overridden": [],
+        "value": "Sample New Label"
+      },
+      {
+        "field": "title",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "scan",
+            "valid": true,
+            "value": "Sample Replaced Album (new rip)"
+          }
+        ],
+        "value": "Sample Replaced Album (corrected)"
+      },
+      {
+        "field": "year",
+        "layer": "scan",
+        "overridden": [],
+        "value": 2001
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Sample Trio"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Sample Replaced Album (new rip) track 1"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Sample Trio"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 1
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Sample Replaced Album (new rip) track 2"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "2"
+      }
+    ],
+    "release_date": null,
     "revision": 2,
     "source_type": null,
     "title": "Sample Replaced Album (corrected)",

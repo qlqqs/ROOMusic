@@ -259,11 +259,11 @@ func TestPostgreSQLB3AcoustIDProgram(t *testing.T) {
 					Title       string
 					AlbumArtist string `json:"album_artist"`
 					Year        int
-					AutoFields  []string `json:"auto_fields"`
+					Layers      map[string]catalog.ShownField `json:"field_layers"`
 				}
 				getJSON(t, app, &admin, "/api/v1/releases/"+release, &detail)
 				if detail.Title != "合成正式专辑" || detail.AlbumArtist != "合成正式艺人" || detail.Year != 2024 ||
-					!slices.Equal(detail.AutoFields, []string{"title", "album_artist", "year"}) {
+					detail.Layers["title"].Layer != "external" || detail.Layers["album_artist"].Layer != "external" || detail.Layers["year"].Layer != "external" {
 					t.Errorf("发行详情的自动补全字段=%+v", detail)
 				}
 			}

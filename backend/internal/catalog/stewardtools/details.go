@@ -2,6 +2,7 @@ package stewardtools
 
 import (
 	"context"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -41,41 +42,23 @@ func albumReader(ctx context.Context, q catalog.Queryer, p input) (any, error) {
 
 func releaseReader(ctx context.Context, q catalog.Queryer, p input) (any, error) {
 	store := catalog.NewStore(q)
-	// 与 HTTP 详情按相同顺序读取，先确认可见性，再读取版本的附属资料。
-	summary, err := store.LoadReleaseSummary(ctx, p.ID)
+	detail, err := store.LoadReleaseDetail(ctx, p.ID)
 	if err != nil {
 		return nil, err
 	}
-	header, err := store.LoadReleaseHeader(ctx, p.ID)
-	if err != nil {
-		return nil, err
+	media, total := pageMedia(detail.Media, p)
+	detail.Media = media
+	tracks := map[string]bool{"": true}
+	for _, medium := range media {
+		for _, track := range medium.Tracks {
+			tracks[track.ID] = true
+		}
 	}
-	media, err := store.LoadReleaseMedia(ctx, p.ID)
-	if err != nil {
-		return nil, err
-	}
-	credits, err := store.LoadReleaseCredits(ctx, p.ID)
-	if err != nil {
-		return nil, err
-	}
-	evidence, err := store.LoadReleaseEvidenceSummary(ctx, p.ID)
-	if err != nil {
-		return nil, err
-	}
-	layers, err := store.ShownFieldLayers(ctx, p.ID, "")
-	if err != nil {
-		return nil, err
-	}
-	media, total := pageMedia(media, p)
+	detail.Provenance = slices.DeleteFunc(detail.Provenance, func(field catalog.FieldProvenance) bool { return field.Field == "lyrics" || !tracks[field.TrackID] })
 	return struct {
 		catalog.ReleaseDetail
-		FieldLayers map[string]catalog.ShownField `json:"field_layers"`
-		Pagination  map[string]any                `json:"pagination"`
-	}{catalog.ReleaseDetail{
-		ReleaseSummary: summary, CandidateKind: header.CandidateKind, Genres: header.Genres,
-		CatalogNumber: header.CatalogNumber, Label: header.Label, Barcode: header.Barcode,
-		Media: media, Credits: credits, Evidence: evidence, Revision: header.Revision, CorrectedFields: header.CorrectedFields,
-	}, layers, pagination(p, int64(total))}, nil
+		Pagination map[string]any `json:"pagination"`
+	}{detail, pagination(p, int64(total))}, nil
 }
 
 func pageMedia(media []catalog.ReleaseMedium, p input) ([]catalog.ReleaseMedium, int) {
@@ -149,7 +132,11 @@ func evidenceReader(store *catalog.Store) func(context.Context, input) (any, err
 		if !exists {
 			return nil, catalog.ErrReleaseNotFound
 		}
-		// 读取层只提供整理字段，来源路径已经过 SafeRelativeSourceRef；不读取标签原始 JSON 或歌词。
-		return store.LoadReleaseEvidence(ctx, p.ID)
+		fields, err := store.LoadProvenance(ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		safe := slices.DeleteFunc(fields, func(field catalog.FieldProvenance) bool { return field.Field == "lyrics" })
+		return map[string]any{"release_id": p.ID, "fields": safe}, nil
 	}
 }

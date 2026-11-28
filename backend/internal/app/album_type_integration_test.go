@@ -98,8 +98,8 @@ func TestPostgreSQLAlbumTypeManualCorrectionSurvivesRematch(t *testing.T) {
 		t.Fatal("重新扫描后未按已有 MusicBrainz 版本再次匹配")
 	}
 	detail := requireAlbumTypeDetail(t, app, &f.admin, f.a, []string{"EP"})
-	if !slices.Contains(detail.CorrectedFields, "album_types") {
-		t.Errorf("发行详情缺少人工修正标记，实际字段 %q", detail.CorrectedFields)
+	if detail.FieldLayers["album_types"].Layer != "manual" {
+		t.Errorf("发行详情缺少人工修正标记，实际字段 %v", detail.FieldLayers)
 	}
 
 	patch(clearChange)

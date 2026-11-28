@@ -42,10 +42,16 @@ var rolePartLayers = []string{Manual, Model, Program}
 func NewRegistry() *Registry {
 	r := &Registry{Layers: map[string]LayerRule{
 		Manual: {}, Scan: {}, Program: {},
-		Model: {Valid: func(o Object, c Candidate) bool {
-			return c.ValidContext.ScopeValid && !c.ValidContext.Withdrawn && sameBasis(o, c)
+		Model: {InvalidReason: func(o Object, c Candidate) string {
+			if c.ValidContext.Withdrawn {
+				return "withdrawn"
+			}
+			if !c.ValidContext.ScopeValid {
+				return "scope_invalid"
+			}
+			return basisReason(o, c)
 		}, Prefer: preferModel},
-		External: {Valid: sameBasis, BySource: true},
+		External: {InvalidReason: basisReason, BySource: true},
 	}}
 
 	// 字段依赖次序为完整名、类型、版本说明、显示名。
@@ -103,7 +109,7 @@ func NewRegistry() *Registry {
 	add(Track, "title", Text, Name, scanName)
 	add(Track, "artist", Text, Name, scanName)
 	add(Track, roleCredits, Credits, CreditNames, layers(slices.Concat(rolePartLayers, []string{Scan, External})...),
-		func(f *Field) { f.ShowLayers = []string{Scan} }, derive(deriveRoleParts))
+		func(f *Field) { f.ShowLayers = []string{Scan, External} }, derive(deriveRoleParts))
 	add(Track, "track_number", Text, Position, original(Scan, "position"))
 	add(Track, "disc_number", Int, Number, original(Scan, "media.position"))
 	add(Track, "duration_ms", Int, Number, original(Scan, "duration_seconds"))

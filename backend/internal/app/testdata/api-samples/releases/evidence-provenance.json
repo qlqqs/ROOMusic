@@ -1,0 +1,207 @@
+{
+  "body": {
+    "fields": [
+      {
+        "evidence": {
+          "description": "按显示的版本说明和专辑类型去掉标题末尾括注",
+          "inputs": [
+            {
+              "field": "title",
+              "layer": "scan",
+              "value": "合成专辑 (黑胶版)"
+            },
+            {
+              "field": "edition",
+              "layer": "model",
+              "value": "黑胶版"
+            }
+          ],
+          "rule_id": "album_display"
+        },
+        "field": "album_title",
+        "layer": "program",
+        "shown": true,
+        "valid": true,
+        "value": "合成专辑"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            []
+          ]
+        },
+        "field": "album_types",
+        "layer": "scan",
+        "reason": "invalid_value",
+        "shown": false,
+        "valid": false,
+        "value": []
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "9876543210123"
+          ]
+        },
+        "field": "barcode",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "9876543210123"
+      },
+      {
+        "evidence": {
+          "external_id": "00000000-0000-4000-8000-000000000001",
+          "fetched_at": "2026-01-01T00:00:00Z",
+          "snapshot_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "field": "barcode",
+        "layer": "external",
+        "reason": "stale",
+        "shown": false,
+        "source": "musicbrainz",
+        "valid": false,
+        "value": "1234567890123"
+      },
+      {
+        "evidence": {
+          "model": "mock-model",
+          "sources": [
+            {
+              "file_id": "0000000000000000000000000000000000000000000000000000000000000001",
+              "path": "合成专辑 (黑胶版)/合成专辑 (黑胶版).flac",
+              "quote": "黑胶版",
+              "tag": "COMMENT"
+            }
+          ]
+        },
+        "field": "edition",
+        "layer": "model",
+        "shown": true,
+        "valid": true,
+        "value": "黑胶版"
+      },
+      {
+        "evidence": {
+          "external_id": "00000000-0000-4000-8000-000000000001",
+          "fetched_at": "2026-01-01T00:00:00Z",
+          "snapshot_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "field": "edition",
+        "layer": "external",
+        "shown": false,
+        "source": "musicbrainz",
+        "valid": true,
+        "value": "外部版本"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            []
+          ]
+        },
+        "field": "genre",
+        "layer": "scan",
+        "reason": "invalid_value",
+        "shown": false,
+        "valid": false,
+        "value": []
+      },
+      {
+        "evidence": {
+          "external_id": "00000000-0000-4000-8000-000000000001",
+          "fetched_at": "2026-01-01T00:00:00Z",
+          "snapshot_id": "00000000-0000-4000-8000-000000000002"
+        },
+        "field": "label",
+        "layer": "external",
+        "shown": true,
+        "source": "musicbrainz",
+        "valid": true,
+        "value": "合成唱片"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "合成专辑 (黑胶版)"
+          ]
+        },
+        "field": "title",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "合成专辑 (黑胶版)"
+      },
+      {
+        "evidence": {
+          "operation_id": "00000000-0000-4000-8000-000000000003"
+        },
+        "field": "year",
+        "layer": "manual",
+        "shown": true,
+        "valid": true,
+        "value": 1998
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "合成艺人"
+          ],
+          "path": "合成专辑 (黑胶版)/合成专辑 (黑胶版).flac"
+        },
+        "field": "artist",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "valid": true,
+        "value": "合成艺人"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            1
+          ],
+          "path": "合成专辑 (黑胶版)/合成专辑 (黑胶版).flac"
+        },
+        "field": "disc_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "valid": true,
+        "value": 1
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "合成专辑 (黑胶版) track 1"
+          ],
+          "path": "合成专辑 (黑胶版)/合成专辑 (黑胶版).flac"
+        },
+        "field": "title",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "valid": true,
+        "value": "合成专辑 (黑胶版) track 1"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "1"
+          ],
+          "path": "合成专辑 (黑胶版)/合成专辑 (黑胶版).flac"
+        },
+        "field": "track_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "valid": true,
+        "value": "1"
+      }
+    ],
+    "grouping": null,
+    "release_id": "00000000-0000-4000-8000-000000000005",
+    "truncated": false
+  },
+  "status": 200
+}

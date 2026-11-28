@@ -75,6 +75,8 @@ func TestPostgreSQLCatalogReadProjectionAndEvidencePermissions(t *testing.T) {
 		t.Fatalf("insert release artwork fixture: %v", err)
 	}
 
+	mustExec(t, application, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status) VALUES('release',$1,1,'synthetic','unmatched')`, releaseID)
+	refreshFixtureLayers(t, application, releaseID, legacyReleaseID)
 	requireAPIError(t, application.request(t, http.MethodGet, "/api/v1/releases", nil, nil, nil), http.StatusUnauthorized, "unauthorized")
 	allResponse := application.request(t, http.MethodGet, "/api/v1/releases", nil, &ordinary, nil)
 	if allResponse.Code != http.StatusOK {
@@ -180,8 +182,8 @@ func TestPostgreSQLCatalogReadProjectionAndEvidencePermissions(t *testing.T) {
 	if detail.Edition == nil || *detail.Edition != "初回限定版" || detail.Label == nil || *detail.Label != "示例唱片公司" || detail.Barcode == nil || *detail.Barcode != "0123456789012" {
 		t.Fatalf("release metadata was not projected: edition=%v label=%v barcode=%v", detail.Edition, detail.Label, detail.Barcode)
 	}
-	if len(detail.Credits) != 1 || detail.Credits[0].Name != "专辑艺术家" || len(detail.Evidence) != 1 {
-		t.Fatalf("credit/evidence summary mismatch: credits=%+v evidence=%+v", detail.Credits, detail.Evidence)
+	if len(detail.Credits) != 1 || detail.Credits[0].Name != "专辑艺术家" || detail.FieldLayers["title"].Layer != "scan" {
+		t.Fatalf("credit/evidence summary mismatch: credits=%+v evidence=%+v", detail.Credits, detail.Provenance)
 	}
 	if detail.Artwork == nil || artworkSummary.Artwork == nil || *detail.Artwork != *artworkSummary.Artwork {
 		t.Fatalf("list/detail artwork mismatch: list=%+v detail=%+v", artworkSummary.Artwork, detail.Artwork)
@@ -213,7 +215,17 @@ func TestPostgreSQLCatalogReadProjectionAndEvidencePermissions(t *testing.T) {
 	if err := json.Unmarshal(evidenceResponse.Body.Bytes(), &evidence); err != nil {
 		t.Fatalf("decode evidence response: %v", err)
 	}
-	if len(evidence.Fields) != 1 || len(evidence.Fields[0].Candidates) != 2 || evidence.Grouping == nil || len(evidence.Grouping.SourceRefs) != 1 || !evidence.Truncated {
+	var candidates []string
+	for _, field := range evidence.Fields {
+		if field.Field == "title" && field.Layer == "scan" && field.TrackID == "" {
+			var scan struct{ Candidates []string }
+			if err := json.Unmarshal(field.Evidence, &scan); err != nil {
+				t.Fatal(err)
+			}
+			candidates = scan.Candidates
+		}
+	}
+	if len(candidates) != 2 || evidence.Grouping == nil || len(evidence.Grouping.SourceRefs) != 1 || !evidence.Truncated {
 		t.Fatalf("unexpected bounded evidence: %+v", evidence)
 	}
 	if strings.Contains(evidenceResponse.Body.String(), "/srv/private.flac") {
@@ -224,7 +236,7 @@ func TestPostgreSQLCatalogReadProjectionAndEvidencePermissions(t *testing.T) {
 		t.Fatalf("legacy evidence response: HTTP %d: %s", legacyEvidenceResponse.Code, legacyEvidenceResponse.Body.String())
 	}
 	var legacyEvidence catalog.ReleaseEvidence
-	if err := json.Unmarshal(legacyEvidenceResponse.Body.Bytes(), &legacyEvidence); err != nil || len(legacyEvidence.Fields) != 0 || legacyEvidence.Grouping != nil {
+	if err := json.Unmarshal(legacyEvidenceResponse.Body.Bytes(), &legacyEvidence); err != nil || len(legacyEvidence.Fields) == 0 || legacyEvidence.Grouping != nil {
 		t.Fatalf("legacy evidence did not return a recoverable empty state: evidence=%+v err=%v", legacyEvidence, err)
 	}
 	requireAPIError(t, application.request(t, http.MethodGet, "/api/v1/releases/not-a-uuid/evidence", nil, &admin, nil), http.StatusBadRequest, "invalid_id")
@@ -235,6 +247,7 @@ func TestPostgreSQLCatalogReadProjectionAndEvidencePermissions(t *testing.T) {
 	) VALUES($1::uuid,$2,'image/webp',1,1,$3,'folder')`, legacyReleaseID, strings.Repeat("b", 64), unsafeResourceID); err != nil {
 		t.Fatalf("insert malformed artwork fixture: %v", err)
 	}
+	refreshFixtureLayers(t, application, legacyReleaseID)
 	malformedListResponse := application.request(t, http.MethodGet, "/api/v1/releases", nil, &ordinary, nil)
 	requireAPIError(t, malformedListResponse, http.StatusServiceUnavailable, "database_error")
 	malformedDetailResponse := application.request(t, http.MethodGet, "/api/v1/releases/"+legacyReleaseID, nil, &ordinary, nil)

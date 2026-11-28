@@ -35,11 +35,20 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
   是代表版本的完整 Release 摘要（含封面）。组详情在摘要上加 `releases`（成员 Release 摘要数组）、`revision`（专辑的人工修改版本号，M4）
   与 `default_release_id`（生效中的默认版本，M4；失效或没有设定时为 `null`，非空时等于 `releases[0].id`）；组摘要（列表）没有这两个字段。
   两个接口都只读；人工归组由治理合同的 `POST /releases/{id}/group` 提供，默认版本由 `POST /release-groups/{id}/default` 提供。
-- Release 详情在摘要之外加 `revision`（发行的人工修改版本号，写操作用它做预期版本）与 `corrected_fields`（有人工修正的字段名，固定顺序，
-  没有时是空数组）；所有登录成员可见，不含修正值的来源与操作者。自动层的值（M7 A）不列入 `corrected_fields`。
+- 发行详情的 `revision` 是人工修改版本。发行详情、其中的曲目、独立曲目详情和版本对比里的每个版本必传 `field_layers`，键为统一字段名，值为 `{"layer":"scan"}` 或 `{"layer":"external","source":"musicbrainz"}`。只列取值表中的显示行，空对象编码为 `{}`。层名为 `manual | model | scan | external | program`，外部层必带来源名，历史未知来源为空字符串。
+- `GET /api/v1/tracks/{id}` 对所有登录成员返回与发行详情内相同的曲目对象。非 UUID 返回 400，未登录返回 401，缺失曲目或已不可见返回 404。曲目必带 `works` 数组，每个作品为 `{title, mbid?, credits:[{role,name,mbid?}]}`。角色署名仍用 `credits` 返回，本地有扫描署名时保留工种和顺序，本地无署名时显示有效外部关系。角色拆分行保留为取值依据。
+- 发行详情另带 `release_date`、`first_release_date`、`country`，无显示值时为 JSON null。日期字符串保留原有年、月、日精度。包装、语言文字、碟格式、碟 ID、发行状态及 ISRC 等字段有显示行时同样进入来源投影。
+- 发行详情必带 `provenance` 数组，一项为 `{field, track_id?, value, layer, source?, overridden:[{layer, source?, value, valid, reason?}]}`。先列发行，随后按详情曲序列现存曲目，同一对象按字段名排序。每项对应一个显示行，`overridden` 按物化层序、来源名排序，包含其他有效或无效行，没有时为 `[]`。人工清空编码为 JSON null，列表、角色、作品和封面保留字段表的 JSON 编码。取值、来源和本页曲目在同一只读快照内读取。
+- `reason` 取物化依据中记录的 `withdrawn`、`scope_invalid`、`stale` 或 `invalid_value`。占位文字及低可信扫描行降到外部层之后时仍可能有效，此时 `valid:true`，`reason` 为 `placeholder` 或 `low_trust_source`。公开来历只返回层和值。
+- 管理员 `GET /api/v1/releases/{id}/evidence` 返回 `{release_id,fields:[{field,track_id?,layer,source?,value,valid,shown,reason?,evidence}],grouping,truncated}`，逐字段逐层列出已存依据，包括仅有无效行的字段。归组依据仍为 `{candidate_kind,rule_id,source_refs,reason_codes}` 或 null，`truncated` 标记归组引用或原因经过过滤、截断。普通成员访问返回 403。
+  - 人工层 `evidence.operation_id` 指向写入操作。
+  - 模型层的 `model`、`sources` 给出模型名与原引文数组，数组项沿用修正记录的 `quote, file_id?, path?, directory_id?, directory?, cue?, tag?, segment?, cue_segment?, occurrence_index?, encoding?`。历史无出处的模型行为 `sources:[]`。
+  - 扫描层输出已有的 `source_kind, field_key, directory, path, rule_id, candidates, confidence, inferred, observed_value, reason, tags`。发行决定提供规则、候选和可信度，曲目观察提供字段键与来源。署名保留原标签时，`tags` 列出 `{path,tag,quote}`。
+  - 外部层用 `source` 区分来源。原始快照提供 `snapshot_id,external_id,fetched_at`，封面和歌词可只保存外部 ID。程序层给出 `rule_id,description,inputs:[{field,layer,value}]`，其中包含推导使用的完整原值。
+  - 缺少的依据键省略，空依据为 `{}`。路径、引文、规则和候选细节限管理员证据接口。页内字段的前后态取值以公开来历为准。
 - Release 详情与版本对比的 `genres` 为有序文本数组，无流派为 `[]`；不再返回单值 `genre`。修正字段键仍为 `genre`，见[多流派合同](./genre-contracts.md)。
 - Release 摘要、详情和版本对比的 `album_types` 返回最多 13 项的规范有序数组，无值为 `[]`。
-  `corrected_fields` 与 `auto_fields` 使用修正键 `album_type`，人工优先。
+  来源投影统一使用 `album_types`。
 - Release 详情的 `edition`、`label`、`barcode` 为 nullable string；每条 Track 的
   `credits` 项为 `{role,name,detail,artist_refs}`，`role` 按固定顺序允许
   `lyricist | composer | arranger | conductor | performer | producer`。
@@ -71,7 +80,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 - 发行列表只返回至少含一个 `present` Track 的 Release，支持严格 allowlist 的
   `attention=required`。详情返回有界 Medium/Track、credits、音频/CUE facts 和
-  普通用户安全 evidence 摘要；完整候选、reason code 和安全相对来源只由管理员
+  公开字段来历。扫描候选、模型引文及安全相对来源只由管理员
   evidence 端点返回，普通用户必须得到 403。
 - 恢复 catalog 时，摘要 `artwork` 仍需严格解码（白名单 MIME、正整数宽高、有界
   basename resource ID），封面只按 `/api/v1/artworks/{resource_id}` 同源鉴权读取。

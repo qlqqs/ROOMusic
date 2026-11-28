@@ -35,6 +35,7 @@ func newTrackCorrectionFixture(t *testing.T, statuses ...string) trackCorrection
 	f := trackCorrectionFixture{app: app, admin: app.createUser(t, "admin"), member: app.createUser(t, "user")}
 	f.searchReleaseFixture = insertSearchRelease(t, app, searchRoot(t, app), groupedRelease{title: "合成发行", artist: "专辑艺人", tracks: statuses})
 	mustExec(t, app, `UPDATE tracks SET title=$2,artist=$3,duration_seconds=200,codec='flac',sample_rate=44100,channels=2 WHERE id=$1::uuid`, f.trackIDs[0], scanTrackTitle, scanTrackArtist)
+	refreshFixtureLayers(t, app, f.releaseID)
 	return f
 }
 

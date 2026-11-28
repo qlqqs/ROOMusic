@@ -107,11 +107,25 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 			data.Current = append(data.Current, reviewCurrentField{field.Field, field.EffectiveValue, "catalog_effective_untrusted"})
 		}
 		for _, field := range evidence.Fields {
-			candidates := map[string]bool{}
-			for _, value := range field.Candidates {
-				candidates[value] = true
+			if field.TrackID != "" || field.Layer != "scan" {
+				continue
 			}
-			data.Fields = append(data.Fields, reviewField{field.Field, field.Source, field.Confidence, len(candidates), len(candidates) == 1})
+			var scan struct {
+				Source     string `json:"source_kind"`
+				Confidence string
+				Candidates []json.RawMessage
+			}
+			if err := json.Unmarshal(field.Evidence, &scan); err != nil {
+				return nil, err
+			}
+			if scan.Confidence == "" {
+				continue
+			}
+			candidates := map[string]bool{}
+			for _, value := range scan.Candidates {
+				candidates[string(value)] = true
+			}
+			data.Fields = append(data.Fields, reviewField{field.Field, scan.Source, scan.Confidence, len(candidates), len(candidates) == 1})
 		}
 		current, err := issues.LoadReleaseIssues(ctx, id)
 		if err != nil {

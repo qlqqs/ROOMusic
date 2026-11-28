@@ -16,12 +16,7 @@
     "barcode": "0123456789012",
     "candidate_kind": "ordinary_directory",
     "catalog_number": "SL-0001",
-    "corrected_fields": [
-      "title",
-      "year",
-      "genre",
-      "label"
-    ],
+    "country": null,
     "credits": [
       {
         "artist_refs": [],
@@ -31,71 +26,39 @@
       }
     ],
     "edition": "Remastered",
-    "evidence": [
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "album_artist",
-        "rule_id": "majority_v1",
-        "source": "tag"
+    "field_layers": {
+      "album_artist": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "artist",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "album_title": {
+        "layer": "manual"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "barcode",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "artwork": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "catalog_number",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "barcode": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "edition",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "catalog_number": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "genre",
-        "rule_id": "genre_union_v1",
-        "source": "tag"
+      "edition": {
+        "layer": "scan"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "label",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "genre": {
+        "layer": "manual"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "title",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "label": {
+        "layer": "manual"
       },
-      {
-        "action": "auto_apply",
-        "confidence": "high",
-        "field": "year",
-        "rule_id": "majority_v1",
-        "source": "tag"
+      "title": {
+        "layer": "manual"
+      },
+      "year": {
+        "layer": "manual"
       }
-    ],
+    },
+    "first_release_date": null,
     "genres": [
       "Romantic",
       "Classical"
@@ -150,13 +113,37 @@
             ],
             "cue": null,
             "duration_seconds": 240,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "lyrics": {
+                "layer": "scan"
+              },
+              "role_credits": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": 44100,
             "source": "d1-01.flac",
             "source_kind": "flac_vorbis_comment",
             "title": "Allegro",
-            "work": null
+            "work": null,
+            "works": []
           },
           {
             "artist": "Sample Soloist",
@@ -199,13 +186,37 @@
             ],
             "cue": null,
             "duration_seconds": 240,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "lyrics": {
+                "layer": "scan"
+              },
+              "role_credits": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000004",
             "position": 2,
             "sample_rate": 44100,
             "source": "d1-02.flac",
             "source_kind": "flac_vorbis_comment",
             "title": "Andante",
-            "work": null
+            "work": null,
+            "works": []
           }
         ]
       },
@@ -255,13 +266,34 @@
             ],
             "cue": null,
             "duration_seconds": 240,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "role_credits": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000006",
             "position": 1,
             "sample_rate": 44100,
             "source": "d2-01.flac",
             "source_kind": "flac_vorbis_comment",
             "title": "Finale",
-            "work": null
+            "work": null,
+            "works": []
           }
         ]
       }
@@ -270,6 +302,391 @@
     "medium_count": 2,
     "merged_releases": [],
     "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_artist",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Sample Orchestra"
+      },
+      {
+        "field": "album_title",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "program",
+            "valid": true,
+            "value": "Sample Symphonies (corrected)"
+          }
+        ],
+        "value": "Sample Symphonies (corrected)"
+      },
+      {
+        "field": "artwork",
+        "layer": "scan",
+        "overridden": [],
+        "value": {
+          "ref": "sample-listening-cover.webp"
+        }
+      },
+      {
+        "field": "barcode",
+        "layer": "scan",
+        "overridden": [],
+        "value": "0123456789012"
+      },
+      {
+        "field": "catalog_number",
+        "layer": "scan",
+        "overridden": [],
+        "value": "SL-0001"
+      },
+      {
+        "field": "edition",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Remastered"
+      },
+      {
+        "field": "genre",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "scan",
+            "valid": true,
+            "value": [
+              "Classical",
+              "Baroque"
+            ]
+          }
+        ],
+        "value": [
+          "Romantic",
+          "Classical"
+        ]
+      },
+      {
+        "field": "label",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "scan",
+            "valid": true,
+            "value": "Sample Label"
+          }
+        ],
+        "value": "Corrected Label"
+      },
+      {
+        "field": "title",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "scan",
+            "valid": true,
+            "value": "Sample Symphonies"
+          }
+        ],
+        "value": "Sample Symphonies (corrected)"
+      },
+      {
+        "field": "year",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "scan",
+            "valid": true,
+            "value": 1998
+          }
+        ],
+        "value": null
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Sample Orchestra"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 240000
+      },
+      {
+        "field": "lyrics",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "[ti:Allegro]\n[ar:Sample Orchestra]\n[00:00.00]\n[00:12.34]First line of the sample\n[00:15.00]Second line of the sample\n[00:15.00]样本的第二行\n[00:20.50][00:40.50]Chorus line"
+      },
+      {
+        "field": "role_credits",
+        "layer": "scan",
+        "overridden": [
+          {
+            "layer": "program",
+            "valid": true,
+            "value": [
+              {
+                "name": "Sample Lyricist",
+                "role": "lyricist"
+              },
+              {
+                "name": "Sample Composer",
+                "role": "composer"
+              },
+              {
+                "name": "Sample Arranger",
+                "role": "arranger"
+              },
+              {
+                "name": "Sample Conductor",
+                "role": "conductor"
+              },
+              {
+                "name": "Sample Soloist",
+                "role": "performer"
+              }
+            ]
+          }
+        ],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Allegro"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Sample Soloist"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 240000
+      },
+      {
+        "field": "lyrics",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "First verse, line one\nFirst verse, line two\n\nSecond verse, line one"
+      },
+      {
+        "field": "role_credits",
+        "layer": "scan",
+        "overridden": [
+          {
+            "layer": "program",
+            "valid": true,
+            "value": [
+              {
+                "name": "Sample Lyricist",
+                "role": "lyricist"
+              },
+              {
+                "name": "Sample Composer",
+                "role": "composer"
+              },
+              {
+                "name": "Sample Arranger",
+                "role": "arranger"
+              },
+              {
+                "name": "Sample Conductor",
+                "role": "conductor"
+              },
+              {
+                "name": "Sample Soloist",
+                "role": "performer"
+              }
+            ]
+          }
+        ],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Andante"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "2"
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000006",
+        "value": "Sample Orchestra"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000006",
+        "value": 2
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000006",
+        "value": 240000
+      },
+      {
+        "field": "role_credits",
+        "layer": "scan",
+        "overridden": [
+          {
+            "layer": "program",
+            "valid": true,
+            "value": [
+              {
+                "name": "Sample Lyricist",
+                "role": "lyricist"
+              },
+              {
+                "name": "Sample Composer",
+                "role": "composer"
+              },
+              {
+                "name": "Sample Arranger",
+                "role": "arranger"
+              },
+              {
+                "name": "Sample Conductor",
+                "role": "conductor"
+              },
+              {
+                "name": "Sample Soloist",
+                "role": "performer"
+              }
+            ]
+          }
+        ],
+        "track_id": "00000000-0000-4000-8000-000000000006",
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000006",
+        "value": "Finale"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000006",
+        "value": "1"
+      }
+    ],
+    "release_date": null,
     "revision": 2,
     "source_type": null,
     "title": "Sample Symphonies (corrected)",

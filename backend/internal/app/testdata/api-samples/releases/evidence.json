@@ -2,113 +2,936 @@
   "body": {
     "fields": [
       {
-        "action": "auto_apply",
-        "candidates": [
-          "Sample Orchestra"
-        ],
-        "confidence": "high",
+        "evidence": {
+          "candidates": [
+            "Sample Orchestra"
+          ],
+          "confidence": "high",
+          "field_key": "album_artist",
+          "reason": "",
+          "rule_id": "majority_v1",
+          "source_kind": "tag",
+          "tags": [
+            {
+              "path": "double-album/d1-01.flac",
+              "quote": "Sample Orchestra",
+              "tag": "ALBUMARTIST"
+            },
+            {
+              "path": "double-album/d1-02.flac",
+              "quote": "Sample Orchestra",
+              "tag": "ALBUMARTIST"
+            },
+            {
+              "path": "double-album/d2-01.flac",
+              "quote": "Sample Orchestra",
+              "tag": "ALBUMARTIST"
+            }
+          ]
+        },
         "field": "album_artist",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
         "value": "Sample Orchestra"
       },
       {
-        "action": "auto_apply",
-        "candidates": [
-          "Sample Orchestra"
-        ],
-        "confidence": "high",
-        "field": "artist",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
-        "value": "Sample Orchestra"
-      },
-      {
-        "action": "auto_apply",
-        "candidates": [
-          "0123456789012"
-        ],
-        "confidence": "high",
-        "field": "barcode",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
-        "value": "0123456789012"
-      },
-      {
-        "action": "auto_apply",
-        "candidates": [
-          "SL-0001"
-        ],
-        "confidence": "high",
-        "field": "catalog_number",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
-        "value": "SL-0001"
-      },
-      {
-        "action": "auto_apply",
-        "candidates": [
-          "Remastered"
-        ],
-        "confidence": "high",
-        "field": "edition",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
-        "value": "Remastered"
-      },
-      {
-        "action": "auto_apply",
-        "candidates": [
-          "Classical",
-          "Baroque"
-        ],
-        "confidence": "high",
-        "field": "genre",
-        "reason_code": null,
-        "rule_id": "genre_union_v1",
-        "source": "tag",
-        "value": "Classical"
-      },
-      {
-        "action": "auto_apply",
-        "candidates": [
-          "Sample Label"
-        ],
-        "confidence": "high",
-        "field": "label",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
-        "value": "Sample Label"
-      },
-      {
-        "action": "auto_apply",
-        "candidates": [
-          "Sample Symphonies"
-        ],
-        "confidence": "high",
-        "field": "title",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
+        "evidence": {
+          "description": "按显示的版本说明和专辑类型去掉标题末尾括注",
+          "inputs": [
+            {
+              "field": "title",
+              "layer": "scan",
+              "value": "Sample Symphonies"
+            },
+            {
+              "field": "edition",
+              "layer": "scan",
+              "value": "Remastered"
+            }
+          ],
+          "rule_id": "album_display"
+        },
+        "field": "album_title",
+        "layer": "program",
+        "shown": true,
+        "valid": true,
         "value": "Sample Symphonies"
       },
       {
-        "action": "auto_apply",
-        "candidates": [
-          "1998"
-        ],
-        "confidence": "high",
+        "evidence": {
+          "candidates": [
+            []
+          ]
+        },
+        "field": "album_types",
+        "layer": "scan",
+        "reason": "invalid_value",
+        "shown": false,
+        "valid": false,
+        "value": []
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "0123456789012"
+          ],
+          "confidence": "high",
+          "field_key": "barcode",
+          "reason": "",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
+        },
+        "field": "barcode",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "0123456789012"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "SL-0001"
+          ],
+          "confidence": "high",
+          "field_key": "catalog_number",
+          "reason": "",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
+        },
+        "field": "catalog_number",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "SL-0001"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Remastered"
+          ],
+          "confidence": "high",
+          "field_key": "edition",
+          "reason": "",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
+        },
+        "field": "edition",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "Remastered"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Classical",
+            "Baroque"
+          ],
+          "confidence": "high",
+          "field_key": "genre",
+          "reason": "",
+          "rule_id": "genre_union_v1",
+          "source_kind": "tag"
+        },
+        "field": "genre",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": [
+          "Classical",
+          "Baroque"
+        ]
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Sample Label"
+          ],
+          "confidence": "high",
+          "field_key": "label",
+          "reason": "",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
+        },
+        "field": "label",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "Sample Label"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Sample Symphonies"
+          ],
+          "confidence": "high",
+          "field_key": "title",
+          "reason": "",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
+        },
+        "field": "title",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "Sample Symphonies"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "1998"
+          ],
+          "confidence": "high",
+          "field_key": "year",
+          "reason": "",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
+        },
         "field": "year",
-        "reason_code": null,
-        "rule_id": "majority_v1",
-        "source": "tag",
-        "value": "1998"
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": 1998
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Sample Orchestra"
+          ],
+          "field_key": "artist",
+          "inferred": false,
+          "observed_value": "Sample Orchestra",
+          "path": "double-album/d1-01.flac",
+          "source_kind": "flac_vorbis_comment",
+          "tags": [
+            {
+              "path": "double-album/d1-01.flac",
+              "quote": "Sample Orchestra",
+              "tag": "ARTIST"
+            }
+          ]
+        },
+        "field": "artist",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": "Sample Orchestra"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            1
+          ],
+          "field_key": "disc_number",
+          "inferred": false,
+          "observed_value": "1",
+          "path": "double-album/d1-01.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "disc_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": 1
+      },
+      {
+        "evidence": {
+          "candidates": [
+            240000
+          ],
+          "path": "double-album/d1-01.flac"
+        },
+        "field": "duration_ms",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": 240000
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "[ti:Allegro]\n[ar:Sample Orchestra]\n[00:00.00]\n[00:12.34]First line of the sample\n[00:15.00]Second line of the sample\n[00:15.00]样本的第二行\n[00:20.50][00:40.50]Chorus line"
+          ],
+          "path": "double-album/d1-01.flac"
+        },
+        "field": "lyrics",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": "[ti:Allegro]\n[ar:Sample Orchestra]\n[00:00.00]\n[00:12.34]First line of the sample\n[00:15.00]Second line of the sample\n[00:15.00]样本的第二行\n[00:20.50][00:40.50]Chorus line"
+      },
+      {
+        "evidence": {
+          "description": "按角色署名分隔规则拆分扫描原文",
+          "inputs": [
+            {
+              "field": "role_credits",
+              "layer": "scan",
+              "value": [
+                {
+                  "name": "Sample Lyricist",
+                  "role": "lyricist"
+                },
+                {
+                  "name": "Sample Composer",
+                  "role": "composer"
+                },
+                {
+                  "name": "Sample Arranger",
+                  "role": "arranger"
+                },
+                {
+                  "name": "Sample Conductor",
+                  "role": "conductor"
+                },
+                {
+                  "name": "Sample Soloist",
+                  "role": "performer"
+                }
+              ]
+            }
+          ],
+          "rule_id": "role_credit_split"
+        },
+        "field": "role_credits",
+        "layer": "program",
+        "shown": false,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "evidence": {
+          "candidates": [
+            [
+              {
+                "name": "Sample Lyricist",
+                "role": "lyricist"
+              },
+              {
+                "name": "Sample Composer",
+                "role": "composer"
+              },
+              {
+                "name": "Sample Arranger",
+                "role": "arranger"
+              },
+              {
+                "name": "Sample Conductor",
+                "role": "conductor"
+              },
+              {
+                "name": "Sample Soloist",
+                "role": "performer"
+              }
+            ]
+          ],
+          "path": "double-album/d1-01.flac",
+          "tags": [
+            {
+              "path": "double-album/d1-01.flac",
+              "quote": "Sample Arranger",
+              "tag": "ARRANGER"
+            },
+            {
+              "path": "double-album/d1-01.flac",
+              "quote": "Sample Composer",
+              "tag": "COMPOSER"
+            },
+            {
+              "path": "double-album/d1-01.flac",
+              "quote": "Sample Conductor",
+              "tag": "CONDUCTOR"
+            },
+            {
+              "path": "double-album/d1-01.flac",
+              "quote": "Sample Lyricist",
+              "tag": "LYRICIST"
+            },
+            {
+              "path": "double-album/d1-01.flac",
+              "quote": "Sample Soloist (violin)",
+              "tag": "PERFORMER"
+            }
+          ]
+        },
+        "field": "role_credits",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Allegro"
+          ],
+          "field_key": "title",
+          "inferred": false,
+          "observed_value": "Allegro",
+          "path": "double-album/d1-01.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "title",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": "Allegro"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "1"
+          ],
+          "field_key": "track_number",
+          "inferred": false,
+          "observed_value": "1",
+          "path": "double-album/d1-01.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "track_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000001",
+        "valid": true,
+        "value": "1"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Sample Soloist"
+          ],
+          "field_key": "artist",
+          "inferred": false,
+          "observed_value": "Sample Soloist",
+          "path": "double-album/d1-02.flac",
+          "source_kind": "flac_vorbis_comment",
+          "tags": [
+            {
+              "path": "double-album/d1-02.flac",
+              "quote": "Sample Soloist",
+              "tag": "ARTIST"
+            }
+          ]
+        },
+        "field": "artist",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": "Sample Soloist"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            1
+          ],
+          "field_key": "disc_number",
+          "inferred": false,
+          "observed_value": "1",
+          "path": "double-album/d1-02.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "disc_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": 1
+      },
+      {
+        "evidence": {
+          "candidates": [
+            240000
+          ],
+          "path": "double-album/d1-02.flac"
+        },
+        "field": "duration_ms",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": 240000
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "First verse, line one\nFirst verse, line two\n\nSecond verse, line one"
+          ],
+          "path": "double-album/d1-02.flac"
+        },
+        "field": "lyrics",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": "First verse, line one\nFirst verse, line two\n\nSecond verse, line one"
+      },
+      {
+        "evidence": {
+          "description": "按角色署名分隔规则拆分扫描原文",
+          "inputs": [
+            {
+              "field": "role_credits",
+              "layer": "scan",
+              "value": [
+                {
+                  "name": "Sample Lyricist",
+                  "role": "lyricist"
+                },
+                {
+                  "name": "Sample Composer",
+                  "role": "composer"
+                },
+                {
+                  "name": "Sample Arranger",
+                  "role": "arranger"
+                },
+                {
+                  "name": "Sample Conductor",
+                  "role": "conductor"
+                },
+                {
+                  "name": "Sample Soloist",
+                  "role": "performer"
+                }
+              ]
+            }
+          ],
+          "rule_id": "role_credit_split"
+        },
+        "field": "role_credits",
+        "layer": "program",
+        "shown": false,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "evidence": {
+          "candidates": [
+            [
+              {
+                "name": "Sample Lyricist",
+                "role": "lyricist"
+              },
+              {
+                "name": "Sample Composer",
+                "role": "composer"
+              },
+              {
+                "name": "Sample Arranger",
+                "role": "arranger"
+              },
+              {
+                "name": "Sample Conductor",
+                "role": "conductor"
+              },
+              {
+                "name": "Sample Soloist",
+                "role": "performer"
+              }
+            ]
+          ],
+          "path": "double-album/d1-02.flac",
+          "tags": [
+            {
+              "path": "double-album/d1-02.flac",
+              "quote": "Sample Arranger",
+              "tag": "ARRANGER"
+            },
+            {
+              "path": "double-album/d1-02.flac",
+              "quote": "Sample Composer",
+              "tag": "COMPOSER"
+            },
+            {
+              "path": "double-album/d1-02.flac",
+              "quote": "Sample Conductor",
+              "tag": "CONDUCTOR"
+            },
+            {
+              "path": "double-album/d1-02.flac",
+              "quote": "Sample Lyricist",
+              "tag": "LYRICIST"
+            },
+            {
+              "path": "double-album/d1-02.flac",
+              "quote": "Sample Soloist (violin)",
+              "tag": "PERFORMER"
+            }
+          ]
+        },
+        "field": "role_credits",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Andante"
+          ],
+          "field_key": "title",
+          "inferred": false,
+          "observed_value": "Andante",
+          "path": "double-album/d1-02.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "title",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": "Andante"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "2"
+          ],
+          "field_key": "track_number",
+          "inferred": false,
+          "observed_value": "2",
+          "path": "double-album/d1-02.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "track_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000002",
+        "valid": true,
+        "value": "2"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Sample Orchestra"
+          ],
+          "field_key": "artist",
+          "inferred": false,
+          "observed_value": "Sample Orchestra",
+          "path": "double-album/d2-01.flac",
+          "source_kind": "flac_vorbis_comment",
+          "tags": [
+            {
+              "path": "double-album/d2-01.flac",
+              "quote": "Sample Orchestra",
+              "tag": "ARTIST"
+            }
+          ]
+        },
+        "field": "artist",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "valid": true,
+        "value": "Sample Orchestra"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            2
+          ],
+          "field_key": "disc_number",
+          "inferred": false,
+          "observed_value": "2",
+          "path": "double-album/d2-01.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "disc_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "valid": true,
+        "value": 2
+      },
+      {
+        "evidence": {
+          "candidates": [
+            240000
+          ],
+          "path": "double-album/d2-01.flac"
+        },
+        "field": "duration_ms",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "valid": true,
+        "value": 240000
+      },
+      {
+        "evidence": {
+          "description": "按角色署名分隔规则拆分扫描原文",
+          "inputs": [
+            {
+              "field": "role_credits",
+              "layer": "scan",
+              "value": [
+                {
+                  "name": "Sample Lyricist",
+                  "role": "lyricist"
+                },
+                {
+                  "name": "Sample Composer",
+                  "role": "composer"
+                },
+                {
+                  "name": "Sample Arranger",
+                  "role": "arranger"
+                },
+                {
+                  "name": "Sample Conductor",
+                  "role": "conductor"
+                },
+                {
+                  "name": "Sample Soloist",
+                  "role": "performer"
+                }
+              ]
+            }
+          ],
+          "rule_id": "role_credit_split"
+        },
+        "field": "role_credits",
+        "layer": "program",
+        "shown": false,
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "valid": true,
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "evidence": {
+          "candidates": [
+            [
+              {
+                "name": "Sample Lyricist",
+                "role": "lyricist"
+              },
+              {
+                "name": "Sample Composer",
+                "role": "composer"
+              },
+              {
+                "name": "Sample Arranger",
+                "role": "arranger"
+              },
+              {
+                "name": "Sample Conductor",
+                "role": "conductor"
+              },
+              {
+                "name": "Sample Soloist",
+                "role": "performer"
+              }
+            ]
+          ],
+          "path": "double-album/d2-01.flac",
+          "tags": [
+            {
+              "path": "double-album/d2-01.flac",
+              "quote": "Sample Arranger",
+              "tag": "ARRANGER"
+            },
+            {
+              "path": "double-album/d2-01.flac",
+              "quote": "Sample Composer",
+              "tag": "COMPOSER"
+            },
+            {
+              "path": "double-album/d2-01.flac",
+              "quote": "Sample Conductor",
+              "tag": "CONDUCTOR"
+            },
+            {
+              "path": "double-album/d2-01.flac",
+              "quote": "Sample Lyricist",
+              "tag": "LYRICIST"
+            },
+            {
+              "path": "double-album/d2-01.flac",
+              "quote": "Sample Soloist (violin)",
+              "tag": "PERFORMER"
+            }
+          ]
+        },
+        "field": "role_credits",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "valid": true,
+        "value": [
+          {
+            "name": "Sample Lyricist",
+            "role": "lyricist"
+          },
+          {
+            "name": "Sample Composer",
+            "role": "composer"
+          },
+          {
+            "name": "Sample Arranger",
+            "role": "arranger"
+          },
+          {
+            "name": "Sample Conductor",
+            "role": "conductor"
+          },
+          {
+            "name": "Sample Soloist",
+            "role": "performer"
+          }
+        ]
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "Finale"
+          ],
+          "field_key": "title",
+          "inferred": false,
+          "observed_value": "Finale",
+          "path": "double-album/d2-01.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "title",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "valid": true,
+        "value": "Finale"
+      },
+      {
+        "evidence": {
+          "candidates": [
+            "1"
+          ],
+          "field_key": "track_number",
+          "inferred": false,
+          "observed_value": "1",
+          "path": "double-album/d2-01.flac",
+          "source_kind": "flac_vorbis_comment"
+        },
+        "field": "track_number",
+        "layer": "scan",
+        "shown": true,
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "valid": true,
+        "value": "1"
       }
     ],
     "grouping": {
@@ -121,7 +944,7 @@
         "double-album/d2-01.flac"
       ]
     },
-    "release_id": "00000000-0000-4000-8000-000000000001",
+    "release_id": "00000000-0000-4000-8000-000000000004",
     "truncated": false
   },
   "status": 200

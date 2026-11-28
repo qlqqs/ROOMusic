@@ -1,6 +1,6 @@
 {
   "body": {
-    "album_artist": "Artist A",
+    "album_artist": null,
     "album_artist_refs": [],
     "album_title": "Album A",
     "album_types": [],
@@ -8,38 +8,28 @@
     "artist_refs": [],
     "artwork": null,
     "attention_count": 1,
-    "auto_fields": [
-      "album_artist",
-      "label",
-      "catalog_number",
-      "barcode"
-    ],
-    "barcode": "123456789012",
+    "barcode": null,
     "candidate_kind": "ordinary_directory",
-    "catalog_number": "CAT-7",
-    "corrected_fields": [],
-    "credits": [
-      {
-        "artist_refs": [],
-        "detail": null,
-        "name": "Artist A",
-        "role": "album_artist"
-      }
-    ],
+    "catalog_number": null,
+    "country": null,
+    "credits": [],
     "edition": null,
-    "evidence": [
-      {
-        "action": "uncertain_apply",
-        "confidence": "medium",
-        "field": "field_0",
-        "rule_id": "majority_v1",
-        "source": "tag"
+    "field_layers": {
+      "album_title": {
+        "layer": "program"
+      },
+      "title": {
+        "layer": "scan"
+      },
+      "year": {
+        "layer": "scan"
       }
-    ],
+    },
+    "first_release_date": null,
     "genres": [],
     "group_title": null,
     "id": "00000000-0000-4000-8000-000000000001",
-    "label": "唱片社",
+    "label": null,
     "media": [
       {
         "id": "00000000-0000-4000-8000-000000000002",
@@ -56,13 +46,31 @@
             "credits": [],
             "cue": null,
             "duration_seconds": 100,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "duration_ms": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": null,
             "source": "0.flac",
             "source_kind": "physical",
             "title": "Album A track 1",
-            "work": null
+            "work": null,
+            "works": []
           }
         ]
       }
@@ -108,6 +116,62 @@
         "target_type": "track"
       }
     ],
+    "provenance": [
+      {
+        "field": "album_title",
+        "layer": "program",
+        "overridden": [],
+        "value": "Album A"
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Album A"
+      },
+      {
+        "field": "year",
+        "layer": "scan",
+        "overridden": [],
+        "value": 1998
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Artist A"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 1
+      },
+      {
+        "field": "duration_ms",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": 100000
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "Album A track 1"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "1"
+      }
+    ],
+    "release_date": null,
     "revision": 1,
     "source_type": null,
     "title": "Album A",

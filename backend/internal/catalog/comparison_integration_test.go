@@ -129,6 +129,18 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 	}
 	byID := map[string]ComparedRelease{}
 	for _, release := range comparison.Releases {
+		manual := []string{}
+		for field, source := range release.FieldLayers {
+			if source.Layer == "manual" {
+				manual = append(manual, field)
+			}
+		}
+		slices.Sort(manual)
+		want := map[string][]string{a.releaseID: {"album_title", "title", "year"}, b.releaseID: {"genre", "label"}}
+		if !slices.Equal(manual, want[release.ID]) {
+			t.Errorf("%s 的人工层=%v", release.ID, manual)
+		}
+		release.FieldLayers = nil
 		byID[release.ID] = release
 	}
 
@@ -137,8 +149,7 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 		ID:         a.releaseID, Title: "Alpha (corrected)", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: nil,
 		Edition: ptr("Remastered"), Label: ptr("Label A"), CatalogNumber: ptr("CAT-A"), Barcode: ptr("111"), Genres: []string{"Classical", "Baroque"},
 		SourceType: ptr("physical"), MediaType: ptr("cd"), MediumCount: 2, TrackCount: 4, DurationSeconds: ptr(100.0 + 100.5 + 200.0 + 50.0),
-		Formats:         []AudioFormat{{Codec: ptr("flac"), BitDepth: ptr(16), SampleRate: ptr(44100), TrackCount: 4}},
-		CorrectedFields: []string{"title", "year"},
+		Formats: []AudioFormat{{Codec: ptr("flac"), BitDepth: ptr(16), SampleRate: ptr(44100), TrackCount: 4}},
 	}
 	if got := byID[a.releaseID]; !reflect.DeepEqual(got, wantA) {
 		t.Errorf("version A = %s\nwant      %s", asJSON(got), asJSON(wantA))
@@ -152,10 +163,9 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 			{Codec: ptr("flac"), BitDepth: ptr(16), SampleRate: ptr(44100), TrackCount: 1},
 			{Codec: nil, BitDepth: nil, SampleRate: nil, TrackCount: 1},
 		},
-		CorrectedFields: []string{},
 	}
 	// B 的流派与厂牌被修正了，所以有效值与 corrected_fields 都带上它们；其余文本字段没有值（null）。
-	wantB.Label, wantB.CorrectedFields = ptr("Corrected Label"), []string{"genre", "label"}
+	wantB.Label = ptr("Corrected Label")
 	if got := byID[b.releaseID]; !reflect.DeepEqual(got, wantB) {
 		t.Errorf("version B = %s\nwant      %s", asJSON(got), asJSON(wantB))
 	}
@@ -163,8 +173,7 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 		AlbumTypes: []string{},
 		ID:         c.releaseID, Title: "Gamma", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: nil, Genres: []string{},
 		MediumCount: 1, TrackCount: 5, DurationSeconds: nil,
-		Formats:         []AudioFormat{{Codec: nil, BitDepth: nil, SampleRate: nil, TrackCount: 5}},
-		CorrectedFields: []string{},
+		Formats: []AudioFormat{{Codec: nil, BitDepth: nil, SampleRate: nil, TrackCount: 5}},
 	}
 	if got := byID[c.releaseID]; !reflect.DeepEqual(got, wantC) {
 		t.Errorf("version C = %s\nwant      %s", asJSON(got), asJSON(wantC))

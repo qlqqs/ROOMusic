@@ -140,7 +140,7 @@ func TestResolveContractFieldLayers(t *testing.T) {
 						t.Fatalf("得到 %d 行，期望 %d 行：%+v", len(rows), len(tc.layers)-first, rows)
 					}
 					shown := tc.showOnly
-					if shown == "" {
+					if shown == "" || tc.field == "role_credits" && tc.layers[first] == fr.External {
 						shown = tc.layers[first]
 					}
 					for i, row := range rows {

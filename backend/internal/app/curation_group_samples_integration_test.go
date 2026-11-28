@@ -119,6 +119,7 @@ func recordReleaseGroupFallbackSamples(t *testing.T, samples *apiSampleRecorder)
 			title: title, artist: artist, tracks: slices.Repeat([]string{"present"}, tracks), year: 2021,
 		})
 		mustExec(t, app, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, id)
+		refreshFixtureLayers(t, app, id)
 		for _, editions := range editionsByGroup {
 			group := sources.Group{ID: uuid.New(), Title: title, FirstReleaseDate: "2021-01-02"}
 			credit := []sources.Credit{{Name: artist}}

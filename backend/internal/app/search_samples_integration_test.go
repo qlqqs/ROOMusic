@@ -108,6 +108,7 @@ func recordSearchSamples(t *testing.T, samples *apiSampleRecorder) {
 		samples.record("search/errors/"+tc.name, call(tc.path), 400)
 	}
 	mustExec(t, app, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type) VALUES($1::uuid,$2,'image/webp',10,10,'/srv/private/cover.webp','embedded')`, fixture.releaseID, strings.Repeat("f", 64))
+	refreshFixtureLayers(t, app, fixture.releaseID)
 	samples.record("search/errors/database-unavailable", call(searchURL("tracks", "summer")), 503)
 	recordSearchCountSamples(t, samples)
 }

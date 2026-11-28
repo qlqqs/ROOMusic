@@ -115,6 +115,7 @@ func selectionFixture(t *testing.T) (*programFixture, *program.ModelMatcher, cur
 	db := f.application.database
 	track, remote := f.tagged(t)
 	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
+	refreshFixtureLayers(t, f.application, f.a)
 	remote.Media[0].Tracks[0].Title = "合成外部曲名"
 	f.source.releases[remote.ID] = remote
 	matcher := program.NewModelMatcher(db, f.writer, f.gate)
