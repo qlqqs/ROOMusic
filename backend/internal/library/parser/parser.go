@@ -39,6 +39,7 @@ type AudioObservation struct {
 	ISRC                    string
 	Identifiers             []metadata.Identifier
 	SourceType              string
+	AlbumTypeTags           []string `json:",omitempty"`
 	MediaType               string
 	Edition                 string
 	Label                   string

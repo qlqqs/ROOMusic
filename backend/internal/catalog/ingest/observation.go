@@ -59,6 +59,7 @@ type SourceObservation struct {
 	Label                 string                       `json:"label,omitempty"`
 	Lyrics                string                       `json:"lyrics,omitempty"`
 	LyricsSource          string                       `json:"lyrics_source,omitempty"`
+	AlbumTypes            []string                     `json:"album_types,omitempty"`
 	MediaType             string                       `json:"media_type,omitempty"`
 	MovementName          string                       `json:"movement_name,omitempty"`
 	MovementNumber        int                          `json:"movement_number,omitempty"`
@@ -94,7 +95,7 @@ func (o SourceObservation) fieldObservations() []fieldObservation {
 	if o.Year > 0 {
 		fields = append(fields, fieldObservation{Name: "year", Value: strconv.Itoa(o.Year)})
 	}
-	for _, optional := range []fieldObservation{{Name: "source_type", Value: o.SourceType}, {Name: "media_type", Value: o.MediaType}, {Name: "genre", Value: strings.Join(o.Genres, "; ")}, {Name: "catalog_number", Value: o.CatalogNumber}, {Name: "edition", Value: o.Edition}, {Name: "label", Value: o.Label}, {Name: "barcode", Value: o.Barcode}, {Name: "isrc", Value: o.CueISRC}} {
+	for _, optional := range []fieldObservation{{Name: "source_type", Value: o.SourceType}, {Name: "media_type", Value: o.MediaType}, {Name: "album_type", Value: strings.Join(o.AlbumTypes, "; ")}, {Name: "genre", Value: strings.Join(o.Genres, "; ")}, {Name: "catalog_number", Value: o.CatalogNumber}, {Name: "edition", Value: o.Edition}, {Name: "label", Value: o.Label}, {Name: "barcode", Value: o.Barcode}, {Name: "isrc", Value: o.CueISRC}} {
 		if optional.Value != "" {
 			fields = append(fields, optional)
 		}

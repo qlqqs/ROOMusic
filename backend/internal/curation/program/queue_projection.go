@@ -254,6 +254,9 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 }
 
 func releaseQueueNeeds(e catalog.CurationEvidence, state curation.WorkState, d releaseDigests, opts projectionOptions) bool {
+	if albumTypeBackfillGroup(e, state) != "" {
+		return true
+	}
 	if state.Status == "query_error" && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
 		return false
 	}

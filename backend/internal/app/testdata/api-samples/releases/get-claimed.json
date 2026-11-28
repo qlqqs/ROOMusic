@@ -2,6 +2,7 @@
   "body": {
     "album_artist": null,
     "album_artist_refs": [],
+    "album_types": [],
     "artist": "Sample Trio",
     "artist_refs": [],
     "artwork": null,

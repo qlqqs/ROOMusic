@@ -133,7 +133,8 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 	}
 
 	wantA := ComparedRelease{
-		ID: a.releaseID, Title: "Alpha (corrected)", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: nil,
+		AlbumTypes: []string{},
+		ID:         a.releaseID, Title: "Alpha (corrected)", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: nil,
 		Edition: ptr("Remastered"), Label: ptr("Label A"), CatalogNumber: ptr("CAT-A"), Barcode: ptr("111"), Genres: []string{"Classical", "Baroque"},
 		SourceType: ptr("physical"), MediaType: ptr("cd"), MediumCount: 2, TrackCount: 4, DurationSeconds: ptr(100.0 + 100.5 + 200.0 + 50.0),
 		Formats:         []AudioFormat{{Codec: ptr("flac"), BitDepth: ptr(16), SampleRate: ptr(44100), TrackCount: 4}},
@@ -143,7 +144,8 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 		t.Errorf("version A = %s\nwant      %s", asJSON(got), asJSON(wantA))
 	}
 	wantB := ComparedRelease{
-		ID: b.releaseID, Title: "Beta", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: ptr(2005), Genres: []string{"Jazz", "Blues"},
+		AlbumTypes: []string{},
+		ID:         b.releaseID, Title: "Beta", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: ptr(2005), Genres: []string{"Jazz", "Blues"},
 		MediumCount: 1, TrackCount: 5, DurationSeconds: nil,
 		Formats: []AudioFormat{
 			{Codec: ptr("alac"), BitDepth: ptr(24), SampleRate: ptr(96000), TrackCount: 3},
@@ -158,7 +160,8 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 		t.Errorf("version B = %s\nwant      %s", asJSON(got), asJSON(wantB))
 	}
 	wantC := ComparedRelease{
-		ID: c.releaseID, Title: "Gamma", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: nil, Genres: []string{},
+		AlbumTypes: []string{},
+		ID:         c.releaseID, Title: "Gamma", Artist: "艺术家", AlbumArtist: ptr("专辑艺术家"), Year: nil, Genres: []string{},
 		MediumCount: 1, TrackCount: 5, DurationSeconds: nil,
 		Formats:         []AudioFormat{{Codec: nil, BitDepth: nil, SampleRate: nil, TrackCount: 5}},
 		CorrectedFields: []string{},

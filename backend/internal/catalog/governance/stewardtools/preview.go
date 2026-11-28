@@ -71,14 +71,7 @@ func (a adapter) preview(ctx context.Context, name string, raw json.RawMessage) 
 			case catalog.CorrectionClear:
 				after = field.ValueAfterClear()
 			case catalog.CorrectionSet:
-				switch field.Field {
-				case "year":
-					after = c.Year
-				case "genre":
-					after = c.Genres
-				default:
-					after = c.Text
-				}
+				after = c.SetValue(field.Field)
 			}
 			add(field.Field, field.EffectiveValue, after)
 		}

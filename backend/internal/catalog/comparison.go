@@ -31,6 +31,7 @@ type AudioFormat struct {
 // 就是 nil，不拿已知的部分冒充总数（与发行详情页头部的规则一致）；
 // Formats 按曲目数降序、再按编码、位深、采样率排序，没有曲目时是空数组。CorrectedFields 和 AutoFields 与发行详情相同。
 type ComparedRelease struct {
+	AlbumTypes      []string      `json:"album_types"`
 	ID              string        `json:"id"`
 	Title           string        `json:"title"`
 	Artist          string        `json:"artist"`
@@ -65,7 +66,7 @@ type ReleaseComparison struct {
 const comparedReleaseQuery = `SELECT releases.id::text, releases.title, releases.artist,
 		NULLIF(BTRIM(releases.album_artist), ''), NULLIF(releases.year, 0),
 		NULLIF(BTRIM(releases.edition), ''), NULLIF(BTRIM(releases.label), ''), NULLIF(BTRIM(releases.catalog_number), ''),
-		NULLIF(BTRIM(releases.barcode), ''), to_jsonb(releases.genres)::text,
+		NULLIF(BTRIM(releases.barcode), ''), to_jsonb(releases.genres)::text,to_jsonb(releases.album_types),
 		NULLIF(BTRIM(releases.source_type), ''), NULLIF(BTRIM(releases.media_type), ''),
 		present.medium_count, present.track_count, present.duration_seconds,
 		COUNT(*) OVER (),
@@ -99,10 +100,10 @@ func (s *Store) LoadReleaseComparison(ctx context.Context, groupID string) (Rele
 	for rows.Next() {
 		var release ComparedRelease
 		var albumArtist, edition, label, catalogNumber, barcode, sourceType, mediaType sql.NullString
-		var genresJSON string
+		var genresJSON, typesJSON string
 		var year sql.NullInt64
 		var duration sql.NullFloat64
-		if err := rows.Scan(&release.ID, &release.Title, &release.Artist, &albumArtist, &year, &edition, &label, &catalogNumber, &barcode, &genresJSON,
+		if err := rows.Scan(&release.ID, &release.Title, &release.Artist, &albumArtist, &year, &edition, &label, &catalogNumber, &barcode, &genresJSON, &typesJSON,
 			&sourceType, &mediaType, &release.MediumCount, &release.TrackCount, &duration, &comparison.ReleaseCount, &stored); err != nil {
 			return ReleaseComparison{}, err
 		}
@@ -110,6 +111,9 @@ func (s *Store) LoadReleaseComparison(ctx context.Context, groupID string) (Rele
 		release.Edition, release.Label, release.CatalogNumber = releasesql.StringPointerFromNull(edition), releasesql.StringPointerFromNull(label), releasesql.StringPointerFromNull(catalogNumber)
 		release.Barcode = releasesql.StringPointerFromNull(barcode)
 		if err := json.Unmarshal([]byte(genresJSON), &release.Genres); err != nil {
+			return ReleaseComparison{}, err
+		}
+		if err := json.Unmarshal([]byte(typesJSON), &release.AlbumTypes); err != nil {
 			return ReleaseComparison{}, err
 		}
 		release.SourceType, release.MediaType = releasesql.StringPointerFromNull(sourceType), releasesql.StringPointerFromNull(mediaType)

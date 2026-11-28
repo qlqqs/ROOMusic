@@ -38,6 +38,8 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 - Release 详情在摘要之外加 `revision`（发行的人工修改版本号，写操作用它做预期版本）与 `corrected_fields`（有人工修正的字段名，固定顺序，
   没有时是空数组）；所有登录成员可见，不含修正值的来源与操作者。自动层的值（M7 A）不列入 `corrected_fields`。
 - Release 详情与版本对比的 `genres` 为有序文本数组，无流派为 `[]`；不再返回单值 `genre`。修正字段键仍为 `genre`，见[多流派合同](./genre-contracts.md)。
+- Release 摘要、详情和版本对比的 `album_types` 返回最多 13 项的规范有序数组，无值为 `[]`。
+  `corrected_fields` 与 `auto_fields` 使用修正键 `album_type`，人工优先。
 - Release 详情的 `edition`、`label`、`barcode` 为 nullable string；每条 Track 的
   `credits` 项为 `{role,name,detail,artist_refs}`，`role` 按固定顺序允许
   `lyricist | composer | arranger | conductor | performer | producer`。

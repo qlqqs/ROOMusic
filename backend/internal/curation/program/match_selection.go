@@ -204,12 +204,10 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 			}
 		}
 	}
-	if external && match.Level == "release_group" && match.GroupFirstReleaseDate == "" && e.Year == 0 && !e.Corrected["year"] && !e.Automatic["year"] {
-		date, err := m.sources.GroupFirstReleaseDate(ctx, selected.Source, match.GroupID)
-		if err != nil {
+	if external {
+		if err := supplementGroup(ctx, m.sources, selected.Source, e, &match); err != nil {
 			return MatchPlan{}, err
 		}
-		match.GroupFirstReleaseDate = date
 	}
 	p, err := planMatch(ctx, m.db, e, match)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -15,7 +16,18 @@ import (
 )
 
 // ReleaseDigest 与发行匹配工作状态共用同一份目录证据。
-func ReleaseDigest(e catalog.CurationEvidence) string { return operations.Fingerprint(e) }
+func ReleaseDigest(e catalog.CurationEvidence) string {
+	// 类型是显示字段；补齐或修正它不改变匹配输入。
+	if e.Automatic["album_type"] {
+		e.Automatic = maps.Clone(e.Automatic)
+		delete(e.Automatic, "album_type")
+	}
+	if e.Corrected["album_type"] {
+		e.Corrected = maps.Clone(e.Corrected)
+		delete(e.Corrected, "album_type")
+	}
+	return operations.Fingerprint(e)
+}
 
 type MergeCandidate struct {
 	ReleaseID  string `json:"release_id"`

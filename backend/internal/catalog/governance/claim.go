@@ -237,7 +237,7 @@ func loadClaimSide(ctx context.Context, database operations.Queryer, releaseID s
 		intent := catalog.CorrectionIntent{Mode: mode}
 		switch {
 		case mode != catalog.CorrectionSet:
-		case name == "genre":
+		case catalog.IsReleaseListField(name):
 			var genres []string
 			if err := json.Unmarshal([]byte(listJSON.String), &genres); err != nil {
 				return claimSide{}, err

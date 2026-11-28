@@ -6,6 +6,7 @@
     "releases": [
       {
         "album_artist": "Sample Orchestra",
+        "album_types": [],
         "artist": "Sample Orchestra",
         "barcode": "0123456789012",
         "catalog_number": "SL-0001",
@@ -40,6 +41,7 @@
       },
       {
         "album_artist": "Sample Pianist",
+        "album_types": [],
         "artist": "Sample Pianist",
         "barcode": null,
         "catalog_number": null,
@@ -66,6 +68,7 @@
       },
       {
         "album_artist": "Sample Cue Artist",
+        "album_types": [],
         "artist": "Sample Cue Artist",
         "barcode": null,
         "catalog_number": null,

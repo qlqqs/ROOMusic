@@ -139,3 +139,9 @@
 | synced_lyrics | 时间戳开头的非空行严格超过四分之三时保存。原生 SYLT 按编码和时间单位转换。 |
 | comments | 按出现顺序保留键、正文及同名多值。 |
 | podcast、audiobook | 按存在性标记或原始首个 TCON 的 Podcast、Literature 识别。整理分页与程序队列的取项和计数通过 `curation_eligible_releases` 排除含已标记现存曲目的发行。 |
+
+## 专辑类型标签
+
+`RELEASETYPE`、`RELEASE_TYPE`、`MUSICBRAINZ ALBUM TYPE`、`MUSICBRAINZ_ALBUMTYPE` 提供发行类型。ID3 的 TXXX 描述与 iTunes 自由格式标签名按大写匹配，多值逐项读取。单个值按分号、逗号、斜线拆分，保留完整的 `Mixtape/Street`。扫描器将词项交给 catalog 词表，不分大小写，丢弃未知词，主类型冲突时保留首项。标签 `Album/Live;bootleg` 得到 `["Album","Live"]`。原有 bootleg 标记按原标签整值判断。
+
+物理文件及 CUE 虚拟轨均携带规范化列表。发行内各曲目的完整列表按 `edition` 相同的多数决处理，平票时扫描值为空并记录不确定决定。共用解析版本为 9，旧格式缓存随规则升级重新读取。

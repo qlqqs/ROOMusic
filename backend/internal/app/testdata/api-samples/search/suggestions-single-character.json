@@ -12,6 +12,7 @@
             "representative": {
               "album_artist": null,
               "album_artist_refs": [],
+              "album_types": [],
               "artist": "原版艺人",
               "artist_refs": [
                 {
@@ -94,6 +95,7 @@
                 "name": "さユり"
               }
             ],
+            "album_types": [],
             "artist": "Beyoncé",
             "artist_refs": [
               {
@@ -154,6 +156,7 @@
                 "name": "さユり"
               }
             ],
+            "album_types": [],
             "artist": "Beyoncé",
             "artist_refs": [
               {

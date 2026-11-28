@@ -194,7 +194,12 @@ func writeAutoFields(ctx context.Context, target lockedAutoFields, operationID s
 				return operations.Outcome{}, operations.Conflict("item_stale", "计划依据的扫描值已变更")
 			}
 		}
-		next[name] = &ownedAutoIntent{CorrectionIntent: intent, OperationID: operationID, WriterLevel: level, ScanBasis: scan[name]}
+		basis := scan[name]
+		// MusicBrainz 发行组类型独立于扫描标签，标签变化不会使它过期。
+		if name == "album_type" && level == catalog.LevelProgramExternal {
+			basis = nil
+		}
+		next[name] = &ownedAutoIntent{CorrectionIntent: intent, OperationID: operationID, WriterLevel: level, ScanBasis: basis}
 	}
 	return target.replace(ctx, next)
 }

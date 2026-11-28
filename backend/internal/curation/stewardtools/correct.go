@@ -54,14 +54,7 @@ func autoCorrect(writer *curation.Writer, track bool) tool.Handler {
 			}
 			intent := catalog.CorrectionIntent{Mode: change.Mode}
 			if change.Mode == catalog.CorrectionSet {
-				switch name {
-				case "year":
-					intent.Value = change.Year
-				case "genre":
-					intent.Value = change.Genres
-				default:
-					intent.Value = change.Text
-				}
+				intent.Value = change.SetValue(name)
 			}
 			fields[name] = intent
 		}

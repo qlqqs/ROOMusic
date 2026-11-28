@@ -160,7 +160,7 @@ func TestProgramPartialAlbumNamesOnlineAndReplay(t *testing.T) {
 
 func TestProgramGroupYearField(t *testing.T) {
 	e, _ := b3Album(5)
-	fresh := groupYearField(e, "1998-04-03")
+	fresh := groupFields(e, MatchResult{Rule: "partial_subset", GroupFirstReleaseDate: "1998-04-03"})
 	if len(fresh) != 1 || fresh["year"].Value != 1998 {
 		t.Fatalf("组首发年份自动写入 = %+v", fresh)
 	}
@@ -186,7 +186,7 @@ func TestProgramGroupYearField(t *testing.T) {
 			if tc.change != nil {
 				tc.change(&ev)
 			}
-			if got := groupYearField(ev, tc.date); len(got) != 0 {
+			if got := groupFields(ev, MatchResult{Rule: "partial_subset", GroupFirstReleaseDate: tc.date}); len(got) != 0 {
 				t.Fatalf("意外的年份写入 %+v", got)
 			}
 		})

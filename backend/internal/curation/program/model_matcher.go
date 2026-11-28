@@ -203,6 +203,9 @@ func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, exte
 	if err != nil {
 		return MatchPlan{}, err
 	}
+	if err := supplementGroup(ctx, m.sources, "musicbrainz", e, &match); err != nil {
+		return MatchPlan{}, err
+	}
 	p, err := planMatch(ctx, m.db, e, match)
 	if err != nil {
 		return MatchPlan{}, err
@@ -519,6 +522,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 	releaseInputs(fresh).record(&state)
 	state.MatchRuleVersion, state.RequeryMatchVersion = MatchRuleVersion, 0
 	state.Status, state.InputDigest, state.Result = "matched", digest, releaseResult(conclusion)
+	state.AlbumTypeVersion = AlbumTypeRuleVersion
 	state.RetryCount, state.NextAttemptAt = 0, nil
 	checked := time.Now().UTC()
 	if opt.ConfirmedBy == "" && plan.match.reviewEdition() {

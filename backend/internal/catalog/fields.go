@@ -20,8 +20,9 @@ const (
 type CorrectableField struct {
 	Name     string
 	Label    string // 用于错误说明的中文名
-	IsYear   bool   // 年份是整数，流派是文本列表，其余是文本
-	Required bool   // 不能设为空：标题与专辑艺人
+	IsYear   bool
+	IsList   bool
+	Required bool // 不能设为空：标题与专辑艺人
 }
 
 // CorrectableFields 的顺序就是接口里 fields 的顺序，也是 correctionValueProjection 的列顺序。
@@ -29,11 +30,12 @@ var CorrectableFields = []CorrectableField{
 	{Name: "title", Label: "标题", Required: true},
 	{Name: "album_artist", Label: "专辑艺人", Required: true},
 	{Name: "year", Label: "年份", IsYear: true},
-	{Name: "genre", Label: "流派"},
+	{Name: "genre", Label: "流派", IsList: true},
 	{Name: "label", Label: "厂牌"},
 	{Name: "catalog_number", Label: "编号"},
 	{Name: "edition", Label: "版本说明"},
 	{Name: "barcode", Label: "条码"},
+	{Name: "album_type", Label: "专辑类型", IsList: true},
 }
 
 // CorrectableFieldNames 返回可修正字段的名称，按接口里的固定顺序。
@@ -137,11 +139,20 @@ func loadFieldNames(ctx context.Context, database Queryer, ids []string, order [
 	return namesByID, nil
 }
 
+func IsReleaseListField(name string) bool {
+	for _, field := range CorrectableFields {
+		if field.Name == name {
+			return field.IsList
+		}
+	}
+	return false
+}
+
 func decodeIntent(name, mode string, text, listJSON sql.NullString, year sql.NullInt64) (CorrectionIntent, error) {
 	intent := CorrectionIntent{Mode: mode}
 	switch {
 	case mode != CorrectionSet:
-	case name == "genre":
+	case IsReleaseListField(name):
 		var genres []string
 		if err := json.Unmarshal([]byte(listJSON.String), &genres); err != nil {
 			return CorrectionIntent{}, err

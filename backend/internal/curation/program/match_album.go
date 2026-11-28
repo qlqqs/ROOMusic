@@ -608,6 +608,7 @@ func groupMatch(result MatchResult, rows []sources.Release, rule string) MatchRe
 	result.Status, result.Level, result.Rule, result.GroupID = "matched", "release_group", rule, rows[0].Group.ID
 	result.MultipleEditions = len(rows) > 1
 	result.GroupTitle = rows[0].Group.Title
+	result.GroupPrimaryType, result.GroupSecondaryTypes = rows[0].Group.PrimaryType, rows[0].Group.SecondaryTypes
 	for _, r := range rows {
 		if r.Group.FirstReleaseDate != "" {
 			result.GroupFirstReleaseDate = r.Group.FirstReleaseDate

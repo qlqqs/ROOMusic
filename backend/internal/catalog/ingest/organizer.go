@@ -56,6 +56,7 @@ type OrganizedCandidate struct {
 	Decisions                  []FieldDecision
 	Attention                  []string
 	GroupingRefs               []string
+	AlbumTypes                 []string `json:",omitempty"`
 	SourceType, MediaType      string
 	Genres                     []string
 	VersionTerms               []string `json:",omitempty"`
@@ -293,6 +294,8 @@ func fieldValue(o SourceObservation, field string) string {
 		return o.Barcode
 	case "source_type":
 		return o.SourceType
+	case "album_type":
+		return strings.Join(o.AlbumTypes, "; ")
 	case "media_type":
 		return o.MediaType
 	default:
@@ -915,13 +918,14 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 		yearDecision := chooseYear(decisionObservations)
 		sourceDecision := chooseValue(decisionObservations, "source_type", func(o SourceObservation) string { return o.SourceType })
 		mediaDecision := chooseValue(decisionObservations, "media_type", func(o SourceObservation) string { return o.MediaType })
+		typeDecision := chooseValue(decisionObservations, "album_type", func(o SourceObservation) string { return strings.Join(o.AlbumTypes, "; ") })
 		genreDecision := chooseGenres(decisionObservations)
 		catalogDecision := chooseValue(decisionObservations, "catalog_number", func(o SourceObservation) string { return o.CatalogNumber })
 		editionDecision := chooseValue(decisionObservations, "edition", func(o SourceObservation) string { return o.Edition })
 		labelDecision := chooseValue(decisionObservations, "label", func(o SourceObservation) string { return o.Label })
 		barcodeDecision := chooseValue(decisionObservations, "barcode", func(o SourceObservation) string { return o.Barcode })
 		c.Decisions = []FieldDecision{albumDecision, artistDecision}
-		for _, optionalDecision := range []FieldDecision{albumArtistDecision, yearDecision, sourceDecision, mediaDecision, genreDecision, catalogDecision, editionDecision, labelDecision, barcodeDecision} {
+		for _, optionalDecision := range []FieldDecision{albumArtistDecision, yearDecision, sourceDecision, mediaDecision, typeDecision, genreDecision, catalogDecision, editionDecision, labelDecision, barcodeDecision} {
 			if optionalDecision.Value != "" || optionalDecision.Reason == "tied_candidates" {
 				c.Decisions = append(c.Decisions, optionalDecision)
 			}
@@ -934,6 +938,9 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 		c.AlbumArtist = albumArtistDecision.Value
 		c.SourceType = sourceDecision.Value
 		c.MediaType = mediaDecision.Value
+		if typeDecision.Value != "" {
+			c.AlbumTypes = strings.Split(typeDecision.Value, "; ")
+		}
 		c.Genres = genreDecision.Candidates
 		c.CatalogNumber = catalogDecision.Value
 		c.Edition = editionDecision.Value

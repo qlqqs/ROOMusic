@@ -9,6 +9,7 @@
         "representative": {
           "album_artist": "Sample Pianist",
           "album_artist_refs": [],
+          "album_types": [],
           "artist": "Sample Pianist",
           "artist_refs": [],
           "artwork": null,

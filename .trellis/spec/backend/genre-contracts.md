@@ -62,3 +62,11 @@ DB 门禁由隔离测试覆盖 0032 数据转换、结构往返、流派 set/nul
 
 错误：保持 `track_observations_current_uq(track_id,field_name)` 却逐项插入 genre，多流派时会触发唯一冲突。
 正确：每轨写一条 `strings.Join(genres, "; ")`；读取该流派观察时用 `metadata.SplitGenres(value)` 还原。此合同保留原表结构，回退的旧程序将它当成一个字符串流派。
+
+## 专辑类型列表（0115）
+
+`genre` 和 `album_type` 在 `catalog.CorrectableFields` 中均标为 `IsList`，修正意图的 `set` 值使用文本数组。流派保留上述合并规则。专辑类型只能从 MusicBrainz 发行组词表选择，主类型至多一个，可仅选副类型。大小写归一、去重后，主类型在前，副类型按词表顺序排列。最多 13 项。
+
+主类型依次为 Album、Single、EP、Broadcast、Other。副类型依次为 Compilation、Soundtrack、Spokenword、Interview、Audiobook、Audio drama、Live、Remix、DJ-mix、Mixtape/Street、Demo、Field recording。
+
+人工提交 `["live","album","Live"]` 存为 `["Album","Live"]`。`[]`、`["Album","Single"]`、`["Live Album"]` 均返回 `400 invalid_correction`。留空用 `null`，移除修正用 `clear`。

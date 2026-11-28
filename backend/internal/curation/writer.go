@@ -25,7 +25,8 @@ type Source struct {
 }
 
 type Request struct {
-	ArtistCredit *ReleaseArtistCredit
+	ArtistCredit  *ReleaseArtistCredit
+	CheckEvidence func(context.Context, *sql.Tx) error
 
 	localSplits                 []LocalSplit
 	local                       *localSubmission
@@ -162,6 +163,11 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		}
 		if err := checkWrite(ctx, tx, spec, request.ConfirmedBy, releaseID, request.ExpectedRevision, locked.EditRevision()); err != nil {
 			return operations.Outcome{}, err
+		}
+		if request.CheckEvidence != nil {
+			if err := request.CheckEvidence(ctx, tx); err != nil {
+				return operations.Outcome{}, err
+			}
 		}
 		if request.local != nil {
 			if _, err := request.local.read(ctx, tx); err != nil {
@@ -314,7 +320,8 @@ func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, defini
 			continue
 		}
 		replaceLocal := false
-		if exists && level >= catalog.LevelModelExternal && current.EffectiveLevel() == catalog.LevelModelLocal {
+		programAlbumType := name == "album_type" && level == catalog.LevelProgramExternal
+		if exists && !programAlbumType && level >= catalog.LevelModelExternal && current.EffectiveLevel() == catalog.LevelModelLocal {
 			var fromTag bool
 			if err := tx.QueryRowContext(ctx, `SELECT coalesce(o.origin->>'mode'='model_correction' OR ($4 AND o.origin->>'mode'='local_cleanup'),false),EXISTS(
                 SELECT FROM curation_correction_values v WHERE v.operation_id=o.id AND coalesce(v.track_id,v.release_id)=$2 AND v.display_field=$3 AND v.sources @? '$[*].tag')
@@ -328,7 +335,7 @@ func filterAutoFields(ctx context.Context, tx *sql.Tx, target, id string, defini
 		}
 		if onlyEmpty {
 			_, manual := corrections[name]
-			if manual || exists && !replaceLocal {
+			if manual || exists && !replaceLocal && !programAlbumType {
 				result.Skipped[name] = "occupied"
 				continue
 			}

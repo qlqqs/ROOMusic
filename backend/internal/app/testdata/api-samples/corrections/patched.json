@@ -84,6 +84,14 @@
         "field": "barcode",
         "scan_value": "0123456789012",
         "uncertain": false
+      },
+      {
+        "auto": null,
+        "correction": null,
+        "effective_value": null,
+        "field": "album_type",
+        "scan_value": null,
+        "uncertain": false
       }
     ],
     "operation_id": "00000000-0000-4000-8000-000000000001",

@@ -19,6 +19,11 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	115: `UPDATE releases SET album_types=ARRAY['Album','Live'] WHERE id='e1130000-0000-4000-8000-000000000002';
+ INSERT INTO release_corrections(release_id,field,mode,list_value,operation_id)
+ SELECT target_id,'album_type','set',ARRAY['EP'],id FROM operations WHERE fingerprint='album-type-fixture';
+ INSERT INTO release_auto_values(release_id,field,mode,list_value,operation_id)
+ SELECT target_id,'album_type','set',ARRAY['Single'],id FROM operations WHERE fingerprint='album-type-fixture';`,
 	114: correctionRetryRollbackFixture,
 	113: correctionRollbackFixture,
 	107: `UPDATE scan_schedule SET parser_version=7,grouping_version=9 WHERE id=1;
@@ -355,6 +360,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 115 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
+ VALUES(gen_random_uuid(),'f1130000-0000-4000-8000-000000000001','release_correction','release','e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'album-type-fixture',1,2,'{}','{}','{}','fixture');`)
+			}
 			if m.Version == 113 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				assertCorrectionMigrationConstraint(t, db, correctionOperationSQL, "23514", "model_correction")

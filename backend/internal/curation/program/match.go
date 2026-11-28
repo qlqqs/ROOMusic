@@ -27,6 +27,8 @@ type MatchResult struct {
 	noFingerprintQuery                            bool
 	Verification                                  *MatchVerification `json:"verification,omitempty"`
 	GroupTitle, GroupFirstReleaseDate             string
+	GroupPrimaryType                              string   `json:",omitempty"`
+	GroupSecondaryTypes                           []string `json:",omitempty"`
 	Level, Rule, GroupID, Route, RepresentativeID string
 	Credits                                       []sources.Credit
 	TrackTitles                                   map[string]string
