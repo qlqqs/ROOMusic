@@ -33,7 +33,7 @@ func StewardTools(w *curation.Writer, m *program.ModelMatcher, mockHost ...sourc
 	}
 	available := func(ctx context.Context, c tool.Caller) bool { return c.Source == tool.SourceCuration }
 	return []tool.Definition{
-		a.localCleanupTool(available),
+		a.localCleanupTool(available), a.mediaTool(available),
 		{Name: "submit_judge", Description: "提交识别判断", Scope: tool.ScopePersonal, MinRole: tool.RoleAdmin, Available: available, Input: json.RawMessage(`{"type":"object","properties":{"item_id":{"type":"string"},"decision":{"type":"string"},"selected_id":{"type":"string"},"groups":{"type":"array","items":{"type":"object"}},"reason":{"type":"string"}},"required":["item_id","decision"]}`), Output: json.RawMessage(`{"type":"object"}`), Handler: a.submitJudge},
 		a.backgroundMergeReleases(),
 		a.verificationTool(available), a.identityTool(available),

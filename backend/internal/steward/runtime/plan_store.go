@@ -203,9 +203,12 @@ func (s *Store) DecidePlan(ctx context.Context, userID, conversationID string, d
 		}
 		accepted[id] = true
 	}
+	if err := validateUserValues(items, accepted, decision.UserValues); err != nil {
+		return err
+	}
 	tools := map[string]bool{}
 	for _, item := range items {
-		if accepted[item.ID] && item.Revertible {
+		if accepted[item.ID] && item.Revertible && !item.Sensitive {
 			tools[item.Tool] = true
 		}
 	}
@@ -347,7 +350,7 @@ func (s *Store) resolvePlan(ctx context.Context, tx *sql.Tx, userID, conversatio
 				return err
 			}
 			if recorded.Output != nil {
-				bounded := tool.BoundResult(recorded.Output, item.Untrusted)
+				bounded := recorded.planResult(item)
 				item.Decision, item.OperationID = "accepted", &recorded.ID
 				code = ""
 				result = ToolCallResult{Status: "succeeded", Output: bounded.Output, Truncated: bounded.Truncated}

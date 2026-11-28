@@ -355,6 +355,7 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			}
 		}
 		step, err := s.readStep(ctx, request)
+		s.resolveAPICalls(&step)
 		s.recordUsage(ctx, UsageMain, step.usage)
 		var check *requestCheckError
 		if errors.As(err, &check) {
@@ -425,7 +426,7 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 		if err != nil {
 			return RunEnd{}, err
 		}
-		messages = append(messages, modelMessage(step.content))
+		messages = append(messages, s.modelAPIMessage(modelMessage(step.content)))
 		stop := itemEnd.Reason
 		if stop == "" && (s.inputTokens+s.outputTokens >= maxRunTokens || step.finish.Reason == provider.FinishOutputLimit) {
 			stop = EndTokenLimit
@@ -496,6 +497,9 @@ type modelStep struct {
 func modelTools(listed []tool.Definition) []provider.ToolDefinition {
 	var tools []provider.ToolDefinition
 	for _, d := range listed {
+		if d.Deferred {
+			continue
+		}
 		if d.Scope == tool.ScopeRead || d.Scope == tool.ScopePersonal || d.Scope == tool.ScopeShared {
 			tools = append(tools, provider.ToolDefinition{Name: d.Name, Description: d.Description, InputSchema: d.Input})
 		}
@@ -514,7 +518,7 @@ func mainRequest(p RunParams, mode, memory string, messages []provider.Message, 
 	if !p.Background && slices.ContainsFunc(tools, func(d provider.ToolDefinition) bool { return d.Name == skills.LoadToolName }) {
 		prompt += skillPrompt(skills.List(p.Caller.User))
 	}
-	return provider.Request{Model: p.Model, System: prompt + p.SystemSuffix + memory, Messages: messages, Tools: tools, ReasoningEffort: p.modelEffort(p.Model), NativeSearch: p.NativeSearch}
+	return provider.Request{Model: p.Model, System: prompt + p.SystemSuffix + memory, Messages: messages, Tools: tools, ReasoningEffort: p.historyEffort(messages), NativeSearch: p.NativeSearch}
 }
 
 // EstimateBackground 与新会话首步共用提示、工具、协议编码估算输入。
@@ -751,7 +755,7 @@ func modelFailure(ctx context.Context, err error) RunEnd {
 }
 
 func (s *runState) sharedDirect(name string) bool {
-	if s.params.Background {
+	if s.definitions[name].Sensitive || s.params.Background {
 		return false
 	}
 	return s.conversation.Mode == "operator" || (s.conversation.Mode == "assistant" && s.definitions[name].Revertible && slices.Contains(s.conversation.AutoApprovedTools, name))

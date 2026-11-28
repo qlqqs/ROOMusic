@@ -1,0 +1,185 @@
+package apitools
+
+import (
+	"encoding/json"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
+)
+
+var (
+	pageNumber    = optional("page", `{"type":"integer","minimum":1}`)
+	pageSize      = optional("page_size", `{"type":"integer","minimum":1,"maximum":100}`)
+	revision      = required("expected_revision", `{"type":"integer","minimum":1}`)
+	password      = tool.UserField{Name: "password", Label: "密码", Secret: true}
+	proxyPassword = tool.UserField{Name: "password", Label: "代理密码", Secret: true, Optional: true}
+	modelKey      = tool.UserField{Name: "key", Label: "模型密钥", Secret: true, Optional: true, EmptyAsNull: true}
+	sourceKey     = tool.UserField{Name: "key", Label: "数据源密钥", Secret: true}
+	folderPath    = tool.UserField{Name: "path", Label: "曲库目录"}
+)
+
+// 修正支持的字段随人工入口的字段表更新，具体值和操作组合仍由治理层核验。
+func correctionFields(fields []catalog.CorrectableField) field {
+	props := map[string]any{}
+	for _, f := range fields {
+		props[f.Name] = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"mode": map[string]any{"enum": []string{"set", "null", "clear"}}, "value": map[string]any{}}, "required": []string{"mode"}}
+	}
+	data, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": props})
+	return required("changes", string(data))
+}
+
+const (
+	splitTarget    = `{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string"},"artist_id":{"type":"string"},"display_name":{"type":"string"},"expected_revision":{"type":"integer"}},"required":["kind"]}`
+	keyPairs       = `{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"left_key_id":{"type":"string"},"right_key_id":{"type":"string"}},"required":["left_key_id","right_key_id"]}}`
+	revertScope    = `{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["batch","provider"]},"id":{"type":"string"},"provider":{"type":"string"}},"required":["kind"]}`
+	modelOverrides = `{"type":"object","additionalProperties":false,"properties":{"native_search":{"type":"string"},"protocol":{"type":"string"},"model":{"type":"string"},"tool_support":{"type":"string"}}}`
+)
+
+// Endpoints 登记工具用途、权限、参数和出参过滤；路径变量自动成为必填文本字段。
+var Endpoints = []Endpoint{
+
+	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", text)),
+	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", "选择外部匹配冲突的候选版本", "外部匹配", write, required("source", text), required("snapshot_id", text), required("external_id", text)),
+	endpoint("GET admin/curation/relaxed-matches/counts", "count_relaxed_matches", "统计放宽匹配的发行", "外部匹配", read),
+	endpoint("GET admin/curation/relaxed-matches", "list_relaxed_matches", "列出放宽匹配的发行", "外部匹配", read, pageNumber, pageSize, optional("scope", text)),
+	endpoint("POST admin/curation/relaxed-matches/revert", "revert_relaxed_matches", "分段撤销放宽匹配", "外部匹配", write, required("scope", text), optional("cursor", text)),
+	endpoint("GET admin/curation/corrections", "list_corrections", "列出模型修正的发行和字段", "外部匹配", read, pageNumber, pageSize, optional("state", text)).redact("items.*.fields.field=lyrics", "items.*.fields.*.sources", "items.*.fields.*.directory_key"),
+	endpoint("POST admin/curation/corrections/revert", "revert_corrections", "撤销指定发行或全部模型修正", "外部匹配", write, optional("scope", text), optional("release_id", text)),
+	endpoint("POST admin/curation/corrections/retry", "retry_corrections", "重新处理模型修正", "外部匹配", write),
+	endpoint("POST admin/curation/releases/{id}/correction", "retry_release_correction", "重新对这张发行提出模型修正", "外部匹配", write),
+	endpoint("GET admin/curation/releases/{id}/match-results", "get_match_results", "查询发行的外部匹配结果", "外部匹配", read),
+	endpoint("POST admin/curation/releases/{id}/recheck", "recheck_release", "重新查询一张发行的外部匹配", "外部匹配", write),
+	endpoint("POST admin/curation/releases/{id}/adopt-name", "adopt_musicbrainz_name", "采用MusicBrainz提供的名称", "外部匹配", reversible, required("target_id", text), required("field", text), required("basis_operation_id", text), revision),
+
+	endpoint("GET admin/curation/settings", "get_curation_settings", "查看自动整理设置", "自动整理设置", read),
+	endpoint("PUT admin/curation/settings", "update_curation_settings", "修改自动整理设置、模型和额度", "自动整理设置", write, optional("enabled", boolean), optional("paused", boolean), optional("model", text), optional("model_concurrency", integer), optional("daily_token_limit", `{}`), optional("max_request_tokens", integer)),
+	endpoint("GET admin/curation/sources", "list_sources", "查看外部来源和密钥配置状态", "自动整理设置", read).redact("items.*.keys.*.last_four"),
+	endpoint("PUT admin/curation/sources/{id}", "set_source_enabled", "更改外部来源开关", "自动整理设置", write, required("enabled", boolean)).redact("keys.*.last_four"),
+	endpoint("PUT admin/curation/sources/{id}/keys/{name}", "set_source_key", "设置外部来源密钥", "自动整理设置", sensitive).user(sourceKey).redact("keys.*.last_four"),
+	endpoint("DELETE admin/curation/sources/{id}/keys/{name}", "clear_source_key", "清除外部来源密钥", "自动整理设置", sensitive).redact("keys.*.last_four"),
+	endpoint("GET admin/curation/classifications", "get_classifications", "查看本地分类统计", "自动整理设置", read),
+	endpoint("GET admin/curation/progress", "get_curation_progress", "查看自动整理进度", "自动整理设置", read),
+	endpoint("POST admin/curation/model/retry", "retry_model", "测试并恢复自动整理模型", "自动整理设置", write),
+	endpoint("POST admin/curation/musicbrainz/fields/backfill", "backfill_musicbrainz_fields", "重新补全MusicBrainz字段", "自动整理设置", write),
+	endpoint("POST admin/curation/recheck", "recheck_releases", "重新查询未匹配的发行", "自动整理设置", write),
+	endpoint("GET admin/curation/shelved", "list_shelved", "查看搁置项", "自动整理设置", read, pageNumber, pageSize),
+	endpoint("POST admin/curation/shelved/retry", "retry_shelved", "重试全部搁置项", "自动整理设置", write),
+	endpoint("POST admin/curation/shelved/{id}/retry", "retry_shelved_item", "重试指定搁置项", "自动整理设置", write),
+	endpoint("GET admin/curation/conversations", "list_curation_conversations", "列出自动整理会话", "自动整理设置", read, pageNumber, pageSize),
+	endpoint("GET admin/curation/batches", "list_batches", "列出整理批次", "自动整理设置", read, pageNumber, pageSize),
+	endpoint("GET admin/curation/batches/{id}", "get_batch", "查看整理批次详情", "自动整理设置", read),
+	endpoint("POST admin/curation/reverts", "revert_curation_scope", "按批次或来源分段撤销整理", "自动整理设置", write, required("scope", revertScope), optional("cursor", text)),
+	endpoint("GET admin/curation/suppressions", "list_suppressions", "列出不再提出的项目", "自动整理设置", read, pageNumber, pageSize, optional("release_id", text)).redact("items.subject=lyrics.value"),
+	endpoint("DELETE admin/curation/suppressions/{id}", "clear_suppression", "清除不再提出标记", "自动整理设置", write),
+
+	endpoint("GET admin/curation/artist-web-search", "get_artist_web_queue", "查看艺人联网整理队列", "艺人", read),
+	endpoint("POST admin/curation/artist-web-search", "start_artist_web_queue", "开始或接续艺人联网整理", "艺人", write),
+	endpoint("DELETE admin/curation/artist-web-search", "stop_artist_web_queue", "停止艺人联网整理", "艺人", write),
+	endpoint("GET artists/{id}/web-search", "get_artist_web_search", "查看艺人联网整理状态", "艺人", read),
+	endpoint("POST artists/{id}/web-search", "start_artist_web_search", "启动指定艺人的联网整理", "艺人", write),
+	endpoint("PUT artists/{id}/bio", "update_artist_bio", "修改艺人简介", "艺人", reversible, revision, required("text", text), required("lang", text)),
+	endpoint("PUT artists/{id}/links", "update_artist_links", "保存艺人来源链接", "艺人", reversible, revision, required("source", text), required("external_id", text)),
+	endpoint("POST artists/{id}/link-preview", "preview_artist_link", "预览艺人来源链接", "艺人", read, required("url", text)),
+	endpoint("POST artists/{id}/media/reject", "reject_artist_media", "拒绝艺人素材", "艺人", write, revision, required("field", text)),
+	endpoint("POST admin/curation/exceptions/{id}/accept", "accept_artist_candidate", "采纳艺人身份或素材建议", "艺人", sensitive).redact("exception.input", "exception.evidence", "exception.preview"),
+	endpoint("POST admin/curation/exceptions/{id}/decline", "decline_artist_candidate", "拒绝艺人身份或素材建议", "艺人", write).redact("exception.input", "exception.evidence", "exception.preview"),
+
+	endpoint("GET artist-candidates", "list_artist_candidates", "列出重复艺人候选", "重复艺人", read, pageNumber, pageSize, optional("ignored", boolean)),
+	endpoint("GET artists/{id}/merged-sources", "get_merged_artists", "查看艺人已合并的来源", "重复艺人", read),
+	endpoint("POST artists/{id}/merge", "merge_artist", "合并重复艺人", "重复艺人", reversible, revision, required("source_artist_id", text), required("source_expected_revision", integer)),
+	endpoint("POST artists/{id}/split-preview", "preview_artist_split", "预览艺人拆分并取得依据", "重复艺人", read, required("mode", text), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema)),
+	endpoint("POST artists/{id}/split", "split_artist", "拆分艺人署名", "重复艺人", write, revision, required("mode", text), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema), required("basis", text), required("target", splitTarget)),
+	endpoint("PATCH artists/{id}/name", "rename_artist", "更新艺人名称", "重复艺人", reversible, revision, required("mode", text), optional("name", text)),
+	endpoint("POST artists/{id}/candidate-ignore", "ignore_artist_candidate", "忽略或恢复重复艺人候选", "重复艺人", reversible, revision, required("other_artist_id", text), required("other_expected_revision", integer), required("key_pairs", keyPairs), required("ignored", boolean)),
+
+	endpoint("GET release-claims", "list_release_claims", "列出待认领的旧版本", "待认领", read, pageNumber, pageSize),
+	endpoint("GET release-claims/{id}", "get_release_claim", "查看待认领版本详情", "待认领", read),
+	endpoint("GET releases/{id}/claim-hints", "get_claim_hints", "查看版本认领建议", "待认领", read),
+	endpoint("GET releases/{id}/claim-preview", "preview_claim", "预览认领的变更与令牌", "待认领", read, required("source", text)),
+	endpoint("POST releases/{id}/claim", "claim_release", "认领旧版本的元数据和归组", "待认领", reversible, revision, required("source_release_id", text), required("source_revision", integer), required("preview", text)),
+
+	endpoint("GET releases/{id}/merge-preview", "preview_release_merge", "预览发行合并并取得令牌", "元数据", read, required("source", text)),
+	endpoint("POST releases/{id}/merge", "merge_releases", "合并两个发行版本", "元数据", reversible, required("source_release_id", text), required("token", text)),
+	endpoint("GET releases/{id}/issues", "get_release_issues", "查看版本的元数据问题", "元数据", read).redact("fields.field=lyrics", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer"),
+	endpoint("GET release-issues", "list_release_issues", "列出需要核对的元数据问题", "元数据", read, pageNumber, pageSize, optional("status", text), optional("category", text)),
+	endpoint("POST releases/{id}/issue-review", "review_issue", "核对发行的元数据问题", "元数据", reversible, revision, required("issue", text), required("action", text), optional("basis", text)),
+	endpoint("GET releases/{id}/evidence", "get_release_evidence", "查看版本的整理证据", "元数据", read).redact("fields.field=lyrics", "fields.*.evidence", "grouping.source_refs"),
+	endpoint("GET releases/{id}/corrections", "get_release_corrections", "查看发行字段修正", "元数据", read),
+	endpoint("PATCH releases/{id}/corrections", "correct_release", "修正发行元数据", "元数据", reversible, revision, correctionFields(catalog.EditableReleaseFields)),
+	endpoint("GET tracks/{id}/corrections", "get_track_corrections", "查看曲目字段修正", "元数据", read).redact("fields.field=lyrics"),
+	endpoint("PATCH tracks/{id}/corrections", "correct_track", "修正曲目元数据", "元数据", reversible, revision, correctionFields(catalog.EditableTrackFields)).redact("fields.field=lyrics"),
+	endpoint("POST releases/{id}/group", "change_group", "更改发行的专辑归组", "元数据", reversible, revision, required("action", text), optional("group_id", text)),
+	endpoint("POST release-groups/{id}/default", "set_group_default", "设置专辑的默认版本", "元数据", reversible, revision, required("release_id", `{}`)),
+
+	endpoint("GET operations", "list_operations", "查询曲库操作记录", "操作记录", read, pageNumber, pageSize, optional("source", text), optional("provider", text), optional("batch_id", text), optional("release_id", text), optional("group_id", text), optional("artist_id", text)).redact("items.*.origin", "items.*.actor.username", "items.*.changes.fields.field=lyrics"),
+	endpoint("POST operations/{id}/revert", "revert_operation", "撤销指定的曲库操作", "操作记录", write).redact("fields.field=lyrics"),
+
+	endpoint("GET library-folders", "list_library_folders", "浏览可登记目录的绝对路径", "曲库设置", read, optional("root_id", text), optional("path", text)).unsafeOutput(),
+	endpoint("GET library-roots", "list_library_roots", "查看曲库目录和扫描间隔", "曲库设置", read).redact("items.*.path"),
+	endpoint("POST library-roots", "add_library_root", "添加曲库目录", "曲库设置", sensitive).user(folderPath).redact("path"),
+	endpoint("PATCH library-roots/{id}", "disable_library_root", "停用曲库目录", "曲库设置", write, revision, required("status", text)).redact("path"),
+	endpoint("POST library-roots/{id}/restore", "restore_library_root", "恢复曲库目录", "曲库设置", write, revision).redact("path"),
+	endpoint("POST library-roots/{id}/relocate", "relocate_library_root", "更换曲库目录的位置", "曲库设置", sensitive, revision).user(folderPath).redact("path"),
+	endpoint("PUT library-roots/{id}/scan-interval", "set_root_scan_interval", "设置曲库目录扫描间隔", "曲库设置", write, required("poll_interval_minutes", integer)),
+	endpoint("POST library-roots/{id}/exclusions", "add_root_exclusion", "添加排除的子目录", "曲库设置", sensitive).user(tool.UserField{Name: "path", Label: "排除目录的绝对路径"}).redact("path"),
+	endpoint("DELETE library-roots/{id}/exclusions", "remove_root_exclusion", "移除排除的子目录", "曲库设置", write, required("path", text)).query("path").redact("path"),
+	endpoint("GET library-root-operations", "list_root_operations", "查看目录操作记录", "曲库设置", read),
+	endpoint("GET scan-schedule", "get_scan_schedule", "查看定时扫描设置", "曲库设置", read),
+	endpoint("PUT scan-schedule", "set_scan_schedule", "保存定时扫描时间", "曲库设置", write, required("enabled", boolean), required("hour", integer)),
+	endpoint("GET scans", "list_scans", "列出扫描记录", "曲库设置", read, pageNumber, pageSize).redact("items.*.root_progress.name"),
+	endpoint("POST scans", "start_scan", "启动曲库扫描", "曲库设置", write, optional("mode", text)).redact("root_progress.name"),
+	endpoint("GET scans/active", "get_active_scan", "查看正在运行的扫描", "曲库设置", read).redact("scan.root_progress.name"),
+	endpoint("GET scans/{id}", "get_scan", "查看一次扫描的状态", "曲库设置", read).redact("root_progress.name"),
+	endpoint("POST scans/{id}/cancel", "cancel_scan", "取消扫描", "曲库设置", write).redact("root_progress.name"),
+	endpoint("GET scans/{id}/diagnostics", "get_scan_diagnostics", "查看扫描诊断类别与统计", "曲库设置", read).redact("items.*.path", "items.*.message"),
+	endpoint("GET scans/{id}/report", "get_scan_report", "查看扫描报告和新增专辑", "曲库设置", read, pageNumber, pageSize),
+
+	endpoint("GET users", "list_users", "查看成员列表", "成员", read),
+	endpoint("POST users", "create_user", "创建成员并设置初始密码", "成员", sensitive, required("username", text)).user(password),
+	endpoint("PATCH users/{id}", "update_user", "修改成员停用状态", "成员", write, required("disabled", boolean)).otherMember(),
+	endpoint("POST users/{id}/password", "reset_password", "重置成员密码", "成员", sensitive).user(password).otherMember(),
+	endpoint("POST users/{id}/sessions/revoke", "revoke_user_sessions", "撤销成员的登录会话", "成员", write).otherMember(),
+
+	endpoint("GET system/backups", "list_backups", "查看备份概况和文件列表", "备份", read).redact("status.directory"),
+	endpoint("POST system/backups", "start_backup", "启动手动备份", "备份", write).redact("status.directory"),
+	endpoint("DELETE system/backups/{name}", "delete_backup", "删除一份指定备份", "备份", sensitive).redact("status.directory"),
+	endpoint("POST system/backups/deletions", "delete_backups", "批量删除指定备份", "备份", sensitive, required("names", stringsSchema)).redact("overview.status.directory"),
+
+	endpoint("GET admin/network/proxy", "get_network_proxy", "查看出站网络代理配置", "网络", read).redact("host", "username"),
+	endpoint("PUT admin/network/proxy", "set_network_proxy", "设置出站网络代理", "网络", sensitive, required("enabled", boolean), required("scheme", text), optional("host", text), optional("port", integer), optional("username", text), required("version", integer)).user(proxyPassword).redact("host", "username"),
+	endpoint("POST admin/network/proxy/test", "test_network_proxy", "测试出站代理连接", "网络", sensitive, optional("enabled", boolean), required("scheme", text), required("host", text), required("port", integer), optional("username", text), optional("version", integer)).user(proxyPassword),
+
+	endpoint("GET admin/upnp/settings", "get_lan_settings", "查看局域网设备发现与共享设置", "局域网设备", read),
+	endpoint("PUT admin/upnp/settings", "set_lan_settings", "修改局域网设备发现和共享设置", "局域网设备", sensitive, optional("enabled", boolean), optional("shared", boolean), optional("slimproto_enabled", boolean), optional("upnp_enabled", boolean), optional("cast_enabled", boolean), optional("airplay_enabled", boolean)),
+	endpoint("GET admin/upnp/devices", "list_lan_devices", "查看局域网设备和分配情况", "局域网设备", read).redact("items.*.address"),
+	endpoint("POST admin/upnp/devices", "add_lan_device", "登记局域网播放设备", "局域网设备", sensitive, required("address", text), optional("kind", text)).redact("address"),
+	endpoint("DELETE admin/upnp/devices/{udn}", "remove_lan_device", "移除局域网播放设备", "局域网设备", sensitive),
+	endpoint("POST admin/upnp/devices/{udn}/pair/start", "begin_pairing", "开始局域网设备配对", "局域网设备", sensitive),
+	endpoint("POST admin/upnp/devices/{udn}/pair/finish", "finish_pairing", "完成局域网设备配对", "局域网设备", sensitive).user(tool.UserField{Name: "pin", Label: "设备配对码", Secret: true}),
+	endpoint("PUT admin/upnp/devices/{udn}/grants", "set_lan_grants", "分配设备给指定成员", "局域网设备", sensitive, required("user_ids", stringsSchema)),
+	endpoint("PUT admin/upnp/devices/{udn}/format", "set_lan_format", "设置设备播放格式", "局域网设备", write, required("codec", text), optional("max_sample_rate", `{}`), optional("max_bit_depth", integer), optional("volume", text)),
+
+	endpoint("GET admin/subsonic", "get_subsonic_settings", "查看第三方客户端开关", "第三方客户端", read),
+	endpoint("PUT admin/subsonic", "set_subsonic_enabled", "修改第三方客户端开关", "第三方客户端", sensitive, required("enabled", boolean)),
+
+	endpoint("GET admin/plugins", "list_plugins", "列出已安装的数据源插件", "数据源插件", read),
+	endpoint("POST admin/plugins", "install_plugin", "使用上传预览令牌安装数据源插件", "数据源插件", sensitive, required("preview_token", text)),
+	endpoint("DELETE admin/plugins/{id}", "remove_plugin", "卸载数据源插件", "数据源插件", sensitive),
+
+	endpoint("GET me/steward/settings", "get_model_settings", "查看当前管理员的管家模型设置", "Agent 设置", read).redact("key_last_four", "search_key_last_four", "endpoint", "searxng_url"),
+	endpoint("PUT me/steward/settings", "update_model_settings", "更新管家模型和搜索设置", "Agent 设置", sensitive, optional("reasoning_effort", text), optional("search_source", text), optional("searxng_url", text), optional("endpoint", text), optional("protocol", text), optional("model", text), optional("review_model", text), optional("display_name", text), optional("default_mode", text), optional("overrides", modelOverrides)).user(modelKey, tool.UserField{Name: "search_key", Label: "搜索密钥", Secret: true, Optional: true, EmptyAsNull: true}).redact("key_last_four", "search_key_last_four", "endpoint", "searxng_url"),
+	endpoint("POST me/steward/settings/probe", "probe_model", "探测管家模型连接与工具能力", "Agent 设置", sensitive, optional("endpoint", text), optional("model", text)).user(modelKey).redact("key_last_four", "search_key_last_four", "endpoint", "searxng_url"),
+	endpoint("POST me/steward/settings/search-test", "test_search", "测试管家网页搜索", "Agent 设置", read),
+	endpoint("GET admin/steward/settings", "get_instance_settings", "查看成员使用管家的权限", "Agent 设置", read),
+	endpoint("PUT admin/steward/settings", "set_instance_settings", "修改成员使用管家的权限", "Agent 设置", sensitive, required("members_enabled", boolean)),
+	endpoint("GET admin/steward/egress-allowlist", "get_egress_allowlist", "列出管家出网白名单", "Agent 设置", read).redact("items.*.host"),
+	endpoint("POST admin/steward/egress-allowlist", "add_egress_host", "添加管家出网白名单地址", "Agent 设置", sensitive, required("host", text), required("port", integer)).redact("host"),
+	endpoint("DELETE admin/steward/egress-allowlist", "remove_egress_host", "移除管家出网白名单地址", "Agent 设置", sensitive, required("host", text), required("port", integer)),
+
+	endpoint("GET admin/diagnostics", "get_diagnostics_export", "导出系统状态、磁盘和日志", "诊断", read).unsafeOutput(),
+	endpoint("GET system/version", "get_system_version", "查看服务器版本", "关于", read),
+	endpoint("GET system/about", "get_system_about", "查看许可和源代码地址", "关于", read),
+	endpoint("GET admin/insights", "get_insights_settings", "查看匿名统计设置与发送状态", "关于", read).redact("instance_id", "payload.instance_id"),
+	endpoint("PUT admin/insights", "set_insights_enabled", "修改匿名统计设置", "关于", sensitive, required("enabled", boolean)).redact("instance_id", "payload.instance_id"),
+	endpoint("POST admin/insights/notice-acknowledgement", "acknowledge_insights", "确认已阅读匿名统计说明", "关于", sensitive),
+}

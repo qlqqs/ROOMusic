@@ -1,5 +1,8 @@
 # 来源与会话 Cookie 合同
 
+管理接口工具经过当前用户启用状态与角色复核，再用 `identity.WithInternalUser` 传入进程内 context。Guard 仅对具有该私有 context 键的请求采用传入身份并放行 Origin。公网请求仍由 Cookie 与配置的来源模式鉴权。本人改密及第三方客户端密码确认依赖浏览器会话 Cookie，由网页发起。
+
+
 ## 1. 范围与触发
 
 涉及 `platform/weborigin`、`platform/config` 的来源配置、`identity.Guard`、`app.New` 或生产反代时读取本合同。

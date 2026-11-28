@@ -41,6 +41,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/coverartarchive"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
+	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
 	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
 	stewardmcp "github.com/qlqq/roomusic/backend/internal/steward/mcp"
 	"github.com/qlqq/roomusic/backend/internal/steward/memory"
@@ -117,6 +118,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	definitions = append(definitions, librarytools.StewardTools(scans)...)
 	definitions = append(definitions, librarytools.BrowseTools(scans)...)
 	definitions = append(definitions, skills.Tool())
+	definitions = append(definitions, apitools.Definitions(mux, logger)...)
 	if len(configurations) > 0 {
 		configuration = configurations[0]
 		if configuration.matcher != nil {

@@ -195,6 +195,18 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 详情接口从当前注册表补齐历史接口调用的用途与敏感标记。
+	apiCall := provider.ToolCall{ID: "sample-api-call", Name: "api_get_instance_settings", Arguments: json.RawMessage(`{}`)}
+	apiMessage, _ := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockToolCall, ToolCall: &apiCall}}})
+	stored, err := store.AppendMessage(ctx, users["admin"], c.ID, runtime.MessageInput{Role: "assistant", Content: apiMessage, ToolCalls: []runtime.ToolCallInput{{Name: apiCall.Name, Input: apiCall.Arguments, Untrusted: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiOutput := json.RawMessage(`{"members_enabled":true}`)
+	apiResult, _ := json.Marshal(provider.Message{Role: provider.RoleTool, Content: []provider.ContentBlock{{Type: provider.BlockToolResult, ToolResult: &provider.ToolResult{CallID: apiCall.ID, Content: string(apiOutput)}}}})
+	if _, err := store.FinishToolCallMessage(ctx, users["admin"], c.ID, stored.ToolCalls[0].ID, runtime.ToolCallResult{Status: "succeeded", Output: apiOutput}, runtime.MessageInput{Role: "tool", Content: apiResult}); err != nil {
+		t.Fatal(err)
+	}
 	record("conversation", call("admin", "GET", path, nil), 200)
 
 	// C7：方案与最近审查使用真实持久化及 handler 生成样本。

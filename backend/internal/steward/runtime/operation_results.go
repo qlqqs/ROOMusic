@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -13,6 +14,15 @@ import (
 type RecordedOperation struct {
 	ID     string
 	Output json.RawMessage
+}
+
+// 对账时取到的是业务接口原始收据，已经没有确认时的用户值可用于打码。
+func (r RecordedOperation) planResult(item PlanItem) tool.Result {
+	output := r.Output
+	if strings.HasPrefix(item.Tool, "api_") {
+		output, _ = json.Marshal(map[string]string{"operation_id": r.ID})
+	}
+	return tool.BoundResult(output, item.Untrusted)
 }
 
 // OperationLookup 在调用方的消息追加事务中按原幂等键查询，不得执行写操作。
@@ -68,6 +78,10 @@ func (s *Store) resolveDecidedPlans(ctx context.Context, tx *sql.Tx, userID, con
 			if item.Decision == "accepted" {
 				code = "not_executed"
 				output.Output = errorOutput(code, "用户已发送新消息，工具未执行")
+				if len(item.UserFields) > 0 {
+					code = "user_values_expired"
+					output.Output = errorOutput(code, "填写的值已失效，请重新发起")
+				}
 			} else if item.Decision == "rejected_by_review" {
 				code = "rejected_by_review"
 				output.Output, _ = json.Marshal(map[string]any{"code": code, "reasons": item.ReviewReasons, "review_id": item.ReviewID})
@@ -78,7 +92,7 @@ func (s *Store) resolveDecidedPlans(ctx context.Context, tx *sql.Tx, userID, con
 			}
 			if recorded.Output != nil {
 				code = ""
-				output = tool.BoundResult(recorded.Output, item.Untrusted)
+				output = recorded.planResult(item)
 				item.Decision, item.OperationID = "accepted", &recorded.ID
 			}
 			result := ToolCallResult{Output: output.Output, Truncated: output.Truncated, Status: "succeeded"}

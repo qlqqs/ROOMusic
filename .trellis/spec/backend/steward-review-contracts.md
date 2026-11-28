@@ -141,10 +141,11 @@ preview：source 固定为 backend_preview_untrusted_values，data 是重新调�
 
 ### 策略全文
 
-`runtime.ReviewPolicyVersion = 7`。以下与 `runtime.ReviewPolicyRules` 逐字一致：
+`runtime.ReviewPolicyVersion = 8`。以下与 `runtime.ReviewPolicyRules` 逐字一致：
 
 ```text
-策略版本：7。
+策略版本：8。
+敏感操作需要你本人确认，直接转人工，不送审。
 后台每步最多提出 20 项修改，超出的 shared 调用返回 too_many_proposals，不进入方案。
 后台按编号取回资料，通过完整结构核对的匹配可直接写入。其余修改须有可核实依据并经独立审查。后台审查拿不准、不通过或发现明确反证时结束该项，记为未采用的建议。
 本发行有生效的发行组对应时，后端读回组标题并核对完整的组内版本列表。组标题与建议值规范化后相同且每版标题均异于原值的，才可将组标题作为专辑标题纠错的外部佐证。经独立审查批准后按级别 3 写入。

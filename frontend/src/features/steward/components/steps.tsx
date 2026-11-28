@@ -9,7 +9,7 @@ import styles from "./thread.module.css";
  * 联网搜索（工具与模型自带的，C8）在下面列出搜到的结果：标题与域名。
  */
 function StepRow({ item }: { item: StepItem }) {
-  const { label, icon: Icon } = toolLabelOf(item.name);
+  const { label, icon: Icon } = toolLabelOf(item.name, item.label);
   const argument = toolArgumentOf(item.name, item.input, item.output);
   const result =
     item.status === "running"

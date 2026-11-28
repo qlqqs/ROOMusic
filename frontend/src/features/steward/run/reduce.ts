@@ -15,6 +15,8 @@ export type Citation = { url: string; title: string };
 export type StepItem = {
   callId: string;
   name: string;
+  /** 接口工具的中文用途（后端随事件、方案项与落库记录下发）；其余工具没有，名称取 tool-labels。 */
+  label?: string;
   input: unknown;
   /** awaiting_confirmation：在方案里等用户确认，还没执行（C6）。 */
   status: "running" | "succeeded" | "failed" | "awaiting_confirmation";
@@ -95,13 +97,14 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
       return { ...view, texts, waiting: false };
     }
     case "tool_started": {
-      const { call_id: callId, name, input } = event.tool_started;
+      const { call_id: callId, name, input, label } = event.tool_started;
+      const named = label === undefined ? {} : { label };
       // 确认后执行的方案项（C6），或审查批准后执行的项（C7，审查前已经为它发过 tool_started）：已经在列表里，原地换成执行中。
       if (view.items.some((item) => item.callId === callId && (item.status === "awaiting_confirmation" || item.status === "running"))) {
-        const items = view.items.map((item) => (item.callId === callId ? { ...item, input, status: "running" as const, executed: true } : item));
+        const items = view.items.map((item) => (item.callId === callId ? { ...item, ...named, input, status: "running" as const, executed: true } : item));
         return { ...view, waiting: false, items };
       }
-      return { ...view, waiting: false, items: [...view.items, { callId, name, input, status: "running", output: null, errorCode: null, durationMs: null, executed: true, textsBefore: event.step ?? view.texts.length }] };
+      return { ...view, waiting: false, items: [...view.items, { callId, name, ...named, input, status: "running", output: null, errorCode: null, durationMs: null, executed: true, textsBefore: event.step ?? view.texts.length }] };
     }
     case "tool_finished": {
       const finished = event.tool_finished;
@@ -122,7 +125,7 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
       );
       for (const entry of event.plan.items) {
         if (known.has(entry.call_id)) continue;
-        items.push({ callId: entry.call_id, name: entry.tool, input: null, status: "awaiting_confirmation", output: null, errorCode: null, durationMs: null, executed: false, textsBefore });
+        items.push({ callId: entry.call_id, name: entry.tool, ...(entry.label === undefined ? {} : { label: entry.label }), input: null, status: "awaiting_confirmation", output: null, errorCode: null, durationMs: null, executed: false, textsBefore });
       }
       return { ...view, items, waiting: false };
     }
@@ -185,6 +188,7 @@ export function turnsFromMessages(messages: readonly MessageDTO[]): Turn[] {
       turn.items.push({
         callId: block.tool_call.id,
         name: block.tool_call.name,
+        ...(record?.label === undefined ? {} : { label: record.label }),
         input: block.tool_call.arguments,
         status: record?.status ?? "failed",
         output: record?.output ?? null,

@@ -4,12 +4,14 @@ import {
   autoApprovableTools,
   autoApproveToolsOf,
   getPlanSnapshot,
+  missingUserFields,
   plansOf,
   rememberPlan,
   resetPlans,
   supersedePlans,
   unfinishedPlanIdsOf,
   updatePlan,
+  userValuesFor,
 } from "./plan-store";
 
 const conversationId = "00000000-0000-4000-8000-000000000001";
@@ -119,5 +121,27 @@ describe("方案的界面状态", () => {
     const finished = plan({ plan_id: "00000000-0000-4000-8000-0000000000c3", status: "applied", items: [{ ...item(1), decision: "accepted", result: {} }, { ...item(2), decision: "declined", result: {} }] });
     expect([...unfinishedPlanIdsOf(detail(null, [applied, finished]))]).toEqual([applied.plan_id]);
     expect(unfinishedPlanIdsOf(undefined).size).toBe(0);
+  });
+});
+
+describe("接口工具：敏感项与用户填写的字段", () => {
+  const secretItem = { ...item(3, "set_metadata_source_key"), label: "设置来源密钥", sensitive: true, user_fields: [{ name: "key", label: "密钥", secret: true }] };
+  const optionalItem = { ...item(4, "save_proxy"), label: "保存代理", user_fields: [{ name: "password", label: "代理密码", secret: true, optional: true }] };
+
+  it("敏感的接口工具不能免确认，即使可以撤销", () => {
+    expect(autoApprovableTools(plan({ items: [item(1), secretItem] }))).toEqual(["correct_release"]);
+  });
+
+  it("只数接受的项里没填的必填字段；选填的不算", () => {
+    const p = plan({ items: [secretItem, optionalItem] });
+    expect(missingUserFields(p, [secretItem.id, optionalItem.id], {})).toBe(1);
+    expect(missingUserFields(p, [optionalItem.id], {})).toBe(0);
+    expect(missingUserFields(p, [secretItem.id], { [secretItem.id]: { key: "k" } })).toBe(0);
+  });
+
+  it("确认请求只带接受的项、填了值的字段；都没有时不带", () => {
+    const values = { [secretItem.id]: { key: "k" }, [optionalItem.id]: { password: "" }, [item(1).id]: { x: "不该带" } };
+    expect(userValuesFor(values, [secretItem.id, optionalItem.id])).toEqual({ [secretItem.id]: { key: "k" } });
+    expect(userValuesFor(values, [optionalItem.id])).toBeNull();
   });
 });

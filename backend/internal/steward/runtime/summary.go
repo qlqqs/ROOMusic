@@ -65,6 +65,7 @@ func (s *runState) fitConversation(ctx context.Context, request provider.Request
 	if err != nil {
 		return request, RunEnd{}, err
 	}
+	request.ReasoningEffort = s.params.historyEffort(request.Messages)
 	size, err = provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
 	if err == nil && size > contextInputLimit {
 		return request, RunEnd{Reason: EndContextLimit, Message: "对话太长，请新开一个对话。"}, nil

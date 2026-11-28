@@ -119,7 +119,7 @@ Examples of future capability names are `library_search`,
 `tag_write_back`. Names are not permission: each call is authorized again using
 the current principal and resource state.
 
-Never expose a generic `run_shell`, `run_sql`, or `operate_path` escape hatch.
+允许管理员通过 `find_api` 检索已登记的管理接口，通过 `call_api` 调用对应的具名工具。路径模板、参数、确认条件和返回字段由后端清单决定。禁止暴露 shell、任意 SQL、任意文件路径或任意 HTTP 请求入口。
 If a future Operator feature needs a system action, add a narrow named tool with
 bounded arguments and an explicit recovery contract.
 

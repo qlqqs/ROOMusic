@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 type conversationResponse struct {
@@ -155,6 +156,7 @@ type visibleBlock struct {
 }
 
 type toolCallResponse struct {
+	*tool.DeferredInfo
 	// ID 是资源标识。
 	ID string `json:"id"`
 	// Name 是工具名称。
@@ -175,7 +177,7 @@ type toolCallResponse struct {
 	DurationMS *int64 `json:"duration_ms"`
 }
 
-func messageView(message runtime.Message) (messageResponse, error) {
+func (h *Handlers) messageView(message runtime.Message) (messageResponse, error) {
 	var content struct {
 		provider.Message
 		Searches  []provider.Search   `json:"searches"`
@@ -203,8 +205,10 @@ func messageView(message runtime.Message) (messageResponse, error) {
 		}
 	}
 	for _, call := range message.ToolCalls {
-		result.ToolCalls = append(result.ToolCalls, toolCallResponse{call.ID, call.Name, call.Input, call.Output,
-			call.Truncated, call.Untrusted, call.Status, call.ErrorCode, call.DurationMS})
+		result.ToolCalls = append(result.ToolCalls, toolCallResponse{
+			DeferredInfo: h.runner.DeferredToolInfo(call.Name), ID: call.ID, Name: call.Name, Input: call.Input, Output: call.Output,
+			Truncated: call.Truncated, Untrusted: call.Untrusted, Status: call.Status, ErrorCode: call.ErrorCode, DurationMS: call.DurationMS,
+		})
 	}
 	return result, nil
 }
@@ -221,7 +225,7 @@ func (h *Handlers) getConversation(w http.ResponseWriter, r *http.Request, user 
 	}
 	messages := make([]messageResponse, 0, len(detail.Messages))
 	for _, stored := range detail.Messages {
-		message, err := messageView(stored)
+		message, err := h.messageView(stored)
 		if err != nil {
 			h.logFailure(r, "internal")
 			writeProblem(w, r, internalProblem)

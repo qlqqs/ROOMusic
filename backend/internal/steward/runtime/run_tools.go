@@ -28,9 +28,10 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 		var output tool.Result
 		var code string
 		var duration int64
+		def := s.definitions[call.Name]
 		if started {
 			s.sink(Event{Type: EventToolStarted, Step: s.step,
-				ToolStarted: &ToolStarted{CallID: call.ID, Name: call.Name, Input: call.Arguments}})
+				ToolStarted: &ToolStarted{CallID: call.ID, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields, Name: call.Name, Input: call.Arguments}})
 			begin := time.Now()
 			if ctx.Err() == nil {
 				var err error
@@ -47,7 +48,7 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 					if err == nil && s.params.Background && preview.BackgroundDirect {
 						caller.SharedExecution = true
 					} else if err == nil {
-						pending = append(pending, PlanItem{Tool: call.Name, CallID: call.ID, ToolCallID: stored[i].ID, Position: stored[i].Position, Input: call.Arguments, Preview: preview, Revertible: definition.Revertible, IdempotencyKey: stored[i].IdempotencyKey, Untrusted: stored[i].Untrusted})
+						pending = append(pending, PlanItem{Label: preview.Label, Sensitive: preview.Sensitive, UserFields: preview.UserFields, Tool: call.Name, CallID: call.ID, ToolCallID: stored[i].ID, Position: stored[i].Position, Input: call.Arguments, Preview: preview, Revertible: definition.Revertible, IdempotencyKey: stored[i].IdempotencyKey, Untrusted: stored[i].Untrusted})
 						continue
 					}
 				}
@@ -112,7 +113,7 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 			}
 			s.logger.InfoContext(context.WithoutCancel(ctx), "管家工具结束", "event", "steward.tool.finished",
 				"message", "管家工具结束", "tool", name, "status", status, "error_code", code, "duration_ms", duration)
-			s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: call.ID,
+			s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: call.ID, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields,
 				Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: output.Untrusted, ErrorCode: code}})
 		}
 	}
@@ -155,14 +156,14 @@ func (s *runState) cancelPendingCalls(ctx context.Context, items []PlanItem) err
 		if err != nil {
 			return err
 		}
-		s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: item.CallID, Status: "failed", Output: output, Untrusted: item.Untrusted, ErrorCode: code}})
+		s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: item.CallID, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Status: "failed", Output: output, Untrusted: item.Untrusted, ErrorCode: code}})
 	}
 	return nil
 }
 
 func databaseUnavailable(err error) bool {
 	var failure *tool.Error
-	return errors.As(err, &failure) && failure.Code == "database_unavailable"
+	return errors.As(err, &failure) && failure.HTTPStatus == 0 && failure.Code == "database_unavailable"
 }
 
 // 提交结果不确定时只用原幂等键再调用一次；operations.Run 会优先返回已提交记录。
@@ -178,6 +179,9 @@ func toolFailure(err error) (string, json.RawMessage) {
 	code, message := "tool_execution_failed", "工具执行失败"
 	var failure *tool.Error
 	if errors.As(err, &failure) {
+		if failure.HTTPStatus != 0 {
+			return string(failure.Code), errorOutput(string(failure.Code), failure.Message)
+		}
 		// 输入校验与业务类型化错误保留工具提供的说明；鉴权等入口错误使用固定说明。
 		switch failure.Code {
 		case tool.CodeTargetNotFound:
@@ -215,7 +219,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 		output := tool.Result{}
 		code := ""
 		started := time.Now()
-		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Name: item.Tool, Input: item.Input}})
+		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Name: item.Tool, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Input: item.Input}})
 		if item.Decision == "accepted" {
 			caller := s.params.Caller
 			caller.SharedExecution = true
@@ -223,13 +227,21 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 			caller.ReviewID, caller.ReviewDecision = item.ReviewID, item.ReviewDecision
 			caller.IdempotencyKey = item.IdempotencyKey
 			var err error
-			output, err = s.registry.Invoke(ctx, caller, item.Tool, item.Input)
+			if decision := s.params.Decision; decision != nil && decision.PlanID == item.PlanID {
+				caller.UserValues = decision.UserValues[item.ID]
+				delete(decision.UserValues, item.ID)
+			}
+			if (len(item.UserFields) > 0 && (s.params.Decision == nil || s.params.Decision.PlanID != item.PlanID)) || !completeValues(item.UserFields, caller.UserValues) {
+				err = &tool.Error{Code: "user_values_expired", Message: "填写的值已失效，请重新发起"}
+			} else {
+				output, err = s.registry.Invoke(ctx, caller, item.Tool, item.Input)
+			}
 			if err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
 				code, output.Output = toolFailure(err)
-				if code == "database_unavailable" {
+				if databaseUnavailable(err) {
 					// 提交结果不确定时保留未完成项，下次继续用原键向 operations 对账。
 					unsettled = errors.Join(unsettled, err)
 					continue
@@ -245,7 +257,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 				return err
 			}
 			if recorded.Output != nil {
-				output = tool.BoundResult(recorded.Output, item.Untrusted)
+				output = recorded.planResult(item)
 				item.Decision, item.OperationID = "accepted", &recorded.ID
 			} else if item.Decision == "escalated" {
 				code = "escalated_to_human"
@@ -280,7 +292,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 			return err
 		}
 		s.logger.InfoContext(context.WithoutCancel(ctx), "管家工具结束", "event", "steward.tool.finished", "message", "管家工具结束", "tool", item.Tool, "status", status, "error_code", code, "duration_ms", duration)
-		s.sink(Event{Type: EventToolFinished, ToolFinished: &ToolFinished{CallID: item.CallID, Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: item.Untrusted, ErrorCode: code}})
+		s.sink(Event{Type: EventToolFinished, ToolFinished: &ToolFinished{CallID: item.CallID, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: item.Untrusted, ErrorCode: code}})
 	}
 	return unsettled
 }

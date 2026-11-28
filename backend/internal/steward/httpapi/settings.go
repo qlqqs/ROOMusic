@@ -163,14 +163,10 @@ func (h *Handlers) putSettings(w http.ResponseWriter, r *http.Request, user iden
 		h.writeSettingsError(w, r, err)
 		return
 	}
-	if cancelRuns {
-		h.supervisor.CancelUser(user.ID)
-		h.supervisor.CancelBackground(user.ID)
-	}
 	if h.modelWake != nil {
 		h.modelWake()
 	}
-	h.writeSettings(w, r, user.ID, saved)
+	h.writeUpdatedSettings(w, r, user.ID, saved, cancelRuns)
 }
 
 func validSettingsInput(input *settingsInput) bool {
@@ -579,6 +575,18 @@ func effectiveNativeSearch(current runtime.UserSettings, update runtime.UserSett
 		support = *overrides.NativeSearch
 	}
 	return support
+}
+
+func (h *Handlers) writeUpdatedSettings(w http.ResponseWriter, r *http.Request, userID string, settings runtime.UserSettings, cancelRuns bool) {
+	if cancelRuns {
+		h.supervisor.CancelUser(userID)
+		h.supervisor.CancelBackground(userID)
+		// 从方案内更改凭据会取消当前运行。设置已提交，单独限时读取回执。
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		r = r.WithContext(ctx)
+	}
+	h.writeSettings(w, r, userID, settings)
 }
 
 func (h *Handlers) writeSettings(w http.ResponseWriter, r *http.Request, userID string, settings runtime.UserSettings) {

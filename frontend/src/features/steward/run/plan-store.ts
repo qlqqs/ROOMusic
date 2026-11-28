@@ -117,7 +117,33 @@ export function resetPlans(): void {
  */
 export function autoApprovableTools(plan: PlanDTO): string[] {
   const tools = [...new Set(plan.items.map((item) => item.tool))];
-  return tools.filter((tool) => plan.items.every((item) => item.tool !== tool || item.revertible));
+  // 敏感的接口工具必须每次由用户本人确认，不能免确认。
+  return tools.filter((tool) => plan.items.every((item) => item.tool !== tool || (item.revertible && item.sensitive !== true)));
+}
+
+/** 方案卡上按方案项填写的字段值（接口工具的密钥、密码等）：只在卡片组件的状态里，随确认请求发出后丢弃。 */
+export type UserValues = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/** 接受的项里还没填的必填字段数；选填的不算（不填沿用原值）。 */
+export function missingUserFields(plan: PlanDTO, accepted: readonly string[], values: UserValues): number {
+  let missing = 0;
+  for (const item of plan.items) {
+    if (!accepted.includes(item.id)) continue;
+    for (const field of item.user_fields ?? []) {
+      if (field.optional !== true && (values[item.id]?.[field.name] ?? "") === "") missing += 1;
+    }
+  }
+  return missing;
+}
+
+/** 确认请求里的 user_values：只带接受的项、填了值的字段；选填字段留空就不带（沿用原值）。都没有时是 null。 */
+export function userValuesFor(values: UserValues, accepted: readonly string[]): Record<string, Record<string, string>> | null {
+  const out: Record<string, Record<string, string>> = {};
+  for (const id of accepted) {
+    const filled = Object.entries(values[id] ?? {}).filter(([, value]) => value !== "");
+    if (filled.length > 0) out[id] = Object.fromEntries(filled);
+  }
+  return Object.keys(out).length === 0 ? null : out;
 }
 
 /** 提交时带上的“不再问我”：勾过、可以免确认，并且这个工具至少有一项被接受。 */

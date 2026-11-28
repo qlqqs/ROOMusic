@@ -4,7 +4,7 @@ import { newIdempotencyKey } from "../../../shared/lib/ids";
 import type { ConversationDetailDTO, PlanDTO } from "../api/decoders";
 import { revertOperation } from "../api/endpoints";
 import { useStewardHost } from "../context/host";
-import { autoApproveToolsOf, getPlanSnapshot, planEpoch, plansOf, subscribePlans, updatePlan, type PlanEntry, type RevertState } from "../run/plan-store";
+import { autoApproveToolsOf, getPlanSnapshot, planEpoch, plansOf, subscribePlans, updatePlan, userValuesFor, type PlanEntry, type RevertState, type UserValues } from "../run/plan-store";
 import { getReviewSnapshot, reviewEpoch, subscribeReviews, updateReview, type ReviewEntry } from "../run/review-store";
 import type { StepItem, Turn } from "../run/reduce";
 import { useStartRun } from "./use-run";
@@ -66,14 +66,15 @@ function phaseAfterRefusal(failure: ReturnType<typeof failureOf>): PlanEntry["ph
 export function useDecidePlan(conversationId: string) {
   const start = useStartRun();
   return useCallback(
-    async (entry: PlanEntry, accepted: readonly string[], seed: readonly StepItem[], baseSequence: number, autoApprove: boolean) => {
+    async (entry: PlanEntry, accepted: readonly string[], seed: readonly StepItem[], baseSequence: number, autoApprove: boolean, userValues: UserValues = {}) => {
       const { plan } = entry;
       const started = planEpoch();
       updatePlan(conversationId, plan, () => ({ phase: "submitting", failure: null }));
       // steward 模式的确认不接受免确认工具（后端带非空值返回 400 invalid_input），发空数组。
       const tools = autoApprove ? autoApproveToolsOf(entry, accepted) : [];
+      const values = userValuesFor(userValues, accepted);
       const result = await start(conversationId, null, baseSequence, null, {
-        decision: { planId: plan.plan_id, body: { digest: plan.digest, accepted_item_ids: [...accepted], auto_approve_tools: tools }, seed },
+        decision: { planId: plan.plan_id, body: { digest: plan.digest, accepted_item_ids: [...accepted], auto_approve_tools: tools, ...(values === null ? {} : { user_values: values }) }, seed },
       });
       if (planEpoch() !== started) return;
       if (result.started) {

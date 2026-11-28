@@ -35,6 +35,64 @@
         "searches": [],
         "sequence": 1,
         "tool_calls": []
+      },
+      {
+        "citations": [],
+        "content": [
+          {
+            "tool_call": {
+              "arguments": {},
+              "id": "sample-api-call",
+              "name": "api_get_instance_settings"
+            },
+            "type": "tool_call"
+          }
+        ],
+        "created_at": "2026-01-01T00:00:02Z",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "input_tokens": null,
+        "output_tokens": null,
+        "role": "assistant",
+        "searches": [],
+        "sequence": 2,
+        "tool_calls": [
+          {
+            "duration_ms": null,
+            "error_code": null,
+            "id": "00000000-0000-4000-8000-000000000006",
+            "input": {},
+            "label": "查看成员使用管家的权限",
+            "name": "api_get_instance_settings",
+            "output": {
+              "members_enabled": true
+            },
+            "sensitive": false,
+            "status": "succeeded",
+            "truncated": false,
+            "untrusted": true
+          }
+        ]
+      },
+      {
+        "citations": [],
+        "content": [
+          {
+            "tool_result": {
+              "call_id": "sample-api-call",
+              "content": "{\"members_enabled\":true}",
+              "is_error": false
+            },
+            "type": "tool_result"
+          }
+        ],
+        "created_at": "2026-01-01T00:00:03Z",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "input_tokens": null,
+        "output_tokens": null,
+        "role": "tool",
+        "searches": [],
+        "sequence": 3,
+        "tool_calls": []
       }
     ],
     "mode": "assistant",
@@ -46,7 +104,7 @@
     "summary_through_message_id": null,
     "title": "合成对话",
     "unread": false,
-    "updated_at": "2026-01-01T00:00:02Z"
+    "updated_at": "2026-01-01T00:00:04Z"
   },
   "status": 200
 }

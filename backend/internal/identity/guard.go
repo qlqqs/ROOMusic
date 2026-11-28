@@ -80,9 +80,20 @@ func (guard *Guard) WithLogger(logger *slog.Logger) *Guard {
 	return guard
 }
 
+type internalUserKey struct{}
+
+// WithInternalUser 传入本进程已复核的调用身份。
+func WithInternalUser(ctx context.Context, user User) context.Context {
+	return context.WithValue(ctx, internalUserKey{}, user)
+}
+
 // Authenticate 返回请求会话对应的用户；缺少、过期、已撤销的会话或已禁用的用户都返回错误。
 // 成功时把用户 ID 记入请求观察，供完成日志使用。
 func (guard *Guard) Authenticate(request *http.Request) (User, error) {
+	if user, ok := request.Context().Value(internalUserKey{}).(User); ok {
+		httpserver.SetActor(request, user.ID)
+		return user, nil
+	}
 	cookie, err := request.Cookie(SessionCookieName)
 	if err != nil || cookie.Value == "" {
 		return User{}, errors.New("authentication required")
@@ -118,6 +129,9 @@ func (guard *Guard) WriteUnauthenticated(responseWriter http.ResponseWriter, req
 
 // RequireSameOrigin 要求写请求带有可信的 Origin；失败时已写出 403，返回 false。
 func (guard *Guard) RequireSameOrigin(responseWriter http.ResponseWriter, request *http.Request) bool {
+	if _, ok := request.Context().Value(internalUserKey{}).(User); ok {
+		return true
+	}
 	origin := request.Header.Get("Origin")
 	if origin == "" {
 		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_required", "请求缺少来源校验")

@@ -67,7 +67,7 @@ func (schema *schema) validateObject(value map[string]any, path string) error {
 		property, exists := schema.properties[name]
 		if !exists {
 			if !schema.additionalProperties {
-				return fmt.Errorf("%s: 不允许未声明的属性", path)
+				return fmt.Errorf("%s[%q]: 不允许未声明的属性", path, name)
 			}
 			continue
 		}

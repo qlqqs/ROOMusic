@@ -32,6 +32,10 @@ type Plan struct {
 
 // PlanItem 中执行输入与幂等键只保留在后端。
 type PlanItem struct {
+	Label      string           `json:"label,omitempty"`
+	Sensitive  bool             `json:"sensitive,omitempty"`
+	UserFields []tool.UserField `json:"user_fields,omitempty"`
+
 	ExceptionID    string          `json:"-"`
 	ReviewID       string          `json:"-"`
 	ReviewDecision string          `json:"-"`
@@ -57,10 +61,11 @@ type PlanItem struct {
 
 // PlanDecision 只能由已登录用户的确认接口创建，不来自模型参数。
 type PlanDecision struct {
-	PlanID           string   `json:"-"`
-	Digest           string   `json:"digest"`
-	AcceptedItemIDs  []string `json:"accepted_item_ids"`
-	AutoApproveTools []string `json:"auto_approve_tools"`
+	UserValues       map[string]map[string]string `json:"user_values,omitempty"`
+	PlanID           string                       `json:"-"`
+	Digest           string                       `json:"digest"`
+	AcceptedItemIDs  []string                     `json:"accepted_item_ids"`
+	AutoApproveTools []string                     `json:"auto_approve_tools"`
 }
 
 // PlanStore 扩展运行存储，方案与工具结果均在所属会话锁内持久化。
@@ -100,6 +105,7 @@ func planDigest(items []PlanItem) (string, error) {
 }
 
 func projectItem(item *PlanItem) {
+	item.Label, item.Sensitive, item.UserFields = item.Preview.Label, item.Preview.Sensitive, item.Preview.UserFields
 	item.Target = item.Preview.Target
 	item.Changes = item.Preview.Changes
 	var input struct {

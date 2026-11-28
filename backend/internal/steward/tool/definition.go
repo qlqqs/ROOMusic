@@ -54,6 +54,7 @@ const SourceMCP = "mcp"
 // Caller 携带入口提供的当前已认证用户与调用来源。
 // 入口负责取得当前用户，工具处理器仍须按 User 限定具体资源的可见范围。
 type Caller struct {
+	UserValues     map[string]string `json:"-"`
 	ReviewID       string
 	ReviewDecision string
 	// 以下字段只由已认证的后端入口与运行时设置，不从工具参数读取。
@@ -82,8 +83,22 @@ type Change struct {
 	After  any    `json:"after"`
 }
 
+// UserField 在确认卡填写，值只存在于确认请求的内存中。
+type UserField struct {
+	Name     string `json:"name"`
+	Label    string `json:"label"`
+	Secret   bool   `json:"secret"`
+	Optional bool   `json:"optional,omitempty"`
+	// EmptyAsNull 对只写密钥保留 HTTP 接口的显式清除语义。
+	EmptyAsNull bool `json:"-"`
+}
+
 // Preview 是只读计算的展示快照，执行器仍负责最终校验。
 type Preview struct {
+	Label      string      `json:"label,omitempty"`
+	Sensitive  bool        `json:"sensitive,omitempty"`
+	UserFields []UserField `json:"user_fields,omitempty"`
+
 	// 后台核对结果仅由后端预览生成，写入前仍须复核。
 	BackgroundDirect bool            `json:"-"`
 	Contradicted     bool            `json:"-"`
@@ -103,6 +118,11 @@ type Basis struct {
 // 两个 schema 都仅支持 type、properties、required、additionalProperties: false、
 // enum、items、minimum、maximum、minLength、maxLength、maxItems；不支持的关键字在注册时拒绝。
 type Definition struct {
+	Deferred   bool
+	Label      string      `json:"label,omitempty"`
+	Sensitive  bool        `json:"sensitive,omitempty"`
+	UserFields []UserField `json:"user_fields,omitempty"`
+
 	// HideRoleDenied 使身份不足的调用与读取目标不存在返回同一错误。
 	HideRoleDenied bool
 	// MaxOutputBytes 为需要返回全文的只读工具预留 JSON 编码空间；零值沿用通用上限。
@@ -134,6 +154,16 @@ type Definition struct {
 	Untrusted bool
 	// Handler 是经调用入口校验后执行的处理器。
 	Handler Handler
+}
+
+func (d Definition) checkUserFields(value any) error {
+	args, _ := value.(map[string]any)
+	for _, field := range d.UserFields {
+		if _, exists := args[field.Name]; exists {
+			return &Error{Code: CodeInvalidInput, Tool: d.Name, Message: field.Name + " 由用户在方案卡填写"}
+		}
+	}
+	return nil
 }
 
 // RoleDeniedError 为注册表与入口身份复查提供相同的拒绝结果。

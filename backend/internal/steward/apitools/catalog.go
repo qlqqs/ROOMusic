@@ -1,0 +1,79 @@
+// Package apitools 将已登记的管理接口作为管家的延迟工具提供。
+package apitools
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
+)
+
+// Endpoint 的路径参数来自模板，GET 的其余参数进入查询，其他方法默认进入 JSON 请求体。
+type Endpoint struct {
+	Tool        string           `json:"tool"`
+	Method      string           `json:"-"`
+	Pattern     string           `json:"-"`
+	Summary     string           `json:"summary"`
+	Page        string           `json:"page"`
+	Input       json.RawMessage  `json:"input_schema"`
+	Write       bool             `json:"write"`
+	Revertible  bool             `json:"revertible"`
+	Sensitive   bool             `json:"sensitive"`
+	UserFields  []tool.UserField `json:"user_fields"`
+	Redact      []string         `json:"-"`
+	ModelSafe   bool             `json:"-"`
+	Query       []string         `json:"-"`
+	preventSelf bool
+}
+
+type access int
+
+const (
+	read access = iota
+	write
+	reversible
+	sensitive
+)
+
+type field struct {
+	name     string
+	schema   json.RawMessage
+	required bool
+}
+
+const (
+	text          = `{"type":"string"}`
+	integer       = `{"type":"integer"}`
+	boolean       = `{"type":"boolean"}`
+	stringsSchema = `{"type":"array","items":{"type":"string"}}`
+)
+
+func required(name, schema string) field { return field{name, json.RawMessage(schema), true} }
+func optional(name, schema string) field { return field{name, json.RawMessage(schema), false} }
+
+func endpoint(route, name, summary, page string, policy access, fields ...field) Endpoint {
+	method, path, _ := strings.Cut(route, " ")
+	props := map[string]json.RawMessage{}
+	requiredNames := []string{}
+	for _, part := range strings.Split(path, "/") {
+		if strings.HasPrefix(part, "{") {
+			fields = append(fields, required(strings.Trim(part, "{}"), `{"type":"string","minLength":1}`))
+		}
+	}
+	for _, f := range fields {
+		props[f.name] = f.schema
+		if f.required {
+			requiredNames = append(requiredNames, f.name)
+		}
+	}
+	schema, err := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": props, "required": requiredNames})
+	if err != nil {
+		panic(err)
+	}
+	return Endpoint{Tool: "api_" + name, Method: method, Pattern: "/api/v1/" + path, Summary: summary, Page: page, Input: schema, Write: policy != read, Revertible: policy == reversible, Sensitive: policy == sensitive, ModelSafe: true, UserFields: []tool.UserField{}}
+}
+func (e Endpoint) redact(paths ...string) Endpoint        { e.Redact = paths; return e }
+func (e Endpoint) user(fields ...tool.UserField) Endpoint { e.UserFields = fields; return e }
+func (e Endpoint) otherMember() Endpoint                  { e.preventSelf = true; return e }
+func (e Endpoint) query(names ...string) Endpoint         { e.Query = names; return e }
+func (e Endpoint) unsafeOutput() Endpoint                 { e.ModelSafe = false; return e }

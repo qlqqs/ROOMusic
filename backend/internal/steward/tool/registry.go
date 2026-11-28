@@ -28,6 +28,20 @@ type Registry struct {
 // NewRegistry 创建空注册表。
 func NewRegistry() *Registry { return &Registry{} }
 
+// DeferredInfo 是延迟工具在历史调用记录上的展示字段。
+type DeferredInfo struct {
+	Label     string `json:"label"`
+	Sensitive bool   `json:"sensitive"`
+}
+
+func (registry *Registry) DeferredInfo(name string) *DeferredInfo {
+	d := registry.tools[name].definition
+	if !d.Deferred {
+		return nil
+	}
+	return &DeferredInfo{Label: d.Label, Sensitive: d.Sensitive}
+}
+
 // Register 校验并登记工具；失败不改变注册表，成功后持有 schema 的独立副本。
 func (registry *Registry) Register(definition Definition) error {
 	if strings.TrimSpace(definition.Name) == "" {
@@ -41,6 +55,9 @@ func (registry *Registry) Register(definition Definition) error {
 	}
 	if definition.Scope != ScopeRead && definition.Scope != ScopePersonal && definition.Scope != ScopeShared {
 		return fmt.Errorf("tool %q has an invalid scope", definition.Name)
+	}
+	if len(definition.UserFields) > 0 && (!definition.Sensitive || definition.Scope != ScopeShared) {
+		return fmt.Errorf("tool %q with user fields must require personal confirmation", definition.Name)
 	}
 	if definition.Handler == nil {
 		return fmt.Errorf("tool %q has no handler", definition.Name)
@@ -113,6 +130,9 @@ func (registry *Registry) Invoke(ctx context.Context, caller Caller, name string
 	if err != nil {
 		return Result{}, &Error{Code: inputCode, Tool: name, Message: "工具输入必须是合法 JSON"}
 	}
+	if err := definition.checkUserFields(value); err != nil {
+		return Result{}, err
+	}
 	if err := registered.input.validate(value, "$"); err != nil {
 		return Result{}, &Error{Code: inputCode, Tool: name, Message: err.Error()}
 	}
@@ -121,6 +141,30 @@ func (registry *Registry) Invoke(ctx context.Context, caller Caller, name string
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
+	}
+	if len(definition.UserFields) > 0 {
+		var args map[string]json.RawMessage
+		if err := json.Unmarshal(input, &args); err != nil || args == nil {
+			return Result{}, &Error{Code: inputCode, Tool: name, Message: "需要对象参数"}
+		}
+		for _, field := range definition.UserFields {
+			v, present := caller.UserValues[field.Name]
+			if v == "" && !field.Optional {
+				return Result{}, &Error{Code: "user_values_expired", Tool: name, Message: "填写的值已失效，请重新发起"}
+			}
+			if !present {
+				continue
+			}
+			if v == "" && field.EmptyAsNull {
+				args[field.Name] = json.RawMessage("null")
+			} else {
+				args[field.Name], _ = json.Marshal(v)
+			}
+		}
+		input, err = json.Marshal(args)
+		if err != nil {
+			return Result{}, err
+		}
 	}
 	output, err := definition.Handler(ctx, caller, input)
 	if err != nil {
@@ -144,6 +188,7 @@ func BoundResult(output json.RawMessage, untrusted bool) Result {
 }
 
 func cloneDefinition(definition Definition) Definition {
+	definition.UserFields = append([]UserField(nil), definition.UserFields...)
 	definition.Input = bytes.Clone(definition.Input)
 	definition.Output = bytes.Clone(definition.Output)
 	return definition
@@ -189,6 +234,9 @@ func (registry *Registry) PreviewCall(ctx context.Context, caller Caller, name s
 	if err != nil {
 		return Preview{}, &Error{Code: CodeInvalidInput, Tool: name, Message: "工具输入必须是合法 JSON"}
 	}
+	if err := registered.definition.checkUserFields(value); err != nil {
+		return Preview{}, err
+	}
 	if err := registered.input.validate(value, "$"); err != nil {
 		return Preview{}, &Error{Code: CodeInvalidInput, Tool: name, Message: err.Error()}
 	}
@@ -198,7 +246,9 @@ func (registry *Registry) PreviewCall(ctx context.Context, caller Caller, name s
 	if registered.definition.Preview == nil {
 		return Preview{}, &Error{Code: CodeUnsupportedScope, Tool: name, Message: "工具不支持预览"}
 	}
-	return registered.definition.Preview(ctx, caller, input)
+	preview, err := registered.definition.Preview(ctx, caller, input)
+	preview.Label, preview.Sensitive, preview.UserFields = registered.definition.Label, registered.definition.Sensitive, append([]UserField(nil), registered.definition.UserFields...)
+	return preview, err
 }
 
 // 方案输入存为 jsonb；检查解码后的键和值，保留字面量反斜杠加 u0000 的合法文本。

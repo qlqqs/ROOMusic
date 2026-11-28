@@ -142,7 +142,8 @@ export function openRun(id: string, message: { text: string; context: StewardReq
 }
 
 /** 对一份方案的决定：接受的方案项（空数组是“不修改”）与这次对话里不再询问的工具。 */
-export type PlanDecisionBody = { digest: string; accepted_item_ids: string[]; auto_approve_tools: string[] };
+/** user_values：按方案项填写的字段值（密钥、密码等），只随这次确认请求发出，不存进任何地方。 */
+export type PlanDecisionBody = { digest: string; accepted_item_ids: string[]; auto_approve_tools: string[]; user_values?: Record<string, Record<string, string>> };
 
 /**
  * 确认或拒绝一份方案（C6），响应是 SSE，与继续接口相同：先执行接受的项，再让模型接着回答。

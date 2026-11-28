@@ -58,6 +58,14 @@
   min-width: 0;
 }
 
+/* 接口工具要你本人填写的字段（密钥、密码等）。 */
+.fields {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 2px;
+  max-width: 360px;
+}
+
 .what {
   display: flex;
   flex-wrap: wrap;
