@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "识别步骤第 63 行（截断转名字查询）、第 185 行规则版本"}
+{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "解析失败与诊断类型（第 13、28 行）"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "未知格式缓存规则（第 21 行）"}
+{"file": ".trellis/spec/backend/library-scan-grouping.md", "reason": "文件名碟曲推断与 GroupingVersion（第 58、78 行）"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "代码质量与测试约定"}
