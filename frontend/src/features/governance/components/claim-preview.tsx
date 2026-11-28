@@ -1,3 +1,5 @@
+import { ArrowRight, RotateCcw, Shield } from "lucide-react";
+import type { ReactNode } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { Button, FailureNotice, Notice, Skeleton } from "../../../shared/ui";
 import type { ClaimDetailDTO, ClaimPreviewDTO } from "../api/decoders";
@@ -13,6 +15,13 @@ type ClaimPreviewProps = {
   commands: ReleaseCommands;
 };
 
+/** 去向的图标：迁移是箭头，保留新版本已有的是盾，改回自动选择是回转；文字仍在旁边。 */
+const actionIcons: Readonly<Record<ClaimPreviewDTO["items"][number]["action"], ReactNode>> = {
+  move: <ArrowRight size={13} aria-hidden="true" />,
+  skip: <Shield size={13} aria-hidden="true" />,
+  reset: <RotateCcw size={13} aria-hidden="true" />,
+};
+
 function PreviewItems({ preview, detail }: { preview: ClaimPreviewDTO; detail: ClaimDetailDTO }) {
   return (
     <ul className={styles.items} aria-label="认领会怎样处理旧版本上的修改">
@@ -20,7 +29,10 @@ function PreviewItems({ preview, detail }: { preview: ClaimPreviewDTO; detail: C
         const text = claimItemText(item, detail);
         return (
           <li key={`${item.kind}-${item.field ?? item.issue ?? item.group ?? index}`} className={styles.item} data-action={item.action}>
-            <span className={styles.action}>{claimActionLabel(item)}</span>
+            <span className={styles.action}>
+              {actionIcons[item.action]}
+              {claimActionLabel(item)}
+            </span>
             <span className={styles.text}>
               <span className={styles.heading}>{text.heading}</span>
               <span>{text.body}</span>

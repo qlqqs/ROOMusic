@@ -31,6 +31,9 @@
 
 /* 去向用文字徽标表达（迁移、保留、改回自动选择），不只靠颜色。 */
 .action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   align-self: start;
   justify-self: start;
   padding: 0 var(--space-2);

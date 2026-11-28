@@ -167,6 +167,8 @@ const fieldIssueDecoder = d.object({
   value: d.nullable(issueTextDecoder),
   reason_code: d.nullable(issueTextDecoder),
   candidates: d.array(issueTextDecoder, { max: MAX_ISSUE_CANDIDATES }),
+  // 每个候选值对应的曲目数（与 candidates 等长）；扫描还没记录时为 null。后端补上之前的服务没有这个字段。
+  candidate_track_counts: d.optional(d.nullable(d.array(d.integer({ min: 0 }), { max: MAX_ISSUE_CANDIDATES }))),
   reviewable: d.boolean(),
   basis: d.nullable(basisDecoder),
   status: d.oneOf(ISSUE_STATUSES),

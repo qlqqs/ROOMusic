@@ -97,7 +97,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本" } as const;
+const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", artistCandidates: "组待确认的重复艺人" } as const;
 
 /** 一个入口：图标、名称；待办入口有数量（大于 0）时右侧是计数，可访问名称仍是入口名，数量经 aria-describedby 补充。 */
 function EntryRow({ item, count = null }: { item: NavItem; count?: number | null }) {

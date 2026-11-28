@@ -354,16 +354,19 @@ describe("候选和操作记录", () => {
     renderApp({ path: "/artist-candidates" });
     await context.user.click(await screen.findByRole("button", { name: `合并“${pair.left.name}”和“${pair.right.name}”…` }));
     const dialog = within(await screen.findByRole("dialog", { name: "合并为同一位艺人" }));
-    expect(checked(dialog.getByRole("radio", { name: `${pair.right.name}${artistMetaText(pair.right)}` }))).toBe(true);
+    expect(checked(dialog.getByRole("radio", { name: `留下${pair.right.name}${artistMetaText(pair.right)}` }))).toBe(true);
+    expect(dialog.getByRole("button", { name: `合并到 ${pair.right.name}` })).toBeTruthy();
     expect(dialog.getByRole("status").textContent).toContain("合并之后可以从操作记录撤销。");
     await context.user.click(dialog.getByRole("radio", { name: `${pair.left.name}${artistMetaText(pair.left)}` }));
-    await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: "合并" }).disabled).toBe(false));
-    await context.user.click(dialog.getByRole("button", { name: "合并" }));
-    await screen.findByText(`已把“${pair.right.name}”并入“${pair.left.name}”。`);
+    await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: `合并到 ${pair.left.name}` }).disabled).toBe(false));
+    await context.user.click(dialog.getByRole("button", { name: `合并到 ${pair.left.name}` }));
+    const success = await screen.findByText(`已把“${pair.right.name}”并入“${pair.left.name}”，“${pair.right.name}”成为别名。可以从操作记录撤销。`);
+    const notice = within(success.closest('[role="status"]') as HTMLElement);
+    expect(notice.getByRole("link", { name: `打开“${pair.left.name}”` }).getAttribute("href")).toBe(`/artists/${pair.left.id}`);
     expect(context.api.requestsTo("POST", `/api/v1/artists/${pair.left.id}/merge`)[0]?.body).toEqual({ expected_revision: 1, source_artist_id: pair.right.id, source_expected_revision: 1 });
   });
 
-  it("候选显示具体理由，忽略后消失，可用新意图恢复同一组 key_pairs", async () => {
+  it("候选显示具体理由，忽略后在同一卡片内显示结果，可用新意图恢复同一组 key_pairs", async () => {
     const context = setup();
     const pair = seedArtistCandidates(context.data)[0];
     if (pair === undefined) throw new Error("缺少候选夹具");
@@ -371,11 +374,13 @@ describe("候选和操作记录", () => {
     const ignoreName = `忽略“${pair.left.name}”和“${pair.right.name}”`;
     const ignore = await screen.findByRole("button", { name: ignoreName });
     expect(screen.getAllByText(/括号里写着|去掉括号就是|同一张专辑的专辑艺人写/).length).toBeGreaterThan(0);
+    const card = within(ignore.closest("li") as HTMLElement);
     await context.user.click(ignore);
-    const restore = await screen.findByRole("button", { name: "恢复提示" });
-    expect(screen.queryByRole("button", { name: ignoreName })).toBeNull();
+    expect(await card.findByRole("status")).toHaveProperty("textContent", "已忽略，这两个名字不再提示。恢复提示");
+    expect(screen.queryByText(`以后不再提示“${pair.left.name}”和“${pair.right.name}”重复。`)).toBeNull();
+    expect(card.queryByRole("button", { name: ignoreName })).toBeNull();
+    const restore = card.getByRole("button", { name: `恢复提示：“${pair.left.name}”和“${pair.right.name}”` });
     await context.user.click(restore);
-    await screen.findByText(`已恢复“${pair.left.name}”和“${pair.right.name}”的提示。`);
     expect(await screen.findByRole("button", { name: ignoreName })).toBeTruthy();
     const writes = context.api.requestsTo("POST", `/api/v1/artists/${pair.left.id}/candidate-ignore`);
     expect(writes).toHaveLength(2);
@@ -520,12 +525,12 @@ describe("艺人治理：边界补充", () => {
     await context.user.click(await screen.findByRole("button", { name: `忽略“${pair.left.name}”和“${pair.right.name}”` }));
     await screen.findByText("结果未确认");
     await context.user.click(screen.getByRole("button", { name: "重试" }));
-    await screen.findByRole("button", { name: "恢复提示" });
     const requests = context.api.requestsTo("POST", path);
     expect(requests).toHaveLength(2);
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[\da-f-]{36}$/);
     expect(requests[1]?.headers.get("Idempotency-Key")).toBe(requests[0]?.headers.get("Idempotency-Key"));
     expect(requests[1]?.body).toEqual(requests[0]?.body);
+    await screen.findByRole("button", { name: `恢复提示：“${pair.left.name}”和“${pair.right.name}”` });
   });
 
   it.each(["/artist-candidates", "/settings/operations"])("成员直接访问 %s 也不能加载治理列表", async (path) => {

@@ -48,7 +48,7 @@ export function PrimaryNav({ role }: { role: UserRole }) {
   );
 }
 
-const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本" } as const;
+const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", artistCandidates: "组待确认的重复艺人" } as const;
 
 const NOW_PLAYING_TEXT = "正在播放这里的曲目";
 

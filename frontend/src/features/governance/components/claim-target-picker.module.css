@@ -28,9 +28,55 @@
   list-style: none;
 }
 
-.option {
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.hiddenLegend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 推荐的版本：单选卡片排成网格；原生单选框只给读屏与键盘，选中靠金色边框与浅底表达。 */
+.cards {
   display: grid;
-  grid-template-columns: auto 56px minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.recommended {
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--color-accent-100);
+  color: var(--text-accent);
+  font-family: var(--font-body);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.option {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
@@ -68,8 +114,8 @@
 
 .optionTitle {
   overflow-wrap: anywhere;
-  font-family: var(--font-heading);
-  font-size: var(--fs-15);
+  font-size: var(--fs-13);
+  font-weight: 500;
 }
 
 .optionMeta,

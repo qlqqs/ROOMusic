@@ -48,12 +48,12 @@ export async function openAccountScene(page: Page, mock: ApiMock, scene: Account
     if (scene === "候选待处理") return;
     if (scene !== "候选已忽略空态") {
       await page.getByRole("button", { name: /^忽略“/ }).click();
-      await expect(page.getByText("现在没有需要确认的候选。", { exact: true })).toBeVisible();
+      await expect(page.getByText("已忽略，这两个名字不再提示。", { exact: true })).toBeVisible();
     }
-    await page.getByRole("navigation", { name: "候选状态" }).getByRole("link", { name: "已忽略", exact: true }).click();
-    await expect(page.getByRole("navigation", { name: "候选状态" }).getByRole("link", { name: "已忽略", exact: true })).toHaveAttribute("aria-current", "page");
+    await page.goto("/artist-candidates?status=ignored");
+    await expect(page.getByRole("navigation", { name: "候选状态" }).getByRole("link", { name: /^已忽略，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
     if (scene === "候选已忽略空态") await expect(page.getByText("没有忽略过的候选。", { exact: true })).toBeVisible();
-    else await expect(page.getByRole("button", { name: /^恢复“/ })).toBeVisible();
+    else await expect(page.getByRole("button", { name: /^恢复提示：/ })).toBeVisible();
     return;
   }
   if (scene.startsWith("成员") || scene.includes("重置")) {

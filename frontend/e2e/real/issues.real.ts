@@ -99,9 +99,9 @@ test("问题页列出同一目录拆出的版本；在页面上核对归组冲�
   await expect(grouping.getByRole("link", { name: albumC })).toBeVisible();
   await expect(section(page, /^缺失的曲目/).getByText("issues/split/a2.wav")).toBeVisible();
 
-  await grouping.getByRole("button", { name: "标记为已核对：归组冲突" }).click();
+  await grouping.getByRole("button", { name: "确实是几个版本：归组冲突" }).click();
   await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
-  await section(page, /^缺失的曲目/).getByRole("button", { name: "标记为已核对：缺失曲目" }).click();
+  await section(page, /^缺失的曲目/).getByRole("button", { name: "不需要了：缺失曲目" }).click();
   await expect(page.getByText(/已把“缺失曲目”标记为已核对/)).toBeVisible();
   await expect(detail(page).getByText("这个版本已经没有待处理的问题。")).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(0);

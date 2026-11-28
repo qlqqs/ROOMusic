@@ -21,7 +21,7 @@ test("艺人稳定性：纯键盘合并、I1 一键拆回旧身份，旧链接�
   await expect(merge.getByRole("status")).toContainText("合并之后可以从操作记录撤销。");
   await artistKeyActivate(page, merge.getByRole("button", { name: "合并", exact: true }));
   await expect(merge).toBeHidden();
-  await expect(page.getByText(`已把“${seed.source.name}”并入“${seed.artist.name}”。`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`已把“${seed.source.name}”并入“${seed.artist.name}”，“${seed.source.name}”成为别名。可以从操作记录撤销。`, { exact: true })).toBeVisible();
   const merged = mock.callsTo("POST", `/api/v1/artists/${seed.artist.id}/merge`);
   expect(merged).toHaveLength(1);
   expect(merged[0]?.body).toEqual({ expected_revision: 1, source_artist_id: seed.source.id, source_expected_revision: 1 });
@@ -150,14 +150,36 @@ test("艺人稳定性：候选只提示、纯键盘忽略与恢复提示", async
   seedArtistsE2E(mock);
   await page.goto("/artist-candidates");
   await expect(page.getByText(/括号里写着/)).toBeVisible();
-  await artistKeyActivate(page, page.getByRole("button", { name: /^忽略“/ }).first());
-  await expect(page.getByText("现在没有需要确认的候选。", { exact: true })).toBeVisible();
+  const card = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^忽略“/ }) });
+  await artistKeyActivate(page, card.getByRole("button", { name: /^忽略“/ }));
+  const ignoredCard = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^恢复提示：/ }) });
+  await expect(ignoredCard.getByRole("status")).toContainText("已忽略，这两个名字不再提示。");
   expect(mock.callsTo("POST", /\/candidate-ignore$/)[0]?.body).toMatchObject({ ignored: true, key_pairs: expect.any(Array) });
-  await artistKeyActivate(page, page.getByRole("button", { name: "恢复提示", exact: true }));
+  await artistKeyActivate(page, ignoredCard.getByRole("button", { name: /^恢复提示：/ }));
   await expect(page.getByRole("button", { name: /^忽略“/ })).toBeVisible();
   expect(mock.callsTo("POST", /\/candidate-ignore$/)[1]?.body).toMatchObject({ ignored: false });
   expect(mock.callsTo("POST", /\/revert$/)).toHaveLength(0);
   expect(mock.callsTo("POST", /\/merge$/)).toHaveLength(0);
+});
+
+test("重复艺人：合并卡片默认留下曲目更多的一位，成功提示链接到保留的艺人", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  const { data } = seedArtistsE2E(mock);
+  const pair = data.candidates[0];
+  if (pair === undefined) throw new Error("样本必须包含候选");
+  pair.left.track_count = 1;
+  pair.right.track_count = 10;
+  await page.goto("/artist-candidates");
+  await page.getByRole("button", { name: `合并“${pair.left.name}”和“${pair.right.name}”…` }).click();
+  const dialog = page.getByRole("dialog", { name: "合并为同一位艺人" });
+  const choices = dialog.getByRole("radio");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.nth(0)).not.toBeChecked();
+  await expect(choices.nth(1)).toBeChecked();
+  await dialog.getByRole("button", { name: `合并到 ${pair.right.name}` }).click();
+  await expect(dialog).toBeHidden();
+  const result = page.getByRole("status").filter({ hasText: "可以从操作记录撤销。" });
+  await expect(result.getByRole("link", { name: `打开“${pair.right.name}”` })).toHaveAttribute("href", `/artists/${pair.right.id}`);
 });
 
 test("账户密码：纯键盘忽略候选→已忽略恢复→待处理，刷新后保持", async ({ page, backend }) => {
@@ -167,34 +189,36 @@ test("账户密码：纯键盘忽略候选→已忽略恢复→待处理，刷�
   if (candidate === undefined) throw new Error("样本必须包含候选");
   await page.goto("/artist-candidates");
   const filters = page.getByRole("navigation", { name: "候选状态", exact: true });
-  await expect(filters.getByRole("link", { name: "待处理", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(filters.getByRole("link", { name: /^待处理，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
   await artistKeyActivate(page, page.getByRole("button", { name: /^忽略“/ }));
-  await expect(page.getByText("现在没有需要确认的候选。", { exact: true })).toBeVisible();
-  await artistKeyActivate(page, filters.getByRole("link", { name: "已忽略", exact: true }));
+  await expect(page.getByText("已忽略，这两个名字不再提示。", { exact: true })).toBeVisible();
+  await artistKeyActivate(page, filters.getByRole("link", { name: /^已忽略，\d+ 条$/ }));
   await expect(page).toHaveURL(/\/artist-candidates\?status=ignored$/);
-  await expect(filters.getByRole("link", { name: "已忽略", exact: true })).toHaveAttribute("aria-current", "page");
-  const restore = page.getByRole("button", { name: /^恢复“/ });
+  await expect(filters.getByRole("link", { name: /^已忽略，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
+  const ignoredList = page.getByRole("region", { name: "已忽略的候选" });
+  const restore = ignoredList.getByRole("button", { name: /^恢复提示：/ });
   await expect(restore).toBeVisible();
+  await expect(restore).toHaveText("");
   await expect(page.getByRole("button", { name: /^合并“/ })).toHaveCount(0);
   // 重新载入后从持久列表恢复，而不是依赖“刚忽略”的临时提示。
   await page.reload();
   await expect(restore).toBeVisible();
   const beforeRestore = mock.calls.length;
   await artistKeyActivate(page, restore);
-  await expect(page.getByText("没有忽略过的候选。", { exact: true })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: /^已恢复/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "已恢复提示，回到待处理。" })).toBeVisible();
+  await expect(filters.getByRole("link", { name: "已忽略，0 条" })).toBeVisible();
   const restoreCalls = mock.calls.slice(beforeRestore);
   const writeIndex = restoreCalls.findIndex((call) => call.method === "POST" && call.path.endsWith("/candidate-ignore"));
   expect(writeIndex).toBeGreaterThanOrEqual(2);
   for (const id of [candidate.left.id, candidate.right.id]) {
     expect(restoreCalls.slice(0, writeIndex).some((call) => call.method === "GET" && call.path === `/api/v1/artists/${id}`)).toBe(true);
   }
-  await artistKeyActivate(page, filters.getByRole("link", { name: "待处理", exact: true }));
+  await artistKeyActivate(page, filters.getByRole("link", { name: /^待处理，\d+ 条$/ }));
   await expect(page).toHaveURL(/\/artist-candidates$/);
-  await expect(page.getByRole("button", { name: /^忽略“/ })).toBeVisible();
+  await expect.soft(page.getByRole("button", { name: /^忽略“/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: /^忽略“/ })).toBeVisible();
-  await expect(filters.getByRole("link", { name: "待处理", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(filters.getByRole("link", { name: /^待处理，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
   const commands = mock.callsTo("POST", /\/candidate-ignore$/);
   expect(commands).toHaveLength(2);
   expect(commands[0]?.body).toMatchObject({ ignored: true, other_artist_id: candidate.right.id, key_pairs: candidate.key_pairs });
@@ -213,6 +237,6 @@ test("账户密码：已忽略视图只标记一个当前筛选", async ({ page,
   await page.goto("/artist-candidates?status=ignored");
   await expect(page.getByText("没有忽略过的候选。", { exact: true })).toBeVisible();
   const filters = page.getByRole("navigation", { name: "候选状态", exact: true });
-  await expect(filters.getByRole("link", { name: "已忽略", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(filters.getByRole("link", { name: "待处理", exact: true })).not.toHaveAttribute("aria-current", "page");
+  await expect(filters.getByRole("link", { name: /^已忽略，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
+  await expect(filters.getByRole("link", { name: /^待处理，\d+ 条$/ })).not.toHaveAttribute("aria-current", "page");
 });

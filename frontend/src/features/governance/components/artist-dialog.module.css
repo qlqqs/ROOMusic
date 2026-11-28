@@ -190,3 +190,57 @@
   gap: var(--space-2) var(--space-3);
   font-variant-numeric: tabular-nums;
 }
+
+/* 从重复艺人合并：两张头像卡片二选一，选中的金色边框、浅底并写“留下”。原生单选框只给读屏与键盘。 */
+.keepCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.keepCard {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: var(--space-4) var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  text-align: center;
+  cursor: pointer;
+}
+
+.keepCard:hover {
+  background: var(--color-hover);
+}
+
+.keepCard:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-100);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.keepCard:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.keepRadio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.keepMark {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  color: var(--text-accent);
+  font-size: var(--fs-12);
+}
+
+.keepName {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}

@@ -17,6 +17,11 @@ const user = () => userEvent.setup();
 
 const preview = () => screen.findByRole("region", { name: /认领到《.+》会怎样/ });
 const claimButton = (title: string) => screen.findByRole("button", { name: `认领到《${title}》` });
+async function openSearch(actor: ReturnType<typeof user>) {
+  await actor.click(await screen.findByRole("button", { name: "搜索其他版本", expanded: false }));
+  return screen.getByRole("search", { name: "搜索其他版本" });
+}
+
 const previewItems = async () => within(await screen.findByRole("list", { name: "认领会怎样处理旧版本上的修改" })).getAllByRole("listitem");
 
 describe("认领：选择接替的版本", () => {
@@ -25,6 +30,7 @@ describe("认领：选择接替的版本", () => {
     const { history } = renderApp({ path: `/claims?release=${oldId}` });
     const group = await screen.findByRole("group", { name: "推荐的版本" });
     expect(screen.queryByRole("region", { name: /认领到/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^认领到/ })).toBeNull();
     const entriesBefore = history.length;
     await user().click(within(group).getByRole("radio", { name: /Alpha Suites New Rip/ }));
     await waitFor(() => expect(history.location.search).toBe(`?release=${oldId}&target=${alphaId()}`));
@@ -50,13 +56,30 @@ describe("认领：选择接替的版本", () => {
     expect(within(region).getByRole("heading", { level: 3, name: `认领到《${delta().representative.title}》会怎样` })).toBeTruthy();
   });
 
+  it("搜索从图标展开并聚焦输入框，Esc 收起并把焦点还给图标", async () => {
+    setup();
+    const actor = user();
+    renderApp({ path: `/claims?release=${oldId}` });
+    await screen.findByRole("button", { name: "搜索其他版本", expanded: false });
+    expect(screen.queryByRole("search", { name: "搜索其他版本" })).toBeNull();
+
+    const search = await openSearch(actor);
+    expect(document.activeElement).toBe(within(search).getByRole("textbox", { name: "搜索其他版本" }));
+    const toggle = screen.getByRole("button", { name: "收起搜索", expanded: true });
+    await actor.keyboard("{Escape}");
+    expect(screen.queryByRole("search", { name: "搜索其他版本" })).toBeNull();
+    expect(screen.getByRole("button", { name: "搜索其他版本", expanded: false })).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
+  });
+
   it("搜索其他版本：单版本的专辑选中就是选中了它的版本", async () => {
     const { api } = setup();
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
-    const search = await screen.findByRole("search", { name: "搜索其他版本" });
-    await user().type(within(search).getByRole("textbox", { name: /搜索其他版本/ }), "Beta{Enter}");
+    const actor = user();
+    const search = await openSearch(actor);
+    await actor.type(within(search).getByRole("textbox", { name: /搜索其他版本/ }), "Beta{Enter}");
     const albums = await screen.findByRole("group", { name: "选择专辑" });
-    await user().click(within(albums).getByRole("radio", { name: /Beta Quartets/ }));
+    await actor.click(within(albums).getByRole("radio", { name: /Beta Quartets/ }));
     expect(await preview()).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-groups").at(-1)?.path).toContain("q=Beta");
   });
@@ -64,27 +87,29 @@ describe("认领：选择接替的版本", () => {
   it("搜索到有多个版本的专辑：再选其中一个版本", async () => {
     setup();
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
-    const search = await screen.findByRole("search", { name: "搜索其他版本" });
-    await user().type(within(search).getByRole("textbox", { name: /搜索其他版本/ }), "Delta{Enter}");
-    await user().click(within(await screen.findByRole("group", { name: "选择专辑" })).getByRole("radio", { name: /Delta Concertos/ }));
+    const actor = user();
+    const search = await openSearch(actor);
+    await actor.type(within(search).getByRole("textbox", { name: /搜索其他版本/ }), "Delta{Enter}");
+    await actor.click(within(await screen.findByRole("group", { name: "选择专辑" })).getByRole("radio", { name: /Delta Concertos/ }));
     const versions = await screen.findByRole("group", { name: "选择《Delta Concertos》的版本" });
     expect(screen.queryByRole("region", { name: /认领到/ })).toBeNull();
     const radios = within(versions).getAllByRole("radio");
     expect(radios).toHaveLength(2);
-    await user().click(radios[1] as HTMLElement);
+    await actor.click(radios[1] as HTMLElement);
     expect(await preview()).toBeTruthy();
   });
 
   it("换一个搜索词会重新开始：上一次选中的专辑和它的版本面板不留着", async () => {
     setup();
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
-    const search = await screen.findByRole("search", { name: "搜索其他版本" });
+    const actor = user();
+    const search = await openSearch(actor);
     const box = within(search).getByRole("textbox", { name: /搜索其他版本/ });
-    await user().type(box, "Delta{Enter}");
-    await user().click(within(await screen.findByRole("group", { name: "选择专辑" })).getByRole("radio", { name: /Delta Concertos/ }));
+    await actor.type(box, "Delta{Enter}");
+    await actor.click(within(await screen.findByRole("group", { name: "选择专辑" })).getByRole("radio", { name: /Delta Concertos/ }));
     expect(await screen.findByRole("group", { name: "选择《Delta Concertos》的版本" })).toBeTruthy();
-    await user().clear(box);
-    await user().type(box, "Delta Concertos{Enter}");
+    await actor.clear(box);
+    await actor.type(box, "Delta Concertos{Enter}");
     // 搜索词变了，结果重新来过：没有选中的专辑，也就没有版本面板。
     await waitFor(() => expect(screen.queryByRole("group", { name: "选择《Delta Concertos》的版本" })).toBeNull());
     const albums = await screen.findByRole("group", { name: "选择专辑" });
@@ -94,14 +119,15 @@ describe("认领：选择接替的版本", () => {
   it("搜索词为空或太长时说明原因，不发请求", async () => {
     const { api } = setup();
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
-    const search = await screen.findByRole("search", { name: "搜索其他版本" });
+    const actor = user();
+    const search = await openSearch(actor);
     const box = within(search).getByRole("textbox", { name: /搜索其他版本/ });
-    await user().type(box, "   {Enter}");
+    await actor.type(box, "   {Enter}");
     expect(await screen.findByText("请输入搜索词。")).toBeTruthy();
-    await user().clear(box);
-    await user().click(box);
-    await user().paste("长".repeat(120));
-    await user().keyboard("{Enter}");
+    await actor.clear(box);
+    await actor.click(box);
+    await actor.paste("长".repeat(120));
+    await actor.keyboard("{Enter}");
     expect(await screen.findByText("搜索词太长了，请短一些。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-groups").filter((request) => request.path.includes("q="))).toHaveLength(0);
   });
@@ -223,7 +249,7 @@ describe("认领：预览逐项说明", () => {
 const claimsPost = (api: ReturnType<typeof setup>["api"], targetId: string) => api.requestsTo("POST", new RegExp(`/api/v1/releases/${targetId}/claim$`));
 
 describe("认领：提交、结果与撤销", () => {
-  it("点“认领到《…》”提交两个版本号与预览令牌；成功之后提示迁了什么，旧版本从列表消失，有“撤销”和“打开这张专辑”", async () => {
+  it("点“认领到《…》”提交两个版本号与预览令牌；成功之后提示迁了什么，旧版本留在列表并打勾，有“撤销”和“打开这张专辑”", async () => {
     const { api } = setup();
     renderApp({ path: `/claims?release=${oldId}&target=${alphaId()}` });
     await user().click(await claimButton("Alpha Suites New Rip"));
@@ -240,9 +266,11 @@ describe("认领：提交、结果与撤销", () => {
     const status = notice.closest('[role="status"]') as HTMLElement;
     expect(within(status).getByRole("button", { name: "撤销" })).toBeTruthy();
     expect(within(status).getByRole("link", { name: "打开这张专辑" }).getAttribute("href")).toBe(`/albums/${alpha().id}?release=${alphaId()}`);
-    // 旧版本不再待认领：从列表消失，详情说明不需要认领。
-    await waitFor(() => expect(within(screen.getByRole("heading", { level: 2, name: "留有修改的旧版本" }).closest("section") as HTMLElement).queryByRole("link", { name: /Alpha Suites \(corrected\)/ })).toBeNull());
-    expect(screen.getByText("这个版本已经不需要认领了。")).toBeTruthy();
+    const list = within(screen.getByRole("region", { name: "留有修改的旧版本" }));
+    const claimed = await list.findByRole("link", { name: /^Alpha Suites \(corrected\)，.*，已认领$/, current: "page" });
+    expect(claimed.querySelector("[data-done]")).toBeTruthy();
+    expect(screen.queryByText("这个版本已经不需要认领了。")).toBeNull();
+    expect(within(status).getByRole("button", { name: "下一项" })).toBeTruthy();
   });
 
   it("认领改变了新版本所在的专辑：“打开这张专辑”指向它现在所在的专辑，不是认领之前的", async () => {

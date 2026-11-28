@@ -1,6 +1,6 @@
 import { PencilLine, TriangleAlert, Wand } from "lucide-react";
 import { sourceName } from "../change-summary";
-import { useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { Button, FailureNotice, ModalDialog, Notice, Skeleton, StatusTag, TextField } from "../../../shared/ui";
 import type { CorrectableField, CorrectionFieldDTO, CorrectionStateDTO } from "../api/decoders";
@@ -15,6 +15,10 @@ import { governanceFailureMessages } from "./governance-messages";
 
 type EditReleaseDialogProps = {
   open: boolean;
+  /** 打开后定位到的字段（元数据页点某个字段的铅笔）：滚到它、聚焦它的第一个选项，并用金色框标出；null 时焦点在标题。 */
+  focusField?: CorrectableField | null | undefined;
+  /** 定位到的字段为什么拿不准（元数据页的原因），写在金框里。 */
+  focusReason?: string | null | undefined;
   release: ReleaseTarget;
   commands: ReleaseCommands;
   onClose: () => void;
@@ -22,6 +26,8 @@ type EditReleaseDialogProps = {
 
 type FieldEditorProps = {
   field: CorrectionFieldDTO;
+  focused: boolean;
+  reason: string | null;
   draft: FieldDraft;
   error: string | null;
   disabled: boolean;
@@ -35,7 +41,13 @@ const modeLabels: Readonly<Record<FieldMode, string>> = { scan: "使用扫描值
  * 有自动整理补上的值时（M7 E1）：不用人工修正的那一项显示的是自动补全的值，所以那一项叫“使用自动补全的值”，并写出当前显示的值与来源；
  * 这时不出现“确认扫描值”（确认会写一条人工修正，盖掉自动补全的值）。没有自动值时与之前完全相同。
  */
-function FieldEditor({ field, draft, error, disabled, onChange }: FieldEditorProps) {
+function FieldEditor({ field, focused, reason, draft, error, disabled, onChange }: FieldEditorProps) {
+  const ref = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (!focused) return;
+    ref.current?.scrollIntoView({ block: "center" });
+    ref.current?.querySelector<HTMLInputElement>("input:checked, input")?.focus({ preventScroll: true });
+  }, [focused]);
   const name = useId();
   const label = correctionFieldLabels[field.field];
   const modes: FieldMode[] = canBeEmpty(field.field) ? ["scan", "custom", "empty"] : ["scan", "custom"];
@@ -45,7 +57,7 @@ function FieldEditor({ field, draft, error, disabled, onChange }: FieldEditorPro
   const select = (mode: FieldMode) => onChange({ mode, text: draft.text, list: draft.list });
 
   return (
-    <fieldset className={styles.field} disabled={disabled}>
+    <fieldset ref={ref} className={styles.field} data-focused={focused ? "" : undefined} disabled={disabled}>
       <legend className={styles.legend}>
         {label}
         {field.correction === null ? null : (
@@ -54,6 +66,11 @@ function FieldEditor({ field, draft, error, disabled, onChange }: FieldEditorPro
           </StatusTag>
         )}
       </legend>
+      {focused && reason !== null ? (
+        <p className={styles.focusReason}>
+          <TriangleAlert size={13} aria-hidden="true" /> 拿不准：{reason}
+        </p>
+      ) : null}
       <div className={styles.facts}>
         <p className={styles.fact}>
           <span className={styles.factLabel}>扫描值</span>
@@ -124,13 +141,15 @@ function summaryOf(changedFields: readonly CorrectableField[], errorCount: numbe
 
 type EditFieldsProps = {
   titleId: string;
+  focusField: CorrectableField | null;
+  focusReason: string | null;
   release: ReleaseTarget;
   state: CorrectionStateDTO;
   commands: ReleaseCommands;
   onClose: () => void;
 };
 
-function EditFields({ release, state, commands, onClose }: EditFieldsProps) {
+function EditFields({ focusField, focusReason, release, state, commands, onClose }: EditFieldsProps) {
   const summaryId = useId();
   const [edits, setEdits] = useState<DraftEdits>({});
   const planned = useMemo(() => planChanges(state, edits), [state, edits]);
@@ -156,6 +175,8 @@ function EditFields({ release, state, commands, onClose }: EditFieldsProps) {
           <FieldEditor
             key={field.field}
             field={field}
+            focused={field.field === focusField}
+            reason={field.field === focusField ? focusReason : null}
             draft={draftOf(field, edits)}
             error={planned.errors[field.field] ?? null}
             disabled={pending}
@@ -201,9 +222,9 @@ function EditFields({ release, state, commands, onClose }: EditFieldsProps) {
   );
 }
 
-type EditReleaseFormProps = { titleId: string; headingRef: RefObject<HTMLHeadingElement | null>; release: ReleaseTarget; commands: ReleaseCommands; onClose: () => void };
+type EditReleaseFormProps = { focusField: CorrectableField | null; focusReason: string | null; titleId: string; headingRef: RefObject<HTMLHeadingElement | null>; release: ReleaseTarget; commands: ReleaseCommands; onClose: () => void };
 
-function EditReleaseForm({ titleId, headingRef, release, commands, onClose }: EditReleaseFormProps) {
+function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release, commands, onClose }: EditReleaseFormProps) {
   const corrections = useReleaseCorrections(release.id);
   const gone = corrections.isError && isHttpFailure(failureOf(corrections.error), 404);
   return (
@@ -212,7 +233,7 @@ function EditReleaseForm({ titleId, headingRef, release, commands, onClose }: Ed
         编辑发行信息
       </h2>
       {corrections.data !== undefined ? (
-        <EditFields titleId={titleId} release={release} state={corrections.data} commands={commands} onClose={onClose} />
+        <EditFields focusField={focusField} focusReason={focusReason} titleId={titleId} release={release} state={corrections.data} commands={commands} onClose={onClose} />
       ) : (
         <>
           {corrections.isError ? (
@@ -238,7 +259,7 @@ function EditReleaseForm({ titleId, headingRef, release, commands, onClose }: Ed
  * 只提交动过且确有变化的字段，带上读取时的人工修改版本号。409 时对话框保持打开、草稿保留并重新载入最新状态；
  * 结果不确定时“保存”变成用同一个幂等键“重试保存”；成功后对话框关闭，页面上的提示给出“撤销”。
  */
-export function EditReleaseDialog({ open, release, commands, onClose }: EditReleaseDialogProps) {
+export function EditReleaseDialog({ open, focusField = null, focusReason = null, release, commands, onClose }: EditReleaseDialogProps) {
   const titleId = useId();
   // 初始焦点在标题上：读取状态时对话框里没有别的稳定的可聚焦元素，内容换成字段之后焦点也不会丢。
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -253,7 +274,7 @@ export function EditReleaseDialog({ open, release, commands, onClose }: EditRele
         if (!pending) onClose();
       }}
     >
-      <EditReleaseForm titleId={titleId} headingRef={headingRef} release={release} commands={commands} onClose={onClose} />
+      <EditReleaseForm focusField={focusField} focusReason={focusReason} titleId={titleId} headingRef={headingRef} release={release} commands={commands} onClose={onClose} />
     </ModalDialog>
   );
 }

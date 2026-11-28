@@ -8,64 +8,168 @@
   opacity: 0.6;
 }
 
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.section {
+  min-width: 0;
+}
+
+.empty {
+  color: var(--text-secondary);
+}
+
+/* 每一对是一张卡片：两位艺人面对面，中间虚线相连；容器够宽时两列。 */
 .list {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
   gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+@media (max-width: 767px) {
+  .list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .item {
   display: grid;
-  gap: var(--space-2);
+  align-content: start;
+  gap: var(--space-3);
   min-width: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-divider);
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, #fff 40%, transparent);
 }
 
 .pair {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+  align-items: center;
   margin: 0;
 }
 
 .artist {
-  display: inline-grid;
-  gap: 2px;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.artist[data-end] {
+  flex-direction: row-reverse;
+  text-align: end;
+}
+
+.artistText {
+  display: grid;
   min-width: 0;
 }
 
 .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  color: var(--text-primary);
   font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
 }
 
-.and,
+.name:hover {
+  color: var(--text-accent);
+  text-decoration: underline;
+}
+
+.link {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: var(--color-accent);
+}
+
+.link::before {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed var(--color-accent);
+  content: "";
+}
+
+.link svg {
+  position: relative;
+  padding: 0 2px;
+  background: var(--color-bg);
+}
+
 .meta {
   color: var(--text-secondary);
-  font-size: var(--fs-13);
-}
-
-.meta {
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 
 .reasons {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   margin: 0;
-  padding-left: 1.2em;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-hover);
   font-size: var(--fs-13);
+  list-style: none;
   overflow-wrap: anywhere;
+}
+
+/* 理由里的关键文字（括号里的名字、两种写法）：金色淡底。 */
+.hl {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  color: inherit;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .actions {
   display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.handled {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-hover);
+  font-size: var(--fs-13);
+}
+
+.handled > button {
+  margin-inline-start: auto;
+}
+
+.item[data-handled] .pair {
+  opacity: 0.6;
 }
 
 /* 待处理 / 已忽略：与问题页的状态筛选同一外观（issues-view）。 */

@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { Search, X } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button, FailureNotice, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbum, useAlbumSearchResults, type ReleaseGroupSummaryDTO, type ReleaseSummaryDTO } from "../../catalog";
@@ -14,15 +15,18 @@ type PickerProps = {
 };
 
 /** 单选项：封面、标题与说明；整块是一个 label，点哪里都选中。 */
-function Option({ name, checked, onChange, release, extra }: { name: string; checked: boolean; onChange: () => void; release: ReleaseSummaryDTO; extra: string }) {
+function Option({ name, checked, onChange, release, extra, recommended = false }: { name: string; checked: boolean; onChange: () => void; release: ReleaseSummaryDTO; extra: string; recommended?: boolean }) {
   return (
     <label className={styles.option}>
-      <input type="radio" name={name} checked={checked} onChange={onChange} />
+      <input type="radio" name={name} checked={checked} onChange={onChange} className={styles.radio} />
       <span className={styles.cover}>
         <Cover artwork={release.artwork} title={release.title} variant="card" />
       </span>
       <span className={styles.text}>
-        <span className={styles.optionTitle}>{release.title}</span>
+        <span className={styles.optionTitle}>
+          {release.title}
+          {recommended ? <span className={styles.recommended}>推荐</span> : null}
+        </span>
         <span className={styles.optionMeta}>
           {albumArtistOf(release)} · {albumMeta(release)}
           {extra === "" ? "" : ` · ${extra}`}
@@ -34,14 +38,15 @@ function Option({ name, checked, onChange, release, extra }: { name: string; che
 
 /** 推荐的版本：按旧版本最后的文件路径推荐，每项写明理由。 */
 function Suggestions({ suggestions, selectedId, onSelect }: PickerProps) {
-  if (suggestions.length === 0) return <p className={styles.hint}>没有找到文件或目录相同的版本，可以在下面搜索。</p>;
+  if (suggestions.length === 0) return <p className={styles.hint}>没有找到文件或目录相同的版本，可以点搜索图标找。</p>;
   return (
     <fieldset className={styles.group}>
-      <legend className={styles.legend}>推荐的版本</legend>
-      <ul className={styles.list}>
-        {suggestions.map((suggestion) => (
+      <legend className={styles.hiddenLegend}>推荐的版本</legend>
+      <ul className={styles.cards}>
+        {suggestions.map((suggestion, index) => (
           <li key={suggestion.release.id}>
             <Option
+              recommended={index === 0}
               name="claim-target"
               checked={selectedId === suggestion.release.id}
               onChange={() => onSelect(suggestion.release.id)}
@@ -118,9 +123,11 @@ function SearchResults({ query, selectedId, onSelect }: { query: string; selecte
  * 选中专辑后再选它的版本（专辑只有一个版本就直接选中）。别的目录、别的扫描目录里的版本都能这样选到。选择写进地址，由调用方持有。
  */
 export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerProps) {
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const toggleRef = useRef<HTMLDivElement>(null);
 
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -137,30 +144,59 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
     setSearchError(null);
     setQuery(text);
   };
+  const close = () => {
+    setOpen(false);
+    setQuery(undefined);
+    toggleRef.current?.querySelector("button")?.focus();
+  };
 
   return (
     <div className={styles.picker}>
+      <div className={styles.toolbar} ref={toggleRef}>
+        <span className={styles.legend}>{suggestions.length === 0 ? "没有推荐的版本" : "推荐的版本"}</span>
+        <Button
+          variant="icon"
+          icon={open ? <X size={16} /> : <Search size={16} />}
+          label={open ? "收起搜索" : "搜索其他版本"}
+          aria-expanded={open}
+          onClick={() => (open ? close() : setOpen(true))}
+        />
+      </div>
+      {open ? (
+        <form
+          role="search"
+          aria-label="搜索其他版本"
+          className={styles.search}
+          onSubmit={search}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              close();
+            }
+          }}
+        >
+          <div className={styles.searchRow}>
+            <div className={styles.searchField}>
+              <TextField
+                label="搜索其他版本"
+                type="text"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoFocus
+                value={draft}
+                error={searchError}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+            </div>
+            <div className={styles.searchButton}>
+              <Button type="submit">搜索</Button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+      {open && query !== undefined ? <SearchResults key={query} query={query} selectedId={selectedId} onSelect={onSelect} /> : null}
       <Suggestions suggestions={suggestions} selectedId={selectedId} onSelect={onSelect} />
-      <form role="search" aria-label="搜索其他版本" className={styles.search} onSubmit={search}>
-        <div className={styles.searchRow}>
-          <div className={styles.searchField}>
-            <TextField
-              label="搜索其他版本"
-              type="text"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              value={draft}
-              error={searchError}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-          </div>
-          <div className={styles.searchButton}>
-            <Button type="submit">搜索</Button>
-          </div>
-        </div>
-      </form>
-      {query === undefined ? null : <SearchResults key={query} query={query} selectedId={selectedId} onSelect={onSelect} />}
     </div>
   );
 }

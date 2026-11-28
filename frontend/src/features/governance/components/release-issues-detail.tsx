@@ -1,23 +1,27 @@
 import { Link } from "@tanstack/react-router";
-import { BadgeCheck, TriangleAlert } from "lucide-react";
+import { BadgeCheck, ExternalLink, FileX, Info, Split, Tag, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { DataTable, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
-import { albumArtistOf, evidenceFieldLabel, reasonCodeLabel } from "../../catalog";
+import { DataTable, IconLink, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
+import { albumArtistOf, Cover, evidenceFieldLabel, reasonCodeLabel } from "../../catalog";
 import type { FieldIssueDTO, GroupingIssueDTO, IssueReviewDTO, MissingTrackDTO, MissingTracksIssueDTO, ReleaseIssuesDTO } from "../api/decoders";
+import { ValueDistribution } from "./value-distribution";
 import styles from "./release-issues-detail.module.css";
 
 type ReleaseIssuesDetailProps = {
   issues: ReleaseIssuesDTO;
-  /** 每节末尾的操作（核对、取消核对、编辑发行信息）：由调用方提供，这个组件只负责呈现问题。 */
-  renderFieldActions?: ((fields: readonly FieldIssueDTO[]) => ReactNode) | undefined;
+  /** 不能核对的字段行尾的操作（打开编辑并定位到这个字段）：由调用方提供，这个组件只负责呈现问题。 */
+  renderFieldAction?: ((field: FieldIssueDTO) => ReactNode) | undefined;
+  /** 可以核对的字段与归组、缺失曲目两节的核对操作。 */
   renderReviewAction?: ((issue: ReviewSubject) => ReactNode) | undefined;
+  /** 头部右侧的操作（打开专辑、编辑发行信息）。 */
+  headerActions?: ReactNode;
 };
 
 /** 可以核对的一类问题：字段（来源类型、介质类型）或者整节（归组冲突、缺失曲目）。 */
 export type ReviewSubject =
-  | { issue: "source_type" | "media_type"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null }
+  | { issue: "source_type" | "media_type"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null; value: string | null }
   | { issue: "grouping" | "missing_tracks"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
 
 const none = (
@@ -47,37 +51,42 @@ function ReviewState({ status, review, staleText }: { status: "open" | "reviewed
   );
 }
 
-function FieldsSection({ fields, renderFieldActions, renderReviewAction }: { fields: readonly FieldIssueDTO[] } & Omit<ReleaseIssuesDetailProps, "issues">) {
-  const columns: readonly Column<FieldIssueDTO>[] = [
-    { id: "field", header: "字段", rowHeader: true, cell: (field) => <span className={styles.fieldName}>{evidenceFieldLabel(field.field)}</span> },
-    { id: "value", header: "当前值", cell: (field) => field.value ?? none },
-    { id: "reason", header: "原因", cell: (field) => (field.reason_code === null ? none : reasonCodeLabel(field.reason_code)) },
-    {
-      id: "candidates",
-      header: "各曲目的值",
-      cell: (field) => (field.candidates.length === 0 ? none : field.candidates.join("、")),
-    },
-    {
-      id: "state",
-      header: "处理",
-      cell: (field) =>
-        field.reviewable && field.basis !== null ? (
-          <div className={styles.fieldState}>
-            <ReviewState status={field.status} review={field.review} staleText="核对之后各曲目的值变了" />
-            {renderReviewAction?.({ issue: field.field as "source_type" | "media_type", basis: field.basis, status: field.status, review: field.review })}
-          </div>
-        ) : (
-          "在“编辑发行信息”里修改或确认扫描值"
-        ),
-    },
-  ];
+function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fields: readonly FieldIssueDTO[] } & Omit<ReleaseIssuesDetailProps, "issues" | "headerActions">) {
   return (
     <section className={styles.section} aria-labelledby="issues-fields">
-      <h3 id="issues-fields" tabIndex={-1}>
-        拿不准的字段
+      <h3 id="issues-fields" tabIndex={-1} className={styles.sectionTitle}>
+        <Tag size={16} aria-hidden="true" />
+        拿不准的字段 <span className={styles.sectionCount}>{formatCount(fields.length)}</span>
       </h3>
-      <DataTable caption="拿不准的字段" columns={columns} rows={fields} rowKey={(field) => field.field} />
-      {renderFieldActions?.(fields)}
+      <ul className={styles.ledger}>
+        {fields.map((field) => (
+          <li key={field.field} className={styles.ledgerRow}>
+            <span className={styles.fieldName}>{evidenceFieldLabel(field.field)}</span>
+            <div className={styles.fieldValue}>
+              <span className={styles.value}>{field.value ?? none}</span>
+              {field.reason_code === null ? null : (
+                <span className={styles.reason}>
+                  <Info size={13} aria-hidden="true" />
+                  {reasonCodeLabel(field.reason_code)}
+                </span>
+              )}
+            </div>
+            <div className={styles.fieldValues}>
+              <ValueDistribution values={field.candidates} counts={field.candidate_track_counts} />
+            </div>
+            <div className={styles.fieldAction}>
+              {field.reviewable && field.basis !== null ? (
+                <>
+                  <ReviewState status={field.status} review={field.review} staleText="核对之后各曲目的值变了" />
+                  {renderReviewAction?.({ issue: field.field as "source_type" | "media_type", basis: field.basis, status: field.status, review: field.review, value: field.value })}
+                </>
+              ) : (
+                renderFieldAction?.(field)
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -85,14 +94,17 @@ function FieldsSection({ fields, renderFieldActions, renderReviewAction }: { fie
 function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction">) {
   return (
     <section className={styles.section} aria-labelledby="issues-grouping">
-      <h3 id="issues-grouping" tabIndex={-1}>
-        同一目录的归组冲突
-      </h3>
+      <div className={styles.sectionHead}>
+        <h3 id="issues-grouping" tabIndex={-1} className={styles.sectionTitle}>
+          <Split size={16} aria-hidden="true" />
+          同一目录的归组冲突
+        </h3>
+        {renderReviewAction?.({ issue: "grouping", basis: grouping.basis, status: grouping.status, review: grouping.review })}
+      </div>
       <p className={styles.explain}>
         {`${grouping.reason_codes.map((code) => reasonCodeLabel(code)).join("；")}：这个目录被拆成了几个版本。如果其实是同一张专辑，可以在专辑页“归入其他专辑”。`}
       </p>
       <ReviewState status={grouping.status} review={grouping.review} staleText="核对之后涉及的文件变了" />
-      {renderReviewAction?.({ issue: "grouping", basis: grouping.basis, status: grouping.status, review: grouping.review })}
       <div className={styles.facts}>
         <h4>涉及的文件</h4>
         <ul className={styles.paths}>
@@ -134,12 +146,15 @@ function MissingTracksSection({ missing, renderReviewAction }: { missing: Missin
   ];
   return (
     <section className={styles.section} aria-labelledby="issues-missing">
-      <h3 id="issues-missing" tabIndex={-1}>
-        缺失的曲目（{formatCount(missing.count)} 首）
-      </h3>
+      <div className={styles.sectionHead}>
+        <h3 id="issues-missing" tabIndex={-1} className={styles.sectionTitle}>
+          <FileX size={16} aria-hidden="true" />
+          缺失的曲目 <span className={styles.sectionCount}>{formatCount(missing.count)} 首</span>
+        </h3>
+        {renderReviewAction?.({ issue: "missing_tracks", basis: missing.basis, status: missing.status, review: missing.review })}
+      </div>
       <p className={styles.explain}>扫描时找不到这些文件。放回原处再扫描就会恢复；不需要了就标记为已核对。</p>
       <ReviewState status={missing.status} review={missing.review} staleText="核对之后又有曲目缺失" />
-      {renderReviewAction?.({ issue: "missing_tracks", basis: missing.basis, status: missing.status, review: missing.review })}
       <DataTable caption="缺失的曲目" columns={columns} rows={missing.tracks} rowKey={(track) => track.id} />
       {missing.truncated ? <p className={styles.note}>只列出前 {formatCount(missing.tracks.length)} 首。</p> : null}
     </section>
@@ -151,27 +166,65 @@ function MissingTracksSection({ missing, renderReviewAction }: { missing: Missin
  * 各节的标题可以被程序聚焦（tabIndex=-1，不进 Tab 顺序）：核对之后按钮换掉时焦点落在这里。
  * 都没有时说明“这个版本已经没有待处理的问题”（处理完之后版本仍保持选中，页面不跳走）。
  */
-export function ReleaseIssuesDetail({ issues, renderFieldActions, renderReviewAction }: ReleaseIssuesDetailProps) {
+export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAction, headerActions }: ReleaseIssuesDetailProps) {
   const { release } = issues;
   const empty = issues.fields.length === 0 && issues.grouping === null && issues.missing_tracks === null;
+  const openFields = issues.fields.filter((field) => field.status === "open").length;
   return (
     <article className={styles.detail} aria-labelledby="issues-detail-title">
       <header className={styles.header}>
-        <h2 id="issues-detail-title" className={styles.title}>
-          {release.title}
-        </h2>
-        <p className={styles.meta}>
-          {[albumArtistOf(release), issues.edition].filter((part) => part !== null).join(" · ")}
-        </p>
-        <p className={styles.meta}>
-          {release.attention_count === 0 ? "这个版本已经没有待处理的问题。" : `需要关注：${formatCount(release.attention_count)}`}{" "}
-          <Link to="/albums/$groupId" params={{ groupId: issues.group_id }} search={{ release: release.id }}>
-            打开这张专辑
-          </Link>
-        </p>
+        <div className={styles.cover}>
+          <Cover artwork={release.artwork} title={release.title} variant="card" />
+        </div>
+        <div className={styles.headText}>
+          <h2 id="issues-detail-title" className={styles.title}>
+            {release.title}
+          </h2>
+          <p className={styles.meta}>
+            {albumArtistOf(release)}
+            {issues.edition === null ? null : (
+              <>
+                {" "}
+                <span className={styles.edition}>{issues.edition}</span>
+              </>
+            )}
+          </p>
+          <p className={styles.tags}>
+            {release.attention_count === 0 ? (
+              <span className={styles.meta}>这个版本已经没有待处理的问题。</span>
+            ) : (
+              <>
+                <VisuallyHidden>需要关注：{formatCount(release.attention_count)}。</VisuallyHidden>
+                {openFields > 0 ? (
+                  <StatusTag tone="accent" icon={<Tag size={12} />}>
+                    字段 {formatCount(openFields)}
+                  </StatusTag>
+                ) : null}
+                {issues.grouping?.status === "open" ? (
+                  <StatusTag tone="accent" icon={<Split size={12} />}>
+                    归组
+                  </StatusTag>
+                ) : null}
+                {issues.missing_tracks?.status === "open" ? (
+                  <StatusTag tone="accent" icon={<FileX size={12} />}>
+                    缺失 {formatCount(issues.missing_tracks.count)} 首
+                  </StatusTag>
+                ) : null}
+              </>
+            )}
+          </p>
+        </div>
+        <div className={styles.headActions}>
+          <IconLink
+            label="打开这张专辑"
+            icon={<ExternalLink size={16} />}
+            renderLink={(props) => <Link to="/albums/$groupId" params={{ groupId: issues.group_id }} search={{ release: release.id }} {...props} />}
+          />
+          {headerActions}
+        </div>
       </header>
       {empty ? <p>已经没有问题了。</p> : null}
-      {issues.fields.length === 0 ? null : <FieldsSection fields={issues.fields} renderFieldActions={renderFieldActions} renderReviewAction={renderReviewAction} />}
+      {issues.fields.length === 0 ? null : <FieldsSection fields={issues.fields} renderFieldAction={renderFieldAction} renderReviewAction={renderReviewAction} />}
       {issues.grouping === null ? null : <GroupingSection grouping={issues.grouping} renderReviewAction={renderReviewAction} />}
       {issues.missing_tracks === null ? null : <MissingTracksSection missing={issues.missing_tracks} renderReviewAction={renderReviewAction} />}
     </article>

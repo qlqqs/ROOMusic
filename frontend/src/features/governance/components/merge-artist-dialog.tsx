@@ -5,6 +5,7 @@ import { artistMetaText, MAX_SEARCH_BYTES, parseSearchText, type ArtistSummaryDT
 import { useArtist, useArtistsPage } from "../../artists";
 import type { ArtistCommands, ArtistTarget } from "../hooks/use-artist-commands";
 import { ArtistDialogFailure } from "./artist-command-notice";
+import { ArtistFace } from "./artist-face";
 import styles from "./artist-dialog.module.css";
 
 /** 合并之后可以从操作记录撤销（M7 G）；之后又有修改时要先撤销更晚的那些。 */
@@ -158,18 +159,32 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
   );
 }
 
+/** 从重复艺人合并时的一位：头像、名字与参与数，整块是单选；选中的写“留下”。 */
+function KeepCard({ artist, checked, disabled, onSelect, name }: { artist: ArtistSummaryDTO; checked: boolean; disabled: boolean; onSelect: () => void; name: string }) {
+  const meta = artistMetaText(artist);
+  return (
+    <label className={styles.keepCard}>
+      <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onSelect} className={styles.keepRadio} />
+      {checked ? <span className={styles.keepMark}>留下</span> : null}
+      <ArtistFace name={artist.name} image={artist.image} size={48} />
+      <span className={styles.keepName}>{artist.name}</span>
+      {meta === "" ? null : <span className={styles.optionMeta}>{meta}</span>}
+    </label>
+  );
+}
+
 type CandidatePair = { left: ArtistSummaryDTO; right: ArtistSummaryDTO };
 
 /**
  * 从“重复艺人”合并：先选留下哪一位（默认是参与更多的那位，它的主名保留），另一位并入它。两边的版本号从详情读。
  */
-export function MergeCandidateDialog({ pair, commands, onClose }: { pair: CandidatePair | null; commands: ArtistCommands; onClose: () => void }) {
+export function MergeCandidateDialog({ pair, commands, onClose, onMerged }: { pair: CandidatePair | null; commands: ArtistCommands; onClose: () => void; onMerged?: () => void }) {
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pending = commands.state.status === "pending" && commands.state.command.kind === "merge";
   return (
     <ModalDialog open={pair !== null} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={() => (pending ? undefined : onClose())}>
-      {pair === null ? null : <CandidateMergeForm titleId={titleId} headingRef={headingRef} pair={pair} commands={commands} onClose={onClose} />}
+      {pair === null ? null : <CandidateMergeForm titleId={titleId} headingRef={headingRef} pair={pair} commands={commands} onClose={onClose} onMerged={onMerged} />}
     </ModalDialog>
   );
 }
@@ -180,7 +195,7 @@ function defaultKept(pair: CandidatePair): "left" | "right" {
   return score(pair.right) > score(pair.left) ? "right" : "left";
 }
 
-function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose }: { titleId: string; headingRef: React.RefObject<HTMLHeadingElement | null>; pair: CandidatePair; commands: ArtistCommands; onClose: () => void }) {
+function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMerged }: { titleId: string; headingRef: React.RefObject<HTMLHeadingElement | null>; pair: CandidatePair; commands: ArtistCommands; onClose: () => void; onMerged?: (() => void) | undefined }) {
   const [kept, setKept] = useState<"left" | "right">(() => defaultKept(pair));
   const radioName = useId();
   const keep = kept === "left" ? pair.left : pair.right;
@@ -192,14 +207,18 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose }: { 
   const failed = state.status === "failed" && state.command.kind === "merge" ? state : null;
   const ready = keepDetail.data !== undefined && mergedDetail.data !== undefined;
   const confirm = () => {
+    const done = () => {
+      onMerged?.();
+      onClose();
+    };
     if (failed?.uncertain) {
-      commands.retry({ onSucceeded: onClose });
+      commands.retry({ onSucceeded: done });
       return;
     }
     if (keepDetail.data === undefined || mergedDetail.data === undefined) return;
     commands.submit(
       { kind: "merge", artist: { id: keep.id, name: keep.name }, revision: keepDetail.data.revision, source: { id: merged.id, name: merged.name }, sourceRevision: mergedDetail.data.revision },
-      { onSucceeded: onClose },
+      { onSucceeded: done },
     );
   };
   const loadError = keepDetail.isError ? keepDetail.error : mergedDetail.isError ? mergedDetail.error : null;
@@ -209,11 +228,11 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose }: { 
         合并为同一位艺人
       </h2>
       <fieldset className={styles.results} disabled={pending}>
-        <legend className={styles.legend}>保留哪一位的主名</legend>
-        <ul className={styles.list}>
-          <ArtistOption artist={pair.left} name={radioName} checked={kept === "left"} disabled={pending} onSelect={() => setKept("left")} />
-          <ArtistOption artist={pair.right} name={radioName} checked={kept === "right"} disabled={pending} onSelect={() => setKept("right")} />
-        </ul>
+        <legend className={styles.legend}>点选留下的一位；另一位的名字成为别名，曲目、收藏与评分都归到留下的这位。</legend>
+        <div className={styles.keepCards}>
+          <KeepCard artist={pair.left} name={radioName} checked={kept === "left"} disabled={pending} onSelect={() => setKept("left")} />
+          <KeepCard artist={pair.right} name={radioName} checked={kept === "right"} disabled={pending} onSelect={() => setKept("right")} />
+        </div>
       </fieldset>
       <div className={styles.footer}>
         <p className={styles.preview} role="status">
@@ -246,7 +265,7 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose }: { 
             取消
           </Button>
           <Button variant="primary" busy={pending} disabled={!failed?.uncertain && !ready} onClick={confirm}>
-            {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : "合并"}
+            {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : `合并到 ${keep.name}`}
           </Button>
         </div>
       </div>

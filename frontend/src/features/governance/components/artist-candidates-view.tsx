@@ -5,7 +5,8 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, FailureNotice, Pagination, Panel, QueryContent, Skeleton } from "../../../shared/ui";
+import { useStickyItems } from "../../../shared/lib/use-sticky-items";
+import { Button, FailureNotice, LinkSegments, Pagination, QueryContent, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { artistMetaText, type ArtistSummaryDTO } from "../../catalog";
 import { artistsKeys, fetchArtist } from "../../artists";
@@ -13,29 +14,61 @@ import type { ArtistCandidateDTO } from "../api/decoders";
 import type { ArtistCommand, ArtistCommandResult, ArtistCommands } from "../hooks/use-artist-commands";
 import { useArtistCandidates } from "../hooks/use-artist-candidates";
 import { ArtistCommandNotice } from "./artist-command-notice";
+import { Check, EyeOff, GitMerge, Link2, Undo2 } from "lucide-react";
+import { ArtistFace } from "./artist-face";
 import { MergeCandidateDialog } from "./merge-artist-dialog";
 import styles from "./artist-candidates-view.module.css";
 
-/** 一条理由：说清楚看到了什么，不下“就是同一个人”的结论。不认识的 kind 返回空串，不显示。 */
-function reasonText(reason: ArtistCandidateDTO["reasons"][number]): string {
-  if (reason.kind === "album_track_one_to_one" && reason.album_artist_name !== undefined && reason.track_artist_name !== undefined) return `同一张专辑的专辑艺人写“${reason.album_artist_name}”，曲目艺人写“${reason.track_artist_name}”`;
-  if (reason.kind !== "bracket_alias" || reason.bracket_side === undefined) return "";
+/** 理由里的一段文字；hl 为真的是要高亮的关键文字（括号里的名字、两种写法）。 */
+type ReasonPart = { text: string; hl?: boolean };
+
+/** 一条理由：说清楚看到了什么，不下“就是同一个人”的结论。不认识的 kind 返回空数组，不显示。 */
+function reasonParts(reason: ArtistCandidateDTO["reasons"][number]): ReasonPart[] {
+  if (reason.kind === "album_track_one_to_one" && reason.album_artist_name !== undefined && reason.track_artist_name !== undefined) {
+    return [{ text: "同一张专辑的专辑艺人写“" }, { text: reason.album_artist_name, hl: true }, { text: "”，曲目艺人写“" }, { text: reason.track_artist_name, hl: true }, { text: "”" }];
+  }
+  if (reason.kind !== "bracket_alias" || reason.bracket_side === undefined) return [];
   // bracketed 是带括号的写法，other 是另一个名字（等于括号里面或外面的部分）。
   const [bracketed, other] = reason.bracket_side === "left" ? [reason.left_name, reason.right_name] : [reason.right_name, reason.left_name];
   const inner = reason.alias_part === "inner" ? other : bracketed.match(/[（(]([^()（）]+)[)）]$/u)?.[1];
-  if (inner !== undefined) return `“${bracketed}”括号里写着“${inner}”，可能是别名，也可能是所属团体`;
-  if (reason.alias_part === "outer") return `“${bracketed}”去掉括号就是“${other}”`;
-  return "";
+  if (inner !== undefined) {
+    const at = bracketed.lastIndexOf(inner);
+    const quoted: ReasonPart[] = at < 0 ? [{ text: bracketed }] : [{ text: bracketed.slice(0, at) }, { text: inner, hl: true }, { text: bracketed.slice(at + inner.length) }];
+    return [{ text: "“" }, ...quoted, { text: `”括号里写着“${inner}”，可能是别名，也可能是所属团体` }];
+  }
+  if (reason.alias_part === "outer") return [{ text: "“" }, { text: bracketed, hl: true }, { text: `”去掉括号就是“${other}”` }];
+  return [];
 }
 
-function ArtistLink({ artist }: { artist: ArtistSummaryDTO }) {
+const reasonKey = (parts: readonly ReasonPart[]) => parts.map((part) => part.text).join("");
+
+function Reason({ parts }: { parts: readonly ReasonPart[] }) {
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.hl ? (
+          <mark key={index} className={styles.hl}>
+            {part.text}
+          </mark>
+        ) : (
+          <span key={index}>{part.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+function ArtistLink({ artist, end = false }: { artist: ArtistSummaryDTO; end?: boolean }) {
   const meta = artistMetaText(artist);
   return (
-    <span className={styles.artist}>
-      <Link to="/artists/$artistId" params={{ artistId: artist.id }} className={styles.name}>
-        {artist.name}
-      </Link>
-      {meta === "" ? null : <span className={styles.meta}>{meta}</span>}
+    <span className={styles.artist} data-end={end ? "" : undefined}>
+      <ArtistFace name={artist.name} image={artist.image} />
+      <span className={styles.artistText}>
+        <Link to="/artists/$artistId" params={{ artistId: artist.id }} className={styles.name}>
+          {artist.name}
+        </Link>
+        {meta === "" ? null : <span className={styles.meta}>{meta}</span>}
+      </span>
     </span>
   );
 }
@@ -52,73 +85,113 @@ const candidateKey = (candidate: ArtistCandidateDTO) => {
   return `${candidate.left.id}:${candidate.right.id}:${first?.left_key_id ?? ""}:${first?.right_key_id ?? ""}`;
 };
 
+/** 在这里刚处理完的结果：忽略、合并、恢复，或别处处理掉了（other）。 */
+type Handled = "ignored" | "merged" | "restored" | "other";
+
 type CandidateItemProps = {
   candidate: ArtistCandidateDTO;
   status: ArtistCandidateStatus;
   busy: boolean;
+  /** 在这里刚处理完（忽略、合并或恢复）：卡片留在原处，换成结果与反向操作。 */
+  handled: Handled | null;
   onMerge: () => void;
   onIgnore: () => void;
   onRestore: () => void;
 };
 
-function CandidateItem({ candidate, status, busy, onMerge, onIgnore, onRestore }: CandidateItemProps) {
+function CandidateItem({ candidate, status, busy, handled, onMerge, onIgnore, onRestore }: CandidateItemProps) {
   const label = `“${candidate.left.name}”和“${candidate.right.name}”`;
-  const reasons = [...new Set(candidate.reasons.map(reasonText).filter((text) => text !== ""))];
+  const seen = new Set<string>();
+  const reasons = candidate.reasons.map(reasonParts).filter((parts) => {
+    const key = reasonKey(parts);
+    if (parts.length === 0 || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   return (
-    <li className={styles.item}>
+    <li className={styles.item} data-handled={handled ?? undefined}>
       <p className={styles.pair}>
         <ArtistLink artist={candidate.left} />
-        <span className={styles.and}>和</span>
-        <ArtistLink artist={candidate.right} />
+        <span className={styles.link}>
+          <Link2 size={18} aria-hidden="true" />
+          <VisuallyHidden>和</VisuallyHidden>
+        </span>
+        <ArtistLink artist={candidate.right} end />
       </p>
-      {reasons.length === 0 ? null : (
-        <ul className={styles.reasons}>
-          {reasons.map((text, index) => (
-            <li key={index}>{text}</li>
-          ))}
-        </ul>
-      )}
-      {candidate.evidence_count > reasons.length ? <p className={styles.meta}>共 {formatCount(candidate.evidence_count)} 处</p> : null}
-      <div className={styles.actions}>
-        {status === "ignored" ? (
-          <Button busy={busy} onClick={onRestore} aria-label={`恢复${label}的提示`}>
+      {handled === "ignored" ? (
+        <div className={styles.handled} role="status">
+          <EyeOff size={16} aria-hidden="true" />
+          <span>已忽略，这两个名字不再提示。</span>
+          <Button busy={busy} onClick={onRestore} aria-label={`恢复提示：${label}`}>
             恢复提示
           </Button>
-        ) : (
-          <>
-            <Button onClick={onMerge} aria-label={`合并${label}…`}>
-              合并…
-            </Button>
-            <Button busy={busy} onClick={onIgnore} aria-label={`忽略${label}`}>
-              忽略
-            </Button>
-          </>
-        )}
-      </div>
+        </div>
+      ) : handled === "merged" ? (
+        <div className={styles.handled} role="status">
+          <Check size={16} aria-hidden="true" />
+          <span>已合并。</span>
+        </div>
+      ) : handled === "restored" ? (
+        <div className={styles.handled} role="status">
+          <Check size={16} aria-hidden="true" />
+          <span>已恢复提示，回到待处理。</span>
+        </div>
+      ) : handled === "other" ? (
+        <div className={styles.handled} role="status">
+          <Check size={16} aria-hidden="true" />
+          <span>已处理。</span>
+        </div>
+      ) : (
+        <>
+          {reasons.length === 0 ? null : (
+            <ul className={styles.reasons}>
+              {reasons.map((parts) => (
+                <li key={reasonKey(parts)}>
+                  <Reason parts={parts} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className={styles.foot}>
+            {candidate.evidence_count > reasons.length ? <span className={styles.meta}>共 {formatCount(candidate.evidence_count)} 处</span> : <span />}
+            <div className={styles.actions}>
+              {status === "ignored" ? (
+                <Button variant="icon" icon={<Undo2 size={16} />} label={`恢复提示：${label}`} tooltip="恢复提示" busy={busy} onClick={onRestore} />
+              ) : (
+                <>
+                  <Button variant="icon" icon={<EyeOff size={16} />} label={`忽略${label}`} tooltip="忽略：这两个名字不再提示" busy={busy} onClick={onIgnore} />
+                  <Button icon={<GitMerge size={16} />} busy={busy} onClick={onMerge} aria-label={`合并${label}…`}>
+                    合并…
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </li>
   );
 }
 
-/** 待处理 / 已忽略的切换：链接不带页码，切换后回到第一页；不显示数目（当前列表的总数在 Panel 标题右侧）。 */
-function CandidateStatusFilter({ status }: { status: ArtistCandidateStatus }) {
+/** 待处理 / 已忽略的切换：分段链接，带各自的总数；链接不带页码，切换后回到第一页。 */
+function CandidateStatusFilter({ status, counts }: { status: ArtistCandidateStatus; counts: Record<ArtistCandidateStatus, number | undefined> }) {
+  const items: LinkSegment[] = (["pending", "ignored"] as const).map((target) => {
+    const label = target === "ignored" ? "已忽略" : "待处理";
+    const count = counts[target] === undefined ? null : formatCount(counts[target]);
+    return { key: target, label, count, current: status === target, accessibleName: count === null ? label : `${label}，${count} 条` };
+  });
   return (
-    <nav aria-label="候选状态" className={styles.filterRow}>
-      {(["pending", "ignored"] as const).map((target) => (
-        <Link
-          key={target}
-          to="/artist-candidates"
-          search={{ status: target === "ignored" ? "ignored" : undefined }}
-          // Link 激活时自己设 aria-current；默认的部分匹配会忽略值为 undefined 的 status，让“待处理”在已忽略视图里也算激活。
-          // explicitUndefined 让 status: undefined 参与比较：只有地址里没有 status 时“待处理”才是当前项，page 不影响。
-          activeOptions={{ explicitUndefined: true }}
-          aria-current={status === target ? "page" : undefined}
-          className={styles.filter}
-        >
-          {target === "ignored" ? "已忽略" : "待处理"}
-        </Link>
-      ))}
-    </nav>
+    <LinkSegments
+      label="候选状态"
+      variant="segments"
+      items={items}
+      renderLink={(item, props) => <Link to="/artist-candidates" search={{ status: item.key === "ignored" ? "ignored" : undefined }} activeOptions={{ explicitUndefined: true }} {...props} />}
+    />
   );
+}
+
+function handledIn(entry: { scope: string; kind: Handled } | undefined, scope: string): Handled | null {
+  return entry !== undefined && entry.scope === scope ? entry.kind : null;
 }
 
 /**
@@ -137,6 +210,22 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
   const [merging, setMerging] = useState<ArtistCandidateDTO | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
+  // 在这里刚处理完的候选：卡片留在原处，换成结果与反向操作（见 CandidateItem）。
+  // 结果只属于发起操作的状态与页码，切到别的分段或页码后卡片按那边的列表显示；同一对候选只记最近一次结果，
+  // 已忽略里恢复后回到待处理，不会再显示之前在待处理里的“已忽略”。
+  const scope = `${status}|${page}`;
+  const [handled, setHandled] = useState<ReadonlyMap<string, { scope: string; kind: Handled }>>(new Map());
+  const mark = (at: string, key: string, kind: Handled | null) =>
+    setHandled((current) => {
+      const next = new Map(current);
+      if (kind === null) next.delete(key);
+      else next.set(key, { scope: at, kind });
+      return next;
+    });
+  // 最近一次忽略或恢复的回调：“结果未确认”后重试成功时照样把结果写进卡片。
+  const [lastIgnore, setLastIgnore] = useState<(() => void) | null>(null);
+  const other = useArtistCandidates(1, !ignoredView);
+  const entries = useStickyItems(candidates.data?.items, candidateKey, scope, candidates.isPlaceholderData);
   const pagination = candidates.data?.pagination;
   const outOfRange = useClampedPage({
     page,
@@ -156,15 +245,23 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
     commands.dismiss();
     try {
       const [revision, otherRevision] = await Promise.all([revisionOf(candidate.left.id), revisionOf(candidate.right.id)]);
-      commands.submit({
-        kind: "ignore",
-        artist: { id: candidate.left.id, name: candidate.left.name },
-        revision,
-        other: { id: candidate.right.id, name: candidate.right.name },
-        otherRevision,
-        keyPairs: candidate.key_pairs,
-        ignored,
-      });
+      const key = candidateKey(candidate);
+      const at = scope;
+      const done = () => mark(at, key, ignored ? "ignored" : ignoredView ? "restored" : null);
+      setLastIgnore(() => done);
+      commands.submit(
+        {
+          kind: "ignore",
+          artist: { id: candidate.left.id, name: candidate.left.name },
+          revision,
+          other: { id: candidate.right.id, name: candidate.right.name },
+          otherRevision,
+          keyPairs: candidate.key_pairs,
+          ignored,
+        },
+        // 待处理里忽略：卡片换成“已忽略”；随后在卡片里恢复，卡片回到原样。已忽略里恢复：卡片换成“已恢复”。
+        { onSucceeded: done },
+      );
     } catch (error) {
       setLoadError(error);
     } finally {
@@ -181,22 +278,44 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
     return <p role="status">艺人信息正在整理，请稍后再试。</p>;
   }
   const pendingIgnore = commands.state.status === "pending" && commands.state.command.kind === "ignore" ? commands.state.command : null;
+  // 忽略与恢复的结果写在卡片里，不在上方再提示一遍；合并与失败仍在上方。
+  const ignoreDone = commands.state.status === "succeeded" && commands.state.command.kind === "ignore";
+  const counts = {
+    pending: ignoredView ? other.data?.pagination.total : pagination?.total,
+    ignored: ignoredView ? pagination?.total : other.data?.pagination.total,
+  };
   return (
     <>
-      <CandidateStatusFilter status={status} />
-      <ArtistCommandNotice state={commands.state} artistId={null} hideFailure={merging !== null} onUnignore={unignore} onRetry={() => commands.retry()} onDismiss={commands.dismiss} />
+      <div className={styles.toolbar}>
+        <CandidateStatusFilter status={status} counts={counts} />
+      </div>
+      {ignoreDone ? null : (
+        <ArtistCommandNotice
+          state={commands.state}
+          artistId={null}
+          hideFailure={merging !== null}
+          onUnignore={unignore}
+          onRetry={() => commands.retry(commands.state.status === "failed" && commands.state.command.kind === "ignore" && lastIgnore !== null ? { onSucceeded: lastIgnore } : undefined)}
+          onDismiss={commands.dismiss}
+        />
+      )}
       {loadError === null ? null : <FailureNotice error={loadError} action={<Button onClick={() => setLoadError(null)}>关闭</Button>} />}
-      <Panel title={ignoredView ? "已忽略" : "候选"} headingRef={headingRef} action={pagination === undefined ? undefined : <span>{formatCount(pagination.total)} 条</span>}>
+      <section aria-labelledby="artist-candidates-title" className={styles.section}>
+        <VisuallyHidden>
+          <h2 id="artist-candidates-title" ref={headingRef} tabIndex={-1}>
+            {ignoredView ? "已忽略的候选" : "候选"}
+          </h2>
+        </VisuallyHidden>
         <QueryContent query={candidates} loading={<Skeleton label="正在加载候选" lines={4} />}>
           {(data) =>
             outOfRange ? (
               <Skeleton label="正在加载候选" lines={4} />
-            ) : data.pagination.total === 0 ? (
-              <p>{ignoredView ? "没有忽略过的候选。" : "现在没有需要确认的候选。"}</p>
+            ) : data.pagination.total === 0 && entries.length === 0 ? (
+              <p className={styles.empty}>{ignoredView ? "没有忽略过的候选。" : "现在没有需要确认的候选。"}</p>
             ) : (
               <div className={styles.results} aria-busy={candidates.isPlaceholderData}>
                 <ul className={styles.list}>
-                  {data.items.map((candidate) => {
+                  {entries.map(({ item: candidate, done }) => {
                     const key = candidateKey(candidate);
                     const busy = loading === key || (pendingIgnore !== null && pendingIgnore.artist.id === candidate.left.id && pendingIgnore.other.id === candidate.right.id);
                     return (
@@ -205,6 +324,7 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
                         candidate={candidate}
                         status={status}
                         busy={busy}
+                        handled={handledIn(handled.get(key), scope) ?? (done ? "other" : null)}
                         onMerge={() => {
                           commands.dismiss();
                           setMerging(candidate);
@@ -235,8 +355,8 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
             )
           }
         </QueryContent>
-      </Panel>
-      <MergeCandidateDialog pair={merging} commands={commands} onClose={() => setMerging(null)} />
+      </section>
+      <MergeCandidateDialog pair={merging} commands={commands} onClose={() => setMerging(null)} onMerged={() => merging !== null && mark(scope, candidateKey(merging), "merged")} />
     </>
   );
 }
