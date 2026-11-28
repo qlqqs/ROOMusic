@@ -123,7 +123,7 @@ A0 分三条并行工作流，在集成分支 `task/field-provenance` 上合并�
 
 - **公共视图 `catalog_layer_values`（A1 建）：** 四层转成同一种行，列为 `(release_id, track_id, field, layer, source, value jsonb, evidence jsonb, scan_basis, operation_id, valid_context jsonb)`。`fieldresolve` 的加载只读这个视图，其他代码不再直接读各层的表。
   - 人工层：读人工值表。
-  - 模型层：读 `curation_correction_values`，字段名按第 1 节映射。
+  - 模型层：读 `curation_correction_values`，字段名按第 1 节映射；另读 S1 新建的 `release_unscoped_model_values` / `track_unscoped_model_values`（旧本地整理与模型参考写入，有操作、无目录出处），按其扫描依据与操作构造有效上下文。
   - 扫描层：读 `releases` / `tracks` 的列，以及候选值。
   - 外部层：读外部值表。
 - **写入与撤销入口：** Go 里只有一个写入入口，各层按同一个约定实现。
@@ -132,3 +132,10 @@ A0 分三条并行工作流，在集成分支 `task/field-provenance` 上合并�
   - 抑制检查在入口里统一做。
   - S1 先把外部层接上这个入口，并把接口设计成人工层、模型层将来能直接接入。模型层的修正记录仍由整理链自己写。
 - **人工表改形（A1 做）：** `release_corrections` / `track_corrections` 改成和外部值表同形，即一字段一行、`value jsonb`、不再限定字段名。表仍然分开放，保证外部值的批量清理删不到人工值。
+
+## 7. 集成时补记（S1、S3 交付后）
+
+- 外部值表中来源未知的历史行，`source` 为空字符串。
+- `curation_release_match_results.snapshot_id` 有两种用途：冲突时存候选校验键，匹配时存原文快照引用，所以整列不加外键；`*_external_values.snapshot_id` 只有一种用途，加外键。
+- MusicBrainz 多厂牌、多编号：按返回顺序用“; ”连接。碟片格式未知时，该碟位置留空字符串，保住碟序。
+- MusicBrainz 曲目映射的键：发行曲目 MBID（不用录音 MBID，避免同一录音出现在多个曲位时互相覆盖）。
