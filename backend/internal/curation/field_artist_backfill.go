@@ -29,11 +29,13 @@ func BackfillFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, extern
 		WHERE r.source='musicbrainz' AND r.object_type='release' AND r.object_id=$1 AND r.external_id=$2
 	)
 	SELECT f.track,f.recording,o.id,o.idempotency_key,owner.idempotency_key,f.text_value,f.writer_level,
-	o.origin->>'basis',o.origin->>'provider' FROM fields f
+	o.origin->>'basis',o.origin->>'provider',EXISTS (SELECT FROM operations_match_writes d JOIN external_snapshots s ON s.id=
+ (o.after_state->'fields'->(CASE WHEN f.track='' THEN 'album_artist' ELSE 'artist' END)->'auto'->>'snapshot_id')::uuid
+ WHERE d.operation_id=o.id AND d.match_operation_id=owner.id AND s.source='musicbrainz' AND s.entity_id=$2) FROM fields f
 	JOIN operations o ON o.id=f.operation_id AND o.target_id=$1 AND o.created_at>=f.linked_at
 	JOIN external_links r ON r.source='musicbrainz' AND r.object_type='release' AND r.object_id=$1 AND r.external_id=$2
 	JOIN operations owner ON owner.id=r.operation_id
-	WHERE NOT (o.response ? 'artist_credit') AND (o.origin->>'source'='curation' OR (o.origin->>'source' IN ('chat','mcp') AND o.origin->>'provider'='steward')) AND
+	WHERE NOT (o.response ? 'artist_credit') AND (o.origin->>'source'='curation' OR (o.origin->>'source' IN ('chat','mcp') AND o.origin->>'provider' IN ('steward','musicbrainz'))) AND
 	((f.writer_level=4 AND o.origin->>'provider_kind'='source') OR (f.writer_level=3 AND o.origin->>'provider_kind'='model'))
 	AND EXISTS (SELECT FROM artist_effective_credits c JOIN artist_credits fact ON fact.id=c.credit_id AND fact.layer='auto'
 	WHERE ((f.track='' AND c.role='album_artist' AND c.release_id=$1) OR (c.role='track_artist' AND c.track_id=NULLIF(f.track,'')::uuid))
@@ -43,13 +45,14 @@ func BackfillFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, extern
 		return err
 	}
 	type field struct {
+		matchedSnapshot                                          bool
 		track, recording, op, key, owner, value, basis, provider string
 		level                                                    catalog.AutoWriterLevel
 	}
 	var fields []field
 	for rows.Next() {
 		var f field
-		if err := rows.Scan(&f.track, &f.recording, &f.op, &f.key, &f.owner, &f.value, &f.level, &f.basis, &f.provider); err != nil {
+		if err := rows.Scan(&f.track, &f.recording, &f.op, &f.key, &f.owner, &f.value, &f.level, &f.basis, &f.provider, &f.matchedSnapshot); err != nil {
 			rows.Close()
 			return err
 		}
@@ -75,7 +78,7 @@ func BackfillFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, extern
 			(strings.HasPrefix(f.basis, "MusicBrainz 发行 "+externalID+"，依据") || f.track != "" && f.basis == "按已有 MusicBrainz 对应补全曲目字段")
 		verified := f.level == catalog.LevelModelExternal && f.basis == "external_value"
 		fromMatch := (f.level == catalog.LevelModelExternal || f.level == catalog.LevelProgramExternal && f.provider == "steward") && f.key == DerivedKey(f.owner, step)
-		if !fromRelease && !verified && !fromMatch {
+		if !f.matchedSnapshot && !fromRelease && !verified && !fromMatch {
 			continue
 		}
 		var name strings.Builder

@@ -93,10 +93,10 @@ func (w *Writer) CheckModelTrackCorrection(ctx context.Context, releaseID, track
 
 func (w *Writer) checkModelFields(ctx context.Context, releaseID, trackID string, track bool, revision int64, changes map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel) error {
 	normalize := governance.NormalizeAutoFields
-	target, id, definitions := "release", releaseID, catalog.CorrectableFields
+	target, id := "release", releaseID
 	if track {
 		normalize = governance.NormalizeTrackAutoFields
-		target, id, definitions = "track", trackID, catalog.TrackCorrectableFields
+		target, id = "track", trackID
 	}
 	fields, err := normalize(changes)
 	if err != nil {
@@ -126,7 +126,7 @@ func (w *Writer) checkModelFields(ctx context.Context, releaseID, trackID string
 	if revision != locked.EditRevision() {
 		return operations.Conflict("revision_conflict", "版本已变更")
 	}
-	written, result, err := filterAutoFields(ctx, tx, target, id, definitions, locked, fields, level, nil)
+	written, result, err := filterAutoFields(ctx, tx, target, id, locked, fields, level, nil, "")
 	if err != nil {
 		return err
 	}

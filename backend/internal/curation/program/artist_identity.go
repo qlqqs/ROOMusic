@@ -18,7 +18,7 @@ type ArtistIdentityPlan struct {
 	item       curation.PendingItem
 	release    string
 	result     MatchResult
-	links      curation.LinkRequest
+	write      matchWritePlan
 	fileDigest string
 }
 
@@ -93,7 +93,7 @@ func (m *ModelMatcher) PlanArtistIdentity(ctx context.Context, item curation.Pen
 			if err != nil {
 				return plan, err
 			}
-			plan.links = write.links
+			plan.write = write
 		}
 		break
 	}
@@ -114,7 +114,7 @@ func (m *ModelMatcher) ApplyArtistIdentity(ctx context.Context, plan ArtistIdent
 			}
 			status := "conflict"
 			if plan.result.Status == "matched" {
-				links := plan.links
+				links := plan.write.links
 				links.Source, links.Method, links.ConversationID, links.ConfirmedBy = opt.Source, "album_structure", opt.ConversationID, opt.ConfirmedBy
 				links.Key, links.BatchID = curation.DerivedKey(opt.Key, "release"), opt.Batch
 				links.CheckEvidence = func(ctx context.Context, tx *sql.Tx) error {
@@ -127,20 +127,43 @@ func (m *ModelMatcher) ApplyArtistIdentity(ctx context.Context, plan ArtistIdent
 					}
 					return nil
 				}
-				applied, err := m.writer.ApplyArtistReleaseLinks(ctx, tx, plan.item, links)
+				var fieldIDs []string
+				applied, err := m.writer.ApplyArtistReleaseLinks(ctx, tx, plan.item, links, func(w *curation.Writer) error {
+					if plan.write.snapshotID == "" {
+						return nil
+					}
+					owner, err := releaseMatchOwner(ctx, tx, plan.release, plan.result.Release.ID)
+					if err != nil {
+						return err
+					}
+					links.Source.MatchOperationID = owner
+					write := func(ctx context.Context, step string, fn func(string, string) error) error {
+						err := fn(opt.Batch, curation.DerivedKey(links.Key, step))
+						if failureCode(err) == "nothing_to_apply" {
+							return nil
+						}
+						return err
+					}
+					return writeSnapshotFields(ctx, w, plan.write, links, write, func(id string) {
+						if id != "" {
+							fieldIDs = append(fieldIDs, id)
+						}
+					})
+				})
 				if err != nil && failureCode(err) != "nothing_to_apply" {
 					return err
 				}
 				if applied.OperationID != "" {
 					ids = append(ids, applied.OperationID)
 				}
+				ids = append(ids, fieldIDs...)
 				status = "matched"
 				if err := curation.ResolvePendingItems(ctx, tx, plan.release, "release_match", "program_matched"); err != nil {
 					return err
 				}
 			}
 			now := time.Now()
-			if err := curation.SaveReleaseMatchResult(ctx, tx, plan.release, curation.ReleaseMatchResult{Source: "musicbrainz", Status: status, CheckedAt: &now, Conflicts: plan.result.Conflicts}); err != nil {
+			if err := curation.SaveReleaseMatchResult(ctx, tx, plan.release, curation.ReleaseMatchResult{SnapshotID: plan.write.snapshotID, Source: "musicbrainz", Status: status, CheckedAt: &now, Conflicts: plan.result.Conflicts}); err != nil {
 				return err
 			}
 			if opt.Finish != nil {

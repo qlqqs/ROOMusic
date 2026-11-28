@@ -195,7 +195,7 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		need := releaseQueueNeeds(e, state, d, opts)
 		allowed, hasID := releaseAdmission(e, opts.fingerprints)
 		// 已跳过或刚入库的对象仍作为媒体队列的父行；首次可识别时由 pending 恢复。
-		skipped := !allowed && len(e.StaleAuto) == 0 && (state.TargetID == "" || state.Status == "pending" || state.Status == "done")
+		skipped := !allowed && snapshotRequest(state) == nil && len(e.StaleAuto) == 0 && (state.TargetID == "" || state.Status == "pending" || state.Status == "done")
 		if skipped {
 			need = false
 			if !opts.fingerprints {
@@ -260,7 +260,7 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 }
 
 func releaseQueueNeeds(e catalog.CurationEvidence, state curation.WorkState, d releaseDigests, opts projectionOptions) bool {
-	if albumTypeBackfillGroup(e, state) != "" {
+	if snapshotRequest(state) != nil || albumTypeBackfillGroup(e, state) != "" {
 		return true
 	}
 	if state.Status == "query_error" && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
