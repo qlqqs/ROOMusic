@@ -126,6 +126,18 @@ func (kind Kind) decode(raw json.RawMessage) (any, bool) {
 	return nil, false
 }
 
+func scanDateFallback(scan LayerRow, rows Rows) string {
+	first, ok := rows.first(scan.Field, External)
+	if !ok {
+		return ""
+	}
+	var local, external string
+	if json.Unmarshal(scan.Value, &local) == nil && json.Unmarshal(first.Value, &external) == nil && strings.HasPrefix(external, local+"-") {
+		return "less_precise"
+	}
+	return ""
+}
+
 // Equal 按字段声明比较显示值与外部值，保留原行的精度、拼写、顺序和出处。
 func (f Field) Equal(left, right json.RawMessage) bool {
 	if isNull(left) || isNull(right) {

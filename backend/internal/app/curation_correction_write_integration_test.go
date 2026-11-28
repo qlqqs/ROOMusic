@@ -160,7 +160,8 @@ func TestPostgreSQLCorrectionWritesAuthorityAndArtistProjection(t *testing.T) {
 	}
 	completeCorrection(t, f, run, f.batch(t, "model"), item, fields...)
 	b3RequireCount(t, f.application, 3, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field IN ('album','title','artist')`, release)
-	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field IN ('year','album_artist')`, release)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field='year' AND value='2024'`, release)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field='album_artist'`, release)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM local_credit_parts WHERE target_id=$1 AND parts='["青空","白云","青空"]' AND joins='[" feat. "," & "]'`, track)
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM artist_credits WHERE track_id=$1 AND role='track_artist' AND layer='auto'`, track)
 

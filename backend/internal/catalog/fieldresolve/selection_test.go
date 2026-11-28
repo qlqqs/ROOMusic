@@ -148,3 +148,98 @@ func TestResolveExternalSources(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveScanDatePrecisionFallback(t *testing.T) {
+	const day = `"2014-01-19"`
+	for _, tc := range []struct {
+		name, field, scan, first, second string
+		firstStale                       bool
+		wantLayer, wantValue, wantSource string
+		wantReason                       string
+	}{
+		{"year_to_day", "release_date", `"2014"`, day, "", false, fr.External, day, "a-source", "less_precise"},
+		{"month_to_day", "release_date", `"2014-01"`, day, "", false, fr.External, day, "a-source", "less_precise"},
+		{"different_year", "release_date", `"2013"`, day, "", false, fr.Scan, `"2013"`, fr.Scan, ""},
+		{"same_day", "release_date", day, day, "", false, fr.Scan, day, fr.Scan, ""},
+		{"different_day", "release_date", day, `"2014-02-01"`, "", false, fr.Scan, day, fr.Scan, ""},
+		{"prefix_without_hyphen", "release_date", `"2014"`, `"20140"`, "", false, fr.Scan, `"2014"`, fr.Scan, ""},
+		{"first_valid_source_does_not_match", "release_date", `"2014-01"`, `"2014-02-19"`, day, false, fr.Scan, `"2014-01"`, fr.Scan, ""},
+		{"skip_stale_source", "release_date", `"2014-01"`, `"2014-02-19"`, day, true, fr.External, day, "z-source", "less_precise"},
+		{"first_release_date", "first_release_date", `"2014"`, day, "", false, fr.External, day, "a-source", "less_precise"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scan := candidate(tc.field, fr.Scan, tc.scan)
+			scan.Evidence = json.RawMessage(`{"rule_id":"synthetic"}`)
+			first := candidate(tc.field, fr.External, tc.first)
+			first.Source = "a-source"
+			if tc.firstStale {
+				first.ScanBasis = json.RawMessage(`"旧扫描依据"`)
+			}
+			inputs := []fr.Candidate{scan, first}
+			if tc.second != "" {
+				second := candidate(tc.field, fr.External, tc.second)
+				second.Source = "z-source"
+				inputs = append([]fr.Candidate{second}, inputs...)
+			}
+			rows := fr.Resolve(observedObject(fr.Release, tc.field), inputs)
+			shown := requireDisplay(t, rows, tc.field, tc.wantLayer, tc.wantValue)
+			if shown.Source != tc.wantSource {
+				t.Errorf("显示来源为 %q，期望 %q", shown.Source, tc.wantSource)
+			}
+			scanRow, ok := rows.LocalFirst(tc.field)
+			if !ok || scanRow.Layer != fr.Scan || string(scanRow.Value) != tc.scan || scanRow.Shown != (tc.wantLayer == fr.Scan) {
+				t.Fatalf("扫描原值应保留，得到 %+v", scanRow)
+			}
+			var evidence struct {
+				RuleID         string `json:"rule_id"`
+				FallbackReason string `json:"fallback_reason"`
+			}
+			if err := json.Unmarshal(scanRow.Evidence, &evidence); err != nil {
+				t.Fatal(err)
+			}
+			if evidence.RuleID != "synthetic" || evidence.FallbackReason != tc.wantReason {
+				t.Errorf("扫描出处为 %s，期望保留规则并记录回退原因 %q", scanRow.Evidence, tc.wantReason)
+			}
+			for _, row := range rows {
+				if row.Layer != fr.External {
+					continue
+				}
+				if tc.wantReason == "" && row.Rank <= scanRow.Rank || tc.wantReason != "" && row.Rank >= scanRow.Rank {
+					t.Errorf("扫描行层序为 %d，外部行层序为 %d，回退原因为 %q", scanRow.Rank, row.Rank, tc.wantReason)
+				}
+				if row.Source == first.Source && row.Valid != (!tc.firstStale && tc.name != "prefix_without_hyphen") {
+					t.Errorf("第一条外部行的有效性不符：%+v", row)
+				}
+			}
+		})
+	}
+}
+
+func TestResolveScanDatePrecisionKeepsOverrides(t *testing.T) {
+	const field = "release_date"
+	inputs := []fr.Candidate{
+		candidate(field, fr.Model, `"2014-02"`),
+		candidate(field, fr.Scan, `"2014"`),
+		candidate(field, fr.External, `"2014-01-19"`),
+	}
+	obj := observedObject(fr.Release, field)
+	modelRows := fr.Resolve(obj, inputs)
+	requireDisplay(t, modelRows, field, fr.Model, `"2014-02"`)
+	manualRows := fr.Resolve(obj, append(inputs, candidate(field, fr.Manual, `"2015"`)))
+	requireDisplay(t, manualRows, field, fr.Manual, `"2015"`)
+	for _, tc := range []struct {
+		rows fr.Rows
+		want []string
+	}{
+		{modelRows, []string{fr.Model, fr.External, fr.Scan}},
+		{manualRows, []string{fr.Manual, fr.Model, fr.External, fr.Scan}},
+	} {
+		var layers []string
+		for _, row := range rowsFor(tc.rows, field) {
+			layers = append(layers, row.Layer)
+		}
+		if !slices.Equal(layers, tc.want) {
+			t.Errorf("日期层序为 %v，期望 %v", layers, tc.want)
+		}
+	}
+}

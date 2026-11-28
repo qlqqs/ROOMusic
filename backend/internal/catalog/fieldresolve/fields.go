@@ -32,7 +32,7 @@ type Field struct {
 	// InheritFrom 是无需程序改写时沿用显示行的原字段。
 	InheritFrom string
 	// ScanFallback 返回扫描值排在外部值之后的原因，空串表示沿用声明层序。
-	ScanFallback func(LayerRow) string
+	ScanFallback func(scan LayerRow, rows Rows) string
 	// Prepare 将旧槽位的显示值转为统一编码；失败的原文保留在无效行。
 	Prepare func(Candidate) (json.RawMessage, bool)
 }
@@ -40,6 +40,22 @@ type Field struct {
 const roleCredits = "role_credits"
 
 var rolePartLayers = []string{Manual, Model, Program}
+
+func (r *Registry) RegisterField(field Field) {
+	if field.Layers == nil {
+		field.Layers = []string{Manual, Model, Scan, External, Program}
+	}
+	if field.Kind == Date && field.ScanFallback == nil {
+		field.ScanFallback = scanDateFallback
+	}
+	for i, existing := range r.Fields {
+		if existing.Object == field.Object && existing.Name == field.Name {
+			r.Fields[i] = field
+			return
+		}
+	}
+	r.Fields = append(r.Fields, field)
+}
 
 func NewRegistry() *Registry {
 	r := &Registry{Layers: map[string]LayerRule{

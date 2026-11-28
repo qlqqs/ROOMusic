@@ -195,6 +195,71 @@ func TestPostgreSQLFieldProjectionScanNameFallback(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLFieldProjectionScanDatePrecisionFallback(t *testing.T) {
+	f := newProgramFixture(t)
+	f.enable(t)
+	app := f.application
+	_, remote := f.tagged(t)
+	const scanned, external = "2014-01", "2014-01-19"
+	remote.Date = external
+	f.source.releases[remote.ID] = remote
+	mustExec(t, app, `INSERT INTO release_scan_values(release_id,field,value)
+		VALUES($1,'release_date',to_jsonb($2::text))`, f.a, scanned)
+	mustExec(t, app, `INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+		VALUES('musicbrainz','release',$1,'/synthetic',jsonb_build_object('id',$1::text,'date',$2::text),now())`, remote.ID, external)
+	field := projectedField{f.a, "", "release_date"}
+	releasePath := "/api/v1/releases/" + f.a
+	refreshFixtureLayers(t, app, f.a)
+	field.requireLayer(t, app, expectedFieldLayer{"scan", scanned, true, true})
+	var before catalog.ReleaseDetail
+	getJSON(t, app, &f.ordinary, releasePath, &before)
+	if before.ReleaseDate == nil || *before.ReleaseDate != scanned {
+		t.Errorf("匹配前发行详情应显示扫描日期 %q，实际 %+v", scanned, before.ReleaseDates)
+	}
+
+	f.run(t)
+	f.assertRelease(t, f.a, "matched", "tag_id")
+	field.requireLayer(t, app, expectedFieldLayer{"external", external, true, true})
+	field.requireLayer(t, app, expectedFieldLayer{"scan", scanned, true, false})
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers
+		WHERE release_id=$1 AND track_id IS NULL AND field='release_date' AND layer='scan' AND evidence->>'fallback_reason'='less_precise'`, f.a)
+
+	var detail catalog.ReleaseDetail
+	getJSON(t, app, &f.ordinary, releasePath, &detail)
+	if detail.ReleaseDate == nil || *detail.ReleaseDate != external {
+		t.Errorf("匹配后发行详情应显示外部日期 %q，实际 %+v", external, detail.ReleaseDates)
+	}
+	var hasProvenance bool
+	for _, value := range detail.Provenance {
+		if value.Field != "release_date" || value.TrackID != "" {
+			continue
+		}
+		hasProvenance = true
+		if value.Layer != "external" || string(value.Value) != `"2014-01-19"` || len(value.Overridden) != 1 {
+			t.Fatalf("发行日期应显示外部值并保留扫描来历：%+v", value)
+		}
+		scan := value.Overridden[0]
+		if scan.Layer != "scan" || string(scan.Value) != `"2014-01"` || !scan.Valid || scan.Reason != "less_precise" {
+			t.Errorf("扫描日期来历应保留精度回退原因：%+v", scan)
+		}
+	}
+	if !hasProvenance {
+		t.Error("发行详情缺少日期来历")
+	}
+
+	var evidence catalog.ReleaseEvidence
+	getJSON(t, app, &f.admin, releasePath+"/evidence", &evidence)
+	for _, row := range evidence.Fields {
+		if row.Field == "release_date" && row.TrackID == "" && row.Layer == "scan" {
+			if !row.Valid || row.Shown || row.Reason != "less_precise" {
+				t.Errorf("扫描日期证据应保留精度回退原因：%+v", row)
+			}
+			return
+		}
+	}
+	t.Error("发行证据缺少扫描日期行")
+}
+
 func TestPostgreSQLFieldProjectionReaders(t *testing.T) {
 	app := newSubsonicTestApplication(t)
 	admin := setupSubsonicAdmin(t, app)
