@@ -21,7 +21,9 @@ SELECT r.id AS release_id,
                     WHERE c.id=1 AND coalesce(nullif(c.model,''),u.model,'')<>'')
         OR (EXISTS (SELECT FROM curation_correction_scopes s WHERE s.release_ids @> ARRAY[r.id] AND s.status='done')
         AND NOT EXISTS (SELECT FROM curation_correction_scopes s WHERE s.release_ids @> ARRAY[r.id] AND s.status<>'done'))) AS ready,
-   coalesce(w.status,'matched')='matched' AND m.status='matched' AND NOT m.accepted_differences && ARRAY['title_mismatch','artist_mismatch','title_artist_mismatch','tag_text_mismatch'] AS names_compared,
+   coalesce(w.status,'matched')='matched' AND m.status='matched' AS matched,
+   NOT m.accepted_differences && ARRAY['title_mismatch','artist_mismatch','title_artist_mismatch','tag_text_mismatch'] AS names_compared,
+   m.match_operation_id,
    EXISTS (SELECT FROM external_links l WHERE l.object_id=r.id AND l.source=m.source
                  AND l.object_type IN ('release','release_group_match')
                  AND (m.match_operation_id IS NULL OR l.operation_id=m.match_operation_id)) AS release_linked
@@ -43,13 +45,26 @@ BEGIN
  FROM (SELECT DISTINCT id FROM unnest(ids) id ORDER BY id) affected;
  WITH ready AS MATERIALIZED (
     SELECT * FROM catalog_attention_release_state WHERE release_id=ANY(ids) AND ready
+ ), recordings AS (
+    SELECT m.release_id,t.id AS track_id,l.id,l.operation_id,l.external_id
+    FROM ready r JOIN media m USING (release_id) JOIN tracks t ON t.medium_id=m.id
+    JOIN external_links l ON l.source='musicbrainz' AND l.object_type='track' AND l.object_id=t.id
+    WHERE r.matched
  ), layers AS MATERIALIZED (
     SELECT f.release_id,f.track_id,f.field,
        jsonb_agg(to_jsonb(f)-ARRAY['equals_shown','track_id','release_id'] ORDER BY rank,layer,source) AS rows,
-       bool_or(layer='manual' AND valid) AS manual, bool_or(equals_shown) AS verified,
+       bool_or(layer='manual' AND valid) AS manual, bool_or(f.equals_shown AND f.source='musicbrainz' AND r.matched
+          AND CASE WHEN f.track_id IS NULL THEN r.release_linked ELSE rec.id IS NOT NULL END
+          AND (NOT f.evidence ? 'snapshot_id' OR EXISTS (
+             SELECT FROM external_snapshots s JOIN external_links link ON link.source=s.source AND link.external_id=s.entity_id
+             WHERE s.id=(f.evidence->>'snapshot_id')::uuid AND (
+                s.entity_type='release' AND link.object_type='release' AND link.object_id=r.release_id
+                  AND (r.match_operation_id IS NULL OR link.operation_id=r.match_operation_id)
+                OR s.entity_type='recording' AND link.id=rec.id)))) AS verified,
        bool_or(equals_shown=false) AND bool_or(shown AND layer IN ('scan','model')) AS mismatch,
        (jsonb_agg(value) FILTER (WHERE shown))->0 AS shown
-    FROM catalog_field_layers f JOIN ready USING (release_id)
+    FROM catalog_field_layers f JOIN ready r USING (release_id)
+    LEFT JOIN recordings rec ON rec.track_id=f.track_id
     GROUP BY f.release_id,f.track_id,f.field
  ), decisions AS (
     SELECT d.release_id,NULL::uuid AS track_id,
@@ -115,13 +130,30 @@ BEGIN
  LEFT JOIN layers l ON (l.release_id,l.field)=(c.release_id,c.field) AND l.track_id IS NOT DISTINCT FROM c.track_id
  WHERE NOT coalesce(l.manual,false) AND NOT coalesce(l.verified,false)
    AND (c.track_id IS NULL OR EXISTS(SELECT FROM tracks t WHERE t.id=c.track_id AND t.source_status='present'))
-   AND NOT (coalesce(r.names_compared,false) AND (
+   AND NOT (coalesce(r.matched AND r.names_compared,false) AND (
        c.track_id IS NULL AND c.field IN ('title','album_artist') AND r.release_linked OR
-       c.field='artist' AND EXISTS(SELECT FROM release_match_credit_parts p JOIN external_links link ON link.id=p.basis_link_id
-         WHERE p.track_id=c.track_id AND p.role='track_artist' AND link.source='musicbrainz' AND p.local_text=l.shown #>> '{}')))
+       c.field='artist' AND EXISTS (
+         SELECT FROM recordings rec WHERE rec.track_id=c.track_id AND (
+           EXISTS (SELECT FROM curation_match_names n WHERE n.release_id=c.release_id AND n.target_type='track'
+             AND n.target_id=rec.track_id AND n.field='artist' AND n.mb_value=l.shown #>> '{}'
+             AND (n.basis_link_id,n.basis_operation_id,n.external_id)=(rec.id,rec.operation_id,rec.external_id))
+           OR EXISTS (SELECT FROM release_match_credit_parts p WHERE p.release_id=c.release_id AND p.track_id=rec.track_id
+             AND p.role='track_artist' AND p.basis_link_id=rec.id AND p.local_text=l.shown #>> '{}')))))
  UNION ALL
  SELECT g.release_id,NULL,'grouping','grouping',jsonb_build_object('reason',g.reason,'source_refs',g.source_refs)
- FROM release_grouping_evidence g JOIN ready USING (release_id) WHERE nullif(btrim(g.reason),'') IS NOT NULL
+ FROM release_grouping_evidence g JOIN ready USING (release_id) JOIN releases r ON r.id=g.release_id
+ WHERE nullif(btrim(g.reason),'') IS NOT NULL AND NOT (g.reason='same_directory_conflict' AND EXISTS (
+    -- 同一来源目录的拆分成员全部同组，且有仍生效的人工归入操作。
+    SELECT FROM releases peer JOIN release_grouping_evidence e ON e.release_id=peer.id AND e.reason=g.reason
+    WHERE (peer.source_root_id,peer.relative_directory)=(r.source_root_id,r.relative_directory)
+      AND EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=peer.id AND t.source_status='present')
+    HAVING count(*)>1 AND bool_and(peer.group_id=r.group_id) AND bool_or((
+       SELECT o.after_state->>'action'='join' AND o.after_state->>'group_id'=peer.group_id::text
+          AND ((o.origin->>'source') IS DISTINCT FROM 'curation' OR o.origin ? 'confirmed_by')
+       FROM operations o WHERE o.target_type='release' AND o.target_id=peer.id AND o.operation_type='release_group_change'
+         AND NOT EXISTS (SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)
+       ORDER BY o.result_revision DESC LIMIT 1)) IS TRUE
+ ))
  UNION ALL
  SELECT release_id,id,'missing_tracks','missing',jsonb_build_object('seen_at',(extract(epoch FROM observed_at)*1000000)::bigint,
       'source_root_id',source_root_id,'relative_path',relative_path,'cue_sheet_path',cue_sheet_path,'cue_index_frames',cue_index_frames)
@@ -191,7 +223,21 @@ CREATE TRIGGER attention_match_result AFTER INSERT OR UPDATE OF status,accepted_
  FOR EACH ROW EXECUTE FUNCTION catalog_attention_state_changed();
 CREATE TRIGGER attention_scope AFTER INSERT OR UPDATE OF status,result,release_ids OR DELETE ON curation_correction_scopes
  FOR EACH ROW EXECUTE FUNCTION catalog_attention_state_changed();
-CREATE TRIGGER attention_match_link AFTER INSERT OR DELETE ON external_links
+-- 名字核对按发行批量写入，每条语句只为同一发行重算一次。
+CREATE FUNCTION catalog_attention_names_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE ids uuid[];
+BEGIN
+ SELECT array_agg(DISTINCT release_id) INTO ids FROM changed_names WHERE target_type='track' AND field='artist';
+ IF ids IS NOT NULL THEN PERFORM catalog_refresh_attention(ids); END IF;
+ RETURN NULL;
+END $$;
+CREATE TRIGGER attention_names_inserted AFTER INSERT ON curation_match_names REFERENCING NEW TABLE AS changed_names
+ FOR EACH STATEMENT EXECUTE FUNCTION catalog_attention_names_changed();
+CREATE TRIGGER attention_names_updated AFTER UPDATE ON curation_match_names REFERENCING NEW TABLE AS changed_names
+ FOR EACH STATEMENT EXECUTE FUNCTION catalog_attention_names_changed();
+CREATE TRIGGER attention_names_deleted AFTER DELETE ON curation_match_names REFERENCING OLD TABLE AS changed_names
+ FOR EACH STATEMENT EXECUTE FUNCTION catalog_attention_names_changed();
+CREATE TRIGGER attention_match_link AFTER INSERT OR UPDATE OF external_id,operation_id OR DELETE ON external_links
  FOR EACH ROW EXECUTE FUNCTION catalog_attention_state_changed();
 CREATE TRIGGER attention_model AFTER UPDATE OF model,enabled_by ON curation_settings
  FOR EACH ROW EXECUTE FUNCTION catalog_attention_state_changed();

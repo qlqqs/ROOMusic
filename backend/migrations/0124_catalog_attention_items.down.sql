@@ -1,5 +1,9 @@
 DROP TRIGGER attention_user_model ON steward_user_settings;
 DROP TRIGGER attention_model ON curation_settings;
+DROP TRIGGER attention_names_deleted ON curation_match_names;
+DROP TRIGGER attention_names_updated ON curation_match_names;
+DROP TRIGGER attention_names_inserted ON curation_match_names;
+DROP FUNCTION catalog_attention_names_changed();
 DROP TRIGGER attention_match_link ON external_links;
 DROP TRIGGER attention_scope ON curation_correction_scopes;
 DROP TRIGGER attention_match_result ON curation_release_match_results;
