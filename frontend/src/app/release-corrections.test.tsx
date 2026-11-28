@@ -45,11 +45,22 @@ describe("编辑发行信息：入口与读取", () => {
     expect(api.requestsTo("GET", /\/corrections$/)).toHaveLength(0);
   });
 
-  it("有自动补全的值时：写出当前显示的值与来源，那一项叫“使用自动补全的值”，不出现“确认扫描值”；其他字段照旧（M7 E1）", async () => {
+  it("显示的是自动补全的值时：写出当前显示的值与来源，那一项叫“使用自动补全的值”，不出现“确认扫描值”；自动值被扫描值盖住时照旧（M7 E1）", async () => {
     const { api } = setup();
-    // 修正状态取自后端样本（标题有自动值，年份被自动设空），只改成这个版本的 ID。
-    const body = sampleBody("corrections/get-auto") as { release_id: string; fields: { field: string; uncertain: boolean }[] };
-    api.on("GET", correctionsPath, () => jsonResponse(200, { ...body, release_id: releaseId, fields: body.fields.map((item) => ({ ...item, uncertain: item.field === "title" })) }));
+    // 修正状态取自后端样本（标题与年份都有自动值），只改成这个版本的 ID。样本里扫描值盖住了自动值；
+    // 这里把标题的当前显示改成自动值（本地没有可用的标题时的情形），年份保持被盖住。
+    const body = sampleBody("corrections/get-auto") as { release_id: string; fields: { field: string; uncertain: boolean; auto: { value?: unknown } | null; effective_value: unknown }[] };
+    api.on("GET", correctionsPath, () =>
+      jsonResponse(200, {
+        ...body,
+        release_id: releaseId,
+        fields: body.fields.map((item) => ({
+          ...item,
+          uncertain: item.field === "title" || item.field === "year",
+          effective_value: item.field === "title" ? (item.auto?.value ?? item.effective_value) : item.effective_value,
+        })),
+      }),
+    );
     const user = userEvent.setup();
     renderApp({ path: `/albums/${groupId}` });
     await screen.findByRole("heading", { level: 1, name: "Sample Symphonies" });
@@ -60,6 +71,11 @@ describe("编辑发行信息：入口与读取", () => {
     expect(title.getByText(/自动补全 · fixture-catalog/)).toBeTruthy();
     expect(title.getByRole("radio", { name: "使用自动补全的值" })).toBeTruthy();
     expect(title.queryByRole("button", { name: /确认扫描值/ })).toBeNull();
+    // 年份的自动值（设空）被扫描值盖住：与没有自动值相同。
+    const year = field(dialog, "年份");
+    expect(year.getByRole("radio", { name: "使用扫描值" })).toBeTruthy();
+    expect(year.queryByText(/自动补全/)).toBeNull();
+    expect(year.getByRole("button", { name: /确认扫描值/ })).toBeTruthy();
     expect(field(dialog, "厂牌").getByRole("radio", { name: "使用扫描值" })).toBeTruthy();
     expect(field(dialog, "厂牌").queryByText(/自动补全/)).toBeNull();
   });
@@ -405,57 +421,54 @@ describe("撤销与人工修正的标记", () => {
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
   });
 
-  it("有人工修正的字段在发行信息、头部与证据里都标出“人工修正”，所有登录成员可见；证据照旧记录扫描结论", async () => {
+  it("有人工修正的字段在发行信息与头部都带“人工修改”图标，所有登录成员可见", async () => {
     const { catalog, governance } = setup({ role: "user" });
     respondToCorrect(governance, releaseId, "00000000-0000-4000-8000-0000000000c3", {
       expected_revision: 1,
       changes: { genre: { mode: "set", value: ["Romantic"] }, label: { mode: "set", value: "Corrected Label" }, year: { mode: "set", value: 1975 }, title: { mode: "set", value: "Sample Symphonies (corrected)" } },
     });
-    expect(catalog.releases.get(releaseId)?.corrected_fields).toEqual(["title", "year", "genre", "label"]);
+    expect(catalog.releases.get(releaseId)?.field_layers).toEqual({ title: { layer: "manual" }, year: { layer: "manual" }, genre: { layer: "manual" }, label: { layer: "manual" } });
     const user = userEvent.setup();
     renderApp({ path: `/albums/${groupId}` });
     await screen.findByRole("heading", { level: 1, name: "Sample Symphonies (corrected)" });
     await screen.findByText("Track 1-01");
 
     const facts = within(screen.getByRole("region", { name: "发行信息" }));
-    expect(facts.getByText("厂牌").nextElementSibling?.textContent).toContain("Corrected Label");
-    expect(facts.getByText("厂牌").nextElementSibling?.textContent).toContain("人工修正");
-    expect(facts.getByText("条码").nextElementSibling?.textContent).not.toContain("人工修正");
-    // 流派只写在页头概况里（侧栏不重复），人工修正的标记跟着它。
+    const labelValue = facts.getByText("厂牌").nextElementSibling as HTMLElement;
+    expect(labelValue.textContent).toContain("Corrected Label");
+    expect(within(labelValue).getByRole("img", { name: "人工修改" })).toBeTruthy();
+    expect(within(facts.getByText("条码").nextElementSibling as HTMLElement).queryByRole("img")).toBeNull();
+    // 流派只写在页头概况里（侧栏不重复），来源图标跟着它。
     expect(facts.queryByText("流派")).toBeNull();
     const overview = screen.getByRole("list", { name: "概况" });
     expect(overview.textContent).toContain("1975");
     const genreFact = Array.from(overview.querySelectorAll("li")).find((item) => item.textContent?.startsWith("流派："));
     expect(genreFact?.textContent).toContain("Romantic");
-    expect(genreFact?.textContent).toContain("人工修正");
-
-    await user.click(screen.getByText("来源与证据"));
-    const evidence = await screen.findByRole("table", { name: "证据摘要" });
-    const rowOf = (name: string) => within(evidence).getByRole("rowheader", { name: prefixed(name) }).closest("tr");
-    expect(rowOf("标题")?.textContent).toContain("人工修正");
-    expect(rowOf("年份")?.textContent).toContain("人工修正");
-    expect(rowOf("专辑艺人")?.textContent).not.toContain("人工修正");
-    expect(screen.getByText(/标有“人工修正”的字段，页面上显示的是改过的值/)).toBeTruthy();
+    expect(within(genreFact as HTMLElement).getByRole("img", { name: "人工修改" })).toBeTruthy();
     // 普通成员看不到谁改的，也没有任何编辑入口。
     expect(await albumAdminActions(user)).toEqual([]);
     expect(screen.queryByText("curator")).toBeNull();
   });
 
-  it("显示的值来自自动整理的字段标出“自动补全”（M7 E1）；同一字段有人工修正时仍是“人工修正”；没有自动补全时不出现", async () => {
+  it("显示的值来自外部资料、模型或程序时带各自的图标；扫描值不带", async () => {
     const { catalog, governance } = setup({ role: "user" });
     respondToCorrect(governance, releaseId, "00000000-0000-4000-8000-0000000000c4", { expected_revision: 1, changes: { label: { mode: "set", value: "Corrected Label" } } });
     const detail = catalog.releases.get(releaseId);
     if (detail === undefined) throw new Error("没有这个版本");
-    catalog.releases.set(releaseId, { ...detail, year: 2001, barcode: "4988000000000", auto_fields: ["year", "barcode"] });
-    const user = userEvent.setup();
+    catalog.releases.set(releaseId, {
+      ...detail,
+      year: 2001,
+      barcode: "4988000000000",
+      field_layers: { ...detail.field_layers, year: { layer: "external", source: "musicbrainz" }, barcode: { layer: "external", source: "musicbrainz" }, edition: { layer: "model" }, catalog_number: { layer: "scan" } },
+    });
     renderApp({ path: `/albums/${groupId}` });
     await screen.findByText("Track 1-01");
     const facts = within(screen.getByRole("region", { name: "发行信息" }));
-    expect(facts.getByText("厂牌").nextElementSibling?.textContent).toContain("人工修正");
-    expect(facts.getByText("厂牌").nextElementSibling?.textContent).not.toContain("自动补全");
-    expect(facts.getByText("条码").nextElementSibling?.textContent).toContain("自动补全");
-    expect(screen.getByRole("list", { name: "概况" }).textContent).toContain("自动补全");
-    await user.click(screen.getByText("来源与证据"));
-    expect(screen.getByText(/标有“自动补全”的字段/)).toBeTruthy();
+    const value = (name: string) => facts.getByText(name).nextElementSibling as HTMLElement;
+    expect(within(value("厂牌")).getByRole("img", { name: "人工修改" })).toBeTruthy();
+    expect(within(value("条码")).getByRole("img", { name: "来自 MusicBrainz" })).toBeTruthy();
+    expect(within(value("版本说明")).getByRole("img", { name: "模型修正" })).toBeTruthy();
+    expect(within(value("编号")).queryByRole("img")).toBeNull();
+    expect(within(screen.getByRole("list", { name: "概况" })).getByRole("img", { name: "来自 MusicBrainz" })).toBeTruthy();
   });
 });

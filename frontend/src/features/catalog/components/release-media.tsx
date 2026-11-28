@@ -3,7 +3,7 @@ import { formatCount } from "../../../shared/lib/number";
 import { StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { ArtistRefDTO, ReleaseMediumDTO, ReleaseTrackDTO } from "../api/decoders";
 import { formatDuration } from "../../../shared/lib/duration";
-import { mediumHeading, totalDuration, type FieldMarks } from "../format";
+import { mediumHeading, totalDuration } from "../format";
 import { ownTrackCredits, sharedTrackCredits } from "../track-credits";
 import { ArtistNames } from "./artist-names";
 import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
@@ -158,7 +158,7 @@ const TrackRow = memo(function TrackRow({
   highlighted: boolean;
 }) {
   // 作品里的曲目在作品小标题下面，行内只写乐章名；标题被人工修正或自动补全过（M7 I）时写修正后的标题。
-  const marks: FieldMarks = { corrected: track.corrected_fields ?? [], auto: track.auto_fields };
+  const marks = track.field_layers;
   const titleMarked = hasFieldMark(marks, "title");
   const shownTitle = titleMarked ? track.title : (track.work?.movement ?? track.title);
   const title = shownTitle.trim() === "" ? "（无标题）" : shownTitle;
@@ -215,7 +215,7 @@ const TrackRow = memo(function TrackRow({
         {marker === undefined ? null : <VisuallyHidden>{marker}</VisuallyHidden>}
         {selected ? <VisuallyHidden>，已选中</VisuallyHidden> : null}
         {cueTag ? <StatusTag>CUE 分轨</StatusTag> : null}
-        {titleMarked ? <FieldMarkTag marks={marks} field="title" /> : null}
+        {titleMarked ? <FieldMarkTag layers={marks} field="title" /> : null}
       </p>
       {/* 宽版面里 display: contents，两栏直接对齐表头；窄版面里成为标题下一行“艺人 · 作曲”（艺人与专辑艺人相同时不写）。 */}
       <div className={styles.meta}>
@@ -225,7 +225,7 @@ const TrackRow = memo(function TrackRow({
               <>
                 <VisuallyHidden>艺人：</VisuallyHidden>
                 <ArtistNames text={artist} refs={track.artist_refs} />
-                <FieldMarkTag marks={marks} field="artist" />
+                <FieldMarkTag layers={marks} field="artist" />
               </>
             )}
           </p>
@@ -241,6 +241,7 @@ const TrackRow = memo(function TrackRow({
                     <ArtistNames text={credit.name} refs={credit.artist_refs} />
                   </span>
                 ))}
+                <FieldMarkTag layers={marks} field="role_credits" />
               </>
             )}
           </p>
@@ -387,7 +388,7 @@ export function ReleaseMedia({ media, albumArtist, albumArtistRefs, renderTrackA
     return {
       albumArtistIds,
       withArtist: tracks.some((track) => !sameArtist(track, albumArtist, albumArtistIds) ||
-        hasFieldMark({ corrected: track.corrected_fields ?? [], auto: track.auto_fields }, "artist")),
+        hasFieldMark(track.field_layers, "artist")),
       withComposer: tracks.some((track) => composersOf(track, sharedCredits).length > 0),
       sharedCredits,
       allCue: allCueTracks(media),

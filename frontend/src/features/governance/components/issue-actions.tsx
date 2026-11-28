@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui";
 import type { CorrectableField, FieldIssueDTO, ReleaseIssuesDTO } from "../api/decoders";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
-import { correctionFieldLabels, reviewableIssueLabels } from "../labels";
+import { correctionFieldLabels, reviewIssueLabel } from "../labels";
 import { EditReleaseDialog } from "./edit-release-dialog";
 import type { ReviewSubject } from "./release-issues-detail";
 import styles from "./issue-actions.module.css";
@@ -25,7 +25,7 @@ function confirmText(subject: ReviewSubject): string {
 }
 
 export function ReviewAction({ subject, release, commands }: { subject: ReviewSubject; release: ReleaseRef; commands: ReleaseCommands }) {
-  const label = reviewableIssueLabels[subject.issue];
+  const label = reviewIssueLabel(subject.issue);
   const rowRef = useRef<HTMLDivElement>(null);
   const hadFocus = useRef(false);
   // 核对或取消之后按钮换成另一个（标记为已核对 ↔ 取消核对），被点的按钮已不在页面上，焦点会掉回页面顶部：

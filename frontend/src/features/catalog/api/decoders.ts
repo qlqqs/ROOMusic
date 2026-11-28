@@ -189,7 +189,7 @@ const workDecoder = d.object({
   movement: d.nullable(d.string()),
 });
 
-type FieldJSON = string | number | boolean | null | FieldJSON[] | { [key: string]: FieldJSON };
+export type FieldJSON = string | number | boolean | null | FieldJSON[] | { [key: string]: FieldJSON };
 const fieldJSON: d.Decoder<FieldJSON> = (value, path) => {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") return d.number()(value, path);

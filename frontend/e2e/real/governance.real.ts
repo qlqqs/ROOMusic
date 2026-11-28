@@ -88,7 +88,7 @@ test("页面上修改标题：重新扫描之后仍是修正值而扫描值随�
   const rescanned = (await catalog(page.request)).find((item) => item.release.id === alphaAlbum.releaseId);
   expect(rescanned, "重新扫描后仍是同一个发行").toBeDefined();
   expect(rescanned?.release.title).toBe(corrected);
-  expect(rescanned?.release.corrected_fields).toContain("title");
+  expect(rescanned?.release.field_layers.title?.layer).toBe("manual");
   expect(await titleField(page.request, alphaAlbum.releaseId)).toMatchObject({ scan_value: remastered, correction: { mode: "set", value: corrected }, effective_value: corrected });
   await page.reload();
   await expect(level1(page, corrected)).toBeVisible();

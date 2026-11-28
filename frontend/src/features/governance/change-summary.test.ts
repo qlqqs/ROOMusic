@@ -206,7 +206,7 @@ describe("自动整理的记录（M7 A）", () => {
     expect(changeLines(written)).toEqual([
       "年份：（空） → 1998",
       "厂牌：Old Label → （空）（留空）",
-      "标题：自动值 无 → Source Title（人工修正优先，显示不变）",
+      "标题：自动值 无 → Source Title（页面显示的仍是人工修改或文件里的值）",
     ]);
   });
 
@@ -214,7 +214,7 @@ describe("自动整理的记录（M7 A）", () => {
     expect(revertLines(written)).toEqual([
       "年份：1998 → （空）（取消自动补全）",
       "厂牌：（空） → Old Label",
-      "标题：自动值 Source Title → 无（人工修正优先，显示不变）",
+      "标题：自动值 Source Title → 无（页面显示的仍是人工修改或文件里的值）",
     ]);
   });
 
@@ -225,7 +225,7 @@ describe("自动整理的记录（M7 A）", () => {
         fields: [{ field: "genre", before: { auto: null, effective: ["Jazz", "Blues"] }, after: { auto: { mode: "set", value: ["Rock"], operation_id: OP }, effective: ["Jazz", "Blues"] } }],
       },
     };
-    expect(changeLines(genres)).toEqual(["流派：自动值 无 → Rock（人工修正优先，显示不变）"]);
+    expect(changeLines(genres)).toEqual(["流派：自动值 无 → Rock（页面显示的仍是人工修改或文件里的值）"]);
   });
 
   it("来源标签带来源标识；标识缺失时只写“自动整理”", () => {
@@ -396,13 +396,14 @@ describe("自动整理的记录：后端样本", () => {
   it("类型名、来源标签与改动", () => {
     expect(operationTypeLabel(written)).toBe("自动补全发行信息");
     expect(operationOriginLabel(written.origin)).toBe("自动整理 · fixture-catalog");
-    expect(changeLines(written)).toEqual(["标题：Album A → 合成自动标题", "年份：1998 → （空）（留空）"]);
+    // 样本里文件有标题与年份：外部值排在后面，写入后显示不变，只写自动值本身的变化。
+    expect(changeLines(written)).toEqual(["标题：自动值 无 → 合成自动标题（页面显示的仍是人工修改或文件里的值）", "年份：自动值 无 → 留空（页面显示的仍是人工修改或文件里的值）"]);
   });
 
   it("撤销记录写恢复成了什么；两条都不能再撤销，各有原因", () => {
     expect(operationTypeLabel(revert)).toBe("撤销自动补全");
     expect(operationOriginLabel(revert.origin)).toBeNull();
-    expect(changeLines(revert)).toEqual(["标题：合成自动标题 → Album A（取消自动补全）", "年份：（空） → 1998（取消自动补全）"]);
+    expect(changeLines(revert)).toEqual(["标题：自动值 合成自动标题 → 无（页面显示的仍是人工修改或文件里的值）", "年份：自动值 留空 → 无（页面显示的仍是人工修改或文件里的值）"]);
     expect(notRevertibleReason(written)).toBe("已撤销");
     expect(notRevertibleReason(revert)).toBe("已完成");
   });

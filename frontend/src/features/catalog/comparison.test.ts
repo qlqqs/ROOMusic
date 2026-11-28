@@ -9,7 +9,7 @@ const sample = decodeReleaseComparison(sampleBody("release-groups/comparison"));
 function version(index: number, overrides: Partial<ComparedReleaseDTO> = {}): ComparedReleaseDTO {
   const base = sample.releases[1];
   if (base === undefined) throw new Error("样本里没有第二个版本");
-  return { ...base, id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, corrected_fields: [], ...overrides };
+  return { ...base, id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, field_layers: {}, ...overrides };
 }
 
 const rowOf = (rows: ReturnType<typeof comparisonRows>, key: string) => rows.find((row) => row.key === key);
@@ -57,9 +57,9 @@ describe("对比表的行", () => {
     const year = rowOf(rows, "year");
     expect(year?.cells.map((cell) => cell.lines)).toEqual([[], ["2001"], ["2005"]]);
     expect(year?.cells.map((cell) => cell.differs)).toEqual([false, true, true]);
-    expect(year?.cells[0]?.corrected).toBe(true);
-    expect(rowOf(rows, "title")?.cells.map((cell) => cell.corrected)).toEqual([true, false, false]);
-    expect(rowOf(rows, "label")?.cells.map((cell) => [cell.lines, cell.corrected])).toEqual([[["Corrected Label"], true], [[], false], [[], false]]);
+    expect(year?.cells[0]?.layer?.layer).toBe("manual");
+    expect(rowOf(rows, "title")?.cells.map((cell) => cell.layer?.layer === "manual")).toEqual([true, false, false]);
+    expect(rowOf(rows, "label")?.cells.map((cell) => [cell.lines, cell.layer?.layer === "manual"])).toEqual([[["Corrected Label"], true], [[], false], [[], false]]);
     expect(rowOf(rows, "content")?.cells.map((cell) => cell.lines[0])).toEqual(["2 张介质 · 3 首曲目", "1 张介质 · 1 首曲目", "1 张介质 · 2 首曲目"]);
     expect(rowOf(rows, "duration")?.cells.map((cell) => cell.lines[0])).toEqual(["12:00", "4:00", "4:00"]);
     expect(rowOf(rows, "formats")?.cells.map((cell) => cell.lines)).toEqual([["FLAC · 16 bit / 44.1 kHz"], ["FLAC · 16 bit / 44.1 kHz"], ["FLAC · 16 bit / 44.1 kHz"]]);
@@ -126,10 +126,10 @@ describe("对比表的行", () => {
     expect(formats?.cells.map((cell) => cell.differs)).toEqual([false, true, false, true]);
   });
 
-  it("介质与曲目的数量按千位分隔；没有人工修正的字段不标记", () => {
+  it("介质与曲目的数量按千位分隔；没有显示层的字段不标记", () => {
     const rows = comparisonRows([version(1, { medium_count: 1, track_count: 1234 }), version(2, { medium_count: 12, track_count: 5 })]);
     expect(rowOf(rows, "content")?.cells.map((cell) => cell.lines[0])).toEqual(["1 张介质 · 1,234 首曲目", "12 张介质 · 5 首曲目"]);
-    expect(rows.flatMap((row) => row.cells).some((cell) => cell.corrected)).toBe(false);
+    expect(rows.flatMap((row) => row.cells).some((cell) => cell.layer !== undefined)).toBe(false);
   });
 
   it("介质按显示名列出；每个版本的来源类型与介质类型都相同时只留一行“介质”", () => {
@@ -144,14 +144,14 @@ describe("对比表的行", () => {
     expect(rowOf(split, "media_type")?.label).toBe("介质类型");
   });
 
-  it("人工修正：专辑艺人的修正标在专辑艺人行；来源类型与介质类型没有可修正字段，从不标记", () => {
+  it("来源标记按各版本的显示层：人工、模型、外部各自标出，扫描值不标", () => {
     const rows = comparisonRows([
-      version(1, { album_artist: "A", corrected_fields: ["album_artist"], source_type: "physical", media_type: "cd" }),
-      version(2, { album_artist: "B", corrected_fields: ["source_type", "media_type"], source_type: "digital", media_type: "web" }),
+      version(1, { album_artist: "A", field_layers: { album_artist: { layer: "manual" }, media_type: { layer: "model" } }, source_type: "physical", media_type: "vinyl" }),
+      version(2, { album_artist: "B", field_layers: { album_artist: { layer: "scan" }, label: { layer: "external", source: "musicbrainz" } }, label: "Label", source_type: "digital", media_type: "web" }),
     ]);
-    expect(rowOf(rows, "album_artist")?.cells.map((cell) => cell.corrected)).toEqual([true, false]);
-    expect(rowOf(rows, "source_type")?.cells.map((cell) => cell.corrected)).toEqual([false, false]);
-    expect(rowOf(rows, "media_type")?.cells.map((cell) => cell.corrected)).toEqual([false, false]);
+    expect(rowOf(rows, "album_artist")?.cells.map((cell) => cell.layer?.layer)).toEqual(["manual", "scan"]);
+    expect(rowOf(rows, "media_type")?.cells.map((cell) => cell.layer?.layer)).toEqual(["model", undefined]);
+    expect(rowOf(rows, "label")?.cells.map((cell) => cell.layer)).toEqual([undefined, { layer: "external", source: "musicbrainz" }]);
   });
 
   it("只有一个版本时没有差异", () => {

@@ -59,19 +59,59 @@ export const creditDetailLabel = labeller({
   libretto: "剧本",
 });
 
-/** 证据所说明的字段：与发行版本详情里的同名字段一一对应。 */
+/** 取值来历里的字段（统一字段名，与 field_layers、provenance 的键相同）。 */
 export const evidenceFieldLabel = labeller({
   title: "标题",
+  album_title: "专辑名",
   artist: "艺人",
   album_artist: "专辑艺人",
   year: "年份",
+  release_date: "发行日期",
+  first_release_date: "首发日期",
   genre: "流派",
   label: "厂牌",
   catalog_number: "编号",
   edition: "版本说明",
   barcode: "条码",
+  album_types: "类型",
   source_type: "来源类型",
   media_type: "介质类型",
+  country: "地区",
+  status: "发行状态",
+  packaging: "包装",
+  language: "语言",
+  script: "文字",
+  release_group_title: "发行组标题",
+  media_formats: "碟格式",
+  disc_ids: "碟 ID",
+  artwork: "封面",
+  role_credits: "角色署名",
+  track_number: "曲号",
+  disc_number: "碟号",
+  duration_ms: "时长",
+  lyrics: "歌词",
+  isrc: "ISRC",
+  recording_title: "录音标题",
+  works: "作品",
+});
+
+/** 取值来历里的层：页面显示的值来自哪一层。外部层的来源名另写（如 MusicBrainz）。 */
+export const fieldLayerName = labeller({
+  manual: "人工修改",
+  model: "模型修正",
+  scan: "扫描",
+  external: "外部资料",
+  program: "程序推断",
+});
+
+/** 某一层的值为什么没有用上：失效的原因，或排在后面的原因。 */
+export const layerReasonLabel = labeller({
+  stale: "文件已改动，这个值已过期",
+  withdrawn: "已撤回",
+  scope_invalid: "所属的修正已失效",
+  invalid_value: "值不合格式",
+  placeholder: "扫描到的是占位文字",
+  low_trust_source: "扫描来源不可靠",
 });
 
 /** 取值的出处。带 fallback 的是整理时没有找到可靠来源、退而采用的推断。 */
@@ -88,18 +128,23 @@ export const evidenceSourceLabel = labeller({
   path_order_fallback: "路径顺序（推断）",
   display_fallback: "默认显示值（推断）",
   default_fallback: "默认值（推断）",
+  // 曲目字段的出处：读到标签的文件格式与标签块。
+  flac_vorbis_comment: "FLAC 标签",
+  ogg_vorbis_comment: "Ogg 标签",
+  opus_tags: "Opus 标签",
+  mp3_id3v2: "MP3 标签（ID3v2）",
+  mp3_id3v1: "MP3 标签（ID3v1）",
+  ape_apev2: "APE 标签",
+  wavpack_apev2: "WavPack 标签",
+  wav_info: "WAV 信息块",
+  cue: "CUE 文件",
+  cue_virtual: "CUE 分轨",
 });
 
 export const confidenceLabel = labeller({
   high: "高",
   medium: "中",
   low: "低",
-});
-
-/** 整理时对这个字段的处理：不确定时仍然采用了一个值，所以“需要关注”只是提示核对。 */
-export const evidenceActionLabel = labeller({
-  auto_apply: "直接采用",
-  uncertain_apply: "不确定，已暂时采用",
 });
 
 /** 字段证据与归组证据里的原因码。 */

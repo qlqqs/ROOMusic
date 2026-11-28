@@ -116,8 +116,16 @@ describe("元数据页：列表与筛选", () => {
     expect(within(status).getByRole("link", { name: "待处理，2 个版本" }).getAttribute("aria-current")).toBe("page");
     expect(within(status).getByRole("link", { name: "已核对，0 个版本" }).getAttribute("aria-current")).toBeNull();
     const categories = screen.getByRole("navigation", { name: "问题类别" });
-    expect(within(categories).getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual(["全部，2 个版本", "字段，2 个版本", "归组，1 个版本", "缺失曲目，1 个版本"]);
-    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "1", "1"]);
+    expect(within(categories).getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
+      "全部，2 个版本",
+      "字段，2 个版本",
+      "拿不准的字段，2 个版本",
+      "模型与外部不一致，0 个版本",
+      "模型修正未通过核对，0 个版本",
+      "归组，1 个版本",
+      "缺失曲目，1 个版本",
+    ]);
+    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "1", "1"]);
     expect(screen.getByText("共 2 个版本")).toBeTruthy();
     expect(screen.getByText("从列表里选一个版本。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30");
@@ -221,7 +229,7 @@ describe("元数据页：详情", () => {
     expect(within(detail).getByText(/需要关注：3/)).toBeTruthy();
     expect(within(detail).getByRole("link", { name: "打开这张专辑" }).getAttribute("href")).toBe(`/albums/${albumA().id}?release=${releaseOf(albumA())}`);
 
-    const fields = within(detail).getByRole("region", { name: "拿不准的字段 1" });
+    const fields = within(detail).getByRole("region", { name: "需要核对的字段 1" });
     const media = within(within(fields).getByText("介质类型").closest("li") as HTMLElement);
     expect(media.getByText("介质类型")).toBeTruthy();
     expect(media.getByText("候选值互相不一致")).toBeTruthy();
@@ -415,14 +423,14 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const user = userEvent.setup();
     markUncertain(governance, releaseOf(albumB()), ["title"]);
     const { history } = renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
-    const fields = sectionOf(await detailOf("Alpha Suites"), "拿不准的字段 1");
+    const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
     await user.click(within(fields).getByRole("button", { name: "确认是 CD：介质类型" }));
     expect(await screen.findByText(/已把“介质类型”标记为已核对/)).toBeTruthy();
     // 只有来源或介质类型时没有“编辑发行信息”：那两个字段不能在编辑里修改。
     expect(within(await detailOf("Alpha Suites")).queryByRole("button", { name: "编辑发行信息" })).toBeNull();
 
     await user.click(within(issueList()).getByRole("link", { name: /Beta Quartets/ }));
-    await user.click(within(sectionOf(await detailOf("Beta Quartets"), "拿不准的字段 1")).getByRole("button", { name: "在编辑发行信息里处理标题" }));
+    await user.click(within(sectionOf(await detailOf("Beta Quartets"), "需要核对的字段 1")).getByRole("button", { name: "在编辑发行信息里处理标题" }));
     const dialog = await screen.findByRole("dialog", { name: /编辑发行信息/ });
     const title = await within(dialog).findByRole("group", { name: "标题" });
     expect(title.hasAttribute("data-focused")).toBe(true);
@@ -445,6 +453,41 @@ describe("元数据页：核对、取消核对与撤销", () => {
     await user.click(next);
     expect(await detailOf("Alpha Suites")).toBeTruthy();
     expect(history.location.search).toBe(`?release=${releaseOf(albumA())}`);
+  });
+
+  it("字段条目写明种类与所在曲目，用条目自己的核对键核对", async () => {
+    const { api, governance } = setup();
+    const releaseId = releaseOf(albumA());
+    const detail = respondToReleaseIssues(governance, releaseId).body as { fields: Record<string, unknown>[] } & Record<string, unknown>;
+    const trackId = "00000000-0000-4000-8000-0000000000f1";
+    const mismatch = {
+      kind: "model_external_mismatch",
+      track_id: trackId,
+      track_title: "Prelude",
+      disc: 1,
+      position: 2,
+      issue: `model_external_mismatch:${trackId}:title`,
+      field: "title",
+      value: "Prelude",
+      reason_code: null,
+      candidates: [],
+      candidate_track_counts: null,
+      reviewable: true,
+      basis: "a".repeat(64),
+      status: "open",
+      review: null,
+    };
+    api.on("GET", new RegExp(`^/api/v1/releases/${releaseId}/issues$`), () => jsonResponse(200, { ...detail, fields: [mismatch] }));
+    api.on("POST", reviewPath(releaseId), () => jsonResponse(503, { error: { code: "database_unavailable", message: "x" } }));
+    const user = userEvent.setup();
+    renderApp({ path: `/issues?release=${releaseId}` });
+    const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
+    expect(within(fields).getByText("第 1 张第 2 首《Prelude》 · 标题")).toBeTruthy();
+    expect(within(fields).getByText("模型与外部不一致")).toBeTruthy();
+    await user.click(within(fields).getByRole("button", { name: "确认是 Prelude：曲目的标题（模型与外部不一致）" }));
+    await waitFor(() => expect(api.requestsTo("POST", reviewPath(releaseId))).toHaveLength(1));
+    const [request] = api.requestsTo("POST", reviewPath(releaseId));
+    expect(request?.body).toEqual({ expected_revision: 1, issue: `model_external_mismatch:${trackId}:title`, action: "review", basis: "a".repeat(64) });
   });
 
   it("核对当前筛选的最后一项后仍保留已处理行，没有下一项", async () => {

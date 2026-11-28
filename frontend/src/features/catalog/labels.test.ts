@@ -6,9 +6,10 @@ import {
   codecLabel,
   confidenceLabel,
   creditRoleLabel,
-  evidenceActionLabel,
   evidenceFieldLabel,
   evidenceSourceLabel,
+  fieldLayerName,
+  layerReasonLabel,
   reasonCodeLabel,
 } from "./labels";
 
@@ -19,7 +20,8 @@ describe("词表标签", () => {
     ["证据来源", evidenceSourceLabel, "filename_fallback", "文件名（推断）"],
     ["证据来源", evidenceSourceLabel, "compilation", "合辑"],
     ["可信度", confidenceLabel, "medium", "中"],
-    ["处理方式", evidenceActionLabel, "uncertain_apply", "不确定，已暂时采用"],
+    ["取值层", fieldLayerName, "program", "程序推断"],
+    ["未用上的原因", layerReasonLabel, "stale", "文件已改动，这个值已过期"],
     ["原因码", reasonCodeLabel, "inconsistent_candidates", "候选值互相不一致"],
     ["归组方式", candidateKindLabel, "box_leaf", "套装里的子目录"],
     ["归组方式", candidateKindLabel, "format_split", "同一目录按格式分开"],
@@ -49,7 +51,7 @@ describe("词表标签", () => {
   });
 
   it("后端样本里出现过的取值都有中文名（样本之外新增的取值会原样显示）", () => {
-    // releases/get-auto 录在自动整理的夹具里，它的证据是合成的占位字段名，不是扫描会产生的取值。
+    // releases/get-auto 录在自动整理的夹具里，它的来历是合成的占位字段名，不是扫描会产生的取值。
     const names = listApiSampleNames().filter((name) => (name.startsWith("releases/get") && name !== "releases/get-auto") || name === "releases/evidence");
     expect(names.length).toBeGreaterThan(0);
     const unknown: string[] = [];
@@ -62,19 +64,21 @@ describe("词表标签", () => {
         const evidence = decodeReleaseEvidence(body);
         for (const field of evidence.fields) {
           check(evidenceFieldLabel, field.field, "field");
-          check(evidenceSourceLabel, field.source, "source");
-          check(confidenceLabel, field.confidence, "confidence");
-          check(evidenceActionLabel, field.action, "action");
+          check(fieldLayerName, field.layer, "layer");
+          if (field.reason !== undefined) check(layerReasonLabel, field.reason, "reason");
+          if (field.evidence.source_kind !== undefined) check(evidenceSourceLabel, field.evidence.source_kind, "source");
+          if (field.evidence.confidence !== undefined) check(confidenceLabel, field.evidence.confidence, "confidence");
         }
         if (evidence.grouping !== null) check(candidateKindLabel, evidence.grouping.candidate_kind, "candidate_kind");
         continue;
       }
       const release = decodeReleaseDetail(body);
-      for (const item of release.evidence) {
+      for (const item of release.provenance) {
         check(evidenceFieldLabel, item.field, "field");
-        check(evidenceSourceLabel, item.source, "source");
-        check(confidenceLabel, item.confidence, "confidence");
-        check(evidenceActionLabel, item.action, "action");
+        check(fieldLayerName, item.layer, "layer");
+        for (const other of item.overridden) {
+          if (other.reason !== undefined) check(layerReasonLabel, other.reason, "reason");
+        }
       }
       for (const credit of [...release.credits, ...release.media.flatMap((medium) => medium.tracks.flatMap((track) => track.credits))]) {
         check(creditRoleLabel, credit.role, "role");

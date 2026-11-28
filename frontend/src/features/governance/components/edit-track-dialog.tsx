@@ -7,7 +7,7 @@ import { Button, FailureNotice, ModalDialog, Notice, Skeleton, StatusTag, TextFi
 import { useViewerScope } from "../../auth";
 import type { TrackCorrectableField, TrackCorrectionStateDTO } from "../api/decoders";
 import { correctTrack, fetchTrackCorrections, type TrackCorrectionChange } from "../api/endpoints";
-import { sourceName } from "../change-summary";
+import { autoValueShown, sourceName } from "../change-summary";
 import { displayValue, trackFieldLabels } from "../labels";
 import { governanceKeys } from "../query-keys";
 import styles from "./edit-release-dialog.module.css";
@@ -67,7 +67,7 @@ function FieldEditor({ field, draft, error, disabled, onChange }: { field: Track
             </StatusTag>
           ) : null}
         </p>
-        {field.auto === null ? null : (
+        {field.auto === null || !autoValueShown(field) ? null : (
           <p className={styles.fact}>
             <span className={styles.factLabel}>自动补全</span>
             <span className={styles.factValue}>{field.auto.value}</span>
@@ -80,7 +80,7 @@ function FieldEditor({ field, draft, error, disabled, onChange }: { field: Track
       <div className={styles.modes}>
         <label className={styles.mode}>
           <input type="radio" name={name} checked={!draft.custom} onChange={() => onChange({ ...draft, custom: false })} />
-          {field.auto === null ? "使用扫描值" : "使用自动补全的值"}
+          {autoValueShown(field) ? "使用自动补全的值" : "使用扫描值"}
         </label>
         <label className={styles.mode}>
           <input type="radio" name={name} checked={draft.custom} onChange={() => onChange({ ...draft, custom: true })} />

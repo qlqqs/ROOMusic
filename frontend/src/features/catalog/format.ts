@@ -72,29 +72,42 @@ export function creditsText(credits: readonly Pick<ReleaseCreditDTO, "role" | "n
 /** 侧栏条目：field 是它对应的字段名（与证据、人工修正里的字段名相同），用来标出“人工修正”。 */
 export type ReleaseFact = { label: string; value: string; field: string };
 
-/**
- * 字段是否有人工修正。证据里的“艺人”是由专辑艺人推出的展示艺人，专辑艺人的修正同时覆盖它。
- * correctedFields 是接口给的字段名（所有登录用户可读，不含修正值的来源与操作者）。
- */
-export function isFieldCorrected(correctedFields: readonly string[], field: string): boolean {
-  return correctedFields.includes(field) || (field === "artist" && correctedFields.includes("album_artist"));
+/** 字段的显示层：页面显示的值来自哪一层；外部层带来源名（如 musicbrainz）。扫描层不加标记。 */
+export type FieldLayer = { layer: "manual" | "model" | "scan" | "external" | "program"; source?: string | undefined };
+
+/** 一个版本（或曲目）各字段的显示层，键是统一字段名（与后端 field_layers 相同）。 */
+export type FieldLayers = Readonly<Record<string, FieldLayer>>;
+
+// 页面上沿用的旧字段名对应的统一字段名：展示的“艺人”由专辑艺人推出，类型是列表字段。
+const fieldAliases: Readonly<Record<string, string>> = { artist: "album_artist", album_type: "album_types" };
+
+/** 取字段的显示层；页面上的旧字段名先换成统一字段名（曲目的 artist 由调用方用曲目自己的 layers 取，不走别名）。 */
+export function fieldLayerOf(layers: FieldLayers, field: string): FieldLayer | undefined {
+  return layers[field] ?? (fieldAliases[field] === undefined ? undefined : layers[fieldAliases[field]]);
 }
 
-/** 一个版本的字段来源标记：人工修正过的字段名与显示的值来自自动整理的字段名（后者没有时为 undefined）。 */
-export type FieldMarks = { corrected: readonly string[]; auto: readonly string[] | undefined };
+const externalSourceNames: Readonly<Record<string, string>> = { musicbrainz: "MusicBrainz" };
 
-/** 从版本详情或对比里取字段来源标记。 */
-export function fieldMarksOf(release: { corrected_fields: readonly string[]; auto_fields?: readonly string[] | undefined }): FieldMarks {
-  return { corrected: release.corrected_fields, auto: release.auto_fields };
+/** 外部来源的显示名；未知来源照原名显示，空名（历史记录）写“外部资料”。 */
+export function externalSourceName(source: string | undefined): string {
+  if (source === undefined || source === "") return "外部资料";
+  return externalSourceNames[source] ?? source;
 }
 
-/**
- * 字段显示的值是否来自自动整理（M7 E1）：autoFields 是接口给的字段名（没有人工修正、有自动值）；人工修正优先，所以同一字段有人工修正时不算。
- * 专辑艺人的自动值同时覆盖展示的“艺人”，与 isFieldCorrected 的规则相同。
- */
-export function isFieldAutoFilled(autoFields: readonly string[] | undefined, correctedFields: readonly string[], field: string): boolean {
-  if (autoFields === undefined || isFieldCorrected(correctedFields, field)) return false;
-  return autoFields.includes(field) || (field === "artist" && autoFields.includes("album_artist"));
+/** 来源标记的文字（悬停提示与读屏名）；扫描值不加标记，返回 undefined。 */
+export function fieldLayerLabel(layer: FieldLayer): string | undefined {
+  switch (layer.layer) {
+    case "manual":
+      return "人工修改";
+    case "external":
+      return `来自 ${externalSourceName(layer.source)}`;
+    case "model":
+      return "模型修正";
+    case "program":
+      return "程序推断";
+    default:
+      return undefined;
+  }
 }
 
 /** 专辑的流派：“国语流行乐 · 台语流行乐”；没有流派时是空字符串。 */
@@ -128,10 +141,40 @@ export function formatAlbumTypes(types: readonly string[]): string {
   return types.join(" + ");
 }
 
+/** 日期按精度显示：2021、2021 年 5 月、2021 年 5 月 14 日；格式不对时原样显示。 */
+export function formatReleaseDate(date: string): string {
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(date);
+  if (match === null) return date;
+  const [, year, month, day] = match;
+  if (month === undefined) return `${year} 年`;
+  if (day === undefined) return `${year} 年 ${Number(month)} 月`;
+  return `${year} 年 ${Number(month)} 月 ${Number(day)} 日`;
+}
+
+// MusicBrainz 的几个非国家代码；其余按 ISO 3166 代码由浏览器给中文名。
+const SPECIAL_REGIONS: Record<string, string> = { XW: "全球", XE: "欧洲", XU: "未知地区" };
+
+/** 地区代码的显示名：CN 写“中国”，XW 写“全球”；不认识的代码原样显示。 */
+export function regionName(code: string): string {
+  const upper = code.toUpperCase();
+  if (SPECIAL_REGIONS[upper] !== undefined) return SPECIAL_REGIONS[upper];
+  try {
+    return new Intl.DisplayNames(["zh-CN"], { type: "region" }).of(upper) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 export function releaseFacts(
   release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> &
-    Partial<Pick<ReleaseDetailDTO, "album_types" | "title" | "album_title">>,
+    Partial<Pick<ReleaseDetailDTO, "album_types" | "title" | "album_title" | "release_date" | "first_release_date" | "country">>,
 ): ReleaseFact[] {
+  // 只有年份的发行日期与页头的年份重复，不列；首发日期与发行日期相同（不是再版）时不列。
+  const releaseDate = release.release_date ?? null;
+  const releaseDateText = releaseDate === null || releaseDate.length <= 4 ? null : formatReleaseDate(releaseDate);
+  const firstDate = release.first_release_date ?? null;
+  const firstDateText = firstDate === null || firstDate === releaseDate ? null : formatReleaseDate(firstDate);
+  const country = release.country ?? null;
   const source = release.source_type === null ? null : mediaText(release.source_type);
   const media = release.media_type === null ? null : mediaText(release.media_type);
   // 来源与介质写法相同（数字版、整张抓轨的 CD 大多如此）时只列一行“介质”，字段仍记介质类型，人工修正标记照常显示。
@@ -142,6 +185,9 @@ export function releaseFacts(
   const candidates: [string, string, string | null][] = [
     ["原名", "title", original],
     ["类型", "album_type", types.length === 0 ? null : formatAlbumTypes(types)],
+    ["发行日期", "release_date", releaseDateText],
+    ["首发日期", "first_release_date", firstDateText],
+    ["地区", "country", country === null ? null : regionName(country)],
     ["厂牌", "label", release.label],
     ["编号", "catalog_number", release.catalog_number],
     ["条码", "barcode", release.barcode],

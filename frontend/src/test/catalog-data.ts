@@ -196,7 +196,7 @@ export function mediaOf(release: Pick<ReleaseSummaryDTO, "id" | "artist" | "medi
 export type ReleaseDetailOverrides = Partial<Omit<ReleaseDetailDTO, keyof ReleaseSummaryDTO | "credits">> &
   Partial<Pick<ReleaseDetailDTO, "source_type" | "media_type" | "edition">> & { credits?: readonly CreditInput[] };
 
-/** 从摘要合成版本详情：介质与曲目按摘要的数量生成，署名只有专辑艺人，证据摘要取样本。 */
+/** 从摘要合成版本详情：介质与曲目按摘要的数量生成，署名只有专辑艺人，取值来历取样本；缺省没有来源标记。 */
 export function releaseDetailOf(summary: ReleaseSummaryDTO, overrides: ReleaseDetailOverrides = {}): ReleaseDetailDTO {
   return {
     ...summary,
@@ -207,9 +207,12 @@ export function releaseDetailOf(summary: ReleaseSummaryDTO, overrides: ReleaseDe
     label: sampleRelease.label,
     barcode: sampleRelease.barcode,
     media: mediaOf(summary),
-    evidence: sampleRelease.evidence,
+    provenance: sampleRelease.provenance,
+    release_date: sampleRelease.release_date,
+    first_release_date: sampleRelease.first_release_date,
+    country: sampleRelease.country,
     revision: 1,
-    corrected_fields: [],
+    field_layers: {},
     musicbrainz_names: [],
     ...overrides,
     credits: withRefs(overrides.credits ?? [{ role: "album_artist", name: summary.album_artist ?? summary.artist }]),
@@ -347,7 +350,7 @@ function comparedReleaseOf(detail: ReleaseDetailDTO): ComparedReleaseDTO {
     track_count: detail.track_count,
     duration_seconds: known ? durations.reduce<number>((total, seconds) => total + (seconds ?? 0), 0) : null,
     formats: [...formats.values()].sort(byParameters),
-    corrected_fields: detail.corrected_fields,
+    field_layers: detail.field_layers,
   };
 }
 

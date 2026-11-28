@@ -27,7 +27,7 @@ function setup(options: { role?: "admin" | "user"; defaultFirst?: boolean } = {}
     third.id,
     releaseDetailOf(third, {
       label: "Corrected Label",
-      corrected_fields: ["label"],
+      field_layers: { label: { layer: "manual" } },
       media: mediaOf(third, (_medium, track) => (track === 1 ? { duration_seconds: null } : {})),
     }),
   );
@@ -102,7 +102,7 @@ describe("版本对比：入口", () => {
 });
 
 describe("版本对比：对话框", () => {
-  it("表格以版本 1 为基准：差异格有标记与读屏文字，没有值写“—”，人工修正有标记，音频格式写具体参数", async () => {
+  it("表格以版本 1 为基准：差异格有标记与读屏文字，没有值写“—”，人工修正有图标，音频格式写具体参数", async () => {
     const { album } = setup({ defaultFirst: true });
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
@@ -126,11 +126,11 @@ describe("版本对比：对话框", () => {
 
     // 版本说明：基准列有值（样本里的 Remastered），版本 2 不同，版本 3 与基准相同。
     expect(cellsOf(dialog, "版本说明").map(textOf)).toEqual(["Remastered", "Hi-Res（与版本 1 不同）", "Remastered"]);
-    // 厂牌：版本 3 的值是人工修正的，带“人工修正”标记。
+    // 厂牌：版本 3 的值是人工修正的，带“人工修改”图标。
     const label = cellsOf(dialog, "厂牌");
-    expect(label.map(textOf)).toEqual(["Sample Label", "Sample Label", "Corrected Label 人工修正（与版本 1 不同）"]);
-    expect(within(label[2] as HTMLElement).getByText("人工修正")).toBeTruthy();
-    expect(within(label[0] as HTMLElement).queryByText("人工修正")).toBeNull();
+    expect(label.map(textOf)).toEqual(["Sample Label", "Sample Label", "Corrected Label（与版本 1 不同）"]);
+    expect(within(label[2] as HTMLElement).getByRole("img", { name: "人工修改" })).toBeTruthy();
+    expect(within(label[0] as HTMLElement).queryByRole("img")).toBeNull();
 
     // 介质与曲目、总时长（版本 3 有一首曲目时长未知，所以写“—”而不是已知部分之和）、音频格式。
     expect(cellsOf(dialog, "介质与曲目").map(textOf)).toEqual(["2 张介质 · 3 首曲目", "2 张介质 · 4 首曲目（与版本 1 不同）", "1 张介质 · 2 首曲目（与版本 1 不同）"]);

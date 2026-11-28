@@ -165,7 +165,7 @@ test("在页面上认领：预览四类都迁移、核对立即生效；认领�
   expect((await claimsOf(page.request)).items).toEqual([]);
   const migrated = await releaseOf(page.request, newOneId);
   expect(migrated.title).toBe(one.corrected);
-  expect(migrated.corrected_fields).toContain("title");
+  expect(migrated.field_layers.title?.layer).toBe("manual");
   const album = await groupOf(page.request, albumTwo.groupId);
   expect(album.default_release_id).toBe(newOneId);
   expect(album.releases.map((release) => release.id)).toContain(newOneId);
