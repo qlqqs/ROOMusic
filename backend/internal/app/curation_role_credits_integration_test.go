@@ -86,6 +86,34 @@ func applyModelComposerSplit(t *testing.T, f *curationFixture, batch, release, t
 	assertComposerNames(t, f, track, modelComposerNames)
 }
 
+func TestPostgreSQLModelSplitRoleCreditRefs(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	release, track := seedCorrectionRelease(t, f.application, f.rootID, "合成署名目录", "模型拆分署名")
+	applyModelComposerSplit(t, f, f.batch(t, "model"), release, track)
+	mustExec(t, f.application, `UPDATE catalog_projection_state SET status='ready',manifest_sealed=true,published_generation=target_generation,
+ published_textnorm_version=textnorm_version,published_search_projection_version=search_projection_version WHERE capability='artists'`)
+
+	media, err := catalog.NewStore(f.application.database).LoadReleaseMedia(t.Context(), release)
+	requireCurationOK(t, err)
+	if len(media) != 1 || len(media[0].Tracks) != 1 || media[0].Tracks[0].ID != track || len(media[0].Tracks[0].Credits) != 1 {
+		t.Fatalf("曲目及角色署名结构不符：%+v", media)
+	}
+	credit := media[0].Tracks[0].Credits[0]
+	if credit.Role != "composer" || credit.Name != modelComposerQuote || len(credit.ArtistRefs) != 2 {
+		t.Fatalf("模型拆分后的作曲署名 = %+v，期望保留原文 %q 和两个艺人引用", credit, modelComposerQuote)
+	}
+	for i, name := range []string{"合成甲 & 合成乙", "合成丙"} {
+		wantID := programString(t, f.application, `SELECT c.artist_id::text
+ FROM artist_effective_credits c JOIN artist_names n ON n.id=c.name_id
+ WHERE c.track_id=$1 AND c.role='composer' AND n.spelling=$2`, track, name)
+		ref := credit.ArtistRefs[i]
+		if ref.Name != name || ref.ArtistID != wantID {
+			t.Errorf("第 %d 个引用 = %+v，期望姓名 %q、身份 %s", i+1, ref, name, wantID)
+		}
+	}
+}
+
 func TestPostgreSQLCorrectionRoleCreditModelSplitAndBatchRevert(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)

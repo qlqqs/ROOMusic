@@ -60,32 +60,16 @@ var TrackArtistRefsProjection = `CASE WHEN ` + ArtistRefsReady + ` THEN COALESCE
  WHERE e.track_id=t.id AND e.role='track_artist'
  ORDER BY n.spelling COLLATE "C",e.artist_id LIMIT 101) refs),'[]'::jsonb) ELSE '[]'::jsonb END`
 
-// TrackCreditArtistRefsProjection 要求外层为 t、c；角色和原写法必须同时匹配，禁止把同角色的其他人串入。
-var TrackCreditArtistRefsProjection = `CASE WHEN ` + ArtistRefsReady + ` THEN COALESCE((
- SELECT jsonb_agg(` + artistRefsObject + ` ORDER BY refs.position,refs.artist_id)
- FROM (SELECT e.artist_id,n.spelling,p.effective_display_name,false AS path_inferred,e.role,e.position
- FROM artist_effective_credits e JOIN artist_names n ON n.id=e.name_id
- LEFT JOIN artist_profiles p ON p.artist_id=e.artist_id
- WHERE e.track_id=t.id AND e.role=c.role AND n.spelling=c.name
- ORDER BY e.position,e.artist_id LIMIT 101) refs),'[]'::jsonb) ELSE '[]'::jsonb END`
-
 // ReleaseCreditArtistRefsProjection 要求外层为 credits，$1 是发行 ID。
-// album_artist 的展示串可能聚合多名；其他署名按角色及原文汇总本发行内曲目的有效身份，
-// 同名但已按作用域拆开的两位艺人都保留，不用全局名字键覆盖身份。
-var ReleaseCreditArtistRefsProjection = `CASE WHEN ` + ArtistRefsReady + ` THEN COALESCE((
+// 主署名按原文匹配，album_artist 的有效展示串可以聚合多名。
+var ReleaseCreditArtistRefsProjection = `CASE WHEN credits.role IN ('release_artist','album_artist') AND ` + ArtistRefsReady + ` THEN COALESCE((
  SELECT jsonb_agg(` + artistRefsObject + ` ORDER BY refs.spelling COLLATE "C",refs.artist_id)
- FROM (SELECT DISTINCT e.artist_id,n.spelling COLLATE "C" AS spelling,p.effective_display_name,e.path_inferred,e.role
- FROM (
- SELECT e.artist_id,e.name_id,e.role,path_credit.id IS NOT NULL AS path_inferred FROM artist_effective_credits e` + releasePathSourceJoin + `
- WHERE e.release_id=$1::uuid AND e.role=credits.role AND credits.role IN ('release_artist','album_artist')
- UNION ALL
- SELECT e.artist_id,e.name_id,e.role,false FROM media m JOIN tracks t ON t.medium_id=m.id
- JOIN artist_effective_credits e ON e.track_id=t.id
- WHERE m.release_id=$1::uuid AND t.source_status='present' AND e.role=credits.role
- AND credits.role IN ('lyricist','composer','arranger','conductor','performer','producer')
- ) e JOIN artist_names n ON n.id=e.name_id LEFT JOIN artist_profiles p ON p.artist_id=e.artist_id
- WHERE n.spelling=credits.name OR (credits.role='album_artist' AND credits.name=(
- SELECT album_artist FROM release_effective WHERE id=$1::uuid))
+ FROM (SELECT DISTINCT e.artist_id,n.spelling COLLATE "C" AS spelling,p.effective_display_name,path_credit.id IS NOT NULL AS path_inferred
+ FROM artist_effective_credits e JOIN artist_names n ON n.id=e.name_id
+ LEFT JOIN artist_profiles p ON p.artist_id=e.artist_id` + releasePathSourceJoin + `
+ WHERE e.release_id=$1::uuid AND e.role=credits.role
+ AND (n.spelling=credits.name OR (credits.role='album_artist' AND credits.name=(
+ SELECT album_artist FROM release_effective WHERE id=$1::uuid)))
  ORDER BY n.spelling COLLATE "C",e.artist_id LIMIT 101) refs),'[]'::jsonb) ELSE '[]'::jsonb END`
 
 // BatchSummaryArtistRefsCTE 仅聚合 summary_release_ids 指定的发行，两个角色一次读取。

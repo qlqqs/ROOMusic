@@ -185,6 +185,12 @@ func (s *Store) LoadReleaseSummary(ctx context.Context, releaseID string) (Relea
 }
 
 func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]ReleaseMedium, error) {
+	return browseRead(ctx, s, func(snapshot *Store) ([]ReleaseMedium, error) {
+		return snapshot.loadReleaseMedia(ctx, releaseID)
+	})
+}
+
+func (s *Store) loadReleaseMedia(ctx context.Context, releaseID string) ([]ReleaseMedium, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT
 		m.id::text,m.position,m.title,
 		t.id::text,t.title,t.artist,t.position,t.relative_path,t.source_kind,
@@ -287,7 +293,7 @@ func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 		return nil, err
 	}
 	creditRows, err := s.database.QueryContext(ctx, `SELECT
-		t.id::text,c.role,c.name,c.detail,`+releasesql.TrackCreditArtistRefsProjection+`
+		t.id::text,c.role,c.name,c.detail
 		FROM track_credits c
 		JOIN tracks t ON t.id=c.track_id AND t.source_status='present'
 		JOIN media m ON m.id=t.medium_id
@@ -306,12 +312,7 @@ func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 		}
 		var trackID string
 		var credit ReleaseCredit
-		var refs []byte
-		if err := creditRows.Scan(&trackID, &credit.Role, &credit.Name, &credit.Detail, &refs); err != nil {
-			return nil, err
-		}
-		credit.ArtistRefs, err = decodeArtistRefs(refs)
-		if err != nil {
+		if err := creditRows.Scan(&trackID, &credit.Role, &credit.Name, &credit.Detail); err != nil {
 			return nil, err
 		}
 		location, exists := trackLocations[trackID]
@@ -329,6 +330,18 @@ func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 		totalCredits++
 	}
 	if err := creditRows.Err(); err != nil {
+		return nil, err
+	}
+	targets := make([]creditArtistRefTarget, 0, totalCredits)
+	for i := range media {
+		for j := range media[i].Tracks {
+			track := &media[i].Tracks[j]
+			for k := range track.Credits {
+				targets = append(targets, creditArtistRefTarget{subjectID: track.ID, credit: &track.Credits[k]})
+			}
+		}
+	}
+	if err := s.loadCreditArtistRefs(ctx, targets, releasesql.TrackCreditArtistRefsProjection); err != nil {
 		return nil, err
 	}
 	trackIDs := make([]string, 0, len(trackLocations))
@@ -349,8 +362,14 @@ func (s *Store) LoadReleaseMedia(ctx context.Context, releaseID string) ([]Relea
 }
 
 // LoadReleaseCredits 读取专辑级署名。专辑艺人有人工修正或自动值时，扫描写入的 album_artist 署名被修正值取代，
-// 与头部显示的有效专辑艺人一致；其余署名原样。
+// 与头部显示的有效专辑艺人一致。其他角色的引用取自发行内现存曲目的有效署名。
 func (s *Store) LoadReleaseCredits(ctx context.Context, releaseID string) ([]ReleaseCredit, error) {
+	return browseRead(ctx, s, func(snapshot *Store) ([]ReleaseCredit, error) {
+		return snapshot.loadReleaseCredits(ctx, releaseID)
+	})
+}
+
+func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]ReleaseCredit, error) {
 	rows, err := s.database.QueryContext(ctx, `WITH album_artist_override AS (
  SELECT text_value FROM (
    SELECT text_value, 1 AS priority FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
@@ -383,6 +402,17 @@ func (s *Store) LoadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
 		credits = append(credits, credit)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var targets []creditArtistRefTarget
+	for i := range credits {
+		credit := &credits[i]
+		switch credit.Role {
+		case "lyricist", "composer", "arranger", "conductor", "performer", "producer":
+			targets = append(targets, creditArtistRefTarget{subjectID: releaseID, credit: credit})
+		}
+	}
+	if err := s.loadCreditArtistRefs(ctx, targets, releasesql.ReleaseRoleCreditArtistRefsProjection); err != nil {
 		return nil, err
 	}
 	return credits, nil
