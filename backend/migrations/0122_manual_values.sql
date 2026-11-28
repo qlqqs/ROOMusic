@@ -1,3 +1,6 @@
+-- 同一批待执行的迁移在一个事务里：先把前面迁移留下的延迟外键检查执行掉，否则后面 ALTER TABLE 会因“pending trigger events”失败。
+SET CONSTRAINTS ALL IMMEDIATE;
+
 ALTER TABLE release_corrections
     DROP CONSTRAINT release_corrections_field_ck,
     DROP CONSTRAINT release_corrections_required_field_ck,

@@ -1,3 +1,6 @@
+-- 同一批待执行的迁移在一个事务里：先把前面迁移留下的延迟外键检查执行掉，否则后面 ALTER TABLE 会因“pending trigger events”失败。
+SET CONSTRAINTS ALL IMMEDIATE;
+
 DROP TRIGGER attention_user_model ON steward_user_settings;
 DROP TRIGGER attention_model ON curation_settings;
 DROP TRIGGER attention_names_deleted ON curation_match_names;

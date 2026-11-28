@@ -1,3 +1,6 @@
+-- 同一批待执行的迁移在一个事务里：先把前面迁移留下的延迟外键检查执行掉，否则后面 ALTER TABLE 会因“pending trigger events”失败。
+SET CONSTRAINTS ALL IMMEDIATE;
+
 -- 旧结构无法表示新增字段的人工意图。回退删除这些行，操作记录保留。
 DELETE FROM release_corrections WHERE field NOT IN ('title','album_artist','year','genre','label','catalog_number','edition','barcode','album_types');
 DELETE FROM track_corrections WHERE field NOT IN ('title','artist') OR mode='null';

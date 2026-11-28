@@ -1,3 +1,6 @@
+-- 同一批待执行的迁移在一个事务里：先把前面迁移留下的延迟外键检查执行掉，否则后面 ALTER TABLE 会因“pending trigger events”失败。
+SET CONSTRAINTS ALL IMMEDIATE;
+
 -- 范围修正沿用原始出处；拆表前已复制到共用表的记录只保留降级需要的归属信息。
 ALTER TABLE curation_correction_values ADD COLUMN scan_basis jsonb,
     ADD COLUMN previous_auto_slot jsonb;
