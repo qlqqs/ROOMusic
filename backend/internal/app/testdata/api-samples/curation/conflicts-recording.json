@@ -45,6 +45,7 @@
           "ambiguous"
         ],
         "directory": "合成冲突单曲",
+        "dismissal": null,
         "found_via_hint": false,
         "group_id": "00000000-0000-4000-8000-000000000003",
         "reason": "",
@@ -70,6 +71,7 @@
         "structure": 0,
         "text": 0
       },
+      "dismissed": 0,
       "total": 1
     }
   },

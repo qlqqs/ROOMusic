@@ -49,7 +49,7 @@ export function MatchesView({ search, refresh }: { search: MatchesSearch; refres
       ) : tab === "relaxed" ? (
         <RelaxedView scope={search.scope ?? "all"} page={search.page ?? 1} refresh={refresh} />
       ) : (
-        <CorrectionsView state={search.state ?? "active"} page={search.page ?? 1} refresh={refresh} />
+        <CorrectionsView state={search.state === "inactive" ? "inactive" : "active"} page={search.page ?? 1} refresh={refresh} />
       )}
     </>
   );

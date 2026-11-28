@@ -8,7 +8,7 @@ import { correctionFieldLabels, displayValue, releaseFieldLabel, reviewableIssue
  * 审查转给用户、由用户确认执行的项仍是“管家（确认）”。
  */
 export function operationOriginLabel(origin: OperationOriginDTO | null | undefined): string | null {
-  if (origin === null || origin === undefined) return null;
+  if (origin === null || origin === undefined || origin.source === "web") return null;
   if (origin.source === "mcp") return "MCP";
   if (origin.source === "curation") return origin.provider === null || origin.provider === undefined || origin.provider === "" ? "自动整理" : `自动整理 · ${sourceName(origin.provider)}`;
   const reviewed = origin.review_id !== null && origin.review_id !== undefined && (origin.review_decision ?? "approved") === "approved";
@@ -92,6 +92,8 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       return "模型修正";
     case "model_correction_withdrawal":
       return "撤回一张的模型修正";
+    case "curation_match_dismissal":
+      return "确认不对应外部资料";
     case "revert":
       if (item.changes?.kind === "release_correction") return "撤销修改";
       if (item.changes?.kind === "release_group_change") return "撤销归组调整";
@@ -111,6 +113,7 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       if (item.changes?.kind === "artist_external_artwork") return "撤销自动补的艺人图片";
       if (item.changes?.kind === "artist_external_bio") return "撤销自动补的艺人简介";
       if (item.changes?.kind === "external_link") return "解除外部对应";
+      if (item.changes?.kind === "curation_match_dismissal") return "撤销确认不对应";
       if (item.changes?.kind === "artist_merge") return "撤销合并艺人";
       if (item.changes?.kind === "artist_rename") return "撤销修改主名";
       if (item.changes?.kind === "artist_candidate_ignore") return item.changes.ignored ? "撤销忽略提示" : "撤销恢复提示";
@@ -227,6 +230,9 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     return reverse ? ["恢复为模型修正之前的值"] : [`按本地文件名与标签修正了 ${changes.fields} 个字段`];
   }
   if (changes.kind === "model_correction_withdrawal") return ["撤回这张专辑的模型修正，同一目录里其他专辑的保留"];
+  if (changes.kind === "curation_match_dismissal") {
+    return reverse ? [`回到${sourceName(changes.source)}的待处理冲突`] : [`和${sourceName(changes.source)}的候选都对不上：${changes.reason}`];
+  }
   // 模型归组：写出归成几张专辑、几碟；撤销（或分配为空）就是恢复为扫描时的归组，之后按目录重扫。
   if (changes.kind === "local_model_grouping") {
     const to = reverse ? changes.previous : changes.assignments;

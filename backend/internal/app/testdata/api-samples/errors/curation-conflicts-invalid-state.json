@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_input",
+      "message": "冲突处理状态无效"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

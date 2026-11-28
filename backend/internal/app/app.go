@@ -401,7 +401,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if lifecycle != nil && database != nil {
 		go insightService.Run(lifecycle)
 	}
-	operationKinds := []operations.Kind{curation.CorrectionWithdrawalOperations{}, curation.CorrectionOperations{Writer: curationWriter}, curation.LocalGroupingOperations{Writer: curationWriter}, curation.ExternalLinkOperations(curationWriter), curation.ExternalArtworkOperations(curationWriter), curation.ExternalLyricsOperations(curationWriter),
+	operationKinds := []operations.Kind{curation.MatchDismissalOperations{}, curation.CorrectionWithdrawalOperations{}, curation.CorrectionOperations{Writer: curationWriter}, curation.LocalGroupingOperations{Writer: curationWriter}, curation.ExternalLinkOperations(curationWriter), curation.ExternalArtworkOperations(curationWriter), curation.ExternalLyricsOperations(curationWriter),
 		curation.ArtistImageOperations(curationWriter), curation.ArtistBioOperations(curationWriter),
 		curation.ArtistManualImageOperations(curationWriter), curation.ArtistManualBioOperations(curationWriter), curation.ArtistLinkOperations(curationWriter),
 		curation.WithFieldArtistLinks(governance.AutoCorrectionOperations(curationWriter)),

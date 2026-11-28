@@ -251,10 +251,14 @@ const conflictPageDecoder = d.object({
     artwork: d.nullable(artworkDecoder),
     categories: d.array(d.oneOf(CONFLICT_CATEGORIES), { max: CONFLICT_CATEGORIES.length }),
     ...matchResultShape,
+    // 已确认不对应（只在 state=dismissed 的列表里出现）：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。
+    dismissal: d.optional(d.nullable(d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp() }))),
   }), { max: MAX_PAGE_ITEMS }),
   pagination: paginationDecoder,
+  // total 与各类别只数待处理的冲突；dismissed 是已确认不对应的数目。
   summary: d.object({
     total: count(),
+    dismissed: count(),
     categories: d.object({ structure: count(), duration: count(), text: count(), identifier: count(), grouping: count(), other: count() }),
   }),
 });
@@ -309,6 +313,45 @@ const correctionRevertDecoder = d.object({
 /** POST /admin/curation/corrections/revert：按发行或全部撤销模型修正。 */
 export const decodeCorrectionRevert = d.defineDecoder(correctionRevertDecoder);
 export type CorrectionRevertDTO = d.Infer<typeof correctionRevertDecoder>;
+
+/** 冲突的处理状态：待处理（默认）或已确认不对应。 */
+export const CONFLICT_STATES = ["open", "dismissed"] as const;
+export type ConflictState = (typeof CONFLICT_STATES)[number];
+
+// 按组对应（只认到外部专辑这一层）：预览写明认到哪一层（同组几个版本分不出时是 release_group）、外部专辑的展示信息（不可信文本）与会改动的字段。
+const externalSummaryDecoder = d.object({
+  disc_count: d.optional(d.integer({ min: 0 })),
+  track_count: d.optional(d.integer({ min: 0 })),
+  title: d.string({ max: 1000 }),
+  artist: d.string({ max: 1000 }),
+  date: d.string({ max: 32 }),
+  country: d.string({ max: 32 }),
+});
+const externalMatchPreviewDecoder = d.object({
+  target: d.string({ max: 64 }),
+  edition: externalSummaryDecoder,
+  level: d.oneOf(["release", "release_group"] as const),
+  matched_mbid: d.string({ max: 64 }),
+  changes: d.nullable(d.array(d.object({ field: d.string({ min: 1, max: 100 }) }), { max: 200 })),
+});
+/** POST /admin/curation/releases/{id}/external-match/preview。 */
+export const decodeExternalMatchPreview = d.defineDecoder(externalMatchPreviewDecoder);
+export type ExternalMatchPreviewDTO = d.Infer<typeof externalMatchPreviewDecoder>;
+const externalMatchResultDecoder = d.object({
+  release_id: d.uuid(),
+  entity: d.string({ max: 32 }),
+  mbid: d.string({ max: 64 }),
+  operation_id: d.optional(d.uuid()),
+  operation_ids: d.nullable(d.array(d.uuid(), { max: 50 })),
+  level: d.oneOf(["release", "release_group"] as const),
+  matched_mbid: d.string({ max: 64 }),
+  message: d.string({ max: 1000 }),
+});
+/** POST /admin/curation/releases/{id}/external-match。 */
+export const decodeExternalMatchResult = d.defineDecoder(externalMatchResultDecoder);
+export type ExternalMatchResultDTO = d.Infer<typeof externalMatchResultDecoder>;
+/** POST /admin/curation/releases/{id}/match-dismissal：确认不对应的操作。 */
+export const decodeMatchDismissal = d.defineDecoder(d.object({ operation_id: d.uuid() }));
 
 /** GET /admin/curation/conflicts：有冲突的专辑，分页。 */
 export const decodeConflictPage = d.defineDecoder(conflictPageDecoder);

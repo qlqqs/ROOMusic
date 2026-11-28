@@ -107,6 +107,9 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 			return operations.Outcome{}, err
 		}
 	}
+	if err := restorePreviousConflict(ctx, tx, original); err != nil {
+		return operations.Outcome{}, err
+	}
 	if derived {
 		if err := catalog.RefreshMatchCredits(ctx, tx, original.TargetID); err != nil {
 			return operations.Outcome{}, err
@@ -258,4 +261,27 @@ func (externalLinkKind) PreviewRevert(ctx context.Context, q operations.Queryer,
 		changes = append(changes, operations.PreviewChange{Field: l.key(), Before: externalIdentity{s.Source, l.ExternalID}, After: nil})
 	}
 	return changes, nil
+}
+
+// 仅恢复仍由本操作持有的来源结论，工作代次继续递增，让在途识别重新取证。
+func restorePreviousConflict(ctx context.Context, tx *sql.Tx, original operations.Record) error {
+	var before struct {
+		Conflict json.RawMessage `json:"previous_conflict"`
+	}
+	if err := json.Unmarshal(original.Before, &before); err != nil || len(before.Conflict) == 0 {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `WITH prior AS (SELECT * FROM jsonb_populate_record(NULL::curation_release_match_results,$3::jsonb->'match')),
+ restored AS (
+ UPDATE curation_release_match_results m SET status=p.status,checked_at=p.checked_at,reason=p.reason,conflicts=p.conflicts,
+ snapshot_id=p.snapshot_id,candidates=p.candidates,selection=NULL,accepted_differences=p.accepted_differences,
+ found_via_hint=p.found_via_hint,multiple_editions=p.multiple_editions,match_operation_id=NULL
+ FROM prior p WHERE m.release_id=$1 AND m.source=p.source AND m.match_operation_id=$2 RETURNING m.release_id
+ ) UPDATE curation_work_states s SET status='conflict',generation=s.generation+1,result=p.result,
+ input_digest=p.input_digest,file_digest=p.file_digest,identity_digest=p.identity_digest,gap_digest=p.gap_digest,
+ local_rule_version=p.local_rule_version,match_rule_version=p.match_rule_version,requery_match_version=NULL,
+ needs_work=true,retry_count=0,next_attempt_at=p.next_attempt_at,updated_at=now()
+ FROM restored, jsonb_populate_record(NULL::curation_work_states,$3::jsonb->'work') p
+ WHERE s.subject='release' AND s.target_id=restored.release_id`, original.TargetID, original.ID, before.Conflict)
+	return err
 }

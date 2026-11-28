@@ -46,8 +46,19 @@ func subjectDigest(subject string, e catalog.CurationEvidence, id string) string
 	}
 }
 
+func skipDismissedMatch(state curation.WorkState, files string) bool {
+	if state.DismissedFileDigest == "" || state.DismissedFileDigest != files || state.ManualRequestedAt != nil {
+		return false
+	}
+	if state.Status == "try_later" {
+		review, _ := previousReview(state)
+		return !review.Manual
+	}
+	return true
+}
+
 func needsWork(subject string, state curation.WorkState, digest string, now time.Time, fingerprintAvailable bool) bool {
-	if digest == "" {
+	if digest == "" || subject == "release" && skipDismissedMatch(state, digest) {
 		return false
 	}
 	previous := state.InputDigest
@@ -182,6 +193,9 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	switch subject {
 	case "release":
 		state = states.releases[id]
+		if skipDismissedMatch(state, e.FileDigest) {
+			return nil
+		}
 		if req := snapshotRequest(state); req != nil {
 			return w.backfillReleaseSnapshot(ctx, *e, state, *req)
 		}

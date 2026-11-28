@@ -19,6 +19,8 @@ import (
 )
 
 type Matcher interface {
+	PreviewConflictExternal(context.Context, curation.ExternalMatchInput, string) (curation.ExternalMatchPreview, error)
+	SelectExternal(context.Context, curation.ExternalMatchInput, string, string, operations.Origin, string) (curation.ExternalMatchResult, error)
 	SelectMatch(context.Context, string, string, string, curation.MatchChoice) (curation.ReleaseMatchResult, error)
 }
 type Handlers struct {
@@ -109,7 +111,17 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 			h.respond(w, r, nil, operations.Invalid("invalid_input", "分页参数无效"))
 			return
 		}
-		result, err := h.writer.MatchConflicts(r.Context(), page, size, r.URL.Query()["category"]...)
+		result, err := h.writer.MatchConflictsByState(r.Context(), page, size, r.URL.Query()["category"], r.URL.Query()["state"])
+		h.respond(w, r, result, err)
+	}))
+	mux.HandleFunc("POST "+base+"/releases/{id}/external-match/preview", h.admin(h.externalMatch(true)))
+	mux.HandleFunc("POST "+base+"/releases/{id}/external-match", h.admin(h.externalMatch(false)))
+	mux.HandleFunc("POST "+base+"/releases/{id}/match-dismissal", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		var in curation.MatchDismissal
+		if !decode(w, r, &in) {
+			return
+		}
+		result, err := h.writer.DismissMatchConflict(r.Context(), r.PathValue("id"), actor.ID, r.Header.Get("Idempotency-Key"), in, r.Header.Get("X-Request-ID"))
 		h.respond(w, r, result, err)
 	}))
 	mux.HandleFunc("POST "+base+"/releases/{id}/match-selection", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
@@ -416,4 +428,28 @@ func (h *Handlers) clearSuppression(w http.ResponseWriter, r *http.Request, _ id
 func (h *Handlers) releaseMatchResults(w http.ResponseWriter, r *http.Request, _ identity.User) {
 	results, eligible, err := h.writer.MatchResultsWithEligibility(r.Context(), r.PathValue("id"))
 	h.respond(w, r, map[string]any{"results": results, "recheckable": eligible}, err)
+}
+
+func (h *Handlers) externalMatch(preview bool) func(http.ResponseWriter, *http.Request, identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		var body struct {
+			Entity string `json:"entity"`
+			MBID   string `json:"mbid"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if body.Entity != "release" {
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "按组对应需要发行编号"))
+			return
+		}
+		in := curation.ExternalMatchInput{ReleaseID: r.PathValue("id"), Entity: body.Entity, MBID: body.MBID}
+		if preview {
+			result, err := h.matcher.PreviewConflictExternal(r.Context(), in, actor.ID)
+			h.respond(w, r, result, err)
+			return
+		}
+		result, err := h.matcher.SelectExternal(r.Context(), in, actor.ID, r.Header.Get("Idempotency-Key"), operations.Origin{Source: "web", ConfirmedBy: actor.ID}, r.Header.Get("X-Request-ID"))
+		h.respond(w, r, result, err)
+	}
 }

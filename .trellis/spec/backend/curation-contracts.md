@@ -98,7 +98,7 @@
 | --- | --- | --- |
 | `matched` | 已与 MusicBrainz 发行、发行组、录音或艺人对应 | 本地文件变化或规则版本要求 |
 | `unmatched` | 已查询的来源没有可核对结果 | 本地变化、规则升级或 90 天到期 |
-| `conflict` | 查询结果与本地证据冲突 | 本地变化、规则升级、手动重查，或歧义版本到期 |
+| `conflict` | 查询结果与本地证据冲突 | 未处理时随本地变化、规则升级、手动重查或歧义版本到期重新识别。确认不对应后只随文件变化或手动重查重新识别 |
 | `try_later` | 来源暂停或等待重试 | 来源恢复 |
 | `query_error` | 该发行连续三次发生专属查询错误 | 本地变化或规则升级 |
 
@@ -124,9 +124,9 @@
 
 ### 2.6 识别接口与结论读取
 
-`GET /api/v1/admin/curation/conflicts?page=&page_size=&category=` 只返回可见且仍有整理资格的冲突结果，每个发行和来源一项。响应含 `items`、`pagination`、`summary`。每项包含发行标识、所属专辑组 `group_id`（UUID）、发行目录 `directory`（相对路径字符串，无目录时为空字符串）、标题、有效专辑艺人 `artist`（空时取艺人）、`artwork`、来源、状态、查询时间、原因、冲突代码、去重后的 `categories`、候选、`snapshot_id` 和置空的 `selection`。`group_id` 和 `directory` 均为必填的只读字段，分别取自 `release_effective.group_id` 和 `release_effective.relative_directory`。冲突、放宽匹配、模型修正列表的 `artwork` 均与专辑摘要相同，含 `resource_id`、`mime`、`width`、`height`，无封面时为 `null`。
+`GET /api/v1/admin/curation/conflicts?page=&page_size=&category=&state=` 只返回可见且仍有整理资格的冲突结果，每个发行和来源一项。响应含 `items`、`pagination`、`summary`。每项包含发行标识、所属专辑组 `group_id`（UUID）、发行目录 `directory`（相对路径字符串，无目录时为空字符串）、标题、有效专辑艺人 `artist`（空时取艺人）、`artwork`、来源、状态、查询时间、原因、冲突代码、去重后的 `categories`、候选、`snapshot_id` 和置空的 `selection`。`group_id` 和 `directory` 均为必填的只读字段，分别取自 `release_effective.group_id` 和 `release_effective.relative_directory`。冲突、放宽匹配、模型修正列表的 `artwork` 均与专辑摘要相同，含 `resource_id`、`mime`、`width`、`height`，无封面时为 `null`。
 
-类别由 `conflicts` 与非空的 `reason` 一起决定。可选参数 `category` 按冲突代码所属类别筛选，命中任一代码即列出。类别按 `structure`、`duration`、`text`、`identifier`、`grouping`、`other` 排列，映射见 `backend/internal/curation/conflict_categories.go`，未列出的代码归 `other`。省略参数返回全部，重复传入或值无效时返回 `400 invalid_input`。`pagination.total` 是筛选后的结果数；`summary.total` 是未筛选的结果数，`summary.categories` 始终含六个类别及其去重发行数，跨类发行在每个命中的类别计一次。摘要覆盖全部页。
+类别由 `conflicts` 与非空的 `reason` 一起决定。可选参数 `category` 按冲突代码所属类别筛选，命中任一代码即列出。类别按 `structure`、`duration`、`text`、`identifier`、`grouping`、`other` 排列，映射见 `backend/internal/curation/conflict_categories.go`，未列出的代码归 `other`。省略类别返回当前状态下的全部类别。状态取值为 `open`（默认）和 `dismissed`，后者的每项带 `dismissal:{operation_id,reason,created_at}`，未处理项的 `dismissal` 为 null。重复传入参数或值无效时返回 `400 invalid_input`。`pagination.total` 是筛选后的结果数；`summary.total` 是全部未处理项数，`summary.dismissed` 是生效的不对应项数，`summary.categories` 只统计未处理项，始终含六个类别及其去重发行数，跨类发行在每个命中的类别计一次。摘要覆盖全部页。
 
 `GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences` 和 `found_via_hint`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
@@ -135,6 +135,10 @@
 上述两个 GET 接口的候选只输出 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
 
 `POST /api/v1/admin/curation/releases/{id}/match-selection` 接受 `{source,snapshot_id,external_id}`，要求 `Idempotency-Key`。后端在发行锁内重新读取快照、候选、外部发行和本地证据，选择必须仍是当前候选并通过结构核对。摘要、文件、来源结果或候选发生变化返回 `409 item_stale`，选择无法满足结构核对的独立佐证返回 `409 insufficient_corroboration`，选择已被撤销或同值已标记时步骤内部跳过，不返回 `nothing_to_apply`。成功响应是更新后的匹配结果并包含实际 `operation_ids`。
+
+管理员用 `POST /api/v1/admin/curation/releases/{id}/match-dismissal` 确认不对应。正文为 `{source:"musicbrainz",snapshot_id,reason}`，理由去除首尾空白后须为 1～1000 字。服务端在治理事务中校验冲突快照、整理资格和当前文件摘要。过期返回 `409 item_stale`，不同键重复确认返回 `409 conflict`。`Idempotency-Key` 必填，同键同义回放原收据 `{operation_id}`。单操作撤销仅删除该操作拥有的确认记录。
+
+外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。组内版本不可区分时落到 `release_group`，可区分时落到 `release`。撤销拥有该对应的操作后恢复先前冲突。
 
 管理员也可在聊天或 MCP 中用 `match_release_external` 指定 MusicBrainz 编号。工具输入为 `{release_id,entity,mbid}`。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行重新取详情，使用与人工选候选相同的发行锁，同时绑定文件摘要、发行证据摘要、工作状态及代次。
 
@@ -151,7 +155,7 @@
 
 该入口从点名的候选和空快照开始，无需冲突待定项。`release` 按结构核对版本；部分覆盖符合第 2.3 节时，或存在无法区分的同组版本时，写发行本身的 `release_group_match`，保留组级结论、公共署名及可证实的组级字段。`recording` 仅用于 `loose_unknown` 的单轨发行，核对曲名、艺人、时长及本地编号后对应到曲目。精确版本、发行组和录音的结果层级分别是 `release`、`release_group` 和 `recording`。
 
-对应、自动字段、归组和结案在同一事务提交，各治理步骤保留独立的可撤销操作。操作来源为聊天或 MCP，保留会话、方案或令牌标识，写入方为 `source/steward`。返回实际对应的 `matched_mbid`、首条 `operation_id` 及全部 `operation_ids`，同键同输入回放原收据。结案把发行状态置为 `matched`，代次加一，使用当前 `MatchRuleVersion`，结束等待的发行与录音识别项。在途识别提交时仍须核对原摘要。
+对应、自动字段、归组和结案在同一事务提交，各治理步骤保留独立的可撤销操作。聊天或 MCP 来源保留会话、方案或令牌标识，写入方为 `source/steward`。页面来源使用 `source/musicbrainz`。返回实际对应的 `matched_mbid`、首条 `operation_id` 及全部 `operation_ids`，同键同输入回放原收据。结案把发行状态置为 `matched`，代次加一，使用当前 `MatchRuleVersion`，结束等待的发行与录音识别项。在途识别提交时仍须核对原摘要。
 
 管家操作没有程序批次，`LoadProgramChanges` 的 `OtherOperation` 会触发队列重新投影。程序维护按现有对应补署名、艺人和适用的封面、歌词；管家写入的自动署名字段按版本对应操作派生的键核对来源，复用字段署名回填。管理员点名执行独立于后台总开关，仍须通过 MusicBrainz 来源开关和扫描闸门。后台运行后才执行后续补齐。
 
@@ -197,7 +201,9 @@
 
 扫描本地规则版本、外部识别规则版本和资料投影规则版本分别保存。当前外部识别版本为 `MatchRuleVersion=116`。110 引入名字查询截断后的发行组查询和目录号分隔符规则；111 增加 ISRC、声纹截断后的名字查询，关闭识别模型路由，并落实第 2.4 节的默认升级重查范围。112 沿用该范围，升级重查认到同组确切版本时可以替换原组对应。113 引入第 2.3 节的介质家族选版规则。114 在比较条码时去掉全部前导 0，允许专辑 ISRC 分散时转入名字查询。115 在 ISRC 分散转查将结为未匹配时保留原冲突，并把转查命中的具体版本记为版本存疑的发行组。116 将修正层三类版本线索用于选版，升级沿用第 2.4 节的重查范围。声纹匹配和匹配后的同位艺人提案共用外部识别版本。升级到 108 时，仅对未匹配、冲突和查询出错的发行登记补查。已匹配发行保留原结论；同位艺人提案的新规则从后续新匹配起生效。本地辅助版本由 `LocalRuleVersion` 提供。发行工作状态同时保存 `local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `file_digest`。外部识别摘要取扫描值、人工修正、已有本地辅助及模型修正提供的本地文字、编号、别名和版本线索，不读取外部资料写入的自动值，摘要变化才使当前项重新排队。人工修正、来源开关、抑制标记、扫描结束和过期重试会改变相应摘要。
 
-文件摘要不变时，未匹配或冲突发行的识别摘要、完整输入摘要有一项变化就登记当前版本的重查。新程序结论替换原来源结论并结清旧识别项。已匹配发行继续按原有规则维护对应。
+已确认不对应且文件摘要相同时，队列、规则升级、到期时间、输入摘要与模型判定都跳过自动识别。手动重查仍可执行，结果仍为冲突时原确认继续生效。文件摘要改变后恢复常规识别。
+
+文件摘要不变时，未匹配或未处理的冲突发行的识别摘要、完整输入摘要有一项变化就登记当前版本的重查。新程序结论替换原来源结论并结清旧识别项。已匹配发行继续按原有规则维护对应。
 
 `GET /api/v1/admin/curation/classifications` 返回 `{versions:{local_rule,external_match_rule},releases}`，`releases` 按可见发行统计整理分类。分类和摘要用于稳定判定、队列优先级和升级重查，接口不把内部哈希暴露给普通曲库读取。
 
@@ -478,6 +484,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `release_match_credit_parts` | 发行、曲目、角色、位置、本地文本、姓名、MBID、对应和依据操作，删除触发器清理最后一条拆名对应 |
 | `local_credit_parts` | `operation_id`、目标、角色、来源片段、原文、拆分段和连接词，用于保存已核对的艺人拆分 |
 | `local_model_groupings` | `root_id`、`directory_key`、唯一 `operation_id`、源摘要、目录集合、分配 JSON 和其他路径 |
+| `curation_match_dismissals` | 迁移 0126。每个发行和来源一行，保存确认时的文件摘要、快照、理由、操作编号和时间。新文件上的确认取代失效记录。 |
 | `curation_release_match_results` | `(release_id,source)` 主键，状态、查询时间、原因、冲突、`snapshot_id`、候选和选择；`snapshot_id`、候选和选择无值时分别为 `null`、空数组和 `null`。 |
 | `curation_match_names` | 发行、目标类型、目标、字段、MusicBrainz 名称、外部编号、依据对应和依据操作 |
 | `curation_artist_negative_pairs` | 无序名字对主键、原因、模型、`legacy`、决定时间 |
@@ -506,9 +513,12 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `GET /api/v1/admin/curation/suppressions?release_id=&page=&page_size=` | 倒序分页返回抑制标记 |
 | `DELETE /api/v1/admin/curation/suppressions/{id}` | 成功 `204`，未知标记 `404 not_found` |
 | `GET /api/v1/admin/curation/classifications` | 返回发行分类和规则版本 |
-| `GET /api/v1/admin/curation/conflicts` | 按可选的 `category` 返回冲突分页，附全库可见且具整理资格的冲突摘要。 |
+| `GET /api/v1/admin/curation/conflicts` | 按可选的 `state` 和 `category` 返回冲突分页，附全库可见且具整理资格的冲突摘要。 |
 | `GET /api/v1/admin/curation/releases/{id}/match-results` | 返回识别候选和核对结果 |
 | `POST /api/v1/admin/curation/releases/{id}/recheck` | 请求重新核对并返回 `202` |
+| `POST /api/v1/admin/curation/releases/{id}/match-dismissal` | 确认不对应，记录理由并返回撤销操作编号 |
+| `POST /api/v1/admin/curation/releases/{id}/external-match/preview` | 核对指定候选，预览层级和可补字段 |
+| `POST /api/v1/admin/curation/releases/{id}/external-match` | 管理员按当前证据确认版本或发行组 |
 | `POST /api/v1/admin/curation/releases/{id}/match-selection` | 管理员选择识别候选 |
 | `POST /api/v1/admin/curation/releases/{id}/adopt-name` | 采用名称建议 |
 | `POST /api/v1/admin/curation/model/retry` | 重试模型队列 |

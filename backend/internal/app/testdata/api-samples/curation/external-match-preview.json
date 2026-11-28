@@ -1,0 +1,40 @@
+{
+  "body": {
+    "changes": [
+      {
+        "after": "合成同组双版本艺人",
+        "before": null,
+        "field": "album_artist"
+      },
+      {
+        "after": [
+          "Album"
+        ],
+        "before": null,
+        "field": "album_type"
+      },
+      {
+        "after": "合成同组双版本",
+        "before": null,
+        "field": "title"
+      },
+      {
+        "after": 2019,
+        "before": null,
+        "field": "year"
+      }
+    ],
+    "edition": {
+      "artist": "合成同组双版本艺人",
+      "country": "",
+      "date": "2019",
+      "disc_count": 1,
+      "title": "合成同组双版本",
+      "track_count": 2
+    },
+    "level": "release_group",
+    "matched_mbid": "00000000-0000-4000-8000-000000000001",
+    "target": "合成同组双版本"
+  },
+  "status": 200
+}

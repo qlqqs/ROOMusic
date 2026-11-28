@@ -124,6 +124,7 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 		// 第一个治理操作与重放方案同事务保存；其他候选不能接管半完成的操作。
 		res, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=coalesce(selection,$5::jsonb)
  WHERE release_id=$1 AND source=$2 AND snapshot_id=$3 AND status='conflict' AND curation_release_file_digest(release_id)=$4
+ AND NOT EXISTS (SELECT FROM curation_active_match_dismissals WHERE release_id=$1 AND source=$2)
  AND (selection IS NULL OR selection->>'key'=$6)`, id, in.Source, snapshot, files, receipt, key)
 		if err != nil {
 			return err

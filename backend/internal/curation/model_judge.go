@@ -151,6 +151,7 @@ func (w *Writer) SubmitJudge(ctx context.Context, p PendingItem, answer JudgeAns
  'item_id',$2::text,'files',file_digest,'model',$5::text,'conversation',$6::text,'generation',generation,'version',match_rule_version,'next',-1,'used',0,'status',status)),
  needs_work=true,updated_at=now() WHERE subject='release' AND target_id=$1 AND status IN ('unmatched','conflict')
  AND input_digest=$3 AND identity_digest=$4 AND file_digest=curation_release_file_digest(target_id)
+ AND NOT EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)
  AND target_id IN (SELECT id FROM curation_eligible_releases)`, p.TargetID, p.ID, p.InputDigest, p.IdentityDigest, model, p.ConversationID)
 	if err = requireChanged(r, err, "item_stale", "本地证据已变化"); err != nil {
 		return err

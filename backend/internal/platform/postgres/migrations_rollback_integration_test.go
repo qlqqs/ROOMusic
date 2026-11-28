@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	126: matchDismissalRollbackFixture,
 	124: attentionRollbackNewReviews,
 	122: `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
  SELECT target_id,'country','set','"JP"',id FROM operations WHERE fingerprint='album-type-fixture';`,
@@ -673,6 +674,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 124 {
 				rollbackExec(t, db, attentionRollbackBaseline)
 			}
+			if m.Version == 126 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, correctionOperationSQL, "release_correction")
+				rollbackExec(t, db, matchDismissalRollbackBaseline)
+			}
 			var fieldProjectionDisplay string
 			if m.Version == 123 {
 				rollbackExec(t, db, fieldProjectionRollbackSeed)
@@ -775,6 +781,12 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			if fixture != "" && m.Version != 114 {
 				rollbackExec(t, db, fixture)
+			}
+			if m.Version == 126 {
+				var active int
+				if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM curation_active_match_dismissals`).Scan(&active); err != nil || active != 1 {
+					t.Fatalf("0126 升级后生效的忽略数 = %d，期望 1，查询错误 %v", active, err)
+				}
 			}
 			if m.Version == 124 {
 				assertAttentionRollbackProjection(t, db, true)
