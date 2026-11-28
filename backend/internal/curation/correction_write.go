@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -33,7 +34,13 @@ func correctionDisplay(field string) string {
 	switch field {
 	case "album":
 		return "title"
-	case "album_artist", "year", "edition", "catalog_number", "barcode", "title", "artist":
+	case "album_type":
+		return "album_types"
+	case "region":
+		return "country"
+	case "medium":
+		return "media_type"
+	case "album_artist", "year", "edition", "catalog_number", "barcode", "title", "artist", "label", "genre", "release_date", "isrc":
 		return field
 	}
 	return ""
@@ -48,8 +55,12 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			files[f.ID] = f
 			directories[path.Dir(f.Path)] = true
 		}
-		byField := map[[2]string][]int{}
-		var keys [][2]string
+		type groupKey struct {
+			target, field string
+			row           int
+		}
+		byField := map[groupKey][]int{}
+		var keys []groupKey
 		for i, c := range checks {
 			_, member := files[c.Source.File]
 			if dir := c.Source.Directory; dir != "" {
@@ -65,7 +76,11 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 					sources: []correctionSource{{FillCitation: c.Source, Path: f.Path, Cue: f.Cue}}})
 				continue
 			}
-			k := [2]string{c.Target, c.Field}
+			k := groupKey{target: c.Target, field: c.Field}
+			// 流派每一行都有独立出处，按提交顺序写入后才合成列表。
+			if c.Field == "genre" {
+				k.row = i
+			}
 			if byField[k] == nil {
 				keys = append(keys, k)
 			}
@@ -231,12 +246,25 @@ var errNoCorrection = errors.New("范围内没有需要写入的修正")
 
 func correctionIntent(field, value string) (catalog.CorrectionIntent, error) {
 	intent := catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: metadata.NormalizeValue(value)}
-	if field == "year" {
+	switch field {
+	case "year":
 		year, err := strconv.Atoi(value)
 		if err != nil {
 			return intent, err
 		}
 		intent.Value = year
+	case "album_types":
+		types := []string{value}
+		if normalized, ok := metadata.NormalizeAlbumTypes(types); ok {
+			types = normalized
+		}
+		intent.Value = types
+	case "genre":
+		intent.Value = []string{metadata.NormalizeValue(value)}
+	case "isrc":
+		intent.Value = []string{strings.ReplaceAll(value, "-", "")}
+	case "media_type":
+		intent.Value = metadata.NormalizeMediaType(value)
 	}
 	return intent, nil
 }
@@ -246,41 +274,36 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 	if v.track != "" {
 		kind, id = "track", v.track
 	}
-	subject, hash := "correction_"+v.field, operations.Fingerprint(v.value)
-	var basis []byte
-	if v.display != "" {
-		v.value = metadata.NormalizeValue(v.value)
-		intent, err := correctionIntent(v.display, v.value)
-		if err != nil {
-			return false, err
-		}
-		subject = v.display
-		_, hash, err = governance.AutoValueKey(subject, intent)
-		if err != nil {
+	legacyClue := v.field == "album_type" || v.field == "region" || v.field == "medium"
+	// 沿用旧版按线索原文写入的抑制，再检查当前显示字段的值。
+	if v.display == "" || legacyClue {
+		blocked, err := suppressionExists(ctx, tx, kind, id, "correction_"+v.field, operations.Fingerprint(v.value))
+		if err != nil || blocked {
 			return false, err
 		}
 	}
 	field := v.field
-	switch field {
-	case "composer", "lyricist", "arranger", "conductor", "performer", "producer":
+	if v.display != "" {
+		intent, err := correctionIntent(v.display, v.value)
+		if err != nil {
+			return false, err
+		}
+		blocked, err := governance.FieldSuppressed(ctx, tx, kind, id, v.display, intent)
+		if err != nil || blocked {
+			return false, err
+		}
+		field = v.display
+		if !legacyClue {
+			v.value = metadata.NormalizeValue(v.value)
+		}
+	} else if IsRoleCreditField(v.field) {
 		field = "role_credits"
-	case "album":
-		field = "title"
-	case "medium":
-		field = "media_type"
-	case "album_type":
-		field = "album_types"
-	case "region":
-		field = "country"
 	}
+	var basis []byte
 	err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT scan_basis FROM catalog_layer_values
 		WHERE release_id=$1 AND track_id IS NOT DISTINCT FROM nullif($2,'')::uuid
 		AND field=$3 AND layer='scan'),'null'::jsonb)`, v.release, v.track, field).Scan(&basis)
 	if err != nil {
-		return false, err
-	}
-	blocked, err := suppressionExists(ctx, tx, kind, id, subject, hash)
-	if err != nil || blocked {
 		return false, err
 	}
 	if v.split != nil {
@@ -288,7 +311,7 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 		if field == "" {
 			field = v.field
 		}
-		blocked, err = suppressionExists(ctx, tx, kind, id, "credit_parts_"+field, v.split.splitKey())
+		blocked, err := suppressionExists(ctx, tx, kind, id, "credit_parts_"+field, v.split.splitKey())
 		if err != nil || blocked {
 			return false, err
 		}

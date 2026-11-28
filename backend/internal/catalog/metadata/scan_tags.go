@@ -1,10 +1,23 @@
 package metadata
 
+import "time"
+
 // ScanDate 保留文件提供的日期精度。
 type ScanDate struct {
 	Year  int `json:"year"`
 	Month int `json:"month,omitempty"`
 	Day   int `json:"day,omitempty"`
+}
+
+// ValidDate 校验年、年月或完整公历日期，保留原精度。
+func ValidDate(value string) bool {
+	for _, layout := range []string{"2006", "2006-01", "2006-01-02"} {
+		if len(value) == len(layout) {
+			_, err := time.Parse(layout, value)
+			return err == nil
+		}
+	}
+	return false
 }
 
 type ScanComment struct {
