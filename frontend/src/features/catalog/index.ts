@@ -3,6 +3,7 @@
 export { AlbumDetailView, type ReleaseActionsContext } from "./components/album-detail-view";
 export { AlbumListView } from "./components/album-list-view";
 export { Cover } from "./components/cover";
+export { FieldLayerMark } from "./components/field-mark-tag";
 export { AttentionSummary } from "./components/attention-summary";
 export { LibraryEmptyState } from "./components/library-empty-state";
 export { LibraryStats } from "./components/library-stats";

@@ -17,11 +17,15 @@ type ReleaseRef = Pick<ReleaseIssuesDTO, "release_id" | "revision"> & { title: s
  * 过期的核对（核对之后情况变了）两者都有：可以按现在的情况重新核对，也可以取消。不弹确认（随时可以撤销，也不丢数据），
  * 结果提示在详情上方，成功时带“撤销”。按钮的可访问名称带上问题，读屏的按钮列表里能分辨。
  */
+/** 按钮里直接写出的值最多这么长；更长的（如几十个声优署名）值就在同一行左边，按钮只写“确认当前值”。 */
+const INLINE_VALUE_MAX = 20;
+
 /** 核对按钮写明确认的是什么：“确认是 CD”“确实是几个版本”“不需要了”。字段没有值时退回“标记为已核对”。 */
 function confirmText(subject: ReviewSubject): string {
   if (subject.issue === "grouping") return "确实是几个版本";
   if (subject.issue === "missing_tracks") return "不需要了";
-  return !("value" in subject) || subject.value === null ? "标记为已核对" : `确认是 ${subject.value}`;
+  if (!("value" in subject) || subject.value === null) return "标记为已核对";
+  return [...subject.value].length > INLINE_VALUE_MAX ? "确认当前值" : `确认是 ${subject.value}`;
 }
 
 export function ReviewAction({ subject, release, commands }: { subject: ReviewSubject; release: ReleaseRef; commands: ReleaseCommands }) {

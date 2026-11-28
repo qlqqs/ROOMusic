@@ -89,9 +89,10 @@
   list-style: none;
 }
 
+/* 每行左边是字段名、当前值、说明和候选，自上而下排；右边是操作。长曲名、长署名在左栏内换行，不挤进窄列。 */
 .ledgerRow {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-4);
   align-items: start;
   padding: var(--space-3) 0;
@@ -100,13 +101,38 @@
 
 @container (max-width: 640px) {
   .ledgerRow {
-    grid-template-columns: 80px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .fieldValues,
   .fieldAction {
-    grid-column: 2;
+    justify-items: start;
   }
+}
+
+.fieldMain {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.externalValues {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.externalValues > :last-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .fieldValue {
@@ -128,15 +154,12 @@
   font-size: var(--fs-12);
 }
 
-.fieldValues {
-  min-width: 0;
-  padding-top: 4px;
-}
-
 .fieldAction {
   display: grid;
   justify-items: end;
   gap: var(--space-1);
+  /* 操作列不能把左栏挤没：按钮文字过长时在这个宽度内换行。 */
+  max-width: 16rem;
 }
 
 .title {
@@ -218,10 +241,10 @@
 
 /* 字段名（“介质类型”）不在字中间折行：窄表格里宁可让其他列多折几行。 */
 .fieldName {
-  padding-top: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  white-space: nowrap;
 }
 
 /* 版本说明：与标签同样的淡底，但可以换行（长串不撑出横向滚动）。 */

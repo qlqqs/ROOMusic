@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { DataTable, IconLink, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
-import { albumArtistOf, Cover, evidenceFieldLabel, reasonCodeLabel } from "../../catalog";
+import { albumArtistOf, Cover, evidenceFieldLabel, FieldLayerMark, reasonCodeLabel } from "../../catalog";
 import type { FieldIssueDTO, GroupingIssueDTO, IssueReviewDTO, MissingTrackDTO, MissingTracksIssueDTO, ReleaseIssuesDTO, ReviewableIssue } from "../api/decoders";
 import { fieldIssueKindLabels } from "../labels";
 import { ValueDistribution } from "./value-distribution";
@@ -64,6 +64,19 @@ function fieldNameOf(field: FieldIssueDTO): string {
   return where === "" ? `曲目的${name}` : `${where} · ${name}`;
 }
 
+/** 候选值。模型与外部不一致时候选是“显示值 + 外部值”：去掉与显示值相同的那个，剩下的标为外部资料的值。 */
+function FieldCandidates({ field }: { field: FieldIssueDTO }) {
+  if (field.kind !== "model_external_mismatch") return <ValueDistribution values={field.candidates} counts={field.candidate_track_counts} />;
+  const external = field.candidates.filter((value) => value !== field.value);
+  if (external.length === 0) return null;
+  return (
+    <div className={styles.externalValues}>
+      <FieldLayerMark layer={{ layer: "external" }} />
+      <ValueDistribution values={external} counts={null} />
+    </div>
+  );
+}
+
 function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fields: readonly FieldIssueDTO[] } & Omit<ReleaseIssuesDetailProps, "issues" | "headerActions">) {
   return (
     <section className={styles.section} aria-labelledby="issues-fields">
@@ -74,21 +87,22 @@ function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fiel
       <ul className={styles.ledger}>
         {fields.map((field) => (
           <li key={field.issue ?? `${field.track_id ?? ""}:${field.field}`} className={styles.ledgerRow}>
-            <span className={styles.fieldName}>
-              {fieldNameOf(field)}
-              {field.kind === undefined ? null : <StatusTag tone="outline">{fieldIssueKindLabels[field.kind] ?? field.kind}</StatusTag>}
-            </span>
-            <div className={styles.fieldValue}>
-              <span className={styles.value}>{field.value ?? none}</span>
-              {field.reason_code === null ? null : (
-                <span className={styles.reason}>
-                  <Info size={13} aria-hidden="true" />
-                  {reasonCodeLabel(field.reason_code)}
-                </span>
-              )}
-            </div>
-            <div className={styles.fieldValues}>
-              <ValueDistribution values={field.candidates} counts={field.candidate_track_counts} />
+            <div className={styles.fieldMain}>
+              <div className={styles.fieldHead}>
+                <span className={styles.fieldName}>{fieldNameOf(field)}</span>
+                {field.kind === undefined ? null : <StatusTag tone="outline">{fieldIssueKindLabels[field.kind] ?? field.kind}</StatusTag>}
+              </div>
+              <div className={styles.fieldValue}>
+                <span className={styles.value}>{field.value ?? none}</span>
+                {/* 原因码与种类相同时（如模型与外部不一致）标签已经说明，不再重复。 */}
+                {field.reason_code === null || field.reason_code === field.kind ? null : (
+                  <span className={styles.reason}>
+                    <Info size={13} aria-hidden="true" />
+                    {reasonCodeLabel(field.reason_code)}
+                  </span>
+                )}
+              </div>
+              <FieldCandidates field={field} />
             </div>
             <div className={styles.fieldAction}>
               {field.reviewable && field.basis !== null ? (
