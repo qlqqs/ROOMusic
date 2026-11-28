@@ -40,40 +40,7 @@ func (k trackAutoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, id stri
 	if err := json.Unmarshal(original.After, &after); err != nil {
 		return operations.Outcome{}, err
 	}
-	next := make(map[string]*ownedAutoIntent, len(prior.Fields))
-	for _, name := range OrderedAutoNames(catalog.TrackCorrectableFields, prior.Fields) {
-		entry := prior.Fields[name]
-		next[name], err = locked.prepareUndo(ctx, name, after.Fields[name].Auto, entry.Auto)
-		if err != nil {
-			return operations.Outcome{}, err
-		}
-		current, ok := locked.Current(name)
-		if !ok {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除")
-		}
-		if current.OperationID != original.ID {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已被操作 "+current.OperationID+" 改写")
-		}
-	}
-	out, err := locked.replace(ctx, next)
-	if err != nil {
-		return out, err
-	}
-	for name := range next {
-		handled, err := suppressCreditParts(ctx, tx, k.suppressions, original.ID, "track", prior.TrackID, name, id)
-		if err != nil {
-			return operations.Outcome{}, err
-		}
-		if handled {
-			continue
-		}
-		current, _ := locked.Current(name)
-		if err := k.suppressions.SuppressTrackValue(ctx, tx, prior.TrackID, name, current.Intent(), id, operations.ActorID(ctx)); err != nil {
-			return operations.Outcome{}, err
-		}
-	}
-	out.ResponseRevision = locked.EditRevision()
-	return out, nil
+	return revertAutoFields(ctx, tx, original, id, locked, prior.Fields, after.Fields, catalog.TrackCorrectableFields, k.suppressions, k.suppressions.SuppressTrackValue)
 }
 
 func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, records []operations.Record) (map[string]operations.Description, error) {

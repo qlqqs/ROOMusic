@@ -5,11 +5,14 @@ import (
 	"crypto/sha1"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -117,6 +120,51 @@ func (r *Reverter) revertOperation(actor, key, requestID string, op operations.R
 	spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(key, op.ID), RequestID: requestID,
 		Fingerprint: operations.Fingerprint(map[string]any{"type": operations.TypeRevert, "operation_id": op.ID})}
 	return spec, operations.RevertExecutor(kind, op.ID), nil
+}
+
+// RevertForced 按影子项的幂等键撤销一个模型结论，重放时返回原有的逐项结果。
+func (r *Reverter) RevertForced(ctx context.Context, actor, key, operationID string) (operations.ForcedRevertResult, error) {
+	var result operations.ForcedRevertResult
+	key, ok := operations.NormalizeKey(key)
+	if !ok || !uuid.Valid(actor) || !uuid.Valid(operationID) {
+		return result, operations.Invalid("invalid_input", "撤销者、幂等键或操作编号无效")
+	}
+	spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: key,
+		Fingerprint: operations.Fingerprint([]string{"forced_revert", operationID})}
+	run, err := operations.Run(operations.WithForcedRevert(ctx), r.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+		record, err := operations.Load(ctx, tx, operationID)
+		if errors.Is(err, operations.ErrNotFound) {
+			return operations.Outcome{}, operations.NotFound("not_found", "操作记录不存在")
+		}
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		var origin operations.Origin
+		if len(record.Origin) > 0 {
+			if err := json.Unmarshal(record.Origin, &origin); err != nil {
+				return operations.Outcome{}, err
+			}
+		}
+		if origin.ProviderKind != "model" || origin.ReviewDecision == "human" || origin.ConfirmedBy != "" {
+			return operations.Outcome{}, operations.Conflict("not_revertible", "这条判断不是自动执行的模型结论")
+		}
+		switch record.Type {
+		case operations.TypeReleaseAutoCorrection, governance.TypeTrackAutoCorrection, operations.TypeArtistLink, operations.TypeExternalLink, operations.TypeArtistMerge, operations.TypeReleaseAutoMerge:
+			if kind := r.kinds[record.Type]; kind != nil {
+				out, err := operations.RevertExecutor(kind, operationID)(ctx, tx, id)
+				if err == nil {
+					out.Response = operations.ForcedRevertResult{RevertResult: out.Response.(operations.RevertResult), ForcedRevertDetails: out.RevertDetails}
+				}
+				return out, err
+			}
+		}
+		return operations.Outcome{}, operations.Conflict("not_revertible", "此操作不支持重判撤销")
+	})
+	if err != nil {
+		return result, err
+	}
+	err = json.Unmarshal(run.Response, &result)
+	return result, err
 }
 
 // DerivedKey 以请求键为命名空间，按步骤名称派生 UUIDv5。

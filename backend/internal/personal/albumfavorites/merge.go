@@ -71,8 +71,8 @@ func mergedFavoriteSnapshot(ctx context.Context, tx *sql.Tx, source, target stri
 	return before, nil
 }
 
-// RestoreMergedAlbumState 共用用户锁，之后分别按各自的快照恢复。
-func RestoreMergedAlbumState(ctx context.Context, tx *sql.Tx, target string, favorites []MergedAlbumFavorite, ratings []MergedAlbumRating) error {
+// RestoreMergedAlbumState 共用用户锁，之后分别按各自的快照恢复。增量恢复保留来源位置后来新增的记录。
+func RestoreMergedAlbumState(ctx context.Context, tx *sql.Tx, target string, favorites []MergedAlbumFavorite, ratings []MergedAlbumRating, additive bool) error {
 	users := make([]string, 0, len(favorites)+len(ratings))
 	for _, f := range favorites {
 		users = append(users, f.UserID)
@@ -87,17 +87,17 @@ func RestoreMergedAlbumState(ctx context.Context, tx *sql.Tx, target string, fav
 		return err
 	}
 	if len(favorites) > 0 {
-		if err := restoreMergedAlbumFavorites(ctx, tx, target, favorites); err != nil {
+		if err := restoreMergedAlbumFavorites(ctx, tx, target, favorites, additive); err != nil {
 			return err
 		}
 	}
 	if len(ratings) > 0 {
-		return restoreMergedAlbumRatings(ctx, tx, target, ratings)
+		return restoreMergedAlbumRatings(ctx, tx, target, ratings, additive)
 	}
 	return nil
 }
 
-func restoreMergedAlbumFavorites(ctx context.Context, tx *sql.Tx, target string, before []MergedAlbumFavorite) error {
+func restoreMergedAlbumFavorites(ctx context.Context, tx *sql.Tx, target string, before []MergedAlbumFavorite, additive bool) error {
 	raw, err := json.Marshal(before)
 	if err != nil {
 		return err
@@ -108,7 +108,7 @@ func restoreMergedAlbumFavorites(ctx context.Context, tx *sql.Tx, target string,
 		INSERT INTO favorite_albums(user_id,group_id,created_at,saved_title,saved_artist)
 		SELECT user_id,group_id,created_at,saved_title,saved_artist FROM snapshot
 		ON CONFLICT(user_id,group_id) DO UPDATE SET created_at=excluded.created_at,saved_title=excluded.saved_title,saved_artist=excluded.saved_artist
-		WHERE (favorite_albums.created_at,favorite_albums.saved_title,favorite_albums.saved_artist)
+		WHERE NOT $3 AND (favorite_albums.created_at,favorite_albums.saved_title,favorite_albums.saved_artist)
 			IS DISTINCT FROM (excluded.created_at,excluded.saved_title,excluded.saved_artist)
 		RETURNING user_id
 	), removed AS (
@@ -117,6 +117,6 @@ func restoreMergedAlbumFavorites(ctx context.Context, tx *sql.Tx, target string,
 			AND (t.created_at,t.saved_title,t.saved_artist)=(f.created_at,f.saved_title,f.saved_artist)
 		RETURNING t.user_id
 	)
-	UPDATE personal_favorite_state SET revision=revision+1 WHERE user_id IN (SELECT user_id FROM restored UNION SELECT user_id FROM removed)`, raw, target)
+	UPDATE personal_favorite_state SET revision=revision+1 WHERE user_id IN (SELECT user_id FROM restored UNION SELECT user_id FROM removed)`, raw, target, additive)
 	return err
 }

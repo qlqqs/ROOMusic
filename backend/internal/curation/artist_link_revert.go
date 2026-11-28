@@ -167,20 +167,37 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if message := conflicts[r.ID]; message != "" {
+	message := conflicts[r.ID]
+	forced := operations.ForcedRevert(ctx)
+	if message != "" && !forced {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", message)
 	}
-	if err := removeArtistLinkMedia(ctx, tx, id, r.TargetID, r.ID, op); err != nil {
-		return operations.Outcome{}, err
+	// 归属冲突时仅撤销对应，保留后续图片和简介。
+	restoreMedia := message == ""
+	if restoreMedia {
+		if err := removeArtistLinkMedia(ctx, tx, id, r.TargetID, r.ID, op); err != nil {
+			return operations.Outcome{}, err
+		}
 	}
+	var details operations.ForcedRevertDetails
+	removedCount := 0
 	for _, next := range after.Links {
 		if next.OperationID == nil || *next.OperationID != r.ID {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM external_links WHERE id=$1 AND operation_id=$2`, next.ID, r.ID); err != nil {
+		removed := true
+		if forced {
+			removed, err = revertLink(ctx, tx, r, next.Source, "artist", r.TargetID, &details)
+			if err != nil {
+				return operations.Outcome{}, err
+			}
+			if removed {
+				removedCount++
+			}
+		} else if _, err := tx.ExecContext(ctx, `DELETE FROM external_links WHERE id=$1 AND operation_id=$2`, next.ID, r.ID); err != nil {
 			return operations.Outcome{}, err
 		}
-		if old := priorArtistLink(before.Links, next.Source); old != nil {
+		if old := priorArtistLink(before.Links, next.Source); removed && old != nil {
 			raw, err := json.Marshal(old)
 			if err != nil {
 				return operations.Outcome{}, err
@@ -200,11 +217,15 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 	if err := reconcileFieldArtistLinks(ctx, tx, []string{r.TargetID}, "", nil); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err = restoreArtistMedia(ctx, tx, id, "artist_external_artworks", before.Images); err != nil {
-		return operations.Outcome{}, err
-	}
-	if err = restoreArtistMedia(ctx, tx, id, "artist_external_bios", before.Bios); err != nil {
-		return operations.Outcome{}, err
+	if restoreMedia {
+		if err = restoreArtistMedia(ctx, tx, id, "artist_external_artworks", before.Images); err != nil {
+			return operations.Outcome{}, err
+		}
+		if err = restoreArtistMedia(ctx, tx, id, "artist_external_bios", before.Bios); err != nil {
+			return operations.Outcome{}, err
+		}
+	} else {
+		before.Images, before.Bios = nil, nil
 	}
 	if err = catalog.RefreshMergedArtistProfiles(ctx, tx, []string{id}); err != nil {
 		return operations.Outcome{}, err
@@ -213,7 +234,13 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	return artistEditOutcome(ctx, tx, id, r.After, before)
+	out, err := artistEditOutcome(ctx, tx, id, r.After, before)
+	if forced {
+		details.Superseded = removedCount == 0
+		details.Forced = details.Forced || (!restoreMedia && !details.Superseded)
+		out.RevertDetails = details
+	}
+	return out, err
 }
 
 func (artistLinkKind) PreviewRevert(ctx context.Context, q operations.Queryer, r operations.Record) ([]operations.PreviewChange, error) {

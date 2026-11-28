@@ -33,6 +33,46 @@ func readLinkState(raw json.RawMessage) (linkState, error) {
 	return s, nil
 }
 
+// 强制撤销只删除原对应或人工换上的对应，实际删除的人工行随幂等响应保存。
+func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, objectType, objectID string, details *operations.ForcedRevertDetails) (bool, error) {
+	link := operations.RemovedLink{Source: source, ObjectType: objectType, ObjectID: objectID}
+	var manual bool
+	var writerType string
+	err := tx.QueryRowContext(ctx, `SELECT l.id::text,l.external_id,coalesce(l.operation_id::text,''),coalesce(w.operation_type,''),
+		l.method='artist_manual' OR (w.id IS NOT NULL AND (
+			(w.origin->>'source') IS DISTINCT FROM 'curation' OR coalesce(w.origin->>'confirmed_by','')<>'' OR coalesce(w.origin->>'review_decision','')='human'))
+		FROM external_links l LEFT JOIN operations w ON w.id=l.operation_id
+		WHERE l.source=$1 AND l.object_type=$2 AND l.object_id=$3 FOR UPDATE OF l`, source, objectType, objectID).Scan(&link.ID, &link.ExternalID, &link.OperationID, &writerType, &manual)
+	if errors.Is(err, sql.ErrNoRows) {
+		if operations.ForcedRevert(ctx) {
+			return false, nil
+		}
+		return false, operations.Conflict("revert_conflict", "外部对应已移除")
+	}
+	if err != nil {
+		return false, err
+	}
+	if link.OperationID != r.ID {
+		if !operations.ForcedRevert(ctx) {
+			if objectType == "artist" && writerType == operations.TypeArtistLink {
+				return false, nil
+			}
+			message := "外部对应已被改写"
+			if link.OperationID != "" {
+				message += "，操作 " + link.OperationID
+			}
+			return false, operations.Conflict("revert_conflict", message)
+		}
+		if !manual {
+			return false, nil
+		}
+		details.Forced = true
+		details.RemovedLinks = append(details.RemovedLinks, link)
+	}
+	_, err = RemoveLink(ctx, tx, source, objectType, objectID)
+	return err == nil, err
+}
+
 func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record) (operations.Outcome, error) {
 	release, err := governance.LockAutoReleaseForRevert(ctx, tx, original.TargetID)
 	if err != nil {
@@ -69,38 +109,22 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM release_match_credit_parts WHERE release_id=$1)`, original.TargetID).Scan(&derived); err != nil {
 		return operations.Outcome{}, err
 	}
+	var details operations.ForcedRevertDetails
+	removedCount := 0
 	skipped := 0
 	var unlinkedArtists []string
 	for _, l := range s.Links {
-		owner, err := previousLink(tx.QueryRowContext(ctx, `SELECT `+linkColumns+` FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 FOR UPDATE`, s.Source, l.ObjectType, l.ObjectID))
+		removed, err := revertLink(ctx, tx, original, s.Source, l.ObjectType, l.ObjectID, &details)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if owner == nil {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "外部对应已移除")
+		if removed {
+			removedCount++
+		} else if !operations.ForcedRevert(ctx) {
+			skipped++
+			continue
 		}
-		if owner.OperationID != original.ID {
-			if l.ObjectType == "artist" && owner.OperationID != "" {
-				var artistLink bool
-				err := tx.QueryRowContext(ctx, "SELECT operation_type='artist_link' FROM operations WHERE id=$1", owner.OperationID).Scan(&artistLink)
-				if err != nil {
-					return operations.Outcome{}, err
-				}
-				if artistLink {
-					skipped++
-					continue
-				}
-			}
-			message := "外部对应已被改写"
-			if owner.OperationID != "" {
-				message += "，操作 " + owner.OperationID
-			}
-			return operations.Outcome{}, operations.Conflict("revert_conflict", message)
-		}
-		if _, err := RemoveLink(ctx, tx, s.Source, l.ObjectType, l.ObjectID); err != nil {
-			return operations.Outcome{}, err
-		}
-		if l.ObjectType == "artist" {
+		if removed && l.ObjectType == "artist" {
 			unlinkedArtists = append(unlinkedArtists, l.ObjectID)
 		}
 		if err := SuppressExternalLink(ctx, tx, l.ObjectType, l.ObjectID, s.Source, l.ExternalID, operationID, operations.ActorID(ctx)); err != nil {
@@ -125,6 +149,11 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		return operations.Outcome{}, err
 	}
 	out, err := externalOutcome(ctx, release, original.After, map[string]any{})
+	if operations.ForcedRevert(ctx) {
+		details.Superseded = removedCount == 0
+		out.RevertDetails = details
+		out.After = details
+	}
 	if skipped > 0 {
 		out.After = map[string]int{"skipped_artist_links": skipped}
 	}

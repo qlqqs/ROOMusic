@@ -280,6 +280,48 @@ func artistRevertible(ctx context.Context, q operations.Queryer, plans map[strin
 	return result, rows.Err()
 }
 
+// 目录和身份行已加锁。拆分可能另建身份，因此也核对拆分所取的名字键。
+func (p *artistRevertPlan) forcedMergeState(ctx context.Context, tx *sql.Tx, r operations.Record) (artistRecordState, error) {
+	var state artistRecordState
+	var split bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT FROM operations_artist_targets t JOIN operations later ON later.id=t.operation_id
+		WHERE t.artist_id=ANY($1::uuid[]) AND later.operation_type='artist_split'
+		AND (later.created_at,later.id)>($2,$3::uuid)
+		AND (t.artist_id=ANY($4::uuid[]) OR EXISTS (
+			SELECT FROM jsonb_array_elements((later.after_state->'bindings') || (later.after_state->'assignments')) part
+			JOIN jsonb_array_elements(($5::jsonb->'bindings') || ($5::jsonb->'assignments')) merged
+			ON part->>'key_id'=merged->>'key_id')))`, p.ids, r.CreatedAt, r.ID, p.ids[1:], r.After).Scan(&split)
+	if err != nil {
+		return state, err
+	}
+	if split {
+		return state, operations.Conflict("later_artist_split", "后来的艺人拆分涉及被并入的身份或署名")
+	}
+	var id string
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, artistSnapshotSQL, []string{r.ID}).Scan(&id, &raw); err != nil {
+		return state, err
+	}
+	if err := json.Unmarshal(raw, &state); err != nil {
+		return state, err
+	}
+	if len(state.Artists) != len(p.after.Artists) {
+		return state, operations.Conflict("artist_missing", "合并涉及的艺人已不存在")
+	}
+	for i, artist := range state.Artists {
+		expected := p.after.Artists[i]
+		if !sameString(artist.RedirectArtistID, expected.RedirectArtistID) || !sameString(artist.RedirectOperationID, expected.RedirectOperationID) {
+			return state, operations.Conflict("artist_redirect_changed", "艺人 "+artist.ID+" 的重定向已被改写")
+		}
+	}
+	if !p.matches(state) {
+		return state, operations.Conflict("artist_mapping_changed", "合并涉及的艺人署名归属已被改写")
+	}
+	state.Changes = p.change
+	return state, nil
+}
+
 func artistRevertConflict() error {
 	return operations.Conflict("revert_conflict", "这位艺人之后又有修改，不能撤销这一条")
 }
@@ -335,8 +377,12 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 		return operations.Outcome{}, artistRevertConflict()
 	}
 	// lockArtists 会排序入参，快照中的主目标与来源次序不能变。
+	forcedMerge := operations.ForcedRevert(ctx) && r.Type == operations.TypeArtistMerge
 	if _, err := lockArtists(ctx, tx, slices.Clone(p.ids)...); err != nil {
 		if status, _, _ := operations.Problem(err); status == 404 {
+			if forcedMerge {
+				return operations.Outcome{}, operations.Conflict("artist_missing", "合并涉及的艺人已不存在")
+			}
 			return operations.Outcome{}, artistRevertConflict()
 		}
 		return operations.Outcome{}, err
@@ -346,7 +392,12 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 		return operations.Outcome{}, err
 	}
 	current, ok := candidates[r.ID]
-	if !ok {
+	if !ok && forcedMerge {
+		current, err = p.forcedMergeState(ctx, tx, r)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+	} else if !ok {
 		return operations.Outcome{}, artistRevertConflict()
 	}
 	var releases []string
@@ -423,7 +474,7 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 	}
 	restored.Changes = p.change
 	return operations.Outcome{TargetType: operations.TargetArtist, TargetID: r.TargetID, Targets: artistTargets(p.ids[1:]...),
-		ExpectedRevision: current.Artists[0].Revision, ResultRevision: restored.Artists[0].Revision, Before: current, After: restored}, nil
+		RevertDetails: operations.ForcedRevertDetails{Forced: !ok}, ExpectedRevision: current.Artists[0].Revision, ResultRevision: restored.Artists[0].Revision, Before: current, After: restored}, nil
 }
 
 func restoreArtistMerge(ctx context.Context, tx *sql.Tx, r operations.Record) error {
