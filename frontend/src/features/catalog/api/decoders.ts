@@ -47,6 +47,9 @@ const releaseSummaryShape = {
   year: d.nullable(d.integer({ min: 1, max: 9999 })),
   source_type: d.nullable(d.string()),
   media_type: d.nullable(d.string()),
+  // 专辑类型：MusicBrainz 发行组的主类型与副类型（如 ["Album", "Live"]），后端已按规范顺序排好；没有时是空数组。
+  // 按可选解码：回退到还没有这个字段的后端时页面照常显示。
+  album_types: d.optional(d.array(d.string({ min: 1, max: 64 }), { max: 13 })),
   medium_count: d.integer({ min: 0 }),
   track_count: d.integer({ min: 0 }),
   attention_count: d.integer({ min: 0 }),
@@ -124,6 +127,8 @@ const comparedReleaseDecoder = d.object({
   catalog_number: d.nullable(d.string()),
   barcode: d.nullable(d.string()),
   genres: d.array(d.string({ min: 1 }), { max: 20 }),
+  // 对比表不显示专辑类型；与摘要一样按可选解码，样本契约要求完整解码。
+  album_types: d.optional(d.array(d.string({ min: 1, max: 64 }), { max: 13 })),
   source_type: d.nullable(d.string()),
   media_type: d.nullable(d.string()),
   medium_count: d.integer({ min: 0 }),
@@ -242,9 +247,6 @@ const releaseDetailDecoder = d.object({
   ...releaseSummaryShape,
   candidate_kind: d.string({ min: 1 }),
   genres: d.array(d.string({ min: 1 }), { max: 20 }),
-  // 专辑类型：MusicBrainz 发行组的主类型与副类型（如 ["Album", "Live"]），后端已按规范顺序排好；没有时是空数组。
-  // 按可选解码：回退到还没有这个字段的后端时页面照常显示。
-  album_types: d.optional(d.array(d.string({ min: 1, max: 64 }), { max: 13 })),
   catalog_number: d.nullable(d.string()),
   edition: d.nullable(d.string()),
   label: d.nullable(d.string()),
