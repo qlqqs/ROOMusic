@@ -66,6 +66,93 @@ func TestAlbumNameFallbackAfterISRC(t *testing.T) {
 	}
 }
 
+func TestAlbumNameFallbackAfterISRCSpread(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		missingName, hit bool
+	}{
+		{name: "名字命中并通过结构核对", hit: true},
+		{name: "名字查询无候选"},
+		{name: "缺少专辑名", missingName: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, target := b3Album(2)
+			target.Complete = true
+			if tc.missingName {
+				e.Title = ""
+			}
+			isrcs := []string{"USABC2300001", "USABC2300002"}
+			disjoint := []sources.Recording{
+				{ID: "recording-a", ISRCs: isrcs[:1], Releases: []sources.Release{{ID: "edition-a"}}},
+				{ID: "recording-b", ISRCs: isrcs[1:], Releases: []sources.Release{{ID: "edition-b"}}},
+			}
+			for i, code := range isrcs {
+				e.Tracks[i].CueISRC = code
+			}
+			target.Media[0].Tracks[1].ISRCs = isrcs[1:]
+			nameQueried := false
+			f := &programSearchProbe{
+				recordingsFor: func(q curation.RecordingSearch) []sources.Recording {
+					if !slices.Equal(q.ISRCs, isrcs) {
+						t.Fatalf("查询 ISRC %v，期望 %v", q.ISRCs, isrcs)
+					}
+					return disjoint
+				},
+				releasesFor: func(q curation.ReleaseSearch) []sources.Release {
+					if q.Title != target.Title || q.Artist != e.Artist {
+						t.Fatalf("名字查询应使用合成专辑名和艺人，实际 %+v", q)
+					}
+					nameQueried = true
+					if tc.hit {
+						return []sources.Release{target}
+					}
+					return nil
+				},
+			}
+
+			got, err := Match(t.Context(), e, f, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if nameQueried != !tc.missingName {
+				t.Fatalf("名字查询=%t，缺少专辑名=%t，实际查询 %v", nameQueried, tc.missingName, f.calls)
+			}
+			if tc.hit {
+				wantSoftAlbumMatch(t, got, "release", target.ID)
+				if got.Method != "search" || got.Rule != "structure" || len(got.Pairs) != len(e.Tracks) {
+					t.Fatalf("应采用名字查询和结构核对的结论，实际 %+v", got)
+				}
+				return
+			}
+
+			wantMatch(t, got, "uncertain", "isrc_spread")
+			if got.Method != "isrc" || got.Release != nil {
+				t.Fatalf("应保留 ISRC 判定且无选定版本，实际 %+v", got)
+			}
+			var candidateIDs []string
+			for _, c := range got.Candidates {
+				candidateIDs = append(candidateIDs, c.ExternalID)
+			}
+			if want := []string{"edition-a", "edition-b"}; !slices.Equal(candidateIDs, want) {
+				t.Fatalf("候选 %v，期望保留 %v", candidateIDs, want)
+			}
+			snapshot := got.Snapshot
+			wantRecordings := map[string]map[string]bool{
+				e.Tracks[0].ID: {"recording-a": true},
+				e.Tracks[1].ID: {"recording-b": true},
+			}
+			if snapshot.Method != "isrc" || !snapshot.CandidateSetComplete || !reflect.DeepEqual(snapshot.RecordingIDs, wantRecordings) {
+				t.Fatalf("应保留 ISRC 快照和录音对应，实际 %+v", snapshot)
+			}
+			if len(snapshot.Pages) != 1 || snapshot.Pages[0].Kind != "isrc" ||
+				!reflect.DeepEqual(snapshot.Pages[0].Query, isrcs) ||
+				!slices.Equal(snapshot.Pages[0].IDs, []string{"recording-a", "recording-b"}) {
+				t.Fatalf("应保留原 ISRC 查询页，实际 %+v", snapshot.Pages)
+			}
+		})
+	}
+}
+
 func TestAlbumRegionalBarcodeRequiresMatchingTracks(t *testing.T) {
 	for _, name := range []string{"仅条码不同", "曲数不同", "曲序不同", "真实曲名不同", "ISRC 不同", "缺少本地曲目对应的 ISRC", "其中一首差 6 秒", "不足半数时长可比"} {
 		t.Run(name, func(t *testing.T) {

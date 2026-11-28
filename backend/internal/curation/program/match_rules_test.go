@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -36,6 +37,50 @@ func wantMatch(t *testing.T, got MatchResult, status string, conflicts ...string
 	t.Helper()
 	if got.Status != status || !slices.Equal(got.Conflicts, conflicts) {
 		t.Fatalf("判定 %s %v，期望 %s %v", got.Status, got.Conflicts, status, conflicts)
+	}
+}
+
+func TestBarcodeComparison(t *testing.T) {
+	for _, tc := range []struct {
+		name, local, remote string
+		localKey, remoteKey string
+		mismatch            bool
+	}{
+		{"14 位与 12 位", "00888072093256", "888072093256", "888072093256", "888072093256", false},
+		{"13 位与 14 位", "0602527095202", "00602527095202", "602527095202", "602527095202", false},
+		{"12 位与补零的 13 位", "123456789012", "0123456789012", "123456789012", "123456789012", false},
+		{"不同号码", "00888072093256", "888072093257", "888072093256", "888072093257", true},
+		{"本地全零", "00000000000000", "888072093256", "", "888072093256", false},
+		{"外部全零", "888072093256", "00000000000000", "888072093256", "", false},
+		{"本地为空", "", "888072093256", "", "888072093256", false},
+		{"外部为空", "888072093256", "", "888072093256", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if local, remote := barcodeKey(tc.local), barcodeKey(tc.remote); local != tc.localKey || remote != tc.remoteKey {
+				t.Fatalf("比较键为 %q 和 %q，期望 %q 和 %q", local, remote, tc.localKey, tc.remoteKey)
+			}
+			if got := barcodeMismatch([]string{tc.local}, tc.remote); got != tc.mismatch {
+				t.Fatalf("条码不符为 %t，期望 %t", got, tc.mismatch)
+			}
+		})
+	}
+}
+
+func TestAlbumPaddedBarcodeSelectsDigitalEdition(t *testing.T) {
+	e, digital := b3Album(3)
+	e.MediaType = "web"
+	e.Barcodes = []string{"00888072093256"}
+	e.BarcodeAuthenticity = []metadata.Authenticity{metadata.Real}
+	digital.ID, digital.Barcode, digital.Complete = "digital", "888072093256", true
+	cd := digital
+	cd.ID, cd.Barcode = "cd", ""
+	digital.Media = slices.Clone(cd.Media)
+	digital.Media[0].Format = "Digital Media"
+
+	got := DecideAlbum(e, "search", []sources.Release{cd, digital})
+	wantSoftAlbumMatch(t, got, "release", digital.ID)
+	if got.MultipleEditions || len(got.Pairs) != len(e.Tracks) {
+		t.Fatalf("应确认唯一数字版并逐首对应，实际 %+v", got)
 	}
 }
 

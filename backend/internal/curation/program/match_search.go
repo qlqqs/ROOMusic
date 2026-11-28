@@ -116,7 +116,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	if hasID {
 		if mode == "single" {
 			m, err := singleIdentifiers(ctx, e, rf, enter)
-			if err == nil && m.Method == "isrc" && completeNames && onlyListTruncated(m) {
+			if err == nil && m.Method == "isrc" && completeNames && canFallbackToName(m, "list_truncated") {
 				truncated = &m
 			} else if m.Status != "" || err != nil {
 				return m, err
@@ -214,7 +214,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 				if isrcs.hit {
 					isrcs.pages = prior
 					m, err := checkCandidates(ctx, f, e, "isrc", isrcs, opts)
-					if err != nil || !completeNames || !onlyListTruncated(m) {
+					if err != nil || !completeNames || !canFallbackToName(m, "list_truncated", "isrc_spread") {
 						return m, err
 					}
 					truncated = &m
@@ -237,7 +237,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 		if m.Status != "" || err != nil {
 			m.Snapshot.Pages = append(prior, m.Snapshot.Pages...)
 			m.Fingerprint = state
-			if err != nil || !completeNames || !onlyListTruncated(m) {
+			if err != nil || !completeNames || !canFallbackToName(m, "list_truncated") {
 				return m, err
 			}
 			truncated = &m
@@ -279,8 +279,8 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	return m, err
 }
 
-func onlyListTruncated(m MatchResult) bool {
-	return m.Status == "uncertain" && len(m.Conflicts) == 1 && m.Conflicts[0] == "list_truncated"
+func canFallbackToName(m MatchResult, codes ...string) bool {
+	return m.Status == "uncertain" && len(m.Conflicts) == 1 && slices.Contains(codes, m.Conflicts[0])
 }
 
 func releaseAdmission(e catalog.CurationEvidence, fingerprints bool) (allowed, hasID bool) {
