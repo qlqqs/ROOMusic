@@ -84,10 +84,10 @@ async function expectAddDialogClosedAndCleared() {
 }
 
 describe("曲库：访问与目录列表", () => {
-  it("目录与扫描标签页中目录在扫描前，只有停用的目录有状态标签", async () => {
+  it("目录与扫描标签页中目录在全库处理前，只有停用的目录有状态标签", async () => {
     await openLibrary();
     const sections = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
-    expect(sections.filter((name) => name !== null && ["扫描", "目录", "音乐目录", "扫描记录", "目录操作记录"].includes(name))).toEqual(["目录", "扫描"]);
+    expect(sections.filter((name) => name !== null && ["全库处理", "扫描", "目录", "音乐目录", "扫描记录", "目录操作记录"].includes(name))).toEqual(["目录", "全库处理"]);
     expect(within(rowOf("classical-a")).queryByText("启用")).toBeNull();
     expect(within(rowOf("classical-a")).queryByText("已停用")).toBeNull();
     expect(await rootActions("classical-a")).toEqual(["不扫描的文件夹…", "改路径…", "停用目录"]);
@@ -536,7 +536,7 @@ describe("修改目录路径", () => {
     expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
 
     pending.resolve(relocatedResponse(library));
-    const scan = within(await screen.findByRole("region", { name: "扫描" }));
+    const scan = within(await screen.findByRole("region", { name: "全库处理" }));
     const detail = await scan.findByRole("link", { name: "查看扫描详情" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(history.location.href).toBe("/settings/library");

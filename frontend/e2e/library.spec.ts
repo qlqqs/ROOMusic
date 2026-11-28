@@ -1,7 +1,8 @@
 import { sampleBody } from "../src/test/api-samples";
+import { enableCuration } from "../src/test/curation-data";
 import type { DiagnosticsPageDTO } from "../src/features/library/api/decoders";
 import { expect, test } from "./support/fixtures";
-import { expectNoSeriousViolations } from "./support/checks";
+import { expectNoHorizontalOverflow, expectNoSeriousViolations } from "./support/checks";
 import { heading, uuidPattern } from "./support/locators";
 import type { Page } from "@playwright/test";
 import { chooseRootAction, openAddRoot, rootItem } from "./support/library";
@@ -10,6 +11,7 @@ const libraryTabs = (page: Page) => page.getByRole("navigation", { name: "曲库
 const openRecords = (page: Page) => libraryTabs(page).getByRole("link", { name: "记录", exact: true }).click();
 
 const phaseTag = (page: Page) => page.getByRole("region", { name: "状态" }).getByRole("status");
+const processing = (page: Page) => page.getByRole("region", { name: "全库处理", exact: true });
 
 test.describe("目录", () => {
   test("浏览并选择后添加", async ({ page, backend }) => {
@@ -169,13 +171,39 @@ test.describe("扫描记录", () => {
   });
 });
 
+test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问题", async ({ page, backend }) => {
+  const { curation } = await backend.start({ signedInAs: "curator" });
+  enableCuration(curation);
+  curation.releases = { total: 12345, processed: 10340, matched: 8489, unmatched: 1203, conflict: 648, try_later: 345, query_error: 117 };
+  curation.model.items = { ...curation.model.items, shelved: 123 };
+  curation.corrections.progress = { ...curation.corrections.progress, shelved: 24, pause_reason: "correction_rejections", rejection_rate: 0.31 };
+
+  for (const width of [375, 1280]) {
+    await test.step(`${width} 像素`, async () => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/settings/library");
+      const card = processing(page);
+      await expect(card.getByRole("heading", { level: 2, name: "全库处理" })).toBeVisible();
+      await expect(card.getByRole("link", { name: "有冲突 648" })).toBeVisible();
+      await expect(card.getByText("搁置 123 项")).toBeVisible();
+      await expect(card.getByText("已暂停：核对时被拒的比例过高（31%）")).toBeVisible();
+      await expect(card.getByRole("button", { name: "继续修正" })).toBeEnabled();
+      await page.evaluate(() => document.fonts.ready);
+      await expectNoHorizontalOverflow(page, `全库处理 ${width}`);
+      expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      await expectNoSeriousViolations(page, `全库处理 ${width}`);
+    });
+  }
+});
+
 test.describe("扫描", () => {
   test("每天自动扫描：显示开关，改整点后保存整份设置", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.seedScan({ trigger: "scheduled", status: "succeeded", finished_at: "2026-01-02T00:01:00Z" });
     await page.goto("/settings/library");
-    await expect(page.getByRole("switch", { name: "每天自动扫描" })).toBeChecked();
-    const hour = page.getByRole("combobox", { name: "自动扫描时间" });
+    const card = processing(page);
+    await expect(card.getByRole("switch", { name: "每天自动扫描" })).toBeChecked();
+    const hour = card.getByRole("combobox", { name: "自动扫描时间" });
     await hour.selectOption("6");
     await expect.poll(() => mock.callsTo("PUT", "/api/v1/scan-schedule").map((call) => call.body)).toEqual([{ enabled: true, hour: 6 }]);
     await expect(hour).toHaveValue("6");
@@ -189,8 +217,7 @@ test.describe("扫描", () => {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(() => document.fonts.ready);
         await libraryTabs(page).getByRole("link", { name: "目录与扫描" }).click();
-        const scan = page.getByRole("region", { name: "扫描", exact: true });
-        await scan.screenshot({ path: `/tmp/roomusic-s11-shots/scan-section-${width}.png` });
+        await card.screenshot({ path: `/tmp/roomusic-s11-shots/scan-section-${width}.png` });
         await openRecords(page);
         await history.screenshot({ path: `/tmp/roomusic-s11-shots/scan-history-${width}.png` });
       }
@@ -201,9 +228,9 @@ test.describe("扫描", () => {
     const mock = await backend.start({ signedInAs: "curator" });
     await page.clock.install();
     await page.goto("/settings/library");
-    await page.getByRole("button", { name: "开始扫描" }).click();
+    const section = processing(page);
+    await section.getByRole("button", { name: "开始扫描" }).click();
 
-    const section = page.getByRole("region", { name: "扫描", exact: true });
     await expect(section.getByRole("button", { name: "停止扫描" })).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/library$/);
     await expect(section.getByRole("progressbar", { name: "扫描进度" })).toHaveAttribute("aria-valuetext", "正在准备");
@@ -260,7 +287,7 @@ test.describe("扫描", () => {
     mock.diagnostics.set(scan.id, sampleBody("scans/diagnostics") as DiagnosticsPageDTO);
     await page.clock.install();
     await page.goto("/settings/library");
-    const section = page.getByRole("region", { name: "扫描", exact: true });
+    const section = processing(page);
     await section.getByRole("button", { name: "停止扫描" }).click();
     await expect(section.getByRole("button", { name: "正在停止扫描" })).toBeDisabled();
     await expect(section.getByText("取消请求中", { exact: true })).toBeVisible();

@@ -19,6 +19,7 @@ function setup(options: { role?: "admin" | "user"; library?: Partial<FakeLibrary
 }
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+const processing = async () => within(await screen.findByRole("region", { name: "全库处理" }));
 const statusPanel = () => screen.findByRole("region", { name: "状态" });
 const scanPath = (scan: ScanDTO) => `/api/v1/scans/${scan.id}`;
 const tick = (ms: number) =>
@@ -37,20 +38,33 @@ afterEach(() => {
   Reflect.deleteProperty(document, "visibilityState");
 });
 
-describe("曲库：扫描区段", () => {
-  it("没有活动扫描：显示空闲提示，提供“开始扫描”", async () => {
+describe("曲库：全库处理的扫描", () => {
+  it("没有活动扫描：解释两种扫描方式并提供对应按钮", async () => {
     setup();
     renderApp({ path: "/settings/library" });
-    expect(await screen.findByText("没有正在运行的扫描。")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "开始扫描" })).toBeTruthy();
+    const card = await processing();
+    expect(await card.findByText("扫描")).toBeTruthy();
+    expect(card.getByText(/^开始扫描只读取有变化的文件；完整重扫重新读取每个文件/)).toBeTruthy();
+    expect(card.getByRole("button", { name: "完整重扫" })).toHaveProperty("disabled", false);
+    expect(card.getByRole("button", { name: "开始扫描" })).toHaveProperty("disabled", false);
+    expect(screen.queryByRole("heading", { level: 2, name: "扫描" })).toBeNull();
+  });
+
+  it("没有可扫描的目录：提示先添加目录并停用两种扫描", async () => {
+    setup({ library: { roots: [] } });
+    renderApp({ path: "/settings/library" });
+    const card = await processing();
+    expect(await card.findByText("还没有可以扫描的目录，先在上面添加音乐目录。")).toBeTruthy();
+    expect(card.getByRole("button", { name: "完整重扫" })).toHaveProperty("disabled", true);
+    expect(card.getByRole("button", { name: "开始扫描" })).toHaveProperty("disabled", true);
   });
 
   it("开始扫描（202）后留在曲库，当场显示进度并提供详情链接", async () => {
     const { api, library } = setup();
     const { history } = renderApp({ path: "/settings/library" });
-    await userEvent.click(await screen.findByRole("button", { name: "开始扫描" }));
+    const scan = await processing();
+    await userEvent.click(await scan.findByRole("button", { name: "开始扫描" }));
 
-    const scan = within(await screen.findByRole("region", { name: "扫描" }));
     const detail = await scan.findByRole("link", { name: "查看扫描详情" });
     expect(history.location.href).toBe("/settings/library");
     expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
@@ -64,15 +78,19 @@ describe("曲库：扫描区段", () => {
   it("已有扫描在运行（200）：不新建，留在本页提示并给出进入该扫描的链接", async () => {
     const { library } = setup();
     const { history } = renderApp({ path: "/settings/library" });
-    const button = await screen.findByRole("button", { name: "开始扫描" });
+    const card = await processing();
+    const button = await card.findByRole("button", { name: "开始扫描" });
     // 界面还显示“没有活动扫描”时，别处已经开始了扫描。
     const running = seedScan(library, {}, true);
     await userEvent.click(button);
 
-    expect(await screen.findByText(/已经有扫描在运行。/)).toBeTruthy();
+    const feedback = await card.findByText(/已经有扫描在运行。/);
+    const schedule = card.getByRole("switch", { name: "每天自动扫描" });
+    const curation = await card.findByRole("link", { name: "去打开" });
+    expect(schedule.compareDocumentPosition(feedback)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(feedback.compareDocumentPosition(curation)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(history.location.pathname).toBe("/settings/library");
-    const links = screen.getAllByRole("link", { name: /查看/ });
-    expect(links.some((link) => link.getAttribute("href") === `/settings/library/scans/${running.id}`)).toBe(true);
+    expect(card.getByRole("link", { name: "查看这个扫描" }).getAttribute("href")).toBe(`/settings/library/scans/${running.id}`);
     // 活动扫描摘要随之出现，不再提供“开始扫描”。
     await waitFor(() => expect(screen.queryByRole("button", { name: "开始扫描" })).toBeNull());
   });
@@ -102,19 +120,18 @@ describe("曲库：扫描区段", () => {
     const scan = seedScan(library, { diagnostics: { total: 2, counts: [{ kind: "parse_failure", count: 2 }] } }, true);
     renderApp({ path: "/settings/library" });
 
-    expect(await screen.findByText(/已发现 2 条诊断/)).toBeTruthy();
-    const section = screen.getByRole("heading", { level: 2, name: "扫描" }).closest("section");
-    if (section === null) throw new Error("没有找到扫描区段");
-    expect(within(section).getByText("运行中")).toBeTruthy();
-    expect(within(section).getByRole("link", { name: "查看扫描详情" }).getAttribute("href")).toBe(`/settings/library/scans/${scan.id}`);
-    expect(screen.queryByRole("button", { name: "开始扫描" })).toBeNull();
+    const card = await processing();
+    expect(await card.findByText(/已发现 2 条诊断/)).toBeTruthy();
+    expect(card.getByText("运行中")).toBeTruthy();
+    expect(card.getByRole("link", { name: "查看扫描详情" }).getAttribute("href")).toBe(`/settings/library/scans/${scan.id}`);
+    expect(card.queryByRole("button", { name: "开始扫描" })).toBeNull();
   });
 
   it("曲库扫描行可以就地停止，收到受理响应后改名、停用并保持在本页", async () => {
     const { api, library } = setup();
     const active = seedScan(library, {}, true);
     const { history } = renderApp({ path: "/settings/library" });
-    const scan = within(await screen.findByRole("region", { name: "扫描" }));
+    const scan = await processing();
     const stop = await scan.findByRole("button", { name: "停止扫描" });
     const status = scan.getByText("运行中");
     expect(stop.parentElement?.parentElement?.contains(status)).toBe(true);
@@ -139,16 +156,15 @@ describe("曲库：扫描区段", () => {
     const { api, library } = setup();
     const scan = seedScan(library, {}, true);
     renderApp({ path: "/settings/library" });
-    // 扫描记录里同一个扫描也显示“运行中”：这里只看“扫描”区段里的卡片。
-    expect(await within(await screen.findByRole("region", { name: "扫描" })).findByText("运行中")).toBeTruthy();
+    const card = await processing();
+    expect(await card.findByText("运行中")).toBeTruthy();
     const reads = () => api.requestsTo("GET", "/api/v1/scans/active").length;
     const first = reads();
 
     library.scans.set(scan.id, { ...scan, status: "succeeded", finished_at: "2026-01-02T00:01:00Z" });
     library.activeScanId = null;
     await tick(5000);
-    expect(await screen.findByText("没有正在运行的扫描。")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "开始扫描" })).toBeTruthy();
+    expect(await card.findByRole("button", { name: "开始扫描" })).toBeTruthy();
     expect(reads()).toBeGreaterThan(first);
 
     // 没有活动扫描后不再轮询。
@@ -476,7 +492,7 @@ describe("扫描详情：状态", () => {
 
     // 终态让活动扫描的缓存过期：回到扫描目录页时立刻显示没有活动扫描，而不是等 30 秒的保鲜期或下一次轮询。
     await userEvent.click(screen.getByRole("link", { name: "返回曲库" }));
-    expect(await screen.findByText("没有正在运行的扫描。")).toBeTruthy();
+    expect(await (await processing()).findByRole("button", { name: "开始扫描" })).toBeTruthy();
   });
 
   it("页面隐藏时暂停轮询，重新可见时立刻刷新", async () => {

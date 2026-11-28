@@ -463,6 +463,6 @@ export function correctionSourceText(source: CorrectionSourceDTO): string {
 /** 修正层暂停的原因。rate 是最近完成范围的拒绝率（0–1）。 */
 export function correctionPauseText(rate: number | null): string {
   const share = rate === null ? "" : `（${Math.round(rate * 100)}%）`;
-  return `核对时被拒的比例过高${share}，修正已暂停；换一个整理模型，或点“重试”继续。`;
+  return `核对时被拒的比例过高${share}，修正已暂停；换一个整理模型，或在“目录与扫描 › 全库处理”里继续修正。`;
 }
 

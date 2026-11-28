@@ -29,21 +29,21 @@ function expectScanRequest(request: RecordedRequest | undefined, body: { mode: "
   expect(request.headers.get("Content-Type")).toBe(body === undefined ? null : "application/json");
 }
 
-describe.each(scanModes)("扫描区段：$button", ({ mode, button, body }) => {
+describe.each(scanModes)("全库处理：$button", ({ mode, button, body }) => {
   it("202 新建扫描后留在曲库，按钮发出约定的真实请求", async () => {
     const { api, library } = setup();
     const { history } = renderApp({ path: "/settings/library" });
-    await userEvent.click(await screen.findByRole("button", { name: button }));
+    const processing = within(await screen.findByRole("region", { name: "全库处理" }));
+    await userEvent.click(await processing.findByRole("button", { name: button }));
 
-    const detail = await screen.findByRole("link", { name: "查看扫描详情" });
+    const detail = await processing.findByRole("link", { name: "查看扫描详情" });
     expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
     expect(history.location.pathname).toBe("/settings/library");
     const requests = api.requestsTo("POST", "/api/v1/scans");
     expect(requests).toHaveLength(1);
     expectScanRequest(requests[0], body);
     expect(library.scans.get(library.activeScanId ?? "")?.mode).toBe(mode);
-    const status = await screen.findByRole("region", { name: "扫描" });
-    expect(within(status).getByText("运行中")).toBeTruthy();
+    expect(processing.getByText("运行中")).toBeTruthy();
     await userEvent.click(detail);
     const details = await screen.findByRole("region", { name: "状态" });
     expect(within(details).queryByText("完整重扫") !== null).toBe(mode === "full");
