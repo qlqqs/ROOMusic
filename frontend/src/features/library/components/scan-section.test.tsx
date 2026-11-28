@@ -10,7 +10,7 @@ import { decodeScanReport } from "../api/decoders";
 
 const scanModes = [
   { mode: "incremental", name: "扫描改动", body: undefined },
-  { mode: "full", name: "全部重新读取", body: { mode: "full" } },
+  { mode: "full", name: "全部重新扫描", body: { mode: "full" } },
 ] as const;
 
 function setup() {
@@ -21,10 +21,9 @@ function setup() {
 }
 
 async function openFullScanConfirmation(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "扫描的更多操作" }));
-  const menu = within(await screen.findByRole("menu", { name: "扫描的更多操作" }));
-  await user.click(menu.getByRole("menuitem", { name: "全部重新读取…" }));
-  return within(await screen.findByRole("dialog", { name: "全部重新读取？" }));
+  const processing = within(await screen.findByRole("region", { name: "全库处理" }));
+  await user.click(await processing.findByRole("button", { name: "全部重新扫描" }));
+  return within(await screen.findByRole("dialog", { name: "全部重新扫描？" }));
 }
 
 async function requestScan(mode: (typeof scanModes)[number]["mode"], user: ReturnType<typeof userEvent.setup>) {
@@ -33,7 +32,7 @@ async function requestScan(mode: (typeof scanModes)[number]["mode"], user: Retur
     return;
   }
   const dialog = await openFullScanConfirmation(user);
-  await user.click(dialog.getByRole("button", { name: "全部重新读取" }));
+  await user.click(dialog.getByRole("button", { name: "全部重新扫描" }));
 }
 
 function expectScanRequest(request: RecordedRequest | undefined, body: { mode: "full" } | undefined) {
@@ -52,11 +51,10 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
     const { history } = renderApp({ path: "/settings/library" });
     const processing = within(await screen.findByRole("region", { name: "全库处理" }));
     if (mode === "full") {
-      expect(processing.queryByRole("button", { name: /^全部重新读取/ })).toBeNull();
       const dialog = await openFullScanConfirmation(user);
       expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
       await user.click(dialog.getByRole("button", { name: "取消" }));
-      expect(screen.queryByRole("dialog", { name: "全部重新读取？" })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "全部重新扫描？" })).toBeNull();
       expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
     }
     await requestScan(mode, user);

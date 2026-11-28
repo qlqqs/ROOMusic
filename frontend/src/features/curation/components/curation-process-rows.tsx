@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Globe2, ListRestart, PenLine, Play, Scale, Wand2 } from "lucide-react";
+import { Globe2, PenLine, RotateCw, Scale, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { Button, ConfirmDialog, FailureNotice, Notice, ProcessRow } from "../../../shared/ui";
@@ -10,7 +10,8 @@ import { useRetryCuration } from "../hooks/use-match-decisions";
 
 /**
  * “全库处理”表里自动整理的三行，接在扫描后面，按整理链的先后：外部查询（重新查询没匹配上、有冲突、搁置的等）、模型判断（搁置项重新判断）、
- * 模型修正（搁置的目录重新修正；拒绝率过高而暂停时改为“继续修正”）。每行写现状，有事可做时行尾才有按钮；解释写在确认框和成功提示里。
+ * 模型修正（搁置的目录重新修正；拒绝率过高而暂停时改为“继续修正”）。按钮总在，作用写在悬停提示里；没事可做时按钮停用（悬停仍有说明），
+ * 现状一栏只写有内容的数目，不写“没有搁置项”之类的话。
  * 全库范围的重做只在这里；单张专辑的重新查询与逐项的重试留在各自的位置。从未打开过自动整理时收成一行，链到“自动整理”标签。
  */
 export function CurationProcessRows() {
@@ -52,16 +53,14 @@ export function CurationProcessRows() {
   );
 }
 
-/** 外部查询：未匹配与有冲突的数目（有冲突链到外部匹配）；有可重查的才有“重新查询…”，确认框写明范围（与后端 recheckEligibleSQL 一致）。 */
+/** 外部查询：未匹配与有冲突的数目（有冲突链到外部匹配）；没有可重查的时“重新查询”停用，确认框写明范围（与后端 recheckEligibleSQL 一致）。 */
 function QueryRow({ releases }: { releases: CurationProgressDTO["releases"] }) {
   const [open, setOpen] = useState(false);
   const retry = useRetryCuration();
   const count = releases.recheckable ?? releases.unmatched + releases.conflict;
   const extra = [releases.try_later > 0 ? `等待重试 ${formatCount(releases.try_later)}` : null, releases.query_error > 0 ? `查询出错 ${formatCount(releases.query_error)}` : null].filter((part) => part !== null);
   const status =
-    releases.unmatched + releases.conflict + extra.length === 0 ? (
-      "都匹配上了"
-    ) : (
+    releases.unmatched + releases.conflict + extra.length === 0 ? null : (
       <span>
         未匹配 {formatCount(releases.unmatched)} ·{" "}
         {releases.conflict > 0 ? <Link to="/matches">有冲突 {formatCount(releases.conflict)}</Link> : "有冲突 0"}
@@ -74,11 +73,14 @@ function QueryRow({ releases }: { releases: CurationProgressDTO["releases"] }) {
       name="外部查询"
       status={status}
       action={
-        count === 0 ? undefined : (
-          <Button icon={<ListRestart size={16} />} onClick={() => { retry.reset(); setOpen(true); }}>
-            重新查询…
-          </Button>
-        )
+        <Button
+          icon={<RotateCw size={16} />}
+          tooltip="重新向外部资料库查询没匹配上、有冲突和搁置的专辑；已经确定匹配的不动"
+          disabled={count === 0}
+          onClick={() => { retry.reset(); setOpen(true); }}
+        >
+          重新查询
+        </Button>
       }
       feedback={retry.isSuccess && !open ? <Notice tone="success">已排上重新查询 {formatCount(retry.data.data.count)} 张，结果由后台写回。</Notice> : null}
     >
@@ -97,20 +99,24 @@ function QueryRow({ releases }: { releases: CurationProgressDTO["releases"] }) {
   );
 }
 
-/** 模型判断：搁置项（模型多次没给出可用结论）的数目；有搁置时才有“重新判断”。逐项的重试在“自动整理 › 模型判断”的搁置项列表里。 */
+/** 模型判断：搁置项（模型多次没给出可用结论）的数目；没有搁置时“重新判断”停用。逐项的重试在“自动整理 › 模型判断”的搁置项列表里。 */
 function JudgementRow({ shelved }: { shelved: number }) {
   const retry = useRetryCuration();
   return (
     <ProcessRow
       icon={<Scale size={16} />}
       name="模型判断"
-      status={shelved === 0 ? "没有搁置项" : `搁置 ${formatCount(shelved)} 项`}
+      status={shelved === 0 ? null : `搁置 ${formatCount(shelved)} 项`}
       action={
-        shelved === 0 ? undefined : (
-          <Button icon={<ListRestart size={16} />} busy={retry.isPending} onClick={() => retry.mutate("shelved")}>
-            重新判断
-          </Button>
-        )
+        <Button
+          icon={<RotateCw size={16} />}
+          tooltip="模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次"
+          busy={retry.isPending}
+          disabled={shelved === 0}
+          onClick={() => retry.mutate("shelved")}
+        >
+          重新判断
+        </Button>
       }
       feedback={
         retry.isError ? (
@@ -123,23 +129,31 @@ function JudgementRow({ shelved }: { shelved: number }) {
   );
 }
 
-/** 模型修正：搁置的目录（模型三次都没给出可用结果）；拒绝率过高而暂停时写明原因，按钮是“继续修正”。两者是同一个请求，没事可做时不放按钮。 */
+/** 模型修正：搁置的目录（模型三次都没给出可用结果）；拒绝率过高而暂停时写明原因，按钮是“继续修正”。两者是同一个请求，没事可做时按钮停用。 */
 function CorrectionRow({ correction }: { correction: CorrectionProgressDTO }) {
   const retry = useRetryCorrections();
   const paused = correction.pause_reason !== null;
   const share = correction.rejection_rate === null ? "" : `（${Math.round(correction.rejection_rate * 100)}%）`;
-  const status = paused ? `已暂停：核对时被拒的比例过高${share}` : correction.shelved === 0 ? "没有搁置的目录" : `搁置 ${formatCount(correction.shelved)} 个目录`;
+  const status = paused ? `已暂停：核对时被拒的比例过高${share}` : correction.shelved === 0 ? null : `搁置 ${formatCount(correction.shelved)} 个目录`;
   return (
     <ProcessRow
       icon={<PenLine size={16} />}
       name="模型修正"
       status={status}
       action={
-        !paused && correction.shelved === 0 ? undefined : (
-          <Button icon={paused ? <Play size={16} /> : <ListRestart size={16} />} busy={retry.isPending} onClick={() => retry.mutate()}>
-            {paused ? "继续修正" : "重新修正"}
-          </Button>
-        )
+        <Button
+          icon={<RotateCw size={16} />}
+          tooltip={
+            paused
+              ? "模型的修正被核对拒掉太多，已自动暂停；换好整理模型后点这里继续"
+              : "模型三次都没修正成功的目录（搁置）放回去，让模型再修正一次"
+          }
+          busy={retry.isPending}
+          disabled={!paused && correction.shelved === 0}
+          onClick={() => retry.mutate()}
+        >
+          {paused ? "继续修正" : "重新修正"}
+        </Button>
       }
       feedback={
         retry.isError ? (

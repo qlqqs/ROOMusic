@@ -46,21 +46,33 @@ afterEach(() => {
 });
 
 describe("曲库：全库处理的扫描", () => {
-  it("还没有扫描过时显示空态、增量扫描按钮与更多操作", async () => {
+  it("还没有扫描过时显示空态与两个可用的扫描按钮", async () => {
     setup();
     renderApp({ path: "/settings/library" });
     const row = await scanRow();
     expect(await row.findByText("还没有扫描过")).toBeTruthy();
-    expect(row.getByRole("button", { name: "扫描改动" })).toHaveProperty("disabled", false);
-    expect(row.getByRole("button", { name: "扫描的更多操作" })).toBeTruthy();
+    expect(row.getAllByRole("button")).toHaveLength(2);
+    for (const name of ["全部重新扫描", "扫描改动"]) {
+      const button = row.getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBeNull();
+      expect(button.hasAttribute("disabled")).toBe(false);
+    }
   });
 
-  it("没有可扫描的目录时提示先添加目录，扫描行没有按钮", async () => {
-    setup({ library: { roots: [] } });
+  it("没有可扫描的目录时提示先添加目录，两个扫描按钮都停用且点击不发请求", async () => {
+    const { api } = setup({ library: { roots: [] } });
+    const user = userEvent.setup();
     renderApp({ path: "/settings/library" });
     const row = await scanRow();
     expect(await row.findByText("还没有目录，先在上面添加")).toBeTruthy();
-    expect(row.queryByRole("button", { hidden: true })).toBeNull();
+    for (const name of ["全部重新扫描", "扫描改动"]) {
+      const button = row.getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.hasAttribute("disabled")).toBe(false);
+      await user.click(button);
+    }
+    expect(screen.queryByRole("dialog", { name: "全部重新扫描？" })).toBeNull();
+    expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
   });
 
   it.each([

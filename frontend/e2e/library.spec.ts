@@ -195,10 +195,10 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
         const rows = list.getByRole("listitem");
         const columns = [
           ["扫描", page.getByText("还没有扫描过", { exact: true })],
-          ["每天自动扫描", page.getByRole("combobox", { name: "自动扫描时间" })],
           ["外部查询", page.getByText(/^未匹配 1,203 ·/)],
           ["模型判断", page.getByText("搁置 123 项", { exact: true })],
           ["模型修正", page.getByText("已暂停：核对时被拒的比例过高（31%）", { exact: true })],
+          ["每天自动扫描", page.getByRole("combobox", { name: "自动扫描时间" })],
         ] as const;
         await expect(rows).toHaveCount(columns.length);
         const positions = await Promise.all(columns.map(async ([name, status]) => {
@@ -222,6 +222,26 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
       await expectNoSeriousViolations(page, `全库处理 ${width}`);
     });
   }
+
+  await test.step("1280 像素下扫描改动和停用的重新判断都有悬停说明", async () => {
+    const card = processing(page);
+    const scan = card.getByRole("button", { name: "扫描改动" });
+    const scanTip = page.getByText("只读取新增、改动和删除的文件，没变的跳过，很快", { exact: true }).filter({ visible: true });
+    await expect(scan).toBeEnabled();
+    await expect(scanTip).toHaveCount(0);
+    await scan.hover();
+    await expect(scanTip).toBeVisible();
+    await expect(scanTip).toHaveAttribute("aria-hidden", "true");
+
+    curation.model.items = { ...curation.model.items, shelved: 0 };
+    await page.reload();
+    const judgement = card.getByRole("button", { name: "重新判断" });
+    const judgementTip = page.getByText("模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次", { exact: true }).filter({ visible: true });
+    await expect(judgement).toHaveAttribute("aria-disabled", "true");
+    await expect(judgementTip).toHaveCount(0);
+    await judgement.hover();
+    await expect(judgementTip).toBeVisible();
+  });
 });
 
 test.describe("扫描", () => {

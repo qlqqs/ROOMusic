@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { decodeCurationSources, type CorrectionPageDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
 import type { OperationChangesDTO } from "../features/governance/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
+import processStyles from "../shared/ui/process-table.module.css";
 import { sampleBody } from "../test/api-samples";
 import { albumGroup, failure } from "../test/catalog-data";
 import { enableCuration, refreshSources, respondToUpdateCurationSettings, seedBatch, seedSuppression, type CurationData } from "../test/curation-data";
@@ -220,7 +221,7 @@ describe("全库处理：自动整理", () => {
     renderApp({ path: "/settings/library" });
 
     const processing = within(await group("全库处理"));
-    const open = await processing.findByRole("button", { name: "重新查询…" });
+    const open = await processing.findByRole("button", { name: "重新查询" });
     expect(processing.getByText("外部查询")).toBeTruthy();
     expect(processing.getByText(/^未匹配 1 ·/).textContent).toBe("未匹配 1 · 有冲突 1 · 等待重试 2 · 查询出错 1");
     expect(processing.getByRole("link", { name: "有冲突 1" }).getAttribute("href")).toBe("/matches");
@@ -241,22 +242,41 @@ describe("全库处理：自动整理", () => {
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
   });
 
-  it("都匹配上了且没有可重查或搁置项时，外部查询、模型判断与模型修正行均没有按钮", async () => {
+  it("按扫描、外部查询、模型判断、模型修正、每天自动扫描的顺序显示五行", async () => {
     const { curation } = setup();
     enableCuration(curation);
-    curation.releases = { total: 4, processed: 4, matched: 4, unmatched: 0, conflict: 0, try_later: 0, query_error: 0, recheckable: 0 };
     renderApp({ path: "/settings/library" });
     const processing = within(await screen.findByRole("list", { name: "全库处理" }));
-    for (const [name, status] of [
-      ["外部查询", "都匹配上了"],
-      ["模型判断", "没有搁置项"],
-      ["模型修正", "没有搁置的目录"],
+    await processing.findByRole("button", { name: "重新判断" });
+    const names = ["扫描", "外部查询", "模型判断", "模型修正", "每天自动扫描"];
+    expect(processing.getAllByRole("listitem")).toEqual(
+      names.map((name) => processing.getByText(name, { exact: true }).closest("li")),
+    );
+  });
+
+  it("没有可重查或搁置项时，三行现状为空，停用按钮点击不发请求", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.releases = { ...curation.releases, recheckable: 0 };
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/library" });
+    const processing = within(await screen.findByRole("list", { name: "全库处理" }));
+    for (const [name, action, path] of [
+      ["外部查询", "重新查询", "/api/v1/admin/curation/recheck"],
+      ["模型判断", "重新判断", "/api/v1/admin/curation/shelved/retry"],
+      ["模型修正", "重新修正", "/api/v1/admin/curation/corrections/retry"],
     ] as const) {
-      const row = (await processing.findByText(status)).closest("li");
+      const button = await processing.findByRole("button", { name: action });
+      const row = button.closest("li");
       if (row === null) throw new Error(`缺少${name}行`);
-      expect(within(row).getByText(name)).toBeTruthy();
-      expect(within(row).queryByRole("button", { hidden: true })).toBeNull();
+      expect(within(row).getByText(name, { exact: true })).toBeTruthy();
+      expect(row.querySelector(`.${processStyles.status}`)?.textContent ?? "").toBe("");
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.hasAttribute("disabled")).toBe(false);
+      await user.click(button);
+      expect(api.requestsTo("POST", path)).toHaveLength(0);
     }
+    expect(screen.queryByRole("dialog", { name: "重新查询？" })).toBeNull();
   });
 
   it("重新判断把全部搁置项放回待判断，并显示重新判断的数量", async () => {
@@ -275,8 +295,10 @@ describe("全库处理：自动整理", () => {
     expect(processing.getByText("模型判断")).toBeTruthy();
     await userEvent.click(processing.getByRole("button", { name: "重新判断" }));
     expect(await processing.findByText("已放回 2 项，模型稍后重新判断。")).toBeTruthy();
-    expect(await processing.findByText("没有搁置项")).toBeTruthy();
-    expect(processing.queryByRole("button", { name: "重新判断" })).toBeNull();
+    await waitFor(() => {
+      expect(processing.queryByText("搁置 2 项")).toBeNull();
+      expect(processing.getByRole("button", { name: "重新判断" }).getAttribute("aria-disabled")).toBe("true");
+    });
     expect(api.requestsTo("POST", path)).toHaveLength(1);
   });
 
@@ -290,8 +312,10 @@ describe("全库处理：自动整理", () => {
     expect(processing.getByText("模型修正")).toBeTruthy();
     await userEvent.click(processing.getByRole("button", { name: "重新修正" }));
     expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
-    expect(await processing.findByText("没有搁置的目录")).toBeTruthy();
-    expect(processing.queryByRole("button", { name: "重新修正" })).toBeNull();
+    await waitFor(() => {
+      expect(processing.queryByText("搁置 2 个目录")).toBeNull();
+      expect(processing.getByRole("button", { name: "重新修正" }).getAttribute("aria-disabled")).toBe("true");
+    });
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
   });
 });
@@ -308,7 +332,8 @@ describe("自动整理：进度入口与逐项重试", () => {
     expect(progress.queryByRole("button", { name: "全部重新查询" })).toBeNull();
     await user.click(link);
     expect(history.location.href).toBe("/settings/library");
-    expect(await within(await group("全库处理")).findByRole("button", { name: "重新查询…" })).toHaveProperty("disabled", false);
+    const retry = await within(await group("全库处理")).findByRole("button", { name: "重新查询" });
+    expect(retry.getAttribute("aria-disabled")).toBeNull();
   });
 
   it("搁置项展开后显示中文原因和时间，保留逐项重试入口", async () => {
@@ -624,8 +649,10 @@ describe("模型修正（ADR 0010）", () => {
     expect(processing.queryByRole("button", { name: "重新修正" })).toBeNull();
     await user.click(processing.getByRole("button", { name: "继续修正" }));
     expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
-    expect(await processing.findByText("没有搁置的目录")).toBeTruthy();
-    expect(processing.queryByRole("button", { name: /^(继续|重新)修正$/ })).toBeNull();
+    const retry = await processing.findByRole("button", { name: "重新修正" });
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(processing.queryByRole("button", { name: "继续修正" })).toBeNull();
+    expect(processing.queryByText(/^已暂停/)).toBeNull();
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
 
     await user.click(tabs.getByRole("link", { name: "自动整理" }));
