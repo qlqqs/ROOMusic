@@ -190,7 +190,7 @@ describe("全局搜索的艺人栏", () => {
       const artistId = artistTestId(1000 + index);
       return { ...alias, artist: { ...alias.artist, id: artistId, name }, match: index === 0 ? { ...alias.match, artist_id: artistId } : { ...alias.match, field: "artist_name" as const, artist_id: artistId, original: name, alias: null } };
     });
-    const albums = Array.from({ length: 37 }, (_, index) => ({ ...album, group: { ...album.group, id: artistTestId(2000 + index), representative: { ...album.group.representative, title: `搜索专辑 ${index + 1}` } } }));
+    const albums = Array.from({ length: 37 }, (_, index) => ({ ...album, group: { ...album.group, id: artistTestId(2000 + index), representative: { ...album.group.representative, title: `搜索专辑 ${index + 1}`, album_title: `搜索专辑 ${index + 1}` } } }));
     const tracks = Array.from({ length: 61 }, (_, index) => ({ ...track, track_id: artistTestId(3000 + index), title: `搜索曲目 ${index + 1}` }));
     fixture.api.on("GET", "/api/v1/search", (request) => {
       const params = new URL(request.path, "http://test").searchParams;

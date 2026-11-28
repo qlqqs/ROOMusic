@@ -29,7 +29,8 @@ import {
 } from "../features/artists/api/decoders";
 import {
   decodeArtistCandidatePage, decodeArtistIgnoreResult, decodeArtistMergeResult,
-  decodeArtistRenameResult, decodeArtistSplitResult, decodeArtistSplitPreview, decodeArtistMergedSources,
+  decodeArtistRenameResult,
+  decodeArtistAliasResult, decodeArtistSplitResult, decodeArtistSplitPreview, decodeArtistMergedSources,
 } from "../features/governance/api/decoders";
 import { decodeFavoriteArtistsPage } from "../features/personal/api/decoders";
 import { decodeArtistResults } from "../features/search/api/decoders";
@@ -144,7 +145,8 @@ import { importLegacyQueue } from "../features/player/zones/legacy-import";
 import { memoryStorage } from "./memory-storage";
 
 // 契约测试：所有样本静态登记并双向核对。JSON 响应交给生产 decoder，保留 wire 形状的结果必须与样本相同；
-// 转换为模型的响应与事件明确标记，字段映射由各 feature 的 decoder 测试负责。请求、空响应与媒体头不冒充 JSON 响应。
+// 转换为模型的响应与事件明确标记，字段映射由各 feature 的 decoder 测试负责。
+// 修正状态（发行与曲目）的字段按编辑框的顺序重排、只保留可编辑的字段，属于转换。请求、空响应与媒体头不冒充 JSON 响应。
 type Contract = { status: number; decode: (input: unknown) => unknown; preservesWireShape?: boolean };
 
 // 旧 /releases 列表未被界面消费，合同测试复用生产摘要 decoder 验证兼容形状。
@@ -259,6 +261,7 @@ const successContracts: Record<string, Contract> = {
   "artists/list-role": { status: 200, decode: decodeArtistPage },
   "artists/names-out-of-range": { status: 200, decode: decodeArtistNamesPage },
   "artists/names": { status: 200, decode: decodeArtistNamesPage },
+  "artists/names-manual": { status: 200, decode: decodeArtistNamesPage },
   "artists/queue-empty": { status: 200, decode: decodeArtistQueue },
   "artists/queue-random": { status: 200, decode: decodeArtistQueue },
   "artists/queue": { status: 200, decode: decodeArtistQueue },
@@ -289,6 +292,8 @@ const successContracts: Record<string, Contract> = {
   "governance/artist-candidates-new-key-pair": { status: 200, decode: decodeArtistCandidatePage },
   "governance/artist-candidates": { status: 200, decode: decodeArtistCandidatePage },
   "governance/artist-ignore": { status: 200, decode: decodeArtistIgnoreResult },
+  "governance/artist-alias-add": { status: 200, decode: decodeArtistAliasResult },
+  "governance/artist-alias-remove": { status: 200, decode: decodeArtistAliasResult },
   "governance/artist-merge-replayed": { status: 200, decode: decodeArtistMergeResult },
   "governance/artist-merge": { status: 200, decode: decodeArtistMergeResult },
   "governance/artist-name-auto": { status: 200, decode: decodeArtistRenameResult },
@@ -315,13 +320,13 @@ const successContracts: Record<string, Contract> = {
   "search/artist-correction-legacy-albums-old": { status: 200, decode: decodeAlbumResults },
   "search/artist-correction-legacy-tracks-new": { status: 200, decode: decodeTrackResults },
   "search/artist-correction-legacy-tracks-old": { status: 200, decode: decodeTrackResults },
-  "search/artist-correction-legacy": { status: 200, decode: decodeCorrectionResult },
+  "search/artist-correction-legacy": { status: 200, decode: decodeCorrectionResult, preservesWireShape: false },
   "search/artist-correction-normalized-albums-new": { status: 200, decode: decodeAlbumResults },
   "search/artist-correction-normalized-albums-old": { status: 200, decode: decodeAlbumResults },
   "search/artist-correction-normalized-artists": { status: 200, decode: decodeArtistResults },
   "search/artist-correction-normalized-tracks-new": { status: 200, decode: decodeTrackResults },
   "search/artist-correction-normalized-tracks-old": { status: 200, decode: decodeTrackResults },
-  "search/artist-correction-normalized": { status: 200, decode: decodeCorrectionResult },
+  "search/artist-correction-normalized": { status: 200, decode: decodeCorrectionResult, preservesWireShape: false },
   "search/artists-alias-match": { status: 200, decode: decodeArtistResults },
   "search/artists": { status: 200, decode: decodeArtistResults },
   "search/same-name-split-results": { status: 200, decode: decodeArtistResults },
@@ -556,18 +561,18 @@ const successContracts: Record<string, Contract> = {
   "releases/get-auto": { status: 200, decode: decodeReleaseDetail },
   "releases/evidence": { status: 200, decode: decodeReleaseEvidence },
   "releases/evidence-provenance": { status: 200, decode: decodeReleaseEvidence },
-  "corrections/get": { status: 200, decode: decodeCorrectionState },
+  "corrections/get": { status: 200, decode: decodeCorrectionState, preservesWireShape: false },
   "tracks/get": { status: 200, decode: decodeTrackDetail },
-  "tracks/corrections-get": { status: 200, decode: decodeTrackCorrectionState },
-  "tracks/corrections-patched": { status: 200, decode: decodeTrackCorrectionResult },
+  "tracks/corrections-get": { status: 200, decode: decodeTrackCorrectionState, preservesWireShape: false },
+  "tracks/corrections-patched": { status: 200, decode: decodeTrackCorrectionResult, preservesWireShape: false },
   "releases/get-track-corrected": { status: 200, decode: decodeReleaseDetail },
   "operations/track-correction-list": { status: 200, decode: decodeOperationPage },
   "operations/track-auto-list": { status: 200, decode: decodeOperationPage },
   "operations/track-auto-reverted": { status: 200, decode: decodeRevertResult },
-  "corrections/get-corrected": { status: 200, decode: decodeCorrectionState },
-  "corrections/patched": { status: 200, decode: decodeCorrectionResult },
+  "corrections/get-corrected": { status: 200, decode: decodeCorrectionState, preservesWireShape: false },
+  "corrections/patched": { status: 200, decode: decodeCorrectionResult, preservesWireShape: false },
   // 自动整理（M7 A）：带自动层的修正状态、自动整理的操作记录与它的撤销响应。
-  "corrections/get-auto": { status: 200, decode: decodeCorrectionState },
+  "corrections/get-auto": { status: 200, decode: decodeCorrectionState, preservesWireShape: false },
   "operations/auto-list": { status: 200, decode: decodeOperationPage },
   "operations/auto-reverted": { status: 200, decode: decodeRevertResult },
   // M7 B2：自动补的封面与歌词及它们的撤销记录。
@@ -889,6 +894,9 @@ const errorContracts: Record<string, { status: number; code: string }> = {
   "artists/adjudication/tracks-summaries-over-limit": { status: 400, code: "invalid_input" },
   "artists/adjudication/tracks-summaries-unauthorized": { status: 401, code: "unauthorized" },
   "artists/detail-preparing": { status: 503, code: "artist_catalog_preparing" },
+  "artists/errors/alias-exists": { status: 409, code: "alias_exists" },
+  "artists/errors/alias-in-use": { status: 409, code: "alias_in_use" },
+  "artists/errors/alias-not-found": { status: 404, code: "alias_not_found" },
   "artists/errors/artist-redirected": { status: 409, code: "artist_redirected" },
   "artists/errors/artist-scope-changed": { status: 409, code: "artist_scope_changed" },
   "artists/errors/artist-scope-too-large": { status: 409, code: "artist_scope_too_large" },

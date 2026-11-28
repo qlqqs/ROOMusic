@@ -60,7 +60,7 @@ function setup(distinctResults = false) {
       if (q !== "爱" && q !== "新词") throw new Error(`未登记查询：${q}`);
       const id = `00000000-0000-4000-8000-${String((q === "爱" ? 1000 : 2000) + page).padStart(12, "0")}`;
       result = type === "albums"
-        ? searchAlbumPage({ items: [{ ...firstAlbum, group: { ...firstAlbum.group, id, representative: { ...firstAlbum.group.representative, title: `${q}的专辑第${page}页` } } }] })
+        ? searchAlbumPage({ items: [{ ...firstAlbum, group: { ...firstAlbum.group, id, representative: { ...firstAlbum.group.representative, title: `${q}的专辑第${page}页`, album_title: `${q}的专辑第${page}页` } } }] })
         : searchTrackPage({ items: [{ ...firstTrack, track_id: id, title: `${q}的曲目第${page}页` }] });
     }
     return { ...result, query: q, pagination: { page, page_size: pageSize, total: 1000, total_relation: "gte" as const, has_more: true } };
@@ -404,7 +404,7 @@ describe("搜索结果页", () => {
     const albumTitle = "原样专辑标题";
     const trackTitle = "原样曲目标题";
     api.on("GET", path, (request) => jsonResponse(200, paramsOf(request.path).get("type") === "artists" ? searchArtistPage({ query: "原样", items: [] }) : paramsOf(request.path).get("type") === "albums"
-      ? searchAlbumPage({ items: [{ ...firstAlbum, group: { ...firstAlbum.group, representative: { ...firstAlbum.group.representative, title: albumTitle } }, match: { ...firstAlbum.match, field: "release_title", role: null, original: albumTitle } }] })
+      ? searchAlbumPage({ items: [{ ...firstAlbum, group: { ...firstAlbum.group, representative: { ...firstAlbum.group.representative, title: albumTitle, album_title: albumTitle } }, match: { ...firstAlbum.match, field: "release_title", role: null, original: albumTitle } }] })
       : searchTrackPage({ items: [{ ...firstTrack, title: trackTitle, match: { ...firstTrack.match, field: "track_title", role: null, original: trackTitle } }] })));
     renderApp({ path: "/search?q=原样" });
     await screen.findByRole("link", { name: new RegExp(albumTitle) });

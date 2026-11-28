@@ -217,7 +217,7 @@ describe("艺人浏览与详情（⑤）", () => {
     if (!album) throw new Error("缺少专辑样本");
     const other = structuredClone(album);
     other.group.id = artistTestId(310);
-    other.group.representative = { ...other.group.representative, title: "城市夜行合集", album_artist: "群星" };
+    other.group.representative = { ...other.group.representative, title: "城市夜行合集", album_title: "城市夜行合集", album_artist: "群星" };
     data.participationAlbums.set(id, [{ ...structuredClone(album), roles: ["album_artist", "track_artist"] }, { ...other, roles: ["composer"] }]);
     const { history } = renderApp({ path: `/artists/${id}` });
     const region = await screen.findByRole("region", { name: "参与的专辑" });
