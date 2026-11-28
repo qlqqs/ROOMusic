@@ -50,7 +50,7 @@ func TestSubsonicBrowseEntityMapping(t *testing.T) {
 	const utc = "2026-11-25T04:30:00.125Z"
 	state := subsonic.PersonalState{StarredAt: &stamp}
 	release := catalog.ReleaseSummary{
-		ID: "version", Title: "Double Album", Artist: "Original Credit", AlbumArtist: &albumArtist,
+		ID: "version", Title: "Double Album (Deluxe)", AlbumTitle: "Double Album", Artist: "Original Credit", AlbumArtist: &albumArtist,
 		Year: &year, TrackCount: 9, Artwork: &catalog.ReleaseArtwork{ResourceID: "internal-key"},
 		ArtistRefs:      []catalog.ArtistRef{{ArtistID: "original", DisplayName: "Original Credit"}},
 		AlbumArtistRefs: []catalog.ArtistRef{{ArtistID: "ensemble", Name: "Atlas Alias", DisplayName: "Atlas Ensemble"}},

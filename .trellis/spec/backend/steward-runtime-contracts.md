@@ -480,6 +480,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | `get_scan_status` | 成员 | 无 | `ActiveScan` → `{scan}`，无活动扫描时 `null` | `root_progress` 没有名称；成员另外没有 `id` |
 | `list_operations` | 管理员 | `release_id`、`group_id`、`artist_id`（并集）、分页 | `operations.List` + 各 `Kind.Describe` → `{items: [{id, type, created_at, release, album, artist, changes, reverts, reverted_by, revertible, origin}], pagination}` | 没有操作者、请求标识、前后状态原文 |
 
+- `get_album`、`get_release`、`get_track` 从同一快照返回详情和 `field_layers`。键取显示字段名，值含 `layer`，外部层另含 `source`，如 `{"year":{"layer":"external","source":"musicbrainz"}}`。专辑采用代表版本的显示层。
 - `role` 取值：曲目角色 `track_artist/lyricist/composer/arranger/conductor/performer/producer`；`list_artists` 另可取 `release_artist/album_artist`。
 - `q` 去掉首尾空白后最多 200 字节，含非空白控制字符时返回 `validation_failed`。
 - `list_operations` 按版本筛选时同时包含以该版本为来源的认领。

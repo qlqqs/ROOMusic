@@ -159,7 +159,12 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 			break
 		}
 	}
-	if strings.EqualFold(e.MediaType, "CD") && !slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return strings.Contains(strings.ToUpper(m.Format), "CD") }) {
+	// 只有文件给出的 CD 才构成介质反证，模型介质只用于同组选版。
+	scanMedium := e.MediaType
+	if e.Automatic["media_type"] || e.Corrected["media_type"] {
+		scanMedium = e.ScanMediaType
+	}
+	if strings.EqualFold(scanMedium, "CD") && !slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return strings.Contains(strings.ToUpper(m.Format), "CD") }) {
 		c.conflict("media_format_mismatch")
 	}
 	if strings.EqualFold(r.Status, "Pseudo-Release") {

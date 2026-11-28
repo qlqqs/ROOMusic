@@ -43,6 +43,21 @@ func (f *editionReviewFixture) evidence(t *testing.T) catalog.CurationEvidence {
 	return rows[f.releaseID]
 }
 
+// 内存来源返回完整发行时，同时提供本次详情的合成原文。
+func (f *editionReviewFixture) saveSnapshot(t *testing.T) {
+	t.Helper()
+	r := f.edition
+	body := map[string]any{
+		"id": r.ID, "title": r.Title, "date": r.Date, "disambiguation": r.Disambiguation, "barcode": r.Barcode,
+		"artist-credit": []any{map[string]any{"name": r.Artists[0].Name, "artist": map[string]string{"id": r.Artists[0].ArtistID, "name": r.Artists[0].Name}}},
+		"label-info":    []any{map[string]any{"catalog-number": r.Labels[0].CatalogNumber, "label": map[string]string{"name": r.Labels[0].Name}}},
+		"release-group": map[string]string{"id": r.Group.ID, "title": r.Group.Title, "primary-type": r.Group.PrimaryType},
+	}
+	f.exec(t, `INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+ VALUES('musicbrainz','release',$1,'/synthetic',$2,now()) ON CONFLICT(source,entity_type,entity_id,request)
+ DO UPDATE SET body=excluded.body,fetched_at=excluded.fetched_at`, r.ID, jsonValue(body))
+}
+
 func (f *editionReviewFixture) count(t *testing.T, want int, query string, args ...any) {
 	t.Helper()
 	var got int
@@ -68,6 +83,7 @@ func newEditionReviewFixture(t *testing.T, tc editionReviewCase) *editionReviewF
 	for i := range f.edition.Media[0].Tracks {
 		f.edition.Media[0].Tracks[i].Title = []string{"曲1", "曲2"}[i]
 	}
+	f.saveSnapshot(t)
 	page := editionPage(f.edition)
 	f.query = &editionQueryFixture{byBarcode: page, byCatalog: page}
 	gate := curation.NewSources(f.db, curation.SourceRegistration{
@@ -126,6 +142,7 @@ func newEditionReviewFixture(t *testing.T, tc editionReviewCase) *editionReviewF
 	if tc.scanChanged {
 		f.newerScanYear = 2012
 		f.exec(t, `UPDATE releases SET year=$2 WHERE id=$1`, f.releaseID, f.newerScanYear)
+		f.refreshLayers(t, f.releaseID)
 		if e := f.evidence(t); e.Year != f.newerScanYear || len(e.StaleAuto) == 0 || e.Automatic["year"] {
 			t.Fatalf("扫描更新应使旧自动年份失效：年份 %d，有效自动年份 %t，过期字段 %+v", e.Year, e.Automatic["year"], e.StaleAuto)
 		}
@@ -181,10 +198,10 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 	}
 	f.count(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=$2 AND edition=$3 AND label=$4 AND barcode=$5 AND catalog_number=$6`,
 		f.releaseID, wantYear, f.edition.Disambiguation, wantLabel, f.edition.Barcode, wantCatalogNumber)
-	f.count(t, 3, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
+	f.count(t, 1, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
 	f.count(t, 1, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
-		JOIN catalog_automatic_values a ON a.track_id IS NULL AND a.operation_id=o.id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'
-		AND o.origin->>'basis'='MusicBrainz 发行组类型' AND a.release_id=$2 AND a.field='album_type'`, owner, f.releaseID)
+		JOIN release_external_values a ON a.operation_id=o.id JOIN external_snapshots snap ON snap.id=a.snapshot_id
+		WHERE d.match_operation_id=$1 AND a.release_id=$2 AND a.field='album_types' AND snap.entity_id=$3`, owner, f.releaseID, f.edition.ID)
 	requireEffectiveAlbumTypes(t, f.db, f.releaseID, []string{"Album"})
 	f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)`, f.oldOwner, f.oldFields)
 	f.count(t, 2, `SELECT count(*) FROM operations WHERE reverts_operation_id IN ($1,$2)
@@ -194,7 +211,8 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 		f.count(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='album_artist' AND operation_id=$2 AND text_value='较新署名'`, f.releaseID, f.newerField)
 	}
 	if f.newerScanYear != 0 {
-		f.count(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year'`, f.releaseID)
+		f.count(t, 1, `SELECT count(*) FROM catalog_field_layers WHERE track_id IS NULL AND release_id=$1 AND field='year'
+ AND layer='external' AND valid AND NOT shown AND value='2022'::jsonb`, f.releaseID)
 	}
 	state := testQueueWorkState(t, f.worker, "release", f.releaseID)
 	if state.Status != "matched" || state.Generation != 8 || state.RuleVersion != MatchRuleVersion || state.MatchRuleVersion != MatchRuleVersion ||
@@ -320,8 +338,10 @@ func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
 
 	f.edition.Labels = []sources.Label{{Name: "合成雨林音乐制作有限公司", CatalogNumber: "H 011"}}
 	f.query.byCatalog = editionPage(f.edition)
+	f.saveSnapshot(t)
 	f.localLabel, f.localCatalogNumber = "合成雨林", "H-011"
 	f.exec(t, `UPDATE releases SET label=$2,catalog_number=$3 WHERE id=$1`, f.releaseID, f.localLabel, f.localCatalogNumber)
+	f.refreshLayers(t, f.releaseID)
 	group := testQueueWorkState(t, f.worker, "release", f.releaseID)
 	releaseInputs(f.evidence(t)).record(&group)
 	requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, group))
@@ -331,6 +351,7 @@ func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
 		id, _ := f.release(t, title, "合成乐队")
 		f.exec(t, `UPDATE releases SET curation_confirmed=true WHERE id=$1`, id)
 		f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, id)
+		f.refreshLayers(t, id)
 		remote := f.edition
 		remote.ID, remote.Title = uuid.New(), title
 		remote.Group.ID, remote.Group.Title = uuid.New(), title
@@ -483,14 +504,12 @@ func TestPostgreSQLProgramEditionUpgradeToExactEdition(t *testing.T) {
 					AND l.source='musicbrainz' AND l.object_type='track' AND l.external_id=$3 AND l.operation_id=$4`,
 					f.releaseID, i+1, track.RecordingID, owner)
 			}
-			for _, fields := range [][]string{{"album_artist", "year"}, {"barcode", "edition", "label"}} {
-				f.count(t, 1, `SELECT count(*) FROM (
-					SELECT o.id FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
-					JOIN catalog_automatic_values a ON a.track_id IS NULL AND a.operation_id=o.id
-					WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction' AND o.origin->>'basis'=$2
-					GROUP BY o.id HAVING array_agg(a.field ORDER BY a.field)=$3::text[]
-				) writes`, owner, basis, fields)
-			}
+			f.count(t, 1, `SELECT count(*) FROM (
+				SELECT o.id FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
+				JOIN release_external_values a ON a.operation_id=o.id
+				WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction' AND o.origin->>'basis'=$2
+				GROUP BY o.id HAVING array_agg(a.field ORDER BY a.field) @> $3::text[]
+			) writes`, owner, basis, []string{"album_artist", "year", "barcode", "edition", "label"})
 
 			if name == "换版后稳定" {
 				var operationCount int

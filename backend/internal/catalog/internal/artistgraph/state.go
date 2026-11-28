@@ -10,7 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
-const Version = 8 + fieldlayers.Version
+const Version = 9 + fieldlayers.Version
 
 var ErrVersion = errors.New("artist projection version mismatch")
 

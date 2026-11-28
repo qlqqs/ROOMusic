@@ -65,10 +65,10 @@ func (s *Store) browseTrackBatch(ctx context.Context, ids []string) ([]BrowseTra
 	for id := range summaries {
 		knownIDs = append(knownIDs, id)
 	}
-	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.position,m.position,CASE WHEN m.title='Medium' THEN '' ELSE m.title END,
+	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.position,coalesce(t.disc_number,0),CASE WHEN m.title='Medium' THEN '' ELSE m.title END,
  lower(COALESCE(substring(COALESCE(NULLIF(t.cue_parent_relative_path,''),t.relative_path) from '\.([[:alnum:]]+)$'),'')),
  t.source_size,to_json(r.genres),COALESCE(l.external_id,''),a.integrated_lufs,a.true_peak_dbtp
- FROM tracks t JOIN media m ON m.id=t.medium_id JOIN release_effective r ON r.id=m.release_id
+ FROM track_effective t JOIN media m ON m.id=t.medium_id JOIN release_effective r ON r.id=m.release_id
  LEFT JOIN external_links l ON l.source='musicbrainz' AND l.object_type='track' AND l.object_id=t.id
  LEFT JOIN track_analyses a ON a.track_id=t.id AND a.status='done'
  AND (a.content_fingerprint,a.source_size,a.source_modified_at,a.cue_index_frames,a.cue_end_frames)
@@ -123,7 +123,7 @@ func (s *Store) BrowseAlbumTracks(ctx context.Context, groupID string) (BrowseAl
 		if len(albums) == 0 {
 			return detail{}, ErrReleaseGroupNotFound
 		}
-		ids, err := snapshot.artistIDs(ctx, `SELECT t.id::text FROM media m JOIN tracks t ON t.medium_id=m.id
+		ids, err := snapshot.artistIDs(ctx, `SELECT t.id::text FROM media m JOIN track_effective t ON t.medium_id=m.id
  WHERE m.release_id=$1::uuid AND t.source_status='present' ORDER BY m.position,m.id,COALESCE(t.sort_position,t.position),t.id`, albums[0].Representative.ID)
 		if err != nil {
 			return detail{}, err

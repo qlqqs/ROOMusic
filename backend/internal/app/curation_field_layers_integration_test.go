@@ -361,6 +361,7 @@ func TestPostgreSQLFieldLayersInvalidationRevertGuards(t *testing.T) {
 			mustExec(t, f.application, `UPDATE releases SET edition='旧扫描版本' WHERE id=$1`, f.a)
 			old := f.apply(t, f.a, "musicbrainz", "", map[string]any{"edition": "旧外部版本"})
 			mustExec(t, f.application, `UPDATE releases SET edition='新扫描版本' WHERE id=$1`, f.a)
+			refreshFixtureLayers(t, f.application, f.a)
 			_, err := f.writer.LoadCurationEvidence(t.Context(), []string{f.a})
 			requireCurationOK(t, err)
 			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1`, f.a)

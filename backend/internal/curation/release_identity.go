@@ -85,6 +85,7 @@ func ReleaseIdentityDigest(e catalog.CurationEvidence) string {
 	}
 	input := struct {
 		ModelVersionClues                catalog.VersionClues `json:",omitzero"`
+		Country                          identityField        `json:",omitzero"`
 		Edition                          identityField        `json:",omitzero"`
 		ScanVersionTerms                 []string             `json:",omitempty"`
 		Aliases                          map[string]string    `json:",omitempty"`
@@ -97,6 +98,9 @@ func ReleaseIdentityDigest(e catalog.CurationEvidence) string {
 		Edition: identityField{Value: e.LocalVersionClues().Edition, Corrected: e.Corrected["edition"]},
 		Aliases: e.LocalAliases, Previous: structureDigest(e), GroupMatch: e.ReleaseGroupMatchID,
 		ArtistMBID: e.ArtistMBID, Classical: e.Classical, Compilation: e.Compilation,
+	}
+	if e.Corrected["country"] {
+		input.Country = identityField{Value: e.Country, Corrected: true}
 	}
 	for _, t := range e.Tracks {
 		input.Tracks = append(input.Tracks, trackText{

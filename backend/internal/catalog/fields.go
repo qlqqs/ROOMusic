@@ -312,3 +312,28 @@ func ReleaseScanBasis(ctx context.Context, q Queryer, id string) (map[string]jso
 	err := json.Unmarshal(raw, &fields)
 	return fields, err
 }
+
+// ShownField 标记字段的显示层；外部层同时标记来源名。
+type ShownField struct {
+	Layer  string  `json:"layer"`
+	Source *string `json:"source,omitempty"`
+}
+
+func (s *Store) ShownFieldLayers(ctx context.Context, releaseID, trackID string) (map[string]ShownField, error) {
+	rows, err := s.database.QueryContext(ctx, `SELECT field,layer,CASE WHEN layer='external' THEN source END
+ FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NOT DISTINCT FROM nullif($2,'')::uuid AND shown`, releaseID, trackID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	layers := map[string]ShownField{}
+	for rows.Next() {
+		var name string
+		var field ShownField
+		if err := rows.Scan(&name, &field.Layer, &field.Source); err != nil {
+			return nil, err
+		}
+		layers[name] = field
+	}
+	return layers, rows.Err()
+}

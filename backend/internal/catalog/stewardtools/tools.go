@@ -87,12 +87,12 @@ func StewardTools(store *catalog.Store, issues *governance.Store) []tool.Definit
 				result, err := store.ListReleaseGroups(ctx, catalog.ListParams{Search: p.Query, AttentionRequired: p.Attention == "required", Page: p.Page, PageSize: p.PageSize})
 				return map[string]any{"items": result.Items, "pagination": pagination(p, result.Total)}, err
 			}),
-		definition("get_album", "查看一张专辑的详情及版本时使用，id 是专辑组 UUID。返回专辑摘要、默认版本与 releases；pagination 只对 releases 分页，服务层最多提供前 100 个版本，releases_truncated 标明是否超过此上限。"+pageDescription,
-			tool.RoleMember, idProperty+","+pageProperties, `"id"`, albumReader(store)),
-		definition("get_release", "查看发行版本及曲目时使用，id 是版本 UUID。返回版本详情、署名、证据摘要及 media；pagination 对所有介质的曲目统一分页，空介质不返回。不含歌词正文。"+pageDescription,
-			tool.RoleMember, idProperty+","+pageProperties, `"id"`, releaseReader(store)),
-		definition("get_track", "查看单首曲目时使用，id 是曲目 UUID。返回安全曲目摘要及 detail（曲序、音频事实、作品、署名和文件名）；缺失曲目的 detail 为 null。不读取歌词，不分页。",
-			tool.RoleMember, idProperty, `"id"`, trackReader(store, issues)),
+		definition("get_album", "查看一张专辑的详情及版本时使用，id 是专辑组 UUID。返回专辑摘要、默认版本、releases 和代表版本的 field_layers；pagination 只对 releases 分页，服务层最多提供前 100 个版本，releases_truncated 标明是否超过此上限。"+pageDescription,
+			tool.RoleMember, idProperty+","+pageProperties, `"id"`, detailReader(store, albumReader)),
+		definition("get_release", "查看发行版本及曲目时使用，id 是版本 UUID。返回版本详情、署名、证据摘要、media 和字段显示来源 field_layers；pagination 对所有介质的曲目统一分页，空介质不返回。不含歌词正文。"+pageDescription,
+			tool.RoleMember, idProperty+","+pageProperties, `"id"`, detailReader(store, releaseReader)),
+		definition("get_track", "查看单首曲目时使用，id 是曲目 UUID。返回安全曲目摘要、字段显示来源 field_layers 及 detail（曲序、音频事实、作品、署名和文件名）；缺失曲目的 detail 为 null。不读取歌词，不分页。",
+			tool.RoleMember, idProperty, `"id"`, detailReader(store, trackReader)),
 		definition("list_artists", "浏览艺人时使用。返回艺人摘要与参与专辑、曲目计数；可按 q、role、initial 筛选，initial 为 A–Z、kana 或 #；sort 默认为 name，也可为 album_count。"+pageDescription,
 			tool.RoleMember, artistListProperties(), "",
 			func(ctx context.Context, p input) (any, error) {

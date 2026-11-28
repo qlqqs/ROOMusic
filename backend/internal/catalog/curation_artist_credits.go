@@ -25,6 +25,8 @@ type CurationArtistCredits struct {
 	Tracks                       map[string][]CurationArtistCredit
 }
 
+var localArtistCreditsCTE = `selected AS (` + localFirstSQL(artistgraph.ArtistFieldsScope) + `)` + artistgraph.RoutedArtistCreditsCTE
+
 // LoadCurationArtistCredits 读取原署名、已逐字核准的本地分段及其当前身份。外部自动值不参与取证。
 func LoadCurationArtistCredits(ctx context.Context, q Queryer, releaseID string) (CurationArtistCredits, error) {
 	if db, ok := q.(ReadTransactionBeginner); ok {
@@ -35,25 +37,11 @@ func LoadCurationArtistCredits(ctx context.Context, q Queryer, releaseID string)
 	if err := NewStore(q).requireArtistsReady(ctx); err != nil {
 		return CurationArtistCredits{}, err
 	}
-	rows, err := q.QueryContext(ctx, `WITH scoped AS (
- SELECT c.track_id,c.role,c.name_id,c.position FROM artist_credits c
- WHERE c.release_id=$1 AND c.layer=CASE WHEN EXISTS(
- SELECT 1 FROM release_corrections WHERE release_id=$1 AND field='album_artist') THEN 'correction' WHEN EXISTS (SELECT FROM catalog_field_layers a JOIN local_credit_parts p
- ON p.operation_id=a.operation_id AND p.target_id=a.release_id WHERE a.release_id=$1 AND a.track_id IS NULL AND a.shown AND a.layer='model' AND a.field='album_artist') THEN 'auto' ELSE 'scan' END
- UNION ALL
- SELECT c.track_id,c.role,c.name_id,c.position FROM media m JOIN tracks t ON t.medium_id=m.id
- JOIN artist_credits c ON c.track_id=t.id WHERE m.release_id=$1 AND t.source_status='present' AND c.role IN ('track_artist','composer','performer','conductor')
- AND c.layer=CASE WHEN c.role<>'track_artist' THEN 'scan' WHEN EXISTS(SELECT 1 FROM track_corrections WHERE track_id=t.id AND field='artist')
- THEN 'correction' WHEN EXISTS (SELECT FROM catalog_field_layers a JOIN local_credit_parts p
- ON p.operation_id=a.operation_id AND p.target_id=a.track_id WHERE a.track_id=t.id AND a.shown AND a.layer='model' AND a.field='artist' AND p.role='track_artist') THEN 'auto' ELSE 'scan' END)
- SELECT COALESCE(c.track_id::text,''),c.role,c.position,n.spelling,COALESCE(o.redirect_artist_id,route.artist_id)::text
- FROM scoped c JOIN artist_names n ON n.id=c.name_id JOIN artist_name_keys k ON k.id=n.key_id
- LEFT JOIN artist_assignment_overrides ot ON ot.track_id=c.track_id AND ot.key_id=k.id
- LEFT JOIN artist_assignment_overrides ore ON ore.release_id=$1 AND ore.key_id=k.id
- LEFT JOIN artist_name_bindings b ON b.key_id=k.id
- CROSS JOIN LATERAL(SELECT COALESCE(ot.artist_id,ore.artist_id,b.artist_id,k.initial_artist_id) AS artist_id) route
- LEFT JOIN artist_overrides o ON o.artist_id=route.artist_id
- ORDER BY c.track_id,c.role,c.position,c.name_id`, releaseID)
+	rows, err := q.QueryContext(ctx, `WITH `+localArtistCreditsCTE+`
+ SELECT COALESCE(c.track_id::text,''),c.role,c.position,c.spelling,c.artist_id::text FROM routed c
+ WHERE c.track_id IS NULL OR (c.role IN ('track_artist','composer','performer','conductor')
+ AND EXISTS (SELECT FROM tracks t WHERE t.id=c.track_id AND t.source_status='present'))
+ ORDER BY c.track_id,c.role,c.position,c.name_id`, []string{releaseID})
 	if err != nil {
 		return CurationArtistCredits{}, err
 	}
