@@ -17,7 +17,7 @@
   专辑艺人在 `finalizeTags` 中按级取首个非空级的全部值，之后才调用 `applyFilenameFallback`：
   Vorbis 为 `ALBUMARTIST → ALBUM_ARTIST → ALBUM ARTIST`；ID3 为 `TPE2 → TXXX:ALBUMARTIST → TXXX:ALBUM_ARTIST/TXXX:ALBUM ARTIST`；
   M4A 为 `aART → ----:ALBUMARTIST → ----:ALBUM_ARTIST/----:ALBUM ARTIST`；三种入口最后均回退到 `ALBUMPERFORMER`（ID3/M4A 保留 `TXXX:`/`----:` 前缀）。同级合并，全部键记入 `album_artist` 原文证据，`ALBUMPERFORMER` 不当署名。
-  `FEATURING` 在三种入口记为 `track_artist`，与 `feat.` 拆出的艺人共用姓名拆分、去重及曲目艺人路径，不归 performer。
+  `ARTISTS` 和 `FEATURING` 在三种入口记为 `track_artist`，与 `feat.` 拆出的艺人共用姓名拆分、去重及曲目艺人路径，不归 performer。
   ID3 文本帧保留全部 NUL 值；TXXX 按编码解出描述与值，描述去空白转大写后交给通用标签入口。
 - **署名角色表**：`metadata.Credit{Role,Name,Detail,Source}` 的 `detail/source` 随暂存 JSON 保存（空 source 等于 tag）。
   `MapCreditRole` 与 `MapInstrument` 的表版本为 `CreditRoleTableVersion=1`；匹配先去首尾空白、小写、压连续空白，再去结尾 ` by`，不做相似度匹配。
@@ -28,7 +28,7 @@
 - **署名来源**：Vorbis、M4A `com.apple.iTunes` freeform、ID3 TXXX 支持
   `COMPOSER/LYRICIST/WRITER/ARRANGER/CONDUCTOR/PRODUCER/MIXER/ENGINEER/REMIXER/MIXARTIST/DJMIXER/PERFORMER/PERFORMERS/SOLOIST/SOLOISTS/ENSEMBLE/ORCHESTRA/LIBRETTIST/LIBRETTO/VOCALS/VOCALIST/REMIXED BY/AUTHOR`；
   `ENSEMBLE/ORCHESTRA` 为 performer + orchestra，`LIBRETTO` 为 lyricist + libretto，`VOCALS/VOCALIST` 为 performer + vocals，`REMIXED BY` 为 producer + remix，`AUTHOR` 在键入口归为 lyricist；未知键忽略。
-  ID3 `TCOM/TEXT/TPE3` 分别为作曲/作词/指挥；M4A `©wrt/©con/©prf` 分别为作曲/指挥/演奏；WAV RIFF INFO `IPRO/IWRI` 分别为制作人/作词。
+  ID3 `TCOM/TEXT/TPE3/TPE4` 分别为作曲/作词/指挥/重混；M4A `©wrt/©con/©prf` 分别为作曲/指挥/演奏；WAV RIFF INFO `IPRO/IWRI/IMUS/IENG` 分别为制作人/作词/作曲/录音工程。
   `PERSONNEL`（Vorbis/freeform/TXXX）每值逐行依次找制表符、两个空格、` - `，前段人名、后段工种/乐器去首尾空白且均非空才保留；工种先查角色表、再查乐器表，都不中归 performer + 原写法，不按逗号拆工种。
   `INVOLVEDPEOPLE`（Vorbis/freeform/TXXX）与 ID3 `TIPL/IPLS/TMCL` 保留 NUL 成对读取（工种/乐器在前、人名在后，落单尾值丢弃）。非 NUL 值逐行依次尝试：`名字(工种)` 取首个匹配并保持顺序；字面串 `0x00` 分隔且段数为偶数；分号分段且每段含冒号（首个冒号前工种、后人名）；分号分段且段数为偶数（工种、人名成对）。不展开方括号语义。
   TIPL/IPLS/INVOLVEDPEOPLE 走角色表，TMCL 走乐器表；未知前者归 producer，未知后者归 performer，detail 保留原写法（≤256字节）。
@@ -45,12 +45,11 @@
   署名随生效的歌词走：外置 `.lrc` 生效时，scanner 在缓存之外的观察副本上调用 `parser.ApplyExternalLyrics`，删除从内嵌歌词抽出的 `Source="lyrics"` 署名，按同一规则从 `.lrc` 开头重新抽取；`InferredFields["title"]` 为真时视作空标题（见[歌词合同](./lyrics-contracts.md) §3a）。
   ④ 首次合入以全部 M/O/T 规则为版本 1 基线；从尚无解析缓存的 main 升级后首扫重新解析。艺人图/搜索投影版本为4/2，不改 textnorm.Version。
 - `AudioObservation.Compilation bool` 经 scanner 原样传给 `SourceObservation.Compilation`（JSON `compilation,omitempty`）。
-  Vorbis 的 `COMPILATION/ITUNESCOMPILATION`、ID3 的 `TCMP/TXXX:COMPILATION`、M4A 的 `----:COMPILATION` 去空白、小写后任一为
+  Vorbis 的 `COMPILATION/ITUNESCOMPILATION`、ID3 的 `TCMP/TXXX:COMPILATION`、M4A 的 `----:COMPILATION` 按键优先级取首个非空值，去空白、小写后为
   `1/yes/true/compilation` 即为真；M4A `cpil` 为单字节非零整数时为真，0为假。
   组织器先检查下节的艺人分布条件。其余候选保留真实专辑艺人；否则发行艺人是合辑占位词或实际曲目的合辑标志严格过半时，决定 `artist="群星"`、清除专辑艺人决定，
   保留原 artist 候选，写 `source=compilation`、`rule_id=compilation_v1`、`confidence=high`、`action=auto_apply`。不改变 partition/分组。
-- 本版 `Year==0` 时才按 `ORIGINALDATE → ORIGINALYEAR → TDOR → TORY → TXXX:ORIGINALDATE → TXXX:ORIGINALYEAR → ----:ORIGINALDATE → ----:ORIGINALYEAR`
-  取首个可解析年份；不另存原始年份字段。流派仍遵守[多流派合同](./genre-contracts.md)，不随艺人规则改变。
+- 年份取发行日期的年；本版缺年份时可从原始发行日期取年。曲目的两种日期分别保留原精度。流派的拆分与去重见[多流派合同](./genre-contracts.md)。
 - CUE 的 `CATALOG` 值由 scanner 写入字段观察。全零忽略。恰为 12 或 13 位 ASCII 数字并通过 UPC-A/EAN-13 校验位的值进入 `barcode`，保留前导零。其他非空值进入 `catalog_number`。生效字段的来源为 `cue_sheet`。
 
 ### 旧编码、占位词和合辑推断
@@ -109,18 +108,7 @@
   转小写、丢弃全 0，不校验版本位；ISRC 按 NUL、`/`、`;`、`,` 与空白切分，去连字符转大写，必须是 `^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$`；
   disc ID 去首尾空白后必须是 `^[A-Za-z0-9._-]{27}-$`。不合规则的值丢弃，不让文件解析失败。同一种类内去重并保持出现顺序，每条曲目每个种类至多 32 个。
 - 不保存 AcoustID 指纹（`ACOUSTID_FINGERPRINT`）。
-- 入口：
-  - Vorbis 与 APEv2：`setAudioTag` 在现有分派之前先收集标识；`ISRC` 键照旧写 `AudioObservation.ISRC`（后值覆盖前值），同时全部值进标识。
-  - ID3（MP3、WAV 内嵌 ID3、AIFF、DSF、DFF）：`UFID` 只认上述 owner；`TSRC` 的全部值进标识，`ISRC` 字段仍取第一个；
-    `TXXX` 的描述命中上表时只收集标识（`TXXX:ISRC` 也只进标识）。
-  - M4A：`com.apple.iTunes` 自由格式的名字命中上表时只收集标识（`----:ISRC` 同上）。
-  - WAV 的 RIFF INFO 没有这些标识的位置。
-- 同一次改动补上了 Picard、Mp3tag 写条码与厂牌编号的位置：ID3 的 `TXXX:BARCODE`、`TXXX:UPC`、`TXXX:EAN`、`TXXX:CATALOGNUMBER`、
-  `TXXX:CATALOG`、`TXXX:CATALOGNO`，M4A 的 `----:BARCODE`、`----:EAN`、`----:CATALOGNUMBER`、`----:CATALOG`、`----:CATALOGNO`
-  都交给 `setAudioTag` 写发行的条码与厂牌编号。
-- 厂牌写入 `AudioObservation.Label`。Vorbis 和 APEv2 读取 `LABEL`、`PUBLISHER`、`ORGANIZATION`，ID3 读取 `TPUB`。
-  M4A 读取 `©pub` 及 `com.apple.iTunes` 自由格式的 `LABEL`、`PUBLISHER`、`ORGANIZATION`，对应原始标签照常保留。
-  M4A 与 FLAC 共用 `setAudioTag` 的规则，按文件内的出现顺序取首个非空值，保留已有厂牌。
+- Vorbis、APEv2、ID3 的 TXXX 描述与 iTunes `com.apple.iTunes` 自由格式名共用标签入口。ID3 的 `UFID` 只识别上述 owner。`ISRC`、`TSRC`、`TXXX:ISRC` 和 `----:ISRC` 均将首个非空原文写入文件浏览的 ISRC，同时把全部合法值按出现顺序加入标识集合。
 - 链路：`AudioObservation.Identifiers` → `SourceObservation.Identifiers`（JSON `identifiers,omitempty`，随观察进入候选签名的元数据摘要；
   没有标识的观察摘要不变）→ 落库时与 `track_observations` 相同，按 `track_id` 先删后插，`ordinal` 是同一种类内的出现次序（从 0 起）。
 - 多轨 CUE 的虚拟轨只带专辑级的种类（`mb_release`、`mb_release_group`、`mb_album_artist`、`mb_disc`）：父文件的录音、曲目、艺人、作品 ID、
@@ -128,6 +116,21 @@
 - 扫描反馈里“曲目有变化”的摘要不纳入标识。
 - 这次改动把 `parser.CommonVersion` 升到 4：升级后的第一次扫描重新解析全部文件的标签并重写全部候选，曲目与发行的 ID 不变
   （见[增量扫描合同](./library-scan-incremental.md)）。
+
+### 跨格式文本键与优先级
+
+`parser/tag_keys.go` 定义字段、原生键及有序同义键。Vorbis、APEv2、ID3 文本帧与 TXXX、iTunes 原子与自由格式、WAV INFO 复用这张表。标量按优先级取值，同档取第一个非空值。原始标签保留容器内的键名、顺序与多值。
+
+| 字段 | 键与取值 |
+| --- | --- |
+| 厂牌 | `LABEL` 优先；其次 `PUBLISHER`、`TPUB`、`©pub`；最后 `ORGANIZATION`。 |
+| 目录号、条码 | `CATALOGNUMBER` 优先于 `CATALOG/CATALOGNO`，`BARCODE` 优先于 `UPC/EAN`。重复键取首个非空值。 |
+| 版本、来源、介质 | 版本按 `EDITION`、`VERSION/RELEASEVERSION`、`SUBTITLE/TIT3` 取值。来源读 `SOURCETYPE/SOURCE`。介质读 `MEDIATYPE/MEDIA_TYPE`、`MEDIA/TMED`、`IMED`。纯数字或 `n/m` 的 `MEDIA` 提供碟号及总数。 |
+| 日期、年份 | 发行日期优先读 `DATE/©day`、`TDRC`、`TDRL`；兼容 `RELEASEDATE/RELEASED/TYER/YEAR/ICRD`。ID3v2.3 的 `TYER` 加有效 `TDAT`（日月）可还原完整日期。原始日期按 `ORIGINALDATE → TDOR → ORIGINALYEAR → TORY → ORIGINALRELEASEDATE` 取值。 |
+| 地区、状态、语言、文字 | 地区读 `RELEASECOUNTRY`、MusicBrainz Album Release Country、`ICNT`；状态读 `RELEASESTATUS`、MusicBrainz Album Status（含下划线拼法）。取值为 `bootleg` 时标记盗版，显式 `BOOTLEG` 优先。语言读 `LANGUAGE/TLAN/ILNG`，文字读 `SCRIPT`。 |
+| 介质标题 | `DISCSUBTITLE` 与 `TSST` 提供单曲观察，按碟取名见[归组合同](./library-scan-grouping.md)。 |
+
+WAV INFO 的 `IGNR/ICRD/ITRK/IMED` 分别补流派、日期、轨号与介质；嵌入 ID3 有同一字段或署名角色时优先取 ID3。MP4 数字流派 `gnre` 按从 1 起的编号解码，文本流派优先。`trkn/disk` 的总数为零时，继续读取 `TRACKTOTAL/DISCTOTAL` 等总数键。
 
 ### 文件标签快照
 
@@ -147,4 +150,4 @@
 
 `RELEASETYPE`、`RELEASE_TYPE`、`MUSICBRAINZ ALBUM TYPE`、`MUSICBRAINZ_ALBUMTYPE` 提供发行类型。ID3 的 TXXX 描述与 iTunes 自由格式标签名按大写匹配，多值逐项读取。单个值按分号、逗号、斜线拆分，保留完整的 `Mixtape/Street`。扫描器将词项交给 catalog 词表，不分大小写，丢弃未知词，主类型冲突时保留首项。标签 `Album/Live;bootleg` 得到 `["Album","Live"]`。原有 bootleg 标记按原标签整值判断。
 
-物理文件及 CUE 虚拟轨均携带规范化列表。发行内各曲目的完整列表按 `edition` 相同的多数决处理，平票时扫描值为空并记录不确定决定。共用解析版本为 9，旧格式缓存随规则升级重新读取。
+物理文件及 CUE 虚拟轨均携带规范化列表。发行内各曲目的完整列表按 `edition` 相同的多数决处理，平票时扫描值为空并记录不确定决定。共用解析版本见[增量扫描合同](./library-scan-incremental.md)。

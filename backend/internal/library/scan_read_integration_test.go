@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
@@ -70,7 +72,7 @@ func TestPostgreSQLScanReadTagsSnapshot(t *testing.T) {
 		track := readIncrementalTestTracks(t, f, root)[relative]
 		zero, no := 0.0, false
 		want := &metadata.ScanTags{
-			TrackTotal: 9, DiscTotal: 2, ReleaseDate: &metadata.ScanDate{Year: 2024, Month: 3, Day: 14},
+			TrackTotal: 9, DiscTotal: 2, ReleaseDate: &metadata.ScanDate{Year: 1998},
 			Live: &no, TrackGain: &zero, SyncedLyrics: synced, Comments: []metadata.ScanComment{{Key: "COMMENT", Value: "First line\nSecond line"}},
 		}
 		persistedSQL := `SELECT scan_tags FROM tracks WHERE id=$1`
@@ -186,12 +188,19 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 	f := newLibraryFixture(t)
 	root := insertScannerRoot(t, f, "common-version-upgrade")
 	service, logs := newIncrementalTestService(t, f)
+	var fingerprints atomic.Int64
+	service.fingerprinter = func(root registeredRoot) ingest.Fingerprinter {
+		return recordingFingerprinter{inner: rootFingerprinter{root: root}, calls: &fingerprints}
+	}
 	for i := 1; i <= 3; i++ {
-		writeFixtureFile(t, root, fmt.Sprintf("Album/%02d.flac", i), parsertest.FLACWithAudio(t, [16]byte{byte(i)}, bytes.Repeat([]byte{byte(i)}, 32),
+		writeFixtureFile(t, root, fmt.Sprintf("Album/%02d.flac", i), parsertest.FLACWithAudio(t, [16]byte{}, bytes.Repeat([]byte{byte(i)}, 32),
 			fmt.Sprintf("TITLE=Song %d", i), "ALBUM=Ordinary Album", "ARTIST=Artist", "ALBUMARTIST=Artist",
 			fmt.Sprintf("TRACKNUMBER=%d/3", i), "DISCNUMBER=1", "DATE=2001"))
 	}
 	seed, _ := runIncrementalTestScan(t, service, logs, root)
+	if count := fingerprints.Swap(0); count != 3 {
+		t.Fatalf("首次扫描计算了 %d 次指纹，期望 3 次", count)
+	}
 	tracks := readIncrementalTestTracks(t, f, root)
 	track := tracks["Album/01.flac"]
 	if len(tracks) != 3 || track.ID == "" {
@@ -204,10 +213,10 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	userID, linkID, externalID := uuid.New(), uuid.New(), uuid.New()
-	scanReadExec(t, f, `UPDATE library_parse_cache SET parser_version='c5.f1',observation=observation-'Format'-'ScanTags' WHERE root_id=$1`, root.ID)
+	scanReadExec(t, f, `UPDATE library_parse_cache SET parser_version='c9.f1',observation=observation-'ScanTags' WHERE root_id=$1`, root.ID)
 	scanReadExec(t, f, `UPDATE tracks SET scan_tags=NULL WHERE source_root_id=$1`, root.ID)
 	scanReadExec(t, f, `UPDATE scan_candidate_states SET signature=repeat('0',64) WHERE root_id=$1`, root.ID)
-	assertDatabaseCount(t, f, `SELECT count(*) FROM library_parse_cache WHERE root_id=$1 AND parser_version='c5.f1' AND seen_scan_id=$2 AND NOT (observation ? 'Format')`, 3, root.ID, seed.ID)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM library_parse_cache WHERE root_id=$1 AND parser_version='c9.f1' AND seen_scan_id=$2 AND NOT (observation ? 'ScanTags')`, 3, root.ID, seed.ID)
 
 	scanReadExec(t, f, `INSERT INTO users(id,username,password_hash,role) VALUES($1,'scan-read-upgrade','test-only','admin')`, userID)
 	_, err := operations.Run(t.Context(), f.database, operations.Spec{
@@ -229,12 +238,15 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 
 	for i := range 2 {
 		scan, stats := runIncrementalTestScan(t, service, logs, root)
+		if count := fingerprints.Swap(0); count != 0 {
+			t.Errorf("第 %d 次升版扫描重新计算了 %d 次指纹，期望复用原指纹", i+1, count)
+		}
 		if i == 0 && (stats.FilesParsed != 3 || stats.ParseCacheHits != 0 || stats.ParseCacheWrites != 3 || stats.CandidatesWritten != 1) ||
 			i == 1 && (stats.FilesParsed != 0 || stats.ParseCacheHits != 3 || stats.ParseCacheWrites != 0 || stats.CandidatesSkipped != 1) {
 			t.Errorf("第 %d 次升版扫描统计 %+v", i+1, stats)
 		}
 		for path, e := range readIncrementalTestCache(t, f, root) {
-			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c9.f1" || e.SeenScanID != scan.ID {
+			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c10.f1" || e.SeenScanID != scan.ID {
 				t.Errorf("第 %d 次扫描 %s 的真实格式缓存 = %+v", i+1, path, e)
 			}
 		}
@@ -276,7 +288,7 @@ func TestPostgreSQLScanReadID3PrefixedFLACInvalidatesUnknownCache(t *testing.T) 
 		t.Errorf("有旧未知格式缓存时的扫描统计为 %+v，期望重新解析并刷新缓存", stats)
 	}
 	cache := readIncrementalTestCache(t, f, root)[relative]
-	if cache.ParserVersion != "c9.f1" || cache.SeenScanID != scan.ID || cache.Observation.Format != ".flac" {
+	if cache.ParserVersion != "c10.f1" || cache.SeenScanID != scan.ID || cache.Observation.Format != ".flac" {
 		t.Errorf("刷新后的缓存为 %+v，期望当前扫描写入真实 FLAC 格式缓存", cache)
 	}
 	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id

@@ -198,6 +198,14 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 			return "", err
 		}
 	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM release_scan_values WHERE release_id=$1::uuid", releaseID); err != nil {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO release_scan_values(release_id,field,value)
+		SELECT release_id,field_key,selected_value FROM release_field_decisions
+		WHERE release_id=$1::uuid AND field_key=ANY($2::text[]) AND selected_value IS NOT NULL`, releaseID, releaseScanFields); err != nil {
+		return "", err
+	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM release_credits WHERE release_id=$1::uuid", releaseID); err != nil {
 		return "", err
 	}

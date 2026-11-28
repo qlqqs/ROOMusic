@@ -78,6 +78,8 @@
 
 `catalog/fieldresolve.Resolve(object, inputs)` 处理一次发行或一首曲目。字段表由 `NewRegistry` 建立，列出统一键、对象、合同 JSON 种类、比较方法、可显示和可人工修改标记、层序与原有字段名。公共视图 `catalog_layer_values` 的十列依次对应 `Candidate` 的 `ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext`。加载器按对象分组，把扫描依据按统一字段名交给 `Object.ScanBasis`。模型的 `valid_context` 含 `scope_valid`、`withdrawn` 和递增修正记录号 `sequence`，`evidence` 用修正记录的出处数组，非空 `tag` 标识标签引文。
 
+迁移 0127 建立 `release_scan_values(release_id,field,value)`。每次保存发行在候选事务内按字段决定整体替换六项扫描值，缺项与平票无值时清除旧行。地区、发行日期和首发日期以 JSON 字符串进入 `catalog_layer_values` 的发行扫描分支，关联决定作为依据。发行状态、语言与文字只存扫描事实。日期保留 `YYYY`、`YYYY-MM` 或 `YYYY-MM-DD` 精度。取值表版本为 7。回退恢复原视图并移除新增扫描值。
+
 默认层序为人工、模型、扫描、外部、程序。发行标题和专辑艺人、曲目标题和艺人的扫描名若为占位文字，或其当前原文来自低可信来源，外部层排在该扫描行之前。扫描行仍然有效；出处的 `fallback_reason` 分别记作 `placeholder`、`low_trust_source`。明确写入的人工 JSON null 占据人工层。模型和外部候选的已存依据为 SQL NULL 或缺失时跳过过期判断，已记录的依据（含 JSON null）须与当前扫描依据相符。范围修正须匹配目录键、文件摘要和发行成员，且未撤回。同范围重跑沿用的修正保留原写入操作编号。同字段同层先取有效值，模型再按标签引文、最新记录择优。结果保留有效和失效候选的层、来源、操作、值、出处及层序（从 1 开始）。外部每个来源各保留一行，同层按来源名升序择首个有效值。没有候选的层无需物化空行。
 
 `Rows.Display(field)` 读标了 `Shown` 的行，`Rows.LocalFirst(field)` 按该字段的层序读人工、模型、扫描中的首个有效值。模型线索 `group` 与 `alias` 供识别读取。角色署名的显示行保存扫描文字，`Rows.RoleCreditParts()` 读人工、模型、程序中的第一份有效拆分。程序默认按通用姓名规则拆分，`Object.ProtectedRoleName` 可提供本批已知的完整姓名。歌词和封面按人工、扫描、外部取值。介质取人工、模型、扫描。模型归组入口标题由有效归组操作提供，`group` 线索只参与识别。

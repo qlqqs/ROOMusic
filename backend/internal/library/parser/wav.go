@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 )
 
 func parseWAV(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
@@ -60,7 +59,7 @@ func parseWAV(file *os.File, rawTags *rawTagCollector) (AudioObservation, error)
 			if _, err := io.ReadFull(file, chunk); err != nil {
 				return o, fmt.Errorf("truncated WAV LIST chunk")
 			}
-			if err := parseWAVInfo(chunk, &infoTags); err != nil {
+			if err := parseWAVInfo(chunk, &o, &infoTags); err != nil {
 				return o, err
 			}
 		case "id3 ", "ID3 ":
@@ -107,11 +106,8 @@ func parseWAV(file *os.File, rawTags *rawTagCollector) (AudioObservation, error)
 
 // mergeWAVInfo 在 ID3 全部读完后，用 INFO 补齐缺失字段和署名角色。
 func mergeWAVInfo(observation *AudioObservation, info AudioObservation) error {
-	if observation.Title == "" {
-		observation.Title = info.Title
-	}
-	if observation.Album == "" {
-		observation.Album = info.Album
+	if len(observation.Genres) == 0 {
+		observation.Genres = info.Genres
 	}
 	roles := make(map[string]bool)
 	if observation.Artist != "" {
@@ -163,7 +159,7 @@ func parseWAVFormat(chunk []byte, observation *AudioObservation, byteRate *int) 
 	return nil
 }
 
-func parseWAVInfo(chunk []byte, observation *AudioObservation) error {
+func parseWAVInfo(chunk []byte, observation, info *AudioObservation) error {
 	if len(chunk) < 4 || string(chunk[:4]) != "INFO" {
 		return nil
 	}
@@ -178,21 +174,18 @@ func parseWAVInfo(chunk []byte, observation *AudioObservation) error {
 		if rawTags := observation.rawTags; rawTags != nil {
 			rawTags.add(key, raw)
 		}
-		if err := captureArtistTag(observation, key, raw); err != nil {
+		position += size + size%2
+		spec, ok := audioTagKeys[key]
+		if !ok {
+			continue
+		}
+		// 标量由共用键表区分 ID3 与 INFO 的优先级。流派和署名按组用 INFO 补缺。
+		target := observation
+		if spec.field == "genre" || artistTagRole(key) != "" {
+			target = info
+		}
+		if err := setAudioTag(target, key, raw); err != nil {
 			return err
-		}
-		value := strings.TrimSpace(raw)
-		position += size
-		if size%2 == 1 {
-			position++
-		}
-		switch key {
-		case "INAM":
-			observation.Title = value
-		case "IPRD":
-			observation.Album = value
-		case "IPRO", "IWRI":
-			addTagCredits(observation, key, raw)
 		}
 	}
 	return nil
