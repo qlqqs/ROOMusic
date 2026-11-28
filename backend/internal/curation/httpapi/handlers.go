@@ -293,7 +293,7 @@ func (h *Handlers) redoJudgements(w http.ResponseWriter, r *http.Request, actor 
 		return
 	}
 	result, err := h.writer.RedoJudgements(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Mode)
-	if err == nil && result.Reopened > 0 {
+	if err == nil && result.Count > 0 {
 		h.model.Wake()
 	}
 	h.respond(w, r, result, err)

@@ -18,7 +18,10 @@ const (
 	RequeryUnsettled = "unsettled"
 )
 
-const JudgementUnsettled = "unsettled"
+const (
+	JudgementUnsettled = "unsettled"
+	JudgementAll       = "all"
+)
 
 type JudgementRedoResult struct {
 	Count    int `json:"count"`

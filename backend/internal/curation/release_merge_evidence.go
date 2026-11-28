@@ -309,3 +309,97 @@ func coversEdition(r sources.Release, preview governance.ReleaseMergePreview, en
 	}
 	return len(recordings) == 0
 }
+
+// ReadMergedReleaseEvidence 依据原操作和碟的来源归属，重建没有保存模型题面的并入判断。
+func (w *Writer) ReadMergedReleaseEvidence(ctx context.Context, operationID string) (ReleaseMergeEvidence, error) {
+	return catalog.ReadWithLocalJITOff(ctx, w.db, func(tx *sql.Tx) (ReleaseMergeEvidence, error) {
+		return w.readMergedReleaseEvidence(ctx, tx, operationID)
+	})
+}
+
+func (w *Writer) readMergedReleaseEvidence(ctx context.Context, tx *sql.Tx, operationID string) (ReleaseMergeEvidence, error) {
+	var empty ReleaseMergeEvidence
+	var plan governance.ReleaseMergePreview
+	var chain bool
+	err := tx.QueryRowContext(ctx, `SELECT o.target_id,o.before_state#>>'{source,id}',o.before_state#>>'{source,title}',o.before_state#>>'{source,group_id}',
+ EXISTS(SELECT FROM release_merges next WHERE next.source_release_id=o.target_id OR next.target_release_id=(o.before_state#>>'{source,id}')::uuid)
+ OR EXISTS(SELECT FROM jsonb_array_elements(o.before_state->'media') original
+ JOIN media m ON m.id=(original->>'medium_id')::uuid WHERE m.origin_release_id IS DISTINCT FROM (o.before_state#>>'{source,id}')::uuid OR m.release_id<>o.target_id)
+ FROM operations o WHERE o.id=$1 AND o.operation_type='release_auto_merge'`, operationID).Scan(&plan.Target.ID, &plan.Source.ID, &plan.Source.Title, &plan.Source.GroupID, &chain)
+	if err != nil {
+		return empty, err
+	}
+	if chain {
+		return empty, operations.Conflict("merge_chain", "后续并入改写了碟的来源，无法重建原问题")
+	}
+	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{plan.Target.ID}, w.ArtworkExists)
+	if err != nil {
+		return empty, err
+	}
+	target, ok := entries[plan.Target.ID]
+	if !ok {
+		return empty, operations.NotFound("not_found", "并入目标不可见")
+	}
+	source := catalog.CurationEvidence{ID: plan.Source.ID, Title: plan.Source.Title, GroupID: plan.Source.GroupID}
+	if err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT external_id FROM external_links WHERE source='musicbrainz' AND object_type='release' AND object_id=$1),'')`, source.ID).Scan(&source.ExternalID); err != nil {
+		return empty, err
+	}
+
+	rows, err := tx.QueryContext(ctx, `SELECT m.id,m.position,coalesce(m.origin_position,m.position),m.title,
+ CASE WHEN m.origin_release_id=$2 THEN $2::uuid ELSE m.release_id END,
+ to_json(ARRAY(SELECT t.id FROM tracks t WHERE t.medium_id=m.id AND t.source_status='present' ORDER BY coalesce(t.sort_position,t.position),t.id))
+ FROM media m WHERE m.release_id=$1 ORDER BY m.position,m.id`, target.ID, source.ID)
+	if err != nil {
+		return empty, err
+	}
+	defer rows.Close()
+	tracks := make(map[string]catalog.CurationTrack, len(target.Tracks))
+	for _, t := range target.Tracks {
+		tracks[t.ID] = t
+	}
+	target.Media = nil
+	target.Tracks = nil
+	for rows.Next() {
+		var m governance.MergePreviewMedium
+		var raw []byte
+		if err := rows.Scan(&m.MediumID, &m.PositionAfter, &m.OriginPosition, &m.Title, &m.FromRelease, &raw); err != nil {
+			return empty, err
+		}
+		member := &target
+		m.PositionBefore = m.PositionAfter
+		if m.FromRelease == source.ID {
+			member = &source
+			m.PositionBefore = m.OriginPosition
+		}
+		member.Media = append(member.Media, m.PositionBefore)
+		var ids []string
+		if err := json.Unmarshal(raw, &ids); err != nil {
+			return empty, err
+		}
+		for _, id := range ids {
+			t, ok := tracks[id]
+			if !ok {
+				return empty, operations.Conflict("merge_changed", "并入后的曲目已变化")
+			}
+			t.Disc = m.PositionBefore
+			member.Tracks = append(member.Tracks, t)
+			m.TrackCount++
+		}
+		plan.Media = append(plan.Media, m)
+	}
+	if err := rows.Err(); err != nil {
+		return empty, err
+	}
+	rows.Close()
+	if len(source.Media) == 0 {
+		return empty, operations.Conflict("merge_changed", "原并入来源的碟已不存在")
+	}
+	entries[target.ID], entries[source.ID] = target, source
+	members, err := releaseMergeMembers(ctx, tx, []string{target.ID, source.ID}, entries)
+	if err != nil {
+		return empty, err
+	}
+	pair := mergePair(members[target.ID], members[source.ID])
+	pair.mergeLayoutEvidence = buildMergeLayout(plan, entries)
+	return pair, nil
+}

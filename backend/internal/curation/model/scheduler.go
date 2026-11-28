@@ -234,7 +234,7 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	w, err := s.nextWork(ctx, actor, progress, now, excluded)
-	if err == nil && w == nil && progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {
+	if err == nil && (w == nil || w.queueKind == string(Rejudge)) && progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {
 		claims, e := s.writer.ReadyCorrections(ctx, now, occupied)
 		if e != nil {
 			return false, e

@@ -116,7 +116,7 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 			}
 			resolution = "human_accepted"
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET resolution=$2 WHERE id=$1`, item.ID, resolution); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET resolution=$2,decision_operation_id=$3 WHERE id=$1`, item.ID, resolution, id); err != nil {
 			return out, err
 		}
 		out.Response = ReleaseMergeApplied{id, item.TargetID}

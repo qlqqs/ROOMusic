@@ -75,7 +75,10 @@ func (w *Worker) Run(ctx context.Context) {
 		break
 	}
 	for ctx.Err() == nil {
-		err := w.ready(ctx)
+		err := w.recoverRejudgements(ctx)
+		if err == nil {
+			err = w.ready(ctx)
+		}
 		if err == nil && w.opts.ConfirmScan != nil {
 			err = w.opts.ConfirmScan(ctx)
 		}

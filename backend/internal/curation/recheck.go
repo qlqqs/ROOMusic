@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
@@ -59,12 +60,14 @@ func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (i
 
 // 先在全部历史结论中找出每个问题的最新项，再判断它能否重开。
 // 本地辅助按每个成员发行排位，任一成员已有更新的问题就淘汰整个旧项。
-const unsettledJudgementsCTE = visibleReleasesCTE + `, questions AS (
+const latestJudgementsCTE = visibleReleasesCTE + `, questions AS (
  SELECT p.id,p.created_at,CASE p.kind
  WHEN 'verify_name' THEN ARRAY[p.kind,p.target_id::text,p.evidence->>'field',NULLIF(p.evidence->>'track_id','')]
  WHEN 'release_merge' THEN ARRAY[p.kind,p.candidates->0->>'release_id']
  WHEN 'local_cleanup' THEN ARRAY[p.kind,member.id]
- ELSE ARRAY['artist_pair',p.evidence->>'pair_low',p.evidence->>'pair_high'] END AS question
+ ELSE ARRAY['artist_pair',
+ coalesce(p.evidence->>'pair_low',least(coalesce(p.evidence->>'before',p.evidence#>>'{local,name}'),coalesce(p.evidence->>'after',p.evidence#>>'{external,credit_name}'))),
+ coalesce(p.evidence->>'pair_high',greatest(coalesce(p.evidence->>'before',p.evidence#>>'{local,name}'),coalesce(p.evidence->>'after',p.evidence#>>'{external,credit_name}')))] END AS question
  FROM curation_pending_items p
  LEFT JOIN LATERAL jsonb_array_elements_text(CASE WHEN p.kind='local_cleanup' THEN p.evidence->'release_ids' END) member(id) ON true
  WHERE p.kind IN ('verify_name','verify_artist_credit','verify_artist_merge','release_merge','local_cleanup') AND p.artist_web_generation IS NULL
@@ -73,11 +76,14 @@ const unsettledJudgementsCTE = visibleReleasesCTE + `, questions AS (
  FROM questions
 ), latest AS (
  SELECT id FROM ranked GROUP BY id HAVING bool_and(position=1)
-), eligible AS (
+)`
+
+func reopenJudgementsCTE(status string) string {
+	return latestJudgementsCTE + `, eligible AS (
  SELECT p.id,p.kind,p.created_at,
  CASE WHEN p.kind IN ('release_merge','local_cleanup') THEN p.target_id ELSE p.id END AS open_key
  FROM latest JOIN curation_pending_items p USING(id)
- WHERE ` + unsettledJudgementStatusSQL + ` AND ` + PendingTargetVisibleSQL + `
+ WHERE ` + status + ` AND ` + PendingTargetVisibleSQL + `
  AND (p.kind<>'local_cleanup' OR p.rule_version=$1)
  AND (p.kind<>'verify_name' OR EXISTS (SELECT FROM curation_work_states s
  WHERE s.subject='release' AND s.target_id=p.target_id AND s.identity_digest=p.identity_digest))
@@ -86,29 +92,38 @@ const unsettledJudgementsCTE = visibleReleasesCTE + `, questions AS (
 ), reopen AS (
  SELECT DISTINCT ON (kind,open_key) id FROM eligible ORDER BY kind,open_key,created_at DESC,id DESC
 )`
+}
 
+const allJudgementStatusSQL = `(NOT EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status='accepted') AND (p.status='shelved' OR (p.status='resolved' AND (p.resolution IN ('undetermined','kept')
+ OR (p.resolution='different' AND p.kind IN ('verify_artist_credit','verify_artist_merge'))))))`
 const unsettledJudgementStatusSQL = `(p.status='shelved' OR (p.status='resolved' AND p.resolution='undetermined'))`
 
 func (w *Writer) CountUnsettledJudgements(ctx context.Context) (int, error) {
 	var count int
-	err := w.db.QueryRowContext(ctx, unsettledJudgementsCTE+` SELECT count(*) FROM reopen`, LocalRuleVersion).Scan(&count)
+	err := w.db.QueryRowContext(ctx, reopenJudgementsCTE(unsettledJudgementStatusSQL)+` SELECT count(*) FROM reopen`, LocalRuleVersion).Scan(&count)
 	return count, err
 }
 
 // QueueUnsettledJudgements 也供全库重扫在阶段切换的事务中调用。
 func QueueUnsettledJudgements(ctx context.Context, tx *sql.Tx, runID string) (sql.Result, error) {
-	return tx.ExecContext(ctx, unsettledJudgementsCTE+` UPDATE curation_pending_items p SET
- evidence=p.evidence||jsonb_build_object('redo',jsonb_build_object('run',$2::uuid,'prior_status',p.status,
+	return queueReopenedJudgements(ctx, tx, runID, unsettledJudgementStatusSQL)
+}
+func queueReopenedJudgements(ctx context.Context, tx *sql.Tx, runID, status string) (sql.Result, error) {
+	return tx.ExecContext(ctx, reopenJudgementsCTE(status)+` UPDATE curation_pending_items p SET
+ evidence=(p.evidence-'rejudge')||CASE WHEN p.resolution='different' OR p.status='shelved' AND p.evidence @> '{"rejudge":true}' THEN '{"rejudge":true}'::jsonb ELSE '{}'::jsonb END||jsonb_build_object('redo',jsonb_build_object('run',$2::uuid,'prior_status',p.status,
  'prior_resolution',p.resolution,'prior_resolved_at',p.resolved_at,'prior_conversation_id',p.conversation_id,
  'prior_shelved_reason',p.shelved_reason,'prior_model_stop_code',p.model_stop_code)),
  status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
  resolution=NULL,resolved_at=NULL,attempts=0,empty_count=0,review_retries=0,single_request=false,
  model_stop_code=NULL,shelved_reason=NULL,conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,
  reset_item_usage_on_claim=true,claim_source_recovery_at=NULL,updated_at=now()
- FROM reopen WHERE p.id=reopen.id AND `+unsettledJudgementStatusSQL, LocalRuleVersion, runID)
+ FROM reopen WHERE p.id=reopen.id AND `+status, LocalRuleVersion, runID)
 }
 
 func (w *Writer) RedoJudgements(ctx context.Context, actor, key, mode string) (apicontract.JudgementRedoResult, error) {
+	if mode == apicontract.JudgementAll {
+		return w.redoAllJudgements(ctx, actor, key)
+	}
 	if mode != apicontract.JudgementUnsettled {
 		return apicontract.JudgementRedoResult{}, operations.Invalid("invalid_input", "重判方式无效")
 	}
@@ -128,31 +143,18 @@ func (w *Writer) retryWithReceipt(ctx context.Context, actor, key, scope string,
 		return 0, err
 	}
 	defer tx.Rollback()
-	r, err := tx.ExecContext(ctx, `INSERT INTO curation_recheck_receipts(actor_id,request_key,scope) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, actor, key, scope)
+	fresh, count, err := reserveRecheckReceipt(ctx, tx, actor, key, scope)
+	if err != nil {
+		return 0, err
+	}
+	if !fresh {
+		return count, tx.Commit()
+	}
+	r, err := retry(tx)
 	if err != nil {
 		return 0, err
 	}
 	n, err := r.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	var count int
-	if n == 0 {
-		var saved string
-		err = tx.QueryRowContext(ctx, `SELECT scope,count FROM curation_recheck_receipts WHERE actor_id=$1 AND request_key=$2`, actor, key).Scan(&saved, &count)
-		if err != nil {
-			return 0, err
-		}
-		if saved != scope {
-			return 0, operations.Conflict("idempotency_conflict", "幂等键已用于其他请求")
-		}
-		return count, tx.Commit()
-	}
-	r, err = retry(tx)
-	if err != nil {
-		return 0, err
-	}
-	n, err = r.RowsAffected()
 	if err != nil {
 		return 0, err
 	}
@@ -162,4 +164,184 @@ func (w *Writer) retryWithReceipt(ctx context.Context, actor, key, scope string,
 		return 0, err
 	}
 	return count, tx.Commit()
+}
+
+func reserveRecheckReceipt(ctx context.Context, tx *sql.Tx, actor, key, scope string) (bool, int, error) {
+	r, err := tx.ExecContext(ctx, `INSERT INTO curation_recheck_receipts(actor_id,request_key,scope) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, actor, key, scope)
+	if err != nil {
+		return false, 0, err
+	}
+	n, err := r.RowsAffected()
+	if err != nil {
+		return false, 0, err
+	}
+	var count int
+	if n == 0 {
+		var saved string
+		err = tx.QueryRowContext(ctx, `SELECT scope,count FROM curation_recheck_receipts WHERE actor_id=$1 AND request_key=$2`, actor, key).Scan(&saved, &count)
+		if err != nil {
+			return false, 0, err
+		}
+		if saved != scope {
+			return false, 0, operations.Conflict("idempotency_conflict", "幂等键已用于其他请求")
+		}
+		return false, count, nil
+	}
+	return true, 0, nil
+}
+
+const shadowJudgementsSQL = `, shadow AS (
+ SELECT p.id,p.kind,p.target_id,p.rule_version,p.input_digest,p.evidence,p.candidates,p.conflicts,
+ p.decision_operation_id,o.before_state,o.after_state
+ FROM latest JOIN curation_pending_items p USING(id) LEFT JOIN operations o ON o.id=p.decision_operation_id
+ WHERE p.status='resolved' AND ((p.kind IN ('verify_name','verify_artist_credit','verify_artist_merge') AND p.resolution='model_verified')
+ OR (p.kind='release_merge' AND p.resolution='model_merged'))
+ AND NOT EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status='accepted')
+ AND NOT EXISTS(SELECT FROM curation_pending_items s WHERE s.kind='rejudge' AND s.status NOT IN ('resolved','shelved') AND s.evidence->>'of'=p.id::text)
+ AND (p.decision_operation_id IS NULL OR (
+ o.origin->>'provider_kind'='model' AND NOT o.origin ? 'confirmed_by' AND (o.origin->>'review_decision') IS DISTINCT FROM 'human'
+ AND (p.kind<>'release_merge' OR (o.operation_type='release_auto_merge' AND o.origin->>'conversation_id'=p.conversation_id::text))
+ AND NOT EXISTS(SELECT FROM operations r WHERE r.reverts_operation_id=o.id)))
+ )`
+
+type AllJudgementCounts struct {
+	All         int            `json:"all"`
+	Untraceable int            `json:"untraceable"`
+	ByKind      map[string]int `json:"by_kind"`
+}
+
+func (w *Writer) CountAllJudgements(ctx context.Context) (AllJudgementCounts, error) {
+	result := AllJudgementCounts{ByKind: map[string]int{}}
+	rows, err := w.db.QueryContext(ctx, reopenJudgementsCTE(allJudgementStatusSQL)+shadowJudgementsSQL+`
+ SELECT kind,count(*) FILTER (WHERE traceable),count(*) FILTER (WHERE NOT traceable) FROM (
+ SELECT p.kind,true traceable FROM reopen JOIN curation_pending_items p USING(id)
+ UNION ALL SELECT kind,decision_operation_id IS NOT NULL FROM shadow) q GROUP BY kind`, LocalRuleVersion)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind string
+		var n, skipped int
+		if err := rows.Scan(&kind, &n, &skipped); err != nil {
+			return result, err
+		}
+		result.ByKind[kind] = n
+		result.All += n
+		result.Untraceable += skipped
+	}
+	return result, rows.Err()
+}
+
+func (w *Writer) QueueAllJudgements(ctx context.Context, tx *sql.Tx, actor, runID string) (apicontract.JudgementRedoResult, error) {
+	var result apicontract.JudgementRedoResult
+	reopened, err := queueReopenedJudgements(ctx, tx, runID, allJudgementStatusSQL)
+	if err != nil {
+		return result, err
+	}
+	n, err := reopened.RowsAffected()
+	if err != nil {
+		return result, err
+	}
+	result.Reopened = int(n)
+	rows, err := tx.QueryContext(ctx, latestJudgementsCTE+shadowJudgementsSQL+`
+ INSERT INTO curation_pending_items AS existing(target_type,target_id,kind,status,rule_version,input_digest,evidence)
+ SELECT 'release',target_id,'rejudge','waiting_model',rule_version,input_digest,jsonb_build_object(
+ 'of',id,'of_kind',kind,'prior_verdict',CASE kind WHEN 'release_merge' THEN 'merge' WHEN 'verify_name' THEN 'typo' ELSE 'same' END,
+ 'operation_id',decision_operation_id,'requested_by',$1::uuid,'redo_run',$2::uuid,
+ 'snapshot',coalesce(evidence->'decision_snapshot',CASE WHEN kind<>'release_merge' THEN
+ jsonb_build_object('kind',kind,'release_id',target_id,'evidence',evidence,'candidates',candidates,'conflicts',conflicts,'before',before_state,'after',after_state) END))
+ FROM shadow WHERE decision_operation_id IS NOT NULL ORDER BY id
+ ON CONFLICT ((evidence->>'of')) WHERE kind='rejudge' AND status<>'resolved' DO UPDATE
+ SET evidence=excluded.evidence,status='waiting_model',conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,
+ attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
+ reset_item_usage_on_claim=true,updated_at=now() WHERE existing.status='shelved'
+ RETURNING id,evidence->>'operation_id',evidence->>'snapshot' IS NULL`, actor, runID)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	type missingSnapshot struct{ id, op string }
+	var historical []missingSnapshot
+	for rows.Next() {
+		var m missingSnapshot
+		var missing bool
+		if err := rows.Scan(&m.id, &m.op, &missing); err != nil {
+			return result, err
+		}
+		if missing {
+			historical = append(historical, m)
+		}
+		result.Rejudged++
+	}
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	rows.Close()
+	for _, m := range historical {
+		pair, err := w.readMergedReleaseEvidence(ctx, tx, m.op)
+		if err != nil {
+			var f *operations.Failure
+			if !errors.As(err, &f) {
+				return result, err
+			}
+			if _, err = finishRejudge(ctx, tx, m.id, "rejudge_failed", map[string]any{"outcome": "rejudge_failed:" + f.Code, "error_code": f.Code, "error_detail": f.Message}); err != nil {
+				return result, err
+			}
+			continue
+		}
+		raw, err := json.Marshal(pair)
+		if err != nil {
+			return result, err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET evidence=jsonb_set(evidence,'{snapshot}',jsonb_build_object('kind','release_merge','evidence',$2::jsonb)) WHERE id=$1`, m.id, raw); err != nil {
+			return result, err
+		}
+	}
+	result.Count = result.Reopened + result.Rejudged
+	return result, nil
+}
+
+func (w *Writer) redoAllJudgements(ctx context.Context, actor, key string) (apicontract.JudgementRedoResult, error) {
+	var result apicontract.JudgementRedoResult
+	key, ok := operations.NormalizeKey(key)
+	if !ok {
+		return result, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return result, err
+	}
+	defer tx.Rollback()
+	const scope = "judge/all"
+	fresh, _, err := reserveRecheckReceipt(ctx, tx, actor, key, scope)
+	if err != nil {
+		return result, err
+	}
+	if fresh {
+		result, err = w.QueueAllJudgements(ctx, tx, actor, key)
+		if err != nil {
+			return result, err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE curation_recheck_receipts SET count=$3 WHERE actor_id=$1 AND request_key=$2`, actor, key, result.Count); err != nil {
+			return result, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO curation_match_revert_receipts(actor_id,request_key,scope,pages)
+       VALUES($1,$2,$3,jsonb_build_object('reopened',$4::int,'rejudged',$5::int))
+       ON CONFLICT DO NOTHING`, actor, key, scope, result.Reopened, result.Rejudged)
+		if err != nil {
+			return result, err
+		}
+	}
+	var saved string
+	err = tx.QueryRowContext(ctx, `SELECT scope,coalesce((pages->>'reopened')::int,0),coalesce((pages->>'rejudged')::int,0)
+ FROM curation_match_revert_receipts WHERE actor_id=$1 AND request_key=$2`, actor, key).Scan(&saved, &result.Reopened, &result.Rejudged)
+	if err != nil {
+		return result, err
+	}
+	if saved != scope {
+		return result, operations.Conflict("idempotency_conflict", "幂等键已用于其他请求")
+	}
+	result.Count = result.Reopened + result.Rejudged
+	return result, tx.Commit()
 }

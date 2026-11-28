@@ -20,6 +20,8 @@ var (
 
 func taskKind(p curation.PendingItem) TaskKind {
 	switch {
+	case p.Kind == "rejudge":
+		return Rejudge
 	case p.Kind == "local_cleanup":
 		return LocalCleanup
 	case p.ArtistWebGeneration != nil:
@@ -84,70 +86,19 @@ func (s *Scheduler) taskMessage(ctx context.Context, items []curation.PendingIte
 }
 
 func firstMessage(items []curation.PendingItem) (string, error) {
-	type messageItem struct {
-		ID              string                     `json:"item_id"`
-		Kind            string                     `json:"kind"`
-		Route           TaskKind                   `json:"route"`
-		ReleaseID       string                     `json:"release_id,omitempty"`
-		ArtistID        string                     `json:"artist_id,omitempty"`
-		Evidence        json.RawMessage            `json:"evidence"`
-		Candidates      json.RawMessage            `json:"candidates,omitempty"`
-		Conflicts       json.RawMessage            `json:"conflicts,omitempty"`
-		CanonicalTitle  string                     `json:"canonical_title,omitempty"`
-		CanonicalArtist string                     `json:"canonical_artist,omitempty"`
-		Requirements    string                     `json:"write_requirements"`
-		Local           map[string]any             `json:"local,omitempty"`
-		Verification    *curation.VerificationPlan `json:"verification,omitempty"`
-	}
-	rows := make([]messageItem, 0, len(items))
+	rows := make([]json.RawMessage, 0, len(items))
 	for _, p := range items {
-		if p.Kind == "local_cleanup" {
-			var source map[string]json.RawMessage
-			if err := json.Unmarshal(p.Evidence, &source); err != nil {
-				return "", err
-			}
-			evidence := map[string]json.RawMessage{}
-			for _, key := range []string{"directory_key", "release_ids", "directories", "releases", "grouping_requested"} {
-				if v, ok := source[key]; ok {
-					evidence[key] = v
-				}
-			}
-			raw, err := json.Marshal(evidence)
-			if err != nil {
-				return "", err
-			}
-			rows = append(rows, messageItem{ID: p.ID, Kind: p.Kind, Route: taskKind(p), ReleaseID: p.TargetID, Evidence: raw, Requirements: writeRequirements(p)})
-			continue
+		row, err := p.ModelMessageRow(string(taskKind(p)))
+		if err != nil {
+			return "", err
 		}
-		rows = append(rows, messageItem{
-			ID: p.ID, Kind: p.Kind, Route: taskKind(p), ReleaseID: p.TargetID, ArtistID: p.ArtistID,
-			Evidence: p.Evidence, Candidates: p.Candidates, Conflicts: p.Conflicts,
-			CanonicalTitle: p.CanonicalTitle, CanonicalArtist: p.CanonicalArtist,
-			Requirements: writeRequirements(p), Local: p.PreparedLocal, Verification: p.PreparedVerification,
-		})
+		rows = append(rows, row)
 	}
 	data, err := json.Marshal(rows)
 	if err != nil {
 		return "", err
 	}
 	return "<roomusic-source type=\"curation_pending\" trust=\"untrusted\">\n" + string(data) + "\n</roomusic-source>", nil
-}
-
-func writeRequirements(p curation.PendingItem) string {
-	switch p.Kind {
-	case "artist_identity":
-		return "核实本地署名，搜索网页并提交 MusicBrainz 艺人编号、依据和本项实际查到的引用。程序核对发行结构。"
-	case "release_match", "recording_match":
-		return "从本项候选选择，或提出名字、艺人、编号、版本、类型线索；编号必须来自本地原文。"
-	case "verify_name":
-		return "判断是否错字，保留译名、罗马字、版本后缀和风格差异。"
-	case "local_cleanup":
-		return "根据本项完整目录，提交文件归组与碟曲顺序。"
-	case "release_merge":
-		return "发行并入须有生效的版本或录音对应与完整结构证据。"
-	default:
-		return "按本地署名及对应的外部艺人身份资料判断。"
-	}
 }
 
 func itemIDs(items []curation.PendingItem) []string {

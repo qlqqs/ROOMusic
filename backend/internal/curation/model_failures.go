@@ -114,7 +114,8 @@ func (w *Writer) finishModelDecision(ctx context.Context, p PendingItem, id, rea
 	if err = countModelAnswer(ctx, tx, p.ID, id); err != nil {
 		return err
 	}
-	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=$6,resolved_at=now(),updated_at=now(),
+	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=CASE WHEN $6='undetermined' AND evidence @> '{"rejudge":true}' THEN 'different' WHEN $6='undetermined'
+ AND evidence->'redo'->>'prior_resolution' IN ('kept','different') THEN evidence->'redo'->>'prior_resolution' ELSE $6 END,resolved_at=now(),updated_at=now(),
         claimed_at=NULL,next_attempt_at=NULL,evidence=evidence||jsonb_build_object('decision_reason',$5::text)
         WHERE id=$1 AND input_digest=$2 AND coalesce(identity_digest,'')=$3 AND conversation_id=$4 AND status='in_progress'`, p.ID, p.InputDigest, p.IdentityDigest, id, reason, resolution)
 	if err = requireChanged(r, err, "item_stale", "待定项已变更"); err != nil {
