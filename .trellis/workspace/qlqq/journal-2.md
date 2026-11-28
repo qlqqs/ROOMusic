@@ -802,3 +802,38 @@ star/unstar 原子批量写入、getStarred2、浏览实体带 starred；私有�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 81: 介质按家族比对、数字版选版（规则 113）、介质显示名称
+<!-- trellis-session: v=2 fp=c2f7c1feee0f720a -->
+
+**Date**: 2026-11-28
+**Task**: 介质按家族比对、数字版选版（规则 113）、介质显示名称
+**Branch**: `main`
+
+### Summary
+
+本地介质与 MusicBrainz 格式按家族比对，web 只缩小选版范围；界面显示 Digital Media/CD/Vinyl/SACD，来源与介质相同合并一行；生产上 Travis 一张换成唯一数字版，错连 0
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b4af7684` | docs(trellis): 规划介质家族比对、数字版选版与介质显示名称 |
+| `8485bd5f` | merge: feat/media-family（介质按家族比对、数字版只缩小选版范围，规则 113） |
+| `db98687f` | merge: feat/media-family-fe（介质按 MusicBrainz 写法显示，来源与介质相同时合并成一行） |
+| `79917c5f` | docs(adr): ADR 0010 第 7 节补注介质从规则 113 起参与选版 |
+| `93e10f17` | docs(trellis): 规则 113 真机验收记录 |
+| `aa014bee` | chore(task): archive 11-28-media-family |
+
+### Testing
+
+- [OK] program/app 单测、依赖门禁、规则 113 定向集成用例、前端相关 122 用例
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 新建“专辑类型”任务（决定见 temp/album-type-decisions.md）
