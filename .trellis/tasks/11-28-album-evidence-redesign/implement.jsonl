@@ -1,5 +1,0 @@
-{"file": ".trellis/tasks/11-28-album-evidence-redesign/design.md", "reason": "接口与组件设计"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "采用写法与对应结果合同"}
-{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "操作记录与撤销"}
-{"file": ".trellis/spec/frontend/interface-layout-guidelines.md", "reason": "专辑详情布局"}
-{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "组件与图标按钮"}
