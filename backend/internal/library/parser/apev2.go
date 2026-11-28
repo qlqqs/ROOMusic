@@ -113,12 +113,6 @@ func readAPEv2(reader io.ReaderAt, size int64, observation *AudioObservation, pr
 		switch item.kind {
 		case 0:
 			key := strings.ToUpper(item.key)
-			switch key {
-			case "TRACK":
-				key = "TRACKNUMBER"
-			case "DISC":
-				key = "DISCNUMBER"
-			}
 			for value := range strings.SplitSeq(string(item.value), "\x00") {
 				if err := setAudioTag(observation, key, value); err != nil {
 					return err

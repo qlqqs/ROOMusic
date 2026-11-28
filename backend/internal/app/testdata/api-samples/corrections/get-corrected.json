@@ -96,9 +96,9 @@
       {
         "auto": null,
         "correction": null,
-        "effective_value": null,
+        "effective_value": "1998",
         "field": "release_date",
-        "scan_value": null,
+        "scan_value": "1998",
         "uncertain": false
       },
       {

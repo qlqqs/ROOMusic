@@ -2,7 +2,7 @@
 import { fieldValueText, formatAlbumTypes, formatGenres } from "../catalog/format";
 import type { FieldJSON } from "../catalog/api/decoders";
 import { evidenceFieldLabel } from "../catalog/labels";
-import { CORRECTABLE_FIELDS, type CorrectableField, type FieldValue, type ReviewableIssue } from "./api/decoders";
+import { CORRECTABLE_FIELDS, TRACK_CORRECTABLE_FIELDS, type CorrectableField, type FieldValue, type ReviewableIssue, type TrackCorrectableField } from "./api/decoders";
 
 /** 可修正字段的中文名；与发行详情、证据里的同名字段一一对应。 */
 export const correctionFieldLabels: Readonly<Record<CorrectableField, string>> = {
@@ -100,4 +100,9 @@ export function trackFieldLabel(field: string): string {
 /** 问题里的字段名（证据字段）对应的可修正字段；不能在“编辑发行信息”里直接修改的字段为 null。 */
 export function correctableFieldOf(field: string): CorrectableField | null {
   return CORRECTABLE_FIELDS.find((known) => known === field) ?? null;
+}
+
+/** 曲目字段条目的字段名对应的曲目可修正字段；不能在“修正曲目信息”里修改的为 null。 */
+export function trackCorrectableFieldOf(field: string): TrackCorrectableField | null {
+  return TRACK_CORRECTABLE_FIELDS.find((known) => known === field) ?? null;
 }

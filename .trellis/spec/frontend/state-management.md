@@ -61,7 +61,7 @@ request.
   模型层（M7 E2）：进度里模型 `running` 或 `waiting_review` 时也 10 秒轮询；改整理用的模型、同时运行、单次最多发送或每日上限复用 `useUpdateCurationSettings`（写回设置、失效进度）；
   “测试模型连接”成功后把返回的模型层写进进度缓存，再让进度失效。
   有冲突的专辑与最近的后台会话 `staleTime: 0`。挑选候选（`useSelectMatchCandidate`）同一次挑选一个幂等键（按快照与候选记住，失败后点同一张重试仍用它），
-  成功后调 app 的刷新，并让有冲突的专辑、这一张的识别结论（`curationKeys.matchResults`）与进度失效；专辑详情的“重新查询”受理后让这一张的识别结论与进度失效；
+  成功后调 app 的刷新，并让有冲突的专辑、这一张的识别结论（`curationKeys.matchResults`）与进度失效；按组对应（`useExternalMatch`：预览不改数据，写入按候选记住幂等键）、确认不对应（`useDismissConflict`：同一份理由与快照沿用一个键）与撤销确认不对应（`useUndoDismissal`，撤销那次操作）成功后同样失效这三项；有冲突的分页键带处理状态（`conflictPage(generation, state, category, page)`）；专辑详情的“重新查询”受理后让这一张的识别结论与进度失效；
   采用 MusicBrainz 写法成功后只调 app 的刷新（专辑详情重读后自然不再列出）。
   “整理艺人”队列（`curationKeys.artistWebQueue`）在查时每 10 秒轮询，其余时候不轮询；开始与停止把返回的队列状态写进缓存，失败时缓存不动。
 - 轮询只发生在有意义的时候：扫描详情运行中（含取消请求中）每 2 秒一次，到终态即停止并让活动扫描与扫描记录查询失效；活动扫描只在
@@ -138,7 +138,7 @@ operation payloads in the URL.
   只带 `page`（2 及以上），该重定向替换历史项。`/me/favorites` 的 `tab` 只认 `artists`，其他值当作默认的专辑。
 
 - 管理队列（2026-11-28）：`/issues`（`status`、`category`、`page`、`release`）、`/claims`（`page`、`release`）、`/artist-candidates`（`status`、`page`）、
-  `/matches`（`tab` 省略=有冲突 / `relaxed` / `corrections`；有冲突用 `release`、`category`，放宽匹配用 `scope=version_uncertain`，模型修正用 `state=inactive`，`page` 属于当前标签页；
+  `/matches`（`tab` 省略=有冲突 / `relaxed` / `corrections`；有冲突用 `release`、`category` 与 `state=dismissed`（看已确认不对应的，此时不带类别），放宽匹配用 `scope=version_uncertain`，模型修正用 `state=inactive`，`page` 属于当前标签页；
   换标签页时清掉其他标签页的参数）。选中项、筛选与页码都在地址里，越界页码按上面的约定替换到末页。
 - 曲库（2026-11-28）：`/settings/library` 的 `tab`（省略=目录与扫描 / `curation` / `sources` / `records`）、`log`（记录里的分段：省略=扫描 / `roots` / `batches` / `markers`）、
   `scan_page`、`batch_page`、`marker_page`。`/settings/curation` 留作重定向（`app/routes/legacy-curation.ts`，替换历史项）：`batch_page`、`marker_page` 去曲库的记录，

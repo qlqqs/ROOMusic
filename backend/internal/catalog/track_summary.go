@@ -25,15 +25,16 @@ type TrackAudioFacts struct {
 
 // TrackSummary 保留缺失曲目的元数据，发行与组始终是读取时的当前位置。
 type TrackSummary struct {
-	TrackID         string          `json:"track_id"`
-	Title           string          `json:"title"`
-	Artist          string          `json:"artist"`
-	ArtistRefs      []ArtistRef     `json:"artist_refs"`
-	GroupID         string          `json:"group_id"`
-	Present         bool            `json:"present"`
-	DurationSeconds *float64        `json:"duration_seconds"`
-	Release         ReleaseSummary  `json:"release"`
-	Source          TrackAudioFacts `json:"source"`
+	TrackID           string `json:"track_id"`
+	Title             string `json:"title"`
+	Artist            string `json:"artist"`
+	lyricsMatchArtist string
+	ArtistRefs        []ArtistRef     `json:"artist_refs"`
+	GroupID           string          `json:"group_id"`
+	Present           bool            `json:"present"`
+	DurationSeconds   *float64        `json:"duration_seconds"`
+	Release           ReleaseSummary  `json:"release"`
+	Source            TrackAudioFacts `json:"source"`
 }
 
 // 曲目、去重发行及批量计数保持同一语句快照，每发行只计算一次摘要；不扩大目录列表或详情的可见性。
@@ -52,7 +53,7 @@ var loadTrackSummariesSQL = `WITH selected_tracks AS MATERIALIZED (
 SELECT t.id::text,t.title,t.artist,t.source_status='present',t.duration_seconds,
  t.source_kind,t.codec,t.bit_depth,t.sample_rate,t.channels,t.bitrate,
  s.id,s.title,s.album_title,s.group_title,s.edition,s.artist,s.album_artist,s.year,s.source_type,s.media_type,s.album_types,s.medium_count,s.track_count,s.attention_count,
- s.artwork_key,s.artwork_mime,s.artwork_width,s.artwork_height,s.artist_refs,s.album_artist_refs,s.group_id,COALESCE(track_artist_refs.artist_refs,'[]'::jsonb)
+ s.artwork_key,s.artwork_mime,s.artwork_width,s.artwork_height,s.artist_refs,s.album_artist_refs,s.group_id,COALESCE(track_artist_refs.artist_refs,'[]'::jsonb),` + releasesql.TrackArtistTagText + `
 FROM selected_tracks t JOIN summaries s ON s.id=t.release_id::text
  LEFT JOIN track_artist_refs ON track_artist_refs.track_id=t.id`
 
@@ -88,20 +89,24 @@ func (s *Store) LoadTrackSummaries(ctx context.Context, trackIDs []string) (map[
 		var item TrackSummary
 		var columns ReleaseSummaryColumns
 		var refs []byte
+		var tagText *string
 		var duration sql.NullFloat64
 		var codec sql.NullString
 		var depth, rate, channels, bitrate sql.NullInt64
 		targets := []any{&item.TrackID, &item.Title, &item.Artist, &item.Present, &duration,
 			&item.Source.SourceKind, &codec, &depth, &rate, &channels, &bitrate}
 		targets = append(targets, columns.ScanTargets()...)
-		targets = append(targets, &item.GroupID, &refs)
+		targets = append(targets, &item.GroupID, &refs, &tagText)
 		if err := rows.Scan(targets...); err != nil {
 			return nil, fmt.Errorf("load track summaries: %w", err)
 		}
-		item.ArtistRefs, err = decodeTrackArtistRefs(refs, &item.Artist)
+		projection, err := readArtistProjection(refs)
 		if err != nil {
 			return nil, fmt.Errorf("load track summaries: %w", err)
 		}
+		item.ArtistRefs = projection.displayRefs()
+		item.lyricsMatchArtist = projection.lyricsArtist(item.Artist)
+		item.Artist = projection.displayText(item.Artist, tagText, item.ArtistRefs)
 		item.Release, err = columns.Summary()
 		if err != nil {
 			return nil, fmt.Errorf("load track summaries: %w", err)

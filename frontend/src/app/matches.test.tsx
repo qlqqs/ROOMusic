@@ -5,7 +5,7 @@ import { decodeConflictPage } from "../features/curation/api/decoders";
 import { setDockOpen } from "../features/steward/dock-store";
 import { sampleBody } from "../test/api-samples";
 import { failure } from "../test/catalog-data";
-import { respondToMatchSelection, respondToRelaxedRevert } from "../test/curation-data";
+import { respondToDismissalRevert, respondToMatchSelection, respondToRelaxedRevert } from "../test/curation-data";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
@@ -321,6 +321,74 @@ it("模型修正暂停且有搁置目录时，更多操作仍只提供撤销全�
   const menu = within(await screen.findByRole("menu"));
   expect(menu.getByRole("menuitem", { name: "撤销全部模型修正" })).toHaveProperty("disabled", false);
   expect(menu.queryByRole("menuitem", { name: /重试搁置的目录/ })).toBeNull();
+});
+
+it("哪一版都对不上时确认不对应：理由必填，移到已忽略，在详情里能撤销", async () => {
+  const { api, curation, first } = setup();
+  const user = userEvent.setup();
+  renderApp({ path: route(first.release_id) });
+  await user.click(await screen.findByRole("button", { name: "确认不对应…" }));
+  const form = await screen.findByRole("region", { name: "确认不对应" });
+  // 候选在填写理由时不能再选。
+  expect(screen.getByRole("button", { name: candidateGood })).toHaveProperty("disabled", true);
+  await user.click(within(form).getByRole("button", { name: "确认不对应" }));
+  expect(await within(form).findByText("写一下为什么对不上。")).toBeTruthy();
+  expect(api.requestsTo("POST", endpoint(first.release_id, "match-dismissal"))).toHaveLength(0);
+  await user.type(within(form).getByRole("textbox", { name: /不对应的理由/ }), "本地是自制合集");
+  await user.click(within(form).getByRole("button", { name: "确认不对应" }));
+  expect(await screen.findByText(/已确认不对应，不再列为待处理/)).toBeTruthy();
+  const [request] = api.requestsTo("POST", endpoint(first.release_id, "match-dismissal"));
+  expect(request?.body).toEqual({ source: first.source, snapshot_id: first.snapshot_id, reason: "本地是自制合集" });
+  expect(request?.headers.get("Idempotency-Key")).toBeTruthy();
+
+  // 已忽略的不算进待处理；切到“已忽略”能看到理由，撤销后回到待处理。
+  const list = within(await queue());
+  await user.click(await list.findByRole("link", { name: "已忽略，1 张" }));
+  const dismissedList = within(await queue());
+  await user.click(await dismissedList.findByRole("link", { name: /^潮线以北，纸屿，已确认不对应$/ }));
+  expect(await screen.findByText(/本地是自制合集/)).toBeTruthy();
+  const revertPath = /^\/api\/v1\/operations\/[^/]+\/revert$/;
+  api.on("POST", revertPath, ({ path }) => {
+    const response = respondToDismissalRevert(curation, path.split("/")[4] ?? "");
+    return jsonResponse(response.status, response.body);
+  });
+  await user.click(screen.getByRole("button", { name: "撤销" }));
+  expect(await screen.findByText("已撤销，这张专辑回到待处理。")).toBeTruthy();
+  // 撤销的是确认不对应那次操作（假接口给的操作编号）。
+  expect(api.requestsTo("POST", revertPath)[0]?.path).toBe("/api/v1/operations/30000000-0000-4000-8000-0000000000d1/revert");
+  expect(curation.conflicts.find((item) => item.release_id === first.release_id)?.dismissal).toBeNull();
+});
+
+it("同组几个版本分不出时按组对应：先预览层级与改动，确认后写入", async () => {
+  const { api, first } = setup();
+  const group = first.candidates.filter((candidate) => candidate.title === "潮线以南");
+  const [head] = group;
+  if (head === undefined) throw new Error("种子里缺少同组候选");
+  api.on("POST", endpoint(first.release_id, "external-match/preview"), () =>
+    jsonResponse(200, {
+      target: first.release_id,
+      edition: { title: "潮线以南", artist: "纸屿", date: "1998", country: "", track_count: 8 },
+      level: "release_group",
+      matched_mbid: head.release_group_id,
+      changes: [{ field: "title", before: "潮线以北", after: "潮线以南" }],
+    }),
+  );
+  api.on("POST", endpoint(first.release_id, "external-match"), () =>
+    jsonResponse(200, { release_id: first.release_id, entity: "release", mbid: head.external_id, operation_id: "30000000-0000-4000-8000-0000000000e1", operation_ids: ["30000000-0000-4000-8000-0000000000e1"], level: "release_group", matched_mbid: head.release_group_id, message: "" }),
+  );
+  const user = userEvent.setup();
+  renderApp({ path: route(first.release_id) });
+  await user.click(await screen.findByRole("button", { name: "按组对应：《潮线以南》" }));
+  const panel = await screen.findByRole("region", { name: "按组对应" });
+  expect(await within(panel).findByText(/只认到外部专辑（同组的几个版本分不出）；会改动 1 个字段。/)).toBeTruthy();
+  expect(api.requestsTo("POST", endpoint(first.release_id, "external-match/preview"))[0]?.body).toEqual({ entity: "release", mbid: head.external_id });
+  expect(api.requestsTo("POST", endpoint(first.release_id, "external-match"))).toHaveLength(0);
+  await user.click(within(panel).getByRole("button", { name: "确认按组对应" }));
+  expect(await screen.findByText(/已按组对应：只认到外部专辑/)).toBeTruthy();
+  const [apply] = api.requestsTo("POST", endpoint(first.release_id, "external-match"));
+  expect(apply?.body).toEqual({ entity: "release", mbid: head.external_id });
+  expect(apply?.headers.get("Idempotency-Key")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "在操作记录里查看" })).toBeTruthy();
 });
 
 it("旧入口重定向替换当前历史项", async () => {

@@ -29,6 +29,8 @@ type IssuesViewProps = {
   search: IssuesSearch;
   /** 核对、取消核对、编辑发行信息与撤销的命令：由 app 创建（刷新什么由 app 决定）。 */
   commands: ReleaseCommands;
+  /** 修正曲目信息保存之后的刷新（专辑详情、搜索等），与命令用的是同一个。 */
+  refresh: () => Promise<unknown>;
 };
 
 /** 筛选链接的可访问名称：名称后面接数目；数目还没读到时只有名称。 */
@@ -106,27 +108,26 @@ function IssueFilters({ search, summary }: { search: IssuesSearch; summary: Issu
  * 一个版本的问题：读取、加载与失败态；成功后交给详情组件，各节带上核对与编辑的操作。换版本时按 key 重新挂载。
  * 版本已不可见（404）时就地说明，不给无用的“重试”。
  */
-function IssueDetailPane({ releaseId, commands }: { releaseId: string; commands: ReleaseCommands }) {
+function IssueDetailPane({ releaseId, commands, refresh }: { releaseId: string; commands: ReleaseCommands; refresh: () => Promise<unknown> }) {
   const issues = useReleaseIssues(releaseId);
   if (issues.status === "error" && isHttpFailure(failureOf(issues.error), 404, "not_found")) {
     return <Notice tone="warning">这个版本已经找不到了，可能刚重新扫描过。</Notice>;
   }
   return (
     <QueryContent query={issues} loading={<Skeleton label="正在加载这个版本的问题" lines={6} />}>
-      {(data) => <IssueDetailBody data={data} commands={commands} />}
+      {(data) => <IssueDetailBody data={data} commands={commands} refresh={refresh} />}
     </QueryContent>
   );
 }
 
-function IssueDetailBody({ data, commands }: { data: ReleaseIssuesDTO; commands: ReleaseCommands }) {
+function IssueDetailBody({ data, commands, refresh }: { data: ReleaseIssuesDTO; commands: ReleaseCommands; refresh: () => Promise<unknown> }) {
   const release = { release_id: data.release_id, revision: data.revision, title: data.release.title };
-  const fieldActions = useFieldIssueActions({ release, commands });
-  const editable = data.fields.some((field) => !field.reviewable);
+  const fieldActions = useFieldIssueActions({ release, commands, refresh });
   return (
     <>
       <ReleaseIssuesDetail
         issues={data}
-        headerActions={editable ? fieldActions.header : null}
+        headerActions={fieldActions.header}
         renderFieldAction={fieldActions.field}
         renderReviewAction={(subject) => <ReviewAction subject={subject} release={release} commands={commands} />}
       />
@@ -141,7 +142,7 @@ function IssueDetailBody({ data, commands }: { data: ReleaseIssuesDTO; commands:
  * 处理完、离开当前筛选的版本仍保持选中，详情说明“已经没有待处理的问题”，页面不跳走。页码越界时用替换历史项的方式改到末页。
  * 列表为空且没有选中的版本时只显示列表一栏。
  */
-export function IssuesView({ search, commands }: IssuesViewProps) {
+export function IssuesView({ search, commands, refresh }: IssuesViewProps) {
   const status = search.status ?? "open";
   const page = search.page ?? 1;
   const issues = useIssues({ status, category: search.category, page });
@@ -207,7 +208,7 @@ export function IssuesView({ search, commands }: IssuesViewProps) {
     search.release === undefined ? (
       <p className={styles.placeholder}>从列表里选一个版本。</p>
     ) : (
-      <IssueDetailPane key={search.release} releaseId={search.release} commands={commands} />
+      <IssueDetailPane key={search.release} releaseId={search.release} commands={commands} refresh={refresh} />
     );
   // 结果提示就近放在详情上方，只显示选中的版本的结果；成功时带“撤销”。
   const notice =

@@ -97,7 +97,7 @@ func artistMediaPage(ctx context.Context, db catalog.Queryer, pageSQL string, ar
 			WHERE f.canonical_id=p.canonical_id AND s.target_type='artist' AND s.subject IN ('artist_image','artist_bio','external_link') ORDER BY 1)),
 		to_jsonb(ARRAY(SELECT DISTINCT name FROM (
 			SELECT COALESCE(profile.effective_display_name,a.initial_name) AS name
-			UNION ALL SELECT n.original_value FROM family f JOIN artist_search_names n USING(artist_id) WHERE f.canonical_id=p.canonical_id
+			UNION ALL SELECT n.original_value FROM family f JOIN artist_search_names n USING(artist_id) WHERE n.manual_alias_id IS NULL AND f.canonical_id=p.canonical_id
 		) names WHERE NOT EXISTS(SELECT FROM placeholder_names pn WHERE pn.canonical_id=p.canonical_id AND pn.name=names.name) ORDER BY name)),
 		(SELECT COALESCE(jsonb_agg(to_jsonb(sample) ORDER BY name,year),'[]') FROM (
 			SELECT DISTINCT ON (r.title,r.year) r.title AS name,r.year,COALESCE(d.selected_source,'') AS source,

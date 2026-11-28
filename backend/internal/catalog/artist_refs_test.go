@@ -10,8 +10,10 @@ func TestDecodeArtistRefs(t *testing.T) {
 	ref := ArtistRef{ArtistID: "a0000000-0000-4000-8000-000000000001", Name: "Jay Chou", DisplayName: "周杰伦"}
 	encoded, _ := json.Marshal([]ArtistRef{ref})
 	got, err := decodeArtistRefs(encoded)
-	if err != nil || len(got) != 1 || got[0] != ref {
-		t.Fatalf("原署名必须与主名独立保留: %+v, %v", got, err)
+	want := ref
+	want.Name = ref.DisplayName
+	if err != nil || len(got) != 1 || got[0] != want {
+		t.Fatalf("引用文字和主名都应为默认名称：%+v，错误 %v", got, err)
 	}
 	var fields []map[string]any
 	if err := json.Unmarshal(encoded, &fields); err != nil || len(fields[0]) != 3 {
@@ -56,6 +58,40 @@ func TestDecodeArtistRefs(t *testing.T) {
 	data, _ := json.Marshal(tooMany)
 	if _, err := decodeArtistRefs(data); err == nil {
 		t.Fatal("超量引用未拒绝")
+	}
+}
+
+func TestArtistDisplayCreditsAndConnectors(t *testing.T) {
+	const first = "a0000000-0000-4000-8000-000000000001"
+	const second = "a0000000-0000-4000-8000-000000000002"
+	credits := []ArtistRef{
+		{ArtistID: first, Name: "A", DisplayName: "甲"},
+		{ArtistID: first, Name: "A Live", DisplayName: "甲"},
+		{ArtistID: second, Name: "B", DisplayName: "乙"},
+	}
+	for _, tc := range []struct {
+		name, raw, want string
+		release         bool
+	}{
+		{"发行按身份去重", "A / A Live / B", "甲 / 乙", true},
+		{"曲目保留连接词", "A & A Live feat. B", "甲 & 甲 feat. 乙", false},
+		{"曲目缺少写法时连接默认名称", "A feat. C", "甲 / 乙", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(credits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decode := decodeTrackArtistRefs
+			if tc.release {
+				decode = decodeArtistRefsForDisplay
+			}
+			text := tc.raw
+			refs, err := decode(data, &text)
+			if err != nil || text != tc.want || len(refs) != 2 || refs[0].ArtistID != first || refs[0].Name != "甲" || refs[1].ArtistID != second || refs[1].Name != "乙" {
+				t.Fatalf("%q 显示为 %q，预期 %q，引用 %+v，错误 %v", tc.raw, text, tc.want, refs, err)
+			}
+		})
 	}
 }
 

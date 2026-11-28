@@ -151,6 +151,22 @@
       {
         "evidence": {
           "candidates": [
+            "1998"
+          ],
+          "confidence": "high",
+          "field_key": "release_date",
+          "rule_id": "majority_v1",
+          "source_kind": "tag"
+        },
+        "field": "release_date",
+        "layer": "scan",
+        "shown": true,
+        "valid": true,
+        "value": "1998"
+      },
+      {
+        "evidence": {
+          "candidates": [
             "Sample Symphonies"
           ],
           "confidence": "high",

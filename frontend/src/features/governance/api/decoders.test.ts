@@ -26,11 +26,11 @@ describe("decodeCorrectionState", () => {
     expect(state.fields.map((field) => field.field)).toEqual([...CORRECTABLE_FIELDS]);
     for (const field of state.fields) {
       expect(field.correction).toBeNull();
-      // 显示名没有扫描层：由完整原名按规则得出。
-      if (field.field === "album_title") expect(field).toMatchObject({ scan_value: null, effective_value: "Sample Symphonies" });
-      else expect(field.effective_value).toEqual(field.scan_value);
+      // 显示名等同标题时继承标题的扫描层，也有扫描值。
+      expect(field.effective_value).toEqual(field.scan_value);
     }
     expect(state.fields[3]).toMatchObject({ field: "year", scan_value: 1998 });
+    expect(state.fields.find((field) => field.field === "album_title")).toMatchObject({ scan_value: "Sample Symphonies", effective_value: "Sample Symphonies" });
   });
 
   it("解码修正后的状态：改成某个值、明确设为空（没有 value）、没有修正三种互不混淆", () => {
@@ -178,7 +178,8 @@ describe("decodeReleaseIssues", () => {
 
   it("核对之后：归组冲突已核对并带核对人；之后又有曲目缺失时缺失曲目回到待处理，核对仍在", () => {
     const decoded = decodeReleaseIssues(reviewed);
-    expect(decoded.fields.find((field) => field.track_id)).toMatchObject({ track_title: "Sample Split Album track 1", disc: 1, position: 1 });
+    // 2026-11-28 起文件名推断出的曲目艺人不再列入需要关注，这个样本里没有曲目字段条目了。
+    expect(decoded.fields.some((field) => field.track_id)).toBe(false);
     expect(decoded.grouping).toMatchObject({ status: "reviewed", review: { reviewer: { username: "curator" } } });
     expect(decoded.missing_tracks).toMatchObject({ count: 2, status: "open", review: { reviewer: { username: "curator" } } });
     expect(decoded.missing_tracks?.tracks.map((track) => track.reviewed)).toEqual([true, false]);

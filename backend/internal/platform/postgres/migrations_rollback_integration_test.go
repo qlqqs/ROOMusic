@@ -19,6 +19,9 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	129: artistAliasRollbackFixture,
+	128: modelCorrectionFieldsRollbackFixture,
+	126: matchDismissalRollbackFixture,
 	124: attentionRollbackNewReviews,
 	122: `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
  SELECT target_id,'country','set','"JP"',id FROM operations WHERE fingerprint='album-type-fixture';`,
@@ -364,6 +367,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 128 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, roleCreditRollbackSeed)
+				rollbackExec(t, db, modelCorrectionFieldsRollbackScope)
+			}
 			if m.Version == 120 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, correctionRollbackFixture)
@@ -673,13 +681,24 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 124 {
 				rollbackExec(t, db, attentionRollbackBaseline)
 			}
+			if m.Version == 126 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, correctionOperationSQL, "release_correction")
+				rollbackExec(t, db, matchDismissalRollbackBaseline)
+			}
 			var fieldProjectionDisplay string
 			if m.Version == 123 {
 				rollbackExec(t, db, fieldProjectionRollbackSeed)
 				fieldProjectionDisplay = fieldProjectionRollbackDisplay(t, db)
 			}
+			if m.Version == 129 {
+				rollbackExec(t, db, artistAliasRollbackBaseline)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 129 {
+				assertArtistAliasMigrationBackfill(t, db)
+			}
 			if m.Version == 123 {
 				assertFieldProjectionMigrationCandidates(t, db)
 			}
@@ -776,6 +795,12 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if fixture != "" && m.Version != 114 {
 				rollbackExec(t, db, fixture)
 			}
+			if m.Version == 126 {
+				var active int
+				if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM curation_active_match_dismissals`).Scan(&active); err != nil || active != 1 {
+					t.Fatalf("0126 升级后生效的忽略数 = %d，期望 1，查询错误 %v", active, err)
+				}
+			}
 			if m.Version == 124 {
 				assertAttentionRollbackProjection(t, db, true)
 			}
@@ -848,6 +873,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 128 {
+				assertCorrectionMigrationConstraint(t, db, modelCorrectionFieldsRollbackFixture, "23514")
+			}
 			if m.Version == 116 {
 				assertCorrectionMigrationConstraint(t, db, tryRoleCreditCorrection, "23514")
 			}
@@ -961,6 +989,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			if m.Version == 102 {
 				assertProgramMatchMigration(t, db)
+			}
+			if m.Version == 129 {
+				assertArtistAliasMigrationBackfill(t, db)
 			}
 			// 再升级只比较结构和行数；种子 UUID、时间等合法非确定值不应误报。
 			countsOnly := func(snapshot postgrestest.SchemaSnapshot) postgrestest.SchemaSnapshot {

@@ -2,9 +2,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { MoreHorizontal } from "lucide-react";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { useViewerScope } from "../../features/auth";
-import { artistIdOf, ArtistDetailView, type ArtistDetailDTO, type ArtistDetailSearch } from "../../features/artists";
+import { artistIdOf, ArtistDetailView, type ArtistDetailDTO, type ArtistDetailSearch, type ArtistNameDTO } from "../../features/artists";
 import type { TrackSummaryDTO } from "../../features/catalog";
-import { useArtistAdminActions, useArtistCommands, type ArtistCommands } from "../../features/governance";
+import { ArtistAliasForm, ArtistNameActions, useArtistAdminActions, useArtistCommands, type ArtistCommands } from "../../features/governance";
 import { FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { MenuButton } from "../../shared/ui";
 import { ArtistPlayActions } from "./artist-playback";
@@ -58,7 +58,7 @@ function AdminArtistHeaderActions({ detail, commands }: { detail: ArtistDetailDT
 }
 
 /**
- * 艺人页（所有登录用户）：artists 给出页头、名字、专辑与按角色分栏的曲目；头部的播放、心形与管理员的“更多”、每行的动作由这里经插槽组合。
+ * 艺人页（所有登录用户）：artists 给出页头、名字、专辑与按角色分栏的曲目；头部的播放、心形与管理员的“更多”、每行的动作、管理员的名字操作由这里经插槽组合。
  * 这位艺人已经并入别的艺人时，用替换历史的方式带到现在的艺人页（地址里的页码不带过去）。
  */
 export function ArtistDetailPage({ artistId, search }: { artistId: string; search: ArtistDetailSearch }) {
@@ -76,6 +76,9 @@ export function ArtistDetailPage({ artistId, search }: { artistId: string; searc
     [isAdmin, commands],
   );
   const renderTrackActions = useCallback((item: TrackSummaryDTO) => <ArtistTrackActions item={item} />, []);
+  // 管理员的名字操作：设为默认、删除手动别名、改回自动选择与添加别名，和页头共用同一组命令（结果提示在页头操作行下方）。
+  const renderNameAction = useCallback((name: ArtistNameDTO, detail: ArtistDetailDTO) => <ArtistNameActions name={name} detail={detail} commands={commands} />, [commands]);
+  const renderNamesFooter = useCallback((detail: ArtistDetailDTO) => <ArtistAliasForm key={detail.artist.id} detail={detail} commands={commands} />, [commands]);
   const renderTrackRowsScope = useCallback((items: readonly TrackSummaryDTO[], children: ReactNode) => <TrackFavoritesScope tracks={items}>{children}</TrackFavoritesScope>, []);
   return (
     <ArtistDetailView
@@ -86,6 +89,8 @@ export function ArtistDetailPage({ artistId, search }: { artistId: string; searc
       renderTrackActions={renderTrackActions}
       renderTrackRowsScope={renderTrackRowsScope}
       onMediaChanged={isAdmin ? refreshMedia : undefined}
+      renderNameAction={isAdmin ? renderNameAction : undefined}
+      renderNamesFooter={isAdmin ? renderNamesFooter : undefined}
     />
   );
 }

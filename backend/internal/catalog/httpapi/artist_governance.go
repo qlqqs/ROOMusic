@@ -33,6 +33,8 @@ func (h *ArtistGovernanceHandlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/artists/{id}/split-preview", h.splitPreview)
 	mux.HandleFunc("POST /api/v1/artists/{id}/split", h.split)
 	mux.HandleFunc("PATCH /api/v1/artists/{id}/name", h.rename)
+	mux.HandleFunc("POST /api/v1/artists/{id}/aliases", h.alias)
+	mux.HandleFunc("DELETE /api/v1/artists/{id}/aliases/{alias_id}", h.alias)
 	mux.HandleFunc("POST /api/v1/artists/{id}/candidate-ignore", h.ignore)
 	mux.HandleFunc("GET /api/v1/artist-candidates", h.candidates)
 }
@@ -132,6 +134,29 @@ func (h *ArtistGovernanceHandlers) rename(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.run(w, r, actor, key, operations.TypeArtistRename, command.Fingerprint(), h.commands.RenameExecutor(command))
+}
+func (h *ArtistGovernanceHandlers) alias(w http.ResponseWriter, r *http.Request) {
+	actor, id, key, ok := h.authorize(w, r, true)
+	if !ok {
+		return
+	}
+	command := governance.ArtistAliasRequest{ArtistID: id, AliasID: r.PathValue("alias_id")}
+	if r.Method == http.MethodDelete {
+		var body struct {
+			ExpectedRevision int64 `json:"expected_revision"`
+		}
+		if !decodeArtistCommand(w, r, &body) {
+			return
+		}
+		command.ExpectedRevision = body.ExpectedRevision
+	} else if !decodeArtistCommand(w, r, &command) {
+		return
+	}
+	if err := command.Normalize(); err != nil {
+		h.base.writeOperationError(w, r, err)
+		return
+	}
+	h.run(w, r, actor, key, command.Kind(), command.Fingerprint(), h.commands.AliasExecutor(command))
 }
 func (h *ArtistGovernanceHandlers) ignore(w http.ResponseWriter, r *http.Request) {
 	actor, id, key, ok := h.authorize(w, r, true)

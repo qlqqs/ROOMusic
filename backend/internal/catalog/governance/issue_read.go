@@ -184,7 +184,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelExternalMismatch, &item.Reviewed.ModelRejected, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
 			return IssuePage{}, err
 		}
-		if item.Release, err = columns.Summary(); err != nil {
+		if item.Release, err = columns.MetadataSummary(); err != nil {
 			return IssuePage{}, err
 		}
 		item.Edition = item.Release.Edition
@@ -335,7 +335,7 @@ func (s *Store) LoadReleaseIssues(ctx context.Context, releaseID string) (Releas
 	if err != nil {
 		return ReleaseIssues{}, fmt.Errorf("%w: load release: %w", catalog.ErrQuery, err)
 	}
-	if result.Release, err = columns.Summary(); err != nil {
+	if result.Release, err = columns.MetadataSummary(); err != nil {
 		return ReleaseIssues{}, err
 	}
 	result.Edition = result.Release.Edition

@@ -1,0 +1,262 @@
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+)
+
+func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
+	f, _, choice, _ := selectionFixture(t)
+	app := f.application
+	const conflicts = curationBase + "/conflicts"
+	path := curationBase + "/releases/" + f.a + "/match-dismissal"
+	in := curation.MatchDismissal{Source: choice.Source, SnapshotID: choice.SnapshotID, Reason: "现有证据无法确认与任何候选对应"}
+	post := func(input curation.MatchDismissal, key string) *httptest.ResponseRecorder {
+		t.Helper()
+		return app.request(t, http.MethodPost, path, input, &f.admin, idempotencyHeader(key))
+	}
+	checkList := func(state string, open, dismissed int, operationID string) {
+		t.Helper()
+		type dismissal struct {
+			OperationID string    `json:"operation_id"`
+			Reason      string    `json:"reason"`
+			CreatedAt   time.Time `json:"created_at"`
+		}
+		var result struct {
+			Items []struct {
+				ReleaseID  string `json:"release_id"`
+				SnapshotID string `json:"snapshot_id"`
+				Dismissal  *dismissal
+			}
+			Pagination struct{ Total int }
+			Summary    struct {
+				Total      int
+				Dismissed  *int
+				Categories map[string]int
+			}
+		}
+		path := conflicts
+		wantItems := open
+		if state != "" {
+			path += "?state=" + state
+		}
+		if state == "dismissed" {
+			wantItems = dismissed
+		}
+		getJSON(t, app, &f.admin, path, &result)
+		if result.Summary.Dismissed == nil || *result.Summary.Dismissed != dismissed ||
+			result.Summary.Total != open || result.Summary.Categories["grouping"] != open {
+			t.Fatalf("%q 的统计 %+v，期望未处理 %d、已忽略 %d，归组类别只统计未处理", state, result.Summary, open, dismissed)
+		}
+		if result.Items == nil || len(result.Items) != wantItems || result.Pagination.Total != wantItems {
+			t.Fatalf("%q 的列表为 %+v，总数 %d，期望 %d 条", state, result.Items, result.Pagination.Total, wantItems)
+		}
+		if wantItems == 0 {
+			return
+		}
+		item := result.Items[0]
+		if item.ReleaseID != f.a || item.SnapshotID != choice.SnapshotID {
+			t.Fatalf("%q 的冲突发行或快照错误：%+v", state, item)
+		}
+		if state == "dismissed" {
+			if d := item.Dismissal; d == nil || d.OperationID != operationID || d.Reason != in.Reason || d.CreatedAt.IsZero() {
+				t.Fatalf("已忽略记录应提供操作编号、原因和时间，得到 %+v", d)
+			}
+		} else if item.Dismissal != nil {
+			t.Fatalf("未处理冲突含忽略记录：%+v", item.Dismissal)
+		}
+	}
+
+	checkList("", 1, 0, "")
+	requireAPIError(t, app.request(t, http.MethodPost, path, in, &f.ordinary, idempotencyHeader(uuid.New())), http.StatusForbidden, "forbidden")
+	t.Run("快照过期", func(t *testing.T) {
+		stale := in
+		stale.SnapshotID = uuid.New()
+		key := uuid.New()
+		requireAPIError(t, post(stale, key), http.StatusConflict, "item_stale")
+		f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE idempotency_key=$1`, key)
+	})
+
+	key := uuid.New()
+	first := post(in, key)
+	if first.Code != http.StatusOK {
+		t.Fatalf("确认不对应返回 %d：%s", first.Code, first.Body)
+	}
+	var receipt struct {
+		OperationID string `json:"operation_id"`
+	}
+	requireCurationOK(t, json.Unmarshal(first.Body.Bytes(), &receipt))
+	if !uuid.Valid(receipt.OperationID) {
+		t.Fatalf("确认不对应缺少有效收据：%s", first.Body)
+	}
+	checkReplay := func() {
+		t.Helper()
+		replay := post(in, key)
+		if replay.Code != http.StatusOK || !bytes.Equal(first.Body.Bytes(), replay.Body.Bytes()) {
+			t.Fatalf("同键应返回原收据 %s，实际 %d：%s", first.Body, replay.Code, replay.Body)
+		}
+	}
+	checkReplay()
+	requireAPIError(t, post(in, uuid.New()), http.StatusConflict, "conflict")
+	checkList("", 0, 1, "")
+	checkList("open", 0, 1, "")
+	checkList("dismissed", 0, 1, receipt.OperationID)
+
+	f.undo(t, receipt.OperationID)
+	checkReplay()
+	checkList("open", 1, 0, "")
+	checkList("dismissed", 1, 0, "")
+
+	t.Run("文件摘要过期", func(t *testing.T) {
+		mustExec(t, app, `UPDATE tracks SET source_size=coalesce(source_size,0)+1
+ WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.a)
+		key := uuid.New()
+		requireAPIError(t, post(in, key), http.StatusConflict, "item_stale")
+		f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE idempotency_key=$1`, key)
+	})
+	checkList("open", 1, 0, "")
+}
+
+func recordMatchDismissalSamples(t *testing.T, samples *apiSampleRecorder, f *programFixture, choice curation.MatchChoice) {
+	t.Helper()
+	app := f.application
+	const conflicts = curationBase + "/conflicts"
+	const path = "/match-dismissal"
+	post := func(in curation.MatchDismissal) *httptest.ResponseRecorder {
+		t.Helper()
+		return app.request(t, http.MethodPost, curationBase+"/releases/"+f.a+path, in, &f.admin,
+			map[string]string{"Idempotency-Key": uuid.New(), "X-Request-ID": sampleRequestID})
+	}
+	in := curation.MatchDismissal{Source: choice.Source, SnapshotID: choice.SnapshotID, Reason: "候选的信息不足以确认对应"}
+	invalid := in
+	invalid.Reason = ""
+	response := post(invalid)
+	requireAPIError(t, response, http.StatusBadRequest, "invalid_input")
+	samples.record("errors/curation-match-dismissal-invalid", response, http.StatusBadRequest)
+	stale := in
+	stale.SnapshotID = uuid.New()
+	response = post(stale)
+	requireAPIError(t, response, http.StatusConflict, "item_stale")
+	samples.record("errors/curation-match-dismissal-stale", response, http.StatusConflict)
+	response = app.request(t, http.MethodGet, conflicts+"?state=unknown", nil, &f.admin, map[string]string{"X-Request-ID": sampleRequestID})
+	requireAPIError(t, response, http.StatusBadRequest, "invalid_input")
+	samples.record("errors/curation-conflicts-invalid-state", response, http.StatusBadRequest)
+
+	response = post(in)
+	samples.record("curation/match-dismissal", response, http.StatusOK)
+	var saved struct {
+		OperationID string `json:"operation_id"`
+	}
+	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &saved))
+	samples.record("curation/conflicts-dismissed", app.request(t, http.MethodGet, conflicts+"?state=dismissed", nil, &f.admin, nil), http.StatusOK)
+	f.undo(t, saved.OperationID)
+}
+
+func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	sample := stewardMatchAlbum("合成同组双版本", 2)
+	first := sample.External.Releases[0]
+	second := first
+	second.ID, second.Date = uuid.New(), "2020"
+	second.Tracks = slices.Clone(first.Tracks)
+	for i := range second.Tracks {
+		second.Tracks[i].TrackID = uuid.New()
+	}
+	sample.External.Releases = append(sample.External.Releases, second)
+	f := newStewardMatchFixture(t, []metricSample{sample}, nil)
+	app := f.application
+	samples.forbid(f.admin.token)
+	entry := stewardMatchScan(t, app, sample)
+	releaseID := entry.ids[0]
+	path := curationBase + "/releases/" + releaseID + "/external-match"
+	input := map[string]string{"entity": "release", "mbid": first.ID}
+	post := func(suffix string, key string) *httptest.ResponseRecorder {
+		t.Helper()
+		headers := map[string]string{"X-Request-ID": sampleRequestID}
+		if key != "" {
+			headers["Idempotency-Key"] = key
+		}
+		return app.request(t, http.MethodPost, path+suffix, input, &f.admin, headers)
+	}
+	stalePreview := post("/preview", "")
+	requireAPIError(t, stalePreview, http.StatusConflict, "item_stale")
+	samples.record("errors/curation-external-match-preview-stale", stalePreview, http.StatusConflict)
+	staleApply := post("", uuid.New())
+	requireAPIError(t, staleApply, http.StatusConflict, "item_stale")
+	samples.record("errors/curation-external-match-stale", staleApply, http.StatusConflict)
+
+	evidence, err := f.writer.LoadCurationEvidence(t.Context(), []string{releaseID})
+	requireCurationOK(t, err)
+	e := evidence[releaseID]
+	checkedAt := time.Date(2026, 1, 5, 8, 30, 0, 0, time.UTC)
+	due := checkedAt.Add(90 * 24 * time.Hour)
+	requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, curation.WorkState{
+		Subject: "release", TargetID: releaseID, Status: "conflict", InputDigest: program.ReleaseDigest(e),
+		FileDigest: e.FileDigest, RuleVersion: program.MatchRuleVersion, MatchRuleVersion: program.MatchRuleVersion, NextAttemptAt: &due,
+	}))
+	candidates, err := json.Marshal([]program.Candidate{
+		{Source: "musicbrainz", Method: "search", Entity: "release", ExternalID: first.ID, ReleaseGroupID: first.Group, Title: first.Title, Date: first.Date, TrackCount: 2},
+		{Source: "musicbrainz", Method: "search", Entity: "release", ExternalID: second.ID, ReleaseGroupID: second.Group, Title: second.Title, Date: second.Date, TrackCount: 2},
+	})
+	requireCurationOK(t, err)
+	requireCurationOK(t, curation.SaveReleaseMatchResult(t.Context(), app.database, releaseID, curation.ReleaseMatchResult{
+		Source: "musicbrainz", Status: "conflict", CheckedAt: &checkedAt, SnapshotID: uuid.New(),
+		Reason: "ambiguous_editions", Conflicts: []string{"ambiguous_editions"}, Candidates: candidates,
+	}))
+	readSnapshot := func() string {
+		t.Helper()
+		return programString(t, app, `SELECT to_jsonb(m)::text FROM curation_release_match_results m
+ WHERE release_id=$1 AND source='musicbrainz'`, releaseID)
+	}
+	before := readSnapshot()
+
+	previewResponse := post("/preview", "")
+	samples.record("curation/external-match-preview", previewResponse, http.StatusOK)
+	var preview curation.ExternalMatchPreview
+	requireCurationOK(t, json.Unmarshal(previewResponse.Body.Bytes(), &preview))
+	if preview.Level != "release_group" || preview.MatchedMBID != first.Group {
+		t.Fatalf("两个同组版本的预览应认到发行组 %s，实际 %+v", first.Group, preview)
+	}
+	if got := readSnapshot(); got != before {
+		t.Fatalf("预览改变了冲突快照：%s → %s", before, got)
+	}
+
+	response := post("", uuid.New())
+	samples.record("curation/external-match", response, http.StatusOK)
+	var result curation.ExternalMatchResult
+	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &result))
+	if result.Level != preview.Level || result.MatchedMBID != preview.MatchedMBID || !uuid.Valid(result.OperationID) {
+		t.Fatalf("执行应与组级预览一致并返回操作编号，预览 %+v，实际 %+v", preview, result)
+	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links
+ WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2 AND operation_id=$3`,
+		releaseID, first.Group, result.OperationID)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links
+ WHERE object_type='release' AND object_id=$1 OR object_type='track' AND object_id=ANY($2::uuid[])`, releaseID, entry.tracks)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results
+ WHERE release_id=$1 AND source='musicbrainz' AND status='matched'`, releaseID)
+
+	f.undo(t, result.OperationID)
+	if got := readSnapshot(); got != before {
+		t.Fatalf("撤销应恢复原冲突快照及两个候选，期望 %s，实际 %s", before, got)
+	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release_group_match' AND object_id=$1`, releaseID)
+	var open struct {
+		Items []struct {
+			ReleaseID string `json:"release_id"`
+		}
+	}
+	getJSON(t, app, &f.admin, curationBase+"/conflicts?state=open", &open)
+	if len(open.Items) != 1 || open.Items[0].ReleaseID != releaseID {
+		t.Fatalf("撤销后原发行应回到未处理列表，实际 %+v", open.Items)
+	}
+}

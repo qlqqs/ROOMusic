@@ -63,8 +63,9 @@ func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation, project bool
 		return err
 	}
 	o.Album = text("album", tag[63:93])
-	o.Year = ParseYear(string(tag[93:97]))
-	o.collectScanTag("YEAR", string(tag[93:97]))
+	if err := setAudioTag(o, "YEAR", string(tag[93:97])); err != nil {
+		return err
+	}
 	if tag[125] == 0 {
 		o.TrackNumber = int(tag[126])
 	}

@@ -128,6 +128,7 @@ type zonesSampleFixture struct {
 	service  *zones.Service
 	renderer *zonesSampleRenderer
 	clock    *zonesSampleClock
+	release  string
 	tracks   []string
 	user     integrationTestUser
 }
@@ -153,6 +154,7 @@ func newZonesSampleFixture(t *testing.T) *zonesSampleFixture {
 	application := &integrationTestApplication{database: db, origin: "http://roomusic.test", allowedRoot: t.TempDir(), handler: httpserver.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil)), mux)}
 	f := &zonesSampleFixture{integrationTestApplication: application, mux: mux, service: service, renderer: renderer, clock: clock, user: application.createUser(t, "user")}
 	root, group, release, medium := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	f.release = release
 	f.exec(t, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,'/synthetic/zones-samples','active',1)`, root)
 	f.exec(t, `INSERT INTO release_groups(id) VALUES($1)`, group)
 	f.exec(t, `INSERT INTO releases(id,group_id,title,artist) VALUES($1,$2,'合成发行','测试艺人')`, release, group)

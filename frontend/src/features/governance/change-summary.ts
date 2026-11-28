@@ -8,7 +8,7 @@ import { correctionFieldLabels, displayValue, releaseFieldLabel, reviewableIssue
  * 审查转给用户、由用户确认执行的项仍是“管家（确认）”。
  */
 export function operationOriginLabel(origin: OperationOriginDTO | null | undefined): string | null {
-  if (origin === null || origin === undefined) return null;
+  if (origin === null || origin === undefined || origin.source === "web") return null;
   if (origin.source === "mcp") return "MCP";
   if (origin.source === "curation") return origin.provider === null || origin.provider === undefined || origin.provider === "" ? "自动整理" : `自动整理 · ${sourceName(origin.provider)}`;
   const reviewed = origin.review_id !== null && origin.review_id !== undefined && (origin.review_decision ?? "approved") === "approved";
@@ -86,12 +86,18 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       return "拆开艺人";
     case "artist_rename":
       return "修改艺人主名";
+    case "artist_alias_add":
+      return "添加艺人别名";
+    case "artist_alias_remove":
+      return "删除艺人别名";
     case "artist_candidate_ignore":
       return item.changes?.kind === "artist_candidate_ignore" && !item.changes.ignored ? "恢复重复艺人提示" : "忽略重复艺人提示";
     case "model_correction":
       return "模型修正";
     case "model_correction_withdrawal":
       return "撤回一张的模型修正";
+    case "curation_match_dismissal":
+      return "确认不对应外部资料";
     case "revert":
       if (item.changes?.kind === "release_correction") return "撤销修改";
       if (item.changes?.kind === "release_group_change") return "撤销归组调整";
@@ -111,8 +117,11 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       if (item.changes?.kind === "artist_external_artwork") return "撤销自动补的艺人图片";
       if (item.changes?.kind === "artist_external_bio") return "撤销自动补的艺人简介";
       if (item.changes?.kind === "external_link") return "解除外部对应";
+      if (item.changes?.kind === "curation_match_dismissal") return "撤销确认不对应";
       if (item.changes?.kind === "artist_merge") return "撤销合并艺人";
       if (item.changes?.kind === "artist_rename") return "撤销修改主名";
+      if (item.changes?.kind === "artist_alias_add") return "撤销添加别名";
+      if (item.changes?.kind === "artist_alias_remove") return "撤销删除别名";
       if (item.changes?.kind === "artist_candidate_ignore") return item.changes.ignored ? "撤销忽略提示" : "撤销恢复提示";
       return "撤销";
   }
@@ -195,6 +204,10 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     const how = changes.mode === "aliases" ? "把别名拆成" : "按专辑把署名分给";
     return [`从“${changes.source.name}”${how}“${changes.target.name}”`, ...(scope === "" ? [] : [`涉及 ${scope}`])];
   }
+  if (changes.kind === "artist_alias_add" || changes.kind === "artist_alias_remove") {
+    const added = (changes.kind === "artist_alias_add") !== reverse;
+    return [added ? `添加别名“${changes.name}”` : `删除别名“${changes.name}”`];
+  }
   if (changes.kind === "artist_rename") {
     if (reverse) return [`主名：${changes.to.name} → ${changes.from.name}`];
     const note = changes.to.source === "auto" ? "（按最常见的写法）" : "";
@@ -227,6 +240,9 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     return reverse ? ["恢复为模型修正之前的值"] : [`按本地文件名与标签修正了 ${changes.fields} 个字段`];
   }
   if (changes.kind === "model_correction_withdrawal") return ["撤回这张专辑的模型修正，同一目录里其他专辑的保留"];
+  if (changes.kind === "curation_match_dismissal") {
+    return reverse ? [`回到${sourceName(changes.source)}的待处理冲突`] : [`和${sourceName(changes.source)}的候选都对不上：${changes.reason}`];
+  }
   // 模型归组：写出归成几张专辑、几碟；撤销（或分配为空）就是恢复为扫描时的归组，之后按目录重扫。
   if (changes.kind === "local_model_grouping") {
     const to = reverse ? changes.previous : changes.assignments;
@@ -345,7 +361,7 @@ export function notRevertibleReason(item: Pick<OperationItemDTO, "type" | "rever
   if (item.type === "artist_split") return "需要时可以再合并";
   if (item.reverted_by !== null) return "已撤销";
   // 合并、改名、忽略候选可以撤销（M7 G）：撤不了是这位艺人之后又有修改（倒序撤销更晚的那些之后就能撤）。
-  if (item.type === "artist_merge" || item.type === "artist_rename" || item.type === "artist_candidate_ignore") return "之后又有修改";
+  if (item.type === "artist_merge" || item.type === "artist_rename" || item.type === "artist_alias_add" || item.type === "artist_alias_remove" || item.type === "artist_candidate_ignore") return "之后又有修改";
   // 自动补全的撤销不看专辑是否可见，也不受之后的人工修改影响：撤不了只可能是同一个字段又被更晚的自动整理改写了。
   if (item.type === "release_auto_correction" || item.type === "track_auto_correction") return "之后又被自动整理改写";
   // 曲目的人工修改：撤不了是这首曲目之后又被修改过，或已经不在库里。

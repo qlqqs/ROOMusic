@@ -2,34 +2,34 @@
   "body": {
     "items": [
       {
-        "artist": "Teresa Teng",
+        "artist": "邓丽君",
         "artist_refs": [
           {
             "artist_id": "00000000-0000-4000-8000-000000000001",
             "display_name": "邓丽君",
-            "name": "Teresa Teng"
+            "name": "邓丽君"
           }
         ],
         "duration_seconds": 120,
         "group_id": "00000000-0000-4000-8000-000000000002",
         "present": true,
         "release": {
-          "album_artist": "Teresa Teng",
+          "album_artist": "邓丽君",
           "album_artist_refs": [
             {
               "artist_id": "00000000-0000-4000-8000-000000000001",
               "display_name": "邓丽君",
-              "name": "Teresa Teng"
+              "name": "邓丽君"
             }
           ],
           "album_title": "英文现场",
           "album_types": [],
-          "artist": "Teresa Teng",
+          "artist": "邓丽君",
           "artist_refs": [
             {
               "artist_id": "00000000-0000-4000-8000-000000000001",
               "display_name": "邓丽君",
-              "name": "Teresa Teng"
+              "name": "邓丽君"
             }
           ],
           "artwork": null,

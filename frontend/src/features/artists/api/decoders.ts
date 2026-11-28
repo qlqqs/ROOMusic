@@ -50,10 +50,11 @@ const artistPageDecoder = checked(
   pageProblem,
 );
 
-// 艺人的一个名字（原写法）：key_id 是规范化后的名字键，同一个键的繁简、大小写写法一起拆分；is_display_name 是当前的主显示名。
+// 艺人的一个名字：署名里出现过的写法（key_id 是规范化后的名字键，同一个键的繁简、大小写写法一起拆分），
+// 或管理员手动加的别名（origin=manual，key_id 为 null，id 是别名的编号，只用于搜索与默认名称）；is_display_name 是当前的默认名称。
 const artistNameDecoder = d.object({
   id: d.uuid(),
-  key_id: d.uuid(),
+  key_id: d.nullable(d.uuid()),
   name: d.string(),
   is_display_name: d.boolean(),
   origin: d.string({ min: 1, max: 32 }),

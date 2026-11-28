@@ -10,6 +10,7 @@ import (
 )
 
 type WorkState struct {
+	DismissedFileDigest                                     string
 	PatrolRevision                                          int64
 	Subject, TargetID                                       string
 	AlbumTypeVersion                                        int16
@@ -59,8 +60,9 @@ type Execer interface {
 
 func LoadWorkStates(ctx context.Context, q operations.Queryer, subject string, targetIDs []string) (map[string]WorkState, error) {
 	rows, err := q.QueryContext(ctx, `SELECT subject,target_id::text,rule_version,input_digest,status,attempts,generation,retry_count,next_attempt_at,result,updated_at,
- COALESCE(local_rule_version,0),COALESCE(match_rule_version,0),COALESCE(requery_match_version,0),COALESCE(identity_digest,''),COALESCE(gap_digest,''),manual_requested_at,patrol_revision,coalesce(file_digest,''),COALESCE(result->'retry'->>'source',''),album_type_version
- FROM curation_work_states WHERE subject=$1 AND target_id=ANY($2::uuid[])`, subject, targetIDs)
+ COALESCE(local_rule_version,0),COALESCE(match_rule_version,0),COALESCE(requery_match_version,0),COALESCE(identity_digest,''),COALESCE(gap_digest,''),manual_requested_at,patrol_revision,coalesce(file_digest,''),COALESCE(result->'retry'->>'source',''),album_type_version,
+ coalesce((SELECT d.file_digest FROM curation_active_match_dismissals d WHERE s.subject='release' AND d.release_id=s.target_id),'')
+ FROM curation_work_states s WHERE subject=$1 AND target_id=ANY($2::uuid[])`, subject, targetIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +70,7 @@ func LoadWorkStates(ctx context.Context, q operations.Queryer, subject string, t
 	states := make(map[string]WorkState)
 	for rows.Next() {
 		var s WorkState
-		if err := rows.Scan(&s.Subject, &s.TargetID, &s.RuleVersion, &s.InputDigest, &s.Status, &s.Attempts, &s.Generation, &s.RetryCount, &s.NextAttemptAt, &s.Result, &s.UpdatedAt, &s.LocalRuleVersion, &s.MatchRuleVersion, &s.RequeryMatchVersion, &s.IdentityDigest, &s.GapDigest, &s.ManualRequestedAt, &s.PatrolRevision, &s.FileDigest, &s.RetrySource, &s.AlbumTypeVersion); err != nil {
+		if err := rows.Scan(&s.Subject, &s.TargetID, &s.RuleVersion, &s.InputDigest, &s.Status, &s.Attempts, &s.Generation, &s.RetryCount, &s.NextAttemptAt, &s.Result, &s.UpdatedAt, &s.LocalRuleVersion, &s.MatchRuleVersion, &s.RequeryMatchVersion, &s.IdentityDigest, &s.GapDigest, &s.ManualRequestedAt, &s.PatrolRevision, &s.FileDigest, &s.RetrySource, &s.AlbumTypeVersion, &s.DismissedFileDigest); err != nil {
 			return nil, err
 		}
 		states[s.TargetID] = s

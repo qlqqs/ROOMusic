@@ -8,7 +8,7 @@ import { installCatalogApi } from "../test/fake-catalog";
 import { installGovernanceApi } from "../test/fake-governance";
 import { installStewardApi, settingsOf } from "../test/fake-steward";
 import { markUncertain, respondToIssueReview, respondToIssues, respondToReleaseIssues, scanIssues, seedIssues, type GovernanceData } from "../test/governance-data";
-import { jsonResponse } from "../test/http";
+import { jsonResponse, sampleResponse } from "../test/http";
 import { albumAdminActions, chooseAlbumAction } from "../test/album-actions";
 import { renderApp } from "../test/render-app";
 
@@ -444,8 +444,9 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
     await user.click(within(fields).getByRole("button", { name: "确认是 CD：介质类型" }));
     expect(await screen.findByText(/已把“介质类型”标记为已核对/)).toBeTruthy();
-    // 只有来源或介质类型时没有“编辑发行信息”：那两个字段不能在编辑里修改。
-    expect(within(await detailOf("Alpha Suites")).queryByRole("button", { name: "编辑发行信息" })).toBeNull();
+    // “编辑发行信息”一直在页头；可以核对的字段也有铅笔，值不对时直接改。
+    expect(within(await detailOf("Alpha Suites")).getByRole("button", { name: "编辑发行信息" })).toBeTruthy();
+    expect(within(sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1")).getByRole("button", { name: "在编辑发行信息里处理介质类型" })).toBeTruthy();
 
     await user.click(within(issueList()).getByRole("link", { name: /Beta Quartets/ }));
     await user.click(within(sectionOf(await detailOf("Beta Quartets"), "需要核对的字段 1")).getByRole("button", { name: "在编辑发行信息里处理标题" }));
@@ -506,6 +507,42 @@ describe("元数据页：核对、取消核对与撤销", () => {
     await waitFor(() => expect(api.requestsTo("POST", reviewPath(releaseId))).toHaveLength(1));
     const [request] = api.requestsTo("POST", reviewPath(releaseId));
     expect(request?.body).toEqual({ expected_revision: 1, issue: `model_external_mismatch:${trackId}:title`, action: "review", basis: "a".repeat(64) });
+  });
+
+  it("曲目字段的铅笔打开这首曲目的“修正曲目信息”，定位到这个字段并写出原因", async () => {
+    const { api, governance } = setup();
+    const releaseId = releaseOf(albumA());
+    const detail = respondToReleaseIssues(governance, releaseId).body as { fields: Record<string, unknown>[] } & Record<string, unknown>;
+    const trackId = "00000000-0000-4000-8000-0000000000f2";
+    const artist = {
+      kind: "uncertain",
+      track_id: trackId,
+      track_title: "Prelude",
+      disc: 1,
+      position: 2,
+      issue: `uncertain:${trackId}:artist`,
+      field: "artist",
+      value: "Alpha Ensemble",
+      reason_code: "values_disagree",
+      candidates: ["Alpha Ensemble", "Alpha Ens."],
+      candidate_track_counts: null,
+      reviewable: false,
+      basis: null,
+      status: "open",
+      review: null,
+    };
+    api.on("GET", new RegExp(`^/api/v1/releases/${releaseId}/issues$`), () => jsonResponse(200, { ...detail, fields: [artist] }));
+    api.on("GET", new RegExp(`^/api/v1/tracks/${trackId}/corrections$`), () => sampleResponse("tracks/corrections-get"));
+    const user = userEvent.setup();
+    renderApp({ path: `/issues?release=${releaseId}` });
+    const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
+    await user.click(within(fields).getByRole("button", { name: "在修正曲目信息里修改《Prelude》的曲目艺人" }));
+    const dialog = await screen.findByRole("dialog", { name: "修正曲目信息：Prelude" });
+    const group = await within(dialog).findByRole("group", { name: /曲目艺人/ });
+    expect(group.hasAttribute("data-focused")).toBe(true);
+    expect(within(group).getByText(/^拿不准：/)).toBeTruthy();
+    expect(document.activeElement).toBe(within(group).getByRole("radio", { checked: true }));
+    expect(within(dialog).queryAllByRole("group").filter((item) => item.hasAttribute("data-focused"))).toHaveLength(1);
   });
 
   it("核对当前筛选的最后一项后仍保留已处理行，没有下一项", async () => {

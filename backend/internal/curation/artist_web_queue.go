@@ -57,7 +57,7 @@ credited AS (
  SELECT a.artist, min(a.priority) priority, jsonb_build_object(
  'names', ARRAY(SELECT DISTINCT name FROM (
  SELECT coalesce(p.effective_display_name,ar.initial_name) name FROM artists ar LEFT JOIN artist_profiles p ON p.artist_id=ar.id WHERE ar.id=a.artist
- UNION SELECT n.original_value FROM artist_media_family f JOIN artist_search_names n USING(artist_id) WHERE f.canonical_id=a.artist) names ORDER BY name),
+ UNION SELECT n.original_value FROM artist_media_family f JOIN artist_search_names n USING(artist_id) WHERE n.manual_alias_id IS NULL AND f.canonical_id=a.artist) names ORDER BY name),
  'albums',jsonb_agg(jsonb_build_object('id',a.id,'name',a.title,'year',a.year) ORDER BY a.id),
  'tracks',ARRAY(SELECT DISTINCT t.title FROM credited c JOIN media m ON m.release_id=c.release JOIN track_effective t ON t.medium_id=m.id
  WHERE c.artist=a.artist AND t.source_status='present' AND (c.track_id IS NULL OR c.track_id=t.id) ORDER BY t.title LIMIT 12)) evidence,

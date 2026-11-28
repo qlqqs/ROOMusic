@@ -55,7 +55,7 @@ func assertArtistRefs(t *testing.T, refs []ArtistRef, role, name, display string
 	}
 	for _, ref := range refs {
 		if ref.Name != name || ref.DisplayName != display || !want[ref.ArtistID] {
-			t.Fatalf("引用角色、原名、主名或作用域错误: %+v, want %s/%s/%s/%v", ref, role, name, display, ids)
+			t.Fatalf("引用角色、显示文字、主名或作用域错误: %+v, want %s/%s/%s/%v", ref, role, name, display, ids)
 		}
 		delete(want, ref.ArtistID)
 	}
@@ -76,12 +76,16 @@ func TestPostgreSQLArtistRefsSharedProjections(t *testing.T) {
 	}
 	artistRefsFact(t, f, "", track, "track_artist", "Jay Chou", id, "周杰伦")
 	artistRefsFact(t, f, "", missing, "track_artist", "Jay Chou", split, "周杰伦")
+	refreshArtistDisplayFixtureFields(t, f, r.releaseID)
 	// 未发布时即使图里已有数据，也只能返回原文与空数组。
 	preparing, err := f.store.LoadTrackSummaries(ctx, []string{track, missing})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, summary := range preparing {
+		if summary.Artist != "Jay Chou" || summary.Release.Artist != "Jay Chou" || summary.Release.AlbumArtist == nil || *summary.Release.AlbumArtist != "Jay Chou" {
+			t.Fatalf("整理期应保持原署名：%+v", summary)
+		}
 		assertArtistRefs(t, summary.ArtistRefs, "track_artist", "Jay Chou", "周杰伦")
 		assertArtistRefs(t, summary.Release.ArtistRefs, "release_artist", "Jay Chou", "周杰伦")
 		assertArtistRefs(t, summary.Release.AlbumArtistRefs, "album_artist", "Jay Chou", "周杰伦")
@@ -95,14 +99,14 @@ func TestPostgreSQLArtistRefsSharedProjections(t *testing.T) {
 	if q.queries != 1 {
 		t.Fatalf("批量摘要发生额外查询: %d", q.queries)
 	}
-	assertArtistRefs(t, tracks[track].ArtistRefs, "track_artist", "Jay Chou", "周杰伦", id)
-	assertArtistRefs(t, tracks[missing].ArtistRefs, "track_artist", "Jay Chou", "周杰伦", split)
+	assertArtistRefs(t, tracks[track].ArtistRefs, "track_artist", "周杰伦", "周杰伦", id)
+	assertArtistRefs(t, tracks[missing].ArtistRefs, "track_artist", "周杰伦", "周杰伦", split)
 	summary, err := f.store.LoadReleaseSummary(ctx, r.releaseID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertArtistRefs(t, summary.ArtistRefs, "release_artist", "Jay Chou", "周杰伦", id)
-	assertArtistRefs(t, summary.AlbumArtistRefs, "album_artist", "Jay Chou", "周杰伦", id)
+	assertArtistRefs(t, summary.ArtistRefs, "release_artist", "周杰伦", "周杰伦", id)
+	assertArtistRefs(t, summary.AlbumArtistRefs, "album_artist", "周杰伦", "周杰伦", id)
 	if !reflect.DeepEqual(summary, tracks[missing].Release) {
 		t.Fatalf("曲目摘要与共享发行摘要不一致: %+v", tracks[missing].Release)
 	}
@@ -129,7 +133,7 @@ func TestPostgreSQLArtistRefsSharedProjections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertArtistRefs(t, searchTracks.([]SearchTrackItem)[0].ArtistRefs, "track_artist", "Jay Chou", "周杰伦", id)
+	assertArtistRefs(t, searchTracks.([]SearchTrackItem)[0].ArtistRefs, "track_artist", "周杰伦", "周杰伦", id)
 	searchAlbums, err := f.store.completeSearch(ctx, "albums", []searchHit{{ID: r.groupID, MatchedReleaseID: r.releaseID}})
 	if err != nil || !reflect.DeepEqual(summary, searchAlbums.([]SearchAlbumItem)[0].Group.Representative) {
 		t.Fatalf("搜索结果补全丢失 refs: %v", err)
@@ -138,10 +142,10 @@ func TestPostgreSQLArtistRefsSharedProjections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertArtistRefs(t, media[0].Tracks[0].ArtistRefs, "track_artist", "Jay Chou", "周杰伦", id)
+	assertArtistRefs(t, media[0].Tracks[0].ArtistRefs, "track_artist", "周杰伦", "周杰伦", id)
 	data, err := json.Marshal(tracks[track])
-	if err != nil || !strings.Contains(string(data), `"name":"Jay Chou"`) || !strings.Contains(string(data), `"display_name":"周杰伦"`) {
-		t.Fatalf("JSON 名字被重写: %s, %v", data, err)
+	if err != nil || !strings.Contains(string(data), `"name":"周杰伦"`) || !strings.Contains(string(data), `"display_name":"周杰伦"`) {
+		t.Fatalf("JSON 引用应使用默认名称: %s, %v", data, err)
 	}
 }
 
@@ -160,32 +164,39 @@ func TestPostgreSQLArtistRefsCreditsAndSnapshot(t *testing.T) {
 	}
 	artistRefsFact(t, f, r.releaseID, "", "album_artist", "甲", first, "主显示名")
 	artistRefsFact(t, f, r.releaseID, "", "album_artist", "乙", second, "主显示名")
+	refreshArtistDisplayFixtureFields(t, f, r.releaseID)
 	artistRefsReady(f)
 	media, err := f.store.LoadReleaseMedia(ctx, r.releaseID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, medium := range media {
-		for _, track := range medium.Tracks {
-			for _, credit := range track.Credits {
-				id := other
-				if credit.Role == "composer" && credit.Name == "同名" {
-					id = first
-					if track.ID == b {
-						id = second
-					}
-				}
-				assertArtistRefs(t, credit.ArtistRefs, credit.Role, credit.Name, "主显示名", id)
+	if len(media) != 1 || len(media[0].Tracks) != 2 {
+		t.Fatalf("发行应包含两首曲目：%+v", media)
+	}
+	for i, wantIDs := range [][]string{{first, other, other}, {second}} {
+		track := media[0].Tracks[i]
+		if track.ID != []string{a, b}[i] || len(track.Credits) != len(wantIDs) {
+			t.Fatalf("曲目角色署名不完整：%+v", track)
+		}
+		for j, credit := range track.Credits {
+			if credit.Name != "主显示名" {
+				t.Errorf("曲目角色署名应显示默认名称：%+v", credit)
 			}
+			assertArtistRefs(t, credit.ArtistRefs, credit.Role, "主显示名", "主显示名", wantIDs[j])
 		}
 	}
 	credits, err := f.store.LoadReleaseCredits(ctx, r.releaseID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertArtistRefs(t, credits[0].ArtistRefs, "composer", "同名", "主显示名", first, second)
-	if len(credits[1].ArtistRefs) != 2 || credits[1].ArtistRefs[0].Name != "乙" || credits[1].ArtistRefs[1].Name != "甲" {
-		t.Fatalf("合成专辑署名未保留各原名: %+v", credits[1])
+	if len(credits) != 2 || credits[0].Role != "composer" || credits[0].Name != "主显示名 / 主显示名" ||
+		credits[1].Role != "album_artist" || credits[1].Name != "主显示名 / 主显示名" {
+		t.Fatalf("发行角色署名应保留不同身份的默认名称：%+v", credits)
+	}
+	assertArtistRefs(t, credits[0].ArtistRefs, "composer", "主显示名", "主显示名", first, second)
+	assertArtistRefs(t, credits[1].ArtistRefs, "album_artist", "主显示名", "主显示名", first, second)
+	if credits[1].ArtistRefs[0].ArtistID != second {
+		t.Fatalf("默认名称相同也应保留发行署名的原身份顺序：%+v", credits[1].ArtistRefs)
 	}
 	// 显式快照已建立后，另一连接切换状态并删图；旧快照仍读完整旧图，新快照必须只读空引用。
 	tx, err := f.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -292,8 +303,8 @@ func TestPostgreSQLArtistRefsReadyBatchPlan(t *testing.T) {
 		t.Fatalf("批量形状不符: %d, %d", len(summaries), q.queries)
 	}
 	for _, summary := range summaries {
-		assertArtistRefs(t, summary.ArtistRefs, "track_artist", "原署名", "主名", artist)
-		assertArtistRefs(t, summary.Release.ArtistRefs, "release_artist", "原署名", "主名", artist)
+		assertArtistRefs(t, summary.ArtistRefs, "track_artist", "主名", "主名", artist)
+		assertArtistRefs(t, summary.Release.ArtistRefs, "release_artist", "主名", "主名", artist)
 	}
 	var raw []byte
 	if err := f.database.QueryRowContext(ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) `+loadTrackSummariesSQL, ids).Scan(&raw); err != nil {

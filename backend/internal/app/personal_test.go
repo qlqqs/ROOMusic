@@ -22,6 +22,7 @@ type personalFixture struct {
 	app            *integrationTestApplication
 	user           integrationTestUser
 	tracks, groups []string
+	releases       []string
 }
 
 func newPersonalFixture(t *testing.T, count int) *personalFixture {
@@ -37,12 +38,13 @@ func newPersonalFixtureForUser(t *testing.T, app *integrationTestApplication, us
 	for i := 0; i < count; i++ {
 		id := library.addTrack(t, app, playbackTrackSpec{relative: fmt.Sprintf("personal-%d.flac", i), content: flacBytes(4096), bitDepth: 24, sampleRate: 96000, channels: 2})
 		mustExec(t, app, `UPDATE tracks SET title=$2,duration_seconds=120 WHERE id=$1::uuid`, id, fmt.Sprintf("合成曲目 %d", i+1))
-		var group string
-		if err := app.database.QueryRow(`SELECT r.group_id::text FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id WHERE t.id=$1::uuid`, id).Scan(&group); err != nil {
+		var group, release string
+		if err := app.database.QueryRow(`SELECT r.group_id::text,r.id::text FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id WHERE t.id=$1::uuid`, id).Scan(&group, &release); err != nil {
 			t.Fatal(err)
 		}
 		f.tracks = append(f.tracks, id)
 		f.groups = append(f.groups, group)
+		f.releases = append(f.releases, release)
 	}
 	return f
 }

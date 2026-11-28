@@ -21,7 +21,7 @@
 
 事实按稳定release/track UUID和名字存储；不绑定重扫替换的旧credit行。0038按轨/角色/姓名去重，忽略detail。解析顺序：track+key → release+key → 全局binding → initial_artist，再解析redirect。M3专辑艺人修正同时覆盖发行的release_artist/album_artist；清除恢复scan层，其它角色不受影响。
 
-有效present署名每个subject/name一票，跨角色去重；并列原文C排序及name ID。无票取当前归属名字稳定首项，最后initial_name。人工display_name始终优先。改名不抢名字键，纯人工旧主名不自动成为永久别名；合并保留source主名覆盖，搜索投影可经 `source_artist_id` 读取被重定向身份的主名，不把该名字路由抢到target。
+有效present署名每个subject/name一票，跨角色去重；并列原文C排序及name ID。无票取当前归属名字稳定首项，最后initial_name。人工display_name始终优先。0129 把已有人工主名中未列入本人名字的写法补入 `artist_manual_aliases`。手动别名只用于名字列表、默认名候选与目录搜索，按所属艺人和姓名 SHA-256 唯一，合并时通过重定向链汇总，拆分保留原归属。合并保留source主名覆盖，搜索投影可经 `source_artist_id` 读取被重定向身份的主名，不把该名字路由抢到target。
 
 原始重复标签保存在 `artist_tag_evidence`，每轨最多100项、每项4096字节，超限失败诊断，不截掉末项伪造完整集合；扫描继续写入，但不再据此产生同轨同角色候选。投影版本2仅保留发行全部present轨真实单一同键Artist与有效单一AlbumArtist的一一对应信号，新增跨发行括号别名信号；读取按艺人排除同曲同身份共同署名，细则见§9。
 
@@ -76,17 +76,17 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 `ArtistSummary={id,name,initial_group,album_count,track_count,roles,available,image}`，数字为全角色去重可见group/present轨数，role筛选只筛身份。发行级署名的曲目参与取其全部轨。摘要读取先按身份/来源去重，再将发行级展开的present轨与轨级present轨取完整并集，按当前归组计数；九项角色分别做present存在性判断，避免先物化“角色×曲目”再重复去重。不能由去重轨集合丢弃角色，也不缓存可能过期的参与数；详情含missing参与明细仍用原完整参与关系。
 
 - `GET /artists/{id}`：artist/revision/name_source/names/names_pagination/role_counts/redirect_artist_id；首批20名字；旧重定向ID仍200，保留安全摘要，子路由解析canonical；空身份available=false而不是404。
-- `/names`：`{id,key_id,name,is_display_name,origin}` 分页，按key拆分不可只拆繁体写法。
+- `/names` 分页返回 `{id,key_id,name,is_display_name,origin}`。署名行的 `key_id` 是拆分所用的名字键。手动别名行的 `origin="manual"`、`key_id=null`，`id` 是删除接口所用的别名 ID。详情的首批 `names` 采用同一结构。与有效主名文字相等的行标记 `is_display_name=true`。
 - `GET /api/v1/artists/{id}/albums` 调用 `ListArtistAlbums`。省略 `participation` 时返回任一可见版本有该艺人有效 `album_artist` 署名的组，响应省略 `roles`。`participation=any` 返回所有角色的 present 参与组，附非空的九项词表 `roles`。`participation=appears_on` 从 `any` 集合排除默认模式的组，沿用 `any` 的 `roles` 和 `credited_release_id`。
 - 三种模式均按组去重，代表版本按全组规则确定。`q` 按组内任一可见版本的有效专辑标题作 ILIKE 字面包含，转义 %/_/~，代表版本、署名版本与排序沿用同一规则。分页默认 50、最大 100。空、未知或重复 `participation` 返回 400 `invalid_artist_participation`，非法或重复 `q` 返回 400 `invalid_query`。
 - `/tracks`：track_artist/lyricist/composer/arranger/conductor/performer/producer必填角色，含missing；发行标题、发行ID、碟/轨序、轨ID稳定排序。
 - `/queue`：order=album/random，random要求UUID seed；所有角色轨并集去重，present优先筛选，随机 `md5(seed||':'||track_id)` 全体排序后LIMIT10000，不能先限再随机。完整摘要同快照每1000一批，精确total/missing_total/returned、limit/truncated，格式支持由前端判断。
 
-`ArtistRef={artist_id,name,display_name}`，`display_name` 为有效身份的主名，`name` 为此处的链接文字。标签（含从曲目标签汇总的 `artist_distribution`）、人工修正和自动层保留署名原写法。仅当有效事实为 `artist_credits.layer=scan` 且来源为 `folder`、`folder_fallback` 或 `filename_fallback` 时，链接采用有效主名；同一位置多个路径写法合并到同一身份时只列一次。发行按角色读取 `release_field_decisions.selected_source`（字段 `artist` 或 `album_artist`），曲目艺人读取 `track_observations` 中 `field_name=artist` 的 `source_kind`。发行摘要的 `artist`、`album_artist` 按对应引用顺序以 ` / ` 连接链接文字 `name`，空数组保留有效原文。路径推断的曲目摘要也使用艺人链接文字，供整张卡片链接等纯文字展示使用。该规则在读取时生效，既有发行下次读取即可显示。
+`ArtistRef={artist_id,name,display_name}`，`name` 与 `display_name` 均为有效主名，每个引用数组按身份保留首次出现的一项。发行的两个艺人字段以 ` / ` 连接对应主名。曲目和角色署名在原文中从长到短匹配姓名并替换，保留连接词，如 `A feat. B`。同一身份的两段原文可以显示为 `X feat. X`，对应链接数组只有一项。有写法匹配不到或曲目艺人来自路径推断时，以 ` / ` 连接主名。空引用数组保留有效字段原文。读取时生效，字段层、核对依据、编辑框与歌词精确匹配沿用各自原有取值。
 
 ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每条credit加artist_refs，数组必传、最多100。所有共享摘要须在同一SQL/只读快照里判断ready并读取refs；未就绪返回[]，不读半图。`releasesql.ArtistRefsReady`的目标/已发布规范化版本须取`textnorm.Version`，目标/已发布投影版本须取`artistgraph.Version`，不得硬编码协议版本。catalog延迟敏感只读入口复用readWithLocalJITOff，事务后恢复的集成测试不可省。
 
-作词、作曲、编曲、指挥、演奏和制作署名保留 `credit.name` 原文。曲目级引用从同曲目同角色的有效署名取值，发行级引用汇总该发行现存曲目的同角色有效署名。有效姓名必须等于原文，或等于 `metadata.RoleCreditJoins(name, true)` 边界间的连续片段。保留片段内部连接词，例如 `A & B and C` 可匹配 `A & B` 和 `C`，引用按片段在原文中首次匹配的位置排列。原文为 `B, C` 的署名只与对应片段匹配，同轨同角色的另一条署名 `A` 不进入该组引用。发行内同名不同身份分别保留。读取时以同一快照取得原文、就绪状态和有效署名，超过 100 个匹配引用时返回读取错误。
+作词、作曲、编曲、指挥、演奏和制作署名以字段原文定位角色，再将该处 `credit.name` 和 `artist_refs[].name` 换成主名。曲目级引用从同曲目同角色的有效署名取值，发行级引用汇总该发行现存曲目的同角色有效署名。有效姓名必须等于原文，或等于 `metadata.RoleCreditJoins(name, true)` 边界间的连续片段。保留片段内部连接词，例如 `A & B and C` 可匹配 `A & B` 和 `C`，引用按片段在原文中首次匹配的位置排列。原文为 `B, C` 的署名只与对应片段匹配，同轨同角色的另一条署名 `A` 不进入该组引用。发行内同名不同身份分别保留。读取时以同一快照取得原文、就绪状态和有效署名，超过 100 个匹配引用时返回读取错误。
 
 - `GET /artist-candidates`（管理员）：不带`ignored`或`ignored=false`时是待处理候选，SQL与排序不变。`ignored=true`（2026-11-05）列出已忽略的名字对，同样按艺人对分组、每100对一块，`ArtistPage[ArtistCandidate]`形态不变；按忽略操作的`operations.created_at`取组内最大值降序，再按evidence_count降序。两位艺人已合并（解析到同一位）的不在任何一个列表里；同一对艺人部分名字对被忽略时两个列表各出现一次。其他值或参数重复为`400 invalid_filter`。恢复沿用`POST /artists/{id}/candidate-ignore`传`ignored:false`，执行器不变。
 
@@ -124,7 +124,12 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 
 ## 4. 治理与错误矩阵
 
-四Kind：artist_merge、artist_split、artist_rename、artist_candidate_ignore；全部接 operations.Run，target_type=artist。双方revision、幂等指纹与scope basis须在CATP后重检；100000轨预算与预览计数均取发行级署名展开全部轨、轨级署名的去重并集（含missing），不能只数非空track_id；重放已有成功回执先于准备态判断。按专辑拆分保存发行快照+既有track覆盖，未来同发行新轨跟随，新入组版本不跟随；restore只恢复当前redirect到本人的旧ID。
+艺人身份操作包括 artist_merge、artist_split、artist_rename、artist_candidate_ignore、artist_alias_add 和 artist_alias_remove；全部接 operations.Run，target_type=artist。双方revision、幂等指纹与scope basis须在CATP后重检；100000轨预算与预览计数均取发行级署名展开全部轨、轨级署名的去重并集（含missing），不能只数非空track_id；重放已有成功回执先于准备态判断。按专辑拆分保存发行快照+既有track覆盖，未来同发行新轨跟随，新入组版本不跟随；restore只恢复当前redirect到本人的旧ID。
+
+- 管理员以 `Idempotency-Key` 请求 `POST /api/v1/artists/{id}/aliases`，正文为 `{expected_revision,name}`。先按 `NormalizeArtistName` 规范输入，与本人或合并来源已有写法相同返回 409 `alias_exists`。其他身份可以有同名别名。
+- `DELETE /api/v1/artists/{id}/aliases/{alias_id}` 的正文为 `{expected_revision}`。请求的别名与当前有效主名相同返回 409 `alias_in_use`，别名不属于此身份或 ID 指向文件写法返回 404 `alias_not_found`。
+- 增删均在目录锁和艺人行锁内核对版本，成功返回 200 `{operation_id,artist_id,revision,alias_id,name}`，同事务递增艺人版本、刷新搜索并记录 `changes={kind,name}`。工具为 `api_add_artist_alias` 和 `api_remove_artist_alias`。
+- `PATCH /api/v1/artists/{id}/name` 沿用 `{expected_revision,mode,name?}`。设定列表外的名字时，在同一个改名操作中添加别名。恢复自动时省略 `name`。响应仍含 `operation_id,artist_id,revision,display_name,name_source`，记录仍使用 `changes={kind:"artist_rename",from:{name,source},to:{name,source}}`。
 
 `operations_artist_targets` 保存主/次艺人目标，GET operations新增artist_id，与release/group取并集再分页。记录显式artist nullable，坏state只使changes=null，不能拖垮整页；旧类型撤销不变。
 
@@ -144,10 +149,11 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 
 ### 艺人撤销
 
-`ArtistOperations(g *ArtistGovernance, s ArtistSuppressionWriter)` 注册四种操作。合并、改名与忽略候选沿用 `POST /api/v1/operations/{id}/revert`。目录就绪即可处理缺失艺人。拆分保持不可撤销，需要时可以重新合并。
+`ArtistOperations(g *ArtistGovernance, s ArtistSuppressionWriter)` 注册上述六种操作。合并、改名、增删别名与忽略候选沿用 `POST /api/v1/operations/{id}/revert`。目录就绪即可处理缺失艺人。拆分保持不可撤销，需要时可以重新合并。
 
 - 合并恢复每条名字绑定的原归属和原操作，原来无行的键回到初始路由。按发行或曲目及名字键恢复作用域覆盖，同时恢复来源艺人和被扁平化身份的原重定向及其操作 ID。来源与目标各递增一次版本，在同一事务内刷新受影响发行的署名、艺人资料、搜索名和按原锚点解析的收藏。
-- 改名恢复原 `display_name` 和 `name_operation_id`，递增版本并刷新署名和艺人资料。恢复自动名称时显示当前派生名。合并和改名撤销后清除四列意图均空的覆盖行。
+- 撤销添加别名时核对写入者与行快照，再删除该行。撤销删除时，原行及同一归属下的同名别名须仍然缺失，恢复其原 ID、归属、写入者与创建时间。两者均受后续生效操作限制。
+- 改名撤销时一并移除该操作补建的别名，并恢复原 `display_name` 和 `name_operation_id`，递增版本并刷新署名和艺人资料。恢复自动名称时显示当前派生名。合并和改名撤销后清除四列意图均空的覆盖行。
 - 忽略和恢复提示均可撤销，仅对该操作实际改变的名字键对删除新行或重插带原操作 ID 的忽略行，两位艺人的版本各递增一次。
 - 列表与执行器核对写过的意图及写入者，合并还要求目标仍未重定向。按 `operations_artist_targets` 检查全部涉及的身份，只要有按 `(created_at,id)` 排在其后的生效操作就拒绝。排除撤销和已撤销记录。A→B 后又 B→C 时，先撤 B→C 再撤 A→B，两次撤销各自递增版本。
 - 撤销记录保存写回前和刷新后重读的快照，两边保留原 `changes` 和原操作类型，按全部涉及艺人可查。来源为 `curation` 的合并撤销在同一事务写 `artist_merge` 标记，目标为两个 ID 中较小者，值为另一位的 `{artist_id,name}`。标记写入失败则全部回滚。

@@ -18,7 +18,7 @@ import {
   trackTitleOf,
   type TrackSummaryDTO,
 } from "../../catalog";
-import { artistTrackRoles, type ArtistAlbumDTO, type ArtistDetailDTO, type ArtistTrackRole } from "../api/decoders";
+import { artistTrackRoles, type ArtistAlbumDTO, type ArtistDetailDTO, type ArtistNameDTO, type ArtistTrackRole } from "../api/decoders";
 import type { ArtistDetailSearch } from "../artist-search";
 import { useArtistMedia } from "../hooks/use-artist-media";
 import { isArtistCatalogPreparing, useArtist, useArtistAlbums, useArtistAppearsOnAlbums, useArtistNames, useArtistTracks } from "../hooks/use-artists";
@@ -46,6 +46,12 @@ type ArtistDetailViewProps = {
    * 后端仍独立鉴权。
    */
   onMediaChanged?: (() => Promise<unknown>) | undefined;
+  /**
+   * 管理员：名字一行尾部的操作（设为默认、删除手动别名、改回自动选择）与名字列表末尾的“添加别名”。给了就总显示“名字”一节（只有一个名字时也要能添加）；
+   * 由 app 组合，后端仍独立鉴权。
+   */
+  renderNameAction?: ((name: ArtistNameDTO, detail: ArtistDetailDTO) => ReactNode) | undefined;
+  renderNamesFooter?: ((detail: ArtistDetailDTO) => ReactNode) | undefined;
 };
 
 /** 翻页的链接在列表下方：把这一栏的标题滚进视野并聚焦（与其他列表相同）。 */
@@ -72,7 +78,7 @@ function ArtistNotFound() {
  * 艺人页：页头（圆章、主名、角色、概况与操作区）、其他名字、作为专辑艺人的专辑、以其他身份参与的专辑，以及按角色分栏的参与曲目（曲目艺人、作曲、指挥、演奏、制作人）。
  * 专辑、参与的专辑、曲目与名字各自翻页，页码与选中的角色都在地址里。已经合并进别的艺人时跳到现在的艺人页；艺人数据还在整理时只说一句。
  */
-export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderActions, renderTrackActions, renderTrackRowsScope, onMediaChanged }: ArtistDetailViewProps) {
+export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderActions, renderTrackActions, renderTrackRowsScope, onMediaChanged, renderNameAction, renderNamesFooter }: ArtistDetailViewProps) {
   const detail = useArtist(artistId);
   // 正在重新读取时不按缓存里的旧结果跳走（旧的重定向可能已经被拆开撤掉），等读到最新的再决定。
   const redirect = detail.isFetching ? null : (detail.data?.redirect_artist_id ?? null);
@@ -115,7 +121,7 @@ export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderAct
         )
       }
     >
-      <NamesSection detail={data} search={search} />
+      <NamesSection detail={data} search={search} renderNameAction={renderNameAction} renderNamesFooter={renderNamesFooter} />
       <AlbumsSection artistId={artist.id} search={search} />
       <AppearsOnSection artistId={artist.id} search={search} />
       <TracksSection detail={data} search={search} renderTrackActions={renderTrackActions} renderTrackRowsScope={renderTrackRowsScope} />
@@ -142,15 +148,26 @@ function AdminArtistHeader({ detail, actions, onMediaChanged }: { detail: Artist
 }
 
 /**
- * 其他名字（别名与不同写法）：只有一个名字时不出现。详情里先给出的若干个直接列出；更多时“显示全部”后分页读取（第 2 页起页码在地址里）。
+ * 其他名字（别名与不同写法）：只有一个名字时不出现（管理员总有这一节，用来添加别名）。详情里先给出的若干个直接列出；更多时“显示全部”后分页读取（第 2 页起页码在地址里）。
+ * 默认名称标“主名”，手动加的别名标“手动”；管理员的操作在每行末尾与列表下方。
  */
-function NamesSection({ detail, search }: { detail: ArtistDetailDTO; search: ArtistDetailSearch }) {
+function NamesSection({
+  detail,
+  search,
+  renderNameAction,
+  renderNamesFooter,
+}: {
+  detail: ArtistDetailDTO;
+  search: ArtistDetailSearch;
+  renderNameAction?: ((name: ArtistNameDTO, detail: ArtistDetailDTO) => ReactNode) | undefined;
+  renderNamesFooter?: ((detail: ArtistDetailDTO) => ReactNode) | undefined;
+}) {
   const total = detail.names_pagination.total;
   const [expanded, setExpanded] = useState(false);
   const paged = expanded || search.names_page !== undefined;
   const names = useArtistNames(detail.artist.id, search.names_page ?? 1, paged && total > detail.names.length);
   const { headingRef, showTop } = useSectionTop();
-  if (total <= 1) return null;
+  if (total <= 1 && renderNamesFooter === undefined) return null;
   const items = paged && names.data !== undefined ? names.data.items : detail.names;
   const pagination = paged ? names.data?.pagination : undefined;
   return (
@@ -160,9 +177,12 @@ function NamesSection({ detail, search }: { detail: ArtistDetailDTO; search: Art
           <li key={name.id} className={styles.name}>
             {name.name}
             {name.is_display_name ? <StatusTag>主名</StatusTag> : null}
+            {name.origin === "manual" ? <StatusTag tone="outline">手动</StatusTag> : null}
+            {renderNameAction?.(name, detail)}
           </li>
         ))}
       </ul>
+      {renderNamesFooter?.(detail)}
       {!paged && total > detail.names.length ? (
         <p>
           <Button onClick={() => setExpanded(true)}>

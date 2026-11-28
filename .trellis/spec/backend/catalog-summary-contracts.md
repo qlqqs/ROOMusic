@@ -48,7 +48,7 @@
 
 ## M5 艺人引用
 
-发行摘要的 `artist`、`album_artist` 分别按两个角色的链接顺序用 ` / ` 连接 `ArtistRef.name`。该角色没有链接时保留有效原文。列表、概览、搜索、收藏、详情和 Subsonic 共用此读取结果。
+发行摘要的 `artist`、`album_artist` 分别按两个角色的链接顺序用 ` / ` 连接各身份的有效主名 `ArtistRef.name`。曲目摘要按原署名替换名字，保留连接词；扫描字段存成斜杠串时，读取对应的原始艺人标签还原连接词和顺序。艺人引用按身份去重，未能完整匹配的文字以这些主名连接。该角色没有链接时保留有效原文。列表、概览、搜索、收藏、详情和 Subsonic 共用此读取结果。元数据核对页的列表与详情页头使用 `ReleaseSummaryColumns.MetadataSummary`，文字取有效字段原文；核对项与候选值取自核对依据。
 
 上述 ReleaseSummary 增加 `artist_refs/album_artist_refs`，TrackSummary 增加 `artist_refs`；均为必传数组。形状与就绪/快照规则见[艺人合同](./artist-contracts.md)。`releasesql.BatchSummaryArtistRefsCTE` 与 `SelectedTrackArtistRefsCTE` 仅聚合本次ID集合，同一SQL检查代次并加载有效关联，不能按字符串猜身份。各数组最多100项，读101项用于检测超限，超限或profile损坏整批失败。
 
@@ -77,6 +77,8 @@
 ## 字段分层推导
 
 `catalog/fieldresolve.Resolve(object, inputs)` 处理一次发行或一首曲目。字段表由 `NewRegistry` 建立，列出统一键、对象、合同 JSON 种类、比较方法、可显示和可人工修改标记、层序与原有字段名。公共视图 `catalog_layer_values` 的十列依次对应 `Candidate` 的 `ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext`。加载器按对象分组，把扫描依据按统一字段名交给 `Object.ScanBasis`。模型的 `valid_context` 含 `scope_valid`、`withdrawn` 和递增修正记录号 `sequence`，`evidence` 用修正记录的出处数组，非空 `tag` 标识标签引文。
+
+迁移 0127 建立 `release_scan_values(release_id,field,value)`。每次保存发行在候选事务内按字段决定整体替换六项扫描值，缺项与平票无值时清除旧行。地区、发行日期和首发日期以 JSON 字符串进入 `catalog_layer_values` 的发行扫描分支，关联决定作为依据。发行状态、语言与文字只存扫描事实。日期保留 `YYYY`、`YYYY-MM` 或 `YYYY-MM-DD` 精度。取值表版本为 7。回退恢复原视图并移除新增扫描值。
 
 默认层序为人工、模型、扫描、外部、程序。发行标题和专辑艺人、曲目标题和艺人的扫描名若为占位文字，或其当前原文来自低可信来源，外部层排在该扫描行之前。扫描行仍然有效；出处的 `fallback_reason` 分别记作 `placeholder`、`low_trust_source`。明确写入的人工 JSON null 占据人工层。模型和外部候选的已存依据为 SQL NULL 或缺失时跳过过期判断，已记录的依据（含 JSON null）须与当前扫描依据相符。范围修正须匹配目录键、文件摘要和发行成员，且未撤回。同范围重跑沿用的修正保留原写入操作编号。同字段同层先取有效值，模型再按标签引文、最新记录择优。结果保留有效和失效候选的层、来源、操作、值、出处及层序（从 1 开始）。外部每个来源各保留一行，同层按来源名升序择首个有效值。没有候选的层无需物化空行。
 

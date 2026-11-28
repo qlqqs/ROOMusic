@@ -92,7 +92,7 @@
         "correction": null,
         "effective_value": "Album A",
         "field": "album_title",
-        "scan_value": null,
+        "scan_value": "Album A",
         "uncertain": false
       },
       {

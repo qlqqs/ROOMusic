@@ -319,11 +319,14 @@ const OPERATION_TYPES = [
   "artist_merge",
   "artist_split",
   "artist_rename",
+  "artist_alias_add",
+  "artist_alias_remove",
   "artist_candidate_ignore",
   "artist_external_artwork",
   "artist_external_bio",
   "model_correction",
   "model_correction_withdrawal",
+  "curation_match_dismissal",
 ] as const;
 export type OperationType = (typeof OPERATION_TYPES)[number];
 
@@ -511,6 +514,13 @@ const localModelGroupingChangesDecoder = d.object({
 // 按发行撤回其中一张时另记一条 model_correction_withdrawal（它自己不能再撤销）。
 const modelCorrectionChangesDecoder = d.object({ kind: d.literal("model_correction"), fields: d.integer({ min: 0 }) });
 const modelCorrectionWithdrawalChangesDecoder = d.object({ kind: d.literal("model_correction_withdrawal") });
+// 外部匹配冲突确认不对应：来源、当时的候选快照与理由（不可信文本）；撤销记录带的是被撤销的那一条的内容。
+const matchDismissalChangesDecoder = d.object({
+  kind: d.literal("curation_match_dismissal"),
+  source: d.string({ min: 1, max: MAX_PROVIDER }),
+  snapshot_id: d.uuid(),
+  reason: d.string({ max: 4000 }),
+});
 
 // 艺人的治理（M5 ⑤，都不能撤销：合并的反向是拆开，改名的反向是再改名）。名字是当时的快照。
 const artistSnapshotDecoder = d.object({ id: d.uuid(), name: d.string() });
@@ -526,11 +536,16 @@ const artistSplitChangesDecoder = d.object({
 const artistNameStateDecoder = d.object({ name: d.string(), source: d.oneOf(["auto", "manual"]) });
 const artistRenameChangesDecoder = d.object({ kind: d.literal("artist_rename"), from: artistNameStateDecoder, to: artistNameStateDecoder });
 const artistIgnoreChangesDecoder = d.object({ kind: d.literal("artist_candidate_ignore"), other_artist: artistSnapshotDecoder, ignored: d.boolean() });
+// 手动别名的增删：name 是那个别名（可以撤销；撤销记录带被撤销的那一条）。
+const artistAliasAddChangesDecoder = d.object({ kind: d.literal("artist_alias_add"), name: d.string() });
+const artistAliasRemoveChangesDecoder = d.object({ kind: d.literal("artist_alias_remove"), name: d.string() });
 
 type OperationChanges =
   | d.Infer<typeof artistMergeChangesDecoder>
   | d.Infer<typeof artistSplitChangesDecoder>
   | d.Infer<typeof artistRenameChangesDecoder>
+  | d.Infer<typeof artistAliasAddChangesDecoder>
+  | d.Infer<typeof artistAliasRemoveChangesDecoder>
   | d.Infer<typeof artistIgnoreChangesDecoder>
   | d.Infer<typeof correctionChangesDecoder>
   | d.Infer<typeof autoCorrectionChangesDecoder>
@@ -551,7 +566,8 @@ type OperationChanges =
   | d.Infer<typeof autoInvalidationChangesDecoder>
   | d.Infer<typeof trackAutoInvalidationChangesDecoder>
   | d.Infer<typeof modelCorrectionChangesDecoder>
-  | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>;
+  | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>
+  | d.Infer<typeof matchDismissalChangesDecoder>;
 // 按 kind 选择解码器；未知的 kind 整体拒绝（后端新增操作类型时，样本契约测试先失败，在这里补上才算确认前端已经知道）。
 const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   const kind = typeof input === "object" && input !== null && "kind" in input ? input.kind : undefined;
@@ -576,17 +592,21 @@ const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   if (kind === "artist_merge") return artistMergeChangesDecoder(input, path);
   if (kind === "artist_split") return artistSplitChangesDecoder(input, path);
   if (kind === "artist_rename") return artistRenameChangesDecoder(input, path);
+  if (kind === "artist_alias_add") return artistAliasAddChangesDecoder(input, path);
+  if (kind === "artist_alias_remove") return artistAliasRemoveChangesDecoder(input, path);
   if (kind === "artist_candidate_ignore") return artistIgnoreChangesDecoder(input, path);
   if (kind === "model_correction") return modelCorrectionChangesDecoder(input, path);
   if (kind === "model_correction_withdrawal") return modelCorrectionWithdrawalChangesDecoder(input, path);
+  if (kind === "curation_match_dismissal") return matchDismissalChangesDecoder(input, path);
   throw new d.DecodeError(`${path}.kind`, "不是已知的操作类型");
 };
 
 // 操作的来源（M6 C6）：经管家对话（确认方案后执行时带 plan_id，直接执行时没有）或 MCP 令牌；页面上的操作没有来源（null 或省略）。
 // C7：Steward 模式下审查批准后执行的项另带 review_id 与该项的审查结论 review_decision。
 // M7 A：后台自动整理的操作来源是 curation，带来源的种类（外部源或模型）、标识与依据的摘要；标识与依据按不可信文本显示。
+// web：页面上的按组对应（与管家共用写入，须带来源），显示上与没有来源的页面操作相同。
 const operationOriginDecoder = d.object({
-  source: d.oneOf(["chat", "mcp", "curation"] as const),
+  source: d.oneOf(["chat", "mcp", "curation", "web"] as const),
   provider_kind: d.optional(d.nullable(d.oneOf(["source", "model"] as const))),
   provider: d.optional(d.nullable(d.string({ max: MAX_PROVIDER }))),
   basis: d.optional(d.nullable(d.string({ max: 500 }))),
@@ -828,6 +848,15 @@ const renameResultDecoder = d.object({
   name_source: d.oneOf(["auto", "manual"]),
 });
 
+// 添加或删除一个手动别名（可从操作记录撤销）：alias_id 是这个别名的编号，name 是名字本身。
+const aliasResultDecoder = d.object({
+  operation_id: d.uuid(),
+  artist_id: d.uuid(),
+  revision: artistRevisionDecoder,
+  alias_id: d.uuid(),
+  name: d.string(),
+});
+
 const ignoreResultDecoder = d.object({
   artist_id: d.uuid(),
   operation_id: d.uuid(),
@@ -898,6 +927,9 @@ export type ArtistSplitScopeDTO = d.Infer<typeof splitScopeDecoder>;
 export type ArtistSplitPreviewDTO = d.Infer<typeof splitPreviewDecoder>;
 export type ArtistSplitResultDTO = d.Infer<typeof splitResultDecoder>;
 export type ArtistRenameResultDTO = d.Infer<typeof renameResultDecoder>;
+/** POST /artists/{id}/aliases 与 DELETE /artists/{id}/aliases/{alias_id}。 */
+export const decodeArtistAliasResult = d.defineDecoder(aliasResultDecoder);
+export type ArtistAliasResultDTO = d.Infer<typeof aliasResultDecoder>;
 export type ArtistIgnoreResultDTO = d.Infer<typeof ignoreResultDecoder>;
 export type ArtistCandidateDTO = d.Infer<typeof artistCandidateDecoder>;
 export type ArtistCandidatePageDTO = d.Infer<typeof artistCandidatePageDecoder>;

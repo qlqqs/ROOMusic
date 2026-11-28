@@ -1,0 +1,20 @@
+/* 名字后面的图标按钮：与名字同一行，不撑高行。 */
+.actions {
+  display: inline-flex;
+  gap: 2px;
+  align-self: center;
+}
+
+/* 添加别名：输入框与加号同一行，窄屏时输入框占满剩余宽度。 */
+.form {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: 24rem;
+  margin-top: var(--space-3);
+}
+
+.form > :first-child {
+  flex: 1;
+  min-width: 0;
+}

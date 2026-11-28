@@ -68,9 +68,9 @@ func Protect(ctx context.Context, q interface {
  WHERE n.key_id=k.id AND c.role IN ('release_artist','album_artist','track_artist'))
  OR EXISTS(SELECT FROM linked l WHERE l.artist_id=coalesce(o.redirect_artist_id,b.artist_id,k.initial_artist_id))
  UNION SELECT s.original_value FROM lookup w JOIN artist_search_names s ON md5(s.normalized_value)=md5(w.name)
- AND s.normalized_value=w.name JOIN linked l USING(artist_id)
+ AND s.manual_alias_id IS NULL AND s.normalized_value=w.name JOIN linked l USING(artist_id)
  UNION SELECT s.original_value FROM linked l JOIN artist_search_names s USING(artist_id)
- WHERE replace(s.normalized_value,' ','')=ANY($2::text[])`, variants, longKeys)
+ WHERE s.manual_alias_id IS NULL AND replace(s.normalized_value,' ','')=ANY($2::text[])`, variants, longKeys)
 	if err != nil {
 		return nil, err
 	}

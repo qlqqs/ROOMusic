@@ -44,6 +44,8 @@ export function SplitArtistDialog({ open, artist, commands, onClose }: SplitArti
 function nameGroupsOf(names: readonly ArtistNameDTO[]) {
   const groups = new Map<string, { keyId: string; names: string[]; display: boolean }>();
   for (const name of names) {
+    // 手动别名没有名字键，不参与署名的拆分。
+    if (name.key_id === null) continue;
     const group = groups.get(name.key_id) ?? { keyId: name.key_id, names: [], display: false };
     group.names.push(name.name);
     group.display ||= name.is_display_name;

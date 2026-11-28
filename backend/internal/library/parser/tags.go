@@ -52,69 +52,94 @@ func setTrackNumber(o *AudioObservation, value string) {
 }
 
 func setAudioTag(observation *AudioObservation, key, value string) error {
-	observation.collectScanTag(key, value)
-	if kind := metadata.IdentifierKindForTag(key); kind != "" {
+	name := tagName(key)
+	spec := audioTagKeys[name]
+	observation.collectScanTag(name, value)
+	identifierKey := name
+	if spec.field == "isrc" {
+		identifierKey = "ISRC"
+	}
+	if kind := metadata.IdentifierKindForTag(identifierKey); kind != "" {
 		observation.Identifiers = metadata.AppendIdentifierValues(observation.Identifiers, kind, value)
 	}
-	if kind := personnelTagKind(key); kind == "PERSONNEL" || kind == "INVOLVEDPEOPLE" {
+	if kind := personnelTagKind(name); kind == "PERSONNEL" || kind == "INVOLVEDPEOPLE" {
 		return addPersonnelCredits(observation, key, value)
 	}
-	if collectWorkTag(observation, key, value) {
+	if collectWorkTag(observation, name, value) || setAudioLyrics(observation, name, value) {
 		return nil
 	}
-	if setAudioLyrics(observation, key, value) {
+	if role := artistTagRole(key); role != "" {
+		if err := captureArtistTagRole(observation, role, key, value); err != nil {
+			return err
+		}
+		addTagCredits(observation, key, value)
 		return nil
 	}
-	if err := captureArtistTag(observation, key, value); err != nil {
-		return err
-	}
-	if strings.EqualFold(key, "GENRE") {
-		observation.Genres = metadata.SplitGenres(append(observation.Genres, value)...)
+	if spec.field == "genre" {
+		previous := observation.scanInput.selected[spec.field].priority
+		if previous != 0 && previous < spec.priority {
+			return nil
+		}
+		if genres := metadata.SplitGenres(value); len(genres) > 0 {
+			if observation.selectTag(spec, name, genres[0]) {
+				observation.Genres = nil
+			}
+			observation.Genres = metadata.SplitGenres(append(observation.Genres, genres...)...)
+		}
 		return nil
 	}
-	raw := value
-	key = strings.ToUpper(key)
-	collectOriginalYear(observation, key, value)
-	key = strings.TrimPrefix(strings.TrimPrefix(key, "TXXX:"), "----:")
 	value = metadata.BoundedText(value)
-	switch key {
-	case "TITLE", "TRACKTITLE":
+	if name == "MEDIA" {
+		if _, numeric := parseMovementNumber(value); numeric {
+			spec = tagKey{field: "disc_number", priority: audioTagKeys["DISC #"].priority + 1}
+		}
+	}
+	if !observation.selectTag(spec, name, value) {
+		return nil
+	}
+	switch spec.field {
+	case "title":
 		observation.Title = value
-	case "COMPILATION", "ITUNESCOMPILATION", "TCMP":
-		switch strings.ToLower(strings.TrimSpace(raw)) {
+		delete(observation.LegacyText, "title")
+	case "album":
+		observation.Album = value
+		delete(observation.LegacyText, "album")
+	case "compilation":
+		switch strings.ToLower(value) {
 		case "1", "yes", "true", "compilation":
 			observation.Compilation = true
+		default:
+			observation.Compilation = false
 		}
-	case "ALBUM", "ALBUMTITLE":
-		observation.Album = value
-	case "TRACKNUMBER":
+	case "track_number":
 		setTrackNumber(observation, value)
-	case "DISCNUMBER":
+	case "disc_number":
 		observation.DiscNumber = parseNumber(value)
-	case "DATE", "YEAR":
-		observation.Year = ParseYear(value)
-	case "CATALOG", "CATALOGNUMBER", "CATALOGNO":
+	case "catalog_number":
 		observation.Catalog = value
-	case "LABEL", "PUBLISHER", "ORGANIZATION":
-		if observation.Label == "" {
-			observation.Label = value
-		}
-	case "BARCODE", "UPC", "EAN":
-		if observation.Barcode == "" {
-			observation.Barcode = value
-		}
-	case "EDITION", "VERSION", "SUBTITLE", "RELEASEVERSION":
-		if observation.Edition == "" {
-			observation.Edition = value
-		}
-	case "ISRC":
+	case "label":
+		observation.Label = value
+	case "barcode":
+		observation.Barcode = value
+	case "edition":
+		observation.Edition = value
+	case "isrc":
 		observation.ISRC = value
-	case "SOURCE", "SOURCETYPE":
+	case "source_type":
 		observation.SourceType = value
-	case "MEDIA", "MEDIATYPE":
+	case "media_type":
 		observation.MediaType = value
+	case "medium_title":
+		observation.MediumTitle = value
+	case "country":
+		observation.Country = value
+	case "language":
+		observation.Language = value
+	case "script":
+		observation.Script = value
+	case "status":
+		observation.Status = value
 	}
-	addTagCredits(observation, key, raw)
 	return nil
 }
 

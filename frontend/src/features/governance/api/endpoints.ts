@@ -6,6 +6,7 @@ import {
   decodeArtistMergeResult,
   decodeArtistMergedSources,
   decodeArtistRenameResult,
+  decodeArtistAliasResult,
   decodeArtistSplitPreview,
   decodeArtistSplitResult,
   decodeClaimDetail,
@@ -31,6 +32,7 @@ import {
   type ArtistMergeResultDTO,
   type ArtistMergedSourceDTO,
   type ArtistRenameResultDTO,
+  type ArtistAliasResultDTO,
   type ArtistSplitPreviewDTO,
   type ArtistSplitResultDTO,
   type ClaimDetailDTO,
@@ -313,6 +315,19 @@ export function renameArtist(
   return apiRequest(
     { method: "PATCH", path: `/api/v1/artists/${artistId}/name`, body: { expected_revision: body.expectedRevision, ...body.name }, idempotencyKey },
     decodeArtistRenameResult,
+  );
+}
+
+/** 给艺人加一个手动别名（只用于搜索、名字列表与默认名称的候选，不参与扫描识别）。与这位艺人已有名字重复时 409 alias_exists。 */
+export function addArtistAlias(artistId: string, body: { expectedRevision: number; name: string }, idempotencyKey: string): Promise<ApiResponse<ArtistAliasResultDTO>> {
+  return apiRequest({ method: "POST", path: `/api/v1/artists/${artistId}/aliases`, body: { expected_revision: body.expectedRevision, name: body.name }, idempotencyKey }, decodeArtistAliasResult);
+}
+
+/** 删除一个手动别名；正被用作默认名称时 409 alias_in_use，已不存在时 404 alias_not_found。 */
+export function removeArtistAlias(artistId: string, body: { expectedRevision: number; aliasId: string }, idempotencyKey: string): Promise<ApiResponse<ArtistAliasResultDTO>> {
+  return apiRequest(
+    { method: "DELETE", path: `/api/v1/artists/${artistId}/aliases/${body.aliasId}`, body: { expected_revision: body.expectedRevision }, idempotencyKey },
+    decodeArtistAliasResult,
   );
 }
 

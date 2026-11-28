@@ -65,7 +65,8 @@ var (
 // Endpoints 登记工具用途、权限、参数和出参过滤；路径变量自动成为必填文本字段。
 var Endpoints = []Endpoint{
 
-	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...))),
+	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...)), optional("state", stringEnum(apicontract.ConflictStates()...))),
+	endpoint("POST admin/curation/releases/{id}/match-dismissal", "dismiss_match_conflict", "确认发行不对应外部候选并记录理由", "外部匹配", reversible, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)),
 	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", "选择外部匹配冲突的候选版本", "外部匹配", write, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("external_id", text)),
 	endpoint("GET admin/curation/relaxed-matches/counts", "count_relaxed_matches", "统计放宽匹配的发行", "外部匹配", read),
 	endpoint("GET admin/curation/relaxed-matches", "list_relaxed_matches", "列出放宽匹配的发行", "外部匹配", read, pageNumber, pageSize, optional("scope", stringEnum(append(apicontract.RelaxedMatchScopes(), "")...))),
@@ -116,6 +117,8 @@ var Endpoints = []Endpoint{
 	endpoint("POST artists/{id}/merge", "merge_artist", "合并重复艺人", "重复艺人", reversible, revision, required("source_artist_id", text), required("source_expected_revision", integer)),
 	endpoint("POST artists/{id}/split-preview", "preview_artist_split", "预览艺人拆分并取得依据", "重复艺人", read, required("mode", stringEnum(apicontract.ArtistSplitModes()...)), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema)),
 	endpoint("POST artists/{id}/split", "split_artist", "拆分艺人署名", "重复艺人", write, revision, required("mode", stringEnum(apicontract.ArtistSplitModes()...)), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema), required("basis", text), required("target", splitTarget)),
+	endpoint("POST artists/{id}/aliases", "add_artist_alias", "添加艺人别名", "艺人", reversible, revision, required("name", text)),
+	endpoint("DELETE artists/{id}/aliases/{alias_id}", "remove_artist_alias", "删除艺人别名", "艺人", reversible, revision),
 	endpoint("PATCH artists/{id}/name", "rename_artist", "更新艺人名称", "重复艺人", reversible, revision, required("mode", stringEnum(apicontract.ArtistRenameModes()...)), optional("name", text)),
 	endpoint("POST artists/{id}/candidate-ignore", "ignore_artist_candidate", "忽略或恢复重复艺人候选", "重复艺人", reversible, revision, required("other_artist_id", text), required("other_expected_revision", integer), required("key_pairs", keyPairs), required("ignored", boolean)),
 

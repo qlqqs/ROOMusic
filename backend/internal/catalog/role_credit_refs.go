@@ -69,7 +69,8 @@ func (s *Store) loadCreditArtistRefsBatch(ctx context.Context, targets []creditA
 		if err := rows.Scan(&i, &refs); err != nil {
 			return err
 		}
-		targets[i].credit.ArtistRefs, err = decodeArtistRefs(refs)
+		credit := targets[i].credit
+		credit.ArtistRefs, err = decodeTrackArtistRefs(refs, &credit.Name)
 		if err != nil {
 			return err
 		}

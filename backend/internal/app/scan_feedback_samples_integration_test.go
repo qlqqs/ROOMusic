@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -135,8 +136,9 @@ func recordScanFeedbackCatalogSamples(t *testing.T, samples *apiSampleRecorder) 
 	if prepared.Code != 200 {
 		t.Fatalf("prepare claim album: %s", prepared.Body.String())
 	}
+	// 两轨标签对厂牌的写法不同，扫描报告要覆盖真正需要关注的字段。
 	for n := 1; n <= 2; n++ {
-		env.write(t, "replaced", n, byte(100+n), "New")
+		env.write(t, "replaced", n, byte(100+n), "New", fmt.Sprintf("LABEL=合成厂牌 %d", n))
 	}
 	env.write(t, "updated", 1, 21, "Updated")
 	// missing 根内文件只在测试临时目录删除。
@@ -146,6 +148,10 @@ func recordScanFeedbackCatalogSamples(t *testing.T, samples *apiSampleRecorder) 
 	if status := waitForScanToFinish(t, app, scanID); status != "succeeded" {
 		t.Fatalf("scan=%s", status)
 	}
+	target, _ := env.releaseIDs(t, "replaced")
+	newAlbum, _ := env.releaseIDs(t, "new")
+	// 报告读取当前目录投影。模拟识别已经查过但没有匹配，以展示真实标签冲突。
+	testsupport.CompleteAttentionFixture(t, app.database, target, newAlbum, updated)
 	reportPath := "/api/v1/scans/" + scanID + "/report"
 	ready := call("report-ready", reportPath, &env.admin, 200)
 	assertScanFeedbackCounts(t, decodeJSONMap(t, ready), [3]int{2, 1, 1}, [3]int{3, 1, 4})
@@ -158,14 +164,12 @@ func recordScanFeedbackCatalogSamples(t *testing.T, samples *apiSampleRecorder) 
 	mustExec(t, app, `UPDATE scan_reports SET diagnostics_recorded=100,diagnostics_may_be_truncated=true WHERE scan_run_id=$1`, scanID)
 	call("report-issues-truncated", reportPath, &env.admin, 200)
 	mustExec(t, app, `UPDATE scan_reports SET diagnostics_recorded=2,diagnostics_may_be_truncated=false WHERE scan_run_id=$1`, scanID)
-	target, _ := env.releaseIDs(t, "replaced")
 	preview := decodeJSONMap(t, app.request(t, http.MethodGet, claimPreviewPath(target, old), nil, &env.admin, nil))
 	response := app.request(t, http.MethodPost, claimPath(target), claimBody(int64(preview["revision"].(float64)), int64(preview["source_revision"].(float64)), old, preview["token"].(string)), &env.admin, idempotencyHeader(uuid.New()))
 	if response.Code != 200 {
 		t.Fatalf("claim: %s", response.Body.String())
 	}
 	call("report-after-claim", reportPath, &env.admin, 200)
-	newAlbum, _ := env.releaseIDs(t, "new")
 	newGroup, _ := scanFeedbackReleaseState(t, app, newAlbum)
 	_, targetRevision := scanFeedbackReleaseState(t, app, target)
 	joined := app.request(t, http.MethodPost, "/api/v1/releases/"+target+"/group", joinBody(targetRevision, newGroup), &env.admin, idempotencyHeader(uuid.New()))
@@ -174,6 +178,7 @@ func recordScanFeedbackCatalogSamples(t *testing.T, samples *apiSampleRecorder) 
 	}
 	call("report-current-group-changed", reportPath, &env.admin, 200)
 	mustExec(t, app, `UPDATE tracks SET source_status='missing' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, target)
+	refreshFixtureLayers(t, app, target)
 	call("report-historical-invisible", reportPath, &env.admin, 200)
 	// 非成功报告的形状与已提交变更相同，但不声称完成全根 missing 对账。
 	mustExec(t, app, `UPDATE scan_runs SET status='incomplete',progress_bp=9000,report_state='partial' WHERE id=$1`, scanID)

@@ -43,6 +43,9 @@
       "label": {
         "layer": "scan"
       },
+      "release_date": {
+        "layer": "scan"
+      },
       "title": {
         "layer": "scan"
       },
@@ -341,6 +344,12 @@
         "value": "Sample Label"
       },
       {
+        "field": "release_date",
+        "layer": "scan",
+        "overridden": [],
+        "value": "1998"
+      },
+      {
         "field": "title",
         "layer": "scan",
         "overridden": [],
@@ -637,7 +646,7 @@
         "value": "1"
       }
     ],
-    "release_date": null,
+    "release_date": "1998",
     "revision": 1,
     "source_type": null,
     "title": "Sample Symphonies",

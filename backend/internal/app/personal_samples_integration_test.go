@@ -10,12 +10,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 // 样本全部经过真实 app handler；仅对本能力清单写入，绝不清空共享样本目录。
 func TestPostgreSQLPersonalAPIResponseSamples(t *testing.T) {
 	f := newPersonalFixture(t, 3)
+	testsupport.CompleteAttentionFixture(t, f.app.database, f.releases...)
 	recorder := newAPISampleRecorder(t, f.app)
 	recorder.forbid(f.user.token)
 	recordPersonalFavoriteSamples(t, f, recorder)
@@ -51,6 +53,7 @@ func recordPersonalFavoriteSamples(t *testing.T, f *personalFixture, s *apiSampl
 	record("favorites/lookup", "POST", favoritesURL+"/lookup", map[string]any{"track_ids": []string{f.tracks[0], f.tracks[1], f.tracks[0]}, "group_ids": f.groups[:2]}, 200)
 	record("favorites/queue", "GET", favoritesURL+"/tracks/queue", nil, 200)
 	mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1::uuid`, f.tracks[0])
+	refreshFixtureLayers(t, f.app, f.releases[0])
 	record("favorites/tracks-missing", "GET", favoritesURL+"/tracks", nil, 200)
 	record("favorites/albums-unavailable", "GET", favoritesURL+"/albums", nil, 200)
 	record("favorites/queue-missing", "GET", favoritesURL+"/tracks/queue", nil, 200)
@@ -59,6 +62,7 @@ func recordPersonalFavoriteSamples(t *testing.T, f *personalFixture, s *apiSampl
 	record("favorites/track-delete-repeated", "DELETE", trackURL, nil, 200)
 	record("favorites/album-delete", "DELETE", albumURL, nil, 200)
 	mustExec(t, f.app, `UPDATE tracks SET source_status='present' WHERE id=$1::uuid`, f.tracks[0])
+	refreshFixtureLayers(t, f.app, f.releases[0])
 	record("errors/personal-invalid-input", "PUT", favoritesURL+"/tracks/invalid", nil, 400)
 	s.record("errors/personal-invalid-json", personalRaw(f.app, "POST", favoritesURL+"/lookup", "{}{}", &f.user, nil), 400)
 	record("errors/personal-invalid-pagination", "GET", favoritesURL+"/tracks?page=0", nil, 400)
@@ -122,6 +126,7 @@ func recordPersonalRatingViewSamples(t *testing.T, f *personalFixture, s *apiSam
 		VALUES($1,'合成评分艺人','合成评分艺人','合成评分艺人','#',1)`, artist)
 	set("/artists/"+artist, 3)
 	mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1`, f.tracks[0])
+	refreshFixtureLayers(t, f.app, f.releases[0])
 
 	s.record("ratings/tracks", f.call("GET", ratingsURL+"/tracks?min_rating=4", nil), 200)
 	s.record("ratings/albums", f.call("GET", ratingsURL+"/albums", nil), 200)
@@ -159,10 +164,12 @@ func recordPersonalPlaylistSamples(t *testing.T, f *personalFixture, s *apiSampl
 	record("playlists/queue", "GET", base+"/queue", nil, 200)
 	record("playlists/containing-track", "GET", playlistsURL+"/containing-track/"+f.tracks[0], nil, 200)
 	mustExec(t, f.app, `UPDATE tracks SET duration_seconds=NULL,source_status='missing' WHERE id=$1::uuid`, f.tracks[1])
+	refreshFixtureLayers(t, f.app, f.releases[1])
 	record("playlists/list-unknown-duration", "GET", playlistsURL, nil, 200)
 	record("playlists/items-missing", "GET", base+"/items", nil, 200)
 	record("playlists/queue-missing", "GET", base+"/queue", nil, 200)
 	mustExec(t, f.app, `UPDATE tracks SET duration_seconds=120,source_status='present' WHERE id=$1::uuid`, f.tracks[1])
+	refreshFixtureLayers(t, f.app, f.releases[1])
 	renamed := record("playlists/rename", "PATCH", base, map[string]any{"expected_revision": 1, "name": "书房聆听"}, 200)
 	p = personalState(t, renamed)
 	record("playlists/rename-noop", "PATCH", base, map[string]any{"expected_revision": p.Revision, "name": " 书房聆听 "}, 200)

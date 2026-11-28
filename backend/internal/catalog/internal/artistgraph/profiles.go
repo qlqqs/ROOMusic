@@ -61,7 +61,7 @@ func refreshProfiles(ctx context.Context, tx *sql.Tx, ids []string, gen int64) e
  )`
 	}
 	// 每 subject/name 跨角色一票；全体去重票减去非 present 去重票。
-	rows, err := tx.QueryContext(ctx, `WITH `+absentCTE+allTrackCounts+`, absent_track_counts AS (
+	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE `+absentCTE+allTrackCounts+`, absent_track_counts AS (
  SELECT c.artist_id,c.name_id,count(DISTINCT c.track_id) AS votes FROM artist_effective_credits c
  JOIN `+absentSource+` t ON t.id=c.track_id WHERE c.artist_id=ANY($1::uuid[])`+absentFilter+`
  GROUP BY c.artist_id,c.name_id
@@ -92,8 +92,14 @@ func refreshProfiles(ctx context.Context, tx *sql.Tx, ids []string, gen int64) e
  SELECT artist_id,name_id,NULL::uuid AS source_artist_id,spelling AS original FROM named
  UNION ALL SELECT redirect_artist_id,NULL,artist_id,display_name FROM artist_overrides
  WHERE redirect_artist_id=ANY($1::uuid[]) AND display_name IS NOT NULL
- ), name_lists AS (SELECT artist_id,jsonb_agg(jsonb_build_object('name_id',name_id,'source_artist_id',source_artist_id,'original',original)) AS names
- FROM search_names GROUP BY artist_id)
+ ), alias_family(artist_id,member_id) AS (
+ SELECT id,id FROM unnest($1::uuid[]) ids(id)
+ UNION SELECT f.artist_id,o.artist_id FROM alias_family f JOIN artist_overrides o ON o.redirect_artist_id=f.member_id
+ ), all_search_names AS (
+ SELECT s.*,NULL::uuid AS manual_alias_id FROM search_names s
+ UNION ALL SELECT f.artist_id,NULL,NULL,m.name,m.id FROM alias_family f JOIN artist_manual_aliases m ON m.artist_id=f.member_id
+ ), name_lists AS (SELECT artist_id,jsonb_agg(jsonb_build_object('name_id',name_id,'source_artist_id',source_artist_id,'original',original,'manual_alias_id',manual_alias_id)) AS names
+ FROM all_search_names GROUP BY artist_id)
  SELECT a.id::text,COALESCE(pop.external_name,pop.spelling,fallback.spelling,a.initial_name),o.display_name,COALESCE(n.names,'[]'::jsonb),catalog_list_sort_key(COALESCE(o.display_name,pop.external_name,pop.spelling,fallback.spelling,a.initial_name)) FROM artists a
  LEFT JOIN artist_overrides o ON o.artist_id=a.id
  LEFT JOIN popular pop ON pop.artist_id=a.id
@@ -172,6 +178,7 @@ func refreshProfiles(ctx context.Context, tx *sql.Tx, ids []string, gen int64) e
 type searchName struct {
 	ArtistID       string   `json:"artist_id"`
 	NameID         *string  `json:"name_id"`
+	ManualAliasID  *string  `json:"manual_alias_id"`
 	SourceArtistID *string  `json:"source_artist_id"`
 	Original       string   `json:"original"`
 	Normalized     string   `json:"normalized"`
@@ -188,9 +195,9 @@ func refreshSearchNames(ctx context.Context, tx *sql.Tx, ids []string, gen int64
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO artist_search_names(artist_id,name_id,source_artist_id,original_value,normalized_value,normalization_version,projection_generation,short_grams,loose_value,loose_grams,compact_value,compact_grams)
- SELECT v.artist_id,v.name_id,v.source_artist_id,v.original,v.normalized,$2,$3,v.grams,NULLIF(v.loose,''),v.loose_grams,NULLIF(v.compact,''),v.compact_grams FROM jsonb_to_recordset($1::jsonb)
- AS v(artist_id uuid,name_id uuid,source_artist_id uuid,original text,normalized text,grams text[],loose text,loose_grams text[],compact text,compact_grams text[]) WHERE v.normalized<>''`, string(data), textnorm.Version, gen)
+	_, err = tx.ExecContext(ctx, `INSERT INTO artist_search_names(artist_id,name_id,source_artist_id,manual_alias_id,original_value,normalized_value,normalization_version,projection_generation,short_grams,loose_value,loose_grams,compact_value,compact_grams)
+ SELECT v.artist_id,v.name_id,v.source_artist_id,v.manual_alias_id,v.original,v.normalized,$2,$3,v.grams,NULLIF(v.loose,''),v.loose_grams,NULLIF(v.compact,''),v.compact_grams FROM jsonb_to_recordset($1::jsonb)
+ AS v(artist_id uuid,name_id uuid,source_artist_id uuid,manual_alias_id uuid,original text,normalized text,grams text[],loose text,loose_grams text[],compact text,compact_grams text[]) WHERE v.normalized<>''`, string(data), textnorm.Version, gen)
 	return err
 }
 

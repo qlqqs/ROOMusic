@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
@@ -35,22 +36,12 @@ func (s *Store) canonicalArtist(ctx context.Context, id string) (string, error) 
 	return "", ErrArtistNotFound
 }
 
-// 同一名字键的全部写法一起展示；作用域拆开的同名身份也保留该键的写法。
-const artistNamesCTE = `artist_family(id) AS (
- SELECT $1::uuid UNION SELECT o.artist_id FROM artist_overrides o JOIN artist_family f ON o.redirect_artist_id=f.id
-), artist_names_selected AS MATERIALIZED (
- SELECT n.id,n.key_id,n.spelling,n.origin FROM artist_names n JOIN artist_name_keys k ON k.id=n.key_id
- LEFT JOIN artist_name_bindings b ON b.key_id=k.id
- WHERE COALESCE(b.artist_id,k.initial_artist_id) IN (SELECT id FROM artist_family)
- OR EXISTS (SELECT 1 FROM artist_effective_credits e JOIN artist_names en ON en.id=e.name_id WHERE e.artist_id=$1::uuid AND en.key_id=n.key_id)
-)`
-
 func (s *Store) artistNames(ctx context.Context, id string, page, size int) (ArtistPage[ArtistName], error) {
 	result := ArtistPage[ArtistName]{ArtistID: id, Items: []ArtistName{}, Pagination: ArtistPagination{Page: page, PageSize: size}}
-	if err := s.database.QueryRowContext(ctx, `WITH RECURSIVE `+artistNamesCTE+` SELECT count(*) FROM artist_names_selected`, id).Scan(&result.Pagination.Total); err != nil {
+	if err := s.database.QueryRowContext(ctx, `WITH RECURSIVE `+artistgraph.NamesCTE+` SELECT count(*) FROM artist_names_selected`, id).Scan(&result.Pagination.Total); err != nil {
 		return result, err
 	}
-	rows, err := s.database.QueryContext(ctx, `WITH RECURSIVE `+artistNamesCTE+`
+	rows, err := s.database.QueryContext(ctx, `WITH RECURSIVE `+artistgraph.NamesCTE+`
  SELECT n.id::text,n.key_id::text,n.spelling,n.spelling=p.effective_display_name,n.origin
  FROM artist_names_selected n JOIN artist_profiles p ON p.artist_id=$1::uuid
  ORDER BY n.key_id,n.spelling COLLATE "C",n.id LIMIT $2 OFFSET $3`, id, size, (page-1)*size)

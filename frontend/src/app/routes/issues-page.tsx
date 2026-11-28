@@ -14,7 +14,7 @@ export function IssuesPage({ search }: { search: IssuesSearch }) {
   const commands = useReleaseCommands({ refresh, onMoved: stayOnPage });
   return (
     <Page title="元数据">
-      <IssuesView search={search} commands={commands} />
+      <IssuesView search={search} commands={commands} refresh={refresh} />
     </Page>
   );
 }

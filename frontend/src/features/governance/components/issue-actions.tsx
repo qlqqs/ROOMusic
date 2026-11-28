@@ -1,12 +1,12 @@
 import { BadgeCheck, PencilLine, Undo2 } from "lucide-react";
-import { correctableFieldOf } from "../labels";
 import { reasonCodeLabel } from "../../catalog";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui";
-import type { CorrectableField, FieldIssueDTO, ReleaseIssuesDTO } from "../api/decoders";
+import type { CorrectableField, FieldIssueDTO, ReleaseIssuesDTO, TrackCorrectableField } from "../api/decoders";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
-import { correctionFieldLabels, reviewIssueLabel } from "../labels";
+import { correctableFieldOf, correctionFieldLabels, reviewIssueLabel, trackCorrectableFieldOf, trackFieldLabels } from "../labels";
 import { EditReleaseDialog } from "./edit-release-dialog";
+import { EditTrackDialog } from "./edit-track-dialog";
 import type { ReviewSubject } from "./release-issues-detail";
 import styles from "./issue-actions.module.css";
 
@@ -68,36 +68,72 @@ export function ReviewAction({ subject, release, commands }: { subject: ReviewSu
   );
 }
 
+type Editing =
+  | { kind: "release"; focus: CorrectableField | null; reason: string | null }
+  | { kind: "track"; trackId: string; trackTitle: string; focus: TrackCorrectableField; reason: string | null };
+
 /**
- * 字段问题的处理：头部一个“编辑发行信息”（一次改完，与专辑详情里的同一个对话框），每个不能核对的字段行尾一个铅笔图标，
- * 打开同一个对话框并定位到这个字段（带金色框）。保存成功后问题页重新读取，结果提示在详情上方。
+ * 字段问题的处理：头部一个“编辑发行信息”（一次改完，与专辑详情里的同一个对话框）；每个字段行一个铅笔图标，
+ * 打开对应的对话框并定位到这个字段（带金色框）：曲目字段打开那首曲目的“修正曲目信息”，发行字段打开编辑发行信息；不能人工修改的字段没有铅笔。
+ * 可以核对的字段也有铅笔：核对只是确认当前值，值不对时要能直接改。保存成功后问题页重新读取，结果提示在详情上方。
  */
-export function useFieldIssueActions({ release, commands }: { release: ReleaseRef; commands: ReleaseCommands }) {
-  const [editing, setEditing] = useState<{ focus: CorrectableField | null; reason: string | null } | null>(null);
-  const open = (focus: CorrectableField | null, reason: string | null = null) => {
+export function useFieldIssueActions({ release, commands, refresh }: { release: ReleaseRef; commands: ReleaseCommands; refresh: () => Promise<unknown> | void }) {
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const open = (next: Editing) => {
     commands.dismiss();
-    setEditing({ focus, reason });
+    setEditing(next);
   };
   return {
     header: (
-      <Button icon={<PencilLine size={16} />} onClick={() => open(null)}>
+      <Button icon={<PencilLine size={16} />} onClick={() => open({ kind: "release", focus: null, reason: null })}>
         编辑发行信息
       </Button>
     ),
     field: (field: FieldIssueDTO) => {
+      const reason = field.reason_code === null ? null : reasonCodeLabel(field.reason_code);
+      if (field.track_id !== null && field.track_id !== undefined) {
+        // 曲目上不能人工修改的字段（时长、ISRC 等）没有铅笔，只能核对。
+        const trackField = trackCorrectableFieldOf(field.field);
+        if (trackField === null) return null;
+        const trackId = field.track_id;
+        const trackTitle = field.track_title ?? "";
+        const name = trackFieldLabels[trackField] ?? trackField;
+        return (
+          <Button
+            variant="icon"
+            icon={<PencilLine size={16} />}
+            label={`在修正曲目信息里修改${trackTitle === "" ? "" : `《${trackTitle}》的`}${name}`}
+            tooltip="在修正曲目信息里修改"
+            onClick={() => open({ kind: "track", trackId, trackTitle, focus: trackField, reason })}
+          />
+        );
+      }
       const target = correctableFieldOf(field.field);
-      const name = target === null ? field.field : correctionFieldLabels[target];
-      return <Button variant="icon" icon={<PencilLine size={16} />} label={`在编辑发行信息里处理${name}`} tooltip="在编辑发行信息里修改或确认" onClick={() => open(target, field.reason_code === null ? null : reasonCodeLabel(field.reason_code))} />;
+      if (target === null) return null;
+      return (
+        <Button
+          variant="icon"
+          icon={<PencilLine size={16} />}
+          label={`在编辑发行信息里处理${correctionFieldLabels[target]}`}
+          tooltip="在编辑发行信息里修改或确认"
+          onClick={() => open({ kind: "release", focus: target, reason })}
+        />
+      );
     },
     dialog: (
-      <EditReleaseDialog
-        open={editing !== null}
-        release={{ id: release.release_id, title: release.title }}
-        commands={commands}
-        focusField={editing?.focus ?? null}
-        focusReason={editing?.reason ?? null}
-        onClose={() => setEditing(null)}
-      />
+      <>
+        <EditReleaseDialog
+          open={editing?.kind === "release"}
+          release={{ id: release.release_id, title: release.title }}
+          commands={commands}
+          focusField={editing?.kind === "release" ? editing.focus : null}
+          focusReason={editing?.kind === "release" ? editing.reason : null}
+          onClose={() => setEditing(null)}
+        />
+        {editing?.kind === "track" ? (
+          <EditTrackDialog trackId={editing.trackId} trackTitle={editing.trackTitle} focusField={editing.focus} focusReason={editing.reason} refresh={refresh} onClose={() => setEditing(null)} />
+        ) : null}
+      </>
     ),
   };
 }

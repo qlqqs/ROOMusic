@@ -887,6 +887,30 @@ func repairM4AMoov(codec string, channels, bitDepth, sampleRate, duration uint32
 
 // repairM4AMoovWithItems 与 repairM4AMoov 相同，并把 extraItems（已编码的 ilst 子 atom）追加到标签列表末尾。
 func repairM4AMoovWithItems(codec string, channels, bitDepth, sampleRate, duration uint32, title, artist, album, albumArtist string, extraItems []byte) []byte {
+	items := make([]byte, 0)
+	for _, item := range []struct {
+		name  string
+		value string
+	}{
+		{name: string([]byte{0xa9, 'n', 'a', 'm'}), value: title},
+		{name: string([]byte{0xa9, 'A', 'R', 'T'}), value: artist},
+		{name: string([]byte{0xa9, 'a', 'l', 'b'}), value: album},
+		{name: "aART", value: albumArtist},
+	} {
+		if item.value != "" {
+			items = append(items, repairM4AAtom(item.name, repairM4AData(1, []byte(item.value)))...)
+		}
+	}
+	trackValue := []byte{0, 0, 0, 2, 0, 10, 0, 0}
+	discValue := []byte{0, 0, 0, 1, 0, 2, 0, 0}
+	items = append(items, repairM4AAtom("trkn", repairM4AData(0, trackValue))...)
+	items = append(items, repairM4AAtom("disk", repairM4AData(0, discValue))...)
+	items = append(items, repairM4AAtom("covr", repairM4AData(13, []byte{0xff, 0xd8, 0xff, 0xd9}))...)
+	items = append(items, extraItems...)
+	return repairM4AMoovWithTagItems(codec, channels, bitDepth, sampleRate, duration, items)
+}
+
+func repairM4AMoovWithTagItems(codec string, channels, bitDepth, sampleRate, duration uint32, items []byte) []byte {
 	mvhdPayload := make([]byte, 20)
 	binary.BigEndian.PutUint32(mvhdPayload[12:16], 44100)
 	binary.BigEndian.PutUint32(mvhdPayload[16:20], duration)
@@ -916,26 +940,6 @@ func repairM4AMoovWithItems(codec string, channels, bitDepth, sampleRate, durati
 	minf := repairM4AAtom("minf", stbl)
 	mdia := repairM4AAtom("mdia", append(repairM4AAtom("mdhd", mvhdPayload), minf...))
 	trak := repairM4AAtom("trak", mdia)
-	items := make([]byte, 0)
-	for _, item := range []struct {
-		name  string
-		value string
-	}{
-		{name: string([]byte{0xa9, 'n', 'a', 'm'}), value: title},
-		{name: string([]byte{0xa9, 'A', 'R', 'T'}), value: artist},
-		{name: string([]byte{0xa9, 'a', 'l', 'b'}), value: album},
-		{name: "aART", value: albumArtist},
-	} {
-		if item.value != "" {
-			items = append(items, repairM4AAtom(item.name, repairM4AData(1, []byte(item.value)))...)
-		}
-	}
-	trackValue := []byte{0, 0, 0, 2, 0, 10, 0, 0}
-	discValue := []byte{0, 0, 0, 1, 0, 2, 0, 0}
-	items = append(items, repairM4AAtom("trkn", repairM4AData(0, trackValue))...)
-	items = append(items, repairM4AAtom("disk", repairM4AData(0, discValue))...)
-	items = append(items, repairM4AAtom("covr", repairM4AData(13, []byte{0xff, 0xd8, 0xff, 0xd9}))...)
-	items = append(items, extraItems...)
 	meta := repairM4AAtom("meta", append([]byte{0, 0, 0, 0}, repairM4AAtom("ilst", items)...))
 	udta := repairM4AAtom("udta", meta)
 	return repairM4AAtom("moov", append(mvhd, append(trak, udta...)...))

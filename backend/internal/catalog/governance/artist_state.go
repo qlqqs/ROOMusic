@@ -134,6 +134,7 @@ type artistRecordState struct {
 	Bindings      []artistBindingState    `json:"bindings"`
 	Assignments   []artistAssignmentState `json:"assignments"`
 	Ignores       []artistIgnoreState     `json:"ignores,omitempty"`
+	Alias         *artistAliasState       `json:"alias,omitempty"`
 	Changes       any                     `json:"changes,omitempty"`
 }
 

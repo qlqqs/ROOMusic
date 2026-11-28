@@ -209,7 +209,7 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID, trackID string)
 		t.id::text,t.title,t.artist,t.position,t.relative_path,t.source_kind,
 		NULLIF(dd.duration_seconds,0),NULLIF(BTRIM(t.codec),''),NULLIF(t.bit_depth,0),NULLIF(t.sample_rate,0),NULLIF(t.channels,0),NULLIF(t.bitrate,0),
 		t.cue_index_frames,t.cue_end_frames,NULLIF(BTRIM(t.cue_isrc),''),`+releasesql.TrackArtistRefsProjection+`,
-		t.work_index,t.work_title,t.movement_title,
+		`+releasesql.TrackArtistTagText+`,t.work_index,t.work_title,t.movement_title,
  coalesce((SELECT nullif(value,'null'::jsonb) FROM catalog_field_layers WHERE track_id=t.id AND field='works' AND shown),'[]')
 		FROM media m
 		JOIN track_effective t ON t.medium_id=m.id AND t.source_status='present'
@@ -237,6 +237,7 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID, trackID string)
 		var mediumID, mediumTitle, trackID, trackTitle, trackArtist, sourcePath, sourceKind string
 		var mediumPosition, trackPosition int
 		var works, artistRefs []byte
+		var tagText *string
 		var duration sql.NullFloat64
 		var codec, isrc, workTitle, movementTitle sql.NullString
 		var bitDepth, sampleRate, channels, bitrate, cueIndex, cueEnd, workIndex sql.NullInt64
@@ -244,7 +245,7 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID, trackID string)
 			&mediumID, &mediumPosition, &mediumTitle,
 			&trackID, &trackTitle, &trackArtist, &trackPosition, &sourcePath, &sourceKind,
 			&duration, &codec, &bitDepth, &sampleRate, &channels, &bitrate,
-			&cueIndex, &cueEnd, &isrc, &artistRefs,
+			&cueIndex, &cueEnd, &isrc, &artistRefs, &tagText,
 			&workIndex, &workTitle, &movementTitle, &works,
 		); err != nil {
 			return nil, err
@@ -283,10 +284,12 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID, trackID string)
 				Movement: releasesql.StringPointerFromNull(movementTitle),
 			}
 		}
-		track.ArtistRefs, err = decodeTrackArtistRefs(artistRefs, &track.Artist)
+		projection, err := readArtistProjection(artistRefs)
 		if err != nil {
 			return nil, err
 		}
+		track.ArtistRefs = projection.displayRefs()
+		track.Artist = projection.displayText(track.Artist, tagText, track.ArtistRefs)
 		if strings.Contains(strings.ToLower(sourceKind), "cue") || cueIndex.Valid || cueEnd.Valid || isrc.Valid {
 			track.Cue = &ReleaseCue{
 				IndexFrames: releasesql.IntPointerFromNull(cueIndex),
@@ -413,7 +416,7 @@ func (s *Store) loadReleaseCredits(ctx context.Context, releaseID string) ([]Rel
 		if err := rows.Scan(&credit.Role, &credit.Name, &credit.Detail, &refs); err != nil {
 			return nil, err
 		}
-		credit.ArtistRefs, err = decodeArtistRefs(refs)
+		credit.ArtistRefs, err = decodeArtistRefsForDisplay(refs, &credit.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -532,6 +535,17 @@ func (columns *ReleaseSummaryColumns) Summary() (ReleaseSummary, error) {
 	if err != nil {
 		return ReleaseSummary{}, err
 	}
+	return result, nil
+}
+
+// MetadataSummary 为元数据核对页保留有效字段的文字，链接仍指向当前艺人身份。
+func (columns *ReleaseSummaryColumns) MetadataSummary() (ReleaseSummary, error) {
+	result, err := columns.Summary()
+	if err != nil {
+		return ReleaseSummary{}, err
+	}
+	result.Artist = columns.result.Artist
+	result.AlbumArtist = releasesql.StringPointerFromNull(columns.albumArtist)
 	return result, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -22,6 +23,7 @@ type groupedRelease struct {
 	year      any
 	createdAt string
 	tracks    []string
+	trackIDs  []string
 	uncertain int
 }
 
@@ -52,6 +54,9 @@ func insertGroupedRelease(t *testing.T, application *integrationTestApplication,
 	}
 	for index, status := range spec.tracks {
 		trackID := uuid.New()
+		if len(spec.trackIDs) != 0 {
+			trackID = spec.trackIDs[index]
+		}
 		if _, err := application.database.Exec(`INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind,source_identity)
 			VALUES($1::uuid,$2::uuid,$3,$4,$5,1,$6::uuid,$7,$8,NOW(),'physical',$9)`,
 			trackID, mediumID, index+1, fmt.Sprintf("%s track %d", spec.title, index+1), spec.artist, rootID, releaseID+"/"+fmt.Sprint(index)+".flac", status, rootID+":physical:v1:"+trackID); err != nil {
@@ -125,6 +130,7 @@ func TestPostgreSQLReleaseGroupListMirrorsReleaseList(t *testing.T) {
 		VALUES($1::uuid,$2,'image/webp',640,480,'mirror-cover.webp','embedded')`, releaseIDs["Gamma"], strings.Repeat("c", 64)); err != nil {
 		t.Fatalf("insert artwork fixture: %v", err)
 	}
+	testsupport.CompleteAttentionFixture(t, application.database, releaseIDs["Beta 专辑"], releaseIDs["Gamma"], releaseIDs["Hidden Shell"])
 	groupOf := map[string]string{}
 	rows, err := application.database.Query(`SELECT id::text,group_id::text FROM releases`)
 	if err != nil {
@@ -219,9 +225,11 @@ func TestPostgreSQLReleaseGroupRepresentativeAndCounts(t *testing.T) {
 
 	// 组 E：attention 只来自非代表版本；组 F：attention 只来自不可见成员。
 	_, groupE := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Calm Representative", artist: "Artist", year: 1990, tracks: []string{"present"}})
-	insertGroupedRelease(t, application, rootID, groupedRelease{groupID: groupE, title: "Uncertain Member", artist: "Artist", year: 2005, tracks: []string{"present"}, uncertain: 2})
+	uncertainMember, _ := insertGroupedRelease(t, application, rootID, groupedRelease{groupID: groupE, title: "Uncertain Member", artist: "Artist", year: 2005, tracks: []string{"present"}, uncertain: 2})
 	_, groupF := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Quiet Group", artist: "Artist", year: 1990, tracks: []string{"present"}})
-	insertGroupedRelease(t, application, rootID, groupedRelease{groupID: groupF, title: "Noisy Hidden Member", artist: "Artist", year: 2005, tracks: []string{"missing"}, uncertain: 3})
+	noisyHidden, _ := insertGroupedRelease(t, application, rootID, groupedRelease{groupID: groupF, title: "Noisy Hidden Member", artist: "Artist", year: 2005, tracks: []string{"missing"}, uncertain: 3})
+	testsupport.CompleteAttentionFixture(t, application.database, original, hidden, uncertainMember, noisyHidden)
+	b3RequireCount(t, application, 4, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1`, noisyHidden)
 
 	var all releaseGroupListResponse
 	getJSON(t, application, &user, "/api/v1/release-groups?page_size=100", &all)
@@ -306,18 +314,21 @@ func TestPostgreSQLReleaseGroupRepresentativeAndCounts(t *testing.T) {
 
 	// 成员数超过上限：详情只返回前 100 条，release_count 仍是完整数量。
 	_, bigGroup := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Big Group 000", artist: "Artist", year: 1900, tracks: []string{"present"}})
-	if _, err := application.database.Exec(`WITH inserted AS (
+	var addedReleaseIDs string
+	if err := application.database.QueryRow(`WITH inserted AS (
 			INSERT INTO releases(id,group_id,title,artist,year,created_at,source_root_id,relative_directory,candidate_anchor,candidate_kind)
 			SELECT gen_random_uuid(),$1::uuid,'Big Group ' || LPAD(n::text,3,'0'),'Artist',1900+n,'2026-05-01T00:00:00Z',$2::uuid,'big','big-' || n,'ordinary_directory'
 			FROM generate_series(1,100) n
 			RETURNING id
 		), media_rows AS (
 			INSERT INTO media(id,release_id,position,title) SELECT gen_random_uuid(),id,1,'Medium' FROM inserted RETURNING id
-		)
-		INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind,source_identity)
-		SELECT gen_random_uuid(),id,1,'Track','Artist',1,$2::uuid,'big/' || id::text,'present',NOW(),'physical',$2::text || ':big:' || id::text FROM media_rows`, bigGroup, rootID); err != nil {
+		), track_rows AS (
+			INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind,source_identity)
+			SELECT gen_random_uuid(),id,1,'Track','Artist',1,$2::uuid,'big/' || id::text,'present',NOW(),'physical',$2::text || ':big:' || id::text FROM media_rows
+		) SELECT string_agg(id::text, ',') FROM inserted`, bigGroup, rootID).Scan(&addedReleaseIDs); err != nil {
 		t.Fatalf("insert oversized group: %v", err)
 	}
+	refreshFixtureLayers(t, application, strings.Split(addedReleaseIDs, ",")...)
 	var big catalog.ReleaseGroupDetail
 	getJSON(t, application, &user, "/api/v1/release-groups/"+bigGroup, &big)
 	if big.ReleaseCount != 101 || len(big.Releases) != 100 {

@@ -33,5 +33,8 @@ export const artistFailureMessages = {
   artist_catalog_not_ready: "艺人信息正在整理，请稍后再试。",
   invalid_artist_name: "名字不能为空，也不能太长。",
   no_changes: "没有需要修改的内容。",
+  alias_exists: "这位艺人已经有这个名字了。",
+  alias_in_use: "这个别名正被用作默认名称，先换一个默认名称再删。",
+  alias_not_found: "这个别名已经不在了，页面已刷新。",
   forbidden: "你没有权限做这个操作。",
 } as const;

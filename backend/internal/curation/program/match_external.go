@@ -15,13 +15,9 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-type ExternalMatchInput struct {
-	ReleaseID string `json:"release_id"`
-	Entity    string `json:"entity"`
-	MBID      string `json:"mbid"`
-}
+type ExternalMatchInput = curation.ExternalMatchInput
 
-func (in *ExternalMatchInput) normalize() error {
+func normalizeExternalInput(in *ExternalMatchInput) error {
 	if !uuid.Valid(in.ReleaseID) || !uuid.Valid(in.MBID) || in.Entity != "release" && in.Entity != "recording" {
 		return operations.Invalid("invalid_input", "请输入有效的发行编号、外部类型和 MusicBrainz 编号")
 	}
@@ -29,23 +25,11 @@ func (in *ExternalMatchInput) normalize() error {
 	return nil
 }
 
-type ExternalMatchPreview struct {
-	Target      string
-	Edition     curation.ExternalSummary
-	Level       string
-	MatchedMBID string
-	Changes     []MatchChange
-}
+type ExternalMatchPreview = curation.ExternalMatchPreview
 
-type ExternalMatchResult struct {
-	ExternalMatchInput
-	MatchApplied
-	Level       string `json:"level"`
-	MatchedMBID string `json:"matched_mbid"`
-	Message     string `json:"message"`
-}
+type ExternalMatchResult = curation.ExternalMatchResult
 
-func (in ExternalMatchInput) matchedMBID(m MatchResult) string {
+func matchedMBID(in ExternalMatchInput, m MatchResult) string {
 	if m.Level == "release_group" {
 		return m.GroupID
 	}
@@ -56,7 +40,7 @@ func externalSuppressed() error {
 	return operations.Conflict("suppressed", "这个对应已标记为不再提出，请先到自动整理设置的“不再提出”中清除")
 }
 
-func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput) (MatchPlan, curation.WorkState, error) {
+func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput, conflictOnly bool) (MatchPlan, curation.WorkState, error) {
 	var state curation.WorkState
 	// 此处直接读目录证据。预览也经过这里，不能登记自动字段作废操作。
 	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{in.ReleaseID}, m.writer.ArtworkExists)
@@ -86,6 +70,11 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 	} else if e.CandidateKind == "loose_unknown" {
 		return MatchPlan{}, state, operations.Invalid("invalid_input", "散曲须使用录音对应")
 	}
+	if conflictOnly {
+		if err := checkOpenMatchConflict(ctx, tx, in.ReleaseID); err != nil {
+			return MatchPlan{}, state, err
+		}
+	}
 	suppressed, err := curation.LinkSuppressed(ctx, tx, target, id, "musicbrainz", in.MBID)
 	if err != nil {
 		return MatchPlan{}, state, err
@@ -103,7 +92,15 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 }
 
 func (m *ModelMatcher) PreviewExternal(ctx context.Context, in ExternalMatchInput, actor string) (ExternalMatchPreview, error) {
-	if err := in.normalize(); err != nil {
+	return m.previewExternal(ctx, in, actor, false)
+}
+
+func (m *ModelMatcher) PreviewConflictExternal(ctx context.Context, in ExternalMatchInput, actor string) (ExternalMatchPreview, error) {
+	return m.previewExternal(ctx, in, actor, true)
+}
+
+func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInput, actor string, conflictOnly bool) (ExternalMatchPreview, error) {
+	if err := normalizeExternalInput(&in); err != nil {
 		return ExternalMatchPreview{}, err
 	}
 	tx, err := m.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -112,11 +109,11 @@ func (m *ModelMatcher) PreviewExternal(ctx context.Context, in ExternalMatchInpu
 	}
 	defer tx.Rollback()
 	ctx = curation.WithManualSourceActor(ctx, actor)
-	plan, _, err := m.planExternal(ctx, tx, in)
+	plan, _, err := m.planExternal(ctx, tx, in, conflictOnly)
 	if err != nil {
 		return ExternalMatchPreview{}, err
 	}
-	out := ExternalMatchPreview{Target: plan.Target, Edition: plan.write.links.External, Level: plan.match.Level, MatchedMBID: in.matchedMBID(plan.match)}
+	out := ExternalMatchPreview{Changes: []MatchChange{}, Target: plan.Target, Edition: plan.write.links.External, Level: plan.match.Level, MatchedMBID: matchedMBID(in, plan.match)}
 	if c := plan.match.Candidates[0]; c.Release != nil {
 		out.Edition = curation.ExternalSummary{Title: c.Title, Artist: c.Artist, Date: c.Date, Country: c.Country, DiscCount: len(c.Release.Media), TrackCount: c.TrackCount}
 	} else {
@@ -143,11 +140,11 @@ func (m *ModelMatcher) PreviewExternal(ctx context.Context, in ExternalMatchInpu
 
 func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string) (ExternalMatchResult, error) {
 	var out ExternalMatchResult
-	if err := in.normalize(); err != nil {
+	if err := normalizeExternalInput(&in); err != nil {
 		return out, err
 	}
-	if !uuid.Valid(actor) || !uuid.Valid(key) || origin.Source != "chat" && origin.Source != "mcp" {
-		return out, operations.Invalid("invalid_input", "操作者、幂等键或管家来源无效")
+	if !uuid.Valid(actor) || !uuid.Valid(key) || origin.Source != "web" && origin.Source != "chat" && origin.Source != "mcp" {
+		return out, operations.Invalid("invalid_input", "操作者、幂等键或操作来源无效")
 	}
 	ctx = curation.WithManualSourceActor(ctx, actor)
 	err := m.writer.MatchWrite(ctx, origin, requestID, func(tx *sql.Tx, writer *curation.Writer) error {
@@ -167,7 +164,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		if !errors.Is(err, operations.ErrNotFound) {
 			return err
 		}
-		plan, state, err := m.planExternal(ctx, tx, in)
+		plan, state, err := m.planExternal(ctx, tx, in, origin.Source == "web")
 		if err != nil {
 			return err
 		}
@@ -180,12 +177,32 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		scoped.writer = writer
 		opt := ApplyOptions{selectionTx: tx, groupChangeSource: origin.Source, Key: key, ConfirmedBy: actor, ConversationID: origin.ConversationID,
 			Source: curation.Source{Kind: "source", Provider: "steward", WriterLevel: catalog.LevelProgramExternal, Basis: "管家选定并通过 MusicBrainz 结构核对"}}
+		if origin.Source == "web" {
+			opt.Source.Provider = "musicbrainz"
+			opt.Source.Basis = "人工选定并通过 MusicBrainz 结构核对"
+		}
+		var previousConflict []byte
 		locked := false
 		opt.checkSelection = func(ctx context.Context, tx *sql.Tx) error {
 			if locked {
 				return nil
 			}
 			if err := lockExternalState(ctx, tx, plan.write.evidence, state); err != nil {
+				return err
+			}
+			if origin.Source == "web" {
+				if err := checkOpenMatchConflict(ctx, tx, in.ReleaseID); err != nil {
+					return err
+				}
+			}
+			// 收据随对应提交；撤销时重现原冲突及其文件依据。
+			if err := tx.QueryRowContext(ctx, `SELECT (SELECT jsonb_build_object('match',to_jsonb(m),
+ 'work',jsonb_build_object('file_digest',s.file_digest,'input_digest',s.input_digest,'identity_digest',s.identity_digest,
+ 'gap_digest',s.gap_digest,'match_rule_version',s.match_rule_version,'local_rule_version',s.local_rule_version,
+ 'next_attempt_at',s.next_attempt_at,'result',s.result-'judge'-'retry'))
+ FROM curation_release_match_results m JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id
+ WHERE m.release_id=$1 AND m.source='musicbrainz' AND m.status='conflict' AND m.selection IS NULL
+ AND s.file_digest=curation_release_file_digest(m.release_id) FOR UPDATE OF m)`, in.ReleaseID).Scan(&previousConflict); err != nil {
 				return err
 			}
 			locked = true
@@ -195,13 +212,15 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			if len(ids) == 0 {
 				return staleItem()
 			}
-			out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: MatchApplied{OperationID: ids[0], OperationIDs: ids}, Level: plan.match.Level, MatchedMBID: in.matchedMBID(plan.match), Message: "署名、封面等稍后自动补齐"}
+			out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: MatchApplied{OperationID: ids[0], OperationIDs: ids}, Level: plan.match.Level, MatchedMBID: matchedMBID(in, plan.match), Message: "署名、封面等稍后自动补齐"}
 			// 旧的冲突选择不属于这次新对应。
 			if _, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=NULL, checked_at=statement_timestamp() WHERE release_id=$1 AND source='musicbrainz'`, in.ReleaseID); err != nil {
 				return err
 			}
 			// 运行时也按首条操作的键恢复结果，整次执行的收据随结案一起落库。
-			_, err := tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb WHERE id=$1`, ids[0], jsonValue(out))
+			_, err := tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb,
+ before_state=CASE WHEN $3::jsonb IS NULL THEN before_state ELSE jsonb_set(before_state,'{previous_conflict}',$3::jsonb) END
+ WHERE id=$1`, ids[0], jsonValue(out), previousConflict)
 			return err
 		}
 		_, err = scoped.Apply(ctx, plan, opt)
@@ -243,6 +262,19 @@ func lockExternalState(ctx context.Context, tx *sql.Tx, e catalog.CurationEviden
  WHERE s.subject='release' AND s.target_id=$1 AND curation_release_file_digest(e.id)=$2 AND s.generation=$3 AND s.status=$4 FOR UPDATE OF s)`,
 		e.ID, e.FileDigest, state.Generation, state.Status).Scan(&valid)
 	if err == nil && !valid {
+		return staleItem()
+	}
+	return err
+}
+
+func checkOpenMatchConflict(ctx context.Context, tx *sql.Tx, id string) error {
+	var current bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_release_match_results m
+ JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id
+ WHERE m.release_id=$1 AND m.source='musicbrainz' AND m.status='conflict' AND m.selection IS NULL
+ AND s.file_digest=curation_release_file_digest(m.release_id)
+ AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=m.release_id))`, id).Scan(&current)
+	if err == nil && !current {
 		return staleItem()
 	}
 	return err

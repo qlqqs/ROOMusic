@@ -9,12 +9,9 @@ import (
 )
 
 func artistTagRole(key string) string {
-	key = strings.TrimPrefix(strings.TrimPrefix(strings.ToUpper(key), "TXXX:"), "----:")
-	switch key {
-	case "ARTIST", "TPE1", "IART", "©ART", "FEATURING":
-		return "track_artist"
-	case "ALBUMARTIST", "ALBUM_ARTIST", "ALBUM ARTIST", "TPE2", "AART", "ALBUMPERFORMER":
-		return "album_artist"
+	field := audioTagKeys[tagName(key)].field
+	if field == "track_artist" || field == "album_artist" {
+		return field
 	}
 	if assignments := creditTagRoles(key); len(assignments) > 0 {
 		return assignments[0].Role

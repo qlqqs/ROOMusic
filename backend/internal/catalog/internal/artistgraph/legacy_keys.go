@@ -102,7 +102,7 @@ func convergeAutomaticRoutes(ctx context.Context, tx *sql.Tx, routes []legacyRou
 	}
 	// 否定对使用名字比对键。V1 取已保存的历史键，V2 从原文重算比对键。
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,s.original_value,s.normalized_value,COALESCE(s.loose_value,''),s.normalization_version
- FROM unnest($1::uuid[],$2::uuid[]) r(id,artist_id) JOIN artist_search_names s USING(artist_id)`, ids, artists)
+ FROM unnest($1::uuid[],$2::uuid[]) r(id,artist_id) JOIN artist_search_names s USING(artist_id) WHERE s.manual_alias_id IS NULL`, ids, artists)
 	if err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func KnownName(ctx context.Context, tx *sql.Tx, raw string) (bool, error) {
 	variants := artistnames.PunctuationSpaceVariants(key)
 	var known, published bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM artist_name_keys WHERE normalization_version=$1 AND key_hash=$2 AND normalized_key=$3)
- OR EXISTS(SELECT FROM artist_search_names WHERE normalization_version=$1
+ OR EXISTS(SELECT FROM artist_search_names WHERE manual_alias_id IS NULL AND normalization_version=$1
  AND md5(normalized_value) IN (SELECT md5(v) FROM unnest($4::text[]) v) AND normalized_value=ANY($4)),
  published_textnorm_version=$1 FROM catalog_projection_state WHERE capability='artists'`, textnorm.Version, hash[:], key, variants).Scan(&known, &published)
 	if err != nil || known || (published && variants != nil) {
@@ -259,7 +259,7 @@ func KnownName(ctx context.Context, tx *sql.Tx, raw string) (bool, error) {
 	}
 	filter, arg := legacyKeyFilter(key)
 	rows, err := tx.QueryContext(ctx, `SELECT k.normalized_key FROM artist_name_keys k WHERE NOT $3 AND k.normalization_version=1 AND `+filter+`
- UNION ALL SELECT normalized_value FROM artist_search_names WHERE ((NOT $3 AND normalization_version=1) OR ($4 AND normalization_version=$5))
+ UNION ALL SELECT normalized_value FROM artist_search_names WHERE manual_alias_id IS NULL AND ((NOT $3 AND normalization_version=1) OR ($4 AND normalization_version=$5))
  AND replace(normalized_value,' ','')=replace($2,' ','')`, arg, key, published, variants == nil, textnorm.Version)
 	if err != nil {
 		return false, err

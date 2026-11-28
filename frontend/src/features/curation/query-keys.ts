@@ -9,7 +9,7 @@ export const curationKeys = {
   artistWebQueue: (generation: number) => viewerQueryKey(generation, "curation", "artist-web-queue"),
   /** 有冲突的专辑（外部匹配页），按类别与页。 */
   conflicts: (generation: number) => viewerQueryKey(generation, "curation", "conflicts"),
-  conflictPage: (generation: number, category: string, page: number) => viewerQueryKey(generation, "curation", "conflicts", category, page),
+  conflictPage: (generation: number, state: string, category: string, page: number) => viewerQueryKey(generation, "curation", "conflicts", state, category, page),
   /** 一张发行在各来源的识别结论（专辑详情的管理员区块）。 */
   matchResults: (generation: number, releaseId: string) => viewerQueryKey(generation, "curation", "match-results", releaseId),
   classifications: (generation: number) => viewerQueryKey(generation, "curation", "classifications"),

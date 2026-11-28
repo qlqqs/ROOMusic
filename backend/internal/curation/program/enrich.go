@@ -222,6 +222,16 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 			}
 			return err
 		}
+	} else if !u.programOnly {
+		// 查询出站后可能刚被人工确认不对应，在对应写锁内复核。
+		p.links.CheckEvidence = func(ctx context.Context, tx *sql.Tx) error {
+			var dismissed bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)`, e.ID).Scan(&dismissed)
+			if err == nil && dismissed {
+				return errReleaseChanged
+			}
+			return err
+		}
 	}
 	local, err := catalog.LoadCurationArtistCredits(ctx, w.db, e.ID)
 	switch {

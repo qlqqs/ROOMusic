@@ -5,15 +5,36 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
+
+func refreshArtistDisplayFixtureFields(t *testing.T, f *placementFixture, ids ...string) {
+	t.Helper()
+	tx, err := f.database.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := fieldlayers.RefreshReleases(t.Context(), tx, ids); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestPostgreSQLArtistSummaryConsistentOnAlbumSurfaces(t *testing.T) {
 	ctx := context.Background()
 	f := newPlacementFixture(t)
 	r := f.release("Synthetic Duet")
 	f.track(r, "Synthetic Single", "present", 100)
-	f.exec(`UPDATE releases SET artist='A;B',album_artist='A、B' WHERE id=$1`, r.releaseID)
+	f.exec(`UPDATE releases SET artist='A;A Live;B',album_artist='A、A Live、B' WHERE id=$1`, r.releaseID)
+	refreshArtistDisplayFixtureFields(t, f, r.releaseID)
+	publishArtistReadFixture(t, f)
+	lead := findArtistReadFixture(t, f, "a")
+	alias := findArtistReadFixture(t, f, "a live")
+	f.exec(`INSERT INTO artist_overrides(artist_id,redirect_artist_id) VALUES($1,$2)`, alias, lead)
 	publishArtistReadFixture(t, f)
 
 	listed, err := f.store.ListReleaseGroups(ctx, ListParams{Page: 1, PageSize: 10})
@@ -92,15 +113,14 @@ func TestPostgreSQLArtistRefsReleaseDisplayBySource(t *testing.T) {
 	f := newEffectiveFixture(t)
 	cases := []struct {
 		name, scanName, artistSource, albumSource, layer string
-		wantArtist, wantAlbum                            string
 	}{
-		{"Folder", artistDisplayAlias, "folder", "folder", "scan", artistDisplayPrimary, artistDisplayPrimary},
-		{"Tag", artistDisplayAlias, "flac_vorbis_comment", "flac_vorbis_comment", "scan", artistDisplayAlias, artistDisplayAlias},
-		{"TagDistribution", artistDisplayAlias, "artist_distribution", "artist_distribution", "scan", artistDisplayAlias, artistDisplayAlias},
-		{"DistinctFieldSources", artistDisplayAlias, "flac_vorbis_comment", "folder", "scan", artistDisplayAlias, artistDisplayPrimary},
-		{"Correction", artistDisplayAlias, "folder", "folder", "correction", artistDisplayAlias, artistDisplayAlias},
-		{"Auto", artistDisplayAlias, "folder", "folder", "auto", artistDisplayAlias, artistDisplayAlias},
-		{"MergedPathAliases", artistDisplayAlias + " / " + secondAlias, "folder", "folder", "scan", artistDisplayPrimary, artistDisplayPrimary},
+		{"Folder", artistDisplayAlias, "folder", "folder", "scan"},
+		{"Tag", artistDisplayAlias, "flac_vorbis_comment", "flac_vorbis_comment", "scan"},
+		{"TagDistribution", artistDisplayAlias, "artist_distribution", "artist_distribution", "scan"},
+		{"DistinctFieldSources", artistDisplayAlias, "flac_vorbis_comment", "folder", "scan"},
+		{"Correction", artistDisplayAlias, "folder", "folder", "correction"},
+		{"Auto", artistDisplayAlias, "folder", "folder", "auto"},
+		{"MergedPathAliases", artistDisplayAlias + " / " + secondAlias, "folder", "folder", "scan"},
 	}
 	releases := make(map[string]string)
 	tracks := make([]string, 0, len(cases))
@@ -125,6 +145,7 @@ func TestPostgreSQLArtistRefsReleaseDisplayBySource(t *testing.T) {
  INSERT INTO release_unscoped_model_values(release_id,field,source,mode,value,operation_id)
  SELECT $3::uuid,'album_artist','fixture','set',to_jsonb($5::text),id FROM operation`, uuid.New(), f.actorID, r.releaseID, uuid.New(), artistDisplayAlias)
 		}
+		refreshArtistDisplayFixtureFields(t, f.placementFixture, r.releaseID)
 	}
 	target := publishMergedArtistDisplayFixture(t, f.placementFixture, artistDisplayAlias, secondAlias)
 	list, err := f.store.ListReleases(ctx, ListParams{Page: 1, PageSize: 10})
@@ -156,16 +177,14 @@ func TestPostgreSQLArtistRefsReleaseDisplayBySource(t *testing.T) {
 				{"batch", batch[tracks[i]].Release},
 			} {
 				t.Run(read.name, func(t *testing.T) {
-					if read.summary.Artist != tc.wantArtist {
-						t.Errorf("发行艺人文字 = %q，预期 %q", read.summary.Artist, tc.wantArtist)
+					if read.summary.Artist != artistDisplayPrimary {
+						t.Errorf("发行艺人文字 = %q，预期 %q", read.summary.Artist, artistDisplayPrimary)
 					}
-					if read.summary.AlbumArtist == nil {
-						t.Errorf("专辑艺人文字为空，预期 %q", tc.wantAlbum)
-					} else if *read.summary.AlbumArtist != tc.wantAlbum {
-						t.Errorf("专辑艺人文字 = %q，预期 %q", *read.summary.AlbumArtist, tc.wantAlbum)
+					if read.summary.AlbumArtist == nil || *read.summary.AlbumArtist != artistDisplayPrimary {
+						t.Errorf("专辑艺人文字应为 %q，发行摘要 %+v", artistDisplayPrimary, read.summary)
 					}
-					assertArtistRefs(t, read.summary.ArtistRefs, "release_artist", tc.wantArtist, artistDisplayPrimary, target)
-					assertArtistRefs(t, read.summary.AlbumArtistRefs, "album_artist", tc.wantAlbum, artistDisplayPrimary, target)
+					assertArtistRefs(t, read.summary.ArtistRefs, "release_artist", artistDisplayPrimary, artistDisplayPrimary, target)
+					assertArtistRefs(t, read.summary.AlbumArtistRefs, "album_artist", artistDisplayPrimary, artistDisplayPrimary, target)
 				})
 			}
 			credits, err := f.store.LoadReleaseCredits(ctx, releaseID)
@@ -175,7 +194,10 @@ func TestPostgreSQLArtistRefsReleaseDisplayBySource(t *testing.T) {
 			if len(credits) != 1 || credits[0].Role != "album_artist" {
 				t.Fatalf("发行详情的专辑艺人署名 = %+v", credits)
 			}
-			assertArtistRefs(t, credits[0].ArtistRefs, "album_artist", tc.wantAlbum, artistDisplayPrimary, target)
+			if credits[0].Name != artistDisplayPrimary {
+				t.Errorf("发行角色署名应为 %q，实际 %q", artistDisplayPrimary, credits[0].Name)
+			}
+			assertArtistRefs(t, credits[0].ArtistRefs, "album_artist", artistDisplayPrimary, artistDisplayPrimary, target)
 		})
 	}
 }
@@ -191,7 +213,7 @@ func TestPostgreSQLArtistRefsTrackDisplayBySource(t *testing.T) {
 		inferred         bool
 	}{
 		{"filename_fallback", f.track(r, "文件名曲目", "present", 100), artistDisplayPrimary, true},
-		{"flac_vorbis_comment", f.track(r, "标签曲目", "present", 100), artistDisplayAlias, false},
+		{"flac_vorbis_comment", f.track(r, "标签曲目", "present", 100), artistDisplayPrimary, false},
 	}
 	ids := make([]string, 0, len(cases))
 	for _, tc := range cases {
@@ -200,6 +222,7 @@ func TestPostgreSQLArtistRefsTrackDisplayBySource(t *testing.T) {
 		f.exec(`INSERT INTO track_observations(track_id,scan_run_id,field_name,value,source_kind,inferred)
  VALUES($1::uuid,$2::uuid,'artist',$3,$4,$5)`, tc.id, scanID, artistDisplayAlias, tc.source, tc.inferred)
 	}
+	refreshArtistDisplayFixtureFields(t, f, r.releaseID)
 	target := publishMergedArtistDisplayFixture(t, f, artistDisplayAlias)
 	batch, err := f.store.LoadTrackSummaries(ctx, ids)
 	if err != nil {

@@ -3,8 +3,8 @@ import { useCallback, useMemo } from "react";
 import { failureOf, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
-import type { ArtistIgnoreResultDTO, ArtistMergeResultDTO, ArtistRenameResultDTO, ArtistSplitResultDTO } from "../api/decoders";
-import { ignoreArtistCandidate, mergeArtist, renameArtist, splitArtist, type ArtistSplitScope, type ArtistSplitTarget } from "../api/endpoints";
+import type { ArtistAliasResultDTO, ArtistIgnoreResultDTO, ArtistMergeResultDTO, ArtistRenameResultDTO, ArtistSplitResultDTO } from "../api/decoders";
+import { addArtistAlias, ignoreArtistCandidate, mergeArtist, removeArtistAlias, renameArtist, splitArtist, type ArtistSplitScope, type ArtistSplitTarget } from "../api/endpoints";
 import { governanceKeys } from "../query-keys";
 
 /** 命令作用的艺人：id 用来发请求，name 只用来写提示文字。 */
@@ -30,6 +30,9 @@ export type ArtistIntent =
       targetName: string;
     }
   | { kind: "rename"; artist: ArtistTarget; revision: number; name: { mode: "set"; name: string } | { mode: "auto" } }
+  /** 加一个手动别名；删一个手动别名（aliasId 是名字列表里那一行的编号，name 只用来写提示）。 */
+  | { kind: "alias_add"; artist: ArtistTarget; revision: number; name: string }
+  | { kind: "alias_remove"; artist: ArtistTarget; revision: number; aliasId: string; name: string }
   | {
       /** 忽略（或恢复）一条“重复艺人”的提示。 */
       kind: "ignore";
@@ -48,6 +51,8 @@ export type ArtistCommandResult =
   | { kind: "merge"; result: ArtistMergeResultDTO }
   | { kind: "split"; result: ArtistSplitResultDTO }
   | { kind: "rename"; result: ArtistRenameResultDTO }
+  | { kind: "alias_add"; result: ArtistAliasResultDTO }
+  | { kind: "alias_remove"; result: ArtistAliasResultDTO }
   | { kind: "ignore"; result: ArtistIgnoreResultDTO };
 
 export type ArtistCommandState =
@@ -67,7 +72,7 @@ type ArtistCommandsOptions = {
 };
 
 /**
- * 管理员对艺人的写操作：合并、拆开、改名与忽略提示（M5 ⑤，都接入受治理操作；M7 G 起合并、改名与忽略可以从操作记录撤销，拆开不能）。
+ * 管理员对艺人的写操作：合并、拆开、改名、增删手动别名与忽略提示（M5 ⑤，都接入受治理操作；M7 G 起合并、改名与忽略可以从操作记录撤销，拆开不能；别名的增删也可以撤销）。
  * 与发行的命令相同的模型：悲观更新，后端确认并刷新之后才算完成；无论成败都刷新；同一时刻只有一个命令；不自动重试。
  */
 export function useArtistCommands({ refresh }: ArtistCommandsOptions) {
@@ -89,6 +94,14 @@ export function useArtistCommands({ refresh }: ArtistCommandsOptions) {
         case "rename": {
           const { data } = await renameArtist(command.artist.id, { expectedRevision: command.revision, name: command.name }, command.key);
           return { kind: "rename", result: data };
+        }
+        case "alias_add": {
+          const { data } = await addArtistAlias(command.artist.id, { expectedRevision: command.revision, name: command.name }, command.key);
+          return { kind: "alias_add", result: data };
+        }
+        case "alias_remove": {
+          const { data } = await removeArtistAlias(command.artist.id, { expectedRevision: command.revision, aliasId: command.aliasId }, command.key);
+          return { kind: "alias_remove", result: data };
         }
         case "ignore": {
           const { data } = await ignoreArtistCandidate(

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
@@ -117,6 +118,17 @@ func TestPostgreSQLTrackSummariesHTTPContract(t *testing.T) {
 			exec(`INSERT INTO artist_effective_credits(credit_id,release_id,track_id,role,name_id,artist_id,position)
  VALUES($1::uuid,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid,$4,$5::uuid,$6::uuid,1)`, credit, releaseID, trackID, role, name, artist)
 		}
+		tx, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := governance.RefreshFieldLayers(t.Context(), tx, []string{release}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	body := summaryIDsBody([]string{strings.ToUpper(summaryTrackB), uuid.New(), summaryTrackA, summaryTrackB, strings.ToUpper(summaryTrackA)})
 	assertItems := func(items []catalog.TrackSummary, ready bool) {
@@ -127,12 +139,16 @@ func TestPostgreSQLTrackSummariesHTTPContract(t *testing.T) {
 		if items[0].Release.TrackCount != 0 || items[0].Release.MediumCount != 0 {
 			t.Fatalf("完全缺失的发行摘要必须保留: %+v", items[0])
 		}
+		wantArtist := "原署名"
+		if ready {
+			wantArtist = "主显示名"
+		}
 		for _, item := range items {
-			if item.Artist != "原署名" || item.DurationSeconds == nil || *item.DurationSeconds != 123.5 || item.Source.SourceKind != "physical" || item.Source.Codec == nil || *item.Source.Codec != "flac" || item.Source.SampleRate == nil || *item.Source.SampleRate != 96000 || item.Source.Bitrate != nil || item.GroupID == "" || item.Release.ID == "" {
+			if item.Artist != wantArtist || item.Release.Artist != wantArtist || item.Release.AlbumArtist == nil || *item.Release.AlbumArtist != wantArtist || item.DurationSeconds == nil || *item.DurationSeconds != 123.5 || item.Source.SourceKind != "physical" || item.Source.Codec == nil || *item.Source.Codec != "flac" || item.Source.SampleRate == nil || *item.Source.SampleRate != 96000 || item.Source.Bitrate != nil || item.GroupID == "" || item.Release.ID == "" {
 				t.Fatalf("安全摘要事实不符: %+v", item)
 			}
 			for _, refs := range [][]catalog.ArtistRef{item.ArtistRefs, item.Release.ArtistRefs, item.Release.AlbumArtistRefs} {
-				if refs == nil || (!ready && len(refs) != 0) || (ready && (len(refs) != 1 || refs[0].ArtistID != artist || refs[0].Name != "原署名" || refs[0].DisplayName != "主显示名")) {
+				if refs == nil || (!ready && len(refs) != 0) || (ready && (len(refs) != 1 || refs[0].ArtistID != artist || refs[0].Name != "主显示名" || refs[0].DisplayName != "主显示名")) {
 					t.Fatalf("艺人引用不符: ready=%v refs=%+v", ready, refs)
 				}
 			}

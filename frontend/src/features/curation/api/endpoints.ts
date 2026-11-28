@@ -10,6 +10,9 @@ import {
   decodeCurationModelRetry,
   decodeArtistWebQueue,
   decodeConflictPage,
+  decodeExternalMatchPreview,
+  decodeExternalMatchResult,
+  decodeMatchDismissal,
   decodeShelvedPage,
   decodeRetryCount,
   decodeCurationProgress,
@@ -23,6 +26,9 @@ import {
   decodeRelaxedRevert,
   decodeScopeRevert,
   decodeSuppressionPage,
+  type ConflictState,
+  type ExternalMatchPreviewDTO,
+  type ExternalMatchResultDTO,
   type CurationBatchDTO,
   type CurationBatchPageDTO,
   type CurationClassificationsDTO,
@@ -112,9 +118,10 @@ export function fetchReleaseMatchResults(releaseId: string, signal?: AbortSignal
 }
 
 /** 有冲突的专辑一页（管理员）：几版都对得上、分不出是哪一版的，等管理员挑一张。 */
-export function fetchCurationConflicts(page: number, pageSize: number, signal?: AbortSignal, category?: ConflictCategory): Promise<ApiResponse<ConflictPageDTO>> {
+export function fetchCurationConflicts(page: number, pageSize: number, signal?: AbortSignal, category?: ConflictCategory, state: ConflictState = "open"): Promise<ApiResponse<ConflictPageDTO>> {
   const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   if (category) query.set("category", category);
+  if (state !== "open") query.set("state", state);
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/conflicts?${query.toString()}`, signal }, decodeConflictPage);
 }
 
@@ -131,6 +138,29 @@ export function selectMatchCandidate(releaseId: string, choice: { source: string
       idempotencyKey,
     },
     decodeMatchSelection,
+  );
+}
+
+/** 按组对应的预览：选一张候选的外部编号，后端判断能认到哪一层（同组几个版本分不出时只认到外部专辑）。 */
+export function previewExternalMatch(releaseId: string, mbid: string, signal?: AbortSignal): Promise<ApiResponse<ExternalMatchPreviewDTO>> {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match/preview`, body: { entity: "release", mbid }, signal }, decodeExternalMatchPreview);
+}
+
+/** 按组对应：与预览同样的输入，写入外部对应（可在操作记录里撤销）；快照过期回 409 item_stale。 */
+export function applyExternalMatch(releaseId: string, mbid: string, idempotencyKey: string): Promise<ApiResponse<ExternalMatchResultDTO>> {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match`, body: { entity: "release", mbid }, idempotencyKey }, decodeExternalMatchResult);
+}
+
+/** 确认不对应：带这次候选快照与理由；本地文件变了才会重新识别。快照或文件已变回 409 item_stale。 */
+export function dismissMatchConflict(releaseId: string, dismissal: { source: string; snapshotId: string; reason: string }, idempotencyKey: string): Promise<ApiResponse<{ operation_id: string }>> {
+  return apiRequest(
+    {
+      method: "POST",
+      path: `/api/v1/admin/curation/releases/${releaseId}/match-dismissal`,
+      body: { source: dismissal.source, snapshot_id: dismissal.snapshotId, reason: dismissal.reason },
+      idempotencyKey,
+    },
+    decodeMatchDismissal,
   );
 }
 

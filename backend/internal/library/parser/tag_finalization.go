@@ -28,35 +28,16 @@ func finalizeTags(observation *AudioObservation) {
 			break
 		}
 	}
-	if observation.Year == 0 {
-		for _, year := range observation.originalYears {
-			if year > 0 {
-				observation.Year = year
-				break
-			}
-		}
-	}
 }
 
 func albumArtistTagPriority(key string) int {
-	switch strings.ToUpper(key) {
-	case "ALBUMARTIST", "TPE2", "AART":
-		return 1
-	case "ALBUM_ARTIST", "TXXX:ALBUMARTIST", "----:ALBUMARTIST":
-		return 2
-	case "ALBUM ARTIST", "TXXX:ALBUM_ARTIST", "TXXX:ALBUM ARTIST", "----:ALBUM_ARTIST", "----:ALBUM ARTIST":
-		return 3
-	case "ALBUMPERFORMER", "TXXX:ALBUMPERFORMER", "----:ALBUMPERFORMER":
-		return 4
+	key = strings.ToUpper(key)
+	spec := audioTagKeys[tagName(key)]
+	if spec.field != "album_artist" {
+		return 0
 	}
-	return 0
-}
-
-func collectOriginalYear(observation *AudioObservation, key, value string) {
-	for i, candidate := range [...]string{"ORIGINALDATE", "ORIGINALYEAR", "TDOR", "TORY", "TXXX:ORIGINALDATE", "TXXX:ORIGINALYEAR", "----:ORIGINALDATE", "----:ORIGINALYEAR"} {
-		if key == candidate && observation.originalYears[i] == 0 {
-			observation.originalYears[i] = ParseYear(value)
-			return
-		}
+	if spec.priority < 3 && (strings.HasPrefix(key, "TXXX:") || strings.HasPrefix(key, "----:")) {
+		return spec.priority + 1
 	}
+	return spec.priority
 }

@@ -1,0 +1,66 @@
+{
+  "body": {
+    "items": [
+      {
+        "accepted_differences": [],
+        "artist": "Artist A",
+        "artwork": null,
+        "candidates": [
+          {
+            "artist": "Artist A",
+            "barcode": "",
+            "catalog_numbers": null,
+            "country": "",
+            "date": "",
+            "entity": "release",
+            "external_id": "00000000-0000-4000-8000-000000000001",
+            "method": "tag_id",
+            "release_group_id": "00000000-0000-4000-8000-000000000002",
+            "source": "musicbrainz",
+            "status": "",
+            "title": "Album A",
+            "track_count": 1
+          }
+        ],
+        "categories": [
+          "grouping"
+        ],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "directory": "Album A",
+        "dismissal": {
+          "created_at": "2026-01-01T00:00:01Z",
+          "operation_id": "00000000-0000-4000-8000-000000000003",
+          "reason": "候选的信息不足以确认对应"
+        },
+        "found_via_hint": false,
+        "group_id": "00000000-0000-4000-8000-000000000004",
+        "reason": "ambiguous_editions",
+        "release_id": "00000000-0000-4000-8000-000000000005",
+        "selection": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000006",
+        "source": "musicbrainz",
+        "status": "conflict",
+        "title": "Album A"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 20,
+      "total": 1
+    },
+    "summary": {
+      "categories": {
+        "duration": 1,
+        "grouping": 1,
+        "identifier": 1,
+        "other": 1,
+        "structure": 1,
+        "text": 1
+      },
+      "dismissed": 1,
+      "total": 1
+    }
+  },
+  "status": 200
+}
