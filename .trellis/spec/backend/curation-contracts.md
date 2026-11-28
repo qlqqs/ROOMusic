@@ -116,7 +116,9 @@
 
 ### 2.6 识别接口与结论读取
 
-`GET /api/v1/admin/curation/conflicts?page=&page_size=` 只返回可见且仍有整理资格的 `conflict` 结果。响应为 `{items,pagination}`，项包含发行标识、标题、来源、状态、查询时间、原因、冲突代码、候选、`snapshot_id` 和 `selection`，选择字段在列表中置空。
+`GET /api/v1/admin/curation/conflicts?page=&page_size=&category=` 只返回可见且仍有整理资格的冲突结果，每个发行和来源一项。响应含 `items`、`pagination`、`summary`。每项包含发行标识、标题、有效专辑艺人 `artist`（空时取艺人）、`artwork`、来源、状态、查询时间、原因、冲突代码、去重后的 `categories`、候选、`snapshot_id` 和置空的 `selection`。冲突、放宽匹配、模型修正列表的 `artwork` 均与专辑摘要相同，含 `resource_id`、`mime`、`width`、`height`，无封面时为 `null`。
+
+类别由 `conflicts` 与非空的 `reason` 一起决定。可选参数 `category` 按冲突代码所属类别筛选，命中任一代码即列出。类别按 `structure`、`duration`、`text`、`identifier`、`grouping`、`other` 排列，映射见 `backend/internal/curation/conflict_categories.go`，未列出的代码归 `other`。省略参数返回全部，重复传入或值无效时返回 `400 invalid_input`。`pagination.total` 是筛选后的结果数；`summary.total` 是未筛选的结果数，`summary.categories` 始终含六个类别及其去重发行数，跨类发行在每个命中的类别计一次。摘要覆盖全部页。
 
 `GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences` 和 `found_via_hint`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
@@ -172,6 +174,7 @@
 | 字段 | 类型与含义 |
 | --- | --- |
 | `release_id`、`title`、`artist` | 本地发行 UUID、有效专辑名、有效专辑艺人；无专辑艺人时使用艺人。 |
+| `artwork` | 当前发行的摘要封面，无封面时为 `null`。 |
 | `group_id` | 该发行当前所属的本地专辑组 UUID。专辑详情链接为 `/albums/{group_id}?release={release_id}`。 |
 | `accepted_differences` | 字符串数组。同组多版通过且没有软差异时为 `[]`。 |
 | `version_uncertain` | 布尔值，按上述版本存疑条件计算。 |
@@ -403,7 +406,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | 管理员接口（前缀 `/api/v1/admin/curation`） | 请求与响应 |
 | --- | --- |
 | `GET /progress` | `correction` 含 `corrected_releases/written_fields/waiting/in_progress/shelved` 整数、可空 `rejection_rate` 比例及可空 `pause_reason/reason_detail`。前两项按当前有效记录计，后面三项按范围计。 |
-| `GET /corrections` | `page/page_size` 默认 1/50，最多 100。响应 `items[{release_id,group_id,title,artist,fields[{track_id,field,before,after,sources,directory_key,operation_id,active}]}]` 和 `pagination{page,page_size,total}`。文件出处含 `file_id/path/quote` 及相应定位键；目录出处为 `{directory,segment,quote}`，directory 是还原后的相对目录。 |
+| `GET /corrections` | `page/page_size` 默认 1/50，最多 100。可选参数 `state` 取 `active` 或 `inactive`，默认 `active`，重复传入或值无效时返回 `400 invalid_input`。至少一条修正生效的可见发行归入 active，所有修正均失效的可见发行归入 inactive。每张都列出全部字段。响应 `items[{release_id,group_id,title,artist,artwork,fields[{track_id,field,before,after,sources,directory_key,operation_id,active}]}]`、筛选后的 `pagination{page,page_size,total}` 和全体可见修正发行数 `summary{active,inactive}`。文件出处含 `file_id/path/quote` 及相应定位键；目录出处为 `{directory,segment,quote}`，directory 是还原后的相对目录。 |
 | `POST /corrections/revert` | `{"scope":"all"}` 或 `{"scope":"release","release_id":"UUID"}`，返回 `{reverted,skipped:[{operation_id,code}],next_cursor:null}`。按发行撤销跨发行操作时仅撤目标成员，显示值及署名拆分沿用自动撤销，识别线索按目标和值写抑制。 |
 | `POST /corrections/retry` | 空请求体，将搁置范围放回待修正并解除拒绝率暂停，返回 `{"count":范围数}`。 |
 | `POST /releases/{id}/correction` | 空请求体，令该发行所在范围重新等待领取，返回 `{"count":范围数}`。 |
@@ -489,7 +492,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `GET /api/v1/admin/curation/suppressions?release_id=&page=&page_size=` | 倒序分页返回抑制标记 |
 | `DELETE /api/v1/admin/curation/suppressions/{id}` | 成功 `204`，未知标记 `404 not_found` |
 | `GET /api/v1/admin/curation/classifications` | 返回发行分类和规则版本 |
-| `GET /api/v1/admin/curation/conflicts` | 返回冲突分页 |
+| `GET /api/v1/admin/curation/conflicts` | 按可选的 `category` 返回冲突分页，附全库可见且具整理资格的冲突摘要。 |
 | `GET /api/v1/admin/curation/releases/{id}/match-results` | 返回识别候选和核对结果 |
 | `POST /api/v1/admin/curation/releases/{id}/recheck` | 请求重新核对并返回 `202` |
 | `POST /api/v1/admin/curation/releases/{id}/match-selection` | 管理员选择识别候选 |

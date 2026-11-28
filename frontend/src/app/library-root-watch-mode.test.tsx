@@ -17,6 +17,7 @@ const root: RootListItemDTO = {
   status: "active",
   revision: 1,
   excluded_paths: [],
+  track_count: 0,
   scan_watch_mode: "scheduled",
   poll_interval_minutes: 60,
   created_at: "2026-01-01T00:00:00Z",

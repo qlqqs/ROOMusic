@@ -3,6 +3,12 @@
     "items": [
       {
         "artist": "合成艺人",
+        "artwork": {
+          "height": 240,
+          "mime": "image/webp",
+          "resource_id": "curation-cover.webp",
+          "width": 320
+        },
         "fields": [
           {
             "active": true,
@@ -47,6 +53,10 @@
       "page": 1,
       "page_size": 1,
       "total": 1
+    },
+    "summary": {
+      "active": 1,
+      "inactive": 0
     }
   },
   "status": 200

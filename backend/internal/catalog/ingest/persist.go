@@ -196,8 +196,8 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 		return "", err
 	}
 	for _, decision := range candidate.Decisions {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason,scan_run_id)
-			VALUES($1::uuid,$2,CASE WHEN $9='tied_candidates' THEN NULL ELSE to_jsonb($3::text) END,$4,$5,$6,$7,to_jsonb($8::text[]),$9,$10::uuid)`, releaseID, decision.Field, decision.Value, decision.Source, decision.Confidence, decision.Action, decision.RuleID, decision.Candidates, decision.Reason, scanID); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason,scan_run_id,candidate_track_counts)
+			VALUES($1::uuid,$2,CASE WHEN $9='tied_candidates' THEN NULL ELSE to_jsonb($3::text) END,$4,$5,$6,$7,to_jsonb($8::text[]),$9,$10::uuid,to_jsonb($11::int[]))`, releaseID, decision.Field, decision.Value, decision.Source, decision.Confidence, decision.Action, decision.RuleID, decision.Candidates, decision.Reason, scanID, decision.CandidateTrackCounts); err != nil {
 			return "", err
 		}
 	}

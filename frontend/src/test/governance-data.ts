@@ -95,7 +95,7 @@ type GroupState = { revision: number; defaultReleaseId: string | null };
  * 内容不变令牌不变，scanIssues 改了内容就是“扫描之后情况变了”。核对记住核对时的令牌与操作，令牌不同时问题重新是待处理。
  */
 export type IssueSeed = {
-  fields?: readonly { field: string; value: string | null; reason: string; candidates: readonly string[] }[];
+  fields?: readonly { field: string; value: string | null; reason: string; candidates: readonly string[]; candidateTrackCounts?: readonly number[] }[];
   grouping?: { sourceRefs: readonly string[]; siblings?: readonly { releaseId: string; groupId: string; title: string }[] } | null;
   missing?: readonly { id: string; title: string; medium: number; position: number; source: string; lastSeenAt: string }[];
 };
@@ -788,6 +788,7 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
         value: field.value,
         reason_code: field.reason,
         candidates: [...field.candidates],
+        candidate_track_counts: field.candidateTrackCounts === undefined ? null : [...field.candidateTrackCounts],
         reviewable,
         basis: reviewable ? issueBasis(state.seed, issue) : null,
         status: reviewable && reviewValid(state, issue) ? "reviewed" : "open",

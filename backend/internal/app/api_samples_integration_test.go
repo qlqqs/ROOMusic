@@ -540,15 +540,25 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 		map[string]string{"Idempotency-Key": keyForRecheck, "X-Request-ID": sampleRequestID}), http.StatusConflict)
 	samples.record("curation/shelved-retry", f.application.request(t, http.MethodPost, curationBase+"/shelved/retry", nil, &f.admin, idempotencyHeader(uuid.New())), http.StatusOK)
 
-	choiceFixture, matcher, choice, _ := selectionFixture(t)
+	choiceFixture, matcher, choice, checked := selectionFixture(t)
 	app := choiceFixture.application
 	admin := &choiceFixture.admin
 	path := curationBase + "/releases/" + choiceFixture.a
 	samples.forbid(admin.token)
+	otherRelease, _ := insertGroupedRelease(t, app, choiceFixture.rootID, groupedRelease{
+		title: "合成跨类别冲突发行", artist: "合成艺人", tracks: []string{"present"},
+	})
+	earlier := checked.Add(-time.Hour)
+	requireCurationOK(t, curation.SaveReleaseMatchResult(ctx, app.database, otherRelease, curation.ReleaseMatchResult{
+		Source: "musicbrainz", Status: "conflict", CheckedAt: &earlier, Reason: "track_count",
+		Conflicts: []string{"track_count", "duration_mismatch", "artist_mismatch", "barcode_mismatch", "ambiguous_editions", "insufficient_evidence"},
+	}))
+	seedCurationListArtwork(t, app, otherRelease)
 	conflicts := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, admin, nil)
 	results := app.request(t, http.MethodGet, path+"/match-results", nil, admin, nil)
 	samples.record("curation/conflicts", conflicts, http.StatusOK)
 	samples.record("curation/match-results", results, http.StatusOK)
+	assertMatchCandidateProjection(t, app, otherRelease, "items", conflicts, 0)
 	assertMatchCandidateProjection(t, app, choiceFixture.a, "items", conflicts, 1)
 	assertMatchCandidateProjection(t, app, choiceFixture.a, "results", results, 1)
 	key := uuid.New()
@@ -1200,6 +1210,7 @@ func recordIssueReviewSamples(t *testing.T, application *integrationTestApplicat
 	// 核对之后又有一首曲目缺失：缺失曲目回到待处理，核对行仍在。
 	mustExec(t, application, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
 		SELECT $2::uuid, media.id, 3, 'Sample Split Album track 3', 'Sample Quartet', 1, $3::uuid, 'split/03.flac', 'missing', NOW(), 'physical' FROM media WHERE media.release_id=$1::uuid`, releaseID, uuid.New(), rootID)
+	mustExec(t, application, `UPDATE release_field_decisions SET candidate_track_counts='[1,0]' WHERE release_id=$1 AND field_key='media_type'`, releaseID)
 	samples.record("release-issues/get-reviewed", call(http.MethodGet, "/api/v1/releases/"+releaseID+"/issues", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-reviewed", call(http.MethodGet, "/api/v1/release-issues?status=reviewed", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-missing-tracks", call(http.MethodGet, "/api/v1/release-issues?category=missing_tracks&page_size=1", nil, admin), http.StatusOK)

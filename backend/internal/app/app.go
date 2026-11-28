@@ -377,7 +377,8 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	pluginapi.Register(mux, guard, pluginStore)
 	artistGovernance := governance.NewArtistGovernance(artistResolutionAdapter{})
-	curationWriter := curation.NewWriter(database, settings.DataDirectory, logger).WithArtists(artistGovernance).WithGroupingConfirmation(libraryService.StartCurationConfirmation)
+	catalogStore := catalog.NewStore(database)
+	curationWriter := curation.NewWriterWithReleaseArtworks(database, settings.DataDirectory, logger, catalogStore).WithArtists(artistGovernance).WithGroupingConfirmation(libraryService.StartCurationConfirmation)
 	endpoint := settings.InsightsURL
 	if endpoint == "" {
 		endpoint = config.DefaultInsightsURL
@@ -387,7 +388,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		sourceURL = config.DefaultSourceURL
 	}
 	insightService := insights.New(database, insights.Inputs{
-		Accounts: guard, Library: catalog.NewStore(database), Models: runtime.NewStore(database), Tokens: token.NewStore(database, guard),
+		Accounts: guard, Library: catalogStore, Models: runtime.NewStore(database), Tokens: token.NewStore(database, guard),
 		Curation: curationWriter, Plugins: sourceGate, Zones: zonesService,
 		LANEnabled: func(ctx context.Context) (bool, error) { v, err := lanDevices.Settings(ctx); return v.Enabled, err },
 		ScheduledScan: func(ctx context.Context) (bool, error) {
@@ -487,7 +488,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	trackRenderer, _ := renderer.(zones.SingleTrackRenderer)
 	subsonicapi.Register(mux, subsonic, guard, buildinfo.Current().Version, subsonicapi.Browse{
-		Catalog: catalog.NewStore(database), Personal: personalService, Listening: listeningService,
+		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
 		Zones: zonesService, Playback: playbackService, Renderer: trackRenderer,
 		ReadArtwork: readArtwork, DataDirectory: settings.DataDirectory,
 	})

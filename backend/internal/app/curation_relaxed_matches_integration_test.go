@@ -22,14 +22,15 @@ const relaxedMatchPath = curationBase + "/relaxed-matches"
 
 type relaxedMatchList struct {
 	Items []struct {
-		ReleaseID           string    `json:"release_id"`
-		GroupID             string    `json:"group_id"`
-		Title               string    `json:"title"`
-		Artist              string    `json:"artist"`
-		AcceptedDifferences []string  `json:"accepted_differences"`
-		VersionUncertain    bool      `json:"version_uncertain"`
-		Level               string    `json:"level"`
-		CheckedAt           time.Time `json:"checked_at"`
+		ReleaseID           string                  `json:"release_id"`
+		GroupID             string                  `json:"group_id"`
+		Title               string                  `json:"title"`
+		Artist              string                  `json:"artist"`
+		Artwork             *catalog.ReleaseArtwork `json:"artwork"`
+		AcceptedDifferences []string                `json:"accepted_differences"`
+		VersionUncertain    bool                    `json:"version_uncertain"`
+		Level               string                  `json:"level"`
+		CheckedAt           time.Time               `json:"checked_at"`
 	}
 	Pagination struct {
 		Page     int `json:"page"`
@@ -151,6 +152,7 @@ func TestPostgreSQLCurationRelaxedMatches(t *testing.T) {
 	textOnly := f.release(t, 1)
 	group := f.release(t, 2)
 	barcode := f.release(t, 3)
+	wantArtwork := seedCurationListArtwork(t, f.application, barcode)
 	catalogNumber := f.release(t, 4)
 	mediaFormat := f.release(t, 5)
 	earlier := f.checkedAt.Add(-time.Hour)
@@ -209,7 +211,7 @@ func TestPostgreSQLCurationRelaxedMatches(t *testing.T) {
 		return got
 	}
 	p1 := check("?page_size=2", 1, 2, 5, textOnly, group)
-	if row := p1.Items[0]; row.Title != "合成发行 001" || row.Artist != "扫描艺人" || row.VersionUncertain || row.Level != "release" ||
+	if row := p1.Items[0]; row.Title != "合成发行 001" || row.Artist != "扫描艺人" || row.Artwork != nil || row.VersionUncertain || row.Level != "release" ||
 		!row.CheckedAt.Equal(f.checkedAt) || !slices.Equal(row.AcceptedDifferences, []string{"title_mismatch"}) {
 		t.Fatalf("文字差异行 %+v", row)
 	}
@@ -217,7 +219,7 @@ func TestPostgreSQLCurationRelaxedMatches(t *testing.T) {
 		t.Fatalf("多版认组行 %+v", row)
 	}
 	p2 := check("?scope=all&page=2&page_size=2", 2, 2, 5, barcode, catalogNumber)
-	if row := p2.Items[0]; row.Artist != "有效专辑艺人" || !row.VersionUncertain || row.Level != "release" ||
+	if row := p2.Items[0]; row.Artist != "有效专辑艺人" || row.Artwork == nil || *row.Artwork != wantArtwork || !row.VersionUncertain || row.Level != "release" ||
 		!row.CheckedAt.Equal(earlier) || !slices.Equal(row.AcceptedDifferences, []string{"barcode_mismatch", "label_mismatch"}) {
 		t.Fatalf("版次差异行 %+v", row)
 	}
@@ -308,6 +310,7 @@ func recordRelaxedMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	}
 	textOnly := f.release(t, 103)
 	f.match(t, textOnly, "release", "curation", curation.ReleaseMatchResult{AcceptedDifferences: []string{"title_mismatch"}})
+	seedCurationListArtwork(t, f.application, ids[2])
 	conflict := f.field(t, ids[0], owners[0], "edition", "原自动版本")
 	differentOwner := f.field(t, ids[0], "", "edition", "新自动版本")
 	requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, curation.WorkState{

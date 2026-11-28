@@ -3,6 +3,7 @@ package governance
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -182,14 +183,15 @@ type Reviewer struct {
 // FieldIssue 是一个拿不准的字段：有效值、原因、候选、能否核对（只有来源类型、介质类型），以及核对状态。
 // 已修正的字段不再是问题，不列出；Basis 只在可以核对时给出。
 type FieldIssue struct {
-	Field      string           `json:"field"`
-	Value      *string          `json:"value"`
-	ReasonCode *string          `json:"reason_code"`
-	Candidates []string         `json:"candidates"`
-	Reviewable bool             `json:"reviewable"`
-	Basis      *string          `json:"basis"`
-	Status     string           `json:"status"`
-	Review     *IssueReviewInfo `json:"review"`
+	Field                string           `json:"field"`
+	Value                *string          `json:"value"`
+	ReasonCode           *string          `json:"reason_code"`
+	Candidates           []string         `json:"candidates"`
+	CandidateTrackCounts []int            `json:"candidate_track_counts"`
+	Reviewable           bool             `json:"reviewable"`
+	Basis                *string          `json:"basis"`
+	Status               string           `json:"status"`
+	Review               *IssueReviewInfo `json:"review"`
 }
 
 // IssueSibling 是同一扫描目录里的另一个可见版本。
@@ -356,10 +358,12 @@ func (s *Store) loadIssueReviews(ctx context.Context, releaseID string) (map[str
 // loadFieldIssues、loadGroupingIssue 与 loadMissingTracksIssue 在 internal/releasesql/issues.go 定义问题的同一批行上读取明细（LATERAL 子查询里
 // releases 是这个版本），所以详情里待处理的条目与“需要关注”的计数一致。
 func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, reviews map[string]*IssueReviewInfo) error {
-	rows, err := s.database.QueryContext(ctx, `SELECT issue.field_key, issue.value, issue.reason, issue.candidates, issue.basis, issue.reviewed
+	rows, err := s.database.QueryContext(ctx, `SELECT issue.field_key, issue.value, issue.reason, issue.candidates, issue.candidate_track_counts, issue.basis, issue.reviewed
 		FROM releases JOIN LATERAL (
 			SELECT decision.field_key, COALESCE(decision.selected_value #>> '{}', '') AS value, COALESCE(decision.reason, '') AS reason,
-				COALESCE(decision.candidates::text, '[]') AS candidates, (`+releasesql.FieldIssueBasis+`)::text AS basis, `+releasesql.FieldReviewValid+` AS reviewed
+				COALESCE(decision.candidates::text, '[]') AS candidates,
+				CASE WHEN jsonb_array_length(decision.candidate_track_counts) = COALESCE(jsonb_array_length(NULLIF(decision.candidates, 'null'::jsonb)), 0)
+					THEN decision.candidate_track_counts END AS candidate_track_counts, (`+releasesql.FieldIssueBasis+`)::text AS basis, `+releasesql.FieldReviewValid+` AS reviewed
 			`+releasesql.FieldIssueRows+`
 		) issue ON TRUE
 		WHERE releases.id = $1::uuid
@@ -375,8 +379,9 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 		}
 		var issue FieldIssue
 		var value, reason, candidates, basis string
+		var counts []byte
 		var reviewed bool
-		if err := rows.Scan(&issue.Field, &value, &reason, &candidates, &basis, &reviewed); err != nil {
+		if err := rows.Scan(&issue.Field, &value, &reason, &candidates, &counts, &basis, &reviewed); err != nil {
 			return err
 		}
 		if bounded := releasesql.BoundedDisplayString(value); bounded != "" {
@@ -387,6 +392,14 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 		}
 		if issue.Candidates, _, err = releasesql.DecodeBoundedStringArray(candidates, releasesql.MaxEvidenceCandidates, false); err != nil {
 			return err
+		}
+		if counts != nil {
+			if err := json.Unmarshal(counts, &issue.CandidateTrackCounts); err != nil {
+				return err
+			}
+			if len(issue.CandidateTrackCounts) != len(issue.Candidates) {
+				issue.CandidateTrackCounts = nil
+			}
 		}
 		issue.Reviewable = issue.Field == IssueSourceType || issue.Field == IssueMediaType
 		issue.Status = issueStatus(!reviewed)

@@ -38,7 +38,7 @@ const (
 		NULLIF(BTRIM(releases.source_type), ''),
 		NULLIF(BTRIM(releases.media_type), ''),to_jsonb(releases.album_types)`
 
-	releaseSummaryArtworkProjection = `COALESCE(release_artwork.storage_key, release_external_artwork.storage_key),
+	ReleaseSummaryArtworkProjection = `COALESCE(release_artwork.storage_key, release_external_artwork.storage_key),
 		COALESCE(release_artwork.mime_type, release_external_artwork.mime_type),
 		COALESCE(release_artwork.width, release_external_artwork.width),
 		COALESCE(release_artwork.height, release_external_artwork.height)`
@@ -55,7 +55,7 @@ var ReleaseSummaryProjection = releaseSummaryIdentityProjection + `,
 		 JOIN media present_medium ON present_medium.id = present_track.medium_id
 		 WHERE present_medium.release_id = releases.id
 		   AND present_track.source_status = 'present'),
-		` + ReleaseAttentionExpression + `,` + releaseSummaryArtworkProjection + `,` + releaseSummaryArtistRefsProjection
+		` + ReleaseAttentionExpression + `,` + ReleaseSummaryArtworkProjection + `,` + releaseSummaryArtistRefsProjection
 
 const (
 	ReleaseSummaryArtworkJoin = ` LEFT JOIN release_artworks release_artwork

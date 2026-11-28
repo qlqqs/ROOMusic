@@ -18,6 +18,41 @@ func TestOrganizeLooseAndUnknown(t *testing.T) {
 	}
 }
 
+func TestChooseValueCandidateTrackCounts(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		observations []SourceObservation
+		candidates   []string
+		counts       []int
+	}{
+		{
+			name: "目录票影响排序，曲目数排除目录票与推断值",
+			observations: []SourceObservation{
+				{Year: 2002}, {Year: 2002}, {Year: 2001},
+				{Year: 2001, SourceKind: "folder"},
+				{Year: 2001, InferredFields: map[string]bool{"year": true}},
+			},
+			candidates: []string{"2001", "2002"},
+			counts:     []int{1, 2},
+		},
+		{
+			name: "仅目录提供的候选曲目数为零",
+			observations: []SourceObservation{
+				{Year: 2002}, {Year: 2002}, {Year: 2001, SourceKind: "folder"},
+			},
+			candidates: []string{"2002", "2001"},
+			counts:     []int{2, 0},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decision := chooseValue(tc.observations, "year", func(o SourceObservation) string { return fmt.Sprint(o.Year) })
+			if !slices.Equal(decision.Candidates, tc.candidates) || !slices.Equal(decision.CandidateTrackCounts, tc.counts) {
+				t.Fatalf("候选值及曲目数为 %v、%v，期望 %v、%v", decision.Candidates, decision.CandidateTrackCounts, tc.candidates, tc.counts)
+			}
+		})
+	}
+}
+
 func TestOrganizeMajorityDeterministic(t *testing.T) {
 	a := []SourceObservation{{RelativePath: "z.flac", Album: "Same", AlbumArtist: "B"}, {RelativePath: "a.flac", Album: "Same", AlbumArtist: "A"}, {RelativePath: "m.flac", Album: "Other", AlbumArtist: "A"}}
 	b := []SourceObservation{a[2], a[0], a[1]}

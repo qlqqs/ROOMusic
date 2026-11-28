@@ -1,0 +1,1 @@
+ALTER TABLE release_field_decisions DROP COLUMN candidate_track_counts;

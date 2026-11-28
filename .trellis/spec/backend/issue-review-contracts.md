@@ -77,7 +77,8 @@ M4 的第二项（2026-10）把“需要关注”拆成可以逐条说明与处�
   （一次 `COUNT(*) FILTER` 查询，不随类别与分页变化），`pagination.total` 取自其中对应的一项。
 - **`GET /api/v1/releases/{id}/issues`**：不存在或不可见 `404 not_found`。`{release_id, group_id, revision, release: 版本摘要, edition, fields: [...], grouping: … | null,
   missing_tracks: … | null}`：
-  - `fields` 是现在仍算问题或已核对的字段（已修正的不列），每项 `{field, value, reason_code, candidates, reviewable, basis, status, review}`；只有来源类型与介质类型 `reviewable` 为真并带 `basis`。
+  - `fields` 是现在仍算问题或已核对的字段（已修正的不列），每项 `{field, value, reason_code, candidates, candidate_track_counts, reviewable, basis, status, review}`；只有来源类型与介质类型 `reviewable` 为真并带 `basis`。
+  - `candidate_track_counts` 与 `candidates` 按下标对应，只统计曲目自身的非推断观察；单靠目录名得到的值为 0。迁移 0118 之前的决定在下一次整理后补数，完整重扫可更新已有发行。计数尚未记录或与候选长度不符时返回 `null`。
   - `grouping`：`{reason_codes, source_refs, truncated, siblings: [{release_id, group_id, title}], basis, status, review}`；`siblings` 是同一扫描目录
     （`source_root_id` 与 `relative_directory` 相同）的其他可见版本，最多 20 个。
   - `missing_tracks`：`{count, tracks: [{id, title, medium_position, position, source, last_seen_at, reviewed}], truncated, basis, status, review}`，最多列 1000 首，

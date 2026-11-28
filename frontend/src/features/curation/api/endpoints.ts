@@ -31,7 +31,9 @@ import {
   type CurationConversationPageDTO,
   type CurationModelProgressDTO,
   type ArtistWebQueueDTO,
+  type ConflictCategory,
   type ConflictPageDTO,
+  type CorrectionState,
   type CurationProgressDTO,
   type ReleaseMatchResultDTO,
   type CurationSettingsDTO,
@@ -110,8 +112,10 @@ export function fetchReleaseMatchResults(releaseId: string, signal?: AbortSignal
 }
 
 /** 有冲突的专辑一页（管理员）：几版都对得上、分不出是哪一版的，等管理员挑一张。 */
-export function fetchCurationConflicts(page: number, pageSize: number, signal?: AbortSignal): Promise<ApiResponse<ConflictPageDTO>> {
-  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/conflicts?page=${page}&page_size=${pageSize}`, signal }, decodeConflictPage);
+export function fetchCurationConflicts(page: number, pageSize: number, signal?: AbortSignal, category?: ConflictCategory): Promise<ApiResponse<ConflictPageDTO>> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (category) query.set("category", category);
+  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/conflicts?${query.toString()}`, signal }, decodeConflictPage);
 }
 
 /**
@@ -231,8 +235,9 @@ export function retryCuration(target: string, idempotencyKey: string) {
 // ---- 模型修正（ADR 0010 第 3 节）----
 
 /** 模型修正过的发行，分页；每页至多 100 张。 */
-export function fetchCorrections(page: number, pageSize: number, signal?: AbortSignal): Promise<ApiResponse<CorrectionPageDTO>> {
+export function fetchCorrections(page: number, pageSize: number, signal?: AbortSignal, state?: CorrectionState): Promise<ApiResponse<CorrectionPageDTO>> {
   const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (state) query.set("state", state);
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/corrections?${query.toString()}`, signal }, decodeCorrectionPage);
 }
 

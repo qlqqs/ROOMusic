@@ -65,6 +65,6 @@
 
 ## 曲库目录的扫描方式
 
-设置页从管理员目录列表 GET /api/v1/library-roots 获取 scan_watch_mode 与 poll_interval_minutes。realtime 表示实时监听，scheduled 表示定时扫描；待基线、注册中、已停用时模式为 null，停用由目录 status 表示。浏览文件夹仍使用 library-folders。
+设置页从管理员目录列表 GET /api/v1/library-roots 获取 `scan_watch_mode`、`poll_interval_minutes` 与 `track_count`。后者为该目录当前存在的曲目数，空目录为 0，只随目录列表返回。realtime 表示实时监听，scheduled 表示定时扫描；待基线、注册中、已停用时模式为 null，停用由目录 status 表示。浏览文件夹仍使用 library-folders。
 
 管理员同源 PUT /api/v1/library-roots/{id}/scan-interval 严格接收单字段对象，如 `{"poll_interval_minutes":240}`。合法值为 15、60、240、720、1440；成功以 200 返回该对象。间隔实际改变后重新计算到期时间，重复保存不会推迟执行。非法 ID 或间隔返回 400，未知根 404；鉴权、同源与服务错误沿用目录接口。

@@ -6,6 +6,12 @@
           "catalog_mismatch"
         ],
         "artist": "扫描艺人",
+        "artwork": {
+          "height": 240,
+          "mime": "image/webp",
+          "resource_id": "curation-cover.webp",
+          "width": 320
+        },
         "checked_at": "2026-01-01T00:00:00Z",
         "group_id": "00000000-0000-4000-8000-000000000003",
         "level": "release",
@@ -18,6 +24,7 @@
           "catalog_mismatch"
         ],
         "artist": "扫描艺人",
+        "artwork": null,
         "checked_at": "2026-01-01T00:00:00Z",
         "group_id": "00000000-0000-4000-8000-000000000004",
         "level": "release",

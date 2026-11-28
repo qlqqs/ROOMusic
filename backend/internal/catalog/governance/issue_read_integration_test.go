@@ -3,6 +3,7 @@ package governance
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -184,6 +185,8 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 	fixture := newCorrectionFixture(t)
 	release, missing := fixture.issueRelease("有问题的版本")
 	fixture.uncertainField(release.releaseID, "title", "标题", []string{"标题", "另一个标题"})
+	fixture.exec(`UPDATE release_field_decisions SET candidate_track_counts='[3,1]' WHERE release_id=$1 AND field_key='title'`, release.releaseID)
+	fixture.exec(`UPDATE release_field_decisions SET candidate_track_counts='[2]' WHERE release_id=$1 AND field_key='source_type'`, release.releaseID)
 	fixture.uncertainField(release.releaseID, "label", "厂牌 A", []string{"厂牌 A", "厂牌 B"})
 	fixture.correct(release.releaseID, "label", "厂牌 A")
 	// 同一目录的另一个可见版本，与一个不可见的。
@@ -210,6 +213,9 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 	if title.Reviewable || title.Basis != nil || title.Status != IssueStatusOpen || *title.Value != "标题" || *title.ReasonCode != "inconsistent_candidates" ||
 		fmt.Sprint(title.Candidates) != "[标题 另一个标题]" {
 		t.Fatalf("title = %+v", title)
+	}
+	if !slices.Equal(title.CandidateTrackCounts, []int{3, 1}) || media.CandidateTrackCounts != nil || byField["source_type"].CandidateTrackCounts != nil {
+		t.Fatalf("曲目数：标题 %v、介质类型 %#v、来源类型 %#v，期望 [3 1]、nil、nil", title.CandidateTrackCounts, media.CandidateTrackCounts, byField["source_type"].CandidateTrackCounts)
 	}
 	if !media.Reviewable || media.Basis == nil || *media.Basis != fixture.issueBasis(release.releaseID, IssueMediaType) || media.Review != nil {
 		t.Fatalf("media type = %+v", media)

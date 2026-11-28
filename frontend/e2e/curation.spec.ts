@@ -128,6 +128,9 @@ for (const width of [1440, 390]) {
     mock.curation.conflicts = [
       {
         release_id: "00000000-0000-4000-e000-000000000001",
+        artist: "合成艺人",
+        artwork: null,
+        categories: [],
         title: "A Very Long Album Title That Should Wrap Anywhere Without Overflowing The Card",
         source: "musicbrainz",
         status: "conflict",
