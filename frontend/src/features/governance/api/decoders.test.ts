@@ -235,7 +235,7 @@ describe("decodeOperationPage", () => {
     const page = sampleBody("operations/list");
     const decoded = decodeOperationPage(withValue(withValue(page, ["items", 3, "changes", "fields", 0, "field"], "packaging"), ["items", 3, "changes", "fields", 0, "after", "effective"], [{ role: "composer", name: "某人" }]));
     const changes = decoded.items[3]?.changes;
-    expect(changes !== null && changes !== undefined && "fields" in changes ? changes.fields[0]?.field : undefined).toBe("packaging");
+    expect(changes?.kind === "release_correction" ? changes.fields[0]?.field : undefined).toBe("packaging");
   });
 
   it("解码操作记录：谁、哪张专辑、改了什么、撤销关系与能不能撤销", () => {
