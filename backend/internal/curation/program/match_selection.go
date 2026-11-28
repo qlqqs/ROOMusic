@@ -170,9 +170,25 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		mode = "single"
 	}
 	selected.Release = nil
-	match, err := checkHintCandidate(ctx, e, mode, &selected, selected.Method, curation.JudgeGroup{}, snapshot, f, rf, false)
+	checkSnapshot := snapshot
+	if external {
+		// 点名的完整版本沿用独立核对；只有部分曲表使用已识别的逐轨录音。
+		checkSnapshot = MatchSnapshot{}
+	}
+	match, err := checkHintCandidate(ctx, e, mode, &selected, selected.Method, curation.JudgeGroup{}, checkSnapshot, f, rf, false)
 	if err != nil {
 		return MatchPlan{}, err
+	}
+	item := curation.PendingItem{TargetID: e.ID, InputDigest: ReleaseDigest(e)}
+	if external && selected.Release != nil && match.Candidates[0].TrackCount > len(e.Tracks) {
+		candidate := match.Candidates[0]
+		group, err := selectedSubsetMatch(e, candidate, snapshot, match)
+		if err != nil {
+			return MatchPlan{}, err
+		}
+		links := groupMatchLinks(e, group)
+		links.RequireAll = true
+		return MatchPlan{write: matchWritePlan{evidence: e, links: links}, match: group, item: item, Target: e.Title}, nil
 	}
 	if match.Status != "matched" || match.Level == "artist" || !external && match.Level == "release_group" {
 		if !external {
@@ -187,7 +203,6 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		}
 		return MatchPlan{}, insufficientCorroboration(codes)
 	}
-	item := curation.PendingItem{TargetID: e.ID, InputDigest: ReleaseDigest(e)}
 	if external && match.Release != nil {
 		var positions comparison
 		positions.compareTracks(e, "model", *match.Release)

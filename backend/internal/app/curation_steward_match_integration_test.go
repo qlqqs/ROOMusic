@@ -163,6 +163,11 @@ func TestPostgreSQLStewardMatchExternalAlbum(t *testing.T) {
 		}))
 	}
 	f.enable(t)
+	preview, err := f.matcher.PreviewExternal(ctx, in, f.admin.id)
+	requireCurationOK(t, err)
+	if preview.Level != "release" || preview.MatchedMBID != remote.ID || preview.Edition.TrackCount != len(entry.tracks) {
+		t.Fatalf("同曲数的完整曲表应预览为指定版本，实际 %+v", preview)
+	}
 	key := uuid.New()
 	out, err := f.selectExternal(ctx, in, key)
 	requireCurationOK(t, err)

@@ -15,6 +15,16 @@ type partialTrack struct {
 	title string
 }
 
+func partialAlbumTracks(r sources.Release) []partialTrack {
+	var tracks []partialTrack
+	for _, m := range r.Media {
+		for _, t := range m.Tracks {
+			tracks = append(tracks, partialTrack{trackPosition{m.Position, t.Position}, t, looseKey(cmp.Or(t.Title, t.RecordingTitle))})
+		}
+	}
+	return tracks
+}
+
 // 部分结构只支持组级对应。所有用于配对的曲目都要有标题、时长，且没有标识反证。
 func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (rule string, externalTracks int) {
 	relaxed := !e.Classical && partialNames(e, r)
@@ -27,16 +37,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 		return "", 0
 	}
 	local := e.SortedTracks()
-	var remote []partialTrack
-	for _, m := range r.Media {
-		for _, t := range m.Tracks {
-			title := t.Title
-			if title == "" {
-				title = t.RecordingTitle
-			}
-			remote = append(remote, partialTrack{trackPosition{m.Position, t.Position}, t, looseKey(title)})
-		}
-	}
+	remote := partialAlbumTracks(r)
 	expanded := relaxed && len(local) < len(remote)
 	if !expanded && (!sameAlbumNames(e, r) || len(tags(e.Tracks, "mb_release")) != 0) {
 		return "", 0
@@ -81,21 +82,11 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 			return false
 		}
 		_, within := compareLength(t.DurationSeconds, rt.LengthMS)
-		if !within || !withinHardLength(t.DurationSeconds, *rt.LengthMS) || len(linkConflicts(e, "track", t.ID, t.ExternalID, rt.RecordingID)) != 0 {
+		if !within || !withinHardLength(t.DurationSeconds, *rt.LengthMS) {
 			return false
 		}
-		for _, id := range t.Identifiers["mb_recording"] {
-			if id != rt.RecordingID {
-				return false
-			}
-		}
-		for _, id := range t.Identifiers["mb_track"] {
-			if id != rt.ID {
-				return false
-			}
-		}
-		_, bad := compareISRCs(trackISRCs(t), rt.ISRCs)
-		return !bad && (snapshot.RecordingIDs[t.ID] == nil || snapshot.RecordingIDs[t.ID][rt.RecordingID])
+		_, compatible := partialTrackRecording(e, t, rt, snapshot.RecordingIDs[t.ID])
+		return compatible
 	}
 	if len(local) > len(remote) {
 		for i, rt := range remote {
@@ -125,8 +116,26 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 			return "", 0
 		}
 	}
-	assigned := make([]int, len(remote))
-	seen := make([]int, len(remote))
+	if coversDistinctTracks(options, len(remote)) {
+		return "partial_subset", len(remote)
+	}
+	return "", 0
+}
+
+// 已知的对应、文件标签和声纹都要指向同一轨。ISRC 或识别结果可以独立证实录音。
+func partialTrackRecording(e catalog.CurationEvidence, t catalog.CurationTrack, rt sources.Track, recordings map[string]bool) (identified, compatible bool) {
+	if len(linkConflicts(e, "track", t.ID, t.ExternalID, rt.RecordingID)) != 0 ||
+		slices.ContainsFunc(t.Identifiers["mb_recording"], func(id string) bool { return id != rt.RecordingID }) ||
+		slices.ContainsFunc(t.Identifiers["mb_track"], func(id string) bool { return id != rt.ID }) {
+		return false, false
+	}
+	agree, bad := compareISRCs(trackISRCs(t), rt.ISRCs)
+	return agree || recordings[rt.RecordingID], !bad && (recordings == nil || recordings[rt.RecordingID])
+}
+
+func coversDistinctTracks(options [][]int, remoteCount int) bool {
+	assigned := make([]int, remoteCount)
+	seen := make([]int, remoteCount)
 	var pair func(i, round int) bool
 	pair = func(i, round int) bool {
 		for _, j := range options[i] {
@@ -141,12 +150,12 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 		}
 		return false
 	}
-	for i := range local {
+	for i := range options {
 		if !pair(i, i+1) {
-			return "", 0
+			return false
 		}
 	}
-	return "partial_subset", len(remote)
+	return true
 }
 
 // 摘要没有曲数时仍须核实。已知曲数要能支持完整吻合或部分吻合。

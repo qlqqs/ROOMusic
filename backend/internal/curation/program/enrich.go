@@ -305,6 +305,14 @@ type matchWritePlan struct {
 	fields            map[string]catalog.CorrectionIntent
 }
 
+func groupMatchLinks(e catalog.CurationEvidence, m MatchResult) curation.LinkRequest {
+	return curation.LinkRequest{
+		ReleaseID: e.ID, ExternalSource: "musicbrainz", Method: m.Method, Confidence: "certain",
+		External: curation.ExternalSummary{Title: summaryText(m.GroupTitle), Artist: summaryText(credits(m.Credits)), DiscCount: len(e.DiscPositions()), TrackCount: len(e.Tracks)},
+		Links:    []curation.LinkIntent{{ObjectType: "release_group_match", ObjectID: e.ID, ExternalID: m.GroupID}},
+	}
+}
+
 func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvidence, m MatchResult) (matchWritePlan, error) {
 	var plan groupPlan
 	request := curation.LinkRequest{ExternalSource: "musicbrainz"}
@@ -332,8 +340,7 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release", ObjectID: e.ID, ExternalID: r.ID, ExternalGroupID: r.Group.ID})
 	} else if m.Level == "release_group" {
 		fields = groupFields(e, m)
-		request.External = curation.ExternalSummary{Title: summaryText(m.GroupTitle), Artist: summaryText(credits(m.Credits)), DiscCount: len(e.DiscPositions()), TrackCount: len(e.Tracks)}
-		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release_group_match", ObjectID: e.ID, ExternalID: m.GroupID})
+		request = groupMatchLinks(e, m)
 		basis = fmt.Sprintf("MusicBrainz 发行组 %s，依据%s", m.GroupID, methodNames[m.Method])
 	} else if m.Level == "artist" {
 		request.External = curation.ExternalSummary{Artist: summaryText(credits(m.Credits))}
