@@ -166,3 +166,89 @@ func TestPostgreSQLFieldProjectionMusicBrainzSnapshotLifecycle(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgreSQLFieldProjectionMusicBrainzSnapshotDateAfterRescan(t *testing.T) {
+	const external = "2026-11-18"
+	for _, tc := range []struct {
+		scan, shownLayer, shownDate, reason string
+	}{
+		{scan: "2026", shownLayer: "external", shownDate: external, reason: "less_precise"},
+		{scan: "2025", shownLayer: "scan", shownDate: "2025"},
+	} {
+		t.Run(tc.scan, func(t *testing.T) {
+			sample := stewardMatchAlbum("合成重扫发行", 2)
+			sample.External.Releases[0].Date = external
+			f := newStewardMatchFixture(t, []metricSample{sample}, nil)
+			f.enable(t)
+			app, ctx := f.application, t.Context()
+			input := f.input(t, sample)
+			release := input.ReleaseID
+			field := projectedField{release, "", "release_date"}
+			field.requireNoLayer(t, app, "scan")
+
+			match, err := f.selectExternal(ctx, input, uuid.New())
+			requireCurationOK(t, err)
+			if match.Level != "release" || match.MatchedMBID != input.MBID || !uuid.Valid(match.OperationID) {
+				t.Fatalf("期望具体发行匹配，实际 %+v", match)
+			}
+			snapshot := programString(t, app, `SELECT snapshot_id FROM release_external_values
+				WHERE release_id=$1 AND field='release_date' AND source='musicbrainz' AND scan_basis='null'::jsonb`, release)
+			if !uuid.Valid(snapshot) {
+				t.Fatalf("无扫描日期时写入的外部日期缺少快照，实际 %q", snapshot)
+			}
+			field.requireLayer(t, app, expectedFieldLayer{"external", external, true, true})
+
+			sample.Local.Tags = map[string]string{"DATE": tc.scan}
+			writeMetricSample(t, app.allowedRoot, sample)
+			runScan(t, app, &f.admin)
+			if got := f.input(t, sample).ReleaseID; got != release {
+				t.Fatalf("重扫后发行编号为 %s，期望 %s", got, release)
+			}
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_layer_values
+				WHERE release_id=$1 AND track_id IS NULL AND field='release_date'
+				AND layer='scan' AND scan_basis=to_jsonb($2::text)`, release, tc.scan)
+			entries, err := catalog.LoadCurationEvidence(ctx, app.database, []string{release})
+			requireCurationOK(t, err)
+			if stale := entries[release].StaleAuto; len(stale) != 0 {
+				t.Fatalf("重扫后快照字段不应进入作废列表，实际 %+v", stale)
+			}
+			_, err = f.writer.LoadCurationEvidence(ctx, []string{release})
+			requireCurationOK(t, err)
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM release_external_values
+				WHERE release_id=$1 AND field='release_date' AND source='musicbrainz' AND snapshot_id=$2
+				AND value=to_jsonb($3::text) AND scan_basis='null'::jsonb`, release, snapshot, external)
+			field.requireLayer(t, app, expectedFieldLayer{"external", external, true, tc.shownLayer == "external"})
+			field.requireLayer(t, app, expectedFieldLayer{"scan", tc.scan, true, tc.shownLayer == "scan"})
+
+			var detail catalog.ReleaseDetail
+			releasePath := "/api/v1/releases/" + release
+			getJSON(t, app, &f.admin, releasePath, &detail)
+			if detail.ReleaseDate == nil || *detail.ReleaseDate != tc.shownDate {
+				t.Errorf("详情发行日期为 %+v，期望 %q", detail.ReleaseDates, tc.shownDate)
+			}
+			if tc.reason != "" {
+				var provenance catalog.FieldProvenance
+				for _, value := range detail.Provenance {
+					if value.Field == "release_date" && value.TrackID == "" {
+						provenance = value
+						break
+					}
+				}
+				if provenance.Layer != "external" || len(provenance.Overridden) != 1 {
+					t.Fatalf("期望外部日期与一条扫描来历，实际 %+v", provenance)
+				}
+				scan := provenance.Overridden[0]
+				if scan.Layer != "scan" || !scan.Valid || scan.Reason != tc.reason {
+					t.Errorf("期望有效扫描来历带 %q 原因，实际 %+v", tc.reason, scan)
+				}
+			}
+
+			f.undo(t, match.OperationID)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links
+				WHERE object_type='release' AND object_id=$1 AND source='musicbrainz'`, release)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND snapshot_id=$2`, release, snapshot)
+			field.requireNoLayer(t, app, "external")
+			field.requireLayer(t, app, expectedFieldLayer{"scan", tc.scan, true, true})
+		})
+	}
+}

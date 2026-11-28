@@ -92,9 +92,9 @@ func (w *Worker) backfillReleaseSnapshot(ctx context.Context, e catalog.Curation
 				}
 			}
 			result, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET result=(result-'snapshot_fields_request') ||
- jsonb_build_object('snapshot_fields_status',$5::text) || CASE WHEN $5='done' THEN jsonb_build_object('snapshot_fields',$4::text,'track_fields','done') WHEN $5='unavailable' THEN jsonb_build_object('track_fields','unavailable') ELSE '{}'::jsonb END,
+ jsonb_build_object('snapshot_fields_status',$5::text) || CASE WHEN $5='done' THEN jsonb_build_object('snapshot_fields',$4::text,'snapshot_fields_version',$7::integer,'track_fields','done') WHEN $5='unavailable' THEN jsonb_build_object('track_fields','unavailable') ELSE '{}'::jsonb END,
  updated_at=now() WHERE subject='release' AND target_id=$1 AND generation=$2 AND updated_at=$6 AND coalesce(result->'snapshot_fields_request'->>'key','')=$3
- AND ($5='changed' OR EXISTS(SELECT FROM external_links WHERE source='musicbrainz' AND object_type='release' AND object_id=$1 AND external_id=$4))`, e.ID, s.Generation, req.Key, req.Edition, status, s.UpdatedAt)
+ AND ($5='changed' OR EXISTS(SELECT FROM external_links WHERE source='musicbrainz' AND object_type='release' AND object_id=$1 AND external_id=$4))`, e.ID, s.Generation, req.Key, req.Edition, status, s.UpdatedAt, curation.SnapshotFieldsVersion)
 			if err != nil {
 				return err
 			}

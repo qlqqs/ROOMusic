@@ -196,8 +196,10 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 	if f.localLabel != "" {
 		wantLabel, wantCatalogNumber = f.localLabel, f.localCatalogNumber
 	}
-	f.count(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=$2 AND edition=$3 AND label=$4 AND barcode=$5 AND catalog_number=$6`,
-		f.releaseID, wantYear, f.edition.Disambiguation, wantLabel, f.edition.Barcode, wantCatalogNumber)
+	f.count(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=$2 AND edition IS NULL AND label=$3 AND barcode=$4 AND catalog_number=$5`,
+		f.releaseID, wantYear, wantLabel, f.edition.Barcode, wantCatalogNumber)
+	f.count(t, 1, `SELECT count(*) FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL AND field='edition'
+		AND layer='external' AND source='musicbrainz' AND value=to_jsonb($2::text) AND valid AND NOT shown`, f.releaseID, f.edition.Disambiguation)
 	f.count(t, 1, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
 	f.count(t, 1, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
 		JOIN release_external_values a ON a.operation_id=o.id JOIN external_snapshots snap ON snap.id=a.snapshot_id
@@ -219,6 +221,9 @@ AND match_operation_id=$3 AND NOT multiple_editions AND NOT found_via_hint AND a
 		state.RequeryMatchVersion != 0 || state.ManualRequestedAt != nil || state.NextAttemptAt != nil {
 		t.Fatalf("成功换版未提交相应的工作状态：%+v", state)
 	}
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+		AND result->>'snapshot_fields'=$2 AND result->'snapshot_fields_version'=to_jsonb($3::integer)`,
+		f.releaseID, f.edition.ID, curation.SnapshotFieldsVersion)
 	return owner
 }
 

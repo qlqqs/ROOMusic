@@ -326,6 +326,17 @@ func basisReason(obj Object, c Candidate) string {
 	return "stale"
 }
 
+// 有快照的外部字段由具体版本对应持有，对应撤下时一并移除。
+func externalBasisReason(obj Object, c Candidate) string {
+	var evidence struct {
+		SnapshotID string `json:"snapshot_id"`
+	}
+	if json.Unmarshal(c.Evidence, &evidence) == nil && evidence.SnapshotID != "" {
+		return ""
+	}
+	return basisReason(obj, c)
+}
+
 func sameBasis(obj Object, c Candidate) bool {
 	current := obj.ScanBasis[c.Field]
 	if len(c.ScanBasis) == 0 {

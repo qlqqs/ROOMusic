@@ -62,7 +62,7 @@ func TestPostgreSQLFieldProjectionMusicBrainzBackfillFromCache(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"id":%q,"title":"合成缓存发行","packaging":"Jewel Case",
+		fmt.Fprintf(w, `{"id":%q,"title":"合成缓存发行","date":"2026-11-18","packaging":"Jewel Case",
 			"label-info":[{"label":{"name":"缓存厂牌"}}],
 			"media":[{"position":1,"track-count":1,"tracks":[{"id":%q,"position":1,"number":"1",
 				"title":"曲1","recording":{"id":%q,"title":"缓存录音名"}}]}]}`, external, trackMBID, recording)
@@ -117,6 +117,47 @@ func TestPostgreSQLFieldProjectionMusicBrainzBackfillFromCache(t *testing.T) {
 	requirePendingRefreshOK(t, err)
 	if n != 0 {
 		t.Errorf("已完成版本再次登记 %d 条，期望 0 条", n)
+	}
+
+	// 模拟旧规则已删除外部日期，旧版补全标记和对应仍在。
+	const dateCount = `SELECT count(*) FROM release_external_values a
+		JOIN external_snapshots s ON s.id=a.snapshot_id WHERE a.release_id=$1 AND a.field='release_date'
+		AND a.source='musicbrainz' AND a.value='"2026-11-18"' AND s.entity_type='release' AND s.entity_id=$2`
+	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, dateCount, release, external).Scan(&count))
+	if count != 1 {
+		t.Fatalf("首次补全写入带快照的外部日期 %d 条，期望 1 条", count)
+	}
+	f.exec(t, `DELETE FROM release_external_values WHERE release_id=$1 AND field='release_date' AND source='musicbrainz'`, release)
+	f.exec(t, `INSERT INTO release_scan_values(release_id,field,value) VALUES($1,'release_date','"2026"')`, release)
+	f.exec(t, `UPDATE curation_work_states SET result=result-'snapshot_fields_version' WHERE subject='release' AND target_id=$1`, release)
+	f.refreshLayers(t, release)
+
+	n, err = f.writer.RetryCuration(ctx, f.adminID, uuid.New(), "musicbrainz_fields")
+	requirePendingRefreshOK(t, err)
+	if n != 1 {
+		t.Fatalf("已有对应但按旧规则完成的发行重新登记 %d 条，期望 1 条", n)
+	}
+	requirePendingRefreshOK(t, worker.refreshQueueProjection(ctx))
+	requirePendingRefreshOK(t, worker.drainQueues(ctx, []string{"release"}))
+	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, dateCount, release, external).Scan(&count))
+	if count != 1 {
+		t.Errorf("重新补全恢复带快照的外部日期 %d 条，期望 1 条", count)
+	}
+	var ruleVersion int
+	err = f.db.QueryRowContext(ctx, `SELECT (w.result->>'snapshot_fields_version')::integer,
+		EXISTS(SELECT FROM external_links WHERE object_id=w.target_id AND operation_id=$2)
+		FROM curation_work_states w WHERE w.subject='release' AND w.target_id=$1`, release, link.OperationID).Scan(&ruleVersion, &kept)
+	requirePendingRefreshOK(t, err)
+	if ruleVersion != curation.SnapshotFieldsVersion || !kept {
+		t.Errorf("重新补全后规则版本=%d，期望 %d，保留原对应=%t", ruleVersion, curation.SnapshotFieldsVersion, kept)
+	}
+	if n := requests.Load(); n != 1 {
+		t.Errorf("重新补全额外发出 %d 次请求，期望 0 次", n-1)
+	}
+	n, err = f.writer.RetryCuration(ctx, f.adminID, uuid.New(), "musicbrainz_fields")
+	requirePendingRefreshOK(t, err)
+	if n != 0 {
+		t.Errorf("按新规则重新补全后再次登记 %d 条，期望 0 条", n)
 	}
 }
 

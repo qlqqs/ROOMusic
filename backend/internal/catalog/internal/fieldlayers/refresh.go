@@ -15,7 +15,7 @@ import (
 )
 
 // Version 变化时维护入口重新登记搜索与艺人投影，并重算字段。
-const Version = 9
+const Version = 10
 
 const candidateQuery = `SELECT release_id::text,track_id::text,field,layer,source,
  value,evidence,scan_basis,operation_id::text,valid_context FROM catalog_layer_values`

@@ -234,7 +234,7 @@ func TestPostgreSQLFieldProjectionRescanEvidence(t *testing.T) {
 	if !uuid.Valid(applied.OperationID) {
 		t.Fatalf("模型厂牌回执 %+v", applied)
 	}
-	f.apply(t, release, "musicbrainz", "", map[string]any{"label": "外部厂牌"})
+	external := f.apply(t, release, "musicbrainz", "", map[string]any{"label": "外部厂牌"})
 	labelField.requireDisplay(t, app, "model", "模型厂牌")
 	labelField.requireLayer(t, app, expectedFieldLayer{"external", "外部厂牌", true, false})
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM release_unscoped_model_values WHERE release_id=$1 AND field='label' AND value='"模型厂牌"'`, release)
@@ -244,13 +244,33 @@ func TestPostgreSQLFieldProjectionRescanEvidence(t *testing.T) {
 	runScan(t, app, &f.admin)
 	labelField.requireDisplay(t, app, "scan", "重扫厂牌")
 	trackField.requireDisplay(t, app, "scan", "重扫曲名")
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_field_layers
-		WHERE release_id=$1 AND track_id IS NULL AND field='label' AND layer IN ('model','external') AND (valid OR shown)`, release)
+	labelField.requireLayer(t, app, expectedFieldLayer{"model", "模型厂牌", false, false})
+	labelField.requireLayer(t, app, expectedFieldLayer{"external", "外部厂牌", false, false})
+	before, err := catalog.LoadCurationEvidence(t.Context(), app.database, []string{release})
+	requireCurationOK(t, err)
+	stale := before[release].StaleAuto
+	if len(stale) != 2 {
+		t.Fatalf("过期厂牌应按模型和外部字段的原操作各返回一条，实际 %+v", stale)
+	}
+	wantOwners := map[string]bool{applied.OperationID: true, external: true}
+	for _, candidate := range stale {
+		owner := candidate.Owners["label"]
+		if candidate.TrackID != "" || len(candidate.Owners) != 1 || !wantOwners[owner] {
+			t.Errorf("过期厂牌候选不符，实际 %+v，仍期望原操作 %v", candidate, wantOwners)
+		}
+		delete(wantOwners, owner)
+	}
+
 	evidence, err := f.writer.LoadCurationEvidence(t.Context(), []string{release})
 	requireCurationOK(t, err)
 	if got := evidence[release].Label; got != "重扫厂牌" {
 		t.Errorf("重扫后识别证据厂牌为 %q，期望 %q", got, "重扫厂牌")
 	}
+	if stale := evidence[release].StaleAuto; len(stale) != 0 {
+		t.Errorf("登记作废后仍有过期候选：%+v", stale)
+	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_unscoped_model_values WHERE release_id=$1 AND field='label'`, release)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND field='label'`, release)
 }
 
 func TestPostgreSQLFieldProjectionStandaloneWriter(t *testing.T) {
