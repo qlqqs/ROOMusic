@@ -1,3 +1,6 @@
+-- 同一批待执行的迁移在一个事务里：先把前面迁移留下的延迟外键检查执行掉，否则后面 ALTER TABLE 会因“pending trigger events”失败。
+SET CONSTRAINTS ALL IMMEDIATE;
+
 -- 扫描依据使用原始 JSON；专辑类型、流派等复数列在这里换成统一字段名。
 CREATE FUNCTION catalog_release_scan_fields(r releases) RETURNS jsonb
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
