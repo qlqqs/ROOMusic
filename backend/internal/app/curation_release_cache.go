@@ -1,16 +1,13 @@
 package app
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"cmp"
 	"encoding/json"
-	"errors"
-	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
+	"slices"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
@@ -25,51 +22,51 @@ func cachedReleaseCredits(directory, baseURL string, now func() time.Time) func(
 		now = time.Now
 	}
 	return func(id string) (*sources.Release, error) {
-		u, err := url.Parse(baseURL + "/release/" + strings.ToLower(id))
-		if err != nil {
-			return nil, err
-		}
-		u.Host = strings.ToLower(u.Host)
-		u.RawQuery = url.Values{"fmt": {"json"}, "inc": {"recordings isrcs artist-credits labels release-groups media discids"}}.Encode()
-		sum := sha256.Sum256([]byte("GET " + u.String()))
-		key := hex.EncodeToString(sum[:])
-		body, err := os.ReadFile(filepath.Join(directory, "sources", "cache", "musicbrainz", key[:2], key+".json"))
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		var entry struct {
-			Status    int
-			Body      string
-			ExpiresAt time.Time `json:"expires_at"`
-		}
-		var entity musicbrainz.Entity
-		if json.Unmarshal(body, &entry) != nil || entry.Status != 200 || !now().Before(entry.ExpiresAt) ||
-			json.Unmarshal([]byte(entry.Body), &entity) != nil || entity.ID != id {
-			return nil, nil
-		}
-		project := func(artists []musicbrainz.ArtistCredit) []sources.Credit {
-			var out []sources.Credit
-			for _, a := range artists {
-				out = append(out, sources.Credit{Name: a.Name, ArtistID: a.Artist.ID, JoinPhrase: a.JoinPhrase})
-			}
-			return out
-		}
-		r := &sources.Release{ID: id, Artists: project(entity.ArtistCredit)}
-		if entity.ReleaseGroup != nil {
-			r.Group = entity.ReleaseGroup.GroupMetadata()
-		}
-		for _, disc := range entity.Media {
-			var medium sources.Medium
-			for _, t := range disc.Tracks {
-				if t.Recording != nil {
-					medium.Tracks = append(medium.Tracks, sources.Track{RecordingID: t.Recording.ID, Artists: project(t.ArtistCredit)})
-				}
-			}
-			r.Media = append(r.Media, medium)
-		}
-		return r, nil
+		return musicbrainz.CachedRelease(directory, baseURL, id, now())
 	}
+}
+
+// MusicBrainzTrackIDs 把核对产生的录音对应还原到发行曲目。同一录音可在一张发行中出现多次。
+// 全碟核对的对应按已核实的曲序排列；标签命中的子集按已核实的碟号、曲位取曲目。
+func MusicBrainzTrackIDs(e catalog.CurationEvidence, m program.MatchResult) map[string]string {
+	ids := make(map[string]string, len(m.Pairs))
+	if m.Release == nil || len(m.Pairs) == 0 {
+		return ids
+	}
+	type position struct{ disc, track int }
+	byPosition := map[position]sources.Track{}
+	byRecording := map[string][]sources.Track{}
+	var ordered []sources.Track
+	media := slices.Clone(m.Release.Media)
+	slices.SortStableFunc(media, func(a, b sources.Medium) int { return cmp.Compare(a.Position, b.Position) })
+	for _, disc := range media {
+		tracks := slices.Clone(disc.Tracks)
+		slices.SortStableFunc(tracks, func(a, b sources.Track) int { return cmp.Compare(a.Position, b.Position) })
+		for _, track := range tracks {
+			byRecording[track.RecordingID] = append(byRecording[track.RecordingID], track)
+			ordered = append(ordered, track)
+			byPosition[position{disc.Position, track.Position}] = track
+		}
+	}
+	positions := make(map[string]position, len(e.Tracks))
+	for _, t := range e.Tracks {
+		positions[t.ID] = position{t.Disc, t.Position}
+	}
+	for i, pair := range m.Pairs {
+		t := byPosition[positions[pair.TrackID]]
+		if variants := byRecording[pair.RecordingID]; len(variants) == 1 {
+			t = variants[0]
+		} else if len(m.Pairs) == len(ordered) {
+			t = ordered[i]
+		}
+		if pair.RecordingID != "" && t.ID != "" && t.RecordingID == pair.RecordingID {
+			ids[t.ID] = pair.TrackID
+		}
+	}
+	return ids
+}
+
+// MusicBrainzReleaseFields 沿用目录的发行组类型规则，曲目映射的键为发行曲目 MBID。
+func MusicBrainzReleaseFields(body json.RawMessage, trackIDs map[string]string) ([]musicbrainz.FieldValue, error) {
+	return musicbrainz.ReleaseFieldValues(body, trackIDs, catalog.NormalizeAlbumTypes)
 }

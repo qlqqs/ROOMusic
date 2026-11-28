@@ -20,8 +20,11 @@ func Declaration() sources.Declaration {
 
 type Options = sources.Options
 type Client struct {
-	baseURL  string
-	requests *sources.Requester
+	baseURL     string
+	cacheDir    string
+	now         func() time.Time
+	requests    *sources.Requester
+	saveRelease func(context.Context, string, string, json.RawMessage, time.Time) error
 }
 
 func New(opts Options) *Client {
@@ -29,7 +32,16 @@ func New(opts Options) *Client {
 	if base == "" {
 		base = "https://musicbrainz.org/ws/2"
 	}
-	return &Client{baseURL: base, requests: sources.NewRequester(Declaration(), opts)}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	return &Client{baseURL: base, cacheDir: opts.DataDirectory, now: opts.Now, requests: sources.NewRequester(Declaration(), opts)}
+}
+
+// WithReleaseSnapshots 让整理查找保存原文；客户端副本共用限流器和响应缓存。
+func (c Client) WithReleaseSnapshots(save func(context.Context, string, string, json.RawMessage, time.Time) error) sources.ReleaseFinder {
+	c.saveRelease = save
+	return &c
 }
 
 func (c *Client) BaseURL() string                       { return c.baseURL }
@@ -55,15 +67,8 @@ func (c *Client) Lookup(ctx context.Context, entity, mbid string, inc []string) 
 		if json.Unmarshal(body, &item) != nil || item.ID == "" {
 			return false, false
 		}
-		if entity == "release" && slices.Contains(inc, "recordings") && slices.Contains(inc, "discids") {
-			if item.Media == nil {
-				return false, false
-			}
-			for _, medium := range item.Media {
-				if medium.Tracks == nil {
-					return false, false
-				}
-			}
+		if entity == "release" && slices.Contains(inc, "recordings") && slices.Contains(inc, "discids") && !hasReleaseTracks(item) {
+			return false, false
 		}
 		result = item
 		return false, true
@@ -124,6 +129,18 @@ func validEntities(items []Entity) bool {
 	}
 	for _, item := range items {
 		if item.ID == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func hasReleaseTracks(item Entity) bool {
+	if item.Media == nil {
+		return false
+	}
+	for _, medium := range item.Media {
+		if medium.Tracks == nil {
 			return false
 		}
 	}

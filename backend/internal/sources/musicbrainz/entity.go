@@ -4,12 +4,15 @@ import "encoding/json"
 
 // 只解码整理专辑需要的字段，支持实体读取与三种查找能力的投影。
 type Entity struct {
-	Relations []struct {
-		Type string `json:"type"`
-		URL  struct {
-			Resource string `json:"resource"`
-		} `json:"url"`
-	} `json:"relations,omitempty"`
+	Relations []Relation `json:"relations,omitempty"`
+	Genres    []struct {
+		Name string `json:"name"`
+	} `json:"genres"`
+	Packaging          string `json:"packaging"`
+	TextRepresentation struct {
+		Language string `json:"language"`
+		Script   string `json:"script"`
+	} `json:"text-representation"`
 	SortName       string   `json:"sort-name"`
 	Type           string   `json:"type"`
 	Status         string   `json:"status"`
@@ -46,6 +49,19 @@ type Entity struct {
 	Recordings    []Entity `json:"recordings"`
 }
 
+type Relation struct {
+	Type         string `json:"type"`
+	TargetCredit string `json:"target-credit"`
+	Artist       *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"artist"`
+	Work *Entity `json:"work"`
+	URL  struct {
+		Resource string `json:"resource"`
+	} `json:"url"`
+}
+
 type ArtistCredit struct {
 	Name       string `json:"name"`
 	JoinPhrase string `json:"joinphrase"`
@@ -61,18 +77,20 @@ type Medium struct {
 	Discs              []struct {
 		ID string `json:"id"`
 	} `json:"discs"`
-	Position int    `json:"position"`
-	Format   string `json:"format"`
-	Title    string `json:"title"`
-	Tracks   []struct {
-		Position     int            `json:"position"`
-		ID           string         `json:"id"`
-		Number       string         `json:"number"`
-		Title        string         `json:"title"`
-		Length       *int64         `json:"length"`
-		ArtistCredit []ArtistCredit `json:"artist-credit"`
-		Recording    *Entity        `json:"recording"`
-	} `json:"tracks"`
+	Position int     `json:"position"`
+	Format   string  `json:"format"`
+	Title    string  `json:"title"`
+	Tracks   []Track `json:"tracks"`
+}
+
+type Track struct {
+	Position     int            `json:"position"`
+	ID           string         `json:"id"`
+	Number       string         `json:"number"`
+	Title        string         `json:"title"`
+	Length       *int64         `json:"length"`
+	ArtistCredit []ArtistCredit `json:"artist-credit"`
+	Recording    *Entity        `json:"recording"`
 }
 
 // 搜索能力需要区分缺失的曲目数和零首。TrackCount 保留原有导出投影。
