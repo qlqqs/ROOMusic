@@ -123,19 +123,22 @@ export function formatAlbumTypes(types: readonly string[]): string {
 }
 
 export function releaseFacts(
-  release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> & Partial<Pick<ReleaseDetailDTO, "album_types">>,
+  release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> &
+    Partial<Pick<ReleaseDetailDTO, "album_types" | "title">>,
 ): ReleaseFact[] {
   const source = release.source_type === null ? null : mediaText(release.source_type);
   const media = release.media_type === null ? null : mediaText(release.media_type);
   // 来源与介质写法相同（数字版、整张抓轨的 CD 大多如此）时只列一行“介质”，字段仍记介质类型，人工修正标记照常显示。
   const sameMedia = source !== null && media !== null && source.trim() !== "" && source === media;
   const types = release.album_types ?? [];
+  // 版本说明已经写在专辑名里（如“… (Deluxe Edition)”）时不再列一遍；专辑名照原文显示，列表里各版本仍能分开。
+  const edition = release.edition !== null && release.title !== undefined && looseText(release.title).includes(looseText(release.edition)) ? null : release.edition;
   const candidates: [string, string, string | null][] = [
     ["类型", "album_type", types.length === 0 ? null : formatAlbumTypes(types)],
     ["厂牌", "label", release.label],
     ["编号", "catalog_number", release.catalog_number],
     ["条码", "barcode", release.barcode],
-    ["版本说明", "edition", release.edition],
+    ["版本说明", "edition", edition],
     ...(sameMedia
       ? ([["介质", "media_type", media]] as [string, string, string | null][])
       : ([
@@ -144,6 +147,11 @@ export function releaseFacts(
         ] as [string, string, string | null][])),
   ];
   return candidates.flatMap(([label, field, value]) => (value === null || value.trim() === "" ? [] : [{ label, value, field }]));
+}
+
+/** 比较包含关系用：忽略大小写与空白的多少。 */
+function looseText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 /**

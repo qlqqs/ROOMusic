@@ -137,6 +137,13 @@ describe("releaseFacts", () => {
     ]);
   });
 
+  it("版本说明已写在专辑名里时不再列；不在专辑名里时照常列", () => {
+    expect(releaseFacts({ ...empty, title: "White Light/White Heat (Deluxe Edition)", edition: "Deluxe  edition" })).toEqual([]);
+    expect(releaseFacts({ ...empty, title: "White Light/White Heat", edition: "Deluxe Edition" })).toEqual([
+      { label: "版本说明", value: "Deluxe Edition", field: "edition" },
+    ]);
+  });
+
   it("只有其中一项有值时，用它自己的名称", () => {
     expect(releaseFacts({ ...empty, source_type: "cd" })).toEqual([{ label: "来源类型", value: "CD", field: "source_type" }]);
     expect(releaseFacts({ ...empty, media_type: "sacd" })).toEqual([{ label: "介质类型", value: "SACD", field: "media_type" }]);
