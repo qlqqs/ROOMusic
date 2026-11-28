@@ -407,6 +407,10 @@ type lockedRelease struct {
 // lockVisibleRelease 锁住发行行并返回它的人工修改版本号与所在的组；发行不存在或没有可见曲目时返回 404 分类错误。
 // 所有会改发行的受控操作（修正、归组、撤销）都先锁发行行，所以同一发行上的这些操作互相串行。
 func lockVisibleRelease(ctx context.Context, tx *sql.Tx, releaseID string) (lockedRelease, error) {
+	return lockRelease(ctx, tx, releaseID, true)
+}
+
+func lockRelease(ctx context.Context, tx *sql.Tx, releaseID string, requireVisible bool) (lockedRelease, error) {
 	if err := writegate.Lock(ctx, tx); err != nil {
 		return lockedRelease{}, err
 	}
@@ -414,7 +418,7 @@ func lockVisibleRelease(ctx context.Context, tx *sql.Tx, releaseID string) (lock
 	var visible bool
 	err := tx.QueryRowContext(ctx, `SELECT releases.edit_revision, releases.group_id::text, `+releasesql.ReleaseVisiblePredicate+` FROM releases WHERE releases.id=$1::uuid FOR UPDATE`, releaseID).
 		Scan(&locked.revision, &locked.groupID, &visible)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !visible) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && requireVisible && !visible) {
 		return lockedRelease{}, operations.NotFound("not_found", "发行版本不存在")
 	}
 	return locked, err

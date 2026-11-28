@@ -223,7 +223,6 @@ func (handlers *Handlers) releaseDetail(responseWriter http.ResponseWriter, requ
 		CandidateKind:   header.CandidateKind,
 		Genres:          header.Genres,
 		CatalogNumber:   header.CatalogNumber,
-		Edition:         header.Edition,
 		Label:           header.Label,
 		Barcode:         header.Barcode,
 		Media:           media,

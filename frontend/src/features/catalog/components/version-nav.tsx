@@ -4,7 +4,7 @@ import { useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { Button } from "../../../shared/ui";
 import type { ReleaseSummaryDTO } from "../api/decoders";
-import { mediaText } from "../format";
+import { mediaText, versionLabelOf } from "../format";
 import type { AlbumSearch } from "../album-search";
 import { DefaultVersionTag } from "./default-version-tag";
 import { VersionComparisonDialog } from "./version-comparison-dialog";
@@ -47,7 +47,7 @@ function versionDetail(release: ReleaseSummaryDTO): string {
 export function VersionNav({ groupId, releases, releaseCount, representativeId, defaultReleaseId, list }: VersionNavProps) {
   const [comparing, setComparing] = useState(false);
   // 各版本的标题完全相同时标题不提供区分信息，不重复显示。
-  const titlesDiffer = new Set(releases.map((release) => release.title)).size > 1;
+  const titlesDiffer = new Set(releases.map(versionLabelOf)).size > 1;
   return (
     <nav aria-label="版本" className={styles.nav}>
       <h2 className={styles.heading}>版本</h2>
@@ -72,7 +72,7 @@ export function VersionNav({ groupId, releases, releaseCount, representativeId, 
                 ) : null}
                 {titlesDiffer ? (
                   <>
-                    <span className={styles.title}>{release.title}</span>{" "}
+                    <span className={styles.title}>{versionLabelOf(release)}</span>{" "}
                   </>
                 ) : null}
                 <span className={styles.detail}>{versionDetail(release)}</span>

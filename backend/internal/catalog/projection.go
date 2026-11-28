@@ -5,6 +5,8 @@ import "time"
 // 以下类型是 Release 读取投影，JSON 标签是 REST 合同的一部分，由 catalog REST 合同规范约束。
 
 type ReleaseSummary struct {
+	GroupTitle      *string         `json:"group_title"`
+	Edition         *string         `json:"edition"`
 	AlbumTypes      []string        `json:"album_types"`
 	ID              string          `json:"id"`
 	Title           string          `json:"title"`
@@ -91,7 +93,6 @@ type ReleaseDetail struct {
 	CandidateKind string                   `json:"candidate_kind"`
 	Genres        []string                 `json:"genres"`
 	CatalogNumber *string                  `json:"catalog_number"`
-	Edition       *string                  `json:"edition"`
 	Label         *string                  `json:"label"`
 	Barcode       *string                  `json:"barcode"`
 	Media         []ReleaseMedium          `json:"media"`

@@ -227,11 +227,27 @@ func (groupChangeKind) Type() string { return operations.TypeReleaseGroupChange 
 
 // Revert 把版本移回它原来的组。组从不删除，所以原来的组总在；它可能已经没有别的可见版本，这个版本回去之后它再次可见。
 func (k groupChangeKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record) (operations.Outcome, error) {
-	locked, err := lockVisibleRelease(ctx, tx, original.TargetID)
+	return k.revertGroup(ctx, tx, operationID, original, false)
+}
+
+// WithdrawCorrectionGroup 恢复仍由无效归组键持有的移动。自动失效不登记人工抑制。
+func WithdrawCorrectionGroup(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record) (operations.Outcome, error) {
+	var owned bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_owned_group_joins WHERE operation_id=$1)`, original.ID).Scan(&owned); err != nil {
+		return operations.Outcome{}, err
+	}
+	if !owned {
+		return operations.Outcome{}, errRevertConflict()
+	}
+	return (groupChangeKind{}).revertGroup(ctx, tx, operationID, original, true)
+}
+
+func (k groupChangeKind) revertGroup(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record, withdraw bool) (operations.Outcome, error) {
+	locked, err := lockRelease(ctx, tx, original.TargetID, !withdraw)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if locked.revision != original.ResultRevision {
+	if !withdraw && locked.revision != original.ResultRevision {
 		return operations.Outcome{}, errRevertConflict()
 	}
 	var recordedBefore groupRecordState
@@ -241,6 +257,16 @@ func (k groupChangeKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 	}
 	if err := json.Unmarshal(original.After, &recordedAfter); err != nil {
 		return operations.Outcome{}, fmt.Errorf("decode recorded group state: %w", err)
+	}
+	if recordedAfter.CorrectionGroupEvidence != nil {
+		// 归组后同一入口可能又被 MusicBrainz 确认，此时撤销模型操作也不能拆开外部组。
+		confirmed, err := catalog.ReleaseMatchesCurrentGroup(ctx, tx, original.TargetID)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		if confirmed {
+			return operations.Outcome{}, errRevertConflict()
+		}
 	}
 	origin := strings.ToLower(recordedBefore.GroupID)
 	if locked.groupID != strings.ToLower(recordedAfter.GroupID) {
@@ -254,6 +280,9 @@ func (k groupChangeKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 		return operations.Outcome{}, errRevertConflict()
 	}
 	currentTitle, err := representativeTitle(ctx, tx, locked.groupID)
+	if withdraw && errors.Is(err, sql.ErrNoRows) {
+		currentTitle, err = recordedAfter.GroupTitle, nil
+	}
 	if err != nil {
 		return operations.Outcome{}, err
 	}
@@ -271,7 +300,7 @@ func (k groupChangeKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 	if err := refreshGovernedRelease(ctx, tx, original.TargetID); err != nil {
 		return operations.Outcome{}, err
 	}
-	if recordedAfter.Action == GroupJoin && len(original.Origin) > 0 {
+	if !withdraw && recordedAfter.Action == GroupJoin && len(original.Origin) > 0 {
 		var source operations.Origin
 		if err := json.Unmarshal(original.Origin, &source); err != nil {
 			return operations.Outcome{}, err

@@ -12,6 +12,7 @@ import (
 )
 
 type JoinRequest struct {
+	correction                  *governance.CorrectionGroupEvidence
 	ExpectedRevision            int64
 	ConfirmedBy, ConversationID string
 	ExternalSource              string
@@ -23,10 +24,13 @@ type JoinRequest struct {
 func (w *Writer) JoinGroup(ctx context.Context, request JoinRequest) (governance.GroupChangeResult, error) {
 	id, group := strings.ToLower(request.ReleaseID), strings.ToLower(request.GroupID)
 	_, sourceErr := musicBrainzSource(request.ExternalSource, request.Source)
-	if !uuid.Valid(group) || sourceErr != nil {
+	if !uuid.Valid(group) || (request.correction == nil && sourceErr != nil) {
 		return governance.GroupChangeResult{}, operations.Invalid("invalid_input", "目标专辑或归组来源无效")
 	}
 	fp := map[string]any{"type": operations.TypeReleaseGroupChange, "release_id": id, "action": governance.GroupJoin, "group_id": group, "provider": request.Source.Provider}
+	if request.correction != nil {
+		fp["correction"] = request.correction
+	}
 	if request.ExpectedRevision != 0 {
 		fp["expected_revision"] = request.ExpectedRevision
 	}
@@ -43,8 +47,11 @@ func (w *Writer) JoinGroup(ctx context.Context, request JoinRequest) (governance
 		if err := checkWrite(ctx, tx, spec, request.ConfirmedBy, id, request.ExpectedRevision, release.EditRevision()); err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := checkGroupEvidence(ctx, tx, id, group); err != nil {
-			return operations.Outcome{}, err
+		// 修正层在持有同一目录写锁的事务中选定成员并核对两方出处。
+		if request.correction == nil {
+			if err := checkGroupEvidence(ctx, tx, id, group); err != nil {
+				return operations.Outcome{}, err
+			}
 		}
 		var manual bool
 		err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT (o.origin->>'source') IS DISTINCT FROM 'curation'
@@ -64,7 +71,7 @@ func (w *Writer) JoinGroup(ctx context.Context, request JoinRequest) (governance
 		if blocked {
 			return operations.Outcome{}, operations.Conflict("nothing_to_apply", "已标记不再归入这个专辑")
 		}
-		change := governance.GroupChangeRequest{ReleaseID: id, ExpectedRevision: release.EditRevision(), Action: governance.GroupJoin, GroupID: group}
+		change := governance.GroupChangeRequest{Correction: request.correction, ReleaseID: id, ExpectedRevision: release.EditRevision(), Action: governance.GroupJoin, GroupID: group}
 		return governance.GroupChangeExecutor(change)(ctx, tx, operationID)
 	})
 	if err != nil {

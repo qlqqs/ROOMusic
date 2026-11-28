@@ -535,6 +535,8 @@ func (columns *ReleaseSummaryColumns) ScanTargets() []any {
 	return []any{
 		&columns.result.ID,
 		&columns.result.Title,
+		&columns.result.GroupTitle,
+		&columns.result.Edition,
 		&columns.result.Artist,
 		&columns.albumArtist,
 		&columns.year,

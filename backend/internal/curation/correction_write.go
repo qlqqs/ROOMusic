@@ -216,6 +216,9 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 			return err
 		}
 	}
+	if err = refreshCorrectionGroups(ctx, tx, ids, true, batch); err != nil {
+		return err
+	}
 	if err = updateCorrectionGate(ctx, tx); err != nil {
 		return err
 	}

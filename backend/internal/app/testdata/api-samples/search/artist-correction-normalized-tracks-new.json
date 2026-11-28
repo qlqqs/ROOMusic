@@ -37,6 +37,7 @@
               "name": "修正署名normalized"
             }
           ],
+          "album_types": [],
           "artist": "修正署名normalized",
           "artist_refs": [
             {
@@ -47,6 +48,8 @@
           ],
           "artwork": null,
           "attention_count": 1,
+          "edition": null,
+          "group_title": null,
           "id": "00000000-0000-4000-8000-000000000003",
           "media_type": null,
           "medium_count": 1,
@@ -97,6 +100,7 @@
               "name": "修正署名normalized"
             }
           ],
+          "album_types": [],
           "artist": "修正署名normalized",
           "artist_refs": [
             {
@@ -107,6 +111,8 @@
           ],
           "artwork": null,
           "attention_count": 1,
+          "edition": null,
+          "group_title": null,
           "id": "00000000-0000-4000-8000-000000000003",
           "media_type": null,
           "medium_count": 1,

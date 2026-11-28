@@ -31,6 +31,10 @@
     `BatchSummaryProjection`，由 `ReleaseSummaryColumns` 校验有效值与安全封面。`ReleaseCount` 是完整可见成员数，不套组详情的 100 成员截断。
     不可用组不泄露隐藏成员或坏封面；可见代表封面损坏则整批失败，不返回部分结果。查询执行失败保留 `ErrQuery` 与原始错误链；上层负责安全错误信封。
 
+## 入口标题与版本说明
+
+发行摘要和嵌入它的发行详情均返回可空字符串 `group_title` 和 `edition`。`group_title` 是由有效模型归组操作形成的入口名称；其余入口用代表版本的 `title`。`edition` 取该发行在 `release_effective` 中的版本说明，空白返回 null。版本自己的 `title` 保留原有语义。普通摘要和批量摘要共用这两列。
+
 ## M5 艺人引用
 
 发行摘要的 `artist`、`album_artist` 分别按两个角色的链接顺序用 ` / ` 连接 `ArtistRef.name`。该角色没有链接时保留有效原文。列表、概览、搜索、收藏、详情和 Subsonic 共用此读取结果。

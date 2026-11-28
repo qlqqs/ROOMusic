@@ -192,7 +192,7 @@ export function mediaOf(release: Pick<ReleaseSummaryDTO, "id" | "artist" | "medi
 
 /** 版本详情里摘要之外的字段，缺省取样本里完整的取值（有厂牌、编号、条码、版本说明与流派）。 */
 export type ReleaseDetailOverrides = Partial<Omit<ReleaseDetailDTO, keyof ReleaseSummaryDTO | "credits">> &
-  Partial<Pick<ReleaseDetailDTO, "source_type" | "media_type">> & { credits?: readonly CreditInput[] };
+  Partial<Pick<ReleaseDetailDTO, "source_type" | "media_type" | "edition">> & { credits?: readonly CreditInput[] };
 
 /** 从摘要合成版本详情：介质与曲目按摘要的数量生成，署名只有专辑艺人，证据摘要取样本。 */
 export function releaseDetailOf(summary: ReleaseSummaryDTO, overrides: ReleaseDetailOverrides = {}): ReleaseDetailDTO {
