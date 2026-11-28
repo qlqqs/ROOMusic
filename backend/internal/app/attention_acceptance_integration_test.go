@@ -67,6 +67,12 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 				if state.issues.Fields > 0 {
 					state.totals.Fields++
 				}
+				if state.issues.Uncertain > 0 {
+					state.totals.Uncertain++
+				}
+				if state.issues.ModelRejected > 0 {
+					state.totals.ModelRejected++
+				}
 				if state.issues.Grouping > 0 {
 					state.totals.Grouping++
 				}
@@ -103,10 +109,18 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 				var got counts
 				for i := range detail.Fields {
 					field := &detail.Fields[i]
-					if field.Status == governance.IssueStatusOpen {
-						got.open.Fields++
-					} else {
-						got.reviewed.Fields++
+					state := &got.open
+					if field.Status == governance.IssueStatusReviewed {
+						state = &got.reviewed
+					}
+					state.Fields++
+					switch field.Kind {
+					case "uncertain":
+						state.Uncertain++
+					case "model_rejected":
+						state.ModelRejected++
+					case "model_external_mismatch":
+						state.ModelExternalMismatch++
 					}
 					// 管家输出省略核对人的身份，以及字段候选的曲目计数。
 					field.CandidateTrackCounts = nil
@@ -191,8 +205,8 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 	}
 
 	want := map[string]counts{
-		f.a:        {open: governance.IssueCounts{Fields: 1, Grouping: 1, MissingTracks: 1}},
-		f.b:        {open: governance.IssueCounts{Fields: 3}},
+		f.a:        {open: governance.IssueCounts{Fields: 1, Uncertain: 1, Grouping: 1, MissingTracks: 1}},
+		f.b:        {open: governance.IssueCounts{Fields: 3, Uncertain: 2, ModelRejected: 1}},
 		clean:      {},
 		processing: {},
 	}
@@ -207,10 +221,10 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 			t.Fatalf("核对 %s 返回 HTTP %d：%s", review.issue, response.Code, response.Body)
 		}
 	}
-	want[f.a] = counts{open: governance.IssueCounts{Fields: 1}, reviewed: governance.IssueCounts{Grouping: 1, MissingTracks: 1}}
-	want[f.b] = counts{open: governance.IssueCounts{Fields: 2}, reviewed: governance.IssueCounts{Fields: 1}}
+	want[f.a] = counts{open: governance.IssueCounts{Fields: 1, Uncertain: 1}, reviewed: governance.IssueCounts{Grouping: 1, MissingTracks: 1}}
+	want[f.b] = counts{open: governance.IssueCounts{Fields: 2, Uncertain: 2}, reviewed: governance.IssueCounts{Fields: 1, ModelRejected: 1}}
 	testsupport.CompleteAttentionFixture(t, app.database, processing)
-	want[processing] = counts{open: governance.IssueCounts{Fields: 1}}
+	want[processing] = counts{open: governance.IssueCounts{Fields: 1, Uncertain: 1}}
 	t.Run("open_and_reviewed", func(t *testing.T) { assertReads(t, want, 0) })
 
 	var detail governance.ReleaseIssues
@@ -220,6 +234,6 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("核对 %s 返回 HTTP %d：%s", titleIssue, response.Code, response.Body)
 	}
-	want[f.a] = counts{reviewed: governance.IssueCounts{Fields: 1, Grouping: 1, MissingTracks: 1}}
+	want[f.a] = counts{reviewed: governance.IssueCounts{Fields: 1, Uncertain: 1, Grouping: 1, MissingTracks: 1}}
 	t.Run("reviewed_only", func(t *testing.T) { assertReads(t, want, 0) })
 }

@@ -176,14 +176,20 @@ const MAX_ISSUE_TEXT = 500; // 值、候选、原因码与来源路径，后端�
 const ISSUE_STATUSES = ["open", "reviewed"] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 
-const issueCountsDecoder = d.object({
+const fieldIssueCounts = {
   fields: d.integer({ min: 0 }),
+  uncertain: d.integer({ min: 0 }),
+  model_external_mismatch: d.integer({ min: 0 }),
+  model_rejected: d.integer({ min: 0 }),
+};
+const issueCountsDecoder = d.object({
+  ...fieldIssueCounts,
   grouping: d.integer({ min: 0, max: 1 }),
   missing_tracks: d.integer({ min: 0 }),
 });
 const issueSummaryCountsDecoder = d.object({
   all: d.integer({ min: 0 }),
-  fields: d.integer({ min: 0 }),
+  ...fieldIssueCounts,
   grouping: d.integer({ min: 0 }),
   missing_tracks: d.integer({ min: 0 }),
 });
@@ -221,6 +227,9 @@ const issueTextDecoder = d.string({ max: MAX_ISSUE_TEXT });
 const fieldIssueDecoder = d.object({
   kind: d.optional(d.oneOf(["uncertain", "model_external_mismatch", "model_rejected"] as const)),
   track_id: d.optional(d.nullable(d.uuid())),
+  track_title: d.nullable(d.string()),
+  disc: d.nullable(d.integer({ min: 0 })),
+  position: d.nullable(d.integer({ min: 0 })),
   issue: d.optional(issueKeyDecoder),
   field: d.string({ min: 1, max: 64 }),
   value: d.nullable(issueTextDecoder),

@@ -126,11 +126,11 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 		t.Fatalf("open issues = %v (total %d), want Alpha then Bravo", got, open.Total)
 	}
 	first := open.Items[0]
-	if first.Open != (IssueCounts{Fields: 2, Grouping: 1, MissingTracks: 2}) || first.Reviewed != (IssueCounts{}) ||
+	if first.Open != (IssueCounts{Fields: 2, Uncertain: 2, Grouping: 1, MissingTracks: 2}) || first.Reviewed != (IssueCounts{}) ||
 		first.GroupID != both.groupID || first.Edition == nil || *first.Edition != "Remastered" {
 		t.Fatalf("Alpha = %+v", first)
 	}
-	if want := (IssueSummary{Processing: 1, Open: IssueSummaryCounts{All: 2, Fields: 2, Grouping: 1, MissingTracks: 1}}); open.Summary != want {
+	if want := (IssueSummary{Processing: 1, Open: IssueSummaryCounts{All: 2, Fields: 2, Uncertain: 2, Grouping: 1, MissingTracks: 1}}); open.Summary != want {
 		t.Fatalf("summary = %+v, want %+v", open.Summary, want)
 	}
 
@@ -145,10 +145,10 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	if got := listedIDs(reviewed); len(got) != 1 || got[0] != both.releaseID || reviewed.Items[0].Reviewed != (IssueCounts{Grouping: 1, MissingTracks: 2}) {
 		t.Fatalf("reviewed = %+v", reviewed.Items)
 	}
-	if open.Items[0].Open != (IssueCounts{Fields: 2, MissingTracks: 1}) {
+	if open.Items[0].Open != (IssueCounts{Fields: 2, Uncertain: 2, MissingTracks: 1}) {
 		t.Fatalf("Alpha after the reviews = %+v", open.Items[0])
 	}
-	if want := (IssueSummary{Processing: 1, Open: IssueSummaryCounts{All: 2, Fields: 2, MissingTracks: 1}, Reviewed: IssueSummaryCounts{All: 1, Grouping: 1, MissingTracks: 1}}); open.Summary != want || reviewed.Summary != want {
+	if want := (IssueSummary{Processing: 1, Open: IssueSummaryCounts{All: 2, Fields: 2, Uncertain: 2, MissingTracks: 1}, Reviewed: IssueSummaryCounts{All: 1, Grouping: 1, MissingTracks: 1}}); open.Summary != want || reviewed.Summary != want {
 		t.Fatalf("summary = %+v / %+v, want %+v", open.Summary, reviewed.Summary, want)
 	}
 
@@ -158,6 +158,9 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 		want             []string
 	}{
 		{IssueStatusOpen, IssueCategoryFields, []string{both.releaseID, fields.releaseID}},
+		{IssueStatusOpen, IssueCategoryUncertain, []string{both.releaseID, fields.releaseID}},
+		{IssueStatusOpen, IssueCategoryModelExternalMismatch, nil},
+		{IssueStatusOpen, IssueCategoryModelRejected, nil},
 		{IssueStatusOpen, IssueCategoryGrouping, nil},
 		{IssueStatusOpen, IssueCategoryMissingTracks, []string{both.releaseID}},
 		{IssueStatusReviewed, IssueCategoryGrouping, []string{both.releaseID}},
