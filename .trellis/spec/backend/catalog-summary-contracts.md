@@ -16,9 +16,7 @@
   `TrackAudioFacts` 为 `SourceKind string; Codec *string; BitDepth,SampleRate,Channels,Bitrate *int`，wire 名称见[播放历史合同](./listening-contracts.md)。
   时长未知/非正/非有限为 null，codec 空白为 null，音频整数未知/非正为 null；source_kind 非空，不返回路径、root ID、指纹或文件时间。
   曲目与按不同发行物化的摘要 CTE 同一语句快照，每发行只算一次摘要，复用有效值来源和封面安全投影；不查文件系统。
-  M5 批量优化把请求所涉发行的 present 介质数、present 曲目数与未核对缺失来源数合并为一次分组聚合，不再每个发行重复三次计数。
-  `releasesql.BatchSummaryCountsCTE` 只消费本批去重的 `summary_release_ids`；`BatchSummaryProjection` 与单发行投影共用有效值/封面列，
-  缺失来源去重及核对依据表达式、字段/归组 attention 规则沿用原实现。两种投影仍由同一 `ReleaseSummaryColumns` 解释，不改外形、可见性、上限或完整摘要计数。
+  `BatchSummaryCountsCTE` 仅聚合本批去重发行的 present 介质数与曲目数。批量及单发行摘要的 `attention_count` 读取同一发行在 `catalog_attention_reviews` 中尚未核对的条目数。整理中的发行计零，组计数为可见成员之和。具体规则见[元数据问题与核对合同](./issue-review-contracts.md)。
   **缺失摘要例外**：历史保留 missing 曲目的当前发行/组和上次扫描事实，即使该发行全部 missing、present 计数为 0；只在此批量函数不加发行可见性谓词，
   不扩大列表/详情可见性（详情仍可能 404）。缺少历史引用对象或安全投影失败时 listening 整体 503，不静默丢项。
 - 收藏与歌单（M5）的新增公开批量读取位于 `personal_reads.go`、`track_collection_stats.go`，消费者不联表 catalog 私表：

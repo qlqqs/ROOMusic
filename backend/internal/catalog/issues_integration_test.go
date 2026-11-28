@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -26,9 +27,7 @@ func (counts issueCounts) open() int64 {
 func (fixture *effectiveFixture) issueCounts(releaseID string) issueCounts {
 	fixture.t.Helper()
 	var counts issueCounts
-	query := `SELECT ` + releasesql.ReleaseOpenFieldIssues + `, ` + releasesql.ReleaseOpenGroupingIssue + `, ` + releasesql.ReleaseOpenMissingTracks + `, ` +
-		releasesql.ReleaseReviewedFieldIssues + `, ` + releasesql.ReleaseReviewedGroupingIssue + `, ` + releasesql.ReleaseReviewedMissingTracks +
-		` FROM ` + releasesql.ReleaseSource + ` WHERE releases.id = $1::uuid`
+	query := `SELECT ` + releasesql.AttentionCounts + ` FROM catalog_attention_reviews a WHERE release_id=$1`
 	if err := fixture.database.QueryRow(query, releaseID).Scan(&counts.openFields, &counts.openGrouping, &counts.openMissing,
 		&counts.reviewedFields, &counts.reviewedGrouping, &counts.reviewedMissing); err != nil {
 		fixture.t.Fatalf("read issue counts: %v", err)
@@ -56,18 +55,18 @@ func (fixture *effectiveFixture) reviewIssue(releaseID, issue string) {
 	fixture.t.Helper()
 	operationID := uuid.New()
 	statement := `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-		SELECT decision.release_id, decision.field_key, ` + releasesql.FieldIssueBasis + `, $3::uuid
+		SELECT decision.release_id, decision.field_key, jsonb_build_object('reason',decision.reason,'value',decision.selected_value,'candidates',decision.candidates), $3::uuid
 		FROM release_field_decisions decision WHERE decision.release_id = $1::uuid AND decision.field_key = $2`
 	arguments := []any{releaseID, issue, operationID}
 	switch issue {
 	case "grouping":
 		statement = `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-			SELECT grouping.release_id, 'grouping', ` + releasesql.GroupingIssueBasis + `, $2::uuid
+			SELECT grouping.release_id, 'grouping', jsonb_build_object('reason',grouping.reason,'source_refs',grouping.source_refs), $2::uuid
 			FROM release_grouping_evidence grouping WHERE grouping.release_id = $1::uuid`
 		arguments = []any{releaseID, operationID}
 	case "missing_tracks":
 		statement = `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-			SELECT $1::uuid, 'missing_tracks', jsonb_build_object('tracks', jsonb_object_agg(missing_track.id::text, ` + releasesql.MissingTrackSeenAt + `)), $2::uuid
+			SELECT $1::uuid, 'missing_tracks', jsonb_build_object('tracks', jsonb_object_agg(missing_track.id::text, (EXTRACT(EPOCH FROM missing_track.observed_at)*1000000)::bigint)), $2::uuid
 			FROM tracks missing_track JOIN media missing_medium ON missing_medium.id = missing_track.medium_id
 			WHERE missing_medium.release_id = $1::uuid AND missing_track.source_status = 'missing'`
 		arguments = []any{releaseID, operationID}
@@ -144,6 +143,8 @@ func TestPostgreSQLIssueReviewsExcludeReviewedIssuesFromAttention(t *testing.T) 
 	again := fixture.track(release, "回来后又缺失的曲目", "missing", 10.0)
 	fixture.uncertainField(sibling.releaseID, "label", "原厂牌", []string{"原厂牌", "另一厂牌"})
 
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID, sibling.releaseID)
+
 	check := func(label string, want issueCounts, wantGroup int64) {
 		t.Helper()
 		if got := fixture.issueCounts(release.releaseID); got != want {
@@ -172,16 +173,20 @@ func TestPostgreSQLIssueReviewsExcludeReviewedIssuesFromAttention(t *testing.T) 
 	// 扫描原样重写依据不算变化；候选变了的介质类型、来源路径变了的归组冲突重新计入。
 	fixture.uncertainField(release.releaseID, "source_type", "CD", []string{"CD", "SACD"})
 	fixture.groupingConflict(release.releaseID, `["dir/01.flac","dir/02.flac"]`)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after an unchanged rescan", issueCounts{openFields: 1, reviewedFields: 2, reviewedGrouping: 1, reviewedMissing: 2}, 2)
 	fixture.uncertainField(release.releaseID, "media_type", "CD", []string{"CD", "Vinyl", "SACD"})
 	fixture.groupingConflict(release.releaseID, `["dir/01.flac","dir/03.flac"]`)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after the basis changed", issueCounts{openFields: 2, reviewedFields: 1, openGrouping: 1, reviewedMissing: 2}, 4)
 
 	// 缺失曲目逐首判断：回来又缺失（最后一次看到的时间变了）的与核对之后新缺失的曲目重新计入，其余仍不计；回来了的不计。
 	fixture.exec(`UPDATE tracks SET observed_at = observed_at + INTERVAL '1 microsecond' WHERE id=$1::uuid`, again)
 	fixture.track(release, "核对之后新缺失的曲目", "missing", 10.0)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after one track went missing again and another went missing", issueCounts{openFields: 2, reviewedFields: 1, openGrouping: 1, openMissing: 2, reviewedMissing: 1}, 6)
 	fixture.exec(`UPDATE tracks SET source_status='present', observed_at=NOW() WHERE id=$1::uuid`, returned)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after a reviewed track came back", issueCounts{openFields: 2, reviewedFields: 1, openGrouping: 1, openMissing: 2}, 6)
 
 	// 再次核对覆盖过期的行；字段问题由修正处理。版本没有待处理的问题时，“只看需要关注”不再列出它，组仍因另一个版本被列出。

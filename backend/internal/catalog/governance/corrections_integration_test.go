@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -408,6 +409,7 @@ func TestPostgreSQLConfirmingTheScannedValueClearsAttention(t *testing.T) {
 	fixture.decision(release.releaseID, "title", "uncertain_apply")
 	fixture.decision(release.releaseID, "artist", "uncertain_apply")
 	fixture.decision(release.releaseID, "year", "uncertain_apply")
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	attention := func() int64 {
 		t.Helper()
 		summary, err := fixture.store.LoadReleaseSummary(context.Background(), release.releaseID)

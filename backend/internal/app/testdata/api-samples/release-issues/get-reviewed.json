@@ -13,10 +13,13 @@
           "Vinyl"
         ],
         "field": "media_type",
+        "issue": "media_type",
+        "kind": "uncertain",
         "reason_code": "inconsistent_candidates",
         "review": null,
         "reviewable": true,
         "status": "open",
+        "track_id": null,
         "value": "CD"
       }
     ],

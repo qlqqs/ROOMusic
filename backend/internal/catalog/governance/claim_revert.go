@@ -31,7 +31,7 @@ func restoreClaimSide(ctx context.Context, tx *sql.Tx, side, current claimSide) 
 	if err := clearClaimCorrections(ctx, tx, current); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid`, side.ReleaseID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`, side.ReleaseID, claimReviewOrder); err != nil {
 		return err
 	}
 	canonicalAlbumType(side.Corrections)

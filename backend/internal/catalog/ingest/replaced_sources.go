@@ -95,6 +95,10 @@ func cleanupReplacedSources(ctx context.Context, tx *sql.Tx, rootIDs []string, d
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
+	// 已经缺失的旧轨也可能刚刚被替代，含人工状态而保留的旧轨同样退出待办。
+	if _, err := tx.ExecContext(ctx, `SELECT catalog_refresh_attention(ARRAY(SELECT DISTINCT release_id FROM replaced_sources))`); err != nil {
+		return err
+	}
 	// 先按治理锁序锁住待检查对象，再用新快照读取人工状态。收藏和歌单的外键插入也会等待这些锁。
 	for _, query := range []string{
 		`SELECT id FROM releases WHERE id IN (SELECT release_id FROM replaced_sources) ORDER BY id FOR UPDATE`,

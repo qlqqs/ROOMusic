@@ -80,6 +80,7 @@
         "grouping": 2,
         "missing_tracks": 1
       },
+      "processing": 1,
       "reviewed": {
         "all": 0,
         "fields": 0,

@@ -546,3 +546,8 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | 旧版本地辅助回归夹具（结构分工变化见第 5 节） | `TestPostgreSQLLocalAssistSevenReasons`、`TestPostgreSQLLocalAssistGroupingRevert`、`TestPostgreSQLLocalAssistBeforeMatch`、`TestPostgreSQLCurationModelRulesDirectoryAndPriority` |
 | 模型五类错误、空答、分批、共享日账、识别查证预算、名字否定对和艺人联网额度 | `TestPostgreSQLCurationModelDailyLimit`、`TestPostgreSQLCurationModelRulesBatch400`、`TestPostgreSQLJudgeHTTPBudget`、`TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection`、`TestPostgreSQLArtistWebSearchOrderedQueue` |
 | 总开关、开启者、暂停、扫描、源开关、进度、接口样本、分页、回退迁移和过滤执行计划 | `TestPostgreSQLCurationEnabler`、`TestPostgreSQLCurationSourcesGate`、`TestPostgreSQLCurationCProgress`、`TestPostgreSQLAPIResponseSamples`、`TestPostgreSQLMigrationRollbackRoundTrip`、`TestPostgreSQLCurationFilterPlans` |
+
+
+## 整理链与元数据待办
+
+修正范围的逐字段核对保存在 `curation_correction_scopes.result`。只有通过的值进入修正值表；被拒的值及引用仍可从结果数组读取。识别工作状态与模型配置决定发行何时开始计入元数据待办；识别的名字软差异决定已匹配的发行名、专辑艺人能否得到核实。字段判定、条目编码和计数见[元数据问题与核对合同](./issue-review-contracts.md)。

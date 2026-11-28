@@ -47,6 +47,7 @@
         "grouping": 1,
         "missing_tracks": 1
       },
+      "processing": 1,
       "reviewed": {
         "all": 1,
         "fields": 0,

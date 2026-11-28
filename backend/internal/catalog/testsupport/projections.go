@@ -4,8 +4,10 @@ package testsupport
 import (
 	"context"
 	"database/sql"
+	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
@@ -29,4 +31,26 @@ func SetArtistProjectionVersionCurrent(ctx context.Context, db execContexter) er
  published_textnorm_version=$1,published_search_projection_version=$2
  WHERE capability='search'`, textnorm.Version, searchindex.ProjectionVersion)
 	return err
+}
+
+// CompleteAttentionFixture 为直接写扫描事实的合成夹具补上识别结论，并走同一个字段投影入口。
+func CompleteAttentionFixture(t testing.TB, db *sql.DB, ids ...string) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
+   SELECT 'release',id,1,'fixture','unmatched' FROM unnest($1::uuid[]) id
+   ON CONFLICT(subject,target_id) DO UPDATE SET status=excluded.status WHERE curation_work_states.status<>excluded.status`, ids); err != nil {
+		t.Fatal(err)
+	}
+	if err = fieldlayers.RefreshReleases(ctx, tx, ids); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
 }

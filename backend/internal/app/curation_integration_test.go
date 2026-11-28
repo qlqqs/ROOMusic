@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -402,6 +403,7 @@ func TestPostgreSQLCurationAttention(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
 	mustExec(t, f.application, `UPDATE release_field_decisions SET field_key='artist' WHERE release_id=$1`, f.a)
+	testsupport.CompleteAttentionFixture(t, f.application.database, f.a)
 	check := func(want int64) {
 		t.Helper()
 		var s catalog.ReleaseSummary

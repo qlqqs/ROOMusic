@@ -247,7 +247,7 @@ func loadClaimSide(ctx context.Context, database operations.Queryer, releaseID s
 	if forUpdate {
 		lock = " FOR UPDATE"
 	}
-	reviewRows, err := database.QueryContext(ctx, `SELECT issue, basis::text, operation_id::text FROM release_issue_reviews WHERE release_id=$1::uuid`+lock, releaseID)
+	reviewRows, err := database.QueryContext(ctx, `SELECT issue, basis::text, operation_id::text FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`+lock, releaseID, claimReviewOrder)
 	if err != nil {
 		return claimSide{}, err
 	}
@@ -591,7 +591,7 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 	if err := clearClaimCorrections(ctx, tx, snapshot.Source); err != nil {
 		return operations.Outcome{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid`, sourceID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`, sourceID, claimReviewOrder); err != nil {
 		return operations.Outcome{}, err
 	}
 

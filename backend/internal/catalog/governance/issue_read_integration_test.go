@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 )
 
 // 问题的读取：列表、筛选项数字与详情都来自 issues.go 的同一批常量，所以各类待处理数目之和等于 attention_count。
@@ -67,6 +68,7 @@ func TestPostgreSQLReleaseMissingCountsDistinguishCueSources(t *testing.T) {
 		}
 	}
 
+	testsupport.CompleteAttentionFixture(t, f.database, r.releaseID)
 	ctx := t.Context()
 	wantCount := int64(len(wantMissing))
 	summary, err := f.store.LoadReleaseSummary(ctx, r.releaseID)
@@ -107,6 +109,7 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	hidden := fixture.release("Delta 看不见")
 	fixture.groupingConflict(hidden.releaseID, `["hidden/01.flac"]`)
 	fixture.exec(`UPDATE releases SET edition='Remastered' WHERE id=$1::uuid`, both.releaseID)
+	testsupport.CompleteAttentionFixture(t, fixture.database, both.releaseID, fields.releaseID)
 
 	// 每一行：三类数目之和等于 attention_count；不可见与没有问题的版本不在列表里。
 	requireSums := func(page IssuePage) {
@@ -127,7 +130,7 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 		first.GroupID != both.groupID || first.Edition == nil || *first.Edition != "Remastered" {
 		t.Fatalf("Alpha = %+v", first)
 	}
-	if want := (IssueSummary{Open: IssueSummaryCounts{All: 2, Fields: 2, Grouping: 1, MissingTracks: 1}}); open.Summary != want {
+	if want := (IssueSummary{Processing: 1, Open: IssueSummaryCounts{All: 2, Fields: 2, Grouping: 1, MissingTracks: 1}}); open.Summary != want {
 		t.Fatalf("summary = %+v, want %+v", open.Summary, want)
 	}
 
@@ -135,6 +138,7 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	fixture.mustReview(both.releaseID, IssueGrouping, IssueReview)
 	fixture.mustReview(both.releaseID, IssueMissingTracks, IssueReview)
 	fixture.track(both, "核对之后缺失", "missing", 10.0)
+	testsupport.CompleteAttentionFixture(t, fixture.database, both.releaseID)
 	open = fixture.listIssues(IssueStatusOpen, "", 1, 50)
 	requireSums(open)
 	reviewed := fixture.listIssues(IssueStatusReviewed, "", 1, 50)
@@ -144,7 +148,7 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	if open.Items[0].Open != (IssueCounts{Fields: 2, MissingTracks: 1}) {
 		t.Fatalf("Alpha after the reviews = %+v", open.Items[0])
 	}
-	if want := (IssueSummary{Open: IssueSummaryCounts{All: 2, Fields: 2, MissingTracks: 1}, Reviewed: IssueSummaryCounts{All: 1, Grouping: 1, MissingTracks: 1}}); open.Summary != want || reviewed.Summary != want {
+	if want := (IssueSummary{Processing: 1, Open: IssueSummaryCounts{All: 2, Fields: 2, MissingTracks: 1}, Reviewed: IssueSummaryCounts{All: 1, Grouping: 1, MissingTracks: 1}}); open.Summary != want || reviewed.Summary != want {
 		t.Fatalf("summary = %+v / %+v, want %+v", open.Summary, reviewed.Summary, want)
 	}
 
@@ -189,8 +193,10 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 	fixture.exec(`UPDATE release_field_decisions SET candidate_track_counts='[2]' WHERE release_id=$1 AND field_key='source_type'`, release.releaseID)
 	fixture.uncertainField(release.releaseID, "label", "厂牌 A", []string{"厂牌 A", "厂牌 B"})
 	fixture.correct(release.releaseID, "label", "厂牌 A")
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	// 同一目录的另一个可见版本，与一个不可见的。
 	sibling := fixture.visibleRelease("同一目录的另一个版本")
+	testsupport.CompleteAttentionFixture(t, fixture.database, sibling.releaseID)
 	invisible := fixture.release("同一目录但不可见")
 	for _, other := range []placementRelease{sibling, invisible} {
 		fixture.exec(`UPDATE releases SET source_root_id=(SELECT source_root_id FROM releases WHERE id=$1::uuid), relative_directory=(SELECT relative_directory FROM releases WHERE id=$1::uuid) WHERE id=$2::uuid`, release.releaseID, other.releaseID)
@@ -201,7 +207,7 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 		issues.Release.ID != release.releaseID || issues.Release.Title != "有问题的版本" || issues.Release.AttentionCount != 6 || issues.Edition != nil {
 		t.Fatalf("header = %+v (release %+v)", issues, issues.Release)
 	}
-	// 字段：修正过的厂牌不列出；只有来源类型与介质类型可以核对、带依据令牌。
+	// 字段：修正过的厂牌不列出；每个字段都可以核对并带依据令牌。
 	byField := map[string]FieldIssue{}
 	for _, field := range issues.Fields {
 		byField[field.Field] = field
@@ -210,7 +216,7 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 		t.Fatalf("fields = %+v, want title, source_type and media_type", issues.Fields)
 	}
 	title, media := byField["title"], byField["media_type"]
-	if title.Reviewable || title.Basis != nil || title.Status != IssueStatusOpen || *title.Value != "标题" || *title.ReasonCode != "inconsistent_candidates" ||
+	if !title.Reviewable || title.Basis == nil || title.Status != IssueStatusOpen || *title.Value != "标题" || *title.ReasonCode != "inconsistent_candidates" ||
 		fmt.Sprint(title.Candidates) != "[标题 另一个标题]" {
 		t.Fatalf("title = %+v", title)
 	}
@@ -258,6 +264,7 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 		t.Fatalf("revision after two reviews = %d, want 3", issues.Revision)
 	}
 	fixture.track(release, "核对之后缺失", "missing", 10.0)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	issues = fixture.releaseIssues(release.releaseID)
 	if issues.MissingTracks.Status != IssueStatusOpen || issues.MissingTracks.Review == nil || issues.MissingTracks.Count != 3 ||
 		!issues.MissingTracks.Tracks[0].Reviewed || issues.MissingTracks.Tracks[2].Reviewed {
@@ -300,6 +307,7 @@ func TestPostgreSQLReleaseIssuesBounds(t *testing.T) {
 		SELECT gen_random_uuid(), $1::uuid, 100 + n, 'Missing ' || n, '艺术家', 1, $2::uuid, 'many/' || n || '.flac', 'missing', NOW(), 'physical'
 		FROM generate_series(1, $3::int) AS n`, release.mediumID, fixture.rootID, maxIssueMissingTracks+5)
 	fixture.groupingConflict(release.releaseID, `["many/1.flac"]`)
+	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	for index := 0; index < maxIssueSiblings+2; index++ {
 		other := fixture.visibleRelease(fmt.Sprintf("同目录 %02d", index))
 		fixture.exec(`UPDATE releases SET relative_directory=(SELECT relative_directory FROM releases WHERE id=$1::uuid) WHERE id=$2::uuid`, release.releaseID, other.releaseID)

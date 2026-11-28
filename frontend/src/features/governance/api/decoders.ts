@@ -149,12 +149,17 @@ const groupDefaultResultDecoder = d.object({
 
 // 核对问题（M4 第二项）：可以标记为已核对的四类问题，与后端 backend/internal/catalog/issue_review.go 的取值一致。
 export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type"] as const;
-export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number];
+type FieldIssueKind = "uncertain" | "model_external_mismatch" | "model_rejected";
+export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number] | `${FieldIssueKind}:${string}`;
+const issueKeyDecoder = d.string({
+  max: 128,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|(uncertain|model_external_mismatch|model_rejected):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+}) as d.Decoder<ReviewableIssue>;
 
 // 核对或取消核对成功的响应：发行、问题、现在是否有核对、新的人工修改版本号与这次操作的 ID（撤销用）。
 const issueReviewResultDecoder = d.object({
   release_id: d.uuid(),
-  issue: d.oneOf(REVIEWABLE_ISSUES),
+  issue: issueKeyDecoder,
   reviewed: d.boolean(),
   revision: d.integer({ min: 1 }),
   operation_id: d.uuid(),
@@ -162,7 +167,6 @@ const issueReviewResultDecoder = d.object({
 
 // 问题列表与版本的问题（管理员）。上限与后端一致（backend/internal/catalog/issue_read.go）：超界的响应整体拒绝。
 const MAX_ISSUE_PAGE_ITEMS = 100;
-const MAX_FIELD_ISSUES = 100; // 字段决定的上限（maxReleaseEvidence）
 const MAX_ISSUE_CANDIDATES = 20;
 const MAX_ISSUE_SOURCE_REFS = 100;
 const MAX_ISSUE_SIBLINGS = 20;
@@ -195,7 +199,7 @@ const issueListItemDecoder = d.object({
 });
 const issuePageDecoder = d.object({
   items: d.array(issueListItemDecoder, { max: MAX_ISSUE_PAGE_ITEMS }),
-  summary: d.object({ open: issueSummaryCountsDecoder, reviewed: issueSummaryCountsDecoder }),
+  summary: d.object({ open: issueSummaryCountsDecoder, reviewed: issueSummaryCountsDecoder, processing: d.optional(d.integer({ min: 0 })) }),
   pagination: d.object({
     page: d.integer({ min: 1 }),
     page_size: d.integer({ min: 1, max: MAX_ISSUE_PAGE_ITEMS }),
@@ -213,8 +217,11 @@ const issueReviewDecoder = d.object({
 const basisDecoder = d.string({ min: 64, max: 64 });
 const issueTextDecoder = d.string({ max: MAX_ISSUE_TEXT });
 
-// 字段名按字符串解码（与证据一致）；只有来源类型与介质类型 reviewable 为真，并带依据令牌。
+// 每个字段条目带独立核对键，曲目字段同时给出曲目编号。
 const fieldIssueDecoder = d.object({
+  kind: d.optional(d.oneOf(["uncertain", "model_external_mismatch", "model_rejected"] as const)),
+  track_id: d.optional(d.nullable(d.uuid())),
+  issue: d.optional(issueKeyDecoder),
   field: d.string({ min: 1, max: 64 }),
   value: d.nullable(issueTextDecoder),
   reason_code: d.nullable(issueTextDecoder),
@@ -260,7 +267,7 @@ const releaseIssuesDecoder = d.object({
   revision: d.integer({ min: 1 }),
   release: releaseSummaryDecoder,
   edition: d.nullable(d.string()),
-  fields: d.array(fieldIssueDecoder, { max: MAX_FIELD_ISSUES }),
+  fields: d.array(fieldIssueDecoder, { max: Number.MAX_SAFE_INTEGER }),
   grouping: d.nullable(groupingIssueDecoder),
   missing_tracks: d.nullable(missingTracksIssueDecoder),
 });
@@ -448,7 +455,7 @@ const defaultChangesDecoder = d.object({ kind: d.literal("release_group_default"
 const issueReviewStateDecoder = d.object({ reviewed: d.boolean(), track_count: d.nullable(d.integer({ min: 0 })) });
 const issueReviewChangesDecoder = d.object({
   kind: d.literal("release_issue_review"),
-  issue: d.oneOf(REVIEWABLE_ISSUES),
+  issue: issueKeyDecoder,
   from: issueReviewStateDecoder,
   to: issueReviewStateDecoder,
 });

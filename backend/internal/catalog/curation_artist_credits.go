@@ -138,6 +138,9 @@ const EffectiveExternalAutoCreditsSQL = `SELECT c.artist_id,c.position,c.release
 
 // RefreshMatchCredits 在持有目录写锁的事务内按外部署名位置重建。
 func RefreshMatchCredits(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT catalog_refresh_attention(ARRAY[$1::uuid])`, id); err != nil {
+		return err
+	}
 	return artistgraph.Refresh(ctx, tx, []string{id})
 }
 

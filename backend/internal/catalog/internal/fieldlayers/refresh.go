@@ -14,7 +14,7 @@ import (
 )
 
 // Version 变化时维护入口重新登记搜索与艺人投影，并重算字段。
-const Version = 2
+const Version = 3
 
 const candidateQuery = `SELECT release_id::text,track_id::text,field,layer,source,
  value,evidence,scan_basis,operation_id::text,valid_context FROM catalog_layer_values`
@@ -31,10 +31,13 @@ type fieldObject struct {
 	input []fieldresolve.Candidate
 }
 
+var fields = fieldresolve.NewRegistry()
+
 type projected struct {
 	ReleaseID string  `json:"release_id"`
 	TrackID   *string `json:"track_id"`
 	fieldresolve.LayerRow
+	EqualsShown *bool `json:"equals_shown"`
 }
 
 func RefreshRelease(ctx context.Context, tx *sql.Tx, releaseID string) error {
@@ -79,27 +82,37 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 		OR track_id IN (SELECT t.id FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[]))`, releaseIDs); err != nil {
 		return err
 	}
-	var batch []projected
+	batch := []projected{}
 	for key, obj := range objects {
 		var track *string
 		if key.track != "" {
 			track = &key.track
 		}
-		for _, row := range fieldresolve.Resolve(obj.Object, obj.input) {
-			batch = append(batch, projected{key.release, track, row})
+		resolved := fieldresolve.Resolve(obj.Object, obj.input)
+		for _, row := range resolved {
+			record := projected{ReleaseID: key.release, TrackID: track, LayerRow: row}
+			if row.Layer == fieldresolve.External && row.Valid {
+				if shown, ok := resolved.Display(row.Field); ok {
+					field, _ := fields.Field(obj.Type, row.Field)
+					same := field.Equal(row.Value, shown.Value)
+					record.EqualsShown = &same
+				}
+			}
+			batch = append(batch, record)
 		}
-	}
-	if len(batch) == 0 {
-		return nil
 	}
 	data, err := json.Marshal(batch)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id)
-		SELECT release_id,track_id,field,layer,source,rank,coalesce(value,'null'::jsonb),valid,shown,evidence,operation_id
+	_, err = tx.ExecContext(ctx, `INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown)
+		SELECT release_id,track_id,field,layer,source,rank,coalesce(value,'null'::jsonb),valid,shown,evidence,operation_id,equals_shown
 		FROM jsonb_to_recordset($1::jsonb) r(release_id uuid,track_id uuid,field text,layer text,source text,
-		rank integer,value jsonb,valid boolean,shown boolean,evidence jsonb,operation_id uuid)`, data)
+		rank integer,value jsonb,valid boolean,shown boolean,evidence jsonb,operation_id uuid,equals_shown boolean)`, data)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention($1::uuid[])`, releaseIDs)
 	return err
 }
 

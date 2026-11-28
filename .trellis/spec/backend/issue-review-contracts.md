@@ -2,40 +2,37 @@
 
 ## 1. 范围与触发
 
-M4 的第二项（2026-10）把“需要关注”拆成可以逐条说明与处理的问题：管理员在“元数据”页按版本看到扫描拿不准的字段、同一目录的归组冲突与缺失的曲目，
-字段沿用 M3 的修正，来源类型、介质类型、归组冲突与缺失曲目可以**标记为已核对**。新增或修改以下内容时必须阅读并更新本文件：
-核对表 `release_issue_reviews`、“需要关注”的三类拆分（`backend/internal/catalog/internal/releasesql/issues.go`）、依据与依据令牌、核对接口与执行器、
-它的撤销与展示（`governance.IssueReviewOperations`）、问题列表与版本的问题两个读取接口。
+管理员通过元数据页查看发行及曲目需要关注的字段、归组冲突和缺失来源。单发行摘要、组摘要、批量摘要、元数据列表与管家读取采用同一份投影。
 
-- 共同写入流程（幂等、记录、撤销框架、操作记录列表）仍在[受治理操作合同](./governance-contracts.md)；本文件只写核对这种操作自己的规则。
-- “需要关注”的读取与按组之和仍由 [Catalog REST 合同](./catalog-rest-contracts.md)描述；算法以本文件第 3 节为准。
-- 扫描**必须保持不读写核对表**（第 7 节）。
+## 2. 数据模型与处理时机
 
-决策依据：[ADR 0002](../../../docs/architecture/adr/0002-metadata-overlays.md) 与 [ADR 0003](../../../docs/architecture/adr/0003-governed-operations.md) 的
-2026-10-17 决策记录，任务 M4 问题处理（本机归档 `.trellis/tasks/archive/2026-10/10-16-classical-m4-issue-handling/prd.md`）（裁决 K1–K8）。
+迁移 0124 建立 `catalog_attention_items(release_id,track_id,field,kind,basis,detected_at)`。同一发行、可空曲目编号、统一字段名、种类最多一行。依据相同的刷新保留发现时间，依据改变后更新发现时间。核对行仍存于 `release_issue_reviews`，由操作记录给出核对人和时间。
 
-## 2. 数据模型（迁移 0019）
+`fieldlayers.RefreshReleases` 在同一写事务中先写取值表，再调用 `catalog_refresh_attention`。投影版本升级后维护任务按发行重建。识别工作状态、MusicBrainz 结论与对应、修正范围、整理模型配置变化也会更新条目；扫描的缺失及替代来源处理在自己的事务内同步更新。
 
-- **`release_issue_reviews`**：`PRIMARY KEY (release_id, issue)`，每个版本每类问题至多一行；`issue` 是 `grouping`、`missing_tracks`、`source_type`、`media_type`
-  （约束 `release_issue_reviews_issue_ck`）；`basis` 是核对时的**依据**（JSONB 对象，`release_issue_reviews_basis_ck`）；`operation_id` 指向设下它的操作
-  （外键 `DEFERRABLE INITIALLY DEFERRED`，核对人与时间取自那条记录）。`release_id` 外键 `ON DELETE CASCADE` 只是保险（发行从不删除）。
-- 过期的行（依据不再相等）不删除：详情据此说明“核对之后情况变了”；再次核对时覆盖。
-- 迁移 0019 同时放宽 `operations_type_ck`（名字不变）：操作类型增加 `release_issue_review`；目标类型仍是 `release`。
+发行满足下列两个条件才进入判定。
 
-## 3. 问题、依据与“需要关注”
+- 识别工作状态为 `matched`、`conflict`、`unmatched` 或 `query_error`。没有工作状态的历史数据可用 MusicBrainz 已保存的匹配结论。
+- 整理未配置模型，或发行所在的全部修正范围都已 `done`。整理模型沿用专用配置优先、其次开启者的管家模型的约定。
 
-三类问题只看可见版本，都在 `internal/releasesql/issues.go` 的常量里定义一次，“需要关注”、问题列表与详情共用：
+此前发行属于整理中，待办和 `attention_count` 为零。元数据列表的 `summary.processing` 单独统计可见且整理中的发行数，不受分页或问题筛选影响。
 
-| 问题 | 什么时候存在 | 依据（JSONB） | 核对仍有效的条件 |
-| --- | --- | --- | --- |
-| 字段（`source_type`、`media_type` 可以核对） | 字段决定是 `uncertain_apply` 且没有人工修正（`artist` 由专辑艺人的修正覆盖） | `{reason, value, candidates}` | 核对时的依据与现在的相等 |
-| `grouping` | `release_grouping_evidence.reason` 非空（目前只有 `same_directory_conflict`） | `{reason, source_refs}` | 同上 |
-| `missing_tracks` | 有 `source_status = 'missing'` 的曲目 | `{tracks: {曲目 ID: 最后一次看到的时间（Unix 微秒）}}` | **逐首**：这首在依据里，且时间没变 |
+## 3. 问题、依据与计数
 
-- 时间统一用 `(EXTRACT(EPOCH FROM observed_at) * 1000000)::bigint`，写入与比较是同一个表达式（`releasesql.MissingTrackSeenAt`）。曲目回来时扫描更新 `observed_at`，
-  再缺失时时间已经不同；核对之后新缺失的曲目不在依据里，照常计入。
-- **“需要关注”= 三类待处理数目之和**（`releasesql.ReleaseOpenFieldIssues + releasesql.ReleaseOpenGroupingIssue + releasesql.ReleaseOpenMissingTracks`），另有三个“已核对”常量只给问题页用。
-  **没有核对行时与只看扫描结论的算法逐项相同**（迁移门禁：既有集成测试与接口样本逐字不变）。组的计数是可见成员之和，`attention=required` 与概览随之变化，不另写规则。
+| 种类 | 判定与依据 |
+| --- | --- |
+| `uncertain` | 发行扫描决定为 `uncertain_apply`；曲目用对应字段带来源的 `inferred` 观察。纯程序默认值、展示兜底和模型产生的曲序本身不产生条目。依据保留扫描原因、选值、候选、曲目计数和原决定。发行扫描的 `artist` 归入 `album_artist`，同字段两份决定都保留。 |
+| `model_external_mismatch` | 显示层为模型或扫描，有效外部值与显示值按字段声明的 `Equal` 比较存在差异。依据带显示值与外部候选。 |
+| `model_rejected` | 当前完成范围的 `curation_correction_scopes.result` 中，同一目标字段的 `accepted=false` 核对结果合为一个条目。保留范围、出处摘要、模型、被拒原值、引文和原因。 |
+| `grouping` | 扫描归组原因非空，依据为原因与有序来源引用。 |
+| `missing` | 缺失且未被在库的同一物理或 CUE 来源替代；按来源身份去重。依据包含最后看到时间（Unix 微秒）和来源引用。 |
+
+字段依据的 `layers` 是按层序和来源排序的取值表行，包含字段、层、来源、顺序、原值、有效性、是否显示、出处和操作编号。其余键包括 `field`、`shown`、`candidates`，扫描决定在 `decisions`，模型拒绝记录在 `checks`。对象编号来自条目自身。单纯模型改动标签或与扫描相同均不构成一种新问题。
+
+人工设值和清空均解决字段问题。有效外部值与显示值规范化相等也算核实。发行名称和专辑艺人还接受已匹配的当前 MusicBrainz 发行或发行组对应，匹配结果须没有名字类软差异。曲目艺人还可用该曲目已对应的 MusicBrainz 署名依据，须与当前本地署名相同且本次匹配已通过名字核对。其余字段要核对其各自的外部值。仍有效的人工核对进入已核对计数，依据改变重新进入待处理。旧来源类型和介质核对依照原来的原因、选值与候选比较。缺失曲目核对仍逐首比较编号及最后看到时间。
+
+`catalog_attention_reviews` 给每行附加核对键与依据比较结果。字段键为 `种类:字段` 或 `种类:曲目UUID:字段`；原来的 `source_type`、`media_type` 两个发行扫描问题和 `grouping`、`missing_tracks` 保留原键。所有字段条目均可核对。待处理条目数就是 `attention_count`。列表的 `open`、`reviewed` 按字段、归组、缺失三类计条目，筛选的 `summary` 计有相应条目的可见发行。
+
 - **依据令牌**：依据的 JSONB 文本输出（PostgreSQL 对同一个值的输出唯一：键排序、去重）取 SHA-256，读取接口作为 `basis` 返回；核对请求带回它，
   执行器锁住发行之后重新计算，不同就 `409 issue_changed`。扫描不改发行的版本号，没有令牌的话，页面打开与提交之间的一次扫描会让管理员核对一个自己没看到的情况。
 - 已知的多余提醒：候选值按出现次数排序，次数变化导致顺序变化也算“情况变了”；文件改名会让归组冲突重新提醒一次；来源路径最多 100 条，超出部分的变化发现不了。
@@ -45,7 +42,7 @@ M4 的第二项（2026-10）把“需要关注”拆成可以逐条说明与处�
 `POST /api/v1/releases/{id}/issue-review`，请求体 `{expected_revision, issue, action: "review", basis}` 或 `{expected_revision, issue, action: "unreview"}`。
 
 - **检查顺序**：同源（403）→ 管理员（401/403）→ 路由 ID（`400 invalid_id`）→ `Idempotency-Key`（`400 invalid_input`）→ 请求体（`invalid_json`；
-  版本号小于 1、`issue` 不是四种之一、`action` 不对、`review` 缺 `basis` 或为空、`unreview` 带 `basis` 都是 `400 invalid_input`）→ `operations.Run`。
+  版本号小于 1、`issue` 不是支持的核对键、`action` 不对、`review` 缺 `basis` 或为空、`unreview` 带 `basis` 都是 `400 invalid_input`）→ `operations.Run`。
 - **指纹**：`{type: release_issue_review, release_id, expected_revision, issue, action, basis}`（`governance.IssueReviewRequest.Fingerprint`）。
 - **执行器**（`governance.IssueReviewExecutor`）：`lockVisibleRelease`（只锁发行行；不存在或不可见 `404 not_found`）→ 版本号不等 `409 revision_conflict` →
   - `review`：问题现在不存在或依据令牌不等于请求的 `basis` 是 `409 issue_changed`；这一类现在没有待处理的部分（已核对且仍有效）是 `400 no_changes`；否则写入现在的依据（覆盖过期的行）。
@@ -73,25 +70,24 @@ M4 的第二项（2026-10）把“需要关注”拆成可以逐条说明与处�
 - **`GET /api/v1/release-issues?status=open|reviewed&category=fields|grouping|missing_tracks&page=&page_size=`**：`status` 缺省 `open`（有待处理部分的版本），
   `reviewed` 是有被仍然有效的核对压下部分的版本（缺失曲目部分核对时同一个版本出现在两边）；`category` 缺省全部；非法值（含重复给出、空值）`400 invalid_filter`，
   分页同其他列表（默认 50、最大 100，`400 invalid_pagination`）。按有效标题、艺人与 ID 排序。每项 `{release: 版本摘要, group_id, edition, open: {fields, grouping, missing_tracks},
-  reviewed: {…}}`，`open` 三项之和等于 `release.attention_count`；`summary: {open: {all, fields, grouping, missing_tracks}, reviewed: {…}}` 是筛选项上的数字
+  reviewed: {…}}`，`open` 三项之和等于 `release.attention_count`；`summary: {processing, open: {all, fields, grouping, missing_tracks}, reviewed: {…}}` 是筛选项上的数字
   （一次 `COUNT(*) FILTER` 查询，不随类别与分页变化），`pagination.total` 取自其中对应的一项。
 - **`GET /api/v1/releases/{id}/issues`**：不存在或不可见 `404 not_found`。`{release_id, group_id, revision, release: 版本摘要, edition, fields: [...], grouping: … | null,
   missing_tracks: … | null}`：
-  - `fields` 是现在仍算问题或已核对的字段（已修正的不列），每项 `{field, value, reason_code, candidates, candidate_track_counts, reviewable, basis, status, review}`；只有来源类型与介质类型 `reviewable` 为真并带 `basis`。
+  - `fields` 是现在仍算问题或已核对的字段（已修正的不列），每项 `{track_id, field, kind, issue, value, reason_code, candidates, candidate_track_counts, reviewable, basis, status, review}`；核对时原样回传 `issue` 与 `basis`。
   - `candidate_track_counts` 与 `candidates` 按下标对应，只统计曲目自身的非推断观察；单靠目录名得到的值为 0。迁移 0118 之前的决定在下一次整理后补数，完整重扫可更新已有发行。计数尚未记录或与候选长度不符时返回 `null`。
   - `grouping`：`{reason_codes, source_refs, truncated, siblings: [{release_id, group_id, title}], basis, status, review}`；`siblings` 是同一扫描目录
     （`source_root_id` 与 `relative_directory` 相同）的其他可见版本，最多 20 个。
   - `missing_tracks`：`{count, tracks: [{id, title, medium_position, position, source, last_seen_at, reviewed}], truncated, basis, status, review}`，最多列 1000 首，
     依据始终覆盖全部。路径经 `SafeRelativeSourceRef` 处理（与证据的来源路径一致，不返回绝对路径）。
-  - `status` 是 `open` 或 `reviewed`；`review` 是 `{operation_id, reviewed_at, reviewer: {id, username}}`，有核对行就给（时间与操作者经 `operations.Load` 读取，
+  - `status` 是 `open` 或 `reviewed`；`review` 是 `{operation_id, reviewed_at, reviewer: {id, username}}`，有核对行就给（时间与操作者取自操作记录，
     用户名由 HTTP 层经 `identity.Guard.Usernames` 批量补上）。有核对行而 `status` 是 `open`，就是“核对之后情况变了”。
-  - 字段、归组与缺失曲目的明细都在 `internal/releasesql/issues.go` 定义问题的同一批行上读取，待处理的条目与 `release.attention_count` 一致（缺失曲目在“需要关注”里按来源去重计数，
-    `count` 与 `tracks` 按曲目行；扫描维护来源身份唯一，正常情况下两者相同）。
+  - 明细读取条目表，缺失曲目与摘要按同一来源口径计数。
 
 ## 7. 与扫描、认领的关系
 
 - 扫描不读写核对表、不改版本号与操作记录：依据不变的重扫之后核对保持，依据变了就重新计入（结构保证，`TestPostgreSQLIssueReviewsSurviveARealRescan` 与真实服务用例守住）。
-- 成员关系不连续而新建的发行（M3 的 G8，见[受治理操作合同](./governance-contracts.md)第 7 节）是新版本，没有核对，问题重新出现；旧版本的核对随旧版本留存（不可见）。M4 第三项起管理员可以把它们认领给新版本（依据与原核对人、时间原样迁移，缺失曲目的核对除外，见[认领合同](./claim-contracts.md)）。
+- 成员关系不连续而新建的发行（M3 的 G8，见[受治理操作合同](./governance-contracts.md)第 7 节）是新版本，没有核对，问题重新出现；旧版本的核对随旧版本留存（不可见）。M4 第三项起管理员可以把它们认领给新版本（归组和原有的来源、介质核对可迁移；带种类和对象的新增核对保留在旧版本，缺失曲目沿用原有规则，见[认领合同](./claim-contracts.md)）。
 - 全部文件都找不到的版本不可见，不在问题页，也不计入“需要关注”（现状不变）。
 
 ## 8. 错误码（新增）

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 )
 
 // 测试专用的显式发布：只有合成夹具使用，不绕过生产后台的完整性校验。
@@ -321,6 +322,7 @@ func TestPostgreSQLSearchEffectiveFieldsAndGroupAttention(t *testing.T) {
 	f.decision(representative.releaseID, "source_type", "uncertain_apply")
 	f.correct(member.releaseID, "title", "修正标题")
 	f.correct(member.releaseID, "album_artist", "修正艺人")
+	testsupport.CompleteAttentionFixture(t, f.database, representative.releaseID, member.releaseID)
 	for _, query := range []string{"修正标题", "修正艺人"} {
 		if got := searchFixturePage(t, f.store, "albums", query); got.Pagination.Total != 1 {
 			t.Fatalf("legacy effective %s: %+v", query, got)

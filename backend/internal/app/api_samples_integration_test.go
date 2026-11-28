@@ -22,6 +22,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -394,7 +395,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	// 默认版本（M4）：它改变这张专辑的代表版本，并新增专辑目标的记录，所以放在上面的样本之后，已有样本不受影响。
 	recordGroupDefaultSamples(t, application, samples, call, admin)
 	// 核对问题（M4 第二项）：新建一张有问题的合成专辑，放在最后，已有样本不受影响。
-	recordIssueReviewSamples(t, application, samples, call, admin)
+	recordIssueReviewSamples(t, samples)
 	recordClaimSamples(t, application, samples, call, admin)
 	recordAudioAnalysisSamples(t, application, samples, call, admin)
 	// 改路径样本放在最后，不改变之前的目录、操作记录与扫描样本。
@@ -1167,12 +1168,28 @@ func recordGroupDefaultSamples(t *testing.T, application *integrationTestApplica
 // 依据已变化、过期版本号与筛选条件无效三种错误，以及这张专辑的操作记录。素材是直接写库的两张同一目录的合成专辑：
 // 一张有拿不准的介质类型、归组冲突与一首缺失曲目，另一张只有归组冲突（扫描从不改这些行，与扫描造出的相同；
 // 真实重扫见 TestPostgreSQLIssueReviewsSurviveARealRescan）。
-func recordIssueReviewSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
+func recordIssueReviewSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
+	// 整理中计数覆盖可见曲库；用独立夹具固定它的分母。
+	application := newIntegrationTestApplication(t)
+	user := application.createUser(t, "admin")
+	admin := &user
+	mustExec(t, application, `UPDATE users SET username='curator' WHERE id=$1`, user.id)
+	samples.forbid(user.token)
+	call := func(method, path string, body any, user *integrationTestUser, extra ...map[string]string) *httptest.ResponseRecorder {
+		headers := map[string]string{"X-Request-ID": sampleRequestID}
+		for _, h := range extra {
+			for k, v := range h {
+				headers[k] = v
+			}
+		}
+		return application.request(t, method, path, body, user, headers)
+	}
 	rootID := uuid.New()
 	mustExec(t, application, `INSERT INTO library_roots(id,path,status,revision) VALUES($1::uuid,$2,'active',1)`, rootID, filepath.Join(application.allowedRoot, "issues"))
 	releaseID, _ := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Split Album", artist: "Sample Quartet", year: 2012, tracks: []string{"present", "missing"}})
 	siblingID, _ := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Split Album II", artist: "Sample Quartet", year: 2012, tracks: []string{"present"}})
+	insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Pending Album", artist: "Sample Quartet", tracks: []string{"present"}})
 	mustExec(t, application, `UPDATE releases SET relative_directory='split', edition='Live' WHERE id=$1::uuid OR id=$2::uuid`, releaseID, siblingID)
 	mustExec(t, application, `UPDATE releases SET edition=NULL WHERE id=$1::uuid`, siblingID)
 	for _, id := range []string{releaseID, siblingID} {
@@ -1180,6 +1197,7 @@ func recordIssueReviewSamples(t *testing.T, application *integrationTestApplicat
 	}
 	mustExec(t, application, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason)
 		VALUES($1::uuid,'media_type',to_jsonb('CD'::text),'tag','medium','uncertain_apply','majority_v1',to_jsonb(ARRAY['CD','Vinyl']::text[]),'inconsistent_candidates')`, releaseID)
+	testsupport.CompleteAttentionFixture(t, application.database, releaseID, siblingID)
 	samples.record("release-issues/list", call(http.MethodGet, "/api/v1/release-issues", nil, admin), http.StatusOK)
 	samples.record("release-issues/get", call(http.MethodGet, "/api/v1/releases/"+releaseID+"/issues", nil, admin), http.StatusOK)
 	samples.record("errors/invalid-filter", call(http.MethodGet, "/api/v1/release-issues?status=ignored", nil, admin), http.StatusBadRequest)
@@ -1210,6 +1228,7 @@ func recordIssueReviewSamples(t *testing.T, application *integrationTestApplicat
 	mustExec(t, application, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
 		SELECT $2::uuid, media.id, 3, 'Sample Split Album track 3', 'Sample Quartet', 1, $3::uuid, 'split/03.flac', 'missing', NOW(), 'physical' FROM media WHERE media.release_id=$1::uuid`, releaseID, uuid.New(), rootID)
 	mustExec(t, application, `UPDATE release_field_decisions SET candidate_track_counts='[1,0]' WHERE release_id=$1 AND field_key='media_type'`, releaseID)
+	testsupport.CompleteAttentionFixture(t, application.database, releaseID)
 	samples.record("release-issues/get-reviewed", call(http.MethodGet, "/api/v1/releases/"+releaseID+"/issues", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-reviewed", call(http.MethodGet, "/api/v1/release-issues?status=reviewed", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-missing-tracks", call(http.MethodGet, "/api/v1/release-issues?category=missing_tracks&page_size=1", nil, admin), http.StatusOK)

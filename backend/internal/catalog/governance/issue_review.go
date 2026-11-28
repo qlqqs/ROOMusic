@@ -10,15 +10,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-// 核对问题（阶段 M4 第二项）。管理员把来源类型、介质类型、归组冲突或缺失曲目标记为“已核对”，或取消核对；
+// 管理员可核对某个字段条目、归组冲突或缺失曲目，也可取消核对。
 // 核对行记住当时的依据（internal/releasesql/issues.go），依据之后变了问题就重新计入“需要关注”。写入只经 operations.Run 的共同流程，
 // 与修正、归组共用发行的人工修改版本号，只锁发行行。
 
-// 可以核对的四类问题，也是 release_issue_reviews.issue 允许的取值。
+// 归组、缺失和已有的两个字段核对键延续原有编码。
 const (
 	IssueGrouping      = "grouping"
 	IssueMissingTracks = "missing_tracks"
@@ -38,44 +39,44 @@ func ReviewableIssue(issue string) bool {
 	case IssueGrouping, IssueMissingTracks, IssueSourceType, IssueMediaType:
 		return true
 	}
-	return false
-}
-
-// currentIssueBasisQuery 返回一类问题现在的依据的 JSONB 文本输出（参数 $1 是发行 ID）；问题现在不存在时没有行。
-// 缺失曲目的依据覆盖全部缺失曲目。
-func currentIssueBasisQuery(issue string) string {
-	switch issue {
-	case IssueGrouping:
-		return `SELECT (` + releasesql.GroupingIssueBasis + `)::text FROM release_grouping_evidence grouping
-			WHERE grouping.release_id = $1::uuid AND NULLIF(BTRIM(grouping.reason), '') IS NOT NULL`
-	case IssueMissingTracks:
-		return `SELECT jsonb_build_object('tracks', jsonb_object_agg(missing_track.id::text, ` + releasesql.MissingTrackSeenAt + `))::text
-			FROM tracks missing_track JOIN media missing_medium ON missing_medium.id = missing_track.medium_id
-			WHERE missing_medium.release_id = $1::uuid AND missing_track.source_status = 'missing'
-			HAVING COUNT(*) > 0`
+	parts := strings.Split(issue, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return false
+	}
+	switch parts[0] {
+	case "uncertain", "model_external_mismatch", "model_rejected":
 	default:
-		return `SELECT (` + releasesql.FieldIssueBasis + `)::text FROM release_field_decisions decision
-			WHERE decision.release_id = $1::uuid AND decision.field_key = $2 AND decision.action = 'uncertain_apply'`
+		return false
 	}
+	object := fieldresolve.Release
+	if len(parts) == 3 {
+		if !uuid.Valid(parts[1]) {
+			return false
+		}
+		object = fieldresolve.Track
+	}
+	_, ok := issueFields.Field(object, parts[len(parts)-1])
+	return ok
 }
 
-// loadIssueBasis 读取一类问题现在的依据（JSONB 的文本输出）；问题现在不存在时 exists 为 false。依据令牌由它算出（issueBasisToken）。
+var issueFields = fieldresolve.NewRegistry()
+
 func loadIssueBasis(ctx context.Context, database operations.Queryer, releaseID, issue string) (basis string, exists bool, err error) {
-	arguments := []any{releaseID}
-	if issue == IssueSourceType || issue == IssueMediaType {
-		arguments = append(arguments, issue)
+	query := `SELECT basis::text FROM catalog_attention_reviews WHERE release_id=$1 AND issue=$2`
+	if issue == IssueMissingTracks {
+		query = `SELECT jsonb_build_object('tracks',jsonb_object_agg(track_id::text,basis->'seen_at'))::text
+      FROM catalog_attention_reviews WHERE release_id=$1 AND issue=$2 HAVING count(*)>0`
 	}
-	err = database.QueryRowContext(ctx, currentIssueBasisQuery(issue), arguments...).Scan(&basis)
+	err = database.QueryRowContext(ctx, query, releaseID, issue).Scan(&basis)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	return basis, err == nil, err
 }
 
-// LoadIssueBasisToken 返回一类问题现在的依据令牌；问题现在不存在时为空。
 func (s *Store) LoadIssueBasisToken(ctx context.Context, releaseID, issue string) (string, error) {
 	basis, exists, err := loadIssueBasis(ctx, s.database, releaseID, issue)
-	if err != nil || !exists {
+	if !exists || err != nil {
 		return "", err
 	}
 	return issueBasisToken(basis), nil
@@ -86,18 +87,6 @@ func (s *Store) LoadIssueBasisToken(ctx context.Context, releaseID, issue string
 func issueBasisToken(basis string) string {
 	digest := sha256.Sum256([]byte(basis))
 	return hex.EncodeToString(digest[:])
-}
-
-// issueReviewOpenQuery 判断一类问题现在是否还有没被核对压下的部分（参数 $1 是发行 ID）：internal/releasesql/issues.go 的待处理数目大于 0。
-func issueReviewOpenQuery(issue string) string {
-	open := releasesql.ReleaseOpenGroupingIssue
-	switch issue {
-	case IssueMissingTracks:
-		open = releasesql.ReleaseOpenMissingTracks
-	case IssueSourceType, IssueMediaType:
-		open = `(SELECT COUNT(*) ` + releasesql.FieldIssueRows + ` AND decision.field_key = $2 AND NOT ` + releasesql.FieldReviewValid + `)`
-	}
-	return `SELECT ` + open + ` > 0 FROM releases WHERE releases.id = $1::uuid`
 }
 
 // IssueReviewRequest 是一次已校验的核对请求：Action 是 review 或 unreview，review 时 Basis 是页面读到的依据令牌。
@@ -200,12 +189,9 @@ func IssueReviewExecutor(request IssueReviewRequest) operations.Executor {
 			if !exists || issueBasisToken(basis) != request.Basis {
 				return operations.Outcome{}, errIssueChanged()
 			}
-			arguments := []any{releaseID}
-			if request.Issue == IssueSourceType || request.Issue == IssueMediaType {
-				arguments = append(arguments, request.Issue)
-			}
 			var open bool
-			if err := tx.QueryRowContext(ctx, issueReviewOpenQuery(request.Issue), arguments...).Scan(&open); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM catalog_attention_reviews
+              WHERE release_id=$1 AND issue=$2 AND NOT reviewed)`, releaseID, request.Issue).Scan(&open); err != nil {
 				return operations.Outcome{}, err
 			}
 			if !open {

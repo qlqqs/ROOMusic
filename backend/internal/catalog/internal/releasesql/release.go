@@ -13,7 +13,7 @@ const (
 	)`
 
 	// ReleaseAttentionExpression 是“需要关注”：三类待处理问题的数目之和（见 issues.go）。
-	ReleaseAttentionExpression = `(` + ReleaseOpenFieldIssues + ` + ` + ReleaseOpenGroupingIssue + ` + ` + ReleaseOpenMissingTracks + `)`
+	ReleaseAttentionExpression = "(SELECT count(*)" + attentionRows + " AND NOT reviewed)"
 
 	releaseSummaryIdentityProjection = `releases.id::text,
 		releases.title,
