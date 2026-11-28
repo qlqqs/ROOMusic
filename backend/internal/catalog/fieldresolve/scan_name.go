@@ -10,7 +10,7 @@ import (
 
 var scanPlaceholderName = regexp.MustCompile(`(?i)^(unknown([ _-]*(artist|album))?|<unknown>|未知(歌手|艺人|艺术家|专辑|藝人|藝術家|專輯)?|(audio[ _.-]*)?track[ _.#-]*[0-9]+|音[轨軌][ _.#-]*[0-9]+)$`)
 
-func scanNameFallback(row LayerRow) string {
+func scanNameFallback(row LayerRow, _ Rows) string {
 	var name string
 	if json.Unmarshal(row.Value, &name) != nil {
 		return ""

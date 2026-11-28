@@ -90,6 +90,11 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			indices := byField[k]
 			c := checks[indices[0]]
 			v := correctionValue{release: r.ID, track: files[c.Target].TrackID, field: c.Field, display: correctionDisplay(c.Field), scan: c.Scan, value: c.Value}
+			artistSplit := fillArtist(c.Field) && len(indices) > 1
+			// 多行署名还保存姓名顺序和连接词，Different 只比较姓名集合。
+			if v.display != "" && !artistSplit && !c.Different {
+				continue
+			}
 			for _, i := range indices {
 				source := checks[i].Source
 				f := files[source.File]
@@ -97,7 +102,7 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 				src.FillCitation.Directory = ""
 				v.sources = append(v.sources, src)
 			}
-			if fillArtist(c.Field) && len(indices) > 1 {
+			if artistSplit {
 				split, ok := fillArtistSplit(files[c.Source.File], checks, indices)
 				if !ok {
 					continue

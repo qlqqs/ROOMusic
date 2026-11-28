@@ -128,19 +128,6 @@ type Registry struct {
 
 func (r *Registry) RegisterLayer(name string, rule LayerRule) { r.Layers[name] = rule }
 
-func (r *Registry) RegisterField(field Field) {
-	if field.Layers == nil {
-		field.Layers = []string{Manual, Model, Scan, External, Program}
-	}
-	for i, existing := range r.Fields {
-		if existing.Object == field.Object && existing.Name == field.Name {
-			r.Fields[i] = field
-			return
-		}
-	}
-	r.Fields = append(r.Fields, field)
-}
-
 func (r *Registry) Field(object ObjectType, name string) (Field, bool) {
 	for _, field := range r.Fields {
 		if field.Object == object && field.Name == name {
@@ -255,7 +242,7 @@ func (f Field) rankScanFallback(rows Rows) {
 		if row.Layer != Scan || !row.Valid {
 			continue
 		}
-		reason := f.ScanFallback(*row)
+		reason := f.ScanFallback(*row, rows)
 		if reason == "" {
 			return
 		}

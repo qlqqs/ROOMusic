@@ -121,6 +121,7 @@ export const layerReasonLabel = labeller({
   invalid_value: "值不合格式",
   placeholder: "扫描到的是占位文字",
   low_trust_source: "扫描来源不可靠",
+  less_precise: "本地日期不够精确，与外部资料同年，显示外部的完整日期",
 });
 
 /** 取值的出处。带 fallback 的是整理时没有找到可靠来源、退而采用的推断。 */
