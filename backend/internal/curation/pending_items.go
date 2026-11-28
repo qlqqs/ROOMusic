@@ -142,7 +142,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	group = "CASE WHEN p.single_request THEN p.id::text ELSE " + group + " END"
 	query := prefix + `, eligible AS (
  SELECT p.id,p.target_id,p.artist_id,p.created_at,p.kind,p.evidence->>'pair_low' pair_low,p.evidence->>'pair_high' pair_high,` + group + ` AS pack,` + albums + ` AS albums,
- CASE WHEN $4='artist_web' THEN p.artist_web_priority WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
+ CASE WHEN $4='artist_web' THEN p.artist_web_priority WHEN p.evidence ? 'redo' THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
  AND p.target_type=ANY($3::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$1)
  AND ($4='' OR ` + modelKindSQL + `=$4 OR ($4='unavailable_web' AND p.route='web'))
  AND NOT (p.id=ANY(COALESCE($6::uuid[], '{}')))`

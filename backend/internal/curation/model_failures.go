@@ -96,8 +96,16 @@ func countModelAnswer(ctx context.Context, q Execer, id, conversation string) er
 	return err
 }
 
-// 更新项时同时校验领取和输入，使重复收尾不能重复累计。
 func (w *Writer) FinishUndetermined(ctx context.Context, p PendingItem, id, reason string) error {
+	return w.finishModelDecision(ctx, p, id, reason, "undetermined")
+}
+
+func (w *Writer) FinishKept(ctx context.Context, p PendingItem, id, reason string) error {
+	return w.finishModelDecision(ctx, p, id, reason, "kept")
+}
+
+// 更新项时同时校验领取和输入，使重复收尾不能重复累计。
+func (w *Writer) finishModelDecision(ctx context.Context, p PendingItem, id, reason, resolution string) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -106,9 +114,9 @@ func (w *Writer) FinishUndetermined(ctx context.Context, p PendingItem, id, reas
 	if err = countModelAnswer(ctx, tx, p.ID, id); err != nil {
 		return err
 	}
-	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='undetermined',resolved_at=now(),updated_at=now(),
+	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=$6,resolved_at=now(),updated_at=now(),
         claimed_at=NULL,next_attempt_at=NULL,evidence=evidence||jsonb_build_object('decision_reason',$5::text)
-        WHERE id=$1 AND input_digest=$2 AND coalesce(identity_digest,'')=$3 AND conversation_id=$4 AND status='in_progress'`, p.ID, p.InputDigest, p.IdentityDigest, id, reason)
+        WHERE id=$1 AND input_digest=$2 AND coalesce(identity_digest,'')=$3 AND conversation_id=$4 AND status='in_progress'`, p.ID, p.InputDigest, p.IdentityDigest, id, reason, resolution)
 	if err = requireChanged(r, err, "item_stale", "待定项已变更"); err != nil {
 		return err
 	}

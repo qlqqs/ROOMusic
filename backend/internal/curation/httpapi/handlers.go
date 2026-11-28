@@ -159,6 +159,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+base+"/releases/{id}/recheck", h.admin(h.recheckUnlisted))
 	mux.HandleFunc("POST "+base+"/musicbrainz/fields/backfill", h.admin(h.retryCuration("musicbrainz_fields")))
 	mux.HandleFunc("POST "+base+"/requery", h.admin(h.requery))
+	mux.HandleFunc("POST "+base+"/judgements/redo", h.admin(h.redoJudgements))
 	mux.HandleFunc("POST "+base+"/recheck", h.admin(h.retryCuration("releases")))
 	mux.HandleFunc("GET "+base+"/shelved", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		page, size, ok := pagination(w, r)
@@ -270,6 +271,20 @@ func (h *Handlers) requery(w http.ResponseWriter, r *http.Request, actor identit
 	}
 	count, err := h.writer.RequeryAll(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"))
 	h.respond(w, r, map[string]int{"count": count}, err)
+}
+
+func (h *Handlers) redoJudgements(w http.ResponseWriter, r *http.Request, actor identity.User) {
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	result, err := h.writer.RedoJudgements(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Mode)
+	if err == nil && result.Reopened > 0 {
+		h.model.Wake()
+	}
+	h.respond(w, r, result, err)
 }
 
 func (h *Handlers) retryCuration(scope string) func(http.ResponseWriter, *http.Request, identity.User) {

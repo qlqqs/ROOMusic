@@ -105,9 +105,13 @@ func (a adapter) submitVerification(ctx context.Context, c tool.Caller, raw json
 		err = a.writer.FinishIdentityNegative(ctx, v.item, v.in.Reason, v.run.Model)
 		return json.RawMessage(`{"status":"different"}`), toolError(err)
 	}
-	if v.route || v.blocked || v.in.Verdict == "keep" || v.in.Verdict == "undetermined" {
-		err = a.writer.FinishUndetermined(ctx, v.item, v.run.ConversationID, v.in.Reason)
+	if v.in.Verdict == "keep" && !v.blocked {
+		err = a.writer.FinishKept(ctx, v.item, v.run.ConversationID, v.in.Reason)
 		return json.RawMessage(`{"status":"kept"}`), toolError(err)
+	}
+	if v.route || v.blocked || v.in.Verdict == "undetermined" {
+		err = a.writer.FinishUndetermined(ctx, v.item, v.run.ConversationID, v.in.Reason)
+		return json.RawMessage(`{"status":"undetermined"}`), toolError(err)
 	}
 	batch, err := v.run.Batch(ctx)
 	if err != nil {
