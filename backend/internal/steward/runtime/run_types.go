@@ -23,6 +23,11 @@ func NewRunner(store RunStore, registry *tool.Registry, logger *slog.Logger) *Ru
 	return &Runner{store: store, registry: registry, logger: logger}
 }
 
+// DeferredToolInfo 按当前注册信息展示历史工具调用。
+func (r *Runner) DeferredToolInfo(name string) *tool.DeferredInfo {
+	return r.registry.DeferredInfo(name)
+}
+
 // UsageKind 区分共享每日额度的三种模型请求。
 type UsageKind string
 
@@ -153,6 +158,10 @@ type RunEnd struct {
 
 // ToolStarted 描述即将调用的工具。
 type ToolStarted struct {
+	Label      string           `json:"label,omitempty"`
+	Sensitive  bool             `json:"sensitive,omitempty"`
+	UserFields []tool.UserField `json:"user_fields,omitempty"`
+
 	// CallID 是模型给出的调用标识。
 	CallID string `json:"call_id"`
 	// Name 是请求的工具名。
@@ -163,6 +172,10 @@ type ToolStarted struct {
 
 // ToolFinished 描述一次已开始调用的持久化结果。
 type ToolFinished struct {
+	Label      string           `json:"label,omitempty"`
+	Sensitive  bool             `json:"sensitive,omitempty"`
+	UserFields []tool.UserField `json:"user_fields,omitempty"`
+
 	// CallID 是模型给出的调用标识。
 	CallID string `json:"call_id"`
 	// Status 是 succeeded 或 failed。

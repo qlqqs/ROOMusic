@@ -19,7 +19,7 @@ function StepThumbnail({ rootId, path, embedded }: { rootId: string; path: strin
  * 联网搜索（工具与模型自带的，C8）在下面列出搜到的结果：标题与域名；读过图片的那一步在下面显示小图。
  */
 function StepRow({ item }: { item: StepItem }) {
-  const { label, icon: Icon } = toolLabelOf(item.name);
+  const { label, icon: Icon } = toolLabelOf(item.name, item.label);
   const image = item.status === "succeeded" ? toolImageOf(item.name, item.output) : null;
   const argument = toolArgumentOf(item.name, item.input, item.output);
   const result =

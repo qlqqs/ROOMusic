@@ -97,6 +97,9 @@ func (s *runState) replayMessages(messages []Message) ([]provider.Message, error
 		}
 	}
 	replay, err := replayMessagesFor(messages, providerOrigin{Protocol: s.params.Protocol, Endpoint: s.params.Endpoint, Model: s.params.Model})
+	for i := range replay {
+		replay[i] = s.modelAPIMessage(replay[i])
+	}
 	return append(prefix, replay...), err
 }
 

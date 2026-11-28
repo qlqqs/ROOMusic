@@ -196,9 +196,19 @@ const blockDecoder: d.Decoder<BlockDTO> = (input, path) => {
 // awaiting_confirmation（C6）：方案里等用户确认、还没执行的调用。
 const toolCallStatuses = ["running", "succeeded", "failed", "awaiting_confirmation"] as const;
 
+/**
+ * 接口工具（管理接口清单生成的工具）的用户填写字段：密钥、密码等由用户在方案卡上填写，不经过模型。
+ * optional 的字段不填时沿用原值；secret 的字段用密码框、不回显。
+ */
+const userFieldDecoder = d.object({ name: d.string({ min: 1 }), label: d.string(), secret: d.boolean(), optional: d.optional(d.boolean()) });
+export type UserFieldDTO = d.Infer<typeof userFieldDecoder>;
+
+/** 接口工具的中文用途（label）与是否敏感（sensitive）：只有接口工具带，其余工具的名称在 tool-labels 里登记。 */
 const toolCallRecordDecoder = d.object({
   id: d.uuid(),
   name: d.string(),
+  label: d.optional(d.string()),
+  sensitive: d.optional(d.boolean()),
   input: json,
   output: json,
   truncated: d.boolean(),
@@ -305,6 +315,10 @@ const planItemDecoder = d.object({
   changes: d.array(planChangeDecoder, { max: d.unbounded }),
   revertible: d.boolean(),
   basis: d.optional(d.nullable(planBasisDecoder)),
+  /** 接口工具：中文用途、敏感（必须用户本人确认，不能免确认）与用户填写的字段。 */
+  label: d.optional(d.string()),
+  sensitive: d.optional(d.boolean()),
+  user_fields: d.optional(d.array(userFieldDecoder, { max: 20 })),
   /** 这一项的取舍：用户确认（accepted、declined），或被审查拒绝（rejected_by_review，C7）；审查批准并执行的项也是 accepted；
    * 自动整理的后台运行里审查转人工的项记为 escalated，成为待管理员处理的例外（M7 D）。 */
   decision: d.optional(d.oneOf(["pending", "accepted", "declined", "rejected_by_review", "escalated"] as const)),
@@ -388,7 +402,7 @@ const runEventDecoders = {
     type: d.literal("tool_started"),
     seq,
     step: d.optional(step),
-    tool_started: d.object({ call_id: d.string(), name: d.string(), input: json }),
+    tool_started: d.object({ call_id: d.string(), name: d.string(), input: json, label: d.optional(d.string()), sensitive: d.optional(d.boolean()) }),
   }),
   tool_finished: d.object({
     type: d.literal("tool_finished"),

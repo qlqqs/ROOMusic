@@ -341,9 +341,11 @@ function stringField(value: unknown, key: string): string | undefined {
 }
 
 /** 工具的名称与图标；未登记的工具名原样显示。 */
-export function toolLabelOf(name: string): { label: string; icon: LucideIcon } {
+export function toolLabelOf(name: string, label?: string): { label: string; icon: LucideIcon } {
   const known = toolLabels[name];
-  return known === undefined ? { label: name, icon: Wrench } : { label: known.label, icon: known.icon };
+  if (known !== undefined) return { label: known.label, icon: known.icon };
+  // 接口工具没有在这里登记：用后端下发的中文用途，没有时退回工具名。
+  return { label: label ?? name, icon: Wrench };
 }
 
 /**
@@ -422,6 +424,8 @@ const failurePhrases: Readonly<Record<string, string>> = {
   permission_denied: "没有权限",
   cancelled: "已停止",
   interrupted: "没有完成",
+  // 确认时填写的密钥、密码只在内存里，确认后服务重启就丢了（接口工具）。
+  user_values_expired: "填写的值已失效，请重新发起",
   // 该步触发了 token 上限，调用没有执行（合同第 7 节）。
   token_limit: "没有执行",
   zone_offline: "分区不在线",

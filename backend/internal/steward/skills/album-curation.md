@@ -6,6 +6,8 @@ min_role: admin
 
 # 整理一张专辑
 
+优先使用专用工具。需要其他管理功能时，用 `find_api` 按页面或用途查找，再用 `call_api` 传入工具名和参数。用户填写的字段留给方案卡。
+
 1. 调用 `get_release` 和 `get_release_evidence` 找到发行和来源相对路径，用 `list_library_roots` 取得根 ID，然后用 `list_library_directory` 列出相关目录。用 `read_library_file` 读 CUE、抓轨日志、NFO 和音频标签。核实实际有哪些碟和曲目，检查是否混进其他专辑或遗漏另一个碟目录。查看标签的 `inferred_fields`，区分文件原有标签和从文件名推断的值。
 2. 先从抓轨日志找光盘目录（TOC）或 Disc ID，从 NFO 和标签找条码、目录号及已有的外部编号。有 MusicBrainz 发行编号时用 `get_music_metadata` 查详情。有条码或目录号时先用 `search_music_metadata` 按 `barcode` 或 `catno` 字段找发行。拿到候选后可用 `get_music_metadata` 的 `media`、`discids` 核对日志里的光盘信息。缺少可查询的编号时按专辑名和艺人搜。网络专辑也可以先查艺人的 MusicBrainz ID，再用 `get_music_metadata` 的 `include: ["releases"]` 查该艺人名下的发行。
 3. 用 `get_music_metadata` 读取候选发行的媒体和录音。逐碟核对曲数与顺序，逐首核对时长；CUE 以分轨时间为准。标题相似只能帮助找候选。

@@ -18,6 +18,8 @@ const (
 
 // Error 是可由 errors.As 识别并按 Code 区分的调用错误。
 type Error struct {
+	// HTTPStatus 标记管理接口已给出最终响应。
+	HTTPStatus int
 	// Code 是稳定分类。
 	Code ErrorCode
 	// Tool 是被调用的工具名。

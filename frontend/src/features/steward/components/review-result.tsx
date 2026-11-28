@@ -116,7 +116,7 @@ function Row({ item, review, status, revertState, onRevert }: RowProps) {
       </div>
       <span className={styles.actions}>
         {status.tone === "done" && item.revertible && operationId !== null ? (
-          <RevertControl label={`${toolLabelOf(item.tool).label} ${item.target}`} state={revertState} onRevert={(key) => onRevert(operationId, key)} />
+          <RevertControl label={`${toolLabelOf(item.tool, item.label).label} ${item.target}`} state={revertState} onRevert={(key) => onRevert(operationId, key)} />
         ) : null}
       </span>
     </li>

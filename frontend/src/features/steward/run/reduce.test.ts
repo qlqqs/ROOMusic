@@ -66,6 +66,16 @@ describe("运行事件归并", () => {
     expect(applyRunEvent(view, { type: "done", step: 3, end: { reason: "completed" } }).end).toEqual({ reason: "completed" });
   });
 
+  it("接口工具的中文用途随 tool_started 带进条目；没有时不加这一项", () => {
+    const events: RunEvent[] = [
+      { type: "tool_started", step: 1, tool_started: { call_id: "c1", name: "list_conflicts", input: {}, label: "列出有冲突的外部匹配", sensitive: false } },
+      { type: "tool_started", step: 1, tool_started: { call_id: "c2", name: "get_album", input: { id: "x" } } },
+    ];
+    const view = events.reduce(applyRunEvent, emptyRunView);
+    expect(view.items.map((item) => item.label)).toEqual(["列出有冲突的外部匹配", undefined]);
+    expect("label" in (view.items[1] ?? {})).toBe(false);
+  });
+
   it("等模型输出：刚开始、这一步的工具都执行完时为真；有文字、有工具在执行、结束后为假", () => {
     expect(emptyRunView.waiting).toBe(true);
     const texting = applyRunEvent(emptyRunView, { type: "text", step: 1, text: "我查" });

@@ -19,6 +19,9 @@ func allows(scope token.Scope, impact tool.Scope) bool {
 }
 
 func allowsDefinition(scope token.Scope, definition tool.Definition) bool {
+	if definition.Sensitive || definition.Deferred || definition.Name == "find_api" || definition.Name == "call_api" {
+		return false
+	}
 	return allows(scope, definition.Scope) || (definition.Scope == tool.ScopePersonal && definition.ReadOnly)
 }
 

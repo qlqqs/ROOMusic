@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { describeFailure, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
-import { Button, Notice, VisuallyHidden } from "../../../shared/ui";
+import { Button, Notice, TextField, VisuallyHidden } from "../../../shared/ui";
 import { operationIdOf, type PlanItemDTO } from "../api/decoders";
 import { useDecidePlan, useRevertPlanItem } from "../hooks/use-plans";
 import { basisSourceLabel, planFieldLabel, planValueText } from "../plan-text";
-import { autoApprovableTools, updatePlan, type PlanEntry, type RevertState } from "../run/plan-store";
+import { autoApprovableTools, missingUserFields, updatePlan, type PlanEntry, type RevertState, type UserValues } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
 import { toolFailureOf, toolLabelOf } from "../tool-labels";
 import styles from "./plan-card.module.css";
@@ -117,7 +117,7 @@ function Changes({ item }: { item: PlanItemDTO }) {
 }
 
 export function ItemBody({ item, labelFor }: { item: PlanItemDTO; labelFor?: string }) {
-  const { label } = toolLabelOf(item.tool);
+  const { label } = toolLabelOf(item.tool, item.label);
   const what = (
     <>
       <span className={styles.tool}>{label}</span> <span className={styles.target}>{item.target}</span>
@@ -128,6 +128,7 @@ export function ItemBody({ item, labelFor }: { item: PlanItemDTO; labelFor?: str
       <div className={styles.what}>
         {labelFor === undefined ? <span>{what}</span> : <label htmlFor={labelFor}>{what}</label>}
         {item.revertible ? null : <span className={styles.irreversible}>不可撤销</span>}
+        {item.sensitive === true ? <span className={styles.irreversible}>需要你本人确认</span> : null}
       </div>
       <Changes item={item} />
       {item.basis === undefined || item.basis === null ? null : (
@@ -139,7 +140,39 @@ export function ItemBody({ item, labelFor }: { item: PlanItemDTO; labelFor?: str
   );
 }
 
-function PendingItem({ conversationId, entry, item, disabled }: { conversationId: string; entry: PlanEntry; item: PlanItemDTO; disabled: boolean }) {
+/** 接口工具要用户本人填写的字段（密钥、密码等）：值只在卡片的状态里，不经过模型、不保存。 */
+function UserFields({ item, values, disabled, onChange }: { item: PlanItemDTO; values: Readonly<Record<string, string>>; disabled: boolean; onChange: (name: string, value: string) => void }) {
+  const fields = item.user_fields ?? [];
+  if (fields.length === 0) return null;
+  return (
+    <div className={styles.fields}>
+      {fields.map((field) => (
+        <TextField
+          key={field.name}
+          label={field.label}
+          type={field.secret ? "password" : "text"}
+          autoComplete={field.secret ? "new-password" : "off"}
+          spellCheck={false}
+          value={values[field.name] ?? ""}
+          {...(field.optional === true ? { description: "不填就保持原来的" } : { required: true })}
+          disabled={disabled}
+          onChange={(event) => onChange(field.name, event.target.value)}
+        />
+      ))}
+    </div>
+  );
+}
+
+type PendingItemProps = {
+  conversationId: string;
+  entry: PlanEntry;
+  item: PlanItemDTO;
+  disabled: boolean;
+  values: Readonly<Record<string, string>>;
+  onValue: (name: string, value: string) => void;
+};
+
+function PendingItem({ conversationId, entry, item, disabled, values, onValue }: PendingItemProps) {
   const id = useId();
   return (
     <li className={styles.item}>
@@ -158,7 +191,10 @@ function PendingItem({ conversationId, entry, item, disabled }: { conversationId
           });
         }}
       />
-      <ItemBody item={item} labelFor={id} />
+      <div className={styles.body}>
+        <ItemBody item={item} labelFor={id} />
+        <UserFields item={item} values={values} disabled={disabled} onChange={onValue} />
+      </div>
     </li>
   );
 }
@@ -206,7 +242,7 @@ function ResultItem({ entry, item, step, busy, onRevert }: ResultItemProps) {
           <div className={styles.outcome} data-tone={outcome.tone}>
             <span>{outcome.text}</span>
             {item.revertible && operationId !== null ? (
-              <RevertControl label={`${toolLabelOf(item.tool).label} ${item.target}`} state={entry.reverts.get(item.id)} onRevert={(key) => onRevert(operationId, key)} />
+              <RevertControl label={`${toolLabelOf(item.tool, item.label).label} ${item.target}`} state={entry.reverts.get(item.id)} onRevert={(key) => onRevert(operationId, key)} />
             ) : null}
           </div>
         )}
@@ -257,8 +293,12 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
   const { plan, phase } = entry;
   const editable = phase === "pending" || phase === "submitting";
   const submitting = phase === "submitting";
-  const count = plan.items.filter((item) => entry.selected.has(item.id)).length;
+  const selectedIds = plan.items.filter((item) => entry.selected.has(item.id)).map((item) => item.id);
+  const count = selectedIds.length;
   const tools = autoApprove ? autoApprovableTools(plan) : [];
+  const [userValues, setUserValues] = useState<UserValues>({});
+  const missing = missingUserFields(plan, selectedIds, userValues);
+  const setValue = (itemId: string) => (name: string, value: string) => setUserValues((current) => ({ ...current, [itemId]: { ...current[itemId], [name]: value } }));
 
   // 提交后按钮消失：焦点移到卡片标题，读屏从结果开始读。
   useEffect(() => {
@@ -272,7 +312,9 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
 
   const submit = (accepted: readonly string[]) => {
     if (busy || submitting) return;
-    void decide(entry, accepted, seedOf(entry, items), baseSequence, autoApprove);
+    void decide(entry, accepted, seedOf(entry, items), baseSequence, autoApprove, userValues);
+    // 填写的值随这次请求发出，卡片里不再保留。
+    setUserValues({});
   };
 
   return (
@@ -286,7 +328,15 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
       <ul className={styles.items}>
         {plan.items.map((item) =>
           editable ? (
-            <PendingItem key={item.id} conversationId={conversationId} entry={entry} item={item} disabled={submitting} />
+            <PendingItem
+              key={item.id}
+              conversationId={conversationId}
+              entry={entry}
+              item={item}
+              disabled={submitting}
+              values={userValues[item.id] ?? {}}
+              onValue={setValue(item.id)}
+            />
           ) : (
             <ResultItem
               key={item.id}
@@ -308,8 +358,9 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
             <Button
               variant="primary"
               busy={submitting}
-              disabled={count === 0 || busy}
-              onClick={() => submit(plan.items.filter((item) => entry.selected.has(item.id)).map((item) => item.id))}
+              disabled={count === 0 || busy || missing > 0}
+              {...(missing > 0 ? { tooltip: `还有 ${missing} 处要你填写` } : {})}
+              onClick={() => submit(selectedIds)}
             >
               {submitting ? "正在提交…" : `应用 ${count} 项修改`}
             </Button>
@@ -333,7 +384,7 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
                   });
                 }}
               />
-              这次对话里，{toolLabelOf(tool).label}不再问我
+              这次对话里，{toolLabelOf(tool, plan.items.find((item) => item.tool === tool)?.label).label}不再问我
             </label>
           ))}
         </footer>
