@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	130: currentCorrectionScopeRollbackFixture,
 	129: artistAliasRollbackFixture,
 	128: modelCorrectionFieldsRollbackFixture,
 	126: matchDismissalRollbackFixture,
@@ -694,8 +695,15 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 129 {
 				rollbackExec(t, db, artistAliasRollbackBaseline)
 			}
+			if m.Version == 130 {
+				rollbackExec(t, db, rollbackFixtures[m.Version])
+				assertCurrentCorrectionScopeMigration(t, db, false)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 130 {
+				assertCurrentCorrectionScopeMigration(t, db, true)
+			}
 			if m.Version == 129 {
 				assertArtistAliasMigrationBackfill(t, db)
 			}
@@ -792,7 +800,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if rollbackNeedsFixture(s0, s1) && !ok {
 				t.Fatalf("迁移 %d 改变旧约束或枚举，必须补 rollbackFixtures 的新取值数据", m.Version)
 			}
-			if fixture != "" && m.Version != 114 {
+			if fixture != "" && m.Version != 114 && m.Version != 130 {
 				rollbackExec(t, db, fixture)
 			}
 			if m.Version == 126 {
@@ -873,6 +881,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 130 {
+				assertCurrentCorrectionScopeMigration(t, db, false)
+			}
 			if m.Version == 128 {
 				assertCorrectionMigrationConstraint(t, db, modelCorrectionFieldsRollbackFixture, "23514")
 			}
@@ -938,6 +949,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 130 {
+				assertCurrentCorrectionScopeMigration(t, db, true)
+			}
 			if m.Version == 123 {
 				assertFieldProjectionMigrationCandidates(t, db)
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
