@@ -10,6 +10,7 @@ import { useStickyItems } from "../../../shared/lib/use-sticky-items";
 import { Button, LinkSegments, Notice, Pagination, QueryContent, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import { useIssues, useReleaseIssues } from "../hooks/use-issues";
+import { StewardHandoffButton } from "../../steward";
 import { issueCategoryLabels } from "../issue-text";
 import { ISSUE_CATEGORIES, type IssueCategory, type IssuesSearch } from "../issues-search";
 import { IssueList } from "./issue-list";
@@ -44,7 +45,7 @@ const categoryIcons: Readonly<Record<IssueCategory, ReactNode>> = {
 
 /**
  * 筛选：状态（待处理、已核对）是分段，类别是图标胶囊（文字在悬停提示与读屏名里），都是链接（写进地址），当前项带 aria-current；
- * 数字来自 summary，不随类别与分页变化；数目为 0 的类别不能选。
+ * 数字来自 summary，不随类别与分页变化；数目为 0 的类别不能选。状态分段右边是“交给管家”：把待处理的问题（带当前类别）交给管家一次处理。
  */
 function IssueFilters({ search, summary }: { search: IssuesSearch; summary: IssuePageDTO["summary"] | undefined }) {
   const status = search.status ?? "open";
@@ -72,14 +73,19 @@ function IssueFilters({ search, summary }: { search: IssuesSearch; summary: Issu
       accessibleName: filterName(label, count),
     };
   });
+  const pending = summary === undefined ? undefined : search.category === undefined ? summary.open.all : summary.open[search.category];
+  const prompt = `处理元数据页待处理的问题${search.category === undefined ? "" : `（类别：${issueCategoryLabels[search.category]}）`}`;
   return (
     <div className={styles.filters}>
-      <LinkSegments
-        label="问题状态"
-        variant="segments"
-        items={statusItems}
-        renderLink={(item, props) => <Link to="/issues" search={{ status: item.key === "reviewed" ? "reviewed" : undefined, category: search.category }} activeOptions={{ explicitUndefined: true }} {...props} />}
-      />
+      <div className={styles.statusRow}>
+        <LinkSegments
+          label="问题状态"
+          variant="segments"
+          items={statusItems}
+          renderLink={(item, props) => <Link to="/issues" search={{ status: item.key === "reviewed" ? "reviewed" : undefined, category: search.category }} activeOptions={{ explicitUndefined: true }} {...props} />}
+        />
+        <StewardHandoffButton prompt={prompt} count={pending} />
+      </div>
       <LinkSegments
         label="问题类别"
         variant="chips"

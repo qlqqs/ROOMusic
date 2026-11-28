@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { decodeConflictPage } from "../features/curation/api/decoders";
+import { setDockOpen } from "../features/steward/dock-store";
 import { sampleBody } from "../test/api-samples";
 import { failure } from "../test/catalog-data";
 import { respondToMatchSelection, respondToRelaxedRevert } from "../test/curation-data";
@@ -9,6 +10,7 @@ import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { installCurationApi } from "../test/fake-curation";
+import { installStewardApi, settingsOf } from "../test/fake-steward";
 import { jsonResponse } from "../test/http";
 import { candidateGood, candidateMismatch, conflictAlbumTitle, conflictDirectory, seedMatches } from "../test/matches-data";
 import { renderApp } from "../test/render-app";
@@ -26,6 +28,28 @@ function setup() {
   const curation = installCurationApi(api);
   return { api, curation, ...seedMatches(curation, catalog) };
 }
+
+afterEach(() => setDockOpen(false));
+
+it("只在有冲突标签的列表里交给管家，草稿带上冲突类别", async () => {
+  const { api } = setup();
+  installStewardApi(api, { settings: settingsOf({ display_name: "管家" }) });
+  const user = userEvent.setup();
+  renderApp({ path: "/matches?category=structure" });
+  const list = within(await queue());
+  await list.findByRole("link", { name: "曲目结构对不上，1 张", current: "page" });
+  const button = await list.findByRole("button", { name: "交给管家" });
+  await user.click(button);
+  const panel = await screen.findByRole("complementary", { name: "管家" });
+  expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理外部匹配页有冲突的专辑（类别：曲目结构对不上）");
+
+  for (const name of [/^放宽匹配/, /^模型修正/]) {
+    const navigation = await tabs();
+    await user.click(navigation.getByRole("link", { name }));
+    expect(await navigation.findByRole("link", { name, current: "page" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "交给管家" })).toBeNull();
+  }
+});
 
 it("标签计数在读取冲突列表后采用缓存，侧栏与我的页共用这个数字", async () => {
   setup();

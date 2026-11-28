@@ -7,6 +7,7 @@ import { resetReviews } from "./run/review-store";
 import { resetRuns } from "./run/run-store";
 
 export { AgentSettings } from "./settings/agent-settings";
+export { StewardHandoffButton } from "./components/handoff-button";
 export { preferBlankConversation, setDockOpen, toggleDock, useDockState } from "./dock-store";
 export { DEFAULT_STEWARD_NAME, useStewardEntry, useStewardModels } from "./hooks/use-steward-settings";
 export { StewardHostProvider, type StewardDataScope, type StewardHost } from "./context/host";

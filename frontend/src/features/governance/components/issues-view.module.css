@@ -46,6 +46,14 @@
   gap: var(--space-2);
 }
 
+/* 状态分段与右边的“交给管家”。 */
+.statusRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .filterRow {
   display: flex;
   flex-wrap: wrap;

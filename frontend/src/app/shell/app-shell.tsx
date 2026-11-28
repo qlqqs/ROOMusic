@@ -28,10 +28,12 @@ import { STEWARD_DOCK_ID, STEWARD_ENTRY_ID, TopBar } from "./top-bar";
 
 /** 与外壳样式表的断点一致：窄于 768px 时没有侧栏，底部是标签栏。 */
 const NARROW = "(max-width: 767px)";
-/** 卡片内容加载期间用户没有把焦点挪去别处（仍在顶栏的管家按钮或没有焦点）：卡片就绪后才可以把焦点移进去。 */
+/**
+ * 卡片内容加载期间用户没有把焦点挪去别处（仍在顶栏的管家按钮、列表头部的“交给管家”，或没有焦点）：卡片就绪后才可以把焦点移进去。
+ */
 function focusStillOnEntry(): boolean {
   const active = document.activeElement;
-  return active === null || active === document.body || active.id === STEWARD_ENTRY_ID;
+  return active === null || active === document.body || active.id === STEWARD_ENTRY_ID || (active instanceof HTMLElement && active.closest("[data-steward-handoff]") !== null);
 }
 
 // 管家的停靠面板连同 Markdown 依赖按需加载：面板第一次打开时才下载。

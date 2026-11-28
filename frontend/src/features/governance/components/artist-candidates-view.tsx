@@ -17,6 +17,7 @@ import { ArtistCommandNotice } from "./artist-command-notice";
 import { Check, EyeOff, GitMerge, Link2, Undo2 } from "lucide-react";
 import { ArtistFace } from "./artist-face";
 import { MergeCandidateDialog } from "./merge-artist-dialog";
+import { StewardHandoffButton } from "../../steward";
 import styles from "./artist-candidates-view.module.css";
 
 /** 理由里的一段文字；hl 为真的是要高亮的关键文字（括号里的名字、两种写法）。 */
@@ -288,6 +289,7 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
     <>
       <div className={styles.toolbar}>
         <CandidateStatusFilter status={status} counts={counts} />
+        <StewardHandoffButton prompt="处理重复艺人页待处理的候选" count={counts.pending} />
       </div>
       {ignoreDone ? null : (
         <ArtistCommandNotice

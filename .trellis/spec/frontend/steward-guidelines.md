@@ -103,6 +103,8 @@ features/steward/
     “没有可用的输出”（`renderer_unavailable`）、“内容已被改过”（`revision_conflict`）、“你没有选这一项”（`declined_by_user`）、“没有执行”（`not_executed`，与 `token_limit` 同一短语）、“队列已满”（`queue_full`）、“这个设备的音量不能调”（`volume_fixed`）、
     “歌单数量已到上限”（`playlist_limit_reached`）、“歌单曲目已到上限”（`playlist_track_limit_reached`）、“没有可播放的曲目”（`no_playable_tracks`），其余“失败”。
   - 曲库与个人数据里的文字只按文本节点渲染。
+  - 读过图片的 `read_library_file`（输出带 `image.root_id` 与 `image.path`，`toolImageOf`）在条目下显示 48px 缩略图，`src` 是管理员接口
+    `GET /api/v1/library-roots/{id}/image?path=`，`alt` 写文件名（内嵌封面写“<文件名> 的内嵌封面”），加载失败就不显示；进行中、失败的条目不显示。
 
 ## 4. 接口与流
 
@@ -165,6 +167,11 @@ features/steward/
 - 提示点（C10）：`useStewardEntry().unread` 取设置的 `unread_conversation_count`（缺省为 0），大于 0 时侧栏入口名字右侧、标签栏图标右上角各有一个强调色圆点（`aria-hidden`），
   数量经 `aria-describedby` 指向的隐藏文字说明（`stewardUnreadText`：“N 个对话有新回答”），入口的可访问名称不变。
   不为它轮询：运行结束（`refreshAfterRun`）、打开会话标记已读后（`useMarkRead`）与窗口重新聚焦时随设置查询重读。
+- 管理列表交给管家（`components/handoff-button.tsx` 的 `StewardHandoffButton`，从 steward 公开入口导出）：放在元数据页“待处理 / 已核对”分段右边、
+  外部匹配“有冲突”的类别筛选右边、待认领与重复艺人列表头部；放宽匹配、模型修正标签没有入口。`available && configured` 才渲染；`count` 为 0 或还没读到时停用（文字按钮带
+  `tooltip`，悬停说明“列表是空的”“正在读取列表”）。点击：`startBlankConversation()` → `saveDraft("new", 提示词)` → 宽屏 `setDockOpen(true, {focus: true})`，
+  窄屏（<768px，没有面板）转到 `/steward` 整页、不自动聚焦。提示词只说哪个页面的哪个列表并带当前类别（“处理元数据页待处理的问题（类别：归组冲突）”），
+  不列具体项，由管家按内置技能 `admin-queues` 自己查；不自动发出。按钮带 `data-steward-handoff`，外壳据此认出焦点来源。
 
 ## 8. 面板（`app/shell/app-shell.tsx`、`dock-store.ts`、`components/panel.tsx`）
 
@@ -175,7 +182,7 @@ features/steward/
   上沿在顶栏下方、下沿在播放栏上方各留 12px，打开时 240ms 从右侧滑入，减少动态效果时没有），不加遮罩、不挤占内容；焦点在卡片里时按 Esc 收起；焦点在面板外时 Esc 归页面自己（提示、专辑详情等），输入法组合中的 Esc、菜单与对话框已处理的 Esc
   也不算；<768px 不渲染面板。整页对话（`/steward*`）里不渲染面板。
 - 焦点：由用户点顶栏的管家按钮打开时（`toggleDock` 设 `focusPending`），内容就绪后焦点移进输入框，没有输入框时移到面板本身；就绪前用户已把焦点挪去别处
-  （外壳传入的 `canTakeFocus`：焦点不在管家按钮也不在 `body`）就不移。页面载入时按记住的开关打开的不移焦点。收起（“收起”按钮、Esc）后焦点回到
+  （外壳传入的 `canTakeFocus`：焦点不在管家按钮、不在 `[data-steward-handoff]` 的交给管家按钮，也不在 `body`）就不移；移进输入框时光标放在末尾（接着写预填的提示）。页面载入时按记住的开关打开的不移焦点。收起（“收起”按钮、Esc）后焦点回到
   顶栏的管家按钮 `#steward-entry`（`app/shell/top-bar.tsx`）。
 - 面板标题栏：名字与当前对话标题，新对话、展开到整页（同时收起面板）、收起。记着的会话读到 404 时回到空白新对话。
 
@@ -249,6 +256,11 @@ features/steward/
   “修改曲库时不询问，直接执行”。
 - 操作记录页（`features/governance` 的 `OperationList`）在操作者下面显示来源标签：对话且带 `review_id`、审查结论是 `approved`（或没有结论字段）是“管家（审查通过）”（C7），
   对话且带 `plan_id` 是“管家（确认）”（审查转给用户、由用户确认执行的也是这个），对话不带 `plan_id` 是“管家（直接执行）”，`mcp` 是“MCP”；没有 `origin` 的不显示。
+- 接口工具（管理接口清单生成的工具）：方案项、`tool_started` 与会话详情的 `tool_calls` 带 `label`（中文用途）与 `sensitive`；`toolLabelOf(name, label)`
+  对没有登记的工具名用这个 `label`。敏感项在方案卡标“需要你本人确认”，不出现在“这次对话里不再问我”（`autoApprovableTools` 排除）。
+  `user_fields`（`{name, label, secret, optional?}`）在待确认项下渲染成 `TextField`（`secret` 用密码框），值只在 `PlanCard` 的组件状态里（不进 plan-store、草稿与浏览器存储），
+  随确认请求的 `user_values[itemID][name]` 发出后清空；接受的项有没填的必填字段时“应用”停用并提示“还有 N 处要你填写”；选填字段留空不带（沿用原值）。
+  失败码 `user_values_expired` 显示“填写的值已失效，请重新发起”。
 
 ## 12. 审查（C7）
 
@@ -300,6 +312,7 @@ features/steward/
   （`searchTestFailureTexts`：`searxng_json_disabled`“这个实例没有开启 JSON 输出……”、密钥不对、额度用完、连不上、没有配置、地址不允许）。
   保存被拒绝按错误信封说明：`egress_denied` 写成员的 SearXNG 地址只能是公网地址、请管理员放行（与模型端点同一种写法），`invalid_input` 提到模型自带要先确认支持。
 - 检测结果（`settings/probe-result.tsx`）多“自带搜索”一行（支持、不支持、还没有确认），“修改”写 `overrides.native_search`，可以改回检测结果；检测结论被清掉时这一行与“调用工具”一样不显示。
+- 检测结果还有“看图片”一行（`probe_result.vision`：能、不能、还没有确认；旧结论没有这一项按还没有确认），只读，不能手动修改；没测过按看不了处理，换模型后由后端重置。
   接口类型的菜单多“OpenAI Responses 接口”：检测没有确认（`responses_available` 不是 true）时这一项带说明“检测没有确认这个接口支持”，仍然可以选；手动选了它时检测结果下面再写一句。
   检测结论本身是 `responses` 时（OpenAI 兼容端点的 Responses 工具调用探测通过）接口类型直接显示这一项，不带这两处说明。
 - 过程条目（`tool-labels.ts`）：`web_search`“联网搜索”（查询词，“N 条结果”）、`fetch_page`“读取网页”（访问的域名，跳到别的域名写“甲 → 乙”；“已读取”或“已读取，过长的部分截掉了”）、

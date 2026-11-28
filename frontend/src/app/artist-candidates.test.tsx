@@ -1,18 +1,21 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeArtistCandidatePage } from "../features/governance/api/decoders";
 import { ARTIST_CANDIDATE_PAGE_SIZE } from "../features/governance/hooks/use-artist-candidates";
 import { governanceKeys } from "../features/governance/query-keys";
+import { setDockOpen } from "../features/steward/dock-store";
 import { artistDataOf, artistTestId, seedArtist, seedArtistCandidates } from "../test/artist-data";
 import { sampleBody } from "../test/api-samples";
 import { deferred } from "../test/deferred";
 import { installArtistsApi, installFakeApi, installFakeSession } from "../test/fake-api";
+import { installStewardApi, settingsOf } from "../test/fake-steward";
 import { jsonResponse, sampleResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 import { FakeAudio } from "../test/fake-audio";
 
 beforeEach(() => { vi.stubGlobal("Audio", class { constructor() { return new FakeAudio(); } }); });
+afterEach(() => setDockOpen(false));
 
 const candidatesPath = "/api/v1/artist-candidates";
 const queryOf = (path: string) => new URL(path, "http://localhost").searchParams;
@@ -41,6 +44,19 @@ const statusNav = () => within(screen.getByRole("navigation", { name: "候选状
 const pendingStatus = /^待处理(?:，|$)/;
 const ignoredStatus = /^已忽略(?:，|$)/;
 const reasonRow = (text: string) => (_: string, element: Element | null) => element?.tagName === "LI" && element.textContent === text;
+
+it("从候选列表头部交给管家，草稿指向待处理的重复艺人候选", async () => {
+  const { api, user } = setup();
+  installStewardApi(api, { settings: settingsOf({ display_name: "管家" }) });
+  renderApp({ path: "/artist-candidates" });
+  await screen.findByRole("link", { name: /^待处理，[1-9]/, current: "page" });
+  const status = screen.getByRole("navigation", { name: "候选状态" });
+  const button = await screen.findByRole("button", { name: "交给管家" });
+  expect(status.nextElementSibling).toBe(button);
+  await user.click(button);
+  const panel = await screen.findByRole("complementary", { name: "管家" });
+  expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理重复艺人页待处理的候选");
+});
 
 function expectSelected(status: "pending" | "ignored") {
   const nav = statusNav();
