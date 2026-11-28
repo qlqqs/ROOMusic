@@ -35,7 +35,7 @@ func (k CorrectionOperations) Describe(ctx context.Context, q operations.Queryer
 	for i, r := range records {
 		ids[i] = r.ID
 	}
-	rows, err := q.QueryContext(ctx, `SELECT v.operation_id::text,count(*)
+	rows, err := q.QueryContext(ctx, `SELECT v.operation_id::text,count(*),curation_correction_revertible(v.operation_id)
  FROM curation_correction_values v WHERE v.operation_id=ANY($1::uuid[]) AND v.withdrawn_by IS NULL GROUP BY v.operation_id`, ids)
 	if err != nil {
 		return nil, err
@@ -45,11 +45,11 @@ func (k CorrectionOperations) Describe(ctx context.Context, q operations.Queryer
 	for rows.Next() {
 		var id string
 		var n int
-
-		if err := rows.Scan(&id, &n); err != nil {
+		var revertible bool
+		if err := rows.Scan(&id, &n, &revertible); err != nil {
 			return nil, err
 		}
-		out[id] = operations.Description{Changes: map[string]any{"kind": correctionMode, "fields": n}, Revertible: true}
+		out[id] = operations.Description{Changes: map[string]any{"kind": correctionMode, "fields": n}, Revertible: revertible}
 	}
 	return out, rows.Err()
 }
@@ -61,7 +61,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,coalesce(display_field,'') FROM curation_correction_values WHERE operation_id=$1 AND withdrawn_by IS NULL AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
+	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,coalesce(display_field,'') FROM curation_correction_values v WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
 	if err != nil {
 		return out, err
 	}
@@ -85,6 +85,15 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 		return out, err
 	}
 	if len(values) == 0 {
+		var superseded bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_correction_values
+ WHERE operation_id=$1 AND withdrawn_by IS NULL AND ($2='' OR release_id=nullif($2,'')::uuid))`, record.ID, release).Scan(&superseded)
+		if err != nil {
+			return out, err
+		}
+		if superseded {
+			return out, operations.Conflict("revert_conflict", "修正范围已不再持有该操作")
+		}
 		return out, operations.Conflict("already_reverted", "修正值已经撤销")
 	}
 	changedIDs := slices.Sorted(maps.Keys(targets))
@@ -128,7 +137,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 			return out, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_values SET withdrawn_by=$2 WHERE operation_id=$1 AND withdrawn_by IS NULL AND ($3='' OR release_id=nullif($3,'')::uuid)`, record.ID, id, release); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_values v SET withdrawn_by=$2 WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($3='' OR release_id=nullif($3,'')::uuid)`, record.ID, id, release); err != nil {
 		return out, err
 	}
 	if err = refreshCorrectionGroups(ctx, tx, changedIDs, false, ""); err != nil {
@@ -181,9 +190,9 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 		err = json.Unmarshal(response, &out)
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.id::text,EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=o.id AND v.withdrawn_by IS NULL AND v.release_id<>nullif($1,'')::uuid)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id::text,EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=o.id AND `+correctionOwned+` AND v.release_id<>nullif($1,'')::uuid)
  FROM operations o WHERE o.operation_type='model_correction' AND EXISTS(SELECT FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id
- WHERE v.operation_id=o.id AND v.withdrawn_by IS NULL AND ($1='' OR v.release_id=nullif($1,'')::uuid)) ORDER BY o.created_at DESC,o.id DESC`, release)
+ WHERE v.operation_id=o.id AND `+correctionOwned+` AND ($1='' OR v.release_id=nullif($1,'')::uuid)) ORDER BY o.created_at DESC,o.id DESC`, release)
 	if err != nil {
 		return out, err
 	}

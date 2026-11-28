@@ -140,7 +140,7 @@
 
 管理员用 `POST /api/v1/admin/curation/releases/{id}/match-dismissal` 确认不对应。正文为 `{source:"musicbrainz",snapshot_id,reason}`，理由去除首尾空白后须为 1～1000 字。服务端在治理事务中校验冲突快照、整理资格和当前文件摘要。过期返回 `409 item_stale`，不同键重复确认返回 `409 conflict`。`Idempotency-Key` 必填，同键同义回放原收据 `{operation_id}`。单操作撤销仅删除该操作拥有的确认记录。
 
-外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。组内版本不可区分时落到 `release_group`，可区分时落到 `release`。撤销拥有该对应的操作后恢复先前冲突。
+外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名版本符合下文的部分覆盖条件或组内版本不可区分时落到 `release_group`，完整曲表可区分版本时落到 `release`。撤销拥有该对应的操作后恢复先前冲突。
 
 管理员也可在聊天或 MCP 中用 `match_release_external` 指定 MusicBrainz 编号。工具输入为 `{release_id,entity,mbid}`。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行重新取详情，使用与人工选候选相同的发行锁，同时绑定文件摘要、发行证据摘要、工作状态及代次。
 
@@ -155,7 +155,15 @@
 | 核对期间文件、发行证据、资格或工作结论变化 | `item_stale`，重新读取 |
 | 同一操作者用同一幂等键请求其他目标 | `idempotency_conflict` |
 
-该入口从点名的候选和空快照开始，无需冲突待定项。`release` 按结构核对版本；部分覆盖符合第 2.3 节时，或存在无法区分的同组版本时，写发行本身的 `release_group_match`，保留组级结论、公共署名及可证实的组级字段。`recording` 仅用于 `loose_unknown` 的单轨发行，核对曲名、艺人、时长及本地编号后对应到曲目。精确版本、发行组和录音的结果层级分别是 `release`、`release_group` 和 `recording`。
+外部匹配页与管家的预览、执行都重新读取点名版本的详情。本地曲数少于该版本时，只有以下条件同时成立才只认到发行组：
+
+- 本地专辑名与外部发行组名或版本名，经已有的标题、引号、版本后缀（含 EP、Single）及末尾括注归一后相等，或一方完整包含另一方。例如《Paragon》与《Paragon EP》，以及标题外加 CD-BOX『』的版本。
+- 本地与外部署名至少有一位共同艺人。单人署名可与多人合作署名中的同一艺人对应。
+- 每首本地曲目各自对应所选版本中一个不同位置的录音。依据可以是当前文件摘要对应的声纹或 ISRC 识别结果、曲目 ISRC，或相同曲名和严格容差内的时长。明确的碟号曲号须相符，推断位置可按录音配对。重复位置、已有对应或文件标识反证仍拒绝。
+
+成功记 `rule=partial_subset`，仅写该本地发行的 `release_group_match`。保留本地专辑名与曲表，预览中字段改动为空；未收藏的曲目不产生缺曲条目。只有同一录音而专辑名不同（如《Town of Windmill》与《Single Collection》）仍返回 `insufficient_corroboration` 和具体冲突码。管家说明原因并保留冲突，由用户在外部匹配页决定。程序自动识别沿用第 2.3 节的部分覆盖条件。
+
+管家点名无需冲突待定项。完整曲表按现有版本结构核对，无法区分同组版本时保留组级结论、公共署名及可证实的组级字段。`recording` 仅用于 `loose_unknown` 的单轨发行，核对曲名、艺人、时长及本地编号后对应到曲目。精确版本、发行组和录音的结果层级分别是 `release`、`release_group` 和 `recording`。
 
 对应、自动字段、归组和结案在同一事务提交，各治理步骤保留独立的可撤销操作。聊天或 MCP 来源保留会话、方案或令牌标识，写入方为 `source/steward`。页面来源使用 `source/musicbrainz`。返回实际对应的 `matched_mbid`、首条 `operation_id` 及全部 `operation_ids`，同键同输入回放原收据。结案把发行状态置为 `matched`，代次加一，使用当前 `MatchRuleVersion`，结束等待的发行与录音识别项。在途识别提交时仍须核对原摘要。
 
@@ -234,7 +242,7 @@
 
 `release_external_values` 按 `(release_id,field,source)` 保存外部值。字段名使用统一名，专辑类型为 `album_types`。模式、JSON 值、操作、写入级别、扫描依据和快照编号分别存入 `mode/value/operation_id/writer_level/scan_basis/snapshot_id`。文本、年份和列表对应 JSON 字符串、数字和数组。范围修正存入 `curation_correction_values`，缺少目录出处的本地整理及参考值存入 `release_unscoped_model_values`。自动写入与撤销使用发行的 `auto_revision`，人工修正使用 `edit_revision`。
 
-发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。`partial_subset`、`partial_superset` 可补组类型和首发年份。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入检查同值抑制。显示时，本地类型标签优先于完整的外部类型列表。具体发行的类型与其他发行字段共用快照和扫描依据。只认到组时沿用组类型操作，依据为“MusicBrainz 发行组类型”。
+发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。程序部分覆盖（`partial_subset`、`partial_superset`）可补组类型和首发年份。点名版本时，本地曲表为子集的写入范围见第 2.6 节。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入检查同值抑制。显示时，本地类型标签优先于完整的外部类型列表。具体发行的类型与其他发行字段共用快照和扫描依据。只认到组时沿用组类型操作，依据为“MusicBrainz 发行组类型”。
 
 具体发行匹配、人工选版和艺人认定附带的发行对应在有原文时使用 `ReleaseFieldValues` 解析全部字段。只有已解析实体时，按旧规则分步写基本字段、版本字段、类型以及可核对的曲名和艺人，外部值行的 `snapshot_id` 为 SQL NULL。按 MusicBrainz 发行编号选取 `external_snapshots` 中 `fetched_at` 最新、同一时刻 `request` 字典序最小的发行详情。发行行和以发行曲目 MBID 对位的曲目行都记录这一快照编号、各自的字段操作编号和当时的扫描依据。文件摘要、发行对应、录音对应和快照取回时间在写锁内复核。关联操作写入 `operations_match_writes`，对应失效时按持有操作撤下该来源的快照字段。在事务内先重算发行及所属曲目的取值，再刷新艺人和搜索投影。
 
@@ -260,7 +268,7 @@
 
 ### 3.3 撤销与不再提出
 
-自动字段、对应、封面和歌词均通过治理操作撤销。自动字段只有当当前自动层仍由原操作写入时才整条恢复，否则返回 `409 revert_conflict`。撤销写入 `curation_suppressions`，键由目标、主题和规范化值哈希组成。清除抑制后同值可再次写入。按批次或来源撤销每次最多 100 条，使用 `(created_at,id)` 倒序游标和相同幂等键续做。
+自动字段、对应、封面和歌词均通过治理操作撤销。自动字段只有当当前自动层仍由原操作写入时才整条恢复，否则返回 `409 revert_conflict`。撤销写入 `curation_suppressions`，键由目标、主题和规范化值哈希组成。清除抑制后同值可再次写入。按批次或来源撤销在分页前筛选模型修正操作，只有仍持有至少一条未撤回修正值的操作才进入候选。每次最多 100 条，使用 `(created_at,id)` 倒序游标和相同幂等键续做。
 
 ### 3.4 曲目字段自动层
 
@@ -436,7 +444,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 新范围进入 `waiting`。调度器按运行 UUID 领取为 `in_progress`，每次运行共用一个模型批次，直接调用文本端点并计入本地日账。无会话和工具。一次最多八个范围，沿用整理的暂停、日额度、并发槽位、稳定性和服务商退避。格式错误或输出截断逐级拆半；单项输入超过请求上限以 `request_budget` 搁置。缺行、重行、摘要不符只影响对应项。失败第一次、第二次分别延后 5、10 秒，第三次进入 `shelved`；服务商退避保留次数。服务重启释放在途领取。范围出处变化回到 `waiting`，所有成员消失时删除。
 
-每个范围取得目录写锁，复核运行编号、出处和成员，在同一事务内写入逐字段结果及完成状态。一个 `model_correction` 操作关联范围内全部实际修正。发行 `album` 映射为 `title`，`album_type/region/medium` 分别映射为 `album_types/country/media_type`。曲目文字及编号用 `title/artist/isrc`。修正只写 `curation_correction_values`，署名拆分写 `local_credit_parts`。撤回按操作和目标设置 `withdrawn_by`，保留原文、出处及字段抑制。模型与外部来源的写入和撤回各自独立。
+每个范围取得目录写锁，复核运行编号、出处和成员，在同一事务内写入逐字段结果及完成状态。一个 `model_correction` 操作关联范围内全部实际修正。只有 `(directory_key, operation_id, source_digest)` 与当前范围行一致、发行仍在 `release_ids` 中且 `withdrawn_by IS NULL` 的修正值才由该范围持有。本轮完成时整轮替换：过去写过而本轮省略的字段立即失效；本轮无实际写入时，范围的 `operation_id` 为 NULL，该范围没有有效修正。署名拆分、别名与归组键依同一规则生效。发行 `album` 映射为 `title`，`album_type/region/medium` 分别映射为 `album_types/country/media_type`。曲目文字及编号用 `title/artist/isrc`。修正只写 `curation_correction_values`，署名拆分写 `local_credit_parts`。撤回只对范围仍持有的值按操作和目标设置 `withdrawn_by` 并写入抑制。换轮失效只保留历史记录。模型与外部来源的写入和撤回各自独立。
 
 `curation_correction_values` 保存发行、可空曲目、字段、前值、值、出处数组、目录键、源摘要、显示槽位、操作和撤销操作。迁移 0128 补齐旧类型、地区和介质记录的显示字段。带显示字段的记录仅在范围仍持有该操作、模型取值行有效且没有人工覆盖时记为生效。撤销按显示字段和规范化值抑制；别名继续按线索处理。流派每条建议分别保存值与引文，视图在同一发行、范围和操作内按记录序号去重，保留首次拼写及全部引文。日期编码为保留精度的 JSON 字符串，曲目 ISRC 编码为去掉连字符的单项数组。降级删除这四个新字段的范围修正，恢复旧视图与关注项字段清单。
 

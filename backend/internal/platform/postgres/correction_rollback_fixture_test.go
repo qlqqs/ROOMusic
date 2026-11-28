@@ -70,6 +70,38 @@ SELECT 'track',v.track_id,'credit_parts_'||v.field,'fixture','{"parts":["合成�
  v.operation_id,o.actor_id
 FROM curation_correction_values v JOIN operations o ON o.id=v.operation_id WHERE v.field<>'artist';`
 
+const currentCorrectionScopeRollbackFixture = correctionRollbackSeed + roleCreditRollbackSeed + modelCorrectionFieldsRollbackScope + `
+UPDATE operations SET origin='{"mode":"model_correction"}' WHERE fingerprint='role-credit-rollback';
+UPDATE curation_correction_values SET display_field='artist' WHERE field='artist';
+INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id,origin)
+SELECT 'd1300000-0000-4000-8000-000000000001',actor_id,operation_type,target_type,target_id,gen_random_uuid(),'old-correction-round',
+ 1,2,'[]','[]','{}','fixture',origin FROM operations WHERE fingerprint='role-credit-rollback';
+INSERT INTO curation_correction_values(directory_key,source_digest,release_id,field,display_field,before_value,value,sources,operation_id)
+SELECT directory_key,source_digest,release_id,'label','label','','旧厂牌','[{"quote":"旧厂牌"}]',
+ 'd1300000-0000-4000-8000-000000000001' FROM curation_correction_values WHERE field='artist';
+INSERT INTO track_unscoped_model_values(track_id,field,source,mode,value,operation_id,writer_level)
+SELECT track_id,'artist','fixture','set',to_jsonb(value),operation_id,1 FROM curation_correction_values WHERE field='artist';
+INSERT INTO release_unscoped_model_values(release_id,field,source,mode,value,operation_id,writer_level)
+SELECT release_id,'label','fixture','set',to_jsonb(value),operation_id,1 FROM curation_correction_values WHERE field='label';`
+
+func assertCurrentCorrectionScopeMigration(t *testing.T, db *sql.DB, upgraded bool) {
+	t.Helper()
+	var current, old, candidates int
+	err := db.QueryRowContext(t.Context(), `SELECT
+ count(*) FILTER(WHERE field='artist' AND valid_context @> '{"scope_valid":true}'),
+ count(*) FILTER(WHERE field='label' AND valid_context @> '{"scope_valid":true}'),
+ count(*)
+ FROM catalog_layer_values WHERE layer='model' AND field IN ('artist','label')`).Scan(&current, &old, &candidates)
+	wantOld := 2
+	if upgraded {
+		wantOld = 0
+	}
+	if err != nil || current != 2 || old != wantOld || candidates != 4 {
+		t.Fatalf("0131（升级=%t）模型行：当前有效=%d、旧轮有效=%d、候选=%d，期望 2/%d/4，错误 %v",
+			upgraded, current, old, candidates, wantOld, err)
+	}
+}
+
 const tryRoleCreditCorrection = `
 INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,before_value,value,sources,operation_id)
 SELECT directory_key,source_digest,release_id,track_id,'composer',before_value,value,sources,operation_id

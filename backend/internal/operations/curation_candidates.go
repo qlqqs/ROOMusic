@@ -28,7 +28,8 @@ func CurationRevertCandidates(ctx context.Context, db Queryer, batchID, provider
  LEFT JOIN (
    SELECT reverts_operation_id AS id FROM operations WHERE reverts_operation_id IS NOT NULL
  ) r ON r.id=o.id
- WHERE ` + scope + ` AND o.operation_type<>'revert' AND r.id IS NULL`
+ WHERE ` + scope + ` AND o.operation_type<>'revert' AND r.id IS NULL
+ AND (o.operation_type<>'model_correction' OR curation_correction_revertible(o.id))`
 	if beforeID != "" {
 		query += " AND (o.created_at,o.id)<($3::timestamptz,$4::uuid)"
 		args = append(args, before, beforeID)

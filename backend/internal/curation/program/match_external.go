@@ -87,8 +87,17 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 		return MatchPlan{}, state, err
 	}
 	c := Candidate{ExternalID: in.MBID, Entity: in.Entity, Method: "model", Source: "musicbrainz"}
-	plan, err := m.prepareSelected(ctx, e, c, MatchSnapshot{}, true)
-	return plan, states[e.ID], err
+	state = states[e.ID]
+	var stored struct {
+		Snapshot MatchSnapshot `json:"match_snapshot"`
+	}
+	if in.Entity == "release" && state.FileDigest == e.FileDigest && len(state.Result) > 0 {
+		if err := json.Unmarshal(state.Result, &stored); err != nil {
+			return MatchPlan{}, state, err
+		}
+	}
+	plan, err := m.prepareSelected(ctx, e, c, stored.Snapshot, true)
+	return plan, state, err
 }
 
 func (m *ModelMatcher) PreviewExternal(ctx context.Context, in ExternalMatchInput, actor string) (ExternalMatchPreview, error) {

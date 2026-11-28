@@ -13,6 +13,10 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 )
 
+const correctionOwned = `v.withdrawn_by IS NULL AND EXISTS(SELECT FROM curation_correction_scopes s
+ WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest)
+ AND v.release_id=ANY(s.release_ids))`
+
 func fillMembers(item FillItem) []string {
 	ids := make([]string, len(item.Releases))
 	for i, r := range item.Releases {
@@ -50,7 +54,7 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	if err != nil {
 		return err
 	}
-	// 范围删除或重领前记下持有角色拆分、归组键或选版线索的操作，覆盖范围内本页之外的成员。
+	// 按原操作收集待重算目标，涵盖成员变动前后两侧，包括本页之外的发行。
 	rows, err := tx.QueryContext(ctx, `SELECT s.operation_id::text FROM curation_correction_scopes s
  WHERE (s.directory_key=ANY($2::text[]) OR s.release_ids && $1::uuid[])
  AND ($3::jsonb->s.directory_key) IS DISTINCT FROM jsonb_build_object('digest',s.source_digest,'members',s.release_ids)
@@ -191,6 +195,7 @@ func correctionIDs(rows *sql.Rows) ([]string, error) {
 	return ids, rows.Err()
 }
 
+// 范围换轮或撤销后，旧操作涉及的发行和曲目也需要重算。
 func refreshCorrectionFieldOwners(ctx context.Context, tx *sql.Tx, owners []string, release string) error {
 	owners = slices.DeleteFunc(owners, func(s string) bool { return s == "" })
 	if len(owners) == 0 {
@@ -198,7 +203,6 @@ func refreshCorrectionFieldOwners(ctx context.Context, tx *sql.Tx, owners []stri
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT v.release_id::text,coalesce(v.track_id::text,'')
  FROM curation_correction_values v WHERE v.operation_id=ANY($1::uuid[])
-
  AND ($2='' OR v.release_id=nullif($2,'')::uuid) ORDER BY 1,2`, owners, release)
 	if err != nil {
 		return err
