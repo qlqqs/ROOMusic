@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	124: attentionRollbackNewReviews,
 	122: `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
  SELECT target_id,'country','set','"JP"',id FROM operations WHERE fingerprint='album-type-fixture';`,
 	116: roleCreditRollbackFixture,
@@ -669,6 +670,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if externalSnapshots {
 				rollbackExec(t, db, externalSnapshotsRollbackBaseline)
 			}
+			if m.Version == 124 {
+				rollbackExec(t, db, attentionRollbackBaseline)
+			}
 			var fieldProjectionDisplay string
 			if m.Version == 123 {
 				rollbackExec(t, db, fieldProjectionRollbackSeed)
@@ -771,6 +775,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			if fixture != "" && m.Version != 114 {
 				rollbackExec(t, db, fixture)
+			}
+			if m.Version == 124 {
+				assertAttentionRollbackProjection(t, db, true)
 			}
 			if m.Version == 113 {
 				assertCorrectionMigrationConstraint(t, db, `UPDATE curation_correction_scopes SET attempts=4`, "23514")
@@ -967,10 +974,55 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if diff := postgrestest.Diff(countsOnly(s1), countsOnly(s3)); len(diff) > 0 {
 				t.Fatalf("再次升级结构/行数不一致：\n%s", strings.Join(diff, "\n"))
 			}
+			if m.Version == 124 {
+				assertAttentionRollbackProjection(t, db, false)
+			}
 			if m.Version == 116 {
 				rollbackExec(t, db, roleCreditRollbackFixture)
 			}
 		})
+	}
+}
+
+const attentionRollbackBaseline = `
+ INSERT INTO users(id,username,password_hash,role)
+ VALUES('a1240000-0000-4000-8000-000000000001','attention-roundtrip','synthetic','admin');
+ INSERT INTO release_groups(id) VALUES('a1240000-0000-4000-8000-000000000002');
+ INSERT INTO releases(id,group_id,title,artist,year,media_type)
+ VALUES('a1240000-0000-4000-8000-000000000003','a1240000-0000-4000-8000-000000000002','合成待办发行','合成艺人',2026,'cd');
+ INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
+ VALUES('a1240000-0000-4000-8000-000000000004','a1240000-0000-4000-8000-000000000001','release_issue_review','release',
+ 'a1240000-0000-4000-8000-000000000003',gen_random_uuid(),'fixture',1,2,'{}','{}','{}','fixture');
+ INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason)
+ VALUES('a1240000-0000-4000-8000-000000000003','year','2026','tag','medium','uncertain_apply','majority_v1','[2026,2025]','inconsistent_candidates'),
+       ('a1240000-0000-4000-8000-000000000003','media_type','"cd"','tag','medium','uncertain_apply','majority_v1','["cd","vinyl"]','inconsistent_candidates');
+ INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ VALUES('a1240000-0000-4000-8000-000000000003','media_type','{"candidates":["cd","vinyl"],"value":"cd","reason":"inconsistent_candidates"}',
+ 'a1240000-0000-4000-8000-000000000004');
+ INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
+ VALUES('release','a1240000-0000-4000-8000-000000000003',1,'synthetic','unmatched');`
+
+const attentionRollbackNewReviews = `
+ SELECT catalog_refresh_attention(ARRAY['a1240000-0000-4000-8000-000000000003'::uuid]);
+ UPDATE release_issue_reviews v SET basis=a.basis FROM catalog_attention_reviews a
+ WHERE v.release_id=a.release_id AND v.issue='media_type' AND a.issue=v.issue;
+ INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ SELECT release_id,issue,basis,'a1240000-0000-4000-8000-000000000004'
+ FROM catalog_attention_reviews WHERE issue='uncertain:year';`
+
+func assertAttentionRollbackProjection(t *testing.T, db *sql.DB, yearReviewed bool) {
+	t.Helper()
+	// 用状态变化触发投影，在再升级后同时验证触发器和旧核对依据。
+	rollbackExec(t, db, `UPDATE curation_work_states SET status='conflict' WHERE target_id='a1240000-0000-4000-8000-000000000003';
+ UPDATE curation_work_states SET status='unmatched' WHERE target_id='a1240000-0000-4000-8000-000000000003';`)
+	var media, year, total int
+	err := db.QueryRowContext(t.Context(), `SELECT
+ count(*) FILTER (WHERE issue='media_type' AND reviewed),
+ count(*) FILTER (WHERE issue='uncertain:year' AND reviewed=$1), count(*)
+ FROM catalog_attention_reviews WHERE release_id='a1240000-0000-4000-8000-000000000003'`, yearReviewed).Scan(&media, &year, &total)
+	if err != nil || media != 1 || year != 1 || total != 2 {
+		t.Errorf("0124 投影共 %d 条，沿用核对的介质条目 %d 条，核对状态为 %v 的年份条目 %d 条，期望 2、1、1，错误 %v",
+			total, media, yearReviewed, year, err)
 	}
 }
 
