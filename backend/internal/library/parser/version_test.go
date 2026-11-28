@@ -7,23 +7,29 @@ import (
 )
 
 func TestCacheVersionKnownExtensions(t *testing.T) {
-	for _, extension := range []string{".flac", ".mp3", ".ogg", ".opus", ".wav", ".m4a", ".ape", ".wv", ".aif", ".aiff"} {
-		t.Run(extension, func(t *testing.T) {
-			version, ok := formatVersions[extension]
-			if !ok || version < 1 {
-				t.Fatalf("已支持格式 %s 没有有效的独立版本号", extension)
-			}
-			want := fmt.Sprintf("c%d.f%d", CommonVersion, version)
-			if got := CacheVersion(extension); got != want {
-				t.Fatalf("CacheVersion(%q) = %q，期望 %q", extension, got, want)
+	for _, tc := range []struct {
+		extension string
+		version   int
+	}{
+		{".ape", 1},
+		{".wv", 1},
+		{".aif", 1},
+		{".aiff", 1},
+		{".flac", 1},
+		{".mp3", 1},
+		{".ogg", 1},
+		{".opus", 1},
+		{".wav", 1},
+		{".m4a", 3},
+		{".dsf", 1},
+		{".dff", 1},
+	} {
+		t.Run(tc.extension, func(t *testing.T) {
+			want := fmt.Sprintf("c%d.f%d", CommonVersion, tc.version)
+			if got := CacheVersion(tc.extension); got != want {
+				t.Errorf("CacheVersion(%q) = %q，期望 %q", tc.extension, got, want)
 			}
 		})
-	}
-}
-
-func TestM4ACacheVersion(t *testing.T) {
-	if got, want := CacheVersion(".m4a"), fmt.Sprintf("c%d.f2", CommonVersion); got != want {
-		t.Errorf("CacheVersion(.m4a) = %q，期望 %q", got, want)
 	}
 }
 

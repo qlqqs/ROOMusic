@@ -618,6 +618,8 @@ func parseM4AItemValue(itemType string, value, typeCode []byte, observation *Aud
 		observation.Title = text
 	case "\xa9alb":
 		observation.Album = text
+	case "\xa9pub":
+		return setAudioTag(observation, "PUBLISHER", text)
 	case "\xa9gen":
 		observation.Genres = metadata.SplitGenres(append(observation.Genres, decodeM4ARawText(value, binary.BigEndian.Uint32(typeCode)))...)
 	case "\xa9day":
@@ -666,15 +668,11 @@ func parseM4AFreeformValue(mean, name string, value, typeCode []byte, observatio
 		return nil
 	}
 	switch name {
-	case "LABEL":
-		if observation.Label == "" {
-			observation.Label = text
-		}
 	case "UPC":
 		if observation.Barcode == "" {
 			observation.Barcode = text
 		}
-	case "BARCODE", "EAN", "CATALOGNUMBER", "CATALOG", "CATALOGNO":
+	case "LABEL", "PUBLISHER", "ORGANIZATION", "BARCODE", "EAN", "CATALOGNUMBER", "CATALOG", "CATALOGNO":
 		if err := setAudioTag(observation, name, text); err != nil {
 			return err
 		}

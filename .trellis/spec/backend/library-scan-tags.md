@@ -117,7 +117,10 @@
   - WAV 的 RIFF INFO 没有这些标识的位置。
 - 同一次改动补上了 Picard、Mp3tag 写条码与厂牌编号的位置：ID3 的 `TXXX:BARCODE`、`TXXX:UPC`、`TXXX:EAN`、`TXXX:CATALOGNUMBER`、
   `TXXX:CATALOG`、`TXXX:CATALOGNO`，M4A 的 `----:BARCODE`、`----:EAN`、`----:CATALOGNUMBER`、`----:CATALOG`、`----:CATALOGNO`
-  （`----:LABEL`、`----:UPC` 原来就有），都交给 `setAudioTag` 写发行的条码与厂牌编号。厂牌不变：ID3 仍只读 `TPUB`。
+  都交给 `setAudioTag` 写发行的条码与厂牌编号。
+- 厂牌写入 `AudioObservation.Label`。Vorbis 和 APEv2 读取 `LABEL`、`PUBLISHER`、`ORGANIZATION`，ID3 读取 `TPUB`。
+  M4A 读取 `©pub` 及 `com.apple.iTunes` 自由格式的 `LABEL`、`PUBLISHER`、`ORGANIZATION`，对应原始标签照常保留。
+  M4A 与 FLAC 共用 `setAudioTag` 的规则，按文件内的出现顺序取首个非空值，保留已有厂牌。
 - 链路：`AudioObservation.Identifiers` → `SourceObservation.Identifiers`（JSON `identifiers,omitempty`，随观察进入候选签名的元数据摘要；
   没有标识的观察摘要不变）→ 落库时与 `track_observations` 相同，按 `track_id` 先删后插，`ordinal` 是同一种类内的出现次序（从 0 起）。
 - 多轨 CUE 的虚拟轨只带专辑级的种类（`mb_release`、`mb_release_group`、`mb_album_artist`、`mb_disc`）：父文件的录音、曲目、艺人、作品 ID、
