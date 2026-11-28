@@ -1,0 +1,118 @@
+# A0 并行合同（三条工作流共用）
+
+A0 分三条并行工作流，在集成分支 `task/field-provenance` 上合并：
+
+- **S1 分层存储**：迁移 0120，加上所有写入与撤销路径。
+- **S2 `fieldresolve` 纯包**：不连库。
+- **S3 MusicBrainz 全量字段与原始快照**：迁移 0121。
+
+三方只通过本文件约定的名字和格式对接。谁要改这些约定，先在报告里提出，由主代理统一改。
+
+## 1. 统一字段名（字段表的键）
+
+值的种类见第 2 节。
+
+### 发行字段
+
+| 字段 | 种类 | 说明 |
+|---|---|---|
+| `title` | text | 完整原名 |
+| `album_title` | text | 显示名：人工 > 模型归组入口标题 > 程序剥后缀 |
+| `album_artist` | text | |
+| `year` | int | |
+| `release_date` | date | |
+| `genre` | list | |
+| `label` | text | |
+| `catalog_number` | text | |
+| `barcode` | text | |
+| `edition` | text | |
+| `album_types` | list | |
+| `media_type` | text | |
+| `source_type` | text | |
+| `country` | text | 地区 |
+| `status` | text | |
+| `packaging` | text | |
+| `language` | text | |
+| `script` | text | |
+| `release_group_title` | text | |
+| `first_release_date` | date | |
+| `media_formats` | list | 每张碟一个，按碟序 |
+| `disc_ids` | list | |
+| `artwork` | artwork | |
+
+### 曲目字段
+
+| 字段 | 种类 |
+|---|---|
+| `title` | text |
+| `artist` | text |
+| `role_credits` | credits |
+| `track_number` | text |
+| `disc_number` | int |
+| `duration_ms` | int |
+| `lyrics` | text |
+| `isrc` | list |
+| `artwork` | artwork |
+| `recording_title` | text |
+| `works` | works |
+
+### 各层原有的字段名
+
+字段表要声明各层原有字段名与统一名的映射：
+
+| 层 | 原有字段名 | 对应统一名 |
+|---|---|---|
+| 模型层 | `album` | `title` |
+| 模型层 | `album_type` | `album_types` |
+| 模型层 | `medium` | `media_type` |
+| 模型层 | `region` | `country` |
+| 人工层 | `album_type` | `album_types` |
+
+模型层 `group` 和 `alias` 只供识别，不进显示字段，但值表照存。
+
+## 2. 值的 JSON 编码（jsonb）
+
+| 种类 | 编码 |
+|---|---|
+| text | JSON 字符串 |
+| int | JSON 数字 |
+| list | 字符串数组 |
+| date | 字符串，格式为 `YYYY`、`YYYY-MM` 或 `YYYY-MM-DD` |
+| credits | 数组 `[{"role":"composer","name":"…","mbid":"…可省"}]` |
+| works | 数组 `[{"title":"…","mbid":"…","credits":[同上]}]` |
+| artwork | 对象 `{"ref":"…"}`，由各层自己的封面表给出 |
+
+- `role` 使用 MusicBrainz 关系类型名的小写形式，如 `composer`、`lyricist`、`arranger`、`performer`、`producer`。
+- 人工“清空”是有效的人工值，编码为 JSON `null`。
+
+## 3. 外部值表（S1 建，S3 将来写入）
+
+- 迁移 0120 把 `release_auto_values` / `track_auto_values` 改名为 `release_external_values` / `track_external_values`。
+- 主键为 `(release_id | track_id, field, source)`。`source` 取 `musicbrainz` 等外部来源名。
+- 值存为 `value jsonb NOT NULL`，按第 2 节编码；原有的 text/year/list 三列迁成 jsonb 后删除。
+- 保留以下列：`mode`、`operation_id`、`scan_basis`、`writer_level`。
+- 新增 `snapshot_id uuid NULL`，指向外部原始快照。外键在集成时加，S1 只建列。
+- 不再限定字段名，字段名由字段表校验。
+- 只存外部值。模型第 1 级的行迁走，见 design.md 2.1 的“迁移”一条。
+
+## 4. 外部原始快照表（S3 建）
+
+迁移 0121 建 `external_snapshots`，列如下：
+
+| 列 | 说明 |
+|---|---|
+| `id uuid` | 主键 |
+| `source` | 外部来源名 |
+| `entity_type` | `release` 或 `recording` 等 |
+| `entity_id` | 外部 ID |
+| `request` | 请求路径与 inc 参数 |
+| `body jsonb` | 原始返回 |
+| `fetched_at` | 取回时间 |
+
+同一 `(source, entity_type, entity_id, request)` 只保留最新一份。
+
+## 5. `fieldresolve` 接口（S2 定义，S1 与 S3 不依赖）
+
+- 输入：一个对象（发行或曲目）的各层候选，每条为 `{Layer, Source, Field, Value json.RawMessage, ScanBasis, OperationID, Evidence}`，另附有效性所需的上下文。上下文包括当前扫描依据、模型值所属修正范围是否有效、是否已撤回。
+- 输出：每字段每层一行 `{Field, Layer, Source, Rank, Value, Valid, Shown, Evidence}`，即 `catalog_field_layers` 的行形状（design.md 2.2）。
+- 层名固定为 `manual`、`model`、`scan`、`external`、`program`。
