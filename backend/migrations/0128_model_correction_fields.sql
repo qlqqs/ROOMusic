@@ -26,7 +26,13 @@ SELECT r.id,NULL,f.key,'scan',coalesce(d.selected_source,''),f.value,
         SELECT FROM curation_correction_scopes s WHERE s.release_ids @> ARRAY[r.id] AND s.status='done'
         AND NOT EXISTS(SELECT FROM operations u WHERE u.reverts_operation_id=s.operation_id)
         AND NOT EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=s.operation_id AND v.release_id=r.id AND v.withdrawn_by IS NOT NULL))) END
-FROM releases r CROSS JOIN LATERAL jsonb_each(catalog_release_scan_fields(r)) f
+FROM releases r CROSS JOIN LATERAL (
+ SELECT key,value FROM jsonb_each(catalog_release_scan_fields(r))
+ UNION ALL
+ -- 发行状态、语言、文字只保留扫描事实。
+ SELECT v.field,v.value FROM release_scan_values v WHERE v.release_id=r.id
+ AND v.field NOT IN ('status','language','script')
+) f
 LEFT JOIN release_field_decisions d ON d.release_id=r.id AND d.field_key=CASE f.key WHEN 'album_types' THEN 'album_type' ELSE f.key END
 UNION ALL
 SELECT m.release_id,t.id,f.key,'scan',coalesce(o.source_kind,''),f.value,
