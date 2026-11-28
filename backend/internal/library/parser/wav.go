@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func parseWAV(file *os.File) (AudioObservation, error) {
+func parseWAV(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
@@ -22,8 +22,8 @@ func parseWAV(file *os.File) (AudioObservation, error) {
 	if declaredEnd < 12 || declaredEnd > info.Size() {
 		return AudioObservation{}, fmt.Errorf("truncated WAV stream")
 	}
-	o := AudioObservation{SourceKind: "wav_info", InferredFields: map[string]bool{}, Codec: "wav"}
-	infoTags := AudioObservation{SourceKind: "wav_info"}
+	o := AudioObservation{SourceKind: "wav_info", InferredFields: map[string]bool{}, Codec: "wav", rawTags: rawTags}
+	infoTags := AudioObservation{SourceKind: "wav_info", rawTags: rawTags}
 	var byteRate int
 	var foundFormat bool
 	var dataBytes int64
@@ -175,6 +175,9 @@ func parseWAVInfo(chunk []byte, observation *AudioObservation) error {
 			return nil
 		}
 		raw := string(bytes.TrimRight(chunk[position:position+size], "\x00"))
+		if rawTags := observation.rawTags; rawTags != nil {
+			rawTags.add(key, raw)
+		}
 		if err := captureArtistTag(observation, key, raw); err != nil {
 			return err
 		}

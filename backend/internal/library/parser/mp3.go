@@ -14,8 +14,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
-func parseMP3(file *os.File) (AudioObservation, error) {
-	observation := AudioObservation{SourceKind: "mp3_id3v2", InferredFields: make(map[string]bool), Codec: "mp3"}
+func parseMP3(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
+	observation := AudioObservation{SourceKind: "mp3_id3v2", InferredFields: make(map[string]bool), Codec: "mp3", rawTags: rawTags}
 	header := make([]byte, 10)
 	if _, err := io.ReadFull(file, header); err != nil {
 		return observation, fmt.Errorf("invalid MP3 stream")
@@ -36,8 +36,14 @@ func parseMP3(file *os.File) (AudioObservation, error) {
 		return observation, fmt.Errorf("invalid MP3 stream")
 	}
 	if info, statErr := file.Stat(); statErr == nil {
-		if string(header[:3]) != "ID3" {
-			if err := readID3v1(file, info.Size(), &observation); err != nil {
+		if rawTags != nil && !rawTags.truncated {
+			if err := readAPEv2(file, info.Size(), &observation, false); err != nil {
+				return observation, err
+			}
+		}
+		projectID3v1 := string(header[:3]) != "ID3"
+		if projectID3v1 || rawTags != nil && !rawTags.truncated {
+			if err := readID3v1(file, info.Size(), &observation, projectID3v1); err != nil {
 				return observation, err
 			}
 		}
@@ -53,6 +59,11 @@ func parseID3Frames(data []byte, observation *AudioObservation, major, tagFlags 
 		// v2.3 的同步消除作用于整个标签体（含帧头）；v2.4 改为逐帧标志，在 id3FramePayload 里处理。
 		data = removeUnsynchronisation(data)
 	}
+	rawTags := observation.rawTags
+	if rawTags != nil && (major == 2 || tagFlags&0x40 != 0) {
+		rawTags.addID3SpecialTag(data, major, tagFlags)
+		rawTags = nil
+	}
 	lyricsHasEmptyDescriptor := false
 	for offset := 0; offset+10 <= len(data); {
 		frameID := string(data[offset : offset+4])
@@ -64,6 +75,11 @@ func parseID3Frames(data []byte, observation *AudioObservation, major, tagFlags 
 		}
 		frame := data[offset : offset+frameSize]
 		offset += frameSize
+		if rawTags != nil && !rawTags.truncated && isRawID3TextFrame(frameID) {
+			if payload, ok := id3FramePayload(frame, major, formatFlags); ok {
+				rawTags.addID3Frame(frameID, payload)
+			}
+		}
 		if frameID == "UFID" {
 			if payload, ok := id3FramePayload(frame, major, formatFlags); ok {
 				owner, id, found := bytes.Cut(payload, []byte{0})

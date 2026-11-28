@@ -72,20 +72,40 @@ type apev2Item struct {
 	value []byte
 }
 
-func readAPEv2(reader io.ReaderAt, size int64, observation *AudioObservation) error {
+func readAPEv2(reader io.ReaderAt, size int64, observation *AudioObservation, project bool) error {
 	location, _, found, err := locateAPEv2(reader, size)
 	if err != nil {
 		return fmt.Errorf("read APEv2 footer: %w", err)
 	}
-	if !found || location.bodySize > maxAPEv2Body || location.count > maxAPEv2Items {
+	rawTags := observation.rawTags
+	countLimited := location.count > maxAPEv2Items
+	if !found || location.bodySize > maxAPEv2Body || (countLimited && rawTags == nil) {
 		return nil
 	}
 	body := make([]byte, location.bodySize)
 	if _, err := reader.ReadAt(body, location.bodyStart); err != nil {
 		return fmt.Errorf("read APEv2 body: %w", err)
 	}
-	items, valid := decodeAPEv2Items(body, location.count)
-	if !valid {
+	items, validForProjection := decodeAPEv2Items(body, location.count, rawTags != nil)
+	if rawTags != nil {
+		for _, item := range items {
+			if rawTags.truncated {
+				break
+			}
+			if item.kind == 0 {
+				for value := range strings.SplitSeq(string(item.value), "\x00") {
+					rawTags.add(item.key, value)
+					if rawTags.truncated {
+						break
+					}
+				}
+			}
+		}
+		if countLimited {
+			rawTags.truncated = true
+		}
+	}
+	if !project || !validForProjection {
 		return nil
 	}
 	// 完整检查之后才写 observation，末项损坏也不会留下前面的半份标签。
@@ -113,9 +133,11 @@ func readAPEv2(reader io.ReaderAt, size int64, observation *AudioObservation) er
 	return nil
 }
 
-func decodeAPEv2Items(body []byte, count uint32) ([]apev2Item, bool) {
-	items := make([]apev2Item, 0, count)
-	for range count {
+func decodeAPEv2Items(body []byte, count uint32, collectRaw bool) ([]apev2Item, bool) {
+	readCount := min(count, maxAPEv2Items)
+	items := make([]apev2Item, 0, readCount)
+	validText := true
+	for range readCount {
 		if len(body) < 9 {
 			return nil, false
 		}
@@ -138,12 +160,22 @@ func decodeAPEv2Items(body []byte, count uint32) ([]apev2Item, bool) {
 		}
 		value := body[:int(length)]
 		if kind == 0 && !utf8.Valid(value) {
-			return nil, false
+			if !collectRaw {
+				return nil, false
+			}
+			validText = false
 		}
 		items = append(items, apev2Item{key: key, kind: kind, value: value})
 		body = body[int(length):]
 	}
-	return items, len(body) == 0
+	if readCount < count {
+		// 超限时仅为原始标签提供已解码的前缀。
+		return items, false
+	}
+	if len(body) != 0 {
+		return nil, false
+	}
+	return items, validText
 }
 
 func applyAPEv2Artwork(value []byte, observation *AudioObservation) {

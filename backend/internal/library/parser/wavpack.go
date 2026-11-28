@@ -23,12 +23,12 @@ type wavpackBlock struct {
 	totalSamples int64
 }
 
-func parseWavPack(file *os.File) (AudioObservation, error) {
+func parseWavPack(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
 	}
-	observation := AudioObservation{SourceKind: "wavpack_apev2", Codec: "wavpack"}
+	observation := AudioObservation{SourceKind: "wavpack_apev2", Codec: "wavpack", rawTags: rawTags}
 	var foundAudio, firstGroupComplete bool
 	var declaredChannels, groupChannels int
 	var totalSamples, countedSamples int64
@@ -105,7 +105,7 @@ func parseWavPack(file *os.File) (AudioObservation, error) {
 		observation.DurationSeconds *= 8
 	}
 	observation.Bitrate = estimatedBitrateKbps(info.Size(), observation.DurationSeconds)
-	if err := readAPEv2(file, info.Size(), &observation); err != nil {
+	if err := readAPEv2(file, info.Size(), &observation, true); err != nil {
 		return AudioObservation{}, err
 	}
 	finalizeTags(&observation)

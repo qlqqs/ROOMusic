@@ -12,6 +12,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/library"
+	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -90,5 +91,71 @@ func TestPostgreSQLStewardBrowseToolResults(t *testing.T) {
 				t.Errorf("排除路径与不存在路径的错误文案应相同且隐藏排除规则：%q 与 %q", excludedError.Message, absentError.Message)
 			}
 		})
+	}
+}
+
+func TestPostgreSQLStewardReadLibraryFileRawTags(t *testing.T) {
+	ctx := t.Context()
+	db, err := postgres.Open(ctx, postgrestest.NewSchema(t, "steward_raw_tags_"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rootID, root := uuid.New(), t.TempDir()
+	if _, err := db.ExecContext(ctx, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'active',1)`, rootID, root); err != nil {
+		t.Fatal(err)
+	}
+	service := library.NewService(ctx, db, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	registry := browseTestRegistry(t, service)
+	admin := tool.Caller{User: identity.User{Role: "admin"}}
+
+	const name = "audio.flac"
+	const title = "合成标签曲目"
+	const valueLimit = 2 << 10
+	long := strings.Repeat("x", valueLimit)
+	note := strings.Repeat("<", valueLimit)
+	comments := []string{"TITLE=" + title, "Rip_Source=" + long + "尾", "LYRICS=合成歌词"}
+	for range 31 {
+		comments = append(comments, "Rip_Note="+note)
+	}
+	data := parsertest.FLACWithAudio(t, [16]byte{1}, []byte{1, 2}, comments...)
+	if err := os.WriteFile(filepath.Join(root, name), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	params, err := json.Marshal(map[string]string{"root_id": rootID, "path": name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := registry.Invoke(ctx, admin, "read_library_file", params)
+	if err != nil || !result.Untrusted || result.Truncated {
+		t.Fatalf("原始标签工具结果长度=%d，不可信=%v，工具输出截断=%v，错误=%v", len(result.Output), result.Untrusted, result.Truncated, err)
+	}
+	type rawTag struct {
+		Key       string `json:"key"`
+		Value     string `json:"value"`
+		Truncated bool   `json:"truncated"`
+	}
+	var output struct {
+		Type             string         `json:"type"`
+		Tags             map[string]any `json:"tags"`
+		RawTags          []rawTag       `json:"raw_tags"`
+		RawTagsTruncated bool           `json:"raw_tags_truncated"`
+	}
+	if err := json.Unmarshal(result.Output, &output); err != nil {
+		t.Fatal(err)
+	}
+	if output.Type != "audio" || output.Tags["title"] != title || bytes.Contains(result.Output, []byte("合成歌词")) {
+		t.Errorf("音频工具结果类型=%q，投影标题=%q，含歌词=%v", output.Type, output.Tags["title"], bytes.Contains(result.Output, []byte("合成歌词")))
+	}
+	if len(output.RawTags) != 32 || !output.RawTagsTruncated {
+		t.Fatalf("raw_tags 项数=%d，整体截断=%v；期望保留 32 项并标记截断", len(output.RawTags), output.RawTagsTruncated)
+	}
+	if output.RawTags[0] != (rawTag{Key: "TITLE", Value: title}) || output.RawTags[1] != (rawTag{Key: "Rip_Source", Value: long, Truncated: true}) {
+		t.Error("前两项应按文件顺序保留原始标题和带截断标记的自定义字段")
+	}
+	for i, tag := range output.RawTags[2:] {
+		if tag != (rawTag{Key: "Rip_Note", Value: note}) {
+			t.Errorf("第 %d 项的键、值或截断状态不符：键=%q，值长=%d，截断=%v", i+3, tag.Key, len(tag.Value), tag.Truncated)
+		}
 	}
 }

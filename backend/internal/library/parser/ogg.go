@@ -9,9 +9,9 @@ import (
 	"os"
 )
 
-func parseOggStream(file *os.File, requireOpus bool) (AudioObservation, error) {
+func parseOggStream(file *os.File, requireOpus bool, rawTags *rawTagCollector) (AudioObservation, error) {
 	reader := newOggPageReader(file)
-	o := AudioObservation{SourceKind: "ogg_vorbis_comment", InferredFields: map[string]bool{}}
+	o := AudioObservation{SourceKind: "ogg_vorbis_comment", InferredFields: map[string]bool{}, rawTags: rawTags}
 	opusHead := false
 	codecHeader := false
 	var fingerprint *oggAudioHasher

@@ -3,6 +3,7 @@ package parser
 import (
 	"bytes"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -20,7 +21,7 @@ func rememberID3Text(o *AudioObservation, field string, raw []byte) {
 	o.LegacyText[field] = bytes.Clone(raw)
 }
 
-func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation) error {
+func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation, project bool) error {
 	var tag [128]byte
 	if size < int64(len(tag)) {
 		return nil
@@ -31,6 +32,12 @@ func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation) error {
 	if string(tag[:3]) != "TAG" {
 		return nil
 	}
+	if rawTags := o.rawTags; rawTags != nil && !rawTags.truncated {
+		rawTags.addID3v1(tag)
+	}
+	if !project {
+		return nil
+	}
 	if _, _, present, err := locateAPEv2(reader, size); err != nil {
 		return err
 	} else if present {
@@ -38,8 +45,7 @@ func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation) error {
 	}
 	o.SourceKind = "mp3_id3v1"
 	text := func(field string, data []byte) string {
-		raw, _, _ := bytes.Cut(data, []byte{0})
-		raw = bytes.TrimRight(raw, " ")
+		raw := id3v1TextBytes(data)
 		rememberID3Text(o, field, raw)
 		var value strings.Builder
 		for _, b := range raw {
@@ -66,6 +72,40 @@ func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation) error {
 		o.Genres = []string{id3v1Genres[genre]}
 	}
 	return nil
+}
+
+func id3v1TextBytes(data []byte) []byte {
+	raw, _, _ := bytes.Cut(data, []byte{0})
+	return bytes.TrimRight(raw, " ")
+}
+
+func (c *rawTagCollector) addID3v1(tag [128]byte) {
+	comment := tag[97:127]
+	hasTrack := tag[125] == 0 && tag[126] != 0
+	if hasTrack {
+		comment = comment[:28]
+	}
+	for _, field := range []struct {
+		key  string
+		data []byte
+	}{
+		{"ID3v1:TITLE", tag[3:33]},
+		{"ID3v1:ARTIST", tag[33:63]},
+		{"ID3v1:ALBUM", tag[63:93]},
+		{"ID3v1:YEAR", tag[93:97]},
+		{"ID3v1:COMMENT", comment},
+	} {
+		if raw := id3v1TextBytes(field.data); len(raw) > 0 {
+			value, _ := decodeID3Lyrics(0, raw)
+			c.add(field.key, value)
+		}
+	}
+	if hasTrack {
+		c.add("ID3v1:TRACK", strconv.Itoa(int(tag[126])))
+	}
+	if tag[127] != 255 {
+		c.add("ID3v1:GENRE", strconv.Itoa(int(tag[127])))
+	}
 }
 
 // ID3v1 标准的流派编号为 0 至 79。
