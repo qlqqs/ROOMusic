@@ -197,9 +197,9 @@
 
 ### 3.1 自动字段层
 
-`release_auto_values` 以 `(release_id, field)` 保存自动值，字段为 `title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition`、`barcode` 和 `album_type`，包含 `mode`、`text_value`、`year_value`、`list_value`、`operation_id`、`writer_level` 和可空 `scan_basis`。`mode` 为 `set` 或 `null`，标题和专辑艺人不能为 `null`，年份范围 1–9999，流派列表 1–20 项，专辑类型列表 1–13 项，其余文本非空且最多 4096 字节。`release_effective` 按人工修正、自动值、扫描值取第一个存在的值，明确设空不会继续向下取。`releases.auto_revision` 每次自动写入和撤销加一，扫描不写入。自动层和人工修正分别使用自己的操作记录和版本号。
+`release_auto_values` 以 `(release_id, field)` 保存自动值，字段为 `title`、`album_artist`、`year`、`genre`、`label`、`catalog_number`、`edition`、`barcode` 和 `album_type`，包含 `mode`、`text_value`、`year_value`、`list_value`、`operation_id`、`writer_level` 和可空 `scan_basis`。`mode` 为 `set` 或 `null`，标题和专辑艺人不能为 `null`，年份范围 1–9999，流派列表 1–20 项，专辑类型列表 1–13 项，其余文本非空且最多 4096 字节。`release_effective` 按人工修正、自动值、扫描值取第一个存在的值，明确设空不会继续向下取。类型和介质还读取模型显示值，优先级见第 5.5 节。`releases.auto_revision` 每次自动写入和撤销加一，扫描不写入。自动层和人工修正分别使用自己的操作记录和版本号。
 
-发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。`partial_subset`、`partial_superset` 可补组类型和首发年份。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部类型高于扫描标签，人工修正及同值抑制优先。MusicBrainz 类型操作的依据为“MusicBrainz 发行组类型”，类型独立于扫描值，因此该行的 `scan_basis` 为 SQL NULL。
+发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。`partial_subset`、`partial_superset` 可补组类型和首发年份。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入遵守人工修正和同值抑制。显示时，本地类型标签优先于完整的外部类型列表。MusicBrainz 类型操作的依据为“MusicBrainz 发行组类型”，类型独立于扫描值，因此该行的 `scan_basis` 为 SQL NULL。
 
 程序整理在既有发行队列中检查 `AlbumTypeRuleVersion`。仍持有 MusicBrainz 发行组关联、没有类型自动值和人工意图、且工作行 `album_type_version` 落后的发行进入补齐。先取本地有效发行响应缓存中的同组类型，再按组编号和版本复用 `curation_album_type_groups` 的结果；缺少结果时由 MusicBrainz 后台队列查询。组结果可为空。补齐完成后记版本，暂时失败沿用来源退避，保留待补状态。在线匹配处理类型后也记版本。补齐复核当前对应和字段占用，保留原匹配结论、代次和复查安排。
 
@@ -397,7 +397,11 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 每个范围单独取得目录写锁，复核运行编号，重新读取出处和成员，在同一事务核对字段。完成时写 `done` 和逐字段结果。存在实际改动时，以同一个 `model_correction` 操作写入这个范围的所有目标。发行的 `album` 对应自动层 `title`，另可写 `album_artist/year/edition/catalog_number/barcode`，曲目可写 `title/artist`。自动层使用 `LevelModelLocal=1`，按字段跳过人工修改、同值、抑制和更高级别。拆分写 `local_credit_parts`。外部写入可替换路径引文支持的本地值；带真实标签或旧编码引文的修正优先保留。外部操作撤销后恢复其前态及原写入者。
 
-`curation_correction_values` 保存发行、可空曲目、字段、前值、值、出处数组、目录键、源摘要、显示槽位、操作和撤销操作。类型、地区、介质和别名作为识别线索保存在此表。归组键的生效与撤回见[归组键合同](./correction-group-contracts.md)。专辑显示名和缺少有效修正范围时的只读兜底见[目录摘要合同](./catalog-summary-contracts.md#专辑显示名与发行信息)。有效标题、艺人、别名及编号进入识别输入。新证据使摘要改变时，对已认到组或版本存疑的发行安排一次即时换版复核。修正层不改变 `MatchRuleVersion`。
+`curation_correction_values` 保存发行、可空曲目、字段、前值、值、出处数组、目录键、源摘要、显示槽位、操作和撤销操作。类型、地区、介质和别名保留线索原文，修正列表的 `active` 沿用线索有效性。
+
+迁移 0119 为当前有效的类型和介质回填 `display_value`，新修正沿用同一显示规则。类型只取专辑类型词表中的规范值，介质沿用目录扫描的归一函数。专辑类型依次取人工修改、带真实标签或旧编码引文的模型修正、带目录名或文件名引文的模型修正、扫描到的文件类型标签、外部发行组类型。同类引文取最新有效记录。程序从标题后缀推断的类型排在最后。介质沿用通用显示顺序和标签引文优先规则，现有来源中模型值优先于扫描值。显示视图按发行、目录键、操作、出处摘要及撤销标记取值。撤销或本地文字变化使范围失效后，显示重新取现有各级值。识别继续从扫描基础表读取介质，规则 113 只使用扫描介质选版。
+
+归组键的生效与撤回见[归组键合同](./correction-group-contracts.md)。专辑显示名和缺少有效修正范围时的只读兜底见[目录摘要合同](./catalog-summary-contracts.md#专辑显示名与发行信息)。有效标题、艺人、别名及编号进入识别输入。新证据使摘要改变时，对已认到组或版本存疑的发行安排一次即时换版复核。修正层不改变 `MatchRuleVersion`。
 
 0113 有损降级按修正操作的 ID 移除本层的自动字段、拆分、撤销、抑制及幂等收据，并恢复旧操作类型约束。后续外部写入的撤销快照若引用已删除的修正，则清除对应自动前态。回退后用旧版本完整重扫重建派生投影。
 

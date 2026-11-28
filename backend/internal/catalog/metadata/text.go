@@ -23,6 +23,20 @@ func NormalizeValue(v string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(v)), " ")
 }
 
+// NormalizeMediaType 统一目录和模型抄出的介质写法。
+func NormalizeMediaType(value string) string {
+	value = strings.ToLower(NormalizeValue(value))
+	value = strings.ReplaceAll(value, "_", "-")
+	switch value {
+	case "web-dl", "webdl", "download", "digital":
+		return "web"
+	case "compact disc":
+		return "cd"
+	default:
+		return value
+	}
+}
+
 // BoundedText 丢弃控制字符并把文本截断到 MaxTextBytes 以内（不切断多字节字符）。
 func BoundedText(value string) string {
 	value = strings.TrimSpace(value)
