@@ -20,6 +20,7 @@ import (
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
 	129: artistAliasRollbackFixture,
+	128: modelCorrectionFieldsRollbackFixture,
 	126: matchDismissalRollbackFixture,
 	124: attentionRollbackNewReviews,
 	122: `INSERT INTO release_corrections(release_id,field,mode,value,operation_id)
@@ -366,6 +367,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 128 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, roleCreditRollbackSeed)
+				rollbackExec(t, db, modelCorrectionFieldsRollbackScope)
+			}
 			if m.Version == 120 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, correctionRollbackFixture)
@@ -867,6 +873,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 128 {
+				assertCorrectionMigrationConstraint(t, db, modelCorrectionFieldsRollbackFixture, "23514")
+			}
 			if m.Version == 116 {
 				assertCorrectionMigrationConstraint(t, db, tryRoleCreditCorrection, "23514")
 			}

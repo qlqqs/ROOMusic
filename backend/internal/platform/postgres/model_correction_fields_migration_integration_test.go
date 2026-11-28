@@ -8,6 +8,24 @@ import (
 	"github.com/qlqq/roomusic/backend/migrations"
 )
 
+const modelCorrectionFieldsRollbackScope = `
+INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,operation_id,finished_at)
+SELECT directory_key,ARRAY[release_id],source_digest,'done',operation_id,now()
+FROM curation_correction_values WHERE field='artist';`
+
+const modelCorrectionNewFields = `'label','genre','release_date','isrc'`
+
+const modelCorrectionFieldsRollbackFixture = `
+INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id)
+SELECT v.directory_key,v.source_digest,v.release_id,CASE WHEN f.field='isrc' THEN v.track_id END,
+ f.field,f.field,'',f.value,jsonb_build_array(jsonb_build_object('quote',f.value)),v.operation_id
+FROM curation_correction_values v CROSS JOIN (VALUES
+ ('label','Sony Music - Japan'),('genre','Jazz'),('release_date','2024-02'),('isrc','QM-Z9X-24-00001')
+) f(field,value) WHERE v.field='artist';
+INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id)
+SELECT release_id,track_id,field,layer,source,1,value,true,true,evidence,operation_id
+FROM catalog_layer_values WHERE layer='model' AND field IN (` + modelCorrectionNewFields + `);`
+
 func TestPostgreSQLModelCorrectionFieldsMigrationRoundTrip(t *testing.T) {
 	const version = 128
 	available, err := loadMigrations(migrations.Files)
@@ -22,10 +40,8 @@ func TestPostgreSQLModelCorrectionFieldsMigrationRoundTrip(t *testing.T) {
 	rollbackApply(t, db, before)
 	rollbackExec(t, db, correctionRollbackSeed)
 	rollbackExec(t, db, roleCreditRollbackSeed)
+	rollbackExec(t, db, modelCorrectionFieldsRollbackScope)
 	rollbackExec(t, db, `
-INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,operation_id,finished_at)
-SELECT directory_key,ARRAY[release_id],source_digest,'done',operation_id,now()
-FROM curation_correction_values WHERE field='artist';
 INSERT INTO curation_correction_values(directory_key,source_digest,release_id,field,before_value,value,sources,operation_id)
 SELECT v.directory_key,v.source_digest,v.release_id,f.field,'',f.value,jsonb_build_array(jsonb_build_object('quote',f.value)),v.operation_id
 FROM curation_correction_values v CROSS JOIN (VALUES ('album_type','EP'),('region','JP'),('medium','Vinyl')) f(field,value)
@@ -54,20 +70,9 @@ WHERE fingerprint='role-credit-rollback';`)
 		assertJSON(t, `SELECT jsonb_agg(jsonb_build_array(subject,value_hash,value) ORDER BY subject)
 			FROM curation_suppressions WHERE target_type='release'`, `[["album_types","合成旧哈希",{"mode":"set","value":["Album"]}]]`)
 	}
-	const newFields = `'label','genre','release_date','isrc'`
-	const newValues = `
-INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id)
-SELECT v.directory_key,v.source_digest,v.release_id,CASE WHEN f.field='isrc' THEN v.track_id END,
- f.field,f.field,'',f.value,jsonb_build_array(jsonb_build_object('quote',f.value)),v.operation_id
-FROM curation_correction_values v CROSS JOIN (VALUES
- ('label','Sony Music - Japan'),('genre','Jazz'),('release_date','2024-02'),('isrc','QM-Z9X-24-00001')
-) f(field,value) WHERE v.field='artist';
-INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id)
-SELECT release_id,track_id,field,layer,source,1,value,true,true,evidence,operation_id
-FROM catalog_layer_values WHERE layer='model' AND field IN (` + newFields + `);`
 	assertModelRows := func(t *testing.T) {
 		t.Helper()
-		assertJSON(t, `SELECT jsonb_object_agg(field,value) FROM catalog_layer_values WHERE layer='model' AND field IN (`+newFields+`)`,
+		assertJSON(t, `SELECT jsonb_object_agg(field,value) FROM catalog_layer_values WHERE layer='model' AND field IN (`+modelCorrectionNewFields+`)`,
 			`{"label":"Sony Music - Japan","genre":["Jazz"],"release_date":"2024-02","isrc":["QMZ9X2400001"]}`)
 	}
 	assertScanRows := func(t *testing.T) {
@@ -78,7 +83,7 @@ FROM catalog_layer_values WHERE layer='model' AND field IN (` + newFields + `);`
 
 	assertScanRows(t)
 	rollbackApply(t, db, after)
-	rollbackExec(t, db, newValues)
+	rollbackExec(t, db, modelCorrectionFieldsRollbackFixture)
 	t.Run("升级", func(t *testing.T) {
 		assertBackfill(t)
 		assertModelRows(t)
@@ -90,10 +95,10 @@ FROM catalog_layer_values WHERE layer='model' AND field IN (` + newFields + `);`
 		if diff := postgrestest.Diff(baseline, rollbackSnapshot(t, db)); len(diff) > 0 {
 			t.Errorf("0128 降级后未恢复旧结构和数据：\n%s", strings.Join(diff, "\n"))
 		}
-		assertCorrectionMigrationConstraint(t, db, newValues, "23514")
+		assertCorrectionMigrationConstraint(t, db, modelCorrectionFieldsRollbackFixture, "23514")
 	})
 	rollbackApply(t, db, after)
-	rollbackExec(t, db, newValues)
+	rollbackExec(t, db, modelCorrectionFieldsRollbackFixture)
 	t.Run("再次升级", func(t *testing.T) {
 		assertBackfill(t)
 		assertModelRows(t)
