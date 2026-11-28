@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "识别规则与规则版本"}
-{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "扫描诊断与暂缓"}
-{"file": ".trellis/spec/backend/library-scan-grouping.md", "reason": "文件名推断规则"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试约定"}
