@@ -54,6 +54,8 @@ const (
 	TypeArtistLink             = "artist_link"
 	TypeArtistMerge            = "artist_merge"
 	TypeArtistSplit            = "artist_split"
+	TypeArtistAliasAdd         = "artist_alias_add"
+	TypeArtistAliasRemove      = "artist_alias_remove"
 	TypeArtistRename           = "artist_rename"
 	TypeArtistCandidateIgnore  = "artist_candidate_ignore"
 

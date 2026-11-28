@@ -86,6 +86,10 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       return "拆开艺人";
     case "artist_rename":
       return "修改艺人主名";
+    case "artist_alias_add":
+      return "添加艺人别名";
+    case "artist_alias_remove":
+      return "删除艺人别名";
     case "artist_candidate_ignore":
       return item.changes?.kind === "artist_candidate_ignore" && !item.changes.ignored ? "恢复重复艺人提示" : "忽略重复艺人提示";
     case "model_correction":
@@ -116,6 +120,8 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       if (item.changes?.kind === "curation_match_dismissal") return "撤销确认不对应";
       if (item.changes?.kind === "artist_merge") return "撤销合并艺人";
       if (item.changes?.kind === "artist_rename") return "撤销修改主名";
+      if (item.changes?.kind === "artist_alias_add") return "撤销添加别名";
+      if (item.changes?.kind === "artist_alias_remove") return "撤销删除别名";
       if (item.changes?.kind === "artist_candidate_ignore") return item.changes.ignored ? "撤销忽略提示" : "撤销恢复提示";
       return "撤销";
   }
@@ -197,6 +203,10 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     const scope = artistScopeText(changes);
     const how = changes.mode === "aliases" ? "把别名拆成" : "按专辑把署名分给";
     return [`从“${changes.source.name}”${how}“${changes.target.name}”`, ...(scope === "" ? [] : [`涉及 ${scope}`])];
+  }
+  if (changes.kind === "artist_alias_add" || changes.kind === "artist_alias_remove") {
+    const added = (changes.kind === "artist_alias_add") !== reverse;
+    return [added ? `添加别名“${changes.name}”` : `删除别名“${changes.name}”`];
   }
   if (changes.kind === "artist_rename") {
     if (reverse) return [`主名：${changes.to.name} → ${changes.from.name}`];
@@ -351,7 +361,7 @@ export function notRevertibleReason(item: Pick<OperationItemDTO, "type" | "rever
   if (item.type === "artist_split") return "需要时可以再合并";
   if (item.reverted_by !== null) return "已撤销";
   // 合并、改名、忽略候选可以撤销（M7 G）：撤不了是这位艺人之后又有修改（倒序撤销更晚的那些之后就能撤）。
-  if (item.type === "artist_merge" || item.type === "artist_rename" || item.type === "artist_candidate_ignore") return "之后又有修改";
+  if (item.type === "artist_merge" || item.type === "artist_rename" || item.type === "artist_alias_add" || item.type === "artist_alias_remove" || item.type === "artist_candidate_ignore") return "之后又有修改";
   // 自动补全的撤销不看专辑是否可见，也不受之后的人工修改影响：撤不了只可能是同一个字段又被更晚的自动整理改写了。
   if (item.type === "release_auto_correction" || item.type === "track_auto_correction") return "之后又被自动整理改写";
   // 曲目的人工修改：撤不了是这首曲目之后又被修改过，或已经不在库里。

@@ -122,7 +122,8 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
     const previous = data.replays.get(key);
     if (previous !== undefined) return previous.fingerprint === fingerprint ? structuredClone(previous.response) : artistError("idempotency_conflict");
   }
-  const match = /^\/api\/v1\/artists\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  // 第三段只有删除手动别名用（/aliases/{alias_id}）。
+  const match = /^\/api\/v1\/artists\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(path);
   const requestedId = (match?.[1] ?? "").toLowerCase();
   if (method === "GET") {
     if (match !== null && !uuid(requestedId)) return artistError("invalid_id", 400);
@@ -200,11 +201,30 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
   const result = { artist_id: id, operation_id: operationId, revision: detail.revision + 1 };
   let response: ArtistResponse;
   if (action === "name" && method === "PATCH") {
-    const name = input.mode === "auto" ? (data.names.get(id)?.[0]?.name ?? detail.artist.name) : text(input.name).trim();
+    const names = data.names.get(id) ?? [];
+    const name = input.mode === "auto" ? (names.find((item) => item.origin !== "manual")?.name ?? detail.artist.name) : text(input.name).trim();
     if (!name) return artistError("invalid_artist_name", 400);
+    // 与后端一致：设成不在名字列表里的新名字时同时补一条手动别名；默认名称标记跟着换。
+    const withNew = names.some((item) => item.name === name) ? names : [...names, { id: artistTestId(95_000 + data.nextOperation), key_id: null, name, is_display_name: false, origin: "manual" }];
+    data.names.set(id, withNew.map((item) => ({ ...item, is_display_name: item.name === name })));
     detail.artist.name = name;
     detail.name_source = input.mode === "auto" ? "auto" : "manual";
     response = ok({ ...result, display_name: name, name_source: detail.name_source });
+  } else if (action === "aliases" && method === "POST") {
+    const names = data.names.get(id) ?? [];
+    const name = text(input.name).trim();
+    if (!name) return artistError("invalid_artist_name", 400);
+    if (names.some((item) => item.name === name)) return artistError("alias_exists");
+    const alias = { id: artistTestId(96_000 + data.nextOperation), key_id: null, name, is_display_name: false, origin: "manual" };
+    data.names.set(id, [...names, alias]);
+    response = ok({ ...result, alias_id: alias.id, name });
+  } else if (action === "aliases" && method === "DELETE") {
+    const names = data.names.get(id) ?? [];
+    const alias = names.find((item) => item.id === match?.[3] && item.origin === "manual");
+    if (alias === undefined) return artistError("alias_not_found", 404);
+    if (alias.is_display_name) return artistError("alias_in_use");
+    data.names.set(id, names.filter((item) => item !== alias));
+    response = ok({ ...result, alias_id: alias.id, name: alias.name });
   } else if (action === "merge" && method === "POST") {
     const source = data.details.get(text(input.source_artist_id));
     if (source === undefined) return artistError("not_found", 404);
@@ -215,7 +235,7 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
     source.redirect_artist_id = id;
     const names = data.names.get(source.artist.id) ?? [];
     data.names.set(id, [...(data.names.get(id) ?? []), ...names.map((name) => ({ ...name, is_display_name: false }))]);
-    data.mergedSources.set(id, [...(data.mergedSources.get(id) ?? []).filter((item) => item.artist_id !== source.artist.id), { artist_id: source.artist.id, name: source.artist.name, revision: source.revision, name_key_ids: names.map((name) => name.key_id), operation_id: operationId, judged_by_model: false, merged_at: "2026-11-04T12:00:00Z" }]);
+    data.mergedSources.set(id, [...(data.mergedSources.get(id) ?? []).filter((item) => item.artist_id !== source.artist.id), { artist_id: source.artist.id, name: source.artist.name, revision: source.revision, name_key_ids: names.flatMap((name) => (name.key_id === null ? [] : [name.key_id])), operation_id: operationId, judged_by_model: false, merged_at: "2026-11-04T12:00:00Z" }]);
     response = ok({ ...result, source: { id: source.artist.id, revision: source.revision, redirect_artist_id: id } });
   } else if (action === "split" && method === "POST") {
     const current = preview(data, detail, input);
@@ -233,9 +253,9 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
       restored = seedArtist(data, { ...detail.artist, id: artistTestId(80_000 + data.nextOperation), name: text(target.display_name) || "拆开的艺人" });
     }
     const keys = strings(input.name_key_ids);
-    const moved = (data.names.get(id) ?? []).filter((name) => keys.includes(name.key_id));
+    const moved = (data.names.get(id) ?? []).filter((name) => name.key_id !== null && keys.includes(name.key_id));
     data.names.set(restored.artist.id, moved);
-    if (input.mode === "aliases") data.names.set(id, (data.names.get(id) ?? []).filter((name) => !keys.includes(name.key_id)));
+    if (input.mode === "aliases") data.names.set(id, (data.names.get(id) ?? []).filter((name) => name.key_id === null || !keys.includes(name.key_id)));
     data.mergedSources.set(id, (data.mergedSources.get(id) ?? []).filter((item) => item.artist_id !== restored.artist.id).map((item) => ({ ...item, name_key_ids: input.mode === "aliases" ? item.name_key_ids.filter((key) => !keys.includes(key)) : item.name_key_ids })));
     response = ok({ ...result, target: { id: restored.artist.id, revision: restored.revision }, scope_summary: current.scope });
   } else if (action === "candidate-ignore" && method === "POST") {

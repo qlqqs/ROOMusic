@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -104,6 +105,51 @@ func TestStewardAPIDeclaredRedaction(t *testing.T) {
 	title, ok := item.Fields[1].(map[string]any)
 	if !ok || title["value"] != "retained-title" || title["directory_key"] != "[redacted]" || title["sources"] != "[redacted]" {
 		t.Fatalf("字段打码结果 %s", result.Output)
+	}
+}
+
+func TestStewardArtistAliasTools(t *testing.T) {
+	const artistID = "10000000-0000-4000-8000-000000000001"
+	const aliasID = "10000000-0000-4000-8000-000000000002"
+	const idempotencyKey = "10000000-0000-4000-8000-000000000003"
+	for _, tc := range []struct {
+		name, route, alias, input string
+		body                      map[string]any
+	}{
+		{"api_add_artist_alias", "POST /api/v1/artists/{id}/aliases", "", `{"id":"` + artistID + `","expected_revision":1,"name":"合成别名"}`, map[string]any{"expected_revision": float64(1), "name": "合成别名"}},
+		{"api_remove_artist_alias", "DELETE /api/v1/artists/{id}/aliases/{alias_id}", aliasID, `{"id":"` + artistID + `","alias_id":"` + aliasID + `","expected_revision":2}`, map[string]any{"expected_revision": float64(2)}},
+		{"api_rename_artist", "PATCH /api/v1/artists/{id}/name", "", `{"id":"` + artistID + `","expected_revision":3,"mode":"set","name":"合成别名"}`, map[string]any{"expected_revision": float64(3), "mode": "set", "name": "合成别名"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			called := false
+			mux.HandleFunc(tc.route, func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				if r.PathValue("id") != artistID || r.PathValue("alias_id") != tc.alias || r.Header.Get("Idempotency-Key") != idempotencyKey {
+					t.Errorf("接口路径参数或幂等键错误：%s", r.URL.Path)
+				}
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !reflect.DeepEqual(body, tc.body) {
+					t.Errorf("接口正文 = %+v，期望 %+v，错误 %v", body, tc.body, err)
+				}
+				fmt.Fprint(w, `{"ok":true}`)
+			})
+			registry := apiRegistry(t, mux)
+			caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat, IdempotencyKey: idempotencyKey}
+			query := json.RawMessage(fmt.Sprintf(`{"query":%q}`, tc.name))
+			listed, err := registry.Invoke(t.Context(), caller, "find_api", query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct{ Items []Endpoint }
+			if err := json.Unmarshal(listed.Output, &result); err != nil || len(result.Items) != 1 || result.Items[0].Tool != tc.name || !result.Items[0].Write || !result.Items[0].Revertible {
+				t.Fatalf("管家工具应登记为可撤销写操作：%s，错误 %v", listed.Output, err)
+			}
+			caller.SharedExecution = true
+			if _, err := registry.Invoke(t.Context(), caller, tc.name, json.RawMessage(tc.input)); err != nil || !called {
+				t.Fatalf("已确认的管家工具应调用对应接口，错误 %v", err)
+			}
+		})
 	}
 }
 

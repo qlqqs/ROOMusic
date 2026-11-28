@@ -262,3 +262,20 @@ export function fieldValueText(field: string, value: FieldJSON): string {
   if (typeof value.ref === "string") return "封面图片";
   return JSON.stringify(value);
 }
+
+/**
+ * 显示文字按艺人切开：每位艺人的名字按顺序在文字里找到时，返回名字前后与之间的连接文字（长度比名字多一，如 “A feat. B” 是 ["", " feat. ", ""]），
+ * 有一位找不到就返回 null（由调用方退回用“ / ”连接）。
+ */
+export function artistNameJoiners(text: string, names: readonly string[]): string[] | null {
+  const joiners: string[] = [];
+  let position = 0;
+  for (const name of names) {
+    const index = text.indexOf(name, position);
+    if (index < 0) return null;
+    joiners.push(text.slice(position, index));
+    position = index + name.length;
+  }
+  joiners.push(text.slice(position));
+  return joiners;
+}

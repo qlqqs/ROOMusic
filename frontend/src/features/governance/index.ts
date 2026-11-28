@@ -10,6 +10,7 @@ export { useReleaseAdminActions } from "./components/release-admin-actions";
 export { ReleaseHistory } from "./components/release-history";
 export { useReleaseCommands, type ReleaseCommands } from "./hooks/use-release-commands";
 export { useArtistAdminActions } from "./components/artist-admin-actions";
+export { ArtistAliasForm, ArtistNameActions } from "./components/artist-name-actions";
 export { ArtistCandidatesView, type ArtistCandidateStatus } from "./components/artist-candidates-view";
 export { useArtistCommands, type ArtistCommands } from "./hooks/use-artist-commands";
 export { useCachedTodoCounts } from "./hooks/use-cached-todo-counts";

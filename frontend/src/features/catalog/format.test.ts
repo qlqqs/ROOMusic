@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReleaseMediumDTO } from "./api/decoders";
-import { albumArtistOf, versionLabelOf, albumMeta, creditsText, fieldLayerLabel, fieldLayerOf, formatReleaseDate, groupCredits, mediaText, mediumHeading, regionName, releaseFacts, totalDuration } from "./format";
+import { albumArtistOf, artistNameJoiners, versionLabelOf, albumMeta, creditsText, fieldLayerLabel, fieldLayerOf, formatReleaseDate, groupCredits, mediaText, mediumHeading, regionName, releaseFacts, totalDuration } from "./format";
 
 describe("albumMeta", () => {
   it("年份、碟数（多于一张才写）与曲目数，用间隔号连接，写法与详情页概况相同", () => {
@@ -219,5 +219,16 @@ describe("发行信息里的原名", () => {
   });
   it("显示名与原名相同时不列", () => {
     expect(releaseFacts({ ...facts, title: "13 Reasons Why (Season 3)", album_title: "13 Reasons Why (Season 3)" }).map((fact) => fact.label)).not.toContain("原名");
+  });
+});
+
+describe("artistNameJoiners", () => {
+  it("按顺序找到每位艺人时保留原文的连接词", () => {
+    expect(artistNameJoiners("ryo feat. 初音ミク", ["ryo", "初音ミク"])).toEqual(["", " feat. ", ""]);
+    expect(artistNameJoiners("A & B (Live)", ["A", "B"])).toEqual(["", " & ", " (Live)"]);
+  });
+  it("找不到或顺序不对时返回 null，由调用方用“ / ”连接", () => {
+    expect(artistNameJoiners("A feat. B", ["A", "C"])).toBeNull();
+    expect(artistNameJoiners("B feat. A", ["A", "B"])).toBeNull();
   });
 });

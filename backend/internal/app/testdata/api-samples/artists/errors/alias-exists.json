@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "alias_exists",
+      "message": "这位艺人已有这个名字"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

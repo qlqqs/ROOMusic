@@ -24,6 +24,10 @@ function successText(command: ArtistCommand, result: ArtistCommandResult): strin
       return command.kind === "split" ? `已拆出“${command.targetName}”。` : "已拆开。";
     case "rename":
       return result.result.name_source === "auto" ? `主名改回了最常见的写法：“${result.result.display_name}”。` : `主名已改为“${result.result.display_name}”。`;
+    case "alias_add":
+      return `已添加别名“${result.result.name}”，按它能搜到这位艺人。可以从操作记录撤销。`;
+    case "alias_remove":
+      return `已删除别名“${result.result.name}”。可以从操作记录撤销。`;
     case "ignore":
       if (command.kind !== "ignore") return "已更新。";
       return result.result.ignored ? `以后不再提示“${command.artist.name}”和“${command.other.name}”重复。` : `已恢复“${command.artist.name}”和“${command.other.name}”的提示。`;

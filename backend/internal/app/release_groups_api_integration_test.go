@@ -22,6 +22,7 @@ type groupedRelease struct {
 	year      any
 	createdAt string
 	tracks    []string
+	trackIDs  []string
 	uncertain int
 }
 
@@ -52,6 +53,9 @@ func insertGroupedRelease(t *testing.T, application *integrationTestApplication,
 	}
 	for index, status := range spec.tracks {
 		trackID := uuid.New()
+		if len(spec.trackIDs) != 0 {
+			trackID = spec.trackIDs[index]
+		}
 		if _, err := application.database.Exec(`INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind,source_identity)
 			VALUES($1::uuid,$2::uuid,$3,$4,$5,1,$6::uuid,$7,$8,NOW(),'physical',$9)`,
 			trackID, mediumID, index+1, fmt.Sprintf("%s track %d", spec.title, index+1), spec.artist, rootID, releaseID+"/"+fmt.Sprint(index)+".flac", status, rootID+":physical:v1:"+trackID); err != nil {

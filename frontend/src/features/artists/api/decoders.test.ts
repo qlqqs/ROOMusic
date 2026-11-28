@@ -82,11 +82,15 @@ describe("艺人摘要、名字与详情边界", () => {
     [["artist", "album_count"], -1], [["artist", "track_count"], 1.5], [["artist", "name"], null],
     [["revision"], 0], [["revision"], "1"], [["name_source"], "guessed"], [["name_source"], null],
     [["redirect_artist_id"], "bad-id"], [["names"], null], [["role_counts"], null],
-    [["names", 0, "id"], "bad-id"], [["names", 0, "key_id"], null], [["names", 0, "is_display_name"], 1],
+    [["names", 0, "id"], "bad-id"], [["names", 0, "key_id"], "bad-id"], [["names", 0, "is_display_name"], 1],
     [["names", 0, "origin"], ""], [["names", 0, "origin"], "x".repeat(33)],
     [["role_counts", 0, "role"], "singer"], [["role_counts", 0, "present"], -1], [["role_counts", 0, "total"], null],
   ] satisfies [readonly (string | number)[], unknown][])("拒绝非法字段 %j=%j", (path, value) => {
     expect(() => decodeArtistDetail(withValue(detail, path, value))).toThrow(d.DecodeError);
+  });
+  it("手动别名没有名字键：key_id 为 null、origin 为 manual", () => {
+    const manual = withValue(withValue(detail, ["names", 0, "key_id"], null), ["names", 0, "origin"], "manual");
+    expect(first(decodeArtistDetail(manual).names)).toMatchObject({ key_id: null, origin: "manual" });
   });
   it("摘要、名字和角色计数内部字段不能省略", () => {
     for (const [prefix, value] of [[ ["artist"], detail.artist ], [["names", 0], first(detail.names)], [["role_counts", 0], first(detail.role_counts)]] as const) {

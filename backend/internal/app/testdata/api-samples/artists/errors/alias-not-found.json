@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "alias_not_found",
+      "message": "这位艺人没有该手动别名"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 404
+}

@@ -1,0 +1,27 @@
+{
+  "body": {
+    "artist_id": "00000000-0000-4000-8000-000000000001",
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "is_display_name": false,
+        "key_id": "00000000-0000-4000-8000-000000000003",
+        "name": "邓丽君",
+        "origin": "scan"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "is_display_name": true,
+        "key_id": null,
+        "name": "Teresa Stage Name",
+        "origin": "manual"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 2
+    }
+  },
+  "status": 200
+}

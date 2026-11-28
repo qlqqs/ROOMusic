@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeConflictPage, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeConflictPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeMatchSelection, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -47,6 +47,7 @@ import {
   decodeReleaseComparison,
   decodeReleaseDetail,
   decodeReleaseEvidence,
+  decodeTrackDetail,
   decodeReleaseGroupDetail,
   decodeReleaseGroupPage,
 } from "../features/catalog/api/decoders";
@@ -544,6 +545,7 @@ const successContracts: Record<string, Contract> = {
   "release-groups/get-default": { status: 200, decode: decodeReleaseGroupDetail },
   "release-groups/comparison": { status: 200, decode: decodeReleaseComparison },
   "releases/get": { status: 200, decode: decodeReleaseDetail },
+  "releases/get-provenance": { status: 200, decode: decodeReleaseDetail },
   "releases/match-names": { status: 200, decode: decodeReleaseDetail },
   "releases/get-single": { status: 200, decode: decodeReleaseDetail },
   "releases/get-work": { status: 200, decode: decodeReleaseDetail },
@@ -553,7 +555,9 @@ const successContracts: Record<string, Contract> = {
   "releases/get-corrected": { status: 200, decode: decodeReleaseDetail },
   "releases/get-auto": { status: 200, decode: decodeReleaseDetail },
   "releases/evidence": { status: 200, decode: decodeReleaseEvidence },
+  "releases/evidence-provenance": { status: 200, decode: decodeReleaseEvidence },
   "corrections/get": { status: 200, decode: decodeCorrectionState },
+  "tracks/get": { status: 200, decode: decodeTrackDetail },
   "tracks/corrections-get": { status: 200, decode: decodeTrackCorrectionState },
   "tracks/corrections-patched": { status: 200, decode: decodeTrackCorrectionResult },
   "releases/get-track-corrected": { status: 200, decode: decodeReleaseDetail },
@@ -582,6 +586,10 @@ const successContracts: Record<string, Contract> = {
   "curation/progress-album-retry": { status: 200, decode: decodeCurationProgress },
   "curation/progress-model-provider-quota": { status: 200, decode: decodeCurationProgress },
   "curation/conflicts": { status: 200, decode: decodeConflictPage },
+  "curation/conflicts-dismissed": { status: 200, decode: decodeConflictPage },
+  "curation/external-match-preview": { status: 200, decode: decodeExternalMatchPreview, preservesWireShape: false },
+  "curation/external-match": { status: 200, decode: decodeExternalMatchResult },
+  "curation/match-dismissal": { status: 200, decode: decodeMatchDismissal },
   // 录音候选还带来源详情和核对证据，页面解码为展示和提交所需的字段。
   "curation/conflicts-recording": { status: 200, decode: decodeConflictPage },
   "curation/match-selection": { status: 200, decode: decodeMatchSelection },
@@ -845,6 +853,11 @@ const errorContracts: Record<string, { status: number; code: string }> = {
   "playback-zones/responses/errors/zone-offline": { status: 409, code: "zone_offline" },
   "errors/backup-deletions-invalid": { status: 400, code: "invalid_input" },
   "errors/curation-recheck-key-conflict": { status: 409, code: "idempotency_conflict" },
+  "errors/curation-conflicts-invalid-state": { status: 400, code: "invalid_input" },
+  "errors/curation-external-match-preview-stale": { status: 409, code: "item_stale" },
+  "errors/curation-external-match-stale": { status: 409, code: "item_stale" },
+  "errors/curation-match-dismissal-invalid": { status: 400, code: "invalid_input" },
+  "errors/curation-match-dismissal-stale": { status: 409, code: "item_stale" },
   "curation/artist-web-search/error-model-not-configured": { status: 409, code: "model_not_configured" },
   "curation/artist-web-search/error-search-unconfigured": { status: 409, code: "search_unconfigured" },
   "curation/artist-web-search/error-source-disabled": { status: 409, code: "source_disabled" },

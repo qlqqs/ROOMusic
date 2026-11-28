@@ -228,7 +228,7 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
 
 ## M5 ⑤艺人治理增量
 
-新增 `target_type=artist` 与 `artist_merge/artist_split/artist_rename/artist_candidate_ignore`，全部经 `Run`，拆分不可撤销；双资源revision、名字/发行快照basis、旧ID恢复、候选忽略按名字键对，详见[艺人合同](./artist-contracts.md)。`operations_artist_targets`同事务记录主/次目标，artist_id与release_id/group_id筛选取并集。Describe按页批量补当前艺人，整理期保留历史摘要，坏state仅changes=null。
+新增 `target_type=artist` 与 `artist_merge/artist_split/artist_rename/artist_candidate_ignore/artist_alias_add/artist_alias_remove`，全部经 `Run`，拆分不可撤销；双资源revision、名字/发行快照basis、旧ID恢复、候选忽略按名字键对，详见[艺人合同](./artist-contracts.md)。`operations_artist_targets`同事务记录主/次目标，artist_id与release_id/group_id筛选取并集。Describe按页批量补当前艺人，整理期保留历史摘要，坏state仅changes=null。
 
 app注入 `RefreshArtistResolution(ctx,tx,mapping)`；治理不得直接访问personal表。艺人新写未ready为409 artist_catalog_not_ready，既有成功幂等重放仍返回原结果。修正/清除/撤销、claim双方、归组在原CATP事务中刷新艺人有效署名与搜索，扫描不改四张人工意图表或edit_revision。新HTTP与schema验证必须覆盖准备态、revision/幂等、scope冲突、部分写失败回滚和拆分不可撤销。
 

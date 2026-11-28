@@ -319,6 +319,8 @@ const OPERATION_TYPES = [
   "artist_merge",
   "artist_split",
   "artist_rename",
+  "artist_alias_add",
+  "artist_alias_remove",
   "artist_candidate_ignore",
   "artist_external_artwork",
   "artist_external_bio",
@@ -534,11 +536,16 @@ const artistSplitChangesDecoder = d.object({
 const artistNameStateDecoder = d.object({ name: d.string(), source: d.oneOf(["auto", "manual"]) });
 const artistRenameChangesDecoder = d.object({ kind: d.literal("artist_rename"), from: artistNameStateDecoder, to: artistNameStateDecoder });
 const artistIgnoreChangesDecoder = d.object({ kind: d.literal("artist_candidate_ignore"), other_artist: artistSnapshotDecoder, ignored: d.boolean() });
+// 手动别名的增删：name 是那个别名（可以撤销；撤销记录带被撤销的那一条）。
+const artistAliasAddChangesDecoder = d.object({ kind: d.literal("artist_alias_add"), name: d.string() });
+const artistAliasRemoveChangesDecoder = d.object({ kind: d.literal("artist_alias_remove"), name: d.string() });
 
 type OperationChanges =
   | d.Infer<typeof artistMergeChangesDecoder>
   | d.Infer<typeof artistSplitChangesDecoder>
   | d.Infer<typeof artistRenameChangesDecoder>
+  | d.Infer<typeof artistAliasAddChangesDecoder>
+  | d.Infer<typeof artistAliasRemoveChangesDecoder>
   | d.Infer<typeof artistIgnoreChangesDecoder>
   | d.Infer<typeof correctionChangesDecoder>
   | d.Infer<typeof autoCorrectionChangesDecoder>
@@ -585,6 +592,8 @@ const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   if (kind === "artist_merge") return artistMergeChangesDecoder(input, path);
   if (kind === "artist_split") return artistSplitChangesDecoder(input, path);
   if (kind === "artist_rename") return artistRenameChangesDecoder(input, path);
+  if (kind === "artist_alias_add") return artistAliasAddChangesDecoder(input, path);
+  if (kind === "artist_alias_remove") return artistAliasRemoveChangesDecoder(input, path);
   if (kind === "artist_candidate_ignore") return artistIgnoreChangesDecoder(input, path);
   if (kind === "model_correction") return modelCorrectionChangesDecoder(input, path);
   if (kind === "model_correction_withdrawal") return modelCorrectionWithdrawalChangesDecoder(input, path);
@@ -839,6 +848,15 @@ const renameResultDecoder = d.object({
   name_source: d.oneOf(["auto", "manual"]),
 });
 
+// 添加或删除一个手动别名（可从操作记录撤销）：alias_id 是这个别名的编号，name 是名字本身。
+const aliasResultDecoder = d.object({
+  operation_id: d.uuid(),
+  artist_id: d.uuid(),
+  revision: artistRevisionDecoder,
+  alias_id: d.uuid(),
+  name: d.string(),
+});
+
 const ignoreResultDecoder = d.object({
   artist_id: d.uuid(),
   operation_id: d.uuid(),
@@ -909,6 +927,9 @@ export type ArtistSplitScopeDTO = d.Infer<typeof splitScopeDecoder>;
 export type ArtistSplitPreviewDTO = d.Infer<typeof splitPreviewDecoder>;
 export type ArtistSplitResultDTO = d.Infer<typeof splitResultDecoder>;
 export type ArtistRenameResultDTO = d.Infer<typeof renameResultDecoder>;
+/** POST /artists/{id}/aliases 与 DELETE /artists/{id}/aliases/{alias_id}。 */
+export const decodeArtistAliasResult = d.defineDecoder(aliasResultDecoder);
+export type ArtistAliasResultDTO = d.Infer<typeof aliasResultDecoder>;
 export type ArtistIgnoreResultDTO = d.Infer<typeof ignoreResultDecoder>;
 export type ArtistCandidateDTO = d.Infer<typeof artistCandidateDecoder>;
 export type ArtistCandidatePageDTO = d.Infer<typeof artistCandidatePageDecoder>;
