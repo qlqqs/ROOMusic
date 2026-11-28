@@ -25,6 +25,7 @@ const (
 )
 
 type runState struct {
+	pendingImages map[string]*provider.ToolResult
 	memoryBlock   string
 	summary       ConversationSummary
 	summaryFailed bool
@@ -354,6 +355,8 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 				return RunEnd{Reason: EndTokenLimit}, nil
 			}
 		}
+		request = s.withPendingImages(request)
+		s.pendingImages = nil
 		step, err := s.readStep(ctx, request)
 		s.recordUsage(ctx, UsageMain, step.usage)
 		var check *requestCheckError

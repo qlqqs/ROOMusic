@@ -32,6 +32,8 @@ func messagesRequest(request Request) (map[string]any, error) {
 			switch block.Type {
 			case BlockText:
 				wire = map[string]any{"type": "text", "text": block.Text}
+			case BlockImage:
+				wire = imagePart(ProtocolMessages, *block.Image)
 			case BlockToolCall:
 				call := block.ToolCall
 				args, err := normalizedArguments(string(call.Arguments))
@@ -44,7 +46,15 @@ func messagesRequest(request Request) (map[string]any, error) {
 				wire = map[string]any{"type": "tool_use", "id": call.ID, "name": call.Name, "input": args}
 			case BlockToolResult:
 				result := block.ToolResult
-				wire = map[string]any{"type": "tool_result", "tool_use_id": result.CallID, "content": result.Content, "is_error": result.IsError}
+				var content any = result.Content
+				if len(result.Images) > 0 {
+					parts := []any{textPart(ProtocolMessages, result.Content)}
+					for _, img := range result.Images {
+						parts = append(parts, imagePart(ProtocolMessages, img))
+					}
+					content = parts
+				}
+				wire = map[string]any{"type": "tool_result", "tool_use_id": result.CallID, "content": content, "is_error": result.IsError}
 			case BlockOpaque:
 				if block.Opaque.Protocol != ProtocolMessages {
 					continue

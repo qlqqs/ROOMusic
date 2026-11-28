@@ -3,7 +3,7 @@ import { Button, FailureNotice, useMenu, type MenuAction } from "../../../shared
 import { nativeSearchSupports, protocols, toolSupports, type NativeSearchSupport, type ProbeResultDTO, type Protocol, type SettingsDTO, type ToolSupport } from "../api/decoders";
 import type { SettingsPatch } from "../api/endpoints";
 import { useProbePending, useUpdateSettings } from "../hooks/use-agent-settings";
-import { failureKindLabel, nativeSearchLabels, probeStepLabels, protocolLabels, settingsFailureMessages, toolSupportLabels } from "./settings-messages";
+import { failureKindLabel, nativeSearchLabels, probeStepLabels, protocolLabels, settingsFailureMessages, toolSupportLabels, visionLabels } from "./settings-messages";
 import styles from "./settings.module.css";
 
 type Overrides = NonNullable<SettingsPatch["overrides"]>;
@@ -22,7 +22,7 @@ function ModifyMenu({ label, actions, disabled }: { label: string; actions: read
 }
 
 /**
- * 检测结果：时间、服务商，接口类型、调用工具与自带搜索（C8）三行（已保存的结论可以“修改”，写进 overrides；改过的标出“手动修改”，可以改回检测结果），
+ * 检测结果：时间、服务商，接口类型、调用工具、自带搜索（C8）与看图片（只读，没测过按看不了处理）几行（已保存的结论可以“修改”，写进 overrides；改过的标出“手动修改”，可以改回检测结果），
  * 以及每一步失败的原因。settings 为 null 时是这次没有通过的检测（报告没有保存），只读。
  * report 为 null：检测结论被后端清掉了（改了接口类型、换了地址或密钥，合同 4.2 规则 2），只剩“接口类型”一行，并提示重新检测。
  */
@@ -96,6 +96,13 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
               {overrides.native_search === undefined ? null : <span className={styles.muted}>手动修改</span>}
             </dd>
             {settings === null ? <span /> : <ModifyMenu label="修改自带搜索" actions={searchActions} disabled={disabled} />}
+          </div>
+        )}
+        {report === null ? null : (
+          <div className={styles.probeRow}>
+            <dt>看图片</dt>
+            <dd>{visionLabels[report.vision ?? "unknown"]}</dd>
+            <span />
           </div>
         )}
         {report?.reasoning_effort === undefined ? null : (

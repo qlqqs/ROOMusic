@@ -3,11 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"image"
-	_ "image/gif"
-	"image/jpeg"
-	"image/png"
 	"io/fs"
 	"net/http"
 	"os"
@@ -16,9 +12,8 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/imagefit"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
-	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
 )
 
 func coverBucket(size int) int {
@@ -138,27 +133,17 @@ func (h *Handlers) scaledCover(r *http.Request, id, key string, bucket int) (cov
 	if longest <= bucket {
 		return coverBytes{mime, data}, nil
 	}
-	// 受管封面的入库上限按压缩字节计；解码前另外限制展开后的像素内存。
-	if cfg.Height < 1 || cfg.Width < 1 || cfg.Width > (64<<20)/cfg.Height {
-		return coverBytes{}, fmt.Errorf("cover dimensions exceed decoder budget")
-	}
-	src, _, err := image.Decode(bytes.NewReader(data))
+	src, err := imagefit.Decode(bytes.NewReader(data), cfg)
 	if err != nil {
 		return coverBytes{}, err
 	}
-	dst := image.NewNRGBA(image.Rect(0, 0, max(1, cfg.Width*bucket/longest), max(1, cfg.Height*bucket/longest)))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
-	var buf bytes.Buffer
+	mime, data, err = imagefit.Encode(src, bucket, mime == "image/png")
+	if err != nil {
+		return coverBytes{}, err
+	}
 	ext := ".jpg"
-	if mime == "image/png" && !imageOpaque(src) {
+	if mime == "image/png" {
 		ext = ".png"
-		err = png.Encode(&buf, dst)
-	} else {
-		mime = "image/jpeg"
-		err = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85})
-	}
-	if err != nil {
-		return coverBytes{}, err
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return coverBytes{}, err
@@ -168,7 +153,7 @@ func (h *Handlers) scaledCover(r *http.Request, id, key string, bucket int) (cov
 		return coverBytes{}, err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return coverBytes{}, err
 	}
@@ -178,10 +163,5 @@ func (h *Handlers) scaledCover(r *http.Request, id, key string, bucket int) (cov
 	if err := os.Rename(tmp.Name(), base+ext); err != nil {
 		return coverBytes{}, err
 	}
-	return coverBytes{mime, buf.Bytes()}, nil
-}
-
-func imageOpaque(img image.Image) bool {
-	opaque, ok := img.(interface{ Opaque() bool })
-	return ok && opaque.Opaque()
+	return coverBytes{mime, data}, nil
 }

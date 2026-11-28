@@ -9,6 +9,9 @@ export const toolSupports = ["supported", "unsupported", "unconfirmed"] as const
 export type ToolSupport = (typeof toolSupports)[number];
 /** 模型接口自带的联网搜索（C8）：检测的结论，可以手动改写。 */
 export const nativeSearchSupports = ["supported", "unsupported", "unknown"] as const;
+/** 能否看图（测试连接时用一张纯色小图探测）；没测过按看不了处理。 */
+export const visionSupports = ["yes", "no", "unknown"] as const;
+export type VisionSupport = (typeof visionSupports)[number];
 export type NativeSearchSupport = (typeof nativeSearchSupports)[number];
 /** 联网搜索的来源（C8）：不用、自己部署的 SearXNG、Tavily（密钥）、模型自带。 */
 export const searchSources = ["none", "searxng", "tavily", "native"] as const;
@@ -42,6 +45,8 @@ const probeResultDecoder = d.object({
   // 第六轮之前的检测结论、只列模型或换模型后作废的结论没有这一项：按没有确认处理。
   reasoning_effort: d.optional(d.oneOf(["supported", "unsupported"] as const)),
   failures: d.optional(d.array(probeFailureDecoder, { max: 20 })),
+  // 加入看图探测之前保存的检测结论没有这一项：按没测过处理。
+  vision: d.optional(d.oneOf(visionSupports)),
 });
 
 /** 会话的模式：assistant 修改曲库前给用户确认（C6），steward 交给独立的审查调用、通过的自动执行（C7），operator 直接执行（C6）。 */

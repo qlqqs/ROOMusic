@@ -21,9 +21,10 @@ func systemPromptWithName(name string) string {
 
 // 来源与可信度来自运行时和工具注册表，不从工具输出解析。
 type toolSource struct {
-	Name      string `json:"name"`
-	Untrusted bool   `json:"untrusted"`
-	Truncated bool   `json:"truncated"`
+	ViewedImages []string `json:"viewed_images,omitempty"`
+	Name         string   `json:"name"`
+	Untrusted    bool     `json:"untrusted"`
+	Truncated    bool     `json:"truncated"`
 }
 
 type providerOrigin struct {
@@ -194,16 +195,21 @@ func replayMessagesFor(messages []Message, origin providerOrigin) ([]provider.Me
 func modelMessage(content messageContent) provider.Message {
 	message := content.Message
 	// 历史块已核对协议、端点与模型，适配器优先回传完整原始块，避免重复文字与工具调用。
-	if content.Source == nil || !content.Source.Untrusted {
+	if content.Source == nil || (!content.Source.Untrusted && len(content.Source.ViewedImages) == 0) {
 		return message
 	}
 	message.Content = append([]provider.ContentBlock(nil), message.Content...)
 	for i, block := range message.Content {
 		if block.Type == provider.BlockToolResult {
 			result := *block.ToolResult
-			// 同时转义实体，避免原始文本伪造开始或结束标记；工具名作为属性单独转义。
-			result.Content = `<roomusic-source kind="tool" name="` + escapeSource(content.Source.Name) + `">` +
-				"\n" + escapeSource(result.Content) + "\n</roomusic-source>"
+			for _, label := range content.Source.ViewedImages {
+				result.Content += "\n（已查看图片：" + label + "）"
+			}
+			if content.Source.Untrusted {
+				// 同时转义实体，避免原始文本伪造开始或结束标记；工具名作为属性单独转义。
+				result.Content = `<roomusic-source kind="tool" name="` + escapeSource(content.Source.Name) + `">` +
+					"\n" + escapeSource(result.Content) + "\n</roomusic-source>"
+			}
 			message.Content[i].ToolResult = &result
 		}
 	}

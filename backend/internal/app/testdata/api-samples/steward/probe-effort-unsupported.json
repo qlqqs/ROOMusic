@@ -38,7 +38,8 @@
       "protocol": "openai",
       "reasoning_effort": "unsupported",
       "responses_available": false,
-      "tool_support": "supported"
+      "tool_support": "supported",
+      "vision": "yes"
     },
     "probed_at": "2026-01-01T00:00:00Z",
     "protocol": "openai",

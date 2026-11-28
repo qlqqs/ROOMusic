@@ -88,6 +88,7 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 			Content: []provider.ContentBlock{{Type: provider.BlockToolResult,
 				ToolResult: &provider.ToolResult{CallID: call.ID, Content: string(output.Output), IsError: code != ""}}}},
 			Source: &toolSource{Name: call.Name, Untrusted: output.Untrusted, Truncated: output.Truncated}}
+		s.stageImages(content, output.Attachments)
 		input, err := messageInput(content, provider.Usage{}, nil)
 		if err != nil {
 			return messages, stop, err

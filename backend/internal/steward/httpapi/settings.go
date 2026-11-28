@@ -101,8 +101,13 @@ func (h *Handlers) settingsView(userID string, settings runtime.UserSettings) se
 	if settings.Probe != nil {
 		result.ProbeResult, result.ProbedAt = settings.Probe.Result, &settings.Probe.ProbedAt
 		var probe provider.ProbeResult
-		if json.Unmarshal(result.ProbeResult, &probe) == nil && probe.NativeSearch == "" {
-			probe.NativeSearch = provider.NativeSearchUnknown
+		if json.Unmarshal(result.ProbeResult, &probe) == nil && (probe.NativeSearch == "" || probe.Vision == "") {
+			if probe.NativeSearch == "" {
+				probe.NativeSearch = provider.NativeSearchUnknown
+			}
+			if probe.Vision == "" {
+				probe.Vision = provider.VisionUnknown
+			}
 			result.ProbeResult, _ = json.Marshal(probe)
 		}
 	}
@@ -491,6 +496,7 @@ func (h *Handlers) mergeSettings(userID string, current runtime.UserSettings, in
 			if err := json.Unmarshal(current.Probe.Result, &probe); err != nil {
 				return update, err
 			}
+			probe.Vision = provider.VisionUnknown
 			probe.ReasoningEffort = ""
 			probe.ToolSupport = provider.ToolSupportUnconfirmed
 			probe.NativeSearch = provider.NativeSearchUnknown

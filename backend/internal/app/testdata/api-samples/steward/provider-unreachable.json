@@ -42,7 +42,8 @@
       "native_search": "unknown",
       "protocol": "openai",
       "responses_available": false,
-      "tool_support": "unconfirmed"
+      "tool_support": "unconfirmed",
+      "vision": "unknown"
     },
     "probed_at": "2026-01-01T00:00:00Z",
     "request_id": "sample-request"

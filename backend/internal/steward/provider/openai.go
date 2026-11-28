@@ -11,7 +11,8 @@ func (a *adapter) openAIRequest(request Request) (map[string]any, error) {
 	if request.System != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": request.System})
 	}
-	for _, message := range request.Messages {
+	var pendingImages []Image
+	for i, message := range request.Messages {
 		if err := validateMessage(message); err != nil {
 			return nil, err
 		}
@@ -21,8 +22,17 @@ func (a *adapter) openAIRequest(request Request) (map[string]any, error) {
 					return nil, invalidMessage()
 				}
 				result := block.ToolResult
+				pendingImages = append(pendingImages, result.Images...)
 				messages = append(messages, map[string]any{"role": "tool", "tool_call_id": result.CallID, "content": result.Content})
 			}
+			if len(pendingImages) > 0 && (i+1 == len(request.Messages) || request.Messages[i+1].Role != RoleTool) {
+				messages = append(messages, toolImageMessage(ProtocolOpenAI, pendingImages))
+				pendingImages = nil
+			}
+			continue
+		}
+		if wire, ok := userImageMessage(ProtocolOpenAI, message); ok {
+			messages = append(messages, wire)
 			continue
 		}
 		wire := map[string]any{"role": message.Role}
@@ -106,6 +116,10 @@ func validateMessage(message Message) error {
 	for _, block := range message.Content {
 		switch block.Type {
 		case BlockText:
+		case BlockImage:
+			if message.Role != RoleUser || block.Image == nil || len(block.Image.Data) == 0 {
+				return invalidMessage()
+			}
 		case BlockToolCall:
 			if message.Role != RoleAssistant || block.ToolCall == nil || block.ToolCall.ID == "" || block.ToolCall.Name == "" {
 				return invalidMessage()

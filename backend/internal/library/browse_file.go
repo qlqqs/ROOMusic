@@ -1,9 +1,9 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"image"
 	"io"
 	"path"
 	"strings"
@@ -20,6 +20,7 @@ var (
 
 // LibraryFileRead 是安全打开文件后返回的类型、大小和可读取内容。
 type LibraryFileRead struct {
+	Image     *LibraryImage  `json:"image,omitempty"`
 	Path      string         `json:"path"`
 	Type      string         `json:"type"`
 	SizeBytes int64          `json:"size_bytes"`
@@ -44,6 +45,10 @@ type LibraryAudio struct {
 
 // ReadLibraryFile 仅从已通过根内校验的句柄读取内容。
 func (s *Service) ReadLibraryFile(ctx context.Context, rootID, relative string) (LibraryFileRead, error) {
+	return s.readLibraryFile(ctx, rootID, relative, 1024, false)
+}
+
+func (s *Service) readLibraryFile(ctx context.Context, rootID, relative string, limit int, thumbnail bool) (LibraryFileRead, error) {
 	file, size, err := s.openBrowseFile(ctx, rootID, relative)
 	if err != nil {
 		return LibraryFileRead{}, err
@@ -54,6 +59,9 @@ func (s *Service) ReadLibraryFile(ctx context.Context, rootID, relative string) 
 	out := LibraryFileRead{Path: relative, Type: libraryFileType(ext), SizeBytes: size}
 	switch out.Type {
 	case "text":
+		if thumbnail {
+			return out, nil
+		}
 		if size > maxLibraryTextBytes {
 			return LibraryFileRead{}, ErrLibraryFileTooLarge
 		}
@@ -70,11 +78,11 @@ func (s *Service) ReadLibraryFile(ctx context.Context, rootID, relative string) 
 		}
 		out.Text, out.Encoding, out.SizeBytes = &value, encoding, int64(len(data))
 	case "image":
-		config, format, err := image.DecodeConfig(file)
+		out.Image, err = readLibraryImage(rootID, relative, "folder", io.NewSectionReader(file, 0, size), limit, thumbnail)
 		if err != nil {
-			return LibraryFileRead{}, ErrInvalidLibraryFile
+			return LibraryFileRead{}, err
 		}
-		out.Format, out.Width, out.Height = format, config.Width, config.Height
+		out.Format, out.Width, out.Height = out.Image.Format, out.Image.Width, out.Image.Height
 	case "audio", "other":
 		if !isScannableAudio(ext) {
 			break
@@ -85,6 +93,15 @@ func (s *Service) ReadLibraryFile(ctx context.Context, rootID, relative string) 
 		}
 		if err != nil {
 			return LibraryFileRead{}, ErrInvalidLibraryFile
+		}
+		if len(parsed.Artwork) > 0 {
+			out.Image, err = readLibraryImage(rootID, relative, "embedded", bytes.NewReader(parsed.Artwork), limit, thumbnail)
+			if err != nil {
+				return LibraryFileRead{}, err
+			}
+		}
+		if thumbnail {
+			return out, nil
 		}
 		out.Type = "audio"
 		out.Format = strings.TrimPrefix(parsed.Format, ".")

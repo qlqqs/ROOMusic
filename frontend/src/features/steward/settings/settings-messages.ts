@@ -1,4 +1,4 @@
-import type { NativeSearchSupport, Protocol, SearchTestCode, ToolSupport } from "../api/decoders";
+import type { NativeSearchSupport, Protocol, SearchTestCode, ToolSupport, VisionSupport } from "../api/decoders";
 
 // 设置页的文案：保存与检测的失败、协议与工具能力的名称、探测失败的原因（合同 4.2、4.3 与第 6 节的分类）。
 
@@ -52,6 +52,12 @@ export const toolSupportLabels: Readonly<Record<ToolSupport, string>> = {
 export const nativeSearchLabels: Readonly<Record<NativeSearchSupport, string>> = {
   supported: "支持",
   unsupported: "不支持",
+  unknown: "还没有确认",
+};
+
+export const visionLabels: Readonly<Record<VisionSupport, string>> = {
+  yes: "能",
+  no: "不能",
   unknown: "还没有确认",
 };
 

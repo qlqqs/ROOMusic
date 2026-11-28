@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { NATIVE_SEARCH, type StepItem } from "../run/reduce";
 import { Citations } from "./sources";
@@ -54,5 +54,33 @@ describe("联网搜索的条目与来源（C8）", () => {
     expect(Array.from(list.querySelectorAll("a")).map((link) => link.textContent)).toEqual(["第一篇", "c.example.net"]);
     rerender(<Citations citations={[{ url: "data:text/html,x", title: "" }]} />);
     expect(screen.queryByText("来源")).toBeNull();
+  });
+});
+
+describe("读过图片的步骤显示缩略图", () => {
+  const rootId = "00000000-0000-4000-8000-000000000001";
+
+  it("内嵌封面：指向缩略图接口，alt 写文件名；加载失败后不显示", () => {
+    const output = { path: "A/01 甲.flac", type: "audio", image: { root_id: rootId, path: "A/01 甲.flac", source: "embedded", format: "jpeg", width: 1200, height: 1200, sha256: "x", attached: false } };
+    render(<Steps items={[item("c1", "read_library_file", { input: { root_id: rootId, path: "A/01 甲.flac" }, output })]} live={true} />);
+    const img = screen.getByRole("img", { name: "01 甲.flac 的内嵌封面" });
+    expect(img.getAttribute("src")).toBe(`/api/v1/library-roots/${rootId}/image?path=${encodeURIComponent("A/01 甲.flac")}`);
+    fireEvent.error(img);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("没有图片、没成功或其他工具不显示", () => {
+    const image = { root_id: rootId, path: "A/cover.jpg", source: "folder" };
+    render(
+      <Steps
+        items={[
+          item("c1", "read_library_file", { output: { path: "A/a.cue", type: "text" } }),
+          item("c2", "read_library_file", { status: "running", output: { image } }),
+          item("c3", "list_albums", { output: { image } }),
+        ]}
+        live={true}
+      />,
+    );
+    expect(screen.queryByRole("img")).toBeNull();
   });
 });

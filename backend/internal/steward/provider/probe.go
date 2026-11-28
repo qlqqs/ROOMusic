@@ -43,6 +43,7 @@ type ProbeFailure struct {
 
 // ProbeResult 是可持久化的探测报告，不包含端点密钥。
 type ProbeResult struct {
+	Vision             VisionSupport       `json:"vision"`
 	ReasoningEffort    ToolSupport         `json:"reasoning_effort,omitempty"`
 	NativeSearch       NativeSearchSupport `json:"native_search"`
 	ResponsesAvailable bool                `json:"responses_available"`
@@ -62,7 +63,7 @@ type ProbeResult struct {
 // model 为空时只列模型；不为空时探测工具调用，OpenAI 兼容端点优先选支持工具的 Responses。
 // 无协议可用或 ctx 取消时返回错误；工具探测失败以报告中的三态和 Failures 表达。
 func Probe(ctx context.Context, client *http.Client, endpoint, key, model string) (ProbeResult, error) {
-	result := ProbeResult{Models: []Model{}, ToolSupport: ToolSupportUnconfirmed, NativeSearch: NativeSearchUnknown}
+	result := ProbeResult{Vision: VisionUnknown, Models: []Model{}, ToolSupport: ToolSupportUnconfirmed, NativeSearch: NativeSearchUnknown}
 	u, err := parseEndpoint(endpoint)
 	if err != nil {
 		result.addFailure("endpoint", "", err)
@@ -159,6 +160,9 @@ func Probe(ctx context.Context, client *http.Client, endpoint, key, model string
 			result.ReasoningEffort = ToolSupportUnsupported
 			unsupportedEfforts.Store(selected.modelEndpoint(model), true)
 		}
+	}
+	if ctx.Err() == nil {
+		result.Vision = selected.probeVision(ctx, model)
 	}
 	if ctx.Err() != nil {
 		return result, contextFailure(ctx.Err(), 0)
