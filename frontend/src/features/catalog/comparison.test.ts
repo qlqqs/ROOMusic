@@ -132,6 +132,18 @@ describe("对比表的行", () => {
     expect(rows.flatMap((row) => row.cells).some((cell) => cell.corrected)).toBe(false);
   });
 
+  it("介质按显示名列出；每个版本的来源类型与介质类型都相同时只留一行“介质”", () => {
+    const merged = comparisonRows([version(1, { source_type: "web", media_type: "web" }), version(2, { source_type: "cd", media_type: "CD" })]);
+    expect(rowOf(merged, "source_type")).toBeUndefined();
+    expect(rowOf(merged, "media_type")?.label).toBe("介质");
+    expect(rowOf(merged, "media_type")?.cells.map((cell) => cell.lines)).toEqual([["Digital Media"], ["CD"]]);
+
+    const split = comparisonRows([version(1, { source_type: "vinyl", media_type: "web" }), version(2, { source_type: "web", media_type: "web" })]);
+    expect(rowOf(split, "source_type")?.label).toBe("来源类型");
+    expect(rowOf(split, "source_type")?.cells.map((cell) => cell.lines)).toEqual([["Vinyl"], ["Digital Media"]]);
+    expect(rowOf(split, "media_type")?.label).toBe("介质类型");
+  });
+
   it("人工修正：专辑艺人的修正标在专辑艺人行；来源类型与介质类型没有可修正字段，从不标记", () => {
     const rows = comparisonRows([
       version(1, { album_artist: "A", corrected_fields: ["album_artist"], source_type: "physical", media_type: "cd" }),

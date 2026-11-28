@@ -543,6 +543,16 @@ describe("专辑详情：多版本", () => {
     expect(versionLink(2).getAttribute("href")).toMatch(/^\/albums\/[0-9a-f-]{36}\?release=[0-9a-f-]{36}$/);
   });
 
+  it("版本链接里的介质按显示名写：web 写 Digital Media，cd 写 CD", async () => {
+    const { album, catalog, versions } = setupMulti();
+    const typed = versions.map((version, index) => (index === 0 ? { ...version, media_type: "cd" } : index === 1 ? { ...version, source_type: "web", media_type: null } : version));
+    catalog.groupDetails.set(album.id, groupDetailOf(album, typed));
+    renderApp({ path: `/albums/${album.id}` });
+    await screen.findByText("Track 1-01");
+    expect(versionLink(1).textContent).toBe("版本 1 1998 · CD · 2 张介质 · 3 首曲目");
+    expect(versionLink(2).textContent).toBe("版本 2 2002 · Digital Media · 2 张介质 · 4 首曲目");
+  });
+
   it("各版本标题不同时，版本链接里附上标题；相同时不重复", async () => {
     const { album, catalog, versions } = (() => {
       const context = setupMulti();

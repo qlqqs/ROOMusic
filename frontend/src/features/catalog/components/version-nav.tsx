@@ -4,6 +4,7 @@ import { useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { Button } from "../../../shared/ui";
 import type { ReleaseSummaryDTO } from "../api/decoders";
+import { mediaText } from "../format";
 import type { AlbumSearch } from "../album-search";
 import { DefaultVersionTag } from "./default-version-tag";
 import { VersionComparisonDialog } from "./version-comparison-dialog";
@@ -31,7 +32,7 @@ function versionDetail(release: ReleaseSummaryDTO): string {
   const parts: string[] = [];
   if (release.year !== null) parts.push(String(release.year));
   const kind = (release.media_type ?? release.source_type ?? "").trim();
-  if (kind !== "") parts.push(kind);
+  if (kind !== "") parts.push(mediaText(kind));
   if (release.medium_count > 1) parts.push(`${formatCount(release.medium_count)} 张介质`);
   parts.push(`${formatCount(release.track_count)} 首曲目`);
   return parts.join(" · ");
