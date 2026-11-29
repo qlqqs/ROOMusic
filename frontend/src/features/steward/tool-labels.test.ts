@@ -1,7 +1,8 @@
-import { Wrench } from "lucide-react";
+import { Ban, Link2, Merge, Wrench } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { NATIVE_SEARCH } from "./run/reduce";
-import { domainOf, toolArgumentOf, toolCountOf, toolDataScopeOf, toolFailureOf, toolLabelOf, toolResultOf, toolSourcesOf, toolWritesOf } from "./tool-labels";
+import type { PlanItemDTO } from "./api/decoders";
+import { domainOf, planItemViewOf, toolArgumentOf, toolCountOf, toolDataScopeOf, toolFailureOf, toolLabelOf, toolResultOf, toolSourcesOf, toolWritesOf } from "./tool-labels";
 
 // 后端登记的 16 个只读工具（合同第 3 节）、C5 的播放、播放历史、收藏与歌单工具，以及 C6 的曲库与艺人治理工具。
 const tools = [
@@ -258,5 +259,54 @@ describe("记忆的工具（C10）", () => {
     expect(toolDataScopeOf("list_memories")).toBeNull();
     expect(toolWritesOf("remember")).toBe(true);
     expect(toolCountOf("list_memories", {}, { items: [{}, {}], limit: 50, max_length: 500 })).toBe("2 条");
+  });
+});
+
+const planItem = (patch: Partial<PlanItemDTO>): PlanItemDTO => ({
+  id: "10000000-0000-4000-8000-000000000001",
+  call_id: "call-1",
+  tool: "merge_artists",
+  target: "合成专辑",
+  changes: [],
+  revertible: true,
+  ...patch,
+});
+
+describe("方案项的显示", () => {
+  const matchChanges = (level: string) => [
+    { field: "musicbrainz", before: null, after: { title: "合成外部专辑", artist: "合成艺人", date: "", country: "" } },
+    { field: "matched_mbid", before: null, after: "00000000-0000-4000-8000-0000000000aa" },
+    { field: "level", before: null, after: level },
+  ];
+
+  it.each([
+    ["release_group", "匹配到 MusicBrainz 发行组", "发行组名称"],
+    ["release", "匹配到 MusicBrainz 版本", "版本名称"],
+    ["recording", "匹配到 MusicBrainz 录音", "录音名称"],
+  ])("外部匹配按层级写全名称（%s），名称与编号是参数", (level, label, nameLabel) => {
+    const view = planItemViewOf(planItem({ tool: "match_release_external", changes: matchChanges(level) }));
+    expect(view.label).toBe(label);
+    expect(view.icon).toBe(Link2);
+    expect(view.changes).toEqual([]);
+    expect(view.params).toEqual([
+      { label: nameLabel, value: "合成外部专辑" },
+      { label: "MusicBrainz 编号", value: "00000000-0000-4000-8000-0000000000aa" },
+    ]);
+  });
+
+  it("外部匹配的其他字段改动照常列出", () => {
+    const extra = { field: "title", before: "旧", after: "新" };
+    const view = planItemViewOf(planItem({ tool: "match_release_external", changes: [...matchChanges("release"), extra] }));
+    expect(view.changes).toEqual([extra]);
+  });
+
+  it("专用工具用登记的图标，接口工具用后端的图标键", () => {
+    expect(planItemViewOf(planItem({})).icon).toBe(Merge);
+    expect(planItemViewOf(planItem({ tool: "api_dismiss_match_conflict", label: "确认不对应", icon: "dismiss" })).icon).toBe(Ban);
+    expect(planItemViewOf(planItem({ tool: "api_future", label: "未来接口" })).icon).toBeNull();
+  });
+
+  it("匹配结果按层级说明", () => {
+    expect(toolResultOf("match_release_external", {}, { level: "release_group" })).toBe("已匹配到发行组");
   });
 });

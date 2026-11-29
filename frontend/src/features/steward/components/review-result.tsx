@@ -7,7 +7,7 @@ import { useRereviewPlan, useRevertPlanItem } from "../hooks/use-plans";
 import type { PlanEntry, RevertState } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
 import { updateReview, type ReviewEntry, type ReviewView } from "../run/review-store";
-import { toolFailureOf, toolLabelOf } from "../tool-labels";
+import { planItemViewOf, toolFailureOf } from "../tool-labels";
 import { failureHintOf, ItemBody, Note, PlanCard, RevertControl, seedOf } from "./plan-card";
 import { PlanOutcome } from "./plan-outcome";
 import styles from "./review-result.module.css";
@@ -140,7 +140,7 @@ function Row({ item, review, status, revertState, onRevert }: RowProps) {
       </div>
       <span className={styles.actions}>
         {status.tone === "done" && item.revertible && operationId !== null ? (
-          <RevertControl label={`${toolLabelOf(item.tool, item.label).label} ${item.target}`} state={revertState} onRevert={(key) => onRevert(operationId, key)} />
+          <RevertControl label={`${planItemViewOf(item).label} ${item.target}`} state={revertState} onRevert={(key) => onRevert(operationId, key)} />
         ) : null}
       </span>
     </li>

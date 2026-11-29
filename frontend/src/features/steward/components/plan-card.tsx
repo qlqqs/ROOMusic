@@ -7,7 +7,7 @@ import { useDecidePlan, useRevertPlanItem } from "../hooks/use-plans";
 import { basisSourceLabel, planFieldLabel, planValueText } from "../plan-text";
 import { autoApprovableTools, missingUserFields, updatePlan, type PlanEntry, type RevertState, type UserValues } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
-import { planIconOf, toolFailureOf, toolLabelOf } from "../tool-labels";
+import { planItemViewOf, toolFailureOf, toolLabelOf } from "../tool-labels";
 import styles from "./plan-card.module.css";
 import { PlanOutcome } from "./plan-outcome";
 
@@ -109,11 +109,11 @@ function ChangeValue({ value }: { value: unknown }) {
  * 字段的旧值与新值，一项一行：字段名在左（多项时左缘对齐），“旧值 → 新值”在右；旧值次要色，不加删除线，核对状态用灰、绿两色标签。
  * 读屏听到“原来”“改为”。
  */
-function Changes({ item }: { item: PlanItemDTO }) {
-  if (item.changes.length === 0) return null;
+function Changes({ changes }: { changes: PlanItemDTO["changes"] }) {
+  if (changes.length === 0) return null;
   return (
     <dl className={styles.changes}>
-      {item.changes.map((change, index) => (
+      {changes.map((change, index) => (
         <div key={index} className={styles.change}>
           <dt>{planFieldLabel(change.field)}</dt>
           <dd>
@@ -134,8 +134,7 @@ function Changes({ item }: { item: PlanItemDTO }) {
 }
 
 /** 接口工具的参数：名称在左、值在右，不是改动，没有箭头。值是后端译好的文字，来自曲库或模型，只按文本节点渲染。 */
-function Params({ item }: { item: PlanItemDTO }) {
-  const params = item.params ?? [];
+function Params({ params }: { params: readonly { label: string; value: string }[] }) {
   if (params.length === 0) return null;
   return (
     <dl className={styles.changes}>
@@ -170,8 +169,7 @@ export function Note({ title, children, open = false, tone }: { title: ReactNode
  * outcome：在依据之后画改法（PlanOutcome）；审查结果的行传 false，自己排在审查意见之后。
  */
 export function ItemBody({ item, labelFor, basisOpen = false, result, outcome = true }: { item: PlanItemDTO; labelFor?: string; basisOpen?: boolean; result?: ReactNode; outcome?: boolean }) {
-  const { label } = toolLabelOf(item.tool, item.label);
-  const icon = planIconOf(item.icon);
+  const { label, icon, changes, params } = planItemViewOf(item);
   const what = (
     <>
       <span className={styles.tool}>
@@ -188,8 +186,8 @@ export function ItemBody({ item, labelFor, basisOpen = false, result, outcome = 
         {item.revertible ? null : <span className={styles.badge}>不可撤销</span>}
         {item.sensitive === true ? <span className={styles.badge}>需要你本人确认</span> : null}
       </div>
-      <Changes item={item} />
-      <Params item={item} />
+      <Changes changes={changes} />
+      <Params params={params} />
       {item.statement === undefined || item.statement === "" ? null : <p className={styles.statement}>{item.statement}</p>}
       {result}
       {item.basis === undefined || item.basis === null ? null : (
@@ -343,7 +341,7 @@ function ResultItem({ entry, item, step, busy, onRevert }: ResultItemProps) {
       {outcome === null ? null : (
         <span className={styles.actions}>
           {item.revertible && operationId !== null ? (
-            <RevertControl label={`${toolLabelOf(item.tool, item.label).label} ${item.target}`} state={entry.reverts.get(item.id)} onRevert={(key) => onRevert(operationId, key)} />
+            <RevertControl label={`${planItemViewOf(item).label} ${item.target}`} state={entry.reverts.get(item.id)} onRevert={(key) => onRevert(operationId, key)} />
           ) : null}
         </span>
       )}

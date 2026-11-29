@@ -65,6 +65,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import type { PlanItemDTO } from "./api/decoders";
 import type { StewardDataScope } from "./context/host";
 import { NATIVE_SEARCH } from "./run/reduce";
 
@@ -127,6 +128,9 @@ function favoritedOf(input: unknown, output: unknown): string | undefined {
 }
 
 const done = (phrase: string) => () => phrase;
+
+/** 外部匹配认到的层级（match_release_external 的 level）。 */
+const matchLevels: Readonly<Record<string, string>> = { release: "版本", release_group: "发行组", recording: "录音" };
 
 /** 修正专辑字段的字段名（与发行信息的编辑对话框一致）。 */
 export const releaseFieldLabels: Readonly<Record<string, string>> = {
@@ -307,7 +311,12 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   list_library_directory: { label: "查看文件夹", icon: FolderOpen, argument: (input) => stringField(input, "path") || undefined, unit: "项" },
   read_library_file: { label: "读取文件", icon: FileText, argument: (input) => stringField(input, "path") },
   load_skill: { label: "读取技能", icon: BookOpen, argument: (input) => stringField(input, "name") },
-  match_release_external: { label: "对应到 MusicBrainz", icon: Link2, result: done("已对应"), changes: "catalog" },
+  match_release_external: {
+    label: "匹配到 MusicBrainz",
+    icon: Link2,
+    result: (_input, output) => `已匹配到${matchLevels[stringField(output, "level") ?? ""] ?? ""}`,
+    changes: "catalog",
+  },
   regroup_local_files: { label: "重新归组文件", icon: FolderTree, result: done("已提交，扫描后生效"), changes: "catalog" },
 
   // ---- 联网（C8，只读）：外部内容带来源标记进入模型 ----
@@ -415,6 +424,35 @@ const planIcons: Readonly<Record<string, LucideIcon>> = {
 export function planIconOf(key: string | undefined): LucideIcon | null {
   if (key === undefined || key === "") return null;
   return planIcons[key] ?? Wrench;
+}
+
+type PlanParam = NonNullable<PlanItemDTO["params"]>[number];
+
+/**
+ * 方案卡里一项的显示：名称、图标、改动与参数。图标取后端给的图标键，专用工具用登记的图标。
+ * 外部匹配把层级写进名称（匹配到 MusicBrainz 发行组），外部名称与编号是参数，不画“（空）→”。
+ */
+export function planItemViewOf(item: PlanItemDTO): { label: string; icon: LucideIcon | null; changes: PlanItemDTO["changes"]; params: readonly PlanParam[] } {
+  const known = toolLabels[item.tool];
+  const icon = planIconOf(item.icon) ?? known?.icon ?? null;
+  const label = toolLabelOf(item.tool, item.label).label;
+  const params = item.params ?? [];
+  if (item.tool !== "match_release_external") return { label, icon, changes: item.changes, params };
+  const after = (field: string) => item.changes.find((change) => change.field === field)?.after;
+  const level = matchLevels[typeof after("level") === "string" ? (after("level") as string) : ""];
+  const name = after("musicbrainz");
+  const id = after("matched_mbid");
+  const own = new Set(["musicbrainz", "matched_mbid", "level"]);
+  return {
+    label: level === undefined ? label : `${label} ${level}`,
+    icon,
+    changes: item.changes.filter((change) => !own.has(change.field)),
+    params: [
+      ...(isRecord(name) && typeof name["title"] === "string" ? [{ label: `${level ?? ""}名称`, value: name["title"] }] : []),
+      ...(typeof id === "string" && id !== "" ? [{ label: "MusicBrainz 编号", value: id }] : []),
+      ...params,
+    ],
+  };
 }
 
 /** 工具的名称与图标；未登记的工具名原样显示。 */
