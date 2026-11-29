@@ -42,15 +42,15 @@ export ROOMUSIC_TEST_FFMPEG ROOMUSIC_TEST_FPCALC ROOMUSIC_TEST_PG_BIN_DIR
 
 # ROOMUSIC_TEST_RUN 可缩小测试集；未设置时保留原有 PostgreSQL/ffmpeg 范围。
 test_run="${ROOMUSIC_TEST_RUN:-TestPostgreSQL|TestFFmpeg}"
-# ROOMUSIC_TEST_SHARD=i/n 把匹配的顶层测试按名字轮流分成 n 份，只跑第 i 份；CI 用它把集成测试分到并行的作业。
-# 每个测试使用自己的 schema 或数据库，分开运行不改变结果。
+# ROOMUSIC_TEST_SHARD=i/n 把匹配的顶层测试按 scripts/integration-test-durations.tsv 的实测耗时分成 n 份，只跑第 i 份；
+# CI 用它把集成测试分到并行的作业，分法见 scripts/integration-shards.py。每个测试使用自己的 schema 或数据库，分开运行不改变结果。
 if [[ -n "${ROOMUSIC_TEST_SHARD:-}" ]]; then
   if [[ ! "$ROOMUSIC_TEST_SHARD" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || (( BASH_REMATCH[1] > BASH_REMATCH[2] )); then
     echo 'ROOMUSIC_TEST_SHARD 必须是 i/n，且 1 ≤ i ≤ n' >&2; exit 1
   fi
   shard_index="${BASH_REMATCH[1]}" shard_count="${BASH_REMATCH[2]}"
-  shard_tests="$(cd "$ROOT_DIR/backend" && go test -list "$test_run" ./... | awk '/^Test/' | sort -u |
-    awk -v i="$shard_index" -v n="$shard_count" '(NR - 1) % n == i - 1' | paste -sd '|')"
+  shard_tests="$(cd "$ROOT_DIR/backend" && go test -list "$test_run" ./... |
+    python3 "$ROOT_DIR/scripts/integration-shards.py" assign "$shard_index" "$shard_count" | paste -sd '|')"
   [[ -n "$shard_tests" ]] || { echo "分片 $ROOMUSIC_TEST_SHARD 没有测试" >&2; exit 1; }
   printf '分片 %s：%s 个测试\n' "$ROOMUSIC_TEST_SHARD" "$(tr '|' '\n' <<<"$shard_tests" | wc -l)" >&2
   test_run="^(${shard_tests})\$"
@@ -71,8 +71,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 "${COMPOSE[@]}" up -d --wait postgres
 printf '运行隔离 PostgreSQL 与 ffmpeg 集成测试：project=%s database=%s port=%s\n' "$COMPOSE_PROJECT" "$ROOMUSIC_TEST_PG_DATABASE" "$ROOMUSIC_TEST_PG_PORT" >&2
-# 分片里 app 包串行约 25 分钟（标注样本评分单条约 12 分钟），全包并行共用一个库时会更慢。
-test_timeout=40m
+# 不分片时 app 包串行约 75 分钟（标注样本评分单条约 12 分钟）；CI 按耗时分 5 片，每片的 app 包约 15 分钟。
+test_timeout=25m
 # 显式真实曲库试用有独立的来源退避观察窗，给 28 张的 140 分钟和评分留足时间。
 if [[ -n "${ROOMUSIC_LIVE_MODE:-}" ]]; then
   test_timeout=3h
