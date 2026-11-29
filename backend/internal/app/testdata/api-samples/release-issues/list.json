@@ -9,6 +9,7 @@
           "grouping": 1,
           "missing_tracks": 1,
           "model_rejected": 0,
+          "model_unverified": 0,
           "uncertain": 1
         },
         "release": {
@@ -35,6 +36,7 @@
           "grouping": 0,
           "missing_tracks": 0,
           "model_rejected": 0,
+          "model_unverified": 0,
           "uncertain": 0
         }
       },
@@ -46,6 +48,7 @@
           "grouping": 1,
           "missing_tracks": 0,
           "model_rejected": 0,
+          "model_unverified": 0,
           "uncertain": 0
         },
         "release": {
@@ -72,6 +75,7 @@
           "grouping": 0,
           "missing_tracks": 0,
           "model_rejected": 0,
+          "model_unverified": 0,
           "uncertain": 0
         }
       }
@@ -88,6 +92,7 @@
         "grouping": 2,
         "missing_tracks": 1,
         "model_rejected": 0,
+        "model_unverified": 0,
         "uncertain": 1
       },
       "processing": 1,
@@ -97,6 +102,7 @@
         "grouping": 0,
         "missing_tracks": 0,
         "model_rejected": 0,
+        "model_unverified": 0,
         "uncertain": 0
       }
     }
