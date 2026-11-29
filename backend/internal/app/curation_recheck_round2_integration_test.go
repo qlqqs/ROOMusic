@@ -21,6 +21,8 @@ func TestPostgreSQLCurationRecheckAndShelvedRound2(t *testing.T) {
 	shelved, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: "合成搁置专辑", artist: "合成乐队", tracks: []string{"present"}})
 	matched, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: "合成已匹配专辑", artist: "合成乐队", tracks: []string{"present"}})
 	hidden, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: "合成不可见专辑", artist: "合成乐队", tracks: []string{"missing"}})
+	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-SHELVED' WHERE id IN ($1,$2)`, f.a, shelved)
+	refreshFixtureLayers(t, app, f.a, shelved)
 	for _, row := range []struct{ id, status string }{
 		{f.a, "conflict"}, {f.b, "unmatched"}, {shelved, "done"}, {matched, "matched"}, {hidden, "conflict"},
 	} {

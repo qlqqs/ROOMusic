@@ -177,6 +177,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
    FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
    JOIN curation_eligible_releases eligible ON eligible.id=v.id
    LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict'
+   AND (d.operation_id IS NOT NULL OR `+catalog.LocalEditionIdentifierSQL+`)
  ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (dismissal IS NOT NULL)=($7='dismissed')),
  category_counts AS (
    SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category

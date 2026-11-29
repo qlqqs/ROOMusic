@@ -14,7 +14,7 @@ import (
 )
 
 const visibleReleasesCTE = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `)`
-const shelvedFilterSQL = `p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingTargetVisibleSQL
+const shelvedFilterSQL = `p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingReviewItemSQL
 
 func (w *Writer) ShelvedItems(ctx context.Context, page, size int) (json.RawMessage, error) {
 	var data []byte

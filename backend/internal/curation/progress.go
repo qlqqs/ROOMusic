@@ -67,16 +67,18 @@ type Progress struct {
 func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status ProgramStatus) (Progress, error) {
 	p := Progress{State: "unavailable", RuleVersion: ruleVersion}
 	r := &p.Releases
+	var unmatchedOrConflict int64
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
  SELECT (SELECT count(*) FROM curation_work_states s WHERE `+recheckEligibleSQL+`),count(*),count(*) FILTER (WHERE s.status NOT IN ('pending','try_later')),
- count(*) FILTER (WHERE s.status='matched'),count(*) FILTER (WHERE s.status='unmatched'),
- count(*) FILTER (WHERE s.status='conflict'),count(*) FILTER (WHERE s.status='try_later'),count(*) FILTER (WHERE s.status='query_error'),
- (SELECT count(*) FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND `+PendingTargetVisibleSQL+` AND p.status IN ('waiting_model','waiting_route'))
+ count(*) FILTER (WHERE s.status='matched'),count(*) FILTER (WHERE s.status IN ('unmatched','conflict')),
+ count(*) FILTER (WHERE s.status='conflict' AND `+catalog.LocalEditionIdentifierSQL+`),count(*) FILTER (WHERE s.status='try_later'),count(*) FILTER (WHERE s.status='query_error'),
+ (SELECT count(*) FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND `+PendingReviewItemSQL+` AND p.status IN ('waiting_model','waiting_route'))
  FROM visible v LEFT JOIN curation_work_states s ON s.subject='release' AND (COALESCE(s.match_rule_version,s.rule_version)=$1 OR s.status='matched' AND s.match_rule_version IS NOT NULL) AND s.target_id=v.id`, ruleVersion).
-		Scan(&r.Recheckable, &r.Total, &r.Processed, &r.Matched, &r.Unmatched, &r.Conflict, &r.TryLater, &r.QueryError, &p.Pending.WaitingModel)
+		Scan(&r.Recheckable, &r.Total, &r.Processed, &r.Matched, &unmatchedOrConflict, &r.Conflict, &r.TryLater, &r.QueryError, &p.Pending.WaitingModel)
 	if err != nil {
 		return Progress{}, err
 	}
+	r.Unmatched = unmatchedOrConflict - r.Conflict
 	p.RedoRun, err = currentRedo(ctx, w.db, false)
 	if err != nil {
 		return Progress{}, err

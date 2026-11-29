@@ -90,6 +90,8 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 	db := app.database
 	// 接口执行的语句由 pgx 缓存在连接上。复用同一个连接读取 SQL 和检查计划。
 	db.SetMaxOpenConns(1)
+	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-001' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, app, f.a)
 	newVisible := func(title string) string {
 		t.Helper()
 		id, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: title, artist: "Artist", tracks: []string{"present"}})
@@ -128,9 +130,6 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := curation.ResolvePendingItems(t.Context(), db, f.b, "release_match", "matched"); err != nil {
-		t.Fatal(err)
-	}
 	path := curationBase + "/progress"
 	requireAPIError(t, app.request(t, "GET", path, nil, &f.ordinary, nil), 403, "forbidden")
 	response := app.request(t, "GET", path, nil, &f.admin, nil)
@@ -152,13 +151,22 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 		}
 	}
 	want := curation.Progress{State: "unavailable", RuleVersion: version,
-		Releases: curation.ReleaseProgress{Recheckable: 2, Total: 6, Processed: 4, Matched: 1, Conflict: 1, Unmatched: 1, TryLater: 1},
+		Releases: curation.ReleaseProgress{Recheckable: 2, Total: 6, Processed: 4, Matched: 1, Conflict: 0, Unmatched: 2, TryLater: 1},
 		Pending:  curation.PendingProgress{WaitingModel: 1}}
 	for i, id := range [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint"} {
 		want.Queues[i] = curation.QueueProgress{ID: id, State: "unavailable"}
 	}
 	if got != want {
 		t.Fatalf("进度=%+v，期望 %+v", got, want)
+	}
+	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-002' WHERE id=$1`, f.b)
+	refreshFixtureLayers(t, app, f.b)
+	got, err := f.writer.Progress(t.Context(), version, nil)
+	requireCurationOK(t, err)
+	want.Releases.Conflict, want.Releases.Unmatched = 1, 1
+	want.Pending.WaitingModel = 2
+	if got != want {
+		t.Fatalf("补录目录号后进度=%+v，期望 %+v", got, want)
 	}
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {

@@ -128,6 +128,8 @@
 
 `GET /api/v1/admin/curation/conflicts?page=&page_size=&category=&state=` 只返回可见且仍有整理资格的冲突结果，每个发行和来源一项。响应含 `items`、`pagination`、`summary`。每项包含发行标识、所属专辑组 `group_id`（UUID）、发行目录 `directory`（相对路径字符串，无目录时为空字符串）、标题、有效专辑艺人 `artist`（空时取艺人）、`artwork`、来源、状态、查询时间、原因、冲突代码、去重后的 `categories`、候选、`snapshot_id` 和置空的 `selection`。`group_id` 和 `directory` 均为必填的只读字段，分别取自 `release_effective.group_id` 和 `release_effective.relative_directory`。冲突、放宽匹配、模型修正列表的 `artwork` 均与专辑摘要相同，含 `resource_id`、`mime`、`width`、`height`，无封面时为 `null`。
 
+默认的 `open` 列表、分页和分类计数只收本地有版本标识的冲突。标识取自本地生效层或扫描层的条码、目录号，现存文件标签中的 MusicBrainz 发行编号或 Disc ID，以及扫描所得的完整 CUE 光盘目录。按查询时的证据判断，补标识后原冲突即可出现。无标识的冲突在整理概览归入未匹配，历史识别待定项也按此门槛计数。专辑详情保留原结论、快照、候选及人工处置；`dismissed` 只记录用户明确确认不对应的发行。
+
 类别由 `conflicts` 与非空的 `reason` 一起决定。可选参数 `category` 按冲突代码所属类别筛选，命中任一代码即列出。类别按 `structure`、`duration`、`text`、`identifier`、`grouping`、`other` 排列，映射见 `backend/internal/curation/conflict_categories.go`，未列出的代码归 `other`。省略类别返回当前状态下的全部类别。状态取值为 `open`（默认）和 `dismissed`，后者的每项带 `dismissal:{operation_id,reason,created_at}`，未处理项的 `dismissal` 为 null。重复传入参数或值无效时返回 `400 invalid_input`。`pagination.total` 是筛选后的结果数；`summary.total` 是全部未处理项数，`summary.dismissed` 是生效的不对应项数，`summary.categories` 只统计未处理项，始终含六个类别及其去重发行数，跨类发行在每个命中的类别计一次。摘要覆盖全部页。
 
 `GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences` 和 `found_via_hint`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。

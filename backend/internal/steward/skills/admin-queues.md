@@ -28,7 +28,7 @@ min_role: admin
 
 ## 外部匹配（有冲突）
 
-1. 经 `find_api` / `call_api` 用 `api_list_conflicts` 分页列出有冲突的发行，保留用户的类别筛选。逐项用 `api_get_match_results` 读取该发行的冲突原因、候选和快照。
+1. 经 `find_api` / `call_api` 用 `api_list_conflicts` 分页列出本地有版本标识的待处理冲突，保留用户的类别筛选。逐项用 `api_get_match_results` 读取该发行的冲突原因、候选和快照。
 2. 用 `get_release`、`get_release_evidence` 读本地曲表和版本线索，结合列表里的相对目录查音频标签、CUE 与抓轨日志。用 `get_music_metadata` 按候选的 MusicBrainz 编号读取发行或录音。专辑优先比对 Disc ID、条码和目录号，再核对逐碟曲数、曲序、时长和版本差异。散曲核对录音编号、曲名、艺人和时长。标题相似只能帮助缩小范围。
 3. 逐张按证据选择处理方式：
    - **能定版本**：证据唯一确定一张候选时，经 `find_api` / `call_api` 提交 `api_select_match`，带上发行 ID、当前来源 `source`、`snapshot_id` 和选中的 `external_id`。在对话里说明哪个证据区分了候选。
