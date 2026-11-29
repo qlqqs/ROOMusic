@@ -110,7 +110,7 @@ describe("曲库：全库处理的扫描", () => {
     expect(request?.body).toBeUndefined();
   });
 
-  it("已有扫描在运行（200）：不新建，留在本页提示并给出进入该扫描的链接", async () => {
+  it("已有扫描在运行（200）：不新建，留在本页弹出提示并给出进入该扫描的链接", async () => {
     const { library } = setup();
     const { history } = renderApp({ path: "/settings/library" });
     const scan = await scanRow();
@@ -119,11 +119,11 @@ describe("曲库：全库处理的扫描", () => {
     const running = seedScan(library, {}, true);
     await userEvent.click(button);
 
-    const feedback = await scan.findByText(/已经有扫描在运行。/);
-    const active = scan.getByRole("link", { name: "正在准备" });
-    expect(active.compareDocumentPosition(feedback)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const toast = within(await screen.findByRole("region", { name: "提示" }));
+    await toast.findByText(/已经有扫描在运行。/);
+    expect(scan.getByRole("link", { name: "正在准备" })).toBeTruthy();
     expect(history.location.pathname).toBe("/settings/library");
-    expect(scan.getByRole("link", { name: "查看这个扫描" }).getAttribute("href")).toBe(`/settings/library/scans/${running.id}`);
+    expect(toast.getByRole("link", { name: "查看这个扫描" }).getAttribute("href")).toBe(`/settings/library/scans/${running.id}`);
     expect(scan.queryByRole("button", { name: "开始扫描改动" })).toBeNull();
   });
 

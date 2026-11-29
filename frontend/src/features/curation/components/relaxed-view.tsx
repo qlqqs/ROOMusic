@@ -114,7 +114,7 @@ export function RelaxedView({ scope, page, refresh }: { scope: RelaxedScope; pag
         </span>
       </div>
       {counts.isError ? <FailureNotice error={counts.error} context="read" /> : null}
-      <RelaxedRevertResult state={revert.state} onDismiss={revert.reset} />
+      <RelaxedRevertResult state={revert.state} />
       <QueryContent query={matches} loading={<Skeleton label="正在加载放宽匹配的专辑" lines={4} />}>
         {(page) =>
           page.items.length === 0 ? (

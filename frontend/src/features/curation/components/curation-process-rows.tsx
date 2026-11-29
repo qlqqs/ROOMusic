@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Globe, PenLine, Scale, Wand } from "lucide-react";
 import { useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, ConfirmDialog, FailureNotice, Notice, ProcessAction, ProcessRow } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, ProcessAction, ProcessRow, useMutationToast } from "../../../shared/ui";
 import type { CorrectionProgressDTO, CurationProgressDTO } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useRetryCorrections } from "../hooks/use-corrections";
@@ -61,6 +61,7 @@ export function CurationProcessRows() {
 function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases"]; block: string | null }) {
   const [open, setOpen] = useState(false);
   const retry = useRetryCuration();
+  useMutationToast(retry, { key: "query-row", success: (result) => `已排上重新查询 ${formatCount(result.data.count)} 张，结果由后台写回。`, failure: false });
   const all = useRequeryAllAction(block, retry.reset);
   const count = releases.recheckable ?? releases.unmatched + releases.conflict;
   const extra = [releases.try_later > 0 ? `等待重试 ${formatCount(releases.try_later)}` : null, releases.query_error > 0 ? `查询出错 ${formatCount(releases.query_error)}` : null].filter((part) => part !== null);
@@ -93,7 +94,6 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
           }}
         />
       }
-      feedback={retry.isSuccess && !open ? <Notice tone="success">已排上重新查询 {formatCount(retry.data.data.count)} 张，结果由后台写回。</Notice> : all.feedback}
     >
       {all.dialog}
       <ConfirmDialog
@@ -117,6 +117,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
 /** 模型判断：搁置项（模型多次没给出可用结论）的数目；没有搁置时“重新判断”停用。逐项的重试在“自动整理 › 模型判断”的搁置项列表里。 */
 function JudgementRow({ shelved, block }: { shelved: number; block: string | null }) {
   const retry = useRetryCuration();
+  useMutationToast(retry, { key: "judgement-row", success: (result) => `已放回 ${formatCount(result.data.count)} 项，模型稍后重新判断。` });
   const all = useRedoJudgementsAction(block, retry.reset);
   return (
     <ProcessRow
@@ -138,15 +139,6 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
           }}
         />
       }
-      feedback={
-        retry.isError ? (
-          <FailureNotice error={retry.error} context="write" />
-        ) : retry.isSuccess ? (
-          <Notice tone="success">已放回 {formatCount(retry.data.data.count)} 项，模型稍后重新判断。</Notice>
-        ) : (
-          all.feedback
-        )
-      }
     >
       {all.dialog}
     </ProcessRow>
@@ -156,6 +148,7 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
 /** 模型修正：搁置的目录（模型三次都没给出可用结果）；拒绝率过高而暂停时写明原因，按钮是“继续修正”。两者是同一个请求，没事可做时按钮停用。 */
 function CorrectionRow({ correction, block }: { correction: CorrectionProgressDTO; block: string | null }) {
   const retry = useRetryCorrections();
+  useMutationToast(retry, { key: "correction-row", success: "已放回待修正，模型稍后会重新修正这些目录。" });
   const all = useRedoCorrectionsAction(block, retry.reset);
   const paused = correction.pause_reason !== null;
   const share = correction.rejection_rate === null ? "" : `（${Math.round(correction.rejection_rate * 100)}%）`;
@@ -188,15 +181,6 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
             }
           }}
         />
-      }
-      feedback={
-        retry.isError ? (
-          <FailureNotice error={retry.error} context="write" />
-        ) : retry.isSuccess ? (
-          <Notice tone="success">已放回待修正，模型稍后会重新修正这些目录。</Notice>
-        ) : (
-          all.feedback
-        )
       }
     >
       {all.dialog}

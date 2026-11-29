@@ -171,7 +171,7 @@ it("预检返回 invalid_plugin 时显示包格式提示且不打开确认框", 
 
   const card = await pluginsCard();
   await upload(user, card);
-  const error = await within(card).findByRole("alert");
+  const error = await screen.findByRole("alert");
   expect(error.textContent).toContain("插件没有通过检查");
   expect(error.textContent).toContain("需要只含 manifest.json 与 plugin.wasm 的 zip");
   expect(screen.queryByRole("dialog", { name: installTitle })).toBeNull();

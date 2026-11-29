@@ -222,7 +222,6 @@ export function IssuesView({ search, commands, refresh }: IssuesViewProps) {
           if (intent !== null) commands.submit(intent);
         }}
         onRetry={() => commands.retry()}
-        onDismiss={commands.dismiss}
         extraAction={nextButton}
       />
     );

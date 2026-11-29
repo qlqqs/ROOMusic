@@ -2,7 +2,7 @@ import { Globe, PenLine, Repeat, Scale, ScanLine, Square, type LucideIcon } from
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, Notice, ProcessAction, ProcessRow } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, Notice, ProcessAction, ProcessRow, useMutationToast } from "../../../shared/ui";
 import type { RedoPreviewDTO, RedoRunDTO, RedoRunMode, RedoStage } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useCancelRedoRun, useRedoPreview, useStartRedoRun } from "../hooks/use-redo";
@@ -87,10 +87,10 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
 
 function StopRun({ run }: { run: RedoRunDTO }) {
   const cancel = useCancelRedoRun();
+  useMutationToast(cancel, { failure: { messages: redoFailureMessages } });
   return (
     <>
       <Button variant="icon" icon={<Square size={14} />} label="停止全库重扫" busy={cancel.isPending} onClick={() => cancel.mutate(run.id)} />
-      {cancel.isError ? <FailureNotice error={cancel.error} context="write" messages={redoFailureMessages} /> : null}
     </>
   );
 }

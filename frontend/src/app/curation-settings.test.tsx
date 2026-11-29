@@ -239,7 +239,7 @@ describe("全库处理：自动整理", () => {
     await user.click(open);
     const confirmed = within(await screen.findByRole("dialog", { name: "重新查询？" }));
     await user.click(confirmed.getByRole("button", { name: "重新查询" }));
-    expect(await processing.findByText("已排上重新查询 3 张，结果由后台写回。")).toBeTruthy();
+    expect(await screen.findByText("已排上重新查询 3 张，结果由后台写回。")).toBeTruthy();
     const requests = api.requestsTo("POST", path);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
@@ -297,7 +297,7 @@ describe("全库处理：自动整理", () => {
     expect(await processing.findByText("搁置 2 项")).toBeTruthy();
     expect(processing.getByText("模型判断")).toBeTruthy();
     await userEvent.click(processing.getByRole("button", { name: "开始重新判断" }));
-    expect(await processing.findByText("已放回 2 项，模型稍后重新判断。")).toBeTruthy();
+    expect(await screen.findByText("已放回 2 项，模型稍后重新判断。")).toBeTruthy();
     await waitFor(() => {
       expect(processing.queryByText("搁置 2 项")).toBeNull();
       expect(processing.getByRole("button", { name: "开始重新判断" }).getAttribute("aria-disabled")).toBe("true");
@@ -314,7 +314,7 @@ describe("全库处理：自动整理", () => {
     expect(await processing.findByText("搁置 2 个目录")).toBeTruthy();
     expect(processing.getByText("模型修正")).toBeTruthy();
     await userEvent.click(processing.getByRole("button", { name: "开始重新修正" }));
-    expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
+    expect(await screen.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
     await waitFor(() => {
       expect(processing.queryByText("搁置 2 个目录")).toBeNull();
       expect(processing.getByRole("button", { name: "开始重新修正" }).getAttribute("aria-disabled")).toBe("true");
@@ -652,7 +652,7 @@ describe("模型修正（ADR 0010）", () => {
     expect(await processing.findByText("已暂停：核对时被拒的比例过高（31%）")).toBeTruthy();
     expect(processing.queryByRole("button", { name: "开始重新修正" })).toBeNull();
     await user.click(processing.getByRole("button", { name: "开始继续修正" }));
-    expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
+    expect(await screen.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
     const retry = await processing.findByRole("button", { name: "开始重新修正" });
     expect(retry.getAttribute("aria-disabled")).toBe("true");
     expect(processing.queryByRole("button", { name: "开始继续修正" })).toBeNull();
@@ -763,7 +763,7 @@ describe("外部源", () => {
     expect(await within(dialog).findByText(/撤销来自 MusicBrainz 的 2 条自动修改/)).toBeTruthy();
     expect(within(dialog).getByText(/这个源还开着/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
-    expect(await within(sources).findByText(/撤销了 2 条。/)).toBeTruthy();
+    expect(await screen.findByText(/撤销了 2 条。/)).toBeTruthy();
     const calls = api.requestsTo("POST", "/api/v1/admin/curation/reverts");
     expect(calls).toHaveLength(2);
     expect(calls[0]?.body).toEqual({ scope: { kind: "provider", provider: "musicbrainz" } });
@@ -931,7 +931,7 @@ describe("批次", () => {
     const dialog = await screen.findByRole("dialog", { name: "撤销这一批？" });
     expect(within(dialog).getByText(/还能撤销的 2 条自动修改/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
-    expect(await within(batches).findByText(/这一批共 2 条，已撤销 2 条/)).toBeTruthy();
+    expect(await screen.findByText(/这一批共 2 条，已撤销 2 条/)).toBeTruthy();
     expect(api.requestsTo("GET", `/api/v1/admin/curation/batches/${BATCH}`)).toHaveLength(1);
     expect(within(batches).getByRole("link", { name: "查看全部自动修改" }).getAttribute("href")).toBe("/settings/operations?source=curation");
   });

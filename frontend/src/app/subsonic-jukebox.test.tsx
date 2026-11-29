@@ -81,9 +81,9 @@ describe("点唱机控制", () => {
     const user = userEvent.setup();
     setup({ fail: true });
     renderApp({ path: "/settings/account" });
-    const { group, select } = await jukeboxSelect();
+    const { select } = await jukeboxSelect();
     await user.selectOptions(select, "测试设备");
-    expect(await group.findByText("这个播放区已经不存在。")).toBeTruthy();
+    expect(await screen.findByText("这个播放区已经不存在。")).toBeTruthy();
     expect(select.selectedOptions[0]?.textContent).toBe("最近播放过的播放区");
   });
 });

@@ -1,6 +1,7 @@
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { ToastProvider } from "../../../shared/ui";
 import { sampleBody } from "../../../test/api-samples";
 import { decodeArtistDetail, type ArtistTrackRole } from "../api/decoders";
 import { ArtistHeader } from "./artist-header";
@@ -16,7 +17,11 @@ function renderHeader(roles: readonly ArtistTrackRole[]) {
     routeTree: root,
     history: createMemoryHistory({ initialEntries: [`${path}?tracks_page=2`] }),
   });
-  render(<RouterProvider router={router} />);
+  render(
+    <ToastProvider>
+      <RouterProvider router={router} />
+    </ToastProvider>,
+  );
 }
 
 it("页头角色仅列出创作与幕后角色，链接跳到相应曲目并重置页码", async () => {

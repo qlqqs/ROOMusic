@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, DataTable, Notice, Pagination, Panel, QueryContent, Skeleton, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
+import { Button, DataTable, Pagination, Panel, QueryContent, Skeleton, StatusTag, useToast, VisuallyHidden, type Column } from "../../../shared/ui";
 import { ArtistNames, trackArtistRefsOf } from "../../catalog";
 import type { HistoryItemDTO } from "../api/decoders";
 import { historyArtistOf, historyTitleOf, PLAY_COUNT_RULE_TEXT } from "../format";
@@ -26,7 +26,6 @@ type HistoryViewProps = {
 };
 
 /** 结果提示：移除或清除成功后显示在区块顶部，换页后不再显示移除的提示。 */
-type Outcome = { kind: "removed"; title: string; page: number } | { kind: "cleared" } | null;
 
 /** 文件缺失的行整行灰色；“文件缺失”标签用文字表达同一件事，不只靠颜色。 */
 function Muted({ item, children }: { item: HistoryItemDTO; children: ReactNode }) {
@@ -62,7 +61,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
   const clear = useClearPlayHistory();
   const [removing, setRemoving] = useState<HistoryItemDTO | null>(null);
   const [clearing, setClearing] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>(null);
+  const toast = useToast();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusHeadingOnClose = useRef(false);
   const dialogOpen = removing !== null || clearing;
@@ -178,8 +177,6 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
           ) : undefined
         }
       >
-        {outcome?.kind === "cleared" && !hasHistory ? <Notice tone="success">已清除你的播放历史。</Notice> : null}
-        {outcome?.kind === "removed" && outcome.page === page ? <Notice tone="success">已从历史中移除《{outcome.title}》。</Notice> : null}
         <QueryContent query={history} loading={<Skeleton label="正在加载播放历史" lines={4} />}>
           {(data) => {
             if (data.pagination.total === 0) {
@@ -229,7 +226,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
           const title = historyTitleOf(removing);
           remove.remove(removing.track_id, {
             onSucceeded: () => {
-              setOutcome({ kind: "removed", title, page });
+              toast.show({ tone: "success", message: `已从历史中移除《${title}》。` });
               focusHeadingOnClose.current = true;
               closeRemove();
             },
@@ -246,7 +243,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
         onConfirm={() =>
           clear.clear({
             onSucceeded: () => {
-              setOutcome({ kind: "cleared" });
+              toast.show({ tone: "success", message: "已清除你的播放历史。" });
               focusHeadingOnClose.current = true;
               closeClear();
             },

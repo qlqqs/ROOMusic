@@ -112,7 +112,7 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
   return (
     <>
       {filtered ? <FilterNote releaseId={releaseId} groupId={groupId} artistId={artistId} curation={curation} data={operations.data} /> : null}
-      <ReleaseCommandNotice state={commands.state} releaseId={null} hideFailure={revert.target !== null} onRetry={() => commands.retry()} onDismiss={commands.dismiss} />
+      <ReleaseCommandNotice state={commands.state} releaseId={null} hideFailure={revert.target !== null} onRetry={() => commands.retry()} />
       <SettingsGroup
         title={!filtered ? "全部记录" : !targeted ? "自动整理的记录" : artistId !== undefined && releaseId === undefined && groupId === undefined ? "这位艺人的记录" : groupId === undefined ? "这个版本的记录" : releaseId === undefined ? "这张专辑的记录" : "这个版本和专辑的记录"}
         headingRef={headingRef}

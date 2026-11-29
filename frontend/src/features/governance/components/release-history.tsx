@@ -3,7 +3,7 @@ import { Bot, ChevronRight, Image, Link2, MessageSquare, Music, PencilLine, Spar
 import { useId, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, Disclosure, FailureNotice, Notice, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import { Button, ConfirmDialog, Disclosure, FailureNotice, QueryContent, Skeleton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import type { OperationGroupDTO, OperationItemDTO } from "../api/decoders";
 import { changeLines, notRevertibleReason, operationOriginLabel, operationTypeLabel } from "../change-summary";
 import { useOperationGroups, useRevertOperationBatch } from "../hooks/use-operations";
@@ -196,6 +196,11 @@ export function ReleaseHistory({ release, groupId, commands, refresh }: ReleaseH
   const summaryRef = useRef<HTMLElement>(null);
   const revert = useRevertFlow(commands, summaryRef);
   const batch = useRevertOperationBatch(release.id, refresh);
+  // 整批撤销的结果弹在顶部；失败留在确认对话框里。
+  useMutationToast(batch, {
+    success: (data) => `已撤销 ${formatCount(data.reverted)} 条${data.skipped > 0 ? `，${formatCount(data.skipped)} 条之后又被改过，没有动` : ""}。`,
+    failure: false,
+  });
   const [pendingBatch, setPendingBatch] = useState<OperationGroupDTO | null>(null);
   const onRevert = (request: RevertRequest) => {
     if (request.kind === "item") revert.open(request.item);
@@ -206,12 +211,7 @@ export function ReleaseHistory({ release, groupId, commands, refresh }: ReleaseH
   };
   return (
     <div className={styles.history}>
-      <ReleaseCommandNotice state={commands.state} releaseId={release.id} hideFailure={revert.target !== null} onRetry={() => commands.retry()} onDismiss={commands.dismiss} />
-      {batch.isSuccess && pendingBatch === null ? (
-        <Notice tone="success">
-          已撤销 {formatCount(batch.data.reverted)} 条{batch.data.skipped > 0 ? `，${formatCount(batch.data.skipped)} 条之后又被改过，没有动` : ""}。
-        </Notice>
-      ) : null}
+      <ReleaseCommandNotice state={commands.state} releaseId={release.id} hideFailure={revert.target !== null} onRetry={() => commands.retry()} />
       <Disclosure title="修改记录" summaryRef={summaryRef}>
         <HistoryBody releaseId={release.id} groupId={groupId} onRevert={onRevert} />
       </Disclosure>

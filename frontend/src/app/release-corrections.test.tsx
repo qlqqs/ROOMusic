@@ -417,7 +417,7 @@ describe("撤销与人工修正的标记", () => {
     expect(reverts[0]?.body).toBeUndefined();
     // 撤销的结果提示里没有“撤销”（撤销不能再撤销）。
     expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "关闭" }));
+    await user.click(screen.getByRole("button", { name: "关闭提示" }));
     expect(screen.queryByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeNull();
   });
 

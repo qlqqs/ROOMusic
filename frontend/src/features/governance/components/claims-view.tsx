@@ -82,7 +82,7 @@ function ClaimsEmpty() {
 export function ClaimsView({ search, commands }: ClaimsViewProps) {
   const page = search.page ?? 1;
   const noticeRef = useRef<HTMLDivElement>(null);
-  // 认领成功之后提交按钮随预览一起被换掉（旧版本不再待认领），焦点不能掉到 body：落在结果提示上。
+  // 认领成功之后提交按钮随预览一起被换掉（旧版本不再待认领），焦点不能掉到 body：落在详情一栏上（结果弹在顶部）。
   const claimed = commands.state.status === "succeeded" && commands.state.command.kind === "claim" ? commands.state.command.key : null;
   useEffect(() => {
     if (claimed !== null) noticeRef.current?.focus();
@@ -152,20 +152,18 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
     ) : (
       <ClaimDetailPane key={search.release} releaseId={search.release} targetId={search.target} done={entries.some((entry) => entry.done && entry.item.release.id === search.release)} commands={commands} />
     );
-  // 结果提示就近放在详情上方。认领之后旧版本从待认领里消失，详情随之变成“不需要认领”的说明，所以提示不属于哪个版本的详情：
+  // 结果弹在顶部。认领之后旧版本从待认领里消失，详情随之变成“不需要认领”的说明，所以提示不属于哪个版本的详情：
   // 不限定版本（releaseId 为 null）。成功时带“撤销”和“打开这张专辑”。
   const notice = (
     <ReleaseCommandNotice
       state={commands.state}
       releaseId={null}
       hideFailure={false}
-      successFocusRef={noticeRef}
       onUndo={(command, result) => {
         const intent = undoIntent(command, result);
         if (intent !== null) commands.submit(intent);
       }}
       onRetry={() => commands.retry()}
-      onDismiss={commands.dismiss}
       extraAction={nextButton}
     />
   );
@@ -179,7 +177,7 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
       {wide ? (
         <>
           {list}
-          <div className={styles.detailColumn}>
+          <div ref={noticeRef} tabIndex={-1} className={styles.detailColumn}>
             {notice}
             {detail}
           </div>
@@ -187,7 +185,7 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
       ) : search.release === undefined ? (
         list
       ) : (
-        <div className={styles.detailColumn}>
+        <div ref={noticeRef} tabIndex={-1} className={styles.detailColumn}>
           <Link to="/claims" search={(previous) => ({ ...previous, release: undefined, target: undefined })} className={styles.back}>
             <ArrowLeft size={16} aria-hidden="true" /> 返回待认领列表
           </Link>

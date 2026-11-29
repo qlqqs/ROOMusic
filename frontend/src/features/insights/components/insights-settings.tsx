@@ -1,4 +1,4 @@
-import { FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
+import { QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
 import { formatDateTime } from "../../../shared/lib/time";
 import type { InsightsStatusDTO } from "../api/decoders";
 import { useInsightsStatus, useSetInsightsEnabled } from "../hooks/use-insights";
@@ -21,13 +21,14 @@ function lastResult(status: InsightsStatusDTO): string {
 export function InsightsSettings() {
   const status = useInsightsStatus();
   const update = useSetInsightsEnabled();
+  useMutationToast(update, { failure: { title: "开关没有改成", messages: switchFailures } });
   return (
     <QueryContent query={status} loading={<Skeleton label="正在加载匿名统计" lines={3} />}>
       {(data) => {
         const enabled = update.isPending ? update.variables : data.enabled;
         return (
           <>
-            <SettingsGroup title="匿名统计" footer={update.isError ? <FailureNotice error={update.error} context="write" title="开关没有改成" messages={switchFailures} /> : undefined}>
+            <SettingsGroup title="匿名统计">
               <SettingRow
                 label="发送匿名统计"
                 description={

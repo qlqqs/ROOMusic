@@ -1,7 +1,7 @@
 import { BookmarkPlus, Plus } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, EmptyState, FailureNotice, ModalDialog, Notice, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Button, ConfirmDialog, EmptyState, FailureNotice, ModalDialog, Notice, QueryContent, SettingsGroup, Skeleton, useMutationToast } from "../../../shared/ui";
 import type { MemoryDTO } from "../api/decoders";
 import { useClearMemories, useCreateMemory, useDeleteMemory, useMemories, useUpdateMemory } from "../hooks/use-memories";
 import { DEFAULT_STEWARD_NAME } from "../hooks/use-steward-settings";
@@ -35,6 +35,8 @@ export function AgentMemories({ readOnly }: { readOnly: boolean }) {
   const update = useUpdateMemory();
   const remove = useDeleteMemory();
   const clear = useClearMemories();
+  useMutationToast(remove, { failure: { title: "没有删除", messages: deleteFailureMessages } });
+  useMutationToast(clear, { failure: { title: "没有清除" } });
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<MemoryDTO | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -79,8 +81,6 @@ export function AgentMemories({ readOnly }: { readOnly: boolean }) {
         }
       >
         {readOnly ? <Notice tone="warning">管理员暂时关闭了成员使用{DEFAULT_STEWARD_NAME}，记忆只能查看和删除。</Notice> : null}
-        {remove.isError && removing === null ? <FailureNotice error={remove.error} context="write" messages={deleteFailureMessages} title="没有删除" action={<Button onClick={remove.reset}>关闭</Button>} /> : null}
-        {clear.isError && !clearing ? <FailureNotice error={clear.error} context="write" title="没有清除" action={<Button onClick={clear.reset}>关闭</Button>} /> : null}
         <QueryContent query={memories} loading={<Skeleton label="正在读取记忆" lines={3} />}>
           {(list) => (
             <>

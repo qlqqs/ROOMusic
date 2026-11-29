@@ -1,7 +1,7 @@
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, FailureNotice, Pagination, QueryContent, Skeleton } from "../../../shared/ui";
+import { Button, Pagination, QueryContent, Skeleton, useMutationToast } from "../../../shared/ui";
 import { shelvedReasonText } from "../curation-text";
 import { useRetryCuration, useShelvedItems } from "../hooks/use-match-decisions";
 import styles from "./curation-sections.module.css";
@@ -11,6 +11,7 @@ export function ShelvedItems() {
   const [page, setPage] = useState(1);
   const query = useShelvedItems(page);
   const retry = useRetryCuration();
+  useMutationToast(retry, {});
   const submit = (target: string) => retry.mutate(target, { onSuccess: () => setPage(1) });
   return (
     <QueryContent query={query} loading={<Skeleton label="正在加载搁置项" lines={2} />}>
@@ -26,7 +27,6 @@ export function ShelvedItems() {
           </ul>
           <Pagination label="搁置项分页" page={page} pageCount={Math.ceil(pagination.total / pagination.page_size)}
             renderLink={(next, props) => <button type="button" className={props.className} onClick={() => setPage(next)}>{props.children}</button>} />
-          {retry.isError ? <FailureNotice error={retry.error} context="write" /> : null}
         </>
       )}
     </QueryContent>

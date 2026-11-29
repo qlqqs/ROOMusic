@@ -2,7 +2,7 @@ import { Check, EqualApproximately, ExternalLink, Lightbulb, RotateCcw, Undo2 } 
 import { regionName } from "../../catalog";
 import { formatDateTime } from "../../../shared/lib/time";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, Disclosure, FailureNotice, useTooltip, VisuallyHidden } from "../../../shared/ui";
+import { Button, Disclosure, FailureNotice, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import { sourceName } from "../../governance";
 import type { MatchReleaseSummaryDTO, ReleaseMatchResultDTO } from "../api/decoders";
 import { matchConflictText, matchMethodText, matchStatusText } from "../curation-text";
@@ -165,19 +165,17 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
   );
 }
 
-/** 重查一次（只走程序）；受理后按钮停用并说明已排上，结果由后台写回。 */
+/** 重查一次（只走程序）；受理后按钮停用，弹出说明已排上，结果由后台写回。 */
 export function RecheckButton({ releaseId }: { releaseId: string }) {
   const recheck = useRecheckRelease(releaseId);
+  useMutationToast(recheck, { success: { tone: "info", message: "已排上重新查询，结果由后台写回。" } });
   return (
-    <>
-      <Button
-        variant="icon"
-        icon={<RotateCcw size={16} />}
-        label={recheck.isSuccess ? "已排上重查" : "重新查询"}
-        onClick={() => recheck.mutate()}
-        disabled={recheck.isPending || recheck.isSuccess}
-      />
-      {recheck.isError ? <FailureNotice error={recheck.error} context="write" /> : null}
-    </>
+    <Button
+      variant="icon"
+      icon={<RotateCcw size={16} />}
+      label={recheck.isSuccess ? "已排上重查" : "重新查询"}
+      onClick={() => recheck.mutate()}
+      disabled={recheck.isPending || recheck.isSuccess}
+    />
   );
 }

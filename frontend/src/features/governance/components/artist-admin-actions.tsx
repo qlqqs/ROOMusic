@@ -47,7 +47,6 @@ export function useArtistAdminActions({ artist, commands }: ArtistAdminActionsPr
         artistId={artist.id}
         hideFailure={dialog !== null}
         onRetry={() => commands.retry()}
-        onDismiss={commands.dismiss}
       />
       {dialog === "merge" ? <MergeArtistDialog open target={artist} commands={commands} onClose={close} /> : null}
       {dialog === "split" ? <SplitArtistDialog open artist={artist} commands={commands} onClose={close} /> : null}

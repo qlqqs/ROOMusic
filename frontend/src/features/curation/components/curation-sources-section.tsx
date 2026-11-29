@@ -76,7 +76,7 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
         <>
           {setSource.isError ? <FailureNotice error={setSource.error} context="write" title="外部源的开关没有改成" /> : null}
           {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={`${keyLabel(setKey.variables.id, setKey.variables.name)}没有${setKey.variables.key === null ? "清除" : "保存"}`} /> : null}
-          <ScopeRevertResult state={revert.state} onDismiss={revert.reset} />
+          <ScopeRevertResult state={revert.state} />
         </>
       }
     >

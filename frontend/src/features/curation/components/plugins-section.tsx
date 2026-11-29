@@ -1,6 +1,6 @@
 import { MoreHorizontal, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
-import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, useMutationToast } from "../../../shared/ui";
 import type { InstalledPluginDTO, PluginPreviewDTO } from "../api/plugins";
 import { useDeletePlugin, useInstallPlugin, usePlugins, usePreviewPlugin } from "../hooks/use-plugins";
 import styles from "./plugins-section.module.css";
@@ -25,6 +25,7 @@ function pluginDescription(plugin: InstalledPluginDTO): string {
 export function PluginsSection() {
   const plugins = usePlugins();
   const preview = usePreviewPlugin();
+  useMutationToast(preview, { failure: { title: "插件没有通过检查", messages: previewFailures } });
   const remove = useDeletePlugin();
   const fileInput = useRef<HTMLInputElement>(null);
   const [deleting, setDeleting] = useState<InstalledPluginDTO | null>(null);
@@ -47,7 +48,6 @@ export function PluginsSection() {
       }
       footer={
         <>
-          {preview.isError ? <FailureNotice error={preview.error} context="write" title="插件没有通过检查" messages={previewFailures} /> : null}
         </>
       }
     >

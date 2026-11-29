@@ -147,7 +147,6 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
           if (intent !== null) commands.submit(intent);
         }}
         onRetry={() => commands.retry()}
-        onDismiss={commands.dismiss}
       />
       <EditReleaseDialog open={dialog === "edit"} release={release} commands={commands} onClose={close} />
       <JoinAlbumDialog open={dialog === "join"} release={release} currentGroupId={groupId} commands={commands} onClose={close} />

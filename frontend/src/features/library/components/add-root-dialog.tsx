@@ -39,7 +39,7 @@ export function AddRootDialog({ open, commands, path, onPathChange, onRetry, onC
         <p className={styles.hint}>输入服务器上的绝对路径，或点路径框选一个文件夹。</p>
         <AddRootForm commands={commands} path={path} onPathChange={onPathChange} onAdded={onClose} onCancel={cancel} />
         {/* 失败留在这里；重试成功但用户已改了输入时对话框不关，成功的结果也显示在这里（卡片下方的提示在对话框打开时不显示）。 */}
-        {commands.state.status === "failed" || commands.state.status === "succeeded" ? <RootCommandNotice state={commands.state} onRetry={onRetry} onDismiss={commands.dismiss} /> : null}
+        {commands.state.status === "failed" || commands.state.status === "succeeded" ? <RootCommandNotice inline state={commands.state} onRetry={onRetry} /> : null}
       </div>
     </ModalDialog>
   );

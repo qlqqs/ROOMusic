@@ -61,7 +61,7 @@ export function EvidenceProviderRow({ refresh }: { refresh: () => void }) {
           <MenuButton label="依据库内或网页写入的更多操作" iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
         </span>
       </SettingRow>
-      <ScopeRevertResult state={revert.state} onDismiss={revert.reset} />
+      <ScopeRevertResult state={revert.state} />
       <ScopeRevertDialog
         target={target}
         state={revert.state}

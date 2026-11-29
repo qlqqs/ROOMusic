@@ -9,7 +9,7 @@ import { isUuid } from "../../../shared/lib/ids";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, ConfirmDialog, EmptyState, FailureNotice, MenuButton, Notice, Page, Pagination, Skeleton, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, EmptyState, failureToast, FailureNotice, MenuButton, Notice, Page, Pagination, Skeleton, ToastButton, useResultToast, useToast, type MenuAction } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { trackTitleOf, useArtworkTint } from "../../catalog";
 import type { ItemMovedDTO, ItemRemovedDTO, ItemRestoredDTO, PlaylistItemDTO, PlaylistItemsPageDTO, PlaylistSummaryDTO } from "../api/decoders";
@@ -35,11 +35,6 @@ type PlaylistDetailViewProps = {
   renderTrackActions: (item: PlaylistItemDTO, actions: readonly MenuAction[]) => ReactNode;
 };
 
-/** 结果提示：移除（带撤销）、撤销与移动的结果，以及“歌单在别处改过”。 */
-type Outcome =
-  | { kind: "removed"; title: string; token: string }
-  | { kind: "message"; text: string }
-  | null;
 
 function NotFound() {
   return (
@@ -85,7 +80,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
   const { viewer } = useViewerScope();
   // 拼图左上那张（单封面时就是显示的那张）的主色。
   const tint = useArtworkTint(detail.data?.cover_groups[0]?.artwork ?? null);
-  const [outcome, setOutcome] = useState<Outcome>(null);
+  const toast = useToast();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [lastCommand, setLastCommand] = useState<"remove" | "restore" | "move" | null>(null);
@@ -110,6 +105,14 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
   const outOfRange = useClampedPage({ page, pageCount, ready, onOutOfRange: (target) => goToPage(target, true) });
 
   const missing = (detail.isError && isHttpFailure(failureOf(detail.error), 404)) || (items.isError && isHttpFailure(failureOf(items.error), 404));
+  const commandFailure = lastCommand === null ? null : commands[lastCommand].state;
+  const retryLast = () => retryRef.current?.();
+  // 命令失败弹在顶部；结果不确定时可以重试。
+  useResultToast(commandFailure, () =>
+    commandFailure?.status === "failed"
+      ? { ...failureToast(commandFailure.error, { context: "write", messages: playlistMessages, key: TOAST_KEY }), ...(commandFailure.uncertain ? { action: <ToastButton onClick={retryLast}>重试</ToastButton> } : {}) }
+      : null,
+  );
   if (missing) return <NotFound />;
 
   const busy = [commands.remove, commands.restore, commands.move, commands.rename, commands.destroy].some((command) => command.state.status === "pending");
@@ -135,7 +138,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
         // 拖动的结果眼前就看得到；菜单的移动可能移出这一页，说一句移到了哪里。
         if (request.action === "before") return;
         const targetPage = Math.ceil(result.moved.position / PLAYLIST_ITEMS_PAGE_SIZE);
-        setOutcome({ kind: "message", text: `《${title}》已移到第 ${formatCount(result.moved.position)} 首${targetPage === page ? "" : `（第 ${formatCount(targetPage)} 页）`}。` });
+        toast.show({ key: TOAST_KEY, tone: "success", message: `《${title}》已移到第 ${formatCount(result.moved.position)} 首${targetPage === page ? "" : `（第 ${formatCount(targetPage)} 页）`}。` });
       },
       onFailed: (error) => {
         setDropped(null);
@@ -153,8 +156,8 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
     const callbacks: CommandCallbacks<ItemRemovedDTO> = {
       onSucceeded: (result) => {
         succeeded();
-        setOutcome({ kind: "removed", title, token: result.undo.token });
-        // 打开菜单的那一行已经不在了：焦点回到区块标题，紧接着 Tab 就是“撤销”。
+        toast.show({ key: TOAST_KEY, tone: "success", message: `已移除《${title}》`, action: <ToastButton onClick={() => restore(result.undo.token, title)}>撤销</ToastButton> });
+        // 打开菜单的那一行已经不在了：焦点回到区块标题。
         focusHeading.current = true;
       },
       onFailed: failed,
@@ -171,10 +174,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
         succeeded();
         const position = result.item.position;
         const targetPage = Math.ceil(position / PLAYLIST_ITEMS_PAGE_SIZE);
-        setOutcome({
-          kind: "message",
-          text: result.outcome === "already_present" ? `《${title}》已在歌单里。` : `已放回《${title}》，在第 ${formatCount(position)} 首。`,
-        });
+        toast.show({ key: TOAST_KEY, tone: "success", message: result.outcome === "already_present" ? `《${title}》已在歌单里。` : `已放回《${title}》，在第 ${formatCount(position)} 首。` });
         if (targetPage !== page) goToPage(targetPage);
       },
     };
@@ -202,8 +202,6 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
     heading.focus({ preventScroll: true });
   };
 
-  const commandFailure = lastCommand === null ? null : commands[lastCommand].state;
-  const retryLast = () => retryRef.current?.();
 
   const trackCount = state?.track_count ?? summary?.track_count;
   // 摘要到达之前用 Page 的默认页头（标题“歌单”）。
@@ -240,28 +238,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
             detail={summary === undefined ? "" : playlistDurationText({ ...summary, track_count: trackCount ?? summary.track_count })}
           />
           {state !== undefined && state.over_limit_count > 0 ? <Notice tone="warning">{overLimitText(state.over_limit_count)}</Notice> : null}
-          {outcome?.kind === "removed" ? (
-            <Notice
-              tone="success"
-              action={
-                <Button busy={commands.restore.state.status === "pending"} onClick={() => restore(outcome.token, outcome.title)}>
-                  {commands.restore.state.status === "pending" ? "正在撤销…" : "撤销"}
-                </Button>
-              }
-            >
-              已移除《{outcome.title}》
-            </Notice>
-          ) : null}
-          {outcome?.kind === "message" ? <Notice tone="success">{outcome.text}</Notice> : null}
           {changed ? <p role="status" className={styles.note}>歌单有变化，正在重新读取。</p> : null}
-          {commandFailure?.status === "failed" ? (
-            <FailureNotice
-              error={commandFailure.error}
-              context="write"
-              messages={playlistMessages}
-              action={commandFailure.uncertain ? <Button onClick={retryLast}>重试</Button> : undefined}
-            />
-          ) : null}
           {items.isError && !changed ? <FailureNotice error={items.error} action={<Button onClick={() => void items.refetch()}>重试</Button>} /> : null}
           {data === undefined || outOfRange ? (
             items.isError ? null : <Skeleton label="正在加载歌单" lines={6} />
@@ -433,3 +410,6 @@ function PlaylistRow({ item, disabled, actions }: { item: PlaylistItemDTO; disab
     />
   );
 }
+
+
+const TOAST_KEY = "playlist-command";

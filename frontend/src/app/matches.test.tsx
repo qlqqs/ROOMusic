@@ -352,7 +352,10 @@ it("哪一版都对不上时确认不对应：理由必填，移到已忽略，�
     const response = respondToDismissalRevert(curation, path.split("/")[4] ?? "");
     return jsonResponse(response.status, response.body);
   });
-  await user.click(screen.getByRole("button", { name: "撤销" }));
+  // 详情里“已确认不对应”那一条的撤销（顶部的提示里也可能有刚才那次的撤销）。
+  const inline = screen.getAllByRole("button", { name: "撤销" }).find((button) => button.closest('[aria-label="提示"]') === null);
+  if (inline === undefined) throw new Error("详情里应有撤销");
+  await user.click(inline);
   expect(await screen.findByText("已撤销，这张专辑回到待处理。")).toBeTruthy();
   // 撤销的是确认不对应那次操作（假接口给的操作编号）。
   expect(api.requestsTo("POST", revertPath)[0]?.path).toBe("/api/v1/operations/30000000-0000-4000-8000-0000000000d1/revert");

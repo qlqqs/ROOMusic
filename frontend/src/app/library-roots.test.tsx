@@ -217,8 +217,8 @@ describe("新增目录", () => {
     await addRoot("/music/new-album");
 
     expect(await screen.findByText(/已添加目录“new-album”/)).toBeTruthy();
-    const directory = within(screen.getByRole("region", { name: "目录" }));
-    expect(directory.getByRole("button", { name: "扫描改动" })).toBeTruthy();
+    const toast = within(screen.getByRole("region", { name: "提示" }));
+    expect(toast.getByRole("button", { name: "扫描改动" })).toBeTruthy();
     const [request] = api.requestsTo("POST", rootsPath);
     expect(request?.body).toEqual({ path: "/music/new-album" });
     expect(request?.headers.get("Idempotency-Key")).toMatch(uuidPattern);
@@ -376,7 +376,7 @@ describe("停用目录", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.requestsTo("GET", rootsPath).length).toBeGreaterThan(listsBefore);
     // 再次停用要用新的 revision：这是新的意图。
-    await userEvent.click(within(alert).getByRole("button", { name: "关闭" }));
+    await userEvent.click(within(alert).getByRole("button", { name: "关闭提示" }));
     await chooseRootAction("classical-a", "停用目录");
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "停用目录" }));
     expect(await screen.findByText(/已停用目录“classical-a”/)).toBeTruthy();

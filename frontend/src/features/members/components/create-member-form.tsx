@@ -119,7 +119,7 @@ function CreateMemberForm({ titleId, headingRef, commands, onCreated, onCancel }
           }}
         />
       </div>
-      <MemberCommandNotice state={state} scope="create" onDismiss={commands.dismiss} />
+      <MemberCommandNotice state={state} scope="create" />
       <div className={styles.actions}>
         <Button onClick={onCancel} disabled={busy}>
           取消

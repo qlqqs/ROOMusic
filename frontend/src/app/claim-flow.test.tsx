@@ -292,13 +292,14 @@ describe("认领：提交、结果与撤销", () => {
     expect(link.getAttribute("href")).not.toContain(alpha().id);
   });
 
-  it("认领之后焦点落在结果提示上，不掉到 body（提交按钮随预览一起被换掉）", async () => {
+  it("认领之后结果弹在顶部，焦点落在详情一栏，不掉到 body（提交按钮随预览一起被换掉）", async () => {
     setup();
     renderApp({ path: `/claims?release=${oldId}&target=${alphaId()}` });
     const button = await claimButton("Alpha Suites New Rip");
     await user().click(button);
-    const notice = (await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/)).closest('[tabindex="-1"]') as HTMLElement;
-    await waitFor(() => expect(document.activeElement).toBe(notice));
+    await within(screen.getByRole("region", { name: "提示" })).findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/);
+    await waitFor(() => expect(document.activeElement?.getAttribute("tabindex")).toBe("-1"));
+    expect(document.activeElement).not.toBe(document.body);
     expect(document.body.contains(button)).toBe(false);
   });
 

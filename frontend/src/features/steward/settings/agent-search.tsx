@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { Button, FailureNotice, Notice, SecretField, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
+import { Button, Notice, SecretField, SettingRow, SettingsGroup, StatusTag, useMutationToast } from "../../../shared/ui";
 import { effectiveNativeSearch, type NativeSearchSupport, type SearchSource, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useSaveSearchSettings, useTestSearch, useUpdateSettings } from "../hooks/use-agent-settings";
 import { searchFailureMessages, searchTestFailureText } from "./settings-messages";
@@ -23,6 +23,17 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
   const save = useSaveSearchSettings(secret);
   const clear = useUpdateSettings();
   const test = useTestSearch();
+  // 保存、清除与测试的结果弹在顶部。
+  useMutationToast(save, { failure: { title: "联网搜索没有保存", messages: searchFailureMessages } });
+  useMutationToast(clear, { failure: { title: "密钥没有清除", messages: searchFailureMessages } });
+  useMutationToast(test, {
+    key: "search-test",
+    success: (result) =>
+      result.data.ok
+        ? { tone: "success", title: "搜索可以用", message: `这次搜到 ${result.data.result_count.toLocaleString("zh-CN")} 条结果。` }
+        : { tone: "error", title: "搜索没有成功", message: searchTestFailureText(result.data.code) },
+    failure: { title: "没能测试搜索", messages: searchFailureMessages },
+  });
   const probing = useProbePending();
   const formId = useId();
   const radioName = useId();
@@ -170,20 +181,6 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
           <span className={styles.muted}>保存之后才能测试。</span>
         ) : null}
       </form>
-      {save.isError ? <FailureNotice error={save.error} context="write" messages={searchFailureMessages} title="联网搜索没有保存" /> : null}
-      {clear.isError ? <FailureNotice error={clear.error} context="write" messages={searchFailureMessages} title="密钥没有清除" /> : null}
-      {test.isError ? <FailureNotice error={test.error} context="write" messages={searchFailureMessages} title="没能测试搜索" /> : null}
-      {test.isSuccess ? (
-        test.data.data.ok ? (
-          <Notice tone="success" title="搜索可以用">
-            这次搜到 {test.data.data.result_count.toLocaleString("zh-CN")} 条结果。
-          </Notice>
-        ) : (
-          <Notice tone="error" title="搜索没有成功">
-            {searchTestFailureText(test.data.data.code)}
-          </Notice>
-        )
-      ) : null}
     </SettingsGroup>
   );
 }

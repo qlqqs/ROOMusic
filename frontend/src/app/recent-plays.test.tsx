@@ -155,7 +155,7 @@ describe("概览的“最近播放”", () => {
       await userEvent.click(within(await screen.findByRole("dialog", { name: "清除播放历史？" })).getByRole("button", { name: "清除播放历史" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(api.requestsTo("DELETE", playsPath)).toHaveLength(1);
-      expect(await within(panel).findByText("已清除你的播放历史。")).toBeTruthy();
+      expect(await screen.findByText("已清除你的播放历史。")).toBeTruthy();
       expect(within(panel).getByText(emptyText)).toBeTruthy();
       expect(within(panel).queryByRole("link")).toBeNull();
       expect(moreButton(panel)).toBeNull();
@@ -173,7 +173,7 @@ describe("概览的“最近播放”", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(within(panel).getByText(emptyText)).toBeTruthy();
       expect(within(panel).queryByRole("link")).toBeNull();
-      expect(await within(panel).findByText("已清除你的播放历史。")).toBeTruthy();
+      expect(await screen.findByText("已清除你的播放历史。")).toBeTruthy();
       await waitFor(() => expect(api.requestsTo("GET", recentPath)).toHaveLength(2));
       refetch.resolve(sampleResponse("listening/recent-releases-empty"));
     });
@@ -185,7 +185,7 @@ describe("概览的“最近播放”", () => {
       await within(panel).findAllByRole("link");
       await openClear(panel);
       await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "清除播放历史" }));
-      expect(await within(panel).findByText("已清除你的播放历史。")).toBeTruthy();
+      expect(await screen.findByText("已清除你的播放历史。")).toBeTruthy();
 
       state.items = [recentRelease(5)];
       state.hasHistory = true;
@@ -222,7 +222,7 @@ describe("概览的“最近播放”", () => {
       await userEvent.click(within(dialog).getByRole("button", { name: "重试清除" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(context.api.requestsTo("DELETE", playsPath)).toHaveLength(2);
-      expect(await within(panel).findByText("已清除你的播放历史。")).toBeTruthy();
+      expect(await screen.findByText("已清除你的播放历史。")).toBeTruthy();
     });
 
     it("清除失败后取消再打开：上一次的错误不再显示，按钮回到“清除播放历史”", async () => {
@@ -242,7 +242,7 @@ describe("概览的“最近播放”", () => {
       expect(within(reopened).queryByRole("button", { name: "重试清除" })).toBeNull();
       await userEvent.click(within(reopened).getByRole("button", { name: "清除播放历史" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(await within(panel).findByText("已清除你的播放历史。")).toBeTruthy();
+      expect(await screen.findByText("已清除你的播放历史。")).toBeTruthy();
     });
 
     it("请求进行中确认按钮忙碌、取消不可用，避免关闭一个仍在提交的操作", async () => {

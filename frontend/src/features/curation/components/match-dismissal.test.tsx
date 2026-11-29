@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { sampleBody } from "../../../test/api-samples";
 import { installFakeApi } from "../../../test/fake-api";
 import { jsonResponse, sampleResponse } from "../../../test/http";
+import { ToastProvider, ToastViewport } from "../../../shared/ui";
 import { createSessionController, SessionProvider, ViewerScopeProvider } from "../../auth";
 import { decodeConflictPage, decodeReleaseMatchResults } from "../api/decoders";
 import { ConflictDetail } from "./conflict-detail";
@@ -25,13 +26,22 @@ const resultsPath = `/api/v1/admin/curation/releases/${releaseId}/match-results`
 function mount(children: ReactNode) {
   const controller = createSessionController({ channel: null });
   const viewer = { id: releaseId, username: "curator", role: "admin" as const };
-  const root = createRootRoute({ component: () => children });
+  const root = createRootRoute({
+    component: () => (
+      <>
+        {children}
+        <ToastViewport />
+      </>
+    ),
+  });
   const router = createRouter({ routeTree: root, history: createMemoryHistory() });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <SessionProvider controller={controller}>
         <ViewerScopeProvider viewer={viewer} generation={controller.currentGeneration()}>
-          <RouterProvider router={router} />
+          <ToastProvider>
+            <RouterProvider router={router} />
+          </ToastProvider>
         </ViewerScopeProvider>
       </SessionProvider>
     </QueryClientProvider>,

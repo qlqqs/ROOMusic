@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Archive, ChevronRight, Hourglass, PenLine } from "lucide-react";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, Notice, SettingRow } from "../../../shared/ui";
+import { SettingRow, useResultToast } from "../../../shared/ui";
 import type { CorrectionProgressDTO } from "../api/decoders";
 import { correctionPauseText, skippedSummary } from "../curation-text";
 import styles from "./curation-sections.module.css";
@@ -50,19 +50,26 @@ export function CorrectionsRow({ correction }: { correction: CorrectionProgressD
 }
 
 /** 撤销的结果：撤掉几次修正，跳过的按原因汇总。 */
-export function RevertResult({ reverted, skipped, onDismiss }: { reverted: number; skipped: readonly { code: string }[]; onDismiss: () => void }) {
-  const reasons = skippedSummary(skipped);
-  return (
-    <Notice tone={reasons.length === 0 ? "success" : "info"} action={<Button onClick={onDismiss}>知道了</Button>}>
-      {`撤销了 ${formatCount(reverted)} 次修正`}
-      {skipped.length === 0 ? "。" : `，跳过 ${formatCount(skipped.length)} 项：`}
-      {reasons.length === 0 ? null : (
-        <ul className={styles.resultList}>
-          {reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      )}
-    </Notice>
-  );
+export function RevertResult({ reverted, skipped }: { reverted: number; skipped: readonly { code: string }[] }) {
+  useResultToast(skipped, () => {
+    const reasons = skippedSummary(skipped);
+    return {
+      tone: reasons.length === 0 ? "success" : "info",
+      ...(reasons.length === 0 ? {} : { duration: null }),
+      message: (
+        <>
+          {`撤销了 ${formatCount(reverted)} 次修正`}
+          {skipped.length === 0 ? "。" : `，跳过 ${formatCount(skipped.length)} 项：`}
+          {reasons.length === 0 ? null : (
+            <ul className={styles.resultList}>
+              {reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ),
+    };
+  });
+  return null;
 }

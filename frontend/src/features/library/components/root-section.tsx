@@ -65,7 +65,7 @@ export function RootSection() {
         <>
           {/* 对话框打开时，结果与错误显示在对话框里，页面上不重复。 */}
           {!adding && confirming === null && editing === null && relocating === null ? (
-            <RootCommandNotice state={state} onRetry={retry} onDismiss={commands.dismiss} onStartScan={() => scan.begin()} scanPending={scan.start.isPending} />
+            <RootCommandNotice state={state} onRetry={retry} onStartScan={() => scan.begin()} />
           ) : null}
           <StartScanFeedback start={scan.start} begin={scan.begin} />
         </>

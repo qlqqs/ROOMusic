@@ -1,7 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, ConfirmDialog, FailureNotice, Notice, VisuallyHidden, type ProcessOption } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, VisuallyHidden, type ProcessOption, useMutationToast } from "../../../shared/ui";
 import type { CurationProgressDTO, RedoPreviewDTO } from "../api/decoders";
 import { useRedoCorrections, useRedoJudgements, useRedoPreview, useRequeryAll } from "../hooks/use-redo";
 import styles from "./redo.module.css";
@@ -55,13 +55,15 @@ function PreviewState({ preview }: { preview: ReturnType<typeof useRedoPreview> 
 }
 
 /** 一个全部重做：做法下拉里的一项（选中后“开始”打开确认框）、行内的确认框、行下方的结果提示，由所在的行分别摆放。 */
-export type RedoAction = { option: ProcessOption; open: () => void; dialog: ReactNode; feedback: ReactNode; reset: () => void };
+export type RedoAction = { option: ProcessOption; open: () => void; dialog: ReactNode; reset: () => void };
 
 /** 模型修正一行的「全部重新修正」：所有目录交给模型重做（R3）。 */
 export function useRedoCorrectionsAction(block: string | null, resetRetry: () => void): RedoAction {
   const [open, setOpen] = useState(false);
   const preview = useRedoPreview(open);
   const redo = useRedoCorrections();
+  // 结果弹在顶部；失败留在确认对话框里。
+  useMutationToast(redo, { key: "correction-row", success: (result) => `已排上 ${formatCount(result.data.count)} 个目录，模型稍后重新修正。`, failure: false });
   const data = preview.data;
   return {
     option: { value: "all", label: "全部重新修正", tooltip: block ?? "所有目录交给模型重新修正，换了模型或怀疑修正不对时用", disabled: block !== null },
@@ -90,7 +92,6 @@ export function useRedoCorrectionsAction(block: string | null, resetRetry: () =>
         )}
       </ConfirmDialog>
     ),
-    feedback: redo.isSuccess && !open ? <Notice tone="success">已排上 {formatCount(redo.data.data.count)} 个目录，模型稍后重新修正。</Notice> : null,
     reset: redo.reset,
   };
 }
@@ -100,6 +101,7 @@ export function useRequeryAllAction(block: string | null, resetRetry: () => void
   const [open, setOpen] = useState(false);
   const preview = useRedoPreview(open);
   const requery = useRequeryAll();
+  useMutationToast(requery, { key: "query-row", success: (result) => `已排上 ${formatCount(result.data.count)} 张，结果由后台写回。`, failure: false });
   const data = preview.data;
   const unavailable = data !== undefined && !data.query.available ? (data.query.reason ?? "外部查询现在用不了") : null;
   return {
@@ -132,7 +134,6 @@ export function useRequeryAllAction(block: string | null, resetRetry: () => void
         )}
       </ConfirmDialog>
     ),
-    feedback: requery.isSuccess && !open ? <Notice tone="success">已排上 {formatCount(requery.data.data.count)} 张，结果由后台写回。</Notice> : null,
     reset: requery.reset,
   };
 }
@@ -157,6 +158,7 @@ export function useRedoJudgementsAction(block: string | null, resetRetry: () => 
   const [mode, setMode] = useState<JudgementMode>("unsettled");
   const preview = useRedoPreview(open);
   const redo = useRedoJudgements();
+  useMutationToast(redo, { key: "judgement-row", success: (result) => `已放回 ${formatCount(result.data.count)} 项，模型稍后重新判断。`, failure: false });
   const data = preview.data;
   const count = data === undefined ? 0 : mode === "all" ? data.judgement.all : data.judgement.unsettled;
   return {
@@ -179,7 +181,6 @@ export function useRedoJudgementsAction(block: string | null, resetRetry: () => 
         {data === undefined ? <PreviewState preview={preview} /> : <JudgementChoices data={data} mode={mode} onPick={setMode} />}
       </ConfirmDialog>
     ),
-    feedback: redo.isSuccess && !open ? <Notice tone="success">已放回 {formatCount(redo.data.data.count)} 项，模型稍后重新判断。</Notice> : null,
     reset: redo.reset,
   };
 }

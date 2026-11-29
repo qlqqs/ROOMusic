@@ -3,7 +3,7 @@ import { ArrowRight, CircleOff, MoreHorizontal, RefreshCw, ScanSearch, Split, Un
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { Button, ConfirmDialog, FailureNotice, LinkSegments, MenuButton, Notice, Pagination, QueryContent, Skeleton, useTooltip, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, LinkSegments, MenuButton, Pagination, QueryContent, Skeleton, useMutationToast, useTooltip, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { Cover } from "../../catalog";
 import type { CorrectionEntryDTO, CorrectionPageDTO, CorrectionState } from "../api/decoders";
 import { correctionFieldText, correctionForMatchingOnly, correctionSourceText } from "../curation-text";
@@ -91,6 +91,7 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
   const corrections = useCorrections(page, state);
   const revert = useRevertCorrections(refresh);
   const refill = useRefillCorrection();
+  useMutationToast(refill, { success: "已放回待修正，模型稍后会重新修正这个目录。" });
   const [target, setTarget] = useState<CorrectedRelease | "all" | null>(null);
   const summary = corrections.data?.summary;
   const segments: LinkSegment[] = (["active", "inactive"] as const).map((key) => {
@@ -124,8 +125,7 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
           />
         </span>
       </div>
-      {revert.isSuccess && target === null ? <RevertResult reverted={revert.data.data.reverted} skipped={revert.data.data.skipped} onDismiss={revert.reset} /> : null}
-      {refill.isError ? <FailureNotice error={refill.error} context="write" /> : null}
+      {revert.isSuccess && target === null ? <RevertResult reverted={revert.data.data.reverted} skipped={revert.data.data.skipped} /> : null}
       <QueryContent query={corrections} loading={<Skeleton label="正在加载模型修正" lines={4} />}>
         {(data) =>
           data.items.length === 0 ? (
@@ -160,7 +160,6 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
                         {active ? <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销《${title}》的模型修正`} tooltip="撤销这张的模型修正" onClick={() => confirmRevert(item)} /> : null}
                       </span>
                     </div>
-                    {refill.isSuccess && refill.variables === item.release_id ? <Notice tone="success">已放回待修正，模型稍后会重新修正这个目录。</Notice> : null}
                     <ul className={styles.entries}>
                       {item.fields.map((entry) => (
                         <CorrectionEntry key={`${entry.operation_id}:${entry.track_id ?? ""}:${entry.field}:${entry.after}`} entry={entry} />

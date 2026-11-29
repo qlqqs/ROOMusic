@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { describeFailure, errorBodyOf, failureOf } from "../../../shared/api";
-import { Button, FailureNotice, Notice, SecretField, SettingRow, SettingsGroup } from "../../../shared/ui";
+import { Button, Notice, SecretField, SettingRow, SettingsGroup, useMutationToast, useResultToast } from "../../../shared/ui";
 import { decodeProbeFailure, type ProbeResultDTO, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useProbeSettings, useUpdateSettings } from "../hooks/use-agent-settings";
 import { AgentReasoning } from "./agent-reasoning";
@@ -65,9 +65,14 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
   // 这次检测要带的密钥：只在提交时放进来，检测结束就清掉（不进 mutation 的 variables）。
   const secret = useRef<string | null>(null);
   const probe = useProbeSettings(secret);
+  useResultToast(`${probe.status}:${probe.submittedAt}`, () =>
+    probe.isError ? { tone: "error", title: "检测没有通过，原来的设置没有改动", message: probeFailureText(probe.error), requestId: requestIdOf(probe.error) } : null,
+  );
   const probing = useProbePending();
   const update = useUpdateSettings();
   const updateReview = useUpdateSettings();
+  useMutationToast(update, { failure: { title: "没有保存", messages: settingsFailureMessages } });
+  useMutationToast(updateReview, { failure: { title: "审查模型没有保存", messages: settingsFailureMessages } });
   const modelListId = useId();
   const [endpoint, setEndpoint] = useState(settings.endpoint);
   const [key, setKey] = useState("");
@@ -184,11 +189,6 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
           />
         )}
       </SettingRow>
-      {probe.isError ? (
-        <Notice tone="error" title="检测没有通过，原来的设置没有改动" requestId={requestIdOf(probe.error)}>
-          {probeFailureText(probe.error)}
-        </Notice>
-      ) : null}
       {!showResult ? null : failed !== null ? (
         <ProbeResult report={failed.report} probedAt={failed.probedAt} settings={null} />
       ) : (
@@ -220,7 +220,6 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
           </form>
         )}
       </SettingRow>
-      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="没有保存" /> : null}
       <AgentReasoning settings={settings} />
       <SettingRow
         label="审查模型"
@@ -245,7 +244,6 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
           </form>
         )}
       </SettingRow>
-      {updateReview.isError ? <FailureNotice error={updateReview.error} context="write" messages={settingsFailureMessages} title="审查模型没有保存" /> : null}
     </SettingsGroup>
   );
 }

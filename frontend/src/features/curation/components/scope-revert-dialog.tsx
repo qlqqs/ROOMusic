@@ -1,6 +1,6 @@
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, Notice } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice, useResultToast } from "../../../shared/ui";
 import type { RevertScope } from "../api/endpoints";
 import { skippedSummary } from "../curation-text";
 import type { ScopeRevertState } from "../hooks/use-scope-revert";
@@ -77,23 +77,30 @@ function ScopeDescription({ target }: { target: ScopeRevertTarget }) {
 }
 
 /** 撤销完成后的结果：撤了多少、跳过了多少与原因；按批时写这一批的权威总数。 */
-export function ScopeRevertResult({ state, onDismiss }: { state: ScopeRevertState; onDismiss: () => void }) {
-  if (state.phase !== "done") return null;
-  const reasons = skippedSummary(state.skipped);
-  const head = state.batch === null
-    ? `${state.atLeast ? "至少" : ""}撤销了 ${formatCount(state.reverted)} 条`
-    : `这一批共 ${formatCount(state.batch.operations)} 条，已撤销 ${formatCount(state.batch.reverted)} 条`;
-  return (
-    <Notice tone={reasons.length === 0 ? "success" : "info"} action={<Button onClick={onDismiss}>知道了</Button>}>
-      {head}
-      {state.skipped.length === 0 ? "。" : `，跳过 ${formatCount(state.skipped.length)} 条：`}
-      {reasons.length === 0 ? null : (
-        <ul className={styles.resultList}>
-          {reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      )}
-    </Notice>
-  );
+export function ScopeRevertResult({ state }: { state: ScopeRevertState }) {
+  useResultToast(state.phase === "done" ? state : null, () => {
+    if (state.phase !== "done") return null;
+    const reasons = skippedSummary(state.skipped);
+    const head = state.batch === null
+      ? `${state.atLeast ? "至少" : ""}撤销了 ${formatCount(state.reverted)} 条`
+      : `这一批共 ${formatCount(state.batch.operations)} 条，已撤销 ${formatCount(state.batch.reverted)} 条`;
+    return {
+      tone: reasons.length === 0 ? "success" : "info",
+      ...(reasons.length === 0 ? {} : { duration: null }),
+      message: (
+        <>
+          {head}
+          {state.skipped.length === 0 ? "。" : `，跳过 ${formatCount(state.skipped.length)} 条：`}
+          {reasons.length === 0 ? null : (
+            <ul className={styles.resultList}>
+              {reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ),
+    };
+  });
+  return null;
 }

@@ -298,7 +298,6 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
           hideFailure={merging !== null}
           onUnignore={unignore}
           onRetry={() => commands.retry(commands.state.status === "failed" && commands.state.command.kind === "ignore" && lastIgnore !== null ? { onSucceeded: lastIgnore } : undefined)}
-          onDismiss={commands.dismiss}
         />
       )}
       {loadError === null ? null : <FailureNotice error={loadError} action={<Button onClick={() => setLoadError(null)}>关闭</Button>} />}

@@ -103,16 +103,18 @@ function seedAlbums(context: Setup, count = 21) {
 }
 
 describe("艺人治理：预览、确认与恢复", () => {
-  it("合并先说明方向与不可撤销，确认携带双方版本号且成功没有撤销入口", async () => {
+  it("合并先说明方向，确认携带双方版本号，成功提示弹在顶部并带撤销", async () => {
     const context = setup();
     const dialog = await prepareMerge(context);
     expect(dialog.getByRole("status").textContent).toContain(`“待合并艺人”会并入“${context.detail.artist.name}”`);
     expect(dialog.getByRole("status").textContent).toContain("合并之后可以从操作记录撤销。");
     expect(context.api.requestsTo("POST", endpoint("merge"))).toHaveLength(0);
     await context.user.click(dialog.getByRole("button", { name: "合并" }));
-    await screen.findByText(/已把“待合并艺人”并入/);
+    const merged = await screen.findByText(/已把“待合并艺人”并入/);
     expect(context.api.requestsTo("POST", endpoint("merge"))[0]?.body).toEqual({ expected_revision: 1, source_artist_id: otherId, source_expected_revision: 1 });
-    expect(screen.queryByRole("button", { name: /撤销/ })).toBeNull();
+    const toast = within(merged.closest('[role="status"]') as HTMLElement);
+    expect(toast.getByRole("button", { name: "撤销" })).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "提示" })).getByText(/已把“待合并艺人”并入/)).toBeTruthy();
   });
 
   it.each(["aliases", "albums"] as const)("%s 方式预览后拆给新艺人，确认提交同一个范围与 basis", async (mode) => {
@@ -173,7 +175,8 @@ describe("页头“又名”：手动别名与主名", () => {
     expect(screen.queryByRole("list", { name: "又名" })).toBeNull();
     await context.user.click(screen.getByRole("button", { name: "添加别名" }));
     await context.user.type(screen.getByRole("textbox", { name: "添加别名" }), "  短名  {Enter}");
-    await screen.findByText("已添加别名“短名”，按它能搜到这位艺人。可以从操作记录撤销。");
+    const added = await screen.findByText("已添加别名“短名”，按它能搜到这位艺人。");
+    expect(within(added.closest('[role="status"]') as HTMLElement).getByRole("button", { name: "撤销" })).toBeTruthy();
     expect(context.api.requestsTo("POST", endpoint("aliases"))[0]?.body).toEqual({ expected_revision: 1, name: "短名" });
     expect(context.api.requestsTo("POST", endpoint("aliases"))[0]?.headers.get("Idempotency-Key")).toBeTruthy();
     // 添加后输入框收起，手动别名的读屏名带“手动添加”。
@@ -195,7 +198,7 @@ describe("页头“又名”：手动别名与主名", () => {
 
     await context.user.click(await within(await aliasList()).findByRole("button", { name: "短名（手动添加）" }));
     await context.user.click(await screen.findByRole("menuitem", { name: "删除别名" }));
-    await screen.findByText("已删除别名“短名”。可以从操作记录撤销。");
+    await screen.findByText("已删除别名“短名”。");
     expect(context.api.requestsTo("DELETE", new RegExp(`^/api/v1/artists/${primary}/aliases/[^/]+$`))[0]?.body).toEqual({ expected_revision: 4 });
     await waitFor(() => expect(screen.queryByRole("list", { name: "又名" })).toBeNull());
   });
@@ -425,7 +428,7 @@ describe("候选和操作记录", () => {
     await context.user.click(dialog.getByRole("radio", { name: `${pair.left.name}${artistMetaText(pair.left)}` }));
     await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: `合并到 ${pair.left.name}` }).disabled).toBe(false));
     await context.user.click(dialog.getByRole("button", { name: `合并到 ${pair.left.name}` }));
-    const success = await screen.findByText(`已把“${pair.right.name}”并入“${pair.left.name}”，“${pair.right.name}”成为别名。可以从操作记录撤销。`);
+    const success = await screen.findByText(`已把“${pair.right.name}”并入“${pair.left.name}”，“${pair.right.name}”成为别名。`);
     const notice = within(success.closest('[role="status"]') as HTMLElement);
     expect(notice.getByRole("link", { name: `打开“${pair.left.name}”` }).getAttribute("href")).toBe(`/artists/${pair.left.id}`);
     expect(context.api.requestsTo("POST", `/api/v1/artists/${pair.left.id}/merge`)[0]?.body).toEqual({ expected_revision: 1, source_artist_id: pair.right.id, source_expected_revision: 1 });

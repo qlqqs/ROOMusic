@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ScanLine, Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, ProcessAction, ProcessRow } from "../../../shared/ui";
+import { Button, ConfirmDialog, ProcessAction, ProcessRow, useMutationToast } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
 import { useActiveScan } from "../hooks/use-active-scan";
 import { summarizeRoots, useRoots } from "../hooks/use-roots";
@@ -99,10 +99,10 @@ export function ScanRows() {
 /** “停止扫描”：请求被接受后按钮停用并改名“正在停止扫描”，终态以后续读取为准；失败提示排在扫描行下方。 */
 function StopScan({ scanId, requested }: { scanId: string; requested: boolean }) {
   const cancel = useCancelScan(scanId);
+  useMutationToast(cancel, { failure: { messages: scanFailureMessages } });
   return (
     <>
       <Button variant="icon" icon={<Square size={14} />} label={requested ? "正在停止扫描" : "停止扫描"} busy={cancel.isPending} disabled={requested} onClick={() => cancel.mutate()} />
-      {cancel.isError ? <FailureNotice error={cancel.error} context="write" messages={scanFailureMessages} /> : null}
     </>
   );
 }

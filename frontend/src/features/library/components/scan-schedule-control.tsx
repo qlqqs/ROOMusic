@@ -1,6 +1,6 @@
 import { failureOf } from "../../../shared/api";
 import { Clock } from "lucide-react";
-import { Button, Notice, ProcessRow, Switch, VisuallyHidden } from "../../../shared/ui";
+import { Button, ProcessRow, Switch, ToastButton, useResultToast, VisuallyHidden } from "../../../shared/ui";
 import type { ScanScheduleDTO } from "../api/decoders";
 import { useSaveScanSchedule, useScanSchedule } from "../hooks/use-scan-schedule";
 import styles from "./scan-schedule-control.module.css";
@@ -21,13 +21,16 @@ export function ScanScheduleControl() {
   );
 }
 
-/** 保存中显示正在保存的值；失败时回到服务器上的值，提示一句并可用同样的值重试。 */
+/** 保存中显示正在保存的值；失败时回到服务器上的值，弹出提示并可用同样的值重试。 */
 function ScheduleRow({ saved }: { saved: ScanScheduleDTO }) {
   const save = useSaveScanSchedule();
   const shown = save.isPending ? save.variables : saved;
   const change = (next: Partial<ScanScheduleDTO>) => save.mutate({ ...shown, ...next });
   const failure = save.isError ? failureOf(save.error) : null;
   const requestId = failure === null || failure.kind === "aborted" || failure.requestId === "" ? null : failure.requestId;
+  useResultToast(failure, () =>
+    save.isError ? { key: "scan-schedule", tone: "error", message: "自动扫描的设置没保存上。", requestId, action: <ToastButton onClick={() => save.mutate(save.variables)}>重试</ToastButton> } : null,
+  );
 
   return (
     <ProcessRow
@@ -50,13 +53,6 @@ function ScheduleRow({ saved }: { saved: ScanScheduleDTO }) {
         )
       }
       action={<Switch aria-label="每天自动扫描" checked={shown.enabled} onChange={(enabled) => change({ enabled })} />}
-      feedback={
-        save.isError ? (
-          <Notice tone="error" requestId={requestId} action={<Button onClick={() => save.mutate(save.variables)}>重试</Button>}>
-            没保存上。
-          </Notice>
-        ) : null
-      }
     />
   );
 }

@@ -24,7 +24,7 @@ const icons = {
 
 /**
  * 行内状态或错误。状态由图标与文字表达，不靠颜色；错误用 role="alert" 立即播报，
- * 其余用 role="status"。结果就近显示在操作区，不使用全局 toast。请求 ID 平时不显示，由行尾的图标按钮复制。
+ * 其余用 role="status"。用于页面状态、对话框里的错误与加载失败；操作的结果改用顶部弹出提示（toast.tsx）。请求 ID 平时不显示，由行尾的图标按钮复制。
  */
 export function Notice({ tone = "info", title, children, requestId = null, action }: NoticeProps) {
   const Icon = icons[tone];
@@ -50,7 +50,7 @@ const COPIED_MS = 2000;
  * 复制错误编号。经 http 局域网地址打开时浏览器不给剪贴板：改为在按钮旁显示编号并选中，方便手动复制。
  * 复制成功后图标换成对勾两秒，读屏名同步变成“已复制错误编号”。
  */
-function RequestIdButton({ requestId }: { requestId: string }) {
+export function RequestIdButton({ requestId }: { requestId: string }) {
   const [state, setState] = useState<"idle" | "copied" | "shown">("idle");
   const text = useRef<HTMLElement>(null);
   useEffect(() => {

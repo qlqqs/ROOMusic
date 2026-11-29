@@ -7,6 +7,7 @@ import { parseMatchesSearch, type MatchesSearch } from "../features/curation";
 import { parseArtistDetailSearch, parseArtistsSearch, type ArtistDetailSearch, type ArtistsSearch } from "../features/artists";
 import { parsePageParam } from "../shared/lib/pagination";
 import { isUuid } from "../shared/lib/ids";
+import { ToastViewport } from "../shared/ui";
 import { AuthenticatedLayout } from "./shell/authenticated-layout";
 import { AccountPage } from "./routes/account-page";
 import { AdminGate } from "./routes/admin-gate";
@@ -55,8 +56,18 @@ export type RouterContext = { session: SessionController };
 
 // 路由只拥有 URL、导航与守卫；服务器状态由 Query 缓存，路由不使用 loader。
 // 守卫读取会话控制器的当前状态，会话变化时由应用调用 router.invalidate() 重新执行。
+/** 根布局：页面与顶部的短时提示（提示放在路由里，里面的链接才能用）。 */
+function RootLayout() {
+  return (
+    <>
+      <Outlet />
+      <ToastViewport />
+    </>
+  );
+}
+
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: Outlet,
+  component: RootLayout,
   notFoundComponent: NotFoundPage,
 });
 

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, MoreHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MenuButton, Notice, Panel, QueryContent, Skeleton, useShelf } from "../../../shared/ui";
+import { MenuButton, Panel, QueryContent, Skeleton, useShelf, useToast } from "../../../shared/ui";
 import type { RecentReleaseDTO } from "../api/decoders";
 import { useClearPlayHistory } from "../hooks/use-clear-play-history";
 import { useRecentReleases } from "../hooks/use-recent-releases";
@@ -33,6 +33,7 @@ export function RecentPlaysPanel({ renderCardAction, status }: RecentPlaysPanelP
   const shelf = useShelf("最近播放");
   const [confirming, setConfirming] = useState(false);
   const [cleared, setCleared] = useState(false);
+  const toast = useToast();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusHeadingOnClose = useRef(false);
 
@@ -71,7 +72,6 @@ export function RecentPlaysPanel({ renderCardAction, status }: RecentPlaysPanelP
           ) : undefined
         }
       >
-        {cleared && !hasHistory ? <Notice tone="success">已清除你的播放历史。</Notice> : null}
         <QueryContent query={recent} loading={<Skeleton label="正在加载最近播放" lines={3} />}>
           {(data) =>
             data.items.length === 0 ? (
@@ -94,6 +94,7 @@ export function RecentPlaysPanel({ renderCardAction, status }: RecentPlaysPanelP
           clear.clear({
             onSucceeded: () => {
               setCleared(true);
+              toast.show({ tone: "success", message: "已清除你的播放历史。" });
               focusHeadingOnClose.current = true;
               close();
             },

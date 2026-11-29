@@ -1,5 +1,5 @@
 import { formatCount } from "../../../shared/lib/number";
-import { Button, ConfirmDialog, FailureNotice, Notice } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice, useResultToast } from "../../../shared/ui";
 import type { RelaxedMatchCountsDTO, RelaxedScope } from "../api/decoders";
 import { skippedSummary } from "../curation-text";
 import type { RelaxedRevertState } from "../hooks/use-relaxed-matches";
@@ -49,20 +49,28 @@ export function RelaxedRevertDialog({
   );
 }
 
-export function RelaxedRevertResult({ state, onDismiss }: { state: RelaxedRevertState; onDismiss: () => void }) {
-  if (state.phase !== "done") return null;
-  const reasons = skippedSummary(state.skipped);
-  return (
-    <Notice tone={reasons.length === 0 ? "success" : "info"} action={<Button onClick={onDismiss}>知道了</Button>}>
-      {`${state.atLeast ? "至少" : ""}撤销了 ${formatCount(state.releases)} 张`}
-      {state.skipped.length === 0 ? "。" : `，跳过 ${formatCount(state.skipped.length)} 项：`}
-      {reasons.length === 0 ? null : (
-        <ul className={styles.resultList}>
-          {reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      )}
-    </Notice>
-  );
+/** 撤销做完的结果弹在顶部：撤了多少张、跳过了几项与原因（有跳过时不自动消失）。 */
+export function RelaxedRevertResult({ state }: { state: RelaxedRevertState }) {
+  useResultToast(state.phase === "done" ? state : null, () => {
+    if (state.phase !== "done") return null;
+    const reasons = skippedSummary(state.skipped);
+    return {
+      tone: reasons.length === 0 ? "success" : "info",
+      ...(reasons.length === 0 ? {} : { duration: null }),
+      message: (
+        <>
+          {`${state.atLeast ? "至少" : ""}撤销了 ${formatCount(state.releases)} 张`}
+          {state.skipped.length === 0 ? "。" : `，跳过 ${formatCount(state.skipped.length)} 项：`}
+          {reasons.length === 0 ? null : (
+            <ul className={styles.resultList}>
+              {reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ),
+    };
+  });
+  return null;
 }

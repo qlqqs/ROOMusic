@@ -5,7 +5,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
 import { formatDateTime, UNKNOWN_TIME } from "../../../shared/lib/time";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, FailureNotice, Page, Panel, QueryContent, Skeleton } from "../../../shared/ui";
+import { Button, Page, Panel, QueryContent, Skeleton, ToastButton, useMutationToast } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
 import { useCancelScan } from "../hooks/use-scan-commands";
 import { useScan } from "../hooks/use-scan";
@@ -51,6 +51,7 @@ function ScanFacts({ scan }: { scan: ScanDTO }) {
 function CancelScan({ scanId }: { scanId: string }) {
   const cancel = useCancelScan(scanId);
   const request = () => cancel.mutate();
+  useMutationToast(cancel, { failure: { messages: scanFailureMessages, action: <ToastButton onClick={request}>重试</ToastButton> } });
   return (
     <div className={styles.cancel}>
       <div>
@@ -58,9 +59,6 @@ function CancelScan({ scanId }: { scanId: string }) {
           {cancel.isPending ? "正在请求取消…" : "取消扫描"}
         </Button>
       </div>
-      {cancel.isError ? (
-        <FailureNotice error={cancel.error} context="write" messages={scanFailureMessages} action={<Button onClick={request}>重试</Button>} />
-      ) : null}
     </div>
   );
 }

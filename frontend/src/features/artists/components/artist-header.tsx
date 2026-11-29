@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, Notice } from "../../../shared/ui";
+import { useResultToast } from "../../../shared/ui";
 import { ArtistMeta, artistRoleLabels, type ArtistSummaryDTO } from "../../catalog";
 import type { ArtistBioDTO, ArtistImageDTO, ArtistLinksDTO, ArtistTrackRole } from "../api/decoders";
 import type { ArtistMediaControls } from "../hooks/use-artist-media";
@@ -45,6 +45,13 @@ export function ArtistHeader({
   media?: ArtistMediaControls | null;
 }) {
   const roles = headerRolesOf(trackRoles);
+  // 图片、简介与对应写入的失败弹在顶部；弹出后清掉，同样的失败再发生时还会弹。
+  useResultToast(media?.error ?? null, () => {
+    if (media === null || media.error === null) return null;
+    const message = media.error;
+    media.dismissError();
+    return { key: "artist-media", tone: "error", message };
+  });
   return (
     <header className={styles.container}>
       <Link to="/artists" className={styles.back} aria-label="返回艺人列表">
@@ -79,11 +86,6 @@ export function ArtistHeader({
           <div className={styles.actions}>{actions}</div>
         </div>
       </div>
-      {media?.error ? (
-        <Notice tone="error" action={<Button onClick={media.dismissError}>知道了</Button>}>
-          {media.error}
-        </Notice>
-      ) : null}
       <ArtistBio bio={bio} media={media} />
       {media?.pendingReject ? <UndoCapsule pending={media.pendingReject} onUndo={media.undoReject} /> : null}
     </header>

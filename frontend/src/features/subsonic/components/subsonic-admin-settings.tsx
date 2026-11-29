@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ConfirmDialog, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
 import { useSetSubsonicEnabled, useSubsonicSettings } from "../hooks/use-subsonic";
 
 /**
@@ -9,16 +9,15 @@ export function SubsonicAdminSettings() {
   const settings = useSubsonicSettings();
   const update = useSetSubsonicEnabled();
   const [confirmOff, setConfirmOff] = useState(false);
+  // 关闭时的失败留在确认对话框里，其余弹在顶部。
+  useMutationToast(update, { failure: confirmOff ? false : { title: "开关没有改成" } });
   return (
     <QueryContent query={settings} loading={<Skeleton label="正在加载第三方客户端设置" lines={2} />}>
       {(data) => {
         const enabled = update.isPending ? update.variables : data.enabled;
         return (
           <>
-            <SettingsGroup
-              title="Subsonic 兼容接口"
-              footer={update.isError && !confirmOff ? <FailureNotice error={update.error} context="write" title="开关没有改成" /> : undefined}
-            >
+            <SettingsGroup title="Subsonic 兼容接口">
               <SettingRow
                 label="允许第三方客户端连接"
                 description="Symfonium、Feishin、Amperfy 等客户端可以用成员的用户名和登录密码连接。"

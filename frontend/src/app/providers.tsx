@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { SessionProvider, useSession } from "../features/auth";
+import { ToastProvider } from "../shared/ui";
 import { ServiceUnavailablePage } from "./routes/service-unavailable-page";
 import { Splash } from "./routes/splash";
 import type { AppRuntime } from "./runtime";
@@ -19,7 +20,9 @@ export function AppRoot({ runtime }: { runtime: AppRuntime }) {
   return (
     <QueryClientProvider client={runtime.queryClient}>
       <SessionProvider controller={runtime.session}>
-        <AppGate runtime={runtime} />
+        <ToastProvider>
+          <AppGate runtime={runtime} />
+        </ToastProvider>
       </SessionProvider>
     </QueryClientProvider>
   );

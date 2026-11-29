@@ -76,7 +76,7 @@ describe("全库处理：单独重做各环节", () => {
     expect(confirm.disabled).toBe(false);
     await user.click(confirm);
     const table = await processing();
-    expect(await table.findByText("已排上 7 个目录，模型稍后重新修正。")).toBeTruthy();
+    expect(await screen.findByText("已排上 7 个目录，模型稍后重新修正。")).toBeTruthy();
     expect(await table.findByText("待重新修正 7 个")).toBeTruthy();
     const requests = api.requestsTo("POST", `${base}/corrections/redo`);
     expect(requests).toHaveLength(1);
@@ -99,7 +99,7 @@ describe("全库处理：单独重做各环节", () => {
     expect((await processing()).queryByText(/^已排上 7 个目录/)).toBeNull();
   });
 
-  it("先重新修正搁置的目录再全部重新修正，行下方显示最新提交的结果", async () => {
+  it("先重新修正搁置的目录再全部重新修正，顶部只留最新提交的结果", async () => {
     const { curation } = setup();
     curation.corrections.progress.shelved = 2;
     const user = userEvent.setup();
@@ -110,7 +110,7 @@ describe("全库处理：单独重做各环节", () => {
     await user.click(again);
     const retryNotice = "已放回待修正，模型稍后会重新修正这些目录。";
     const redoNotice = "已排上 7 个目录，模型稍后重新修正。";
-    expect(await table.findByText(retryNotice)).toBeTruthy();
+    expect(await screen.findByText(retryNotice)).toBeTruthy();
     await waitFor(() => expect(again.getAttribute("aria-disabled")).toBe("true"));
 
     // 全部重做后刷新时，后台又有目录搁置，可以再次只处理搁置项。
@@ -118,14 +118,14 @@ describe("全库处理：单独重做各环节", () => {
     const dialog = await openDialog(user, "全部重新修正");
     await dialog.findByText("交给模型重新修正，排在平时的整理之后。");
     await user.click(dialog.getByRole("button", { name: "全部重新修正" }));
-    expect(await table.findByText(redoNotice)).toBeTruthy();
-    expect(table.queryByText(retryNotice)).toBeNull();
+    expect(await screen.findByText(redoNotice)).toBeTruthy();
+    expect(screen.queryByText(retryNotice)).toBeNull();
 
     await table.findByText("搁置 1 个目录 · 待重新修正 7 个");
     // 下拉保持上次的选择（全部重新修正），切回“重新修正”再开始。
     await user.click(await processStart(table, "重新修正"));
-    expect(await table.findByText(retryNotice)).toBeTruthy();
-    expect(table.queryByText(redoNotice)).toBeNull();
+    expect(await screen.findByText(retryNotice)).toBeTruthy();
+    expect(screen.queryByText(redoNotice)).toBeNull();
   });
 
   it("全部重新查询说明重查与保留的张数、有红色警告，确认后按 all 提交", async () => {
@@ -140,7 +140,7 @@ describe("全库处理：单独重做各环节", () => {
     expect(warning.closest("p")?.classList.contains(redoStyles.caution ?? "")).toBe(true);
     await user.click(dialog.getByRole("button", { name: "全部重新查询" }));
 
-    expect(await (await processing()).findByText("已排上 11 张，结果由后台写回。")).toBeTruthy();
+    expect(await screen.findByText("已排上 11 张，结果由后台写回。")).toBeTruthy();
     const requests = api.requestsTo("POST", `${base}/requery`);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body).toEqual({ scope: "all" });
@@ -183,7 +183,7 @@ describe("全库处理：单独重做各环节", () => {
     }
     await user.click(dialog.getByRole("button", { name: "重新判断" }));
 
-    expect(await (await processing()).findByText(`已放回 ${count} 项，模型稍后重新判断。`)).toBeTruthy();
+    expect(await screen.findByText(`已放回 ${count} 项，模型稍后重新判断。`)).toBeTruthy();
     const requests = api.requestsTo("POST", `${base}/judgements/redo`);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body).toEqual({ mode });

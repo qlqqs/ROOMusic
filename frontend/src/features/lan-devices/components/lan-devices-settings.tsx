@@ -1,7 +1,7 @@
 import { MoreHorizontal, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useMembers } from "../../members";
-import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, TextField } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, TextField, useMutationToast } from "../../../shared/ui";
 import type { AirPlayFormatDTO, CastFormatDTO, LanDeviceDTO, LanDeviceSettingsChange, LanDeviceSettingsDTO, SlimProtoFormatDTO } from "../api/decoders";
 import { useAddLanDevice, useFinishAirPlayPairing, useLanDevices, useLanDeviceSettings, usePutAirPlayFormat, usePutCastFormat, usePutSlimProtoFormat, usePutLanDeviceGrants, useRemoveLanDevice, useStartAirPlayPairing, useUpdateLanDeviceSettings } from "../hooks/use-lan-devices";
 import styles from "./lan-devices-settings.module.css";
@@ -59,11 +59,12 @@ function deviceDescription(device: LanDeviceDTO): string {
 export function LanDevicesSettings() {
   const settings = useLanDeviceSettings();
   const update = useUpdateLanDeviceSettings();
+  useMutationToast(update, { failure: { title: "开关没有改成" } });
   const pending = update.isPending ? update.variables : undefined;
   const value = (key: keyof LanDeviceSettingsChange, current: boolean) => pending?.[key] ?? current;
   return (
     <>
-      <SettingsGroup title="局域网设备" footer={update.isError ? <FailureNotice error={update.error} context="write" title="开关没有改成" /> : undefined}>
+      <SettingsGroup title="局域网设备">
         <QueryContent query={settings} loading={<Skeleton label="正在加载设置" lines={2} />}>
           {(data) => (
             <>
@@ -124,6 +125,7 @@ export function LanDevicesSettings() {
 function DeviceList({ settings }: { settings: LanDeviceSettingsDTO }) {
   const devices = useLanDevices(settings.enabled);
   const remove = useRemoveLanDevice();
+  useMutationToast(remove, { failure: { title: "设备没有移除" } });
   const [adding, setAdding] = useState(false);
   const [granting, setGranting] = useState<LanDeviceDTO | null>(null);
   const [formatting, setFormatting] = useState<LanDeviceDTO | null>(null);
@@ -132,7 +134,6 @@ function DeviceList({ settings }: { settings: LanDeviceSettingsDTO }) {
     <SettingsGroup
       title="设备"
       action={<Button icon={<Plus size={16} />} onClick={() => setAdding(true)} disabled={!settings.enabled}>手动添加</Button>}
-      footer={remove.isError ? <FailureNotice error={remove.error} context="write" title="设备没有移除" /> : undefined}
     >
       <QueryContent query={devices} loading={<Skeleton label="正在加载设备" lines={3} />}>
         {(items) =>

@@ -4,7 +4,7 @@ import { Fragment, useState } from "react";
 import { failureOf } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, FailureNotice, IconLink, Notice, Skeleton, StatusTag, TextArea, VisuallyHidden } from "../../../shared/ui";
+import { Button, FailureNotice, IconLink, Notice, Skeleton, StatusTag, TextArea, ToastButton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import { Cover, useRelease } from "../../catalog";
 import { sourceName } from "../../governance";
 import type { ExternalMatchPreviewDTO, MatchCandidateDTO, ReleaseMatchResultDTO } from "../api/decoders";
@@ -314,9 +314,10 @@ function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onConfirm: 
   );
 }
 
-/** 重新查询（只走程序）：进行中图标转动；受理后说明已排上，结果由后台写回。 */
+/** 重新查询（只走程序）：进行中图标转动；受理后弹出说明已排上，结果由后台写回。 */
 function useRecheck({ releaseId, checkedAt }: { releaseId: string; checkedAt: string | null }) {
   const recheck = useRecheckRelease(releaseId);
+  useMutationToast(recheck, { success: { tone: "info", message: "已排上重新查询，结果由后台写回。" } });
   return {
     button: (
       <span className={styles.recheck} data-spinning={recheck.isPending ? "" : undefined}>
@@ -331,11 +332,6 @@ function useRecheck({ releaseId, checkedAt }: { releaseId: string; checkedAt: st
         />
       </span>
     ),
-    notice: recheck.isError ? (
-      <FailureNotice error={recheck.error} context="write" />
-    ) : recheck.isSuccess ? (
-      <Notice tone="info">已排上重新查询，结果由后台写回。</Notice>
-    ) : null,
   };
 }
 
@@ -373,6 +369,48 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
     picked: select.isSuccess ? select.variables.externalId : null,
     failed: select.isError ? { externalId: select.variables.externalId, corroboration } : null,
   };
+  // 选定、按组对应、确认不对应与撤销的结果弹在顶部；成功带“在操作记录里查看”或“撤销”，有下一项时带“下一项”。
+  const next = onNext === undefined ? null : <ToastButton onClick={onNext}>下一项</ToastButton>;
+  const operationsLink = (
+    <Link to="/settings/operations" search={{ release: releaseId }}>
+      在操作记录里查看
+    </Link>
+  );
+  const staleMessages = { item_stale: "候选已经变了，页面刷新后请再看一下。" };
+  useMutationToast(select, {
+    key: TOAST_KEY,
+    success: () => ({ tone: "success", message: "已选这一版，封面、歌词与信息会在后台补上。", action: <>{operationsLink}{next}</> }),
+    // 证据不够时在候选行里说明，不弹。
+    failure: corroboration ? false : { messages: staleMessages },
+  });
+  useMutationToast(external.apply, {
+    key: TOAST_KEY,
+    success: (data) => ({
+      tone: "success",
+      message: data.level === "release_group" ? "已按组对应：只认到外部专辑，信息会在后台补上。" : "已对应到这一版，封面、歌词与信息会在后台补上。",
+      action: <>{operationsLink}{next}</>,
+    }),
+    failure: { messages: staleMessages },
+  });
+  useMutationToast(dismiss, {
+    key: TOAST_KEY,
+    success: (data) => ({
+      tone: "success",
+      message: "已确认不对应，不再列为待处理；本地文件变了才会重新识别。",
+      action: (
+        <>
+          <ToastButton onClick={() => undo.mutate(data.operation_id)}>撤销</ToastButton>
+          {next}
+        </>
+      ),
+    }),
+    failure: { messages: { item_stale: "候选或本地文件已经变了，页面刷新后请再看一下。" } },
+  });
+  useMutationToast(undo, {
+    key: TOAST_KEY,
+    success: "已撤销，这张专辑回到待处理。",
+    failure: { messages: { revert_conflict: "之后又有了新的处理，不能直接撤销；请到操作记录里查看。" } },
+  });
 
   if (conflict === undefined) {
     if (results.isPending) return <Skeleton label="正在加载这张专辑的候选" lines={6} />;
@@ -397,27 +435,6 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
     setGroupMbid(null);
     external.preview.reset();
   };
-  const done = (text: string, operationId: string | null) => (
-    <Notice
-      tone="success"
-      action={
-        <span className={styles.noticeActions}>
-          {operationId === null ? (
-            <Link to="/settings/operations" search={{ release: releaseId }}>
-              在操作记录里查看
-            </Link>
-          ) : (
-            <Button icon={<Undo2 size={16} />} busy={undo.isPending} onClick={() => undo.mutate(operationId)}>
-              撤销
-            </Button>
-          )}
-          {onNext === undefined ? null : <Button onClick={onNext}>下一项</Button>}
-        </span>
-      }
-    >
-      {text}
-    </Notice>
-  );
   const title = local.title === "" ? "（无标题）" : local.title;
   const facts = [release.data?.year === null || release.data?.year === undefined ? "" : String(release.data.year), release.data?.media_type ?? "", release.data?.edition ?? ""].filter((part) => part !== "");
   const groups = groupCandidates(conflict.candidates, local.trackCount);
@@ -462,27 +479,6 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
           {recheck.button}
         </div>
       </header>
-      {recheck.notice}
-      {pick.picked === null ? null : (
-        <Notice
-          tone="success"
-          action={
-            <span className={styles.noticeActions}>
-              <Link to="/settings/operations" search={{ release: releaseId }}>
-                在操作记录里查看
-              </Link>
-              {onNext === undefined ? null : <Button onClick={onNext}>下一项</Button>}
-            </span>
-          }
-        >
-          已选这一版，封面、歌词与信息会在后台补上。
-        </Notice>
-      )}
-      {select.isError && !corroboration ? <FailureNotice error={select.error} context="write" messages={{ item_stale: "候选已经变了，页面刷新后请再看一下。" }} /> : null}
-      {external.apply.isSuccess ? done(external.apply.data.level === "release_group" ? "已按组对应：只认到外部专辑，信息会在后台补上。" : "已对应到这一版，封面、歌词与信息会在后台补上。", null) : null}
-      {dismiss.isSuccess && !undo.isSuccess ? done("已确认不对应，不再列为待处理；本地文件变了才会重新识别。", dismiss.data.operation_id) : null}
-      {undo.isSuccess ? <Notice tone="success">已撤销，这张专辑回到待处理。</Notice> : null}
-      {undo.isError ? <FailureNotice error={undo.error} context="write" messages={{ revert_conflict: "之后又有了新的处理，不能直接撤销；请到操作记录里查看。" }} /> : null}
       {dismissal !== null && !undo.isSuccess && !dismiss.isSuccess ? (
         <Notice
           tone="info"
@@ -528,14 +524,12 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
           <Skeleton label="正在预览按组对应" lines={3} />
         ) : (
           <>
-            {external.apply.isError ? <FailureNotice error={external.apply.error} context="write" messages={{ item_stale: "候选已经变了，页面刷新后请再看一下。" }} /> : null}
             <GroupMatchPreview preview={external.preview.data} busy={external.apply.isPending} onCancel={closePanel} onConfirm={() => groupMbid !== null && external.apply.mutate(groupMbid)} />
           </>
         )
       ) : null}
       {panel === "dismiss" && snapshotId !== null && !dismiss.isSuccess ? (
         <>
-          {dismiss.isError ? <FailureNotice error={dismiss.error} context="write" messages={{ item_stale: "候选或本地文件已经变了，页面刷新后请再看一下。" }} /> : null}
           <DismissForm busy={dismiss.isPending} onCancel={() => setPanel(null)} onConfirm={(reason) => dismiss.mutate({ source: conflict.source, snapshotId, reason })} />
         </>
       ) : null}
@@ -550,3 +544,5 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
     </article>
   );
 }
+
+const TOAST_KEY = "conflict-detail";

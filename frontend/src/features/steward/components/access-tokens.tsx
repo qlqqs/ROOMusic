@@ -1,6 +1,6 @@
 import { KeyRound, Plus } from "lucide-react";
 import { useState } from "react";
-import { Button, ConfirmDialog, EmptyState, FailureNotice, Notice, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Button, ConfirmDialog, EmptyState, Notice, QueryContent, SettingsGroup, Skeleton, useMutationToast } from "../../../shared/ui";
 import { MAX_TOKENS, type TokenDTO } from "../api/decoders";
 import { useAccessTokens, useCreateToken, useRevokeToken } from "../hooks/use-access-tokens";
 import { CreateTokenDialog } from "./create-token-dialog";
@@ -16,6 +16,10 @@ export function AccessTokens() {
   const tokens = useAccessTokens();
   const create = useCreateToken();
   const revoke = useRevokeToken();
+  useMutationToast(revoke, {
+    success: () => `已吊销令牌“${revoke.variables?.name ?? ""}”，用它的客户端不能再连接。`,
+    failure: { title: "没有吊销成功", messages: tokenFailureMessages },
+  });
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<TokenDTO | null>(null);
   const available = tokens.data?.available ?? false;
@@ -44,14 +48,6 @@ export function AccessTokens() {
           </Button>
         }
       >
-        {revoke.isSuccess ? (
-          <Notice tone="success" action={<Button onClick={revoke.reset}>关闭</Button>}>
-            已吊销令牌“{revoke.variables.name}”，用它的客户端不能再连接。
-          </Notice>
-        ) : null}
-        {revoke.isError && revoking === null ? (
-          <FailureNotice error={revoke.error} context="write" messages={tokenFailureMessages} title="没有吊销成功" action={<Button onClick={revoke.reset}>关闭</Button>} />
-        ) : null}
         <QueryContent query={tokens} loading={<Skeleton label="正在加载令牌" lines={3} />}>
           {(data) => (
             <>

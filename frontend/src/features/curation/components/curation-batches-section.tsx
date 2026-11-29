@@ -72,7 +72,7 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
       title="批次"
       footer={
         <>
-          <ScopeRevertResult state={revert.state} onDismiss={revert.reset} />
+          <ScopeRevertResult state={revert.state} />
           <div className={styles.footerRow}>
             <Link to="/settings/operations" search={{ source: "curation" }}>
               查看全部自动修改

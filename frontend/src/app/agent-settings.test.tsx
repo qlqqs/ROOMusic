@@ -112,7 +112,7 @@ describe("设置 › Agent › 联网搜索（C8）", () => {
     expect(await group("联网搜索").findByText("已保存")).toBeTruthy();
     await waitFor(() => expect((test as HTMLButtonElement).disabled).toBe(false));
     await userEvent.click(test);
-    expect(await group("联网搜索").findByText("这次搜到 3 条结果。")).toBeTruthy();
+    expect(await screen.findByText("这次搜到 3 条结果。")).toBeTruthy();
     expect(api.requestsTo("POST", searchTestPath).map((request) => request.body ?? null)).toEqual([null]);
   });
 
@@ -120,10 +120,10 @@ describe("设置 › Agent › 联网搜索（C8）", () => {
     const { state } = await openSearch({ settings: settingsOf({ search_source: "searxng", searxng_url: "http://192.168.1.30:8888" }) });
     state.searchTestResult = { ok: false, code: "searxng_json_disabled" };
     await userEvent.click(await group("联网搜索").findByRole("button", { name: "测试搜索" }));
-    expect(await group("联网搜索").findByText(/这个实例没有开启 JSON 输出/)).toBeTruthy();
+    expect(await screen.findByText(/这个实例没有开启 JSON 输出/)).toBeTruthy();
     state.searchTestResult = { ok: false, code: "search_quota_exceeded" };
     await userEvent.click(group("联网搜索").getByRole("button", { name: "测试搜索" }));
-    expect(await group("联网搜索").findByText("搜索服务的额度用完了，或者超出了套餐的限制。")).toBeTruthy();
+    expect(await screen.findByText("搜索服务的额度用完了，或者超出了套餐的限制。")).toBeTruthy();
   });
 
   it("Tavily 密钥：保存时作为 search_key 提交，之后只显示末四位，不留在页面与 mutation 缓存里；可以清除", async () => {
@@ -181,8 +181,8 @@ describe("设置 › Agent › 联网搜索（C8）", () => {
     await userEvent.click(await group("联网搜索").findByRole("radio", { name: /^自己的 SearXNG/ }));
     await userEvent.type(screen.getByLabelText("SearXNG 地址"), "http://192.168.1.30:8888");
     await userEvent.click(group("联网搜索").getByRole("button", { name: "保存" }));
-    expect(await group("联网搜索").findByText(/成员的 SearXNG 地址只能是公网地址/)).toBeTruthy();
-    expect(group("联网搜索").getByText("联网搜索没有保存")).toBeTruthy();
+    expect(await screen.findByText(/成员的 SearXNG 地址只能是公网地址/)).toBeTruthy();
+    expect(screen.getByText("联网搜索没有保存")).toBeTruthy();
   });
 });
 

@@ -1,4 +1,4 @@
-import { FailureNotice, SettingRow } from "../../../shared/ui";
+import { SettingRow, useMutationToast } from "../../../shared/ui";
 import { useSetJukeboxZone } from "../hooks/use-subsonic";
 import styles from "./subsonic.module.css";
 
@@ -13,6 +13,7 @@ const AUTO = "";
  */
 export function JukeboxZoneRow({ saved, zones }: { saved: string | null; zones: readonly JukeboxZoneOption[] | null }) {
   const save = useSetJukeboxZone();
+  useMutationToast(save, { failure: { title: "没有保存点唱机控制", messages: { not_found: "这个播放区已经不存在。" } } });
   const shown = save.isPending ? save.variables : saved;
   const options = zones ?? [];
   const missing = shown !== null && !options.some((zone) => zone.id === shown);
@@ -39,7 +40,6 @@ export function JukeboxZoneRow({ saved, zones }: { saved: string | null; zones: 
             ))}
             {missing ? <option value={shown}>已选的播放区</option> : null}
           </select>
-          {save.isError ? <FailureNotice error={save.error} context="write" title="没有保存点唱机控制" messages={{ not_found: "这个播放区已经不存在。" }} /> : null}
         </span>
       )}
     </SettingRow>
