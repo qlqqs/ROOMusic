@@ -28,3 +28,11 @@ func TestIssueReviewRequestFingerprint(t *testing.T) {
 		t.Error("an issue-review fingerprint equals a group-change fingerprint")
 	}
 }
+
+func TestReviewableReleaseIssueKeys(t *testing.T) {
+	for _, issue := range []string{"unidentified", "correction_shelved"} {
+		if !ReviewableIssue(issue) || ReviewableIssue(issue+":title") {
+			t.Errorf("%s 应当只接受发行级核对键", issue)
+		}
+	}
+}

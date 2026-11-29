@@ -1,0 +1,80 @@
+{
+  "body": {
+    "items": [
+      {
+        "edition": "Live",
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "open": {
+          "correction_shelved": 0,
+          "fields": 3,
+          "grouping": 0,
+          "missing_tracks": 1,
+          "model_rejected": 0,
+          "model_unverified": 0,
+          "uncertain": 3,
+          "unidentified": 0
+        },
+        "release": {
+          "album_artist": "Various Artists",
+          "album_artist_refs": [],
+          "album_title": "Sample Split Album",
+          "album_types": [],
+          "artist": "Sample Quartet",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 4,
+          "edition": "Live",
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "Sample Split Album",
+          "track_count": 1,
+          "year": 2012
+        },
+        "reviewed": {
+          "correction_shelved": 1,
+          "fields": 0,
+          "grouping": 1,
+          "missing_tracks": 1,
+          "model_rejected": 0,
+          "model_unverified": 0,
+          "uncertain": 0,
+          "unidentified": 1
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 1
+    },
+    "summary": {
+      "open": {
+        "all": 2,
+        "correction_shelved": 0,
+        "fields": 1,
+        "grouping": 1,
+        "missing_tracks": 1,
+        "model_rejected": 0,
+        "model_unverified": 0,
+        "uncertain": 1,
+        "unidentified": 0
+      },
+      "processing": 1,
+      "reviewed": {
+        "all": 1,
+        "correction_shelved": 1,
+        "fields": 0,
+        "grouping": 1,
+        "missing_tracks": 1,
+        "model_rejected": 0,
+        "model_unverified": 0,
+        "uncertain": 0,
+        "unidentified": 1
+      }
+    }
+  },
+  "status": 200
+}

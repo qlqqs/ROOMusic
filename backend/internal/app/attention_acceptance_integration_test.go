@@ -29,6 +29,8 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 		VALUES('synthetic-reader',ARRAY[$1::uuid],'synthetic','done','synthetic-model',jsonb_build_array(jsonb_build_object(
 		'target',$1::text,'field','album','value','未通过核对的专辑名','accepted',false,'reason','quote_not_found')),now())`, f.b)
 	testsupport.CompleteAttentionFixture(t, app.database, clean, f.a, f.b)
+	seedUnidentifiedMetadataIssue(t, app, f.a)
+	seedShelvedMetadataIssue(t, app, f.b)
 	refreshFixtureLayers(t, app, processing)
 
 	registry := tool.NewRegistry()
@@ -61,7 +63,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 				issues governance.IssueCounts
 				totals *governance.IssueSummaryCounts
 			}{{count.open, &summary.Open}, {count.reviewed, &summary.Reviewed}} {
-				if state.issues.Fields+state.issues.Grouping+state.issues.MissingTracks > 0 {
+				if state.issues.Fields+state.issues.Grouping+state.issues.MissingTracks+state.issues.Unidentified+state.issues.CorrectionShelved > 0 {
 					state.totals.All++
 				}
 				if state.issues.Fields > 0 {
@@ -78,6 +80,12 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 				}
 				if state.issues.MissingTracks > 0 {
 					state.totals.MissingTracks++
+				}
+				if state.issues.Unidentified > 0 {
+					state.totals.Unidentified++
+				}
+				if state.issues.CorrectionShelved > 0 {
+					state.totals.CorrectionShelved++
 				}
 			}
 		}
@@ -105,6 +113,14 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 			var httpDetail, stewardDetail governance.ReleaseIssues
 			getJSON(t, app, &f.admin, "/api/v1/releases/"+id+"/issues", &httpDetail)
 			invoke("get_release_issues", map[string]string{"id": id}, &stewardDetail)
+			if stewardDetail.Unidentified != nil && stewardDetail.Unidentified.Review != nil &&
+				stewardDetail.Unidentified.Review.Reviewer != (governance.Reviewer{}) {
+				t.Errorf("管家输出泄露识别不了的核对人：%+v", stewardDetail.Unidentified.Review)
+			}
+			if stewardDetail.CorrectionShelved != nil && stewardDetail.CorrectionShelved.Review != nil &&
+				stewardDetail.CorrectionShelved.Review.Reviewer != (governance.Reviewer{}) {
+				t.Errorf("管家输出泄露修正搁置的核对人：%+v", stewardDetail.CorrectionShelved.Review)
+			}
 			for _, detail := range []*governance.ReleaseIssues{&httpDetail, &stewardDetail} {
 				var got counts
 				for i := range detail.Fields {
@@ -150,7 +166,27 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 						missing.Review.Reviewer = governance.Reviewer{}
 					}
 				}
-				total := count.open.Fields + count.open.Grouping + count.open.MissingTracks
+				if unidentified := detail.Unidentified; unidentified != nil {
+					if unidentified.Status == governance.IssueStatusOpen {
+						got.open.Unidentified++
+					} else {
+						got.reviewed.Unidentified++
+					}
+					if unidentified.Review != nil {
+						unidentified.Review.Reviewer = governance.Reviewer{}
+					}
+				}
+				if shelved := detail.CorrectionShelved; shelved != nil {
+					if shelved.Status == governance.IssueStatusOpen {
+						got.open.CorrectionShelved++
+					} else {
+						got.reviewed.CorrectionShelved++
+					}
+					if shelved.Review != nil {
+						shelved.Review.Reviewer = governance.Reviewer{}
+					}
+				}
+				total := count.open.Fields + count.open.Grouping + count.open.MissingTracks + count.open.Unidentified + count.open.CorrectionShelved
 				if n, exists := attention[id]; !exists || n != total || detail.Release.AttentionCount != total || detail.ReleaseID != id || got != count {
 					t.Errorf("发行 %s 列表 attention_count=%d，问题详情 %d / %+v，期望 %d / %+v", id, n, detail.Release.AttentionCount, got, total, count)
 				}
@@ -161,7 +197,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 		}
 
 		for _, status := range []string{"open", "reviewed"} {
-			for _, category := range []string{"", "fields", "grouping", "missing_tracks"} {
+			for _, category := range []string{"", "fields", "grouping", "missing_tracks", "unidentified", "correction_shelved"} {
 				path := "/api/v1/release-issues?status=" + status
 				args := map[string]string{"status": status}
 				if category != "" {
@@ -177,7 +213,9 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 					if category == "" && filter != (governance.IssueCounts{}) ||
 						category == "fields" && filter.Fields > 0 ||
 						category == "grouping" && filter.Grouping > 0 ||
-						category == "missing_tracks" && filter.MissingTracks > 0 {
+						category == "missing_tracks" && filter.MissingTracks > 0 ||
+						category == "unidentified" && filter.Unidentified > 0 ||
+						category == "correction_shelved" && filter.CorrectionShelved > 0 {
 						wantItems[id] = count
 					}
 				}
@@ -205,14 +243,14 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 	}
 
 	want := map[string]counts{
-		f.a:        {open: governance.IssueCounts{Fields: 1, Uncertain: 1, Grouping: 1, MissingTracks: 1}},
-		f.b:        {open: governance.IssueCounts{Fields: 3, Uncertain: 2, ModelRejected: 1}},
+		f.a:        {open: governance.IssueCounts{Fields: 1, Uncertain: 1, Grouping: 1, MissingTracks: 1, Unidentified: 1}},
+		f.b:        {open: governance.IssueCounts{Fields: 3, Uncertain: 2, ModelRejected: 1, CorrectionShelved: 1}},
 		clean:      {},
 		processing: {},
 	}
 	t.Run("open_and_processing", func(t *testing.T) { assertReads(t, want, 1) })
 	for _, review := range []struct{ id, issue string }{
-		{f.a, "grouping"}, {f.a, "missing_tracks"}, {f.b, "model_rejected:title"},
+		{f.a, "grouping"}, {f.a, "missing_tracks"}, {f.a, "unidentified"}, {f.b, "model_rejected:title"}, {f.b, "correction_shelved"},
 	} {
 		var detail governance.ReleaseIssues
 		getJSON(t, app, &f.admin, "/api/v1/releases/"+review.id+"/issues", &detail)
@@ -221,8 +259,8 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 			t.Fatalf("核对 %s 返回 HTTP %d：%s", review.issue, response.Code, response.Body)
 		}
 	}
-	want[f.a] = counts{open: governance.IssueCounts{Fields: 1, Uncertain: 1}, reviewed: governance.IssueCounts{Grouping: 1, MissingTracks: 1}}
-	want[f.b] = counts{open: governance.IssueCounts{Fields: 2, Uncertain: 2}, reviewed: governance.IssueCounts{Fields: 1, ModelRejected: 1}}
+	want[f.a] = counts{open: governance.IssueCounts{Fields: 1, Uncertain: 1}, reviewed: governance.IssueCounts{Grouping: 1, MissingTracks: 1, Unidentified: 1}}
+	want[f.b] = counts{open: governance.IssueCounts{Fields: 2, Uncertain: 2}, reviewed: governance.IssueCounts{Fields: 1, ModelRejected: 1, CorrectionShelved: 1}}
 	testsupport.CompleteAttentionFixture(t, app.database, processing)
 	want[processing] = counts{open: governance.IssueCounts{Fields: 1, Uncertain: 1}}
 	t.Run("open_and_reviewed", func(t *testing.T) { assertReads(t, want, 0) })
@@ -234,6 +272,6 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("核对 %s 返回 HTTP %d：%s", titleIssue, response.Code, response.Body)
 	}
-	want[f.a] = counts{reviewed: governance.IssueCounts{Fields: 1, Uncertain: 1, Grouping: 1, MissingTracks: 1}}
+	want[f.a] = counts{reviewed: governance.IssueCounts{Fields: 1, Uncertain: 1, Grouping: 1, MissingTracks: 1, Unidentified: 1}}
 	t.Run("reviewed_only", func(t *testing.T) { assertReads(t, want, 0) })
 }

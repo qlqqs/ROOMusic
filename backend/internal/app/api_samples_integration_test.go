@@ -1314,6 +1314,32 @@ func recordIssueReviewSamples(t *testing.T, samples *apiSampleRecorder) {
 	samples.record("release-issues/get-reviewed", call(http.MethodGet, "/api/v1/releases/"+releaseID+"/issues", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-reviewed", call(http.MethodGet, "/api/v1/release-issues?status=reviewed", nil, admin), http.StatusOK)
 	samples.record("release-issues/list-missing-tracks", call(http.MethodGet, "/api/v1/release-issues?category=missing_tracks&page_size=1", nil, admin), http.StatusOK)
+	seedUnidentifiedMetadataIssue(t, application, releaseID)
+	seedShelvedMetadataIssue(t, application, releaseID)
+	mustExec(t, application, `UPDATE releases SET album_artist='Various Artists' WHERE id=$1`, releaseID)
+	mustExec(t, application, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates)
+		SELECT $1,field,'"Various Artists"','artist_distribution','high','auto_apply','album_artist_roster_v1',
+			'["Sample Quartet / Sample Soloist"]' FROM unnest(ARRAY['artist','album_artist']) field`, releaseID)
+	refreshFixtureLayers(t, application, releaseID)
+	detailPath := "/api/v1/releases/" + releaseID + "/issues"
+	samples.record("release-issues/get-unidentified-and-shelved", call(http.MethodGet, detailPath, nil, admin), http.StatusOK)
+	samples.record("release-issues/list-unidentified", call(http.MethodGet, "/api/v1/release-issues?category=unidentified", nil, admin), http.StatusOK)
+	samples.record("release-issues/list-correction-shelved", call(http.MethodGet, "/api/v1/release-issues?category=correction_shelved", nil, admin), http.StatusOK)
+	samples.record("release-issues/error-stale-unidentified", call(http.MethodPost, path,
+		reviewBody(5, "unidentified", strings.Repeat("0", 64)), admin, key("0507")), http.StatusConflict)
+	samples.record("release-issues/review-unidentified", call(http.MethodPost, path,
+		reviewBody(5, "unidentified", token("unidentified")), admin, key("0508")), http.StatusOK)
+	samples.record("release-issues/review-correction-shelved", call(http.MethodPost, path,
+		reviewBody(6, "correction_shelved", token("correction_shelved")), admin, key("0509")), http.StatusOK)
+	samples.record("release-issues/get-unidentified-and-shelved-reviewed", call(http.MethodGet, detailPath, nil, admin), http.StatusOK)
+	samples.record("release-issues/list-unidentified-reviewed", call(http.MethodGet, "/api/v1/release-issues?status=reviewed&category=unidentified", nil, admin), http.StatusOK)
+	samples.record("release-issues/list-correction-shelved-reviewed", call(http.MethodGet, "/api/v1/release-issues?status=reviewed&category=correction_shelved", nil, admin), http.StatusOK)
+	samples.record("release-issues/error-revision-correction-shelved", call(http.MethodPost, path,
+		unreviewBody(6, "correction_shelved"), admin, key("0510")), http.StatusConflict)
+	samples.recordEmpty("release-issues/recheck-unidentified", call(http.MethodPost,
+		curationBase+"/releases/"+releaseID+"/recheck", nil, admin), http.StatusAccepted)
+	samples.record("release-issues/retry-correction-shelved", call(http.MethodPost,
+		curationBase+"/releases/"+releaseID+"/correction", nil, admin, key("0511")), http.StatusOK)
 }
 
 // recordClaimSamples 记录认领接口：预览（四类迁移、跳过新版本已有的修正与已核对的问题、缺失曲目的核对不迁移）、认领的成功响应、

@@ -29,6 +29,12 @@ func TestPostgreSQLCurationRecheckAndShelvedRound2(t *testing.T) {
 		mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,match_rule_version,input_digest,status,needs_work,next_attempt_at)
 			VALUES('release',$1,$2,$2,'synthetic',$3,false,now()+interval '1 day')`, row.id, program.MatchRuleVersion, row.status)
 	}
+	unidentified, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: "合成识别不足专辑", artist: "合成乐队", tracks: []string{"present"}})
+	pureDone, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: "合成已结束专辑", artist: "合成乐队", tracks: []string{"present"}})
+	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,match_rule_version,input_digest,status,needs_work,next_attempt_at)
+		SELECT 'release',id,$3,$3,'synthetic','done',false,now()+interval '1 day' FROM releases WHERE id IN ($1,$2)`,
+		unidentified, pureDone, program.MatchRuleVersion)
+	seedUnidentifiedMetadataIssue(t, app, unidentified)
 	at := time.Date(2026, 1, 5, 8, 30, 0, 0, time.UTC)
 	seed := func(target, route string, when time.Time) string {
 		t.Helper()
@@ -46,11 +52,11 @@ func TestPostgreSQLCurationRecheckAndShelvedRound2(t *testing.T) {
 	seed(hidden, "select", at.Add(time.Hour))
 
 	member := app.createUser(t, "user")
-	for _, id := range []string{f.a, shelved, matched, hidden} {
+	for _, id := range []string{f.a, shelved, unidentified, pureDone, matched, hidden} {
 		path := curationBase + "/releases/" + id
 		want := http.StatusAccepted
 		switch id {
-		case matched:
+		case matched, pureDone:
 			want = http.StatusConflict
 		case hidden:
 			want = http.StatusNotFound
@@ -70,8 +76,8 @@ func TestPostgreSQLCurationRecheckAndShelvedRound2(t *testing.T) {
 	}
 	var progress curation.Progress
 	getJSON(t, app, &f.admin, curationBase+"/progress", &progress)
-	if progress.Releases.Recheckable != 3 {
-		t.Errorf("可重查发行数 %d，期望 3", progress.Releases.Recheckable)
+	if progress.Releases.Recheckable != 4 {
+		t.Errorf("可重查发行数 %d，期望 4", progress.Releases.Recheckable)
 	}
 
 	var listing struct {
@@ -113,15 +119,15 @@ func TestPostgreSQLCurationRecheckAndShelvedRound2(t *testing.T) {
 	post("/recheck", uuid.New(), &member, http.StatusForbidden, 0)
 	post("/recheck", "", &f.admin, http.StatusBadRequest, 0)
 	key := uuid.New()
-	post("/recheck", key, &f.admin, http.StatusOK, 3)
-	for _, id := range []string{f.a, f.b, shelved} {
+	post("/recheck", key, &f.admin, http.StatusOK, 4)
+	for _, id := range []string{f.a, f.b, shelved, unidentified} {
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND needs_work AND manual_requested_at IS NOT NULL AND next_attempt_at<=now()`, id)
 	}
-	for _, id := range []string{matched, hidden} {
+	for _, id := range []string{matched, hidden, pureDone} {
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND NOT needs_work AND manual_requested_at IS NULL AND next_attempt_at>now()`, id)
 	}
 	mustExec(t, app, `UPDATE curation_work_states SET needs_work=false,manual_requested_at=NULL WHERE target_id=$1`, f.a)
-	post("/recheck", key, &f.admin, http.StatusOK, 3)
+	post("/recheck", key, &f.admin, http.StatusOK, 4)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND NOT needs_work AND manual_requested_at IS NULL`, f.a)
 	post("/shelved/retry", key, &f.admin, http.StatusConflict, 0)
 
