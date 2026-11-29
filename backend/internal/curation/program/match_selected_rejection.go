@@ -14,12 +14,15 @@ import (
 
 func selectedMismatch(e catalog.CurationEvidence, c Candidate, codes []string, snapshot MatchSnapshot, issue partialMismatch) *operations.Failure {
 	if issue.code != "" {
-		codes = []string{"track_count"}
+		codes = nil
+		if len(e.Tracks) != c.TrackCount {
+			codes = append(codes, "track_count")
+		}
 		reason := issue.code
-		if reason == "overlapping_positions" {
+		if reason == "overlapping_positions" || reason == "position_gap" {
 			reason = "position_conflict"
 		}
-		if reason != "track_count" {
+		if !slices.Contains(codes, reason) {
 			codes = append(codes, reason)
 		}
 	}
@@ -167,6 +170,8 @@ func selectedFieldReason(e catalog.CurationEvidence, c Candidate, code string) s
 		return "能同时读到本地和外部时长的曲目不足"
 	case "inferred_positions":
 		return "本地曲序来自推断，需要逐轨时长佐证"
+	case "position_gap":
+		return "本地保留的曲目未能按全局曲序连续对应外部曲表"
 	case "position_conflict":
 		return "多首本地曲目只能配到同一外部位置"
 	case "suppressed":
@@ -271,10 +276,12 @@ func selectedTrackReason(e catalog.CurationEvidence, c Candidate, code string, s
 				return p.describe(snapshot)
 			}
 		case "recording_tag_mismatch", "track_tag_mismatch", "isrc_mismatch", "acoustid_mismatch", "suppressed", "existing_link":
-			_, bad := partialTrackRecording(e, *t, other.track, snapshot.RecordingIDs[t.ID], snapshot.Method)
-			if bad == code || code == "isrc_mismatch" && bad == "isrc_recording_mismatch" {
-				p.code = bad
-				return p.describe(snapshot)
+			_, conflicts := partialTrackRecording(e, *t, other.track, snapshot.RecordingIDs[t.ID], snapshot.Method)
+			for _, bad := range conflicts {
+				if bad == code || code == "isrc_mismatch" && bad == "isrc_recording_mismatch" {
+					p.code = bad
+					return p.describe(snapshot)
+				}
 			}
 		}
 	}

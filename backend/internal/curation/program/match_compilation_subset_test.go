@@ -67,7 +67,7 @@ func TestSelectedCompilationSubsetSoundtrack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantSoftAlbumMatch(t, got, "release_group", r.Group.ID)
+			wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, "track_count")
 			if got.Rule != "partial_subset" {
 				t.Fatalf("规则为 %q，期望 partial_subset", got.Rule)
 			}
@@ -107,7 +107,11 @@ func TestSelectedCompilationSubsetDistinctTracks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantSoftAlbumMatch(t, got, "release_group", r.Group.ID)
+			differences := []string{"track_count"}
+			if tc.sameTitle {
+				differences = append(differences, "inferred_positions")
+			}
+			wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, differences...)
 			if got.Rule != "partial_subset" {
 				t.Fatalf("规则为 %q，期望 partial_subset", got.Rule)
 			}

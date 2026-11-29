@@ -29,13 +29,12 @@ min_role: admin
 ## 外部匹配（有冲突）
 
 1. 经 `find_api` / `call_api` 用 `api_list_conflicts` 分页列出本地有版本标识的待处理冲突，保留用户的类别筛选。逐项用 `api_get_match_results` 读取该发行的冲突原因、候选和快照。
-2. 用 `get_release`、`get_release_evidence` 读本地曲表和版本线索，结合列表里的相对目录查音频标签、CUE 与抓轨日志。用 `get_music_metadata` 按候选的 MusicBrainz 编号读取发行或录音。专辑优先比对 Disc ID、条码和目录号，再核对逐碟曲数、曲序、时长和版本差异。散曲核对录音编号、曲名、艺人和时长。标题相似只能帮助缩小范围。
-3. 逐张按证据选择处理方式：
-   - **能定版本**：证据唯一确定一张候选时，经 `find_api` / `call_api` 提交 `api_select_match`，带上发行 ID、当前来源 `source`、`snapshot_id` 和选中的 `external_id`。在对话里说明哪个证据区分了候选。
-   - **能定专辑、定不了版本**：几张候选属于同一张外部专辑，本地证据分不出是哪一版时，用 `match_release_external` 传其中一张候选的发行编号，系统只认到发行组。本地只保留部分曲目且每首都有对应，或本地是加曲版、外部曲目全部依序吻合且加曲都在末尾时，也用此工具只认到发行组。先调用工具，收到结果后说明依据和实际层级。若被拒，只有拒绝说明表明专辑名、艺人或曲目确实属于别的专辑，且其余候选也已排除，才用 `api_dismiss_match_conflict`，在 `reason` 写明证据。说明指向本地元数据有误时保留冲突交用户修正。其他原因保留冲突，将拒绝说明原样告诉用户。
-   - **都对不上**：逐项核对后能确定所有候选都属于别的专辑时，经 `find_api` / `call_api` 提交 `api_dismiss_match_conflict`，带上当前来源 `source`、`snapshot_id` 和写明依据的 `reason`。之后不再列为待处理，本地文件变了才重新识别，可以撤销。
-   - 本地元数据和文件信息比外部匹配更重要，对不上是常态。缺少当前快照时先重新查询；证据确实不够分档时，写明缺什么，留给用户。
-   用户问到**已忽略**的冲突时，用 `api_list_conflicts` 带 `state=dismissed` 查看，需要恢复时撤销那次确认不对应的操作。
+2. 用 `get_release`、`get_release_evidence` 读本地曲表和文件依据，用 `get_music_metadata` 查候选详情。先按专辑名、艺人和逐碟曲表判断 MusicBrainz 有没有这张专辑，再用 Disc ID、条码和目录号区分版本。散曲按录音编号、曲名、艺人和时长核对。
+3. 找到同一张专辑就用 `match_release_external` 点名吻合的发行。根据工具结果告诉用户认到了具体版本还是发行组。本地少曲或末尾有加曲时也可认组。
+4. 程序核对后拒绝关联，表示所选发行与当前本地资料一定不对应。向用户转述拒绝说明，可以提议用 `api_dismiss_match_conflict` 确认不对应，在 `reason` 中写明拒绝说明。若拒绝原因指向本地元数据有误，保留冲突，请用户先修正。
+5. 查明外部没有这张专辑、现有候选都属于其他专辑时，也可以提议确认不对应。提交时带上当前 `source`、`snapshot_id` 和查证依据。
+
+用户问到**已忽略**的冲突时，用 `api_list_conflicts` 带 `state=dismissed` 查看，需要恢复时撤销那次确认不对应的操作。
 
 用户问到**放宽匹配**时，用 `api_list_relaxed_matches` 按范围查看，需撤销时用 `api_revert_relaxed_matches`，有续页游标时按返回结果分段处理。
 

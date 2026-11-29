@@ -9,17 +9,47 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-// 点名子集和加曲版都仅建立本地发行的组级对应。
+type selectedGroupDifferences []string
+
+func (d *selectedGroupDifferences) accept(code string, recording bool) bool {
+	if !selectedGroupDifference(code, recording) {
+		return false
+	}
+	if !slices.Contains(*d, code) {
+		*d = append(*d, code)
+	}
+	return true
+}
+
+// 文件中其他版本的发行标签还须在点名入口查询发行组。
+func selectedGroupDifference(code string, recording bool) bool {
+	switch code {
+	case "existing_link", "artist_tag_mismatch":
+		return recording
+	case "recording_tag_mismatch", "track_tag_mismatch", "isrc_mismatch", "isrc_recording_mismatch", "acoustid_mismatch",
+		"release_tag_mismatch", "mixed_release_tags", "disc_tag_mismatch", "pseudo_release", "track_count",
+		"flattened_discs", "media_count_mismatch", "inferred_positions":
+		return true
+	default:
+		return editionDifference(code)
+	}
+}
+
 func selectedSubsetMatch(e catalog.CurationEvidence, candidate Candidate, snapshot MatchSnapshot, match MatchResult) (MatchResult, error) {
 	r := candidate.Release
-	rule, _, issue := comparePartialAlbum(e, *r, snapshot, true)
+	differences := selectedGroupDifferences(slices.Clone(match.AcceptedDifferences))
+	rule, _, issue := comparePartialAlbum(e, *r, snapshot, &differences)
 	if rule == "" {
 		return MatchResult{}, selectedMismatch(e, candidate, candidate.Conflicts, snapshot, issue)
 	}
+	if match.Level != "release_group" || match.Rule != rule {
+		match = groupMatch(match, []sources.Release{*r}, rule)
+	}
 	match.Route, match.Conflicts = "", nil
-	match.AcceptedDifferences = slices.DeleteFunc(slices.Clone(candidate.Conflicts), func(code string) bool { return !editionDifference(code) })
+	match.Release, match.Pairs, match.Verification = nil, nil, nil
+	match.AcceptedDifferences = differences
 	match.Snapshot.RecordingIDs = snapshot.RecordingIDs
-	return groupMatch(match, []sources.Release{*r}, rule), nil
+	return match, nil
 }
 
 func selectedSubsetTitle(e catalog.CurationEvidence, r sources.Release) bool {

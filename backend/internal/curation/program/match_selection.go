@@ -195,36 +195,17 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		return MatchPlan{}, selectedMismatch(proofEvidence, selected, match.Conflicts, checkSnapshot, partialMismatch{})
 	}
 	item := curation.PendingItem{TargetID: e.ID, InputDigest: ReleaseDigest(e)}
-	if external && selected.Release != nil && match.Candidates[0].TrackCount != len(e.Tracks) {
-		candidate := match.Candidates[0]
-		group, err := selectedSubsetMatch(proofEvidence, candidate, snapshot, match)
-		if err != nil && hasLocalMatchNames(e) {
-			// 标识路径使用扫描与人工证据；名字路径还可使用本地整理值。
-			if raw, rawErr := selectedSubsetMatch(e, candidate, snapshot, match); rawErr == nil {
-				group, err = raw, nil
-			}
-		}
+	if external && selected.Release != nil {
+		match, err = m.checkSelectedAlbum(ctx, e, proofEvidence, checkSnapshot, item, match, f)
 		if err != nil {
 			return MatchPlan{}, err
 		}
-		links := groupMatchLinks(e, group)
-		links.RequireAll = true
-		return MatchPlan{write: matchWritePlan{evidence: e, links: links}, match: group, item: item, Target: e.Title}, nil
-	}
-	if external && match.Status != "matched" && selected.Release != nil {
-		if hasLocalMatchNames(e) {
-			if raw := decideAlbum(e, "search", []sources.Release{*selected.Release}, checkSnapshot); raw.Status == "matched" {
-				proofEvidence, match = e, raw
-			}
+		if match.Rule == "partial_subset" || match.Rule == "partial_superset" {
+			links := groupMatchLinks(e, match)
+			links.RequireAll = true
+			return MatchPlan{write: matchWritePlan{evidence: e, links: links}, match: match, item: item, Target: e.Title}, nil
 		}
-		if match.Status != "matched" {
-			if checked := selectedIdentifierMatch(e, *selected.Release, checkSnapshot); checked.Status == "matched" {
-				proofEvidence, match = e, checked
-				match.Method = "search"
-			}
-		}
-	}
-	if match.Status != "matched" || match.Level == "artist" || !external && match.Level == "release_group" {
+	} else if match.Status != "matched" || match.Level == "artist" || !external && match.Level == "release_group" {
 		if !external && match.Level == "release_group" {
 			return MatchPlan{}, operations.Conflict("insufficient_corroboration", "曲表只能确认发行组，无法确认选中的具体版本。请用该版本的 MusicBrainz 编号建立组级对应")
 		}
@@ -233,36 +214,6 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 			rejection.Code = "insufficient_corroboration"
 		}
 		return MatchPlan{}, rejection
-	}
-	if external && selected.Release != nil {
-		var positions comparison
-		positions.compareTracks(proofEvidence, "model", *selected.Release)
-		if slices.Contains(positions.conflicts, "position_conflict") {
-			return MatchPlan{}, selectedMismatch(proofEvidence, selected, []string{"position_conflict"}, checkSnapshot, partialMismatch{})
-		}
-		if slices.ContainsFunc(match.Pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
-			if selected.Release.Group.ID == "" {
-				return MatchPlan{}, selectedMismatch(proofEvidence, selected, []string{"missing_recording", "missing_group"}, checkSnapshot, partialMismatch{})
-			}
-			match = groupMatch(match, []sources.Release{*selected.Release}, "structure")
-			match.Release, match.Pairs = nil, nil
-		}
-	}
-	if external && match.Release != nil {
-		match.Verification = match.Candidates[0].Verification
-		if match.Verification.Contradicted {
-			return MatchPlan{}, selectedMismatch(proofEvidence, selected, match.Verification.Conflicts, checkSnapshot, partialMismatch{})
-		}
-		// 点名的地区版已逐轨核实；其余版本照常检查同组歧义。
-		if !barcodeMismatch(e.Barcodes, match.Release.Barcode) {
-			match, err = m.checkModelEditions(ctx, proofEvidence, item, match)
-			if err != nil {
-				return MatchPlan{}, err
-			}
-			if match.Level == "release_group" {
-				match.Verification = nil
-			}
-		}
 	}
 	if external {
 		if err := supplementGroup(ctx, m.sources, selected.Source, &match); err != nil {
@@ -275,6 +226,90 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 	}
 	p.links.RequireAll = true
 	return MatchPlan{write: p, match: match, item: item, Target: e.Title}, nil
+}
+
+// 点名先按原规则尝试具体版本；退到组级时只核对这张专辑及其对应状态。
+func (m *ModelMatcher) checkSelectedAlbum(ctx context.Context, e, proof catalog.CurationEvidence, snapshot MatchSnapshot, item curation.PendingItem, match MatchResult, finder sources.ReleaseFinder) (MatchResult, error) {
+	candidate := match.Candidates[0]
+	r := candidate.Release
+	confirmedGroup := false
+	if candidate.TrackCount == len(e.Tracks) {
+		var err error
+		match, err = m.checkSelectedEdition(ctx, e, proof, snapshot, item, match)
+		if err != nil || match.Level == "release" {
+			return match, err
+		}
+		confirmedGroup = match.Status == "matched" && match.Level == "release_group"
+	}
+	if r.Group.ID == "" || confirmedGroup && match.GroupID == "" {
+		return MatchResult{}, selectedMismatch(proof, candidate, []string{"missing_group"}, snapshot, partialMismatch{})
+	}
+	if confirmedGroup {
+		match.Verification = nil
+		return match, nil
+	}
+	group, err := selectedSubsetMatch(proof, candidate, snapshot, match)
+	if err != nil && hasLocalMatchNames(e) {
+		if raw, rawErr := selectedSubsetMatch(e, candidate, snapshot, match); rawErr == nil {
+			group, err = raw, nil
+		}
+	}
+	if err != nil {
+		return MatchResult{}, err
+	}
+	for _, id := range tags(e.Tracks, "mb_release") {
+		if id == r.ID {
+			continue
+		}
+		tagged, err := found(finder.ReleaseByID(ctx, id))
+		if err != nil {
+			return MatchResult{}, err
+		}
+		if tagged.ID != "" && tagged.ID != id {
+			return MatchResult{}, sources.ErrUnavailable
+		}
+		if tagged.Group.ID != "" && tagged.Group.ID != r.Group.ID {
+			message := "文件标记的发行 " + id + " 属于发行组 " + tagged.Group.ID + "，点名的发行 " + r.ID + " 属于发行组 " + r.Group.ID + "（release_tag_mismatch）"
+			rejection := operations.Conflict("insufficient_corroboration", message)
+			rejection.Details = map[string]string{"conflicts": "release_tag_mismatch"}
+			return MatchResult{}, rejection
+		}
+	}
+	return group, nil
+}
+
+func (m *ModelMatcher) checkSelectedEdition(ctx context.Context, e, proof catalog.CurationEvidence, snapshot MatchSnapshot, item curation.PendingItem, match MatchResult) (MatchResult, error) {
+	candidate := match.Candidates[0]
+	r := candidate.Release
+	editionEvidence := proof
+	if match.Status != "matched" && hasLocalMatchNames(e) {
+		if raw := decideAlbum(e, "search", []sources.Release{*r}, snapshot); raw.Status == "matched" {
+			editionEvidence, match = e, raw
+		}
+	}
+	if match.Status != "matched" {
+		if checked := selectedIdentifierMatch(e, *r, snapshot); checked.Status == "matched" {
+			editionEvidence, match = e, checked
+			match.Method = "search"
+		}
+	}
+	if match.Release == nil {
+		return match, nil
+	}
+
+	var positions comparison
+	positions.compareTracks(editionEvidence, "model", *r)
+	match.Verification = match.Candidates[0].Verification
+	if slices.Contains(positions.conflicts, "position_conflict") || match.Verification.Contradicted ||
+		slices.ContainsFunc(match.Pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
+		match.Release, match.Pairs, match.Level = nil, nil, ""
+		return match, nil
+	}
+	// 点名的地区版已逐轨核实，其余版本继续检查同组歧义。
+	if barcodeMismatch(e.Barcodes, r.Barcode) {
+		return match, nil
+	}
+	return m.checkModelEditions(ctx, editionEvidence, item, match)
 }
 
 func hasLocalMatchNames(e catalog.CurationEvidence) bool {

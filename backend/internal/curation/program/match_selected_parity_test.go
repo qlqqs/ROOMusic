@@ -34,17 +34,22 @@ func selectedSupersetAlbum() (catalog.CurationEvidence, sources.Release) {
 
 func prepareSelectedRelease(t *testing.T, e catalog.CurationEvidence, r sources.Release) (MatchPlan, error) {
 	t.Helper()
+	finder := &b3MatchFinder{releases: map[string]sources.Release{r.ID: r}}
+	return prepareSelectedWithFinder(t, e, r.ID, finder, MatchSnapshot{})
+}
+
+func prepareSelectedWithFinder(t *testing.T, e catalog.CurationEvidence, id string, finder *b3MatchFinder, snapshot MatchSnapshot) (MatchPlan, error) {
+	t.Helper()
 	db := sql.OpenDB(selectedSourceSettings{})
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	finder := &b3MatchFinder{releases: map[string]sources.Release{r.ID: r}}
 	gate := curation.NewSources(db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: finder})
 	matcher := NewModelMatcher(nil, nil, gate)
 	ctx := curation.WithManualSourceActor(t.Context(), "admin")
-	return matcher.prepareSelected(ctx, e, Candidate{ExternalID: r.ID, Entity: "release", Source: "musicbrainz", Method: "model"}, MatchSnapshot{}, true)
+	return matcher.prepareSelected(ctx, e, Candidate{ExternalID: id, Entity: "release", Source: "musicbrainz", Method: "model"}, snapshot, true)
 }
 
 // 内存连接只提供来源闸门读取的设置，任何其他查询或写入都会报错。
@@ -118,8 +123,8 @@ func TestPrepareSelectedSupersetAlbum(t *testing.T) {
 				t.Fatal(err)
 			}
 			requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "partial_superset")
-			if !slices.Equal(plan.match.AcceptedDifferences, []string{"barcode_mismatch"}) {
-				t.Fatalf("应接受两个版本的条码差异，实际 %v", plan.match.AcceptedDifferences)
+			if !slices.Equal(plan.match.AcceptedDifferences, []string{"barcode_mismatch", "track_count"}) {
+				t.Fatalf("应接受两个版本的条码和曲数差异，实际 %v", plan.match.AcceptedDifferences)
 			}
 			if len(plan.Changes)+len(plan.write.fields)+len(plan.write.tracks) != 0 {
 				t.Fatalf("部分核对应保留本地字段，实际预览 %v，专辑字段 %v，曲目写入 %v", plan.Changes, plan.write.fields, plan.write.tracks)
@@ -131,7 +136,7 @@ func TestPrepareSelectedSupersetAlbum(t *testing.T) {
 	}
 }
 
-func TestPrepareSelectedSupersetRejections(t *testing.T) {
+func TestPrepareSelectedSupersetConflicts(t *testing.T) {
 	for _, tc := range []struct {
 		name, code, reason string
 		messageParts       []string
@@ -153,8 +158,7 @@ func TestPrepareSelectedSupersetRejections(t *testing.T) {
 					e.Tracks[i].Disc = 2
 				}
 			}},
-		{"录音标识冲突", "insufficient_corroboration", "recording_tag_mismatch",
-			[]string{"第 1 碟第 9 首《曲9》的录音编号", "本地《other-recording》", "外部《rec9》"},
+		{"录音标识冲突", "", "recording_tag_mismatch", nil,
 			func(e *catalog.CurationEvidence, _ sources.Release) {
 				e.Tracks[8].Identifiers["mb_recording"] = []string{"other-recording"}
 			}},
@@ -171,6 +175,13 @@ func TestPrepareSelectedSupersetRejections(t *testing.T) {
 			e, r := selectedSupersetAlbum()
 			tc.change(&e, r)
 			plan, err := prepareSelectedRelease(t, e, r)
+			if tc.code == "" {
+				if err != nil || !slices.Contains(plan.match.AcceptedDifferences, tc.reason) {
+					t.Fatalf("应在组级接受 %s，实际 %v，错误 %v", tc.reason, plan.match.AcceptedDifferences, err)
+				}
+				requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "partial_superset")
+				return
+			}
 			status, code, message := operations.Problem(err)
 			var failure *operations.Failure
 			if status != http.StatusConflict || code != tc.code || !errors.As(err, &failure) {
