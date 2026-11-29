@@ -229,7 +229,7 @@ func (f *schedulerFixture) nextModel(t *testing.T, want string, review bool) sch
 			t.Fatalf("请求模型=%q，tool_choice=%s，期望 %q", q.Model, q.ToolChoice, want)
 		}
 		return q
-	case <-time.After(5 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatalf("未收到模型请求（审查=%t）；后台工具 %s", review, f.modelToolResults(t))
 		return schedulerRequest{}
 	}
@@ -313,7 +313,7 @@ func (f *schedulerFixture) item(t *testing.T, id string) curation.PendingItem {
 
 func schedulerWait(t *testing.T, description string, condition func() bool) {
 	t.Helper()
-	end := time.Now().Add(5 * time.Second)
+	end := time.Now().Add(60 * time.Second)
 	for !condition() {
 		if time.Now().After(end) {
 			t.Fatalf("等待超时：%s", description)

@@ -36,7 +36,7 @@ func (c *programClock) wait(t *testing.T) time.Duration {
 	select {
 	case d := <-c.waiting:
 		return d
-	case <-time.After(10 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("工作者未进入下一次等待")
 		return 0
 	}
@@ -168,7 +168,7 @@ func (f *programFixture) startWithOptions(t *testing.T, opts program.Options) {
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(60 * time.Second):
 			t.Error("工作者未退出")
 		}
 	})

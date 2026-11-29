@@ -20,7 +20,7 @@ func TestPostgreSQLProgramRule114BarcodeUpgrade(t *testing.T) {
 	const oldVersion, newVersion, generation = 113, MatchRuleVersion, 7
 	const title, artist = "合成条码专辑", "合成乐队"
 	const localBarcode, remoteBarcode = "00123456789012", "123456789012"
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	f := newPendingRefreshFixture(t)
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))

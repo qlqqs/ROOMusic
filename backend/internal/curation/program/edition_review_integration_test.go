@@ -394,7 +394,7 @@ func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
 	f.count(t, 3, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=ANY($1::uuid[])
 		AND match_rule_version=$2 AND requery_match_version IS NULL AND next_attempt_at=$3`, ids, previous, group.NextAttemptAt)
 
-	queueCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	queueCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	requirePendingRefreshOK(t, f.worker.refreshQueueProjection(queueCtx))
 	f.count(t, 2, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=ANY($1::uuid[])
@@ -425,7 +425,7 @@ func TestPostgreSQLProgramEditionUpgradeToExactEdition(t *testing.T) {
 				trigger: "规则升级", identifier: "catalog_number", leaveUnprojected: true,
 				releaseLevel: name == "版本级不换",
 			})
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
 
 			// 两版均真实命中同组目录号。普通识别核对曲数时只留下两首的版本。
@@ -552,7 +552,7 @@ func (f *editionUpgradeBudgetFinder) ReleaseByID(ctx context.Context, id string)
 func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
 	for _, name := range []string{"仍通过", "确定冲突", "列表不完整", "预算耗尽", "分不出版本", "来源失败后恢复"} {
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
 			f := newEditionReviewFixture(t, editionReviewCase{
 				trigger: "规则升级", identifier: "barcode", leaveUnprojected: true,

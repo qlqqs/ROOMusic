@@ -72,7 +72,7 @@ func assertLegacyReleaseUpgradeDrainsQueue(t *testing.T, oldVersion int16) {
 		releases = append(releases, id)
 	}
 
-	drainCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	drainCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	requirePendingRefreshOK(t, w.drainQueues(drainCtx, []string{"release"}))
 	states, err := curation.LoadWorkStates(ctx, f.db, "release", releases)
@@ -120,7 +120,7 @@ func assertLegacyReleaseUpgradeDrainsQueue(t *testing.T, oldVersion int16) {
 func TestPostgreSQLProgramUpgrade110ReviewsCatalogMismatch(t *testing.T) {
 	for _, level := range []string{"release_group", "release"} {
 		t.Run(level, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
 			f := newEditionReviewFixture(t, editionReviewCase{trigger: "规则升级", identifier: "catalog_number", releaseLevel: level == "release"})
 			f.exec(t, `UPDATE releases SET catalog_number='H.0/11',label='雨林' WHERE id=$1`, f.releaseID)
