@@ -22,13 +22,7 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		return match, nil
 	}
 	releaseTags := tags(e.Tracks, "mb_release")
-	q := curation.ReleaseSearch{
-		Barcodes:      e.SearchBarcodes(),
-		CatalogNumber: e.Authenticity["catalog_number"].SearchValue(e.CatalogNumber),
-		Label:         e.Authenticity["label"].SearchValue(e.Label),
-	}
-	hits, _ := identifierHits(q, []sources.Release{*selected})
-	if len(hits) > 0 || len(releaseTags) == 1 && releaseTags[0] == selected.ID {
+	if len(releaseTags) == 1 && releaseTags[0] == selected.ID {
 		return match, nil
 	}
 	var candidates []Candidate
@@ -70,7 +64,11 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		c.compareTracks(e, "model", *r)
 		if match.Method == "search" {
 			// 管家点名的版本与同组版本须通过相同的程序核对，短专辑也按标题、艺人和时长比较。
-			other := decideAlbum(e, match.Method, []sources.Release{*r}, MatchSnapshot{})
+			method := match.Method
+			if match.Snapshot.Method == "acoustid" || match.Snapshot.Method == "isrc" {
+				method = match.Snapshot.Method
+			}
+			other := decideAlbum(e, method, []sources.Release{*r}, match.Snapshot)
 			if other.Status == "matched" && !other.Candidates[0].Verification.Contradicted && !slices.Contains(c.conflicts, "position_conflict") && !slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
 				c.accepted = other.AcceptedDifferences
 				passed = append(passed, verifiedEdition{r, c})
@@ -102,12 +100,8 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		}
 	}
 	selectedVersion := func() bool {
-		rows := make([]sources.Release, 0, len(passed))
-		for _, v := range passed {
-			rows = append(rows, *v.release)
-		}
-		versions := versionCandidates(e, rows)
-		return len(versions) == 1 && versions[0] == 0
+		v, ok := preferredEdition(e, passed)
+		return ok && v.release.ID == selected.ID
 	}
 	if len(passed) > 1 && !selectedVersion() {
 		return matchedEditions(match, passed), nil
@@ -122,9 +116,7 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		}
 	}
 	if len(passed) > 1 {
-		if complete && slices.Contains(ids, selected.ID) && selectedVersion() && !slices.ContainsFunc(passed[1:], func(v verifiedEdition) bool {
-			return v.comparison.exactEdition
-		}) {
+		if complete && slices.Contains(ids, selected.ID) && selectedVersion() {
 			return match, nil
 		}
 		return matchedEditions(match, passed), nil

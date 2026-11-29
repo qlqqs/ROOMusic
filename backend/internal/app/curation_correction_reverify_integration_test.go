@@ -73,6 +73,40 @@ func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 	requireCurationRuleRequestCount(t, f, 0)
 }
 
+func TestPostgreSQLCorrectionReverifyHybridSACD(t *testing.T) {
+	clock := newProgramClock()
+	f := newSchedulerFixture(t, WithCurationProgram(true, clock.options()))
+	clock.wait(t)
+	app := f.application
+	mustExec(t, app, `UPDATE tracks SET source_status='missing'`)
+	release, _ := seedCorrectionRelease(t, app, f.rootID, "合成奏鸣曲 (SACD Hybrid)", "合成奏鸣曲")
+	projectCorrections(t, app, release)
+	f.enable(t)
+	run, item := claimCorrection(t, f.writer)
+	completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item)
+	medium := curation.FillField{
+		Target: release, Field: "medium", Value: "SACD Hybrid",
+		Source: correctionPathAlbum(item.Releases[0]).Source,
+	}
+	raw, err := json.Marshal([]curation.FillCheck{{FillField: medium, Reason: "invalid_value"}})
+	requireCurationOK(t, err)
+	mustExec(t, app, `UPDATE curation_correction_scopes SET verify_version=3,result=$2,attempts=1 WHERE directory_key=$1`, item.ID, raw)
+	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,needs_work)
+		VALUES('release',$1,1,'synthetic-reverify','unmatched',false)
+		ON CONFLICT(subject,target_id) DO UPDATE SET status='unmatched',needs_work=false`, release)
+	refreshFixtureLayers(t, app, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='media_type'`, release)
+
+	clock.advance(t, time.Minute)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
+		WHERE directory_key=$1 AND status='done' AND verify_version=4 AND attempts=1 AND run_id IS NULL
+		AND result @> '[{"field":"medium","accepted":true,"different":true}]'`, item.ID)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='media_type'`, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers
+		WHERE release_id=$1 AND field='media_type' AND layer='model' AND valid`, release)
+	requireCurationRuleRequestCount(t, f, 0)
+}
+
 func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 	clock := newProgramClock()
 	// 核对周期仍运行，暂停独立的模型工作者以便检查已登记的重做。
@@ -102,7 +136,7 @@ func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 
 	clock.advance(t, time.Minute)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
-		AND status='done' AND verify_version=3 AND attempts=1 AND format_retried AND run_id IS NULL
+		AND status='done' AND verify_version=4 AND attempts=1 AND format_retried AND run_id IS NULL
 		AND redo_requested_at IS NOT NULL AND operation_id IS NULL AND finished_at='2026-01-01T00:00:00Z'
 		AND result @> '[{"field":"label","accepted":true,"different":false,"reason":"invalid_source","source":{"quote":""}}]'`, item.ID, item.Digest)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected'`, release)

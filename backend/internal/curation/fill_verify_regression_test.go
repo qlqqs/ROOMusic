@@ -86,6 +86,8 @@ func TestCheckFillFieldsMediaAndBarcodeValidation(t *testing.T) {
 		field, raw, quote, value, scan, reason string
 	}{
 		{"medium", "夜潮 {合成音像, SYN-8740, 2CD}", "2CD", "2CD", "CD", ""},
+		{"medium", "合成奏鸣曲 (SACD Hybrid)", "SACD Hybrid", "SACD Hybrid", "", ""},
+		{"medium", "合成协奏曲 [SHM-CD]", "SHM-CD", "SHM-CD", "", ""},
 		{"medium", "水晶盘", "水晶盘", "水晶盘", "", "invalid_value"},
 		{"barcode", "条码 0123-4567 8901", "条码 0123-4567 8901", "0123-4567 8901", "", ""},
 		{"barcode", "条码 1234567", "1234567", "1234567", "", "invalid_value"},

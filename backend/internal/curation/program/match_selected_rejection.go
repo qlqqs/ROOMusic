@@ -53,6 +53,12 @@ func selectedMismatch(e catalog.CurationEvidence, c Candidate, codes []string, s
 			}
 		}
 	}
+	if (c.Method == "acoustid" || c.Method == "isrc" || snapshot.Method == "acoustid" || snapshot.Method == "isrc") &&
+		slices.ContainsFunc(codes, func(code string) bool {
+			return code == "title_mismatch" || code == "artist_mismatch" || code == "title_artist_mismatch"
+		}) {
+		notes = append(notes, "按录音接受名字差异需要逐首声纹或逐首 ISRC 吻合、标题有关联，且艺人有共同成员；仅与外部分号前的作曲家同名不足以确认")
+	}
 	code := "insufficient_corroboration"
 	if slices.Contains(codes, "suppressed") {
 		code = "suppressed"

@@ -45,6 +45,24 @@ func verifyRecording(e catalog.CurationEvidence, r sources.Recording) *MatchVeri
 	return recordingComparison(e, r, "model")
 }
 
+func provenRecordingNames(t catalog.CurationTrack, r sources.Recording, method string) bool {
+	if r.ID == "" || t.TitlePlaceholder || t.ArtistPlaceholder {
+		return false
+	}
+	switch method {
+	case "isrc":
+		agree, mismatch := compareISRCs(trackISRCs(t), r.ISRCs)
+		if !agree || mismatch {
+			return false
+		}
+	case "acoustid":
+		// 单曲候选来自这首文件的声纹命中。
+	default:
+		return false
+	}
+	return relatedRecordingTitle(t.Title, r.Title, r.Artists, nil, "") && relatedRecordingArtist(t.Artist, r.Artists)
+}
+
 func recordingComparison(e catalog.CurationEvidence, r sources.Recording, method string) *MatchVerification {
 	t := e.Tracks[0]
 	artist := credits(r.Artists)
@@ -71,16 +89,17 @@ func recordingComparison(e catalog.CurationEvidence, r sources.Recording, method
 			v.Conflicts = append(v.Conflicts, "duration_mismatch")
 		}
 	}
+	provenNames := len(v.Conflicts) == 0 && (!v.TitleMatch || !v.ArtistMatch) && provenRecordingNames(t, r, method)
 	requireNames := method == "search" || method == "model"
 	if !v.TitleMatch && (requireNames || !t.TitlePlaceholder && t.Title != "" && r.Title != "") {
-		if v.ArtistMatch && !t.TitlePlaceholder && (relaxedName(t.Title, r.Title) || crossScript(t.Title, r.Title)) {
+		if provenNames || v.ArtistMatch && !t.TitlePlaceholder && (relaxedName(t.Title, r.Title) || crossScript(t.Title, r.Title)) {
 			v.AcceptedDifferences = append(v.AcceptedDifferences, "title_mismatch")
 		} else {
 			v.Conflicts = append(v.Conflicts, "title_mismatch")
 		}
 	}
 	if !v.ArtistMatch && (requireNames || !t.ArtistPlaceholder && t.Artist != "" && artist != "") {
-		if v.TitleMatch && !t.ArtistPlaceholder && (relaxedName(t.Artist, artist) || crossScript(t.Artist, artist)) {
+		if provenNames || v.TitleMatch && !t.ArtistPlaceholder && (relaxedName(t.Artist, artist) || crossScript(t.Artist, artist)) {
 			v.AcceptedDifferences = append(v.AcceptedDifferences, "artist_mismatch")
 		} else {
 			v.Conflicts = append(v.Conflicts, "artist_mismatch")

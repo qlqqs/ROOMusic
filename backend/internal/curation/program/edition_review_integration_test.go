@@ -24,6 +24,7 @@ type editionReviewCase struct {
 	trigger, identifier                                string
 	viaHint, releaseLevel, fieldTakenOver, scanChanged bool
 	correction, leaveUnprojected                       bool
+	sharedBarcode                                      bool
 }
 
 type editionReviewFixture struct {
@@ -86,6 +87,11 @@ func newEditionReviewFixture(t *testing.T, tc editionReviewCase) *editionReviewF
 	f.saveSnapshot(t)
 	page := editionPage(f.edition)
 	f.query = &editionQueryFixture{byBarcode: page, byCatalog: page}
+	if tc.sharedBarcode {
+		other := f.edition
+		other.ID, other.Labels = uuid.New(), nil
+		f.query.byBarcode = editionPage(other, f.edition)
+	}
 	gate := curation.NewSources(f.db, curation.SourceRegistration{
 		Declaration: musicbrainz.Declaration(), Releases: f.query, Recordings: f.query,
 	})
@@ -100,6 +106,9 @@ func newEditionReviewFixture(t *testing.T, tc editionReviewCase) *editionReviewF
 		f.exec(t, `UPDATE releases SET barcode=$2 WHERE id=$1`, f.releaseID, f.edition.Barcode)
 	} else {
 		f.exec(t, `UPDATE releases SET catalog_number=$2 WHERE id=$1`, f.releaseID, f.edition.Labels[0].CatalogNumber)
+	}
+	if tc.sharedBarcode {
+		f.exec(t, `UPDATE releases SET barcode=$2 WHERE id=$1`, f.releaseID, f.edition.Barcode)
 	}
 	source := curation.Source{Kind: "source", Provider: "musicbrainz", Basis: "合成组级旧对应"}
 	method := "search"
@@ -243,6 +252,7 @@ func TestPostgreSQLProgramEditionReviewTriggers(t *testing.T) {
 		{trigger: "规则升级", identifier: "barcode", viaHint: true},
 		{trigger: "版本存疑可换版", identifier: "barcode", releaseLevel: true},
 		{trigger: "扫描更新使旧字段失效", identifier: "barcode", scanChanged: true},
+		{trigger: "共用条码按真实目录号换版", identifier: "catalog_number", sharedBarcode: true},
 	} {
 		t.Run(tc.trigger, func(t *testing.T) {
 			f := newEditionReviewFixture(t, tc)
@@ -273,6 +283,13 @@ func TestPostgreSQLProgramEditionReviewTriggers(t *testing.T) {
 				t.Fatalf("换版应提交完整对应与工作状态：%v", err)
 			}
 			f.assertReplaced(t, tc.identifier)
+			if tc.sharedBarcode {
+				if !slices.Equal(f.query.lookups, []string{"barcode", "catalog_number"}) {
+					t.Fatalf("共用条码后应查询真实目录号，实际 %v", f.query.lookups)
+				}
+				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
+AND rule_version=120 AND match_rule_version=120`, f.releaseID)
+			}
 		})
 	}
 }

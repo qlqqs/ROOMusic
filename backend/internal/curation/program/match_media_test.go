@@ -26,8 +26,11 @@ func TestLocalMediaFamily(t *testing.T) {
 		{"sacd", mediaSACD},
 		{" HYBRID SACD ", mediaSACD},
 		{"SHM-SACD", mediaSACD},
-		{"Cassette", ""},
-		{"CD-R", ""},
+		{"SACD Hybrid", mediaSACD},
+		{"SACD/CD Hybrid", mediaSACD},
+		{"SHM-CD", mediaCD},
+		{"Cassette", "cassette"},
+		{"CD-R", mediaCD},
 		{" \t", ""},
 	} {
 		if got := localMediaFamily(tc.value); got != tc.want {
@@ -55,12 +58,12 @@ func TestExternalMediaFamily(t *testing.T) {
 		{"SACD", mediaSACD},
 		{" hybrid sacd ", mediaSACD},
 		{"SHM-SACD", mediaSACD},
-		{"Cassette", ""},
-		{"DVD", ""},
+		{"Cassette", "cassette"},
+		{"DVD", "dvd"},
 		{"VCD", ""},
 		{"SVCD", ""},
 		{"CDV", ""},
-		{"WEB", ""},
+		{"WEB", mediaDigital},
 		{" \t", ""},
 	} {
 		if got := externalMediaFamily(tc.format); got != tc.want {
@@ -93,7 +96,7 @@ func TestReleaseHasMedia(t *testing.T) {
 		{" cassette ", "Cassette", true},
 		{"Cassette", "DVD", false},
 		{"CD-R", "CD-R", true},
-		{"CD-R", "CD", false},
+		{"CD-R", "CD", true},
 		{"cd", "Hybrid SACD", false},
 		{"sacd", "Hybrid SACD", true},
 	} {

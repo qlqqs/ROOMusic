@@ -204,7 +204,7 @@ export function releaseFacts(
 }
 
 /**
- * 介质的显示名：扫描归一后的值（web、cd、vinyl、sacd）与常见标签原文按 MusicBrainz 的写法显示，
+ * 介质的显示名：归一后的介质族（web、cd、vinyl、sacd、dvd、bluray、cassette）与常见标签原文按 MusicBrainz 的写法显示，
  * 与程序整理比对介质用的是同一组家族；不认识的原文原样显示。只改显示，存储与接口里的值不变。
  */
 const MEDIA_NAMES: Record<string, string> = {
@@ -219,6 +219,9 @@ const MEDIA_NAMES: Record<string, string> = {
   vinyl: "Vinyl",
   lp: "Vinyl",
   sacd: "SACD",
+  dvd: "DVD",
+  bluray: "Blu-ray",
+  cassette: "Cassette",
 };
 
 export function mediaText(value: string): string {

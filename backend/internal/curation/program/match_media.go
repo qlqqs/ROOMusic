@@ -6,31 +6,21 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
 type mediaFamily string
 
 const (
-	mediaDigital mediaFamily = "digital"
+	mediaDigital mediaFamily = "web"
 	mediaCD      mediaFamily = "cd"
 	mediaVinyl   mediaFamily = "vinyl"
 	mediaSACD    mediaFamily = "sacd"
 )
 
 func localMediaFamily(value string) mediaFamily {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "web", "web-dl", "webdl", "download", "digital", "digital media":
-		return mediaDigital
-	case "cd", "compact disc":
-		return mediaCD
-	case "vinyl", "lp":
-		return mediaVinyl
-	case "sacd", "hybrid sacd", "shm-sacd":
-		return mediaSACD
-	default:
-		return ""
-	}
+	return mediaFamily(metadata.MediaFamily(value))
 }
 
 func videoMediumFormat(format string) bool {
@@ -81,21 +71,12 @@ func mediaTrackCount(media []sources.Medium) int {
 }
 
 func externalMediaFamily(format string) mediaFamily {
-	format = strings.ToLower(strings.TrimSpace(format))
-	switch {
-	case videoMediumFormat(format):
-		return ""
-	case format == "digital media":
-		return mediaDigital
-	case strings.Contains(format, "sacd"):
-		return mediaSACD
-	case strings.Contains(format, "cd"):
-		return mediaCD
-	case strings.Contains(format, "vinyl"):
-		return mediaVinyl
-	default:
+	family := localMediaFamily(format)
+	// VCD 等视频格式也含有 CD 字样，只有实际的 DVD 和蓝光介质可按对应家族选版。
+	if videoMediumFormat(format) && family != "dvd" && family != "bluray" {
 		return ""
 	}
+	return family
 }
 
 func releaseHasMedia(e catalog.CurationEvidence, r sources.Release) bool {

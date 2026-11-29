@@ -293,6 +293,59 @@ func TestAlbumISRCDisagreementsSelectedParity(t *testing.T) {
 	})
 }
 
+func TestAlbumProvenRecordingNamesSelectedParity(t *testing.T) {
+	for _, tc := range []struct {
+		name, artist string
+	}{
+		{"有共同演奏者", "Wiener Philharmoniker / Andris Nelsons"},
+		{"仅作曲家同名", "Beethoven"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// 三首曲目可验证点名的曲表回退，录音多数对应至少需要四首。
+			e, r := nelsonsAlbum(3)
+			e.Artist, e.GroupChangeSource = tc.artist, "manual"
+			finder := &editionQueryFixture{
+				b3MatchFinder: b3MatchFinder{releases: map[string]sources.Release{r.ID: r}},
+				byCatalog:     editionPage(),
+			}
+			byTrack := make(map[string]sources.FingerprintRecording, len(e.Tracks))
+			for i, track := range e.Tracks {
+				byTrack[track.ID] = sources.FingerprintRecording{
+					ID:       r.Media[0].Tracks[i].RecordingID,
+					Releases: []sources.FingerprintRelease{{ID: r.ID, TrackCount: len(e.Tracks), MediumCount: 1, Title: r.Title}},
+				}
+			}
+			fingerprint := &FingerprintStep{
+				Prints: b3Prints(func(string) FingerprintStatus { return FingerprintOK }),
+				Finder: b3FingerprintFinder(func(id string) ([]sources.FingerprintMatch, error) {
+					return []sources.FingerprintMatch{{Score: .99, Recordings: []sources.FingerprintRecording{byTrack[id]}}}, nil
+				}),
+			}
+			background, err := MatchWithFingerprint(t.Context(), e, finder, finder, fingerprint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if background.Method != "acoustid" || len(background.Snapshot.RecordingIDs) != len(e.Tracks) {
+				t.Fatalf("后台应逐首取得声纹证据，实际方法 %q，录音依据 %v", background.Method, background.Snapshot.RecordingIDs)
+			}
+
+			manual, err := prepareSelectedWithFinder(t, e, r.ID, &finder.b3MatchFinder, background.Snapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "仅作曲家同名" {
+				// 点名组级回退更宽松是既有规则（8d193cae），共同艺人可以是作曲家。
+				requireAlbumBlockedBy(t, background, "title_artist_mismatch")
+				requireSelectedGroupPlan(t, manual, e.ID, r.Group.ID, "structure")
+				return
+			}
+			wantSoftAlbumMatch(t, background, "release_group", r.Group.ID, "title_artist_mismatch", "catalog_mismatch")
+			wantSoftAlbumMatch(t, manual.match, "release_group", r.Group.ID, background.AcceptedDifferences...)
+			requireSelectedGroupPlan(t, manual, e.ID, background.GroupID, background.Rule)
+		})
+	}
+}
+
 func TestPrepareSelectedSupersetAlbum(t *testing.T) {
 	for _, name := range []string{"扫描曲名吻合", "只有本地整理曲名吻合"} {
 		t.Run(name, func(t *testing.T) {

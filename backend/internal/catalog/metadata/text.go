@@ -40,20 +40,42 @@ func NormalizeMediaType(value string) string {
 
 var mediaDiscCount = regexp.MustCompile(`^[0-9]+\s*[x×*]?\s*`)
 
-// MediaFamily 归一模型引用的介质名，忽略前置碟数。
+// MediaFamily 忽略前置碟数，以介质词归类；引号前的数字属于黑胶尺寸。
 func MediaFamily(value string) string {
-	value = mediaDiscCount.ReplaceAllString(GenreKey(value), "")
-	switch value := NormalizeMediaType(value); value {
-	case "web", "cd", "vinyl", "sacd", "dvd", "bluray":
-		return value
-	case "digital media":
-		return "web"
-	case "lp":
-		return "vinyl"
-	case "hybrid sacd", "shm-sacd":
-		return "sacd"
-	case "blu-ray", "blu ray":
-		return "bluray"
+	value = GenreKey(value)
+	if n := mediaDiscCount.FindStringIndex(value); n != nil && !strings.HasPrefix(value[n[1]:], `"`) {
+		value = value[n[1]:]
+	}
+	words := strings.FieldsFunc(NormalizeMediaType(value), func(r rune) bool {
+		return unicode.IsSpace(r) || r == '/' || r == '-' || r == '+'
+	})
+	families := map[string]bool{}
+	for i, word := range words {
+		switch {
+		case word == "sacd":
+			families["sacd"] = true
+		case word == "bd", word == "bluray", word == "ray" && i > 0 && words[i-1] == "blu":
+			families["bluray"] = true
+		case word == "dvd":
+			families["dvd"] = true
+		case word == "vinyl", word == "lp", word == `12"`, word == `10"`, word == `7"`:
+			families["vinyl"] = true
+		case word == "cassette", word == "tape":
+			families["cassette"] = true
+		case strings.HasSuffix(word, "cd"), word == "cd2", word == "k2hd", word == "disc" && i > 0 && words[i-1] == "compact":
+			families["cd"] = true
+		case word == "web", word == "webdl", word == "download", word == "digital":
+			families["web"] = true
+		}
+	}
+	// 混合层 SACD 的 CD 层属于同一张碟。
+	if families["sacd"] {
+		delete(families, "cd")
+	}
+	if len(families) == 1 {
+		for family := range families {
+			return family
+		}
 	}
 	return ""
 }

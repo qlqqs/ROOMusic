@@ -31,7 +31,7 @@ func TestPostgreSQLCorrectionFormatRetry(t *testing.T) {
 		t.Helper()
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
 			AND status='done' AND run_id IS NULL AND format_retried AND (redo_requested_at IS NOT NULL)=$3
-			AND attempts=$4 AND verify_version=3 AND operation_id IS NOT NULL AND jsonb_array_length(result)=2
+			AND attempts=$4 AND verify_version=4 AND operation_id IS NOT NULL AND jsonb_array_length(result)=2
 			AND result @> '[{"field":"album","accepted":true,"different":true},{"field":"label","accepted":true,"different":false,"reason":"invalid_source"}]'`,
 			item.ID, item.Digest, redo, attempts)
 		var detail catalog.ReleaseDetail

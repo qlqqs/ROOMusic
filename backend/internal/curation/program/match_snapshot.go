@@ -324,7 +324,7 @@ func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchR
 	if unknownGroup || e.Classical || e.Compilation || len(e.Tracks) <= 4 || len(groupRows) < 2 {
 		return MatchResult{}, false, nil
 	}
-	exact := 0
+	var editions []verifiedEdition
 	for _, i := range details {
 		r := *result.Candidates[i].Release
 		var c comparison
@@ -336,9 +336,7 @@ func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchR
 		if dropped || len(c.conflicts) > 0 || strictAlbum(e, r) {
 			return MatchResult{}, false, nil
 		}
-		if c.exactEdition {
-			exact++
-		}
+		editions = append(editions, verifiedEdition{&r, c})
 	}
 	if sharedGroup(groupRows) == "" {
 		if !slices.ContainsFunc(groupRows, func(r sources.Release) bool { return r.Group.ID == "" }) {
@@ -346,7 +344,10 @@ func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchR
 		}
 		return MatchResult{}, false, nil
 	}
-	if len(groupRows) != len(details) || needsFullGroupCheck(e) || exact == 1 || exact == 0 && len(versionCandidates(e, groupRows)) == 1 {
+	if len(groupRows) != len(details) || needsFullGroupCheck(e) {
+		return MatchResult{}, false, nil
+	}
+	if _, ok := preferredEdition(e, editions); ok {
 		return MatchResult{}, false, nil
 	}
 	m := groupMatch(result, groupRows, "unique_group")

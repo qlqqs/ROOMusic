@@ -22,16 +22,16 @@ type TagTextEvidence struct {
 }
 
 type comparison struct {
-	tagText                                                      TagTextEvidence
-	pairedTitles                                                 map[string]string
-	pairs                                                        []TrackPair
-	conflicts                                                    []string
-	countEqual, durationsOK, titleMatch, artistMatch, labelMatch bool
-	isrcAgree, acoustidAgree                                     int
-	comparable, within                                           int
-	accepted                                                     []string
-	classified, regional, exactEdition, videoDropped             bool
-	differences                                                  []DurationDifference
+	tagText                                                        TagTextEvidence
+	pairedTitles                                                   map[string]string
+	pairs                                                          []TrackPair
+	conflicts                                                      []string
+	countEqual, durationsOK, titleMatch, artistMatch, labelMatch   bool
+	isrcAgree, acoustidAgree                                       int
+	comparable, within                                             int
+	accepted                                                       []string
+	classified, regional, exactEdition, catalogExact, videoDropped bool
+	differences                                                    []DurationDifference
 }
 
 func (c *comparison) conflict(code string) {
@@ -122,7 +122,8 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 		hasNumber = hasNumber || n != ""
 		matchedNumber = matchedNumber || cat == n
 	}
-	c.exactEdition = cat != "" && matchedNumber && e.Authenticity["catalog_number"] == metadata.Real
+	c.catalogExact = cat != "" && matchedNumber && e.Authenticity["catalog_number"] == metadata.Real
+	c.exactEdition = c.catalogExact
 	for i, b := range e.Barcodes {
 		if i < len(e.BarcodeAuthenticity) && e.BarcodeAuthenticity[i] == metadata.Real && barcodeKey(b) != "" && barcodeKey(b) == barcodeKey(r.Barcode) {
 			c.exactEdition = true
@@ -515,28 +516,12 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 			if sharedGroup(rows) == "" {
 				return uncertain(result, "different_release_groups")
 			}
-			var exact []verifiedEdition
-			for _, v := range passed {
-				if v.comparison.exactEdition {
-					exact = append(exact, v)
-				}
-			}
-			versions := versionCandidates(e, rows)
-			if len(exact) == 1 && !exact[0].comparison.groupOnly() {
-				passed = exact
-			} else if len(exact) == 0 && len(versions) == 1 {
-				v := passed[versions[0]]
-				// 只有已通过核对的同组多版才用修正介质取代扫描介质的软差异。
-				if e.ModelVersionClues.Medium != "" && slices.Contains(v.comparison.accepted, "media_format_mismatch") && releaseHasMedia(e, *v.release) {
-					v.comparison.accepted = slices.DeleteFunc(slices.Clone(v.comparison.accepted), func(code string) bool { return code == "media_format_mismatch" })
-				}
-				if !v.comparison.groupOnly() {
-					passed = []verifiedEdition{v}
-					for _, candidate := range result.Candidates {
-						if candidate.ExternalID == v.release.ID {
-							candidate.Verification.AcceptedDifferences = v.comparison.accepted
-							break
-						}
+			if v, ok := preferredEdition(e, passed); ok {
+				passed = []verifiedEdition{v}
+				for i := range result.Candidates {
+					if result.Candidates[i].ExternalID == v.release.ID {
+						result.Candidates[i].Verification.AcceptedDifferences = v.comparison.accepted
+						break
 					}
 				}
 			}
@@ -566,6 +551,52 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 type verifiedEdition struct {
 	release    *sources.Release
 	comparison comparison
+}
+
+// 同组候选优先按真实编号选版。多个编号命中时，只在能认到版本的精确候选里比较线索。
+func preferredEdition(e catalog.CurationEvidence, passed []verifiedEdition) (verifiedEdition, bool) {
+	var exact []verifiedEdition
+	hasExact := false
+	for _, v := range passed {
+		if v.comparison.exactEdition {
+			hasExact = true
+			if !v.comparison.groupOnly() {
+				exact = append(exact, v)
+			}
+		}
+	}
+	if hasExact {
+		switch len(exact) {
+		case 0:
+			return verifiedEdition{}, false
+		case 1:
+			return exact[0], true
+		}
+		var numbered []verifiedEdition
+		for _, v := range exact {
+			if v.comparison.catalogExact {
+				numbered = append(numbered, v)
+			}
+		}
+		if len(numbered) == 1 {
+			return numbered[0], true
+		}
+		passed = exact
+	}
+	rows := make([]sources.Release, 0, len(passed))
+	for _, v := range passed {
+		rows = append(rows, *v.release)
+	}
+	indices := versionCandidates(e, rows)
+	if len(indices) != 1 {
+		return verifiedEdition{}, false
+	}
+	v := passed[indices[0]]
+	// 无精确编号时，修正介质可解除唯一命中版的扫描介质差异。
+	if !hasExact && e.ModelVersionClues.Medium != "" && slices.Contains(v.comparison.accepted, "media_format_mismatch") && releaseHasMedia(e, *v.release) {
+		v.comparison.accepted = slices.DeleteFunc(slices.Clone(v.comparison.accepted), func(code string) bool { return code == "media_format_mismatch" })
+	}
+	return v, !v.comparison.groupOnly()
 }
 
 func matchedEditions(result MatchResult, passed []verifiedEdition) MatchResult {

@@ -56,9 +56,13 @@ func selectedSubsetMatch(e catalog.CurationEvidence, candidate Candidate, snapsh
 }
 
 func selectedSubsetTitle(e catalog.CurationEvidence, r sources.Release) bool {
+	return !e.TitlePlaceholder && relatedEditionTitle(e.Title, e.ScanVersionTerms, r.Group.Title, r.Title)
+}
+
+func relatedEditionTitle(local string, scanTerms []string, titles ...string) bool {
 	titleKey := func(s string) string {
 		for {
-			s = relaxedTitle(s, e.ScanVersionTerms...)
+			s = relaxedTitle(s, scanTerms...)
 			suffix := scanTermSuffix.FindStringIndex(s)
 			if suffix == nil || suffix[0] == 0 {
 				return looseKey(s)
@@ -66,8 +70,8 @@ func selectedSubsetTitle(e catalog.CurationEvidence, r sources.Release) bool {
 			s = strings.TrimSpace(s[:suffix[0]])
 		}
 	}
-	local := titleKey(e.Title)
-	return !e.TitlePlaceholder && local != "" && slices.ContainsFunc([]string{r.Group.Title, r.Title}, func(s string) bool {
+	local = titleKey(local)
+	return local != "" && slices.ContainsFunc(titles, func(s string) bool {
 		remote := titleKey(s)
 		return remote != "" && (strings.Contains(local, remote) || strings.Contains(remote, local))
 	})

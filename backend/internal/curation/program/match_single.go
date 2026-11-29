@@ -71,7 +71,7 @@ func DecideSingle(e catalog.CurationEvidence, method string, recordings []source
 	if len(proof.Conflicts) > 0 {
 		return uncertain(result, proof.Conflicts...)
 	}
-	if method == "isrc" && !proof.TitleMatch {
+	if method == "isrc" && !proof.TitleMatch && !provenRecordingNames(t, *selected, method) {
 		return uncertain(result)
 	}
 	result.AcceptedDifferences = proof.AcceptedDifferences

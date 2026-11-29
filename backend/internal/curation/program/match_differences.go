@@ -1,6 +1,7 @@
 package program
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -60,6 +61,71 @@ func equivalentName(a, b string) bool {
 
 func relaxedName(a, b string) bool {
 	return equivalentName(relaxedTitle(a), relaxedTitle(b))
+}
+
+func (c comparison) trackIdentityProven(e catalog.CurationEvidence, r sources.Release, method string) bool {
+	n := len(e.Tracks)
+	if (method != "acoustid" && method != "isrc") || !c.countEqual || n == 0 || c.acoustidAgree != n && c.isrcAgree != n {
+		return false
+	}
+	if !e.Compilation && slices.ContainsFunc(r.Group.SecondaryTypes, func(kind string) bool { return strings.EqualFold(kind, "Compilation") }) {
+		return false
+	}
+	return !slices.Contains(c.conflicts, "acoustid_mismatch") && !slices.Contains(c.conflicts, "isrc_mismatch") && !slices.Contains(c.conflicts, "isrc_recording_mismatch")
+}
+
+var volumeNumber = regexp.MustCompile(`(?i)\bvol\.?\s+([0-9]+)\b`)
+var recordingTitleSeparator = regexp.MustCompile(`[:：]| \p{Pd} `)
+
+// 逐首录音已证实后，才比较作曲家前缀、卷号写法和并列标题中的译名。
+func relatedRecordingTitle(local, remote string, artists []sources.Credit, scanTerms []string, groupTitle string) bool {
+	if relatedEditionTitle(local, scanTerms, remote, groupTitle) {
+		return true
+	}
+	prepare := func(title string) string {
+		title = relaxedTitle(title, scanTerms...)
+		return volumeNumber.ReplaceAllString(title, "Volume ${1}")
+	}
+	local, remote = prepare(local), prepare(remote)
+	// 保留词间空格，使作品列表中的冒号、引号及连接符可以按分词比较。
+	key := func(title string) string { return textnorm.SearchLoose(textnorm.SearchText(title)) }
+	if k := key(local); k != "" && k == key(remote) {
+		return true
+	}
+	stripCredit := func(title string) string {
+		title = recordingTitleSeparator.ReplaceAllString(title, ":")
+		prefix, rest, ok := strings.Cut(title, ":")
+		if ok && slices.ContainsFunc(artists, func(a sources.Credit) bool {
+			words := strings.Fields(a.Name)
+			return relaxedName(prefix, a.Name) || len(words) > 1 && relaxedName(prefix, words[len(words)-1])
+		}) {
+			return strings.TrimSpace(rest)
+		}
+		return title
+	}
+	if relaxedName(stripCredit(local), stripCredit(remote)) {
+		return true
+	}
+	left, right := strings.Split(local, " / "), strings.Split(remote, " / ")
+	if len(left) < 2 || len(left) != len(right) {
+		return false
+	}
+	for i, part := range left {
+		if !relaxedName(part, right[i]) && !crossScript(part, right[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func relatedRecordingArtist(local string, artists []sources.Credit) bool {
+	if i := slices.IndexFunc(artists, func(a sources.Credit) bool { return strings.ContainsAny(a.JoinPhrase, ";；") }); i >= 0 {
+		artists = artists[i+1:]
+	}
+	parts := artistJoin.Split(creditCommas.Replace(textnorm.MatchText(local)), -1)
+	return slices.ContainsFunc(artists, func(a sources.Credit) bool {
+		return relaxedName(local, a.Name) || slices.ContainsFunc(parts, func(part string) bool { return relaxedName(part, a.Name) })
+	})
 }
 
 // 每条线索须在候选中有命中才参与取交集。分别命中不同版本时仍只认组。
@@ -159,13 +225,15 @@ func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.R
 	artistCross := !e.ArtistPlaceholder && crossScript(localArtist, artist)
 	titleSpelling := !e.TitlePlaceholder && relaxedName(e.Title, r.Title)
 	artistSpelling := !e.ArtistPlaceholder && relaxedName(localArtist, artist)
+	provenNames := c.trackIdentityProven(e, r, method) && !e.TitlePlaceholder && !e.ArtistPlaceholder &&
+		relatedRecordingTitle(e.Title, r.Title, r.Artists, e.ScanVersionTerms, r.Group.Title) && relatedRecordingArtist(localArtist, r.Artists)
 	corroborated := c.exactEdition || c.isrcAgree > 0 || c.acoustidAgree > 0 ||
 		r.Group.ID != "" && slices.Contains(tags(e.Tracks, "mb_release_group"), r.Group.ID) ||
 		c.tagText.Matches*5 >= 4*n && (e.Authenticity["title"] == metadata.Real && c.titleMatch ||
 			e.SelectedArtistAuth() == metadata.Real && sameArtist(localArtist, artist))
-	textOK := titleSpelling || artistSpelling || !e.ArtistPlaceholder && matchesSearchArtist(localArtist, artist) || c.tagText.Matches*2 > n ||
+	textOK := provenNames || titleSpelling || artistSpelling || !e.ArtistPlaceholder && matchesSearchArtist(localArtist, artist) || c.tagText.Matches*2 > n ||
 		(titleCross || artistCross) && n > 4 && c.comparable == n
-	if !c.countEqual || !textOK || strict && (c.comparable != n || c.within != n || bothNamesDiffer) {
+	if !c.countEqual || !textOK || strict && (c.comparable != n || c.within != n || bothNamesDiffer && !provenNames) {
 		return
 	}
 	for _, code := range c.conflicts {
@@ -176,15 +244,15 @@ func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.R
 				return
 			}
 		case "title_mismatch":
-			if bothNamesDiffer || !(titleSpelling || titleCross) {
+			if !provenNames && (bothNamesDiffer || !(titleSpelling || titleCross)) {
 				return
 			}
 		case "artist_mismatch":
-			if bothNamesDiffer || !(artistSpelling || artistCross) {
+			if !provenNames && (bothNamesDiffer || !(artistSpelling || artistCross)) {
 				return
 			}
 		case "title_artist_mismatch":
-			if !(titleCross || titleSpelling) || !(artistCross || artistSpelling) {
+			if !provenNames && (!(titleCross || titleSpelling) || !(artistCross || artistSpelling)) {
 				return
 			}
 		case "tag_text_mismatch":

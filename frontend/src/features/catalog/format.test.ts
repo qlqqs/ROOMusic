@@ -163,6 +163,7 @@ describe("mediaText", () => {
     expect(["cd", "CD", "Compact Disc"].map(mediaText)).toEqual(["CD", "CD", "CD"]);
     expect(["vinyl", "LP"].map(mediaText)).toEqual(["Vinyl", "Vinyl"]);
     expect(mediaText("sacd")).toBe("SACD");
+    expect(["dvd", "bluray", "cassette"].map(mediaText)).toEqual(["DVD", "Blu-ray", "Cassette"]);
   });
 
   it("不认识的原文原样显示", () => {

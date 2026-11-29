@@ -37,8 +37,8 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 	if e.CatalogNumber != "" && e.Authenticity["catalog_number"] == metadata.Real {
 		queries = append(queries, curation.ReleaseSearch{CatalogNumber: e.CatalogNumber})
 	}
-	var match *sources.Release
-	var method string
+	var barcodeHits, catalogHits []sources.Release
+	details := make(map[string]sources.Release)
 	for _, q := range queries {
 		var list releaseList
 		var err error
@@ -65,10 +65,12 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 			return nil, "", nil
 		}
 		for _, r := range uniqueReleases(list.items) {
-			if r.Group.ID != "" && r.Group.ID != group || match != nil && match.ID == r.ID {
+			if r.Group.ID != "" && r.Group.ID != group {
 				continue
 			}
-			if !r.Complete || !completeRelease(&r, r.ID) {
+			if detail, ok := details[r.ID]; ok {
+				r = detail
+			} else if !r.Complete || !completeRelease(&r, r.ID) {
 				id := r.ID
 				r, err = queryResult(f.ReleaseByID(ctx, id))
 				if err != nil {
@@ -81,17 +83,56 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 					return nil, "", sources.ErrInvalidResponse
 				}
 			}
-			hits, m := identifierHits(q, []sources.Release{r})
+			details[r.ID] = r
+			hits, method := identifierHits(q, []sources.Release{r})
 			if r.Group.ID != group || len(hits) == 0 {
 				continue
 			}
-			if match != nil {
-				return nil, "", nil
+			if method == "barcode" {
+				barcodeHits = append(barcodeHits, r)
+			} else {
+				catalogHits = append(catalogHits, r)
 			}
-			match, method = &r, m
 		}
 	}
-	return match, method, nil
+	rows, method := barcodeHits, "barcode"
+	if len(rows) == 0 {
+		rows, method = catalogHits, "catalog_number"
+	} else if len(catalogHits) > 0 {
+		// 两种编号各自唯一时必须指向同版，目录号也不能指向条码候选之外的版本。
+		for _, r := range catalogHits {
+			if !slices.ContainsFunc(rows, func(b sources.Release) bool { return b.ID == r.ID }) {
+				return nil, "", nil
+			}
+		}
+	}
+	if len(rows) == 1 {
+		return &rows[0], method, nil
+	}
+	var editions []verifiedEdition
+	for i := range rows {
+		r := &rows[i]
+		var c comparison
+		c.compareRelease(e, method, *r)
+		c.compareTracks(e, method, *r)
+		// 旧对应在换版事务内撤回后再核实。这里先排除只允许认组的版本差异。
+		for _, code := range c.conflicts {
+			if editionDifference(code) {
+				c.accepted = append(c.accepted, code)
+			}
+		}
+		if len(catalogHits) > 0 {
+			c.catalogExact = slices.ContainsFunc(catalogHits, func(hit sources.Release) bool { return hit.ID == r.ID })
+		}
+		editions = append(editions, verifiedEdition{r, c})
+	}
+	if v, ok := preferredEdition(e, editions); ok {
+		if v.comparison.catalogExact {
+			method = "catalog_number"
+		}
+		return v.release, method, nil
+	}
+	return nil, "", nil
 }
 
 func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.CurationEvidence, f sources.ReleaseFinder, modelUpgrade bool) (bool, string, error) {
