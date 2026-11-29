@@ -4,11 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -18,22 +19,32 @@ import (
 
 func selectedAlbumInPostgres(t *testing.T, f pendingRefreshFixture, local catalog.CurationEvidence, remote *sources.Release) (string, []string) {
 	t.Helper()
+	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(t.Context(), f.db))
 	remote.Group.ID, remote.Artists[0].ArtistID = uuid.New(), uuid.New()
-	for i := range remote.Media[0].Tracks {
-		track := &remote.Media[0].Tracks[i]
-		track.ID, track.RecordingID = uuid.New(), uuid.New()
+	for i := range remote.Media {
+		for j := range remote.Media[i].Tracks {
+			track := &remote.Media[i].Tracks[j]
+			track.ID, track.RecordingID = uuid.New(), uuid.New()
+		}
 	}
 
 	release, first := f.release(t, local.Title, local.Artist)
 	f.exec(t, `DELETE FROM tracks WHERE medium_id=(SELECT medium_id FROM tracks WHERE id=$1) AND id<>$1`, first)
 	f.exec(t, `UPDATE tracks SET title=$2,duration_seconds=$3 WHERE id=$1`, first, local.Tracks[0].Title, local.Tracks[0].DurationSeconds)
+	var firstMedium string
+	requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `SELECT medium_id FROM tracks WHERE id=$1`, first).Scan(&firstMedium))
+	media := map[int]string{1: firstMedium}
+	for _, disc := range local.DiscPositions()[1:] {
+		media[disc] = uuid.New()
+		f.exec(t, `INSERT INTO media(id,release_id,position,title) VALUES($1,$2,$3,'合成碟')`, media[disc], release, disc)
+	}
 	ids := []string{first}
 	for _, track := range local.Tracks[1:] {
 		id := uuid.New()
 		f.exec(t, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,
  observed_at,source_kind,source_identity,duration_seconds)
- SELECT $2,medium_id,$3,$4,artist,disc_number,source_root_id,$2::uuid::text || '.flac','present',now(),'physical',$2::uuid::text,$5
- FROM tracks WHERE id=$1`, first, id, track.Position, track.Title, track.DurationSeconds)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$1::uuid::text || '.flac','present',now(),'physical',$1::uuid::text,$8)`,
+			id, media[track.Disc], track.Position, track.Title, local.Artist, track.Disc, f.rootID, track.DurationSeconds)
 		ids = append(ids, id)
 	}
 	for i, track := range local.Tracks {
@@ -44,6 +55,7 @@ func selectedAlbumInPostgres(t *testing.T, f pendingRefreshFixture, local catalo
 	if len(local.Barcodes) > 0 {
 		f.exec(t, `UPDATE releases SET barcode=$2 WHERE id=$1`, release, local.Barcodes[0])
 	}
+	f.exec(t, `UPDATE releases SET catalog_number=NULLIF($2,''),label=NULLIF($3,'') WHERE id=$1`, release, local.CatalogNumber, local.Label)
 	f.refreshLayers(t, release)
 	return release, ids
 }
@@ -68,51 +80,92 @@ func selectedAlbumStoredMatch(t *testing.T, f pendingRefreshFixture) string {
 	return snapshot
 }
 
-func requireSelectedAlbumStoredGroup(t *testing.T, f pendingRefreshFixture, out ExternalMatchResult, release, group, rule string, differences ...string) {
+func requireStoredSelectedMatch(t *testing.T, f pendingRefreshFixture, release, level, method, operationID string, links map[string]string) {
 	t.Helper()
 	ctx := t.Context()
-	if out.Level != "release_group" || out.MatchedMBID != group || len(out.OperationIDs) != 1 || out.OperationIDs[0] != out.OperationID {
-		t.Fatalf("应执行一次组级对应操作，实际 %+v", out)
+	rows, err := f.db.QueryContext(ctx, `SELECT object_type,object_id,external_id,method,operation_id
+ FROM external_links WHERE source='musicbrainz' AND object_type IN ('release','release_group_match','track')`)
+	requirePendingRefreshOK(t, err)
+	defer rows.Close()
+	got := make(map[string]string)
+	for rows.Next() {
+		var objectType, objectID, externalID, via, owner string
+		requirePendingRefreshOK(t, rows.Scan(&objectType, &objectID, &externalID, &via, &owner))
+		if via != method || owner != operationID {
+			t.Fatalf("对应 %s/%s 的方法 %q、所属操作 %q，期望 %q、%q", objectType, objectID, via, owner, method, operationID)
+		}
+		got[objectType+"/"+objectID] = externalID
 	}
-	var objectType, objectID, externalID, operationID string
-	var count int
-	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT object_type,object_id,external_id,operation_id,count(*) OVER() FROM external_links`).
-		Scan(&objectType, &objectID, &externalID, &operationID, &count))
-	if count != 1 || objectType != "release_group_match" || objectID != release || externalID != group || operationID != out.OperationID {
-		t.Fatalf("应只写一条本地发行的 release_group_match，实际 %d 条，读到 %s %s → %s，操作 %s",
-			count, objectType, objectID, externalID, operationID)
+	requirePendingRefreshOK(t, rows.Err())
+	if !maps.Equal(got, links) {
+		t.Fatalf("数据库中的对应实际 %v，期望 %v", got, links)
 	}
 
-	rows, err := f.writer.ReleaseMatchResults(ctx, release)
+	results, err := f.writer.ReleaseMatchResults(ctx, release)
 	requirePendingRefreshOK(t, err)
-	if len(rows) != 1 || rows[0].Source != "musicbrainz" || rows[0].Status != "matched" {
-		t.Fatalf("匹配结果表应记录 MusicBrainz 已匹配，实际 %+v", rows)
+	if len(results) != 1 || results[0].Source != "musicbrainz" || results[0].Status != "matched" || len(results[0].AcceptedDifferences) != 0 {
+		t.Fatalf("匹配结果应为已匹配且无差异记录，实际 %+v", results)
 	}
-	requireAcceptedAlbumDifferences(t, rows[0].AcceptedDifferences, differences...)
 
-	states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{release})
-	requirePendingRefreshOK(t, err)
-	state := states[release]
-	var result struct {
-		Level, Rule         string
-		AcceptedDifferences []string `json:"accepted_differences"`
-	}
+	state := selectedWorkState(t, f, release)
+	var result MatchResult
 	requirePendingRefreshOK(t, json.Unmarshal(state.Result, &result))
-	if state.Status != "matched" || result.Level != "release_group" || result.Rule != rule {
-		t.Fatalf("工作状态应为 matched / release_group / %s，实际 %s / %s / %s",
-			rule, state.Status, result.Level, result.Rule)
+	if state.Status != "matched" || result.Level != level || result.Rule != "selected" || result.Method != method ||
+		len(result.AcceptedDifferences) != 0 {
+		t.Fatalf("工作状态应为 matched / %s / selected / %s，实际状态 %s，结果 %s", level, method, state.Status, state.Result)
 	}
-	requireAcceptedAlbumDifferences(t, result.AcceptedDifferences, differences...)
+}
+
+func requireStoredSelectedRelease(t *testing.T, f pendingRefreshFixture, release string, remote sources.Release, method, operationID string, pairs []TrackPair) {
+	t.Helper()
+	links := map[string]string{"release/" + release: remote.ID}
+	for _, pair := range pairs {
+		links["track/"+pair.TrackID] = pair.RecordingID
+	}
+	requireStoredSelectedMatch(t, f, release, "release", method, operationID, links)
+	e := selectedEvidence(t, f, release)
+	if e.ExternalID != remote.ID || e.ExternalGroupID != remote.Group.ID || e.ReleaseGroupMatchID != "" {
+		t.Fatalf("应保留具体发行 %s 和其发行组 %s，实际 %q、%q，独立组级对应 %q",
+			remote.ID, remote.Group.ID, e.ExternalID, e.ExternalGroupID, e.ReleaseGroupMatchID)
+	}
+}
+
+func selectedEvidence(t *testing.T, f pendingRefreshFixture, release string) catalog.CurationEvidence {
+	t.Helper()
+	ev, err := f.writer.LoadCurationEvidence(t.Context(), []string{release})
+	requirePendingRefreshOK(t, err)
+	entry, ok := ev[release]
+	if !ok {
+		t.Fatalf("未加载发行 %s", release)
+	}
+	return entry
+}
+
+func selectedWorkState(t *testing.T, f pendingRefreshFixture, release string) curation.WorkState {
+	t.Helper()
+	states, err := curation.LoadWorkStates(t.Context(), f.db, "release", []string{release})
+	requirePendingRefreshOK(t, err)
+	return states[release]
+}
+
+func requireSelectedOrigin(t *testing.T, f pendingRefreshFixture, operationID, channel, provider, basis string) {
+	t.Helper()
+	var origin operations.Origin
+	var raw []byte
+	requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `SELECT origin FROM operations WHERE id=$1`, operationID).Scan(&raw))
+	requirePendingRefreshOK(t, json.Unmarshal(raw, &origin))
+	if origin.Source != channel || origin.ProviderKind != "source" || origin.Provider != provider || origin.Basis != basis {
+		t.Fatalf("操作来源应为 %s / source / %s / %s，实际 %+v", channel, provider, basis, origin)
+	}
 }
 
 func TestPostgreSQLSelectedAlbumFiveOfSix(t *testing.T) {
 	ctx := t.Context()
 	f := newPendingRefreshFixture(t)
 	local, remote := selectedFiveOfSixAlbum()
+	remote.Barcode = "123456789012"
 	release, ids := selectedAlbumInPostgres(t, f, local, &remote)
-	ev, err := f.writer.LoadCurationEvidence(ctx, []string{release})
-	requirePendingRefreshOK(t, err)
-	e := ev[release]
+	e := selectedEvidence(t, f, release)
 	if len(e.Tracks) != 5 || !slices.Equal(e.Barcodes, local.Barcodes) ||
 		!slices.Equal(e.Tracks[0].Identifiers["isrc"], local.Tracks[0].Identifiers["isrc"]) {
 		t.Fatalf("应加载五轨及其本地版本证据，实际 %+v", e)
@@ -130,9 +183,9 @@ func TestPostgreSQLSelectedAlbumFiveOfSix(t *testing.T) {
 	before := selectedAlbumStoredMatch(t, f)
 	preview, err := matcher.PreviewConflictExternal(ctx, in, f.adminID)
 	requirePendingRefreshOK(t, err)
-	if preview.Level != "release_group" || preview.MatchedMBID != remote.Group.ID || preview.Target != local.Title ||
-		preview.Edition.TrackCount != 6 || len(preview.Changes) != 0 {
-		t.Fatalf("预览应认到六轨发行的组并保留字段，实际 %+v", preview)
+	if preview.Level != "release" || preview.MatchedMBID != remote.ID || preview.Target != local.Title ||
+		preview.Edition.TrackCount != 6 {
+		t.Fatalf("预览应显示所选六轨发行，实际 %+v", preview)
 	}
 	if got := selectedAlbumStoredMatch(t, f); got != before {
 		t.Fatal("预览改变了整理数据")
@@ -140,17 +193,18 @@ func TestPostgreSQLSelectedAlbumFiveOfSix(t *testing.T) {
 
 	out, err := matcher.SelectExternal(ctx, in, f.adminID, uuid.New(), operations.Origin{Source: "web"}, uuid.New())
 	requirePendingRefreshOK(t, err)
-	requireSelectedAlbumStoredGroup(t, f, out, release, remote.Group.ID, "partial_subset", "track_count", "isrc_mismatch")
-	ev, err = f.writer.LoadCurationEvidence(ctx, []string{release})
-	requirePendingRefreshOK(t, err)
-	e = ev[release]
-	if len(e.Tracks) != len(ids) || len(e.Automatic) != 0 {
-		t.Fatalf("执行应保留五轨并且没有自动字段，实际曲目 %+v，自动字段 %+v", e.Tracks, e.Automatic)
+	if out.Level != "release" || out.MatchedMBID != remote.ID {
+		t.Fatalf("执行应认到所选六轨发行，实际 %+v", out)
+	}
+	requireStoredSelectedRelease(t, f, release, remote, "model", out.OperationID, testTrackPairs(e.Tracks, remote.Media[0].Tracks))
+	e = selectedEvidence(t, f, release)
+	if len(e.Tracks) != len(ids) || !slices.Equal(e.Barcodes, local.Barcodes) {
+		t.Fatalf("执行应保留本地曲表和条码，实际曲目 %+v，条码 %v", e.Tracks, e.Barcodes)
 	}
 	for i, track := range e.Tracks {
-		if track.ID != ids[i] || track.ExternalID != "" || track.Title != local.Tracks[i].Title ||
+		if track.ID != ids[i] || track.ExternalID != remote.Media[0].Tracks[i].RecordingID || track.Title != local.Tracks[i].Title ||
 			!slices.Equal(track.Identifiers["isrc"], local.Tracks[i].Identifiers["isrc"]) {
-			t.Fatalf("第 %d 首应该保留本地编号、原曲名和 ISRC，实际 %+v", i+1, track)
+			t.Fatalf("第 %d 首应保留本地编号、曲名和 ISRC 并对应所选发行的录音，实际 %+v", i+1, track)
 		}
 	}
 }
@@ -166,23 +220,20 @@ func TestPostgreSQLSelectedAlbumTagsAndBlocks(t *testing.T) {
 			same := sources.Release{ID: uuid.New(), Group: remote.Group}
 			other := sources.Release{ID: uuid.New(), Group: sources.Group{ID: uuid.New()}}
 			releases := map[string]sources.Release{remote.ID: remote, same.ID: same, other.ID: other}
-			var code, reason string
+			var code string
 			switch name {
 			case "同组异版标签":
 				f.exec(t, `INSERT INTO track_identifiers(track_id,kind,value,ordinal) VALUES($1,'mb_release',$2,1)`, tracks[0], same.ID)
 			case "混合发行标签中有别组":
 				f.exec(t, `INSERT INTO track_identifiers(track_id,kind,value,ordinal)
  VALUES($1,'mb_release',$2,1),($3,'mb_release',$4,1)`, tracks[0], same.ID, tracks[1], other.ID)
-				code, reason = "insufficient_corroboration", "release_tag_mismatch"
 			case "显式组标签冲突":
 				f.exec(t, `INSERT INTO track_identifiers(track_id,kind,value,ordinal) VALUES($1,'mb_release_group',$2,1)`, tracks[0], other.Group.ID)
-				code, reason = "insufficient_corroboration", "group_tag_mismatch"
 			case "发行已抑制", "配对录音已抑制":
 				targetType, target, external := "release", release, remote.ID
 				code = "suppressed"
 				if name == "配对录音已抑制" {
 					targetType, target, external = "track", tracks[0], remote.Media[0].Tracks[0].RecordingID
-					reason = "suppressed"
 				}
 				hash := sha256.Sum256([]byte("musicbrainz\x00" + external))
 				f.exec(t, `INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value,created_by)
@@ -193,76 +244,52 @@ func TestPostgreSQLSelectedAlbumTagsAndBlocks(t *testing.T) {
  VALUES($1,'musicbrainz','release',$2,$3,'search','certain')`, uuid.New(), release, other.ID)
 				code = "already_matched"
 			}
+			if name == "混合发行标签中有别组" {
+				e := selectedEvidence(t, f, release)
+				if !slices.Equal(e.Tracks[0].Identifiers["mb_release"], []string{same.ID}) ||
+					!slices.Equal(e.Tracks[1].Identifiers["mb_release"], []string{other.ID}) || other.Group.ID == remote.Group.ID {
+					t.Fatalf("应加载分属两个发行组的文件版本标签，实际 %+v", e.Tracks)
+				}
+			}
 			matcher := newSelectedAlbumPostgresMatcher(f, releases)
 			in := ExternalMatchInput{ReleaseID: release, Entity: "release", MBID: remote.ID}
 			if code != "" {
-				var messageParts []string
-				if name == "混合发行标签中有别组" {
-					messageParts = []string{other.ID, other.Group.ID, remote.ID, remote.Group.ID}
-				}
-				requireSelectedAlbumPostgresRejection(t, f, matcher, in, code, reason, messageParts...)
+				requireSelectedAlbumPostgresRejection(t, f, matcher, in, code)
 				return
 			}
 
 			before := selectedAlbumStoredMatch(t, f)
 			preview, err := matcher.PreviewExternal(ctx, in, f.adminID)
 			requirePendingRefreshOK(t, err)
-			if preview.Level != "release_group" || preview.MatchedMBID != remote.Group.ID || len(preview.Changes) != 0 {
-				t.Fatalf("同组异版标签应允许组级预览，实际 %+v", preview)
+			if preview.Level != "release" || preview.MatchedMBID != remote.ID {
+				t.Fatalf("有异版或异组标签时也应预览所选具体发行，实际 %+v", preview)
 			}
 			if got := selectedAlbumStoredMatch(t, f); got != before {
 				t.Fatal("预览改变了整理数据")
 			}
 			out, err := matcher.SelectExternal(ctx, in, f.adminID, uuid.New(), operations.Origin{Source: "chat"}, uuid.New())
 			requirePendingRefreshOK(t, err)
-			requireSelectedAlbumStoredGroup(t, f, out, release, remote.Group.ID, "partial_subset", "track_count", "release_tag_mismatch")
-		})
-	}
-}
-
-func TestPostgreSQLSelectedAlbumMissingGroup(t *testing.T) {
-	for _, tc := range []struct {
-		name          string
-		local, remote int
-	}{
-		{"子集", 2, 4},
-		{"超集", 4, 2},
-		{"完整曲表退组", 4, 4},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newPendingRefreshFixture(t)
-			local, remote := selectedSubsetAlbum(max(tc.local, tc.remote), max(tc.local, tc.remote))
-			local.Tracks = local.Tracks[:tc.local]
-			remote.ID, remote.Media[0].Tracks, remote.Media[0].TrackCount = uuid.New(), remote.Media[0].Tracks[:tc.remote], tc.remote
-			release, _ := selectedAlbumInPostgres(t, f, local, &remote)
-			remote.Group.ID = ""
-			if tc.local == tc.remote {
-				remote.Media[0].Tracks[0].RecordingID = ""
+			if out.Level != "release" || out.MatchedMBID != remote.ID {
+				t.Fatalf("有异版或异组标签时也应写到所选具体发行，实际 %+v", out)
 			}
-			matcher := newSelectedAlbumPostgresMatcher(f, map[string]sources.Release{remote.ID: remote})
-			in := ExternalMatchInput{ReleaseID: release, Entity: "release", MBID: remote.ID}
-			requireSelectedAlbumPostgresRejection(t, f, matcher, in, "insufficient_corroboration", "missing_group")
+			e := selectedEvidence(t, f, release)
+			requireStoredSelectedRelease(t, f, release, remote, "model", out.OperationID, testTrackPairs(e.Tracks, remote.Media[0].Tracks))
 		})
 	}
 }
 
-func requireSelectedAlbumPostgresRejection(t *testing.T, f pendingRefreshFixture, matcher *ModelMatcher, in ExternalMatchInput, code, reason string, messageParts ...string) {
+func requireSelectedAlbumPostgresRejection(t *testing.T, f pendingRefreshFixture, matcher *ModelMatcher, in ExternalMatchInput, code string) {
 	t.Helper()
 	ctx := t.Context()
 	before := selectedAlbumStoredMatch(t, f)
 	preview, err := matcher.PreviewExternal(ctx, in, f.adminID)
-	previewFailure := requireSelectedAlbumRejection(t, err, code, reason)
+	requireSelectedRejection(t, err, code)
 	if preview.Level != "" || preview.MatchedMBID != "" || len(preview.Changes) != 0 || selectedAlbumStoredMatch(t, f) != before {
 		t.Fatalf("拒绝预览应返回空结果并保留整理数据，实际 %+v", preview)
 	}
 	out, err := matcher.SelectExternal(ctx, in, f.adminID, uuid.New(), operations.Origin{Source: "chat"}, uuid.New())
-	selectFailure := requireSelectedAlbumRejection(t, err, code, reason)
+	requireSelectedRejection(t, err, code)
 	if out.OperationID != "" || len(out.OperationIDs) != 0 || out.Level != "" || selectedAlbumStoredMatch(t, f) != before {
 		t.Fatalf("拒绝执行应返回空结果并保留整理数据，实际 %+v", out)
-	}
-	for _, part := range messageParts {
-		if !strings.Contains(previewFailure.Message, part) || !strings.Contains(selectFailure.Message, part) {
-			t.Errorf("拒绝说明缺少 %q，预览 %q，执行 %q", part, previewFailure.Message, selectFailure.Message)
-		}
 	}
 }

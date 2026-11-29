@@ -233,26 +233,18 @@ func TestPostgreSQLStewardMatchExternalAlbum(t *testing.T) {
 
 func TestPostgreSQLStewardMatchExternalRejections(t *testing.T) {
 	album, loose := stewardMatchAlbum("合成核对专辑", 2), stewardMatchLoose()
-	// 三曲候选缺少一首本地曲目，不能靠部分覆盖认到组。
-	countMismatch := cMatchAlbum(album.Local.Album, album.Local.Artist, 3, album.External.Artists[0].ID).External.Releases[0]
-	countMismatch.Tracks[1].Title = "合成外部独有曲目"
-	durationMismatch := cMatchAlbum(album.Local.Album, album.Local.Artist, 2, album.External.Artists[0].ID).External.Releases[0]
-	durationMismatch.Tracks[0].Length += 40000
-	album.External.Releases = append(album.External.Releases, countMismatch, durationMismatch)
 	f := newStewardMatchFixture(t, []metricSample{album, loose}, nil)
 	in, single := f.input(t, album), f.input(t, loose)
 	track, _ := externalTrack(t, f.application, in.ReleaseID)
 	for _, tc := range []struct {
-		name, code, reason string
-		input              program.ExternalMatchInput
-		status             int
+		name, code string
+		input      program.ExternalMatchInput
+		status     int
 	}{
-		{"曲数不同", "insufficient_corroboration", "track_count", program.ExternalMatchInput{ReleaseID: in.ReleaseID, Entity: "release", MBID: countMismatch.ID}, 409},
-		{"时长超差", "insufficient_corroboration", "duration_mismatch", program.ExternalMatchInput{ReleaseID: in.ReleaseID, Entity: "release", MBID: durationMismatch.ID}, 409},
-		{"发行不存在", "not_found", "", program.ExternalMatchInput{ReleaseID: uuid.New(), Entity: "release", MBID: in.MBID}, 404},
-		{"有声书不适用", "not_eligible", "", in, 409},
-		{"散曲使用版本", "invalid_input", "", single, 400},
-		{"成张使用录音", "invalid_input", "", program.ExternalMatchInput{ReleaseID: in.ReleaseID, Entity: "recording", MBID: album.External.Releases[0].Tracks[0].ID}, 400},
+		{"发行不存在", "not_found", program.ExternalMatchInput{ReleaseID: uuid.New(), Entity: "release", MBID: in.MBID}, 404},
+		{"有声书不适用", "not_eligible", in, 409},
+		{"散曲使用版本", "invalid_input", single, 400},
+		{"成张使用录音", "invalid_input", program.ExternalMatchInput{ReleaseID: in.ReleaseID, Entity: "recording", MBID: album.External.Releases[0].Tracks[0].ID}, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.code == "not_eligible" {
@@ -264,9 +256,6 @@ func TestPostgreSQLStewardMatchExternalRejections(t *testing.T) {
 			before := f.snapshot(t)
 			_, err := f.selectExternal(t.Context(), tc.input, uuid.New())
 			curationCRequireProblem(t, err, tc.status, tc.code)
-			if _, _, message := operations.Problem(err); !strings.Contains(message, tc.reason) {
-				t.Errorf("错误消息 %q 应含 %q", message, tc.reason)
-			}
 			if got := f.snapshot(t); got != before {
 				t.Fatalf("拒绝后写入了数据：%s", got)
 			}
@@ -280,36 +269,48 @@ func TestPostgreSQLStewardMatchExternalGroupAndRecording(t *testing.T) {
 	f := newStewardMatchFixture(t, []metricSample{partial, loose}, nil)
 	app := f.application
 	for _, tc := range []struct {
-		sample              metricSample
-		entity, level, link string
-		mbid, matched       string
+		sample       metricSample
+		entity, mbid string
 	}{
-		{partial, "release", "release_group", "release_group_match", partial.External.Releases[0].ID, partial.External.Releases[0].Group},
-		{loose, "recording", "recording", "track", loose.External.Releases[0].Tracks[0].ID, loose.External.Releases[0].Tracks[0].ID},
+		{partial, "release", partial.External.Releases[0].ID},
+		{loose, "recording", loose.External.Releases[0].Tracks[0].ID},
 	} {
-		t.Run(tc.level, func(t *testing.T) {
+		t.Run(tc.entity, func(t *testing.T) {
 			entry := stewardMatchScan(t, app, tc.sample)
 			in := program.ExternalMatchInput{ReleaseID: entry.ids[0], Entity: tc.entity, MBID: tc.mbid}
 			out, err := f.selectExternal(t.Context(), in, uuid.New())
 			requireCurationOK(t, err)
-			if out.Level != tc.level || out.MatchedMBID != tc.matched {
+			if out.Level != tc.entity || out.MatchedMBID != tc.mbid {
 				t.Fatalf("对应层级或编号错误：%+v", out)
 			}
-			target := in.ReleaseID
-			if tc.entity == "recording" {
+			if tc.entity == "release" {
+				requireSelectedPrefixLinks(t, app, entry, tc.sample.External.Releases[0], out.OperationID)
+			} else {
 				b3RequireCount(t, app, 1, `SELECT count(*) FROM releases WHERE id=$1 AND candidate_kind='loose_unknown'`, in.ReleaseID)
-				target = entry.tracks[0]
-			}
-			b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type=$1 AND object_id=$2
- AND source='musicbrainz' AND external_id=$3 AND operation_id=$4`, tc.link, target, tc.matched, out.OperationID)
-			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, in.ReleaseID)
-			if tc.level == "release_group" {
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=ANY($1::uuid[])`, entry.tracks)
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1
+ AND source='musicbrainz' AND external_id=$2 AND operation_id=$3`, entry.tracks[0], tc.mbid, out.OperationID)
+				b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, in.ReleaseID)
 			}
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1
  AND source='musicbrainz' AND status='matched'`, in.ReleaseID)
 		})
 	}
+}
+
+// 这些夹具的本地和外部曲表从第一首开始一致，长度可以不同。
+func requireSelectedPrefixLinks(t *testing.T, app *integrationTestApplication, entry fixedPartition, remote metricRelease, owner string) {
+	t.Helper()
+	release := entry.ids[0]
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='release'
+ AND object_id=$1 AND external_id=$2 AND operation_id=$3`, release, remote.ID, owner)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='release_group_match' AND object_id=$1`, release)
+	paired := min(len(entry.tracks), len(remote.Tracks))
+	for i, track := range entry.tracks[:paired] {
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='track'
+ AND object_id=$1 AND external_id=$2 AND operation_id=$3`, track, remote.Tracks[i].ID, owner)
+	}
+	b3RequireCount(t, app, paired, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='track'
+ AND object_id=ANY($1::uuid[])`, entry.tracks)
 }
 
 func TestPostgreSQLStewardMatchExternalRevertAndSourceGate(t *testing.T) {

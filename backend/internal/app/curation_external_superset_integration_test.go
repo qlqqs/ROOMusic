@@ -20,7 +20,8 @@ func TestPostgreSQLExternalMatchSuperset(t *testing.T) {
 	remote.Barcode, remote.Tracks = "123456789012", remote.Tracks[:12]
 	f := newStewardMatchFixture(t, []metricSample{sample}, nil)
 	ctx, app := t.Context(), f.application
-	release := stewardMatchScan(t, app, sample).ids[0]
+	entry := stewardMatchScan(t, app, sample)
+	release := entry.ids[0]
 	evidence, err := f.writer.LoadCurationEvidence(ctx, []string{release})
 	requireCurationOK(t, err)
 	e := evidence[release]
@@ -60,8 +61,8 @@ func TestPostgreSQLExternalMatchSuperset(t *testing.T) {
 	}
 	var preview curation.ExternalMatchPreview
 	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &preview))
-	if preview.Level != "release_group" || preview.MatchedMBID != remote.Group || preview.Edition.TrackCount != 12 || len(preview.Changes) != 0 {
-		t.Fatalf("预览应只认到所选 12 曲版本的发行组，字段改动为零，实际 %+v", preview)
+	if preview.Level != "release" || preview.MatchedMBID != remote.ID || preview.Edition.TrackCount != 12 {
+		t.Fatalf("预览应显示所选 12 曲发行，实际 %+v", preview)
 	}
 	if f.snapshot(t) != before {
 		t.Fatal("预览改动了数据库状态")
@@ -80,20 +81,22 @@ func TestPostgreSQLExternalMatchSuperset(t *testing.T) {
 	}
 	result := apply()
 	if result.Level != preview.Level || result.MatchedMBID != preview.MatchedMBID || !uuid.Valid(result.OperationID) ||
-		!slices.Equal(result.OperationIDs, []string{result.OperationID}) {
-		t.Fatalf("执行应与预览一致并只产生一条操作，实际 %+v", result)
+		len(result.OperationIDs) == 0 || result.OperationIDs[0] != result.OperationID {
+		t.Fatalf("执行应与预览一致并返回对应操作，实际 %+v", result)
 	}
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links`)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='release_group_match'
- AND object_id=$1 AND external_id=$2 AND operation_id=$3`, release, remote.Group, result.OperationID)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE release_id=$1`, release)
+	requireSelectedPrefixLinks(t, app, entry, *remote, result.OperationID)
+	evidence, err = f.writer.LoadCurationEvidence(ctx, []string{release})
+	requireCurationOK(t, err)
+	if saved := evidence[release]; saved.ExternalGroupID != remote.Group || !slices.Equal(saved.Barcodes, e.Barcodes) {
+		t.Fatalf("执行应记录所选发行的组编号并保留本地条码，实际组 %q，条码 %v", saved.ExternalGroupID, saved.Barcodes)
+	}
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz'
- AND status='matched' AND accepted_differences=ARRAY['barcode_mismatch']`, release)
+ AND status='matched' AND accepted_differences='{}'`, release)
 	state := b3WorkState(t, app, "release", release)
 	var match program.MatchResult
 	requireCurationOK(t, json.Unmarshal(state.Result, &match))
-	if state.Status != "matched" || match.Level != "release_group" || match.Rule != "partial_superset" {
-		t.Fatalf("工作状态应保存 matched / release_group / partial_superset，实际 %s / %s / %s", state.Status, match.Level, match.Rule)
+	if state.Status != "matched" || match.Level != "release" || match.Rule != "selected" {
+		t.Fatalf("工作状态应保存 matched / release / selected，实际 %s / %s / %s", state.Status, match.Level, match.Rule)
 	}
 	after := f.snapshot(t)
 	if replay := apply(); !reflect.DeepEqual(replay, result) || f.snapshot(t) != after {

@@ -329,15 +329,11 @@ func TestAlbumISRCMajoritySelectedParity(t *testing.T) {
 	}
 	requireISRCGroup(t, background, r.Group.ID, "第 1 碟第 11 首录音码不同", "第 1 碟第 12 首录音码不同")
 
-	manual, err := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder, background.Snapshot)
+	manual, err := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder)
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireSelectedGroupPlan(t, manual, e.ID, background.GroupID, background.Rule)
-	requireISRCGroup(t, manual.match, background.GroupID, background.AcceptedDifferences...)
-	if len(manual.write.tracks) != 0 {
-		t.Fatalf("手动认组不应计划逐曲写入，实际 %+v", manual.write.tracks)
-	}
+	requireSelectedReleasePlan(t, manual, e.ID, r, testTrackPairs(e.Tracks, r.Media[0].Tracks))
 }
 
 func TestAlbumISRCUnrelatedCandidates(t *testing.T) {

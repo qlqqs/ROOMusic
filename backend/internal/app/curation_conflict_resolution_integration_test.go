@@ -325,8 +325,8 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 	samples.record("curation/external-match-preview", previewResponse, http.StatusOK)
 	var preview curation.ExternalMatchPreview
 	requireCurationOK(t, json.Unmarshal(previewResponse.Body.Bytes(), &preview))
-	if preview.Level != "release_group" || preview.MatchedMBID != first.Group {
-		t.Fatalf("两个同组版本的预览应认到发行组 %s，实际 %+v", first.Group, preview)
+	if preview.Level != "release" || preview.MatchedMBID != first.ID {
+		t.Fatalf("同组有两个版本时应预览所选发行 %s，实际 %+v", first.ID, preview)
 	}
 	if got := readSnapshot(); got != before {
 		t.Fatalf("预览改变了冲突快照：%s → %s", before, got)
@@ -337,13 +337,9 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 	var result curation.ExternalMatchResult
 	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Level != preview.Level || result.MatchedMBID != preview.MatchedMBID || !uuid.Valid(result.OperationID) {
-		t.Fatalf("执行应与组级预览一致并返回操作编号，预览 %+v，实际 %+v", preview, result)
+		t.Fatalf("执行应与所选发行的预览一致并返回操作编号，预览 %+v，实际 %+v", preview, result)
 	}
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links
- WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2 AND operation_id=$3`,
-		releaseID, first.Group, result.OperationID)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links
- WHERE object_type='release' AND object_id=$1 OR object_type='track' AND object_id=ANY($2::uuid[])`, releaseID, entry.tracks)
+	requireSelectedPrefixLinks(t, app, entry, first, result.OperationID)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results
  WHERE release_id=$1 AND source='musicbrainz' AND status='matched'`, releaseID)
 
@@ -351,7 +347,7 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 	if got := readSnapshot(); got != before {
 		t.Fatalf("撤销应恢复原冲突快照及两个候选，期望 %s，实际 %s", before, got)
 	}
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release_group_match' AND object_id=$1`, releaseID)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE operation_id=$1`, result.OperationID)
 	var open struct {
 		Items []struct {
 			ReleaseID string `json:"release_id"`

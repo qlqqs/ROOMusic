@@ -69,19 +69,20 @@ func TestPostgreSQLJudgeBackgroundDoesNotPatrolSearchOrReview(t *testing.T) {
 
 func TestPostgreSQLJudgeConflictSelectionRevalidatesSnapshot(t *testing.T) {
 	for _, tc := range []struct {
-		name, code string
-		change     func(*testing.T, *programFixture, curation.MatchChoice)
+		name   string
+		stale  bool
+		change func(*testing.T, *programFixture, curation.MatchChoice)
 	}{
-		{"文件变化", "item_stale", func(t *testing.T, f *programFixture, _ curation.MatchChoice) {
+		{"文件变化", true, func(t *testing.T, f *programFixture, _ curation.MatchChoice) {
 			mustExec(t, f.application, `UPDATE tracks SET source_size=1234 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.a)
 		}},
-		{"曲长反证", "insufficient_corroboration", func(_ *testing.T, f *programFixture, choice curation.MatchChoice) {
+		{"外部曲长不同", false, func(_ *testing.T, f *programFixture, choice curation.MatchChoice) {
 			r := f.source.releases[choice.ExternalID]
 			duration := int64(140000)
 			r.Media[0].Tracks[0].LengthMS = &duration
 			f.source.releases[choice.ExternalID] = r
 		}},
-		{"轨道错位", "insufficient_corroboration", func(_ *testing.T, f *programFixture, choice curation.MatchChoice) {
+		{"外部轨道错位", false, func(_ *testing.T, f *programFixture, choice curation.MatchChoice) {
 			r := f.source.releases[choice.ExternalID]
 			r.Media[0].Tracks[0].Position = 2
 			f.source.releases[choice.ExternalID] = r
@@ -91,8 +92,21 @@ func TestPostgreSQLJudgeConflictSelectionRevalidatesSnapshot(t *testing.T) {
 			f, matcher, choice, _ := selectionFixture(t)
 			tc.change(t, f, choice)
 			key := uuid.New()
-			_, err := matcher.SelectMatch(t.Context(), f.a, f.admin.id, key, choice)
-			curationCRequireProblem(t, err, http.StatusConflict, tc.code)
+			result, err := matcher.SelectMatch(t.Context(), f.a, f.admin.id, key, choice)
+			if !tc.stale {
+				requireCurationOK(t, err)
+				if result.Status != "matched" || result.Selection == nil || result.Selection.ExternalID != choice.ExternalID ||
+					len(result.Selection.OperationIDs) == 0 || len(result.AcceptedDifferences) != 0 {
+					t.Fatalf("应保存所选发行及操作，实际 %+v", result)
+				}
+				owner := result.Selection.OperationIDs[0]
+				track, _ := externalTrack(t, f.application, f.a)
+				remote := f.source.releases[choice.ExternalID]
+				f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2 AND operation_id=$3`, f.a, remote.ID, owner)
+				f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1 AND external_id=$2 AND operation_id=$3`, track, remote.Media[0].Tracks[0].RecordingID, owner)
+				return
+			}
+			curationCRequireProblem(t, err, http.StatusConflict, "item_stale")
 			f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE idempotency_key=$1`, key)
 			f.assertCount(t, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, f.a)
 			rows, err := f.writer.ReleaseMatchResults(t.Context(), f.a)

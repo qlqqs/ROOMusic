@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -26,6 +27,7 @@ func TestPostgreSQLSelectedParagonPartialMatch(t *testing.T) {
 				func(_ context.Context, id string) (TrackFingerprint, FingerprintStatus, error) {
 					return TrackFingerprint{Value: id, DurationSeconds: 100}, FingerprintOK, nil
 				}, func(string) ([]sources.FingerprintMatch, error) { return paragonFingerprintHit(remote), nil })
+			requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 			finder.releases = map[string]sources.Release{remote.ID: remote}
 			f.exec(t, `UPDATE releases SET title=$2,artist=$3 WHERE id=$1`, release, local.Title, local.Artist)
 			f.exec(t, `DELETE FROM tracks WHERE position=1 AND medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
@@ -59,9 +61,9 @@ func TestPostgreSQLSelectedParagonPartialMatch(t *testing.T) {
 			}
 			preview, err := previewExternal(ctx, in, f.adminID)
 			requirePendingRefreshOK(t, err)
-			if preview.Level != "release_group" || preview.MatchedMBID != remote.Group.ID || preview.Target != "Paragon" ||
-				preview.Edition.Title != "Paragon EP" || preview.Edition.TrackCount != 4 || len(preview.Changes) != 0 {
-				t.Fatalf("预览应只认发行组并保留本地字段，实际 %+v", preview)
+			if preview.Level != "release" || preview.MatchedMBID != remote.ID || preview.Target != "Paragon" ||
+				preview.Edition.Title != "Paragon EP" || preview.Edition.TrackCount != 4 {
+				t.Fatalf("预览应显示指定的四轨发行，实际 %+v", preview)
 			}
 			var links int
 			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM external_links`).Scan(&links))
@@ -71,26 +73,14 @@ func TestPostgreSQLSelectedParagonPartialMatch(t *testing.T) {
 
 			out, err := matcher.SelectExternal(ctx, in, f.adminID, uuid.New(), operations.Origin{Source: source}, uuid.New())
 			requirePendingRefreshOK(t, err)
-			if out.Level != "release_group" || out.MatchedMBID != remote.Group.ID || len(out.OperationIDs) != 1 || out.OperationIDs[0] != out.OperationID {
-				t.Fatalf("执行应只产生一次组级对应操作，实际 %+v", out)
+			if out.Level != "release" || out.MatchedMBID != remote.ID {
+				t.Fatalf("执行应认到所选发行，实际 %+v", out)
 			}
-			var objectType, objectID, externalID, operationID string
-			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT object_type,object_id,external_id,operation_id,
- count(*) OVER() FROM external_links`).Scan(&objectType, &objectID, &externalID, &operationID, &links))
-			if links != 1 || objectType != "release_group_match" || objectID != release || externalID != remote.Group.ID || operationID != out.OperationID {
-				t.Fatalf("应只写本地发行的 release_group_match，实际共 %d 条，读到 %s %s → %s，操作 %s", links, objectType, objectID, externalID, operationID)
-			}
-			after, err := f.writer.LoadCurationEvidence(ctx, []string{release})
-			requirePendingRefreshOK(t, err)
-			saved := after[release]
+			requireStoredSelectedRelease(t, f, release, remote, "model", out.OperationID, nil)
+			saved := selectedEvidence(t, f, release)
 			if saved.Title != "Paragon" || len(saved.Tracks) != 1 || saved.Tracks[0].ID != track.ID ||
-				saved.Tracks[0].Title != track.Title || saved.Tracks[0].Position != track.Position || len(saved.Automatic) != 0 {
-				t.Fatalf("落库后应保留《Paragon》的本地标题和原曲表，实际标题 %q，曲目 %+v，自动字段 %v", saved.Title, saved.Tracks, saved.Automatic)
-			}
-			rows, err := f.writer.ReleaseMatchResults(ctx, release)
-			requirePendingRefreshOK(t, err)
-			if len(rows) != 1 || rows[0].Status != "matched" {
-				t.Fatalf("组级对应应完成原冲突，实际 %+v", rows)
+				saved.Tracks[0].Title != track.Title || saved.Tracks[0].Position != track.Position {
+				t.Fatalf("落库后应保留《Paragon》的本地标题和原曲表，实际标题 %q，曲目 %+v", saved.Title, saved.Tracks)
 			}
 		})
 	}
@@ -99,6 +89,7 @@ func TestPostgreSQLSelectedParagonPartialMatch(t *testing.T) {
 func TestPostgreSQLSelectedCompilationSubsetSoundtrack(t *testing.T) {
 	ctx := t.Context()
 	f := newPendingRefreshFixture(t)
+	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 	local, remote := compilationSubsetSoundtrack(1)
 	remote.ID, remote.Group.ID = uuid.New(), uuid.New()
 	for i := range remote.Media[0].Tracks {
@@ -116,9 +107,9 @@ func TestPostgreSQLSelectedCompilationSubsetSoundtrack(t *testing.T) {
 
 	preview, err := matcher.PreviewExternal(ctx, in, f.adminID)
 	requirePendingRefreshOK(t, err)
-	if preview.Level != "release_group" || preview.MatchedMBID != remote.Group.ID || preview.Target != local.Title ||
-		preview.Edition.Title != remote.Title || preview.Edition.TrackCount != 18 || len(preview.Changes) != 0 {
-		t.Fatalf("预览应只认到所选原声带发行组，实际 %+v", preview)
+	if preview.Level != "release" || preview.MatchedMBID != remote.ID || preview.Target != local.Title ||
+		preview.Edition.Title != remote.Title || preview.Edition.TrackCount != 18 {
+		t.Fatalf("预览应显示指定的原声带发行，实际 %+v", preview)
 	}
 	var links int
 	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM external_links`).Scan(&links))
@@ -128,23 +119,11 @@ func TestPostgreSQLSelectedCompilationSubsetSoundtrack(t *testing.T) {
 
 	out, err := matcher.SelectExternal(ctx, in, f.adminID, uuid.New(), operations.Origin{Source: "chat"}, uuid.New())
 	requirePendingRefreshOK(t, err)
-	if out.Level != "release_group" || out.MatchedMBID != remote.Group.ID || len(out.OperationIDs) != 1 || out.OperationIDs[0] != out.OperationID {
-		t.Fatalf("执行应只产生一条组级对应操作，实际 %+v", out)
+	if out.Level != "release" || out.MatchedMBID != remote.ID {
+		t.Fatalf("执行应认到所选原声带发行，实际 %+v", out)
 	}
-	var objectType, objectID, externalID, operationID string
-	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT object_type,object_id,external_id,operation_id,
- count(*) OVER() FROM external_links`).Scan(&objectType, &objectID, &externalID, &operationID, &links))
-	if links != 1 || objectType != "release_group_match" || objectID != release || externalID != remote.Group.ID || operationID != out.OperationID {
-		t.Fatalf("应只写该发行的组级对应，实际共 %d 条，读到 %s %s 对应 %s，操作 %s", links, objectType, objectID, externalID, operationID)
-	}
-	states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{release})
-	requirePendingRefreshOK(t, err)
-	state := states[release]
-	var result struct{ Level, Rule string }
-	requirePendingRefreshOK(t, json.Unmarshal(state.Result, &result))
-	if state.Status != "matched" || result.Level != "release_group" || result.Rule != "partial_subset" {
-		t.Fatalf("应落库 matched / release_group / partial_subset，实际 %s / %s / %s", state.Status, result.Level, result.Rule)
-	}
+	requireStoredSelectedRelease(t, f, release, remote, "model", out.OperationID,
+		[]TrackPair{{TrackID: trackID, RecordingID: remote.Media[0].Tracks[0].RecordingID}})
 
 	_, err = operations.Run(ctx, f.db, operations.Spec{
 		ActorID: f.adminID, Type: operations.TypeRevert, Key: uuid.New(),

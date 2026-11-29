@@ -11,7 +11,39 @@
           "Album"
         ],
         "before": null,
-        "field": "album_type"
+        "field": "album_types"
+      },
+      {
+        "after": "2019",
+        "before": null,
+        "field": "first_release_date"
+      },
+      {
+        "after": "外部厂牌",
+        "before": null,
+        "field": "label"
+      },
+      {
+        "after": [
+          "CD"
+        ],
+        "before": null,
+        "field": "media_formats"
+      },
+      {
+        "after": "2019",
+        "before": null,
+        "field": "release_date"
+      },
+      {
+        "after": "合成同组双版本",
+        "before": null,
+        "field": "release_group_title"
+      },
+      {
+        "after": "Official",
+        "before": null,
+        "field": "status"
       },
       {
         "after": "合成同组双版本",
@@ -22,6 +54,66 @@
         "after": 2019,
         "before": null,
         "field": "year"
+      },
+      {
+        "after": "合成同组双版本艺人",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000001/artist"
+      },
+      {
+        "after": 1,
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000001/disc_number"
+      },
+      {
+        "after": 101000,
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000001/duration_ms"
+      },
+      {
+        "after": "合成曲目 1",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000001/recording_title"
+      },
+      {
+        "after": "合成曲目 1",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000001/title"
+      },
+      {
+        "after": "1",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000001/track_number"
+      },
+      {
+        "after": "合成同组双版本艺人",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000002/artist"
+      },
+      {
+        "after": 1,
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000002/disc_number"
+      },
+      {
+        "after": 102000,
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000002/duration_ms"
+      },
+      {
+        "after": "合成曲目 2",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000002/recording_title"
+      },
+      {
+        "after": "合成曲目 2",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000002/title"
+      },
+      {
+        "after": "2",
+        "before": null,
+        "field": "track/00000000-0000-4000-8000-000000000002/track_number"
       }
     ],
     "edition": {
@@ -32,8 +124,8 @@
       "title": "合成同组双版本",
       "track_count": 2
     },
-    "level": "release_group",
-    "matched_mbid": "00000000-0000-4000-8000-000000000001",
+    "level": "release",
+    "matched_mbid": "00000000-0000-4000-8000-000000000003",
     "target": "合成同组双版本"
   },
   "status": 200

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -35,10 +34,10 @@ func selectedSupersetAlbum() (catalog.CurationEvidence, sources.Release) {
 func prepareSelectedRelease(t *testing.T, e catalog.CurationEvidence, r sources.Release) (MatchPlan, error) {
 	t.Helper()
 	finder := &b3MatchFinder{releases: map[string]sources.Release{r.ID: r}}
-	return prepareSelectedWithFinder(t, e, r.ID, finder, MatchSnapshot{})
+	return prepareSelectedWithFinder(t, e, r.ID, finder)
 }
 
-func prepareSelectedWithFinder(t *testing.T, e catalog.CurationEvidence, id string, finder *b3MatchFinder, snapshot MatchSnapshot) (MatchPlan, error) {
+func prepareSelectedWithFinder(t *testing.T, e catalog.CurationEvidence, id string, finder *b3MatchFinder) (MatchPlan, error) {
 	t.Helper()
 	db := sql.OpenDB(selectedSourceSettings{})
 	t.Cleanup(func() {
@@ -52,7 +51,7 @@ func prepareSelectedWithFinder(t *testing.T, e catalog.CurationEvidence, id stri
 	return matcher.prepareSelected(ctx, e, Candidate{ExternalID: id, Entity: "release", Source: "musicbrainz", Method: "model"})
 }
 
-// 内存连接提供来源闸门设置和空的原文快照查询结果。
+// 内存连接模拟已启用来源、没有原文快照、没有已有对应的本地发行组。
 type selectedSourceSettings struct{}
 
 func (selectedSourceSettings) Connect(context.Context) (driver.Conn, error) {
@@ -72,11 +71,25 @@ func (selectedSourceSettings) Prepare(query string) (driver.Stmt, error) {
 	return nil, fmt.Errorf("内存连接不支持该语句 %q", query)
 }
 
+func (selectedSourceSettings) CheckNamedValue(value *driver.NamedValue) error {
+	if _, ok := value.Value.([]string); ok {
+		return nil
+	}
+	return driver.ErrSkip
+}
+
 func (selectedSourceSettings) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
 	switch {
 	case strings.HasPrefix(query, "SELECT paused,enabled,"):
 		return &selectedSettingsRow{false, false, nil, nil, "", int64(0), int64(272000), int64(4)}, nil
 	case strings.HasPrefix(query, "SELECT enabled FROM curation_source_settings"):
+		return &selectedSettingsRow{true}, nil
+	case query == "SELECT object_id::text FROM external_links WHERE source=$1 AND object_type=$2 AND external_id=$3 ORDER BY object_id":
+		return &selectedSettingsRow{}, nil
+	case strings.Contains(query, "FROM external_links WHERE object_type=$1 AND object_id=ANY($2::uuid[])"):
+		return &selectedSettingsRow{}, nil
+	case strings.HasPrefix(query, "SELECT NOT EXISTS(SELECT 1 FROM releases ") &&
+		strings.Contains(query, "releases.group_id=$1::uuid AND releases.id<>$2::uuid"):
 		return &selectedSettingsRow{true}, nil
 	case strings.HasPrefix(query, "SELECT id,body,fetched_at FROM external_snapshots"):
 		return &selectedSettingsRow{}, nil
@@ -175,7 +188,18 @@ func TestAlbumExtraMediaSelectedParity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			manual, manualErr := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder, background.Snapshot)
+			manual, err := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var audioTracks []sources.Track
+			for i, medium := range r.Media {
+				if i != tc.insert {
+					audioTracks = append(audioTracks, medium.Tracks...)
+				}
+			}
+			requireSelectedReleasePlan(t, manual, e.ID, r, testTrackPairs(e.Tracks, audioTracks))
+
 			if !tc.video {
 				if background.Level == "release" || slices.Contains(background.AcceptedDifferences, "video_media_absent") {
 					t.Errorf("外部多一张音频碟时后台不得认到具体版本或记录视频碟差异，实际 %s/%s/%s，差异 %v",
@@ -185,33 +209,20 @@ func TestAlbumExtraMediaSelectedParity(t *testing.T) {
 					t.Errorf("外部多一张音频碟时后台应按 partial_subset 认到发行组，实际 %s/%s/%s",
 						background.Status, background.Level, background.Rule)
 				}
-				if status, _, _ := operations.Problem(manualErr); status != http.StatusConflict {
-					t.Fatalf("外部多一张音频碟时点名应拒绝，实际 %v，结论 %+v", manualErr, manual.match)
-				}
 				return
 			}
 			if background.Method != tc.method {
 				t.Fatalf("应通过 %q 命中，实际方法 %q，查询 %+v", tc.method, background.Method, f.queries)
 			}
-			for _, got := range []struct {
-				entry string
-				match MatchResult
-				err   error
-			}{
-				{entry: "后台", match: background},
-				{entry: "点名", match: manual.match, err: manualErr},
-			} {
-				verified := slices.ContainsFunc(got.match.Candidates, func(c Candidate) bool {
-					return c.ExternalID == r.ID && c.Verification != nil && slices.Contains(c.Verification.AcceptedDifferences, "video_media_absent")
-				})
-				if got.err != nil || got.match.Status != "matched" || got.match.Level != "release" ||
-					got.match.Release == nil || got.match.Release.ID != r.ID || len(got.match.Pairs) != total ||
-					got.match.reviewEdition() || got.match.MultipleEditions ||
-					!slices.Equal(got.match.AcceptedDifferences, []string{"video_media_absent"}) ||
-					!verified {
-					t.Errorf("%s应识别到具体版本并记录视频碟差异，实际 %s/%s，配对 %d，差异 %v，候选核对含差异=%t，错误 %v",
-						got.entry, got.match.Status, got.match.Level, len(got.match.Pairs), got.match.AcceptedDifferences, verified, got.err)
-				}
+			verified := slices.ContainsFunc(background.Candidates, func(c Candidate) bool {
+				return c.ExternalID == r.ID && c.Verification != nil && slices.Contains(c.Verification.AcceptedDifferences, "video_media_absent")
+			})
+			if background.Status != "matched" || background.Level != "release" ||
+				background.Release == nil || background.Release.ID != r.ID || len(background.Pairs) != total ||
+				background.reviewEdition() || background.MultipleEditions ||
+				!slices.Equal(background.AcceptedDifferences, []string{"video_media_absent"}) || !verified {
+				t.Errorf("后台应识别到具体版本并记录视频碟差异，实际 %s/%s，配对 %d，差异 %v，候选核对含差异=%t",
+					background.Status, background.Level, len(background.Pairs), background.AcceptedDifferences, verified)
 			}
 			if !slices.Equal(manual.match.Pairs, background.Pairs) {
 				t.Errorf("点名和后台的录音配对不同，点名 %v，后台 %v", manual.match.Pairs, background.Pairs)
@@ -220,16 +231,37 @@ func TestAlbumExtraMediaSelectedParity(t *testing.T) {
 	}
 }
 
-func requireSelectedGroupPlan(t *testing.T, plan MatchPlan, releaseID, groupID, rule string) {
+func testTrackPairs(local []catalog.CurationTrack, remote []sources.Track) []TrackPair {
+	pairs := make([]TrackPair, len(local))
+	for i, track := range local {
+		pairs[i] = TrackPair{TrackID: track.ID, RecordingID: remote[i].RecordingID}
+	}
+	return pairs
+}
+
+func requireSelectedReleasePlan(t *testing.T, plan MatchPlan, releaseID string, remote sources.Release, pairs []TrackPair) {
 	t.Helper()
 	got := plan.match
-	if got.Status != "matched" || got.Level != "release_group" || got.Rule != rule || got.GroupID != groupID || got.Release != nil || len(got.Pairs) != 0 {
-		t.Fatalf("应只认到发行组 %s（%s），实际 %s / %s / %s，组 %q，版本 %v，录音配对 %v",
-			groupID, rule, got.Status, got.Level, got.Rule, got.GroupID, got.Release, got.Pairs)
+	wantMatch(t, got, "matched")
+	if got.Level != "release" || got.Rule != "selected" || got.GroupID != remote.Group.ID || got.Release == nil || got.Release.ID != remote.ID {
+		t.Fatalf("应认到指定发行 %s 及其发行组 %s，实际 %s / %s，组 %q，版本 %+v", remote.ID, remote.Group.ID, got.Level, got.Rule, got.GroupID, got.Release)
 	}
-	want := []curation.LinkIntent{{ObjectType: "release_group_match", ObjectID: releaseID, ExternalID: groupID}}
-	if !slices.Equal(plan.write.links.Links, want) {
-		t.Fatalf("应只计划一条发行组对应，实际 %+v", plan.write.links.Links)
+	if got.Verification != nil || got.reviewEdition() || got.MultipleEditions || len(got.AcceptedDifferences) != 0 ||
+		len(got.Candidates) != 1 || got.Candidates[0].ExternalID != remote.ID || got.Candidates[0].Verification != nil {
+		t.Fatalf("应只保留所选候选，实际候选 %+v，核对 %+v，差异 %v", got.Candidates, got.Verification, got.AcceptedDifferences)
+	}
+	if !slices.Equal(got.Pairs, pairs) {
+		t.Fatalf("录音配对实际 %v，期望 %v", got.Pairs, pairs)
+	}
+	want := []curation.LinkIntent{{ObjectType: "release", ObjectID: releaseID, ExternalID: remote.ID, ExternalGroupID: remote.Group.ID}}
+	for _, pair := range pairs {
+		want = append(want, curation.LinkIntent{ObjectType: "track", ObjectID: pair.TrackID, ExternalID: pair.RecordingID})
+	}
+	links := slices.DeleteFunc(slices.Clone(plan.write.links.Links), func(link curation.LinkIntent) bool {
+		return link.ObjectType == "release_group"
+	})
+	if !plan.write.links.RequireAll || !slices.Equal(links, want) {
+		t.Fatalf("全部写入的对应计划实际 %v，期望 %v", plan.write.links, want)
 	}
 }
 
@@ -256,16 +288,15 @@ func TestAlbumISRCDisagreementsSelectedParity(t *testing.T) {
 			if background.Method != method {
 				t.Fatalf("后台应使用 %s，实际 %s", method, background.Method)
 			}
-			manual, err := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder, background.Snapshot)
+			manual, err := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, got := range []MatchResult{background, manual.match} {
-				wantSoftAlbumMatch(t, got, "release", r.ID, "isrc_mismatch")
-				if got.reviewEdition() || got.MultipleEditions || len(got.Pairs) != len(e.Tracks) {
-					t.Fatalf("应完整配对且无版本存疑，实际 %+v", got)
-				}
+			wantSoftAlbumMatch(t, background, "release", r.ID, "isrc_mismatch")
+			if background.reviewEdition() || background.MultipleEditions || len(background.Pairs) != len(e.Tracks) {
+				t.Fatalf("后台应完整配对且无版本存疑，实际 %+v", background)
 			}
+			requireSelectedReleasePlan(t, manual, e.ID, r, testTrackPairs(e.Tracks, r.Media[0].Tracks))
 			if !slices.Equal(manual.match.Pairs, background.Pairs) {
 				t.Fatalf("点名和后台的配对不同，点名 %v，后台 %v", manual.match.Pairs, background.Pairs)
 			}
@@ -288,8 +319,7 @@ func TestAlbumISRCDisagreementsSelectedParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "structure")
-		requireAcceptedAlbumDifferences(t, plan.match.AcceptedDifferences, "isrc_mismatch")
+		requireSelectedReleasePlan(t, plan, e.ID, r, testTrackPairs(e.Tracks, r.Media[0].Tracks))
 	})
 }
 
@@ -329,19 +359,16 @@ func TestAlbumProvenRecordingNamesSelectedParity(t *testing.T) {
 				t.Fatalf("后台应逐首取得声纹证据，实际方法 %q，录音依据 %v", background.Method, background.Snapshot.RecordingIDs)
 			}
 
-			manual, err := prepareSelectedWithFinder(t, e, r.ID, &finder.b3MatchFinder, background.Snapshot)
+			manual, err := prepareSelectedWithFinder(t, e, r.ID, &finder.b3MatchFinder)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.name == "仅作曲家同名" {
-				// 点名组级回退更宽松是既有规则（8d193cae），共同艺人可以是作曲家。
 				requireAlbumBlockedBy(t, background, "title_artist_mismatch")
-				requireSelectedGroupPlan(t, manual, e.ID, r.Group.ID, "structure")
-				return
+			} else {
+				wantSoftAlbumMatch(t, background, "release_group", r.Group.ID, "title_artist_mismatch", "catalog_mismatch")
 			}
-			wantSoftAlbumMatch(t, background, "release_group", r.Group.ID, "title_artist_mismatch", "catalog_mismatch")
-			wantSoftAlbumMatch(t, manual.match, "release_group", r.Group.ID, background.AcceptedDifferences...)
-			requireSelectedGroupPlan(t, manual, e.ID, background.GroupID, background.Rule)
+			requireSelectedReleasePlan(t, manual, e.ID, r, testTrackPairs(e.Tracks, r.Media[0].Tracks))
 		})
 	}
 }
@@ -359,13 +386,7 @@ func TestPrepareSelectedSupersetAlbum(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "partial_superset")
-			if !slices.Equal(plan.match.AcceptedDifferences, []string{"barcode_mismatch", "track_count"}) {
-				t.Fatalf("应接受两个版本的条码和曲数差异，实际 %v", plan.match.AcceptedDifferences)
-			}
-			if len(plan.Changes)+len(plan.write.fields)+len(plan.write.tracks) != 0 {
-				t.Fatalf("部分核对应保留本地字段，实际预览 %v，专辑字段 %v，曲目写入 %v", plan.Changes, plan.write.fields, plan.write.tracks)
-			}
+			requireSelectedReleasePlan(t, plan, e.ID, r, testTrackPairs(e.Tracks[:12], r.Media[0].Tracks))
 			if plan.write.evidence.Tracks[8].Title != track.Title || plan.item.InputDigest != ReleaseDigest(e) {
 				t.Fatal("写入计划应保留原扫描曲名和证据摘要")
 			}
@@ -373,70 +394,61 @@ func TestPrepareSelectedSupersetAlbum(t *testing.T) {
 	}
 }
 
-func TestPrepareSelectedSupersetConflicts(t *testing.T) {
-	for _, tc := range []struct {
-		name, code, reason string
-		messageParts       []string
-		change             func(*catalog.CurationEvidence, sources.Release)
-	}{
-		{"中间插曲", "insufficient_corroboration", "track_title_mismatch",
-			[]string{"第 1 碟第 9 首", "本地《合成插曲》", "外部《曲9》", "加曲只允许在末尾"},
-			func(e *catalog.CurationEvidence, _ sources.Release) {
+func TestPrepareSelectedSupersetWithConflictingEvidence(t *testing.T) {
+	for _, name := range []string{"中间插曲", "错碟", "录音标识冲突"} {
+		t.Run(name, func(t *testing.T) {
+			e, r := selectedSupersetAlbum()
+			local := slices.Clone(e.Tracks[:12])
+			switch name {
+			case "中间插曲":
 				for i := len(e.Tracks) - 1; i > 8; i-- {
 					e.Tracks[i].Title = e.Tracks[i-1].Title
 				}
 				e.Tracks[8].Title = "合成插曲"
-			}},
-		{"错碟", "insufficient_corroboration", "position_conflict",
-			[]string{"本地第 2 碟第 7 首《曲7》", "外部第 1 碟第 7 首《曲7》"},
-			func(e *catalog.CurationEvidence, _ sources.Release) {
+				local = slices.Delete(slices.Clone(e.Tracks), 8, 9)
+			case "错碟":
 				e.Media = []int{1, 2}
 				for i := 6; i < len(e.Tracks); i++ {
 					e.Tracks[i].Disc = 2
 				}
-			}},
-		{"录音标识冲突", "", "recording_tag_mismatch", nil,
-			func(e *catalog.CurationEvidence, _ sources.Release) {
+			case "录音标识冲突":
 				e.Tracks[8].Identifiers["mb_recording"] = []string{"other-recording"}
-			}},
-		{"录音对应已抑制", "suppressed", "suppressed",
-			[]string{"第 1 碟第 9 首《曲9》", "外部录音 rec9", "不再提出"},
-			func(e *catalog.CurationEvidence, r sources.Release) {
-				hash := sha256.Sum256([]byte("musicbrainz\x00" + r.Media[0].Tracks[8].RecordingID))
-				e.Suppressions = []catalog.CurationSuppression{{
-					TargetType: "track", TargetID: e.Tracks[8].ID, Subject: "external_link", ValueHash: hex.EncodeToString(hash[:]),
-				}}
-			}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e, r := selectedSupersetAlbum()
-			tc.change(&e, r)
+			}
 			plan, err := prepareSelectedRelease(t, e, r)
-			if tc.code == "" {
-				if err != nil || !slices.Contains(plan.match.AcceptedDifferences, tc.reason) {
-					t.Fatalf("应在组级接受 %s，实际 %v，错误 %v", tc.reason, plan.match.AcceptedDifferences, err)
-				}
-				requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "partial_superset")
-				return
+			if err != nil {
+				t.Fatal(err)
 			}
-			status, code, message := operations.Problem(err)
-			var failure *operations.Failure
-			if status != http.StatusConflict || code != tc.code || !errors.As(err, &failure) {
-				t.Fatalf("应拒绝为 409 / %s，实际 %d / %s，错误 %v", tc.code, status, code, err)
-			}
-			if !slices.Contains(strings.Split(failure.Details["conflicts"], ","), tc.reason) {
-				t.Errorf("冲突详情应包含 %s，实际 %v", tc.reason, failure.Details)
-			}
-			for _, part := range tc.messageParts {
-				if !strings.Contains(message, part) {
-					t.Errorf("拒绝说明缺少 %q，实际 %q", part, message)
-				}
-			}
-			if !reflect.DeepEqual(plan, MatchPlan{}) {
-				t.Errorf("拒绝应返回空计划，实际 %+v", plan)
-			}
+			requireSelectedReleasePlan(t, plan, e.ID, r, testTrackPairs(local, r.Media[0].Tracks))
 		})
 	}
+}
+
+func TestPrepareSelectedSupersetRejectsSuppressedRecording(t *testing.T) {
+	e, r := selectedSupersetAlbum()
+	hash := sha256.Sum256([]byte("musicbrainz\x00" + r.Media[0].Tracks[8].RecordingID))
+	e.Suppressions = []catalog.CurationSuppression{{
+		TargetType: "track", TargetID: e.Tracks[8].ID, Subject: "external_link", ValueHash: hex.EncodeToString(hash[:]),
+	}}
+	_, err := prepareSelectedRelease(t, e, r)
+	failure := requireSelectedRejection(t, err, "suppressed")
+	if failure.Details["conflicts"] != "suppressed" {
+		t.Errorf("冲突详情应标明抑制，实际 %v", failure.Details)
+	}
+	for _, part := range []string{"第 1 碟第 9 首《曲9》", "外部录音 rec9", "不再提出"} {
+		if !strings.Contains(failure.Message, part) {
+			t.Errorf("拒绝说明缺少 %q，实际 %q", part, failure.Message)
+		}
+	}
+}
+
+func requireSelectedRejection(t *testing.T, err error, code string) *operations.Failure {
+	t.Helper()
+	status, got, _ := operations.Problem(err)
+	var failure *operations.Failure
+	if status != http.StatusConflict || got != code || !errors.As(err, &failure) {
+		t.Fatalf("应拒绝为 409 / %s，实际 %d / %s，错误 %v", code, status, got, err)
+	}
+	return failure
 }
 
 func TestPrepareSelectedCompilationSubsetCredits(t *testing.T) {
@@ -451,7 +463,7 @@ func TestPrepareSelectedCompilationSubsetCredits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "partial_subset")
+	requireSelectedReleasePlan(t, plan, e.ID, r, testTrackPairs(e.Tracks, r.Media[0].Tracks))
 }
 
 func TestPrepareSelectedCompleteAlbumWithoutRecordingIDs(t *testing.T) {
@@ -464,5 +476,5 @@ func TestPrepareSelectedCompleteAlbumWithoutRecordingIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "structure")
+	requireSelectedReleasePlan(t, plan, e.ID, r, nil)
 }
