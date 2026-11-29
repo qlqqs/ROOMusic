@@ -11,7 +11,7 @@ import { modelBlock, redoLock, useRedoCorrectionsAction, useRedoJudgementsAction
 
 /**
  * “全库处理”表里自动整理的三行，接在程序扫描后面，按整理链的实际顺序：模型修正、外部查询、模型判断。
- * 每行两个按钮：左边是只处理搁置或没定的（重新修正、重新查询、重新判断），右边是全部重做（先确认，确认框只写数量）。
+ * 每行两个按钮：左边是全部重做（先确认，确认框只写数量），右边是只处理搁置或没定的（重新修正、重新查询、重新判断），与程序扫描一行一致。
  * 按钮总在，作用写在悬停提示里；没事可做时停用（悬停仍有说明）。没配模型或模型层暂停时，模型的全部重做停用并写明原因；
  * 全库重扫进行中时三个全部重做都停用。现状一栏只写有内容的数目。
  * 单张专辑的重新查询与逐项的重试留在各自的位置。从未打开过自动整理时收成一行，链到“自动整理”标签。
@@ -79,6 +79,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
       status={status}
       action={
         <>
+          {all.button}
           <Button
             variant="outline"
             icon={<RotateCw size={16} />}
@@ -88,7 +89,6 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
           >
             重新查询
           </Button>
-          {all.button}
         </>
       }
       feedback={retry.isSuccess && !open ? <Notice tone="success">已排上重新查询 {formatCount(retry.data.data.count)} 张，结果由后台写回。</Notice> : all.feedback}
@@ -123,6 +123,7 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
       status={shelved === 0 ? null : `搁置 ${formatCount(shelved)} 项`}
       action={
         <>
+          {all.button}
           <Button
             variant="outline"
             icon={<RotateCw size={16} />}
@@ -136,7 +137,6 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
           >
             重新判断
           </Button>
-          {all.button}
         </>
       }
       feedback={
@@ -169,6 +169,7 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
       status={status}
       action={
         <>
+          {all.button}
           <Button
             variant="outline"
             icon={<RotateCw size={16} />}
@@ -186,7 +187,6 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
           >
             {paused ? "继续修正" : "重新修正"}
           </Button>
-          {all.button}
         </>
       }
       feedback={
