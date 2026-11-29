@@ -22,7 +22,7 @@ export type NavItem = {
   steward?: true;
 };
 
-// 只列真实可用的页面。扫描目录、成员、操作记录与备份在设置页里（入口是侧栏底部的齿轮按钮）。
+// 只列真实可用的页面。扫描目录、成员、操作记录与备份在设置页里（入口在侧栏底部，固定在导航下方）。
 // 管理员的待办工具叫“管理”而不是“资料库”：常见音乐应用里“资料库”指自己的音乐，容易误会。
 const navItems: readonly NavItem[] = [
   { to: "/", label: "概览", icon: LayoutDashboard, adminOnly: false, group: "聆听" },

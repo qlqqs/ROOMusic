@@ -21,7 +21,7 @@ export function SubsonicAdminSettings() {
             >
               <SettingRow
                 label="允许第三方客户端连接"
-                description="Symfonium、Feishin、Amperfy 等客户端可以用成员的用户名和登录密码连接。为了支持客户端常用的令牌登录，服务器会用实例密钥加密保存每位成员的一份登录密码；开启前就有的成员，要在网页登录一次或在账号页确认一次密码。"
+                description="Symfonium、Feishin、Amperfy 等客户端可以用成员的用户名和登录密码连接。"
               >
                 {({ controlId, descriptionId }) => (
                   <Switch

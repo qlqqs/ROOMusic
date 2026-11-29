@@ -55,7 +55,7 @@ describe("顶栏头像菜单", () => {
     expect(within(trigger).getByText("C").getAttribute("aria-hidden")).toBe("true");
     expect(trigger.textContent).toBe("C");
     expect(screen.queryByText("curator", { exact: true })).toBeNull();
-    expect(screen.queryByRole("link", { name: "设置" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "设置" })).toBeNull();
     const bounds = new DOMRect(200, 12, 32, 32);
     vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(bounds);
     await userEvent.click(trigger);

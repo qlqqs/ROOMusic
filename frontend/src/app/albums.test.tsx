@@ -574,6 +574,19 @@ describe("导航与概览", () => {
     expect(within(settings).queryByRole("link", { name: "曲库" }) !== null).toBe(role === "admin");
   });
 
+  it("侧栏底部有“设置”，在主导航外、固定不随导航滚动；进入任何设置栏目时它是当前项", async () => {
+    setup();
+    renderApp({ path: "/albums" });
+    const nav = await screen.findByRole("navigation", { name: "主导航" });
+    const settings = screen.getByRole("link", { name: "设置" });
+    expect(nav.contains(settings)).toBe(false);
+    expect(settings.getAttribute("href")).toBe("/settings");
+    expect(settings.getAttribute("aria-current")).toBeNull();
+    await userEvent.click(settings);
+    await screen.findByRole("navigation", { name: "设置" });
+    expect(screen.getByRole("link", { name: "设置" }).getAttribute("aria-current")).toBe("page");
+  });
+
   it("概览的两个数字分别链接到全部专辑与只看需要关注的专辑", async () => {
     const { api } = setup({ groups: albumGroups(30, (index) => ({ attention_count: index <= 4 ? 1 : 0 })) });
     api.on("GET", "/api/v1/catalog/stats", () => jsonResponse(200, { albums: 30, tracks: 5, artists: 7, composers: 1 }));

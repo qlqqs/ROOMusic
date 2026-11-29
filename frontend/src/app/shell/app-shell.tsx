@@ -20,7 +20,7 @@ const renderQueueActions = (tracks: readonly PlayerTrack[]) => <SaveQueueAsPlayl
 import { LazyPage } from "../routes/lazy-page";
 import { Brand } from "./brand";
 import { PlaybackOriginProvider } from "./playback-origin";
-import { PrimaryNav } from "./primary-nav";
+import { PrimaryNav, SidebarSettingsLink } from "./primary-nav";
 import { StewardHostScope } from "./steward-host";
 import { TabBar } from "./tab-bar";
 import { useCatalogEpochSync } from "./use-catalog-epoch-sync";
@@ -183,6 +183,7 @@ function ShellFrame({ children }: { children: ReactNode }) {
         <div className={styles.sidebarNav}>
           <PrimaryNav role={viewer.role} />
         </div>
+        <SidebarSettingsLink />
       </div>
       <div className={styles.deskbar}>
         <TopBar searchQuery={searchQuery} />

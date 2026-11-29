@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Settings } from "lucide-react";
 import { useId, useState } from "react";
 import type { UserRole } from "../../features/auth";
 import { useCatalogState } from "../../features/catalog";
@@ -48,6 +48,16 @@ export function PrimaryNav({ role }: { role: UserRole }) {
         </div>
       ))}
     </nav>
+  );
+}
+
+/** 侧栏底部的设置：固定在导航下方、不随导航滚动；在任何设置栏目里都是当前项。 */
+export function SidebarSettingsLink() {
+  return (
+    <Link to="/settings" className={styles.link}>
+      <Settings size={18} aria-hidden="true" />
+      <span className={styles.label}>设置</span>
+    </Link>
   );
 }
 
