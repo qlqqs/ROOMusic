@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "第 2.6 节点名与管家对应、2.2–2.3 结构核对与部分曲表规则；本任务改写点名部分"}
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "管家写入工具与执行者区分，来源说明按执行者写"}
+{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "受治理操作、撤销恢复冲突的合同"}
+{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "最小改动、删无调用方代码、不为不存在的场景兜底"}
+{"file": ".trellis/tasks/11-29-queue-coverage/prd.md", "reason": "父任务决定与分工（另一会话负责的文件范围）"}
