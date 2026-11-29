@@ -185,15 +185,8 @@ func parseID3Frames(data []byte, observation *AudioObservation, major, tagFlags 
 			continue
 		}
 		for _, raw := range decodeID3ArtistValues(payload) {
-			previous := observation.scanInput.selected[spec.field].priority
-			if payload[0] == 0 {
-				observation.markLatinArtist(frameID, raw)
-			}
-			if err := setAudioTag(observation, frameID, raw); err != nil {
+			if err := setID3TextTag(observation, frameID, raw, payload[0]); err != nil {
 				return err
-			}
-			if payload[0] == 0 && previous != observation.scanInput.selected[spec.field].priority && (spec.field == "title" || spec.field == "album") {
-				rememberID3Text(observation, spec.field, latinBytes(raw))
 			}
 		}
 	}
@@ -490,10 +483,7 @@ func parseID3TXXX(frame []byte, observation *AudioObservation) error {
 		return setAudioTag(observation, key, strings.Join(values, "\x00"))
 	}
 	for _, raw := range values {
-		if frame[0] == 0 {
-			observation.markLatinArtist(key, raw)
-		}
-		if err := setAudioTag(observation, key, raw); err != nil {
+		if err := setID3TextTag(observation, key, raw, frame[0]); err != nil {
 			return err
 		}
 	}

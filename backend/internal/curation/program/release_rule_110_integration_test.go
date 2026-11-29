@@ -123,6 +123,7 @@ func TestPostgreSQLProgramUpgrade110ReviewsCatalogMismatch(t *testing.T) {
 			defer cancel()
 			f := newEditionReviewFixture(t, editionReviewCase{trigger: "规则升级", identifier: "catalog_number", releaseLevel: level == "release"})
 			f.exec(t, `UPDATE releases SET catalog_number='H.0/11',label='雨林' WHERE id=$1`, f.releaseID)
+			f.refreshLayers(t, f.releaseID)
 			f.edition.Labels = []sources.Label{{Name: "雨林音乐制作有限公司", CatalogNumber: "H-011"}}
 			f.query.byCatalog = editionPage(f.edition)
 			f.exec(t, `UPDATE curation_release_match_results SET accepted_differences=ARRAY['catalog_mismatch'],multiple_editions=false

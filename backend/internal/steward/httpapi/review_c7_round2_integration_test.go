@@ -109,24 +109,25 @@ func TestPostgreSQLStewardHTTPC7Round2MixedEvidence(t *testing.T) {
 				if changed == "approved_target" {
 					index = 0
 				}
-				_, err := f.db.Exec(`UPDATE releases SET artist='第二轮外部修改' WHERE id=$1`, f.releases[index])
-				return err
+				return f.changeScanTitle(t.Context(), f.releases[index], "第二轮外部修改")
 			}}
 			f.replaceRunner(runtime.NewRunner(store, f.registry, f.api.logger).WithReviewEvidence(c7Round2Evidence(f)))
 			w := f.send("admin", id)
 			want, count, decision := runtime.EndAwaitingConfirmation, 1, "accepted"
+			secondTitle := "第二轮外部修改"
 			if changed == "approved_target" {
 				want, count, decision = runtime.EndReviewUnavailable, 0, "pending"
+				secondTitle = "原名"
 			}
 			assertDone(t, w, want)
 			p := f.latest(t, "admin", id)
-			if p.Review == nil || p.Review.Status != "completed" || p.Items[0].Decision != decision || p.Items[1].Decision != "pending" || p.Items[1].Result != nil || f.count(t) != count || f.title(t, f.releases[1]) != "原名" {
+			if p.Review == nil || p.Review.Status != "completed" || p.Items[0].Decision != decision || p.Items[1].Decision != "pending" || p.Items[1].Result != nil || f.count(t) != count || f.title(t, f.releases[1]) != secondTitle {
 				t.Fatalf("混合方案证据绑定错误：%+v", p)
 			}
 			if count == 1 && (p.Items[0].OperationID == nil || f.title(t, f.releases[0]) != "新标题") {
 				t.Fatal("人工项目标变化阻止了批准项")
 			}
-			if count == 0 && (p.Items[0].OperationID != nil || f.title(t, f.releases[0]) != "原名") {
+			if count == 0 && (p.Items[0].OperationID != nil || f.title(t, f.releases[0]) != "第二轮外部修改") {
 				t.Fatal("批准项自身证据变化仍执行")
 			}
 		})

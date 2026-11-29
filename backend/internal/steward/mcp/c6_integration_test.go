@@ -8,6 +8,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	governancetools "github.com/qlqq/roomusic/backend/internal/catalog/governance/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
 )
@@ -40,6 +41,7 @@ func TestPostgreSQLMCPC6SharedScopesAndOrigin(t *testing.T) {
 				exec(`INSERT INTO releases(id,group_id,title,artist) VALUES($1,$2,'原名','合成')`, r, g)
 				exec(`INSERT INTO media(id,release_id,position) VALUES($1,$2,1)`, m, r)
 				exec(`INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,observed_at) VALUES($1,$2,1,'合成','合成',$3,'c6.wav','present',now())`, uuid.New(), m, root)
+				testsupport.RefreshFieldLayers(t, f.db, r)
 				entry, plain, err := f.store.Issue(context.Background(), f.users[tc.role].ID, token.IssueInput{Name: "C6 合成", Scope: tc.scope})
 				if err != nil {
 					t.Fatal(err)
@@ -77,9 +79,11 @@ func TestPostgreSQLMCPC6SharedScopesAndOrigin(t *testing.T) {
 						t.Fatal("拒绝后产生操作")
 					}
 					var title string
-					f.db.QueryRow(`SELECT title FROM release_effective WHERE id=$1`, r).Scan(&title)
+					if err := f.db.QueryRow(`SELECT title FROM release_effective WHERE id=$1`, r).Scan(&title); err != nil {
+						t.Fatal(err)
+					}
 					if title != "原名" {
-						t.Fatal(title)
+						t.Fatalf("拒绝后发行标题为 %q，期望原名", title)
 					}
 					return
 				}

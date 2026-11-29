@@ -33,6 +33,7 @@ func TestPostgreSQLProgramRule113MediaFamilyUpgrade(t *testing.T) {
 		id, _ := f.release(t, title, artist)
 		f.exec(t, `UPDATE releases SET curation_confirmed=true,media_type='web' WHERE id=$1`, id)
 		f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, id)
+		f.refreshLayers(t, id)
 		link.ObjectID = id
 		_, err := f.writer.ApplyLinks(ctx, curation.LinkRequest{
 			ReleaseID: id, ExternalSource: "musicbrainz", Method: "search", Confidence: "certain", Key: uuid.New(),

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/app"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
@@ -88,6 +89,7 @@ func TestPostgreSQLFillTrialReadOnlyAndSampling(t *testing.T) {
 		f.seed(t, trialAlbumWithShape(tc.n, tc.name, tc.status, tc.shape))
 	}
 
+	testsupport.RefreshFieldLayers(t, f.db)
 	stub := f.model(t, trialModelStep{probe: true}, trialModelStep{})
 	f.exec(t, `INSERT INTO curation_model_usage(day,input_tokens,output_tokens) VALUES (CURRENT_DATE,123,45)`)
 	before := fillTrialTableState(t, f.db)

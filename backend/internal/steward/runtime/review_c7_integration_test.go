@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestPostgreSQLStewardC7Migration55RoundTrip(t *testing.T) {
-	db, s, user, other := runtimeDatabase(t)
+	db, s, user, other := runtimeDatabase(t, postgres.WithMigrationFS(runtimeMigrationFiles(t, 64)))
 	ctx := context.Background()
 	c, err := s.CreateConversation(ctx, user, "C7 保留会话", "model")
 	mustStore(t, err)

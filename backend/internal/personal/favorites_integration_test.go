@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -110,6 +111,7 @@ func TestPostgreSQLFavoritesPaginationCurrentPlacementAndFallback(t *testing.T) 
 	user := f.user(t)
 	release := f.release(t, "保存的专辑")
 	ids := []string{f.track(t, release, "甲", 1), f.track(t, release, "乙", 2), f.track(t, release, "丙", 3)}
+	testsupport.RefreshFieldLayers(t, f.database, release.releaseID)
 	sort.Strings(ids)
 	for _, id := range ids {
 		if _, err := f.service.SetFavorite(ctx, user, "track", id, true); err != nil {
@@ -148,6 +150,7 @@ func TestPostgreSQLFavoritesPaginationCurrentPlacementAndFallback(t *testing.T) 
 	// 同一个曲目身份换发行，收藏随读取展示新位置；原组收藏不跟随移动。
 	destination := f.release(t, "当前专辑")
 	f.exec(t, `UPDATE tracks SET medium_id=$2::uuid WHERE id=$1::uuid`, ids[0], destination.mediumID)
+	testsupport.RefreshFieldLayers(t, f.database, release.releaseID, destination.releaseID)
 	got, err := f.service.FavoriteTracks(ctx, user, Page{Number: 1, Size: 50})
 	if err != nil || got.Items[0].Track.GroupID != destination.groupID || got.Items[0].Track.Release.ID != destination.releaseID {
 		t.Fatalf("current placement: %+v %v", got, err)
@@ -162,6 +165,7 @@ func TestPostgreSQLFavoritesPaginationCurrentPlacementAndFallback(t *testing.T) 
 	}
 	f.setStatus(t, ids[1], "present")
 	f.exec(t, `UPDATE releases SET title='更新的专辑' WHERE id=$1::uuid`, release.releaseID)
+	testsupport.RefreshFieldLayers(t, f.database, release.releaseID)
 	albums, err = f.service.FavoriteAlbums(ctx, user, Page{Number: 1, Size: 1})
 	if err != nil || !albums.Items[0].Album.Available || albums.Items[0].Album.Title != "更新的专辑" {
 		t.Fatalf("restored album: %+v %v", albums, err)

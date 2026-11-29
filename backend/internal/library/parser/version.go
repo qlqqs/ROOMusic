@@ -12,16 +12,16 @@ const CommonVersion = 10
 var formatVersions = map[string]int{
 	".ape":  1,
 	".wv":   1,
-	".aif":  1,
-	".aiff": 1,
+	".aif":  2,
+	".aiff": 2,
 	".flac": 1,
-	".mp3":  1,
+	".mp3":  2,
 	".ogg":  1,
 	".opus": 1,
-	".wav":  1,
+	".wav":  2,
 	".m4a":  3,
-	".dsf":  1,
-	".dff":  1,
+	".dsf":  2,
+	".dff":  2,
 }
 
 // CacheVersion 返回支持格式的解析版本，未知扩展名返回空串。

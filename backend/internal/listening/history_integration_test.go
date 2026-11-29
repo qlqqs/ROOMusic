@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 )
 
 func TestPostgreSQLHistoryAggregationPaginationAndDelete(t *testing.T) {
@@ -20,6 +21,7 @@ func TestPostgreSQLHistoryAggregationPaginationAndDelete(t *testing.T) {
 	a, b := f.user(t), f.user(t)
 	r := f.release(t, "第一页")
 	ids := []string{f.track(t, r, "甲", 200), f.track(t, r, "乙", 200), f.track(t, r, "丙", 200)}
+	testsupport.RefreshFieldLayers(t, f.database, r.releaseID)
 	sort.Strings(ids)
 	for _, id := range ids {
 		f.playAt(t, a, id, baseTime)

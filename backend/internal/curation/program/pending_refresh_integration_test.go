@@ -271,6 +271,7 @@ func TestPostgreSQLCurationExternalRuleUpgradePending(t *testing.T) {
 			defer cancel()
 			requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
+			f.refreshLayers(t, f.releaseID)
 			f.finder.search = []sources.Release{f.remote}
 			requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
 			before := testQueueWorkState(t, f.worker, "release", f.releaseID)

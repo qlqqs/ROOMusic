@@ -53,6 +53,7 @@ func TestPostgreSQLJudgeHTTPBudget(t *testing.T) {
 			release, first := f.release(t, "合成短专辑", "合成艺人")
 			f.exec(t, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"CAT-A CAT-B CAT-C"}]}' WHERE id=$1`, first)
 			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+			f.refreshLayers(t, release)
 			byID, err := f.writer.LoadCurationEvidence(ctx, []string{release})
 			requirePendingRefreshOK(t, err)
 			e := byID[release]
