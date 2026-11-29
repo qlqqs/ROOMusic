@@ -32,7 +32,7 @@ function recentRelease(index: number, overrides: Partial<RecentReleaseDTO["relea
     ...template,
     group_id: uuid("a", index),
     last_played_at: `2026-01-0${index}T08:30:00Z`,
-    release: { ...template.release, id: uuid("b", index), title: `专辑 ${index}`, artist: `艺术家 ${index}`, album_artist: null, artwork: null, ...overrides },
+    release: { ...template.release, id: uuid("b", index), title: `专辑 ${index}`, album_title: `专辑 ${index}`, artist: `艺术家 ${index}`, album_artist: null, artwork: null, ...overrides },
   };
 }
 
