@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
@@ -143,6 +144,7 @@ func TestPostgreSQLLiveGapsGroupTitle(t *testing.T) {
 				v.TrackID, v.Before, v.After = tracks[0], "回廊衷声第一节", s.Local.Tracks[0].Title
 				mustExec(t, f.application, `UPDATE tracks SET title=$2 WHERE id=$1`, v.TrackID, v.Before)
 			}
+			refreshFixtureLayers(t, f.application, target)
 			f.enable(t)
 			link := curationCLinkRequest(target, "", curationCLink("release_group_match", target, s.External.Releases[0].Group))
 			link.Method = "search"
@@ -163,7 +165,11 @@ func TestPostgreSQLLiveGapsGroupTitle(t *testing.T) {
 				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=ANY($1::uuid[])`, tracks)
 			} else {
 				modelWaitResolution(t, f, id, "model_verified")
-				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL) a JOIN releases r ON r.id=a.release_id WHERE r.id=$1 AND r.title=$2 AND a.field='title' AND a.text_value=$3 AND a.writer_level=3`, target, original, v.After)
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective e JOIN releases r ON r.id=e.id
+					WHERE r.id=$1 AND r.title=$2 AND e.title=$3`, target, original, v.After)
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_automatic_values
+					WHERE release_id=$1 AND track_id IS NULL AND field='title' AND model AND shown
+					AND writer_level=$2 AND text_value=$3`, target, catalog.LevelModelReference, v.After)
 			}
 			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE (object_type='release' AND object_id=$1) OR (object_type='track' AND object_id=ANY($2::uuid[]))`, target, tracks)
 		})

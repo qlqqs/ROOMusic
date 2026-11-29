@@ -411,7 +411,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 ### 5.3 名字差异与艺人身份
 
-`verify_name` 的决定为 `typo`、`keep` 或 `undetermined`。只有已对上 MusicBrainz 且本地名字与外部名字为同一文字、相差 1–2 处时才建立核对项，版本后缀和 `feat.` 不计入差异。`typo` 采用已核实的 MusicBrainz 写法并按核对等级写自动层（第 3 级或第 2 级），不写 `curation_match_names` 或人工层；`keep` 保留本地原文，`undetermined` 不写入。相同无序名字对只询问一次，否定结果永久写入 `curation_artist_negative_pairs` 并阻止重复询问。艺人身份 `same` 才建立 MusicBrainz 艺人对应或合并，`different` 写否定对，`undetermined` 保持原样。独立审查不再介入这些决定。
+`verify_name` 的决定为 `typo`、`keep` 或 `undetermined`。只有已对上 MusicBrainz 且本地名字与外部名字为同一文字、相差 1–2 处时才建立核对项，版本后缀和 `feat.` 不计入差异。`typo` 采用已核实的 MusicBrainz 写法，按第 2 级写入模型层，覆盖扫描值并支持撤销。名字核对不建立艺人对应，也不写 `curation_match_names` 或人工层。`keep` 保留本地原文，`undetermined` 不写入。相同无序名字对只询问一次，否定结果永久写入 `curation_artist_negative_pairs` 并阻止重复询问。艺人身份 `same` 才建立 MusicBrainz 艺人对应或合并，`different` 写否定对，`undetermined` 保持原样。独立审查不再介入这些决定。
 
 ### 5.4 只读试填与修正层出处核对
 

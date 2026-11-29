@@ -102,7 +102,6 @@ type LibrarySupport struct {
 
 // VerifiedName 只在按生效对应读回外部对象并核实结构后生成。
 type VerifiedName struct {
-	ArtistCredit *ReleaseArtistCredit
 	VerificationCandidate
 	Match NameMatchEvidence
 }
@@ -531,10 +530,8 @@ func (w *Writer) applyVerification(ctx context.Context, write verificationWrite,
 		out, err := w.ApplyLinks(ctx, LinkRequest{verification: &write, RequireAll: true, ReleaseID: item.TargetID, Source: source, ExternalSource: "musicbrainz", Method: p.Method, Confidence: "certain", BatchID: batch, Key: write.key, ConversationID: item.ConversationID, ConfirmedBy: write.actor, Links: []LinkIntent{{ObjectType: "artist", ObjectID: v.ArtistA, ExternalID: v.ExternalID, ArtistPrimaryName: v.ExternalValue}}})
 		return out.OperationID, err
 	case "verify_name":
+		source.WriterLevel = catalog.LevelModelReference
 		req := Request{verification: &write, ReleaseID: item.TargetID, ExpectedRevision: p.Revision, Fields: map[string]catalog.CorrectionIntent{v.Field: {Mode: catalog.CorrectionSet, Value: v.After}}, Source: source, BatchID: batch, Key: write.key, ConversationID: item.ConversationID}
-		if p.Method == "external_value" && p.nameProof != nil {
-			req.ArtistCredit = p.nameProof.ArtistCredit
-		}
 		out, err := w.applyFields(ctx, req, v.TrackID, v.TrackID != "")
 		return out.OperationID, err
 	case "verify_artist_merge":
