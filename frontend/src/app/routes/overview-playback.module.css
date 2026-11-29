@@ -149,7 +149,8 @@
 
 .cardPlay button:enabled:not([aria-disabled="true"]):hover,
 .cardPlay button:enabled:not([aria-disabled="true"]):active {
-  background: var(--color-accent-700);
+  /* 叠在封面上，两种配色都用压暗的金色，白色三角不变。 */
+  background: color-mix(in srgb, var(--color-accent) 70%, #000);
   color: #fff;
 }
 

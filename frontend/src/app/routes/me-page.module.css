@@ -177,6 +177,16 @@
   cursor: progress;
 }
 
+/* 「外观」一行本身不可点：没有整行的悬停与按下底色，操作在右侧的单选组里。 */
+.row[data-static] {
+  cursor: default;
+}
+
+.row[data-static]:hover,
+.row[data-static]:active {
+  background: transparent;
+}
+
 .label {
   flex: 1 1 auto;
   min-width: 0;

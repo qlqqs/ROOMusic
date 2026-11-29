@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useColorScheme } from "../../../shared/lib/color-scheme";
 import { useTrackAnalysis } from "../hooks/use-track-analysis";
 import { usePlayerProgressSelector, usePlayerSelector } from "../player-provider";
 import { SeekControl } from "./player-controls";
@@ -43,10 +44,12 @@ function WaveCanvas({ peaks }: { peaks: Uint8Array }) {
   // 只订阅播放比例（约每秒 4 次），重画一张画布。
   const ratio = usePlayerProgressSelector((progress) => (progress.durationSeconds === null || progress.durationSeconds <= 0 ? 0 : progress.positionSeconds / progress.durationSeconds));
   const latest = useRef({ peaks, ratio });
+  // 两色在绘制时读 CSS 变量，换配色后要重画。
+  const { scheme } = useColorScheme();
   useEffect(() => {
     latest.current = { peaks, ratio };
     if (canvas.current !== null) draw(canvas.current, peaks, ratio);
-  }, [peaks, ratio]);
+  }, [peaks, ratio, scheme]);
   useEffect(() => {
     const element = canvas.current;
     if (element === null || typeof ResizeObserver === "undefined") return;

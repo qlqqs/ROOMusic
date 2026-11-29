@@ -29,3 +29,11 @@
 /* 菜单底部的提示行（快捷键）。 */
 .footer { margin-top: 2px; padding: 6px var(--space-2) 4px; border-top: 1px solid var(--color-divider); color: var(--text-secondary); font-size: var(--fs-12); }
 .footer kbd { padding: 0 4px; border: 1px solid var(--color-neutral-400); border-radius: 3px; font-family: inherit; font-size: var(--fs-12); }
+
+/* 一行单选（「外观」）：名称靠左，右边三个图标连成一槽，选中的一段浮起。 */
+.choice { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); padding: 2px var(--space-1) 2px var(--space-2); font-size: var(--fs-13); }
+.choiceLabel { flex: 1 1 auto; min-width: 0; }
+.choiceOptions { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--radius-lg); background: var(--color-surface); }
+.menu .choice button { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: 26px; padding: 0; border-radius: calc(var(--radius-lg) - 2px); color: var(--text-secondary); }
+.menu .choice button[aria-checked="true"] { background: var(--color-raised); box-shadow: var(--shadow-sm); color: var(--text-accent); }
+@media (hover: hover) and (pointer: fine) { .menu .choice button:hover { background: var(--color-hover); color: var(--text-primary); } .menu .choice button[aria-checked="true"]:hover { background: var(--color-raised); color: var(--text-accent); } }
