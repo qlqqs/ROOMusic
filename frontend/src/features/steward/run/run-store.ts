@@ -48,8 +48,8 @@ export type RunSnapshot = {
 type RunCallbacks = {
   /** 运行结束后重读会话与列表（以落库内容为准）；完成后这次运行从 store 里移除。 */
   refresh: () => Promise<unknown>;
-  /** 一次工具调用结束（成功或失败）时，带上工具名：调用方据此刷新被改动的个人数据。 */
-  onToolFinished: (name: string) => void;
+  /** 一次工具调用结束（成功或失败）时，带上工具名、是否写入与是否成功：调用方据此刷新被改动的数据。 */
+  onToolFinished: (name: string, result: { write: boolean; succeeded: boolean }) => void;
   /** 收到修改方案（C6）：调用方把它记进方案的 store。 */
   onPlan?: (plan: PlanDTO) => void;
   /** 收到审查的开始或结论（C7）：调用方把它记进审查的 store。 */
@@ -211,8 +211,8 @@ export function createRunStore({ reconnectDelays = RECONNECT_DELAYS }: { reconne
           if (event.type === "history_gap") callbacks.onGap?.();
           if (event.type === "tool_finished") {
             const callId = event.tool_finished.call_id;
-            const name = snapshot.runs.get(conversationId)?.view.items.find((item) => item.callId === callId)?.name;
-            if (name !== undefined) callbacks.onToolFinished(name);
+            const item = snapshot.runs.get(conversationId)?.view.items.find((entry) => entry.callId === callId);
+            if (item !== undefined) callbacks.onToolFinished(item.name, { write: item.write === true, succeeded: event.tool_finished.status === "succeeded" });
           }
         }
       }

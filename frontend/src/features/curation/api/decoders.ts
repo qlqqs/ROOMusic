@@ -259,7 +259,10 @@ const releaseSummaryDecoder = d.object({
   local_track_count: d.nullable(d.integer({ min: 0 })),
   method: d.nullable(d.string({ max: 64 })),
 });
+// 生效的“确认不对应”：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。没有时为 null（冲突列表待处理项省略）。
+const matchDismissalDecoder = d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp() });
 const matchResultShape = {
+  dismissal: d.optional(d.nullable(matchDismissalDecoder)),
   release_summary: d.optional(releaseSummaryDecoder),
   source: d.string({ min: 1, max: 100 }),
   status: d.oneOf(MATCH_RESULT_STATUSES),
@@ -289,9 +292,8 @@ const conflictPageDecoder = d.object({
     artist: d.string({ max: d.unbounded }),
     artwork: d.nullable(artworkDecoder),
     categories: d.array(d.oneOf(CONFLICT_CATEGORIES), { max: CONFLICT_CATEGORIES.length }),
+    // 已确认不对应的 dismissal 只在 state=dismissed 的列表里出现。
     ...matchResultShape,
-    // 已确认不对应（只在 state=dismissed 的列表里出现）：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。
-    dismissal: d.optional(d.nullable(d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp() }))),
   }), { max: MAX_PAGE_ITEMS }),
   pagination: paginationDecoder,
   // total 与各类别只数待处理的冲突；dismissed 是已确认不对应的数目。

@@ -117,7 +117,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	definitions = append(definitions, operationtools.RevertTools(database, kinds...)...)
 	definitions = append(definitions, librarytools.StewardTools(scans)...)
 	definitions = append(definitions, librarytools.BrowseTools(scans)...)
-	definitions = append(definitions, skills.Tool())
+	definitions = append(definitions, skills.Tool(), runtime.AskUserTool())
 	definitions = append(definitions, apitools.Definitions(mux, logger, catalogtools.NameAdoptionPreview(catalog.NewStore(database)))...)
 	if len(configurations) > 0 {
 		configuration = configurations[0]
@@ -246,7 +246,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	supervisor = runtime.NewSupervisor(lifecycle, curationRunners{runner, background}, logger)
 	tokens := token.NewStore(database, guard)
 	mux.Handle("/api/v1/mcp", stewardmcp.New(guard, tokens, store, registry, logger))
-	api := stewardapi.New(guard, store, secrets, runner, logger).WithSupervisor(supervisor).WithMemories(memories).WithWeb(webService).WithTokens(tokens).WithCredentialCheck(func(r *http.Request, user identity.User) (bool, error) {
+	api := stewardapi.New(guard, store, secrets, runner, logger).WithCurationRunner(background).WithSupervisor(supervisor).WithMemories(memories).WithWeb(webService).WithTokens(tokens).WithCredentialCheck(func(r *http.Request, user identity.User) (bool, error) {
 		cookie, err := r.Cookie(identity.SessionCookieName)
 		if err != nil || cookie.Value == "" {
 			return false, nil

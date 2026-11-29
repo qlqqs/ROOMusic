@@ -123,16 +123,20 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   const curation = conversationId !== null && detail.data?.kind === "curation";
   const modeLocked = running || elsewhere || planOpen || creating || patch.isPending || curation;
 
-  async function send() {
-    const text = draft.trim();
+  /** 发出输入框里的文字；choice 是点选择题选项时的选项文字，这时输入框里的草稿不动。 */
+  async function send(choice?: string) {
+    const fromDraft = choice === undefined;
+    const text = (choice ?? draft).trim();
     if (text === "") return;
     const context = requestContextOf(pageContext, playbackContext, dismissed);
     setViewNotice(draftKey, null);
-    setDraft("");
-    setDismissedContext(draftKey, noDismissed);
-    // 开流前失败：文字回到输入框（期间没有新输入时），点掉的标签也一起放回。
+    if (fromDraft) {
+      setDraft("");
+      setDismissedContext(draftKey, noDismissed);
+    }
+    // 开流前失败：文字回到输入框（期间没有新输入时），点掉的标签也一起放回；点选项发出的不放回输入框。
     const restore = (key: string) => {
-      if (draftOf(key) !== "") return;
+      if (!fromDraft || draftOf(key) !== "") return;
       saveDraft(key, text);
       setDismissedContext(key, dismissed);
     };
@@ -249,6 +253,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
         view={view}
         busy={running}
         onContinue={continueRun}
+        onAnswer={conversationId === null || curation ? undefined : (choice) => void send(choice)}
         plans={placedPlans}
         renderPlan={(placed, turn) => {
           if (conversationId === null) return null;

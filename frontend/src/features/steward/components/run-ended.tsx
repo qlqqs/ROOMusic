@@ -53,6 +53,7 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
       switch (end.reason) {
         case "completed":
         case "awaiting_confirmation":
+        case "awaiting_answer":
         case "review_unavailable":
           // 等用户确认方案，或审查不可用（C7）：方案与审查的区块写明了下一步，不另加说明。
           return null;

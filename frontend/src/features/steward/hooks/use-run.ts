@@ -38,7 +38,8 @@ export function useStewardDisabledCheck() {
 /**
  * 运行的回调（发起与接回共用）：
  * 运行结束后标记已读（用户还停在这个会话里时）并重读会话、列表与设置；改了收藏、歌单、播放历史、曲库或记忆的工具每结束一次，
- * 就让那类数据的查询失效（播放类不用，分区事件会推过来）。
+ * 就让那类数据的查询失效（播放类不用，分区事件会推过来）。没有登记数据类别、但后端标为写入的工具（接口工具、方案项）成功后按曲库刷新，
+ * 打开的专辑页、外部匹配与问题列表随之重读。
  * 运行里出现的修改方案记进方案的 store；审查的开始与结论记进审查的 store，开始审查时重读会话，取得送审方案的各项（审查事件里只有方案 ID）。
  * 接回时较早的事件已经省略（history_gap）：重读会话，以落库内容为准。
  */
@@ -49,10 +50,11 @@ function useRunCallbacks() {
   return useCallback(
     (conversationId: string) => ({
       refresh: () => refreshAfterRun(queryClient, generation, conversationId),
-      onToolFinished: (name: string) => {
+      onToolFinished: (name: string, result: { write: boolean; succeeded: boolean }) => {
         const scope = toolDataScopeOf(name);
         if (scope === "memories") void queryClient.invalidateQueries({ queryKey: stewardKeys.memories(generation) });
         else if (scope !== null) refreshData(scope);
+        else if (result.write && result.succeeded) refreshData("catalog");
       },
       onPlan: (plan: Parameters<NonNullable<StartRunParams["onPlan"]>>[0]) => rememberPlan(conversationId, plan),
       // 审查中被取消或保存失败时流以 done 或断开结束、没有 review_finished：不再显示“审查中”，以重读的落库内容为准。

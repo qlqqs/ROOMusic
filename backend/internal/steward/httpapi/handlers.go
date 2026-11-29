@@ -26,6 +26,7 @@ type Handlers struct {
 	store            *runtime.Store
 	secrets          *secret.Store
 	runner           *runtime.Runner
+	curationRunner   *runtime.Runner
 	logger           *slog.Logger
 	tokens           *token.Store
 	supervisor       *runtime.Supervisor
@@ -40,6 +41,12 @@ func New(guard *identity.Guard, store *runtime.Store, secrets *secret.Store, run
 		return err == nil && current.ID == user.ID && current.Role == user.Role, nil
 	}, guard: guard, store: store, secrets: secrets, runner: runner, logger: logger,
 		supervisor: runtime.NewSupervisor(context.Background(), runner, logger)}
+}
+
+// WithCurationRunner 为后台会话历史提供对应的工具登记信息。
+func (h *Handlers) WithCurationRunner(runner *runtime.Runner) *Handlers {
+	h.curationRunner = runner
+	return h
 }
 
 // WithCredentialCheck 注入能区分凭据失效与查询错误的长流复查；查询错误会跳过本次复查。

@@ -17,6 +17,8 @@ export type StepItem = {
   name: string;
   /** 接口工具的中文用途（后端随事件、方案项与落库记录下发）；其余工具没有，名称取 tool-labels。 */
   label?: string;
+  /** 这次调用会改动共享或曲库数据（后端随 tool_started 下发）：成功结束后刷新打开的页面。 */
+  write?: boolean;
   input: unknown;
   /** awaiting_confirmation：在方案里等用户确认，还没执行（C6）。 */
   status: "running" | "succeeded" | "failed" | "awaiting_confirmation";
@@ -97,8 +99,8 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
       return { ...view, texts, waiting: false };
     }
     case "tool_started": {
-      const { call_id: callId, name, input, label } = event.tool_started;
-      const named = label === undefined ? {} : { label };
+      const { call_id: callId, name, input, label, write } = event.tool_started;
+      const named = { ...(label === undefined ? {} : { label }), ...(write === true ? { write } : {}) };
       // 确认后执行的方案项（C6），或审查批准后执行的项（C7，审查前已经为它发过 tool_started）：已经在列表里，原地换成执行中。
       if (view.items.some((item) => item.callId === callId && (item.status === "awaiting_confirmation" || item.status === "running"))) {
         const items = view.items.map((item) => (item.callId === callId ? { ...item, ...named, input, status: "running" as const, executed: true } : item));

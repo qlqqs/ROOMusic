@@ -236,7 +236,7 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 		if err != nil {
 			return err
 		}
-		if len(detail.Messages) == 0 {
+		if len(detail.Messages) == 0 || awaitingAnswer(detail.Messages) {
 			return ErrNothingToContinue
 		}
 		last := detail.Messages[len(detail.Messages)-1]
@@ -529,6 +529,9 @@ func mainRequest(p RunParams, mode, memory string, messages []provider.Message, 
 	}
 	if p.Selection != nil {
 		tools = nil
+	}
+	if !p.Background && slices.ContainsFunc(tools, func(d provider.ToolDefinition) bool { return d.Name == askUserName }) {
+		prompt += "拿不准或需要用户选择做法时，调用 ask_user，不用文字列选项。一次只问一个问题，推荐项放第一并说明理由。"
 	}
 	if !p.Background && slices.ContainsFunc(tools, func(d provider.ToolDefinition) bool { return d.Name == skills.LoadToolName }) {
 		prompt += skillPrompt(skills.List(p.Caller.User))

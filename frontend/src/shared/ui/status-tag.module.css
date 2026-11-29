@@ -29,3 +29,8 @@
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--text-accent);
 }
+
+.tag[data-tone="success"] {
+  background: color-mix(in srgb, var(--color-success) 12%, transparent);
+  color: var(--color-success);
+}

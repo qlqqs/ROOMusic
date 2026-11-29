@@ -32,7 +32,11 @@ func (s *schema) validate(value any, path string) error {
 	case map[string]any:
 		return s.validateObject(value, path)
 	case []any:
-		if s.maxItems != nil && new(big.Rat).SetInt64(int64(len(value))).Cmp(s.maxItems) > 0 {
+		length := new(big.Rat).SetInt64(int64(len(value)))
+		if s.minItems != nil && length.Cmp(s.minItems) < 0 {
+			return fmt.Errorf("%s: 元素数少于 minItems", path)
+		}
+		if s.maxItems != nil && length.Cmp(s.maxItems) > 0 {
 			return fmt.Errorf("%s: 元素数超过 maxItems", path)
 		}
 		if s.items != nil {

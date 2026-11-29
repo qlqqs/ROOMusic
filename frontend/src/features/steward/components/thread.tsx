@@ -3,6 +3,7 @@ import type { Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
+import { QuestionCard, questionOf } from "./question-card";
 import { RunEnded } from "./run-ended";
 import { Citations } from "./sources";
 import { Steps } from "./steps";
@@ -12,14 +13,19 @@ const nonEmpty = (text: string) => text.trim() !== "";
 
 /**
  * 一个回合：用户的话（右侧浅底），过程，然后按顺序是各步的文字（中间步骤说的话与最终回答）。
- * 有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。回答引用的来源（C8）列在这一回合的回答下面。
+ * 有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。管家的选择题（ask_user）排在这一回合的文字之后，
+ * 下一回合用户的话就是回答。回答引用的来源（C8）列在这一回合的回答下面。
  */
-function TurnView({ turn, live, waiting, plans, renderPlan }: { turn: Turn; live: boolean; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode }) {
+function TurnView({ turn, live, waiting, plans, renderPlan, answer, busy, onAnswer }: { turn: Turn; live: boolean; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined }) {
   const cut = plans.length === 0 ? turn.texts.length : Math.min(...plans.map((plan) => plan.textsBefore));
   const before = turn.texts.slice(0, cut).filter(nonEmpty);
   const after = turn.texts.slice(cut).filter(nonEmpty);
   const running = live && turn.items.some((item) => item.status === "running");
   const cursorAt = live && !running && !waiting ? before.length + after.length - 1 : -1;
+  const questions = turn.items.flatMap((item) => {
+    const question = item.name === "ask_user" && item.status === "succeeded" ? questionOf(item.input) : null;
+    return question === null ? [] : [{ key: item.callId, question }];
+  });
   return (
     <>
       {turn.userText === null ? null : (
@@ -34,6 +40,9 @@ function TurnView({ turn, live, waiting, plans, renderPlan }: { turn: Turn; live
       {plans.map((plan) => renderPlan(plan, turn))}
       {after.map((text, index) => (
         <Answer key={before.length + index} text={text} cursor={before.length + index === cursorAt} />
+      ))}
+      {questions.map(({ key, question }) => (
+        <QuestionCard key={key} question={question} answer={answer} busy={busy} onAnswer={onAnswer} />
       ))}
       <Citations citations={turn.citations} />
       {/* 刚开始、或这一步的工具都执行完了，在等模型的下一段输出。 */}
@@ -51,6 +60,8 @@ type ThreadProps = {
   /** 修改方案（C6）与它们所在的回合；卡片由调用方渲染。 */
   plans?: readonly PlacedPlan[];
   renderPlan?: (plan: PlacedPlan, turn: Turn) => ReactNode;
+  /** 点选择题的选项：把选项文字作为下一条消息发出。 */
+  onAnswer?: ((text: string) => void) | undefined;
 };
 
 const noPlans: readonly PlacedPlan[] = [];
@@ -59,7 +70,7 @@ const noPlans: readonly PlacedPlan[] = [];
  * 对话内容：回合（较早的历史压成摘要时在分界之后标一行）、最后一次运行的结束说明，以及调用方给的尾部（未配置引导等）。
  * 新内容出现时，如果原本就停在底部，跟着滚到底部；用户往上翻看时不打扰。
  */
-export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null }: ThreadProps) {
+export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = view.turns.at(-1);
@@ -87,6 +98,9 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
               waiting={view.waiting}
               plans={plans.filter((plan) => plan.turnKey === turn.key)}
               renderPlan={renderPlan}
+              answer={view.turns[index + 1]?.userText ?? null}
+              busy={busy}
+              onAnswer={onAnswer}
             />
             {/* 较早的历史压成了摘要（C10）：之后发给模型的是摘要加这一行之后的回合，界面上的历史照常完整显示。 */}
             {turn.key === view.compactedAfter ? (

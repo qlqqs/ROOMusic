@@ -4,6 +4,7 @@ import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "reac
 import { type ArtistDetailDTO, artistsKeys } from "../../features/artists";
 import { useViewerScope } from "../../features/auth";
 import { catalogKeys, type ReleaseGroupSummaryDTO } from "../../features/catalog";
+import { curationKeys } from "../../features/curation";
 import { governanceKeys } from "../../features/governance";
 import { listeningKeys } from "../../features/listening";
 import { personalKeys, type PlaylistSummaryDTO } from "../../features/personal";
@@ -107,13 +108,14 @@ export function StewardHostScope({ children }: { children: ReactNode }) {
   const { generation } = useViewerScope();
   const page = usePageSource();
   const playback = usePlaybackSource();
-  // 曲库与艺人的治理之后与管理员在页面上操作之后一样：操作记录、问题与待认领随 governance 一起失效，再按专辑或艺人的范围刷新。
+  // 曲库与艺人的治理之后与管理员在页面上操作之后一样：操作记录、问题与待认领随 governance 一起失效，外部匹配与整理进度随 curation 失效，再按专辑或艺人的范围刷新。
   const refreshRelease = useReleaseDataRefresh();
   const refreshArtists = useArtistDataRefresh();
   const refreshData = useCallback(
     (scope: StewardDataScope) => {
       if (scope === "catalog" || scope === "artists") {
         void client.invalidateQueries({ queryKey: governanceKeys.all(generation) });
+        void client.invalidateQueries({ queryKey: curationKeys.all(generation) });
         void (scope === "catalog" ? refreshRelease() : refreshArtists());
         return;
       }

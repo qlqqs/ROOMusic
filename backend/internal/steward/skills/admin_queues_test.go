@@ -15,6 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	librarytools "github.com/qlqq/roomusic/backend/internal/library/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
+	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/skills"
 	"github.com/qlqq/roomusic/backend/internal/steward/web"
 )
@@ -49,6 +50,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 	definitions = append(definitions, curationtools.RegroupLocalFiles(nil), curationtools.MatchReleaseExternal(nil))
 	definitions = append(definitions, web.New(nil, nil, nil, nil).StewardTools()...)
 	definitions = append(definitions, apitools.Definitions(http.NewServeMux(), nil, nil)...)
+	definitions = append(definitions, runtime.AskUserTool())
 	registered := make(map[string]bool, len(definitions))
 	for _, definition := range definitions {
 		registered[definition.Name] = true

@@ -47,7 +47,7 @@ type stewardAPIFixture struct {
 	store *runtime.Store
 
 	mu    sync.Mutex
-	steps []stewardAPIWireCall
+	steps [][]stewardAPIWireCall
 	wire  []json.RawMessage
 }
 
@@ -75,7 +75,7 @@ func newStewardAPIFixtureWithReview(t *testing.T, app *integrationTestApplicatio
 		f.mu.Lock()
 		f.wire = append(f.wire, raw)
 		id := "parity-" + strconv.Itoa(len(f.wire))
-		var step stewardAPIWireCall
+		var step []stewardAPIWireCall
 		if request.Model != "parity-review" && len(f.steps) != 0 {
 			step, f.steps = f.steps[0], f.steps[1:]
 		}
@@ -91,15 +91,30 @@ func newStewardAPIFixtureWithReview(t *testing.T, app *integrationTestApplicatio
 			args, _ := json.Marshal(map[string]any{"items": []map[string]any{{
 				"item_id": payload.Items[0].ID, "decision": reviewDecision, "risk": "low", "reasons": []string{"合成审查结论"},
 			}}})
-			step.Function.Name, step.Function.Arguments = "submit_review", string(args)
+			var call stewardAPIWireCall
+			call.Function.Name, call.Function.Arguments = "submit_review", string(args)
+			step = []stewardAPIWireCall{call}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		if step.Function.Name == "" {
+		if len(step) == 0 {
 			fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			return
 		}
-		arguments, _ := json.Marshal(step.Function.Arguments)
-		fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":%q,\"type\":\"function\",\"function\":{\"name\":%q,\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", id, step.Function.Name, arguments)
+		wireCalls := make([]map[string]any, 0, len(step))
+		for i, call := range step {
+			callID := id
+			if i > 0 {
+				callID += "-" + strconv.Itoa(i)
+			}
+			wireCalls = append(wireCalls, map[string]any{"index": i, "id": callID, "type": "function", "function": call.Function})
+		}
+		wire, err := json.Marshal(wireCalls)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "invalid model response", http.StatusInternalServerError)
+			return
+		}
+		fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":%s},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", wire)
 	}))
 	t.Cleanup(server.Close)
 	settings := map[string]string{"endpoint": server.URL, "model": "parity-main", "review_model": "parity-review", "protocol": "openai"}
@@ -137,13 +152,25 @@ func (f *stewardAPIFixture) askTool(t *testing.T, conversation, name string, inp
 
 func (f *stewardAPIFixture) askSteps(t *testing.T, conversation, prompt string, steps ...stewardAPIStep) *httptest.ResponseRecorder {
 	t.Helper()
-	calls := make([]stewardAPIWireCall, len(steps))
-	for i, step := range steps {
-		args, err := json.Marshal(step.input)
-		if err != nil {
-			t.Fatal(err)
+	batches := make([][]stewardAPIStep, len(steps))
+	for i := range steps {
+		batches[i] = steps[i : i+1]
+	}
+	return f.askBatches(t, conversation, prompt, batches...)
+}
+
+func (f *stewardAPIFixture) askBatches(t *testing.T, conversation, prompt string, batches ...[]stewardAPIStep) *httptest.ResponseRecorder {
+	t.Helper()
+	calls := make([][]stewardAPIWireCall, len(batches))
+	for i, batch := range batches {
+		calls[i] = make([]stewardAPIWireCall, len(batch))
+		for j, step := range batch {
+			args, err := json.Marshal(step.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls[i][j].Function.Name, calls[i][j].Function.Arguments = step.name, string(args)
 		}
-		calls[i].Function.Name, calls[i].Function.Arguments = step.name, string(args)
 	}
 	f.mu.Lock()
 	f.steps = calls

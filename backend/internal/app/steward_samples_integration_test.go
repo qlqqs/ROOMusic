@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -106,6 +107,9 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			}
 		}
 		switch mode.Load() {
+		case 8:
+			args := `{"question":"专辑年份采用哪一种？","options":[{"label":"首发年份","description":"采用作品首次发行的年份"},{"label":"当前版本年份","description":"采用当前版本标注的年份"}],"recommended":0,"reason":"便于按作品的首发顺序浏览。"}`
+			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"sample-question\",\"function\":{\"name\":\"ask_user\",\"arguments\":%q}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", args)
 		case 5:
 			io.WriteString(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"合成联网回答\"}\n\n")
 			io.WriteString(w, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"sample-search\",\"status\":\"completed\",\"action\":{\"type\":\"search\",\"query\":\"合成音乐查询\",\"sources\":[{\"url\":\"https://example.org/music\",\"title\":\"合成来源\"}]}}}\n\n")
@@ -270,6 +274,26 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	}
 	record("conversation-deleted", call("admin", "DELETE", path, nil), 200)
 	record("conversation-not-found", call("admin", "GET", path, nil), 404)
+	questionConversation, err := store.CreateConversation(ctx, users["admin"], "合成年份选择", "synthetic-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	questionPath := "me/steward/conversations/" + questionConversation.ID
+	mode.Store(8)
+	streamQuestion := call("admin", "POST", questionPath+"/messages", map[string]string{"text": "有两个年份，帮我选一下"})
+	if !strings.Contains(streamQuestion.Body.String(), `"reason":"awaiting_answer"`) {
+		t.Fatalf("提问未结束本轮：%s", streamQuestion.Body)
+	}
+	// 工具耗时不属于样本的稳定值。
+	if _, err := db.ExecContext(ctx, `UPDATE steward_tool_calls SET duration_ms=1 WHERE message_id IN
+		(SELECT id FROM steward_messages WHERE conversation_id=$1) AND tool_name='ask_user'`, questionConversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	record("conversation-question", call("admin", "GET", questionPath, nil), 200)
+	if err := store.DeleteConversation(ctx, users["admin"], questionConversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	mode.Store(0)
 	record("instance-settings", call("admin", "GET", "admin/steward/settings", nil), 200)
 	record("instance-members-disabled", call("admin", "PUT", "admin/steward/settings", map[string]bool{"members_enabled": false}), 200)
 	record("disabled", call("user", "GET", "me/steward/settings", nil), 403)
@@ -504,7 +528,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	record("shutting-down", call("admin", "POST", compactPath+"/messages", map[string]string{"text": "停止接收"}), 503)
-	if len(samples.samples) != 71 {
+	if len(samples.samples) != 72 {
 		t.Fatalf("管家样本覆盖清单发生变化：%d", len(samples.samples))
 	}
 	samples.finish()
