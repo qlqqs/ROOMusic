@@ -25,6 +25,7 @@ const (
 )
 
 type runState struct {
+	planRevisions planRevisions
 	pendingImages map[string]*provider.ToolResult
 	memoryBlock   string
 	summary       ConversationSummary
@@ -72,7 +73,7 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 		}
 	}
 	started := time.Now()
-	state := runState{Runner: r, params: params, sink: sink,
+	state := runState{planRevisions: planRevisions{}, Runner: r, params: params, sink: sink,
 		logger:      r.logger.With("module", "steward", "conversation_id", params.ConversationID),
 		definitions: make(map[string]tool.Definition)}
 	var end RunEnd
@@ -209,6 +210,17 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 			if params.Started != nil {
 				params.Started()
 				params.Started = nil
+			}
+			pendingPlans := make(map[string]bool)
+			for _, item := range items {
+				pendingPlans[item.PlanID] = true
+			}
+			for _, plan := range detail.Plans {
+				if pendingPlans[plan.ID] {
+					if err := state.restorePlanRevisions(ctx, plan); err != nil {
+						return err
+					}
+				}
 			}
 			if err := state.executePlanItems(ctx, plans, items); err != nil {
 				if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
