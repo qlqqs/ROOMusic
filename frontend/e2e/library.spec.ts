@@ -228,7 +228,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
 
   await test.step("1280 像素下扫描改动和停用的重新判断都有悬停说明", async () => {
     const card = processing(page);
-    const scan = card.getByRole("button", { name: "扫描改动" });
+    const scan = card.getByRole("button", { name: "开始扫描改动", exact: true });
     const scanTip = page.getByText("只读取新增、改动和删除的文件，没变的跳过，很快", { exact: true }).filter({ visible: true });
     await expect(scan).toBeEnabled();
     await expect(scanTip).toHaveCount(0);
@@ -238,7 +238,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
 
     curation.model.items = { ...curation.model.items, shelved: 0 };
     await page.reload();
-    const judgement = card.getByRole("button", { name: "重新判断", exact: true });
+    const judgement = card.getByRole("button", { name: "开始重新判断", exact: true });
     const judgementTip = page.getByText("模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次", { exact: true }).filter({ visible: true });
     await expect(judgement).toHaveAttribute("aria-disabled", "true");
     await expect(judgementTip).toHaveCount(0);
@@ -268,7 +268,8 @@ test("全库处理在 390 像素下显示六行，全库重扫确认框通过 ax
   expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   await expectNoSeriousViolations(page, "全库处理 390");
 
-  await card.getByRole("button", { name: "已定的也重来" }).click();
+  await card.getByRole("combobox", { name: "全库重扫的做法" }).selectOption({ label: "已定的也重来" });
+  await card.getByRole("button", { name: "开始已定的也重来", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "全库重扫：已定的也重来？" });
   await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
   const steps = dialog.getByRole("list", { name: "依次执行" }).getByRole("listitem");

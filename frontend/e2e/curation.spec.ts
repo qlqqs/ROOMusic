@@ -59,31 +59,31 @@ for (const width of [1440, 375, 390]) {
     await expectNoSeriousViolations(page, `自动整理 ${width}`);
     await expectMinimumFontSize(page, `自动整理 ${width}`);
 
-    // AcoustID 的两把密钥：点“填写”展开的输入框与保存后的末四位都不撑出横向滚动。
+    // AcoustID 的两把密钥：就地填写的输入框与保存后的末四位都不撑出横向滚动。
     await libraryTabs(page).getByRole("link", { name: "外部来源" }).click();
     const sources = page.getByRole("region", { name: "外部源", exact: true });
     for (const [label, value] of [["应用密钥", "abcdEFGH1234"], ["用户密钥", "userKEY9876"]] as const) {
-      await sources.getByRole("button", { name: `填写 AcoustID 的${label}` }).click();
-      const form = sources.getByRole("form", { name: `AcoustID 的${label}` });
+      const input = sources.getByLabel(label, { exact: true });
+      await input.fill(value);
       await expectNoHorizontalOverflow(page, `${label}输入框 ${width}`);
-      await form.getByRole("textbox").fill(value);
-      await form.getByRole("button", { name: "保存" }).click();
+      await sources.getByRole("button", { name: `保存 AcoustID 的${label}` }).click();
+      const saved = sources.getByRole("button", { name: `更换 AcoustID 的${label}` });
+      await expect(saved.getByText(value.slice(-4), { exact: true })).toBeVisible();
+      await expect(saved).toHaveAccessibleDescription(new RegExp(`已保存，末四位 ${value.slice(-4)}`));
     }
-    await expect(sources.getByText("已保存，末四位 1234")).toBeVisible();
-    await expect(sources.getByText("已保存，末四位 9876")).toBeVisible();
     await expectNoHorizontalOverflow(page, `应用密钥 ${width}`);
 
     // 关掉再打开：打开前的确认框在视野内、不溢出。
     await libraryTabs(page).getByRole("link", { name: "自动整理" }).click();
     await page.getByRole("switch", { name: "自动整理" }).click();
-    await expect(page.getByRole("switch", { name: "暂停" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "暂停" })).toHaveCount(0);
     await page.getByRole("switch", { name: "自动整理" }).click();
     const consent = page.getByRole("dialog", { name: "打开自动整理？" });
     await expect(consent).toBeVisible();
     expect(await consent.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await expectNoSeriousViolations(page, `打开确认 ${width}`);
     await consent.getByRole("button", { name: "打开" }).click();
-    await expect(page.getByRole("switch", { name: "暂停" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "暂停" })).toBeVisible();
 
     // 撤销这一批：对话框不溢出，完成后写出权威总数，只发一段请求。
     await libraryTabs(page).getByRole("link", { name: "记录" }).click();

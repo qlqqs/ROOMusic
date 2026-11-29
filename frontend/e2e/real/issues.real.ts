@@ -145,8 +145,10 @@ test("取消核对之后重新计入；在专辑的“修改记录”里撤销�
 
   await page.goto(`/albums/${splitA.groupId}`);
   await page.locator("summary", { hasText: "修改记录" }).click();
-  const history = page.getByRole("table", { name: "修改记录" });
-  const latest = history.getByRole("row").filter({ hasText: "缺失曲目（1 首）：取消核对" });
+  const history = page.getByRole("list", { name: "修改记录" });
+  const latest = history.getByRole("listitem").first();
+  await latest.getByRole("button", { name: /^核对问题/ }).click();
+  await expect(latest.getByText("缺失曲目（1 首）：取消核对", { exact: true })).toBeVisible();
   await latest.getByRole("button", { name: /^撤销/ }).click();
   const confirm = page.getByRole("dialog", { name: "撤销这次核对？" });
   await expect(confirm.getByText("缺失曲目（1 首）：标记为已核对", { exact: true })).toBeVisible();

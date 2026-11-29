@@ -21,6 +21,7 @@ test.describe("管家的审查", () => {
 
     const done = card.getByRole("listitem").filter({ hasText: "Beethoven Symphony No.9 (Bayreuth 1951)" }).first();
     await expect(done.getByText("已执行")).toBeVisible();
+    await done.locator("summary", { hasText: "审查意见" }).click();
     await expect(done.getByText("目标明确，有 CUE 文件佐证，可以单独撤销")).toBeVisible();
     const rejected = card.getByRole("listitem").filter({ hasText: "Karl Richter 1958" });
     await expect(rejected.getByText("没有执行")).toBeVisible();

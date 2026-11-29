@@ -16,7 +16,8 @@ test.describe("管家的修改方案", () => {
     await expect(card).toBeVisible();
     await expect(card.getByText("2 项，其中 1 项不能撤销")).toBeVisible();
     await expect(card.getByText("贝多芬：第九交响曲“合唱”")).toBeVisible();
-    await expect(card.getByText("依据（外部资料）：来自 MusicBrainz，本地没有可核对的证据")).toBeVisible();
+    const evidence = card.locator("details").filter({ has: page.getByText("依据（外部资料）", { exact: true }) });
+    await expect(evidence.getByText("来自 MusicBrainz，本地没有可核对的证据", { exact: true })).toBeVisible();
     await expect(card.getByText("不可撤销")).toBeVisible();
     await expectNoHorizontalOverflow(page, "方案卡片");
 

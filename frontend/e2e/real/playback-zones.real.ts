@@ -519,6 +519,8 @@ test("升级首次打开导入旧 sessionStorage 队列、当前项、模式与�
     const status = reopened.getByRole("status").filter({ hasText: first.track.title });
     await page.keyboard.press("Space");
     await expect(status).toHaveText(`《${first.track.title}》移到第 1 首。`);
+    // 首次播报可能与拿起发生在同一帧。等把手位置稳定，给键盘传感器处理后续按键。
+    await handle.hover({ trial: true });
     await page.keyboard.press("ArrowDown");
     await expect(status).toContainText("移到第 2 首");
     await page.keyboard.press("Space");
