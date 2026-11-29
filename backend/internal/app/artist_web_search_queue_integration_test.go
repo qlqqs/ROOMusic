@@ -58,9 +58,11 @@ func TestPostgreSQLArtistWebSearchAutomaticIsolation(t *testing.T) {
 		sources.Options{Limiter: sources.NewLimiter(0, nil, nil)},
 	))
 	f.configureMock(t)
-	f.addNamedRelease(t, "应保持未查找的艺人")
-	f.addNamedRelease(t, webSearchArtistName)
-	f.addNamedRelease(t, "历史等待艺人")
+	for _, name := range []string{"应保持未查找的艺人", webSearchArtistName, "历史等待艺人"} {
+		track := f.addNamedRelease(t, name)
+		// 模型从目录名核对专辑名；两者一致时，这批发行不会因修正标题再次识别。
+		mustExec(t, f.application, `UPDATE tracks SET relative_path=$2 WHERE id=$1`, track, "合成专辑 "+name+"/01.flac")
+	}
 	publishSearch(t, f.application)
 	legacy := f.artistID(t, webSearchArtistName)
 	item := f.pendingArtist(t, legacy, webSearchArtistName)
@@ -88,6 +90,9 @@ func TestPostgreSQLArtistWebSearchAutomaticIsolation(t *testing.T) {
 		t.Fatalf("新调度器领取了历史项：%+v", ready)
 	}
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_pending_items WHERE kind='artist_identity'`)
+	if len(f.mockCalls(t, "musicbrainz")) == 0 {
+		t.Fatal("自动整理应查询合成发行")
+	}
 	if calls := f.mockCalls(t, "searxng"); len(calls) != 0 {
 		t.Fatalf("未手动启动时有网页出站请求：%+v", calls)
 	}

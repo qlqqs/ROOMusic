@@ -455,8 +455,9 @@ func TestPostgreSQLCurationProgramRealRescan(t *testing.T) {
 	f := newProgramFixture(t)
 	f.enable(t)
 	const album = "合成重扫"
+	// 两次扫描都提供完整歌词，发行匹配的输入只随新增曲目变化。
 	path := filepath.Join(f.application.allowedRoot, album, "01.flac")
-	writeSyntheticTrack(t, path, 42, "TITLE=第一首", "ARTIST=艺人", "ALBUM="+album, "TRACKNUMBER=1")
+	writeSyntheticTrack(t, path, 42, "TITLE=第一首", "ARTIST=艺人", "ALBUM="+album, "TRACKNUMBER=1", "LYRICS=第一首的歌词")
 	runScan(t, f.application, &f.admin)
 	id := programString(t, f.application, `SELECT id FROM releases WHERE relative_directory=$1`, album)
 	f.run(t)
@@ -477,7 +478,7 @@ func TestPostgreSQLCurationProgramRealRescan(t *testing.T) {
 	if again.Attempts != first.Attempts || !maps.Equal(before, f.source.calls) {
 		t.Fatalf("重扫相同文件后 %v -> %v", before, f.source.calls)
 	}
-	writeSyntheticTrack(t, filepath.Join(f.application.allowedRoot, album, "02.flac"), 43, "TITLE=第二首", "ARTIST=艺人", "ALBUM="+album, "TRACKNUMBER=2")
+	writeSyntheticTrack(t, filepath.Join(f.application.allowedRoot, album, "02.flac"), 43, "TITLE=第二首", "ARTIST=艺人", "ALBUM="+album, "TRACKNUMBER=2", "LYRICS=第二首的歌词")
 	runScan(t, f.application, &f.admin)
 	f.clock.advance(t, time.Minute)
 	// 成员集合变化时扫描可能生成新的发行，核对当前可见发行的待定证据。
