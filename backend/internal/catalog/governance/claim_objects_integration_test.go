@@ -198,6 +198,50 @@ func TestPostgreSQLClaimCoverageIndependentHolds(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLClaimCoverageSkipsReleaseMetadataReviews(t *testing.T) {
+	for _, issue := range []string{IssueCategoryUnidentified, IssueCategoryCorrectionShelved} {
+		t.Run(issue, func(t *testing.T) {
+			s, _, _ := newClaimObjectScenario(t)
+			f := s.fixture
+			source, target := s.source.releaseID, s.target.releaseID
+			owner := f.operation(source)
+			f.claimReview(source, issue, owner)
+			basis, _ := f.storedReview(source, issue)
+
+			page := f.listClaims(1, 10)
+			if page.Total != 1 || len(page.Items) != 1 || page.Items[0].Release.ID != source ||
+				!slices.Equal(page.Items[0].Holds.Reviews, []string{issue}) {
+				t.Fatalf("仅有 %s 核对时的待认领列表 = %+v", issue, page)
+			}
+			preview := s.preview(t)
+			if len(preview.Items) != 1 {
+				t.Fatalf("仅有 %s 核对时的预览 = %+v", issue, preview.Items)
+			}
+			item := preview.Items[0]
+			if item.Kind != ClaimKindReview || item.Issue != issue || item.Action != ClaimActionSkip ||
+				item.Reason != ClaimSkipNotTransferable || item.Effect != "" {
+				t.Fatalf("预览的核对项 = %+v", item)
+			}
+
+			result, claim := s.mustClaim(t)
+			if len(result.Moved.Reviews) != 0 || !slices.Equal(result.Skipped.Reviews, []string{issue}) {
+				t.Fatalf("执行结果 = %+v", result)
+			}
+			if len(s.reviewIssues(source)) != 0 || len(s.reviewIssues(target)) != 0 || s.claimable(source) {
+				t.Fatal("认领后应清除旧核对，目标不应收到核对，旧发行应离开待认领列表")
+			}
+
+			s.mustRevertClaim(t, claim.OperationID)
+			if gotBasis, gotOwner := f.storedReview(source, issue); gotBasis != basis || gotOwner != owner {
+				t.Fatalf("撤销后核对为 (%s, %s)，期望 (%s, %s)", gotBasis, gotOwner, basis, owner)
+			}
+			if len(s.reviewIssues(target)) != 0 || !s.claimable(source) {
+				t.Fatal("撤销后只有旧发行应恢复核对与待认领状态")
+			}
+		})
+	}
+}
+
 func TestPostgreSQLClaimCoverageTrackPairs(t *testing.T) {
 	s, physicalOld, physicalNew := newClaimObjectScenario(t)
 	f := s.fixture
