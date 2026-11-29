@@ -1,4 +1,4 @@
-import { Check, Plus } from "lucide-react";
+import { Check, CircleCheck, Plus } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { Disclosure, useTooltip, VisuallyHidden } from "../../../shared/ui";
@@ -48,14 +48,14 @@ function ExtraTag({ row }: { row: DigestRow }) {
 }
 
 /**
- * 一边的值：固定三段——对勾位（页面正在显示的那一边是绿勾，另一边留空）、文字、来源标记与“另有几首”；
+ * 一边的值：固定三段——对勾位（页面正在显示的那一边是绿色圆圈对勾，另一边留空）、文字、来源标记与“另有几首”；
  * 按第一行顶部对齐，多行的值不会把标记挤进段落中间，两边的文字左缘在各行对齐。
  */
 function Value({ side, prefix, extra, note }: { side: DigestSide | null; prefix: string; extra?: ReactNode; note?: ReactNode }) {
   return (
     <span className={styles.value} data-shown={side?.shown === true ? "" : undefined}>
       <span className={styles.mark} aria-hidden="true">
-        {side?.shown === true ? <Check size={14} strokeWidth={2.5} /> : null}
+        {side?.shown === true ? <CircleCheck size={15} /> : null}
       </span>
       <span className={styles.text}>
         <VisuallyHidden>{prefix}：</VisuallyHidden>
@@ -131,7 +131,7 @@ function FilledChip({ item }: { item: FilledItem }) {
 /**
  * 详情底部折叠的“取值来历”：只列需要看的字段，按“本地 / 外部资料”左右对照（列头只写一次）。
  * - 列出：本地与外部资料显示不同的、本地值被拒用的、人工或模型改过的；曲目层同一字段合成一行，写曲目数，不逐首列出。
- * - 两边只写值，不逐字标差异；页面正在显示的那一边前面是绿勾、文字用主色，另一边用次要色。
+ * - 两边只写值，不逐字标差异；页面正在显示的那一边前面是绿色圆圈对勾、文字用主色，另一边用次要色。
  * - 管理员：中间是“采用外部写法”（按钮由页面给出），外部一边末尾是出处（按需读取逐层依据）。
  * - 底部浅色带：外部补上的字段（本地没有值）与各层一致的项数。
  * 所有登录用户都能读；非管理员没有采用与出处。换版本时（key）回到折叠。
