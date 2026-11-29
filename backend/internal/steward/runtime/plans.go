@@ -32,6 +32,9 @@ type Plan struct {
 
 // PlanItem 中执行输入与幂等键只保留在后端。
 type PlanItem struct {
+	Icon       string           `json:"icon,omitempty"`
+	Params     []tool.Param     `json:"params,omitempty"`
+	Statement  string           `json:"statement,omitempty"`
 	Label      string           `json:"label,omitempty"`
 	Sensitive  bool             `json:"sensitive,omitempty"`
 	UserFields []tool.UserField `json:"user_fields,omitempty"`
@@ -107,17 +110,23 @@ func planDigest(items []PlanItem) (string, error) {
 
 func projectItem(item *PlanItem) {
 	item.Label, item.Sensitive, item.UserFields = item.Preview.Label, item.Preview.Sensitive, item.Preview.UserFields
+	item.Icon, item.Params, item.Statement = item.Preview.Icon, item.Preview.Params, item.Preview.Statement
 	item.Target = item.Preview.Target
 	item.Changes = item.Preview.Changes
 	var input struct {
-		Basis   *tool.Basis `json:"basis"`
+		Basis   json.RawMessage `json:"basis"`
 		Outcome struct {
 			Kind string `json:"kind"`
 			tool.OutcomeStep
 		} `json:"outcome"`
 	}
 	_ = json.Unmarshal(item.Input, &input)
-	item.Basis = input.Basis
+	// 通用接口的 basis 是说明或校验摘要，只有专用工具的依据对象才单独投影。
+	item.Basis = nil
+	var basis *tool.Basis
+	if len(input.Basis) != 0 && json.Unmarshal(input.Basis, &basis) == nil {
+		item.Basis = basis
+	}
 	// 步骤沿用原始输入；旧方案同样只投影步骤文字，字段值必须来自预览快照。
 	if item.Preview.Outcome == nil && input.Outcome.Kind == "step" {
 		item.Preview.Outcome = &tool.Outcome{Kind: "step", OutcomeStep: input.Outcome.OutcomeStep}

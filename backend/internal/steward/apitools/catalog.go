@@ -10,9 +10,13 @@ import (
 
 // Endpoint 的路径参数来自模板，GET 的其余参数进入查询，其他方法默认进入 JSON 请求体。
 type Endpoint struct {
-	Tool        string           `json:"tool"`
-	Method      string           `json:"-"`
-	Pattern     string           `json:"-"`
+	Tool        string `json:"tool"`
+	Method      string `json:"-"`
+	Pattern     string `json:"-"`
+	Action      string `json:"-"`
+	Icon        string `json:"-"`
+	targetKind  string
+	targetField string
 	Summary     string           `json:"summary"`
 	Page        string           `json:"page"`
 	Input       json.RawMessage  `json:"input_schema"`
@@ -77,3 +81,13 @@ func (e Endpoint) user(fields ...tool.UserField) Endpoint { e.UserFields = field
 func (e Endpoint) otherMember() Endpoint                  { e.preventSelf = true; return e }
 func (e Endpoint) query(names ...string) Endpoint         { e.Query = names; return e }
 func (e Endpoint) unsafeOutput() Endpoint                 { e.ModelSafe = false; return e }
+
+func (e Endpoint) action(label, icon string) Endpoint {
+	e.Action, e.Icon = label, icon
+	return e
+}
+
+func (e Endpoint) on(kind, field string) Endpoint {
+	e.targetKind, e.targetField = kind, field
+	return e
+}

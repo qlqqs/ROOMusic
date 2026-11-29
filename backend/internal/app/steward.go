@@ -20,6 +20,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	curationtools "github.com/qlqq/roomusic/backend/internal/curation/stewardtools"
+	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/dspsettings"
 	dsptools "github.com/qlqq/roomusic/backend/internal/dspsettings/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -55,6 +56,7 @@ import (
 )
 
 type stewardConfig struct {
+	devices        *upnp.Service
 	forgetPassword func(string)
 	tavilyEndpoint string
 	mockHost       sources.MockHost
@@ -118,7 +120,6 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	definitions = append(definitions, librarytools.StewardTools(scans)...)
 	definitions = append(definitions, librarytools.BrowseTools(scans)...)
 	definitions = append(definitions, skills.Tool(), runtime.AskUserTool())
-	definitions = append(definitions, apitools.Definitions(mux, logger, catalogtools.NameAdoptionPreview(catalog.NewStore(database)))...)
 	if len(configurations) > 0 {
 		configuration = configurations[0]
 		if configuration.matcher != nil {
@@ -144,6 +145,8 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		definitions = append(definitions, zonestools.SettingsTools(playback, logger)...)
 		definitions = append(definitions, dsptools.StewardTools(configuration.dsp, playback, logger)...)
 	}
+	names := stewardPreviewNames{db: database, devices: configuration.devices, backups: configuration.backups}
+	definitions = append(definitions, apitools.Definitions(mux, logger, catalogtools.NameAdoptionPreview(catalog.NewStore(database)), names)...)
 	definitions = append(definitions, operationtools.StewardTools(database, kinds...)...)
 	definitions = append(definitions, zonestools.StewardTools(playback, catalog.NewStore(database))...)
 	definitions = append(definitions, listeningtools.StewardTools(history)...)

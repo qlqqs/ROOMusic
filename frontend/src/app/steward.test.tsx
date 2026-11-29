@@ -1079,6 +1079,33 @@ describe("修改方案", () => {
     expect(await card.findByText("之后又有修改，不能撤销这一项。")).toBeTruthy();
   });
 
+  it("接口工具按动作显示：图标加动作、对象名、参数名称与值与理由正文，没有箭头和“（空）”", async () => {
+    const dismissItem: FakePlanItem = {
+      id: "00000000-0000-4000-8000-0000000000b3",
+      call_id: "call-2",
+      tool: "api_dismiss_match_conflict",
+      label: "不匹配外部源",
+      icon: "dismiss",
+      target: "White Light/White Heat (45th Anniversary Edition)",
+      changes: [],
+      params: [{ label: "来源", value: "MusicBrainz" }],
+      statement: "现有两个候选都是五碟盒装，本地 5 首只对应其中一碟。",
+      revertible: true,
+    };
+    const context = setup({ conversations: [conversationOf(id, { messages: planMessages() })] });
+    context.state.plans.push(planOf(planId, id, [dismissItem]));
+    const conversation = await openConversation();
+    const card = within(await conversation.findByRole("region", { name: "修改方案" }));
+    expect(card.getByRole("checkbox", { name: "不匹配外部源 White Light/White Heat (45th Anniversary Edition)" })).toBeTruthy();
+    const source = card.getByText("来源");
+    expect(source.tagName).toBe("DT");
+    expect(source.nextElementSibling?.textContent).toBe("MusicBrainz");
+    expect(card.getByText("现有两个候选都是五碟盒装，本地 5 首只对应其中一碟。").tagName).toBe("P");
+    expect(card.queryByText("（空）")).toBeNull();
+    expect(card.queryByText("原来")).toBeNull();
+    expect(card.getByRole("checkbox", { name: "这次对话里，不匹配外部源不再问我" })).toBeTruthy();
+  });
+
   it("刷新后从会话详情恢复未处理的方案；“不修改”提交空的接受列表，各项是未选", async () => {
     const { api, state } = setupWithPlan();
     const conversation = await openConversation();

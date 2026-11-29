@@ -255,7 +255,10 @@ func (registry *Registry) PreviewCall(ctx context.Context, caller Caller, name s
 		return Preview{}, &Error{Code: CodeUnsupportedScope, Tool: name, Message: "工具不支持预览"}
 	}
 	preview, err := registered.definition.Preview(ctx, caller, input)
-	preview.Label, preview.Sensitive, preview.UserFields = registered.definition.Label, registered.definition.Sensitive, append([]UserField(nil), registered.definition.UserFields...)
+	if !registered.definition.Deferred || preview.Label == "" {
+		preview.Label = registered.definition.Label
+	}
+	preview.Sensitive, preview.UserFields = registered.definition.Sensitive, append([]UserField(nil), registered.definition.UserFields...)
 	return preview, err
 }
 

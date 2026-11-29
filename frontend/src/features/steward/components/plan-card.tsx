@@ -1,5 +1,5 @@
 import { ArrowRight, Ban, Check, ChevronRight, Clock, Minus, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createElement, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { describeFailure, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
 import { Button, Notice, TextField, VisuallyHidden } from "../../../shared/ui";
 import { operationIdOf, type PlanItemDTO } from "../api/decoders";
@@ -7,7 +7,7 @@ import { useDecidePlan, useRevertPlanItem } from "../hooks/use-plans";
 import { basisSourceLabel, planFieldLabel, planValueText } from "../plan-text";
 import { autoApprovableTools, missingUserFields, updatePlan, type PlanEntry, type RevertState, type UserValues } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
-import { toolFailureOf, toolLabelOf } from "../tool-labels";
+import { planIconOf, toolFailureOf, toolLabelOf } from "../tool-labels";
 import styles from "./plan-card.module.css";
 import { PlanOutcome } from "./plan-outcome";
 
@@ -133,6 +133,22 @@ function Changes({ item }: { item: PlanItemDTO }) {
   );
 }
 
+/** 接口工具的参数：名称在左、值在右，不是改动，没有箭头。值是后端译好的文字，来自曲库或模型，只按文本节点渲染。 */
+function Params({ item }: { item: PlanItemDTO }) {
+  const params = item.params ?? [];
+  if (params.length === 0) return null;
+  return (
+    <dl className={styles.changes}>
+      {params.map((param, index) => (
+        <div key={index} className={styles.change}>
+          <dt>{param.label}</dt>
+          <dd>{param.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** 可以展开的一段说明（依据、审查意见）：标题一行，正文是模型写的原文，只按文本节点渲染。 */
 export function Note({ title, children, open = false, tone }: { title: ReactNode; children: ReactNode; open?: boolean; tone?: "risk" }) {
   return (
@@ -147,16 +163,22 @@ export function Note({ title, children, open = false, tone }: { title: ReactNode
 }
 
 /**
- * 一项修改：第一行是要做的事（工具名），下面一行是对象（专辑、曲目或艺人）；再下面是改动（旧值 → 新值）与可以展开的依据。
+ * 一项修改：第一行是要做的事（工具名；接口工具是图标加一句动作），下面一行是对象（专辑、曲目或艺人）；再下面是改动（旧值 → 新值）、
+ * 接口工具的参数（名称与值）与理由正文，最后是可以展开的依据。
  * 给了 labelFor 时前两行是勾选框的 label，读屏名是“工具名 对象”。basisOpen：依据默认展开（还要人决定的项）。
  * result：没有执行的原因与怎么办，排在改动之后、依据之前（先看结论，再看依据）。
  * outcome：在依据之后画改法（PlanOutcome）；审查结果的行传 false，自己排在审查意见之后。
  */
 export function ItemBody({ item, labelFor, basisOpen = false, result, outcome = true }: { item: PlanItemDTO; labelFor?: string; basisOpen?: boolean; result?: ReactNode; outcome?: boolean }) {
   const { label } = toolLabelOf(item.tool, item.label);
+  const icon = planIconOf(item.icon);
   const what = (
     <>
-      <span className={styles.tool}>{label}</span> <span className={styles.target}>{item.target}</span>
+      <span className={styles.tool}>
+        {icon === null ? null : createElement(icon, { className: styles.toolIcon, size: 14, "aria-hidden": true })}
+        {label}
+      </span>{" "}
+      <span className={styles.target}>{item.target}</span>
     </>
   );
   return (
@@ -167,6 +189,8 @@ export function ItemBody({ item, labelFor, basisOpen = false, result, outcome = 
         {item.sensitive === true ? <span className={styles.badge}>需要你本人确认</span> : null}
       </div>
       <Changes item={item} />
+      <Params item={item} />
+      {item.statement === undefined || item.statement === "" ? null : <p className={styles.statement}>{item.statement}</p>}
       {result}
       {item.basis === undefined || item.basis === null ? null : (
         <Note title={`依据（${basisSourceLabel(item.basis.source)}）`} open={basisOpen}>

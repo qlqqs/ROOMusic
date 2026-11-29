@@ -466,7 +466,7 @@ func TestPostgreSQLStewardAPIConversationToolMetadata(t *testing.T) {
 	for _, tc := range []struct{ name, label, sensitive string }{
 		{"list_albums", "", ""},
 		{"api_get_curation_settings", "查看自动整理设置", "false"},
-		{stewardSourceKeyTool, "设置外部来源密钥", "true"},
+		{stewardSourceKeyTool, "设置来源密钥", "true"},
 	} {
 		call, ok := calls[tc.name]
 		if !ok {

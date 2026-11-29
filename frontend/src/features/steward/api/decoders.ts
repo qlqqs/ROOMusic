@@ -296,6 +296,7 @@ const planOutcomeDecoder = d.object({
 });
 
 const planChangeDecoder = d.object({ field: d.string(), before: json, after: json });
+const planParamDecoder = d.object({ label: d.string(), value: d.string({ max: d.unbounded }) });
 
 // ---- 审查（C7）----
 // steward 模式下方案交给一次独立的模型调用审查，按项给结论：approved 自动执行，rejected 不执行，needs_human_confirmation 转给用户确认。
@@ -340,6 +341,10 @@ const planItemDecoder = d.object({
   label: d.optional(d.string()),
   sensitive: d.optional(d.boolean()),
   user_fields: d.optional(d.array(userFieldDecoder, { max: 20 })),
+  /** 接口工具按动作显示：图标键（前端映射，不认识的用扳手）、已译好的参数（名称与值）与理由正文；旧方案没有这些字段。 */
+  icon: d.optional(d.string()),
+  params: d.optional(d.array(planParamDecoder, { max: d.unbounded })),
+  statement: d.optional(d.string({ max: d.unbounded })),
   /** 这一项的取舍：用户确认（accepted、declined），或被审查拒绝（rejected_by_review，C7）；审查批准并执行的项也是 accepted；
    * 自动整理的后台运行里审查转人工的项记为 escalated，成为待管理员处理的例外（M7 D）。 */
   decision: d.optional(d.oneOf(["pending", "accepted", "declined", "rejected_by_review", "escalated"] as const)),

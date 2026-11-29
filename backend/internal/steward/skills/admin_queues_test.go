@@ -49,7 +49,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 	definitions = append(definitions, librarytools.ConfigTools(nil, nil, nil)...)
 	definitions = append(definitions, curationtools.RegroupLocalFiles(nil), curationtools.MatchReleaseExternal(nil))
 	definitions = append(definitions, web.New(nil, nil, nil, nil).StewardTools()...)
-	definitions = append(definitions, apitools.Definitions(http.NewServeMux(), nil, nil)...)
+	definitions = append(definitions, apitools.Definitions(http.NewServeMux(), nil, nil, nil)...)
 	definitions = append(definitions, runtime.AskUserTool())
 	registered := make(map[string]bool, len(definitions))
 	for _, definition := range definitions {
