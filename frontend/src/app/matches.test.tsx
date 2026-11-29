@@ -289,6 +289,7 @@ it("修正按生效状态分段，出处浮层高亮原文并可用 Esc 或点�
   const states = within(await screen.findByRole("navigation", { name: "模型修正的状态" }));
   expect(await states.findByRole("link", { name: "生效中，1 张", current: "page" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "潮间带" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /^《潮间带》的 \d+ 项修正$/ }));
   const trigger = screen.getByRole("button", { name: "专辑艺人的出处" });
   trigger.focus();
   await user.keyboard("{Enter}");

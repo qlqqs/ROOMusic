@@ -157,7 +157,7 @@
 
 .blockHead {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
   gap: var(--space-3);
   align-items: center;
 }
@@ -188,6 +188,42 @@
 .actions {
   display: inline-flex;
   gap: 2px;
+}
+
+/* 展开按钮：项数加箭头，展开时箭头转向下。 */
+.blockToggle {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.blockToggle:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+.blockChevron {
+  transition: transform 0.15s;
+}
+
+.blockToggle[aria-expanded="true"] .blockChevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blockChevron {
+    transition: none;
+  }
 }
 
 .entries {
@@ -258,6 +294,32 @@
 }
 
 @media (max-width: 599px) {
+  /* 窄屏时项数和操作在右侧上下叠放，给专辑名留出宽度。 */
+  .blockHead {
+    grid-template-areas:
+      "cover title toggle"
+      "cover title actions";
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    row-gap: 0;
+  }
+
+  .blockCover {
+    grid-area: cover;
+  }
+
+  .blockTitle {
+    grid-area: title;
+  }
+
+  .blockToggle {
+    grid-area: toggle;
+    justify-self: end;
+  }
+
+  .blockHead .actions {
+    grid-area: actions;
+  }
+
   .entries {
     padding-inline-start: 0;
   }

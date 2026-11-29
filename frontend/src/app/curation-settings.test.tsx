@@ -666,14 +666,21 @@ describe("模型修正（ADR 0010）", () => {
     expect(refreshed.queryByText(/修正已暂停/)).toBeNull();
   });
 
-  it("修正的专辑逐个字段写修正前后与出处；只供识别、已不再生效的有标注；专辑名链到这一版", async () => {
+  it("修正的专辑默认收起，展开后逐个字段写修正前后与出处；只供识别、已不再生效的有标注；专辑名链到这一版", async () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.corrections.progress = progressOf();
     curation.corrections.items = [corrected()];
     renderApp({ path: "/matches?tab=corrections" });
+    const user = userEvent.setup();
     const link = await screen.findByRole("link", { name: "合成修正专辑" });
     expect(link.getAttribute("href")).toBe(`/albums/${GROUP}?release=${RELEASE}`);
+    // 逐项的修正默认收起，展开后才列出。
+    const toggle = screen.getByRole("button", { name: /^《合成修正专辑》的 \d+ 项修正$/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/^专辑艺人：/)).toBeNull();
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("专辑艺人：合成歌手 (Synth Singer) 改为 合成歌手；出处 合成歌手/合成修正专辑/01.flac · 标签 ALBUMARTIST：「合成歌手 (Synth Singer)」")).toBeTruthy();
     expect(screen.getByText(/^专辑艺人的别名：Synth Singer；只供识别，不改显示；出处/)).toBeTruthy();
     expect(screen.getByText("曲目艺人：合成歌手 & 合成和声（按原文的分隔符拆成几位艺人，显示不变）；出处 合成歌手/合成修正专辑/01.flac · 标签 ARTIST：「合成歌手 & 合成和声」")).toBeTruthy();

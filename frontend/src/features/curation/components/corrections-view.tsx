@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CircleOff, MoreHorizontal, RefreshCw, ScanSearch, Split, Undo2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowRight, ChevronRight, CircleOff, MoreHorizontal, RefreshCw, ScanSearch, Split, Undo2 } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { Button, ConfirmDialog, FailureNotice, LinkSegments, MenuButton, Pagination, QueryContent, Skeleton, useMutationToast, useTooltip, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
@@ -82,9 +82,70 @@ function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
   );
 }
 
+type CorrectionBlockProps = { item: CorrectedRelease; refilling: boolean; refilled: boolean; onRefill: () => void; onRevert: () => void };
+
+/**
+ * 一张专辑的修正：标题行一直可见（封面、专辑名链到这一版、艺人、项数与展开按钮、重新修正与撤销）；逐项的修正前后默认收起，展开后才挂载。
+ * 翻页或切换分段时块按发行重新挂载，回到收起。
+ */
+function CorrectionBlock({ item, refilling, refilled, onRefill, onRevert }: CorrectionBlockProps) {
+  const [open, setOpen] = useState(false);
+  const entriesId = useId();
+  const title = item.title === "" ? "（无标题）" : item.title;
+  const active = item.fields.some((entry) => entry.active);
+  const count = formatCount(item.fields.length);
+  return (
+    <li className={styles.block} data-inactive={active ? undefined : ""}>
+      <div className={styles.blockHead}>
+        <span className={styles.blockCover} aria-hidden="true">
+          <Cover artwork={item.artwork} title={title} variant="card" />
+        </span>
+        <p className={styles.blockTitle}>
+          <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: item.release_id }}>
+            {title}
+          </Link>
+          {item.artist === "" ? null : <span className={styles.sub}>{item.artist}</span>}
+        </p>
+        <button
+          type="button"
+          className={styles.blockToggle}
+          aria-expanded={open}
+          aria-controls={open ? entriesId : undefined}
+          aria-label={`《${title}》的 ${count} 项修正`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className={styles.blockCount} aria-hidden="true">
+            {count} 项
+          </span>
+          <ChevronRight size={16} aria-hidden="true" className={styles.blockChevron} />
+        </button>
+        <span className={styles.actions}>
+          <Button
+            variant="icon"
+            icon={<RefreshCw size={16} />}
+            label={`重新修正《${title}》所在的目录`}
+            tooltip="重新修正这张专辑所在的目录"
+            busy={refilling}
+            disabled={refilled}
+            onClick={onRefill}
+          />
+          {active ? <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销《${title}》的模型修正`} tooltip="撤销这张的模型修正" onClick={onRevert} /> : null}
+        </span>
+      </div>
+      {open ? (
+        <ul id={entriesId} className={styles.entries}>
+          {item.fields.map((entry) => (
+            <CorrectionEntry key={`${entry.operation_id}:${entry.track_id ?? ""}:${entry.field}:${entry.after}`} entry={entry} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
 /**
  * “外部匹配 › 模型修正”（ADR 0010 第 3 节）：模型只依据本地文件名、目录与标签修正，每个值都核对过出处。按专辑分块，
- * 每块列出逐项的修正前后；出处在每项的浮层里。分段“生效中”（至少一项仍生效）与“已不再生效”写进地址（state），计数来自 summary。
+ * 每块默认收起，展开后列出逐项的修正前后；出处在每项的浮层里。分段“生效中”（至少一项仍生效）与“已不再生效”写进地址（state），计数来自 summary。
  * 每块可以重新修正所在的目录、撤销这张的修正；“重试搁置的目录”和“撤销全部模型修正”在“更多操作”菜单里。
  */
 export function CorrectionsView({ state, page, refresh }: { state: CorrectionState; page: number; refresh: () => void }) {
@@ -132,42 +193,16 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
             <p className={styles.muted}>{state === "active" ? "模型还没有修正过专辑。" : "没有已不再生效的修正。"}</p>
           ) : (
             <ul className={styles.blocks} aria-busy={corrections.isPlaceholderData}>
-              {data.items.map((item) => {
-                const title = item.title === "" ? "（无标题）" : item.title;
-                const active = item.fields.some((entry) => entry.active);
-                return (
-                  <li key={item.release_id} className={styles.block} data-inactive={active ? undefined : ""}>
-                    <div className={styles.blockHead}>
-                      <span className={styles.blockCover} aria-hidden="true">
-                        <Cover artwork={item.artwork} title={title} variant="card" />
-                      </span>
-                      <p className={styles.blockTitle}>
-                        <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: item.release_id }}>
-                          {title}
-                        </Link>
-                        {item.artist === "" ? null : <span className={styles.sub}>{item.artist}</span>}
-                      </p>
-                      <span className={styles.actions}>
-                        <Button
-                          variant="icon"
-                          icon={<RefreshCw size={16} />}
-                          label={`重新修正《${title}》所在的目录`}
-                          tooltip="重新修正这张专辑所在的目录"
-                          busy={refill.isPending && refill.variables === item.release_id}
-                          disabled={refill.isSuccess && refill.variables === item.release_id}
-                          onClick={() => refill.mutate(item.release_id)}
-                        />
-                        {active ? <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销《${title}》的模型修正`} tooltip="撤销这张的模型修正" onClick={() => confirmRevert(item)} /> : null}
-                      </span>
-                    </div>
-                    <ul className={styles.entries}>
-                      {item.fields.map((entry) => (
-                        <CorrectionEntry key={`${entry.operation_id}:${entry.track_id ?? ""}:${entry.field}:${entry.after}`} entry={entry} />
-                      ))}
-                    </ul>
-                  </li>
-                );
-              })}
+              {data.items.map((item) => (
+                <CorrectionBlock
+                  key={item.release_id}
+                  item={item}
+                  refilling={refill.isPending && refill.variables === item.release_id}
+                  refilled={refill.isSuccess && refill.variables === item.release_id}
+                  onRefill={() => refill.mutate(item.release_id)}
+                  onRevert={() => confirmRevert(item)}
+                />
+              ))}
             </ul>
           )
         }
