@@ -496,13 +496,29 @@ const issueReviewChangesDecoder = d.object({
   to: issueReviewStateDecoder,
 });
 
+// 认领里的核对键：四种对象级问题，以及字段级的“种类:字段”或“种类:曲目编号:字段”（含历史上的 model_external_mismatch 与 model_rejected:model_output）。
+const claimIssueDecoder = d.string({
+  max: 128,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|(uncertain|model_rejected|model_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+}) as d.Decoder<ReviewableIssue>; // 历史核对里的 model_external_mismatch 键在类型上按字段级键处理
+// 认领迁移的发行修正可以是编辑发行信息里的任何字段（含外部资料补上的那些，如 album_types、status）。
+const claimReleaseField = d.oneOf(releaseManualFields);
+const MAX_CLAIM_FIELDS = releaseManualFields.length;
+// 新四类的数目非零才返回（缺键即零）；match_dismissals 只在 skipped 里出现。reviews 返回来源键。
+const claimCountsShape = {
+  track_corrections: d.optional(d.integer({ min: 1 })),
+  links: d.optional(d.integer({ min: 1 })),
+  suppressions: d.optional(d.integer({ min: 1 })),
+  match_dismissals: d.optional(d.integer({ min: 1 })),
+};
 // 认领（M4 第三项）：改动摘要写明来源（已不可见的旧版本）、迁移了什么与保留了什么；撤销记录只带来源，没有 moved 与 skipped。
 // defaults 是接任默认版本的专辑数（改回自动选择的不算）。
 const claimSummaryDecoder = d.object({
-  corrections: d.array(d.oneOf(CORRECTABLE_FIELDS), { max: CORRECTABLE_FIELDS.length }),
+  corrections: d.array(d.oneOf(releaseManualFields), { max: releaseManualFields.length }),
   album: d.boolean(),
   defaults: d.integer({ min: 0 }),
-  reviews: d.array(d.oneOf(REVIEWABLE_ISSUES), { max: REVIEWABLE_ISSUES.length }),
+  reviews: d.array(claimIssueDecoder, { max: d.unbounded }),
+  ...claimCountsShape,
 });
 const claimChangesDecoder = d.object({
   kind: d.literal("release_claim"),
@@ -750,11 +766,16 @@ const claimEntryShape = {
   // 扫描目录的名称（路径末段）与相对目录；不安全的目录是空串。不含绝对路径。
   location: d.object({ root_name: d.string({ max: MAX_CLAIM_PATH }), directory: d.string({ max: MAX_CLAIM_PATH }) }),
   last_seen_at: d.timestamp(),
+  // reviews 列出全部核对键（字段级的另计入 field_reviews）；曲目修正、人工外部对应、“不再提出”只给数目。
   holds: d.object({
-    corrections: d.array(d.oneOf(CORRECTABLE_FIELDS), { max: CORRECTABLE_FIELDS.length }),
+    corrections: d.array(claimReleaseField, { max: MAX_CLAIM_FIELDS }),
     album: d.boolean(),
     default: d.boolean(),
-    reviews: d.array(d.oneOf(REVIEWABLE_ISSUES), { max: REVIEWABLE_ISSUES.length }),
+    reviews: d.array(claimIssueDecoder, { max: d.unbounded }),
+    track_corrections: d.integer({ min: 0 }),
+    links: d.integer({ min: 0 }),
+    suppressions: d.integer({ min: 0 }),
+    field_reviews: d.integer({ min: 0 }),
   }),
 };
 const claimEntryDecoder = d.object(claimEntryShape);
@@ -780,14 +801,18 @@ const claimSuggestionDecoder = d.object({
 const claimDetailDecoder = d.object({
   ...claimEntryShape,
   revision: d.integer({ min: 1 }),
-  corrections: d.array(d.object({ field: d.oneOf(CORRECTABLE_FIELDS), correction: correctionDecoder, scan_value: d.nullable(fieldValueDecoder) }), {
-    max: CORRECTABLE_FIELDS.length,
-  }),
+  corrections: d.array(
+    (raw, path) => {
+      const value = manualValueDecoder(d.object({ field: claimReleaseField })(raw, path).field);
+      return d.object({ field: claimReleaseField, correction: d.object({ mode: d.oneOf(["set", "null"] as const), value: d.optional(value) }), scan_value: d.nullable(value) })(raw, path);
+    },
+    { max: MAX_CLAIM_FIELDS },
+  ),
   siblings: d.array(d.object({ id: d.uuid(), title: d.string(), visible: d.boolean() }), { max: MAX_CLAIM_SIBLINGS }),
   default_of: d.array(d.object({ id: d.uuid(), title: d.string() }), { max: MAX_CLAIM_SIBLINGS }),
   reviews: d.array(
-    d.object({ issue: d.oneOf(REVIEWABLE_ISSUES), reviewed_at: d.timestamp(), reviewer: d.object({ id: d.uuid(), username: d.string({ max: 200 }) }) }),
-    { max: REVIEWABLE_ISSUES.length },
+    d.object({ issue: claimIssueDecoder, reviewed_at: d.timestamp(), reviewer: d.object({ id: d.uuid(), username: d.string({ max: 200 }) }) }),
+    { max: d.unbounded },
   ),
   suggestions: d.array(claimSuggestionDecoder, { max: MAX_CLAIM_SUGGESTIONS }),
 });
@@ -797,37 +822,56 @@ const claimHintsDecoder = d.object({ items: d.array(d.object({ id: d.uuid(), tit
 
 // 预览里一项的去向：迁移、保留（新版本已有的或无法迁移的）、改回自动选择（只用于默认版本）。
 export const CLAIM_ACTIONS = ["move", "skip", "reset"] as const;
-export const CLAIM_ITEM_KINDS = ["correction", "album", "default", "review"] as const;
+export const CLAIM_ITEM_KINDS = ["correction", "album", "default", "review", "track_correction", "external_link", "suppression", "match_dismissal"] as const;
 // 迁移的核对在新版本上的效果：立即生效、依据不同会重新提醒、新版本上没有这类问题暂时无事可压。
 export const CLAIM_EFFECTS = ["valid", "stale", "no_issue"] as const;
-const claimItemDecoder = d.object({
-  kind: d.oneOf(CLAIM_ITEM_KINDS),
-  field: d.optional(d.oneOf(CORRECTABLE_FIELDS)),
-  issue: d.optional(d.oneOf(REVIEWABLE_ISSUES)),
-  group: d.optional(d.uuid()),
-  action: d.oneOf(CLAIM_ACTIONS),
-  // 跳过的原因按字符串解码（target_has_correction、target_has_review、target_in_album、already_in_album、not_transferable）。
-  reason: d.optional(d.string({ min: 1, max: 64 })),
-  effect: d.optional(d.oneOf(CLAIM_EFFECTS)),
-  from: d.optional(correctionDecoder),
-  to: d.optional(correctionDecoder),
-});
+// field 按 kind 解释：correction 是发行字段，track_correction 是曲目字段；from、to 的值按字段解码。
+// 曲目项带旧曲目 track 与它的碟号、曲序、曲名（可定位时），配上新曲目时才有 to_track；曲目级核对配上后 to_issue 是新键。
+// external_link、match_dismissal 带 object 与 source；suppression 带 object、subject 与 value_hash（同一主题不同值靠它区分）。
+const claimItemShape = (value: d.Decoder<ManualValue>) =>
+  d.object({
+    kind: d.oneOf(CLAIM_ITEM_KINDS),
+    field: d.optional(d.string({ min: 1, max: 64 })),
+    issue: d.optional(claimIssueDecoder),
+    group: d.optional(d.uuid()),
+    action: d.oneOf(CLAIM_ACTIONS),
+    // 跳过的原因按字符串解码（target_has_correction、target_has_review、target_has_link、target_has_suppression、target_in_album、
+    // already_in_album、no_matching_track、not_transferable）。
+    reason: d.optional(d.string({ min: 1, max: 64 })),
+    effect: d.optional(d.oneOf(CLAIM_EFFECTS)),
+    from: d.optional(d.object({ mode: d.oneOf(["set", "null"] as const), value: d.optional(value) })),
+    to: d.optional(d.object({ mode: d.oneOf(["set", "null"] as const), value: d.optional(value) })),
+    track: d.optional(d.uuid()),
+    to_track: d.optional(d.uuid()),
+    track_title: d.optional(d.string()),
+    disc: d.optional(d.integer({ min: 0 })),
+    position: d.optional(d.integer({ min: 0 })),
+    to_issue: d.optional(claimIssueDecoder),
+    object: d.optional(d.oneOf(["release", "track"] as const)),
+    source: d.optional(d.string({ min: 1, max: 100 })),
+    subject: d.optional(d.string({ min: 1, max: 200 })),
+    value_hash: d.optional(d.string({ min: 1, max: 128 })),
+  });
+type ClaimItem = d.Infer<ReturnType<typeof claimItemShape>>;
+const claimItemDecoder: d.Decoder<ClaimItem> = (raw, path) => claimItemShape(manualValueDecoder(d.object({ field: d.optional(d.string({ max: 64 })) })(raw, path).field ?? ""))(raw, path);
 const claimPreviewReleaseDecoder = d.object({ id: d.uuid(), title: d.string(), group_id: d.uuid(), visible: d.boolean() });
-const MAX_CLAIM_ITEMS = 32; // 修正 8 项、专辑 1 项、默认版本若干、核对 4 项
+// 计划随曲目、字段、外部来源、标记与默认版本的数目增长，后端没有固定上限；默认版本单独限一个宽松的数。
+const MAX_CLAIM_ITEMS = 1000;
 const claimPreviewDecoder = d.object({
   release: claimPreviewReleaseDecoder,
   source: claimPreviewReleaseDecoder,
   revision: d.integer({ min: 1 }),
   source_revision: d.integer({ min: 1 }),
-  items: d.array(claimItemDecoder, { max: MAX_CLAIM_ITEMS }),
+  items: d.array(claimItemDecoder, { max: d.unbounded }),
   token: basisDecoder,
 });
 
 // 认领成功的响应：新版本认领之后与之前所在的组、两个版本新的版本号、各类的去向与这次操作的 ID（撤销用）。
 const claimResultSummaryDecoder = d.object({
-  corrections: d.array(d.oneOf(CORRECTABLE_FIELDS), { max: CORRECTABLE_FIELDS.length }),
+  corrections: d.array(claimReleaseField, { max: MAX_CLAIM_FIELDS }),
   album: d.boolean(),
-  reviews: d.array(d.oneOf(REVIEWABLE_ISSUES), { max: REVIEWABLE_ISSUES.length }),
+  reviews: d.array(claimIssueDecoder, { max: d.unbounded }),
+  ...claimCountsShape,
 });
 const claimResultDecoder = d.object({
   release_id: d.uuid(),

@@ -38,6 +38,7 @@ export const fieldIssueKindLabels: Readonly<Record<string, string>> = {
   uncertain: "拿不准",
   model_rejected: "模型修正未通过核对",
   model_unverified: "模型修正待核实",
+  model_external_mismatch: "模型修正与外部资料不符",
 };
 
 /**

@@ -1,6 +1,6 @@
 import type { FieldJSON } from "../catalog/api/decoders";
 import type { ClaimSummaryDTO, DefaultVersionDTO, OperationChangesDTO, OperationItemDTO, OperationOriginDTO } from "./api/decoders";
-import { correctionFieldLabels, displayValue, releaseFieldLabel, reviewableIssueLabels, reviewIssueLabel, trackFieldLabel } from "./labels";
+import { displayValue, releaseFieldLabel, reviewIssueLabel, trackFieldLabel } from "./labels";
 
 /**
  * 操作的来源标签：审查批准后自动执行的写“管家（审查通过）”（C7），管家确认方案后执行的写“管家（确认）”，管家直接执行的写“管家（直接执行）”，
@@ -137,10 +137,14 @@ export function defaultVersionText(version: DefaultVersionDTO | null): string {
 /** 认领迁移了（或保留了）哪几类：修正写字段名，专辑、默认版本与核对写类别，如“修正 标题、流派；专辑；默认版本；核对 来源类型”。没有内容时是 null。 */
 function claimPartsText(summary: ClaimSummaryDTO): string | null {
   const parts = [
-    summary.corrections.length === 0 ? null : `修正 ${summary.corrections.map((field) => correctionFieldLabels[field]).join("、")}`,
+    summary.corrections.length === 0 ? null : `修正 ${summary.corrections.map((field) => releaseFieldLabel(field)).join("、")}`,
+    summary.track_corrections === undefined ? null : `曲目修正 ${summary.track_corrections} 项`,
     summary.album ? "专辑" : null,
     summary.defaults === 0 ? null : summary.defaults === 1 ? "默认版本" : `默认版本（${summary.defaults} 张专辑）`,
-    summary.reviews.length === 0 ? null : `核对 ${summary.reviews.map((issue) => reviewableIssueLabels[issue]).join("、")}`,
+    summary.links === undefined ? null : `外部对应 ${summary.links} 项`,
+    summary.suppressions === undefined ? null : `不再提出 ${summary.suppressions} 项`,
+    summary.match_dismissals === undefined ? null : `确认不对应 ${summary.match_dismissals} 项`,
+    summary.reviews.length === 0 ? null : `核对 ${summary.reviews.map((issue) => reviewIssueLabel(issue)).join("、")}`,
   ].filter((part) => part !== null);
   return parts.length === 0 ? null : parts.join("；");
 }

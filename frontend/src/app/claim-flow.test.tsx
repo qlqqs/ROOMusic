@@ -307,7 +307,7 @@ describe("认领：提交、结果与撤销", () => {
     const { governance } = setup();
     // 旧版本有标题和流派两个修正，而目标已经把这两个字段都改成了自己的。
     const target = beta().representative.id;
-    expect(respondToCorrect(governance, target, "key-correct", { expected_revision: 1, changes: { title: { mode: "set", value: "Beta (mine)" }, genre: { mode: "set", value: "Mine" } } }).status).toBe(200);
+    expect(respondToCorrect(governance, target, "key-correct", { expected_revision: 1, changes: { title: { mode: "set", value: "Beta (mine)" }, genre: { mode: "set", value: ["Mine"] } } }).status).toBe(200);
     renderApp({ path: `/claims?release=${claimReleaseId(1)}&target=${target}` });
     await user().click(await screen.findByRole("button", { name: /^认领到《/ }));
     const text = (await screen.findByText(/已经接替了/)).textContent;

@@ -28,7 +28,7 @@ function PreviewItems({ preview, detail }: { preview: ClaimPreviewDTO; detail: C
       {preview.items.map((item, index) => {
         const text = claimItemText(item, detail);
         return (
-          <li key={`${item.kind}-${item.field ?? item.issue ?? item.group ?? index}`} className={styles.item} data-action={item.action}>
+          <li key={[item.kind, item.track, item.object, item.source, item.subject, item.value_hash, item.field ?? item.issue ?? item.group ?? index].filter((part) => part !== undefined).join("-")} className={styles.item} data-action={item.action}>
             <span className={styles.action}>
               {actionIcons[item.action]}
               {claimActionLabel(item)}

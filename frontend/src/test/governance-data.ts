@@ -1240,7 +1240,7 @@ function claimPlanOf(data: GovernanceData, detail: ClaimDetailDTO, targetId: str
   const targetReviews = data.issues.get(targetId)?.reviews;
   const items: ClaimItemDTO[] = [];
   for (const correction of detail.corrections) {
-    const current = intentDTO(target.corrections[correction.field]);
+    const current = intentDTO(target.corrections[correction.field as CorrectableField]);
     items.push(
       current === undefined
         ? { kind: "correction", field: correction.field, action: "move", from: correction.correction }
@@ -1362,7 +1362,7 @@ export function respondToClaimRelease(data: GovernanceData, targetId: string, ke
   for (const item of plan.items) {
     if (item.kind === "correction" && item.action === "move" && item.field !== undefined) {
       const correction = detail.corrections.find((candidate) => candidate.field === item.field);
-      if (correction !== undefined) target.corrections[item.field] = correction.correction.mode === "null" ? { mode: "null" } : { mode: "set", value: correction.correction.value as string | number };
+      if (correction !== undefined) target.corrections[item.field as CorrectableField] = correction.correction.mode === "null" ? { mode: "null" } : { mode: "set", value: correction.correction.value as string | number };
     }
   }
   if (plan.moveAlbum) moveRelease(data, targetId, plan.finalGroup);

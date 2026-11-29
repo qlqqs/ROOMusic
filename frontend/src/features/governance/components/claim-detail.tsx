@@ -6,7 +6,8 @@ import { DataTable, VisuallyHidden, type Column } from "../../../shared/ui";
 import type { ClaimDetailDTO } from "../api/decoders";
 import { intentText, locationText } from "../claim-text";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
-import { correctionFieldLabels, displayValue, reviewableIssueLabels } from "../labels";
+import type { FieldJSON } from "../../catalog/api/decoders";
+import { displayValue, releaseFieldLabel, reviewIssueLabel } from "../labels";
 import { ClaimPreview } from "./claim-preview";
 import { ClaimTargetPicker } from "./claim-target-picker";
 import styles from "./claim-detail.module.css";
@@ -24,11 +25,11 @@ function CorrectionsSection({ corrections }: { corrections: readonly Correction[
       <ul className={styles.ledger} aria-label="旧版本上的字段修正">
         {corrections.map((item) => (
           <li key={item.field} className={styles.ledgerRow}>
-            <span className={styles.ledgerKey}>{correctionFieldLabels[item.field]}</span>
+            <span className={styles.ledgerKey}>{releaseFieldLabel(item.field)}</span>
             <span className={styles.change}>
               <span className={styles.old}>
                 <VisuallyHidden>扫描值：</VisuallyHidden>
-                {displayValue(item.scan_value, item.field)}
+                {displayValue(item.scan_value as FieldJSON | null, item.field)}
               </span>
               <ArrowRight size={13} aria-hidden="true" className={styles.arrow} />
               <span className={styles.new}>
@@ -84,7 +85,7 @@ function AlbumSection({ detail }: { detail: ClaimDetailDTO }) {
 
 function ReviewsSection({ reviews }: { reviews: readonly Review[] }) {
   const columns: readonly Column<Review>[] = [
-    { id: "issue", header: "问题", rowHeader: true, cell: (item) => reviewableIssueLabels[item.issue] },
+    { id: "issue", header: "问题", rowHeader: true, cell: (item) => reviewIssueLabel(item.issue) },
     { id: "reviewer", header: "核对人", cell: (item) => (item.reviewer.username === "" ? "（用户已不存在）" : item.reviewer.username) },
     { id: "time", header: "核对时间", cell: (item) => formatDateTime(item.reviewed_at) },
   ];
