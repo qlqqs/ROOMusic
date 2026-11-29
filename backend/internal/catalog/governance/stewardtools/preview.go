@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -144,9 +145,20 @@ func (a adapter) preview(ctx context.Context, name string, raw json.RawMessage) 
 		} else {
 			before := "未核对"
 			for _, field := range issues.Fields {
-				if field.Field == p.Issue && field.Review != nil {
+				if field.Issue != p.Issue {
+					continue
+				}
+				if field.Review != nil {
 					before = "已核对"
 				}
+				if field.TrackID != nil && field.TrackTitle != nil && field.Position != nil {
+					position := strconv.Itoa(*field.Position)
+					if issues.Release.MediumCount > 1 && field.Disc != nil {
+						position = strconv.Itoa(*field.Disc) + "-" + position
+					}
+					result.Target += " · " + position + " " + *field.TrackTitle
+				}
+				break
 			}
 			if p.Issue == governance.IssueGrouping && issues.Grouping != nil && issues.Grouping.Review != nil {
 				before = "已核对"
