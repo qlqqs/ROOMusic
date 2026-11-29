@@ -1,8 +1,8 @@
-import { Repeat, RotateCw, Square } from "lucide-react";
+import { Repeat, Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, Notice, ProcessRow } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, Notice, ProcessAction, ProcessRow } from "../../../shared/ui";
 import type { RedoPreviewDTO, RedoRunDTO, RedoRunMode, RedoStage } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useCancelRedoRun, useRedoPreview, useStartRedoRun } from "../hooks/use-redo";
@@ -92,7 +92,7 @@ function StopRun({ run }: { run: RedoRunDTO }) {
 
 /**
  * “全库处理”表里的全库重扫（排在每天自动扫描上面）：从头依次跑程序扫描、模型修正、外部查询、模型判断。
- * 两个按钮：“已定的不动”（重新查询没定的、只重判没定论的）与“已定的也重来”（全部重新查询、全部重判，红色警告）。
+ * 做法下拉加“开始”：默认“已定的不动”（重新查询没定的、只重判没定论的），可选“已定的也重来”（全部重新查询、全部重判，红色警告）。
  * 进行中时现状写当前一步与剩余数，操作换成停止图标。没配模型或模型层暂停时照样能跑，模型的两步跳过（确认框写明）。
  * 从未打开过自动整理时不显示（那时自动整理收成一行）。
  */
@@ -114,14 +114,14 @@ export function RedoRunRow() {
         running ? (
           <StopRun run={run} />
         ) : (
-          <>
-            <Button variant="outline" icon={<RotateCw size={16} />} tooltip="从头依次重跑整条整理链；已经确定的匹配和结论不动" onClick={() => setMode("keep_settled")}>
-              已定的不动
-            </Button>
-            <Button variant="outline" icon={<RotateCw size={16} />} tooltip="从头依次重跑整条整理链；已经确定的匹配和模型的结论也重来" onClick={() => setMode("redo_settled")}>
-              已定的也重来
-            </Button>
-          </>
+          <ProcessAction
+            label="全库重扫的做法"
+            options={[
+              { value: "keep_settled", label: modeName.keep_settled, tooltip: "从头依次重跑整条整理链；已经确定的匹配和结论不动" },
+              { value: "redo_settled", label: modeName.redo_settled, tooltip: "从头依次重跑整条整理链；已经确定的匹配和模型的结论也重来" },
+            ]}
+            onStart={(value) => setMode(value === "redo_settled" ? "redo_settled" : "keep_settled")}
+          />
         )
       }
       feedback={run !== null && run.state === "failed" && run.reason !== null ? <Notice tone="warning">全库重扫没做完：{run.reason}</Notice> : null}

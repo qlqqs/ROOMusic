@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { RotateCw, ScanLine, Square } from "lucide-react";
+import { ScanLine, Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, ProcessRow } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, ProcessAction, ProcessRow } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
 import { useActiveScan } from "../hooks/use-active-scan";
 import { summarizeRoots, useRoots } from "../hooks/use-roots";
@@ -23,9 +23,9 @@ const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
 
 /**
  * “全库处理”表里程序扫描的一行（表由曲库页拼装，后面接自动整理的几行）。
- * 现状是进行中的百分比（链到详情）或最近一次的结束时间与结果；操作是“扫描改动”（只读新增、改动和删除的文件）与
- * 并排的“全部重新扫描”（每个文件都重读，先确认），两个按钮的作用写在悬停提示里。表里的按钮样式统一：次要按钮加同一个循环图标。进行中时操作换成“停止扫描”图标。
- * 还没有启用的目录时现状写明先添加目录，两个按钮停用（悬停仍有说明）。开始扫描的结果、停止失败的提示排在这一行下方。
+ * 现状是进行中的百分比（链到详情）或最近一次的结束时间与结果；操作是做法下拉加“开始”：默认“扫描改动”（只读新增、改动和删除的文件），
+ * 可选“全部重新扫描”（每个文件都重读，先确认），作用写在“开始”的悬停提示里。进行中时操作换成“停止扫描”图标。
+ * 还没有启用的目录时现状写明先添加目录，下拉与“开始”停用。开始扫描的结果、停止失败的提示排在这一行下方。
  * 每天自动扫描是单独的一行（ScanScheduleControl），由曲库页排在表的最后。
  */
 export function ScanRows() {
@@ -65,27 +65,17 @@ export function ScanRows() {
       </Link>
     );
     action = (
-      <>
-        <Button
-          variant="outline"
-          icon={<RotateCw size={16} />}
-          tooltip="用程序重新读取每个文件，比扫描改动慢很多"
-          disabled={noRoots || start.isPending}
-          onClick={() => setConfirmFull(true)}
-        >
-          全部重新扫描
-        </Button>
-        <Button
-          variant="outline"
-          icon={<RotateCw size={16} />}
-          tooltip="只读取新增、改动和删除的文件，没变的跳过，很快"
-          busy={start.isPending && start.variables === "incremental"}
-          disabled={noRoots || start.isPending}
-          onClick={() => begin()}
-        >
-          扫描改动
-        </Button>
-      </>
+      <ProcessAction
+        label="程序扫描的做法"
+        options={[
+          { value: "incremental", label: "扫描改动", tooltip: "只读取新增、改动和删除的文件，没变的跳过，很快" },
+          { value: "full", label: "全部重新扫描", tooltip: "用程序重新读取每个文件，比扫描改动慢很多" },
+        ]}
+        disabled={noRoots}
+        busy={start.isPending}
+        busyText="正在开始扫描"
+        onStart={(mode) => (mode === "full" ? setConfirmFull(true) : begin())}
+      />
     );
   }
 

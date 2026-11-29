@@ -5,6 +5,7 @@ import { sampleBody } from "../../../test/api-samples";
 import { installFakeApi, installFakeSession } from "../../../test/fake-api";
 import { installLibraryApi, seedScan } from "../../../test/fake-library";
 import { jsonResponse, type RecordedRequest } from "../../../test/http";
+import { processStart } from "../../../test/process-action";
 import { renderApp } from "../../../test/render-app";
 import { decodeScanReport } from "../api/decoders";
 
@@ -22,13 +23,13 @@ function setup() {
 
 async function openFullScanConfirmation(user: ReturnType<typeof userEvent.setup>) {
   const processing = within(await screen.findByRole("region", { name: "全库处理" }));
-  await user.click(await processing.findByRole("button", { name: "全部重新扫描" }));
+  await user.click(await processStart(processing, "全部重新扫描"));
   return within(await screen.findByRole("dialog", { name: "全部重新扫描？" }));
 }
 
 async function requestScan(mode: (typeof scanModes)[number]["mode"], user: ReturnType<typeof userEvent.setup>) {
   if (mode === "incremental") {
-    await user.click(await screen.findByRole("button", { name: "扫描改动" }));
+    await user.click(await screen.findByRole("button", { name: "开始扫描改动" }));
     return;
   }
   const dialog = await openFullScanConfirmation(user);
@@ -79,7 +80,7 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
   it("200 返回已有扫描时留在本页，不覆盖服务端实际模式", async () => {
     const { api, library } = setup();
     const { history } = renderApp({ path: "/settings/library" });
-    await screen.findByRole("button", { name: "扫描改动" });
+    await screen.findByRole("button", { name: "开始扫描改动" });
     // 按钮仍显示空闲时，另一个客户端已经以不同模式开始扫描。
     const existing = seedScan(library, { mode: mode === "full" ? "incremental" : "full" }, true);
     await requestScan(mode, userEvent.setup());
