@@ -3,7 +3,9 @@ package provider
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,7 +17,7 @@ type modelEndpoint struct {
 	endpoint, model string
 }
 
-var outputCeilings, unsupportedEfforts, automaticTools sync.Map
+var outputCeilings, unsupportedEfforts, automaticTools, unsupportedStrict sync.Map
 
 func (a *adapter) modelEndpoint(model string) modelEndpoint {
 	return modelEndpoint{a.protocol, strings.TrimRight(a.endpoint, "/"), model}
@@ -23,6 +25,9 @@ func (a *adapter) modelEndpoint(model string) modelEndpoint {
 
 func (a *adapter) cachedRequest(r Request) Request {
 	id := a.modelEndpoint(r.Model)
+	if disabled, ok := unsupportedStrict.Load(id); ok && disabled.(bool) && requestsStrict(r) {
+		r = withoutStrict(r)
+	}
 	if _, ok := unsupportedEfforts.Load(id); ok {
 		r.ReasoningEffort = ""
 	}
@@ -38,6 +43,43 @@ func (a *adapter) cachedRequest(r Request) Request {
 		r = withAutomaticTool(r)
 	}
 	return r
+}
+
+func requestsStrict(r Request) bool {
+	return slices.ContainsFunc(r.Tools, func(d ToolDefinition) bool { return d.Strict })
+}
+
+func withoutStrict(r Request) Request {
+	r.Tools = slices.Clone(r.Tools)
+	for i := range r.Tools {
+		r.Tools[i].omitStrict = r.Tools[i].Strict
+		r.Tools[i].Strict = false
+	}
+	return r
+}
+
+type strictLoggerKey struct{}
+
+// WithStrictSchemaLogger 让运行期能力事件进入整理调用方的日志。
+func WithStrictSchemaLogger(ctx context.Context, logger *slog.Logger) context.Context {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return context.WithValue(ctx, strictLoggerKey{}, logger)
+}
+
+func (s *compatibleStream) recordStrict(supported bool) {
+	id := s.adapter.modelEndpoint(s.request.Model)
+	prior, seen := unsupportedStrict.LoadOrStore(id, !supported)
+	if seen && (supported || prior.(bool) || !unsupportedStrict.CompareAndSwap(id, false, true)) {
+		return
+	}
+	u, _ := parseEndpoint(id.endpoint)
+	logger, _ := s.ctx.Value(strictLoggerKey{}).(*slog.Logger)
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.InfoContext(s.ctx, "整理模型严格模式能力", "event", "curation.model.strict_schema", "host", u.Hostname(), "protocol", id.protocol, "supported", supported)
 }
 
 func withAutomaticTool(r Request) Request {
@@ -107,6 +149,9 @@ func (s *compatibleStream) Next() (Event, error) {
 		}
 		if err == nil {
 			s.first = false
+			if requestsStrict(s.request) {
+				s.recordStrict(true)
+			}
 			if s.lowered {
 				outputCeilings.Store(s.adapter.modelEndpoint(s.request.Model), s.request.MaxOutputTokens)
 			}
@@ -147,6 +192,9 @@ func (s *compatibleStream) adjust(err error) bool {
 	r := &s.request
 	id := s.adapter.modelEndpoint(r.Model)
 	switch {
+	case requestsStrict(*r) && (strings.Contains(message, "strict") || rejection.StatusCode == 400 || rejection.StatusCode == 422):
+		s.recordStrict(false)
+		*r = withoutStrict(*r)
 	case r.ForceTool != "" && forcedChoice.MatchString(message):
 		automaticTools.Store(id, true)
 		*r = withAutomaticTool(*r)
@@ -167,7 +215,7 @@ func (s *compatibleStream) adjust(err error) bool {
 }
 
 func (a *adapter) compatibleStream(ctx context.Context, r Request) (Stream, error) {
-	if a.protocol != ProtocolMessages && r.ReasoningEffort == "" && r.ForceTool == "" {
+	if a.protocol != ProtocolMessages && r.ReasoningEffort == "" && r.ForceTool == "" && !requestsStrict(r) {
 		return a.openStream(ctx, r)
 	}
 	ctx, cancel := context.WithCancel(ctx)

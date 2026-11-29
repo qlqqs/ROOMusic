@@ -94,19 +94,24 @@ func (h *Handlers) BackgroundModelIdentity(ctx context.Context, actor, override 
 }
 
 func (h *Handlers) curationConfig(ctx context.Context, actor, override string, verified, needsTools bool) (identity.User, runtime.UserSettings, string, error) {
-	user, err := h.guard.EnabledUser(ctx, actor)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && user.Role != "admin" {
-		return user, runtime.UserSettings{}, "", &ModelUnavailable{Reason: "enabler_unavailable"}
-	}
-	if err != nil {
-		return user, runtime.UserSettings{}, "", err
-	}
-	raw, err := h.store.GetModelSettings(ctx, actor)
+	user, raw, err := h.curationSettings(ctx, actor)
 	if err != nil {
 		return user, raw, "", err
 	}
 	settings, key, err := backgroundModelConfig(raw, actor, h.secrets, override, verified, needsTools)
 	return user, settings, key, err
+}
+
+func (h *Handlers) curationSettings(ctx context.Context, actor string) (identity.User, runtime.UserSettings, error) {
+	user, err := h.guard.EnabledUser(ctx, actor)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && user.Role != "admin" {
+		return user, runtime.UserSettings{}, &ModelUnavailable{Reason: "enabler_unavailable"}
+	}
+	if err != nil {
+		return user, runtime.UserSettings{}, err
+	}
+	raw, err := h.store.GetModelSettings(ctx, actor)
+	return user, raw, err
 }
 
 // 后台在建连前的预检也使用相同的配置、超时及连接失败分类。
@@ -230,67 +235,130 @@ func (h *Handlers) StartBackground(ctx context.Context, p BackgroundParams) (*ru
 	return run, err
 }
 
-var ErrFillToolReply = errors.New("试填模型返回工具调用")
+var ErrFillToolReply = errors.New("模型返回了意外的试填工具调用")
 var ErrFillOutputLimit = errors.New("试填模型达到输出上限")
 
-// FillTrialText 复用整理模型的认证与出站策略，直接读单个响应流。
+type FillTrialRequest struct {
+	System, TextFormat   string
+	Messages             []provider.Message
+	Tool                 *provider.ToolDefinition
+	Budget, RemainingDay int64
+}
+
+type FillTrialReply struct {
+	Answer string
+	Call   *provider.ToolCall
+	Usage  provider.Usage
+	Sent   bool
+}
+
+// FillTrialText 保留试填报告的单轮纯文本入口。
 func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget int64, remainingDay ...int64) (string, provider.Usage, error) {
-	var usage provider.Usage
-	user, settings, key, err := h.curationConfig(ctx, actor, override, true, false)
+	day := int64(-1)
+	if len(remainingDay) != 0 {
+		day = remainingDay[0]
+	}
+	reply, err := h.FillTrialMessages(ctx, actor, override, FillTrialRequest{
+		System: system, Budget: budget, RemainingDay: day,
+		Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: input}}}},
+	})
+	return reply.Answer, reply.Usage, err
+}
+
+// 探测能力只属于保存的协议和模型，管理员的手动能力覆盖也适用于整理模型。
+func supportsFillTool(raw, selected runtime.UserSettings) bool {
+	configured, support, _ := effectiveSettings(raw)
+	if support != provider.ToolSupportSupported {
+		return false
+	}
+	if configured.Model == selected.Model && configured.Protocol == selected.Protocol {
+		return true
+	}
+	var manual manualOverrides
+	return json.Unmarshal(raw.Overrides, &manual) == nil && manual.ToolSupport != nil
+}
+
+func (h *Handlers) FillTrialMessages(ctx context.Context, actor, override string, input FillTrialRequest) (FillTrialReply, error) {
+	var reply FillTrialReply
+	user, raw, err := h.curationSettings(ctx, actor)
 	if err != nil {
-		return "", usage, err
+		return reply, err
+	}
+	settings, key, err := backgroundModelConfig(raw, actor, h.secrets, override, true, false)
+	if err != nil {
+		return reply, err
 	}
 	p, closeClient, err := h.openModel(ctx, user, settings, key)
 	if err != nil {
-		return "", usage, backgroundOutboundFailure(err)
+		return reply, backgroundOutboundFailure(err)
 	}
 	defer closeClient()
-	req := provider.Request{Model: settings.Model, System: system, ReasoningEffort: reasoningEffort(settings, settings.Model), Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: input}}}}}
+	req := provider.Request{Model: settings.Model, System: input.System, ReasoningEffort: reasoningEffort(settings, settings.Model), Messages: input.Messages}
+	if input.Tool != nil && supportsFillTool(raw, settings) {
+		req.Tools = []provider.ToolDefinition{*input.Tool}
+		req.ForceTool = input.Tool.Name
+		req.System += "\n调用 " + req.ForceTool + " 提交，字段含义见参数说明。"
+	} else {
+		req.System += input.TextFormat
+	}
 	size, err := provider.RequestTokens(provider.Protocol(settings.Protocol), settings.Endpoint, req)
 	if err != nil {
-		return "", usage, err
+		return reply, err
 	}
-	if size > budget {
-		return "", usage, &ModelUnavailable{Reason: "request_budget"}
+	if size > input.Budget {
+		return reply, &ModelUnavailable{Reason: "request_budget"}
 	}
-	if len(remainingDay) > 0 && remainingDay[0] >= 0 {
-		if remainingDay[0] <= size {
-			return "", usage, &ModelUnavailable{Reason: "daily_limit"}
+	if input.RemainingDay >= 0 {
+		if input.RemainingDay <= size {
+			return reply, &ModelUnavailable{Reason: "daily_limit"}
 		}
-		req.MaxOutputTokens = int(remainingDay[0] - size)
+		req.MaxOutputTokens = int(input.RemainingDay - size)
 	}
-	stream, err := p.Stream(provider.SingleAttempt(ctx), req)
+	reply.Sent = true
+	stream, err := p.Stream(provider.WithStrictSchemaLogger(provider.SingleAttempt(ctx), h.logger), req)
 	if err != nil {
-		return "", usage, err
+		return reply, err
 	}
 	defer stream.Close()
 	var answer strings.Builder
-	safeAnswer := func() string {
-		v := answer.String()
-		if key != "" && strings.Contains(v, key) {
-			return ""
-		}
-		return v
-	}
+	var unexpectedTool bool
 	for {
 		ev, err := stream.Next()
-		if err != nil {
-			return safeAnswer(), usage, err
+		if err != nil || ev.Type == provider.EventDone {
+			reply.Answer = answer.String()
+			if unexpectedTool {
+				reply.Call = nil
+			}
+			if reply.Call != nil {
+				reply.Answer = string(reply.Call.Arguments)
+			}
+			if key != "" && strings.Contains(reply.Answer, key) {
+				reply.Answer, reply.Call = "", nil
+			}
+			if ev.Finish != nil && ev.Finish.Reason == provider.FinishOutputLimit {
+				return reply, ErrFillOutputLimit
+			}
+			if err == nil && unexpectedTool {
+				return reply, ErrFillToolReply
+			}
+			return reply, err
 		}
 		switch ev.Type {
 		case provider.EventText:
 			answer.WriteString(ev.Text)
 		case provider.EventUsage:
 			if ev.Usage != nil {
-				usage = *ev.Usage
+				reply.Usage = *ev.Usage
 			}
-		case provider.EventToolCall, provider.EventSearch:
-			return safeAnswer(), usage, ErrFillToolReply
-		case provider.EventDone:
-			if ev.Finish != nil && ev.Finish.Reason == provider.FinishOutputLimit {
-				return safeAnswer(), usage, ErrFillOutputLimit
+		case provider.EventToolCall:
+			if req.ForceTool == "" || ev.ToolCall == nil || ev.ToolCall.Name != req.ForceTool || reply.Call != nil ||
+				(key != "" && strings.Contains(ev.ToolCall.ID, key)) {
+				unexpectedTool = true
+				continue
 			}
-			return safeAnswer(), usage, nil
+			reply.Call = ev.ToolCall
+		case provider.EventSearch:
+			unexpectedTool = true
 		}
 	}
 }

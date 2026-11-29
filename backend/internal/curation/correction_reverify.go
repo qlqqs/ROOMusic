@@ -12,7 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
-const FillVerifyVersion = 4
+const FillVerifyVersion = 5
 
 const correctionNeedsVerify = `status='done' AND run_id IS NULL AND redo_requested_at IS NULL AND verify_version<$1`
 
@@ -89,13 +89,15 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	// 解码时已丢弃的非法键或短编号不能从还原后的出处重新解析。
 	for i := range answers {
 		a := &answers[i]
-		if (!a.Accepted || fillFormatError(a.Reason)) && !a.Source.Valid() {
+		if fillFormatError(a.Reason) && !a.Source.Valid() {
 			a.Source.DecodeError = a.Reason
 		}
 	}
 	checks := CheckFillAnswers(items[pos], answers)
+	repaired := slices.ContainsFunc(answers, func(c FillCheck) bool { return c.Repaired })
+	requestRedo := !repaired && slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Unverified && fillFormatError(c.Reason) })
 	err = storeCheckedCorrection(ctx, tx, items[pos], checks, correctionCompletion{
-		actor: actor, model: model, previousOwner: previousOwner, compare: true,
+		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
 		operationKey: DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key),
 	})
 	if err != nil {

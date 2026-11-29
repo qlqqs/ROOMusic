@@ -124,21 +124,28 @@ func TestCorrectionWritesMergeScanAlbumTypes(t *testing.T) {
 		{"合并主类型和副类型", "Album", "Live", "", []string{"Album", "Live"}},
 		{"模型主类型优先并保留扫描副类型", "Album; Live", "迷你专辑", "", []string{"EP", "Live"}},
 		{"已有同义类型", "Album; Soundtrack", "原声带", "", nil},
-		{"未知类型不记被拒", "Album", "漂流纪念版", "album_type_unknown", nil},
+		{"未知类型保留原文待核实", "Album", "漂流纪念版", "album_type_unknown", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			item := FillItem{Releases: []FillRelease{{
 				ID: "release", Scan: map[string]string{"album_type": tc.scan},
 				Files: []FillFile{{ID: "file", Tags: map[string][]string{"ALBUM": {"夜潮 " + tc.value}}}},
 			}}}
-			checks := CheckFillFields(item, []FillField{{
+			checks := CheckFillAnswers(item, []FillCheck{{FillField: FillField{
 				Target: "release", Field: "album_type", Value: tc.value,
 				Source: FillCitation{File: "file", Tag: "ALBUM", Quote: "夜潮 " + tc.value},
-			}})
-			if len(checks) != 1 || !checks[0].Accepted || checks[0].Reason != tc.reason || checks[0].Different != (tc.want != nil) {
-				t.Fatalf("专辑类型核对结果 %+v，期望通过、原因 %q、写入 %q", checks, tc.reason, tc.want)
-			}
+			}}})
+			assertFillReasons(t, checks, []string{tc.reason})
 			writes := correctionWrites(item, checks)
+			if tc.reason == "album_type_unknown" {
+				if !checks[0].Unverified || len(writes) != 1 || writes[0].value != tc.value || len(writes[0].reviewBasis) != 1 {
+					t.Fatalf("应写入待核实原文 %q，核对 %+v，写入 %+v", tc.value, checks, writes)
+				}
+				return
+			}
+			if checks[0].Different != (tc.want != nil) {
+				t.Fatalf("专辑类型差异 %+v，期望写入 %q", checks, tc.want)
+			}
 			if tc.want == nil {
 				if len(writes) != 0 {
 					t.Errorf("期望无修正，实际 %+v", writes)

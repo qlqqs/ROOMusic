@@ -2,6 +2,7 @@ package curation
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -32,6 +33,7 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 	}
 	seen := make(map[sourceKey]int)
 	for i, a := range answers {
+		checks[i].Repaired = a.Repaired
 		if !IsRoleCreditField(a.Field) {
 			continue
 		}
@@ -66,12 +68,45 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 		}
 		c.Scan = src.Quote
 		if !validRoleSplit(src.Quote, c.Parts, c.Joins) {
-			c.Reason = "invalid_split"
+			c.Reason = "split_mismatch"
 			continue
 		}
 		c.Accepted, c.Different, c.Reason = true, true, ""
 	}
-	return acceptFillFormatErrors(checks)
+	for i := range checks {
+		c := &checks[i]
+		if c.Accepted {
+			continue
+		}
+		c.Unverified = writableFillValue(*c, item, files)
+	}
+	return checks
+}
+
+// 待核实建议仍须能绑定到真实目标，并能编码成该字段的目录类型。
+func writableFillValue(c FillCheck, item FillItem, files map[string]*FillFile) bool {
+	if strings.TrimSpace(c.Value) == "" || strings.ContainsRune(c.Value, 0) {
+		return false
+	}
+	if c.Field == "year" {
+		if _, err := strconv.ParseInt(c.Value, 10, 32); err != nil {
+			return false
+		}
+	}
+	if c.Field == "release_date" && !metadata.ValidDate(c.Value) {
+		return false
+	}
+	if IsRoleCreditField(c.Field) {
+		return files[c.Target] != nil && len(c.Parts) > 0 && !slices.ContainsFunc(c.Parts, func(s string) bool { return strings.TrimSpace(s) == "" })
+	}
+	if c.Field == "group" {
+		return slices.Contains(item.Directories, c.Target)
+	}
+	if files[c.Target] != nil {
+		return c.Field == "alias" || slices.Contains(fillTrackFields, c.Field)
+	}
+	return (c.Field == "alias" || slices.Contains(fillAlbumFields, c.Field)) &&
+		slices.ContainsFunc(item.Releases, func(r FillRelease) bool { return c.Target == r.ID })
 }
 
 func validRoleSplit(raw string, parts, joins []string) bool {

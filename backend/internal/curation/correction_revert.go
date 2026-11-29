@@ -61,7 +61,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,coalesce(display_field,''),to_json(album_types) FROM curation_correction_values v WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
+	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,coalesce(display_field,''),to_json(album_types),review_basis IS NOT NULL FROM curation_correction_values v WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
 	if err != nil {
 		return out, err
 	}
@@ -70,12 +70,13 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 		release, track, field, text string
 		display                     string
 		albumTypes                  []string
+		hasReviewBasis              bool
 	}
 	var values []value
 	for rows.Next() {
 		var v value
 		var raw []byte
-		if err = rows.Scan(&v.release, &v.track, &v.field, &v.text, &v.display, &raw); err != nil {
+		if err = rows.Scan(&v.release, &v.track, &v.field, &v.text, &v.display, &raw, &v.hasReviewBasis); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -111,7 +112,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	}
 	suppressedRoles := map[[2]string]bool{}
 	for _, v := range values {
-		if IsRoleCreditField(v.field) {
+		if IsRoleCreditField(v.field) && !v.hasReviewBasis {
 			key := [2]string{v.track, v.field}
 			if !suppressedRoles[key] {
 				if _, err = k.Writer.SuppressCreditParts(ctx, tx, record.ID, "track", v.track, v.field, id, operations.ActorID(ctx)); err != nil {

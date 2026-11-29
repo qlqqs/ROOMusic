@@ -27,6 +27,7 @@ type correctionSource struct {
 }
 type correctionValue struct {
 	release, track, field, display, scan, value string
+	reviewBasis                                 []FillCheck
 	sources                                     []correctionSource
 	split                                       *LocalSplit
 }
@@ -67,10 +68,14 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			if dir := c.Source.Directory; dir != "" {
 				member = directories[dir] && (c.Target == r.ID || c.Field == "group" && c.Target == dir)
 			}
-			if !member || !c.Accepted || fillFormatError(c.Reason) {
+			if c.Unverified {
+				_, track := files[c.Target]
+				member = c.Target == r.ID || track || c.Field == "group" && directories[c.Target]
+			}
+			if !member || !c.Accepted && !c.Unverified {
 				continue
 			}
-			if IsRoleCreditField(c.Field) {
+			if IsRoleCreditField(c.Field) && !c.Unverified {
 				f := files[c.Target]
 				split := LocalSplit{Target: f.TrackID, Role: c.Field, Ref: f.TrackID + "/" + c.Source.Tag + "/" + strconv.Itoa(*c.Source.Occurrence), Parts: c.Parts, Joins: c.Joins}
 				out = append(out, correctionValue{release: r.ID, track: f.TrackID, field: c.Field, scan: c.Scan, value: c.Value, split: &split,
@@ -79,7 +84,7 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			}
 			k := groupKey{target: c.Target, field: c.Field}
 			// 流派每一行都有独立出处，按提交顺序写入后才合成列表。
-			if c.Field == "genre" {
+			if c.Field == "genre" || c.Unverified && !fillArtist(c.Field) {
 				k.row = i
 			}
 			if byField[k] == nil {
@@ -93,17 +98,26 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			v := correctionValue{release: r.ID, track: files[c.Target].TrackID, field: c.Field, display: correctionDisplay(c.Field), scan: c.Scan, value: c.Value}
 			artistSplit := fillArtist(c.Field) && len(indices) > 1
 			// 多行署名还保存姓名顺序和连接词，Different 只比较姓名集合。
-			if v.display != "" && !artistSplit && !c.Different {
+			if v.display != "" && !artistSplit && !c.Different && !c.Unverified {
 				continue
 			}
 			for _, i := range indices {
+				if checks[i].Unverified {
+					v.reviewBasis = append(v.reviewBasis, checks[i])
+				}
 				source := checks[i].Source
 				f := files[source.File]
 				src := correctionSource{FillCitation: source, Path: f.Path, Cue: f.Cue, Directory: source.Directory}
 				src.FillCitation.Directory = ""
 				v.sources = append(v.sources, src)
 			}
-			if artistSplit {
+			if artistSplit && len(v.reviewBasis) > 0 {
+				var names []string
+				for _, i := range indices {
+					names = append(names, checks[i].Value)
+				}
+				v.value = strings.Join(names, " / ")
+			} else if artistSplit {
 				split, ok := fillArtistSplit(files[c.Source.File], checks, indices)
 				if !ok {
 					continue
@@ -114,6 +128,10 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 				}
 				split.Ref = split.Target + "/scan/" + split.Role
 				v.value = split.raw()
+				if split.Joins[0] == "" {
+					// 多值标签没有原文连接词，目录显示沿用扫描的多人分隔符。
+					v.value = strings.Join(split.Parts, " / ")
+				}
 				v.split = &split
 			}
 			out = append(out, v)
@@ -174,7 +192,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 
 type correctionCompletion struct {
 	actor, batch, model, operationKey, previousOwner string
-	compare, modelAttempt                            bool
+	compare, modelAttempt, requestRedo               bool
 }
 
 // 调用方持有目录写锁和范围行锁。模型完成与本地复核共用整轮替换和投影刷新。
@@ -251,11 +269,10 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if err != nil {
 		return err
 	}
-	hasFormatError := slices.ContainsFunc(checks, func(c FillCheck) bool { return fillFormatError(c.Reason) })
 	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=CASE WHEN $2 THEN least(3,attempts+1) ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
  finished_at=CASE WHEN $2 THEN now() ELSE finished_at END,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,
- redo_requested_at=CASE WHEN $7 AND NOT format_retried THEN now() END,format_retried=format_retried OR $7
- WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion, hasFormatError)
+ redo_requested_at=CASE WHEN $7 THEN now() END
+ WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion, completion.requestRedo)
 	if err != nil {
 		return err
 	}
@@ -284,12 +301,7 @@ func requeueCorrectionChanges(ctx context.Context, tx *sql.Tx, beforeEvidence, a
 		if ReleaseIdentityDigest(before) == ReleaseIdentityDigest(after) {
 			continue
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=true,patrol_revision=patrol_revision+1,updated_at=now(),
- status=CASE WHEN status='matched' THEN status ELSE 'pending' END,
- next_attempt_at=CASE WHEN status='matched' THEN now() END,result=(result-'judge'-'retry') || CASE WHEN status='matched' AND $2 THEN '{"version_clues_changed":true}'::jsonb ELSE '{}' END,retry_count=0
- WHERE subject='release' AND target_id=$1
- AND NOT EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)
- AND (status<>'matched' OR EXISTS(SELECT FROM curation_edition_matches WHERE release_id=$1 AND (level='release_group' OR version_uncertain)))`, id, before.ModelVersionClues != after.ModelVersionClues)
+		err := governance.RequeueCorrectionEvidence(ctx, tx, id, before.ModelVersionClues != after.ModelVersionClues)
 		if err != nil {
 			return err
 		}
@@ -304,7 +316,7 @@ var errUnchangedCorrection = errors.New("重做范围的修正值和出处未变
 func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, previous, current string) (bool, error) {
 	var unchanged bool
 	err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT ROW(
- ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id'] FROM curation_correction_values v
+ ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id','unverified'] FROM curation_correction_values v
        WHERE v.operation_id=owner.id ORDER BY v.id),
  ARRAY(SELECT to_jsonb(p)-'operation_id' FROM local_credit_parts p
        WHERE p.operation_id=owner.id ORDER BY p.target_id,p.role,p.source_ref)
@@ -392,7 +404,11 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 		}
 		field = v.display
 		if v.field == "medium" {
-			v.value = metadata.MediaFamily(v.value)
+			if family := metadata.MediaFamily(v.value); family != "" {
+				v.value = family
+			} else {
+				v.value = metadata.NormalizeValue(v.value)
+			}
 		} else if !legacyClue {
 			v.value = metadata.NormalizeValue(v.value)
 		}
@@ -423,8 +439,15 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,scan_basis,album_types)
- VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11,nullif($12::text[],ARRAY[$8::text]))`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis, albumTypes)
+	var reviewBasis []byte
+	if len(v.reviewBasis) != 0 {
+		reviewBasis, err = json.Marshal(v.reviewBasis)
+		if err != nil {
+			return false, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,scan_basis,album_types,unverified,review_basis)
+ VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11,nullif($12::text[],ARRAY[$8::text]),$13,$14)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis, albumTypes, reviewBasis != nil, reviewBasis)
 	return err == nil, err
 }
 

@@ -136,7 +136,7 @@ func TestPostgreSQLCorrectionRoleCreditModelSplitAndBatchRevert(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLCorrectionRoleCreditRejectsInvalidSplits(t *testing.T) {
+func TestPostgreSQLCorrectionRoleCreditKeepsInvalidSplitsForReview(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
 	release, track := seedCorrectionRelease(t, f.application, f.rootID, "合成拒绝目录", "合成拒绝专辑")
@@ -154,7 +154,7 @@ func TestPostgreSQLCorrectionRoleCreditRejectsInvalidSplits(t *testing.T) {
 	requireCurationOK(t, f.writer.CompleteCorrection(t.Context(), run, f.batch(t, "model"), f.admin.id, "mock-model", item, checks))
 
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM local_credit_parts WHERE target_id=$1`, track)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_correction_values WHERE track_id=$1`, track)
+	b3RequireCount(t, f.application, len(replies), `SELECT count(*) FROM curation_correction_values WHERE track_id=$1 AND unverified AND field='composer'`, track)
 	raw := programString(t, f.application, `SELECT result::text FROM curation_correction_scopes WHERE directory_key=$1 AND status='done'`, item.ID)
 	var recorded []curation.FillCheck
 	requireCurationOK(t, json.Unmarshal([]byte(raw), &recorded))
@@ -162,8 +162,8 @@ func TestPostgreSQLCorrectionRoleCreditRejectsInvalidSplits(t *testing.T) {
 		t.Fatalf("应逐条记录 %d 条拒绝，实际 %+v", len(replies), recorded)
 	}
 	for i, c := range recorded {
-		if c.Accepted || c.Different || c.Reason != "invalid_split" || c.Source.Quote != replies[i].quote {
-			t.Errorf("第 %d 条应记录原出处及 invalid_split，实际 %+v", i+1, c)
+		if c.Accepted || c.Different || !c.Unverified || c.Reason != "split_mismatch" || c.Source.Quote != replies[i].quote {
+			t.Errorf("第 %d 条应记录原出处及 split_mismatch，并标待核实，实际 %+v", i+1, c)
 		}
 	}
 }

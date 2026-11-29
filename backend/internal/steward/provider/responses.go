@@ -63,7 +63,11 @@ func responsesRequest(request Request) (map[string]any, error) {
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
 		}
 		// 本地工具允许可选字段，校验权威仍在注册表，不让上游自动改成全字段必填。
-		tools = append(tools, map[string]any{"type": "function", "name": definition.Name, "description": definition.Description, "parameters": schema, "strict": false})
+		function := map[string]any{"type": "function", "name": definition.Name, "description": definition.Description, "parameters": schema}
+		if !definition.omitStrict {
+			function["strict"] = definition.Strict
+		}
+		tools = append(tools, function)
 	}
 	if request.NativeSearch && request.ForceTool == "" {
 		if request.MaxNativeSearchCalls > 0 {

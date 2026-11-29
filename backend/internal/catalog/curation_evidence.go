@@ -224,11 +224,26 @@ const curationReleaseLinkJoin = `
  jsonb_build_array(jsonb_build_object('object_type',gm.object_type,'object_id',gm.object_id,'external_id',gm.external_id))
  AND NOT EXISTS (SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id))`
 
+// 同一操作可同时写入通过和待核实的字段，按实际目标和显示字段判断。
+const trustedCurationField = `(f.layer<>'model' OR NOT EXISTS (
+ SELECT FROM curation_review_values u WHERE u.unverified AND u.operation_id=f.operation_id
+ AND u.release_id=f.release_id AND u.track_id IS NOT DISTINCT FROM f.track_id AND u.issue_field=f.field))`
+
 // localFirstSQL 从受限对象的取值行中按物化排名读取各字段的有效本地值。
 // scope 由调用方提供固定 SQL 谓词，实参仍由数据库驱动绑定。
 func localFirstSQL(scope string) string {
-	return `SELECT DISTINCT ON (release_id,track_id,field) * FROM catalog_field_layers
- WHERE valid AND layer IN ('manual','model','scan') AND ` + scope + `
+	return `SELECT DISTINCT ON (release_id,track_id,field) f.release_id,f.track_id,f.field,f.layer,f.source,
+ coalesce(g.trusted_genres,f.value) AS value,f.operation_id,f.evidence
+ FROM catalog_field_layers f
+ LEFT JOIN LATERAL (
+    SELECT jsonb_agg(value ORDER BY id) AS trusted_genres FROM (
+        SELECT DISTINCT ON (casefold(normalize(v.value,NFKC) COLLATE pg_unicode_fast)) v.value,v.id
+        FROM curation_correction_values v WHERE v.operation_id=f.operation_id AND v.release_id=f.release_id
+        AND v.field='genre' AND v.withdrawn_by IS NULL AND NOT v.unverified
+        ORDER BY casefold(normalize(v.value,NFKC) COLLATE pg_unicode_fast),v.id
+    ) names
+ ) g ON f.field='genre' AND f.layer='model' AND NOT ` + trustedCurationField + `
+ WHERE f.valid AND f.layer IN ('manual','model','scan') AND (` + trustedCurationField + ` OR g.trusted_genres IS NOT NULL) AND ` + scope + `
  ORDER BY release_id,track_id,field,rank,source`
 }
 
@@ -238,10 +253,10 @@ var curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest(r
  coalesce(local.fields,'{}'),coalesce(local.manual,'{}'),` + releasesql.ScanFieldsJSON + `,
  coalesce(local.model,'{}'),coalesce(local.clues,'{}'),
  COALESCE((SELECT jsonb_object_agg(coalesce(f.track_id,f.release_id)::text,f.value) FROM catalog_field_layers f
- WHERE f.release_id=releases.id AND f.field='alias' AND f.layer='model' AND f.valid
+ WHERE f.release_id=releases.id AND f.field='alias' AND f.layer='model' AND f.valid AND ` + trustedCurationField + `
  AND NOT EXISTS(SELECT FROM catalog_field_layers m WHERE m.release_id=f.release_id AND m.track_id IS NOT DISTINCT FROM f.track_id AND m.field=CASE WHEN f.track_id IS NULL THEN 'album_artist' ELSE 'artist' END AND m.shown AND m.layer='manual')),'{}'),
  COALESCE((SELECT jsonb_object_agg(f.field,true) FROM catalog_field_layers f
- WHERE f.release_id=releases.id AND f.track_id IS NULL AND f.shown AND f.layer='model'
+ WHERE f.release_id=releases.id AND f.track_id IS NULL AND f.shown AND f.layer='model' AND ` + trustedCurationField + `
  AND jsonb_typeof(f.evidence)='array' AND NOT (f.evidence @? '$[*].tag')),'{}'),
  COALESCE((SELECT jsonb_object_agg(field_key,selected_source) FROM release_field_decisions
      WHERE release_id=releases.id),'{}'::jsonb),

@@ -164,11 +164,12 @@ const groupDefaultResultDecoder = d.object({
 
 // 核对问题（M4 第二项）：可以标记为已核对的四类问题，与后端 backend/internal/catalog/issue_review.go 的取值一致。
 export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type"] as const;
-type FieldIssueKind = "uncertain" | "model_rejected";
+const FIELD_ISSUE_KINDS = ["uncertain", "model_rejected", "model_unverified"] as const;
+type FieldIssueKind = (typeof FIELD_ISSUE_KINDS)[number];
 export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number] | `${FieldIssueKind}:${string}`;
 const issueKeyDecoder = d.string({
   max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|(uncertain|model_rejected):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|(uncertain|model_rejected|model_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
 }) as d.Decoder<ReviewableIssue>;
 
 // 核对或取消核对成功的响应：发行、问题、现在是否有核对、新的人工修改版本号与这次操作的 ID（撤销用）。
@@ -195,6 +196,7 @@ const fieldIssueCounts = {
   fields: d.integer({ min: 0 }),
   uncertain: d.integer({ min: 0 }),
   model_rejected: d.integer({ min: 0 }),
+  model_unverified: d.integer({ min: 0 }),
 };
 const issueCountsDecoder = d.object({
   ...fieldIssueCounts,
@@ -239,7 +241,7 @@ const issueTextDecoder = d.string({ max: MAX_ISSUE_TEXT });
 
 // 每个字段条目带独立核对键，曲目字段同时给出曲目编号。
 const fieldIssueDecoder = d.object({
-  kind: d.optional(d.oneOf(["uncertain", "model_rejected"] as const)),
+  kind: d.optional(d.oneOf(FIELD_ISSUE_KINDS)),
   track_id: d.optional(d.nullable(d.uuid())),
   track_title: d.nullable(d.string()),
   disc: d.nullable(d.integer({ min: 0 })),

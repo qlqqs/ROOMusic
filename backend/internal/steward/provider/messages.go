@@ -118,7 +118,11 @@ func messagesRequest(request Request) (map[string]any, error) {
 		if len(definition.InputSchema) == 0 {
 			definition.InputSchema = json.RawMessage(`{"type":"object","properties":{}}`)
 		}
-		tools = append(tools, definition)
+		wire := map[string]any{"name": definition.Name, "description": definition.Description, "input_schema": definition.InputSchema}
+		if definition.Strict {
+			wire["strict"] = true
+		}
+		tools = append(tools, wire)
 	}
 	if request.NativeSearch && request.ForceTool == "" {
 		limit := 5

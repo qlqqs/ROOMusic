@@ -14,6 +14,7 @@ describe("方案卡片的文字", () => {
     ["model_external_mismatch:0392335d-fa40-44ca-b421-4ef423634a31:artist", "曲目艺人：模型修正与外部资料不一致"],
     ["uncertain:label", "厂牌：拿不准"],
     ["model_rejected:0392335d-fa40-44ca-b421-4ef423634a31:title", "曲目标题：模型修正被拒"],
+    ["model_unverified:media_type", "介质类型：模型修正待核实"],
     ["grouping", "归组冲突"],
     ["future_field", "future_field"],
   ])("字段 %s → %s", (field, label) => {

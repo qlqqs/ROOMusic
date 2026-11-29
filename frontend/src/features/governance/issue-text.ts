@@ -6,6 +6,7 @@ export const issueCategoryLabels: Readonly<Record<IssueCategory, string>> = {
   fields: "字段",
   uncertain: "拿不准的字段",
   model_rejected: "模型修正未通过核对",
+  model_unverified: "模型修正待核实",
   grouping: "归组",
   missing_tracks: "缺失曲目",
 };

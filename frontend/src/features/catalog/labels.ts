@@ -70,6 +70,8 @@ export const creditDetailLabel = labeller({
 
 /** 取值来历里的字段（统一字段名，与 field_layers、provenance 的键相同）。 */
 export const evidenceFieldLabel = labeller({
+  // 模型答复里找不到目标或字段的建议，挂在范围首个版本上。
+  model_output: "模型答复",
   title: "标题",
   album_title: "专辑名",
   artist: "艺人",
@@ -165,6 +167,30 @@ export const reasonCodeLabel = labeller({
   same_directory_conflict: "同一目录里的内容无法确定归属",
   // 同一字段几首不一致、又没有明确多数时不填（ADR 0009 第 3.3 节）。
   tied_candidates: "有冲突：几首的取值票数相同，没有填",
+  // 模型修正没有通过核对的原因（backend/internal/curation/fill_verify.go）：待核实的值已写入，这里说明哪里没核对上。
+  invalid_source: "出处的写法不对",
+  unknown_source_file: "引用的文件不存在",
+  unknown_source_directory: "引用的目录不存在",
+  invalid_target_or_field: "目标或字段不对",
+  invalid_split: "拆分的写法不对",
+  split_mismatch: "拆分后还原不出原文",
+  stored_single_artist: "扫描已把这个名字记为一人",
+  album_type_unknown: "认不出专辑类型",
+  invalid_value: "不在可识别的取值里",
+  invalid_date: "日期无效",
+  invalid_year: "年份无效",
+  invalid_isrc: "ISRC 写法无效",
+  invalid_genre: "流派没有一值一行",
+  year_conflict: "与年份不一致",
+  duplicate_field: "同一字段重复提交",
+  empty_value_or_quote: "值或引文为空",
+  quote_not_found: "引文在出处里找不到",
+  value_not_in_quote: "值不在引文里",
+  unknown_path_segment: "路径段不存在",
+  unsupported_transformation: "改写超出允许范围",
+  real_tag_replacement: "改写了已有的真实标签",
+  album_artist_reused_fragment: "专辑名与艺人用了同一段文字",
+  album_artist_track_roster: "专辑艺人取自曲目艺人名单",
 });
 
 /** 归组方式：整理时怎样把一批音频文件判定为同一个发行版本。 */

@@ -316,7 +316,7 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 		raw, err := json.Marshal([]fillModelInput{row.modelInput})
 		requireCurationOK(t, err)
 		n, err := provider.RequestTokens(provider.ProtocolOpenAI, f.endpoint, provider.Request{
-			Model: "test-main", System: fillTrialPrompt, ReasoningEffort: "low",
+			Model: "test-main", System: fillTrialPrompt + fillTextFormat, ReasoningEffort: "low",
 			Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: string(raw)}}}},
 		})
 		requireCurationOK(t, err)
@@ -354,11 +354,14 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 }
 
 func TestFillTrialPromptMatchesCorrectionEvidenceRules(t *testing.T) {
+	for _, rule := range []string{"保留 item_id 与 digest", "CUE 路径用 cue_segment"} {
+		if strings.Contains(fillTrialPrompt, rule) || !strings.Contains(fillTextFormat, rule) {
+			t.Errorf("文本格式说明 %q 应只出现在文本路径", rule)
+		}
+	}
 	for _, rule := range []string{
-		"没有工具，不联网，不凭记忆增字、翻译、校对或填写编号",
-		"保留 item_id 与 digest",
+		"不联网，不凭记忆增字、翻译、校对或填写编号",
 		"旧编码从 readings 选择 encoding 和 tag",
-		"CUE 路径用 cue_segment",
 		"值须作为连续片段出现在引文里",
 		"一人一行",
 		"带 CV、Vo.、feat.、with 等角色标记的括注不是别名",

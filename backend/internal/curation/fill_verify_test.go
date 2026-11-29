@@ -105,7 +105,7 @@ func TestCheckFillAnswersRoleFormatErrorsKeepOtherFields(t *testing.T) {
 		}},
 	}}}
 	roleSource := FillCitation{File: "track", Tag: "COMPOSER", Occurrence: &occurrence, Quote: "青空 & 白云"}
-	for _, reason := range []string{"invalid_source", "unknown_source_file", "invalid_split"} {
+	for _, reason := range []string{"invalid_source", "unknown_source_file", "split_mismatch"} {
 		t.Run(reason, func(t *testing.T) {
 			role := FillCheck{
 				FillField: FillField{Target: "track", Field: "composer", Source: roleSource},
@@ -128,8 +128,16 @@ func TestCheckFillAnswersRoleFormatErrorsKeepOtherFields(t *testing.T) {
 				t.Fatalf("同范围合法的专辑修正应保留差异，实际 %+v", checks[1])
 			}
 			writes := correctionWrites(item, checks)
-			if len(writes) != 1 || writes[0].field != "album" || writes[0].value != album.Value {
-				t.Fatalf("只应写入同范围的专辑修正，实际 %+v", writes)
+			if reason == "unknown_source_file" {
+				if checks[0].Unverified || len(writes) != 1 {
+					t.Fatalf("未知曲目无可写目标，核对 %+v，写入 %+v", checks[0], writes)
+				}
+			} else if !checks[0].Unverified || len(writes) != 2 || writes[0].field != "composer" || len(writes[0].reviewBasis) != 1 {
+				t.Fatalf("可还原的角色署名应写为待核实，核对 %+v，写入 %+v", checks[0], writes)
+			}
+			last := writes[len(writes)-1]
+			if last.field != "album" || last.value != album.Value {
+				t.Fatalf("同范围的专辑修正应照常写入，实际 %+v", writes)
 			}
 		})
 	}
@@ -257,15 +265,8 @@ func assertFillReasons(t *testing.T, checks []FillCheck, want []string) {
 	t.Helper()
 	var got []string
 	for _, check := range checks {
-		switch check.Reason {
-		case "invalid_source", "invalid_split", "invalid_target_or_field", "unknown_source_file", "unknown_source_directory":
-			if !check.Accepted || check.Different {
-				t.Errorf("格式错误应按无差异处理 %+v", check)
-			}
-		default:
-			if check.Accepted != (check.Reason == "") {
-				t.Errorf("结果与拒绝原因不一致 %+v", check)
-			}
+		if check.Accepted != (check.Reason == "") {
+			t.Errorf("结果与拒绝原因不一致 %+v", check)
 		}
 		got = append(got, check.Reason)
 	}
@@ -372,10 +373,10 @@ func TestCheckFillFieldsCreditScanSets(t *testing.T) {
 		{"与扫描署名一致", "青空＆白云 feat. 星", []string{"青空", "白云", "星"}, []string{"青空", "白云", "星"}, []string{"", "", ""}, []string{"＆", " feat. "}, false},
 		{"保留重复人名且依原序", "青空、白云 & 青空", []string{"青空", "白云", "青空"}, []string{"青空、白云 & 青空"}, []string{"", "", ""}, []string{"、", " & "}, true},
 		{"扫描已存多人时允许按斜线拆分", "青空 / 白云", []string{"青空", "白云"}, []string{"青空", "白云"}, []string{"", ""}, []string{" / "}, false},
-		{"顺序颠倒", "青空＆白云", []string{"白云", "青空"}, nil, []string{"invalid_split", "invalid_split"}, nil, false},
-		{"原文没有重复人名", "青空＆白云", []string{"青空", "白云", "青空"}, nil, []string{"invalid_split", "invalid_split", "invalid_split"}, nil, false},
-		{"多人拆分遗漏最后一位", "青空＆白云 feat. 星", []string{"青空", "白云"}, nil, []string{"invalid_split", "invalid_split"}, nil, false},
-		{"一行引文无出处", "青空＆白云", []string{"青空", "雨"}, nil, []string{"invalid_split", "quote_not_found"}, nil, false},
+		{"顺序颠倒", "青空＆白云", []string{"白云", "青空"}, nil, []string{"split_mismatch", "split_mismatch"}, nil, false},
+		{"原文没有重复人名", "青空＆白云", []string{"青空", "白云", "青空"}, nil, []string{"split_mismatch", "split_mismatch", "split_mismatch"}, nil, false},
+		{"多人拆分遗漏最后一位", "青空＆白云 feat. 星", []string{"青空", "白云"}, nil, []string{"split_mismatch", "split_mismatch"}, nil, false},
+		{"一行引文无出处", "青空＆白云", []string{"青空", "雨"}, nil, []string{"split_mismatch", "quote_not_found"}, nil, false},
 		{"扫描署名中的斜线属于同一个艺人", "22/7", []string{"22/7"}, []string{"22/7"}, []string{""}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -517,5 +518,50 @@ func TestCheckFillFieldsRejectsSplittingStoredArtist22Slash7(t *testing.T) {
 		if check.Accepted {
 			t.Errorf("扫描层只存了一个真实艺人 22/7，不应接受拆名 %+v", check)
 		}
+	}
+}
+
+func TestCheckFillAnswersNelsonsMultiValueAlbumArtist(t *testing.T) {
+	const conductor = "Andris Nelsons"
+	const orchestra = "Wiener Philharmoniker"
+	item := FillItem{Releases: []FillRelease{{
+		ID: "release", Artists: []string{orchestra, conductor},
+		Files: []FillFile{{ID: "file", Tags: map[string][]string{"ALBUMARTIST": {conductor, orchestra}}}},
+	}}}
+	for _, tc := range []struct {
+		name   string
+		values []string
+		reason string
+	}{
+		{"依原标签值顺序", []string{conductor, orchestra}, ""},
+		{"标签值数不等", []string{conductor}, "split_mismatch"},
+		{"标签值顺序颠倒", []string{orchestra, conductor}, "split_mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var answers []FillCheck
+			var reasons []string
+			for _, value := range tc.values {
+				answers = append(answers, FillCheck{FillField: FillField{
+					Target: "release", Field: "album_artist", Value: value,
+					Source: FillCitation{File: "file", Tag: "ALBUMARTIST", Quote: value},
+				}})
+				reasons = append(reasons, tc.reason)
+			}
+			checks := CheckFillAnswers(item, answers)
+			assertFillReasons(t, checks, reasons)
+			for _, check := range checks {
+				if check.Unverified != (tc.reason != "") || check.Different {
+					t.Errorf("多值署名核对结果 %+v", check)
+				}
+			}
+			if tc.reason == "" {
+				writes := correctionWrites(item, checks)
+				if len(writes) != 1 || writes[0].split == nil ||
+					!slices.Equal(writes[0].split.Parts, tc.values) || !slices.Equal(writes[0].split.Joins, []string{""}) ||
+					writes[0].value != conductor+" / "+orchestra {
+					t.Fatalf("多值标签应按原顺序写入多人署名，实际 %+v", writes)
+				}
+			}
+		})
 	}
 }

@@ -139,10 +139,11 @@ describe("元数据页：列表与筛选", () => {
       "字段，2 个版本",
       "拿不准的字段，2 个版本",
       "模型修正未通过核对，0 个版本",
+      "模型修正待核实，0 个版本",
       "归组，1 个版本",
       "缺失曲目，1 个版本",
     ]);
-    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "1", "1"]);
+    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "1", "1"]);
     expect(screen.getByText("共 2 个版本")).toBeTruthy();
     expect(screen.getByText("从列表里选一个版本。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30");
@@ -506,6 +507,40 @@ describe("元数据页：核对、取消核对与撤销", () => {
     await waitFor(() => expect(api.requestsTo("POST", reviewPath(releaseId))).toHaveLength(1));
     const [request] = api.requestsTo("POST", reviewPath(releaseId));
     expect(request?.body).toEqual({ expected_revision: 1, issue: `model_rejected:${trackId}:title`, action: "review", basis: "a".repeat(64) });
+  });
+
+  it("待核实的模型修正写明种类与原先没核对上的原因，确认时用待核实的核对键", async () => {
+    const { api, governance } = setup();
+    const releaseId = releaseOf(albumA());
+    const detail = respondToReleaseIssues(governance, releaseId).body as { fields: Record<string, unknown>[] } & Record<string, unknown>;
+    const unverified = {
+      kind: "model_unverified",
+      track_id: null,
+      track_title: null,
+      disc: null,
+      position: null,
+      issue: "model_unverified:media_type",
+      field: "media_type",
+      value: "CD+DVD",
+      reason_code: "invalid_value",
+      candidates: ["CD+DVD"],
+      candidate_track_counts: null,
+      reviewable: true,
+      basis: "b".repeat(64),
+      status: "open",
+      review: null,
+    };
+    api.on("GET", new RegExp(`^/api/v1/releases/${releaseId}/issues$`), () => jsonResponse(200, { ...detail, fields: [unverified] }));
+    api.on("POST", reviewPath(releaseId), () => jsonResponse(503, { error: { code: "database_unavailable", message: "x" } }));
+    const user = userEvent.setup();
+    renderApp({ path: `/issues?release=${releaseId}` });
+    const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
+    expect(within(fields).getByText("模型修正待核实")).toBeTruthy();
+    expect(within(fields).getByText("不在可识别的取值里")).toBeTruthy();
+    await user.click(within(fields).getByRole("button", { name: "确认是 CD+DVD：介质类型（模型修正待核实）" }));
+    await waitFor(() => expect(api.requestsTo("POST", reviewPath(releaseId))).toHaveLength(1));
+    const [request] = api.requestsTo("POST", reviewPath(releaseId));
+    expect(request?.body).toEqual({ expected_revision: 1, issue: "model_unverified:media_type", action: "review", basis: "b".repeat(64) });
   });
 
   it("曲目字段的铅笔打开这首曲目的“修正曲目信息”，定位到这个字段并写出原因", async () => {

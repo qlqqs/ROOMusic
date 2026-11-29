@@ -37,7 +37,7 @@ const (
 // ReviewableIssue 报告 issue 是否是可以核对的问题。
 func ReviewableIssue(issue string) bool {
 	switch issue {
-	case IssueGrouping, IssueMissingTracks, IssueSourceType, IssueMediaType:
+	case IssueGrouping, IssueMissingTracks, IssueSourceType, IssueMediaType, "model_rejected:model_output":
 		return true
 	}
 	parts := strings.Split(issue, ":")
@@ -45,7 +45,7 @@ func ReviewableIssue(issue string) bool {
 		return false
 	}
 	switch parts[0] {
-	case "uncertain", "model_rejected":
+	case "uncertain", "model_rejected", "model_unverified":
 	default:
 		return false
 	}
@@ -145,7 +145,7 @@ func loadIssueReview(ctx context.Context, tx *sql.Tx, releaseID, issue string) (
 }
 
 // writeIssueReview 把发行一类问题的核对行写成 snapshot（nil 表示删除），并把发行的人工修改版本号加一。
-func writeIssueReview(ctx context.Context, tx *sql.Tx, releaseID, issue string, snapshot *issueReviewSnapshot) error {
+func writeIssueReview(ctx context.Context, tx *sql.Tx, releaseID, issue string, previous, snapshot *issueReviewSnapshot) error {
 	if snapshot == nil {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=$2`, releaseID, issue); err != nil {
 			return err
@@ -153,6 +153,11 @@ func writeIssueReview(ctx context.Context, tx *sql.Tx, releaseID, issue string, 
 	} else if _, err := tx.ExecContext(ctx, `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id) VALUES($1::uuid,$2,$3::jsonb,$4::uuid)
 		ON CONFLICT(release_id,issue) DO UPDATE SET basis=EXCLUDED.basis, operation_id=EXCLUDED.operation_id`, releaseID, issue, string(snapshot.Basis), snapshot.OperationID); err != nil {
 		return err
+	}
+	if strings.HasPrefix(issue, "model_unverified:") {
+		if err := updateCorrectionReview(ctx, tx, releaseID, issue, previous, snapshot); err != nil {
+			return err
+		}
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id=$1::uuid`, releaseID)
 	return err
@@ -202,7 +207,7 @@ func IssueReviewExecutor(request IssueReviewRequest) operations.Executor {
 		} else if previous == nil {
 			return operations.Outcome{}, operations.Invalid("no_changes", "这个问题没有核对过")
 		}
-		if err := writeIssueReview(ctx, tx, releaseID, request.Issue, next); err != nil {
+		if err := writeIssueReview(ctx, tx, releaseID, request.Issue, previous, next); err != nil {
 			return operations.Outcome{}, err
 		}
 		return operations.Outcome{
@@ -256,7 +261,7 @@ func (issueReviewKind) Revert(ctx context.Context, tx *sql.Tx, operationID strin
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := writeIssueReview(ctx, tx, releaseID, recorded.Issue, recorded.Review); err != nil {
+	if err := writeIssueReview(ctx, tx, releaseID, recorded.Issue, current, recorded.Review); err != nil {
 		return operations.Outcome{}, err
 	}
 	return operations.Outcome{

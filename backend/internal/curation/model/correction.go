@@ -42,7 +42,7 @@ func (s *Scheduler) processCorrections(ctx context.Context, w *modelWork) (err e
 	return s.correctionBatch(ctx, w, run, b.ID, items)
 }
 func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batch string, items []curation.FillItem) error {
-	live, actor, err := s.conditions(ctx, true)
+	live, actor, err := s.modelConditions(ctx, true, true)
 	if err != nil || live.State != "idle" || live.config.Key != w.config || actor != w.actor {
 		return err
 	}

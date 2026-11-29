@@ -95,7 +95,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 	// 技能中的工具、字段和筛选值都用行内代码。
 	fieldsAndFilters := []string{
 		"input_schema", "raw_tags", "inferred_fields", "issue", "basis", "basis_token", "source", "snapshot_id", "external_id", "reason",
-		"fields", "uncertain", "model_rejected", "grouping", "missing_tracks",
+		"fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks",
 	}
 	inlineName := regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)*)`")
 	for _, match := range inlineName.FindAllStringSubmatch(content, -1) {

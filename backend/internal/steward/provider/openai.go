@@ -89,6 +89,9 @@ func (a *adapter) openAIRequest(request Request) (map[string]any, error) {
 		tools := make([]any, 0, len(request.Tools))
 		for _, tool := range request.Tools {
 			function := map[string]any{"name": tool.Name, "description": tool.Description}
+			if tool.Strict {
+				function["strict"] = true
+			}
 			if len(tool.InputSchema) > 0 {
 				function["parameters"] = tool.InputSchema
 			}

@@ -25,6 +25,9 @@ func prepareMedia(c Candidate) (json.RawMessage, bool) {
 	if json.Unmarshal(c.Value, &value) != nil {
 		return c.Value, false
 	}
+	if c.ValidContext.RawCategory && metadata.MediaFamily(value) == "" {
+		return encode(metadata.NormalizeValue(value)), true
+	}
 	return encode(metadata.NormalizeMediaType(value)), true
 }
 
@@ -38,6 +41,9 @@ func prepareAlbumTypes(c Candidate) (json.RawMessage, bool) {
 		return c.Value, false
 	}
 	canonical, valid := metadata.NormalizeAlbumTypes(values)
+	if !valid && c.ValidContext.RawCategory && len(values) == 1 {
+		return encode([]string{metadata.NormalizeValue(values[0])}), true
+	}
 	if !valid || len(canonical) == 0 {
 		return c.Value, false
 	}

@@ -13,11 +13,12 @@ import (
 
 type schedulingConditions struct {
 	curation.ModelProgress
-	sources   []string
-	config    Configuration
-	verified  bool
-	budget    int64
-	modelBusy bool
+	sources         []string
+	config          Configuration
+	verified        bool
+	budget          int64
+	modelBusy       bool
+	correctionsOnly bool
 }
 
 // 按待定项目标检查来源。没有注册网络搜索的调度器仍可处理发行项。
@@ -76,7 +77,11 @@ func (p schedulingConditions) allows(kind TaskKind) bool {
 	}
 }
 
-func (s *Scheduler) conditions(ctx context.Context, checkBudget bool) (p schedulingConditions, actor string, err error) {
+func (s *Scheduler) conditions(ctx context.Context, checkBudget bool) (schedulingConditions, string, error) {
+	return s.modelConditions(ctx, checkBudget, false)
+}
+
+func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextCorrections bool) (p schedulingConditions, actor string, err error) {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	settings, err := s.writer.Settings(ctx)
@@ -144,6 +149,10 @@ func (s *Scheduler) conditions(ctx context.Context, checkBudget bool) (p schedul
 	p.verified = state.Verified
 	reason := p.config.Reason
 	if reason == "tool_unsupported" && state.Verified {
+		reason = ""
+	}
+	if allowTextCorrections && manualActor == "" && (reason == "tool_unsupported" || reason == "tool_unsupported_override") {
+		p.correctionsOnly = true
 		reason = ""
 	}
 	p.Configured = reason != "not_configured"

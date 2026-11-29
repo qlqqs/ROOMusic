@@ -103,6 +103,8 @@ type OpaqueBlock struct {
 
 // ToolDefinition 是发给模型的工具定义，不包含执行与鉴权逻辑。
 type ToolDefinition struct {
+	Strict     bool `json:"-"`
+	omitStrict bool
 	// Name 是工具名。
 	Name string `json:"name"`
 	// Description 是说明。

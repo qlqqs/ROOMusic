@@ -1,5 +1,6 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest } from "../../../shared/api";
+import type { IssueCategory } from "../issues-search";
 import {
   decodeArtistCandidatePage,
   decodeArtistIgnoreResult,
@@ -165,7 +166,7 @@ export function revertOperation(operationId: string, idempotencyKey: string): Pr
 export type IssueListParams = {
   status: "open" | "reviewed";
   /** 只看这一类问题；undefined 是全部类别。 */
-  category?: "fields" | "uncertain" | "model_rejected" | "grouping" | "missing_tracks" | undefined;
+  category?: IssueCategory | undefined;
   page: number;
   pageSize: number;
   signal?: AbortSignal | undefined;

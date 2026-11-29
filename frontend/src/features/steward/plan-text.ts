@@ -23,6 +23,7 @@ const issueKinds: Readonly<Record<string, string>> = {
   uncertain: "拿不准",
   model_external_mismatch: "模型修正与外部资料不一致",
   model_rejected: "模型修正被拒",
+  model_unverified: "模型修正待核实",
 };
 
 const trackFieldLabels: Readonly<Record<string, string>> = { title: "曲目标题", artist: "曲目艺人" };

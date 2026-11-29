@@ -201,7 +201,7 @@ func (s *Scheduler) dispatch(ctx context.Context) (bool, error) {
 }
 
 func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
-	progress, actor, err := s.conditions(ctx, true)
+	progress, actor, err := s.modelConditions(ctx, true, true)
 	if err == nil && progress.modelBusy {
 		return false, nil
 	}
@@ -224,7 +224,7 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 	}
 
 	now := s.options.Now()
-	if progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {
+	if !progress.correctionsOnly && progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {
 		if err := s.writer.MaterializeVerificationItems(ctx); err != nil {
 			return false, err
 		}
@@ -233,7 +233,10 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	w, err := s.nextWork(ctx, actor, progress, now, excluded)
+	var w *modelWork
+	if !progress.correctionsOnly {
+		w, err = s.nextWork(ctx, actor, progress, now, excluded)
+	}
 	if err == nil && (w == nil || w.queueKind == string(Rejudge)) && progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {
 		claims, e := s.writer.ReadyCorrections(ctx, now, occupied)
 		if e != nil {

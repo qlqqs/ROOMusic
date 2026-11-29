@@ -39,9 +39,10 @@ type Object struct {
 
 // ValidContext 对应公共视图的 valid_context JSON 列。Sequence 为修正记录递增 id。
 type ValidContext struct {
-	ScopeValid bool  `json:"scope_valid"`
-	Withdrawn  bool  `json:"withdrawn"`
-	Sequence   int64 `json:"sequence"`
+	RawCategory bool  `json:"raw_category,omitempty"`
+	ScopeValid  bool  `json:"scope_valid"`
+	Withdrawn   bool  `json:"withdrawn"`
+	Sequence    int64 `json:"sequence"`
 }
 
 func (v *ValidContext) Scan(src any) error {

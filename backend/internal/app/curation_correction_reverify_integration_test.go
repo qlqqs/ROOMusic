@@ -30,9 +30,11 @@ func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 	oldOwner := correctionScopeOperation(t, f.curationFixture, item)
 	labelField := curation.FillField{Target: release, Field: "label", Value: label, Source: location}
 	mediumField := curation.FillField{Target: release, Field: "medium", Value: "2CD", Source: location}
+	unverifiedEdition := curation.FillField{Target: release, Field: "edition", Value: "合成限量版", Source: location}
 	raw, err := json.Marshal([]curation.FillCheck{
 		{FillField: labelField, Reason: "unsupported_transformation"},
 		{FillField: mediumField, Accepted: true, Different: true, Scan: "cd"},
+		{FillField: unverifiedEdition, Reason: "value_not_in_quote"},
 	})
 	requireCurationOK(t, err)
 	mustExec(t, app, `UPDATE curation_correction_values
@@ -52,23 +54,30 @@ func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 		return got
 	}
 	before := detail()
-	if before.Label != nil || before.MediaType == nil || *before.MediaType != "2cd" || before.AttentionCount != 1 {
+	if before.Label != nil || before.MediaType == nil || *before.MediaType != "2cd" || before.AttentionCount != 2 {
 		t.Fatalf("旧范围应保留被拒厂牌与已生效 2cd，实际 %+v", before.ReleaseSummary)
 	}
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='label'`, release)
 
 	clock.advance(t, time.Minute)
 	after := detail()
-	if after.Label == nil || *after.Label != label || after.MediaType == nil || *after.MediaType != "cd" || after.AttentionCount != 0 {
+	if after.Label == nil || *after.Label != label || after.MediaType == nil || *after.MediaType != "cd" || after.AttentionCount != 1 {
 		t.Fatalf("重核对后应生效合成厂牌和扫描 CD，实际 %+v", after.ReleaseSummary)
 	}
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
 		WHERE directory_key=$1 AND status='done' AND verify_version=$2 AND attempts=2 AND operation_id<>$3
 		AND run_id IS NULL AND redo_requested_at IS NULL AND finished_at='2026-01-01T00:00:00Z'
-		AND result @> '[{"field":"label","accepted":true,"different":true},{"field":"medium","accepted":true,"different":false}]'`,
+		AND result @> '[{"field":"label","accepted":true,"different":true},{"field":"medium","accepted":true,"different":false},
+			{"field":"edition","accepted":false,"unverified":true,"reason":"value_not_in_quote"}]'`,
 		item.ID, curation.FillVerifyVersion, oldOwner)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_field_layers
 		WHERE release_id=$1 AND field='media_type' AND layer='model' AND valid`, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values
+		WHERE release_id=$1 AND field='edition' AND unverified AND value=$2`, release, unverifiedEdition.Value)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items
+		WHERE release_id=$1 AND field='edition' AND kind='model_unverified'`, release)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items
+		WHERE release_id=$1 AND kind='model_rejected'`, release)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_suppressions`)
 	requireCurationRuleRequestCount(t, f, 0)
 }
@@ -99,7 +108,7 @@ func TestPostgreSQLCorrectionReverifyHybridSACD(t *testing.T) {
 
 	clock.advance(t, time.Minute)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
-		WHERE directory_key=$1 AND status='done' AND verify_version=4 AND attempts=1 AND run_id IS NULL
+		WHERE directory_key=$1 AND status='done' AND verify_version=5 AND attempts=1 AND run_id IS NULL
 		AND result @> '[{"field":"medium","accepted":true,"different":true}]'`, item.ID)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='media_type'`, release)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers
@@ -122,7 +131,7 @@ func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 	completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item)
 	// 仿照版本 2 的完成行，保留解码失败的建议和空出处。
 	raw, err := json.Marshal([]curation.FillCheck{{
-		FillField: curation.FillField{Target: release, Field: "label", Value: "无效厂牌"},
+		FillField: curation.FillField{Target: release, Field: "label"},
 		Reason:    "invalid_source",
 	}})
 	requireCurationOK(t, err)
@@ -136,10 +145,10 @@ func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 
 	clock.advance(t, time.Minute)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
-		AND status='done' AND verify_version=4 AND attempts=1 AND format_retried AND run_id IS NULL
+		AND status='done' AND verify_version=5 AND attempts=1  AND run_id IS NULL
 		AND redo_requested_at IS NOT NULL AND operation_id IS NULL AND finished_at='2026-01-01T00:00:00Z'
-		AND result @> '[{"field":"label","accepted":true,"different":false,"reason":"invalid_source","source":{"quote":""}}]'`, item.ID, item.Digest)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected'`, release)
+		AND result @> '[{"field":"label","accepted":false,"different":false,"reason":"invalid_source","source":{"quote":""}}]'`, item.ID, item.Digest)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected'`, release)
 	requireCurationRuleRequestCount(t, f, 0)
 
 	redoAt := func() string {

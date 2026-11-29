@@ -931,6 +931,7 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
       fields: fields.filter((field) => !reviewedField(field.field)).length,
       uncertain: fields.filter((field) => !reviewedField(field.field)).length,
       model_rejected: 0,
+      model_unverified: 0,
       grouping: state.seed.grouping != null && !groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => !trackReviewed(state, track)).length,
     },
@@ -938,6 +939,7 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
       fields: fields.filter((field) => reviewedField(field.field)).length,
       uncertain: fields.filter((field) => reviewedField(field.field)).length,
       model_rejected: 0,
+      model_unverified: 0,
       grouping: groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => trackReviewed(state, track)).length,
     },
@@ -1083,6 +1085,7 @@ export function respondToIssues(data: GovernanceData, query: URLSearchParams): A
     fields: rows.filter((row) => has(row[side], "fields")).length,
     uncertain: rows.filter((row) => has(row[side], "uncertain")).length,
     model_rejected: rows.filter((row) => has(row[side], "model_rejected")).length,
+    model_unverified: rows.filter((row) => has(row[side], "model_unverified")).length,
     grouping: rows.filter((row) => has(row[side], "grouping")).length,
     missing_tracks: rows.filter((row) => has(row[side], "missing_tracks")).length,
   });

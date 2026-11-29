@@ -849,6 +849,8 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 
 ## 6. 模型协议与探测
 
+整理修正通过 `ToolDefinition.Strict` 请求严格参数约束。Chat Completions 在 `function.strict` 写入 true，Responses 和 Messages 在工具对象的 `strict` 写入 true。若端点明确拒绝严格模式，或严格工具请求收到参数错误 HTTP 400、422，适配器省略该键并重试，进程内按协议、基础地址与模型记住结论。首个成功流事件确认严格模式可用；首次确认可用或不可用时以 `curation.model.strict_schema` 记录端点域名、协议及布尔结论。强制工具选择被拒时继续沿用自动选择与系统提示。工具参数与回退文本都由修正层核对。
+
 `provider.Provider.Stream(ctx, Request) (Stream, error)`；`Request = {Model, System, Messages, Tools, MaxOutputTokens, ReasoningEffort}`，不带采样参数。
 `Stream.Next()` 同步拉取，统一事件为 `text`、`tool_call`（完整参数）、`opaque`、`usage`（累计快照）、`done`（结束原因）。
 

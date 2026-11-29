@@ -31,10 +31,11 @@ export const reviewableIssueLabels: Readonly<Record<"grouping" | "missing_tracks
   media_type: "介质类型",
 };
 
-/** 字段条目的种类：扫描拿不准、模型的修正没有通过核对。 */
+/** 字段条目的种类：扫描拿不准、模型的修正没有通过核对、模型的修正已写入但待核实。 */
 export const fieldIssueKindLabels: Readonly<Record<string, string>> = {
   uncertain: "拿不准",
   model_rejected: "模型修正未通过核对",
+  model_unverified: "模型修正待核实",
 };
 
 /**

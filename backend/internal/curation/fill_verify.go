@@ -32,6 +32,8 @@ type FillField struct {
 	Source FillCitation `json:"source"`
 }
 type FillCheck struct {
+	Repaired   bool `json:"repaired"`
+	Unverified bool `json:"unverified,omitempty"`
 	FillField
 	Parts     []string `json:"parts,omitempty"`
 	Joins     []string `json:"joins,omitempty"`
@@ -306,7 +308,7 @@ func fillGenreKeys(values ...string) []string {
 }
 
 func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
-	return acceptFillFormatErrors(checkFillFields(item, fields))
+	return checkFillFields(item, fields)
 }
 
 func fillFormatError(reason string) bool {
@@ -315,16 +317,6 @@ func fillFormatError(reason string) bool {
 		return true
 	}
 	return false
-}
-
-// 在署名拆分等联合核对完成后标记，格式错误行不参与其他字段的核对。
-func acceptFillFormatErrors(checks []FillCheck) []FillCheck {
-	for i := range checks {
-		if fillFormatError(checks[i].Reason) {
-			checks[i].Accepted, checks[i].Different = true, false
-		}
-	}
-	return checks
 }
 
 func checkFillFields(item FillItem, fields []FillField) []FillCheck {
@@ -379,6 +371,9 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 		c := FillCheck{FillField: p}
 		checks[i] = c
+		if fillArtist(p.Field) {
+			count[fieldKey{p.Target, p.Field}]++
+		}
 		if p.Source.DecodeError != "" {
 			checks[i].Reason = p.Source.DecodeError
 			continue
@@ -420,7 +415,9 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 			checks[i].Reason = "invalid_target_or_field"
 			continue
 		}
-		count[fieldKey{p.Target, p.Field}]++
+		if !fillArtist(p.Field) {
+			count[fieldKey{p.Target, p.Field}]++
+		}
 		if !fillTitle(p.Field) && p.Field != "alias" {
 			checks[i].Reason = verifyFillField(*r, *f, p, nil, primaryArtists[r.ID])
 		}
@@ -474,10 +471,6 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 		if c.Reason == "stored_single_artist" {
 			protected[fieldKey{c.Target, c.Field}] = true
 		}
-		if c.Reason == "album_type_unknown" {
-			c.Accepted = true
-			continue
-		}
 		c.Accepted = c.Reason == ""
 		if !c.Accepted {
 			continue
@@ -513,14 +506,16 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 		for _, i := range indices {
 			names[checks[i].Value] = true
 		}
-		if count[key] > 1 {
+		tagValues := ref.file.Tags[c.Source.Tag]
+		wholeTagValue := c.Source.Encoding == "" && len(tagValues) > 1 && c.Value == c.Source.Quote && slices.Contains(tagValues, c.Value)
+		if count[key] > 1 || wholeTagValue {
 			split, source, ok := findArtistSplit(*ref.file, checks, indices)
 			reason := ""
 			switch {
 			case protected[key], fillArtistSeparator(stored, source) == fillSplitWithoutSlash && slices.ContainsFunc(split.Joins, func(join string) bool { return strings.ContainsAny(join, "/／") }):
 				reason = "stored_single_artist"
 			case !ok || len(indices) != count[key]:
-				reason = "invalid_split"
+				reason = "split_mismatch"
 			}
 			if reason != "" {
 				for _, i := range indices {
@@ -851,9 +846,21 @@ func findArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit,
 		if slices.ContainsFunc(indices, func(i int) bool { return !strings.Contains(s, checks[i].Source.Quote) }) {
 			continue
 		}
-		if split, ok := fillSplitParts(s, names); ok && len(split.raw()) <= metadata.MaxTextBytes {
+		if split, ok := fillSplitParts(s, names); ok && len(indices) > 1 && len(split.raw()) <= metadata.MaxTextBytes {
 			return split, s, true
 		}
+	}
+	if len(raw) > 1 {
+		if len(raw) != len(indices) {
+			return LocalSplit{}, "", false
+		}
+		for n, i := range indices {
+			if checks[i].Source.Quote != raw[n] {
+				return LocalSplit{}, "", false
+			}
+		}
+		split := LocalSplit{Parts: names, Joins: make([]string, len(names)-1)}
+		return split, "", len(strings.Join(names, " / ")) <= metadata.MaxTextBytes
 	}
 	return LocalSplit{}, "", false
 }
