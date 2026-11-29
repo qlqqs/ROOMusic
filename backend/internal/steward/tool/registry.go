@@ -65,7 +65,7 @@ func (registry *Registry) Register(definition Definition) error {
 	if definition.MaxOutputBytes != 0 && (definition.Scope != ScopeRead || definition.MaxOutputBytes < maxOutputBytes) {
 		return fmt.Errorf("tool %q has an invalid output limit", definition.Name)
 	}
-	input, err := compileSchema(definition.Input)
+	input, err := definition.compileInput()
 	if err != nil {
 		return fmt.Errorf("tool %q input schema: %w", definition.Name, err)
 	}
