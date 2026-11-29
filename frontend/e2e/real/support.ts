@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { utimes, writeFile } from "node:fs/promises";
 import { expect, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { decode as d } from "../../src/shared/api";
 import { decodeReleaseDetail, decodeReleaseGroupPage } from "../../src/features/catalog/api/decoders";
@@ -114,6 +116,37 @@ export async function prepareLibrary(request: APIRequestContext) {
   if (setup.setup_required) await body(await post(request, "/api/v1/setup/admin", admin));
   await login(request);
   return decodeRoot(await body(await post(request, "/api/v1/library-roots", { path: fixtureRoot })));
+}
+
+/** 已写完的合成素材越过扫描的两分钟静止窗口，改写时仍保留新的修改时间。 */
+export async function markFixtureStable(path: string) {
+  const stableTime = new Date(Date.now() - 3 * 60_000);
+  await utimes(path, stableTime, stableTime);
+}
+
+export async function writeStableFixture(path: string, data: Buffer) {
+  await writeFile(path, data);
+  await markFixtureStable(path);
+}
+
+/** 为核对与认领预置识别终态，让数据库按实际扫描事实生成待办。 */
+export function settleFixtureRecognition(releaseIds: string[]) {
+  const { ROOMUSIC_PLAYBACK_DB_CONTAINER, ROOMUSIC_TEST_PG_USER, ROOMUSIC_TEST_PG_DATABASE } = process.env;
+  if (!ROOMUSIC_PLAYBACK_DB_CONTAINER || !ROOMUSIC_TEST_PG_USER || !ROOMUSIC_TEST_PG_DATABASE) {
+    throw new Error("缺少隔离脚本创建的测试库");
+  }
+  execFileSync("docker", [
+    "exec", "-i", ROOMUSIC_PLAYBACK_DB_CONTAINER, "psql", "-X", "-w",
+    "-U", ROOMUSIC_TEST_PG_USER, "-d", ROOMUSIC_TEST_PG_DATABASE,
+    "-v", "ON_ERROR_STOP=1", "-v", `release_ids=${releaseIds.join(",")}`,
+  ], {
+    input: `
+      INSERT INTO curation_work_states (subject, target_id, rule_version, input_digest, status, needs_work)
+      SELECT 'release', id, 1, 'synthetic', 'unmatched', false
+      FROM unnest(string_to_array(:'release_ids', ',')::uuid[]) AS ids(id)
+      ON CONFLICT (subject, target_id) DO UPDATE SET status = EXCLUDED.status, needs_work = EXCLUDED.needs_work;
+    `,
+  });
 }
 
 function riffChunk(id: string, payload: Buffer): Buffer {

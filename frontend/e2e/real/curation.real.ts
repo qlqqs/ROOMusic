@@ -17,8 +17,8 @@ test("自动整理设置：真实后端下取消打开不写入，源的开关�
   page.on("request", (request) => {
     if (request.method() === "PUT" && request.url().includes("/api/v1/admin/curation/settings")) writes.push(request.url());
   });
-  await page.goto("/settings/curation");
-  await expect(page.getByRole("heading", { name: "自动整理", exact: true, level: 1 })).toBeVisible();
+  await page.goto("/settings/library?tab=curation");
+  await expect(page.getByRole("heading", { name: "曲库", exact: true, level: 1 })).toBeVisible();
 
   // 打开前要确认；取消之后没有写入，开关仍是关闭。
   const toggle = page.getByRole("switch", { name: "自动整理" });
@@ -31,10 +31,14 @@ test("自动整理设置：真实后端下取消打开不写入，源的开关�
 
   // 进度：后台循环刚启动时可能先是空闲，随即读到“未打开”。
   await expect.poll(async () => page.getByRole("region", { name: "进度", exact: true }).textContent(), { timeout: 70_000 }).toContain("未打开");
+  await page.getByRole("link", { name: "记录", exact: true }).click();
+  await page.getByRole("link", { name: "整理批次", exact: true }).click();
   await expect(page.getByText("还没有自动整理的记录。")).toBeVisible();
+  await page.getByRole("link", { name: "不再提出", exact: true }).click();
   await expect(page.getByText("没有标记。")).toBeVisible();
 
   // 关掉一个源：刷新之后仍是关闭；最后恢复原状（真实用例共用一个数据库）。
+  await page.getByRole("link", { name: "外部来源", exact: true }).click();
   const lrclib = page.getByRole("switch", { name: "LRCLIB" });
   await expect(lrclib).toBeChecked();
   await lrclib.click();

@@ -1,8 +1,8 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { decodeIssuePage, decodeOperationPage, decodeReleaseIssues } from "../../src/features/governance/api/decoders";
-import { body, catalog, decodeID, fixtureRoot, login, origin, post, prepareLibrary, scan, syntheticWav } from "./support";
+import { body, catalog, decodeID, fixtureRoot, login, origin, post, prepareLibrary, scan, settleFixtureRecognition, syntheticWav, writeStableFixture } from "./support";
 
 // M4 元数据页的真实服务用例：隔离服务、隔离 PostgreSQL、真实 Chromium。素材是本用例自己生成的合成 WAV，放在 library/issues/split 下：
 // 同一个目录里三种专辑标签（A 三首、B 两首、C 两首，没有一种过半数，扫描按标签拆成三个版本，各有一个“同一目录的归组冲突”），
@@ -27,7 +27,7 @@ const initial: readonly Track[] = [
   { file: "c1.wav", title: "C One", album: albumC, fill: 0x71 },
   { file: "c2.wav", title: "C Two", album: albumC, fill: 0x72 },
 ];
-const write = (track: Track) => writeFile(trackFile(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist }, track.fill));
+const write = (track: Track) => writeStableFixture(trackFile(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist }, track.fill));
 
 type Located = { groupId: string; releaseId: string };
 let splitA: Located;
@@ -66,6 +66,7 @@ test.beforeAll(async ({ request }) => {
   await rm(trackFile("a2.wav"));
   await scan(request);
   expect((await locate(request, albumA)).releaseId).toBe(splitA.releaseId);
+  settleFixtureRecognition([splitA.releaseId, splitB.releaseId, (await locate(request, albumC)).releaseId]);
   const issues = await issuesOf(request, splitA.releaseId);
   expect(issues.grouping?.siblings).toHaveLength(2);
   expect(issues.grouping?.siblings.map((sibling) => sibling.title).sort()).toEqual([albumB, albumC]);

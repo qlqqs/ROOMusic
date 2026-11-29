@@ -10,7 +10,7 @@ import { decodeCatalogState } from "../../src/features/catalog/api/decoders";
 import { decodeArtistMergedSources } from "../../src/features/governance/api/decoders";
 import { decodeFavoriteArtistsPage } from "../../src/features/personal/api/decoders";
 import { decodeArtistResults } from "../../src/features/search/api/decoders";
-import { admin, body, decodeID, fixtureRoot, login, origin, post, prepareLibrary, scan, syntheticWav } from "./support";
+import { admin, body, decodeID, fixtureRoot, login, markFixtureStable, origin, post, prepareLibrary, scan, syntheticWav } from "./support";
 
 // 每条用例独占随机目录；失败也只清理本次创建的目录，不删除公共素材、别的 spec 或用户音乐。
 const ownedFolders = new Set<string>();
@@ -78,6 +78,7 @@ async function seedAlbums(api: APIRequestContext, folder: string, albums: readon
       "-map_metadata", "-1", "-c:a", "flac", "-metadata", `TITLE=${title}`,
       "-metadata", `ALBUM=${album.album}`, "-metadata", `ARTIST=${album.artist}`,
       "-metadata", `ALBUMARTIST=${album.artist}`, join(directory, "track.flac")]);
+    await markFixtureStable(join(directory, "track.flac"));
     await rm(wav);
   }
   await scanReady(api);

@@ -1,13 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expectNoHorizontalOverflow } from "./support/checks";
 import type { Locator, Page } from "@playwright/test";
-import { albumGroup, albumGroups } from "../src/test/catalog-data";
+import { albumGroup, albumGroups, seedEvidenceComparison } from "../src/test/catalog-data";
 import { LONG_TITLE, multiVersionGroup, seedVersions } from "./support/albums-data";
 import { expect, test } from "./support/fixtures";
 import { heading } from "./support/locators";
 
 // 专辑的浏览器冒烟：列表的搜索、筛选、翻页的地址与结果保持一致，封面的几种状态，空库说明；
-// 详情的头部与曲目、版本切换、来源与证据的权限、封面重新加载、版本已不可见。
+// 详情的头部与曲目、版本切换、取值来历的权限、封面重新加载、版本已不可见。
 
 /** 卡片就是指向专辑详情的链接。 */
 const cards = (page: Page) => page.locator('a[href^="/albums/"]');
@@ -178,19 +178,19 @@ test.describe("专辑列表", () => {
     await loadCovers(covers);
   });
 
-  test("资料库没有专辑：管理员被引导去音乐目录，成员只被告知等待", async ({ page, backend }) => {
+  test("资料库没有专辑：管理员被引导去曲库，成员只被告知等待", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.groups = [];
     await page.goto("/albums");
     await expect(page.getByText(/资料库里还没有专辑。添加音乐目录并扫描后就会出现。/)).toBeVisible();
-    await page.getByRole("link", { name: "前往音乐目录" }).click();
-    await expect(heading(page, "音乐目录")).toBeVisible();
+    await page.getByRole("link", { name: "前往曲库" }).click();
+    await expect(heading(page, "曲库")).toBeVisible();
 
     const memberPage = await page.context().newPage();
     mock.session = "listener";
     await memberPage.goto("/albums");
     await expect(memberPage.getByText("资料库里还没有专辑。", { exact: true })).toBeVisible();
-    await expect(memberPage.getByRole("link", { name: "前往音乐目录" })).toHaveCount(0);
+    await expect(memberPage.getByRole("link", { name: "前往曲库" })).toHaveCount(0);
   });
 
   test("没有符合条件的专辑：说明并可以一键清除", async ({ page, backend }) => {
@@ -205,7 +205,10 @@ test.describe("专辑列表", () => {
 
 /** 详情页的曲目行（曲目列表是页面里唯一的 ol）。 */
 const trackRows = (page: Page) => page.locator("ol > li");
-const evidenceSummary = (page: Page) => page.locator("summary", { hasText: "来源与证据" });
+const evidenceSummary = (page: Page) => page.locator("summary", { hasText: "取值来历" });
+const evidenceComparison = (page: Page) => page.getByRole("list", { name: "和外部资料不同的字段" });
+const albumArtistSource = (page: Page) => page.getByRole("button", { name: "专辑艺人的出处" });
+const albumArtistEvidence = (page: Page) => page.getByRole("dialog", { name: "专辑艺人的出处" });
 const coverImage = (page: Page, title: string) => page.getByRole("img", { name: `《${title}》封面` });
 const imageLoaded = (page: Page, title: string) => coverImage(page, title).evaluate((image) => (image as HTMLImageElement).naturalWidth > 0);
 
@@ -278,35 +281,39 @@ test.describe("专辑详情", () => {
     await expect(page).toHaveURL(/\/albums$/);
   });
 
-  test("来源与证据：成员只看到摘要，从不请求完整证据接口", async ({ page, backend }) => {
+  test("取值来历：成员只看到字段对照，从不请求完整证据接口", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "listener" });
     const group = albumGroup(1, { title: "Sample Symphonies", medium_count: 1, track_count: 2 });
     mock.groups = [group];
+    seedEvidenceComparison(mock, group.representative);
     await page.goto(`/albums/${group.id}`);
-    await expect(heading(page, "Sample Symphonies")).toBeVisible();
-    await expect(page.getByRole("table", { name: "证据摘要" })).toHaveCount(0); // 默认折叠
+    await expect(evidenceSummary(page)).toBeVisible();
+    await expect(evidenceComparison(page)).toHaveCount(0);
 
     await evidenceSummary(page).click();
-    await expect(page.getByRole("table", { name: "证据摘要" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /完整证据/ })).toHaveCount(0);
+    await expect(evidenceComparison(page)).toContainText("专辑艺人");
+    await expect(evidenceComparison(page)).toContainText("External Orchestra");
+    await expect(evidenceComparison(page).getByRole("button", { name: /出处|采用/ })).toHaveCount(0);
     expect(mock.callsTo("GET", /\/evidence$/)).toHaveLength(0);
   });
 
-  test("来源与证据：管理员展开后才能请求完整证据，点之前没有请求", async ({ page, backend }) => {
+  test("取值来历：管理员点击字段出处后才请求完整证据", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     const group = albumGroup(1, { title: "Sample Symphonies", medium_count: 1, track_count: 2 });
     mock.groups = [group];
+    seedEvidenceComparison(mock, group.representative);
     await page.goto(`/albums/${group.id}`);
-    await expect(heading(page, "Sample Symphonies")).toBeVisible();
-    await expect(page.getByRole("button", { name: "查看完整证据" })).toHaveCount(0);
+    await expect(evidenceSummary(page)).toBeVisible();
+    await expect(albumArtistSource(page)).toHaveCount(0);
 
     await evidenceSummary(page).click();
-    await expect(page.getByRole("button", { name: "查看完整证据" })).toBeVisible();
+    await expect(albumArtistSource(page)).toBeVisible();
     expect(mock.callsTo("GET", /\/evidence$/)).toHaveLength(0);
 
-    await page.getByRole("button", { name: "查看完整证据" }).click();
-    await expect(page.getByRole("table", { name: "字段证据" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "归组依据" })).toBeVisible();
+    await albumArtistSource(page).click();
+    const evidence = albumArtistEvidence(page);
+    await expect(evidence.getByText("ALBUMARTIST", { exact: true })).toBeVisible();
+    await expect(evidence.getByText("3 个文件", { exact: true })).toBeVisible();
     expect(mock.callsTo("GET", /\/evidence$/)).toHaveLength(1);
   });
 
@@ -314,12 +321,13 @@ test.describe("专辑详情", () => {
     const mock = await backend.start({ signedInAs: "curator" });
     const group = albumGroup(1, { title: "Sample Symphonies", medium_count: 1, track_count: 2 });
     mock.groups = [group];
+    seedEvidenceComparison(mock, group.representative);
     mock.forbid.add(`GET /api/v1/releases/${group.representative.id}/evidence`);
     await page.goto(`/albums/${group.id}`);
     await evidenceSummary(page).click();
-    await page.getByRole("button", { name: "查看完整证据" }).click();
-    await expect(page.getByRole("alert")).toContainText("你没有权限查看完整证据。");
-    await expect(page.getByRole("table", { name: "证据摘要" })).toBeVisible();
+    await albumArtistSource(page).click();
+    await expect(albumArtistEvidence(page).getByRole("alert")).toContainText("你没有权限查看出处。");
+    await expect(evidenceComparison(page)).toContainText("专辑艺人");
     await expect(trackRows(page)).toHaveCount(2);
   });
 

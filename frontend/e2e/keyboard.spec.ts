@@ -1,4 +1,4 @@
-import { albumGroup, albumGroups } from "../src/test/catalog-data";
+import { albumGroup, albumGroups, seedEvidenceComparison } from "../src/test/catalog-data";
 import { seedVersions } from "./support/albums-data";
 import { expectVisibleFocusRing } from "./support/checks";
 import { expect, test } from "./support/fixtures";
@@ -172,10 +172,10 @@ test.describe("键盘", () => {
     await page.getByRole("main").getByRole("link", { name: "设置", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(heading(page, "账号")).toBeVisible();
-    await page.getByRole("navigation", { name: "设置", exact: true }).getByRole("link", { name: "音乐目录" }).focus();
-    await expectVisibleFocusRing(page, "音乐目录分栏链接");
+    await page.getByRole("navigation", { name: "设置", exact: true }).getByRole("link", { name: "曲库" }).focus();
+    await expectVisibleFocusRing(page, "曲库分栏链接");
     await page.keyboard.press("Enter");
-    await expect(heading(page, "音乐目录")).toBeVisible();
+    await expect(heading(page, "曲库")).toBeVisible();
     await expect(me).toHaveAttribute("aria-current", "page");
   });
 
@@ -231,7 +231,9 @@ test.describe("键盘", () => {
       choral,
       ...Array.from({ length: 71 }, (_, offset) => albumGroup(101 + offset, { attention_count: 1 })),
     ];
-    seedVersions(mock, choral);
+    const [, secondVersion] = seedVersions(mock, choral);
+    if (secondVersion === undefined) throw new Error("缺少第二个版本的夹具");
+    seedEvidenceComparison(mock, secondVersion);
     const cards = page.locator('a[href^="/albums/"]');
     const pager = page.getByRole("navigation", { name: "专辑分页" });
 
@@ -284,17 +286,21 @@ test.describe("键盘", () => {
     await expect(version2).toBeFocused();
     await expect(page.locator("ol > li")).toHaveCount(13);
 
-    // 展开证据：Tab 到“来源与证据”，Enter 展开；管理员再 Tab 到“查看完整证据”，Enter 加载。
-    // 13 首曲目各有播放、心形与更多，头部另有心形和添加到歌单；仍逐个 Tab 验证到达证据入口。
-    await tabTo(page, (name) => name.startsWith("来源与证据"), 60);
-    await expectVisibleFocusRing(page, "来源与证据");
+    // 逐个 Tab 经过曲目动作，展开取值来历，再打开一个字段的出处。
+    await tabTo(page, (name) => name.startsWith("取值来历"), 60);
+    await expectVisibleFocusRing(page, "取值来历");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("table", { name: "证据摘要" })).toBeVisible();
-    await tabTo(page, (name) => name === "查看完整证据");
-    await expectVisibleFocusRing(page, "查看完整证据按钮");
+    await expect(page.getByRole("list", { name: "和外部资料不同的字段" })).toBeVisible();
+    await tabTo(page, (name) => name === "专辑艺人的出处");
+    const source = page.getByRole("button", { name: "专辑艺人的出处" });
+    await expectVisibleFocusRing(page, "专辑艺人的出处");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("table", { name: "字段证据" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "重新加载完整证据" })).toBeFocused();
+    const evidence = page.getByRole("dialog", { name: "专辑艺人的出处" });
+    await expect(evidence.getByText("ALBUMARTIST", { exact: true })).toBeVisible();
+    await expect(source).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(evidence).toBeHidden();
+    await expect(source).toBeFocused();
 
     // 返回列表：恢复搜索词、筛选与页码。
     const back = page.getByRole("link", { name: "返回专辑列表" });
