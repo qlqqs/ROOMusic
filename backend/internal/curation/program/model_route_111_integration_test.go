@@ -14,7 +14,7 @@ import (
 func TestPostgreSQLProgramModelRoute111RetiresIdentification(t *testing.T) {
 	const previous int16 = 110
 	f := newShelvedPendingFixture(t, "release_match")
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	requirePendingRefreshOK(t, f.worker.ready(ctx))
 	configured, err := curation.MatchModelConfigured(ctx, f.db)

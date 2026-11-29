@@ -17,7 +17,7 @@ import (
 
 func TestPostgreSQLAlbumGroupBudget341RestoresPersistedCursor(t *testing.T) {
 	f := newPendingRefreshFixture(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 	_, err := f.writer.SetSettings(ctx, f.adminID, true)

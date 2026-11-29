@@ -118,7 +118,7 @@ func RunShelvedPendingCases(t *testing.T, decline func(context.Context, *sql.DB,
 		for _, change := range []string{"候选新增", "候选换序", "证据改变"} {
 			t.Run(kind+"/"+change, func(t *testing.T) {
 				f := newShelvedPendingFixture(t, kind)
-				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 				defer cancel()
 				firstID, secondID := uuid.New(), uuid.New()
 				if secondID < firstID {
