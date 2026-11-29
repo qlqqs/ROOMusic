@@ -153,7 +153,7 @@ func reconcileFieldArtistLinks(ctx context.Context, tx *sql.Tx, ids []string, op
 			return err
 		}
 		if want {
-			skip, err := addUnoccupiedLink(ctx, tx, l)
+			skip, _, err := addUnoccupiedLink(ctx, tx, l)
 			if err != nil {
 				return err
 			}
@@ -260,7 +260,7 @@ func (w *Writer) SplitArtistCredit(ctx context.Context, request LinkRequest, spl
 			return empty, operations.Conflict("nothing_to_apply", "署名已变化")
 		}
 		for i, l := range links {
-			skip, err := addUnoccupiedLink(ctx, tx, Link{Source: "musicbrainz", ObjectType: "artist", ObjectID: l.ObjectID, ExternalID: l.ExternalID, Method: "split_credit", Confidence: "certain", OperationID: op})
+			skip, _, err := addUnoccupiedLink(ctx, tx, Link{Source: "musicbrainz", ObjectType: "artist", ObjectID: l.ObjectID, ExternalID: l.ExternalID, Method: "split_credit", Confidence: "certain", OperationID: op})
 			if err != nil {
 				return empty, err
 			}

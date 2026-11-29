@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
@@ -15,6 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
+	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
 func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, in curation.MatchChoice) (curation.ReleaseMatchResult, error) {
@@ -170,19 +170,40 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		mode = "single"
 	}
 	selected.Release = nil
+	proofEvidence := e
 	checkSnapshot := snapshot
 	if external {
-		// 点名的完整版本沿用独立核对；只有部分曲表使用已识别的逐轨录音。
-		checkSnapshot = MatchSnapshot{}
+		e.Compilation = curation.CompilationEvidence(e)
+		proofEvidence = curation.LocalSearchEvidence(e)
+		if !snapshot.NameOnlyArtist && proofEvidence.ArtistMBID == "" && !proofEvidence.ArtistPlaceholder {
+			if a, ok := snapshot.Artists[snapshot.ArtistID]; ok && a.ID == snapshot.ArtistID && artistNamed(a, albumArtist(proofEvidence)) {
+				proofEvidence.ArtistMBID = a.ID
+			}
+		}
+		// 完整曲表只采用当前详情及同一批文件的核对证据。
+		checkSnapshot = MatchSnapshot{
+			Method: snapshot.Method, RecordingIDs: snapshot.RecordingIDs, FormatRelaxed: snapshot.FormatRelaxed,
+			TagArtist: snapshot.TagArtist, TagReleaseID: snapshot.TagReleaseID,
+			CandidateSetComplete: snapshot.CandidateSetComplete, Unverified: snapshot.Unverified,
+		}
 	}
-	match, err := checkHintCandidate(ctx, e, mode, &selected, selected.Method, curation.JudgeGroup{}, checkSnapshot, f, rf, false)
+	match, err := checkHintCandidate(ctx, proofEvidence, mode, &selected, selected.Method, curation.JudgeGroup{}, checkSnapshot, f, rf, false)
 	if err != nil {
 		return MatchPlan{}, err
 	}
+	if slices.Contains(match.Conflicts, "external_id_mismatch") {
+		return MatchPlan{}, selectedMismatch(proofEvidence, selected, match.Conflicts, checkSnapshot, partialMismatch{})
+	}
 	item := curation.PendingItem{TargetID: e.ID, InputDigest: ReleaseDigest(e)}
-	if external && selected.Release != nil && match.Candidates[0].TrackCount > len(e.Tracks) {
+	if external && selected.Release != nil && match.Candidates[0].TrackCount != len(e.Tracks) {
 		candidate := match.Candidates[0]
-		group, err := selectedSubsetMatch(e, candidate, snapshot, match)
+		group, err := selectedSubsetMatch(proofEvidence, candidate, snapshot, match)
+		if err != nil && hasLocalMatchNames(e) {
+			// 标识路径使用扫描与人工证据；名字路径还可使用本地整理值。
+			if raw, rawErr := selectedSubsetMatch(e, candidate, snapshot, match); rawErr == nil {
+				group, err = raw, nil
+			}
+		}
 		if err != nil {
 			return MatchPlan{}, err
 		}
@@ -190,34 +211,56 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 		links.RequireAll = true
 		return MatchPlan{write: matchWritePlan{evidence: e, links: links}, match: group, item: item, Target: e.Title}, nil
 	}
+	if external && match.Status != "matched" && selected.Release != nil {
+		if hasLocalMatchNames(e) {
+			if raw := decideAlbum(e, "search", []sources.Release{*selected.Release}, checkSnapshot); raw.Status == "matched" {
+				proofEvidence, match = e, raw
+			}
+		}
+		if match.Status != "matched" {
+			if checked := selectedIdentifierMatch(e, *selected.Release, checkSnapshot); checked.Status == "matched" {
+				proofEvidence, match = e, checked
+				match.Method = "search"
+			}
+		}
+	}
 	if match.Status != "matched" || match.Level == "artist" || !external && match.Level == "release_group" {
+		if !external && match.Level == "release_group" {
+			return MatchPlan{}, operations.Conflict("insufficient_corroboration", "曲表只能确认发行组，无法确认选中的具体版本。请用该版本的 MusicBrainz 编号建立组级对应")
+		}
+		rejection := selectedMismatch(proofEvidence, selected, match.Conflicts, checkSnapshot, partialMismatch{})
 		if !external {
-			return MatchPlan{}, matchConflict("insufficient_corroboration")
+			rejection.Code = "insufficient_corroboration"
 		}
-		if slices.Contains(match.Conflicts, "suppressed") {
-			return MatchPlan{}, externalSuppressed()
+		return MatchPlan{}, rejection
+	}
+	if external && selected.Release != nil {
+		var positions comparison
+		positions.compareTracks(proofEvidence, "model", *selected.Release)
+		if slices.Contains(positions.conflicts, "position_conflict") {
+			return MatchPlan{}, selectedMismatch(proofEvidence, selected, []string{"position_conflict"}, checkSnapshot, partialMismatch{})
 		}
-		codes := match.Conflicts
-		if len(codes) == 0 {
-			codes = []string{"external_id_mismatch"}
+		if slices.ContainsFunc(match.Pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
+			if selected.Release.Group.ID == "" {
+				return MatchPlan{}, selectedMismatch(proofEvidence, selected, []string{"missing_recording", "missing_group"}, checkSnapshot, partialMismatch{})
+			}
+			match = groupMatch(match, []sources.Release{*selected.Release}, "structure")
+			match.Release, match.Pairs = nil, nil
 		}
-		return MatchPlan{}, insufficientCorroboration(codes)
 	}
 	if external && match.Release != nil {
-		var positions comparison
-		positions.compareTracks(e, "model", *match.Release)
-		if slices.Contains(positions.conflicts, "position_conflict") || slices.ContainsFunc(match.Pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
-			return MatchPlan{}, insufficientCorroboration([]string{"position_conflict"})
-		}
 		match.Verification = match.Candidates[0].Verification
 		if match.Verification.Contradicted {
-			return MatchPlan{}, insufficientCorroboration(match.Verification.Conflicts)
+			return MatchPlan{}, selectedMismatch(proofEvidence, selected, match.Verification.Conflicts, checkSnapshot, partialMismatch{})
 		}
 		// 点名的地区版已逐轨核实；其余版本照常检查同组歧义。
 		if !barcodeMismatch(e.Barcodes, match.Release.Barcode) {
-			match, err = m.checkModelEditions(ctx, e, item, match)
+			match, err = m.checkModelEditions(ctx, proofEvidence, item, match)
 			if err != nil {
 				return MatchPlan{}, err
+			}
+			if match.Level == "release_group" {
+				match.Verification = nil
 			}
 		}
 	}
@@ -234,6 +277,28 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 	return MatchPlan{write: p, match: match, item: item, Target: e.Title}, nil
 }
 
-func insufficientCorroboration(codes []string) error {
-	return operations.Conflict("insufficient_corroboration", "外部资料未通过核对（"+strings.Join(codes, "、")+"）")
+func hasLocalMatchNames(e catalog.CurationEvidence) bool {
+	return e.LocalTitle != "" || e.LocalArtist != "" || slices.ContainsFunc(e.Tracks, func(t catalog.CurationTrack) bool { return t.LocalTitle != "" || t.LocalArtist != "" })
+}
+
+// 名字核对不足时，已有版本标识可以按后台同一条规则重新核对本次详情。
+func selectedIdentifierMatch(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) MatchResult {
+	rows := []sources.Release{r}
+	if ids := tags(e.Tracks, "mb_release"); len(ids) == 1 && ids[0] == r.ID {
+		return decideAlbum(e, "tag_id", rows, snapshot)
+	}
+	if tocs := DiscTOCs(e); len(tocs) > 0 && !slices.ContainsFunc(tocs, func(toc sources.DiscTOC) bool {
+		id, err := musicbrainz.DiscID(toc)
+		return err != nil || !slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return slices.Contains(m.DiscIDs, id) })
+	}) {
+		return decideAlbum(e, "disc_id", rows, snapshot)
+	}
+	q := curation.ReleaseSearch{Barcodes: e.SearchBarcodes(), CatalogNumber: e.Authenticity["catalog_number"].SearchValue(e.CatalogNumber), Label: e.Authenticity["label"].SearchValue(e.Label)}
+	if hits, method := identifierHits(q, rows); len(hits) > 0 {
+		return decideAlbum(e, method, rows, snapshot)
+	}
+	if snapshot.CandidateSetComplete && !snapshot.Unverified && len(snapshot.RecordingIDs) > 0 && (snapshot.Method == "acoustid" || snapshot.Method == "isrc") {
+		return decideAlbum(e, snapshot.Method, rows, snapshot)
+	}
+	return MatchResult{}
 }

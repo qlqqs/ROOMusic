@@ -155,17 +155,16 @@
 | 已有版本或组级对应，或单轨散曲已有录音对应 | `already_matched`，先用 `revert_operation` 撤销 |
 | 所选编号的外部对应已被撤销并标记 | `suppressed`，到自动整理设置的“不再提出”中清除 |
 | UUID 无效、类型无效、专辑选录音或散曲选发行 | `invalid_input` |
-| 最新详情缺少结构佐证或出现反证 | `insufficient_corroboration`，消息带具体原因，如 `track_count`、`position_conflict`、`duration_mismatch`、`recording_tag_mismatch` |
+| 最新详情缺少结构佐证或出现反证 | `insufficient_corroboration`，消息显示曲目位置、字段与可用的本地和外部值，原因码保留在错误详情中 |
 | 核对期间文件、发行证据、资格或工作结论变化 | `item_stale`，重新读取 |
 | 同一操作者用同一幂等键请求其他目标 | `idempotency_conflict` |
 
-外部匹配页与管家的预览、执行都重新读取点名版本的详情。本地曲数少于该版本时，只有以下条件同时成立才只认到发行组：
+外部匹配页与管家的预览、执行都重新读取点名版本的详情，复用第 2.3 节的部分曲表规则及本地整理文字。部分对应只写该本地发行的 `release_group_match`，预览字段改动为空，撤销恢复原冲突。条码、目录号和介质格式差异计入版次差异。
 
-- 本地专辑名与外部发行组名或版本名，经已有的标题、引号、版本后缀（含 EP、Single）及末尾括注归一后相等，或一方完整包含另一方。例如《Paragon》与《Paragon EP》，以及标题外加 CD-BOX『』的版本。
-- 本地与外部发行的专辑署名至少有一位共同艺人。单人署名可与多人合作署名中的同一艺人对应。外部发行署名含 MusicBrainz 的 Various Artists 时，沿用第 2.3 节的逐曲艺人核对。
-- 每首本地曲目各自对应所选版本中一个不同位置的录音。依据可以是当前文件摘要对应的声纹或 ISRC 识别结果、曲目 ISRC，或相同曲名和严格容差内的时长。明确的碟号曲号须相符，推断位置可按录音配对。重复位置、已有对应或文件标识反证仍拒绝。
+- `partial_superset` 适用于本地加曲版。外部全部曲目与本地开头逐碟按序吻合，每首核对标题、时长及已知标识，加曲全在末尾。
+- `partial_subset` 适用于本地只保留部分曲目。每首须对应不同的外部位置，明确的碟号曲号相符，群星合辑还须核对曲目艺人。点名可用当前文件的声纹或 ISRC 佐证录音，也接受版本后缀、盒装标题和有共同艺人的合作署名。专辑名不符时，仅有相同录音不足以认组。
 
-成功记 `rule=partial_subset`，仅写该本地发行的 `release_group_match`。保留本地专辑名与曲表，预览中字段改动为空；未收藏的曲目不产生缺曲条目。只有同一录音而专辑名不同（如《Town of Windmill》与《Single Collection》）仍返回 `insufficient_corroboration` 和具体冲突码。组级对应被拒且其他候选也对不上时，管家用 `api_dismiss_match_conflict` 忽略冲突，在 `reason` 写明认定依据和被拒原因，操作可撤销。拒绝原因指向本地元数据有误时，保留冲突并由用户先修正本地。程序自动识别沿用第 2.3 节的部分覆盖条件。
+组级对应被拒时，管家仅在说明证实候选属于别的专辑且其余候选均已排除时确认不对应。本地元数据有误时保留冲突交用户修正，其他拒绝原样告知用户。
 
 管家点名无需冲突待定项。完整曲表按现有版本结构核对，无法区分同组版本时保留组级结论、公共署名及可证实的组级字段。`recording` 仅用于 `loose_unknown` 的单轨发行，核对曲名、艺人、时长及本地编号后对应到曲目。精确版本、发行组和录音的结果层级分别是 `release`、`release_group` 和 `recording`。
 
@@ -246,7 +245,7 @@
 
 `release_external_values` 按 `(release_id,field,source)` 保存外部值。字段名使用统一名，专辑类型为 `album_types`。模式、JSON 值、操作、写入级别、扫描依据和快照编号分别存入 `mode/value/operation_id/writer_level/scan_basis/snapshot_id`。文本、年份和列表对应 JSON 字符串、数字和数组。范围修正存入 `curation_correction_values`，缺少目录出处的本地整理及参考值存入 `release_unscoped_model_values`。自动写入与撤销使用发行的 `auto_revision`，人工修正使用 `edit_revision`。
 
-发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。程序部分覆盖（`partial_subset`、`partial_superset`）可补组类型和首发年份。点名版本时，本地曲表为子集的写入范围见第 2.6 节。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入检查同值抑制。显示时，本地类型标签优先于完整的外部类型列表。具体发行的类型与其他发行字段共用快照和扫描依据。只认到组时沿用组类型操作，依据为“MusicBrainz 发行组类型”。
+发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。程序部分覆盖（`partial_subset`、`partial_superset`）可补组类型和首发年份。点名版本时，部分曲表的写入范围见第 2.6 节。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入检查同值抑制。显示时，本地类型标签优先于完整的外部类型列表。具体发行的类型与其他发行字段共用快照和扫描依据。只认到组时沿用组类型操作，依据为“MusicBrainz 发行组类型”。
 
 具体发行匹配、人工选版和艺人认定附带的发行对应在有原文时使用 `ReleaseFieldValues` 解析全部字段。只有已解析实体时，按旧规则分步写基本字段、版本字段、类型以及可核对的曲名和艺人，外部值行的 `snapshot_id` 为 SQL NULL。按 MusicBrainz 发行编号选取 `external_snapshots` 中 `fetched_at` 最新、同一时刻 `request` 字典序最小的发行详情。发行行和以发行曲目 MBID 对位的曲目行都记录这一快照编号、各自的字段操作编号和当时的扫描依据。文件摘要、发行对应、录音对应和快照取回时间在写锁内复核。关联操作写入 `operations_match_writes`，对应失效时按持有操作撤下该来源的快照字段。在事务内先重算发行及所属曲目的取值，再刷新艺人和搜索投影。
 

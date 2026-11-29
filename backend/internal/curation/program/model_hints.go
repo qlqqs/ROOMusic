@@ -395,6 +395,7 @@ func checkHintCandidate(ctx context.Context, e catalog.CurationEvidence, mode st
 			return MatchResult{}, err
 		}
 		if rec.ID != c.ExternalID {
+			c.Recording = &rec
 			return uncertain(MatchResult{}, "external_id_mismatch"), nil
 		}
 		checked = DecideSingle(e, method, []sources.Recording{rec})
@@ -407,6 +408,7 @@ func checkHintCandidate(ctx context.Context, e catalog.CurationEvidence, mode st
 				return MatchResult{}, err
 			}
 			if detail.ID != c.ExternalID {
+				c.Release = &detail
 				return uncertain(MatchResult{}, "external_id_mismatch"), nil
 			}
 			r = &detail

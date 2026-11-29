@@ -36,10 +36,6 @@ func matchedMBID(in ExternalMatchInput, m MatchResult) string {
 	return in.MBID
 }
 
-func externalSuppressed() error {
-	return operations.Conflict("suppressed", "这个对应已标记为不再提出，请先到自动整理设置的“不再提出”中清除")
-}
-
 func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput, conflictOnly bool) (MatchPlan, curation.WorkState, error) {
 	var state curation.WorkState
 	// 此处直接读目录证据。预览也经过这里，不能登记自动字段作废操作。
@@ -56,10 +52,17 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 		return MatchPlan{}, state, err
 	}
 	if !eligible {
-		return MatchPlan{}, state, operations.Conflict("not_eligible", "发行没有自动整理资格")
+		return MatchPlan{}, state, operations.Conflict("not_eligible", "《"+selectedValue(e.Title)+"》没有整理资格：发行须有在库音频，且归类为音乐，播客和有声书除外")
 	}
-	if e.ExternalID != "" || e.ReleaseGroupMatchID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != "" {
-		return MatchPlan{}, state, operations.Conflict("already_matched", "已有 MusicBrainz 对应，请先用 revert_operation 撤销原对应")
+	existing := e.ExternalID
+	if existing == "" {
+		existing = e.ReleaseGroupMatchID
+	}
+	if existing == "" && e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 {
+		existing = e.Tracks[0].ExternalID
+	}
+	if existing != "" {
+		return MatchPlan{}, state, operations.Conflict("already_matched", "本地《"+selectedValue(e.Title)+"》已有 MusicBrainz 对应 "+existing+"，本次点名 "+in.MBID+"。请先用 revert_operation 撤销原对应")
 	}
 	target, id := "release", e.ID
 	if in.Entity == "recording" {
@@ -80,7 +83,7 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 		return MatchPlan{}, state, err
 	}
 	if suppressed {
-		return MatchPlan{}, state, externalSuppressed()
+		return MatchPlan{}, state, operations.Conflict("suppressed", "本地《"+selectedValue(e.Title)+"》到 MusicBrainz 编号 "+in.MBID+" 的对应已标记为不再提出，请先到自动整理设置的“不再提出”中清除")
 	}
 	states, err := curation.LoadWorkStates(ctx, tx, "release", []string{e.ID})
 	if err != nil {
@@ -284,7 +287,7 @@ func checkOpenMatchConflict(ctx context.Context, tx *sql.Tx, id string) error {
  AND s.file_digest=curation_release_file_digest(m.release_id)
  AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=m.release_id))`, id).Scan(&current)
 	if err == nil && !current {
-		return staleItem()
+		return operations.Conflict("item_stale", "当前文件没有仍可处理的 MusicBrainz 匹配冲突，请刷新候选列表")
 	}
 	return err
 }

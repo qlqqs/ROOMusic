@@ -154,41 +154,41 @@ func validateLinkMembers(ctx context.Context, tx *sql.Tx, releaseID string, link
 }
 
 // 唯一约束裁定并发插入；遇到已有行时保留其原有写入者。
-func addUnoccupiedLink(ctx context.Context, tx *sql.Tx, l Link) (string, error) {
+func addUnoccupiedLink(ctx context.Context, tx *sql.Tx, l Link) (string, string, error) {
 	blocked, err := LinkSuppressed(ctx, tx, l.ObjectType, l.ObjectID, l.Source, l.ExternalID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if blocked {
-		return "suppressed", nil
+		return "suppressed", "", nil
 	}
 	result, err := tx.ExecContext(ctx, insertLinkSQL+" ON CONFLICT(source,object_type,object_id) DO NOTHING", l.insertArgs()...)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	n, err := result.RowsAffected()
 	if err != nil || n > 0 {
-		return "", err
+		return "", "", err
 	}
 	var existing string
 	err = tx.QueryRowContext(ctx, `SELECT external_id FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3`, l.Source, l.ObjectType, l.ObjectID).Scan(&existing)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if existing == l.ExternalID {
 		// 独立的有效署名可以接管仅由拆分支撑的对应。
 		if l.ObjectType == "artist" && l.Method != "split_credit" {
 			r, err := tx.ExecContext(ctx, `UPDATE external_links SET method=$3,operation_id=$4 WHERE object_type='artist' AND object_id=$1 AND external_id=$2 AND source='musicbrainz' AND method='split_credit'`, l.ObjectID, l.ExternalID, l.Method, l.OperationID)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 			if n, err := r.RowsAffected(); err != nil || n > 0 {
-				return "", err
+				return "", "", err
 			}
 		}
-		return "unchanged", nil
+		return "unchanged", existing, nil
 	}
-	return "occupied", nil
+	return "occupied", existing, nil
 }
 
 func (w *Writer) ApplyLinks(ctx context.Context, request LinkRequest) (LinkApplied, error) {
@@ -271,13 +271,17 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 		var linkedArtists []string
 		for _, intent := range links {
 			l := Link{ArtistPrimaryName: intent.ArtistPrimaryName, Source: external, ObjectType: intent.ObjectType, ObjectID: intent.ObjectID, ExternalID: intent.ExternalID, Method: request.Method, Confidence: request.Confidence, OperationID: operationID}
-			skip, err := addUnoccupiedLink(ctx, tx, l)
+			skip, existing, err := addUnoccupiedLink(ctx, tx, l)
 			if err != nil {
 				return operations.Outcome{}, err
 			}
 			if skip != "" {
 				if (request.RequireAll || request.Source.Kind == "model" || intent.ObjectType == "release_group_match") && skip != "unchanged" {
-					return operations.Outcome{}, operations.Conflict(skip, "外部对应已有其他目标或已标记不再提出")
+					message := "对象 " + l.ObjectID + " 已对应外部编号 " + existing + "，本次选择的编号为 " + l.ExternalID
+					if skip == "suppressed" {
+						message = "对象 " + l.ObjectID + " 到外部编号 " + l.ExternalID + " 的对应已标记为不再提出"
+					}
+					return operations.Outcome{}, operations.Conflict(skip, message)
 				}
 				applied.Skipped[intent.key()] = skip
 				continue
@@ -326,23 +330,25 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 // 调用方已锁住发行，已有的版本身份与独立确认的组身份必须相容。
 func checkReleaseGroupCompatibility(ctx context.Context, tx *sql.Tx, id string, links []LinkIntent) error {
 	for _, l := range links {
-		var conflict bool
+		var existing, message string
 		switch l.ObjectType {
 		case "release_group_match":
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_links r WHERE r.source='musicbrainz' AND r.object_type='release' AND r.object_id=$1
+			err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT r.external_id FROM external_links r WHERE r.source='musicbrainz' AND r.object_type='release' AND r.object_id=$1
    AND NOT EXISTS(SELECT FROM operations o CROSS JOIN LATERAL jsonb_to_recordset(o.after_state->'links') AS i(object_type text,object_id uuid,external_id text,external_group_id text)
-   WHERE o.id=r.operation_id AND o.operation_type='external_link' AND o.target_id=r.object_id AND i.object_type=r.object_type AND i.object_id=r.object_id AND i.external_id=r.external_id AND i.external_group_id=$2))`, id, l.ExternalID).Scan(&conflict)
+   WHERE o.id=r.operation_id AND o.operation_type='external_link' AND o.target_id=r.object_id AND i.object_type=r.object_type AND i.object_id=r.object_id AND i.external_id=r.external_id AND i.external_group_id=$2)),'')`, id, l.ExternalID).Scan(&existing)
 			if err != nil {
 				return err
 			}
+			message = "本地已有版本对应 " + existing + "，其所属发行组与本次点名的组 " + l.ExternalID + " 无法核实为同一组"
 		case "release":
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_links WHERE source='musicbrainz' AND object_type='release_group_match' AND object_id=$1 AND external_id<>$2)`, id, l.ExternalGroupID).Scan(&conflict)
+			err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT external_id FROM external_links WHERE source='musicbrainz' AND object_type='release_group_match' AND object_id=$1 AND external_id<>$2),'')`, id, l.ExternalGroupID).Scan(&existing)
 			if err != nil {
 				return err
 			}
+			message = "本地已有发行组对应 " + existing + "，所选外部版本 " + l.ExternalID + " 的发行组为 " + l.ExternalGroupID
 		}
-		if conflict {
-			return operations.Conflict("existing_link", "已有对应与发行所属的外部组不符")
+		if existing != "" {
+			return operations.Conflict("existing_link", message)
 		}
 	}
 	return nil
