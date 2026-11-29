@@ -55,8 +55,8 @@ func TestPostgreSQLFolderYearConflictAndMatchedYear(t *testing.T) {
 	issues := governance.NewStore(app.database)
 	page, err := issues.ListIssues(ctx, governance.IssueListParams{Status: governance.IssueStatusOpen, Category: governance.IssueCategoryFields, Page: 1, PageSize: 20})
 	requireCurationOK(t, err)
-	if !slices.ContainsFunc(page.Items, func(item governance.IssueListItem) bool { return item.Release.ID == conflictID }) {
-		t.Errorf("待处理字段列表缺少年份冲突发行：%+v", page.Items)
+	if slices.ContainsFunc(page.Items, func(item governance.IssueListItem) bool { return item.Release.ID == conflictID }) {
+		t.Errorf("识别完成前待处理字段列表已列出年份冲突发行：%+v", page.Items)
 	}
 	checkYearIssue := func(id string, want bool) {
 		t.Helper()
@@ -73,7 +73,7 @@ func TestPostgreSQLFolderYearConflictAndMatchedYear(t *testing.T) {
 			}
 		}
 	}
-	checkYearIssue(conflictID, true)
+	checkYearIssue(conflictID, false)
 	checkYearIssue(consistentID, false)
 
 	b3Enable(t, app, admin)
@@ -86,8 +86,8 @@ func TestPostgreSQLFolderYearConflictAndMatchedYear(t *testing.T) {
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`,
 		conflictID, conflict.External.Releases[0].ID)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year' AND year_value=2019`, conflictID)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year'`, consistentID)
-	requireYear(conflictID, 2019)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year' AND year_value=2019 AND NOT shown`, consistentID)
+	requireYear(conflictID, 2020)
 	requireYear(consistentID, 2020)
-	checkYearIssue(conflictID, false)
+	checkYearIssue(conflictID, true)
 }

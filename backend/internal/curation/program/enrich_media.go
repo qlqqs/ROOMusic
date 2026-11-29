@@ -128,6 +128,7 @@ func mediaRuleVersion(subject string) int16 {
 }
 
 func lyricsGap(t catalog.CurationTrack) bool {
+	t = t.ForLyrics()
 	return !t.LocalLyrics && !t.ExternalLyrics && looseKey(t.EffectiveTitleAuth.SearchValue(t.EffectiveTitle)) != "" && !lyricsArtistPlaceholder(t) && looseKey(t.EffectiveArtist) != "" && t.DurationSeconds > 0
 }
 
@@ -292,6 +293,7 @@ func lyricsQueries(query sources.LyricsQuery) []sources.LyricsQuery {
 }
 
 func lookupLyrics(ctx context.Context, finder sources.LyricsFinder, e catalog.CurationEvidence, t catalog.CurationTrack) (lyricsChoice, string, error) {
+	t = t.ForLyrics()
 	query := sources.LyricsQuery{Title: t.EffectiveTitle, Artist: t.EffectiveArtist, DurationSeconds: t.DurationSeconds}
 	if !e.TitlePlaceholder {
 		query.Album = e.Title

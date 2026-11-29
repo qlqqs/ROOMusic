@@ -197,6 +197,7 @@ func (f *programFixture) tagged(t *testing.T) (string, sources.Release) {
 	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=$2 WHERE id=$1`, track, float64(*r.Media[0].Tracks[0].LengthMS)/1000)
 	f.source.releases[r.ID] = r
 	programTag(t, f.application, track, "mb_release", r.ID)
+	refreshFixtureLayers(t, f.application, f.a)
 	return track, r
 }
 func programString(t *testing.T, app *integrationTestApplication, query string, args ...any) string {

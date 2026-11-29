@@ -184,6 +184,7 @@ func TestPostgreSQLArtistWebSearchStaleCandidate(t *testing.T) {
 			id := f.status(t, artist, "waiting_human", 1).Candidates[0].ExceptionID
 			if change == "local_evidence" {
 				mustExec(t, f.application, `UPDATE tracks SET title='本地证据已更新' WHERE id=$1`, track)
+				refreshFixtureLayers(t, f.application)
 			} else {
 				close(upstreamChanged)
 				// 删除本测试的来源响应缓存，让确认请求重新读模拟上游。

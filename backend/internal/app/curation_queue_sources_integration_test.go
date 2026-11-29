@@ -38,6 +38,7 @@ func TestPostgreSQL整理队列限流时歌词和艺人资料继续(t *testing.T
 	mustExec(t, app, `UPDATE tracks SET title=CASE position WHEN 1 THEN '潮汐信箱' ELSE '细雨码头' END
 		WHERE id IN ($1,$2)`, track, second)
 	programTag(t, app, track, "mb_release", remote)
+	refreshFixtureLayers(t, app)
 	publishSearch(t, app)
 
 	setScenario := func(body string) {
@@ -89,6 +90,7 @@ func TestPostgreSQL整理队列限流时歌词和艺人资料继续(t *testing.T
 	// 在 MusicBrainz 冷却已生效后才加入歌词缺口与可独立补资料的 Q 号。
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=180 WHERE id=$1`, track)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=192 WHERE id=$1`, second)
+	refreshFixtureLayers(t, app)
 	artist := programString(t, app, `SELECT id FROM artists WHERE initial_name='纸屿'`)
 	mustExec(t, app, `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
 		VALUES(gen_random_uuid(),'wikidata','artist',$1,'Q900005','artist_credit','certain')`, artist)

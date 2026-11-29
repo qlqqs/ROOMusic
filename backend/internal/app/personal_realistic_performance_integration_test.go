@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/personal"
 )
@@ -211,6 +212,14 @@ func realisticSeed(t *testing.T, ctx context.Context, app *integrationTestApplic
 	}
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
+	}
+	// 分批建立十万首合成曲目的取值，避免一次把整份目录放进内存。
+	for start := 1; start <= 10000; start += 100 {
+		ids := make([]string, 100)
+		for j := range ids {
+			ids[j] = realisticID(2, start+j)
+		}
+		testsupport.CompleteAttentionFixture(t, app.database, ids...)
 	}
 }
 

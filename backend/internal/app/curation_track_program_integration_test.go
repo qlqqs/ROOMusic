@@ -79,6 +79,7 @@ func TestPostgreSQLCurationProgramTrackFields(t *testing.T) {
 	f.source.recordings[recording.ID] = recording
 	f.sourceEnabled(t, "lrclib", false)
 
+	refreshFixtureLayers(t, f.application, album, single)
 	f.run(t)
 	for _, release := range []string{album, single} {
 		f.assertRelease(t, release, "matched", "tag_id")
@@ -86,7 +87,8 @@ func TestPostgreSQLCurationProgramTrackFields(t *testing.T) {
 	}
 	requireProgramTrackFields(t, f, album, tracks[0], "外部曲名 1", "外部艺人 1", 2)
 	requireProgramTrackFields(t, f, album, tracks[1], "02-文件名", "外部艺人 2", 2)
-	requireProgramTrackFields(t, f, album, tracks[2], "人工曲名", "外部艺人 3", 2)
+	requireProgramTrackFields(t, f, album, tracks[2], "人工曲名", "既有自动艺人", 2)
+	f.assertCount(t, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND source='musicbrainz' AND field='artist' AND value=to_jsonb('外部艺人 3'::text)`, tracks[2])
 	f.assertCount(t, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND source='fixture' AND field='artist' AND operation_id=$2`, tracks[2], automatic)
 	requireProgramTrackFields(t, f, album, tracks[3], "04-文件名", "未知艺术家", 0)
 	f.assertCount(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL AND track_id=$1`, tracks[3])
@@ -96,6 +98,18 @@ func TestPostgreSQLCurationProgramTrackFields(t *testing.T) {
 
 func seedTrackFieldBackfill(t *testing.T, f *programFixture, track string, r sources.Release) curation.WorkState {
 	t.Helper()
+	refreshFixtureLayers(t, f.application, f.a)
+	remote := r.Media[0].Tracks[0]
+	trackRow := musicbrainz.Track{ID: remote.ID, Title: remote.Title, Recording: &musicbrainz.Entity{ID: remote.RecordingID}}
+	for _, artist := range remote.Artists {
+		credit := musicbrainz.ArtistCredit{Name: artist.Name, JoinPhrase: artist.JoinPhrase}
+		credit.Artist.ID, credit.Artist.Name = artist.ArtistID, artist.Name
+		trackRow.ArtistCredit = append(trackRow.ArtistCredit, credit)
+	}
+	body, err := json.Marshal(musicbrainz.Entity{ID: r.ID, Media: []musicbrainz.Medium{{Tracks: []musicbrainz.Track{trackRow}}}})
+	requireCurationOK(t, err)
+	mustExec(t, f.application, `INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+ VALUES('musicbrainz','release',$1,$2,$3,now())`, r.ID, "/ws/2/release/"+r.ID, body)
 	curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(f.a, "",
 		curationCLink("release", f.a, r.ID), curationCLink("track", track, r.Media[0].Tracks[0].RecordingID)))
 	state := curation.WorkState{
@@ -150,7 +164,11 @@ func TestPostgreSQLCurationTrackFieldsBackfillOnce(t *testing.T) {
 			}
 			var result map[string]any
 			requireCurationOK(t, json.Unmarshal(after.Result, &result))
-			want := map[string]any{"mode": "album", "method": "barcode", "conflicts": []any{}, "track_fields": tc.marker, "release_merge": "done"}
+			want := map[string]any{"mode": "album", "method": "barcode", "conflicts": []any{}, "track_fields": tc.marker, "release_merge": "done", "snapshot_fields_status": tc.marker}
+			if tc.marker == "done" {
+				want["snapshot_fields"] = r.ID
+				want["snapshot_fields_version"] = float64(curation.SnapshotFieldsVersion)
+			}
 			if after.Status != before.Status || after.Generation != before.Generation || after.Attempts != before.Attempts ||
 				after.RuleVersion != before.RuleVersion || after.InputDigest != before.InputDigest || !reflect.DeepEqual(result, want) {
 				t.Fatalf("补做结果 %+v，状态之前 %+v，之后 %+v", result, before, after)
@@ -187,6 +205,7 @@ func TestPostgreSQLCurationLyricsUsesEffectiveArtist(t *testing.T) {
 	f.enable(t)
 	track, scannedTitle := externalTrack(t, f.application, f.a)
 	mustExec(t, f.application, `UPDATE tracks SET artist='未知艺术家',duration_seconds=100 WHERE id=$1`, track)
+	refreshFixtureLayers(t, f.application, f.a)
 	r := programAlbum("Album A", "Artist A")
 	r.Media[0].Tracks[0].Title = scannedTitle
 	r.Media[0].Tracks[0].Artists = []sources.Credit{{Name: "补全歌词艺人"}}
@@ -197,6 +216,11 @@ func TestPostgreSQLCurationLyricsUsesEffectiveArtist(t *testing.T) {
 	e := entries[f.a]
 	previous := curation.WorkState{Subject: "lyrics", TargetID: track, Status: "no_match", RuleVersion: program.StoredRuleVersion,
 		InputDigest: program.LyricsDigest(e, e.Tracks[0]), Generation: 5, Attempts: 2, Result: json.RawMessage(`{}`)}
+	// 显示值与本地值相同时，旧版本保存的歌词摘要可继续使用。
+	const oldDigest = "0ad0d8d015c8f70596571608ca7d77c471f3a93cef09d599de265075e577fbf9"
+	if previous.InputDigest != oldDigest {
+		t.Fatalf("显示值未变，歌词摘要 %q 应与原版本 %q 一致", previous.InputDigest, oldDigest)
+	}
 	requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, previous))
 
 	lyrics := &trackLyricsProgramSource{programSource: f.source}
@@ -206,6 +230,7 @@ func TestPostgreSQLCurationLyricsUsesEffectiveArtist(t *testing.T) {
 	f.run(t)
 
 	requireProgramTrackFields(t, f, f.a, track, scannedTitle, "补全歌词艺人", 2)
+	f.clock.advance(t, 7*time.Hour)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM tracks WHERE id=$1 AND artist='未知艺术家'`, track)
 	want := []sources.LyricsQuery{{Title: scannedTitle, Artist: "补全歌词艺人", Album: "Album A", DurationSeconds: 100}}
 	if !reflect.DeepEqual(lyrics.queries, want) {

@@ -216,17 +216,20 @@ func TestPostgreSQLStewardAPIBackgroundIsolation(t *testing.T) {
 	request := f.next(t, false)
 	item := f.artistItem(t, artist)
 	requireCurationRuleItems(t, request, item.ID)
-	var hasMedia, hasSearch bool
+	var hasIdentity, hasSearch bool
 	for _, definition := range request.Tools {
 		name := definition.Function.Name
 		if name == "find_api" || name == "call_api" || strings.HasPrefix(name, "api_") {
 			t.Errorf("艺人联网模型收到会话接口工具 %s", name)
 		}
-		hasMedia = hasMedia || name == "submit_artist_media"
+		if name == "submit_artist_media" {
+			t.Error("手动查身份获得了写资料工具")
+		}
+		hasIdentity = hasIdentity || name == "resolve_artist_identity"
 		hasSearch = hasSearch || name == "web_search"
 	}
-	if !hasSearch || !hasMedia {
-		t.Errorf("艺人联网工具缺失，web_search=%t，submit_artist_media=%t", hasSearch, hasMedia)
+	if !hasSearch || !hasIdentity {
+		t.Errorf("艺人联网工具缺失，web_search=%t，resolve_artist_identity=%t", hasSearch, hasIdentity)
 	}
 	// 已登记但对后台隐藏的工具会返回权限错误，未注册的工具才返回 tool_not_found。
 	calls := []struct{ name, arguments string }{

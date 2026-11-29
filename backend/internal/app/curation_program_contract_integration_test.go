@@ -177,6 +177,7 @@ func TestPostgreSQLProgramMergeSameEdition(t *testing.T) {
 			bTrack, _ := externalTrack(t, app, f.b)
 			mustExec(t, app, `UPDATE tracks SET disc_number=2 WHERE id=$1`, bTrack)
 			mustExec(t, app, `UPDATE media SET position=2 WHERE release_id=$1`, f.b)
+			refreshFixtureLayers(t, app, f.b)
 			bRecording := second.RecordingID
 			if scenario == "missing-slot" {
 				bRecording = uuid.New()
@@ -254,7 +255,7 @@ func TestPostgreSQLProgramGroupFirstReleaseYear(t *testing.T) {
 	}{
 		{"earlier-group", "1987-05-06", "", 1987},
 		{"missing-group", "", "", 0},
-		{"existing-year", "1987-05-06", "2004", 0},
+		{"existing-year", "1987-05-06", "2004", 1987},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			artist := metricArtist{ID: uuid.New(), Name: "合成分组艺人"}
@@ -298,11 +299,16 @@ func TestPostgreSQLProgramGroupFirstReleaseYear(t *testing.T) {
 			clock.advance(t, time.Minute)
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2`, release, group)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, release)
-			if tc.want == 0 {
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, release)
-			} else {
+			wantFields := "album_artist,album_types,title"
+			if tc.want > 0 {
+				wantFields += ",year"
 				b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='year' AND year_value=$2`, release, tc.want)
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field<>'year'`, release)
+			}
+			if got := programString(t, app, `SELECT string_agg(field,',' ORDER BY field) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1`, release); got != wantFields {
+				t.Errorf("发行组写入字段 %s，期望 %s", got, wantFields)
+			}
+			if tc.tag != "" {
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year::text=$2`, release, tc.tag)
 			}
 			for _, req := range cMatchRequests(t, mock) {
 				if strings.HasPrefix(req.Path, "/musicbrainz/ws/2/release/") {
@@ -382,6 +388,7 @@ func TestPostgreSQLProgramAdmissionPreservesLyrics(t *testing.T) {
 	track, _ := externalTrack(t, app, f.a)
 	mustExec(t, app, `UPDATE releases SET title='未知专辑' WHERE id=$1`, f.a)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=100,title='合成有名曲目',artist='合成曲目艺人' WHERE id=$1`, track)
+	refreshFixtureLayers(t, app, f.a)
 	f.run(t)
 	if searches := f.source.callCount("SearchReleases"); searches != 0 {
 		t.Errorf("缺半边名称的专辑识别出站 %d 次", searches)

@@ -369,6 +369,7 @@ func TestPostgreSQLCurationModelShelveAndReopen(t *testing.T) {
 		t.Fatalf("证据相同后 %+v", got)
 	}
 	mustExec(t, f.application, `UPDATE releases SET barcode='123456789012' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, f.application, f.a)
 	again := f.pending(t, f.a)
 	if again.ID != item.ID || again.Status != "waiting_model" || again.ShelvedReason != nil || again.Attempts != 0 {
 		t.Fatalf("证据变化后 %+v", again)

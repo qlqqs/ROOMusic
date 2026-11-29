@@ -46,6 +46,7 @@ func TestPostgreSQLSubsonicPersonalLyrics(t *testing.T) {
 			mustExec(t, app, `UPDATE tracks SET lyrics=$1,lyrics_source='vorbis_lyrics' WHERE id=$2::uuid`, item.raw, item.id)
 		}
 	}
+	refreshFixtureLayers(t, app)
 
 	start, second := int64(0), int64(12345)
 	want := [][]protocol.StructuredLyrics{

@@ -85,6 +85,9 @@ func TestPostgreSQLScanFeedbackGovernanceSourceVacateClaim(t *testing.T) {
 				condition = "NEW.medium_id<>OLD.medium_id"
 				wantTracks = [3]int{3, 2, 0}
 			} else {
+				// 同路径换内容时，已收藏的旧曲目保留为缺失，给扫描和认领制造同一行上的竞争。
+				mustExec(t, app, `INSERT INTO favorite_tracks(user_id,track_id)
+ SELECT $1,t.id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=$2`, env.admin.id, target)
 				for n := 1; n <= 2; n++ {
 					env.write(t, targetDir, n, byte(100+n), "Replacement")
 				}

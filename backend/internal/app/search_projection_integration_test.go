@@ -16,6 +16,7 @@ func TestPostgreSQLSearchTrackSummaryNullabilityAndSafety(t *testing.T) {
 	fixture := insertSearchRelease(t, app, searchRoot(t, app), groupedRelease{title: "安全专辑", artist: "展示艺人", tracks: []string{"present", "present"}})
 	mustExec(t, app, `UPDATE tracks SET title=CASE WHEN id=$1::uuid THEN '完整音频' ELSE '未知音频' END,source_kind='flac_vorbis_comment' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$2::uuid)`, fixture.trackIDs[0], fixture.releaseID)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=183.5,codec='flac',bit_depth=24,sample_rate=96000,channels=2,bitrate=2400000 WHERE id=$1::uuid`, fixture.trackIDs[0])
+	refreshFixtureLayers(t, app, fixture.releaseID)
 	for _, mode := range []string{"legacy", "normalized"} {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "normalized" {
@@ -230,6 +231,7 @@ func TestPostgreSQLSearchUnsafeProjectionFailsClosed(t *testing.T) {
 	user := app.createUser(t, "user")
 	fixture := insertSearchRelease(t, app, searchRoot(t, app), groupedRelease{title: "Unsafe", artist: "Artist", tracks: []string{"present"}})
 	mustExec(t, app, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type) VALUES($1::uuid,$2,'image/webp',10,10,'/srv/private/cover.webp','embedded')`, fixture.releaseID, strings.Repeat("a", 64))
+	refreshFixtureLayers(t, app, fixture.releaseID)
 	for _, mode := range []string{"legacy", "normalized"} {
 		if mode == "normalized" {
 			publishSearch(t, app)

@@ -176,6 +176,7 @@ func TestPostgreSQLHistoryHTTPProjectionFailure(t *testing.T) {
 	requirePlayRecorded(t, postPlay(t, app, &member, uuid.New(), id, 120))
 	mustExec(t, app, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
  SELECT release_id,repeat('a',64),'image/webp',640,480,'../private.webp','embedded' FROM media WHERE id=(SELECT medium_id FROM tracks WHERE id=$1::uuid)`, id)
+	refreshFixtureLayers(t, app)
 	for _, path := range []string{historyTracksURL, historyQueueURL} {
 		response := app.request(t, http.MethodGet, path, nil, &member, nil)
 		requireAPIError(t, response, 503, "database_unavailable")

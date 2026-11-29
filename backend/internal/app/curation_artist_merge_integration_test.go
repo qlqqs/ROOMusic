@@ -31,6 +31,7 @@ func newArtistMergeFixture(t *testing.T) *artistMergeFixture {
 	r.Artists[0].ArtistID = uuid.New()
 	r.Media[0].Tracks[0].Artists = []sources.Credit{{Name: "Artist Alias", ArtistID: r.Artists[0].ArtistID}}
 	f.source.releases[r.ID] = r
+	refreshFixtureLayers(t, f.application, f.a, f.b)
 	publishSearch(t, f.application)
 	return &artistMergeFixture{f, seed.id(2), seed.id(1), artistIDByName(t, f, "Artist B"), r.Artists[0].ArtistID, track, r}
 }
@@ -166,6 +167,8 @@ func TestPostgreSQLCurationAutoMergeRevertSuppresses(t *testing.T) {
 func TestPostgreSQLCurationAutoMergeReplay(t *testing.T) {
 	f := newArtistMergeFixture(t)
 	before := seedTrackFieldBackfill(t, f.programFixture, f.track, f.remote)
+	mustExec(t, f.application, `UPDATE curation_work_states SET result=result || '{"track_fields":"done"}'::jsonb
+		WHERE subject='release' AND target_id=$1`, f.a)
 	// 在对应与合并已提交、回填标记尚未提交的边界中断工作者。
 	mustExec(t, f.application, `CREATE FUNCTION interrupt_artist_backfill() RETURNS trigger LANGUAGE plpgsql AS $$
 	BEGIN RAISE EXCEPTION '模拟回填中断'; END $$`)

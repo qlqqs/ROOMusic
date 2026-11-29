@@ -1458,7 +1458,7 @@
         "70908ce8-ff52-594d-b66a-4a865317a6cd"
       ],
       "fields": {},
-      "track_fields": [],
+      "track_fields": [{"title": "Tin Relay", "artist": "Tin Relay Trio"}],
       "artists": {"Tin Relay Trio": "a90141b7-7b16-5741-8709-baf5b42268f8"},
       "group_with": [],
       "merge_artist_with": []
@@ -1506,7 +1506,7 @@
         "8712dc7d-2296-5568-8fed-94ddcca98444"
       ],
       "fields": {},
-      "track_fields": [],
+      "track_fields": [{"title": "Stepped Rain", "artist": "Stepped Rain Trio"}],
       "artists": {"Stepped Rain Trio": "128590a5-a0e8-5437-9cea-c0a3015d016e"},
       "group_with": [],
       "merge_artist_with": []
@@ -1554,7 +1554,7 @@
         "d0493bc1-7a18-5b58-b2aa-0fba4833c475"
       ],
       "fields": {},
-      "track_fields": [],
+      "track_fields": [{"title": "Ripe Sundial", "artist": "Ripe Sundial Trio"}],
       "artists": {"Ripe Sundial Trio": "555a8d33-4b15-5e13-849e-478864186111"},
       "group_with": [],
       "merge_artist_with": []
@@ -1602,7 +1602,7 @@
         "a0f6d876-0fd7-5d0c-9bcf-831f3c193de5"
       ],
       "fields": {},
-      "track_fields": [],
+      "track_fields": [{"title": "Heron Beat", "artist": "Heron Beat Trio"}],
       "artists": {"Heron Beat Trio": "e3c9da48-ee03-58bd-83ad-f1dd18a927d4"},
       "group_with": [],
       "merge_artist_with": []
@@ -1650,7 +1650,7 @@
         "67b6b869-3b14-5904-9c81-8f51183975a0"
       ],
       "fields": {},
-      "track_fields": [],
+      "track_fields": [{"title": "Soft Landing", "artist": "Soft Landing Trio"}],
       "artists": {"Soft Landing Trio": "9960d19d-0101-518d-9e68-6c7dca6e4661"},
       "group_with": [],
       "merge_artist_with": []
@@ -1698,7 +1698,7 @@
         "1a887ab6-1b83-5f4d-9ece-65e7db8db1b9"
       ],
       "fields": {},
-      "track_fields": [],
+      "track_fields": [{"title": "Drifting Slates", "artist": "Drifting Slates Trio"}],
       "artists": {"Drifting Slates Trio": "14593ae8-1383-56e7-b3e8-0bcaa9a56078"},
       "group_with": [],
       "merge_artist_with": []
@@ -6390,7 +6390,14 @@
       ]
     },
     "expect": {
-      "accept": ["unlisted"],
+      "accept": ["model_correction"],
+      "fields": {"album_artist": "磁纹枝 ft. 砂翅钟"},
+      "track_fields": [
+        {"artist": "磁纹枝 ft. 砂翅钟"},
+        {"artist": "磁纹枝 ft. 砂翅钟"},
+        {"artist": "磁纹枝 ft. 砂翅钟"},
+        {"artist": "磁纹枝 ft. 砂翅钟"}
+      ],
       "match": {"method": "search"},
       "identification_coverage_gap": true
     }
@@ -6477,7 +6484,14 @@
       ]
     },
     "expect": {
-      "accept": ["unlisted"],
+      "accept": ["model_correction"],
+      "fields": {"album_artist": "苍灯格、赤砾匣"},
+      "track_fields": [
+        {"artist": "苍灯格、赤砾匣"},
+        {"artist": "苍灯格、赤砾匣"},
+        {"artist": "苍灯格、赤砾匣"},
+        {"artist": "苍灯格、赤砾匣"}
+      ],
       "match": {"method": "search"},
       "identification_coverage_gap": true
     }

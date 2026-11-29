@@ -93,6 +93,7 @@ func TestPostgreSQLRatingListUnavailableMediaHTTP(t *testing.T) {
 	f := newPersonalFixture(t, 4)
 	missing := f.tracks[0]
 	mustExec(t, f.app, `UPDATE releases SET title='已保存的合成专辑',artist='已保存的合成艺人' WHERE group_id=$1`, f.groups[0])
+	refreshFixtureLayers(t, f.app)
 	for i, rating := range []int{5, 4, 5, 2} {
 		for _, target := range []string{"/tracks/" + f.tracks[i], "/albums/" + f.groups[i]} {
 			requireRatingHTTP(t, f.call(http.MethodPut, ratingsURL+target, map[string]int{"rating": rating}), http.StatusOK)
@@ -106,6 +107,7 @@ func TestPostgreSQLRatingListUnavailableMediaHTTP(t *testing.T) {
 	}
 	mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1`, missing)
 	mustExec(t, f.app, `UPDATE releases SET title='改名后的不可用专辑',artist='改名后的艺人' WHERE group_id=$1`, f.groups[0])
+	refreshFixtureLayers(t, f.app)
 
 	tracks := decodeRatingPage[personal.RatedTracksPage](t, f.call(http.MethodGet, ratingsURL+"/tracks?min_rating=5", nil))
 	if len(tracks.Items) != 2 || tracks.Items[0].Track.TrackID != f.tracks[2] || !tracks.Items[0].Track.Present ||

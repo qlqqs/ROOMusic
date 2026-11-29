@@ -42,6 +42,7 @@ func TestPostgreSQLCurationEditionFieldSteps(t *testing.T) {
 				mustExec(t, app, `UPDATE releases SET label=$2,catalog_number=$3,barcode=$4,edition=$5 WHERE id=$1`,
 					f.a, remote.Labels[0].Name, remote.Labels[0].CatalogNumber, remote.Barcode, remote.Disambiguation)
 			}
+			refreshFixtureLayers(t, app, f.a)
 			if tc.suppressed {
 				op := f.apply(t, f.a, "musicbrainz", "", map[string]any{"barcode": remote.Barcode})
 				f.undo(t, op)
@@ -116,13 +117,7 @@ AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)
 			if tc.suppressed {
 				editionFields = editionFields[1:]
 			}
-			var want [][]string
-			if !tc.basicFilled {
-				want = append(want, []string{"album_artist", "title", "year"})
-			}
-			if !tc.editionFilled {
-				want = append(want, editionFields)
-			}
+			want := [][]string{{"album_artist", "title", "year"}, editionFields}
 			var got [][]string
 			for _, s := range steps {
 				got = append(got, s.Fields)
@@ -136,13 +131,11 @@ AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("字段操作分步 %v，期望 %v", got, want)
 			}
-			if tc.editionFilled {
-				return
-			}
 			editionOp := steps[len(steps)-1].ID
+			requireHiddenExternalEdition(t, f.curationFixture, f.a, "musicbrainz", remote.Disambiguation, editionOp)
 			after := readFields()
 			for field, value := range map[string]any{"title": remote.Title, "album_artist": "Artist A", "label": remote.Labels[0].Name,
-				"catalog_number": remote.Labels[0].CatalogNumber, "edition": remote.Disambiguation} {
+				"catalog_number": remote.Labels[0].CatalogNumber, "edition": original["edition"]} {
 				if after[field] != value {
 					t.Errorf("写入后 %s = %v，期望 %v", field, after[field], value)
 				}
@@ -159,6 +152,7 @@ AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)
 			}
 			if tc.lowerLayerChanges {
 				mustExec(t, app, `UPDATE releases SET catalog_number='新扫描目录号' WHERE id=$1`, f.a)
+				refreshFixtureLayers(t, app, f.a)
 				var revision int
 				requireCurationOK(t, app.database.QueryRow(`SELECT edit_revision FROM releases WHERE id=$1`, f.a).Scan(&revision))
 				f.correct(t, f.a, revision, map[string]any{"label": setChange("新人工厂牌")})
@@ -179,9 +173,7 @@ AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)
 			}
 			f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2 AND operation_id=$3`, f.a, remote.ID, link)
 			f.assertCount(t, len(editionFields), `SELECT count(*) FROM curation_suppressions s JOIN operations undo ON undo.id=s.operation_id WHERE undo.reverts_operation_id=$1`, editionOp)
-			if !tc.basicFilled {
-				f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, steps[0].ID)
-			}
+			f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, steps[0].ID)
 		})
 	}
 }
@@ -196,6 +188,7 @@ func TestPostgreSQLCurationEditionFieldsRespectInFlightEdits(t *testing.T) {
 	f.source.releases[remote.ID] = remote
 	mustExec(t, app, `UPDATE releases SET year=NULL WHERE id=$1`, f.a)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
+	refreshFixtureLayers(t, app, f.a)
 	requested, resume := make(chan struct{}), make(chan struct{})
 	defer func() {
 		select {
@@ -223,17 +216,16 @@ func TestPostgreSQLCurationEditionFieldsRespectInFlightEdits(t *testing.T) {
 	}
 	// 上游响应返回前，扫描和人工操作分别占用版次字段。
 	mustExec(t, app, `UPDATE releases SET catalog_number=$2 WHERE id=$1`, f.a, remote.Labels[0].CatalogNumber)
+	refreshFixtureLayers(t, app, f.a)
 	f.correct(t, f.a, 1, map[string]any{"label": setChange("人工指定厂牌")})
 	close(resume)
 	f.clock.wait(t)
 
-	// 下一轮使用最新证据完成匹配，版次操作的后态不包含被占用的字段。
+	// 下一轮保留人工与扫描的显示值，并记录匹配到的外部版次资料。
 	f.clock.advance(t, time.Minute)
 	f.assertRelease(t, f.a, "matched", "tag_id")
 	f.assertCount(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND label='人工指定厂牌'
-AND catalog_number=$2 AND barcode=$3 AND edition=$4 AND year=2020`, f.a, remote.Labels[0].CatalogNumber, remote.Barcode, remote.Disambiguation)
-	f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'
-AND (after_state->'fields') ?| ARRAY['label','catalog_number']`, f.a)
+AND catalog_number=$2 AND barcode=$3 AND edition IS NULL AND year=2020`, f.a, remote.Labels[0].CatalogNumber, remote.Barcode)
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'
-AND (after_state->'fields') ?& ARRAY['barcode','edition']`, f.a)
+AND (after_state->'fields') ?& ARRAY['barcode','edition','label','catalog_number']`, f.a)
 }

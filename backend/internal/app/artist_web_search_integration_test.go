@@ -68,8 +68,13 @@ func newArtistWebSearchFixture(t *testing.T, scenario string, runProgram, runMod
 // 模型请求仍经正常会话与 SSE 协议，只把测试需要控制的回复留给用例。
 func newControlledArtistWebSearch(t *testing.T, extra func(http.ResponseWriter, *http.Request) bool) *artistWebSearchFixture {
 	t.Helper()
+	return controlledArtistWebSearch(t, extra, false)
+}
+
+func controlledArtistWebSearch(t *testing.T, extra func(http.ResponseWriter, *http.Request) bool, runProgram bool) *artistWebSearchFixture {
+	t.Helper()
 	requests := make(chan schedulerRequest)
-	f := newArtistWebSearchFixture(t, "", false, true, func(mock http.Handler) http.Handler {
+	f := newArtistWebSearchFixture(t, "", runProgram, true, func(mock http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if extra != nil && extra(w, r) {
 				return
@@ -135,6 +140,7 @@ func (f *artistWebSearchFixture) addRelease(t *testing.T, name string) string {
 	})
 	track, _ := externalTrack(t, f.application, release)
 	mustExec(t, f.application, `UPDATE tracks SET artist=$2,title='潮声合成曲目' WHERE id=$1`, track, name)
+	refreshFixtureLayers(t, f.application, release)
 	return track
 }
 

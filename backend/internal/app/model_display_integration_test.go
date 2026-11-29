@@ -57,6 +57,7 @@ func TestPostgreSQLModelDisplayAlbumTypePriority(t *testing.T) {
 	checkTag(t, "Album", "Live")
 
 	mustExec(t, f.application, `UPDATE releases SET album_types=ARRAY['Single'] WHERE id IN ($1,$2)`, pathRelease, tagRelease)
+	refreshFixtureLayers(t, f.application, pathRelease, tagRelease)
 	checkPath(t, "Single")
 	checkTag(t, "Single")
 	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"Other"}]}' WHERE id=$1`, track)
@@ -111,6 +112,7 @@ func TestPostgreSQLModelDisplayMediumTitleAndWithdrawal(t *testing.T) {
 	mustExec(t, f.application, `UPDATE releases SET media_type='web',source_type='sacd' WHERE id=$1`, web)
 	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"X - Single"}]}' WHERE id=$1`, track)
 
+	refreshFixtureLayers(t, f.application, vinyl, web)
 	check := func(t *testing.T, id string, want albumTitleFields, mediaType *string, sourceType string) {
 		t.Helper()
 		const endpoint = "/api/v1/releases"
@@ -179,10 +181,10 @@ func TestPostgreSQLModelDisplayMediumTitleAndWithdrawal(t *testing.T) {
 
 	evidence, err := catalog.LoadCurationEvidence(t.Context(), f.application.database, []string{vinyl, web})
 	requireCurationOK(t, err)
-	for _, tc := range []struct{ id, media string }{{vinyl, ""}, {web, "web"}} {
+	for _, tc := range []struct{ id, media, scan string }{{vinyl, "vinyl", ""}, {web, "web", "web"}} {
 		got, ok := evidence[tc.id]
-		if !ok || got.MediaType != tc.media {
-			t.Errorf("发行 %s 的识别证据介质为 %q（存在=%t），期望扫描值 %q", tc.id, got.MediaType, ok, tc.media)
+		if !ok || got.MediaType != tc.media || got.ScanMediaType != tc.scan {
+			t.Errorf("发行 %s 的识别介质 %q、扫描介质 %q（存在=%t），期望 %q、%q", tc.id, got.MediaType, got.ScanMediaType, ok, tc.media, tc.scan)
 		}
 	}
 

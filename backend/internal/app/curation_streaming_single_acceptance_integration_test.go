@@ -85,8 +85,8 @@ func TestPostgreSQLCurationStreamingSingleEnrichment(t *testing.T) {
 				mustExec(t, app, `UPDATE releases SET candidate_kind='loose_unknown' WHERE id=$1`, release)
 				scan := uuid.New()
 				mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',now(),now())`, scan)
-				mustExec(t, app, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind)
-					VALUES($1,$2,'title','default_fallback')`, track, scan)
+				mustExec(t, app, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+					VALUES($1,$2,'title','default_fallback',true,$3)`, track, scan, localTitle)
 				mustExec(t, app, `UPDATE tracks SET title=$2,duration_seconds=12 WHERE id=$1`, track, localTitle)
 			}
 			wantFingerprint := "not_reached"
@@ -103,6 +103,9 @@ func TestPostgreSQLCurationStreamingSingleEnrichment(t *testing.T) {
 				b3SetHTTPKey(t, app, &admin, "user", b3UserKey)
 			}
 
+			if !scanSingles {
+				refreshFixtureLayers(t, app, release)
+			}
 			resp := app.request(t, "PUT", curationBase+"/sources/lrclib", map[string]bool{"enabled": false}, &admin, nil)
 			if resp.Code != http.StatusOK {
 				t.Fatal(resp.Code, resp.Body.String())

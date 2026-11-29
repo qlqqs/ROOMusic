@@ -611,6 +611,7 @@ func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
 
 	// 模型已领取旧依据。只更新本地标签，保留音频文件及其摘要。
 	mustExec(t, f.application, `UPDATE releases SET title='合成新标签' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, f.application, f.a)
 	answer := curation.JudgeAnswer{ItemID: stale.ID, Decision: "judge", SelectedID: f.remote.ID}
 	err := f.writer.SubmitJudge(t.Context(), claimed, answer)
 	curationCRequireProblem(t, err, http.StatusConflict, "item_stale")

@@ -95,9 +95,13 @@ func TestPostgreSQL整理重启复用响应及已提交写入(t *testing.T) {
 	}
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='external_link'`, f.a)
 	f.assertCount(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, f.a)
-	f.assertCount(t, 2, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'`, f.a)
-	f.assertCount(t, 2, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
+	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_auto_correction'`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM operations_match_writes d JOIN operations o ON o.id=d.operation_id
 		WHERE d.match_operation_id=$1 AND o.operation_type='release_auto_correction'`, owner)
+	f.assertCount(t, 3, `SELECT count(DISTINCT v.field) FROM release_external_values v
+		JOIN operations_match_writes d ON d.operation_id=v.operation_id
+		WHERE v.release_id=$1 AND v.field IN ('label','catalog_number','year') AND v.snapshot_id IS NOT NULL
+		AND d.match_operation_id=$2`, f.a, owner)
 	f.assertCount(t, 0, `SELECT count(*) FROM curation_batches WHERE closed_at IS NULL`)
 }
 

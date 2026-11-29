@@ -90,6 +90,7 @@ func TestPostgreSQLCurationModelUnconfiguredEnabler(t *testing.T) {
 	programTag(t, f.application, track, "mb_release", f.remote.ID)
 	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=CASE position WHEN 1 THEN 12 ELSE 16 END
 		WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+	refreshFixtureLayers(t, f.application, release)
 	f.enable(t)
 	clock.advance(t, time.Minute)
 	// 本地辅助和名字核对等待模型配置，程序仍写入自己识别出的对应。

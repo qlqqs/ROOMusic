@@ -62,6 +62,7 @@ func TestPostgreSQLTrackLyricsAreServedParsedToAnyMember(t *testing.T) {
 	mustExec(t, application, `UPDATE tracks SET source_status='missing' WHERE id=$1::uuid`, missing)
 	// 普通成员（不是管理员）也可以读取。
 	member := application.createUser(t, "user")
+	refreshFixtureLayers(t, application)
 	get := func(trackID string) *httptest.ResponseRecorder {
 		t.Helper()
 		return application.request(t, http.MethodGet, lyricsPath(trackID), nil, &member, nil)

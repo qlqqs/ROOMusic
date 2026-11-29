@@ -21,17 +21,19 @@ func TestPostgreSQLCurationTrackAutoSurvivesRescan(t *testing.T) {
 	release := programString(t, app, `SELECT id FROM releases WHERE relative_directory='重扫'`)
 	track, _ := externalTrack(t, app, release)
 	op := applyTrackAuto(t, f, trackAutoRequest(track, release, "fixture", "", map[string]any{"title": "自动标题", "artist": "自动艺人"}))
-	check := func() {
+	check := func(title string, titleValid bool) {
 		t.Helper()
-		requireTrackAutoOwner(t, f, track, "title", "自动标题", op)
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND field='title' AND value=to_jsonb('自动标题'::text) AND operation_id=$2`, track, op)
 		requireTrackAutoOwner(t, f, track, "artist", "自动艺人", op)
-		b3RequireCount(t, app, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title='自动标题' AND artist='自动艺人'`, track)
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title=$2 AND artist='本地艺人'`, track, title)
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers WHERE track_id=$1 AND layer='external' AND field='title' AND valid=$2 AND NOT shown`, track, titleValid)
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers WHERE track_id=$1 AND layer='external' AND field='artist' AND valid AND NOT shown`, track)
 	}
-	check()
+	check("扫描标题", true)
 	write("第二次扫描后的标题")
 	runScan(t, app, &f.admin)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM tracks WHERE id=$1 AND title='第二次扫描后的标题' AND source_status='present'`, track)
-	check()
+	check("第二次扫描后的标题", false)
 }
 
 func TestPostgreSQLCurationUnavailableReviewPreservesWrites(t *testing.T) {

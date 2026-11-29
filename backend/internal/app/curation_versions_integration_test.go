@@ -132,7 +132,8 @@ func TestPostgreSQLCurationLegacyReleaseBaseline(t *testing.T) {
 			after.Attempts != before.Attempts || f.linkOwner(t, f.a) != owner {
 			t.Fatalf("回填应保留旧对应和识别代次并建立基线，之前 %+v，之后 %+v", before, after)
 		}
-		requireProgramTrackFields(t, f, f.a, track, "回填曲名", "Artist A", 1)
+		requireProgramTrackFields(t, f, f.a, track, "文件名曲目", "Artist A", 1)
+		f.assertCount(t, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND field='title' AND value=to_jsonb('回填曲名'::text)`, track)
 		f.clock.advance(t, 6*time.Hour)
 		if !maps.Equal(f.source.calls, map[string]int{"ReleaseByID": 1}) {
 			t.Fatalf("回填应只按已有对应读取一次，调用 %v", f.source.calls)
@@ -146,6 +147,7 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 	f.sourceEnabled(t, "lrclib", false)
 	track, _ := externalTrack(t, f.application, f.a)
 	mustExec(t, f.application, `UPDATE releases SET year=NULL WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, f.application, f.a)
 	f.run(t)
 	assertUnmatched := func(t *testing.T) curation.WorkState {
 		t.Helper()
@@ -169,6 +171,7 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 		{"封面", func(t *testing.T) {
 			mustExec(t, f.application, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
  VALUES($1,$2,'image/png',10,10,'local-cover.png','embedded')`, f.a, strings.Repeat("a", 64))
+			refreshFixtureLayers(t, f.application, f.a)
 		}},
 		{"歌词", func(t *testing.T) {
 			_, err := f.writer.ApplyLyrics(t.Context(), curation.LyricsRequest{
@@ -179,6 +182,7 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 		}},
 		{"年份", func(t *testing.T) {
 			mustExec(t, f.application, `UPDATE releases SET year=2023 WHERE id=$1`, f.a)
+			refreshFixtureLayers(t, f.application, f.a)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -205,6 +209,7 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mustExec(t, f.application, tc.query, tc.id)
+			refreshFixtureLayers(t, f.application, f.a)
 			f.clock.advance(t, 6*time.Hour)
 			got := assertUnmatched(t)
 			if got.IdentityDigest == previous.IdentityDigest || got.FileDigest != previous.FileDigest ||

@@ -202,6 +202,7 @@ func TestPostgreSQLListeningHistoryIsPrivateEvenFromAdministrators(t *testing.T)
 	addTrack := func(relative, title string) string {
 		trackID := library.addTrack(t, application, playbackTrackSpec{relative: relative, content: flacBytes(4096)})
 		mustExec(t, application, `UPDATE releases SET title=$1 WHERE id=(SELECT media.release_id FROM tracks JOIN media ON media.id=tracks.medium_id WHERE tracks.id=$2::uuid)`, title, trackID)
+		refreshFixtureLayers(t, application)
 		return trackID
 	}
 	memberTrack, otherTrack, adminTrack := addTrack("member.flac", "成员听的专辑"), addTrack("other.flac", "另一位成员听的专辑"), addTrack("admin.flac", "管理员听的专辑")

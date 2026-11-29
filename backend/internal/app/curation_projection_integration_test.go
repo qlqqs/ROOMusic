@@ -63,6 +63,7 @@ func TestPostgreSQLCurationArtistProjection(t *testing.T) {
 		mustExec(t, f.application, "UPDATE releases SET album_artist=$2,artist=$2 WHERE id=$1", x.id, x.name)
 		mustExec(t, f.application, "INSERT INTO release_credits(release_id,role,name) VALUES($1,'album_artist',$2)", x.id, x.name)
 	}
+	refreshFixtureLayers(t, f.application, f.a, f.b)
 	(&artistSamples{t: t, app: f.application}).publish()
 	check := func(want, absent string, order []string) {
 		t.Helper()
@@ -105,8 +106,11 @@ func TestPostgreSQLCurationArtistProjection(t *testing.T) {
 		}
 	}
 	check("Zulu Ensemble", "Alpha Quartet", []string{"Middle Ensemble", "Zulu Ensemble"})
-	op := f.apply(t, f.a, "fixture", "", map[string]any{"album_artist": "Alpha Quartet"})
+	req := autoRequest(f.a, "fixture", "", map[string]any{"album_artist": "Alpha Quartet"})
+	req.Source.Kind, req.Source.WriterLevel = "model", catalog.LevelModelReference
+	applied, err := f.writer.Apply(t.Context(), req)
+	requireCurationOK(t, err)
 	check("Alpha Quartet", "Zulu Ensemble", []string{"Alpha Quartet", "Middle Ensemble"})
-	f.undo(t, op)
+	f.undo(t, applied.OperationID)
 	check("Zulu Ensemble", "Alpha Quartet", []string{"Middle Ensemble", "Zulu Ensemble"})
 }

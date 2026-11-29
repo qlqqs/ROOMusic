@@ -53,6 +53,7 @@ func (r *fixedRow) score(t *testing.T, app *integrationTestApplication, s fixedS
 	evidence, err := catalog.LoadCurationEvidence(t.Context(), app.database, part.ids)
 	requireCurationOK(t, err)
 	want := s.Expect
+	snapshot := metricSnapshotValues(t, app, want.Release)
 	sawMB := false
 	for k := range r.Requests {
 		if strings.HasPrefix(k, "musicbrainz/") || strings.HasPrefix(k, "acoustid/") {
@@ -80,11 +81,11 @@ func (r *fixedRow) score(t *testing.T, app *integrationTestApplication, s fixedS
 			r.Missing = append(r.Missing, target+"/"+kind)
 		}
 	}
-	checkFields := func(target string, subject metricObject, required, optional map[string]string) {
+	checkFields := func(target string, subject metricObject, required, optional map[string]string, snapshotFields map[string]any) {
 		actual := fields[subject.id]
 		for k, v := range actual {
 			r.Writes[target+"/"+k] = v.value
-			if _, needed := required[k]; !needed && optional[k] != v.value && v.value != "" {
+			if _, needed := required[k]; !needed && optional[k] != v.value && v.value != "" && !v.matchesSnapshot(want.Release, k, snapshotFields) {
 				r.Wrong = append(r.Wrong, fmt.Sprintf("%s/%s 错写 %q", target, k, v.value))
 			}
 		}
@@ -154,7 +155,7 @@ func (r *fixedRow) score(t *testing.T, app *integrationTestApplication, s fixedS
 		if r.Mode == "script" {
 			maps.Copy(optional, s.OptionalScriptFields)
 		}
-		checkFields("专辑", metricObject{"release", id}, required, optional)
+		checkFields("专辑", metricObject{"release", id}, required, optional, snapshot[""])
 		if s.ID == "named-bonus" {
 			titles := programString(t, app, `SELECT coalesce(string_agg(title, ' / ' ORDER BY position),'') FROM media WHERE release_id=$1`, id)
 			if !strings.Contains(titles, "初声") || !strings.Contains(titles, "夜声") {
@@ -205,7 +206,11 @@ func (r *fixedRow) score(t *testing.T, app *integrationTestApplication, s fixedS
 					}
 				}
 			}
-			checkFields(file, metricObject{"track", track}, tf, extra)
+			var allowed map[string]any
+			if expected != "" {
+				allowed = snapshot[expected]
+			}
+			checkFields(file, metricObject{"track", track}, tf, extra, allowed)
 			if i < len(s.ExpectedTitles) && tr.Title != s.ExpectedTitles[i] {
 				r.ScanDiff = append(r.ScanDiff, file+" 标题 "+tr.Title)
 			}

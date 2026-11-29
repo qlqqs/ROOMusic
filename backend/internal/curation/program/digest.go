@@ -45,6 +45,7 @@ func ArtworkDigest(e catalog.CurationEvidence) string {
 }
 
 func LyricsDigest(e catalog.CurationEvidence, t catalog.CurationTrack) string {
+	t = t.ForLyrics()
 	album := e.Title
 	if e.TitlePlaceholder {
 		album = ""

@@ -3,15 +3,22 @@ package app
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
 type metricRecordedValue struct {
-	value, source string
-	before, after json.RawMessage
+	value, source  string
+	edition, group string
+	raw            any
+	before, after  json.RawMessage
 }
 
 type metricStoredLink struct {
@@ -41,10 +48,19 @@ func metricStoredLinks(t *testing.T, app *integrationTestApplication) map[metric
 
 func metricStoredFields(t *testing.T, app *integrationTestApplication) map[string]map[string]metricRecordedValue {
 	fields := map[string]map[string]metricRecordedValue{}
-	metricReadRows(t, app, `WITH vals(id,field,value,op) AS (
-		SELECT release_id,field,coalesce(text_value,year_value::text,to_jsonb(list_value)::text,'null'),operation_id FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)
-		UNION ALL SELECT track_id,field,text_value,operation_id FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)
-	) SELECT v.id,v.field,v.value,concat_ws('/',o.origin->>'provider_kind',o.origin->>'provider'),
+	metricReadRows(t, app, `WITH vals AS (
+		SELECT coalesce(a.track_id,a.release_id) id,a.field,a.value,a.operation_id op,coalesce(s.entity_id,'') edition,coalesce(g.external_id,'') group_id
+		FROM catalog_automatic_values a
+		LEFT JOIN release_external_values rel ON a.track_id IS NULL AND rel.release_id=a.release_id
+			AND rel.field=a.field AND rel.operation_id=a.operation_id
+		LEFT JOIN track_external_values tr ON tr.track_id=a.track_id AND tr.field=a.field AND tr.operation_id=a.operation_id
+		LEFT JOIN external_snapshots s ON s.id=coalesce(rel.snapshot_id,tr.snapshot_id)
+		LEFT JOIN operations_match_writes w ON w.operation_id=a.operation_id
+		LEFT JOIN external_links g ON g.operation_id=w.match_operation_id AND g.object_id=a.release_id
+			AND g.object_type='release_group_match' AND g.source='musicbrainz'
+		WHERE a.writer_level IS NOT NULL OR EXISTS (SELECT FROM curation_correction_values c
+			WHERE c.operation_id=a.operation_id AND coalesce(c.track_id,c.release_id)=coalesce(a.track_id,a.release_id) AND c.display_field=a.field)
+	) SELECT v.id,v.field,coalesce(v.value #>> '{}','null'),v.value,v.edition,v.group_id,concat_ws('/',o.origin->>'provider_kind',o.origin->>'provider'),
 		coalesce(o.before_state->'fields'->v.field->'effective', correction.before_value, 'null'::jsonb),
 		coalesce(o.after_state->'fields'->v.field->'effective', correction.after_value, 'null'::jsonb)
 		FROM vals v JOIN operations o ON o.id=v.op
@@ -56,13 +72,83 @@ func metricStoredFields(t *testing.T, app *integrationTestApplication) map[strin
 		) correction ON o.operation_type='model_correction' `, func(rows *sql.Rows) {
 		var id, field string
 		var value metricRecordedValue
-		requireCurationOK(t, rows.Scan(&id, &field, &value.value, &value.source, &value.before, &value.after))
+		var raw json.RawMessage
+		requireCurationOK(t, rows.Scan(&id, &field, &value.value, &raw, &value.edition, &value.group, &value.source, &value.before, &value.after))
+		requireCurationOK(t, json.Unmarshal(raw, &value.raw))
 		if fields[id] == nil {
 			fields[id] = map[string]metricRecordedValue{}
 		}
 		fields[id][field] = value
 	})
 	return fields
+}
+
+// 评分以样本标注的发行号与录音号定位原文。具体版本可以保存其中所有外部字段，即使扫描值占据显示层。
+func metricSnapshotValues(t *testing.T, app *integrationTestApplication, edition string) map[string]map[string]any {
+	t.Helper()
+	if edition == "" {
+		return nil
+	}
+	var raw json.RawMessage
+	err := app.database.QueryRowContext(t.Context(), `SELECT body FROM external_snapshots
+ WHERE source='musicbrainz' AND entity_type='release' AND entity_id=$1 ORDER BY fetched_at DESC,request LIMIT 1`, edition).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	requireCurationOK(t, err)
+	var entity musicbrainz.Entity
+	requireCurationOK(t, json.Unmarshal(raw, &entity))
+	recordings := map[string]string{}
+	for _, medium := range entity.Media {
+		for _, tr := range medium.Tracks {
+			if tr.Recording != nil {
+				recordings[tr.ID] = tr.Recording.ID
+			}
+		}
+	}
+	rows, err := musicbrainz.ReleaseFieldValues(raw, recordings, catalog.NormalizeAlbumTypes)
+	requireCurationOK(t, err)
+	values := map[string]map[string]any{}
+	for _, row := range rows {
+		if values[row.TrackID] == nil {
+			values[row.TrackID] = map[string]any{}
+		}
+		var value any
+		requireCurationOK(t, json.Unmarshal(row.Value, &value))
+		values[row.TrackID][row.Field] = value
+	}
+	return values
+}
+
+func (v metricRecordedValue) matchesSnapshot(edition, field string, values map[string]any) bool {
+	want, ok := values[field]
+	return ok && v.edition != "" && v.edition == edition && reflect.DeepEqual(v.raw, want)
+}
+
+// 组级只核对标注的发行组可提供的公共字段。部分曲表只可补类型和首发年份。
+func metricGroupFields(s metricSample, group, rule string) map[string]string {
+	if group == "" {
+		return nil
+	}
+	for _, r := range s.External.Releases {
+		if r.Group != group {
+			continue
+		}
+		fields := map[string]string{"album_types": `["Album"]`}
+		if len(r.Date) >= 4 {
+			fields["year"] = r.Date[:4]
+		}
+		if rule != "partial_subset" && rule != "partial_superset" {
+			fields["title"] = r.GroupTitle
+			artists := map[string]string{}
+			for _, artist := range s.External.Artists {
+				artists[artist.ID] = artist.Name
+			}
+			fields["album_artist"] = metricCreditName(artists, r.Artist, r.Credits)
+		}
+		return fields
+	}
+	return nil
 }
 
 // metricEffectiveFields 用有效值视图读取一个评分对象的必需字段，保留 SQL NULL。
@@ -127,12 +213,14 @@ func metricScoreValues(t *testing.T, app *integrationTestApplication, entries []
 			scores[i].issue(metricIssue{Kind: "missing_link", Target: target, Field: obj.kind, Expected: want, Actual: "未建立"})
 		}
 	}
-	checkFields := func(i int, id, target string, want map[string]string, track bool) {
+	checkFields := func(i int, id, target string, want map[string]string, track bool, snapshot map[string]any, group string, groupFields map[string]string) {
 		actual := fields[id]
 		for _, field := range slices.Sorted(maps.Keys(actual)) {
 			value := actual[field]
 			expected, required := want[field]
-			if required && expected == value.value {
+			groupValue, shared := groupFields[field]
+			if required && expected == value.value || !required && (value.matchesSnapshot(entries[i].sample.Expect.Release, field, snapshot) ||
+				shared && groupValue != "" && groupValue == value.value && group == value.group) {
 				continue
 			}
 			if !required {
@@ -163,7 +251,8 @@ func metricScoreValues(t *testing.T, app *integrationTestApplication, entries []
 			groupMatch = want.Group
 		}
 		checkLinks(i, metricLinkSubject{"release_group_match", e.release}, sample, groupMatch)
-		checkFields(i, e.release, sample, want.Fields, false)
+		snapshot := metricSnapshotValues(t, app, want.Release)
+		checkFields(i, e.release, sample, want.Fields, false, snapshot[""], groupMatch, metricGroupFields(e.sample, groupMatch, scores[i].Match.Rule))
 		for j, id := range e.tracks {
 			var recording string
 			if j < len(want.Recordings) {
@@ -180,7 +269,11 @@ func metricScoreValues(t *testing.T, app *integrationTestApplication, entries []
 			if j < len(want.TrackFields) {
 				expected = want.TrackFields[j]
 			}
-			checkFields(i, id, target, expected, true)
+			var allowed map[string]any
+			if recording != "" {
+				allowed = snapshot[recording]
+			}
+			checkFields(i, id, target, expected, true, allowed, "", nil)
 		}
 		for _, name := range slices.Sorted(maps.Keys(artists[i])) {
 			id := artists[i][name]

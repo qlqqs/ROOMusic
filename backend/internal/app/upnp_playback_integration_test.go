@@ -22,6 +22,7 @@ func TestPostgreSQLUPnPPlayback(t *testing.T) {
 					"UPDATE tracks SET medium_id=(SELECT medium_id FROM tracks WHERE id=$1),position=$2 WHERE id=$3",
 					tracks[0], i+2, track)
 			}
+			refreshFixtureLayers(t, f.integrationTestApplication)
 			f.command(t, &member, d, map[string]any{"command": "set_settings", "settings": map[string]any{
 				"sample_rate": map[string]any{"strategy": "custom", "custom_rate": 48000, "filter": "linear_precise"},
 			}})

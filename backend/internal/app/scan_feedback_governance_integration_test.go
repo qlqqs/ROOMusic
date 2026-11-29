@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -233,6 +234,7 @@ func TestPostgreSQLScanFeedbackGovernanceManualState(t *testing.T) {
 				if kind == "review" || kind == "review_revert" {
 					// 可核对的 missing 依据保持不变；扫描不会把它恢复，也不将已有 missing 再计消失。
 					mustExec(t, app, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind) SELECT $2,m.id,9,'缺失','Pianist',1,r.source_root_id,'a/09.flac','missing',NOW(),'physical' FROM media m JOIN releases r ON r.id=m.release_id WHERE r.id=$1`, a, uuid.New())
+					testsupport.CompleteAttentionFixture(t, app.database, a)
 					token, err := env.store.LoadIssueBasisToken(context.Background(), a, "missing_tracks")
 					if err != nil {
 						t.Fatal(err)

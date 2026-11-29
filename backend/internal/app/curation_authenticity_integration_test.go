@@ -309,6 +309,7 @@ func TestPostgreSQLCurationClassifications(t *testing.T) {
 	mustExec(t, app, `UPDATE releases SET year=2024 WHERE id=$1`, complete)
 	mustExec(t, app, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
  VALUES($1,$2,'image/png',10,10,'local-cover.png','embedded')`, complete, strings.Repeat("b", 64))
+	refreshFixtureLayers(t, app, complete)
 	insert("未知专辑", "未知艺术家", "present")
 	insert("不可见发行", "合成艺人", "missing")
 

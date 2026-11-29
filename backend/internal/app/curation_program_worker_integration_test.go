@@ -23,9 +23,11 @@ func TestPostgreSQLCurationProgramGates(t *testing.T) {
 	for _, name := range []string{"disabled", "inactive_enabler", "paused", "scan", "pause_during_lookup", "scan_during_lookup"} {
 		t.Run(name, func(t *testing.T) {
 			f := newProgramFixture(t)
-			_, r := f.tagged(t)
+			track, r := f.tagged(t)
+			mustExec(t, f.application, `UPDATE tracks SET lyrics='已有本地歌词',lyrics_source='vorbis_lyrics' WHERE id=$1`, track)
 			mustExec(t, f.application, `DELETE FROM track_identifiers`)
 			mustExec(t, f.application, `UPDATE releases SET barcode=$2 WHERE id=$1`, f.a, r.Barcode)
+			refreshFixtureLayers(t, f.application, f.a)
 			f.source.barcode[r.Barcode] = []sources.Release{{ID: r.ID}}
 			if name != "disabled" {
 				f.enable(t)

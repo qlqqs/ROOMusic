@@ -101,6 +101,7 @@ func TestPostgreSQLCurationModelPlan(t *testing.T) {
 			item := modelPending(t, f.curationFixture, f.a, "release_match", modelDigest(t, f))
 			if code == "item_stale" {
 				mustExec(t, f.application, `UPDATE releases SET barcode='12345' WHERE id=$1`, f.a)
+				refreshFixtureLayers(t, f.application, f.a)
 			}
 			_, _, before := f.state(t, f.a)
 			matcher := program.NewModelMatcher(f.application.database, f.writer, f.gate)
@@ -126,6 +127,7 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 	other := programString(t, f.application, `SELECT id FROM releases WHERE group_id=$1`, otherGroup)
 	curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(other, "", curationCLink("release_group", otherGroup, remote.Group.ID)))
 	mustExec(t, f.application, `UPDATE releases SET label='扫描厂牌' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, f.application, f.a)
 	conversation := modelConversation(t, f.curationFixture)
 	item := modelClaim(t, f.curationFixture, conversation, modelPending(t, f.curationFixture, f.a, "release_match", modelDigest(t, f)))
 	ctx := t.Context()
@@ -153,7 +155,8 @@ func TestPostgreSQLCurationModelApply(t *testing.T) {
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, f.a, remote.ID)
 	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, track, remote.Media[0].Tracks[0].RecordingID)
 	f.assertCount(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='barcode' AND text_value=$2`, f.a, remote.Barcode)
-	f.assertCount(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND field='label' AND value=to_jsonb($2::text)`, f.a, remote.Labels[0].Name)
+	f.assertCount(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND label='扫描厂牌'`, f.a)
 	f.assertCount(t, 1, `SELECT count(*) FROM releases WHERE id=$1 AND group_id=$2`, f.a, otherGroup)
 
 	state := f.assertRelease(t, f.a, "matched", "model")
@@ -188,6 +191,7 @@ func TestPostgreSQLCurationModelRecording(t *testing.T) {
 	ctx := t.Context()
 	track, _ := externalTrack(t, f.application, f.a)
 	mustExec(t, f.application, `UPDATE tracks SET title='夏夜',artist='Artist A',duration_seconds=100 WHERE id=$1`, track)
+	refreshFixtureLayers(t, f.application, f.a)
 	duration := int64(100000)
 	recording := sources.Recording{ID: uuid.New(), Title: "夏夜", LengthMS: &duration, Artists: []sources.Credit{{Name: "Artist A"}}}
 	f.source.recordings[recording.ID] = recording

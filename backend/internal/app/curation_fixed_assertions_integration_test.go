@@ -404,13 +404,14 @@ func TestPostgreSQLCurationFixedScoring(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Cleanup(func() {
+			defer func() {
 				mustExec(t, app, `DELETE FROM external_links`)
 				mustExec(t, app, `DELETE FROM release_external_values`)
 				mustExec(t, app, `DELETE FROM release_corrections`)
 				mustExec(t, app, `DELETE FROM track_external_values`)
 				mustExec(t, app, `DELETE FROM curation_work_states`)
-			})
+				refreshFixtureLayers(t, app)
+			}()
 			tc.run(t)
 		})
 	}

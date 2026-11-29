@@ -70,14 +70,14 @@ func TestPostgreSQLFieldProjectionMergeTriggers(t *testing.T) {
 func TestPostgreSQLFieldProjectionGroupTriggers(t *testing.T) {
 	f := newConfiguredCorrectionGroupFixture(t)
 	app := f.application
-	a := seedCorrectionGroupRelease(t, f, correctionGroupKey, correctionGroupArtist, "Deluxe Edition")
-	b := seedCorrectionGroupRelease(t, f, correctionGroupKey, correctionGroupArtist, "Anniversary Edition")
+	a, b := seedCorrectionGroupPair(t, f, correctionGroupKey, correctionGroupArtist)
 	// 两版扫描名均不同于模型入口名，撤销时可观测程序层是否恢复。
 	a.title = "独立现场名称 (Deluxe Edition)"
 	b.title = "独立选集名称 (Anniversary Edition)"
 	for _, r := range []correctionGroupRelease{a, b} {
 		mustExec(t, app, `UPDATE releases SET title=$2 WHERE id=$1`, r.id, r.title)
 	}
+	refreshFixtureLayers(t, app, a.id, b.id)
 	t.Run("join", func(t *testing.T) {
 		completeCorrectionGroupPair(t, f, a, b)
 		requireCorrectionGroup(t, f, b, a.group)
