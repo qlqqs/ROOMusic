@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -119,6 +120,7 @@ func TestPostgreSQLScanFieldVotesConflictAndCorrection(t *testing.T) {
 		t.Fatalf("连续首数的 2:2 标题平票 = %+v，期望一张未知专辑", releases)
 	}
 	id := releases[0].ID
+	testsupport.CompleteAttentionFixture(t, f.database, id)
 	assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1::uuid AND label IS NULL`, 1, id)
 	assertDatabaseCount(t, f, `SELECT count(*) FROM release_field_decisions WHERE release_id=$1::uuid AND field_key IN ('title','label')
 		AND selected_value IS NULL AND reason='tied_candidates' AND action='uncertain_apply' AND candidates='["Alpha","Beta"]'::jsonb`, 2, id)
@@ -136,7 +138,11 @@ func TestPostgreSQLScanFieldVotesConflictAndCorrection(t *testing.T) {
 		var fields []string
 		for _, field := range issues.Fields {
 			fields = append(fields, field.Field)
-			if field.Value != nil || field.ReasonCode == nil || *field.ReasonCode != "tied_candidates" ||
+			var wantValue *string
+			if field.Field == "title" {
+				wantValue = &releases[0].Title
+			}
+			if !reflect.DeepEqual(field.Value, wantValue) || field.ReasonCode == nil || *field.ReasonCode != "tied_candidates" ||
 				!slices.Equal(field.Candidates, []string{"Alpha", "Beta"}) || field.Status != governance.IssueStatusOpen {
 				t.Errorf("平票字段问题 = %+v", field)
 			}
@@ -272,6 +278,7 @@ func TestPostgreSQLScanTrackNumbersAcrossReaders(t *testing.T) {
 		}
 	}
 
+	testsupport.CompleteAttentionFixture(t, f.database, release)
 	// 缺失明细也要按内部次序取三首，并只返回真实曲号。
 	for _, path := range []string{paths[0], paths[4], paths[5]} {
 		if err := os.Remove(filepath.Join(root.Path, path)); err != nil {

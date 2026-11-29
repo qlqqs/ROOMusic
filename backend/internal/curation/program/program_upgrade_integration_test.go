@@ -33,6 +33,7 @@ func TestPostgreSQLProgramRuleUpgradeUsesExistingID(t *testing.T) {
 			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id
 				WHERE m.release_id=$1 AND t.source_status='present' ORDER BY t.position LIMIT 1`, f.releaseID).Scan(&trackID))
 			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
+			f.refreshLayers(t, f.releaseID)
 			transitions := map[string]struct{ kind, objectID, externalID string }{
 				"release":       {"release", f.releaseID, f.remote.ID},
 				"recording":     {"track", trackID, f.remote.Media[0].Tracks[0].RecordingID},
@@ -102,6 +103,7 @@ func TestPostgreSQLProgramFileDigestChanges(t *testing.T) {
 	before := read()
 	f.exec(t, `UPDATE releases SET title='重新解析的同一文件' WHERE id=$1`, release)
 	f.exec(t, `UPDATE tracks SET title='重新解析的曲名' WHERE id=$1`, first)
+	f.refreshLayers(t, release)
 	projected := read()
 	if projected.FileDigest != before.FileDigest || ReleaseDigest(projected) == ReleaseDigest(before) {
 		t.Fatalf("仅解析值改动时，文件摘要 %q → %q，输入摘要 %q → %q",

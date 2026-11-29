@@ -83,6 +83,7 @@ func TestPostgreSQL模型提交部分吻合补读异组(t *testing.T) {
 					releaseID, id, track.Position, track.Title, original.Artists[0].Name, f.rootID)
 			}
 			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, releaseID)
+			f.refreshLayers(t, releaseID)
 			evidence, err := f.writer.LoadCurationEvidence(ctx, []string{releaseID})
 			requirePendingRefreshOK(t, err)
 			localEvidence := evidence[releaseID]

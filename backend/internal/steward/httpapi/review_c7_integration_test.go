@@ -737,6 +737,21 @@ func (s *c7MutateReviewStore) FinishPlanItem(ctx context.Context, user, id strin
 	}
 	return nil
 }
+func (f *c7API) changeScanTitle(ctx context.Context, id, title string) error {
+	tx, err := f.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE releases SET title=$2 WHERE id=$1`, id, title); err != nil {
+		return err
+	}
+	if err := governance.RefreshFieldLayers(ctx, tx, []string{id}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func TestPostgreSQLStewardHTTPC7SnapshotBinding(t *testing.T) {
 	for _, name := range []string{"evidence", "plan", "review_expired", "policy_version", "review_decision", "after_first_evidence", "after_first_expiry"} {
 		t.Run(name, func(t *testing.T) {
@@ -758,7 +773,7 @@ func TestPostgreSQLStewardHTTPC7SnapshotBinding(t *testing.T) {
 				var err error
 				switch name {
 				case "evidence":
-					_, err = f.db.Exec(`UPDATE releases SET artist='C7 外部变更' WHERE id=$1`, f.releases[0])
+					err = f.changeScanTitle(t.Context(), f.releases[0], "C7 外部变更")
 				case "plan":
 					_, err = f.db.Exec(`UPDATE steward_plan_items SET input=jsonb_set(input,'{basis,note}','"C7 外部方案变更"') WHERE plan_id=$1`, review.PlanID)
 				case "review_expired":
@@ -779,7 +794,7 @@ func TestPostgreSQLStewardHTTPC7SnapshotBinding(t *testing.T) {
 					}
 					var err error
 					if name == "after_first_evidence" {
-						_, err = f.db.Exec(`UPDATE releases SET artist='C7 外部变更' WHERE id=$1`, f.releases[1])
+						err = f.changeScanTitle(t.Context(), f.releases[1], "C7 外部变更")
 					} else {
 						_, err = f.db.Exec(`UPDATE steward_reviews SET expires_at=now()-interval '1 second' WHERE plan_id=$1`, item.PlanID)
 					}
@@ -803,7 +818,11 @@ func TestPostgreSQLStewardHTTPC7SnapshotBinding(t *testing.T) {
 				t.Errorf("绑定失配仍执行 operations=%d want=%d", f.count(t), wantOps)
 			}
 			pending := p.Items[len(p.Items)-1]
-			if pending.Decision != "pending" || pending.OperationID != nil || f.title(t, f.releases[len(p.Items)-1]) != "原名" {
+			wantTitle := "原名"
+			if name == "evidence" || name == "after_first_evidence" {
+				wantTitle = "C7 外部变更"
+			}
+			if pending.Decision != "pending" || pending.OperationID != nil || f.title(t, f.releases[len(p.Items)-1]) != wantTitle {
 				t.Errorf("失配项已执行：%+v", pending)
 			}
 			f.assertReviewWire(t, 1, "synthetic-model")

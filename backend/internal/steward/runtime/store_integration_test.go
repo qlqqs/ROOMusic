@@ -20,11 +20,11 @@ import (
 	"github.com/qlqq/roomusic/backend/migrations"
 )
 
-func runtimeDatabase(t *testing.T) (*sql.DB, *Store, string, string) {
+func runtimeDatabase(t *testing.T, options ...postgres.OpenOption) (*sql.DB, *Store, string, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	db, err := postgres.Open(ctx, postgrestest.NewSchema(t, "steward_store_"))
+	db, err := postgres.Open(ctx, postgrestest.NewSchema(t, "steward_store_"), options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,20 +251,26 @@ func TestPostgreSQLStewardAllowlistCRUD(t *testing.T) {
 		t.Fatal("delete left entry")
 	}
 }
-func TestPostgreSQLStewardMigration51UpgradeRollbackRoundTrip(t *testing.T) {
-	scoped := postgrestest.NewSchema(t, "steward_migration_")
+func runtimeMigrationFiles(t *testing.T, version int) fstest.MapFS {
+	t.Helper()
 	files := fstest.MapFS{}
 	names, err := fs.ReadDir(migrations.Files, ".")
 	mustStore(t, err)
 	for _, entry := range names {
 		v, err := strconv.Atoi(entry.Name()[:4])
 		mustStore(t, err)
-		if v <= 50 {
+		if v <= version {
 			raw, err := migrations.Files.ReadFile(entry.Name())
 			mustStore(t, err)
 			files[entry.Name()] = &fstest.MapFile{Data: raw}
 		}
 	}
+	return files
+}
+
+func TestPostgreSQLStewardMigration51UpgradeRollbackRoundTrip(t *testing.T) {
+	scoped := postgrestest.NewSchema(t, "steward_migration_")
+	files := runtimeMigrationFiles(t, 50)
 	ctx := context.Background()
 	db, err := postgres.Open(ctx, scoped, postgres.WithMigrationFS(files))
 	mustStore(t, err)

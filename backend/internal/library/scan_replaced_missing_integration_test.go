@@ -5,6 +5,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -184,6 +185,7 @@ func TestPostgreSQLScanMissingCountsExcludeReplacedPaths(t *testing.T) {
 	live := presentTrackIDs(t, f, root.ID)[path]
 	release := releaseOfTrack(t, f, live)
 	catalogStore := catalog.NewStore(f.database)
+	testsupport.CompleteAttentionFixture(t, f.database, release)
 	before, err := catalogStore.LoadReleaseSummary(t.Context(), release)
 	directoryOK(t, err)
 	replaced := addMissingSource(t, f, root, path, historicalSource{release: release})

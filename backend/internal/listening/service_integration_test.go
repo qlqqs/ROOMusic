@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -319,6 +320,7 @@ func TestPostgreSQLRecentReleasesAreNewestFirstOncePerRelease(t *testing.T) {
 	a1, a2 := fixture.track(t, first, "A1", 200), fixture.track(t, first, "A2", 200)
 	b1 := fixture.track(t, second, "B1", 200)
 	c1 := fixture.track(t, third, "C1", 200)
+	testsupport.RefreshFieldLayers(t, fixture.database, first.releaseID, second.releaseID, third.releaseID)
 
 	fixture.playAt(t, user, a1, baseTime)
 	fixture.playAt(t, user, b1, baseTime.Add(10*time.Minute)) // 同一首的较早一次不影响结果

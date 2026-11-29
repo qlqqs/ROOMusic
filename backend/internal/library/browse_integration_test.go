@@ -107,12 +107,12 @@ func TestPostgreSQLLibraryBrowseDirectoryOwners(t *testing.T) {
 	root := insertScannerRoot(t, f, "browse-owners")
 	service := scannerTestApplication(f)
 	const (
-		ordinary = "普通发行"
+		ordinary = "Album"
 		cue      = "分轨发行"
 		missing  = "Ordinary/02-missing.flac"
 	)
-	writeLyricsFLAC(t, root, "Ordinary/01.flac", 1, 3, "ALBUM="+ordinary, "DISCNUMBER=2")
-	writeLyricsFLAC(t, root, missing, 2, 4, "ALBUM="+ordinary, "DISCNUMBER=2")
+	writeLyricsFLAC(t, root, "Ordinary/01.flac", 1, 3, "DISCNUMBER=2")
+	writeLyricsFLAC(t, root, missing, 2, 4, "DISCNUMBER=2")
 	writeFixtureFile(t, root, "Ordinary/cover.png", pngArtworkOfWidth(5))
 	writeFixtureFile(t, root, "Ordinary/unrelated.bin", []byte("合成其他文件"))
 	writeAudio(t, root, "Audio/image.flac", audioFile{seed: 3, title: "Image", album: cue, track: 1})

@@ -29,6 +29,7 @@ func TestPostgreSQLProgramRule114BarcodeUpgrade(t *testing.T) {
 	releaseID, _ := f.release(t, title, artist)
 	f.exec(t, `UPDATE releases SET curation_confirmed=true,media_type='web',barcode=$2 WHERE id=$1`, releaseID, localBarcode)
 	f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, releaseID)
+	f.refreshLayers(t, releaseID)
 
 	now := time.Date(2026, 1, 4, 13, 0, 0, 0, time.UTC)
 	oldChecked := now.Add(-time.Hour)

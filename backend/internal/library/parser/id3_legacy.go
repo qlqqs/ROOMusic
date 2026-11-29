@@ -21,6 +21,32 @@ func rememberID3Text(o *AudioObservation, field string, raw []byte) {
 	o.LegacyText[field] = bytes.Clone(raw)
 }
 
+// ID3 的编码字节为零时，标题和专辑可能全由 Latin-1 控制字符组成。
+// 按原字节选键，保留整张发行解码所需的证据，展示值仍沿用有界文本规则。
+func setID3TextTag(o *AudioObservation, key, value string, encoding byte) error {
+	if encoding != 0 {
+		return setAudioTag(o, key, value)
+	}
+	o.markLatinArtist(key, value)
+	name := tagName(key)
+	spec := audioTagKeys[name]
+	if spec.field == "title" || spec.field == "album" {
+		raw := latinBytes(value)
+		if len(raw) <= metadata.MaxTextBytes && metadata.SuspectLegacyText(raw) {
+			if o.selectTag(spec, name, value) {
+				rememberID3Text(o, spec.field, raw)
+				if spec.field == "title" {
+					o.Title = metadata.BoundedText(value)
+				} else {
+					o.Album = metadata.BoundedText(value)
+				}
+			}
+			return nil
+		}
+	}
+	return setAudioTag(o, key, value)
+}
+
 func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation, project bool) error {
 	var tag [128]byte
 	if size < int64(len(tag)) {

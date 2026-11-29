@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/migrations"
@@ -39,7 +40,7 @@ func TestC6ReplayStopsBeforeAwaitingConfirmation(t *testing.T) {
 	}
 }
 func TestPostgreSQLStewardC6Migration54RoundTrip(t *testing.T) {
-	db, s, user, _ := runtimeDatabase(t)
+	db, s, user, _ := runtimeDatabase(t, postgres.WithMigrationFS(runtimeMigrationFiles(t, 64)))
 	ctx := context.Background()
 	c, err := s.CreateConversation(ctx, user, "C6 旧会话", "model")
 	mustStore(t, err)
@@ -65,11 +66,6 @@ func TestPostgreSQLStewardC6Migration54RoundTrip(t *testing.T) {
 	down64, err := migrations.Files.ReadFile("0064_auto_curation_model.down.sql")
 	mustStore(t, err)
 	up64, err := migrations.Files.ReadFile("0064_auto_curation_model.sql")
-	mustStore(t, err)
-	// 0112 建立的版本对应视图依赖 0054 添加的 operations.origin。
-	down112, err := migrations.Files.ReadFile("0112_edition_matches.down.sql")
-	mustStore(t, err)
-	_, err = db.Exec(string(down112))
 	mustStore(t, err)
 	_, err = db.Exec(string(down64))
 	mustStore(t, err)
