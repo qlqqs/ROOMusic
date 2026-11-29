@@ -94,6 +94,11 @@ export type FakePlanItem = {
   changes: { field: string; before: unknown; after: unknown }[];
   revertible: boolean;
   basis?: { source: "local" | "external" | "mixed"; note: string } | null;
+  /** 接口工具按动作显示的字段（label 是动作文字）。 */
+  label?: string;
+  icon?: string;
+  params?: { label: string; value: string }[];
+  statement?: string;
 };
 
 /** 审查（C7）：形状与运行事件 review_finished、会话详情里方案的 review 一致。 */

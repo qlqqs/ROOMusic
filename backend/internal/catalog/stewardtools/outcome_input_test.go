@@ -15,7 +15,7 @@ import (
 
 func TestStewardToolOutcomeInputRejectsModelValues(t *testing.T) {
 	const id = "a0000000-0000-4000-8000-000000000001"
-	definitions := append(governancetools.StewardTools(nil, nil), apitools.Definitions(nil, nil, nil)...)
+	definitions := append(governancetools.StewardTools(nil, nil), apitools.Definitions(nil, nil, nil, nil)...)
 	caller := tool.Caller{User: identity.User{ID: id, Role: "admin"}, Source: tool.SourceChat}
 	for _, tc := range []struct {
 		name, kind string

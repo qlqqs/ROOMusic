@@ -92,6 +92,24 @@
   font-weight: 600;
 }
 
+/* 接口工具的动作图标：与动作文字同色，贴在文字前。 */
+.toolIcon {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: -2px;
+  color: var(--color-accent-700);
+}
+
+/* 接口工具的理由：正文段落，左侧细线与参数区分。 */
+.statement {
+  margin: 2px 0 0;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--color-divider);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .target {
   min-width: 0;
   color: var(--text-secondary);

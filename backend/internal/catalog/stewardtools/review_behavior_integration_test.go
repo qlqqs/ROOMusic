@@ -72,7 +72,7 @@ func TestPostgreSQLStewardReviewMusicBrainzNameAdoption(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 	registry := tool.NewRegistry()
-	for _, definition := range apitools.Definitions(mux, logger, NameAdoptionPreview(catalog.NewStore(db))) {
+	for _, definition := range apitools.Definitions(mux, logger, NameAdoptionPreview(catalog.NewStore(db)), nil) {
 		if definition.Name == toolName || definition.Name == "call_api" {
 			if err := registry.Register(definition); err != nil {
 				t.Fatal(err)

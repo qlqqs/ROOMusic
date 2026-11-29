@@ -23,7 +23,7 @@ func TestC7ReviewSelectMatchUsesIrreversiblePolicy(t *testing.T) {
 	})
 	logger := slog.New(slog.DiscardHandler)
 	registry := tool.NewRegistry()
-	for _, definition := range apitools.Definitions(mux, logger, nil) {
+	for _, definition := range apitools.Definitions(mux, logger, nil, nil) {
 		if definition.Name == name || definition.Name == "call_api" {
 			if err := registry.Register(definition); err != nil {
 				t.Fatal(err)

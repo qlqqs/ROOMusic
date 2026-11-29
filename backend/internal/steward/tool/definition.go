@@ -89,6 +89,12 @@ type Change struct {
 	After  any    `json:"after"`
 }
 
+// Param 是已经格式化的方案参数。
+type Param struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 // UserField 在确认卡填写，值只存在于确认请求的内存中。
 type UserField struct {
 	Name     string `json:"name"`
@@ -101,6 +107,9 @@ type UserField struct {
 
 // Preview 是只读计算的展示快照，执行器仍负责最终校验。
 type Preview struct {
+	Icon       string      `json:"icon,omitempty"`
+	Params     []Param     `json:"params,omitempty"`
+	Statement  string      `json:"statement,omitempty"`
 	Outcome    *Outcome    `json:"outcome,omitempty"`
 	Label      string      `json:"label,omitempty"`
 	Sensitive  bool        `json:"sensitive,omitempty"`

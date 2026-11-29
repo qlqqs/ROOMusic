@@ -172,7 +172,7 @@ func (s *runState) cancelPendingCalls(ctx context.Context, items []PlanItem) err
 		if err != nil {
 			return err
 		}
-		s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: item.CallID, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Status: "failed", Output: output, Untrusted: item.Untrusted, ErrorCode: code}})
+		s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: item.CallID, Label: s.definitions[item.Tool].Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Status: "failed", Output: output, Untrusted: item.Untrusted, ErrorCode: code}})
 	}
 	return nil
 }
@@ -234,7 +234,11 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 		output := tool.Result{}
 		code := ""
 		started := time.Now()
-		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Write: item.Decision == "accepted", Name: item.Tool, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Input: item.Input}})
+		label := item.Label
+		if info := s.DeferredToolInfo(item.Tool); info != nil {
+			label = info.Label
+		}
+		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Write: item.Decision == "accepted", Name: item.Tool, Label: label, Sensitive: item.Sensitive, UserFields: item.UserFields, Input: item.Input}})
 		executionInput := s.planRevisions.before(item).executionInput(item)
 		if item.Decision == "accepted" {
 			caller := s.params.Caller
@@ -319,7 +323,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 			}
 		}
 		s.logger.InfoContext(context.WithoutCancel(ctx), "管家工具结束", "event", "steward.tool.finished", "message", "管家工具结束", "tool", item.Tool, "status", status, "error_code", code, "duration_ms", duration)
-		s.sink(Event{Type: EventToolFinished, ToolFinished: &ToolFinished{CallID: item.CallID, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: item.Untrusted, ErrorCode: code}})
+		s.sink(Event{Type: EventToolFinished, ToolFinished: &ToolFinished{CallID: item.CallID, Label: label, Sensitive: item.Sensitive, UserFields: item.UserFields, Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: item.Untrusted, ErrorCode: code}})
 	}
 	return nil
 }

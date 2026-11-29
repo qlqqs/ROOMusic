@@ -28,7 +28,7 @@ func apiReplayRegistry(t *testing.T) *tool.Registry {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"synthetic":true}`) })
 	}
 	registry := runtimeRegistry(t)
-	for _, definition := range apitools.Definitions(mux, nil, nil) {
+	for _, definition := range apitools.Definitions(mux, nil, nil, nil) {
 		if err := registry.Register(definition); err != nil {
 			t.Fatal(err)
 		}
