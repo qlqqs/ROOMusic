@@ -34,8 +34,7 @@ func TestPostgreSQLProgramRule116DrainsReleaseQueue(t *testing.T) {
 
 func assertLegacyReleaseUpgradeDrainsQueue(t *testing.T, oldVersion int16) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	f := newPendingRefreshFixture(t)
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 	_, err := f.writer.SetSettings(ctx, f.adminID, true)
@@ -73,7 +72,9 @@ func assertLegacyReleaseUpgradeDrainsQueue(t *testing.T, oldVersion int16) {
 		releases = append(releases, id)
 	}
 
-	requirePendingRefreshOK(t, w.drainQueues(ctx, []string{"release"}))
+	drainCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	requirePendingRefreshOK(t, w.drainQueues(drainCtx, []string{"release"}))
 	states, err := curation.LoadWorkStates(ctx, f.db, "release", releases)
 	requirePendingRefreshOK(t, err)
 	for i, status := range statuses {

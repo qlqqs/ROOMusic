@@ -338,8 +338,7 @@ func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
 	f := newEditionReviewFixture(t, editionReviewCase{
 		trigger: "规则升级", identifier: "catalog_number", leaveUnprojected: true,
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	ctx := t.Context()
 
 	f.edition.Labels = []sources.Label{{Name: "合成雨林音乐制作有限公司", CatalogNumber: "H 011"}}
 	f.query.byCatalog = editionPage(f.edition)
@@ -395,7 +394,9 @@ func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
 	f.count(t, 3, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=ANY($1::uuid[])
 		AND match_rule_version=$2 AND requery_match_version IS NULL AND next_attempt_at=$3`, ids, previous, group.NextAttemptAt)
 
-	requirePendingRefreshOK(t, f.worker.refreshQueueProjection(ctx))
+	queueCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	requirePendingRefreshOK(t, f.worker.refreshQueueProjection(queueCtx))
 	f.count(t, 2, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=ANY($1::uuid[])
 		AND match_rule_version=$2 AND requery_match_version=$3 AND needs_work`, ids[:2], previous, MatchRuleVersion)
 	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
@@ -404,7 +405,7 @@ func TestPostgreSQLProgramEditionUpgradeProjection(t *testing.T) {
 		t.Fatalf("投影应只登记重查，查源记录 %v", f.query.lookups)
 	}
 
-	requirePendingRefreshOK(t, f.worker.drainQueues(ctx, []string{"release"}))
+	requirePendingRefreshOK(t, f.worker.drainQueues(queueCtx, []string{"release"}))
 	f.assertReplaced(t, "catalog_number")
 	f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2 AND checked_at=$3`, uncertain, uncertainOwner, f.now)
 	f.count(t, 1, `SELECT count(*) FROM curation_work_states

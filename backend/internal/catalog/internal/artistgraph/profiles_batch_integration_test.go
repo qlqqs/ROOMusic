@@ -75,6 +75,15 @@ func TestPostgreSQLArtistGraphProfileDensityProbeDoesNotLimitVotes(t *testing.T)
 		t.Fatalf("密集路径漏了探测预算之后的票：%q", got)
 	}
 	id := f.text(`SELECT initial_artist_id::text FROM artist_name_keys WHERE normalized_key='beyonce'`)
+	// 第4097轨缺失时两种写法平票。可见性直接取 tracks，复用刚生成的署名投影。
+	f.exec(`UPDATE tracks SET source_status='missing' WHERE id='10000000-0000-4000-8000-000000004097'`)
+	if err := artistgraph.RefreshProfiles(f.ctx, f.tx, []string{id}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.profile("beyonce"); got != "Beyonce" {
+		t.Fatalf("密集路径没有扣除非present票：%q", got)
+	}
+	f.exec(`UPDATE tracks SET source_status='present' WHERE id='10000000-0000-4000-8000-000000004097'`)
 	// 同一轨跨两角色仍只给Beyonce一票；本批另一个身份不能串票。
 	f.exec(`INSERT INTO track_credits(track_id,role,name,position)
  VALUES('10000000-0000-4000-8000-000000000002','composer','Beyonce',1),
@@ -128,16 +137,8 @@ func TestPostgreSQLArtistGraphProfileDensityProbeDoesNotLimitVotes(t *testing.T)
 		}
 	}
 	f.exec(`UPDATE releases SET artist='',album_artist='' WHERE id=$1::uuid`, f.release)
-	f.refresh()
-	f.exec(`UPDATE tracks SET source_status='missing' WHERE id='10000000-0000-4000-8000-000000004097'`)
-	if err := artistgraph.RefreshProfiles(f.ctx, f.tx, []string{id}); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.profile("beyonce"); got != "Beyonce" {
-		t.Fatalf("密集路径没有扣除非present票：%q", got)
-	}
 	f.exec(`DELETE FROM track_credits WHERE track_id='10000000-0000-4000-8000-000000000002'`)
-	f.exec(`UPDATE tracks SET artist='' WHERE id='10000000-0000-4000-8000-000000004097'`)
+	f.exec(`UPDATE tracks SET source_status='missing',artist='' WHERE id='10000000-0000-4000-8000-000000004097'`)
 	f.refresh()
 	if n := f.count(`SELECT count(*) FROM artist_effective_credits WHERE artist_id=$1::uuid`, id); n != 4096 {
 		t.Fatalf("稀疏边界事实数量：%d", n)

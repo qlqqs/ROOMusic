@@ -222,8 +222,10 @@ func TestPostgreSQLTrackIdentifiersCommonVersionUpgrade(t *testing.T) {
 		t.Fatalf("升级前应有两轨、两条解析缓存与两个候选，实际 %d/%d/%d", len(before), len(cacheBefore), len(statesBefore))
 	}
 	for _, path := range []string{flac, mp3} {
-		if entry := cacheBefore[path]; entry.ParserVersion != "c3.f1" || len(entry.Observation.Identifiers) != 0 {
-			t.Fatalf("升级前 %s 应使用 c3.f1 缓存且无标识，实际 %+v", path, entry)
+		currentVersion := parser.CacheVersion(filepath.Ext(path))
+		oldVersion := strings.Replace(currentVersion, "c"+strconv.Itoa(parser.CommonVersion)+".", "c3.", 1)
+		if entry := cacheBefore[path]; entry.ParserVersion != oldVersion || len(entry.Observation.Identifiers) != 0 {
+			t.Fatalf("升级前 %s 应使用 %s 缓存且无标识，实际 %+v", path, oldVersion, entry)
 		}
 		requireScannedIdentifiers(t, fixture, before[path].ID)
 	}
