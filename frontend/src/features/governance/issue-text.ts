@@ -5,7 +5,6 @@ import type { IssueCategory } from "./issues-search";
 export const issueCategoryLabels: Readonly<Record<IssueCategory, string>> = {
   fields: "字段",
   uncertain: "拿不准的字段",
-  model_external_mismatch: "模型与外部不一致",
   model_rejected: "模型修正未通过核对",
   grouping: "归组",
   missing_tracks: "缺失曲目",

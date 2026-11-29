@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -159,20 +160,38 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		}
 		return tx.Commit()
 	}
+	item := rebuilt[pos]
+	checks := CheckFillAnswers(item, answers)
+	err = storeCheckedCorrection(ctx, tx, item, checks, correctionCompletion{
+		actor: actor, batch: batch, model: model, operationKey: DerivedKey(run, item.ID),
+		previousOwner: previousOwner, compare: redo, modelAttempt: true,
+	})
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type correctionCompletion struct {
+	actor, batch, model, operationKey, previousOwner string
+	compare, modelAttempt                            bool
+}
+
+// 调用方持有目录写锁和范围行锁。模型完成与本地复核共用整轮替换和投影刷新。
+func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, checks []FillCheck, completion correctionCompletion) error {
+	ids := fillMembers(item)
 	beforeEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
 	if err != nil {
 		return err
 	}
-	item := rebuilt[pos]
-	checks := CheckFillAnswers(item, answers)
 	values := correctionWrites(item, checks)
 	var owner string
 	if len(values) > 0 {
-		spec := operations.Spec{Type: correctionMode, ActorID: actor, Key: DerivedKey(run, item.ID), BatchID: batch, Fingerprint: operations.Fingerprint([]any{item.ID, item.Digest, checks}), Origin: &operations.Origin{Source: "curation", ProviderKind: "model", Provider: NormalizeProvider(model), Mode: correctionMode}}
+		spec := operations.Spec{Type: correctionMode, ActorID: completion.actor, Key: completion.operationKey, BatchID: completion.batch, Fingerprint: operations.Fingerprint([]any{item.ID, item.Digest, checks}), Origin: &operations.Origin{Source: "curation", ProviderKind: "model", Provider: NormalizeProvider(completion.model), Mode: correctionMode}}
 		if err = checkExternalWriter(ctx, tx, spec); err != nil {
 			return err
 		}
-		compare := redo && previousOwner != ""
+		compare := completion.compare && completion.previousOwner != ""
 		res, _, err := operations.RunInTx(ctx, tx, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
 			if compare {
 				if _, err := tx.ExecContext(ctx, "SAVEPOINT correction_redo_values"); err != nil {
@@ -191,7 +210,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 				changed = append(changed, operations.Target{Type: "release", ID: v.release})
 			}
 			if compare {
-				unchanged, err := compareCorrectionRedoValues(ctx, tx, previousOwner, op)
+				unchanged, err := compareCorrectionRedoValues(ctx, tx, completion.previousOwner, op)
 				if err != nil {
 					return operations.Outcome{}, err
 				}
@@ -221,7 +240,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		})
 		switch {
 		case errors.Is(err, errUnchangedCorrection):
-			owner = previousOwner
+			owner = completion.previousOwner
 		case err == nil, errors.Is(err, errNoCorrection):
 			owner = res.OperationID
 		default:
@@ -232,15 +251,15 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=least(3,attempts+1),result=$3,model=$4,operation_id=nullif($5,'')::uuid,
- finished_at=now(),run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,redo_requested_at=NULL WHERE directory_key=$1 AND run_id=$2`, item.ID, run, raw, model, owner)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=CASE WHEN $2 THEN least(3,attempts+1) ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
+ finished_at=CASE WHEN $2 THEN now() ELSE finished_at END,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,redo_requested_at=NULL WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion)
 	if err != nil {
 		return err
 	}
 	if err = governance.RefreshFieldLayers(ctx, tx, ids); err != nil {
 		return err
 	}
-	if err = refreshCorrectionFieldOwners(ctx, tx, []string{previousOwner, owner}, ""); err != nil {
+	if err = refreshCorrectionFieldOwners(ctx, tx, []string{completion.previousOwner, owner}, ""); err != nil {
 		return err
 	}
 	afterEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
@@ -250,13 +269,10 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err = requeueCorrectionChanges(ctx, tx, beforeEvidence, afterEvidence); err != nil {
 		return err
 	}
-	if err = refreshCorrectionGroups(ctx, tx, ids, true, batch); err != nil {
+	if err = refreshCorrectionGroups(ctx, tx, ids, true, completion.batch); err != nil {
 		return err
 	}
-	if err = updateCorrectionGate(ctx, tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return updateCorrectionGate(ctx, tx)
 }
 
 func requeueCorrectionChanges(ctx context.Context, tx *sql.Tx, beforeEvidence, afterEvidence map[string]catalog.CurationEvidence) error {
@@ -293,7 +309,7 @@ func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, previous, curr
 	return unchanged, err
 }
 
-func correctionIntent(field, value string) (catalog.CorrectionIntent, error) {
+func correctionIntent(field, value string, albumTypes []string) (catalog.CorrectionIntent, error) {
 	intent := catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: metadata.NormalizeValue(value)}
 	switch field {
 	case "year":
@@ -303,17 +319,24 @@ func correctionIntent(field, value string) (catalog.CorrectionIntent, error) {
 		}
 		intent.Value = year
 	case "album_types":
-		types := []string{value}
-		if normalized, ok := metadata.NormalizeAlbumTypes(types); ok {
-			types = normalized
+		if albumTypes == nil {
+			// 升级前的单值按当时的显示值撤销。
+			albumTypes = []string{value}
+			if types, ok := metadata.NormalizeAlbumTypes(albumTypes); ok {
+				albumTypes = types
+			}
 		}
-		intent.Value = types
+		intent.Value = albumTypes
 	case "genre":
 		intent.Value = []string{metadata.NormalizeValue(value)}
 	case "isrc":
 		intent.Value = []string{strings.ReplaceAll(value, "-", "")}
 	case "media_type":
-		intent.Value = metadata.NormalizeMediaType(value)
+		family := metadata.MediaFamily(value)
+		if family == "" {
+			family = metadata.NormalizeMediaType(value)
+		}
+		intent.Value = family
 	}
 	return intent, nil
 }
@@ -332,8 +355,12 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 		}
 	}
 	field := v.field
+	var albumTypes []string
+	if v.field == "album_type" {
+		albumTypes = mergedFillAlbumTypes(v.scan, v.value)
+	}
 	if v.display != "" {
-		intent, err := correctionIntent(v.display, v.value)
+		intent, err := correctionIntent(v.display, v.value, albumTypes)
 		if err != nil {
 			return false, err
 		}
@@ -341,8 +368,29 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 		if err != nil || blocked {
 			return false, err
 		}
+		if legacyClue {
+			// 0128 起撤销按显示值抑制；新规则归一或合并后，仍须尊重旧显示值的抑制。
+			previous := intent
+			switch v.field {
+			case "album_type":
+				previous, err = correctionIntent(v.display, v.value, nil)
+			case "medium":
+				previous.Value = metadata.NormalizeMediaType(v.value)
+			}
+			if err != nil {
+				return false, err
+			}
+			if !reflect.DeepEqual(previous.Value, intent.Value) {
+				blocked, err = governance.FieldSuppressed(ctx, tx, kind, id, v.display, previous)
+				if err != nil || blocked {
+					return false, err
+				}
+			}
+		}
 		field = v.display
-		if !legacyClue {
+		if v.field == "medium" {
+			v.value = metadata.MediaFamily(v.value)
+		} else if !legacyClue {
 			v.value = metadata.NormalizeValue(v.value)
 		}
 	} else if IsRoleCreditField(v.field) {
@@ -372,8 +420,8 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,scan_basis)
- VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis)
+	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,scan_basis,album_types)
+ VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11,nullif($12::text[],ARRAY[$8::text]))`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis, albumTypes)
 	return err == nil, err
 }
 

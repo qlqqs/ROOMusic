@@ -121,24 +121,16 @@ func checkAttention(t *testing.T, f *correctionFixture, id string, want ...strin
 }
 
 func TestPostgreSQLAttentionFieldItemLifecycle(t *testing.T) {
-	for _, kind := range []string{"uncertain", "model_external_mismatch", "model_rejected"} {
+	for _, kind := range []string{"uncertain", "model_rejected"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newCorrectionFixture(t)
 			id := f.visibleRelease("字段生命周期").releaseID
-			f.exec(`UPDATE releases SET label='扫描厂牌' WHERE id=$1`, id)
-			field := "year"
+			const field = "year"
 			var changeBasis func()
 			switch kind {
 			case "uncertain":
 				attentionYears(f, id, 2025)
 				changeBasis = func() { attentionYears(f, id, 2024) }
-			case "model_external_mismatch":
-				field = "label"
-				op := seedAttentionOperation(f, id, "release_auto_correction")
-				f.exec(`INSERT INTO release_unscoped_model_values(release_id,field,source,mode,value,operation_id,writer_level,scan_basis)
-					VALUES($1,'label','library_evidence','set','"模型厂牌"',$2,1,'"扫描厂牌"')`, id, op)
-				setAttentionExternal(f, id, field, `"外部厂牌"`, `"扫描厂牌"`)
-				changeBasis = func() { setAttentionExternal(f, id, field, `"另一个外部厂牌"`, `"扫描厂牌"`) }
 			case "model_rejected":
 				setAttentionRejection(f, id, id, field, "2030")
 				changeBasis = func() { setAttentionRejection(f, id, id, field, "2031") }
@@ -147,20 +139,8 @@ func TestPostgreSQLAttentionFieldItemLifecycle(t *testing.T) {
 			refreshAttentionFixture(t, f, id)
 			issue := kind + ":" + field
 			checkAttention(t, f, id, issue)
-			if kind == "model_external_mismatch" {
-				fields := f.releaseIssues(id).Fields
-				if len(fields) != 1 || fields[0].Value == nil || *fields[0].Value != "模型厂牌" ||
-					!slices.Equal(fields[0].Candidates, []string{"模型厂牌", "外部厂牌"}) {
-					t.Errorf("模型与外部不一致的详情 = %+v，期望显示模型厂牌并保留外部候选", fields)
-				}
-			}
-
 			// 人工修正经真实操作执行器写入，清除修正后再次显示问题。
-			change := rawChange("set", "2024")
-			if field == "label" {
-				change = rawChange("set", `"人工厂牌"`)
-			}
-			changes, err := ParseCorrectionChanges(map[string]RawCorrectionChange{field: change})
+			changes, err := ParseCorrectionChanges(map[string]RawCorrectionChange{field: rawChange("set", "2024")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,9 +163,6 @@ func TestPostgreSQLAttentionFieldItemLifecycle(t *testing.T) {
 			value := `2026`
 			otherValue := `2023`
 			scanBasis := value
-			if field == "label" {
-				value, otherValue, scanBasis = `"模型厂牌"`, `"第三个外部厂牌"`, `"扫描厂牌"`
-			}
 			setAttentionWorkState(f, id, "matched")
 			linkAttentionRelease(f, id, recordAttentionMatch(f, id))
 			setAttentionExternal(f, id, field, value, scanBasis)

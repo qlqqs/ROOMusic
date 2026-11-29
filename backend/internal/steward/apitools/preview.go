@@ -348,8 +348,6 @@ func (n previewNames) issueLabel(issue string) string {
 	switch parts[0] {
 	case "uncertain":
 		reason = "拿不准"
-	case "model_external_mismatch":
-		reason = "模型与外部资料不一致"
 	case "model_rejected":
 		reason = "模型修正未通过核对"
 	}

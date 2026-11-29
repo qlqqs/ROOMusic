@@ -92,10 +92,10 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 		}
 	}
 	for _, item := range items {
-		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest) VALUES($1,$2,$3)
+		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version) VALUES($1,$2,$3,$4)
  ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
- status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
- WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, item.ID, fillMembers(item), item.Digest)
+ verify_version=excluded.verify_version,status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
+ WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, item.ID, fillMembers(item), item.Digest, FillVerifyVersion)
 		if err != nil {
 			return err
 		}

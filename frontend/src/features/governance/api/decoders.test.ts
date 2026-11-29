@@ -141,14 +141,14 @@ describe("decodeIssuePage", () => {
   it("解码问题列表：版本摘要、版本说明、待处理与已核对的数目，以及筛选项上的数字", () => {
     const decoded = decodeIssuePage(page);
     expect(decoded.items.map((item) => [item.release.title, item.edition, item.open])).toEqual([
-      ["Sample Split Album", "Live", { fields: 1, uncertain: 1, model_external_mismatch: 0, model_rejected: 0, grouping: 1, missing_tracks: 1 }],
-      ["Sample Split Album II", null, { fields: 0, uncertain: 0, model_external_mismatch: 0, model_rejected: 0, grouping: 1, missing_tracks: 0 }],
+      ["Sample Split Album", "Live", { fields: 1, uncertain: 1, model_rejected: 0, grouping: 1, missing_tracks: 1 }],
+      ["Sample Split Album II", null, { fields: 0, uncertain: 0, model_rejected: 0, grouping: 1, missing_tracks: 0 }],
     ]);
     for (const item of decoded.items) {
       expect(item.open.fields + item.open.grouping + item.open.missing_tracks).toBe(item.release.attention_count);
     }
-    expect(decoded.summary.open).toEqual({ all: 2, fields: 1, uncertain: 1, model_external_mismatch: 0, model_rejected: 0, grouping: 2, missing_tracks: 1 });
-    expect(decodeIssuePage(reviewed).items[0]?.reviewed).toEqual({ fields: 0, uncertain: 0, model_external_mismatch: 0, model_rejected: 0, grouping: 1, missing_tracks: 1 });
+    expect(decoded.summary.open).toEqual({ all: 2, fields: 1, uncertain: 1, model_rejected: 0, grouping: 2, missing_tracks: 1 });
+    expect(decodeIssuePage(reviewed).items[0]?.reviewed).toEqual({ fields: 0, uncertain: 0, model_rejected: 0, grouping: 1, missing_tracks: 1 });
   });
 
   it.each([

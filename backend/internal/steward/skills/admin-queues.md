@@ -20,7 +20,7 @@ min_role: admin
 
 例如用 `review_release_issue` 核对曲目艺人时，传入 `action=review` 和问题令牌即可；要指定外部对照来源时，可传 `"outcome":{"kind":"keep","source":"MusicBrainz"}`。
 
-1. 用 `list_release_issues` 按 `status=open` 列出待处理版本。沿用用户的类别筛选。全部字段用 `fields`，扫描拿不准用 `uncertain`，模型与外部不一致用 `model_external_mismatch`，模型修正未通过核对用 `model_rejected`，归组冲突用 `grouping`，缺失曲目用 `missing_tracks`。没有类别筛选时遍历全部待处理版本。
+1. 用 `list_release_issues` 按 `status=open` 列出待处理版本。沿用用户的类别筛选。全部字段用 `fields`，扫描拿不准用 `uncertain`，模型修正未通过核对用 `model_rejected`，归组冲突用 `grouping`，缺失曲目用 `missing_tracks`。没有类别筛选时遍历全部待处理版本。
 2. 用 `get_release_issues` 看该版本每项问题的现值、候选、状态和核对依据。用 `get_release`、`get_release_evidence` 看曲表和字段来历，曲目级字段再用 `get_track`。对属于当前筛选且仍待处理的问题逐项查证。
    - **拿不准的字段**。比对标签原文、CUE、NFO 与当前值和候选。证据明确且字段可编辑时，用 `correct_release` 或 `correct_track` 修正相应层级。证据支持现值且该问题可核对时，用 `review_release_issue`，传回该条目的 `issue` 和 `basis` 令牌（作为 `basis_token`），以及详情里的发行版本号。
    - **归组冲突**。从同目录版本和来源相对路径入手，比对目录内标签、CUE、抓轨日志中的专辑归属、碟号和曲序。文件落进了错误发行或需要拆分时，用 `regroup_local_files` 按查证结果重新归组。确认两条发行属于同一版本的不同碟、可整张并入时，先用 `preview_release_merge` 核对合并后的碟序、隐藏项目与收藏去向，再用 `merge_releases`。

@@ -2,10 +2,10 @@ package governance
 
 import "testing"
 
-func TestPostgreSQLAttentionModelMismatchOnly(t *testing.T) {
+func TestPostgreSQLAttentionOmitsModelExternalMismatch(t *testing.T) {
 	f := newCorrectionFixture(t)
 
-	check := func(t *testing.T, releaseID, trackID, field, wantLayer string, wantEqual, wantMismatch bool) {
+	check := func(t *testing.T, releaseID, trackID, field, wantLayer string, wantEqual bool) {
 		t.Helper()
 		var shownLayer string
 		var equal, mismatch bool
@@ -26,8 +26,8 @@ WHERE display.release_id=$1 AND display.track_id IS NOT DISTINCT FROM nullif($2,
 		if shownLayer != wantLayer || equal != wantEqual {
 			t.Fatalf("%s 的显示层 = %s，外部值等于显示值 = %t，期望 %s、%t", field, shownLayer, equal, wantLayer, wantEqual)
 		}
-		if mismatch != wantMismatch {
-			t.Errorf("%s 的 model_external_mismatch 条目存在 = %t，期望 %t", field, mismatch, wantMismatch)
+		if mismatch {
+			t.Errorf("%s 的模型与外部值比较产生了关注项", field)
 		}
 	}
 
@@ -41,8 +41,8 @@ VALUES ($1,'duration_ms','musicbrainz','set','180000',$2,'120000',4),
        ($1,'artist','musicbrainz','set','"外部艺人"',$2,'"艺术家"',4)`, track, op)
 		setAttentionWorkState(f, id, "unmatched")
 		refreshAttentionFixture(t, f, id)
-		check(t, id, track, "duration_ms", "scan", false, false)
-		check(t, id, track, "artist", "scan", false, false)
+		check(t, id, track, "duration_ms", "scan", false)
+		check(t, id, track, "artist", "scan", false)
 	})
 
 	id := f.visibleRelease("合成模型厂牌发行").releaseID
@@ -56,12 +56,17 @@ VALUES ($1,'label','library_evidence','set','"模型厂牌"',$2,1,'"扫描厂牌
 	t.Run("model_display_with_different_external_value", func(t *testing.T) {
 		setAttentionExternal(f, id, "label", `"外部厂牌"`, `"扫描厂牌"`)
 		refreshAttentionFixture(t, f, id)
-		check(t, id, "", "label", "model", false, true)
+		check(t, id, "", "label", "model", false)
+		checkAttention(t, f, id)
+		page := f.listIssues(IssueStatusOpen, "", 1, 10)
+		if page.Total != 0 || len(page.Items) != 0 || page.Summary.Open.All != 0 || page.Summary.Open.Fields != 0 {
+			t.Errorf("模型与外部值不同时应无待处理问题，实际 %+v", page)
+		}
 	})
 
 	t.Run("model_display_with_equal_external_value", func(t *testing.T) {
 		setAttentionExternal(f, id, "label", `"模型厂牌"`, `"扫描厂牌"`)
 		refreshAttentionFixture(t, f, id)
-		check(t, id, "", "label", "model", true, false)
+		check(t, id, "", "label", "model", true)
 	})
 }

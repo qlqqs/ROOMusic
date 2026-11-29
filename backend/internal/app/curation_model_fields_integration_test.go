@@ -139,14 +139,14 @@ func TestPostgreSQLModelCorrectionDisplayClues(t *testing.T) {
 	seedModelCorrectionScanRows(t, f, release, "2024", "US")
 	mustExec(t, f.application, `UPDATE releases SET album_types=ARRAY['Album'],media_type='cd' WHERE id=$1`, release)
 	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"comments":[
-		{"key":"COMMENT","value":"EP"},{"key":"COMMENT","value":"JP"},{"key":"COMMENT","value":"Vinyl"}]}' WHERE id=$1`, track)
+		{"key":"COMMENT","value":"现场版"},{"key":"COMMENT","value":"JP"},{"key":"COMMENT","value":"Vinyl"}]}' WHERE id=$1`, track)
 	projectCorrections(t, f.application, release)
 	run, item := claimCorrection(t, f.writer)
 	file := item.Releases[0].Files[0].ID
-	clues := []struct{ field, value, display, displayValue string }{
-		{"album_type", "EP", "album_types", `["EP"]`},
-		{"region", "JP", "country", `"JP"`},
-		{"medium", "Vinyl", "media_type", `"vinyl"`},
+	clues := []struct{ field, value, listedValue, display, displayValue string }{
+		{"album_type", "现场版", "现场版", "album_types", `["Album","Live"]`},
+		{"region", "JP", "JP", "country", `"JP"`},
+		{"medium", "Vinyl", "vinyl", "media_type", `"vinyl"`},
 	}
 	var fields []curation.FillField
 	for _, clue := range clues {
@@ -168,7 +168,7 @@ func TestPostgreSQLModelCorrectionDisplayClues(t *testing.T) {
 		for _, clue := range clues {
 			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_field_layers
 				WHERE release_id=$1 AND field=$2 AND layer='model' AND valid=$3 AND shown=$3 AND value=$4::jsonb`, release, clue.display, active, clue.displayValue)
-			want := modelCorrectionListField{Field: clue.field, After: clue.value, Active: active}
+			want := modelCorrectionListField{Field: clue.field, After: clue.listedValue, Active: active}
 			if !slices.Contains(listed, want) {
 				t.Errorf("%s 列表返回 %+v，缺少 %+v", state, listed, want)
 			}

@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -35,6 +36,26 @@ func NormalizeMediaType(value string) string {
 	default:
 		return value
 	}
+}
+
+var mediaDiscCount = regexp.MustCompile(`^[0-9]+\s*[x×*]?\s*`)
+
+// MediaFamily 归一模型引用的介质名，忽略前置碟数。
+func MediaFamily(value string) string {
+	value = mediaDiscCount.ReplaceAllString(GenreKey(value), "")
+	switch value := NormalizeMediaType(value); value {
+	case "web", "cd", "vinyl", "sacd", "dvd", "bluray":
+		return value
+	case "digital media":
+		return "web"
+	case "lp":
+		return "vinyl"
+	case "hybrid sacd", "shm-sacd":
+		return "sacd"
+	case "blu-ray", "blu ray":
+		return "bluray"
+	}
+	return ""
 }
 
 // BoundedText 丢弃控制字符并把文本截断到 MaxTextBytes 以内（不切断多字节字符）。

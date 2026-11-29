@@ -191,14 +191,14 @@ func (f outcomeReviewFixture) refresh(t *testing.T) {
 func (f outcomeReviewFixture) issueInput(t *testing.T, track, field, shown string) map[string]any {
 	t.Helper()
 	f.exec(t, `INSERT INTO catalog_attention_items(release_id,track_id,field,kind,basis)
-		VALUES($1,NULLIF($2,'')::uuid,$3,'model_external_mismatch',jsonb_build_object('shown',$4::text))`, f.release, track, field, shown)
+		VALUES($1,NULLIF($2,'')::uuid,$3,'model_rejected',jsonb_build_object('shown',$4::text))`, f.release, track, field, shown)
 	issues, err := governance.NewStore(f.db).LoadReleaseIssues(t.Context(), f.release)
 	if err != nil {
 		t.Fatal(err)
 	}
-	issueKey := "model_external_mismatch:" + field
+	issueKey := "model_rejected:" + field
 	if track != "" {
-		issueKey = "model_external_mismatch:" + track + ":" + field
+		issueKey = "model_rejected:" + track + ":" + field
 	}
 	for _, issue := range issues.Fields {
 		if issue.Issue == issueKey && issue.Basis != nil && *issue.Basis != "" {

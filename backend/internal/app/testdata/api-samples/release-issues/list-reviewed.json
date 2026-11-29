@@ -8,7 +8,6 @@
           "fields": 1,
           "grouping": 0,
           "missing_tracks": 1,
-          "model_external_mismatch": 0,
           "model_rejected": 0,
           "uncertain": 1
         },
@@ -35,7 +34,6 @@
           "fields": 0,
           "grouping": 1,
           "missing_tracks": 1,
-          "model_external_mismatch": 0,
           "model_rejected": 0,
           "uncertain": 0
         }
@@ -52,7 +50,6 @@
         "fields": 1,
         "grouping": 1,
         "missing_tracks": 1,
-        "model_external_mismatch": 0,
         "model_rejected": 0,
         "uncertain": 1
       },
@@ -62,7 +59,6 @@
         "fields": 0,
         "grouping": 1,
         "missing_tracks": 1,
-        "model_external_mismatch": 0,
         "model_rejected": 0,
         "uncertain": 0
       }

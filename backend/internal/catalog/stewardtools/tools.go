@@ -116,8 +116,8 @@ func StewardTools(store *catalog.Store, issues *governance.Store) []tool.Definit
 			}),
 		definition("get_release_evidence", "管理员追溯版本标签值与整理来源时使用，id 为版本 UUID。返回字段的显示值、层与被覆盖的候选值，省略歌词、路径和引文。",
 			tool.RoleAdmin, idProperty, `"id"`, evidenceReader(store)),
-		definition("list_release_issues", "管理员查找待关注版本时使用。status 默认为 open，也可为 reviewed；category 可为 fields、uncertain、model_external_mismatch、model_rejected、grouping、missing_tracks，省略时列全部类别。返回版本摘要、问题计数、summary 与 pagination。"+pageDescription,
-			tool.RoleAdmin, `"status":{"type":"string","enum":["open","reviewed"]},"category":{"type":"string","enum":["fields","uncertain","model_external_mismatch","model_rejected","grouping","missing_tracks"]},`+pageProperties, "",
+		definition("list_release_issues", "管理员查找待关注版本时使用。status 默认为 open，也可为 reviewed；category 可为 fields、uncertain、model_rejected、grouping、missing_tracks，省略时列全部类别。返回版本摘要、问题计数、summary 与 pagination。"+pageDescription,
+			tool.RoleAdmin, `"status":{"type":"string","enum":["open","reviewed"]},"category":{"type":"string","enum":["fields","uncertain","model_rejected","grouping","missing_tracks"]},`+pageProperties, "",
 			func(ctx context.Context, p input) (any, error) {
 				if p.Status == "" {
 					p.Status = governance.IssueStatusOpen

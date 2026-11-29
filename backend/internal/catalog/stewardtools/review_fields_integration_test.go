@@ -62,10 +62,14 @@ func TestPostgreSQLStewardReviewNamedFieldEvidence(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	const mismatch = "model_external_mismatch"
-	barcodeIssue := mismatch + ":barcode"
+	const rejected = "model_rejected"
+	barcodeIssue := rejected + ":barcode"
+	exec(`INSERT INTO catalog_attention_items(release_id,track_id,field,kind,basis)
+		VALUES($1,NULL,'barcode','model_rejected','{"shown":"000222"}'),
+		      ($1,NULL,'genre','model_rejected','{"shown":["爵士","融合爵士"]}'),
+		      ($1,$2,'title','model_rejected','{"shown":"模型曲名"}')`, release, track)
 	exec(`INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-		SELECT release_id,$2,basis,$3 FROM catalog_attention_items WHERE release_id=$1 AND track_id IS NULL AND field='barcode' AND kind='model_external_mismatch'`, release, barcodeIssue, review)
+		SELECT release_id,$2,basis,$3 FROM catalog_attention_items WHERE release_id=$1 AND track_id IS NULL AND field='barcode' AND kind='model_rejected'`, release, barcodeIssue, review)
 
 	store, issues := catalog.NewStore(db), governance.NewStore(db)
 	read := func(t *testing.T, input map[string]any) ([]byte, error) {
@@ -96,7 +100,7 @@ func TestPostgreSQLStewardReviewNamedFieldEvidence(t *testing.T) {
 		shown bool
 		valid bool
 	}
-	trackIssue := mismatch + ":" + track + ":title"
+	trackIssue := rejected + ":" + track + ":title"
 	for _, tc := range []struct {
 		name, releaseID, trackID, field, issue, status, current string
 		count                                                   int
@@ -105,7 +109,7 @@ func TestPostgreSQLStewardReviewNamedFieldEvidence(t *testing.T) {
 	}{
 		{name: "review_barcode", releaseID: release, field: "barcode", issue: barcodeIssue, status: "reviewed",
 			layers: map[string]layer{"scan": {`"000111"`, false, true}, "model": {`"000222"`, true, true}, "external": {`"000333"`, false, true}}},
-		{name: "review_genres", releaseID: release, field: "genre", issue: mismatch + ":genre", status: "open",
+		{name: "review_genres", releaseID: release, field: "genre", issue: rejected + ":genre", status: "open",
 			layers: map[string]layer{"scan": {`["爵士","摇滚"]`, false, true}, "model": {`["爵士","融合爵士"]`, true, true}, "external": {`["流行","民谣"]`, false, true}}},
 		{name: "review_track_title", releaseID: release, trackID: track, field: "title", issue: trackIssue, status: "open", current: "模型曲名",
 			layers: map[string]layer{"scan": {`"合成曲目"`, false, true}, "model": {`"模型曲名"`, true, true}, "external": {`"外部曲名"`, false, true}}},
@@ -115,7 +119,7 @@ func TestPostgreSQLStewardReviewNamedFieldEvidence(t *testing.T) {
 		{name: "correct_lyrics", releaseID: release, trackID: track,
 			changes: map[string]any{"lyrics": map[string]string{"mode": "set", "value": "synthetic-proposed-lyrics"}}},
 		{name: "review_missing_tracks", releaseID: release, issue: "missing_tracks", status: "open", count: 1},
-		{name: "issue_not_found", releaseID: release, issue: mismatch + ":year"},
+		{name: "issue_not_found", releaseID: release, issue: rejected + ":year"},
 		{name: "foreign_track_issue", releaseID: foreignRelease, issue: trackIssue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -160,13 +164,13 @@ func TestPostgreSQLStewardReviewNamedFieldEvidence(t *testing.T) {
 				wantData["release_id"] = tc.releaseID
 			}
 			if tc.status != "" {
-				issue := map[string]any{"key": tc.issue, "kind": mismatch, "status": tc.status}
+				issue := map[string]any{"key": tc.issue, "kind": rejected, "status": tc.status}
 				if tc.count > 0 {
 					issue["kind"] = "missing"
 					issue["count"] = float64(tc.count)
 				} else {
 					issue["field"] = tc.field
-					issue["reason_codes"] = []any{mismatch}
+					issue["reason_codes"] = []any{rejected}
 				}
 				wantData["issue"] = issue
 			}

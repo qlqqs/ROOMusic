@@ -22,7 +22,6 @@
 | 种类 | 判定与依据 |
 | --- | --- |
 | `uncertain` | 仅收录 `uncertain_apply` 的非推断发行扫描决定，例如文件候选值冲突（`inconsistent_candidates`）。发行和曲目的推断值均不产生此类条目。依据保留扫描原因、选值、候选、曲目计数和原决定。发行扫描的 `artist` 归入 `album_artist`，同字段两份决定都保留。 |
-| `model_external_mismatch` | 显示层为模型，且至少一个有效外部值按字段声明的 `Equal` 与模型显示值不等。依据带显示值与外部候选。 |
 | `model_rejected` | 当前完成范围的 `curation_correction_scopes.result` 中，同一目标字段的 `accepted=false` 核对结果合为一个条目。保留范围、出处摘要、模型、被拒原值、引文和原因。 |
 | `grouping` | 扫描归组原因非空，依据为原因与有序来源引用。同一来源目录内至少两个有同目录冲突的在库版本全部归入同一专辑组，且有成员的当前归入来自人工决定时，退出归组待办。归组与撤销记录写入后，在同一事务重算原组和目标组全部成员。 |
 | `missing` | 缺失且未被在库的同一物理或 CUE 来源替代；按来源身份去重。依据包含最后看到时间（Unix 微秒）和来源引用。 |
@@ -69,9 +68,9 @@
 
 ## 6. 读取接口（只有管理员）
 
-- **`GET /api/v1/release-issues?status=open|reviewed&category=fields|uncertain|model_external_mismatch|model_rejected|grouping|missing_tracks&page=&page_size=`**：`status` 缺省 `open`（有待处理部分的版本），
+- **`GET /api/v1/release-issues?status=open|reviewed&category=fields|uncertain|model_rejected|grouping|missing_tracks&page=&page_size=`**：`status` 缺省 `open`（有待处理部分的版本），
   `reviewed` 是有被仍然有效的核对压下部分的版本（缺失曲目部分核对时同一个版本出现在两边）；`category` 缺省全部；非法值（含重复给出、空值）`400 invalid_filter`，
-  分页同其他列表（默认 50、最大 100，`400 invalid_pagination`）。按有效标题、艺人与 ID 排序。列表项的 `open` 与 `reviewed` 分别返回字段合计 `fields`、三类字段明细 `uncertain`、`model_external_mismatch`、`model_rejected`，以及 `grouping` 与 `missing_tracks`。每项的字段合计为三类字段条目数之和，`open.fields + open.grouping + open.missing_tracks` 等于该发行的 `attention_count`。
+  分页同其他列表（默认 50、最大 100，`400 invalid_pagination`）。按有效标题、艺人与 ID 排序。列表项的 `open` 与 `reviewed` 分别返回字段合计 `fields`、两类字段明细 `uncertain`、`model_rejected`，以及 `grouping` 与 `missing_tracks`。每项的字段合计为两类字段条目数之和，`open.fields + open.grouping + open.missing_tracks` 等于该发行的 `attention_count`。
   `summary.open`、`summary.reviewed` 按相同类别统计至少有一个相应条目的可见发行数。一个发行可以出现在多个字段种类中，`fields` 对这些发行去重，`all` 对全部类别去重。两份汇总覆盖全库，与当前筛选和分页无关。`pagination.total` 取所选状态、类别的汇总。管家工具 `list_release_issues` 使用相同筛选与计数。
 - **`GET /api/v1/releases/{id}/issues`**：不存在或不可见 `404 not_found`。`{release_id, group_id, revision, release: 版本摘要, edition, fields: [...], grouping: … | null,
   missing_tracks: … | null}`：

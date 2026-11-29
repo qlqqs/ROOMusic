@@ -2,10 +2,10 @@ import { isUuid } from "../../shared/lib/ids";
 import { parsePageParam } from "../../shared/lib/pagination";
 
 /**
- * 问题的类别：需要核对的字段（下面再按种类分：扫描拿不准、模型与外部不一致、模型修正未通过核对）、同一目录的归组冲突、缺失的曲目。
+ * 问题的类别：需要核对的字段（下面再按种类分：扫描拿不准、模型修正未通过核对）、同一目录的归组冲突、缺失的曲目。
  * 顺序就是筛选胶囊的顺序。
  */
-export const ISSUE_CATEGORIES = ["fields", "uncertain", "model_external_mismatch", "model_rejected", "grouping", "missing_tracks"] as const;
+export const ISSUE_CATEGORIES = ["fields", "uncertain", "model_rejected", "grouping", "missing_tracks"] as const;
 export type IssueCategory = (typeof ISSUE_CATEGORIES)[number];
 
 /**

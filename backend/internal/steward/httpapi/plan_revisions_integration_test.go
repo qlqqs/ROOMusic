@@ -67,7 +67,7 @@ func newChainedIssueReviewAPI(t *testing.T, mode string, discs int) (*c7API, str
 				number = fmt.Sprintf("%d-%d", disc, position)
 			}
 			issues = append(issues, chainedReviewIssue{
-				key:    "model_external_mismatch:" + trackID + ":title",
+				key:    "model_rejected:" + trackID + ":title",
 				target: chainedReviewReleaseTitle + " · " + number + " " + trackTitle,
 			})
 		}
@@ -86,7 +86,7 @@ func newChainedIssueReviewAPI(t *testing.T, mode string, discs int) (*c7API, str
 	}
 	// 预置扫描后的待核对投影，令牌、状态和操作记录由真实读写路径生成。
 	c6SQL(t, base, `INSERT INTO catalog_attention_items(release_id,track_id,field,kind,basis)
-		SELECT m.release_id,t.id,'title','model_external_mismatch',jsonb_build_object('reason','model_external_mismatch','shown',t.title)
+		SELECT m.release_id,t.id,'title','model_rejected',jsonb_build_object('reason','model_rejected','shown',t.title)
 		FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1`, release)
 	detail, err := governance.NewStore(f.db).LoadReleaseIssues(ctx, release)
 	if err != nil || detail.Release.Title != chainedReviewReleaseTitle || detail.Release.MediumCount != int64(discs) ||

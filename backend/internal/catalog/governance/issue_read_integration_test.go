@@ -159,7 +159,6 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	}{
 		{IssueStatusOpen, IssueCategoryFields, []string{both.releaseID, fields.releaseID}},
 		{IssueStatusOpen, IssueCategoryUncertain, []string{both.releaseID, fields.releaseID}},
-		{IssueStatusOpen, IssueCategoryModelExternalMismatch, nil},
 		{IssueStatusOpen, IssueCategoryModelRejected, nil},
 		{IssueStatusOpen, IssueCategoryGrouping, nil},
 		{IssueStatusOpen, IssueCategoryMissingTracks, []string{both.releaseID}},

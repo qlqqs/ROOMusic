@@ -59,6 +59,7 @@ func TestCorrectionWritesCompareWholeGenreList(t *testing.T) {
 		different bool
 	}{
 		{"equivalent_list", []string{"Soul", "JAZZ", "Folk"}, false},
+		{"same_set_in_different_order", []string{"Folk", "Soul", "JAZZ"}, false},
 		{"one_value_changed", []string{"Soul", "JAZZ", "Rock"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

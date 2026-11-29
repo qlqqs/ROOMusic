@@ -83,3 +83,24 @@ func TestAppendIdentifierValuesLimitPerKind(t *testing.T) {
 		})
 	}
 }
+
+func TestValidBarcode(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{
+		{"01234567", true},
+		{"012345678901", true},
+		{"0123456789012", true},
+		{"0123-4567 890123", true},
+		{"1234567", false},
+		{"123456789012345", false},
+		{"12345678X", false},
+		{"1234.5678", false},
+		{"", false},
+	} {
+		if got := ValidBarcode(tc.value); got != tc.valid {
+			t.Errorf("ValidBarcode(%q) = %t，期望 %t", tc.value, got, tc.valid)
+		}
+	}
+}

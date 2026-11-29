@@ -49,3 +49,28 @@ func NormalizeAlbumTypes(values []string) (types []string, valid bool) {
 	}
 	return types, valid
 }
+
+// AlbumTypeSynonym 把引文里的类型词映射到发行组类型表。
+func AlbumTypeSynonym(value string) (string, bool) {
+	switch key := GenreKey(value); key {
+	case "原声", "原声带", "电影原声", "サウンドトラック", "ost":
+		return "Soundtrack", true
+	case "现场", "现场版", "演唱会", "ライブ":
+		return "Live", true
+	case "精选", "精选集", "合辑", "ベスト", "best of", "greatest hits":
+		return "Compilation", true
+	case "混音", "リミックス":
+		return "Remix", true
+	case "单曲", "シングル":
+		return "Single", true
+	case "迷你专辑":
+		return "EP", true
+	case "录音室专辑":
+		return "Album", true
+	default:
+		if types, ok := NormalizeAlbumTypes([]string{key}); ok {
+			return types[0], true
+		}
+	}
+	return "", false
+}

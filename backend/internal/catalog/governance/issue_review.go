@@ -45,7 +45,7 @@ func ReviewableIssue(issue string) bool {
 		return false
 	}
 	switch parts[0] {
-	case "uncertain", "model_external_mismatch", "model_rejected":
+	case "uncertain", "model_rejected":
 	default:
 		return false
 	}
