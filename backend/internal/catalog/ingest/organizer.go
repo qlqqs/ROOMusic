@@ -96,6 +96,10 @@ func stableValues(obs []SourceObservation, field func(SourceObservation) string)
 }
 
 func chooseValue(obs []SourceObservation, field string, get func(SourceObservation) string) FieldDecision {
+	return chooseValueWithLimit(obs, field, get, maxDecisionCandidates)
+}
+
+func chooseValueWithLimit(obs []SourceObservation, field string, get func(SourceObservation) string, limit int) FieldDecision {
 	inferenceField := field
 	if field == "title" {
 		inferenceField = "album"
@@ -188,8 +192,8 @@ func chooseValue(obs []SourceObservation, field string, get func(SourceObservati
 	if len(values) > 1 && counts[values[0]] == counts[values[1]] {
 		selected, confidence, action, reason = "", "low", "uncertain_apply", "tied_candidates"
 	}
-	if len(values) > maxDecisionCandidates {
-		values = values[:maxDecisionCandidates]
+	if len(values) > limit {
+		values = values[:limit]
 	}
 	candidateTrackCounts := make([]int, len(values))
 	for i, value := range values {
@@ -951,14 +955,20 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 		c.VersionGroup = b.versionGroup
 		c.SharedArtworkDirectory = b.sharedArtwork
 		folderDecisionScope := b.scope
-		if b.originalKind == CandidateMultiDisc && len(obs) > 0 {
-			// V0 的严格多碟候选使用首个物理碟目录的 folder evidence，父目录只负责
-			// 归组和缺失标题 fallback，不能额外制造 catalog 等高置信度字段。
+		strictMultidisc := b.originalKind == CandidateMultiDisc
+		parentYear := 0
+		if strictMultidisc && len(obs) > 0 {
+			// 严格多碟的目录字段取自首个物理碟目录，父目录年份仅作佐证。
 			folderDecisionScope = DirectoryOf(obs[0].RelativePath)
+			parent, _ := parseFolderMetadata(filepath.Base(filepath.FromSlash(b.scope)))
+			parentYear = parent.Year
 		}
 		c.VersionTerms = versionTerms(b.scope, obs)
 		decisionObservations := appendFolderDecisionObservation(obs, folderDecisionScope)
 		albumDecision := chooseValue(decisionObservations, "title", albumWithoutDiscMarker)
+		if strictMultidisc && len(albumDecision.Candidates) == 2 {
+			albumDecision, c.MediumTitles = separateDiscAlbumTitle(decisionObservations, albumDecision)
+		}
 		if !hasAuthoritativeAlbum(obs) {
 			fallback, rule := "", ""
 			if b.originalKind == CandidateMultiDisc {
@@ -979,6 +989,7 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 		applyVinylPositions(tracks)
 		applyCompilation(tracks, &artistDecision, &albumArtistDecision)
 		yearDecision := chooseYear(decisionObservations)
+		corroborateYear(&yearDecision, parentYear)
 		sourceDecision := chooseValue(decisionObservations, "source_type", func(o SourceObservation) string { return o.SourceType })
 		mediaDecision := chooseValue(decisionObservations, "media_type", func(o SourceObservation) string { return o.MediaType })
 		typeDecision := chooseValue(decisionObservations, "album_type", func(o SourceObservation) string { return strings.Join(o.AlbumTypes, "; ") })
@@ -986,15 +997,18 @@ func OrganizeObservations(observations []SourceObservation) []OrganizedCandidate
 		catalogDecision := chooseValue(decisionObservations, "catalog_number", func(o SourceObservation) string { return o.CatalogNumber })
 		editionDecision := chooseValue(decisionObservations, "edition", func(o SourceObservation) string { return o.Edition })
 		labelDecision := chooseValue(decisionObservations, "label", func(o SourceObservation) string { return o.Label })
-		barcodeDecision := chooseValue(decisionObservations, "barcode", func(o SourceObservation) string { return o.Barcode })
+		barcodeDecision := chooseBarcode(decisionObservations, tracks, strictMultidisc)
 		c.Decisions = []FieldDecision{albumDecision, artistDecision}
 		for _, optionalDecision := range []FieldDecision{albumArtistDecision, yearDecision, sourceDecision, mediaDecision, typeDecision, genreDecision, catalogDecision, editionDecision, labelDecision, barcodeDecision} {
-			if optionalDecision.Value != "" || optionalDecision.Reason == "tied_candidates" {
+			if optionalDecision.Value != "" || optionalDecision.Reason == "tied_candidates" || optionalDecision.RuleID == perDiscMCNRule {
 				c.Decisions = append(c.Decisions, optionalDecision)
 			}
 		}
 		for _, field := range releaseScanFields {
 			decision := chooseValue(tracks, field, func(o SourceObservation) string { return fieldValue(o, field) })
+			if field == "release_date" {
+				corroborateYear(&decision, parentYear)
+			}
 			if decision.Value != "" || decision.Reason == "tied_candidates" {
 				c.Decisions = append(c.Decisions, decision)
 			}

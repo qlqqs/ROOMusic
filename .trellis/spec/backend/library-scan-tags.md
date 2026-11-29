@@ -5,13 +5,13 @@
 ### 音频流与 CUE 文本
 
 - ID3v2 后紧跟 `fLaC` 时，从实际 FLAC 流起点读取 STREAMINFO、Vorbis 注释、封面和音频指纹。前置 ID3v2 只用于定位。估算码率使用 FLAC 流大小。
-- CUE 旧编码候选按解码结果评分。Big5 候选中的假名不加分，避免“平原”等 GBK 汉字误判。Shift_JIS 的全角假名及 Big5 常见繁体字沿用原有加分。
+- CUE 比较 GBK、Shift-JIS、Big5、Windows-1252 解出的 FILE。引用有异时优先整套可在根内找到的解码，支持同主干换扩展名。其余按评分，Big5 假名无加分，西文排末位。
 
 ### 标签多值、署名与合辑（⑥⑦）
 
 - 曲目艺人、专辑艺人及六类曲目署名共用 `metadata.CanonicalArtistNames`：
   按换行、NUL、分号（半角或全角）、` / `、` feat. `、` ft. `、` with ` 和顿号分段。半角分号两侧无需空格。曲目艺人、专辑艺人保留其余斜杠。作词、作曲、编曲、指挥、演奏、制作人的紧凑斜杠保留到入库：整串的规范化键命中库内已有艺人名或别名时保留整串，否则按括号外两侧紧贴姓名的 `/`、`／` 分开，继承工种、细分和来源，再去重。半角逗号和 &（含全角写法）保留。
-  按原写法精确去重，曲目展示排序后以 ` / ` 连接；不按别名改写事实、不猜人。
+  按原写法精确去重，不按别名改写事实。曲目展示以 ` / ` 连接，含括号外独立的 feat.、ft.、featuring、with 时保留标签顺序，其余按名字排序。
   解析署名先拆原文、再逐名 `BoundedText`，不得先删除换行。原始证据与人工意图见[艺人合同](./artist-contracts.md)。
 - `metadata.JoinArtistValues(values ...string) string` 只展开换行/NUL，逐值 `BoundedText`、丢空、原写法去重并保留首次顺序，以 ` / ` 拼接。
   专辑艺人在 `finalizeTags` 中按级取首个非空级的全部值，之后才调用 `applyFilenameFallback`：
@@ -50,7 +50,7 @@
   组织器先检查下节的艺人分布条件。其余候选保留真实专辑艺人；否则发行艺人是合辑占位词或实际曲目的合辑标志严格过半时，决定 `artist="群星"`、清除专辑艺人决定，
   保留原 artist 候选，写 `source=compilation`、`rule_id=compilation_v1`、`confidence=high`、`action=auto_apply`。不改变 partition/分组。
 - 年份取发行日期的年；本版缺年份时可从原始发行日期取年。曲目的两种日期分别保留原精度。流派的拆分与去重见[多流派合同](./genre-contracts.md)。
-- CUE 的 `CATALOG` 值由 scanner 写入字段观察。全零忽略。恰为 12 或 13 位 ASCII 数字并通过 UPC-A/EAN-13 校验位的值进入 `barcode`，保留前导零。其他非空值进入 `catalog_number`。生效字段的来源为 `cue_sheet`。
+- CUE CATALOG 全零忽略。通过 UPC-A/EAN-13 校验的 12/13 位数字保留前导零进 `barcode`，其余进 `catalog_number`，来源 `cue_sheet`。严格多碟的 MCN 碟内一致、碟间有别时按票显示，平票留空；`per_disc_mcn_v1` 记确定，全部候选供识别。
 
 ### 旧编码、占位词和合辑推断
 
@@ -58,7 +58,7 @@
 - ID3v1 和 ID3v2 编码字节 0 的标题、艺人、专辑与专辑艺人按 Latin-1 读取。遇到连续高位字节或 C1 字节时，先检查西文读法。只要有 ASCII 字母，每段连续高位字节至多两个，且这些字节在 Windows-1252 中均为拉丁字母或标点，就保留扫描值。其余疑似旧编码的值依次尝试 GBK、Big5、Shift_JIS，只保留含汉字或假名、无替换字符或控制字符且能还原原字节的不同结果。
 - 扫描按同一发行候选内疑似字段的原字节求可无损往返的编码交集。唯一编码时按该编码重建标签值及署名，来源为 `legacy_encoding`。交集为空或含多个编码时标 `garbled`，保留原文、原字节和候选编码名，整理搜索跳过该字段。CUE 显式覆盖的字段使用 CUE 自己的来源。
 - 艺人、专辑和曲名按整串识别 Unknown Artist、Unknown Album、Unknown、`<unknown>`、未知、未知歌手／艺人／艺术家／专辑、带编号的 Track、Audio Track 和音轨，接受大小写、全半角、空格和常用分隔符。占位可进入本地整理，Untitled 是普通标题。
-- 全部曲目缺少明确 ALBUMARTIST 时，至少 4 首、至少 3 位不同的主艺人、无人担任超过半数曲目的主艺人，发行艺人与专辑艺人均取 `Various Artists`，来源 `artist_distribution`、真实性为推断。每首只计真实曲目署名拆出的第一位。扫描与整理均优先读取曲目艺人原始标签，按出现序号、标签键取首项，以保留排序展示前的署名顺序。占位与推断艺人跳过，分母仍为整张曲数。
+- 每曲首位真实艺人按标签出现序号、键名取值。至少五人且无人过半时，唯一明确的 ALBUMARTIST 名单按下条分隔、折叠后与全部曲目主艺人相符，两项艺人均取 Various Artists，`album_artist_roster_v1` 写 high/auto_apply。同样的分布缺明确 ALBUMARTIST 时，发行艺人显示群星，专辑艺人取 Various Artists；占位与推断不投票，分母为整张曲数。
 - 缺少明确专辑艺人而有普通目录艺人决定时，按出现序号、标签键取每首的首条曲目艺人原文；全部曲目均有真实且逐字一致的署名才与目录艺人核对。比较时折叠大小写与全半角，按 `& , ; / 、 ×`、换行、NUL 及独立的 feat.、ft.、featuring、with、x 切分，逐段折叠空白并按原次序比较。也接受将标签中的文件名非法字符（`/ \ : * ? " < > |`）统一替换为空格、下划线或删除后三者之一与目录艺人相同。
   目录艺人恰为两个非空的逗号分段时，也按“名 姓”与标签核对，例如目录 `Bush, Kate` 对标签 `Kate Bush`。
   核对成功时，发行艺人和专辑艺人均用标签原文，来源为 `artist_distribution`，规则为 `artist_distribution_v3`。目录印证时写 `high/auto_apply`，原因留空；仅依据艺人票数推断时写 `low/uncertain_apply` 和 `inferred_value`。实际建署名仍用保守拆分规则：目录 `A & B` 对标签 `A; B` 得到两人，对标签 `A & B` 得到一人；目录 `22 7` 对标签 `22/7` 得到一人 `22/7`。

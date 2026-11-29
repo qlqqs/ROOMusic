@@ -122,7 +122,15 @@ func NewRegistry() *Registry {
 	add(Release, "first_release_date", Date, DatePrecision)
 	add(Release, "media_formats", List, OrderedWords)
 	add(Release, "disc_ids", List, ExactSet)
-	add(Release, "artwork", Artwork, Reference, layers(Manual, Scan, External))
+	add(Release, "artwork", Artwork, Reference, layers(Manual, Scan, External), func(f *Field) {
+		f.ScanFallback = func(scan LayerRow, _ Rows) string {
+			var value struct{ Fallback bool }
+			if json.Unmarshal(scan.Value, &value) == nil && value.Fallback {
+				return "numbered_image"
+			}
+			return ""
+		}
+	})
 	add(Release, "group", Text, Name, clue)
 	add(Release, "alias", Text, Name, clue)
 

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -352,6 +353,54 @@ func TestPostgreSQLScanFieldCueCatalogOnPhysicalTrack(t *testing.T) {
 			assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND relative_path=$2 AND source_kind<>'cue_virtual'`,
 				1, root.ID, tc.dir+"/one.flac")
 		})
+	}
+}
+
+func TestPostgreSQLScanCueWindows1252FileReference(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "cue-windows-1252")
+	const file = "Album/You Can’t.flac"
+	const title = "You Can’t Stop Me Loving You"
+	writeScanFixtureFile(t, root, file, parsertest.FLACStream())
+	writeScanFixtureFile(t, root, "Album/album.cue", []byte(
+		"TITLE \"Album\"\nPERFORMER \"Artist\"\nFILE \"You Can\x92t.wav\" WAVE\n"+
+			"TRACK 01 AUDIO\nTITLE \"You Can\x92t Stop Me Loving You\"\nINDEX 01 00:00:00\n"+
+			"TRACK 02 AUDIO\nTITLE \"Second\"\nINDEX 01 00:01:00\n"))
+	scanFixtureRoot(t, f, root)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND source_kind='cue_virtual'
+		AND cue_parent_relative_path=$2 AND position=1 AND title=$3`, 1, root.ID, file, title)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND source_kind='cue_virtual'
+		AND cue_parent_relative_path=$2`, 2, root.ID, file)
+}
+
+func TestPostgreSQLScanCuePerDiscBarcodesReachRecognition(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "cue-per-disc-barcodes")
+	const album = "Synthetic Box"
+	want := []string{"0123456789012", "0123456789029", "0123456789036"}
+	for i, barcode := range want {
+		disc := i + 1
+		dir := fmt.Sprintf("Box/CD%d", disc)
+		writeScanFixtureFile(t, root, dir+"/image.flac", taggedTrack(t, byte(disc), disc, album))
+		writeScanFixtureFile(t, root, dir+"/album.cue", []byte(fmt.Sprintf(
+			"TITLE %q\nPERFORMER \"Artist\"\nCATALOG %s\nFILE \"image.flac\" FLAC\n"+
+				"TRACK 01 AUDIO\nTITLE \"First\"\nINDEX 01 00:00:00\n"+
+				"TRACK 02 AUDIO\nTITLE \"Second\"\nINDEX 01 00:01:00\n", album, barcode)))
+	}
+	scanFixtureRoot(t, f, root)
+	release := releaseIDsByTitle(t, f, root.ID)[album]
+	assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1 AND COALESCE(barcode,'')=''`, 1, release)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM media WHERE release_id=$1`, 3, release)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM release_field_decisions WHERE release_id=$1 AND field_key='barcode'
+		AND action='auto_apply' AND COALESCE(reason,'')=''`, 1, release)
+	evidence, err := catalog.LoadCurationEvidence(t.Context(), f.database, []string{release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := evidence[release].SearchBarcodes()
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("条码显示平票时，识别输入 = %v，期望全部逐碟条码 %v", got, want)
 	}
 }
 

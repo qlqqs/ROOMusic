@@ -1,8 +1,13 @@
 package metadata
 
 import (
+	"maps"
+	"regexp"
 	"sort"
 	"strings"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // CompilationDisplayName 是合辑发行统一使用的艺人展示名。
@@ -95,4 +100,40 @@ func (counts PrimaryArtistCounts) ReleaseArtist(tracks int) string {
 		return a.name < b.name
 	})
 	return strings.Join(names, " / ")
+}
+
+var folderArtistSeparator = regexp.MustCompile(`[&,;/、×\r\n\x00]|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+`)
+
+// ArtistListParts 折叠宽度与大小写后切分署名，仅供名单比较。
+func ArtistListParts(value string) []string {
+	var names []string
+	for _, part := range folderArtistSeparator.Split(cases.Fold().String(norm.NFKC.String(value)), -1) {
+		if name := NormalizeValue(part); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// MatchesAlbumArtistRoster 判断明确的专辑艺人名单是否涵盖每首曲目的首位真实艺人。
+func (counts PrimaryArtistCounts) MatchesAlbumArtistRoster(roster string, tracks int) bool {
+	if !counts.IsCompilation(tracks) {
+		return false
+	}
+	listed := map[string]bool{}
+	for _, name := range ArtistListParts(roster) {
+		listed[name] = true
+	}
+	if len(listed) < 5 {
+		return false
+	}
+	observed := map[string]bool{}
+	total := 0
+	for _, vote := range counts {
+		total += vote.count
+		for _, name := range ArtistListParts(vote.name) {
+			observed[name] = true
+		}
+	}
+	return total == tracks && maps.Equal(listed, observed)
 }

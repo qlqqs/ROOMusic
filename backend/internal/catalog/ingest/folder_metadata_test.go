@@ -107,6 +107,14 @@ func TestParseFolderMetadataCatalogLabelAndEdition(t *testing.T) {
 		{name: "七位分组数字", suffix: " [123 4567]", edition: "123 4567"},
 		{name: "厂牌、单字母编号和介质", suffix: " {雨林, H-011, CD}", catalog: "H-011", label: "雨林", media: "cd"},
 		{name: "厂牌在编号和介质之后", suffix: " {H-011, CD, 雨林}", catalog: "H-011", label: "雨林", media: "cd"},
+		{name: "乘号 CD", suffix: " {2×CD}", media: "cd"},
+		{name: "字母 x CD", suffix: " {2xCD}", media: "cd"},
+		{name: "空格 CD", suffix: " {2 CD}", media: "cd"},
+		{name: "方括号 CD", suffix: " [2CD]", media: "cd"},
+		{name: "多张黑胶", suffix: " {3xVinyl}", media: "vinyl"},
+		{name: "多张 SACD", suffix: " {2SACD}", media: "sacd"},
+		{name: "多张 DVD", suffix: " {2 DVD}", media: "dvd"},
+		{name: "多张 Blu-ray", suffix: " {2×Blu-ray}", media: "blu-ray"},
 		{name: "版本末尾带编号", suffix: " {First Press CP32-5086}", catalog: "CP32-5086", edition: "First Press"},
 		{name: "编号不在末尾", suffix: " {CP32-5086 First Press}", edition: "CP32-5086 First Press"},
 		{name: "单字母编号只有一位数字", suffix: " [H-1]", edition: "H-1"},
@@ -119,6 +127,19 @@ func TestParseFolderMetadataCatalogLabelAndEdition(t *testing.T) {
 					matched, got.Catalog, got.Label, got.MediaType, got.Edition, tc.catalog, tc.label, tc.media, tc.edition)
 			}
 		})
+	}
+}
+
+func TestOrganizeNumberedMediaInSingleDirectory(t *testing.T) {
+	const dir = "Artist - Album (2026) {Pacific Audio & Video, PSAH-8740, 2CD}"
+	c := organizeSingleCandidate(t, SourceObservation{
+		RelativePath: dir + "/01.flac", Directory: dir, Album: "Album", Artist: "Artist", TrackNumber: 1,
+	})
+	if c.Label != "Pacific Audio & Video" || c.CatalogNumber != "PSAH-8740" || c.MediaType != "cd" || c.Edition != "" {
+		t.Fatalf("厂牌、目录号、介质、版本 = %q / %q / %q / %q", c.Label, c.CatalogNumber, c.MediaType, c.Edition)
+	}
+	if len(c.Mediums) != 1 || len(c.Mediums[1]) != 1 {
+		t.Fatalf("目录中的介质数量改变了实际碟数：%+v", c.Mediums)
 	}
 }
 
@@ -228,7 +249,7 @@ func TestFolderMetadataDoesNotChangeCandidateIdentity(t *testing.T) {
 }
 
 func TestStrictMultidiscFolderMetadataDoesNotUseParentScope(t *testing.T) {
-	parent := "Example Artist - Example Album (2024) {Example Label, CAT-1001} [FLAC]"
+	parent := "Example Artist - Example Album (2024) {Example Label, CAT-1001, 2CD} [FLAC]"
 	candidates := OrganizeObservations([]SourceObservation{
 		{
 			RelativePath: parent + "/Disc 1/01.flac",

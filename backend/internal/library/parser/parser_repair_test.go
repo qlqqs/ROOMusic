@@ -3,6 +3,7 @@ package parser
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -641,6 +642,41 @@ func TestParseCueDecoderSupportsGBKShiftJISAndBig5(t *testing.T) {
 			}
 			if document.Title != testCase.want || document.Encoding != testCase.wantEncoding {
 				t.Fatalf("unexpected %s decode: %+v", testCase.name, document)
+			}
+		})
+	}
+}
+
+func TestParseCueDecoderUsesFileReferencesForLegacyEncoding(t *testing.T) {
+	for _, tc := range []struct {
+		name, encodedFile, file, encodedTitle, title, encoding string
+	}{
+		{"Windows-1252 文件名与弯引号", "You Can\x92t.wav", "You Can’t.flac", "You Can\x92t Stop Me Loving You", "You Can’t Stop Me Loving You", "windows-1252"},
+		// 同一文件名按 Big5 解为「藝華」，通用文本评分会优先选 Big5。
+		{"GBK 文件名纠正 Big5 误判", "\xc3\xc0\xb5\xd8.flac", "美地.flac", "God\xa1\xafs", "God’s", "gbk"},
+		{"英文 GBK 只含弯引号", "track.flac", "track.flac", "God\xa1\xafs", "God’s", "gbk"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			audioPath := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(audioPath, parsertest.FLACStream(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cuePath := filepath.Join(dir, "album.cue")
+			data := fmt.Sprintf("FILE \"%s\" FLAC\nTRACK 01 AUDIO\nTITLE \"%s\"\nINDEX 01 00:00:00\n", tc.encodedFile, tc.encodedTitle)
+			if err := os.WriteFile(cuePath, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseCueDocument(cuePath, AudioDuration)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Encoding != tc.encoding || len(got.Tracks) != 1 || got.Tracks[0].Title != tc.title {
+				t.Fatalf("CUE 编码或曲名不符，期望 %s / %q，实际 %+v", tc.encoding, tc.title, got)
+			}
+			if len(got.Files) != 1 || got.Files[0].ResolvedPath != audioPath || got.Tracks[0].ReferencedFile != tc.file ||
+				got.Tracks[0].ReferenceStatus != "present" || len(got.Diagnostics) != 0 {
+				t.Fatalf("CUE 未匹配文件 %q，实际 %+v", audioPath, got)
 			}
 		})
 	}

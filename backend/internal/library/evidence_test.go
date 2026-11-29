@@ -234,6 +234,7 @@ func TestFolderArtworkFourRoundDecisionTable(t *testing.T) {
 		},
 		{name: "original front substring", files: []string{"A/00-front.jpg"}, want: "A/00-front.jpg"},
 		{name: "subsidiary case insensitive exact name", files: []string{"A/Scans/Cover.JPG"}, want: "A/Scans/Cover.JPG"},
+		{name: "Covers supplies front artwork", files: []string{"A/Covers/front.jpg"}, want: "A/Covers/front.jpg"},
 		{
 			name:  "subsidiary front substring byte order",
 			files: []string{"A/Artwork/Inlay - Front.png", "A/Artwork/Box - Front.png"}, want: "A/Artwork/Box - Front.png",
@@ -266,7 +267,10 @@ func TestFolderArtworkFourRoundDecisionTable(t *testing.T) {
 			files: []string{"A/Scans/cover.jpg", "A/Artwork/cover.jpg"}, want: "A/Artwork/cover.jpg",
 		},
 		{name: "nested subsidiaries are not searched", files: []string{"A/Scans/Artwork/front.jpg"}},
-		{name: "unlisted subsidiary is not searched", files: []string{"A/extras/front.jpg", "A/封面/front.jpg"}},
+		{name: "extras supplies front artwork", files: []string{"A/extras/front.jpg", "A/封面/front.jpg"}, want: "A/extras/front.jpg"},
+		{name: "numbered sleeves use lowest number", files: []string{"A/sleeves/Album (10).jpg", "A/sleeves/Album (2).jpg", "A/sleeves/Album (1).jpg"}, want: "A/sleeves/Album (1).jpg"},
+		{name: "numbered sleeves compare numbers numerically", files: []string{"A/sleeves/Album (10).jpg", "A/sleeves/Album (2).jpg"}, want: "A/sleeves/Album (2).jpg"},
+		{name: "mixed names are not a numbered sequence", files: []string{"A/sleeves/Album (1).jpg", "A/sleeves/Back.jpg"}},
 		{name: "front substring requires supported extension", files: []string{"A/00-front.gif", "A/Scans/front.txt"}},
 	}
 	for _, tc := range cases {
@@ -314,13 +318,19 @@ func TestFolderArtworkFourRoundDecisionTable(t *testing.T) {
 }
 
 func TestFolderArtworkRecognizesAllSubsidiaryNames(t *testing.T) {
-	for _, directory := range []string{"sCaNs", "ArTwOrK", "ART", "CoVeRs"} {
+	for _, directory := range []string{"sCaNs", "ArTwOrK", "ART", "CoVeRs", "Cover", "Scan", "sleeves", "Sleeve", "Booklet", "Images", "Extras"} {
 		t.Run(directory, func(t *testing.T) {
-			root := t.TempDir()
-			writeArtworkFile(t, filepath.Join(root, "A", directory), "Cover (Front).png", minimalPNGArtwork())
-			data, mimeType, err := discoverFolderArtwork(root, []string{"A"}, scanFilter{})
-			if err != nil || !bytes.Equal(data, minimalPNGArtwork()) || mimeType != "image/png" {
+			root := registeredRoot{Path: t.TempDir()}
+			path := filepath.ToSlash(filepath.Join("A", directory, "front.png"))
+			want := pngArtworkOfWidth(5)
+			writeFixtureFile(t, root, path, want)
+			data, mimeType, err := discoverFolderArtwork(root.Path, []string{"A"}, scanFilter{})
+			if err != nil || !bytes.Equal(data, want) || mimeType != "image/png" {
 				t.Fatalf("subsidiary %q cover: data=%x MIME=%q err=%v", directory, data, mimeType, err)
+			}
+			attachments, err := listAttachments(root, "A").read(root)
+			if err != nil || len(attachments) != 1 || attachments[0].RelativePath != path || attachments[0].Kind != "image" {
+				t.Fatalf("子目录 %q 的附件 = %+v，期望图片 %q，错误 %v", directory, attachments, path, err)
 			}
 		})
 	}

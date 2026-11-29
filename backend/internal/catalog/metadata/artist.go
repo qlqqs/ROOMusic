@@ -135,8 +135,32 @@ func splitArtistValues(raw string) []string {
 
 func CanonicalTrackArtist(raw string) string {
 	names := CanonicalArtistNames(raw)
-	sort.Strings(names)
+	if len(names) > 1 && !hasFeaturedArtist(raw) {
+		sort.Strings(names)
+	}
 	return strings.Join(names, " / ")
+}
+
+func hasFeaturedArtist(raw string) bool {
+	words := strings.Fields(raw)
+	depth := 0
+	for i, word := range words {
+		if depth == 0 && i > 0 && i < len(words)-1 {
+			switch strings.ToLower(word) {
+			case "feat.", "ft.", "featuring", "with":
+				return true
+			}
+		}
+		for _, r := range word {
+			switch r {
+			case '(', '（':
+				depth++
+			case ')', '）':
+				depth = max(0, depth-1)
+			}
+		}
+	}
+	return false
 }
 
 func compactCreditSlash(raw string, start, end int) bool {

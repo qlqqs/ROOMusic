@@ -29,6 +29,14 @@ func applyCompilation(observations []SourceObservation, artist, albumArtist *Fie
 	}
 	if albumArtist.Value != "" && !metadata.IsCompilationPlaceholder(albumArtist.Value) {
 		if taggedAlbumArtist {
+			if len(albumArtist.Candidates) == 1 && counts.MatchesAlbumArtistRoster(albumArtist.Value, len(observations)) {
+				for _, decision := range []*FieldDecision{artist, albumArtist} {
+					decision.Value = "Various Artists"
+					decision.Source = "artist_distribution"
+					decision.RuleID = "album_artist_roster_v1"
+					decision.Confidence, decision.Action, decision.Reason = "high", "auto_apply", ""
+				}
+			}
 			return
 		}
 		if albumArtist.Source == "folder" {
@@ -81,22 +89,12 @@ func unanimousTrackArtist(observations []SourceObservation) string {
 	return name
 }
 
-var folderArtistSeparator = regexp.MustCompile(`[&,;/、×\r\n\x00]|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+`)
 var invalidFilenameCharacter = regexp.MustCompile(`[/\\:*?"<>|]`)
 
 // 比较分隔符只用于核对目录署名；写入时仍保留曲目标签原文。
 func folderArtistMatches(folder, tag string) bool {
 	fold := func(value string) string { return cases.Fold().String(norm.NFKC.String(value)) }
-	parts := func(value string) []string {
-		var names []string
-		for _, part := range folderArtistSeparator.Split(fold(value), -1) {
-			if key := metadata.NormalizeValue(part); key != "" {
-				names = append(names, key)
-			}
-		}
-		return names
-	}
-	if names := parts(folder); len(names) > 0 && slices.Equal(names, parts(tag)) {
+	if names := metadata.ArtistListParts(folder); len(names) > 0 && slices.Equal(names, metadata.ArtistListParts(tag)) {
 		return true
 	}
 	if names := strings.Split(fold(folder), ","); len(names) == 2 {

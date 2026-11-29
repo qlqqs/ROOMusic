@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -90,6 +91,54 @@ func ParseCueDocument(path string, duration CueDurationReader, containmentRoot .
 	return ResolveCueDurations(document, duration)
 }
 
+// 当不同解码确实给出不同文件名时，才用根内可解析的整套引用裁决。
+func selectCueDecoding(path, boundary string, best decodedText, alternatives []decodedText) decodedText {
+	refs := func(content string) []string {
+		var files []string
+		for line := range strings.SplitSeq(content, "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) < 4 || !strings.EqualFold(line[:4], "FILE") {
+				continue
+			}
+			if len(line) > maxCueLineBytes {
+				return nil
+			}
+			tokens, err := cueTokens(line)
+			if err == nil && len(tokens) >= 3 && strings.EqualFold(tokens[0], "FILE") {
+				if len(files) == maxCueFiles || len(tokens[1]) > maxCueTokenBytes || !supportedCueFileType(tokens[2]) {
+					return nil
+				}
+				files = append(files, tokens[1])
+			}
+		}
+		return files
+	}
+	present := func(files []string) bool {
+		for _, file := range files {
+			if status, _, _ := validateCueReference(path, boundary, file); status != "present" {
+				return false
+			}
+		}
+		return len(files) > 0
+	}
+	bestFiles := refs(best.content)
+	checkedBest := false
+	for _, candidate := range alternatives {
+		files := refs(candidate.content)
+		if slices.Equal(files, bestFiles) {
+			continue
+		}
+		if !checkedBest && present(bestFiles) {
+			return best
+		}
+		checkedBest = true
+		if present(files) {
+			return candidate
+		}
+	}
+	return best
+}
+
 // ParseCueSheet 只读取 sheet 与校验引用；调用方取得父音频事实后必须调用 ResolveCueDurations。
 // 分开的两阶段允许扫描器在不让解析 worker 访问缓存或数据库的前提下并发读取父音频。
 func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) {
@@ -109,15 +158,18 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 	if _, err := io.ReadFull(file, data); err != nil {
 		return CueDocument{}, err
 	}
-	content, encoding, err := decodeCueText(data)
+	best, alternatives, err := decodeCueText(data)
 	if err != nil {
 		return CueDocument{}, err
 	}
-	document := CueDocument{Encoding: encoding}
 	boundary := filepath.Dir(path)
 	if len(containmentRoot) > 0 && strings.TrimSpace(containmentRoot[0]) != "" {
 		boundary = containmentRoot[0]
 	}
+	if len(alternatives) != 0 {
+		best = selectCueDecoding(path, boundary, best, alternatives)
+	}
+	document := CueDocument{Encoding: best.encoding}
 	var currentFile *CueFileReference
 	var currentTrack *CueTrack
 	var currentFileID int
@@ -147,7 +199,7 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 			currentFile = nil
 		}
 	}
-	for lineNumber, line := range strings.Split(content, "\n") {
+	for lineNumber, line := range strings.Split(best.content, "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if line == "" || strings.HasPrefix(line, ";") {
 			continue

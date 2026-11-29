@@ -16,6 +16,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -1284,6 +1285,9 @@ func (service *Service) selectArtwork(ctx context.Context, executor scanExecutor
 			var data []byte
 			data, _, err = readFolderArtworkFile(filepath.Join(root.Path, filepath.FromSlash(item.RelativePath)), filepath.Base(item.RelativePath), os.ReadFile)
 			if err == nil {
+				if item.Tier == artworkTierNumbered {
+					return data, "folder_fallback", nil
+				}
 				return data, "folder", nil
 			}
 		}
@@ -1334,8 +1338,7 @@ func readDeferredArtwork(root registeredRoot, relativePath string, modified time
 // folderArtworkNames 是文件夹封面的文件名及优先顺序（小写）；实际文件名按小写后匹配。
 var folderArtworkNames = []string{"cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.jpeg", "front.png"}
 
-// folderArtworkSubdirectoryNames 只匹配直接附属子目录，不递归、不跟随目录符号链接。
-var folderArtworkSubdirectoryNames = map[string]bool{"scans": true, "artwork": true, "art": true, "covers": true}
+var artworkNumberSuffix = regexp.MustCompile(`\s*[\(\[]?(\d+)[\)\]]?$`)
 
 func discoverFolderArtwork(rootPath string, directories []string, filter scanFilter) ([]byte, string, error) {
 	return discoverFolderArtworkWithReader(rootPath, directories, os.ReadFile, filter)
@@ -1368,6 +1371,7 @@ type artworkTier int
 const (
 	artworkTierExact         artworkTier = 1
 	artworkTierSupplementary artworkTier = 3
+	artworkTierNumbered      artworkTier = 4
 )
 
 type folderArtworkCandidate struct {
@@ -1458,7 +1462,7 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 		var subsidiaries []artworkDirectory
 		for _, directory := range originals {
 			for _, entry := range directory.entries {
-				if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !folderArtworkSubdirectoryNames[strings.ToLower(entry.Name())] {
+				if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !artworkSubdirectories[strings.ToLower(entry.Name())] {
 					continue
 				}
 				relativePath := pathpkg.Join(directory.relativePath, entry.Name())
@@ -1516,10 +1520,41 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 				}
 			}
 		}
-		if albumImageCount == 1 && albumImage != "" {
-			emit(albumDirectory, albumImage)
+		if albumImageCount == 1 && albumImage != "" && !emit(albumDirectory, albumImage) {
+			return
+		}
+		tier = artworkTierNumbered
+		for _, directory := range subsidiaries {
+			if name := firstNumberedArtwork(directory.entries, filter); name != "" && !emit(directory, name) {
+				return
+			}
 		}
 	}
+}
+
+// ReadDir 按名字节序排列，同号保留首次出现的图片。
+func firstNumberedArtwork(entries []os.DirEntry, filter scanFilter) string {
+	var first, prefix string
+	var lowest int
+	for _, entry := range entries {
+		name := entry.Name()
+		stem := folderArtworkStem(name)
+		if stem == "" || !entry.Type().IsRegular() || filter.skipFile(name) {
+			continue
+		}
+		match := artworkNumberSuffix.FindStringSubmatchIndex(stem)
+		if match == nil || match[3]-match[2] > 3 {
+			return ""
+		}
+		if first != "" && stem[:match[0]] != prefix {
+			return ""
+		}
+		number, _ := strconv.Atoi(stem[match[2]:match[3]])
+		if first == "" || number < lowest {
+			first, prefix, lowest = name, stem[:match[0]], number
+		}
+	}
+	return first
 }
 
 func normalizeArtworkName(name string) string {

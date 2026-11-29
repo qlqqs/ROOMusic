@@ -123,6 +123,12 @@ func TestCanonicalTrackArtistUsesStableDisplayOrder(t *testing.T) {
 		{name: "拉丁单逗号整体保留", input: "Artist Beta, Artist Alpha", want: "Artist Beta, Artist Alpha"},
 		{name: "明确分隔后排序去重", input: "Artist Beta / Artist Alpha / Artist Beta", want: "Artist Alpha / Artist Beta"},
 		{name: "多值姓名整体参与排序", input: "Gould, Glenn\x00Bach, Johann Sebastian", want: "Bach, Johann Sebastian / Gould, Glenn"},
+		{name: "feat. 主艺人在前", input: "A feat. B, C & D", want: "A / B, C & D"},
+		{name: "feat. 不按字母排序", input: "Z feat. A, B & C", want: "Z / A, B & C"},
+		{name: "ft. 主艺人在前", input: "Z ft. A", want: "Z / A"},
+		{name: "featuring 保持署名顺序", input: "Z / B featuring A", want: "Z / B featuring A"},
+		{name: "with 主艺人在前", input: "Z with A", want: "Z / A"},
+		{name: "分号分隔仍排序", input: "B; A", want: "A / B"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

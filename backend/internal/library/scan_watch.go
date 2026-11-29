@@ -115,7 +115,7 @@ func (w *directoryWatcher) recordLocked(root *watchedRoot, event watchEvent, due
 	for _, dir := range event.dirs {
 		batch.directories[dir] = true
 		batch.directories[albumDirectory(dir)] = true
-		if folderArtworkSubdirectoryNames[strings.ToLower(filepath.Base(dir))] {
+		if artworkSubdirectories[strings.ToLower(filepath.Base(dir))] {
 			batch.directories[ingest.DirectoryOf(dir)] = true
 		}
 	}

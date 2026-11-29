@@ -52,6 +52,8 @@ type FillHint struct {
 var fillAlbumFields = []string{"album", "album_artist", "year", "album_type", "region", "medium", "edition", "catalog_number", "barcode", "label", "genre", "release_date"}
 var fillTrackFields = []string{"title", "artist", "isrc"}
 
+const albumArtistRosterReason = "album_artist_track_roster"
+
 const fillArtistSeparators = `\s+[-–—]\s+|[,，、;；&＆|×]|\s+(?i:feat\.?|ft\.?|featuring|with|x)\s+`
 
 var fillSplitWithoutSlash = regexp.MustCompile(fillArtistSeparators)
@@ -325,10 +327,15 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	first := map[string]fileRef{}
 	var directoryFile FillFile
 	refs := make([]fileRef, len(fields))
+	primaryArtists := map[string]metadata.PrimaryArtistCounts{}
 	for j := range item.Releases {
 		r := &item.Releases[j]
+		counts := metadata.PrimaryArtistCounts{}
 		for k := range r.Files {
 			f := &r.Files[k]
+			if raw := f.Real["artist"]; len(raw) > 0 {
+				counts.Add(raw[0])
+			}
 			lookup[f.ID] = fileRef{r, f}
 			dir := path.Dir(f.Path)
 			ref := fileRef{r, &directoryFile}
@@ -337,6 +344,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 				first[dir] = ref
 			}
 		}
+		primaryArtists[r.ID] = counts
 	}
 	type fieldKey struct{ target, field string }
 	count := map[fieldKey]int{}
@@ -392,7 +400,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 		count[fieldKey{p.Target, p.Field}]++
 		if !fillTitle(p.Field) && p.Field != "alias" {
-			checks[i].Reason = verifyFillField(*r, *f, p, nil)
+			checks[i].Reason = verifyFillField(*r, *f, p, nil, primaryArtists[r.ID])
 		}
 		var role int
 		switch p.Field {
@@ -427,6 +435,10 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	genres := map[string][]int{}
 	for i := range checks {
 		c := &checks[i]
+		if c.Reason == albumArtistRosterReason {
+			c.Accepted = true
+			continue
+		}
 		loc := locations[i]
 		if quoteRoles[citedText{loc, c.Source.Quote}] == bothRoles || valueRoles[citedText{loc, c.Value}] == bothRoles {
 			c.Reason = "album_artist_reused_fragment"
@@ -539,7 +551,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 				}
 			}
 		}
-		c.Reason = verifyFillField(*r, *f, c.FillField, names)
+		c.Reason = verifyFillField(*r, *f, c.FillField, names, nil)
 		c.Accepted = c.Reason == ""
 		c.Different = c.Accepted && c.Scan != c.Value
 	}
@@ -559,7 +571,7 @@ func (f FillFile) citationPath(c FillCitation) (*int, []string) {
 	return c.Segment, f.segments()
 }
 
-func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) string {
+func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, primaryArtists metadata.PrimaryArtistCounts) string {
 	cit := p.Source
 	if p.Value == "" || strings.TrimSpace(cit.Quote) == "" {
 		return "empty_value_or_quote"
@@ -633,6 +645,10 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 			continue
 		}
 		found = true
+		if p.Field == "album_artist" && cit.Tag != "" && cit.Encoding == "" && strings.Contains(cit.Quote, p.Value) &&
+			primaryArtists.MatchesAlbumArtistRoster(s, len(r.Files)) {
+			return albumArtistRosterReason
+		}
 		// 同时核对整个标签或路径段，防止用任意截短的引文绕过允许的变换。
 		if p.Field == "alias" {
 			if !isPath && !strings.EqualFold(cit.Tag, "artist") && !strings.EqualFold(cit.Tag, "albumartist") && !strings.EqualFold(cit.Tag, "album_artist") && !slices.Contains(f.Real["artist"], s) && !slices.Contains(f.Real["album_artist"], s) {
@@ -793,6 +809,10 @@ func findArtistSplit(f FillFile, checks []FillCheck, indices []int) (LocalSplit,
 	first := checks[indices[0]].Source
 	for _, i := range indices {
 		c := checks[i]
+		// 相同姓名的普通拆分仍可写连接词；群星名单不产生拆分写入。
+		if c.Reason == albumArtistRosterReason {
+			return LocalSplit{}, "", false
+		}
 		if c.Source.File != first.File || c.Source.Directory != first.Directory || c.Source.Tag != first.Tag || c.Source.Encoding != first.Encoding || !sameSegment(c.Source.Segment, first.Segment) || !sameSegment(c.Source.CueSegment, first.CueSegment) {
 			return LocalSplit{}, "", false
 		}

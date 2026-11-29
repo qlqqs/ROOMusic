@@ -33,7 +33,8 @@
 - 跨格式键表和发行扫描字段使 `parser.CommonVersion` 从 9 升为 10。下一次规则升级扫描重新解析全部格式的标签并重写候选；已有曲目的音频分析与声纹继续按音频来源判断有效性。
 - M4A 的独立版本为 3（当前 `c10.f3`），其余格式为 1（`c10.f1`）。新增厂牌标签映射后，下次扫描重新读取 M4A 标签。只有 `alac` 读取 sample entry 的 `samplesize`，有效 ALAC cookie 的位深优先。AAC 的 `mp4a` 和 `enca` 位深为 0，写入数据库为 NULL。
 - `AudioObservation` 字段、类型、含义或共用解析规则（兜底、分隔、多值、歌词、日期以及 parser 内编号推断）改变，升 `CommonVersion`，使所有格式重新解析；只改某格式读取，升该格式版本；新增格式只加版本 1，不使其他格式失效。
-- `ingest.GroupingVersion=11`。覆盖同样观察所产生的 Release 图，包括 organizer、folder_metadata、抓轨证据、字段决定、归组证据、署名/艺人、流派、作品、搜索投影字段与封面选择。只改这些规则时仅升归组版本，使所有候选重写并继续使用有效的解析缓存。
+- `ingest.GroupingVersion=12`。覆盖同样观察所产生的 Release 图，包括 organizer、folder_metadata、抓轨证据、字段决定、归组证据、署名/艺人、流派、作品、搜索投影字段与封面选择。只改这些规则时仅升归组版本，使所有候选重写并继续使用有效的解析缓存。
+  - 2026-11-29 的封面、艺人、目录介质与逐碟字段规则从 11 升到 12。升级触发全库增量扫描，重新解析 CUE，音频继续命中解析缓存。
   - 2026-11-25 清空 `same_dir_split` 无专辑标签候选的推断专辑名，与 AAC 位深改动同批，从 4 升到 5。
   - 2026-11-24 子目录零散单曲按路径归组并保留各自的内嵌封面，从 3 升到 4。
   - 2026-11-26 混放归组、真实曲号与附属文件从 7 升到 8。仅升级这批规则时解析缓存仍可命中，候选重写一次。
@@ -60,7 +61,7 @@
 - `d` 行为 `ingest.CandidateMetadataSignature(candidate) (string,error)`：对候选及其全部成员观察 JSON 作 SHA-256，map 键固定排序、切片保留次序。覆盖 `Artist/AlbumArtist/ArtistTagEvidence`、`Compilation`、`Credits{Role,Name,Detail,Source}`、`Work/MovementName/MovementNumber`、`Year/Lyrics/LyricsSource` 以及全部其他公开观察、字段决定、流派与碟轨位置、内部次序及扫描版本词。仅移除封面字节、`ArtworkDeferred` 和只用于新发行的 `JoinGroupID`；封面来源大小/mtime 仍由文件系统签名覆盖，内容指纹与身份由规划及 `CandidateUnchanged` 校验。摘要失败不跳过；复制成员后归一，不修改原候选。
 - 外置 `.lrc` 歌词不进解析缓存、不进文件系统签名：每轮扫描都读取并在暂存观察副本上覆盖（[歌词合同](./lyrics-contracts.md) §3a），观察里的 `Lyrics/LyricsSource/Credits` 进入 `d` 行，所以只增删改 `.lrc` 时候选被重写、音频不重新解析（`FilesParsed == 0`），曲目 ID 不变。
 - `AssignWorks` 仅在候选写入时运行；签名覆盖其作品标签、标题、流派、碟轨顺序输入。未变跳过只 touch，保留已存作品列；任一输入变化就重写作品列，不额外在跳过路径调用作品写入。
-- `listFolderArtworkCandidates(root,candidate) iter.Seq2[folderArtworkCandidate,error]` 是封面名字与档位规则的唯一入口（底层 `listDirectoryArtworkCandidates`）；不做文件安全检查或内容读取。依次列第 1 档原目录精确名 → 第 3 档原目录 front、附属子目录精确名、附属子目录 front，保留原目录次序、精确名单次序、大小写优先级与 `scanFilter`；歧义候选不产出。签名消费全部条目，包括 `Scans/box - front.png`；`selectArtwork` 惰性消费到首张可用图片即停（第 1 档之后、第 3 档之前插入内嵌封面），仍逐项安全检查/读取/识别，全部失败才返回首错，后续有效图可消解前错。不能复制另一套名单或提前合并错误而改变首错顺序。
+- `listFolderArtworkCandidates(root,candidate) iter.Seq2[folderArtworkCandidate,error]` 是封面名字与档位规则的唯一入口（底层 `listDirectoryArtworkCandidates`）；不做文件安全检查或内容读取。依次列第 1 档原目录精确名 → 第 3 档原目录 front、附属子目录精确名、附属子目录 front、专辑名匹配、发行目录唯一图片 → 第 4 档附属子目录最小编号图片，保留原目录次序、精确名单次序、大小写优先级与 `scanFilter`；歧义候选不产出。签名消费全部条目，包括 `Scans/box - front.png`；`selectArtwork` 惰性消费到首张可用图片即停（第 1 档之后、第 3 档之前插入内嵌封面），仍逐项安全检查/读取/识别，全部失败才返回首错，后续有效图可消解前错。不能复制另一套名单或提前合并错误而改变首错顺序。
 - 列举目录失败（不存在除外）、sheet/封面/日志 Lstat 失败时不跳过，也不记录不完整签名；照常走候选写入与原诊断流程。
 - `ingest.CandidateUnchanged(ctx,db,scanID,rootID,candidateKey,signature) (trackIDs []string,ok bool,err error)` 只在以下全部成立时命中：状态签名相同；候选非空且全部已规划、未暂缓的暂存行 `planned_track_id=matched_track_id`、两者非空、`NOT content_changed`、`planned_release_id=state.release_id`；所有曲目当前都是 present 且其 Medium 的扫描归属 `COALESCE(m.origin_release_id,m.release_id)` 等于状态 Release；曲目已存 `source_size/source_modified_at` 均非 NULL，且本轮已规划观察的 `content_fingerprint` 非 NULL 时，曲目已存指纹也必须非 NULL（`o.content_fingerprint IS NULL OR t.content_fingerprint IS NOT NULL`）。物理轨和 `cue_virtual` 均适用，后者使用父文件事实；无音频负载的退化文件允许指纹为 NULL，不能按 `source_kind` 整类豁免。任何一项不符都重写，不把部分成员当作整个候选命中；整张并入仅改变显示归属，目标与来源的未变候选均可命中。扫描归属改变后必须重写。缺失事实走正常写入回填，不要求标签重新解析：解析缓存只比对自身保存的文件状态与版本，不依赖 `tracks` 的上述字段。
 - 保存入口先做版本组规划，再在增量模式下判断跳过。跳过仅 `TouchTracks(ctx,db,trackIDs)` 更新 present 曲目的 `observed_at`，不改 `source_size/source_modified_at`、决定、证据、署名、搜索投影或封面，不读抓轨日志内容；反馈零变化、保存阶段进度照常推进，不触发音频分析失效。touch 失败按候选写入失败处理，禁止完整成功与 missing。

@@ -117,7 +117,7 @@ func (w *Writer) ApplyArtwork(ctx context.Context, request ArtworkRequest) (Exte
 			return operations.Outcome{}, err
 		}
 		var local bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM release_artworks WHERE release_id=$1::uuid)`, id).Scan(&local); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM release_artworks WHERE release_id=$1::uuid AND source_type<>'folder_fallback')`, id).Scan(&local); err != nil {
 			return operations.Outcome{}, err
 		}
 		if local {

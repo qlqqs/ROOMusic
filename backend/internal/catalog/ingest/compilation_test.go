@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -107,6 +108,49 @@ func TestOrganizeAlbumArtistVoteDistribution(t *testing.T) {
 			for i, track := range c.Mediums[1] {
 				if !reflect.DeepEqual(track.Observation.ArtistTagEvidence, observations[i].ArtistTagEvidence) || track.Observation.Artist != observations[i].Artist {
 					t.Errorf("第 %d 轨原始署名被改写：%+v", i+1, track.Observation)
+				}
+			}
+		})
+	}
+}
+
+func TestOrganizeExplicitAlbumArtistRoster(t *testing.T) {
+	artists := []string{"Artist A", "Artist B", "Artist C", "Artist D", "Artist E", "Artist F", "Artist G", "Artist H", "Artist I", "Artist J"}
+	outsider := append(slices.Clone(artists[:9]), "Outside Artist")
+	for _, tc := range []struct {
+		name           string
+		tracks, roster []string
+		compilation    bool
+	}{
+		{"十人名单覆盖全部主艺人", artists, artists, true},
+		{"三人名单覆盖全部主艺人", artists[:3], artists[:3], false},
+		{"名单包含未出现在曲目中的艺人", artists, outsider, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := strings.Join(tc.roster, ", ")
+			var observations []SourceObservation
+			for i, artist := range tc.tracks {
+				observations = append(observations, SourceObservation{
+					RelativePath: fmt.Sprintf("Mix/%02d.flac", i+1), TrackNumber: i + 1,
+					Album: "Mix", Artist: artist, AlbumArtist: raw,
+				})
+			}
+			want, source := raw, "tag"
+			if tc.compilation {
+				want, source = "Various Artists", "artist_distribution"
+			}
+			c := organizeSingleCandidate(t, observations...)
+			if c.Artist != want || c.AlbumArtist != want {
+				t.Fatalf("发行艺人 = %q，专辑艺人 = %q，期望均为 %q", c.Artist, c.AlbumArtist, want)
+			}
+			for _, field := range []string{"artist", "album_artist"} {
+				i := slices.IndexFunc(c.Decisions, func(d FieldDecision) bool { return d.Field == field })
+				if i < 0 {
+					t.Fatalf("缺少 %s 决定", field)
+				}
+				d := c.Decisions[i]
+				if d.Value != want || d.Source != source || d.Action != "auto_apply" || d.Confidence != "high" || d.Reason != "" {
+					t.Errorf("%s 决定 = %+v，期望确定采用 %q，来源 %s", field, d, want, source)
 				}
 			}
 		})

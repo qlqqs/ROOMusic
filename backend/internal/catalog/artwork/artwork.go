@@ -78,7 +78,7 @@ func safeStorageKey(key string) bool {
 
 // Save 校验封面字节并保存为 Release 的受管封面：内容寻址写入数据目录，再写 release_artworks 关联，
 // 关联写入失败时清理刚写入的文件，替换旧封面后清理不再被引用的旧文件。
-// sourceType 记录来源（"embedded" 或 "folder"）；调用方负责取得字节。
+// sourceType 记录来源（embedded、folder 或 folder_fallback），字节由调用方提供。
 func (s *Store) Save(ctx context.Context, db TxBeginner, releaseID string, data []byte, sourceType string) error {
 	return s.SaveWithFeedback(ctx, db, releaseID, data, sourceType, nil)
 }

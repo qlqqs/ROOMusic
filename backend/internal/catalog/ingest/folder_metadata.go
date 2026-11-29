@@ -19,6 +19,7 @@ type folderMetadata struct {
 	Edition     string
 	Label       string
 	Catalog     string
+	discCount   int
 	format      string
 	provider    string
 	bitDepth    string
@@ -44,7 +45,7 @@ var (
 	folderCatalogPattern       = regexp.MustCompile(`(?i)(?:^| )([A-Z]{2,}[A-Z0-9]*(?:-\d+)+|[A-Z]{2,}-?\d+|[A-Z]-\d{2,}|\d{3,}(?: \d+)+|\d{10,})$`)
 	folderBitDepthPattern      = regexp.MustCompile(`(?i)^\d+bit$`)
 	folderBitDepthTokenPattern = regexp.MustCompile(`(?i)(\d+)\s*bit`)
-	folderMediaPattern         = regexp.MustCompile(`(?i)^(CD|WEB|Vinyl|SACD|Blu-ray|DVD)$`)
+	folderMediaPattern         = regexp.MustCompile(`(?i)^(?:([1-9]\d?)\s*(?:[x×]\s*)?)?(CD|Vinyl|SACD|Blu-ray|DVD)$|^(?i:WEB)$`)
 )
 
 func parseFolderMetadata(name string) (folderMetadata, bool) {
@@ -195,6 +196,9 @@ func applyFolderBracketField(field string, result *folderMetadata) {
 		return
 	}
 	field = metadata.NormalizeValue(field)
+	if applyFolderMedia(field, result) {
+		return
+	}
 	bundleMedia := folderMediaFromBundle(field)
 	if bundleMedia != "" {
 		result.MediaType = bundleMedia
@@ -204,8 +208,6 @@ func applyFolderBracketField(field string, result *folderMetadata) {
 	switch {
 	case field == "":
 		return
-	case folderMediaPattern.MatchString(field):
-		result.MediaType = field
 	case isFolderProvider(field):
 		result.provider = field
 	case format != "":
@@ -257,6 +259,19 @@ func splitFolderCatalog(field string) (edition, catalog string) {
 		return "", ""
 	}
 	return field[:match[0]], catalog
+}
+
+func applyFolderMedia(field string, result *folderMetadata) bool {
+	match := folderMediaPattern.FindStringSubmatch(field)
+	if match == nil {
+		return false
+	}
+	result.MediaType = match[2]
+	if result.MediaType == "" {
+		result.MediaType = "web"
+	}
+	result.discCount, _ = strconv.Atoi(match[1])
+	return true
 }
 
 func folderMediaFromBundle(value string) string {
@@ -340,10 +355,11 @@ func parseFolderExtraFields(extra string, result *folderMetadata) {
 	unknown := make([]int, 0)
 	edition := make([]string, len(fields))
 	for index, field := range fields {
+		if applyFolderMedia(field, result) {
+			continue
+		}
 		format := folderFormat(field)
 		switch {
-		case folderMediaPattern.MatchString(field):
-			result.MediaType = field
 		case format != "":
 			result.format = format
 		case folderBitDepthPattern.MatchString(field):

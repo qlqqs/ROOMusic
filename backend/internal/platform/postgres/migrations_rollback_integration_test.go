@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	135: numberedArtworkRollbackFixture,
 	132: curationRedoRollbackFixture,
 	130: `INSERT INTO curation_batches(id,tier,closed_at,actor_id)
  SELECT 'd1300000-0000-4000-8000-000000000001','manual',now(),actor_id
@@ -292,6 +293,29 @@ var rollbackFixtures = map[int64]string{
  VALUES('a1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000002',
  'a1000000-0000-4000-8000-000000000001','inner','c0000000-0000-4000-8000-000000000001',
  'c0000000-0000-4000-8000-000000000001','测试（别名）','别名');`,
+}
+
+const numberedArtworkRollbackRelease = "c0000000-0000-4000-8000-000000000135"
+const numberedArtworkRollbackSeed = `
+INSERT INTO release_groups(id) VALUES('c1000000-0000-4000-8000-000000000135');
+INSERT INTO releases(id,group_id,title,artist) VALUES('` + numberedArtworkRollbackRelease + `',
+ 'c1000000-0000-4000-8000-000000000135','编号封面测试发行','测试艺人');
+INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
+ VALUES('` + numberedArtworkRollbackRelease + `',repeat('a',64),'image/png',3,2,repeat('a',64)||'.png','folder');`
+const numberedArtworkRollbackFixture = `UPDATE release_artworks SET source_type='folder_fallback' WHERE release_id='` + numberedArtworkRollbackRelease + `'`
+
+func assertNumberedArtworkRollbackState(t *testing.T, db *sql.DB, source string, fallback bool) {
+	t.Helper()
+	var gotSource string
+	var projected bool
+	err := db.QueryRowContext(t.Context(), `SELECT a.source_type, EXISTS(
+		SELECT 1 FROM catalog_layer_values v WHERE v.release_id=a.release_id AND v.field='artwork' AND v.layer='scan'
+		AND v.value=CASE WHEN $2::boolean THEN jsonb_build_object('ref',a.storage_key,'fallback',true)
+		                 ELSE jsonb_build_object('ref',a.storage_key) END)
+		FROM release_artworks a WHERE a.release_id=$1`, numberedArtworkRollbackRelease, fallback).Scan(&gotSource, &projected)
+	if err != nil || gotSource != source || !projected {
+		t.Fatalf("0135 封面来源 = %q，投影匹配 = %t，期望 %q 且 fallback = %t，错误 %v", gotSource, projected, source, fallback, err)
+	}
 }
 
 func migrationPrefix(available []migration, last int64) fstest.MapFS {
@@ -717,6 +741,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, curationRedoRollbackBaseline)
 			}
+			if m.Version == 135 {
+				rollbackExec(t, db, numberedArtworkRollbackSeed)
+				assertNumberedArtworkRollbackState(t, db, "folder", false)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			if m.Version == 131 {
@@ -821,6 +849,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if fixture != "" && m.Version != 114 && m.Version != 131 {
 				rollbackExec(t, db, fixture)
 			}
+			if m.Version == 135 {
+				assertNumberedArtworkRollbackState(t, db, "folder_fallback", true)
+			}
 			if m.Version == 130 {
 				var manual bool
 				err := db.QueryRowContext(t.Context(), `SELECT b.tier='manual' AND b.closed_at IS NOT NULL
@@ -907,6 +938,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 135 {
+				assertNumberedArtworkRollbackState(t, db, "folder", false)
+				assertCorrectionMigrationConstraint(t, db, numberedArtworkRollbackFixture, "23514")
+			}
 			if m.Version == 131 {
 				assertCurrentCorrectionScopeMigration(t, db, false)
 			}
@@ -975,6 +1010,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 135 {
+				assertNumberedArtworkRollbackState(t, db, "folder", false)
+				rollbackExec(t, db, numberedArtworkRollbackFixture)
+				assertNumberedArtworkRollbackState(t, db, "folder_fallback", true)
+			}
 			if m.Version == 131 {
 				assertCurrentCorrectionScopeMigration(t, db, true)
 			}

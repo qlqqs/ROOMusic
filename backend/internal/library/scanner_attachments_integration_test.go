@@ -18,6 +18,8 @@ func TestPostgreSQLScanAttachmentSharingAndCueScope(t *testing.T) {
 	writeArtworkPriorityFLAC(t, root, "Mixed/A.flac", "Alpha", 1, 1, first)
 	writeArtworkPriorityFLAC(t, root, "Mixed/B.flac", "Beta", 1, 2, second)
 	writeFixtureFile(t, root, "Mixed/cover.jpg", jpegArtworkOfWidth(12))
+	writeFixtureFile(t, root, "Mixed/sleeves/Album (1).jpg", jpegArtworkOfWidth(3))
+	writeFixtureFile(t, root, "Mixed/Booklet/page.png", pngArtworkOfWidth(6))
 	writeFixtureFile(t, root, "Mixed/sCaNs/page.png", pngArtworkOfWidth(5))
 	writeFixtureFile(t, root, "Mixed/Extras/notes.PDF", []byte("%PDF-1.7"))
 	writeFixtureFile(t, root, "Mixed/sCaNs/deep/ignored.png", pngArtworkOfWidth(7))
@@ -37,11 +39,13 @@ func TestPostgreSQLScanAttachmentSharingAndCueScope(t *testing.T) {
 		t.Fatal("同目录异名重复曲号被合并")
 	}
 	for _, id := range []string{alpha, beta} {
-		assertDatabaseCount(t, f, `SELECT count(*) FROM release_attachments WHERE release_id=$1::uuid`, 3, id)
+		assertDatabaseCount(t, f, `SELECT count(*) FROM release_attachments WHERE release_id=$1::uuid`, 5, id)
 		assertDatabaseCount(t, f, `SELECT count(*) FROM release_attachments WHERE release_id=$1::uuid AND
 			(relative_path='Mixed/cover.jpg' AND kind='image' AND image_format='jpeg' AND width=12 AND height=1
+			 OR relative_path='Mixed/sleeves/Album (1).jpg' AND kind='image' AND image_format='jpeg' AND width=3 AND height=1
+			 OR relative_path='Mixed/Booklet/page.png' AND kind='image' AND image_format='png' AND width=6 AND height=1
 			 OR relative_path='Mixed/sCaNs/page.png' AND kind='image' AND image_format='png' AND width=5 AND height=1
-			 OR relative_path='Mixed/Extras/notes.PDF' AND kind='document' AND image_format IS NULL AND width IS NULL AND height IS NULL)`, 3, id)
+			 OR relative_path='Mixed/Extras/notes.PDF' AND kind='document' AND image_format IS NULL AND width IS NULL AND height IS NULL)`, 5, id)
 	}
 	cueID := releaseIDsByTitle(t, f, root.ID)["Cue Album"]
 	assertDatabaseCount(t, f, `SELECT count(*) FROM release_attachments WHERE release_id=$1::uuid`, 1, cueID)

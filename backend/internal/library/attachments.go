@@ -16,6 +16,11 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
+var artworkSubdirectories = map[string]bool{
+	"sleeves": true, "sleeve": true, "booklet": true, "covers": true, "cover": true,
+	"scans": true, "scan": true, "artwork": true, "art": true, "images": true, "extras": true,
+}
+
 type attachmentFile struct {
 	path string
 	info os.FileInfo
@@ -38,11 +43,8 @@ func listAttachments(root registeredRoot, dir string) attachmentDirectory {
 			name := entry.Name()
 			relative := filepath.ToSlash(filepath.Join(dirs[i], name))
 			if entry.IsDir() {
-				if i == 0 && !root.filter.skipDir(relative, name) {
-					switch strings.ToLower(name) {
-					case "art", "artwork", "scans", "extras":
-						dirs = append(dirs, relative)
-					}
+				if i == 0 && artworkSubdirectories[strings.ToLower(name)] && !root.filter.skipDir(relative, name) {
+					dirs = append(dirs, relative)
 				}
 				continue
 			}

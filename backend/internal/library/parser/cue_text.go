@@ -5,39 +5,48 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/transform"
 )
 
-func decodeCueText(data []byte) (string, string, error) {
+type decodedText struct {
+	content, encoding string
+	score             int
+}
+
+// 最优候选和其余候选均按评分排列，供 FILE 引用裁决。
+func decodeCueText(data []byte) (decodedText, []decodedText, error) {
 	return decodeText(data, "CUE")
 }
 
 // DecodeText 返回受支持的文本编码及其解码结果，拒绝无效编码和不支持的控制字符。
 func DecodeText(data []byte) (string, string, error) {
-	return decodeText(data, "text")
+	best, _, err := decodeText(data, "text")
+	return best.content, best.encoding, err
 }
 
-func decodeText(data []byte, kind string) (string, string, error) {
+func decodeText(data []byte, kind string) (decodedText, []decodedText, error) {
 	if bytes.HasPrefix(data, []byte{0x00, 0x00, 0xfe, 0xff}) || bytes.HasPrefix(data, []byte{0xff, 0xfe, 0x00, 0x00}) {
-		return "", "", fmt.Errorf("unsupported UTF-32 %s encoding", kind)
+		return decodedText{}, nil, fmt.Errorf("unsupported UTF-32 %s encoding", kind)
 	}
 	if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
 		if !utf8.Valid(data[3:]) {
-			return "", "", fmt.Errorf("unsupported %s encoding", kind)
+			return decodedText{}, nil, fmt.Errorf("unsupported %s encoding", kind)
 		}
 		return validatedText(string(data[3:]), "utf-8-bom", kind)
 	}
 	if bytes.HasPrefix(data, []byte{0xff, 0xfe}) || bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
 		if len(data[2:])%2 != 0 {
-			return "", "", fmt.Errorf("invalid UTF-16 %s encoding", kind)
+			return decodedText{}, nil, fmt.Errorf("invalid UTF-16 %s encoding", kind)
 		}
 		littleEndian := data[0] == 0xff
 		units := make([]uint16, (len(data)-2)/2)
@@ -49,49 +58,55 @@ func decodeText(data []byte, kind string) (string, string, error) {
 			}
 		}
 		if !validUTF16Units(units) {
-			return "", "", fmt.Errorf("invalid UTF-16 %s encoding", kind)
+			return decodedText{}, nil, fmt.Errorf("invalid UTF-16 %s encoding", kind)
 		}
 		return validatedText(string(utf16.Decode(units)), "utf-16", kind)
 	}
 	if utf8.Valid(data) {
 		return validatedText(string(data), "utf-8", kind)
 	}
-	// 同时尝试现有资料库常见的 GBK、Shift-JIS 和 Big5，并用文本质量稳定裁决；
-	// 解码错误不会通过替换字符静默吞掉。
-	bestContent := ""
-	bestEncoding := ""
-	bestScore := math.MinInt
-	for candidateIndex, candidate := range []struct {
+	type decoder struct {
 		name string
 		enc  transform.Transformer
-	}{
-		{name: "gbk", enc: simplifiedchinese.GBK.NewDecoder()},
-		{name: "shift-jis", enc: japanese.ShiftJIS.NewDecoder()},
-		{name: "big5", enc: traditionalchinese.Big5.NewDecoder()},
-	} {
+	}
+	decoders := []decoder{
+		{"gbk", simplifiedchinese.GBK.NewDecoder()},
+		{"shift-jis", japanese.ShiftJIS.NewDecoder()},
+		{"big5", traditionalchinese.Big5.NewDecoder()},
+	}
+	if kind == "CUE" {
+		decoders = append(decoders, decoder{"windows-1252", charmap.Windows1252.NewDecoder()})
+	}
+	var candidates []decodedText
+	for candidateIndex, candidate := range decoders {
 		decoded, _, decodeErr := transform.Bytes(candidate.enc, data)
 		if decodeErr != nil || !utf8.Valid(decoded) || strings.ContainsRune(string(decoded), utf8.RuneError) || !validText(string(decoded)) {
 			continue
 		}
 		content := string(decoded)
 		score := decodedTextScore(content, candidate.name)*10 - candidateIndex
-		if score > bestScore {
-			bestContent = content
-			bestEncoding = candidate.name
-			bestScore = score
+		if score > -1000 {
+			// 单字节西文能解出许多东亚编码的原文，只有文件名佐证时才优先。
+			if candidate.name == "windows-1252" {
+				score = math.MinInt
+			}
+			candidates = append(candidates, decodedText{content, candidate.name, score})
 		}
 	}
-	if bestContent != "" && bestScore > -1000 {
-		return bestContent, bestEncoding, nil
+	if len(candidates) > 0 {
+		sort.SliceStable(candidates, func(i, j int) bool {
+			return candidates[i].score > candidates[j].score
+		})
+		return candidates[0], candidates[1:], nil
 	}
-	return "", "", fmt.Errorf("unsupported %s encoding", kind)
+	return decodedText{}, nil, fmt.Errorf("unsupported %s encoding", kind)
 }
 
-func validatedText(value, encoding, kind string) (string, string, error) {
+func validatedText(value, encoding, kind string) (decodedText, []decodedText, error) {
 	if !validText(value) {
-		return "", "", fmt.Errorf("%s contains unsupported control characters", kind)
+		return decodedText{}, nil, fmt.Errorf("%s contains unsupported control characters", kind)
 	}
-	return value, encoding, nil
+	return decodedText{content: value, encoding: encoding}, nil, nil
 }
 
 func validText(value string) bool {
@@ -123,6 +138,8 @@ func decodedTextScore(value, encoding string) int {
 	score := 0
 	for _, character := range value {
 		switch {
+		case encoding == "windows-1252" && character >= utf8.RuneSelf:
+			continue
 		case character == utf8.RuneError:
 			score -= 200
 		case unicode.IsControl(character) && character != '\n' && character != '\r' && character != '\t':

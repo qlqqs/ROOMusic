@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -133,6 +134,57 @@ func TestPostgreSQLExternalArtworkPriority(t *testing.T) {
 	runScan(t, app, &env.admin)
 	t.Run("全量扫描删除本地封面", func(t *testing.T) { check(t, external, req.Data) })
 	requireAPIError(t, app.request(t, "GET", "/api/v1/artworks/"+local.Key, nil, &env.admin, nil), 404, "not_found")
+}
+
+func TestPostgreSQLExternalArtworkReplacesNumberedFolderFallback(t *testing.T) {
+	const album = "Numbered Artwork"
+	env := newClaimRescanEnvironment(t, album)
+	app := env.application
+	release, _ := env.releaseIDs(t, album)
+	dir := filepath.Join(env.library, album, "sleeves")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	local := externalFixturePNG(t, 3, 2)
+	writeExternalFixture(t, filepath.Join(dir, "Synthetic (10).png"), externalFixturePNG(t, 10, 2))
+	writeExternalFixture(t, filepath.Join(dir, "Synthetic (2).png"), externalFixturePNG(t, 2, 2))
+	writeExternalFixture(t, filepath.Join(dir, "Synthetic (1).png"), local)
+	runScan(t, app, &env.admin)
+	fallback, _ := externalArtworkFile(t, app, local)
+	assertCover := func(want artwork.Stored) {
+		t.Helper()
+		r := app.request(t, "GET", "/api/v1/releases/"+release, nil, &env.admin, nil)
+		if r.Code != 200 {
+			t.Fatalf("读取发行返回 %d：%s", r.Code, r.Body)
+		}
+		got := decodeJSONMap(t, r)["artwork"]
+		expected := map[string]any{"resource_id": want.Key, "mime": want.MIMEType, "width": float64(want.Width), "height": float64(want.Height)}
+		if !reflect.DeepEqual(got, expected) {
+			t.Fatalf("发行封面 = %v，期望 %v", got, expected)
+		}
+	}
+	assertCover(fallback)
+	var source, key string
+	if err := app.database.QueryRowContext(t.Context(), "SELECT source_type,storage_key FROM release_artworks WHERE release_id=$1", release).Scan(&source, &key); err != nil {
+		t.Fatal(err)
+	}
+	if source != "folder_fallback" || key != fallback.Key {
+		t.Fatalf("编号封面来源 = %q，存储键 = %q，期望 folder_fallback / %q", source, key, fallback.Key)
+	}
+	evidence, err := catalog.LoadCurationEvidence(t.Context(), app.database, []string{release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item, ok := evidence[release]; !ok || item.LocalArtwork || item.ExternalArtwork {
+		t.Fatalf("仅有编号封面时整理仍应视为缺封面：存在=%t，本地=%t，外部=%t", ok, item.LocalArtwork, item.ExternalArtwork)
+	}
+
+	req := externalArtworkRequest(release)
+	external, _ := externalArtworkFile(t, app, req.Data)
+	op := applyExternalArtwork(t, externalScanWriter(t, env), req)
+	externalArtworkState(t, app, release, op, external)
+	assertCover(external)
+	requireExternalArtworkHTTP(t, app, &env.admin, external, req.Data)
 }
 
 func requireExternalLyricsHTTP(t *testing.T, app *integrationTestApplication, user *integrationTestUser, track, source, kind string, lines []map[string]any) {

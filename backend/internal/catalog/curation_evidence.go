@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -244,8 +245,10 @@ var curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest(r
  AND jsonb_typeof(f.evidence)='array' AND NOT (f.evidence @? '$[*].tag')),'{}'),
  COALESCE((SELECT jsonb_object_agg(field_key,selected_source) FROM release_field_decisions
      WHERE release_id=releases.id),'{}'::jsonb),
+ COALESCE((SELECT candidates FROM release_field_decisions
+     WHERE release_id=releases.id AND field_key='barcode' AND rule_id='per_disc_mcn_v1'),'[]'::jsonb),
  COALESCE((SELECT jsonb_agg(position ORDER BY position,id) FROM media WHERE release_id=releases.id),'[]'::jsonb),
- coalesce(jsonb_typeof(local.fields->'artwork')='object',false),ea.storage_key,COALESCE(rl.external_id,''),COALESCE(rg.external_group_id,gm.external_id,''),COALESCE(gm.external_id,''),
+ coalesce(jsonb_typeof(local.fields->'artwork')='object' AND NOT (local.fields->'artwork' @> '{"fallback":true}'),false),ea.storage_key,COALESCE(rl.external_id,''),COALESCE(rg.external_group_id,gm.external_id,''),COALESCE(gm.external_id,''),
  COALESCE(rl.operation_id::text,gm.operation_id::text,''), COALESCE(gl.external_id,''),
  COALESCE((SELECT COALESCE(NULLIF(o.origin->>'source',''),'rest') FROM operations o
     WHERE o.operation_type='release_group_change' AND o.target_type='release' AND o.target_id=releases.id
@@ -282,11 +285,11 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 	result := make(map[string]CurationEvidence, len(ids))
 	for rows.Next() {
 		var e CurationEvidence
-		var aliases, replaceable, modelVersionClues []byte
+		var aliases, replaceable, modelVersionClues, barcodeCandidates []byte
 		var scanInputs, values, corrected, automatic, decisions, media, versionTerms []byte
 		var artworkKey sql.NullString
 		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.ScanMediaType, &versionTerms, &values, &corrected, &scanInputs,
-			&automatic, &modelVersionClues, &aliases, &replaceable, &decisions, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
+			&automatic, &modelVersionClues, &aliases, &replaceable, &decisions, &barcodeCandidates, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
 			&e.MatchOperationID, &e.GroupExternalID, &e.GroupChangeSource, &e.YearUncertain); err != nil {
 			return nil, err
 		}
@@ -360,6 +363,18 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 				}
 			}
 			e.BarcodeAuthenticity = append(e.BarcodeAuthenticity, auth)
+		}
+		if !e.Corrected["barcode"] && !e.Automatic["barcode"] {
+			var candidates []string
+			if err := json.Unmarshal(barcodeCandidates, &candidates); err != nil {
+				return nil, err
+			}
+			for _, barcode := range candidates {
+				if !slices.Contains(e.Barcodes, barcode) {
+					e.Barcodes = append(e.Barcodes, barcode)
+					e.BarcodeAuthenticity = append(e.BarcodeAuthenticity, metadata.FieldAuthenticity("barcode", barcode, sources["barcode"], false, false))
+				}
+			}
 		}
 		e.ExternalArtwork = artworkKey.Valid
 		if artworkKey.Valid && len(artworkExists) != 0 && artworkExists[0] != nil {

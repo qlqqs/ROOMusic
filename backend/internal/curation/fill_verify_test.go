@@ -1,7 +1,9 @@
 package curation
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -325,6 +327,51 @@ func TestCheckFillFieldsCreditScanSets(t *testing.T) {
 				if !ok || !slices.Equal(split.Parts, tc.values) || !slices.Equal(split.Joins, tc.joins) {
 					t.Fatalf("署名拆分 %+v，期望姓名 %q 和连接符 %q", split, tc.values, tc.joins)
 				}
+			}
+		})
+	}
+}
+
+func TestCheckFillFieldsKeepsAlbumArtistTrackRoster(t *testing.T) {
+	names := []string{"Artist A", "Artist B", "Artist C", "Artist D", "Artist E", "Artist F", "Artist G", "Artist H", "Artist I", "Artist J"}
+	roster := strings.Join(names, ", ")
+	release := FillRelease{
+		ID: "release", Artists: []string{"Various Artists"}, Scan: map[string]string{"album_artist": "Various Artists"},
+	}
+	for i, name := range names {
+		id := fmt.Sprintf("%02d", i+1)
+		release.Files = append(release.Files, FillFile{
+			ID: id, Path: "Mix/" + id + ".flac",
+			Tags: map[string][]string{"ARTIST": {name}, "ALBUMARTIST": {roster}},
+			Real: map[string][]string{"artist": {name}, "album_artist": {roster}},
+		})
+	}
+	item := FillItem{Releases: []FillRelease{release}}
+	for _, tc := range []struct {
+		name   string
+		values []string
+	}{
+		{"照抄名单", []string{roster}},
+		{"逐名拆分", names},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var fields []FillField
+			file := release.Files[0]
+			for _, value := range tc.values {
+				fields = append(fields, FillField{Target: release.ID, Field: "album_artist", Value: value,
+					Source: FillCitation{File: file.ID, Tag: "ALBUMARTIST", Quote: value}})
+			}
+			checks := CheckFillFields(item, fields)
+			if len(checks) != len(fields) {
+				t.Fatalf("核对结果数 = %d，期望 %d", len(checks), len(fields))
+			}
+			for _, check := range checks {
+				if !check.Accepted || check.Different || check.Reason != "album_artist_track_roster" || len(check.Parts) != 0 {
+					t.Errorf("建议 %q 应接受且不产生差异或署名细分，实际 %+v", check.Value, check)
+				}
+			}
+			if writes := correctionWrites(item, checks); len(writes) != 0 {
+				t.Errorf("群星名单生成了修正写入或 local_credit_parts 署名细分：%+v", writes)
 			}
 		})
 	}
