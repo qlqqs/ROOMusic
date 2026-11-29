@@ -16,7 +16,7 @@ export function CorrectionsRow({ correction }: { correction: CorrectionProgressD
   const paused = correction.pause_reason !== null;
   return (
     <>
-      <SettingRow label="模型修正" description="模型只依据本地文件名、目录名和标签修正扫描的解读，每个值都核对过出处；对上外部资料后以外部资料为准，出自标签的除外。" plainLabel>
+      <SettingRow label="模型修正" description="模型只依据本地文件名、目录名和标签修正扫描的解读，每个值都核对过出处；显示时排在人工修改之后，先于扫描和外部资料。" plainLabel>
         <span className={styles.footerRow}>
           <span className={styles.value}>
             <span className={styles.iconLabel} title="待修正的目录" role="img" aria-label={`待修正 ${formatCount(pending)} 个目录`}>

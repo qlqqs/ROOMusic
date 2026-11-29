@@ -72,7 +72,7 @@ function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
           </MarkIcon>
         ) : null}
         {entry.active ? null : (
-          <MarkIcon tip="已不再生效：被外部资料或人工修正接管、来源文字变了，或已撤销">
+          <MarkIcon tip="已不再生效：有了人工修改、本地文字变了、这个目录后来又修正了一轮，或已撤销">
             <CircleOff size={14} aria-hidden="true" />
           </MarkIcon>
         )}
