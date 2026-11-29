@@ -16,6 +16,7 @@ import (
 
 	governancetools "github.com/qlqq/roomusic/backend/internal/catalog/governance/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
+	catalogtestsupport "github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
@@ -58,6 +59,7 @@ func newC6API(t *testing.T, role, mode string) (*c6API, string) {
 		c6SQL(t, f, `INSERT INTO media(id,release_id,position) VALUES($1,$2,1)`, m, r)
 		c6SQL(t, f, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind) VALUES($1,$2,1,'合成曲目','合成艺人',1,$3,$4,'present',now(),'physical')`, uuid.New(), m, root, fmt.Sprintf("%d.wav", i))
 	}
+	catalogtestsupport.RefreshFieldLayers(t, f.db)
 	f.calls = []c6Call{c6Correct(f.releases[0], 1, "新标题"), c6Correct(f.releases[1], 1, "第二标题")}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)

@@ -214,10 +214,10 @@ func TestPostgreSQLCorrectionRowsRejectInvalidStates(t *testing.T) {
 	fixture.exec(`INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
 		VALUES($1::uuid,$2::uuid,'release_correction','release',$3::uuid,$4::uuid,'f',1,2,'{}','{}','{}','test')`, operationID, fixture.actorID, release.releaseID, uuid.New())
 	for name, statement := range map[string]string{
-		"empty with a leftover value":         `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'label','null','"x"',$2)`,
-		"unknown mode":                        `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'label','clear','"x"',$2)`,
-		"set without value":                   `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1,'genre','set',$2)`,
-		"set to json null":                    `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'genre','set','null',$2)`,
+		"empty with a leftover value": `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'label','null','"x"',$2)`,
+		"unknown mode":                `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'label','clear','"x"',$2)`,
+		"set without value":           `INSERT INTO release_corrections(release_id,field,mode,operation_id) VALUES($1,'genre','set',$2)`,
+		"set to json null":            `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1,'genre','set','null',$2)`,
 	} {
 		if _, err := fixture.database.Exec(statement, release.releaseID, operationID); err == nil {
 			t.Errorf("%s: the insert was accepted", name)

@@ -54,3 +54,37 @@ func CompleteAttentionFixture(t testing.TB, db *sql.DB, ids ...string) {
 		t.Fatal(err)
 	}
 }
+
+// RefreshFieldLayers 为直接写 releases、tracks 等扫描事实的夹具重算取值表，显示读取才能看到这些值。
+// 不传编号时重算全部发行。生产写入路径在各自事务里重算，不经过这里。
+func RefreshFieldLayers(t testing.TB, db *sql.DB, releaseIDs ...string) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if len(releaseIDs) == 0 {
+		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM releases ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			releaseIDs = append(releaseIDs, id)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = fieldlayers.RefreshReleases(ctx, tx, releaseIDs); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
