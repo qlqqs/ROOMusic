@@ -87,10 +87,16 @@ func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
 	requireCurationRuleItems(t, request, verify)
 	request.keepName(t, verify, "本地出处无法确认")
 	first := f.nextModel(t, "mock-model", false)
-	correctionRequestItems(t, first, 8)
+	items := correctionRequestItems(t, first, 8)
 	conversations := countRows(t, f.application, `SELECT count(*) FROM steward_conversations`)
 	usage := f.progress(t).Today
 	correctionMockReply(t, mock, first)
+	// 一个槽位依次提交八个目录的修正，逐项等到落库再等待下批请求。
+	for done := 1; done <= len(items); done++ {
+		schedulerWait(t, fmt.Sprintf("首批至少完成 %d 个修正范围", done), func() bool {
+			return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) >= done
+		})
+	}
 	last := f.nextModel(t, "mock-model", false)
 	correctionRequestItems(t, last, 1)
 	f.pause(t)
