@@ -188,13 +188,20 @@ func (w *Writer) MatchConflicts(ctx context.Context, page, size int, filter ...s
 	return w.MatchConflictsByState(ctx, page, size, filter, nil)
 }
 
+func matchListState(states []string) (string, error) {
+	if len(states) == 0 {
+		return apicontract.ConflictOpen, nil
+	}
+	if len(states) != 1 || !slices.Contains(apicontract.ConflictStates(), states[0]) {
+		return "", operations.Invalid("invalid_input", "匹配处理状态无效")
+	}
+	return states[0], nil
+}
+
 func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filter, states []string) (json.RawMessage, error) {
-	state := apicontract.ConflictOpen
-	if len(states) > 0 {
-		if len(states) != 1 || !slices.Contains(apicontract.ConflictStates(), states[0]) {
-			return nil, operations.Invalid("invalid_input", "冲突处理状态无效")
-		}
-		state = states[0]
+	state, err := matchListState(states)
+	if err != nil {
+		return nil, err
 	}
 	category := ""
 	if len(filter) > 0 {
@@ -220,7 +227,6 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
    FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
    JOIN curation_eligible_releases eligible ON eligible.id=v.id
    LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict'
-   AND (d.operation_id IS NOT NULL OR `+catalog.LocalEditionIdentifierSQL+`)
  ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (dismissal IS NOT NULL)=($7='dismissed')),
  category_counts AS (
    SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category

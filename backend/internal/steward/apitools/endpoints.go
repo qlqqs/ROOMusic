@@ -66,7 +66,8 @@ var (
 var Endpoints = []Endpoint{
 
 	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...)), optional("state", stringEnum(apicontract.ConflictStates()...))),
-	endpoint("POST admin/curation/releases/{id}/match-dismissal", "dismiss_match_conflict", "确认发行不对应外部候选并记录理由", "外部匹配", reversible, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)).action("不匹配外部源", "dismiss").on("release", "id"),
+	endpoint("GET admin/curation/unmatched", "list_unmatched", "列出未匹配的发行、本地版本信息及查询经过", "外部匹配", read, pageNumber, pageSize, optional("state", stringEnum(apicontract.ConflictStates()...))),
+	endpoint("POST admin/curation/releases/{id}/match-dismissal", "dismiss_match_conflict", "确认发行不对应外部来源并记录理由，冲突传快照编号，未匹配传文件摘要和已有快照编号", "外部匹配", reversible, required("source", stringEnum(apicontract.MusicBrainz)), optional("snapshot_id", text), optional("file_digest", text), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)).action("不匹配外部源", "dismiss").on("release", "id"),
 	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", "选择外部匹配冲突的候选版本", "外部匹配", write, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("external_id", text)).action("选定匹配版本", "select").on("release", "id"),
 	endpoint("GET admin/curation/relaxed-matches/counts", "count_relaxed_matches", "统计放宽匹配的发行", "外部匹配", read),
 	endpoint("GET admin/curation/relaxed-matches", "list_relaxed_matches", "列出放宽匹配的发行", "外部匹配", read, pageNumber, pageSize, optional("scope", stringEnum(append(apicontract.RelaxedMatchScopes(), "")...))),

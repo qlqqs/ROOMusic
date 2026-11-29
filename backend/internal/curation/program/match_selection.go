@@ -118,7 +118,7 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 	opt.checkSelection = func(ctx context.Context, tx *sql.Tx) error {
 		if previousConflict == nil {
 			var err error
-			previousConflict, err = priorSelectionConflict(ctx, tx, id, key)
+			previousConflict, err = priorSelectionResult(ctx, tx, id, key)
 			if err != nil {
 				return err
 			}
@@ -170,14 +170,15 @@ func lockMatchSelection(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
-func priorSelectionConflict(ctx context.Context, tx *sql.Tx, id, key string) ([]byte, error) {
+func priorSelectionResult(ctx context.Context, tx *sql.Tx, id, key string) ([]byte, error) {
 	var previous []byte
 	err := tx.QueryRowContext(ctx, `SELECT (SELECT jsonb_build_object('match',to_jsonb(m)-'selection',
  'work',jsonb_build_object('file_digest',s.file_digest,'input_digest',s.input_digest,'identity_digest',s.identity_digest,
  'gap_digest',s.gap_digest,'match_rule_version',s.match_rule_version,'local_rule_version',s.local_rule_version,
  'next_attempt_at',s.next_attempt_at,'result',s.result-'judge'-'retry'))
  FROM curation_release_match_results m JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id
- WHERE m.release_id=$1 AND m.source='musicbrainz' AND m.status='conflict' AND (m.selection IS NULL OR m.selection->>'key'=$2)
+ WHERE m.release_id=$1 AND m.source='musicbrainz' AND (m.status='conflict' OR m.status='unmatched' AND s.status='unmatched' AND $2='')
+ AND (m.selection IS NULL OR m.selection->>'key'=$2)
  AND s.file_digest=curation_release_file_digest(m.release_id) FOR UPDATE OF m)`, id, key).Scan(&previous)
 	return previous, err
 }

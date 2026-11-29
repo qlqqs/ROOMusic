@@ -110,15 +110,8 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		result, err := h.reverter.RevertRelaxedMatches(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Scope, body.Cursor, r.Header.Get("X-Request-ID"))
 		h.respond(w, r, result, err)
 	}))
-	mux.HandleFunc("GET "+base+"/conflicts", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
-		page, size, err := httpserver.ParsePagination(r, 20, 100)
-		if err != nil {
-			h.respond(w, r, nil, operations.Invalid("invalid_input", "分页参数无效"))
-			return
-		}
-		result, err := h.writer.MatchConflictsByState(r.Context(), page, size, r.URL.Query()["category"], r.URL.Query()["state"])
-		h.respond(w, r, result, err)
-	}))
+	mux.HandleFunc("GET "+base+"/conflicts", h.admin(h.matchList(false)))
+	mux.HandleFunc("GET "+base+"/unmatched", h.admin(h.matchList(true)))
 	mux.HandleFunc("POST "+base+"/releases/{id}/external-match/preview", h.admin(h.externalMatch(true)))
 	mux.HandleFunc("POST "+base+"/releases/{id}/external-match", h.admin(h.externalMatch(false)))
 	mux.HandleFunc("POST "+base+"/releases/{id}/match-dismissal", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
@@ -501,6 +494,24 @@ func (h *Handlers) clearSuppression(w http.ResponseWriter, r *http.Request, _ id
 func (h *Handlers) releaseMatchResults(w http.ResponseWriter, r *http.Request, _ identity.User) {
 	results, eligible, err := h.writer.MatchResultsWithEligibility(r.Context(), r.PathValue("id"))
 	h.respond(w, r, map[string]any{"results": results, "recheckable": eligible}, err)
+}
+
+func (h *Handlers) matchList(unmatched bool) func(http.ResponseWriter, *http.Request, identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, _ identity.User) {
+		page, size, err := httpserver.ParsePagination(r, 20, 100)
+		if err != nil {
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "分页参数无效"))
+			return
+		}
+		query := r.URL.Query()
+		var result json.RawMessage
+		if unmatched {
+			result, err = h.writer.UnmatchedReleases(r.Context(), h.versions.ExternalMatchRule, page, size, query["state"])
+		} else {
+			result, err = h.writer.MatchConflictsByState(r.Context(), page, size, query["category"], query["state"])
+		}
+		h.respond(w, r, result, err)
+	}
 }
 
 func (h *Handlers) externalMatch(preview bool) func(http.ResponseWriter, *http.Request, identity.User) {

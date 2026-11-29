@@ -18,6 +18,7 @@ func TestEndpointEnumContracts(t *testing.T) {
 	want := map[string][]string{
 		conflictCategory:                                    apicontract.ConflictCategories(),
 		conflictState:                                       apicontract.ConflictStates(),
+		"api_list_unmatched.state":                          apicontract.ConflictStates(),
 		"api_dismiss_match_conflict.source":                 {apicontract.MusicBrainz},
 		"api_select_match.source":                           {apicontract.MusicBrainz},
 		"api_list_relaxed_matches.scope":                    append(apicontract.RelaxedMatchScopes(), ""),

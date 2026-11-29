@@ -18,13 +18,17 @@ type MatchDismissal struct {
 	Source     string `json:"source"`
 	SnapshotID string `json:"snapshot_id"`
 	Reason     string `json:"reason"`
+	FileDigest string `json:"file_digest,omitempty"`
 }
 
 func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string, in MatchDismissal, requestID string) (json.RawMessage, error) {
 	key, ok := operations.NormalizeKey(key)
 	id, in.SnapshotID, in.Reason = strings.ToLower(id), strings.ToLower(in.SnapshotID), strings.TrimSpace(in.Reason)
-	if !ok || !uuid.Valid(id) || !uuid.Valid(in.SnapshotID) || in.Source != apicontract.MusicBrainz || in.Reason == "" || utf8.RuneCountInString(in.Reason) > 1000 || strings.ContainsRune(in.Reason, 0) {
-		return nil, operations.Invalid("invalid_input", "请选择当前冲突，并填写 1～1000 字的不对应理由")
+	if in.SnapshotID == "" && in.FileDigest == "" || in.SnapshotID != "" && !uuid.Valid(in.SnapshotID) {
+		return nil, operations.Invalid("invalid_input", "请提供当前快照编号或未匹配发行的文件摘要")
+	}
+	if !ok || !uuid.Valid(id) || in.Source != apicontract.MusicBrainz || in.Reason == "" || utf8.RuneCountInString(in.Reason) > 1000 || strings.ContainsRune(in.Reason, 0) {
+		return nil, operations.Invalid("invalid_input", "请选择当前发行，并填写 1～1000 字的不对应理由")
 	}
 	spec := operations.Spec{ActorID: actor, Key: key, RequestID: requestID, Type: operations.TypeMatchDismissal, Fingerprint: operations.Fingerprint([]any{operations.TypeMatchDismissal, id, in})}
 	if operations.HasReviewOrigin(ctx) {
@@ -45,7 +49,8 @@ func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string
 		err = tx.QueryRowContext(ctx, `UPDATE curation_work_states s SET generation=generation+1,patrol_revision=patrol_revision+1,
  needs_work=manual_requested_at IS NOT NULL,requery_match_version=NULL,result=result-'judge',updated_at=now()
  WHERE subject='release' AND target_id=$1 AND file_digest=curation_release_file_digest(target_id)
- AND EXISTS (SELECT FROM curation_eligible_releases WHERE id=s.target_id) RETURNING file_digest`, id).Scan(&files)
+ AND ($2='' OR s.status='unmatched' AND file_digest=$2)
+ AND EXISTS (SELECT FROM curation_eligible_releases WHERE id=s.target_id) RETURNING file_digest`, id, in.FileDigest).Scan(&files)
 		if errors.Is(err, sql.ErrNoRows) {
 			return out, operations.Conflict("item_stale", "发行文件或整理资格已变化")
 		}
@@ -54,21 +59,22 @@ func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string
 		}
 		var current bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND source=$2
- AND status='conflict' AND selection IS NULL AND snapshot_id=$3
+ AND ((status='conflict' AND $4='') OR (status='unmatched' AND $4<>''))
+ AND selection IS NULL AND snapshot_id IS NOT DISTINCT FROM nullif($3,'')::uuid
  AND NOT EXISTS(SELECT FROM external_links WHERE object_id=$1 AND source=$2 AND object_type IN ('release','release_group_match'))
  AND NOT EXISTS(SELECT FROM external_links l JOIN tracks t ON l.object_type='track' AND l.object_id=t.id
  JOIN media medium ON medium.id=t.medium_id JOIN releases r ON r.id=medium.release_id
- WHERE r.id=$1 AND r.candidate_kind='loose_unknown' AND l.source=$2) FOR UPDATE)`, id, in.Source, in.SnapshotID).Scan(&current)
+ WHERE r.id=$1 AND r.candidate_kind='loose_unknown' AND l.source=$2) FOR UPDATE)`, id, in.Source, in.SnapshotID, in.FileDigest).Scan(&current)
 		if err != nil {
 			return out, err
 		}
 		if !current {
-			return out, operations.Conflict("item_stale", "冲突快照已变化")
+			return out, operations.Conflict("item_stale", "匹配结论已变化")
 		}
 		r, err := tx.ExecContext(ctx, `INSERT INTO curation_match_dismissals AS d(release_id,source,file_digest,snapshot_id,reason,operation_id)
- VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(release_id,source) DO UPDATE SET file_digest=excluded.file_digest,snapshot_id=excluded.snapshot_id,
+ VALUES ($1,$2,$3,nullif($4,'')::uuid,$5,$6) ON CONFLICT(release_id,source) DO UPDATE SET file_digest=excluded.file_digest,snapshot_id=excluded.snapshot_id,
  reason=excluded.reason,operation_id=excluded.operation_id,created_at=excluded.created_at WHERE d.file_digest<>excluded.file_digest`, id, in.Source, files, in.SnapshotID, in.Reason, op)
-		if err = requireChanged(r, err, "conflict", "这项冲突已经确认不对应"); err != nil {
+		if err = requireChanged(r, err, "conflict", "这张发行已经确认不对应"); err != nil {
 			return out, err
 		}
 		out, err = externalOutcome(ctx, release, struct{}{}, in)

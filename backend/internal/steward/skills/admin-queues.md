@@ -29,7 +29,7 @@ min_role: admin
 
 ## 外部匹配（有冲突）
 
-1. 经 `find_api` / `call_api` 用 `api_list_conflicts` 分页列出本地有版本标识的待处理冲突，保留用户的类别筛选。逐项用 `api_get_match_results` 读取该发行的冲突原因、候选和快照。
+1. 经 `find_api` / `call_api` 用 `api_list_conflicts` 分页列出待处理冲突，保留用户的类别筛选。逐项用 `api_get_match_results` 读取该发行的冲突原因、候选和快照。
 2. 用 `get_release`、`get_release_evidence` 读本地曲表和文件依据，用 `get_music_metadata` 查候选详情。先按专辑名、艺人和逐碟曲表判断 MusicBrainz 有没有这张专辑，再用 Disc ID、条码和目录号区分版本。散曲按录音编号、曲名、艺人和时长核对。
 3. 找到同一张专辑就用 `match_release_external` 点名吻合的发行。本地有缺曲或加曲时也可直接关联所选版本。
 4. 点名不再核对名字和曲目结构，只在前置条件不满足时被拒：结果已过期、已确认不对应、本地已有对应或标记了不再提出。
@@ -39,7 +39,11 @@ min_role: admin
    - 只有文件标签、CUE 或抓轨记录等本地证据表明资料确实有误时，才请用户修正，并指出需要修正的字段和依据。
 5. 查明外部没有这张专辑、现有候选都属于其他专辑时，也可以提议确认不对应。提交时带上当前 `source`、`snapshot_id` 和查证依据。
 
-用户问到**已忽略**的冲突时，用 `api_list_conflicts` 带 `state=dismissed` 查看，需要恢复时撤销那次确认不对应的操作。
+### 未匹配
+
+用 `api_list_unmatched` 分页列出未匹配的发行，读取本地曲数、分碟、版本标识与查询经过。自己按专辑名、艺人和本地线索查 MusicBrainz，有把握时用 `match_release_external` 点名。查证后找不到对应时，用 `api_dismiss_match_conflict` 提议确认不对应，传列表里的 `source`、文件摘要（`file_digest=<列表返回值>`）、已有的 `snapshot_id` 和具体查证理由。拿不准时保留未处理，列出疑点交给用户。
+
+用户问到**已忽略**的冲突或未匹配时，用相应列表工具带 `state=dismissed` 查看，需要恢复时撤销那次确认不对应的操作。
 
 用户问到**放宽匹配**时，用 `api_list_relaxed_matches` 按范围查看，需撤销时用 `api_revert_relaxed_matches`，有续页游标时按返回结果分段处理。
 

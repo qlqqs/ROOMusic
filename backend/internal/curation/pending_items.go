@@ -76,9 +76,8 @@ const PendingTargetVisibleSQL = `((p.kind='rejudge' AND NOT p.evidence ? 'verdic
  AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(p.evidence->'release_ids') m(id)
  WHERE p.kind='local_cleanup' AND NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id::text=m.id))))`
 
-// PendingReviewItemSQL 供待办列表与计数共用；手动重查另按目标可见性判断。
-const PendingReviewItemSQL = PendingTargetVisibleSQL + ` AND (p.kind NOT IN ('release_match','recording_match')
- OR EXISTS (SELECT FROM (VALUES (p.target_id)) v(id) WHERE ` + catalog.LocalEditionIdentifierSQL + `))`
+// PendingReviewItemSQL 供待办列表与计数共用。
+const PendingReviewItemSQL = PendingTargetVisibleSQL
 
 func (w *Writer) ClaimPendingItems(ctx context.Context, conversation string, now time.Time, n int, targetTypes ...string) ([]PendingItem, error) {
 	if len(targetTypes) == 0 {

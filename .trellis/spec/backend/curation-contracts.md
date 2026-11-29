@@ -140,9 +140,13 @@
 
 `GET /api/v1/admin/curation/conflicts?page=&page_size=&category=&state=` 只返回可见且仍有整理资格的冲突结果，每个发行和来源一项。响应含 `items`、`pagination`、`summary`。每项包含发行标识、所属专辑组 `group_id`（UUID）、发行目录 `directory`（相对路径字符串，无目录时为空字符串）、标题、有效专辑艺人 `artist`（空时取艺人）、`artwork`、来源、状态、查询时间、原因、冲突代码、去重后的 `categories`、候选、`snapshot_id` 和置空的 `selection`。`group_id` 和 `directory` 均为必填的只读字段，分别取自 `release_effective.group_id` 和 `release_effective.relative_directory`。冲突、放宽匹配、模型修正列表的 `artwork` 均与专辑摘要相同，含 `resource_id`、`mime`、`width`、`height`，无封面时为 `null`。
 
-默认的 `open` 列表、分页和分类计数只收本地有版本标识的冲突。标识取自本地生效层或扫描层的条码、目录号，现存文件标签中的 MusicBrainz 发行编号或 Disc ID，以及扫描所得的完整 CUE 光盘目录。按查询时的证据判断，补标识后原冲突即可出现。无标识的冲突在整理概览归入未匹配，历史识别待定项也按此门槛计数。专辑详情保留原结论、快照、候选及人工处置；`dismissed` 只记录用户明确确认不对应的发行。
+冲突列表、分页、分类、进度和历史识别待办均纳入缺少本地版本标识的发行。进度按工作状态分别统计冲突和未匹配。两个列表的未处理计数均只统计尚未确认不对应的项。
 
 类别由 `conflicts` 与非空的 `reason` 一起决定。可选参数 `category` 按冲突代码所属类别筛选，命中任一代码即列出。类别按 `structure`、`duration`、`text`、`identifier`、`grouping`、`other` 排列，映射见 `backend/internal/curation/conflict_categories.go`，未列出的代码归 `other`。省略类别返回当前状态下的全部类别。状态取值为 `open`（默认）和 `dismissed`，后者的每项带 `dismissal:{operation_id,reason,created_at}`，未处理项的 `dismissal` 为 null。重复传入参数或值无效时返回 `400 invalid_input`。`pagination.total` 是筛选后的结果数；`summary.total` 是全部未处理项数，`summary.dismissed` 是生效的不对应项数，`summary.categories` 只统计未处理项，始终含六个类别及其去重发行数，跨类发行在每个命中的类别计一次。摘要覆盖全部页。
+
+`GET /api/v1/admin/curation/unmatched?page=&page_size=&state=` 按当前外部识别规则列出可见、有整理资格且工作状态和来源结论均为 `unmatched` 的发行。分页与冲突列表相同，默认每页 20 项，上限 100。状态取 `open`（默认）或 `dismissed`。响应含 `items`、`pagination:{page,page_size,total}`、`summary:{total,dismissed}`。登记的只读工具是 `api_list_unmatched`，可用 `find_api` 在“外部匹配”页检索。
+
+每项含 `release_id,group_id,title,artist,directory,artwork,source,status,checked_at,snapshot_id,file_digest,dismissal`。本地曲表给出 `track_count,disc_count,discs:[{position,track_count}]`，按碟号列出在库曲数。版本信息取本地字段层的 `barcode,catalog_number` 和在库文件标签的 `has_disc_id`。查询经过取工作结论的 `method,mode,fingerprint`，历史结论缺少的字段为 null。声纹状态沿用 `not_reached,unavailable,used`。确认信息和封面形状与冲突列表相同。
 
 `GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results` 数组。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences` 和 `found_via_hint`。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
@@ -150,13 +154,13 @@
 
 冲突结果写入 `curation_release_match_results.candidates` 时最多保留 50 条，与前端 `matchCandidateDecoder` 的上限一致。单组按原顺序截取，多组按组首次出现的次序轮流取，每组内部保留原顺序。超过 50 组时展示前 50 组的各一条。快照标识按完整的可选候选计算。管理员从显示的候选中挑选，程序核对 `snapshot_id` 和已保存的候选，再按选中的编号读取详情。
 
-上述两个 GET 接口的候选只输出 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
+冲突列表与发行匹配结果接口的候选只输出 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
 
 `POST /api/v1/admin/curation/releases/{id}/match-selection` 接受 `{source,snapshot_id,external_id}`，要求 `Idempotency-Key`。后端在发行锁内重新读取快照、候选、外部发行和本地证据，选择必须仍是当前候选。摘要、文件、来源结果或候选发生变化，或已确认不对应时，返回 `409 item_stale`。已标记为“不再提出”的对应返回 `409 suppressed`。成功响应是更新后的匹配结果并包含实际 `operation_ids`。
 
-管理员用 `POST /api/v1/admin/curation/releases/{id}/match-dismissal` 确认不对应。正文为 `{source:"musicbrainz",snapshot_id,reason}`，理由去除首尾空白后须为 1～1000 字。服务端在治理事务中校验冲突快照、整理资格和当前文件摘要。过期返回 `409 item_stale`，不同键重复确认返回 `409 conflict`。`Idempotency-Key` 必填，同键同义回放原收据 `{operation_id}`。单操作撤销仅删除该操作拥有的确认记录。
+管理员用 `POST /api/v1/admin/curation/releases/{id}/match-dismissal` 确认不对应。冲突提交 `{source:"musicbrainz",snapshot_id,reason}`。未匹配须另传列表返回的 `file_digest`，快照为空时可省略 `snapshot_id` 或传 null。理由去除首尾空白后须为 1～1000 字。服务端在治理事务中校验匹配结论、快照、整理资格和当前文件摘要。过期返回 `409 item_stale`，不同键重复确认返回 `409 conflict`。`Idempotency-Key` 必填，同键同义回放原收据 `{operation_id}`。单操作撤销仅删除该操作拥有的确认记录。
 
-外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名发行直接写到所选版本，层级为 `release`，同时保存其发行组编号。撤销拥有该对应的操作后恢复先前冲突。
+外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名发行直接写到所选版本，层级为 `release`，同时保存其发行组编号。撤销拥有该对应的操作后恢复先前的冲突或未匹配结论。
 
 管理员也可在聊天或 MCP 中用 `match_release_external` 指定 MusicBrainz 编号。工具输入为 `{release_id,entity,mbid}`。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行重新取详情，使用与人工选候选相同的发行锁，同时绑定文件摘要、发行证据摘要、工作状态及代次。
 
@@ -244,7 +248,7 @@
 
 扫描本地规则版本、外部识别规则版本和资料投影规则版本分别保存。当前外部识别版本为 `MatchRuleVersion=121`。110 引入名字查询截断后的发行组查询和目录号分隔符规则；111 增加 ISRC、声纹截断后的名字查询，关闭识别模型路由，并落实第 2.4 节的默认升级重查范围。112 沿用该范围，升级重查认到同组确切版本时可以替换原组对应。113 引入第 2.3 节的介质家族选版规则。114 在比较条码时去掉全部前导 0，允许专辑 ISRC 分散时转入名字查询。115 在 ISRC 分散转查将结为未匹配时保留原冲突，并把转查命中的具体版本记为版本存疑的发行组。116 将修正层三类版本线索用于选版。117 增加多数录音认组与异名录音候选的未匹配判定，升级沿用第 2.4 节的重查范围。118 引入视频碟核对、缺碟摘要的详情核对和名字查询的同组曲表对齐。119 增加编号精确命中时的 ISRC 软差异。120 增加逐首证实后的名字关联核对及共用编号选版，沿用第 2.4 节的默认重查范围。121 按声纹或 ISRC 查询的抽样结果判定逐首证实。声纹匹配和匹配后的同位艺人提案共用外部识别版本。升级到 108 时，仅对未匹配、冲突和查询出错的发行登记补查。已匹配发行保留原结论；同位艺人提案的新规则从后续新匹配起生效。本地辅助版本由 `LocalRuleVersion` 提供。发行工作状态同时保存 `local_rule_version`、`match_rule_version`、`identity_digest`、`gap_digest` 和 `file_digest`。外部识别摘要取扫描值、人工修正、已有本地辅助及模型修正提供的本地文字、编号、别名和版本线索，不读取外部资料写入的自动值，摘要变化才使当前项重新排队。人工修正、来源开关、抑制标记、扫描结束和过期重试会改变相应摘要。
 
-已确认不对应且文件摘要相同时，队列、规则升级、到期时间、输入摘要与模型判定都跳过自动识别。手动重查仍可执行，结果仍为冲突时原确认继续生效。文件摘要改变后恢复常规识别。
+已确认不对应且文件摘要相同时，队列、规则升级、到期时间、输入摘要与模型判定都跳过自动识别。手动重查仍可执行，结果仍为冲突或未匹配时原确认继续生效。文件摘要改变后恢复常规识别。
 
 文件摘要不变时，未匹配或未处理的冲突发行的识别摘要、完整输入摘要有一项变化就登记当前版本的重查。发行完整摘要排除本地及外部封面、封面文件状态、逐曲歌词状态和 `artwork`、`artwork_source`、`lyrics`、`lyrics_source` 抑制记录。本地文字、模型修正、编号、版本线索及识别相关抑制记录仍参与判定。缺口摘要只保留本地补全字段与排队优先级；扫描发现本地封面可更新优先级。新程序结论替换原来源结论并结清旧识别项。已匹配发行继续按原有规则维护对应。
 
@@ -541,7 +545,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `release_match_credit_parts` | 发行、曲目、角色、位置、本地文本、姓名、MBID、对应和依据操作，删除触发器清理最后一条拆名对应 |
 | `local_credit_parts` | `operation_id`、目标、角色、来源片段、原文、拆分段和连接词，用于保存已核对的艺人拆分 |
 | `local_model_groupings` | `root_id`、`directory_key`、唯一 `operation_id`、源摘要、目录集合、分配 JSON 和其他路径 |
-| `curation_match_dismissals` | 迁移 0126。每个发行和来源一行，保存确认时的文件摘要、快照、理由、操作编号和时间。新文件上的确认取代失效记录。 |
+| `curation_match_dismissals` | 迁移 0126 建表，0138 允许空快照。每个发行和来源一行，按文件摘要使冲突或未匹配的确认生效，保留快照、理由、操作编号和时间。回退 0138 会清理无快照的确认行，操作历史保留。 |
 | `curation_release_match_results` | `(release_id,source)` 主键，状态、查询时间、原因、冲突、`snapshot_id`、候选和选择；`snapshot_id`、候选和选择无值时分别为 `null`、空数组和 `null`。 |
 | `curation_match_names` | 发行、目标类型、目标、字段、MusicBrainz 名称、外部编号、依据对应和依据操作 |
 | `curation_artist_negative_pairs` | 无序名字对主键、原因、模型、`legacy`、决定时间 |
@@ -571,6 +575,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `DELETE /api/v1/admin/curation/suppressions/{id}` | 成功 `204`，未知标记 `404 not_found` |
 | `GET /api/v1/admin/curation/classifications` | 返回发行分类和规则版本 |
 | `GET /api/v1/admin/curation/conflicts` | 按可选的 `state` 和 `category` 返回冲突分页，附全库可见且具整理资格的冲突摘要。 |
+| `GET /api/v1/admin/curation/unmatched` | 按处理状态分页读取未匹配发行、查询经过和摘要 |
 | `GET /api/v1/admin/curation/releases/{id}/match-results` | 返回识别候选和核对结果 |
 | `POST /api/v1/admin/curation/releases/{id}/recheck` | 请求重新核对并返回 `202` |
 | `POST /api/v1/admin/curation/releases/{id}/match-dismissal` | 确认不对应，记录理由并返回撤销操作编号 |

@@ -29,7 +29,7 @@ type ExternalMatchPreview = curation.ExternalMatchPreview
 
 type ExternalMatchResult = curation.ExternalMatchResult
 
-func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput, conflictOnly bool) (MatchPlan, curation.WorkState, error) {
+func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput, openMatchOnly bool) (MatchPlan, curation.WorkState, error) {
 	var state curation.WorkState
 	// 此处直接读目录证据。预览也经过这里，不能登记自动字段作废操作。
 	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{in.ReleaseID}, m.writer.ArtworkExists)
@@ -47,8 +47,8 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 	if !eligible {
 		return MatchPlan{}, state, operations.Conflict("not_eligible", "《"+selectedValue(e.Title)+"》没有整理资格：发行须有在库音频，且归类为音乐，播客和有声书除外")
 	}
-	if conflictOnly {
-		if err := checkOpenMatchConflict(ctx, tx, in.ReleaseID); err != nil {
+	if openMatchOnly {
+		if err := checkOpenMatchResult(ctx, tx, in.ReleaseID); err != nil {
 			return MatchPlan{}, state, err
 		}
 	}
@@ -73,7 +73,7 @@ func (m *ModelMatcher) PreviewConflictExternal(ctx context.Context, in ExternalM
 	return m.previewExternal(ctx, in, actor, true)
 }
 
-func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInput, actor string, conflictOnly bool) (ExternalMatchPreview, error) {
+func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInput, actor string, openMatchOnly bool) (ExternalMatchPreview, error) {
 	if err := normalizeExternalInput(&in); err != nil {
 		return ExternalMatchPreview{}, err
 	}
@@ -83,7 +83,7 @@ func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInpu
 	}
 	defer tx.Rollback()
 	ctx = curation.WithManualSourceActor(ctx, actor)
-	plan, _, err := m.planExternal(ctx, tx, in, conflictOnly)
+	plan, _, err := m.planExternal(ctx, tx, in, openMatchOnly)
 	if err != nil {
 		return ExternalMatchPreview{}, err
 	}
@@ -155,7 +155,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			opt.Source.Provider = "musicbrainz"
 			opt.Source.Basis = "人工选定"
 		}
-		var previousConflict []byte
+		var previousResult []byte
 		locked := false
 		opt.checkSelection = func(ctx context.Context, tx *sql.Tx) error {
 			if locked {
@@ -165,12 +165,12 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 				return err
 			}
 			if origin.Source == "web" {
-				if err := checkOpenMatchConflict(ctx, tx, in.ReleaseID); err != nil {
+				if err := checkOpenMatchResult(ctx, tx, in.ReleaseID); err != nil {
 					return err
 				}
 			}
-			// 收据随对应提交；撤销时重现原冲突及其文件依据。
-			previousConflict, err = priorSelectionConflict(ctx, tx, in.ReleaseID, "")
+			// 收据随对应提交；撤销时恢复原匹配结论及其文件依据。
+			previousResult, err = priorSelectionResult(ctx, tx, in.ReleaseID, "")
 			if err != nil {
 				return err
 			}
@@ -189,7 +189,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			// 运行时也按首条操作的键恢复结果，整次执行的收据随结案一起落库。
 			_, err := tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb,
  before_state=CASE WHEN $3::jsonb IS NULL THEN before_state ELSE jsonb_set(before_state,'{previous_conflict}',$3::jsonb) END
- WHERE id=$1`, ids[0], jsonValue(out), previousConflict)
+ WHERE id=$1`, ids[0], jsonValue(out), previousResult)
 			return err
 		}
 		_, err = scoped.Apply(ctx, plan, opt)
@@ -236,15 +236,16 @@ func lockExternalState(ctx context.Context, tx *sql.Tx, e catalog.CurationEviden
 	return err
 }
 
-func checkOpenMatchConflict(ctx context.Context, tx *sql.Tx, id string) error {
+func checkOpenMatchResult(ctx context.Context, tx *sql.Tx, id string) error {
 	var current bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_release_match_results m
  JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id
- WHERE m.release_id=$1 AND m.source='musicbrainz' AND m.status='conflict' AND m.selection IS NULL
+ WHERE m.release_id=$1 AND m.source='musicbrainz' AND (m.status='conflict'
+ OR m.status='unmatched' AND s.status='unmatched' AND coalesce(s.match_rule_version,s.rule_version)=$2) AND m.selection IS NULL
  AND s.file_digest=curation_release_file_digest(m.release_id)
- AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=m.release_id))`, id).Scan(&current)
+ AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=m.release_id))`, id, MatchRuleVersion).Scan(&current)
 	if err == nil && !current {
-		return operations.Conflict("item_stale", "当前文件没有仍可处理的 MusicBrainz 匹配冲突，请刷新候选列表")
+		return operations.Conflict("item_stale", "当前 MusicBrainz 匹配结论已变化，请刷新列表")
 	}
 	return err
 }
