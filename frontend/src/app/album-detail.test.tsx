@@ -183,19 +183,20 @@ describe("专辑详情：介质与曲目", () => {
     expect(columnHeaders(second)).toHaveLength(0);
   });
 
-  it("三张及以上介质：顶部有跳到每一张的链接；点“第 2 张”滚到该段标题并把焦点放上去，地址与历史不变", async () => {
+  it("三张及以上介质：顶部有跳到每一张的胶囊（碟号与曲数）；点“第 2 张”滚到该段标题、把焦点放上去并标成当前，地址与历史不变", async () => {
     const album = symphonies({ medium_count: 3, track_count: 4 });
     setup({ groups: [album] });
     const { history } = renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
     const jump = within(screen.getByRole("navigation", { name: "介质" }));
-    expect(jump.getAllByRole("link").map((link) => link.textContent)).toEqual(["第 1 张", "第 2 张", "第 3 张"]);
+    expect(jump.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual(["第 1 张，2 首", "第 2 张，1 首", "第 3 张，1 首"]);
     const length = history.length;
     const location = history.location.href;
 
-    await userEvent.click(within(screen.getByRole("navigation", { name: "介质" })).getByRole("link", { name: "第 2 张" }));
+    await userEvent.click(within(screen.getByRole("navigation", { name: "介质" })).getByRole("link", { name: "第 2 张，1 首" }));
     const target = screen.getByRole("heading", { level: 3, name: /^第 2 张/ });
     expect(document.activeElement).toBe(target);
+    expect(within(screen.getByRole("navigation", { name: "介质" })).getByRole("link", { current: "location" }).getAttribute("aria-label")).toBe("第 2 张，1 首");
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
     expect(history.length).toBe(length);
     expect(history.location.href).toBe(location);

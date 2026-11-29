@@ -8,22 +8,99 @@
   min-width: 0;
 }
 
-.jump {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-4);
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
+/*
+ * 跳到每一张碟的胶囊行：吸在顶栏下面。宽屏滚动的是主内容区（顶栏在它外面），贴着它的顶边；
+ * 窄屏滚动的是窗口，让开吸顶的顶栏。分段标题滚过来时停在胶囊行下面。
+ */
+.media[data-jump] {
+  --jump-top: calc(var(--layout-topbar-height) + env(safe-area-inset-top, 0px));
+  --jump-height: 44px;
 }
 
+.media[data-jump] .heading {
+  scroll-margin-top: calc(var(--jump-top) + var(--jump-height) + var(--space-2));
+}
+
+.jump {
+  position: sticky;
+  top: var(--jump-top);
+  z-index: 2;
+  min-width: 0;
+  margin-block: calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
+  padding-block: var(--space-2);
+  background: var(--color-bg);
+}
+
+.jump[data-stuck] {
+  border-bottom: 1px solid var(--color-divider);
+}
+
+/* 碟多了不换行，横向滑动；内边距给焦点环留出位置，不被滑动区裁掉。 */
 .jumpList {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-  padding: 0;
+  gap: var(--space-1);
+  margin: -4px;
+  padding: 4px;
+  overflow-x: auto;
   list-style: none;
+  scrollbar-width: none;
+}
+
+.jumpList::-webkit-scrollbar {
+  display: none;
+}
+
+.jumpChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.jumpChip:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+/* 当前那张：金色浅底加粗，不只靠颜色。 */
+.jumpChip[aria-current] {
+  border-color: transparent;
+  background: var(--color-selected);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.jumpCount {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.jumpChip[aria-current] .jumpCount {
+  color: inherit;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .media[data-jump] {
+    --jump-height: 52px;
+  }
+
+  .jumpChip {
+    min-height: 36px;
+  }
+}
+
+@media (min-width: 768px) {
+  .media[data-jump] {
+    --jump-top: 0px;
+  }
 }
 
 /*
