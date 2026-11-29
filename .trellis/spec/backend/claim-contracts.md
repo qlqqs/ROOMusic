@@ -75,7 +75,7 @@ M4 的第三项（2026-10）让管理员把**已不可见的旧版本**上的人
 | `correction`（`field`） | 新版本没有同一字段的修正：复制过去 | `target_has_correction`：新版本已有，保留新版本的 | `from` 是旧意图，`to` 是新版本现在的 |
 | `album`（`group`） | 旧版本所在的组有别的发行，新版本所在的专辑里没有别的**可见**版本：新版本归入那个组 | `already_in_album`（新版本已在那个组里）、`target_in_album`（新版本在另一张多版本专辑里） | 没有别的发行就没有这一项 |
 | `default`（`group`） | 新版本认领之后属于那张专辑：接任默认版本 | — | `reset`：新版本没有进入那张专辑，那张专辑改回自动选择（旧版本不可见，原来的设定本来就失效，显示不变） |
-| `review`（`issue`） | 新版本没有同一类核对：依据与原 `operation_id` 原样复制（核对人与时间不变） | `target_has_review`；`not_transferable`（缺失曲目的核对针对旧版本自己的曲目，不迁移） | `effect`：`valid`（新版本现在有同样的问题且依据相同，立即生效）、`stale`（有同类问题但依据不同，会重新提醒）、`no_issue`（现在没有这类问题，核对暂时无事可压） |
+| `review`（`issue`） | 新版本没有同一类核对：依据与原 `operation_id` 原样复制（核对人与时间不变） | `target_has_review`。缺失曲目（`missing_tracks`）、识别不了（`unidentified`）和修正搁置（`correction_shelved`）的核对针对旧版本当时的文件，均为 `not_transferable` | `unidentified`、`correction_shelved` 依次排在原四个固定键之后、字段核对之前。`effect`：`valid`（新版本现在有同样的问题且依据相同，立即生效）、`stale`（有同类问题但依据不同，会重新提醒）、`no_issue`（现在没有这类问题，核对暂时无事可压） |
 | `track_correction`（`track, field`） | 配对目标没有同字段修正 | `target_has_correction` | `from/to` 同发行修正 |
 | `external_link`（`object, source`） | 目标对象没有同来源对应 | `target_has_link` | 已有的程序对应也保留 |
 | `suppression`（`object, subject, value_hash`） | 目标对象没有同主题、同值哈希的标记 | `target_has_suppression` | 同主题不同值分别处理 |

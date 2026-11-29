@@ -46,7 +46,7 @@ const (
 	ClaimSkipTargetHasReview     = "target_has_review"     // 新版本已核对过同一类问题
 	ClaimSkipTargetInAlbum       = "target_in_album"       // 新版本已经在另一张多版本专辑里
 	ClaimSkipAlreadyInAlbum      = "already_in_album"      // 新版本已经在那张专辑里，不用动
-	ClaimSkipNotTransferable     = "not_transferable"      // 缺失曲目的核对：针对旧版本自己的曲目，不迁移
+	ClaimSkipNotTransferable     = "not_transferable"      // 针对旧版本当时的文件
 )
 
 // claimedFieldOrder 是修正字段的固定顺序，预览与记录里字段按它排列。
@@ -59,7 +59,10 @@ var claimedFieldOrder = func() []string {
 }()
 
 // claimReviewOrder 是核对类别的固定顺序。
-var claimReviewOrder = []string{IssueSourceType, IssueMediaType, IssueGrouping, IssueMissingTracks}
+var claimReviewOrder = []string{
+	IssueSourceType, IssueMediaType, IssueGrouping, IssueMissingTracks,
+	IssueCategoryUnidentified, IssueCategoryCorrectionShelved,
+}
 
 // ClaimItem 是预览里的一项：类别、字段或问题、去向、跳过的原因，以及旧值与新版本现在的值。
 // From 是旧版本上的状态，To 是新版本现在的状态（跳过时说明为什么保留它）；都是展示用的，不进令牌。
