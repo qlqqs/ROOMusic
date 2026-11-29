@@ -17,12 +17,11 @@ const (
 	IssueStatusOpen     = "open"
 	IssueStatusReviewed = "reviewed"
 
-	IssueCategoryFields                = "fields"
-	IssueCategoryUncertain             = "uncertain"
-	IssueCategoryModelExternalMismatch = "model_external_mismatch"
-	IssueCategoryModelRejected         = "model_rejected"
-	IssueCategoryGrouping              = "grouping"
-	IssueCategoryMissingTracks         = "missing_tracks"
+	IssueCategoryFields        = "fields"
+	IssueCategoryUncertain     = "uncertain"
+	IssueCategoryModelRejected = "model_rejected"
+	IssueCategoryGrouping      = "grouping"
+	IssueCategoryMissingTracks = "missing_tracks"
 
 	IssueReview   = "review"
 	IssueUnreview = "unreview"
@@ -33,7 +32,7 @@ const (
 func IssueListStatuses() []string { return []string{IssueStatusOpen, IssueStatusReviewed} }
 
 func IssueListCategories() []string {
-	return []string{IssueCategoryFields, IssueCategoryUncertain, IssueCategoryModelExternalMismatch, IssueCategoryModelRejected, IssueCategoryGrouping, IssueCategoryMissingTracks}
+	return []string{IssueCategoryFields, IssueCategoryUncertain, IssueCategoryModelRejected, IssueCategoryGrouping, IssueCategoryMissingTracks}
 }
 
 func IssueReviewActions() []string  { return []string{IssueReview, IssueUnreview} }

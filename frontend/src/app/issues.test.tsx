@@ -138,12 +138,11 @@ describe("元数据页：列表与筛选", () => {
       "全部，2 个版本",
       "字段，2 个版本",
       "拿不准的字段，2 个版本",
-      "模型与外部不一致，0 个版本",
       "模型修正未通过核对，0 个版本",
       "归组，1 个版本",
       "缺失曲目，1 个版本",
     ]);
-    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "1", "1"]);
+    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "1", "1"]);
     expect(screen.getByText("共 2 个版本")).toBeTruthy();
     expect(screen.getByText("从列表里选一个版本。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30");
@@ -479,13 +478,13 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const releaseId = releaseOf(albumA());
     const detail = respondToReleaseIssues(governance, releaseId).body as { fields: Record<string, unknown>[] } & Record<string, unknown>;
     const trackId = "00000000-0000-4000-8000-0000000000f1";
-    const mismatch = {
-      kind: "model_external_mismatch",
+    const rejected = {
+      kind: "model_rejected",
       track_id: trackId,
       track_title: "Prelude",
       disc: 1,
       position: 2,
-      issue: `model_external_mismatch:${trackId}:title`,
+      issue: `model_rejected:${trackId}:title`,
       field: "title",
       value: "Prelude",
       reason_code: null,
@@ -496,17 +495,17 @@ describe("元数据页：核对、取消核对与撤销", () => {
       status: "open",
       review: null,
     };
-    api.on("GET", new RegExp(`^/api/v1/releases/${releaseId}/issues$`), () => jsonResponse(200, { ...detail, fields: [mismatch] }));
+    api.on("GET", new RegExp(`^/api/v1/releases/${releaseId}/issues$`), () => jsonResponse(200, { ...detail, fields: [rejected] }));
     api.on("POST", reviewPath(releaseId), () => jsonResponse(503, { error: { code: "database_unavailable", message: "x" } }));
     const user = userEvent.setup();
     renderApp({ path: `/issues?release=${releaseId}` });
     const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
     expect(within(fields).getByText("第 1 张第 2 首《Prelude》 · 标题")).toBeTruthy();
-    expect(within(fields).getByText("模型与外部不一致")).toBeTruthy();
-    await user.click(within(fields).getByRole("button", { name: "确认是 Prelude：曲目的标题（模型与外部不一致）" }));
+    expect(within(fields).getByText("模型修正未通过核对")).toBeTruthy();
+    await user.click(within(fields).getByRole("button", { name: "确认是 Prelude：曲目的标题（模型修正未通过核对）" }));
     await waitFor(() => expect(api.requestsTo("POST", reviewPath(releaseId))).toHaveLength(1));
     const [request] = api.requestsTo("POST", reviewPath(releaseId));
-    expect(request?.body).toEqual({ expected_revision: 1, issue: `model_external_mismatch:${trackId}:title`, action: "review", basis: "a".repeat(64) });
+    expect(request?.body).toEqual({ expected_revision: 1, issue: `model_rejected:${trackId}:title`, action: "review", basis: "a".repeat(64) });
   });
 
   it("曲目字段的铅笔打开这首曲目的“修正曲目信息”，定位到这个字段并写出原因", async () => {

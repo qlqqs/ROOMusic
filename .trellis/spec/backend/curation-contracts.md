@@ -428,26 +428,26 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 模型行以短项号 `iN` 和真实来源 `digest` 双重绑定。发行 `rN`、曲目文件 `fN` 和目录 `dN` 在项内独立编号，从 1 开始；文件号跨本项所有发行连续，目录号按输入目录顺序。报告的 `albums[].input.id_map` 保存短号到真实项号、发行号、文件号或目录路径的对照。还原字段目标、出处文件或目录和线索的发行号后才核对，未知出处编号分别记 `unknown_source_file` 或 `unknown_source_directory`，未知字段目标记 `invalid_target_or_field`。记忆只用于查询线索。
 
-`backend/internal/curation/fill_verify.go` 的 `CheckFillFields(item FillItem, fields []FillField) []FillCheck` 要求逐字引文位于指定文件的标签、音频或 CUE 路径段或指定目录的路径段中。完整来源和引文都须能导出值，真实标签只允许删除式清理，同一出处片段不能同时填专辑名和艺人。
+`backend/internal/curation/fill_verify.go` 的 `CheckFillFields(item FillItem, fields []FillField) []FillCheck` 要求逐字引文位于指定文件的标签、音频或 CUE 路径段或指定目录的路径段中。专辑名、曲名、归组键和署名按完整来源及引文重建。真实标签只允许删除式清理，同一出处片段不能同时填专辑名和艺人。
 
-- 引文从标签、音频路径段 `segment`、CUE 路径段 `cue_segment`、目录路径段 `directory_id + segment` 或旧编码读法 `encoding + tag` 取得，段号从零开始。括注包括半角、全角圆括号、方括号、【】和花括号。地区、介质、版本词、目录号、条码和类型可取括注内的逗号分段。提示词与核对器共用 `FillNoiseWords`。
+- 引文从标签、音频路径段 `segment`、CUE 路径段 `cue_segment`、目录路径段 `directory_id + segment` 或旧编码读法 `encoding + tag` 取得，段号从零开始。括注包括半角、全角圆括号、方括号、【】和花括号。厂牌、目录号、条码、地区、介质、版本、类型、流派和四位年份须是引文中的连续片段，比较按 `GenreKey` 折叠，真实标签也按片段核对。条码去空格和连字符后须为 8–14 位数字。介质先去碟数前缀，再按 web、cd、vinyl、sacd、dvd、bluray 核对家族。提示词与核对器共用 `FillNoiseWords`。
 - 专辑名和曲名共用第 5.5 节的标题清理规则。归组可删括注，结果只作目录键线索。年份可取日期开头的四位年。
-- 署名按扫描层实际存储的艺人集合比较。多行拆分必须在完整出处中按序定位并重建连接符。可以去掉同一人的括注别名，另以 `alias` 提交；带 CV、Vo.、feat.、with 等角色标记的括注不作别名。碟号、曲号由扫描处理。曲目角色署名只接受基于原始角色标签的完整列表拆分，见第 5.5 节。
+- 署名按扫描层实际存储的艺人集合比较。多行拆分必须在完整出处中按序定位并重建连接符。可以去掉同一人的括注别名，另以 `alias` 提交。引用路径时，引文须含完整括注，括注前紧邻扫描、真实标签或同批通过的艺人名，之间可有空白；带 CV、Vo.、feat.、with 等角色标记的括注不作别名。碟号、曲号由扫描处理。曲目角色署名只接受基于原始角色标签的完整列表拆分，见第 5.5 节。
 - 只读试填保留按范围选样、短编号还原、可选的查询线索探测、拆批以及每次出站的原答和用量报告。
 
 ### 5.5 模型修正层
 
 > 全部重新修正（`redo_requested_at`、重做期间旧值仍生效、同值不换归属）与全库重扫见[全库重做合同](./curation-redo-contracts.md)。
 
-发行投影以 `loadLocalScopes(explicit=true)` 确定连通目录。迁移 0113 的 `curation_correction_scopes` 以 `directory_key` 为主键，存 `release_ids`、`source_digest`、`status`、`attempts`、`run_id`、`claimed_at`、`next_attempt_at`、`last_error`、`result`、`model`、`operation_id` 和 `finished_at`。源摘要按文件的路径、CUE、原标签、CUE 标签及旧编码原始字节计算。规则升级或模型配置改变保留已完成的范围。
+发行投影以 `loadLocalScopes(explicit=true)` 确定连通目录。迁移 0113 的 `curation_correction_scopes` 以 `directory_key` 为主键，存 `release_ids`、`source_digest`、`status`、`attempts`、`run_id`、`claimed_at`、`next_attempt_at`、`last_error`、`result`、`model`、`operation_id` 和 `finished_at`。源摘要按文件的路径、CUE、原标签、CUE 标签及旧编码原始字节计算。模型配置改变保留已完成的范围。迁移 0133 为范围登记 `verify_version`，历史范围默认为 1。程序整理在投影后用已存 `result` 重新核对旧版本的已完成范围（`FillVerifyVersion=2`），每轮最多八个，每个范围独立提交。运行中或已请求重做的范围由原流程完成。成员或摘要变化交回范围投影。复核复用整轮替换，保留模型尝试次数与完成时间，适用于模型未配置或模型暂停的情况。旧值失效沿用范围归属，无需生成撤销抑制。
 
 模型的每个字段须给出 `source` 和逐字 `quote`。文件标签用 `file_id + tag`（旧编码可加 `encoding`），音频路径用 `file_id + segment`，CUE 路径用 `file_id + cue_segment`，目录路径用 `directory_id + segment`。目录段号从零开始，按目录自身的相对路径用 `/` 分段。`group` 可引用本目录；发行字段可引用该发行直接含文件的目录；曲目字段引用本文件。核对结果中目录出处的 `directory_id` 已还原为目录路径。缺必填键、未知键、键值类型错误、重复键或混用出处形式时，该字段记 `invalid_source`，同一行其他字段继续核对。行的 `item_id/digest/fields` 必填，`hints` 可选；未知或重复的行级键仍使整行无效。
 
 迁移 0114 仅将 `shelved` 且 `last_error=invalid_row` 的范围放回 `waiting`，清零尝试次数并清除错误和下次尝试时间。其 down 为空操作，保留其后的领取和处理进度。
 
-发行可另填厂牌 `label`、流派 `genre`、发行日期 `release_date`，曲目可填 `isrc`。引文可来自输入中的出版方标签、版权行、目录名及 CUE、NFO 文字。厂牌保留名称内的横线与括注。流派每值一行，按分号、全角分号和顿号分项；斜线和逗号保留。发行日期保留 `YYYY`、`YYYY-MM` 或 `YYYY-MM-DD` 的精度并校验公历日期，与本发行扫描年份或同批通过的年份不符时拒绝日期。ISRC 去掉连字符后须符合 `^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$`。试填按扫描层的厂牌、流派列表、日期、类型、地区及曲目 ISRC 比较差异。
+发行可另填厂牌 `label`、流派 `genre`、发行日期 `release_date`，曲目可填 `isrc`。引文可来自输入中的出版方标签、版权行、目录名及 CUE、NFO 文字。流派每值一行，可取斜线或逗号分隔的一项，值内禁止分号、全角分号和顿号。发行日期保留 `YYYY`、`YYYY-MM` 或 `YYYY-MM-DD` 的精度并校验公历日期，与本发行扫描年份或同批通过的年份不符时拒绝日期。ISRC 去掉连字符后须符合 `^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$`。试填按扫描层的厂牌、流派列表、日期、类型、地区及曲目 ISRC 比较差异。
 
-通过核对的显示字段与扫描现值相同时，只保存核对结果，不写模型修正。流派按同一目标全部通过的条目合成列表后比较，整组有差异才写入各行。多行艺人署名另有姓名顺序和连接词，角色署名另有拆分结构，均按核对结果保存。别名和目录归组键作为线索保存，即使归组键与扫描专辑名相同也可生效。试填的通过数和差异数仍按核对结果统计。
+介质按家族比较并写规范值，厂牌、版本、目录号、地区和条码按 `GenreKey` 比较。等价建议记为通过且无差异。类型按规范词与中日同义词归一，未知词记为通过且无差异，原因 `album_type_unknown`。模型主类型优先，缺省取扫描主类型，副类型取并集并按词表排序。整组有变化时保存模型原文和合并后的类型数组。流派按同一目标全部通过项的流派键集合比较，忽略顺序与重复，集合有差异才写入各行。多行艺人署名另有姓名顺序和连接词，角色署名另有拆分结构，均按核对结果保存。别名和目录归组键作为线索保存，即使归组键与扫描专辑名相同也可生效。试填的通过数和差异数仍按核对结果统计。
 
 修正与试填使用同一条标题规则。专辑名和曲名只可去首尾空白、文件名扩展名、整段均为噪声词的括注，以及两侧带空白的横线分开的、有艺人出处支持的一侧。曲名还可去掉文件名开头的碟曲编号。两者均保留版本括注和后缀，包括豪华版、Deluxe、Edition、Single、EP、Live、Instrumental、Remix、Acoustic、Remaster、Remastered、Edit、Version、Mix 等。带 feat.、ft.、with 等署名的括注也要保留。例如 `01 夜航 (Live) [FLAC].flac` 可提取曲名 `夜航 (Live)`。
 

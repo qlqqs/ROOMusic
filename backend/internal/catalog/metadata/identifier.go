@@ -123,3 +123,18 @@ func AppendIdentifierValues(ids []Identifier, kind, raw string) []Identifier {
 	}
 	return ids
 }
+
+// ValidBarcode 校验条码位数，空格和连字符只作分隔，前导零也计入长度。
+func ValidBarcode(value string) bool {
+	digits := 0
+	for _, r := range value {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case unicode.IsSpace(r), r == '-':
+		default:
+			return false
+		}
+	}
+	return digits >= 8 && digits <= 14
+}

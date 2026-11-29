@@ -119,8 +119,8 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 						state.Uncertain++
 					case "model_rejected":
 						state.ModelRejected++
-					case "model_external_mismatch":
-						state.ModelExternalMismatch++
+					default:
+						t.Errorf("意外的字段关注项种类 %q", field.Kind)
 					}
 					// 管家输出省略核对人的身份，以及字段候选的曲目计数。
 					field.CandidateTrackCounts = nil

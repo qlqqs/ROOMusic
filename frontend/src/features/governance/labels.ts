@@ -31,16 +31,15 @@ export const reviewableIssueLabels: Readonly<Record<"grouping" | "missing_tracks
   media_type: "介质类型",
 };
 
-/** 字段条目的种类：扫描拿不准、模型与外部资料给的值不一致、模型的修正没有通过核对。 */
+/** 字段条目的种类：扫描拿不准、模型的修正没有通过核对。 */
 export const fieldIssueKindLabels: Readonly<Record<string, string>> = {
   uncertain: "拿不准",
-  model_external_mismatch: "模型与外部不一致",
   model_rejected: "模型修正未通过核对",
 };
 
 /**
  * 一条可核对问题的中文名。对象级问题按上表；字段条目的核对键是“种类:字段”或“种类:曲目编号:字段”，
- * 写成“厂牌（模型与外部不一致）”，曲目字段写“曲目的标题（拿不准）”。不认识的键原样显示。
+ * 写成“厂牌（模型修正未通过核对）”，曲目字段写“曲目的标题（拿不准）”。不认识的键原样显示。
  */
 export function reviewIssueLabel(issue: ReviewableIssue): string {
   const fixed = (reviewableIssueLabels as Readonly<Record<string, string>>)[issue];

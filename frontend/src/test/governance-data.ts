@@ -926,11 +926,10 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
   const missing = state.seed.missing ?? [];
   const groupingReviewed = state.seed.grouping != null && reviewValid(state, "grouping");
   return {
-    // 夹具里的字段问题都是扫描拿不准（uncertain）；模型与外部不一致、模型被拒由各自的测试直接给接口响应。
+    // 夹具里的字段问题都是扫描拿不准（uncertain）；模型被拒由各自的测试直接给接口响应。
     open: {
       fields: fields.filter((field) => !reviewedField(field.field)).length,
       uncertain: fields.filter((field) => !reviewedField(field.field)).length,
-      model_external_mismatch: 0,
       model_rejected: 0,
       grouping: state.seed.grouping != null && !groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => !trackReviewed(state, track)).length,
@@ -938,7 +937,6 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
     reviewed: {
       fields: fields.filter((field) => reviewedField(field.field)).length,
       uncertain: fields.filter((field) => reviewedField(field.field)).length,
-      model_external_mismatch: 0,
       model_rejected: 0,
       grouping: groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => trackReviewed(state, track)).length,
@@ -1084,7 +1082,6 @@ export function respondToIssues(data: GovernanceData, query: URLSearchParams): A
     all: rows.filter((row) => has(row[side], null)).length,
     fields: rows.filter((row) => has(row[side], "fields")).length,
     uncertain: rows.filter((row) => has(row[side], "uncertain")).length,
-    model_external_mismatch: rows.filter((row) => has(row[side], "model_external_mismatch")).length,
     model_rejected: rows.filter((row) => has(row[side], "model_rejected")).length,
     grouping: rows.filter((row) => has(row[side], "grouping")).length,
     missing_tracks: rows.filter((row) => has(row[side], "missing_tracks")).length,

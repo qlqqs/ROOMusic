@@ -61,7 +61,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,coalesce(display_field,'') FROM curation_correction_values v WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
+	rows, err := tx.QueryContext(ctx, `SELECT release_id::text,coalesce(track_id::text,''),field,value,coalesce(display_field,''),to_json(album_types) FROM curation_correction_values v WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($2='' OR release_id=nullif($2,'')::uuid) ORDER BY id`, record.ID, release)
 	if err != nil {
 		return out, err
 	}
@@ -69,13 +69,21 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	type value struct {
 		release, track, field, text string
 		display                     string
+		albumTypes                  []string
 	}
 	var values []value
 	for rows.Next() {
 		var v value
-		if err = rows.Scan(&v.release, &v.track, &v.field, &v.text, &v.display); err != nil {
+		var raw []byte
+		if err = rows.Scan(&v.release, &v.track, &v.field, &v.text, &v.display, &raw); err != nil {
 			rows.Close()
 			return out, err
+		}
+		if len(raw) > 0 {
+			if err = json.Unmarshal(raw, &v.albumTypes); err != nil {
+				rows.Close()
+				return out, err
+			}
 		}
 		targets[v.release] = true
 		values = append(values, v)
@@ -123,7 +131,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 				return out, err
 			}
 			if !handled {
-				intent, err := correctionIntent(v.display, v.text)
+				intent, err := correctionIntent(v.display, v.text, v.albumTypes)
 				if err != nil {
 					return out, err
 				}

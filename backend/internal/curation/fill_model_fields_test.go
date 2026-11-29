@@ -7,11 +7,11 @@ func TestCheckFillFieldsModelMetadata(t *testing.T) {
 		name, field, raw, quote, value, reason string
 	}{
 		{"厂牌保留连字符与括注", "label", "℗ 2024 Sony Music - Japan (Archive)", "℗ 2024 Sony Music - Japan (Archive)", "Sony Music - Japan (Archive)", ""},
-		{"厂牌不能按连字符拆分", "label", "Sony Music - Japan", "Sony Music", "Sony Music", "unsupported_transformation"},
-		{"厂牌不能按括注拆分", "label", "Sony Music (Japan)", "Japan", "Japan", "unsupported_transformation"},
-		{"厂牌引文缺值", "label", "℗ 2024 Sony Music - Japan", "℗ 2024", "Sony Music - Japan", "unsupported_transformation"},
+		{"厂牌可取连字符前的名称", "label", "Sony Music - Japan", "Sony Music", "Sony Music", ""},
+		{"厂牌可取括注中的名称", "label", "Sony Music (Japan)", "Japan", "Japan", ""},
+		{"厂牌引文缺值", "label", "℗ 2024 Sony Music - Japan", "℗ 2024", "Sony Music - Japan", "value_not_in_quote"},
 		{"从流派标签引用一个值", "genre", "Genre: R&B / Soul；Jazz, Vocal", "Jazz, Vocal", "Jazz, Vocal", ""},
-		{"流派引文缺值", "genre", "R&B / Soul; Jazz", "Jazz", "R&B / Soul", "unsupported_transformation"},
+		{"流派引文缺值", "genre", "R&B / Soul; Jazz", "Jazz", "R&B / Soul", "value_not_in_quote"},
 		{"一行不能填多个流派", "genre", "Soul；Jazz", "Soul；Jazz", "Soul；Jazz", "invalid_genre"},
 		{"发行日期保留年精度", "release_date", "发行：2024", "2024", "2024", ""},
 		{"发行日期保留月精度", "release_date", "发行：2024-02", "2024-02", "2024-02", ""},

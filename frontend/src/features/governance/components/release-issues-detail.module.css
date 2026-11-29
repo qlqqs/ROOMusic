@@ -123,18 +123,6 @@
   min-width: 0;
 }
 
-.externalValues {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-}
-
-.externalValues > :last-child {
-  flex: 1;
-  min-width: 0;
-}
-
 .fieldValue {
   display: grid;
   gap: 2px;

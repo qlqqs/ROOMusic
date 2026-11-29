@@ -87,25 +87,26 @@ func TestCheckFillFieldsTitlesFromFilenames(t *testing.T) {
 }
 
 func TestCheckFillFieldsBracketValues(t *testing.T) {
-	for _, tc := range []struct{ field, source, value string }{
-		{"year", "夜航 (2024-02-11)", "2024"},
-		{"region", "夜航（日本）", "日本"},
-		{"medium", "夜航 [CD]", "CD"},
-		{"album_type", "夜航【原声带】", "原声带"},
-		{"catalog_number", "夜航（JP-X12）", "JP-X12"},
-		{"barcode", "夜航 [4900000000000]", "4900000000000"},
-		{"edition", "夜航【初回限定盤】", "初回限定盤"},
+	for _, tc := range []struct{ field, source, value, scan string }{
+		{"year", "夜航 (2024-02-11)", "2024", ""},
+		{"region", "夜航（日本）", "日本", ""},
+		{"medium", "夜航 [CD]", "CD", "cd"},
+		{"album_type", "夜航【原声带】", "原声带", "Soundtrack"},
+		{"catalog_number", "夜航（JP-X12）", "JP-X12", ""},
+		{"barcode", "夜航 [4900000000000]", "4900000000000", ""},
+		{"edition", "夜航【初回限定盤】", "初回限定盤", ""},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
-			item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
+			item := FillItem{Releases: []FillRelease{{ID: "release", Scan: map[string]string{tc.field: tc.scan}, Files: []FillFile{{
 				ID: "track", Tags: map[string][]string{"COMMENT": {tc.source}},
 			}}}}}
 			got := CheckFillFields(item, []FillField{{
 				Target: "release", Field: tc.field, Value: tc.value,
 				Source: FillCitation{File: "track", Tag: "COMMENT", Quote: tc.source},
 			}})
-			if len(got) != 1 || !got[0].Accepted {
-				t.Fatalf("括注取值失败 %+v", got)
+			assertFillReasons(t, got, []string{""})
+			if got[0].Different != (tc.scan == "") {
+				t.Errorf("扫描值 %q 的括注核对结果 %+v", tc.scan, got[0])
 			}
 		})
 	}

@@ -84,12 +84,9 @@ const fillPositionPrefix = `[0-9]{1,3}\s*[-._ ]\s*`
 
 var fillPosition = regexp.MustCompile(`(?i)^(?:cd|disc|disk|track)?\s*` + fillPositionPrefix + `(.+)$`)
 var fillTrackPosition = regexp.MustCompile(`^` + fillPositionPrefix + `(.+)$`)
-var fillDate = regexp.MustCompile(`^([0-9]{4})(?:[-/.][0-9]{1,2}){1,2}$`)
 
 var fillReleaseDate = regexp.MustCompile(`\b[0-9]{4}(?:[-/.][0-9]+)*\b`)
 var fillISRCToken = regexp.MustCompile(`[A-Za-z0-9-]+`)
-var fillGenrePrefix = regexp.MustCompile(`(?i)^(?:genre|流派)\s*[:：]\s*`)
-var fillLabelPrefix = regexp.MustCompile(`(?i)^(?:(?:label|publisher|厂牌|出版方)\s*[:：]\s*|(?:[℗©]|\([pc]\)|copyright\b)\s*(?:[0-9]{4}\s+)?)`)
 
 func FillFieldNames() []string {
 	return slices.Concat(fillAlbumFields, fillTrackFields, []string{"group", "alias", "lyricist", "composer", "arranger", "conductor", "performer", "producer"})
@@ -183,10 +180,6 @@ func fillTitleArtist(s string, artists []string) bool {
 func fillValues(source, field string, filename bool, artists []string, artistSeparator *regexp.Regexp) []string {
 	s := strings.TrimSpace(source)
 	switch field {
-	case "label":
-		return []string{s, strings.TrimSpace(fillLabelPrefix.ReplaceAllString(s, ""))}
-	case "genre":
-		return metadata.SplitGenres(fillGenrePrefix.ReplaceAllString(s, ""))
 	case "release_date":
 		return fillReleaseDate.FindAllString(s, -1)
 	case "isrc":
@@ -194,19 +187,6 @@ func fillValues(source, field string, filename bool, artists []string, artistSep
 	}
 	bases := []string{s}
 	isArtist := fillArtist(field)
-	switch field {
-	case "album", "title", "group", "artist", "album_artist", "alias":
-	default:
-		for _, note := range fillNote.FindAllString(s, -1) {
-			_, left := utf8.DecodeRuneInString(note)
-			_, right := utf8.DecodeLastRuneInString(note)
-			inside := strings.TrimSpace(note[left : len(note)-right])
-			bases = append(bases, inside)
-			if field != "year" {
-				bases = append(bases, strings.FieldsFunc(inside, func(r rune) bool { return r == ',' || r == '，' })...)
-			}
-		}
-	}
 	if filename {
 		ext := path.Ext(s)
 		switch strings.ToLower(ext) {
@@ -238,7 +218,7 @@ func fillValues(source, field string, filename bool, artists []string, artistSep
 					values = append(values, left)
 				}
 			}
-		} else {
+		} else if field == "group" {
 			values = append(values, fillDashParts(base)...)
 		}
 	}
@@ -260,12 +240,9 @@ func fillValues(source, field string, filename bool, artists []string, artistSep
 			values = append(values, removeFillTitleNoise(v))
 			continue
 		}
-		clean := strings.TrimSpace(fillNote.ReplaceAllString(v, ""))
-		values = append(values, clean, strings.TrimSpace(fillNoise.ReplaceAllString(clean, "")))
-		if field == "year" {
-			if m := fillDate.FindStringSubmatch(clean); m != nil {
-				values = append(values, m[1])
-			}
+		if field == "group" {
+			clean := strings.TrimSpace(fillNote.ReplaceAllString(v, ""))
+			values = append(values, clean, strings.TrimSpace(fillNoise.ReplaceAllString(clean, "")))
 		}
 	}
 	return values
@@ -282,6 +259,48 @@ func (c FillCitation) Valid() bool {
 		return c.Segment == nil && c.CueSegment == nil
 	}
 	return c.Encoding == "" && (c.Segment != nil) != (c.CueSegment != nil)
+}
+
+func fillSubstringField(field string) bool {
+	switch field {
+	case "label", "catalog_number", "barcode", "region", "medium", "edition", "album_type", "genre", "year":
+		return true
+	}
+	return false
+}
+
+func mergedFillAlbumTypes(scan, value string) []string {
+	canonical, ok := metadata.AlbumTypeSynonym(value)
+	if !ok {
+		return nil
+	}
+	// 首个主类型优先，副类型由类型表排序并去重。
+	types, _ := metadata.NormalizeAlbumTypes(append([]string{canonical}, strings.Split(scan, ";")...))
+	return types
+}
+
+func fillEquivalent(field, scan, value string) bool {
+	switch field {
+	case "medium":
+		family := metadata.MediaFamily(value)
+		return family != "" && family == metadata.MediaFamily(scan)
+	case "album_type":
+		types := mergedFillAlbumTypes(scan, value)
+		stored, _ := metadata.NormalizeAlbumTypes(strings.Split(scan, ";"))
+		return len(types) > 0 && slices.Equal(types, stored)
+	case "label", "edition", "catalog_number", "region", "barcode":
+		return metadata.GenreKey(scan) == metadata.GenreKey(value)
+	}
+	return false
+}
+
+func fillGenreKeys(values ...string) []string {
+	genres := metadata.SplitGenres(values...)
+	for i, genre := range genres {
+		genres[i] = metadata.GenreKey(genre)
+	}
+	slices.Sort(genres)
+	return genres
 }
 
 func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
@@ -325,6 +344,9 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 	valueRoles := map[citedText]int{}
 	locations := make([]location, len(fields))
 	for i, p := range fields {
+		if fillSubstringField(p.Field) && strings.IndexFunc(p.Value, unicode.IsControl) < 0 {
+			p.Value = strings.TrimSpace(p.Value)
+		}
 		c := FillCheck{FillField: p}
 		checks[i] = c
 		if p.Source.DecodeError != "" {
@@ -409,11 +431,18 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		if quoteRoles[citedText{loc, c.Source.Quote}] == bothRoles || valueRoles[citedText{loc, c.Value}] == bothRoles {
 			c.Reason = "album_artist_reused_fragment"
 		}
+		if c.Reason == "real_tag_replacement" && fillEquivalent(c.Field, c.Scan, c.Value) {
+			c.Reason = ""
+		}
 		if c.Reason == "" && !fillArtist(c.Field) && c.Field != "genre" && count[fieldKey{c.Target, c.Field}] > 1 {
 			c.Reason = "duplicate_field"
 		}
 		if c.Reason == "stored_single_artist" {
 			protected[fieldKey{c.Target, c.Field}] = true
+		}
+		if c.Reason == "album_type_unknown" {
+			c.Accepted = true
+			continue
 		}
 		c.Accepted = c.Reason == ""
 		if !c.Accepted {
@@ -429,7 +458,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 			k := fieldKey{c.Target, c.Field}
 			artists[k] = append(artists[k], i)
 		} else {
-			c.Different = c.Scan != c.Value
+			c.Different = c.Scan != c.Value && !fillEquivalent(c.Field, c.Scan, c.Value)
 		}
 	}
 	// 一条署名可能分多行提交，比较同一目标字段的完整通过值集合。
@@ -477,8 +506,7 @@ func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
 		for _, i := range indices {
 			values = append(values, checks[i].Value)
 		}
-		scan := metadata.SplitGenres(checks[indices[0]].Scan)
-		different := !slices.EqualFunc(scan, metadata.SplitGenres(values...), func(a, b string) bool { return metadata.GenreKey(a) == metadata.GenreKey(b) })
+		different := !slices.Equal(fillGenreKeys(checks[indices[0]].Scan), fillGenreKeys(values...))
 		for _, i := range indices {
 			checks[i].Different = different
 		}
@@ -575,6 +603,14 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 		if len(ids) != 1 || ids[0].Value != strings.ReplaceAll(p.Value, "-", "") {
 			return "invalid_isrc"
 		}
+	case "medium":
+		if metadata.MediaFamily(p.Value) == "" {
+			return "invalid_value"
+		}
+	case "barcode":
+		if !metadata.ValidBarcode(p.Value) {
+			return "invalid_value"
+		}
 	case "genre":
 		if strings.ContainsAny(p.Value, ";；、") {
 			return "invalid_genre"
@@ -602,10 +638,27 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 			if !isPath && !strings.EqualFold(cit.Tag, "artist") && !strings.EqualFold(cit.Tag, "albumartist") && !strings.EqualFold(cit.Tag, "album_artist") && !slices.Contains(f.Real["artist"], s) && !slices.Contains(f.Real["album_artist"], s) {
 				continue
 			}
-			for _, note := range fillNote.FindAllString(s, -1) {
-				if aliasNote(note) && noteText(note) == p.Value && strings.Contains(cit.Quote, p.Value) && (!isPath || slices.ContainsFunc(fillDashParts(s), func(part string) bool {
-					return strings.Contains(part, note) && (slices.Contains(artists, part) || slices.Contains(artists, strings.TrimSpace(strings.Replace(part, note, "", 1))))
-				})) {
+			text := s
+			if isPath {
+				text = cit.Quote
+			}
+			for _, span := range fillNote.FindAllStringIndex(text, -1) {
+				note := text[span[0]:span[1]]
+				if !aliasNote(note) || noteText(note) != p.Value || !strings.Contains(cit.Quote, p.Value) {
+					continue
+				}
+				before := strings.TrimSpace(text[:span[0]])
+				if !isPath || slices.ContainsFunc(artists, func(name string) bool {
+					prefix, found := strings.CutSuffix(before, name)
+					if name == "" || !found {
+						return false
+					}
+					if prefix == "" {
+						return true
+					}
+					last, _ := utf8.DecodeLastRuneInString(prefix)
+					return !unicode.IsLetter(last) && !unicode.IsDigit(last)
+				}) {
 					derived = true
 					break
 				}
@@ -617,6 +670,10 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 		}
 		if cit.Encoding != "" && cit.Tag != p.Field {
 			continue
+		}
+		if fillSubstringField(p.Field) {
+			derived = strings.Contains(metadata.GenreKey(cit.Quote), metadata.GenreKey(p.Value))
+			break
 		}
 		matches := func(separator *regexp.Regexp) bool {
 			return containsValue(s, filename, separator) && containsValue(cit.Quote, filename, separator)
@@ -633,9 +690,13 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 	if !found {
 		return "quote_not_found"
 	}
-	switch p.Field {
-	case "region", "medium", "edition", "catalog_number", "barcode", "album_type", "label", "genre", "release_date":
-		derived = derived && strings.Contains(cit.Quote, p.Value)
+	if fillSubstringField(p.Field) && !derived {
+		return "value_not_in_quote"
+	}
+	if p.Field == "album_type" {
+		if _, ok := metadata.AlbumTypeSynonym(p.Value); !ok {
+			return "album_type_unknown"
+		}
 	}
 	if !derived {
 		return reason
@@ -661,6 +722,12 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string) s
 		reals = append(reals, f.Readings[cit.Encoding][tag])
 	}
 	if len(reals) > 0 && !slices.ContainsFunc(reals, func(s string) bool {
+		if p.Field == "medium" {
+			return fillEquivalent(p.Field, s, p.Value)
+		}
+		if fillSubstringField(p.Field) {
+			return strings.Contains(metadata.GenreKey(s), metadata.GenreKey(p.Value))
+		}
 		return containsValue(s, false, fillArtistSeparator(stored, s))
 	}) {
 		return "real_tag_replacement"
