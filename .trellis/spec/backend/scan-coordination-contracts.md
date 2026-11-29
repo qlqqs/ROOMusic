@@ -42,6 +42,8 @@ mutex 只保护本进程的 worker 引用。
 
 ## 3. 请求、响应与生命周期合同
 
+> 全库重扫的第一步经 library 端口在同一事务里开始全量扫描并登记运行；已有扫描时启动返回 `409 scan_running`，取消重扫时同时取消扫描。见[全库重做合同](./curation-redo-contracts.md)第 6 节。
+
 `ScanDTO` 的基础 JSON 字段如下（M5 进度/报告字段见下文）：
 
 ```json

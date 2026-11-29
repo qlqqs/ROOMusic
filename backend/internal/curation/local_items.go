@@ -374,7 +374,7 @@ func (a localAlbum) requests() map[string]bool {
 }
 func existingLocalDecision(ctx context.Context, tx *sql.Tx, a localAlbum) (bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT evidence FROM curation_pending_items
- WHERE kind='local_cleanup' AND status='resolved' AND resolution IN ('local_cleanup','undetermined')
+ WHERE kind='local_cleanup' AND status='resolved' AND resolution IN ('local_cleanup','undetermined','kept')
  AND rule_version BETWEEN 4 AND $1 AND identity_digest=$2`, LocalRuleVersion, a.fileDigest())
 	if err != nil {
 		return false, err

@@ -341,12 +341,25 @@ type StartOptions struct {
 	Trigger       string
 	scheduledSlot time.Time
 	prepare       prepareScan
+	onCreate      func(*sql.Tx, string) error
 }
 
 // StartResult 是 StartScan 的结果：Started 为 true 表示新建了扫描；false 表示已有扫描在运行或定时时段已扫描。
 type StartResult struct {
 	Scan    Scan
 	Started bool
+}
+
+// StartFullScan 在同一事务内登记全量扫描与发起它的整理运行，提交后才启动扫描器。
+func (service *Service) StartFullScan(ctx context.Context, onCreate func(*sql.Tx, string) error) (bool, error) {
+	result, err := service.StartScan(ctx, StartOptions{Mode: ScanModeFull, onCreate: onCreate})
+	return result.Started, err
+}
+
+// CancelFullScan 在整理运行的取消事务内登记同一扫描的取消请求。
+func (service *Service) CancelFullScan(ctx context.Context, tx *sql.Tx, scanID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE scan_runs SET cancel_requested_at=coalesce(cancel_requested_at,now()) WHERE id=$1 AND status='running'`, scanID)
+	return err
 }
 
 // StartScan 启动一次扫描；已有扫描在运行（本进程或其他进程）时返回该扫描而不新建。
@@ -450,6 +463,13 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 		_ = transaction.Rollback()
 		_ = execution.close(context.Background())
 		return StartResult{}, fmt.Errorf("%w: %v", ErrStartFailed, err)
+	}
+	if len(options) == 1 && options[0].onCreate != nil {
+		if err := options[0].onCreate(transaction, scanID); err != nil {
+			_ = transaction.Rollback()
+			_ = execution.close(context.Background())
+			return StartResult{}, err
+		}
 	}
 	if err := transaction.Commit(); err != nil {
 		_ = transaction.Rollback()

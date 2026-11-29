@@ -22,6 +22,7 @@ type unit struct {
 	releaseInput           *catalog.CurationEvidence
 	checked                bool
 	offline, programOnly   bool
+	fullRequery            bool
 	identityDigest         string
 	fixedGeneration        bool
 }

@@ -164,6 +164,8 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
 
 ## 6. 撤销规则
 
+> 强制撤销：只由全部重判方式二经 `Reverter.RevertForced` 进入（上下文标记 `operations.WithForcedRevert`，任何 HTTP 处理器都不设置），各执行器按[全库重做合同](./curation-redo-contracts.md)第 5 节选择越过哪些检查；非强制路径不变。依据见 [ADR 0011](../../../docs/architecture/adr/0011-library-redo-forced-revert.md)。
+
 - 撤销是一次新操作，恢复的是前态的**意图**（没有修正、设值或设空；归组回到原组），不把历史有效值写回扫描列：因此撤销“从没有修正到设值”之后，
   显示的是**现在**的自动值，没有自动值时是现在的扫描值（重扫之后可能已不是修改前那一刻的值）。
 - 只能撤销发行最近一次修改（`edit_revision` 相等）；撤销本身也递增版本号、写一条记录，**不能再被撤销**，需要时重新修改。没有链式恢复。

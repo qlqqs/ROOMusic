@@ -355,8 +355,8 @@ func (p *metricsPending) UnmarshalJSON(data []byte) error {
 	}
 	p.RawItem = data
 	p.RawEvidence = envelope.Evidence
-	// 巡检与本地整理使用各自的结构化证据。
-	if p.Kind == "name_patrol" || p.Kind == "local_cleanup" {
+	// 巡检、本地整理和影子重判保留各自的结构化证据。
+	if p.Kind == "name_patrol" || p.Kind == "local_cleanup" || p.Kind == "rejudge" {
 		return nil
 	}
 	return json.Unmarshal(envelope.Evidence, &p.Evidence)

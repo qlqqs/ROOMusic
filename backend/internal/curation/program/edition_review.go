@@ -121,8 +121,8 @@ func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.Cura
 	}
 	state := u.releaseState
 	res, err := w.db.ExecContext(ctx, `UPDATE curation_work_states s SET status='matched',result=result-'manual_recheck'-'retry',retry_count=0,requery_match_version=NULL,
- manual_requested_at=NULL,needs_work=false,next_attempt_at=$4,updated_at=now()
- WHERE subject='release' AND target_id=$1 AND generation=$2 AND updated_at=$3 AND manual_requested_at IS NOT DISTINCT FROM $5::timestamptz
+ manual_requested_at=NULL,redo_requested_at=NULL,needs_work=false,next_attempt_at=$4,updated_at=now()
+ WHERE subject='release' AND target_id=$1 AND generation=$2 AND updated_at=$3 AND `+sameEditionRequestSQL+`
  AND curation_release_file_digest(target_id)=$6 AND EXISTS (SELECT FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$7)`, e.ID, state.Generation, state.UpdatedAt, w.opts.Now().Add(editionReviewInterval), state.ManualRequestedAt, e.FileDigest, owner)
 	if err != nil {
 		return false, "", err
@@ -259,7 +259,7 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 			next = &at
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',rule_version=$2,match_rule_version=$2,requery_match_version=NULL,
- next_attempt_at=$3,retry_count=0,manual_requested_at=NULL,needs_work=false,
+ next_attempt_at=$3,retry_count=0,manual_requested_at=NULL,redo_requested_at=NULL,needs_work=false,
  result=(result-'retry'-'manual_recheck'-'version_clues_changed') || CASE WHEN $4 THEN jsonb_build_object('accepted_differences',coalesce($5::text[],'{}')) ELSE '{}'::jsonb END,updated_at=now()
  WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, next, same, m.AcceptedDifferences); err != nil {
 			return err
@@ -296,11 +296,26 @@ func lockEditionEvidence(ctx context.Context, tx *sql.Tx, writer *curation.Write
 	if err := writer.LockEditionReview(ctx, tx, id); err != nil {
 		return err
 	}
+	review, err := previousReview(state)
+	if err != nil {
+		return err
+	}
+	full := stateFullRequery(state, review)
+	if full {
+		active, err := requeryOwner(ctx, tx, previous)
+		if err != nil {
+			return err
+		}
+		if active != owner {
+			return errReleaseChanged
+		}
+	}
 	var current bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
- JOIN curation_edition_matches m ON m.release_id=e.id WHERE s.subject='release' AND e.id=$1 AND m.operation_id=$2 AND (m.version_uncertain OR m.level='release_group')
- AND s.generation=$3 AND s.updated_at=$4 AND manual_requested_at IS NOT DISTINCT FROM $5::timestamptz FOR UPDATE OF s)`,
-		id, owner, state.Generation, state.UpdatedAt, state.ManualRequestedAt).Scan(&current)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
+ WHERE s.subject='release' AND e.id=$1 AND ($6 OR EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=e.id
+ AND m.operation_id=$2 AND (m.version_uncertain OR m.level='release_group')))
+ AND s.generation=$3 AND s.updated_at=$4 AND `+sameEditionRequestSQL+` FOR UPDATE OF s)`,
+		id, owner, state.Generation, state.UpdatedAt, state.ManualRequestedAt, full).Scan(&current)
 	if err != nil {
 		return err
 	}
@@ -347,7 +362,9 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 		if err != nil {
 			return err
 		}
-		if review.VersionCluesChanged {
+		if stateFullRequery(u.releaseState, review) {
+			groupID, scope, basis = existingMatchGroup(previous, u.releaseState), "full-requery-edition", "全部重新查询后认到同组确切版本"
+		} else if review.VersionCluesChanged {
 			basis = "本地版本线索变化后认到确切版本"
 		}
 	}

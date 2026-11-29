@@ -40,12 +40,12 @@ func TestPostgreSQLJudgeBackgroundDoesNotPatrolSearchOrReview(t *testing.T) {
 		t.Fatalf("后台识别轮收到巡检、搜索或其他工具：%+v", request.Tools)
 	}
 	request.keepName(t, item.ID, "本地轨道与外部资料无法定案")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 
 	f.clock.now.Add(int64(6 * time.Minute))
 	select {
 	case next := <-f.requests:
-		t.Fatalf("定不了后再次启动后台模型 %s，工具 %+v", next.Model, next.Tools)
+		t.Fatalf("保留原名后再次启动后台模型 %s，工具 %+v", next.Model, next.Tools)
 	case <-time.After(120 * time.Millisecond):
 	}
 	app := f.application
@@ -281,8 +281,8 @@ func TestPostgreSQLJudgeDifferentChoicesOnlyOneCommits(t *testing.T) {
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='external_link'`, f.a)
 }
 
-func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
-	f := newArtistProgram(t)
+func claimedArtistCredit(t *testing.T, f *programFixture) (curation.PendingItem, string, string) {
+	t.Helper()
 	track, release := f.tagged(t)
 	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
 	release.Artists = []sources.Credit{{Name: "不同写法的合成乐团", ArtistID: uuid.New()}}
@@ -297,10 +297,24 @@ func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
 	pending, err := f.writer.PendingItem(ctx, itemID)
 	requireCurationOK(t, err)
 	item := modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), pending)
+	return item, artist, release.Artists[0].ArtistID
+}
+
+func applySameArtist(t *testing.T, f *curationFixture, item curation.PendingItem) string {
+	t.Helper()
+	ctx := t.Context()
 	plan, err := f.writer.VerificationPlan(ctx, item, curation.VerificationInput{ItemID: item.ID, Verdict: "same", Reason: "同一署名位置的合成异名"}, nil)
 	requireCurationOK(t, err)
 	op, err := f.writer.ApplyVerification(ctx, item, plan, f.batch(t, "model"), uuid.New(), "synthetic")
 	requireCurationOK(t, err)
+
+	return op
+}
+
+func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
+	f := newArtistProgram(t)
+	item, artist, external := claimedArtistCredit(t, f)
+	op := applySameArtist(t, f.curationFixture, item)
 
 	path := "/api/v1/artists/" + artist
 	read := func() catalog.ArtistLinks {
@@ -310,7 +324,7 @@ func TestPostgreSQLJudgeSameArtistLinkAndRevert(t *testing.T) {
 		return detail.Links
 	}
 	links := read()
-	if !links.JudgedByModel || links.MusicBrainz == nil || *links.MusicBrainz != release.Artists[0].ArtistID || links.OperationID == nil || *links.OperationID != op {
+	if !links.JudgedByModel || links.MusicBrainz == nil || *links.MusicBrainz != external || links.OperationID == nil || *links.OperationID != op {
 		t.Fatalf("艺人对应应带同一人的模型操作依据：%+v，操作 %s", links, op)
 	}
 	f.undo(t, op)
@@ -357,7 +371,10 @@ func TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection(t *testing.T) {
 			replyAndWaitJudgeVerification(t, f, req, curation.VerificationInput{
 				ItemID: itemID, Verdict: verdict, Reason: "合成名字核对决定",
 			})
-			if verdict != "typo" {
+			switch verdict {
+			case "keep":
+				modelWaitResolution(t, f, itemID, "kept")
+			case "undetermined":
 				modelWaitResolution(t, f, itemID, "undetermined")
 			}
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, want)
@@ -367,8 +384,8 @@ func TestPostgreSQLJudgeNameKeepUncertainAndLateCorrection(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLJudgeSameArtistMergeAndRevert(t *testing.T) {
-	f := newArtistMergeFixture(t)
+func applyJudgedArtistMerge(t *testing.T, f *artistMergeFixture) string {
+	t.Helper()
 	f.seedEvidence(t)
 	ctx := t.Context()
 	e, err := f.writer.LoadCurationEvidence(ctx, []string{f.a})
@@ -388,6 +405,12 @@ func TestPostgreSQLJudgeSameArtistMergeAndRevert(t *testing.T) {
 	op, err := f.writer.ApplyVerification(ctx, item, plan, f.batch(t, "model"), uuid.New(), "synthetic")
 	requireCurationOK(t, err)
 
+	return op
+}
+
+func TestPostgreSQLJudgeSameArtistMergeAndRevert(t *testing.T) {
+	f := newArtistMergeFixture(t)
+	op := applyJudgedArtistMerge(t, f)
 	target := programString(t, f.application, `SELECT redirect_artist_id FROM artist_overrides WHERE redirect_operation_id=$1`, op)
 	path := "/api/v1/artists/" + target + "/merged-sources"
 	var rows governance.ArtistMergedSources
@@ -534,7 +557,7 @@ func TestPostgreSQLJudgeArtistPairConcurrentSingleDecision(t *testing.T) {
 	replyAndWaitJudgeVerification(t, f, active, curation.VerificationInput{ItemID: first, Verdict: "different", Reason: "合成身份核对"})
 	modelWaitResolution(t, f, first, "different")
 	modelWaitResolution(t, f, second, "different")
-	modelWaitResolution(t, f, independent.ID, "undetermined")
+	modelWaitResolution(t, f, independent.ID, "kept")
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_artist_negative_pairs WHERE model='test-main' AND reason='合成身份核对'`)
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM steward_tool_calls WHERE tool_name='submit_verification' AND status='succeeded'`)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE operation_type='artist_merge'`)

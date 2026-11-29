@@ -141,3 +141,39 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 	}
 	return saveQueueProjection(ctx, tx, projected)
 }
+
+// 只重放已保存答案的影子项，使用与第一次撤销相同的请求键。
+func (w *Worker) recoverRejudgements(ctx context.Context) error {
+	// 原操作已被其他请求撤销的未作答项不会再获模型领取。
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items p SET status='resolved',resolution='rejudge_failed',
+ evidence=evidence||'{"outcome":"rejudge_failed:already_reverted","error_code":"already_reverted","error_detail":"原操作已撤销"}'::jsonb,
+ resolved_at=now(),updated_at=now(),claimed_at=NULL,next_attempt_at=NULL
+ WHERE p.kind='rejudge' AND p.status<>'resolved' AND NOT p.evidence ? 'verdict'
+ AND EXISTS(SELECT FROM operations o WHERE o.reverts_operation_id=(p.evidence->>'operation_id')::uuid)`)
+	if err != nil {
+		return err
+	}
+	rows, err := w.db.QueryContext(ctx, `SELECT id FROM curation_pending_items WHERE kind='rejudge' AND status<>'resolved' AND evidence ? 'verdict' ORDER BY created_at,id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, id := range ids {
+		if _, err = w.writer.CompleteRejudge(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -92,6 +92,8 @@
 
 ### 2.4 结论、状态与重查
 
+> 全部重新查询（已确定的也重查、排名 5、`requery_disagrees`）与全部重新判断（`kept`、方式一与方式二、`rejudge` 影子项）见[全库重做合同](./curation-redo-contracts.md)。
+
 整理工作状态保存在 `curation_work_states`，模型待定项保存在 `curation_pending_items`。新结论状态如下。
 
 | 状态 | 含义 | 重查条件 |
@@ -268,6 +270,8 @@
 
 ### 3.3 撤销与不再提出
 
+> 全部重判方式二的强制撤销（`RevertForced`，HTTP 不可达）见[全库重做合同](./curation-redo-contracts.md)第 5 节。
+
 自动字段、对应、封面和歌词均通过治理操作撤销。自动字段只有当当前自动层仍由原操作写入时才整条恢复，否则返回 `409 revert_conflict`。撤销写入 `curation_suppressions`，键由目标、主题和规范化值哈希组成。清除抑制后同值可再次写入。按批次或来源撤销在分页前筛选模型修正操作，只有仍持有至少一条未撤回修正值的操作才进入候选。每次最多 100 条，使用 `(created_at,id)` 倒序游标和相同幂等键续做。
 
 ### 3.4 曲目字段自动层
@@ -423,6 +427,8 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 - 只读试填保留按范围选样、短编号还原、可选的查询线索探测、拆批以及每次出站的原答和用量报告。
 
 ### 5.5 模型修正层
+
+> 全部重新修正（`redo_requested_at`、重做期间旧值仍生效、同值不换归属）与全库重扫见[全库重做合同](./curation-redo-contracts.md)。
 
 发行投影以 `loadLocalScopes(explicit=true)` 确定连通目录。迁移 0113 的 `curation_correction_scopes` 以 `directory_key` 为主键，存 `release_ids`、`source_digest`、`status`、`attempts`、`run_id`、`claimed_at`、`next_attempt_at`、`last_error`、`result`、`model`、`operation_id` 和 `finished_at`。源摘要按文件的路径、CUE、原标签、CUE 标签及旧编码原始字节计算。规则升级或模型配置改变保留已完成的范围。
 

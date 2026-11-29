@@ -181,7 +181,7 @@ func creditCandidate(ctx context.Context, q operations.Queryer, item PendingItem
 	var raw []byte
 	err := q.QueryRowContext(ctx, `SELECT p.evidence FROM curation_artist_credit_proposals p JOIN curation_work_states s ON s.subject='release' AND s.target_id=p.release_id AND s.identity_digest=p.identity_digest
  WHERE p.id=$1 AND (p.status='open' OR ($3 AND p.status='declined')) AND p.identity_digest=$2
- AND ($3 OR p.evidence=($4::jsonb-'route_history')) AND `+proposalSourceExists, item.ID, item.IdentityDigest, manual, item.Evidence).Scan(&raw)
+ AND ($3 OR p.evidence=($4::jsonb-ARRAY['route_history','decision_snapshot','redo','rejudge','decision_reason'])) AND `+proposalSourceExists, item.ID, item.IdentityDigest, manual, item.Evidence).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, staleVerification()
 	}
@@ -469,7 +469,7 @@ func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_artist_negative_pairs WHERE name_low=$1 AND name_high=$2)`, a, b).Scan(&denied); err != nil {
 			return err
 		}
-		if denied {
+		if denied && !v.item.RejudgingDifferent() {
 			return staleVerification()
 		}
 	}
@@ -483,6 +483,15 @@ func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 func (v verificationWrite) finish(ctx context.Context, tx *sql.Tx, operationID string) error {
+	if v.item.RejudgingDifferent() {
+		low, high := namePair(v.plan.Candidate.Before, v.plan.Candidate.After)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM curation_artist_negative_pairs WHERE name_low=$1 AND name_high=$2`, low, high); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET decision_operation_id=$2,evidence=evidence-'rejudge' WHERE id=$1`, v.item.ID, operationID); err != nil {
+		return err
+	}
 	if v.item.Kind == "verify_artist_credit" {
 		if err := queueCreditMerges(ctx, tx, v.item, v.plan.Candidate); err != nil {
 			return err

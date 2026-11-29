@@ -1,5 +1,6 @@
 import {
   CONFLICT_CATEGORIES,
+  decodeRedoRun,
   type CorrectionPageDTO,
   type CorrectionProgressDTO,
   type ConflictPageDTO,
@@ -12,10 +13,13 @@ import {
   type CurationSettingsDTO,
   type CurationSourceDTO,
   type ProgramState,
+  type RedoPreviewDTO,
+  type RedoRunDTO,
   type decodeReleaseMatchResults,
   type RelaxedMatchDTO,
   type SuppressionDTO,
 } from "../features/curation/api/decoders";
+import { sampleBody } from "./api-samples";
 import { failure, type ApiResult } from "./catalog-data";
 import { operationsOf, respondToRevert, type GovernanceData } from "./governance-data";
 
@@ -81,9 +85,14 @@ export type CurationData = {
     retries: number;
     refills: string[];
   };
+  /** 确认框的计数和最近一次全库重扫，由用例设置；进行中的重扫也出现在预览里。 */
+  redo: Pick<RedoPreviewDTO, "corrections" | "query" | "judgement"> & {
+    run: RedoRunDTO | null;
+    rejudged: number;
+  };
 };
 
-const NO_CORRECTIONS: CorrectionProgressDTO = { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null };
+const NO_CORRECTIONS: CorrectionProgressDTO = { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null, redo_waiting: 0 };
 
 const ADMIN = { id: "00000000-0000-4000-8000-000000000002", username: "curator" };
 
@@ -120,6 +129,13 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     relaxedReverts: new Map(),
     queues: null,
     corrections: { progress: { ...NO_CORRECTIONS }, items: [], reverts: [], retries: 0, refills: [] },
+    redo: {
+      corrections: { scopes: 0 },
+      query: { unsettled: 0, all: 0, excluded: 0, available: true, reason: null },
+      judgement: { unsettled: 0, all: 0, untraceable: 0 },
+      run: null,
+      rejudged: 0,
+    },
     revertPageSize: 100,
     fingerprintAvailable: true,
     bundledKeyRejected: false,
@@ -287,12 +303,83 @@ export function respondToCurationProgress(data: CurationData): ApiResult {
       last_pass_finished_at: stateOf(data) === "idle" && data.settings.enabled ? "2026-01-05T00:10:00Z" : null,
       model: modelProgressOf(data),
       pending: { waiting_model: data.model.items.waiting_model },
+      redo_run: data.redo.run,
       queues: data.queues ?? idleQueues(),
       releases: data.releases,
       rule_version: 101,
       state: stateOf(data),
     },
   };
+}
+
+export function respondToRedoPreview(data: CurationData): ApiResult {
+  const { corrections, query, judgement, run } = data.redo;
+  const model = modelProgressOf(data);
+  let reason = null;
+  if (!model.configured) reason = "还没配置整理模型";
+  else if (model.state === "disabled") reason = "自动整理未启用";
+  else if (model.state === "paused") reason = "自动整理已暂停";
+  else if (model.pause_kind === "configuration" || model.pause_kind === "empty_replies") reason = "模型层已暂停";
+  return {
+    status: 200,
+    body: {
+      corrections,
+      query,
+      judgement: { ...judgement, by_kind: {} },
+      model: { available: reason === null, reason },
+      run: run?.state === "running" ? run : null,
+    },
+  };
+}
+
+function redoConflict(data: CurationData): ApiResult | null {
+  const run = data.redo.run;
+  if (run?.state !== "running") return null;
+  return {
+    status: 409,
+    body: { error: { code: "redo_running", message: "正在全库重扫", details: { run } }, request_id: "sample-request" },
+  };
+}
+
+export function respondToRedoCorrections(data: CurationData): ApiResult {
+  const conflict = redoConflict(data);
+  if (conflict !== null) return conflict;
+  const count = data.redo.corrections.scopes;
+  data.corrections.progress = { ...data.corrections.progress, redo_waiting: count };
+  return { status: 200, body: { count } };
+}
+
+export function respondToRequeryAll(data: CurationData, body: unknown): ApiResult {
+  if (typeof body !== "object" || body === null || !("scope" in body) || body.scope !== "all") return failure(400, "invalid_input", "查询范围无效");
+  return redoConflict(data) ?? { status: 200, body: { count: data.redo.query.all } };
+}
+
+export function respondToRedoJudgements(data: CurationData, body: unknown): ApiResult {
+  const mode = typeof body === "object" && body !== null && "mode" in body ? body.mode : undefined;
+  if (mode !== "unsettled" && mode !== "all") return failure(400, "invalid_input", "重判方式无效");
+  const conflict = redoConflict(data);
+  if (conflict !== null) return conflict;
+  const count = data.redo.judgement[mode];
+  const rejudged = mode === "all" ? data.redo.rejudged : 0;
+  return { status: 200, body: { count, reopened: count - rejudged, rejudged } };
+}
+
+export function respondToStartRedoRun(data: CurationData, body: unknown): ApiResult {
+  const mode = typeof body === "object" && body !== null && "mode" in body ? body.mode : undefined;
+  if (mode !== "keep_settled" && mode !== "redo_settled") return failure(400, "invalid_input", "重扫方式无效");
+  const conflict = redoConflict(data);
+  if (conflict !== null) return conflict;
+  const { run } = decodeRedoRun(sampleBody("curation/redo-run-start"));
+  data.counter += 1;
+  data.redo.run = { ...run, mode, id: `00000000-0000-4000-8000-${String(data.counter).padStart(12, "0")}` };
+  return { status: 202, body: { run: data.redo.run } };
+}
+
+export function respondToCancelRedoRun(data: CurationData, id: string): ApiResult {
+  const run = data.redo.run;
+  if (run?.id !== id) return failure(404, "not_found", "没有找到全库重扫");
+  if (run.state === "running") data.redo.run = { ...run, state: "canceled", finished_at: "2026-01-01T00:00:01Z" };
+  return { status: 200, body: { run: data.redo.run } };
 }
 
 function batchBody(data: CurationData, batch: CurationData["batches"][number]) {

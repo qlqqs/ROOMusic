@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
-import { decodeCurationProgress, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
+import { decodeCurationProgress, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
 import { conflictReasonText, correctionFieldText, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
 import { dismissHint, hintDismissed, shouldShowFirstScanHint } from "./first-scan-hint";
 import { progressRefetchInterval } from "./hooks/use-curation";
@@ -10,7 +10,7 @@ const settings = (patch: Partial<CurationSettingsDTO> = {}): CurationSettingsDTO
   active: true, enabled: true, enabled_at: "2026-01-01T00:00:00Z", enabled_by: { id: "00000000-0000-4000-8000-000000000001", username: "curator" }, inactive_reason: null, paused: false, model: "", daily_token_limit: 10_000_000, max_request_tokens: 128_000, model_concurrency: 4, ...patch,
 });
 const progress = (state: CurationProgressDTO["state"], total = 3): CurationProgressDTO => ({
-  batch: null, correction: { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null }, last_pass_finished_at: null, model: { concurrency: 4, running: 0, daily_token_limit: null, items: { in_progress: 0, shelved: 0, waiting_human: 0, waiting_model: 0 }, model: "", state: "disabled", today: { date: "2026-01-01", input_tokens: 0, output_tokens: 0 }, unavailable_reason: null, configured: true, pause_kind: null, reason_detail: null, retry_at: null, can_retry: false, context_hint: null }, pending: { waiting_model: 0 }, queues: idleQueues(), releases: { total, processed: 0, matched: 0, unmatched: 0, conflict: 0, try_later: 0, query_error: 0 }, rule_version: 101, state,
+  batch: null, correction: { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null, redo_waiting: 0 }, last_pass_finished_at: null, model: { concurrency: 4, running: 0, daily_token_limit: null, items: { in_progress: 0, shelved: 0, waiting_human: 0, waiting_model: 0 }, model: "", state: "disabled", today: { date: "2026-01-01", input_tokens: 0, output_tokens: 0 }, unavailable_reason: null, configured: true, pause_kind: null, reason_detail: null, retry_at: null, can_retry: false, context_hint: null }, pending: { waiting_model: 0 }, redo_run: null, queues: idleQueues(), releases: { total, processed: 0, matched: 0, unmatched: 0, conflict: 0, try_later: 0, query_error: 0 }, rule_version: 101, state,
 });
 
 describe("进度的轮询", () => {
@@ -25,6 +25,33 @@ describe("进度的轮询", () => {
     expect(progressRefetchInterval(progress("paused"), settings({ paused: true }))).toBe(false);
     expect(progressRefetchInterval(progress("unavailable"), settings())).toBe(false);
     expect(progressRefetchInterval(undefined, settings())).toBe(false);
+  });
+
+  it("只要全库重扫还在进行，即使整理空闲也每 10 秒读进度，停止后恢复 60 秒", () => {
+    const { redo_run } = decodeCurationProgress(sampleBody("curation/progress-redo"));
+    const { run: canceled } = decodeRedoRun(sampleBody("curation/redo-run-cancel"));
+    expect(progressRefetchInterval({ ...progress("idle"), redo_run }, settings())).toBe(10_000);
+    expect(progressRefetchInterval({ ...progress("idle"), redo_run: canceled }, settings())).toBe(60_000);
+  });
+});
+
+describe("全库重做的接口解码", () => {
+  it("预览区分空闲、已有重扫与模型不可用，进度保留待重新修正数和重扫阶段", () => {
+    const preview = decodeRedoPreview(sampleBody("curation/redo-preview"));
+    expect(preview).toMatchObject({ corrections: { scopes: 1 }, judgement: { all: 2, unsettled: 1 }, model: { available: true }, run: null });
+    const { run } = decodeRedoPreview(sampleBody("curation/redo-preview-running"));
+    expect(run).toMatchObject({ state: "running", stage: "scan" });
+    expect(decodeCurationProgress(sampleBody("curation/progress-redo"))).toMatchObject({ correction: { redo_waiting: 1 }, redo_run: run });
+    expect(decodeRedoPreview(sampleBody("curation/redo-preview-unavailable")).model).toEqual({ available: false, reason: "还没配置整理模型" });
+  });
+
+  it("拒绝缺少统计、负数及未知的重扫状态或阶段", () => {
+    const { query, ...preview } = decodeRedoPreview(sampleBody("curation/redo-preview"));
+    const { run } = decodeRedoRun(sampleBody("curation/redo-run-start"));
+    expect(() => decodeRedoPreview(preview)).toThrow(/\.query.*缺少字段/);
+    expect(() => decodeRedoPreview({ ...preview, query: { ...query, all: -1 } })).toThrow(/\.query\.all/);
+    expect(() => decodeRedoRun({ run: { ...run, state: "waiting" } })).toThrow(/\.run\.state/);
+    expect(() => decodeRedoRun({ run: { ...run, stage: "skipped" } })).toThrow(/\.run\.stage/);
   });
 });
 

@@ -178,6 +178,7 @@ type Spec struct {
 
 // Outcome 是执行器在事务内完成业务变化之后交给 Run 记录的结果。
 type Outcome struct {
+	RevertDetails    ForcedRevertDetails
 	AfterRecord      func(context.Context, *sql.Tx) error // 与操作记录一起提交的派生值。
 	AfterCommit      func()                               // 仅在本次事务成功提交后执行。
 	TargetType       string

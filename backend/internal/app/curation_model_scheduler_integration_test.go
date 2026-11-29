@@ -439,7 +439,7 @@ func TestPostgreSQLCurationModelConcurrency(t *testing.T) {
 	}
 	f.update(t, "PUT", curationBase+"/settings", map[string]int{"model_concurrency": 1})
 	initial.keepName(t, first.ID, "合成核对保留原名")
-	modelWaitResolution(t, f, first.ID, "undetermined")
+	modelWaitResolution(t, f, first.ID, "kept")
 	schedulerWait(t, "调低并发后保留三个在途项", func() bool {
 		return f.progress(t).Running == 3
 	})
@@ -512,7 +512,7 @@ func TestPostgreSQLCurationModelRulesPartialReply(t *testing.T) {
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, b.ID)
 	first.keepName(t, a.ID, reason)
-	modelWaitResolution(t, f, a.ID, "undetermined")
+	modelWaitResolution(t, f, a.ID, "kept")
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND evidence->>'decision_reason'=$2 AND attempts=1 AND empty_count=0`, a.ID, reason)
 
 	for i, seconds := range []int{5, 10, 0} {
@@ -671,7 +671,7 @@ func TestPostgreSQLCurationModelRulesBatch400(t *testing.T) {
 				t.Fatalf("单项拒绝应终止该项且允许同批另一项继续：%+v", rejected)
 			}
 			peer.keepName(t, b.ID, "合成候选没有足够证据")
-			modelWaitResolution(t, f, b.ID, "undetermined")
+			modelWaitResolution(t, f, b.ID, "kept")
 			requireCurationRuleRequestCount(t, f, 3)
 		})
 	}
@@ -719,7 +719,7 @@ func TestPostgreSQLCurationModelRulesBatchPacking(t *testing.T) {
 	second := f.next(t, false)
 	requireCurationRuleItems(t, second, long.ID)
 	second.keepName(t, long.ID, "保留原名")
-	modelWaitResolution(t, f, long.ID, "undetermined")
+	modelWaitResolution(t, f, long.ID, "kept")
 }
 
 func TestPostgreSQLCurationModelRulesTrimCandidates(t *testing.T) {
@@ -755,7 +755,7 @@ func TestPostgreSQLCurationModelRulesLongInputReopens(t *testing.T) {
 	reopened := f.next(t, false)
 	requireCurationRuleItems(t, reopened, item.ID)
 	reopened.keepName(t, item.ID, "保留原名")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 }
 
 func TestPostgreSQLCurationModelRulesDirectoryAndPriority(t *testing.T) {
@@ -811,7 +811,7 @@ func TestPostgreSQLCurationModelRulesTargetMutualExclusion(t *testing.T) {
 	}
 	requireCurationRuleRequestCount(t, f, 2)
 	a.keepName(t, first.ID, "合成候选证据不足")
-	modelWaitResolution(t, f, first.ID, "undetermined")
+	modelWaitResolution(t, f, first.ID, "kept")
 	third := f.next(t, false)
 	requireCurationRuleItems(t, third, conflicting)
 	third.keepName(t, conflicting, "同一发行的前序项已完成")
@@ -819,5 +819,5 @@ func TestPostgreSQLCurationModelRulesTargetMutualExclusion(t *testing.T) {
 	requireCurationRuleItems(t, verification, waiting.ID)
 	verification.complete(t)
 	b.keepName(t, peer.ID, "合成证据不足")
-	modelWaitResolution(t, f, peer.ID, "undetermined")
+	modelWaitResolution(t, f, peer.ID, "kept")
 }

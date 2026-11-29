@@ -51,6 +51,10 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 	if !positive && !(v.in.Verdict == "different" && identity || !identity && v.in.Verdict == "keep" || v.in.Verdict == "undetermined") {
 		return v, invalid()
 	}
+	if v.item.RejudgingDifferent() && (v.in.Verdict == "different" || v.in.Verdict == "undetermined") {
+		v.preview = tool.Preview{Summary: "保留不同身份的原判断", BackgroundDirect: true}
+		return v, nil
+	}
 	v.plan, err = a.matcher.VerificationPlan(ctx, v.item, v.in)
 	var failure *operations.Failure
 	if errors.As(err, &failure) {
@@ -105,9 +109,13 @@ func (a adapter) submitVerification(ctx context.Context, c tool.Caller, raw json
 		err = a.writer.FinishIdentityNegative(ctx, v.item, v.in.Reason, v.run.Model)
 		return json.RawMessage(`{"status":"different"}`), toolError(err)
 	}
-	if v.route || v.blocked || v.in.Verdict == "keep" || v.in.Verdict == "undetermined" {
-		err = a.writer.FinishUndetermined(ctx, v.item, v.run.ConversationID, v.in.Reason)
+	if v.in.Verdict == "keep" && !v.blocked {
+		err = a.writer.FinishKept(ctx, v.item, v.run.ConversationID, v.in.Reason)
 		return json.RawMessage(`{"status":"kept"}`), toolError(err)
+	}
+	if v.route || v.blocked || v.in.Verdict == "undetermined" {
+		err = a.writer.FinishUndetermined(ctx, v.item, v.run.ConversationID, v.in.Reason)
+		return json.RawMessage(`{"status":"undetermined"}`), toolError(err)
 	}
 	batch, err := v.run.Batch(ctx)
 	if err != nil {

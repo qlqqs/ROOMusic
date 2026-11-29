@@ -90,6 +90,11 @@ var Endpoints = []Endpoint{
 	endpoint("POST admin/curation/model/retry", "retry_model", "测试并恢复自动整理模型", "自动整理设置", write),
 	endpoint("POST admin/curation/musicbrainz/fields/backfill", "backfill_musicbrainz_fields", "重新补全MusicBrainz字段", "自动整理设置", write),
 	endpoint("POST admin/curation/recheck", "recheck_releases", "重新查询未匹配的发行", "自动整理设置", write),
+	endpoint("GET admin/curation/redo/preview", "get_redo_preview", "统计全部重新修正、查询、判断各涉及多少", "自动整理设置", read),
+	endpoint("POST admin/curation/corrections/redo", "redo_all_corrections", "所有目录交给模型重新修正", "自动整理设置", write),
+	endpoint("POST admin/curation/requery", "requery_all_releases", "所有专辑重新查询外部匹配，包括已确定的", "自动整理设置", write, required("scope", stringEnum(apicontract.RequeryAll))),
+	// 全部重判（mode=all）会强制撤销并覆盖人工修改，只能由用户在界面上触发（ADR 0011）。
+	endpoint("POST admin/curation/judgements/redo", "redo_unsettled_judgements", "让模型重判搁置的和拿不准的结论", "自动整理设置", write, required("mode", stringEnum(apicontract.JudgementUnsettled))),
 	endpoint("GET admin/curation/shelved", "list_shelved", "查看搁置项", "自动整理设置", read, pageNumber, pageSize),
 	endpoint("POST admin/curation/shelved/retry", "retry_shelved", "重试全部搁置项", "自动整理设置", write),
 	endpoint("POST admin/curation/shelved/{id}/retry", "retry_shelved_item", "重试指定搁置项", "自动整理设置", write),

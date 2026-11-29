@@ -52,6 +52,11 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
     const processing = within(await screen.findByRole("region", { name: "全库处理" }));
     if (mode === "full") {
       const dialog = await openFullScanConfirmation(user);
+      expect(dialog.getByRole("heading", { name: "全部重新扫描？" })).toBeTruthy();
+      expect(dialog.getAllByRole("paragraph").map((paragraph) => paragraph.textContent)).toEqual([
+        "用程序重新扫描整个曲库，打开自动整理的情况下，只有内容有变动的专辑会进入模型环节。",
+        "单独让模型重做，用「全部重新修正」「全部重新判断」。",
+      ]);
       expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
       await user.click(dialog.getByRole("button", { name: "取消" }));
       expect(screen.queryByRole("dialog", { name: "全部重新扫描？" })).toBeNull();

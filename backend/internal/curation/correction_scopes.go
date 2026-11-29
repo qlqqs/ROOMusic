@@ -17,6 +17,11 @@ const correctionOwned = `v.withdrawn_by IS NULL AND EXISTS(SELECT FROM curation_
  WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest)
  AND v.release_id=ANY(s.release_ids))`
 
+const correctionRedoPending = `status='done' AND redo_requested_at IS NOT NULL`
+const correctionReady = `run_id IS NULL AND (status='waiting' OR (` + correctionRedoPending + `))`
+const releaseCorrectionClaims = `UPDATE curation_correction_scopes
+ SET status=CASE WHEN status='in_progress' THEN 'waiting' ELSE status END,run_id=NULL,claimed_at=NULL`
+
 func fillMembers(item FillItem) []string {
 	ids := make([]string, len(item.Releases))
 	for i, r := range item.Releases {
@@ -89,7 +94,7 @@ func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entr
 	for _, item := range items {
 		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest) VALUES($1,$2,$3)
  ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
- status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL
+ status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
  WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, item.ID, fillMembers(item), item.Digest)
 		if err != nil {
 			return err
@@ -246,9 +251,9 @@ type CorrectionClaim struct {
 
 func (w *Writer) ReadyCorrections(ctx context.Context, now time.Time, occupied []string) ([]CorrectionClaim, error) {
 	rows, err := w.db.QueryContext(ctx, `SELECT directory_key,source_digest,to_json(release_ids) FROM curation_correction_scopes
- WHERE status='waiting' AND (SELECT correction_pause IS NULL FROM curation_model_state WHERE id) AND (next_attempt_at IS NULL OR next_attempt_at<=$1) AND NOT EXISTS(
+ WHERE `+correctionReady+` AND (SELECT correction_pause IS NULL FROM curation_model_state WHERE id) AND (next_attempt_at IS NULL OR next_attempt_at<=$1) AND NOT EXISTS(
  SELECT FROM unnest(release_ids) member(id) WHERE 'release/'||id::text=ANY($2::text[]) OR NOT EXISTS(SELECT FROM curation_stable_releases s WHERE s.id=member.id))
- ORDER BY next_attempt_at NULLS FIRST,directory_key LIMIT 8`, now, occupied)
+ ORDER BY (status='done'),next_attempt_at NULLS FIRST,directory_key LIMIT 8`, now, occupied)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +293,14 @@ func (w *Writer) ClaimCorrections(ctx context.Context, run string, claims []Corr
 			continue
 		}
 		var key string
-		err = tx.QueryRowContext(ctx, `UPDATE curation_correction_scopes SET status='in_progress',run_id=$3,claimed_at=now() WHERE directory_key=$1 AND source_digest=$2 AND status='waiting' RETURNING directory_key`, c.Key, c.Digest, run).Scan(&key)
+		err = tx.QueryRowContext(ctx, `WITH claimed_waiting AS (
+ UPDATE curation_correction_scopes SET status='in_progress',run_id=$3,claimed_at=now()
+ WHERE directory_key=$1 AND source_digest=$2 AND status='waiting' RETURNING directory_key
+), claimed_redo AS (
+ UPDATE curation_correction_scopes SET run_id=$3,claimed_at=now()
+ WHERE directory_key=$1 AND source_digest=$2 AND run_id IS NULL AND `+correctionRedoPending+` RETURNING directory_key
+)
+ SELECT directory_key FROM claimed_waiting UNION ALL SELECT directory_key FROM claimed_redo`, c.Key, c.Digest, run).Scan(&key)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -301,14 +313,20 @@ func (w *Writer) ClaimCorrections(ctx context.Context, run string, claims []Corr
 }
 
 func (w *Writer) ReleaseCorrections(ctx context.Context, run string) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',run_id=NULL,claimed_at=NULL WHERE run_id=$1`, run)
+	_, err := w.db.ExecContext(ctx, releaseCorrectionClaims+` WHERE run_id=$1`, run)
+	return err
+}
+
+func (w *Writer) RecoverCorrections(ctx context.Context) error {
+	_, err := w.db.ExecContext(ctx, releaseCorrectionClaims+` WHERE run_id IS NOT NULL`)
 	return err
 }
 
 func (w *Writer) FailCorrection(ctx context.Context, run, key, reason string, now time.Time) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET run_id=NULL,claimed_at=NULL,last_error=$3,attempts=attempts+1,
- status=CASE WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
- next_attempt_at=CASE WHEN attempts<2 AND $3<>'request_budget' THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
+ status=CASE WHEN status='done' THEN 'done' WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
+ redo_requested_at=CASE WHEN attempts<2 THEN redo_requested_at END,
+ next_attempt_at=CASE WHEN attempts<2 AND (status='done' OR $3<>'request_budget') THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
  WHERE directory_key=$1 AND run_id=$2`, key, run, reason, now)
 	return err
 }

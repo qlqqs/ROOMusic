@@ -75,7 +75,10 @@ func (w *Worker) Run(ctx context.Context) {
 		break
 	}
 	for ctx.Err() == nil {
-		err := w.ready(ctx)
+		err := w.recoverRejudgements(ctx)
+		if err == nil {
+			err = w.ready(ctx)
+		}
 		if err == nil && w.opts.ConfirmScan != nil {
 			err = w.opts.ConfirmScan(ctx)
 		}
@@ -276,7 +279,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 	priority := sources.QueueNormal
 	if item.Subject == "release" || item.Subject == "fingerprint" {
 		ctx = sources.WithIdentification(ctx)
-		if item.Rank == 4 {
+		if item.Rank >= 4 {
 			priority = sources.QueueLocalComplete
 		}
 	} else if item.Subject == "artist_media" {
@@ -329,6 +332,9 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 		}
 		states.fingerprintAvailable = step != nil
 		claimed := states.releases[item.TargetID]
+		if (item.Rank == 5 || claimed.RedoRequestedAt != nil) && (item.ManualRequestedAt == nil || claimed.ManualRequestedAt == nil || !claimed.ManualRequestedAt.Equal(*item.ManualRequestedAt)) {
+			return errReleaseChanged
+		}
 		claimed.ManualRequestedAt = item.ManualRequestedAt
 		states.releases[item.TargetID] = claimed
 		previous = claimed.UpdatedAt

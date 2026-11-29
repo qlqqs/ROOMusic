@@ -17,6 +17,7 @@ const (
 	SelectCandidate TaskKind = "select"
 	VerifyEvidence  TaskKind = "verify"
 	Correction      TaskKind = "correction"
+	Rejudge         TaskKind = "rejudge"
 	ArtistWeb       TaskKind = "artist_web"
 )
 
@@ -26,7 +27,7 @@ type QueueOrder struct {
 }
 
 func (q QueueOrder) NextModelKind(ctx context.Context, now time.Time) (TaskKind, error) {
-	for _, kind := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence, Correction} {
+	for _, kind := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence, Correction, Rejudge} {
 		ready, err := q.Ready(ctx, kind, now)
 		if err != nil {
 			return "", err

@@ -27,21 +27,60 @@ func ReleaseMergeOperations(operationType string, suppressions ReleaseMergeSuppr
 func (k releaseMergeKind) Type() string { return k.operationType }
 
 // m、o、s 分别是生效的合并、写入它的操作与来源发行。
-// 自动撤销额外看两个发行在记录插入之后是否仍有生效的人工结构操作。
+const laterMergeTargetsSQL = ` FROM operations_release_targets t JOIN operations later ON later.id=t.operation_id
+	WHERE t.release_id IN (m.source_release_id,m.target_release_id)
+	AND (later.created_at,later.id)>(o.created_at,o.id)`
+
+const activeLaterMergeTargetSQL = laterMergeTargetsSQL + ` AND NOT EXISTS (SELECT 1 FROM operations undone WHERE undone.reverts_operation_id=later.id)`
+
+const manualGroupChangeSQL = `(later.operation_type='release_group_change' AND (
+	(later.origin->>'source') IS DISTINCT FROM 'curation' OR later.origin->>'review_decision'='human'))`
+
 const mergeRevertibleSQL = `s.edit_revision=o.result_revision AND NOT EXISTS (
 	SELECT 1 FROM media WHERE release_id=s.id
 ) AND (o.operation_type <> 'release_auto_merge' OR NOT EXISTS (
-	SELECT 1 FROM operations_release_targets t JOIN operations later ON later.id=t.operation_id
-	WHERE t.release_id IN (m.source_release_id,m.target_release_id)
-	AND later.operation_type IN ('release_group_change','release_claim','release_merge')
-	AND (later.operation_type <> 'release_group_change' OR (later.origin->>'source') IS DISTINCT FROM 'curation'
-		OR later.origin->>'review_decision'='human')
-	AND (later.created_at,later.id)>(o.created_at,o.id)
-	AND NOT EXISTS (SELECT 1 FROM operations undone WHERE undone.reverts_operation_id=later.id)
+	SELECT 1` + activeLaterMergeTargetSQL + ` AND (later.operation_type IN ('release_claim','release_merge') OR ` + manualGroupChangeSQL + `)
 ))`
 
 const currentMergeJoin = ` FROM release_merges m
 	JOIN operations o ON o.id=m.operation_id JOIN releases s ON s.id=m.source_release_id `
+
+func checkMergeRevert(ctx context.Context, tx *sql.Tx, r operations.Record, source string) (bool, error) {
+	const originalMerge = currentMergeJoin + ` WHERE m.operation_id=$1 AND m.target_release_id=$2 AND m.source_release_id=$3`
+	if !operations.ForcedRevert(ctx) || r.Type != operations.TypeReleaseAutoMerge {
+		var valid bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+originalMerge+` AND `+mergeRevertibleSQL+`)`, r.ID, r.TargetID, source).Scan(&valid)
+		if err == nil && !valid {
+			err = errRevertConflict()
+		}
+		return false, err
+	}
+	var conflict string
+	err := tx.QueryRowContext(ctx, `SELECT CASE
+		WHEN EXISTS (SELECT 1`+laterMergeTargetsSQL+` AND later.operation_type='release_claim') THEN 'later_claim'
+		WHEN EXISTS (SELECT 1`+laterMergeTargetsSQL+` AND later.operation_type IN ('release_merge','release_auto_merge')) THEN 'later_merge'
+		WHEN EXISTS (SELECT FROM media WHERE release_id=s.id) THEN 'source_has_media'
+		WHEN s.edit_revision<>o.result_revision THEN 'source_revision_changed'
+		WHEN EXISTS (SELECT 1`+activeLaterMergeTargetSQL+` AND `+manualGroupChangeSQL+`) THEN 'group_changed'
+		ELSE '' END`+originalMerge, r.ID, r.TargetID, source).Scan(&conflict)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, operations.Conflict("merge_changed", "原来的专辑并入关系已变化")
+	}
+	if err != nil {
+		return false, err
+	}
+	switch conflict {
+	case "later_claim":
+		return false, operations.Conflict(conflict, "并入后有发行被认领")
+	case "later_merge":
+		return false, operations.Conflict(conflict, "并入后有发行再次参与并入")
+	case "source_has_media":
+		return false, operations.Conflict(conflict, "来源发行已有自己的碟")
+	case "source_revision_changed":
+		return false, operations.Conflict(conflict, "来源发行的修订号已变化")
+	}
+	return conflict == "group_changed", nil
+}
 
 func (k releaseMergeKind) Revert(ctx context.Context, tx *sql.Tx, id string, r operations.Record) (operations.Outcome, error) {
 	var empty operations.Outcome
@@ -59,13 +98,9 @@ func (k releaseMergeKind) Revert(ctx context.Context, tx *sql.Tx, id string, r o
 	if err := lockMergeReleases(ctx, tx, target, source); err != nil {
 		return empty, err
 	}
-	var valid bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+currentMergeJoin+`
-		WHERE m.operation_id=$1 AND m.target_release_id=$2 AND m.source_release_id=$3 AND `+mergeRevertibleSQL+`)`, r.ID, target, source).Scan(&valid); err != nil {
+	forced, err := checkMergeRevert(ctx, tx, r, source)
+	if err != nil {
 		return empty, err
-	}
-	if !valid {
-		return empty, errRevertConflict()
 	}
 
 	// 按当前碟的来源还原，包含在合并期间由扫描新增的碟。
@@ -100,7 +135,7 @@ func (k releaseMergeKind) Revert(ctx context.Context, tx *sql.Tx, id string, r o
 	if err := ingest.LayoutMergedMedia(ctx, tx, target); err != nil {
 		return empty, err
 	}
-	if err := albumfavorites.RestoreMergedAlbumState(ctx, tx, before.Target.GroupID, before.Favorites, before.Ratings); err != nil {
+	if err := albumfavorites.RestoreMergedAlbumState(ctx, tx, before.Target.GroupID, before.Favorites, before.Ratings, operations.ForcedRevert(ctx) && r.Type == operations.TypeReleaseAutoMerge); err != nil {
 		return empty, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision=edit_revision+1 WHERE id=$1`, source); err != nil {
@@ -117,7 +152,7 @@ func (k releaseMergeKind) Revert(ctx context.Context, tx *sql.Tx, id string, r o
 		return empty, err
 	}
 	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: target, Targets: releaseTargets(target, source),
-		ExpectedRevision: r.ResultRevision, ResultRevision: r.ResultRevision + 1, ResponseRevision: targetRevision, Before: prior, After: restored}, nil
+		RevertDetails: operations.ForcedRevertDetails{Forced: forced}, ExpectedRevision: r.ResultRevision, ResultRevision: r.ResultRevision + 1, ResponseRevision: targetRevision, Before: prior, After: restored}, nil
 }
 
 func (k releaseMergeKind) Describe(ctx context.Context, q operations.Queryer, records []operations.Record) (map[string]operations.Description, error) {

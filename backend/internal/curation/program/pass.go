@@ -132,14 +132,8 @@ func subjectSource(subject string) string {
 
 // 旧的发行对应缺少操作后态。只有已核对为同一外部发行时，封面才可使用匹配结果中的组编号。
 func subjectEvidence(subject string, e catalog.CurationEvidence, state curation.WorkState) catalog.CurationEvidence {
-	if subject == "artwork" && e.ExternalGroupID == "" && e.ExternalID != "" && state.Status == "matched" {
-		var matched struct {
-			ID    string `json:"external_id"`
-			Group string `json:"external_group_id"`
-		}
-		if json.Unmarshal(state.Result, &matched) == nil && matched.ID == e.ExternalID {
-			e.ExternalGroupID = matched.Group
-		}
+	if subject == "artwork" && state.Status == "matched" {
+		e.ExternalGroupID = existingMatchGroup(e, state)
 	}
 	return e
 }
@@ -196,7 +190,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		if skipDismissedMatch(state, e.FileDigest) {
 			return nil
 		}
-		if req := snapshotRequest(state); req != nil {
+		if req := snapshotRequest(state); req != nil && state.RedoRequestedAt == nil {
 			return w.backfillReleaseSnapshot(ctx, *e, state, *req)
 		}
 		if groupID := albumTypeBackfillGroup(*e, state); groupID != "" && state.ManualRequestedAt == nil {
@@ -218,7 +212,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		inputs = releaseDigests{digest, IdentityDigest(input), GapDigest(input), input.FileDigest}
 		// 旧基线与现有对应的维护一起提交，外部暂时失败时保留原状态。
 		creditUpgrade := state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && w.hasCachedCreditInput(input)
-		if state.RequeryMatchVersion == 0 && !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && (matchMethod(state) == "model" || input.ReleaseGroupMatchID != "" || state.NextAttemptAt != nil)) && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
+		if state.RedoRequestedAt == nil && state.RequeryMatchVersion == 0 && !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && (matchMethod(state) == "model" || input.ReleaseGroupMatchID != "" || state.NextAttemptAt != nil)) && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
 			tracks, artists, merges := matchBackfills(state, input)
 			if tracks || artists || merges {
 				return w.backfillMatch(ctx, e, state, states, tracks, artists, merges)
@@ -233,7 +227,11 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		if state.Status == "query_error" && state.ManualRequestedAt == nil && state.FileDigest == input.FileDigest && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
 			return nil
 		}
-		deferred, offline, err = w.prepareRelease(ctx, input, inputs, &state)
+		if state.RedoRequestedAt == nil {
+			deferred, offline, err = w.prepareRelease(ctx, input, inputs, &state)
+		} else if stateFullRequery(state, review) && state.DismissedFileDigest != "" && state.DismissedFileDigest == input.FileDigest {
+			return errQueueUnchanged
+		}
 		if err != nil {
 			return err
 		}
@@ -778,6 +776,13 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 		result["manual_recheck"] = jsonValue(true)
 	}
 	result["retry"] = jsonValue(retry)
+	if state.Status == "query_error" && stateFullRequery(before, prior) && hasRecheckableLink(e) {
+		// 重查连续失败只记录原因；现有对应和来源结论继续生效。
+		state.Status = "matched"
+		result["requery_error"] = jsonValue(retry.Reason)
+		delete(result, "retry")
+		delete(result, "manual_recheck")
+	}
 	if retry.Step == "model_hints" {
 		var cursor json.RawMessage
 		if err = tx.QueryRowContext(ctx, `SELECT result->'judge' FROM curation_work_states WHERE subject='release' AND target_id=$1`, state.TargetID).Scan(&cursor); err != nil {

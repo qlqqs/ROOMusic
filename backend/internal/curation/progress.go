@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 )
 
@@ -52,14 +53,15 @@ type QueueProgress struct {
 type ProgramQueues [len(ProgramQueueSubjects)]QueueProgress
 
 type Progress struct {
-	Correction         CorrectionProgress `json:"correction"`
-	Queues             ProgramQueues      `json:"queues"`
-	State              string             `json:"state"`
-	RuleVersion        int16              `json:"rule_version"`
-	Releases           ReleaseProgress    `json:"releases"`
-	Pending            PendingProgress    `json:"pending"`
-	Batch              *BatchProgress     `json:"batch"`
-	LastPassFinishedAt *time.Time         `json:"last_pass_finished_at"`
+	RedoRun            *apicontract.RedoRun `json:"redo_run"`
+	Correction         CorrectionProgress   `json:"correction"`
+	Queues             ProgramQueues        `json:"queues"`
+	State              string               `json:"state"`
+	RuleVersion        int16                `json:"rule_version"`
+	Releases           ReleaseProgress      `json:"releases"`
+	Pending            PendingProgress      `json:"pending"`
+	Batch              *BatchProgress       `json:"batch"`
+	LastPassFinishedAt *time.Time           `json:"last_pass_finished_at"`
 }
 
 func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status ProgramStatus) (Progress, error) {
@@ -72,6 +74,10 @@ func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status Program
  (SELECT count(*) FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND `+PendingTargetVisibleSQL+` AND p.status IN ('waiting_model','waiting_route'))
  FROM visible v LEFT JOIN curation_work_states s ON s.subject='release' AND (COALESCE(s.match_rule_version,s.rule_version)=$1 OR s.status='matched' AND s.match_rule_version IS NOT NULL) AND s.target_id=v.id`, ruleVersion).
 		Scan(&r.Recheckable, &r.Total, &r.Processed, &r.Matched, &r.Unmatched, &r.Conflict, &r.TryLater, &r.QueryError, &p.Pending.WaitingModel)
+	if err != nil {
+		return Progress{}, err
+	}
+	p.RedoRun, err = currentRedo(ctx, w.db, false)
 	if err != nil {
 		return Progress{}, err
 	}

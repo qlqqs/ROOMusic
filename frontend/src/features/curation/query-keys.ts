@@ -5,6 +5,7 @@ export const curationKeys = {
   settings: (generation: number) => viewerQueryKey(generation, "curation", "settings"),
   sources: (generation: number) => viewerQueryKey(generation, "curation", "sources"),
   progress: (generation: number) => viewerQueryKey(generation, "curation", "progress"),
+  redoPreview: (generation: number) => viewerQueryKey(generation, "curation", "redo-preview"),
   /** “整理艺人”全量队列的状态。 */
   artistWebQueue: (generation: number) => viewerQueryKey(generation, "curation", "artist-web-queue"),
   /** 有冲突的专辑（外部匹配页），按类别与页。 */

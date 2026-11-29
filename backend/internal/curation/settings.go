@@ -15,6 +15,7 @@ import (
 )
 
 type Writer struct {
+	reverter         *Reverter
 	artistReleaseTx  *sql.Tx
 	artistReleaseID  string
 	releaseArtworks  releaseArtworkReader

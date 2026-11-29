@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -21,20 +22,21 @@ type ModelItemCounts struct {
 }
 
 type ModelProgress struct {
-	Running           int             `json:"running"`
-	Concurrency       int             `json:"concurrency"`
-	Configured        bool            `json:"configured"`
-	PauseKind         *string         `json:"pause_kind"`
-	ReasonDetail      *string         `json:"reason_detail"`
-	RetryAt           *time.Time      `json:"retry_at"`
-	CanRetry          bool            `json:"can_retry"`
-	ContextHint       string          `json:"context_hint"`
-	State             string          `json:"state"`
-	UnavailableReason *string         `json:"unavailable_reason"`
-	Model             string          `json:"model"`
-	Today             ModelUsage      `json:"today"`
-	DailyTokenLimit   *int64          `json:"daily_token_limit"`
-	Items             ModelItemCounts `json:"items"`
+	Rejudge           apicontract.RejudgeProgress `json:"rejudge"`
+	Running           int                         `json:"running"`
+	Concurrency       int                         `json:"concurrency"`
+	Configured        bool                        `json:"configured"`
+	PauseKind         *string                     `json:"pause_kind"`
+	ReasonDetail      *string                     `json:"reason_detail"`
+	RetryAt           *time.Time                  `json:"retry_at"`
+	CanRetry          bool                        `json:"can_retry"`
+	ContextHint       string                      `json:"context_hint"`
+	State             string                      `json:"state"`
+	UnavailableReason *string                     `json:"unavailable_reason"`
+	Model             string                      `json:"model"`
+	Today             ModelUsage                  `json:"today"`
+	DailyTokenLimit   *int64                      `json:"daily_token_limit"`
+	Items             ModelItemCounts             `json:"items"`
 }
 
 type ModelScheduler interface {

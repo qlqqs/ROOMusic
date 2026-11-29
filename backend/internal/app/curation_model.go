@@ -158,7 +158,7 @@ func applyTaskPrompt(params *stewardapi.BackgroundParams, p model.RunParams) {
 	switch model.TaskKind(p.Run.TaskKind) {
 	case model.LocalCleanup:
 		params.SystemSuffix += localCleanupPrompt
-	case model.VerifyEvidence, model.SelectCandidate:
+	case model.VerifyEvidence, model.SelectCandidate, model.Rejudge:
 		params.Selection = func(reply string) ([]provider.ToolCall, error) { return selectionActions(reply, p.Items) }
 	case model.ArtistWeb:
 		params.StepLimit = 31
@@ -201,6 +201,9 @@ func backgroundPrompt(kind model.TaskKind) string {
 	switch kind {
 	case model.SelectCandidate:
 		return base + `只输出 {"items":[{"item_id":"…","decision":"judge","selected_id":"可省略的本项候选编号","groups":[{"name":{"release":"原文标题","artist":"艺人"}}]}]}。先选候选，可同时按把握递减给最多五组线索，每个答案最多三个编号（含选中的编号和艺人编号）。组字段可组合：name{release,artist,track,composer,work}、artist_id（列出的同名艺人）、identifier{kind:release或release_group,value:MusicBrainz UUID；kind:barcode或catalog_number,value:本地原文}、version{year（四位数字，例如 2018）,country,edition,medium}、album_type（compilation,soundtrack,live,podcast,audiobook）。明确无解用 decision=undetermined 和 reason。每项一行，不填写事实。`
+	case model.Rejudge:
+		baseQuestion := backgroundPrompt(model.VerifyEvidence)
+		return baseQuestion + "按 evidence 中原问题的类型和证据判断，答复使用最外层重判项的 item_id。"
 	case model.VerifyEvidence:
 		return base + `仅输出 {"items":[{"item_id":"…","verdict":"…","reason":"简短理由"}]}。名字选 typo、keep、undetermined。艺人身份选 same、different、undetermined。发行并入选 merge、keep、undetermined。`
 	case model.ArtistWeb:
@@ -269,7 +272,7 @@ func selectionActions(reply string, items []curation.PendingItem) ([]provider.To
 		decode := json.NewDecoder(strings.NewReader(string(row)))
 		decode.DisallowUnknownFields()
 		switch {
-		case strings.HasPrefix(item.Kind, "verify_") || item.Kind == "release_merge":
+		case strings.HasPrefix(item.Kind, "verify_") || item.Kind == "release_merge" || item.Kind == "rejudge":
 			var v struct {
 				ItemID  string `json:"item_id"`
 				Verdict string `json:"verdict"`
@@ -279,13 +282,17 @@ func selectionActions(reply string, items []curation.PendingItem) ([]provider.To
 				continue
 			}
 			action.Arguments = row
-			if item.Kind == "release_merge" {
+			if item.Kind == "rejudge" {
+				if !curation.ValidRejudgeVerdict(item, v.Verdict) {
+					continue
+				}
+				action.Name = "submit_rejudge"
+			} else if item.Kind == "release_merge" {
 				if v.Verdict == "merge" {
 					action.Name = "merge_releases"
 					action.Arguments, _ = json.Marshal(map[string]any{"item_id": item.ID, "basis": map[string]string{"note": v.Reason}})
 				} else if v.Verdict == "keep" || v.Verdict == "undetermined" {
 					action.Name = "shelve_pending_item"
-					action.Arguments, _ = json.Marshal(map[string]string{"item_id": item.ID, "reason": v.Reason})
 				} else {
 					continue
 				}
@@ -343,6 +350,8 @@ func taskToolAllowed(kind model.TaskKind, name string) bool {
 	switch name {
 	case "submit_local_cleanup":
 		return kind == model.LocalCleanup
+	case "submit_rejudge":
+		return kind == model.Rejudge
 	case "submit_judge":
 		return kind == model.SelectCandidate
 	case "shelve_pending_item":

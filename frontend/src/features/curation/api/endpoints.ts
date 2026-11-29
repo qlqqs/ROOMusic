@@ -1,5 +1,6 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest } from "../../../shared/api";
+import type { RedoPreviewDTO, RedoRunMode } from "./decoders";
 import {
   decodeCurationBatch,
   decodeCurationBatchPage,
@@ -15,6 +16,9 @@ import {
   decodeMatchDismissal,
   decodeShelvedPage,
   decodeRetryCount,
+  decodeRedoPreview,
+  decodeJudgementRedo,
+  decodeRedoRun,
   decodeCurationProgress,
   decodeMatchSelection,
   decodeReleaseMatchResults,
@@ -303,4 +307,36 @@ export function retryCorrections(idempotencyKey: string): Promise<ApiResponse<{ 
 /** 重新修正一张发行所在的目录范围（不论来源文字有没有变）。 */
 export function refillCorrection(releaseId: string, idempotencyKey: string): Promise<ApiResponse<{ count: number }>> {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${encodeURIComponent(releaseId)}/correction`, idempotencyKey }, decodeRetryCount);
+}
+
+// ---- 全库重做（全部重新修正、查询、判断与全库重扫）----
+
+/** 各个全部重做涉及的数量、模型与外部查询能不能用、进行中的全库重扫；确认框打开时读。 */
+export function fetchRedoPreview(signal?: AbortSignal): Promise<ApiResponse<RedoPreviewDTO>> {
+  return apiRequest({ method: "GET", path: "/api/v1/admin/curation/redo/preview", signal }, decodeRedoPreview);
+}
+
+/** 全部重新修正：所有目录交给模型重做，新结果出来前旧的修正照常显示。 */
+export function redoCorrections(idempotencyKey: string) {
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/corrections/redo", idempotencyKey }, decodeRetryCount);
+}
+
+/** 全部重新查询：已确定的匹配也重查（人工选定的等不动），排在平时的工作之后。 */
+export function requeryAll(idempotencyKey: string) {
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/requery", body: { scope: "all" }, idempotencyKey }, decodeRetryCount);
+}
+
+/** 全部重新判断：unsettled 只重判没定论的，all 模型判过的全部重判、结论变了才替换。 */
+export function redoJudgements(mode: "unsettled" | "all", idempotencyKey: string) {
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/judgements/redo", body: { mode }, idempotencyKey }, decodeJudgementRedo);
+}
+
+/** 开始全库重扫：程序扫描、模型修正、外部查询、模型判断依次执行。 */
+export function startRedoRun(mode: RedoRunMode, idempotencyKey: string) {
+  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/redo-runs", body: { mode }, idempotencyKey }, decodeRedoRun);
+}
+
+/** 停止全库重扫：在扫描阶段同时停止扫描，已经排上但还没做的撤回，在途的做完。 */
+export function cancelRedoRun(runId: string, idempotencyKey: string) {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/redo-runs/${encodeURIComponent(runId)}/cancel`, idempotencyKey }, decodeRedoRun);
 }

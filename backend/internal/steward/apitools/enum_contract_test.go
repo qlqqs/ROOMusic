@@ -23,6 +23,8 @@ func TestEndpointEnumContracts(t *testing.T) {
 		"api_list_relaxed_matches.scope":                    append(apicontract.RelaxedMatchScopes(), ""),
 		"api_revert_relaxed_matches.scope":                  apicontract.RelaxedMatchScopes(),
 		"api_list_corrections.state":                        apicontract.CorrectionStates(),
+		"api_requery_all_releases.scope":                    {apicontract.RequeryAll},
+		"api_redo_unsettled_judgements.mode":                {apicontract.JudgementUnsettled},
 		"api_revert_corrections.scope":                      apicontract.CorrectionRevertScopes(),
 		"api_adopt_musicbrainz_name.field":                  apicontract.MatchedNameFields(),
 		"api_revert_curation_scope.scope.kind":              apicontract.CurationRevertKinds(),

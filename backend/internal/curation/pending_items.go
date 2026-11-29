@@ -3,6 +3,7 @@ package curation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -66,12 +67,14 @@ func CheckMatchItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversat
 }
 
 // PendingTargetVisibleSQL 与 visible 发行 CTE 共用，只调度未并入其他身份的艺人。
-const PendingTargetVisibleSQL = `(p.kind IN ('local_cleanup','release_match','recording_match','verify_name','verify_artist_credit','verify_artist_merge','release_merge')
+const PendingTargetVisibleSQL = `((p.kind='rejudge' AND NOT p.evidence ? 'verdict'
+ AND EXISTS(SELECT FROM operations o WHERE o.id=(p.evidence->>'operation_id')::uuid
+ AND NOT EXISTS(SELECT FROM operations r WHERE r.reverts_operation_id=o.id))) OR (p.kind IN ('local_cleanup','release_match','recording_match','verify_name','verify_artist_credit','verify_artist_merge','release_merge')
  AND EXISTS(SELECT FROM visible v JOIN curation_eligible_releases e ON e.id=v.id WHERE v.id=p.target_id)
- AND NOT EXISTS(SELECT FROM curation_artist_negative_pairs neg WHERE neg.name_low=p.evidence->>'pair_low' AND neg.name_high=p.evidence->>'pair_high')
+ AND (p.resolution='different' OR p.evidence @> '{"rejudge":true}' OR NOT EXISTS(SELECT FROM curation_artist_negative_pairs neg WHERE neg.name_low=p.evidence->>'pair_low' AND neg.name_high=p.evidence->>'pair_high'))
  AND (p.kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id::text=p.candidates->0->>'release_id'))
  AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(p.evidence->'release_ids') m(id)
- WHERE p.kind='local_cleanup' AND NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id::text=m.id)))`
+ WHERE p.kind='local_cleanup' AND NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id::text=m.id))))`
 
 func (w *Writer) ClaimPendingItems(ctx context.Context, conversation string, now time.Time, n int, targetTypes ...string) ([]PendingItem, error) {
 	if len(targetTypes) == 0 {
@@ -142,7 +145,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	group = "CASE WHEN p.single_request THEN p.id::text ELSE " + group + " END"
 	query := prefix + `, eligible AS (
  SELECT p.id,p.target_id,p.artist_id,p.created_at,p.kind,p.evidence->>'pair_low' pair_low,p.evidence->>'pair_high' pair_high,` + group + ` AS pack,` + albums + ` AS albums,
- CASE WHEN $4='artist_web' THEN p.artist_web_priority WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
+ CASE WHEN $4='artist_web' THEN p.artist_web_priority WHEN p.evidence ? 'redo' THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
  AND p.target_type=ANY($3::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$1)
  AND ($4='' OR ` + modelKindSQL + `=$4 OR ($4='unavailable_web' AND p.route='web'))
  AND NOT (p.id=ANY(COALESCE($6::uuid[], '{}')))`
@@ -163,6 +166,23 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 		query += ` AND (p.id,p.updated_at) IN (SELECT * FROM unnest($8::uuid[],$9::timestamptz[]))`
 		args = append(args, ids, versions)
 	}
+	snapshotUpdate := ""
+	if kind == "verify" && len(prepared) > 0 {
+		snapshots := make(map[string]json.RawMessage, len(prepared))
+		for _, p := range prepared {
+			row, err := p.ModelMessageRow(kind)
+			if err != nil {
+				return nil, err
+			}
+			snapshots[p.ID] = row
+		}
+		raw, err := json.Marshal(snapshots)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, raw)
+		snapshotUpdate = fmt.Sprintf("evidence=jsonb_set(evidence,'{decision_snapshot}',$%d::jsonb->(id::text)),", len(args))
+	}
 	if kind == "artist_web" {
 		args = append(args, ArtistWebActor(ctx))
 		query += fmt.Sprintf(" AND p.artist_web_actor=$%d", len(args))
@@ -179,7 +199,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	rows := "curation_pending_items"
 	if conversation != "" {
 		query += ` FOR UPDATE OF p SKIP LOCKED
- ), claimed AS (UPDATE curation_pending_items SET status='in_progress',conversation_id=$7,claimed_at=$1,updated_at=now(),next_attempt_at=NULL,
+ ), claimed AS (UPDATE curation_pending_items SET ` + snapshotUpdate + `status='in_progress',conversation_id=$7,claimed_at=$1,updated_at=now(),next_attempt_at=NULL,
  claim_source_recovery_at=CASE WHEN next_attempt_at IS NOT NULL THEN NULL ELSE claim_source_recovery_at END,
  item_tool_calls=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE item_tool_calls END,
  item_tokens=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE item_tokens END,

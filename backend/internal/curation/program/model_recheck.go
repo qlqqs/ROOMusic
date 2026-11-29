@@ -115,7 +115,7 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 			next = &at
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',rule_version=$2,match_rule_version=$2,
- requery_match_version=NULL,next_attempt_at=$4,retry_count=0,needs_work=false,manual_requested_at=NULL,updated_at=now(),
+ requery_match_version=NULL,next_attempt_at=$4,retry_count=0,needs_work=false,manual_requested_at=NULL,redo_requested_at=NULL,updated_at=now(),
  result=(result-'retry'-'manual_recheck') || jsonb_build_object('accepted_differences',coalesce($3::text[],'{}'),'found_via_hint',true)
  WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, m.AcceptedDifferences, next); err != nil {
 			return m, err

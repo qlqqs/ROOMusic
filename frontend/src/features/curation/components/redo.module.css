@@ -1,0 +1,106 @@
+/* 红色警告：写明后果，放在确认框正文的最后。 */
+.caution {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--color-warning);
+  color: var(--color-warning);
+}
+
+.caution svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* 二选一：整块都能点，选中的一块描边。 */
+.choices {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  border-color: var(--color-accent);
+}
+
+.choice:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.choice input {
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.choiceName {
+  font-weight: 600;
+}
+
+.choiceCount {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.choiceNote {
+  grid-column: 2 / -1;
+  color: var(--text-secondary);
+}
+
+/* 全库重扫的阶段：按执行顺序，跳过的一步写原因。 */
+.stages {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: stage;
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: 1.5rem 6rem minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: baseline;
+  counter-increment: stage;
+}
+
+.stage::before {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  content: counter(stage);
+}
+
+.stageName {
+  font-weight: 600;
+}
+
+.stage[data-skipped] .stageName,
+.stage[data-skipped] .stageScope {
+  color: var(--text-secondary);
+}
+
+.stageScope {
+  font-variant-numeric: tabular-nums;
+}

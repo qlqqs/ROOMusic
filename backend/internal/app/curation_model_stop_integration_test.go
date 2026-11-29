@@ -46,7 +46,7 @@ func TestPostgreSQLCurationModelConcurrentProviderCooldown(t *testing.T) {
 			}
 
 			second.keepName(t, active.ID, "保留合成名字")
-			modelWaitResolution(t, f, active.ID, "undetermined")
+			modelWaitResolution(t, f, active.ID, "kept")
 			f.clock.now.Add(int64(tc.cooldown - time.Second))
 			select {
 			case <-f.requests:
@@ -193,7 +193,7 @@ func TestPostgreSQLCurationModelProviderCooldownResetsAfterSuccess(t *testing.T)
 	if reason := schedulerEnd(t, sub); reason != runtime.EndCompleted {
 		t.Fatalf("恢复运行的结束原因 %s，期望 %s", reason, runtime.EndCompleted)
 	}
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 
 	nextItem := f.verification(t, f.b)
 	exhaustRetries(f.next(t, false), nextItem.ID)
@@ -349,7 +349,7 @@ func TestPostgreSQLCurationModelStopConditions(t *testing.T) {
 				f.pause(t)
 				resumed.complete(t)
 			case "logout", "limit", "musicbrainz_disabled":
-				if got := f.item(t, item.ID); got.Resolution == nil || *got.Resolution != "undetermined" {
+				if got := f.item(t, item.ID); got.Resolution == nil || *got.Resolution != "kept" {
 					t.Fatalf("%s 后本项未能结案：%+v", tc.name, got)
 				}
 			default:
@@ -405,7 +405,7 @@ func TestPostgreSQLCurationModelRulesUpstreamRetryAfter600(t *testing.T) {
 
 	f.clock.now.Add(int64(time.Second))
 	f.next(t, false).keepName(t, item.ID, "保留合成名字")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	schedulerWait(t, "到点请求已结案", func() bool { return f.progress(t).Running == 0 })
 	requireCurationRuleRequestCount(t, f, 2)
 }
@@ -422,7 +422,7 @@ func TestPostgreSQLCurationModelRulesTemporaryBackoffCap(t *testing.T) {
 		f.clock.now.Store(deadline.UnixNano())
 	}
 	f.next(t, false).keepName(t, item.ID, "保留合成名字")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	f.verification(t, f.b)
 	f.lastProviderAttempt(t, f.next(t, false)).fail <- schedulerHTTPFailure{status: 503}
 	deadline := f.clock.options().Now().Add(5 * time.Second)
@@ -462,7 +462,7 @@ func TestPostgreSQLCurationModelRulesQuotaProbe(t *testing.T) {
 	f.clock.now.Store(secondProbeAt.UnixNano())
 	f.next(t, false).complete(t)
 	f.next(t, false).keepName(t, item.ID, "保留合成名字")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	requireCurationRuleRequestCount(t, f, 4)
 }
 
@@ -523,7 +523,7 @@ func TestPostgreSQLCurationModelRulesConfigurationUnlock(t *testing.T) {
 				resumed = f.next(t, false)
 			}
 			resumed.keepName(t, item.ID, "保留合成名字")
-			modelWaitResolution(t, f, item.ID, "undetermined")
+			modelWaitResolution(t, f, item.ID, "kept")
 		})
 	}
 }
@@ -551,7 +551,7 @@ func TestPostgreSQLCurationModelRulesInFlightReplyWhilePaused(t *testing.T) {
 		return p.Running == 1 && p.PauseKind != nil && *p.PauseKind == "configuration"
 	})
 	second.keepName(t, active.ID, "允许在途回复结案")
-	modelWaitResolution(t, f, active.ID, "undetermined")
+	modelWaitResolution(t, f, active.ID, "kept")
 	p := requireCurationRulePause(t, f, "configuration", nil)
 	if p.Today.InputTokens != 13 || p.Today.OutputTokens != 7 || f.item(t, active.ID).Attempts != 1 {
 		t.Fatalf("在途有效回答应计次并完整入账：%+v", p)

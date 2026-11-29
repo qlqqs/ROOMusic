@@ -133,7 +133,9 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return err
 	}
 	var digest, previousOwner string
-	err = tx.QueryRowContext(ctx, `SELECT source_digest,coalesce(operation_id::text,'') FROM curation_correction_scopes WHERE directory_key=$1 AND run_id=$2 FOR UPDATE`, original.ID, run).Scan(&digest, &previousOwner)
+	var redo bool
+	err = tx.QueryRowContext(ctx, `SELECT source_digest,coalesce(operation_id::text,''),status='done'
+ FROM curation_correction_scopes WHERE directory_key=$1 AND run_id=$2 FOR UPDATE`, original.ID, run).Scan(&digest, &previousOwner, &redo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -151,7 +153,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		if err = ProjectCorrectionScopes(ctx, tx, ids, nil); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',run_id=NULL,claimed_at=NULL WHERE run_id=$1 AND directory_key=$2`, run, original.ID)
+		_, err = tx.ExecContext(ctx, releaseCorrectionClaims+` WHERE run_id=$1 AND directory_key=$2`, run, original.ID)
 		if err != nil {
 			return err
 		}
@@ -170,8 +172,13 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		if err = checkExternalWriter(ctx, tx, spec); err != nil {
 			return err
 		}
+		compare := redo && previousOwner != ""
 		res, _, err := operations.RunInTx(ctx, tx, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
-
+			if compare {
+				if _, err := tx.ExecContext(ctx, "SAVEPOINT correction_redo_values"); err != nil {
+					return operations.Outcome{}, err
+				}
+			}
 			var changed []operations.Target
 			for _, v := range values {
 				applied, err := writeCorrectionValue(ctx, tx, item, op, v)
@@ -182,6 +189,23 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 					continue
 				}
 				changed = append(changed, operations.Target{Type: "release", ID: v.release})
+			}
+			if compare {
+				unchanged, err := compareCorrectionRedoValues(ctx, tx, previousOwner, op)
+				if err != nil {
+					return operations.Outcome{}, err
+				}
+				if unchanged {
+					if _, err = tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT correction_redo_values"); err != nil {
+						return operations.Outcome{}, err
+					}
+				}
+				if _, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT correction_redo_values"); err != nil {
+					return operations.Outcome{}, err
+				}
+				if unchanged {
+					return operations.Outcome{}, errUnchangedCorrection
+				}
 			}
 			if len(changed) == 0 {
 				return operations.Outcome{}, errNoCorrection
@@ -195,16 +219,21 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 			o.Response = map[string]string{"operation_id": op}
 			return o, err
 		})
-		if err != nil && !errors.Is(err, errNoCorrection) {
+		switch {
+		case errors.Is(err, errUnchangedCorrection):
+			owner = previousOwner
+		case err == nil, errors.Is(err, errNoCorrection):
+			owner = res.OperationID
+		default:
 			return err
 		}
-		owner = res.OperationID
 	}
 	raw, err := json.Marshal(checks)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=least(3,attempts+1),result=$3,model=$4,operation_id=nullif($5,'')::uuid,finished_at=now(),run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL WHERE directory_key=$1 AND run_id=$2`, item.ID, run, raw, model, owner)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=least(3,attempts+1),result=$3,model=$4,operation_id=nullif($5,'')::uuid,
+ finished_at=now(),run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,redo_requested_at=NULL WHERE directory_key=$1 AND run_id=$2`, item.ID, run, raw, model, owner)
 	if err != nil {
 		return err
 	}
@@ -250,6 +279,19 @@ func requeueCorrectionChanges(ctx context.Context, tx *sql.Tx, beforeEvidence, a
 }
 
 var errNoCorrection = errors.New("范围内没有需要写入的修正")
+var errUnchangedCorrection = errors.New("重做范围的修正值和出处未变")
+
+// 先按本轮的抑制规则生成实际写入，再比较整轮的值、出处和署名拆分。
+func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, previous, current string) (bool, error) {
+	var unchanged bool
+	err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT ROW(
+ ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id'] FROM curation_correction_values v
+       WHERE v.operation_id=owner.id ORDER BY v.id),
+ ARRAY(SELECT to_jsonb(p)-'operation_id' FROM local_credit_parts p
+       WHERE p.operation_id=owner.id ORDER BY p.target_id,p.role,p.source_ref)
+ ))=1 FROM unnest(ARRAY[$1::uuid,$2::uuid]) owner(id)`, previous, current).Scan(&unchanged)
+	return unchanged, err
+}
 
 func correctionIntent(field, value string) (catalog.CorrectionIntent, error) {
 	intent := catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: metadata.NormalizeValue(value)}

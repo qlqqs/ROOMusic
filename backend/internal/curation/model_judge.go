@@ -3,6 +3,7 @@ package curation
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"unicode"
@@ -171,6 +172,12 @@ func (w *Writer) FinishIdentityNegative(ctx context.Context, p PendingItem, reas
 	if err = CheckMatchItem(ctx, tx, p, p.ConversationID, false); err != nil {
 		return err
 	}
+	if p.RejudgingDifferent() {
+		if err = ResolvePendingItem(ctx, tx, p.ID, p.ConversationID, "different"); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	var pair VerificationCandidate
 	if p.Kind == "verify_artist_credit" {
 		pair, err = creditCandidate(ctx, tx, p, false)
@@ -189,7 +196,7 @@ func (w *Writer) FinishIdentityNegative(ctx context.Context, p PendingItem, reas
 	if a == "" || b == "" {
 		return staleVerification()
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO curation_artist_negative_pairs(name_low,name_high,reason,model) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, min(a, b), max(a, b), reason, model)
+	err = recordNegativePair(ctx, tx, min(a, b), max(a, b), reason, model)
 	if err != nil {
 		return err
 	}
@@ -201,4 +208,9 @@ func (w *Writer) FinishIdentityNegative(ctx context.Context, p PendingItem, reas
 		return err
 	}
 	return tx.Commit()
+}
+
+func recordNegativePair(ctx context.Context, tx *sql.Tx, low, high, reason, model string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO curation_artist_negative_pairs(name_low,name_high,reason,model) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, low, high, reason, model)
+	return err
 }

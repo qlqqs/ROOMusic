@@ -39,6 +39,7 @@ import {
 } from "../../src/test/governance-data";
 import {
   curationDataOf,
+  respondToCancelRedoRun,
   respondToClearSuppression,
   respondToCurationBatch,
   respondToCurationBatches,
@@ -62,6 +63,11 @@ import {
   respondToCorrectionRevert,
   respondToCorrectionRetry,
   respondToCorrectionRefill,
+  respondToRedoCorrections,
+  respondToRedoJudgements,
+  respondToRedoPreview,
+  respondToRequeryAll,
+  respondToStartRedoRun,
   respondToCurationConversations,
   respondToUpdateCurationSettings,
   type CurationData,
@@ -564,6 +570,13 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       return guarded(method, path, true, () => respondToSetCurationSourceKey(mock.curation, sourceId, keyName, method === "PUT" ? (sent as string) : null));
     }
     if (key === "GET /api/v1/admin/curation/progress") return guarded(method, path, true, () => respondToCurationProgress(mock.curation));
+    if (key === "GET /api/v1/admin/curation/redo/preview") return guarded(method, path, true, () => respondToRedoPreview(mock.curation));
+    if (key === "POST /api/v1/admin/curation/corrections/redo") return guarded(method, path, true, () => respondToRedoCorrections(mock.curation));
+    if (key === "POST /api/v1/admin/curation/requery") return guarded(method, path, true, () => respondToRequeryAll(mock.curation, body));
+    if (key === "POST /api/v1/admin/curation/judgements/redo") return guarded(method, path, true, () => respondToRedoJudgements(mock.curation, body));
+    if (key === "POST /api/v1/admin/curation/redo-runs") return guarded(method, path, true, () => respondToStartRedoRun(mock.curation, body));
+    const cancelRedo = /^\/api\/v1\/admin\/curation\/redo-runs\/([^/]+)\/cancel$/.exec(path);
+    if (method === "POST" && cancelRedo !== null) return guarded(method, path, true, () => respondToCancelRedoRun(mock.curation, cancelRedo[1] ?? ""));
     if (key === "GET /api/v1/admin/curation/classifications") return guarded(method, path, true, () => respondToCurationClassifications(mock.curation));
     if (key === "GET /api/v1/admin/curation/batches") return guarded(method, path, true, () => respondToCurationBatches(mock.curation, search));
     const curationBatch = /^\/api\/v1\/admin\/curation\/batches\/([^/]+)$/.exec(path);

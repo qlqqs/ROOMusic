@@ -47,7 +47,7 @@ func TestPostgreSQL整理审查未采用即结项(t *testing.T) {
 	item := f.verification(t, release)
 	f.enable(t)
 	f.next(t, false).keepName(t, item.ID, "无法核实候选")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE target_id=$1`, release)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, item.ID)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_reviews`)
@@ -60,7 +60,7 @@ func TestPostgreSQLCurationModelReviewUnavailableBackoff(t *testing.T) {
 	item := f.verification(t, f.a)
 	f.enable(t)
 	f.next(t, false).keepName(t, item.ID, "保留原名")
-	modelWaitResolution(t, f, item.ID, "undetermined")
+	modelWaitResolution(t, f, item.ID, "kept")
 	got := f.item(t, item.ID)
 	if got.NextAttemptAt != nil || got.ReviewRetries != 0 {
 		t.Fatalf("识别提交后产生了重审退避 %+v", got)

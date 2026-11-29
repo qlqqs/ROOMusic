@@ -84,6 +84,7 @@ type App struct {
 	library           *library.Service
 	catalogDone       <-chan struct{}
 	analysisDone      <-chan struct{}
+	redoDone          <-chan struct{}
 	programDone       <-chan struct{}
 	modelDone         <-chan struct{}
 	scanSchedulerDone <-chan struct{}
@@ -410,6 +411,8 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		governance.IssueReviewOperations(), governance.ClaimOperations(),
 		governance.ReleaseMergeOperations(operations.TypeReleaseMerge, curationWriter), governance.ReleaseMergeOperations(operations.TypeReleaseAutoMerge, curationWriter)}
 	operationKinds = append(operationKinds, governance.ArtistOperations(artistGovernance, curationWriter)...)
+	reverter := curation.NewReverter(database, operationKinds...)
+	curationWriter.WithReverter(reverter)
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))
 	libraryapi.New(database, guard, libraryService, settings.AllowedLibraryRoots, logger).Register(mux)
 	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
@@ -451,7 +454,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	} else {
 		close(modelDone)
 	}
-	curationapi.New(curationWriter, curation.NewReverter(database, operationKinds...), sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).Register(mux)
+	redo := curation.NewRedoRunner(curationWriter, libraryService, programStatus, scheduler, sourceGate)
+	redoDone := make(chan struct{})
+	if database != nil {
+		go func() { defer close(redoDone); redo.Run(lifecycle) }()
+	} else {
+		close(redoDone)
+	}
+	curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).Register(mux)
 	playbackapi.New(guard, playbackService, lifecycle, logger, playbackapi.Options{
 		AnalysisProgress: progress,
 	}).Register(mux)
@@ -506,7 +516,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		opts.DataDirectory = ""
 		trial.finder = curationMusicBrainz{musicbrainz.New(opts)}
 	}
-	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService, catalogDone: catalogDone, analysisDone: analysisDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
+	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService, catalogDone: catalogDone, analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
 }
 
 // InitializeCatalog 在允许扫描与治理写入前短事务登记目标版本，不发现对象或等待回填。
@@ -548,7 +558,7 @@ func (application *App) WaitForAnalysis(ctx context.Context) error {
 	}
 }
 
-// WaitForCurationProgram 等待程序层和模型层释放数据库与外部源。
+// WaitForCurationProgram 等待整理工作者与全库重扫阶段机退出。
 func (application *App) WaitForCurationProgram(ctx context.Context) error {
 	select {
 	case <-application.programDone:
@@ -557,6 +567,11 @@ func (application *App) WaitForCurationProgram(ctx context.Context) error {
 	}
 	select {
 	case <-application.modelDone:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-application.redoDone:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
