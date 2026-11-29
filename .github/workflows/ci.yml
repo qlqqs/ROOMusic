@@ -172,13 +172,13 @@ jobs:
         run: git diff --check
 
   integration:
-    name: PostgreSQL integration (${{ matrix.shard }}/5)
+    name: PostgreSQL integration (${{ matrix.shard }}/10)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -196,7 +196,7 @@ jobs:
       - name: Run PostgreSQL 18 and pinned audio integration tests
         env:
           ROOMUSIC_TEST_PG_PASSWORD: ci-placeholder
-          ROOMUSIC_TEST_SHARD: ${{ matrix.shard }}/5
+          ROOMUSIC_TEST_SHARD: ${{ matrix.shard }}/10
         run: ./scripts/test-integration.sh
 
   playback:
