@@ -141,12 +141,31 @@
 
 .change del {
   color: var(--text-secondary);
-  text-decoration-thickness: 1px;
+  text-decoration: none;
 }
 
 .change ins {
   font-weight: 500;
   text-decoration: none;
+}
+
+/* 核对状态的标签：未核对灰色，已核对绿色。 */
+.state {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.state[data-tone="done"] {
+  border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+  color: var(--color-success);
 }
 
 .arrow {

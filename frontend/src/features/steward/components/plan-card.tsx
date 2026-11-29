@@ -94,9 +94,19 @@ function outcomeOf(entry: PlanEntry, item: PlanItemDTO, step: StepItem | undefin
   }
 }
 
+// 核对状态的值写成标签：未核对灰色，已核对绿色（与后端预览的写法一致）。
+const reviewTones: Readonly<Record<string, "muted" | "done">> = { 未核对: "muted", 已核对: "done" };
+
+/** 一个旧值或新值：核对状态是标签，其余是文字。值来自曲库，只按文本节点渲染。 */
+function ChangeValue({ value }: { value: unknown }) {
+  const text = planValueText(value);
+  const tone = reviewTones[text];
+  return tone === undefined ? <span>{text}</span> : <span className={styles.state} data-tone={tone}>{text}</span>;
+}
+
 /**
- * 字段的旧值与新值，一项一行：字段名在左（多项时左缘对齐），“旧值 → 新值”在右，旧值次要色加删除线；读屏听到“原来”“改为”。
- * 值来自曲库，只按文本节点渲染。
+ * 字段的旧值与新值，一项一行：字段名在左（多项时左缘对齐），“旧值 → 新值”在右；旧值次要色，不加删除线，核对状态用灰、绿两色标签。
+ * 读屏听到“原来”“改为”。
  */
 function Changes({ item }: { item: PlanItemDTO }) {
   if (item.changes.length === 0) return null;
@@ -108,12 +118,12 @@ function Changes({ item }: { item: PlanItemDTO }) {
           <dd>
             <del>
               <VisuallyHidden>原来</VisuallyHidden>
-              <span>{planValueText(change.before)}</span>
+              <ChangeValue value={change.before} />
             </del>
             <ArrowRight className={styles.arrow} size={13} aria-hidden="true" />
             <ins>
               <VisuallyHidden>改为</VisuallyHidden>
-              <span>{planValueText(change.after)}</span>
+              <ChangeValue value={change.after} />
             </ins>
           </dd>
         </div>
