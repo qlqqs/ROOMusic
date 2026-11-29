@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { describeFailure, failureOf } from "../../../shared/api";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
-import { Button, useToastItem } from "../../../shared/ui";
+import { ToastAction, useToastItem } from "../../../shared/ui";
 import { revertOperation } from "../api/endpoints";
 import { governanceFailureMessages } from "./governance-messages";
 
@@ -34,8 +34,8 @@ export function UndoOperationButton({ operationId }: { operationId: string }) {
     }
   };
   return (
-    <Button busy={busy} onClick={() => void undo()}>
+    <ToastAction busy={busy} onClick={() => void undo()}>
       撤销
-    </Button>
+    </ToastAction>
   );
 }

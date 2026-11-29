@@ -72,6 +72,23 @@ describe("顶部的短时提示", () => {
     expect(screen.queryByText("已保存。")).toBeNull();
   });
 
+  it("最新的排在最前面；指针移到整摞上时所有提示都不走时间", () => {
+    mount();
+    show({ tone: "success", message: "较早。" });
+    advance(2000);
+    show({ tone: "info", message: "较新。" });
+    const statuses = screen.getAllByRole("status");
+    expect(statuses.map((node) => node.textContent)).toEqual(["较新。", "较早。"]);
+    const region = screen.getByRole("region", { name: "提示" });
+    fireEvent.pointerEnter(region);
+    advance(10_000);
+    expect(screen.getByText("较早。")).toBeTruthy();
+    fireEvent.pointerLeave(region);
+    advance(2100);
+    expect(screen.queryByText("较早。")).toBeNull();
+    expect(screen.getByText("较新。")).toBeTruthy();
+  });
+
   it("同一 key 的新提示替换旧的并重新计时；最多同时三条", () => {
     mount();
     show({ key: "row", tone: "success", message: "第一次。" });
