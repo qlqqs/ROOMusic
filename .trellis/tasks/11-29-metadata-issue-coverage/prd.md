@@ -51,7 +51,7 @@
   - 核对、取消核对、撤销对新类别照常可用。
 - R3 处理入口：
   - `correction_shelved` 的详情给“重新修正”，沿用按发行重试 `POST admin/curation/releases/{id}/correction`；
-  - `unidentified` 给“重新查询”与外部编号点名（沿用 `external-match`）；
+  - `unidentified` 给“重新查询”（单张重查放开到识别不了的发行）；外部编号点名由管家做，网页点名不在本任务范围（同期外部匹配任务在改同一入口）；
   - 推断值与名单项照现有 `uncertain` 的编辑与核对。
 - R4 管家：
   - `list_release_issues` 的类别枚举与接口工具说明加两个新类别；
