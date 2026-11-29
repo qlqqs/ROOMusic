@@ -67,7 +67,14 @@
 - 预算：第二轮前用首轮实际用量更新日余量；`reply.Input`、`reply.Output` 记两轮之和。
 - 结果里标记“已经过修复轮”：范围结果每行加 `repaired: true|false`，或范围加一列，由实现选择。重新核对靠它判断要不要请求重做。
 
-## R4 修后仍错进待处理
+## R4 修后仍错先写入、标待核实（覆盖原设计）
+
+- 修复轮后仍不通过、且能解出 target、field、value 的行：`correctionWrites` 照常产出写入，结果行带 `unverified:true` 与原拒绝原因。
+- 写入的修正值行记 `unverified`（`curation_correction_values` 新列，迁移 0137 一并加），识别证据构造（`catalog/curation_evidence.go` 读模型层处）跳过 `unverified` 的值；管家确认后清除标记。
+- 关注项：`catalog_refresh_attention` 新增 `model_unverified` 种类（迁移 0137 重建函数），basis 带原拒绝原因与引文；前端 `governance/labels.ts`、`issue-text.ts` 加文案；管家 `admin-queues.md` 与 `apitools/preview.go` 加类别，处理动作复用现有的字段改正与修正撤回。
+- 解不出值的行仍 `accepted=false` 进 `model_rejected`。
+
+### 原 R4 中仍保留的部分
 
 - 删除 `acceptFillFormatErrors`。格式错误和核对拒绝一样是 `accepted=false`，`0134` 的 `rejected` CTE 自然产出 `model_rejected`。
 - `correction_write.go:254-258` 的格式重做触发去掉。`format_retried` 列由迁移 0137 删除（带 down，恢复列与默认值）。

@@ -9,7 +9,7 @@
 2. R1：provider 的严格模式字段与降级；Schema 生成；`FillTrialText` 多轮变体与收工具参数。
 3. R2：提示词拆成内容规则与文本格式说明。
 4. R3：`CorrectionText` 内的修复轮、预算与用量合计、修复标记。
-5. R4：删除格式错误按相同处理与整范围格式重做；迁移 0137；重新核对时对未修复的格式错误范围请求重做；`FillVerifyVersion` 5。
+5. R4：修后仍错且能解出值的写入并标待核实（`curation_correction_values.unverified`、关注项 `model_unverified`、识别证据跳过）；删除格式错误按相同处理与整范围格式重做；迁移 0137；重新核对时对未修复的格式错误范围请求重做；`FillVerifyVersion` 5。
 6. 规范：`curation-contracts.md` 5.4、5.5 节，`steward` 相关 provider 规范如有涉及一并改。
 
 ## 允许修改
@@ -18,6 +18,8 @@
 - `backend/internal/app/`（只限 `fill_trial*.go`、`curation_model*.go`）
 - `backend/internal/steward/provider/`、`backend/internal/steward/httpapi/background.go`
 - `backend/migrations/`（只能新增 0137）
+- `backend/internal/catalog/curation_evidence.go`（识别证据跳过待核实值）
+- `backend/internal/steward/apitools/preview.go`、`backend/internal/steward/skills/admin-queues.md`（待核实类别）
 - `.trellis/spec/backend/`
 
 ## 验证（范围上限）
