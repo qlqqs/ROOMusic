@@ -69,12 +69,18 @@ test.describe("真实搜索规范化", () => {
         await row.hover();
         await row.getByRole("button", { name: /^播放 / }).click({ timeout: 2_000 });
       }).toPass();
+      // 点击时先在手势里放 0.1 秒静音解锁自动播放；等元素换上播放区的流再核对。
+      const streamPattern = /^\/api\/v1\/me\/playback\/zones\/[^/]+\/streams\//;
+      await expect.poll(async () => {
+        const state = await mediaState(page);
+        return state === null || state.src.startsWith("data:") ? "" : new URL(state.src).pathname;
+      }).toMatch(streamPattern);
       await expect.poll(async () => (await mediaState(page))?.paused).toBe(false);
       await expect.poll(async () => (await mediaState(page))?.time).toBeGreaterThan(0);
       const media = await mediaState(page);
       if (media === null) throw new Error("没有原生媒体正在播放");
       const streamPath = new URL(media.src).pathname;
-      expect(streamPath).toMatch(/^\/api\/v1\/me\/playback\/zones\/[^/]+\/streams\//);
+      expect(streamPath).toMatch(streamPattern);
       await expect.poll(async () => {
         const playback = decodePlayback(await body(await page.request.get("/api/v1/me/playback")));
         return playback.zones.find((zone) => zone.stream?.url === streamPath)?.current?.track.track_id;
