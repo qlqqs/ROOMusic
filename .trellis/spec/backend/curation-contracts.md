@@ -286,6 +286,8 @@
 
 写入级别记录资料的来历。程序外部资料为 4，模型从外部获得的资料为 3，模型参考值为 2，模型修正及本地辅助为 1。不同层和不同来源同时保存各自的值。同一层、同一来源的新操作更新自己的字段。具体版本快照字段由对应持有，扫描依据变化时保留原值。其余自动字段的扫描依据变化时，按旧操作归属写 `release_auto_invalidation` 或 `track_auto_invalidation`。撤销作废要复核该位置仍空且扫描依据未再变化，随后恢复原值、来源和操作。作废保留再次提议的资格。
 
+发行和曲目的作废记录中，每个字段的前后态都带 `scan_value`，扫描值为空时为 `null`。
+
 ### 3.6 署名拆分、艺人对应和自动合并
 
 `catalog.LoadCurationArtistCredits` 读取人工修正或扫描层的 `release_artist`、`album_artist` 和 `track_artist`。存在 `local_credit_parts` 时读取本地辅助自动层，并返回作曲、演奏和指挥署名；这些值不作为外部识别证据。程序按位置、规范化名字或同位 MusicBrainz MBID 对齐本地和外部署名。数量不等、公共 `Various Artists` 或 `[unknown]` MBID、外部 MBID 重复或同一身份出现多个 MBID 时跳过该组。对需要提交模型判断的同位异名，将本地署名按艺人分隔符切分（含逗号与 `&`）。分成两段以上且某一段与外部署名名、主名或别名规范化后相同的，跳过该位置的身份提案。例如本地 `A & B` 对外部 `A` 跳过，`Simon & Garfunkel` 对 `Simon and Garfunkel` 仍可提出。通过的拆分写 `release_match_credit_parts`，方法为 `split_credit`，每组独立操作并支持撤销。

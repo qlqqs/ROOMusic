@@ -78,21 +78,29 @@ func readAutoState(raw json.RawMessage) (autoRecordState, error) {
 	return state, nil
 }
 
+func readAutoStates(record operations.Record) (before, after autoRecordState, invalidation bool, err error) {
+	before, err = readAutoState(record.Before)
+	if err != nil {
+		return before, after, false, err
+	}
+	after, err = readAutoState(record.After)
+	if err != nil {
+		return before, after, false, err
+	}
+	return before, after, normalizeInvalidation(before.Fields, after.Fields), nil
+}
+
 func (k autoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record) (operations.Outcome, error) {
 	locked, err := lockAutoRelease(ctx, tx, original.TargetID, false)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	prior, err := readAutoState(original.Before)
+	prior, after, invalidation, err := readAutoStates(original)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if isInvalidation(prior.Fields) {
+	if invalidation {
 		return revertInvalidation(ctx, tx, locked, original, prior.Fields, false)
-	}
-	after, err := readAutoState(original.After)
-	if err != nil {
-		return operations.Outcome{}, err
 	}
 	return revertAutoFields(ctx, tx, original, operationID, locked, prior.Fields, after.Fields, catalog.CorrectableFields, k.suppressions, k.suppressions.SuppressReleaseValue)
 }
@@ -224,9 +232,8 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 		if entry, ok := infos[record.TargetID]; ok {
 			d.Release = &entry.info
 		}
-		before, bErr := readAutoState(record.Before)
-		after, aErr := readAutoState(record.After)
-		if bErr == nil && aErr == nil && len(before.Fields) == len(after.Fields) {
+		before, after, invalidation, err := readAutoStates(record)
+		if err == nil && len(before.Fields) == len(after.Fields) {
 			changes := make([]map[string]any, 0, len(before.Fields))
 			d.Revertible = record.Type != operations.TypeRevert && record.RevertedByID == ""
 			for _, name := range OrderedAutoNames(catalog.CorrectableFields, before.Fields) {
@@ -240,7 +247,7 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 			}
 			if len(changes) == len(before.Fields) {
 				kind := operations.TypeReleaseAutoCorrection
-				if isInvalidation(after.Fields) {
+				if invalidation {
 					kind = TypeReleaseAutoInvalidation
 					if record.Type != operations.TypeRevert && record.RevertedByID == "" {
 						invalidations = append(invalidations, record.ID)
@@ -257,7 +264,7 @@ func (autoCorrectionKind) Describe(ctx context.Context, q operations.Queryer, re
 }
 
 func (autoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Queryer, record operations.Record) ([]operations.PreviewChange, error) {
-	before, err := readAutoState(record.Before)
+	before, _, _, err := readAutoStates(record)
 	if err != nil {
 		return nil, err
 	}

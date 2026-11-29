@@ -698,6 +698,7 @@ const successContracts: Record<string, Contract> = {
   "operations/list": { status: 200, decode: decodeOperationPage },
   "operations/groups-by-release": { status: 200, decode: decodeOperationGroupPage },
   "operations/groups-empty": { status: 200, decode: decodeOperationGroupPage },
+  "operations/groups-invalidation-empty-scan": { status: 200, decode: decodeOperationGroupPage },
   "operations/list-by-release": { status: 200, decode: decodeOperationPage },
   "operations/list-by-group": { status: 200, decode: decodeOperationPage },
   "operations/reverted": { status: 200, decode: decodeRevertResult },

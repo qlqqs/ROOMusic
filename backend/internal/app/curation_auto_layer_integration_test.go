@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -11,6 +14,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
 func scanAutoLayerTags(t *testing.T, f *curationFixture, album, title string) {
@@ -81,6 +86,17 @@ func TestPostgreSQL自动值随标签重扫作废且可撤销(t *testing.T) {
 	for _, item := range list(2) {
 		byType[item.Type] = item
 	}
+	groupID := programString(t, app, `SELECT group_id FROM releases WHERE id=$1`, release)
+	var groups struct {
+		Items []struct{ Item *operationItem }
+	}
+	getJSON(t, app, &f.admin, "/api/v1/operations/groups?release_id="+release+"&group_id="+groupID, &groups)
+	grouped := map[string]operationItem{}
+	for _, group := range groups.Items {
+		if group.Item != nil {
+			grouped[group.Item.ID] = *group.Item
+		}
+	}
 	for _, tc := range []struct {
 		kind, typ, owner, scanned, current, automatic string
 		track                                         map[string]string
@@ -105,6 +121,7 @@ func TestPostgreSQL自动值随标签重扫作废且可撤销(t *testing.T) {
 			want["track"] = tc.track
 		}
 		requireExternalJSON(t, item.Changes, want)
+		requireExternalJSON(t, grouped[item.ID].Changes, want)
 		f.undo(t, item.ID)
 	}
 	checkSuppressions()
@@ -144,6 +161,186 @@ func TestPostgreSQL没有扫描依据的旧自动值保留(t *testing.T) {
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)
  WHERE track_id=$1 AND operation_id=$2 AND writer_level IS NULL AND scan_basis IS NULL`, track, trackOp)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM operations WHERE target_id=$1 AND origin->>'provider'='scan'`, release)
+}
+
+const (
+	emptyScanInvalidationSample   = "operations/groups-invalidation-empty-scan"
+	emptyScanInvalidationLabel    = "扫描厂牌"
+	emptyScanInvalidationProvider = "fixture-catalog"
+)
+
+func requireEmptyScanInvalidationBasis(t *testing.T, f *curationFixture, ownerID string) {
+	t.Helper()
+	app := f.application
+	const owned = `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND operation_id=$2 AND source=$3`
+	b3RequireCount(t, app, 1, owned+` AND field='label' AND scan_basis=to_jsonb($4::text)`, f.a, ownerID, emptyScanInvalidationProvider, emptyScanInvalidationLabel)
+	b3RequireCount(t, app, 1, owned+` AND field='release_date' AND scan_basis IS NULL`, f.a, ownerID, emptyScanInvalidationProvider)
+}
+
+func seedLegacyEmptyScanInvalidation(t *testing.T, f *curationFixture) (ownerID, invalidationID string) {
+	t.Helper()
+	app := f.application
+	mustExec(t, app, `UPDATE users SET username='curator' WHERE id=$1`, f.admin.id)
+	mustExec(t, app, `UPDATE releases SET label=$2 WHERE id=$1`, f.a, emptyScanInvalidationLabel)
+	refreshFixtureLayers(t, app, f.a)
+	fields := map[string]catalog.CorrectionIntent{
+		"label":        autoIntent("自动厂牌"),
+		"release_date": autoIntent("2012-03-04"),
+	}
+	const level = catalog.LevelProgramExternal
+	owner, err := operations.Run(t.Context(), app.database, operations.Spec{
+		ActorID: f.admin.id, Type: operations.TypeReleaseAutoCorrection, Key: uuid.New(),
+		Fingerprint: operations.Fingerprint([]any{f.a, fields}),
+		Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: emptyScanInvalidationProvider},
+	}, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+		locked, err := governance.LockAutoRelease(ctx, tx, f.a)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		if err := locked.SelectSource(ctx, emptyScanInvalidationProvider, level, fields); err != nil {
+			return operations.Outcome{}, err
+		}
+		basis, err := locked.ScanBasis(ctx)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		return locked.Write(ctx, id, fields, level, basis, "")
+	})
+	requireCurationOK(t, err)
+
+	requireEmptyScanInvalidationBasis(t, f, owner.OperationID)
+	// 复刻旧记录：厂牌前后态带扫描值，发行日期前后态都省略该键。
+	invalidation := uuid.New()
+	mustExec(t, app, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,
+	 expected_revision,result_revision,before_state,after_state,response,request_id,origin)
+	 SELECT $2::uuid,actor_id,operation_type,target_type,target_id,$2::uuid,fingerprint,result_revision,result_revision+1,
+	 jsonb_set(after_state,'{fields,label,scan_value}',to_jsonb($3::text)),
+	 jsonb_build_object('fields',jsonb_build_object(
+	   'label',jsonb_build_object('auto',NULL,'effective',$3::text,'scan_value',$3::text),
+	   'release_date','{"auto":null,"effective":null}'::jsonb)),
+	 jsonb_build_object('operation_id',$2::uuid),request_id,
+	 '{"source":"curation","provider_kind":"source","provider":"scan","basis":"对应字段的扫描值已变化"}'::jsonb
+	 FROM operations WHERE id=$1`, owner.OperationID, invalidation, emptyScanInvalidationLabel)
+	mustExec(t, app, `DELETE FROM release_external_values WHERE release_id=$1 AND operation_id=$2`, f.a, owner.OperationID)
+	mustExec(t, app, `UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, app, f.a)
+	return owner.OperationID, invalidation
+}
+
+func TestPostgreSQL旧作废记录补齐空扫描值且可撤销(t *testing.T) {
+	f := newCurationFixture(t)
+	app := f.application
+	ownerID, invalidation := seedLegacyEmptyScanInvalidation(t, f)
+
+	type operationItem struct {
+		ID         string
+		Revertible bool
+		Changes    struct {
+			Kind   string
+			Fields []struct {
+				Field         string
+				Before, After struct {
+					Scan json.RawMessage `json:"scan_value"`
+				}
+			}
+		}
+	}
+	requireInvalidation := func(t *testing.T, items []operationItem) {
+		t.Helper()
+		for _, item := range items {
+			if item.ID != invalidation {
+				continue
+			}
+			if item.Changes.Kind != governance.TypeReleaseAutoInvalidation || !item.Revertible || len(item.Changes.Fields) != 2 {
+				t.Fatalf("应有两个字段且可撤销的发行作废记录，实际 %+v", item)
+			}
+			want := map[string]string{"label": `"` + emptyScanInvalidationLabel + `"`, "release_date": "null"}
+			for _, field := range item.Changes.Fields {
+				scan, ok := want[field.Field]
+				if !ok || string(field.Before.Scan) != scan || string(field.After.Scan) != scan {
+					t.Errorf("%s 前后态的 scan_value 为 %q 和 %q，期望均为 %s", field.Field, field.Before.Scan, field.After.Scan, scan)
+				}
+				delete(want, field.Field)
+			}
+			return
+		}
+		t.Fatalf("响应缺少作废记录 %s", invalidation)
+	}
+
+	var list struct{ Items []operationItem }
+	getJSON(t, app, &f.admin, "/api/v1/operations?release_id="+f.a, &list)
+	t.Run("操作列表", func(t *testing.T) { requireInvalidation(t, list.Items) })
+
+	samples := newAPISampleRecorder(t, app)
+	samples.scope = emptyScanInvalidationSample
+	samples.forbid(f.admin.token)
+	samples.forbid(app.dataDirectory)
+	response := app.request(t, http.MethodGet, "/api/v1/operations/groups?release_id="+f.a+"&group_id="+f.groupA, nil, &f.admin, nil)
+	samples.record(emptyScanInvalidationSample, response, http.StatusOK)
+	var groups struct {
+		Items []struct{ Item *operationItem }
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &groups); err != nil {
+		t.Fatal(err)
+	}
+	var groupedItems []operationItem
+	for _, group := range groups.Items {
+		if group.Item != nil {
+			groupedItems = append(groupedItems, *group.Item)
+		}
+	}
+	t.Run("操作分组", func(t *testing.T) { requireInvalidation(t, groupedItems) })
+
+	t.Run("撤销预览", func(t *testing.T) {
+		steward := newStewardAPIFixture(t, app, f.admin)
+		conversation := steward.conversation(t, "assistant")
+		const revertTool = "revert_operation"
+		response := steward.askTool(t, conversation, revertTool, map[string]any{"operation_id": invalidation})
+		event := stewardAPIEvent(t, response, func(e runtime.Event) bool { return e.Plan != nil })
+		if len(event.Plan.Items) != 1 || event.Plan.Items[0].Tool != revertTool {
+			t.Fatalf("预期一项撤销预览，实际 %+v", event.Plan.Items)
+		}
+		changes := event.Plan.Items[0].Changes
+		for _, change := range changes {
+			if change.Field == "release_date" {
+				if change.Before != nil || change.After != "2012-03-04" {
+					t.Fatalf("发行日期预览为 %v → %v，期望从空值恢复为 2012-03-04", change.Before, change.After)
+				}
+				return
+			}
+		}
+		t.Fatalf("撤销预览缺少发行日期，实际 %+v", changes)
+	})
+
+	f.undo(t, invalidation)
+	requireEmptyScanInvalidationBasis(t, f, ownerID)
+	if !t.Failed() {
+		samples.finish()
+	}
+}
+
+func TestPostgreSQL旧作废记录补入扫描日期后不可撤销(t *testing.T) {
+	f := newCurationFixture(t)
+	app := f.application
+	_, invalidation := seedLegacyEmptyScanInvalidation(t, f)
+	mustExec(t, app, `INSERT INTO release_scan_values(release_id,field,value) VALUES($1,'release_date','"2024-02-09"')`, f.a)
+	refreshFixtureLayers(t, app, f.a)
+
+	var list struct {
+		Items []struct {
+			ID         string
+			Revertible *bool
+		}
+	}
+	getJSON(t, app, &f.admin, "/api/v1/operations?provider=scan&release_id="+f.a, &list)
+	if len(list.Items) != 1 || list.Items[0].ID != invalidation {
+		t.Fatalf("应只找到作废记录 %s，实际 %+v", invalidation, list.Items)
+	}
+	if item := list.Items[0]; item.Revertible == nil || *item.Revertible {
+		t.Fatalf("补入扫描日期后的作废记录 %s 应返回 revertible=false", invalidation)
+	}
+	requireAPIError(t, f.revert(t, &f.admin, invalidation, uuid.New()), http.StatusConflict, "revert_conflict")
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1`, f.a)
 }
 
 func TestPostgreSQL自动写入四级先后矩阵(t *testing.T) {

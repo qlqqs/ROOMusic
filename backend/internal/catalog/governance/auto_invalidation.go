@@ -7,7 +7,6 @@ import (
 	"reflect"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -110,15 +109,46 @@ func markInvalidation(snapshot any, scan map[string]json.RawMessage) {
 	}
 	for name, entry := range fields {
 		entry.InvalidatingScan = scan[name]
+		if entry.InvalidatingScan == nil {
+			entry.InvalidatingScan = json.RawMessage("null")
+		}
 		fields[name] = entry
 	}
 }
 
 func isInvalidation(fields map[string]autoFieldState) bool {
 	for _, field := range fields {
-		return field.InvalidatingScan != nil
+		if field.InvalidatingScan != nil {
+			return true
+		}
 	}
 	return false
+}
+
+// 旧作废快照可能省略扫描值为空的字段依据，读取时补齐前后态。
+func normalizeInvalidation(before, after map[string]autoFieldState) bool {
+	if !isInvalidation(before) && !isInvalidation(after) {
+		return false
+	}
+	for _, fields := range []map[string]autoFieldState{before, after} {
+		for name, field := range fields {
+			if field.InvalidatingScan == nil {
+				field.InvalidatingScan = json.RawMessage("null")
+				fields[name] = field
+			}
+		}
+	}
+	return true
+}
+
+// 作废记录的 JSON null 恢复为 SQL NULL，以保留空扫描依据的取值语义。
+func (s autoFieldState) restoredInvalidatedAuto() *ownedAutoIntent {
+	restored := *s.Auto
+	restored.ScanBasis = s.InvalidatingScan
+	if string(restored.ScanBasis) == "null" {
+		restored.ScanBasis = nil
+	}
+	return &restored
 }
 
 // 不留自动行的字段用作废记录核对归属。列表和锁内撤销共用同一判断。
@@ -127,23 +157,28 @@ func revertibleInvalidations(ctx context.Context, q operations.Queryer, ids []st
 	if len(ids) == 0 {
 		return allowed, nil
 	}
-	target := `JOIN releases ON releases.id=o.target_id
-	LEFT JOIN catalog_owned_field_values a ON a.track_id IS NULL AND a.release_id=releases.id AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END`
-	current := `(` + releasesql.ScanFieldsJSON + `)->f.key`
+	target := `JOIN releases r ON r.id=o.target_id
+	LEFT JOIN release_scan_values s ON s.release_id=r.id AND s.field=f.key
+	LEFT JOIN catalog_owned_field_values a ON a.track_id IS NULL AND a.release_id=r.id AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END`
+	current := `coalesce(catalog_release_scan_fields(r)->(CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END),s.value)`
 	if track {
 		target = `JOIN tracks t ON t.id=(o.after_state->>'track_id')::uuid
+		JOIN media m ON m.id=t.medium_id
 		LEFT JOIN catalog_owned_field_values a ON a.track_id IS NOT NULL AND a.track_id=t.id AND a.field=CASE f.key WHEN 'album_type' THEN 'album_types' ELSE f.key END`
-		current = `CASE f.key WHEN 'title' THEN to_jsonb(t.title) WHEN 'artist' THEN to_jsonb(t.artist) END`
+		current = `catalog_track_scan_fields(t,m)->f.key`
 	}
 	target += ` AND a.source=coalesce(owner.origin->>'provider','') AND a.model=(
  catalog_model_writer((o.before_state->'fields'->f.key->'auto'->>'writer_level')::int,owner.origin))`
-	rows, err := q.QueryContext(ctx, `SELECT o.id::text,bool_and(a.operation_id IS NULL AND (`+current+`)=f.value->'scan_value'
+	rows, err := q.QueryContext(ctx, `SELECT o.id::text,bool_and(a.operation_id IS NULL
+		AND coalesce(`+current+`,'null'::jsonb)=coalesce(f.value->'scan_value','null'::jsonb)
 		AND NOT EXISTS (SELECT FROM operations later JOIN operations prior_owner ON prior_owner.id=(later.before_state->'fields'->f.key->'auto'->>'operation_id')::uuid WHERE later.target_id=o.target_id
  AND prior_owner.origin->>'provider' IS NOT DISTINCT FROM owner.origin->>'provider' AND
  (catalog_model_writer((later.before_state->'fields'->f.key->'auto'->>'writer_level')::int,prior_owner.origin)) = (catalog_model_writer((o.before_state->'fields'->f.key->'auto'->>'writer_level')::int,owner.origin))
 		AND later.operation_type=o.operation_type AND later.result_revision>o.result_revision
 		AND later.after_state->>'track_id' IS NOT DISTINCT FROM o.after_state->>'track_id'
-		AND (later.after_state->'fields'->f.key) ? 'scan_value'
+		AND (later.after_state->'fields') ? f.key
+		AND (jsonb_path_exists(later.before_state->'fields', '$.*.scan_value')
+		 OR jsonb_path_exists(later.after_state->'fields', '$.*.scan_value'))
 		AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=later.id)))
 		FROM operations o CROSS JOIN LATERAL jsonb_each(o.after_state->'fields') f JOIN operations owner ON owner.id=(o.before_state->'fields'->f.key->'auto'->>'operation_id')::uuid `+target+`
 		WHERE o.id=ANY($1::uuid[]) GROUP BY o.id`, ids)
@@ -182,8 +217,7 @@ func revertInvalidation(ctx context.Context, tx *sql.Tx, target lockedAutoFields
 			return operations.Outcome{}, err
 		}
 		storage.restore = true
-		field.Auto.ScanBasis = field.InvalidatingScan
-		next[name] = field.Auto
+		next[name] = field.restoredInvalidatedAuto()
 		scan[name] = field.InvalidatingScan
 	}
 	out, err := target.replace(ctx, next)

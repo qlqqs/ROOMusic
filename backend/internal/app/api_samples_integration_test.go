@@ -1693,6 +1693,9 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
+	if name == emptyScanInvalidationSample+".json" {
+		return recorder.scope == emptyScanInvalidationSample
+	}
 	if name == "operations/model-correction.json" || name == "operations/model-correction-withdrawal.json" ||
 		strings.HasPrefix(name, "curation/corrections-") || strings.HasPrefix(name, "curation/progress-correction") {
 		return recorder.scope == "model-correction-operations"
@@ -1747,6 +1750,7 @@ func TestAPISampleRecorderOwnership(t *testing.T) {
 		{"playback-zones/responses/snapshot-subsonic-device.json", false, false},
 		{"system/backups.json", false, false},
 		{"errors/backup-busy.json", false, false},
+		{emptyScanInvalidationSample + ".json", false, false},
 		{"release-groups/list.json", true, false},
 		{"scans/active.json", true, false},
 		{"library-roots/scan-interval-put.json", true, false},
@@ -1784,6 +1788,10 @@ func TestAPISampleRecorderOwnership(t *testing.T) {
 			}
 			if got := feedback.ownsSample(sample.name); got != sample.feedback {
 				t.Errorf("扫描反馈样本所有权 = %v，期望 %v", got, sample.feedback)
+			}
+			invalidation := &apiSampleRecorder{scope: emptyScanInvalidationSample}
+			if got := invalidation.ownsSample(sample.name); got != (sample.name == emptyScanInvalidationSample+".json") {
+				t.Errorf("旧作废样本所有权 = %v", got)
 			}
 		})
 	}

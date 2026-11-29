@@ -113,7 +113,10 @@ func (s *fieldStorage) storage() *fieldStorage { return s }
 
 // 撤销预览与显示共用候选及扫描空缺判定，前态只参与同一层、同一来源的位置。
 func previewAutoField(ctx context.Context, q operations.Queryer, target, id, field string, record operations.Record, prior autoFieldState, scan any) (any, error) {
-	var raw []byte
+	var raw, basis []byte
+	if prior.Auto != nil && prior.InvalidatingScan != nil {
+		prior.Auto = prior.restoredInvalidatedAuto()
+	}
 	previous, err := json.Marshal(prior.Auto)
 	if err != nil {
 		return nil, err
@@ -129,12 +132,13 @@ func previewAutoField(ctx context.Context, q operations.Queryer, target, id, fie
  CROSS JOIN LATERAL (SELECT owner.target_id AS release_id, nullif(owner.after_state->>'track_id','')::uuid AS track_id) original_target
  CROSS JOIN LATERAL (SELECT catalog_model_writer((entry->>'writer_level')::int,owner.origin) AS model) k
  WHERE written='null'::jsonb OR (owner.origin->>'provider' IS NOT DISTINCT FROM previous.origin->>'provider'
- AND k.model=catalog_model_writer((written->>'writer_level')::int,previous.origin))`, record.ID, field, previous, fieldName(field)).Scan(&candidate.Layer, &candidate.Source, &raw, &candidate.ScanBasis, &candidate.Evidence, &candidate.ValidContext.Sequence)
+ AND k.model=catalog_model_writer((written->>'writer_level')::int,previous.origin))`, record.ID, field, previous, fieldName(field)).Scan(&candidate.Layer, &candidate.Source, &raw, &basis, &candidate.Evidence, &candidate.ValidContext.Sequence)
 	var replacement *fieldresolve.Candidate
 	if err == nil {
 		candidate.Field = fieldName(field)
 		candidate.ValidContext.ScopeValid = true
 		candidate.Value = raw
+		candidate.ScanBasis = basis
 		replacement = &candidate
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
