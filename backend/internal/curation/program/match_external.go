@@ -29,13 +29,6 @@ type ExternalMatchPreview = curation.ExternalMatchPreview
 
 type ExternalMatchResult = curation.ExternalMatchResult
 
-func matchedMBID(in ExternalMatchInput, m MatchResult) string {
-	if m.Level == "release_group" {
-		return m.GroupID
-	}
-	return in.MBID
-}
-
 func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput, conflictOnly bool) (MatchPlan, curation.WorkState, error) {
 	var state curation.WorkState
 	// 此处直接读目录证据。预览也经过这里，不能登记自动字段作废操作。
@@ -54,36 +47,10 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 	if !eligible {
 		return MatchPlan{}, state, operations.Conflict("not_eligible", "《"+selectedValue(e.Title)+"》没有整理资格：发行须有在库音频，且归类为音乐，播客和有声书除外")
 	}
-	existing := e.ExternalID
-	if existing == "" {
-		existing = e.ReleaseGroupMatchID
-	}
-	if existing == "" && e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 {
-		existing = e.Tracks[0].ExternalID
-	}
-	if existing != "" {
-		return MatchPlan{}, state, operations.Conflict("already_matched", "本地《"+selectedValue(e.Title)+"》已有 MusicBrainz 对应 "+existing+"，本次点名 "+in.MBID+"。请先用 revert_operation 撤销原对应")
-	}
-	target, id := "release", e.ID
-	if in.Entity == "recording" {
-		if e.CandidateKind != "loose_unknown" || len(e.Tracks) != 1 {
-			return MatchPlan{}, state, operations.Invalid("invalid_input", "录音对应只适用于单轨散曲")
-		}
-		target, id = "track", e.Tracks[0].ID
-	} else if e.CandidateKind == "loose_unknown" {
-		return MatchPlan{}, state, operations.Invalid("invalid_input", "散曲须使用录音对应")
-	}
 	if conflictOnly {
 		if err := checkOpenMatchConflict(ctx, tx, in.ReleaseID); err != nil {
 			return MatchPlan{}, state, err
 		}
-	}
-	suppressed, err := curation.LinkSuppressed(ctx, tx, target, id, "musicbrainz", in.MBID)
-	if err != nil {
-		return MatchPlan{}, state, err
-	}
-	if suppressed {
-		return MatchPlan{}, state, operations.Conflict("suppressed", "本地《"+selectedValue(e.Title)+"》到 MusicBrainz 编号 "+in.MBID+" 的对应已标记为不再提出，请先到自动整理设置的“不再提出”中清除")
 	}
 	states, err := curation.LoadWorkStates(ctx, tx, "release", []string{e.ID})
 	if err != nil {
@@ -91,15 +58,10 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 	}
 	c := Candidate{ExternalID: in.MBID, Entity: in.Entity, Method: "model", Source: "musicbrainz"}
 	state = states[e.ID]
-	var stored struct {
-		Snapshot MatchSnapshot `json:"match_snapshot"`
+	if state.DismissedFileDigest != "" && state.DismissedFileDigest == e.FileDigest {
+		return MatchPlan{}, state, staleItem()
 	}
-	if in.Entity == "release" && state.FileDigest == e.FileDigest && len(state.Result) > 0 {
-		if err := json.Unmarshal(state.Result, &stored); err != nil {
-			return MatchPlan{}, state, err
-		}
-	}
-	plan, err := m.prepareSelected(ctx, e, c, stored.Snapshot, true)
+	plan, err := m.prepareSelected(ctx, e, c)
 	return plan, state, err
 }
 
@@ -125,7 +87,7 @@ func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInpu
 	if err != nil {
 		return ExternalMatchPreview{}, err
 	}
-	out := ExternalMatchPreview{Changes: []MatchChange{}, Target: plan.Target, Edition: plan.write.links.External, Level: plan.match.Level, MatchedMBID: matchedMBID(in, plan.match)}
+	out := ExternalMatchPreview{Changes: []MatchChange{}, Target: plan.Target, Edition: plan.write.links.External, Level: plan.match.Level, MatchedMBID: in.MBID}
 	if c := plan.match.Candidates[0]; c.Release != nil {
 		out.Edition = curation.ExternalSummary{Title: c.Title, Artist: c.Artist, Date: c.Date, Country: c.Country, DiscCount: len(c.Release.Media), TrackCount: c.TrackCount}
 	} else {
@@ -188,10 +150,10 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		scoped := *m
 		scoped.writer = writer
 		opt := ApplyOptions{selectionTx: tx, groupChangeSource: origin.Source, Key: key, ConfirmedBy: actor, ConversationID: origin.ConversationID,
-			Source: curation.Source{Kind: "source", Provider: "steward", WriterLevel: catalog.LevelProgramExternal, Basis: "管家选定并通过 MusicBrainz 结构核对"}}
+			Source: curation.Source{Kind: "source", Provider: "steward", WriterLevel: catalog.LevelProgramExternal, Basis: "管家选定"}}
 		if origin.Source == "web" {
 			opt.Source.Provider = "musicbrainz"
-			opt.Source.Basis = "人工选定并通过 MusicBrainz 结构核对"
+			opt.Source.Basis = "人工选定"
 		}
 		var previousConflict []byte
 		locked := false
@@ -208,13 +170,8 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 				}
 			}
 			// 收据随对应提交；撤销时重现原冲突及其文件依据。
-			if err := tx.QueryRowContext(ctx, `SELECT (SELECT jsonb_build_object('match',to_jsonb(m),
- 'work',jsonb_build_object('file_digest',s.file_digest,'input_digest',s.input_digest,'identity_digest',s.identity_digest,
- 'gap_digest',s.gap_digest,'match_rule_version',s.match_rule_version,'local_rule_version',s.local_rule_version,
- 'next_attempt_at',s.next_attempt_at,'result',s.result-'judge'-'retry'))
- FROM curation_release_match_results m JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id
- WHERE m.release_id=$1 AND m.source='musicbrainz' AND m.status='conflict' AND m.selection IS NULL
- AND s.file_digest=curation_release_file_digest(m.release_id) FOR UPDATE OF m)`, in.ReleaseID).Scan(&previousConflict); err != nil {
+			previousConflict, err = priorSelectionConflict(ctx, tx, in.ReleaseID, "")
+			if err != nil {
 				return err
 			}
 			locked = true
@@ -224,9 +181,9 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			if len(ids) == 0 {
 				return staleItem()
 			}
-			out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: MatchApplied{OperationID: ids[0], OperationIDs: ids}, Level: plan.match.Level, MatchedMBID: matchedMBID(in, plan.match), Message: "署名、封面等稍后自动补齐"}
+			out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: MatchApplied{OperationID: ids[0], OperationIDs: ids}, Level: plan.match.Level, MatchedMBID: in.MBID, Message: "署名、封面等稍后自动补齐"}
 			// 旧的冲突选择不属于这次新对应。
-			if _, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=NULL, checked_at=statement_timestamp() WHERE release_id=$1 AND source='musicbrainz'`, in.ReleaseID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=NULL, match_operation_id=$2, checked_at=statement_timestamp() WHERE release_id=$1 AND source='musicbrainz'`, in.ReleaseID, ids[0]); err != nil {
 				return err
 			}
 			// 运行时也按首条操作的键恢复结果，整次执行的收据随结案一起落库。

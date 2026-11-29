@@ -49,7 +49,7 @@ func prepareSelectedWithFinder(t *testing.T, e catalog.CurationEvidence, id stri
 	gate := curation.NewSources(db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: finder})
 	matcher := NewModelMatcher(db, nil, gate)
 	ctx := curation.WithManualSourceActor(t.Context(), "admin")
-	return matcher.prepareSelected(ctx, e, Candidate{ExternalID: id, Entity: "release", Source: "musicbrainz", Method: "model"}, snapshot, true)
+	return matcher.prepareSelected(ctx, e, Candidate{ExternalID: id, Entity: "release", Source: "musicbrainz", Method: "model"})
 }
 
 // 内存连接提供来源闸门设置和空的原文快照查询结果。

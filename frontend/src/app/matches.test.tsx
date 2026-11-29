@@ -132,7 +132,7 @@ it("过滤和 J/K 写入地址，详情显示本地资料并按标题与艺人�
   expect(await screen.findByRole("article", { name: conflictAlbumTitle })).toBeTruthy();
 });
 
-it("选择成功时等待服务器核对，原位置标为已处理，保留详情并可展开其余候选", async () => {
+it("选择成功时等待服务器写入，原位置标为已处理，保留详情并可展开其余候选", async () => {
   const { api, curation, first, next, matching } = setup();
   const path = endpoint(first.release_id, "match-selection");
   const pending = deferred<void>();
@@ -145,7 +145,7 @@ it("选择成功时等待服务器核对，原位置标为已处理，保留详�
   const { history } = renderApp({ path: route(first.release_id) });
   await user.click(await screen.findByRole("button", { name: candidateGood }));
   try {
-    expect(await screen.findByText("正在核对…")).toBeTruthy();
+    expect(await screen.findByText("正在写入…")).toBeTruthy();
     expect(screen.getByRole("button", { name: candidateMismatch })).toHaveProperty("disabled", true);
   } finally {
     pending.resolve();
@@ -166,14 +166,11 @@ it("选择成功时等待服务器核对，原位置标为已处理，保留详�
   expect(history.location.href).toBe(route(next.release_id));
 });
 
-it.each([
-  ["insufficient_corroboration", "这一版有 12 首，本地是 10 首，曲目结构对不上，没有写入。"],
-  ["item_stale", "候选已经变了，页面刷新后请再看一下。"],
-])("选择返回 %s 后保留候选，可用同一个幂等键重试", async (code, message) => {
+it("选择返回 item_stale 后保留候选，可用同一个幂等键重试", async () => {
   const { api, curation, first, mismatch } = setup();
   const path = endpoint(first.release_id, "match-selection");
   api.on("POST", path, () => {
-    const result = failure(409, code, "核对未通过");
+    const result = failure(409, "item_stale", "候选已经变了");
     return jsonResponse(result.status, result.body);
   });
 
@@ -181,13 +178,8 @@ it.each([
   renderApp({ path: route(first.release_id) });
   const pick = await screen.findByRole("button", { name: candidateMismatch });
   await user.click(pick);
-  const error = await screen.findByText(message);
-  if (code === "insufficient_corroboration") {
-    expect(error.getAttribute("role")).toBe("alert");
-    expect(error.closest("tr")?.previousElementSibling?.contains(pick)).toBe(true);
-  } else {
-    expect(error.closest('[role="alert"]')).toBeTruthy();
-  }
+  const error = await screen.findByText("候选已经变了，页面刷新后请再看一下。");
+  expect(error.closest('[role="alert"]')).toBeTruthy();
   expect(curation.conflicts).toHaveLength(2);
   expect(pick).toHaveProperty("disabled", false);
   expect(screen.queryByText(/已选这一版，封面/)).toBeNull();

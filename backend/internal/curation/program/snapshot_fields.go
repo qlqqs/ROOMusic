@@ -19,6 +19,9 @@ import (
 // MusicBrainzTrackIDs 把核对产生的录音对应还原到发行曲目。同一录音可在一张发行中出现多次。
 // 全碟核对的对应按已核实的曲序排列；标签命中的子集按已核实的碟号、曲位取曲目。
 func MusicBrainzTrackIDs(e catalog.CurationEvidence, m MatchResult) map[string]string {
+	if m.Rule == "selected" {
+		return m.SelectedTrackIDs
+	}
 	ids := make(map[string]string, len(m.Pairs))
 	if m.Release == nil || len(m.Pairs) == 0 {
 		return ids
@@ -64,7 +67,7 @@ func (p *matchWritePlan) planSnapshot(ctx context.Context, db operations.Queryer
 		if p.fields["album_artist"].Mode != "" {
 			p.albumCredit = &curation.ReleaseArtistCredit{ReleaseID: m.Release.ID, Artists: m.Release.Artists}
 		}
-		if m.Method != "model" || m.RepresentativeID != "" {
+		if m.canFillTrackFields() {
 			p.tracks = planTrackFields(p.evidence, m)
 			p.trackTitleSource = m.RepresentativeID
 		}

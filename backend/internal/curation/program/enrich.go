@@ -372,7 +372,7 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 		err := p.planSnapshot(ctx, db, m)
 		return p, err
 	}
-	if m.Method != "model" || m.RepresentativeID != "" {
+	if m.canFillTrackFields() {
 		p.tracks = planTrackFields(e, m)
 		p.trackTitleSource = m.RepresentativeID
 	}

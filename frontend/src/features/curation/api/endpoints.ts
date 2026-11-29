@@ -130,8 +130,8 @@ export function fetchCurationConflicts(page: number, pageSize: number, signal?: 
 }
 
 /**
- * 管理员挑一张候选（会重新做结构核对再写入）：带这次候选快照与外部编号，用幂等键防重复提交。
- * 快照过期回 409 item_stale，结构核对不过回 409 insufficient_corroboration。
+ * 管理员挑一张候选，直接写成对应（不再核对）：带这次候选快照与外部编号，用幂等键防重复提交。
+ * 快照过期回 409 item_stale。
  */
 export function selectMatchCandidate(releaseId: string, choice: { source: string; snapshotId: string; externalId: string }, idempotencyKey: string): Promise<ApiResponse<ReleaseMatchResultDTO>> {
   return apiRequest(

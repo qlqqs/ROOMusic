@@ -1,10 +1,12 @@
 package program
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -14,12 +16,11 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
-	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
 func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, in curation.MatchChoice) (curation.ReleaseMatchResult, error) {
 	var out curation.ReleaseMatchResult
-	if !uuid.Valid(id) || !uuid.Valid(key) || !uuid.Valid(in.ExternalID) || !uuid.Valid(in.SnapshotID) || in.Source != apicontract.MusicBrainz {
+	if !uuid.Valid(id) || !uuid.Valid(actor) || !uuid.Valid(key) || !uuid.Valid(in.ExternalID) || !uuid.Valid(in.SnapshotID) || in.Source != apicontract.MusicBrainz {
 		return out, operations.Invalid("invalid_input", "选择参数无效")
 	}
 	// 在多步治理操作之间串行化同张发行的选择。事务关闭自动释放锁。
@@ -33,8 +34,7 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 	}
 	var raw, candidates []byte
 	var snapshot, status, files string
-	var state []byte
-	err = serial.QueryRowContext(ctx, `SELECT coalesce(m.snapshot_id::text,''),m.status,m.selection,m.candidates,s.file_digest,s.result FROM curation_release_match_results m JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id JOIN curation_eligible_releases e ON e.id=s.target_id WHERE m.release_id=$1 AND m.source=$2 AND s.file_digest=curation_release_file_digest(m.release_id)`, id, in.Source).Scan(&snapshot, &status, &raw, &candidates, &files, &state)
+	err = serial.QueryRowContext(ctx, `SELECT coalesce(m.snapshot_id::text,''),m.status,m.selection,m.candidates,s.file_digest FROM curation_release_match_results m JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id JOIN curation_eligible_releases e ON e.id=s.target_id WHERE m.release_id=$1 AND m.source=$2 AND s.file_digest=curation_release_file_digest(m.release_id) AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=m.release_id AND d.source=m.source)`, id, in.Source).Scan(&snapshot, &status, &raw, &candidates, &files)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, staleItem()
 	}
@@ -93,18 +93,12 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 	if len(saved.Plan) > 0 {
 		plan, err = m.ResumeConfirmation(ctx, curation.PendingItem{TargetID: id, InputDigest: saved.Input}, saved.Plan)
 	} else {
-		var stored struct {
-			Snapshot MatchSnapshot `json:"match_snapshot"`
-		}
-		if err = json.Unmarshal(state, &stored); err != nil {
-			return out, err
-		}
 		e, err := m.evidence(ctx, m.db, id)
 		if err != nil {
 			return out, err
 		}
 		selected.Source = in.Source
-		plan, err = m.prepareSelected(ctx, e, selected, stored.Snapshot, false)
+		plan, err = m.prepareSelected(ctx, e, selected)
 		if err != nil {
 			return out, err
 		}
@@ -118,9 +112,20 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 		return out, err
 	}
 	receipt := jsonValue(map[string]any{"external_id": in.ExternalID, "selected_by": actor, "snapshot_id": snapshot, "key": key, "input": plan.item.InputDigest, "plan": json.RawMessage(proof)})
-	source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: in.Source, Basis: "人工选定并通过 MusicBrainz 结构核对"}
+	source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: in.Source, Basis: "人工选定"}
 	opt := ApplyOptions{Key: key, ConfirmedBy: actor, Source: source}
+	var previousConflict []byte
 	opt.checkSelection = func(ctx context.Context, tx *sql.Tx) error {
+		if previousConflict == nil {
+			var err error
+			previousConflict, err = priorSelectionConflict(ctx, tx, id, key)
+			if err != nil {
+				return err
+			}
+			if previousConflict == nil {
+				return staleItem()
+			}
+		}
 		// 第一个治理操作与重放方案同事务保存；其他候选不能接管半完成的操作。
 		res, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=coalesce(selection,$5::jsonb)
  WHERE release_id=$1 AND source=$2 AND snapshot_id=$3 AND status='conflict' AND curation_release_file_digest(release_id)=$4
@@ -136,8 +141,14 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 		return err
 	}
 	opt.Finish = func(ctx context.Context, tx *sql.Tx, ids []string) error {
+		if len(ids) == 0 {
+			return staleItem()
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE operations SET before_state=jsonb_set(before_state,'{previous_conflict}',$2::jsonb) WHERE id=$1`, ids[0], previousConflict); err != nil {
+			return err
+		}
 		saved := map[string]any{"external_id": in.ExternalID, "selected_by": actor, "selected_at": time.Now().UTC(), "operation_ids": ids, "key": key, "snapshot_id": snapshot}
-		_, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=$3,snapshot_id=coalesce(snapshot_id,$4::uuid) WHERE release_id=$1 AND source=$2`, id, in.Source, jsonValue(saved), snapshot)
+		_, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=$3,snapshot_id=coalesce(snapshot_id,$4::uuid),match_operation_id=$5 WHERE release_id=$1 AND source=$2`, id, in.Source, jsonValue(saved), snapshot, ids[0])
 		if err != nil {
 			return err
 		}
@@ -159,182 +170,109 @@ func lockMatchSelection(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
-func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEvidence, selected Candidate, snapshot MatchSnapshot, external bool) (MatchPlan, error) {
-	f, ok := m.sources.ReleaseFinder(selected.Source)
-	if !ok && selected.Entity != "recording" {
-		return MatchPlan{}, sources.ErrUnavailable
-	}
-	rf, _ := m.sources.RecordingFinder(selected.Source)
-	mode := "album"
+func priorSelectionConflict(ctx context.Context, tx *sql.Tx, id, key string) ([]byte, error) {
+	var previous []byte
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT jsonb_build_object('match',to_jsonb(m)-'selection',
+ 'work',jsonb_build_object('file_digest',s.file_digest,'input_digest',s.input_digest,'identity_digest',s.identity_digest,
+ 'gap_digest',s.gap_digest,'match_rule_version',s.match_rule_version,'local_rule_version',s.local_rule_version,
+ 'next_attempt_at',s.next_attempt_at,'result',s.result-'judge'-'retry'))
+ FROM curation_release_match_results m JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id
+ WHERE m.release_id=$1 AND m.source='musicbrainz' AND m.status='conflict' AND (m.selection IS NULL OR m.selection->>'key'=$2)
+ AND s.file_digest=curation_release_file_digest(m.release_id) FOR UPDATE OF m)`, id, key).Scan(&previous)
+	return previous, err
+}
+
+func selectedValue(s string) string { return cmp.Or(summaryText(s), "未提供") }
+
+func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEvidence, selected Candidate) (MatchPlan, error) {
+	existing := cmp.Or(e.ExternalID, e.ReleaseGroupMatchID)
+	target, id := "release", e.ID
 	if selected.Entity == "recording" {
-		mode = "single"
-	}
-	selected.Release = nil
-	proofEvidence := e
-	checkSnapshot := snapshot
-	if external {
-		e.Compilation = curation.CompilationEvidence(e)
-		proofEvidence = curation.LocalSearchEvidence(e)
-		if !snapshot.NameOnlyArtist && proofEvidence.ArtistMBID == "" && !proofEvidence.ArtistPlaceholder {
-			if a, ok := snapshot.Artists[snapshot.ArtistID]; ok && a.ID == snapshot.ArtistID && artistNamed(a, albumArtist(proofEvidence)) {
-				proofEvidence.ArtistMBID = a.ID
-			}
+		if e.CandidateKind != "loose_unknown" || len(e.Tracks) != 1 {
+			return MatchPlan{}, operations.Invalid("invalid_input", "录音对应只适用于单轨散曲")
 		}
-		// 完整曲表只采用当前详情及同一批文件的核对证据。
-		checkSnapshot = MatchSnapshot{
-			Method: snapshot.Method, RecordingIDs: snapshot.RecordingIDs, FormatRelaxed: snapshot.FormatRelaxed,
-			TagArtist: snapshot.TagArtist, TagReleaseID: snapshot.TagReleaseID,
-			CandidateSetComplete: snapshot.CandidateSetComplete, Unverified: snapshot.Unverified,
+		target, id = "track", e.Tracks[0].ID
+		existing = cmp.Or(existing, e.Tracks[0].ExternalID)
+	} else if e.CandidateKind == "loose_unknown" {
+		return MatchPlan{}, operations.Invalid("invalid_input", "散曲须使用录音对应")
+	}
+	if existing != "" {
+		return MatchPlan{}, operations.Conflict("already_matched", "本地《"+selectedValue(e.Title)+"》已有 MusicBrainz 对应 "+existing+"，本次点名 "+selected.ExternalID+"。请先用 revert_operation 撤销原对应")
+	}
+	if hasMarker(e.Suppressions, target, id, "external_link", "musicbrainz\x00"+selected.ExternalID) {
+		return MatchPlan{}, operations.Conflict("suppressed", "本地《"+selectedValue(e.Title)+"》到 MusicBrainz 编号 "+selected.ExternalID+" 的对应已标记为不再提出，请先到自动整理设置的“不再提出”中清除")
+	}
+
+	match := newMatch("album", selected.Method)
+	match.Status, match.Rule = "matched", "selected"
+	if target == "track" {
+		finder, ok := m.sources.RecordingFinder(selected.Source)
+		if !ok {
+			return MatchPlan{}, sources.ErrUnavailable
 		}
-	}
-	match, err := checkHintCandidate(ctx, proofEvidence, mode, &selected, selected.Method, curation.JudgeGroup{}, checkSnapshot, f, rf, false)
-	if err != nil {
-		return MatchPlan{}, err
-	}
-	if slices.Contains(match.Conflicts, "external_id_mismatch") {
-		return MatchPlan{}, selectedMismatch(proofEvidence, selected, match.Conflicts, checkSnapshot, partialMismatch{})
-	}
-	item := curation.PendingItem{TargetID: e.ID, InputDigest: ReleaseDigest(e)}
-	if external && selected.Release != nil {
-		match, err = m.checkSelectedAlbum(ctx, e, proofEvidence, checkSnapshot, item, match, f)
-		if err != nil {
+		rec, err := finder.RecordingByID(ctx, selected.ExternalID)
+		if err := selectedDetailError(selected.ExternalID, rec.ID, err); err != nil {
 			return MatchPlan{}, err
 		}
-		if match.Rule == "partial_subset" || match.Rule == "partial_superset" {
-			links := groupMatchLinks(e, match)
-			links.RequireAll = true
-			return MatchPlan{write: matchWritePlan{evidence: e, links: links}, match: match, item: item, Target: e.Title}, nil
+		match.Mode, match.Level, match.Recording = "single", "recording", &rec
+		match.Pairs = []TrackPair{{TrackID: id, RecordingID: rec.ID}}
+		match.Candidates = recordingCandidates(selected.Method, []sources.Recording{rec})
+	} else {
+		finder, ok := m.sources.ReleaseFinder(selected.Source)
+		if !ok {
+			return MatchPlan{}, sources.ErrUnavailable
 		}
-	} else if match.Status != "matched" || match.Level == "artist" || !external && match.Level == "release_group" {
-		if !external && match.Level == "release_group" {
-			return MatchPlan{}, operations.Conflict("insufficient_corroboration", "曲表只能确认发行组，无法确认选中的具体版本。请用该版本的 MusicBrainz 编号建立组级对应")
+		r, err := finder.ReleaseByID(ctx, selected.ExternalID)
+		if err := selectedDetailError(selected.ExternalID, r.ID, err); err != nil {
+			return MatchPlan{}, err
 		}
-		rejection := selectedMismatch(proofEvidence, selected, match.Conflicts, checkSnapshot, partialMismatch{})
-		if !external {
-			rejection.Code = "insufficient_corroboration"
+		if r.Group.ID != "" && hasMarker(e.Suppressions, "release_group_match", e.ID, "external_link", "musicbrainz\x00"+r.Group.ID) {
+			return MatchPlan{}, operations.Conflict("suppressed", "所选发行所属的发行组 "+r.Group.ID+" 已标记为不再提出")
 		}
-		return MatchPlan{}, rejection
-	}
-	if external {
-		if err := supplementGroup(ctx, m.sources, selected.Source, &match); err != nil {
+		match.Level, match.Release, match.GroupID = "release", &r, r.Group.ID
+		match.Candidates = []Candidate{releaseCandidate(selected.Method, r)}
+		match.Pairs, match.SelectedTrackIDs = selectedPairs(e, r)
+		if err := checkSelectedTrackLinks(e, match.Pairs); err != nil {
 			return MatchPlan{}, err
 		}
 	}
+	match.Candidates[0].Entity = match.Level
 	p, err := planMatch(ctx, m.db, e, match)
 	if err != nil {
 		return MatchPlan{}, err
 	}
 	p.links.RequireAll = true
+	item := curation.PendingItem{TargetID: e.ID, InputDigest: ReleaseDigest(e)}
 	return MatchPlan{write: p, match: match, item: item, Target: e.Title}, nil
 }
 
-// 点名先按原规则尝试具体版本；退到组级时只核对这张专辑及其对应状态。
-func (m *ModelMatcher) checkSelectedAlbum(ctx context.Context, e, proof catalog.CurationEvidence, snapshot MatchSnapshot, item curation.PendingItem, match MatchResult, finder sources.ReleaseFinder) (MatchResult, error) {
-	candidate := match.Candidates[0]
-	r := candidate.Release
-	confirmedGroup := false
-	media, _ := matchMedia(*r, len(e.DiscPositions()))
-	if mediaTrackCount(media) == len(e.Tracks) {
-		var err error
-		match, err = m.checkSelectedEdition(ctx, e, proof, snapshot, item, match)
-		if err != nil || match.Level == "release" {
-			return match, err
-		}
-		confirmedGroup = match.Status == "matched" && match.Level == "release_group"
+func selectedDetailError(want, got string, err error) error {
+	if errors.Is(err, sources.ErrNotFound) || err == nil && got == "" {
+		return operations.NotFound("not_found", "MusicBrainz 中没有所选编号 "+want)
 	}
-	if r.Group.ID == "" || confirmedGroup && match.GroupID == "" {
-		return MatchResult{}, selectedMismatch(proof, candidate, []string{"missing_group"}, snapshot, partialMismatch{})
+	if err == nil && got != want {
+		return sources.ErrUnavailable
 	}
-	if confirmedGroup {
-		match.Verification = nil
-		return match, nil
-	}
-	group, err := selectedSubsetMatch(proof, candidate, snapshot, match)
-	if err != nil && hasLocalMatchNames(e) {
-		if raw, rawErr := selectedSubsetMatch(e, candidate, snapshot, match); rawErr == nil {
-			group, err = raw, nil
-		}
-	}
-	if err != nil {
-		return MatchResult{}, err
-	}
-	for _, id := range tags(e.Tracks, "mb_release") {
-		if id == r.ID {
-			continue
-		}
-		tagged, err := found(finder.ReleaseByID(ctx, id))
-		if err != nil {
-			return MatchResult{}, err
-		}
-		if tagged.ID != "" && tagged.ID != id {
-			return MatchResult{}, sources.ErrUnavailable
-		}
-		if tagged.Group.ID != "" && tagged.Group.ID != r.Group.ID {
-			message := "文件标记的发行 " + id + " 属于发行组 " + tagged.Group.ID + "，点名的发行 " + r.ID + " 属于发行组 " + r.Group.ID + "（release_tag_mismatch）"
-			rejection := operations.Conflict("insufficient_corroboration", message)
-			rejection.Details = map[string]string{"conflicts": "release_tag_mismatch"}
-			return MatchResult{}, rejection
-		}
-	}
-	return group, nil
+	return err
 }
 
-func (m *ModelMatcher) checkSelectedEdition(ctx context.Context, e, proof catalog.CurationEvidence, snapshot MatchSnapshot, item curation.PendingItem, match MatchResult) (MatchResult, error) {
-	candidate := match.Candidates[0]
-	r := candidate.Release
-	editionEvidence := proof
-	if match.Status != "matched" && hasLocalMatchNames(e) {
-		if raw := decideAlbum(e, "search", []sources.Release{*r}, snapshot); raw.Status == "matched" {
-			editionEvidence, match = e, raw
+func checkSelectedTrackLinks(e catalog.CurationEvidence, pairs []TrackPair) error {
+	tracks := make(map[string]catalog.CurationTrack, len(e.Tracks))
+	for _, t := range e.Tracks {
+		tracks[t.ID] = t
+	}
+	for _, pair := range pairs {
+		t := tracks[pair.TrackID]
+		codes := linkConflicts(e, "track", t.ID, t.ExternalID, pair.RecordingID)
+		if slices.Contains(codes, "suppressed") {
+			message := fmt.Sprintf("第 %d 碟第 %d 首《%s》到外部录音 %s 的对应已标记为不再提出", t.Disc, t.Position, selectedValue(t.Title), pair.RecordingID)
+			err := operations.Conflict("suppressed", message)
+			err.Details = map[string]string{"conflicts": "suppressed"}
+			return err
+		}
+		if slices.Contains(codes, "existing_link") {
+			return operations.Conflict("already_matched", "曲目《"+selectedValue(t.Title)+"》已有录音对应 "+t.ExternalID+"，本次点名的录音为 "+pair.RecordingID)
 		}
 	}
-	if match.Status != "matched" {
-		if checked := selectedIdentifierMatch(e, *r, snapshot); checked.Status == "matched" {
-			editionEvidence, match = e, checked
-			match.Method = "search"
-		}
-	}
-	if match.Release == nil {
-		return match, nil
-	}
-
-	var positions comparison
-	positions.compareTracks(editionEvidence, "model", *r)
-	match.Verification = match.Candidates[0].Verification
-	if slices.Contains(positions.conflicts, "position_conflict") || match.Verification.Contradicted ||
-		slices.ContainsFunc(match.Pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
-		match.Release, match.Pairs, match.Level = nil, nil, ""
-		return match, nil
-	}
-	// 点名的地区版已逐轨核实，其余版本继续检查同组歧义。
-	if barcodeMismatch(e.Barcodes, r.Barcode) {
-		return match, nil
-	}
-	return m.checkModelEditions(ctx, editionEvidence, item, match)
-}
-
-func hasLocalMatchNames(e catalog.CurationEvidence) bool {
-	return e.LocalTitle != "" || e.LocalArtist != "" || slices.ContainsFunc(e.Tracks, func(t catalog.CurationTrack) bool { return t.LocalTitle != "" || t.LocalArtist != "" })
-}
-
-// 名字核对不足时，已有版本标识可以按后台同一条规则重新核对本次详情。
-func selectedIdentifierMatch(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) MatchResult {
-	rows := []sources.Release{r}
-	if ids := tags(e.Tracks, "mb_release"); len(ids) == 1 && ids[0] == r.ID {
-		return decideAlbum(e, "tag_id", rows, snapshot)
-	}
-	if tocs := DiscTOCs(e); len(tocs) > 0 && !slices.ContainsFunc(tocs, func(toc sources.DiscTOC) bool {
-		id, err := musicbrainz.DiscID(toc)
-		return err != nil || !slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return slices.Contains(m.DiscIDs, id) })
-	}) {
-		return decideAlbum(e, "disc_id", rows, snapshot)
-	}
-	q := curation.ReleaseSearch{Barcodes: e.SearchBarcodes(), CatalogNumber: e.Authenticity["catalog_number"].SearchValue(e.CatalogNumber), Label: e.Authenticity["label"].SearchValue(e.Label)}
-	if hits, method := identifierHits(q, rows); len(hits) > 0 {
-		return decideAlbum(e, method, rows, snapshot)
-	}
-	if snapshot.CandidateSetComplete && !snapshot.Unverified && len(snapshot.RecordingIDs) > 0 && (snapshot.Method == "acoustid" || snapshot.Method == "isrc") {
-		return decideAlbum(e, snapshot.Method, rows, snapshot)
-	}
-	return MatchResult{}
+	return nil
 }

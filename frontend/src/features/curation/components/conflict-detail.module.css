@@ -236,12 +236,6 @@
   font-size: var(--fs-12);
 }
 
-.errorRow td {
-  padding-top: 0;
-  color: var(--color-warning);
-  font-size: var(--fs-13);
-}
-
 .showAll {
   display: inline-flex;
   gap: 4px;

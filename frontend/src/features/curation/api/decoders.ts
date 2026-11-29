@@ -219,10 +219,10 @@ export const MATCH_RESULT_STATUSES = ["matched", "unmatched", "conflict"] as con
 export type MatchResultStatus = (typeof MATCH_RESULT_STATUSES)[number];
 // checked_at 是最近一次成功查询的时刻（UTC），历史记录不知道时为 null；reason 为 candidates_revoked 时表示候选都被撤销或被别的专辑占用；
 // conflicts 是冲突在哪的代码（例如 track_count、duration_mismatch）。
-// 有冲突时列出几张都对得上的候选，管理员挑一张（会重新做结构核对）；snapshot_id 是提交挑选时要带的这次候选快照。
+// 有冲突时列出几张都对得上的候选，管理员挑一张直接写成对应；snapshot_id 是提交挑选时要带的这次候选快照。
 const matchCandidateDecoder = d.object({
   source: d.string({ min: 1, max: 100 }),
-  // 单曲专辑的冲突候选是录音（recording），挑选时按单曲核对。
+  // 单曲专辑的冲突候选是录音（recording），挑选时直接写到该曲目。
   entity: d.oneOf(["release", "release_group", "recording"] as const),
   external_id: d.uuid(),
   title: d.string({ max: 1000 }),

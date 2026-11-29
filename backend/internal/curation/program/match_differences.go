@@ -74,6 +74,24 @@ func (c comparison) trackIdentityProven(e catalog.CurationEvidence, r sources.Re
 	return !slices.Contains(c.conflicts, "acoustid_mismatch") && !slices.Contains(c.conflicts, "isrc_mismatch") && !slices.Contains(c.conflicts, "isrc_recording_mismatch")
 }
 
+func relatedEditionTitle(local string, scanTerms []string, titles ...string) bool {
+	titleKey := func(s string) string {
+		for {
+			s = relaxedTitle(s, scanTerms...)
+			suffix := scanTermSuffix.FindStringIndex(s)
+			if suffix == nil || suffix[0] == 0 {
+				return looseKey(s)
+			}
+			s = strings.TrimSpace(s[:suffix[0]])
+		}
+	}
+	local = titleKey(local)
+	return local != "" && slices.ContainsFunc(titles, func(s string) bool {
+		remote := titleKey(s)
+		return remote != "" && (strings.Contains(local, remote) || strings.Contains(remote, local))
+	})
+}
+
 var volumeNumber = regexp.MustCompile(`(?i)\bvol\.?\s+([0-9]+)\b`)
 var recordingTitleSeparator = regexp.MustCompile(`[:：]| \p{Pd} `)
 

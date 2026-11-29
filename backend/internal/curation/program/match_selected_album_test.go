@@ -85,20 +85,6 @@ func TestPrepareSelectedAlbumRecordingDifferences(t *testing.T) {
 		requireAcceptedAlbumDifferences(t, plan.match.AcceptedDifferences, "track_count")
 	})
 
-	t.Run("条码命中的具体版本仍拒绝录音反证", func(t *testing.T) {
-		e, r, snapshot := selectedAlbumRecordingDifferences(5, 5)
-		e.Barcodes = []string{r.Barcode}
-		got := selectedIdentifierMatch(e, r, snapshot)
-		wantMatch(t, got, "uncertain", "acoustid_mismatch", "recording_tag_mismatch", "track_tag_mismatch")
-		if got.Method != "barcode" || got.Level != "" || got.Release != nil || len(got.Pairs) != 0 {
-			t.Fatalf("条码只能确定候选版本，录音冲突应阻止具体版本匹配，实际 %+v", got)
-		}
-		requireAcceptedAlbumDifferences(t, got.AcceptedDifferences)
-		if len(got.Candidates) != 1 || got.Candidates[0].Verification == nil {
-			t.Fatalf("应保留候选核对证据：%+v", got.Candidates)
-		}
-		requireAcceptedAlbumDifferences(t, got.Candidates[0].Verification.AcceptedDifferences, "isrc_mismatch")
-	})
 }
 
 func requireAcceptedAlbumDifferences(t *testing.T, got []string, want ...string) {

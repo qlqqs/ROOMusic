@@ -41,6 +41,11 @@ type MatchResult struct {
 	Release                                       *sources.Release
 	Recording                                     *sources.Recording
 	Pairs                                         []TrackPair
+	SelectedTrackIDs                              map[string]string `json:"selected_track_ids,omitempty"`
+}
+
+func (m MatchResult) canFillTrackFields() bool {
+	return m.Rule == "selected" || m.Method != "model" || m.RepresentativeID != ""
 }
 
 func (m MatchResult) reviewEdition() bool {

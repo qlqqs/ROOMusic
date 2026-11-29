@@ -679,7 +679,7 @@ func (m *ModelMatcher) ResumeConfirmation(ctx context.Context, item curation.Pen
 	} else if s.Match.Level == "release_group" {
 		write.fields = groupFields(before, s.Match)
 	}
-	if s.Match.Release == nil && (s.Match.Method != "model" || s.Match.RepresentativeID != "") {
+	if s.Match.Release == nil && s.Match.canFillTrackFields() {
 		write.tracks = planTrackFields(before, s.Match)
 		write.trackTitleSource = s.Match.RepresentativeID
 	}

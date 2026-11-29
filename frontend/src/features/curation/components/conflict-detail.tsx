@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, ChevronRight, EyeOff, ExternalLink, Folder, Layers, RotateCcw, Undo2 } from "lucide-react";
 import { Fragment, useState } from "react";
-import { failureOf } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, FailureNotice, IconLink, Notice, Skeleton, StatusTag, TextArea, ToastButton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
@@ -55,7 +54,7 @@ function candidateName(candidate: MatchCandidateDTO): string {
     .join(" ");
 }
 
-type PickState = { pending: string | null; picked: string | null; failed: { externalId: string; corroboration: boolean } | null };
+type PickState = { pending: string | null; picked: string | null; failed: string | null };
 
 /** 候选表：组有几个版本时可以展开收起（含和本地曲数相同的版本的组默认展开）；悬停或聚焦一行时，曲数和本地不同就把本地的曲数标出来。 */
 function CandidateTable({
@@ -102,30 +101,19 @@ function CandidateTable({
     if (pick.pending === candidate.external_id) {
       return (
         <span className={styles.pending} role="status">
-          正在核对…
+          正在写入…
         </span>
       );
     }
-    return <Button variant="icon" icon={<Check size={16} />} label={`选这一版：${name}`} tooltip="选这一版（会重新核对曲目结构再写入）" disabled={busy} onClick={() => onPick(candidate)} />;
+    return <Button variant="icon" icon={<Check size={16} />} label={`选这一版：${name}`} tooltip="选这一版" disabled={busy} onClick={() => onPick(candidate)} />;
   };
-
-  const failureRow = (candidate: MatchCandidateDTO) =>
-    pick.failed?.externalId === candidate.external_id && pick.failed.corroboration ? (
-      <tr className={styles.errorRow}>
-        <td colSpan={5} role="alert">
-          {local.trackCount === null || candidate.track_count === local.trackCount
-            ? "这一版的曲目结构和本地对不上，没有写入。"
-            : `这一版有 ${formatCount(candidate.track_count)} 首，本地是 ${formatCount(local.trackCount)} 首，曲目结构对不上，没有写入。`}
-        </td>
-      </tr>
-    ) : null;
 
   const candidateRow = (candidate: MatchCandidateDTO, title: string | null) => {
     if (collapsed && pick.picked !== candidate.external_id) return null;
     const titleDiffers = title !== null && !sameText(title, local.title);
     return (
       <Fragment key={candidate.external_id}>
-        <tr className={styles.row} data-state={pick.picked === candidate.external_id ? "picked" : pick.failed?.externalId === candidate.external_id ? "failed" : undefined} {...hoverProps(candidate)}>
+        <tr className={styles.row} data-state={pick.picked === candidate.external_id ? "picked" : pick.failed === candidate.external_id ? "failed" : undefined} {...hoverProps(candidate)}>
           <td className={styles.titleCell} data-sub={title === null ? "" : undefined}>
             {title === null ? (
               <span className={styles.muted}>{versionLabel(candidate)}</span>
@@ -145,8 +133,7 @@ function CandidateTable({
           </td>
           <td className={styles.action}>{pickCell(candidate)}</td>
         </tr>
-        {failureRow(candidate)}
-      </Fragment>
+              </Fragment>
     );
   };
 
@@ -337,8 +324,8 @@ function useRecheck({ releaseId, checkedAt }: { releaseId: string; checkedAt: st
 
 /**
  * 一张有冲突的专辑：左边本地卡片（封面、曲数、年份、介质、目录），右上是“打开这张专辑”和“重新查询”；下面是候选表，
- * 和本地对不上的值（曲数、标题）用金色虚线标出。选一版会重新核对曲目结构再写入：进行中那一行写“正在核对…”，
- * 通过后其余候选收起、提示里有“在操作记录里查看”与“下一项”；对不上时就在那一行下面说明，没有写入。
+ * 和本地对不上的值（曲数、标题）用金色虚线标出。选一版直接写成对应，不再核对：进行中那一行写“正在写入…”，
+ * 写好后其余候选收起、提示里有“在操作记录里查看”与“下一项”。
  * 同组几个版本分不出时，组行上的“按组对应”先预览（认到哪一层、会改动几个字段）再确认，只认到外部专辑。
  * 哪一版都对不上时“确认不对应…”，写下理由后不再列为待处理，本地文件变了才重新识别；成功提示与已忽略的详情里都能撤销。
  * item 是列表里的这一项；不在当前页（例如直接打开的地址）时读这张专辑的识别结论。
@@ -362,12 +349,10 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
     artist: release.data?.album_artist ?? release.data?.artist ?? item?.artist ?? "",
     trackCount: release.data?.track_count ?? null,
   };
-  const failure = select.isError ? failureOf(select.error) : null;
-  const corroboration = failure?.kind === "http" && failure.code === "insufficient_corroboration";
   const pick: PickState = {
     pending: select.isPending ? select.variables.externalId : null,
     picked: select.isSuccess ? select.variables.externalId : null,
-    failed: select.isError ? { externalId: select.variables.externalId, corroboration } : null,
+    failed: select.isError ? select.variables.externalId : null,
   };
   // 选定、按组对应、确认不对应与撤销的结果弹在顶部；成功带“在操作记录里查看”或“撤销”，有下一项时带“下一项”。
   const next = onNext === undefined ? null : <ToastButton onClick={onNext}>下一项</ToastButton>;
@@ -380,8 +365,7 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
   useMutationToast(select, {
     key: TOAST_KEY,
     success: () => ({ tone: "success", message: "已选这一版，封面、歌词与信息会在后台补上。", action: <>{operationsLink}{next}</> }),
-    // 证据不够时在候选行里说明，不弹。
-    failure: corroboration ? false : { messages: staleMessages },
+    failure: { messages: staleMessages },
   });
   useMutationToast(external.apply, {
     key: TOAST_KEY,

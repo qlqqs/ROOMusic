@@ -148,15 +148,15 @@
 
 `status: "matched"` 的结果还带 `release_summary: {external_id,title,artist,label,date,country,disc_count,track_count,local_disc_count,local_track_count,method}`，各键均可为 JSON null。优先读取当前对应所绑定的 `external_link` 操作，外部字段缺失时查该结论保存的发行快照；核对时的本地碟曲数取操作记录，历史无记录时为 null。`external_id` 为已对应的具体发行编号。仅认到组或录音时没有此编号，也没有外部发行碟曲数。属于一张唱片的数个标签条目指向同一厂牌时给该厂牌，厂牌有歧义时给 null。`method` 沿用对应原来的标识，例如 `acoustid` 或 `artist_credit`。其他状态省略 `release_summary`。
 
-冲突结果写入 `curation_release_match_results.candidates` 时最多保留 50 条，与前端 `matchCandidateDecoder` 的上限一致。单组按原顺序截取，多组按组首次出现的次序轮流取，每组内部保留原顺序。超过 50 组时展示前 50 组的各一条。快照标识按完整的可选候选计算。管理员从显示的候选中挑选，程序核对 `snapshot_id` 和已保存的候选，再读取详情核对。存储中的原始候选继续供管理员挑选时核验。
+冲突结果写入 `curation_release_match_results.candidates` 时最多保留 50 条，与前端 `matchCandidateDecoder` 的上限一致。单组按原顺序截取，多组按组首次出现的次序轮流取，每组内部保留原顺序。超过 50 组时展示前 50 组的各一条。快照标识按完整的可选候选计算。管理员从显示的候选中挑选，程序核对 `snapshot_id` 和已保存的候选，再按选中的编号读取详情。
 
 上述两个 GET 接口的候选只输出 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
 
-`POST /api/v1/admin/curation/releases/{id}/match-selection` 接受 `{source,snapshot_id,external_id}`，要求 `Idempotency-Key`。后端在发行锁内重新读取快照、候选、外部发行和本地证据，选择必须仍是当前候选并通过结构核对。摘要、文件、来源结果或候选发生变化返回 `409 item_stale`，选择无法满足结构核对的独立佐证返回 `409 insufficient_corroboration`，选择已被撤销或同值已标记时步骤内部跳过，不返回 `nothing_to_apply`。成功响应是更新后的匹配结果并包含实际 `operation_ids`。
+`POST /api/v1/admin/curation/releases/{id}/match-selection` 接受 `{source,snapshot_id,external_id}`，要求 `Idempotency-Key`。后端在发行锁内重新读取快照、候选、外部发行和本地证据，选择必须仍是当前候选。摘要、文件、来源结果或候选发生变化，或已确认不对应时，返回 `409 item_stale`。已标记为“不再提出”的对应返回 `409 suppressed`。成功响应是更新后的匹配结果并包含实际 `operation_ids`。
 
 管理员用 `POST /api/v1/admin/curation/releases/{id}/match-dismissal` 确认不对应。正文为 `{source:"musicbrainz",snapshot_id,reason}`，理由去除首尾空白后须为 1～1000 字。服务端在治理事务中校验冲突快照、整理资格和当前文件摘要。过期返回 `409 item_stale`，不同键重复确认返回 `409 conflict`。`Idempotency-Key` 必填，同键同义回放原收据 `{operation_id}`。单操作撤销仅删除该操作拥有的确认记录。
 
-外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名版本符合下文的部分覆盖条件或组内版本不可区分时落到 `release_group`，完整曲表可区分版本时落到 `release`。撤销拥有该对应的操作后恢复先前冲突。
+外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名发行直接写到所选版本，层级为 `release`，同时保存其发行组编号。撤销拥有该对应的操作后恢复先前冲突。
 
 管理员也可在聊天或 MCP 中用 `match_release_external` 指定 MusicBrainz 编号。工具输入为 `{release_id,entity,mbid}`。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行重新取详情，使用与人工选候选相同的发行锁，同时绑定文件摘要、发行证据摘要、工作状态及代次。
 
@@ -167,22 +167,19 @@
 | 已有版本或组级对应，或单轨散曲已有录音对应 | `already_matched`，先用 `revert_operation` 撤销 |
 | 所选编号的外部对应已被撤销并标记 | `suppressed`，到自动整理设置的“不再提出”中清除 |
 | UUID 无效、类型无效、专辑选录音或散曲选发行 | `invalid_input` |
-| 最新详情缺少结构佐证或出现反证 | `insufficient_corroboration`，消息显示曲目位置、字段与可用的本地和外部值，原因码保留在错误详情中 |
-| 核对期间文件、发行证据、资格或工作结论变化 | `item_stale`，重新读取 |
+| 所选编号查无详情 | `not_found` |
+| 已确认不对应，或点名期间文件、发行证据、资格或工作结论变化 | `item_stale`，重新读取 |
 | 同一操作者用同一幂等键请求其他目标 | `idempotency_conflict` |
 
-外部匹配页与管家的预览、执行都重新读取点名版本的详情，复用第 2.3 节的部分曲表规则及本地整理文字。部分对应只写该本地发行的 `release_group_match`，预览字段改动为空，撤销恢复原冲突。手动点名退到组级时，对点名的完整曲表复用第 2.2 节的多数录音判定和差异记录。未达标时再核对专辑名和专辑艺人，接受本地整理后的名称、版本后缀、盒装标题和有共同艺人的合作署名。对应部分逐首核对碟号及明确的曲序。同一位置的 ISRC 吻合、当前文件的声纹等识别结果命中外部录音、或文件录音编号等于外部录音编号，均可独立证实该曲。缺少这些正向标识时，曲名和时长须吻合。本地单碟合并了外部多碟时，以及本地曲序来自推断时，按全局顺序逐首核对。实际采用的碟布局差异及推断曲序记入 `accepted_differences`。
+人工或管家选定 MusicBrainz 编号后，以该编号的最新详情建立对应，规则记为 `selected`。点名发行始终对应到该发行，版本字段按现有规则补空。曲名、艺人、时长、ISRC、声纹、碟曲数及文件中的发行或发行组标签差异均不影响点名。
 
-- `partial_superset` 适用于本地加曲版，外部全部曲目与本地开头依序吻合，加曲全在末尾。
-- `partial_subset` 适用于本地只保留部分曲目，配到的外部位置连续，群星合辑还须逐曲核对署名。
-- 完整曲表按曲名与时长回退到 `release_group` 时执行同样核对。曲数、ISRC、文件录音及曲目编号、AcoustID、条码、目录号、介质、光盘编号等版本差异记入 `accepted_differences`。
-- 文件标记其他发行时读取该编号的发行组，同组版本可以关联，查明属于其他组时拒绝。用户抑制、发行或组的已有对应冲突照常拒绝。具体版本与录音对应继续使用原有反证规则。
+配对时按碟号和曲序排列本地曲目与外部音频曲目。碟数相同时逐碟处理，曲数相同的碟按位置配对，其余碟按放宽曲名的最长公共子序列配对。碟数不同时先将两侧按全局顺序拉平，再按同一曲名规则配对。本地占位曲名只参与位置配对。未配上或外部缺少录音编号的曲目只随专辑建立发行对应。计划中的对应遇到抑制或已被其他编号占用时拒绝写入。
 
-管家查明外部有这张专辑时用 `match_release_external` 点名发行。专辑名、艺人、曲序或发行组标签构成专辑层面的反证时，可提议 `api_dismiss_match_conflict` 并在 `reason` 写明依据。已证实是同张专辑而被匹配规则挡住时，保留冲突，说明规则限制及本地资料无需改动。遇到“不再提出”时先用 `api_list_operations` 按 `release_id` 查明撤销操作及被撤销的对应，再向用户说明。只有本地证据表明确有错时才请用户修正。查明外部没有这张专辑且现有候选均属别的专辑时也可提议确认不对应。
+管家查明外部有这张专辑时用 `match_release_external` 点名发行。专辑名、艺人、曲序或发行组标签构成专辑层面的反证时，可提议 `api_dismiss_match_conflict` 并在 `reason` 写明依据。遇到“不再提出”时先用 `api_list_operations` 按 `release_id` 查明撤销操作及被撤销的对应，再向用户说明。只有本地证据表明确有错时才请用户修正。查明外部没有这张专辑且现有候选均属别的专辑时也可提议确认不对应。
 
-管家点名无需冲突待定项。完整曲表按现有版本结构核对，无法区分同组版本时保留组级结论、公共署名及可证实的组级字段。`recording` 仅用于 `loose_unknown` 的单轨发行，核对曲名、艺人、时长及本地编号后对应到曲目。精确版本、发行组和录音的结果层级分别是 `release`、`release_group` 和 `recording`。
+管家点名无需冲突待定项。`recording` 仅用于 `loose_unknown` 的单轨散曲，按所选录音编号直接对应到本地曲目，结果层级为 `recording`。
 
-对应、自动字段、归组和结案在同一事务提交，各治理步骤保留独立的可撤销操作。聊天或 MCP 来源保留会话、方案或令牌标识，写入方为 `source/steward`。页面来源使用 `source/musicbrainz`。返回实际对应的 `matched_mbid`、首条 `operation_id` 及全部 `operation_ids`，同键同输入回放原收据。结案把发行状态置为 `matched`，代次加一，使用当前 `MatchRuleVersion`，结束等待的发行与录音识别项。在途识别提交时仍须核对原摘要。
+对应、自动字段、归组和结案在同一事务提交，各治理步骤保留独立的可撤销操作。聊天或 MCP 来源保留会话、方案或令牌标识，写入方为 `source/steward`，依据为“管家选定”。页面来源使用 `source/musicbrainz`，依据为“人工选定”。返回实际对应的 `matched_mbid`、首条 `operation_id` 及全部 `operation_ids`，同键同输入回放原收据。结案把发行状态置为 `matched`，代次加一，使用当前 `MatchRuleVersion`，结束等待的发行与录音识别项。在途识别提交时仍须核对原摘要。
 
 管家操作没有程序批次，`LoadProgramChanges` 的 `OtherOperation` 会触发队列重新投影。程序维护按现有对应补署名、艺人和适用的封面、歌词；管家写入的自动署名字段按版本对应操作派生的键核对来源，复用字段署名回填。管理员点名执行独立于后台总开关，仍须通过 MusicBrainz 来源开关和扫描闸门。后台运行后才执行后续补齐。
 
@@ -217,7 +214,7 @@
 
 认到具体版本时，发行字段按两次 `release_auto_correction` 写入。第一步补 `title`、`album_artist`、`year`，第二步补 `label`、`catalog_number`、`barcode`、`edition`。版本说明取 MusicBrainz 发行的 `disambiguation`。各步检查本来源的同值及抑制标记，有实际写入才产生记录。管理员可单独撤销第二步，保留第一步及外部对应。
 
-“放宽规则匹配”按当前可见发行去重。计入 MusicBrainz 自动匹配到版本或发行组、且接受过至少一项软差异、因同组多版均通过而认组，或因 ISRC 分散转查命中具体版本后只认组的发行。按模型线索自动查证的结果也计入。管理员选定及管家聊天、MCP 点名的对应继续归原来源。已撤销的对应从列表和计数中移除。“版本存疑”指接受的差异含 `barcode_mismatch`、`catalog_mismatch`、`media_format_mismatch` 中的至少一个、同组多版通过后认到组，或 ISRC 分散转查命中具体版本后只认组。只有文字差异的版本仍可列入“全部”。只有部分曲目吻合而认组时，也须满足上述纳入条件。
+“放宽规则匹配”按当前可见发行去重。计入 MusicBrainz 自动匹配到版本或发行组、且接受过至少一项软差异、因同组多版均通过而认组，或因 ISRC 分散转查命中具体版本后只认组的发行。按模型线索自动查证的结果也计入。人工选定及管家聊天、MCP 点名的对应不计入“放宽规则匹配”。已撤销的对应从列表和计数中移除。“版本存疑”指接受的差异含 `barcode_mismatch`、`catalog_mismatch`、`media_format_mismatch` 中的至少一个、同组多版通过后认到组，或 ISRC 分散转查命中具体版本后只认组。只有文字差异的版本仍可列入“全部”。只有部分曲目吻合而认组时，也须满足上述纳入条件。
 
 以下路径均在 `/api/v1/admin/curation` 下，成功返回 HTTP 200。读取需管理员会话，写入同时校验同源。
 

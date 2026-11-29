@@ -11,7 +11,7 @@ import (
 
 func MatchReleaseExternal(m *program.ModelMatcher) tool.Definition {
 	return tool.Definition{
-		Name: "match_release_external", Description: "核对本地发行和 MusicBrainz 编号并建立可撤销的对应。专辑使用 release，单轨散曲使用 recording。部分对应或无法区分版本时只认到发行组。",
+		Name: "match_release_external", Description: "将本地专辑直接对应到选定的 MusicBrainz 发行（release），或将单轨散曲对应到选定的录音（recording）。对应可撤销。",
 		MinRole: tool.RoleAdmin, Scope: tool.ScopeShared, Revertible: true, Untrusted: true,
 		Input:  json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"release_id":` + idSchema + `,"mbid":` + idSchema + `,"entity":{"type":"string","enum":["release","recording"]},"basis":{"type":"object","additionalProperties":false,"required":["source","note"],"properties":{"source":{"type":"string","enum":["local","external","mixed"]},"note":{"type":"string","maxLength":4096}}}},"required":["release_id","entity","mbid"]}`),
 		Output: json.RawMessage(`{"type":"object"}`),

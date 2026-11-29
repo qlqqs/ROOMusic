@@ -11,7 +11,7 @@ function candidateFacts(candidate: MatchCandidateDTO): string {
 }
 
 /**
- * 有冲突时几张都对得上的候选（ADR 0009 第 6.3 节）：每张一行，行尾“选这一版”。选中的会重新做结构核对再写入；
+ * 有冲突时几张都对得上的候选（ADR 0009 第 6.3 节）：每张一行，行尾“选这一版”。选中的直接写成对应；
  * 不选就保持原样。整理页的“有冲突的专辑”和专辑详情的“外部识别”共用。
  */
 export function MatchCandidates({
@@ -49,11 +49,11 @@ export function MatchCandidates({
                 variant="icon"
                 icon={<Check size={16} />}
                 label={`选这一版：${name}`}
-                tooltip="选这一版（会重新核对曲目结构再写入）"
+                tooltip="选这一版"
                 disabled={select.isPending || select.isSuccess}
                 onClick={() => select.mutate({ source, snapshotId, externalId: candidate.external_id })}
               />
-              {pending === candidate.external_id ? <span className={styles.pending}>正在核对…</span> : null}
+              {pending === candidate.external_id ? <span className={styles.pending}>正在写入…</span> : null}
             </li>
           );
         })}
@@ -62,7 +62,7 @@ export function MatchCandidates({
         <FailureNotice
           error={select.error}
           context="write"
-          messages={{ item_stale: "候选已经变了，页面刷新后请再看一下。", insufficient_corroboration: "这一版的曲目结构和本地对不上，没有写入。" }}
+          messages={{ item_stale: "候选已经变了，页面刷新后请再看一下。" }}
         />
       ) : null}
     </>
