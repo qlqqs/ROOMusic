@@ -641,7 +641,8 @@ func releaseResult(out outcome) []byte {
 	if m.Fingerprint == "unavailable" {
 		r.SkippedSources = map[string]string{"acoustid": "fingerprint"}
 	}
-	if out.status == "conflict" || m.Snapshot.hasReleaseGroupSearch() {
+	if out.status == "conflict" || m.Snapshot.hasReleaseGroupSearch() ||
+		out.status == "unmatched" && m.Method == "isrc" && m.Status == "no_match" && len(m.Snapshot.RecordingIDs) > 0 {
 		r.Snapshot = &m.Snapshot
 	}
 	if m.Release != nil {
