@@ -37,6 +37,42 @@ func TestAdminQueuesSkill(t *testing.T) {
 	}
 }
 
+func TestAdminQueuesExternalMatchRejectionGuidance(t *testing.T) {
+	content, ok := skills.Read(identity.User{Role: "admin"}, "admin-queues")
+	if !ok {
+		t.Fatal("读不到 admin-queues 技能")
+	}
+	_, section, found := strings.Cut(content, "## 外部匹配（有冲突）\n")
+	if !found {
+		t.Fatal("缺少外部匹配小节")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	for _, tc := range []struct {
+		reason string
+		want   []string
+	}{
+		{"专辑名或艺人确实不符", []string{"api_dismiss_match_conflict", "反证"}},
+		{"规则未通过", []string{"保留冲突", "匹配规则", "本地资料无需修改", "无需逐曲核实"}},
+		{"不再提出", []string{"先用 `api_list_operations`", "release_id", "产生标记的撤销操作", "撤销的具体对应", "再向用户说明来由"}},
+		{"本地证据", []string{"确实有误", "才请用户修正", "字段和依据"}},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			for _, line := range strings.Split(section, "\n") {
+				if !strings.HasPrefix(strings.TrimSpace(line), "- ") || !strings.Contains(line, tc.reason) {
+					continue
+				}
+				for _, want := range tc.want {
+					if !strings.Contains(line, want) {
+						t.Errorf("处置说明 %q 缺少 %q", line, want)
+					}
+				}
+				return
+			}
+			t.Fatalf("外部匹配小节缺少对 %q 的处置", tc.reason)
+		})
+	}
+}
+
 func TestAdminQueuesToolReferences(t *testing.T) {
 	content, ok := skills.Read(identity.User{Role: "admin"}, "admin-queues")
 	if !ok {

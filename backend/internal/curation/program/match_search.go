@@ -214,7 +214,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 				if isrcs.hit {
 					isrcs.pages = prior
 					m, err := checkCandidates(ctx, f, e, "isrc", isrcs, opts)
-					if err != nil || !completeNames || !canFallbackToName(m, "list_truncated", "isrc_spread") {
+					if err != nil || !completeNames || !canSearchAfterAlbumISRC(m, names.Title, len(e.Tracks)) {
 						return m, err
 					}
 					truncated = &m
@@ -269,7 +269,19 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	}
 	m, err := textSearch(ctx, searchInput, mode, names, f, rf, opts.Artists, cursor)
 	if err == nil && truncated != nil {
-		if canFallbackToName(*truncated, "isrc_spread") {
+		empty := m.Status == "no_match" && len(m.Candidates) == 0
+		spread := canFallbackToName(*truncated, "isrc_spread")
+		countMismatch := truncated.Method == "isrc" && slices.Contains(truncated.Conflicts, "track_count")
+		switch {
+		case empty && (spread || countMismatch) && differentAlbumTitles(truncated.Candidates, names.Title):
+			// 发行层未匹配，仍保留这批文件查到的逐曲录音及两次查找的依据。
+			pages := m.Snapshot.Pages
+			m = newMatch("album", "isrc")
+			m.Snapshot = truncated.Snapshot
+			m.Snapshot.Pages = pages
+		case countMismatch:
+			return *truncated, nil
+		case spread:
 			if m.Status != "matched" && m.Status != "uncertain" {
 				return *truncated, nil
 			}
@@ -282,7 +294,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 				m.Release, m.Pairs = nil, nil
 				m.MultipleEditions = true
 			}
-		} else if m.Status == "no_match" && len(m.Candidates) == 0 {
+		case empty:
 			return *truncated, nil
 		}
 	}
@@ -292,6 +304,20 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 	m.Snapshot.Pages = append(prior, m.Snapshot.Pages...)
 	m.Fingerprint = fingerprint
 	return m, err
+}
+
+func differentAlbumTitles(candidates []Candidate, title string) bool {
+	return len(candidates) > 0 && !slices.ContainsFunc(candidates, func(c Candidate) bool {
+		return c.Title == "" || equivalentName(title, c.Title)
+	})
+}
+
+func canSearchAfterAlbumISRC(m MatchResult, title string, count int) bool {
+	if canFallbackToName(m, "list_truncated", "isrc_spread") {
+		return true
+	}
+	return m.Status == "uncertain" && slices.Contains(m.Conflicts, "track_count") && differentAlbumTitles(m.Candidates, title) &&
+		!slices.ContainsFunc(m.Candidates, func(c Candidate) bool { return c.TrackCount == 0 || c.TrackCount == count })
 }
 
 func canFallbackToName(m MatchResult, codes ...string) bool {
