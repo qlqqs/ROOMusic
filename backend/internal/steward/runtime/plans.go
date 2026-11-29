@@ -46,6 +46,7 @@ type PlanItem struct {
 	Changes        []tool.Change   `json:"changes"`
 	Revertible     bool            `json:"revertible"`
 	Basis          *tool.Basis     `json:"basis"`
+	Outcome        json.RawMessage `json:"outcome"`
 	Decision       string          `json:"decision"`
 	Result         json.RawMessage `json:"result,omitempty"`
 	OperationID    *string         `json:"operation_id,omitempty"`
@@ -109,10 +110,12 @@ func projectItem(item *PlanItem) {
 	item.Target = item.Preview.Target
 	item.Changes = item.Preview.Changes
 	var input struct {
-		Basis *tool.Basis `json:"basis"`
+		Basis   *tool.Basis     `json:"basis"`
+		Outcome json.RawMessage `json:"outcome"`
 	}
 	_ = json.Unmarshal(item.Input, &input)
 	item.Basis = input.Basis
+	item.Outcome = input.Outcome
 }
 
 // CheckPlanDecision 在模型配置准备之前检查方案快照；取舍事务会在锁内再次检查。

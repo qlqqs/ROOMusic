@@ -9,6 +9,7 @@ import (
 )
 
 type schema struct {
+	anyOf                []*schema
 	typ                  string
 	properties           map[string]*schema
 	required             []string
@@ -38,6 +39,22 @@ func compileSchemaNode(value any, path string) (*schema, error) {
 		value := object[keyword]
 		location := path + "." + keyword
 		switch keyword {
+		case "description":
+			if _, ok := value.(string); !ok {
+				return nil, fmt.Errorf("%s: expected a string", location)
+			}
+		case "anyOf":
+			entries, ok := value.([]any)
+			if !ok || len(entries) == 0 {
+				return nil, fmt.Errorf("%s: expected a nonempty array of schemas", location)
+			}
+			for i, entry := range entries {
+				child, err := compileSchemaNode(entry, fmt.Sprintf("%s[%d]", location, i))
+				if err != nil {
+					return nil, err
+				}
+				compiled.anyOf = append(compiled.anyOf, child)
+			}
 		case "type":
 			typ, ok := value.(string)
 			if !ok || !supportedType(typ) {

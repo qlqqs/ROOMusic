@@ -16,6 +16,10 @@ min_role: admin
 
 ## 元数据问题
 
+修改字段或标为已核对时都填 outcome，可用 field 写中文字段名。保留现值选 `kind=keep`，改用外部写法选 `kind=adopt`，给出新值选 `kind=set`。三者都填 current，后两者还要填 next。adopt 可用 source 标明来源。需要用户先操作时选 `kind=step`，用祈使句填 step，后续操作可填 then。
+
+例如用 `review_release_issue` 将曲目艺人标为已核对，保留现值“纸屿”，外部写作“紙嶼”，填写 `"outcome":{"kind":"keep","field":"曲目艺人","current":"纸屿","other":"紙嶼","source":"MusicBrainz"}`。
+
 1. 用 `list_release_issues` 按 `status=open` 列出待处理版本。沿用用户的类别筛选。全部字段用 `fields`，扫描拿不准用 `uncertain`，模型与外部不一致用 `model_external_mismatch`，模型修正未通过核对用 `model_rejected`，归组冲突用 `grouping`，缺失曲目用 `missing_tracks`。没有类别筛选时遍历全部待处理版本。
 2. 用 `get_release_issues` 看该版本每项问题的现值、候选、状态和核对依据。用 `get_release`、`get_release_evidence` 看曲表和字段来历，曲目级字段再用 `get_track`。对属于当前筛选且仍待处理的问题逐项查证。
    - **拿不准的字段**。比对标签原文、CUE、NFO 与当前值和候选。证据明确且字段可编辑时，用 `correct_release` 或 `correct_track` 修正相应层级。证据支持现值且该问题可核对时，用 `review_release_issue`，传回该条目的 `issue` 和 `basis` 令牌（作为 `basis_token`），以及详情里的发行版本号。

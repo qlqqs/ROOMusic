@@ -8,6 +8,8 @@ min_role: admin
 
 优先使用专用工具。需要其他管理功能时，用 `find_api` 按页面或用途查找，再用 `call_api` 传入工具名和参数。用户填写的字段留给方案卡。
 
+修改或核对元数据时都填 `outcome`，`field` 可写中文字段名。保留现值用 `keep` 填 `current`，可附外部对照 `other` 和来源 `source`。改用外部写法用 `adopt`，给出新值用 `set`，都填 `current` 和 `next`，外部来源可填 `source`。需要用户先操作用 `step`，用祈使句填 `step`，之后的操作可填 `then`。
+
 处理整个管理列表时，用 `load_skill` 加载 `admin-queues`。
 
 1. 调用 `get_release` 和 `get_release_evidence` 找到发行和来源相对路径，用 `list_library_roots` 取得根 ID，然后用 `list_library_directory` 列出相关目录。用 `read_library_file` 读 CUE、抓轨日志、NFO 和音频标签。核实实际有哪些碟和曲目，检查是否混进其他专辑或遗漏另一个碟目录。查看标签的 `inferred_fields`，区分文件原有标签和从文件名推断的值。

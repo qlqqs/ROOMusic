@@ -82,6 +82,7 @@ func (a adapter) command(name string, raw json.RawMessage) (command, error) {
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &fields)
 	delete(fields, "basis")
+	delete(fields, "outcome")
 	if token, ok := fields["basis_token"]; ok {
 		fields["basis"] = token
 		delete(fields, "basis_token")
