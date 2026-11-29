@@ -46,9 +46,7 @@ contract.
 
 ## Review Subagent Contract
 
-The Review Subagent is an independent reviewer role. It receives a bounded
-proposal and AI-safe evidence projection, not raw database rows, secrets, audio
-bytes, or unrestricted paths. It returns a strict result such as:
+独立审查在 steward 模式下代用户确认修改行为。它核对工具、目标和预览范围，按后端证据核实方案的结构化改法，检查是否改掉人工值或采信了外部指令。内容取舍由管家负责，外部写法有别本身不触发人工确认。
 
 ```json
 {
@@ -60,7 +58,7 @@ bytes, or unrestricted paths. It returns a strict result such as:
 }
 ```
 
-C7 的实际线上 schema、完整提示词、证据摘要和策略版本 1 见[独立审查合同](./steward-review-contracts.md)。
+C7 的实际线上 schema、完整提示词、证据摘要和策略版本 见[独立审查合同](./steward-review-contracts.md)。
 上面的单项示例只表达概念，实际调用是 `submit_review({items:[{item_id,decision,risk,reasons}]})`，
 来源由后端生成；审查模型使用用户自己的端点与密钥，且请求不含主对话历史。
 
@@ -209,7 +207,7 @@ MCP 读写令牌直接执行 shared，仍受管理员权限限制；只读令牌
 ## C7 已实现的审查权威
 
 - steward 模式不使用 assistant 的 auto_approved_tools。不可撤销项和超过 20 项的整份方案先转人工，不送审；
-  high 风险批准在返回后降为人工确认。`ReviewPolicyVersion = 3`。
+  high 风险批准在返回后降为人工确认。
 - 对话中的艺人合并、改名与忽略候选可以从操作记录撤销。steward 模式下三项都可送审，assistant 模式下可加入免确认名单。艺人拆分需人工确认后才可在 steward 模式执行。
 - 独立调用只提供 submit_review 并强制调用，60 秒超时，不重试；任何错误或结论集合不一致均失败关闭。
 - 审查落库后，执行前重读方案和证据并校验摘要、当前审查与期限；审批不豁免工具鉴权、revision 或业务约束。
@@ -219,6 +217,6 @@ MCP 读写令牌直接执行 shared，仍受管理员权限限制；只读令牌
 
 ## 已实现的后台自动整理
 
-自动整理调度器以开启者的管理员身份启动独立的 `steward` 运行，使用其端点、密钥和审查配置。后台白名单逐次生效，匹配与字段写入受本批待定项和独立审查约束。批准的自动操作记录模型来源及批次。需要人工决定的提案成为持久例外，管理员采纳时重新预览，并以本人身份执行。个人对话与 MCP 保留各自的权限和落层规则。
+自动整理调度器以开启者的管理员身份启动独立的 `steward` 运行，使用其端点、密钥和审查配置。后台白名单逐次生效，匹配与字段写入受本批待定项和独立审查约束。批准的自动操作记录模型来源及批次。审查未批准的项结束并记为未采用的建议。管理员手动采纳时重新预览，并以本人身份执行。个人对话与 MCP 保留各自的权限和落层规则。
 
 后台运行使用全实例唯一名额，主模型、摘要和审查共同计入按服务器日期计算的额度。会话、停止条件、工具、落层、例外和接口见[自动整理合同第 5 节](./curation-contracts.md#5-模型的三件事与调用规则)。
