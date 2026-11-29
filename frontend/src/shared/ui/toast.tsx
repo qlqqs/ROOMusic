@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react";
-import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { describeFailure, failureOf, type FailureContext } from "../api";
 import { Button } from "./button";
 import { RequestIdButton } from "./notice";
@@ -161,26 +161,57 @@ export function useToastItem(): ToastItemControls {
 }
 
 /**
+ * 提示里的按钮外观：一行里的小按钮，第一个实心，其后的和链接是淡色文字按钮。
+ * 不关提示，适合做完后用 useToastItem 把提示换成结果的按钮（如撤销操作）。
+ */
+export function ToastAction({ onClick, busy = false, icon, children }: { onClick: () => void; busy?: boolean; icon?: ReactNode; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={styles.actionButton}
+      aria-busy={busy ? true : undefined}
+      onClick={() => {
+        if (!busy) onClick();
+      }}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+/**
  * 提示里的按钮（撤销、重试、扫描）：先关掉所在的提示再做，新的结果另弹一条。
- * 同一个按钮也用在对话框的行内提示里，那里没有提示可关。
+ * 同一个按钮也用在对话框的行内提示里，那里没有提示可关，按普通按钮显示。
  */
 export function ToastButton({ onClick, variant, icon, children }: { onClick: () => void; variant?: "primary" | "secondary"; icon?: ReactNode; children: ReactNode }) {
   const toast = useContext(ToastItemContext);
+  if (toast !== null) {
+    return (
+      <ToastAction
+        {...(icon === undefined ? {} : { icon })}
+        onClick={() => {
+          toast.dismiss();
+          onClick();
+        }}
+      >
+        {children}
+      </ToastAction>
+    );
+  }
   return (
-    <Button
-      {...(variant === undefined ? {} : { variant })}
-      {...(icon === undefined ? {} : { icon })}
-      onClick={() => {
-        toast?.dismiss();
-        onClick();
-      }}
-    >
+    <Button {...(variant === undefined ? {} : { variant })} {...(icon === undefined ? {} : { icon })} onClick={onClick}>
       {children}
     </Button>
   );
 }
 
 const icons = { info: Info, success: CircleCheck, warning: TriangleAlert, error: CircleAlert } as const;
+
+/** 收起时后面每条露出的高度与缩小比例；展开时相邻两条的间距。 */
+const PEEK = 10;
+const SHRINK = 0.05;
+const GAP = 8;
 
 function durationOf(item: ToastItem): number | null {
   if (item.duration !== undefined) return item.duration;
@@ -190,26 +221,50 @@ function durationOf(item: ToastItem): number | null {
 }
 
 /**
- * 顶部居中的短时提示，最多同时三条，新的在下面。成功与说明几秒后自动消失，鼠标停在上面或焦点在里面时不走时间；
+ * 顶部居中的短时提示，最多同时三条：最新的在最前面，旧的缩小叠在后面只露一条边；
+ * 鼠标移上去或焦点进来时整摞展开，这时所有提示都不走时间。成功与说明几秒后自动消失；
  * 失败与警告不自动消失，带关闭。不占页面位置：浮在内容上面。失败用 role="alert" 立即播报，其余用 role="status"。
  */
 export function ToastViewport() {
   const store = useToastStore();
   const items = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
-  if (items.length === 0) return null;
+  // 全部关掉时整摞卸下，下一条从收起状态开始（提示在指针下消失时不一定有离开事件）。
+  return items.length === 0 ? null : <ToastStack items={items} toaster={store.toaster} />;
+}
+
+function ToastStack({ items, toaster }: { items: readonly ToastItem[]; toaster: Toaster }) {
+  const [expanded, setExpanded] = useState(false);
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  const onHeight = useMemo(() => (id: string, height: number) => setHeights((current) => (current[id] === height ? current : { ...current, [id]: height })), []);
+  const shown = [...items].reverse();
+  const front = shown[0] === undefined ? undefined : heights[shown[0].id];
+  // 展开时每条的位置：前面各条的高度加间距。
+  const offsets = shown.map((_, index) => shown.slice(0, index).reduce((sum, other) => sum + (heights[other.id] ?? 0) + GAP, 0));
   return (
-    <section className={styles.viewport} aria-label="提示">
-      {items.map((item) => (
-        <Toast key={item.id} item={item} toaster={store.toaster} />
+    <section
+      className={styles.viewport}
+      aria-label="提示"
+      onPointerEnter={() => setExpanded(true)}
+      onPointerLeave={() => setExpanded(false)}
+      onFocus={() => setExpanded(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+      }}
+    >
+      {shown.map((item, index) => (
+        <Toast key={item.id} item={item} toaster={toaster} stack={{ index, count: shown.length, offset: offsets[index] ?? 0, front }} expanded={expanded} onHeight={onHeight} />
       ))}
     </section>
   );
 }
 
-function Toast({ item, toaster }: { item: ToastItem; toaster: Toaster }) {
+type StackPlace = { index: number; count: number; offset: number; front: number | undefined };
+
+function Toast({ item, toaster, stack, expanded, onHeight }: { item: ToastItem; toaster: Toaster; stack: StackPlace; expanded: boolean; onHeight: (id: string, height: number) => void }) {
   const tone = item.tone ?? "info";
   const Icon = icons[tone];
-  const [held, setHeld] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
   const duration = durationOf(item);
   const remaining = useRef<number | null>(duration);
   const startedAt = useRef(0);
@@ -217,6 +272,23 @@ function Toast({ item, toaster }: { item: ToastItem; toaster: Toaster }) {
     () => ({ id: item.id, dismiss: () => toaster.dismiss(item.id), replace: (input) => toaster.replace(item.id, input) }),
     [item.id, toaster],
   );
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setMounted(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  // 量内容的高度（含边框），叠放与展开都按它排；jsdom 没有 ResizeObserver，只量一次。
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (node === null) return;
+    const measure = () => onHeight(item.id, node.getBoundingClientRect().height + 2);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [item.id, onHeight]);
 
   // 换了内容（version 变化）重新计时。
   useEffect(() => {
@@ -229,42 +301,53 @@ function Toast({ item, toaster }: { item: ToastItem; toaster: Toaster }) {
 
   useEffect(() => {
     const left = remaining.current;
-    if (held || left === null) return;
+    if (expanded || left === null) return;
     startedAt.current = Date.now();
     const timer = window.setTimeout(() => toaster.dismiss(item.id), left);
     return () => {
       window.clearTimeout(timer);
       remaining.current = Math.max(0, left - (Date.now() - startedAt.current));
     };
-  }, [held, item.id, item.version, toaster]);
+  }, [expanded, item.id, item.version, toaster]);
+
+  const behind = !expanded && stack.index > 0;
+  const transform = !mounted
+    ? "translateY(-12px) scale(0.98)"
+    : expanded
+      ? `translateY(${stack.offset}px)`
+      : `translateY(${stack.index * PEEK}px) scale(${1 - stack.index * SHRINK})`;
 
   return (
     <ToastItemContext.Provider value={controls}>
       <div
         className={styles.toast}
         data-tone={tone}
+        data-behind={behind ? "" : undefined}
+        data-sticky={duration === null ? "" : undefined}
         role={tone === "error" ? "alert" : "status"}
-        onPointerEnter={() => setHeld(true)}
-        onPointerLeave={() => setHeld(false)}
-        onFocus={() => setHeld(true)}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setHeld(false);
+        style={{
+          transform,
+          opacity: mounted ? 1 : 0,
+          zIndex: stack.count - stack.index,
+          ...(behind && stack.front !== undefined ? { height: stack.front } : {}),
         }}
       >
-        <Icon className={styles.icon} size={18} aria-hidden="true" />
-        <div className={styles.body}>
-          {item.title === undefined ? null : <p className={styles.title}>{item.title}</p>}
-          <div className={styles.message}>{item.message}</div>
-        </div>
-        <span className={styles.close}>
-          <Button variant="icon" icon={<X size={16} />} label="关闭提示" onClick={controls.dismiss} />
-        </span>
-        {item.requestId || item.action !== undefined ? (
-          <div className={styles.action}>
-            {item.action}
-            {item.requestId ? <RequestIdButton requestId={item.requestId} /> : null}
+        <div ref={content} className={styles.content}>
+          <Icon className={styles.icon} size={18} aria-hidden="true" />
+          <div className={styles.text}>
+            {item.title === undefined ? null : <p className={styles.title}>{item.title}</p>}
+            <div className={styles.message}>{item.message}</div>
           </div>
-        ) : null}
+          {item.requestId || item.action !== undefined ? (
+            <div className={styles.actions}>
+              {item.action}
+              {item.requestId ? <RequestIdButton requestId={item.requestId} /> : null}
+            </div>
+          ) : null}
+          <span className={styles.close}>
+            <Button variant="icon" icon={<X size={16} />} label="关闭提示" onClick={controls.dismiss} />
+          </span>
+        </div>
       </div>
     </ToastItemContext.Provider>
   );

@@ -1,46 +1,75 @@
 /*
- * 顶部居中的浮层提示：盖在内容上，不占页面位置。宽度随内容，最宽 520px，窄屏左右各留 16px。
- * 高于菜单（30）和悬停提示（40），低于跳到正文的链接（100）。
+ * 顶部居中的浮层提示（照 Sonner 的做法）：盖在内容上，不占页面位置。宽 380px，窄屏左右各留 16px。
+ * 每条绝对定位在同一处，靠 transform 叠放或展开；高于菜单（30）和悬停提示（40），低于跳到正文的链接（100）。
  */
 .viewport {
   position: fixed;
   top: var(--space-3);
   left: 50%;
   z-index: 50;
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  width: min(520px, calc(100vw - 32px));
+  width: min(380px, calc(100vw - 32px));
   transform: translateX(-50%);
   pointer-events: none;
 }
 
-/* 图标 | 文字 | 关闭；下一步（撤销、重试、错误编号）在文字下面一行，窄屏也不挤文字。 */
 .toast {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  column-gap: var(--space-2);
-  max-width: 100%;
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  overflow: hidden;
   border: 1px solid var(--color-divider);
-  border-radius: var(--radius-lg);
+  border-radius: 10px;
   background: var(--color-raised);
-  box-shadow: var(--shadow-lg);
-  font-size: var(--fs-13);
-  line-height: 1.6;
+  box-shadow: var(--shadow-md);
+  transform-origin: top center;
   pointer-events: auto;
 }
 
-.toast[data-tone="warning"],
-.toast[data-tone="error"] {
-  border-color: var(--color-neutral-600);
+/* 展开时补上两条之间的空隙，指针从一条移到下一条不会让整摞收起。 */
+.toast::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 8px;
+  content: "";
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    transition:
+      transform 0.35s cubic-bezier(0.21, 1.02, 0.73, 1),
+      opacity 0.35s ease,
+      height 0.35s cubic-bezier(0.21, 1.02, 0.73, 1);
+  }
+
+  .content {
+    transition: opacity 0.2s ease;
+  }
+}
+
+/* 图标 | 文字 | 按钮 | 关闭，一行排开；文字长了自己换行，按钮不挤。 */
+.content {
+  --control-height: 28px;
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 7px 8px 7px 14px;
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+
+/* 叠在后面的只露一条边，内容藏起来。 */
+.toast[data-behind] .content {
+  opacity: 0;
 }
 
 .icon {
-  grid-column: 1;
-  margin-top: 7px;
-  color: var(--text-accent);
+  flex: none;
+  color: var(--text-secondary);
 }
 
 .toast[data-tone="success"] .icon {
@@ -52,18 +81,21 @@
   color: var(--color-warning);
 }
 
-.body {
-  display: grid;
-  grid-column: 2;
-  gap: 2px;
+.text {
+  flex: 1;
   min-width: 0;
-  padding-block: 5px;
+  padding-block: 3px;
 }
 
 .title {
-  font-family: var(--font-heading);
-  font-size: var(--fs-14);
-  font-weight: var(--font-heading-weight);
+  margin: 0;
+  font-weight: 600;
+}
+
+/* 有标题时正文是第二行的说明，小一号、淡一些。 */
+.title + .message {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
 }
 
 .message {
@@ -74,29 +106,71 @@
   margin: 0;
 }
 
-.close {
-  grid-column: 3;
-  grid-row: 1;
-}
-
-.action {
+.actions {
   display: flex;
-  grid-column: 2 / 4;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  gap: var(--space-2);
-  padding-bottom: 2px;
+  gap: 2px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .toast {
-    animation: enter 0.18s ease-out;
-  }
+/* 第一个按钮实心（深底浅字，深色主题里反过来）；后面的按钮和链接是淡色文字。 */
+.actionButton,
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--text-primary);
+  color: var(--color-raised);
+  font-family: var(--font-body);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-@keyframes enter {
-  from {
+.actionButton:hover {
+  background: color-mix(in srgb, var(--text-primary) 82%, var(--color-raised));
+}
+
+.actionButton ~ .actionButton,
+.actions a {
+  padding-inline: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.actionButton ~ .actionButton:hover,
+.actions a:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+.actionButton[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.close {
+  display: flex;
+  flex: none;
+}
+
+/* 会自己消失的提示，关闭按钮平时不显示（仍在 Tab 顺序里），指针移上来或焦点进来才出现。 */
+@media (hover: hover) {
+  .toast:not([data-sticky]) .close {
     opacity: 0;
-    transform: translateY(-8px);
+    transition: opacity 0.15s ease;
+  }
+
+  .toast:not([data-sticky]):hover .close,
+  .toast:not([data-sticky]):focus-within .close {
+    opacity: 1;
   }
 }
