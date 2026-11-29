@@ -8,6 +8,8 @@ min_role: admin
 
 优先使用专用工具。需要其他管理功能时，用 `find_api` 按页面或用途查找，再用 `call_api` 传入工具名和参数。用户填写的字段留给方案卡。
 
+核对问题、采用 MusicBrainz 名称和单字段编辑可省略 `outcome`，后端会按证据填写中文字段名和完整值。单字段编辑要表达改用外部值时填 `{"kind":"adopt","source":"MusicBrainz"}`，新值仍写在编辑工具的业务参数里。需要用户先操作时，用 `kind=step`，用祈使句填 `step`，后续操作可填 `then`。
+
 处理整个管理列表时，用 `load_skill` 加载 `admin-queues`。
 
 1. 调用 `get_release` 和 `get_release_evidence` 找到发行和来源相对路径，用 `list_library_roots` 取得根 ID，然后用 `list_library_directory` 列出相关目录。用 `read_library_file` 读 CUE、抓轨日志、NFO 和音频标签。核实实际有哪些碟和曲目，检查是否混进其他专辑或遗漏另一个碟目录。查看标签的 `inferred_fields`，区分文件原有标签和从文件名推断的值。

@@ -255,7 +255,18 @@ MCP 只读可 list、不可 remember/forget；记忆只读一次/排序/8000 转
 ### 工具与输入
 
 以下治理工具均要求管理员、输出含不可信资料；read 两项，其余 shared。路径 ID 变成下面列出的工具字段。
-shared 的可选 `basis={source:local|external|mixed,note}` 只展示，不参与执行器或操作指纹。
+接受可选展示依据 `basis={source:local|external|mixed,note}` 的 shared 工具可带改法选择。模型输入只允许工具支持的 `kind` 和可选来源选择 `source`（1 至 40 字）；`step` 使用步骤文字 `step`（1 至 80 字）和可选 `then`（至多 80 字）。提交 field、current、other 或 next 会使输入无效。
+
+方案项创建时将完整改法存入 `steward_plan_items.preview.outcome`。事件和会话详情把同一快照投影为 `items[].outcome`。旧方案可从原输入恢复 step 文字；没有字段值快照或适用改法的其余项返回 null。方案摘要绑定原始输入；操作指纹与幂等沿用业务参数和调用标识。
+
+| kind | 后端填入确认卡的内容 |
+| --- | --- |
+| keep | 核对问题的中文字段名、完整现值，以及选中有效外部层的 other 和 source。归组与缺曲核对分别展示当前组和缺曲数。 |
+| adopt | 单字段修正可选择有效外部来源，后端填写 current 和作为 next 的外部值。采用 MusicBrainz 名称接口按生效的目标、字段与依据操作自动生成。 |
+| set | 单字段设值或留空、指定艺人主名和设置默认版本按实际预览的 before、after 填写 current、next。 |
+| step | 保留模型提出的 step 和 then。 |
+
+值没有展示长度上限，空字符串代表空值。需要选择来源时，按实际字段、曲目和有效外部层匹配。未指定来源时按后端层序读取。清除修正和恢复自动艺名沿用 changes 展示，多字段改动在 changes 中逐项展示；歌词正文沿用送审省略规则。这些情况仅接受 step 或省略改法。认领、并入、拆分、归组调整、忽略候选、匹配外部对应及撤销同样仅接受 step 或省略。
 
 | 工具 | 输入要点 | 可撤销 |
 | --- | --- | --- |
@@ -311,7 +322,7 @@ SSE 沿用公共信封：
 
 ```text
 event: plan
-data: {"type":"plan","step":1,"plan":{"plan_id":"…","digest":"…","expires_at":"…","status":"pending","items":[{"id":"…","call_id":"模型调用 ID","tool":"correct_release","target":"显示名","changes":[{"field":"title","before":"旧","after":"新"}],"revertible":true,"basis":null,"decision":"pending"}]}}
+data: {"type":"plan","step":1,"plan":{"plan_id":"…","digest":"…","expires_at":"…","status":"pending","items":[{"id":"…","call_id":"模型调用 ID","tool":"correct_release","target":"显示名","changes":[{"field":"title","before":"旧","after":"新"}],"revertible":true,"basis":null,"outcome":{"kind":"set","field":"标题","current":"旧","next":"新"},"decision":"pending"}]}}
 event: done
 data: {"type":"done","step":1,"end":{"reason":"awaiting_confirmation"}}
 ```
@@ -435,7 +446,7 @@ type Result struct{ Output json.RawMessage; Truncated, Untrusted bool }
 | `Registry.Invoke(ctx, caller, name, input)` | 依次：查工具 → 按 `caller.User` 重新鉴权并检查 Available → 范围为 `read`/`personal`，或后端已许可执行的 `shared` → 输入是合法 JSON 且符合输入 schema → `ctx` 未取消 → 执行 → 输出必须是合法 JSON → 截断 |
 
 schema 子集（输入、输出都按此编译，出现其他关键字注册失败）：`type`（`object/array/string/number/integer/boolean/null`，单个字符串）、
-`properties`、`required`（不重复的字符串数组）、`additionalProperties`（只接受 `false`，省略表示允许）、`enum`（非空、不重复）、
+`description`（文字说明）、`anyOf`（至少满足一个分支）、`properties`、`required`（不重复的字符串数组）、`additionalProperties`（只接受 `false`，省略表示允许）、`enum`（非空、不重复）、
 `items`、`maxItems`（按数组元素计）、`minimum`、`maximum`、`minLength`、`maxLength`（按 Unicode 字符计）。数值用精确有理数比较，长度与元素数量上限须为非负整数。
 `Invoke` 只校验输入；输出 schema 只在注册时编译，输出是否符合由处理器负责。
 
@@ -470,7 +481,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 
 管理员通过 `find_api` 和 `call_api` 使用外部匹配接口工具。`api_list_conflicts` 的可选参数 `state` 从 `apicontract.ConflictStates()` 取值，默认 `open`，`dismissed` 返回理由、时间与可撤销的操作编号。`api_dismiss_match_conflict` 为可撤销写操作，经确认卡提交发行 `id`、`source=musicbrainz`、当前 `snapshot_id` 和必填 `reason`，收据含 `operation_id`。
 
-`match_release_external` 供管理员在聊天和 MCP 中使用，`ScopeShared`、`Revertible: true`、`Untrusted: true`。输入为 `release_id`、`entity`（`release` 或 `recording`）、`mbid`，可带展示依据 `basis`。聊天沿用 C6/C7 确认策略，MCP 读写令牌直接执行。预览显示目标版本资料、层级及可补的空字段；结果含 `level`、`operation_id`、`operation_ids` 并提示“署名、封面等稍后自动补齐”。后台整理使用单独注册表。核对、拒绝码和幂等收据见[自动整理合同第 2.6 节](./curation-contracts.md#26-识别接口与结论读取)。
+`match_release_external` 供管理员在聊天和 MCP 中使用，`ScopeShared`、`Revertible: true`、`Untrusted: true`。输入为 `release_id`、`entity`（`release` 或 `recording`）、`mbid`，可带展示依据 `basis` 和改法 `outcome`。聊天沿用 C6/C7 确认策略，MCP 读写令牌直接执行。预览显示目标版本资料、层级及可补的空字段；结果含 `level`、`operation_id`、`operation_ids` 并提示“署名、封面等稍后自动补齐”。后台整理使用单独注册表。核对、拒绝码和幂等收据见[自动整理合同第 2.6 节](./curation-contracts.md#26-识别接口与结论读取)。
 
 原有 16 个曲库工具，全部 `Scope: read`、`Revertible: false`、`Untrusted: true`，输出 schema 都是 `{"type":"object"}`。
 “分页”指接受 `page`、`page_size`。所有 `id` 是 36 字符的 UUID（处理器再校验格式并转小写）。

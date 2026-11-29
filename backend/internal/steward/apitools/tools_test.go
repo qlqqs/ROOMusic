@@ -17,7 +17,7 @@ import (
 func apiRegistry(t *testing.T, mux *http.ServeMux) *tool.Registry {
 	t.Helper()
 	registry := tool.NewRegistry()
-	for _, definition := range Definitions(mux, nil) {
+	for _, definition := range Definitions(mux, nil, nil) {
 		if err := registry.Register(definition); err != nil {
 			t.Fatal(err)
 		}

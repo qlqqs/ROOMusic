@@ -1,0 +1,185 @@
+/*
+ * 改法：浅色的一块，标题行是“改法”小标签、情况名与字段名；下面是图形模板。
+ * 值块并排（窄时上下排，箭头转向下），值最多 3 行，标题行末尾的箭头一起展开；生效的值块绿框浅绿底、圆圈对勾，不用的淡化加 ✕，“现在”的值块是普通细框。
+ */
+.outcome {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  font-size: var(--fs-13);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.label {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.kind {
+  font-weight: 600;
+}
+
+.field {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: stretch;
+}
+
+/* 保留现值没有箭头：两块平分。 */
+.pair[data-kind="keep"] {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+}
+
+.arrow {
+  align-self: center;
+  color: var(--text-secondary);
+}
+
+.card {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+}
+
+.card[data-tone="chosen"] {
+  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+  background: color-mix(in srgb, var(--color-success) 7%, transparent);
+}
+
+.card[data-tone="dropped"] {
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+.caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.card[data-tone="chosen"] .caption {
+  color: var(--color-success);
+  font-weight: 500;
+}
+
+.value {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.outcome[data-expanded] .value {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+/* 展开：标题行最右的小箭头，展开后转向上。 */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -6px -4px auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--color-surface);
+  color: var(--text-primary);
+}
+
+.toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 0;
+}
+
+.toggle svg {
+  transition: transform 120ms ease;
+}
+
+.outcome[data-expanded] .toggle svg {
+  transform: rotate(180deg);
+}
+
+/* 需要你先做一步：编号圆标加一句话，第一步是手势图标、强调色。 */
+.steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-divider);
+  border-radius: 50%;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge[data-tone="you"] {
+  border-color: var(--color-accent);
+  color: var(--text-accent);
+}
+
+@container (max-width: 420px) {
+  .pair,
+  .pair[data-kind="keep"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+}

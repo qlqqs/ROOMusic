@@ -275,6 +275,24 @@ const planBasisDecoder = d.object({
   note: d.string({ max: d.unbounded }),
 });
 
+/**
+ * 改法（展示用，管家提出修改时附带，不参与执行）：keep 保留现值、adopt 改用外部写法、set 改成新值、step 需要用户先做一步。
+ * 各字段是模型写的不可信文本，只按文字显示；哪些字段必填由后端校验。
+ */
+// 改法的值由后端按数据完整填入，多人署名、列表与结构值可能很长，不用默认的 4096 上限。
+const outcomeValue = d.optional(d.string({ max: 65536 }));
+
+const planOutcomeDecoder = d.object({
+  kind: d.oneOf(["keep", "adopt", "set", "step"] as const),
+  field: d.optional(d.string()),
+  current: outcomeValue,
+  next: outcomeValue,
+  other: outcomeValue,
+  source: d.optional(d.string()),
+  step: d.optional(d.string()),
+  then: d.optional(d.string()),
+});
+
 const planChangeDecoder = d.object({ field: d.string(), before: json, after: json });
 
 // ---- 审查（C7）----
@@ -315,6 +333,7 @@ const planItemDecoder = d.object({
   changes: d.array(planChangeDecoder, { max: d.unbounded }),
   revertible: d.boolean(),
   basis: d.optional(d.nullable(planBasisDecoder)),
+  outcome: d.optional(d.nullable(planOutcomeDecoder)),
   /** 接口工具：中文用途、敏感（必须用户本人确认，不能免确认）与用户填写的字段。 */
   label: d.optional(d.string()),
   sensitive: d.optional(d.boolean()),
@@ -340,6 +359,7 @@ const planDecoder = d.object({
 export type PlanDTO = d.Infer<typeof planDecoder>;
 export type PlanItemDTO = d.Infer<typeof planItemDecoder>;
 export type PlanBasisDTO = d.Infer<typeof planBasisDecoder>;
+export type PlanOutcomeDTO = d.Infer<typeof planOutcomeDecoder>;
 
 /** 已执行的方案项留下的操作记录：取自工具输出的 operation_id（与对应 HTTP 写接口的响应一致）；没有时是 null。 */
 export function operationIdOf(output: unknown): string | null {

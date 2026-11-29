@@ -58,6 +58,7 @@
           ],
           "decision": "pending",
           "id": "00000000-0000-4000-8000-000000000004",
+          "outcome": null,
           "revertible": true,
           "target": "合成专辑",
           "tool": "correct_release"
@@ -92,6 +93,7 @@
             ],
             "decision": "pending",
             "id": "00000000-0000-4000-8000-000000000004",
+            "outcome": null,
             "revertible": true,
             "target": "合成专辑",
             "tool": "correct_release"

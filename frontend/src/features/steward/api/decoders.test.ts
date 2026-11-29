@@ -130,6 +130,13 @@ describe("会话的模式与未处理的方案（C6）", () => {
     expect(decodeConversationDetail({ ...base, mode: "assistant", messages: [message] }).messages[0]?.tool_calls[0]?.status).toBe("awaiting_confirmation");
   });
 
+  it("改法的值由后端完整填入，超过 4096 字也照收", () => {
+    const long = "トウカイテイオー (CV. Machico)、".repeat(200);
+    const outcome = { kind: "keep", field: "曲目艺人", current: long, other: long, source: "MusicBrainz" };
+    const detail = decodeConversationDetail({ ...base, mode: "steward", pending_plan: { ...plan, items: [{ ...planItem, outcome }] } });
+    expect(detail.pending_plan?.items[0]?.outcome).toEqual(outcome);
+  });
+
   it("改会话的响应可以带模式，也可以不带", () => {
     expect(decodeConversationPatch({ title: "t", model: "", mode: "operator" }).mode).toBe("operator");
     expect(decodeConversationPatch({ title: "t", model: "" }).mode).toBeUndefined();

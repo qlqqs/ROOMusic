@@ -4,16 +4,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"slices"
 	"unicode/utf8"
 )
 
-func (schema *schema) validate(value any, path string) error {
-	if schema.typ != "" && !matchesType(value, schema.typ) {
-		return fmt.Errorf("%s: 输入类型必须是 %s", path, schema.typ)
+func (s *schema) validate(value any, path string) error {
+	if s.typ != "" && !matchesType(value, s.typ) {
+		return fmt.Errorf("%s: 输入类型必须是 %s", path, s.typ)
 	}
-	if schema.enum != nil {
+	if len(s.anyOf) > 0 && !slices.ContainsFunc(s.anyOf, func(branch *schema) bool { return branch.validate(value, path) == nil }) {
+		return fmt.Errorf("%s: 输入不符合任何允许的字段组合", path)
+	}
+	if s.enum != nil {
 		found := false
-		for _, allowed := range schema.enum {
+		for _, allowed := range s.enum {
 			if equalJSON(value, allowed) {
 				found = true
 				break
@@ -26,31 +30,31 @@ func (schema *schema) validate(value any, path string) error {
 	// JSON Schema 的类型专属关键字只约束对应类型；要禁止其他类型，须声明 type。
 	switch value := value.(type) {
 	case map[string]any:
-		return schema.validateObject(value, path)
+		return s.validateObject(value, path)
 	case []any:
-		if schema.maxItems != nil && new(big.Rat).SetInt64(int64(len(value))).Cmp(schema.maxItems) > 0 {
+		if s.maxItems != nil && new(big.Rat).SetInt64(int64(len(value))).Cmp(s.maxItems) > 0 {
 			return fmt.Errorf("%s: 元素数超过 maxItems", path)
 		}
-		if schema.items != nil {
+		if s.items != nil {
 			for i, item := range value {
-				if err := schema.items.validate(item, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+				if err := s.items.validate(item, fmt.Sprintf("%s[%d]", path, i)); err != nil {
 					return err
 				}
 			}
 		}
 	case string:
 		length := new(big.Rat).SetInt64(int64(utf8.RuneCountInString(value)))
-		if schema.minLength != nil && length.Cmp(schema.minLength) < 0 {
+		if s.minLength != nil && length.Cmp(s.minLength) < 0 {
 			return fmt.Errorf("%s: 字符数少于 minLength", path)
 		}
-		if schema.maxLength != nil && length.Cmp(schema.maxLength) > 0 {
+		if s.maxLength != nil && length.Cmp(s.maxLength) > 0 {
 			return fmt.Errorf("%s: 字符数超过 maxLength", path)
 		}
 	case *big.Rat:
-		if schema.minimum != nil && value.Cmp(schema.minimum) < 0 {
+		if s.minimum != nil && value.Cmp(s.minimum) < 0 {
 			return fmt.Errorf("%s: 数值小于 minimum", path)
 		}
-		if schema.maximum != nil && value.Cmp(schema.maximum) > 0 {
+		if s.maximum != nil && value.Cmp(s.maximum) > 0 {
 			return fmt.Errorf("%s: 数值大于 maximum", path)
 		}
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
-func Definitions(mux *http.ServeMux, logger *slog.Logger) []tool.Definition {
+func Definitions(mux *http.ServeMux, logger *slog.Logger, nameAdoption tool.Previewer) []tool.Definition {
 	defs := []tool.Definition{
 		{Name: "find_api", Description: "优先使用专用工具；没有专用工具时按关键词或页面查找管理接口，用 call_api 调用结果中的工具。user_fields 由用户确认时填写。", MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: true, Input: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"page":{"type":"string"}},"additionalProperties":false}`), Output: json.RawMessage(`{"type":"object"}`), Handler: find},
 		{Name: "call_api", Description: "按 find_api 返回的工具名及 input_schema 调用接口。不要填写 user_fields。", MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: true, Input: json.RawMessage(`{"type":"object","properties":{"tool":{"type":"string"},"input":{"type":"object"}},"required":["tool","input"],"additionalProperties":false}`), Output: json.RawMessage(`{}`), Handler: func(context.Context, tool.Caller, json.RawMessage) (json.RawMessage, error) {
@@ -26,6 +26,9 @@ func Definitions(mux *http.ServeMux, logger *slog.Logger) []tool.Definition {
 		if e.Write {
 			d.Scope = tool.ScopeShared
 			d.Preview = e.preview
+			if e.Tool == "api_adopt_musicbrainz_name" {
+				d.Preview = nameAdoption
+			}
 		}
 		d.Handler = func(ctx context.Context, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 			return e.invoke(ctx, mux, logger, c, raw)

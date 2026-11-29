@@ -208,6 +208,7 @@ type Reviewer struct {
 
 // FieldIssue 给出字段问题的种类、对象及候选。Issue 与 Basis 一起标识本次核对。
 type FieldIssue struct {
+	ShownValue           json.RawMessage  `json:"-"`
 	Kind                 string           `json:"kind"`
 	TrackID              *string          `json:"track_id"`
 	TrackTitle           *string          `json:"track_title"`
@@ -376,7 +377,7 @@ func (s *Store) loadIssueReviews(ctx context.Context, releaseID string) (map[str
 }
 
 func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, reviews map[string]*IssueReviewInfo) error {
-	rows, err := s.database.QueryContext(ctx, `SELECT field,kind,track_id::text,t.title,coalesce(t.disc_number,m.position),t.position,issue,coalesce(basis->>'value',basis->>'shown',''),
+	rows, err := s.database.QueryContext(ctx, `SELECT field,kind,track_id::text,t.title,coalesce(t.disc_number,m.position),t.position,issue,coalesce(basis->>'value',basis->>'shown',''),coalesce(basis->'shown',basis->'value'),
      coalesce(basis->>'reason',kind),coalesce((SELECT jsonb_agg(v #>> '{}' ORDER BY n)
         FROM jsonb_array_elements(nullif(basis->'candidates','null')) WITH ORDINALITY e(v,n)),'[]')::text,
      nullif(basis->'candidate_track_counts','null'),basis::text,reviewed
@@ -391,11 +392,12 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 	for rows.Next() {
 		var issue FieldIssue
 		var value, reason, candidates, basis string
-		var counts []byte
+		var counts, shown []byte
 		var reviewed bool
-		if err := rows.Scan(&issue.Field, &issue.Kind, &issue.TrackID, &issue.TrackTitle, &issue.Disc, &issue.Position, &issue.Issue, &value, &reason, &candidates, &counts, &basis, &reviewed); err != nil {
+		if err := rows.Scan(&issue.Field, &issue.Kind, &issue.TrackID, &issue.TrackTitle, &issue.Disc, &issue.Position, &issue.Issue, &value, &shown, &reason, &candidates, &counts, &basis, &reviewed); err != nil {
 			return err
 		}
+		issue.ShownValue = shown
 		if bounded := releasesql.BoundedDisplayString(value); bounded != "" {
 			issue.Value = &bounded
 		}

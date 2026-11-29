@@ -14,6 +14,18 @@ import (
 )
 
 func (a adapter) preview(ctx context.Context, name string, raw json.RawMessage) (tool.Preview, error) {
+	switch name {
+	case "review_release_issue", "correct_release", "correct_track":
+		return catalog.ReadSnapshot(ctx, a.catalog, func(q catalog.Queryer) (tool.Preview, error) {
+			a.reads = governance.NewStore(q)
+			a.catalog = catalog.NewStore(q)
+			return a.previewChanges(ctx, name, raw)
+		})
+	}
+	return a.previewChanges(ctx, name, raw)
+}
+
+func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMessage) (tool.Preview, error) {
 	var p input
 	_ = json.Unmarshal(raw, &p)
 	p.ReleaseID = strings.ToLower(p.ReleaseID)
@@ -171,6 +183,10 @@ func (a adapter) preview(ctx context.Context, name string, raw json.RawMessage) 
 				after = "已核对"
 			}
 			add(p.Issue, before, after)
+			result.Outcome, err = a.keepIssue(ctx, p, issues)
+			if err != nil {
+				return result, err
+			}
 		}
 	default:
 		artist, err := a.catalog.LoadArtist(ctx, p.ArtistID)
@@ -240,6 +256,16 @@ func (a adapter) preview(ctx context.Context, name string, raw json.RawMessage) 
 				add("ignored:"+pair.LeftKeyID+":"+pair.RightKeyID, before[i], *c.Ignored)
 			}
 		}
+	}
+	if name != "review_release_issue" {
+		var err error
+		result.Outcome, err = a.editOutcome(ctx, name, p, result.Changes)
+		if err != nil {
+			return result, err
+		}
+	}
+	if kind := p.Outcome.Kind; kind != "" && kind != "step" && (result.Outcome == nil || result.Outcome.Kind != kind) {
+		return result, &tool.Error{Code: tool.CodeInvalidInput, Message: "本次预览无法生成所选的单字段改法"}
 	}
 	result.Summary = map[string]string{"correct_track": "修正曲目信息", "correct_release": "修正元数据", "change_release_group": "调整版本归组", "set_default_release": "设置默认版本", "review_release_issue": "更新问题核对", "claim_release": "认领旧版本修改", "merge_releases": "合并发行", "merge_artists": "合并艺人", "split_artist": "拆分艺人", "rename_artist": "修改艺人主名", "ignore_artist_candidate": "更新候选提示"}[name] + "：" + result.Target
 	return result, nil

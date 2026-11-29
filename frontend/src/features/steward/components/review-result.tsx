@@ -9,6 +9,7 @@ import type { StepItem } from "../run/reduce";
 import { updateReview, type ReviewEntry, type ReviewView } from "../run/review-store";
 import { toolFailureOf, toolLabelOf } from "../tool-labels";
 import { failureHintOf, ItemBody, Note, PlanCard, RevertControl, seedOf } from "./plan-card";
+import { PlanOutcome } from "./plan-outcome";
 import styles from "./review-result.module.css";
 
 type ReviewResultProps = {
@@ -124,6 +125,7 @@ function Row({ item, review, status, revertState, onRevert }: RowProps) {
         <ItemBody
           item={item}
           basisOpen={open}
+          outcome={false}
           result={
             status.detail === null ? null : (
               <p className={styles.detail} data-tone={status.tone}>
@@ -134,6 +136,7 @@ function Row({ item, review, status, revertState, onRevert }: RowProps) {
           }
         />
         {review === null ? null : <Reasons review={review} open={open} />}
+        {item.outcome === undefined || item.outcome === null ? null : <PlanOutcome outcome={item.outcome} />}
       </div>
       <span className={styles.actions}>
         {status.tone === "done" && item.revertible && operationId !== null ? (
