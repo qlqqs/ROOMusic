@@ -94,11 +94,16 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 		if ctx.Err() != nil {
 			return nil, EndCancelled, nil
 		}
-		if errors.Is(err, errStructuralEvidence) || errors.Is(err, ErrReviewEvidenceUnsupported) {
-			reason := errStructuralEvidence.Error()
-			if errors.Is(err, ErrReviewEvidenceUnsupported) {
-				reason = "工具未登记后端证据读取方式，需要人工确认"
-			}
+		reason := ""
+		switch {
+		case errors.Is(err, errStructuralEvidence):
+			reason = errStructuralEvidence.Error()
+		case errors.Is(err, errReviewManualMatch):
+			reason = errReviewManualMatch.Error()
+		case errors.Is(err, ErrReviewEvidenceUnsupported):
+			reason = "工具未登记后端证据读取方式，需要人工确认"
+		}
+		if reason != "" {
 			if plan.Background {
 				reason = strings.TrimSuffix(reason, "，需要人工确认")
 			}
@@ -358,7 +363,7 @@ func (s *runState) checkReviewSnapshot(ctx context.Context, original Plan, revie
 	actual, err := s.reviewEvidence(ctx, fresh)
 	if err != nil {
 		var failure *tool.Error
-		if errors.Is(err, errStructuralEvidence) || errors.Is(err, ErrReviewEvidenceUnsupported) || (errors.As(err, &failure) && !databaseUnavailable(err)) {
+		if errors.Is(err, errStructuralEvidence) || errors.Is(err, errReviewManualMatch) || errors.Is(err, ErrReviewEvidenceUnsupported) || (errors.As(err, &failure) && !databaseUnavailable(err)) {
 			return ErrReviewUnavailable
 		}
 		return err

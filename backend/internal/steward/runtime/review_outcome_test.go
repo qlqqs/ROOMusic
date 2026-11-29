@@ -174,7 +174,7 @@ func TestC7ReviewIncludesOutcomeAndExcludesBasis(t *testing.T) {
 			_, end, err := state.reviewPlan(ctx, plan)
 			got := store.detail.Plans[0]
 			if err != nil || reviewCalls != 1 || got.Review == nil || got.Review.Status != "completed" ||
-				got.Review.PolicyVersion != 11 || len(got.Review.Items) != len(items) {
+				got.Review.PolicyVersion != 12 || len(got.Review.Items) != len(items) {
 				t.Fatalf("审查结果 = %+v，调用次数 = %d，结束原因 = %s，错误 = %v", got.Review, reviewCalls, end, err)
 			}
 
@@ -204,8 +204,8 @@ func TestC7ReviewIncludesOutcomeAndExcludesBasis(t *testing.T) {
 }
 
 func TestC7ReviewChecksBehavior(t *testing.T) {
-	if got := ReviewPolicyVersion; got != 11 {
-		t.Errorf("审查策略版本 = %d，预期 11", got)
+	if got := ReviewPolicyVersion; got != 12 {
+		t.Errorf("审查策略版本 = %d，预期 12", got)
 	}
 	for _, clause := range []string{
 		"不判断哪个值更好或本地与外部谁对",
@@ -235,7 +235,7 @@ func TestC7ReviewChecksBehavior(t *testing.T) {
 	}
 }
 
-func TestC7ReviewSnapshotRejectsVersionTen(t *testing.T) {
+func TestC7ReviewSnapshotRejectsVersionEleven(t *testing.T) {
 	plan := Plan{
 		ID: "plan-1", Status: "pending", ExpiresAt: time.Now().Add(time.Hour),
 		Items: []PlanItem{{ID: "item-1", Tool: "review_release_issue", Input: json.RawMessage(`{"action":"review"}`), Decision: "pending", Revertible: true}},
@@ -247,7 +247,7 @@ func TestC7ReviewSnapshotRejectsVersionTen(t *testing.T) {
 	}
 	approved := Review{
 		ID: "review-1", PlanID: plan.ID, PlanDigest: plan.Digest, EvidenceDigest: "synthetic-evidence",
-		Model: "review-model", Status: "completed", PolicyVersion: 11, ExpiresAt: time.Now().Add(15 * time.Minute),
+		Model: "review-model", Status: "completed", PolicyVersion: 12, ExpiresAt: time.Now().Add(15 * time.Minute),
 		Items: []ReviewItem{{ItemID: "item-1", Decision: "approved", Risk: "low", Source: "model", Reasons: []string{"合成证据充分"}}},
 	}
 	store := &backgroundRunStore{}
@@ -257,10 +257,10 @@ func TestC7ReviewSnapshotRejectsVersionTen(t *testing.T) {
 		memoryVersion, dbVersion int
 		wantErr                  error
 	}{
-		{"version_eleven", 11, 11, nil},
-		{"old_approval", 10, 10, ErrReviewUnavailable},
-		{"old_in_memory_snapshot", 10, 11, ErrReviewUnavailable},
-		{"old_persisted_snapshot", 11, 10, ErrReviewUnavailable},
+		{"version_twelve", 12, 12, nil},
+		{"old_approval", 11, 11, ErrReviewUnavailable},
+		{"old_in_memory_snapshot", 11, 12, ErrReviewUnavailable},
+		{"old_persisted_snapshot", 12, 11, ErrReviewUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inMemory, persisted := approved, approved
@@ -275,7 +275,7 @@ func TestC7ReviewSnapshotRejectsVersionTen(t *testing.T) {
 	}
 }
 
-func TestC7ReviewStopsExecutionWithVersionTenSnapshot(t *testing.T) {
+func TestC7ReviewStopsExecutionWithVersionElevenSnapshot(t *testing.T) {
 	ctx := t.Context()
 	store := &backgroundRunStore{}
 	registry := backgroundSharedRegistry(t)
@@ -301,16 +301,16 @@ func TestC7ReviewStopsExecutionWithVersionTenSnapshot(t *testing.T) {
 	})
 	state := runState{Runner: runner, params: params, logger: logger, sink: func(event Event) {
 		if event.Type == EventReviewFinished {
-			if event.Review == nil || event.Review.PolicyVersion != 11 {
-				t.Fatalf("本次审查应使用策略 11，得到 %+v", event.Review)
+			if event.Review == nil || event.Review.PolicyVersion != 12 {
+				t.Fatalf("本次审查应使用策略 12，得到 %+v", event.Review)
 			}
-			// 模拟执行前重读到 v10 的审查记录，保留其余快照字段。
-			store.detail.Plans[0].Review.PolicyVersion = 10
+			// 模拟执行前重读到 v11 的审查记录，保留其余快照字段。
+			store.detail.Plans[0].Review.PolicyVersion = 11
 		}
 	}}
 	_, end, err := state.reviewPlan(ctx, plan)
 	item := store.detail.Plans[0].Items[0]
 	if err != nil || end != EndReviewUnavailable || item.Decision != "pending" || len(item.Result) != 0 {
-		t.Fatalf("重读到 v10 审查后应停止执行并保留待定项，结束原因 %q，错误 %v，方案项 %+v", end, err, item)
+		t.Fatalf("重读到 v11 审查后应停止执行并保留待定项，结束原因 %q，错误 %v，方案项 %+v", end, err, item)
 	}
 }

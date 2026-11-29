@@ -61,6 +61,7 @@ type Caller struct {
 	ReviewID       string
 	ReviewDecision string
 	// 以下字段只由已认证的后端入口与运行时设置，不从工具参数读取。
+	ReviewPreview   bool `json:"-"` // 仅独立审查重读预览时设置。
 	SharedExecution bool
 	ConversationID  string
 	PlanID          string

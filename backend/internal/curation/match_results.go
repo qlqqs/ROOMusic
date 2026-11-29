@@ -76,6 +76,39 @@ const matchCandidatesSQL = `to_jsonb(ARRAY(SELECT to_jsonb(c) FROM jsonb_to_reco
  source text, entity text, external_id text, title text, artist text, release_group_id text, date text, country text,
  barcode text, catalog_numbers jsonb, method text, status text, track_count integer)))`
 
+// 选择完成且所选对应仍然生效时，才属于当前的人工选择。
+const activeMatchSelectionSQL = `m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id)))`
+
+// MatchReviewState 是本次 MusicBrainz 修改涉及的状态，不含操作者和原始候选资料。
+type MatchReviewState struct {
+	Status            string          `json:"status,omitempty"`
+	SnapshotID        string          `json:"snapshot_id,omitempty"`
+	CandidateIDs      json.RawMessage `json:"candidate_ids"`
+	ActiveLink        bool            `json:"active_link"`
+	ManuallySelected  bool            `json:"manually_selected"`
+	ManuallyDismissed bool            `json:"manually_dismissed"`
+}
+
+func ReadMatchReviewState(ctx context.Context, q operations.Queryer, id string) (MatchReviewState, error) {
+	var state MatchReviewState
+	err := q.QueryRowContext(ctx, `WITH active AS (
+ SELECT l.operation_id FROM external_links l WHERE l.source='musicbrainz' AND (
+   (l.object_type IN ('release','release_group_match') AND l.object_id=$1) OR
+   (l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media d ON d.id=t.medium_id
+     JOIN releases r ON r.id=d.release_id WHERE r.id=$1 AND r.candidate_kind='loose_unknown' AND t.id=l.object_id))))
+ SELECT coalesce(m.status,''),coalesce(m.snapshot_id::text,''),
+   to_jsonb(ARRAY(SELECT c->>'external_id' FROM jsonb_array_elements(m.candidates) WITH ORDINALITY AS choice(c,ord)
+                  WHERE c->>'external_id' IS NOT NULL ORDER BY ord)),
+   EXISTS(SELECT FROM active),
+   coalesce((`+activeMatchSelectionSQL+`) OR (m.status='conflict' AND m.selection IS NOT NULL),false)
+     OR EXISTS(SELECT FROM active JOIN operations o ON o.id=active.operation_id
+               WHERE o.origin ? 'confirmed_by' AND NOT o.origin ? 'review_id'),
+   EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1 AND source='musicbrainz')
+ FROM releases r LEFT JOIN curation_release_match_results m ON m.release_id=r.id AND m.source='musicbrainz'
+ WHERE r.id=$1`, id).Scan(&state.Status, &state.SnapshotID, &state.CandidateIDs, &state.ActiveLink, &state.ManuallySelected, &state.ManuallyDismissed)
+	return state, err
+}
+
 func (w *Writer) ReleaseMatchResults(ctx context.Context, id string) ([]ReleaseMatchResult, error) {
 	rows, _, err := w.MatchResultsWithEligibility(ctx, id)
 	return rows, err
@@ -88,7 +121,7 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 	var data []byte
 	var visible, eligible bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(m)-'release_id'-'selection') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',CASE WHEN m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id))) THEN m.selection-'key'-'snapshot_id' END,
+ SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(m)-'release_id'-'selection') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',CASE WHEN `+activeMatchSelectionSQL+` THEN m.selection-'key'-'snapshot_id' END,
  'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
  'summary_method', coalesce(o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
  FROM curation_release_match_results m

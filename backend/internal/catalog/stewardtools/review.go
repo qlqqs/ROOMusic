@@ -27,6 +27,7 @@ type reviewField struct {
 type reviewRelease struct {
 	Current    []reviewCurrentField `json:"current"`
 	GroupID    string               `json:"group_id,omitempty"`
+	TrackCount *int64               `json:"track_count,omitempty"`
 	Fields     []reviewField        `json:"fields"`
 	OpenIssues map[string]int64     `json:"open_issues"`
 	Truncated  bool                 `json:"truncated"`
@@ -48,10 +49,11 @@ type reviewArtist struct {
 func SupportsReviewEvidence(name string) bool {
 	switch name {
 	case "correct_track", "correct_release", "change_release_group", "set_default_release", "review_release_issue", "claim_release",
+		"match_release_external", "api_select_match", "api_dismiss_match_conflict", "api_add_artist_alias",
 		"api_adopt_musicbrainz_name", "resolve_artist_identity", "merge_releases", "merge_artists", "rename_artist", "ignore_artist_candidate":
 		return true
 	default:
-		return false
+		return ReviewGovernanceTool(name) != ""
 	}
 }
 
@@ -137,6 +139,7 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 			return nil, err
 		}
 		data.GroupID = current.GroupID
+		data.TrackCount = &current.Release.TrackCount
 		for _, field := range current.Fields {
 			if field.Status == governance.IssueStatusOpen {
 				data.OpenIssues["fields"]++
