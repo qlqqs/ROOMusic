@@ -3,7 +3,7 @@
   "name": "artist-candidate-coverage",
   "title": "重复艺人：同一外部艺人与身份建议进列表",
   "description": "对上同一 MusicBrainz 艺人但未自动合并的两位、后台艺人身份建议进重复艺人",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
