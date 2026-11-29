@@ -932,3 +932,42 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 85: 操作结果改顶部提示、提示样式与多碟跳转重做
+<!-- trellis-session: v=2 fp=409fc792575fd3ab -->
+
+**Date**: 2026-11-29
+**Task**: 操作结果改顶部提示、提示样式与多碟跳转重做
+**Branch**: `main`
+
+### Summary
+
+操作结果从页内提示改成顶部弹出提示（可撤销的带撤销），已部署。之后提示改成 Sonner 式单行叠放、悬停展开；专辑页多碟跳转改成吸顶胶囊，带曲数并跟随滚动标出当前碟。后两项已合入本地 main，未部署。
+
+### Main Changes
+
+- 提示：ToastAction 实心按钮不关提示；多条按新到旧叠放，指针移入或聚焦时展开并暂停计时
+- 多碟跳转：3 张碟以上显示；吸在顶栏下，横向滑动，读屏名为“第 N 张，N 首”；点击后焦点落在碟标题
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9f4ed30e` | Merge branch 'main' into qlqqs/toasts |
+| `0cf2de34` | Merge branch 'qlqqs/toast-style'：顶部提示改成 Sonner 式叠放 |
+| `3e8d9ddf` | Merge branch 'qlqqs/disc-jump'：多碟跳转改成吸顶胶囊 |
+
+### Testing
+
+- [OK] 提示组件与受影响页面 10 个文件 259 条；专辑详情 69 条；tsc、eslint；合并后依赖门禁与 tsc
+- [OK] 本地构建前端只读打开生产页面截图：浅色、深色、手机宽度
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 部署两项前端改动（需授权）
+- 手机上吸顶时与曲目分隔线挨着像两条线，待定是否处理
