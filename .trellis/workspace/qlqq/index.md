@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 83
-- **Last Active**: 2026-11-28
+- **Total Sessions**: 84
+- **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~900 | Active |
+| `journal-2.md` | ~934 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 84 | 2026-11-29 | 冲突收尾、本地字段覆盖、艺人别名上线及后续修正 | `11bed391`, `854db5e9`, `ab8bac9f`, `71096dc1`, `82a0a3ca`, `e490f82c`, `c43db2a4`, `9cc5591a`, `ad1cd21d`, `ed6aaf07`, `e0b1101f`, `149f6193`, `8cd6f50c` | `main` |
 | 83 | 2026-11-28 | 字段取值来历上线：热修、演练与关注规则收紧 | `97bbd2f0`, `8f62b55a`, `167d846a`, `19c8c139`, `6fc863b7` | `main` |
 | 82 | 2026-11-28 | 专辑类型：MusicBrainz 发行组类型、标签补缺、人工可改 | `74813ef7`, `1a264d2b`, `275e390a`, `7f3780b8`, `f6179d61`, `3b0f40e3` | `main` |
 | 81 | 2026-11-28 | 介质按家族比对、数字版选版（规则 113）、介质显示名称 | `b4af7684`, `8485bd5f`, `db98687f`, `79917c5f`, `93e10f17`, `aa014bee` | `main` |

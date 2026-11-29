@@ -898,3 +898,37 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 84: 冲突收尾、本地字段覆盖、艺人别名上线及后续修正
+<!-- trellis-session: v=2 fp=b8df323aff00b95c -->
+
+**Date**: 2026-11-29
+**Task**: 冲突收尾、本地字段覆盖、艺人别名上线及后续修正
+**Branch**: `main`
+
+### Summary
+
+三项任务（外部匹配冲突收尾、本地元数据字段覆盖、艺人手动别名与默认名称）合入并部署。后续修正：日期精度回退（同年取更精确的外部日期）与同值修正不写入；部分曲目可只认到发行组；管家独立审查拿到问题两侧取值，审查通过不再要人工确认；模型修正只认范围当前轮次（迁移 0131）；外部快照字段不随扫描依据失效并回填；名字核对拼写修正改为第 2 级写模型层直接显示、可撤销。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `11bed391` | Merge branch 'task/conflict-resolution' |
+| `854db5e9` | Merge branch 'task/scan-coverage' |
+| `ab8bac9f` | Merge branch 'task/model-fields' |
+| `71096dc1` | Merge branch 'task/artist-aliases' |
+| `82a0a3ca` | Merge branch 'task/integration-1128'：冲突收尾、本地字段覆盖（扫描器与模型修正）、艺人手动别名与默认名称 |
+| `e490f82c` | Merge branch 'task/date-precision'：日期精度回退与同值修正不写入 |
+| `c43db2a4` | Merge branch 'task/group-partial'：部分曲目可只认到发行组 |
+| `9cc5591a` | Merge branch 'task/review-evidence'：管家独立审查拿到问题两侧取值 |
+| `ad1cd21d` | Merge branch 'task/correction-owner'：模型修正只认范围当前轮次（迁移 0131），批次撤销过滤旧轮次 |
+| `ed6aaf07` | test(backend): 诊断样本迁移版本 131 |
+| `e0b1101f` | Merge branch 'task/external-date'：外部快照字段不随扫描依据失效 |
+| `149f6193` | test(backend): 取值来历样本外部行不再判过期 |
+| `8cd6f50c` | Merge branch 'task/name-fallback-test'：拼写修正写入模型层直接显示 |
+
+### Status
+
+[OK] **Completed**
