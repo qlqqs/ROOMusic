@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对冲突收尾后的重查、列表与撤销是否符合合同"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端验证与测试要求"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端验证要求"}
-{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "管家方案卡与技能行为"}

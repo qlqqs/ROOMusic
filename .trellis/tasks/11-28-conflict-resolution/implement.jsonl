@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "冲突状态、选版、match_release_external、重查与撤销合同（§2.3-2.6、§3.3）"}
-{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "管家接口工具登记、enum 取值来源与确认卡"}
-{"file": ".trellis/spec/frontend/state-management.md", "reason": "外部匹配页 URL 参数与查询状态"}
-{"file": ".trellis/spec/frontend/interface-layout-guidelines.md", "reason": "外部匹配页布局与操作位置"}
-{"file": ".trellis/tasks/11-28-conflict-resolution/design.md", "reason": "本任务设计"}
-{"file": ".trellis/spec/frontend/governance-components.md", "reason": "元数据页 IssuesView、编辑发行信息与编辑曲目对话框约定"}
