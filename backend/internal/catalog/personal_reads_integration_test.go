@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -141,6 +142,7 @@ func TestPostgreSQLLoadReleaseGroupSummaries(t *testing.T) {
 	assertPersonalRepresentative(t, f.store, ctx, a.groupID, a.releaseID, 1)
 	// 非请求组以及不可见成员的坏封面不影响本批；请求的可见代表则必须安全失败。
 	f.exec(`UPDATE release_artworks SET storage_key='../visible-private.jpg' WHERE release_id=$1::uuid`, a.releaseID)
+	testsupport.RefreshFieldLayers(t, f.database, a.releaseID)
 	failed, err := f.store.LoadReleaseGroupSummaries(ctx, []string{a.groupID, plain.groupID})
 	if err == nil || failed != nil || strings.Contains(err.Error(), "visible-private") {
 		t.Fatalf("unsafe representative not rejected safely: %+v %v", failed, err)
@@ -219,6 +221,7 @@ func TestPostgreSQLPersonalReleaseGroupOrderAndFullCount(t *testing.T) {
 	f.exec(`UPDATE releases SET group_id=$1::uuid,year=1990,created_at='2020-01-02' WHERE id IN($2::uuid,$3::uuid,$4::uuid)`, a.groupID, a.releaseID, b.releaseID, c.releaseID)
 	f.exec(`UPDATE releases SET year=NULL,created_at='2000-01-01' WHERE id=$1::uuid`, c.releaseID)
 	f.exec(`UPDATE releases SET created_at='2020-01-01' WHERE id=$1::uuid`, b.releaseID)
+	testsupport.RefreshFieldLayers(t, f.database)
 	assertPersonalRepresentative(t, f.store, ctx, a.groupID, b.releaseID, 3)
 	f.exec(`UPDATE releases SET created_at='2020-01-01' WHERE id=$1::uuid`, a.releaseID)
 	firstID := a.releaseID
@@ -243,6 +246,7 @@ func TestPostgreSQLPersonalReleaseGroupOrderAndFullCount(t *testing.T) {
 	)
 	INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
 	 SELECT id,id,1,'曲目','艺人',1,$2::uuid,id::text||'.flac','present',NOW(),'physical' FROM new_media`, a.groupID, f.rootID)
+	testsupport.RefreshFieldLayers(t, f.database)
 	assertPersonalRepresentative(t, f.store, ctx, a.groupID, firstID, 123)
 	f.exec(`UPDATE tracks SET source_status='missing' WHERE medium_id=$1::uuid`, c.mediumID)
 	assertPersonalRepresentative(t, f.store, ctx, a.groupID, firstID, 122)
@@ -296,6 +300,7 @@ func TestPostgreSQLPersonalBatchSummaryParity(t *testing.T) {
 			t.Fatalf("%s: group projection parity: %+v %v", stage, groups, err)
 		}
 	}
+	testsupport.CompleteAttentionFixture(t, f.database, r.releaseID, hidden.releaseID)
 	check("未修正或核对", 7) // 四字段、一归组、按来源去重的两条缺失。
 	f.correct(r.releaseID, "title", "确认标题")
 	f.correct(r.releaseID, "album_artist", "确认艺人")
@@ -303,11 +308,15 @@ func TestPostgreSQLPersonalBatchSummaryParity(t *testing.T) {
 	f.reviewIssue(r.releaseID, "grouping")
 	f.reviewIssue(r.releaseID, "missing_tracks")
 	check("有效修正与核对", 1) // 仅介质类型仍待处理。
-	f.exec(`UPDATE tracks SET observed_at=observed_at+INTERVAL '1 microsecond' WHERE id=$1::uuid`, duplicate)
+	f.exec(`UPDATE tracks SET observed_at=observed_at+INTERVAL '1 microsecond' WHERE id IN (
+		SELECT track_id FROM catalog_attention_items WHERE release_id=$1 AND kind='missing' AND basis->>'relative_path'='shared-missing.flac')`, r.releaseID)
+	testsupport.RefreshFieldLayers(t, f.database, r.releaseID)
 	check("同来源一条轨道核对过期", 2)
 	f.groupingConflict(r.releaseID, `["synthetic/changed.flac"]`)
 	f.uncertainField(r.releaseID, "source_type", "新值", []string{"新值", "其他值"})
+	testsupport.RefreshFieldLayers(t, f.database, r.releaseID)
 	check("字段与归组核对过期", 4)
 	f.exec(`UPDATE tracks SET observed_at=observed_at+INTERVAL '1 microsecond' WHERE id=$1::uuid`, bound)
+	testsupport.RefreshFieldLayers(t, f.database, r.releaseID)
 	check("绑定来源核对过期", 5)
 }

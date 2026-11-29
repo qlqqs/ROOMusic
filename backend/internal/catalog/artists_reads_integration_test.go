@@ -12,6 +12,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -19,6 +20,7 @@ import (
 func publishArtistReadFixture(t *testing.T, f *placementFixture) {
 	t.Helper()
 	ctx := context.Background()
+	testsupport.RefreshFieldLayers(t, f.database)
 	ids, err := f.store.artistIDs(ctx, `SELECT id::text FROM releases`)
 	if err != nil {
 		t.Fatal(err)

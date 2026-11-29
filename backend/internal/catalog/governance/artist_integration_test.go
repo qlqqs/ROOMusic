@@ -15,6 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -54,6 +55,7 @@ func newArtistFixture(t *testing.T) *artistFixture {
 	f.exec(`UPDATE releases SET artist='Alpha',album_artist='Alpha' WHERE id=$1::uuid`, f.first.releaseID)
 	f.exec(`UPDATE releases SET artist='Beta',album_artist='Beta' WHERE id=$1::uuid`, f.second.releaseID)
 	f.exec(`UPDATE tracks SET artist=CASE WHEN id=$1::uuid THEN 'Alpha' ELSE 'Beta' END`, f.trackA)
+	testsupport.RefreshFieldLayers(t, f.database, f.first.releaseID, f.second.releaseID)
 	f.refresh(f.first.releaseID, f.second.releaseID)
 	if err := f.database.QueryRow(`SELECT initial_artist_id::text,id::text FROM artist_name_keys WHERE normalized_key='alpha'`).Scan(&f.alpha, &f.keyAlpha); err != nil {
 		t.Fatal(err)

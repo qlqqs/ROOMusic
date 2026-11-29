@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -34,6 +35,7 @@ func TestPostgreSQLLoadTrackSummaries(t *testing.T) {
 	f.artwork(visible, "summary-cover.webp")
 	a := f.track(visible, "有事实", "present", 245.5)
 	b := f.track(hidden, "缺失标题", "missing", nil)
+	testsupport.RefreshFieldLayers(t, f.database)
 	f.exec(`UPDATE tracks SET codec=' flac ',bit_depth=24,sample_rate=96000,channels=2,bitrate=500000 WHERE id=$1::uuid`, a)
 	f.exec(`UPDATE tracks SET codec=' ',bit_depth=NULL,sample_rate=NULL,channels=NULL,bitrate=NULL WHERE id=$1::uuid`, b)
 	got, err := f.store.LoadTrackSummaries(ctx, []string{a, strings.ToUpper(a), a, b, uuid.New(), "invalid"})
@@ -59,6 +61,7 @@ func TestPostgreSQLLoadTrackSummaries(t *testing.T) {
 		t.Fatalf("placement semantics changed: %v %v", placements, err)
 	}
 	f.exec(`UPDATE tracks SET medium_id=$2::uuid,source_status='present' WHERE id=$1::uuid`, b, visible.mediumID)
+	testsupport.RefreshFieldLayers(t, f.database)
 	got, err = f.store.LoadTrackSummaries(ctx, []string{b})
 	if err != nil || !got[b].Present || got[b].Release.ID != visible.releaseID || got[b].GroupID != visible.groupID {
 		t.Fatalf("current placement: %+v %v", got, err)

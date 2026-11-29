@@ -75,6 +75,7 @@ func (fixture *effectiveFixture) correct(releaseID, field string, value any) {
 func (fixture *effectiveFixture) clearCorrection(releaseID, field string) {
 	fixture.t.Helper()
 	fixture.exec(`DELETE FROM release_corrections WHERE release_id=$1::uuid AND field=$2`, releaseID, field)
+	testsupport.RefreshFieldLayers(fixture.t, fixture.database, releaseID)
 }
 
 // effectiveColumns 读取视图里所有可修正的列（NULL 读成 nil，流派读成列表）。
@@ -112,7 +113,7 @@ func (fixture *effectiveFixture) decision(releaseID, field, action string) {
 		VALUES($1::uuid,$2,to_jsonb($2::text),'tag','low',$3,'test_v1')`, releaseID, field, action)
 }
 
-// 门禁：没有任何修正时，视图的每一列都与 releases 表逐值相同（含空串、NULL、0 这些扫描值的各种形状）。
+// 无修正时显示有效的扫描值，空白文本不构成显示值。
 func TestPostgreSQLEffectiveViewEqualsTheTableWithoutCorrections(t *testing.T) {
 	fixture := newEffectiveFixture(t)
 	plain := fixture.visibleRelease("普通")
@@ -122,11 +123,12 @@ func TestPostgreSQLEffectiveViewEqualsTheTableWithoutCorrections(t *testing.T) {
 	fixture.exec(`UPDATE releases SET album_artist=NULL, year=NULL, genres=ARRAY['古典','巴洛克'], barcode='4988000000000', media_type='FLAC' WHERE id=$1::uuid`, sparse.releaseID)
 	_ = plain
 
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	var total, effective, different int
 	if err := fixture.database.QueryRow(`SELECT (SELECT COUNT(*) FROM releases), (SELECT COUNT(*) FROM release_effective),
 		(SELECT COUNT(*) FROM releases r JOIN release_effective e ON e.id = r.id WHERE
-			(r.group_id, r.title, r.artist, r.created_at, r.source_root_id, r.relative_directory, r.candidate_anchor, r.candidate_kind, r.album_artist,
-			 r.year, r.source_type, r.media_type, r.genres, r.catalog_number, r.edition, r.label, r.barcode, r.edit_revision)
+			(r.group_id, r.title, r.artist, r.created_at, r.source_root_id, r.relative_directory, r.candidate_anchor, r.candidate_kind, NULLIF(r.album_artist,''),
+			 r.year, r.source_type, r.media_type, r.genres, CASE WHEN btrim(r.catalog_number) <> '' THEN r.catalog_number END, r.edition, r.label, r.barcode, r.edit_revision)
 			IS DISTINCT FROM
 			(e.group_id, e.title, e.artist, e.created_at, e.source_root_id, e.relative_directory, e.candidate_anchor, e.candidate_kind, e.album_artist,
 			 e.year, e.source_type, e.media_type, e.genres, e.catalog_number, e.edition, e.label, e.barcode, e.edit_revision))`).
@@ -134,7 +136,7 @@ func TestPostgreSQLEffectiveViewEqualsTheTableWithoutCorrections(t *testing.T) {
 		t.Fatalf("compare the view with the table: %v", err)
 	}
 	if total != 3 || effective != total || different != 0 {
-		t.Fatalf("releases %d, effective rows %d, differing rows %d; want 3 identical rows", total, effective, different)
+		t.Fatalf("releases %d, effective rows %d, differing rows %d; want the three releases with their valid scanned values", total, effective, different)
 	}
 }
 
@@ -142,6 +144,7 @@ func TestPostgreSQLEffectiveViewAppliesAndRemovesCorrectionsPerField(t *testing.
 	fixture := newEffectiveFixture(t)
 	release := fixture.visibleRelease("原标题")
 	fixture.exec(`UPDATE releases SET artist='扫描艺人', album_artist='扫描专辑艺人', year=1998, genres=ARRAY['扫描流派','次流派'], catalog_number='SC-1', edition='扫描版本', label='扫描厂牌', barcode='111' WHERE id=$1::uuid`, release.releaseID)
+	testsupport.RefreshFieldLayers(t, fixture.database, release.releaseID)
 	scanned := map[string]any{"title": "原标题", "artist": "扫描艺人", "album_artist": "扫描专辑艺人", "year": 1998, "genres": []string{"扫描流派", "次流派"},
 		"catalog_number": "SC-1", "edition": "扫描版本", "label": "扫描厂牌", "barcode": "111"}
 	if got := fixture.effectiveColumns(release.releaseID); !reflect.DeepEqual(got, scanned) {
@@ -191,6 +194,7 @@ func TestPostgreSQLEffectiveViewAppliesAndRemovesCorrectionsPerField(t *testing.
 
 	// 重扫：扫描只更新 releases 本表，修正继续生效，没有修正的字段读到新的扫描值。
 	fixture.exec(`UPDATE releases SET title='重扫后的标题', artist='重扫艺人', album_artist='重扫专辑艺人', year=2020, genres=ARRAY['重扫流派','重扫次流派'], label='重扫厂牌', source_type='LP' WHERE id=$1::uuid`, release.releaseID)
+	testsupport.RefreshFieldLayers(t, fixture.database, release.releaseID)
 	rescanned := fixture.effectiveColumns(release.releaseID)
 	if rescanned["title"] != "新标题" || rescanned["album_artist"] != "新专辑艺人" || rescanned["artist"] != "新专辑艺人" ||
 		rescanned["year"] != nil || !reflect.DeepEqual(rescanned["genres"], []string{}) || rescanned["label"] != nil {
@@ -244,6 +248,7 @@ func TestPostgreSQLReadsReturnEffectiveValues(t *testing.T) {
 	fixture.exec(`UPDATE releases SET artist='Artist B', album_artist='Album Artist B', year=2001 WHERE id=$1::uuid`, other.releaseID)
 	fixture.artwork(release, "cover-"+strings.Repeat("b", 64)+".jpg")
 
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	if header, err := store.LoadReleaseHeader(ctx, release.releaseID); err != nil || !reflect.DeepEqual(header.Genres, []string{"Classical", "Baroque"}) {
 		t.Fatalf("LoadReleaseHeader without corrections = %+v, %v; want both scanned genres", header, err)
 	}

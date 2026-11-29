@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 )
 
@@ -23,6 +24,9 @@ func TestPostgreSQLArtistGraphRestoredSearchBatchOnlyChangedTracks(t *testing.T)
 		}
 	}
 	untouched := f.track("不变", "present")
+	if err := fieldlayers.RefreshRelease(f.ctx, f.tx, f.release); err != nil {
+		t.Fatal(err)
+	}
 	if err := searchindex.RefreshTrack(f.ctx, f.tx, untouched); err != nil {
 		t.Fatal(err)
 	}

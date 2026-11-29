@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -149,6 +150,7 @@ func TestPostgreSQLRevertClaimRestoresWhatWasSkipped(t *testing.T) {
 	other := fixture.versionOf("新版本的同专辑版本", 2015)
 	fixture.mustChangeGroup(scenario.target.releaseID, fixture.revisionOf(scenario.target.releaseID), GroupJoin, other.groupID)
 	fixture.uncertainField(scenario.target.releaseID, "source_type", "CD", []string{"CD", "SACD"})
+	testsupport.CompleteAttentionFixture(t, fixture.database, scenario.target.releaseID)
 	fixture.mustCorrect(scenario.target.releaseID, fixture.revisionOf(scenario.target.releaseID), map[string]CorrectionChange{"title": {Mode: catalog.CorrectionSet, Text: "新版本自己的标题"}})
 	fixture.mustReview(scenario.target.releaseID, IssueSourceType, IssueReview)
 	before := scenario.trace(other.groupID)

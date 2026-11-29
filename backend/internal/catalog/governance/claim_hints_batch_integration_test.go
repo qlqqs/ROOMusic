@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -35,6 +36,7 @@ func TestPostgreSQLScanFeedbackClaimHintsBatch(t *testing.T) {
 	f.exec(`UPDATE releases SET relative_directory='elsewhere' WHERE id=$1::uuid`, other.releaseID)
 	unknown := uuid.New()
 	ids := []string{newer.releaseID, other.releaseID, olds[0].releaseID, unknown, newer.releaseID}
+	testsupport.RefreshFieldLayers(t, f.database)
 	batch, err := f.governance.LoadClaimHintsBatch(ctx, ids)
 	if err != nil {
 		t.Fatal(err)

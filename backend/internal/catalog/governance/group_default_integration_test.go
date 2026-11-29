@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -472,6 +473,7 @@ func TestPostgreSQLGroupDefaultDescribe(t *testing.T) {
 	group := original.groupID
 	fixture.mustChangeGroup(hires.releaseID, 1, GroupJoin, group)
 	fixture.exec(`UPDATE releases SET edition='24 bit / 96 kHz' WHERE id=$1::uuid`, hires.releaseID)
+	testsupport.RefreshFieldLayers(t, fixture.database, hires.releaseID)
 
 	set := fixture.mustSet(group, hires.releaseID)
 	clearOperation := fixture.mustSet(group, "")

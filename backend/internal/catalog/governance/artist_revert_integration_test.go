@@ -276,21 +276,22 @@ func TestPostgreSQLArtistRenameRevertChain(t *testing.T) {
 	_, err := artistUndo(f, operations.TypeArtistRename, first.OperationID)
 	assertArtistFailure(t, err, "revert_conflict")
 	for _, step := range []struct {
-		original             operations.Result
-		name, writer, absent string
+		original            operations.Result
+		name, writer, alias string
+		searchable          bool
 	}{
-		{auto, secondName, second.OperationID, firstName},
-		{second, firstName, first.OperationID, secondName},
-		{first, "Beta", "", firstName},
+		{auto, secondName, second.OperationID, firstName, true},
+		{second, firstName, first.OperationID, secondName, false},
+		{first, "Beta", "", firstName, false},
 	} {
 		mustArtistUndo(t, f, operations.TypeArtistRename, step.original)
 		var name, writer string
-		var stale bool
+		var searchable bool
 		err := f.database.QueryRow(`SELECT p.effective_display_name,COALESCE(o.name_operation_id::text,''),
  EXISTS(SELECT 1 FROM artist_search_names WHERE artist_id=p.artist_id AND original_value=$2)
- FROM artist_profiles p LEFT JOIN artist_overrides o USING (artist_id) WHERE p.artist_id=$1`, f.beta, step.absent).Scan(&name, &writer, &stale)
-		if err != nil || name != step.name || writer != step.writer || stale {
-			t.Fatalf("撤销 %s 后主名=%q 写入者=%q 旧搜索名=%t，错误 %v", step.original.OperationID, name, writer, stale, err)
+ FROM artist_profiles p LEFT JOIN artist_overrides o USING (artist_id) WHERE p.artist_id=$1`, f.beta, step.alias).Scan(&name, &writer, &searchable)
+		if err != nil || name != step.name || writer != step.writer || searchable != step.searchable {
+			t.Fatalf("撤销 %s 后主名=%q 写入者=%q 别名 %q 可搜索=%t，期望 %t，错误 %v", step.original.OperationID, name, writer, step.alias, searchable, step.searchable, err)
 		}
 	}
 }

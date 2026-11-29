@@ -17,6 +17,7 @@ import (
 func publishSearchFixture(t *testing.T, fixture *placementFixture) {
 	t.Helper()
 	ctx := context.Background()
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	var releaseIDs, trackIDs []string
 	for _, target := range []struct {
 		query string
@@ -89,6 +90,7 @@ func TestPostgreSQLSearchLegacyAndNormalizedPropagation(t *testing.T) {
 		f.exec(`INSERT INTO track_credits(track_id,role,name,position) VALUES($1::uuid,$2,$3,1)`, track, role, "角色"+role)
 	}
 	f.exec(`INSERT INTO track_credits(track_id,role,name,position) VALUES($1::uuid,'composer','缺失作曲',1)`, missing)
+	testsupport.RefreshFieldLayers(t, f.database)
 	legacy := searchFixturePage(t, f.store, "tracks", "周杰倫")
 	if legacy.CatalogState.SearchMode != "legacy" || legacy.Pagination.Total != 1 || legacy.Items.([]SearchTrackItem)[0].Match.Field != "track_artist" {
 		t.Fatalf("legacy tracks: %+v", legacy)
@@ -153,6 +155,7 @@ func TestPostgreSQLSearchRankingLegacyListsAndEmpty(t *testing.T) {
 	}
 	literal := f.release("100%_~")
 	f.track(literal, "100%_~", "present", nil)
+	testsupport.RefreshFieldLayers(t, f.database)
 	before, err := f.store.ListReleases(ctx, ListParams{Page: 1, PageSize: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -244,6 +247,7 @@ func TestPostgreSQLSearchSnapshotPublicationAndFacts(t *testing.T) {
 	r := f.release("before")
 	track := f.track(r, "before", "present", 100)
 	ctx := context.Background()
+	testsupport.RefreshFieldLayers(t, f.database, r.releaseID)
 	var poolJIT string
 	if err := f.database.QueryRowContext(ctx, `SHOW jit`).Scan(&poolJIT); err != nil {
 		t.Fatal(err)
@@ -256,6 +260,7 @@ func TestPostgreSQLSearchSnapshotPublicationAndFacts(t *testing.T) {
 		publishSearchFixture(t, f)
 		f.exec(`UPDATE tracks SET title='after',source_status='missing' WHERE id=$1::uuid`, track)
 		f.exec(`UPDATE releases SET title='after' WHERE id=$1::uuid`, r.releaseID)
+		testsupport.RefreshFieldLayers(t, f.database, r.releaseID)
 		plan := newSearchPlan("before", "tracks", state.SearchMode, generation)
 		count, err := snapshot.countSearch(ctx, plan, true)
 		if err != nil {

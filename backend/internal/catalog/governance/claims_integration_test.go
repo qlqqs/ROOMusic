@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -177,6 +178,7 @@ func TestPostgreSQLClaimSuggestions(t *testing.T) {
 
 	// 排序：两个理由都命中的在前，按 same_files 命中数；然后只命中一个理由的（同样按命中数、标题）。
 	// 路径集合是 old/01（名下的曲目）与 old/02…old/07、old/09（归组依据；越界与绝对路径不会命中任何曲目）。
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	got := fixture.suggested(old.releaseID)
 	want := []string{
 		"新增文件的新版本|[same_files same_directory]|2",
@@ -257,6 +259,7 @@ func TestPostgreSQLClaimSuggestionsUseTheReleasesOwnTracksWithoutEvidence(t *tes
 	replaced := fixture.release("新版本")
 	fixture.exec(`UPDATE releases SET relative_directory='boxed' WHERE id=$1::uuid`, replaced.releaseID)
 	fixture.trackAt(replaced, "old/02.flac", "present")
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	if got, want := fixture.suggested(old.releaseID), []string{"新版本|[same_files]|1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("suggestions = %q, want %q", got, want)
 	}
@@ -272,6 +275,7 @@ func TestPostgreSQLClaimSuggestionsAreBoundedAndCapped(t *testing.T) {
 		fixture.exec(`UPDATE releases SET relative_directory='old' WHERE id=$1::uuid`, candidate.releaseID)
 		fixture.trackAt(candidate, fmt.Sprintf("old/%d.flac", index), "present")
 	}
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	got := fixture.suggested(old.releaseID)
 	want := []string{
 		"候选 1|[same_directory]|0", "候选 2|[same_directory]|0", "候选 3|[same_directory]|0",

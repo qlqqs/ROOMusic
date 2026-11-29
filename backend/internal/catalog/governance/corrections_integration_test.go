@@ -209,6 +209,7 @@ func TestPostgreSQLCorrectionStateTransitions(t *testing.T) {
 	release := fixture.visibleRelease("原标题")
 	fixture.exec(`UPDATE releases SET artist='扫描艺人', album_artist=NULL, year=0, genres=ARRAY['扫描流派'], label=NULL WHERE id=$1::uuid`, release.releaseID)
 
+	testsupport.RefreshFieldLayers(t, fixture.database, release.releaseID)
 	// 初始状态：没有修正；没有专辑艺人时扫描值是展示艺人；年份 0 与缺失的文本是 null。
 	state, err := fixture.governance.LoadCorrectionState(ctx, release.releaseID)
 	if err != nil || state.Revision != 1 || state.ReleaseID != release.releaseID || len(state.Fields) != len(catalog.EditableReleaseFields) {
@@ -455,6 +456,7 @@ func TestPostgreSQLCorrectedValuesAreConsistentAcrossReads(t *testing.T) {
 	zulu, beta := fixture.visibleRelease("Zulu"), fixture.visibleRelease("Beta")
 	fixture.exec(`UPDATE releases SET artist='Artist Z', album_artist='Album Artist Z', year=2000 WHERE id=$1::uuid`, zulu.releaseID)
 	fixture.exec(`UPDATE releases SET artist='Artist B', album_artist='Album Artist B', year=2001 WHERE id=$1::uuid`, beta.releaseID)
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	fixture.mustCorrect(zulu.releaseID, 1, map[string]CorrectionChange{
 		"title": {Mode: "set", Text: "Alpha (corrected)"}, "album_artist": {Mode: "set", Text: "Corrected Artist"}, "year": {Mode: "null"},
 	})

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -118,6 +119,7 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 	fixture.correct(b.releaseID, "genre", []string{"Jazz", "Blues"})
 	fixture.correct(b.releaseID, "label", "Corrected Label")
 
+	testsupport.RefreshFieldLayers(t, fixture.database, c.releaseID)
 	comparison := fixture.comparison(group)
 	if comparison.GroupID != group || comparison.DefaultReleaseID != nil || comparison.ReleaseCount != 3 || len(comparison.Releases) != 3 {
 		t.Fatalf("comparison = group %s, default %v, %d versions (%d listed); want group %s, no default, 3 visible versions", comparison.GroupID, comparison.DefaultReleaseID, comparison.ReleaseCount, len(comparison.Releases), group)
@@ -202,8 +204,11 @@ func TestPostgreSQLReleaseComparisonReportsEffectiveValuesAndContent(t *testing.
 	if len(shape) != 4 {
 		t.Errorf("comparison has %d top-level fields, want group_id, default_release_id, release_count and releases", len(shape))
 	}
-	if len(third3) != 17 {
-		t.Errorf("a compared version has %d fields, want 17: %v", len(third3), third3)
+	if !reflect.DeepEqual(third3["album_types"], []any{}) {
+		t.Errorf("专辑类型应为空数组：%v", third3)
+	}
+	if len(third3) != 18 {
+		t.Errorf("a compared version has %d fields, want 18: %v", len(third3), third3)
 	}
 }
 

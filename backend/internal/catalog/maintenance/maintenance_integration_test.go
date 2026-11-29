@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
@@ -188,6 +189,9 @@ func TestPostgreSQLCatalogBackfillCurrentRevisionRollbackAndRepair(t *testing.T)
 	if _, err = tx.ExecContext(f.ctx, `UPDATE releases SET title='新 Beyoncé' WHERE id=$1::uuid`, f.release); err != nil {
 		t.Fatal(err)
 	}
+	if err := fieldlayers.RefreshRelease(f.ctx, tx, f.release); err != nil {
+		t.Fatal(err)
+	}
 	if err = searchindex.RefreshRelease(f.ctx, tx, f.release); err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +218,9 @@ func TestPostgreSQLCatalogBackfillCurrentRevisionRollbackAndRepair(t *testing.T)
 		t.Fatal(err)
 	}
 	if _, err = tx.ExecContext(f.ctx, `UPDATE releases SET title=$2 WHERE id=$1::uuid`, f.release, strings.Repeat("x", 4097)); err != nil {
+		t.Fatal(err)
+	}
+	if err := fieldlayers.RefreshRelease(f.ctx, tx, f.release); err != nil {
 		t.Fatal(err)
 	}
 	if err = searchindex.RefreshRelease(f.ctx, tx, f.release); err == nil {

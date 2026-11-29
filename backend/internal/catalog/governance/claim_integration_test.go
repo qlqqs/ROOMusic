@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -263,6 +264,7 @@ func TestPostgreSQLClaimKeepsWhatTheNewReleaseAlreadyHas(t *testing.T) {
 	other := fixture.versionOf("新版本的同专辑版本", 2015)
 	fixture.mustChangeGroup(scenario.target.releaseID, fixture.revisionOf(scenario.target.releaseID), GroupJoin, other.groupID)
 	fixture.uncertainField(scenario.target.releaseID, "source_type", "CD", []string{"CD", "SACD"})
+	testsupport.CompleteAttentionFixture(t, fixture.database, scenario.target.releaseID)
 	fixture.mustCorrect(scenario.target.releaseID, fixture.revisionOf(scenario.target.releaseID), map[string]CorrectionChange{"title": {Mode: catalog.CorrectionSet, Text: "新版本自己的标题"}})
 	fixture.mustReview(scenario.target.releaseID, IssueSourceType, IssueReview)
 
@@ -379,6 +381,7 @@ func TestPostgreSQLClaimSkipsMissingTrackReviewsAndEverythingCanBeSkipped(t *tes
 	other := fixture.versionOf("新版本的同专辑版本", 2015)
 	fixture.mustChangeGroup(scenario.target.releaseID, fixture.revisionOf(scenario.target.releaseID), GroupJoin, other.groupID)
 	fixture.uncertainField(scenario.target.releaseID, "source_type", "CD", []string{"CD", "SACD"})
+	testsupport.CompleteAttentionFixture(t, fixture.database, scenario.target.releaseID)
 	fixture.groupingConflict(scenario.target.releaseID, `["x/01.flac","x/02.flac"]`)
 	fixture.mustCorrect(scenario.target.releaseID, fixture.revisionOf(scenario.target.releaseID), map[string]CorrectionChange{
 		"title": {Mode: catalog.CorrectionSet, Text: "新标题"}, "genre": {Mode: catalog.CorrectionSet, Genres: []string{"新流派"}}})
@@ -422,6 +425,7 @@ func TestPostgreSQLClaimedReviewsAreValidOnlyWhenTheBasisMatches(t *testing.T) {
 	fixture.uncertainField(scenario.target.releaseID, "source_type", "CD", []string{"CD", "SACD"})
 	// 归组冲突：新版本的来源文件不同，依据不同。
 	fixture.groupingConflict(scenario.target.releaseID, `["other/01.flac","other/02.flac"]`)
+	testsupport.CompleteAttentionFixture(t, fixture.database, scenario.target.releaseID)
 
 	preview := scenario.preview(t)
 	effects := map[string]string{}

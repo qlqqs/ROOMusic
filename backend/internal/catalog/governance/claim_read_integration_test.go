@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 )
 
 // 待认领的读取（阶段 M4 第三项第 4 步）：列表、详情与专辑详情用的提示。
@@ -128,6 +129,7 @@ func TestPostgreSQLListClaimsAlbumAndDefault(t *testing.T) {
 	// 有可见成员时，专辑的名字取可见的代表版本，哪怕不可见的成员年份更早：先加一个年份更早的不可见成员，再让兄弟重新可见。
 	early := fixture.hiddenRelease("年份更早但不可见的成员")
 	fixture.exec(`UPDATE releases SET group_id=$2::uuid, year=1980 WHERE id=$1::uuid`, early.releaseID, scenario.album)
+	testsupport.RefreshFieldLayers(t, fixture.database, early.releaseID)
 	fixture.exec(`UPDATE tracks SET source_status='present' WHERE medium_id=$1::uuid`, scenario.sibling.mediumID)
 	var withVisible ClaimEntry
 	for _, item := range fixture.listClaims(1, 10).Items {
@@ -145,6 +147,7 @@ func TestPostgreSQLListClaimsAlbumAndDefault(t *testing.T) {
 	// 不取旧版本自己：它的名字已经显示在行的标题里。再加一个年份更早的不可见成员，它成为这张专辑的名字。
 	older := fixture.hiddenRelease("年份更早的不可见成员")
 	fixture.exec(`UPDATE releases SET group_id=$2::uuid, year=1990 WHERE id=$1::uuid`, older.releaseID, scenario.album)
+	testsupport.RefreshFieldLayers(t, fixture.database, older.releaseID)
 	var source ClaimEntry
 	for _, item := range fixture.listClaims(1, 10).Items {
 		if item.Release.ID == scenario.source.releaseID {
@@ -265,6 +268,7 @@ func TestPostgreSQLLoadClaimHints(t *testing.T) {
 	fixture.mustReviewDirect(unrelated.releaseID)
 	fixture.hiddenRelease("同一目录但什么人工状态都没有")
 
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	hints, err := fixture.governance.LoadClaimHints(context.Background(), newer.releaseID)
 	if err != nil {
 		t.Fatalf("load hints: %v", err)

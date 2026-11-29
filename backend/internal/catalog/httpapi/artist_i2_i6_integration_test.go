@@ -105,6 +105,7 @@ func TestPostgreSQLArtistI2I6HTTP(t *testing.T) {
 	exec(`INSERT INTO media(id,release_id,position,title) VALUES($1::uuid,$2::uuid,1,'碟')`, medium, release)
 	exec(`INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind) VALUES($1::uuid,$2::uuid,1,'曲目','曲目独有',1,$3::uuid,'album/track.flac','present',now(),'physical')`, track, medium, root)
 	exec(`INSERT INTO track_credits(track_id,role,name,position) VALUES($1::uuid,'composer','作曲独有',1)`, track)
+	testsupport.RefreshFieldLayers(t, db, release)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
