@@ -359,7 +359,7 @@ export type CorrectionRevertDTO = d.Infer<typeof correctionRevertDecoder>;
 export const CONFLICT_STATES = ["open", "dismissed"] as const;
 export type ConflictState = (typeof CONFLICT_STATES)[number];
 
-// 按组对应（只认到外部专辑这一层）：预览写明认到哪一层（同组几个版本分不出时是 release_group）、外部专辑的展示信息（不可信文本）与会改动的字段。
+// 外部编号点名：预览写明认到哪一层（选定后都是 release；release_group 只出现在旧记录）、外部专辑的展示信息（不可信文本）与会改动的字段。
 const externalSummaryDecoder = d.object({
   disc_count: d.optional(d.integer({ min: 0 })),
   track_count: d.optional(d.integer({ min: 0 })),

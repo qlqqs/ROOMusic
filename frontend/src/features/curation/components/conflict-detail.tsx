@@ -1,15 +1,15 @@
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, ChevronRight, EyeOff, ExternalLink, Folder, Layers, RotateCcw, Undo2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, EyeOff, ExternalLink, Folder, RotateCcw, Undo2 } from "lucide-react";
 import { Fragment, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, FailureNotice, IconLink, Notice, Skeleton, StatusTag, TextArea, ToastButton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
+import { Button, IconLink, Notice, Skeleton, StatusTag, TextArea, ToastButton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import { Cover, useRelease } from "../../catalog";
 import { sourceName } from "../../governance";
-import type { ExternalMatchPreviewDTO, MatchCandidateDTO, ReleaseMatchResultDTO } from "../api/decoders";
+import type { MatchCandidateDTO, ReleaseMatchResultDTO } from "../api/decoders";
 import { conflictReasonText } from "../curation-text";
 import { useRecheckRelease, useReleaseMatchResults } from "../hooks/use-curation";
-import { useDismissConflict, useExternalMatch, useSelectMatchCandidate, useUndoDismissal } from "../hooks/use-match-decisions";
+import { useDismissConflict, useSelectMatchCandidate, useUndoDismissal } from "../hooks/use-match-decisions";
 import { ConflictCategoryIcon } from "./conflict-category-icon";
 import type { ConflictItem } from "./conflicts-view";
 import styles from "./conflict-detail.module.css";
@@ -63,16 +63,14 @@ function CandidateTable({
   pick,
   locked,
   onPick,
-  onMatchGroup,
   onHover,
 }: {
   groups: readonly CandidateGroup[];
   local: Local;
   pick: PickState;
-  /** 按组对应或确认不对应进行中、已完成时，不能再选。 */
+  /** 确认不对应进行中、已完成时，不能再选。 */
   locked: boolean;
   onPick: (candidate: MatchCandidateDTO) => void;
-  onMatchGroup: (group: CandidateGroup) => void;
   onHover: (differs: boolean) => void;
 }) {
   // 用户点过的组：在默认（含本地曲数的组展开，其余收起）的基础上取反；本地曲数晚到时默认跟着变，不会停在加载前的状态。
@@ -150,7 +148,7 @@ function CandidateTable({
               曲数
             </th>
             <th scope="col" className={styles.action}>
-              <VisuallyHidden>选这一版或按组对应</VisuallyHidden>
+              <VisuallyHidden>选这一版</VisuallyHidden>
             </th>
           </tr>
         </thead>
@@ -199,16 +197,7 @@ function CandidateTable({
                       {counts.join(" / ")}
                     </span>
                   </td>
-                  <td className={styles.action}>
-                    <Button
-                      variant="icon"
-                      icon={<Layers size={16} />}
-                      label={`按组对应：《${title}》`}
-                      tooltip="分不出是哪一版时，只认到这张外部专辑（先预览）"
-                      disabled={busy}
-                      onClick={() => onMatchGroup(group)}
-                    />
-                  </td>
+                  <td className={styles.action} />
                 </tr>
                 {expanded ? group.candidates.map((candidate) => candidateRow(candidate, null)) : null}
               </Fragment>
@@ -224,36 +213,6 @@ function CandidateTable({
         </button>
       ) : null}
     </>
-  );
-}
-
-const levelText = (level: ExternalMatchPreviewDTO["level"]) => (level === "release_group" ? "只认到外部专辑（同组的几个版本分不出）" : "认到这一版");
-
-/** 按组对应的预览：认到哪一层、外部专辑（不可信文本）与会改动的字段数；确认才写入。 */
-function GroupMatchPreview({ preview, busy, onConfirm, onCancel }: { preview: ExternalMatchPreviewDTO; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
-  const edition = preview.edition;
-  const facts = [edition.artist, edition.date, edition.country, edition.track_count === undefined ? "" : `${formatCount(edition.track_count)} 首`].filter((part) => part !== "");
-  const changed = preview.changes?.length ?? 0;
-  return (
-    <section className={styles.panel} aria-labelledby="group-match-title">
-      <h3 id="group-match-title" className={styles.panelTitle}>
-        <Layers size={16} aria-hidden="true" /> 按组对应
-      </h3>
-      <p>
-        《{edition.title === "" ? "（无标题）" : edition.title}》{facts.length === 0 ? null : <span className={styles.muted}> · {facts.join(" · ")}</span>}
-      </p>
-      <p className={styles.muted}>
-        {levelText(preview.level)}；{changed === 0 ? "不改动字段。" : `会改动 ${formatCount(changed)} 个字段。`}可以在操作记录里撤销。
-      </p>
-      <div className={styles.panelActions}>
-        <Button onClick={onCancel} disabled={busy}>
-          取消
-        </Button>
-        <Button variant="primary" busy={busy} onClick={onConfirm}>
-          {busy ? "正在写入…" : "确认按组对应"}
-        </Button>
-      </div>
-    </section>
   );
 }
 
@@ -326,7 +285,6 @@ function useRecheck({ releaseId, checkedAt }: { releaseId: string; checkedAt: st
  * 一张有冲突的专辑：左边本地卡片（封面、曲数、年份、介质、目录），右上是“打开这张专辑”和“重新查询”；下面是候选表，
  * 和本地对不上的值（曲数、标题）用金色虚线标出。选一版直接写成对应，不再核对：进行中那一行写“正在写入…”，
  * 写好后其余候选收起、提示里有“在操作记录里查看”与“下一项”。
- * 同组几个版本分不出时，组行上的“按组对应”先预览（认到哪一层、会改动几个字段）再确认，只认到外部专辑。
  * 哪一版都对不上时“确认不对应…”，写下理由后不再列为待处理，本地文件变了才重新识别；成功提示与已忽略的详情里都能撤销。
  * item 是列表里的这一项；不在当前页（例如直接打开的地址）时读这张专辑的识别结论。
  */
@@ -334,12 +292,10 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
   const release = useRelease(releaseId);
   const results = useReleaseMatchResults(releaseId);
   const select = useSelectMatchCandidate(releaseId, refresh);
-  const external = useExternalMatch(releaseId, refresh);
   const dismiss = useDismissConflict(releaseId, refresh);
   const undo = useUndoDismissal(releaseId, refresh);
   const [hot, setHot] = useState(false);
-  const [panel, setPanel] = useState<"group" | "dismiss" | null>(null);
-  const [groupMbid, setGroupMbid] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"dismiss" | null>(null);
   const fallback: ReleaseMatchResultDTO | undefined = results.data?.results.find((result) => result.status === "conflict");
   const conflict = item ?? fallback;
   const recheck = useRecheck({ releaseId, checkedAt: conflict?.checked_at ?? null });
@@ -354,7 +310,7 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
     picked: select.isSuccess ? select.variables.externalId : null,
     failed: select.isError ? select.variables.externalId : null,
   };
-  // 选定、按组对应、确认不对应与撤销的结果弹在顶部；成功带“在操作记录里查看”或“撤销”，有下一项时带“下一项”。
+  // 选定、确认不对应与撤销的结果弹在顶部；成功带“在操作记录里查看”或“撤销”，有下一项时带“下一项”。
   const next = onNext === undefined ? null : <ToastButton onClick={onNext}>下一项</ToastButton>;
   const operationsLink = (
     <Link to="/settings/operations" search={{ release: releaseId }}>
@@ -365,15 +321,6 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
   useMutationToast(select, {
     key: TOAST_KEY,
     success: () => ({ tone: "success", message: "已选这一版，封面、歌词与信息会在后台补上。", action: <>{operationsLink}{next}</> }),
-    failure: { messages: staleMessages },
-  });
-  useMutationToast(external.apply, {
-    key: TOAST_KEY,
-    success: (data) => ({
-      tone: "success",
-      message: data.level === "release_group" ? "已按组对应：只认到外部专辑，信息会在后台补上。" : "已对应到这一版，封面、歌词与信息会在后台补上。",
-      action: <>{operationsLink}{next}</>,
-    }),
     failure: { messages: staleMessages },
   });
   useMutationToast(dismiss, {
@@ -403,22 +350,9 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
   const snapshotId = conflict.snapshot_id;
   // 列表项只在“已忽略”里带 dismissal；从专辑打开、或管家刚确认过不对应时，以这张专辑的匹配结果为准。
   const dismissal = item?.dismissal ?? results.data?.results.find((result) => result.source === conflict.source)?.dismissal ?? null;
-  const settled = pick.picked !== null || external.apply.isSuccess || dismiss.isSuccess || undo.isSuccess;
-  // 确认不对应生效时候选不能再选或按组对应（后端会拒绝）：先撤销。
-  const locked = settled || external.apply.isPending || dismiss.isPending || panel !== null || (dismissal !== null && !undo.isSuccess);
-  const matchGroup = (group: CandidateGroup) => {
-    const [first] = group.candidates;
-    if (first === undefined) return;
-    setPanel("group");
-    setGroupMbid(first.external_id);
-    external.preview.reset();
-    external.preview.mutate(first.external_id);
-  };
-  const closePanel = () => {
-    setPanel(null);
-    setGroupMbid(null);
-    external.preview.reset();
-  };
+  const settled = pick.picked !== null || dismiss.isSuccess || undo.isSuccess;
+  // 确认不对应生效时候选不能再选（后端会拒绝）：先撤销。
+  const locked = settled || dismiss.isPending || panel !== null || (dismissal !== null && !undo.isSuccess);
   const title = local.title === "" ? "（无标题）" : local.title;
   const facts = [release.data?.year === null || release.data?.year === undefined ? "" : String(release.data.year), release.data?.media_type ?? "", release.data?.edition ?? ""].filter((part) => part !== "");
   const groups = groupCandidates(conflict.candidates, local.trackCount);
@@ -498,20 +432,8 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
           locked={locked}
           onHover={setHot}
           onPick={(candidate) => select.mutate({ source: conflict.source, snapshotId, externalId: candidate.external_id })}
-          onMatchGroup={matchGroup}
         />
       )}
-      {panel === "group" && !external.apply.isSuccess ? (
-        external.preview.isError ? (
-          <FailureNotice error={external.preview.error} action={<Button onClick={closePanel}>关闭</Button>} />
-        ) : external.preview.data === undefined ? (
-          <Skeleton label="正在预览按组对应" lines={3} />
-        ) : (
-          <>
-            <GroupMatchPreview preview={external.preview.data} busy={external.apply.isPending} onCancel={closePanel} onConfirm={() => groupMbid !== null && external.apply.mutate(groupMbid)} />
-          </>
-        )
-      ) : null}
       {panel === "dismiss" && snapshotId !== null && !dismiss.isSuccess ? (
         <>
           <DismissForm busy={dismiss.isPending} onCancel={() => setPanel(null)} onConfirm={(reason) => dismiss.mutate({ source: conflict.source, snapshotId, reason })} />

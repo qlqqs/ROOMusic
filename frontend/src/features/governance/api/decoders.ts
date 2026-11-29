@@ -605,7 +605,7 @@ const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
 // 操作的来源（M6 C6）：经管家对话（确认方案后执行时带 plan_id，直接执行时没有）或 MCP 令牌；页面上的操作没有来源（null 或省略）。
 // C7：Steward 模式下审查批准后执行的项另带 review_id 与该项的审查结论 review_decision。
 // M7 A：后台自动整理的操作来源是 curation，带来源的种类（外部源或模型）、标识与依据的摘要；标识与依据按不可信文本显示。
-// web：页面上的按组对应（与管家共用写入，须带来源），显示上与没有来源的页面操作相同。
+// web：页面上的外部编号点名（与管家共用写入，须带来源），显示上与没有来源的页面操作相同。
 const operationOriginDecoder = d.object({
   source: d.oneOf(["chat", "mcp", "curation", "web"] as const),
   provider_kind: d.optional(d.nullable(d.oneOf(["source", "model"] as const))),

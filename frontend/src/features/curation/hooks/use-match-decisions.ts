@@ -61,7 +61,7 @@ function useConflictSettled(releaseId: string, refresh: () => void) {
 }
 
 /**
- * 按组对应：先预览（认到哪一层、外部专辑与会改动的字段），确认后写入。同一张候选的写入沿用同一个幂等键。
+ * 外部编号点名：先预览（外部专辑与会改动的字段），确认后写入。同一个编号的写入沿用同一个幂等键。
  * 预览与写入各是一个 mutation：预览不改数据，失败可以直接再点。
  */
 export function useExternalMatch(releaseId: string, refresh: () => void) {

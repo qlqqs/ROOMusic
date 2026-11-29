@@ -87,8 +87,6 @@ it("仅详情接口返回 dismissal 时仍显示已确认不对应并禁用候�
   expect(await screen.findByText("已确认不对应")).toBeTruthy();
   expect(screen.getByText(new RegExp(dismissal.reason))).toBeTruthy();
   expect(screen.getByRole("button", { name: "撤销" })).toHaveProperty("disabled", false);
-  const group = screen.getByRole("button", { name: /按组对应/ });
-  expect(group).toHaveProperty("disabled", true);
   const expand = screen.queryByRole("button", { name: /展开.*2 个版本/ });
   if (expand !== null) await userEvent.click(expand);
   const picks = screen.getAllByRole("button", { name: /选这一版/ });

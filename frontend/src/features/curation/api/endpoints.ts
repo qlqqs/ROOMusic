@@ -145,12 +145,12 @@ export function selectMatchCandidate(releaseId: string, choice: { source: string
   );
 }
 
-/** 按组对应的预览：选一张候选的外部编号，后端判断能认到哪一层（同组几个版本分不出时只认到外部专辑）。 */
+/** 外部编号点名的预览：给一个 MusicBrainz 发行编号，看会写成哪一版、改动哪些字段；不核对名字与结构。 */
 export function previewExternalMatch(releaseId: string, mbid: string, signal?: AbortSignal): Promise<ApiResponse<ExternalMatchPreviewDTO>> {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match/preview`, body: { entity: "release", mbid }, signal }, decodeExternalMatchPreview);
 }
 
-/** 按组对应：与预览同样的输入，写入外部对应（可在操作记录里撤销）；快照过期回 409 item_stale。 */
+/** 外部编号点名：与预览同样的输入，直接写到所选发行（可在操作记录里撤销）；状态已变回 409 item_stale。 */
 export function applyExternalMatch(releaseId: string, mbid: string, idempotencyKey: string): Promise<ApiResponse<ExternalMatchResultDTO>> {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match`, body: { entity: "release", mbid }, idempotencyKey }, decodeExternalMatchResult);
 }
