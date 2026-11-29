@@ -27,6 +27,9 @@ func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string
 		return nil, operations.Invalid("invalid_input", "请选择当前冲突，并填写 1～1000 字的不对应理由")
 	}
 	spec := operations.Spec{ActorID: actor, Key: key, RequestID: requestID, Type: operations.TypeMatchDismissal, Fingerprint: operations.Fingerprint([]any{operations.TypeMatchDismissal, id, in})}
+	if operations.HasReviewOrigin(ctx) {
+		spec.Origin = &operations.Origin{Source: "chat"}
+	}
 	res, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
 		var out operations.Outcome
 		release, err := governance.LockAutoRelease(ctx, tx, id)

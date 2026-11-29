@@ -9,3 +9,9 @@ type reviewOrigin struct{ ID, Decision string }
 func WithReviewOrigin(ctx context.Context, id, decision string) context.Context {
 	return context.WithValue(ctx, reviewOriginKey{}, reviewOrigin{ID: id, Decision: decision})
 }
+
+// HasReviewOrigin 报告后端入口是否已附加审查来源。
+func HasReviewOrigin(ctx context.Context) bool {
+	_, ok := ctx.Value(reviewOriginKey{}).(reviewOrigin)
+	return ok
+}

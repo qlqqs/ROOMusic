@@ -101,7 +101,8 @@ Before writing or reviewing backend code:
 | [管家配置与诊断合同](./steward-config-contracts.md) | C9：24 个工具、身份与确认、日志环脱敏、磁盘/系统状态、配置事件和测试交接 |
 | [管家看图合同](./steward-image-contracts.md) | 图片工具输出与缩略图、附件的单次使用、协议编码和看图探测 |
 | [管家联网合同](./steward-web-contracts.md) | C8：迁移 0056、搜索设置、Available、外部资料工具、Responses 与原生搜索、原始块重放、search/citations、探测及测试交接 |
-| [管家独立审查合同](./steward-review-contracts.md) | C7：steward 模式、迁移 0055、提示词与证据全文、策略版本 1、强制工具调用、摘要绑定、重审和来源 |
+| [管家独立审查合同](./steward-review-contracts.md) | C7：steward 模式、迁移 0055、提示词与证据全文、策略版本 12、强制工具调用、摘要绑定、重审和来源 |
+| [管家审查校验与测试](./steward-review-validation.md) | 错误矩阵、正确与错误案例、必需测试断言 |
 | [Quality Guidelines](./quality-guidelines.md) | Focused code, forbidden coupling, tests, and gates |
 
 ## Quality Check

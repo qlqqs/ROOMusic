@@ -168,6 +168,19 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		}
 	}
 	for _, d := range definitions {
+		if governanceTool := catalogtools.ReviewGovernanceTool(d.Name); governanceTool != "" {
+			name, preview := d.Name, d.Preview
+			d.Preview = func(ctx context.Context, caller tool.Caller, raw json.RawMessage) (tool.Preview, error) {
+				if !caller.ReviewPreview {
+					return preview(ctx, caller, raw)
+				}
+				input, err := catalogtools.ReviewAPIInput(ctx, reads, name, raw)
+				if err != nil {
+					return tool.Preview{}, err
+				}
+				return registry.PreviewCall(ctx, caller, governanceTool, input)
+			}
+		}
 		register(registry, d)
 		if d.Name == "web_search" || d.Name == "fetch_page" {
 			register(backgroundRegistry, d)
@@ -201,7 +214,8 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		if err != nil {
 			return runtime.ReviewEvidenceFacts{}, err
 		}
-		external, err := reviewExternal(ctx, database, targets)
+		match := runtime.ReviewsExternalMatch(item.Tool)
+		external, err := reviewExternal(ctx, database, targets, match)
 		if err != nil {
 			return runtime.ReviewEvidenceFacts{}, err
 		}
@@ -214,7 +228,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 			}
 		}
 		var merge json.RawMessage
-		if item.Tool == "merge_releases" && len(targets) == 2 {
+		if (item.Tool == "merge_releases" || item.Tool == "api_merge_releases") && len(targets) == 2 {
 			facts, err := curation.ReadReleaseMergeEvidence(ctx, database, targets[0].ID, targets[1].ID, nil, true)
 			if err != nil {
 				return runtime.ReviewEvidenceFacts{}, err
@@ -303,7 +317,16 @@ func withCurrentStewardUser(definition tool.Definition, guard *identity.Guard, s
 
 // reviewTargetInput 将工具的对象标识投影到目录审查读取入口。
 func reviewTargetInput(ctx context.Context, db *sql.DB, item runtime.PlanItem) (json.RawMessage, error) {
+	if name := catalogtools.ReviewGovernanceTool(item.Tool); name != "" {
+		raw, err := catalogtools.ReviewAPIInput(ctx, governance.NewStore(db), item.Tool, item.Input)
+		if err != nil {
+			return nil, err
+		}
+		item.Tool, item.Input = name, raw
+	}
 	switch item.Tool {
+	case "api_select_match", "api_dismiss_match_conflict", "api_add_artist_alias":
+		return catalogtools.ReviewAPIInput(ctx, governance.NewStore(db), item.Tool, item.Input)
 	case "merge_releases":
 		var in struct {
 			ItemID   string `json:"item_id"`
@@ -383,9 +406,10 @@ type reviewLink struct {
 }
 
 type externalRelease struct {
-	ReleaseID string          `json:"release_id"`
-	Links     []reviewLink    `json:"links"`
-	Pending   json.RawMessage `json:"pending"`
+	ReleaseID string                     `json:"release_id"`
+	Links     []reviewLink               `json:"links"`
+	Pending   json.RawMessage            `json:"pending"`
+	Match     *curation.MatchReviewState `json:"match,omitempty"`
 }
 
 type externalArtist struct {
@@ -393,7 +417,7 @@ type externalArtist struct {
 	Links    []reviewLink `json:"links"`
 }
 
-func reviewExternal(ctx context.Context, db *sql.DB, targets []catalogtools.ReviewTarget) (json.RawMessage, error) {
+func reviewExternal(ctx context.Context, db *sql.DB, targets []catalogtools.ReviewTarget, match bool) (json.RawMessage, error) {
 	data := []externalRelease{}
 	var artists []externalArtist
 	var artistIDs []string
@@ -408,7 +432,7 @@ func reviewExternal(ctx context.Context, db *sql.DB, targets []catalogtools.Revi
 	for _, target := range targets {
 		switch target.Type {
 		case "release":
-			release, err := reviewExternalRelease(ctx, db, target.ID, trackID)
+			release, err := reviewExternalRelease(ctx, db, target.ID, trackID, match)
 			if err != nil {
 				return nil, err
 			}
@@ -437,7 +461,7 @@ func reviewExternal(ctx context.Context, db *sql.DB, targets []catalogtools.Revi
 }
 
 // 外部证据只保留审查所需的对应与候选字段，具体写入记录和程序原始证据留在本地。
-func reviewExternalRelease(ctx context.Context, db *sql.DB, id, trackID string) (externalRelease, error) {
+func reviewExternalRelease(ctx context.Context, db *sql.DB, id, trackID string, match bool) (externalRelease, error) {
 	release := externalRelease{ReleaseID: id, Links: []reviewLink{}}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -460,7 +484,7 @@ func reviewExternalRelease(ctx context.Context, db *sql.DB, id, trackID string) 
 		kind string
 		ids  []string
 	}{
-		{"release", []string{id}}, {"release_group", []string{groupID}}, {"track", trackIDs},
+		{"release", []string{id}}, {"release_group", []string{groupID}}, {"release_group_match", []string{id}}, {"track", trackIDs},
 	} {
 		links, err := curation.LinksOf(ctx, tx, group.kind, group.ids)
 		if err != nil {
@@ -484,6 +508,13 @@ func reviewExternalRelease(ctx context.Context, db *sql.DB, id, trackID string) 
         FROM curation_pending_items p WHERE p.target_id=$1 AND p.status<>'resolved'`, id).Scan(&release.Pending)
 	if err != nil {
 		return release, err
+	}
+	if match {
+		state, err := curation.ReadMatchReviewState(ctx, tx, id)
+		if err != nil {
+			return release, err
+		}
+		release.Match = &state
 	}
 	return release, tx.Commit()
 }

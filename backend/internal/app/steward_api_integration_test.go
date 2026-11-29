@@ -26,11 +26,13 @@ type stewardAPIWireCall struct {
 }
 
 type stewardAPIModelRequest struct {
-	Model    string               `json:"model"`
-	Tools    []stewardAPIWireCall `json:"tools"`
-	Messages []struct {
-		Role  string               `json:"role"`
-		Calls []stewardAPIWireCall `json:"tool_calls"`
+	Model      string               `json:"model"`
+	ToolChoice json.RawMessage      `json:"tool_choice"`
+	Tools      []stewardAPIWireCall `json:"tools"`
+	Messages   []struct {
+		Role    string               `json:"role"`
+		Calls   []stewardAPIWireCall `json:"tool_calls"`
+		Content json.RawMessage      `json:"content"`
 	} `json:"messages"`
 }
 
@@ -51,6 +53,11 @@ type stewardAPIFixture struct {
 
 func newStewardAPIFixture(t *testing.T, app *integrationTestApplication, admin integrationTestUser) *stewardAPIFixture {
 	t.Helper()
+	return newStewardAPIFixtureWithReview(t, app, admin, "")
+}
+
+func newStewardAPIFixtureWithReview(t *testing.T, app *integrationTestApplication, admin integrationTestUser, reviewDecision string) *stewardAPIFixture {
+	t.Helper()
 	f := &stewardAPIFixture{app: app, admin: admin, store: runtime.NewStore(app.database)}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var raw json.RawMessage
@@ -59,15 +66,33 @@ func newStewardAPIFixture(t *testing.T, app *integrationTestApplication, admin i
 			http.Error(w, "invalid model request", http.StatusBadRequest)
 			return
 		}
+		var request stewardAPIModelRequest
+		if err := json.Unmarshal(raw, &request); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid model request", http.StatusBadRequest)
+			return
+		}
 		f.mu.Lock()
 		f.wire = append(f.wire, raw)
 		id := "parity-" + strconv.Itoa(len(f.wire))
 		var step stewardAPIWireCall
-		if len(f.steps) != 0 {
+		if request.Model != "parity-review" && len(f.steps) != 0 {
 			step, f.steps = f.steps[0], f.steps[1:]
 		}
 		f.mu.Unlock()
 
+		if request.Model == "parity-review" && reviewDecision != "" {
+			payload, err := decodeStewardAPIReview(request)
+			if err != nil {
+				t.Error(err)
+				http.Error(w, "invalid review request", http.StatusBadRequest)
+				return
+			}
+			args, _ := json.Marshal(map[string]any{"items": []map[string]any{{
+				"item_id": payload.Items[0].ID, "decision": reviewDecision, "risk": "low", "reasons": []string{"合成审查结论"},
+			}}})
+			step.Function.Name, step.Function.Arguments = "submit_review", string(args)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if step.Function.Name == "" {
 			fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
