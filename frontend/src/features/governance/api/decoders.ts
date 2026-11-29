@@ -496,10 +496,11 @@ const issueReviewChangesDecoder = d.object({
   to: issueReviewStateDecoder,
 });
 
-// 认领里的核对键：四种对象级问题，以及字段级的“种类:字段”或“种类:曲目编号:字段”（含历史上的 model_external_mismatch 与 model_rejected:model_output）。
+// 认领里的核对键：对象级问题（含只属于旧版本文件的识别不了、修正搁置），以及字段级的“种类:字段”或“种类:曲目编号:字段”
+// （含历史上的 model_external_mismatch 与 model_rejected:model_output）。
 const claimIssueDecoder = d.string({
   max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|(uncertain|model_rejected|model_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
 }) as d.Decoder<ReviewableIssue>; // 历史核对里的 model_external_mismatch 键在类型上按字段级键处理
 // 认领迁移的发行修正可以是编辑发行信息里的任何字段（含外部资料补上的那些，如 album_types、status）。
 const claimReleaseField = d.oneOf(releaseManualFields);

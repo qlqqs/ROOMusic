@@ -159,7 +159,9 @@ function skipReasonText(item: ClaimItemDTO, albumTitle: string): string {
     case "no_matching_track":
       return "新版本里没有同一个文件的曲目，这一项留在旧版本。";
     case "not_transferable":
-      return item.kind === "match_dismissal" ? "确认不对应只对旧版本当时的文件有效，不迁移；新版本对不上时会重新列出。" : "缺失曲目的核对只属于旧版本，不迁移。";
+      if (item.kind === "match_dismissal") return "确认不对应只对旧版本当时的文件有效，不迁移；新版本对不上时会重新列出。";
+      if (item.issue === "unidentified" || item.issue === "correction_shelved") return "这项核对针对旧版本当时的文件，不迁移；新版本有同样的问题时会重新列出。";
+      return "缺失曲目的核对只属于旧版本，不迁移。";
     default:
       return item.reason ?? "";
   }
