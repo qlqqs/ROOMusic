@@ -38,6 +38,7 @@ type reviewCurrentField struct {
 }
 type reviewArtist struct {
 	Name         map[string]string `json:"name"`
+	NameSource   string            `json:"name_source"`
 	Redirected   bool              `json:"redirected"`
 	ReleaseCount int64             `json:"release_count"`
 	TrackCount   int64             `json:"track_count"`
@@ -47,7 +48,7 @@ type reviewArtist struct {
 func SupportsReviewEvidence(name string) bool {
 	switch name {
 	case "correct_track", "correct_release", "change_release_group", "set_default_release", "review_release_issue", "claim_release",
-		"resolve_artist_identity", "merge_releases", "merge_artists", "rename_artist", "ignore_artist_candidate":
+		"api_adopt_musicbrainz_name", "resolve_artist_identity", "merge_releases", "merge_artists", "rename_artist", "ignore_artist_candidate":
 		return true
 	default:
 		return false
@@ -57,6 +58,7 @@ func SupportsReviewEvidence(name string) bool {
 // ReadReviewTargets 只调用现有公开读取方法；不返回原始标签候选、路径、歌词或核对人。
 func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *governance.Store, raw json.RawMessage) ([]ReviewTarget, error) {
 	var p struct {
+		nameAdoptionInput
 		Issue                string                     `json:"issue"`
 		Changes              map[string]json.RawMessage `json:"changes"`
 		TrackID              string                     `json:"track_id"`
@@ -71,9 +73,18 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
 	}
+	if p.TargetID != "" {
+		return catalog.ReadSnapshot(ctx, store, func(q catalog.Queryer) ([]ReviewTarget, error) {
+			return readNameAdoptionTargets(ctx, q, p.nameAdoptionInput)
+		})
+	}
 	if p.Issue != "" || p.Changes != nil || p.TrackID != "" {
 		return catalog.ReadSnapshot(ctx, store, func(q catalog.Queryer) ([]ReviewTarget, error) {
-			return readFieldReviewTargets(ctx, q, strings.ToLower(p.ReleaseID), strings.ToLower(p.TrackID), p.Issue, p.Changes)
+			fields := make(map[string]bool, len(p.Changes))
+			for field := range p.Changes {
+				fields[governance.SuppressionField(field)] = true
+			}
+			return readFieldReviewTargets(ctx, q, strings.ToLower(p.ReleaseID), strings.ToLower(p.TrackID), p.Issue, fields, reviewFieldData{})
 		})
 	}
 	targets := []ReviewTarget{}
@@ -168,6 +179,7 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 		}
 		data := reviewArtist{
 			Name:         map[string]string{"value": detail.Artist.Name, "source": "catalog_effective_untrusted"},
+			NameSource:   detail.NameSource,
 			Redirected:   detail.RedirectArtistID != nil,
 			ReleaseCount: detail.Artist.AlbumCount,
 			TrackCount:   detail.Artist.TrackCount,

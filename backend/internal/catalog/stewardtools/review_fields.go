@@ -3,9 +3,11 @@ package stewardtools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 type reviewLayerValue struct {
@@ -28,11 +30,12 @@ type reviewIssue struct {
 }
 
 type reviewFieldData struct {
-	ReleaseID string               `json:"release_id,omitempty"`
-	Issue     *reviewIssue         `json:"issue,omitempty"`
-	Current   []reviewCurrentField `json:"current,omitempty"`
-	Layers    []reviewLayerValue   `json:"layers,omitempty"`
-	Fields    []reviewField        `json:"fields,omitempty"`
+	NameChange *tool.Change         `json:"musicbrainz_name_change,omitempty"`
+	ReleaseID  string               `json:"release_id,omitempty"`
+	Issue      *reviewIssue         `json:"issue,omitempty"`
+	Current    []reviewCurrentField `json:"current,omitempty"`
+	Layers     []reviewLayerValue   `json:"layers,omitempty"`
+	Fields     []reviewField        `json:"fields,omitempty"`
 }
 
 // 问题键只用于查找治理读模型中的条目，字段与曲目归属由匹配到的条目决定。
@@ -62,13 +65,36 @@ func selectedReviewIssue(issues governance.ReleaseIssues, key string) (*reviewIs
 	return nil, ""
 }
 
-func readFieldReviewTargets(ctx context.Context, q catalog.Queryer, releaseID, trackID, issueKey string, changes map[string]json.RawMessage) ([]ReviewTarget, error) {
-	reads := governance.NewStore(q)
-	selected := make(map[string]bool, len(changes))
-	for field := range changes {
-		selected[governance.SuppressionField(field)] = true
+type nameAdoptionInput struct {
+	ID               string `json:"id"`
+	TargetID         string `json:"target_id"`
+	Field            string `json:"field"`
+	BasisOperationID string `json:"basis_operation_id"`
+}
+
+// 采用名称的接口只接收对应编号，实际要写入的值由当前生效的名称对应决定。
+func readNameAdoptionTargets(ctx context.Context, q catalog.Queryer, in nameAdoptionInput) ([]ReviewTarget, error) {
+	releaseID := strings.ToLower(in.ID)
+	names, err := catalog.NewStore(q).MatchNames(ctx, releaseID)
+	if err != nil {
+		return nil, err
 	}
-	data := reviewFieldData{}
+	for _, name := range names {
+		if !strings.EqualFold(name.TargetID, in.TargetID) || name.Field != in.Field || !strings.EqualFold(name.BasisOperationID, in.BasisOperationID) {
+			continue
+		}
+		trackID := ""
+		if name.TargetType == "track" {
+			trackID = name.TargetID
+		}
+		data := reviewFieldData{NameChange: &tool.Change{Field: name.Field, Before: name.EffectiveValue, After: name.MusicBrainzValue}}
+		return readFieldReviewTargets(ctx, q, releaseID, trackID, "", map[string]bool{name.Field: true}, data)
+	}
+	return nil, &tool.Error{Code: "item_stale", Message: "名称对应已变化"}
+}
+
+func readFieldReviewTargets(ctx context.Context, q catalog.Queryer, releaseID, trackID, issueKey string, selected map[string]bool, data reviewFieldData) ([]ReviewTarget, error) {
+	reads := governance.NewStore(q)
 	var revision int64
 	var current []governance.CorrectionField
 	if issueKey != "" {
