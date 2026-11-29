@@ -27,26 +27,34 @@ const ManualLinkWriterSQL = `(w.id IS NOT NULL AND (
 
 // 认领以发行和它现有的曲目为对象。下列投影共用于列表计数、判定和快照。
 const claimTracksSQL = ` FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=releases.id`
-const claimObjectsSQL = `(SELECT 'release' AS kind, releases.id UNION ALL SELECT 'track', t.id` + claimTracksSQL + `)`
+const claimObjectsSQL = `(SELECT 'release' AS kind, releases.id UNION ALL SELECT 'track', t.id` + claimTracksSQL + `) claim_object`
 const claimCorrectionsSQL = ` FROM track_corrections c WHERE c.track_id IN (SELECT t.id` + claimTracksSQL + `)`
-const claimLinksSQL = ` FROM external_links l LEFT JOIN operations w ON w.id=l.operation_id
- WHERE (l.object_type,l.object_id) IN ` + claimObjectsSQL
-const claimSuppressionsSQL = ` FROM curation_suppressions s WHERE (s.target_type,s.target_id) IN ` + claimObjectsSQL
+
+// 按类型批量查找对象的对应。OFFSET 0 保留关联查找，避免按发行反复扫描整张表。
+const claimLinkObjectsSQL = `(SELECT 'release' AS kind, ARRAY[releases.id] AS ids
+    UNION ALL SELECT 'track', ARRAY(SELECT t.id` + claimTracksSQL + `)) claim_object`
+const claimLinksSQL = ` FROM ` + claimLinkObjectsSQL + ` CROSS JOIN LATERAL (
+    SELECT l.* FROM external_links l WHERE l.object_type=claim_object.kind AND l.object_id=ANY(claim_object.ids)
+    OFFSET 0
+) l LEFT JOIN operations w ON w.id=l.operation_id`
+const claimSuppressionsSQL = ` FROM ` + claimObjectsSQL + ` JOIN curation_suppressions s
+    ON s.target_type=claim_object.kind AND s.target_id=claim_object.id`
 
 // releaseClaimablePredicate 在发行行存在、不可见（没有 present 曲目），并且至少留有一项人工状态时为真；引用外层的 releases。
+// CASE 先排除可见发行与并入来源，再查人工状态。
 // 组里“有别的发行”不看可见与否：扫描从不把新发行放进已有的组，所以组里有别的发行只可能来自人工归组，
 // 而且同一张专辑的两个版本都被替换之后，先认领一个，另一个仍能认领回这张专辑。
-const releaseClaimablePredicate = `(NOT ` + releasesql.ReleaseVisiblePredicate + `
+const releaseClaimablePredicate = `(CASE WHEN NOT ` + releasesql.ReleaseVisiblePredicate + `
 	AND NOT EXISTS (SELECT 1 FROM release_merges WHERE source_release_id = releases.id)
-	AND (
+	THEN (
 		EXISTS (SELECT 1 FROM release_corrections claim_correction WHERE claim_correction.release_id = releases.id)
 		OR EXISTS (SELECT 1 FROM releases claim_sibling WHERE claim_sibling.group_id = releases.group_id AND claim_sibling.id <> releases.id)
 		OR EXISTS (SELECT 1 FROM release_groups claim_default WHERE claim_default.default_release_id = releases.id)
 		OR EXISTS (SELECT 1 FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id)
-        OR EXISTS (SELECT 1` + claimCorrectionsSQL + `)
-        OR EXISTS (SELECT 1` + claimLinksSQL + ` AND ` + ManualLinkWriterSQL + `)
-        OR EXISTS (SELECT 1` + claimSuppressionsSQL + `)
-	))`
+		OR EXISTS (SELECT 1` + claimCorrectionsSQL + `)
+		OR EXISTS (SELECT 1` + claimLinksSQL + ` WHERE ` + ManualLinkWriterSQL + `)
+		OR EXISTS (SELECT 1` + claimSuppressionsSQL + `)
+	) ELSE false END)`
 
 // ClaimSuggestion 是一个推荐的新版本：可见版本的摘要与它所在的组（页面据此打开它的专辑）、版本说明、理由码与命中的路径数。
 type ClaimSuggestion struct {

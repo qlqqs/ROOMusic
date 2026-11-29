@@ -735,35 +735,68 @@ func TestPostgreSQLClaimCoverageLargePlanAndPredicate(t *testing.T) {
 		page.Items[0].Holds.TrackCorrections != 17 || page.Items[0].Holds.Suppressions != 17 {
 		t.Fatalf("多曲库的待认领结果=%+v", page)
 	}
-	var planJSON string
-	if err := f.database.QueryRow(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT releases.id FROM ` + releasesql.ReleaseSource +
-		` WHERE ` + releaseClaimablePredicate).Scan(&planJSON); err != nil {
-		t.Fatal(err)
-	}
-	type planNode struct {
-		NodeType   string     `json:"Node Type"`
-		Table      string     `json:"Relation Name"`
-		ActualRows float64    `json:"Actual Rows"`
-		Loops      float64    `json:"Actual Loops"`
-		SharedHits int        `json:"Shared Hit Blocks"`
-		Plans      []planNode `json:"Plans"`
-	}
-	var explain []struct {
-		Plan         planNode
-		Milliseconds float64 `json:"Execution Time"`
-	}
-	if err := json.Unmarshal([]byte(planJSON), &explain); err != nil || len(explain) != 1 || explain[0].Plan.ActualRows != 1 {
-		t.Fatalf("多曲库执行计划根节点行数不符：%+v，错误 %v", explain, err)
-	}
-	t.Logf("602 张发行的认领谓词耗时 %.2f ms，命中共享缓冲区 %d 块", explain[0].Milliseconds, explain[0].Plan.SharedHits)
-	nodes := []planNode{explain[0].Plan}
-	for len(nodes) > 0 {
-		node := nodes[len(nodes)-1]
-		nodes = append(nodes[:len(nodes)-1], node.Plans...)
-		if slices.Contains([]string{"external_links", "track_corrections", "curation_suppressions"}, node.Table) {
-			t.Logf("%s 使用 %s，循环 %.0f 次，共享缓冲区命中 %d 块", node.Table, node.NodeType, node.Loops, node.SharedHits)
+	logPlan := func(t *testing.T, q operations.Queryer) {
+		var planJSON string
+		if err := q.QueryRowContext(t.Context(), `EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT releases.id FROM `+releasesql.ReleaseSource+
+			` WHERE `+releaseClaimablePredicate).Scan(&planJSON); err != nil {
+			t.Fatal(err)
+		}
+		type planNode struct {
+			NodeType   string     `json:"Node Type"`
+			Table      string     `json:"Relation Name"`
+			Index      string     `json:"Index Name"`
+			IndexCond  string     `json:"Index Cond"`
+			ActualRows float64    `json:"Actual Rows"`
+			Loops      float64    `json:"Actual Loops"`
+			SharedHits int        `json:"Shared Hit Blocks"`
+			Plans      []planNode `json:"Plans"`
+		}
+		var explain []struct {
+			Plan         planNode
+			Milliseconds float64 `json:"Execution Time"`
+		}
+		if err := json.Unmarshal([]byte(planJSON), &explain); err != nil || len(explain) != 1 || explain[0].Plan.ActualRows != 1 {
+			t.Fatalf("多曲库执行计划根节点行数不符：%+v，错误 %v", explain, err)
+		}
+		t.Logf("602 张发行的认领谓词耗时 %.2f ms，命中共享缓冲区 %d 块", explain[0].Milliseconds, explain[0].Plan.SharedHits)
+		nodes := []planNode{explain[0].Plan}
+		for len(nodes) > 0 {
+			node := nodes[len(nodes)-1]
+			nodes = append(nodes[:len(nodes)-1], node.Plans...)
+			if slices.Contains([]string{"external_links", "track_corrections", "curation_suppressions"}, node.Table) ||
+				strings.HasPrefix(node.Index, "external_links_") || strings.HasPrefix(node.Index, "curation_suppressions_") {
+				table := node.Table
+				if table == "" {
+					table = node.Index
+				}
+				t.Logf("%s 使用 %s，循环 %.0f 次，共享缓冲区命中 %d 块，索引 %q，条件 %q",
+					table, node.NodeType, node.Loops, node.SharedHits, node.Index, node.IndexCond)
+			}
 		}
 	}
+	logPlan(t, f.database)
+	t.Run("more_suppressions", func(t *testing.T) {
+		// 只在执行计划诊断时补充可见发行的标记。
+		tx, err := f.database.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		result, err := tx.ExecContext(t.Context(), `INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value,operation_id,created_by)
+			SELECT 'track',id,'title','claim-perf-value','null'::jsonb,$1,$2 FROM tracks WHERE source_status='present' AND position>1`, owner, f.actorID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("补充 %d 条可见曲目标记", rows)
+		if _, err := tx.ExecContext(t.Context(), `ANALYZE curation_suppressions`); err != nil {
+			t.Fatal(err)
+		}
+		logPlan(t, tx)
+	})
 	if preview := s.preview(t); len(preview.Items) != 34 {
 		t.Fatalf("计划共 %d 项，期望 34", len(preview.Items))
 	}

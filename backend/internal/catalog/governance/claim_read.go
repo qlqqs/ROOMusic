@@ -89,7 +89,7 @@ const claimEntryProjection = `releases.id::text, releases.title, releases.artist
 	EXISTS (SELECT 1 FROM release_groups claim_default WHERE claim_default.default_release_id = releases.id),
 	COALESCE((SELECT string_agg(claim_review.issue, ',' ORDER BY claim_review.issue) FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id), ''),
     (SELECT count(*)` + claimCorrectionsSQL + `),
-    (SELECT count(*)` + claimLinksSQL + ` AND ` + ManualLinkWriterSQL + `),
+    (SELECT count(*)` + claimLinksSQL + ` WHERE ` + ManualLinkWriterSQL + `),
     (SELECT count(*)` + claimSuppressionsSQL + `)`
 
 const claimEntrySource = ` FROM ` + releasesql.ReleaseSource + ` LEFT JOIN library_roots claim_root ON claim_root.id = releases.source_root_id`

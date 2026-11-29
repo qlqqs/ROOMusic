@@ -545,7 +545,7 @@ func lockClaimOperations(ctx context.Context, tx *sql.Tx, sourceID string) error
 	_, err := tx.ExecContext(ctx, `SELECT id FROM operations WHERE id IN (
         SELECT owners.operation_id FROM releases CROSS JOIN LATERAL (
             SELECT operation_id FROM release_issue_reviews WHERE release_id=releases.id
-            UNION ALL SELECT l.operation_id`+claimLinksSQL+` AND `+ManualLinkWriterSQL+`
+            UNION ALL SELECT l.operation_id`+claimLinksSQL+` WHERE `+ManualLinkWriterSQL+`
             UNION ALL SELECT s.operation_id`+claimSuppressionsSQL+`
             UNION ALL SELECT c.operation_id`+claimCorrectionsSQL+`
         ) owners WHERE releases.id=$1
