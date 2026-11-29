@@ -125,7 +125,7 @@ func TestC7ReviewSnapshotRejectsVersionEight(t *testing.T) {
 			current := plan
 			current.Review = &persisted
 			store.detail.Plans = []Plan{current}
-			if err := state.checkReviewSnapshot(t.Context(), plan, inMemory, nil, nil); !errors.Is(err, tc.wantErr) {
+			if err := state.checkReviewSnapshot(t.Context(), plan, inMemory, nil, nil, nil); !errors.Is(err, tc.wantErr) {
 				t.Fatalf("执行前快照检查得到 %v，预期 %v", err, tc.wantErr)
 			}
 		})
