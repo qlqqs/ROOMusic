@@ -1,4 +1,4 @@
-/* 修改方案卡片（C6，原型的 section.plan）：细框浅底，逐项是勾选框、工具与目标、字段的旧值（删除线）与新值（金色下划线）、依据。 */
+/* 修改方案卡片（C6，原型的 section.plan）：细框浅底，逐项是勾选框（或结果状态）、工具与对象、“旧值 → 新值”、可以展开的依据。 */
 .plan {
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-lg);
@@ -37,7 +37,7 @@
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   gap: 0 var(--space-2);
-  padding: 6px var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--color-divider);
   font-size: var(--fs-13);
 }
@@ -47,6 +47,13 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* 有结果时：状态 | 这一项 | 撤销，按第一行对齐。 */
+.item[data-outcome] {
+  grid-template-columns: 6.5em minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+}
+
 .item input {
   margin: 3px 0 0;
   accent-color: var(--color-accent-700);
@@ -54,7 +61,7 @@
 
 .body {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -66,49 +73,67 @@
   max-width: 360px;
 }
 
+/* 第一行：工具名（加粗），对象另起一行用次要色；右侧是“不可撤销”等小标签。 */
 .what {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.whatText {
+  display: grid;
+  gap: 1px;
   min-width: 0;
 }
 
 .tool {
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .target {
   min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
 
-.irreversible {
+.badge {
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+  border-radius: 999px;
   color: var(--color-warning);
   font-size: var(--fs-12);
+  line-height: 1.6;
+  white-space: nowrap;
 }
 
+/* 改动：字段名一列（多项时左缘对齐），“旧值 → 新值”一列。 */
 .changes {
   display: grid;
-  gap: 2px;
-  margin: 0;
+  grid-template-columns: minmax(4em, max-content) minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  align-items: baseline;
+  margin: 2px 0 0;
 }
 
 .change {
-  display: grid;
-  grid-template-columns: 5em minmax(0, 1fr);
-  gap: 0 var(--space-2);
-  align-items: baseline;
+  display: contents;
 }
 
 .change dt {
+  max-width: 18em;
   color: var(--text-secondary);
+  font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
 
 .change dd {
-  display: grid;
-  gap: 1px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -116,38 +141,125 @@
 
 .change del {
   color: var(--text-secondary);
-  text-decoration-thickness: 1px;
+  text-decoration: none;
 }
 
 .change ins {
-  text-decoration: underline;
-  text-decoration-color: var(--color-accent);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
+  font-weight: 500;
+  text-decoration: none;
 }
 
-.why {
+/* 核对状态的标签：未核对灰色，已核对绿色。 */
+.state {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
+  background: var(--color-surface);
   color: var(--text-secondary);
   font-size: var(--fs-12);
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.state[data-tone="done"] {
+  border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+  color: var(--color-success);
+}
+
+.arrow {
+  flex: none;
+  align-self: center;
+  color: var(--text-secondary);
+}
+
+/* 可以展开的依据与审查意见：标题一行（次要色小字，箭头展开时转向），正文缩进到标题文字下。 */
+.fold {
+  font-size: var(--fs-12);
+}
+
+.fold summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  list-style: none;
+  cursor: pointer;
+}
+
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold summary:hover {
+  color: var(--text-primary);
+}
+
+.chevron {
+  flex: none;
+  transition: transform 0.12s ease;
+}
+
+.fold[open] .chevron {
+  transform: rotate(90deg);
+}
+
+.foldBody {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding-left: 17px;
+  color: var(--text-secondary);
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
-/* 结果：右侧的状态与撤销。 */
-.outcome {
+/* 结果的状态：图标加一两个字；已执行绿色，没有执行用警示色，其余次要色。 */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status[data-tone="done"] {
+  color: var(--color-success);
+}
+
+.status[data-tone="failed"] {
+  color: var(--color-warning);
+}
+
+.status[data-tone="pending"],
+.status[data-tone="skipped"] {
+  color: var(--text-secondary);
+}
+
+/* 没有执行的原因与怎么办。 */
+.failure {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.failure[data-tone="failed"] {
+  color: var(--color-warning);
+}
+
+.hint {
+  color: var(--text-secondary);
+}
+
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
   font-size: var(--fs-12);
-  color: var(--text-secondary);
-}
-
-.outcome[data-tone="done"] {
-  color: var(--text-primary);
-}
-
-.outcome[data-tone="failed"] {
-  color: var(--color-warning);
 }
 
 .foot {

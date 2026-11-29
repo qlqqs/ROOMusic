@@ -1,8 +1,4 @@
 /* 只读的值：等宽数字，长值完整显示并换行。 */
-.value[data-empty] {
-  color: var(--text-secondary);
-}
-
 .value {
   font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
@@ -83,28 +79,6 @@
 .resultList {
   margin: var(--space-1) 0 0;
   padding-inline-start: var(--space-6);
-}
-
-/* 应用密钥：输入框占满剩余宽度，按钮不换行（照管家的模型密钥）。 */
-.inline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  max-width: 100%;
-}
-
-/* 有输入框时给定宽度、不换行：设置行的控件列按内容定宽，百分比宽度会退成输入框的默认宽度，按钮被挤到下一行。
-   输入框占满剩余宽度，按钮紧贴在右；窄卡片里整体不超过卡片宽度，输入框收窄。 */
-.inline:has(> input) {
-  flex-wrap: nowrap;
-  width: 360px;
-}
-
-.inline > input {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 .input {

@@ -181,6 +181,11 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
             <ReleaseFacts release={release} versioned={versioned} />
             {stacked ? null : info}
           </aside>
+          {/* 取值来历、外部识别与修改记录排在曲目正下方，与曲目同宽；单栏时排在发行信息之后。 */}
+          <div className={styles.below}>
+            <EvidenceSection key={`evidence-${release.id}`} release={release} isAdmin={isAdmin} renderAdopt={isAdmin ? renderAdoptNames : undefined} />
+            {isAdmin ? renderAdminSections?.({ release, groupId }) : null}
+          </div>
         </div>
       </div>
       {stacked ? (
@@ -193,8 +198,6 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
           </div>
         </ModalDialog>
       ) : null}
-      <EvidenceSection key={`evidence-${release.id}`} release={release} isAdmin={isAdmin} renderAdopt={isAdmin ? renderAdoptNames : undefined} />
-      {isAdmin ? renderAdminSections?.({ release, groupId }) : null}
     </>
   );
 }

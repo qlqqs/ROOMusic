@@ -59,6 +59,8 @@
   --color-signal-enhanced: #2f6a9a;
   --color-signal-high: #3d7548;
   --color-warning: #b3261e;
+  /* 正在生效、已完成的标记（绿勾）：沿用“高质量”的绿色。 */
+  --color-success: var(--color-signal-high);
 
   /* 弹层与面板里的细滚动条滑块：currentColor 在使用处取值，深色面上自然是半透明浅色；轨道透明。 */
   --scrollbar-thumb: color-mix(in srgb, currentColor 28%, transparent);

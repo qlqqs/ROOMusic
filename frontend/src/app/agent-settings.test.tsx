@@ -288,7 +288,7 @@ describe("设置 › Agent › 模型", () => {
   it("已存密钥只显示末四位，可以清除；清除后换成输入框，检测结论作废并提示重新检测", async () => {
     const { api } = await openAgent();
     expect(await screen.findByText("已保存，末四位 -key")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "清除" }));
+    await userEvent.click(screen.getByRole("button", { name: "清除模型密钥" }));
     await waitFor(() => expect(api.requestsTo("PUT", settingsPath).map((request) => request.body)).toEqual([{ key: null }]));
     expect(await screen.findByLabelText("密钥")).toBeTruthy();
     const result = within(screen.getByRole("region", { name: "检测结果" }));
@@ -301,7 +301,7 @@ describe("设置 › Agent › 模型", () => {
     const { api } = await openAgent({ settings: settingsOf({ key_needs_reentry: true }) });
     expect(await screen.findByText("密钥需要重新填写")).toBeTruthy();
     expect((screen.getByLabelText("密钥") as HTMLInputElement).type).toBe("password");
-    await userEvent.click(screen.getByRole("button", { name: "清除" }));
+    await userEvent.click(screen.getByRole("button", { name: "清除模型密钥" }));
     await waitFor(() => expect(api.requestsTo("PUT", settingsPath).map((request) => request.body)).toEqual([{ key: null }]));
     await waitFor(() => expect(screen.queryByText("密钥需要重新填写")).toBeNull());
   });
@@ -361,7 +361,7 @@ describe("设置 › Agent › 模型", () => {
     state.probeResponse = sampleResponse("steward/provider-unreachable");
     await userEvent.click(screen.getByRole("button", { name: "检测" }));
     expect(await screen.findByText("这次检测的结果（没有保存）")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "清除" }));
+    await userEvent.click(screen.getByRole("button", { name: "清除模型密钥" }));
     await waitFor(() => expect(screen.queryByText("这次检测的结果（没有保存）")).toBeNull());
   });
 
@@ -398,7 +398,7 @@ describe("设置 › Agent › 模型", () => {
     await userEvent.click(screen.getByRole("button", { name: "检测" }));
     expect(await screen.findByRole("button", { name: "正在检测…" })).toBeTruthy();
     expect((group("名字").getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "清除" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "清除模型密钥" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "修改接口类型" }) as HTMLButtonElement).disabled).toBe(true);
     release();
     await waitFor(() => expect((group("名字").getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(false));

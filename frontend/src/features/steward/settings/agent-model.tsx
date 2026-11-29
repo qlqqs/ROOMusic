@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { describeFailure, errorBodyOf, failureOf } from "../../../shared/api";
-import { Button, FailureNotice, Notice, SettingRow, SettingsGroup } from "../../../shared/ui";
+import { Button, FailureNotice, Notice, SecretField, SettingRow, SettingsGroup } from "../../../shared/ui";
 import { decodeProbeFailure, type ProbeResultDTO, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useProbeSettings, useUpdateSettings } from "../hooks/use-agent-settings";
 import { AgentReasoning } from "./agent-reasoning";
@@ -58,7 +58,8 @@ function requestIdOf(error: unknown): string | null {
 /**
  * 模型：接口地址、密钥与“检测”（探测接口，成功即保存；失败时显示每一步的原因，原设置不变），检测结果与手动修改，对话模型，
  * 思考强度（第六轮，对话模型下面，选中即保存），审查模型（C7，Steward 模式审查修改方案用；留空表示与对话模型相同）。
- * 密钥只在这个组件的 state 里，不写进任何存储；检测成功或保存后清空输入框。已存的密钥只显示末四位。
+ * 密钥只在这个组件的 state 里，不写进任何存储；检测成功或保存后清空输入框。密钥用密钥框（SecretField）：已存的只显示掩码与末四位，
+ * 点框就地更换，输入框属于检测表单，由“检测”保存（框内没有 ✓）。
  */
 export function AgentModel({ settings }: { settings: SettingsDTO }) {
   // 这次检测要带的密钥：只在提交时放进来，检测结束就清掉（不进 mutation 的 variables）。
@@ -157,49 +158,31 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
           !keyInput ? undefined : hostChanged ? "换了地址要重新填写密钥：原来的密钥只发给原来的地址。留空表示这个地址不需要密钥。" : "没有密钥就留空。填了要点“检测”才会保存。"
         }
       >
-        {({ controlId, descriptionId }) =>
-          keyInput ? (
-            <div className={styles.inline}>
-              <input
-                id={controlId}
-                form={`${modelListId}-probe`}
-                className={styles.input}
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="没有密钥就留空"
-                value={key}
-                aria-describedby={descriptionId}
-                onChange={(event) => setKey(event.target.value)}
-              />
-              {replacingKey && !hostChanged ? (
-                <Button
-                  onClick={() => {
+        {({ controlId, descriptionId }) => (
+          <SecretField
+            name="模型密钥"
+            id={controlId}
+            describedBy={descriptionId}
+            saved={keyInput ? null : settings.key_last_four}
+            onEdit={() => setReplacingKey(true)}
+            onCancel={
+              replacingKey && !hostChanged
+                ? () => {
                     setKey("");
                     setReplacingKey(false);
-                  }}
-                >
-                  取消
-                </Button>
-              ) : null}
-              {settings.key_needs_reentry ? (
-                <Button busy={update.isPending} disabled={probing} onClick={clearKey}>
-                  清除
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <div className={styles.inline}>
-              <span className={styles.value}>已保存，末四位 {settings.key_last_four}</span>
-              <Button disabled={busy} onClick={() => setReplacingKey(true)}>
-                更换
-              </Button>
-              <Button busy={update.isPending} disabled={probing} onClick={clearKey}>
-                清除
-              </Button>
-            </div>
-          )
-        }
+                  }
+                : undefined
+            }
+            value={key}
+            onChange={setKey}
+            form={`${modelListId}-probe`}
+            placeholder={replacingKey && !hostChanged ? "新的密钥" : "没有密钥就留空"}
+            onClear={!keyInput || settings.key_needs_reentry ? clearKey : undefined}
+            disabled={busy}
+            clearing={update.isPending}
+            clearDisabled={probing}
+          />
+        )}
       </SettingRow>
       {probe.isError ? (
         <Notice tone="error" title="检测没有通过，原来的设置没有改动" requestId={requestIdOf(probe.error)}>

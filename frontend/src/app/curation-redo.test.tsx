@@ -10,6 +10,7 @@ import { installFakeApi, installFakeSession } from "../test/fake-api";
 import { installCurationApi } from "../test/fake-curation";
 import { installLibraryApi } from "../test/fake-library";
 import { jsonResponse } from "../test/http";
+import { processStart } from "../test/process-action";
 import { renderApp } from "../test/render-app";
 
 const base = "/api/v1/admin/curation";
@@ -37,7 +38,7 @@ const processing = async () => within(await screen.findByRole("list", { name: "�
 
 async function openDialog(user: ReturnType<typeof userEvent.setup>, label: string, title = `${label}？`) {
   const table = await processing();
-  await user.click(await table.findByRole("button", { name: label }));
+  await user.click(await processStart(table, label));
   return within(await screen.findByRole("dialog", { name: title }));
 }
 
@@ -71,7 +72,7 @@ describe("全库处理：单独重做各环节", () => {
     expect(api.requestsTo("POST", `${base}/corrections/redo`)).toHaveLength(0);
 
     preview.resolve();
-    expect(await dialog.findByText("7 个目录交给模型重新修正，排在平时的整理之后。")).toBeTruthy();
+    expect((await dialog.findByText("交给模型重新修正，排在平时的整理之后。")).closest("p")?.textContent).toBe("7 个目录交给模型重新修正，排在平时的整理之后。");
     expect(confirm.disabled).toBe(false);
     await user.click(confirm);
     const table = await processing();
@@ -89,7 +90,7 @@ describe("全库处理：单独重做各环节", () => {
     renderApp({ path: "/settings/library" });
 
     const dialog = await openDialog(user, "全部重新修正");
-    await dialog.findByText(/^7 个目录/);
+    await dialog.findByText("交给模型重新修正，排在平时的整理之后。");
     curation.redo.run = scanRun();
     await user.click(dialog.getByRole("button", { name: "全部重新修正" }));
 
@@ -105,7 +106,7 @@ describe("全库处理：单独重做各环节", () => {
     renderApp({ path: "/settings/library" });
 
     const table = await processing();
-    const again = await table.findByRole("button", { name: "重新修正" });
+    const again = await processStart(table, "重新修正");
     await user.click(again);
     const retryNotice = "已放回待修正，模型稍后会重新修正这些目录。";
     const redoNotice = "已排上 7 个目录，模型稍后重新修正。";
@@ -115,13 +116,14 @@ describe("全库处理：单独重做各环节", () => {
     // 全部重做后刷新时，后台又有目录搁置，可以再次只处理搁置项。
     curation.corrections.progress.shelved = 1;
     const dialog = await openDialog(user, "全部重新修正");
-    await dialog.findByText(/^7 个目录/);
+    await dialog.findByText("交给模型重新修正，排在平时的整理之后。");
     await user.click(dialog.getByRole("button", { name: "全部重新修正" }));
     expect(await table.findByText(redoNotice)).toBeTruthy();
     expect(table.queryByText(retryNotice)).toBeNull();
 
     await table.findByText("搁置 1 个目录 · 待重新修正 7 个");
-    await user.click(again);
+    // 下拉保持上次的选择（全部重新修正），切回“重新修正”再开始。
+    await user.click(await processStart(table, "重新修正"));
     expect(await table.findByText(retryNotice)).toBeTruthy();
     expect(table.queryByText(redoNotice)).toBeNull();
   });
@@ -132,7 +134,7 @@ describe("全库处理：单独重做各环节", () => {
     renderApp({ path: "/settings/library" });
 
     const dialog = await openDialog(user, "全部重新查询");
-    expect(await dialog.findByText(/^11 张专辑重新向外部资料库查询/)).toBeTruthy();
+    expect((await dialog.findByText(/^重新向外部资料库查询/)).closest("p")?.textContent).toMatch(/^11 张专辑重新向外部资料库查询/);
     expect(dialog.getByText(/人工选定、驳回的，管家写的和靠模型找到的 4 张不动/)).toBeTruthy();
     const warning = dialog.getByText(/已经确定的匹配也会重查，可能换成别的版本.*要很久/);
     expect(warning.closest("p")?.classList.contains(redoStyles.caution ?? "")).toBe(true);
@@ -202,14 +204,15 @@ describe("全库处理：单独重做各环节", () => {
 
     const table = await processing();
     for (const [label, path] of [redoCommands[0], redoCommands[2]]) {
-      const button = await table.findByRole("button", { name: label, description: reason });
+      await processStart(table, label);
+      const button = table.getByRole("button", { name: `开始${label}`, description: reason });
       expect(button.getAttribute("aria-disabled")).toBe("true");
       await user.hover(button);
       expect(await screen.findByText(reason, { selector: 'div[aria-hidden="true"]', exact: true })).toBeTruthy();
       await user.click(button);
       expect(api.requestsTo("POST", `${base}/${path}`)).toHaveLength(0);
     }
-    expect(table.getByRole("button", { name: "全部重新查询" }).getAttribute("aria-disabled")).toBeNull();
+    expect((await processStart(table, "全部重新查询")).getAttribute("aria-disabled")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.requestsTo("GET", `${base}/redo/preview`)).toHaveLength(0);
   });
@@ -228,7 +231,7 @@ describe("全库处理：单独重做各环节", () => {
 
       const table = await processing();
       for (const [label] of [redoCommands[0], redoCommands[2]]) {
-        const button = await table.findByRole<HTMLButtonElement>("button", { name: label });
+        const button = (await processStart(table, label)) as HTMLButtonElement;
         expect(button.disabled).toBe(false);
         expect(button.getAttribute("aria-disabled")).toBeNull();
       }
@@ -311,7 +314,8 @@ describe("全库处理：全库重扫", () => {
     const table = await processing();
     expect(await table.findByText("第 2 步 模型修正（剩 6 个目录） · 已到每日模型用量上限")).toBeTruthy();
     for (const [label, path] of redoCommands) {
-      const button = table.getByRole("button", { name: label, description: /^正在全库重扫/ });
+      await processStart(table, label);
+      const button = table.getByRole("button", { name: `开始${label}`, description: /^正在全库重扫/ });
       expect(button.getAttribute("aria-disabled")).toBe("true");
       await user.click(button);
       expect(api.requestsTo("POST", `${base}/${path}`)).toHaveLength(0);
@@ -320,8 +324,8 @@ describe("全库处理：全库重扫", () => {
     expect(api.requestsTo("GET", `${base}/redo/preview`)).toHaveLength(0);
     await user.click(table.getByRole("button", { name: "停止全库重扫" }));
     expect(await table.findByText(/已停止$/)).toBeTruthy();
-    expect(table.getByRole("button", { name: "已定的不动" })).toBeTruthy();
-    expect(table.getByRole("button", { name: "全部重新查询" }).getAttribute("aria-disabled")).toBeNull();
+    expect(table.getByRole("button", { name: "开始已定的不动" })).toBeTruthy();
+    expect((await processStart(table, "全部重新查询")).getAttribute("aria-disabled")).toBeNull();
     const requests = api.requestsTo("POST", `${base}/redo-runs/${run.id}/cancel`);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body).toBeUndefined();
@@ -336,6 +340,6 @@ describe("全库处理：全库重扫", () => {
     const table = await processing();
     expect(await table.findByText(/没做完$/)).toBeTruthy();
     expect(table.getByText("全库重扫没做完：扫描未完成")).toBeTruthy();
-    expect(table.getByRole("button", { name: "已定的不动" })).toBeTruthy();
+    expect(table.getByRole("button", { name: "开始已定的不动" })).toBeTruthy();
   });
 });

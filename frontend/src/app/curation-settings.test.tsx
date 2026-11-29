@@ -224,7 +224,7 @@ describe("全库处理：自动整理", () => {
     renderApp({ path: "/settings/library" });
 
     const processing = within(await group("全库处理"));
-    const open = await processing.findByRole("button", { name: "重新查询" });
+    const open = await processing.findByRole("button", { name: "开始重新查询" });
     expect(processing.getByText("外部查询")).toBeTruthy();
     expect(processing.getByText(/^未匹配 1 ·/).textContent).toBe("未匹配 1 · 有冲突 1 · 等待重试 2 · 查询出错 1");
     expect(processing.getByRole("link", { name: "有冲突 1" }).getAttribute("href")).toBe("/matches");
@@ -250,7 +250,7 @@ describe("全库处理：自动整理", () => {
     enableCuration(curation);
     renderApp({ path: "/settings/library" });
     const processing = within(await screen.findByRole("list", { name: "全库处理" }));
-    await processing.findByRole("button", { name: "重新判断" });
+    await processing.findByRole("button", { name: "开始重新判断" });
     const names = ["程序扫描", "模型修正", "外部查询", "模型判断", "全库重扫", "每天自动扫描"];
     expect(processing.getAllByRole("listitem")).toEqual(
       names.map((name) => processing.getByText(name, { exact: true }).closest("li")),
@@ -269,7 +269,7 @@ describe("全库处理：自动整理", () => {
       ["模型判断", "重新判断", "/api/v1/admin/curation/shelved/retry"],
       ["模型修正", "重新修正", "/api/v1/admin/curation/corrections/retry"],
     ] as const) {
-      const button = await processing.findByRole("button", { name: action });
+      const button = await processing.findByRole("button", { name: `开始${action}` });
       const row = button.closest("li");
       if (row === null) throw new Error(`缺少${name}行`);
       expect(within(row).getByText(name, { exact: true })).toBeTruthy();
@@ -296,11 +296,11 @@ describe("全库处理：自动整理", () => {
     const processing = within(await group("全库处理"));
     expect(await processing.findByText("搁置 2 项")).toBeTruthy();
     expect(processing.getByText("模型判断")).toBeTruthy();
-    await userEvent.click(processing.getByRole("button", { name: "重新判断" }));
+    await userEvent.click(processing.getByRole("button", { name: "开始重新判断" }));
     expect(await processing.findByText("已放回 2 项，模型稍后重新判断。")).toBeTruthy();
     await waitFor(() => {
       expect(processing.queryByText("搁置 2 项")).toBeNull();
-      expect(processing.getByRole("button", { name: "重新判断" }).getAttribute("aria-disabled")).toBe("true");
+      expect(processing.getByRole("button", { name: "开始重新判断" }).getAttribute("aria-disabled")).toBe("true");
     });
     expect(api.requestsTo("POST", path)).toHaveLength(1);
   });
@@ -313,11 +313,11 @@ describe("全库处理：自动整理", () => {
     const processing = within(await group("全库处理"));
     expect(await processing.findByText("搁置 2 个目录")).toBeTruthy();
     expect(processing.getByText("模型修正")).toBeTruthy();
-    await userEvent.click(processing.getByRole("button", { name: "重新修正" }));
+    await userEvent.click(processing.getByRole("button", { name: "开始重新修正" }));
     expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
     await waitFor(() => {
       expect(processing.queryByText("搁置 2 个目录")).toBeNull();
-      expect(processing.getByRole("button", { name: "重新修正" }).getAttribute("aria-disabled")).toBe("true");
+      expect(processing.getByRole("button", { name: "开始重新修正" }).getAttribute("aria-disabled")).toBe("true");
     });
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
   });
@@ -335,7 +335,7 @@ describe("自动整理：进度入口与逐项重试", () => {
     expect(progress.queryByRole("button", { name: "全部重新查询" })).toBeNull();
     await user.click(link);
     expect(history.location.href).toBe("/settings/library");
-    const retry = await within(await group("全库处理")).findByRole("button", { name: "重新查询" });
+    const retry = await within(await group("全库处理")).findByRole("button", { name: "开始重新查询" });
     expect(retry.getAttribute("aria-disabled")).toBeNull();
   });
 
@@ -650,12 +650,12 @@ describe("模型修正（ADR 0010）", () => {
     await user.click(tabs.getByRole("link", { name: "目录与扫描" }));
     const processing = within(await group("全库处理"));
     expect(await processing.findByText("已暂停：核对时被拒的比例过高（31%）")).toBeTruthy();
-    expect(processing.queryByRole("button", { name: "重新修正" })).toBeNull();
-    await user.click(processing.getByRole("button", { name: "继续修正" }));
+    expect(processing.queryByRole("button", { name: "开始重新修正" })).toBeNull();
+    await user.click(processing.getByRole("button", { name: "开始继续修正" }));
     expect(await processing.findByText("已放回待修正，模型稍后会重新修正这些目录。")).toBeTruthy();
-    const retry = await processing.findByRole("button", { name: "重新修正" });
+    const retry = await processing.findByRole("button", { name: "开始重新修正" });
     expect(retry.getAttribute("aria-disabled")).toBe("true");
-    expect(processing.queryByRole("button", { name: "继续修正" })).toBeNull();
+    expect(processing.queryByRole("button", { name: "开始继续修正" })).toBeNull();
     expect(processing.queryByText(/^已暂停/)).toBeNull();
     expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/retry")).toHaveLength(1);
 
@@ -780,7 +780,6 @@ describe("外部源", () => {
 
 describe("AcoustID 与两把密钥", () => {
   const acoustid = (curation: CurationData) => curation.sources.find((source) => source.id === "acoustid");
-  const keyRow = (sources: HTMLElement, label: string) => within(sources).getByRole("form", { name: `AcoustID 的${label}` });
 
   it("确认框写明 AcoustID 收到什么，密钥没填全时注明“填入密钥后”", async () => {
     setup();
@@ -800,46 +799,42 @@ describe("AcoustID 与两把密钥", () => {
     const sources = await group("外部源");
     expect(await within(sources).findByText("填好下面的密钥后才能用。")).toBeTruthy();
     expect(within(sources).queryByRole("button", { name: "AcoustID 的更多操作" })).toBeNull();
-    // 没填的密钥收成“未填写”与“填写”，点了才有输入框，焦点进输入框。
-    expect(within(sources).queryByRole("form")).toBeNull();
-    expect(within(sources).getAllByText("未填写")).toHaveLength(2);
+    // 没填的密钥直接是输入框（占位“未填写”），说明写去哪里申请；输入了内容才出现 ✓。
+    expect(within(sources).getAllByPlaceholderText("未填写")).toHaveLength(2);
     expect(within(sources).getByRole("link", { name: "注册一个应用" }).getAttribute("href")).toBe("https://acoustid.org/new-application");
     expect(within(sources).getByRole("link", { name: "这个页面" }).getAttribute("href")).toBe("https://acoustid.org/api-key");
 
-    await user.click(within(sources).getByRole("button", { name: "填写 AcoustID 的应用密钥" }));
-    const application = keyRow(sources, "应用密钥");
-    expect(document.activeElement).toBe(within(application).getByLabelText("应用密钥"));
-    const save = within(application).getByRole("button", { name: "保存" });
-    expect((save as HTMLButtonElement).disabled).toBe(true);
-    await user.type(within(application).getByLabelText("应用密钥"), "  abcdEFGH1234  ");
-    await user.click(save);
+    const application = within(sources).getByLabelText("应用密钥", { selector: "input" });
+    expect(within(sources).queryByRole("button", { name: "保存 AcoustID 的应用密钥" })).toBeNull();
+    await user.type(application, "  abcdEFGH1234  ");
+    await user.click(within(sources).getByRole("button", { name: "保存 AcoustID 的应用密钥" }));
     await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/sources/acoustid/keys/application")[0]?.body).toEqual({ key: "abcdEFGH1234" }));
     expect(await within(sources).findByText("已保存，末四位 1234")).toBeTruthy();
+    // 保存后焦点回到框上（整个框是“更换”按钮）。
+    await waitFor(() => expect(document.activeElement).toBe(within(sources).getByRole("button", { name: "更换 AcoustID 的应用密钥" })));
     // 只填了一把仍不可用；填好的那把不再显示去哪里申请。
     expect(within(sources).getByText("填好下面的密钥后才能用。")).toBeTruthy();
     expect(within(sources).queryByRole("link", { name: "注册一个应用" })).toBeNull();
 
-    await user.click(within(sources).getByRole("button", { name: "填写 AcoustID 的用户密钥" }));
-    await user.type(within(keyRow(sources, "用户密钥")).getByLabelText("用户密钥"), "userKEY9876");
-    await user.click(within(keyRow(sources, "用户密钥")).getByRole("button", { name: "保存" }));
+    // Enter 也保存。
+    await user.type(within(sources).getByLabelText("用户密钥", { selector: "input" }), "userKEY9876{Enter}");
     expect(await within(sources).findByText("已保存，末四位 9876")).toBeTruthy();
     expect(within(sources).queryByText("填好下面的密钥后才能用。")).toBeNull();
-    expect(within(sources).queryByRole("form")).toBeNull();
+    expect(within(sources).queryByPlaceholderText("未填写")).toBeNull();
 
-    const [replaceApplication] = within(sources).getAllByRole("button", { name: "更换" });
-    if (replaceApplication === undefined) throw new Error("缺少更换按钮");
-    await user.click(replaceApplication);
-    expect(keyRow(sources, "应用密钥")).toBeTruthy();
-    await user.click(within(sources).getByRole("button", { name: "取消" }));
+    // 点框就地更换，焦点进输入框；✕ 或 Esc 取消，焦点回到框上。
+    await user.click(within(sources).getByRole("button", { name: "更换 AcoustID 的应用密钥" }));
+    expect(document.activeElement).toBe(within(sources).getByLabelText("应用密钥", { selector: "input" }));
+    await user.click(within(sources).getByRole("button", { name: "取消更换" }));
     expect(within(sources).getByText("已保存，末四位 1234")).toBeTruthy();
-    // 取消后焦点回到这一行的“更换”。
-    await waitFor(() => expect(document.activeElement).toBe(within(sources).getAllByRole("button", { name: "更换" })[0]));
+    await waitFor(() => expect(document.activeElement).toBe(within(sources).getByRole("button", { name: "更换 AcoustID 的应用密钥" })));
+    await user.click(within(sources).getByRole("button", { name: "更换 AcoustID 的应用密钥" }));
+    await user.keyboard("{Escape}");
+    expect(within(sources).getByText("已保存，末四位 1234")).toBeTruthy();
 
-    const [, clearUser] = within(sources).getAllByRole("button", { name: "清除" });
-    if (clearUser === undefined) throw new Error("缺少清除按钮");
-    await user.click(clearUser);
+    await user.click(within(sources).getByRole("button", { name: "清除 AcoustID 的用户密钥" }));
     await waitFor(() => expect(api.requestsTo("DELETE", "/api/v1/admin/curation/sources/acoustid/keys/user")).toHaveLength(1));
-    expect(await within(sources).findByRole("button", { name: "填写 AcoustID 的用户密钥" })).toBeTruthy();
+    expect((await within(sources).findByLabelText<HTMLInputElement>("用户密钥", { selector: "input" })).placeholder).toBe("未填写");
     expect(within(sources).getByText("已保存，末四位 1234")).toBeTruthy();
     expect(within(sources).getByText("填好下面的密钥后才能用。")).toBeTruthy();
   });
@@ -855,12 +850,11 @@ describe("AcoustID 与两把密钥", () => {
     renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("填好下面的密钥后才能用。")).toBeTruthy();
-    expect(within(sources).queryByRole("button", { name: "填写 AcoustID 的应用密钥" })).toBeNull();
+    expect(within(sources).queryByLabelText("应用密钥", { selector: "input" })).toBeNull();
     expect(within(sources).queryByRole("link", { name: "注册一个应用" })).toBeNull();
 
-    await user.click(within(sources).getByRole("button", { name: "填写 AcoustID 的用户密钥" }));
-    await user.type(within(keyRow(sources, "用户密钥")).getByLabelText("用户密钥"), "userKEY9876");
-    await user.click(within(keyRow(sources, "用户密钥")).getByRole("button", { name: "保存" }));
+    await user.type(within(sources).getByLabelText("用户密钥", { selector: "input" }), "userKEY9876");
+    await user.click(within(sources).getByRole("button", { name: "保存 AcoustID 的用户密钥" }));
     await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/sources/acoustid/keys/user")[0]?.body).toEqual({ key: "userKEY9876" }));
     expect(await within(sources).findByText("已保存，末四位 9876")).toBeTruthy();
     expect(within(sources).queryByText("填好下面的密钥后才能用。")).toBeNull();
@@ -916,9 +910,8 @@ describe("AcoustID 与两把密钥", () => {
     const user = userEvent.setup();
     renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
-    await user.click(await within(sources).findByRole("button", { name: "填写 AcoustID 的用户密钥" }));
-    await user.type(within(sources).getByLabelText("用户密钥"), "bad key");
-    await user.click(within(keyRow(sources, "用户密钥")).getByRole("button", { name: "保存" }));
+    await user.type(await within(sources).findByLabelText("用户密钥", { selector: "input" }), "bad key");
+    await user.click(within(sources).getByRole("button", { name: "保存 AcoustID 的用户密钥" }));
     expect(await within(sources).findByText("用户密钥没有保存")).toBeTruthy();
     expect((within(sources).getByLabelText("用户密钥") as HTMLInputElement).value).toBe("bad key");
   });
@@ -1304,14 +1297,14 @@ describe("M8 艺人资料外部源", () => {
     await userEvent.click(sources.getByRole("button", { name: "Wikimedia Commons 的更多操作" }));
     expect(await screen.findByRole("menuitem", { name: "查看来自 Wikimedia Commons 的改动" })).toBeTruthy();
 
-    for (const [provider, name, guide, link, address] of [
-      ["Fanart.tv", "项目密钥", "在 Fanart.tv 的申请页面免费申请。", "申请页面", "https://fanart.tv/get-an-api-key/"],
-      ["Fanart.tv", "个人密钥（可选）", "登录 Fanart.tv 后在这个页面取得；填了以后新上传的图片能更早用上。", "这个页面", "https://fanart.tv/get-an-api-key/"],
-      ["TheAudioDB", "API 密钥", "在这个页面查看：免费的测试密钥是 123，订阅后可以换成自己的密钥。", "这个页面", "https://www.theaudiodb.com/free_music_api"],
+    for (const [name, guide, link, address] of [
+      ["项目密钥", "在 Fanart.tv 的申请页面免费申请。", "申请页面", "https://fanart.tv/get-an-api-key/"],
+      ["个人密钥（可选）", "登录 Fanart.tv 后在这个页面取得；填了以后新上传的图片能更早用上。", "这个页面", "https://fanart.tv/get-an-api-key/"],
+      ["API 密钥", "在这个页面查看：免费的测试密钥是 123，订阅后可以换成自己的密钥。", "这个页面", "https://www.theaudiodb.com/free_music_api"],
     ] as const) {
-      // 没填时是“填写”按钮，说明（去哪里申请）挂在它上面。
-      const fill = sources.getByRole("button", { name: `填写 ${provider} 的${name}` });
-      const descriptionId = fill.getAttribute("aria-describedby");
+      // 没填时直接是输入框，说明（去哪里申请）挂在它上面。
+      const input = sources.getByLabelText(name, { selector: "input" });
+      const descriptionId = input.getAttribute("aria-describedby");
       const description = descriptionId === null ? null : document.getElementById(descriptionId);
       if (description === null) throw new Error(`找不到${name}的说明`);
       expect(description.textContent).toBe(guide);
@@ -1354,9 +1347,7 @@ describe("M8 艺人资料外部源", () => {
     curation.sources = curation.sources.map((source) => source.id === fanart.id ? { ...source, active: true, inactive_reason: null } : source);
     renderApp({ path: "/settings/library?tab=sources" });
     const sources = within(await group("外部源"));
-    await userEvent.click(await sources.findByRole("button", { name: /^填写 Fanart\.tv 的项目密钥/ }));
-    const form = sources.getByRole("form", { name: /^Fanart\.tv 的项目密钥/ });
-    const input = within(form).getByLabelText<HTMLInputElement>(/^项目密钥/, { selector: "input" });
+    const input = await sources.findByLabelText<HTMLInputElement>(/^项目密钥/, { selector: "input" });
     const label = input.labels?.[0]?.textContent;
     const description = document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent;
     expect(`${label} ${description}`).toMatch(/可选|内置|不填/);

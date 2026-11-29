@@ -70,19 +70,51 @@
   align-items: center;
 }
 
-/* 并排的两个按钮等宽，图标与文字靠左，上下行的图标竖成一线。 */
+/* 并排的两个控件等宽，图标与文字靠左，上下行竖成一线。 */
 .action > button {
   justify-content: flex-start;
 }
 
-/* 只有一个控件（停止图标、重试、开关、链接）时放在最右一列、靠右。 */
-.action > :is(button, a, input):only-of-type {
+/* 做法下拉：与 outline 按钮同高、同样的细框，右侧自绘箭头。 */
+.choice {
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 28px 0 var(--space-3);
+  border: 1px solid var(--color-neutral-400);
+  border-radius: var(--radius-md);
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23605d5d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 8px center;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  appearance: none;
+  cursor: pointer;
+}
+
+.choice:enabled:hover {
+  border-color: var(--color-control-border);
+}
+
+.choice:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.choice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 只有一个控件（停止图标、重试、开关、链接）时放在最右一列、靠右；有下拉时按钮跟在下拉后面，不算单个控件。 */
+.action:not(:has(> select)) > :is(button, a, input):only-of-type {
   grid-column: -2;
   justify-self: end;
 }
 
 /* 操作格里的错误提示（例如停止扫描失败）占满两列。 */
-.action > :not(button, a, input) {
+.action > :not(button, a, input, select) {
   grid-column: 1 / -1;
 }
 
@@ -129,11 +161,11 @@
     grid-column: 2 / -1;
   }
 
-  .row:has(> .action > :is(button, a, input):only-of-type) > .name {
+  .row:has(> .action > :is(button, a, input):only-of-type):not(:has(> .action > select)) > .name {
     grid-column: 2;
   }
 
-  .row:has(> .action > :is(button, a, input):only-of-type) > .action {
+  .row:has(> .action > :is(button, a, input):only-of-type):not(:has(> .action > select)) > .action {
     grid-row: 1;
     grid-column: 3;
   }

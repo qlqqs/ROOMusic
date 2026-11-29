@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { Globe2, PenLine, RotateCw, Scale, Wand2 } from "lucide-react";
+import { Globe, PenLine, Scale, Wand } from "lucide-react";
 import { useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, ConfirmDialog, FailureNotice, Notice, ProcessRow } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, Notice, ProcessAction, ProcessRow } from "../../../shared/ui";
 import type { CorrectionProgressDTO, CurationProgressDTO } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useRetryCorrections } from "../hooks/use-corrections";
@@ -11,8 +11,8 @@ import { modelBlock, redoLock, useRedoCorrectionsAction, useRedoJudgementsAction
 
 /**
  * “全库处理”表里自动整理的三行，接在程序扫描后面，按整理链的实际顺序：模型修正、外部查询、模型判断。
- * 每行两个按钮：左边是只处理搁置或没定的（重新修正、重新查询、重新判断），右边是全部重做（先确认，确认框只写数量）。
- * 按钮总在，作用写在悬停提示里；没事可做时停用（悬停仍有说明）。没配模型或模型层暂停时，模型的全部重做停用并写明原因；
+ * 每行的操作是做法下拉加“开始”：默认只处理搁置或没定的（重新修正、重新查询、重新判断），可选全部重做（先确认，确认框只写数量）。
+ * 作用写在“开始”的悬停提示里；选中的做法没事可做时“开始”停用（悬停仍有说明）。没配模型或模型层暂停时，模型的全部重做停用并写明原因；
  * 全库重扫进行中时三个全部重做都停用。现状一栏只写有内容的数目。
  * 单张专辑的重新查询与逐项的重试留在各自的位置。从未打开过自动整理时收成一行，链到“自动整理”标签。
  */
@@ -23,7 +23,7 @@ export function CurationProcessRows() {
   if (neverEnabled) {
     return (
       <ProcessRow
-        icon={<Wand2 size={16} />}
+        icon={<Wand size={16} />}
         name="自动整理"
         status="没有打开"
         action={
@@ -41,7 +41,7 @@ export function CurationProcessRows() {
     return (
       <>
         <ProcessRow icon={<PenLine size={16} />} name="模型修正" status={status} action={retry} />
-        <ProcessRow icon={<Globe2 size={16} />} name="外部查询" status={status} />
+        <ProcessRow icon={<Globe size={16} />} name="外部查询" status={status} />
         <ProcessRow icon={<Scale size={16} />} name="模型判断" status={status} />
       </>
     );
@@ -74,22 +74,24 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
     );
   return (
     <ProcessRow
-      icon={<Globe2 size={16} />}
+      icon={<Globe size={16} />}
       name="外部查询"
       status={status}
       action={
-        <>
-          <Button
-            variant="outline"
-            icon={<RotateCw size={16} />}
-            tooltip="重新向外部资料库查询没匹配上、有冲突和搁置的专辑；已经确定匹配的不动"
-            disabled={count === 0}
-            onClick={() => { retry.reset(); setOpen(true); }}
-          >
-            重新查询
-          </Button>
-          {all.button}
-        </>
+        <ProcessAction
+          label="外部查询的做法"
+          options={[
+            { value: "unsettled", label: "重新查询", tooltip: "重新向外部资料库查询没匹配上、有冲突和搁置的专辑；已经确定匹配的不动", disabled: count === 0 },
+            all.option,
+          ]}
+          onStart={(value) => {
+            if (value === all.option.value) all.open();
+            else {
+              retry.reset();
+              setOpen(true);
+            }
+          }}
+        />
       }
       feedback={retry.isSuccess && !open ? <Notice tone="success">已排上重新查询 {formatCount(retry.data.data.count)} 张，结果由后台写回。</Notice> : all.feedback}
     >
@@ -122,22 +124,19 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
       name="模型判断"
       status={shelved === 0 ? null : `搁置 ${formatCount(shelved)} 项`}
       action={
-        <>
-          <Button
-            variant="outline"
-            icon={<RotateCw size={16} />}
-            tooltip="模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次"
-            busy={retry.isPending}
-            disabled={shelved === 0}
-            onClick={() => {
+        <ProcessAction
+          label="模型判断的做法"
+          options={[{ value: "shelved", label: "重新判断", tooltip: "模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次", disabled: shelved === 0 }, all.option]}
+          busy={retry.isPending}
+          busyText="正在放回"
+          onStart={(value) => {
+            if (value === all.option.value) all.open();
+            else {
               all.reset();
               retry.mutate("shelved");
-            }}
-          >
-            重新判断
-          </Button>
-          {all.button}
-        </>
+            }
+          }}
+        />
       }
       feedback={
         retry.isError ? (
@@ -168,26 +167,27 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
       name="模型修正"
       status={status}
       action={
-        <>
-          <Button
-            variant="outline"
-            icon={<RotateCw size={16} />}
-            tooltip={
-              paused
-                ? "模型的修正被核对拒掉太多，已自动暂停；换好整理模型后点这里继续"
-                : "模型三次都没修正成功的目录（搁置）放回去，让模型再修正一次"
-            }
-            busy={retry.isPending}
-            disabled={!paused && correction.shelved === 0}
-            onClick={() => {
+        <ProcessAction
+          label="模型修正的做法"
+          options={[
+            {
+              value: "shelved",
+              label: paused ? "继续修正" : "重新修正",
+              tooltip: paused ? "模型的修正被核对拒掉太多，已自动暂停；换好整理模型后选这项继续" : "模型三次都没修正成功的目录（搁置）放回去，让模型再修正一次",
+              disabled: !paused && correction.shelved === 0,
+            },
+            all.option,
+          ]}
+          busy={retry.isPending}
+          busyText="正在放回"
+          onStart={(value) => {
+            if (value === all.option.value) all.open();
+            else {
               all.reset();
               retry.mutate();
-            }}
-          >
-            {paused ? "继续修正" : "重新修正"}
-          </Button>
-          {all.button}
-        </>
+            }
+          }}
+        />
       }
       feedback={
         retry.isError ? (

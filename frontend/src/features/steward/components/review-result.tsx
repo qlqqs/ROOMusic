@@ -8,7 +8,7 @@ import type { PlanEntry, RevertState } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
 import { updateReview, type ReviewEntry, type ReviewView } from "../run/review-store";
 import { toolFailureOf, toolLabelOf } from "../tool-labels";
-import { ItemBody, PlanCard, RevertControl, seedOf } from "./plan-card";
+import { failureHintOf, ItemBody, Note, PlanCard, RevertControl, seedOf } from "./plan-card";
 import styles from "./review-result.module.css";
 
 type ReviewResultProps = {
@@ -32,7 +32,7 @@ type ReviewResultProps = {
 };
 
 type Tone = "done" | "ask" | "no" | "pending";
-type RowStatus = { tone: Tone; label: string; detail: string | null; operationId: string | null };
+type RowStatus = { tone: Tone; label: string; detail: string | null; operationId: string | null; code?: string | null };
 
 const toneIcons: Readonly<Record<Tone, LucideIcon>> = { done: Check, ask: Hand, no: Ban, pending: Clock };
 
@@ -56,10 +56,10 @@ function rowStatusOf(entry: PlanEntry, item: PlanItemDTO, decision: ReviewDecisi
   const none = { detail: null, operationId: null };
   const open = entry.phase === "pending" || entry.phase === "submitting";
   if (step?.status === "succeeded") return { tone: "done", label: "已执行", detail: null, operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
-  if (step?.status === "failed") return { tone: "no", label: "没有执行", detail: toolFailureOf(step.errorCode), operationId: null };
+  if (step?.status === "failed") return { tone: "no", label: "没有执行", detail: toolFailureOf(step.errorCode), operationId: null, code: step.errorCode };
   // 审查前为送审的调用发过 tool_started：被拒绝或转人工的项在拿到工具结果、方案事件之前仍是进行中，以审查结论为准。
-  if (item.decision === "escalated") return { tone: "ask", label: "转给管理员", detail: toolFailureOf("escalated_to_human"), operationId: null };
-  if (item.decision === "rejected_by_review" || decision === "rejected") return { tone: "no", label: "没有执行", detail: toolFailureOf("rejected_by_review"), operationId: null };
+  if (item.decision === "escalated") return { tone: "ask", label: "转给管理员", detail: toolFailureOf("escalated_to_human"), operationId: null, code: "escalated_to_human" };
+  if (item.decision === "rejected_by_review" || decision === "rejected") return { tone: "no", label: "没有执行", detail: toolFailureOf("rejected_by_review"), operationId: null, code: "rejected_by_review" };
   if (decision === "needs_human_confirmation" && open) return { tone: "ask", label: "等你确认", ...none };
   if (step?.status === "running") return { tone: "pending", label: "正在执行", ...none };
   if (item.operation_id !== undefined && item.operation_id !== null) return { tone: "done", label: "已执行", detail: null, operationId: item.operation_id };
@@ -79,16 +79,24 @@ function rowStatusOf(entry: PlanEntry, item: PlanItemDTO, decision: ReviewDecisi
   return { tone: "no", label: "没有执行", detail: toolFailureOf("declined_by_user"), operationId: null };
 }
 
-/** 一项的理由：审查模型给的原样按文字显示；策略规则转人工的说明是规则要求，不是审查模型的判断。 */
-function Reasons({ review }: { review: ReviewItemDTO }) {
+/** 审查意见：可以展开的一节，标题写风险；策略规则转人工的说明是规则要求，不是审查模型的判断。理由原样按文字显示。 */
+function Reasons({ review, open }: { review: ReviewItemDTO; open: boolean }) {
   const risk = riskLabels[review.risk];
   const reasons = review.reasons.join("；");
+  if (reasons === "" && review.source !== "policy") return null;
   return (
-    <p className={styles.reason}>
+    <Note
+      open={open}
+      {...(risk === null ? {} : { tone: "risk" as const })}
+      title={
+        <>
+          审查意见{risk === null ? null : <span className={styles.risk}>{risk}</span>}
+        </>
+      }
+    >
       {review.source === "policy" ? <span className={styles.policy}>按规则交给你确认，不是审查模型的判断。</span> : null}
       {reasons === "" ? null : <span>{reasons}</span>}
-      {risk === null ? null : <span className={styles.risk}>{risk}</span>}
-    </p>
+    </Note>
   );
 }
 
@@ -103,6 +111,9 @@ type RowProps = {
 function Row({ item, review, status, revertState, onRevert }: RowProps) {
   const Icon = toneIcons[status.tone];
   const { operationId } = status;
+  // 还要人决定或没有执行的项：依据与审查意见默认展开；已执行的收起。
+  const open = status.tone === "ask" || status.tone === "no";
+  const hint = status.tone === "no" || status.tone === "ask" ? failureHintOf(status.code ?? null) : null;
   return (
     <li className={styles.row}>
       <span className={styles.status} data-tone={status.tone}>
@@ -110,9 +121,19 @@ function Row({ item, review, status, revertState, onRevert }: RowProps) {
         {status.label}
       </span>
       <div className={styles.main}>
-        <ItemBody item={item} />
-        {status.detail === null ? null : <p className={styles.detail}>{status.detail}</p>}
-        {review === null ? null : <Reasons review={review} />}
+        <ItemBody
+          item={item}
+          basisOpen={open}
+          result={
+            status.detail === null ? null : (
+              <p className={styles.detail} data-tone={status.tone}>
+                {status.detail}
+                {hint === null ? null : <span className={styles.hint}>{hint}</span>}
+              </p>
+            )
+          }
+        />
+        {review === null ? null : <Reasons review={review} open={open} />}
       </div>
       <span className={styles.actions}>
         {status.tone === "done" && item.revertible && operationId !== null ? (

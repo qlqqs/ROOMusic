@@ -138,6 +138,15 @@
   min-width: 0;
 }
 
+/* 上下排：控件换到名称与说明下方，占满整行。 */
+.stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stacked > .control {
+  justify-content: stretch;
+}
+
 /* 从属项：缩进在所属开关下，名称用次要文字色、小一级。 */
 .nested {
   padding-inline-start: var(--space-8);
@@ -167,5 +176,9 @@
 
   .nested {
     padding-inline-start: var(--space-6);
+  }
+
+  .stacked > .control {
+    flex: 1 1 100%;
   }
 }

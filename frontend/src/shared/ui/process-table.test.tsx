@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { ProcessRow, ProcessTable } from "./process-table";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { ProcessAction, ProcessRow, ProcessTable } from "./process-table";
 import styles from "./process-table.module.css";
 
 describe("处理表", () => {
@@ -49,5 +50,34 @@ describe("处理表", () => {
     );
 
     expect(screen.getByRole("listitem").querySelector(`.${className}`)).toBeNull();
+  });
+
+  it("做法下拉默认第一项；换选项后“开始”的读屏名与说明跟着变，选中不能做的项时按钮停用、点击不触发", async () => {
+    const onStart = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ProcessAction
+        label="模型判断的做法"
+        options={[
+          { value: "shelved", label: "重新判断", tooltip: "搁置项放回去", disabled: true },
+          { value: "all", label: "全部重新判断", tooltip: "全部重判" },
+        ]}
+        onStart={onStart}
+      />,
+    );
+
+    const choice = screen.getByRole<HTMLSelectElement>("combobox", { name: "模型判断的做法" });
+    expect(choice.value).toBe("shelved");
+    const idle = screen.getByRole("button", { name: "开始重新判断", description: "搁置项放回去" });
+    expect(idle.getAttribute("aria-disabled")).toBe("true");
+    await user.click(idle);
+    expect(onStart).not.toHaveBeenCalled();
+
+    await user.selectOptions(choice, "all");
+    const start = screen.getByRole("button", { name: "开始全部重新判断", description: "全部重判" });
+    expect(start.getAttribute("aria-disabled")).toBeNull();
+    expect(start.textContent).toBe("开始");
+    await user.click(start);
+    expect(onStart).toHaveBeenCalledWith("all");
   });
 });

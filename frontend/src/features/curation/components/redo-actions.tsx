@@ -1,7 +1,7 @@
-import { RotateCw, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, ConfirmDialog, FailureNotice, Notice, VisuallyHidden } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, Notice, VisuallyHidden, type ProcessOption } from "../../../shared/ui";
 import type { CurationProgressDTO, RedoPreviewDTO } from "../api/decoders";
 import { useRedoCorrections, useRedoJudgements, useRedoPreview, useRequeryAll } from "../hooks/use-redo";
 import styles from "./redo.module.css";
@@ -12,6 +12,18 @@ export const redoFailureMessages = {
   scan_running: "正在扫描，等扫描结束再开始。",
   model_unavailable: "整理模型现在用不了。",
 } as const;
+
+/** 确认框的主句：涉及的数量放大写在前面，单位与要做的事接在后面。 */
+export function Lead({ count, unit, children }: { count: number; unit: string; children: ReactNode }) {
+  return (
+    <p className={styles.lead}>
+      <span className={styles.figure}>
+        <strong>{formatCount(count)}</strong> {unit}
+      </span>
+      <span>{children}</span>
+    </p>
+  );
+}
 
 /** 红色警告：写明后果，排在确认框正文最后。 */
 export function Caution({ children }: { children: ReactNode }) {
@@ -42,8 +54,8 @@ function PreviewState({ preview }: { preview: ReturnType<typeof useRedoPreview> 
   return <p className={styles.quiet}>正在统计…</p>;
 }
 
-/** 一个全部重做：行尾的按钮、行内的确认框、行下方的结果提示，由所在的行分别摆放。 */
-export type RedoAction = { button: ReactNode; dialog: ReactNode; feedback: ReactNode; reset: () => void };
+/** 一个全部重做：做法下拉里的一项（选中后“开始”打开确认框）、行内的确认框、行下方的结果提示，由所在的行分别摆放。 */
+export type RedoAction = { option: ProcessOption; open: () => void; dialog: ReactNode; feedback: ReactNode; reset: () => void };
 
 /** 模型修正一行的「全部重新修正」：所有目录交给模型重做（R3）。 */
 export function useRedoCorrectionsAction(block: string | null, resetRetry: () => void): RedoAction {
@@ -52,17 +64,8 @@ export function useRedoCorrectionsAction(block: string | null, resetRetry: () =>
   const redo = useRedoCorrections();
   const data = preview.data;
   return {
-    button: (
-      <Button
-        variant="outline"
-        icon={<RotateCw size={16} />}
-        tooltip={block ?? "所有目录交给模型重新修正，换了模型或怀疑修正不对时用"}
-        disabled={block !== null}
-        onClick={() => { redo.reset(); setOpen(true); }}
-      >
-        全部重新修正
-      </Button>
-    ),
+    option: { value: "all", label: "全部重新修正", tooltip: block ?? "所有目录交给模型重新修正，换了模型或怀疑修正不对时用", disabled: block !== null },
+    open: () => { redo.reset(); setOpen(true); },
     dialog: (
       <ConfirmDialog
         open={open}
@@ -81,8 +84,8 @@ export function useRedoCorrectionsAction(block: string | null, resetRetry: () =>
           <PreviewState preview={preview} />
         ) : (
           <>
-            <p>{formatCount(data.corrections.scopes)} 个目录交给模型重新修正，排在平时的整理之后。</p>
-            <p>新结果出来前，页面照常显示原来的修正；人工改过的不受影响。</p>
+            <Lead count={data.corrections.scopes} unit="个目录">交给模型重新修正，排在平时的整理之后。</Lead>
+            <p className={styles.quiet}>新结果出来前，页面照常显示原来的修正；人工改过的不受影响。</p>
           </>
         )}
       </ConfirmDialog>
@@ -100,17 +103,8 @@ export function useRequeryAllAction(block: string | null, resetRetry: () => void
   const data = preview.data;
   const unavailable = data !== undefined && !data.query.available ? (data.query.reason ?? "外部查询现在用不了") : null;
   return {
-    button: (
-      <Button
-        variant="outline"
-        icon={<RotateCw size={16} />}
-        tooltip={block ?? "所有专辑重新向外部资料库查询，包括已经确定的匹配"}
-        disabled={block !== null}
-        onClick={() => { requery.reset(); setOpen(true); }}
-      >
-        全部重新查询
-      </Button>
-    ),
+    option: { value: "all", label: "全部重新查询", tooltip: block ?? "所有专辑重新向外部资料库查询，包括已经确定的匹配", disabled: block !== null },
+    open: () => { requery.reset(); setOpen(true); },
     dialog: (
       <ConfirmDialog
         open={open}
@@ -131,7 +125,7 @@ export function useRequeryAllAction(block: string | null, resetRetry: () => void
           <p>{unavailable}。</p>
         ) : (
           <>
-            <p>{formatCount(data.query.all)} 张专辑重新向外部资料库查询，排在平时的整理之后。</p>
+            <Lead count={data.query.all} unit="张专辑">重新向外部资料库查询，排在平时的整理之后。</Lead>
             {data.query.excluded > 0 ? <p className={styles.quiet}>人工选定、驳回的，管家写的和靠模型找到的 {formatCount(data.query.excluded)} 张不动。</p> : null}
             <Caution>已经确定的匹配也会重查，可能换成别的版本；查到别的专辑组时保留原来的匹配，记一条冲突。外部资料库每秒只能查一次，要很久。</Caution>
           </>
@@ -166,17 +160,8 @@ export function useRedoJudgementsAction(block: string | null, resetRetry: () => 
   const data = preview.data;
   const count = data === undefined ? 0 : mode === "all" ? data.judgement.all : data.judgement.unsettled;
   return {
-    button: (
-      <Button
-        variant="outline"
-        icon={<RotateCw size={16} />}
-        tooltip={block ?? "让模型重新判断：只重判没定论的，或者模型判过的全部重判"}
-        disabled={block !== null}
-        onClick={() => { redo.reset(); setMode("unsettled"); setOpen(true); }}
-      >
-        全部重新判断
-      </Button>
-    ),
+    option: { value: "all", label: "全部重新判断", tooltip: block ?? "让模型重新判断：只重判没定论的，或者模型判过的全部重判", disabled: block !== null },
+    open: () => { redo.reset(); setMode("unsettled"); setOpen(true); },
     dialog: (
       <ConfirmDialog
         open={open}

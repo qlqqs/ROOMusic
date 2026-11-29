@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -212,7 +213,6 @@ func errorOutput(code, message string) json.RawMessage {
 
 // executePlanItems 执行批准项并收尾拒绝项；每项沿用自己的幂等键，拒绝前先只读对账。
 func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items []PlanItem) error {
-	var unsettled error
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -221,6 +221,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 		code := ""
 		started := time.Now()
 		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Name: item.Tool, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Input: item.Input}})
+		executionInput := s.planRevisions.before(item).executionInput(item)
 		if item.Decision == "accepted" {
 			caller := s.params.Caller
 			caller.SharedExecution = true
@@ -235,7 +236,14 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 			if (len(item.UserFields) > 0 && (s.params.Decision == nil || s.params.Decision.PlanID != item.PlanID)) || !completeValues(item.UserFields, caller.UserValues) {
 				err = &tool.Error{Code: "user_values_expired", Message: "填写的值已失效，请重新发起"}
 			} else {
-				output, err = s.registry.Invoke(ctx, caller, item.Tool, item.Input)
+				output, err = s.registry.Invoke(ctx, caller, item.Tool, executionInput)
+				// 升级前可能已按原参数提交，只差方案项收尾。同键异义说明记录已存在；
+				// 再按原参数核对指纹，只有完全相同的旧请求才能重放。
+				var failure *tool.Error
+				if errors.As(err, &failure) && failure.Code == "idempotency_conflict" && !bytes.Equal(executionInput, item.Input) {
+					executionInput = item.Input
+					output, err = s.registry.Invoke(ctx, caller, item.Tool, executionInput)
+				}
 			}
 			if err != nil {
 				if ctx.Err() != nil {
@@ -244,8 +252,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 				code, output.Output = toolFailure(err)
 				if databaseUnavailable(err) {
 					// 提交结果不确定时保留未完成项，下次继续用原键向 operations 对账。
-					unsettled = errors.Join(unsettled, err)
-					continue
+					return err
 				}
 			}
 		} else {
@@ -292,8 +299,13 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 		if err != nil {
 			return err
 		}
+		if code == "" {
+			if err := s.recordPlanRevisions(ctx, item, executionInput, output.Output); err != nil {
+				return err
+			}
+		}
 		s.logger.InfoContext(context.WithoutCancel(ctx), "管家工具结束", "event", "steward.tool.finished", "message", "管家工具结束", "tool", item.Tool, "status", status, "error_code", code, "duration_ms", duration)
 		s.sink(Event{Type: EventToolFinished, ToolFinished: &ToolFinished{CallID: item.CallID, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: item.Untrusted, ErrorCode: code}})
 	}
-	return unsettled
+	return nil
 }

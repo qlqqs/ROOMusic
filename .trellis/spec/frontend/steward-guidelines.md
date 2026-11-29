@@ -207,7 +207,7 @@ features/steward/
   为 `unsupported` 时，说明末尾写“当前模型不支持，已忽略。”，检测结果里另有“思考强度”一行（“可以调节”或“不支持，已忽略”，没有修改菜单）。检测进行中（`useProbePending`，按 mutation key 判断）
   同一栏的改名保存、模型保存、清除、更换与“修改”都停用。
 - 密钥：输入值只在 `AgentModel` 的组件 state 里；提交检测时放进一个 ref，由 `useProbeSettings` 的 `mutationFn` 取用，检测结束（成功或失败）就清掉，
-  不进 mutation 的 `variables` 与任何浏览器存储；检测成功后清空输入框。已存密钥只显示末四位，带“更换”“清除”（`{key: null}`）；`key_needs_reentry` 时
+  不进 mutation 的 `variables` 与任何浏览器存储；检测成功后清空输入框。密钥用密钥框 `SecretField`（2026-11-29）：已存时显示掩码与末四位，点框（“更换模型密钥”）就地换成输入框，输入框属于检测表单，由“检测”保存，框内没有 ✓；框内清除图标“清除模型密钥”（`{key: null}`）；`key_needs_reentry` 时
   提示重新填写，同样可以清除。已存密钥时把地址改成别的主机或端口（`authorityOf`，与后端 `endpointAuthority` 同一规则），密钥一行换成输入框并说明
   要重新填写，留空表示这个地址不需要密钥（后端会清掉旧密钥，合同 4.2 规则 1）；只改路径时沿用已存密钥。
 - 检测结果：“修改”写 `overrides`（在已有覆盖项上整体替换），改过的标“手动修改”，可以“改回检测结果”（去掉这一项）。改接口类型、换地址或清除、更换
@@ -227,8 +227,9 @@ features/steward/
   等待决定的方案内容以会话详情为准（摘要变了换成新内容，原来的勾选保留、新出现的项默认勾选），过了 `expires_at` 是 `expired`（`useConversationPlans` 在最早的有效期到时重绘），
   会话详情已读到、本页没有运行、服务端却不再把它当未处理时，取 `plans` 里的状态，没有时是 `gone`。
 - 方案卡片（`components/plan-card.tsx`，原型的 `section.plan`）：标题“修改方案”与一句话（“N 项，都可以撤销”“其中 M 项不能撤销”、已决定后“应用了 N 项”“没有修改”、
-  “已作废”“已过期”“已失效”）；每项一个勾选框（可访问名称是工具中文名加目标名）、字段名（`planFieldLabel`）、旧值（`<del>`，删除线）与新值（`<ins>`，金色下划线），
-  读屏另有“原来”“改为”；“依据（本地证据/外部资料/本地证据与外部资料）：说明”；不可撤销的项标“不可撤销”。“应用 N 项修改”（没有勾选时停用）、“不修改”（提交空的接受列表）、
+  “已作废”“已过期”“已失效”）；每项一个勾选框（可访问名称是工具中文名加目标名）；第一行工具名（加粗），对象另起一行次要色；改动一项一行：字段名（`planFieldLabel`，核对问题的问题标识解析成“曲目艺人：模型修正与外部资料不一致”这类中文）在左，
+  “旧值（`<del>`，次要色、不加删除线）→ 新值（`<ins>`）”在右，核对状态写成标签（未核对灰色、已核对绿色），读屏另有“原来”“改为”；依据是可以展开的一节（`Note`，标题“依据（本地证据/外部资料/本地证据与外部资料）”，等你决定时默认展开）；不可撤销的项标“不可撤销”小标签。
+  决定之后每项左边是状态（已执行绿色、没有执行警示色），没有执行时在改动之后、依据之前写原因与怎么办（`failureHintOf`）；审查结果的行相同，审查意见也是可以展开的一节，等你确认或没有执行时默认展开（2026-11-29）。“应用 N 项修改”（没有勾选时停用）、“不修改”（提交空的接受列表）、
   方案里全部项都可以撤销的工具各一个“这次对话里，<工具中文名>不再问我”（`autoApprovableTools`，只在 assistant 模式；Steward 模式的确认不接受免确认工具，
   卡片不显示这个勾选，提交的 `auto_approve_tools` 是空数组，后端对非空值返回 `400 invalid_input`）；不可撤销的工具（艺人合并、拆开、改名、忽略候选）没有这个勾选，
   assistant 模式下每次都要确认。提交的 `auto_approve_tools` 只带勾过、可以免确认、并且至少有一项被接受的工具（`autoApproveToolsOf`；后端对其余情况返回 `400 invalid_input`）。
@@ -305,7 +306,7 @@ features/steward/
   助手消息多可省略的 `searches`（同 search 事件去掉 type、step）与 `citations`，缺省按空数组。导出的解码器 `decodeSearchTest`、`decodeSearchRecord`、`decodeCitation` 供契约测试登记。
 - 设置（`settings/agent-search.tsx`，模型一组之后，原型的 `.radio`）：说明一句（只发搜索词，搜到的内容是外部资料）、四个带说明的单选项（不联网搜索、自己的 SearXNG、Tavily、模型自带的搜索），
   SearXNG 时一行地址，Tavily 时一行密钥；“保存”只提交 `{search_source}`，SearXNG 另带 `searxng_url`，填了 Tavily 密钥另带 `search_key`。
-  密钥与模型密钥同样处理：只在组件 state 里，提交时放进 ref（`useSaveSearchSettings`），不进 mutation 的 variables；已存的只显示末四位，带“更换”“清除”（`{search_key: null}`，按钮的可访问名称带“Tavily 密钥”）；
+  密钥与模型密钥同样处理：只在组件 state 里，提交时放进 ref（`useSaveSearchSettings`），不进 mutation 的 variables；同样用密钥框，输入框属于联网搜索的表单、由“保存”保存；已存时“更换 Tavily 密钥”“清除 Tavily 密钥”（`{search_key: null}`）；
   `search_key_needs_reentry` 时警示并换成输入框，同样可以清除。SearXNG 没填地址、Tavily 没有可用的密钥时不能保存。
   “模型自带的搜索”只在生效的自带搜索是 `supported` 时可选，否则停用并说明原因（检测确认不支持、没能确认、还没检测）与去哪里改；已保存为模型自带、之后结论变了时这一项保持选中，可以换走。
   “测试搜索”只在已保存的来源是 SearXNG 或 Tavily、并且没有未保存的改动时可用（否则写“保存之后才能测试。”）；成功写“这次搜到 N 条结果。”，失败按 `code` 一句中文

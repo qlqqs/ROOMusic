@@ -65,6 +65,11 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 	if !ok {
 		return nil, "", ErrInvalidInput
 	}
+	if err := s.restorePlanRevisions(ctx, plan); err != nil {
+		return nil, "", err
+	}
+	// 本轮送审之前的收据只用于恢复执行参数；证据以本轮送审时的快照为起点。
+	reviewStart := len(s.planRevisions[plan.ID])
 	model := s.params.ReviewModel
 	if model == "" {
 		model = s.params.Model
@@ -211,7 +216,7 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 		return nil, EndReviewUnavailable, nil
 	}
 	// 先核对整份方案和审查结论；证据只在对应批准项执行前重读。
-	if err = s.checkReviewSnapshot(ctx, plan, review, nil, nil); err != nil {
+	if err = s.checkReviewSnapshot(ctx, plan, review, nil, nil, nil); err != nil {
 		if ctx.Err() != nil {
 			return nil, EndCancelled, nil
 		}
@@ -242,7 +247,7 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 			}
 		}
 		if result.Decision == "approved" {
-			if err = s.checkReviewSnapshot(ctx, plan, review, []PlanItem{item}, bound); err != nil {
+			if err = s.checkReviewSnapshot(ctx, plan, review, []PlanItem{item}, bound, s.planRevisions[plan.ID][reviewStart:]); err != nil {
 				if ctx.Err() != nil {
 					return nil, EndCancelled, nil
 				}
@@ -296,7 +301,7 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 	return nil, "", nil
 }
 
-func (s *runState) checkReviewSnapshot(ctx context.Context, original Plan, review Review, remaining []PlanItem, evidence []reviewEvidence) error {
+func (s *runState) checkReviewSnapshot(ctx context.Context, original Plan, review Review, remaining []PlanItem, evidence []reviewEvidence, steps []planRevisionStep) error {
 	if review.Status != "completed" || review.PolicyVersion != ReviewPolicyVersion || !time.Now().Before(review.ExpiresAt) {
 		return ErrReviewUnavailable
 	}
@@ -357,6 +362,11 @@ func (s *runState) checkReviewSnapshot(ctx context.Context, original Plan, revie
 			return ErrReviewUnavailable
 		}
 		return err
+	}
+	for i := range evidence {
+		if i < len(actual) && len(steps) > 0 {
+			advanceReviewEvidence(&evidence[i].Facts, actual[i].Facts, steps)
+		}
 	}
 	got, err := digestJSON(actual)
 	if err != nil {

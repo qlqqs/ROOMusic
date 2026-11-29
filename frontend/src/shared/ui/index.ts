@@ -25,11 +25,12 @@ export { Pagination, type PaginationLinkProps } from "./pagination";
 export { Panel } from "./panel";
 export { QueryContent, type QuerySource } from "./query-content";
 export { Segmented, type SegmentedOption } from "./segmented";
+export { SecretField } from "./secret-field";
 export { SettingRow, SettingsGroup, type SettingRowIds } from "./settings-group";
 export { SortMenu, type SortOption } from "./sort-menu";
 export { StatList, type Stat } from "./stat-list";
 export { PendingStatusRow, StatusRow, StatusTable } from "./status-table";
-export { ProcessRow, ProcessTable } from "./process-table";
+export { ProcessAction, ProcessRow, ProcessTable, type ProcessOption } from "./process-table";
 export { useShelf } from "./shelf";
 export { Switch } from "./switch";
 
