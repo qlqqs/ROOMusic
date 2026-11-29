@@ -97,6 +97,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 		"input_schema", "raw_tags", "inferred_fields", "issue", "basis", "basis_token", "source", "snapshot_id", "external_id", "reason",
 		"fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks",
 		"summary", "same_external", "identity", "resolve_artist_identity", "verify_artist_credit", "verify_artist_merge",
+		"unidentified", "correction_shelved", "inferred_value", "album_artist_track_roster",
 	}
 	inlineName := regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)*)`")
 	for _, match := range inlineName.FindAllStringSubmatch(content, -1) {
