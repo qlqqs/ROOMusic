@@ -73,7 +73,8 @@ test.describe("真实搜索规范化", () => {
       const streamPattern = /^\/api\/v1\/me\/playback\/zones\/[^/]+\/streams\//;
       await expect.poll(async () => {
         const state = await mediaState(page);
-        return state === null || state.src.startsWith("data:") ? "" : new URL(state.src).pathname;
+        // 切换时元素的地址会先清空，空地址和静音都还不是播放区的流。
+        return state === null || state.src === "" || state.src.startsWith("data:") ? "" : new URL(state.src).pathname;
       }).toMatch(streamPattern);
       await expect.poll(async () => (await mediaState(page))?.paused).toBe(false);
       await expect.poll(async () => (await mediaState(page))?.time).toBeGreaterThan(0);
