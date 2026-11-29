@@ -151,16 +151,6 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	matched := app.request(t, http.MethodGet, curationBase+"/releases/"+f.a+"/match-results", nil, &f.admin, nil)
 	conflict := app.request(t, http.MethodGet, curationBase+"/releases/"+single+"/match-results", nil, &f.admin, nil)
 	const listPath = curationBase + "/conflicts"
-	var before struct {
-		Items      []json.RawMessage
-		Pagination struct{ Total int }
-	}
-	getJSON(t, app, &f.admin, listPath, &before)
-	if before.Items == nil || len(before.Items) != 0 || before.Pagination.Total != 0 {
-		t.Fatalf("只有 ISRC 的录音冲突不应进入待处理：%+v", before)
-	}
-	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-RECORDING' WHERE id=$1`, single)
-	refreshFixtureLayers(t, app, single)
 	list := app.request(t, http.MethodGet, listPath, nil, &f.admin, nil)
 	samples.record("curation/match-results-matched", matched, http.StatusOK)
 	samples.record("curation/match-results-recording-conflict", conflict, http.StatusOK)

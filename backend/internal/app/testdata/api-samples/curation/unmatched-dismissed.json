@@ -1,0 +1,48 @@
+{
+  "body": {
+    "items": [
+      {
+        "artist": "Artist A",
+        "artwork": null,
+        "barcode": null,
+        "catalog_number": null,
+        "checked_at": null,
+        "directory": "Album A",
+        "disc_count": 1,
+        "discs": [
+          {
+            "position": 1,
+            "track_count": 1
+          }
+        ],
+        "dismissal": {
+          "created_at": "2026-01-01T00:00:00Z",
+          "operation_id": "00000000-0000-4000-8000-000000000001",
+          "reason": "查不到对应的外部发行"
+        },
+        "file_digest": "0000000000000000000000000000000000000000000000000000000000000001",
+        "fingerprint": "not_reached",
+        "group_id": "00000000-0000-4000-8000-000000000002",
+        "has_disc_id": false,
+        "method": "search",
+        "mode": "album",
+        "release_id": "00000000-0000-4000-8000-000000000003",
+        "snapshot_id": null,
+        "source": "musicbrainz",
+        "status": "unmatched",
+        "title": "Album A",
+        "track_count": 1
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 20,
+      "total": 1
+    },
+    "summary": {
+      "dismissed": 1,
+      "total": 1
+    }
+  },
+  "status": 200
+}

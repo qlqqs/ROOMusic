@@ -35,13 +35,15 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 	})
 	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-003' WHERE id=$1`, reasonOnly)
 	refreshFixtureLayers(t, app, f.b, reasonOnly)
-	unidentified, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{
-		title: "无版本标识的合成发行", artist: "合成艺人", tracks: []string{"present"},
+	const unidentifiedTitle = "无版本标识的合成发行"
+	unidentified, unidentifiedGroup := insertGroupedRelease(t, app, f.rootID, groupedRelease{
+		title: unidentifiedTitle, artist: "合成艺人", tracks: []string{"present"},
 	})
 	wantLocations := map[string]struct{ group, directory string }{
-		f.a:        {f.groupA, directory},
-		f.b:        {f.groupB, ""},
-		reasonOnly: {reasonOnlyGroup, reasonOnlyDirectory},
+		f.a:          {f.groupA, directory},
+		f.b:          {f.groupB, ""},
+		reasonOnly:   {reasonOnlyGroup, reasonOnlyDirectory},
+		unidentified: {unidentifiedGroup, unidentifiedTitle},
 	}
 	checked := time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC)
 	newest := checked.Add(time.Hour)
@@ -64,7 +66,7 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 		Conflicts: []string{"track_count", "duration_mismatch", "artist_mismatch", "barcode_mismatch", "ambiguous_editions", "insufficient_evidence"},
 	}))
 	const path = curationBase + "/conflicts"
-	wantCounts := map[string]int{"structure": 1, "duration": 2, "text": 0, "identifier": 0, "grouping": 1, "other": 1}
+	wantCounts := map[string]int{"structure": 2, "duration": 3, "text": 1, "identifier": 1, "grouping": 2, "other": 2}
 	type conflictItem struct {
 		ReleaseID  string                  `json:"release_id"`
 		GroupID    string                  `json:"group_id"`
@@ -93,8 +95,8 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 		if got.Items == nil || !slices.Equal(ids, wantIDs) || got.Pagination.Total != total {
 			t.Fatalf("冲突列表 %q 的发行编号为 %v，总数 %d，期望 %v、%d", query, ids, got.Pagination.Total, wantIDs, total)
 		}
-		if got.Summary.Total != 3 || !maps.Equal(got.Summary.Categories, wantCounts) {
-			t.Fatalf("冲突列表 %q 的统计为 %+v，期望总数 3、类别 %v", query, got.Summary, wantCounts)
+		if got.Summary.Total != 4 || !maps.Equal(got.Summary.Categories, wantCounts) {
+			t.Fatalf("冲突列表 %q 的统计为 %+v，期望总数 4、类别 %v", query, got.Summary, wantCounts)
 		}
 		for _, item := range got.Items {
 			want := wantLocations[item.ReleaseID]
@@ -116,18 +118,23 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 					!slices.Equal(item.Categories, []string{"grouping"}) {
 					t.Fatalf("只有歧义原因的发行应归入 grouping：%+v", item)
 				}
+			case unidentified:
+				if !slices.Equal(item.Categories, []string{"structure", "duration", "text", "identifier", "grouping", "other"}) {
+					t.Fatalf("无版本标识的发行缺少冲突类别：%+v", item)
+				}
 			}
 		}
 	}
-	check("", 3, f.a, f.b, reasonOnly)
-	check("?page_size=1", 3, f.a)
-	check("?state=open&page_size=1", 3, f.a)
-	check("?state=open&page=2&page_size=1", 3, f.b)
-	check("?state=open&page=3&page_size=1", 3, reasonOnly)
-	check("?category=structure", 1, f.a)
-	check("?category=other", 1, f.b)
-	check("?category=grouping", 1, reasonOnly)
-	check("?category=duration&page=2&page_size=1", 2, f.b)
-	check("?category=text", 0)
+	check("", 4, unidentified, f.a, f.b, reasonOnly)
+	check("?page_size=1", 4, unidentified)
+	check("?state=open&page_size=1", 4, unidentified)
+	check("?state=open&page=2&page_size=1", 4, f.a)
+	check("?state=open&page=3&page_size=1", 4, f.b)
+	check("?state=open&page=4&page_size=1", 4, reasonOnly)
+	check("?category=structure", 2, unidentified, f.a)
+	check("?category=other", 2, unidentified, f.b)
+	check("?category=grouping", 2, unidentified, reasonOnly)
+	check("?category=duration&page=3&page_size=1", 3, f.b)
+	check("?category=text", 1, unidentified)
 	requireAPIError(t, app.request(t, http.MethodGet, path+"?category=unknown", nil, &f.admin, nil), http.StatusBadRequest, "invalid_input")
 }

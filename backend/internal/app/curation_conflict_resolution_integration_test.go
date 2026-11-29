@@ -11,6 +11,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -116,6 +117,14 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 	if !uuid.Valid(receipt.OperationID) {
 		t.Fatalf("确认不对应缺少有效收据：%s", first.Body)
 	}
+	// 用旧版的三字段请求重建已落库的指纹，验证新增摘要字段后仍可重放。
+	legacyInput := struct {
+		Source     string `json:"source"`
+		SnapshotID string `json:"snapshot_id"`
+		Reason     string `json:"reason"`
+	}{in.Source, in.SnapshotID, in.Reason}
+	legacyFingerprint := operations.Fingerprint([]any{operations.TypeMatchDismissal, f.a, legacyInput})
+	mustExec(t, app, `UPDATE operations SET fingerprint=$2 WHERE id=$1`, receipt.OperationID, legacyFingerprint)
 	checkReplay := func() {
 		t.Helper()
 		replay := post(in, key)
@@ -189,14 +198,42 @@ func TestPostgreSQLCurationUnidentifiedConflict(t *testing.T) {
 		}
 	}
 	changes := map[string]any{"barcode": setChange("123456789012")}
-	checkList("open", 0, 0)
+	checkList("open", 1, 0, f.a)
+	var progress curation.Progress
+	for _, kind := range []string{"release_match", "recording_match"} {
+		requireCurationOK(t, curation.UpsertPendingItem(t.Context(), app.database, curation.PendingItem{
+			TargetID: f.a, Kind: kind, RuleVersion: program.MatchRuleVersion - 1, InputDigest: "historical-match",
+			Evidence: json.RawMessage(`{}`),
+		}))
+	}
+	getJSON(t, app, &f.admin, curationBase+"/progress", &progress)
+	if progress.Releases.Conflict != 1 || progress.Releases.Unmatched != 0 || progress.Pending.WaitingModel != 2 {
+		t.Fatalf("无版本标识的冲突及其历史待办计数错误：%+v %+v", progress.Releases, progress.Pending)
+	}
+	var unmatched unmatchedTestPage
+	getJSON(t, app, &f.admin, unmatchedPath, &unmatched)
+	if unmatched.Items == nil || len(unmatched.Items) != 0 || unmatched.Summary.Total != 0 {
+		t.Fatalf("冲突混入未匹配列表：%+v", unmatched)
+	}
+	mustExec(t, app, `UPDATE curation_pending_items SET status='shelved',shelved_reason='unhandled' WHERE target_id=$1`, f.a)
+	var shelved struct {
+		Items []struct {
+			ReleaseID string `json:"release_id"`
+		}
+		Pagination struct{ Total int }
+	}
+	getJSON(t, app, &f.admin, curationBase+"/shelved", &shelved)
+	if len(shelved.Items) != 2 || shelved.Pagination.Total != 2 ||
+		shelved.Items[0].ReleaseID != f.a || shelved.Items[1].ReleaseID != f.a {
+		t.Fatalf("搁置列表应保留两类历史识别项：%+v", shelved)
+	}
 	correction, revision := f.correct(t, f.a, 1, changes)
 	checkList("open", 1, 0, f.a)
 	if after := readResult(); after.Code != http.StatusOK || !bytes.Equal(before.Body.Bytes(), after.Body.Bytes()) {
 		t.Fatalf("补条码改变了详情：%d %s", after.Code, after.Body)
 	}
 	f.undo(t, correction)
-	checkList("open", 0, 0)
+	checkList("open", 1, 0, f.a)
 	if after := readResult(); after.Code != http.StatusOK || !bytes.Equal(before.Body.Bytes(), after.Body.Bytes()) {
 		t.Fatalf("撤销条码改变了详情：%d %s", after.Code, after.Body)
 	}
@@ -217,7 +254,7 @@ func TestPostgreSQLCurationUnidentifiedConflict(t *testing.T) {
 
 	f.undo(t, correction)
 	f.undo(t, receipt.OperationID)
-	checkList("open", 0, 0)
+	checkList("open", 1, 0, f.a)
 	selected, err := matcher.SelectMatch(t.Context(), f.a, f.admin.id, uuid.New(), choice)
 	requireCurationOK(t, err)
 	if selected.Status != "matched" || selected.Selection == nil || selected.Selection.ExternalID != choice.ExternalID {
@@ -354,7 +391,7 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 		}
 	}
 	getJSON(t, app, &f.admin, curationBase+"/conflicts?state=open", &open)
-	if open.Items == nil || len(open.Items) != 0 {
-		t.Fatalf("撤销后仍缺本地版本标识，未处理列表应为空，实际 %+v", open.Items)
+	if len(open.Items) != 1 || open.Items[0].ReleaseID != releaseID {
+		t.Fatalf("撤销后无本地版本标识的发行应回到未处理列表，实际 %+v", open.Items)
 	}
 }

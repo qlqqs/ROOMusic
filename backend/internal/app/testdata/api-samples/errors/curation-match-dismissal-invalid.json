@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_input",
-      "message": "请选择当前冲突，并填写 1～1000 字的不对应理由"
+      "message": "请选择当前发行，并填写 1～1000 字的不对应理由"
     },
     "request_id": "sample-request"
   },

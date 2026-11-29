@@ -191,14 +191,8 @@ func recordReleaseGroupFallbackSamples(t *testing.T, samples *apiSampleRecorder)
 	if matched := read(matchedID, "match-results-release-group-matched"); matched.Status != "matched" || len(matched.Conflicts) != 0 {
 		t.Fatalf("组级匹配响应 = %+v", matched)
 	}
-	var open struct {
-		Items      []json.RawMessage
-		Pagination struct{ Total int }
-	}
-	getJSON(t, app, &f.admin, curationBase+"/conflicts", &open)
-	if open.Items == nil || len(open.Items) != 0 || open.Pagination.Total != 0 {
-		t.Fatalf("无版本标识的发行组冲突不应进入待处理：%+v", open)
-	}
+	list := app.request(t, http.MethodGet, curationBase+"/conflicts?state=open", nil, &f.admin, nil)
+	assertMatchCandidateProjection(t, app, conflictID, "items", list, 50)
 
 	classifications := app.request(t, http.MethodGet, curationBase+"/classifications", nil, &f.admin, nil)
 	samples.record("curation/classifications", classifications, http.StatusOK)
@@ -207,8 +201,4 @@ func recordReleaseGroupFallbackSamples(t *testing.T, samples *apiSampleRecorder)
 	if body.Versions.LocalRule != program.LocalRuleVersion || body.Versions.ExternalMatchRule != program.MatchRuleVersion || body.Releases.Total != 2 {
 		t.Fatalf("本地分类响应缺少规则版本或发行数，得到 %s", classifications.Body)
 	}
-	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-GROUP' WHERE id=$1`, conflictID)
-	refreshFixtureLayers(t, app, conflictID)
-	list := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, &f.admin, nil)
-	assertMatchCandidateProjection(t, app, conflictID, "items", list, 50)
 }

@@ -117,3 +117,65 @@ func TestPostgreSQLStewardAdminQueuesDismissalPlan(t *testing.T) {
 	f.undo(t, operationID)
 	f.assertCount(t, 0, `SELECT count(*) FROM curation_match_dismissals WHERE release_id=$1`, f.a)
 }
+
+func TestPostgreSQLStewardAdminQueuesUnmatched(t *testing.T) {
+	f := newCurationFixture(t)
+	app := f.application
+	digest := seedUnmatchedResult(t, app, f.a, nil)
+	model := newStewardAPIFixture(t, app, f.admin)
+	conversation := model.conversation(t, "assistant")
+	const (
+		listTool    = "api_list_unmatched"
+		dismissTool = "api_dismiss_match_conflict"
+		reason      = "没有查到曲目结构吻合的外部发行"
+	)
+	read := func() unmatchedTestPage {
+		t.Helper()
+		call := model.call(t, conversation, listTool)
+		stewardAPICallOutput(t, call)
+		var page unmatchedTestPage
+		requireCurationOK(t, json.Unmarshal(call.Output, &page))
+		return page
+	}
+	response := model.askSteps(t, conversation, "处理外部匹配页未匹配的专辑",
+		stewardAPIStep{"find_api", map[string]any{"page": "外部匹配"}},
+		stewardAPIStep{"call_api", map[string]any{"tool": listTool, "input": map[string]any{"state": "open"}}},
+		stewardAPIStep{"call_api", map[string]any{"tool": dismissTool, "input": map[string]any{
+			"id": f.a, "source": "musicbrainz", "file_digest": digest, "reason": reason,
+		}}},
+	)
+	plan := model.plan(t, response, dismissTool)
+	search := model.call(t, conversation, "find_api")
+	stewardAPICallOutput(t, search)
+	var found struct{ Items []apitools.Endpoint }
+	requireCurationOK(t, json.Unmarshal(search.Output, &found))
+	if !slices.ContainsFunc(found.Items, func(endpoint apitools.Endpoint) bool {
+		return endpoint.Tool == listTool && endpoint.Page == "外部匹配" && !endpoint.Write
+	}) {
+		t.Fatalf("外部匹配页检索缺少只读的未匹配列表工具：%s", search.Output)
+	}
+
+	open := read()
+	checkUnmatchedPage(t, open, 1, 20, 1, 1, 0, f.a)
+	if open.Items[0].FileDigest == nil || *open.Items[0].FileDigest != digest || open.Items[0].SnapshotID != nil {
+		t.Fatalf("管家列表缺少可提交的文件摘要：%+v", open.Items[0])
+	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_match_dismissals WHERE release_id=$1`, f.a)
+	requireStewardAPIStatus(t, model.confirm(t, conversation, plan, nil, nil), http.StatusOK)
+	out := stewardAPICallOutput(t, model.call(t, conversation, dismissTool))
+	operationID, _ := out["operation_id"].(string)
+	if !uuid.Valid(operationID) || !plan.Items[0].Revertible {
+		t.Fatalf("无快照确认应建立可撤销收据：%+v，%v", plan.Items[0], out)
+	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_active_match_dismissals
+ WHERE release_id=$1 AND file_digest=$2 AND operation_id=$3 AND reason=$4 AND snapshot_id IS NULL`, f.a, digest, operationID, reason)
+	model.ask(t, conversation, listTool, map[string]any{"state": "dismissed"})
+	dismissed := read()
+	checkUnmatchedPage(t, dismissed, 1, 20, 1, 0, 1, f.a)
+	if item := dismissed.Items[0].Dismissal; item == nil || item.OperationID != operationID {
+		t.Fatalf("确认后管家列表缺少操作编号：%+v", dismissed.Items[0])
+	}
+	f.undo(t, operationID)
+	model.ask(t, conversation, listTool, map[string]any{"state": "open"})
+	checkUnmatchedPage(t, read(), 1, 20, 1, 1, 0, f.a)
+}

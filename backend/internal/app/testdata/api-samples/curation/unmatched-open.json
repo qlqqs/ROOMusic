@@ -1,0 +1,53 @@
+{
+  "body": {
+    "items": [
+      {
+        "artist": "合成专辑艺人",
+        "artwork": {
+          "height": 240,
+          "mime": "image/webp",
+          "resource_id": "curation-cover.webp",
+          "width": 320
+        },
+        "barcode": "001234567890",
+        "catalog_number": "SYN-002",
+        "checked_at": "2026-01-01T00:00:00Z",
+        "directory": "合成双碟未匹配发行",
+        "disc_count": 2,
+        "discs": [
+          {
+            "position": 1,
+            "track_count": 1
+          },
+          {
+            "position": 2,
+            "track_count": 1
+          }
+        ],
+        "dismissal": null,
+        "file_digest": "0000000000000000000000000000000000000000000000000000000000000001",
+        "fingerprint": "not_reached",
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "has_disc_id": true,
+        "method": "search",
+        "mode": "album",
+        "release_id": "00000000-0000-4000-8000-000000000002",
+        "snapshot_id": null,
+        "source": "musicbrainz",
+        "status": "unmatched",
+        "title": "合成双碟未匹配发行",
+        "track_count": 2
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 20,
+      "total": 1
+    },
+    "summary": {
+      "dismissed": 1,
+      "total": 1
+    }
+  },
+  "status": 200
+}

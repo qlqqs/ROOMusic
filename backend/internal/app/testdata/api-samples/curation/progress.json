@@ -112,14 +112,14 @@
     ],
     "redo_run": null,
     "releases": {
-      "conflict": 0,
+      "conflict": 1,
       "matched": 0,
       "processed": 1,
       "query_error": 0,
       "recheckable": 1,
       "total": 2,
       "try_later": 0,
-      "unmatched": 1
+      "unmatched": 0
     },
     "rule_version": 120,
     "state": "unavailable"

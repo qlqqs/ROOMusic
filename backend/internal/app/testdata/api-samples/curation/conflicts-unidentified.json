@@ -1,0 +1,48 @@
+{
+  "body": {
+    "items": [
+      {
+        "accepted_differences": [],
+        "artist": "Artist B",
+        "artwork": null,
+        "candidates": [],
+        "categories": [
+          "structure"
+        ],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [
+          "track_count"
+        ],
+        "directory": "Album B",
+        "dismissal": null,
+        "found_via_hint": false,
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "reason": "",
+        "release_id": "00000000-0000-4000-8000-000000000002",
+        "selection": null,
+        "snapshot_id": null,
+        "source": "musicbrainz",
+        "status": "conflict",
+        "title": "Album B"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 20,
+      "total": 1
+    },
+    "summary": {
+      "categories": {
+        "duration": 0,
+        "grouping": 0,
+        "identifier": 0,
+        "other": 0,
+        "structure": 1,
+        "text": 0
+      },
+      "dismissed": 0,
+      "total": 1
+    }
+  },
+  "status": 200
+}

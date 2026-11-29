@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "item_stale",
-      "message": "当前文件没有仍可处理的 MusicBrainz 匹配冲突，请刷新候选列表"
+      "message": "当前 MusicBrainz 匹配结论已变化，请刷新列表"
     },
     "request_id": "sample-request"
   },
