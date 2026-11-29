@@ -88,7 +88,11 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 
 作词、作曲、编曲、指挥、演奏和制作署名以字段原文定位角色，再将该处 `credit.name` 和 `artist_refs[].name` 换成主名。曲目级引用从同曲目同角色的有效署名取值，发行级引用汇总该发行现存曲目的同角色有效署名。有效姓名必须等于原文，或等于 `metadata.RoleCreditJoins(name, true)` 边界间的连续片段。保留片段内部连接词，例如 `A & B and C` 可匹配 `A & B` 和 `C`，引用按片段在原文中首次匹配的位置排列。原文为 `B, C` 的署名只与对应片段匹配，同轨同角色的另一条署名 `A` 不进入该组引用。发行内同名不同身份分别保留。读取时以同一快照取得原文、就绪状态和有效署名，超过 100 个匹配引用时返回读取错误。
 
-- `GET /artist-candidates`（管理员）：不带`ignored`或`ignored=false`时是待处理候选，SQL与排序不变。`ignored=true`（2026-11-05）列出已忽略的名字对，同样按艺人对分组、每100对一块，`ArtistPage[ArtistCandidate]`形态不变；按忽略操作的`operations.created_at`取组内最大值降序，再按evidence_count降序。两位艺人已合并（解析到同一位）的不在任何一个列表里；同一对艺人部分名字对被忽略时两个列表各出现一次。其他值或参数重复为`400 invalid_filter`。恢复沿用`POST /artists/{id}/candidate-ignore`传`ignored:false`，执行器不变。
+- 管理员 `GET /api/v1/artist-candidates` 支持 `kind=name|same_external|identity`（省略取 `name`），分页默认 50、上限 100。响应含 `items`、`pagination`、`summary={name,same_external,identity}`，三个计数均为待处理数。当前页与计数来自同一只读快照。空、未知或重复类别、非法或重复 `ignored`、新类别搭配 `ignored=true` 返回 400 `invalid_filter`。
+- `name` 每项加 `kind="name"`。待处理与已忽略按艺人对分组，每 100 个名字键对一块。已忽略列表按组内最新忽略时间降序，再按证据数降序。已合并的组合隐藏，同组部分忽略可同时出现在两张列表。恢复时向原忽略接口提交 `ignored:false`。
+- `same_external` 的每项是 `{kind,key_pairs:[],same_external:{external_id,artists:[ArtistSummary,ArtistSummary],blocked}}`。同一编号下按两个不同的可见规范身份配对，含重定向来源的对应。名字对已有忽略或艺人对已有合并抑制时跳过该对；外部编号、双方 ID 升序分页。只为当前页核对自动合并证据、分开决定、并列署名及范围预算。`blocked` 为 `{code,message}`，码为 `no_strong_evidence`、`manual_structure` 或 `artist_scope_too_large`；目前满足规则时为 null。
+- 同一外部艺人复用人工合并和 `POST /artists/{id}/candidate-ignore`。忽略时传当前双方版本号、`other_artist_id`、本项 `external_id`、`key_pairs:[]`、`ignored:true`。执行器在目录锁内重新验证该组合，写入现有 `artist_merge` 艺人对抑制。按该次操作撤销时只移除该操作写入的标记。其他操作已清除标记时无法再撤销。名字候选继续传非空键对。
+- `identity` 每项为 `{kind:"identity",key_pairs:[],identity:{...}}`。内层 `kind=resolve_artist_identity` 给出 `exception_id,artist:{id,name},source,external_id,note,citations:[{url,title}]`，选取仍可见的艺人的 open 建议；沿用管理员例外 accept/decline 接口。`kind=verify_artist_credit|verify_artist_merge` 给出 `pending_item_id,state:undetermined|shelved,artists:[{id,name}],release:{id,group_id,title}`。按待定项和当前可见目标读取，按建议创建或待定项更新时间降序、标识降序排列。
 
 ### 艺人图片与简介
 

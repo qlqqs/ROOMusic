@@ -203,16 +203,17 @@ func (h *ArtistGovernanceHandlers) candidates(w http.ResponseWriter, r *http.Req
 		httpserver.WriteError(w, r, 400, "invalid_filter", "候选筛选条件无效")
 		return
 	}
+	kind, err := artistReadEnum(r, "kind", "name", "name", "same_external", "identity")
+	if err != nil || (ignored == "true" && kind != "name") {
+		httpserver.WriteError(w, r, 400, "invalid_filter", "候选筛选条件无效")
+		return
+	}
 	page, size, err := httpserver.ParsePagination(r, 50, 100)
 	if err != nil {
 		httpserver.WriteError(w, r, 400, "invalid_pagination", "分页参数无效")
 		return
 	}
-	list := governance.ListArtistCandidates
-	if ignored == "true" {
-		list = governance.ListIgnoredArtistCandidates
-	}
-	result, err := list(r.Context(), h.base.database, page, size)
+	result, err := governance.ReadArtistCandidateQueue(r.Context(), h.base.database, kind, ignored == "true", page, size)
 	if err != nil {
 		h.readError(w, r, err)
 		return

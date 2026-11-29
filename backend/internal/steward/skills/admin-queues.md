@@ -57,6 +57,9 @@ min_role: admin
 
 ## 重复艺人
 
-1. 经 `find_api` / `call_api` 用 `api_list_artist_candidates` 分页列出 `ignored=false` 的候选。逐项用 `get_artist` 核对双方名字、别名、角色与版本号，用 `list_artist_albums` 追查参与的专辑，再按候选理由里的发行或曲目用 `get_release`、`get_track` 查看署名。
+1. 经 `find_api` / `call_api` 用 `api_list_artist_candidates` 按 `kind=name|same_external|identity` 分页读取三个分区，`summary` 给出各区待处理数。名字相近用 `kind=name&ignored=false`。逐项用 `get_artist` 核对双方名字、别名、角色与版本号，用 `list_artist_albums` 追查参与的专辑，再按候选理由里的发行或曲目用 `get_release`、`get_track` 查看署名。
 2. 用相关文件的标签、CUE 或 NFO 核对原文署名，查看是否明确是同一人的别名、译名或错字，或者是不同的人。候选附带名字键对和出现位置，结合这些线索查证。已有可核对的 MusicBrainz 艺人编号时，可用 `get_music_metadata` 查艺人身份和别名。仅同名或拼写接近不足以认定同一人。
 3. 明确为同一人时，用 `merge_artists` 合并，说明保留哪条艺人记录及原因，带双方版本号。明确为不同的人时，用 `ignore_artist_candidate`，传入双方版本号、已查证的名字键对和 `ignored=true`。身份仍有歧义时，说明哪条署名或身份无法核实，留给用户。
+
+4. 同一外部艺人（`same_external`）按每个 MusicBrainz 编号列出尚待处理的两位艺人。先看 `blocked.message`，再比对外部资料、专辑与署名。证据支持同一人时提议合并，否则提议忽略该组合并说明依据。用 `api_ignore_artist_candidate` 传双方版本号、该项的 `external_id`、`key_pairs=[]` 和 `ignored=true`，恢复时撤销本次操作。
+5. 身份建议（`identity`）中，`resolve_artist_identity` 给出外部编号、理由与引用。逐条核实引用后，用 `api_accept_artist_candidate` 或 `api_decline_artist_candidate` 提交例外编号。`verify_artist_credit` 与 `verify_artist_merge` 的项可打开所列专辑或艺人读取原始署名，再提出处理方案。

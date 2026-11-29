@@ -54,7 +54,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+base+"/redo-runs", h.admin(h.startRedo))
 		mux.HandleFunc("POST "+base+"/redo-runs/{id}/cancel", h.admin(h.cancelRedo))
 	}
-	// 整理艺人复用原有候选决策地址，只接收手动批次的身份候选。
+	// 整理艺人复用原有候选决策地址，核对例外所属艺人和工具。
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/accept", h.admin(h.decideArtistCandidate))
 	mux.HandleFunc("POST "+base+"/exceptions/{id}/decline", h.admin(h.decideArtistCandidate))
 	mux.HandleFunc("GET "+base+"/corrections", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {

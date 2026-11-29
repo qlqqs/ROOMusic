@@ -118,7 +118,7 @@ var Endpoints = []Endpoint{
 	endpoint("POST admin/curation/exceptions/{id}/accept", "accept_artist_candidate", "采纳艺人身份或素材建议", "艺人", sensitive).redact("exception.input", "exception.evidence", "exception.preview").action("采纳艺人建议", "accept").on("exception", "id"),
 	endpoint("POST admin/curation/exceptions/{id}/decline", "decline_artist_candidate", "拒绝艺人身份或素材建议", "艺人", write).redact("exception.input", "exception.evidence", "exception.preview").action("拒绝艺人建议", "reject").on("exception", "id"),
 
-	endpoint("GET artist-candidates", "list_artist_candidates", "列出重复艺人候选", "重复艺人", read, pageNumber, pageSize, optional("ignored", boolean)),
+	endpoint("GET artist-candidates", "list_artist_candidates", "列出重复艺人候选", "重复艺人", read, pageNumber, pageSize, optional("kind", stringEnum("name", "same_external", "identity")), optional("ignored", boolean)),
 	endpoint("GET artists/{id}/merged-sources", "get_merged_artists", "查看艺人已合并的来源", "重复艺人", read),
 	endpoint("POST artists/{id}/merge", "merge_artist", "合并重复艺人", "重复艺人", reversible, revision, required("source_artist_id", text), required("source_expected_revision", integer)).action("合并艺人", "merge").on("artist", "id"),
 	endpoint("POST artists/{id}/split-preview", "preview_artist_split", "预览艺人拆分并取得依据", "重复艺人", read, required("mode", stringEnum(apicontract.ArtistSplitModes()...)), required("name_key_ids", stringsSchema), optional("group_ids", stringsSchema)),
@@ -126,7 +126,7 @@ var Endpoints = []Endpoint{
 	endpoint("POST artists/{id}/aliases", "add_artist_alias", "添加艺人别名", "艺人", reversible, revision, required("name", text)).action("添加艺人别名", "add").on("artist", "id"),
 	endpoint("DELETE artists/{id}/aliases/{alias_id}", "remove_artist_alias", "删除艺人别名", "艺人", reversible, revision).action("移除艺人别名", "remove").on("artist", "id"),
 	endpoint("PATCH artists/{id}/name", "rename_artist", "更新艺人名称", "重复艺人", reversible, revision, required("mode", stringEnum(apicontract.ArtistRenameModes()...)), optional("name", text)).action("更改艺人名称", "rename").on("artist", "id"),
-	endpoint("POST artists/{id}/candidate-ignore", "ignore_artist_candidate", "忽略或恢复重复艺人候选", "重复艺人", reversible, revision, required("other_artist_id", text), required("other_expected_revision", integer), required("key_pairs", keyPairs), required("ignored", boolean)).action("调整重复艺人提醒", "ignore").on("artist", "id"),
+	endpoint("POST artists/{id}/candidate-ignore", "ignore_artist_candidate", "忽略或恢复重复艺人候选", "重复艺人", reversible, revision, required("other_artist_id", text), required("other_expected_revision", integer), required("key_pairs", keyPairs), optional("external_id", text), required("ignored", boolean)).action("调整重复艺人提醒", "ignore").on("artist", "id"),
 
 	endpoint("GET release-claims", "list_release_claims", "列出待认领的旧版本", "待认领", read, pageNumber, pageSize),
 	endpoint("GET release-claims/{id}", "get_release_claim", "查看待认领版本详情", "待认领", read),

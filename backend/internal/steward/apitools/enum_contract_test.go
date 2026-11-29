@@ -29,6 +29,7 @@ func TestEndpointEnumContracts(t *testing.T) {
 		"api_revert_corrections.scope":                      apicontract.CorrectionRevertScopes(),
 		"api_adopt_musicbrainz_name.field":                  apicontract.MatchedNameFields(),
 		"api_revert_curation_scope.scope.kind":              apicontract.CurationRevertKinds(),
+		"api_list_artist_candidates.kind":                   {"name", "same_external", "identity"},
 		"api_update_artist_bio.lang":                        apicontract.ArtistBioLanguages(),
 		"api_update_artist_links.source":                    apicontract.ArtistLinkSources(),
 		"api_reject_artist_media.field":                     apicontract.ArtistMediaFields(),

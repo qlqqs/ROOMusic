@@ -33,10 +33,16 @@ func (g *ArtistGovernance) MergeExecutor(request ArtistMergeRequest) operations.
 	}
 }
 
-func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operationID string, target, source artistIdentity) (operations.Outcome, error) {
+type artistMergeScope struct {
+	before                                      artistRecordState
+	redirects, releases                         []string
+	nameCount, sourceReleaseCount, sourceTracks int
+}
+
+func planArtistMerge(ctx context.Context, tx *sql.Tx, target, source artistIdentity) (artistMergeScope, error) {
 	before, err := loadArtistMappings(ctx, tx, source.ID)
 	if err != nil {
-		return operations.Outcome{}, err
+		return artistMergeScope{}, err
 	}
 	nameKeys := map[string]bool{}
 	for _, binding := range before.Bindings {
@@ -46,35 +52,35 @@ func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operatio
 		nameKeys[assignment.KeyID] = true
 	}
 	if len(nameKeys) > maxArtistBindings {
-		return operations.Outcome{}, artistScopeTooLarge()
+		return artistMergeScope{}, artistScopeTooLarge()
 	}
 	before.Artists = []artistIdentity{target, source}
 	// 更早身份一并扁平化；保留它们自己的显示名覆盖和人工版本。
 	rows, err := tx.QueryContext(ctx, `SELECT artist_id::text FROM artist_overrides WHERE redirect_artist_id=$1::uuid ORDER BY artist_id LIMIT 10001`, source.ID)
 	if err != nil {
-		return operations.Outcome{}, err
+		return artistMergeScope{}, err
 	}
 	redirects := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return operations.Outcome{}, err
+			return artistMergeScope{}, err
 		}
 		redirects = append(redirects, id)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return operations.Outcome{}, err
+		return artistMergeScope{}, err
 	}
 	if len(redirects) > maxArtistOverrides {
-		return operations.Outcome{}, artistScopeTooLarge()
+		return artistMergeScope{}, artistScopeTooLarge()
 	}
 	if len(redirects) > 0 {
 		more, err := loadArtistIdentities(ctx, tx, redirects)
 		if err != nil {
-			return operations.Outcome{}, err
+			return artistMergeScope{}, err
 		}
 		for _, id := range redirects {
 			before.Artists = append(before.Artists, more[id])
@@ -82,15 +88,24 @@ func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operatio
 	}
 	releases, _, err := affectedArtistReleases(ctx, tx, []string{target.ID, source.ID})
 	if err != nil {
-		return operations.Outcome{}, err
+		return artistMergeScope{}, err
 	}
 	sourceReleases, sourceTracks, err := affectedArtistReleases(ctx, tx, []string{source.ID})
 	if err != nil {
-		return operations.Outcome{}, err
+		return artistMergeScope{}, err
 	}
 	if err := boundedArtistState(before); err != nil {
+		return artistMergeScope{}, err
+	}
+	return artistMergeScope{before: before, redirects: redirects, releases: releases, nameCount: len(nameKeys), sourceReleaseCount: len(sourceReleases), sourceTracks: sourceTracks}, nil
+}
+
+func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operationID string, target, source artistIdentity) (operations.Outcome, error) {
+	scope, err := planArtistMerge(ctx, tx, target, source)
+	if err != nil {
 		return operations.Outcome{}, err
 	}
+	before := scope.before
 	keys := make([]string, 0, len(before.Bindings))
 	for _, b := range before.Bindings {
 		keys = append(keys, b.KeyID)
@@ -102,7 +117,7 @@ func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operatio
 			return operations.Outcome{}, err
 		}
 	}
-	oldIDs := append([]string{source.ID}, redirects...)
+	oldIDs := append([]string{source.ID}, scope.redirects...)
 	if _, err = tx.ExecContext(ctx, `UPDATE artist_assignment_overrides SET artist_id=$1::uuid,operation_id=$2::uuid WHERE artist_id=ANY($3::text[]::uuid[])`, target.ID, operationID, oldIDs); err != nil {
 		return operations.Outcome{}, err
 	}
@@ -118,7 +133,7 @@ func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operatio
 	for _, id := range oldIDs {
 		mapping[id] = target.ID
 	}
-	if err := g.refresh(ctx, tx, releases, append([]string{target.ID}, oldIDs...), mapping); err != nil {
+	if err := g.refresh(ctx, tx, scope.releases, append([]string{target.ID}, oldIDs...), mapping); err != nil {
 		return operations.Outcome{}, err
 	}
 	after := emptyArtistState()
@@ -139,12 +154,20 @@ func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operatio
 		a.OperationID = &operationID
 		after.Assignments = append(after.Assignments, a)
 	}
-	after.Changes = map[string]any{"kind": operations.TypeArtistMerge, "source": artistNameSnapshot(source), "target": artistNameSnapshot(target), "name_count": len(nameKeys), "release_count": len(sourceReleases), "track_count": sourceTracks}
+	after.Changes = map[string]any{"kind": operations.TypeArtistMerge, "source": artistNameSnapshot(source), "target": artistNameSnapshot(target), "name_count": scope.nameCount, "release_count": scope.sourceReleaseCount, "track_count": scope.sourceTracks}
 	if err := boundedArtistState(after); err != nil {
 		return operations.Outcome{}, err
 	}
 	return operations.Outcome{TargetType: operations.TargetArtist, TargetID: target.ID, Targets: artistTargets(oldIDs...), ExpectedRevision: target.Revision, ResultRevision: target.Revision + 1, Before: before, After: after,
 		Response: map[string]any{"operation_id": operationID, "artist_id": target.ID, "revision": target.Revision + 1, "source": map[string]any{"id": source.ID, "revision": source.Revision + 1, "redirect_artist_id": target.ID}}}, nil
+}
+
+func autoMergeTarget(ctx context.Context, tx *sql.Tx, a, b string) (string, error) {
+	var target string
+	err := tx.QueryRowContext(ctx, `SELECT a.id::text FROM artists a WHERE a.id IN ($1,$2)
+ ORDER BY EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=a.id AND o.display_name IS NOT NULL) DESC,
+ (SELECT count(*) FROM artist_effective_credits c WHERE c.artist_id=a.id) DESC,a.id LIMIT 1`, a, b).Scan(&target)
+	return target, err
 }
 
 // CurationMergeExecutor 持目录锁确定保留的身份，再核对本次合并的外部证据。
@@ -163,10 +186,7 @@ func (g *ArtistGovernance) CurationMergeExecutor(a, b string, check func(context
 		if ids[a].RedirectArtistID != nil || ids[b].RedirectArtistID != nil {
 			return operations.Outcome{}, operations.Conflict("artist_redirected", "艺人已合并，请刷新后再试")
 		}
-		var target string
-		err = tx.QueryRowContext(ctx, `SELECT a.id::text FROM artists a WHERE a.id IN ($1,$2)
- ORDER BY EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=a.id AND o.display_name IS NOT NULL) DESC,
- (SELECT count(*) FROM artist_effective_credits c WHERE c.artist_id=a.id) DESC,a.id LIMIT 1`, a, b).Scan(&target)
+		target, err := autoMergeTarget(ctx, tx, a, b)
 		if err != nil {
 			return operations.Outcome{}, err
 		}

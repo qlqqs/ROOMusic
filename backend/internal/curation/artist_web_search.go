@@ -143,7 +143,7 @@ func (w *Writer) CheckArtistCandidate(ctx context.Context, id string) error {
 		return operations.Invalid("invalid_id", "候选标识无效")
 	}
 	var exists bool
-	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_model_exceptions x JOIN curation_pending_items p ON p.id=x.pending_item_id WHERE x.id=$1 AND x.tool='resolve_artist_identity' AND p.artist_web_generation IS NOT NULL)`, id).Scan(&exists)
+	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_model_exceptions x JOIN curation_pending_items p ON p.id=x.pending_item_id WHERE x.id=$1 AND x.tool='resolve_artist_identity' AND p.kind='artist_identity' AND p.target_type='artist')`, id).Scan(&exists)
 	if err == nil && !exists {
 		return operations.NotFound("not_found", "艺人候选不存在")
 	}

@@ -62,63 +62,12 @@ func (g *ArtistGovernance) CandidateIgnoreExecutor(request ArtistCandidateIgnore
 		if err := checkArtist(other, request.OtherExpectedRevision, false); err != nil {
 			return operations.Outcome{}, err
 		}
-		raw, err := json.Marshal(request.KeyPairs)
-		if err != nil {
-			return operations.Outcome{}, err
-		}
-		var keysExist bool
-		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
-   LEFT JOIN artist_name_keys l ON l.id=p.left_key_id LEFT JOIN artist_name_keys r ON r.id=p.right_key_id WHERE l.id IS NULL OR r.id IS NULL)`, string(raw)).Scan(&keysExist); err != nil {
-			return operations.Outcome{}, err
-		}
-		if !keysExist {
-			return operations.Outcome{}, operations.NotFound("not_found", "名字不存在")
-		}
-		var valid bool
-		if err := tx.QueryRowContext(ctx, artistCandidateResolvedSQL+` SELECT NOT EXISTS (
-   SELECT 1 FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid) WHERE NOT EXISTS(
-    SELECT 1 FROM resolved r WHERE r.left_key_id=p.left_key_id AND r.right_key_id=p.right_key_id
-    AND ((r.left_artist_id=$2::uuid AND r.right_artist_id=$3::uuid) OR (r.left_artist_id=$3::uuid AND r.right_artist_id=$2::uuid))))`, string(raw), artist.ID, other.ID).Scan(&valid); err != nil {
-			return operations.Outcome{}, err
-		}
-		if !valid {
-			return operations.Outcome{}, artistScopeChanged()
-		}
 		before, after := emptyArtistState(), emptyArtistState()
 		before.Artists = []artistIdentity{artist, other}
-		rows, err := tx.QueryContext(ctx, `SELECT p.left_key_id::text,p.right_key_id::text,i.operation_id::text
-   FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
-   LEFT JOIN artist_candidate_ignores i ON i.left_key_id=p.left_key_id AND i.right_key_id=p.right_key_id ORDER BY p.left_key_id,p.right_key_id`, string(raw))
-		if err != nil {
-			return operations.Outcome{}, err
-		}
-		changed := false
-		for rows.Next() {
-			var s artistIgnoreState
-			if err := rows.Scan(&s.LeftKeyID, &s.RightKeyID, &s.OperationID); err != nil {
-				rows.Close()
-				return operations.Outcome{}, err
-			}
-			before.Ignores = append(before.Ignores, s)
-			if (s.OperationID != nil) != *request.Ignored {
-				changed = true
-			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return operations.Outcome{}, err
-		}
-		if !changed {
-			return operations.Outcome{}, operations.Invalid("no_changes", "没有需要修改的内容")
-		}
-		if *request.Ignored {
-			_, err = tx.ExecContext(ctx, `INSERT INTO artist_candidate_ignores(left_key_id,right_key_id,operation_id)
-    SELECT p.left_key_id,p.right_key_id,$2::uuid FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
-    ON CONFLICT(left_key_id,right_key_id) DO NOTHING`, string(raw), operationID)
+		if request.ExternalID != "" {
+			after.MergeSuppressionID, err = ignoreExternalPair(ctx, tx, operationID, request, artist, other)
 		} else {
-			_, err = tx.ExecContext(ctx, `DELETE FROM artist_candidate_ignores i USING jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
-    WHERE i.left_key_id=p.left_key_id AND i.right_key_id=p.right_key_id`, string(raw))
+			err = setNamePairIgnores(ctx, tx, operationID, request, artist, other, &before, &after)
 		}
 		if err != nil {
 			return operations.Outcome{}, err
@@ -130,17 +79,98 @@ func (g *ArtistGovernance) CandidateIgnoreExecutor(request ArtistCandidateIgnore
 			a.Revision++
 			after.Artists = append(after.Artists, a)
 		}
-		for _, i := range before.Ignores {
-			if *request.Ignored && i.OperationID == nil {
-				i.OperationID = &operationID
-			}
-			if !*request.Ignored {
-				i.OperationID = nil
-			}
-			after.Ignores = append(after.Ignores, i)
-		}
 		after.Changes = map[string]any{"kind": operations.TypeArtistCandidateIgnore, "other_artist": artistNameSnapshot(other), "ignored": *request.Ignored}
 		return operations.Outcome{TargetType: operations.TargetArtist, TargetID: artist.ID, Targets: artistTargets(other.ID), ExpectedRevision: artist.Revision, ResultRevision: artist.Revision + 1, Before: before, After: after,
 			Response: map[string]any{"operation_id": operationID, "artist_id": artist.ID, "revision": artist.Revision + 1, "other_revision": other.Revision + 1, "ignored": *request.Ignored}}, nil
 	}
+}
+
+func setNamePairIgnores(ctx context.Context, tx *sql.Tx, operationID string, request ArtistCandidateIgnoreRequest, artist, other artistIdentity, before, after *artistRecordState) error {
+	raw, err := json.Marshal(request.KeyPairs)
+	if err != nil {
+		return err
+	}
+	var keysExist bool
+	if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
+   LEFT JOIN artist_name_keys l ON l.id=p.left_key_id LEFT JOIN artist_name_keys r ON r.id=p.right_key_id WHERE l.id IS NULL OR r.id IS NULL)`, string(raw)).Scan(&keysExist); err != nil {
+		return err
+	}
+	if !keysExist {
+		return operations.NotFound("not_found", "名字不存在")
+	}
+	var valid bool
+	if err := tx.QueryRowContext(ctx, artistCandidateResolvedSQL+` SELECT NOT EXISTS (
+   SELECT 1 FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid) WHERE NOT EXISTS(
+    SELECT 1 FROM resolved r WHERE r.left_key_id=p.left_key_id AND r.right_key_id=p.right_key_id
+    AND ((r.left_artist_id=$2::uuid AND r.right_artist_id=$3::uuid) OR (r.left_artist_id=$3::uuid AND r.right_artist_id=$2::uuid))))`, string(raw), artist.ID, other.ID).Scan(&valid); err != nil {
+		return err
+	}
+	if !valid {
+		return artistScopeChanged()
+	}
+
+	rows, err := tx.QueryContext(ctx, `SELECT p.left_key_id::text,p.right_key_id::text,i.operation_id::text
+   FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
+   LEFT JOIN artist_candidate_ignores i ON i.left_key_id=p.left_key_id AND i.right_key_id=p.right_key_id ORDER BY p.left_key_id,p.right_key_id`, string(raw))
+	if err != nil {
+		return err
+	}
+	changed := false
+	for rows.Next() {
+		var s artistIgnoreState
+		if err := rows.Scan(&s.LeftKeyID, &s.RightKeyID, &s.OperationID); err != nil {
+			rows.Close()
+			return err
+		}
+		before.Ignores = append(before.Ignores, s)
+		if (s.OperationID != nil) != *request.Ignored {
+			changed = true
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return operations.Invalid("no_changes", "没有需要修改的内容")
+	}
+	if *request.Ignored {
+		_, err = tx.ExecContext(ctx, `INSERT INTO artist_candidate_ignores(left_key_id,right_key_id,operation_id)
+    SELECT p.left_key_id,p.right_key_id,$2::uuid FROM jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
+    ON CONFLICT(left_key_id,right_key_id) DO NOTHING`, string(raw), operationID)
+	} else {
+		_, err = tx.ExecContext(ctx, `DELETE FROM artist_candidate_ignores i USING jsonb_to_recordset($1::jsonb) p(left_key_id uuid,right_key_id uuid)
+    WHERE i.left_key_id=p.left_key_id AND i.right_key_id=p.right_key_id`, string(raw))
+	}
+	if err != nil {
+		return err
+	}
+	for _, i := range before.Ignores {
+		if *request.Ignored && i.OperationID == nil {
+			i.OperationID = &operationID
+		}
+		if !*request.Ignored {
+			i.OperationID = nil
+		}
+		after.Ignores = append(after.Ignores, i)
+	}
+	return nil
+}
+
+func ignoreExternalPair(ctx context.Context, tx *sql.Tx, operationID string, request ArtistCandidateIgnoreRequest, artist, other artistIdentity) (*string, error) {
+	first, second := artist, other
+	if first.ID > second.ID {
+		first, second = second, first
+	}
+	var id string
+	err := tx.QueryRowContext(ctx, sameExternalPairsSQL+` INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value,operation_id,created_by)
+ SELECT 'artist',first_id,'artist_merge',encode(sha256(convert_to(second_id::text,'UTF8')),'hex'),
+ jsonb_build_object('artist_id',second_id,'name',$4::text),$5::uuid,$6::uuid
+ FROM pairs WHERE external_id=$1 AND first_id=$2 AND second_id=$3
+ ON CONFLICT(target_type,target_id,subject,value_hash) DO NOTHING RETURNING id`, request.ExternalID, first.ID, second.ID, second.Name, operationID, operations.ActorID(ctx)).Scan(&id)
+	if err == sql.ErrNoRows {
+		return nil, artistScopeChanged()
+	}
+	return &id, err
 }

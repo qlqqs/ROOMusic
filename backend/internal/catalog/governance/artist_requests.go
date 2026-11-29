@@ -223,6 +223,7 @@ type ArtistKeyPair struct {
 	RightKeyID string `json:"right_key_id"`
 }
 type ArtistCandidateIgnoreRequest struct {
+	ExternalID            string          `json:"external_id,omitempty"`
 	ArtistID              string          `json:"-"`
 	ExpectedRevision      int64           `json:"expected_revision"`
 	OtherArtistID         string          `json:"other_artist_id"`
@@ -238,7 +239,14 @@ func (r *ArtistCandidateIgnoreRequest) Normalize() error {
 	if err := validArtistRevision(r.OtherArtistID, r.OtherExpectedRevision); err != nil {
 		return err
 	}
-	if r.Ignored == nil || len(r.KeyPairs) == 0 || len(r.KeyPairs) > 100 {
+	if r.Ignored == nil || len(r.KeyPairs) > 100 {
+		return invalidArtistScope()
+	}
+	if r.ExternalID != "" {
+		if !*r.Ignored || len(r.KeyPairs) != 0 || len(r.ExternalID) > 128 || !utf8.ValidString(r.ExternalID) || strings.ContainsRune(r.ExternalID, 0) {
+			return invalidArtistScope()
+		}
+	} else if len(r.KeyPairs) == 0 {
 		return invalidArtistScope()
 	}
 	r.ArtistID = strings.ToLower(r.ArtistID)

@@ -48,6 +48,9 @@ func decodeArtistRevert(r operations.Record, change *artistChangeDescription) *a
 		len(b.Ignores) != len(a.Ignores) || b.Artists[0].ID != r.TargetID {
 		return nil
 	}
+	if b.MergeSuppressionID != nil || (a.MergeSuppressionID != nil && (r.Type != operations.TypeArtistCandidateIgnore || !uuid.Valid(*a.MergeSuppressionID) || change.Ignored == nil || !*change.Ignored || len(a.Ignores) != 0)) {
+		return nil
+	}
 	ids := map[string]bool{}
 	for i, old := range b.Artists {
 		new := a.Artists[i]
@@ -134,7 +137,7 @@ func decodeArtistRevert(r operations.Record, change *artistChangeDescription) *a
 		if len(p.ids) != 2 || p.ids[1] != change.OtherArtist.ID || len(a.Bindings)+len(a.Assignments) != 0 {
 			return nil
 		}
-		changed := false
+		changed := a.MergeSuppressionID != nil
 		for i, old := range b.Ignores {
 			new := a.Ignores[i]
 			if !uuid.Valid(old.LeftKeyID) || !uuid.Valid(old.RightKeyID) || old.LeftKeyID >= old.RightKeyID ||
@@ -161,6 +164,7 @@ func decodeArtistRevert(r operations.Record, change *artistChangeDescription) *a
 // 列表一次读取整组记录，撤销在 CATP 和身份行锁内用同样的快照判断。
 const artistSnapshotSQL = `SELECT o.id, jsonb_build_object(
  'schema_version',1,
+ 'merge_suppression_id',(SELECT s.id FROM curation_suppressions s WHERE s.id=(o.after_state->>'merge_suppression_id')::uuid AND s.operation_id=o.id AND s.subject='artist_merge'),
  'artists', COALESCE((SELECT jsonb_agg(to_jsonb(identity) ORDER BY item.ord)
    FROM jsonb_array_elements(o.after_state->'artists') WITH ORDINALITY item(v,ord)
    JOIN artists a ON a.id=(item.v->>'id')::uuid
@@ -213,7 +217,7 @@ func (p *artistRevertPlan) matches(current artistRecordState) bool {
 	case operations.TypeArtistRename:
 		return sameString(current.Artists[0].DisplayName, a.Artists[0].DisplayName) && sameString(current.Artists[0].NameOperationID, a.Artists[0].NameOperationID)
 	case operations.TypeArtistCandidateIgnore:
-		if len(current.Ignores) != len(a.Ignores) {
+		if !sameString(current.MergeSuppressionID, a.MergeSuppressionID) || len(current.Ignores) != len(a.Ignores) {
 			return false
 		}
 		for i, old := range p.before.Ignores {
@@ -427,7 +431,15 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 		old := p.before.Artists[0]
 		_, err = tx.ExecContext(ctx, `UPDATE artist_overrides SET display_name=$2,name_operation_id=$3 WHERE artist_id=$1`, old.ID, old.DisplayName, old.NameOperationID)
 	case operations.TypeArtistCandidateIgnore:
-		err = restoreArtistIgnores(ctx, tx, p)
+		if p.after.MergeSuppressionID != nil {
+			var deleted string
+			err = tx.QueryRowContext(ctx, `DELETE FROM curation_suppressions WHERE id=$1 AND operation_id=$2 AND subject='artist_merge' RETURNING id`, *p.after.MergeSuppressionID, r.ID).Scan(&deleted)
+			if err == sql.ErrNoRows {
+				return operations.Outcome{}, artistRevertConflict()
+			}
+		} else {
+			err = restoreArtistIgnores(ctx, tx, p)
+		}
 	}
 	if err != nil {
 		return operations.Outcome{}, err

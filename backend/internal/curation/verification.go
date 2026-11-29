@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -306,7 +307,7 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 		if err := artistPairNames(ctx, q, *v); err != nil {
 			return p, err
 		}
-		if err := checkArtistSeparation(ctx, q, v.ArtistA, v.ArtistB); err != nil {
+		if err := governance.CheckArtistSeparation(ctx, q, v.ArtistA, v.ArtistB); err != nil {
 			return p, err
 		}
 		if manual {
@@ -547,7 +548,7 @@ func (w *Writer) applyVerification(ctx context.Context, write verificationWrite,
 			if err := checkWrite(ctx, tx, spec, write.actor, item.TargetID, 0, 0); err != nil {
 				return err
 			}
-			return checkArtistSeparation(ctx, tx, a, b)
+			return governance.CheckArtistSeparation(ctx, tx, a, b)
 		}
 		merge := w.artists.CurationMergeExecutor(a, b, check)
 		res, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {

@@ -23,6 +23,7 @@ type ArtistCandidateReason struct {
 	AliasPart       *string `json:"alias_part,omitempty"`
 }
 type ArtistCandidate struct {
+	Kind          string                  `json:"kind"`
 	Left          catalog.ArtistSummary   `json:"left"`
 	Right         catalog.ArtistSummary   `json:"right"`
 	KeyPairs      []ArtistKeyPair         `json:"key_pairs"`
@@ -90,13 +91,28 @@ func listArtistCandidates(ctx context.Context, db *sql.DB, page, size int, ignor
 		return result, err
 	}
 	defer tx.Rollback()
-	ready, err := artistgraph.Ready(ctx, tx)
-	if err != nil {
+	if err := checkCandidateReady(ctx, tx); err != nil {
 		return result, err
 	}
-	if !ready {
-		return result, ErrArtistPreviewPreparing
+	if err := readNameCandidates(ctx, tx, &result, ignored); err != nil {
+		return result, err
 	}
+	return result, tx.Commit()
+}
+
+func checkCandidateReady(ctx context.Context, tx *sql.Tx) error {
+	ready, err := artistgraph.Ready(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !ready {
+		return ErrArtistPreviewPreparing
+	}
+	return nil
+}
+
+func readNameCandidates(ctx context.Context, tx *sql.Tx, result *catalog.ArtistPage[ArtistCandidate], ignored bool) error {
+	page, size := result.Pagination.Page, result.Pagination.PageSize
 	groupedSQL := artistCandidatesGroupedSQL
 	orderSQL := "g.evidence_count DESC,g.first_artist,g.second_artist,g.chunk"
 	if ignored {
@@ -104,7 +120,7 @@ func listArtistCandidates(ctx context.Context, db *sql.DB, page, size int, ignor
 		orderSQL = "g.ignored_at DESC," + orderSQL
 	}
 	if err := tx.QueryRowContext(ctx, groupedSQL+` SELECT count(*) FROM grouped`).Scan(&result.Pagination.Total); err != nil {
-		return result, err
+		return err
 	}
 	rows, err := tx.QueryContext(ctx, groupedSQL+` SELECT g.first_artist::text,g.second_artist::text,g.evidence_count,g.key_pairs,
  COALESCE((SELECT jsonb_agg(reason ORDER BY id) FROM (
@@ -123,23 +139,23 @@ func listArtistCandidates(ctx context.Context, db *sql.DB, page, size int, ignor
  ORDER BY detail,v.id LIMIT 3) samples),'[]'::jsonb)
  FROM grouped g ORDER BY `+orderSQL+` LIMIT $1 OFFSET $2`, size, (page-1)*size)
 	if err != nil {
-		return result, err
+		return err
 	}
 	ids := []string{}
 	for rows.Next() {
-		var c ArtistCandidate
+		c := ArtistCandidate{Kind: "name"}
 		var keys, reasons []byte
 		if err := rows.Scan(&c.Left.ID, &c.Right.ID, &c.EvidenceCount, &keys, &reasons); err != nil {
 			rows.Close()
-			return result, err
+			return err
 		}
 		if err := json.Unmarshal(keys, &c.KeyPairs); err != nil {
 			rows.Close()
-			return result, err
+			return err
 		}
 		if err := json.Unmarshal(reasons, &c.Reasons); err != nil {
 			rows.Close()
-			return result, err
+			return err
 		}
 		ids = append(ids, c.Left.ID, c.Right.ID)
 		result.Items = append(result.Items, c)
@@ -147,23 +163,20 @@ func listArtistCandidates(ctx context.Context, db *sql.DB, page, size int, ignor
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return result, err
+		return err
 	}
 	summaries, err := catalog.NewStore(tx).LoadArtistSummaries(ctx, ids)
 	if err != nil {
-		return result, err
+		return err
 	}
 	for i := range result.Items {
 		c := &result.Items[i]
 		left, lok := summaries[c.Left.ID]
 		right, rok := summaries[c.Right.ID]
 		if !lok || !rok {
-			return result, fmt.Errorf("candidate missing artist summary")
+			return fmt.Errorf("candidate missing artist summary")
 		}
 		c.Left, c.Right = left, right
 	}
-	if err := tx.Commit(); err != nil {
-		return result, err
-	}
-	return result, nil
+	return nil
 }

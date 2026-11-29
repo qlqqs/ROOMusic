@@ -129,13 +129,14 @@ type artistIgnoreState struct {
 	OperationID *string `json:"operation_id"`
 }
 type artistRecordState struct {
-	SchemaVersion int                     `json:"schema_version"`
-	Artists       []artistIdentity        `json:"artists"`
-	Bindings      []artistBindingState    `json:"bindings"`
-	Assignments   []artistAssignmentState `json:"assignments"`
-	Ignores       []artistIgnoreState     `json:"ignores,omitempty"`
-	Alias         *artistAliasState       `json:"alias,omitempty"`
-	Changes       any                     `json:"changes,omitempty"`
+	MergeSuppressionID *string                 `json:"merge_suppression_id,omitempty"`
+	SchemaVersion      int                     `json:"schema_version"`
+	Artists            []artistIdentity        `json:"artists"`
+	Bindings           []artistBindingState    `json:"bindings"`
+	Assignments        []artistAssignmentState `json:"assignments"`
+	Ignores            []artistIgnoreState     `json:"ignores,omitempty"`
+	Alias              *artistAliasState       `json:"alias,omitempty"`
+	Changes            any                     `json:"changes,omitempty"`
 }
 
 func emptyArtistState() artistRecordState {
