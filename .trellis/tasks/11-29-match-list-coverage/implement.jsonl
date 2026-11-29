@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "冲突列表、进度计数、确认不对应、点名合同"}
-{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "管家接口工具清单与只读工具"}
-{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "最小改动、不为不存在的场景兜底"}
-{"file": ".trellis/tasks/11-29-queue-coverage/prd.md", "reason": "父任务决定与分工"}
-{"file": ".trellis/tasks/11-29-selection-no-check/prd.md", "reason": "点名不核对的新行为（未匹配点名沿用）"}

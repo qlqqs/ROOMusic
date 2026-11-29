@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/issue-review-contracts.md", "reason": "元数据问题、关注项投影与核对合同；第 3 节新增类别"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "insufficient_evidence、修正搁置与模型修正的条文"}
-{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "受治理操作与核对的撤销"}
-{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "最小改动、不为不存在的场景兜底"}
-{"file": ".trellis/tasks/11-29-queue-coverage/prd.md", "reason": "父任务决定与分工"}
