@@ -11,3 +11,19 @@
   height: 1.4em;
   translate: 0 0.05em;
 }
+
+.house {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.disc {
+  fill: var(--color-text);
+}
+
+.label {
+  fill: var(--color-bg);
+}
