@@ -58,10 +58,13 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 	record("curation/batches", "GET", curationBase+"/batches", nil)
 	record("curation/batch", "GET", curationBase+"/batches/"+batch, nil)
 	record("curation/settings-paused", "PUT", curationBase+"/settings", map[string]any{"paused": true, "max_request_tokens": 240000})
+	ctx := t.Context()
+	requireCurationOK(t, curation.SaveWorkState(ctx, f.application.database, curation.WorkState{
+		Subject: "release", TargetID: f.b, Status: "conflict", RuleVersion: program.MatchRuleVersion, InputDigest: "sample",
+	}))
 	record("curation/progress", "GET", curationBase+"/progress", nil)
 
 	record("curation/settings-model", "PUT", curationBase+"/settings", map[string]any{"model": "sample-model", "daily_token_limit": nil})
-	ctx := t.Context()
 	store := runtime.NewStore(f.application.database)
 	c, err := store.CreateCurationConversation(ctx, f.admin.id, "自动整理合成样例", "sample-model")
 	if err != nil {
@@ -147,7 +150,18 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 
 	matched := app.request(t, http.MethodGet, curationBase+"/releases/"+f.a+"/match-results", nil, &f.admin, nil)
 	conflict := app.request(t, http.MethodGet, curationBase+"/releases/"+single+"/match-results", nil, &f.admin, nil)
-	list := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, &f.admin, nil)
+	const listPath = curationBase + "/conflicts"
+	var before struct {
+		Items      []json.RawMessage
+		Pagination struct{ Total int }
+	}
+	getJSON(t, app, &f.admin, listPath, &before)
+	if before.Items == nil || len(before.Items) != 0 || before.Pagination.Total != 0 {
+		t.Fatalf("只有 ISRC 的录音冲突不应进入待处理：%+v", before)
+	}
+	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-RECORDING' WHERE id=$1`, single)
+	refreshFixtureLayers(t, app, single)
+	list := app.request(t, http.MethodGet, listPath, nil, &f.admin, nil)
 	samples.record("curation/match-results-matched", matched, http.StatusOK)
 	samples.record("curation/match-results-recording-conflict", conflict, http.StatusOK)
 	samples.record("curation/conflicts-recording", list, http.StatusOK)
@@ -175,8 +189,8 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	requireCurationOK(t, curation.SaveReleaseMatchResult(ctx, app.database, single, curation.ReleaseMatchResult{
 		Source: "musicbrainz", Status: "conflict", Reason: "list_truncated",
 	}))
-	empty := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, &f.admin, nil)
-	assertMatchCandidateProjection(t, app, single, "items", empty, 0)
+	withoutCandidates := app.request(t, http.MethodGet, listPath, nil, &f.admin, nil)
+	assertMatchCandidateProjection(t, app, single, "items", withoutCandidates, 0)
 }
 
 func recordAlbumRetryProgressSample(t *testing.T, samples *apiSampleRecorder) {

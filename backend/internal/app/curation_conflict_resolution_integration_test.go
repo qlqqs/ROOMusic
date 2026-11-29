@@ -126,6 +126,86 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 	checkList("open", 1, 0, "")
 }
 
+func TestPostgreSQLCurationUnidentifiedConflict(t *testing.T) {
+	f, matcher, choice, _ := selectionFixture(t)
+	app := f.application
+	track, _ := externalTrack(t, app, f.a)
+	mustExec(t, app, `DELETE FROM track_identifiers WHERE track_id=$1 AND kind='mb_release'`, track)
+	path := curationBase + "/releases/" + f.a
+	readResult := func() *httptest.ResponseRecorder {
+		t.Helper()
+		return app.request(t, http.MethodGet, path+"/match-results", nil, &f.admin, nil)
+	}
+	before := readResult()
+	result := assertMatchCandidateProjection(t, app, f.a, "results", before, 1)
+	var candidates []program.Candidate
+	requireCurationOK(t, json.Unmarshal(result.Candidates, &candidates))
+	if result.Status != "conflict" || result.SnapshotID != choice.SnapshotID || candidates[0].ExternalID != choice.ExternalID {
+		t.Fatalf("详情应保留原结论、快照和候选：%s", before.Body)
+	}
+
+	checkList := func(state string, open, dismissed int, wantIDs ...string) {
+		t.Helper()
+		var got struct {
+			Items []struct {
+				ReleaseID  string `json:"release_id"`
+				SnapshotID string `json:"snapshot_id"`
+			}
+			Pagination struct{ Total int }
+			Summary    struct{ Total, Dismissed int }
+		}
+		getJSON(t, app, &f.admin, curationBase+"/conflicts?state="+state, &got)
+		ids := make([]string, 0, len(got.Items))
+		for _, item := range got.Items {
+			ids = append(ids, item.ReleaseID)
+			if item.SnapshotID != choice.SnapshotID {
+				t.Fatalf("列表改写了原快照：%+v", item)
+			}
+		}
+		if got.Items == nil || !slices.Equal(ids, wantIDs) || got.Pagination.Total != len(wantIDs) ||
+			got.Summary.Total != open || got.Summary.Dismissed != dismissed {
+			t.Fatalf("%s 列表 = %+v，期望发行 %v、未处理 %d、已忽略 %d", state, got, wantIDs, open, dismissed)
+		}
+	}
+	changes := map[string]any{"barcode": setChange("123456789012")}
+	checkList("open", 0, 0)
+	correction, revision := f.correct(t, f.a, 1, changes)
+	checkList("open", 1, 0, f.a)
+	if after := readResult(); after.Code != http.StatusOK || !bytes.Equal(before.Body.Bytes(), after.Body.Bytes()) {
+		t.Fatalf("补条码改变了详情：%d %s", after.Code, after.Body)
+	}
+	f.undo(t, correction)
+	checkList("open", 0, 0)
+	if after := readResult(); after.Code != http.StatusOK || !bytes.Equal(before.Body.Bytes(), after.Body.Bytes()) {
+		t.Fatalf("撤销条码改变了详情：%d %s", after.Code, after.Body)
+	}
+
+	in := curation.MatchDismissal{Source: choice.Source, SnapshotID: choice.SnapshotID, Reason: "合成候选无法确认"}
+	response := app.request(t, http.MethodPost, path+"/match-dismissal", in, &f.admin, idempotencyHeader(uuid.New()))
+	if response.Code != http.StatusOK {
+		t.Fatalf("无标识冲突的人工忽略返回 HTTP %d：%s", response.Code, response.Body)
+	}
+	var receipt struct {
+		OperationID string `json:"operation_id"`
+	}
+	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &receipt))
+	checkList("dismissed", 0, 1, f.a)
+	correction, _ = f.correct(t, f.a, revision+1, changes)
+	checkList("open", 0, 1)
+	checkList("dismissed", 0, 1, f.a)
+
+	f.undo(t, correction)
+	f.undo(t, receipt.OperationID)
+	checkList("open", 0, 0)
+	selected, err := matcher.SelectMatch(t.Context(), f.a, f.admin.id, uuid.New(), choice)
+	requireCurationOK(t, err)
+	if selected.Status != "matched" || selected.Selection == nil || selected.Selection.ExternalID != choice.ExternalID {
+		t.Fatalf("无标识冲突的人工选择未建立对应：%+v", selected)
+	}
+	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release'
+ AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, f.a, choice.ExternalID)
+}
+
 func recordMatchDismissalSamples(t *testing.T, samples *apiSampleRecorder, f *programFixture, choice curation.MatchChoice) {
 	t.Helper()
 	app := f.application
@@ -256,7 +336,7 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 		}
 	}
 	getJSON(t, app, &f.admin, curationBase+"/conflicts?state=open", &open)
-	if len(open.Items) != 1 || open.Items[0].ReleaseID != releaseID {
-		t.Fatalf("撤销后原发行应回到未处理列表，实际 %+v", open.Items)
+	if open.Items == nil || len(open.Items) != 0 {
+		t.Fatalf("撤销后仍缺本地版本标识，未处理列表应为空，实际 %+v", open.Items)
 	}
 }

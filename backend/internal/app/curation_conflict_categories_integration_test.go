@@ -26,12 +26,17 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 	app := f.application
 	const albumArtist = "合成专辑艺人"
 	const directory = "合成专辑艺人/合成发行"
-	mustExec(t, app, `UPDATE releases SET album_artist=$2,relative_directory=$3 WHERE id=$1`, f.a, albumArtist, directory)
-	mustExec(t, app, `UPDATE releases SET album_artist='',artist='合成扫描艺人',relative_directory='' WHERE id=$1`, f.b)
+	mustExec(t, app, `UPDATE releases SET album_artist=$2,relative_directory=$3,barcode='123456789012' WHERE id=$1`, f.a, albumArtist, directory)
+	mustExec(t, app, `UPDATE releases SET album_artist='',artist='合成扫描艺人',relative_directory='',catalog_number='SYN-002' WHERE id=$1`, f.b)
 	wantArtwork := seedCurationListArtwork(t, app, f.a)
 	const reasonOnlyDirectory = "合成歧义发行"
 	reasonOnly, reasonOnlyGroup := insertGroupedRelease(t, app, f.rootID, groupedRelease{
 		title: reasonOnlyDirectory, artist: "合成艺人", tracks: []string{"present"},
+	})
+	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-003' WHERE id=$1`, reasonOnly)
+	refreshFixtureLayers(t, app, f.b, reasonOnly)
+	unidentified, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{
+		title: "无版本标识的合成发行", artist: "合成艺人", tracks: []string{"present"},
 	})
 	wantLocations := map[string]struct{ group, directory string }{
 		f.a:        {f.groupA, directory},
@@ -39,6 +44,7 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 		reasonOnly: {reasonOnlyGroup, reasonOnlyDirectory},
 	}
 	checked := time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC)
+	newest := checked.Add(time.Hour)
 	earlier := checked.Add(-time.Hour)
 	oldest := earlier.Add(-time.Hour)
 	requireCurationOK(t, curation.SaveReleaseMatchResult(t.Context(), app.database, f.a, curation.ReleaseMatchResult{
@@ -52,6 +58,10 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 	requireCurationOK(t, curation.SaveReleaseMatchResult(t.Context(), app.database, reasonOnly, curation.ReleaseMatchResult{
 		Source: "musicbrainz", Status: "conflict", CheckedAt: &oldest,
 		Reason: "ambiguous_editions", Conflicts: []string{},
+	}))
+	requireCurationOK(t, curation.SaveReleaseMatchResult(t.Context(), app.database, unidentified, curation.ReleaseMatchResult{
+		Source: "musicbrainz", Status: "conflict", CheckedAt: &newest,
+		Conflicts: []string{"track_count", "duration_mismatch", "artist_mismatch", "barcode_mismatch", "ambiguous_editions", "insufficient_evidence"},
 	}))
 	const path = curationBase + "/conflicts"
 	wantCounts := map[string]int{"structure": 1, "duration": 2, "text": 0, "identifier": 0, "grouping": 1, "other": 1}
@@ -110,6 +120,10 @@ func TestPostgreSQLCurationConflictCategories(t *testing.T) {
 		}
 	}
 	check("", 3, f.a, f.b, reasonOnly)
+	check("?page_size=1", 3, f.a)
+	check("?state=open&page_size=1", 3, f.a)
+	check("?state=open&page=2&page_size=1", 3, f.b)
+	check("?state=open&page=3&page_size=1", 3, reasonOnly)
 	check("?category=structure", 1, f.a)
 	check("?category=other", 1, f.b)
 	check("?category=grouping", 1, reasonOnly)

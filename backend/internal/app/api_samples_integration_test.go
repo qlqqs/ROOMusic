@@ -575,6 +575,8 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 		Source: "musicbrainz", Status: "unmatched", CheckedAt: &checkedAt,
 	}))
 	samples.recordEmpty("curation/match-recheck", f.application.request(t, http.MethodPost, b+"/recheck", nil, &f.admin, nil), http.StatusAccepted)
+	mustExec(t, f.application, `UPDATE releases SET catalog_number='SYN-SHELVED' WHERE id=$1`, f.b)
+	refreshFixtureLayers(t, f.application, f.b)
 	mustExec(t, f.application, `INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,rule_version,input_digest,evidence,
 		model_stop_code,shelved_reason,updated_at) VALUES($1,'release',$2,'release_match','shelved',$3,'sample','{}','no_result','模型没给出结果',$4)`,
 		uuid.New(), f.b, program.MatchRuleVersion, checkedAt)
@@ -598,6 +600,7 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 		Source: "musicbrainz", Status: "conflict", CheckedAt: &earlier, Reason: "track_count",
 		Conflicts: []string{"track_count", "duration_mismatch", "artist_mismatch", "barcode_mismatch", "ambiguous_editions", "insufficient_evidence"},
 	}))
+	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-CONFLICT' WHERE id=$1`, otherRelease)
 	seedCurationListArtwork(t, app, otherRelease)
 	conflicts := app.request(t, http.MethodGet, curationBase+"/conflicts", nil, admin, nil)
 	results := app.request(t, http.MethodGet, path+"/match-results", nil, admin, nil)
