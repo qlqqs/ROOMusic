@@ -521,11 +521,11 @@ describe("专辑列表：翻页后的滚动与焦点", () => {
 });
 
 describe("专辑列表：空库与失败", () => {
-  it("资料库没有专辑：管理员提示去音乐目录，并给出链接", async () => {
+  it("资料库没有专辑：管理员提示去曲库，并给出链接", async () => {
     setup({ groups: [] });
     renderApp({ path: "/albums" });
     expect(await screen.findByText(/资料库里还没有专辑。添加音乐目录并扫描后就会出现。/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "前往音乐目录" }).getAttribute("href")).toBe("/settings/library");
+    expect(screen.getByRole("link", { name: "前往曲库" }).getAttribute("href")).toBe("/settings/library");
     expect(screen.getByText("共 0 张专辑")).toBeTruthy();
   });
 
@@ -533,7 +533,7 @@ describe("专辑列表：空库与失败", () => {
     setup({ role: "user", groups: [] });
     renderApp({ path: "/albums" });
     expect(await screen.findByText("资料库里还没有专辑。")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "前往音乐目录" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "前往曲库" })).toBeNull();
   });
 
   it("读取失败（503）：显示错误（不显示请求 ID）与重试，重试成功后显示专辑", async () => {
@@ -567,11 +567,11 @@ describe("导航与概览", () => {
     expect(within(nav).getByRole("link", { name: "专辑" }).getAttribute("aria-current")).toBe("page");
     expect(within(nav).getByRole("link", { name: "概览" }).getAttribute("aria-current")).toBeNull();
     // 配置入口移到设置分栏，仍只对管理员显示。
-    expect(within(nav).queryByRole("link", { name: "音乐目录" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "曲库" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: role === "admin" ? "curator，管理员" : "listener，成员" }));
     await userEvent.click(within(screen.getByRole("menu", { name: "账号" })).getByRole("menuitem", { name: "设置" }));
     const settings = await screen.findByRole("navigation", { name: "设置" });
-    expect(within(settings).queryByRole("link", { name: "音乐目录" }) !== null).toBe(role === "admin");
+    expect(within(settings).queryByRole("link", { name: "曲库" }) !== null).toBe(role === "admin");
   });
 
   it("概览的两个数字分别链接到全部专辑与只看需要关注的专辑", async () => {

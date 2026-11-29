@@ -58,7 +58,8 @@ describe("概览最近新增", () => {
     await userEvent.click(card);
 
     const heading = await screen.findByRole("heading", { level: 1, name: "Synthetic Duet" });
-    expect(heading.parentElement?.textContent).toContain("A / B");
+    // 标题行只放专辑名与来源标记，艺人在标题行下面。
+    expect(heading.parentElement?.parentElement?.textContent).toContain("A / B");
     const tracks = within(await screen.findByRole("region", { name: "曲目" }));
     expect(await tracks.findByText("Track 01")).toBeTruthy();
     expect(tracks.queryByText("艺人")).toBeNull();
