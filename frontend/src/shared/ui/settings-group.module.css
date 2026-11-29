@@ -58,7 +58,7 @@
   min-width: 0;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, white 45%, var(--color-bg));
+  background: color-mix(in srgb, var(--color-raised) 45%, var(--color-bg));
 }
 
 /* 对话框可以和触发它的内容放在卡片里（关着时不显示，打开时在顶层），不参与分隔线与内边距；放在卡片末尾。 */

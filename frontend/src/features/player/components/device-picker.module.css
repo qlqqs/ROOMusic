@@ -35,7 +35,7 @@ button.select { cursor: pointer; }
 
 /* 窄屏：从底部弹出，铺满宽度。 */
 @media (max-width: 767px) {
-  dialog.dialog::backdrop { background: color-mix(in srgb, var(--color-neutral-900) 40%, transparent); }
+  dialog.dialog::backdrop { background: color-mix(in srgb, var(--color-scrim) 40%, transparent); }
   .content, .content[data-below] { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 80dvh; padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 }
 

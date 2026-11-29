@@ -3,7 +3,7 @@
  * 内容铺满面板，点在内容空白处不算点外面。
  */
 dialog.drawer { width: min(420px, calc(100vw - 40px)); height: calc(100dvh - 96px); max-width: none; max-height: none; margin: 48px 20px 48px auto; overflow-y: auto; border: 1px solid var(--color-divider); border-radius: 12px; box-shadow: var(--shadow-lg); scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
-dialog.drawer::backdrop { background: color-mix(in srgb, var(--color-neutral-900) 30%, transparent); }
+dialog.drawer::backdrop { background: color-mix(in srgb, var(--color-scrim) 30%, transparent); }
 .content { min-height: 100%; padding-bottom: env(safe-area-inset-bottom, 0px); }
 
 /* 窄屏：从底部升起的整屏面板，顶部留一点缝看得出是浮层。 */

@@ -360,7 +360,7 @@
   align-content: start;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
-  background: color-mix(in srgb, white 45%, var(--color-bg));
+  background: color-mix(in srgb, var(--color-raised) 45%, var(--color-bg));
 }
 
 .queueName {
@@ -399,7 +399,7 @@
 
 .sourceCell {
   min-width: 0;
-  background: color-mix(in srgb, white 45%, var(--color-bg));
+  background: color-mix(in srgb, var(--color-raised) 45%, var(--color-bg));
 }
 
 .sourceCell > * + * {

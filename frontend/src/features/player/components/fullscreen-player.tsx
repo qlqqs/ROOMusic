@@ -79,7 +79,7 @@ export function FullscreenPlayer({ renderCurrentTrackActions, renderQueueActions
 
   const origin = fullscreenOrigin();
   const originStyle = origin === null ? undefined : ({ "--origin-x": `${origin.x}px`, "--origin-y": `${origin.y}px` } as CSSProperties);
-  return <ModalDialog open={shown} titleId={titleId} onRequestClose={closePlayer} initialFocus={collapseRef} className={styles.dialog}>
+  return <ModalDialog open={shown} titleId={titleId} onRequestClose={closePlayer} initialFocus={collapseRef} className={styles.dialog} theme="dark">
     <div className={styles.root} style={originStyle} data-closing={closing ? "" : undefined}>
       {track === null ? null : <>
         <Backdrop track={track} />

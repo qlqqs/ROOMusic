@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setColorSchemePreference } from "../shared/lib/color-scheme";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { sampleResponse } from "../test/http";
@@ -17,6 +18,38 @@ async function setup(path = "/") {
 }
 
 describe("顶栏头像菜单", () => {
+  afterEach(() => {
+    setColorSchemePreference("system");
+  });
+
+  it("「外观」一行三个配色图标：当前是跟随系统；点深色立即生效、菜单不关，左右键在三项里移动", async () => {
+    const user = userEvent.setup();
+    const { trigger } = await setup();
+    await user.click(trigger);
+    const menu = screen.getByRole("menu", { name: "账号" });
+    const row = within(menu).getByRole("group", { name: "外观" });
+    const options = within(row).getAllByRole("menuitemradio");
+    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual(["浅色", "深色", "跟随系统"]);
+    expect(options.map((option) => option.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
+    await user.click(within(row).getByRole("menuitemradio", { name: "深色" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("roomusic:color-scheme")).toBe("dark");
+    expect(screen.getByRole("menu", { name: "账号" })).toBeTruthy();
+    expect(within(row).getByRole("menuitemradio", { name: "深色" }).getAttribute("aria-checked")).toBe("true");
+    // 上下键经过这一排，左右键在排内移动、到头停住。
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(within(row).getByRole("menuitemradio", { name: "跟随系统" }));
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(within(row).getByRole("menuitemradio", { name: "跟随系统" }));
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "退出登录" }));
+    await user.keyboard("{ArrowUp}{ArrowLeft}{ArrowLeft}");
+    expect(document.activeElement).toBe(within(row).getByRole("menuitemradio", { name: "浅色" }));
+    await user.keyboard("{Enter}");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(screen.getByRole("menu", { name: "账号" })).toBeTruthy();
+  });
+
   it("头像读屏名包含用户名与角色，向下打开以用户名分组的“账号”菜单", async () => {
     const { trigger } = await setup();
     expect(within(trigger).getByText("C").getAttribute("aria-hidden")).toBe("true");

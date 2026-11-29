@@ -2,7 +2,7 @@
  * 宽屏三段：两侧等宽，中间按比例分得更多、最宽 560px 居中；右侧至少放得下自己的内容（不换行、不重叠），左侧曲目信息先收缩。
  * 中间不用 minmax(…, 560px)：有上限的轨道会在弹性轨道之前先长到上限，窄一些的窗口里曲目标题就没有位置了。
  */
-.bar { --bar-bg: color-mix(in srgb, white 35%, var(--color-bg)); --device-dot-ring: var(--bar-bg); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr); align-items: center; gap: var(--space-6); height: 68px; min-width: 0; padding: 6px 20px; border-top: 1px solid var(--color-divider); background: var(--bar-bg); pointer-events: auto; }
+.bar { --bar-bg: color-mix(in srgb, var(--color-raised) 35%, var(--color-bg)); --device-dot-ring: var(--bar-bg); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr); align-items: center; gap: var(--space-6); height: 68px; min-width: 0; padding: 6px 20px; border-top: 1px solid var(--color-divider); background: var(--bar-bg); pointer-events: auto; }
 .identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .cover { position: relative; width: 48px; height: 48px; flex: 0 0 48px; padding: 0; border: 0; background: none; cursor: pointer; }
 /* 打开全屏的提示：悬停或键盘聚焦时封面压暗，中间一个向上箭头（参考 Spotify、Apple Music 网页版）。 */
@@ -43,7 +43,7 @@
  * 右段拆开（display: contents）按区域摆放，设备图标排在播放键左边。
  */
 @media (max-width: 767px) {
-  .bar { --bar-bg: color-mix(in srgb, white 55%, var(--color-bg)); grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "identity center queue"; height: auto; min-height: 64px; gap: var(--space-1); margin: 0 var(--space-2) var(--space-2); padding: 6px var(--space-1) 6px var(--space-2); overflow: hidden; border: 1px solid var(--color-divider); border-radius: 10px; box-shadow: var(--shadow-md); }
+  .bar { --bar-bg: color-mix(in srgb, var(--color-raised) 55%, var(--color-bg)); grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "identity center queue"; height: auto; min-height: 64px; gap: var(--space-1); margin: 0 var(--space-2) var(--space-2); padding: 6px var(--space-1) 6px var(--space-2); overflow: hidden; border: 1px solid var(--color-divider); border-radius: 10px; box-shadow: var(--shadow-md); }
   .identity { grid-area: identity; }
   .center { grid-area: center; }
   .end { display: contents; }

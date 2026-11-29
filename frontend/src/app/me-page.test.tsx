@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setColorSchemePreference } from "../shared/lib/color-scheme";
 import { sampleBody } from "../test/api-samples";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
@@ -24,6 +25,24 @@ const section = (name: string) => within(main().getByRole("region", { name }));
 const linkNames = (scope: ReturnType<typeof section>) => scope.getAllByRole("link").map((link) => link.textContent);
 
 describe("“我的”页（/me）", () => {
+  afterEach(() => {
+    setColorSchemePreference("system");
+  });
+
+  it("“设置与退出”第一行是「外观」：三个配色单选，选浅色后立即生效并记在本机", async () => {
+    setup();
+    renderApp({ path: "/me" });
+    await screen.findByRole("heading", { level: 1, name: "我的" });
+    const appearance = section("设置与退出").getByRole("radiogroup", { name: "外观" });
+    const radios = within(appearance).getAllByRole("radio");
+    expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual(["浅色", "深色", "跟随系统"]);
+    expect(within(appearance).getByRole("radio", { name: "跟随系统" })).toHaveProperty("checked", true);
+    await userEvent.click(within(appearance).getByRole("radio", { name: "浅色" }));
+    expect(within(appearance).getByRole("radio", { name: "浅色" })).toHaveProperty("checked", true);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem("roomusic:color-scheme")).toBe("light");
+  });
+
   it("/me 不再转到“我喜欢的音乐”，而是渲染“我的”页：账号、我的音乐、歌单、管理、设置与退出登录", async () => {
     setup();
     const { history } = renderApp({ path: "/me" });
