@@ -355,24 +355,20 @@ func TestPostgreSQLCurationProgramRestartArtworkReplay(t *testing.T) {
 
 func interruptProgramArtwork(t *testing.T, f *programFixture) {
 	t.Helper()
-	// 封面已写入，结论尚未保存，此时中断工作者。
-	f.gate.WithScanCheck(func(ctx context.Context) (bool, error) {
-		var exists bool
-		err := f.application.database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM release_external_artworks WHERE release_id=$1)`, f.a).Scan(&exists)
-		if exists {
-			f.stop()
-			return false, context.Canceled
-		}
-		return false, err
-	})
+	// 锁住封面结论的事务，等另一条连接读到已提交的封面行再取消工作者。
+	gate := newScanFeedbackGate(t, f.application, "curation_work_states", "INSERT OR UPDATE",
+		`NEW.subject='artwork' AND NEW.status='done'`)
 	f.start(t)
+	waitScanFeedbackBlockedBy(t, f.application.database, gate.pid)
+	f.assertCount(t, 1, `SELECT count(*) FROM release_external_artworks WHERE release_id=$1`, f.a)
+	f.stop()
 	select {
 	case <-f.done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("未到达封面中断点")
+		t.Fatal("封面结论被阻塞后工作者未退出")
 	}
+	gate.release(t)
 	requireUnattemptedProgramState(t, f.stateFor(t, "artwork", f.a))
-	f.gate.WithScanCheck(f.scanCheck)
 }
 
 func TestPostgreSQLCurationProgramRestartArtworkReplayRetry(t *testing.T) {

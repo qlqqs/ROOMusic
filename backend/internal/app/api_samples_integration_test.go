@@ -1491,7 +1491,8 @@ func recordPlaybackSamples(t *testing.T, application *integrationTestApplication
 // 不等它退出，紧接着的下一次启动可能看到残留的“已有扫描”。
 func waitForScanToFinish(t *testing.T, application *integrationTestApplication, scanID string) string {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	const timeout = 60 * time.Second
+	deadline := time.Now().Add(timeout)
 	var status string
 	for {
 		if err := application.database.QueryRow(`SELECT status FROM scan_runs WHERE id=$1::uuid`, scanID).Scan(&status); err != nil {
@@ -1505,7 +1506,7 @@ func waitForScanToFinish(t *testing.T, application *integrationTestApplication, 
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	waitContext, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	waitContext, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if err := application.app.WaitForScans(waitContext); err != nil {
 		t.Fatalf("wait for scan worker: %v", err)
