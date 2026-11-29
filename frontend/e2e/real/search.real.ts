@@ -1,11 +1,11 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { decodeCatalogState } from "../../src/features/catalog/api/decoders";
 import { decodeTrackResults } from "../../src/features/search/api/decoders";
 import { decodeFavoriteTracksPage } from "../../src/features/personal/api/decoders";
 import { decode as d } from "../../src/shared/api";
-import { body, fixtureRoot, login, mediaState, observeMedia, origin, prepareLibrary, scan, syntheticWav } from "./support";
+import { body, fixtureRoot, login, mediaState, observeMedia, origin, prepareLibrary, scan, syntheticWav, writeStableFixture } from "./support";
 
 // 只解码实播断言需要的协议字段，不从媒体 URL 推断曲目身份。
 const decodePlayback = d.defineDecoder(d.object({
@@ -25,7 +25,7 @@ test.describe("真实搜索规范化", () => {
   test.beforeAll(async ({ request }) => {
     await prepareLibrary(request);
     await mkdir(folder, { recursive: true });
-    for (const item of examples) await writeFile(join(folder, item.file), syntheticWav({ title: item.title, album: "搜索规范化实播", artist: "合成演奏者" }, item.fill, 12));
+    for (const item of examples) await writeStableFixture(join(folder, item.file), syntheticWav({ title: item.title, album: "搜索规范化实播", artist: "合成演奏者" }, item.fill, 12));
     await scan(request);
     // 新库回填可能与扫描交错，只有原子发布后才断言规范化命中。
     await expect.poll(async () => decodeCatalogState(await body(await request.get("/api/v1/catalog/status"))).search_mode, { timeout: 30_000 }).toBe("normalized");

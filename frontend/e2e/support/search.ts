@@ -14,11 +14,13 @@ export function seedSearch(mock: ApiMock, long = false) {
   track.group_id = "00000000-0000-4000-8000-000000000091";
   track.release.id = "00000000-0000-4000-8000-000000000092";
   if (long) {
-    album.group.representative.title = "爱之交响曲・Concert " + "繁简全半角長標題".repeat(12);
+    album.group.representative.album_title = "爱之交响曲・Concert " + "繁简全半角長標題".repeat(12);
+    album.group.representative.title = album.group.representative.album_title;
     album.group.representative.artist = "演奏者 " + "LongUnbrokenArtist".repeat(8);
     track.title = "爱之乐章 " + "LongUnbrokenTrack".repeat(8);
     track.artist = "音乐家 ".repeat(20);
-    track.release.title = album.group.representative.title;
+    track.release.album_title = album.group.representative.album_title;
+    track.release.title = track.release.album_title;
     // 就绪时 ArtistNames 显示 ref.name；单艺人长文案夹具必须同步原文与引用，不能退回空 refs 绕过链接排版。
     const albumRef = album.group.representative.artist_refs?.[0];
     const trackRef = track.artist_refs?.[0];

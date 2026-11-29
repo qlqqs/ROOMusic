@@ -188,7 +188,7 @@ test.describe("元数据：布局与可访问性", () => {
     await page.goto(issuesPath(releaseOf(longAlbum())));
     await section(page, "同一目录的归组冲突").getByRole("button", { name: "确实是几个版本：归组冲突" }).click();
     await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
-    await section(page, "拿不准的字段 1").getByRole("button", { name: `确认是 ${LONG_TOKEN.slice(0, 120)}：来源类型` }).click();
+    await section(page, "需要核对的字段 1").getByRole("button", { name: "确认当前值：来源类型" }).click();
     await expect(page.getByText(/已把“来源类型”标记为已核对/)).toBeVisible();
     scanIssues(mock.governance, releaseOf(longAlbum()), {
       ...mock.governance.issues.get(releaseOf(longAlbum()))?.seed,
@@ -244,7 +244,7 @@ test.describe("元数据：布局与可访问性", () => {
     await expect(page.getByRole("heading", { level: 3, name: "同一目录的归组冲突" })).toBeFocused();
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("取消核对：归组冲突");
-    await tabTo(page, (name) => name === "撤销", 30);
+    await tabTo(page, (name) => name === "撤销", 30, "Shift+Tab");
     await page.keyboard.press("Enter");
     await expect(page.getByText("已撤销这次核对，问题恢复到之前的状态。")).toBeVisible();
     await tabTo(page, (name) => name === "确实是几个版本：归组冲突", 30);

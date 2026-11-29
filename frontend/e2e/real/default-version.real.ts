@@ -1,10 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { decodeReleaseDetail, decodeReleaseGroupDetail } from "../../src/features/catalog/api/decoders";
 import { decodeOperationPage } from "../../src/features/governance/api/decoders";
 import { albumMoreButton, chooseAlbumAction, openMenu } from "../support/album";
-import { body, catalog, decodeID, fixtureRoot, login, origin, post, prepareLibrary, scan, syntheticWav } from "./support";
+import { body, catalog, decodeID, fixtureRoot, login, origin, post, prepareLibrary, scan, syntheticWav, writeStableFixture } from "./support";
 
 // M4 默认版本与版本对比的真实服务用例：隔离服务、隔离 PostgreSQL、真实 Chromium。素材是本用例自己生成的两张合成 WAV：
 // 标准版（16 位 / 44.1 kHz）与高解析版（24 位 / 96 kHz）；WAV 的 INFO 不带年份，年份用 M3 的修正接口设定（标准版 2001、高解析版 2010），
@@ -58,8 +58,8 @@ test.beforeAll(async ({ request }) => {
   await prepareLibrary(request);
   await mkdir(dirname(standardFile()), { recursive: true });
   await mkdir(dirname(hiresFile()), { recursive: true });
-  await writeFile(standardFile(), syntheticWav({ title: standard.title, album: standard.album, artist }, standard.fill));
-  await writeFile(hiresFile(), syntheticWav({ title: hires.title, album: hires.album, artist }, hires.fill, 0.2, { sampleRate: 96_000, bitDepth: 24 }));
+  await writeStableFixture(standardFile(), syntheticWav({ title: standard.title, album: standard.album, artist }, standard.fill));
+  await writeStableFixture(hiresFile(), syntheticWav({ title: hires.title, album: hires.album, artist }, hires.fill, 0.2, { sampleRate: 96_000, bitDepth: 24 }));
   await scan(request);
   standardAlbum = await locate(request, standard.album);
   hiresAlbum = await locate(request, hires.album);
@@ -117,7 +117,7 @@ test("页面上设为默认版本：打开专辑与专辑列表都先显示它�
 
 test("重新扫描（标准版的专辑标签变了）之后默认版本保持，操作记录不变", async ({ page }) => {
   const before = decodeOperationPage(await body(await page.request.get(`/api/v1/operations?group_id=${groupId}`)));
-  await writeFile(standardFile(), syntheticWav({ title: standard.title, album: standardRemastered, artist }, standard.fill));
+  await writeStableFixture(standardFile(), syntheticWav({ title: standard.title, album: standardRemastered, artist }, standard.fill));
   await scan(page.request);
 
   const detail = await group(page.request);

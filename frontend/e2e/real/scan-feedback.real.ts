@@ -1,9 +1,9 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { decodeRecentlyAdded } from "../../src/features/catalog/api/decoders";
 import { decodeScan, decodeScanReport, type ScanDTO } from "../../src/features/library/api/decoders";
-import { body, catalog, decodeError, fixtureRoot, login, post, prepareLibrary, syntheticWav } from "./support";
+import { body, catalog, decodeError, fixtureRoot, login, post, prepareLibrary, syntheticWav, writeStableFixture } from "./support";
 
 /** 只观察真实后端快照；短扫描允许第一次 GET 已结束，不伪造中间阶段或延迟生产扫描。 */
 async function observeScan(api: APIRequestContext) {
@@ -50,7 +50,7 @@ test("两张专辑三首合成 WAV：真实扫描 100%、报告计数、最近�
       const albumDir = join(directory, album);
       await mkdir(albumDir, { recursive: true });
       for (const [index, fill] of tracks.entries()) {
-        await writeFile(join(albumDir, `${index + 1}.wav`), syntheticWav({ title: `Track ${index + 1}`, album, artist: "Scan Feedback Artist" }, fill));
+        await writeStableFixture(join(albumDir, `${index + 1}.wav`), syntheticWav({ title: `Track ${index + 1}`, album, artist: "Scan Feedback Artist" }, fill));
       }
     }
     const result = await observeScan(request);
@@ -115,7 +115,7 @@ test("两张专辑三首合成 WAV：真实扫描 100%、报告计数、最近�
       await memberPage.goto("/");
       const recentPanel = memberPage.getByRole("region", { name: "最近新增" });
       for (const title of titles) await expect(recentPanel.getByRole("link", { name: new RegExp(title) })).toBeVisible();
-      await expect(memberPage.getByRole("link", { name: "音乐目录", exact: true })).toHaveCount(0);
+      await expect(memberPage.getByRole("link", { name: "曲库", exact: true })).toHaveCount(0);
     } finally {
       await context.close();
     }

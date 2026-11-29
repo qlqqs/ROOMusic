@@ -1,9 +1,9 @@
-import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { decodeReleaseDetail, decodeReleaseGroupDetail } from "../../src/features/catalog/api/decoders";
 import { decodeClaimDetail, decodeClaimPage, decodeOperationPage, decodeReleaseIssues } from "../../src/features/governance/api/decoders";
-import { body, catalog, fixtureRoot, login, origin, post, prepareLibrary, scan, syntheticWav } from "./support";
+import { body, catalog, fixtureRoot, login, origin, post, prepareLibrary, scan, settleFixtureRecognition, syntheticWav, writeStableFixture } from "./support";
 
 // M4 认领的真实服务用例：隔离服务、隔离 PostgreSQL、真实 Chromium。素材是本用例自己生成的合成 WAV，放在 library/claims 下：
 // set 目录里三种专辑标签（One 三首、X 两首、Y 两首，没有一种过半数，扫描按标签拆成三个版本，各有一个“同一目录的归组冲突”），
@@ -32,7 +32,7 @@ const initial: readonly Track[] = [
   { path: twoFile, file: "t1.wav", title: "Two One", album: two, fill: 0x51 },
   { path: twoFile, file: "t2.wav", title: "Two Two", album: two, fill: 0x52 },
 ];
-const write = (track: Track, fill = track.fill) => writeFile(track.path(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist }, fill));
+const write = (track: Track, fill = track.fill) => writeStableFixture(track.path(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist }, fill));
 
 type Located = { groupId: string; releaseId: string };
 let oldOne: Located;
@@ -80,19 +80,19 @@ test.beforeAll(async ({ request }) => {
   await body(await request.patch(`/api/v1/releases/${oldOne.releaseId}/corrections`, { data: { expected_revision: await revision(), changes: { title: { mode: "set", value: one.corrected } } }, headers: writeHeaders() }));
   await body(await post(request, `/api/v1/releases/${oldOne.releaseId}/group`, { expected_revision: await revision(), action: "join", group_id: albumTwo.groupId }));
   await body(await post(request, `/api/v1/release-groups/${albumTwo.groupId}/default`, { expected_revision: (await groupOf(request, albumTwo.groupId)).revision, release_id: oldOne.releaseId }));
+  settleFixtureRecognition([oldOne.releaseId]);
   const basis = (await issuesOf(request, oldOne.releaseId)).grouping?.basis;
   expect(basis).toMatch(/^[0-9a-f]{64}$/);
   await body(await post(request, `/api/v1/releases/${oldOne.releaseId}/issue-review`, { expected_revision: await revision(), issue: "grouping", action: "review", basis }));
   expect((await issuesOf(request, oldOne.releaseId)).release.attention_count).toBe(0);
 
   // 把 One 的三首换成另一份音频（同路径、同标签），改修改时间：扫描证明不了是同一个版本，新建发行。
-  const later = new Date(Date.now() + 60_000);
   for (const track of oneTracks) {
     await write(track, track.fill + 0x80);
-    await utimes(track.path(track.file), later, later);
   }
   await scan(request);
   newOneId = (await locate(request, one.album)).releaseId;
+  settleFixtureRecognition([newOneId]);
   expect(newOneId).not.toBe(oldOne.releaseId);
   expect((await claimsOf(request)).items.map((item) => item.release.id)).toEqual([oldOne.releaseId]);
 });
@@ -120,9 +120,7 @@ test("旧版本出现在“待认领”：写明原来的专辑、位置和留�
   await page.goto("/claims");
   const row = page.getByRole("link", { name: new RegExp(`^${one.corrected.replace(/[()]/g, "\\$&")}`) });
   await expect(row).toBeVisible();
-  await expect(row).toContainText(`原来在《${two}》的专辑里`);
-  await expect(row).toContainText("claims/set");
-  await expect(row).toContainText("修正 1 项 · 专辑 · 默认版本 · 核对 1 项");
+  await expect(row).toHaveAccessibleName(new RegExp(`原来在《${two}》的专辑里.*claims/set.*修正 1 项 · 专辑 · 默认版本 · 核对 1 项`));
   await row.click();
   await expect(level2(page, one.corrected)).toBeVisible();
 

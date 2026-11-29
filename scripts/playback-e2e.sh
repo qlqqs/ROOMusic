@@ -169,6 +169,8 @@ for index in 1 2; do
     -metadata album_artist="Zone Artist" -metadata title="$title" -metadata track=1 \
     "$TEMP_DIR/library/zone-fade-$index/01.flac"
 done
+# 素材已经写完，首轮扫描无需等待两分钟的文件写入静止窗口。
+find "$TEMP_DIR/library" -type f -exec touch -d "3 minutes ago" {} +
 fi
 # 白名单复制编译源树，不接触 backend/data 或其他运行期目录；内嵌资产也只在临时树生成。
 (cd "$ROOT_DIR/backend" && tar --exclude='cmd/roomusic/web/dist' --exclude='.env' --exclude='.env.*' -cf - go.mod go.sum cmd internal migrations testdata) | (cd "$TEMP_DIR/backend" && tar -xf -)
@@ -186,6 +188,7 @@ PYCONFIG
 printf '隔离测试：project=%s database=%s pg_port=%s compose=%s\n' "$COMPOSE_PROJECT" "$ROOMUSIC_TEST_PG_DATABASE" "$ROOMUSIC_TEST_PG_PORT" "$ROOT_DIR/compose.test.yaml"
 COMPOSE_STARTED=true
 "${COMPOSE[@]}" up -d --wait postgres
+export ROOMUSIC_PLAYBACK_DB_CONTAINER="$("${COMPOSE[@]}" ps -q postgres)"
 PORT="$(free_port)"
 export ROOMUSIC_PLAYBACK_BASE_URL="http://127.0.0.1:$PORT"
 export ROOMUSIC_PLAYBACK_FIXTURE_ROOT="$TEMP_DIR/library"

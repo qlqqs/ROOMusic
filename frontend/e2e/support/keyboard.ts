@@ -31,11 +31,11 @@ export const focusedName = (page: Page) =>
     return element?.getAttribute("aria-label") ?? label ?? element?.textContent?.trim() ?? element?.tagName ?? "";
   });
 
-/** 一直按 Tab，直到聚焦元素的名称满足条件（最多 limit 次）：失败时说明最后停在了哪里。 */
-export async function tabTo(page: Page, matches: (name: string) => boolean, limit = 12): Promise<void> {
+/** 沿 Tab 顺序移动，直到聚焦元素的名称满足条件（最多 limit 次）：失败时说明最后停在了哪里。 */
+export async function tabTo(page: Page, matches: (name: string) => boolean, limit = 12, direction: "Tab" | "Shift+Tab" = "Tab"): Promise<void> {
   for (let step = 0; step < limit; step += 1) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(direction);
     if (matches(await focusedName(page))) return;
   }
-  throw new Error(`按了 ${limit} 次 Tab 仍没有到达目标，最后聚焦的是“${await focusedName(page)}”`);
+  throw new Error(`按了 ${limit} 次 ${direction} 仍没有到达目标，最后聚焦的是“${await focusedName(page)}”`);
 }

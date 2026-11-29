@@ -127,7 +127,7 @@ test("纯键盘打开报告、翻页并把焦点送回新增专辑标题", async
   setScanFeedback(mock, scan, "terminal-succeeded", { report_status: "ready" });
   await page.goto("/settings/library?tab=records");
   await expect(page.getByRole("table", { name: "扫描记录" })).toBeVisible();
-  await tabTo(page, (name) => name.startsWith("查看详情"), 40);
+  await tabTo(page, (name) => name.startsWith("查看详情（"), 55);
   await expectVisibleFocusRing(page, "打开扫描报告");
   await page.keyboard.press("Enter");
   await expect(report(page)).toBeVisible();

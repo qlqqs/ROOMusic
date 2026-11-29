@@ -35,13 +35,13 @@ async function scrollToBottom(page: Page) {
 }
 
 /**
- * 标签栏贴底、迷你栏整个在它上方；滚到底时页面最后一行（专辑页底部的“来源与证据”）整行在迷你栏上方。
+ * 标签栏贴底、迷你栏整个在它上方；滚到底时页面最后一行（专辑页底部的“取值来历”）整行在迷你栏上方。
  * 量真实位置，不只查 padding 样式。
  */
 async function expectBottomStack(page: Page) {
   await scrollToBottom(page);
   const viewport = page.viewportSize();
-  const lastRow = page.getByRole("main").locator("summary").filter({ hasText: "来源与证据" });
+  const lastRow = page.getByRole("main").locator("summary").filter({ hasText: "取值来历" });
   const [bar, mini, last] = await Promise.all([tabBar(page).boundingBox(), player(page).boundingBox(), lastRow.boundingBox()]);
   if (viewport === null || bar === null || mini === null || last === null) throw new Error("标签栏、迷你栏与最后一行必须有可测量边界");
   expect(Math.abs(bar.y + bar.height - viewport.height), "标签栏贴在窗口底部").toBeLessThanOrEqual(1);

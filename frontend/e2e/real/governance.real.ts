@@ -1,10 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { decodeReleaseGroupDetail } from "../../src/features/catalog/api/decoders";
 import { decodeCorrectionState, decodeOperationPage } from "../../src/features/governance/api/decoders";
 import { albumMoreButton, chooseAlbumAction, openMenu } from "../support/album";
-import { admin, body, catalog, decodeID, fixtureRoot, login, origin, post, prepareLibrary, scan, syntheticWav } from "./support";
+import { admin, body, catalog, decodeID, fixtureRoot, login, origin, post, prepareLibrary, scan, syntheticWav, writeStableFixture } from "./support";
 
 // 阶段 M3 的真实服务用例：隔离服务、隔离 PostgreSQL、真实 Chromium。素材是本用例自己生成的合成 WAV（带专辑标签），
 // 放在 library/governance 下，用例结束后删除并重新扫描，不留下痕迹；不依赖别的用例文件的先后顺序。
@@ -45,7 +45,7 @@ test.beforeAll(async ({ request }) => {
   await prepareLibrary(request);
   for (const [file, album] of [[alphaFile(), alpha], [betaFile(), beta]] as const) {
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, syntheticWav({ title: album.title, album: album.album, artist }, album.fill));
+    await writeStableFixture(file, syntheticWav({ title: album.title, album: album.album, artist }, album.fill));
   }
   await scan(request);
   alphaAlbum = await locate(request, alpha.album);
@@ -83,7 +83,7 @@ test("页面上修改标题：重新扫描之后仍是修正值而扫描值随�
   expect(await titleField(page.request, alphaAlbum.releaseId)).toMatchObject({ scan_value: alpha.album, correction: { mode: "set", value: corrected }, effective_value: corrected });
 
   // 文件的专辑标签变了（音频不变，所以仍是同一首曲目），重新扫描：扫描值更新，修正不动。
-  await writeFile(alphaFile(), syntheticWav({ title: alpha.title, album: remastered, artist }, alpha.fill));
+  await writeStableFixture(alphaFile(), syntheticWav({ title: alpha.title, album: remastered, artist }, alpha.fill));
   await scan(page.request);
   const rescanned = (await catalog(page.request)).find((item) => item.release.id === alphaAlbum.releaseId);
   expect(rescanned, "重新扫描后仍是同一个发行").toBeDefined();

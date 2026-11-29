@@ -74,8 +74,8 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) {
     // Range 也会返回被 line-clamp 裁掉的行；用真实可见高度÷行高量两行限制，原始行盒证明长夹具确实触发截断。
     const options = popup.getByRole("option");
     const fullTexts = [
-      [album.group.representative.title, album.group.representative.artist, `作曲：${album.match.original}`],
-      [track.title, `${track.artist} · ${track.release.title}`, `厂牌：${track.match.original}`],
+      [album.group.representative.album_title, album.group.representative.artist, `作曲：${album.match.original}`],
+      [track.title, `${track.artist} · ${track.release.album_title}`, `厂牌：${track.match.original}`],
     ];
     for (const [index, texts] of fullTexts.entries()) {
       const option = options.nth(index);
@@ -136,7 +136,7 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) {
     const artist = table.getByRole("link", { name: track.artist, exact: true });
     await expect(artist).toBeVisible();
     await expect(artist).toHaveAccessibleName(track.artist);
-    for (const text of [track.title, track.artist, track.release.title]) {
+    for (const text of [track.title, track.artist, track.release.album_title]) {
       const content = table.getByTitle(text, { exact: true });
       await expect(content).toContainText(text);
       await expect(content).toHaveAttribute("title", text);
@@ -210,7 +210,7 @@ test("选择曲目建议只打开所在专辑，不直接播放", async ({ page,
   await visibleSearch(page).press("ArrowDown");
   await visibleSearch(page).press("Enter");
   await expect(page).toHaveURL((url) => url.pathname === `/albums/${track.group_id}` && url.searchParams.get("release") === track.release.id && url.searchParams.get("track") === track.track_id);
-  await expect(page.getByRole("heading", { name: track.release.title, exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: track.release.album_title, exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "播放整张专辑", exact: true })).toBeEnabled();
   await expect(page.getByRole("region", { name: "播放器", exact: true })).toHaveCount(0);
   expect(mock.callsTo("POST", /\/commands$/).filter((call) => typeof call.body === "object" && call.body !== null && "command" in call.body && ["play_tracks", "play", "play_entry", "next", "previous"].includes(String(call.body.command)))).toHaveLength(0);

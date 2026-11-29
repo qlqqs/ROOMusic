@@ -5,6 +5,8 @@ services:
     # 复用 Docker 默认 bridge，避免自动分配项目子网覆盖本机局域网。
     network_mode: bridge
     image: postgres:18.1-alpine3.23@sha256:aa6eb304ddb6dd26df23d05db4e5cb05af8951cda3e0dc57731b771e0ef4ab29
+    # 多个包并行建删上百张表的 schema，默认 64 的锁表会耗尽（SQLSTATE 53200）。
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
     ports:
       - "127.0.0.1:${ROOMUSIC_TEST_PG_PORT:-55432}:5432"
     environment:

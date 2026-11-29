@@ -1,8 +1,8 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { decodeFavoriteTracksPage, decodePlaylistItemsPage } from "../../src/features/personal/api/decoders";
-import { body, catalog, fixtureRoot, login, origin, prepareLibrary, scan, syntheticWav } from "./support";
+import { body, catalog, fixtureRoot, login, origin, prepareLibrary, scan, syntheticWav, writeStableFixture } from "./support";
 
 // 只在隔离脚本生成的目录中合成两首 WAV；不读取或修改用户音乐目录。
 const directory = () => join(fixtureRoot, "personal");
@@ -19,7 +19,7 @@ test.beforeAll(async ({ request }) => {
   await prepareLibrary(request);
   await mkdir(directory(), { recursive: true });
   for (const [index, title] of titles.entries()) {
-    await writeFile(join(directory(), `${index + 1}.wav`), syntheticWav({ title, album: albumTitle, artist: "Personal Artist" }, 0x61 + index, 2));
+    await writeStableFixture(join(directory(), `${index + 1}.wav`), syntheticWav({ title, album: albumTitle, artist: "Personal Artist" }, 0x61 + index, 2));
   }
   await scan(request);
   const album = (await catalog(request)).find((item) => item.release.title === albumTitle);
