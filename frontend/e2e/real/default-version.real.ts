@@ -148,11 +148,13 @@ test("版本对比：两种音频格式与年份的差异被标出，人工修�
   await expect(formats.nth(1)).toContainText("16 bit / 44.1 kHz");
   await expect(formats.nth(1)).toContainText("与版本 1 不同");
   await expect(formats.nth(0)).not.toContainText("与版本 1 不同");
-  // 年份是用修正接口设定的，两个版本都带“人工修正”标记；与基准不同的那个有读屏文字。
+  // 年份是用修正接口设定的，两个版本都带“人工修改”来源图标；与基准不同的那个有读屏文字。
   const year = table.getByRole("row", { name: /^年份/ }).getByRole("cell");
   await expect(year.nth(0)).toContainText("2010");
   await expect(year.nth(1)).toContainText("2001");
-  await expect(year.nth(1)).toContainText("人工修正");
+  for (const cell of [year.nth(0), year.nth(1)]) {
+    await expect(cell.getByRole("img", { name: "人工修改", exact: true })).toBeVisible();
+  }
   await expect(year.nth(1)).toContainText("与版本 1 不同");
   // 两个版本的标题不同，所以有标题行。没有任何质量结论。
   await expect(table.getByRole("rowheader", { name: "标题" })).toBeVisible();
@@ -168,9 +170,10 @@ test("在“修改记录”里撤销：专辑回到自动规则，页面仍停�
   await page.goto(`/albums/${groupId}?release=${standardAlbum.releaseId}`);
   await expect(level1(page, standardRemastered)).toBeVisible();
   await page.locator("summary", { hasText: "修改记录" }).click();
-  const history = page.getByRole("table", { name: "修改记录" });
+  const history = page.getByRole("list", { name: "修改记录" });
   // 专辑级的默认版本记录与这个版本自己的修正记录一起列出；默认版本的设定是专辑最近一次调整，可以撤销。
-  const row = history.getByRole("row").filter({ hasText: "设定默认版本" });
+  const row = history.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^设定默认版本/ }) });
+  await row.getByRole("button", { name: /^设定默认版本/ }).click();
   await expect(row.getByText(`默认版本：自动选择 → 《${hires.album}》`)).toBeVisible();
   await row.getByRole("button", { name: /^撤销/ }).click();
   const confirm = page.getByRole("dialog", { name: "撤销这次默认版本调整？" });

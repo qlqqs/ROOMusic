@@ -61,7 +61,9 @@ test.describe("管家联网", () => {
     await page.goto("/settings/agent");
     const group = page.getByRole("region", { name: "联网搜索" });
     await expect(group.getByRole("radio", { name: /^Tavily/ })).toBeChecked();
-    await expect(group.getByText("已保存，末四位 abcd")).toBeVisible();
+    const saved = group.getByRole("button", { name: "更换 Tavily 密钥" });
+    await expect(saved.getByText("abcd", { exact: true })).toBeVisible();
+    await expect(saved).toHaveAccessibleDescription(/已保存，末四位 abcd/);
     await expectNoHorizontalOverflow(page, "手机上的联网搜索设置");
 
     await page.goto(`/steward/${conversation.id}`);

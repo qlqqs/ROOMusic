@@ -143,10 +143,10 @@ test("把两张合成专辑归到一起：一个组两个版本，重新扫描�
   await page.reload();
   await expect(level1(page, remastered)).toBeVisible();
   await page.locator("summary", { hasText: "修改记录" }).click();
-  const history = page.getByRole("table", { name: "修改记录" });
+  const history = page.getByRole("list", { name: "修改记录" });
   await expect(history.getByText("调整归组", { exact: true })).toBeVisible();
-  await expect(history.getByRole("button", { name: /^撤销/ })).toHaveCount(1);
-  await history.getByRole("button", { name: /^撤销/ }).click();
+  await expect(history.getByRole("button", { name: /^撤销：/, disabled: false })).toHaveCount(1);
+  await history.getByRole("button", { name: "撤销：调整归组", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "撤销这次归组调整？" });
   await expect(confirm.getByText(`从《${beta.album}》移回《${remastered}》`)).toBeVisible();
   await confirm.getByRole("button", { name: "撤销" }).click();
