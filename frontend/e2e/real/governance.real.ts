@@ -182,8 +182,8 @@ test("普通成员没有任何编辑入口与操作记录，接口也拒绝：40
   await expect(openMenu(page).getByRole("menuitem", { name: "归入其他专辑…" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator("summary", { hasText: "修改记录" })).toHaveCount(0);
-  // 成员照常浏览专辑：详情与只读的来源与证据都在。
-  await expect(page.getByText("来源与证据", { exact: true })).toBeVisible();
+  // 成员照常浏览专辑：详情与只读的取值来历都在。
+  await expect(page.locator("summary", { hasText: "取值来历" })).toBeVisible();
 });
 
 test("清理：删除合成素材并重新扫描后，目录里不再有这两张专辑", async ({ request }) => {
