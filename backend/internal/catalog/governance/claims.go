@@ -8,12 +8,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 )
 
-// 认领（阶段 M4 第三项）：扫描在“证明不了是同一个版本”时新建发行，旧发行不可见，它上面的人工修改（字段修正、所在的专辑、
-// 默认版本、问题核对）被冻结。这里是“待认领”的判定与推荐，只读；认领本身（预览、写入、撤销）在后续文件里。
-//
-// 扫描不读写认领涉及的四类人工状态，也不记录“旧发行变成了哪个新发行”。推荐只用库里仍在的线索：旧发行名下曲目的路径，
-// 以及它最后一次被扫描时的归组依据（release_grouping_evidence.source_refs，最多 100 条）。成员增加时原有曲目整体改挂到新发行，
-// 旧发行名下一首曲目都不剩，只有归组依据还记得原来的文件。
+// 待认领依据旧发行留下的人工状态。推荐利用名下曲目路径和归组依据里的来源路径；
+// 扫描把原有曲目改挂到新发行时，归组依据仍保留旧路径。
 
 // maxClaimSuggestions 是详情里推荐的版本上限。
 const maxClaimSuggestions = 5
@@ -24,6 +20,19 @@ const (
 	ClaimReasonSameDirectory = "same_directory"
 )
 
+// ManualLinkWriterSQL 引用操作记录别名 w；认领和外部对应撤销共用同一人工来源判断。
+const ManualLinkWriterSQL = `(w.id IS NOT NULL AND (
+    (w.origin->>'source') IS DISTINCT FROM 'curation' OR coalesce(w.origin->>'confirmed_by','')<>''
+    OR coalesce(w.origin->>'review_decision','')='human'))`
+
+// 认领以发行和它现有的曲目为对象。下列投影共用于列表计数、判定和快照。
+const claimTracksSQL = ` FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=releases.id`
+const claimObjectsSQL = `(SELECT 'release' AS kind, releases.id UNION ALL SELECT 'track', t.id` + claimTracksSQL + `)`
+const claimCorrectionsSQL = ` FROM track_corrections c WHERE c.track_id IN (SELECT t.id` + claimTracksSQL + `)`
+const claimLinksSQL = ` FROM external_links l LEFT JOIN operations w ON w.id=l.operation_id
+ WHERE (l.object_type,l.object_id) IN ` + claimObjectsSQL
+const claimSuppressionsSQL = ` FROM curation_suppressions s WHERE (s.target_type,s.target_id) IN ` + claimObjectsSQL
+
 // releaseClaimablePredicate 在发行行存在、不可见（没有 present 曲目），并且至少留有一项人工状态时为真；引用外层的 releases。
 // 组里“有别的发行”不看可见与否：扫描从不把新发行放进已有的组，所以组里有别的发行只可能来自人工归组，
 // 而且同一张专辑的两个版本都被替换之后，先认领一个，另一个仍能认领回这张专辑。
@@ -33,7 +42,10 @@ const releaseClaimablePredicate = `(NOT ` + releasesql.ReleaseVisiblePredicate +
 		EXISTS (SELECT 1 FROM release_corrections claim_correction WHERE claim_correction.release_id = releases.id)
 		OR EXISTS (SELECT 1 FROM releases claim_sibling WHERE claim_sibling.group_id = releases.group_id AND claim_sibling.id <> releases.id)
 		OR EXISTS (SELECT 1 FROM release_groups claim_default WHERE claim_default.default_release_id = releases.id)
-		OR EXISTS (SELECT 1 FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id AND claim_review.issue NOT LIKE '%:%')
+		OR EXISTS (SELECT 1 FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id)
+        OR EXISTS (SELECT 1` + claimCorrectionsSQL + `)
+        OR EXISTS (SELECT 1` + claimLinksSQL + ` AND ` + ManualLinkWriterSQL + `)
+        OR EXISTS (SELECT 1` + claimSuppressionsSQL + `)
 	))`
 
 // ClaimSuggestion 是一个推荐的新版本：可见版本的摘要与它所在的组（页面据此打开它的专辑）、版本说明、理由码与命中的路径数。

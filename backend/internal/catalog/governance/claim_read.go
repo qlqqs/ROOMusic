@@ -53,10 +53,14 @@ type ClaimLocation struct {
 
 // ClaimHolds 是旧版本留着的人工状态：有修正的字段、是否与别的发行同在一张专辑里、是否是某张专辑的默认版本，以及有核对的问题。
 type ClaimHolds struct {
-	Corrections []string `json:"corrections"`
-	Album       bool     `json:"album"`
-	Default     bool     `json:"default"`
-	Reviews     []string `json:"reviews"`
+	TrackCorrections int      `json:"track_corrections"`
+	Links            int      `json:"links"`
+	Suppressions     int      `json:"suppressions"`
+	FieldReviews     int      `json:"field_reviews"`
+	Corrections      []string `json:"corrections"`
+	Album            bool     `json:"album"`
+	Default          bool     `json:"default"`
+	Reviews          []string `json:"reviews"`
 }
 
 // ClaimEntry 是待认领列表的一项：旧版本、原来的专辑、最后所在的位置、最后一次被看到的时间与留着的人工状态。
@@ -83,7 +87,10 @@ const claimEntryProjection = `releases.id::text, releases.title, releases.artist
 	COALESCE((SELECT string_agg(claim_correction.field, ',' ORDER BY claim_correction.field) FROM release_corrections claim_correction WHERE claim_correction.release_id = releases.id), ''),
 	(SELECT COUNT(*) FROM releases claim_sibling WHERE claim_sibling.group_id = releases.group_id AND claim_sibling.id <> releases.id),
 	EXISTS (SELECT 1 FROM release_groups claim_default WHERE claim_default.default_release_id = releases.id),
-	COALESCE((SELECT string_agg(claim_review.issue, ',' ORDER BY claim_review.issue) FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id AND claim_review.issue NOT LIKE '%:%'), '')`
+	COALESCE((SELECT string_agg(claim_review.issue, ',' ORDER BY claim_review.issue) FROM release_issue_reviews claim_review WHERE claim_review.release_id = releases.id), ''),
+    (SELECT count(*)` + claimCorrectionsSQL + `),
+    (SELECT count(*)` + claimLinksSQL + ` AND ` + ManualLinkWriterSQL + `),
+    (SELECT count(*)` + claimSuppressionsSQL + `)`
 
 const claimEntrySource = ` FROM ` + releasesql.ReleaseSource + ` LEFT JOIN library_roots claim_root ON claim_root.id = releases.source_root_id`
 
@@ -108,7 +115,7 @@ type claimEntryColumns struct {
 func (columns *claimEntryColumns) targets() []any {
 	return []any{&columns.entry.Release.ID, &columns.entry.Release.Title, &columns.entry.Release.Artist, &columns.year, &columns.edition,
 		&columns.groupID, &columns.rootName, &columns.directory, &columns.entry.LastSeenAt,
-		&columns.corrections, &columns.siblings, &columns.entry.Holds.Default, &columns.reviews}
+		&columns.corrections, &columns.siblings, &columns.entry.Holds.Default, &columns.reviews, &columns.entry.Holds.TrackCorrections, &columns.entry.Holds.Links, &columns.entry.Holds.Suppressions}
 }
 
 // identifiers 把逗号分隔的标识符拆成切片；空串是空切片（永远非 nil）。
@@ -126,6 +133,11 @@ func (columns *claimEntryColumns) finish(ctx context.Context, database catalog.Q
 	entry.Release.Edition = releasesql.StringPointerFromNull(columns.edition)
 	entry.Location.RootName, entry.Location.Directory = claimLocation(columns.rootName, columns.directory)
 	entry.Holds.Corrections, entry.Holds.Reviews = identifiers(columns.corrections), identifiers(columns.reviews)
+	for _, issue := range entry.Holds.Reviews {
+		if strings.Contains(issue, ":") {
+			entry.Holds.FieldReviews++
+		}
+	}
 	if columns.siblings > 0 {
 		title, err := albumTitleOf(ctx, database, columns.groupID, entry.Release.ID)
 		if err != nil {
@@ -333,7 +345,7 @@ func (s *Store) loadClaimReviews(ctx context.Context, releaseID string) ([]Claim
 		return nil, err
 	}
 	result := make([]ClaimReviewDetail, 0, len(reviews))
-	for _, issue := range claimReviewOrder {
+	for _, issue := range orderedClaimReviews(reviews) {
 		if info, ok := reviews[issue]; ok {
 			result = append(result, ClaimReviewDetail{Issue: issue, ReviewedAt: info.ReviewedAt, Reviewer: info.Reviewer})
 		}

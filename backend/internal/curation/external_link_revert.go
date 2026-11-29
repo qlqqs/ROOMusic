@@ -39,8 +39,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 	var manual bool
 	var writerType string
 	err := tx.QueryRowContext(ctx, `SELECT l.id::text,l.external_id,coalesce(l.operation_id::text,''),coalesce(w.operation_type,''),
-		l.method='artist_manual' OR (w.id IS NOT NULL AND (
-			(w.origin->>'source') IS DISTINCT FROM 'curation' OR coalesce(w.origin->>'confirmed_by','')<>'' OR coalesce(w.origin->>'review_decision','')='human'))
+		l.method='artist_manual' OR `+governance.ManualLinkWriterSQL+`
 		FROM external_links l LEFT JOIN operations w ON w.id=l.operation_id
 		WHERE l.source=$1 AND l.object_type=$2 AND l.object_id=$3 FOR UPDATE OF l`, source, objectType, objectID).Scan(&link.ID, &link.ExternalID, &link.OperationID, &writerType, &manual)
 	if errors.Is(err, sql.ErrNoRows) {

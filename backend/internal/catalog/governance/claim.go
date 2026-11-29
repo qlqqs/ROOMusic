@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,14 +17,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-// 认领的预览与写入（阶段 M4 第三项）。管理员把已不可见的旧版本 S 上的人工修改一次迁给扫描新建的新版本 T：
-// 字段修正、所在的专辑、默认版本与问题核对四类，新版本已有的以新版本为准（跳过，预览里列出旧值）。
-//
-// 预览和写入共用同一个纯函数 buildClaimPlan，按同一份状态快照得出每一项的去向，所以“预览写的就是执行的”是结构保证。
-// 令牌是计划的决定性内容的指纹（不含展示用的标题），提交时在加锁之后重新读取状态、重新算计划，令牌不同就拒绝（claim_changed）。
-// 加锁顺序：先对旧版本核对行引用的操作记录加 KEY SHARE，再按 UUID 顺序锁两个发行行，最后按 UUID 顺序锁涉及的组行。
-// 这与归组、默认版本、核对的顺序一致（先发行、后组），扫描只更新发行行、从不锁组行，所以不会形成环形等待。
-
+// 预览与写入共用 buildClaimPlan；锁住操作记录、发行、组和参与配对的曲目后重新核对计划。
 // 预览里一项的去向。
 const (
 	ClaimActionMove  = "move"  // 迁给新版本
@@ -69,12 +64,25 @@ var claimReviewOrder = []string{IssueSourceType, IssueMediaType, IssueGrouping, 
 // ClaimItem 是预览里的一项：类别、字段或问题、去向、跳过的原因，以及旧值与新版本现在的值。
 // From 是旧版本上的状态，To 是新版本现在的状态（跳过时说明为什么保留它）；都是展示用的，不进令牌。
 type ClaimItem struct {
-	Kind   string `json:"kind"`
-	Field  string `json:"field,omitempty"`
-	Issue  string `json:"issue,omitempty"`
-	Group  string `json:"group,omitempty"` // 专辑与默认版本项：那张专辑的 ID
-	Action string `json:"action"`
-	Reason string `json:"reason,omitempty"`
+	Track      string `json:"track,omitempty"`
+	ToTrack    string `json:"to_track,omitempty"`
+	ToIssue    string `json:"to_issue,omitempty"`
+	TrackTitle string `json:"track_title,omitempty"`
+	Disc       int    `json:"disc,omitempty"`
+	Position   int    `json:"position,omitempty"`
+	Object     string `json:"object,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Subject    string `json:"subject,omitempty"`
+	ValueHash  string `json:"value_hash,omitempty"`
+	row        int
+	identity   string
+	conflictID string
+	Kind       string `json:"kind"`
+	Field      string `json:"field,omitempty"`
+	Issue      string `json:"issue,omitempty"`
+	Group      string `json:"group,omitempty"` // 专辑与默认版本项：那张专辑的 ID
+	Action     string `json:"action"`
+	Reason     string `json:"reason,omitempty"`
 	// Effect 只用于迁移的核对：迁过去之后在新版本上的效果。
 	Effect string `json:"effect,omitempty"`
 	From   any    `json:"from,omitempty"`
@@ -89,6 +97,7 @@ type claimReviewState struct {
 
 // claimSide 是认领中一个版本的人工状态快照：版本号、所在的组、有效标题、修正意图与核对。
 type claimSide struct {
+	claimObjects
 	ReleaseID   string                       `json:"release_id"`
 	Revision    int64                        `json:"revision"`
 	Title       string                       `json:"title"`
@@ -111,6 +120,8 @@ type claimGroupState struct {
 
 // claimSnapshot 是计算计划所需的全部状态：两个版本、涉及的组，以及几个事实（来源的组里有没有别的发行、新版本所在的专辑有几个别的可见版本）。
 type claimSnapshot struct {
+	Pairs          map[string]string
+	Tracks         map[string]claimTrackInfo
 	Source, Target claimSide
 	Groups         map[string]claimGroupState
 	// SourceGroupHasOthers 记录来源的组里有没有来源以外的发行；TargetOthersVisible 是新版本所在的组里新版本以外的可见版本数。
@@ -176,21 +187,8 @@ func buildClaimPlan(snapshot claimSnapshot) claimPlan {
 		plan.Items = append(plan.Items, item)
 	}
 
-	for _, issue := range claimReviewOrder {
-		if !hasReview(snapshot.Source.Reviews, issue) {
-			continue
-		}
-		item := ClaimItem{Kind: ClaimKindReview, Issue: issue}
-		switch {
-		case issue == IssueMissingTracks:
-			item.Action, item.Reason = ClaimActionSkip, ClaimSkipNotTransferable
-		case hasReview(snapshot.Target.Reviews, issue):
-			item.Action, item.Reason = ClaimActionSkip, ClaimSkipTargetHasReview
-		default:
-			item.Action = ClaimActionMove
-		}
-		plan.Items = append(plan.Items, item)
-	}
+	plan.Items = append(plan.Items, snapshot.reviewItems()...)
+	plan.Items = append(plan.Items, snapshot.objectItems()...)
 	return plan
 }
 
@@ -205,18 +203,30 @@ func hasReview(reviews map[string]claimReviewState, issue string) bool {
 // 以及别人改了以来源为默认版本的专辑（只让专辑的版本号加一）；这些都体现在计划各项的去向里。
 // 扫描对已有发行不改 group_id，人工归组会改发行的版本号，所以双方所在的组不需要另外进令牌。
 func (snapshot claimSnapshot) token(plan claimPlan) string {
-	type tokenItem struct{ Kind, Field, Issue, Group, Action, Reason string }
-	items := make([]tokenItem, len(plan.Items))
-	for index, item := range plan.Items {
-		items[index] = tokenItem{item.Kind, item.Field, item.Issue, item.Group, item.Action, item.Reason}
+	type tokenItem struct {
+		Kind, Field, Issue, Group, Action, Reason string
+		Track                                     string `json:",omitempty"`
+		ToTrack                                   string `json:",omitempty"`
+		Object                                    string `json:",omitempty"`
+		Source                                    string `json:",omitempty"`
+		Subject                                   string `json:",omitempty"`
+		ValueHash                                 string `json:",omitempty"`
+		Identity                                  string `json:",omitempty"`
 	}
-	return operations.Fingerprint(map[string]any{
-		"source": snapshot.Source.ReleaseID, "target": snapshot.Target.ReleaseID, "items": items,
-	})
+	items := make([]tokenItem, len(plan.Items))
+	for i, item := range plan.Items {
+		items[i] = tokenItem{item.Kind, item.Field, item.Issue, item.Group, item.Action, item.Reason,
+			item.Track, item.ToTrack, item.Object, item.Source, item.Subject, item.ValueHash, item.identity}
+	}
+	state := map[string]any{"source": snapshot.Source.ReleaseID, "target": snapshot.Target.ReleaseID, "items": items}
+	if revisions := snapshot.trackRevisions(plan); len(revisions) > 0 {
+		state["tracks"] = revisions
+	}
+	return operations.Fingerprint(state)
 }
 
-// loadClaimSide 读取一个版本的人工状态快照（修正与核对）；forUpdate 时对核对行加 FOR UPDATE（调用方已锁住发行行，只是保险）。
-func loadClaimSide(ctx context.Context, database operations.Queryer, releaseID string, forUpdate bool) (claimSide, error) {
+// loadClaimSide 读取发行、曲目以及对应和标记。写入方已锁住发行行。
+func loadClaimSide(ctx context.Context, database operations.Queryer, releaseID string) (claimSide, error) {
 	side := claimSide{ReleaseID: releaseID, Corrections: map[string]claimedCorrection{}, Reviews: map[string]claimReviewState{}}
 	if err := database.QueryRowContext(ctx, `SELECT releases.title, releases.group_id::text, releases.edit_revision FROM `+releasesql.ReleaseSource+` WHERE releases.id=$1::uuid`, releaseID).
 		Scan(&side.Title, &side.GroupID, &side.Revision); err != nil {
@@ -243,11 +253,7 @@ func loadClaimSide(ctx context.Context, database operations.Queryer, releaseID s
 		return claimSide{}, err
 	}
 	rows.Close()
-	lock := ""
-	if forUpdate {
-		lock = " FOR UPDATE"
-	}
-	reviewRows, err := database.QueryContext(ctx, `SELECT issue, basis::text, operation_id::text FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`+lock, releaseID, claimReviewOrder)
+	reviewRows, err := database.QueryContext(ctx, `SELECT issue, basis::text, operation_id::text FROM release_issue_reviews WHERE release_id=$1::uuid`, releaseID)
 	if err != nil {
 		return claimSide{}, err
 	}
@@ -259,12 +265,19 @@ func loadClaimSide(ctx context.Context, database operations.Queryer, releaseID s
 		}
 		side.Reviews[issue] = claimReviewState{Basis: json.RawMessage(basis), OperationID: operationID}
 	}
-	return side, reviewRows.Err()
+	if err := reviewRows.Err(); err != nil {
+		return claimSide{}, err
+	}
+	reviewRows.Close()
+	if err := loadClaimObjects(ctx, database, &side); err != nil {
+		return claimSide{}, err
+	}
+	return side, nil
 }
 
 // loadClaimSnapshot 读取计划所需的全部状态。目标不存在或不可见返回 ErrReleaseNotFound；来源不存在返回 ErrReleaseNotFound，
 // 来源不满足待认领的判定返回 errNotClaimable。调用方负责加锁（执行器）或不加锁（预览）。
-func loadClaimSnapshot(ctx context.Context, database operations.Queryer, sourceID, targetID string, forUpdate bool) (claimSnapshot, error) {
+func loadClaimSnapshot(ctx context.Context, database operations.Queryer, sourceID, targetID string) (claimSnapshot, error) {
 	snapshot := claimSnapshot{Groups: map[string]claimGroupState{}}
 	var targetVisible bool
 	err := database.QueryRowContext(ctx, `SELECT `+releasesql.ReleaseVisiblePredicate+` FROM releases WHERE releases.id=$1::uuid`, targetID).Scan(&targetVisible)
@@ -285,10 +298,10 @@ func loadClaimSnapshot(ctx context.Context, database operations.Queryer, sourceI
 	if !claimable {
 		return claimSnapshot{}, errNotClaimable
 	}
-	if snapshot.Source, err = loadClaimSide(ctx, database, sourceID, forUpdate); err != nil {
+	if snapshot.Source, err = loadClaimSide(ctx, database, sourceID); err != nil {
 		return claimSnapshot{}, err
 	}
-	if snapshot.Target, err = loadClaimSide(ctx, database, targetID, forUpdate); err != nil {
+	if snapshot.Target, err = loadClaimSide(ctx, database, targetID); err != nil {
 		return claimSnapshot{}, err
 	}
 
@@ -328,6 +341,12 @@ func loadClaimSnapshot(ctx context.Context, database operations.Queryer, sourceI
 		state.DefaultReleaseID = stored.String
 		snapshot.Groups[id] = state
 	}
+	if snapshot.Pairs, err = claimTrackPairs(ctx, database, sourceID, targetID); err != nil {
+		return claimSnapshot{}, err
+	}
+	if snapshot.Tracks, err = loadClaimTrackInfo(ctx, database, sourceID, targetID); err != nil {
+		return claimSnapshot{}, err
+	}
 	sort.Strings(snapshot.DefaultGroups)
 	return snapshot, nil
 }
@@ -360,7 +379,7 @@ type ClaimPreviewRelease struct {
 // PreviewClaim 不加锁地读取并计算预览；页面打开到提交之间状态变了，由令牌与版本号拦下。
 // 新版本不可见或来源不存在返回 ErrReleaseNotFound；来源不满足待认领的判定返回 not_claimable；新旧相同由调用方在入口拒绝。
 func (s *Store) PreviewClaim(ctx context.Context, sourceID, targetID string) (ClaimPreview, error) {
-	snapshot, err := loadClaimSnapshot(ctx, s.database, sourceID, targetID, false)
+	snapshot, err := loadClaimSnapshot(ctx, s.database, sourceID, targetID)
 	if err != nil {
 		var failure *operations.Failure
 		if errors.Is(err, catalog.ErrReleaseNotFound) || errors.As(err, &failure) {
@@ -369,7 +388,9 @@ func (s *Store) PreviewClaim(ctx context.Context, sourceID, targetID string) (Cl
 		return ClaimPreview{}, fmt.Errorf("%w: preview claim: %w", catalog.ErrQuery, err)
 	}
 	plan := buildClaimPlan(snapshot)
-	annotateClaimItems(ctx, s.database, snapshot, &plan)
+	if err := annotateClaimItems(ctx, s.database, snapshot, &plan); err != nil {
+		return ClaimPreview{}, fmt.Errorf("%w: load claim review effects: %w", catalog.ErrQuery, err)
+	}
 	return ClaimPreview{
 		Release:  ClaimPreviewRelease{ID: targetID, Title: snapshot.Target.Title, GroupID: snapshot.Target.GroupID, Visible: true},
 		Source:   ClaimPreviewRelease{ID: sourceID, Title: snapshot.Source.Title, GroupID: snapshot.Source.GroupID, Visible: false},
@@ -380,23 +401,35 @@ func (s *Store) PreviewClaim(ctx context.Context, sourceID, targetID string) (Cl
 
 // annotateClaimItems 给迁移的核对项补上迁移之后在新版本上的效果：新版本现在没有这类问题是 no_issue；有，依据与旧依据相同是 valid，
 // 不同是 stale（问题会重新提醒）。这是展示信息，不进令牌。
-func annotateClaimItems(ctx context.Context, database operations.Queryer, snapshot claimSnapshot, plan *claimPlan) {
-	for index := range plan.Items {
-		item := &plan.Items[index]
-		if item.Kind != ClaimKindReview || item.Action != ClaimActionMove {
-			continue
-		}
-		old := snapshot.Source.Reviews[item.Issue]
-		current, exists, err := loadIssueBasis(ctx, database, snapshot.Target.ReleaseID, item.Issue)
-		switch {
-		case err != nil || !exists:
+func annotateClaimItems(ctx context.Context, database operations.Queryer, snapshot claimSnapshot, plan *claimPlan) error {
+	reviews := map[string]*ClaimItem{}
+	for i := range plan.Items {
+		item := &plan.Items[i]
+		if item.Kind == ClaimKindReview && item.Action == ClaimActionMove {
 			item.Effect = ClaimEffectNoIssue
-		case issueBasisToken(current) == issueBasisToken(string(old.Basis)):
-			item.Effect = ClaimEffectValid
-		default:
-			item.Effect = ClaimEffectStale
+			reviews[item.targetIssue()] = item
 		}
 	}
+	if len(reviews) == 0 {
+		return nil
+	}
+	rows, err := database.QueryContext(ctx, `SELECT issue,basis::text FROM catalog_attention_reviews WHERE release_id=$1 AND issue=ANY($2::text[])`, snapshot.Target.ReleaseID, slices.Collect(maps.Keys(reviews)))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var issue, basis string
+		if err := rows.Scan(&issue, &basis); err != nil {
+			return err
+		}
+		item := reviews[issue]
+		item.Effect = ClaimEffectStale
+		if basis == string(snapshot.Source.Reviews[item.Issue].Basis) {
+			item.Effect = ClaimEffectValid
+		}
+	}
+	return rows.Err()
 }
 
 // ClaimRequest 是一次已校验的认领请求：ReleaseID 是新版本，SourceID 是旧版本（都是小写 UUID），两个版本号与预览令牌。
@@ -433,6 +466,7 @@ type ClaimResult struct {
 
 // ClaimMoved 是某一类去向（迁移或跳过）的项：修正的字段、是否涉及专辑、核对的问题。
 type ClaimMoved struct {
+	claimObjectCounts
 	Corrections []string `json:"corrections"`
 	Album       bool     `json:"album"`
 	Reviews     []string `json:"reviews"`
@@ -446,9 +480,12 @@ type ClaimGroups struct {
 
 // claimRecordState 是操作记录里的类型化状态（前态与后态同形状）：来源、目标与涉及的组。撤销以前态写回，以后态核对。
 type claimRecordState struct {
-	Source claimSide                  `json:"source"`
-	Target claimSide                  `json:"target"`
-	Groups map[string]claimGroupState `json:"groups"`
+	LinkDependencies *claimLinkDependencies     `json:"link_dependencies,omitempty"`
+	TrackRevisions   map[string]int64           `json:"track_revisions,omitempty"`
+	Pairs            map[string]string          `json:"track_pairs,omitempty"`
+	Source           claimSide                  `json:"source"`
+	Target           claimSide                  `json:"target"`
+	Groups           map[string]claimGroupState `json:"groups"`
 }
 
 // ClaimExecutor 返回认领的执行器，由 operations.Run 在事务里调用。检查顺序：先对来源核对行引用的操作记录加 KEY SHARE，
@@ -457,7 +494,7 @@ type claimRecordState struct {
 func ClaimExecutor(request ClaimRequest) operations.Executor {
 	return func(ctx context.Context, tx *sql.Tx, operationID string) (operations.Outcome, error) {
 		sourceID, targetID := strings.ToLower(request.SourceID), strings.ToLower(request.ReleaseID)
-		if err := lockReviewOperations(ctx, tx, sourceID); err != nil {
+		if err := lockClaimOperations(ctx, tx, sourceID); err != nil {
 			return operations.Outcome{}, err
 		}
 		firstID, secondID := sourceID, targetID
@@ -481,7 +518,7 @@ func ClaimExecutor(request ClaimRequest) operations.Executor {
 			return operations.Outcome{}, err
 		}
 
-		snapshot, err := loadClaimSnapshot(ctx, tx, sourceID, targetID, true)
+		snapshot, err := loadClaimSnapshot(ctx, tx, sourceID, targetID)
 		if errors.Is(err, catalog.ErrReleaseNotFound) {
 			return operations.Outcome{}, operations.NotFound("not_found", "发行版本不存在")
 		}
@@ -492,26 +529,28 @@ func ClaimExecutor(request ClaimRequest) operations.Executor {
 			return operations.Outcome{}, errRevisionConflict()
 		}
 		plan := buildClaimPlan(snapshot)
-		if snapshot.token(plan) != request.Preview {
+		ok, err := checkClaimTracks(ctx, tx, snapshot.trackRevisions(plan), true)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
+		if !ok || snapshot.token(plan) != request.Preview {
 			return operations.Outcome{}, errClaimChanged()
 		}
 		return executeClaimPlan(ctx, tx, operationID, snapshot, plan)
 	}
 }
 
-// lockReviewOperations 对来源核对行引用的操作记录加 FOR KEY SHARE。核对行迁到新版本时保留原来的 operation_id（核对人与时间不变），
-// 提交时的外键检查会加同一种锁；而撤销那条更早的记录会先 FOR UPDATE 锁住它、再锁发行行。不先加这把锁就会死锁（核对合同第 5 节）。
-func lockReviewOperations(ctx context.Context, tx *sql.Tx, sourceID string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT operations.id::text FROM operations
-		WHERE operations.id IN (SELECT operation_id FROM release_issue_reviews WHERE release_id=$1::uuid)
-		ORDER BY operations.id FOR KEY SHARE`, sourceID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-	}
-	return rows.Err()
+// 原操作的撤销先锁操作记录、再锁发行。认领以同样顺序预锁保留归属的行。
+func lockClaimOperations(ctx context.Context, tx *sql.Tx, sourceID string) error {
+	_, err := tx.ExecContext(ctx, `SELECT id FROM operations WHERE id IN (
+        SELECT owners.operation_id FROM releases CROSS JOIN LATERAL (
+            SELECT operation_id FROM release_issue_reviews WHERE release_id=releases.id
+            UNION ALL SELECT l.operation_id`+claimLinksSQL+` AND `+ManualLinkWriterSQL+`
+            UNION ALL SELECT s.operation_id`+claimSuppressionsSQL+`
+            UNION ALL SELECT c.operation_id`+claimCorrectionsSQL+`
+        ) owners WHERE releases.id=$1
+    ) ORDER BY id FOR KEY SHARE`, sourceID)
+	return err
 }
 
 // lockClaimGroups 按 UUID 顺序锁住认领涉及的组行：新版本现在的组、来源现在的组，以及以来源为默认版本的组。
@@ -549,6 +588,16 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 		Defaults: ClaimGroups{Moved: []string{}, Reset: []string{}},
 	}
 
+	if err := lockClaimSuppressions(ctx, tx, plan.Items, false); err != nil {
+		return operations.Outcome{}, err
+	}
+	before := snapshotRecordState(snapshot, plan)
+	deps, err := skippedLinkDependencies(ctx, tx, snapshot.Source, plan)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
+	before.LinkDependencies = deps
+
 	// 修正：新版本没有的复制过去（operation_id 写本次操作），然后清除旧版本的全部修正。
 	for _, item := range plan.Items {
 		switch item.Kind {
@@ -563,11 +612,20 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 			} else {
 				result.Skipped.Corrections = append(result.Skipped.Corrections, item.Field)
 			}
+		case ClaimKindTrackCorrection, ClaimKindExternalLink, ClaimKindSuppression, ClaimKindMatchDismissal:
+			if err := applyClaimObject(ctx, tx, snapshot, item, operationID, false); err != nil {
+				return operations.Outcome{}, err
+			}
+			counts := &result.Moved.claimObjectCounts
+			if item.Action == ClaimActionSkip {
+				counts = &result.Skipped.claimObjectCounts
+			}
+			counts.add(item.Kind)
 		case ClaimKindReview:
 			if item.Action == ClaimActionMove {
 				review := snapshot.Source.Reviews[item.Issue]
 				if _, err := tx.ExecContext(ctx, `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id) VALUES($1::uuid,$2,$3::jsonb,$4::uuid)`,
-					targetID, item.Issue, string(review.Basis), review.OperationID); err != nil {
+					targetID, item.targetIssue(), string(review.Basis), review.OperationID); err != nil {
 					return operations.Outcome{}, err
 				}
 				result.Moved.Reviews = append(result.Moved.Reviews, item.Issue)
@@ -591,7 +649,7 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 	if err := clearClaimCorrections(ctx, tx, snapshot.Source); err != nil {
 		return operations.Outcome{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`, sourceID, claimReviewOrder); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`, sourceID, slices.Collect(maps.Keys(snapshot.Source.Reviews))); err != nil {
 		return operations.Outcome{}, err
 	}
 
@@ -630,16 +688,14 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 		}
 	}
 
-	for _, id := range []string{sourceID, targetID} {
-		if err := RefreshReleaseFields(ctx, tx, id); err != nil {
-			return operations.Outcome{}, err
-		}
+	if err := finishClaimChanges(ctx, tx, before); err != nil {
+		return operations.Outcome{}, err
 	}
-
 	after, err := loadClaimRecordState(ctx, tx, snapshot)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
+	after.TrackRevisions = nextClaimTrackRevisions(before.TrackRevisions)
 	result.GroupID = after.Target.GroupID
 	result.Revision, result.SourceRevision = snapshot.Target.Revision+1, snapshot.Source.Revision+1
 	result.OperationID = operationID
@@ -647,23 +703,29 @@ func executeClaimPlan(ctx context.Context, tx *sql.Tx, operationID string, snaps
 		TargetType: operations.TargetRelease, TargetID: targetID,
 		Targets:          releaseTargets(targetID, sourceID),
 		ExpectedRevision: snapshot.Target.Revision, ResultRevision: snapshot.Target.Revision + 1,
-		Before: snapshotRecordState(snapshot), After: after,
+		Before: before, After: after,
 		Response: result,
 	}, nil
 }
 
 // snapshotRecordState 把执行前的快照写成记录里的前态。
-func snapshotRecordState(snapshot claimSnapshot) claimRecordState {
-	return claimRecordState{Source: snapshot.Source, Target: snapshot.Target, Groups: snapshot.Groups}
+func snapshotRecordState(snapshot claimSnapshot, plan claimPlan) claimRecordState {
+	pairs := map[string]string{}
+	for _, item := range plan.Items {
+		if item.ToTrack != "" {
+			pairs[item.Track] = item.ToTrack
+		}
+	}
+	return claimRecordState{Source: snapshot.Source, Target: snapshot.Target, Groups: snapshot.Groups, Pairs: pairs, TrackRevisions: snapshot.trackRevisions(plan)}
 }
 
 // loadClaimRecordState 读取执行之后两个版本与涉及的组的状态（记录里的后态）。组的集合与前态相同，再加上来源新建的空组。
 func loadClaimRecordState(ctx context.Context, tx *sql.Tx, snapshot claimSnapshot) (claimRecordState, error) {
-	source, err := loadClaimSide(ctx, tx, snapshot.Source.ReleaseID, false)
+	source, err := loadClaimSide(ctx, tx, snapshot.Source.ReleaseID)
 	if err != nil {
 		return claimRecordState{}, err
 	}
-	target, err := loadClaimSide(ctx, tx, snapshot.Target.ReleaseID, false)
+	target, err := loadClaimSide(ctx, tx, snapshot.Target.ReleaseID)
 	if err != nil {
 		return claimRecordState{}, err
 	}

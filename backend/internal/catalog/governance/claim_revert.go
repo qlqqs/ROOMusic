@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,7 +33,7 @@ func restoreClaimSide(ctx context.Context, tx *sql.Tx, side, current claimSide) 
 	if err := clearClaimCorrections(ctx, tx, current); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`, side.ReleaseID, claimReviewOrder); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM release_issue_reviews WHERE release_id=$1::uuid AND issue=ANY($2)`, side.ReleaseID, slices.Collect(maps.Keys(current.Reviews))); err != nil {
 		return err
 	}
 	canonicalAlbumType(side.Corrections)
@@ -49,11 +51,7 @@ func restoreClaimSide(ctx context.Context, tx *sql.Tx, side, current claimSide) 
 			return err
 		}
 	}
-	for _, issue := range claimReviewOrder {
-		review, ok := side.Reviews[issue]
-		if !ok {
-			continue
-		}
+	for issue, review := range side.Reviews {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id) VALUES($1::uuid,$2,$3::jsonb,$4::uuid)`,
 			side.ReleaseID, issue, string(review.Basis), review.OperationID); err != nil {
 			return err
@@ -66,9 +64,27 @@ func restoreClaimSide(ctx context.Context, tx *sql.Tx, side, current claimSide) 
 // recordedOperationIDs 返回状态里引用到的全部操作记录 ID，升序且无重复：修正行与核对行写回时的外键检查要给这些记录加 KEY SHARE 锁。
 func (state claimRecordState) recordedOperationIDs() []string {
 	seen := map[string]bool{}
+	if state.LinkDependencies != nil {
+		for _, id := range state.LinkDependencies.Operations {
+			seen[id] = true
+		}
+	}
 	for _, side := range []claimSide{state.Source, state.Target} {
 		for _, correction := range side.Corrections {
 			seen[correction.OperationID] = true
+		}
+		for _, c := range side.TrackCorrections {
+			seen[c.OperationID] = true
+		}
+		for _, l := range side.Links {
+			if l.Manual && l.OperationID != "" {
+				seen[l.OperationID] = true
+			}
+		}
+		for _, m := range side.Suppressions {
+			if m.OperationID != "" {
+				seen[m.OperationID] = true
+			}
 		}
 		for _, review := range side.Reviews {
 			seen[review.OperationID] = true
@@ -83,8 +99,8 @@ func (state claimRecordState) recordedOperationIDs() []string {
 }
 
 // Revert 恢复认领之前的状态。加锁顺序与认领一致：先对前态引用的操作记录加 KEY SHARE（写回的行引用它们，而撤销那些更早的记录会先
-// FOR UPDATE 锁住记录、再锁发行行），再按 UUID 顺序锁两个发行行，最后按 UUID 顺序锁前态里的各个组。然后核对：新版本的版本号等于这条记录的
-// 结果版本，旧版本与各组的版本号等于后态里的值，否则 revert_conflict。
+// FOR UPDATE 锁住记录、再锁发行行），再按 UUID 顺序锁两个发行行，再按 UUID 顺序锁前态里的各个组、涉及的曲目。然后核对：新版本的版本号等于这条记录的
+// 结果版本，旧版本、各组与涉及曲目的版本号等于后态里的值，否则 revert_conflict。
 func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record) (operations.Outcome, error) {
 	var before, after claimRecordState
 	if err := json.Unmarshal(original.Before, &before); err != nil {
@@ -122,12 +138,20 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 		return operations.Outcome{}, err
 	}
 
-	// 版本核对：之后任何一方又被修改过（含别人改了专辑的默认版本）就拒绝。
-	currentTarget, err := loadClaimSide(ctx, tx, targetID, false)
+	match, err := checkClaimTracks(ctx, tx, after.TrackRevisions, true)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	currentSource, err := loadClaimSide(ctx, tx, sourceID, false)
+	if !match {
+		return operations.Outcome{}, errRevertConflict()
+	}
+
+	// 版本核对：之后任何一方又被修改过（含别人改了专辑的默认版本）就拒绝。
+	currentTarget, err := loadClaimSide(ctx, tx, targetID)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
+	currentSource, err := loadClaimSide(ctx, tx, sourceID)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
@@ -151,6 +175,19 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 		}
 	}
 
+	snapshot := claimSnapshot{Source: before.Source, Target: before.Target, Pairs: before.Pairs}
+	items := snapshot.objectItems()
+	if err := lockClaimSuppressions(ctx, tx, items, true); err != nil {
+		return operations.Outcome{}, err
+	}
+	for _, item := range items {
+		if err := applyClaimObject(ctx, tx, snapshot, item, original.ID, true); err != nil {
+			return operations.Outcome{}, err
+		}
+	}
+	if err := before.LinkDependencies.restore(ctx, tx); err != nil {
+		return operations.Outcome{}, err
+	}
 	// 恢复前态。
 	if err := restoreClaimSide(ctx, tx, before.Source, after.Source); err != nil {
 		return operations.Outcome{}, err
@@ -166,19 +203,19 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 		}
 	}
 
-	for _, id := range []string{sourceID, targetID} {
-		if err := RefreshReleaseFields(ctx, tx, id); err != nil {
-			return operations.Outcome{}, err
-		}
+	if err := finishClaimChanges(ctx, tx, after); err != nil {
+		return operations.Outcome{}, err
 	}
 	restored, err := loadClaimRecordState(ctx, tx, claimSnapshot{Source: before.Source, Target: before.Target, Groups: before.Groups})
 	if err != nil {
 		return operations.Outcome{}, err
 	}
+	restored.LinkDependencies = before.LinkDependencies
+	restored.TrackRevisions = nextClaimTrackRevisions(after.TrackRevisions)
 	return operations.Outcome{
 		TargetType: operations.TargetRelease, TargetID: targetID,
 		ExpectedRevision: currentTarget.Revision, ResultRevision: currentTarget.Revision + 1,
-		Before: claimRecordState{Source: currentSource, Target: currentTarget, Groups: currentGroups},
+		Before: claimRecordState{Source: currentSource, Target: currentTarget, Groups: currentGroups, TrackRevisions: after.TrackRevisions},
 		After:  restored,
 	}, nil
 }
@@ -224,6 +261,7 @@ type claimSourceRef struct {
 
 // claimSummary 是某一类去向的摘要：修正的字段、是否涉及专辑、接任默认版本的专辑数、核对的问题。
 type claimSummary struct {
+	claimObjectCounts
 	Corrections []string `json:"corrections"`
 	Album       bool     `json:"album"`
 	Defaults    int      `json:"defaults"`
@@ -244,16 +282,19 @@ func summarizeClaim(recordID string, before, after claimRecordState) (moved, ski
 			skipped.Corrections = append(skipped.Corrections, name)
 		}
 	}
-	for _, issue := range claimReviewOrder {
-		old, had := before.Source.Reviews[issue]
-		if !had {
-			continue
-		}
-		now, ok := after.Target.Reviews[issue]
-		if _, existed := before.Target.Reviews[issue]; ok && !existed && now.OperationID == old.OperationID && string(now.Basis) == string(old.Basis) {
-			moved.Reviews = append(moved.Reviews, issue)
+	snapshot := claimSnapshot{Source: before.Source, Target: before.Target, Pairs: before.Pairs}
+	for _, item := range snapshot.reviewItems() {
+		if item.Action == ClaimActionMove {
+			moved.Reviews = append(moved.Reviews, item.Issue)
 		} else {
-			skipped.Reviews = append(skipped.Reviews, issue)
+			skipped.Reviews = append(skipped.Reviews, item.Issue)
+		}
+	}
+	for _, item := range snapshot.objectItems() {
+		if item.Action == ClaimActionMove {
+			moved.add(item.Kind)
+		} else {
+			skipped.add(item.Kind)
 		}
 	}
 	if before.Source.GroupID != after.Source.GroupID {
@@ -272,7 +313,7 @@ func summarizeClaim(recordID string, before, after claimRecordState) (moved, ski
 }
 
 // Describe 给记录配上新版本当前的标题、所在的组、是否可见与能否撤销，以及改动摘要。能否撤销只看版本号：新版本停在这条记录的结果版本，
-// 旧版本与各组停在后态里的版本；不要求新版本可见。
+// 旧版本、各组与涉及曲目停在后态里的版本；不要求新版本可见。
 func (claimKind) Describe(ctx context.Context, database operations.Queryer, records []operations.Record) (map[string]operations.Description, error) {
 	infos, err := loadReleaseInfos(ctx, database, records)
 	if err != nil {
@@ -328,6 +369,12 @@ func (claimKind) Describe(ctx context.Context, database operations.Queryer, reco
 			var revision int64
 			if err := database.QueryRowContext(ctx, `SELECT edit_revision FROM release_groups WHERE id=$1::uuid`, id).Scan(&revision); err != nil || revision != recorded.Revision {
 				revertible = false
+			}
+		}
+		if revertible {
+			revertible, err = checkClaimTracks(ctx, database, after.TrackRevisions, false)
+			if err != nil {
+				return nil, err
 			}
 		}
 		description.Revertible = revertible
