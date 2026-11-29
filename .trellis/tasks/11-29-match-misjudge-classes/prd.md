@@ -12,7 +12,7 @@
 - Nelsons《Beethoven: Complete Symphonies》：外部 b0208cd1 标题 `Complete Symphonies`，艺人 `Beethoven; Andris Nelsons, Wiener Philharmoniker`，目录号 UCCG-40091（日版），本地 `483 7071`。结论 `conflict [title_artist_mismatch, catalog_mismatch]`。
 - Egorov《Beethoven Piano Concerto No. 5 'Emperor' & Mozart Piano Concerto No. 20》：外部同名发行有三版（如 8af9d0c5），标题 `Beethoven: Piano Concerto no. 5 "Emperor" / Mozart: Piano Concerto no. 20`，艺人 `Beethoven, Mozart; Philharmonia Orchestra, Wolfgang Sawallisch, Youri Egorov`。本地目录号 `7243 4 83303 2 1`，外部是 `CDE 7 67764 2` 等。结论同上。
 - Liszt《The Complete Music for Solo Piano, Vol 24 - Beethoven and Hummel Septets》：外部 `The Complete Music for Solo Piano, Volume 24: Beethoven and Hummel Septets`，结论 `conflict [title_artist_mismatch]`。
-- 三张都是 AcoustID 方法、声纹逐首吻合。
+- Nelsons、Egorov 是 AcoustID 方法、声纹逐首吻合。Liszt 现行结果走目录号方法（`catalog_number`，规则 119，候选 507c43c7，模型补了目录号 CDA66761/2 后改走编号查询），不在“逐首证实”范围；2026-11-29 另一会话核实，交给后续“识别名字校验精简”任务。
 
 ### B 日文罗马字标题（生产 1 张）
 - 米津玄师《MAD HEAD LOVE / POPPIN' APATHY - Single》（数字版）：外部 34007b31、3acf744d 标题 `MAD HEAD LOVE / ポッピンアパシー`，3 首 ISRC 全吻合，艺人一致。结论 `conflict [barcode_mismatch, title_mismatch]`。
@@ -79,7 +79,7 @@
   - 换版复核在条码歧义时用目录号定版。
 - AC3（R3）单元测试：上述写法各归到正确的族；`SACD Hybrid`、`SHM-CD` 的模型介质不再判 `invalid_value`；识别里本地介质归类与核对器一致。
 - AC4：改动包整包单测、依赖门禁、`go build ./...` 通过；定向集成通过；接口样本录到规则 120。
-- AC5（部署后，需授权）：生产上 A 类 3 张、MAD HEAD LOVE 不再冲突（有编号差异的认到组）；《クレバテス》认到 CD 版 dff7b51b、不再版本存疑；Beethoven Sonatas 的介质“模型被拒”清掉；其余多版认组的专辑不变。
+- AC5（部署后，需授权）：生产上 Nelsons、Egorov、MAD HEAD LOVE 不再冲突（Liszt 除外，见背景）（有编号差异的认到组）；《クレバテス》认到 CD 版 dff7b51b、不再版本存疑；Beethoven Sonatas 的介质“模型被拒”清掉；其余多版认组的专辑不变。
 
 ## Out of Scope
 
