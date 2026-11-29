@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -43,6 +44,7 @@ func (fixture *correctionFixture) versionOf(title string, year int) placementRel
 	fixture.t.Helper()
 	release := fixture.visibleRelease(title)
 	fixture.exec(`UPDATE releases SET year=$2 WHERE id=$1::uuid`, release.releaseID, year)
+	testsupport.RefreshFieldLayers(fixture.t, fixture.database, release.releaseID)
 	return release
 }
 
@@ -62,6 +64,8 @@ func TestPostgreSQLJoinMovesAVersionIntoAnotherAlbum(t *testing.T) {
 	fixture.decision(moved.releaseID, "year", "uncertain_apply")
 	fixture.decision(target.releaseID, "year", "uncertain_apply")
 	fixture.decision(target.releaseID, "label", "uncertain_apply")
+
+	testsupport.CompleteAttentionFixture(t, fixture.database, moved.releaseID, target.releaseID)
 
 	result, operation := fixture.mustChangeGroup(moved.releaseID, 1, GroupJoin, target.groupID)
 	if result.GroupID != target.groupID || result.PreviousGroupID != moved.groupID || result.Revision != 2 || fixture.groupOf(moved.releaseID) != target.groupID || fixture.revisionOf(moved.releaseID) != 2 {

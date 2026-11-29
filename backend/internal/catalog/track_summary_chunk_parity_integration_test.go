@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -36,11 +37,14 @@ func TestPostgreSQLTrackSummaryChunkParity(t *testing.T) {
 	f.uncertainField(r.releaseID, "source_type", "CD", []string{"CD", "LP"})
 	f.groupingConflict(r.releaseID, ` ["synthetic/a.flac","synthetic/b.flac"] `)
 	f.correct(r.releaseID, "title", "有效标题")
+	testsupport.CompleteAttentionFixture(t, f.database, r.releaseID)
 	f.reviewIssue(r.releaseID, "source_type")
 	f.reviewIssue(r.releaseID, "grouping")
 	f.reviewIssue(r.releaseID, "missing_tracks")
-	f.exec(`UPDATE tracks SET observed_at=observed_at+INTERVAL '1 microsecond' WHERE id=md5('summary-chunk-track-1001')::uuid`)
+	f.exec(`UPDATE tracks SET observed_at=observed_at+INTERVAL '1 microsecond' WHERE id IN (
+		SELECT track_id FROM catalog_attention_items WHERE release_id=$1 AND kind='missing' AND basis->>'relative_path'='shared-old-source.flac')`, r.releaseID)
 
+	testsupport.RefreshFieldLayers(t, f.database, r.releaseID)
 	var ids []string
 	rows, err := f.database.QueryContext(ctx, `SELECT id::text FROM tracks WHERE medium_id IN($1::uuid,$2::uuid) ORDER BY id`, r.mediumID, secondMedium)
 	if err != nil {

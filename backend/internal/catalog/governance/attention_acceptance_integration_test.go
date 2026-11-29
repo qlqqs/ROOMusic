@@ -193,11 +193,7 @@ func TestPostgreSQLAttentionFieldItemLifecycle(t *testing.T) {
 			checkAttention(t, f, id)
 			setAttentionExternal(f, id, field, otherValue, scanBasis)
 			refreshAttentionFixture(t, f, id)
-			if kind == "model_external_mismatch" {
-				checkAttention(t, f, id, issue)
-			} else {
-				checkAttention(t, f, id, issue, "model_external_mismatch:"+field)
-			}
+			checkAttention(t, f, id, issue)
 		})
 	}
 }

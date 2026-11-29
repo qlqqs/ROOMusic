@@ -82,6 +82,7 @@ func (fixture *placementFixture) artwork(release placementRelease, storageKey st
 	fixture.t.Helper()
 	fixture.exec(`INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
 		VALUES($1::uuid,$2,'image/jpeg',600,600,$3,'folder')`, release.releaseID, strings.Repeat("a", 64), storageKey)
+	testsupport.RefreshFieldLayers(fixture.t, fixture.database, release.releaseID)
 }
 
 func TestPostgreSQLLoadTrackDuration(t *testing.T) {
@@ -129,6 +130,7 @@ func TestPostgreSQLLoadTrackPlacements(t *testing.T) {
 	b1 := fixture.track(plain, "B1", "present", 100.0)
 	c1 := fixture.track(hidden, "C1", "missing", 100.0)
 
+	testsupport.RefreshFieldLayers(t, fixture.database)
 	// 重复、大小写、缺失、不存在、不是 UUID 的输入：只有 present 曲目有位置，键是小写 UUID。
 	input := []string{a1, a2, a3, b1, c1, uuid.New(), "not-a-uuid", "", strings.ToUpper(a1), a1}
 	placements, err := fixture.store.LoadTrackPlacements(ctx, input)
@@ -168,6 +170,7 @@ func TestPostgreSQLLoadTrackPlacements(t *testing.T) {
 
 	// 曲目随重扫换到另一个发行后，位置跟着变。
 	fixture.exec(`UPDATE tracks SET medium_id=$2::uuid WHERE id=$1::uuid`, a3, plain.mediumID)
+	testsupport.RefreshFieldLayers(t, fixture.database, withCover.releaseID, plain.releaseID)
 	placements, err = fixture.store.LoadTrackPlacements(ctx, []string{a3})
 	if err != nil || placements[a3].Release.ID != plain.releaseID || placements[a3].GroupID != plain.groupID {
 		t.Fatalf("placement after the track moved = %+v (error %v), want release %s", placements[a3], err, plain.releaseID)

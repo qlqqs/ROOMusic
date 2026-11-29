@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
@@ -141,6 +142,9 @@ func TestPostgreSQLRefreshTracksFailureAndRollback(t *testing.T) {
 	before := f.snapshot()
 	f.exec(`SAVEPOINT invalid_source`)
 	f.exec(`UPDATE tracks SET title=$2 WHERE id=$1::uuid`, f.ids[128], strings.Repeat("x", 4097))
+	if err := fieldlayers.RefreshTracks(f.ctx, f.tx, f.ids[128:]); err != nil {
+		t.Fatal(err)
+	}
 	if err := RefreshTracks(f.ctx, f.tx, f.ids); err == nil || !strings.Contains(err.Error(), "search source text exceeds budget") {
 		t.Fatalf("批量放松原文预算：%v", err)
 	}

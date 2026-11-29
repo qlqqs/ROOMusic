@@ -156,9 +156,9 @@ func (p *artistCorrectionProjection) assertRelease(r placementRelease, name, lay
 	if !ok || summary.Present != visible {
 		p.t.Fatalf("track visibility: %+v", summary)
 	}
-	p.assertRefs(summary.ArtistRefs, artistProjectionTrack, p.trackArtistID, artistProjectionTrack)
-	p.assertRefs(summary.Release.ArtistRefs, name, p.artistID, artistProjectionManual)
-	p.assertRefs(summary.Release.AlbumArtistRefs, name, p.artistID, artistProjectionManual)
+	p.assertRefs(summary.ArtistRefs, p.trackArtistID, artistProjectionTrack)
+	p.assertRefs(summary.Release.ArtistRefs, p.artistID, artistProjectionManual)
+	p.assertRefs(summary.Release.AlbumArtistRefs, p.artistID, artistProjectionManual)
 	// 使用公开搜索路径验证补全结果，而不是只查投影表；missing 不应重新出现在搜索中。
 	result, err := p.store.Search(context.Background(), catalog.SearchParams{Type: "albums", Query: title, Page: 1, PageSize: 10})
 	if err != nil {
@@ -170,8 +170,8 @@ func (p *artistCorrectionProjection) assertRelease(r placementRelease, name, lay
 			continue
 		}
 		found = true
-		p.assertRefs(item.Group.Representative.ArtistRefs, name, p.artistID, artistProjectionManual)
-		p.assertRefs(item.Group.Representative.AlbumArtistRefs, name, p.artistID, artistProjectionManual)
+		p.assertRefs(item.Group.Representative.ArtistRefs, p.artistID, artistProjectionManual)
+		p.assertRefs(item.Group.Representative.AlbumArtistRefs, p.artistID, artistProjectionManual)
 	}
 	if found != visible {
 		p.t.Fatalf("album search visible=%v, want %v: %+v", found, visible, result.Items)
@@ -186,18 +186,18 @@ func (p *artistCorrectionProjection) assertRelease(r placementRelease, name, lay
 			continue
 		}
 		found = true
-		p.assertRefs(item.ArtistRefs, artistProjectionTrack, p.trackArtistID, artistProjectionTrack)
-		p.assertRefs(item.Release.ArtistRefs, name, p.artistID, artistProjectionManual)
-		p.assertRefs(item.Release.AlbumArtistRefs, name, p.artistID, artistProjectionManual)
+		p.assertRefs(item.ArtistRefs, p.trackArtistID, artistProjectionTrack)
+		p.assertRefs(item.Release.ArtistRefs, p.artistID, artistProjectionManual)
+		p.assertRefs(item.Release.AlbumArtistRefs, p.artistID, artistProjectionManual)
 	}
 	if found != visible {
 		p.t.Fatalf("track search visible=%v, want %v", found, visible)
 	}
 }
 
-func (p *artistCorrectionProjection) assertRefs(refs []catalog.ArtistRef, name, id, display string) {
+func (p *artistCorrectionProjection) assertRefs(refs []catalog.ArtistRef, id, display string) {
 	p.t.Helper()
-	want := []catalog.ArtistRef{{ArtistID: id, Name: name, DisplayName: display}}
+	want := []catalog.ArtistRef{{ArtistID: id, Name: display, DisplayName: display}}
 	if !reflect.DeepEqual(refs, want) {
 		p.t.Fatalf("refs=%+v, want %+v", refs, want)
 	}

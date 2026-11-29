@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 )
 
@@ -27,6 +28,7 @@ func TestPostgreSQLSearchAliasSubjectBranches(t *testing.T) {
 	missing := f.release("C invisible")
 	f.exec(`UPDATE releases SET artist='周杰伦',album_artist='周杰伦' WHERE id=$1::uuid`, missing.releaseID)
 	f.track(missing, "C missing", "missing", nil)
+	testsupport.CompleteAttentionFixture(t, f.database, release.releaseID)
 	publishArtistReadFixture(t, f)
 	postgrestest.AnalyzeSchema(t, ctx, f.database)
 	artist := findArtistReadFixture(t, f, "周杰伦")

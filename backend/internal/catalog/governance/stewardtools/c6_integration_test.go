@@ -14,6 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -188,6 +189,7 @@ func TestPostgreSQLStewardC6ReleaseTools(t *testing.T) {
 				}
 			case "review_release_issue":
 				f.exec(`INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,observed_at) VALUES($1,$2,2,'缺失','合成艺人',$3,'missing.wav','missing',now())`, uuid.New(), m, f.root)
+				testsupport.CompleteAttentionFixture(t, f.db, r)
 				issues, err := governance.NewStore(f.db).LoadReleaseIssues(context.Background(), r)
 				if err != nil || issues.MissingTracks == nil {
 					t.Fatal(issues, err)

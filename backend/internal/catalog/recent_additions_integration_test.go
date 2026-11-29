@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -26,6 +27,7 @@ func TestPostgreSQLRecentAdditionsProjectionAndSort(t *testing.T) {
 	f.exec(`UPDATE releases SET group_id=$1::uuid,created_at='2025-01-01T00:00:00Z' WHERE id=$2::uuid`, old.groupID, newer.releaseID)
 	f.exec(`UPDATE releases SET group_id=$1::uuid,created_at='2010-01-01T00:00:00Z' WHERE id=$2::uuid`, old.groupID, hidden.releaseID)
 	f.exec(`UPDATE release_groups SET default_release_id=$2::uuid WHERE id=$1::uuid`, old.groupID, newer.releaseID)
+	testsupport.RefreshFieldLayers(t, f.database)
 	detail, err := f.store.LoadReleaseGroup(ctx, old.groupID)
 	wantDate := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err != nil || !detail.AddedAt.Equal(wantDate) || detail.Representative.ID != newer.releaseID || detail.ReleaseCount != 2 {
@@ -41,6 +43,7 @@ func TestPostgreSQLRecentAdditionsProjectionAndSort(t *testing.T) {
 		r := f.visibleRelease(fmt.Sprintf("新专辑%02d", i))
 		f.exec(`UPDATE releases SET created_at='2026-01-01T00:00:00Z' WHERE id=$1::uuid`, r.releaseID)
 	}
+	testsupport.RefreshFieldLayers(t, f.database)
 	recent, err := f.store.ListRecentlyAddedReleaseGroups(ctx)
 	if err != nil || len(recent) != 8 {
 		t.Fatalf("recent = %+v, %v", recent, err)
