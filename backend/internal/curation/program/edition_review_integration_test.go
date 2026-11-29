@@ -288,7 +288,7 @@ func TestPostgreSQLProgramEditionReviewTriggers(t *testing.T) {
 					t.Fatalf("共用条码后应查询真实目录号，实际 %v", f.query.lookups)
 				}
 				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
-AND rule_version=120 AND match_rule_version=120`, f.releaseID)
+AND rule_version=$2 AND match_rule_version=$2`, f.releaseID, MatchRuleVersion)
 			}
 		})
 	}

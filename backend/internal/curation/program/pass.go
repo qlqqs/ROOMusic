@@ -144,7 +144,8 @@ type outcome struct {
 	keepSourceResult bool
 	provider         string
 
-	trackRequests []curation.TrackRequest
+	trackRequests           []curation.TrackRequest
+	recordingSnapshotDigest string
 
 	checkedAt                                                          time.Time
 	status, group, trackFields, artistLinks, matchReason, releaseMerge string
@@ -595,6 +596,7 @@ func releaseResult(out outcome) []byte {
 		AcceptedDifferences []string           `json:"accepted_differences,omitempty"`
 		FoundViaHint        bool               `json:"found_via_hint,omitempty"`
 		Snapshot            *MatchSnapshot     `json:"match_snapshot,omitempty"`
+		RecordingDigest     string             `json:"recording_snapshot_digest,omitempty"`
 		Verification        *MatchVerification `json:"verification,omitempty"`
 		Provider            string             `json:"provider,omitempty"`
 		Blocked             []blockedCandidate `json:"blocked,omitempty"`
@@ -619,9 +621,10 @@ func releaseResult(out outcome) []byte {
 	if m.Fingerprint == "unavailable" {
 		r.SkippedSources = map[string]string{"acoustid": "fingerprint"}
 	}
-	if out.status == "conflict" || m.Snapshot.hasReleaseGroupSearch() ||
+	if out.recordingSnapshotDigest != "" || out.status == "conflict" || m.Snapshot.hasReleaseGroupSearch() ||
 		out.status == "unmatched" && m.Method == "isrc" && m.Status == "no_match" && len(m.Snapshot.RecordingIDs) > 0 {
 		r.Snapshot = &m.Snapshot
+		r.RecordingDigest = out.recordingSnapshotDigest
 	}
 	if m.Release != nil {
 		if out.snapshotID != "" {

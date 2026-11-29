@@ -41,6 +41,10 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 	c.accepted = match.AcceptedDifferences
 	passed := []verifiedEdition{{selected, c}}
 	seen := map[string]bool{selected.ID: true}
+	var snapshot MatchSnapshot
+	if match.Method == "model" {
+		snapshot = match.Snapshot
+	}
 	check := func(id string, r *sources.Release) error {
 		if seen[id] {
 			return nil
@@ -59,9 +63,7 @@ func (m *ModelMatcher) checkModelEditions(ctx context.Context, e catalog.Curatio
 		if r.Group.ID != selected.Group.ID {
 			return nil
 		}
-		var c comparison
-		c.compareRelease(e, "model", *r)
-		c.compareTracks(e, "model", *r)
+		c := modelAlbumComparison(e, *r, snapshot)
 		if match.Method == "search" {
 			// 管家点名的版本与同组版本须通过相同的程序核对，短专辑也按标题、艺人和时长比较。
 			method := match.Method

@@ -63,9 +63,10 @@ func relaxedName(a, b string) bool {
 	return equivalentName(relaxedTitle(a), relaxedTitle(b))
 }
 
-func (c comparison) trackIdentityProven(e catalog.CurationEvidence, r sources.Release, method string) bool {
-	n := len(e.Tracks)
-	if (method != "acoustid" && method != "isrc") || !c.countEqual || n == 0 || c.acoustidAgree != n && c.isrcAgree != n {
+func (c comparison) trackIdentityProven(e catalog.CurationEvidence, r sources.Release) bool {
+	expected := min(len(e.Tracks), recordingSampleSize)
+	if (c.sampledRecordingMethod != "acoustid" && c.sampledRecordingMethod != "isrc") || !c.countEqual || expected == 0 ||
+		c.recordingLookupCount != expected || c.sampledRecordingAgree != c.recordingLookupCount {
 		return false
 	}
 	if !e.Compilation && slices.ContainsFunc(r.Group.SecondaryTypes, func(kind string) bool { return strings.EqualFold(kind, "Compilation") }) {
@@ -243,7 +244,7 @@ func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.R
 	artistCross := !e.ArtistPlaceholder && crossScript(localArtist, artist)
 	titleSpelling := !e.TitlePlaceholder && relaxedName(e.Title, r.Title)
 	artistSpelling := !e.ArtistPlaceholder && relaxedName(localArtist, artist)
-	provenNames := c.trackIdentityProven(e, r, method) && !e.TitlePlaceholder && !e.ArtistPlaceholder &&
+	provenNames := c.trackIdentityProven(e, r) && !e.TitlePlaceholder && !e.ArtistPlaceholder &&
 		relatedRecordingTitle(e.Title, r.Title, r.Artists, e.ScanVersionTerms, r.Group.Title) && relatedRecordingArtist(localArtist, r.Artists)
 	corroborated := c.exactEdition || c.isrcAgree > 0 || c.acoustidAgree > 0 ||
 		r.Group.ID != "" && slices.Contains(tags(e.Tracks, "mb_release_group"), r.Group.ID) ||

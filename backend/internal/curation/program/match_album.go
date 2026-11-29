@@ -28,6 +28,8 @@ type comparison struct {
 	conflicts                                                      []string
 	countEqual, durationsOK, titleMatch, artistMatch, labelMatch   bool
 	isrcAgree, acoustidAgree                                       int
+	recordingLookupCount, sampledRecordingAgree                    int
+	sampledRecordingMethod                                         string
 	comparable, within                                             int
 	accepted                                                       []string
 	classified, regional, exactEdition, catalogExact, videoDropped bool
@@ -384,6 +386,50 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 	c.regional = regional && c.durationsOK && c.isrcAgree > 0 && c.tagText.Matches == len(local) && slices.Equal(c.conflicts, []string{"barcode_mismatch"})
 }
 
+func (s MatchSnapshot) sampledRecordingTracks(e catalog.CurationEvidence, method string) []catalog.CurationTrack {
+	if len(s.RecordingIDs) == 0 || s.Method != "" && s.Method != method {
+		return nil
+	}
+	switch method {
+	case "acoustid":
+		return sampleFour(e.SortedTracks())
+	case "isrc":
+		return sampleISRCTracks(e)
+	}
+	return nil
+}
+
+func (c *comparison) compareRecordingLookups(snapshot MatchSnapshot, method string, sampledTracks []catalog.CurationTrack) (acoustidAgree int) {
+	if len(snapshot.RecordingIDs) == 0 {
+		return 0
+	}
+	if len(sampledTracks) > 0 {
+		c.sampledRecordingMethod = method
+	}
+	for _, pair := range c.pairs {
+		ids := snapshot.RecordingIDs[pair.TrackID]
+		if ids == nil {
+			continue
+		}
+		if len(ids) > 0 {
+			c.recordingLookupCount++
+		}
+		if pair.RecordingID != "" && ids[pair.RecordingID] {
+			if snapshot.Method == "acoustid" || method == "acoustid" {
+				acoustidAgree++
+			}
+			if slices.ContainsFunc(sampledTracks, func(t catalog.CurationTrack) bool { return t.ID == pair.TrackID }) {
+				c.sampledRecordingAgree++
+			}
+		} else if snapshot.Method == "isrc" || method == "isrc" {
+			c.conflict("isrc_mismatch")
+		} else {
+			c.conflict("acoustid_mismatch")
+		}
+	}
+	return acoustidAgree
+}
+
 func compareISRCs(local, remote []string) (agree, mismatch bool) {
 	remoteIDs := map[string]bool{}
 	for _, raw := range remote {
@@ -425,7 +471,11 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 	result := newMatch("album", method)
 	result.Candidates = releaseCandidates(method, releases)
 	result.Snapshot = snapshot
-	result.Snapshot.Version, result.Snapshot.Method = 1, method
+	result.Snapshot.Version = 1
+	modelRecordingProof := method == "model" && snapshot.hasRecordingLookups()
+	if !modelRecordingProof {
+		result.Snapshot.Method = method
+	}
 	if method == "tag_id" && len(tags(e.Tracks, "mb_release")) > 1 {
 		return uncertain(result, "mixed_release_tags")
 	}
@@ -437,6 +487,7 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 		return uncertain(result, "list_truncated")
 	}
 	result.Snapshot.CandidateSetComplete = true
+	sampledTracks := snapshot.sampledRecordingTracks(e, method)
 	var passed []verifiedEdition
 	freq := map[string]int{}
 	blocked := 0
@@ -444,26 +495,14 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 		candidate := &result.Candidates[i]
 		r := candidate.Release
 		var c comparison
-		c.compareRelease(e, method, *r)
-		c.artistMatch = artistCreditVerified || c.artistMatch
-		c.compareTracks(e, method, *r)
-		if len(snapshot.RecordingIDs) > 0 {
-			for _, pair := range c.pairs {
-				if ids := snapshot.RecordingIDs[pair.TrackID]; ids != nil {
-					if ids[pair.RecordingID] {
-						if snapshot.Method == "acoustid" || method == "acoustid" {
-							c.acoustidAgree++
-						}
-					} else {
-						if snapshot.Method == "isrc" || method == "isrc" {
-							c.conflict("isrc_mismatch")
-						} else {
-							c.conflict("acoustid_mismatch")
-						}
-					}
-				}
-			}
+		if modelRecordingProof {
+			c = modelAlbumComparison(e, *r, snapshot)
+		} else {
+			c.compareRelease(e, method, *r)
+			c.compareTracks(e, method, *r)
+			c.acoustidAgree = c.compareRecordingLookups(snapshot, method, sampledTracks)
 		}
+		c.artistMatch = artistCreditVerified || c.artistMatch
 		if method == "tag_id" {
 			c.artistMatch = c.artistMatch || snapshot.TagArtist != "" && albumArtist(e) == snapshot.TagArtist && r.ID == snapshot.TagReleaseID
 			c.tagText.TitleMatch, c.tagText.ArtistMatch = c.titleMatch, c.artistMatch

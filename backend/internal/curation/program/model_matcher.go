@@ -185,7 +185,11 @@ func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, exte
 	if ReleaseDigest(e) != item.InputDigest {
 		return MatchPlan{}, staleItem()
 	}
-	match, err := m.readMatch(ctx, item.Kind, e, externalID)
+	snapshot, err := m.modelRecordingSnapshot(ctx, e, item)
+	if err != nil {
+		return MatchPlan{}, err
+	}
+	match, err := m.readMatch(ctx, item.Kind, e, externalID, snapshot)
 	if err != nil {
 		return MatchPlan{}, err
 	}
@@ -274,7 +278,7 @@ func matchConflict(code string) error {
 	return operations.Conflict(code, "所选外部资料与本地曲目或已有对应冲突")
 }
 
-func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string) (MatchResult, error) {
+func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string, snapshot MatchSnapshot) (MatchResult, error) {
 	e.Compilation = curation.CompilationEvidence(e)
 	switch kind {
 	case "recording_match":
@@ -313,9 +317,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		if release.ID != id {
 			return r, matchConflict("external_id_mismatch")
 		}
-		var c comparison
-		c.compareRelease(e, "model", release)
-		c.compareTracks(e, "model", release)
+		c := modelAlbumComparison(e, release, snapshot)
 		if slices.Contains(c.conflicts, "position_conflict") || slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
 			return r, matchConflict("position_conflict")
 		}
@@ -337,6 +339,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		if !c.countEqual || len(c.pairs) == 0 {
 			return r, matchConflict("track_count")
 		}
+		r.Snapshot = snapshot
 		r.Verification, err = m.verifyAlbum(ctx, e, release, c)
 		if err != nil {
 			return r, err
@@ -505,6 +508,9 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 	}
 	if fresh.FileDigest != p.evidence.FileDigest || !allMatchLinks(fresh, p.links.Links) || ReleaseDigest(afterMatch(before, fresh, conclusion)) != digest {
 		return MatchApplied{}, staleItem()
+	}
+	if plan.match.Method == "model" && plan.match.Snapshot.hasRecordingLookups() {
+		conclusion.recordingSnapshotDigest = recordingSnapshotDigest(digest, fresh.FileDigest)
 	}
 	states, err := curation.LoadWorkStates(ctx, tx, "release", []string{fresh.ID})
 	if err != nil {

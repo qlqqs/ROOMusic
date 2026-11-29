@@ -1,9 +1,11 @@
 package program
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"testing"
@@ -78,6 +80,191 @@ func selectedAlbumStoredMatch(t *testing.T, f pendingRefreshFixture) string {
  )::text`).Scan(&snapshot)
 	requirePendingRefreshOK(t, err)
 	return snapshot
+}
+
+func TestPostgreSQLSampledRecordingNamesParity(t *testing.T) {
+	ctx := t.Context()
+	f := newPendingRefreshFixture(t)
+	local, remote := nelsonsAlbum(44)
+	local.Artist = "Andris Nelsons"
+	remote.ID = uuid.New()
+	release, _ := selectedAlbumInPostgres(t, f, local, &remote)
+	f.exec(t, `UPDATE releases SET album_artist=$2,catalog_number=$3,genres=ARRAY['Classical'] WHERE id=$1`, release, local.AlbumArtist, local.CatalogNumber)
+	f.refreshLayers(t, release)
+	_, err := f.writer.SetSettings(ctx, f.adminID, true)
+	requirePendingRefreshOK(t, err)
+	evidence, err := f.writer.LoadCurationEvidence(ctx, []string{release})
+	requirePendingRefreshOK(t, err)
+	e := evidence[release]
+	background, _ := matchRecordingNamesByFingerprint(t, e, remote)
+	if background.Method != "acoustid" || len(background.Snapshot.RecordingIDs) != 4 {
+		t.Fatalf("后台应查到四首抽样录音，实际方法 %s、结果数 %d", background.Method, len(background.Snapshot.RecordingIDs))
+	}
+	wantSoftAlbumMatch(t, background, "release_group", remote.Group.ID, "title_artist_mismatch", "catalog_mismatch")
+
+	// 规则 120 的待定项与工作状态可保有同一批文件的四首抽样结果。
+	digest := ReleaseDigest(e)
+	snapshot := background.Snapshot
+	pending := pendingMatchEvidence(e, "acoustid")
+	pending["match_snapshot"] = snapshot
+	requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, curation.WorkState{
+		Subject: "release", TargetID: release, RuleVersion: 120, MatchRuleVersion: 120, Status: "conflict",
+		InputDigest: digest, FileDigest: e.FileDigest, Result: jsonValue(map[string]any{"method": "acoustid", "match_snapshot": snapshot}),
+	}))
+	requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, curation.PendingItem{
+		TargetID: release, Kind: "release_match", RuleVersion: StoredRuleVersion, MatchRuleVersion: 120, InputDigest: digest,
+		Evidence: jsonValue(pending), Candidates: jsonValue(releaseCandidates("acoustid", []sources.Release{remote})),
+		Conflicts: jsonValue([]string{"title_artist_mismatch", "catalog_mismatch"}),
+	}))
+	matcher := newSelectedAlbumPostgresMatcher(f, map[string]sources.Release{remote.ID: remote})
+	t.Run("管家独立复核", func(t *testing.T) {
+		item := f.claim(t, release, "release_match")
+		plan, err := matcher.Plan(t.Context(), item, remote.ID)
+		requirePendingRefreshOK(t, err)
+		if !plan.Verification.Direct || plan.Verification.Contradicted || plan.match.Level != background.Level || plan.match.GroupID != background.GroupID ||
+			!slices.Equal(plan.Verification.AcceptedDifferences, background.AcceptedDifferences) {
+			t.Fatalf("管家应直接证实发行组 %s 并接受差异 %v，实际 %s / %s、直接证实=%t、冲突=%v、接受差异=%v",
+				background.GroupID, background.AcceptedDifferences, plan.match.Level, plan.match.GroupID, plan.Verification.Direct,
+				plan.Verification.Conflicts, plan.Verification.AcceptedDifferences)
+		}
+	})
+	t.Run("点名", func(t *testing.T) {
+		ctx := t.Context()
+		in := ExternalMatchInput{ReleaseID: release, Entity: "release", MBID: remote.ID}
+		before := selectedAlbumStoredMatch(t, f)
+		preview, err := matcher.PreviewExternal(ctx, in, f.adminID)
+		requirePendingRefreshOK(t, err)
+		if preview.Level != "release" || preview.MatchedMBID != remote.ID || preview.Edition.TrackCount != len(e.Tracks) {
+			t.Fatalf("点名应预览所选发行 %s 和完整曲表，实际 %+v", remote.ID, preview)
+		}
+		if selectedAlbumStoredMatch(t, f) != before {
+			t.Fatal("预览改变了整理数据")
+		}
+		out, err := matcher.SelectExternal(ctx, in, f.adminID, uuid.New(), operations.Origin{Source: "chat"}, uuid.New())
+		requirePendingRefreshOK(t, err)
+		if out.Level != "release" || out.MatchedMBID != remote.ID {
+			t.Fatalf("点名应写到所选发行 %s，实际 %+v", remote.ID, out)
+		}
+		requireStoredSelectedRelease(t, f, release, remote, "model", out.OperationID, testTrackPairs(e.Tracks, remote.Media[0].Tracks))
+	})
+}
+
+func TestPostgreSQLSampledModelMatchRecheck(t *testing.T) {
+	ctx := t.Context()
+	f := newPendingRefreshFixture(t)
+	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
+	local, remote := nelsonsAlbum(6)
+	remote.ID = uuid.New()
+	release, _ := selectedAlbumInPostgres(t, f, local, &remote)
+	f.exec(t, `UPDATE releases SET album_artist=$2,catalog_number=$3,genres=ARRAY['Classical'] WHERE id=$1`, release, local.AlbumArtist, local.CatalogNumber)
+	// 专辑保留多值署名，曲目使用各自的扫描署名。
+	f.exec(t, `UPDATE tracks SET artist='Andris Nelsons' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+	f.refreshLayers(t, release)
+	_, err := f.writer.SetSettings(ctx, f.adminID, true)
+	requirePendingRefreshOK(t, err)
+	evidence, err := f.writer.LoadCurationEvidence(ctx, []string{release})
+	requirePendingRefreshOK(t, err)
+	e := evidence[release]
+	background, finder := matchRecordingNamesByFingerprint(t, e, remote)
+	wantSoftAlbumMatch(t, background, "release_group", remote.Group.ID, "title_artist_mismatch", "catalog_mismatch")
+	gate := curation.NewSources(f.db, curation.SourceRegistration{
+		Declaration: musicbrainz.Declaration(), Releases: finder, Recordings: finder,
+	})
+	matcher := NewModelMatcher(f.db, f.writer, gate)
+	worker := NewWorker(f.db, f.writer, gate, func(context.Context) (bool, error) { return false, nil }, nil, Options{})
+	item := curation.PendingItem{
+		TargetID: release, Kind: "release_match", Status: "waiting_model", RuleVersion: StoredRuleVersion, MatchRuleVersion: MatchRuleVersion,
+		InputDigest: ReleaseDigest(e), Evidence: jsonValue(pendingMatchEvidence(e, "acoustid")),
+		Candidates: jsonValue(releaseCandidates("acoustid", []sources.Release{remote})),
+	}
+	checkCandidate := func(t *testing.T, wantDirect bool) {
+		t.Helper()
+		rows := releaseCandidates("acoustid", []sources.Release{remote})
+		requirePendingRefreshOK(t, matcher.selectionEvidence(t.Context(), &item, rows))
+		proof := rows[0].Verification
+		if proof == nil || proof.Direct != wantDirect || proof.Contradicted == wantDirect {
+			t.Fatalf("候选直接证实应为 %t，实际 %+v", wantDirect, proof)
+		}
+		if wantDirect {
+			requireAcceptedAlbumDifferences(t, proof.AcceptedDifferences, background.AcceptedDifferences...)
+		}
+	}
+	t.Run("候选无快照", func(t *testing.T) { checkCandidate(t, false) })
+	state := curation.WorkState{Subject: "release", TargetID: release, RuleVersion: MatchRuleVersion, MatchRuleVersion: MatchRuleVersion,
+		Status: "conflict", Result: jsonValue(map[string]any{"method": "acoustid", "match_snapshot": background.Snapshot})}
+	releaseInputs(e).record(&state)
+	requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
+	t.Run("候选复用工作状态快照", func(t *testing.T) { checkCandidate(t, true) })
+	requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, item))
+	claimed := f.claim(t, release, "release_match")
+	plan, err := matcher.Plan(ctx, claimed, remote.ID)
+	requirePendingRefreshOK(t, err)
+	if plan.match.Snapshot.Method != "acoustid" || len(plan.match.Snapshot.RecordingIDs) != 4 || !plan.Verification.Direct {
+		t.Fatalf("管家计划应带四首声纹证据并直接证实，实际 %s、%d 首、复核 %+v", plan.match.Snapshot.Method,
+			len(plan.match.Snapshot.RecordingIDs), plan.Verification)
+	}
+	batch, err := f.writer.OpenBatch(ctx, "model")
+	requirePendingRefreshOK(t, err)
+	applied, err := matcher.Apply(ctx, plan, ApplyOptions{
+		Key: uuid.New(), Batch: batch.ID, PendingItemID: claimed.ID,
+		Source: curation.Source{Kind: "model", Provider: "synthetic", Basis: "合成录音抽样结果"},
+	})
+	requirePendingRefreshOK(t, err)
+	checkSavedGroup := func(t *testing.T) {
+		t.Helper()
+		ctx := t.Context()
+		evidence, err := f.writer.LoadCurationEvidence(ctx, []string{release})
+		requirePendingRefreshOK(t, err)
+		state := testQueueWorkState(t, worker, "release", release)
+		var level string
+		var uncertain bool
+		err = f.db.QueryRowContext(ctx, `SELECT level,version_uncertain FROM curation_edition_matches
+ WHERE release_id=$1 AND operation_id=$2 AND external_id=$3`, release, applied.OperationID, remote.Group.ID).Scan(&level, &uncertain)
+		if got := evidence[release]; got.ExternalID != "" || got.ReleaseGroupMatchID != remote.Group.ID || state.Status != "matched" ||
+			level != "release_group" || !uncertain || err != nil {
+			t.Fatalf("应保留原发行组 %s 和版本存疑，实际组 %q、版 %q、工作状态 %s、级别 %q、存疑=%t、查询结果 %v",
+				remote.Group.ID, got.ReleaseGroupMatchID, got.ExternalID, state.Status, level, uncertain, err)
+		}
+		rows, err := f.writer.ReleaseMatchResults(ctx, release)
+		requirePendingRefreshOK(t, err)
+		if len(rows) != 1 {
+			t.Fatalf("应保留一条匹配结论，实际 %v", rows)
+		}
+		requireAcceptedAlbumDifferences(t, rows[0].AcceptedDifferences, background.AcceptedDifferences...)
+	}
+	checkSavedGroup(t)
+	processRecheck := func(t *testing.T) {
+		t.Helper()
+		queued := requireQueueItem(t, worker, "release")
+		if queued.TargetID != release {
+			t.Fatalf("应领取 %s 重查，实际 %s", release, queued.TargetID)
+		}
+		if err := worker.processQueueItem(t.Context(), queued); !errors.Is(err, errReleaseChanged) {
+			t.Fatalf("重查应写入状态后刷新队列，实际 %v", err)
+		}
+		state := testQueueWorkState(t, worker, "release", release)
+		if state.ManualRequestedAt != nil || state.RequeryMatchVersion != 0 {
+			t.Fatalf("重查完成后请求应清除，实际手动请求 %v、规则重查 %d", state.ManualRequestedAt, state.RequeryMatchVersion)
+		}
+		checkSavedGroup(t)
+	}
+	t.Run("手动重查", func(t *testing.T) {
+		requirePendingRefreshOK(t, worker.refreshReleaseQueue(t.Context(), release))
+		requirePendingRefreshOK(t, f.writer.RecheckUnlisted(t.Context(), release))
+		processRecheck(t)
+	})
+	t.Run("规则升级重查", func(t *testing.T) {
+		f.exec(t, `UPDATE curation_work_states SET rule_version=$2,match_rule_version=$2 WHERE subject='release' AND target_id=$1`, release, MatchRuleVersion-1)
+		requirePendingRefreshOK(t, worker.refreshReleaseQueue(t.Context(), release))
+		queued := testQueueWorkState(t, worker, "release", release)
+		if queued.RequeryMatchVersion != MatchRuleVersion {
+			t.Fatalf("升级应登记规则 %d 重查，实际 %d", MatchRuleVersion, queued.RequeryMatchVersion)
+		}
+		if queued.MatchRuleVersion != MatchRuleVersion {
+			requirePendingRefreshOK(t, worker.processQueueItem(t.Context(), requireQueueItem(t, worker, "release")))
+		}
+		processRecheck(t)
+	})
 }
 
 func requireStoredSelectedMatch(t *testing.T, f pendingRefreshFixture, release, level, method, operationID string, links map[string]string) {

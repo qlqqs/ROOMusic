@@ -3,6 +3,7 @@ package program
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -11,9 +12,39 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
+// 规则升级可以刷新工作状态的摘要，快照须保留写入时的文件与输入依据。
+func recordingSnapshotDigest(input, files string) string {
+	return digest([2]string{input, files})
+}
+
+func modelRecheckSnapshot(e catalog.CurationEvidence, state curation.WorkState) (MatchSnapshot, error) {
+	if state.FileDigest != e.FileDigest || len(state.Result) == 0 {
+		return MatchSnapshot{}, nil
+	}
+	var saved struct {
+		Snapshot MatchSnapshot `json:"match_snapshot"`
+		Digest   string        `json:"recording_snapshot_digest"`
+	}
+	if err := json.Unmarshal(state.Result, &saved); err != nil {
+		return MatchSnapshot{}, err
+	}
+	if saved.Snapshot.hasRecordingLookups() && saved.Digest == recordingSnapshotDigest(ReleaseDigest(e), e.FileDigest) {
+		return saved.Snapshot, nil
+	}
+	return MatchSnapshot{}, nil
+}
+
 // 只复核原对应；远端读取错误保留原状态，确定不通过后才安排重新识别。
 func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.CurationEvidence, f sources.ReleaseFinder, rf sources.RecordingFinder) (MatchResult, error) {
+	snapshot, err := modelRecheckSnapshot(e, u.releaseState)
+	if err != nil {
+		return MatchResult{}, err
+	}
 	local := curation.LocalSearchEvidence(e)
+	if snapshot.hasRecordingLookups() {
+		local = e
+		local.Compilation = curation.CompilationEvidence(e)
+	}
 	local.ArtistMBID = ""
 	var m MatchResult
 	kind, object, id := "release", e.ID, e.ExternalID
@@ -27,7 +58,7 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 			if r.ID != id || !completeRelease(&r, id) {
 				return m, sources.ErrInvalidResponse
 			}
-			m = decideAlbum(local, "model", []sources.Release{r}, MatchSnapshot{})
+			m = decideAlbum(local, "model", []sources.Release{r}, snapshot)
 		}
 	case e.ReleaseGroupMatchID != "":
 		kind, id = "release_group_match", e.ReleaseGroupMatchID
@@ -55,7 +86,11 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 			if r.Group.ID != id {
 				return m, sources.ErrInvalidResponse
 			}
-			m = DecideAlbum(local, "model", []sources.Release{r})
+			if snapshot.hasRecordingLookups() {
+				m = decideAlbum(local, "model", []sources.Release{r}, snapshot)
+			} else {
+				m = DecideAlbum(local, "model", []sources.Release{r})
+			}
 			if m.Status == "matched" {
 				m = groupMatch(m, []sources.Release{r}, m.Rule)
 				m.Release, m.Pairs = nil, nil

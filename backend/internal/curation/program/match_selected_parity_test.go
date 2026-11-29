@@ -303,9 +303,9 @@ func TestAlbumISRCDisagreementsSelectedParity(t *testing.T) {
 		})
 	}
 
-	t.Run("未证实的录音码差异仍可进入组级核对", func(t *testing.T) {
+	t.Run("录音码差异阻止后台识别时仍可点名发行", func(t *testing.T) {
 		e, r := numberedAlbumWithISRCDisagreements()
-		// 只保留两首有差异的本地 ISRC，确保组级结论来自曲表核对。
+		// 只保留两首有差异的本地 ISRC，其中一首的曲名也不同。
 		for i := range e.Tracks {
 			if i != 5 && i != 21 {
 				delete(e.Tracks[i].Identifiers, "isrc")
@@ -323,54 +323,66 @@ func TestAlbumISRCDisagreementsSelectedParity(t *testing.T) {
 	})
 }
 
-func TestAlbumProvenRecordingNamesSelectedParity(t *testing.T) {
+func TestAlbumSampledRecordingNamesAndSelectedRelease(t *testing.T) {
 	for _, tc := range []struct {
 		name, artist string
+		tracks       int
+		sampleIDs    []string
 	}{
-		{"有共同演奏者", "Wiener Philharmoniker / Andris Nelsons"},
-		{"仅作曲家同名", "Beethoven"},
+		{"有共同演奏者", "Wiener Philharmoniker / Andris Nelsons", 44, []string{"local1", "local15", "local30", "local44"}},
+		{"仅作曲家同名", "Beethoven", 3, []string{"local1", "local2", "local3"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// 三首曲目可验证点名的曲表回退，录音多数对应至少需要四首。
-			e, r := nelsonsAlbum(3)
-			e.Artist, e.GroupChangeSource = tc.artist, "manual"
-			finder := &editionQueryFixture{
-				b3MatchFinder: b3MatchFinder{releases: map[string]sources.Release{r.ID: r}},
-				byCatalog:     editionPage(),
-			}
-			byTrack := make(map[string]sources.FingerprintRecording, len(e.Tracks))
-			for i, track := range e.Tracks {
-				byTrack[track.ID] = sources.FingerprintRecording{
-					ID:       r.Media[0].Tracks[i].RecordingID,
-					Releases: []sources.FingerprintRelease{{ID: r.ID, TrackCount: len(e.Tracks), MediumCount: 1, Title: r.Title}},
-				}
-			}
-			fingerprint := &FingerprintStep{
-				Prints: b3Prints(func(string) FingerprintStatus { return FingerprintOK }),
-				Finder: b3FingerprintFinder(func(id string) ([]sources.FingerprintMatch, error) {
-					return []sources.FingerprintMatch{{Score: .99, Recordings: []sources.FingerprintRecording{byTrack[id]}}}, nil
-				}),
-			}
-			background, err := MatchWithFingerprint(t.Context(), e, finder, finder, fingerprint)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if background.Method != "acoustid" || len(background.Snapshot.RecordingIDs) != len(e.Tracks) {
+			e, r := nelsonsAlbum(tc.tracks)
+			e.AlbumArtist, e.GroupChangeSource = tc.artist, "manual"
+			background, _ := matchRecordingNamesByFingerprint(t, e, r)
+			if background.Method != "acoustid" || len(background.Snapshot.RecordingIDs) != len(tc.sampleIDs) {
 				t.Fatalf("后台应逐首取得声纹证据，实际方法 %q，录音依据 %v", background.Method, background.Snapshot.RecordingIDs)
 			}
-
-			manual, err := prepareSelectedWithFinder(t, e, r.ID, &finder.b3MatchFinder)
-			if err != nil {
-				t.Fatal(err)
+			for _, id := range tc.sampleIDs {
+				if len(background.Snapshot.RecordingIDs[id]) != 1 {
+					t.Errorf("曲目 %s 应有一条声纹录音结果，实际 %v", id, background.Snapshot.RecordingIDs[id])
+				}
 			}
+
 			if tc.name == "仅作曲家同名" {
 				requireAlbumBlockedBy(t, background, "title_artist_mismatch")
 			} else {
 				wantSoftAlbumMatch(t, background, "release_group", r.Group.ID, "title_artist_mismatch", "catalog_mismatch")
 			}
+			manual, err := prepareSelectedRelease(t, e, r)
+			if err != nil {
+				t.Fatal(err)
+			}
 			requireSelectedReleasePlan(t, manual, e.ID, r, testTrackPairs(e.Tracks, r.Media[0].Tracks))
 		})
 	}
+}
+
+func matchRecordingNamesByFingerprint(t *testing.T, e catalog.CurationEvidence, r sources.Release) (MatchResult, *editionQueryFixture) {
+	t.Helper()
+	finder := &editionQueryFixture{
+		b3MatchFinder: b3MatchFinder{releases: map[string]sources.Release{r.ID: r}},
+		byCatalog:     editionPage(),
+	}
+	byTrack := make(map[string]sources.FingerprintRecording, len(e.Tracks))
+	for _, track := range e.Tracks {
+		byTrack[track.ID] = sources.FingerprintRecording{
+			ID:       r.Media[track.Disc-1].Tracks[track.Position-1].RecordingID,
+			Releases: []sources.FingerprintRelease{{ID: r.ID, TrackCount: len(e.Tracks), MediumCount: len(r.Media), Title: r.Title}},
+		}
+	}
+	fingerprint := &FingerprintStep{
+		Prints: b3Prints(func(string) FingerprintStatus { return FingerprintOK }),
+		Finder: b3FingerprintFinder(func(id string) ([]sources.FingerprintMatch, error) {
+			return []sources.FingerprintMatch{{Score: .99, Recordings: []sources.FingerprintRecording{byTrack[id]}}}, nil
+		}),
+	}
+	background, err := MatchWithFingerprint(t.Context(), e, finder, finder, fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return background, finder
 }
 
 func TestPrepareSelectedSupersetAlbum(t *testing.T) {

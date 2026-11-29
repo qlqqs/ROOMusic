@@ -115,6 +115,20 @@ func recordingComparison(e catalog.CurationEvidence, r sources.Recording, method
 	return v
 }
 
+func modelAlbumComparison(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) comparison {
+	method := "model"
+	if snapshot.hasRecordingLookups() {
+		method = snapshot.Method
+	}
+	var c comparison
+	c.compareRelease(e, method, r)
+	c.compareTracks(e, "model", r)
+	if method != "model" {
+		c.compareRecordingLookups(snapshot, method, snapshot.sampledRecordingTracks(e, method))
+	}
+	return c
+}
+
 func verifyAlbum(e catalog.CurationEvidence, r sources.Release, c comparison) *MatchVerification {
 	if !c.classified {
 		if e.Authenticity["title"] == metadata.Real && e.SelectedArtistAuth() == metadata.Real && !c.titleMatch && !c.artistMatch && c.tagText.Comparable > 0 && c.tagText.Matches == 0 {
@@ -199,12 +213,51 @@ func (m *ModelMatcher) verifyArtistText(ctx context.Context, e catalog.CurationE
 	return verifyAlbum(e, r, c), nil
 }
 
+func (s MatchSnapshot) hasRecordingLookups() bool {
+	return (s.Method == "acoustid" || s.Method == "isrc") && len(s.RecordingIDs) > 0
+}
+
+// 调用方已将待定项的输入摘要与当前发行比对。
+func (m *ModelMatcher) modelRecordingSnapshot(ctx context.Context, e catalog.CurationEvidence, item curation.PendingItem) (MatchSnapshot, error) {
+	if item.Kind != "release_match" {
+		return MatchSnapshot{}, nil
+	}
+	var saved struct {
+		Snapshot *MatchSnapshot `json:"match_snapshot"`
+	}
+	if len(item.Evidence) > 0 {
+		if err := json.Unmarshal(item.Evidence, &saved); err != nil {
+			return MatchSnapshot{}, err
+		}
+	}
+	if saved.Snapshot == nil {
+		states, err := curation.LoadWorkStates(ctx, m.db, "release", []string{e.ID})
+		if err != nil {
+			return MatchSnapshot{}, err
+		}
+		state := states[e.ID]
+		if state.InputDigest == item.InputDigest && state.FileDigest == e.FileDigest && len(state.Result) > 0 {
+			if err := json.Unmarshal(state.Result, &saved); err != nil {
+				return MatchSnapshot{}, err
+			}
+		}
+	}
+	if saved.Snapshot != nil && saved.Snapshot.hasRecordingLookups() {
+		return *saved.Snapshot, nil
+	}
+	return MatchSnapshot{}, nil
+}
+
 func (m *ModelMatcher) selectionEvidence(ctx context.Context, item *curation.PendingItem, candidates []Candidate) error {
 	if len(candidates) == 0 {
 		return nil
 	}
 	e, err := m.evidence(ctx, m.db, item.TargetID)
 	if err != nil || ReleaseDigest(e) != item.InputDigest {
+		return err
+	}
+	snapshot, err := m.modelRecordingSnapshot(ctx, e, *item)
+	if err != nil {
 		return err
 	}
 	e.Compilation = curation.CompilationEvidence(e)
@@ -217,9 +270,7 @@ func (m *ModelMatcher) selectionEvidence(ctx context.Context, item *curation.Pen
 		if row.Release == nil {
 			continue
 		}
-		var c comparison
-		c.compareRelease(e, "model", *row.Release)
-		c.compareTracks(e, "model", *row.Release)
+		c := modelAlbumComparison(e, *row.Release, snapshot)
 		if !c.countEqual {
 			continue
 		}

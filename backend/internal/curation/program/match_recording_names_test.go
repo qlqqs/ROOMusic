@@ -12,6 +12,7 @@ import (
 func nelsonsAlbum(n int) (catalog.CurationEvidence, sources.Release) {
 	e, r := recordingNamesAlbum(n)
 	e.Title, e.Artist, e.CatalogNumber = "Beethoven: Complete Symphonies", "Wiener Philharmoniker / Andris Nelsons", "483 7071"
+	e.AlbumArtist = e.Artist
 	r.Title, r.Group.Title = "Complete Symphonies", "Complete Symphonies"
 	r.Labels[0].CatalogNumber = "UCCG-40091"
 	r.Artists = []sources.Credit{
@@ -33,19 +34,27 @@ func recordingNamesAlbum(n int) (catalog.CurationEvidence, sources.Release) {
 	return e, r
 }
 
-func albumAcoustIDSnapshot(e catalog.CurationEvidence, r sources.Release) MatchSnapshot {
-	snapshot := MatchSnapshot{Method: "acoustid", RecordingIDs: make(map[string]map[string]bool, len(e.Tracks))}
-	for i, local := range e.Tracks {
-		snapshot.RecordingIDs[local.ID] = map[string]bool{r.Media[0].Tracks[i].RecordingID: true}
+func albumRecordingSnapshot(method string, sampled []catalog.CurationTrack, r sources.Release) MatchSnapshot {
+	snapshot := MatchSnapshot{Version: 1, Method: method, CandidateSetComplete: true, RecordingIDs: make(map[string]map[string]bool, len(sampled))}
+	for _, local := range sampled {
+		remote := r.Media[local.Disc-1].Tracks[local.Position-1]
+		snapshot.RecordingIDs[local.ID] = map[string]bool{remote.RecordingID: true}
 	}
 	return snapshot
 }
 
+func albumAcoustIDSnapshot(e catalog.CurationEvidence, r sources.Release) MatchSnapshot {
+	return albumRecordingSnapshot("acoustid", sampleFour(e.SortedTracks()), r)
+}
+
 func TestAlbumProvenRecordingNames(t *testing.T) {
 	t.Run("Nelsons", func(t *testing.T) {
-		e, r := nelsonsAlbum(4)
+		e, r := nelsonsAlbum(44)
 		got := decideAlbum(e, "acoustid", []sources.Release{r}, albumAcoustIDSnapshot(e, r))
 		wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, "title_artist_mismatch", "catalog_mismatch")
+		if !got.reviewEdition() {
+			t.Fatal("目录号不同应标记版本存疑")
+		}
 	})
 	t.Run("Egorov", func(t *testing.T) {
 		e, r := recordingNamesAlbum(6)
@@ -101,17 +110,50 @@ func TestAlbumProvenRecordingNames(t *testing.T) {
 			e.Tracks[i].CueISRC = code
 			r.Media[0].Tracks[i].ISRCs = []string{code}
 		}
-		got := DecideAlbum(e, "isrc", []sources.Release{r})
+		snapshot := albumRecordingSnapshot("isrc", e.Tracks, r)
+		got := decideAlbum(e, "isrc", []sources.Release{r}, snapshot)
 		wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, "barcode_mismatch", "title_mismatch")
+		delete(snapshot.RecordingIDs, e.Tracks[2].ID)
+		requireAlbumBlockedBy(t, decideAlbum(e, "isrc", []sources.Release{r}, snapshot), "title_mismatch")
 	})
+}
+
+func TestAlbumProvenRecordingNamesISRCSample(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		positions  []int
+		wantProven bool
+	}{
+		{"只有四首带码且全部吻合", []int{2, 3, 5, 6}, true},
+		{"只有三首带码且全部吻合", []int{2, 3, 5}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, r := nelsonsAlbum(6)
+			var tagged []catalog.CurationTrack
+			for _, pos := range tc.positions {
+				code := fmt.Sprintf("JPABC130%04d", pos)
+				track := &e.Tracks[pos-1]
+				track.Identifiers["isrc"] = []string{code}
+				r.Media[0].Tracks[pos-1].ISRCs = []string{code}
+				tagged = append(tagged, *track)
+			}
+			snapshot := albumRecordingSnapshot("isrc", tagged, r)
+			got := decideAlbum(e, "isrc", []sources.Release{r}, snapshot)
+			if tc.wantProven {
+				wantSoftAlbumMatch(t, got, "release_group", r.Group.ID, "title_artist_mismatch", "catalog_mismatch")
+				return
+			}
+			requireAlbumBlockedBy(t, got, "title_artist_mismatch")
+		})
+	}
 }
 
 func TestAlbumProvenRecordingNamesKeepConflicts(t *testing.T) {
 	for _, name := range []string{
-		"少一首声纹", "声纹与曲表冲突", "仅作曲家同名", "标题无关联", "外部合辑", "名字查询",
+		"少一首声纹", "一首声纹结果为空", "声纹与曲表冲突", "非抽样曲目不能补足", "仅作曲家同名", "标题无关联", "外部合辑", "名字查询",
 	} {
 		t.Run(name, func(t *testing.T) {
-			e, r := nelsonsAlbum(4)
+			e, r := nelsonsAlbum(44)
 			snapshot := albumAcoustIDSnapshot(e, r)
 			method := "acoustid"
 			want := []string{"title_artist_mismatch"}
@@ -119,11 +161,16 @@ func TestAlbumProvenRecordingNamesKeepConflicts(t *testing.T) {
 			switch name {
 			case "少一首声纹":
 				delete(snapshot.RecordingIDs, last)
+			case "一首声纹结果为空":
+				snapshot.RecordingIDs[last] = map[string]bool{}
 			case "声纹与曲表冲突":
 				snapshot.RecordingIDs[last] = map[string]bool{"different-recording": true}
 				want = append(want, "acoustid_mismatch")
+			case "非抽样曲目不能补足":
+				delete(snapshot.RecordingIDs, last)
+				snapshot.RecordingIDs[e.Tracks[1].ID] = map[string]bool{r.Media[0].Tracks[1].RecordingID: true}
 			case "仅作曲家同名":
-				e.Artist = "Beethoven"
+				e.AlbumArtist = "Beethoven"
 			case "标题无关联":
 				e.Title = "Beethoven: The String Quartets"
 			case "外部合辑":

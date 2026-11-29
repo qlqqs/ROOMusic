@@ -117,8 +117,10 @@ func queryISRCs(t catalog.CurationTrack) []string {
 	})
 }
 
+const recordingSampleSize = 4
+
 func sampleFour[T any](rows []T) []T {
-	if len(rows) <= 4 {
+	if len(rows) <= recordingSampleSize {
 		return rows
 	}
 	last := len(rows) - 1
