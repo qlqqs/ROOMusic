@@ -343,7 +343,8 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 		wrong, known := searchShape(discCounts, len(e.Tracks), *c)
 		if wrong {
 			if !slices.ContainsFunc(cmp.conflicts, func(code string) bool { return !editionDifference(code) }) && !c.Release.Complete {
-				if !e.Classical && partialNames(e, *c.Release) || result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) && sameAlbumNames(e, *c.Release) {
+				same, relaxed := partialAlbumNames(e, *c.Release, c.TrackCount)
+				if relaxed || result.Snapshot.possiblePartialCount(len(e.Tracks), c.TrackCount) && same {
 					partialExact = append(partialExact, i)
 				}
 			}
