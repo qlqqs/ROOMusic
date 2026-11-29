@@ -981,8 +981,11 @@ describe("修改方案", () => {
     expect(card.getByText("贝多芬：第九交响曲").closest("ins")).not.toBeNull();
     expect(card.getByText("（空）").closest("del")).not.toBeNull();
     expect(card.getByText("厂牌")).toBeTruthy();
-    expect(card.getByText("依据（外部资料）：来自 MusicBrainz，本地没有可核对的证据")).toBeTruthy();
-    expect(card.getByText("依据（本地证据）：曲库里已有这位艺人")).toBeTruthy();
+    // 依据是可以展开的一节：标题写来源，等你决定时默认展开。
+    expect(card.getByText("依据（外部资料）").closest("details")?.open).toBe(true);
+    expect(card.getByText("来自 MusicBrainz，本地没有可核对的证据")).toBeTruthy();
+    expect(card.getByText("依据（本地证据）")).toBeTruthy();
+    expect(card.getByText("曲库里已有这位艺人")).toBeTruthy();
     expect(card.getAllByText("不可撤销")).toHaveLength(1);
     expect(card.getByRole("checkbox", { name: "这次对话里，修正专辑信息不再问我" })).toBeTruthy();
     // 不可撤销的修改每次都要确认，没有“不再问我”。
@@ -1067,7 +1070,9 @@ describe("修改方案", () => {
     const stream = state.decisions[0]?.stream;
     stream?.send("tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "call-2", status: "succeeded", output: { operation_id: operationId }, truncated: false, untrusted: false } });
     stream?.send("tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "call-3", status: "failed", output: null, truncated: false, untrusted: false, error_code: "revision_conflict" } });
-    expect(await card.findByText("没有执行：内容已被改过")).toBeTruthy();
+    expect(await card.findByText("没有执行")).toBeTruthy();
+    // 原因下面写怎么办。
+    expect(card.getByText("内容已被改过").textContent).toBe("内容已被改过生成方案之后对象被别处改过。让管家重新读取后再做这一项。");
     expect(card.getAllByRole("button", { name: /^撤销/ })).toHaveLength(1);
     state.nextRevertResponse = jsonResponse(409, { error: { code: "revert_conflict", message: "之后又有修改" }, request_id: "fake-request" });
     await userEvent.click(card.getByRole("button", { name: /^撤销/ }));

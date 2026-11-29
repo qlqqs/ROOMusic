@@ -16,9 +16,35 @@
   min-width: 0;
 }
 
+/* 曲目下方的区块（取值来历、外部识别、修改记录）：区块之间留出与页面区块相同的间距，分隔线在各区块顶上。 */
+.below {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.below:empty {
+  display: none;
+}
+
+/*
+ * 两列时侧栏跨两行，下方区块排在曲目正下方、与曲目同宽。第二行是 1fr：侧栏比曲目高时多出的高度只落在第二行，
+ * 不会把曲目那一行撑高、在曲目和下方区块之间留出空白。
+ */
 @container (min-width: 720px) {
   .columns {
     grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+    grid-template-rows: auto 1fr;
+  }
+
+  .aside {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .below {
+    grid-column: 1;
+    grid-row: 2;
   }
 
   /* 侧栏没有内容（没有发行信息、制作人员，也没有选中曲目）时曲目表占满宽度，不留一条空栏。 */

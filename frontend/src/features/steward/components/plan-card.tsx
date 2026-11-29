@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { ArrowRight, Ban, Check, ChevronRight, Clock, Minus, type LucideIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { describeFailure, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
 import { Button, Notice, TextField, VisuallyHidden } from "../../../shared/ui";
 import { operationIdOf, type PlanItemDTO } from "../api/decoders";
@@ -68,31 +69,35 @@ function metaOf(entry: PlanEntry): string {
   }
 }
 
-type Outcome = { tone: "done" | "pending" | "skipped" | "failed"; text: string; operationId: string | null };
+type Outcome = { tone: "done" | "pending" | "skipped" | "failed"; label: string; reason: string | null; operationId: string | null };
 
 /**
  * 一项的结果：作废的是未执行；已决定的看过程里对应条目的状态。还没有结果时：没接受的是“未选”，接受了的在回答中是“正在执行”，
  * 不在回答中（停止或服务重启之后）是“还没执行”。
  */
 function outcomeOf(entry: PlanEntry, item: PlanItemDTO, step: StepItem | undefined, busy: boolean): Outcome {
-  if (entry.phase === "superseded") return { tone: "skipped", text: "未执行", operationId: null };
+  const plain = (tone: Outcome["tone"], label: string, reason: string | null = null): Outcome => ({ tone, label, reason, operationId: null });
+  if (entry.phase === "superseded") return plain("skipped", "未执行", "方案已作废");
   const accepted = entry.accepted?.includes(item.id) === true;
   switch (step?.status) {
     case "succeeded":
-      return { tone: "done", text: "已执行", operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
+      return { tone: "done", label: "已执行", reason: null, operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
     case "failed":
-      if (step.errorCode === "declined_by_user") return { tone: "skipped", text: "未选", operationId: null };
-      if (step.errorCode === "not_executed") return { tone: "skipped", text: "未执行", operationId: null };
-      return { tone: "failed", text: `没有执行：${toolFailureOf(step.errorCode)}`, operationId: null };
+      if (step.errorCode === "declined_by_user") return plain("skipped", "未选");
+      if (step.errorCode === "not_executed") return plain("skipped", "未执行");
+      return plain("failed", "没有执行", toolFailureOf(step.errorCode));
     case "running":
-      return { tone: "pending", text: "正在执行", operationId: null };
+      return plain("pending", "正在执行");
     default:
-      if (!accepted) return { tone: "skipped", text: "未选", operationId: null };
-      return { tone: "pending", text: busy ? "正在执行" : "还没执行", operationId: null };
+      if (!accepted) return plain("skipped", "未选");
+      return plain("pending", busy ? "正在执行" : "还没执行");
   }
 }
 
-/** 字段的旧值（删除线）与新值；读屏听到“原来”“改为”。值来自曲库，只按文本节点渲染。 */
+/**
+ * 字段的旧值与新值，一项一行：字段名在左（多项时左缘对齐），“旧值 → 新值”在右，旧值次要色加删除线；读屏听到“原来”“改为”。
+ * 值来自曲库，只按文本节点渲染。
+ */
 function Changes({ item }: { item: PlanItemDTO }) {
   if (item.changes.length === 0) return null;
   return (
@@ -105,6 +110,7 @@ function Changes({ item }: { item: PlanItemDTO }) {
               <VisuallyHidden>原来</VisuallyHidden>
               <span>{planValueText(change.before)}</span>
             </del>
+            <ArrowRight className={styles.arrow} size={13} aria-hidden="true" />
             <ins>
               <VisuallyHidden>改为</VisuallyHidden>
               <span>{planValueText(change.after)}</span>
@@ -116,7 +122,25 @@ function Changes({ item }: { item: PlanItemDTO }) {
   );
 }
 
-export function ItemBody({ item, labelFor }: { item: PlanItemDTO; labelFor?: string }) {
+/** 可以展开的一段说明（依据、审查意见）：标题一行，正文是模型写的原文，只按文本节点渲染。 */
+export function Note({ title, children, open = false, tone }: { title: ReactNode; children: ReactNode; open?: boolean; tone?: "risk" }) {
+  return (
+    <details className={styles.fold} open={open} data-tone={tone}>
+      <summary>
+        <ChevronRight className={styles.chevron} size={13} aria-hidden="true" />
+        {title}
+      </summary>
+      <div className={styles.foldBody}>{children}</div>
+    </details>
+  );
+}
+
+/**
+ * 一项修改：第一行是要做的事（工具名），下面一行是对象（专辑、曲目或艺人）；再下面是改动（旧值 → 新值）与可以展开的依据。
+ * 给了 labelFor 时前两行是勾选框的 label，读屏名是“工具名 对象”。basisOpen：依据默认展开（还要人决定的项）。
+ * result：没有执行的原因与怎么办，排在改动之后、依据之前（先看结论，再看依据）。
+ */
+export function ItemBody({ item, labelFor, basisOpen = false, result }: { item: PlanItemDTO; labelFor?: string; basisOpen?: boolean; result?: ReactNode }) {
   const { label } = toolLabelOf(item.tool, item.label);
   const what = (
     <>
@@ -126,15 +150,16 @@ export function ItemBody({ item, labelFor }: { item: PlanItemDTO; labelFor?: str
   return (
     <div className={styles.body}>
       <div className={styles.what}>
-        {labelFor === undefined ? <span>{what}</span> : <label htmlFor={labelFor}>{what}</label>}
-        {item.revertible ? null : <span className={styles.irreversible}>不可撤销</span>}
-        {item.sensitive === true ? <span className={styles.irreversible}>需要你本人确认</span> : null}
+        {labelFor === undefined ? <span className={styles.whatText}>{what}</span> : <label htmlFor={labelFor} className={styles.whatText}>{what}</label>}
+        {item.revertible ? null : <span className={styles.badge}>不可撤销</span>}
+        {item.sensitive === true ? <span className={styles.badge}>需要你本人确认</span> : null}
       </div>
       <Changes item={item} />
+      {result}
       {item.basis === undefined || item.basis === null ? null : (
-        <p className={styles.why}>
-          依据（{basisSourceLabel(item.basis.source)}）：{item.basis.note}
-        </p>
+        <Note title={`依据（${basisSourceLabel(item.basis.source)}）`} open={basisOpen}>
+          {item.basis.note}
+        </Note>
       )}
     </div>
   );
@@ -192,7 +217,7 @@ function PendingItem({ conversationId, entry, item, disabled, values, onValue }:
         }}
       />
       <div className={styles.body}>
-        <ItemBody item={item} labelFor={id} />
+        <ItemBody item={item} labelFor={id} basisOpen />
         <UserFields item={item} values={values} disabled={disabled} onChange={onValue} />
       </div>
     </li>
@@ -228,25 +253,63 @@ export function RevertControl({ label, state, onRevert }: { label: string; state
   );
 }
 
+/** 没有执行时下一步怎么办（按错误码）；没有登记的只写原因。 */
+const failureHints: Readonly<Record<string, string>> = {
+  revision_conflict: "生成方案之后对象被别处改过。让管家重新读取后再做这一项。",
+  issue_changed: "扫描改变了这个问题。让管家重新读取后再核对。",
+  rejected_by_review: "审查认为不该这样改，原因见审查意见。需要的话可以换个说法再让管家整理。",
+  escalated_to_human: "交给管理员在元数据页处理。",
+  review_unavailable: "可以重新审查，或者自己确认。",
+  user_values_expired: "请让管家重新发起这一项。",
+};
+
+export function failureHintOf(code: string | null): string | null {
+  return code === null ? null : (failureHints[code] ?? null);
+}
+
+const outcomeIcons: Readonly<Record<Outcome["tone"], LucideIcon>> = { done: Check, pending: Clock, skipped: Minus, failed: Ban };
+
+/** 结果一行：左边是状态（图标与一两个字），中间是这一项，右边是撤销；没执行时状态下面写原因，正文下面写怎么办。 */
+export function OutcomeStatus({ tone, label }: { tone: Outcome["tone"]; label: string }) {
+  const Icon = outcomeIcons[tone];
+  return (
+    <span className={styles.status} data-tone={tone}>
+      <Icon size={14} aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
 type ResultItemProps = { entry: PlanEntry; item: PlanItemDTO; step: StepItem | undefined; busy: boolean; onRevert: (operationId: string, key: string | null) => void };
 
 function ResultItem({ entry, item, step, busy, onRevert }: ResultItemProps) {
   const showOutcome = entry.phase === "decided" || entry.phase === "superseded";
   const outcome = showOutcome ? outcomeOf(entry, item, step, busy) : null;
   const operationId = outcome?.operationId ?? null;
+  const hint = outcome?.tone === "failed" ? failureHintOf(step?.errorCode ?? null) : null;
   return (
-    <li className={styles.item} data-static="">
+    <li className={styles.item} data-static="" data-outcome={outcome === null ? undefined : ""}>
+      {outcome === null ? null : <OutcomeStatus tone={outcome.tone} label={outcome.label} />}
       <div className={styles.body}>
-        <ItemBody item={item} />
-        {outcome === null ? null : (
-          <div className={styles.outcome} data-tone={outcome.tone}>
-            <span>{outcome.text}</span>
-            {item.revertible && operationId !== null ? (
-              <RevertControl label={`${toolLabelOf(item.tool, item.label).label} ${item.target}`} state={entry.reverts.get(item.id)} onRevert={(key) => onRevert(operationId, key)} />
-            ) : null}
-          </div>
-        )}
+        <ItemBody
+          item={item}
+          result={
+            outcome?.reason === undefined || outcome.reason === null ? null : (
+              <p className={styles.failure} data-tone={outcome.tone}>
+                {outcome.reason}
+                {hint === null ? null : <span className={styles.hint}>{hint}</span>}
+              </p>
+            )
+          }
+        />
       </div>
+      {outcome === null ? null : (
+        <span className={styles.actions}>
+          {item.revertible && operationId !== null ? (
+            <RevertControl label={`${toolLabelOf(item.tool, item.label).label} ${item.target}`} state={entry.reverts.get(item.id)} onRevert={(key) => onRevert(operationId, key)} />
+          ) : null}
+        </span>
+      )}
     </li>
   );
 }

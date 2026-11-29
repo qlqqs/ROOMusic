@@ -1,4 +1,4 @@
-import { Repeat, Square } from "lucide-react";
+import { Globe, PenLine, Repeat, Scale, ScanLine, Square, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -10,6 +10,7 @@ import { Caution, redoFailureMessages } from "./redo-actions";
 import styles from "./redo.module.css";
 
 const stageName: Record<RedoStage, string> = { scan: "程序扫描", corrections: "模型修正", query: "外部查询", judgement: "模型判断" };
+const stageIcon: Record<RedoStage, LucideIcon> = { scan: ScanLine, corrections: PenLine, query: Globe, judgement: Scale };
 const stageUnit: Record<RedoStage, string> = { scan: "", corrections: "个目录", query: "张", judgement: "项" };
 const modeName: Record<RedoRunMode, string> = { keep_settled: "已定的不动", redo_settled: "已定的也重来" };
 
@@ -64,8 +65,12 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
           <ol className={styles.stages} aria-label="依次执行">
             {(["scan", "corrections", "query", "judgement"] as const).map((stage) => {
               const { scope, skipped } = stageScope(stage, shown, data);
+              const Icon = stageIcon[stage];
               return (
                 <li key={stage} className={styles.stage} data-skipped={skipped ? "" : undefined}>
+                  <span className={styles.stageIcon} aria-hidden="true">
+                    <Icon size={14} />
+                  </span>
                   <span className={styles.stageName}>{stageName[stage]}</span>
                   <span className={styles.stageScope}>{scope}</span>
                 </li>

@@ -1,16 +1,39 @@
-/* 红色警告：写明后果，放在确认框正文的最后。 */
-.caution {
+/* 主句：数量放大在前，单位与说明接在后面；窄时说明换到下一行。 */
+.lead {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.figure {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.figure strong {
+  color: var(--text-primary);
+  font-size: var(--fs-24);
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1.1;
+}
+
+/* 红色警告：浅红底、细边的提示块，写明后果，放在确认框正文的最后。 */
+.caution {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: 2px solid var(--color-warning);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 28%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-warning) 6%, transparent);
   color: var(--color-warning);
 }
 
 .caution svg {
-  flex: none;
   margin-top: 3px;
 }
 
@@ -41,6 +64,7 @@
 
 .choice:has(input:checked) {
   border-color: var(--color-accent);
+  background: var(--color-selected);
 }
 
 .choice:has(input:focus-visible) {
@@ -68,39 +92,63 @@
   color: var(--text-secondary);
 }
 
-/* 全库重扫的阶段：按执行顺序，跳过的一步写原因。 */
+/*
+ * 全库重扫的阶段：竖向时间线，按执行顺序。每步一个小圆标（图标与全库处理表的行首一致），步骤之间一条细线相连；
+ * 名称在左、范围在右。跳过的一步圆标虚线、文字次要色，范围写“跳过：原因”。
+ */
 .stages {
   display: grid;
-  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
-  counter-reset: stage;
 }
 
 .stage {
+  position: relative;
   display: grid;
-  grid-template-columns: 1.5rem 6rem minmax(0, 1fr);
-  column-gap: var(--space-2);
-  align-items: baseline;
-  counter-increment: stage;
+  grid-template-columns: 28px 5.5rem minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: center;
+  padding-block: var(--space-1);
 }
 
-.stage::before {
+/* 连线：从这一步的圆标底部到下一步的圆标顶部。 */
+.stage + .stage::before {
+  position: absolute;
+  top: calc(-1 * var(--space-1) - 2px);
+  left: 13.5px;
+  width: 1px;
+  height: calc(2 * var(--space-1) + 4px);
+  background: var(--color-divider);
+  content: "";
+}
+
+.stageIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-divider);
+  border-radius: 50%;
+  background: var(--color-bg);
   color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-  content: counter(stage);
 }
 
 .stageName {
   font-weight: 600;
 }
 
+.stageScope {
+  font-variant-numeric: tabular-nums;
+}
+
+.stage[data-skipped] .stageIcon {
+  border-style: dashed;
+  border-color: var(--color-neutral-400);
+}
+
 .stage[data-skipped] .stageName,
 .stage[data-skipped] .stageScope {
   color: var(--text-secondary);
-}
-
-.stageScope {
-  font-variant-numeric: tabular-nums;
 }

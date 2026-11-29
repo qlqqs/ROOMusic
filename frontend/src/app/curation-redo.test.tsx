@@ -72,7 +72,7 @@ describe("全库处理：单独重做各环节", () => {
     expect(api.requestsTo("POST", `${base}/corrections/redo`)).toHaveLength(0);
 
     preview.resolve();
-    expect(await dialog.findByText("7 个目录交给模型重新修正，排在平时的整理之后。")).toBeTruthy();
+    expect((await dialog.findByText("交给模型重新修正，排在平时的整理之后。")).closest("p")?.textContent).toBe("7 个目录交给模型重新修正，排在平时的整理之后。");
     expect(confirm.disabled).toBe(false);
     await user.click(confirm);
     const table = await processing();
@@ -90,7 +90,7 @@ describe("全库处理：单独重做各环节", () => {
     renderApp({ path: "/settings/library" });
 
     const dialog = await openDialog(user, "全部重新修正");
-    await dialog.findByText(/^7 个目录/);
+    await dialog.findByText("交给模型重新修正，排在平时的整理之后。");
     curation.redo.run = scanRun();
     await user.click(dialog.getByRole("button", { name: "全部重新修正" }));
 
@@ -116,7 +116,7 @@ describe("全库处理：单独重做各环节", () => {
     // 全部重做后刷新时，后台又有目录搁置，可以再次只处理搁置项。
     curation.corrections.progress.shelved = 1;
     const dialog = await openDialog(user, "全部重新修正");
-    await dialog.findByText(/^7 个目录/);
+    await dialog.findByText("交给模型重新修正，排在平时的整理之后。");
     await user.click(dialog.getByRole("button", { name: "全部重新修正" }));
     expect(await table.findByText(redoNotice)).toBeTruthy();
     expect(table.queryByText(retryNotice)).toBeNull();
@@ -134,7 +134,7 @@ describe("全库处理：单独重做各环节", () => {
     renderApp({ path: "/settings/library" });
 
     const dialog = await openDialog(user, "全部重新查询");
-    expect(await dialog.findByText(/^11 张专辑重新向外部资料库查询/)).toBeTruthy();
+    expect((await dialog.findByText(/^重新向外部资料库查询/)).closest("p")?.textContent).toMatch(/^11 张专辑重新向外部资料库查询/);
     expect(dialog.getByText(/人工选定、驳回的，管家写的和靠模型找到的 4 张不动/)).toBeTruthy();
     const warning = dialog.getByText(/已经确定的匹配也会重查，可能换成别的版本.*要很久/);
     expect(warning.closest("p")?.classList.contains(redoStyles.caution ?? "")).toBe(true);

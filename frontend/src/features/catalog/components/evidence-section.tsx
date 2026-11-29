@@ -9,7 +9,6 @@ import { digestProvenance, type DigestRow, type DigestSide, type FilledItem } fr
 import { EvidenceSourceButton } from "./evidence-source";
 import styles from "./evidence-section.module.css";
 import { FieldLayerMark } from "./field-mark-tag";
-import { DiffText, diffParts } from "./text-diff";
 
 /** 采用外部写法的按钮由页面按角色给出（catalog 不发写请求）：names 是这一行能采用的写法，label 是按钮的读屏名与提示。 */
 export type RenderAdoptNames = (context: { release: ReleaseDetailDTO; names: readonly MusicBrainzNameDTO[]; label: string }) => ReactNode;
@@ -48,63 +47,68 @@ function ExtraTag({ row }: { row: DigestRow }) {
   );
 }
 
-function Value({ side, parts, mark, prefix }: { side: DigestSide; parts: ReturnType<typeof diffParts>[number] | null; mark: "accent" | "muted"; prefix: string }) {
+/**
+ * 一边的值：固定三段——对勾位（页面正在显示的那一边是绿勾，另一边留空）、文字、来源标记与“另有几首”；
+ * 按第一行顶部对齐，多行的值不会把标记挤进段落中间，两边的文字左缘在各行对齐。
+ */
+function Value({ side, prefix, extra, note }: { side: DigestSide | null; prefix: string; extra?: ReactNode; note?: ReactNode }) {
   return (
-    <>
-      <VisuallyHidden>{prefix}：</VisuallyHidden>
-      {parts === null ? <span className={styles.plain}>{side.text}</span> : <DiffText parts={parts} mark={mark} />}
-      {side.layer === "external" || side.layer === "scan" ? null : <FieldLayerMark layer={{ layer: side.layer, source: side.source }} />}
-      {side.shown ? <VisuallyHidden>（页面显示的是这个）</VisuallyHidden> : null}
-    </>
+    <span className={styles.value} data-shown={side?.shown === true ? "" : undefined}>
+      <span className={styles.mark} aria-hidden="true">
+        {side?.shown === true ? <Check size={14} strokeWidth={2.5} /> : null}
+      </span>
+      <span className={styles.text}>
+        <VisuallyHidden>{prefix}：</VisuallyHidden>
+        {side === null ? (
+          <>
+            <span className={styles.empty} aria-hidden="true">—</span>
+            {note ?? <VisuallyHidden>没有值</VisuallyHidden>}
+          </>
+        ) : (
+          side.text
+        )}
+        {side?.shown === true ? <VisuallyHidden>（页面显示的是这个）</VisuallyHidden> : null}
+      </span>
+      <span className={styles.meta}>
+        {side === null || side.layer === "external" || side.layer === "scan" ? null : <FieldLayerMark layer={{ layer: side.layer, source: side.source }} />}
+        {extra}
+      </span>
+    </span>
   );
 }
 
 function CompareRow({ release, row, isAdmin, mixed, renderAdopt }: { release: ReleaseDetailDTO; row: DigestRow; isAdmin: boolean; mixed: boolean; renderAdopt: RenderAdoptNames | undefined }) {
-  const differ = row.local !== null && row.external !== null;
-  // 逐字标出的只有短文字（名字、标题）；列表类的值两边分类法不同，逐字比没有意义。
-  const parts = differ && row.local !== null && row.external !== null && !row.local.text.includes("、") && !row.external.text.includes("、") ? diffParts(row.local.text, row.external.text) : null;
   const names = isAdmin && renderAdopt !== undefined ? adoptableNames(release, row) : [];
   const externalName = externalSourceName(row.external?.source);
   const adoptLabel = row.target === "track" && row.count > 1 ? `${formatCount(row.count)} 首都采用${externalName}的写法` : `采用${externalName}的写法`;
+  const rejected = row.local === null && row.rejected !== undefined ? <span className={styles.rejected}>{layerReasonLabel(row.rejected)}</span> : null;
   return (
     <li className={styles.row}>
       <span className={styles.field}>
         {rowLabel(row)}
         {row.target === "track" ? <span className={styles.count}>{formatCount(row.count)} 首</span> : null}
       </span>
-      <span className={styles.value} data-shown={row.local?.shown === true ? "" : undefined}>
-        {row.local === null ? (
+      <Value
+        side={row.local}
+        prefix="本地"
+        note={rejected}
+        extra={row.extra > 0 ? <ExtraTag row={row} /> : null}
+      />
+      <span className={styles.adopt}>{names.length > 0 && renderAdopt !== undefined ? renderAdopt({ release, names, label: adoptLabel }) : null}</span>
+      <Value
+        side={row.external}
+        prefix={externalName}
+        extra={
           <>
-            <VisuallyHidden>本地：</VisuallyHidden>
-            <span className={styles.empty} aria-hidden="true">—</span>
-            {row.rejected === undefined ? <VisuallyHidden>没有值</VisuallyHidden> : <span className={styles.rejected}>{layerReasonLabel(row.rejected)}</span>}
+            {mixed && row.external !== null ? <span className={styles.source}>{externalName}</span> : null}
+            {isAdmin ? (
+              <span className={styles.sourceButton}>
+                <EvidenceSourceButton releaseId={release.id} field={row.field} trackId={row.trackIds[0]} />
+              </span>
+            ) : null}
           </>
-        ) : (
-          <Value side={row.local} parts={parts === null ? null : parts[0]} mark="muted" prefix="本地" />
-        )}
-        {row.extra > 0 ? <ExtraTag row={row} /> : null}
-      </span>
-      <span className={styles.adopt}>
-        {names.length > 0 && renderAdopt !== undefined ? renderAdopt({ release, names, label: adoptLabel }) : null}
-      </span>
-      <span className={styles.value} data-shown={row.external?.shown === true ? "" : undefined}>
-        {row.external === null ? (
-          <span className={styles.empty}>
-            <VisuallyHidden>外部资料：没有值</VisuallyHidden>
-            <span aria-hidden="true">—</span>
-          </span>
-        ) : (
-          <>
-            {mixed ? <span className={styles.source}>{externalName}</span> : null}
-            <Value side={row.external} parts={parts === null ? null : parts[1]} mark="accent" prefix={externalName} />
-          </>
-        )}
-        {isAdmin ? (
-          <span className={styles.sourceButton}>
-            <EvidenceSourceButton releaseId={release.id} field={row.field} trackId={row.trackIds[0]} />
-          </span>
-        ) : null}
-      </span>
+        }
+      />
     </li>
   );
 }
@@ -127,7 +131,7 @@ function FilledChip({ item }: { item: FilledItem }) {
 /**
  * 详情底部折叠的“取值来历”：只列需要看的字段，按“本地 / 外部资料”左右对照（列头只写一次）。
  * - 列出：本地与外部资料显示不同的、本地值被拒用的、人工或模型改过的；曲目层同一字段合成一行，写曲目数，不逐首列出。
- * - 不同的字加下划线：本地一边灰色，外部一边金色；小金点标出页面正在显示的那一边。
+ * - 两边只写值，不逐字标差异；页面正在显示的那一边前面是绿勾、文字用主色，另一边用次要色。
  * - 管理员：中间是“采用外部写法”（按钮由页面给出），外部一边末尾是出处（按需读取逐层依据）。
  * - 底部浅色带：外部补上的字段（本地没有值）与各层一致的项数。
  * 所有登录用户都能读；非管理员没有采用与出处。换版本时（key）回到折叠。

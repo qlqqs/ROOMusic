@@ -3,13 +3,13 @@
   font-size: var(--fs-13);
 }
 
-/* 对照表：每一行各自一个网格（列宽相同），不依赖跨行的自动排位。 */
+/* 对照表：每一行各自一个网格（列宽相同），不依赖跨行的自动排位；各格按第一行顶部对齐。 */
 .head,
 .row {
   display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr) 2.75rem minmax(0, 1fr);
-  column-gap: var(--space-2);
-  align-items: center;
+  grid-template-columns: 7.5rem minmax(0, 1fr) 2.75rem minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: start;
 }
 
 .head {
@@ -18,9 +18,10 @@
   font-size: var(--fs-12);
 }
 
+/* 列头与值的文字左缘对齐：让过对勾位（16px）与它后面的间距。 */
 .head > span:nth-child(2),
 .head > span:nth-child(4) {
-  padding-left: 14px;
+  padding-left: calc(16px + var(--space-2));
 }
 
 .rows {
@@ -30,9 +31,9 @@
 }
 
 .row {
-  min-height: 56px;
-  padding: var(--space-2) 0;
+  padding: var(--space-3) 0;
   border-top: 1px solid var(--color-divider);
+  line-height: 1.6;
 }
 
 .row:hover {
@@ -56,38 +57,48 @@
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
+  line-height: 1.5;
 }
 
-/* 一边的值：小金点标出页面正在显示的那一边，另一边是次要文字色。 */
+/* 一边的值：对勾位 | 文字 | 标记。页面正在显示的那一边文字用主色、前面是绿勾，另一边用次要色。 */
 .value {
-  display: flex;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  align-items: start;
   min-width: 0;
-  align-items: center;
-  gap: var(--space-2);
   color: var(--text-secondary);
-}
-
-.value::before {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  content: "";
 }
 
 .value[data-shown] {
   color: var(--text-primary);
 }
 
-.value[data-shown]::before {
-  background: var(--color-accent);
+.mark {
+  display: flex;
+  align-items: center;
+  height: 1.6em;
+  color: var(--color-success);
 }
 
-.plain {
+.text {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.6em;
+}
+
+.meta:empty {
+  display: none;
+}
+
 .empty {
+  margin-right: var(--space-2);
   color: var(--color-neutral-500);
 }
 
@@ -118,7 +129,7 @@
 
 /* 出处按钮：指针设备上悬停或聚焦这一行时才出现，触屏上一直显示。 */
 .sourceButton {
-  margin-left: auto;
+  display: inline-flex;
 }
 
 @media (hover: hover) {
@@ -127,10 +138,11 @@
   }
 }
 
-/* 中间一列：圆形的“采用”按钮（页面给出的按钮放在这里）。 */
+/* 中间一列：圆形的“采用”按钮（页面给出的按钮放在这里），与第一行文字居中对齐。 */
 .adopt {
   display: flex;
   justify-content: center;
+  margin-top: calc((1.6em - 30px) / 2);
 }
 
 .adopt button {

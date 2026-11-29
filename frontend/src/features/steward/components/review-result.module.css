@@ -48,9 +48,9 @@
 
 .row {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) auto;
+  grid-template-columns: 6.5em minmax(0, 1fr) auto;
   gap: var(--space-1) var(--space-3);
-  align-items: baseline;
+  align-items: start;
   padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--color-divider);
   font-size: var(--fs-13);
@@ -65,35 +65,43 @@
 }
 
 .status[data-tone="done"] {
-  color: var(--color-neutral-800);
+  color: var(--color-success);
 }
 
 .status[data-tone="ask"] {
   color: var(--text-accent);
 }
 
-.status[data-tone="no"],
+.status[data-tone="no"] {
+  color: var(--color-warning);
+}
+
 .status[data-tone="pending"] {
   color: var(--text-secondary);
 }
 
 .main {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
-.detail,
-.reason {
+/* 没有执行或转给管理员的原因，下面一行是怎么办。 */
+.detail {
+  display: grid;
+  gap: 2px;
+  margin: 0;
   color: var(--text-secondary);
   font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
 
-.reason {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px var(--space-2);
+.detail[data-tone="no"] {
+  color: var(--color-warning);
+}
+
+.hint {
+  color: var(--text-secondary);
 }
 
 .policy {
@@ -101,6 +109,10 @@
 }
 
 .risk {
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+  border-radius: 999px;
   color: var(--color-warning);
 }
 

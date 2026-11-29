@@ -13,6 +13,18 @@ export const redoFailureMessages = {
   model_unavailable: "整理模型现在用不了。",
 } as const;
 
+/** 确认框的主句：涉及的数量放大写在前面，单位与要做的事接在后面。 */
+export function Lead({ count, unit, children }: { count: number; unit: string; children: ReactNode }) {
+  return (
+    <p className={styles.lead}>
+      <span className={styles.figure}>
+        <strong>{formatCount(count)}</strong> {unit}
+      </span>
+      <span>{children}</span>
+    </p>
+  );
+}
+
 /** 红色警告：写明后果，排在确认框正文最后。 */
 export function Caution({ children }: { children: ReactNode }) {
   return (
@@ -72,8 +84,8 @@ export function useRedoCorrectionsAction(block: string | null, resetRetry: () =>
           <PreviewState preview={preview} />
         ) : (
           <>
-            <p>{formatCount(data.corrections.scopes)} 个目录交给模型重新修正，排在平时的整理之后。</p>
-            <p>新结果出来前，页面照常显示原来的修正；人工改过的不受影响。</p>
+            <Lead count={data.corrections.scopes} unit="个目录">交给模型重新修正，排在平时的整理之后。</Lead>
+            <p className={styles.quiet}>新结果出来前，页面照常显示原来的修正；人工改过的不受影响。</p>
           </>
         )}
       </ConfirmDialog>
@@ -113,7 +125,7 @@ export function useRequeryAllAction(block: string | null, resetRetry: () => void
           <p>{unavailable}。</p>
         ) : (
           <>
-            <p>{formatCount(data.query.all)} 张专辑重新向外部资料库查询，排在平时的整理之后。</p>
+            <Lead count={data.query.all} unit="张专辑">重新向外部资料库查询，排在平时的整理之后。</Lead>
             {data.query.excluded > 0 ? <p className={styles.quiet}>人工选定、驳回的，管家写的和靠模型找到的 {formatCount(data.query.excluded)} 张不动。</p> : null}
             <Caution>已经确定的匹配也会重查，可能换成别的版本；查到别的专辑组时保留原来的匹配，记一条冲突。外部资料库每秒只能查一次，要很久。</Caution>
           </>

@@ -10,6 +10,11 @@ describe("方案卡片的文字", () => {
     ["correction.label", "厂牌"],
     ["issue_review.grouping", "归组冲突"],
     ["ignored:a:b", "重复艺人提示"],
+    // 核对问题的问题标识：曲目级带曲目 ID，专辑级只有类型与字段。
+    ["model_external_mismatch:0392335d-fa40-44ca-b421-4ef423634a31:artist", "曲目艺人：模型修正与外部资料不一致"],
+    ["uncertain:label", "厂牌：拿不准"],
+    ["model_rejected:0392335d-fa40-44ca-b421-4ef423634a31:title", "曲目标题：模型修正被拒"],
+    ["grouping", "归组冲突"],
     ["future_field", "future_field"],
   ])("字段 %s → %s", (field, label) => {
     expect(planFieldLabel(field)).toBe(label);
