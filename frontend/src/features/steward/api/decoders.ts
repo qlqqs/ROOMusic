@@ -279,12 +279,15 @@ const planBasisDecoder = d.object({
  * 改法（展示用，管家提出修改时附带，不参与执行）：keep 保留现值、adopt 改用外部写法、set 改成新值、step 需要用户先做一步。
  * 各字段是模型写的不可信文本，只按文字显示；哪些字段必填由后端校验。
  */
+// 改法的值由后端按数据完整填入，多人署名、列表与结构值可能很长，不用默认的 4096 上限。
+const outcomeValue = d.optional(d.string({ max: 65536 }));
+
 const planOutcomeDecoder = d.object({
   kind: d.oneOf(["keep", "adopt", "set", "step"] as const),
   field: d.optional(d.string()),
-  current: d.optional(d.string()),
-  next: d.optional(d.string()),
-  other: d.optional(d.string()),
+  current: outcomeValue,
+  next: outcomeValue,
+  other: outcomeValue,
   source: d.optional(d.string()),
   step: d.optional(d.string()),
   then: d.optional(d.string()),
