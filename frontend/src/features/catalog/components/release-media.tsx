@@ -268,13 +268,104 @@ function Duration({ seconds }: { seconds: number | null }) {
   );
 }
 
-// 跳到某一张介质：把标题滚到视野里并聚焦（读屏随之读出“第 N 张”），不改地址、不增加历史项。
-function jumpTo(event: MouseEvent<HTMLAnchorElement>, headingId: string) {
-  event.preventDefault();
-  const heading = document.getElementById(headingId);
-  if (heading === null) return;
-  heading.scrollIntoView({ block: "start" });
-  heading.focus({ preventScroll: true });
+function mediumHeadingId(idPrefix: string, index: number): string {
+  return `${idPrefix}-medium-${index}`;
+}
+
+/** 胶囊上的碟号：与分段标题同一规则（有位置用位置），不带碟名，碟名在分段标题与读屏名里。 */
+function mediumNumberLabel(medium: Pick<ReleaseMediumDTO, "position">, index: number): string {
+  return `第 ${medium.position >= 1 ? medium.position : index + 1} 张`;
+}
+
+/**
+ * 跳到每一张碟的胶囊（三张及以上）：一行，放不下时横向滑动；翻曲目时吸在顶栏下面，翻出曲目区就随之离开。
+ * 当前看到的那张（标题已经越过胶囊行的最后一张）金色浅底、带 aria-current，点了的那张在滚到底也排不到顶时仍算当前。
+ * 点一下把标题滚到胶囊行下面并聚焦（读屏随之读出“第 N 张”），不改地址、不增加历史项。
+ * 宽屏滚动的是主内容区、窄屏是窗口，位置都按元素在屏幕上的位置算，所以在捕获阶段监听所有滚动。
+ */
+function MediaJump({ media, idPrefix }: { media: readonly ReleaseMediumDTO[]; idPrefix: string }) {
+  const nav = useRef<HTMLElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const clicked = useRef<number | null>(null);
+  const [current, setCurrent] = useState(0);
+  const [stuck, setStuck] = useState(false);
+  const count = media.length;
+
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const bar = nav.current;
+      if (bar === null) return;
+      const rect = bar.getBoundingClientRect();
+      // 胶囊行是分段列表的第一项：吸住之后它比列表的顶边靠下（滚动区是主内容区还是窗口都一样）。
+      const home = bar.parentElement?.getBoundingClientRect().top ?? rect.top;
+      setStuck(rect.top - home > parseFloat(getComputedStyle(bar).marginTop) + 0.5);
+      let passed = 0;
+      for (let index = 0; index < count; index += 1) {
+        const heading = document.getElementById(mediumHeadingId(idPrefix, index));
+        if (heading !== null && heading.getBoundingClientRect().top <= rect.bottom + 8) passed = index;
+      }
+      const chosen = clicked.current;
+      const chosenTop = chosen === null ? null : document.getElementById(mediumHeadingId(idPrefix, chosen))?.getBoundingClientRect().top;
+      if (chosen !== null && chosenTop !== undefined && chosenTop !== null && chosen > passed && chosenTop < window.innerHeight) setCurrent(chosen);
+      else {
+        clicked.current = null;
+        setCurrent(passed);
+      }
+    };
+    const schedule = () => {
+      if (frame === 0) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    document.addEventListener("scroll", schedule, { capture: true, passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      document.removeEventListener("scroll", schedule, { capture: true });
+      window.removeEventListener("resize", schedule);
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+    };
+  }, [count, idPrefix]);
+
+  // 当前那张滑到胶囊行外面时，只横向挪胶囊行，不动页面。
+  useEffect(() => {
+    const row = list.current;
+    const chip = row?.children[current] as HTMLElement | undefined;
+    if (row === null || chip === undefined) return;
+    if (chip.offsetLeft < row.scrollLeft) row.scrollLeft = chip.offsetLeft;
+    else if (chip.offsetLeft + chip.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = chip.offsetLeft + chip.offsetWidth - row.clientWidth;
+  }, [current]);
+
+  const jump = (event: MouseEvent<HTMLAnchorElement>, index: number) => {
+    event.preventDefault();
+    const heading = document.getElementById(mediumHeadingId(idPrefix, index));
+    if (heading === null) return;
+    clicked.current = index;
+    setCurrent(index);
+    heading.scrollIntoView({ block: "start" });
+    heading.focus({ preventScroll: true });
+  };
+
+  return (
+    <nav ref={nav} aria-label="介质" className={styles.jump} data-stuck={stuck ? "" : undefined}>
+      <ul ref={list} className={styles.jumpList}>
+        {media.map((medium, index) => (
+          <li key={medium.id}>
+            <a
+              href={`#${mediumHeadingId(idPrefix, index)}`}
+              className={styles.jumpChip}
+              aria-label={`${mediumHeading(medium, index)}，${formatCount(medium.tracks.length)} 首`}
+              aria-current={index === current ? "location" : undefined}
+              onClick={(event) => jump(event, index)}
+            >
+              {mediumNumberLabel(medium, index)}
+              <span className={styles.jumpCount}>{formatCount(medium.tracks.length)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
 }
 
 /** 一张介质里的曲目按作品分组后的条目：不属于作品的曲目单独一项，相邻且作品序号相同的曲目合成一项。 */
@@ -356,7 +447,7 @@ function TrackList({ tracks, albumArtist, renderTrackActions, currentTrackId, cu
 }
 
 /**
- * 介质逐段列出：一张时直接是曲目列表，多于一张时每张一个带标题的分段，三张及以上时顶部有“跳到第 N 张”的页内链接。
+ * 介质逐段列出：一张时直接是曲目列表，多于一张时每张一个带标题的分段，三张及以上时顶部有跳到每一张的胶囊（见 MediaJump）。
  * 每个分段用 content-visibility 跳过屏幕外的布局，万首曲目的版本也能流畅滚动；文字都在 DOM 里，页内查找照常可用。
  * 有定位请求时滚到那一行、把焦点放上去并短暂高亮（减少动态效果时不做渐隐动画）。
  */
@@ -400,24 +491,12 @@ export function ReleaseMedia({ media, albumArtist, albumArtistRefs, renderTrackA
   const listProps: TrackListProps = { albumArtist, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying, selectedTrackId, onSelectTrack, located, columns };
   if (only !== undefined && media.length === 1) return <TrackList tracks={only.tracks} {...listProps} />;
 
-  const headingIdOf = (index: number) => `${idPrefix}-medium-${index}`;
+  const headingIdOf = (index: number) => mediumHeadingId(idPrefix, index);
+  const jumpable = media.length >= JUMP_NAV_MIN_MEDIA;
   return (
-    <div className={styles.media}>
+    <div className={styles.media} data-jump={jumpable ? "" : undefined}>
       {/* 两张碟一眼就能看全，碟多了才需要页内跳转。 */}
-      {media.length >= JUMP_NAV_MIN_MEDIA ? (
-        <nav aria-label="介质" className={styles.jump}>
-          <span>跳到</span>
-          <ul className={styles.jumpList}>
-            {media.map((medium, index) => (
-              <li key={medium.id}>
-                <a href={`#${headingIdOf(index)}`} onClick={(event) => jumpTo(event, headingIdOf(index))}>
-                  {mediumHeading(medium, index)}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      ) : null}
+      {jumpable ? <MediaJump media={media} idPrefix={idPrefix} /> : null}
       {media.map((medium, index) => (
         <section key={medium.id} className={styles.medium} aria-labelledby={headingIdOf(index)}>
           <h3 id={headingIdOf(index)} tabIndex={-1} className={styles.heading}>
