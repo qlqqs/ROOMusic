@@ -30,7 +30,7 @@
 
 - `/artists?q=&initial=&role=&sort=album_count&page=`：q 与专辑列表同一个校验；initial 是 A–Z、`kana`、`#`，只在按名字排序时保留；
   role 是九个角色之一；按名字排序是默认、不写；任何筛选改变都回到第 1 页；越界页码替换成末页。按名字排序时按首字母分组显示，按专辑数排序时不分组。
-- `/artists/{id}?albums_page=&appears_page=&track_role=&tracks_page=&names_page=`：专辑、参与的专辑、曲目、名字各自翻页；“参与的专辑”取 `participation=appears_on`（以其他身份参与、不是专辑艺人的组），卡片下写专辑艺人，第 1 页就没有时整栏不出现；曲目栏按七个曲目级角色分栏（`artistTrackRoles`，只列有曲目的角色，没有数据的角色不显示），换角色时曲目回到第 1 页。
+- `/artists/{id}?albums_page=&appears_page=&track_role=&tracks_page=`：专辑、参与的专辑、曲目各自翻页（名字不在地址里，见“又名”）；“参与的专辑”取 `participation=appears_on`（以其他身份参与、不是专辑艺人的组），卡片下写专辑艺人，第 1 页就没有时整栏不出现；曲目栏按七个曲目级角色分栏（`artistTrackRoles`，只列有曲目的角色，没有数据的角色不显示），换角色时曲目回到第 1 页。
   路径不是 UUID 时不发请求、显示“艺人不存在”；详情给出 `redirect_artist_id` 时用替换历史的方式带到现在的艺人页。
 - `/me/favorites?tab=artists`：“我的收藏”的艺人一栏；`/search?artists_page=`：搜索结果的艺人栏页码；`/operations?artist=`：这位艺人的操作记录（与 release、group 取并集）；
   `/artist-candidates?status=&page=`（管理员）：“重复艺人”。`status` 只接受 `ignored`，不传就是待处理；切换时不带页码，回到第一页；
@@ -71,7 +71,7 @@
     以任何身份参与的专辑，每项标出身份，可按专辑名筛选（`q`）、在对话框里翻页，翻页与筛选时已选的保留。
   - 先预览（版本数、曲目数、已分给别人而不动的处数），再确认；预览过时（409 `artist_scope_changed`）自动重新预览。
 - 改名：写一个主名；已经改过时也可以改回最常见的写法。写的名字不在名字列表里时，后端同时补一条手动别名。
-- 名字一节（管理员）：由 app 经插槽 `renderNameAction`、`renderNamesFooter` 传入 governance 的 `ArtistNameActions`、`ArtistAliasForm`，给了插槽时只有一个名字也显示这一节。
+- 又名（页头主名下面一行，`ArtistAliases`）：列出主名以外的写法与手动别名，主名不重复；超过详情给出的数量时行尾“还有 N 个”打开全部名字的对话框（对话框内本地翻页）。管理员由 app 经插槽 `renderName`、`renderAddName` 传入 governance 的 `ArtistNameMenu`（点名字弹出“设为主名”、手动别名另有“删除别名”）与 `ArtistAddName`（行尾加号原处展开输入框，回车添加、Esc 收起）；给了添加插槽时没有别名也显示这一行。主名改回自动选择在“更多”的“修改主名…”。
   不是默认名称的名字行尾有星形“设为默认名称”；手动别名（`origin=manual`，`key_id` 为 null，标“手动”）另有垃圾桶“删除别名”，正被用作默认名称的不能删；
   管理员选的默认名称行尾有“改回自动选择”；列表下方是“添加别名”输入框与加号。都和页头共用一组命令，结果提示在页头操作行下方，可从操作记录撤销。
   拆开对话框只按名字键分组，跳过没有名字键的手动别名。

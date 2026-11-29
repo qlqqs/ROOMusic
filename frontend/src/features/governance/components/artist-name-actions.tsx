@@ -1,6 +1,6 @@
-import { Plus, RotateCcw, Star, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { Button, TextField } from "../../../shared/ui";
+import { Check, PenLine, Plus, Star, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Button, useMenu, VisuallyHidden, type MenuAction } from "../../../shared/ui";
 import type { ArtistDetailDTO, ArtistNameDTO } from "../../artists";
 import type { ArtistCommands } from "../hooks/use-artist-commands";
 import styles from "./artist-name-actions.module.css";
@@ -8,77 +8,123 @@ import styles from "./artist-name-actions.module.css";
 const targetOf = (detail: ArtistDetailDTO) => ({ id: detail.artist.id, name: detail.artist.name });
 
 /**
- * 名字一行末尾的管理员操作（图标按钮，说法在悬停提示与读屏名里）：
- * - 不是默认名称的名字：“设为默认”（任何写法或手动别名都可以）；
- * - 手动别名且不是默认名称：“删除别名”（来自文件的写法不能删）；
- * - 默认名称是管理员选的：“改回自动选择”（取出现最多的写法）。
- * 都可以从操作记录撤销，不弹确认；结果提示在页头操作行下方。同一时刻只有一个命令，进行中时全部停用。
+ * 页头“又名”里的一个名字（管理员）：名字本身是按钮，点开菜单：
+ * - 设为主名（任何写法或手动别名都可以，各处都显示这个名字）；
+ * - 删除别名（只有手动别名，来自文件署名的写法不能删）。
+ * 手动别名在名字后带一支小笔。都可以从操作记录撤销，不弹确认；结果提示在页头操作行下方。进行中时菜单项停用。
+ * 主名改回自动选择在“更多”的“修改主名…”里。
  */
-export function ArtistNameActions({ name, detail, commands }: { name: ArtistNameDTO; detail: ArtistDetailDTO; commands: ArtistCommands }) {
+export function ArtistNameMenu({ name, detail, commands }: { name: ArtistNameDTO; detail: ArtistDetailDTO; commands: ArtistCommands }) {
   const busy = commands.state.status === "pending";
   const artist = targetOf(detail);
   const revision = detail.revision;
-  if (name.is_display_name) {
-    if (detail.name_source !== "manual") return null;
+  const manual = name.origin === "manual";
+  const actions: MenuAction[] = [
+    {
+      id: "default",
+      label: "设为主名",
+      icon: <Star size={16} />,
+      disabled: busy,
+      onSelect: () => commands.submit({ kind: "rename", artist, revision, name: { mode: "set", name: name.name } }),
+    },
+  ];
+  if (manual) {
+    actions.push({
+      id: "remove",
+      label: "删除别名",
+      icon: <Trash2 size={16} />,
+      danger: true,
+      disabled: busy,
+      onSelect: () => commands.submit({ kind: "alias_remove", artist, revision, aliasId: name.id, name: name.name }),
+    });
+  }
+  const menu = useMenu({ label: name.name, actions, footer: manual ? "手动添加的别名，用于搜索" : "来自文件里的署名" });
+  return (
+    <>
+      <button type="button" className={styles.name} {...menu.triggerProps}>
+        {name.name}
+        {manual ? (
+          <>
+            <PenLine className={styles.manual} size={11} aria-hidden="true" />
+            <VisuallyHidden>（手动添加）</VisuallyHidden>
+          </>
+        ) : null}
+      </button>
+      {menu.menu}
+    </>
+  );
+}
+
+/**
+ * “又名”行尾的添加别名（管理员）：平时是一个加号（还没有别名时写出“添加别名”），点开在原处换成输入框，
+ * 回车添加、Esc 或清空后离开就收起。别名只用于搜索与设为主名，不改任何署名。失败时保留输入，提示在页头操作行下方。
+ */
+export function ArtistAddName({ detail, commands, empty }: { detail: ArtistDetailDTO; commands: ArtistCommands; empty: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLSpanElement>(null);
+  const reopened = useRef(false);
+  const pending = commands.state.status === "pending";
+  const busy = commands.state.status === "pending" && commands.state.command.kind === "alias_add";
+
+  useEffect(() => {
+    if (open) input.current?.focus();
+    else if (reopened.current) opener.current?.querySelector("button")?.focus();
+  }, [open]);
+
+  const close = () => {
+    reopened.current = true;
+    setName("");
+    setOpen(false);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (trimmed === "" || pending) return;
+    commands.submit({ kind: "alias_add", artist: targetOf(detail), revision: detail.revision, name: trimmed }, { onSucceeded: close });
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    close();
+  };
+
+  if (!open) {
     return (
-      <span className={styles.actions}>
-        <Button
-          variant="icon"
-          icon={<RotateCcw size={14} />}
-          label="改回自动选择默认名称"
-          tooltip="改回自动选择（出现最多的写法）"
-          disabled={busy}
-          onClick={() => commands.submit({ kind: "rename", artist, revision, name: { mode: "auto" } })}
-        />
+      <span ref={opener} className={styles.opener}>
+        {empty ? (
+          <button type="button" className={styles.addText} onClick={() => setOpen(true)}>
+            <Plus size={14} aria-hidden="true" />
+            添加别名
+          </button>
+        ) : (
+          <Button variant="icon" icon={<Plus size={14} />} label="添加别名" tooltip="添加别名（按它能搜到这位艺人，也可以设为主名）" onClick={() => setOpen(true)} />
+        )}
       </span>
     );
   }
   return (
-    <span className={styles.actions}>
-      <Button
-        variant="icon"
-        icon={<Star size={14} />}
-        label={`设为默认名称：${name.name}`}
-        tooltip="设为默认名称（各处都显示这个名字）"
-        disabled={busy}
-        onClick={() => commands.submit({ kind: "rename", artist, revision, name: { mode: "set", name: name.name } })}
-      />
-      {name.origin === "manual" ? (
-        <Button
-          variant="icon"
-          icon={<Trash2 size={14} />}
-          label={`删除别名：${name.name}`}
-          tooltip="删除这个手动别名"
-          disabled={busy}
-          onClick={() => commands.submit({ kind: "alias_remove", artist, revision, aliasId: name.id, name: name.name })}
-        />
-      ) : null}
-    </span>
-  );
-}
-
-/** 名字列表下方的“添加别名”：只用于搜索与默认名称，不改任何署名；空名字不提交，成功后清空。 */
-export function ArtistAliasForm({ detail, commands }: { detail: ArtistDetailDTO; commands: ArtistCommands }) {
-  const [name, setName] = useState("");
-  const busy = commands.state.status === "pending" && commands.state.command.kind === "alias_add";
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed === "") return;
-    commands.submit({ kind: "alias_add", artist: targetOf(detail), revision: detail.revision, name: trimmed }, { onSucceeded: () => setName("") });
-  };
-  return (
-    <form className={styles.form} onSubmit={submit}>
-      <TextField
-        label="添加别名"
-        labelHidden
-        placeholder="添加别名"
+    <form
+      className={styles.form}
+      onSubmit={submit}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (name.trim() === "" && !busy && !event.currentTarget.contains(event.relatedTarget)) close();
+      }}
+    >
+      <input
+        ref={input}
+        className={styles.input}
+        aria-label="添加别名"
+        placeholder="新别名"
         value={name}
         autoComplete="off"
         maxLength={1000}
         onChange={(event) => setName(event.target.value)}
       />
-      <Button type="submit" variant="icon" icon={<Plus size={16} />} label="添加别名" tooltip="添加别名（按它能搜到这位艺人，也可以设为默认名称）" busy={busy} disabled={name.trim() === "" || commands.state.status === "pending"} />
+      <Button type="submit" variant="icon" icon={<Check size={14} />} label="添加" busy={busy} disabled={name.trim() === "" || (pending && !busy)} />
+      <Button variant="icon" icon={<X size={14} />} label="取消" onClick={close} />
     </form>
   );
 }

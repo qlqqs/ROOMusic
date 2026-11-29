@@ -4,7 +4,7 @@ import { useCallback, useMemo, type ReactNode } from "react";
 import { useViewerScope } from "../../features/auth";
 import { artistIdOf, ArtistDetailView, type ArtistDetailDTO, type ArtistDetailSearch, type ArtistNameDTO } from "../../features/artists";
 import type { TrackSummaryDTO } from "../../features/catalog";
-import { ArtistAliasForm, ArtistNameActions, useArtistAdminActions, useArtistCommands, type ArtistCommands } from "../../features/governance";
+import { ArtistAddName, ArtistNameMenu, useArtistAdminActions, useArtistCommands, type ArtistCommands } from "../../features/governance";
 import { FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { MenuButton } from "../../shared/ui";
 import { ArtistPlayActions } from "./artist-playback";
@@ -76,9 +76,9 @@ export function ArtistDetailPage({ artistId, search }: { artistId: string; searc
     [isAdmin, commands],
   );
   const renderTrackActions = useCallback((item: TrackSummaryDTO) => <ArtistTrackActions item={item} />, []);
-  // 管理员的名字操作：设为默认、删除手动别名、改回自动选择与添加别名，和页头共用同一组命令（结果提示在页头操作行下方）。
-  const renderNameAction = useCallback((name: ArtistNameDTO, detail: ArtistDetailDTO) => <ArtistNameActions name={name} detail={detail} commands={commands} />, [commands]);
-  const renderNamesFooter = useCallback((detail: ArtistDetailDTO) => <ArtistAliasForm key={detail.artist.id} detail={detail} commands={commands} />, [commands]);
+  // 管理员的名字操作：“又名”里点名字设为主名或删除手动别名，行尾添加别名；和页头共用同一组命令（结果提示在页头操作行下方）。
+  const renderName = useCallback((name: ArtistNameDTO, detail: ArtistDetailDTO) => <ArtistNameMenu name={name} detail={detail} commands={commands} />, [commands]);
+  const renderAddName = useCallback((detail: ArtistDetailDTO, empty: boolean) => <ArtistAddName key={detail.artist.id} detail={detail} commands={commands} empty={empty} />, [commands]);
   const renderTrackRowsScope = useCallback((items: readonly TrackSummaryDTO[], children: ReactNode) => <TrackFavoritesScope tracks={items}>{children}</TrackFavoritesScope>, []);
   return (
     <ArtistDetailView
@@ -89,8 +89,8 @@ export function ArtistDetailPage({ artistId, search }: { artistId: string; searc
       renderTrackActions={renderTrackActions}
       renderTrackRowsScope={renderTrackRowsScope}
       onMediaChanged={isAdmin ? refreshMedia : undefined}
-      renderNameAction={isAdmin ? renderNameAction : undefined}
-      renderNamesFooter={isAdmin ? renderNamesFooter : undefined}
+      renderName={isAdmin ? renderName : undefined}
+      renderAddName={isAdmin ? renderAddName : undefined}
     />
   );
 }

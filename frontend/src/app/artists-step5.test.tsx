@@ -176,7 +176,7 @@ describe("艺人浏览与详情（⑤）", () => {
     const { data } = setup();
     const oldId = artistTestId(3);
     seedArtist(data, { ...getDetail(data).artist, id: oldId, name: "旧名字" }, { redirect_artist_id: id });
-    const { history } = renderApp({ path: `/artists/${oldId}?names_page=2` });
+    const { history } = renderApp({ path: `/artists/${oldId}?albums_page=2` });
     await screen.findByRole("heading", { level: 1, name: "邓丽君" });
     expect(history.location.pathname).toBe(`/artists/${id}`);
     expect(history.location.search).toBe("");
@@ -190,25 +190,30 @@ describe("艺人浏览与详情（⑤）", () => {
     if (artistId === "not-a-uuid") expect(api.requestsTo("GET", `/api/v1/artists/${artistId}`)).toHaveLength(0);
   });
 
-  it("超过20个名字先展开再分页；专辑链接指定真实参与的非代表版本，卡内没有艺人嵌套链接", async () => {
+  it("超过20个名字时又名行尾打开全部名字，对话框里翻页；专辑链接指定真实参与的非代表版本，卡内没有艺人嵌套链接", async () => {
     const { data, api } = setup();
     data.names.set(id, Array.from({ length: 51 }, (_, i) => ({ id: artistTestId(100 + i), key_id: artistTestId(200 + i), name: `别名${i + 1}`, is_display_name: i === 0, origin: "scan" })));
     const album = data.albums.get(id)?.[0];
     if (!album) throw new Error("缺少专辑样本");
     album.credited_release_id = artistTestId(300);
     const { history } = renderApp({ path: `/artists/${id}` });
-    await screen.findByRole("button", { name: "显示全部 51 个名字" });
+    const aliases = await screen.findByRole("list", { name: "又名" });
+    // 主名不在又名里，详情给出的其余 19 个直接列出。
+    expect(within(aliases).queryByText("别名1")).toBeNull();
+    expect(within(aliases).getByText("别名20")).toBeTruthy();
     expect(screen.queryByText("别名21")).toBeNull();
     expect(api.requestsTo("GET", `/api/v1/artists/${id}/names`)).toHaveLength(0);
     const card = await within(await screen.findByRole("region", { name: "专辑" })).findByRole("link", { name: /海边夜曲/ });
     expect(card.getAttribute("href")).toContain(`release=${artistTestId(300)}`);
     expect(within(card).queryByRole("link")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "显示全部 51 个名字" }));
-    await screen.findByText("别名50");
-    await userEvent.click(within(screen.getByRole("navigation", { name: "名字分页" })).getByRole("link", { name: "下一页" }));
-    expect(await screen.findByText("别名51")).toBeTruthy();
-    expect(history.location.search).toContain("names_page=2");
-    expect(screen.queryByText("别名1", { exact: true })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "还有 31 个" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("别名50");
+    expect(dialog.getByText("主名")).toBeTruthy();
+    await userEvent.click(dialog.getByRole("button", { name: "下一页" }));
+    expect(await dialog.findByText("别名51")).toBeTruthy();
+    expect(dialog.queryByText("别名1", { exact: true })).toBeNull();
+    expect(history.location.search).toBe("");
   });
 
   it("参与的专辑一栏只列不是专辑艺人的专辑，写专辑艺人；没有时整栏不出现", async () => {
@@ -241,7 +246,7 @@ describe("艺人浏览与详情（⑤）", () => {
     expect(screen.queryByRole("region", { name: "参与的专辑" })).toBeNull();
   });
 
-  it("曲目换角色重置自己的分页，不清掉名字与专辑页码；缺失曲目保留且不可播放", async () => {
+  it("曲目换角色重置自己的分页，不清掉专辑页码；缺失曲目保留且不可播放", async () => {
     const { data, api } = setup();
     const detail = getDetail(data);
     detail.role_counts.push({ role: "composer", present: 1, total: 1 });
@@ -250,13 +255,12 @@ describe("艺人浏览与详情（⑤）", () => {
     if (!sample) throw new Error("缺少曲目样本");
     data.tracks.set(`${id}:track_artist`, Array.from({ length: 51 }, (_, i) => ({ ...sample, track_id: artistTestId(400 + i), title: `参与曲目${i}`, present: i !== 50 })));
     data.tracks.set(`${id}:composer`, [{ ...sample, title: "作曲作品" }]);
-    const { history } = renderApp({ path: `/artists/${id}?track_role=track_artist&tracks_page=2&names_page=2&albums_page=2` });
+    const { history } = renderApp({ path: `/artists/${id}?track_role=track_artist&tracks_page=2&albums_page=2` });
     const row = await screen.findByRole("row", { name: /参与曲目50/ });
     expect(within(row).getByText("文件缺失")).toBeTruthy();
     expect(within(row).getByRole("button", { name: /^播放 / }).hasAttribute("disabled")).toBe(true);
     await userEvent.click(within(screen.getByRole("navigation", { name: "按角色" })).getByRole("link", { name: /作曲/ }));
     expect(await screen.findByText("作曲作品")).toBeTruthy();
-    expect(history.location.search).toContain("names_page=2");
     expect(history.location.search).toContain("albums_page=2");
     expect(history.location.search).not.toContain("tracks_page");
     expect(api.requestsTo("GET", `/api/v1/artists/${id}/tracks`).at(-1)?.path).toContain("page=1");

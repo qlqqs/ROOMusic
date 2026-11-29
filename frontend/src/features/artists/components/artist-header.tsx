@@ -17,13 +17,14 @@ export function headerRolesOf(trackRoles: readonly ArtistTrackRole[]): ArtistTra
 
 /**
  * 艺人页的页头（经 Page 的 header 插槽，渲染唯一的 h1），与专辑页同一套：“‹ 艺人”返回、大圆章（有艺人图片时是图片，右下角是来源印章）、
- * 名字、角色（作词、作曲等，点了跳到下方这个角色的曲目）、概况（“12 张专辑 · 148 首曲目”）与操作区（播放、随机、心形、“更多”，由 app 组合），
+ * 名字、又名（其他写法与别名）、角色（作词、作曲等，点了跳到下方这个角色的曲目）、概况（“12 张专辑 · 148 首曲目”）与操作区（播放、随机、心形、“更多”，由 app 组合），
  * 下方是简介。管理员另有图片、简介与对应的写入（media 不为 null），失败就近说明，标记不对后底部浮出撤回胶囊。
  * 容器窄（手机）时圆章与文字居中。
  */
 export function ArtistHeader({
   artist,
   compactTitle,
+  names = null,
   actions,
   trackRoles = [],
   image = null,
@@ -33,6 +34,8 @@ export function ArtistHeader({
 }: {
   artist: ArtistSummaryDTO;
   compactTitle: boolean;
+  /** 主名下面的“又名”一行（ArtistAliases）。 */
+  names?: ReactNode;
   actions: ReactNode;
   /** 有曲目的曲目级角色（固定顺序）。 */
   trackRoles?: readonly ArtistTrackRole[];
@@ -54,6 +57,7 @@ export function ArtistHeader({
           <h1 className={styles.title} data-compact={compactTitle ? "" : undefined}>
             {artist.name}
           </h1>
+          {names}
           {roles.length === 0 ? null : (
             <ul className={styles.roles} aria-label="角色">
               {roles.map((role) => (

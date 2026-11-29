@@ -160,59 +160,68 @@ describe("艺人治理：预览、确认与恢复", () => {
   });
 });
 
-describe("名字一节：手动别名与默认名称", () => {
-  it("管理员添加别名、设为默认、改回自动；正在用作默认名称的别名不能删，换掉之后可以删", async () => {
+describe("页头“又名”：手动别名与主名", () => {
+  /** 页头“又名”列表；没有别名时不存在。 */
+  const aliasList = () => screen.findByRole("list", { name: "又名" });
+
+  it("管理员原处添加别名，点别名设为主名或删除；正在用作主名的名字不在又名里", async () => {
     const context = setup();
     renderApp({ path: `/artists/${primary}` });
-    const names = await screen.findByRole("region", { name: "名字" });
-    // 只有一个名字时管理员也有这一节，用来添加别名。
-    await context.user.type(within(names).getByRole("textbox", { name: "添加别名" }), "  短名  ");
-    await context.user.click(within(names).getByRole("button", { name: "添加别名" }));
+    const original = context.detail.artist.name;
+    await screen.findByRole("heading", { level: 1, name: original });
+    // 还没有别名时管理员也有这一行，用来添加。
+    expect(screen.queryByRole("list", { name: "又名" })).toBeNull();
+    await context.user.click(screen.getByRole("button", { name: "添加别名" }));
+    await context.user.type(screen.getByRole("textbox", { name: "添加别名" }), "  短名  {Enter}");
     await screen.findByText("已添加别名“短名”，按它能搜到这位艺人。可以从操作记录撤销。");
     expect(context.api.requestsTo("POST", endpoint("aliases"))[0]?.body).toEqual({ expected_revision: 1, name: "短名" });
     expect(context.api.requestsTo("POST", endpoint("aliases"))[0]?.headers.get("Idempotency-Key")).toBeTruthy();
-    const row = await within(names).findByText("短名");
-    const item = row.closest("li");
-    if (item === null) throw new Error("名字应在列表项里");
-    expect(within(item).getByText("手动")).toBeTruthy();
-    expect(within(names).getByRole("textbox", { name: "添加别名" })).toHaveProperty("value", "");
+    // 添加后输入框收起，手动别名的读屏名带“手动添加”。
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "添加别名" })).toBeNull());
+    const alias = await within(await aliasList()).findByRole("button", { name: "短名（手动添加）" });
 
-    await context.user.click(within(item).getByRole("button", { name: "设为默认名称：短名" }));
+    await context.user.click(alias);
+    await context.user.click(await screen.findByRole("menuitem", { name: "设为主名" }));
     await screen.findByText("主名已改为“短名”。");
     expect(context.api.requestsTo("PATCH", endpoint("name"))[0]?.body).toEqual({ expected_revision: 2, mode: "set", name: "短名" });
-    // 默认名称没有删除与设为默认，只有“改回自动选择”。
-    const current = (await within(names).findByText("主名")).closest("li");
-    if (current === null) throw new Error("主名应在列表项里");
-    expect(within(current).queryByRole("button", { name: /删除别名/ })).toBeNull();
-    await context.user.click(within(current).getByRole("button", { name: "改回自动选择默认名称" }));
-    await screen.findByText(/主名改回了最常见的写法/);
-    expect(context.api.requestsTo("PATCH", endpoint("name"))[1]?.body).toEqual({ expected_revision: 3, mode: "auto" });
+    await screen.findByRole("heading", { level: 1, name: "短名" });
+    // 原来的主名回到又名里；来自文件的写法只有“设为主名”，不能删除。
+    const previous = await within(await aliasList()).findByRole("button", { name: original });
+    await context.user.click(previous);
+    expect(screen.queryByRole("menuitem", { name: "删除别名" })).toBeNull();
+    await context.user.click(screen.getByRole("menuitem", { name: "设为主名" }));
+    await screen.findByText(`主名已改为“${original}”。`);
+    expect(context.api.requestsTo("PATCH", endpoint("name"))[1]?.body).toEqual({ expected_revision: 3, mode: "set", name: original });
 
-    const alias = (await within(names).findByText("短名")).closest("li");
-    if (alias === null) throw new Error("别名应在列表项里");
-    await context.user.click(within(alias).getByRole("button", { name: "删除别名：短名" }));
+    await context.user.click(await within(await aliasList()).findByRole("button", { name: "短名（手动添加）" }));
+    await context.user.click(await screen.findByRole("menuitem", { name: "删除别名" }));
     await screen.findByText("已删除别名“短名”。可以从操作记录撤销。");
     expect(context.api.requestsTo("DELETE", new RegExp(`^/api/v1/artists/${primary}/aliases/[^/]+$`))[0]?.body).toEqual({ expected_revision: 4 });
-    await waitFor(() => expect(within(names).queryByText("短名")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("list", { name: "又名" })).toBeNull());
   });
 
-  it("与已有名字重复时说明原因，输入保留", async () => {
+  it("与已有名字重复时说明原因，输入保留；Esc 收起", async () => {
     const context = setup();
     renderApp({ path: `/artists/${primary}` });
-    const names = await screen.findByRole("region", { name: "名字" });
     const existing = context.detail.artist.name;
-    await context.user.type(within(names).getByRole("textbox", { name: "添加别名" }), existing);
-    await context.user.click(within(names).getByRole("button", { name: "添加别名" }));
+    await context.user.click(await screen.findByRole("button", { name: "添加别名" }));
+    await context.user.type(screen.getByRole("textbox", { name: "添加别名" }), `${existing}{Enter}`);
     expect(await screen.findByText("这位艺人已经有这个名字了。")).toBeTruthy();
-    expect(within(names).getByRole("textbox", { name: "添加别名" })).toHaveProperty("value", existing);
+    expect(screen.getByRole("textbox", { name: "添加别名" })).toHaveProperty("value", existing);
+    await context.user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "添加别名" })).toBeNull();
+    expect(document.activeElement?.textContent).toContain("添加别名");
   });
 
-  it("成员只看到名字，没有添加与设为默认", async () => {
-    setup(true);
+  it("成员只看到名字文字，没有添加与菜单", async () => {
+    const context = setup(true);
+    context.detail.names.push({ id: "50000000-0000-4000-8000-0000000000f1", key_id: null, name: "成员可见别名", is_display_name: false, origin: "manual" });
+    context.detail.names_pagination.total += 1;
     renderApp({ path: `/artists/${primary}` });
-    await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByRole("textbox", { name: "添加别名" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /设为默认名称/ })).toBeNull();
+    const list = await aliasList();
+    expect(within(list).getByText("成员可见别名")).toBeTruthy();
+    expect(within(list).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "添加别名" })).toBeNull();
   });
 });
 

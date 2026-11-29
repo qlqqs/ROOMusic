@@ -8,24 +8,6 @@
   opacity: 0.6;
 }
 
-.names {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.name {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 /* 与专辑库同一种卡片（features/catalog 的 album-card）。 */
 .album {
   min-width: 0;

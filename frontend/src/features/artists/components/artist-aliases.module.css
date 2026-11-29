@@ -1,0 +1,138 @@
+/*
+ * “又名”一行：在主名下面，和概况一样的小字次要色；名字之间用顿号，管理员的名字是可点的文字（悬停才有底色）。
+ * 窄屏居中，页头横排时左对齐（与角色胶囊相同）。
+ */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px var(--space-1);
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.label {
+  margin-inline-end: var(--space-1);
+  color: var(--color-neutral-600);
+}
+
+.list {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 不随行收缩（否则名字按任意字符提前折行），超过整行宽时才折行。 */
+.item {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item:not(:last-child)::after {
+  content: "、";
+  color: var(--color-neutral-500);
+}
+
+.text {
+  color: var(--text-primary);
+}
+
+.more {
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-neutral-400);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+.more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@container (min-width: 560px) {
+  .line {
+    justify-content: flex-start;
+  }
+}
+
+/* 全部名字的对话框：一列名字，主名带标签；底部翻页。 */
+.dialog {
+  width: min(480px, calc(100vw - 2 * var(--space-4)));
+}
+
+.dialogBody {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.dialogHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.dialogTitle {
+  min-width: 0;
+  font-size: var(--fs-16);
+  overflow-wrap: anywhere;
+}
+
+.dialogTitle:focus {
+  outline: none;
+}
+
+.all {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  border-bottom: 1px solid var(--color-divider);
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.pageText {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
