@@ -52,7 +52,7 @@ func TestAdminQueuesExternalMatchRejectionGuidance(t *testing.T) {
 		want   []string
 	}{
 		{"专辑名或艺人确实不符", []string{"api_dismiss_match_conflict", "反证"}},
-		{"规则未通过", []string{"保留冲突", "匹配规则", "本地资料无需修改", "无需逐曲核实"}},
+		{"规则未通过", []string{"直接点名", "本地资料无需修改"}},
 		{"不再提出", []string{"先用 `api_list_operations`", "release_id", "产生标记的撤销操作", "撤销的具体对应", "再向用户说明来由"}},
 		{"本地证据", []string{"确实有误", "才请用户修正", "字段和依据"}},
 	} {
