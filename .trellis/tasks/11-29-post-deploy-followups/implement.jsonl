@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "模型修正核对与重做（5.4、5.5 节）、识别结构核对的 ISRC 规则（第 79 行附近）"}
-{"file": ".trellis/spec/backend/library-scan-grouping.md", "reason": "逐碟 MCN 与归组版本号"}
-{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "归组版本递增的重扫范围"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "新迁移 0136 的规范"}
-{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "通用工程原则"}
