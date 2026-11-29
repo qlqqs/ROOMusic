@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -31,6 +32,64 @@ func isrcAlbumFixture(count int, changed ...int) (catalog.CurationEvidence, sour
 		}
 	}
 	return e, r
+}
+
+func numberedAlbumWithISRCDisagreements() (catalog.CurationEvidence, sources.Release) {
+	e, r := isrcAlbumFixture(30)
+	e.Barcodes = []string{r.Barcode}
+	e.BarcodeAuthenticity = []metadata.Authenticity{metadata.Real}
+	e.CatalogNumber = r.Labels[0].CatalogNumber
+	e.Authenticity = map[string]metadata.Authenticity{"catalog_number": metadata.Real, "label": metadata.Real}
+	e.GroupChangeSource = "manual"
+	for i := range e.Tracks {
+		e.Tracks[i].Authenticity = map[string]metadata.Authenticity{"title": metadata.Real}
+	}
+	r.Media[0].Tracks[5].ISRCs = []string{"USABC2400006"}
+	r.Media[0].Tracks[21].ISRCs = []string{"USABC2400022"}
+	return e, r
+}
+
+func TestAlbumNumberedISRCDisagreements(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, variant string
+	}{
+		{"条码命中且两首录音码差异都有佐证", "barcode", ""},
+		{"目录号命中且两首录音码差异都有佐证", "catalog_number", ""},
+		{"目录号命中的地区版条码不同", "catalog_number", "regional"},
+		{"一首录音码不符且时长超出严格线", "barcode", "length"},
+		{"一首录音码不符且曲名不同", "barcode", "title"},
+		{"名字查询即使曲名时长吻合也保留录音码冲突", "search", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, r := numberedAlbumWithISRCDisagreements()
+			differences := []string{"isrc_mismatch"}
+			switch tc.variant {
+			case "regional":
+				r.Barcode = "4006381333931"
+				differences = append(differences, "barcode_mismatch")
+			case "length":
+				length := int64(106000)
+				r.Media[0].Tracks[21].LengthMS = &length
+			case "title":
+				r.Media[0].Tracks[21].Title = "另一首录音"
+			}
+			got := DecideAlbum(e, tc.method, []sources.Release{r})
+			if tc.variant == "length" || tc.variant == "title" || tc.method == "search" {
+				requireAlbumBlockedBy(t, got, "isrc_mismatch")
+				if slices.Contains(got.Candidates[0].Verification.AcceptedDifferences, "isrc_mismatch") {
+					t.Fatalf("有一首缺乏佐证时不能同时接受录音码差异：%+v", got.Candidates[0].Verification)
+				}
+				return
+			}
+
+			wantMatch(t, got, "matched")
+			requireAcceptedAlbumDifferences(t, got.AcceptedDifferences, differences...)
+			if got.Level != "release" || got.Release == nil || got.Release.ID != r.ID || len(got.Pairs) != len(e.Tracks) ||
+				got.MultipleEditions || tc.variant != "regional" && got.reviewEdition() {
+				t.Fatalf("应认到版本 %q 并配对 %d 首，实际 %+v", r.ID, len(e.Tracks), got)
+			}
+		})
+	}
 }
 
 func isrcAlbumProbe(e catalog.CurationEvidence, editions ...sources.Release) *programSearchProbe {

@@ -67,7 +67,7 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			if dir := c.Source.Directory; dir != "" {
 				member = directories[dir] && (c.Target == r.ID || c.Field == "group" && c.Target == dir)
 			}
-			if !member || !c.Accepted {
+			if !member || !c.Accepted || fillFormatError(c.Reason) {
 				continue
 			}
 			if IsRoleCreditField(c.Field) {
@@ -251,8 +251,11 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if err != nil {
 		return err
 	}
+	hasFormatError := slices.ContainsFunc(checks, func(c FillCheck) bool { return fillFormatError(c.Reason) })
 	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=CASE WHEN $2 THEN least(3,attempts+1) ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
- finished_at=CASE WHEN $2 THEN now() ELSE finished_at END,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,redo_requested_at=NULL WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion)
+ finished_at=CASE WHEN $2 THEN now() ELSE finished_at END,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,
+ redo_requested_at=CASE WHEN $7 AND NOT format_retried THEN now() END,format_retried=format_retried OR $7
+ WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion, hasFormatError)
 	if err != nil {
 		return err
 	}

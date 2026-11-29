@@ -18,7 +18,7 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 	for i, a := range answers {
 		fields[i] = a.FillField
 	}
-	checks := CheckFillFields(item, fields)
+	checks := checkFillFields(item, fields)
 	files := make(map[string]*FillFile)
 	for i := range item.Releases {
 		for j := range item.Releases[i].Files {
@@ -71,7 +71,7 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 		}
 		c.Accepted, c.Different, c.Reason = true, true, ""
 	}
-	return checks
+	return acceptFillFormatErrors(checks)
 }
 
 func validRoleSplit(raw string, parts, joins []string) bool {

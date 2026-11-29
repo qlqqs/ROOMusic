@@ -306,6 +306,28 @@ func fillGenreKeys(values ...string) []string {
 }
 
 func CheckFillFields(item FillItem, fields []FillField) []FillCheck {
+	return acceptFillFormatErrors(checkFillFields(item, fields))
+}
+
+func fillFormatError(reason string) bool {
+	switch reason {
+	case "invalid_source", "invalid_split", "invalid_target_or_field", "unknown_source_file", "unknown_source_directory":
+		return true
+	}
+	return false
+}
+
+// 在署名拆分等联合核对完成后标记，格式错误行不参与其他字段的核对。
+func acceptFillFormatErrors(checks []FillCheck) []FillCheck {
+	for i := range checks {
+		if fillFormatError(checks[i].Reason) {
+			checks[i].Accepted, checks[i].Different = true, false
+		}
+	}
+	return checks
+}
+
+func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 	checks := make([]FillCheck, len(fields))
 	type location struct{ owner, locator string }
 	type citedText struct {

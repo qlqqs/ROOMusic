@@ -120,7 +120,7 @@ func editionDifference(s string) bool {
 }
 func (c comparison) groupOnly() bool {
 	return slices.ContainsFunc(c.accepted, editionDifference) && !(c.regional && !slices.ContainsFunc(c.accepted, func(code string) bool {
-		return code != "barcode_mismatch" && code != "video_media_absent"
+		return code != "barcode_mismatch" && code != "video_media_absent" && code != "isrc_mismatch"
 	}))
 }
 
@@ -195,7 +195,7 @@ func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.R
 			return
 		}
 	}
-	c.accepted, c.conflicts = c.conflicts, nil
+	c.accepted, c.conflicts = append(c.accepted, c.conflicts...), nil
 }
 
 func partialNames(e catalog.CurationEvidence, r sources.Release) bool {

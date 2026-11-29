@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
+	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -179,6 +180,25 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 
 type trackPosition struct{ disc, position int }
 
+func exactNumberMatch(e catalog.CurationEvidence, method string, r sources.Release) bool {
+	var query curation.ReleaseSearch
+	switch method {
+	case "barcode":
+		query.Barcodes = e.SearchBarcodes()
+	case "catalog_number":
+		query.CatalogNumber = e.Authenticity["catalog_number"].SearchValue(e.CatalogNumber)
+		query.Label = e.Authenticity["label"].SearchValue(e.Label)
+	default:
+		return false
+	}
+	hits, _ := identifierHits(query, []sources.Release{r})
+	return len(hits) != 0
+}
+
+func corroboratedISRCMismatch(numberMatch, strictLength bool, t catalog.CurationTrack, title string) bool {
+	return numberMatch && strictLength && !t.TitlePlaceholder && sameText(t.Title, title)
+}
+
 func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, release sources.Release) {
 	local := e.SortedTracks()
 	discs := e.DiscPositions()
@@ -237,6 +257,8 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		regional = false
 	}
 	strict := strictAlbum(e, release)
+	numberMatch := exactNumberMatch(e, method, release)
+	softISRC := false
 	comparable, within, hard, soft := 0, 0, 0, 0
 	for i, t := range local {
 		position := trackPosition{t.Disc, t.Position}
@@ -286,7 +308,8 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		for _, code := range linkConflicts(e, "track", t.ID, t.ExternalID, other.RecordingID) {
 			c.conflict(code)
 		}
-		if ok, strictMatch := compareLength(t.DurationSeconds, other.LengthMS); ok {
+		knownLength, strictMatch := compareLength(t.DurationSeconds, other.LengthMS)
+		if knownLength {
 			comparable++
 			if strictMatch {
 				within++
@@ -314,14 +337,20 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		ids := trackISRCs(t)
 		if len(ids) > 0 {
 			agree, mismatch := compareISRCs(ids, other.ISRCs)
-			regional = regional && agree && !mismatch
+			softMismatch := mismatch && corroboratedISRCMismatch(numberMatch, strictMatch, t, title)
+			regional = regional && (agree && !mismatch || softMismatch)
 			if agree {
 				c.isrcAgree++
 			}
-			if mismatch {
+			if softMismatch {
+				softISRC = true
+			} else if mismatch {
 				c.conflict("isrc_mismatch")
 			}
 		}
+	}
+	if softISRC && !slices.Contains(c.conflicts, "isrc_mismatch") {
+		c.accepted = append(c.accepted, "isrc_mismatch")
 	}
 	c.comparable, c.within = comparable, within
 	if inferred && within != len(local) {

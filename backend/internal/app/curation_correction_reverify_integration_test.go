@@ -7,6 +7,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/curation/model"
 )
 
 func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
@@ -69,6 +70,57 @@ func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_field_layers
 		WHERE release_id=$1 AND field='media_type' AND layer='model' AND valid`, release)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_suppressions`)
+	requireCurationRuleRequestCount(t, f, 0)
+}
+
+func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
+	clock := newProgramClock()
+	// 核对周期仍运行，暂停独立的模型工作者以便检查已登记的重做。
+	f := newSchedulerFixture(t, WithCurationProgram(true, clock.options()), WithCurationModel(false, model.Options{}))
+	clock.wait(t)
+	f.configure(t, &f.admin)
+	app := f.application
+	mustExec(t, app, `UPDATE tracks SET source_status='missing'`)
+	release, _ := seedCorrectionRelease(t, app, f.rootID, "合成旧格式错误", "扫描专辑")
+	projectCorrections(t, app, release)
+	f.enable(t)
+	run, item := claimCorrection(t, f.writer)
+	completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item)
+	// 仿照版本 2 的完成行，保留解码失败的建议和空出处。
+	raw, err := json.Marshal([]curation.FillCheck{{
+		FillField: curation.FillField{Target: release, Field: "label", Value: "无效厂牌"},
+		Reason:    "invalid_source",
+	}})
+	requireCurationOK(t, err)
+	mustExec(t, app, `UPDATE curation_correction_scopes SET verify_version=2,result=$2,attempts=1,
+		finished_at='2026-01-01T00:00:00Z' WHERE directory_key=$1`, item.ID, raw)
+	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,needs_work)
+		VALUES('release',$1,1,'合成识别摘要','unmatched',false)
+		ON CONFLICT(subject,target_id) DO UPDATE SET status='unmatched',needs_work=false`, release)
+	refreshFixtureLayers(t, app, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='label'`, release)
+
+	clock.advance(t, time.Minute)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
+		AND status='done' AND verify_version=3 AND attempts=1 AND format_retried AND run_id IS NULL
+		AND redo_requested_at IS NOT NULL AND operation_id IS NULL AND finished_at='2026-01-01T00:00:00Z'
+		AND result @> '[{"field":"label","accepted":true,"different":false,"reason":"invalid_source","source":{"quote":""}}]'`, item.ID, item.Digest)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected'`, release)
+	requireCurationRuleRequestCount(t, f, 0)
+
+	redoAt := func() string {
+		return programString(t, app, `SELECT redo_requested_at::text FROM curation_correction_scopes WHERE directory_key=$1`, item.ID)
+	}
+	first := redoAt()
+	clock.advance(t, time.Minute)
+	if next := redoAt(); next != first {
+		t.Fatalf("再次重核对改写了重做请求时间，%s → %s", first, next)
+	}
+	ready, err := f.writer.ReadyCorrections(t.Context(), time.Now(), nil)
+	requireCurationOK(t, err)
+	if len(ready) != 1 || ready[0].Key != item.ID {
+		t.Fatalf("应只登记一次原范围的重做，实际 %+v", ready)
+	}
 	requireCurationRuleRequestCount(t, f, 0)
 }
 

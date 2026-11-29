@@ -244,7 +244,10 @@ func selectedTrackReason(e catalog.CurationEvidence, c Candidate, code string, s
 	if c.Release == nil {
 		return ""
 	}
-	tracks := partialAlbumTracks(*c.Release)
+	r := *c.Release
+	numberMatch := exactNumberMatch(e, c.Method, r)
+	r.Media, _ = matchMedia(r, len(e.DiscPositions()))
+	tracks := partialAlbumTracks(r)
 	slices.SortFunc(tracks, func(a, b partialTrack) int {
 		return cmp.Or(cmp.Compare(a.disc, b.disc), cmp.Compare(a.position, b.position))
 	})
@@ -278,6 +281,12 @@ func selectedTrackReason(e catalog.CurationEvidence, c Candidate, code string, s
 		case "recording_tag_mismatch", "track_tag_mismatch", "isrc_mismatch", "acoustid_mismatch", "suppressed", "existing_link":
 			_, conflicts := partialTrackRecording(e, *t, other.track, snapshot.RecordingIDs[t.ID], snapshot.Method)
 			for _, bad := range conflicts {
+				if code == "isrc_mismatch" && bad == code {
+					_, strictLength := compareLength(t.DurationSeconds, other.track.LengthMS)
+					if corroboratedISRCMismatch(numberMatch, strictLength, *t, cmp.Or(other.track.Title, other.track.RecordingTitle)) {
+						continue
+					}
+				}
 				if bad == code || code == "isrc_mismatch" && bad == "isrc_recording_mismatch" {
 					p.code = bad
 					return p.describe(snapshot)

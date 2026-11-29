@@ -81,6 +81,58 @@ func TestOrganizeStrictMultidiscBarcodeVotes(t *testing.T) {
 	}
 }
 
+func TestOrganizeStrictMultidiscMissingDiscMCN(t *testing.T) {
+	const first, second, third = "0190295000001", "0190295000002", "0190295000003"
+	for _, tc := range []struct {
+		name       string
+		discs      [][]string
+		fromTags   bool
+		rule       string
+		action     string
+		reason     string
+		candidates []string
+	}{
+		{"一碟完全缺号", [][]string{{first, first}, {second}, {third}, {"", ""}}, false,
+			"per_disc_mcn_v1", "auto_apply", "", []string{first, second, third}},
+		{"同碟有号也有空", [][]string{{first, first}, {second}, {third, ""}, {"", ""}}, false,
+			"majority_v1", "uncertain_apply", "inconsistent_candidates", []string{first, second, third}},
+		{"有号的碟共用唯一值", [][]string{{first, first}, {first}, {first}, {"", ""}}, false,
+			"majority_v1", "auto_apply", "", []string{first}},
+		{"两碟共用编号", [][]string{{first, first}, {second}, {third}, {first, first}}, false,
+			"per_disc_mcn_v1", "auto_apply", "", []string{first, second, third}},
+		{"编号来自音频标签", [][]string{{first, first}, {second}, {third}, {"", ""}}, true,
+			"majority_v1", "uncertain_apply", "inconsistent_candidates", []string{first, second, third}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := "cue_sheet"
+			if tc.fromTags {
+				source = "flac_vorbis_comment"
+			}
+			var observations []SourceObservation
+			for i, barcodes := range tc.discs {
+				dir := fmt.Sprintf("Box/CD%d", i+1)
+				for j, barcode := range barcodes {
+					o := SourceObservation{
+						RelativePath: fmt.Sprintf("%s/%02d.flac", dir, j+1), Directory: dir,
+						DiscNumber: i + 1, TrackNumber: j + 1, Album: "Album", Artist: "Artist", Barcode: barcode,
+					}
+					if barcode != "" {
+						o.FieldSources = map[string]string{"barcode": source}
+					}
+					observations = append(observations, o)
+				}
+			}
+			c := organizeSingleCandidate(t, observations...)
+			d := requireMultidiscDecision(t, c, "barcode")
+			if c.Anchor.Kind != CandidateMultiDisc || c.Barcode != first || d.Value != first ||
+				d.RuleID != tc.rule || d.Action != tc.action || d.Reason != tc.reason || !slices.Equal(d.Candidates, tc.candidates) {
+				t.Fatalf("多碟条码 = %q，决定 = %+v，期望 %s / %s / %q，候选 %v",
+					c.Barcode, d, tc.rule, tc.action, tc.reason, tc.candidates)
+			}
+		})
+	}
+}
+
 func TestOrganizeStrictMultidiscFolderCorroboratesYearAndDate(t *testing.T) {
 	for _, tc := range []struct {
 		name, parent               string

@@ -233,6 +233,66 @@ func requireSelectedGroupPlan(t *testing.T, plan MatchPlan, releaseID, groupID, 
 	}
 }
 
+func TestAlbumISRCDisagreementsSelectedParity(t *testing.T) {
+	for _, method := range []string{"barcode", "catalog_number"} {
+		t.Run(method, func(t *testing.T) {
+			e, r := numberedAlbumWithISRCDisagreements()
+			if method == "catalog_number" {
+				e.Barcodes = nil
+			}
+			f := &programSearchProbe{
+				b3MatchFinder: b3MatchFinder{releases: map[string]sources.Release{r.ID: r}},
+				releasesFor: func(q curation.ReleaseSearch) []sources.Release {
+					if len(q.Barcodes) > 0 || q.CatalogNumber != "" {
+						return []sources.Release{r}
+					}
+					return nil
+				},
+			}
+			background, err := Match(t.Context(), e, f, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if background.Method != method {
+				t.Fatalf("后台应使用 %s，实际 %s", method, background.Method)
+			}
+			manual, err := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder, background.Snapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, got := range []MatchResult{background, manual.match} {
+				wantSoftAlbumMatch(t, got, "release", r.ID, "isrc_mismatch")
+				if got.reviewEdition() || got.MultipleEditions || len(got.Pairs) != len(e.Tracks) {
+					t.Fatalf("应完整配对且无版本存疑，实际 %+v", got)
+				}
+			}
+			if !slices.Equal(manual.match.Pairs, background.Pairs) {
+				t.Fatalf("点名和后台的配对不同，点名 %v，后台 %v", manual.match.Pairs, background.Pairs)
+			}
+		})
+	}
+
+	t.Run("未证实的录音码差异仍可进入组级核对", func(t *testing.T) {
+		e, r := numberedAlbumWithISRCDisagreements()
+		// 只保留两首有差异的本地 ISRC，确保组级结论来自曲表核对。
+		for i := range e.Tracks {
+			if i != 5 && i != 21 {
+				delete(e.Tracks[i].Identifiers, "isrc")
+			}
+		}
+		track := &r.Media[0].Tracks[21]
+		track.RecordingTitle, track.Title = track.Title, "发行曲表中的另一标题"
+		requireAlbumBlockedBy(t, DecideAlbum(e, "barcode", []sources.Release{r}), "isrc_mismatch")
+
+		plan, err := prepareSelectedRelease(t, e, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireSelectedGroupPlan(t, plan, e.ID, r.Group.ID, "structure")
+		requireAcceptedAlbumDifferences(t, plan.match.AcceptedDifferences, "isrc_mismatch")
+	})
+}
+
 func TestPrepareSelectedSupersetAlbum(t *testing.T) {
 	for _, name := range []string{"扫描曲名吻合", "只有本地整理曲名吻合"} {
 		t.Run(name, func(t *testing.T) {

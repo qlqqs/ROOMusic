@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
 func TestCheckFillFieldsCitations(t *testing.T) {
@@ -58,8 +60,76 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := CheckFillFields(item, []FillField{{Target: tc.target, Field: tc.field, Value: tc.value, Source: tc.source}})
-			if len(got) != 1 || got[0].Reason != tc.reason || got[0].Accepted != (tc.reason == "") {
-				t.Fatalf("核对结果 %+v，期望原因 %q", got, tc.reason)
+			assertFillReasons(t, got, []string{tc.reason})
+		})
+	}
+}
+
+func TestCheckFillFieldsFormatErrorsProduceNoWrites(t *testing.T) {
+	segment := 0
+	item := FillItem{Directories: []string{"专辑目录"}, Releases: []FillRelease{{
+		ID: "release", Files: []FillFile{{
+			ID: "track", TrackID: "track-id", Path: "专辑目录/曲目.flac",
+			Tags: map[string][]string{"ALBUM": {"合成专辑"}},
+		}},
+	}}}
+	for _, tc := range []struct {
+		reason, target string
+		source         FillCitation
+	}{
+		{"invalid_source", "release", FillCitation{File: "track", Quote: "合成专辑"}},
+		{"invalid_split", "release", FillCitation{File: "track", Tag: "ALBUM", Quote: "合成专辑", DecodeError: "invalid_split"}},
+		{"invalid_target_or_field", "track", FillCitation{File: "track", Tag: "ALBUM", Quote: "合成专辑"}},
+		{"unknown_source_file", "release", FillCitation{File: "missing", Tag: "ALBUM", Quote: "合成专辑"}},
+		{"unknown_source_directory", "release", FillCitation{Directory: "未知目录", Segment: &segment, Quote: "未知目录"}},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			checks := CheckFillFields(item, []FillField{{Target: tc.target, Field: "album", Value: "合成专辑", Source: tc.source}})
+			assertFillReasons(t, checks, []string{tc.reason})
+			if writes := correctionWrites(item, checks); len(writes) != 0 {
+				t.Fatalf("格式错误应产生零条修正，实际 %+v", writes)
+			}
+		})
+	}
+}
+
+func TestCheckFillAnswersRoleFormatErrorsKeepOtherFields(t *testing.T) {
+	occurrence := 0
+	item := FillItem{Releases: []FillRelease{{
+		ID: "release", Files: []FillFile{{
+			ID: "track", TrackID: "track-id", Path: "专辑目录/曲目.flac",
+			Tags: map[string][]string{"ALBUM": {"合成专辑"}},
+			RoleCredits: []metadata.ArtistTagEvidence{{
+				Role: "composer", TagKey: "COMPOSER", OccurrenceIndex: occurrence, RawValue: "青空 & 白云",
+			}},
+		}},
+	}}}
+	roleSource := FillCitation{File: "track", Tag: "COMPOSER", Occurrence: &occurrence, Quote: "青空 & 白云"}
+	for _, reason := range []string{"invalid_source", "unknown_source_file", "invalid_split"} {
+		t.Run(reason, func(t *testing.T) {
+			role := FillCheck{
+				FillField: FillField{Target: "track", Field: "composer", Source: roleSource},
+				Parts:     []string{"青空", "白云"},
+				Joins:     []string{" / "},
+			}
+			switch reason {
+			case "invalid_source":
+				role.Source.Occurrence = nil
+			case "unknown_source_file":
+				role.Target, role.Source.File = "missing", "missing"
+			}
+			album := FillCheck{FillField: FillField{
+				Target: "release", Field: "album", Value: "合成专辑",
+				Source: FillCitation{File: "track", Tag: "ALBUM", Quote: "合成专辑"},
+			}}
+			checks := CheckFillAnswers(item, []FillCheck{role, album})
+			assertFillReasons(t, checks, []string{reason, ""})
+			if !checks[1].Different {
+				t.Fatalf("同范围合法的专辑修正应保留差异，实际 %+v", checks[1])
+			}
+			writes := correctionWrites(item, checks)
+			if len(writes) != 1 || writes[0].field != "album" || writes[0].value != album.Value {
+				t.Fatalf("只应写入同范围的专辑修正，实际 %+v", writes)
 			}
 		})
 	}
@@ -187,8 +257,15 @@ func assertFillReasons(t *testing.T, checks []FillCheck, want []string) {
 	t.Helper()
 	var got []string
 	for _, check := range checks {
-		if check.Accepted != (check.Reason == "") {
-			t.Errorf("结果与拒绝原因不一致 %+v", check)
+		switch check.Reason {
+		case "invalid_source", "invalid_split", "invalid_target_or_field", "unknown_source_file", "unknown_source_directory":
+			if !check.Accepted || check.Different {
+				t.Errorf("格式错误应按无差异处理 %+v", check)
+			}
+		default:
+			if check.Accepted != (check.Reason == "") {
+				t.Errorf("结果与拒绝原因不一致 %+v", check)
+			}
 		}
 		got = append(got, check.Reason)
 	}

@@ -82,24 +82,28 @@ func chooseBarcode(observations, tracks []SourceObservation, strictMultidisc boo
 
 func hasPerDiscMCN(tracks []SourceObservation) bool {
 	barcodes := map[int]string{}
-	var first string
-	different := false
 	for _, o := range tracks {
 		value := metadata.NormalizeValue(o.Barcode)
-		if value == "" || o.FieldSources["barcode"] != "cue_sheet" || o.InferredFields["barcode"] {
+		if value != "" && (o.FieldSources["barcode"] != "cue_sheet" || o.InferredFields["barcode"]) {
 			return false
 		}
 		disc := observationDiscNumber(o)
-		if previous := barcodes[disc]; previous != "" && previous != value {
+		if previous, seen := barcodes[disc]; seen && previous != value {
 			return false
 		}
 		barcodes[disc] = value
-		if first == "" {
-			first = value
-		}
-		different = different || value != first
 	}
-	return different
+	var first string
+	for _, value := range barcodes {
+		if value == "" {
+			continue
+		}
+		if first != "" && value != first {
+			return true
+		}
+		first = value
+	}
+	return false
 }
 
 func corroborateYear(decision *FieldDecision, parentYear int) {

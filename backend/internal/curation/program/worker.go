@@ -16,7 +16,7 @@ import (
 
 const (
 	LocalRuleVersion int16 = curation.LocalRuleVersion
-	MatchRuleVersion int16 = 118
+	MatchRuleVersion int16 = 119
 
 	// 资料主题与并入继续使用原来的版本和幂等键。
 	resourceRuleVersion int16 = 101

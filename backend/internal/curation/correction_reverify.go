@@ -12,7 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
-const FillVerifyVersion = 2
+const FillVerifyVersion = 3
 
 const correctionNeedsVerify = `status='done' AND run_id IS NULL AND redo_requested_at IS NULL AND verify_version<$1`
 
@@ -89,7 +89,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	// 解码时已丢弃的非法键或短编号不能从还原后的出处重新解析。
 	for i := range answers {
 		a := &answers[i]
-		if !a.Accepted && !a.Source.Valid() {
+		if (!a.Accepted || fillFormatError(a.Reason)) && !a.Source.Valid() {
 			a.Source.DecodeError = a.Reason
 		}
 	}

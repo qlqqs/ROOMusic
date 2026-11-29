@@ -89,10 +89,15 @@ func TestPrepareSelectedAlbumRecordingDifferences(t *testing.T) {
 		e, r, snapshot := selectedAlbumRecordingDifferences(5, 5)
 		e.Barcodes = []string{r.Barcode}
 		got := selectedIdentifierMatch(e, r, snapshot)
-		wantMatch(t, got, "uncertain", "acoustid_mismatch", "isrc_mismatch", "recording_tag_mismatch", "track_tag_mismatch")
-		if got.Method != "barcode" || got.Level != "" || got.Release != nil || len(got.Pairs) != 0 || len(got.AcceptedDifferences) != 0 {
+		wantMatch(t, got, "uncertain", "acoustid_mismatch", "recording_tag_mismatch", "track_tag_mismatch")
+		if got.Method != "barcode" || got.Level != "" || got.Release != nil || len(got.Pairs) != 0 {
 			t.Fatalf("条码只能确定候选版本，录音冲突应阻止具体版本匹配，实际 %+v", got)
 		}
+		requireAcceptedAlbumDifferences(t, got.AcceptedDifferences)
+		if len(got.Candidates) != 1 || got.Candidates[0].Verification == nil {
+			t.Fatalf("应保留候选核对证据：%+v", got.Candidates)
+		}
+		requireAcceptedAlbumDifferences(t, got.Candidates[0].Verification.AcceptedDifferences, "isrc_mismatch")
 	})
 }
 
@@ -133,11 +138,28 @@ func TestPrepareSelectedAlbumTrackLayout(t *testing.T) {
 		requireAcceptedAlbumDifferences(t, plan.match.AcceptedDifferences, "track_count")
 	})
 
-	t.Run("合碟完整曲表", func(t *testing.T) {
+	mergedDiscAlbum := func() (catalog.CurationEvidence, sources.Release) {
 		e, r := selectedFiveOfSixAlbum()
 		e.GroupChangeSource = "manual"
 		e.Tracks = append(e.Tracks, catalog.CurationTrack{ID: "local6", Title: r.Media[0].Tracks[5].Title, Disc: 1, Position: 6, DurationSeconds: 100})
 		splitSelectedAlbumMedia(&r)
+		return e, r
+	}
+	t.Run("合碟完整曲表经条码与逐曲佐证认到版本", func(t *testing.T) {
+		e, r := mergedDiscAlbum()
+		plan, err := prepareSelectedRelease(t, e, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantSoftAlbumMatch(t, plan.match, "release", r.ID, "isrc_mismatch")
+		if len(plan.match.Pairs) != len(e.Tracks) || plan.match.reviewEdition() {
+			t.Fatalf("合碟应完整配对且无需复查版本，实际 %+v", plan.match)
+		}
+	})
+
+	t.Run("合碟完整曲表无条码仍可认组", func(t *testing.T) {
+		e, r := mergedDiscAlbum()
+		e.Barcodes = nil
 		plan, err := prepareSelectedRelease(t, e, r)
 		if err != nil {
 			t.Fatal(err)
