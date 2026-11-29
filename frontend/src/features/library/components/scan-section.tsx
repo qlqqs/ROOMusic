@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { FolderSync, RotateCw, Square } from "lucide-react";
+import { RotateCw, ScanLine, Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, FailureNotice, ProcessRow } from "../../../shared/ui";
@@ -90,7 +90,7 @@ export function ScanRows() {
   }
 
   return (
-    <ProcessRow icon={<FolderSync size={16} />} name="程序扫描" status={status} action={action} feedback={<StartScanFeedback start={start} begin={begin} />}>
+    <ProcessRow icon={<ScanLine size={16} />} name="程序扫描" status={status} action={action} feedback={<StartScanFeedback start={start} begin={begin} />}>
       <ConfirmDialog
         open={confirmFull}
         title="全部重新扫描？"

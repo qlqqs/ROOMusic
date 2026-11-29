@@ -1,4 +1,4 @@
-import { ListRestart, RotateCw, Square } from "lucide-react";
+import { Repeat, RotateCw, Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -107,7 +107,7 @@ export function RedoRunRow() {
   const running = run?.state === "running";
   return (
     <ProcessRow
-      icon={<ListRestart size={16} />}
+      icon={<Repeat size={16} />}
       name="全库重扫"
       status={run === null ? null : runStatus(run)}
       action={

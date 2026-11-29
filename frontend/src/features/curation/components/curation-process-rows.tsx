@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Globe2, PenLine, RotateCw, Scale, Wand2 } from "lucide-react";
+import { Globe, PenLine, RotateCw, Scale, Wand } from "lucide-react";
 import { useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { Button, ConfirmDialog, FailureNotice, Notice, ProcessRow } from "../../../shared/ui";
@@ -23,7 +23,7 @@ export function CurationProcessRows() {
   if (neverEnabled) {
     return (
       <ProcessRow
-        icon={<Wand2 size={16} />}
+        icon={<Wand size={16} />}
         name="自动整理"
         status="没有打开"
         action={
@@ -41,7 +41,7 @@ export function CurationProcessRows() {
     return (
       <>
         <ProcessRow icon={<PenLine size={16} />} name="模型修正" status={status} action={retry} />
-        <ProcessRow icon={<Globe2 size={16} />} name="外部查询" status={status} />
+        <ProcessRow icon={<Globe size={16} />} name="外部查询" status={status} />
         <ProcessRow icon={<Scale size={16} />} name="模型判断" status={status} />
       </>
     );
@@ -74,7 +74,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
     );
   return (
     <ProcessRow
-      icon={<Globe2 size={16} />}
+      icon={<Globe size={16} />}
       name="外部查询"
       status={status}
       action={
