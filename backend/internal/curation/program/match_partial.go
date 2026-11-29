@@ -41,123 +41,189 @@ func partialAlbumNames(e catalog.CurationEvidence, r sources.Release, remoteCoun
 	return sameAlbumNames(e, r), !e.Classical && partialNames(e, r)
 }
 
-// 部分结构只支持组级对应。所有用于配对的曲目都要有标题、时长，且没有标识反证。
-func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (rule string, externalTracks int) {
-	if !r.Complete || !completeRelease(&r, r.ID) || r.Group.ID == "" {
-		return "", 0
+// 部分结构只支持组级对应。后台和点名入口共用配对及整段前缀核对。
+func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (string, int) {
+	rule, count, _ := comparePartialAlbum(e, r, snapshot, false)
+	return rule, count
+}
+
+type partialMismatch struct {
+	code   string
+	local  *catalog.CurationTrack
+	remote *partialTrack
+}
+
+func comparePartialAlbum(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot, selected bool) (string, int, partialMismatch) {
+	if !r.Complete || !completeRelease(&r, r.ID) {
+		return "", 0, partialMismatch{code: "incomplete_release"}
 	}
-	remoteCount := 0
-	for _, medium := range r.Media {
-		remoteCount += len(medium.Tracks)
-	}
-	same, relaxed := partialAlbumNames(e, r, remoteCount)
-	if !same && !relaxed {
-		return "", 0
+	if r.Group.ID == "" {
+		return "", 0, partialMismatch{code: "missing_group"}
 	}
 	var c comparison
 	c.compareRelease(e, "model", r)
-	if slices.ContainsFunc(c.conflicts, func(code string) bool { return !editionDifference(code) }) {
-		return "", 0
+	for _, code := range c.conflicts {
+		if !editionDifference(code) {
+			return "", 0, partialMismatch{code: code}
+		}
 	}
 	local := e.SortedTracks()
 	remote := partialAlbumTracks(r)
-	expanded := relaxed && len(local) < len(remote)
-	if !expanded && (!same || len(tags(e.Tracks, "mb_release")) != 0) {
-		return "", 0
+	if len(local) == len(remote) || len(local) == 0 || len(remote) == 0 {
+		return "", 0, partialMismatch{code: "track_count"}
 	}
-	if expanded {
-		for i := range remote {
-			t := remote[i].track
-			remote[i].title = partialTitleKey(cmp.Or(t.Title, t.RecordingTitle))
+	subset := len(local) < len(remote)
+	namedSubset := selected && subset
+	same, relaxed := partialAlbumNames(e, r, len(remote))
+	expanded := relaxed && subset
+	if !same && !expanded {
+		if !namedSubset || !selectedSubsetTitle(e, r) || !isVariousArtistsRelease(r) && !selectedSubsetArtist(e, r.Artists) {
+			code := "artist_mismatch"
+			if !equivalentName(e.Title, r.Title) && !(namedSubset && selectedSubsetTitle(e, r)) {
+				code = "title_mismatch"
+			}
+			return "", 0, partialMismatch{code: code}
 		}
+	}
+	if !namedSubset && !expanded && len(tags(e.Tracks, "mb_release")) != 0 {
+		return "", 0, partialMismatch{code: "partial_release_tag"}
+	}
+	if !selected && snapshot.Method == "acoustid" && !slices.ContainsFunc(local, func(t catalog.CurationTrack) bool { return len(snapshot.RecordingIDs[t.ID]) > 0 }) {
+		return "", 0, partialMismatch{code: "fingerprint_missing"}
+	}
+	if subset && !namedSubset && !expanded && !snapshot.possiblePartialCount(len(local), len(remote)) {
+		return "", 0, partialMismatch{code: "track_count"}
 	}
 	slices.SortFunc(remote, func(a, b partialTrack) int {
 		return cmp.Or(cmp.Compare(a.disc, b.disc), cmp.Compare(a.position, b.position))
 	})
-	if snapshot.Method == "acoustid" && !slices.ContainsFunc(local, func(t catalog.CurationTrack) bool {
-		return len(snapshot.RecordingIDs[t.ID]) > 0
-	}) {
-		return "", 0
-	}
-	if len(local) == len(remote) || len(local) == 0 || len(remote) == 0 {
-		return "", 0
-	}
 	for i := 1; i < len(remote); i++ {
 		if remote[i].trackPosition == remote[i-1].trackPosition {
-			return "", 0
+			return "", 0, partialMismatch{code: "position_conflict", remote: &remote[i]}
 		}
 	}
-	titles := make([]string, len(local))
-	for i, t := range local {
-		if i > 0 && t.Disc == local[i-1].Disc && t.Position == local[i-1].Position {
-			return "", 0
-		}
-		if !t.TitlePlaceholder {
-			titles[i] = looseKey(t.Title)
-			if expanded {
-				titles[i] = partialTitleKey(t.Title)
-			}
+	for i := 1; i < len(local); i++ {
+		if local[i].Disc == local[i-1].Disc && local[i].Position == local[i-1].Position {
+			return "", 0, partialMismatch{code: "position_conflict", local: &local[i]}
 		}
 	}
-	matches := func(i, j int) bool {
-		t, rt := local[i], remote[j].track
-		if titles[i] == "" || titles[i] != remote[j].title {
-			return false
+	titleKey := looseKey
+	if expanded {
+		titleKey = partialTitleKey
+		for i := range remote {
+			remote[i].title = titleKey(cmp.Or(remote[i].track.Title, remote[i].track.RecordingTitle))
 		}
-		_, within := compareLength(t.DurationSeconds, rt.LengthMS)
+	}
+	pairConflict := func(t catalog.CurationTrack, title string, other partialTrack) string {
+		rt := other.track
+		identified, code := partialTrackRecording(e, t, rt, snapshot.RecordingIDs[t.ID], snapshot.Method)
+		if code != "" {
+			return code
+		}
+		if namedSubset && identified && rt.RecordingID != "" {
+			return ""
+		}
+		if t.TitlePlaceholder || title == "" || title != other.title && !(namedSubset && sameText(t.Title, rt.RecordingTitle)) {
+			return "track_title_mismatch"
+		}
+		known, within := compareLength(t.DurationSeconds, rt.LengthMS)
+		if !known {
+			return "duration_missing"
+		}
 		if !within || !withinHardLength(t.DurationSeconds, *rt.LengthMS) {
-			return false
+			return "duration_mismatch"
 		}
-		_, compatible := partialTrackRecording(e, t, rt, snapshot.RecordingIDs[t.ID])
-		return compatible
+		return ""
 	}
-	if len(local) > len(remote) {
-		for i, rt := range remote {
+	if !subset {
+		for i := range remote {
 			t := local[i]
-			if t.Disc != rt.disc || !t.PositionInferred && t.Position != rt.position || !matches(i, i) {
-				return "", 0
+			if t.Disc != remote[i].disc || !t.PositionInferred && t.Position != remote[i].position {
+				return "", 0, partialMismatch{"position_conflict", &local[i], &remote[i]}
+			}
+			if code := pairConflict(local[i], titleKey(local[i].Title), remote[i]); code != "" {
+				return "", 0, partialMismatch{code, &local[i], &remote[i]}
 			}
 		}
-		return "partial_superset", len(remote)
+		return "partial_superset", len(remote), partialMismatch{}
 	}
-	if !expanded && !snapshot.possiblePartialCount(len(local), len(remote)) {
-		return "", 0
-	}
-	variousArtists := isVariousArtistsRelease(r)
 	// 同名曲和重叠的时长容差可能有多种配对，允许前一首让出位置。
 	byTitle := make(map[string][]int)
+	var all []int
 	for j, track := range remote {
-		byTitle[track.title] = append(byTitle[track.title], j)
+		if namedSubset {
+			all = append(all, j)
+		} else {
+			byTitle[track.title] = append(byTitle[track.title], j)
+		}
 	}
+	various := isVariousArtistsRelease(r)
 	options := make([][]int, len(local))
-	for i := range local {
-		for _, j := range byTitle[titles[i]] {
-			if matches(i, j) && (!variousArtists || partialTrackArtistMatches(local[i], remote[j].track)) {
+	for i, t := range local {
+		title := titleKey(t.Title)
+		indices := byTitle[title]
+		if namedSubset {
+			indices = all
+		}
+		mismatch := partialMismatch{code: "track_count", local: &local[i]}
+		for _, j := range indices {
+			other := &remote[j]
+			code := pairConflict(t, title, *other)
+			atPosition := other.trackPosition == (trackPosition{t.Disc, t.Position})
+			if code == "" && namedSubset && !t.PositionInferred && !atPosition {
+				code = "position_conflict"
+			}
+			if code == "" && various && !partialTrackArtistMatches(t, other.track) {
+				code = "artist_mismatch"
+			}
+			if code == "" {
 				options[i] = append(options[i], j)
+				continue
+			}
+			// 优先解释同一录音的错位，否则引用本地标记位置上的外部值。
+			if code == "position_conflict" || mismatch.code != "position_conflict" && (atPosition || mismatch.remote == nil && title == other.title) {
+				mismatch = partialMismatch{code, &local[i], other}
 			}
 		}
 		if len(options[i]) == 0 {
-			return "", 0
+			return "", 0, mismatch
 		}
 	}
-	if coversDistinctTracks(options, len(remote)) {
-		return "partial_subset", len(remote)
+	if i := unpairedTrack(options, len(remote)); i >= 0 {
+		return "", 0, partialMismatch{"overlapping_positions", &local[i], &remote[options[i][0]]}
 	}
-	return "", 0
+	return "partial_subset", len(remote), partialMismatch{}
 }
 
 // 已知的对应、文件标签和声纹都要指向同一轨。ISRC 或识别结果可以独立证实录音。
-func partialTrackRecording(e catalog.CurationEvidence, t catalog.CurationTrack, rt sources.Track, recordings map[string]bool) (identified, compatible bool) {
-	if len(linkConflicts(e, "track", t.ID, t.ExternalID, rt.RecordingID)) != 0 ||
-		slices.ContainsFunc(t.Identifiers["mb_recording"], func(id string) bool { return id != rt.RecordingID }) ||
-		slices.ContainsFunc(t.Identifiers["mb_track"], func(id string) bool { return id != rt.ID }) {
-		return false, false
+func partialTrackRecording(e catalog.CurationEvidence, t catalog.CurationTrack, rt sources.Track, recordings map[string]bool, method string) (bool, string) {
+	if codes := linkConflicts(e, "track", t.ID, t.ExternalID, rt.RecordingID); len(codes) > 0 {
+		return false, codes[0]
+	}
+	for _, id := range t.Identifiers["mb_recording"] {
+		if id != rt.RecordingID {
+			return false, "recording_tag_mismatch"
+		}
+	}
+	for _, id := range t.Identifiers["mb_track"] {
+		if id != rt.ID {
+			return false, "track_tag_mismatch"
+		}
 	}
 	agree, bad := compareISRCs(trackISRCs(t), rt.ISRCs)
-	return agree || recordings[rt.RecordingID], !bad && (recordings == nil || recordings[rt.RecordingID])
+	if bad {
+		return false, "isrc_mismatch"
+	}
+	if recordings != nil && !recordings[rt.RecordingID] {
+		if method == "isrc" {
+			return false, "isrc_recording_mismatch"
+		}
+		return false, "acoustid_mismatch"
+	}
+	return agree || recordings[rt.RecordingID], ""
 }
 
-func coversDistinctTracks(options [][]int, remoteCount int) bool {
+func unpairedTrack(options [][]int, remoteCount int) int {
 	assigned := make([]int, remoteCount)
 	seen := make([]int, remoteCount)
 	var pair func(i, round int) bool
@@ -176,10 +242,10 @@ func coversDistinctTracks(options [][]int, remoteCount int) bool {
 	}
 	for i := range options {
 		if !pair(i, i+1) {
-			return false
+			return i
 		}
 	}
-	return true
+	return -1
 }
 
 // 摘要没有曲数时仍须核实。已知曲数要能支持完整吻合或部分吻合。
