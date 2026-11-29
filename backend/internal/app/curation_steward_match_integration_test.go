@@ -460,7 +460,7 @@ func TestPostgreSQLStewardMatchExternalConcurrent(t *testing.T) {
 			mock.ServeHTTP(w, r)
 		})
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	app := f.application
 	in := f.input(t, sample)

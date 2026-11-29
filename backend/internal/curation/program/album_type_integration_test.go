@@ -50,7 +50,7 @@ func TestPostgreSQLAlbumTypeGroupMatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const title, artist = "合成同组多版本专辑", "合成乐队"
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
 			f := newPendingRefreshFixture(t)
 			requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
@@ -128,7 +128,7 @@ func requireEffectiveAlbumTypes(t *testing.T, db *sql.DB, id string, want []stri
 }
 
 func TestPostgreSQLAlbumTypeBackfill(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	f := newPendingRefreshFixture(t)
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))

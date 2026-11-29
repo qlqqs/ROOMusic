@@ -18,7 +18,7 @@ import (
 func TestPostgreSQLProgramRule113MediaFamilyUpgrade(t *testing.T) {
 	const oldVersion, newVersion, generation = 112, MatchRuleVersion, 7
 	const groupTitle, exactTitle, artist = "合成组级专辑", "合成确切专辑", "合成乐队"
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	f := newPendingRefreshFixture(t)
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))

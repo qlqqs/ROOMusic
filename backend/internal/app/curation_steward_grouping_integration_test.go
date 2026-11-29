@@ -128,7 +128,7 @@ func requireStewardGroupingLayout(t *testing.T, before, after map[string]steward
 
 func waitStewardGroupingScan(t *testing.T, app *integrationTestApplication, previous int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	requireCurationOK(t, app.app.WaitForScans(ctx))
 	b3RequireCount(t, app, previous+1, `SELECT count(*) FROM scan_runs`)

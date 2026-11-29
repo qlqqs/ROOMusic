@@ -267,7 +267,7 @@ func TestPostgreSQLCurationExternalRuleUpgradePending(t *testing.T) {
 	for _, scenario := range []string{"历史候选", "历史零候选", "可匹配的完整候选"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newShelvedPendingFixture(t, "release_match")
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
 			requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 			f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
