@@ -46,7 +46,7 @@ type PlanItem struct {
 	Changes        []tool.Change   `json:"changes"`
 	Revertible     bool            `json:"revertible"`
 	Basis          *tool.Basis     `json:"basis"`
-	Outcome        json.RawMessage `json:"outcome"`
+	Outcome        *tool.Outcome   `json:"outcome"`
 	Decision       string          `json:"decision"`
 	Result         json.RawMessage `json:"result,omitempty"`
 	OperationID    *string         `json:"operation_id,omitempty"`
@@ -110,12 +110,19 @@ func projectItem(item *PlanItem) {
 	item.Target = item.Preview.Target
 	item.Changes = item.Preview.Changes
 	var input struct {
-		Basis   *tool.Basis     `json:"basis"`
-		Outcome json.RawMessage `json:"outcome"`
+		Basis   *tool.Basis `json:"basis"`
+		Outcome struct {
+			Kind string `json:"kind"`
+			tool.OutcomeStep
+		} `json:"outcome"`
 	}
 	_ = json.Unmarshal(item.Input, &input)
 	item.Basis = input.Basis
-	item.Outcome = input.Outcome
+	// 步骤沿用原始输入；旧方案同样只投影步骤文字，字段值必须来自预览快照。
+	if item.Preview.Outcome == nil && input.Outcome.Kind == "step" {
+		item.Preview.Outcome = &tool.Outcome{Kind: "step", OutcomeStep: input.Outcome.OutcomeStep}
+	}
+	item.Outcome = item.Preview.Outcome
 }
 
 // CheckPlanDecision 在模型配置准备之前检查方案快照；取舍事务会在锁内再次检查。

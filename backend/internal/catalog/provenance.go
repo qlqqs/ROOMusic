@@ -151,3 +151,23 @@ func (s *Store) LoadReleaseDetail(ctx context.Context, id string) (ReleaseDetail
 			Revision: header.Revision, FieldLayers: header.FieldLayers, Provenance: provenance}, nil
 	})
 }
+
+// FieldValueEvidence 只读某个字段的显示值和有效外部对照，按已有层级顺序返回完整值。
+func (s *Store) FieldValueEvidence(ctx context.Context, releaseID, trackID, field string) ([]ReleaseFieldEvidence, error) {
+	rows, err := s.database.QueryContext(ctx, `SELECT layer, CASE WHEN layer='external' THEN source END, value,valid,shown
+        FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NOT DISTINCT FROM NULLIF($2,'')::uuid AND field=$3
+        AND (shown OR (layer='external' AND valid)) ORDER BY rank,source COLLATE "C"`, releaseID, trackID, field)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var values []ReleaseFieldEvidence
+	for rows.Next() {
+		row := ReleaseFieldEvidence{Field: field, TrackID: trackID}
+		if err := rows.Scan(&row.Layer, &row.Source, &row.Value, &row.Valid, &row.Shown); err != nil {
+			return nil, err
+		}
+		values = append(values, row)
+	}
+	return values, rows.Err()
+}

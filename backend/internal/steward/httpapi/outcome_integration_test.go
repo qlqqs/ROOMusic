@@ -39,9 +39,10 @@ func TestPostgreSQLStewardHTTPPlanOutcome(t *testing.T) {
 	c6SQL(t, f, `INSERT INTO media(id,release_id,position) VALUES($1,$2,1)`, medium, release)
 	c6SQL(t, f, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind) VALUES($1,$2,1,'合成曲目','合成艺人',1,$3,'sample/track.wav','present',now(),'physical')`, uuid.New(), medium, root)
 
-	outcome := map[string]any{"kind": "set", "field": "标题", "current": "", "next": "展示文字"}
+	// 合成发行只插入了基础行，预览里的当前有效标题为空。
+	outcome := map[string]any{"kind": "set", "field": "标题", "current": "", "next": "执行标题"}
 	withOutcome := c6Correct(release, 1, "执行标题")
-	withOutcome.input["outcome"] = outcome
+	withOutcome.input["outcome"] = map[string]any{"kind": "set"}
 	withoutOutcome := c6Correct(release, 1, "未选中的标题")
 	withInvalidOutcome := c6Correct(release, 1, "不合法的标题")
 	withInvalidOutcome.input["outcome"] = nil
@@ -77,8 +78,9 @@ func TestPostgreSQLStewardHTTPPlanOutcome(t *testing.T) {
 	if invalidCode != string(tool.CodeInvalidInput) {
 		t.Errorf("显式 null 的工具结果错误码 = %q，预期 validation_failed", invalidCode)
 	}
-	assertPlanOutcomes(t, *plan, outcome, nil)
-	assertConversationOutcomes(t, f, id, plan.ID, outcome, nil)
+	second := map[string]any{"kind": "set", "field": "标题", "current": "", "next": "未选中的标题"}
+	assertPlanOutcomes(t, *plan, outcome, second)
+	assertConversationOutcomes(t, f, id, plan.ID, outcome, second)
 
 	user := f.users["admin"]
 	beforeExecution, err := f.store.GetConversation(t.Context(), user, id)
@@ -99,7 +101,7 @@ func TestPostgreSQLStewardHTTPPlanOutcome(t *testing.T) {
 		t.Errorf("执行后的标题 = %q，预期业务输入的执行标题", title)
 	}
 
-	withOutcome.input["outcome"] = map[string]any{"kind": "keep", "current": "不同的展示文字"}
+	withOutcome.input["outcome"] = map[string]any{"kind": "step", "step": "先核对标题"}
 	retryInput := json.RawMessage(c7JSON(withOutcome.input))
 	retry, err := f.registry.Invoke(t.Context(), tool.Caller{
 		User: identity.User{ID: user, Role: "admin"}, Source: tool.SourceChat,
@@ -169,7 +171,10 @@ func assertPlanOutcomes(t *testing.T, plan runtime.Plan, want ...map[string]any)
 		t.Fatalf("方案项数量 = %d，预期 %d", len(plan.Items), len(want))
 	}
 	for i, expected := range want {
-		raw := plan.Items[i].Outcome
+		raw, err := json.Marshal(plan.Items[i].Outcome)
+		if err != nil {
+			t.Fatal(err)
+		}
 		var got map[string]any
 		if err := json.Unmarshal(raw, &got); err != nil {
 			t.Errorf("第 %d 项改法缺失或无法解码 %q：%v", i, raw, err)

@@ -118,7 +118,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	definitions = append(definitions, librarytools.StewardTools(scans)...)
 	definitions = append(definitions, librarytools.BrowseTools(scans)...)
 	definitions = append(definitions, skills.Tool())
-	definitions = append(definitions, apitools.Definitions(mux, logger)...)
+	definitions = append(definitions, apitools.Definitions(mux, logger, catalogtools.NameAdoptionPreview(catalog.NewStore(database)))...)
 	if len(configurations) > 0 {
 		configuration = configurations[0]
 		if configuration.matcher != nil {

@@ -33,12 +33,17 @@ type command struct {
 }
 
 type input struct {
+	Outcome struct {
+		Kind   string `json:"kind"`
+		Source string `json:"source"`
+	} `json:"outcome"`
 	TrackID          string                                    `json:"track_id"`
 	ReleaseID        string                                    `json:"release_id"`
 	GroupID          string                                    `json:"group_id"`
 	ArtistID         string                                    `json:"artist_id"`
 	ExpectedRevision int64                                     `json:"expected_revision"`
 	Changes          map[string]governance.RawCorrectionChange `json:"changes"`
+	Mode             string                                    `json:"mode"`
 	Action           string                                    `json:"action"`
 	Issue            string                                    `json:"issue"`
 	BasisToken       string                                    `json:"basis_token"`
@@ -72,7 +77,7 @@ func StewardTools(db *sql.DB, resolution governance.ArtistResolutionRefresher) [
 		a.write("correct_release", "修正专辑字段。changes 中每个字段使用 set/value、null 或 clear；revision 来自 get_release。", release+`,"changes":`+changeSchema(catalog.EditableReleaseFields), `"release_id","expected_revision","changes"`, true),
 		a.write("change_release_group", "调整版本归组。action=join 时提供 group_id；detach 时不提供 group_id。", release+`,"action":{"type":"string","enum":["join","detach"]},"group_id":`+idSchema, `"release_id","expected_revision","action"`, true),
 		a.write("set_default_release", "设置专辑默认版本；release_id 为 null 时恢复自动选择，expected_revision 是组版本号。", `"group_id":`+idSchema+`,"expected_revision":`+revisionSchema+`,"release_id":{}`, `"group_id","expected_revision","release_id"`, true),
-		a.write("review_release_issue", "核对或取消核对问题。review 必须提供 get_release_issues 返回的 basis 令牌到 basis_token；unreview 不提供令牌。标为已核对并保留现值时，outcome 填 kind=keep、current=现值；有外部对照时填 other=外部值、source=来源名。", release+`,"issue":{"type":"string"},"action":{"type":"string","enum":["review","unreview"]},"basis_token":{"type":"string"}`, `"release_id","expected_revision","issue","action"`, true),
+		a.write("review_release_issue", "核对或取消核对问题。review 必须提供 get_release_issues 返回的 basis 令牌到 basis_token；unreview 不提供令牌。标为已核对时由后端生成 keep，可用 outcome.source 选择外部对照来源。", release+`,"issue":{"type":"string"},"action":{"type":"string","enum":["review","unreview"]},"basis_token":{"type":"string"}`, `"release_id","expected_revision","issue","action"`, true),
 		a.write("claim_release", "把旧版本人工修改认领到当前版本。先用 preview_release_claim 取得 preview 令牌和双方 revision。", release+`,"source_release_id":`+idSchema+`,"source_revision":`+revisionSchema+`,"preview":{"type":"string","minLength":1}`, `"release_id","expected_revision","source_release_id","source_revision","preview"`, true),
 		a.write("merge_releases", "把来源发行的全部碟并入目标发行。先用 preview_release_merge 展示碟序、隐藏项目和收藏去向，取得用户确认后传回 token。", mergePair+`,"token":{"type":"string","minLength":1}`, `"target_release_id","source_release_id","token"`, true),
 		a.write("merge_artists", "把 source_artist_id 并入 artist_id，提供双方版本号。可以从操作记录撤销。", artist+`,"source_artist_id":`+idSchema+`,"source_expected_revision":`+revisionSchema, `"artist_id","expected_revision","source_artist_id","source_expected_revision"`, true),
@@ -91,6 +96,14 @@ func schema(properties, required string) json.RawMessage {
 	return json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{` + properties + `},"required":[` + required + `]}`)
 }
 func (a adapter) write(name, description, properties, required string, reversible bool) tool.Definition {
+	switch name {
+	case "correct_release", "correct_track":
+		properties += `,"outcome":` + tool.EditOutcomeSchema
+	case "review_release_issue":
+		properties += `,"outcome":` + tool.KeepOutcomeSchema
+	case "rename_artist", "set_default_release":
+		properties += `,"outcome":` + tool.SetOutcomeSchema
+	}
 	return tool.Definition{Name: name, Description: description, MinRole: tool.RoleAdmin, Scope: tool.ScopeShared, Revertible: reversible, Untrusted: true,
 		Input: schema(properties+`,"basis":`+basisSchema, required), Output: json.RawMessage(`{"type":"object"}`),
 		Preview: func(ctx context.Context, caller tool.Caller, raw json.RawMessage) (tool.Preview, error) {
