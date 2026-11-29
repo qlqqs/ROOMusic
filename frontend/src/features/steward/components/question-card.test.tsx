@@ -13,15 +13,16 @@ const question: Question = {
   reason: "方便和这一版的资料核对。",
 };
 
-it("把推荐项及理由置于首位，点击时发送选项文字", async () => {
+it("按管家给的顺序编号，推荐标签与理由跟着推荐项，点击时发送选项文字", async () => {
   const onAnswer = vi.fn();
   render(<QuestionCard question={question} busy={false} answer={null} onAnswer={onAnswer} />);
   const [first, second] = screen.getAllByRole("button");
-  expect(first?.textContent).toContain("当前版本年份");
-  expect(first?.textContent).toContain("推荐");
-  expect(first?.textContent).toContain("采用当前版本标注的年份方便和这一版的资料核对。");
-  expect(second?.textContent).toContain("首发年份");
-  expect(second?.textContent).not.toContain(question.reason);
+  expect(first?.textContent).toContain("1首发年份");
+  expect(first?.textContent).not.toContain("推荐");
+  expect(second?.textContent).toContain("2当前版本年份");
+  expect(second?.textContent).toContain("推荐");
+  expect(second?.textContent).toContain("采用当前版本标注的年份方便和这一版的资料核对。");
+  expect(first?.textContent).not.toContain(question.reason);
 
   await userEvent.click(screen.getByRole("button", { name: /当前版本年份/ }));
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith("当前版本年份");
@@ -32,9 +33,15 @@ it("省略推荐项时维持输入顺序，忙碌时不能回答", () => {
   if (parsed === null) throw new Error("缺少有效问题");
   render(<QuestionCard question={parsed} busy answer={null} onAnswer={vi.fn()} />);
   const buttons = screen.getAllByRole("button");
-  expect(buttons.map((button) => button.textContent)).toEqual(["首发年份采用作品首次发行的年份", "当前版本年份采用当前版本标注的年份"]);
+  expect(buttons.map((button) => button.textContent)).toEqual(["1首发年份采用作品首次发行的年份", "2当前版本年份采用当前版本标注的年份"]);
   expect(screen.queryByText("推荐")).toBeNull();
   for (const button of buttons) expect(button).toHaveProperty("disabled", true);
+});
+
+it("回答是序号时标记对应的选项", () => {
+  render(<QuestionCard question={question} busy={false} answer="2" onAnswer={vi.fn()} />);
+  expect(screen.getByRole("button", { name: /当前版本年份/, pressed: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /首发年份/, pressed: false })).toBeTruthy();
 });
 
 it("回答后禁用所有选项，并标记与答案相同的选项", () => {

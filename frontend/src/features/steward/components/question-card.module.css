@@ -17,9 +17,11 @@
   list-style: none;
 }
 
+/* 序号一列，名称、说明与理由在第二列。 */
 .option {
   display: grid;
-  gap: 2px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 2px var(--space-2);
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 0;
@@ -48,6 +50,32 @@
 /* 已回答：没选的项淡下去，选中的保持原色。 */
 .card:has(.option[data-chosen]) .option:not([data-chosen]) {
   opacity: 0.55;
+}
+
+.index {
+  grid-row: 1 / span 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.option[data-chosen] .index {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.labelRow,
+.description,
+.reason {
+  grid-column: 2;
 }
 
 .labelRow {
