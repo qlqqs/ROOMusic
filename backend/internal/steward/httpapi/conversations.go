@@ -158,6 +158,7 @@ type visibleBlock struct {
 }
 
 type toolCallResponse struct {
+	Write bool `json:"write,omitempty"`
 	*tool.DeferredInfo
 	// ID 是资源标识。
 	ID string `json:"id"`
@@ -179,7 +180,7 @@ type toolCallResponse struct {
 	DurationMS *int64 `json:"duration_ms"`
 }
 
-func (h *Handlers) messageView(message runtime.Message) (messageResponse, error) {
+func messageView(message runtime.Message, runner *runtime.Runner) (messageResponse, error) {
 	var content struct {
 		provider.Message
 		Searches  []provider.Search   `json:"searches"`
@@ -208,7 +209,7 @@ func (h *Handlers) messageView(message runtime.Message) (messageResponse, error)
 	}
 	for _, call := range message.ToolCalls {
 		result.ToolCalls = append(result.ToolCalls, toolCallResponse{
-			DeferredInfo: h.runner.DeferredToolInfo(call.Name), ID: call.ID, Name: call.Name, Input: call.Input, Output: call.Output,
+			Write: runner.WritesSharedData(call.Name), DeferredInfo: runner.DeferredToolInfo(call.Name), ID: call.ID, Name: call.Name, Input: call.Input, Output: call.Output,
 			Truncated: call.Truncated, Untrusted: call.Untrusted, Status: call.Status, ErrorCode: call.ErrorCode, DurationMS: call.DurationMS,
 		})
 	}
@@ -226,8 +227,12 @@ func (h *Handlers) getConversation(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	messages := make([]messageResponse, 0, len(detail.Messages))
+	runner := h.runner
+	if detail.Conversation.Kind == "curation" && h.curationRunner != nil {
+		runner = h.curationRunner
+	}
 	for _, stored := range detail.Messages {
-		message, err := h.messageView(stored)
+		message, err := messageView(stored, runner)
 		if err != nil {
 			h.logFailure(r, "internal")
 			writeProblem(w, r, internalProblem)

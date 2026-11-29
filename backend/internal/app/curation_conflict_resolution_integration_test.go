@@ -24,18 +24,31 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 		t.Helper()
 		return app.request(t, http.MethodPost, path, input, &f.admin, idempotencyHeader(key))
 	}
+	matchResultDismissal := func() json.RawMessage {
+		t.Helper()
+		var response struct {
+			Results []struct {
+				Source    string          `json:"source"`
+				Status    string          `json:"status"`
+				Dismissal json.RawMessage `json:"dismissal"`
+			}
+		}
+		getJSON(t, app, &f.admin, curationBase+"/releases/"+f.a+"/match-results", &response)
+		for _, result := range response.Results {
+			if result.Source == in.Source && result.Status == "conflict" {
+				return result.Dismissal
+			}
+		}
+		t.Fatal("匹配结果缺少该来源的冲突")
+		return nil
+	}
 	checkList := func(state string, open, dismissed int, operationID string) {
 		t.Helper()
-		type dismissal struct {
-			OperationID string    `json:"operation_id"`
-			Reason      string    `json:"reason"`
-			CreatedAt   time.Time `json:"created_at"`
-		}
 		var result struct {
 			Items []struct {
-				ReleaseID  string `json:"release_id"`
-				SnapshotID string `json:"snapshot_id"`
-				Dismissal  *dismissal
+				ReleaseID  string                         `json:"release_id"`
+				SnapshotID string                         `json:"snapshot_id"`
+				Dismissal  *curation.ActiveMatchDismissal `json:"dismissal"`
 			}
 			Pagination struct{ Total int }
 			Summary    struct {
@@ -70,6 +83,11 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 		if state == "dismissed" {
 			if d := item.Dismissal; d == nil || d.OperationID != operationID || d.Reason != in.Reason || d.CreatedAt.IsZero() {
 				t.Fatalf("已忽略记录应提供操作编号、原因和时间，得到 %+v", d)
+			}
+			var projected *curation.ActiveMatchDismissal
+			requireCurationOK(t, json.Unmarshal(matchResultDismissal(), &projected))
+			if projected == nil || projected.OperationID != item.Dismissal.OperationID || projected.Reason != item.Dismissal.Reason || !projected.CreatedAt.Equal(item.Dismissal.CreatedAt) {
+				t.Fatalf("匹配结果的忽略记录 %+v 与冲突列表 %+v 不一致", projected, item.Dismissal)
 			}
 		} else if item.Dismissal != nil {
 			t.Fatalf("未处理冲突含忽略记录：%+v", item.Dismissal)
@@ -115,6 +133,9 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 	checkReplay()
 	checkList("open", 1, 0, "")
 	checkList("dismissed", 1, 0, "")
+	if got := matchResultDismissal(); string(got) != "null" {
+		t.Fatalf("撤销后 dismissal 应为显式 null，得到 %s", got)
+	}
 
 	t.Run("文件摘要过期", func(t *testing.T) {
 		mustExec(t, app, `UPDATE tracks SET source_size=coalesce(source_size,0)+1
@@ -238,6 +259,7 @@ func recordMatchDismissalSamples(t *testing.T, samples *apiSampleRecorder, f *pr
 	}
 	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &saved))
 	samples.record("curation/conflicts-dismissed", app.request(t, http.MethodGet, conflicts+"?state=dismissed", nil, &f.admin, nil), http.StatusOK)
+	samples.record("curation/match-results-dismissed", app.request(t, http.MethodGet, curationBase+"/releases/"+f.a+"/match-results", nil, &f.admin, nil), http.StatusOK)
 	f.undo(t, saved.OperationID)
 }
 

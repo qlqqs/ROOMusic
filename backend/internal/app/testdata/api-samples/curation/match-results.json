@@ -23,6 +23,7 @@
         ],
         "checked_at": "2026-01-01T00:00:00Z",
         "conflicts": [],
+        "dismissal": null,
         "found_via_hint": false,
         "reason": "ambiguous_editions",
         "selection": null,

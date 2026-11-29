@@ -13,7 +13,14 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
+type ActiveMatchDismissal struct {
+	OperationID string    `json:"operation_id"`
+	Reason      string    `json:"reason"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
 type ReleaseMatchResult struct {
+	Dismissal           *ActiveMatchDismissal  `json:"dismissal"`
 	ReleaseSummary      *MatchedReleaseSummary `json:"release_summary,omitempty"`
 	MultipleEditions    bool                   `json:"-"`
 	AcceptedDifferences []string               `json:"accepted_differences"`
@@ -79,6 +86,8 @@ const matchCandidatesSQL = `to_jsonb(ARRAY(SELECT to_jsonb(c) FROM jsonb_to_reco
 // 选择完成且所选对应仍然生效时，才属于当前的人工选择。
 const activeMatchSelectionSQL = `m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id)))`
 
+const activeMatchDismissalSQL = `CASE WHEN d.operation_id IS NOT NULL THEN jsonb_build_object('operation_id',d.operation_id,'reason',d.reason,'created_at',d.created_at) END`
+
 // MatchReviewState 是本次 MusicBrainz 修改涉及的状态，不含操作者和原始候选资料。
 type MatchReviewState struct {
 	Status            string          `json:"status,omitempty"`
@@ -122,9 +131,10 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 	var visible, eligible bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
  SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(m)-'release_id'-'selection') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',CASE WHEN `+activeMatchSelectionSQL+` THEN m.selection-'key'-'snapshot_id' END,
- 'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
+ 'dismissal',`+activeMatchDismissalSQL+`,'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
  'summary_method', coalesce(o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
  FROM curation_release_match_results m
+ LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source
  LEFT JOIN LATERAL (
    SELECT l.object_type,l.external_id,l.operation_id,l.method
    FROM external_links l
@@ -199,7 +209,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
  conflicts AS (
    SELECT m.*,r.group_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
      coalesce(r.relative_directory,'') AS directory,
-     CASE WHEN d.operation_id IS NOT NULL THEN jsonb_build_object('operation_id',d.operation_id,'reason',d.reason,'created_at',d.created_at) END AS dismissal,
+     `+activeMatchDismissalSQL+` AS dismissal,
      ARRAY(SELECT category FROM (
        SELECT DISTINCT coalesce(mapping.category,'other') AS category
        FROM (

@@ -379,9 +379,11 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
     return <p className={styles.muted}>这张专辑已经没有冲突了，可能刚重新查询过或已经选定。</p>;
   }
   const snapshotId = conflict.snapshot_id;
-  const dismissal = item?.dismissal ?? null;
+  // 列表项只在“已忽略”里带 dismissal；从专辑打开、或管家刚确认过不对应时，以这张专辑的匹配结果为准。
+  const dismissal = item?.dismissal ?? results.data?.results.find((result) => result.source === conflict.source)?.dismissal ?? null;
   const settled = pick.picked !== null || external.apply.isSuccess || dismiss.isSuccess || undo.isSuccess;
-  const locked = settled || external.apply.isPending || dismiss.isPending || panel !== null;
+  // 确认不对应生效时候选不能再选或按组对应（后端会拒绝）：先撤销。
+  const locked = settled || external.apply.isPending || dismiss.isPending || panel !== null || (dismissal !== null && !undo.isSuccess);
   const matchGroup = (group: CandidateGroup) => {
     const [first] = group.candidates;
     if (first === undefined) return;

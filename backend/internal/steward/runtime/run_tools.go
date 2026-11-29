@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
@@ -14,6 +15,9 @@ import (
 func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, stored []ToolCall, stop EndReason) ([]provider.Message, EndReason, error) {
 	messages := make([]provider.Message, 0, len(calls))
 	pending := []PlanItem{}
+	_, canAsk := s.definitions[askUserName]
+	questionStep := canAsk && slices.ContainsFunc(calls, func(c provider.ToolCall) bool { return c.Name == askUserName })
+	asked := false
 	for i, call := range calls {
 		if ctx.Err() != nil {
 			stop = EndCancelled
@@ -32,14 +36,18 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 		def := s.definitions[call.Name]
 		if started {
 			s.sink(Event{Type: EventToolStarted, Step: s.step,
-				ToolStarted: &ToolStarted{CallID: call.ID, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields, Name: call.Name, Input: call.Arguments}})
+				ToolStarted: &ToolStarted{CallID: call.ID, Write: def.Scope == tool.ScopeShared, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields, Name: call.Name, Input: call.Arguments}})
 			begin := time.Now()
 			if ctx.Err() == nil {
 				var err error
 				caller := s.params.Caller
 				caller.IdempotencyKey = stored[i].IdempotencyKey
 				caller.SharedExecution = s.sharedDirect(call.Name)
-				if definition, ok := s.definitions[call.Name]; ok && definition.Scope == tool.ScopeShared && !caller.SharedExecution {
+				if questionStep && (def.Scope == tool.ScopeShared || def.Scope == tool.ScopePersonal && !def.ReadOnly) {
+					err = &tool.Error{Code: tool.CodeInvalidInput, Message: "提问的步骤不能同时写入，请等待用户回答"}
+				} else if asked && call.Name == askUserName {
+					err = &tool.Error{Code: tool.CodeInvalidInput, Message: "每轮只能问一个问题"}
+				} else if def.Scope == tool.ScopeShared && !caller.SharedExecution {
 					var preview tool.Preview
 					if s.params.Background && len(pending) >= 20 {
 						err = &tool.Error{Code: "too_many_proposals", Message: "自动整理每步最多提出 20 项修改"}
@@ -49,7 +57,7 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 					if err == nil && s.params.Background && preview.BackgroundDirect {
 						caller.SharedExecution = true
 					} else if err == nil {
-						pending = append(pending, PlanItem{Label: preview.Label, Sensitive: preview.Sensitive, UserFields: preview.UserFields, Tool: call.Name, CallID: call.ID, ToolCallID: stored[i].ID, Position: stored[i].Position, Input: call.Arguments, Preview: preview, Revertible: definition.Revertible, IdempotencyKey: stored[i].IdempotencyKey, Untrusted: stored[i].Untrusted})
+						pending = append(pending, PlanItem{Label: preview.Label, Sensitive: preview.Sensitive, UserFields: preview.UserFields, Tool: call.Name, CallID: call.ID, ToolCallID: stored[i].ID, Position: stored[i].Position, Input: call.Arguments, Preview: preview, Revertible: def.Revertible, IdempotencyKey: stored[i].IdempotencyKey, Untrusted: stored[i].Untrusted})
 						continue
 					}
 				}
@@ -59,6 +67,9 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 						// 原键对账后仍不确定，停止模型续跑，不保存确定失败的工具结果。
 						return messages, stop, err
 					}
+				}
+				if err == nil && call.Name == askUserName {
+					asked = true
 				}
 				if err != nil {
 					code, output.Output = toolFailure(err)
@@ -118,6 +129,9 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 			s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: call.ID, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields,
 				Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: output.Untrusted, ErrorCode: code}})
 		}
+	}
+	if asked && stop == "" {
+		return messages, EndAwaitingAnswer, nil
 	}
 	if len(pending) > 0 {
 		if ctx.Err() != nil {
@@ -220,7 +234,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 		output := tool.Result{}
 		code := ""
 		started := time.Now()
-		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Name: item.Tool, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Input: item.Input}})
+		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Write: item.Decision == "accepted", Name: item.Tool, Label: item.Label, Sensitive: item.Sensitive, UserFields: item.UserFields, Input: item.Input}})
 		executionInput := s.planRevisions.before(item).executionInput(item)
 		if item.Decision == "accepted" {
 			caller := s.params.Caller

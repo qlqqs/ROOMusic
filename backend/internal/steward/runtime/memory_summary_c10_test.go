@@ -107,7 +107,12 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 				if name == "equal_threshold" {
 					tokens = 200000
 				}
-				store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: c10History(t, tokens)}}, failSummary: name == "storage"}
+				history := c10History(t, tokens)
+				if name == "success" {
+					history[1].Content = json.RawMessage(`{"role":"assistant","content":[{"type":"tool_call","tool_call":{"id":"call-1","name":"remember","arguments":{"content":"旧记忆参数标记"}}}]}`)
+					history[2].Content = json.RawMessage(`{"role":"tool","content":[{"type":"tool_result","tool_result":{"call_id":"call-1","content":"旧记忆回执标记"}}]}`)
+				}
+				store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: history}}, failSummary: name == "storage"}
 				// 已有摘要也必须在新摘要失败时停用，恢复完整历史。
 				if name != "success" && name != "equal_threshold" {
 					through := store.detail.Messages[3].ID
@@ -124,8 +129,13 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 							t.Error("摘要调用合同错误")
 						}
 						raw, _ := json.Marshal(r)
-						if bytes.Contains(raw, []byte("私有记忆标记")) {
-							t.Error("摘要包含记忆")
+						for _, marker := range []string{"私有记忆标记", "旧记忆参数标记", "旧记忆回执标记"} {
+							if bytes.Contains(raw, []byte(marker)) {
+								t.Errorf("摘要包含记忆内容 %q", marker)
+							}
+						}
+						if name == "success" && !bytes.Contains(raw, []byte("旧回合1")) {
+							t.Error("摘要缺少记忆所在回合的普通用户消息")
 						}
 						if name == "timeout" {
 							<-ctx.Done()

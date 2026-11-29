@@ -760,6 +760,7 @@
         "conflicts": [
           "ambiguous_editions"
         ],
+        "dismissal": null,
         "found_via_hint": false,
         "reason": "ambiguous_editions",
         "selection": null,

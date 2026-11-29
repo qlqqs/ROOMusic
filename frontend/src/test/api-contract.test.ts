@@ -514,6 +514,7 @@ const successContracts: Record<string, Contract> = {
   "steward/conversation": { status: 200, decode: decodeConversationDetail },
   // 会话详情里的方案与最近一次审查（C6、C7）。
   "steward/conversation-plan": { status: 200, decode: decodeConversationDetail },
+  "steward/conversation-question": { status: 200, decode: decodeConversationDetail },
   "steward/conversation-review-pending": { status: 200, decode: decodeConversationDetail },
   "steward/conversation-review-unavailable": { status: 200, decode: decodeConversationDetail },
   "steward/conversation-web": { status: 200, decode: decodeConversationDetail },
@@ -651,6 +652,7 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-empty": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-matched": { status: 200, decode: decodeReleaseMatchResults },
+  "curation/match-results-dismissed": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-recording-conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-relaxed-hint": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-release-group-conflict": { status: 200, decode: decodeReleaseMatchResults },

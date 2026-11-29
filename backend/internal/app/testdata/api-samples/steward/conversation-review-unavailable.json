@@ -35,7 +35,8 @@
             "output": null,
             "status": "awaiting_confirmation",
             "truncated": false,
-            "untrusted": false
+            "untrusted": false,
+            "write": true
           }
         ]
       }

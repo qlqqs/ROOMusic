@@ -18,7 +18,7 @@ type schema struct {
 	items                *schema
 	minimum, maximum     *big.Rat
 	minLength, maxLength *big.Rat
-	maxItems             *big.Rat
+	minItems, maxItems   *big.Rat
 }
 
 func compileSchema(raw json.RawMessage) (*schema, error) {
@@ -113,7 +113,7 @@ func compileSchemaNode(value any, path string) (*schema, error) {
 				return nil, err
 			}
 			compiled.items = child
-		case "minimum", "maximum", "minLength", "maxLength", "maxItems":
+		case "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems":
 			number, ok := value.(*big.Rat)
 			if !ok {
 				return nil, fmt.Errorf("%s: expected a number", location)
@@ -130,6 +130,8 @@ func compileSchemaNode(value any, path string) (*schema, error) {
 				compiled.minLength = number
 			case "maxLength":
 				compiled.maxLength = number
+			case "minItems":
+				compiled.minItems = number
 			case "maxItems":
 				compiled.maxItems = number
 			}

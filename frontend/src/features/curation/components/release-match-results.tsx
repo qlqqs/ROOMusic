@@ -1,4 +1,4 @@
-import { Check, EqualApproximately, ExternalLink, Lightbulb, RotateCcw } from "lucide-react";
+import { Check, EqualApproximately, ExternalLink, Lightbulb, RotateCcw, Undo2 } from "lucide-react";
 import { regionName } from "../../catalog";
 import { formatDateTime } from "../../../shared/lib/time";
 import { formatCount } from "../../../shared/lib/number";
@@ -7,12 +7,14 @@ import { sourceName } from "../../governance";
 import type { MatchReleaseSummaryDTO, ReleaseMatchResultDTO } from "../api/decoders";
 import { matchConflictText, matchMethodText, matchStatusText } from "../curation-text";
 import { useRecheckRelease, useReleaseMatchResults } from "../hooks/use-curation";
+import { useUndoDismissal } from "../hooks/use-match-decisions";
 import { MatchCandidates } from "./match-candidates";
 import styles from "./release-match-results.module.css";
 
 /** 查询时间、冲突在哪、接受的差异、按模型线索找到、候选已撤销：写进悬停提示与读屏名，不写成句子。 */
 function resultDetails(result: ReleaseMatchResultDTO): string {
   const parts: string[] = [];
+  if (result.dismissal != null) parts.push(`${formatDateTime(result.dismissal.created_at)} 确认不对应：${result.dismissal.reason}`);
   if (result.checked_at !== null) parts.push(`${formatDateTime(result.checked_at)} 查询`);
   if (result.reason === "candidates_revoked") parts.push("候选已撤销");
   if (result.conflicts.length > 0) parts.push(`冲突：${[...new Set(result.conflicts.map(matchConflictText))].join("、")}`);
@@ -33,7 +35,7 @@ export function ReleaseMatchResults({ releaseId, refresh }: { releaseId: string;
   const { results: items, recheckable } = results.data;
   if (items.length === 0 && !recheckable) return null;
   const retryRow = items.find(item => item.status === "conflict" || item.status === "unmatched");
-  const summary = items.map((item) => `${matchStatusText[item.status]} · ${sourceName(item.source)}`).join("；");
+  const summary = items.map((item) => `${statusTextOf(item)} · ${sourceName(item.source)}`).join("；");
   return (
     <Disclosure title="外部识别" detail={summary ? `（${summary}）` : ""}>
       {recheckable && retryRow === undefined && !items.some((item) => item.status === "matched" && item.release_summary !== undefined) ? <RecheckButton releaseId={releaseId} /> : null}
@@ -48,6 +50,11 @@ export function ReleaseMatchResults({ releaseId, refresh }: { releaseId: string;
       </ul>
     </Disclosure>
   );
+}
+
+/** 结论的说法：确认过不对应的冲突写“已确认不对应”，不再写“有冲突”。 */
+function statusTextOf(result: ReleaseMatchResultDTO): string {
+  return result.dismissal != null ? "已确认不对应" : matchStatusText[result.status];
 }
 
 /** 外部资料库里这个发行的页面；只认得 MusicBrainz。 */
@@ -125,14 +132,19 @@ function MatchedRow({ releaseId, result, summary, eligible }: { releaseId: strin
   );
 }
 
+/**
+ * 未匹配、有冲突或已确认不对应的一行。已确认不对应时理由与时间在悬停提示里，行尾可以撤销；候选不再列出（撤销后回到冲突再选）。
+ */
 function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: boolean; releaseId: string; result: ReleaseMatchResultDTO; refresh: () => void }) {
   const details = resultDetails(result);
   const tip = useTooltip(details === "" ? undefined : details);
+  const undo = useUndoDismissal(releaseId, refresh);
+  const dismissal = undo.isSuccess ? null : (result.dismissal ?? null);
   return (
     <li className={styles.row}>
       <span className={styles.result} {...tip.triggerProps}>
-        <span className={styles.status} data-status={result.status}>
-          {matchStatusText[result.status]}
+        <span className={styles.status} data-status={dismissal === null ? result.status : "dismissed"}>
+          {dismissal === null ? matchStatusText[result.status] : "已确认不对应"}
         </span>
         <span className={styles.platform}>{sourceName(result.source)}</span>
         {/* 放宽规则放行与按线索找到只用图标标出，说法在同一个悬停提示与读屏名里。 */}
@@ -141,8 +153,10 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
         {details === "" ? null : <VisuallyHidden>，{details}</VisuallyHidden>}
       </span>
       {tip.tooltip}
+      {dismissal === null ? null : <Button variant="icon" icon={<Undo2 size={16} />} label="撤销确认不对应" busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />}
       {eligible ? <RecheckButton releaseId={releaseId} /> : null}
-      {result.status === "conflict" ? (
+      {undo.isError ? <FailureNotice error={undo.error} context="write" messages={{ revert_conflict: "之后又有了新的处理，不能直接撤销；请到操作记录里查看。" }} /> : null}
+      {result.status === "conflict" && dismissal === null ? (
         <div className={styles.candidates}>
           <MatchCandidates releaseId={releaseId} source={result.source} snapshotId={result.snapshot_id} candidates={result.candidates} refresh={refresh} />
         </div>

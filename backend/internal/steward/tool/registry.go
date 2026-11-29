@@ -42,6 +42,10 @@ func (registry *Registry) DeferredInfo(name string) *DeferredInfo {
 	return &DeferredInfo{Label: d.Label, Sensitive: d.Sensitive}
 }
 
+func (registry *Registry) WritesSharedData(name string) bool {
+	return registry.tools[name].definition.Scope == ScopeShared
+}
+
 // Register 校验并登记工具；失败不改变注册表，成功后持有 schema 的独立副本。
 func (registry *Registry) Register(definition Definition) error {
 	if strings.TrimSpace(definition.Name) == "" {

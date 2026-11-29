@@ -28,6 +28,10 @@ func (r *Runner) DeferredToolInfo(name string) *tool.DeferredInfo {
 	return r.registry.DeferredInfo(name)
 }
 
+func (r *Runner) WritesSharedData(name string) bool {
+	return r.registry.WritesSharedData(name)
+}
+
 // UsageKind 区分共享每日额度的三种模型请求。
 type UsageKind string
 
@@ -127,6 +131,7 @@ const (
 	EndItemLimit            EndReason = "item_limit"
 	EndCurationStopped      EndReason = "curation_stopped"
 	EndReviewUnavailable    EndReason = "review_unavailable"
+	EndAwaitingAnswer       EndReason = "awaiting_answer"
 	EndAwaitingConfirmation EndReason = "awaiting_confirmation"
 	// EndInternalError 表示运行发生内部异常。
 	EndInternalError EndReason = "internal_error"
@@ -158,6 +163,7 @@ type RunEnd struct {
 
 // ToolStarted 描述即将调用的工具。
 type ToolStarted struct {
+	Write      bool             `json:"write,omitempty"`
 	Label      string           `json:"label,omitempty"`
 	Sensitive  bool             `json:"sensitive,omitempty"`
 	UserFields []tool.UserField `json:"user_fields,omitempty"`

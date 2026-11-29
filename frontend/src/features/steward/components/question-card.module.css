@@ -1,0 +1,85 @@
+/* 管家的选择题：与方案卡片同样的细框浅底；每个选项是一整块按钮，名称一行、说明与推荐理由在下面。 */
+.card {
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-neutral-100);
+}
+
+.question {
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+}
+
+.options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+}
+
+.option:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--color-accent-700);
+  outline-offset: -2px;
+}
+
+.option:disabled {
+  cursor: default;
+}
+
+/* 已回答：没选的项淡下去，选中的保持原色。 */
+.card:has(.option[data-chosen]) .option:not([data-chosen]) {
+  opacity: 0.55;
+}
+
+.labelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.check {
+  color: var(--color-success);
+}
+
+.description,
+.reason {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+.reason {
+  color: var(--color-success);
+}
+
+.hint {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-divider);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}

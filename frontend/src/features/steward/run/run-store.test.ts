@@ -11,7 +11,7 @@ function setup() {
   const api = installFakeApi();
   const steward = installStewardApi(api, { conversations: [conversationOf(id)] });
   const refresh = vi.fn(() => Promise.resolve());
-  const onToolFinished = vi.fn<(name: string) => void>();
+  const onToolFinished = vi.fn<(name: string, result: { write: boolean; succeeded: boolean }) => void>();
   return { api, steward, refresh, onToolFinished, options: { context: null, refresh, onToolFinished } };
 }
 
@@ -64,7 +64,7 @@ describe("进行中的运行", () => {
     stream?.send("tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "c1", status: "succeeded", output: {}, truncated: false, untrusted: false } });
     stream?.send("tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "c2", status: "failed", output: { code: "revision_conflict" }, truncated: false, untrusted: false, error_code: "revision_conflict" } });
     await waitFor(() => expect(onToolFinished).toHaveBeenCalledTimes(2));
-    expect(onToolFinished.mock.calls).toEqual([["set_favorite"], ["create_playlist"]]);
+    expect(onToolFinished.mock.calls).toEqual([["set_favorite", { write: false, succeeded: true }], ["create_playlist", { write: false, succeeded: false }]]);
   });
 
   it("开始流之前被拒绝：没有运行，结束信息是拒绝的原因", async () => {

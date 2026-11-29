@@ -209,6 +209,8 @@ const toolCallRecordDecoder = d.object({
   name: d.string(),
   label: d.optional(d.string()),
   sensitive: d.optional(d.boolean()),
+  /** 这次调用会改动共享或曲库数据；省略即 false。 */
+  write: d.optional(d.boolean()),
   input: json,
   output: json,
   truncated: d.boolean(),
@@ -395,8 +397,9 @@ export const decodeMarkedRead = d.defineDecoder(d.object({ read: d.literal(true)
 
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；
 // curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；
-// context_limit（第六轮）：对话输入超过 27.2 万 token，压缩早先的回合后仍然放不下，这一步没有发出请求。
-export const endReasons = ["completed", "awaiting_confirmation", "review_unavailable", "step_limit", "token_limit", "context_limit", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
+// context_limit（第六轮）：对话输入超过 27.2 万 token，压缩早先的回合后仍然放不下，这一步没有发出请求；
+// awaiting_answer：管家用 ask_user 提了一个选择题，等用户的下一条消息作答。
+export const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
 export type EndReason = (typeof endReasons)[number];
 
 const runEndDecoder = d.object({
@@ -422,7 +425,7 @@ const runEventDecoders = {
     type: d.literal("tool_started"),
     seq,
     step: d.optional(step),
-    tool_started: d.object({ call_id: d.string(), name: d.string(), input: json, label: d.optional(d.string()), sensitive: d.optional(d.boolean()) }),
+    tool_started: d.object({ call_id: d.string(), name: d.string(), input: json, label: d.optional(d.string()), sensitive: d.optional(d.boolean()), write: d.optional(d.boolean()) }),
   }),
   tool_finished: d.object({
     type: d.literal("tool_finished"),

@@ -1,0 +1,70 @@
+import { Check } from "lucide-react";
+import { StatusTag } from "../../../shared/ui";
+import styles from "./question-card.module.css";
+
+type Option = { label: string; description: string };
+export type Question = { question: string; options: Option[]; recommended: number | null; reason: string };
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** ask_user 的输入（后端已校验，文字仍按不可信文本渲染）；形状不对时不渲染卡片，过程里那一行照常显示。 */
+export function questionOf(input: unknown): Question | null {
+  if (typeof input !== "object" || input === null) return null;
+  const raw = input as Record<string, unknown>;
+  const question = text(raw.question);
+  const options = Array.isArray(raw.options)
+    ? raw.options.flatMap((option): Option[] => {
+        if (typeof option !== "object" || option === null) return [];
+        const label = text((option as Record<string, unknown>).label);
+        return label === "" ? [] : [{ label, description: text((option as Record<string, unknown>).description) }];
+      })
+    : [];
+  if (question === "" || options.length < 2) return null;
+  const recommended = typeof raw.recommended === "number" && Number.isInteger(raw.recommended) && raw.recommended >= 0 && raw.recommended < options.length ? raw.recommended : null;
+  return { question, options, recommended, reason: text(raw.reason) };
+}
+
+type QuestionCardProps = {
+  question: Question;
+  /** 用户的下一条消息（卡片之后的第一条）；还没回答时是 null。 */
+  answer: string | null;
+  busy: boolean;
+  /** 点选项就把选项文字作为下一条消息发出；没有时（例如后台会话）卡片只读。 */
+  onAnswer?: ((text: string) => void) | undefined;
+};
+
+/**
+ * 管家的选择题：推荐项排第一，带绿色“推荐”标签，推荐理由写在它的说明下面。点一项就作答；也可以直接在输入框里回复。
+ * 回答之后卡片只读，与回答文字相同的那一项打勾。
+ */
+export function QuestionCard({ question, answer, busy, onAnswer }: QuestionCardProps) {
+  const order = question.options.map((option, index) => ({ option, index }));
+  if (question.recommended !== null) order.unshift(...order.splice(question.recommended, 1));
+  const answered = answer !== null;
+  const disabled = answered || busy || onAnswer === undefined;
+  return (
+    <section className={styles.card} aria-label="管家的提问">
+      <h3 className={styles.question}>{question.question}</h3>
+      <ul className={styles.options}>
+        {order.map(({ option, index }) => {
+          const recommended = index === question.recommended;
+          const chosen = answered && answer.trim() === option.label.trim();
+          return (
+            <li key={index}>
+              <button type="button" className={styles.option} disabled={disabled} data-chosen={chosen || undefined} aria-pressed={answered ? chosen : undefined} onClick={() => onAnswer?.(option.label)}>
+                <span className={styles.labelRow}>
+                  <span className={styles.label}>{option.label}</span>
+                  {recommended ? <StatusTag tone="success">推荐</StatusTag> : null}
+                  {chosen ? <Check className={styles.check} size={14} aria-label="已选" /> : null}
+                </span>
+                {option.description === "" ? null : <span className={styles.description}>{option.description}</span>}
+                {recommended && question.reason !== "" ? <span className={styles.reason}>{question.reason}</span> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {answered || onAnswer === undefined ? null : <p className={styles.hint}>也可以在下面直接回复</p>}
+    </section>
+  );
+}

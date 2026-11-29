@@ -25,6 +25,7 @@ import {
   ListOrdered,
   ListPlus,
   Merge,
+  MessageCircleQuestion,
   MicVocal,
   Newspaper,
   Pencil,
@@ -317,6 +318,9 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   set_zone_settings: { label: "修改播放与音效设置", icon: Volume2, result: done("已修改"), writes: true },
   list_peq_presets: { label: "查看 PEQ 预设", icon: Volume2, unit: "个" },
   apply_peq_preset: { label: "应用 PEQ 预设", icon: Volume2, result: done("已应用"), writes: true },
+
+  // ---- 向用户提问：选项卡片单独渲染，过程里只记一行 ----
+  ask_user: { label: "问你", icon: MessageCircleQuestion, argument: (input) => stringField(input, "question") },
 
   // ---- 记忆（C10，只作用于本人）：主要参数是记下的内容 ----
   remember: {
