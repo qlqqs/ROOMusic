@@ -21,6 +21,23 @@
         },
         "field": "label",
         "scan_value": null
+      },
+      {
+        "correction": {
+          "mode": "set",
+          "value": [
+            "album"
+          ]
+        },
+        "field": "album_types",
+        "scan_value": null
+      },
+      {
+        "correction": {
+          "mode": "null"
+        },
+        "field": "status",
+        "scan_value": null
       }
     ],
     "default_of": [
@@ -32,13 +49,22 @@
     "holds": {
       "album": true,
       "corrections": [
+        "album_types",
         "label",
+        "status",
         "title"
       ],
       "default": true,
+      "field_reviews": 3,
+      "links": 3,
       "reviews": [
-        "grouping"
-      ]
+        "grouping",
+        "model_rejected:model_output",
+        "uncertain:00000000-0000-4000-8000-000000000002:artist",
+        "uncertain:00000000-0000-4000-8000-000000000003:title"
+      ],
+      "suppressions": 4,
+      "track_corrections": 3
     },
     "last_seen_at": "2026-01-01T00:00:00Z",
     "location": {
@@ -48,7 +74,7 @@
     "release": {
       "artist": "Sample Trio",
       "edition": null,
-      "id": "00000000-0000-4000-8000-000000000002",
+      "id": "00000000-0000-4000-8000-000000000004",
       "title": "Sample Replaced Album (corrected)",
       "year": 2001
     },
@@ -57,7 +83,31 @@
         "issue": "grouping",
         "reviewed_at": "2026-01-01T00:00:01Z",
         "reviewer": {
-          "id": "00000000-0000-4000-8000-000000000003",
+          "id": "00000000-0000-4000-8000-000000000005",
+          "username": "curator"
+        }
+      },
+      {
+        "issue": "model_rejected:model_output",
+        "reviewed_at": "2026-01-01T00:00:01Z",
+        "reviewer": {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "username": "curator"
+        }
+      },
+      {
+        "issue": "uncertain:00000000-0000-4000-8000-000000000002:artist",
+        "reviewed_at": "2026-01-01T00:00:01Z",
+        "reviewer": {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "username": "curator"
+        }
+      },
+      {
+        "issue": "uncertain:00000000-0000-4000-8000-000000000003:title",
+        "reviewed_at": "2026-01-01T00:00:01Z",
+        "reviewer": {
+          "id": "00000000-0000-4000-8000-000000000005",
           "username": "curator"
         }
       }
@@ -65,7 +115,7 @@
     "revision": 1,
     "siblings": [
       {
-        "id": "00000000-0000-4000-8000-000000000004",
+        "id": "00000000-0000-4000-8000-000000000006",
         "title": "Sample Replaced Album (reissue)",
         "visible": true
       }
@@ -73,8 +123,9 @@
     "suggestions": [
       {
         "edition": null,
-        "group_id": "00000000-0000-4000-8000-000000000005",
+        "group_id": "00000000-0000-4000-8000-000000000007",
         "reasons": [
+          "same_files",
           "same_directory"
         ],
         "release": {
@@ -88,7 +139,7 @@
           "attention_count": 0,
           "edition": null,
           "group_title": null,
-          "id": "00000000-0000-4000-8000-000000000006",
+          "id": "00000000-0000-4000-8000-000000000008",
           "media_type": null,
           "medium_count": 1,
           "source_type": null,
@@ -96,7 +147,7 @@
           "track_count": 2,
           "year": 2001
         },
-        "same_files": 0
+        "same_files": 1
       }
     ]
   },

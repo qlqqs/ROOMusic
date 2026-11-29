@@ -26,6 +26,25 @@
       },
       {
         "action": "move",
+        "field": "album_types",
+        "from": {
+          "mode": "set",
+          "value": [
+            "album"
+          ]
+        },
+        "kind": "correction"
+      },
+      {
+        "action": "move",
+        "field": "status",
+        "from": {
+          "mode": "null"
+        },
+        "kind": "correction"
+      },
+      {
+        "action": "move",
         "group": "00000000-0000-4000-8000-000000000001",
         "kind": "album"
       },
@@ -39,18 +58,177 @@
         "effect": "no_issue",
         "issue": "grouping",
         "kind": "review"
+      },
+      {
+        "action": "move",
+        "effect": "no_issue",
+        "issue": "model_rejected:model_output",
+        "kind": "review"
+      },
+      {
+        "action": "move",
+        "disc": 1,
+        "effect": "no_issue",
+        "issue": "uncertain:00000000-0000-4000-8000-000000000002:artist",
+        "kind": "review",
+        "position": 1,
+        "to_issue": "uncertain:00000000-0000-4000-8000-000000000003:artist",
+        "to_track": "00000000-0000-4000-8000-000000000003",
+        "track": "00000000-0000-4000-8000-000000000002",
+        "track_title": "Corrected Track"
+      },
+      {
+        "action": "skip",
+        "disc": 1,
+        "issue": "uncertain:00000000-0000-4000-8000-000000000004:title",
+        "kind": "review",
+        "position": 2,
+        "reason": "no_matching_track",
+        "track": "00000000-0000-4000-8000-000000000004",
+        "track_title": "Unmatched Track"
+      },
+      {
+        "action": "move",
+        "disc": 1,
+        "field": "lyrics",
+        "from": {
+          "mode": "null"
+        },
+        "kind": "track_correction",
+        "position": 1,
+        "to_track": "00000000-0000-4000-8000-000000000003",
+        "track": "00000000-0000-4000-8000-000000000002",
+        "track_title": "Corrected Track"
+      },
+      {
+        "action": "skip",
+        "disc": 1,
+        "field": "title",
+        "from": {
+          "mode": "set",
+          "value": "Corrected Track"
+        },
+        "kind": "track_correction",
+        "position": 1,
+        "reason": "target_has_correction",
+        "to": {
+          "mode": "set",
+          "value": "New Track"
+        },
+        "to_track": "00000000-0000-4000-8000-000000000003",
+        "track": "00000000-0000-4000-8000-000000000002",
+        "track_title": "Corrected Track"
+      },
+      {
+        "action": "skip",
+        "disc": 1,
+        "field": "title",
+        "from": {
+          "mode": "set",
+          "value": "Unmatched Track"
+        },
+        "kind": "track_correction",
+        "position": 2,
+        "reason": "no_matching_track",
+        "track": "00000000-0000-4000-8000-000000000004",
+        "track_title": "Unmatched Track"
+      },
+      {
+        "action": "skip",
+        "kind": "external_link",
+        "object": "release",
+        "reason": "target_has_link",
+        "source": "musicbrainz"
+      },
+      {
+        "action": "move",
+        "disc": 1,
+        "kind": "external_link",
+        "object": "track",
+        "position": 1,
+        "source": "musicbrainz",
+        "to_track": "00000000-0000-4000-8000-000000000003",
+        "track": "00000000-0000-4000-8000-000000000002",
+        "track_title": "Corrected Track"
+      },
+      {
+        "action": "skip",
+        "disc": 1,
+        "kind": "external_link",
+        "object": "track",
+        "position": 2,
+        "reason": "no_matching_track",
+        "source": "musicbrainz",
+        "track": "00000000-0000-4000-8000-000000000004",
+        "track_title": "Unmatched Track"
+      },
+      {
+        "action": "move",
+        "disc": 1,
+        "kind": "suppression",
+        "object": "track",
+        "position": 1,
+        "subject": "title",
+        "to_track": "00000000-0000-4000-8000-000000000003",
+        "track": "00000000-0000-4000-8000-000000000002",
+        "track_title": "Corrected Track",
+        "value_hash": "new-style"
+      },
+      {
+        "action": "move",
+        "disc": 1,
+        "kind": "suppression",
+        "object": "track",
+        "position": 1,
+        "subject": "title",
+        "to_track": "00000000-0000-4000-8000-000000000003",
+        "track": "00000000-0000-4000-8000-000000000002",
+        "track_title": "Corrected Track",
+        "value_hash": "old-style"
+      },
+      {
+        "action": "skip",
+        "disc": 1,
+        "kind": "suppression",
+        "object": "track",
+        "position": 1,
+        "reason": "target_has_suppression",
+        "subject": "title",
+        "to_track": "00000000-0000-4000-8000-000000000003",
+        "track": "00000000-0000-4000-8000-000000000002",
+        "track_title": "Corrected Track",
+        "value_hash": "shared-style"
+      },
+      {
+        "action": "skip",
+        "disc": 1,
+        "kind": "suppression",
+        "object": "track",
+        "position": 2,
+        "reason": "no_matching_track",
+        "subject": "title",
+        "track": "00000000-0000-4000-8000-000000000004",
+        "track_title": "Unmatched Track",
+        "value_hash": "unmatched-style"
+      },
+      {
+        "action": "skip",
+        "kind": "match_dismissal",
+        "object": "release",
+        "reason": "not_transferable",
+        "source": "musicbrainz"
       }
     ],
     "release": {
-      "group_id": "00000000-0000-4000-8000-000000000002",
-      "id": "00000000-0000-4000-8000-000000000003",
+      "group_id": "00000000-0000-4000-8000-000000000005",
+      "id": "00000000-0000-4000-8000-000000000006",
       "title": "Sample Replaced Album (new rip)",
       "visible": true
     },
     "revision": 1,
     "source": {
       "group_id": "00000000-0000-4000-8000-000000000001",
-      "id": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000007",
       "title": "Sample Replaced Album (corrected)",
       "visible": false
     },

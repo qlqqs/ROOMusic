@@ -10,24 +10,37 @@
     "moved": {
       "album": true,
       "corrections": [
-        "title"
+        "title",
+        "album_types",
+        "status"
       ],
+      "links": 1,
       "reviews": [
-        "grouping"
-      ]
+        "grouping",
+        "model_rejected:model_output",
+        "uncertain:00000000-0000-4000-8000-000000000002:artist"
+      ],
+      "suppressions": 2,
+      "track_corrections": 1
     },
-    "operation_id": "00000000-0000-4000-8000-000000000002",
-    "previous_group_id": "00000000-0000-4000-8000-000000000003",
-    "release_id": "00000000-0000-4000-8000-000000000004",
+    "operation_id": "00000000-0000-4000-8000-000000000003",
+    "previous_group_id": "00000000-0000-4000-8000-000000000004",
+    "release_id": "00000000-0000-4000-8000-000000000005",
     "revision": 2,
     "skipped": {
       "album": false,
       "corrections": [
         "label"
       ],
-      "reviews": []
+      "links": 2,
+      "match_dismissals": 1,
+      "reviews": [
+        "uncertain:00000000-0000-4000-8000-000000000006:title"
+      ],
+      "suppressions": 2,
+      "track_corrections": 2
     },
-    "source_release_id": "00000000-0000-4000-8000-000000000005",
+    "source_release_id": "00000000-0000-4000-8000-000000000007",
     "source_revision": 2
   },
   "status": 200

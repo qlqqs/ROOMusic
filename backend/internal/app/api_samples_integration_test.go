@@ -399,7 +399,6 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordGroupDefaultSamples(t, application, samples, call, admin)
 	// 核对问题（M4 第二项）：新建一张有问题的合成专辑，放在最后，已有样本不受影响。
 	recordIssueReviewSamples(t, samples)
-	recordClaimSamples(t, application, samples, call, admin)
 	recordAudioAnalysisSamples(t, application, samples, call, admin)
 	// 改路径样本放在最后，不改变之前的目录、操作记录与扫描样本。
 	recordRootRelocateSamples(t, application, samples, call, admin, rootB)
@@ -1342,58 +1341,6 @@ func recordIssueReviewSamples(t *testing.T, samples *apiSampleRecorder) {
 		curationBase+"/releases/"+releaseID+"/correction", nil, admin, key("0511")), http.StatusOK)
 }
 
-// recordClaimSamples 记录认领接口：预览（四类迁移、跳过新版本已有的修正与已核对的问题、缺失曲目的核对不迁移）、认领的成功响应、
-// 认领之后旧版本不再待认领（not_claimable），以及预览已过期（claim_changed）与版本号过期两种错误。素材是直接写库的合成发行：
-// 旧版本有两个字段修正、与另一个版本同在一张专辑里并且是它的默认版本、核对了归组冲突和缺失曲目，已经没有可见的曲目；
-// 新版本是可见的独立专辑，已有流派修正。
-func recordClaimSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
-	t.Helper()
-	rootID := uuid.New()
-	mustExec(t, application, `INSERT INTO library_roots(id,path,status,revision) VALUES($1::uuid,$2,'active',1)`, rootID, filepath.Join(application.allowedRoot, "claims"))
-	albumID := uuid.New()
-	mustExec(t, application, `INSERT INTO release_groups(id) VALUES($1::uuid)`, albumID)
-	sourceID, _ := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Replaced Album", artist: "Sample Trio", year: 2001, groupID: albumID, tracks: []string{"missing", "missing"}})
-	insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Replaced Album (reissue)", artist: "Sample Trio", year: 2008, groupID: albumID, tracks: []string{"present"}})
-	targetID, _ := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Sample Replaced Album (new rip)", artist: "Sample Trio", year: 2001, tracks: []string{"present", "present"}})
-	mustExec(t, application, `UPDATE releases SET relative_directory='replaced' WHERE id IN ($1::uuid, $2::uuid)`, sourceID, targetID)
-	mustExec(t, application, `INSERT INTO release_grouping_evidence(release_id,candidate_kind,rule_id,source_refs,reason) VALUES($1::uuid,'same_dir_split','organizer_v2','["replaced/01.flac","replaced/02.flac"]','same_directory_conflict')`, sourceID)
-	mustExec(t, application, `UPDATE release_groups SET default_release_id=$1::uuid WHERE id=$2::uuid`, sourceID, albumID)
-	operationID := uuid.New()
-	mustExec(t, application, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
-		SELECT $1::uuid, id, 'release_correction', 'release', $2::uuid, $3::uuid, 'f', 1, 2, '{}', '{}', '{}', 'sample' FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`, operationID, sourceID, uuid.New())
-	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'title','set',to_jsonb('Sample Replaced Album (corrected)'::text),$2::uuid),($1::uuid,'label','set',to_jsonb('Sample Label'::text),$2::uuid)`, sourceID, operationID)
-	mustExec(t, application, `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
-		SELECT release_id, 'grouping', jsonb_build_object('reason', reason, 'source_refs', source_refs), $2::uuid FROM release_grouping_evidence WHERE release_id=$1::uuid`, sourceID, operationID)
-	mustExec(t, application, `INSERT INTO release_corrections(release_id,field,mode,value,operation_id) VALUES($1::uuid,'label','set',to_jsonb('Sample New Label'::text),$2::uuid)`, targetID, operationID)
-	refreshFixtureLayers(t, application, sourceID, targetID)
-
-	key := func(suffix string) map[string]string {
-		return map[string]string{"Idempotency-Key": "00000000-0000-4000-8000-00000000" + suffix}
-	}
-	// 读取：待认领的列表与详情（含推荐）、专辑详情用的提示；都在认领之前（认领之后旧版本就不再待认领）。
-	samples.record("release-claims/list", call(http.MethodGet, "/api/v1/release-claims", nil, admin), http.StatusOK)
-	samples.record("release-claims/get", call(http.MethodGet, claimReadPath(sourceID), nil, admin), http.StatusOK)
-	samples.record("release-claims/hints", call(http.MethodGet, claimHintsPath(targetID), nil, admin), http.StatusOK)
-	samples.record("errors/not-claimable-release", call(http.MethodGet, claimReadPath(targetID), nil, admin), http.StatusNotFound)
-	previewResponse := call(http.MethodGet, claimPreviewPath(targetID, sourceID), nil, admin)
-	samples.record("release-claims/preview", previewResponse, http.StatusOK)
-	preview := decodeJSONMap(t, previewResponse)
-	revision, sourceRevision, token := int64(preview["revision"].(float64)), int64(preview["source_revision"].(float64)), preview["token"].(string)
-	samples.record("errors/claim-changed", call(http.MethodPost, claimPath(targetID), claimBody(revision, sourceRevision, sourceID, strings.Repeat("0", 64)), admin, key("0601")), http.StatusConflict)
-	samples.record("errors/revision-conflict-claim", call(http.MethodPost, claimPath(targetID), claimBody(revision+5, sourceRevision, sourceID, token), admin, key("0602")), http.StatusConflict)
-	samples.record("release-claims/claimed", call(http.MethodPost, claimPath(targetID), claimBody(revision, sourceRevision, sourceID, token), admin, key("0603")), http.StatusOK)
-	samples.record("errors/not-claimable", call(http.MethodPost, claimPath(targetID), claimBody(revision+1, sourceRevision+1, sourceID, token), admin, key("0604")), http.StatusConflict)
-	samples.record("releases/get-claimed", call(http.MethodGet, "/api/v1/releases/"+targetID, nil, admin), http.StatusOK)
-	// 操作记录里的认领：按旧版本（来源）筛选也能找到；撤销之后撤销记录同样带着来源。
-	samples.record("operations/list-claims", call(http.MethodGet, "/api/v1/operations?release_id="+sourceID+"&page_size=10", nil, admin), http.StatusOK)
-	var claimOperation string
-	if err := application.database.QueryRow(`SELECT id::text FROM operations WHERE operation_type='release_claim' ORDER BY created_at DESC, id DESC LIMIT 1`).Scan(&claimOperation); err != nil {
-		t.Fatalf("read the claim operation: %v", err)
-	}
-	samples.record("operations/reverted-claim", call(http.MethodPost, revertPath(claimOperation), nil, admin, key("0605")), http.StatusOK)
-	samples.record("operations/list-claims-reverted", call(http.MethodGet, "/api/v1/operations?release_id="+sourceID+"&page_size=10", nil, admin), http.StatusOK)
-}
-
 // 合并使用独立的合成发行，撤销后从来源发行读取双方的修改记录。
 func recordReleaseMergeSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
 	t.Helper()
@@ -1724,6 +1671,9 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
+	if isClaimAPISample(name) {
+		return recorder.scope == "release-claims"
+	}
 	if name == emptyScanInvalidationSample+".json" {
 		return recorder.scope == emptyScanInvalidationSample
 	}

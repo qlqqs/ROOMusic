@@ -10,13 +10,22 @@
         "holds": {
           "album": true,
           "corrections": [
+            "album_types",
             "label",
+            "status",
             "title"
           ],
           "default": true,
+          "field_reviews": 3,
+          "links": 3,
           "reviews": [
-            "grouping"
-          ]
+            "grouping",
+            "model_rejected:model_output",
+            "uncertain:00000000-0000-4000-8000-000000000002:artist",
+            "uncertain:00000000-0000-4000-8000-000000000003:title"
+          ],
+          "suppressions": 4,
+          "track_corrections": 3
         },
         "last_seen_at": "2026-01-01T00:00:00Z",
         "location": {
@@ -26,7 +35,7 @@
         "release": {
           "artist": "Sample Trio",
           "edition": null,
-          "id": "00000000-0000-4000-8000-000000000002",
+          "id": "00000000-0000-4000-8000-000000000004",
           "title": "Sample Replaced Album (corrected)",
           "year": 2001
         }

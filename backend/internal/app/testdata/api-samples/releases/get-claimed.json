@@ -3,7 +3,9 @@
     "album_artist": null,
     "album_artist_refs": [],
     "album_title": "Sample Replaced Album (corrected)",
-    "album_types": [],
+    "album_types": [
+      "Album"
+    ],
     "artist": "Sample Trio",
     "artist_refs": [],
     "artwork": null,
@@ -18,7 +20,13 @@
       "album_title": {
         "layer": "manual"
       },
+      "album_types": {
+        "layer": "manual"
+      },
       "label": {
+        "layer": "manual"
+      },
+      "status": {
         "layer": "manual"
       },
       "title": {
@@ -56,8 +64,11 @@
               "disc_number": {
                 "layer": "scan"
               },
+              "lyrics": {
+                "layer": "manual"
+              },
               "title": {
-                "layer": "scan"
+                "layer": "manual"
               },
               "track_number": {
                 "layer": "scan"
@@ -66,9 +77,9 @@
             "id": "00000000-0000-4000-8000-000000000003",
             "position": 1,
             "sample_rate": null,
-            "source": "0.flac",
+            "source": "01.flac",
             "source_kind": "physical",
-            "title": "Sample Replaced Album (new rip) track 1",
+            "title": "New Track",
             "work": null,
             "works": []
           },
@@ -120,10 +131,31 @@
         "value": "Sample Replaced Album (corrected)"
       },
       {
+        "field": "album_types",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "scan",
+            "reason": "invalid_value",
+            "valid": false,
+            "value": []
+          }
+        ],
+        "value": [
+          "Album"
+        ]
+      },
+      {
         "field": "label",
         "layer": "manual",
         "overridden": [],
         "value": "Sample New Label"
+      },
+      {
+        "field": "status",
+        "layer": "manual",
+        "overridden": [],
+        "value": null
       },
       {
         "field": "title",
@@ -158,11 +190,24 @@
         "value": 1
       },
       {
-        "field": "title",
-        "layer": "scan",
+        "field": "lyrics",
+        "layer": "manual",
         "overridden": [],
         "track_id": "00000000-0000-4000-8000-000000000003",
-        "value": "Sample Replaced Album (new rip) track 1"
+        "value": null
+      },
+      {
+        "field": "title",
+        "layer": "manual",
+        "overridden": [
+          {
+            "layer": "scan",
+            "valid": true,
+            "value": "Sample Replaced Album (new rip) track 1"
+          }
+        ],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "value": "New Track"
       },
       {
         "field": "track_number",

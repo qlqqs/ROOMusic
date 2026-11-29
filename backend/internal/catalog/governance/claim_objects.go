@@ -117,7 +117,7 @@ func claimTrackPairs(ctx context.Context, q operations.Queryer, source, target s
 }
 
 func loadClaimTrackInfo(ctx context.Context, q operations.Queryer, source, target string) (map[string]claimTrackInfo, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.title,t.disc_number,t.position,t.edit_revision
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.title,coalesce(t.disc_number,0),t.position,t.edit_revision
 		FROM track_effective t JOIN media m ON m.id=t.medium_id WHERE m.release_id IN ($1,$2)`, source, target)
 	if err != nil {
 		return nil, err
