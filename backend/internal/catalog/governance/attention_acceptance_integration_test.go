@@ -301,7 +301,9 @@ func TestPostgreSQLAttentionModelAndFallbackExclusions(t *testing.T) {
 
 	setAttentionWorkState(f, id, "unmatched")
 	refreshAttentionFixture(t, f, id)
-	checkAttention(t, f, id, "uncertain:title")
+	checkAttention(t, f, id, "uncertain:title", "uncertain:album_artist",
+		"uncertain:"+track+":title", "uncertain:"+track+":disc_number",
+		"uncertain:"+otherTrack+":title", "uncertain:"+otherTrack+":disc_number")
 	var actualModelRows int
 	if err := f.database.QueryRowContext(t.Context(), `SELECT count(*) FROM catalog_field_layers
 		WHERE release_id=$1 AND operation_id=$2 AND layer='model' AND valid
@@ -353,7 +355,7 @@ func TestPostgreSQLAttentionLegacyCases(t *testing.T) {
 		name, id, softDifference string
 		want                     []string
 	}{
-		{"inferred_artists", artist, "artist_mismatch", nil},
+		{"inferred_artists", artist, "artist_mismatch", []string{"uncertain:album_artist", "uncertain:" + track + ":artist"}},
 		{"two_album_titles", title, "title_mismatch", []string{"uncertain:title"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -418,7 +420,7 @@ func TestPostgreSQLAttentionTrackArtistWithMatchedNameEvidence(t *testing.T) {
 		VALUES($1,$2,'artist','filename_fallback',true,'艺术家')`, track, scan)
 	setAttentionWorkState(f, id, "unmatched")
 	refreshAttentionFixture(t, f, id)
-	checkAttention(t, f, id)
+	checkAttention(t, f, id, "uncertain:"+track+":artist")
 
 	// 单艺人匹配有录音对应和逐字段的名字核对记录，无需拆分署名。
 	op := recordAttentionMatch(f, id)

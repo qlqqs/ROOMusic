@@ -172,6 +172,10 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 				}
 				break
 			}
+			if p.Issue == governance.IssueCategoryUnidentified && issues.Unidentified != nil && issues.Unidentified.Review != nil ||
+				p.Issue == governance.IssueCategoryCorrectionShelved && issues.CorrectionShelved != nil && issues.CorrectionShelved.Review != nil {
+				before = "已核对"
+			}
 			if p.Issue == governance.IssueGrouping && issues.Grouping != nil && issues.Grouping.Review != nil {
 				before = "已核对"
 			}

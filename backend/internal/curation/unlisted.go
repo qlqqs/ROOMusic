@@ -15,7 +15,8 @@ import (
 const recheckEligibleSQL = `s.subject='release' AND EXISTS(SELECT FROM visible JOIN curation_eligible_releases USING(id) WHERE id=s.target_id)
  AND (EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=s.target_id)
  OR EXISTS(SELECT FROM curation_edition_matches m WHERE m.release_id=s.target_id AND (m.level='release_group' OR m.version_uncertain))
- OR s.status<>'matched' AND (s.status IN ('unmatched','conflict') OR EXISTS(SELECT FROM curation_pending_items p
+ OR s.status<>'matched' AND (s.status IN ('unmatched','conflict')
+ OR s.status='done' AND s.result->'conflicts' ? 'insufficient_evidence' OR EXISTS(SELECT FROM curation_pending_items p
  WHERE p.target_id=s.target_id AND p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingTargetVisibleSQL + `)))`
 
 const queueRecheckSQL = `UPDATE curation_work_states s SET needs_work=true,

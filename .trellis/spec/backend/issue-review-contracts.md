@@ -12,8 +12,8 @@
 
 发行满足下列两个条件才进入判定。
 
-- 识别工作状态为 `matched`、`conflict`、`unmatched` 或 `query_error`。没有工作状态的历史数据可用 MusicBrainz 已保存的匹配结论。
-- 整理未配置模型，或发行所在的全部修正范围都已 `done`。整理模型沿用专用配置优先、其次开启者的管家模型的约定。
+- 识别工作状态为 `matched`、`conflict`、`unmatched`、`query_error` 或 `done`。没有工作状态的历史数据可用 MusicBrainz 已保存的匹配结论。
+- 整理未配置模型，或发行已有修正范围且全部为 `done` 或 `shelved`。整理模型沿用专用配置优先、其次开启者的管家模型的约定。
 
 此前发行属于整理中，待办和 `attention_count` 为零。元数据列表的 `summary.processing` 单独统计可见且整理中的发行数，不受分页或问题筛选影响。
 
@@ -21,7 +21,9 @@
 
 | 种类 | 判定与依据 |
 | --- | --- |
-| `uncertain` | 仅收录 `uncertain_apply` 的非推断发行扫描决定，例如文件候选值冲突（`inconsistent_candidates`）。发行和曲目的推断值均不产生此类条目。依据保留扫描原因、选值、候选、曲目计数和原决定。发行扫描的 `artist` 归入 `album_artist`，同字段两份决定都保留。 |
+| `uncertain` | 发行扫描的 `uncertain_apply` 决定保留原因、选值、候选、曲目计数和原决定。`inferred_value` 只收录扫描层正在显示的推断值，曲目按当前 `track_observations.inferred` 和对应字段值判断。发行扫描的 `artist` 归入 `album_artist`。扫描规则 `album_artist_roster_v1` 与当前完成范围中针对该发行的 `album_artist_track_roster` 核对结果合为一个 `uncertain:album_artist` 条目，原因是 `album_artist_track_roster`，依据保留扫描决定及模型核对记录。 |
+| `unidentified` | 发行识别工作状态为 `done` 且冲突含 `insufficient_evidence`，按发行出一项，依据为 `mode` 与 `method`。 |
+| `correction_shelved` | 发行有搁置的修正范围，按发行出一项。依据的 `scopes` 按目录键排序，每项保存 `directory_key`、`last_error`、`attempts`、`model`。 |
 | `model_rejected` | 当前完成范围中无法写入的核对结果按目标字段合并，保留范围、出处摘要、模型、原值、引文和原因。无法还原目标或字段的结果归到范围首个发行的 `model_rejected:model_output`。 |
 | `model_unverified` | 已写入并展示、仍需人工核实的模型值。依据包含当前修正值的编号、原始核对记录和候选值。核实前识别与归组跳过这些值；逐项核实或修改后可采用。 |
 | `grouping` | 扫描归组原因非空，依据为原因与有序来源引用。同一来源目录内至少两个有同目录冲突的在库版本全部归入同一专辑组，且有成员的当前归入来自人工决定时，退出归组待办。归组与撤销记录写入后，在同一事务重算原组和目标组全部成员。 |
@@ -33,7 +35,7 @@
 
 名字类软差异为空时，发行名称和专辑艺人还可由当前发行或发行组对应核实。曲目艺人可用当前录音对应上的拆分署名原文，或逐字段名字核对表中的 MusicBrainz 艺人名，两者都须与显示值一致。逐字段证据绑定本地曲目、字段、对应行、录音编号及该对应的操作，写入、更新和删除按发行重算。其余字段要核对其各自的外部值。仍有效的人工核对进入已核对计数，依据改变重新进入待处理。旧来源类型和介质核对依照原来的原因、选值与候选比较。缺失曲目核对仍逐首比较编号及最后看到时间。
 
-`catalog_attention_reviews` 给每行附加核对键与依据比较结果。字段键为 `种类:字段` 或 `种类:曲目UUID:字段`；原来的 `source_type`、`media_type` 两个发行扫描问题和 `grouping`、`missing_tracks` 保留原键。所有字段条目均可核对。待处理条目数就是 `attention_count`。列表的 `open`、`reviewed` 按字段、归组、缺失及字段种类计条目，筛选的 `summary` 计有相应条目的可见发行。
+`catalog_attention_reviews` 给每行附加核对键与依据比较结果。字段键为 `种类:字段` 或 `种类:曲目UUID:字段`；原来的 `source_type`、`media_type` 两个发行扫描问题和 `grouping`、`missing_tracks` 保留原键。迁移 0139 的两个发行级问题直接使用种类名作核对键，各字段条目仍按字段键核对。待处理条目数就是 `attention_count`。列表的 `open`、`reviewed` 按字段、归组、缺失、识别不了、修正搁置及字段种类计条目，筛选的 `summary` 计有相应条目的可见发行。
 
 - **依据令牌**：依据的 JSONB 文本输出（PostgreSQL 对同一个值的输出唯一：键排序、去重）取 SHA-256，读取接口作为 `basis` 返回；核对请求带回它，
   执行器锁住发行之后重新计算，不同就 `409 issue_changed`。扫描不改发行的版本号，没有令牌的话，页面打开与提交之间的一次扫描会让管理员核对一个自己没看到的情况。
@@ -70,14 +72,16 @@
 
 ## 6. 读取接口（只有管理员）
 
-- **`GET /api/v1/release-issues?status=open|reviewed&category=fields|uncertain|model_rejected|model_unverified|grouping|missing_tracks&page=&page_size=`**：`status` 缺省 `open`（有待处理部分的版本），
+- **`GET /api/v1/release-issues?status=open|reviewed&category=fields|uncertain|model_rejected|model_unverified|grouping|missing_tracks|unidentified|correction_shelved&page=&page_size=`**：`status` 缺省 `open`（有待处理部分的版本），
   `reviewed` 是有被仍然有效的核对压下部分的版本（缺失曲目部分核对时同一个版本出现在两边）；`category` 缺省全部；非法值（含重复给出、空值）`400 invalid_filter`，
-  分页同其他列表（默认 50、最大 100，`400 invalid_pagination`）。按有效标题、艺人与 ID 排序。列表项的 `open` 与 `reviewed` 分别返回字段合计 `fields`、三类字段明细 `uncertain`、`model_rejected`、`model_unverified`，以及 `grouping` 与 `missing_tracks`。每项的字段合计为三类字段条目数之和，`open.fields + open.grouping + open.missing_tracks` 等于该发行的 `attention_count`。
+  分页同其他列表（默认 50、最大 100，`400 invalid_pagination`）。按有效标题、艺人与 ID 排序。列表项的 `open` 与 `reviewed` 分别返回字段合计 `fields`、三类字段明细 `uncertain`、`model_rejected`、`model_unverified`，以及 `grouping`、`missing_tracks`、`unidentified` 与 `correction_shelved`。每项的字段合计为三类字段条目数之和，`open.fields + open.grouping + open.missing_tracks + open.unidentified + open.correction_shelved` 等于该发行的 `attention_count`。
   `summary.open`、`summary.reviewed` 按相同类别统计至少有一个相应条目的可见发行数。一个发行可以出现在多个字段种类中，`fields` 对这些发行去重，`all` 对全部类别去重。两份汇总覆盖全库，与当前筛选和分页无关。`pagination.total` 取所选状态、类别的汇总。管家工具 `list_release_issues` 使用相同筛选与计数。
 - **`GET /api/v1/releases/{id}/issues`**：不存在或不可见 `404 not_found`。`{release_id, group_id, revision, release: 版本摘要, edition, fields: [...], grouping: … | null,
-  missing_tracks: … | null}`：
+  missing_tracks: … | null, unidentified: … | null, correction_shelved: … | null}`：
   - `fields` 是现在仍算问题或已核对的字段（已修正的不列），每项 `{track_id, track_title, disc, position, field, kind, issue, value, reason_code, candidates, candidate_track_counts, reviewable, basis, status, review}`；核对时原样回传 `issue` 与 `basis`。曲目条目提供取值表显示的曲名、碟序和曲号。碟序缺值时取所属介质的位置。发行字段的 `track_id`、`track_title`、`disc`、`position` 均为 `null`。
   - `candidate_track_counts` 与 `candidates` 按下标对应，只统计曲目自身的非推断观察；单靠目录名得到的值为 0。迁移 0118 之前的决定在下一次整理后补数，完整重扫可更新已有发行。计数尚未记录或与候选长度不符时返回 `null`。
+  - `unidentified` 返回 `{mode, method, basis, status, review}`。网页可按发行重新查询；查明外部编号时由管家点名，也可补正本地线索后重查。
+  - `correction_shelved` 返回 `{scopes, basis, status, review}`，可按发行重新修正。两个对象在没有对应条目时为 null，核对、取消及撤销沿用发行问题的版本与依据规则。
   - `grouping`：`{reason_codes, source_refs, truncated, siblings: [{release_id, group_id, title}], basis, status, review}`；`siblings` 是同一扫描目录
     （`source_root_id` 与 `relative_directory` 相同）的其他可见版本，最多 20 个。
   - `missing_tracks`：`{count, tracks: [{id, title, medium_position, position, source, last_seen_at, reviewed}], truncated, basis, status, review}`，最多列 1000 首，

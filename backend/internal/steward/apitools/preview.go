@@ -334,6 +334,10 @@ func correctionParams(track bool, raw json.RawMessage) []tool.Param {
 
 func (n previewNames) issueLabel(issue string) string {
 	switch issue {
+	case "unidentified":
+		return "识别不了"
+	case "correction_shelved":
+		return "修正搁置"
 	case "grouping":
 		return "专辑归组"
 	case "missing_tracks":

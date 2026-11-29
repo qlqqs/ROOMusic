@@ -53,6 +53,14 @@ func selectedReviewIssue(issues governance.ReleaseIssues, key string) (*reviewIs
 		}
 	}
 	switch key {
+	case governance.IssueCategoryUnidentified:
+		if issue := issues.Unidentified; issue != nil {
+			return &reviewIssue{Key: key, Kind: key, Status: issue.Status}, ""
+		}
+	case governance.IssueCategoryCorrectionShelved:
+		if issue := issues.CorrectionShelved; issue != nil {
+			return &reviewIssue{Key: key, Kind: key, Status: issue.Status}, ""
+		}
 	case governance.IssueGrouping:
 		if issue := issues.Grouping; issue != nil {
 			return &reviewIssue{Key: key, Kind: "grouping", Status: issue.Status, ReasonCodes: issue.ReasonCodes}, ""

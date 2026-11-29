@@ -136,7 +136,7 @@ var Endpoints = []Endpoint{
 
 	endpoint("GET releases/{id}/merge-preview", "preview_release_merge", "预览发行合并并取得令牌", "元数据", read, required("source", text)),
 	endpoint("POST releases/{id}/merge", "merge_releases", "合并两个发行版本", "元数据", reversible, required("source_release_id", text), required("token", text)).action("合并专辑版本", "merge").on("release", "id"),
-	endpoint("GET releases/{id}/issues", "get_release_issues", "查看版本的元数据问题", "元数据", read).redact("fields.field=lyrics", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer"),
+	endpoint("GET releases/{id}/issues", "get_release_issues", "查看版本的元数据问题", "元数据", read).redact("fields.field=lyrics", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer", "unidentified.review.reviewer", "correction_shelved.review.reviewer"),
 	endpoint("GET release-issues", "list_release_issues", "列出需要核对的元数据问题", "元数据", read, pageNumber, pageSize, optional("status", stringEnum(apicontract.IssueListStatuses()...)), optional("category", stringEnum(apicontract.IssueListCategories()...))),
 	endpoint("POST releases/{id}/issue-review", "review_issue", "核对发行的元数据问题", "元数据", reversible, revision, required("issue", text), required("action", stringEnum(apicontract.IssueReviewActions()...)), optional("basis", text)).action("核对专辑问题", "review").on("release", "id"),
 	endpoint("GET releases/{id}/evidence", "get_release_evidence", "查看版本的整理证据", "元数据", read).redact("fields.field=lyrics", "fields.*.evidence", "grouping.source_refs"),

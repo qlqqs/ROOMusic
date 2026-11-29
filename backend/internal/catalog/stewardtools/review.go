@@ -145,6 +145,12 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 				data.OpenIssues["fields"]++
 			}
 		}
+		if current.Unidentified != nil && current.Unidentified.Status == governance.IssueStatusOpen {
+			data.OpenIssues[governance.IssueCategoryUnidentified]++
+		}
+		if current.CorrectionShelved != nil && current.CorrectionShelved.Status == governance.IssueStatusOpen {
+			data.OpenIssues[governance.IssueCategoryCorrectionShelved]++
+		}
 		if current.Grouping != nil && current.Grouping.Status == governance.IssueStatusOpen {
 			data.OpenIssues["grouping"]++
 		}

@@ -67,6 +67,14 @@ func (a adapter) keepIssue(ctx context.Context, p input, issues governance.Relea
 	}
 	values := tool.OutcomeValues{}
 	switch {
+	case p.Issue == governance.IssueCategoryUnidentified && issues.Unidentified != nil:
+		values.Field = "外部匹配"
+		state := "识别不了"
+		values.Current = &state
+	case p.Issue == governance.IssueCategoryCorrectionShelved && issues.CorrectionShelved != nil:
+		values.Field = "模型修正"
+		state := "修正搁置"
+		values.Current = &state
 	case p.Issue == governance.IssueGrouping && issues.Grouping != nil:
 		values.Field = "版本归组"
 		values.Current = &issues.GroupID

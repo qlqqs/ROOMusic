@@ -20,9 +20,12 @@ min_role: admin
 
 例如用 `review_release_issue` 核对曲目艺人时，传入 `action=review` 和问题令牌即可；要指定外部对照来源时，可传 `"outcome":{"kind":"keep","source":"MusicBrainz"}`。
 
-1. 用 `list_release_issues` 按 `status=open` 列出待处理版本。沿用用户的类别筛选。全部字段用 `fields`，扫描拿不准用 `uncertain`，模型修正未通过核对用 `model_rejected`，模型修正已写入但待核实用 `model_unverified`，归组冲突用 `grouping`，缺失曲目用 `missing_tracks`。没有类别筛选时遍历全部待处理版本。
+1. 用 `list_release_issues` 按 `status=open` 列出待处理版本。沿用用户的类别筛选。全部字段用 `fields`，扫描拿不准用 `uncertain`，模型修正未通过核对用 `model_rejected`，模型修正已写入但待核实用 `model_unverified`，归组冲突用 `grouping`，缺失曲目用 `missing_tracks`，识别不了用 `unidentified`，修正搁置用 `correction_shelved`。没有类别筛选时遍历全部待处理版本。
 2. 用 `get_release_issues` 看该版本每项问题的现值、候选、状态和核对依据。用 `get_release`、`get_release_evidence` 看曲表和字段来历，曲目级字段再用 `get_track`。对属于当前筛选且仍待处理的问题逐项查证。
    - **拿不准的字段**。比对标签原文、CUE、NFO 与当前值和候选。证据明确且字段可编辑时，用 `correct_release` 或 `correct_track` 修正相应层级。证据支持现值且该问题可核对时，用 `review_release_issue`，传回该条目的 `issue` 和 `basis` 令牌（作为 `basis_token`），以及详情里的发行版本号。
+   - **推断值与曲目艺人名单**。原因是 `inferred_value` 时读取本地文件，核实目录或文件名推断的显示值。原因是 `album_artist_track_roster` 时对照专辑艺人标签、各曲主艺人及封套署名。查明应改的值就编辑相应字段，核实可保留时回传该字段的核对键和依据。
+   - **识别不了**。用 CUE、抓轨日志和原始标签查找条码、目录号或外部发行编号。查到线索可补正字段后用 `api_recheck_release` 重新查询，查到明确对应可用 `match_release_external` 点名。查完仍缺线索，可用 `review_release_issue` 核对 `unidentified`。
+   - **修正搁置**。查看 `correction_shelved.scopes` 中每个目录的错误、尝试次数和模型。按原因调整模型或用 `api_retry_release_correction` 重新修正该发行。接受当前搁置状态时可核对 `correction_shelved`。
    - **模型修正待核实**。查对拒绝原因、字段出处和原始标签。要保留现值，用 `review_release_issue` 提交该条 `model_unverified` 核实键、依据令牌和版本号，确认后该值参与识别。要改正，使用 `correct_release` 或 `correct_track` 提交有出处的值。要撤回，先用 `api_list_corrections` 核实对应发行及受影响字段，再用 `api_revert_corrections` 按发行撤销。
    - **归组冲突**。从同目录版本和来源相对路径入手，比对目录内标签、CUE、抓轨日志中的专辑归属、碟号和曲序。文件落进了错误发行或需要拆分时，用 `regroup_local_files` 按查证结果重新归组。确认两条发行属于同一版本的不同碟、可整张并入时，先用 `preview_release_merge` 核对合并后的碟序、隐藏项目与收藏去向，再用 `merge_releases`。
    - **缺失曲目**。按需翻页读缺失明细，核对最后看到的记录、当前曲表、目录里的音频和 CUE 分轨。确认这些缺失确实存在并可接受时，只用 `review_release_issue` 核对，传入 `issue=missing_tracks` 和本次详情的依据令牌。

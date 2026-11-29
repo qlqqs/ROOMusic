@@ -37,7 +37,7 @@ const (
 // ReviewableIssue 报告 issue 是否是可以核对的问题。
 func ReviewableIssue(issue string) bool {
 	switch issue {
-	case IssueGrouping, IssueMissingTracks, IssueSourceType, IssueMediaType, "model_rejected:model_output":
+	case IssueCategoryUnidentified, IssueCategoryCorrectionShelved, IssueGrouping, IssueMissingTracks, IssueSourceType, IssueMediaType, "model_rejected:model_output":
 		return true
 	}
 	parts := strings.Split(issue, ":")

@@ -21,7 +21,13 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 				"basis": field.Basis, "status": field.Status, "review": presentReview(field.Review),
 			})
 		}
-		var grouping, missing any
+		var grouping, missing, unidentified, shelved any
+		if u := issues.Unidentified; u != nil {
+			unidentified = map[string]any{"mode": u.Mode, "method": u.Method, "basis": u.Basis, "status": u.Status, "review": presentReview(u.Review)}
+		}
+		if c := issues.CorrectionShelved; c != nil {
+			shelved = map[string]any{"scopes": c.Scopes, "basis": c.Basis, "status": c.Status, "review": presentReview(c.Review)}
+		}
 		if g := issues.Grouping; g != nil {
 			grouping = map[string]any{
 				"reason_codes": g.ReasonCodes, "source_refs": g.SourceRefs, "truncated": g.Truncated,
@@ -39,7 +45,7 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 		return map[string]any{
 			"release_id": issues.ReleaseID, "group_id": issues.GroupID, "revision": issues.Revision,
 			"release": issues.Release, "edition": issues.Edition, "fields": fields,
-			"grouping": grouping, "missing_tracks": missing,
+			"grouping": grouping, "missing_tracks": missing, "unidentified": unidentified, "correction_shelved": shelved,
 		}, nil
 	}
 }

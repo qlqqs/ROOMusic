@@ -15,7 +15,7 @@ import (
 )
 
 // 问题的读取（阶段 M4 第二项，只有管理员）：问题列表按版本列出各类待处理与已核对的数目，版本的问题逐条给出原因、依据与核对状态。
-// 数目都来自 internal/releasesql/issues.go 的常量，所以列表、详情与“需要关注”一致；可以核对的问题带依据令牌，核对时带回（issue_review.go）。
+// 列表、详情与“需要关注”使用相同的关注项投影。核对时传回问题的依据令牌。
 
 const (
 	// maxIssueSiblings 是归组冲突详情里同一目录其他版本的上限。
@@ -29,12 +29,14 @@ const (
 	IssueStatusOpen     = apicontract.IssueStatusOpen
 	IssueStatusReviewed = apicontract.IssueStatusReviewed
 
-	IssueCategoryFields          = apicontract.IssueCategoryFields
-	IssueCategoryUncertain       = apicontract.IssueCategoryUncertain
-	IssueCategoryModelRejected   = apicontract.IssueCategoryModelRejected
-	IssueCategoryModelUnverified = apicontract.IssueCategoryModelUnverified
-	IssueCategoryGrouping        = apicontract.IssueCategoryGrouping
-	IssueCategoryMissingTracks   = apicontract.IssueCategoryMissingTracks
+	IssueCategoryFields            = apicontract.IssueCategoryFields
+	IssueCategoryUncertain         = apicontract.IssueCategoryUncertain
+	IssueCategoryModelRejected     = apicontract.IssueCategoryModelRejected
+	IssueCategoryModelUnverified   = apicontract.IssueCategoryModelUnverified
+	IssueCategoryUnidentified      = apicontract.IssueCategoryUnidentified
+	IssueCategoryCorrectionShelved = apicontract.IssueCategoryCorrectionShelved
+	IssueCategoryGrouping          = apicontract.IssueCategoryGrouping
+	IssueCategoryMissingTracks     = apicontract.IssueCategoryMissingTracks
 )
 
 // IssueListParams 是问题列表的已校验参数：Status 是 open 或 reviewed，Category 为空表示全部类别，Page 与 PageSize 都大于 0。
@@ -43,17 +45,19 @@ type IssueListParams struct {
 	Page, PageSize   int
 }
 
-// IssueCounts 是一个版本（或全库）三类问题的数目。
+// IssueCounts 是一个版本（或全库）各类问题的条目数。
 type IssueCounts struct {
-	Fields          int64 `json:"fields"`
-	Uncertain       int64 `json:"uncertain"`
-	ModelRejected   int64 `json:"model_rejected"`
-	ModelUnverified int64 `json:"model_unverified"`
-	Grouping        int64 `json:"grouping"`
-	MissingTracks   int64 `json:"missing_tracks"`
+	Fields            int64 `json:"fields"`
+	Uncertain         int64 `json:"uncertain"`
+	ModelRejected     int64 `json:"model_rejected"`
+	ModelUnverified   int64 `json:"model_unverified"`
+	Unidentified      int64 `json:"unidentified"`
+	CorrectionShelved int64 `json:"correction_shelved"`
+	Grouping          int64 `json:"grouping"`
+	MissingTracks     int64 `json:"missing_tracks"`
 }
 
-// IssueListItem 是问题列表的一行：版本摘要（attention_count 等于 Open 的字段、归组、缺失之和）、所在的组、版本说明，以及待处理与已核对的数目。
+// IssueListItem 是问题列表的一行：版本摘要（attention_count 等于 Open 中字段合计与各发行级问题、缺失曲目的条目数之和）、所在的组、版本说明，以及待处理与已核对的数目。
 type IssueListItem struct {
 	Release  catalog.ReleaseSummary `json:"release"`
 	GroupID  string                 `json:"group_id"`
@@ -64,13 +68,15 @@ type IssueListItem struct {
 
 // IssueSummaryCounts 是筛选项上的数字：有某类问题的版本数（All 是有任意一类的版本数）。
 type IssueSummaryCounts struct {
-	All             int64 `json:"all"`
-	Fields          int64 `json:"fields"`
-	Uncertain       int64 `json:"uncertain"`
-	ModelRejected   int64 `json:"model_rejected"`
-	ModelUnverified int64 `json:"model_unverified"`
-	Grouping        int64 `json:"grouping"`
-	MissingTracks   int64 `json:"missing_tracks"`
+	All               int64 `json:"all"`
+	Fields            int64 `json:"fields"`
+	Uncertain         int64 `json:"uncertain"`
+	ModelRejected     int64 `json:"model_rejected"`
+	ModelUnverified   int64 `json:"model_unverified"`
+	Unidentified      int64 `json:"unidentified"`
+	CorrectionShelved int64 `json:"correction_shelved"`
+	Grouping          int64 `json:"grouping"`
+	MissingTracks     int64 `json:"missing_tracks"`
 }
 
 // IssueSummary 是两种状态下的筛选项数字；它不随类别筛选与分页变化。
@@ -90,13 +96,24 @@ type IssuePage struct {
 // issueCountsCTE 为每个可见版本按状态、类别和字段种类统计条目，列表、总数与筛选项数字都从它读。
 const issueCountsCTE = `issue_counts AS (
 		SELECT releases.id,NOT state.ready AS processing,
-        ` + releasesql.AttentionCounts + `,
+        count(*) FILTER (WHERE a.kind IS NOT NULL AND NOT a.reviewed) AS open_all,
+        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified') AND NOT a.reviewed) AS open_fields,
         count(*) FILTER (WHERE a.kind='uncertain' AND NOT a.reviewed) AS open_uncertain,
         count(*) FILTER (WHERE a.kind='model_rejected' AND NOT a.reviewed) AS open_model_rejected,
         count(*) FILTER (WHERE a.kind='model_unverified' AND NOT a.reviewed) AS open_model_unverified,
+        count(*) FILTER (WHERE a.kind='unidentified' AND NOT a.reviewed) AS open_unidentified,
+        count(*) FILTER (WHERE a.kind='correction_shelved' AND NOT a.reviewed) AS open_correction_shelved,
+        count(*) FILTER (WHERE a.kind='grouping' AND NOT a.reviewed) AS open_grouping,
+        count(*) FILTER (WHERE a.kind='missing' AND NOT a.reviewed) AS open_missing,
+        count(*) FILTER (WHERE a.kind IS NOT NULL AND a.reviewed) AS reviewed_all,
+        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified') AND a.reviewed) AS reviewed_fields,
         count(*) FILTER (WHERE a.kind='uncertain' AND a.reviewed) AS reviewed_uncertain,
         count(*) FILTER (WHERE a.kind='model_rejected' AND a.reviewed) AS reviewed_model_rejected,
-        count(*) FILTER (WHERE a.kind='model_unverified' AND a.reviewed) AS reviewed_model_unverified
+        count(*) FILTER (WHERE a.kind='model_unverified' AND a.reviewed) AS reviewed_model_unverified,
+        count(*) FILTER (WHERE a.kind='unidentified' AND a.reviewed) AS reviewed_unidentified,
+        count(*) FILTER (WHERE a.kind='correction_shelved' AND a.reviewed) AS reviewed_correction_shelved,
+        count(*) FILTER (WHERE a.kind='grouping' AND a.reviewed) AS reviewed_grouping,
+        count(*) FILTER (WHERE a.kind='missing' AND a.reviewed) AS reviewed_missing
         FROM releases JOIN catalog_attention_release_state state ON state.release_id=releases.id
         LEFT JOIN catalog_attention_reviews a ON a.release_id=releases.id
         WHERE ` + releasesql.ReleaseVisiblePredicate + ` GROUP BY releases.id,state.ready
@@ -109,12 +126,12 @@ func issueFilter(status, category string) string {
 		prefix = "reviewed_"
 	}
 	switch category {
-	case IssueCategoryFields, IssueCategoryGrouping, IssueCategoryUncertain, IssueCategoryModelRejected, IssueCategoryModelUnverified:
+	case IssueCategoryFields, IssueCategoryGrouping, IssueCategoryUncertain, IssueCategoryModelRejected, IssueCategoryModelUnverified, IssueCategoryUnidentified, IssueCategoryCorrectionShelved:
 		return prefix + category + " > 0"
 	case IssueCategoryMissingTracks:
 		return prefix + "missing > 0"
 	}
-	return "(" + prefix + "fields + " + prefix + "grouping + " + prefix + "missing) > 0"
+	return prefix + "all > 0"
 }
 
 // ListIssues 返回有问题的可见版本的一页，按有效标题、艺人与 ID 排序（与专辑列表一致）。查询执行失败时错误包含 ErrQuery。
@@ -126,6 +143,8 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryUncertain) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelRejected) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelUnverified) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryUnidentified) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryCorrectionShelved) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryGrouping) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryMissingTracks) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, "") + `),
@@ -133,12 +152,14 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryUncertain) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelRejected) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelUnverified) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryUnidentified) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryCorrectionShelved) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryGrouping) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryMissingTracks) + `), COUNT(*) FILTER (WHERE processing)
 		FROM issue_counts`
 	open, reviewed := &page.Summary.Open, &page.Summary.Reviewed
-	if err := s.database.QueryRowContext(ctx, summaryQuery).Scan(&open.All, &open.Fields, &open.Uncertain, &open.ModelRejected, &open.ModelUnverified, &open.Grouping, &open.MissingTracks,
-		&reviewed.All, &reviewed.Fields, &reviewed.Uncertain, &reviewed.ModelRejected, &reviewed.ModelUnverified, &reviewed.Grouping, &reviewed.MissingTracks, &page.Summary.Processing); err != nil {
+	if err := s.database.QueryRowContext(ctx, summaryQuery).Scan(&open.All, &open.Fields, &open.Uncertain, &open.ModelRejected, &open.ModelUnverified, &open.Unidentified, &open.CorrectionShelved, &open.Grouping, &open.MissingTracks,
+		&reviewed.All, &reviewed.Fields, &reviewed.Uncertain, &reviewed.ModelRejected, &reviewed.ModelUnverified, &reviewed.Unidentified, &reviewed.CorrectionShelved, &reviewed.Grouping, &reviewed.MissingTracks, &page.Summary.Processing); err != nil {
 		return IssuePage{}, fmt.Errorf("%w: count issues: %w", catalog.ErrQuery, err)
 	}
 	counts := page.Summary.Open
@@ -154,6 +175,10 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		page.Total = counts.ModelRejected
 	case IssueCategoryModelUnverified:
 		page.Total = counts.ModelUnverified
+	case IssueCategoryUnidentified:
+		page.Total = counts.Unidentified
+	case IssueCategoryCorrectionShelved:
+		page.Total = counts.CorrectionShelved
 	case IssueCategoryGrouping:
 		page.Total = counts.Grouping
 	case IssueCategoryMissingTracks:
@@ -165,9 +190,9 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 	rows, err := s.database.QueryContext(ctx, `WITH `+issueCountsCTE+` SELECT `+releasesql.ReleaseSummaryProjection+`,
 			releases.group_id::text,
 			issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified,
-			issue_counts.open_grouping, issue_counts.open_missing,
+			issue_counts.open_unidentified, issue_counts.open_correction_shelved, issue_counts.open_grouping, issue_counts.open_missing,
 			issue_counts.reviewed_fields, issue_counts.reviewed_uncertain, issue_counts.reviewed_model_rejected, issue_counts.reviewed_model_unverified,
-			issue_counts.reviewed_grouping, issue_counts.reviewed_missing
+			issue_counts.reviewed_unidentified, issue_counts.reviewed_correction_shelved, issue_counts.reviewed_grouping, issue_counts.reviewed_missing
 		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
 		WHERE `+issueFilter(params.Status, params.Category)+`
 		ORDER BY LOWER(releases.title), LOWER(releases.artist), releases.id
@@ -180,8 +205,8 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		var columns catalog.ReleaseSummaryColumns
 		var item IssueListItem
 		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID,
-			&item.Open.Fields, &item.Open.Uncertain, &item.Open.ModelRejected, &item.Open.ModelUnverified, &item.Open.Grouping, &item.Open.MissingTracks,
-			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelRejected, &item.Reviewed.ModelUnverified, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
+			&item.Open.Fields, &item.Open.Uncertain, &item.Open.ModelRejected, &item.Open.ModelUnverified, &item.Open.Unidentified, &item.Open.CorrectionShelved, &item.Open.Grouping, &item.Open.MissingTracks,
+			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelRejected, &item.Reviewed.ModelUnverified, &item.Reviewed.Unidentified, &item.Reviewed.CorrectionShelved, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
 			return IssuePage{}, err
 		}
 		if item.Release, err = columns.MetadataSummary(); err != nil {
@@ -265,18 +290,45 @@ type MissingTracksIssue struct {
 	Review    *IssueReviewInfo `json:"review"`
 }
 
+// 核对状态与依据令牌随发行问题返回。
+type ReleaseIssueReview struct {
+	Basis  string           `json:"basis"`
+	Status string           `json:"status"`
+	Review *IssueReviewInfo `json:"review"`
+}
+
+type UnidentifiedIssue struct {
+	ReleaseIssueReview
+	Mode   string `json:"mode"`
+	Method string `json:"method"`
+}
+
+type ShelvedScope struct {
+	DirectoryKey string  `json:"directory_key"`
+	LastError    *string `json:"last_error"`
+	Attempts     int     `json:"attempts"`
+	Model        *string `json:"model"`
+}
+
+type CorrectionShelvedIssue struct {
+	ReleaseIssueReview
+	Scopes []ShelvedScope `json:"scopes"`
+}
+
 // ReleaseIssues 是一个可见版本的全部问题。Release 是版本摘要（页面的标题与“需要关注”），Edition 是版本说明；
 // Fields 永远非 nil；没有归组冲突或缺失曲目时对应一项为 null。
 // 状态 open 表示还有待处理的部分；有核对行（Review 非空）而状态是 open，就是“核对之后情况变了”。
 type ReleaseIssues struct {
-	ReleaseID     string                 `json:"release_id"`
-	GroupID       string                 `json:"group_id"`
-	Revision      int64                  `json:"revision"`
-	Release       catalog.ReleaseSummary `json:"release"`
-	Edition       *string                `json:"edition"`
-	Fields        []FieldIssue           `json:"fields"`
-	Grouping      *GroupingIssue         `json:"grouping"`
-	MissingTracks *MissingTracksIssue    `json:"missing_tracks"`
+	Unidentified      *UnidentifiedIssue      `json:"unidentified"`
+	CorrectionShelved *CorrectionShelvedIssue `json:"correction_shelved"`
+	ReleaseID         string                  `json:"release_id"`
+	GroupID           string                  `json:"group_id"`
+	Revision          int64                   `json:"revision"`
+	Release           catalog.ReleaseSummary  `json:"release"`
+	Edition           *string                 `json:"edition"`
+	Fields            []FieldIssue            `json:"fields"`
+	Grouping          *GroupingIssue          `json:"grouping"`
+	MissingTracks     *MissingTracksIssue     `json:"missing_tracks"`
 }
 
 // ReviewerIDs 返回这些问题里全部核对人的 ID（可能重复），传输层用它批量补上用户名。
@@ -286,6 +338,12 @@ func (issues *ReleaseIssues) ReviewerIDs() []string {
 		if field.Review != nil {
 			ids = append(ids, field.Review.Reviewer.ID)
 		}
+	}
+	if issues.Unidentified != nil && issues.Unidentified.Review != nil {
+		ids = append(ids, issues.Unidentified.Review.Reviewer.ID)
+	}
+	if issues.CorrectionShelved != nil && issues.CorrectionShelved.Review != nil {
+		ids = append(ids, issues.CorrectionShelved.Review.Reviewer.ID)
 	}
 	if issues.Grouping != nil && issues.Grouping.Review != nil {
 		ids = append(ids, issues.Grouping.Review.Reviewer.ID)
@@ -305,6 +363,12 @@ func (issues *ReleaseIssues) SetReviewerNames(names map[string]string) {
 	}
 	for index := range issues.Fields {
 		set(issues.Fields[index].Review)
+	}
+	if issues.Unidentified != nil {
+		set(issues.Unidentified.Review)
+	}
+	if issues.CorrectionShelved != nil {
+		set(issues.CorrectionShelved.Review)
 	}
 	if issues.Grouping != nil {
 		set(issues.Grouping.Review)
@@ -347,6 +411,9 @@ func (s *Store) LoadReleaseIssues(ctx context.Context, releaseID string) (Releas
 	if err := s.loadFieldIssues(ctx, &result, reviews); err != nil {
 		return ReleaseIssues{}, err
 	}
+	if err := s.loadCurationIssues(ctx, &result, reviews); err != nil {
+		return ReleaseIssues{}, err
+	}
 	if err := s.loadGroupingIssue(ctx, &result, reviews, sourceRoot, directory); err != nil {
 		return ReleaseIssues{}, err
 	}
@@ -383,7 +450,7 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
      nullif(basis->'candidate_track_counts','null'),basis::text,reviewed
      FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
      LEFT JOIN media m ON m.id=t.medium_id
-     WHERE a.release_id=$1 AND kind NOT IN ('grouping','missing')
+     WHERE a.release_id=$1 AND kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified')
      ORDER BY track_id NULLS FIRST,field,kind`, result.ReleaseID)
 	if err != nil {
 		return fmt.Errorf("%w: load field issues: %w", catalog.ErrQuery, err)
@@ -421,6 +488,38 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 		issue.Basis = &token
 		issue.Review = reviews[issue.Issue]
 		result.Fields = append(result.Fields, issue)
+	}
+	return rows.Err()
+}
+
+func (s *Store) loadCurationIssues(ctx context.Context, result *ReleaseIssues, reviews map[string]*IssueReviewInfo) error {
+	rows, err := s.database.QueryContext(ctx, `SELECT issue,basis::text,reviewed FROM catalog_attention_reviews
+        WHERE release_id=$1 AND kind IN ('unidentified','correction_shelved')`, result.ReleaseID)
+	if err != nil {
+		return fmt.Errorf("%w: load curation issues: %w", catalog.ErrQuery, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, basis string
+		var reviewed bool
+		if err := rows.Scan(&key, &basis, &reviewed); err != nil {
+			return err
+		}
+		review := ReleaseIssueReview{Basis: issueBasisToken(basis), Status: issueStatus(!reviewed), Review: reviews[key]}
+		switch key {
+		case IssueCategoryUnidentified:
+			issue := UnidentifiedIssue{ReleaseIssueReview: review}
+			if err := json.Unmarshal([]byte(basis), &issue); err != nil {
+				return err
+			}
+			result.Unidentified = &issue
+		case IssueCategoryCorrectionShelved:
+			issue := CorrectionShelvedIssue{ReleaseIssueReview: review}
+			if err := json.Unmarshal([]byte(basis), &issue); err != nil {
+				return err
+			}
+			result.CorrectionShelved = &issue
+		}
 	}
 	return rows.Err()
 }
