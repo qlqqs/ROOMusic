@@ -333,6 +333,7 @@ func TestPostgreSQLPluginCuration(t *testing.T) {
 		fresh, _ := insertGroupedRelease(t, app, root, groupedRelease{title: "完整性测试", artist: "纸屿", tracks: []string{"present"}})
 		freshTrack, _ := externalTrack(t, app, fresh)
 		mustExec(t, app, `UPDATE tracks SET title='潮汐信箱',artist='纸屿',duration_seconds=180 WHERE id=$1`, freshTrack)
+		refreshFixtureLayers(t, app, fresh)
 		publishSearch(t, app)
 		clock.advance(t, 6*time.Hour)
 		item := list()

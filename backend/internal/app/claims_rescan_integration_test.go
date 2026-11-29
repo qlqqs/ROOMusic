@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -262,6 +263,7 @@ func TestPostgreSQLClaimSurvivesRealRescans(t *testing.T) {
 	oldA, _ := flow.releaseIDs(t, "a")
 	b, _ := flow.releaseIDs(t, "b")
 	groupB := flow.groupOf(t, b)
+	testsupport.CompleteAttentionFixture(t, application.database, oldA)
 	if flow.attention(t, oldA) != 1 {
 		t.Fatalf("attention of a = %d, want 1 (the media type)", flow.attention(t, oldA))
 	}
@@ -285,6 +287,7 @@ func TestPostgreSQLClaimSurvivesRealRescans(t *testing.T) {
 	}
 	runScan(t, application, &flow.admin)
 	newA, hiddenA := flow.releaseIDs(t, "a")
+	testsupport.CompleteAttentionFixture(t, application.database, newA)
 	if hiddenA != oldA || newA == "" || newA == oldA {
 		t.Fatalf("after replacing the audio: visible %q, hidden %q; want a new visible release and the old %q hidden", newA, hiddenA, oldA)
 	}

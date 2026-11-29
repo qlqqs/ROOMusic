@@ -186,6 +186,7 @@ func TestPostgreSQLB3AcoustIDProgram(t *testing.T) {
 					mustExec(t, app, `UPDATE tracks SET title=$2 WHERE id=$1`, track, fmt.Sprintf("Track %d", i+1))
 					mustExec(t, app, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind) VALUES($1,$2,'title','default_fallback')`, track, scan)
 				}
+				refreshFixtureLayers(t, app, release)
 				evidence, err := catalog.LoadCurationEvidence(t.Context(), app.database, []string{release})
 				local := evidence[release]
 				if err != nil || !local.TitlePlaceholder || !local.ArtistPlaceholder || len(local.Tracks) != 2 ||
@@ -198,6 +199,7 @@ func TestPostgreSQLB3AcoustIDProgram(t *testing.T) {
 				b3GenerateAudio(t, filepath.Join(app.allowedRoot, file), tone)
 				b3TrackSnapshot(t, app, tracks[i], file, []float64{12, 16}[i])
 			}
+			refreshFixtureLayers(t, app, release)
 			b3SetHTTPKey(t, app, &admin, "application", b3AppKey)
 			b3SetHTTPKey(t, app, &admin, "user", b3UserKey)
 			if tc.ambiguous {
@@ -318,6 +320,7 @@ func TestPostgreSQLB3FingerprintToolUnavailable(t *testing.T) {
 				mustExec(t, app, `UPDATE tracks SET duration_seconds=$2 WHERE id=$1`, track, []int{12, 16}[i])
 				programTag(t, app, track, "mb_release", remote.ID)
 			}
+			refreshFixtureLayers(t, app, release)
 			b3Enable(t, app, admin)
 			items := b3SourceList(t, app, &admin)
 			b3Reason(t, items["acoustid"], "fingerprint_unavailable")

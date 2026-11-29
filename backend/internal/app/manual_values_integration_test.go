@@ -25,6 +25,7 @@ func manualValueTargets(t *testing.T) (release, track manualValueTarget) {
 	trackID := f.trackIDs[0]
 	mustExec(t, f.app, `UPDATE releases SET label='扫描厂牌',media_type='cd' WHERE id=$1`, f.releaseID)
 	mustExec(t, f.app, `UPDATE tracks SET lyrics='扫描歌词',lyrics_source='vorbis_lyrics' WHERE id=$1`, trackID)
+	refreshFixtureLayers(t, f.app, f.releaseID)
 	return manualValueTarget{f.app, &f.admin, f.releaseID, "/api/v1/releases/" + f.releaseID + "/corrections",
 			`SELECT mode,value::text FROM release_corrections WHERE release_id=$1 AND field=$2`},
 		manualValueTarget{f.app, &f.admin, trackID, trackCorrectionPath(trackID),
@@ -81,7 +82,12 @@ func assertManualJSON(t *testing.T, description string, got, want any) {
 func (target manualValueTarget) assertField(t *testing.T, state governance.CorrectionState, name, mode string, want any) {
 	t.Helper()
 	field := manualValueField(t, state.Fields, name)
-	assertManualJSON(t, name+" 的有效值", field.EffectiveValue, want)
+	shown := want
+	if name == "role_credits" {
+		// 人工行控制署名拆分，显示保留扫描原文。
+		shown = field.ScanValue
+	}
+	assertManualJSON(t, name+" 的有效值", field.EffectiveValue, shown)
 	var storedMode string
 	var storedValue sql.NullString
 	err := target.app.database.QueryRowContext(t.Context(), target.query, target.id, name).Scan(&storedMode, &storedValue)

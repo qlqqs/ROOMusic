@@ -129,6 +129,7 @@ func (library playbackLibrary) addTrack(t *testing.T, application *integrationTe
 		VALUES($1::uuid,$2::uuid,1,'曲目','艺术家',1,$3::uuid,$4,'present',NOW(),$5,$6,$7,$8,$9,$10,$11,$12)`,
 		trackID, mediumID, library.rootID, spec.relative, spec.sourceKind, spec.codec, size, modified.UTC().Truncate(time.Microsecond), fingerprint,
 		optionalInt(spec.bitDepth), optionalInt(spec.sampleRate), optionalInt(spec.channels))
+	refreshFixtureLayers(t, application, releaseID)
 	return trackID
 }
 

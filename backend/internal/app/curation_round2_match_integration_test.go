@@ -18,7 +18,7 @@ func TestPostgreSQL整理匹配地区版保留本地条码(t *testing.T) {
 		t.Helper()
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, target, remote)
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND barcode=$2 AND label=$3`, target, localBarcode, label)
-		b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='barcode'`, target)
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source='musicbrainz' AND field='barcode' AND value=to_jsonb($2::text)`, target, remoteBarcode)
 	}
 
 	t.Run("程序按名字认组并保留本地条码", func(t *testing.T) {
@@ -75,6 +75,7 @@ func TestPostgreSQL整理匹配地区版保留本地条码(t *testing.T) {
 		mustExec(t, app, `UPDATE releases SET barcode=$2 WHERE id=$1`, f.a, localBarcode)
 		mustExec(t, app, `UPDATE tracks SET title=$2,duration_seconds=100 WHERE id=$1`, track, r.Media[0].Tracks[0].Title)
 		programTag(t, app, track, "isrc", r.Media[0].Tracks[0].ISRCs[0])
+		refreshFixtureLayers(t, app, f.a)
 
 		ctx := t.Context()
 		local, err := f.writer.LoadCurationEvidence(ctx, []string{f.a})
@@ -110,6 +111,7 @@ func TestPostgreSQL整理匹配地区版保留本地条码(t *testing.T) {
 		target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
 		mustExec(t, app, `UPDATE releases SET barcode=$2 WHERE id=$1`, target, localBarcode)
 		programTag(t, app, tracks[0], "isrc", r.Tracks[0].ISRC)
+		refreshFixtureLayers(t, app, target)
 		p := judgeFixtureItem(t, f, target, program.Candidate{Source: "musicbrainz", ExternalID: r.ID, Entity: "release", Method: "search"})
 		judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{SelectedID: r.ID})
 		clock.advance(t, 0)

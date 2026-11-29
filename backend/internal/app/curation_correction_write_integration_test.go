@@ -197,6 +197,7 @@ func TestPostgreSQLCorrectionLocalAssistOnlyStructural(t *testing.T) {
 	textOnly, track := seedCorrectionRelease(t, f.application, f.rootID, "合成艺人 - 合成专辑", "合成艺人 - 合成专辑")
 	structural, unnumbered := seedCorrectionRelease(t, f.application, f.rootID, "缺曲号目录", "缺曲号发行")
 	mustExec(t, f.application, `UPDATE tracks SET position=0 WHERE id=$1`, unnumbered)
+	refreshFixtureLayers(t, f.application, structural)
 	old := uuid.New()
 	mustExec(t, f.application, `INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,rule_version,input_digest,evidence)
 		VALUES($1,'release',$2,'local_cleanup','waiting_model',$3,'old','{"reasons":["compound_title"]}')`, old, textOnly, program.LocalRuleVersion-1)

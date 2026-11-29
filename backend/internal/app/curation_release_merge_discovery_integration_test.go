@@ -127,6 +127,7 @@ func TestPostgreSQLCurationReleaseMergeProposed(t *testing.T) {
 			f.source.releases[remote.ID] = remote
 			track, _ := externalTrack(t, f.application, f.a)
 			mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
+			refreshFixtureLayers(t, f.application, f.a, f.b)
 			seedReleaseMergeLink(t, f.curationFixture, f.b, remote.ID, uuid.New(), 2, 2)
 			if method == "program" {
 				programTag(t, f.application, track, "mb_release", remote.ID)

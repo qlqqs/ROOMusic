@@ -180,7 +180,7 @@ func TestPostgreSQLCurationScannedAlbumProvenance(t *testing.T) {
 		}
 	}
 	getJSON(t, app, &admin, "/api/v1/operations", &log)
-	want := map[string]string{"external_link": "musicbrainz", "release_auto_correction": "musicbrainz", "release_external_artwork": "coverartarchive", "track_external_lyrics": "lrclib"}
+	want := map[string]string{"track_auto_correction": "musicbrainz", "external_link": "musicbrainz", "release_auto_correction": "musicbrainz", "release_external_artwork": "coverartarchive", "track_external_lyrics": "lrclib"}
 	got := map[string]string{}
 	for _, entry := range log.Items {
 		if entry.Origin.Source != "curation" || strings.TrimSpace(entry.Origin.Basis) == "" {

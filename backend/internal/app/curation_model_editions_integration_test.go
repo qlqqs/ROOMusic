@@ -42,6 +42,7 @@ func TestPostgreSQL整理模型提交同组多版按本地标识选版(t *testin
 			if tc.tagged {
 				mustExec(t, app, `UPDATE releases SET barcode=$2 WHERE id=$1`, target, first.Barcode)
 			}
+			refreshFixtureLayers(t, app, target)
 
 			p := judgeFixtureItem(t, f, target)
 			hint := curation.JudgeGroup{Name: curation.JudgeName{Release: s.Local.Album, Artist: s.Local.Artist}}

@@ -345,7 +345,7 @@ func selectionActions(reply string, items []curation.PendingItem) ([]provider.To
 
 func taskToolAllowed(kind model.TaskKind, name string) bool {
 	if kind == model.ArtistWeb {
-		return name == "web_search" || name == "fetch_page" || name == "resolve_artist_identity" || name == "submit_artist_media" || name == "shelve_pending_item"
+		return name == "web_search" || name == "fetch_page" || name == "resolve_artist_identity" || name == "shelve_pending_item"
 	}
 	switch name {
 	case "submit_local_cleanup":

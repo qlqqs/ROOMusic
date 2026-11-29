@@ -328,6 +328,12 @@ func basisReason(obj Object, c Candidate) string {
 
 // 有快照的外部字段由具体版本对应持有，对应撤下时一并移除。
 func externalBasisReason(obj Object, c Candidate) string {
+	if obj.Type == Track && c.Field == "lyrics" {
+		// 本地歌词没有可显示的行时，仍可使用这首曲目已有的在线歌词。
+		if _, usable := prepareLyrics(Candidate{Value: obj.ScanBasis[c.Field]}); !usable {
+			return ""
+		}
+	}
 	var evidence struct {
 		SnapshotID string `json:"snapshot_id"`
 	}

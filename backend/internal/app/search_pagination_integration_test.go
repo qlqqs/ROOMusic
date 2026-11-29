@@ -25,6 +25,7 @@ func insertSearchPaginationFixture(t *testing.T, app *integrationTestApplication
  SELECT ('94000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,('93000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,1,r.title,'分页艺人',1,$1::uuid,'分页/'||i||'.flac','present',NOW(),'flac_vorbis_comment'
  FROM generate_series(1,1002) i JOIN releases r ON r.id=('92000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid`, root)
 	mustExec(t, app, `INSERT INTO track_credits(track_id,role,name,position) SELECT id,role,'共有',1 FROM tracks CROSS JOIN (VALUES ('composer'),('performer')) roles(role)`)
+	refreshFixtureLayers(t, app)
 }
 
 func TestPostgreSQLSearchBoundedCountsPaginationAndSuggestions(t *testing.T) {

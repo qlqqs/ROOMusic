@@ -85,6 +85,7 @@ func liveGapsLocal(t *testing.T, f *schedulerFixture, s metricSample, name strin
 	for i, track := range tracks {
 		mustExec(t, f.application, `UPDATE tracks SET title=$2,duration_seconds=$3 WHERE id=$1`, track, s.Local.Tracks[i].Title, s.Local.Tracks[i].Seconds)
 	}
+	refreshFixtureLayers(t, f.application, target)
 	return target, tracks
 }
 

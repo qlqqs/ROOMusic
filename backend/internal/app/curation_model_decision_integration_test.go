@@ -67,6 +67,7 @@ func (f *schedulerFixture) matchFixture(t *testing.T) (string, string, curation.
 	track := programString(t, f.application, `SELECT t.id FROM tracks t JOIN media m ON t.medium_id=m.id WHERE m.release_id=$1 AND t.position=1`, release)
 	programTag(t, f.application, track, "mb_release", f.remote.ID)
 	mustExec(t, f.application, `UPDATE tracks SET duration_seconds=CASE position WHEN 1 THEN 12 ELSE 16 END WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release)
+	refreshFixtureLayers(t, f.application, release)
 	return release, group, f.pending(t, release)
 }
 

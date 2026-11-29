@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -97,7 +98,9 @@ func TestPostgreSQLCurationFieldPriority(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
 	mustExec(t, f.application, `UPDATE releases SET album_artist='扫描艺人',album_types=ARRAY['Single'],genres=ARRAY['扫描流派'],label='扫描厂牌',catalog_number='S-1',edition='扫描版本',barcode='111' WHERE id=$1`, f.a)
-	scan := map[string]any{"title": "Album A", "album_artist": "扫描艺人", "year": float64(1998), "album_type": []any{"Single"}, "genre": []any{"扫描流派"}, "label": "扫描厂牌", "catalog_number": "S-1", "edition": "扫描版本", "barcode": "111"}
+	refreshFixtureLayers(t, f.application, f.a)
+	scan := map[string]any{"title": "Album A", "album_artist": "扫描艺人", "year": float64(1998), "album_types": []any{"Single"}, "genre": []any{"扫描流派"}, "label": "扫描厂牌", "catalog_number": "S-1", "edition": "扫描版本", "barcode": "111"}
+	scan["album_title"] = scan["title"]
 	read := func(want map[string]any) {
 		t.Helper()
 		var state struct {
@@ -111,19 +114,29 @@ func TestPostgreSQLCurationFieldPriority(t *testing.T) {
 		got := map[string]any{}
 		for _, x := range state.Fields {
 			got[x.Field] = x.Effective
-			if !reflect.DeepEqual(x.Scan, scan[x.Field]) {
-				t.Errorf("%s 扫描值=%v，期望 %v", x.Field, x.Scan, scan[x.Field])
+			scanValue := scan[x.Field]
+			if x.Field == "album_title" && want["title"] != scan["title"] {
+				// 显示名沿用完整标题的选中层，人工标题生效时没有派生的扫描行。
+				scanValue = nil
+			}
+			if !reflect.DeepEqual(x.Scan, scanValue) {
+				t.Errorf("%s 扫描值=%v，期望 %v", x.Field, x.Scan, scanValue)
 			}
 		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("有效值=%v，期望 %v", got, want)
+		expected := maps.Clone(want)
+		expected["album_title"] = want["title"]
+		for _, name := range []string{"artwork", "country", "disc_ids", "first_release_date", "language", "media_formats", "media_type", "packaging", "release_date", "release_group_title", "script", "source_type", "status"} {
+			expected[name] = nil
+		}
+		if !reflect.DeepEqual(got, expected) {
+			t.Fatalf("有效值=%v，期望 %v", got, expected)
 		}
 	}
 	revision := 1
 	read(scan)
 	for i := 0; i < 2; i++ {
-		auto := map[string]any{"title": fmt.Sprintf("自动标题%d", i), "album_artist": fmt.Sprintf("自动艺人%d", i), "year": float64(2010), "album_type": []any{"Album"}, "genre": []any{"自动流派"}, "label": "自动厂牌", "catalog_number": "A-1", "edition": "自动版", "barcode": "222"}
-		manual := map[string]any{"title": "人工标题", "album_artist": "人工艺人", "year": float64(2020), "album_type": []any{"EP"}, "genre": []any{"人工流派"}, "label": "人工厂牌", "catalog_number": "M-1", "edition": "人工版", "barcode": "333"}
+		auto := map[string]any{"title": fmt.Sprintf("自动标题%d", i), "album_artist": fmt.Sprintf("自动艺人%d", i), "year": float64(2010), "album_types": []any{"Album"}, "genre": []any{"自动流派"}, "label": "自动厂牌", "catalog_number": "A-1", "edition": "自动版", "barcode": "222"}
+		manual := map[string]any{"title": "人工标题", "album_artist": "人工艺人", "year": float64(2020), "album_types": []any{"EP"}, "genre": []any{"人工流派"}, "label": "人工厂牌", "catalog_number": "M-1", "edition": "人工版", "barcode": "333"}
 		changes, clear := map[string]any{}, map[string]any{}
 		for name, v := range manual {
 			changes[name] = setChange(v)
@@ -138,6 +151,8 @@ func TestPostgreSQLCurationFieldPriority(t *testing.T) {
 				auto[name] = nil
 			}
 		}
+		auto["album_type"] = auto["album_types"]
+		delete(auto, "album_types")
 		id := f.apply(t, f.a, "test-source", "", auto)
 		_, revision = f.correct(t, f.a, revision, changes)
 		read(manual)
@@ -402,8 +417,13 @@ func TestPostgreSQLCurationMemberDenied(t *testing.T) {
 func TestPostgreSQLCurationAttention(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
-	mustExec(t, f.application, `UPDATE release_field_decisions SET field_key='artist' WHERE release_id=$1`, f.a)
+	mustExec(t, f.application, `UPDATE release_field_decisions SET field_key='year',selected_value='"1998"',candidates='["1998","1999"]',candidate_track_counts='[2,1]' WHERE release_id=$1`, f.a)
 	testsupport.CompleteAttentionFixture(t, f.application.database, f.a)
+	link := curationCApplyLinks(t, f, curationCLinkRequest(f.a, "", curationCLink("release", f.a, uuid.New())))
+	mustExec(t, f.application, `UPDATE curation_work_states SET status='matched' WHERE subject='release' AND target_id=$1`, f.a)
+	mustExec(t, f.application, `INSERT INTO curation_release_match_results(release_id,source,status,match_operation_id)
+ VALUES($1,'musicbrainz','matched',$2)`, f.a, link.OperationID)
+	refreshFixtureLayers(t, f.application, f.a)
 	check := func(want int64) {
 		t.Helper()
 		var s catalog.ReleaseSummary
@@ -413,7 +433,7 @@ func TestPostgreSQLCurationAttention(t *testing.T) {
 		}
 	}
 	check(1)
-	op := f.apply(t, f.a, "fixture", "", map[string]any{"album_artist": "Artist A"})
+	op := f.apply(t, f.a, "musicbrainz", "", map[string]any{"year": 1998})
 	check(0)
 	f.undo(t, op)
 	check(1)

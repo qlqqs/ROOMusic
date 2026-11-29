@@ -196,6 +196,7 @@ func TestPostgreSQLArtistWebSearchStopResume(t *testing.T) {
 	request.tool(t, "shelve_pending_item", map[string]string{"item_id": queued.ID, "reason": "第一轮没有候选"})
 	f.waitArtistResolution(t, queued.ID, "no_result")
 	mustExec(t, f.application, `UPDATE tracks SET title='本地曲目更新' WHERE id=$1`, track)
+	refreshFixtureLayers(t, f.application)
 	next := f.startArtist(t, second)
 	if next.InputDigest == queued.InputDigest || next.ItemTokens != 0 || next.ItemToolCalls != 0 {
 		t.Errorf("输入变化时没有重新计次：原项 %+v，新项 %+v", queued, next)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -412,6 +413,7 @@ func TestPostgreSQLFieldLayersProgramStoresCoveredValues(t *testing.T) {
 	f.enable(t)
 	_, remote := f.tagged(t)
 	mustExec(t, f.application, `UPDATE releases SET label='扫描厂牌',edition='扫描版本' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, f.application, f.a)
 	remote.Disambiguation = "外部版本"
 	f.source.releases[remote.ID] = remote
 	// 这个内存来源只返回解析结果，补上发行详情请求对应的合成快照。
@@ -432,11 +434,7 @@ func TestPostgreSQLFieldLayersProgramStoresCoveredValues(t *testing.T) {
 // 直接用 SQL 模拟扫描写入的夹具，和 ingest 一样在发布新扫描结果前刷新投影。
 func refreshFixtureLayers(t *testing.T, app *integrationTestApplication, ids ...string) {
 	t.Helper()
-	tx, err := app.database.BeginTx(t.Context(), nil)
-	requireCurationOK(t, err)
-	defer tx.Rollback()
-	requireCurationOK(t, governance.RefreshFieldLayers(t.Context(), tx, ids))
-	requireCurationOK(t, tx.Commit())
+	testsupport.RefreshFieldLayers(t, app.database, ids...)
 }
 
 func TestPostgreSQLFieldLayersExpireBeforeEvidenceRead(t *testing.T) {

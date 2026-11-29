@@ -61,6 +61,7 @@ type CurationObservation struct {
 }
 
 type CurationTrack struct {
+	lyricsTitle, lyricsArtist                                        *string
 	ScanTitle, ScanArtist                                            string                           `json:"-"`
 	Comments                                                         []metadata.ScanComment           `json:"-"`
 	FirstArtistCredit                                                string                           `json:"-"`
@@ -91,6 +92,19 @@ type CurationTrack struct {
 	ExternalID                  string
 	Identifiers                 map[string][]string
 	LocalLyrics, ExternalLyrics bool
+}
+
+// ForLyrics 使用当前显示的曲名和艺人查询歌词。识别与归组继续读取本地证据。
+func (t CurationTrack) ForLyrics() CurationTrack {
+	if t.lyricsTitle != nil && *t.lyricsTitle != t.EffectiveTitle {
+		t.EffectiveTitle = *t.lyricsTitle
+		t.EffectiveTitleAuth = metadata.FieldAuthenticity("title", t.EffectiveTitle, "automatic", false, false)
+	}
+	if t.lyricsArtist != nil && *t.lyricsArtist != t.EffectiveArtist {
+		t.EffectiveArtist = *t.lyricsArtist
+		t.EffectiveArtistAuth = metadata.FieldAuthenticity("artist", t.EffectiveArtist, "automatic", false, false)
+	}
+	return t
 }
 
 type VersionClues struct {
@@ -387,6 +401,7 @@ func (e *CurationEvidence) setCurationBarcodes(barcode string, fromCue bool) {
 }
 
 var curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,coalesce(local.fields->>'title',''),coalesce(local.fields->>'artist',''),
+ lyrics_names.title,lyrics_names.artist,
  COALESCE((SELECT raw_value FROM artist_tag_evidence WHERE track_id=t.id AND role='track_artist'
     ORDER BY occurrence_index,tag_key COLLATE "C" LIMIT 1),''),
  COALESCE((SELECT jsonb_object_agg(field_name,jsonb_build_object('source',source_kind,'inferred',inferred,'value',value))
@@ -415,6 +430,12 @@ var curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,co
      SELECT jsonb_object_agg(f.field,f.value) AS fields,jsonb_object_agg(f.field,f.layer) AS layers
      FROM (` + localFirstSQL("track_id=t.id AND (field IN ('title','artist','disc_number','track_number','works','duration_ms','isrc') OR ($2 AND field='lyrics'))") + `) f
  ) local
+ CROSS JOIN LATERAL (
+     SELECT max(coalesce(value #>> '{}','')) FILTER (WHERE field='title') AS title,
+            max(coalesce(value #>> '{}','')) FILTER (WHERE field='artist') AS artist
+     FROM catalog_field_layers WHERE track_id=t.id AND shown AND field IN ('title','artist')
+       AND layer IN ('external','program')
+ ) lyrics_names
  LEFT JOIN track_scanned_durations dd ON dd.track_id=t.id
  LEFT JOIN track_external_lyrics el ON el.track_id=t.id
  LEFT JOIN external_links tl ON tl.source='musicbrainz' AND tl.object_type='track' AND tl.object_id=t.id
@@ -431,7 +452,7 @@ func loadCurationTracks(ctx context.Context, q Queryer, ids []string, result map
 		var releaseID string
 		var lyrics sql.NullString
 		var identifiers, observations, comments []byte
-		if err := rows.Scan(&releaseID, &t.ID, &t.ScanTitle, &t.ScanArtist, &t.Title, &t.Artist, &t.FirstArtistCredit,
+		if err := rows.Scan(&releaseID, &t.ID, &t.ScanTitle, &t.ScanArtist, &t.Title, &t.Artist, &t.lyricsTitle, &t.lyricsArtist, &t.FirstArtistCredit,
 			&observations, &t.TitleCorrected, &t.ArtistCorrected, &t.TitleAutomatic, &t.ArtistAutomatic, &t.Disc, &t.DiscNumber, &t.Position, &t.WorkTitle,
 			&t.OtherIdentifier, &t.DurationSeconds, &t.RelativePath, &t.SourceKind, &t.SourceRootID, &t.CueSheetPath, &t.ParentFile, &t.CueISRC,
 			&t.CueIndexFrames, &t.CueEndFrames, &lyrics, &t.ExternalLyrics, &t.ExternalID, &identifiers, &comments); err != nil {

@@ -51,6 +51,7 @@ func TestPostgreSQLCurationLyricsRuleUpgrade(t *testing.T) {
 			f.enable(t)
 			track, _ := externalTrack(t, f.application, f.a)
 			mustExec(t, f.application, `UPDATE tracks SET title=$2,artist=$3,duration_seconds=100 WHERE id=$1`, track, title, artist)
+			refreshFixtureLayers(t, f.application, f.a)
 			entries, err := catalog.LoadCurationEvidence(t.Context(), f.application.database, []string{f.a}, f.writer.ArtworkExists)
 			requireCurationOK(t, err)
 			e := entries[f.a]

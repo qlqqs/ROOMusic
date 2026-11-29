@@ -136,7 +136,8 @@ func TestPostgreSQL整理重扫仅厂牌变化后由队列作废自动值(t *tes
 	}
 	check("首次扫描厂牌")
 	cMatchFixture(app, admin).apply(t, release, "fixture", "", map[string]any{"label": "外部厂牌"})
-	check("外部厂牌")
+	check("首次扫描厂牌")
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND field='label' AND value=to_jsonb('外部厂牌'::text)`, release)
 	rescan("新的扫描厂牌")
 	check("新的扫描厂牌")
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, release)

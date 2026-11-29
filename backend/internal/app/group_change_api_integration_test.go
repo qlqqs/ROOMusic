@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -119,6 +120,8 @@ func TestPostgreSQLGroupChangeAPIRejectsUnauthorizedAndInvalidRequestsWithoutSid
 func TestPostgreSQLGroupChangeAPIJoinDetachAndReads(t *testing.T) {
 	environment := newGroupEnvironment(t)
 	application := environment.application
+
+	testsupport.CompleteAttentionFixture(t, application.database, environment.a, environment.b)
 
 	// 归入：响应、目标组的成员与 attention 之和、原组消失。
 	key := uuid.New()

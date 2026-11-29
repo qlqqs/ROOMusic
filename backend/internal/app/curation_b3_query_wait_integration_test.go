@@ -72,6 +72,7 @@ func TestPostgreSQLB3FingerprintSourceWaitAndSwitch(t *testing.T) {
 				b3GenerateAudio(t, filepath.Join(app.allowedRoot, file), tone)
 				b3TrackSnapshot(t, app, tracks[i], file, []float64{12, 16}[i])
 			}
+			refreshFixtureLayers(t, app, release)
 			b3SetHTTPKey(t, app, &admin, "application", b3AppKey)
 			b3SetHTTPKey(t, app, &admin, "user", b3UserKey)
 			disable := func() {

@@ -73,6 +73,7 @@ func TestPostgreSQLCurationProgramEndToEnd(t *testing.T) {
 	track, _ := externalTrack(t, app, local)
 	programTag(t, app, track, "mb_release", release)
 	mustExec(t, app, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
+	refreshFixtureLayers(t, app, local)
 	var before, after curation.Progress
 	getJSON(t, app, &admin, curationBase+"/progress", &before)
 	if before.State != "disabled" || before.Releases.Total != 1 || before.Releases.Processed != 0 {
@@ -109,7 +110,7 @@ func TestPostgreSQLCurationProgramEndToEnd(t *testing.T) {
 		}
 		providers[item.Type] = item.Origin.Provider
 	}
-	if len(items.Items) != 4 || !maps.Equal(providers, map[string]string{"external_link": "musicbrainz", "release_auto_correction": "musicbrainz", "release_external_artwork": "coverartarchive", "track_external_lyrics": "lrclib"}) {
+	if len(items.Items) != 5 || !maps.Equal(providers, map[string]string{"external_link": "musicbrainz", "release_auto_correction": "musicbrainz", "track_auto_correction": "musicbrainz", "release_external_artwork": "coverartarchive", "track_external_lyrics": "lrclib"}) {
 		t.Fatalf("整理记录 %v", providers)
 	}
 	stored, _ := externalArtworkFile(t, app, cover)

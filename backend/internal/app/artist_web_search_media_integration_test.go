@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -106,7 +107,7 @@ func TestPostgreSQLArtistWebSearchUnverifiedMediaSource(t *testing.T) {
 }
 
 func TestPostgreSQLArtistWebSearchMediaCompletesSingleField(t *testing.T) {
-	f := newControlledArtistWebSearch(t, nil)
+	f := controlledArtistWebSearch(t, nil, true)
 	artist := f.addArtist(t, "只查到简介的乐团")
 	item := f.startArtist(t, artist)
 	req := f.next(t, false)
@@ -122,6 +123,17 @@ func TestPostgreSQLArtistWebSearchMediaCompletesSingleField(t *testing.T) {
 	got := readArtistMedia(t, f.application, &f.admin, artist)
 	if got.Bio != nil || got.Image != nil {
 		t.Fatal("查身份写入了艺人资料")
+	}
+	f.markArtistReleasesRecognized(t, artist)
+	linkArtistMedia(t, f.application, artist, artistMediaMBID)
+	for _, source := range []string{"commons", "fanarttv", "theaudiodb"} {
+		f.update(t, http.MethodPut, curationBase+"/sources/"+source, map[string]bool{"enabled": false})
+	}
+	f.enable(t)
+	f.clock.advance(t, time.Minute)
+	got = readArtistMedia(t, f.application, &f.admin, artist)
+	if got.Bio == nil || got.Bio.Source != "wikipedia" || got.Image != nil {
+		t.Fatalf("对应建立后资料队列应只写入维基百科简介，得到简介 %+v、图片 %+v", got.Bio, got.Image)
 	}
 }
 

@@ -149,6 +149,8 @@ func TestPostgreSQLCurationArtistLinksBackfill(t *testing.T) {
 	r.Artists[0].ArtistID = uuid.New()
 	f.source.releases[r.ID] = r
 	before := seedTrackFieldBackfill(t, f, track, r)
+	mustExec(t, f.application, `UPDATE curation_work_states SET result=result || '{"track_fields":"done"}'::jsonb
+		WHERE subject='release' AND target_id=$1`, f.a)
 	f.run(t)
 	requireProgramArtistLink(t, f, f.a, artistIDByName(t, f, "Artist A"), r.Artists[0].ArtistID)
 	after := f.assertRelease(t, f.a, "matched", "barcode")

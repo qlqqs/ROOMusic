@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
-	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/migrations"
 )
 
 type testLookupGate struct{ ready atomic.Bool }
@@ -65,23 +67,29 @@ func TestPostgreSQL整理迁移旧待办为可采纳建议(t *testing.T) {
 	requireCurationOK(t, err)
 	runMigration := func(file string) {
 		t.Helper()
-		raw, err := os.ReadFile("../../migrations/" + file)
+		raw, err := migrations.Files.ReadFile(file)
 		requireCurationOK(t, err)
 		mustExec(t, f.application, string(raw))
 	}
-	runMigration("0113_model_corrections.down.sql")
-	runMigration("0101_curation_model_rules.down.sql")
-	runMigration("0091_curation_model_fallback.down.sql")
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='waiting_human'`, item.ID)
-	runMigration("0091_curation_model_fallback.sql")
-	runMigration("0101_curation_model_rules.sql")
-	runMigration("0113_model_corrections.sql")
-	modelWaitResolution(t, f, item.ID, "suggestion_recorded")
-	suggestion, err := f.writer.Exception(ctx, id)
+	down, err := fs.Glob(migrations.Files, "*.down.sql")
 	requireCurationOK(t, err)
-	if suggestion.Status != "open" || !suggestion.CanAccept || suggestion.ReasonCode != "review_uncertain" || suggestion.Review.ID == "" {
-		t.Fatalf("迁移后的建议 %+v", suggestion)
+	down = slices.DeleteFunc(down, func(file string) bool { return file[:4] < "0091" })
+	for _, file := range slices.Backward(down) {
+		runMigration(file)
 	}
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='waiting_human'`, item.ID)
+	// 0091 把旧待办转为可采纳的建议；0106 收起已经退出产品的未采纳建议。
+	runMigration(strings.TrimSuffix(down[0], ".down.sql") + ".sql")
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items
+		WHERE id=$1 AND status='resolved' AND resolution='suggestion_recorded'`, item.ID)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_model_exceptions
+		WHERE id=$1 AND status='open' AND reason_code='review_uncertain'
+		AND review_id IS NOT NULL AND review_decision='needs_human_confirmation' AND suggestion_key=plan_item_id`, id)
+	for _, file := range down[1:] {
+		runMigration(strings.TrimSuffix(file, ".down.sql") + ".sql")
+	}
+	modelWaitResolution(t, f, item.ID, "suggestion_recorded")
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE id=$1`, id)
 	if p := f.progress(t); p.Items.WaitingHuman != 0 {
 		t.Fatalf("迁移后仍有人工待办 %+v", p.Items)
 	}
