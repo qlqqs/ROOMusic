@@ -14,6 +14,7 @@ import (
 // libraryFixture 是隔离 schema 的已迁移测试库加一个临时允许根；不含 HTTP。
 type libraryFixture struct {
 	database    *sql.DB
+	databaseURL string
 	allowedRoot string
 }
 
@@ -34,5 +35,5 @@ func newLibraryFixture(t *testing.T) *libraryFixture {
 			t.Errorf("close isolated library database: %v", err)
 		}
 	})
-	return &libraryFixture{database: database, allowedRoot: t.TempDir()}
+	return &libraryFixture{database: database, databaseURL: scopedURL, allowedRoot: t.TempDir()}
 }
