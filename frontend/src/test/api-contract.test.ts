@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeConflictPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -630,9 +630,13 @@ const successContracts: Record<string, Contract> = {
   "curation/source-key-set": { status: 200, decode: decodeCurationSource },
   "curation/source-key-cleared": { status: 200, decode: decodeCurationSource },
   "curation/progress": curationProgressContract,
+  "curation/progress-match-list": curationProgressContract,
   "curation/progress-album-retry": curationProgressContract,
   "curation/progress-model-provider-quota": curationProgressContract,
   "curation/conflicts": { status: 200, decode: decodeConflictPage },
+  "curation/conflicts-unidentified": { status: 200, decode: decodeConflictPage },
+  "curation/unmatched-open": { status: 200, decode: decodeUnmatchedPage },
+  "curation/unmatched-dismissed": { status: 200, decode: decodeUnmatchedPage },
   "curation/conflicts-dismissed": { status: 200, decode: decodeConflictPage },
   "curation/external-match-preview": { status: 200, decode: decodeExternalMatchPreview, preservesWireShape: false },
   "curation/external-match": { status: 200, decode: decodeExternalMatchResult },
