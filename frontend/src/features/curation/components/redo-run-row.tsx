@@ -115,10 +115,10 @@ export function RedoRunRow() {
           <StopRun run={run} />
         ) : (
           <>
-            <Button icon={<ListRestart size={16} />} tooltip="从头依次重跑整条整理链；已经确定的匹配和结论不动" onClick={() => setMode("keep_settled")}>
+            <Button variant="outline" icon={<ListRestart size={16} />} tooltip="从头依次重跑整条整理链；已经确定的匹配和结论不动" onClick={() => setMode("keep_settled")}>
               已定的不动
             </Button>
-            <Button icon={<ListRestart size={16} />} tooltip="从头依次重跑整条整理链；已经确定的匹配和模型的结论也重来" onClick={() => setMode("redo_settled")}>
+            <Button variant="outline" icon={<ListRestart size={16} />} tooltip="从头依次重跑整条整理链；已经确定的匹配和模型的结论也重来" onClick={() => setMode("redo_settled")}>
               已定的也重来
             </Button>
           </>

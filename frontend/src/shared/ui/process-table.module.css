@@ -1,10 +1,11 @@
 /*
- * 处理表：四列——图标 | 名称（按最长的名称定宽）| 现状（占满余下宽度，左对齐）| 操作（靠右）。
+ * 处理表：图标 | 名称（按最长的名称定宽）| 现状（占满余下宽度，左对齐）| 操作（两列，靠右）。
  * 行用 subgrid 继承表的列，来自不同 feature 的行也上下对齐；行间一条从名称起的淡分隔线。
+ * 操作格再用一层 subgrid 占最后两列：各行的左右两个按钮分别落在同一列，列宽取这一列最宽的按钮，按钮撑满列宽、等宽对齐。
  */
 .table {
   display: grid;
-  grid-template-columns: 16px max-content minmax(0, 1fr) auto;
+  grid-template-columns: 16px max-content minmax(0, 1fr) auto auto;
   /* 列间距也设在表上：subgrid 的行若另设不同的间距，差值会从首尾两列里扣掉。 */
   column-gap: var(--space-3);
   min-width: 0;
@@ -63,13 +64,26 @@
 }
 
 .action {
-  grid-column: 4;
-  display: flex;
-  flex-wrap: wrap;
+  grid-column: 4 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
+}
+
+/* 并排的两个按钮等宽，图标与文字靠左，上下行的图标竖成一线。 */
+.action > button {
+  justify-content: flex-start;
+}
+
+/* 只有一个控件（停止图标、重试、开关、链接）时放在最右一列、靠右。 */
+.action > :is(button, a, input):only-of-type {
+  grid-column: -2;
   justify-self: end;
+}
+
+/* 操作格里的错误提示（例如停止扫描失败）占满两列。 */
+.action > :not(button, a, input) {
+  grid-column: 1 / -1;
 }
 
 .feedback:empty {
@@ -83,43 +97,44 @@
   min-width: 0;
 }
 
-/* 卡片窄时：图标 | 名称 | 操作 一行，现状换到名称下方。 */
+/*
+ * 卡片窄时：名称独占一行，现状在下方；两个按钮再下一行，平分名称起的整宽（操作格仍是两列 subgrid）。
+ * 只有一个控件（开关、停止、重试、链接）的行，控件留在名称那一行的行尾。
+ * 名称以下的格子不指定行号，按有的内容依次往下排，缺了现状或提示也不留空行。
+ */
 @container settings-card (max-width: 639px) {
   .table {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
+    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .row {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    column-gap: var(--space-3);
-    grid-template-areas:
-      "icon name action"
-      ". status status"
-      ". feedback feedback";
-    row-gap: var(--space-1);
     padding-block: var(--space-3);
   }
 
   .icon {
-    grid-area: icon;
+    grid-row: 1;
+    grid-column: 1;
   }
 
   .name {
-    grid-area: name;
+    grid-row: 1;
+    grid-column: 2 / -1;
     padding-right: 0;
     white-space: normal;
   }
 
-  .status {
-    grid-area: status;
-  }
-
-  .action {
-    grid-area: action;
-  }
-
+  .status,
+  .action,
   .feedback {
-    grid-area: feedback;
-    margin-top: var(--space-1);
+    grid-column: 2 / -1;
+  }
+
+  .row:has(> .action > :is(button, a, input):only-of-type) > .name {
+    grid-column: 2;
+  }
+
+  .row:has(> .action > :is(button, a, input):only-of-type) > .action {
+    grid-row: 1;
+    grid-column: 3;
   }
 }

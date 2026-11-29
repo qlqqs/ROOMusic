@@ -42,7 +42,7 @@ export function ScanRows() {
   let action: ReactNode = null;
   if (active.isError) {
     status = "无法读取扫描状态";
-    action = <Button onClick={() => void active.refetch()}>重试</Button>;
+    action = <Button variant="outline" onClick={() => void active.refetch()}>重试</Button>;
   } else if (scan === undefined) {
     status = "正在读取…";
   } else if (scan !== null) {
@@ -67,6 +67,7 @@ export function ScanRows() {
     action = (
       <>
         <Button
+          variant="outline"
           icon={<RotateCw size={16} />}
           tooltip="用程序重新读取每个文件，比扫描改动慢很多"
           disabled={noRoots || start.isPending}
@@ -75,6 +76,7 @@ export function ScanRows() {
           全部重新扫描
         </Button>
         <Button
+          variant="outline"
           icon={<RotateCw size={16} />}
           tooltip="只读取新增、改动和删除的文件，没变的跳过，很快"
           busy={start.isPending && start.variables === "incremental"}

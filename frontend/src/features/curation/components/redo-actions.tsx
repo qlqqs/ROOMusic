@@ -54,6 +54,7 @@ export function useRedoCorrectionsAction(block: string | null, resetRetry: () =>
   return {
     button: (
       <Button
+        variant="outline"
         icon={<RotateCw size={16} />}
         tooltip={block ?? "所有目录交给模型重新修正，换了模型或怀疑修正不对时用"}
         disabled={block !== null}
@@ -101,6 +102,7 @@ export function useRequeryAllAction(block: string | null, resetRetry: () => void
   return {
     button: (
       <Button
+        variant="outline"
         icon={<RotateCw size={16} />}
         tooltip={block ?? "所有专辑重新向外部资料库查询，包括已经确定的匹配"}
         disabled={block !== null}
@@ -166,6 +168,7 @@ export function useRedoJudgementsAction(block: string | null, resetRetry: () => 
   return {
     button: (
       <Button
+        variant="outline"
         icon={<RotateCw size={16} />}
         tooltip={block ?? "让模型重新判断：只重判没定论的，或者模型判过的全部重判"}
         disabled={block !== null}

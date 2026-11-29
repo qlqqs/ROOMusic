@@ -16,7 +16,7 @@ export function ScanScheduleControl() {
       icon={<Clock size={16} />}
       name="每天自动扫描"
       status={schedule.isError ? "无法读取" : "正在读取…"}
-      action={schedule.isError ? <Button onClick={() => void schedule.refetch()}>重试</Button> : undefined}
+      action={schedule.isError ? <Button variant="outline" onClick={() => void schedule.refetch()}>重试</Button> : undefined}
     />
   );
 }

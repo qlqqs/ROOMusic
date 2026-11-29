@@ -30,6 +30,16 @@
   color: var(--text-accent);
 }
 
+/* 中性细框：比控件边界浅一级，悬停时加深到控件边界色。 */
+.outline {
+  padding-inline: var(--space-3);
+  border-color: var(--color-neutral-400);
+}
+
+.outline:enabled:not([aria-disabled="true"]):hover {
+  border-color: var(--color-control-border);
+}
+
 /* 只有图标：方形命中区，图标平时用次要色，悬停与按下变深；按下态（aria-pressed）用强调色。 */
 .icon {
   min-width: var(--control-height);

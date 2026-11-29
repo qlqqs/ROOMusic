@@ -37,7 +37,7 @@ export function CurationProcessRows() {
   const data = progress.data;
   if (data === undefined) {
     const status = progress.isError ? "无法读取" : "正在读取…";
-    const retry = progress.isError ? <Button onClick={() => void progress.refetch()}>重试</Button> : undefined;
+    const retry = progress.isError ? <Button variant="outline" onClick={() => void progress.refetch()}>重试</Button> : undefined;
     return (
       <>
         <ProcessRow icon={<PenLine size={16} />} name="模型修正" status={status} action={retry} />
@@ -80,6 +80,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
       action={
         <>
           <Button
+            variant="outline"
             icon={<RotateCw size={16} />}
             tooltip="重新向外部资料库查询没匹配上、有冲突和搁置的专辑；已经确定匹配的不动"
             disabled={count === 0}
@@ -123,6 +124,7 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
       action={
         <>
           <Button
+            variant="outline"
             icon={<RotateCw size={16} />}
             tooltip="模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次"
             busy={retry.isPending}
@@ -168,6 +170,7 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
       action={
         <>
           <Button
+            variant="outline"
             icon={<RotateCw size={16} />}
             tooltip={
               paused

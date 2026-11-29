@@ -12,16 +12,17 @@ type BaseProps = Omit<ComponentPropsWithRef<"button">, "className" | "style" | "
 };
 
 /**
- * 三种外观：
+ * 四种外观：
  * - primary：区块里唯一的主要操作，保留描边的按钮外观；
  * - secondary（默认）：其余文字按钮，无边框，悬停或按下才有浅底；
+ * - outline：中性细框的文字按钮，用在成排对齐的操作里（全库处理表、暂停与继续），让按钮边界一眼看清；
  * - icon：只有图标，无边框；label 是读屏名，也是悬停提示（tooltip 可以另给提示文字）。
  * 文字按钮也可以给 tooltip：悬停时弹出一行说明按钮做什么，读屏经 aria-describedby 读到同样的话。
  * 给了 tooltip 的文字按钮停用时用 aria-disabled 而不是 disabled（点击被忽略），鼠标移上去仍能看到说明。
  */
 type ButtonProps = BaseProps &
   (
-    | { variant?: "primary" | "secondary"; icon?: ReactNode; label?: never; tooltip?: string; children?: ReactNode }
+    | { variant?: "primary" | "secondary" | "outline"; icon?: ReactNode; label?: never; tooltip?: string; children?: ReactNode }
     | { variant: "icon"; icon: ReactNode; label: string; tooltip?: string; children?: never }
   );
 

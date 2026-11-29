@@ -88,13 +88,13 @@ describe("自动整理设置：入口与权限", () => {
 });
 
 describe("总开关与暂停", () => {
-  it("从关到开先确认，确认框列出开着的源会收到什么；取消不发请求，确认后暂停开关出现", async () => {
+  it("从关到开先确认，确认框列出开着的源会收到什么；取消不发请求，确认后暂停按钮出现", async () => {
     const { api, curation } = setup();
     curation.sources = curation.sources.map((source) => (source.id === "lrclib" ? { ...source, enabled: false } : source));
     const user = userEvent.setup();
     renderApp({ path: "/settings/library?tab=curation" });
     const toggle = await screen.findByRole("switch", { name: "自动整理" });
-    expect(screen.queryByRole("switch", { name: "暂停" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "暂停" })).toBeNull();
 
     await user.click(toggle);
     const dialog = await screen.findByRole("dialog", { name: "打开自动整理？" });
@@ -110,7 +110,8 @@ describe("总开关与暂停", () => {
     await user.click(within(await screen.findByRole("dialog", { name: "打开自动整理？" })).getByRole("button", { name: "打开" }));
     await waitFor(() => expect((screen.getByRole("switch", { name: "自动整理" }) as HTMLInputElement).checked).toBe(true));
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")[0]?.body).toEqual({ enabled: true });
-    expect(await screen.findByRole("switch", { name: "暂停" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "暂停" })).toBeTruthy();
+    expect(screen.getByText("后台运行中")).toBeTruthy();
     expect(await screen.findByText(/由 curator 于 .* 打开/)).toBeTruthy();
   });
 
@@ -119,12 +120,14 @@ describe("总开关与暂停", () => {
     enableCuration(curation);
     const user = userEvent.setup();
     renderApp({ path: "/settings/library?tab=curation" });
-    await user.click(await screen.findByRole("switch", { name: "暂停" }));
+    await user.click(await screen.findByRole("button", { name: "暂停" }));
     await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")[0]?.body).toEqual({ paused: true }));
+    await user.click(await screen.findByRole("button", { name: "继续" }));
+    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")[1]?.body).toEqual({ paused: false }));
     await user.click(screen.getByRole("switch", { name: "自动整理" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")[1]?.body).toEqual({ enabled: false }));
-    await waitFor(() => expect(screen.queryByRole("switch", { name: "暂停" })).toBeNull());
+    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")[2]?.body).toEqual({ enabled: false }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "暂停" })).toBeNull());
   });
 
   it("同时运行：提交时检查范围，合法值可点击保存；状态写出同时在跑的项数", async () => {

@@ -4,7 +4,8 @@ import styles from "./process-table.module.css";
 /**
  * 处理表：放在设置卡片里，每行一件可以手动触发的事，四列对齐——图标、名称、现状、操作。
  * 各行可以来自不同的 feature（由路由拼装），列宽由整张表共同决定（行用 subgrid），名称列按最长的名称、操作列靠右。
- * 卡片窄于 640px 时现状换到名称下方，操作仍在行尾。
+ * 操作占两列：并排的两个按钮各落一列、同列等宽（用 outline 按钮）；只有一个控件时放在最右一列。
+ * 卡片窄于 640px 时现状换到名称下方，两个按钮再下一行平分整宽；只有一个控件时留在名称那一行的行尾。
  */
 export function ProcessTable({ label, children }: { label: string; children: ReactNode }) {
   return (

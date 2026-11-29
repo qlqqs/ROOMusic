@@ -1,6 +1,7 @@
+import { Pause, Play } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { ConfirmDialog, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
 import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
 import { sentToSourceText } from "../curation-text";
 import { useCurationSettings, useCurationSources, useUpdateCurationSettings } from "../hooks/use-curation";
@@ -17,7 +18,8 @@ function switchDescription(settings: CurationSettingsDTO): string {
 
 /**
  * “自动整理”卡片：总开关与暂停。打开总开关意味着向外部服务发送查询并使用它们的资料，这一步由人确认（ADR 0006 第 10 节），
- * 所以从关到开先弹确认框，列出当前开着的源会收到什么；关闭与暂停不确认。暂停只在总开关开着时出现（从属项随开关出现）。
+ * 所以从关到开先弹确认框，列出当前开着的源会收到什么；关闭与暂停不确认。暂停只在总开关开着时出现（从属项随开关出现）：
+ * 不用开关（“开”到底是在跑还是停了说不清），这一行写当前状态（运行中、已暂停），右边一个按钮做相反的事（暂停、继续）。
  * 保存中显示要改成的值，失败时回到服务器的值并就近提示。
  */
 export function CurationSwitchSection() {
@@ -50,19 +52,7 @@ export function CurationSwitchSection() {
                   />
                 )}
               </SettingRow>
-              {enabled ? (
-                <SettingRow label="暂停" description="暂停后台的匹配与下载，已写入的内容不变。" nested>
-                  {({ controlId, descriptionId }) => (
-                    <Switch
-                      id={controlId}
-                      aria-describedby={descriptionId}
-                      checked={pendingPaused ?? data.paused}
-                      disabled={update.isPending}
-                      onChange={(checked) => update.mutate({ paused: checked })}
-                    />
-                  )}
-                </SettingRow>
-              ) : null}
+              {enabled ? <PauseRow paused={pendingPaused ?? data.paused} stopped={data.inactive_reason === "enabler_unavailable"} saving={pendingPaused !== undefined} busy={update.isPending} onChange={(paused) => update.mutate({ paused })} /> : null}
             </>
           );
         }}
@@ -80,6 +70,28 @@ export function CurationSwitchSection() {
         <EnableConsent sources={sources.data?.items} />
       </ConfirmDialog>
     </SettingsGroup>
+  );
+}
+
+/**
+ * 暂停一行：名称是当前状态，说明写这个状态意味着什么，按钮切到另一个状态；保存中显示要改成的状态，按钮写“正在…”。
+ * 开启者不可用、后台已经停了（总开关的说明写了原因）时不写“运行中”。
+ */
+function PauseRow({ paused, stopped, saving, busy, onChange }: { paused: boolean; stopped: boolean; saving: boolean; busy: boolean; onChange: (paused: boolean) => void }) {
+  const verb = paused ? "继续" : "暂停";
+  return (
+    <SettingRow
+      label={paused ? "后台已暂停" : stopped ? "后台未运行" : "后台运行中"}
+      description={paused ? "匹配与下载已停下，已写入的内容不变。" : "暂停后匹配与下载停下，已写入的内容不变。"}
+      nested
+      plainLabel
+    >
+      {({ descriptionId }) => (
+        <Button variant="outline" icon={paused ? <Play size={16} /> : <Pause size={16} />} aria-describedby={descriptionId} busy={busy} onClick={() => onChange(!paused)}>
+          {saving ? (paused ? "正在暂停" : "正在继续") : verb}
+        </Button>
+      )}
+    </SettingRow>
   );
 }
 
