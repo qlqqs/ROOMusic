@@ -24,21 +24,27 @@ func TrackAutoCorrectionOperations(w TrackAutoSuppressionWriter) operations.Kind
 
 func (trackAutoCorrectionKind) Type() string { return TypeTrackAutoCorrection }
 
+func readTrackAutoStates(record operations.Record) (before, after trackAutoRecord, invalidation bool, err error) {
+	if err = json.Unmarshal(record.Before, &before); err != nil {
+		return before, after, false, err
+	}
+	if err = json.Unmarshal(record.After, &after); err != nil {
+		return before, after, false, err
+	}
+	return before, after, normalizeInvalidation(before.Fields, after.Fields), nil
+}
+
 func (k trackAutoCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, id string, original operations.Record) (operations.Outcome, error) {
-	var prior trackAutoRecord
-	if err := json.Unmarshal(original.Before, &prior); err != nil {
+	prior, after, invalidation, err := readTrackAutoStates(original)
+	if err != nil {
 		return operations.Outcome{}, err
 	}
 	locked, err := LockAutoTrackForRevert(ctx, tx, prior.TrackID)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if isInvalidation(prior.Fields) {
+	if invalidation {
 		return revertInvalidation(ctx, tx, locked, original, prior.Fields, true)
-	}
-	var after trackAutoRecord
-	if err := json.Unmarshal(original.After, &after); err != nil {
-		return operations.Outcome{}, err
 	}
 	return revertAutoFields(ctx, tx, original, id, locked, prior.Fields, after.Fields, catalog.TrackCorrectableFields, k.suppressions, k.suppressions.SuppressTrackValue)
 }
@@ -72,11 +78,8 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 	descriptions := make(map[string]operations.Description, len(records))
 	for _, record := range records {
 		d := infos.describe(record)
-		var before, after trackAutoRecord
-		if err := json.Unmarshal(record.Before, &before); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(record.After, &after); err != nil {
+		before, after, invalidation, err := readTrackAutoStates(record)
+		if err != nil {
 			return nil, err
 		}
 		d.Revertible = record.Type != operations.TypeRevert && record.RevertedByID == "" && len(after.Fields) > 0
@@ -87,7 +90,7 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 			d.Revertible = d.Revertible && owners[[3]string{record.ID, after.TrackID, name}]
 		}
 		kind := TypeTrackAutoCorrection
-		if isInvalidation(after.Fields) {
+		if invalidation {
 			kind = TypeTrackAutoInvalidation
 			if record.Type != operations.TypeRevert && record.RevertedByID == "" {
 				invalidations = append(invalidations, record.ID)
@@ -100,8 +103,8 @@ func (trackAutoCorrectionKind) Describe(ctx context.Context, q operations.Querye
 }
 
 func (trackAutoCorrectionKind) PreviewRevert(ctx context.Context, q operations.Queryer, record operations.Record) ([]operations.PreviewChange, error) {
-	var before trackAutoRecord
-	if err := json.Unmarshal(record.Before, &before); err != nil {
+	before, _, _, err := readTrackAutoStates(record)
+	if err != nil {
 		return nil, err
 	}
 	state, err := NewStore(q).loadTrackCorrectionState(ctx, before.TrackID, false)
