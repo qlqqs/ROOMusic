@@ -2,6 +2,7 @@ import type { ApiResponse } from "../../../shared/api";
 import { apiRequest } from "../../../shared/api";
 import type { IssueCategory } from "../issues-search";
 import {
+  decodeCorrectionRetry,
   decodeArtistCandidatePage,
   decodeIdentityDecision,
   decodeArtistIgnoreResult,
@@ -413,4 +414,14 @@ export function correctTrack(
 /** 采纳或拒绝一条网页查证的身份建议（自动整理的例外）；只关心成功与否，响应的其余字段不读。 */
 export function decideIdentitySuggestion(exceptionId: string, decision: "accept" | "decline", idempotencyKey: string): Promise<ApiResponse<{ operation_ids?: string[] | undefined }>> {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/exceptions/${exceptionId}/${decision}`, idempotencyKey }, decodeIdentityDecision);
+}
+
+/** 识别不了的专辑重新查询一次（只走程序）：受理即 202，结果由后台写回。 */
+export function recheckReleaseMatch(releaseId: string): Promise<ApiResponse<null>> {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${encodeURIComponent(releaseId)}/recheck` }, () => null);
+}
+
+/** 修正搁置的专辑重新修正：把它所在的搁置目录放回模型修正的队列，返回放回的目录数。 */
+export function retryReleaseCorrection(releaseId: string, idempotencyKey: string): Promise<ApiResponse<{ count: number }>> {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${encodeURIComponent(releaseId)}/correction`, idempotencyKey }, decodeCorrectionRetry);
 }

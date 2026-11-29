@@ -66,6 +66,14 @@
   gap: var(--space-2);
 }
 
+/* 识别不了、修正搁置的标题右侧：处理操作在前，核对在后。 */
+.sectionActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .sectionTitle {
   display: inline-flex;
   align-items: center;
@@ -216,6 +224,20 @@
   display: grid;
   gap: var(--space-2);
   justify-items: start;
+}
+
+/* 搁置的目录：目录名一行（长名换行不撑宽），下面是失败原因、次数与模型。 */
+.scopeRow {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.directory {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-13);
 }
 
 .openTrack {

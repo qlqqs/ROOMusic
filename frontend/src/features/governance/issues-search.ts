@@ -5,7 +5,7 @@ import { parsePageParam } from "../../shared/lib/pagination";
  * 问题的类别：需要核对的字段（下面再按种类分：扫描拿不准、模型修正未通过核对、模型修正待核实）、同一目录的归组冲突、缺失的曲目。
  * 顺序就是筛选胶囊的顺序。
  */
-export const ISSUE_CATEGORIES = ["fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks"] as const;
+export const ISSUE_CATEGORIES = ["fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks", "unidentified", "correction_shelved"] as const;
 export type IssueCategory = (typeof ISSUE_CATEGORIES)[number];
 
 /**

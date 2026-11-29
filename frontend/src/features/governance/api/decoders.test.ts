@@ -141,14 +141,14 @@ describe("decodeIssuePage", () => {
   it("解码问题列表：版本摘要、版本说明、待处理与已核对的数目，以及筛选项上的数字", () => {
     const decoded = decodeIssuePage(page);
     expect(decoded.items.map((item) => [item.release.title, item.edition, item.open])).toEqual([
-      ["Sample Split Album", "Live", { fields: 1, uncertain: 1, model_rejected: 0, model_unverified: 0, grouping: 1, missing_tracks: 1 }],
-      ["Sample Split Album II", null, { fields: 0, uncertain: 0, model_rejected: 0, model_unverified: 0, grouping: 1, missing_tracks: 0 }],
+      ["Sample Split Album", "Live", { fields: 1, uncertain: 1, model_rejected: 0, model_unverified: 0, grouping: 1, missing_tracks: 1, unidentified: 0, correction_shelved: 0 }],
+      ["Sample Split Album II", null, { fields: 0, uncertain: 0, model_rejected: 0, model_unverified: 0, grouping: 1, missing_tracks: 0, unidentified: 0, correction_shelved: 0 }],
     ]);
     for (const item of decoded.items) {
       expect(item.open.fields + item.open.grouping + item.open.missing_tracks).toBe(item.release.attention_count);
     }
-    expect(decoded.summary.open).toEqual({ all: 2, fields: 1, uncertain: 1, model_rejected: 0, model_unverified: 0, grouping: 2, missing_tracks: 1 });
-    expect(decodeIssuePage(reviewed).items[0]?.reviewed).toEqual({ fields: 0, uncertain: 0, model_rejected: 0, model_unverified: 0, grouping: 1, missing_tracks: 1 });
+    expect(decoded.summary.open).toEqual({ all: 2, fields: 1, uncertain: 1, model_rejected: 0, model_unverified: 0, grouping: 2, missing_tracks: 1, unidentified: 0, correction_shelved: 0 });
+    expect(decodeIssuePage(reviewed).items[0]?.reviewed).toEqual({ fields: 0, uncertain: 0, model_rejected: 0, model_unverified: 0, grouping: 1, missing_tracks: 1, unidentified: 0, correction_shelved: 0 });
   });
 
   it.each([
@@ -178,8 +178,8 @@ describe("decodeReleaseIssues", () => {
 
   it("核对之后：归组冲突已核对并带核对人；之后又有曲目缺失时缺失曲目回到待处理，核对仍在", () => {
     const decoded = decodeReleaseIssues(reviewed);
-    // 2026-11-28 起文件名推断出的曲目艺人不再列入需要关注，这个样本里没有曲目字段条目了。
-    expect(decoded.fields.some((field) => field.track_id)).toBe(false);
+    // 2026-11-29 起推断值是当前显示值时列为拿不准（inferred_value），这个样本里文件名推断出的曲目艺人又列出来了。
+    expect(decoded.fields.some((field) => field.track_id && field.reason_code === "inferred_value")).toBe(true);
     expect(decoded.grouping).toMatchObject({ status: "reviewed", review: { reviewer: { username: "curator" } } });
     expect(decoded.missing_tracks).toMatchObject({ count: 2, status: "open", review: { reviewer: { username: "curator" } } });
     expect(decoded.missing_tracks?.tracks.map((track) => track.reviewed)).toEqual([true, false]);

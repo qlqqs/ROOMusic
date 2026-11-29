@@ -142,8 +142,10 @@ describe("元数据页：列表与筛选", () => {
       "模型修正待核实，0 个版本",
       "归组，1 个版本",
       "缺失曲目，1 个版本",
+      "识别不了，0 个版本",
+      "修正搁置，0 个版本",
     ]);
-    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "1", "1"]);
+    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "1", "1", "0", "0"]);
     expect(screen.getByText("共 2 个版本")).toBeTruthy();
     expect(screen.getByText("从列表里选一个版本。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30");
@@ -638,5 +640,36 @@ describe("操作记录里的核对", () => {
     expect(within(confirm).getByText("归组冲突：标记为已核对")).toBeTruthy();
     await user.click(within(confirm).getByRole("button", { name: "撤销" }));
     expect(await screen.findByText("已撤销这次核对，问题恢复到之前的状态。")).toBeTruthy();
+  });
+});
+
+describe("元数据页：识别不了与修正搁置", () => {
+  it("两节写明原因与搁置的目录；重新查询、重新修正各发一次请求，重新修正带幂等键", async () => {
+    const { api } = setup();
+    const sampleRelease = "00000000-0000-4000-8000-000000000009";
+    api.on("GET", `/api/v1/releases/${releaseOf(albumA())}/issues`, () => sampleResponse("release-issues/get-unidentified-and-shelved"));
+    const recheckPath = `/api/v1/admin/curation/releases/${sampleRelease}/recheck`;
+    const correctionPath = `/api/v1/admin/curation/releases/${sampleRelease}/correction`;
+    api.on("POST", recheckPath, () => new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
+    api.on("POST", correctionPath, () => jsonResponse(200, { count: 1 }));
+    const user = userEvent.setup();
+    renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
+
+    const unidentified = (await screen.findByRole("heading", { level: 3, name: "识别不了" })).closest("section") as HTMLElement;
+    expect(within(unidentified).getByText(/没能从本地资料认出这是哪张专辑/)).toBeTruthy();
+    const shelved = screen.getByRole("heading", { level: 3, name: "修正搁置" }).closest("section") as HTMLElement;
+    expect(within(shelved).getByText("z-scope")).toBeTruthy();
+    expect(within(shelved).getByText("missing_row · 试过 3 次 · synthetic-model")).toBeTruthy();
+    expect(within(shelved).getByText("试过 2 次")).toBeTruthy();
+
+    await user.click(within(unidentified).getByRole("button", { name: "重新查询" }));
+    expect(await screen.findByText("已排上重新查询，结果由后台写回。")).toBeTruthy();
+    expect(api.requestsTo("POST", recheckPath)).toHaveLength(1);
+
+    await user.click(within(shelved).getByRole("button", { name: "重新修正" }));
+    expect(await screen.findByText("已放回修正队列，修正成功后这一项自动消失。")).toBeTruthy();
+    const [retry] = api.requestsTo("POST", correctionPath);
+    expect(retry?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(within(shelved).getByRole("button", { name: "不再修正：修正搁置" })).toBeTruthy();
   });
 });

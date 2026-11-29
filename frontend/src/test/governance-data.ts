@@ -934,6 +934,8 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
       model_unverified: 0,
       grouping: state.seed.grouping != null && !groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => !trackReviewed(state, track)).length,
+      unidentified: 0,
+      correction_shelved: 0,
     },
     reviewed: {
       fields: fields.filter((field) => reviewedField(field.field)).length,
@@ -942,6 +944,8 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
       model_unverified: 0,
       grouping: groupingReviewed ? 1 : 0,
       missing_tracks: missing.filter((track) => trackReviewed(state, track)).length,
+      unidentified: 0,
+      correction_shelved: 0,
     },
   };
 }
@@ -1046,6 +1050,9 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
             status: counts.open.missing_tracks > 0 ? "open" : "reviewed",
             review: reviewOf("missing_tracks"),
           },
+    // 夹具不登记识别不了与修正搁置，这两类由各自的测试直接给接口响应。
+    unidentified: null,
+    correction_shelved: null,
   };
 }
 
@@ -1088,6 +1095,8 @@ export function respondToIssues(data: GovernanceData, query: URLSearchParams): A
     model_unverified: rows.filter((row) => has(row[side], "model_unverified")).length,
     grouping: rows.filter((row) => has(row[side], "grouping")).length,
     missing_tracks: rows.filter((row) => has(row[side], "missing_tracks")).length,
+    unidentified: rows.filter((row) => has(row[side], "unidentified")).length,
+    correction_shelved: rows.filter((row) => has(row[side], "correction_shelved")).length,
   });
   const matching = rows.filter((row) => has(row[status], category));
   const start = (page - 1) * pageSize;

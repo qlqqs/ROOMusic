@@ -9,6 +9,8 @@ const fieldLabels: Readonly<Record<string, string>> = {
   group: "所在专辑",
   grouping: "归组冲突",
   missing_tracks: "缺失曲目",
+  unidentified: "识别不了",
+  correction_shelved: "修正搁置",
   source_type: "来源类型",
   media_type: "介质类型",
   name: "主名",

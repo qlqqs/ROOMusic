@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { BadgeCheck, ExternalLink, FileX, Info, Split, Tag, TriangleAlert } from "lucide-react";
+import { BadgeCheck, CirclePause, ExternalLink, FileX, Info, SearchX, Split, Tag, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { DataTable, IconLink, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
 import { albumArtistOf, Cover, evidenceFieldLabel, reasonCodeLabel } from "../../catalog";
-import type { FieldIssueDTO, GroupingIssueDTO, IssueReviewDTO, MissingTrackDTO, MissingTracksIssueDTO, ReleaseIssuesDTO, ReviewableIssue } from "../api/decoders";
+import type { CorrectionShelvedIssueDTO, FieldIssueDTO, GroupingIssueDTO, IssueReviewDTO, MissingTrackDTO, MissingTracksIssueDTO, ReleaseIssuesDTO, ReviewableIssue, UnidentifiedIssueDTO } from "../api/decoders";
 import { fieldIssueKindLabels } from "../labels";
 import { ValueDistribution } from "./value-distribution";
 import styles from "./release-issues-detail.module.css";
@@ -18,12 +18,14 @@ type ReleaseIssuesDetailProps = {
   renderReviewAction?: ((issue: ReviewSubject) => ReactNode) | undefined;
   /** 头部右侧的操作（打开专辑、编辑发行信息）。 */
   headerActions?: ReactNode;
+  /** 识别不了、修正搁置两节的处理操作（重新查询、重新修正），排在核对操作之前。 */
+  renderRecoveryAction?: ((issue: "unidentified" | "correction_shelved") => ReactNode) | undefined;
 };
 
 /** 可以核对的一条问题：一个字段条目（核对键见 reviewIssueLabel）或者整节（归组冲突、缺失曲目）。 */
 export type ReviewSubject =
   | { issue: ReviewableIssue; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null; value: string | null }
-  | { issue: "grouping" | "missing_tracks"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
+  | { issue: "grouping" | "missing_tracks" | "unidentified" | "correction_shelved"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
 
 const none = (
   <>
@@ -177,14 +179,84 @@ function MissingTracksSection({ missing, renderReviewAction }: { missing: Missin
   );
 }
 
+/** 查询方式的说法（后端原始值，认不出的原样显示）。 */
+const matchMethods: Readonly<Record<string, string>> = {
+  search: "按专辑名与艺人搜索",
+  barcode: "按条码",
+  catalog_number: "按目录号",
+  disc_id: "按光盘编号",
+  tag_id: "按标签里的编号",
+  isrc: "按 ISRC",
+  acoustid: "按声纹",
+};
+
+function UnidentifiedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: UnidentifiedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {
+  const method = issue.method === "" ? null : (matchMethods[issue.method] ?? issue.method);
+  return (
+    <section className={styles.section} aria-labelledby="issues-unidentified">
+      <div className={styles.sectionHead}>
+        <h3 id="issues-unidentified" tabIndex={-1} className={styles.sectionTitle}>
+          <SearchX size={16} aria-hidden="true" />
+          识别不了
+        </h3>
+        <span className={styles.sectionActions}>
+          {renderRecoveryAction?.("unidentified")}
+          {renderReviewAction?.({ issue: "unidentified", basis: issue.basis, status: issue.status, review: issue.review })}
+        </span>
+      </div>
+      <p className={styles.explain}>
+        {method === null ? "程序" : `程序${method}查过，`}没能从本地资料认出这是哪张专辑。补上目录号、条码等本地线索后重新查询，或交给管家查证后点名外部编号；不需要外部资料就标记为已核对。
+      </p>
+      <ReviewState status={issue.status} review={issue.review} staleText="核对之后识别结论变了" />
+    </section>
+  );
+}
+
+/** 修正失败的原因（错误码，认不出的原样显示）。 */
+const correctionErrors: Readonly<Record<string, string>> = {
+  output_limit: "回答超出长度上限",
+  request_budget: "请求次数用完",
+  invalid_batch: "回答格式不对",
+  invalid_row: "有一行格式不对",
+};
+
+function CorrectionShelvedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: CorrectionShelvedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {
+  return (
+    <section className={styles.section} aria-labelledby="issues-correction-shelved">
+      <div className={styles.sectionHead}>
+        <h3 id="issues-correction-shelved" tabIndex={-1} className={styles.sectionTitle}>
+          <CirclePause size={16} aria-hidden="true" />
+          修正搁置
+        </h3>
+        <span className={styles.sectionActions}>
+          {renderRecoveryAction?.("correction_shelved")}
+          {renderReviewAction?.({ issue: "correction_shelved", basis: issue.basis, status: issue.status, review: issue.review })}
+        </span>
+      </div>
+      <p className={styles.explain}>模型修正这张专辑的目录几次都没成功，已经搁置；它的其他问题照常列出。换好模型后重新修正，成功后这一项自动消失。</p>
+      <ReviewState status={issue.status} review={issue.review} staleText="核对之后又搁置了" />
+      <ul className={styles.ledger} aria-label="搁置的目录">
+        {issue.scopes.map((scope) => (
+          <li key={scope.directory_key} className={styles.scopeRow}>
+            <span className={styles.directory}>{scope.directory_key}</span>
+            <span className={styles.note}>
+              {[scope.last_error === null ? null : (correctionErrors[scope.last_error] ?? scope.last_error), `试过 ${formatCount(scope.attempts)} 次`, scope.model].filter((part) => part !== null).join(" · ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * 一个版本的问题：头部是专辑名与“需要关注”，然后逐节列出拿不准的字段、同一目录的归组冲突与缺失的曲目（没有的节不出现）。
  * 各节的标题可以被程序聚焦（tabIndex=-1，不进 Tab 顺序）：核对之后按钮换掉时焦点落在这里。
  * 都没有时说明“这个版本已经没有待处理的问题”（处理完之后版本仍保持选中，页面不跳走）。
  */
-export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAction, headerActions }: ReleaseIssuesDetailProps) {
+export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAction, renderRecoveryAction, headerActions }: ReleaseIssuesDetailProps) {
   const { release } = issues;
-  const empty = issues.fields.length === 0 && issues.grouping === null && issues.missing_tracks === null;
+  const empty = issues.fields.length === 0 && issues.grouping === null && issues.missing_tracks === null && issues.unidentified === null && issues.correction_shelved === null;
   const openFields = issues.fields.filter((field) => field.status === "open").length;
   return (
     <article className={styles.detail} aria-labelledby="issues-detail-title">
@@ -226,6 +298,16 @@ export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAct
                     缺失 {formatCount(issues.missing_tracks.count)} 首
                   </StatusTag>
                 ) : null}
+                {issues.unidentified?.status === "open" ? (
+                  <StatusTag tone="accent" icon={<SearchX size={12} />}>
+                    识别不了
+                  </StatusTag>
+                ) : null}
+                {issues.correction_shelved?.status === "open" ? (
+                  <StatusTag tone="accent" icon={<CirclePause size={12} />}>
+                    修正搁置
+                  </StatusTag>
+                ) : null}
               </>
             )}
           </p>
@@ -243,6 +325,10 @@ export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAct
       {issues.fields.length === 0 ? null : <FieldsSection fields={issues.fields} renderFieldAction={renderFieldAction} renderReviewAction={renderReviewAction} />}
       {issues.grouping === null ? null : <GroupingSection grouping={issues.grouping} renderReviewAction={renderReviewAction} />}
       {issues.missing_tracks === null ? null : <MissingTracksSection missing={issues.missing_tracks} renderReviewAction={renderReviewAction} />}
+      {issues.unidentified === null ? null : <UnidentifiedSection issue={issues.unidentified} renderReviewAction={renderReviewAction} renderRecoveryAction={renderRecoveryAction} />}
+      {issues.correction_shelved === null ? null : (
+        <CorrectionShelvedSection issue={issues.correction_shelved} renderReviewAction={renderReviewAction} renderRecoveryAction={renderRecoveryAction} />
+      )}
     </article>
   );
 }

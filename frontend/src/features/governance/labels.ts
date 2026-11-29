@@ -24,11 +24,13 @@ export const correctionFieldLabels: Readonly<Record<CorrectableField, string>> =
 };
 
 /** 对象级、可以标记为已核对的问题的中文名：问题页、操作记录与“修改记录”共用。 */
-export const reviewableIssueLabels: Readonly<Record<"grouping" | "missing_tracks" | "source_type" | "media_type", string>> = {
+export const reviewableIssueLabels: Readonly<Record<"grouping" | "missing_tracks" | "source_type" | "media_type" | "unidentified" | "correction_shelved", string>> = {
   grouping: "归组冲突",
   missing_tracks: "缺失曲目",
   source_type: "来源类型",
   media_type: "介质类型",
+  unidentified: "识别不了",
+  correction_shelved: "修正搁置",
 };
 
 /** 字段条目的种类：扫描拿不准、模型的修正没有通过核对、模型的修正已写入但待核实。 */

@@ -24,6 +24,8 @@ const INLINE_VALUE_MAX = 20;
 function confirmText(subject: ReviewSubject): string {
   if (subject.issue === "grouping") return "确实是几个版本";
   if (subject.issue === "missing_tracks") return "不需要了";
+  if (subject.issue === "unidentified") return "不需要外部资料";
+  if (subject.issue === "correction_shelved") return "不再修正";
   if (!("value" in subject) || subject.value === null) return "标记为已核对";
   return [...subject.value].length > INLINE_VALUE_MAX ? "确认当前值" : `确认是 ${subject.value}`;
 }

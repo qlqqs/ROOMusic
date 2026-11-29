@@ -1,13 +1,18 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, FileQuestion, FileX, Hourglass, ShieldQuestion, ShieldX, Split, Tag } from "lucide-react";
-import { useCallback, useRef, type ReactNode } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, CirclePause, FileQuestion, FileX, Hourglass, RotateCcw, SearchX, ShieldQuestion, ShieldX, Split, Tag } from "lucide-react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
-import { Button, LinkSegments, Notice, Pagination, QueryContent, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
+import { newIdempotencyKey } from "../../../shared/lib/ids";
+import { Button, LinkSegments, Notice, Pagination, QueryContent, Skeleton, useMutationToast, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
+import { useViewerScope } from "../../auth";
+import { recheckReleaseMatch, retryReleaseCorrection } from "../api/endpoints";
+import { governanceKeys } from "../query-keys";
 import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import { useIssues, useReleaseIssues } from "../hooks/use-issues";
 import { StewardHandoffButton } from "../../steward";
@@ -43,6 +48,8 @@ const categoryIcons: Readonly<Record<IssueCategory, ReactNode>> = {
   model_unverified: <ShieldQuestion size={14} />,
   grouping: <Split size={14} />,
   missing_tracks: <FileX size={14} />,
+  unidentified: <SearchX size={14} />,
+  correction_shelved: <CirclePause size={14} />,
 };
 
 /**
@@ -97,7 +104,7 @@ function IssueFilters({ search, summary }: { search: IssuesSearch; summary: Issu
       {summary?.processing === undefined || summary.processing === 0 ? null : (
         <p className={styles.processing}>
           <Hourglass size={14} aria-hidden="true" />
-          另有 {formatCount(summary.processing)} 个版本还在整理中，整理完才判定要不要核对。
+          另有 {formatCount(summary.processing)} 个版本还在识别或排队修正，完成后才判定要不要核对。
         </p>
       )}
     </div>
@@ -120,6 +127,32 @@ function IssueDetailPane({ releaseId, commands, refresh }: { releaseId: string; 
   );
 }
 
+/**
+ * 识别不了的“重新查询”、修正搁置的“重新修正”：受理后弹出说明，结果由后台写回；问题列表与这个版本的问题随后重读。
+ * 重新修正同一次点击沿用同一个幂等键。
+ */
+function RecoveryAction({ releaseId, issue }: { releaseId: string; issue: "unidentified" | "correction_shelved" }) {
+  const queryClient = useQueryClient();
+  const scope = useViewerScope();
+  const [key] = useState(newIdempotencyKey);
+  const settled = () => {
+    if (!scope.isCurrent()) return;
+    void queryClient.invalidateQueries({ queryKey: governanceKeys.issues(scope.generation) });
+    void queryClient.invalidateQueries({ queryKey: governanceKeys.releaseIssues(scope.generation, releaseId) });
+  };
+  const recheck = useMutation({ mutationFn: () => recheckReleaseMatch(releaseId), onSuccess: settled });
+  const retry = useMutation({ mutationFn: () => retryReleaseCorrection(releaseId, key).then((response) => response.data), onSuccess: settled });
+  useMutationToast(recheck, { success: { tone: "info", message: "已排上重新查询，结果由后台写回。" } });
+  useMutationToast(retry, { success: (data) => ({ tone: "info", message: data.count === 0 ? "这张专辑现在没有搁置的目录。" : "已放回修正队列，修正成功后这一项自动消失。" }) });
+  const mutation = issue === "unidentified" ? recheck : retry;
+  const label = issue === "unidentified" ? "重新查询" : "重新修正";
+  return (
+    <Button icon={<RotateCcw size={16} />} busy={mutation.isPending} disabled={mutation.isSuccess} onClick={() => mutation.mutate()}>
+      {mutation.isSuccess ? `已排上${label}` : label}
+    </Button>
+  );
+}
+
 function IssueDetailBody({ data, commands, refresh }: { data: ReleaseIssuesDTO; commands: ReleaseCommands; refresh: () => Promise<unknown> }) {
   const release = { release_id: data.release_id, revision: data.revision, title: data.release.title };
   const fieldActions = useFieldIssueActions({ release, commands, refresh });
@@ -130,6 +163,7 @@ function IssueDetailBody({ data, commands, refresh }: { data: ReleaseIssuesDTO; 
         headerActions={fieldActions.header}
         renderFieldAction={fieldActions.field}
         renderReviewAction={(subject) => <ReviewAction subject={subject} release={release} commands={commands} />}
+        renderRecoveryAction={(issue) => <RecoveryAction releaseId={data.release_id} issue={issue} />}
       />
       {fieldActions.dialog}
     </>

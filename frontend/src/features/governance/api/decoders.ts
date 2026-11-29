@@ -163,13 +163,13 @@ const groupDefaultResultDecoder = d.object({
 });
 
 // 核对问题（M4 第二项）：可以标记为已核对的四类问题，与后端 backend/internal/catalog/issue_review.go 的取值一致。
-export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type"] as const;
+export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type", "unidentified", "correction_shelved"] as const;
 const FIELD_ISSUE_KINDS = ["uncertain", "model_rejected", "model_unverified"] as const;
 type FieldIssueKind = (typeof FIELD_ISSUE_KINDS)[number];
 export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number] | `${FieldIssueKind}:${string}`;
 const issueKeyDecoder = d.string({
   max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|(uncertain|model_rejected|model_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
 }) as d.Decoder<ReviewableIssue>;
 
 // 核对或取消核对成功的响应：发行、问题、现在是否有核对、新的人工修改版本号与这次操作的 ID（撤销用）。
@@ -198,16 +198,21 @@ const fieldIssueCounts = {
   model_rejected: d.integer({ min: 0 }),
   model_unverified: d.integer({ min: 0 }),
 };
+// 识别不了、修正搁置是发行级的问题：每个版本每种状态最多 1。
 const issueCountsDecoder = d.object({
   ...fieldIssueCounts,
   grouping: d.integer({ min: 0, max: 1 }),
   missing_tracks: d.integer({ min: 0 }),
+  unidentified: d.integer({ min: 0, max: 1 }),
+  correction_shelved: d.integer({ min: 0, max: 1 }),
 });
 const issueSummaryCountsDecoder = d.object({
   all: d.integer({ min: 0 }),
   ...fieldIssueCounts,
   grouping: d.integer({ min: 0 }),
   missing_tracks: d.integer({ min: 0 }),
+  unidentified: d.integer({ min: 0 }),
+  correction_shelved: d.integer({ min: 0 }),
 });
 
 // 列表的一行：版本摘要（attention_count 等于 open 三项之和）、所在的组、版本说明，以及待处理与已核对的数目；
@@ -284,6 +289,25 @@ const missingTracksIssueDecoder = d.object({
   review: d.nullable(issueReviewDecoder),
 });
 
+// 识别不了：匹配程序没能从本地资料认出这张专辑（mode、method 是后端的原始值）。
+const unidentifiedIssueDecoder = d.object({
+  mode: d.string({ max: 64 }),
+  method: d.string({ max: 64 }),
+  basis: basisDecoder,
+  status: d.oneOf(ISSUE_STATUSES),
+  review: d.nullable(issueReviewDecoder),
+});
+// 修正搁置：模型修正几次都没成功的目录（一个版本可能跨几个目录）；last_error 是错误码，模型可能为空。
+const correctionShelvedIssueDecoder = d.object({
+  scopes: d.array(
+    d.object({ directory_key: issueTextDecoder, last_error: d.nullable(d.string({ max: 200 })), attempts: d.integer({ min: 0 }), model: d.nullable(d.string({ max: 200 })) }),
+    { min: 1, max: 100 },
+  ),
+  basis: basisDecoder,
+  status: d.oneOf(ISSUE_STATUSES),
+  review: d.nullable(issueReviewDecoder),
+});
+
 // 一个版本的全部问题：release 是版本摘要（页面的标题与“需要关注”），edition 是版本说明；
 // status 为 open 而 review 不为 null，就是“核对之后情况变了”。
 const releaseIssuesDecoder = d.object({
@@ -295,6 +319,8 @@ const releaseIssuesDecoder = d.object({
   fields: d.array(fieldIssueDecoder, { max: Number.MAX_SAFE_INTEGER }),
   grouping: d.nullable(groupingIssueDecoder),
   missing_tracks: d.nullable(missingTracksIssueDecoder),
+  unidentified: d.nullable(unidentifiedIssueDecoder),
+  correction_shelved: d.nullable(correctionShelvedIssueDecoder),
 });
 
 // 操作记录（管理员）。type 是记录自己的类型；changes.kind 是前后状态按哪种类型解释（撤销记录与它所撤销的操作同类型）。
@@ -1054,6 +1080,10 @@ export type FieldIssueDTO = d.Infer<typeof fieldIssueDecoder>;
 export type GroupingIssueDTO = d.Infer<typeof groupingIssueDecoder>;
 export type MissingTrackDTO = d.Infer<typeof missingTrackDecoder>;
 export type MissingTracksIssueDTO = d.Infer<typeof missingTracksIssueDecoder>;
+/** POST /admin/curation/releases/{id}/correction：放回修正队列的目录数。 */
+export const decodeCorrectionRetry = d.defineDecoder(d.object({ count: d.integer({ min: 0 }) }));
+export type UnidentifiedIssueDTO = d.Infer<typeof unidentifiedIssueDecoder>;
+export type CorrectionShelvedIssueDTO = d.Infer<typeof correctionShelvedIssueDecoder>;
 export type ReleaseIssuesDTO = d.Infer<typeof releaseIssuesDecoder>;
 export type DefaultVersionDTO = d.Infer<typeof defaultVersionDecoder>;
 export type OperationItemDTO = d.Infer<typeof operationItemDecoder>;
