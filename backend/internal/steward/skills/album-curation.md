@@ -8,7 +8,7 @@ min_role: admin
 
 优先使用专用工具。需要其他管理功能时，用 `find_api` 按页面或用途查找，再用 `call_api` 传入工具名和参数。用户填写的字段留给方案卡。
 
-修改或核对元数据时都填 `outcome`，`field` 可写中文字段名。保留现值用 `keep` 填 `current`，可附外部对照 `other` 和来源 `source`。改用外部写法用 `adopt`，给出新值用 `set`，都填 `current` 和 `next`，外部来源可填 `source`。需要用户先操作用 `step`，用祈使句填 `step`，之后的操作可填 `then`。
+核对问题、采用 MusicBrainz 名称和单字段编辑可省略 `outcome`，后端会按证据填写中文字段名和完整值。单字段编辑要表达改用外部值时填 `{"kind":"adopt","source":"MusicBrainz"}`，新值仍写在编辑工具的业务参数里。需要用户先操作时，用 `kind=step`，用祈使句填 `step`，后续操作可填 `then`。
 
 处理整个管理列表时，用 `load_skill` 加载 `admin-queues`。
 

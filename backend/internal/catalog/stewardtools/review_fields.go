@@ -72,25 +72,55 @@ type nameAdoptionInput struct {
 	BasisOperationID string `json:"basis_operation_id"`
 }
 
-// 采用名称的接口只接收对应编号，实际要写入的值由当前生效的名称对应决定。
+// 匹配生效名称对应的条件由方案预览与独立审查共用。
+func (in nameAdoptionInput) match(ctx context.Context, store *catalog.Store) (catalog.MatchName, error) {
+	names, err := store.MatchNames(ctx, strings.ToLower(in.ID))
+	if err != nil {
+		return catalog.MatchName{}, err
+	}
+	for _, n := range names {
+		if strings.EqualFold(n.TargetID, in.TargetID) && n.Field == in.Field && strings.EqualFold(n.BasisOperationID, in.BasisOperationID) {
+			return n, nil
+		}
+	}
+	return catalog.MatchName{}, &tool.Error{Code: "item_stale", Message: "名称对应已变化"}
+}
+
+func nameChange(n catalog.MatchName) tool.Change {
+	return tool.Change{Field: n.Field, Before: n.EffectiveValue, After: n.MusicBrainzValue}
+}
+
+func NameAdoptionPreview(store *catalog.Store) tool.Previewer {
+	return func(ctx context.Context, _ tool.Caller, raw json.RawMessage) (tool.Preview, error) {
+		var in nameAdoptionInput
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return tool.Preview{}, err
+		}
+		n, err := in.match(ctx, store)
+		if err != nil {
+			return tool.Preview{}, err
+		}
+		return tool.Preview{
+			Target: n.EffectiveValue, Summary: "采用 MusicBrainz 名称", Changes: []tool.Change{nameChange(n)},
+			Outcome: &tool.Outcome{Kind: "adopt", OutcomeValues: tool.OutcomeValues{
+				Field: catalog.FieldLabel(n.TargetType == "track", n.Field), Current: &n.EffectiveValue, Next: &n.MusicBrainzValue, Source: "MusicBrainz",
+			}},
+		}, nil
+	}
+}
+
 func readNameAdoptionTargets(ctx context.Context, q catalog.Queryer, in nameAdoptionInput) ([]ReviewTarget, error) {
-	releaseID := strings.ToLower(in.ID)
-	names, err := catalog.NewStore(q).MatchNames(ctx, releaseID)
+	name, err := in.match(ctx, catalog.NewStore(q))
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range names {
-		if !strings.EqualFold(name.TargetID, in.TargetID) || name.Field != in.Field || !strings.EqualFold(name.BasisOperationID, in.BasisOperationID) {
-			continue
-		}
-		trackID := ""
-		if name.TargetType == "track" {
-			trackID = name.TargetID
-		}
-		data := reviewFieldData{NameChange: &tool.Change{Field: name.Field, Before: name.EffectiveValue, After: name.MusicBrainzValue}}
-		return readFieldReviewTargets(ctx, q, releaseID, trackID, "", map[string]bool{name.Field: true}, data)
+	trackID := ""
+	if name.TargetType == "track" {
+		trackID = name.TargetID
 	}
-	return nil, &tool.Error{Code: "item_stale", Message: "名称对应已变化"}
+	change := nameChange(name)
+	data := reviewFieldData{NameChange: &change}
+	return readFieldReviewTargets(ctx, q, strings.ToLower(in.ID), trackID, "", map[string]bool{name.Field: true}, data)
 }
 
 func readFieldReviewTargets(ctx context.Context, q catalog.Queryer, releaseID, trackID, issueKey string, selected map[string]bool, data reviewFieldData) ([]ReviewTarget, error) {

@@ -284,3 +284,25 @@ func (s *Store) shownLayers(ctx context.Context, ids []string, tracks bool) (map
 	}
 	return layers, rows.Err()
 }
+
+// FieldLabel 返回问题与修正预览共用的中文字段名。
+func FieldLabel(track bool, name string) string {
+	fields := EditableReleaseFields
+	if track {
+		fields = EditableTrackFields
+	}
+	for _, field := range fields {
+		if field.Name == name && field.Label != name {
+			return field.Label
+		}
+	}
+	return additionalFieldLabels[name]
+}
+
+var additionalFieldLabels = map[string]string{
+	"album_title": "专辑名", "source_type": "来源类型", "media_type": "介质类型", "release_date": "发行日期",
+	"first_release_date": "首发日期", "country": "地区", "status": "发行状态", "packaging": "包装", "language": "语言",
+	"script": "文字", "release_group_title": "发行组标题", "media_formats": "碟格式", "disc_ids": "碟 ID",
+	"artwork": "封面", "role_credits": "角色署名", "track_number": "曲号", "disc_number": "碟号", "duration_ms": "时长",
+	"lyrics": "歌词", "isrc": "ISRC", "recording_title": "录音标题", "works": "作品", "group": "归组", "alias": "别名",
+}

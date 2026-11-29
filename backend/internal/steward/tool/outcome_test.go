@@ -59,10 +59,10 @@ func TestRegistryOutcomeValidation(t *testing.T) {
 		valid         bool
 	}{
 		{"omitted", "", true},
-		{"keep", `{"kind":"keep","field":"艺人","current":"纸屿","other":"紙嶼","source":"MusicBrainz"}`, true},
-		{"adopt", `{"kind":"adopt","field":"标题","current":"","next":"外部标题","source":"MusicBrainz"}`, true},
-		{"set", `{"kind":"set","field":"备注","current":"旧值","next":""}`, true},
-		{"step", `{"kind":"step","field":"封面","step":"上传封面","then":"重新核对"}`, true},
+		{"keep", `{"kind":"keep","field":"艺人","current":"纸屿","other":"紙嶼","source":"MusicBrainz"}`, false},
+		{"adopt", `{"kind":"adopt","field":"标题","current":"","next":"外部标题","source":"MusicBrainz"}`, false},
+		{"set", `{"kind":"set","field":"备注","current":"旧值","next":""}`, false},
+		{"step", `{"kind":"step","step":"上传封面","then":"重新核对"}`, true},
 		{"keep_missing_current", `{"kind":"keep","other":"对照"}`, false},
 		{"adopt_missing_current", `{"kind":"adopt","next":"外部值"}`, false},
 		{"adopt_missing_next", `{"kind":"adopt","current":"原值"}`, false},
@@ -89,11 +89,6 @@ func TestRegistryOutcomeValidation(t *testing.T) {
 		field, outcome string
 		max            int
 	}{
-		{"field", `{"kind":"keep","current":"原值","field":%q}`, 20},
-		{"current", `{"kind":"keep","current":%q}`, 300},
-		{"next", `{"kind":"adopt","current":"原值","next":%q}`, 300},
-		{"other", `{"kind":"keep","current":"原值","other":%q}`, 300},
-		{"source", `{"kind":"adopt","current":"原值","next":"外部值","source":%q}`, 40},
 		{"step", `{"kind":"step","step":%q}`, 80},
 		{"then", `{"kind":"step","step":"上传封面","then":%q}`, 80},
 	} {

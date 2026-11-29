@@ -72,8 +72,8 @@ func TestPostgreSQLStewardReviewMusicBrainzNameAdoption(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 	registry := tool.NewRegistry()
-	for _, definition := range apitools.Definitions(mux, logger) {
-		if definition.Name == toolName {
+	for _, definition := range apitools.Definitions(mux, logger, NameAdoptionPreview(catalog.NewStore(db))) {
+		if definition.Name == toolName || definition.Name == "call_api" {
 			if err := registry.Register(definition); err != nil {
 				t.Fatal(err)
 			}
@@ -97,13 +97,8 @@ func TestPostgreSQLStewardReviewMusicBrainzNameAdoption(t *testing.T) {
 		return runtime.ReviewEvidenceFacts{Targets: raw}, err
 	})
 
-	call := func(name string, arguments json.RawMessage) provider.Stream {
-		return &nameReviewStream{events: []provider.Event{
-			{Type: provider.EventToolCall, ToolCall: &provider.ToolCall{ID: "call-" + name, Name: name, Arguments: arguments}},
-			{Type: provider.EventDone, Finish: &provider.Finish{Reason: provider.FinishToolCalls}},
-		}}
-	}
 	input := json.RawMessage(fmt.Sprintf(`{"id":%q,"target_id":%q,"field":"title","basis_operation_id":%q,"expected_revision":1}`, release, release, matchOperation))
+	modelInput := outcomeJSON(t, map[string]any{"tool": toolName, "input": input})
 	reviewCalls := 0
 	var itemID string
 	params := runtime.RunParams{
@@ -114,7 +109,7 @@ func TestPostgreSQLStewardReviewMusicBrainzNameAdoption(t *testing.T) {
 		ReviewModel:    "synthetic-reviewer",
 		Provider: nameReviewProvider(func(_ context.Context, request provider.Request) (provider.Stream, error) {
 			if request.Model == "synthetic-steward" && reviewCalls == 0 {
-				return call(toolName, input), nil
+				return outcomeToolCall("call_api", modelInput), nil
 			}
 			reviewCalls++
 			if reviewCalls != 1 || request.Model != "synthetic-reviewer" || request.ForceTool != "submit_review" ||
@@ -129,7 +124,7 @@ func TestPostgreSQLStewardReviewMusicBrainzNameAdoption(t *testing.T) {
 				}
 			}
 			itemID = assertNameAdoptionReview(t, wire, toolName, release, scanned, modeled, shown, matched)
-			return call("submit_review", json.RawMessage(fmt.Sprintf(
+			return outcomeToolCall("submit_review", json.RawMessage(fmt.Sprintf(
 				`{"items":[{"item_id":%q,"decision":"needs_human_confirmation","risk":"low","reasons":["预览会改掉人工名称"]}]}`, itemID))), nil
 		}),
 	}
@@ -154,6 +149,10 @@ func TestPostgreSQLStewardReviewMusicBrainzNameAdoption(t *testing.T) {
 		return detail.Plans[0]
 	}
 	plan := run(params, runtime.EndAwaitingConfirmation)
+	current, next := shown, matched
+	assertResolvedOutcome(t, plan.Items[0].Preview.Outcome, "adopt", tool.OutcomeValues{
+		Field: "标题", Current: &current, Next: &next, Source: "MusicBrainz",
+	})
 	if reviewCalls != 1 || plan.Items[0].ID != itemID || plan.Items[0].Decision != "pending" || plan.Review.Status != "completed" ||
 		len(plan.Review.Items) != 1 || plan.Review.Items[0].Decision != "needs_human_confirmation" {
 		t.Fatalf("生效依据应送审并保留人工确认，调用次数 = %d，方案 = %+v，审查 = %+v", reviewCalls, plan, plan.Review)
@@ -220,7 +219,7 @@ func assertNameAdoptionReview(t *testing.T, wire []byte, toolName, release, scan
 		t.Fatalf("名称采用应送审单项和单个发行目标：%s", wire)
 	}
 	itemID, ok := got.Items[0]["item_id"].(string)
-	wantItem := map[string]any{"item_id": itemID, "tool": toolName, "revertible": true, "outcome": nil}
+	wantItem := map[string]any{"item_id": itemID, "tool": toolName, "revertible": true, "outcome": map[string]any{"kind": "adopt", "values": map[string]any{"source": "backend_resolved", "data": map[string]any{"current": shown, "next": matched, "source": "MusicBrainz", "field": "标题"}}}}
 	if !ok || itemID == "" || !reflect.DeepEqual(got.Items[0], wantItem) {
 		t.Errorf("名称采用方案项 = %+v，预期 %+v", got.Items[0], wantItem)
 	}

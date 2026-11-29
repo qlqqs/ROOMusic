@@ -255,18 +255,18 @@ MCP 只读可 list、不可 remember/forget；记忆只读一次/排序/8000 转
 ### 工具与输入
 
 以下治理工具均要求管理员、输出含不可信资料；read 两项，其余 shared。路径 ID 变成下面列出的工具字段。
-接受可选展示依据 `basis={source:local|external|mixed,note}` 的 shared 工具也接受可选的 `outcome`。两者随原始输入保存，方案事件和会话详情并列返回，缺省或旧方案的 `outcome` 为 `null`。方案摘要绑定完整输入；执行器、操作指纹和幂等键只取原有业务参数和调用标识。
+接受可选展示依据 `basis={source:local|external|mixed,note}` 的 shared 工具可带改法选择。模型输入只允许工具支持的 `kind` 和可选来源选择 `source`（1 至 40 字）；`step` 使用步骤文字 `step`（1 至 80 字）和可选 `then`（至多 80 字）。提交 field、current、other 或 next 会使输入无效。
 
-`outcome` 的 `kind` 决定允许的字段，四种均可带中文字段名 `field`（≤20 字）：
+方案项创建时将完整改法存入 `steward_plan_items.preview.outcome`。事件和会话详情把同一快照投影为 `items[].outcome`。旧方案可从原输入恢复 step 文字；没有字段值快照或适用改法的其余项返回 null。方案摘要绑定原始输入；操作指纹与幂等沿用业务参数和调用标识。
 
-| kind | 必填 | 可选 |
-| --- | --- | --- |
-| keep（保留现值） | current 现值 | other 未采用的外部值、source 外部来源 |
-| adopt（改用外部写法） | current 现值、next 外部值 | source 外部来源 |
-| set（改成管家给的新值） | current 现值、next 新值 | |
-| step（需要用户先操作） | step 用户要做的一步，用祈使句 | then 后续操作 |
+| kind | 后端填入确认卡的内容 |
+| --- | --- |
+| keep | 核对问题的中文字段名、完整现值，以及选中有效外部层的 other 和 source。归组与缺曲核对分别展示当前组和缺曲数。 |
+| adopt | 单字段修正可选择有效外部来源，后端填写 current 和作为 next 的外部值。采用 MusicBrainz 名称接口按生效的目标、字段与依据操作自动生成。 |
+| set | 单字段设值或留空、指定艺人主名和设置默认版本按实际预览的 before、after 填写 current、next。 |
+| step | 保留模型提出的 step 和 then。 |
 
-现值、改后值和外部对照各 ≤300 字，空字符串可表达空字段；来源 ≤40 字；步骤及后续操作各 ≤80 字。所有字符串均为不可信展示文本。非法 kind、缺必填字段、字段类型或长度不符、多余字段均和非法 basis 一样拒绝整次调用。
+值没有展示长度上限，空字符串代表空值。需要选择来源时，按实际字段、曲目和有效外部层匹配。未指定来源时按后端层序读取。清除修正和恢复自动艺名沿用 changes 展示，多字段改动在 changes 中逐项展示；歌词正文沿用送审省略规则。这些情况仅接受 step 或省略改法。认领、并入、拆分、归组调整、忽略候选、匹配外部对应及撤销同样仅接受 step 或省略。
 
 | 工具 | 输入要点 | 可撤销 |
 | --- | --- | --- |
@@ -322,7 +322,7 @@ SSE 沿用公共信封：
 
 ```text
 event: plan
-data: {"type":"plan","step":1,"plan":{"plan_id":"…","digest":"…","expires_at":"…","status":"pending","items":[{"id":"…","call_id":"模型调用 ID","tool":"correct_release","target":"显示名","changes":[{"field":"title","before":"旧","after":"新"}],"revertible":true,"basis":null,"outcome":null,"decision":"pending"}]}}
+data: {"type":"plan","step":1,"plan":{"plan_id":"…","digest":"…","expires_at":"…","status":"pending","items":[{"id":"…","call_id":"模型调用 ID","tool":"correct_release","target":"显示名","changes":[{"field":"title","before":"旧","after":"新"}],"revertible":true,"basis":null,"outcome":{"kind":"set","field":"标题","current":"旧","next":"新"},"decision":"pending"}]}}
 event: done
 data: {"type":"done","step":1,"end":{"reason":"awaiting_confirmation"}}
 ```

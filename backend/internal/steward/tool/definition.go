@@ -79,6 +79,8 @@ type Caller struct {
 // 返回值必须是合法 JSON，且由业务工具移除 ADR 0005 禁止发给模型的字段。
 type Handler func(ctx context.Context, caller Caller, input json.RawMessage) (json.RawMessage, error)
 
+type Previewer func(context.Context, Caller, json.RawMessage) (Preview, error)
+
 // Change 是确认卡片中的字段变化。
 type Change struct {
 	Field  string `json:"field"`
@@ -98,6 +100,7 @@ type UserField struct {
 
 // Preview 是只读计算的展示快照，执行器仍负责最终校验。
 type Preview struct {
+	Outcome    *Outcome    `json:"outcome,omitempty"`
 	Label      string      `json:"label,omitempty"`
 	Sensitive  bool        `json:"sensitive,omitempty"`
 	UserFields []UserField `json:"user_fields,omitempty"`
@@ -137,7 +140,7 @@ type Definition struct {
 	// Available 按当前调用者设置决定是否可见和可调用；nil 表示始终可用。
 	Available func(context.Context, Caller) bool
 
-	Preview func(context.Context, Caller, json.RawMessage) (Preview, error)
+	Preview Previewer
 
 	// Name 是唯一工具名。
 	Name string
