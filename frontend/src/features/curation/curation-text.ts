@@ -333,9 +333,15 @@ export const matchMethodText: Record<string, string> = {
   split_credit: "拆分后的署名",
   album_structure: "专辑结构",
   search: "搜索",
+  barcode: "条码",
+  catalog_number: "目录号",
+  disc_id: "光盘编号",
   model: "模型线索",
   independent_review: "人工复核",
 };
+
+/** 未匹配专辑的声纹一步：没走到、用不了、用过（后端结论的原始值）。 */
+export const fingerprintStepText: Record<string, string> = { not_reached: "没走到声纹", unavailable: "声纹不可用", used: "用过声纹" };
 
 // 冲突码与放行时接受的软差异码共用一张表（软差异见 design.md 1.2）。
 const matchConflictTexts: Record<string, string> = {

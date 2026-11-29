@@ -217,7 +217,7 @@ function CandidateTable({
 }
 
 /** 确认不对应：理由必填（写给以后的自己与管家看），本地文件变了才会重新识别。 */
-function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onConfirm: (reason: string) => void; onCancel: () => void }) {
+export function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onConfirm: (reason: string) => void; onCancel: () => void }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const submit = () => {
@@ -261,7 +261,7 @@ function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onConfirm: 
 }
 
 /** 重新查询（只走程序）：进行中图标转动；受理后弹出说明已排上，结果由后台写回。 */
-function useRecheck({ releaseId, checkedAt }: { releaseId: string; checkedAt: string | null }) {
+export function useRecheck({ releaseId, checkedAt }: { releaseId: string; checkedAt: string | null }) {
   const recheck = useRecheckRelease(releaseId);
   useMutationToast(recheck, { success: { tone: "info", message: "已排上重新查询，结果由后台写回。" } });
   return {

@@ -11,6 +11,9 @@ export const curationKeys = {
   /** 有冲突的专辑（外部匹配页），按类别与页。 */
   conflicts: (generation: number) => viewerQueryKey(generation, "curation", "conflicts"),
   conflictPage: (generation: number, state: string, category: string, page: number) => viewerQueryKey(generation, "curation", "conflicts", state, category, page),
+  /** 未匹配的专辑（外部匹配页），按状态与页。 */
+  unmatched: (generation: number) => viewerQueryKey(generation, "curation", "unmatched"),
+  unmatchedPage: (generation: number, state: string, page: number) => viewerQueryKey(generation, "curation", "unmatched", state, page),
   /** 一张发行在各来源的识别结论（专辑详情的管理员区块）。 */
   matchResults: (generation: number, releaseId: string) => viewerQueryKey(generation, "curation", "match-results", releaseId),
   classifications: (generation: number) => viewerQueryKey(generation, "curation", "classifications"),

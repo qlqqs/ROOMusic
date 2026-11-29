@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { revertOperation } from "../../governance";
-import { adoptMusicBrainzName, adoptMusicBrainzNames, applyExternalMatch, dismissMatchConflict, fetchCurationConflicts, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
+import { adoptMusicBrainzName, adoptMusicBrainzNames, applyExternalMatch, dismissMatchConflict, fetchCurationConflicts, fetchCurationUnmatched, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
 import type { ConflictCategory, ConflictState } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 
@@ -16,6 +16,18 @@ export function useCurationConflicts(page: number, category?: ConflictCategory, 
   return useQuery({
     queryKey: curationKeys.conflictPage(generation, state, category ?? "all", page),
     queryFn: ({ signal }) => fetchCurationConflicts(page, CONFLICT_PAGE_SIZE, signal, category, state),
+    select: (response) => response.data,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+}
+
+/** 未匹配的专辑一页（外部匹配页）：state 是待处理（默认）或已确认不对应；summary 不随分页与状态变化，标签上的数目也从这里取。 */
+export function useCurationUnmatched(page: number, state: ConflictState = "open") {
+  const { generation } = useViewerScope();
+  return useQuery({
+    queryKey: curationKeys.unmatchedPage(generation, state, page),
+    queryFn: ({ signal }) => fetchCurationUnmatched(page, CONFLICT_PAGE_SIZE, signal, state),
     select: (response) => response.data,
     placeholderData: keepPreviousData,
     staleTime: 0,
@@ -47,7 +59,7 @@ export function useSelectMatchCandidate(releaseId: string, refresh: () => void) 
   });
 }
 
-/** 冲突处理之后要重读的：有冲突的列表（含已忽略）、这一张的结论与进度；refresh 让专辑与目录跟着更新。 */
+/** 冲突或未匹配处理之后要重读的：两个列表（含已忽略）、这一张的结论与进度；refresh 让专辑与目录跟着更新。 */
 function useConflictSettled(releaseId: string, refresh: () => void) {
   const queryClient = useQueryClient();
   const scope = useViewerScope();
@@ -55,6 +67,7 @@ function useConflictSettled(releaseId: string, refresh: () => void) {
     refresh();
     if (!scope.isCurrent()) return;
     void queryClient.invalidateQueries({ queryKey: curationKeys.conflicts(scope.generation) });
+    void queryClient.invalidateQueries({ queryKey: curationKeys.unmatched(scope.generation) });
     void queryClient.invalidateQueries({ queryKey: curationKeys.matchResults(scope.generation, releaseId) });
     void queryClient.invalidateQueries({ queryKey: curationKeys.progress(scope.generation) });
   };
@@ -79,12 +92,12 @@ export function useExternalMatch(releaseId: string, refresh: () => void) {
   return { preview, apply };
 }
 
-/** 确认不对应：同一份理由与快照重试时沿用同一个幂等键。 */
+/** 确认不对应：同一份理由与快照（未匹配是文件摘要）重试时沿用同一个幂等键。 */
 export function useDismissConflict(releaseId: string, refresh: () => void) {
   const settled = useConflictSettled(releaseId, refresh);
   const key = useRef<{ body: string; key: string } | null>(null);
   return useMutation({
-    mutationFn: (dismissal: { source: string; snapshotId: string; reason: string }) => {
+    mutationFn: (dismissal: { source: string; snapshotId: string | null; fileDigest?: string; reason: string }) => {
       const body = JSON.stringify(dismissal);
       if (key.current?.body !== body) key.current = { body, key: newIdempotencyKey() };
       return dismissMatchConflict(releaseId, dismissal, key.current.key).then((response) => response.data);
@@ -93,7 +106,7 @@ export function useDismissConflict(releaseId: string, refresh: () => void) {
   });
 }
 
-/** 撤销确认不对应（撤销那次操作）：发行回到有冲突的列表。 */
+/** 撤销确认不对应（撤销那次操作）：发行回到有冲突或未匹配的列表。 */
 export function useUndoDismissal(releaseId: string, refresh: () => void) {
   const settled = useConflictSettled(releaseId, refresh);
   const keys = useRef(new Map<string, string>());

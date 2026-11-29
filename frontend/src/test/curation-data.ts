@@ -3,7 +3,7 @@ import {
   decodeRedoRun,
   type CorrectionPageDTO,
   type CorrectionProgressDTO,
-  type ConflictPageDTO,
+  type ConflictPageDTO, type UnmatchedPageDTO,
   type CurationClassificationsDTO,
   type CurationConversationDTO,
   type CurationExceptionDTO,
@@ -66,6 +66,8 @@ export type CurationData = {
   classifications: CurationClassificationsDTO["releases"] | null;
   /** 有冲突的专辑（ADR 0009 第 6.3 节）：默认没有；挑选一张后从这里移除。 */
   conflicts: ConflictPageDTO["items"];
+  /** 未匹配的专辑：默认没有；点名成功后由测试移除，确认不对应后带 dismissal。 */
+  unmatched: UnmatchedPageDTO["items"];
   /** 已登记发行的外部识别结果，可由后端样本设置。 */
   matchResults: Map<string, ReturnType<typeof decodeReleaseMatchResults>>;
   /** 放宽规则匹配（design 1.7）：默认没有；整批撤销后从这里移除。每张算一条可撤销的操作。 */
@@ -124,6 +126,7 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     suppressions: [],
     classifications: null,
     conflicts: [],
+    unmatched: [],
     matchResults: new Map(),
     relaxed: [],
     relaxedReverts: new Map(),
@@ -611,6 +614,20 @@ export function respondToCurationConflicts(data: CurationData, search: URLSearch
   };
 }
 
+/** 未匹配的专辑一页：已确认不对应的只在 state=dismissed 里，summary 跨状态。 */
+export function respondToCurationUnmatched(data: CurationData, search: URLSearchParams): ApiResult {
+  const page = Number(search.get("page") ?? "1");
+  const size = Number(search.get("page_size") ?? "20");
+  const state = search.get("state") ?? "open";
+  if (state !== "open" && state !== "dismissed") return failure(400, "invalid_input", "处理状态无效");
+  const open = data.unmatched.filter((item) => item.dismissal === null);
+  const rows = state === "dismissed" ? data.unmatched.filter((item) => item.dismissal !== null) : open;
+  return {
+    status: 200,
+    body: { items: rows.slice((page - 1) * size, page * size), pagination: { page, page_size: size, total: rows.length }, summary: { total: open.length, dismissed: data.unmatched.length - open.length } },
+  };
+}
+
 /** 挑一张候选：快照对不上回 409 item_stale；否则这张专辑记为已匹配并从有冲突的列表里移除。 */
 export function respondToMatchSelection(data: CurationData, releaseId: string, body: unknown): ApiResult {
   const choice = body as { source?: string; snapshot_id?: string; external_id?: string };
@@ -635,7 +652,15 @@ export function respondToMatchSelection(data: CurationData, releaseId: string, b
 
 /** 确认不对应：快照对不上回 409 item_stale；否则记下理由，这张专辑移到已忽略。 */
 export function respondToMatchDismissal(data: CurationData, releaseId: string, body: unknown, operationId: string): ApiResult {
-  const input = body as { source?: string; snapshot_id?: string; reason?: string };
+  const input = body as { source?: string; snapshot_id?: string; file_digest?: string; reason?: string };
+  const unmatched = data.unmatched.find((entry) => entry.release_id === releaseId && entry.source === input.source);
+  if (unmatched !== undefined) {
+    // 未匹配按列表给的文件摘要绑定；有快照时快照也要一致。
+    if (unmatched.file_digest !== input.file_digest || (unmatched.snapshot_id !== null && unmatched.snapshot_id !== input.snapshot_id)) return failure(409, "item_stale", "本地文件已变化");
+    if (typeof input.reason !== "string" || input.reason.trim() === "") return failure(400, "invalid_input", "请填写不对应理由");
+    data.unmatched = data.unmatched.map((entry) => (entry === unmatched ? { ...entry, dismissal: { operation_id: operationId, reason: input.reason ?? "", created_at: "2026-01-05T00:30:00Z" } } : entry));
+    return { status: 200, body: { operation_id: operationId } };
+  }
   const item = data.conflicts.find((conflict) => conflict.release_id === releaseId && conflict.snapshot_id === input.snapshot_id && conflict.source === input.source);
   if (item === undefined) return failure(409, "item_stale", "冲突快照已变化");
   if (typeof input.reason !== "string" || input.reason.trim() === "") return failure(400, "invalid_input", "请填写不对应理由");
@@ -645,6 +670,11 @@ export function respondToMatchDismissal(data: CurationData, releaseId: string, b
 
 /** 撤销确认不对应：去掉这条记录，专辑回到待处理；不是确认不对应的操作回 404。 */
 export function respondToDismissalRevert(data: CurationData, operationId: string): ApiResult {
+  const unmatched = data.unmatched.find((entry) => entry.dismissal?.operation_id === operationId);
+  if (unmatched !== undefined) {
+    data.unmatched = data.unmatched.map((entry) => (entry === unmatched ? { ...entry, dismissal: null } : entry));
+    return { status: 200, body: { operation_id: "30000000-0000-4000-8000-0000000000d2", reverts_operation_id: operationId, target_type: "release", target_id: unmatched.release_id, revision: 2 } };
+  }
   const item = data.conflicts.find((conflict) => conflict.dismissal?.operation_id === operationId);
   if (item === undefined) return failure(404, "not_found", "没有这条操作");
   data.conflicts = data.conflicts.map((conflict) => (conflict === item ? { ...conflict, dismissal: null } : conflict));

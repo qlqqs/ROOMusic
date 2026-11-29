@@ -397,6 +397,43 @@ export const decodeMatchDismissal = d.defineDecoder(d.object({ operation_id: d.u
 /** GET /admin/curation/conflicts：有冲突的专辑，分页。 */
 export const decodeConflictPage = d.defineDecoder(conflictPageDecoder);
 export type ConflictPageDTO = d.Infer<typeof conflictPageDecoder>;
+
+// 未匹配：程序查过、外部没有找到候选的专辑。查询经过（method、mode、fingerprint）是后端结论的原始字符串，按开放字符串解码；
+// 没有候选时 snapshot_id 通常为 null，确认不对应改用 file_digest 绑定看到的那批文件。
+const unmatchedPageDecoder = d.object({
+  items: d.array(
+    d.object({
+      release_id: d.uuid(),
+      group_id: d.uuid(),
+      title: d.string(),
+      artist: d.string({ max: d.unbounded }),
+      directory: d.string({ max: d.unbounded }),
+      source: d.string({ min: 1, max: 100 }),
+      status: d.oneOf(["unmatched"] as const),
+      checked_at: d.nullable(d.timestamp()),
+      snapshot_id: d.nullable(d.uuid()),
+      file_digest: d.nullable(d.string({ max: 128 })),
+      track_count: d.integer({ min: 0 }),
+      disc_count: d.integer({ min: 0 }),
+      discs: d.array(d.object({ position: d.integer({ min: 0 }), track_count: d.integer({ min: 0 }) }), { max: 200 }),
+      barcode: d.nullable(d.string({ max: 4096 })),
+      catalog_number: d.nullable(d.string({ max: 4096 })),
+      has_disc_id: d.boolean(),
+      method: d.nullable(d.string({ max: 64 })),
+      mode: d.nullable(d.string({ max: 64 })),
+      fingerprint: d.nullable(d.string({ max: 64 })),
+      artwork: d.nullable(artworkDecoder),
+      dismissal: d.nullable(matchDismissalDecoder),
+    }),
+    { max: MAX_PAGE_ITEMS },
+  ),
+  pagination: paginationDecoder,
+  // total 是未处理的张数，dismissed 是已确认不对应的张数；都不随分页与状态筛选变化。
+  summary: d.object({ total: d.integer({ min: 0 }), dismissed: d.integer({ min: 0 }) }),
+});
+/** GET /admin/curation/unmatched：未匹配的专辑，分页。 */
+export const decodeUnmatchedPage = d.defineDecoder(unmatchedPageDecoder);
+export type UnmatchedPageDTO = d.Infer<typeof unmatchedPageDecoder>;
 export type MatchCandidateDTO = d.Infer<typeof matchCandidateDecoder>;
 /** GET /admin/curation/releases/{id}/match-results：按来源排序，没有记录时为空数组。 */
 export const decodeReleaseMatchResults = d.defineDecoder(matchResultsDecoder);

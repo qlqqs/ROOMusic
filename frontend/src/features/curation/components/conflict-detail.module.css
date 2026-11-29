@@ -295,6 +295,19 @@
   justify-content: flex-end;
 }
 
+/* 未匹配的点名：说明一行，下面输入框占满、按钮贴右，与输入框顶端对齐（错误提示出现在输入框下方时按钮不跟着动）。 */
+.nameForm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.nameRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+}
+
 .dismissRow {
   display: flex;
   flex-wrap: wrap;

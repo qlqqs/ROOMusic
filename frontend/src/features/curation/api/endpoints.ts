@@ -11,6 +11,7 @@ import {
   decodeCurationModelRetry,
   decodeArtistWebQueue,
   decodeConflictPage,
+  decodeUnmatchedPage,
   decodeExternalMatchPreview,
   decodeExternalMatchResult,
   decodeMatchDismissal,
@@ -43,6 +44,7 @@ import {
   type ArtistWebQueueDTO,
   type ConflictCategory,
   type ConflictPageDTO,
+  type UnmatchedPageDTO,
   type CorrectionState,
   type CurationProgressDTO,
   type ReleaseMatchResultDTO,
@@ -129,6 +131,13 @@ export function fetchCurationConflicts(page: number, pageSize: number, signal?: 
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/conflicts?${query.toString()}`, signal }, decodeConflictPage);
 }
 
+/** 未匹配的专辑一页（管理员）：程序查过、外部没有找到候选的，等管家或管理员点名外部编号或确认不对应。 */
+export function fetchCurationUnmatched(page: number, pageSize: number, signal?: AbortSignal, state: ConflictState = "open"): Promise<ApiResponse<UnmatchedPageDTO>> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (state !== "open") query.set("state", state);
+  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/unmatched?${query.toString()}`, signal }, decodeUnmatchedPage);
+}
+
 /**
  * 管理员挑一张候选，直接写成对应（不再核对）：带这次候选快照与外部编号，用幂等键防重复提交。
  * 快照过期回 409 item_stale。
@@ -155,13 +164,24 @@ export function applyExternalMatch(releaseId: string, mbid: string, idempotencyK
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match`, body: { entity: "release", mbid }, idempotencyKey }, decodeExternalMatchResult);
 }
 
-/** 确认不对应：带这次候选快照与理由；本地文件变了才会重新识别。快照或文件已变回 409 item_stale。 */
-export function dismissMatchConflict(releaseId: string, dismissal: { source: string; snapshotId: string; reason: string }, idempotencyKey: string): Promise<ApiResponse<{ operation_id: string }>> {
+/**
+ * 确认不对应：冲突带这次候选快照，未匹配带列表给的文件摘要（有快照时也带上）；本地文件变了才会重新识别。快照、文件或结论已变回 409 item_stale。
+ */
+export function dismissMatchConflict(
+  releaseId: string,
+  dismissal: { source: string; snapshotId: string | null; fileDigest?: string | undefined; reason: string },
+  idempotencyKey: string,
+): Promise<ApiResponse<{ operation_id: string }>> {
   return apiRequest(
     {
       method: "POST",
       path: `/api/v1/admin/curation/releases/${releaseId}/match-dismissal`,
-      body: { source: dismissal.source, snapshot_id: dismissal.snapshotId, reason: dismissal.reason },
+      body: {
+        source: dismissal.source,
+        ...(dismissal.snapshotId === null ? {} : { snapshot_id: dismissal.snapshotId }),
+        ...(dismissal.fileDigest === undefined ? {} : { file_digest: dismissal.fileDigest }),
+        reason: dismissal.reason,
+      },
       idempotencyKey,
     },
     decodeMatchDismissal,
