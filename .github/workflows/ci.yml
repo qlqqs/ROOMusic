@@ -174,7 +174,7 @@ jobs:
   integration:
     name: PostgreSQL integration (${{ matrix.shard }}/10)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
