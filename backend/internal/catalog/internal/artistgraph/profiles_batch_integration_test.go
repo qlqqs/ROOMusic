@@ -65,11 +65,18 @@ func TestPostgreSQLArtistGraphBatchVotesAndUnboundedScopedNames(t *testing.T) {
 func TestPostgreSQLArtistGraphProfileDensityProbeDoesNotLimitVotes(t *testing.T) {
 	trace := &denseProfileSQLTrace{}
 	f := newGraphReviewFixture(t, trace)
+	// 不变的4095轨单独投影一次，后续只重刷第2、4097轨和发行署名所在的发行。
+	stable := *f
+	stable.release, stable.medium = uuid.New(), uuid.New()
+	f.exec(`INSERT INTO releases(id,group_id,title,artist,album_artist,source_root_id,candidate_kind,candidate_anchor)
+ SELECT $1::uuid,group_id,'固定票','','',source_root_id,'ordinary_directory',$1::text FROM releases WHERE id=$2::uuid`, stable.release, f.release)
+	f.exec(`INSERT INTO media(id,release_id,position) VALUES($1::uuid,$2::uuid,1)`, stable.medium, stable.release)
 	// 前4096轨两种写法各2048票；第4097轨决定胜出，探测预算不能成为计票上限。
 	f.exec(`INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,observed_at)
- SELECT ('10000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,$1::uuid,i,'密集票',
+ SELECT ('10000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,CASE WHEN i IN (2,4097) THEN $1::uuid ELSE $3::uuid END,i,'密集票',
  CASE WHEN i%2=1 THEN 'Beyoncé' ELSE 'Beyonce' END,$2::uuid,'dense-'||i||'.flac','present',NOW()
- FROM generate_series(1,4097) i`, f.medium, f.root)
+ FROM generate_series(1,4097) i`, f.medium, f.root, stable.medium)
+	stable.refresh()
 	f.refresh()
 	if got := f.profile("beyonce"); got != "Beyoncé" {
 		t.Fatalf("密集路径漏了探测预算之后的票：%q", got)
