@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Button, SettingRow } from "../../../shared/ui";
+import { useState, type ReactNode } from "react";
+import { SecretField, SettingRow } from "../../../shared/ui";
 import type { CurationSourceDTO } from "../api/decoders";
 import styles from "./curation-sections.module.css";
 
@@ -76,9 +76,9 @@ export function keyLabel(sourceId: string, name: string): string {
 }
 
 /**
- * 需要密钥的源（AcoustID、Fanart.tv、TheAudioDB）在开关之下、每把密钥一行从属行：没填时是“未填写”与“填写”，
- * 点了才展开密码框、“保存”与“取消”（与已填时的“更换”同一套）；已填只显示末四位，可以更换或清除（清除不另确认）。
- * 展开时焦点进输入框，取消或保存后回到这一行的按钮。保存与清除由调用方的 mutation 完成，结果写回源的列表。
+ * 需要密钥的源（AcoustID、Fanart.tv、TheAudioDB）在开关之下、每把密钥一行从属行，控件是密钥框（SecretField）：
+ * 没填时直接是输入框（占位“未填写”），输入后 ✓ 或 Enter 保存；已填显示掩码与末四位，点框就地更换（✓ 保存、✕ 或 Esc 取消），
+ * 框内的清除图标清除密钥（不另确认）。无效的密钥框线标红。保存与清除由调用方的 mutation 完成，结果写回源的列表。
  */
 export function SourceKeyRow({
   source,
@@ -93,75 +93,40 @@ export function SourceKeyRow({
 }) {
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
   const label = keyLabel(source.id, sourceKey.name);
-  useEffect(() => {
-    if (editing || !returnFocus.current) return;
-    returnFocus.current = false;
-    trigger.current?.focus();
-  }, [editing]);
   const finish = () => {
     setDraft("");
-    returnFocus.current = true;
     setEditing(false);
   };
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const key = draft.trim();
-    if (key !== "") onSave(key, finish);
-  };
+  const saved = sourceKey.configured ? sourceKey.last_four : null;
+  const showSaved = saved !== null && !editing;
   const description = keyDescription(source, sourceKey);
 
   return (
-    <SettingRow label={label} description={description ?? undefined} nested plainLabel={!editing}>
-      {({ controlId, descriptionId }) =>
-        editing ? (
-          <form className={styles.inline} onSubmit={submit} aria-label={`${source.name} 的${label}`} noValidate>
-            <input
-              id={controlId}
-              className={styles.input}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              // 点“填写”或“更换”后直接输入。
-              autoFocus
-              placeholder={`${source.name} 的${label}`}
-              value={draft}
-              aria-describedby={descriptionId}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") finish();
-              }}
-            />
-            <Button type="submit" variant="primary" busy={busy} disabled={draft.trim() === ""}>
-              保存
-            </Button>
-            <Button disabled={busy} onClick={finish}>
-              取消
-            </Button>
-          </form>
-        ) : sourceKey.configured ? (
-          <span className={styles.inline}>
-            <span className={styles.value}>已保存，末四位 {sourceKey.last_four}</span>
-            <Button ref={trigger} disabled={busy} onClick={() => setEditing(true)}>
-              更换
-            </Button>
-            <Button busy={busy} onClick={() => onSave(null, finish)}>
-              清除
-            </Button>
-          </span>
-        ) : (
-          <span className={styles.inline}>
-            <span className={styles.value} data-empty="">
-              未填写
-            </span>
-            <Button ref={trigger} aria-label={`填写 ${source.name} 的${label}`} aria-describedby={descriptionId} disabled={busy} onClick={() => setEditing(true)}>
-              填写
-            </Button>
-          </span>
-        )
-      }
+    <SettingRow label={label} description={description ?? undefined} nested stacked plainLabel={showSaved}>
+      {({ controlId, descriptionId }) => (
+        <SecretField
+          fill
+          name={`${source.name} 的${label}`}
+          id={controlId}
+          describedBy={descriptionId}
+          saved={saved}
+          editing={editing}
+          onEdit={() => setEditing(true)}
+          onCancel={saved === null ? undefined : finish}
+          value={draft}
+          onChange={setDraft}
+          onSave={() => {
+            const key = draft.trim();
+            if (key !== "") onSave(key, finish);
+          }}
+          onClear={showSaved ? () => onSave(null, finish) : undefined}
+          placeholder={saved === null ? "未填写" : `新的${label}`}
+          invalid={sourceKey.status === "invalid"}
+          busy={busy}
+          clearing={busy}
+        />
+      )}
     </SettingRow>
   );
 }

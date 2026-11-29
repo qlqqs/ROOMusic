@@ -207,7 +207,7 @@ features/steward/
   为 `unsupported` 时，说明末尾写“当前模型不支持，已忽略。”，检测结果里另有“思考强度”一行（“可以调节”或“不支持，已忽略”，没有修改菜单）。检测进行中（`useProbePending`，按 mutation key 判断）
   同一栏的改名保存、模型保存、清除、更换与“修改”都停用。
 - 密钥：输入值只在 `AgentModel` 的组件 state 里；提交检测时放进一个 ref，由 `useProbeSettings` 的 `mutationFn` 取用，检测结束（成功或失败）就清掉，
-  不进 mutation 的 `variables` 与任何浏览器存储；检测成功后清空输入框。已存密钥只显示末四位，带“更换”“清除”（`{key: null}`）；`key_needs_reentry` 时
+  不进 mutation 的 `variables` 与任何浏览器存储；检测成功后清空输入框。密钥用密钥框 `SecretField`（2026-11-29）：已存时显示掩码与末四位，点框（“更换模型密钥”）就地换成输入框，输入框属于检测表单，由“检测”保存，框内没有 ✓；框内清除图标“清除模型密钥”（`{key: null}`）；`key_needs_reentry` 时
   提示重新填写，同样可以清除。已存密钥时把地址改成别的主机或端口（`authorityOf`，与后端 `endpointAuthority` 同一规则），密钥一行换成输入框并说明
   要重新填写，留空表示这个地址不需要密钥（后端会清掉旧密钥，合同 4.2 规则 1）；只改路径时沿用已存密钥。
 - 检测结果：“修改”写 `overrides`（在已有覆盖项上整体替换），改过的标“手动修改”，可以“改回检测结果”（去掉这一项）。改接口类型、换地址或清除、更换
@@ -305,7 +305,7 @@ features/steward/
   助手消息多可省略的 `searches`（同 search 事件去掉 type、step）与 `citations`，缺省按空数组。导出的解码器 `decodeSearchTest`、`decodeSearchRecord`、`decodeCitation` 供契约测试登记。
 - 设置（`settings/agent-search.tsx`，模型一组之后，原型的 `.radio`）：说明一句（只发搜索词，搜到的内容是外部资料）、四个带说明的单选项（不联网搜索、自己的 SearXNG、Tavily、模型自带的搜索），
   SearXNG 时一行地址，Tavily 时一行密钥；“保存”只提交 `{search_source}`，SearXNG 另带 `searxng_url`，填了 Tavily 密钥另带 `search_key`。
-  密钥与模型密钥同样处理：只在组件 state 里，提交时放进 ref（`useSaveSearchSettings`），不进 mutation 的 variables；已存的只显示末四位，带“更换”“清除”（`{search_key: null}`，按钮的可访问名称带“Tavily 密钥”）；
+  密钥与模型密钥同样处理：只在组件 state 里，提交时放进 ref（`useSaveSearchSettings`），不进 mutation 的 variables；同样用密钥框，输入框属于联网搜索的表单、由“保存”保存；已存时“更换 Tavily 密钥”“清除 Tavily 密钥”（`{search_key: null}`）；
   `search_key_needs_reentry` 时警示并换成输入框，同样可以清除。SearXNG 没填地址、Tavily 没有可用的密钥时不能保存。
   “模型自带的搜索”只在生效的自带搜索是 `supported` 时可选，否则停用并说明原因（检测确认不支持、没能确认、还没检测）与去哪里改；已保存为模型自带、之后结论变了时这一项保持选中，可以换走。
   “测试搜索”只在已保存的来源是 SearXNG 或 Tavily、并且没有未保存的改动时可用（否则写“保存之后才能测试。”）；成功写“这次搜到 N 条结果。”，失败按 `code` 一句中文

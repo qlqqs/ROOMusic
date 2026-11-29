@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { Button, FailureNotice, Notice, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
+import { Button, FailureNotice, Notice, SecretField, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
 import { effectiveNativeSearch, type NativeSearchSupport, type SearchSource, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useSaveSearchSettings, useTestSearch, useUpdateSettings } from "../hooks/use-agent-settings";
 import { searchFailureMessages, searchTestFailureText } from "./settings-messages";
@@ -126,50 +126,32 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
       ) : null}
       {source === "tavily" ? (
         <SettingRow label="Tavily 密钥" plainLabel={!keyInput} description={keyInput ? "只给你一个人用，保存后只显示末四位。" : undefined}>
-          {({ controlId, descriptionId }) =>
-            keyInput ? (
-              <div className={styles.inline}>
-                <input
-                  id={controlId}
-                  form={formId}
-                  className={styles.input}
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={key}
-                  aria-describedby={descriptionId}
-                  onChange={(event) => edit(() => setKey(event.target.value))}
-                />
-                {replacingKey ? (
-                  <Button
-                    onClick={() =>
+          {({ controlId, descriptionId }) => (
+            <SecretField
+              name="Tavily 密钥"
+              id={controlId}
+              describedBy={descriptionId}
+              saved={keyInput ? null : settings.search_key_last_four}
+              onEdit={() => edit(() => setReplacingKey(true))}
+              onCancel={
+                replacingKey
+                  ? () =>
                       edit(() => {
                         setKey("");
                         setReplacingKey(false);
                       })
-                    }
-                  >
-                    取消
-                  </Button>
-                ) : null}
-                {settings.search_key_needs_reentry ? (
-                  <Button aria-label="清除 Tavily 密钥" busy={clear.isPending} disabled={busy && !clear.isPending} onClick={clearKey}>
-                    清除
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <div className={styles.inline}>
-                <span className={styles.value}>已保存，末四位 {settings.search_key_last_four}</span>
-                <Button aria-label="更换 Tavily 密钥" disabled={busy} onClick={() => edit(() => setReplacingKey(true))}>
-                  更换
-                </Button>
-                <Button aria-label="清除 Tavily 密钥" busy={clear.isPending} disabled={busy && !clear.isPending} onClick={clearKey}>
-                  清除
-                </Button>
-              </div>
-            )
-          }
+                  : undefined
+              }
+              value={key}
+              onChange={(value) => edit(() => setKey(value))}
+              form={formId}
+              placeholder={replacingKey ? "新的密钥" : undefined}
+              onClear={!keyInput || settings.search_key_needs_reentry ? clearKey : undefined}
+              disabled={busy}
+              clearing={clear.isPending}
+              clearDisabled={busy && !clear.isPending}
+            />
+          )}
         </SettingRow>
       ) : null}
       {source === "tavily" && settings.search_key_needs_reentry ? (

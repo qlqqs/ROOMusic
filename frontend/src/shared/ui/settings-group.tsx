@@ -82,16 +82,18 @@ type SettingRowProps = {
    * （<label> 关联到按钮会把按钮的可访问名称换成这一行的名称）。
    */
   plainLabel?: boolean;
+  /** 上下排：名称与说明在上，控件在下占满整行（窄的两列卡片里放宽控件时用）。 */
+  stacked?: boolean;
   /** 右侧的控件；用函数形式拿到编号，把名称与说明关联到控件上。 */
   children: ReactNode | ((ids: SettingRowIds) => ReactNode);
 };
 
 /** 设置卡片里的一行：左边是名称与可选说明，右边是控件、右对齐；卡片窄时控件放不下就换到下一行。 */
-export function SettingRow({ label, description, nested = false, plainLabel = false, children }: SettingRowProps) {
+export function SettingRow({ label, description, nested = false, plainLabel = false, stacked = false, children }: SettingRowProps) {
   const base = useId();
   const ids: SettingRowIds = { controlId: `${base}-control`, labelId: `${base}-label`, descriptionId: description === undefined ? undefined : `${base}-description` };
   return (
-    <div className={cx(styles.row, nested && styles.nested)}>
+    <div className={cx(styles.row, nested && styles.nested, stacked && styles.stacked)}>
       <div className={styles.text}>
         {plainLabel ? (
           <span id={ids.labelId} className={styles.label}>
