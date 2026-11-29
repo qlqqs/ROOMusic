@@ -21,7 +21,8 @@
   "children": [
     "11-29-match-and-progress",
     "11-29-checker-and-attention",
-    "11-29-scan-small-fixes"
+    "11-29-scan-small-fixes",
+    "11-29-post-deploy-followups"
   ],
   "parent": null,
   "relatedFiles": [],
