@@ -1,6 +1,6 @@
 /*
  * 改法：浅色的一块，标题行是“改法”小标签、情况名与字段名；下面是图形模板。
- * 值块并排（窄时上下排，箭头转向下）；生效的值块绿框浅绿底、圆圈对勾，不用的淡化加 ✕，“现在”的值块是普通细框。
+ * 值块并排（窄时上下排，箭头转向下），值最多 3 行，标题行末尾的箭头一起展开；生效的值块绿框浅绿底、圆圈对勾，不用的淡化加 ✕，“现在”的值块是普通细框。
  */
 .outcome {
   container-type: inline-size;
@@ -89,8 +89,53 @@
 }
 
 .value {
+  display: -webkit-box;
   min-width: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.outcome[data-expanded] .value {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+/* 展开：标题行最右的小箭头，展开后转向上。 */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -6px -4px auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--color-surface);
+  color: var(--text-primary);
+}
+
+.toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 0;
+}
+
+.toggle svg {
+  transition: transform 120ms ease;
+}
+
+.outcome[data-expanded] .toggle svg {
+  transform: rotate(180deg);
 }
 
 /* 需要你先做一步：编号圆标加一句话，第一步是手势图标、强调色。 */
