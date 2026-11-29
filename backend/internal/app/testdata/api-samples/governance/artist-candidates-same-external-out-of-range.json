@@ -1,0 +1,16 @@
+{
+  "body": {
+    "items": [],
+    "pagination": {
+      "page": 2,
+      "page_size": 1,
+      "total": 1
+    },
+    "summary": {
+      "identity": 5,
+      "name": 0,
+      "same_external": 1
+    }
+  },
+  "status": 200
+}

@@ -1,0 +1,58 @@
+{
+  "body": {
+    "items": [
+      {
+        "key_pairs": [],
+        "kind": "same_external",
+        "same_external": {
+          "artists": [
+            {
+              "album_count": 1,
+              "available": true,
+              "id": "00000000-0000-4000-8000-000000000001",
+              "image": null,
+              "initial_group": "C",
+              "name": "潮岸合奏",
+              "roles": [
+                "release_artist",
+                "album_artist",
+                "track_artist"
+              ],
+              "track_count": 1
+            },
+            {
+              "album_count": 1,
+              "available": true,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "image": null,
+              "initial_group": "S",
+              "name": "山径独奏",
+              "roles": [
+                "release_artist",
+                "album_artist",
+                "track_artist"
+              ],
+              "track_count": 1
+            }
+          ],
+          "blocked": {
+            "code": "no_strong_evidence",
+            "message": "两位艺人缺少唯一且一致的 MusicBrainz 对应"
+          },
+          "external_id": "00000000-0000-4000-8000-000000000003"
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 1
+    },
+    "summary": {
+      "identity": 5,
+      "name": 0,
+      "same_external": 1
+    }
+  },
+  "status": 200
+}

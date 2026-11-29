@@ -198,8 +198,11 @@ func TestPostgreSQLArtistWebSearchStaleCandidate(t *testing.T) {
 }
 
 func TestPostgreSQLArtistWebSearchCandidateDecisions(t *testing.T) {
-	for _, decision := range []string{"accept", "decline"} {
-		t.Run(decision, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, decision string
+		manual         bool
+	}{{"accept", "accept", true}, {"decline", "decline", true}, {"ordinary_accept", "accept", false}, {"ordinary_decline", "decline", false}} {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newControlledArtistWebSearch(t, nil)
 			artist := f.addArtist(t, webSearchArtistName)
 			item := f.startArtist(t, artist)
@@ -207,18 +210,36 @@ func TestPostgreSQLArtistWebSearchCandidateDecisions(t *testing.T) {
 			f.next(t, false).tool(t, "resolve_artist_identity", webSearchIdentityProposal(item.ID, "musicbrainz", artistMediaMBID, f.endpoint+"/searxng/artists/coast"))
 			f.waitArtistResolution(t, item.ID, "suggestion_recorded")
 			candidate := f.status(t, artist, "waiting_human", 1).Candidates[0]
-			if decision == "accept" {
-				readExceptionDecision(t, f.decide(t, &f.admin, candidate.ExceptionID, decision), "accepted", f.admin.id)
+			if !tc.manual {
+				// 普通待定项使用自动整理的来源设置，候选快照保留完整的外部编号。
+				f.enable(t)
+				mustExec(t, f.application, `UPDATE curation_pending_items SET artist_web_generation=NULL,artist_web_actor=NULL,artist_web_priority=NULL WHERE id=$1`, item.ID)
+				preview := f.application.request(t, http.MethodPost, "/api/v1/artists/"+artist+"/link-preview",
+					map[string]string{"url": artistMediaMBID}, &f.admin, nil)
+				requireStewardAPIStatus(t, preview, http.StatusOK)
+				raw, err := json.Marshal(map[string]any{"changes": []map[string]any{{"field": "artist_link", "after": decodeJSONMap(t, preview)}}})
+				requireCurationOK(t, err)
+				mustExec(t, f.application, `UPDATE curation_model_exceptions SET preview=$2 WHERE id=$1`, candidate.ExceptionID, raw)
+			}
+			api := &artistSamples{t: t, app: f.application, admin: f.admin}
+			body := getArtistCandidatePage(api, "?kind=identity")
+			row := artistCandidatePage(t, body, "identity", 1, 50, 1, 1, [3]int{0, 0, 1})[0].(map[string]any)["identity"].(map[string]any)
+			if row["exception_id"] != candidate.ExceptionID {
+				t.Fatalf("身份列表与艺人查证候选不同：%v", row)
+			}
+			if tc.decision == "accept" {
+				readExceptionDecision(t, f.decide(t, &f.admin, candidate.ExceptionID, tc.decision), "accepted", f.admin.id)
 				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links WHERE object_type='artist' AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, artist, artistMediaMBID)
 			} else {
-				readExceptionDecision(t, f.decide(t, &f.admin, candidate.ExceptionID, decision), "declined", f.admin.id)
+				readExceptionDecision(t, f.decide(t, &f.admin, candidate.ExceptionID, tc.decision), "declined", f.admin.id)
 				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_type='artist' AND object_id=$1`, artist)
 				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_suppressions WHERE target_type='artist' AND target_id=$1 AND subject='external_link'`, artist)
 			}
 			f.status(t, artist, "none", 0)
+			artistCandidatePage(t, getArtistCandidatePage(api, "?kind=identity"), "identity", 1, 50, 0, 0, [3]int{})
 			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_plans WHERE conversation_id=$1`, f.item(t, item.ID).ConversationID)
-			if candidate := f.item(t, item.ID); candidate.ArtistWebGeneration == nil {
-				t.Error("候选夹具必须来自手动代次")
+			if candidate := f.item(t, item.ID); (candidate.ArtistWebGeneration != nil) != tc.manual {
+				t.Error("候选夹具的手动代次状态不符")
 			}
 		})
 	}

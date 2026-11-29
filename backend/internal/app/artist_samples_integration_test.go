@@ -55,6 +55,7 @@ func TestPostgreSQLArtistAPIResponseSamples(t *testing.T) {
 	recordArtistReadSamples(f)
 	recordArtistGovernanceSamples(f)
 	recordArtistCandidateSamples(t, f.samples)
+	recordExpandedArtistCandidateSamples(t, f.samples)
 	recordArtistQueueLimit(t, f.samples)
 	recordArtistCorrectionSearchSamples(t, f.samples)
 	recordArtistMediaSamples(f)
@@ -364,6 +365,17 @@ func recordArtistPreparingSamples(f *artistSamples) {
 	base := "/api/v1/artists/" + f.primary
 	for _, tc := range []struct{ name, path string }{{"list", "/api/v1/artists"}, {"detail", base}, {"queue", base + "/queue"}} {
 		f.error("artists/"+tc.name+"-preparing", "GET", tc.path, nil, 503, "artist_catalog_preparing")
+	}
+	for _, kind := range []string{"name", "same_external", "identity"} {
+		path := artistCandidateURL + "?kind=" + kind
+		response := f.call("GET", path, nil, &f.admin)
+		requireAPIError(f.t, response, 503, "artist_catalog_preparing")
+		if got := response.Header().Get("Retry-After"); got != "3" {
+			f.t.Fatalf("候选 %s 整理中 Retry-After=%q，期望 3", kind, got)
+		}
+		if kind == "identity" {
+			f.samples.record("governance/artist-candidates-preparing", response, 503)
+		}
 	}
 	f.error("search/artists-preparing", "GET", searchURL("artists", "邓丽君"), nil, 503, "artist_catalog_preparing")
 	f.get("catalog/stats-artists-preparing", "/api/v1/catalog/stats")
@@ -831,7 +843,7 @@ func recordArtistCandidateSamples(t *testing.T, s *apiSampleRecorder) {
 	scan()
 	f.publish()
 	candidates := f.get("governance/artist-candidates", "/api/v1/artist-candidates")
-	items := artistSampleItems(t, candidates, 1)
+	items := artistCandidatePage(t, candidates, "name", 1, 50, 1, 1, [3]int{1, 0, 0})
 	candidate := items[0].(map[string]any)
 	left := candidate["left"].(map[string]any)["id"].(string)
 	right := candidate["right"].(map[string]any)["id"].(string)
@@ -854,7 +866,7 @@ func recordArtistCandidateSamples(t *testing.T, s *apiSampleRecorder) {
 		}
 	}
 	ignore("governance/artist-ignore", true)
-	ignored := artistSampleItems(t, f.get("governance/artist-candidates-ignored", "/api/v1/artist-candidates?ignored=true"), 1)[0].(map[string]any)
+	ignored := artistCandidatePage(t, f.get("governance/artist-candidates-ignored", artistCandidateURL+"?ignored=true"), "name", 1, 50, 1, 1, [3]int{})[0].(map[string]any)
 	if !reflect.DeepEqual(ignored["key_pairs"], candidate["key_pairs"]) ||
 		ignored["left"].(map[string]any)["id"] != left || ignored["right"].(map[string]any)["id"] != right {
 		t.Fatal("已忽略候选的身份或名字对发生变化")
@@ -1042,6 +1054,10 @@ artists/errors/alias-exists artists/errors/alias-in-use artists/errors/alias-not
 governance/artist-candidates governance/artist-candidates-empty governance/artist-ignore governance/artist-unignore
 governance/artist-candidates-after-rescan governance/artist-candidates-new-key-pair
 governance/artist-candidates-ignored governance/artist-candidates-ignored-empty artists/errors/invalid-candidate-filter
+governance/artist-candidates-same-external governance/artist-candidates-same-external-out-of-range governance/artist-candidates-identity
+governance/artist-candidates-preparing governance/artist-candidates-unauthorized governance/artist-candidates-forbidden
+governance/artist-candidates-invalid-kind governance/artist-candidates-invalid-ignored-kind governance/artist-candidates-invalid-pagination
+governance/artist-candidate-external-scope-changed governance/artist-ignore-same-external operations/artist-candidate-external-ignore-reverted
 governance/artist-merge-not-ready governance/artist-split-not-ready governance/artist-rename-not-ready
 operations/artist-merge-reverted operations/artist-rename-reverted operations/artist-candidate-ignore-reverted
 operations/artist-merge-revertible operations/artist-merge-revert-record artists/errors/revert-conflict

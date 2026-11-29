@@ -9,6 +9,7 @@
             "right_key_id": "00000000-0000-4000-8000-000000000002"
           }
         ],
+        "kind": "name",
         "left": {
           "album_count": 1,
           "available": true,
@@ -51,6 +52,11 @@
       "page": 1,
       "page_size": 50,
       "total": 1
+    },
+    "summary": {
+      "identity": 0,
+      "name": 0,
+      "same_external": 0
     }
   },
   "status": 200

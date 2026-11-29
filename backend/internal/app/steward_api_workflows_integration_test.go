@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func (f *stewardAPIFixture) runWrite(t *testing.T, conversation, name string, input map[string]any) map[string]any {
@@ -64,16 +65,53 @@ func TestPostgreSQLStewardAPIWorkflows(t *testing.T) {
 			release, _ := insertGroupedRelease(t, app, env.rootID, groupedRelease{title: "合成专辑 " + name, artist: name, tracks: []string{"present"}})
 			mustExec(t, app, `UPDATE releases SET album_artist=artist WHERE id=$1`, release)
 		}
+		a, _, _ := seedCandidateArtist(t, env, 22, "潮岸合奏", "present")
+		b, _, _ := seedCandidateArtist(t, env, 23, "山径独奏", "present")
+		identity, _, _ := seedCandidateArtist(t, env, 24, "港湾三重奏", "present")
 		publishSearch(t, app)
+		linkArtistMedia(t, app, a, artistMediaMBID)
+		linkArtistMedia(t, app, b, artistMediaMBID)
+		api := &artistSamples{t: t, app: app, admin: env.admin}
+		seedArtistIdentityCandidate(t, api, identity, time.Now())
+
 		f := newStewardAPIFixture(t, app, env.admin)
 		conversation := f.conversation(t, "assistant")
 		const listTool = "api_list_artist_candidates"
+		f.askTool(t, conversation, "find_api", map[string]any{"query": listTool})
+		discovered := stewardAPICallOutput(t, f.call(t, conversation, "find_api"))
+		tools := artistSampleItems(t, discovered, 1)
+		if tools[0].(map[string]any)["tool"] != listTool {
+			t.Fatalf("管家未发现候选工具：%v", discovered)
+		}
+		for _, filter := range []string{"name", "same_external", "identity"} {
+			f.ask(t, conversation, listTool, map[string]any{"kind": filter, "page": 1, "page_size": 1})
+			output := stewardAPICallOutput(t, f.call(t, conversation, listTool))
+			items := artistCandidatePage(t, output, filter, 1, 1, 1, 1, [3]int{1, 1, 1})
+			httpBody := getArtistCandidatePage(api, "?kind="+filter+"&page_size=1")
+			if !reflect.DeepEqual(items, httpBody["items"]) {
+				t.Fatalf("管家 %s 分区与 HTTP 响应不同：%v，期望 %v", filter, items, httpBody["items"])
+			}
+		}
+		for _, tc := range []struct {
+			input map[string]any
+			code  string
+		}{
+			{map[string]any{"kind": "unknown"}, "validation_failed"},
+			{map[string]any{"kind": "identity", "ignored": true}, "invalid_filter"},
+		} {
+			f.ask(t, conversation, listTool, tc.input)
+			call := f.call(t, conversation, listTool)
+			if call.Status != "failed" || call.ErrorCode == nil || *call.ErrorCode != tc.code {
+				t.Fatalf("管家筛选错误：%+v，期望 %s", call, tc.code)
+			}
+		}
+		f.ask(t, conversation, listTool, map[string]any{"kind": "identity", "page": 2, "page_size": 1})
+		outOfRange := stewardAPICallOutput(t, f.call(t, conversation, listTool))
+		artistCandidatePage(t, outOfRange, "identity", 2, 1, 1, 0, [3]int{1, 1, 1})
+
 		f.ask(t, conversation, listTool, map[string]any{})
 		output := stewardAPICallOutput(t, f.call(t, conversation, listTool))
-		items, ok := output["items"].([]any)
-		if !ok || len(items) != 1 {
-			t.Fatalf("预期一对合成重复艺人，列表 %v", output)
-		}
+		items := artistCandidatePage(t, output, "name", 1, 50, 1, 1, [3]int{1, 1, 1})
 		pair := items[0].(map[string]any)
 		left, right := pair["left"].(map[string]any), pair["right"].(map[string]any)
 		target, source := left["id"].(string), right["id"].(string)
@@ -93,9 +131,8 @@ func TestPostgreSQLStewardAPIWorkflows(t *testing.T) {
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM artist_overrides a JOIN operations o ON o.id=a.redirect_operation_id
 			WHERE a.artist_id=$1 AND a.redirect_artist_id=$2 AND o.operation_type='artist_merge' AND o.actor_id=$3`, source, target, env.admin.id)
 		f.ask(t, conversation, listTool, map[string]any{})
-		if got := stewardAPICallOutput(t, f.call(t, conversation, listTool))["items"]; !reflect.DeepEqual(got, []any{}) {
-			t.Errorf("合并后仍列出候选 %v", got)
-		}
+		after := stewardAPICallOutput(t, f.call(t, conversation, listTool))
+		artistCandidatePage(t, after, "name", 1, 50, 0, 0, [3]int{0, 1, 1})
 	})
 
 	t.Run("插件安装", func(t *testing.T) {

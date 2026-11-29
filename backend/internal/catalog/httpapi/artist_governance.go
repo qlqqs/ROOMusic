@@ -222,6 +222,7 @@ func (h *ArtistGovernanceHandlers) candidates(w http.ResponseWriter, r *http.Req
 }
 func (h *ArtistGovernanceHandlers) readError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, governance.ErrArtistPreviewPreparing) {
+		w.Header().Set("Retry-After", "3")
 		httpserver.WriteError(w, r, 503, "artist_catalog_preparing", "艺人资料正在整理")
 		return
 	}

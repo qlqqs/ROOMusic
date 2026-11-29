@@ -79,3 +79,44 @@ func TestArtistDescriptionRejectsDamagedState(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalArtistCandidateIgnoreRequest(t *testing.T) {
+	ignored, restored := true, false
+	valid := ArtistCandidateIgnoreRequest{
+		ArtistID: testArtistA, ExpectedRevision: 1, OtherArtistID: testArtistB, OtherExpectedRevision: 1,
+		Ignored: &ignored, ExternalID: "10000000-0000-4000-8000-000000000001", KeyPairs: []ArtistKeyPair{},
+	}
+	for _, tc := range []struct {
+		name     string
+		external string
+		ignored  *bool
+		pairs    []ArtistKeyPair
+		want     bool
+	}{
+		{"空名字键对", valid.ExternalID, &ignored, []ArtistKeyPair{}, true},
+		{"省略名字键对", valid.ExternalID, &ignored, nil, true},
+		{"同时提交两个候选依据", valid.ExternalID, &ignored, []ArtistKeyPair{{testArtistA, testArtistB}}, false},
+		{"省略忽略状态", valid.ExternalID, nil, nil, false},
+		{"通过忽略入口恢复", valid.ExternalID, &restored, nil, false},
+		{"缺少候选依据", "", &ignored, nil, false},
+		{"编号含空字符", "external\x00id", &ignored, nil, false},
+		{"编号超过上限", strings.Repeat("a", 129), &ignored, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := valid
+			request.ExternalID, request.Ignored, request.KeyPairs = tc.external, tc.ignored, tc.pairs
+			err := request.Normalize()
+			if (err == nil) != tc.want {
+				t.Fatalf("外部艺人忽略请求校验：%v", err)
+			}
+			if tc.want && request.Fingerprint() != valid.Fingerprint() {
+				t.Fatal("同一忽略意图的幂等摘要不同")
+			}
+		})
+	}
+	changed := valid
+	changed.ExternalID = "10000000-0000-4000-8000-000000000002"
+	if changed.Fingerprint() == valid.Fingerprint() {
+		t.Fatal("幂等摘要缺少外部艺人编号")
+	}
+}
