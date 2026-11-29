@@ -9,7 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-// 点名版本的曲表比本地长时，保留原核对的硬反证，只重新判定组名、共同署名和本地曲目的归属。
+// 点名版本的曲表比本地长时，保留原核对的硬反证，重新判定标题、署名和本地曲目的归属。
 func selectedSubsetMatch(e catalog.CurationEvidence, candidate Candidate, snapshot MatchSnapshot, match MatchResult) (MatchResult, error) {
 	r := candidate.Release
 	codes := candidate.Conflicts
@@ -28,7 +28,7 @@ func selectedSubsetMatch(e catalog.CurationEvidence, candidate Candidate, snapsh
 			}
 		}
 	}
-	if !selectedSubsetTitle(e, *r) || !selectedSubsetArtist(e, r.Artists) {
+	if !selectedSubsetTitle(e, *r) || !isVariousArtistsRelease(*r) && !selectedSubsetArtist(e, r.Artists) {
 		return MatchResult{}, insufficientCorroboration(codes)
 	}
 	if reason := selectedSubsetTracks(e, *r, snapshot); reason != "" {
@@ -87,11 +87,13 @@ func selectedSubsetArtist(e catalog.CurationEvidence, artists []sources.Credit) 
 }
 
 func selectedSubsetTracks(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) string {
+	variousArtists := isVariousArtistsRelease(r)
 	remote := partialAlbumTracks(r)
 	options := make([][]int, len(e.Tracks))
 	for i, t := range e.Tracks {
 		title := looseKey(t.Title)
 		positionMismatch := false
+		artistMismatch := false
 		for j, other := range remote {
 			rt := other.track
 			if rt.RecordingID == "" {
@@ -112,9 +114,16 @@ func selectedSubsetTracks(e catalog.CurationEvidence, r sources.Release, snapsho
 				positionMismatch = true
 				continue
 			}
+			if variousArtists && !partialTrackArtistMatches(t, rt) {
+				artistMismatch = true
+				continue
+			}
 			options[i] = append(options[i], j)
 		}
 		if len(options[i]) == 0 {
+			if artistMismatch {
+				return "artist_mismatch"
+			}
 			if positionMismatch {
 				return "position_conflict"
 			}

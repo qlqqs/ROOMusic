@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -25,10 +24,34 @@ func partialAlbumTracks(r sources.Release) []partialTrack {
 	return tracks
 }
 
+func isVariousArtistsRelease(r sources.Release) bool {
+	return slices.ContainsFunc(r.Artists, func(a sources.Credit) bool { return a.ArtistID == variousArtistsID })
+}
+
+func partialTrackArtistMatches(t catalog.CurationTrack, rt sources.Track) bool {
+	return !t.ArtistPlaceholder && matchesSearchArtist(t.Artist, credits(rt.Artists))
+}
+
+// 群星子集在曲目配对时核对艺人，摘要只能按标题筛选。
+func partialAlbumNames(e catalog.CurationEvidence, r sources.Release, remoteCount int) (same, relaxed bool) {
+	if remoteCount > len(e.Tracks) && isVariousArtistsRelease(r) {
+		return !e.TitlePlaceholder && equivalentName(e.Title, r.Title),
+			!e.Classical && !e.TitlePlaceholder && relaxedName(e.Title, r.Title)
+	}
+	return sameAlbumNames(e, r), !e.Classical && partialNames(e, r)
+}
+
 // 部分结构只支持组级对应。所有用于配对的曲目都要有标题、时长，且没有标识反证。
 func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (rule string, externalTracks int) {
-	relaxed := !e.Classical && partialNames(e, r)
-	if !sameAlbumNames(e, r) && !relaxed || !r.Complete || !completeRelease(&r, r.ID) || r.Group.ID == "" {
+	if !r.Complete || !completeRelease(&r, r.ID) || r.Group.ID == "" {
+		return "", 0
+	}
+	remoteCount := 0
+	for _, medium := range r.Media {
+		remoteCount += len(medium.Tracks)
+	}
+	same, relaxed := partialAlbumNames(e, r, remoteCount)
+	if !same && !relaxed {
 		return "", 0
 	}
 	var c comparison
@@ -39,7 +62,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 	local := e.SortedTracks()
 	remote := partialAlbumTracks(r)
 	expanded := relaxed && len(local) < len(remote)
-	if !expanded && (!sameAlbumNames(e, r) || len(tags(e.Tracks, "mb_release")) != 0) {
+	if !expanded && (!same || len(tags(e.Tracks, "mb_release")) != 0) {
 		return "", 0
 	}
 	if expanded {
@@ -100,6 +123,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 	if !expanded && !snapshot.possiblePartialCount(len(local), len(remote)) {
 		return "", 0
 	}
+	variousArtists := isVariousArtistsRelease(r)
 	// 同名曲和重叠的时长容差可能有多种配对，允许前一首让出位置。
 	byTitle := make(map[string][]int)
 	for j, track := range remote {
@@ -108,7 +132,7 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 	options := make([][]int, len(local))
 	for i := range local {
 		for _, j := range byTitle[titles[i]] {
-			if matches(i, j) {
+			if matches(i, j) && (!variousArtists || partialTrackArtistMatches(local[i], remote[j].track)) {
 				options[i] = append(options[i], j)
 			}
 		}
@@ -161,10 +185,11 @@ func coversDistinctTracks(options [][]int, remoteCount int) bool {
 // 摘要没有曲数时仍须核实。已知曲数要能支持完整吻合或部分吻合。
 func (s MatchSnapshot) needsPartialDetail(e catalog.CurationEvidence, candidate Candidate) bool {
 	local := len(e.Tracks)
+	variousArtistsSubset := candidate.TrackCount > local && candidate.Release != nil && isVariousArtistsRelease(*candidate.Release)
 	// 确知曲数不等时只能部分吻合，摘要中的异名已经足以排除。
 	if candidate.TrackCount > 0 && candidate.TrackCount != local &&
 		((candidate.Title != "" && !relaxedName(candidate.Title, e.Title)) ||
-			(candidate.Artist != "" && !sameArtist(candidate.Artist, albumArtist(e)) && !relaxedName(candidate.Artist, albumArtist(e)))) {
+			(!variousArtistsSubset && candidate.Artist != "" && !sameArtist(candidate.Artist, albumArtist(e)) && !relaxedName(candidate.Artist, albumArtist(e)))) {
 		return false
 	}
 	if candidate.Release != nil && candidate.Release.Complete && completeRelease(candidate.Release, candidate.ExternalID) {
@@ -198,8 +223,11 @@ func checkPartialAlbumMatch(e catalog.CurationEvidence, result MatchResult) (Mat
 		}
 		if r == nil || !r.Complete {
 			// 声纹摘要可能缺艺人名；详情缺失时仍要保留这个尚未核实的组。
-			if result.Method != "acoustid" && r != nil && !sameAlbumNames(e, *r) && (e.Classical || !partialNames(e, *r)) && candidate.TrackCount > 0 && candidate.TrackCount != len(e.Tracks) {
-				continue
+			if result.Method != "acoustid" && r != nil && candidate.TrackCount > 0 && candidate.TrackCount != len(e.Tracks) {
+				same, relaxed := partialAlbumNames(e, *r, candidate.TrackCount)
+				if !same && !relaxed {
+					continue
+				}
 			}
 			if result.Method != "model" || result.Snapshot.needsPartialDetail(e, candidate) {
 				unknownGroups = append(unknownGroups, candidate.ReleaseGroupID)
