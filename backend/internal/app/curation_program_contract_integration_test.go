@@ -62,6 +62,101 @@ func TestPostgreSQLProgramMatchResultsAPI(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLProgramUnrelatedISRCExcludedFromConflicts(t *testing.T) {
+	f := newProgramFixture(t)
+	app := f.application
+	f.enable(t)
+	f.sourceEnabled(t, "lrclib", false)
+	f.sourceEnabled(t, "coverartarchive", false)
+
+	control, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{
+		title: "合成对照专辑", artist: "合成艺人", tracks: []string{"present"},
+	})
+	var unmatchedTrack, unmatchedRecording string
+	for _, sample := range []struct {
+		id, barcode, isrc, externalTitle, externalArtist string
+	}{
+		{f.a, "4006381333931", "USABC2300001", "合成异名合辑", "合辑艺人"},
+		{control, "5901234123457", "USABC2300002", "合成对照专辑", "合成艺人"},
+	} {
+		track, _ := externalTrack(t, app, sample.id)
+		mustExec(t, app, `UPDATE releases SET barcode=$2 WHERE id=$1`, sample.id, sample.barcode)
+		programTag(t, app, track, "isrc", sample.isrc)
+		refreshFixtureLayers(t, app, sample.id)
+		remote := programAlbum(sample.externalTitle, sample.externalArtist)
+		remote.Complete = true
+		remote.Media[0].TrackCount = 6
+		for i := 2; i <= 6; i++ {
+			remote.Media[0].Tracks = append(remote.Media[0].Tracks, sources.Track{Position: i, ID: uuid.New(), RecordingID: uuid.New()})
+		}
+		recording := &remote.Media[0].Tracks[5]
+		recording.ISRCs = []string{sample.isrc}
+		f.source.isrc[sample.isrc] = []sources.Recording{{ID: recording.RecordingID, ISRCs: recording.ISRCs, Releases: []sources.Release{remote}}}
+		f.source.releases[remote.ID] = remote
+		if sample.id == f.a {
+			unmatchedTrack, unmatchedRecording = track, recording.RecordingID
+		}
+	}
+	existing := curationCApplyLinks(t, f.curationFixture,
+		curationCLinkRequest(f.a, "", curationCLink("track", unmatchedTrack, unmatchedRecording)))
+
+	// 先确认发行有资格进入列表，再由后台重新判定。
+	requireCurationOK(t, curation.SaveReleaseMatchResult(t.Context(), app.database, f.a, curation.ReleaseMatchResult{
+		Source: "musicbrainz", Status: "conflict", Conflicts: []string{"track_count"},
+	}))
+	conflicts := func() (ids []string, total int) {
+		t.Helper()
+		var page struct {
+			Items []struct {
+				ReleaseID string `json:"release_id"`
+			}
+			Pagination struct{ Total int }
+		}
+		getJSON(t, app, &f.admin, curationBase+"/conflicts", &page)
+		for _, item := range page.Items {
+			ids = append(ids, item.ReleaseID)
+		}
+		return ids, page.Pagination.Total
+	}
+	if ids, total := conflicts(); total != 1 || !slices.Equal(ids, []string{f.a}) {
+		t.Fatalf("重查前发行应出现在冲突列表，实际 %v，共 %d 条", ids, total)
+	}
+
+	f.run(t)
+	for _, check := range []struct{ id, status, conflict string }{
+		{f.a, "unmatched", ""},
+		{control, "conflict", "track_count"},
+	} {
+		var match struct{ Results []curation.ReleaseMatchResult }
+		getJSON(t, app, &f.admin, curationBase+"/releases/"+check.id+"/match-results", &match)
+		var wantConflicts []string
+		if check.conflict != "" {
+			wantConflicts = []string{check.conflict}
+		}
+		if len(match.Results) != 1 || match.Results[0].Source != "musicbrainz" ||
+			match.Results[0].Status != check.status || !slices.Equal(match.Results[0].Conflicts, wantConflicts) {
+			t.Fatalf("发行 %s 的结论应为 %s %v，实际 %+v", check.id, check.status, wantConflicts, match.Results)
+		}
+	}
+	if ids, total := conflicts(); total != 1 || !slices.Equal(ids, []string{control}) {
+		t.Fatalf("重查后只应保留真实冲突 %s，实际 %v，共 %d 条", control, ids, total)
+	}
+
+	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=$1
+		AND source='musicbrainz' AND external_id=$2 AND operation_id=$3`, unmatchedTrack, unmatchedRecording, existing.OperationID)
+	state := f.assertRelease(t, f.a, "unmatched", "isrc")
+	var result struct {
+		Snapshot program.MatchSnapshot `json:"match_snapshot"`
+	}
+	if err := json.Unmarshal(state.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Snapshot.Method != "isrc" || !result.Snapshot.RecordingIDs[unmatchedTrack][unmatchedRecording] ||
+		!slices.ContainsFunc(result.Snapshot.Pages, func(page program.SearchPage) bool { return page.Kind == "release" && len(page.IDs) == 0 }) {
+		t.Fatalf("未匹配结案后应保留逐曲录音编号和名字查询页，实际 %+v", result.Snapshot)
+	}
+}
+
 func TestPostgreSQLProgramMatchFailedLookupKeepsLastSuccess(t *testing.T) {
 	f := newProgramFixture(t)
 	f.enable(t)

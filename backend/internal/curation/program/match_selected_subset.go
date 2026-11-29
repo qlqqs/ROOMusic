@@ -37,6 +37,9 @@ func selectedGroupDifference(code string, recording bool) bool {
 
 func selectedSubsetMatch(e catalog.CurationEvidence, candidate Candidate, snapshot MatchSnapshot, match MatchResult) (MatchResult, error) {
 	r := candidate.Release
+	if group, ok := majorityISRCGroup(e, match, snapshot); ok {
+		return group, nil
+	}
 	differences := selectedGroupDifferences(slices.Clone(match.AcceptedDifferences))
 	rule, _, issue := comparePartialAlbum(e, *r, snapshot, &differences)
 	if rule == "" {

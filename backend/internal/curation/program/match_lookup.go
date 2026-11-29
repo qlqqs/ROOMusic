@@ -296,14 +296,25 @@ func checkCandidates(ctx context.Context, f sources.ReleaseFinder, e catalog.Cur
 			}
 		}
 	}
-	blocked := markBlocked(e, result.Mode, result.Candidates)
 	if len(list.items) > 100 && !slices.Contains(list.codes, "list_truncated") {
 		list.codes = append(list.codes, "list_truncated")
 	}
 	result.Snapshot.CandidateSetComplete = !slices.Contains(list.codes, "list_truncated")
+	checkMajority := method == "isrc" && slices.Equal(list.codes, []string{"isrc_spread"}) && len(e.Tracks) >= minISRCMajorityTracks
+	if checkMajority {
+		if err := readISRCSpread(ctx, f, e, result.Candidates); err != nil {
+			return MatchResult{}, err
+		}
+	}
+	blocked := markBlocked(e, result.Mode, result.Candidates)
 	if result.Snapshot.CandidateSetComplete && blocked > 0 && blocked == len(result.Candidates) {
 		result.Status, result.Conflicts = "no_usable_candidates", candidateConflicts(result.Candidates)
 		return result, nil
+	}
+	if checkMajority {
+		if group, ok := majorityISRCGroup(e, result, result.Snapshot); ok {
+			return group, nil
+		}
 	}
 	if len(list.codes) > 0 {
 		return uncertain(result, list.codes...), nil
