@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f3f2f2" />
+    <script>
+      // 配色：样式生效前写好 data-theme，首屏不闪；键名、取值与颜色同 src/shared/lib/color-scheme.ts，之后由它接管。
+      (function () {
+        var saved = null;
+        try {
+          saved = localStorage.getItem("roomusic:color-scheme");
+        } catch (error) {}
+        var scheme = saved === "light" || saved === "dark" ? saved : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = scheme;
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", scheme === "dark" ? "#1f1d1c" : "#f3f2f2");
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ROOMusic" />

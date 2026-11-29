@@ -5,7 +5,7 @@
   padding: 2px;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, #fff 35%, transparent);
+  background: color-mix(in srgb, var(--color-raised) 35%, transparent);
 }
 
 .chipGroup {
@@ -75,7 +75,7 @@ a.tabs:not([aria-current="page"]):hover {
 }
 
 .segments[aria-current="page"] {
-  background: #fff;
+  background: var(--color-raised);
   box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   font-weight: 500;

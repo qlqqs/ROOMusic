@@ -40,6 +40,15 @@
   `useMenu` 另返回 `openAt(point, anchor)`：按视口坐标打开（右键菜单），滚动移动 anchor 时关闭，关闭后焦点回到打开前的元素。
   M6 C6 起菜单项可带 `description`（项名下一行灰色说明，是可访问名称的一部分，管家的模式菜单用它写各模式的含义），
   `useMenu` 可带 `footer`（菜单底部一行不可聚焦的小字，`aria-hidden`，模式菜单的“Shift + Tab 在输入框里切换”）。
+  `actions` 里也可以放一行单选 `MenuChoice`（`kind: "choice"`，2026-11-29，头像菜单的「外观」）：
+  - 名称靠左，右边一排图标，每个是 `menuitemradio` 加 `aria-checked`，名称在 `aria-label` 和悬停提示里。
+  - 点选调用 `onChange`，菜单不关闭。
+  - 上下键和其他项一样经过每个图标，左右键只在这一排里移动，到两端停住。
+- 配色（2026-11-29）：`shared/lib/color-scheme.ts` 管偏好（浅色、深色、跟随系统），存在 localStorage，提供 `useColorScheme()` 和 `setColorSchemePreference()`。
+  - `index.html` 的内联脚本先写好 `<html data-theme>`。
+  - `ModalDialog` 的 `theme="dark"` 让对话框固定用深色变量，全屏播放器就是这样。
+  - 在绘制时读 CSS 变量的画布（波形）要在 `scheme` 变化后重画。
+  - 颜色变量的两套取值见 `frontend/DESIGN.md` 3.1“深色”。
   `useRowContextMenu({ label, actions, inside })`（`shared/ui/context-menu.tsx`）把它挂到 `inside` 最近的 `[data-context-row]` 祖先上，处理右键、菜单键与 Shift+F10。
 - 管理页由 `AdminGate` 把关：非管理员显示“需要管理员权限”，不渲染页面内容，也就不调用管理接口；后端仍独立鉴权。
 - 停用与撤销类操作先确认并说明影响范围，恢复与重新启用直接执行；目标是自己时对话框额外提示会被退出登录。

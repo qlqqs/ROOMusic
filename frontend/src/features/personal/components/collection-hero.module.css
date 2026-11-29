@@ -4,7 +4,7 @@
   min-width: 0;
 }
 
-/* 背景从封面主色的淡色（固定在高亮度、低饱和度）渐变到页面底色，正文与次要文字对比度不下降。 */
+/* 背景从封面主色的淡色（固定在高亮度、低饱和度，深色里按 --tint-mix 混入底色）渐变到页面底色，正文与次要文字对比度不下降。 */
 .hero {
   --hero-tint: var(--color-neutral-200);
   display: grid;
@@ -13,7 +13,7 @@
   gap: var(--space-4);
   padding: var(--space-4);
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, var(--hero-tint) 0%, var(--color-bg) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hero-tint) var(--tint-mix), var(--color-bg)) 0%, var(--color-bg) 100%);
 }
 
 .cover {

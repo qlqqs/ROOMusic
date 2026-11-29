@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./button";
+import { useTooltip } from "./tooltip";
 import styles from "./menu-button.module.css";
 
 /**
@@ -24,12 +25,29 @@ export type MenuAction = {
   danger?: boolean;
 };
 
+/**
+ * 一行单选（头像菜单的「外观」）：左边是名称，右边一排图标，每个是 menuitemradio，名称在读屏名与悬停提示里。
+ * 点选立即生效、菜单不关闭；上下键与其他项一样经过每个图标，左右键在这一排里移动。
+ */
+export type MenuChoice = {
+  kind: "choice";
+  id: string;
+  label: string;
+  group?: string;
+  untitledGroup?: boolean;
+  options: readonly { value: string; label: string; icon: ReactNode }[];
+  value: string;
+  onChange: (value: string) => void;
+};
+
+type MenuEntry = MenuAction | MenuChoice;
+
 /** 把相邻、group 相同且同为（或同不为）破坏性的项归成一段。 */
-function groupActions(actions: readonly MenuAction[]): { name: string; titled: boolean; danger: boolean; actions: MenuAction[] }[] {
-  const groups: { name: string; titled: boolean; danger: boolean; actions: MenuAction[] }[] = [];
+function groupActions(actions: readonly MenuEntry[]): { name: string; titled: boolean; danger: boolean; actions: MenuEntry[] }[] {
+  const groups: { name: string; titled: boolean; danger: boolean; actions: MenuEntry[] }[] = [];
   for (const action of actions) {
     const name = action.group ?? "";
-    const danger = action.danger === true;
+    const danger = !("kind" in action) && action.danger === true;
     const last = groups.at(-1);
     if (last !== undefined && last.name === name && last.danger === danger) last.actions.push(action);
     else groups.push({ name, titled: name !== "" && action.untitledGroup !== true, danger, actions: [action] });
@@ -40,7 +58,7 @@ function groupActions(actions: readonly MenuAction[]): { name: string; titled: b
 type MenuOptions = {
   /** 菜单的可访问名称。 */
   label: string;
-  actions: readonly MenuAction[];
+  actions: readonly MenuEntry[];
   /** 菜单在触发器下方（默认）还是上方弹出；侧栏底部的按钮用上方。 */
   placement?: "below" | "above";
   /** 菜单与触发器同宽（至少 200px）；默认固定宽度。 */
@@ -148,6 +166,12 @@ export function useMenu({ label, actions, placement = "below", matchTriggerWidth
     else if (event.key === "End") next = buttons.at(-1);
     else if (event.key === "Escape") { event.preventDefault(); close(); return; }
     else if (event.key === "Tab") { close(); return; }
+    else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      // 只在单选一行里左右移动，到两端停住；其他项上左右键不处理。
+      const row = Array.from(document.activeElement?.closest("[data-choice]")?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+      next = row[row.findIndex((button) => button === document.activeElement) + (event.key === "ArrowRight" ? 1 : -1)];
+      if (row.length === 0 || next === undefined) return;
+    }
     else return;
     event.preventDefault();
     next?.focus();
@@ -162,7 +186,8 @@ export function useMenu({ label, actions, placement = "below", matchTriggerWidth
       if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) { event.preventDefault(); open(event.key === "ArrowUp" ? "last" : "first"); }
     },
   };
-  const item = (action: MenuAction) => <button type="button" key={action.id} role="menuitem" tabIndex={-1} disabled={action.disabled} data-icon={action.icon === undefined ? undefined : ""} data-danger={action.danger ? "" : undefined} data-hint={action.hint === undefined ? undefined : ""} onClick={() => { close(); action.onSelect(); }}>
+  const item = (entry: MenuEntry) => "kind" in entry ? <ChoiceRow key={entry.id} choice={entry} /> : actionItem(entry);
+  const actionItem = (action: MenuAction) => <button type="button" key={action.id} role="menuitem" tabIndex={-1} disabled={action.disabled} data-icon={action.icon === undefined ? undefined : ""} data-danger={action.danger ? "" : undefined} data-hint={action.hint === undefined ? undefined : ""} onClick={() => { close(); action.onSelect(); }}>
     {action.icon === undefined ? null : <span className={styles.icon} aria-hidden="true">{action.icon}</span>}
     {action.description === undefined ? action.hint === undefined ? action.label : <span className={styles.label}>{action.label}</span> : <span className={styles.text}><span>{action.label}</span>{" "}<span className={styles.description}>{action.description}</span></span>}
     {/* 空格让可访问名称是“前往艺人 某某”而不是连在一起；弹性容器里只有空白的文字不占位。 */}
@@ -183,8 +208,25 @@ export function useMenu({ label, actions, placement = "below", matchTriggerWidth
   return { triggerProps, menu: content, open: position !== null, openAt };
 }
 
+function ChoiceRow({ choice }: { choice: MenuChoice }) {
+  return <div role="group" aria-label={choice.label} className={styles.choice} data-choice="">
+    <span aria-hidden="true" className={styles.choiceLabel}>{choice.label}</span>
+    <span className={styles.choiceOptions}>
+      {choice.options.map((option) => <ChoiceOption key={option.value} option={option} checked={option.value === choice.value} onSelect={() => choice.onChange(option.value)} />)}
+    </span>
+  </div>;
+}
+
+function ChoiceOption({ option, checked, onSelect }: { option: MenuChoice["options"][number]; checked: boolean; onSelect: () => void }) {
+  const tip = useTooltip(option.label);
+  return <>
+    <button type="button" role="menuitemradio" aria-checked={checked} aria-label={option.label} tabIndex={-1} onClick={onSelect} {...tip.triggerProps}>{option.icon}</button>
+    {tip.tooltip}
+  </>;
+}
+
 /** iconOnly 时触发器只显示图标（必须给 icon），label 作为读屏名和悬停提示。 */
-export function MenuButton({ label, icon, iconOnly = false, actions, disabled = false, placement }: { label: string; icon?: ReactNode; iconOnly?: boolean; actions: readonly MenuAction[]; disabled?: boolean; placement?: "below" | "above" }) {
+export function MenuButton({ label, icon, iconOnly = false, actions, disabled = false, placement }: { label: string; icon?: ReactNode; iconOnly?: boolean; actions: readonly MenuEntry[]; disabled?: boolean; placement?: "below" | "above" }) {
   const menu = useMenu({ label, actions, ...(placement === undefined ? {} : { placement }) });
   return <>
     {iconOnly ? <Button {...menu.triggerProps} variant="icon" icon={icon} label={label} disabled={disabled} /> : <Button {...menu.triggerProps} icon={icon} disabled={disabled}>{label}</Button>}

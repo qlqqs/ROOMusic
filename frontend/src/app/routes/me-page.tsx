@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, LogOut, Settings } from "lucide-react";
+import { ChevronRight, LogOut, Settings, SunMoon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { roleLabels, useLogout, useViewerScope } from "../../features/auth";
 import { useCachedConflictCount } from "../../features/curation";
@@ -8,6 +8,7 @@ import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
 import { Avatar, Button, FailureNotice, Page } from "../../shared/ui";
 import { visibleNavGroups, type NavItem } from "../shell/nav-items";
+import { ColorSchemeSwitch } from "../shell/color-scheme-switch";
 import { NewPlaylistButton } from "../shell/new-playlist-button";
 import { useArtistsAvailable } from "../shell/primary-nav";
 import styles from "./me-page.module.css";
@@ -16,6 +17,7 @@ import styles from "./me-page.module.css";
  * “我的”（/me）：窄屏底部标签栏的第四项，汇集宽屏侧栏里“我的音乐”、歌单、管理员的“管理”分组与侧栏底部的设置、退出登录，
  * 手机上不需要另开菜单。入口与侧栏同源（visibleNavGroups），宽屏侧栏不链接这一页，直接打开地址也能用。
  * 外观仿手机设置页：每组一张圆角卡片，进入子页的行尾有箭头，“退出登录”是动作、没有箭头。
+ * 最后一组的第一行是「外观」：右侧三个配色图标（浅色、深色、跟随系统），与宽屏头像菜单里的一行相同。
  */
 export function MePage() {
   const { viewer } = useViewerScope();
@@ -27,6 +29,7 @@ export function MePage() {
   const myMusic = groups.find((group) => group.label === "我的音乐")?.items.filter((item) => item.playlists !== true) ?? [];
   const manage = groups.find((group) => group.label === "管理")?.items ?? [];
   const roleText = logout.isPending ? "正在退出…" : roleLabels[viewer.role];
+  const appearanceId = useId();
   return (
     <Page title="我的">
       <div className={styles.sections}>
@@ -64,6 +67,15 @@ export function MePage() {
             <FailureNotice error={logout.error} context="write" title="退出失败" action={<Button onClick={() => logout.mutate()}>重试</Button>} />
           ) : null}
           <ul className={styles.list}>
+            <li>
+              <div className={styles.row} data-static="">
+                <SunMoon size={18} aria-hidden="true" />
+                <span id={appearanceId} className={styles.label}>
+                  外观
+                </span>
+                <ColorSchemeSwitch labelId={appearanceId} />
+              </div>
+            </li>
             <li>
               <Link to="/settings" className={styles.row}>
                 <Settings size={18} aria-hidden="true" />
