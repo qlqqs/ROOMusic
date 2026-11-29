@@ -20,6 +20,7 @@
 - `backend/migrations/`（只能新增 0137）
 - `backend/internal/catalog/curation_evidence.go`（识别证据跳过待核实值）
 - `backend/internal/steward/apitools/preview.go`、`backend/internal/steward/skills/admin-queues.md`（待核实类别）
+- `backend/internal/apicontract/catalog.go`、`backend/internal/catalog/governance/`（关注项读取、筛选、核实）、`backend/internal/catalog/stewardtools/tools.go`、`backend/internal/catalog/fieldresolve/`、`backend/internal/catalog/internal/fieldlayers/`（只限模型层未归类原文的显示；2026-11-29 实现代理上报后授权）
 - `.trellis/spec/backend/`
 
 ## 验证（范围上限）
@@ -36,3 +37,9 @@
 ## 回滚
 
 - 单独提交；0137 带 down。部署回滚用上一版镜像。
+
+## 与另一会话的分工（2026-11-29）
+
+- 另一会话负责：识别名字校验精简（含 Liszt）、点名选定对应不核对（`curation/program`，规则 121 起）、四个列表补齐（迁移 0138 起）。
+- `album_type_unknown` 与介质认不出归本任务（走 `model_unverified`）；`album_artist_track_roster` 归对方，只在关注项投影里读。
+- 本任务 0137 合入 main 后通知对方；对方的 0138 基于 0137 的 `catalog_refresh_attention` 定义重建，governance、管家列表在本任务合入后再改。
