@@ -50,8 +50,15 @@ type scanExecutor interface {
 
 type uncancelableScanExecutor struct{ scanExecutor }
 
-func (executor uncancelableScanExecutor) BeginTx(ctx context.Context, options *sql.TxOptions) (*sql.Tx, error) {
-	return executor.scanExecutor.BeginTx(context.WithoutCancel(ctx), options)
+// 扫描取消在短事务之间生效。事务中的 SQL 共用独立上下文，以保住持有扫描协调锁的连接。
+func withScanTransaction(ctx context.Context, work func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := work(context.WithoutCancel(ctx)); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func (executor uncancelableScanExecutor) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
@@ -203,7 +210,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		feedback.root.ID = nil
 		feedback.root.Name = nil
 	}
-	feedback.flush(finalizeContext, true)
+	feedback.logProgressError(feedback.writeProgress(finalizeContext))
 	status, updateError := service.finalizeScan(finalizeContext, execution.connection, scanID, rootIDs, outcome, feedback)
 	if updateError != nil {
 		service.logger.Error("scan terminal status persistence failed", "event", "library.scan.terminal_write_failed", "scan_id", scanID, "error", updateError)
@@ -593,7 +600,10 @@ func (service *Service) scanRootWithOptions(ctx context.Context, executor scanEx
 				}
 			}
 			if ctx.Err() == nil {
-				if transferErr := service.transferEmptiedAlbumFavorites(ctx, executor, scanID, root.ID); transferErr != nil && service.logger != nil {
+				transferErr := withScanTransaction(ctx, func(txCtx context.Context) error {
+					return service.transferEmptiedAlbumFavorites(txCtx, executor, scanID, root.ID)
+				})
+				if transferErr != nil && !errors.Is(transferErr, context.Canceled) && service.logger != nil {
 					service.logger.Warn("扫描专辑收藏转移失败", "event", "library.scan.favorite_transfer_failed", "module", "library", "scan_run_id", scanID)
 				}
 			}
@@ -1168,11 +1178,18 @@ func (service *Service) persistOneCandidate(ctx context.Context, executor scanEx
 	if feedback != nil {
 		changes = feedback.changes
 	}
-	releaseID, err := ingest.PersistCandidateAttachments(ctx, executor, scanID, root.ID, candidate, changes, attachments)
+	var releaseID string
+	err := withScanTransaction(ctx, func(txCtx context.Context) error {
+		var err error
+		releaseID, err = ingest.PersistCandidateAttachments(txCtx, executor, scanID, root.ID, candidate, changes, attachments)
+		if err == nil {
+			stats.candidatesWritten++
+		}
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
-	stats.candidatesWritten++
 	if artworkErr := service.saveArtworkForRelease(ctx, executor, scanID, releaseID, root, candidate, stats, changes); artworkErr != nil {
 		return releaseID, fmt.Errorf("%w: %w", errArtworkBinding, artworkErr)
 	}
@@ -1203,16 +1220,16 @@ func (service *Service) saveArtworkForRelease(ctx context.Context, executor scan
 		return err
 	}
 	store := artwork.NewStore(service.dataDirectory)
+	var feedback artwork.ScanFeedback
 	if len(feedbacks) > 0 && feedbacks[0] != nil {
+		feedback = feedbacks[0]
+	}
+	return withScanTransaction(ctx, func(txCtx context.Context) error {
 		if len(data) == 0 {
-			return store.RemoveWithFeedback(ctx, executor, releaseID, feedbacks[0])
+			return store.RemoveWithFeedback(txCtx, executor, releaseID, feedback)
 		}
-		return store.SaveWithFeedback(ctx, executor, releaseID, data, sourceType, feedbacks[0])
-	}
-	if len(data) == 0 {
-		return store.Remove(ctx, executor, releaseID)
-	}
-	return store.Save(ctx, executor, releaseID, data, sourceType)
+		return store.SaveWithFeedback(txCtx, executor, releaseID, data, sourceType, feedback)
+	})
 }
 
 // selectArtwork 只读取来源，存储失败不参与候选回退。

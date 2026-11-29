@@ -7,9 +7,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -206,4 +209,109 @@ func TestPostgreSQLCancelDuringScanSQLFinalizesAndReleasesHolder(t *testing.T) {
 	if status != "succeeded" {
 		t.Fatalf("subsequent scan status = %q, want succeeded", status)
 	}
+}
+
+const candidateReleaseInsert = "INSERT INTO releases("
+
+type scanCancellationTrace struct {
+	poll      chan context.Context
+	candidate chan context.Context
+}
+
+func (trace scanCancellationTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	var observed chan context.Context
+	switch {
+	case strings.HasPrefix(data.SQL, "SELECT cancel_requested_at IS NOT NULL FROM scan_runs"):
+		observed = trace.poll
+	case strings.HasPrefix(data.SQL, candidateReleaseInsert):
+		observed = trace.candidate
+	}
+	select {
+	case observed <- ctx:
+	default:
+	}
+	return ctx
+}
+
+func (scanCancellationTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestPostgreSQLCancelDuringCandidateTransactionFinalizesAndReleasesHolder(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "cancel-during-candidate")
+	const removed = "Old/01.flac"
+	writeAudio(t, root, removed, audioFile{seed: 1, title: "Old Track", album: "Old Album", track: 1})
+	boundaryCompletedScan(t, scannerTestApplication(fixture))
+	oldTrackID := presentTrackIDs(t, fixture, root.ID)[removed]
+	if oldTrackID == "" {
+		t.Fatal("预备扫描未写入旧曲目")
+	}
+	directoryOK(t, os.Remove(filepath.Join(root.Path, removed)))
+	writeAudio(t, root, "New/01.flac", audioFile{seed: 2, title: "New Track", album: "New Album", track: 1})
+
+	trace := scanCancellationTrace{poll: make(chan context.Context, 1), candidate: make(chan context.Context, 1)}
+	config, err := pgx.ParseConfig(fixture.databaseURL)
+	directoryOK(t, err)
+	config.Tracer = trace
+	database := stdlib.OpenDB(*config)
+	t.Cleanup(func() { directoryOK(t, database.Close()) })
+	service := NewService(t.Context(), database, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil))).WithWriteQuietPeriod(0)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := service.WaitForScans(ctx); err != nil {
+			t.Errorf("清理时等待扫描工作者退出：%v", err)
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	gate := beginDirectoryGate(t, fixture)
+	_, err = gate.tx.ExecContext(ctx, `LOCK TABLE releases IN SHARE MODE`)
+	directoryOK(t, err)
+	started, err := service.StartScan(ctx, StartOptions{Mode: ScanModeFull})
+	if err != nil || !started.Started {
+		t.Fatalf("启动全量扫描：started=%v err=%v", started.Started, err)
+	}
+	blocked := func() bool {
+		var waiting bool
+		err := fixture.database.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='active'
+			AND query LIKE $2 AND $1=ANY(pg_blocking_pids(pid)))`, gate.pid, candidateReleaseInsert+"%").Scan(&waiting)
+		directoryOK(t, err)
+		return waiting
+	}
+	waitDirectoryCondition(t, "候选事务的发行 INSERT 等待表锁", blocked)
+	candidateContext := <-trace.candidate
+
+	result, err := service.CancelScan(ctx, started.Scan.ID, "test-admin")
+	if err != nil || !result.Requested {
+		t.Fatalf("持久化扫描取消请求：requested=%v err=%v", result.Requested, err)
+	}
+	select {
+	case pollContext := <-trace.poll:
+		select {
+		case <-pollContext.Done():
+		case <-ctx.Done():
+			t.Fatal("取消轮询未触发扫描取消")
+		}
+	case <-ctx.Done():
+		t.Fatal("未观察到扫描取消轮询")
+	}
+	// 若 SQL 仍继承扫描的取消信号，等 PostgreSQL 结束该语句，避免放闸与驱动取消竞争。
+	if candidateContext.Err() != nil {
+		waitDirectoryCondition(t, "被取消的发行 INSERT 退出锁等待", func() bool { return !blocked() })
+	}
+	gate.release(t)
+
+	directoryOK(t, service.WaitForScans(ctx))
+	var status string
+	var finished bool
+	directoryOK(t, fixture.database.QueryRowContext(ctx, `SELECT status, finished_at IS NOT NULL FROM scan_runs WHERE id=$1`, started.Scan.ID).Scan(&status, &finished))
+	if status != "canceled" || !finished {
+		t.Fatalf("取消扫描终态：status=%q finished=%v，期望 canceled 且 finished_at 非空", status, finished)
+	}
+	requireTrackAt(t, presentTrackIDs(t, fixture, root.ID), removed, oldTrackID)
+
+	boundaryCompletedScan(t, service)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks WHERE id=$1 AND source_status='missing'`, 1, oldTrackID)
 }

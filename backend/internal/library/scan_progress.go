@@ -194,6 +194,13 @@ func (f *scanFeedback) flush(ctx context.Context, force bool) {
 	}
 	f.lastAttempt = now
 	f.units = 0
+	f.logProgressError(withScanTransaction(ctx, f.writeProgress))
+}
+
+func (f *scanFeedback) writeProgress(ctx context.Context) error {
+	if f.invalid || f.progressUnavailable {
+		return nil
+	}
 	f.add(&f.seq)
 	// 服务端语句预算不会因客户端取消查询而直接丢失持有协调锁的连接。
 	tx, err := f.executor.BeginTx(ctx, nil)
@@ -213,7 +220,11 @@ func (f *scanFeedback) flush(ctx context.Context, force bool) {
 			err = tx.Commit()
 		}
 	}
-	if err != nil && f.service.logger != nil {
+	return err
+}
+
+func (f *scanFeedback) logProgressError(err error) {
+	if err != nil && !errors.Is(err, context.Canceled) && f.service.logger != nil {
 		f.service.logger.Warn("扫描进度刷新失败", "event", "library.scan.progress_write_failed", "scan_run_id", f.scanID)
 	}
 }
