@@ -141,7 +141,7 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     if (pair === undefined) throw new Error("缺少分页候选夹具");
     const name = ignored ? `恢复提示：“${pair.left.name}”和“${pair.right.name}”` : `忽略“${pair.left.name}”和“${pair.right.name}”`;
     await screen.findByRole("button", { name });
-    const key = governanceKeys.artistCandidatePage(runtime.session.currentGeneration(), { page, pageSize: ARTIST_CANDIDATE_PAGE_SIZE, ignored });
+    const key = governanceKeys.artistCandidatePage(runtime.session.currentGeneration(), { page, pageSize: ARTIST_CANDIDATE_PAGE_SIZE, ignored, kind: "name" });
     await waitFor(() => expect(runtime.queryClient.getQueryState(key)).toMatchObject({ status: "success", fetchStatus: "idle" }));
     expect(context.api.requestsTo("GET", candidatesPath).some((request) => queryOf(request.path).get("page") === String(page) && queryOf(request.path).has("ignored") === ignored)).toBe(true);
     expect(queryOf(history.location.href).get("page")).toBe(page === 2 ? "2" : null);
@@ -175,7 +175,7 @@ describe("V4/V5：候选已忽略列表与恢复", () => {
     expect(restore.textContent).toBe("");
     expect(ignoredList.queryByText("已忽略，这两个名字不再提示。")).toBeNull();
     expectSelected("ignored");
-    const pendingKey = governanceKeys.artistCandidatePage(runtime.session.currentGeneration(), { page: 1, pageSize: ARTIST_CANDIDATE_PAGE_SIZE, ignored: false });
+    const pendingKey = governanceKeys.artistCandidatePage(runtime.session.currentGeneration(), { page: 1, pageSize: ARTIST_CANDIDATE_PAGE_SIZE, ignored: false, kind: "name" });
     // 忽略后的待处理列表已成功重读；恢复前它不是已失效的旧缓存。
     expect(runtime.queryClient.getQueryState(pendingKey)?.isInvalidated).toBe(false);
     const left = context.data.details.get(pair.left.id), right = context.data.details.get(pair.right.id);

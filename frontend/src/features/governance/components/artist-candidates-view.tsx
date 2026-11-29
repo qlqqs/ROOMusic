@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
@@ -10,12 +10,13 @@ import { Button, FailureNotice, LinkSegments, Pagination, QueryContent, Skeleton
 import { useViewerScope } from "../../auth";
 import { artistMetaText, type ArtistSummaryDTO } from "../../catalog";
 import { artistsKeys, fetchArtist } from "../../artists";
-import type { ArtistCandidateDTO } from "../api/decoders";
+import type { ArtistCandidateDTO, ArtistCandidateKind, ArtistCandidatePageDTO } from "../api/decoders";
 import type { ArtistCommand, ArtistCommandResult, ArtistCommands } from "../hooks/use-artist-commands";
 import { useArtistCandidates } from "../hooks/use-artist-candidates";
 import { ArtistCommandNotice } from "./artist-command-notice";
-import { Check, EyeOff, GitMerge, Link2, Undo2 } from "lucide-react";
+import { Check, Contact, EyeOff, Fingerprint, GitMerge, Link2, Type, Undo2 } from "lucide-react";
 import { ArtistFace } from "./artist-face";
+import { IdentitySection, SameExternalSection } from "./artist-candidate-sections";
 import { MergeCandidateDialog } from "./merge-artist-dialog";
 import { StewardHandoffButton } from "../../steward";
 import styles from "./artist-candidates-view.module.css";
@@ -191,16 +192,60 @@ function CandidateStatusFilter({ status, counts }: { status: ArtistCandidateStat
   );
 }
 
+const kindTabs: readonly { key: ArtistCandidateKind; label: string; icon: React.ReactNode; prompt: string }[] = [
+  { key: "name", label: "名字相近", icon: <Type size={15} />, prompt: "处理重复艺人页待处理的候选" },
+  { key: "same_external", label: "同一外部艺人", icon: <Fingerprint size={15} />, prompt: "处理重复艺人页“同一外部艺人”的候选" },
+  { key: "identity", label: "身份建议", icon: <Contact size={15} />, prompt: "处理重复艺人页的身份建议" },
+];
+
+/** 三类候选的标签栏：数目取接口的 summary（待处理数，不随分页变化）；名字相近不写进地址。 */
+function KindTabs({ kind, summary }: { kind: ArtistCandidateKind; summary: ArtistCandidatePageDTO["summary"] | undefined }) {
+  const items: LinkSegment[] = kindTabs.map((tab) => {
+    const count = summary === undefined ? null : formatCount(summary[tab.key]);
+    return { key: tab.key, label: tab.label, icon: tab.icon, count, current: kind === tab.key, accessibleName: count === null ? tab.label : `${tab.label}，${count} 条` };
+  });
+  return (
+    <LinkSegments
+      label="候选类别"
+      variant="tabs"
+      items={items}
+      renderLink={(item, props) => (
+        <Link to="/artist-candidates" search={{ kind: item.key === "name" ? undefined : (item.key as "same_external" | "identity") }} activeOptions={{ explicitUndefined: true }} {...props} />
+      )}
+    />
+  );
+}
+
+const isNameCandidate = (item: ArtistCandidatePageDTO["items"][number]): item is ArtistCandidateDTO => item.kind === undefined || item.kind === "name";
+
 function handledIn(entry: { scope: string; kind: Handled } | undefined, scope: string): Handled | null {
   return entry !== undefined && entry.scope === scope ? entry.kind : null;
 }
 
 /**
- * “重复艺人”的候选（管理员）：只是提示，理由来自明确的标签信号。可以合并（选留下哪一位）或忽略；忽略后同一对名字不再提示，
+ * “重复艺人”（管理员）：三类候选各一个标签，名字相近（默认）、同一外部艺人、身份建议；每类有自己的列表与动作。
+ */
+export function ArtistCandidatesView({ page, status, kind, commands }: { page: number; status: ArtistCandidateStatus; kind: ArtistCandidateKind; commands: ArtistCommands }) {
+  // 标签上的数目：三类都在 summary 里，读当前这一类的第一页即可（与列表共用缓存）。
+  const summary = useArtistCandidates(1, false, kind).data?.summary;
+  const tab = kindTabs.find((item) => item.key === kind) ?? kindTabs[0];
+  return (
+    <>
+      <div className={styles.tabs}>
+        <KindTabs kind={kind} summary={summary} />
+        {kind === "name" || tab === undefined ? null : <StewardHandoffButton prompt={tab.prompt} count={summary?.[kind]} />}
+      </div>
+      {kind === "same_external" ? <SameExternalSection page={page} commands={commands} /> : kind === "identity" ? <IdentitySection page={page} /> : <NameCandidatesView page={page} status={status} commands={commands} />}
+    </>
+  );
+}
+
+/**
+ * “重复艺人 › 名字相近”（管理员）：只是提示，理由来自明确的标签信号。可以合并（选留下哪一位）或忽略；忽略后同一对名字不再提示，
  * 结果提示里可以马上恢复，之后也能在“已忽略”里逐条恢复（已忽略的不提供合并，先恢复再到待处理里操作）。
  * 合并、忽略、恢复都要两边的版本号，在点下去时读两位艺人的详情。状态与页码在地址里，越界时改到末页。
  */
-export function ArtistCandidatesView({ page, status, commands }: { page: number; status: ArtistCandidateStatus; commands: ArtistCommands }) {
+function NameCandidatesView({ page, status, commands }: { page: number; status: ArtistCandidateStatus; commands: ArtistCommands }) {
   const ignoredView = status === "ignored";
   const statusSearch = ignoredView ? ("ignored" as const) : undefined;
   const candidates = useArtistCandidates(page, ignoredView);
@@ -226,7 +271,8 @@ export function ArtistCandidatesView({ page, status, commands }: { page: number;
   // 最近一次忽略或恢复的回调：“结果未确认”后重试成功时照样把结果写进卡片。
   const [lastIgnore, setLastIgnore] = useState<(() => void) | null>(null);
   const other = useArtistCandidates(1, !ignoredView);
-  const entries = useStickyItems(candidates.data?.items, candidateKey, scope, candidates.isPlaceholderData);
+  const nameItems = useMemo(() => candidates.data?.items.filter(isNameCandidate), [candidates.data]);
+  const entries = useStickyItems(nameItems, candidateKey, scope, candidates.isPlaceholderData);
   const pagination = candidates.data?.pagination;
   const outOfRange = useClampedPage({
     page,

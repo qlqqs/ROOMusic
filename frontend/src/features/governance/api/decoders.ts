@@ -906,19 +906,65 @@ const candidateReasonDecoder = d.object({
   alias_part: d.optional(d.oneOf(["inner", "outer"])),
 });
 const artistCandidateDecoder = d.object({
+  kind: d.optional(d.literal("name")),
   left: artistSummaryDecoder,
   right: artistSummaryDecoder,
   key_pairs: d.array(d.object({ left_key_id: d.uuid(), right_key_id: d.uuid() }), { min: 1, max: MAX_CANDIDATE_KEY_PAIRS }),
   reasons: d.array(candidateReasonDecoder, { max: MAX_CANDIDATE_REASONS }),
   evidence_count: d.integer({ min: 1 }),
 });
+// 同一外部艺人：两个本地艺人对应同一个 MusicBrainz 艺人；blocked 是这次没能自动合并的原因（后端给中文说明），null 表示证据检查通过，仍可人工处理。
+const sameExternalCandidateDecoder = d.object({
+  kind: d.literal("same_external"),
+  key_pairs: d.array(d.object({ left_key_id: d.uuid(), right_key_id: d.uuid() }), { max: 0 }),
+  same_external: d.object({
+    external_id: d.string({ min: 1, max: 64 }),
+    artists: d.array(artistSummaryDecoder, { min: 2, max: 2 }),
+    blocked: d.nullable(d.object({ code: d.string({ min: 1, max: 64 }), message: d.string({ max: 1000 }) })),
+  }),
+});
+// 身份建议：网页查证给出的外部身份（可采纳或拒绝，引用是不可信文本），或署名、合并的核对拿不准、搁置的待定项（打开艺人或专辑处理）。
+const identityNameDecoder = d.object({ id: d.uuid(), name: d.string() });
+const webIdentityDecoder = d.object({
+  kind: d.literal("resolve_artist_identity"),
+  exception_id: d.uuid(),
+  artist: identityNameDecoder,
+  source: d.string({ min: 1, max: 100 }),
+  external_id: d.string({ min: 1, max: 64 }),
+  note: d.string({ max: 4000 }),
+  citations: d.array(d.object({ url: d.string({ max: 2048 }), title: d.string({ max: 1000 }) }), { max: 50 }),
+});
+const verifyIdentityDecoder = d.object({
+  kind: d.oneOf(["verify_artist_credit", "verify_artist_merge"] as const),
+  pending_item_id: d.uuid(),
+  state: d.oneOf(["undetermined", "shelved"] as const),
+  artists: d.array(identityNameDecoder, { max: 20 }),
+  release: d.nullable(d.object({ id: d.uuid(), group_id: d.uuid(), title: d.string() })),
+});
+const identityCandidateDecoder = d.object({
+  kind: d.literal("identity"),
+  key_pairs: d.array(d.object({ left_key_id: d.uuid(), right_key_id: d.uuid() }), { max: 0 }),
+  identity: (raw: unknown, path: string) =>
+    d.object({ kind: d.string({ max: 64 }) })(raw, path).kind === "resolve_artist_identity" ? webIdentityDecoder(raw, path) : verifyIdentityDecoder(raw, path),
+});
+export const ARTIST_CANDIDATE_KINDS = ["name", "same_external", "identity"] as const;
+export type ArtistCandidateKind = (typeof ARTIST_CANDIDATE_KINDS)[number];
+// 三类同一个接口，按行的 kind 选解码器；名字候选的旧样本没有 kind。
+const candidateRowDecoder = (raw: unknown, path: string) => {
+  const kind = d.object({ kind: d.optional(d.string({ max: 64 })) })(raw, path).kind;
+  if (kind === "same_external") return sameExternalCandidateDecoder(raw, path);
+  if (kind === "identity") return identityCandidateDecoder(raw, path);
+  return artistCandidateDecoder(raw, path);
+};
 const artistCandidatePageDecoder = d.object({
-  items: d.array(artistCandidateDecoder, { max: MAX_CANDIDATE_PAGE_ITEMS }),
+  items: d.array(candidateRowDecoder, { max: MAX_CANDIDATE_PAGE_ITEMS }),
   pagination: d.object({
     page: d.integer({ min: 1 }),
     page_size: d.integer({ min: 1, max: MAX_CANDIDATE_PAGE_ITEMS }),
     total: d.integer({ min: 0 }),
   }),
+  // 三类的待处理数，标签栏用。
+  summary: d.object({ name: d.integer({ min: 0 }), same_external: d.integer({ min: 0 }), identity: d.integer({ min: 0 }) }),
 });
 
 // 之前并入这位艺人、现在可以拆回原身份的艺人（管理员只读，I1）：name_key_ids 是那次合并带过来、现在仍归这位艺人的名字键（可能为空）；
@@ -959,7 +1005,13 @@ export type ArtistRenameResultDTO = d.Infer<typeof renameResultDecoder>;
 export const decodeArtistAliasResult = d.defineDecoder(aliasResultDecoder);
 export type ArtistAliasResultDTO = d.Infer<typeof aliasResultDecoder>;
 export type ArtistIgnoreResultDTO = d.Infer<typeof ignoreResultDecoder>;
+/** POST /admin/curation/exceptions/{id}/accept|decline：采纳带写入的操作，拒绝没有。 */
+export const decodeIdentityDecision = d.defineDecoder(d.object({ operation_ids: d.optional(d.array(d.uuid(), { max: 50 })) }));
 export type ArtistCandidateDTO = d.Infer<typeof artistCandidateDecoder>;
+export type SameExternalCandidateDTO = d.Infer<typeof sameExternalCandidateDecoder>;
+export type IdentityCandidateDTO = d.Infer<typeof identityCandidateDecoder>;
+export type WebIdentityDTO = d.Infer<typeof webIdentityDecoder>;
+export type VerifyIdentityDTO = d.Infer<typeof verifyIdentityDecoder>;
 export type ArtistCandidatePageDTO = d.Infer<typeof artistCandidatePageDecoder>;
 
 export const decodeCorrectionState = d.defineDecoder(correctionStateDecoder);

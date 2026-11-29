@@ -12,6 +12,7 @@ export { useReleaseCommands, type ReleaseCommands } from "./hooks/use-release-co
 export { useArtistAdminActions } from "./components/artist-admin-actions";
 export { ArtistAddName, ArtistNameMenu } from "./components/artist-name-actions";
 export { ArtistCandidatesView, type ArtistCandidateStatus } from "./components/artist-candidates-view";
+export type { ArtistCandidateKind } from "./api/decoders";
 export { useArtistCommands, type ArtistCommands } from "./hooks/use-artist-commands";
 export { useCachedTodoCounts } from "./hooks/use-cached-todo-counts";
 export { governanceKeys } from "./query-keys";

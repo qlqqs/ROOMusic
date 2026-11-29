@@ -35,7 +35,7 @@ export const governanceKeys = {
   mergePreview: (generation: number, releaseId: string, sourceId: string) => viewerQueryKey(generation, "governance", "merge-preview", releaseId, sourceId),
   /** “重复艺人”的候选（待处理与已忽略）的全部页：合并、忽略、恢复之后前缀失效（在 all 前缀下）。 */
   artistCandidates: (generation: number) => viewerQueryKey(generation, "governance", "artist-candidates"),
-  artistCandidatePage: (generation: number, filter: { page: number; pageSize: number; ignored: boolean }) => viewerQueryKey(generation, "governance", "artist-candidates", filter),
+  artistCandidatePage: (generation: number, filter: { page: number; pageSize: number; ignored: boolean; kind: string }) => viewerQueryKey(generation, "governance", "artist-candidates", filter),
   /** 之前并入这位艺人的旧身份（拆开对话框的“拆回”）。在 all 前缀下，任何治理之后随之失效。 */
   artistMergedSources: (generation: number, artistId: string) => viewerQueryKey(generation, "governance", "artist-merged-sources", artistId),
   /** 拆开的预览：艺人、范围都在键里；在 all 前缀下，任何治理之后随之失效。 */

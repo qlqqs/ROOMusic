@@ -3,6 +3,7 @@ import { apiRequest } from "../../../shared/api";
 import type { IssueCategory } from "../issues-search";
 import {
   decodeArtistCandidatePage,
+  decodeIdentityDecision,
   decodeArtistIgnoreResult,
   decodeArtistMergeResult,
   decodeArtistMergedSources,
@@ -30,6 +31,7 @@ import {
   decodeBatchRevert,
   decodeReleaseIssues,
   decodeRevertResult,
+  type ArtistCandidateKind,
   type ArtistCandidatePageDTO,
   type BatchRevertDTO,
   type OperationGroupPageDTO,
@@ -348,17 +350,27 @@ export function removeArtistAlias(artistId: string, body: { expectedRevision: nu
   );
 }
 
-/** 忽略（ignored=true）或恢复（false）一条“重复艺人”的提示：按看到的名字键对记住。 */
+/**
+ * 忽略（ignored=true）或恢复（false）一条“重复艺人”的提示：名字候选按看到的名字键对记住；同一外部艺人带 externalId、键对为空，
+ * 只能忽略，恢复是撤销那次忽略的操作。
+ */
 export function ignoreArtistCandidate(
   artistId: string,
-  body: { expectedRevision: number; otherId: string; otherExpectedRevision: number; keyPairs: readonly { left_key_id: string; right_key_id: string }[]; ignored: boolean },
+  body: { expectedRevision: number; otherId: string; otherExpectedRevision: number; keyPairs: readonly { left_key_id: string; right_key_id: string }[]; ignored: boolean; externalId?: string | undefined },
   idempotencyKey: string,
 ): Promise<ApiResponse<ArtistIgnoreResultDTO>> {
   return apiRequest(
     {
       method: "POST",
       path: `/api/v1/artists/${artistId}/candidate-ignore`,
-      body: { expected_revision: body.expectedRevision, other_artist_id: body.otherId, other_expected_revision: body.otherExpectedRevision, key_pairs: body.keyPairs, ignored: body.ignored },
+      body: {
+        expected_revision: body.expectedRevision,
+        other_artist_id: body.otherId,
+        other_expected_revision: body.otherExpectedRevision,
+        key_pairs: body.keyPairs,
+        ignored: body.ignored,
+        ...(body.externalId === undefined ? {} : { external_id: body.externalId }),
+      },
       idempotencyKey,
     },
     decodeArtistIgnoreResult,
@@ -369,8 +381,9 @@ export function ignoreArtistCandidate(
  * “重复艺人”的候选，一页（管理员）。待处理的按证据数降序；ignored 为 true 时是已忽略的，最近忽略的在前。
  * 艺人数据还在整理时返回 503 artist_catalog_preparing。
  */
-export function fetchArtistCandidates(params: { page: number; pageSize: number; ignored: boolean; signal?: AbortSignal | undefined }): Promise<ApiResponse<ArtistCandidatePageDTO>> {
+export function fetchArtistCandidates(params: { page: number; pageSize: number; ignored: boolean; kind?: ArtistCandidateKind | undefined; signal?: AbortSignal | undefined }): Promise<ApiResponse<ArtistCandidatePageDTO>> {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
+  if (params.kind !== undefined && params.kind !== "name") query.set("kind", params.kind);
   if (params.ignored) query.set("ignored", "true");
   return apiRequest({ method: "GET", path: `/api/v1/artist-candidates?${query}`, signal: params.signal }, decodeArtistCandidatePage);
 }
@@ -395,4 +408,9 @@ export function correctTrack(
     { method: "PATCH", path: `/api/v1/tracks/${trackId}/corrections`, body: { expected_revision: expectedRevision, changes }, idempotencyKey },
     decodeTrackCorrectionResult,
   );
+}
+
+/** 采纳或拒绝一条网页查证的身份建议（自动整理的例外）；只关心成功与否，响应的其余字段不读。 */
+export function decideIdentitySuggestion(exceptionId: string, decision: "accept" | "decline", idempotencyKey: string): Promise<ApiResponse<{ operation_ids?: string[] | undefined }>> {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/exceptions/${exceptionId}/${decision}`, idempotencyKey }, decodeIdentityDecision);
 }

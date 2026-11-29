@@ -1,7 +1,7 @@
 import { decodeArtistAlbumsPage, decodeArtistDetail, decodeArtistPage, decodeArtistTracksPage, type ArtistAlbumDTO, type ArtistDetailDTO, type ArtistNameDTO, type ArtistParticipationAlbumDTO } from "../features/artists/api/decoders";
 import { artistInitialGroups, artistRoles, type ArtistSummaryDTO as ArtistSummary } from "../features/catalog/api/artist-summary";
 import type { TrackSummaryDTO } from "../features/catalog/api/track-summary";
-import { decodeArtistCandidatePage, decodeArtistSplitPreview, type ArtistCandidateDTO, type ArtistMergedSourceDTO } from "../features/governance/api/decoders";
+import { decodeArtistCandidatePage, decodeArtistSplitPreview, type ArtistCandidateDTO, type IdentityCandidateDTO, type SameExternalCandidateDTO, type ArtistMergedSourceDTO } from "../features/governance/api/decoders";
 import { loadApiSample, sampleBody } from "./api-samples";
 
 export type ArtistResponse = { status: number; body: unknown };
@@ -18,6 +18,9 @@ export type ArtistData = {
   tracks: Map<string, TrackSummaryDTO[]>;
   mergedSources: Map<string, ArtistMergedSourceDTO[]>;
   candidates: ArtistCandidateDTO[];
+  /** 同一外部艺人与身份建议两类候选：默认没有，测试按需放入。 */
+  sameExternal: SameExternalCandidateDTO[];
+  identity: IdentityCandidateDTO[];
   ignored: Set<string>;
   replays: Map<string, { fingerprint: string; response: ArtistResponse }>;
   scopeVersion: number;
@@ -38,7 +41,7 @@ export function seedArtist(data: ArtistData, summary: ArtistSummary, options: Pa
 }
 
 export function artistDataOf(): ArtistData {
-  const data: ArtistData = { epoch: 1, favorites: new Map(), state: "ready", details: new Map(), names: new Map(), albums: new Map(), participationAlbums: new Map(), albumTitles: new Map(), tracks: new Map(), mergedSources: new Map(), candidates: [], ignored: new Set(), replays: new Map(), scopeVersion: 1, nextOperation: 1 };
+  const data: ArtistData = { epoch: 1, favorites: new Map(), state: "ready", details: new Map(), names: new Map(), albums: new Map(), participationAlbums: new Map(), albumTitles: new Map(), tracks: new Map(), mergedSources: new Map(), candidates: [], sameExternal: [], identity: [], ignored: new Set(), replays: new Map(), scopeVersion: 1, nextOperation: 1 };
   for (const summary of decodeArtistPage(sampleBody("artists/list-name")).items) seedArtist(data, summary);
   const detail = firstDetail();
   data.details.set(detail.artist.id, detail);
@@ -55,7 +58,7 @@ export function seedArtistIntegration(data: ArtistData, artistId: string, option
 }
 
 export function seedArtistCandidates(data: ArtistData): ArtistCandidateDTO[] {
-  data.candidates = decodeArtistCandidatePage(sampleBody("governance/artist-candidates")).items;
+  data.candidates = decodeArtistCandidatePage(sampleBody("governance/artist-candidates")).items.filter((item): item is ArtistCandidateDTO => item.kind === undefined || item.kind === "name");
   for (const candidate of data.candidates) for (const artist of [candidate.left, candidate.right]) seedArtist(data, artist);
   return data.candidates;
 }
@@ -141,12 +144,17 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
       return { status, body };
     }
     const ignoredView = filter[0] === "true";
+    const pendingNames = data.candidates.filter((item) => item.key_pairs.some((pair) => !data.ignored.has(pairKey(pair.left_key_id, pair.right_key_id)))).length;
+    const summary = { name: pendingNames, same_external: data.sameExternal.length, identity: data.identity.length };
+    const kind = query.get("kind") ?? "name";
+    if (kind === "same_external") return ok({ ...page(data.sameExternal, query), summary });
+    if (kind === "identity") return ok({ ...page(data.identity, query), summary });
     const order = [...data.ignored];
     const ignoredAt = (item: ArtistCandidateDTO) => Math.max(...item.key_pairs.map((pair) => order.indexOf(pairKey(pair.left_key_id, pair.right_key_id))));
     const items = data.candidates
       .map((item) => ({ ...item, key_pairs: item.key_pairs.filter((pair) => data.ignored.has(pairKey(pair.left_key_id, pair.right_key_id)) === ignoredView) }))
       .filter((item) => item.key_pairs.length > 0 && !data.details.get(item.left.id)?.redirect_artist_id && !data.details.get(item.right.id)?.redirect_artist_id);
-    return ok(page(ignoredView ? items.sort((left, right) => ignoredAt(right) - ignoredAt(left)) : items, query));
+    return ok({ ...page(ignoredView ? items.sort((left, right) => ignoredAt(right) - ignoredAt(left)) : items, query), summary });
   }
   if (path === "/api/v1/artists" && method === "GET") {
     let items = [...data.details.values()].filter((item) => item.artist.available && item.redirect_artist_id === null).map((item) => item.artist);

@@ -312,13 +312,14 @@ const playlistDetailRoute = createRoute({
   component: PlaylistDetailRoute,
 });
 
-// “重复艺人”的候选（M5 ⑤，管理员）：status 只在看“已忽略”时出现，page 是页码（2 及以上）；不合法的值显式写成 undefined。
+// “重复艺人”的候选（M5 ⑤，管理员）：kind 只在看同一外部艺人、身份建议时出现，status 只在看“已忽略”的名字候选时出现，
+// page 是页码（2 及以上）；不合法的值显式写成 undefined。
 function ArtistCandidatesRoute() {
-  const { page, status } = artistCandidatesRoute.useSearch();
+  const { page, status, kind } = artistCandidatesRoute.useSearch();
   return (
     <AdminGate>
       <LazyPage>
-        <ArtistCandidatesPage page={page ?? 1} status={status ?? "pending"} />
+        <ArtistCandidatesPage page={page ?? 1} status={status ?? "pending"} kind={kind ?? "name"} />
       </LazyPage>
     </AdminGate>
   );
@@ -327,9 +328,10 @@ function ArtistCandidatesRoute() {
 const artistCandidatesRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/artist-candidates",
-  validateSearch: (search: Record<string, unknown>): { page?: number | undefined; status?: "ignored" | undefined } => ({
+  validateSearch: (search: Record<string, unknown>): { page?: number | undefined; status?: "ignored" | undefined; kind?: "same_external" | "identity" | undefined } => ({
     page: parsePageParam(search["page"]),
     status: search["status"] === "ignored" ? "ignored" : undefined,
+    kind: search["kind"] === "same_external" || search["kind"] === "identity" ? search["kind"] : undefined,
   }),
   component: ArtistCandidatesRoute,
 });

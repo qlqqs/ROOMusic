@@ -42,6 +42,8 @@ export type ArtistIntent =
       otherRevision: number;
       keyPairs: readonly { left_key_id: string; right_key_id: string }[];
       ignored: boolean;
+      /** 同一外部艺人的忽略带外部编号，键对为空。 */
+      externalId?: string | undefined;
     };
 
 /** 一次操作意图：幂等键在发起时生成，结果不确定后的“重试”沿用同一个键；换了意图就是新键。 */
@@ -106,7 +108,7 @@ export function useArtistCommands({ refresh }: ArtistCommandsOptions) {
         case "ignore": {
           const { data } = await ignoreArtistCandidate(
             command.artist.id,
-            { expectedRevision: command.revision, otherId: command.other.id, otherExpectedRevision: command.otherRevision, keyPairs: command.keyPairs, ignored: command.ignored },
+            { expectedRevision: command.revision, otherId: command.other.id, otherExpectedRevision: command.otherRevision, keyPairs: command.keyPairs, ignored: command.ignored, externalId: command.externalId },
             command.key,
           );
           return { kind: "ignore", result: data };
