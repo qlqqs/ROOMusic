@@ -9,6 +9,7 @@ import { autoApprovableTools, missingUserFields, updatePlan, type PlanEntry, typ
 import type { StepItem } from "../run/reduce";
 import { toolFailureOf, toolLabelOf } from "../tool-labels";
 import styles from "./plan-card.module.css";
+import { PlanOutcome } from "./plan-outcome";
 
 type PlanCardProps = {
   conversationId: string;
@@ -149,8 +150,9 @@ export function Note({ title, children, open = false, tone }: { title: ReactNode
  * 一项修改：第一行是要做的事（工具名），下面一行是对象（专辑、曲目或艺人）；再下面是改动（旧值 → 新值）与可以展开的依据。
  * 给了 labelFor 时前两行是勾选框的 label，读屏名是“工具名 对象”。basisOpen：依据默认展开（还要人决定的项）。
  * result：没有执行的原因与怎么办，排在改动之后、依据之前（先看结论，再看依据）。
+ * outcome：在依据之后画改法（PlanOutcome）；审查结果的行传 false，自己排在审查意见之后。
  */
-export function ItemBody({ item, labelFor, basisOpen = false, result }: { item: PlanItemDTO; labelFor?: string; basisOpen?: boolean; result?: ReactNode }) {
+export function ItemBody({ item, labelFor, basisOpen = false, result, outcome = true }: { item: PlanItemDTO; labelFor?: string; basisOpen?: boolean; result?: ReactNode; outcome?: boolean }) {
   const { label } = toolLabelOf(item.tool, item.label);
   const what = (
     <>
@@ -171,6 +173,7 @@ export function ItemBody({ item, labelFor, basisOpen = false, result }: { item: 
           {item.basis.note}
         </Note>
       )}
+      {outcome && item.outcome !== undefined && item.outcome !== null ? <PlanOutcome outcome={item.outcome} /> : null}
     </div>
   );
 }
