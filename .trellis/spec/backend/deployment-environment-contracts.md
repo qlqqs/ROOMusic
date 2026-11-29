@@ -76,7 +76,7 @@
   `scripts/check-production-compose.sh`（假值、只解析不启动：必填中文提示、服务与端口、默认与自定义备份目录、无数据卷、无初始化服务及依赖、固定容器名参数、override 子网），
   检查 ffmpeg、Go 与 PostgreSQL 客户端主版本一致性（CI 不构建镜像），运行 `python3 scripts/tests/test_release_check.py`
   与 `git diff --check`。集成是 5 片矩阵 job（`PostgreSQL integration (i/5)`），各自以 `ROOMUSIC_TEST_SHARD=i/5` 运行
-  `./scripts/test-integration.sh`（每个包时限 25 分钟，job 30 分钟）：脚本用 `go test -list` 列出匹配的顶层测试，按名字排序后轮流分片，
+  `./scripts/test-integration.sh`（每个包时限 25 分钟，job 30 分钟）：脚本用 `go test -list` 列出匹配的顶层测试，交给 `scripts/integration-shards.py` 按 `scripts/integration-test-durations.tsv` 的实测耗时分片（同包测试串行、包之间并行，所以按耗时从长到短放进“放入后最重的包最轻”的一片；表里没有的按 3 秒计），
   每片独占一个 PostgreSQL；各测试本来就使用自己的 schema 或数据库，API 样本也只核对本测试产出的部分，所以分片不改变结果。该脚本先经 `scripts/ffmpeg-pinned.sh`、`scripts/fpcalc-pinned.sh` 取出固定版本的 ffmpeg 与 fpcalc（`ROOMUSIC_TEST_FFMPEG`、`ROOMUSIC_TEST_FPCALC`；取不到即失败，
   派生用例不得静默跳过），真实启动 PostgreSQL 18 并运行 `TestPostgreSQL|TestFFmpeg`，结束时清理专用容器和数据卷。
   真实播放 job 运行 `./scripts/playback-e2e.sh`，同样经该脚本取得同一个 ffmpeg。
