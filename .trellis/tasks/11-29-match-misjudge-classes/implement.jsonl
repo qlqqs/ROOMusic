@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "识别软差异与选版规则（第 77 行反证、版本存疑、规则版本与重查范围）"}
+{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "外部署名结构与 MusicBrainz 投影"}
+{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "通用工程原则"}
+{"file": ".trellis/tasks/11-29-match-misjudge-classes/research/c-shared-barcode.md", "reason": "C 类代码原因与修法"}
+{"file": ".trellis/tasks/11-29-match-misjudge-classes/research/ab-names.md", "reason": "A、B 类规则位置与修法"}
