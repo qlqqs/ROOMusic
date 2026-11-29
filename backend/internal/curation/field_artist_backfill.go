@@ -73,12 +73,11 @@ func BackfillFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, extern
 			step = "track_fields/" + f.track
 		}
 		// 程序回执保留发行编号，旧曲目回填只按当时生效的对应写入。
-		// 模型匹配字段键从版本对应的操作键派生；名字核实采用 external_value 时已核对当前对应。
+		// 模型匹配字段键从版本对应的操作键派生。
 		fromRelease := f.provider == "musicbrainz" && f.level == catalog.LevelProgramExternal &&
 			(strings.HasPrefix(f.basis, "MusicBrainz 发行 "+externalID+"，依据") || f.track != "" && f.basis == "按已有 MusicBrainz 对应补全曲目字段")
-		verified := f.level == catalog.LevelModelExternal && f.basis == "external_value"
 		fromMatch := (f.level == catalog.LevelModelExternal || f.level == catalog.LevelProgramExternal && f.provider == "steward") && f.key == DerivedKey(f.owner, step)
-		if !f.matchedSnapshot && !fromRelease && !verified && !fromMatch {
+		if !f.matchedSnapshot && !fromRelease && !fromMatch {
 			continue
 		}
 		var name strings.Builder
@@ -86,7 +85,7 @@ func BackfillFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, extern
 			name.WriteString(a.Name)
 			name.WriteString(a.JoinPhrase)
 		}
-		if metadata.NormalizeValue(name.String()) != f.value && !(verified && normalizedName(name.String()) == normalizedName(f.value)) {
+		if metadata.NormalizeValue(name.String()) != f.value {
 			continue
 		}
 		proof, err := fieldArtistCredit(ctx, tx, src, f.level, releaseID, f.track)

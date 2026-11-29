@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -94,6 +95,7 @@ func TestPostgreSQL整理第二档查到候选外编号直接写入(t *testing.T
 	correct := s.External.Releases[0].ID
 	f, clock := newJudgeProgramFixture(t, liveGapsSource(t, s))
 	target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
+	refreshFixtureLayers(t, f.application, target)
 	wrong := uuid.New()
 	p := judgeFixtureItem(t, f, target, program.Candidate{ExternalID: wrong, Method: "search"})
 	judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{Groups: []curation.JudgeGroup{{Name: curation.JudgeName{Release: s.Local.Album, Artist: s.Local.Artist}}}})
@@ -123,6 +125,7 @@ func TestPostgreSQL整理相同曲数的时长反证不能写入(t *testing.T) {
 				method = "tag_id"
 				programTag(t, f.application, tracks[0], "mb_release", remote)
 			}
+			refreshFixtureLayers(t, f.application, target)
 			p := judgeFixtureItem(t, f, target, program.Candidate{ExternalID: remote, Method: method})
 			judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{SelectedID: remote})
 			clock.advance(t, 0)
@@ -235,6 +238,7 @@ func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 			remote := sample.External.Releases[0]
 			f := newSchedulerFixtureWithSources(t, nil, liveGapsSource(t, sample))
 			target, tracks := liveGapsLocal(t, f, sample, tc.local)
+			refreshFixtureLayers(t, f.application, target)
 			f.enable(t)
 			links := []curation.LinkIntent{curationCLink("release", target, remote.ID)}
 			for i, track := range tracks {
@@ -253,27 +257,24 @@ func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 				verify := programString(t, f.application, `SELECT id FROM curation_pending_items WHERE target_id=$1 AND kind='verify_name'`, target)
 				f.next(t, false).answerItems(t, curation.VerificationInput{ItemID: verify, Verdict: tc.verdict, Reason: "核对来源的标题和曲目"})
 				if tc.verdict == "typo" {
-					schedulerWait(t, "有效标题和原始标题同时保留", func() bool {
-						return countRows(t, f.application, `SELECT count(*) FROM release_effective e JOIN releases r ON r.id=e.id WHERE r.id=$1 AND r.title=$2 AND e.title=$3`, target, tc.local, tc.remote) == 1
-					})
-					var correction struct {
-						Fields []struct {
-							Field          string
-							ScanValue      any `json:"scan_value"`
-							EffectiveValue any `json:"effective_value"`
-						}
-					}
+					modelWaitResolution(t, f, verify, "model_verified")
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective e JOIN releases r ON r.id=e.id
+						WHERE r.id=$1 AND r.title=$2 AND e.title=$3`, target, tc.local, tc.remote)
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_automatic_values
+						WHERE release_id=$1 AND track_id IS NULL AND field='title' AND model AND shown
+						AND writer_level=$2 AND text_value=$3`, target, catalog.LevelModelReference, tc.remote)
+					var correction governance.CorrectionState
 					getJSON(t, f.application, &f.admin, "/api/v1/releases/"+target+"/corrections", &correction)
-					found := false
+					var op string
 					for _, field := range correction.Fields {
-						if field.Field == "title" && field.ScanValue == tc.local && field.EffectiveValue == tc.remote {
-							found = true
+						if field.Field == "title" && field.ScanValue == tc.local && field.EffectiveValue == tc.remote && field.Auto != nil && field.Auto.Value == tc.remote {
+							op = field.Auto.OperationID
+							break
 						}
 					}
-					if !found {
-						t.Fatalf("修正接口未同时显示原值和有效值：%+v", correction.Fields)
+					if op == "" {
+						t.Fatalf("修正接口应保留扫描标题并显示可撤销的模型修正值：%+v", correction.Fields)
 					}
-					op := programString(t, f.application, `SELECT operation_id FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='title' AND writer_level=3`, target)
 					f.undo(t, op)
 				} else {
 					modelWaitResolution(t, f, verify, "undetermined")
@@ -457,6 +458,7 @@ func TestPostgreSQL整理观察建议的改动字段保持数组(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	mustExec(t, f.application, `UPDATE releases SET title='海岸：来信' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, f.application, f.a)
 	tx, err := f.application.database.BeginTx(t.Context(), nil)
 	requireCurationOK(t, err)
 	defer tx.Rollback()

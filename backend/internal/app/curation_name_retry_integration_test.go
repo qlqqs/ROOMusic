@@ -27,6 +27,7 @@ func TestPostgreSQL整理名字核对按新依据重排一次(t *testing.T) {
 			f := newSchedulerFixtureWithSources(t, nil, liveGapsSource(t, sample))
 			app := f.application
 			release, tracks := liveGapsLocal(t, f, sample, before)
+			refreshFixtureLayers(t, app, release)
 			item := queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
 				ReleaseID: release, Field: "title", Before: before, After: after, Structure: true, ExternalID: remote.ID, ExternalValue: after,
 			})
@@ -40,6 +41,7 @@ func TestPostgreSQL整理名字核对按新依据重排一次(t *testing.T) {
 			link := curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(release, "", links...))
 			if tc.scanned != before {
 				mustExec(t, app, `UPDATE releases SET title=$2 WHERE id=$1`, release, tc.scanned)
+				refreshFixtureLayers(t, app, release)
 			}
 			f.configure(t, &f.admin)
 			decision, err := json.Marshal(map[string]any{"items": []map[string]string{{"item_id": item, "verdict": "typo", "reason": "对应的外部专辑原名含一字差异"}}})
