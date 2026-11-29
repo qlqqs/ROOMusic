@@ -85,7 +85,8 @@ describe("管家的入口与名字", () => {
     renderApp({ path: "/" });
     await screen.findByRole("heading", { level: 1, name: "概览" });
     const entry = await screen.findByRole("button", { name: "小蓝" });
-    expect(sidebarNav().queryByRole("button", { name: "小蓝" })).toBeNull();
+    // 侧栏另有一项去整页对话的链接，同样用设置的名字。
+    expect(sidebarNav().getByRole("link", { name: "小蓝" }).getAttribute("href")).toBe("/steward");
     expect(entry.id).toBe("steward-entry");
     expect(entry.getAttribute("aria-expanded")).toBe("false");
     const panel = await openPanel();
@@ -107,13 +108,20 @@ describe("管家的入口与名字", () => {
     const entry = await screen.findByRole("button", { name: "小蓝" });
     await waitFor(() => expect(entry.getAttribute("aria-describedby")).not.toBeNull());
     expect(document.getElementById(entry.getAttribute("aria-describedby") ?? "")?.textContent).toBe("1 个对话有新回答");
+    // 侧栏的管家入口右侧是数量，读屏读到同样的说明。
+    const sidebarLink = sidebarNav().getByRole("link", { name: "小蓝" });
+    await waitFor(() => expect(sidebarLink.getAttribute("aria-describedby")).not.toBeNull());
+    expect(document.getElementById(sidebarLink.getAttribute("aria-describedby") ?? "")?.textContent).toBe("1 个对话有新回答");
 
     await history.push(`/steward/${id}`);
     await waitFor(() => expect(state.reads).toEqual([id]));
-    const link = await screen.findByRole("link", { name: "小蓝" });
+    const links = await screen.findAllByRole("link", { name: "小蓝" });
+    const link = links.find((element) => !sidebarNav().queryAllByRole("link").includes(element));
+    if (link === undefined) throw new Error("缺少顶栏的管家链接");
     expect(link.getAttribute("aria-current")).toBe("page");
-    expect(sidebarNav().queryByRole("link", { name: "小蓝" })).toBeNull();
+    expect(sidebarNav().getByRole("link", { name: "小蓝" }).getAttribute("aria-current")).toBe("page");
     await waitFor(() => expect(link.getAttribute("aria-describedby")).toBeNull());
+    await waitFor(() => expect(sidebarNav().getByRole("link", { name: "小蓝" }).getAttribute("aria-describedby")).toBeNull());
   });
 
   it("运行在后台结束（面板已收起）：提示点出现，不标记已读；打开会话后消失。停在会话里时结束即标记已读", async () => {

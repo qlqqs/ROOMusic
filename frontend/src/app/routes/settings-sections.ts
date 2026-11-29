@@ -1,4 +1,5 @@
-import { AudioLines, BarChart3, Bot, DatabaseBackup, Globe, History, Info, LibraryBig, MonitorSmartphone, Speaker, UserRound, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, BarChart3, DatabaseBackup, Globe, History, Info, LibraryBig, MonitorSmartphone, Speaker, UserRound, Users, type LucideIcon } from "lucide-react";
+import { StewardIcon } from "../shell/nav-items";
 import type { UserRole } from "../../features/auth";
 
 export type SettingsSection = {
@@ -16,7 +17,7 @@ export type SettingsSection = {
 export const settingsSections: readonly SettingsSection[] = [
   { to: "/settings/account", label: "账号", icon: UserRound, adminOnly: false },
   { to: "/settings/playback", label: "播放", icon: AudioLines, adminOnly: false },
-  { to: "/settings/agent", label: "Agent", icon: Bot, adminOnly: false },
+  { to: "/settings/agent", label: "Agent", icon: StewardIcon, adminOnly: false },
   { to: "/settings/about", label: "关于", icon: Info, adminOnly: false },
   { to: "/settings/library", label: "曲库", icon: LibraryBig, adminOnly: true, group: "管理", wide: true },
   { to: "/settings/members", label: "成员", icon: Users, adminOnly: true, group: "管理" },

@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import type { UserRole } from "../../features/auth";
 import { useCatalogState } from "../../features/catalog";
 import { useCachedConflictCount } from "../../features/curation";
+import { useStewardEntry } from "../../features/steward";
 import { useCachedTodoCounts } from "../../features/governance";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
@@ -22,11 +23,12 @@ export function useArtistsAvailable(): boolean {
 /** 主导航：导航用链接，当前页由 aria-current 表达。 */
 export function PrimaryNav({ role }: { role: UserRole }) {
   const artists = useArtistsAvailable();
-  const todoCounts = { ...useCachedTodoCounts(), conflicts: useCachedConflictCount() };
+  const steward = useStewardEntry();
+  const todoCounts = { ...useCachedTodoCounts(), conflicts: useCachedConflictCount(), steward: steward.unread };
   const nowPlaying = useNowPlayingOrigin();
   return (
     <nav className={styles.nav} aria-label="主导航">
-      {visibleNavGroups(role, { artists }).map((group) => (
+      {visibleNavGroups(role, { artists, steward: steward.available }).map((group) => (
         <div key={group.label ?? "default"} className={styles.group}>
           {group.label === null ? null : <p className={styles.groupLabel}>{group.label}</p>}
           <ul className={styles.list}>
@@ -36,7 +38,7 @@ export function PrimaryNav({ role }: { role: UserRole }) {
               ) : (
                 <NavLinkItem
                   key={item.to}
-                  item={item}
+                  item={item.steward === true ? { ...item, label: steward.name } : item}
                   count={item.todo === undefined ? null : todoCounts[item.todo]}
                   marker={item.to === "/me/liked" && nowPlaying.key === "favorites" ? { playing: nowPlaying.playing } : null}
                 />
@@ -49,7 +51,7 @@ export function PrimaryNav({ role }: { role: UserRole }) {
   );
 }
 
-const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", conflicts: "张有冲突的专辑", artistCandidates: "组待确认的重复艺人" } as const;
+const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", conflicts: "张有冲突的专辑", artistCandidates: "组待确认的重复艺人", steward: "个对话有新回答" } as const;
 
 const NOW_PLAYING_TEXT = "正在播放这里的曲目";
 
