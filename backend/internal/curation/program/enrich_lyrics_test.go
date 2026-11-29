@@ -33,6 +33,43 @@ func (f *lyricsLookupFixture) SearchLyrics(_ context.Context, q sources.LyricsQu
 	return f.search[q], f.failure[q]
 }
 
+func TestInstrumentalTitleLyricsLookup(t *testing.T) {
+	for _, tc := range []struct {
+		instrumental bool
+		titles       []string
+	}{
+		{true, []string{
+			"Leaving (Instrumental) (Early Take)", "来信 (Inst.)", "来信（Off Vocal）", "来信 [off-vocal]",
+			"来信 ［Karaoke］", "来信【Backing Track】", "来信 - 伴奏版", "来信（纯音乐）", "來信（純音樂）",
+			"手紙～カラオケ～", "手紙-オフボーカル-", "手紙（オフ・ボーカル）", "手紙［インスト］",
+			"手紙 [インストゥルメンタル]", "来信 (卡拉OK)",
+		}},
+		{false, []string{"Instrumentalist", "Leaving (Instrumentalist)", "Leaving (Instinct)", "Leaving Instrumental", "来信 (Live)", "伴奏者之歌"}},
+	} {
+		for _, title := range tc.titles {
+			t.Run(title, func(t *testing.T) {
+				const artist = "合成乐队"
+				track := catalog.CurationTrack{EffectiveTitle: title, EffectiveArtist: artist, DurationSeconds: 100}
+				if marked, gap := instrumentalTitle(title), lyricsGap(track); marked != tc.instrumental || gap == tc.instrumental {
+					t.Errorf("器乐标记=%t，歌词缺口=%t，期望标记=%t", marked, gap, tc.instrumental)
+				}
+				query := sources.LyricsQuery{Title: title, Artist: artist, DurationSeconds: 100}
+				finder := &lyricsLookupFixture{exact: map[sources.LyricsQuery]sources.Lyrics{
+					query: {ID: "synthetic", Title: title, Artist: artist, DurationSeconds: 100, Plain: "合成歌词"},
+				}}
+				_, status, err := lookupLyrics(t.Context(), finder, catalog.CurationEvidence{}, track)
+				if tc.instrumental {
+					if err != nil || status != "no_match" || len(finder.queries) != 0 {
+						t.Errorf("器乐曲应跳过查询，实际状态 %q，查询 %v，错误 %v", status, finder.queries, err)
+					}
+				} else if err != nil || status != "done" || !slices.Equal(finder.queries, []sources.LyricsQuery{query}) {
+					t.Errorf("普通曲应照常查询，实际状态 %q，查询 %v，错误 %v", status, finder.queries, err)
+				}
+			})
+		}
+	}
+}
+
 func TestLyricsLookupFallback(t *testing.T) {
 	const title, simplified = "風裡來信", "风里来信"
 	const artist, convertedArtist = "Paper Harbor（紙港樂團）", "Paper Harbor（纸港乐团）"

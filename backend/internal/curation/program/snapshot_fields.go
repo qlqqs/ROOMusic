@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -26,8 +27,7 @@ func MusicBrainzTrackIDs(e catalog.CurationEvidence, m MatchResult) map[string]s
 	byPosition := map[position]sources.Track{}
 	byRecording := map[string][]sources.Track{}
 	var ordered []sources.Track
-	media := slices.Clone(m.Release.Media)
-	slices.SortStableFunc(media, func(a, b sources.Medium) int { return cmp.Compare(a.Position, b.Position) })
+	media, _ := orderedMatchMedia(*m.Release, len(e.DiscPositions()))
 	for _, disc := range media {
 		tracks := slices.Clone(disc.Tracks)
 		slices.SortStableFunc(tracks, func(a, b sources.Track) int { return cmp.Compare(a.Position, b.Position) })
@@ -79,6 +79,12 @@ func (p *matchWritePlan) planSnapshot(ctx context.Context, db operations.Queryer
 	}
 	p.fields = map[string]catalog.CorrectionIntent{}
 	tracks := map[string]map[string]catalog.CorrectionIntent{}
+	discNumbers := map[string]int{}
+	if media, dropped := orderedMatchMedia(*m.Release, len(p.evidence.DiscPositions())); dropped {
+		for i, disc := range media {
+			discNumbers[strconv.Itoa(disc.Position)] = i + 1
+		}
+	}
 	for _, row := range rows {
 		fields := p.fields
 		if row.TrackID != "" {
@@ -91,6 +97,11 @@ func (p *matchWritePlan) planSnapshot(ctx context.Context, db operations.Queryer
 		var value any
 		if err := json.Unmarshal(row.Value, &value); err != nil {
 			return err
+		}
+		if row.Field == "disc_number" {
+			if n, ok := discNumbers[string(row.Value)]; ok {
+				value = n
+			}
 		}
 		fields[row.Field] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: value}
 	}

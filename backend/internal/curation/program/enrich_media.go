@@ -127,9 +127,25 @@ func mediaRuleVersion(subject string) int16 {
 	return resourceRuleVersion
 }
 
+var lyricsVersionPart = regexp.MustCompile(`\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|［[^［］]*］|【[^【】]*】|\s+-\s+.+$|～[^～]+～$|-.+-$`)
+var instrumentalMarker = regexp.MustCompile(`(?i)(?:^|[^\pL\pN])(?:instrumental|inst\.?|off[\s-]?vocal|karaoke|backing\s+track)(?:$|[^\pL\pN])|伴奏|纯音乐|純音樂|カラオケ|オフ[・]?ボーカル|インスト|卡拉ok`)
+
+func instrumentalTitle(title string) bool {
+	for _, part := range lyricsVersionPart.FindAllString(strings.TrimSpace(title), -1) {
+		if instrumentalMarker.MatchString(part) {
+			return true
+		}
+	}
+	return false
+}
+
+func lyricsWithdrawal(t catalog.CurationTrack) bool {
+	return t.ExternalLyrics && instrumentalTitle(t.ForLyrics().EffectiveTitle)
+}
+
 func lyricsGap(t catalog.CurationTrack) bool {
 	t = t.ForLyrics()
-	return !t.LocalLyrics && !t.ExternalLyrics && looseKey(t.EffectiveTitleAuth.SearchValue(t.EffectiveTitle)) != "" && !lyricsArtistPlaceholder(t) && looseKey(t.EffectiveArtist) != "" && t.DurationSeconds > 0
+	return !t.LocalLyrics && !t.ExternalLyrics && !instrumentalTitle(t.EffectiveTitle) && looseKey(t.EffectiveTitleAuth.SearchValue(t.EffectiveTitle)) != "" && !lyricsArtistPlaceholder(t) && looseKey(t.EffectiveArtist) != "" && t.DurationSeconds > 0
 }
 
 func lyricsArtistPlaceholder(t catalog.CurationTrack) bool {
@@ -294,6 +310,9 @@ func lyricsQueries(query sources.LyricsQuery) []sources.LyricsQuery {
 
 func lookupLyrics(ctx context.Context, finder sources.LyricsFinder, e catalog.CurationEvidence, t catalog.CurationTrack) (lyricsChoice, string, error) {
 	t = t.ForLyrics()
+	if instrumentalTitle(t.EffectiveTitle) {
+		return lyricsChoice{}, "no_match", nil
+	}
 	query := sources.LyricsQuery{Title: t.EffectiveTitle, Artist: t.EffectiveArtist, DurationSeconds: t.DurationSeconds}
 	if !e.TitlePlaceholder {
 		query.Album = e.Title

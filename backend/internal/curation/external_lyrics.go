@@ -101,7 +101,62 @@ func (w *Writer) ApplyLyrics(ctx context.Context, request LyricsRequest) (Extern
 }
 
 func ExternalLyricsOperations(w *Writer) operations.Kind {
-	return externalKind{w, operations.TypeTrackExternalLyrics, "track_external_lyrics", "track_id", decodeLyricsChange}
+	return lyricsKind{externalKind{w, operations.TypeTrackExternalLyrics, "track_external_lyrics", "track_id", decodeLyricsChange}}
+}
+
+func (w *Writer) WithdrawLyrics(ctx context.Context, trackID, batchID, key string) error {
+	var owner, provider string
+	err := w.db.QueryRowContext(ctx, `SELECT operation_id,source FROM track_external_lyrics WHERE track_id=$1`, trackID).Scan(&owner, &provider)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	source := Source{Kind: "source", Provider: provider, Basis: "当前曲名标明器乐或伴奏版本"}
+	spec, err := w.sourceSpec(ctx, operations.TypeRevert, trackID, operations.Fingerprint(owner), source, batchID, key, "", "", "")
+	if err != nil {
+		return err
+	}
+	ctx = context.WithValue(ctx, ruleWithdrawal{}, true)
+	_, err = operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+		if err := checkExternalWriter(ctx, tx, spec); err != nil {
+			return operations.Outcome{}, err
+		}
+		return operations.RevertExecutor(ExternalLyricsOperations(w), owner)(ctx, tx, id)
+	})
+	return err
+}
+
+type lyricsKind struct{ externalKind }
+
+// 人工撤销沿用媒体抑制标记。规则撤下只删除原操作仍持有的外部歌词。
+func (k lyricsKind) Revert(ctx context.Context, tx *sql.Tx, id string, original operations.Record) (operations.Outcome, error) {
+	if ctx.Value(ruleWithdrawal{}) != true {
+		return k.externalKind.Revert(ctx, tx, id, original)
+	}
+	release, err := governance.LockAutoReleaseForRevert(ctx, tx, original.TargetID)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
+	change, err := decodeLyricsChange(original, original.After)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
+	var trackID string
+	err = tx.QueryRowContext(ctx, `DELETE FROM track_external_lyrics WHERE track_id=$1 AND operation_id=$2 RETURNING track_id`, change.marker.targetID, original.ID).Scan(&trackID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return operations.Outcome{}, operations.Conflict("item_stale", "外部歌词已经变化")
+	}
+	if err != nil {
+		return operations.Outcome{}, err
+	}
+	if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
+		return operations.Outcome{}, err
+	}
+	out, err := externalOutcome(ctx, release, original.After, change.emptyState)
+	out.ResponseRevision = release.EditRevision()
+	return out, err
 }
 
 func decodeLyricsChange(record operations.Record, raw json.RawMessage) (externalChange, error) {

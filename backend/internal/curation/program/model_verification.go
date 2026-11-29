@@ -238,7 +238,18 @@ func completeRelease(r *sources.Release, id string) bool {
 	if r == nil || r.ID != id || len(r.Media) == 0 {
 		return false
 	}
-	for _, disc := range r.Media {
+	media, _ := audioMedia(*r)
+	if len(media) == 0 {
+		media = r.Media
+	}
+	return completeMedia(media)
+}
+
+func completeMedia(media []sources.Medium) bool {
+	if len(media) == 0 {
+		return false
+	}
+	for _, disc := range media {
 		if len(disc.Tracks) == 0 || disc.TrackCount > 0 && len(disc.Tracks) != disc.TrackCount {
 			return false
 		}

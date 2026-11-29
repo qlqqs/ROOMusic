@@ -223,13 +223,14 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		if e.ExternalArtwork && e.ArtworkFile && !e.LocalArtwork {
 			completed = append(completed, mediaRecovery{Subject: "artwork", ID: e.ID, Release: e.ID, input: coverDigest, state: artworks[e.ID]})
 		}
-		projected = appendMedium(projected, "artwork", e.ID, e.ID, artworkGap(cover), coverDigest, artworks[e.ID], opts.coverChange, opts.now)
+		projected = appendMedium(projected, "artwork", e.ID, e.ID, artworkGap(cover), false, coverDigest, artworks[e.ID], opts.coverChange, opts.now)
 		for _, t := range e.Tracks {
 			input := LyricsDigest(e, t)
-			if t.ExternalLyrics && !t.LocalLyrics {
+			withdraw := lyricsWithdrawal(t)
+			if t.ExternalLyrics && !t.LocalLyrics && !withdraw {
 				completed = append(completed, mediaRecovery{Subject: "lyrics", ID: t.ID, Release: e.ID, input: input, state: lyrics[t.ID]})
 			}
-			projected = appendMedium(projected, "lyrics", t.ID, e.ID, lyricsGap(t), input, lyrics[t.ID], opts.lyricChange, opts.now)
+			projected = appendMedium(projected, "lyrics", t.ID, e.ID, lyricsGap(t), withdraw, input, lyrics[t.ID], opts.lyricChange, opts.now)
 		}
 	}
 	if err := w.saveMediaProjection(ctx, tx, projected, completed, releaseMediaBindings); err != nil {
@@ -298,14 +299,14 @@ type queueProjection struct {
 	Identity string                `json:"identity_digest,omitempty"`
 }
 
-func appendMedium(rows []queueProjection, subject, id, releaseID string, gap bool, input string, state curation.WorkState, plugins sql.NullTime, now time.Time) []queueProjection {
-	if !gap && state.TargetID == "" {
-		return rows
-	}
-	if !gap {
+func appendMedium(rows []queueProjection, subject, id, releaseID string, gap, withdraw bool, input string, state curation.WorkState, plugins sql.NullTime, now time.Time) []queueProjection {
+	if !gap && !withdraw {
+		if state.TargetID == "" {
+			return rows
+		}
 		releaseID = ""
 	}
-	need := gap && (needsWork(subject, state, input, now, false) || plugins.Time.After(state.UpdatedAt))
+	need := withdraw || gap && (needsWork(subject, state, input, now, false) || plugins.Time.After(state.UpdatedAt))
 	return append(rows, queueProjection{Subject: subject, ID: id, Release: releaseID, Need: need})
 }
 

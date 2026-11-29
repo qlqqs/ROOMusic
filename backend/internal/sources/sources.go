@@ -174,6 +174,7 @@ type Release struct {
 	Labels                         []Label
 	Group                          Group
 	Media                          []Medium
+	TotalTracks                    int `json:",omitempty"`
 	Complete                       bool
 }
 type Credit struct{ ArtistID, Name, JoinPhrase string }

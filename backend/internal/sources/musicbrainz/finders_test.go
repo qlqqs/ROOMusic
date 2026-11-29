@@ -79,10 +79,16 @@ func TestLookupProjections(t *testing.T) {
 		}
 	})
 	t.Run("recording", func(t *testing.T) {
-		c := queryClient(t, "recording/"+fixtureMBID, url.Values{"inc": {"artist-credits isrcs releases"}}, 200, recordingJSON)
+		body := strings.Replace(recordingJSON, `"id":"rel","title":"发行"`,
+			`"id":"rel","title":"发行","track-count":8,"media":[{"position":1,"track-count":2}]`, 1)
+		c := queryClient(t, "recording/"+fixtureMBID, url.Values{"inc": {"artist-credits isrcs releases"}}, 200, body)
 		got, err := c.RecordingByID(ctx, id)
 		if err != nil || got.ID != "rec" || got.Title != "录音" || got.LengthMS == nil || *got.LengthMS != 2030 || !slices.Equal(got.Artists, credits) || !slices.Equal(got.ISRCs, []string{"USABC2300001"}) || len(got.Releases) != 1 || got.Releases[0].ID != "rel" || got.Releases[0].Complete {
 			t.Fatalf("录音投影=%+v %v", got, err)
+		}
+		release := got.Releases[0]
+		if release.TotalTracks != 8 || len(release.Media) != 1 || release.Media[0].TrackCount != 2 {
+			t.Fatalf("录音下的发行摘要应保留发行总曲数与所列碟的曲数，实际 %+v", release)
 		}
 	})
 	t.Run("artist", func(t *testing.T) {

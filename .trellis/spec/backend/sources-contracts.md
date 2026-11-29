@@ -117,7 +117,8 @@ type Declaration struct {
 
 ## 6. MusicBrainz 适配器
 
-声明：`{ID:"musicbrainz", Name:"MusicBrainz", 三种能力, DefaultEnabled:true, MinInterval:1s}`。
+声明：`{ID:"musicbrainz", Name:"MusicBrainz", 三种能力, DefaultEnabled:true, MinInterval:1.1s}`。
+发行投影的 `TotalTracks` 取发行层的 `track-count`，旧缓存缺省的零值表示未知。
 基础地址 `https://musicbrainz.org/ws/2`，所有请求带 `fmt=json`。
 
 | 方法 | 请求 |
@@ -164,7 +165,7 @@ type Declaration struct {
 - 下载地址**由适配器自己拼**，不用清单里的地址（旧清单里是 `http://`）：`<base>/release/<ReleaseID>/<ID>-1200`，404 依次试 `-500`、`-250`、
   不带后缀的原图。每一档上限 16 MiB（与 `catalog/artwork` 的上限相同）。原图的 `Content-Type` 是 `application/pdf` 或内容以 `%PDF` 开头时视为没有。
   四档都 404 是 `ErrNotFound`；非 404 的失败原样返回，不再试下一档。缩略图恒为 JPEG；1200 档可能尚未生成。
-- **限速的取法**：清单与 MusicBrainz 合计每秒 1 次（父任务的验收要求）。图片的第一跳也经过 MetaBrainz 的网关，所以对这个网关合计每秒 2 次；
+- **限速的取法**：MusicBrainz 相邻请求至少间隔 1.1 秒，封面清单使用 Cover Art Archive 的限速器。图片的第一跳也经过 MetaBrainz 的网关，所以对这个网关合计每秒 2 次；
   Cover Art Archive 的文档写明目前没有限速规则，这一点是明确接受的。
 - 管家的 `get_music_metadata` 带 `cover-art` 时调用同一个适配器的 `Covers`（见[管家联网合同](./steward-web-contracts.md)）。
 - 没有对真实服务核实的：合并过的发行、缺失的缩略图、archive.org 一侧的限流返回码（父任务收尾的真实试用里核对）。

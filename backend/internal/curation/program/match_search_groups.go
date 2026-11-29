@@ -189,9 +189,10 @@ func prioritizeGroupCandidates(e catalog.CurationEvidence, rows []Candidate) []C
 
 func groupEditionShape(counts []int, total int, c Candidate) (wrong, known bool) {
 	wrong, known = searchShape(counts, total, c)
-	if len(counts) == 1 && len(c.Release.Media) > 1 {
+	media, _ := matchMedia(*c.Release, len(counts))
+	if len(counts) == 1 && len(media) > 1 && !incompleteMediaSummary(c) {
 		// 打平的碟片以总曲数筛形态，时长和位置由后续候选核对。
-		for _, m := range c.Release.Media {
+		for _, m := range media {
 			if max(m.TrackCount, len(m.Tracks)) == 0 && !c.Release.Complete {
 				return false, false
 			}

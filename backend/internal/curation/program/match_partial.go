@@ -55,7 +55,9 @@ type partialMismatch struct {
 
 func comparePartialAlbum(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot, differences *selectedGroupDifferences) (string, int, partialMismatch) {
 	selected := differences != nil
-	if !r.Complete || !completeRelease(&r, r.ID) {
+	discs := e.DiscPositions()
+	media, dropped := orderedMatchMedia(r, len(discs))
+	if !r.Complete || !completeMedia(media) {
 		return "", 0, partialMismatch{code: "incomplete_release"}
 	}
 	if r.Group.ID == "" {
@@ -73,6 +75,15 @@ func comparePartialAlbum(e catalog.CurationEvidence, r sources.Release, snapshot
 		}
 	}
 	local := e.SortedTracks()
+	if dropped {
+		r.Media = media
+		for i := range r.Media {
+			r.Media[i].Position = discs[i]
+		}
+		if selected {
+			differences.accept("video_media_absent", false)
+		}
+	}
 	remote := partialAlbumTracks(r)
 	if len(local) == 0 || len(remote) == 0 || !selected && len(local) == len(remote) {
 		return "", 0, partialMismatch{code: "track_count"}
@@ -403,6 +414,9 @@ func checkPartialAlbumMatch(e catalog.CurationEvidence, result MatchResult) (Mat
 	}
 	result.Route, result.Conflicts = "", nil
 	for _, r := range rows {
+		if _, dropped := matchMedia(r, len(e.DiscPositions())); dropped && !slices.Contains(result.AcceptedDifferences, "video_media_absent") {
+			result.AcceptedDifferences = append(result.AcceptedDifferences, "video_media_absent")
+		}
 		var c comparison
 		c.compareRelease(e, result.Method, r)
 		for _, code := range c.conflicts {

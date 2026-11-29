@@ -87,6 +87,7 @@ describe("文案", () => {
     ["title_artist_mismatch", "标题和艺人都对不上"],
     ["inferred_positions", "曲号靠推断"],
     ["mixed_release_tags", "标签里有几个发行编号"],
+    ["video_media_absent", "外部多出视频碟"],
   ] as const)("识别差异码 %s 写成短语", (code, text) => {
     expect(matchConflictText(code)).toBe(text);
   });

@@ -46,6 +46,14 @@ func TestPostgreSQLProgramDismissedConflictRecheck(t *testing.T) {
 	requirePendingRefreshOK(t, err)
 	before := testQueueWorkState(t, f.worker, "release", f.releaseID)
 	searches := f.finder.searches
+	assertProcessed := func(t *testing.T, want int64) {
+		t.Helper()
+		progress, err := f.writer.Progress(ctx, MatchRuleVersion, nil)
+		requirePendingRefreshOK(t, err)
+		if progress.Releases.Total != 1 || progress.Releases.Processed != want {
+			t.Errorf("进度应为 %d/1 已处理，实际 %+v", want, progress.Releases)
+		}
+	}
 
 	t.Run("迟到的模型判定", func(t *testing.T) {
 		err := f.writer.SubmitJudge(ctx, pending, curation.JudgeAnswer{
@@ -75,7 +83,9 @@ func TestPostgreSQLProgramDismissedConflictRecheck(t *testing.T) {
 	t.Run("规则升级", func(t *testing.T) {
 		f.exec(t, `UPDATE curation_work_states SET match_rule_version=$2
  WHERE subject='release' AND target_id=$1`, f.releaseID, MatchRuleVersion-1)
+		assertProcessed(t, 1)
 		assertSkipped(t)
+		assertProcessed(t, 1)
 	})
 	t.Run("识别输入变化", func(t *testing.T) {
 		f.exec(t, `UPDATE curation_work_states SET match_rule_version=$2
@@ -99,10 +109,12 @@ func TestPostgreSQLProgramDismissedConflictRecheck(t *testing.T) {
 		assertSkipped(t)
 	})
 	t.Run("文件变化", func(t *testing.T) {
-		f.exec(t, `UPDATE curation_work_states SET next_attempt_at=$2
- WHERE subject='release' AND target_id=$1`, f.releaseID, now.Add(24*time.Hour))
+		f.exec(t, `UPDATE curation_work_states SET next_attempt_at=$2,match_rule_version=$3
+ WHERE subject='release' AND target_id=$1`, f.releaseID, now.Add(24*time.Hour), MatchRuleVersion-1)
+		assertProcessed(t, 1)
 		f.exec(t, `UPDATE tracks SET source_size=coalesce(source_size,0)+1
  WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
+		assertProcessed(t, 0)
 		run(t)
 		after := testQueueWorkState(t, f.worker, "release", f.releaseID)
 		rows, err := f.writer.ReleaseMatchResults(ctx, f.releaseID)

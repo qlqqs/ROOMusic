@@ -15,7 +15,7 @@ import (
 )
 
 func Declaration() sources.Declaration {
-	return sources.Declaration{ID: "musicbrainz", Name: "MusicBrainz", Capabilities: []sources.Capability{sources.ReleaseLookup, sources.RecordingLookup, sources.ArtistLookup}, DefaultEnabled: true, MinInterval: time.Second}
+	return sources.Declaration{ID: "musicbrainz", Name: "MusicBrainz", Capabilities: []sources.Capability{sources.ReleaseLookup, sources.RecordingLookup, sources.ArtistLookup}, DefaultEnabled: true, MinInterval: 1100 * time.Millisecond}
 }
 
 type Options = sources.Options

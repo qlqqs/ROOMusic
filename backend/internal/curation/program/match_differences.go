@@ -119,11 +119,20 @@ func editionDifference(s string) bool {
 	return s == "catalog_mismatch" || s == "barcode_mismatch" || s == "media_format_mismatch"
 }
 func (c comparison) groupOnly() bool {
-	return slices.ContainsFunc(c.accepted, editionDifference) && !(c.regional && slices.Equal(c.accepted, []string{"barcode_mismatch"}))
+	return slices.ContainsFunc(c.accepted, editionDifference) && !(c.regional && !slices.ContainsFunc(c.accepted, func(code string) bool {
+		return code != "barcode_mismatch" && code != "video_media_absent"
+	}))
 }
 
 // 所有软差异共用结构、时长、文字下限；方法自己的通过条件仍由 passes 核对。
 func (c *comparison) classify(e catalog.CurationEvidence, r sources.Release, method string) {
+	c.classifyDifferences(e, r, method)
+	if len(c.conflicts) == 0 && c.videoDropped {
+		c.accepted = append(c.accepted, "video_media_absent")
+	}
+}
+
+func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.Release, method string) {
 	c.classified = true
 	strict := strictAlbum(e, r)
 	localArtist, artist := albumArtist(e), credits(r.Artists)

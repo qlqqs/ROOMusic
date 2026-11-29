@@ -357,7 +357,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 		eligible := false
 		for _, track := range e.Tracks {
 			if track.ID == item.TargetID {
-				eligible = lyricsGap(track)
+				eligible = lyricsGap(track) || lyricsWithdrawal(track)
 				break
 			}
 		}

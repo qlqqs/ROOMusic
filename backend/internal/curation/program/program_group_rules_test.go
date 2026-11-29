@@ -108,6 +108,102 @@ func TestProgramAlbumGroupSummary(t *testing.T) {
 	}
 }
 
+func TestProgramAlbumGroupAlignment(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		aligned int
+	}{
+		{"同组 61/62", 61},
+		{"分属两组", 61},
+		{"低于八成 49/62", 49},
+		{"古典", 61},
+		{"合辑", 61},
+		{"四首", 4},
+		{"发行组不再提出", 61},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var e catalog.CurationEvidence
+			var base sources.Release
+			if tc.name == "四首" {
+				e, base = b3Album(9)
+				albumOnDiscs(&e, &base, 9)
+				e.Tracks = e.Tracks[:4]
+				// 旧的部分核对会比较时长，对齐规则只比较曲名。
+				e.Tracks[0].DurationSeconds = 300
+			} else {
+				e, base = b3Album(62)
+				albumOnDiscs(&e, &base, 31, 31)
+				// 第一碟插入隐藏曲，第二碟末曲缺失。
+				hidden := sources.Track{ID: "hidden", Title: "隐藏曲", RecordingID: "hidden-rec", LengthMS: base.Media[0].Tracks[0].LengthMS}
+				base.Media[0].Tracks = slices.Insert(slices.Clip(base.Media[0].Tracks), 10, hidden)
+				base.Media[1].Tracks = base.Media[1].Tracks[:30]
+				for i := range 61 - tc.aligned {
+					base.Media[1].Tracks[i].Title = fmt.Sprintf("不同曲目 %d", i+1)
+				}
+			}
+			e.Classical, e.Compilation = tc.name == "古典", tc.name == "合辑"
+			if e.Compilation {
+				e.Artist = "Various Artists"
+				base.Artists = []sources.Credit{{Name: e.Artist, ArtistID: variousArtistsID}}
+			}
+			base.Group.Title, base.Group.PrimaryType, base.Group.FirstReleaseDate = base.Title, "Album", "2020"
+			base.TotalTracks, base.Complete = 0, true
+			for i := range base.Media {
+				disc := &base.Media[i]
+				disc.TrackCount = len(disc.Tracks)
+				base.TotalTracks += disc.TrackCount
+				for j := range disc.Tracks {
+					disc.Tracks[j].Position = j + 1
+				}
+			}
+			if tc.name == "发行组不再提出" {
+				e.Suppressions = []catalog.CurationSuppression{{TargetType: "release_group_match", TargetID: e.ID,
+					Subject: "external_link", ValueHash: fmt.Sprintf("%x", sha256.Sum256([]byte("musicbrainz\x00"+base.Group.ID)))}}
+			}
+			if got := alignedTrackCount(e, base); got != tc.aligned {
+				t.Fatalf("对齐 %d 首，期望 %d 首", got, tc.aligned)
+			}
+			f := &b3MatchFinder{releases: map[string]sources.Release{}}
+			var summaries []sources.Release
+			for i := range 2 {
+				r := base
+				r.ID = fmt.Sprintf("version-%d", i)
+				if tc.name == "分属两组" && i == 1 {
+					r.Group.ID = "another-group"
+				}
+				f.releases[r.ID] = r
+				r.Complete, r.Media = false, slices.Clone(r.Media)
+				for j := range r.Media {
+					r.Media[j].Tracks = nil
+				}
+				summaries = append(summaries, r)
+			}
+			online, err := decideSearchAlbum(t.Context(), e, albumPageResult(editionPage(summaries...), false),
+				&searchDetails{finder: f, attempted: map[string]bool{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			offline := replayMatch(e, online.Candidates, online.Conflicts, online.Snapshot)
+			for _, got := range []MatchResult{online, offline} {
+				if tc.name != "同组 61/62" {
+					if got.Status == "matched" || got.GroupID != "" || got.Release != nil || len(got.Pairs) != 0 {
+						t.Errorf("应拒绝认组，实际 %s/%s/%s，组 %q，冲突 %v", got.Status, got.Level, got.Rule, got.GroupID, got.Conflicts)
+					}
+					continue
+				}
+				wantMatch(t, got, "matched")
+				if got.Level != "release_group" || got.Rule != "group_alignment" || got.GroupID != base.Group.ID ||
+					!got.MultipleEditions || !got.reviewEdition() || !slices.Equal(got.AcceptedDifferences, []string{"track_count"}) ||
+					got.Release != nil || len(got.Pairs) != 0 || len(got.TrackTitles) != 0 ||
+					got.RepresentativeID != "" || got.Verification != nil || got.Route != "" {
+					t.Errorf("应只认组、接受曲数差异且标记版本存疑，实际 %s/%s/%s，组 %q，差异 %v，路线 %q",
+						got.Status, got.Level, got.Rule, got.GroupID, got.AcceptedDifferences, got.Route)
+				}
+			}
+		})
+	}
+}
+
 func TestProgramPartialAlbumNamesOnlineAndReplay(t *testing.T) {
 	for _, shape := range []struct {
 		name, rule    string

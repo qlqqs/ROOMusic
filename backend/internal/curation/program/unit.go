@@ -101,7 +101,7 @@ func (u *unit) write(ctx context.Context, step string, write func(batch, key str
 			return errReleaseChanged
 		}
 		current := subjectDigest(u.subject, subjectEvidence(u.subject, e, u.releaseState), u.id)
-		if current != u.inputDigest && (u.releaseInput == nil || ReleaseDigest(withAddedMedia(*u.releaseInput, e)) != current) {
+		if current != u.inputDigest {
 			return errReleaseChanged
 		}
 		u.checked = true

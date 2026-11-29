@@ -18,9 +18,9 @@ func TestB3DigestBaseline(t *testing.T) {
 		{TargetType: "release", TargetID: evidence.ID, Subject: "artwork_source", ValueHash: "cover"},
 		{TargetType: "track", TargetID: evidence.Tracks[0].ID, Subject: "lyrics_source", ValueHash: "lyric"},
 	}
-	// 基准来自 main 的 97174a96，使用同一份证据。
+	// 三个主题使用同一份证据，发行摘要排除媒体结果。
 	for _, tc := range []struct{ subject, got, want string }{
-		{"release", ReleaseDigest(evidence), "1e7aa4fd3049550dac9a871f5632550795058ae6b0fec5171d9787b1425af014"},
+		{"release", ReleaseDigest(evidence), "f0109e9cea78cf904a717d226c51d500bbca6944021c90f59dea145dcef4f9d0"},
 		{"artwork", ArtworkDigest(evidence), "9024352c70a05458139a60bef331bd890cca97f611ffa6794dfa03c5b328bff3"},
 		{"lyrics", LyricsDigest(evidence, evidence.Tracks[0]), "e2cbf2cd1292ed78dcc08b100e1fc63e2ff9e933926f50b26686f47daf40cd10"},
 	} {

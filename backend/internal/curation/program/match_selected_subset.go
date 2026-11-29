@@ -28,7 +28,7 @@ func selectedGroupDifference(code string, recording bool) bool {
 		return recording
 	case "recording_tag_mismatch", "track_tag_mismatch", "isrc_mismatch", "isrc_recording_mismatch", "acoustid_mismatch",
 		"release_tag_mismatch", "mixed_release_tags", "disc_tag_mismatch", "pseudo_release", "track_count",
-		"flattened_discs", "media_count_mismatch", "inferred_positions":
+		"video_media_absent", "flattened_discs", "media_count_mismatch", "inferred_positions":
 		return true
 	default:
 		return editionDifference(code)

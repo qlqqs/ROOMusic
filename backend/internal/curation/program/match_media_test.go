@@ -57,11 +57,30 @@ func TestExternalMediaFamily(t *testing.T) {
 		{"SHM-SACD", mediaSACD},
 		{"Cassette", ""},
 		{"DVD", ""},
+		{"VCD", ""},
+		{"SVCD", ""},
+		{"CDV", ""},
 		{"WEB", ""},
 		{" \t", ""},
 	} {
 		if got := externalMediaFamily(tc.format); got != tc.want {
 			t.Errorf("外部介质 %q 的家族为 %q，期望 %q", tc.format, got, tc.want)
+		}
+	}
+}
+
+func TestVideoMediumFormat(t *testing.T) {
+	for _, tc := range []struct {
+		video   bool
+		formats []string
+	}{
+		{true, []string{" DVD-Video ", "DVD", "Blu-ray", "Blu-ray-R", "HD-DVD", "VHS", "Betamax", "LaserDisc", "VHD", "VCD", "SVCD", "CDV", "UMD", "DualDisc (DVD-Video side)"}},
+		{false, []string{"DVD-Audio", "DualDisc (DVD-Audio side)", "SACD", "Hybrid SACD", "CD", "CD-R", "Vinyl", "Digital Media", ""}},
+	} {
+		for _, format := range tc.formats {
+			if got := videoMediumFormat(format); got != tc.video {
+				t.Errorf("介质 %q 的视频分类为 %t，期望 %t", format, got, tc.video)
+			}
 		}
 	}
 }

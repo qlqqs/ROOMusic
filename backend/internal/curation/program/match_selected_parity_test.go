@@ -47,12 +47,12 @@ func prepareSelectedWithFinder(t *testing.T, e catalog.CurationEvidence, id stri
 		}
 	})
 	gate := curation.NewSources(db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: finder})
-	matcher := NewModelMatcher(nil, nil, gate)
+	matcher := NewModelMatcher(db, nil, gate)
 	ctx := curation.WithManualSourceActor(t.Context(), "admin")
 	return matcher.prepareSelected(ctx, e, Candidate{ExternalID: id, Entity: "release", Source: "musicbrainz", Method: "model"}, snapshot, true)
 }
 
-// 内存连接只提供来源闸门读取的设置，任何其他查询或写入都会报错。
+// 内存连接提供来源闸门设置和空的原文快照查询结果。
 type selectedSourceSettings struct{}
 
 func (selectedSourceSettings) Connect(context.Context) (driver.Conn, error) {
@@ -78,6 +78,8 @@ func (selectedSourceSettings) QueryContext(_ context.Context, query string, _ []
 		return &selectedSettingsRow{false, false, nil, nil, "", int64(0), int64(272000), int64(4)}, nil
 	case strings.HasPrefix(query, "SELECT enabled FROM curation_source_settings"):
 		return &selectedSettingsRow{true}, nil
+	case strings.HasPrefix(query, "SELECT id,body,fetched_at FROM external_snapshots"):
+		return &selectedSettingsRow{}, nil
 	default:
 		return nil, fmt.Errorf("内存连接不支持该查询 %q", query)
 	}
@@ -88,12 +90,134 @@ type selectedSettingsRow []driver.Value
 func (r *selectedSettingsRow) Columns() []string { return make([]string, len(*r)) }
 func (*selectedSettingsRow) Close() error        { return nil }
 func (r *selectedSettingsRow) Next(dest []driver.Value) error {
-	if *r == nil {
+	if len(*r) == 0 {
 		return io.EOF
 	}
 	copy(dest, *r)
 	*r = nil
 	return nil
+}
+
+func albumOnDiscs(e *catalog.CurationEvidence, r *sources.Release, counts ...int) {
+	tracks := r.Media[0].Tracks
+	e.Media, r.Media = nil, nil
+	offset := 0
+	for i, count := range counts {
+		disc := i + 1
+		e.Media = append(e.Media, disc)
+		r.Media = append(r.Media, sources.Medium{Position: disc, Format: "CD", TrackCount: count, Tracks: tracks[:count]})
+		for j := range count {
+			track := &e.Tracks[offset+j]
+			track.Disc, track.Position = disc, j+1
+			tracks[j].Position, tracks[j].Title = j+1, track.Title
+		}
+		tracks = tracks[count:]
+		offset += count
+	}
+}
+
+func TestAlbumExtraMediaSelectedParity(t *testing.T) {
+	for _, tc := range []struct {
+		format, method string
+		counts         []int
+		insert         int
+		video          bool
+	}{
+		{"DVD-Video", "barcode", []int{13, 18, 14, 16}, 4, true},
+		{"DVD", "search", []int{3, 3}, 1, true},
+		{"CD", "barcode", []int{3, 3}, 1, false},
+		{"DVD-Audio", "barcode", []int{3, 3}, 1, false},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			total := 0
+			for _, count := range tc.counts {
+				total += count
+			}
+			e, r := pairedAlbum(total)
+			e.GroupChangeSource = "manual"
+			if tc.method == "search" {
+				e.Barcodes, e.CatalogNumber = nil, ""
+			} else {
+				e.BarcodeAuthenticity = []metadata.Authenticity{metadata.Real}
+			}
+			r.Complete = true
+			r.Group.Title, r.Group.PrimaryType, r.Group.FirstReleaseDate = r.Title, "Album", "2020"
+			albumOnDiscs(&e, &r, tc.counts...)
+			_, extra := pairedAlbum(2)
+			disc := extra.Media[0]
+			disc.Format, disc.TrackCount = tc.format, 2
+			for i := range disc.Tracks {
+				track := &disc.Tracks[i]
+				track.Title, track.ID, track.RecordingID = "额外曲目", "extra-"+track.ID, "extra-"+track.RecordingID
+			}
+			r.Media = slices.Insert(r.Media, tc.insert, disc)
+			r.TotalTracks = total + disc.TrackCount
+			summary := r
+			summary.Complete, summary.Media = false, slices.Clone(r.Media)
+			counts := curation.ReleaseCounts{Total: &r.TotalTracks}
+			for i := range r.Media {
+				r.Media[i].Position = i + 1
+				summary.Media[i] = r.Media[i]
+				summary.Media[i].Tracks = nil
+				counts.Media = append(counts.Media, &summary.Media[i].TrackCount)
+			}
+			f := &round2PageFinder{
+				programSearchProbe: programSearchProbe{b3MatchFinder: b3MatchFinder{releases: map[string]sources.Release{r.ID: r}}},
+				page: func(q curation.ReleaseSearch) curation.ReleasePage {
+					if tc.method == "barcode" && len(q.Barcodes) == 0 || tc.method == "search" && q.Title == "" {
+						return curation.ReleasePage{PageInfo: curation.PageInfo{Complete: true}}
+					}
+					return curation.ReleasePage{Items: []sources.Release{summary}, PageInfo: curation.PageInfo{Complete: true},
+						Counts: map[string]curation.ReleaseCounts{r.ID: counts}}
+				},
+			}
+			background, err := Match(t.Context(), e, f, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manual, manualErr := prepareSelectedWithFinder(t, e, r.ID, &f.b3MatchFinder, background.Snapshot)
+			if !tc.video {
+				if background.Level == "release" || slices.Contains(background.AcceptedDifferences, "video_media_absent") {
+					t.Errorf("外部多一张音频碟时后台不得认到具体版本或记录视频碟差异，实际 %s/%s/%s，差异 %v",
+						background.Status, background.Level, background.Rule, background.AcceptedDifferences)
+				}
+				if background.Status == "matched" && (background.Rule != "partial_subset" || background.Level != "release_group") {
+					t.Errorf("外部多一张音频碟时后台应按 partial_subset 认到发行组，实际 %s/%s/%s",
+						background.Status, background.Level, background.Rule)
+				}
+				if status, _, _ := operations.Problem(manualErr); status != http.StatusConflict {
+					t.Fatalf("外部多一张音频碟时点名应拒绝，实际 %v，结论 %+v", manualErr, manual.match)
+				}
+				return
+			}
+			if background.Method != tc.method {
+				t.Fatalf("应通过 %q 命中，实际方法 %q，查询 %+v", tc.method, background.Method, f.queries)
+			}
+			for _, got := range []struct {
+				entry string
+				match MatchResult
+				err   error
+			}{
+				{entry: "后台", match: background},
+				{entry: "点名", match: manual.match, err: manualErr},
+			} {
+				verified := slices.ContainsFunc(got.match.Candidates, func(c Candidate) bool {
+					return c.ExternalID == r.ID && c.Verification != nil && slices.Contains(c.Verification.AcceptedDifferences, "video_media_absent")
+				})
+				if got.err != nil || got.match.Status != "matched" || got.match.Level != "release" ||
+					got.match.Release == nil || got.match.Release.ID != r.ID || len(got.match.Pairs) != total ||
+					got.match.reviewEdition() || got.match.MultipleEditions ||
+					!slices.Equal(got.match.AcceptedDifferences, []string{"video_media_absent"}) ||
+					!verified {
+					t.Errorf("%s应识别到具体版本并记录视频碟差异，实际 %s/%s，配对 %d，差异 %v，候选核对含差异=%t，错误 %v",
+						got.entry, got.match.Status, got.match.Level, len(got.match.Pairs), got.match.AcceptedDifferences, verified, got.err)
+				}
+			}
+			if !slices.Equal(manual.match.Pairs, background.Pairs) {
+				t.Errorf("点名和后台的录音配对不同，点名 %v，后台 %v", manual.match.Pairs, background.Pairs)
+			}
+		})
+	}
 }
 
 func requireSelectedGroupPlan(t *testing.T, plan MatchPlan, releaseID, groupID, rule string) {

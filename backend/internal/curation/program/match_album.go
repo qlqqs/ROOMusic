@@ -29,7 +29,7 @@ type comparison struct {
 	isrcAgree, acoustidAgree                                     int
 	comparable, within                                           int
 	accepted                                                     []string
-	classified, regional, exactEdition                           bool
+	classified, regional, exactEdition, videoDropped             bool
 	differences                                                  []DurationDifference
 }
 
@@ -164,7 +164,9 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 	if e.Automatic["media_type"] || e.Corrected["media_type"] {
 		scanMedium = e.ScanMediaType
 	}
-	if strings.EqualFold(scanMedium, "CD") && !slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return strings.Contains(strings.ToUpper(m.Format), "CD") }) {
+	if strings.EqualFold(scanMedium, "CD") && !slices.ContainsFunc(r.Media, func(m sources.Medium) bool {
+		return !videoMediumFormat(m.Format) && strings.Contains(strings.ToUpper(m.Format), "CD")
+	}) {
 		c.conflict("media_format_mismatch")
 	}
 	if strings.EqualFold(r.Status, "Pseudo-Release") {
@@ -180,8 +182,8 @@ type trackPosition struct{ disc, position int }
 func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, release sources.Release) {
 	local := e.SortedTracks()
 	discs := e.DiscPositions()
-	media := slices.Clone(release.Media)
-	slices.SortFunc(media, func(a, b sources.Medium) int { return cmp.Compare(a.Position, b.Position) })
+	media, dropped := orderedMatchMedia(release, len(discs))
+	c.videoDropped = dropped
 	singleDiscLayout := len(discs) == 1 && len(media) > 1
 	flatten := singleDiscLayout && (method == "search" || method == "acoustid" || method == "model")
 	if !flatten && (len(discs) > 1 || method == "acoustid" || method == "search") && len(discs) != len(media) {
@@ -237,10 +239,19 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 	strict := strictAlbum(e, release)
 	comparable, within, hard, soft := 0, 0, 0, 0
 	for i, t := range local {
+		position := trackPosition{t.Disc, t.Position}
+		if dropped {
+			disc, _ := slices.BinarySearch(discs, t.Disc)
+			position.disc = media[disc].Position
+		}
 		var other sources.Track
 		if subset {
 			var found bool
-			other, found = at[trackPosition{t.Disc, t.Position}]
+			if !c.countEqual {
+				// 标签子集的碟号指向原介质；整张音频核对才使用音频顺序。
+				position.disc = t.Disc
+			}
+			other, found = at[position]
 			if !found {
 				c.conflict("position_conflict")
 				continue
@@ -248,13 +259,13 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		} else {
 			other = at[remote[i]]
 			if method == "model" && !flatten && !t.PositionInferred {
-				positioned, ok := at[trackPosition{t.Disc, t.Position}]
+				positioned, ok := at[position]
 				if !ok || positioned.RecordingID != other.RecordingID {
 					c.conflict("position_conflict")
 				}
 			}
 		}
-		regional = regional && i < len(remote) && other.RecordingID != "" && remote[i] == (trackPosition{t.Disc, t.Position})
+		regional = regional && i < len(remote) && other.RecordingID != "" && remote[i] == position
 		c.pairs = append(c.pairs, TrackPair{t.ID, other.RecordingID})
 		title := other.Title
 		if title == "" {

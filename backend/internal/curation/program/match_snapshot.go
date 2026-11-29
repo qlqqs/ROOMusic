@@ -75,11 +75,12 @@ func knownWrongShape(e catalog.CurationEvidence, r sources.Release) bool {
 	}
 	discs := e.DiscPositions()
 	// 已有标识的单碟曲序仍可按现有规则与完整曲表对位。
-	if len(discs) > 1 && len(discs) != len(r.Media) {
+	media, _ := matchMedia(r, len(discs))
+	if len(discs) > 1 && len(discs) != len(media) {
 		return true
 	}
 	total := 0
-	for _, m := range r.Media {
+	for _, m := range media {
 		n := max(m.TrackCount, len(m.Tracks))
 		if n == 0 {
 			return false
@@ -101,21 +102,48 @@ func localDiscCounts(e catalog.CurationEvidence) []int {
 	return out
 }
 
+// 录音下的发行可能只列命中碟；总数或碟号也能表明摘要缺碟。
+func incompleteMediaSummary(c Candidate) bool {
+	r := c.Release
+	if r == nil || r.Complete {
+		return false
+	}
+	if c.Method == "isrc" || r.TotalTracks > 0 && r.TotalTracks != mediaTrackCount(r.Media) {
+		return true
+	}
+	for i, m := range r.Media {
+		if m.Position != i+1 {
+			return true
+		}
+	}
+	return false
+}
+
 // 返回能否排除和是否完整证实，以免把缺项当成相等或不等。
 func searchShape(counts []int, total int, c Candidate) (wrong, known bool) {
-	if c.Counts == nil {
-		if c.Release == nil {
+	if incompleteMediaSummary(c) {
+		audio, _ := audioMedia(*c.Release)
+		return mediaTrackCount(audio) > total, false
+	}
+	var media []sources.Medium
+	var dropped bool
+	if c.Release != nil {
+		media, dropped = matchMedia(*c.Release, len(counts))
+	}
+	if c.Counts == nil || c.Release != nil && c.Release.Complete {
+		r := c.Release
+		if r == nil {
 			return false, false
 		}
-		r := c.Release
-		if len(counts) == 1 && len(r.Media) > 1 {
-			return c.TrackCount > 0 && c.TrackCount != total, false
+		if len(counts) == 1 && len(media) > 1 {
+			count := mediaTrackCount(media)
+			return count > 0 && count != total, false
 		}
-		if len(r.Media) > 0 && len(r.Media) != len(counts) {
+		if len(media) > 0 && len(media) != len(counts) {
 			return true, true
 		}
-		known := len(r.Media) > 0
-		for i, m := range r.Media {
+		known := len(media) > 0
+		for i, m := range media {
 			n := max(m.TrackCount, len(m.Tracks))
 			if n == 0 && !r.Complete {
 				known = false
@@ -127,7 +155,29 @@ func searchShape(counts []int, total int, c Candidate) (wrong, known bool) {
 		}
 		return false, known
 	}
-	v := c.Counts
+	v := *c.Counts
+	if dropped {
+		if len(v.Media) != len(c.Release.Media) {
+			return false, false
+		}
+		var audioCounts []*int
+		var videoTracks int
+		for i, m := range c.Release.Media {
+			n := v.Media[i]
+			if !videoMediumFormat(m.Format) {
+				audioCounts = append(audioCounts, n)
+			} else if n == nil {
+				v.Total = nil
+			} else {
+				videoTracks += *n
+			}
+		}
+		v.Media = audioCounts
+		if v.Total != nil {
+			audioTotal := *v.Total - videoTracks
+			v.Total = &audioTotal
+		}
+	}
 	if v.Total != nil && *v.Total != total {
 		return true, true
 	}
@@ -238,6 +288,28 @@ func (d *searchDetails) partial(ctx context.Context, e catalog.CurationEvidence,
 			return MatchResult{}, err
 		}
 	}
+	counts := localDiscCounts(e)
+	shapeMatches := func(c Candidate) bool {
+		if c.Release == nil || !c.Release.Complete || blockedCodes(c.Conflicts) {
+			return false
+		}
+		wrong, known := searchShape(counts, len(e.Tracks), c)
+		return known && !wrong
+	}
+	if slices.ContainsFunc(indices, func(i int) bool { return shapeMatches(m.Candidates[i]) }) {
+		var rows []sources.Release
+		for _, c := range m.Candidates {
+			if shapeMatches(c) {
+				rows = append(rows, *c.Release)
+			}
+		}
+		full := decideAlbum(e, m.Method, rows, m.Snapshot)
+		if full.Status == "matched" {
+			mergeCheckedCandidates(&full, m.Candidates)
+			full.ArtistEvidence, full.Snapshot = m.ArtistEvidence, m.Snapshot
+			return full, nil
+		}
+	}
 	return partialAlbumMatch(e, m), nil
 }
 
@@ -260,7 +332,8 @@ func summaryGroup(ctx context.Context, e catalog.CurationEvidence, result MatchR
 		if r.Complete {
 			c.compareTracks(e, result.Method, r)
 		}
-		if len(c.conflicts) > 0 || strictAlbum(e, r) {
+		_, dropped := matchMedia(r, len(e.DiscPositions()))
+		if dropped || len(c.conflicts) > 0 || strictAlbum(e, r) {
 			return MatchResult{}, false, nil
 		}
 		if c.exactEdition {
@@ -374,7 +447,7 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 		return m, err
 	}
 	if len(details) == 0 {
-		return reads.partial(ctx, e, uncertain(result, candidateConflicts(result.Candidates)...), partialExact)
+		return reads.partialSearch(ctx, e, uncertain(result, candidateConflicts(result.Candidates)...), partialExact)
 	}
 	var rows []sources.Release
 	for _, i := range details {
@@ -391,14 +464,14 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 		rows = append(rows, *c.Release)
 	}
 	if len(rows) == 0 {
-		return reads.partial(ctx, e, uncertain(result), partialExact)
+		return reads.partialSearch(ctx, e, uncertain(result), partialExact)
 	}
 	decided := decideAlbum(e, "search", rows, result.Snapshot)
 	mergeCheckedCandidates(&decided, result.Candidates)
 	decided.Snapshot = result.Snapshot
 	decided.ArtistEvidence = result.ArtistEvidence
 	if decided.Status == "uncertain" {
-		return reads.partial(ctx, e, decided, partialExact)
+		return reads.partialSearch(ctx, e, decided, partialExact)
 	}
 	return decided, nil
 }

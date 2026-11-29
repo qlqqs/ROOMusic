@@ -333,7 +333,7 @@ func checkCandidates(ctx context.Context, f sources.ReleaseFinder, e catalog.Cur
 			continue
 		}
 		wrong, known := searchShape(discCounts, len(e.Tracks), *c)
-		if c.Counts == nil {
+		if c.Counts == nil && !incompleteMediaSummary(*c) {
 			wrong = knownWrongShape(e, *c.Release)
 		}
 		if method != "tag_id" && wrong {

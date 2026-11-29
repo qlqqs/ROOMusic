@@ -2,9 +2,10 @@ package program
 
 import (
 	"encoding/hex"
+	"testing"
+
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/sources"
-	"testing"
 )
 
 func TestSubjectDigests(t *testing.T) {
@@ -22,60 +23,60 @@ func TestSubjectDigests(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name            string
-		artwork, lyrics bool
-		change          func(*catalog.CurationEvidence)
+		name                     string
+		release, artwork, lyrics bool
+		change                   func(*catalog.CurationEvidence)
 	}{
-		{"identity", false, false, func(e *catalog.CurationEvidence) { e.ID = "other" }},
-		{"group", false, false, func(e *catalog.CurationEvidence) { e.GroupID = "other" }},
-		{"kind", false, false, func(e *catalog.CurationEvidence) { e.CandidateKind = "loose_unknown" }},
-		{"title", false, true, func(e *catalog.CurationEvidence) { e.Title = "新" }},
-		{"artist", false, false, func(e *catalog.CurationEvidence) { e.Artist = "新" }},
-		{"album_artist", false, false, func(e *catalog.CurationEvidence) { e.AlbumArtist = "新" }},
-		{"title_placeholder", false, true, func(e *catalog.CurationEvidence) { e.TitlePlaceholder = true }},
-		{"artist_placeholder", false, false, func(e *catalog.CurationEvidence) { e.ArtistPlaceholder = true }},
-		{"year", false, false, func(e *catalog.CurationEvidence) { e.Year = 2020 }},
-		{"genre", false, false, func(e *catalog.CurationEvidence) { e.Genres = []string{"新"} }},
-		{"edition", false, false, func(e *catalog.CurationEvidence) { e.Edition = "新" }},
-		{"label", false, false, func(e *catalog.CurationEvidence) { e.Label = "新" }},
-		{"barcode", false, false, func(e *catalog.CurationEvidence) { e.Barcode = "123" }},
-		{"barcodes", false, false, func(e *catalog.CurationEvidence) { e.Barcodes = []string{"22"} }},
-		{"catalog", false, false, func(e *catalog.CurationEvidence) { e.CatalogNumber = "新" }},
-		{"mcn", false, false, func(e *catalog.CurationEvidence) { e.CatalogNumberIsMCN = true }},
-		{"format", false, false, func(e *catalog.CurationEvidence) { e.MediaType = "CD" }},
-		{"corrected", false, false, func(e *catalog.CurationEvidence) { e.Corrected = map[string]bool{"title": true} }},
-		{"automatic", false, false, func(e *catalog.CurationEvidence) { e.Automatic = map[string]bool{"label": true} }},
-		{"release_link", true, false, func(e *catalog.CurationEvidence) { e.ExternalID = "new" }},
-		{"remote_group", true, false, func(e *catalog.CurationEvidence) { e.ExternalGroupID = "X" }},
-		{"group_link", false, false, func(e *catalog.CurationEvidence) { e.GroupExternalID = "X" }},
-		{"group_origin", false, false, func(e *catalog.CurationEvidence) { e.GroupChangeSource = "rest" }},
-		{"media", false, false, func(e *catalog.CurationEvidence) { e.Media = append(e.Media, 2) }},
-		{"track_added", false, false, func(e *catalog.CurationEvidence) { e.Tracks = append(e.Tracks, catalog.CurationTrack{ID: "two"}) }},
-		{"track_title", false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].Title = "新" }},
-		{"track_artist", false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].Artist = "新" }},
-		{"duration", false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].DurationSeconds++ }},
-		{"disc", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].Disc++ }},
-		{"position", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].Position++ }},
-		{"inferred", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].PositionInferred = true }},
-		{"identifier", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].Identifiers["mb_recording"] = []string{"new"} }},
-		{"cue", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].CueSheetPath = "a.cue" }},
-		{"cue_index", false, false, func(e *catalog.CurationEvidence) { v := 15; e.Tracks[0].CueIndexFrames = &v }},
-		{"cue_end", false, false, func(e *catalog.CurationEvidence) { v := 55; e.Tracks[0].CueEndFrames = &v }},
-		{"cue_parent", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].ParentFile = "a.flac" }},
-		{"cue_isrc", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].CueISRC = "new" }},
-		{"track_link", false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].ExternalID = "new" }},
-		{"local_cover", true, false, func(e *catalog.CurationEvidence) { e.LocalArtwork = true }},
-		{"external_cover", true, false, func(e *catalog.CurationEvidence) { e.ExternalArtwork = true }},
-		{"cover_file", true, false, func(e *catalog.CurationEvidence) { e.ArtworkFile = true }},
-		{"local_lyrics", false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].LocalLyrics = true }},
-		{"external_lyrics", false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].ExternalLyrics = true }},
-		{"release_marker", false, false, func(e *catalog.CurationEvidence) {
+		{"identity", true, false, false, func(e *catalog.CurationEvidence) { e.ID = "other" }},
+		{"group", true, false, false, func(e *catalog.CurationEvidence) { e.GroupID = "other" }},
+		{"kind", true, false, false, func(e *catalog.CurationEvidence) { e.CandidateKind = "loose_unknown" }},
+		{"title", true, false, true, func(e *catalog.CurationEvidence) { e.Title = "新" }},
+		{"artist", true, false, false, func(e *catalog.CurationEvidence) { e.Artist = "新" }},
+		{"album_artist", true, false, false, func(e *catalog.CurationEvidence) { e.AlbumArtist = "新" }},
+		{"title_placeholder", true, false, true, func(e *catalog.CurationEvidence) { e.TitlePlaceholder = true }},
+		{"artist_placeholder", true, false, false, func(e *catalog.CurationEvidence) { e.ArtistPlaceholder = true }},
+		{"year", true, false, false, func(e *catalog.CurationEvidence) { e.Year = 2020 }},
+		{"genre", true, false, false, func(e *catalog.CurationEvidence) { e.Genres = []string{"新"} }},
+		{"edition", true, false, false, func(e *catalog.CurationEvidence) { e.Edition = "新" }},
+		{"label", true, false, false, func(e *catalog.CurationEvidence) { e.Label = "新" }},
+		{"barcode", true, false, false, func(e *catalog.CurationEvidence) { e.Barcode = "123" }},
+		{"barcodes", true, false, false, func(e *catalog.CurationEvidence) { e.Barcodes = []string{"22"} }},
+		{"catalog", true, false, false, func(e *catalog.CurationEvidence) { e.CatalogNumber = "新" }},
+		{"mcn", true, false, false, func(e *catalog.CurationEvidence) { e.CatalogNumberIsMCN = true }},
+		{"format", true, false, false, func(e *catalog.CurationEvidence) { e.MediaType = "CD" }},
+		{"corrected", true, false, false, func(e *catalog.CurationEvidence) { e.Corrected = map[string]bool{"title": true} }},
+		{"automatic", true, false, false, func(e *catalog.CurationEvidence) { e.Automatic = map[string]bool{"label": true} }},
+		{"release_link", true, true, false, func(e *catalog.CurationEvidence) { e.ExternalID = "new" }},
+		{"remote_group", true, true, false, func(e *catalog.CurationEvidence) { e.ExternalGroupID = "X" }},
+		{"group_link", true, false, false, func(e *catalog.CurationEvidence) { e.GroupExternalID = "X" }},
+		{"group_origin", true, false, false, func(e *catalog.CurationEvidence) { e.GroupChangeSource = "rest" }},
+		{"media", true, false, false, func(e *catalog.CurationEvidence) { e.Media = append(e.Media, 2) }},
+		{"track_added", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks = append(e.Tracks, catalog.CurationTrack{ID: "two"}) }},
+		{"track_title", true, false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].Title = "新" }},
+		{"track_artist", true, false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].Artist = "新" }},
+		{"duration", true, false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].DurationSeconds++ }},
+		{"disc", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].Disc++ }},
+		{"position", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].Position++ }},
+		{"inferred", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].PositionInferred = true }},
+		{"identifier", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].Identifiers["mb_recording"] = []string{"new"} }},
+		{"cue", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].CueSheetPath = "a.cue" }},
+		{"cue_index", true, false, false, func(e *catalog.CurationEvidence) { v := 15; e.Tracks[0].CueIndexFrames = &v }},
+		{"cue_end", true, false, false, func(e *catalog.CurationEvidence) { v := 55; e.Tracks[0].CueEndFrames = &v }},
+		{"cue_parent", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].ParentFile = "a.flac" }},
+		{"cue_isrc", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].CueISRC = "new" }},
+		{"track_link", true, false, false, func(e *catalog.CurationEvidence) { e.Tracks[0].ExternalID = "new" }},
+		{"local_cover", false, true, false, func(e *catalog.CurationEvidence) { e.LocalArtwork = true }},
+		{"external_cover", false, true, false, func(e *catalog.CurationEvidence) { e.ExternalArtwork = true }},
+		{"cover_file", false, true, false, func(e *catalog.CurationEvidence) { e.ArtworkFile = true }},
+		{"local_lyrics", false, false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].LocalLyrics = true }},
+		{"external_lyrics", false, false, true, func(e *catalog.CurationEvidence) { e.Tracks[0].ExternalLyrics = true }},
+		{"release_marker", true, false, false, func(e *catalog.CurationEvidence) {
 			e.Suppressions = []catalog.CurationSuppression{{TargetType: "release", TargetID: e.ID, Subject: "external_link", ValueHash: "a"}}
 		}},
-		{"cover_marker", true, false, func(e *catalog.CurationEvidence) {
+		{"cover_marker", false, true, false, func(e *catalog.CurationEvidence) {
 			e.Suppressions = []catalog.CurationSuppression{{TargetType: "release", TargetID: e.ID, Subject: "artwork_source", ValueHash: "a"}}
 		}},
-		{"lyrics_marker", false, true, func(e *catalog.CurationEvidence) {
+		{"lyrics_marker", false, false, true, func(e *catalog.CurationEvidence) {
 			e.Suppressions = []catalog.CurationSuppression{{TargetType: "track", TargetID: e.Tracks[0].ID, Subject: "lyrics_source", ValueHash: "a"}}
 		}},
 	} {
@@ -86,7 +87,7 @@ func TestSubjectDigests(t *testing.T) {
 			}
 			tc.change(&e)
 			updated := all(e)
-			for i, wantChanged := range []bool{true, tc.artwork, tc.lyrics} {
+			for i, wantChanged := range []bool{tc.release, tc.artwork, tc.lyrics} {
 				if (updated[i] != base[i]) != wantChanged {
 					t.Errorf("主题 %d 摘要变化期望 %v", i, wantChanged)
 				}

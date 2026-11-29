@@ -334,7 +334,7 @@ func TestSourceLogPrivacy(t *testing.T) {
 func TestSharedOutboundInterval(t *testing.T) {
 	var clock atomic.Int64
 	stamp := func() time.Time { return time.Unix(0, clock.Load()) }
-	const interval = time.Second
+	const interval = 1100 * time.Millisecond
 	if Declaration().MinInterval != interval {
 		t.Fatalf("声明的最小间隔 %s", Declaration().MinInterval)
 	}

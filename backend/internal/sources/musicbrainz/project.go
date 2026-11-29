@@ -17,6 +17,9 @@ func (g Entity) GroupMetadata() sources.Group {
 
 func release(e Entity, complete bool) sources.Release {
 	r := sources.Release{ID: e.ID, Title: e.Title, Disambiguation: e.Disambiguation, Artists: credits(e.ArtistCredit), Date: e.Date, Country: e.Country, Barcode: e.Barcode, Status: e.Status, Complete: complete}
+	if e.TrackCount != nil {
+		r.TotalTracks = *e.TrackCount
+	}
 	if g := e.ReleaseGroup; g != nil {
 		r.Group = g.GroupMetadata()
 	}

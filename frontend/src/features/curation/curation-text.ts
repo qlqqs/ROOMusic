@@ -341,6 +341,7 @@ export const matchMethodText: Record<string, string> = {
 const matchConflictTexts: Record<string, string> = {
   track_count: "曲数不同",
   media_count_mismatch: "碟数不同",
+  video_media_absent: "外部多出视频碟",
   position_conflict: "曲序对不上",
   inferred_positions: "曲号靠推断",
   flattened_discs: "多碟放在了一个文件夹",

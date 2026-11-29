@@ -195,10 +195,7 @@ func releaseCandidates(method string, releases []sources.Release) []Candidate {
 }
 
 func releaseCandidate(method string, r sources.Release) Candidate {
-	count := 0
-	for _, m := range r.Media {
-		count += max(m.TrackCount, len(m.Tracks))
-	}
+	count := mediaTrackCount(r.Media)
 	numbers := []string{}
 	for _, l := range r.Labels {
 		if l.CatalogNumber != "" && !slices.Contains(numbers, l.CatalogNumber) {

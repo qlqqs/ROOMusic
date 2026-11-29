@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -26,6 +27,20 @@ func ReleaseDigest(e catalog.CurationEvidence) string {
 		e.Corrected = maps.Clone(e.Corrected)
 		delete(e.Corrected, "album_type")
 	}
+	e.LocalArtwork, e.ExternalArtwork, e.ArtworkFile = false, false, false
+	e.Tracks = slices.Clone(e.Tracks)
+	for i := range e.Tracks {
+		e.Tracks[i].LocalLyrics, e.Tracks[i].ExternalLyrics = false, false
+	}
+	var markers []catalog.CurationSuppression
+	for _, marker := range e.Suppressions {
+		switch marker.Subject {
+		case "artwork", "artwork_source", "lyrics", "lyrics_source":
+		default:
+			markers = append(markers, marker)
+		}
+	}
+	e.Suppressions = markers
 	return operations.Fingerprint(e)
 }
 

@@ -20,6 +20,77 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
+func TestPostgreSQLProgramVideoDiscSnapshot(t *testing.T) {
+	f := newShelvedPendingFixture(t, "release_match")
+	ctx := t.Context()
+	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
+	r := f.remote
+	r.Complete = true
+	r.Group.Title, r.Group.PrimaryType = r.Title, "Album"
+	r.Media[0].Tracks[0].Title, r.Media[0].Tracks[1].Title = "曲1", "曲2"
+	t1, t2 := r.Media[0].Tracks[0], r.Media[0].Tracks[1]
+	t2.Position = 1
+	r.Media = []sources.Medium{
+		{Position: 1, Format: "CD", TrackCount: 1, Tracks: []sources.Track{t1}},
+		{Position: 2, Format: "DVD", TrackCount: 1},
+		{Position: 3, Format: "CD", TrackCount: 1, Tracks: []sources.Track{t2}},
+	}
+	secondDisc := uuid.New()
+	f.exec(t, `INSERT INTO media(id,release_id,position,title) VALUES($1,$2,2,'合成第二碟')`, secondDisc, f.releaseID)
+	f.exec(t, `UPDATE tracks SET medium_id=$2,disc_number=2,position=1 WHERE title='曲2'
+		AND medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID, secondDisc)
+	f.exec(t, `UPDATE tracks SET duration_seconds=100 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.releaseID)
+	f.exec(t, `UPDATE releases SET curation_confirmed=true,barcode=$2 WHERE id=$1`, f.releaseID, r.Barcode)
+	f.refreshLayers(t, f.releaseID)
+	evidence, err := f.writer.LoadCurationEvidence(ctx, []string{f.releaseID})
+	requirePendingRefreshOK(t, err)
+	local := evidence[f.releaseID].SortedTracks()
+	if len(local) != 2 || local[0].Disc != 1 || local[1].Disc != 2 {
+		t.Fatalf("本地夹具应为两张音频碟，实际 %+v", local)
+	}
+	raw := []byte(fmt.Sprintf(`{"id":%q,"title":%q,"barcode":%q,"media":[
+		{"position":1,"format":"CD","track-count":1,"tracks":[{"id":%q,"title":"曲1","position":1,"number":"1","length":100000,"recording":{"id":%q}}]},
+		{"position":2,"format":"DVD","track-count":1},
+		{"position":3,"format":"CD","track-count":1,"tracks":[{"id":%q,"title":"曲2","position":1,"number":"1","length":100000,"recording":{"id":%q}}]}]}`,
+		r.ID, r.Title, r.Barcode, t1.ID, t1.RecordingID, t2.ID, t2.RecordingID))
+	values, err := musicbrainz.ReleaseFieldValues(raw, map[string]string{t1.ID: local[0].ID, t2.ID: local[1].ID}, catalog.NormalizeAlbumTypes)
+	requirePendingRefreshOK(t, err)
+	snapshotDiscs := map[string]string{}
+	for _, value := range values {
+		if value.Field == "disc_number" {
+			snapshotDiscs[value.TrackID] = string(value.Value)
+		}
+	}
+	if len(snapshotDiscs) != 2 || snapshotDiscs[local[0].ID] != "1" || snapshotDiscs[local[1].ID] != "3" {
+		t.Fatalf("快照 disc_number 应为 JSON 数字 1、3，实际 %q", snapshotDiscs)
+	}
+	snapshot := uuid.New()
+	f.exec(t, `INSERT INTO external_snapshots(id,source,entity_type,entity_id,request,body,fetched_at)
+		VALUES($1,'musicbrainz','release',$2,'/synthetic',$3,now())`, snapshot, r.ID, raw)
+	finder := &editionQueryFixture{byBarcode: editionPage(r)}
+	gate := curation.NewSources(f.db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: finder, Recordings: finder})
+	worker := NewWorker(f.db, f.writer, gate, func(context.Context) (bool, error) { return false, nil }, nil, Options{})
+	requirePendingRefreshOK(t, worker.refreshQueueProjection(ctx))
+	requirePendingRefreshOK(t, worker.walk(ctx, false, nil, false))
+	var level, external string
+	var uncertain, videoDifference bool
+	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT level,external_id,version_uncertain,
+		'video_media_absent'=ANY(accepted_differences) FROM curation_edition_matches WHERE release_id=$1`, f.releaseID).
+		Scan(&level, &external, &uncertain, &videoDifference))
+	if level != "release" || external != r.ID || uncertain || !videoDifference {
+		t.Errorf("应认到具体版本且仅记录视频碟差异，实际层级 %q、版本 %q、版本存疑=%t、视频差异=%t",
+			level, external, uncertain, videoDifference)
+	}
+	for i, track := range local {
+		var got string
+		err := f.db.QueryRowContext(ctx, `SELECT value::text FROM track_external_values
+			WHERE track_id=$1 AND source='musicbrainz' AND field='disc_number' AND snapshot_id=$2`, track.ID, snapshot).Scan(&got)
+		if want := fmt.Sprint(i + 1); err != nil || got != want {
+			t.Errorf("快照碟号 %s 应写为音频序号 %s，实际 %q，错误 %v", snapshotDiscs[track.ID], want, got, err)
+		}
+	}
+}
+
 func TestPostgreSQLFieldProjectionMusicBrainzBackfillFromCache(t *testing.T) {
 	f := newPendingRefreshFixture(t)
 	ctx := t.Context()

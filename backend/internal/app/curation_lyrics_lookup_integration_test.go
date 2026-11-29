@@ -17,18 +17,75 @@ type lyricsSearchProgramSource struct {
 	query sources.LyricsQuery
 	items []sources.Lyrics
 	hits  int
+	calls int
 }
 
-func (*lyricsSearchProgramSource) LyricsFor(context.Context, sources.LyricsQuery) (sources.Lyrics, error) {
+func (s *lyricsSearchProgramSource) LyricsFor(context.Context, sources.LyricsQuery) (sources.Lyrics, error) {
+	s.calls++
 	return sources.Lyrics{}, sources.ErrNotFound
 }
 
 func (s *lyricsSearchProgramSource) SearchLyrics(_ context.Context, q sources.LyricsQuery) ([]sources.Lyrics, error) {
+	s.calls++
 	if q != s.query {
 		return nil, sources.ErrNotFound
 	}
 	s.hits++
 	return s.items, nil
+}
+
+func TestPostgreSQLCurationLyricsInstrumentalWithdrawal(t *testing.T) {
+	f := newProgramFixture(t)
+	f.enable(t)
+	remote := &lyricsSearchProgramSource{}
+	f.gate = curation.NewSources(f.application.database,
+		curation.SourceRegistration{Declaration: lrclib.Declaration(), Lyrics: remote}).WithScanCheck(f.scanCheck)
+	app := f.application
+	instrumental, _ := externalTrack(t, app, f.a)
+	const localLyrics = "[00:01]本地保留的歌词"
+	mustExec(t, app, `UPDATE tracks SET title='回声 (Instrumental) (Early Take)',duration_seconds=100 WHERE id=$1`, instrumental)
+	refreshFixtureLayers(t, app, f.a)
+	applyExternalLyrics(t, f.writer, externalLyricsRequest(instrumental))
+	mustExec(t, app, `UPDATE tracks SET lyrics=$2,lyrics_source='lrc_file' WHERE id=$1`, instrumental, localLyrics)
+	refreshFixtureLayers(t, app, f.a)
+	ordinaryRelease, _ := insertGroupedRelease(t, app, f.rootID,
+		groupedRelease{title: "合成普通发行", artist: "合成乐队", tracks: []string{"present"}})
+	ordinary, _ := externalTrack(t, app, ordinaryRelease)
+	mustExec(t, app, `UPDATE tracks SET title='普通曲目',duration_seconds=100 WHERE id=$1`, ordinary)
+	refreshFixtureLayers(t, app, ordinaryRelease)
+	evidence, err := f.writer.LoadCurationEvidence(t.Context(), []string{f.a, ordinaryRelease})
+	requireCurationOK(t, err)
+	if tracks := evidence[f.a].Tracks; len(tracks) != 1 || !tracks[0].LocalLyrics || !tracks[0].ExternalLyrics {
+		t.Fatalf("器乐曲夹具应同时存在本地与外部歌词，实际 %+v", tracks)
+	}
+	if tracks := evidence[ordinaryRelease].Tracks; len(tracks) != 1 || tracks[0].LocalLyrics || tracks[0].ExternalLyrics {
+		t.Fatalf("普通曲夹具应缺歌词，实际 %+v", tracks)
+	}
+	for _, tc := range []struct {
+		release, track, status string
+	}{
+		{f.a, instrumental, "done"},
+		{ordinaryRelease, ordinary, "no_match"},
+	} {
+		e := evidence[tc.release]
+		requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, curation.WorkState{
+			Subject: "lyrics", TargetID: tc.track, RuleVersion: program.LyricsRuleVersion, Status: tc.status,
+			InputDigest: program.LyricsDigest(e, e.Tracks[0]), Generation: 5, Attempts: 2, Result: json.RawMessage(`{}`),
+		}))
+	}
+	before := f.stateFor(t, "lyrics", ordinary)
+	f.run(t)
+	f.assertCount(t, 0, `SELECT count(*) FROM track_external_lyrics WHERE track_id=$1`, instrumental)
+	f.assertCount(t, 0, `SELECT count(*) FROM curation_suppressions WHERE target_id=$1 AND subject IN ('lyrics','lyrics_source')`, instrumental)
+	f.assertCount(t, 1, `SELECT count(*) FROM tracks WHERE id=$1 AND lyrics=$2 AND lyrics_source='lrc_file'`, instrumental, localLyrics)
+	requireExternalLyricsHTTP(t, app, &f.admin, instrumental, "external", "synced",
+		[]map[string]any{{"start_ms": 1000, "text": "本地保留的歌词"}})
+	after := f.stateFor(t, "lyrics", ordinary)
+	if remote.calls != 0 || after.Status != before.Status || after.RuleVersion != before.RuleVersion ||
+		after.InputDigest != before.InputDigest || after.Generation != before.Generation || after.Attempts != before.Attempts {
+		t.Errorf("撤下器乐曲外部歌词不应发出歌词查询或重处理普通曲，调用 %d 次，普通曲状态 %+v → %+v",
+			remote.calls, before, after)
+	}
 }
 
 func TestPostgreSQLCurationLyricsRuleUpgrade(t *testing.T) {
@@ -76,7 +133,7 @@ func TestPostgreSQLCurationLyricsRuleUpgrade(t *testing.T) {
 			f.run(t)
 
 			after := f.stateFor(t, "lyrics", track)
-			if after.Status != tc.wantStatus || after.RuleVersion != 102 || after.Generation != previous.Generation+1 ||
+			if after.Status != tc.wantStatus || after.RuleVersion != program.LyricsRuleVersion || after.Generation != previous.Generation+1 ||
 				after.Attempts != previous.Attempts+1 || remote.hits != 1 {
 				t.Fatalf("旧版状态 %+v，重查后 %+v，命中请求 %d，期望以版本 102 重查一次并得到 %s", previous, after, remote.hits, tc.wantStatus)
 			}

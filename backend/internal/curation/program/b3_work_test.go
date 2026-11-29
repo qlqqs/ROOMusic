@@ -33,7 +33,7 @@ func TestB3FingerprintNeedsWork(t *testing.T) {
 							if !needsWork(subject, state, digest, now, available) {
 								t.Error("旧版歌词规则未登记重查")
 							}
-							state.RuleVersion = 102
+							state.RuleVersion = LyricsRuleVersion
 						}
 						if needsWork(subject, state, digest, now, available) {
 							t.Errorf("指纹可用性重开了 %s", subject)

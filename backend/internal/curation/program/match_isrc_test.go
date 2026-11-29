@@ -175,6 +175,86 @@ func TestAlbumISRCMajorityExcludedBelowFourTracks(t *testing.T) {
 	}
 }
 
+func TestAlbumISRCIncompleteMediaSummary(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		total         int
+		changedLayout bool
+	}{
+		{name: "完整详情吻合", total: 8},
+		{name: "完整详情碟形不同", total: 8, changedLayout: true},
+		{name: "旧缓存没有发行总曲数"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, r := isrcAlbumFixture(8)
+			albumOnDiscs(&e, &r, 2, 2, 2, 2)
+			if tc.changedLayout {
+				second, third := &r.Media[1], &r.Media[2]
+				third.Tracks = slices.Insert(slices.Clone(third.Tracks), 0, second.Tracks[1])
+				for i := range third.Tracks {
+					third.Tracks[i].Position = i + 1
+				}
+				second.Tracks = second.Tracks[:1]
+				second.TrackCount, third.TrackCount = 1, 3
+			}
+			r.TotalTracks = 8
+			f := isrcAlbumProbe(e, r)
+			recordingsFor := f.recordingsFor
+			summary := r
+			summary.Complete, summary.TotalTracks = false, tc.total
+			summary.Media = []sources.Medium{{Position: 1, Format: "CD", TrackCount: 2}}
+			if tc.total == 0 {
+				var old sources.Release
+				raw, err := json.Marshal(summary)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var keys map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &keys); err != nil {
+					t.Fatal(err)
+				}
+				if _, hasTotal := keys["TotalTracks"]; hasTotal {
+					t.Fatalf("旧缓存夹具应省略发行总曲数，实际 %s", raw)
+				}
+				if err := json.Unmarshal(raw, &old); err != nil {
+					t.Fatal(err)
+				}
+				summary = old
+			}
+			candidate := releaseCandidate("isrc", summary)
+			if wrong, known := searchShape(localDiscCounts(e), len(e.Tracks), candidate); wrong || known {
+				t.Errorf("仅列出第一碟时碟形应为未知，实际排除=%t、已知=%t", wrong, known)
+			}
+			f.recordingsFor = func(q curation.RecordingSearch) []sources.Recording {
+				rows := recordingsFor(q)
+				for i := range rows {
+					rows[i].Releases = []sources.Release{summary}
+				}
+				return rows
+			}
+			got, err := Match(t.Context(), e, f, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(f.calls, "release:"+r.ID) {
+				t.Fatalf("应读取完整发行详情，实际调用 %v", f.calls)
+			}
+			if tc.changedLayout {
+				wantMatch(t, got, "uncertain", "track_count")
+				if got.Release != nil || got.GroupID != "" || len(got.Pairs) != 0 {
+					t.Fatalf("详情碟形冲突时不应认上，实际 %+v", got)
+				}
+			} else {
+				wantMatch(t, got, "matched")
+				if got.Method != "isrc" || got.Level != "release" || got.Release == nil || got.Release.ID != r.ID ||
+					len(got.Pairs) != len(e.Tracks) {
+					t.Fatalf("应从 ISRC 详情认到具体版本和八首曲目，实际 %+v", got)
+				}
+			}
+		})
+	}
+}
+
 func TestAlbumISRCMajoritySelectedParity(t *testing.T) {
 	e, r := isrcAlbumFixture(12, 10, 11)
 	e.Title, e.GroupChangeSource = "复刻系列："+r.Title, "manual"

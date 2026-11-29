@@ -13,13 +13,12 @@ func IdentityDigest(e catalog.CurationEvidence) string { return curation.Release
 func GapDigest(e catalog.CurationEvidence) string {
 	type trackGap struct {
 		ID                                                               string
-		TitleMissing, ArtistMissing, LocalLyrics, ExternalLyrics         bool
+		TitleMissing, ArtistMissing                                      bool
 		TitleCorrected, ArtistCorrected, TitleAutomatic, ArtistAutomatic bool
 	}
 	gaps := struct {
 		GapOrder                                                        [4]int
 		Title, Artist, AlbumArtist, Year, Label, CatalogNumber, Barcode bool
-		LocalArtwork, ExternalArtwork, ArtworkFile                      bool
 		Corrected, Automatic                                            map[string]bool
 		Tracks                                                          []trackGap
 		Markers                                                         []catalog.CurationSuppression
@@ -27,13 +26,11 @@ func GapDigest(e catalog.CurationEvidence) string {
 		GapOrder: e.GapOrder(), Title: e.Authenticity["title"] == metadata.Inferred || e.TitlePlaceholder || e.Title == "", Artist: e.SelectedArtistAuth() == metadata.Inferred || e.ArtistPlaceholder || albumArtist(e) == "",
 		AlbumArtist: e.AlbumArtist == "", Year: e.Year == 0, Label: e.Label == "",
 		CatalogNumber: e.CatalogNumber == "" && !e.CatalogNumberIsMCN, Barcode: len(e.Barcodes) == 0,
-		LocalArtwork: e.LocalArtwork, ExternalArtwork: e.ExternalArtwork, ArtworkFile: e.ArtworkFile,
 		Corrected: e.Corrected, Automatic: e.Automatic,
 	}
 	for _, t := range e.Tracks {
 		gaps.Tracks = append(gaps.Tracks, trackGap{
 			ID: t.ID, TitleMissing: t.Title == "" || t.TitlePlaceholder || t.TitleInferred, ArtistMissing: t.Artist == "" || t.ArtistPlaceholder,
-			LocalLyrics: t.LocalLyrics, ExternalLyrics: t.ExternalLyrics,
 			TitleCorrected: t.TitleCorrected, ArtistCorrected: t.ArtistCorrected, TitleAutomatic: t.TitleAutomatic, ArtistAutomatic: t.ArtistAutomatic,
 		})
 	}

@@ -142,11 +142,20 @@ func TestPostgreSQLCurationLegacyReleaseBaseline(t *testing.T) {
 }
 
 func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
+	const correctedTitle = "模型从目录校正的专辑"
 	f := newProgramFixture(t)
 	f.enable(t)
 	f.sourceEnabled(t, "lrclib", false)
 	track, _ := externalTrack(t, f.application, f.a)
-	mustExec(t, f.application, `UPDATE releases SET year=NULL WHERE id=$1`, f.a)
+	second, third := uuid.New(), uuid.New()
+	mustExec(t, f.application, `UPDATE releases SET year=NULL,relative_directory=$2 WHERE id=$1`, f.a, correctedTitle)
+	mustExec(t, f.application, `UPDATE tracks SET relative_path=$2 WHERE id=$1`, track, correctedTitle+"/01.flac")
+	mustExec(t, f.application, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,
+		source_root_id,relative_path,source_status,observed_at,source_kind,source_identity)
+		SELECT extra.id,t.medium_id,extra.position,'合成曲目 '||extra.position,t.artist,t.disc_number,
+			t.source_root_id,$4::text||'/'||extra.position||'.flac','present',now(),'physical',extra.id::text
+		FROM tracks t CROSS JOIN (VALUES($2::uuid,2),($3::uuid,3)) extra(id,position) WHERE t.id=$1`,
+		track, second, third, correctedTitle)
 	refreshFixtureLayers(t, f.application, f.a)
 	f.run(t)
 	assertUnmatched := func(t *testing.T) curation.WorkState {
@@ -174,11 +183,9 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 			refreshFixtureLayers(t, f.application, f.a)
 		}},
 		{"歌词", func(t *testing.T) {
-			_, err := f.writer.ApplyLyrics(t.Context(), curation.LyricsRequest{
-				TrackID: track, Text: "合成外部歌词", Source: curation.Source{Kind: "source", Provider: "lrclib"},
-				ExternalID: "42", Key: uuid.New(), RequestID: "gap-lyrics",
-			})
-			requireCurationOK(t, err)
+			for _, id := range []string{track, second, third} {
+				applyExternalLyrics(t, f.writer, externalLyricsRequest(id))
+			}
 		}},
 		{"年份", func(t *testing.T) {
 			mustExec(t, f.application, `UPDATE releases SET year=2023 WHERE id=$1`, f.a)
@@ -187,14 +194,23 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.change(t)
+			calls := maps.Clone(f.source.calls)
 			f.clock.advance(t, 6*time.Hour)
 			got := assertUnmatched(t)
-			if got.IdentityDigest != previous.IdentityDigest || got.GapDigest == previous.GapDigest ||
-				got.InputDigest == previous.InputDigest || got.Generation != previous.Generation+1 ||
-				got.Attempts != previous.Attempts+1 || f.source.calls["SearchReleases"] != searches+searchesPerIdentification {
-				t.Errorf("缺口和完整摘要变化应重新查询，之前 %+v，之后 %+v，调用 %v", previous, got, f.source.calls)
+			if tc.name == "年份" {
+				searches += searchesPerIdentification
+				if got.GapDigest == previous.GapDigest || got.InputDigest == previous.InputDigest ||
+					got.Generation != previous.Generation+1 || got.Attempts != previous.Attempts+1 {
+					t.Errorf("年份变化应重新识别，之前 %+v，之后 %+v", previous, got)
+				}
+			} else if got.InputDigest != previous.InputDigest ||
+				got.Generation != previous.Generation || got.Attempts != previous.Attempts || !maps.Equal(calls, f.source.calls) {
+				t.Errorf("媒体变化后识别状态及外部调用应保持，之前 %+v，之后 %+v，调用 %v → %v",
+					previous, got, calls, f.source.calls)
 			}
-			searches += searchesPerIdentification
+			if got.IdentityDigest != previous.IdentityDigest || f.source.calls["SearchReleases"] != searches {
+				t.Errorf("识别摘要或搜索次数不符，之前 %+v，之后 %+v，调用 %v", previous, got, f.source.calls)
+			}
 			previous = got
 		})
 	}
@@ -204,7 +220,6 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 		id    string
 	}{
 		{"标题", `UPDATE releases SET title='新扫描标题' WHERE id=$1`, f.a},
-
 		{"曲目整秒时长", `UPDATE tracks SET duration_seconds=111 WHERE id=$1`, track},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,6 +235,26 @@ func TestPostgreSQLCurationGapAndIdentityChanges(t *testing.T) {
 			previous = got
 		})
 	}
+	t.Run("模型修正专辑名", func(t *testing.T) {
+		projectCorrections(t, f.application, f.a)
+		run, item := claimCorrection(t, f.writer)
+		if len(item.Releases) != 1 || item.Releases[0].ID != f.a {
+			t.Fatalf("应领取待核对的同一发行，实际 %+v", item.Releases)
+		}
+		completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item, correctionPathAlbum(item.Releases[0]))
+		if title := programString(t, f.application, `SELECT title FROM release_effective WHERE id=$1`, f.a); title != correctedTitle {
+			t.Fatalf("模型修正后的专辑名为 %q，期望 %q", title, correctedTitle)
+		}
+		f.clock.advance(t, 6*time.Hour)
+		got := assertUnmatched(t)
+		if got.InputDigest == previous.InputDigest || got.FileDigest != previous.FileDigest ||
+			got.Generation != previous.Generation+1 || got.Attempts != previous.Attempts+1 ||
+			f.source.calls["SearchReleases"] != searches+searchesPerIdentification {
+			t.Errorf("模型修正专辑名应重查一次，之前 %+v，之后 %+v，调用 %v", previous, got, f.source.calls)
+		}
+		searches += searchesPerIdentification
+		previous = got
+	})
 	mustExec(t, f.application, `UPDATE tracks SET source_modified_at=now() WHERE id=$1`, track)
 	f.clock.advance(t, 6*time.Hour)
 	got := assertUnmatched(t)

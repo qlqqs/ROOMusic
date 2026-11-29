@@ -164,7 +164,14 @@ func (w *Worker) evaluate(ctx context.Context, u *unit, e catalog.CurationEviden
 	case "lyrics":
 		for _, t := range e.Tracks {
 			if t.ID == u.id {
-				out.status, err = w.applyLyrics(ctx, u, e, t)
+				if lyricsWithdrawal(t) {
+					out.status = "done"
+					err = u.write(ctx, "lyrics_withdrawal", func(batch, key string) error {
+						return w.writer.WithdrawLyrics(ctx, t.ID, batch, key)
+					})
+				} else {
+					out.status, err = w.applyLyrics(ctx, u, e, t)
+				}
 				break
 			}
 		}
@@ -401,9 +408,6 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 	}
 	if postDigest != state.InputDigest || state.Subject == "release" && postIdentity != state.IdentityDigest {
 		expected := *e
-		if state.Subject == "release" {
-			expected = withAddedMedia(expected, fresh)
-		}
 		switch {
 		case state.Subject == "release" && out.status == "matched":
 			expected = afterMatch(expected, fresh, out)
@@ -416,7 +420,6 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 		}
 	}
 	state.InputDigest = postDigest
-	var related *curation.WorkState
 	if state.Subject == "release" {
 		releaseDigests{postDigest, postIdentity, GapDigest(fresh), fresh.FileDigest}.record(&state)
 		state.Result = releaseResult(out)
@@ -431,15 +434,6 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 		if err := savePending(ctx, tx, fresh, state, out.match); err != nil {
 			return err
 		}
-	} else if s, ok := states.releases[e.ID]; ok && s.IdentityDigest != "" && s.IdentityDigest == IdentityDigest(fresh) &&
-		s.InputDigest == ReleaseDigest(*e) && s.InputDigest != ReleaseDigest(fresh) &&
-		ReleaseDigest(afterMedia(*e, fresh, state.Subject, state.TargetID)) == ReleaseDigest(fresh) {
-		// 同步媒体写后的缺口和完整指纹，保留识别结论。
-		inputs := releaseInputs(fresh)
-		if err := updateReleaseProjection(ctx, tx, fresh, &s, inputs, s.MatchRuleVersion); err != nil {
-			return err
-		}
-		related = &s
 	}
 	if state.Subject == "release" {
 		// 与模型结项沿用相同锁序，在待定项之后锁定工作状态并复核取证时的结论。
@@ -501,24 +495,8 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 	if state.Subject == "release" {
 		states.releases[e.ID] = state
 	}
-	if related != nil {
-		states.releases[e.ID] = *related
-	}
 	*e = fresh
 	return nil
-}
-
-// 独立媒体队列可以在识别期间补齐封面或歌词。撤销、删除和其它证据仍须重新取项。
-func withAddedMedia(before, after catalog.CurationEvidence) catalog.CurationEvidence {
-	before.ExternalArtwork = before.ExternalArtwork || after.ExternalArtwork
-	before.ArtworkFile = before.ArtworkFile || after.ArtworkFile
-	before.Tracks = slices.Clone(before.Tracks)
-	for i, t := range before.Tracks {
-		if i < len(after.Tracks) && t.ID == after.Tracks[i].ID {
-			before.Tracks[i].ExternalLyrics = t.ExternalLyrics || after.Tracks[i].ExternalLyrics
-		}
-	}
-	return before
 }
 
 func afterMedia(before, after catalog.CurationEvidence, subject, id string) catalog.CurationEvidence {

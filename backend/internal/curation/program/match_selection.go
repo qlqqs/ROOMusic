@@ -233,7 +233,8 @@ func (m *ModelMatcher) checkSelectedAlbum(ctx context.Context, e, proof catalog.
 	candidate := match.Candidates[0]
 	r := candidate.Release
 	confirmedGroup := false
-	if candidate.TrackCount == len(e.Tracks) {
+	media, _ := matchMedia(*r, len(e.DiscPositions()))
+	if mediaTrackCount(media) == len(e.Tracks) {
 		var err error
 		match, err = m.checkSelectedEdition(ctx, e, proof, snapshot, item, match)
 		if err != nil || match.Level == "release" {
