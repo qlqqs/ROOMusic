@@ -8,6 +8,7 @@
 - 接口都在 `/api/v1/admin/curation` 下，管理员、同源，写入带 UUID `Idempotency-Key`；收据按管理员与键区分，同键不同命令或参数为 `409 idempotency_conflict`，重放返回首次结果。
 - 重做的工作排在平时新进来的工作之后，共用每日 token 上限。
 - 全库重扫进行中，三个独立的全部重做返回 `409 redo_running`（`details.run` 为进行中的运行）。
+- 管家工具：`get_redo_preview`、`redo_all_corrections`、`requery_all_releases`、`redo_unsettled_judgements`（入参 enum 只有 `unsettled`）。全部重判与全库重扫的开始、停止不登记，原因写在 `steward/apitools/exclusions.go`。
 
 ## 2. 全部重新修正
 
