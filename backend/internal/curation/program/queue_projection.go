@@ -136,13 +136,13 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		return err
 	}
 
+	if err = curation.ProjectCorrectionScopes(ctx, tx, ids, entries); err != nil {
+		return err
+	}
 	if err = curation.ReopenNoResultItems(ctx, tx, ids, MatchRuleVersion); err != nil {
 		return err
 	}
 	if err = curation.ProjectLocalItems(ctx, tx, ids, entries); err != nil {
-		return err
-	}
-	if err = curation.ProjectCorrectionScopes(ctx, tx, ids, entries); err != nil {
 		return err
 	}
 	missing, err := catalog.CurationMissingArtistLinks(ctx, tx, ids)

@@ -302,8 +302,14 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 		return err
 	}
 	entry, ok := fresh[e.ID]
-	if !ok || ReleaseDigest(entry) != s.InputDigest {
+	if !ok || entry.FileDigest != e.FileDigest {
 		return errReleaseChanged
+	}
+	if digest := ReleaseDigest(entry); digest != s.InputDigest {
+		wrote := markers["artist_links"] == "done" || markers["track_fields"] == "done" || merges && markers["release_merge"] == "done"
+		if !wrote || ReleaseDigest(*e) != s.InputDigest || ReleaseDigest(afterProjectedArtists(*e, entry)) != digest {
+			return errReleaseChanged
+		}
 	}
 	if artists && saved.Provider == "steward" && match.Release != nil {
 		entry, err = w.backfillFieldCredits(ctx, tx, entry, match.Release)

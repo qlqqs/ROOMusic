@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -420,7 +421,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 			if p.group.link {
 				expected.GroupExternalID = e.GroupExternalID
 			}
-			expected.Tracks = slices.Clone(expected.Tracks)
+			expected = afterProjectedArtists(expected, e)
 			if len(expected.Tracks) != len(e.Tracks) {
 				return staleItem()
 			}
@@ -592,8 +593,10 @@ type confirmedLocalNames struct {
 // 已采纳的匹配分多条受治理操作写入。快照只保存重放所需的候选、对应与可变证据，
 // 曲库路径等未改动证据重读后用原 input_digest 核对。
 type confirmedMatch struct {
-	FieldSnapshotID                                                          string     `json:"field_snapshot_id,omitempty"`
-	FieldSnapshotTime                                                        *time.Time `json:"field_snapshot_time,omitempty"`
+	FileDigest                                                               string            `json:"file_digest,omitempty"`
+	OriginalScanArtists                                                      map[string]string `json:"original_scan_artists,omitempty"`
+	FieldSnapshotID                                                          string            `json:"field_snapshot_id,omitempty"`
+	FieldSnapshotTime                                                        *time.Time        `json:"field_snapshot_time,omitempty"`
 	Match                                                                    MatchResult
 	Links                                                                    []curation.LinkIntent
 	External                                                                 curation.ExternalSummary
@@ -609,7 +612,7 @@ type confirmedMatch struct {
 
 func (p MatchPlan) ConfirmationSnapshot() ([]byte, error) {
 	e := p.write.evidence
-	s := confirmedMatch{Match: p.match, Links: p.write.links.Links, External: p.write.links.External,
+	s := confirmedMatch{FileDigest: e.FileDigest, Match: p.match, Links: p.write.links.Links, External: p.write.links.External,
 		GroupResult: p.write.group.result, JoinID: p.write.group.joinID, LinkGroup: p.write.group.link,
 		GroupID: e.GroupID, GroupExternalID: e.GroupExternalID, GroupChangeSource: e.GroupChangeSource,
 		ExternalID: e.ExternalID, ExternalGroupID: e.ExternalGroupID, ReleaseGroupMatchID: e.ReleaseGroupMatchID, Automatic: e.Automatic}
@@ -622,6 +625,12 @@ func (p MatchPlan) ConfirmationSnapshot() ([]byte, error) {
 	}
 	for _, track := range e.Tracks {
 		s.TrackExternalIDs = append(s.TrackExternalIDs, track.ExternalID)
+		if usesScanArtist(track) && metadata.CanonicalTrackArtist(track.Artist) != track.Artist {
+			if s.OriginalScanArtists == nil {
+				s.OriginalScanArtists = make(map[string]string)
+			}
+			s.OriginalScanArtists[track.ID] = track.Artist
+		}
 		if track.LocalTitle != "" || track.LocalArtist != "" {
 			if s.TrackLocalNames == nil {
 				s.TrackLocalNames = make(map[string]confirmedLocalNames)
@@ -645,7 +654,7 @@ func (m *ModelMatcher) ResumeConfirmation(ctx context.Context, item curation.Pen
 	if err != nil {
 		return MatchPlan{}, err
 	}
-	if len(fresh.Tracks) != len(s.TrackExternalIDs) || !allMatchLinks(fresh, s.Links) {
+	if (s.FileDigest != "" && fresh.FileDigest != s.FileDigest) || len(fresh.Tracks) != len(s.TrackExternalIDs) || !allMatchLinks(fresh, s.Links) {
 		return MatchPlan{}, staleItem()
 	}
 	before := fresh
@@ -659,6 +668,12 @@ func (m *ModelMatcher) ResumeConfirmation(ctx context.Context, item curation.Pen
 	for i, id := range s.TrackExternalIDs {
 		t := &before.Tracks[i]
 		t.ExternalID = id
+		if original, ok := s.OriginalScanArtists[t.ID]; ok {
+			if !usesScanArtist(*t) {
+				return MatchPlan{}, staleItem()
+			}
+			t.Artist, t.ScanArtist, t.EffectiveArtist = original, original, original
+		}
 		if names, ok := s.TrackLocalNames[t.ID]; ok {
 			t.LocalTitle, t.LocalArtist = names.Title, names.Artist
 		}

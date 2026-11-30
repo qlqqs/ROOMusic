@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -253,6 +254,9 @@ func (r *RedoRunner) cancelStage(ctx context.Context, tx *sql.Tx, row *redoRow) 
 			return r.scans.CancelFullScan(ctx, tx, *row.scanID)
 		}
 	case "corrections":
+		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET redo_requested_at=NULL WHERE redo_requested_at=$1`, row.stamp)
 	case "query":
 		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET redo_requested_at=NULL,manual_requested_at=NULL,

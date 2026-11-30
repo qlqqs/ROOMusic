@@ -267,6 +267,107 @@ func TestPostgreSQLSampledModelMatchRecheck(t *testing.T) {
 	})
 }
 
+func TestPostgreSQLSampledModelMatchJointCredit(t *testing.T) {
+	const scanArtist = "Wiener Philharmoniker / Andris Nelsons"
+	const projectedArtist = "Andris Nelsons / Wiener Philharmoniker"
+	for _, name := range []string{"保存时重排扫描署名", "计划后替换文件", "计划后更改录音对应"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			f := newPendingRefreshFixture(t)
+			local, remote := nelsonsAlbum(6)
+			remote.ID = uuid.New()
+			release, ids := selectedAlbumInPostgres(t, f, local, &remote)
+			f.exec(t, `UPDATE releases SET album_artist=$2,catalog_number=$3,genres=ARRAY['Classical'] WHERE id=$1`, release, local.AlbumArtist, local.CatalogNumber)
+			f.exec(t, `UPDATE tracks SET artist=$2,content_fingerprint='original-content',source_size=100,
+ source_modified_at='2026-01-01T00:00:00Z' WHERE id=ANY($1::uuid[])`, ids, scanArtist)
+			track, recording := ids[0], remote.Media[0].Tracks[0].RecordingID
+			f.exec(t, `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
+ VALUES($1,'musicbrainz','track',$2,$3,'search','certain')`, uuid.New(), track, recording)
+			f.refreshLayers(t, release)
+			_, err := f.writer.SetSettings(ctx, f.adminID, true)
+			requirePendingRefreshOK(t, err)
+			e := selectedEvidence(t, f, release)
+			if e.AlbumArtist != scanArtist || len(e.Tracks) != 6 {
+				t.Fatalf("应加载多值专辑署名和六轨，实际署名 %q、曲数 %d", e.AlbumArtist, len(e.Tracks))
+			}
+			for _, tr := range e.Tracks {
+				if tr.ScanArtist != scanArtist || tr.Artist != scanArtist || tr.ArtistCorrected || tr.ArtistAutomatic {
+					t.Fatalf("曲目 %s 应使用原扫描合署，实际扫描 %q、取值 %q、人工=%t、模型=%t",
+						tr.ID, tr.ScanArtist, tr.Artist, tr.ArtistCorrected, tr.ArtistAutomatic)
+				}
+			}
+			background, finder := matchRecordingNamesByFingerprint(t, e, remote)
+			wantSoftAlbumMatch(t, background, "release_group", remote.Group.ID, "title_artist_mismatch", "catalog_mismatch")
+			gate := curation.NewSources(f.db, curation.SourceRegistration{
+				Declaration: musicbrainz.Declaration(), Releases: finder, Recordings: finder,
+			})
+			pending := pendingMatchEvidence(e, "acoustid")
+			pending["match_snapshot"] = background.Snapshot
+			requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, curation.PendingItem{
+				TargetID: release, Kind: "release_match", Status: "waiting_model", RuleVersion: StoredRuleVersion, MatchRuleVersion: MatchRuleVersion,
+				InputDigest: ReleaseDigest(e), Evidence: jsonValue(pending), Candidates: jsonValue(releaseCandidates("acoustid", []sources.Release{remote})),
+			}))
+			claimed := f.claim(t, release, "release_match")
+			matcher := NewModelMatcher(f.db, f.writer, gate)
+			plan, err := matcher.Plan(ctx, claimed, remote.ID)
+			requirePendingRefreshOK(t, err)
+			if !plan.Verification.Direct || plan.match.Level != "release_group" || plan.match.GroupID != remote.Group.ID ||
+				plan.match.Snapshot.Method != "acoustid" || len(plan.match.Snapshot.RecordingIDs) != 4 {
+				t.Fatalf("管家计划应由四首声纹直接证实发行组 %s，实际 %+v", remote.Group.ID, plan.match)
+			}
+			batch, err := f.writer.OpenBatch(ctx, "model")
+			requirePendingRefreshOK(t, err)
+			opt := ApplyOptions{Key: uuid.New(), Batch: batch.ID, PendingItemID: claimed.ID,
+				Source: curation.Source{Kind: "model", Provider: "synthetic", Basis: "合成录音抽样结果"}}
+			switch name {
+			case "计划后替换文件":
+				f.exec(t, `UPDATE tracks SET content_fingerprint='replacement-content',source_size=200 WHERE id=$1`, track)
+				if fresh := selectedEvidence(t, f, release); fresh.FileDigest == e.FileDigest || ReleaseDigest(fresh) != ReleaseDigest(e) {
+					t.Fatal("文件替换应改变文件摘要，并保留匹配输入摘要")
+				}
+			case "计划后更改录音对应":
+				replacement := uuid.New()
+				f.exec(t, `UPDATE external_links SET external_id=$2 WHERE source='musicbrainz' AND object_type='track' AND object_id=$1`, track, replacement)
+				if fresh := selectedEvidence(t, f, release); fresh.Tracks[0].ExternalID != replacement || fresh.FileDigest != e.FileDigest {
+					t.Fatal("录音对应应换成新编号，并保留文件摘要")
+				}
+			}
+			before := selectedAlbumStoredMatch(t, f)
+			applied, err := matcher.Apply(ctx, plan, opt)
+			if name != "保存时重排扫描署名" {
+				requireSelectedRejection(t, err, "item_stale")
+				if got := selectedAlbumStoredMatch(t, f); got != before {
+					t.Fatal("过期计划改变了已存对应、操作或整理状态")
+				}
+				return
+			}
+			requirePendingRefreshOK(t, err)
+			fresh := selectedEvidence(t, f, release)
+			for _, tr := range fresh.Tracks {
+				if tr.ScanArtist != projectedArtist || tr.Artist != projectedArtist {
+					t.Fatalf("曲目 %s 保存后应重排为 %q，实际扫描 %q、取值 %q", tr.ID, projectedArtist, tr.ScanArtist, tr.Artist)
+				}
+			}
+			state := selectedWorkState(t, f, release)
+			if fresh.ReleaseGroupMatchID != remote.Group.ID || fresh.ExternalID != "" || state.Status != "matched" {
+				t.Fatalf("应保存发行组 %s 和 matched 状态，实际组 %q、版 %q、状态 %q", remote.Group.ID, fresh.ReleaseGroupMatchID, fresh.ExternalID, state.Status)
+			}
+			var groupLinks, matchOperations int
+			var owner, level string
+			var uncertain bool
+			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT level,version_uncertain,operation_id::text,
+ (SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='release_group_match' AND object_id=$1),
+ (SELECT count(*) FROM operations WHERE operation_type='external_link' AND target_id=$1)
+ FROM curation_edition_matches WHERE release_id=$1 AND external_id=$2`, release, remote.Group.ID).
+				Scan(&level, &uncertain, &owner, &groupLinks, &matchOperations))
+			if level != "release_group" || !uncertain || owner != applied.OperationID || groupLinks != 1 || matchOperations != 1 {
+				t.Fatalf("应有唯一组对应和匹配操作 %s，且标记版本存疑，实际级别 %q、存疑=%t、操作 %q、对应数 %d、操作数 %d",
+					applied.OperationID, level, uncertain, owner, groupLinks, matchOperations)
+			}
+		})
+	}
+}
+
 func requireStoredSelectedMatch(t *testing.T, f pendingRefreshFixture, release, level, method, operationID string, links map[string]string) {
 	t.Helper()
 	ctx := t.Context()

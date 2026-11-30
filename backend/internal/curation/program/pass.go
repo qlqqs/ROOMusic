@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -531,6 +532,23 @@ func afterMatchFields(before, after catalog.CurationEvidence, fields map[string]
 	return before
 }
 
+func usesScanArtist(t catalog.CurationTrack) bool {
+	return !t.ArtistCorrected && !t.ArtistAutomatic && t.Artist == t.ScanArtist
+}
+
+// 艺人投影会按扫描署名恢复展示顺序。只认可从原扫描值到该计算结果的单向变化。
+func afterProjectedArtists(before, after catalog.CurationEvidence) catalog.CurationEvidence {
+	before.Tracks = slices.Clone(before.Tracks)
+	for i := range min(len(before.Tracks), len(after.Tracks)) {
+		t, fresh := &before.Tracks[i], after.Tracks[i]
+		if t.ID == fresh.ID && t.Artist != fresh.Artist && usesScanArtist(*t) && usesScanArtist(fresh) &&
+			metadata.CanonicalTrackArtist(t.Artist) == fresh.Artist {
+			t.Artist, t.ScanArtist, t.EffectiveArtist = fresh.Artist, fresh.Artist, fresh.Artist
+		}
+	}
+	return before
+}
+
 // 只允许本次匹配计划的新增对应、自动字段以及归入目标组改变摘要。
 // 输入若有其他变化，重新判定，避免把旧候选登记在新的输入上。
 func afterMatch(before, after catalog.CurationEvidence, out outcome) catalog.CurationEvidence {
@@ -556,7 +574,7 @@ func afterMatch(before, after catalog.CurationEvidence, out outcome) catalog.Cur
 	for _, req := range out.trackRequests {
 		trackFields[req.TrackID] = req.Fields
 	}
-	before.Tracks = slices.Clone(before.Tracks)
+	before = afterProjectedArtists(before, after)
 	for i := range before.Tracks {
 		t := &before.Tracks[i]
 		if i >= len(after.Tracks) || after.Tracks[i].ID != t.ID {

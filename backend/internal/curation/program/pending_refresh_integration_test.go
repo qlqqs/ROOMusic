@@ -236,21 +236,26 @@ func TestPostgreSQLCurationModelPlanAfterClaimRefresh(t *testing.T) {
 	requirePendingRefreshOK(t, worker.walk(ctx, false, nil, false))
 	after, err := curation.LoadWorkStates(ctx, f.db, "release", []string{release})
 	requirePendingRefreshOK(t, err)
-	if state := after[release]; state.Status != "unmatched" || state.InputDigest == claimed.InputDigest ||
-		state.GapDigest == before[release].GapDigest || state.IdentityDigest != before[release].IdentityDigest ||
-		state.Generation != before[release].Generation+1 || state.Attempts != before[release].Attempts+1 || finder.searches != 2 {
-		t.Errorf("完整证据变化应重新匹配，刷新前 %+v，刷新后 %+v，搜索 %d 次", before[release], state, finder.searches)
+	if prior, current := before[release], after[release]; current.Status != "unmatched" || current.InputDigest != prior.InputDigest ||
+		current.IdentityDigest != prior.IdentityDigest || current.GapDigest != prior.GapDigest || current.FileDigest != prior.FileDigest ||
+		current.Generation != prior.Generation || current.Attempts != prior.Attempts || finder.searches != 1 {
+		t.Errorf("逐曲歌词写入后应保留原摘要和匹配次数，刷新前 %+v，刷新后 %+v，搜索 %d 次", prior, current, finder.searches)
+	}
+	resolved, err := f.writer.PendingItem(ctx, claimed.ID)
+	requirePendingRefreshOK(t, err)
+	if resolved.Status != "resolved" || resolved.Resolution == nil || *resolved.Resolution != "superseded" {
+		t.Fatalf("页投影应以 superseded 结清旧识别项，实际 %+v", resolved)
 	}
 	items, err := f.writer.ClaimedItems(ctx, claimed.ConversationID)
 	requirePendingRefreshOK(t, err)
 	if len(items) != 0 {
-		t.Fatalf("旧会话仍持有已重判项：%+v", items)
+		t.Fatalf("旧会话仍持有已结清项：%+v", items)
 	}
 	var open int
 	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items
 		WHERE target_id=$1 AND kind='release_match' AND status<>'resolved'`, release).Scan(&open))
 	if open != 0 {
-		t.Fatalf("重新匹配后仍有 %d 个识别项", open)
+		t.Fatalf("页投影后仍有 %d 个未结清的识别项", open)
 	}
 	fresh := seed(after[release])
 	if fresh.ID == claimed.ID || fresh.InputDigest != after[release].InputDigest || fresh.IdentityDigest != claimed.IdentityDigest {

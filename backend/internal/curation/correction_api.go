@@ -96,6 +96,9 @@ func (w *Writer) CorrectionRedoCount(ctx context.Context) (int, error) {
 
 // QueueCorrectionRedo 与全库重扫的阶段推进共用事务，阶段按时间戳追踪待重做的已完成范围。
 func QueueCorrectionRedo(ctx context.Context, tx *sql.Tx, stamp time.Time) (sql.Result, error) {
+	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
+		return nil, err
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET
  status=CASE WHEN status='shelved' THEN 'waiting' ELSE status END,
  redo_requested_at=CASE WHEN status='done' THEN $1::timestamptz END,
@@ -117,10 +120,10 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 		return 0, operations.Invalid("invalid_id", "发行编号无效")
 	}
 	return w.retryWithReceipt(ctx, actor, key, "correction/"+release, func(tx *sql.Tx) (sql.Result, error) {
+		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
+			return nil, err
+		}
 		if release != "" {
-			if err := governance.LockCatalogWrites(ctx, tx); err != nil {
-				return nil, err
-			}
 			if err := ProjectCorrectionScopes(ctx, tx, []string{release}, nil); err != nil {
 				return nil, err
 			}
