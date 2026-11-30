@@ -66,7 +66,7 @@
 | 从官方应用投放（DLNA / AirPlay / Cast） | ✅ DLNA / AirPlay 1、2 / Cast | ❌ | ✅ AirPlay / Cast<br>DLNA 需官方插件 | ✅ AirPlay 1、2 / Cast | ✅ AirPlay / Cast |
 | 服务器提供 Subsonic 兼容接口 | ✅ | ✅ | ❌ | — | — |
 
-竞品按 2026-11-30 时的公开稳定版核对（Navidrome 0.65.0、Jellyfin 12.4、Roon 2.75.1、Plex Media Server 1.43.5 与 Plexamp 4.50.20），只认官方文档、官方代码与官方发布说明；Plexamp 一列包含管理曲库的 Plex Media Server。
+各产品按 2026-11-30 时的公开稳定版核对（Navidrome 0.65.0、Jellyfin 12.4、Roon 2.75.1、Plex Media Server 1.43.5 与 Plexamp 4.50.20），只认官方文档、官方代码与官方发布说明；Plexamp 一列包含管理曲库的 Plex Media Server。
 Navidrome、Jellyfin 只算内置功能，需另装的官方插件在格内注明。ROOMusic 的 AI 修正和对话需要先接入模型。发现有误请[提 issue](https://github.com/qlqqs/ROOMusic/issues)。
 
 ## 截图
