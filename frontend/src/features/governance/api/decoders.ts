@@ -354,6 +354,7 @@ const OPERATION_TYPES = [
   "model_correction",
   "model_correction_withdrawal",
   "curation_match_dismissal",
+  "verification_decision",
 ] as const;
 export type OperationType = (typeof OPERATION_TYPES)[number];
 
@@ -565,6 +566,12 @@ const matchDismissalChangesDecoder = d.object({
   snapshot_id: d.uuid(),
   reason: d.string({ max: 4000 }),
 });
+// 身份核对的结论：same 沿用关联或合并自己的记录，这里只有 different（记为不同）和 keep（保持现状）；理由是不可信文本。
+const verificationDecisionChangesDecoder = d.object({
+  kind: d.literal("verification_decision"),
+  verdict: d.oneOf(["different", "keep"] as const),
+  reason: d.string({ max: 4000 }),
+});
 
 // 艺人的治理（M5 ⑤，都不能撤销：合并的反向是拆开，改名的反向是再改名）。名字是当时的快照。
 const artistSnapshotDecoder = d.object({ id: d.uuid(), name: d.string() });
@@ -611,7 +618,8 @@ type OperationChanges =
   | d.Infer<typeof trackAutoInvalidationChangesDecoder>
   | d.Infer<typeof modelCorrectionChangesDecoder>
   | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>
-  | d.Infer<typeof matchDismissalChangesDecoder>;
+  | d.Infer<typeof matchDismissalChangesDecoder>
+  | d.Infer<typeof verificationDecisionChangesDecoder>;
 // 按 kind 选择解码器；未知的 kind 整体拒绝（后端新增操作类型时，样本契约测试先失败，在这里补上才算确认前端已经知道）。
 const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   const kind = typeof input === "object" && input !== null && "kind" in input ? input.kind : undefined;
@@ -642,6 +650,7 @@ const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   if (kind === "model_correction") return modelCorrectionChangesDecoder(input, path);
   if (kind === "model_correction_withdrawal") return modelCorrectionWithdrawalChangesDecoder(input, path);
   if (kind === "curation_match_dismissal") return matchDismissalChangesDecoder(input, path);
+  if (kind === "verification_decision") return verificationDecisionChangesDecoder(input, path);
   throw new d.DecodeError(`${path}.kind`, "不是已知的操作类型");
 };
 
@@ -1005,12 +1014,32 @@ const webIdentityDecoder = d.object({
   note: d.string({ max: 4000 }),
   citations: d.array(d.object({ url: d.string({ max: 2048 }), title: d.string({ max: 1000 }) }), { max: 50 }),
 });
+// 署名核对另带本地署名（local）与外部艺人（external），合并核对带双方署名 before/after；外部名字与理由是不可信文本。
 const verifyIdentityDecoder = d.object({
   kind: d.oneOf(["verify_artist_credit", "verify_artist_merge"] as const),
   pending_item_id: d.uuid(),
   state: d.oneOf(["undetermined", "shelved"] as const),
   artists: d.array(identityNameDecoder, { max: 20 }),
   release: d.nullable(d.object({ id: d.uuid(), group_id: d.uuid(), title: d.string() })),
+  local: d.optional(
+    d.object({
+      name: d.string({ max: 1000 }),
+      role: d.string({ max: 64 }),
+      track_title: d.optional(d.string({ max: 1000 })),
+    }),
+  ),
+  external: d.optional(
+    d.object({
+      provider: d.string({ max: 100 }),
+      artist_id: d.string({ max: 64 }),
+      primary_name: d.string({ max: 1000 }),
+      credit_name: d.optional(d.string({ max: 1000 })),
+      disambiguation: d.optional(d.string({ max: 1000 })),
+    }),
+  ),
+  before: d.optional(d.string({ max: 1000 })),
+  after: d.optional(d.string({ max: 1000 })),
+  decision_reason: d.optional(d.string({ max: 4000 })),
 });
 const identityCandidateDecoder = d.object({
   kind: d.literal("identity"),
@@ -1078,6 +1107,10 @@ export type ArtistAliasResultDTO = d.Infer<typeof aliasResultDecoder>;
 export type ArtistIgnoreResultDTO = d.Infer<typeof ignoreResultDecoder>;
 /** POST /admin/curation/exceptions/{id}/accept|decline：采纳带写入的操作，拒绝没有。 */
 export const decodeIdentityDecision = d.defineDecoder(d.object({ operation_ids: d.optional(d.array(d.uuid(), { max: 50 })) }));
+/** POST /admin/curation/verifications/{id}/decision：resolution 是落库的结论。 */
+export const decodeVerificationDecision = d.defineDecoder(
+  d.object({ operation_id: d.uuid(), pending_item_id: d.uuid(), resolution: d.oneOf(["same", "different", "kept"] as const) }),
+);
 export type ArtistCandidateDTO = d.Infer<typeof artistCandidateDecoder>;
 export type SameExternalCandidateDTO = d.Infer<typeof sameExternalCandidateDecoder>;
 export type IdentityCandidateDTO = d.Infer<typeof identityCandidateDecoder>;

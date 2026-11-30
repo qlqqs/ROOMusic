@@ -64,7 +64,7 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 			err = nil
 		case "no_strong_evidence", "manual_structure", "nothing_to_apply":
 			v.blocked = true
-			v.in.Reason = failure.Message
+			v.in.Reason = v.in.Reason + "（" + failure.Message + "）"
 			err = nil
 		case "item_stale":
 			v.stale = true
@@ -114,8 +114,11 @@ func (a adapter) submitVerification(ctx context.Context, c tool.Caller, raw json
 		return json.RawMessage(`{"status":"kept"}`), toolError(err)
 	}
 	if v.route || v.blocked || v.in.Verdict == "undetermined" {
-		err = a.writer.FinishUndetermined(ctx, v.item, v.run.ConversationID, v.in.Reason)
-		return json.RawMessage(`{"status":"undetermined"}`), toolError(err)
+		status, err := a.writer.ResolveUndetermined(ctx, v.item, v.run.ConversationID, v.in.Reason)
+		if err != nil {
+			return nil, toolError(err)
+		}
+		return json.Marshal(map[string]string{"status": status})
 	}
 	batch, err := v.run.Batch(ctx)
 	if err != nil {

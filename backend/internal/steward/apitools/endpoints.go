@@ -11,7 +11,7 @@ import (
 
 var (
 	pageNumber    = optional("page", `{"type":"integer","minimum":1}`)
-	pageSize      = optional("page_size", `{"type":"integer","minimum":1,"maximum":100}`)
+	pageSize      = optional("page_size", `{"type":"integer","minimum":1,"maximum":100,"description":"每页条数。结果过大时会自动缩页，续读请沿用返回的 pagination.page_size，并传入 pagination.page 加一。"}`)
 	revision      = required("expected_revision", `{"type":"integer","minimum":1}`)
 	password      = tool.UserField{Name: "password", Label: "密码", Secret: true}
 	proxyPassword = tool.UserField{Name: "password", Label: "代理密码", Secret: true, Optional: true}
@@ -65,14 +65,14 @@ var (
 // Endpoints 登记工具用途、权限、参数和出参过滤；路径变量自动成为必填文本字段。
 var Endpoints = []Endpoint{
 
-	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...)), optional("state", stringEnum(apicontract.ConflictStates()...))),
-	endpoint("GET admin/curation/unmatched", "list_unmatched", "列出未匹配的发行、本地版本信息及查询经过", "外部匹配", read, pageNumber, pageSize, optional("state", stringEnum(apicontract.ConflictStates()...))),
+	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...)), optional("state", stringEnum(apicontract.ConflictStates()...))).redact("items.*.directory"),
+	endpoint("GET admin/curation/unmatched", "list_unmatched", "列出未匹配的发行、本地版本信息及查询经过", "外部匹配", read, pageNumber, pageSize, optional("state", stringEnum(apicontract.ConflictStates()...))).redact("items.*.directory"),
 	endpoint("POST admin/curation/releases/{id}/match-dismissal", "dismiss_match_conflict", "确认发行不对应外部来源并记录理由，冲突传快照编号，未匹配传文件摘要和已有快照编号", "外部匹配", reversible, required("source", stringEnum(apicontract.MusicBrainz)), optional("snapshot_id", text), optional("file_digest", text), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)).action("不匹配外部源", "dismiss").on("release", "id"),
 	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", "选择外部匹配冲突的候选版本", "外部匹配", write, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("external_id", text)).action("选定匹配版本", "select").on("release", "id"),
 	endpoint("GET admin/curation/relaxed-matches/counts", "count_relaxed_matches", "统计放宽匹配的发行", "外部匹配", read),
 	endpoint("GET admin/curation/relaxed-matches", "list_relaxed_matches", "列出放宽匹配的发行", "外部匹配", read, pageNumber, pageSize, optional("scope", stringEnum(append(apicontract.RelaxedMatchScopes(), "")...))),
 	endpoint("POST admin/curation/relaxed-matches/revert", "revert_relaxed_matches", "分段撤销放宽匹配", "外部匹配", write, required("scope", stringEnum(apicontract.RelaxedMatchScopes()...)), optional("cursor", text)).action("撤销宽松匹配", "revert"),
-	endpoint("GET admin/curation/corrections", "list_corrections", "列出模型修正的发行和字段", "外部匹配", read, pageNumber, pageSize, optional("state", stringEnum(apicontract.CorrectionStates()...))).redact("items.*.fields.field=lyrics", "items.*.fields.*.sources", "items.*.fields.*.directory_key"),
+	endpoint("GET admin/curation/corrections", "list_corrections", "列出模型修正的发行和字段", "外部匹配", read, pageNumber, pageSize, optional("state", stringEnum(apicontract.CorrectionStates()...))).redact("items.*.fields.field=lyrics", "items.*.fields.*.sources.*.directory", "items.*.fields.*.sources.*.directory_id", "items.*.fields.*.sources.*.path", "items.*.fields.*.sources.*.cue", "items.*.fields.*.review_basis.**.directory_id", "items.*.fields.*.directory_key"),
 	endpoint("POST admin/curation/corrections/revert", "revert_corrections", "撤销指定发行或全部模型修正", "外部匹配", write, optional("scope", stringEnum(apicontract.CorrectionRevertScopes()...)), optional("release_id", text)).action("撤销模型修正", "revert").on("release", "release_id"),
 	endpoint("POST admin/curation/corrections/retry", "retry_corrections", "重新处理模型修正", "外部匹配", write).action("重试模型修正", "retry"),
 	endpoint("POST admin/curation/releases/{id}/correction", "retry_release_correction", "重新对这张发行提出模型修正", "外部匹配", write).action("重新修正专辑", "retry").on("release", "id"),
@@ -115,8 +115,9 @@ var Endpoints = []Endpoint{
 	endpoint("PUT artists/{id}/links", "update_artist_links", "保存艺人来源链接", "艺人", reversible, revision, required("source", stringEnum(apicontract.ArtistLinkSources()...)), required("external_id", text)).action("关联艺人来源", "link").on("artist", "id"),
 	endpoint("POST artists/{id}/link-preview", "preview_artist_link", "预览艺人来源链接", "艺人", read, required("url", text)),
 	endpoint("POST artists/{id}/media/reject", "reject_artist_media", "拒绝艺人素材", "艺人", write, revision, required("field", stringEnum(apicontract.ArtistMediaFields()...))).action("拒绝艺人素材", "reject").on("artist", "id"),
-	endpoint("POST admin/curation/exceptions/{id}/accept", "accept_artist_candidate", "采纳艺人身份或素材建议", "艺人", sensitive).redact("exception.input", "exception.evidence", "exception.preview").action("采纳艺人建议", "accept").on("exception", "id"),
-	endpoint("POST admin/curation/exceptions/{id}/decline", "decline_artist_candidate", "拒绝艺人身份或素材建议", "艺人", write).redact("exception.input", "exception.evidence", "exception.preview").action("拒绝艺人建议", "reject").on("exception", "id"),
+	endpoint("POST admin/curation/verifications/{pending_item_id}/decision", "decide_verification", "处理艺人核对项：same 确认同一身份（署名只加关联，合并项合并艺人），different 记录不同身份，拿不准用 keep 保持本地并收尾；填写判断理由", "重复艺人", reversible, required("verdict", stringEnum("same", "different", "keep")), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)).action("完成艺人身份核对", "review").on("shelved", "pending_item_id"),
+	endpoint("POST admin/curation/exceptions/{id}/accept", "accept_artist_candidate", "采纳艺人身份或素材建议", "艺人", sensitive).redact("exception.decided_by", "exception.input.changes.lyrics", "exception.preview.changes.field=lyrics").action("采纳艺人建议", "accept").on("exception", "id"),
+	endpoint("POST admin/curation/exceptions/{id}/decline", "decline_artist_candidate", "拒绝艺人身份或素材建议", "艺人", write).redact("exception.decided_by", "exception.input.changes.lyrics", "exception.preview.changes.field=lyrics").action("拒绝艺人建议", "reject").on("exception", "id"),
 
 	endpoint("GET artist-candidates", "list_artist_candidates", "列出重复艺人候选", "重复艺人", read, pageNumber, pageSize, optional("kind", stringEnum("name", "same_external", "identity")), optional("ignored", boolean)),
 	endpoint("GET artists/{id}/merged-sources", "get_merged_artists", "查看艺人已合并的来源", "重复艺人", read),
@@ -128,18 +129,18 @@ var Endpoints = []Endpoint{
 	endpoint("PATCH artists/{id}/name", "rename_artist", "更新艺人名称", "重复艺人", reversible, revision, required("mode", stringEnum(apicontract.ArtistRenameModes()...)), optional("name", text)).action("更改艺人名称", "rename").on("artist", "id"),
 	endpoint("POST artists/{id}/candidate-ignore", "ignore_artist_candidate", "忽略或恢复重复艺人候选", "重复艺人", reversible, revision, required("other_artist_id", text), required("other_expected_revision", integer), required("key_pairs", keyPairs), optional("external_id", text), required("ignored", boolean)).action("调整重复艺人提醒", "ignore").on("artist", "id"),
 
-	endpoint("GET release-claims", "list_release_claims", "列出待认领的旧版本", "待认领", read, pageNumber, pageSize),
-	endpoint("GET release-claims/{id}", "get_release_claim", "查看待认领版本详情", "待认领", read),
+	endpoint("GET release-claims", "list_release_claims", "列出待认领的旧版本", "待认领", read, pageNumber, pageSize).redact("items.*.location.root_name", "items.*.location.directory"),
+	endpoint("GET release-claims/{id}", "get_release_claim", "查看待认领版本详情", "待认领", read).redact("location.root_name", "location.directory", "reviews.*.reviewer.username", "objects.track_corrections.field=lyrics", "objects.suppressions.subject=lyrics.value"),
 	endpoint("GET releases/{id}/claim-hints", "get_claim_hints", "查看版本认领建议", "待认领", read),
 	endpoint("GET releases/{id}/claim-preview", "preview_claim", "预览认领的变更与令牌", "待认领", read, required("source", text)),
 	endpoint("POST releases/{id}/claim", "claim_release", "认领旧版本的元数据和归组", "待认领", reversible, revision, required("source_release_id", text), required("source_revision", integer), required("preview", text)).action("认领旧版资料", "claim").on("release", "id"),
 
 	endpoint("GET releases/{id}/merge-preview", "preview_release_merge", "预览发行合并并取得令牌", "元数据", read, required("source", text)),
 	endpoint("POST releases/{id}/merge", "merge_releases", "合并两个发行版本", "元数据", reversible, required("source_release_id", text), required("token", text)).action("合并专辑版本", "merge").on("release", "id"),
-	endpoint("GET releases/{id}/issues", "get_release_issues", "查看版本的元数据问题", "元数据", read).redact("fields.field=lyrics", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer", "unidentified.review.reviewer", "correction_shelved.review.reviewer"),
-	endpoint("GET release-issues", "list_release_issues", "列出需要核对的元数据问题", "元数据", read, pageNumber, pageSize, optional("status", stringEnum(apicontract.IssueListStatuses()...)), optional("category", stringEnum(apicontract.IssueListCategories()...))),
+	endpoint("GET releases/{id}/issues", "get_release_issues", "查看版本的元数据问题", "元数据", read).redact("fields.field=lyrics", "fields.*.evidence.**.directory_key", "fields.*.evidence.**.directory_id", "fields.*.evidence.**.directory", "fields.*.evidence.**.path", "fields.*.evidence.**.cue", "correction_shelved.scopes.*.directory_key", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer", "unidentified.review.reviewer", "correction_shelved.review.reviewer"),
+	endpoint("GET release-issues", "list_release_issues", "列出需要核对的元数据问题", "元数据", read, pageNumber, pageSize, optional("status", stringEnum(apicontract.IssueListStatuses()...)), optional("category", stringEnum(apicontract.IssueListCategories()...))).redact("items.*.issues.field=lyrics", "items.*.issues.*.basis.**.directory_key", "items.*.issues.*.basis.**.directory_id"),
 	endpoint("POST releases/{id}/issue-review", "review_issue", "核对发行的元数据问题", "元数据", reversible, revision, required("issue", text), required("action", stringEnum(apicontract.IssueReviewActions()...)), optional("basis", text)).action("核对专辑问题", "review").on("release", "id"),
-	endpoint("GET releases/{id}/evidence", "get_release_evidence", "查看版本的整理证据", "元数据", read).redact("fields.field=lyrics", "fields.*.evidence", "grouping.source_refs"),
+	endpoint("GET releases/{id}/evidence", "get_release_evidence", "查看版本的整理证据", "元数据", read).redact("fields.field=lyrics", "fields.*.evidence.**.directory", "fields.*.evidence.**.directory_id", "fields.*.evidence.**.path", "fields.*.evidence.**.cue"),
 	endpoint("GET releases/{id}/corrections", "get_release_corrections", "查看发行字段修正", "元数据", read),
 	endpoint("PATCH releases/{id}/corrections", "correct_release", "修正发行元数据", "元数据", reversible, revision, correctionFields(catalog.EditableReleaseFields)).action("修正专辑资料", "edit").on("release", "id"),
 	endpoint("GET tracks/{id}/corrections", "get_track_corrections", "查看曲目字段修正", "元数据", read).redact("fields.field=lyrics"),
@@ -147,8 +148,8 @@ var Endpoints = []Endpoint{
 	endpoint("POST releases/{id}/group", "change_group", "更改发行的专辑归组", "元数据", reversible, revision, required("action", stringEnum(apicontract.ReleaseGroupActions()...)), optional("group_id", text)).action("调整专辑归组", "group").on("release", "id"),
 	endpoint("POST release-groups/{id}/default", "set_group_default", "设置专辑的默认版本", "元数据", reversible, revision, required("release_id", `{}`)).action("设置默认版本", "default").on("release_group", "id"),
 
-	endpoint("GET operations", "list_operations", "查询曲库操作记录", "操作记录", read, pageNumber, pageSize, optional("source", stringEnum(apicontract.OperationSourceCuration, "")), optional("provider", text), optional("batch_id", text), optional("release_id", text), optional("group_id", text), optional("artist_id", text)).redact("items.*.origin", "items.*.actor.username", "items.*.changes.fields.field=lyrics"),
-	endpoint("GET operations/groups", "list_operation_groups", "按批次汇总曲库操作记录", "操作记录", read, optional("release_id", text), optional("group_id", text), optional("limit", integer)).redact("items.*.origin", "items.*.actor.username", "items.*.item.origin", "items.*.item.actor.username", "items.*.item.changes.fields.field=lyrics"),
+	endpoint("GET operations", "list_operations", "查询曲库操作记录", "操作记录", read, pageNumber, pageSize, optional("source", stringEnum(apicontract.OperationSourceCuration, "")), optional("provider", text), optional("batch_id", text), optional("release_id", text), optional("group_id", text), optional("artist_id", text)).redact("items.*.origin.token_id", "items.*.origin.confirmed_by", "items.*.actor.username", "items.*.changes.fields.field=lyrics"),
+	endpoint("GET operations/groups", "list_operation_groups", "按批次汇总曲库操作记录", "操作记录", read, optional("release_id", text), optional("group_id", text), optional("limit", integer)).redact("items.*.origin.token_id", "items.*.origin.confirmed_by", "items.*.actor.username", "items.*.item.origin.token_id", "items.*.item.origin.confirmed_by", "items.*.item.actor.username", "items.*.item.changes.fields.field=lyrics"),
 	endpoint("POST operations/{id}/revert", "revert_operation", "撤销指定的曲库操作", "操作记录", write).redact("fields.field=lyrics").action("撤销曲库操作", "revert").on("operation", "id"),
 
 	endpoint("GET library-folders", "list_library_folders", "浏览可登记目录的绝对路径", "曲库设置", read, optional("root_id", text), optional("path", text)).unsafeOutput(),
@@ -168,7 +169,7 @@ var Endpoints = []Endpoint{
 	endpoint("GET scans/active", "get_active_scan", "查看正在运行的扫描", "曲库设置", read).redact("scan.root_progress.name"),
 	endpoint("GET scans/{id}", "get_scan", "查看一次扫描的状态", "曲库设置", read).redact("root_progress.name"),
 	endpoint("POST scans/{id}/cancel", "cancel_scan", "取消扫描", "曲库设置", write).redact("root_progress.name").action("取消扫描", "cancel").on("scan", "id"),
-	endpoint("GET scans/{id}/diagnostics", "get_scan_diagnostics", "查看扫描诊断类别与统计", "曲库设置", read).redact("items.*.path", "items.*.message"),
+	endpoint("GET scans/{id}/diagnostics", "get_scan_diagnostics", "查看扫描诊断类别与统计", "曲库设置", read).redact("items.*.path"),
 	endpoint("GET scans/{id}/report", "get_scan_report", "查看扫描报告和新增专辑", "曲库设置", read, pageNumber, pageSize),
 
 	endpoint("GET users", "list_users", "查看成员列表", "成员", read),

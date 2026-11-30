@@ -308,7 +308,7 @@ func (s *runState) reviewEvidence(ctx context.Context, items []PlanItem) ([]revi
 		if s.params.Background {
 			facts.Verification = preview.Verification
 		}
-		if item.Tool == "api_dismiss_match_conflict" {
+		if item.Tool == "api_dismiss_match_conflict" || item.Tool == "api_decide_verification" {
 			preview.Changes = slices.DeleteFunc(preview.Changes, func(c tool.Change) bool { return c.Field == "reason" })
 		}
 		if item.Tool == "correct_track" || item.Tool == "api_correct_track" {

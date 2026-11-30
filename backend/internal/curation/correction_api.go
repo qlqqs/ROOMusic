@@ -74,10 +74,10 @@ func (w *Writer) Corrections(ctx context.Context, page, size int, states ...stri
  filtered AS (SELECT release_id FROM corrected WHERE active=$3::boolean),
  paged AS(SELECT r.id AS release_id,r.title,r.group_id,coalesce(nullif(r.album_artist,''),r.artist,'') artist FROM filtered JOIN release_effective r ON r.id=release_id ORDER BY r.id LIMIT $2 OFFSET ($1::bigint-1)*$2),
  paged_fields AS (
-   SELECT c.release_id,jsonb_agg(jsonb_build_object('track_id',v.track_id,'field',v.field,'before',v.before_value,'after',v.value,
-     'sources',v.sources,'directory_key',v.directory_key,'operation_id',v.operation_id,
+   SELECT c.release_id,jsonb_agg(jsonb_build_object('track_id',v.track_id,'track_title',t.title,'field',v.field,'before',v.before_value,'after',v.value,
+     'sources',v.sources,'review_basis',v.review_basis,'model',o.origin->>'provider','directory_key',v.directory_key,'operation_id',v.operation_id,
      'active',c.inactive_reason IS NULL,'inactive_reason',c.inactive_reason) ORDER BY v.id DESC) AS fields
-   FROM paged p JOIN correction_status c USING (release_id) JOIN curation_correction_values v ON v.id=c.id GROUP BY c.release_id
+   FROM paged p JOIN correction_status c USING (release_id) JOIN curation_correction_values v ON v.id=c.id JOIN operations o ON o.id=v.operation_id LEFT JOIN track_effective t ON t.id=v.track_id GROUP BY c.release_id
  )
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('fields',f.fields) ORDER BY p.release_id)
  FROM paged p JOIN paged_fields f USING (release_id)),'[]'),

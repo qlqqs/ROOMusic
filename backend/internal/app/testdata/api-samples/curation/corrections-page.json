@@ -17,7 +17,9 @@
             "directory_key": "0000000000000000000000000000000000000000000000000000000000000001",
             "field": "medium",
             "inactive_reason": null,
+            "model": "mock-model",
             "operation_id": "00000000-0000-4000-8000-000000000001",
+            "review_basis": null,
             "sources": [
               {
                 "file_id": "0000000000000000000000000000000000000000000000000000000000000002",
@@ -26,7 +28,8 @@
                 "segment": 0
               }
             ],
-            "track_id": null
+            "track_id": null,
+            "track_title": null
           },
           {
             "active": false,
@@ -35,7 +38,9 @@
             "directory_key": "0000000000000000000000000000000000000000000000000000000000000001",
             "field": "album",
             "inactive_reason": "manual",
+            "model": "mock-model",
             "operation_id": "00000000-0000-4000-8000-000000000001",
+            "review_basis": null,
             "sources": [
               {
                 "directory": "合成修正 [WEB]",
@@ -43,7 +48,8 @@
                 "segment": 0
               }
             ],
-            "track_id": null
+            "track_id": null,
+            "track_title": null
           }
         ],
         "group_id": "00000000-0000-4000-8000-000000000002",

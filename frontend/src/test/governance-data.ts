@@ -716,8 +716,8 @@ function invertChanges(changes: OperationChangesDTO): OperationChangesDTO {
   if (changes.kind === "local_model_grouping") return { kind: "local_model_grouping", assignments: changes.previous, previous: changes.assignments };
   // 模型修正的撤销记录带被撤销的那一份。
   if (changes.kind === "model_correction" || changes.kind === "model_correction_withdrawal") return changes;
-  // 确认不对应的撤销记录带被撤销的那一条。
-  if (changes.kind === "curation_match_dismissal") return changes;
+  // 确认不对应、身份核对结论的撤销记录带被撤销的那一条。
+  if (changes.kind === "curation_match_dismissal" || changes.kind === "verification_decision") return changes;
   // 别名增删的撤销记录带被撤销的那一条。
   if (changes.kind === "artist_alias_add" || changes.kind === "artist_alias_remove") return changes;
   return { kind: "release_correction", fields: changes.fields.map((field) => ({ field: field.field, before: field.after, after: field.before })) };

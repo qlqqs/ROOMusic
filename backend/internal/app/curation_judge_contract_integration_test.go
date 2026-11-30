@@ -591,7 +591,7 @@ func TestPostgreSQLJudgeUncertainArtistPairCanAskOnNewEvidence(t *testing.T) {
 	initial := f.next(t, false)
 	requireCurationRuleItems(t, initial, first)
 	replyAndWaitJudgeVerification(t, f, initial, curation.VerificationInput{ItemID: first, Verdict: "undetermined", Reason: "合成身份核对"})
-	modelWaitResolution(t, f, first, "undetermined")
+	modelWaitResolution(t, f, first, "kept")
 	same := queueJudgeArtistPair(t, f, f.a, "原证据", left, right, "合成甲团", "合成乙团", external)
 	if same != first || f.item(t, same).Status != "resolved" {
 		t.Fatalf("相同输入应沿用已结案项，实际 %+v", f.item(t, same))
@@ -605,9 +605,9 @@ func TestPostgreSQLJudgeUncertainArtistPairCanAskOnNewEvidence(t *testing.T) {
 	retry := f.next(t, false)
 	requireCurationRuleItems(t, retry, second)
 	replyAndWaitJudgeVerification(t, f, retry, curation.VerificationInput{ItemID: second, Verdict: "undetermined", Reason: "合成身份核对"})
-	modelWaitResolution(t, f, second, "undetermined")
+	modelWaitResolution(t, f, second, "kept")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_artist_negative_pairs`)
-	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='verify_artist_merge' AND resolution='undetermined'`, f.a)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='verify_artist_merge' AND resolution='kept'`, f.a)
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM steward_tool_calls WHERE tool_name='submit_verification' AND status='succeeded'`)
 	requireCurationRuleRequestCount(t, f, 2)
 }

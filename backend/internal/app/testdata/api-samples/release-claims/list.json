@@ -38,7 +38,37 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "title": "Sample Replaced Album (corrected)",
           "year": 2001
-        }
+        },
+        "suggestions": [
+          {
+            "edition": null,
+            "group_id": "00000000-0000-4000-8000-000000000005",
+            "reasons": [
+              "same_files",
+              "same_directory"
+            ],
+            "release": {
+              "album_artist": null,
+              "album_artist_refs": [],
+              "album_title": "Sample Replaced Album (new rip)",
+              "album_types": [],
+              "artist": "Sample Trio",
+              "artist_refs": [],
+              "artwork": null,
+              "attention_count": 0,
+              "edition": null,
+              "group_title": null,
+              "id": "00000000-0000-4000-8000-000000000006",
+              "media_type": null,
+              "medium_count": 1,
+              "source_type": null,
+              "title": "Sample Replaced Album (new rip)",
+              "track_count": 2,
+              "year": 2001
+            },
+            "same_files": 1
+          }
+        ]
       }
     ],
     "pagination": {

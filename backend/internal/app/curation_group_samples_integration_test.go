@@ -60,13 +60,15 @@ func assertMatchCandidateProjection(t *testing.T, app *integrationTestApplicatio
 	keys := []string{"source", "entity", "external_id", "title", "artist", "release_group_id", "date", "country",
 		"barcode", "catalog_numbers", "method", "status", "track_count"}
 	for i, candidate := range visible {
-		if len(candidate) != len(keys) {
-			t.Fatalf("%s 候选 %d 字段数为 %d，期望 %d：%v", collection, i, len(candidate), len(keys), candidate)
-		}
 		for _, key := range keys {
 			got, ok := candidate[key]
 			if !ok || !reflect.DeepEqual(got, stored[i][key]) {
 				t.Fatalf("%s 候选 %d 字段 %q 实际为 %v，存储值为 %v", collection, i, key, got, stored[i][key])
+			}
+		}
+		for _, key := range []string{"medium", "counts", "verification", "conflicts", "tag_text", "score", "release", "recording"} {
+			if stored[i][key] != nil && candidate[key] == nil {
+				t.Fatalf("%s 候选 %d 缺少已存依据 %s", collection, i, key)
 			}
 		}
 	}

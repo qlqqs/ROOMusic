@@ -55,7 +55,7 @@ func CheckArtistSeparation(ctx context.Context, tx operations.Queryer, a, b stri
  WHERE s.target_type='artist' AND s.subject='artist_merge'),
  EXISTS(SELECT 1 FROM members p JOIN operations_artist_targets tp ON tp.artist_id=p.id
  JOIN operations o ON o.id=tp.operation_id LEFT JOIN operations original ON original.id=o.reverts_operation_id
- WHERE (o.operation_type='artist_split' OR (o.operation_type='revert' AND original.operation_type='artist_merge'))
+ WHERE (o.operation_type='artist_split' OR (o.operation_type='revert' AND original.operation_type='artist_merge' AND NOT EXISTS(SELECT FROM curation_verification_decisions d WHERE d.operation_id=original.id)))
  AND EXISTS(SELECT 1 FROM operations_artist_targets tq JOIN members q ON q.id=tq.artist_id
  WHERE tq.operation_id=o.id AND q.root<>p.root))
  OR EXISTS(SELECT 1 FROM artist_candidate_ignores i JOIN routed_keys p ON p.id=i.left_key_id

@@ -12,11 +12,43 @@
           "resource_id": "curation-cover.webp",
           "width": 320
         },
+        "basis": "合成结构核对",
         "checked_at": "2026-01-01T00:00:00Z",
-        "group_id": "00000000-0000-4000-8000-000000000003",
+        "external": {
+          "artist": "",
+          "country": "",
+          "date": "",
+          "title": ""
+        },
+        "external_edition": null,
+        "external_id": "00000000-0000-4000-8000-000000000003",
+        "group_id": "00000000-0000-4000-8000-000000000004",
         "level": "release",
+        "local": {
+          "fields": {
+            "title": "合成发行 003"
+          },
+          "tracks": [
+            {
+              "artist": "扫描艺人",
+              "disc": 1,
+              "duration_seconds": null,
+              "identifiers": [],
+              "position": 1,
+              "title": "合成发行 003 track 1",
+              "track_id": "00000000-0000-4000-8000-000000000005"
+            }
+          ]
+        },
+        "method": "search",
+        "object_type": "release",
+        "operation_id": "00000000-0000-4000-8000-000000000006",
+        "relaxed": true,
         "release_id": "00000000-0000-4000-8000-000000000001",
+        "rule": null,
+        "source": "musicbrainz",
         "title": "合成发行 003",
+        "verification": null,
         "version_uncertain": true
       },
       {
@@ -25,11 +57,43 @@
         ],
         "artist": "扫描艺人",
         "artwork": null,
+        "basis": "合成结构核对",
         "checked_at": "2026-01-01T00:00:00Z",
-        "group_id": "00000000-0000-4000-8000-000000000004",
+        "external": {
+          "artist": "",
+          "country": "",
+          "date": "",
+          "title": ""
+        },
+        "external_edition": null,
+        "external_id": "00000000-0000-4000-8000-000000000007",
+        "group_id": "00000000-0000-4000-8000-000000000008",
         "level": "release",
+        "local": {
+          "fields": {
+            "title": "合成发行 004"
+          },
+          "tracks": [
+            {
+              "artist": "扫描艺人",
+              "disc": 1,
+              "duration_seconds": null,
+              "identifiers": [],
+              "position": 1,
+              "title": "合成发行 004 track 1",
+              "track_id": "00000000-0000-4000-8000-000000000009"
+            }
+          ]
+        },
+        "method": "search",
+        "object_type": "release",
+        "operation_id": "00000000-0000-4000-8000-000000000010",
+        "relaxed": true,
         "release_id": "00000000-0000-4000-8000-000000000002",
+        "rule": null,
+        "source": "musicbrainz",
         "title": "合成发行 004",
+        "verification": null,
         "version_uncertain": true
       }
     ],

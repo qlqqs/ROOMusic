@@ -7,11 +7,43 @@
         ],
         "artist": "扫描艺人",
         "artwork": null,
+        "basis": "合成结构核对",
         "checked_at": "2026-01-01T00:00:00Z",
-        "group_id": "00000000-0000-4000-8000-000000000002",
+        "external": {
+          "artist": "",
+          "country": "",
+          "date": "",
+          "title": ""
+        },
+        "external_edition": null,
+        "external_id": "00000000-0000-4000-8000-000000000002",
+        "group_id": "00000000-0000-4000-8000-000000000003",
         "level": "release",
+        "local": {
+          "fields": {
+            "title": "合成发行 103"
+          },
+          "tracks": [
+            {
+              "artist": "扫描艺人",
+              "disc": 1,
+              "duration_seconds": null,
+              "identifiers": [],
+              "position": 1,
+              "title": "合成发行 103 track 1",
+              "track_id": "00000000-0000-4000-8000-000000000004"
+            }
+          ]
+        },
+        "method": "search",
+        "object_type": "release",
+        "operation_id": "00000000-0000-4000-8000-000000000005",
+        "relaxed": true,
         "release_id": "00000000-0000-4000-8000-000000000001",
+        "rule": null,
+        "source": "musicbrainz",
         "title": "合成发行 103",
+        "verification": null,
         "version_uncertain": false
       }
     ],

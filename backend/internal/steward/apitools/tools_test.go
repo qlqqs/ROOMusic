@@ -79,7 +79,7 @@ func TestStewardAPIFindByKeyword(t *testing.T) {
 func TestStewardAPIDeclaredRedaction(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/admin/curation/corrections", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"items":[{"token":"workflow-token","key":"ordinary-key","fields":[{"field":"lyrics","value":"synthetic-lyrics"},{"field":"title","value":"retained-title","directory_key":"synthetic-directory","sources":["synthetic-source"]}]}]}`)
+		fmt.Fprint(w, `{"items":[{"token":"workflow-token","key":"ordinary-key","fields":[{"field":"lyrics","value":"synthetic-lyrics"},{"field":"title","value":"retained-title","directory_key":"synthetic-directory","sources":["synthetic-source"],"review_basis":[{"source":{"directory_id":"synthetic-directory","quote":"判断依据"}}]}]}]}`)
 	})
 	result, err := apiRegistry(t, mux).Invoke(t.Context(), tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}, "api_list_corrections", json.RawMessage(`{}`))
 	if err != nil {
@@ -103,7 +103,7 @@ func TestStewardAPIDeclaredRedaction(t *testing.T) {
 		t.Fatalf("打码结果 %s", result.Output)
 	}
 	title, ok := item.Fields[1].(map[string]any)
-	if !ok || title["value"] != "retained-title" || title["directory_key"] != "[redacted]" || title["sources"] != "[redacted]" {
+	if !ok || !reflect.DeepEqual(title["review_basis"], []any{map[string]any{"source": map[string]any{"directory_id": "[redacted]", "quote": "判断依据"}}}) || title["value"] != "retained-title" || title["directory_key"] != "[redacted]" || !reflect.DeepEqual(title["sources"], []any{"synthetic-source"}) {
 		t.Fatalf("字段打码结果 %s", result.Output)
 	}
 }

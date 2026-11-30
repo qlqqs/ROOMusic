@@ -402,7 +402,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if lifecycle != nil && database != nil {
 		go insightService.Run(lifecycle)
 	}
-	operationKinds := []operations.Kind{curation.MatchDismissalOperations{}, curation.CorrectionWithdrawalOperations{}, curation.CorrectionOperations{Writer: curationWriter}, curation.LocalGroupingOperations{Writer: curationWriter}, curation.ExternalLinkOperations(curationWriter), curation.ExternalArtworkOperations(curationWriter), curation.ExternalLyricsOperations(curationWriter),
+	operationKinds := []operations.Kind{curation.VerificationDecisionOperations{}, curation.MatchDismissalOperations{}, curation.CorrectionWithdrawalOperations{}, curation.CorrectionOperations{Writer: curationWriter}, curation.LocalGroupingOperations{Writer: curationWriter}, curation.ExternalLinkOperations(curationWriter), curation.ExternalArtworkOperations(curationWriter), curation.ExternalLyricsOperations(curationWriter),
 		curation.ArtistImageOperations(curationWriter), curation.ArtistBioOperations(curationWriter),
 		curation.ArtistManualImageOperations(curationWriter), curation.ArtistManualBioOperations(curationWriter), curation.ArtistLinkOperations(curationWriter),
 		curation.WithFieldArtistLinks(governance.AutoCorrectionOperations(curationWriter)),
@@ -410,7 +410,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		governance.CorrectionOperations(), governance.TrackCorrectionOperations(), governance.GroupChangeOperations(curationWriter), governance.GroupDefaultOperations(),
 		governance.IssueReviewOperations(), governance.ClaimOperations(),
 		governance.ReleaseMergeOperations(operations.TypeReleaseMerge, curationWriter), governance.ReleaseMergeOperations(operations.TypeReleaseAutoMerge, curationWriter)}
-	operationKinds = append(operationKinds, governance.ArtistOperations(artistGovernance, curationWriter)...)
+	for _, kind := range governance.ArtistOperations(artistGovernance, curationWriter) {
+		operationKinds = append(operationKinds, curation.WithVerificationMergeUndo(kind))
+	}
 	reverter := curation.NewReverter(database, operationKinds...)
 	curationWriter.WithReverter(reverter)
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))

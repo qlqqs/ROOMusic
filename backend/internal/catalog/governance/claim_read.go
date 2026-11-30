@@ -3,6 +3,7 @@ package governance
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	pathpkg "path"
@@ -65,11 +66,12 @@ type ClaimHolds struct {
 
 // ClaimEntry 是待认领列表的一项：旧版本、原来的专辑、最后所在的位置、最后一次被看到的时间与留着的人工状态。
 type ClaimEntry struct {
-	Release    ClaimRelease  `json:"release"`
-	Album      *ClaimAlbum   `json:"album"`
-	Location   ClaimLocation `json:"location"`
-	LastSeenAt time.Time     `json:"last_seen_at"`
-	Holds      ClaimHolds    `json:"holds"`
+	Suggestions []ClaimSuggestion `json:"suggestions"`
+	Release     ClaimRelease      `json:"release"`
+	Album       *ClaimAlbum       `json:"album"`
+	Location    ClaimLocation     `json:"location"`
+	LastSeenAt  time.Time         `json:"last_seen_at"`
+	Holds       ClaimHolds        `json:"holds"`
 }
 
 // ClaimPage 是一页待认领的旧版本和总数；Items 永远非 nil。
@@ -188,11 +190,23 @@ func (s *Store) ListClaims(ctx context.Context, params ClaimListParams) (ClaimPa
 		return ClaimPage{}, err
 	}
 	rows.Close()
+	if len(all) == 0 {
+		return page, nil
+	}
+	ids := make([]string, 0, len(all))
+	for _, c := range all {
+		ids = append(ids, c.entry.Release.ID)
+	}
+	suggestions, err := s.claimSuggestions(ctx, ids)
+	if err != nil {
+		return ClaimPage{}, err
+	}
 	for index := range all {
 		entry, err := all[index].finish(ctx, s.database)
 		if err != nil {
 			return ClaimPage{}, err
 		}
+		entry.Suggestions = suggestions[entry.Release.ID]
 		page.Items = append(page.Items, entry)
 	}
 	return page, nil
@@ -227,7 +241,7 @@ type ClaimDetail struct {
 	Siblings    []ClaimAlbumSibling `json:"siblings"`
 	DefaultOf   []ClaimAlbumRef     `json:"default_of"`
 	Reviews     []ClaimReviewDetail `json:"reviews"`
-	Suggestions []ClaimSuggestion   `json:"suggestions"`
+	Objects     json.RawMessage     `json:"objects"`
 }
 
 // ClaimAlbumRef 是旧版本作为默认版本的一张专辑。
@@ -330,6 +344,20 @@ func (s *Store) LoadClaim(ctx context.Context, releaseID string) (ClaimDetail, e
 		detail.DefaultOf = append(detail.DefaultOf, ClaimAlbumRef{ID: id, Title: title})
 	}
 	if detail.Reviews, err = s.loadClaimReviews(ctx, releaseID); err != nil {
+		return ClaimDetail{}, err
+	}
+	// 列表的留存计数在详情中展开为实际对象，候选接收方的占用情况由认领预览提供。
+	err = s.database.QueryRowContext(ctx, `SELECT jsonb_build_object(
+  'track_corrections',coalesce((SELECT jsonb_agg(jsonb_build_object('track_id',c.track_id,'track_title',t.title,
+    'field',c.field,'scan_value',catalog_track_scan_fields(t,m)->c.field,'mode',c.mode,'value',c.value,'operation_id',c.operation_id) ORDER BY t.id,c.field)
+    FROM track_corrections c JOIN tracks t ON t.id=c.track_id JOIN media m ON m.id=t.medium_id WHERE m.release_id=releases.id),'[]'),
+  'links',coalesce((SELECT jsonb_agg(jsonb_build_object('object_type',l.object_type,'object_id',l.object_id,'source',l.source,
+    'external_id',l.external_id,'method',l.method,'confidence',l.confidence,'operation_id',l.operation_id) ORDER BY l.object_type,l.object_id,l.source)
+    `+claimLinksSQL+` WHERE `+ManualLinkWriterSQL+`),'[]'),
+  'suppressions',coalesce((SELECT jsonb_agg(jsonb_build_object('target_type',s.target_type,'target_id',s.target_id,
+    'subject',s.subject,'value',s.value,'operation_id',s.operation_id) ORDER BY s.target_type,s.target_id,s.subject,s.value_hash)`+claimSuppressionsSQL+`),'[]'))
+  FROM releases WHERE id=$1`, releaseID).Scan(&detail.Objects)
+	if err != nil {
 		return ClaimDetail{}, err
 	}
 	if detail.Suggestions, err = s.LoadClaimSuggestions(ctx, releaseID); err != nil {

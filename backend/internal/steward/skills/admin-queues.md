@@ -65,4 +65,4 @@ min_role: admin
 3. 明确为同一人时，用 `merge_artists` 合并，说明保留哪条艺人记录及原因，带双方版本号。明确为不同的人时，用 `ignore_artist_candidate`，传入双方版本号、已查证的名字键对和 `ignored=true`。身份仍有歧义时，说明哪条署名或身份无法核实，留给用户。
 
 4. 同一外部艺人（`same_external`）按每个 MusicBrainz 编号列出尚待处理的两位艺人。先看 `blocked.message`，再比对外部资料、专辑与署名。证据支持同一人时提议合并，否则提议忽略该组合并说明依据。用 `api_ignore_artist_candidate` 传双方版本号、该项的 `external_id`、`key_pairs=[]` 和 `ignored=true`，恢复时撤销本次操作。
-5. 身份建议（`identity`）中，`resolve_artist_identity` 给出外部编号、理由与引用。逐条核实引用后，用 `api_accept_artist_candidate` 或 `api_decline_artist_candidate` 提交例外编号。`verify_artist_credit` 与 `verify_artist_merge` 的项可打开所列专辑或艺人读取原始署名，再提出处理方案。
+5. 身份建议（`identity`）中，`resolve_artist_identity` 给出外部编号、理由与引用。逐条核实引用后，用 `api_accept_artist_candidate` 或 `api_decline_artist_candidate` 提交例外编号。`verify_artist_credit` 与 `verify_artist_merge` 要比较列表中的两侧身份与依据，用 `api_decide_verification` 提交该项的 `pending_item_id`、结论与具体理由。确认同一身份选 same，确认不同选 different，资料不足或对不上选 keep，以本地为准收尾。

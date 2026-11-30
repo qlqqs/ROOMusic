@@ -16,6 +16,7 @@ func TestEndpointEnumContracts(t *testing.T) {
 	const conflictCategory = "api_list_conflicts.category"
 	const conflictState = "api_list_conflicts.state"
 	want := map[string][]string{
+		"api_decide_verification.verdict":                   {"same", "different", "keep"},
 		conflictCategory:                                    apicontract.ConflictCategories(),
 		conflictState:                                       apicontract.ConflictStates(),
 		"api_list_unmatched.state":                          apicontract.ConflictStates(),

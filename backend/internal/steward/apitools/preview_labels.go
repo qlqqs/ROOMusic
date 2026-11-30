@@ -15,10 +15,11 @@ var paramLabels = map[string]string{
 	"scope": "范围", "search_source": "搜索来源", "searxng_url": "SearXNG 地址",
 	"shared": "共享设备", "slimproto_enabled": "SlimProto", "status": "状态",
 	"text": "简介", "tool_support": "工具调用", "upnp_enabled": "UPnP",
-	"username": "用户名", "volume": "音量控制",
+	"verdict": "核对结论", "username": "用户名", "volume": "音量控制",
 }
 
 var enumLabels = map[string]map[string]string{
+	"verdict":      {"same": "同一身份", "different": "不同身份", "keep": "保留本地"},
 	"action":       {"review": "标为已核对", "unreview": "取消核对", "join": "加入专辑", "detach": "分为独立专辑"},
 	"codec":        {"mp3": "MP3", "aac": "AAC", "flac": "FLAC", "alac": "ALAC"},
 	"default_mode": {"assistant": "助手", "steward": "管家", "operator": "操作员"},

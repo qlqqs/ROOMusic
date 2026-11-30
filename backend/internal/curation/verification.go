@@ -447,12 +447,24 @@ type verificationWrite struct {
 	item                  PendingItem
 	plan                  VerificationPlan
 	key, actor, exception string
+	decisionFingerprint   string
 }
 
 func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 	manual := v.actor != ""
-	if err := CheckMatchItem(ctx, tx, v.item, v.item.ConversationID, manual); err != nil {
-		return err
+	if v.decisionFingerprint == "" {
+		if err := CheckMatchItem(ctx, tx, v.item, v.item.ConversationID, manual); err != nil {
+			return err
+		}
+	}
+	if v.decisionFingerprint != "" && v.item.Kind == "verify_artist_credit" {
+		var linked bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_links WHERE object_type='artist' AND object_id=$1 AND source='musicbrainz')`, v.plan.Candidate.ArtistA).Scan(&linked); err != nil {
+			return err
+		}
+		if linked {
+			return operations.Conflict("item_stale", "本地艺人已有 MusicBrainz 关联，请重新核对")
+		}
 	}
 	if v.plan.nameProof != nil {
 		entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{v.item.TargetID})
@@ -493,12 +505,17 @@ func (v verificationWrite) finish(ctx context.Context, tx *sql.Tx, operationID s
 		return err
 	}
 	if v.item.Kind == "verify_artist_credit" {
-		if err := queueCreditMerges(ctx, tx, v.item, v.plan.Candidate); err != nil {
-			return err
+		if v.decisionFingerprint == "" {
+			if err := queueCreditMerges(ctx, tx, v.item, v.plan.Candidate); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE curation_artist_credit_proposals SET status='accepted' WHERE id=$1`, v.item.ID); err != nil {
 			return err
 		}
+	}
+	if v.decisionFingerprint != "" {
+		return nil
 	}
 	if v.actor != "" {
 		return FinishException(ctx, tx, v.exception, v.actor, "accepted", []string{operationID})
@@ -551,7 +568,10 @@ func (w *Writer) applyVerification(ctx context.Context, write verificationWrite,
 			return governance.CheckArtistSeparation(ctx, tx, a, b)
 		}
 		merge := w.artists.CurationMergeExecutor(a, b, check)
-		res, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+		if write.decisionFingerprint != "" {
+			spec.Fingerprint = write.decisionFingerprint
+		}
+		res, err := w.runMatchOperation(ctx, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
 			out, err := merge(ctx, tx, id)
 			if err == nil {
 				err = write.finish(ctx, tx, id)

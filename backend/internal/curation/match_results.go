@@ -79,9 +79,26 @@ func SaveReleaseMatchResult(ctx context.Context, q Execer, id string, r ReleaseM
 }
 
 // 两个读取接口共用候选字段清单，管理员选择仍直接读取保存的完整快照。
-const matchCandidatesSQL = `to_jsonb(ARRAY(SELECT to_jsonb(c) FROM jsonb_to_recordset(m.candidates) AS c(
+const matchCandidatesSQL = `to_jsonb(ARRAY(SELECT to_jsonb(c) || jsonb_strip_nulls(jsonb_build_object(
+ 'medium',obj->'medium','counts',obj->'counts','verification',obj->'verification','conflicts',obj->'conflicts',
+ 'tag_text',obj->'tag_text','score',obj->'score','recording',(obj->'recording')-'Releases',
+ 'release',(obj->'release')-ARRAY['ID','Title','Date','Country','Barcode','TotalTracks']))
+ FROM jsonb_array_elements(m.candidates) WITH ORDINALITY choice(obj,ord)
+ CROSS JOIN LATERAL jsonb_to_record(obj) AS c(
  source text, entity text, external_id text, title text, artist text, release_group_id text, date text, country text,
- barcode text, catalog_numbers jsonb, method text, status text, track_count integer)))`
+ barcode text, catalog_numbers jsonb, method text, status text, track_count integer) ORDER BY ord))`
+
+// 外部匹配列表从当前页的发行取本地层和曲表。已采纳的外部值不能回流成本地依据。
+const localMatchEvidenceSQL = `(SELECT jsonb_build_object('fields',coalesce((
+ SELECT jsonb_object_agg(field,value) FROM (
+   SELECT DISTINCT ON (field) field,value FROM catalog_field_layers
+   WHERE release_id=m.release_id AND track_id IS NULL AND valid AND layer IN ('manual','model','scan')
+   AND field IN ('title','album_artist','artist','year','edition','release_date','label','country','barcode','catalog_number','media_type')
+   ORDER BY field,rank,source) fields),'{}'), 'tracks',coalesce((
+ SELECT jsonb_agg(jsonb_build_object('track_id',t.id,'disc',d.position,'position',t.position,'title',t.title,'artist',t.artist,
+ 'duration_seconds',t.duration_seconds,'identifiers',(SELECT coalesce(jsonb_agg(jsonb_build_object('kind',i.kind,'value',i.value) ORDER BY i.kind,i.value),'[]')
+ FROM track_identifiers i WHERE i.track_id=t.id)) ORDER BY d.position,t.position,t.id)
+ FROM media d JOIN tracks t ON t.medium_id=d.id AND t.source_status='present' WHERE d.release_id=m.release_id),'[]')))`
 
 // 选择完成且所选对应仍然生效时，才属于当前的人工选择。
 const activeMatchSelectionSQL = `m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id)))`
@@ -231,7 +248,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
  category_counts AS (
    SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category
  )
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(m)-'multiple_editions'-'match_operation_id') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(m)-'multiple_editions'-'match_operation_id') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'local',`+localMatchEvidenceSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
  (SELECT * FROM filtered ORDER BY checked_at DESC,release_id,source LIMIT $2 OFFSET ($1::bigint-1)*$2) m),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
  'summary',jsonb_build_object('total',(SELECT count(*) FROM conflicts WHERE dismissal IS NULL),'dismissed',(SELECT count(*) FROM conflicts WHERE dismissal IS NOT NULL),'categories',

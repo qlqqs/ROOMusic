@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-// maxOutputBytes 是单个工具结果的 JSON 编码上限（64 KiB），不含 Result 的元数据。
-const maxOutputBytes = 64 * 1024
+// DefaultMaxOutputBytes 是单个工具结果的 JSON 编码上限（64 KiB），不含 Result 的元数据。
+const DefaultMaxOutputBytes = 64 * 1024
 
 type registeredTool struct {
 	definition Definition
@@ -66,7 +66,7 @@ func (registry *Registry) Register(definition Definition) error {
 	if definition.Handler == nil {
 		return fmt.Errorf("tool %q has no handler", definition.Name)
 	}
-	if definition.MaxOutputBytes != 0 && (definition.Scope != ScopeRead || definition.MaxOutputBytes < maxOutputBytes) {
+	if definition.MaxOutputBytes != 0 && (definition.Scope != ScopeRead || definition.MaxOutputBytes < DefaultMaxOutputBytes) {
 		return fmt.Errorf("tool %q has an invalid output limit", definition.Name)
 	}
 	input, err := definition.compileInput()
@@ -183,7 +183,7 @@ func (registry *Registry) Invoke(ctx context.Context, caller Caller, name string
 	}
 	limit := definition.MaxOutputBytes
 	if limit == 0 {
-		limit = maxOutputBytes
+		limit = DefaultMaxOutputBytes
 	}
 	bounded, truncated := boundOutput(output, limit)
 	return Result{Output: bounded, Truncated: truncated, Untrusted: definition.Untrusted, Attachments: attachments}, nil
@@ -191,7 +191,7 @@ func (registry *Registry) Invoke(ctx context.Context, caller Caller, name string
 
 // BoundResult 为执行结果与已提交操作的对账结果应用同一输出上限。
 func BoundResult(output json.RawMessage, untrusted bool) Result {
-	bounded, truncated := boundOutput(output, maxOutputBytes)
+	bounded, truncated := boundOutput(output, DefaultMaxOutputBytes)
 	return Result{Output: bounded, Truncated: truncated, Untrusted: untrusted}
 }
 

@@ -234,6 +234,9 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 		fp["expected_revision"] = request.ExpectedRevision
 	}
 	fingerprint := operations.Fingerprint(fp)
+	if request.verification != nil && request.verification.decisionFingerprint != "" {
+		fingerprint = request.verification.decisionFingerprint
+	}
 	spec, err := w.sourceSpec(ctx, operations.TypeExternalLink, id, fingerprint, request.Source, request.BatchID, request.Key, request.RequestID, request.ConfirmedBy, request.ConversationID)
 	if err != nil {
 		return LinkApplied{}, err

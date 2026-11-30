@@ -5,8 +5,11 @@
         "artist": "Artist A",
         "artwork": null,
         "barcode": null,
+        "blocked": null,
+        "candidates": [],
         "catalog_number": null,
         "checked_at": null,
+        "conflicts": [],
         "directory": "Album A",
         "disc_count": 1,
         "discs": [
@@ -24,9 +27,29 @@
         "fingerprint": "not_reached",
         "group_id": "00000000-0000-4000-8000-000000000002",
         "has_disc_id": false,
+        "local": {
+          "fields": {
+            "title": "Album A",
+            "year": 1998
+          },
+          "tracks": [
+            {
+              "artist": "Artist A",
+              "disc": 1,
+              "duration_seconds": null,
+              "identifiers": [],
+              "position": 1,
+              "title": "Album A track 1",
+              "track_id": "00000000-0000-4000-8000-000000000003"
+            }
+          ]
+        },
         "method": "search",
         "mode": "album",
-        "release_id": "00000000-0000-4000-8000-000000000003",
+        "reason": "",
+        "release_id": "00000000-0000-4000-8000-000000000004",
+        "search_pages": null,
+        "skipped_sources": null,
         "snapshot_id": null,
         "source": "musicbrainz",
         "status": "unmatched",

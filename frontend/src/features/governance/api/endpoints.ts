@@ -5,6 +5,7 @@ import {
   decodeCorrectionRetry,
   decodeArtistCandidatePage,
   decodeIdentityDecision,
+  decodeVerificationDecision,
   decodeArtistIgnoreResult,
   decodeArtistMergeResult,
   decodeArtistMergedSources,
@@ -414,6 +415,11 @@ export function correctTrack(
 /** 采纳或拒绝一条网页查证的身份建议（自动整理的例外）；只关心成功与否，响应的其余字段不读。 */
 export function decideIdentitySuggestion(exceptionId: string, decision: "accept" | "decline", idempotencyKey: string): Promise<ApiResponse<{ operation_ids?: string[] | undefined }>> {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/exceptions/${exceptionId}/${decision}`, idempotencyKey }, decodeIdentityDecision);
+}
+
+/** 对拿不准或搁置的署名、合并核对下结论：same 只建立关联或合并，different 记为不同，keep 保持现状；都能从操作记录撤销。 */
+export function decideVerification(pendingItemId: string, verdict: "same" | "different" | "keep", reason: string, idempotencyKey: string) {
+  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/verifications/${pendingItemId}/decision`, body: { verdict, reason }, idempotencyKey }, decodeVerificationDecision);
 }
 
 /** 识别不了的专辑重新查询一次（只走程序）：受理即 202，结果由后台写回。 */

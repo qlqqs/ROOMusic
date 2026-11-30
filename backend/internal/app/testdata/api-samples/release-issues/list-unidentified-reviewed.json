@@ -4,6 +4,23 @@
       {
         "edition": "Live",
         "group_id": "00000000-0000-4000-8000-000000000001",
+        "issues": [
+          {
+            "basis": {
+              "method": "",
+              "mode": "album"
+            },
+            "candidates": null,
+            "field": "unidentified",
+            "issue": "unidentified",
+            "kind": "unidentified",
+            "reason": null,
+            "reviewed": true,
+            "shown_value": null,
+            "track_id": null,
+            "track_title": null
+          }
+        ],
         "open": {
           "correction_shelved": 0,
           "fields": 3,

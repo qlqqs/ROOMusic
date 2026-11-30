@@ -31,10 +31,32 @@
         "dismissal": null,
         "found_via_hint": false,
         "group_id": "00000000-0000-4000-8000-000000000003",
+        "local": {
+          "fields": {
+            "title": "Album A",
+            "year": 1998
+          },
+          "tracks": [
+            {
+              "artist": "Artist A",
+              "disc": 1,
+              "duration_seconds": 100,
+              "identifiers": [
+                {
+                  "kind": "mb_release",
+                  "value": "00000000-0000-4000-8000-000000000001"
+                }
+              ],
+              "position": 1,
+              "title": "Album A track 1",
+              "track_id": "00000000-0000-4000-8000-000000000004"
+            }
+          ]
+        },
         "reason": "ambiguous_editions",
-        "release_id": "00000000-0000-4000-8000-000000000004",
+        "release_id": "00000000-0000-4000-8000-000000000005",
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000005",
+        "snapshot_id": "00000000-0000-4000-8000-000000000006",
         "source": "musicbrainz",
         "status": "conflict",
         "title": "Album A"
@@ -69,9 +91,26 @@
         "directory": "合成跨类别冲突发行",
         "dismissal": null,
         "found_via_hint": false,
-        "group_id": "00000000-0000-4000-8000-000000000006",
+        "group_id": "00000000-0000-4000-8000-000000000007",
+        "local": {
+          "fields": {
+            "catalog_number": "SYN-CONFLICT",
+            "title": "合成跨类别冲突发行"
+          },
+          "tracks": [
+            {
+              "artist": "合成艺人",
+              "disc": 1,
+              "duration_seconds": null,
+              "identifiers": [],
+              "position": 1,
+              "title": "合成跨类别冲突发行 track 1",
+              "track_id": "00000000-0000-4000-8000-000000000008"
+            }
+          ]
+        },
         "reason": "track_count",
-        "release_id": "00000000-0000-4000-8000-000000000007",
+        "release_id": "00000000-0000-4000-8000-000000000009",
         "selection": null,
         "snapshot_id": null,
         "source": "musicbrainz",

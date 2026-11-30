@@ -97,31 +97,40 @@ func countModelAnswer(ctx context.Context, q Execer, id, conversation string) er
 }
 
 func (w *Writer) FinishUndetermined(ctx context.Context, p PendingItem, id, reason string) error {
+	_, err := w.ResolveUndetermined(ctx, p, id, reason)
+	return err
+}
+
+func (w *Writer) ResolveUndetermined(ctx context.Context, p PendingItem, id, reason string) (string, error) {
 	return w.finishModelDecision(ctx, p, id, reason, "undetermined")
 }
 
 func (w *Writer) FinishKept(ctx context.Context, p PendingItem, id, reason string) error {
-	return w.finishModelDecision(ctx, p, id, reason, "kept")
+	_, err := w.finishModelDecision(ctx, p, id, reason, "kept")
+	return err
 }
 
 // 更新项时同时校验领取和输入，使重复收尾不能重复累计。
-func (w *Writer) finishModelDecision(ctx context.Context, p PendingItem, id, reason, resolution string) error {
+func (w *Writer) finishModelDecision(ctx context.Context, p PendingItem, id, reason, resolution string) (string, error) {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	if err = countModelAnswer(ctx, tx, p.ID, id); err != nil {
-		return err
+		return "", err
 	}
-	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=CASE WHEN $6='undetermined' AND evidence @> '{"rejudge":true}' THEN 'different' WHEN $6='undetermined'
- AND evidence->'redo'->>'prior_resolution' IN ('kept','different') THEN evidence->'redo'->>'prior_resolution' ELSE $6 END,resolved_at=now(),updated_at=now(),
+	err = tx.QueryRowContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=CASE WHEN $6='undetermined' AND evidence @> '{"rejudge":true}' THEN 'different' WHEN $6='undetermined'
+ AND evidence->'redo'->>'prior_resolution' IN ('kept','different') THEN evidence->'redo'->>'prior_resolution' WHEN $6='undetermined' AND kind IN ('verify_artist_credit','verify_artist_merge') THEN 'kept' ELSE $6 END,resolved_at=now(),updated_at=now(),
         claimed_at=NULL,next_attempt_at=NULL,evidence=evidence||jsonb_build_object('decision_reason',$5::text)
-        WHERE id=$1 AND input_digest=$2 AND coalesce(identity_digest,'')=$3 AND conversation_id=$4 AND status='in_progress'`, p.ID, p.InputDigest, p.IdentityDigest, id, reason, resolution)
-	if err = requireChanged(r, err, "item_stale", "待定项已变更"); err != nil {
-		return err
+        WHERE id=$1 AND input_digest=$2 AND coalesce(identity_digest,'')=$3 AND conversation_id=$4 AND status='in_progress' RETURNING resolution`, p.ID, p.InputDigest, p.IdentityDigest, id, reason, resolution).Scan(&resolution)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", staleVerification()
 	}
-	return tx.Commit()
+	if err != nil {
+		return "", err
+	}
+	return resolution, tx.Commit()
 }
 
 func (w *Writer) SetModelFailure(ctx context.Context, config string, f ModelFailure, now time.Time) error {

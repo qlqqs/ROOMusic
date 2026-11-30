@@ -98,6 +98,8 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       return "撤回一张的模型修正";
     case "curation_match_dismissal":
       return "确认不对应外部资料";
+    case "verification_decision":
+      return item.changes?.kind === "verification_decision" && item.changes.verdict === "keep" ? "保持现有署名" : "确认不是同一位";
     case "revert":
       if (item.changes?.kind === "release_correction") return "撤销修改";
       if (item.changes?.kind === "release_group_change") return "撤销归组调整";
@@ -118,6 +120,7 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       if (item.changes?.kind === "artist_external_bio") return "撤销自动补的艺人简介";
       if (item.changes?.kind === "external_link") return "解除外部对应";
       if (item.changes?.kind === "curation_match_dismissal") return "撤销确认不对应";
+      if (item.changes?.kind === "verification_decision") return "撤销身份核对";
       if (item.changes?.kind === "artist_merge") return "撤销合并艺人";
       if (item.changes?.kind === "artist_rename") return "撤销修改主名";
       if (item.changes?.kind === "artist_alias_add") return "撤销添加别名";
@@ -247,6 +250,9 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   if (changes.kind === "curation_match_dismissal") {
     return reverse ? [`回到${sourceName(changes.source)}的待处理冲突`] : [`和${sourceName(changes.source)}的候选都对不上：${changes.reason}`];
   }
+  if (changes.kind === "verification_decision") {
+    return reverse ? ["回到待核对的身份建议"] : [changes.reason];
+  }
   // 模型归组：写出归成几张专辑、几碟；撤销（或分配为空）就是恢复为扫描时的归组，之后按目录重扫。
   if (changes.kind === "local_model_grouping") {
     const to = reverse ? changes.previous : changes.assignments;
@@ -348,7 +354,7 @@ export function changeLines(item: Pick<OperationItemDTO, "changes"> & Partial<Pi
   const kind = item.changes?.kind;
   const removal =
     item.type === "revert" &&
-    (kind === "release_external_artwork" || kind === "track_external_lyrics" || kind === "artist_external_artwork" || kind === "artist_external_bio" || kind === "external_link" || kind === "release_merge" || kind === "release_auto_merge");
+    (kind === "release_external_artwork" || kind === "track_external_lyrics" || kind === "artist_external_artwork" || kind === "artist_external_bio" || kind === "external_link" || kind === "release_merge" || kind === "release_auto_merge" || kind === "verification_decision");
   return linesOf(item.changes, removal);
 }
 

@@ -148,18 +148,22 @@ func recordExpandedArtistCandidateSamples(t *testing.T, samples *apiSampleRecord
 	// 人工合并会关闭已有例外。补一条历史开放记录，单独验证列表仍过滤重定向身份。
 	seedArtistIdentityCandidate(t, f, redirected, at.Add(5*time.Hour))
 	b3RequireCount(t, f.app, 3, `SELECT count(*) FROM curation_model_exceptions WHERE tool='resolve_artist_identity' AND status='open'`)
-	credit := map[string]any{"release_id": releaseA, "local": map[string]any{"artist_id": a, "name": "潮岸合奏"}}
-	merge := curation.VerificationCandidate{ReleaseID: releaseB, ArtistA: b, ArtistB: a, Before: "山径独奏", After: "潮岸合奏"}
-	creditOpen := seedVerificationCandidate(t, f.app, releaseA, "verify_artist_credit", "resolved", "undetermined", credit, at.Add(2*time.Hour))
+	track, trackTitle := externalTrack(t, f.app, releaseA)
+	local := map[string]any{"artist_id": a, "name": "潮岸合奏", "role": "track_artist", "position": float64(1), "track_id": track}
+	credit := map[string]any{"release_id": releaseA, "local": local,
+		"external": map[string]any{"provider": "musicbrainz", "artist_id": artistMediaMBID, "primary_name": "Tide Ensemble", "credit_name": "Tide Ensemble", "aliases": []any{"Tide"}, "country": "JP"},
+		"basis":    map[string]any{"rule": "credit_position", "level": "release"}, "decision_reason": "仅署名位置一致"}
+	merge := curation.VerificationCandidate{ReleaseID: releaseB, ArtistA: b, ArtistB: a, Before: "山径独奏", After: "潮岸合奏", Field: "artist_merge", ExternalID: artistMediaMBID}
+	seedVerificationCandidate(t, f.app, releaseA, "verify_artist_credit", "resolved", "undetermined", credit, at.Add(2*time.Hour))
 	mergeOpen := seedVerificationCandidate(t, f.app, releaseB, "verify_artist_merge", "shelved", "", merge, at)
-	creditShelved := seedVerificationCandidate(t, f.app, releaseA, "verify_artist_credit", "shelved", "", map[string]string{"release_id": releaseA}, at.Add(-time.Hour))
-	mergeOpenUndetermined := seedVerificationCandidate(t, f.app, releaseB, "verify_artist_merge", "resolved", "undetermined", merge, at.Add(-2*time.Hour))
+	creditShelved := seedVerificationCandidate(t, f.app, releaseA, "verify_artist_credit", "shelved", "", credit, at.Add(-time.Hour))
+	seedVerificationCandidate(t, f.app, releaseB, "verify_artist_merge", "resolved", "undetermined", merge, at.Add(-2*time.Hour))
 	seedVerificationCandidate(t, f.app, releaseB, "verify_artist_merge", "resolved", "different", merge, at.Add(3*time.Hour))
 	seedVerificationCandidate(t, f.app, releaseMissing, "verify_artist_credit", "resolved", "undetermined", map[string]string{"release_id": releaseMissing}, at.Add(3*time.Hour))
 	merge.ArtistB = missing
 	seedVerificationCandidate(t, f.app, releaseB, "verify_artist_merge", "resolved", "undetermined", merge, at.Add(3*time.Hour))
 
-	summary := [3]int{0, 1, 5}
+	summary := [3]int{0, 1, 3}
 	// 三类共用准备状态及筛选规则，错误样本也走真实 handler。
 	for _, tc := range []struct {
 		name, query, code string
@@ -188,16 +192,18 @@ func recordExpandedArtistCandidateSamples(t *testing.T, samples *apiSampleRecord
 	artistCandidatePage(t, empty, "same_external", 2, 1, 1, 0, summary)
 
 	identity := f.get("governance/artist-candidates-identity", artistCandidateURL+"?kind=identity")
-	items := artistCandidatePage(t, identity, "identity", 1, 50, 5, 5, summary)
+	items := artistCandidatePage(t, identity, "identity", 1, 50, 3, 3, summary)
 	wantException := map[string]any{
 		"kind": "resolve_artist_identity", "exception_id": exception, "artist": map[string]any{"id": identityArtist, "name": "港湾三重奏"},
 		"source": "musicbrainz", "external_id": artistMediaMBID, "note": "两份演出名录都使用这个署名。",
+		"evidence": map[string]any{}, "reason_code": "no_evidence", "reasons": []any{},
+		"changes": []any{map[string]any{"field": "artist_link", "after": map[string]any{"name": "纸屿"}}},
 		"citations": []any{
 			map[string]any{"url": "https://artists.example.org/z-profile", "title": ""},
 			map[string]any{"url": "https://artists.example.org/a-program", "title": ""},
 		},
 	}
-	if row := items[1].(map[string]any)["identity"]; !reflect.DeepEqual(row, wantException) {
+	if row := items[0].(map[string]any)["identity"]; !reflect.DeepEqual(row, wantException) {
 		t.Fatalf("网页身份建议错误：%v，期望 %v", row, wantException)
 	}
 	creditArtist := map[string]any{"id": a, "name": "潮岸合奏"}
@@ -207,20 +213,25 @@ func recordExpandedArtistCandidateSamples(t *testing.T, samples *apiSampleRecord
 		id, kind, state, release, group, title string
 		artists                                []any
 	}{
-		{0, creditOpen, "verify_artist_credit", "undetermined", releaseA, groupA, "合成专辑 潮岸合奏", []any{creditArtist}},
-		{2, mergeOpen, "verify_artist_merge", "shelved", releaseB, groupB, "合成专辑 山径独奏", mergeArtists},
-		{3, creditShelved, "verify_artist_credit", "shelved", releaseA, groupA, "合成专辑 潮岸合奏", []any{}},
-		{4, mergeOpenUndetermined, "verify_artist_merge", "undetermined", releaseB, groupB, "合成专辑 山径独奏", mergeArtists},
+		{1, mergeOpen, "verify_artist_merge", "shelved", releaseB, groupB, "合成专辑 山径独奏", mergeArtists},
+		{2, creditShelved, "verify_artist_credit", "shelved", releaseA, groupA, "合成专辑 潮岸合奏", []any{creditArtist}},
 	} {
 		want := map[string]any{"kind": tc.kind, "pending_item_id": tc.id, "state": tc.state, "artists": tc.artists,
 			"release": map[string]any{"id": tc.release, "group_id": tc.group, "title": tc.title}}
+		if tc.kind == "verify_artist_credit" {
+			local["track_title"] = trackTitle
+			want["local"], want["external"], want["basis"], want["decision_reason"] = local, credit["external"], credit["basis"], credit["decision_reason"]
+		} else {
+			want["basis"], want["external_id"] = map[string]any{"field": "artist_merge"}, artistMediaMBID
+			want["artist_a"], want["artist_b"], want["before"], want["after"] = b, a, "山径独奏", "潮岸合奏"
+		}
 		if row := items[tc.index].(map[string]any)["identity"]; !reflect.DeepEqual(row, want) {
 			t.Fatalf("署名核对错误：%v，期望 %v", row, want)
 		}
 	}
-	for page, want := range [][]any{items[:2], items[2:4], items[4:], {}} {
+	for page, want := range [][]any{items[:2], items[2:], {}} {
 		body := getArtistCandidatePage(f, fmt.Sprintf("?kind=identity&page=%d&page_size=2", page+1))
-		got := artistCandidatePage(t, body, "identity", page+1, 2, 5, len(want), summary)
+		got := artistCandidatePage(t, body, "identity", page+1, 2, 3, len(want), summary)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("混合排序第 %d 页：%v，期望 %v", page+1, got, want)
 		}
@@ -236,7 +247,7 @@ func recordExpandedArtistCandidateSamples(t *testing.T, samples *apiSampleRecord
 	f.error("governance/artist-candidate-external-scope-changed", "POST", ignorePath, request, 409, "artist_scope_changed")
 	request["external_id"] = artistMediaMBID
 	result := f.record("governance/artist-ignore-same-external", "POST", ignorePath, request, 200)
-	artistCandidatePage(t, getArtistCandidatePage(f, "?kind=same_external"), "same_external", 1, 50, 0, 0, [3]int{0, 0, 5})
+	artistCandidatePage(t, getArtistCandidatePage(f, "?kind=same_external"), "same_external", 1, 50, 0, 0, [3]int{0, 0, 3})
 	f.record("operations/artist-candidate-external-ignore-reverted", "POST", "/api/v1/operations/"+result["operation_id"].(string)+"/revert", nil, 200)
 	artistCandidatePage(t, getArtistCandidatePage(f, "?kind=same_external"), "same_external", 1, 50, 1, 1, summary)
 }

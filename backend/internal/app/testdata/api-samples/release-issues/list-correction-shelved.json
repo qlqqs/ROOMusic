@@ -4,6 +4,35 @@
       {
         "edition": "Live",
         "group_id": "00000000-0000-4000-8000-000000000001",
+        "issues": [
+          {
+            "basis": {
+              "scopes": [
+                {
+                  "attempts": 2,
+                  "directory_key": "a-scope",
+                  "last_error": null,
+                  "model": null
+                },
+                {
+                  "attempts": 3,
+                  "directory_key": "z-scope",
+                  "last_error": "missing_row",
+                  "model": "synthetic-model"
+                }
+              ]
+            },
+            "candidates": null,
+            "field": "correction_shelved",
+            "issue": "correction_shelved",
+            "kind": "correction_shelved",
+            "reason": null,
+            "reviewed": false,
+            "shown_value": null,
+            "track_id": null,
+            "track_title": null
+          }
+        ],
         "open": {
           "correction_shelved": 1,
           "fields": 3,

@@ -50,7 +50,7 @@ func SupportsReviewEvidence(name string) bool {
 	switch name {
 	case "correct_track", "correct_release", "change_release_group", "set_default_release", "review_release_issue", "claim_release",
 		"match_release_external", "api_select_match", "api_dismiss_match_conflict", "api_add_artist_alias",
-		"api_adopt_musicbrainz_name", "resolve_artist_identity", "merge_releases", "merge_artists", "rename_artist", "ignore_artist_candidate":
+		"api_decide_verification", "api_adopt_musicbrainz_name", "resolve_artist_identity", "merge_releases", "merge_artists", "rename_artist", "ignore_artist_candidate":
 		return true
 	default:
 		return ReviewGovernanceTool(name) != ""
@@ -61,6 +61,7 @@ func SupportsReviewEvidence(name string) bool {
 func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *governance.Store, raw json.RawMessage) ([]ReviewTarget, error) {
 	var p struct {
 		nameAdoptionInput
+		PendingItemID        string                     `json:"pending_item_id"`
 		Issue                string                     `json:"issue"`
 		Changes              map[string]json.RawMessage `json:"changes"`
 		TrackID              string                     `json:"track_id"`
@@ -74,6 +75,13 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
+	}
+	if p.PendingItemID != "" {
+		release, revision, evidence, err := issues.ReadVerificationIdentity(ctx, p.PendingItemID)
+		if err != nil {
+			return nil, err
+		}
+		return []ReviewTarget{{Type: "release", ID: release, Revision: revision, Source: "catalog_verification_evidence_untrusted", Data: evidence}}, nil
 	}
 	if p.TargetID != "" {
 		return catalog.ReadSnapshot(ctx, store, func(q catalog.Queryer) ([]ReviewTarget, error) {

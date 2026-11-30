@@ -14,7 +14,8 @@ func (w *Writer) UnmatchedReleases(ctx context.Context, ruleVersion int16, page,
 	}
 	row := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`),
  unmatched AS (
-   SELECT m.release_id,m.source,m.status,m.checked_at,m.snapshot_id,s.file_digest,
+   SELECT m.release_id,m.source,m.status,m.reason,m.conflicts,m.candidates,m.checked_at,m.snapshot_id,s.file_digest,
+     s.result#>'{match_snapshot,pages}' AS search_pages,s.result->'blocked' AS blocked,s.result->'skipped_sources' AS skipped_sources,
      s.result->>'method' AS method,s.result->>'mode' AS mode,s.result->>'fingerprint' AS fingerprint,
      `+activeMatchDismissalSQL+` AS dismissal
    FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id
@@ -48,7 +49,7 @@ func (w *Writer) UnmatchedReleases(ctx context.Context, ruleVersion int16, page,
      ) disc
    ) media
  )
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(items) ORDER BY checked_at DESC NULLS LAST,release_id,source) FROM items),'[]'),
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(m)||jsonb_build_object('local',`+localMatchEvidenceSQL+`,'candidates',`+matchCandidatesSQL+`) ORDER BY checked_at DESC NULLS LAST,release_id,source) FROM items m),'[]'),
    'pagination',jsonb_build_object('page',$2::bigint,'page_size',$3::int,'total',(SELECT count(*) FROM filtered)),
    'summary',jsonb_build_object('total',(SELECT count(*) FROM unmatched WHERE dismissal IS NULL),
                                 'dismissed',(SELECT count(*) FROM unmatched WHERE dismissal IS NOT NULL)))`,

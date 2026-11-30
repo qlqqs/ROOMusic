@@ -28,6 +28,65 @@
           "Sample Quartet / Sample Soloist"
         ],
         "disc": null,
+        "evidence": {
+          "candidate_track_counts": null,
+          "candidates": [
+            "Sample Quartet / Sample Soloist"
+          ],
+          "decisions": [
+            {
+              "action": "auto_apply",
+              "candidate_track_counts": null,
+              "candidates": [
+                "Sample Quartet / Sample Soloist"
+              ],
+              "confidence": "high",
+              "field_key": "album_artist",
+              "reason": null,
+              "rule_id": "album_artist_roster_v1",
+              "selected_source": "artist_distribution",
+              "selected_value": "Various Artists"
+            },
+            {
+              "action": "auto_apply",
+              "candidate_track_counts": null,
+              "candidates": [
+                "Sample Quartet / Sample Soloist"
+              ],
+              "confidence": "high",
+              "field_key": "artist",
+              "reason": null,
+              "rule_id": "album_artist_roster_v1",
+              "selected_source": "artist_distribution",
+              "selected_value": "Various Artists"
+            }
+          ],
+          "field": "album_artist",
+          "layers": [
+            {
+              "evidence": {
+                "candidates": [
+                  "Sample Quartet / Sample Soloist"
+                ],
+                "reason": null,
+                "rule_id": "album_artist_roster_v1",
+                "selected": "Various Artists",
+                "source": "artist_distribution"
+              },
+              "field": "album_artist",
+              "layer": "scan",
+              "operation_id": null,
+              "rank": 3,
+              "shown": true,
+              "source": "artist_distribution",
+              "valid": true,
+              "value": "Various Artists"
+            }
+          ],
+          "reason": "album_artist_track_roster",
+          "shown": "Various Artists",
+          "value": "Various Artists"
+        },
         "field": "album_artist",
         "issue": "uncertain:album_artist",
         "kind": "uncertain",
@@ -35,6 +94,7 @@
         "reason_code": "album_artist_track_roster",
         "review": null,
         "reviewable": true,
+        "shown_value": "Various Artists",
         "status": "open",
         "track_id": null,
         "track_title": null,
@@ -51,6 +111,40 @@
           "Vinyl"
         ],
         "disc": null,
+        "evidence": {
+          "candidate_track_counts": [
+            1,
+            0
+          ],
+          "candidates": [
+            "CD",
+            "Vinyl"
+          ],
+          "decisions": [
+            {
+              "action": "uncertain_apply",
+              "candidate_track_counts": [
+                1,
+                0
+              ],
+              "candidates": [
+                "CD",
+                "Vinyl"
+              ],
+              "confidence": "medium",
+              "field_key": "media_type",
+              "reason": "inconsistent_candidates",
+              "rule_id": "majority_v1",
+              "selected_source": "tag",
+              "selected_value": "CD"
+            }
+          ],
+          "field": "media_type",
+          "layers": [],
+          "reason": "inconsistent_candidates",
+          "shown": null,
+          "value": "CD"
+        },
         "field": "media_type",
         "issue": "media_type",
         "kind": "uncertain",
@@ -58,6 +152,7 @@
         "reason_code": "inconsistent_candidates",
         "review": null,
         "reviewable": true,
+        "shown_value": null,
         "status": "open",
         "track_id": null,
         "track_title": null,
@@ -70,6 +165,33 @@
           "Sample Quartet"
         ],
         "disc": 1,
+        "evidence": {
+          "candidates": [
+            "Sample Quartet"
+          ],
+          "field": "artist",
+          "layers": [
+            {
+              "evidence": {
+                "inferred": true,
+                "source": "filename_fallback",
+                "value": "Sample Quartet"
+              },
+              "field": "artist",
+              "layer": "scan",
+              "operation_id": null,
+              "rank": 3,
+              "shown": true,
+              "source": "filename_fallback",
+              "valid": true,
+              "value": "Sample Quartet"
+            }
+          ],
+          "reason": "inferred_value",
+          "shown": "Sample Quartet",
+          "source": "filename_fallback",
+          "value": "Sample Quartet"
+        },
         "field": "artist",
         "issue": "uncertain:00000000-0000-4000-8000-000000000001:artist",
         "kind": "uncertain",
@@ -77,6 +199,7 @@
         "reason_code": "inferred_value",
         "review": null,
         "reviewable": true,
+        "shown_value": "Sample Quartet",
         "status": "open",
         "track_id": "00000000-0000-4000-8000-000000000001",
         "track_title": "Sample Split Album track 1",

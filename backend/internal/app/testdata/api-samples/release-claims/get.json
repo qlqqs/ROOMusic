@@ -71,6 +71,96 @@
       "directory": "replaced",
       "root_name": "claims"
     },
+    "objects": {
+      "links": [
+        {
+          "confidence": "high",
+          "external_id": "sample-old-edition",
+          "method": "manual",
+          "object_id": "00000000-0000-4000-8000-000000000004",
+          "object_type": "release",
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "source": "musicbrainz"
+        },
+        {
+          "confidence": "high",
+          "external_id": "sample-recording",
+          "method": "manual",
+          "object_id": "00000000-0000-4000-8000-000000000002",
+          "object_type": "track",
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "source": "musicbrainz"
+        },
+        {
+          "confidence": "high",
+          "external_id": "sample-unmatched-recording",
+          "method": "manual",
+          "object_id": "00000000-0000-4000-8000-000000000003",
+          "object_type": "track",
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "source": "musicbrainz"
+        }
+      ],
+      "suppressions": [
+        {
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "subject": "title",
+          "target_id": "00000000-0000-4000-8000-000000000002",
+          "target_type": "track",
+          "value": "new-style"
+        },
+        {
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "subject": "title",
+          "target_id": "00000000-0000-4000-8000-000000000002",
+          "target_type": "track",
+          "value": "old-style"
+        },
+        {
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "subject": "title",
+          "target_id": "00000000-0000-4000-8000-000000000002",
+          "target_type": "track",
+          "value": "shared-style"
+        },
+        {
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "subject": "title",
+          "target_id": "00000000-0000-4000-8000-000000000003",
+          "target_type": "track",
+          "value": "unmatched-style"
+        }
+      ],
+      "track_corrections": [
+        {
+          "field": "lyrics",
+          "mode": "null",
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "scan_value": null,
+          "track_id": "00000000-0000-4000-8000-000000000002",
+          "track_title": "Sample Replaced Album track 1",
+          "value": null
+        },
+        {
+          "field": "title",
+          "mode": "set",
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "scan_value": "Sample Replaced Album track 1",
+          "track_id": "00000000-0000-4000-8000-000000000002",
+          "track_title": "Sample Replaced Album track 1",
+          "value": "Corrected Track"
+        },
+        {
+          "field": "title",
+          "mode": "set",
+          "operation_id": "00000000-0000-4000-8000-000000000005",
+          "scan_value": "Sample Replaced Album track 2",
+          "track_id": "00000000-0000-4000-8000-000000000003",
+          "track_title": "Sample Replaced Album track 2",
+          "value": "Unmatched Track"
+        }
+      ]
+    },
     "release": {
       "artist": "Sample Trio",
       "edition": null,
@@ -83,7 +173,7 @@
         "issue": "grouping",
         "reviewed_at": "2026-01-01T00:00:01Z",
         "reviewer": {
-          "id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
           "username": "curator"
         }
       },
@@ -91,7 +181,7 @@
         "issue": "model_rejected:model_output",
         "reviewed_at": "2026-01-01T00:00:01Z",
         "reviewer": {
-          "id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
           "username": "curator"
         }
       },
@@ -99,7 +189,7 @@
         "issue": "uncertain:00000000-0000-4000-8000-000000000002:artist",
         "reviewed_at": "2026-01-01T00:00:01Z",
         "reviewer": {
-          "id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
           "username": "curator"
         }
       },
@@ -107,7 +197,7 @@
         "issue": "uncertain:00000000-0000-4000-8000-000000000003:title",
         "reviewed_at": "2026-01-01T00:00:01Z",
         "reviewer": {
-          "id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
           "username": "curator"
         }
       }
@@ -115,7 +205,7 @@
     "revision": 1,
     "siblings": [
       {
-        "id": "00000000-0000-4000-8000-000000000006",
+        "id": "00000000-0000-4000-8000-000000000007",
         "title": "Sample Replaced Album (reissue)",
         "visible": true
       }
@@ -123,7 +213,7 @@
     "suggestions": [
       {
         "edition": null,
-        "group_id": "00000000-0000-4000-8000-000000000007",
+        "group_id": "00000000-0000-4000-8000-000000000008",
         "reasons": [
           "same_files",
           "same_directory"
@@ -139,7 +229,7 @@
           "attention_count": 0,
           "edition": null,
           "group_title": null,
-          "id": "00000000-0000-4000-8000-000000000008",
+          "id": "00000000-0000-4000-8000-000000000009",
           "media_type": null,
           "medium_count": 1,
           "source_type": null,

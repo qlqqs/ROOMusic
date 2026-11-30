@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	140: correctionOperationVerificationFixture,
 	139: `WITH added AS (
  INSERT INTO catalog_attention_items(release_id,field,kind,basis)
  SELECT 'e1130000-0000-4000-8000-000000000002', kind, kind, '{}' FROM unnest(ARRAY['unidentified','correction_shelved']) AS kinds(kind)
@@ -409,6 +410,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 140 {
+				rollbackExec(t, db, correctionRollbackSeed)
+			}
 			if m.Version == 137 || m.Version == 139 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, correctionOperationSQL, "release_issue_review")
@@ -1528,3 +1532,5 @@ func TestPostgreSQLLocalAssistUpgrade(t *testing.T) {
 	checkOld()
 	require(`SELECT NOT EXISTS(SELECT FROM local_model_groupings) AND NOT EXISTS(SELECT FROM local_credit_parts)`)
 }
+
+const correctionOperationVerificationFixture = `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id) VALUES(gen_random_uuid(),'f1130000-0000-4000-8000-000000000001','verification_decision','release','e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'verification-rollback',1,2,'{}','{}','{}','fixture');`

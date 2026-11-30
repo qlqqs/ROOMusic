@@ -3,30 +3,18 @@
     "items": [
       {
         "identity": {
-          "artists": [
-            {
-              "id": "00000000-0000-4000-8000-000000000001",
-              "name": "潮岸合奏"
-            }
-          ],
-          "kind": "verify_artist_credit",
-          "pending_item_id": "00000000-0000-4000-8000-000000000002",
-          "release": {
-            "group_id": "00000000-0000-4000-8000-000000000003",
-            "id": "00000000-0000-4000-8000-000000000004",
-            "title": "合成专辑 潮岸合奏"
-          },
-          "state": "undetermined"
-        },
-        "key_pairs": [],
-        "kind": "identity"
-      },
-      {
-        "identity": {
           "artist": {
-            "id": "00000000-0000-4000-8000-000000000005",
+            "id": "00000000-0000-4000-8000-000000000001",
             "name": "港湾三重奏"
           },
+          "changes": [
+            {
+              "after": {
+                "name": "纸屿"
+              },
+              "field": "artist_link"
+            }
+          ],
           "citations": [
             {
               "title": "",
@@ -37,10 +25,13 @@
               "url": "https://artists.example.org/a-program"
             }
           ],
-          "exception_id": "00000000-0000-4000-8000-000000000006",
-          "external_id": "00000000-0000-4000-8000-000000000007",
+          "evidence": {},
+          "exception_id": "00000000-0000-4000-8000-000000000002",
+          "external_id": "00000000-0000-4000-8000-000000000003",
           "kind": "resolve_artist_identity",
           "note": "两份演出名录都使用这个署名。",
+          "reason_code": "no_evidence",
+          "reasons": [],
           "source": "musicbrainz"
         },
         "key_pairs": [],
@@ -48,21 +39,29 @@
       },
       {
         "identity": {
+          "after": "潮岸合奏",
+          "artist_a": "00000000-0000-4000-8000-000000000004",
+          "artist_b": "00000000-0000-4000-8000-000000000005",
           "artists": [
             {
-              "id": "00000000-0000-4000-8000-000000000008",
+              "id": "00000000-0000-4000-8000-000000000004",
               "name": "山径独奏"
             },
             {
-              "id": "00000000-0000-4000-8000-000000000001",
+              "id": "00000000-0000-4000-8000-000000000005",
               "name": "潮岸合奏"
             }
           ],
+          "basis": {
+            "field": "artist_merge"
+          },
+          "before": "山径独奏",
+          "external_id": "00000000-0000-4000-8000-000000000003",
           "kind": "verify_artist_merge",
-          "pending_item_id": "00000000-0000-4000-8000-000000000009",
+          "pending_item_id": "00000000-0000-4000-8000-000000000006",
           "release": {
-            "group_id": "00000000-0000-4000-8000-000000000010",
-            "id": "00000000-0000-4000-8000-000000000011",
+            "group_id": "00000000-0000-4000-8000-000000000007",
+            "id": "00000000-0000-4000-8000-000000000008",
             "title": "合成专辑 山径独奏"
           },
           "state": "shelved"
@@ -72,39 +71,43 @@
       },
       {
         "identity": {
-          "artists": [],
+          "artists": [
+            {
+              "id": "00000000-0000-4000-8000-000000000005",
+              "name": "潮岸合奏"
+            }
+          ],
+          "basis": {
+            "level": "release",
+            "rule": "credit_position"
+          },
+          "decision_reason": "仅署名位置一致",
+          "external": {
+            "aliases": [
+              "Tide"
+            ],
+            "artist_id": "00000000-0000-4000-8000-000000000003",
+            "country": "JP",
+            "credit_name": "Tide Ensemble",
+            "primary_name": "Tide Ensemble",
+            "provider": "musicbrainz"
+          },
           "kind": "verify_artist_credit",
-          "pending_item_id": "00000000-0000-4000-8000-000000000012",
+          "local": {
+            "artist_id": "00000000-0000-4000-8000-000000000005",
+            "name": "潮岸合奏",
+            "position": 1,
+            "role": "track_artist",
+            "track_id": "00000000-0000-4000-8000-000000000009",
+            "track_title": "合成专辑 潮岸合奏 track 1"
+          },
+          "pending_item_id": "00000000-0000-4000-8000-000000000010",
           "release": {
-            "group_id": "00000000-0000-4000-8000-000000000003",
-            "id": "00000000-0000-4000-8000-000000000004",
+            "group_id": "00000000-0000-4000-8000-000000000011",
+            "id": "00000000-0000-4000-8000-000000000012",
             "title": "合成专辑 潮岸合奏"
           },
           "state": "shelved"
-        },
-        "key_pairs": [],
-        "kind": "identity"
-      },
-      {
-        "identity": {
-          "artists": [
-            {
-              "id": "00000000-0000-4000-8000-000000000008",
-              "name": "山径独奏"
-            },
-            {
-              "id": "00000000-0000-4000-8000-000000000001",
-              "name": "潮岸合奏"
-            }
-          ],
-          "kind": "verify_artist_merge",
-          "pending_item_id": "00000000-0000-4000-8000-000000000013",
-          "release": {
-            "group_id": "00000000-0000-4000-8000-000000000010",
-            "id": "00000000-0000-4000-8000-000000000011",
-            "title": "合成专辑 山径独奏"
-          },
-          "state": "undetermined"
         },
         "key_pairs": [],
         "kind": "identity"
@@ -113,10 +116,10 @@
     "pagination": {
       "page": 1,
       "page_size": 50,
-      "total": 5
+      "total": 3
     },
     "summary": {
-      "identity": 5,
+      "identity": 3,
       "name": 0,
       "same_external": 1
     }

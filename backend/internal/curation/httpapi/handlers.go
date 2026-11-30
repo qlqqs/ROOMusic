@@ -114,6 +114,14 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/unmatched", h.admin(h.matchList(true)))
 	mux.HandleFunc("POST "+base+"/releases/{id}/external-match/preview", h.admin(h.externalMatch(true)))
 	mux.HandleFunc("POST "+base+"/releases/{id}/external-match", h.admin(h.externalMatch(false)))
+	mux.HandleFunc("POST "+base+"/verifications/{pending_item_id}/decision", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		var in curation.VerificationDecision
+		if !decode(w, r, &in) {
+			return
+		}
+		result, err := h.writer.DecideVerification(r.Context(), r.PathValue("pending_item_id"), actor.ID, r.Header.Get("Idempotency-Key"), in, r.Header.Get("X-Request-ID"))
+		h.respond(w, r, result, err)
+	}))
 	mux.HandleFunc("POST "+base+"/releases/{id}/match-dismissal", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
 		var in curation.MatchDismissal
 		if !decode(w, r, &in) {

@@ -3,6 +3,7 @@ package governance
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
@@ -90,12 +91,19 @@ func claimPathSetFor(origin string) string {
 // 理由是下面任一条（可以同时命中）：same_files（路径集合里有路径与候选的某首 present 曲目相同，同一 root）；
 // same_directory（同一 root、同一相对目录）。两个理由都命中的在前，然后按 same_files 命中的路径数、有效标题与 ID。
 // 路径比较走 tracks_bound_source_path_uq（只含持有来源身份的曲目，扫描里 present 的曲目都持有），每条路径一次索引查找；
-// same_directory 没有可用的索引，只在打开一个旧版本的详情时算一次。
+// 详情与列表只比较当前请求中的旧版本。
 func (s *Store) LoadClaimSuggestions(ctx context.Context, sourceID string) ([]ClaimSuggestion, error) {
-	rows, err := s.database.QueryContext(ctx, `
-		WITH origin AS (
-			SELECT id, source_root_id, relative_directory FROM releases WHERE id = $1::uuid
-		), path_set AS (SELECT root_id, relative_path FROM `+claimPathSetFor("$1::uuid")+` WHERE relative_path <> ''),
+	sourceID = strings.ToLower(sourceID)
+	items, err := s.claimSuggestions(ctx, []string{sourceID})
+	return items[sourceID], err
+}
+
+func (s *Store) claimSuggestions(ctx context.Context, ids []string) (map[string][]ClaimSuggestion, error) {
+	rows, err := s.database.QueryContext(ctx, `SELECT old.id,candidate.* FROM unnest($1::uuid[]) AS old(id)
+ CROSS JOIN LATERAL (
+        WITH origin AS (
+			SELECT id, source_root_id, relative_directory FROM releases WHERE id = old.id
+		), path_set AS (SELECT root_id, relative_path FROM `+claimPathSetFor("old.id")+` WHERE relative_path <> ''),
 		same_files AS (
 			SELECT claim_medium.release_id AS release_id, COUNT(*) AS hits
 			FROM path_set
@@ -111,25 +119,29 @@ func (s *Store) LoadClaimSuggestions(ctx context.Context, sourceID string) ([]Cl
 			WHERE origin.source_root_id IS NOT NULL AND origin.relative_directory IS NOT NULL
 		)
 		SELECT `+releasesql.ReleaseSummaryProjection+`, releases.group_id::text,
-			COALESCE(same_files.hits, 0), same_files.release_id IS NOT NULL, same_directory.release_id IS NOT NULL
+			COALESCE(same_files.hits, 0) AS hits, same_files.release_id IS NOT NULL AS by_files, same_directory.release_id IS NOT NULL AS by_directory
 		FROM `+releasesql.ReleaseSource+releasesql.ReleaseSummaryArtworkJoin+`
 		LEFT JOIN same_files ON same_files.release_id = releases.id
 		LEFT JOIN same_directory ON same_directory.release_id = releases.id
-		WHERE releases.id <> $1::uuid AND `+releasesql.ReleaseVisiblePredicate+`
+		WHERE releases.id <> old.id AND `+releasesql.ReleaseVisiblePredicate+`
 		  AND (same_files.release_id IS NOT NULL OR same_directory.release_id IS NOT NULL)
 		ORDER BY (same_files.release_id IS NOT NULL AND same_directory.release_id IS NOT NULL) DESC,
 			COALESCE(same_files.hits, 0) DESC, LOWER(releases.title), releases.id
-		LIMIT $2`, sourceID, maxClaimSuggestions)
+		LIMIT $2) candidate ORDER BY old.id,(candidate.by_files AND candidate.by_directory) DESC, candidate.hits DESC,lower(candidate.title),candidate.id`, ids, maxClaimSuggestions)
 	if err != nil {
 		return nil, fmt.Errorf("%w: claim suggestions: %w", catalog.ErrQuery, err)
 	}
 	defer rows.Close()
-	suggestions := []ClaimSuggestion{}
+	suggestions := make(map[string][]ClaimSuggestion, len(ids))
+	for _, id := range ids {
+		suggestions[id] = []ClaimSuggestion{}
+	}
 	for rows.Next() {
 		var columns catalog.ReleaseSummaryColumns
 		var suggestion ClaimSuggestion
 		var byFiles, byDirectory bool
-		if err := rows.Scan(append(columns.ScanTargets(), &suggestion.GroupID, &suggestion.SameFiles, &byFiles, &byDirectory)...); err != nil {
+		var sourceID string
+		if err := rows.Scan(append(append([]any{&sourceID}, columns.ScanTargets()...), &suggestion.GroupID, &suggestion.SameFiles, &byFiles, &byDirectory)...); err != nil {
 			return nil, err
 		}
 		if suggestion.Release, err = columns.Summary(); err != nil {
@@ -143,7 +155,7 @@ func (s *Store) LoadClaimSuggestions(ctx context.Context, sourceID string) ([]Cl
 		if byDirectory {
 			suggestion.Reasons = append(suggestion.Reasons, ClaimReasonSameDirectory)
 		}
-		suggestions = append(suggestions, suggestion)
+		suggestions[sourceID] = append(suggestions[sourceID], suggestion)
 	}
 	return suggestions, rows.Err()
 }

@@ -6,19 +6,21 @@ import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
-import { Button, FailureNotice, Pagination, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import { Button, FailureNotice, Pagination, QueryContent, Skeleton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { artistsKeys, fetchArtist } from "../../artists";
 import { artistMetaText, type ArtistSummaryDTO } from "../../catalog";
 import type { IdentityCandidateDTO, SameExternalCandidateDTO, VerifyIdentityDTO, WebIdentityDTO } from "../api/decoders";
-import { decideIdentitySuggestion, revertOperation } from "../api/endpoints";
+import { decideIdentitySuggestion, decideVerification, revertOperation } from "../api/endpoints";
 import { sourceName } from "../change-summary";
 import type { ArtistCommands } from "../hooks/use-artist-commands";
 import { useArtistCandidates } from "../hooks/use-artist-candidates";
 import { governanceKeys } from "../query-keys";
 import { ArtistCommandNotice } from "./artist-command-notice";
 import { ArtistFace } from "./artist-face";
+import { governanceFailureMessages } from "./governance-messages";
 import { MergeCandidateDialog } from "./merge-artist-dialog";
+import { UndoOperationButton } from "./undo-operation-button";
 import styles from "./artist-candidates-view.module.css";
 
 function ArtistLink({ artist, end = false }: { artist: ArtistSummaryDTO; end?: boolean }) {
@@ -177,45 +179,118 @@ function WebIdentityItem({ identity, busy, decided, onDecide }: { identity: WebI
   );
 }
 
-const verifyKindText = { verify_artist_credit: "署名是否同一位", verify_artist_merge: "两位是否合并" } as const;
+type Verdict = "same" | "different";
 
-function VerifyIdentityItem({ identity }: { identity: VerifyIdentityDTO }) {
-  const state = identity.state === "undetermined" ? "模型判断拿不准" : "模型判断已搁置";
+// 署名位置的叫法与搜索里的一致；发行艺人与专辑艺人都叫“专辑艺人”。
+const roleNames: Readonly<Record<string, string>> = {
+  release_artist: "专辑艺人",
+  album_artist: "专辑艺人",
+  track_artist: "曲目艺人",
+  lyricist: "作词",
+  composer: "作曲",
+  arranger: "编曲",
+  conductor: "指挥",
+  performer: "演奏",
+  producer: "制作人",
+};
+
+/** 本地署名在哪里：“曲目艺人 · 曲名”，专辑一级只写角色。 */
+function creditPlace(local: NonNullable<VerifyIdentityDTO["local"]>): string {
+  const role = roleNames[local.role] ?? local.role;
+  return local.track_title === undefined || local.track_title === "" ? role : `${role} · ${local.track_title}`;
+}
+
+const verdictDone: Readonly<Record<VerifyIdentityDTO["kind"], Record<Verdict, string>>> = {
+  verify_artist_credit: { same: "已确认是同一位，关联到这个外部艺人，署名不变。", different: "已确认不是同一位，不再提示。" },
+  verify_artist_merge: { same: "已合并这两位艺人。", different: "已确认不是同一位，不再提示。" },
+};
+
+/**
+ * 模型拿不准或搁置的身份核对：左边是本地署名，右边是外部艺人（署名核对）或另一位本地艺人（合并核对）。
+ * “同一位”对署名只建立外部关联、不改署名，对合并是并成一位；“不是”记为不同，之后不再提出。都能从操作记录撤销。
+ */
+function VerifyIdentityItem({ identity, busy, decided, onDecide }: { identity: VerifyIdentityDTO; busy: boolean; decided: Verdict | null; onDecide: (verdict: Verdict) => void }) {
+  const credit = identity.kind === "verify_artist_credit";
+  const [first, second] = identity.artists;
+  const localName = identity.local?.name ?? identity.before ?? first?.name ?? "";
+  const otherName = credit ? (identity.external?.primary_name ?? "") : (identity.after ?? second?.name ?? "");
+  const subject = `${localName} 与 ${otherName}`;
   return (
-    <li className={styles.item}>
+    <li className={styles.item} data-handled={decided ?? undefined}>
       <p className={styles.pair}>
         <span className={styles.artist}>
-          <span className={styles.link}>
-            <CircleHelp size={18} aria-hidden="true" />
-          </span>
+          <ArtistFace name={localName} image={null} />
           <span className={styles.artistText}>
-            <span>
-              {identity.artists.length === 0
-                ? verifyKindText[identity.kind]
-                : identity.artists.map((artist, index) => (
-                    <span key={artist.id}>
-                      {index === 0 ? null : "、"}
-                      <Link to="/artists/$artistId" params={{ artistId: artist.id }} className={styles.name}>
-                        {artist.name}
-                      </Link>
-                    </span>
-                  ))}
-            </span>
-            <span className={styles.meta}>
-              {verifyKindText[identity.kind]} · {state}
-            </span>
+            {first === undefined ? (
+              <span className={styles.name}>{localName}</span>
+            ) : (
+              <Link to="/artists/$artistId" params={{ artistId: first.id }} className={styles.name}>
+                {localName}
+              </Link>
+            )}
+            <span className={styles.meta}>{identity.local === undefined ? "本地艺人" : creditPlace(identity.local)}</span>
           </span>
         </span>
+        <span className={styles.link}>
+          <CircleHelp size={18} aria-hidden="true" />
+          <VisuallyHidden>{credit ? "是否同一位" : "是否合并"}</VisuallyHidden>
+        </span>
+        <span className={styles.artist} data-end="">
+          {credit ? (
+            <span className={styles.artistText}>
+              <span className={styles.name}>{otherName}</span>
+              {identity.external === undefined ? null : <ExternalId source={identity.external.provider} id={identity.external.artist_id} />}
+            </span>
+          ) : (
+            <>
+              <ArtistFace name={otherName} image={null} />
+              <span className={styles.artistText}>
+                {second === undefined ? (
+                  <span className={styles.name}>{otherName}</span>
+                ) : (
+                  <Link to="/artists/$artistId" params={{ artistId: second.id }} className={styles.name}>
+                    {otherName}
+                  </Link>
+                )}
+                <span className={styles.meta}>本地艺人</span>
+              </span>
+            </>
+          )}
+        </span>
       </p>
-      {identity.release === null ? null : (
-        <div className={styles.foot}>
-          <span />
-          <div className={styles.actions}>
-            <Link to="/albums/$groupId" params={{ groupId: identity.release.group_id }} search={{ release: identity.release.id }} className={styles.meta}>
-              <Disc3 size={14} aria-hidden="true" /> 打开《{identity.release.title === "" ? "（无标题）" : identity.release.title}》
-            </Link>
-          </div>
+      {decided !== null ? (
+        <div className={styles.handled} role="status">
+          <Check size={16} aria-hidden="true" />
+          <span>{verdictDone[identity.kind][decided]}</span>
         </div>
+      ) : (
+        <>
+          {identity.decision_reason === undefined || identity.decision_reason === "" ? null : (
+            <ul className={styles.reasons}>
+              <li>{identity.decision_reason}</li>
+            </ul>
+          )}
+          <div className={styles.foot}>
+            {identity.release === null ? (
+              <span />
+            ) : (
+              <Link to="/albums/$groupId" params={{ groupId: identity.release.group_id }} search={{ release: identity.release.id }} className={styles.meta}>
+                <Disc3 size={14} aria-hidden="true" /> 《{identity.release.title === "" ? "（无标题）" : identity.release.title}》
+              </Link>
+            )}
+            <div className={styles.actions}>
+              <Button variant="icon" icon={<X size={16} />} label={`不是同一位：${subject}`} tooltip="不是同一位" busy={busy} onClick={() => onDecide("different")} />
+              <Button
+                variant="icon"
+                icon={credit ? <Link2 size={16} /> : <GitMerge size={16} />}
+                label={credit ? `是同一位，关联外部艺人：${subject}` : `是同一位，合并：${subject}`}
+                tooltip={credit ? "是同一位，关联外部艺人" : "是同一位，合并"}
+                busy={busy}
+                onClick={() => onDecide("same")}
+              />
+            </div>
+          </div>
+        </>
       )}
     </li>
   );
@@ -350,7 +425,7 @@ export function SameExternalSection({ page, commands }: { page: number; commands
 }
 
 /**
- * “重复艺人 › 身份建议”：网页查证给出的外部身份（看过依据后采纳或拒绝），以及署名、合并的核对拿不准或搁置的（打开艺人或专辑处理）。
+ * “重复艺人 › 身份建议”：网页查证给出的外部身份（看过依据后采纳或拒绝），以及搁置的署名、合并核对（判断是不是同一位）。
  */
 export function IdentitySection({ page }: { page: number }) {
   const candidates = useArtistCandidates(page, false, "identity");
@@ -371,8 +446,34 @@ export function IdentitySection({ page }: { page: number }) {
       if (scope.isCurrent()) void queryClient.invalidateQueries({ queryKey: governanceKeys.all(scope.generation) });
     },
   });
+  // 结论与下结论的时间：之后读回的列表里这一项又出现（撤销了），就回到可以判断的状态。
+  const [verified, setVerified] = useState<ReadonlyMap<string, { verdict: Verdict; at: number }>>(new Map());
+  const verify = useMutation({
+    mutationFn: ({ itemId, verdict }: { itemId: string; verdict: Verdict }) => {
+      const id = `${itemId}/${verdict}`;
+      const key = keys.current.get(id) ?? newIdempotencyKey();
+      keys.current.set(id, key);
+      return decideVerification(itemId, verdict, verdict === "same" ? "管理员确认是同一位" : "管理员确认不是同一位", key);
+    },
+    onSuccess: (_, { itemId, verdict }) => {
+      keys.current.delete(`${itemId}/same`);
+      keys.current.delete(`${itemId}/different`);
+      setVerified((current) => new Map(current).set(itemId, { verdict, at: Date.now() }));
+      if (scope.isCurrent()) void queryClient.invalidateQueries({ queryKey: governanceKeys.all(scope.generation) });
+    },
+  });
+  useMutationToast(verify, {
+    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? "已确认是同一位。" : "已确认不是同一位。", action: <UndoOperationButton operationId={data.operation_id} /> }),
+    failure: { title: "没有保存核对结论", messages: governanceFailureMessages },
+  });
   const items = useMemo(() => candidates.data?.items.filter((item): item is IdentityCandidateDTO => item.kind === "identity"), [candidates.data]);
   const entries = useStickyItems(items, identityKey, `identity|${page}`, candidates.isPlaceholderData);
+  const verdictOf = (itemId: string): Verdict | null => {
+    const entry = verified.get(itemId);
+    if (entry === undefined) return null;
+    const listedAgain = !candidates.isPlaceholderData && candidates.dataUpdatedAt > entry.at && items?.some((item) => identityKey(item) === itemId) === true;
+    return listedAgain ? null : entry.verdict;
+  };
   const pagination = candidates.data?.pagination;
   const outOfRange = useClampedPage({
     page,
@@ -406,7 +507,13 @@ export function IdentitySection({ page }: { page: number }) {
                         onDecide={(decision) => item.identity.kind === "resolve_artist_identity" && decide.mutate({ exceptionId: item.identity.exception_id, decision })}
                       />
                     ) : (
-                      <VerifyIdentityItem key={identityKey(item)} identity={item.identity} />
+                      <VerifyIdentityItem
+                        key={identityKey(item)}
+                        identity={item.identity}
+                        busy={verify.isPending && verify.variables.itemId === item.identity.pending_item_id}
+                        decided={verdictOf(item.identity.pending_item_id)}
+                        onDecide={(verdict) => item.identity.kind !== "resolve_artist_identity" && verify.mutate({ itemId: item.identity.pending_item_id, verdict })}
+                      />
                     ),
                   )}
                 </ul>

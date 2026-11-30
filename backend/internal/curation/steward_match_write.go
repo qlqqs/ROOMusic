@@ -45,7 +45,9 @@ func (w *Writer) runMatchOperation(ctx context.Context, spec operations.Spec, ex
 		return operations.Run(ctx, w.db, spec, execute)
 	}
 	entry := scope.origin
-	entry.ProviderKind, entry.Provider, entry.Basis = spec.Origin.ProviderKind, spec.Origin.Provider, spec.Origin.Basis
+	if spec.Origin != nil {
+		entry.ProviderKind, entry.Provider, entry.Basis = spec.Origin.ProviderKind, spec.Origin.Provider, spec.Origin.Basis
+	}
 	spec.Origin, spec.RequestID = &entry, scope.requestID
 	result, after, err := operations.RunInTx(ctx, scope.tx, spec, execute)
 	if err == nil && after != nil {

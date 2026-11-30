@@ -108,6 +108,10 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM release_match_credit_parts WHERE release_id=$1)`, original.TargetID).Scan(&derived); err != nil {
 		return operations.Outcome{}, err
 	}
+	restoredDecision, err := restoreVerificationDecision(ctx, tx, original.ID)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
 	var details operations.ForcedRevertDetails
 	removedCount := 0
 	skipped := 0
@@ -116,6 +120,9 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		removed, err := revertLink(ctx, tx, original, s.Source, l.ObjectType, l.ObjectID, &details)
 		if err != nil {
 			return operations.Outcome{}, err
+		}
+		if restoredDecision && !removed {
+			return operations.Outcome{}, operations.Conflict("revert_conflict", "此次核对建立的艺人关联已变化")
 		}
 		if removed {
 			removedCount++
@@ -126,8 +133,10 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		if removed && l.ObjectType == "artist" {
 			unlinkedArtists = append(unlinkedArtists, l.ObjectID)
 		}
-		if err := SuppressExternalLink(ctx, tx, l.ObjectType, l.ObjectID, s.Source, l.ExternalID, operationID, operations.ActorID(ctx)); err != nil {
-			return operations.Outcome{}, err
+		if !restoredDecision {
+			if err := SuppressExternalLink(ctx, tx, l.ObjectType, l.ObjectID, s.Source, l.ExternalID, operationID, operations.ActorID(ctx)); err != nil {
+				return operations.Outcome{}, err
+			}
 		}
 	}
 	if err := restorePreviousMatchResult(ctx, tx, original); err != nil {

@@ -28,6 +28,7 @@ type Endpoint struct {
 	ModelSafe   bool             `json:"-"`
 	Query       []string         `json:"-"`
 	preventSelf bool
+	paginated   bool
 }
 
 type access int
@@ -74,7 +75,8 @@ func endpoint(route, name, summary, page string, policy access, fields ...field)
 	if err != nil {
 		panic(err)
 	}
-	return Endpoint{Tool: "api_" + name, Method: method, Pattern: "/api/v1/" + path, Summary: summary, Page: page, Input: schema, Write: policy != read, Revertible: policy == reversible, Sensitive: policy == sensitive, ModelSafe: true, UserFields: []tool.UserField{}}
+	paginated := policy == read && method == "GET" && props["page"] != nil && props["page_size"] != nil
+	return Endpoint{paginated: paginated, Tool: "api_" + name, Method: method, Pattern: "/api/v1/" + path, Summary: summary, Page: page, Input: schema, Write: policy != read, Revertible: policy == reversible, Sensitive: policy == sensitive, ModelSafe: true, UserFields: []tool.UserField{}}
 }
 func (e Endpoint) redact(paths ...string) Endpoint        { e.Redact = paths; return e }
 func (e Endpoint) user(fields ...tool.UserField) Endpoint { e.UserFields = fields; return e }

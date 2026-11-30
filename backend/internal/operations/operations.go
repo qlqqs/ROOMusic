@@ -34,6 +34,7 @@ import (
 
 const (
 	// Type 常量是 operations.operation_type 允许的发行、专辑、艺人治理与撤销类型。
+	TypeVerificationDecision   = "verification_decision"
 	TypeMatchDismissal         = "curation_match_dismissal"
 	TypeExternalLink           = "external_link"
 	TypeReleaseExternalArtwork = "release_external_artwork"
@@ -150,6 +151,7 @@ func NormalizeKey(header string) (key string, ok bool) {
 
 // Origin 记录后端入口提供的来源，不参与操作指纹。
 type Origin struct {
+	DecisionReason string `json:"decision_reason,omitempty"`
 	ConfirmedBy    string `json:"confirmed_by,omitempty"`
 	ProviderKind   string `json:"provider_kind,omitempty"`
 	Provider       string `json:"provider,omitempty"`
@@ -252,26 +254,11 @@ func Run(ctx context.Context, database *sql.DB, spec Spec, execute Executor) (Re
 
 // RunInTx 在调用者的事务内登记治理操作。返回的回调在成功提交后调用。
 func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Result, func(), error) {
+	recorded, err := ReplayInTx(ctx, tx, spec)
+	if err != nil || recorded.Replayed {
+		return recorded, nil, err
+	}
 	actorID, key := strings.ToLower(spec.ActorID), strings.ToLower(spec.Key)
-	var err error
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::int, $2::int)`, lockClass, lockKey(actorID, key)); err != nil {
-		return Result{}, nil, unavailable("lock idempotency key", err)
-	}
-
-	var recordedID, recordedFingerprint string
-	var recordedResponse []byte
-	err = tx.QueryRowContext(ctx, `SELECT id::text, fingerprint, response FROM operations WHERE actor_id = $1::uuid AND idempotency_key = $2::uuid`,
-		actorID, key).Scan(&recordedID, &recordedFingerprint, &recordedResponse)
-	switch {
-	case err == nil:
-		if recordedFingerprint != spec.Fingerprint {
-			return Result{}, nil, errIdempotencyConflict
-		}
-		return Result{OperationID: recordedID, Response: recordedResponse, Replayed: true}, nil, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return Result{}, nil, unavailable("read operation record", err)
-	}
-
 	operationID := uuid.New()
 	outcome, err := execute(context.WithValue(ctx, actorKey{}, actorID), tx, operationID)
 	if err != nil {
@@ -403,4 +390,29 @@ func insertOperationTargets(ctx context.Context, tx *sql.Tx, operationID string,
 		}
 	}
 	return nil
+}
+
+// ReplayInTx 先串行化同键请求，允许组合操作在读取可变核对依据之前重放收据。
+func ReplayInTx(ctx context.Context, tx *sql.Tx, spec Spec) (Result, error) {
+	actorID, key := strings.ToLower(spec.ActorID), strings.ToLower(spec.Key)
+	var err error
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::int, $2::int)`, lockClass, lockKey(actorID, key)); err != nil {
+		return Result{}, unavailable("lock idempotency key", err)
+	}
+
+	var recordedID, recordedFingerprint string
+	var recordedResponse []byte
+	err = tx.QueryRowContext(ctx, `SELECT id::text, fingerprint, response FROM operations WHERE actor_id = $1::uuid AND idempotency_key = $2::uuid`,
+		actorID, key).Scan(&recordedID, &recordedFingerprint, &recordedResponse)
+	switch {
+	case err == nil:
+		if recordedFingerprint != spec.Fingerprint {
+			return Result{}, errIdempotencyConflict
+		}
+		return Result{OperationID: recordedID, Response: recordedResponse, Replayed: true}, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return Result{}, unavailable("read operation record", err)
+	}
+
+	return Result{}, nil
 }

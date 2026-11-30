@@ -17,8 +17,25 @@
         "dismissal": null,
         "found_via_hint": false,
         "group_id": "00000000-0000-4000-8000-000000000001",
+        "local": {
+          "fields": {
+            "title": "Album B",
+            "year": 2005
+          },
+          "tracks": [
+            {
+              "artist": "Artist B",
+              "disc": 1,
+              "duration_seconds": null,
+              "identifiers": [],
+              "position": 1,
+              "title": "Album B track 1",
+              "track_id": "00000000-0000-4000-8000-000000000002"
+            }
+          ]
+        },
         "reason": "",
-        "release_id": "00000000-0000-4000-8000-000000000002",
+        "release_id": "00000000-0000-4000-8000-000000000003",
         "selection": null,
         "snapshot_id": null,
         "source": "musicbrainz",

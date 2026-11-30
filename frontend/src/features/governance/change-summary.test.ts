@@ -52,6 +52,33 @@ describe("changeLines", () => {
   });
 });
 
+describe("艺人身份核对记录", () => {
+  it.each([
+    ["different", "两位艺人的演出记录不同", "确认不是同一位"],
+    ["keep", "现有资料只有相同的署名位置", "保持现有署名"],
+  ] as const)("显示 %s 的理由及撤销后恢复的状态", (verdict, reason, label) => {
+    const changes = { kind: "verification_decision", verdict, reason };
+    const page = decodeOperationPage(sampleBody("operations/list-issue-reviews"));
+    const originalSample = issueRecord(1);
+    const revertSample = issueRecord(0);
+    const [record, undo] = decodeOperationPage({
+      ...page,
+      items: [
+        { ...originalSample, type: "verification_decision", changes },
+        { ...revertSample, changes },
+      ],
+    }).items;
+    if (record === undefined || undo === undefined) throw new Error("缺少核对或撤销记录");
+    expect(record).toMatchObject({ type: "verification_decision", changes });
+    expect(undo).toMatchObject({ type: "revert", changes, reverts: record.id });
+    expect(operationTypeLabel(record)).toBe(label);
+    expect(changeLines(record)).toEqual([reason]);
+    expect(revertLines(record)).toEqual(["回到待核对的身份建议"]);
+    expect(operationTypeLabel(undo)).toBe("撤销身份核对");
+    expect(changeLines(undo)).toEqual(["回到待核对的身份建议"]);
+  });
+});
+
 describe("revertLines", () => {
   it("字段修正：前后互换，写出撤销之后的样子；改回扫描值与留空另加说明", () => {
     expect(revertLines(itemOf("release_correction"))).toEqual([

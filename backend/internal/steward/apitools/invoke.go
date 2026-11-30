@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -65,11 +66,55 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 	if _, pattern := mux.Handler(req); pattern != e.Method+" "+e.Pattern {
 		return nil, &tool.Error{Code: tool.CodeNotFound, Message: "接口未注册"}
 	}
+	out, err := e.call(mux, logger, c, req)
+	if err != nil || !e.paginated || len(out) <= tool.DefaultMaxOutputBytes {
+		return out, err
+	}
+	type pagination struct {
+		Page int `json:"page"`
+		Size int `json:"page_size"`
+	}
+	var envelope struct {
+		Pagination  pagination `json:"pagination"`
+		AddedAlbums struct {
+			Pagination pagination `json:"pagination"`
+		} `json:"added_albums"`
+	}
+	if err := json.Unmarshal(out, &envelope); err != nil {
+		return nil, err
+	}
+	page := envelope.Pagination
+	if page.Size == 0 {
+		page = envelope.AddedAlbums.Pagination
+	}
+	offset := (page.Page - 1) * page.Size
+	for page.Size > 1 && len(out) > tool.DefaultMaxOutputBytes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		// 新页必须从原页首项开始；奇数页长减半后可能无法对齐原偏移。
+		page.Size /= 2
+		for offset%page.Size != 0 {
+			page.Size--
+		}
+		query.Set("page", strconv.Itoa(offset/page.Size+1))
+		query.Set("page_size", strconv.Itoa(page.Size))
+		retry := req.Clone(req.Context())
+		retry.URL.RawQuery = query.Encode()
+		out, err = e.call(mux, logger, c, retry)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (e Endpoint) call(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, req *http.Request) (json.RawMessage, error) {
 	recorder := httptest.NewRecorder()
 	recorder.Header().Set("X-Request-ID", c.RequestID)
 	mux.ServeHTTP(recorder, req)
 	if logger != nil {
-		logger.InfoContext(ctx, "管家调用管理接口", "event", "steward.api.finished", "tool", e.Tool, "route_template", e.Pattern, "request_id", c.RequestID, "status", recorder.Code)
+		logger.InfoContext(req.Context(), "管家调用管理接口", "event", "steward.api.finished", "tool", e.Tool, "route_template", e.Pattern, "request_id", c.RequestID, "status", recorder.Code)
 	}
 	success := recorder.Code >= 200 && recorder.Code < 300
 	if success && (len(bytes.TrimSpace(recorder.Body.Bytes())) == 0 || !e.ModelSafe) {
@@ -104,6 +149,21 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 }
 
 func redactPath(node any, parts []string) {
+	// 已存依据可能是来源数组，也可能包在原始依据对象中。双星号只在指定子树内匹配。
+	if parts[0] == "**" {
+		redactPath(node, parts[1:])
+		switch obj := node.(type) {
+		case map[string]any:
+			for _, child := range obj {
+				redactPath(child, parts)
+			}
+		case []any:
+			for _, child := range obj {
+				redactPath(child, parts)
+			}
+		}
+		return
+	}
 	switch obj := node.(type) {
 	case map[string]any:
 		if val, ok := obj[parts[0]]; ok {

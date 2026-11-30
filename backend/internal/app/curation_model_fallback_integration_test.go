@@ -308,7 +308,7 @@ func TestPostgreSQL整理无佐证不合并艺人与发行(t *testing.T) {
 	})
 	f.enable(t)
 	f.next(t, false).answerItems(t, curation.VerificationInput{ItemID: artist, Verdict: "same", Reason: "模型猜测是别名"})
-	modelWaitResolution(t, f, artist, "undetermined")
+	modelWaitResolution(t, f, artist, "kept")
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, artist)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE operation_type='artist_merge'`)
 
@@ -370,6 +370,16 @@ func TestPostgreSQL整理同位库内署名经审查可合并(t *testing.T) {
 func TestPostgreSQL整理同位外部署名经审查建立对应(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
+	id, artistID, externalArtist := queueSchedulerCreditVerification(t, f)
+	f.next(t, false).answerItems(t, curation.VerificationInput{ItemID: id, Verdict: "same", Reason: "核对发行同位署名"})
+	modelWaitResolution(t, f, id, "model_verified")
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links WHERE object_type='artist'
+		AND object_id=$1 AND external_id=$2 AND method='model_identity'`, artistID, externalArtist)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_artist_credit_proposals WHERE id=$1 AND status='accepted'`, id)
+}
+
+func queueSchedulerCreditVerification(t *testing.T, f *schedulerFixture) (id, artistID, externalArtist string) {
+	t.Helper()
 	publishSearch(t, f.application)
 	ctx := t.Context()
 	db := f.application.database
@@ -398,12 +408,8 @@ func TestPostgreSQL整理同位外部署名经审查建立对应(t *testing.T) {
 		Basis:    curation.ProposalCreditBasis{Level: "release", ExternalID: externalRelease, Rule: "合成发行结构"},
 	}}))
 	requireCurationOK(t, tx.Commit())
-	id := programString(t, f.application, `SELECT id FROM curation_artist_credit_proposals WHERE release_id=$1`, f.a)
-	f.next(t, false).answerItems(t, curation.VerificationInput{ItemID: id, Verdict: "same", Reason: "核对发行同位署名"})
-	modelWaitResolution(t, f, id, "model_verified")
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links WHERE object_type='artist'
-		AND object_id=$1 AND external_id=$2 AND method='model_identity'`, local.ArtistID, externalArtist)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_artist_credit_proposals WHERE id=$1 AND status='accepted'`, id)
+	id = programString(t, f.application, `SELECT id FROM curation_artist_credit_proposals WHERE release_id=$1`, f.a)
+	return id, local.ArtistID, externalArtist
 }
 
 func TestPostgreSQLArtistWebSearchNoResultDoesNotRestart(t *testing.T) {

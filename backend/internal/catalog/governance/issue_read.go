@@ -59,6 +59,7 @@ type IssueCounts struct {
 
 // IssueListItem 是问题列表的一行：版本摘要（attention_count 等于 Open 中字段合计与各发行级问题、缺失曲目的条目数之和）、所在的组、版本说明，以及待处理与已核对的数目。
 type IssueListItem struct {
+	Issues   json.RawMessage        `json:"issues"`
 	Release  catalog.ReleaseSummary `json:"release"`
 	GroupID  string                 `json:"group_id"`
 	Edition  *string                `json:"edition"`
@@ -189,14 +190,24 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 
 	rows, err := s.database.QueryContext(ctx, `WITH `+issueCountsCTE+` SELECT `+releasesql.ReleaseSummaryProjection+`,
 			releases.group_id::text,
-			issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified,
+          (SELECT coalesce(jsonb_agg(jsonb_build_object('kind',a.kind,'issue',a.issue,'field',a.field,
+           'track_id',a.track_id,'reviewed',a.reviewed,'shown_value',coalesce(a.basis->'shown',a.basis->'value'),
+           'candidates',a.basis->'candidates','reason',a.basis->'reason',
+           'basis',CASE WHEN a.kind='missing' THEN jsonb_build_object('last_seen_at',to_timestamp((a.basis->>'seen_at')::numeric/1000000))
+             ELSE a.basis-ARRAY['source_refs','layers','decisions','candidates','value','shown','reason'] END,
+           'track_title',t.title)
+           ORDER BY a.kind,a.field,a.track_id),'[]') FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
+           WHERE a.release_id=releases.id AND a.reviewed=$3 AND ($4='' OR a.kind=$4 OR
+           ($4='fields' AND a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified'))
+           OR ($4='missing_tracks' AND a.kind='missing'))) AS issues,
+            issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified,
 			issue_counts.open_unidentified, issue_counts.open_correction_shelved, issue_counts.open_grouping, issue_counts.open_missing,
 			issue_counts.reviewed_fields, issue_counts.reviewed_uncertain, issue_counts.reviewed_model_rejected, issue_counts.reviewed_model_unverified,
 			issue_counts.reviewed_unidentified, issue_counts.reviewed_correction_shelved, issue_counts.reviewed_grouping, issue_counts.reviewed_missing
 		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
 		WHERE `+issueFilter(params.Status, params.Category)+`
 		ORDER BY LOWER(releases.title), LOWER(releases.artist), releases.id
-		LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize)
+		LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize, params.Status == IssueStatusReviewed, params.Category)
 	if err != nil {
 		return IssuePage{}, fmt.Errorf("%w: list issues: %w", catalog.ErrQuery, err)
 	}
@@ -204,7 +215,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 	for rows.Next() {
 		var columns catalog.ReleaseSummaryColumns
 		var item IssueListItem
-		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID,
+		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID, &item.Issues,
 			&item.Open.Fields, &item.Open.Uncertain, &item.Open.ModelRejected, &item.Open.ModelUnverified, &item.Open.Unidentified, &item.Open.CorrectionShelved, &item.Open.Grouping, &item.Open.MissingTracks,
 			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelRejected, &item.Reviewed.ModelUnverified, &item.Reviewed.Unidentified, &item.Reviewed.CorrectionShelved, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
 			return IssuePage{}, err
@@ -233,7 +244,8 @@ type Reviewer struct {
 
 // FieldIssue 给出字段问题的种类、对象及候选。Issue 与 Basis 一起标识本次核对。
 type FieldIssue struct {
-	ShownValue           json.RawMessage  `json:"-"`
+	ShownValue           json.RawMessage  `json:"shown_value,omitempty"`
+	Evidence             json.RawMessage  `json:"evidence,omitempty"`
 	Kind                 string           `json:"kind"`
 	TrackID              *string          `json:"track_id"`
 	TrackTitle           *string          `json:"track_title"`
@@ -465,6 +477,7 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 			return err
 		}
 		issue.ShownValue = shown
+		issue.Evidence = json.RawMessage(basis)
 		if bounded := releasesql.BoundedDisplayString(value); bounded != "" {
 			issue.Value = &bounded
 		}

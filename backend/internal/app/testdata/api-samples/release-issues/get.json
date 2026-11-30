@@ -11,6 +11,34 @@
           "Vinyl"
         ],
         "disc": null,
+        "evidence": {
+          "candidate_track_counts": null,
+          "candidates": [
+            "CD",
+            "Vinyl"
+          ],
+          "decisions": [
+            {
+              "action": "uncertain_apply",
+              "candidate_track_counts": null,
+              "candidates": [
+                "CD",
+                "Vinyl"
+              ],
+              "confidence": "medium",
+              "field_key": "media_type",
+              "reason": "inconsistent_candidates",
+              "rule_id": "majority_v1",
+              "selected_source": "tag",
+              "selected_value": "CD"
+            }
+          ],
+          "field": "media_type",
+          "layers": [],
+          "reason": "inconsistent_candidates",
+          "shown": null,
+          "value": "CD"
+        },
         "field": "media_type",
         "issue": "media_type",
         "kind": "uncertain",
@@ -18,6 +46,7 @@
         "reason_code": "inconsistent_candidates",
         "review": null,
         "reviewable": true,
+        "shown_value": null,
         "status": "open",
         "track_id": null,
         "track_title": null,

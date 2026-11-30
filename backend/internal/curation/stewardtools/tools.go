@@ -250,7 +250,7 @@ func (a adapter) shelve(ctx context.Context, c tool.Caller, raw json.RawMessage)
 	} else if item.ArtistWebGeneration != nil && run.Abandon != nil {
 		err = run.Abandon(ctx, item.ID, in.Reason)
 	} else {
-		err = a.writer.FinishUndetermined(ctx, item, run.ConversationID, in.Reason)
+		status, err = a.writer.ResolveUndetermined(ctx, item, run.ConversationID, in.Reason)
 	}
 	if err != nil {
 		return nil, toolError(err)
