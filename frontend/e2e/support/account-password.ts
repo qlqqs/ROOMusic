@@ -80,7 +80,11 @@ export async function openAccountScene(page: Page, mock: ApiMock, scene: Account
     await dialog.getByRole("button", { name: "重置密码", exact: true }).click();
     if (scene === "重置密码字段错误") await expect(dialog.getByText("密码至少要 12 位。", { exact: true })).toBeVisible();
     else if (scene === "重置密码成功提示") await expect(page.getByText("已重置“listener”的密码。", { exact: true })).toBeVisible();
-    else await expect(page.getByRole("alert")).toContainText("成员已不存在，列表已刷新。");
+    else {
+      const notice = page.getByRole("alert");
+      await expect(notice).toContainText("成员已不存在，列表已刷新。");
+      await expect(notice).toHaveCSS("opacity", "1");
+    }
     return;
   }
   mock.session = scene === "当前密码错误" ? "listener" : "curator";
