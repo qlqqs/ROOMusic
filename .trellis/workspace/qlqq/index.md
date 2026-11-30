@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 85
-- **Last Active**: 2026-11-29
+- **Total Sessions**: 86
+- **Last Active**: 2026-11-30
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~973 | Active |
+| `journal-2.md` | ~1038 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 86 | 2026-11-30 | 管家长调查任务归档与分支清理 | `896a8c93`, `4a9a11d1` | `main` |
 | 85 | 2026-11-29 | 操作结果改顶部提示、提示样式与多碟跳转重做 | `9f4ed30e`, `0cf2de34`, `3e8d9ddf` | `main` |
 | 84 | 2026-11-29 | 冲突收尾、本地字段覆盖、艺人别名上线及后续修正 | `11bed391`, `854db5e9`, `ab8bac9f`, `71096dc1`, `82a0a3ca`, `e490f82c`, `c43db2a4`, `9cc5591a`, `ad1cd21d`, `ed6aaf07`, `e0b1101f`, `149f6193`, `8cd6f50c` | `main` |
 | 83 | 2026-11-28 | 字段取值来历上线：热修、演练与关注规则收紧 | `97bbd2f0`, `8f62b55a`, `167d846a`, `19c8c139`, `6fc863b7` | `main` |

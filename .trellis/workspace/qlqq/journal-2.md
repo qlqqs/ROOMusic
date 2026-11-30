@@ -1000,3 +1000,39 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 
 - 部署重复艺人、元数据、待认领（需授权）；部署后验收 Liszt 关联、外部匹配 11 条冲突与未匹配、四个列表新类别
 - 新界面未在浏览器里目视检查
+
+
+## Session 86: 管家长调查任务归档与分支清理
+<!-- trellis-session: v=2 fp=70ff32f2c86fa02b -->
+
+**Date**: 2026-11-30
+**Task**: 管家长调查任务归档与分支清理
+**Branch**: `main`
+
+### Summary
+
+管家长调查与按需读取发行证据的两项提交已合入本地 main。任务已归档，已清理对应的本地分支和工作目录。
+
+### Main Changes
+
+- 旧工作目录的 12 份日志、验证脚本和测试结果已保存在 temp/archive/2026-11-30/steward-context/，逐份核对了 SHA-256。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `896a8c93` | feat(curation): 按快照分页读取外部匹配证据 |
+| `4a9a11d1` | fix(steward): 按模型预算压缩长调查并保留用户选择 |
+
+### Testing
+
+- [OK] 用 git merge-base --is-ancestor、git worktree list 和 git ls-remote --heads origin 核对合入情况、工作目录和远端分支。
+- [OK] 沿用任务原有验收记录，覆盖四张发行、68 个候选、27 次工具调用，以及三种协议的压缩和续答。原前端样本契约共 946 项，926 项通过，19 项在基线同样失败，1 项跳过。本次仅整理任务记录和 Git 分支。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 问题列表的五个子任务已合入并部署。父任务保留，等待补齐 Liszt 专辑关联、原 11 条冲突与未匹配项、四个列表及管家处置的生产验收记录。
