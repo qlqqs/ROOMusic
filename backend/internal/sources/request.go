@@ -281,6 +281,10 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 	started := r.cache.now()
 	deadline := started.Add(10 * time.Second)
 	spec.recoverMusicRead = r.cache.source == "musicbrainz" && spec.method == http.MethodGet && ctx.Value(musicReadKey{}) == true
+	if spec.recoverMusicRead {
+		// MusicBrainz 搜索有时要半分钟以上才返回响应头。
+		spec.timeout = 45 * time.Second
+	}
 	quickRetry := false
 	var throttled *QueuePause
 	for attempt := 1; ; attempt++ {

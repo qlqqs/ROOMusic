@@ -308,9 +308,18 @@ func TestMusicReadChatRecoveryThroughRegistry(t *testing.T) {
 				requests++
 				return nil, io.EOF
 			})}
+			wantTimeout := 20 * time.Second
+			if tc.source == tool.SourceChat {
+				wantTimeout = 45 * time.Second
+			}
 			music := musicbrainz.New(musicbrainz.Options{
-				Limiter:   sources.NewLimiter(0, nil, nil),
-				NewClient: func(egress.Options) (*http.Client, error) { return client, nil },
+				Limiter: sources.NewLimiter(0, nil, nil),
+				NewClient: func(opts egress.Options) (*http.Client, error) {
+					if opts.Timeout != wantTimeout {
+						t.Fatalf("请求时限 %s，期望 %s", opts.Timeout, wantTimeout)
+					}
+					return client, nil
+				},
 			})
 			registry := tool.NewRegistry()
 			for _, def := range New(nil, nil, nil, nil).WithMusic(music).StewardTools() {

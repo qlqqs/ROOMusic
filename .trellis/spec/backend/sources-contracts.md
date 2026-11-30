@@ -73,7 +73,7 @@ type Declaration struct {
 | 503、429 | 请求内短重试，用尽返回 `ErrUnavailable` | 相同短重试，用尽返回 `ErrTryLater` 并携带恢复时刻 |
 | 暂时网络错误 | `ErrUnavailable`。管家的 MusicBrainz 只读查询可[补查原请求](./steward-music-recovery.md) | 原有指数退避加抖动，单次至多 60 秒，最多重试 4 次；队列连续两次失败进入来源冷却 |
 | 其他非 200（404 除外）、响应结构不对、地址策略拒绝 | `ErrUnavailable` | `ErrTryLater`，不重试 |
-| 单次请求时限 | `GetJSON` 20 秒，`GetBytes` 60 秒 | 同左 |
+| 单次请求时限 | 管家查询 MusicBrainz 45 秒，其他 `GetJSON` 20 秒，`GetBytes` 60 秒 | 管家原请求的补查为 45 秒，普通后台 `GetJSON` 为 20 秒，`GetBytes` 为 60 秒 |
 | 响应读取上限 | `GetJSON` 2 MiB | `GetJSON` 8 MiB，管家聊天的原请求补查用 2 MiB。`GetBytes` 由调用方给 |
 | 失败的进程内记忆 | 不读不写，每次都真实尝试 | 普通后台请求用尽后记 5 秒，遇到更晚的上游恢复时刻则记到该时刻；队列使用共享来源冷却 |
 

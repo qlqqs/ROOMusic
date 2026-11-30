@@ -25,6 +25,8 @@ func TestMusicReadRecovery(t *testing.T) {
 		wantErr  error
 		logCode  string
 	}{
+		{"slow_response", 1, nil, ""},
+		{"worker_slow_response", 1, nil, ""},
 		{"reset_then_success", 2, nil, "connection_reset"},
 		{"twice_disconnected", 2, ErrTemporaryNetwork, "connection_closed"},
 		{"no_headers", 1, ErrTemporaryNetwork, "response_header_timeout"},
@@ -43,7 +45,7 @@ func TestMusicReadRecovery(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(WithMusicReadRetry(t.Context()))
 				defer cancel()
-				if tc.name == "worker_disconnect" {
+				if tc.name == "worker_disconnect" || tc.name == "worker_slow_response" {
 					ctx = WithBackground(ctx)
 				}
 				var calls []time.Time
@@ -52,6 +54,12 @@ func TestMusicReadRecovery(t *testing.T) {
 					calls = append(calls, time.Now())
 					resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}
 					switch tc.name {
+					case "slow_response", "worker_slow_response":
+						select {
+						case <-r.Context().Done():
+							return nil, r.Context().Err()
+						case <-time.After(33 * time.Second):
+						}
 					case "reset_then_success":
 						if len(calls) == 1 {
 							return nil, syscall.ECONNRESET
@@ -111,8 +119,8 @@ func TestMusicReadRecovery(t *testing.T) {
 				if len(calls) == 2 && calls[1].Sub(calls[0]) < interval {
 					t.Fatalf("两次出站未遵守来源限速：%v", calls)
 				}
-				if tc.name == "second_attempt_timeout" && time.Since(start) != 20*time.Second {
-					t.Fatalf("重试总耗时 %s", time.Since(start))
+				if (tc.name == "no_headers" || tc.name == "body_timeout" || tc.name == "second_attempt_timeout") && time.Since(start) != 45*time.Second {
+					t.Fatalf("读取总耗时 %s，期望 45 秒", time.Since(start))
 				}
 				if tc.name == "retry_after" {
 					var pause *QueuePause
