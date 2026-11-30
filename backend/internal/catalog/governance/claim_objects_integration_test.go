@@ -1,13 +1,14 @@
 package governance
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
@@ -691,7 +692,10 @@ func TestPostgreSQLClaimCoverageWaitsForScanBeforeRecheckingPair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var workers sync.WaitGroup
+	defer workers.Wait()
 	defer scan.Rollback()
+	holderPID := claimHolderPID(t, scan)
 	if err := writegate.Lock(t.Context(), scan); err != nil {
 		t.Fatal(err)
 	}
@@ -699,8 +703,8 @@ func TestPostgreSQLClaimCoverageWaitsForScanBeforeRecheckingPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := make(chan error, 1)
-	go func() { _, err := s.claimWith(s.request(preview)); result <- err }()
-	waitForClaimWaiter(t, f, "pg_advisory_xact_lock")
+	workers.Go(func() { _, err := s.claimWith(s.request(preview)); result <- err })
+	waitForLockWaiters(t, f.database, holderPID, 1)
 	if err := scan.Commit(); err != nil {
 		t.Fatal(err)
 	}
@@ -728,15 +732,18 @@ func TestPostgreSQLClaimCoverageOriginalTrackCorrectionRevertLock(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	var workers sync.WaitGroup
+	defer workers.Wait()
 	defer holder.Rollback()
+	holderPID := claimHolderPID(t, holder)
 	if err := writegate.Lock(t.Context(), holder); err != nil {
 		t.Fatal(err)
 	}
 	claimed, reverted := make(chan error, 1), make(chan error, 1)
-	go func() { _, err := s.claimWith(s.request(preview)); claimed <- err }()
-	waitForClaimWaiter(t, f, "pg_advisory_xact_lock")
-	go func() { _, err := f.revertQuiet(TrackCorrectionOperations(), original.OperationID); reverted <- err }()
-	waitForClaimWaiter(t, f, "FOR UPDATE")
+	workers.Go(func() { _, err := s.claimWith(s.request(preview)); claimed <- err })
+	waitForLockWaiters(t, f.database, holderPID, 1)
+	workers.Go(func() { _, err := f.revertQuiet(TrackCorrectionOperations(), original.OperationID); reverted <- err })
+	waitForLockWaiters(t, f.database, holderPID, 2)
 	if err := holder.Rollback(); err != nil {
 		t.Fatal(err)
 	}
@@ -849,20 +856,11 @@ func TestPostgreSQLClaimCoverageLargePlanAndPredicate(t *testing.T) {
 	}
 }
 
-func waitForClaimWaiter(t *testing.T, f *correctionFixture, queryPart string) {
+func claimHolderPID(t *testing.T, tx *sql.Tx) int {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		var waiting bool
-		if err := f.database.QueryRowContext(t.Context(), `SELECT EXISTS (
-			SELECT FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
-				AND pid<>pg_backend_pid() AND query ILIKE '%'||$1||'%')`, queryPart).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+	var pid int
+	if err := tx.QueryRowContext(t.Context(), `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("没有观测到等锁的 %q 查询", queryPart)
+	return pid
 }

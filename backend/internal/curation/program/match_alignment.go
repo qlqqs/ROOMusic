@@ -62,6 +62,15 @@ func (d *searchDetails) partialSearch(ctx context.Context, e catalog.CurationEvi
 		if markBlocked(e, m.Mode, m.Candidates[item.index:item.index+1]) > 0 {
 			return m, nil
 		}
+		wrong, known := searchShape(counts, len(e.Tracks), *c)
+		if known && !wrong {
+			// 曲位可直接对应时，曲名相同也不能覆盖不同时长录音的反证。
+			var tracks comparison
+			tracks.compareTracks(e, "search", *r)
+			if slices.Contains(tracks.conflicts, "duration_mismatch") {
+				continue
+			}
+		}
 		count := mediaTrackCount(media)
 		aligned := alignedTrackCount(e, *r)
 		if aligned < 4 || aligned*5 < 4*min(count, len(e.Tracks)) {
@@ -69,7 +78,6 @@ func (d *searchDetails) partialSearch(ctx context.Context, e catalog.CurationEvi
 		}
 		var differences comparison
 		differences.compareRelease(e, "search", *r)
-		wrong, _ := searchShape(counts, len(e.Tracks), *c)
 		if len(e.Tracks) != count || discs == len(media) && wrong {
 			differences.conflict("track_count")
 		}

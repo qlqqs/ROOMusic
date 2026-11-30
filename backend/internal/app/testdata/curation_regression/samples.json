@@ -6080,7 +6080,10 @@
       ]
     },
     "expect": {
-      "accept": ["unlisted"],
+      "accept": ["release_group"],
+      "match": {"method": "search", "rule": "group_alignment"},
+      "group": "457e8a9f-c310-5399-b7ba-af97e8cfdc33",
+      "group_match": "457e8a9f-c310-5399-b7ba-af97e8cfdc33",
       "artists": {"檀格暗渠社": "d530eb80-6ad3-5ca5-9864-1362b6628275"}
     }
   },

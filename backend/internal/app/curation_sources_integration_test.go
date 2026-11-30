@@ -399,20 +399,22 @@ func TestPostgreSQLCurationSourcesLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(current, &initial)
-	check := func() {
+	check := func(owner string) {
 		t.Helper()
-		links, err := curation.LinksOf(ctx, db, "release", []string{old})
-		if err != nil || !slices.Equal(links, []curation.Link{current}) {
+		want := current
+		want.ObjectID = owner
+		links, err := curation.LinksOf(ctx, db, "release", []string{owner})
+		if err != nil || !slices.Equal(links, []curation.Link{want}) {
 			t.Fatalf("对象读取=%+v %v", links, err)
 		}
-		for id, want := range map[string][]string{initial.ExternalID: nil, current.ExternalID: {old}} {
+		for id, want := range map[string][]string{initial.ExternalID: nil, current.ExternalID: {owner}} {
 			ids, err := curation.ObjectsLinkedTo(ctx, db, current.Source, current.ObjectType, id)
 			if err != nil || !slices.Equal(ids, want) {
 				t.Fatalf("反查 %s=%v %v", id, ids, err)
 			}
 		}
 	}
-	check()
+	check(old)
 	// 用改路径接口登记移动后的合成库，再从新位置扫描同一发行。
 	var rootID string
 	var revision int64
@@ -427,7 +429,7 @@ func TestPostgreSQLCurationSourcesLinks(t *testing.T) {
 	requireRelocatedRoot(t, response, rootID, moved, "active", revision+1, []string{})
 	flow.library = moved
 	runScan(t, flow.application, &flow.admin)
-	check()
+	check(old)
 	// 在同一发行内改文件名并重扫，确认身份沿用。
 	dir := filepath.Join(flow.library, "a")
 	if err := os.Rename(filepath.Join(dir, trackName(1)), filepath.Join(dir, "renamed.flac")); err != nil {
@@ -437,7 +439,7 @@ func TestPostgreSQLCurationSourcesLinks(t *testing.T) {
 	if visible, _ := flow.releaseIDs(t, "a"); visible != old {
 		t.Fatalf("改名后发行=%s，原来为 %s", visible, old)
 	}
-	check()
+	check(old)
 	if err := os.Remove(filepath.Join(dir, "renamed.flac")); err != nil {
 		t.Fatal(err)
 	}
@@ -453,8 +455,8 @@ func TestPostgreSQLCurationSourcesLinks(t *testing.T) {
 	if fresh == "" || hidden != old || fresh == old {
 		t.Fatalf("重扫后新旧发行=%q, %q", fresh, hidden)
 	}
-	check()
+	check(old)
 	preview := flow.get(t, claimPreviewPath(fresh, old))
 	flow.post(t, claimPath(fresh), claimBody(int64(preview["revision"].(float64)), int64(preview["source_revision"].(float64)), old, preview["token"].(string)))
-	check()
+	check(fresh)
 }

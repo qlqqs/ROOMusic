@@ -119,12 +119,18 @@ func TestProgramAlbumGroupAlignment(t *testing.T) {
 		{"古典", 61},
 		{"合辑", 61},
 		{"四首", 4},
+		{"曲序相同时长冲突", 6},
 		{"发行组不再提出", 61},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var e catalog.CurationEvidence
 			var base sources.Release
-			if tc.name == "四首" {
+			if tc.name == "曲序相同时长冲突" {
+				e, base = b3Album(6)
+				albumOnDiscs(&e, &base, 6)
+				e.Tracks[0].DurationSeconds += 30
+				e.Tracks[1].DurationSeconds += 30
+			} else if tc.name == "四首" {
 				e, base = b3Album(9)
 				albumOnDiscs(&e, &base, 9)
 				e.Tracks = e.Tracks[:4]
@@ -165,7 +171,11 @@ func TestProgramAlbumGroupAlignment(t *testing.T) {
 			}
 			f := &b3MatchFinder{releases: map[string]sources.Release{}}
 			var summaries []sources.Release
-			for i := range 2 {
+			editions := 2
+			if tc.name == "曲序相同时长冲突" {
+				editions = 1
+			}
+			for i := range editions {
 				r := base
 				r.ID = fmt.Sprintf("version-%d", i)
 				if tc.name == "分属两组" && i == 1 {
