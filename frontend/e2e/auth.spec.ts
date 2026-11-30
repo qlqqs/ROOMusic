@@ -319,7 +319,7 @@ test.describe("顶栏头像菜单", () => {
     await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: /^(音乐目录|成员|自动整理|操作记录|备份)$/ })).toHaveCount(0);
     const settingsNav = page.getByRole("navigation", { name: "设置", exact: true });
     await expect(settingsNav).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "设置", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "设置", exact: true })).toHaveAttribute("href", "/settings");
     await keyActivate(page, trigger, "ArrowDown");
     const menu = page.getByRole("menu", { name: "账号", exact: true });
     const account = menu.getByRole("menuitem", { name: "账号", exact: true });

@@ -11,6 +11,7 @@ import { expectStewardHandoff } from "./support/steward-handoff";
 const matchesTabs = (page: Page) => page.getByRole("navigation", { name: "外部匹配", exact: true });
 const libraryTabs = (page: Page) => page.getByRole("navigation", { name: "曲库", exact: true });
 const queue = (page: Page) => page.getByRole("region", { name: "有冲突的专辑" });
+const correctionToggle = (page: Page) => page.getByRole("button", { name: /^《潮间带》的 \d+ 项修正$/ });
 const localDetail = (page: Page) => page.getByRole("article", { name: conflictAlbumTitle });
 const selectionPath = (release: string) => `/api/v1/admin/curation/releases/${release}/match-selection`;
 
@@ -25,7 +26,7 @@ async function checkLayout(page: Page, label: string) {
 const matchScenes = [
   { name: "有冲突", count: 2, path: "/matches", ready: (page: Page) => queue(page).getByRole("link", { name: /^潮线以北/ }) },
   { name: "放宽匹配", count: 2, path: "/matches?tab=relaxed", ready: (page: Page) => page.getByRole("table").getByRole("link", { name: "远处的灯" }) },
-  { name: "模型修正", count: 1, path: "/matches?tab=corrections", ready: (page: Page) => page.getByRole("button", { name: "专辑艺人的出处" }) },
+  { name: "模型修正", count: 1, path: "/matches?tab=corrections", ready: correctionToggle },
 ];
 
 const libraryScenes = [
@@ -61,6 +62,11 @@ for (const width of [1440, 800, 375]) {
       await expect(matchesTabs(page).getByRole("link", { name: `${name}，${count} 张` })).toHaveAttribute("aria-current", "page");
       await expect(ready(page)).toBeVisible();
       await checkLayout(page, `外部匹配 · ${name} @${width}px`);
+      if (name === "模型修正") {
+        await correctionToggle(page).click();
+        await expect(page.getByRole("button", { name: "专辑艺人的出处" })).toBeVisible();
+        await checkLayout(page, `外部匹配 · 展开模型修正 @${width}px`);
+      }
     });
   }
 
@@ -116,25 +122,26 @@ test("外部匹配选版成功后保留已处理行，收起其他候选并可�
   await expect(page).toHaveURL(new RegExp(`release=${first.release_id}$`));
   const detail = localDetail(page);
   await detail.getByRole("button", { name: candidateGood }).click();
-  await expect(detail.getByText(/已选这一版，封面/)).toBeVisible();
+  const notice = page.getByRole("region", { name: "提示" });
+  await expect(notice.getByText(/已选这一版，封面/)).toBeVisible();
   await expect(queue(page).getByRole("listitem").first().getByRole("link", { name: "潮线以北，纸屿，已处理" })).toBeVisible();
-  await expect(detail.getByRole("link", { name: "在操作记录里查看" })).toHaveAttribute("href", `/settings/operations?release=${first.release_id}`);
+  await expect(notice.getByRole("link", { name: "在操作记录里查看" })).toHaveAttribute("href", `/settings/operations?release=${first.release_id}`);
   await expect(detail.getByRole("button", { name: candidateMismatch })).toHaveCount(0);
   await detail.getByRole("button", { name: "其余 4 个候选已收起" }).click();
   await expect(detail.getByRole("button", { name: candidateMismatch })).toBeDisabled();
   const requests = mock.callsTo("POST", selectionPath(first.release_id));
   expect(requests.map(({ body }) => body)).toEqual([{ source: first.source, snapshot_id: first.snapshot_id, external_id: matching.external_id }]);
-  await detail.getByRole("button", { name: "下一项" }).click();
+  await notice.getByRole("button", { name: "下一项" }).click();
   await expect(page).toHaveURL(new RegExp(`release=${next.release_id}$`));
 });
 
-test("外部匹配窄屏选到结构对不上的版本时在该行解释，可以返回队列", async ({ page, backend }) => {
+test("外部匹配窄屏选到已变化的候选时提示刷新，保留候选并可返回队列", async ({ page, backend }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   const mock = await backend.start({ signedInAs: "curator" });
   const { first, mismatch } = seedMatches(mock.curation, mock);
   await page.route(`**${selectionPath(first.release_id)}`, async (route) => {
     expect(route.request().postDataJSON()).toEqual({ source: first.source, snapshot_id: first.snapshot_id, external_id: mismatch.external_id });
-    await route.fulfill({ status: 409, json: { error: { code: "insufficient_corroboration", message: "track_count" }, request_id: "test-conflict" } });
+    await route.fulfill({ status: 409, json: { error: { code: "item_stale", message: "候选已经变了" }, request_id: "test-conflict" } });
   });
   await page.goto("/matches");
   await queue(page).getByRole("link", { name: /^潮线以北，纸屿/ }).click();
@@ -143,9 +150,8 @@ test("外部匹配窄屏选到结构对不上的版本时在该行解释，可�
   await expect(detail.getByText("1998")).toBeVisible();
   const pick = detail.getByRole("button", { name: candidateMismatch });
   await pick.click();
-  const error = detail.getByRole("alert");
-  await expect(error).toHaveText("这一版有 12 首，本地是 10 首，曲目结构对不上，没有写入。");
-  await expect(error.locator("xpath=ancestor::tr/preceding-sibling::tr[1]").getByRole("button", { name: candidateMismatch })).toBeVisible();
+  const error = page.getByRole("region", { name: "提示" }).getByRole("alert");
+  await expect(error).toContainText("候选已经变了，页面刷新后请再看一下。");
   await expect(pick).toBeEnabled();
   await page.getByRole("link", { name: "返回列表" }).click();
   await expect(localDetail(page)).toHaveCount(0);
@@ -158,6 +164,11 @@ test("外部匹配的出处浮层可用键盘打开，Esc 后焦点回到按钮"
   const mock = await backend.start({ signedInAs: "curator" });
   seedMatches(mock.curation, mock);
   await page.goto("/matches?tab=corrections");
+  const toggle = correctionToggle(page);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const trigger = page.getByRole("button", { name: "专辑艺人的出处" });
   await trigger.focus();
   await page.keyboard.press("Enter");

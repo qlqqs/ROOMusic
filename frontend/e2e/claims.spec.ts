@@ -393,7 +393,9 @@ test.describe("待认领：布局与可访问性", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(claimsPath());
     await expect(claimList(page).getByRole("link", { name: /^Bach: Cello Suites \(my corrections\)/ })).toBeVisible();
-    await tabTo(page, (name) => name.startsWith("Bach: Cello Suites (my corrections)"), 20);
+    await tabTo(page, (name) => name === "跳到主要内容", 3);
+    await page.keyboard.press("Enter");
+    await tabTo(page, (name) => name.startsWith("Bach: Cello Suites (my corrections)"));
     await expectVisibleFocusRing(page, "待认领列表的版本");
     await page.keyboard.press("Enter");
     await expect(claimDetailOf(page, "Bach: Cello Suites (my corrections)")).toBeVisible();
@@ -409,9 +411,10 @@ test.describe("待认领：布局与可访问性", () => {
     await tabTo(page, (name) => name === "认领到《Bach: Cello Suites (new rip)》", 30);
     await expectVisibleFocusRing(page, "认领按钮");
     await page.keyboard.press("Enter");
-    // 提交按钮随预览一起被换掉：焦点落在结果提示上，不回到页面顶部。
-    const notice = page.getByText(/已把《Bach: Cello Suites \(my corrections\)》上的修改认领到/).locator("xpath=ancestor::*[@tabindex='-1'][1]");
-    await expect(notice).toBeFocused();
+    // 提交按钮随预览一起被换掉，焦点落到详情栏。撤销在后面的顶部提示里。
+    const notice = page.getByRole("region", { name: "提示" });
+    await expect(notice.getByText(/已把《Bach: Cello Suites \(my corrections\)》上的修改认领到/)).toBeVisible();
+    await expect(page.locator('[data-layout="columns"] > [tabindex="-1"]')).toBeFocused();
     await tabTo(page, (name) => name === "撤销", 10);
     await expectVisibleFocusRing(page, "撤销");
     await page.keyboard.press("Enter");

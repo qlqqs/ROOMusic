@@ -17,17 +17,17 @@ const albumC = "Issue Split C";
 
 const directory = () => join(fixtureRoot, "issues", "split");
 const trackFile = (name: string) => join(directory(), name);
-type Track = { file: string; title: string; album: string; fill: number };
+type Track = { file: string; trackNumber: number; title: string; album: string; fill: number };
 const initial: readonly Track[] = [
-  { file: "a1.wav", title: "A One", album: albumA, fill: 0x51 },
-  { file: "a2.wav", title: "A Two", album: albumA, fill: 0x52 },
-  { file: "a3.wav", title: "A Three", album: albumA, fill: 0x53 },
-  { file: "b1.wav", title: "B One", album: albumB, fill: 0x61 },
-  { file: "b2.wav", title: "B Two", album: albumB, fill: 0x62 },
-  { file: "c1.wav", title: "C One", album: albumC, fill: 0x71 },
-  { file: "c2.wav", title: "C Two", album: albumC, fill: 0x72 },
+  { file: "a1.wav", trackNumber: 1, title: "A One", album: albumA, fill: 0x51 },
+  { file: "a2.wav", trackNumber: 2, title: "A Two", album: albumA, fill: 0x52 },
+  { file: "a3.wav", trackNumber: 3, title: "A Three", album: albumA, fill: 0x53 },
+  { file: "b1.wav", trackNumber: 1, title: "B One", album: albumB, fill: 0x61 },
+  { file: "b2.wav", trackNumber: 2, title: "B Two", album: albumB, fill: 0x62 },
+  { file: "c1.wav", trackNumber: 1, title: "C One", album: albumC, fill: 0x71 },
+  { file: "c2.wav", trackNumber: 2, title: "C Two", album: albumC, fill: 0x72 },
 ];
-const write = (track: Track) => writeStableFixture(trackFile(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist }, track.fill));
+const write = (track: Track) => writeStableFixture(trackFile(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist, trackNumber: track.trackNumber, discNumber: 1 }, track.fill));
 
 type Located = { groupId: string; releaseId: string };
 let splitA: Located;
@@ -120,7 +120,7 @@ test("原样重扫之后核对保持，扫描不改核对与操作记录；A 多
   expect(await operationTotal(page.request)).toBe(records);
 
   // A 多一首新的（A 三首、B 两首、C 两首）：仍然没有一种过半数，冲突还在，但 A 涉及的文件变了。
-  await write({ file: "a4.wav", title: "A Four", album: albumA, fill: 0x54 });
+  await write({ file: "a4.wav", trackNumber: 4, title: "A Four", album: albumA, fill: 0x54 });
   await scan(page.request);
   expect((await locate(page.request, albumA)).releaseId).toBe(splitA.releaseId);
   const issues = await issuesOf(page.request, splitA.releaseId);
@@ -168,7 +168,7 @@ test("取消核对之后重新计入；在专辑的“修改记录”里撤销�
 
 test("问题列表接口：各类数目之和等于“需要关注”；普通成员没有入口，读写接口都是 403", async ({ page, request }) => {
   const list = decodeIssuePage(await body(await page.request.get("/api/v1/release-issues?page_size=100")));
-  for (const item of list.items) expect(item.open.fields + item.open.grouping + item.open.missing_tracks).toBe(item.release.attention_count);
+  for (const item of list.items) expect(item.open.fields + item.open.grouping + item.open.missing_tracks + item.open.unidentified + item.open.correction_shelved).toBe(item.release.attention_count);
   const reviewed = decodeIssuePage(await body(await page.request.get("/api/v1/release-issues?status=reviewed&page_size=100")));
   expect(reviewed.items.map((item) => item.release.id)).toContain(splitA.releaseId);
 

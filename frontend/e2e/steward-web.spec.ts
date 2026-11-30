@@ -26,7 +26,7 @@ test.describe("管家联网", () => {
     expect(mock.requests.find((request) => request.method === "PUT" && request.path.endsWith("/settings"))?.body).toEqual({ search_source: "searxng", searxng_url: "https://search.example.org" });
 
     await group.getByRole("button", { name: "测试搜索" }).click();
-    await expect(group.getByText("这次搜到 3 条结果。")).toBeVisible();
+    await expect(page.getByRole("region", { name: "提示" }).getByText("这次搜到 3 条结果。")).toBeVisible();
     await expectNoHorizontalOverflow(page, "联网搜索设置");
   });
 

@@ -70,7 +70,7 @@ describe("V4/V5：已忽略候选替身", () => {
     expect(change(true, 1).status).toBe(200);
     const ignored = loadApiSample("governance/artist-candidates-ignored");
     expect(read("?ignored=true")).toEqual({ status: ignored.status, body: ignored.body });
-    expect(read("").body).toEqual(ignoredEmpty.body);
+    expect(read("").body).toEqual(loadApiSample("governance/artist-candidates-empty").body);
     expect(change(false, 2).status).toBe(200);
     expect(read("")).toEqual(before);
     expect(read("?ignored=true").body).toEqual(ignoredEmpty.body);

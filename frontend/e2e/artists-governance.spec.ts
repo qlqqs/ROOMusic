@@ -23,7 +23,9 @@ test("艺人稳定性：纯键盘合并、I1 一键拆回旧身份，旧链接�
   await expect(merge.getByRole("status")).toContainText("合并之后可以从操作记录撤销。");
   await artistKeyActivate(page, merge.getByRole("button", { name: "合并", exact: true }));
   await expect(merge).toBeHidden();
-  await expect(page.getByText(`已把“${seed.source.name}”并入“${seed.artist.name}”，“${seed.source.name}”成为别名。可以从操作记录撤销。`, { exact: true })).toBeVisible();
+  const result = page.getByRole("region", { name: "提示" }).getByRole("status");
+  await expect(result.getByText(`已把“${seed.source.name}”并入“${seed.artist.name}”，“${seed.source.name}”成为别名。`, { exact: true })).toBeVisible();
+  await expect(result.getByRole("button", { name: "撤销", exact: true })).toBeVisible();
   const merged = mock.callsTo("POST", `/api/v1/artists/${seed.artist.id}/merge`);
   expect(merged).toHaveLength(1);
   expect(merged[0]?.body).toEqual({ expected_revision: 1, source_artist_id: seed.source.id, source_expected_revision: 1 });
@@ -189,7 +191,7 @@ test("重复艺人：合并卡片默认留下曲目更多的一位，成功提�
   await expect(choices.nth(1)).toBeChecked();
   await dialog.getByRole("button", { name: `合并到 ${pair.right.name}` }).click();
   await expect(dialog).toBeHidden();
-  const result = page.getByRole("status").filter({ hasText: "可以从操作记录撤销。" });
+  const result = page.getByRole("region", { name: "提示" }).getByRole("status");
   await expect(result.getByRole("link", { name: `打开“${pair.right.name}”` })).toHaveAttribute("href", `/artists/${pair.right.id}`);
 });
 

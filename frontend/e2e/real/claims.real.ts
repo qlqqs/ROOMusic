@@ -21,18 +21,18 @@ const two = "Claim Two";
 const directory = () => join(fixtureRoot, "claims");
 const setFile = (name: string) => join(directory(), "set", name);
 const twoFile = (name: string) => join(directory(), "two", name);
-type Track = { path: (name: string) => string; file: string; title: string; album: string; fill: number };
-const oneTracks: readonly Track[] = [1, 2, 3].map((number) => ({ path: setFile, file: `one${number}.wav`, title: `One ${number}`, album: one.album, fill: 0x10 + number }));
+type Track = { path: (name: string) => string; file: string; trackNumber: number; title: string; album: string; fill: number };
+const oneTracks: readonly Track[] = [1, 2, 3].map((number) => ({ path: setFile, file: `one${number}.wav`, trackNumber: number, title: `One ${number}`, album: one.album, fill: 0x10 + number }));
 const initial: readonly Track[] = [
   ...oneTracks,
-  { path: setFile, file: "x1.wav", title: "X One", album: splitX, fill: 0x31 },
-  { path: setFile, file: "x2.wav", title: "X Two", album: splitX, fill: 0x32 },
-  { path: setFile, file: "y1.wav", title: "Y One", album: splitY, fill: 0x41 },
-  { path: setFile, file: "y2.wav", title: "Y Two", album: splitY, fill: 0x42 },
-  { path: twoFile, file: "t1.wav", title: "Two One", album: two, fill: 0x51 },
-  { path: twoFile, file: "t2.wav", title: "Two Two", album: two, fill: 0x52 },
+  { path: setFile, file: "x1.wav", trackNumber: 1, title: "X One", album: splitX, fill: 0x31 },
+  { path: setFile, file: "x2.wav", trackNumber: 2, title: "X Two", album: splitX, fill: 0x32 },
+  { path: setFile, file: "y1.wav", trackNumber: 1, title: "Y One", album: splitY, fill: 0x41 },
+  { path: setFile, file: "y2.wav", trackNumber: 2, title: "Y Two", album: splitY, fill: 0x42 },
+  { path: twoFile, file: "t1.wav", trackNumber: 1, title: "Two One", album: two, fill: 0x51 },
+  { path: twoFile, file: "t2.wav", trackNumber: 2, title: "Two Two", album: two, fill: 0x52 },
 ];
-const write = (track: Track, fill = track.fill) => writeStableFixture(track.path(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist }, fill));
+const write = (track: Track, fill = track.fill) => writeStableFixture(track.path(track.file), syntheticWav({ title: track.title, album: track.album, artist, albumArtist: artist, trackNumber: track.trackNumber, discNumber: 1 }, fill));
 
 type Located = { groupId: string; releaseId: string };
 let oldOne: Located;
@@ -206,7 +206,7 @@ test("撤销认领：新版本回到认领之前，旧版本又在待认领里�
   expect(album.default_release_id).toBeNull();
   const claims = await claimsOf(page.request);
   expect(claims.items.map((item) => item.release.id)).toEqual([oldOne.releaseId]);
-  expect(claims.items[0]?.holds).toEqual({ corrections: ["title"], album: true, default: true, reviews: ["grouping"] });
+  expect(claims.items[0]?.holds).toEqual({ corrections: ["title"], album: true, default: true, reviews: ["grouping"], track_corrections: 0, links: 0, suppressions: 0, field_reviews: 0 });
 
   // 撤销之后又能认领，回到同一个结果。
   await page.goto(`/claims?release=${oldOne.releaseId}&target=${newOneId}`);

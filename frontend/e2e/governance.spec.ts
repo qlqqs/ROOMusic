@@ -133,7 +133,9 @@ test.describe("编辑发行信息", () => {
     await expect(dialog).toBeHidden();
     await expect(heading(page, "键盘改的标题")).toBeVisible();
     await expect(albumMoreButton(page)).toBeFocused();
-    await tabTo(page, (name) => name === "撤销", 5);
+    // 提示在页面末尾，从页头反向遍历可绕过整张专辑的曲目。
+    await tabTo(page, (name) => name === "撤销", 45, "Shift+Tab");
+    await expect(page.getByRole("region", { name: "提示" }).getByRole("button", { name: "撤销" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
     await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();

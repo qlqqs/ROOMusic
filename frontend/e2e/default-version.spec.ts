@@ -90,7 +90,9 @@ test.describe("设定默认版本", () => {
     await arrowToAlbumAction(page, "改回自动选择");
     await page.keyboard.press("Escape");
     await expect(albumMoreButton(page)).toBeFocused();
-    await tabTo(page, (name) => name === "撤销", 8);
+    // 提示在页面末尾，从页头反向遍历可绕过整张专辑的曲目。
+    await tabTo(page, (name) => name === "撤销", 45, "Shift+Tab");
+    await expect(page.getByRole("region", { name: "提示" }).getByRole("button", { name: "撤销" })).toBeFocused();
     await expectVisibleFocusRing(page, "撤销按钮");
     await page.keyboard.press("Enter");
     await expect(page.getByText("已撤销默认版本的调整。")).toBeVisible();

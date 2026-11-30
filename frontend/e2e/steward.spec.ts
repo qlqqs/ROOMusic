@@ -37,7 +37,7 @@ test.describe("管家对话", () => {
     await panel.getByRole("button", { name: "展开到整页" }).click();
     await expect(page).toHaveURL(/\/steward\/[0-9a-f-]{36}$/);
     await expect(panel).toBeHidden();
-    await expect(page.getByRole("link", { name: "小蓝", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link").and(page.getByLabel("小蓝", { exact: true }))).toHaveAttribute("aria-current", "page");
     const conversation = page.getByRole("region", { name: "对话" });
     await expect(conversation.getByRole("table").getByRole("cell", { name: "柏林" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "对话" }).getByRole("link", { name: /贝九有几版/ })).toHaveAttribute("aria-current", "page");

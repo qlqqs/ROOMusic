@@ -85,7 +85,7 @@ test.describe("键盘", () => {
     expect(mock.callsTo("DELETE", "/api/v1/me/plays")).toHaveLength(1);
     // 打开对话框的“更多”按钮已经不存在：焦点到区块标题，读屏用户同时听到“已清除”的状态提示。
     await expect(panel.getByRole("heading", { level: 2, name: "最近播放" })).toBeFocused();
-    await expect(panel.getByText("已清除你的播放历史。")).toBeVisible();
+    await expect(page.getByRole("region", { name: "提示" }).getByText("已清除你的播放历史。")).toBeVisible();
     await expect(cards).toHaveCount(0);
   });
 

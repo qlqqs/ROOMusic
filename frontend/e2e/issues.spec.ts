@@ -244,9 +244,11 @@ test.describe("元数据：布局与可访问性", () => {
     await expect(page.getByRole("heading", { level: 3, name: "同一目录的归组冲突" })).toBeFocused();
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("取消核对：归组冲突");
-    await tabTo(page, (name) => name === "撤销", 30, "Shift+Tab");
+    await tabTo(page, (name) => name === "撤销", 30);
     await page.keyboard.press("Enter");
     await expect(page.getByText("已撤销这次核对，问题恢复到之前的状态。")).toBeVisible();
+    await tabTo(page, (name) => name === "跳到主要内容", 5);
+    await page.keyboard.press("Enter");
     await tabTo(page, (name) => name === "确实是几个版本：归组冲突", 30);
     await page.keyboard.press("Enter");
     await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();

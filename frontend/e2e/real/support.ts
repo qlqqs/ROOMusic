@@ -161,11 +161,13 @@ function riffChunk(id: string, payload: Buffer): Buffer {
  * fill 是音频数据每个字节的值：不同专辑用不同的值，内容指纹才互不相同；同一个路径改标签时保持 fill，
  * 扫描认为是同一首曲目只是标签变了。format 可以改位深与采样率（例如 24 位、96 kHz），版本对比据此区分音频格式。
  */
-export function syntheticWav(tags: { title: string; album: string; artist: string; albumArtist?: string }, fill: number, seconds = 0.2, format: { sampleRate?: number; bitDepth?: number } = {}): Buffer {
+export function syntheticWav(tags: { title: string; album: string; artist: string; albumArtist?: string; trackNumber?: number; discNumber?: number }, fill: number, seconds = 0.2, format: { sampleRate?: number; bitDepth?: number } = {}): Buffer {
   const { sampleRate = 44_100, bitDepth = 16 } = format;
   const blockAlign = 2 * (bitDepth / 8); // 立体声
   const fields: [string, string][] = [["INAM", tags.title], ["IPRD", tags.album], ["IART", tags.artist]];
   if (tags.albumArtist !== undefined) fields.push(["AART", tags.albumArtist]);
+  if (tags.trackNumber !== undefined) fields.push(["ITRK", String(tags.trackNumber)]);
+  if (tags.discNumber !== undefined) fields.push(["DISC", String(tags.discNumber)]);
   const info = fields.map(([id, text]) => riffChunk(id, Buffer.from(`${text}\0`, "utf8")));
   const fmt = Buffer.alloc(16);
   fmt.writeUInt16LE(1, 0); // PCM
