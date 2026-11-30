@@ -18,6 +18,9 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 	fields := make([]FillField, len(answers))
 	for i, a := range answers {
 		fields[i] = a.FillField
+		if IsRoleCreditField(a.Field) && len(a.Parts) > 0 {
+			fields[i].Value = strings.Join(a.Parts, " / ")
+		}
 	}
 	checks := checkFillFields(item, fields)
 	files := make(map[string]*FillFile)
@@ -39,8 +42,14 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 		}
 		c := &checks[i]
 		c.Parts, c.Joins = a.Parts, a.Joins
-		c.Value = strings.Join(a.Parts, " / ")
+		if c.omitted {
+			continue
+		}
 		src := c.Source
+		if len(c.Parts) == 1 && c.Parts[0] == src.Quote {
+			c.Accepted, c.Different, c.Reason, c.omitted = true, false, "", true
+			continue
+		}
 		if src.DecodeError != "" {
 			continue
 		}

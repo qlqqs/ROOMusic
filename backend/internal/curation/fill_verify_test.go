@@ -36,7 +36,7 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 		{"文件名去位置与扩展名", "track", "title", "星の海", FillCitation{File: "track", Segment: &file, Quote: "01 星の海.flac"}, ""},
 		{"引文不存在", "release", "album", "星の海", FillCitation{File: "track", Tag: "ALBUM", Quote: "星的海"}, "quote_not_found"},
 		{"引文位于别的标签", "release", "album", "Ａ面とＢ面", FillCitation{File: "track", Tag: "ALBUM", Quote: "Ａ面とＢ面"}, "quote_not_found"},
-		{"引文位于别的路径段", "release", "album", "曲库", FillCitation{File: "track", Segment: &dir, Quote: "曲库"}, "quote_not_found"},
+		{"引文位于别的唯一路径段", "release", "album", "曲库", FillCitation{File: "track", Segment: &dir, Quote: "曲库"}, ""},
 		{"未知路径段", "release", "album", "星の海", FillCitation{File: "track", Segment: &outside, Quote: "星の海"}, "unknown_path_segment"},
 		{"同时选择标签与路径", "release", "album", "星の海", FillCitation{File: "track", Tag: "ALBUM", Segment: &dir, Quote: "星の海"}, "invalid_source"},
 		{"未知文件", "track", "title", "另一首", FillCitation{File: "missing", Tag: "TITLE", Quote: "另一首"}, "unknown_source_file"},
@@ -61,6 +61,43 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := CheckFillFields(item, []FillField{{Target: tc.target, Field: tc.field, Value: tc.value, Source: tc.source}})
 			assertFillReasons(t, got, []string{tc.reason})
+		})
+	}
+}
+
+func TestCheckFillFieldsReanchorsCueCitations(t *testing.T) {
+	dir, filename := 1, 2
+	const number = "SYN-8740"
+	tagSource := FillCitation{File: "track", Tag: "cue", Quote: number}
+	for _, tc := range []struct {
+		name, cue, value, reason string
+		source                   FillCitation
+		reanchored               bool
+	}{
+		{"CUE 标签改锚", "曲库/合成发行/合成唱片 SYN-8740.cue", number, "", tagSource, true},
+		{"错引 CUE 目录段改锚", "曲库/合成发行/合成唱片 SYN-8740.cue", number, "",
+			FillCitation{File: "track", CueSegment: &dir, Quote: number}, true},
+		{"错引音频路径段改锚", "曲库/合成发行/合成唱片 SYN-8740.cue", number, "",
+			FillCitation{File: "track", Segment: &dir, Quote: number}, true},
+		{"两段命中保持原出处", "曲库/合成发行 SYN-8740/合成唱片 SYN-8740.cue", number, "quote_not_found", tagSource, false},
+		{"改锚后仍须由引文推出值", "曲库/合成发行/合成唱片 SYN-8740.cue", "SYN-8741", "value_not_in_quote", tagSource, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
+				ID: "track", Path: "曲库/合成发行/音频.flac", Cue: tc.cue,
+				Tags: map[string][]string{"cue": {"TITLE 合成唱片"}},
+			}}}}}
+			checks := CheckFillFields(item, []FillField{{Target: "release", Field: "catalog_number", Value: tc.value, Source: tc.source}})
+			assertFillReasons(t, checks, []string{tc.reason})
+			got := checks[0].Source
+			if !tc.reanchored {
+				if got != tc.source {
+					t.Fatalf("出处 = %+v，期望保留 %+v", got, tc.source)
+				}
+			} else if got.CueSegment == nil || *got.CueSegment != filename || got.Segment != nil ||
+				got.Tag != "" || got.File != "track" || got.Quote != number {
+				t.Fatalf("出处应改为原文件的 CUE 第 %d 段，实际 %+v", filename, got)
+			}
 		})
 	}
 }
@@ -138,6 +175,64 @@ func TestCheckFillAnswersRoleFormatErrorsKeepOtherFields(t *testing.T) {
 			last := writes[len(writes)-1]
 			if last.field != "album" || last.value != album.Value {
 				t.Fatalf("同范围的专辑修正应照常写入，实际 %+v", writes)
+			}
+		})
+	}
+}
+
+func TestCheckFillAnswersNoCorrection(t *testing.T) {
+	occurrence := 0
+	const credit = "青空 & 白云"
+	item := FillItem{Releases: []FillRelease{{
+		ID: "release", Files: []FillFile{{
+			ID: "track", TrackID: "track-id", Path: "专辑目录/曲目.flac",
+			Tags: map[string][]string{"LABEL": {"合成厂牌"}},
+			RoleCredits: []metadata.ArtistTagEvidence{{
+				Role: "composer", TagKey: "COMPOSER", OccurrenceIndex: occurrence, RawValue: credit,
+			}},
+		}},
+	}}}
+	for _, tc := range []struct {
+		name, field, value, quote string
+		parts, joins              []string
+		reason                    string
+		different, unverified     bool
+		writes                    int
+	}{
+		{name: "单段署名与引文相同", field: "composer", quote: credit, parts: []string{credit}},
+		{name: "单段署名与引文不同", field: "composer", quote: credit, parts: []string{"青空"},
+			reason: "split_mismatch", unverified: true, writes: 1},
+		{name: "多段署名照常写入", field: "composer", quote: credit, parts: []string{"青空", "白云"}, joins: []string{" & "},
+			different: true, writes: 1},
+		{name: "值和引文都为空", field: "label"},
+		{name: "值和引文都是空白", field: "label", value: " ", quote: "\t"},
+		{name: "只有值为空", field: "label", quote: "合成厂牌", reason: "empty_value_or_quote"},
+		{name: "只有引文为空", field: "label", value: "合成厂牌", reason: "invalid_source", unverified: true, writes: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := "release"
+			source := FillCitation{File: "track", Tag: "LABEL", Quote: tc.quote}
+			if tc.field == "composer" {
+				target = "track"
+				source.Tag, source.Occurrence = "COMPOSER", &occurrence
+			}
+			checks := CheckFillAnswers(item, []FillCheck{{
+				FillField: FillField{Target: target, Field: tc.field, Value: tc.value, Source: source},
+				Parts:     tc.parts,
+				Joins:     tc.joins,
+			}})
+			assertFillReasons(t, checks, []string{tc.reason})
+			if got := checks[0]; got.Different != tc.different || got.Unverified != tc.unverified {
+				t.Fatalf("差异 = %t、待核实 = %t，期望 %t、%t，核对项 %+v",
+					got.Different, got.Unverified, tc.different, tc.unverified, got)
+			}
+			writes := correctionWrites(item, checks)
+			if len(writes) != tc.writes {
+				t.Fatalf("修正写入 %d 项，期望 %d 项，实际 %+v", len(writes), tc.writes, writes)
+			}
+			if tc.different && (writes[0].split == nil || !slices.Equal(writes[0].split.Parts, tc.parts) ||
+				!slices.Equal(writes[0].split.Joins, tc.joins)) {
+				t.Fatalf("写入应保留姓名和原文连接词，实际 %+v", writes[0].split)
 			}
 		})
 	}

@@ -62,6 +62,51 @@ func TestCheckFillFieldsModelReleaseDateAndProposedYear(t *testing.T) {
 	}
 }
 
+func TestCheckFillAnswersReleaseDateFromPathCode(t *testing.T) {
+	const date = "2006-09-30"
+	for _, tc := range []struct {
+		name, segment, quote, scanYear, reason string
+		realYears                              []string
+		filename                               bool
+	}{
+		{name: "目录段与扫描年份相符", segment: "[060930] X", quote: "[060930]", scanYear: "2006"},
+		{name: "文件名与扫描年份相符", segment: "X [060930].flac", quote: "060930", scanYear: "2006", filename: true},
+		{name: "真实年份一致", segment: "[060930] X", quote: "060930", realYears: []string{"2006", "2006"}},
+		{name: "没有年份证据", segment: "[060930] X", quote: "060930", reason: "unsupported_transformation"},
+		{name: "扫描年份不符", segment: "[060930] X", quote: "060930", scanYear: "2007", reason: "unsupported_transformation"},
+		{name: "不同文件的真实年份冲突", segment: "[060930] X", quote: "060930", realYears: []string{"2006", "2007"}, reason: "unsupported_transformation"},
+		{name: "四位年份不能推出日期", segment: "[2006] X", quote: "[2006]", scanYear: "2006", reason: "unsupported_transformation"},
+		{name: "日期码左侧紧邻数字", segment: "1060930 X", quote: "060930", scanYear: "2006", reason: "unsupported_transformation"},
+		{name: "日期码右侧紧邻数字", segment: "0609301 X", quote: "060930", scanYear: "2006", reason: "unsupported_transformation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			segment := 1
+			filePath := "曲库/" + tc.segment + "/音频.flac"
+			directory := "曲库/" + tc.segment
+			source := FillCitation{Directory: directory, Segment: &segment, Quote: tc.quote}
+			if tc.filename {
+				filePath = "曲库/" + tc.segment
+				directory = "曲库"
+				source.Directory, source.File = "", "track"
+			}
+			files := []FillFile{{ID: "track", Path: filePath}, {ID: "other", Path: directory + "/另一首.flac"}}
+			for i, year := range tc.realYears {
+				files[i].Real = map[string][]string{"year": {year}}
+			}
+			item := FillItem{Directories: []string{directory}, Releases: []FillRelease{{
+				ID: "release", Scan: map[string]string{"year": tc.scanYear}, Files: files,
+			}}}
+			checks := CheckFillAnswers(item, []FillCheck{{FillField: FillField{
+				Target: "release", Field: "release_date", Value: date, Source: source,
+			}}})
+			assertFillReasons(t, checks, []string{tc.reason})
+			if got := checks[0]; got.Unverified != (tc.reason != "") || got.Different != (tc.reason == "") {
+				t.Fatalf("有依据的日期应通过并标记差异，其余日期应待核实，实际 %+v", got)
+			}
+		})
+	}
+}
+
 func TestCheckFillFieldsModelMetadataScope(t *testing.T) {
 	item := FillItem{Releases: []FillRelease{{ID: "release", Files: []FillFile{{
 		ID: "track", Tags: map[string][]string{"COMMENT": {"1", "en", "Latn", "CD", "QMZ9X2400001", "Jazz", "2024"}},

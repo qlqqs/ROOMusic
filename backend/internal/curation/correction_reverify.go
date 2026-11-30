@@ -12,7 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
-const FillVerifyVersion = 5
+const FillVerifyVersion = 6
 
 const correctionNeedsVerify = `status='done' AND run_id IS NULL AND redo_requested_at IS NULL AND verify_version<$1`
 

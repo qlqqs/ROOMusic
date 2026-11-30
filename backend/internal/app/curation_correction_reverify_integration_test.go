@@ -108,8 +108,8 @@ func TestPostgreSQLCorrectionReverifyHybridSACD(t *testing.T) {
 
 	clock.advance(t, time.Minute)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
-		WHERE directory_key=$1 AND status='done' AND verify_version=5 AND attempts=1 AND run_id IS NULL
-		AND result @> '[{"field":"medium","accepted":true,"different":true}]'`, item.ID)
+		WHERE directory_key=$1 AND status='done' AND verify_version=$2 AND attempts=1 AND run_id IS NULL
+		AND result @> '[{"field":"medium","accepted":true,"different":true}]'`, item.ID, curation.FillVerifyVersion)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='media_type'`, release)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers
 		WHERE release_id=$1 AND field='media_type' AND layer='model' AND valid`, release)
@@ -129,9 +129,9 @@ func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 	f.enable(t)
 	run, item := claimCorrection(t, f.writer)
 	completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item)
-	// 仿照版本 2 的完成行，保留解码失败的建议和空出处。
+	// 仿照版本 2 的完成行，保留格式错误答复中的引文。
 	raw, err := json.Marshal([]curation.FillCheck{{
-		FillField: curation.FillField{Target: release, Field: "label"},
+		FillField: curation.FillField{Target: release, Field: "label", Source: curation.FillCitation{Quote: "合成厂牌"}},
 		Reason:    "invalid_source",
 	}})
 	requireCurationOK(t, err)
@@ -145,9 +145,10 @@ func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 
 	clock.advance(t, time.Minute)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
-		AND status='done' AND verify_version=5 AND attempts=1  AND run_id IS NULL
+		AND status='done' AND verify_version=$3 AND attempts=1 AND run_id IS NULL
 		AND redo_requested_at IS NOT NULL AND operation_id IS NULL AND finished_at='2026-01-01T00:00:00Z'
-		AND result @> '[{"field":"label","accepted":false,"different":false,"reason":"invalid_source","source":{"quote":""}}]'`, item.ID, item.Digest)
+		AND result @> '[{"field":"label","accepted":false,"different":false,"reason":"invalid_source","source":{"quote":"合成厂牌"}}]'`,
+		item.ID, item.Digest, curation.FillVerifyVersion)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected'`, release)
 	requireCurationRuleRequestCount(t, f, 0)
 
@@ -164,6 +165,73 @@ func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 	if len(ready) != 1 || ready[0].Key != item.ID {
 		t.Fatalf("应只登记一次原范围的重做，实际 %+v", ready)
 	}
+	requireCurationRuleRequestCount(t, f, 0)
+}
+
+func TestPostgreSQLCorrectionReverifyOmitsNoCorrections(t *testing.T) {
+	clock := newProgramClock()
+	f := newSchedulerFixture(t, WithCurationProgram(true, clock.options()))
+	clock.wait(t)
+	app := f.application
+	mustExec(t, app, `UPDATE tracks SET source_status='missing'`)
+	const credit = "合成作曲者"
+	release, track := seedCorrectionRelease(t, app, f.rootID, "合成旧无修正答复", "扫描专辑")
+	seedComposerCredit(t, f.curationFixture, track, credit, 0)
+	projectCorrections(t, app, release)
+	f.enable(t)
+	run, item := claimCorrection(t, f.writer)
+
+	rows := []fillRow{newFillRow(item, 1)}
+	raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": []json.RawMessage{
+		json.RawMessage(`{"target":"f1","field":"composer","parts":["合成作曲者"],"joins":[],
+			"source":{"file_id":"f1","tag":"COMPOSER","occurrence_index":0,"quote":"合成作曲者"}}`),
+		json.RawMessage(`{"target":"r1","field":"label","value":"","source":{"quote":""}}`),
+	}})
+	requireCurationOK(t, err)
+	bindFillAnswers(rows, []json.RawMessage{raw})
+	if row := rows[0]; row.Error != "" || len(row.Checks) != 2 {
+		t.Fatalf("模型回包解析失败，错误 %q，核对项 %+v", row.Error, row.Checks)
+	}
+	plans, feedback := fillRepairs(rows)
+	if len(plans[0]) != 0 || feedback != "" {
+		t.Fatalf("原样署名和空答复应跳过修复轮，计划 %+v，反馈 %q", plans[0], feedback)
+	}
+
+	saved := rows[0].Checks
+	saved[0].Accepted, saved[0].Unverified, saved[0].Reason, saved[0].Scan = false, true, "split_mismatch", credit
+	saved[1].Accepted, saved[1].Reason = false, "invalid_source"
+	// 先写入同值的待核实署名，再把出处和结果还原为 v5 对原样署名的判定。
+	mismatched := saved[0]
+	mismatched.Source.Quote = "合成错引"
+	requireCurationOK(t, f.writer.CompleteCorrection(t.Context(), run, f.batch(t, "model"), f.admin.id, "mock-model",
+		item, []curation.FillCheck{mismatched}))
+	owner := correctionScopeOperation(t, f.curationFixture, item)
+	raw, err = json.Marshal(saved)
+	requireCurationOK(t, err)
+	reviewBasis, err := json.Marshal(saved[:1])
+	requireCurationOK(t, err)
+	mustExec(t, app, `UPDATE curation_correction_values SET before_value=$2,review_basis=$3,
+		sources=jsonb_set(sources,'{0,quote}',to_jsonb($2::text)) WHERE operation_id=$1 AND field='composer'`, owner, credit, reviewBasis)
+	mustExec(t, app, `UPDATE curation_correction_scopes SET verify_version=5,result=$2,
+		finished_at='2026-01-01T00:00:00Z' WHERE directory_key=$1`, item.ID, raw)
+	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,needs_work)
+		VALUES('release',$1,1,'合成无修正答复','unmatched',false)
+		ON CONFLICT(subject,target_id) DO UPDATE SET status='unmatched',needs_work=false`, release)
+	refreshFixtureLayers(t, app, release)
+
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_review_values WHERE release_id=$1 AND field='composer' AND unverified AND value=$2`, release, credit)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND track_id=$2
+		AND kind='model_unverified' AND field='role_credits'`, release, track)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='label'`, release)
+
+	f.configure(t, &f.admin)
+	clock.advance(t, time.Minute)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
+		AND status='done' AND verify_version=$3 AND attempts=1 AND run_id IS NULL AND redo_requested_at IS NULL
+		AND operation_id IS NULL AND finished_at='2026-01-01T00:00:00Z' AND result='[]'`,
+		item.ID, item.Digest, curation.FillVerifyVersion)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_review_values WHERE release_id=$1`, release)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind IN ('model_unverified','model_rejected')`, release)
 	requireCurationRuleRequestCount(t, f, 0)
 }
 

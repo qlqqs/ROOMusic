@@ -64,6 +64,9 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 		byField := map[groupKey][]int{}
 		var keys []groupKey
 		for i, c := range checks {
+			if c.omitted {
+				continue
+			}
 			_, member := files[c.Source.File]
 			if dir := c.Source.Directory; dir != "" {
 				member = directories[dir] && (c.Target == r.ID || c.Field == "group" && c.Target == dir)
@@ -203,6 +206,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 		return err
 	}
 	values := correctionWrites(item, checks)
+	checks = slices.DeleteFunc(checks, func(c FillCheck) bool { return c.omitted })
 	var owner string
 	if len(values) > 0 {
 		spec := operations.Spec{Type: correctionMode, ActorID: completion.actor, Key: completion.operationKey, BatchID: completion.batch, Fingerprint: operations.Fingerprint([]any{item.ID, item.Digest, checks}), Origin: &operations.Origin{Source: "curation", ProviderKind: "model", Provider: NormalizeProvider(completion.model), Mode: correctionMode}}

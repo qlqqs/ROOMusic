@@ -22,16 +22,16 @@ func TestPostgreSQLCorrectionFormatErrorDoesNotQueueRedo(t *testing.T) {
 		t.Helper()
 		completeCorrection(t, f, run, batch, item, correctionPathAlbum(item.Releases[0]), curation.FillField{
 			Target: release, Field: "label",
-			Source: curation.FillCitation{DecodeError: "invalid_source"},
+			Source: curation.FillCitation{Quote: "合成厂牌", DecodeError: "invalid_source"},
 		})
 	}
 	assertDone := func(item curation.FillItem) {
 		t.Helper()
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
 			AND status='done' AND run_id IS NULL AND redo_requested_at IS NULL
-			AND attempts=1 AND verify_version=5 AND operation_id IS NOT NULL AND jsonb_array_length(result)=2
+			AND attempts=1 AND verify_version=$3 AND operation_id IS NOT NULL AND jsonb_array_length(result)=2
 			AND result @> '[{"field":"album","accepted":true,"different":true},{"field":"label","accepted":false,"different":false,"reason":"invalid_source"}]'`,
-			item.ID, item.Digest)
+			item.ID, item.Digest, curation.FillVerifyVersion)
 		testsupport.CompleteAttentionFixture(t, app.database, release)
 		var detail catalog.ReleaseDetail
 		getJSON(t, app, &f.ordinary, "/api/v1/releases/"+release, &detail)

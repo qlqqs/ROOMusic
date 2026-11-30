@@ -34,6 +34,7 @@ type FillField struct {
 type FillCheck struct {
 	Repaired   bool `json:"repaired"`
 	Unverified bool `json:"unverified,omitempty"`
+	omitted    bool
 	FillField
 	Parts     []string `json:"parts,omitempty"`
 	Joins     []string `json:"joins,omitempty"`
@@ -90,6 +91,7 @@ var fillPosition = regexp.MustCompile(`(?i)^(?:cd|disc|disk|track)?\s*` + fillPo
 var fillTrackPosition = regexp.MustCompile(`^` + fillPositionPrefix + `(.+)$`)
 
 var fillReleaseDate = regexp.MustCompile(`\b[0-9]{4}(?:[-/.][0-9]+)*\b`)
+var fillDateDigits = regexp.MustCompile(`[0-9]+`)
 var fillISRCToken = regexp.MustCompile(`[A-Za-z0-9-]+`)
 
 func FillFieldNames() []string {
@@ -370,6 +372,12 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 			p.Value = strings.TrimSpace(p.Value)
 		}
 		c := FillCheck{FillField: p}
+		// 保留答复位置供修复轮关联原文，空答复不参与字段核对。
+		if p.Field != "" && strings.TrimSpace(p.Value) == "" && strings.TrimSpace(p.Source.Quote) == "" {
+			c.Accepted, c.omitted = true, true
+			checks[i] = c
+			continue
+		}
 		checks[i] = c
 		if fillArtist(p.Field) {
 			count[fieldKey{p.Target, p.Field}]++
@@ -418,6 +426,8 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 		if !fillArtist(p.Field) {
 			count[fieldKey{p.Target, p.Field}]++
 		}
+		p.Source = f.reanchorCitation(p.Source)
+		checks[i].Source = p.Source
 		if !fillTitle(p.Field) && p.Field != "alias" {
 			checks[i].Reason = verifyFillField(*r, *f, p, nil, primaryArtists[r.ID])
 		}
@@ -454,6 +464,9 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 	genres := map[string][]int{}
 	for i := range checks {
 		c := &checks[i]
+		if c.omitted {
+			continue
+		}
 		if c.Reason == albumArtistRosterReason {
 			c.Accepted = true
 			continue
@@ -542,7 +555,7 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 	}
 	for i := range checks {
 		c := &checks[i]
-		if !c.Accepted {
+		if !c.Accepted || c.omitted {
 			continue
 		}
 		switch c.Field {
@@ -588,30 +601,108 @@ func (f FillFile) citationPath(c FillCitation) (*int, []string) {
 	return c.Segment, f.segments()
 }
 
+func (f FillFile) citationText(cit FillCitation) (raw []string, filename, validSegment bool) {
+	index, parts := f.citationPath(cit)
+	if index != nil {
+		i := *index
+		if i < 0 || i >= len(parts) {
+			return nil, false, false
+		}
+		return []string{parts[i]}, cit.Directory == "" && i == len(parts)-1, true
+	}
+	if cit.Encoding == "" {
+		return f.Tags[cit.Tag], false, true
+	}
+	if v := f.Readings[cit.Encoding][cit.Tag]; v != "" {
+		return []string{v}, false, true
+	}
+	return nil, false, true
+}
+
+func (f FillFile) reanchorCitation(cit FillCitation) FillCitation {
+	if cit.File == "" {
+		return cit
+	}
+	raw, _, validSegment := f.citationText(cit)
+	if !validSegment || slices.ContainsFunc(raw, func(text string) bool { return strings.Contains(text, cit.Quote) }) {
+		return cit
+	}
+	match := FillCitation{File: cit.File, Quote: cit.Quote}
+	for _, source := range []struct {
+		path string
+		cue  bool
+	}{{f.Cue, true}, {f.Path, false}} {
+		if source.path == "" {
+			continue
+		}
+		for i, part := range strings.Split(path.Clean(source.path), "/") {
+			if !strings.Contains(part, cit.Quote) {
+				continue
+			}
+			if match.Segment != nil || match.CueSegment != nil {
+				return cit
+			}
+			if source.cue {
+				match.CueSegment = &i
+			} else {
+				match.Segment = &i
+			}
+		}
+	}
+	if match.Segment != nil || match.CueSegment != nil {
+		return match
+	}
+	return cit
+}
+
+func (r FillRelease) supportsPathDateYear(year string) bool {
+	if scan := r.Scan["year"]; scan != "" {
+		return scan == year
+	}
+	found := false
+	for _, f := range r.Files {
+		for _, tag := range f.Real["year"] {
+			if strings.TrimSpace(tag) != year {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
+// 六位码必须完整落在引文内，两侧按实际路径段的相邻字符判断。
+func fillQuotedDateCode(raw, quote, code string) bool {
+	isDigit := func(b byte) bool { return b >= '0' && b <= '9' }
+	for _, span := range fillDateDigits.FindAllStringIndex(quote, -1) {
+		if quote[span[0]:span[1]] != code {
+			continue
+		}
+		for offset := 0; offset < len(raw); {
+			i := strings.Index(raw[offset:], quote)
+			if i < 0 {
+				break
+			}
+			start := offset + i
+			left, right := start+span[0], start+span[1]
+			if (left == 0 || !isDigit(raw[left-1])) && (right == len(raw) || !isDigit(raw[right])) {
+				return true
+			}
+			offset = start + 1
+		}
+	}
+	return false
+}
+
 func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, primaryArtists metadata.PrimaryArtistCounts) string {
 	cit := p.Source
 	if p.Value == "" || strings.TrimSpace(cit.Quote) == "" {
 		return "empty_value_or_quote"
 	}
-	index, parts := f.citationPath(cit)
-	isPath := index != nil
-	var raw []string
-	filename := false
-	if isPath {
-		i := *index
-		if i < 0 || i >= len(parts) {
-			return "unknown_path_segment"
-		}
-		raw = []string{parts[i]}
-		filename = cit.Directory == "" && i == len(parts)-1
-	} else {
-		if cit.Encoding != "" {
-			if v := f.Readings[cit.Encoding][cit.Tag]; v != "" {
-				raw = []string{v}
-			}
-		} else {
-			raw = f.Tags[cit.Tag]
-		}
+	isPath := cit.Segment != nil || cit.CueSegment != nil
+	raw, filename, validSegment := f.citationText(cit)
+	if !validSegment {
+		return "unknown_path_segment"
 	}
 	if len(p.Value) > metadata.MaxTextBytes || strings.IndexFunc(p.Value, unicode.IsControl) >= 0 {
 		return "invalid_value"
@@ -645,6 +736,10 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, p
 			return "invalid_genre"
 		}
 	}
+	var dateCode string
+	if p.Field == "release_date" && isPath && len(p.Value) == len("YYYY-MM-DD") && r.supportsPathDateYear(p.Value[:4]) {
+		dateCode = p.Value[2:4] + p.Value[5:7] + p.Value[8:]
+	}
 	stored := scannedFillArtists(&r, &f, p.Field)
 	containsValue := func(source string, filename bool, separator *regexp.Regexp) bool {
 		values := fillValues(source, p.Field, filename, artists, separator)
@@ -656,7 +751,7 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, p
 		return slices.Contains(values, p.Value)
 	}
 	reason := "unsupported_transformation"
-	found, derived := false, false
+	found, derived, derivedDateCode := false, false, false
 	for _, s := range raw {
 		if !strings.Contains(s, cit.Quote) {
 			continue
@@ -716,6 +811,10 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, p
 			derived = true
 			break
 		}
+		if dateCode != "" && fillQuotedDateCode(s, cit.Quote, dateCode) {
+			derived, derivedDateCode = true, true
+			break
+		}
 		if separator == fillSplitWithoutSlash && matches(fillSplit) {
 			reason = "stored_single_artist"
 		}
@@ -753,6 +852,10 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, p
 	}
 	if cit.Encoding != "" && cit.Tag == tag {
 		reals = append(reals, f.Readings[cit.Encoding][tag])
+	}
+	if derivedDateCode && !slices.ContainsFunc(reals, func(s string) bool { return strings.TrimSpace(s) != p.Value[:4] }) {
+		// 仅到年份精度的真实日期标签可由路径中的合法日期码补全。
+		return ""
 	}
 	if len(reals) > 0 && !slices.ContainsFunc(reals, func(s string) bool {
 		if p.Field == "medium" {
