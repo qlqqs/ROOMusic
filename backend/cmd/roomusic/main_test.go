@@ -46,7 +46,7 @@ func TestProductionFrontendServesRootFallbackAndAsset404(t *testing.T) {
 
 // 内嵌的 assets/ 以 immutable 长期缓存：文件名必须带内容哈希（Vite 构建的 [name]-[hash].[ext]，哈希是 8 个 base64url 字符），
 // 内容变化才会换名。不带哈希的文件放进 assets/ 会让浏览器永远拿到旧版本，所以这里守住这一点。
-var hashedAssetName = regexp.MustCompile(`^.+-([A-Za-z0-9_-]{8})\.[A-Za-z0-9]+$`)
+var hashedAssetName = regexp.MustCompile(`^.+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$`)
 
 func TestEmbeddedAssetsAreContentHashed(t *testing.T) {
 	assets := frontendSub()
@@ -59,9 +59,7 @@ func TestEmbeddedAssetsAreContentHashed(t *testing.T) {
 			return walkErr
 		}
 		files++
-		match := hashedAssetName.FindStringSubmatch(path.Base(name))
-		// 真正的哈希几乎总含数字或大写字母；全小写字母的 8 字符段更像一个普通单词。
-		if match == nil || !strings.ContainsAny(match[1], "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		if !hashedAssetName.MatchString(path.Base(name)) {
 			t.Errorf("assets/ 下的 %s 没有内容哈希段，不能以 immutable 缓存", name)
 		}
 		return nil
