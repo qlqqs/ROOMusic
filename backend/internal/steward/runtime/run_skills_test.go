@@ -63,7 +63,7 @@ func TestRunSystemPromptSkillVisibility(t *testing.T) {
 				t.Fatalf("管家终态 = %+v，模型请求数 = %d，期望完成且有 %d 次请求", end, len(p.requests), wantRequests)
 			}
 			for _, request := range p.requests {
-				for _, marker := range []string{"可用技能", "album-curation"} {
+				for _, marker := range []string{"可用技能", "album-curation", "外部匹配查完仍对不上时，提议忽略"} {
 					if strings.Contains(request.System, marker) != tc.wantSkill {
 						t.Errorf("系统提示对 %q 的可见性不符：%q", marker, request.System)
 					}
