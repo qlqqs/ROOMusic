@@ -141,7 +141,7 @@ type requestSpec struct {
 }
 
 func jsonLimit(ctx context.Context) int64 {
-	if _, background := ctx.Value(backgroundKey{}).(caller); background && ctx.Value(musicReadKey{}) != true {
+	if _, background := ctx.Value(backgroundKey{}).(caller); background {
 		return 8 << 20
 	}
 	return 2 << 20
@@ -280,7 +280,7 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 	}
 	started := r.cache.now()
 	deadline := started.Add(10 * time.Second)
-	spec.recoverMusicRead = r.cache.source == "musicbrainz" && spec.method == http.MethodGet && ctx.Value(musicReadKey{}) == true
+	spec.recoverMusicRead = !background && r.cache.source == "musicbrainz" && spec.method == http.MethodGet && ctx.Value(musicReadKey{}) == true
 	if spec.recoverMusicRead {
 		// MusicBrainz 搜索有时要半分钟以上才返回响应头。
 		spec.timeout = 45 * time.Second
@@ -297,7 +297,7 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 			}
 			if remaining <= 0 {
 				if throttled == nil {
-					return response{}, errors.Join(failure, ErrTemporaryNetwork)
+					return response{}, failure
 				}
 				break
 			}
@@ -313,9 +313,9 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 			break
 		}
 		if quickRetry && expired && err != nil {
-			return response{}, errors.Join(failure, ErrTemporaryNetwork)
+			return response{}, failure
 		}
-		if errors.Is(err, ErrTemporaryNetwork) && !background && attempt == 1 && r.cache.now().Sub(started) < 2*time.Second {
+		if spec.recoverMusicRead && res.temporary && attempt == 1 && r.cache.now().Sub(started) < 2*time.Second {
 			// 快速断线只补发一次，重新排队并与首发共用这次查询的等待预算。
 			quickRetry = true
 			continue
@@ -358,9 +358,6 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		}
 		r.cache.fail(key, throttled.RetryAt)
 		return response{}, throttled
-	}
-	if spec.recoverMusicRead {
-		return response{}, errors.Join(failure, throttled)
 	}
 	return response{}, failure
 }
@@ -413,9 +410,6 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 		}
 	}
 	if err := r.limiter.acquire(ctx, background); err != nil {
-		if spec.recoverMusicRead && errors.Is(err, ErrRateLimited) {
-			return response{}, errors.Join(err, &QueuePause{Source: source, Reason: "rate_limited", RetryAt: r.cache.now().Add(SourceRetryDelay(0))})
-		}
 		return response{}, err
 	}
 	held := true
@@ -456,13 +450,8 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 	if throttled {
 		return res, nil
 	}
-	if spec.recoverMusicRead {
-		if res.temporary || res.status == http.StatusBadGateway || res.status == http.StatusGatewayTimeout {
-			return res, errors.Join(failure, ErrTemporaryNetwork)
-		}
-		if res.retry {
-			return response{}, failure
-		}
+	if spec.recoverMusicRead && (res.temporary || res.retry) {
+		return res, failure
 	}
 	result, err := r.decodeResponse(ctx, spec, res, key, background, failure)
 	valid := (!result.retry && err == nil || errors.Is(err, ErrNotFound)) &&
@@ -707,7 +696,8 @@ func fetch(client *http.Client, req *http.Request, limit int64, allStatuses bool
 		return response{retry: true, networkCode: code, temporary: temporary}
 	}
 	defer resp.Body.Close()
-	res := response{status: resp.StatusCode, contentType: resp.Header.Get("Content-Type"), retryAfter: resp.Header.Get("Retry-After")}
+	res := response{status: resp.StatusCode, contentType: resp.Header.Get("Content-Type"), retryAfter: resp.Header.Get("Retry-After"),
+		temporary: resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 		res.retry = true
 		return res

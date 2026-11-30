@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { formatDate, formatDateTime } from "../../../shared/lib/time";
+import { formatDate } from "../../../shared/lib/time";
 import { NATIVE_SEARCH, type StepItem } from "../run/reduce";
 import { Citations } from "./sources";
 import { Steps } from "./steps";
@@ -27,31 +27,31 @@ describe("过程摘要", () => {
 });
 
 describe("联网搜索的条目与来源（C8）", () => {
-  it("MusicBrainz 待补查时显示条目、字段和时间，补查结束后更新折叠摘要", () => {
-    const at = "2026-11-16T12:15:00Z";
-    const fetched = "2026-11-15T10:20:00Z";
+  it.each(["source_unavailable", "musicbrainz_retry_pending", "musicbrainz_retry_failed"])("MusicBrainz 查询失败时在当前步骤和历史里说明能再查（%s）", (errorCode) => {
     const input = { entity: "release", mbid: "00000000-0000-4000-8000-000000000002", include: ["media", "labels"] };
-    const pending = item("m1", "get_music_metadata", {
-      input, status: "failed", errorCode: "musicbrainz_retry_pending", output: { retry_at: at },
+    const failed = item("m1", "get_music_metadata", {
+      input, status: "failed", errorCode, output: { retry_at: "2026-11-16T12:15:00Z" },
     });
-    const { rerender } = render(<Steps items={[pending]} live={true} />);
+    const { rerender } = render(<Steps items={[failed]} live={true} />);
     expect(screen.getByText(`版本 ${input.mbid} · 各碟曲表、厂牌`)).toBeTruthy();
-    expect(screen.getByText(`预计 ${formatDateTime(at)} 补查`)).toBeTruthy();
+    expect(screen.getByText("这次没查完，需要时可以再查")).toBeTruthy();
 
-    rerender(<Steps items={[pending]} live={false} />);
-    expect(screen.getByText(/1 项待补查/).closest("summary")?.textContent).toContain(`下次补查时间 ${formatDateTime(at)}`);
+    rerender(<Steps items={[failed]} live={false} />);
+    expect(screen.getByText("查了 1 处资料，用时 1 秒").closest("summary")).toBeTruthy();
+    expect(screen.getByText("这次没查完，需要时可以再查")).toBeTruthy();
+    expect(screen.queryByText(/补查/)).toBeNull();
+  });
+
+  it("以前查回的 MusicBrainz 资料保留原始日期和版本链接", () => {
+    const input = { entity: "release", mbid: "00000000-0000-4000-8000-000000000002", include: ["media", "labels"] };
+    const fetched = "2026-11-15T10:20:00Z";
     const completed = item("m1", "get_music_metadata", {
       input, output: { metadata: { mbid: input.mbid, title: "合成专辑", date: "1995", country: "HK" }, retried: true, from_cache: true, fetched_at: fetched },
     });
-    rerender(<Steps items={[completed]} live={false} />);
-    expect(screen.getByText(/1 项已补查/).closest("summary")).toBeTruthy();
+    render(<Steps items={[completed]} live={false} />);
     expect(screen.getByText("合成专辑 · 各碟曲表、厂牌")).toBeTruthy();
     expect(screen.getByText(`补查完成 · 使用 ${formatDate(fetched)} 保存的资料`)).toBeTruthy();
     expect(screen.getByText("合成专辑 · 1995 · HK").closest("a")?.href).toBe(`https://musicbrainz.org/release/${input.mbid}`);
-
-    rerender(<Steps items={[{ ...pending, errorCode: "musicbrainz_retry_failed", output: {} }]} live={false} />);
-    expect(screen.getByText(/1 项补查后仍待核实/).closest("summary")).toBeTruthy();
-    expect(screen.getByText("自动补查已结束，资料仍待核实")).toBeTruthy();
   });
 
   it("搜索条目列出结果的标题与域名；标题为空时用域名，只有 http、https 是链接；标题按文字显示", () => {

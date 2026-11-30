@@ -33,7 +33,6 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 		var output tool.Result
 		var code string
 		var duration int64
-		var retryAt *time.Time
 		def := s.definitions[call.Name]
 		if started {
 			s.sink(Event{Type: EventToolStarted, Step: s.step,
@@ -74,12 +73,6 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 				}
 				if err != nil {
 					code, output.Output = toolFailure(err)
-					if s.musicReadRetries && !s.params.Background && caller.Source == tool.SourceChat && def.Scope == tool.ScopeRead && isMusicRead(call.Name) {
-						if until := nextMusicRead(err, time.Now(), 0); !until.IsZero() {
-							retryAt = &until
-							code, output.Output = pendingMusicRead(until)
-						}
-					}
 				}
 			}
 			duration = time.Since(begin).Milliseconds()
@@ -87,7 +80,6 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 				stop = EndCancelled
 				// 已成功返回的结果仍然保存；尚无结果的调用明确记为取消。
 				if output.Output == nil || code != "" {
-					retryAt = nil
 					code = "cancelled"
 					output.Output = errorOutput(code, "工具调用已取消")
 				}
@@ -114,7 +106,7 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 		if err != nil {
 			return messages, stop, err
 		}
-		result := ToolCallResult{RetryAt: retryAt, Output: output.Output, Truncated: output.Truncated, Status: status,
+		result := ToolCallResult{Output: output.Output, Truncated: output.Truncated, Status: status,
 			ErrorCode: errorCode}
 		if started {
 			result.DurationMS = &duration

@@ -35,13 +35,6 @@ func (s *Store) FinishToolCallMessage(ctx context.Context, userID, conversationI
 	if err != nil {
 		return Message{}, err
 	}
-	if result.RetryAt != nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO steward_music_read_retries(tool_call_id,result_message_id,due_at) VALUES($1,$2,$3)`,
-			callID, message.ID, *result.RetryAt)
-		if err != nil {
-			return Message{}, storeError("登记管家资料补查", err)
-		}
-	}
 	if err := tx.Commit(); err != nil {
 		return Message{}, storeError("提交管家工具消息", err)
 	}

@@ -66,10 +66,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { isUuid } from "../../shared/lib/ids";
-import { formatDate, formatDateTime } from "../../shared/lib/time";
+import { formatDate } from "../../shared/lib/time";
 import type { PlanItemDTO } from "./api/decoders";
 import type { StewardDataScope } from "./context/host";
-import { isMusicRead, musicRetryAt, musicRetryFailedCode, musicRetryPendingCode } from "./music-retry";
 import { NATIVE_SEARCH } from "./run/reduce";
 
 // 过程条目的显示：工具的中文名称、图标，以及从输入与输出里取“主要参数”和“结果”的规则（工具清单见后端合同第 3 节）。
@@ -211,6 +210,10 @@ function resultCountOf(output: unknown, unit: string): string | undefined {
   if (!isRecord(output)) return undefined;
   const list = Array.isArray(output["results"]) ? output["results"] : Array.isArray(output["items"]) ? output["items"] : null;
   return list === null ? undefined : `${list.length.toLocaleString("zh-CN")} ${unit}`;
+}
+
+export function isMusicRead(name: string): boolean {
+  return name === "search_music_metadata" || name === "get_music_metadata";
 }
 
 const musicEntities: Readonly<Record<string, string>> = { artist: "艺人", release: "版本", "release-group": "专辑", release_group: "专辑", recording: "录音" };
@@ -586,6 +589,7 @@ export function toolDataScopeOf(name: string): ToolDataScope | null {
   return toolLabels[name]?.changes ?? null;
 }
 
+const unfinishedMusicRead = "这次没查完，需要时可以再查";
 const failurePhrases: Readonly<Record<string, string>> = {
   not_found: "没找到",
   permission_denied: "没有权限",
@@ -631,15 +635,12 @@ const failurePhrases: Readonly<Record<string, string>> = {
   rate_limited: "请求太频繁",
   source_unavailable: "资料来源暂时不可用",
   source_incomplete: "来源返回的曲表或版本清单不全",
-  [musicRetryPendingCode]: "等待后台补查",
-  [musicRetryFailedCode]: "自动补查已结束，资料仍待核实",
+  musicbrainz_retry_pending: unfinishedMusicRead,
+  musicbrainz_retry_failed: unfinishedMusicRead,
 };
 
 /** 失败的工具调用右侧的短语。 */
-export function toolFailureOf(errorCode: string | null, output?: unknown): string {
-  if (errorCode === musicRetryPendingCode) {
-    const at = musicRetryAt(output);
-    if (at !== undefined) return `预计 ${formatDateTime(at)} 补查`;
-  }
+export function toolFailureOf(errorCode: string | null, name?: string): string {
+  if (errorCode === "source_unavailable" && name !== undefined && isMusicRead(name)) return unfinishedMusicRead;
   return (errorCode === null ? undefined : failurePhrases[errorCode]) ?? "失败";
 }

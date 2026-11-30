@@ -128,9 +128,6 @@ func (s *Service) StewardTools() []tool.Definition {
 			}
 			if group == "music_metadata" && caller.Source == tool.SourceChat {
 				ctx = sources.WithMusicReadRetry(ctx)
-				if caller.RetryPermit != nil {
-					ctx = sources.WithBackground(ctx, caller.RetryPermit)
-				}
 			}
 			return handler(ctx, caller, raw)
 		}

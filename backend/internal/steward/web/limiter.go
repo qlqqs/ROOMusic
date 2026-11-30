@@ -48,10 +48,7 @@ func (l *userLimiter) allow(userID, group string, limit int) error {
 	}
 	stamps = stamps[:copy(stamps, stamps[expired:])]
 	if len(stamps) >= limit {
-		resets := stamps[0].Add(userRateWindow)
-		limited := failure("rate_limited")
-		limited.QuotaResetsAt = &resets
-		return limited
+		return failure("rate_limited")
 	}
 	if l.requests == nil {
 		l.requests = make(map[userLimitKey][]time.Time)

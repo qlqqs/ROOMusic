@@ -301,15 +301,15 @@ func TestC8SearchDeniedAndMissingKey(t *testing.T) {
 	c8Code(t, err, "search_key_invalid")
 }
 func TestMusicReadChatRecoveryThroughRegistry(t *testing.T) {
-	for _, tc := range []struct{ name, source string }{{"聊天", tool.SourceChat}, {"后台补查", tool.SourceChat}, {"MCP", tool.SourceMCP}} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, source := range []string{tool.SourceChat, tool.SourceCuration, tool.SourceMCP} {
+		t.Run(source, func(t *testing.T) {
 			var requests int
 			client := &http.Client{Transport: c8Transport(func(*http.Request) (*http.Response, error) {
 				requests++
 				return nil, io.EOF
 			})}
 			wantTimeout := 20 * time.Second
-			if tc.source == tool.SourceChat {
+			if source == tool.SourceChat {
 				wantTimeout = 45 * time.Second
 			}
 			music := musicbrainz.New(musicbrainz.Options{
@@ -327,42 +327,23 @@ func TestMusicReadChatRecoveryThroughRegistry(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			caller := tool.Caller{Source: tc.source, User: identity.User{ID: t.Name(), Role: "admin"}}
-			var checks int
-			if tc.name == "后台补查" {
-				caller.RetryPermit = func(context.Context) error { checks++; return nil }
-			}
+			caller := tool.Caller{Source: source, User: identity.User{ID: t.Name(), Role: "admin"}}
 			for _, q := range []struct{ name, input string }{
 				{"get_music_metadata", `{"entity":"artist","mbid":"11111111-1111-3111-8111-111111111111"}`},
 				{"search_music_metadata", `{"entity":"release","query":"合成专辑"}`},
 			} {
 				requests = 0
-				checks = 0
 				_, err := registry.Invoke(t.Context(), caller, q.name, json.RawMessage(q.input))
 				want := 1
-				if tc.name == "聊天" {
+				if source == tool.SourceChat {
 					want = 2
 				}
 				var failure *tool.Error
-				if requests != want || !errors.As(err, &failure) || (failure.SourceRetryAt != nil) != (tc.source == tool.SourceChat) || (checks > 0) != (caller.RetryPermit != nil) {
+				if requests != want || !errors.As(err, &failure) || failure.Code != "source_unavailable" || !strings.Contains(failure.Message, "没查完") {
 					t.Fatalf("%s 出站 %d 次，错误 %v", q.name, requests, err)
 				}
 			}
 		})
-	}
-}
-
-func TestMusicReadRetryUsesSourcePause(t *testing.T) {
-	later := time.Now().Add(2 * time.Minute)
-	for _, source := range []string{"musicbrainz", "cover_art_archive"} {
-		err := musicError(&sources.QueuePause{Source: source, RetryAt: later})
-		var failure *tool.Error
-		if !errors.As(err, &failure) || (failure.SourceRetryAt != nil) != (source == "musicbrainz") {
-			t.Fatalf("来源 %s 的补查标记错误：%v", source, err)
-		}
-		if failure.SourceRetryAt != nil && !failure.SourceRetryAt.Equal(later) {
-			t.Fatalf("没有沿用来源要求的时间 %v", failure.SourceRetryAt)
-		}
 	}
 }
 

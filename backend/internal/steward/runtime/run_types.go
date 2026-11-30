@@ -11,12 +11,11 @@ import (
 
 // Runner 执行一次多步对话，可并发用于不同会话。
 type Runner struct {
-	musicReadRetries bool
-	memories         MemoryReader
-	store            RunStore
-	registry         *tool.Registry
-	logger           *slog.Logger
-	evidence         ReviewEvidenceReader
+	memories MemoryReader
+	store    RunStore
+	registry *tool.Registry
+	logger   *slog.Logger
+	evidence ReviewEvidenceReader
 }
 
 // NewRunner 注入存储、已完成注册的工具表和日志器，不执行任何 I/O。

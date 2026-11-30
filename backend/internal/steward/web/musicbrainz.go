@@ -24,30 +24,18 @@ var includesByEntity = map[string][]string{
 func musicError(err error) error {
 	switch {
 	case errors.Is(err, sources.ErrRateLimited):
-		return musicReadFailure("rate_limited", err)
+		return errors.Join(failure("rate_limited"), err)
 	case errors.Is(err, sources.ErrNotFound):
 		return &tool.Error{Code: tool.CodeTargetNotFound, Message: "来源没有这条记录"}
 	case errors.Is(err, sources.ErrIncompleteList):
-		return &tool.Error{Code: "source_incomplete", Message: "MusicBrainz 返回的曲表或版本清单不全，还需补查"}
+		return &tool.Error{Code: "source_incomplete", Message: "MusicBrainz 返回的曲表或版本清单不全，这次没查完。"}
 	case errors.Is(err, egress.ErrDenied):
 		return failure("egress_denied")
 	case errors.Is(err, sources.ErrUnavailable), errors.Is(err, sources.ErrTryLater):
-		return musicReadFailure("source_unavailable", err)
+		return errors.Join(failure("source_unavailable"), err)
 	default:
 		return err
 	}
-}
-
-func musicReadFailure(code string, err error) error {
-	result := failure(code)
-	var pause *sources.QueuePause
-	switch {
-	case errors.As(err, &pause) && pause.Source == "musicbrainz":
-		result.SourceRetryAt = &pause.RetryAt
-	case errors.Is(err, sources.ErrTemporaryNetwork):
-		result.SourceRetryAt = new(time.Time)
-	}
-	return errors.Join(result, err)
 }
 
 // SearchMusic 查找整理专辑所需的有限音乐实体字段。

@@ -92,7 +92,7 @@ func failure(code string) *tool.Error {
 		"fetch_forbidden":          "网站拒绝访问",
 		"fetch_failed":             "网页读取失败",
 		"rate_limited":             "外部资料请求达到频率上限或排队超时，请稍后重试",
-		"source_unavailable":       "音乐数据源暂时不可用，请稍后重试",
+		"source_unavailable":       "这次没查完音乐资料，需要时可以再查。",
 	}
 	return &tool.Error{Code: tool.ErrorCode(code), Message: messages[code]}
 }

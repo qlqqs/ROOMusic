@@ -71,7 +71,7 @@ const noticeTitles = {
  */
 export function ConversationView({ conversationId, settings, name, onCreated }: ConversationViewProps) {
   const snapshot = useRunSnapshot();
-  const detail = useConversation(conversationId, conversationId !== null && !snapshot.runs.has(conversationId));
+  const detail = useConversation(conversationId);
   const view = useThread(conversationId, detail.data);
   const attach = useAttachRun();
   const markRead = useMarkRead();

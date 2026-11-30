@@ -1,9 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { formatDateTime } from "../../../shared/lib/time";
-import { isMusicRead, musicRetryAt, musicRetryState } from "../music-retry";
 import { formatElapsed, summarizeSteps, type StepItem } from "../run/reduce";
-import { toolArgumentOf, toolFailureOf, toolImageOf, toolLabelOf, toolResultOf, toolSourcesOf, toolWritesOf } from "../tool-labels";
+import { isMusicRead, toolArgumentOf, toolFailureOf, toolImageOf, toolLabelOf, toolResultOf, toolSourcesOf, toolWritesOf } from "../tool-labels";
 import { SourceList } from "./sources";
 import styles from "./thread.module.css";
 
@@ -24,17 +22,16 @@ function StepRow({ item }: { item: StepItem }) {
   const { label, icon: Icon } = toolLabelOf(item.name, item.label);
   const image = item.status === "succeeded" ? toolImageOf(item.name, item.output) : null;
   const argument = toolArgumentOf(item.name, item.input, item.output);
-  const retry = musicRetryState(item.name, item.errorCode, item.output);
   const result =
     item.status === "running"
       ? "进行中"
       : item.status === "awaiting_confirmation"
         ? "等你确认"
         : item.status === "failed"
-          ? toolFailureOf(item.errorCode, item.output)
+          ? toolFailureOf(item.errorCode, item.name)
           : toolResultOf(item.name, item.input, item.output);
   return (
-    <li className={styles.step} data-status={retry === "pending" ? "pending" : item.status} data-music={isMusicRead(item.name) || undefined}>
+    <li className={styles.step} data-status={item.status} data-music={isMusicRead(item.name) || undefined}>
       <Icon size={14} aria-hidden="true" />
       <span className={styles.stepName}>
         {label}
@@ -66,28 +63,11 @@ export function Steps({ items, live }: { items: readonly StepItem[]; live: boole
   const awaiting = items.filter((item) => item.status === "awaiting_confirmation").length;
   const done =
     count === 0 && awaiting > 0 ? `${awaiting} 项修改等你确认` : items.some((item) => item.executed && toolWritesOf(item.name)) ? `做了 ${count} 步` : `查了 ${count} 处资料`;
-  const retries = { pending: 0, complete: 0, failed: 0 };
-  let nextRetry: string | undefined;
-  for (const item of items) {
-    const state = musicRetryState(item.name, item.errorCode, item.output);
-    if (state !== null) retries[state]++;
-    if (state === "pending") {
-      const at = musicRetryAt(item.output);
-      if (at !== undefined && (nextRetry === undefined || Date.parse(at) < Date.parse(nextRetry))) nextRetry = at;
-    }
-  }
-  const summary = [
-    durationMs === null ? done : `${done}，用时 ${formatElapsed(durationMs)}`,
-    retries.pending > 0 && `${retries.pending} 项待补查`,
-    nextRetry !== undefined && `下次补查时间 ${formatDateTime(nextRetry)}`,
-    retries.complete > 0 && `${retries.complete} 项已补查`,
-    retries.failed > 0 && `${retries.failed} 项补查后仍待核实`,
-  ].filter(Boolean).join("，");
   return (
     <details className={styles.steps}>
       <summary className={styles.stepSummary}>
         <ChevronRight size={14} aria-hidden="true" className={styles.chevron} />
-        <span aria-live="polite">{summary}</span>
+        {durationMs === null ? done : `${done}，用时 ${formatElapsed(durationMs)}`}
       </summary>
       {list}
     </details>

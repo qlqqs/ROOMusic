@@ -26,14 +26,12 @@ func TestMusicReadRecovery(t *testing.T) {
 		logCode  string
 	}{
 		{"slow_response", 1, nil, ""},
-		{"worker_slow_response", 1, nil, ""},
 		{"reset_then_success", 2, nil, "connection_reset"},
-		{"twice_disconnected", 2, ErrTemporaryNetwork, "connection_closed"},
-		{"no_headers", 1, ErrTemporaryNetwork, "response_header_timeout"},
-		{"body_timeout", 1, ErrTemporaryNetwork, "response_body_timeout"},
-		{"second_attempt_timeout", 2, ErrTemporaryNetwork, "response_header_timeout"},
-		{"late_disconnect", 1, ErrTemporaryNetwork, "connection_closed"},
-		{"worker_disconnect", 1, ErrTemporaryNetwork, "connection_closed"},
+		{"twice_disconnected", 2, ErrUnavailable, "connection_closed"},
+		{"no_headers", 1, ErrUnavailable, "response_header_timeout"},
+		{"body_timeout", 1, ErrUnavailable, "response_body_timeout"},
+		{"second_attempt_timeout", 2, ErrUnavailable, "response_header_timeout"},
+		{"late_disconnect", 1, ErrUnavailable, "connection_closed"},
 		{"policy_denied", 1, ErrUnavailable, "address_not_allowed"},
 		{"proxy_auth", 1, ErrUnavailable, "proxy_auth"},
 		{"cancelled", 1, context.Canceled, ""},
@@ -45,16 +43,13 @@ func TestMusicReadRecovery(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(WithMusicReadRetry(t.Context()))
 				defer cancel()
-				if tc.name == "worker_disconnect" || tc.name == "worker_slow_response" {
-					ctx = WithBackground(ctx)
-				}
 				var calls []time.Time
 				var logs bytes.Buffer
 				transport := requesterTestTransport(func(r *http.Request) (*http.Response, error) {
 					calls = append(calls, time.Now())
 					resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}
 					switch tc.name {
-					case "slow_response", "worker_slow_response":
+					case "slow_response":
 						select {
 						case <-r.Context().Done():
 							return nil, r.Context().Err()
@@ -74,7 +69,7 @@ func TestMusicReadRecovery(t *testing.T) {
 							<-r.Context().Done()
 							_ = writer.CloseWithError(r.Context().Err())
 						}()
-					case "worker_disconnect", "twice_disconnected":
+					case "twice_disconnected":
 						return nil, io.EOF
 					case "policy_denied":
 						return nil, &egress.Error{Code: egress.CodeAddressNotAllowed}
@@ -113,35 +108,19 @@ func TestMusicReadRecovery(t *testing.T) {
 				if !errors.Is(err, tc.wantErr) || len(calls) != tc.attempts {
 					t.Fatalf("错误 %v，出站 %d 次，期望 %v/%d", err, len(calls), tc.wantErr, tc.attempts)
 				}
-				if errors.Is(err, ErrTemporaryNetwork) != (tc.wantErr == ErrTemporaryNetwork) {
-					t.Fatalf("补查资格有误：%v", err)
-				}
 				if len(calls) == 2 && calls[1].Sub(calls[0]) < interval {
 					t.Fatalf("两次出站未遵守来源限速：%v", calls)
 				}
 				if (tc.name == "no_headers" || tc.name == "body_timeout" || tc.name == "second_attempt_timeout") && time.Since(start) != 45*time.Second {
 					t.Fatalf("读取总耗时 %s，期望 45 秒", time.Since(start))
 				}
-				if tc.name == "retry_after" {
-					var pause *QueuePause
-					if !errors.As(err, &pause) || pause.Source != "musicbrainz" || !pause.RetryAt.Equal(start.Add(120*time.Second)) {
-						t.Fatalf("缺少上游要求的等待时间：%v", err)
-					}
+				if tc.name == "retry_after" && time.Since(start) != 0 {
+					t.Fatalf("来源要求等待两分钟时，应结束本次查询，实际等待 %v", time.Since(start))
 				}
 				if tc.logCode != "" && !strings.Contains(logs.String(), tc.logCode) || strings.Contains(logs.String(), privateQuery) {
 					t.Fatalf("来源日志类别或脱敏有误：%s", logs.String())
 				}
 			})
 		})
-	}
-}
-
-func TestMusicReadReplaysWithChatSizeLimit(t *testing.T) {
-	worker := WithBackground(t.Context())
-	if got := jsonLimit(worker); got != 8<<20 {
-		t.Fatalf("整理的响应上限 %d", got)
-	}
-	if live, deferred := jsonLimit(WithMusicReadRetry(t.Context())), jsonLimit(WithMusicReadRetry(worker)); live != 2<<20 || deferred != live {
-		t.Fatalf("同一分页读取的响应上限不一致，聊天 %d，补查 %d", live, deferred)
 	}
 }

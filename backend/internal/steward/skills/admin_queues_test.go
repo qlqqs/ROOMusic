@@ -53,7 +53,7 @@ func TestAdminQueuesExternalMatchRejectionGuidance(t *testing.T) {
 	}{
 		{"外部资料库收录有限", []string{"匹配不到是正常结果", "查完本地线索和当前来源", "api_dismiss_match_conflict", "`reason`", "为什么没对上"}},
 		{"查询超时或来源报错", []string{"核查没能完成", "保留待处理"}},
-		{"已有 MusicBrainz 发行组编号", []string{"get_music_metadata", "next_offset", "fetched_at", "后台补查", "预定时间"}},
+		{"已有 MusicBrainz 发行组编号", []string{"get_music_metadata", "next_offset", "fetched_at", "说明还缺哪份资料", "等用户要求重查"}},
 		{"忽略冲突时", []string{"`source`", "`snapshot_id`", "专辑名、艺人、曲序", "理由"}},
 		{"用 `api_list_unmatched`", []string{"查完仍没找到就提议忽略", "file_digest", "snapshot_id", "具体理由"}},
 		{"规则未通过", []string{"直接点名", "本地资料无需修改"}},

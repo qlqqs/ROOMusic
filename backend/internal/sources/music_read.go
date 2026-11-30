@@ -8,12 +8,9 @@ import (
 	"syscall"
 )
 
-// ErrTemporaryNetwork 表示这次只读查询可稍后补查，不能用来判断来源有没有对应版本。
-var ErrTemporaryNetwork = errors.New("temporary_network_failure")
-
 type musicReadKey struct{}
 
-// WithMusicReadRetry 让管家聊天使用短重试，并保留后台补查需要的临时故障分类。
+// WithMusicReadRetry 让管家聊天在当前读取时限内重试一次快速断线的请求。
 func WithMusicReadRetry(ctx context.Context) context.Context {
 	return context.WithValue(ctx, musicReadKey{}, true)
 }

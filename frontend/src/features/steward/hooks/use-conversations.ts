@@ -4,7 +4,6 @@ import { failureOf, isHttpFailure, type ApiResponse } from "../../../shared/api"
 import { useViewerScope } from "../../auth";
 import { MAX_CONVERSATION_PAGE_SIZE, type ConversationDetailDTO, type SettingsDTO, type StewardMode } from "../api/decoders";
 import { createConversation, deleteConversation, fetchConversation, fetchConversations, markConversationRead, patchConversation, type ConversationPatch } from "../api/endpoints";
-import { musicRetryAt, musicRetryPendingCode } from "../music-retry";
 import { stewardKeys } from "../query-keys";
 
 // 正在运行的会话不再轮询（C10）：对话区打开时接回运行的事件流，运行结束后重读；列表与入口的未读数在运行结束、打开会话、
@@ -26,30 +25,14 @@ export function isMissingConversation(error: unknown): boolean {
   return isHttpFailure(failure, 404) || isHttpFailure(failure, 400, "invalid_id");
 }
 
-/** 到最早的补查时间再读会话。到时后台可能仍在等资料返回。 */
-function musicRetryRefreshInterval(detail: ConversationDetailDTO | undefined): number | false {
-  if (detail === undefined || detail.status === "running") return false;
-  const now = Date.now();
-  let earliest = Infinity;
-  for (const message of detail.messages) {
-    for (const call of message.tool_calls) {
-      if (call.error_code !== musicRetryPendingCode) continue;
-      const time = musicRetryAt(call.output);
-      earliest = Math.min(earliest, time === undefined ? now : Date.parse(time));
-    }
-  }
-  return earliest === Infinity ? false : Math.min(2_147_483_647, Math.max(5_000, earliest - now));
-}
-
-/** 一个会话与它的全部消息。只有正在展示的对话区跟踪后台补查。 */
-export function useConversation(id: string | null, watchMusicRetries = false) {
+/** 一个会话与它的全部消息。 */
+export function useConversation(id: string | null) {
   const { generation } = useViewerScope();
   return useQuery({
     queryKey: stewardKeys.conversation(generation, id ?? ""),
     queryFn: ({ signal }) => fetchConversation(id ?? "", signal),
     select: (response) => response.data,
     enabled: id !== null,
-    refetchInterval: watchMusicRetries ? (query) => musicRetryRefreshInterval(query.state.data?.data) : false,
   });
 }
 

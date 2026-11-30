@@ -248,9 +248,6 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		return runtime.ReviewEvidenceFacts{Targets: raw, External: external, ReleaseMerge: merge, ArtistIdentity: identity.Facts, RecentOperationCount: len(page.Items)}, err
 	}
 	runner := runtime.NewRunner(store, registry, logger).WithMemories(memories).WithReviewEvidence(evidence)
-	if database != nil && lifecycle != nil {
-		runner.StartMusicReadRetries(lifecycle, store)
-	}
 	background := runtime.NewRunner(store, backgroundRegistry, logger)
 	supervisor = runtime.NewSupervisor(lifecycle, curationRunners{runner, background}, logger)
 	tokens := token.NewStore(database, guard)

@@ -255,7 +255,8 @@ describe("联网（C8）", () => {
     expect(toolFailureOf("fetch_unsupported_type")).toBe("不是文字网页");
     expect(toolFailureOf("searxng_json_disabled")).toBe("SearXNG 没有开启 JSON 输出");
     expect(toolFailureOf("rate_limited")).toBe("请求太频繁");
-    expect(toolFailureOf("source_unavailable")).toBe("资料来源暂时不可用");
+    expect(toolFailureOf("source_unavailable", "get_music_metadata")).toBe("这次没查完，需要时可以再查");
+    expect(toolFailureOf("source_unavailable", "fetch_page")).toBe("资料来源暂时不可用");
     expect(toolFailureOf("source_incomplete")).toBe("来源返回的曲表或版本清单不全");
   });
 });
