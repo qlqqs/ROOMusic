@@ -392,7 +392,9 @@ const states: State[] = [
       await dialog.getByLabel("目录路径").fill("/music/accessible");
       await dialog.getByRole("button", { name: "添加目录", exact: true }).click();
       await expect(dialog).toBeHidden();
-      await expect(page.getByText(/已添加目录“accessible”/)).toBeVisible();
+      const notice = page.getByRole("region", { name: "提示" }).getByRole("status").filter({ hasText: "已添加目录“accessible”" });
+      await expect(notice).toBeVisible();
+      await expect(notice).toHaveCSS("opacity", "1");
     },
   },
   {
