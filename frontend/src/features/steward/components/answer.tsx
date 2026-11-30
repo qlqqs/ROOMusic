@@ -1,6 +1,11 @@
 import Markdown, { type Components } from "react-markdown";
+import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
+import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
 import remarkGfm from "remark-gfm";
 import styles from "./answer.module.css";
+
+// 先启用 GFM，再扩展中日韩文本的强调与删除线规则。
+const remarkPlugins = [remarkGfm, remarkCjkFriendly, remarkCjkFriendlyGfmStrikethrough];
 
 /** 只有 http、https 的地址渲染成链接；其他协议（javascript:、data: 等）与相对地址只显示文字。 */
 export function safeHref(href: string | undefined): string | null {
@@ -40,7 +45,7 @@ const components: Components = {
 export function Answer({ text, cursor = false }: { text: string; cursor?: boolean }) {
   return (
     <div className={styles.answer} data-cursor={cursor ? "" : undefined}>
-      <Markdown remarkPlugins={[remarkGfm]} components={components}>
+      <Markdown remarkPlugins={remarkPlugins} components={components}>
         {text}
       </Markdown>
     </div>

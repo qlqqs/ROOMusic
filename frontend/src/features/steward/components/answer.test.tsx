@@ -18,6 +18,21 @@ describe("回答的 Markdown", () => {
     expect(container.querySelector("script, iframe")).toBeNull();
   });
 
+  it.each([
+    ["全角冒号后闭合加粗标记", "**播放建议：**先按曲序听", "播放建议：", "STRONG", "播放建议：先按曲序听"],
+    ["中文右引号后闭合加粗标记", "**“Jay”**是首张专辑", "“Jay”", "STRONG", "“Jay”是首张专辑"],
+    ["全角逗号后闭合斜体标记", "*注意，*这里", "注意，", "EM", "注意，这里"],
+    ["中文句号后闭合删除线标记", "~~旧写法。~~新写法", "旧写法。", "DEL", "旧写法。新写法"],
+    ["英文加粗后紧跟字母时正常显示", "**bold**text", "bold", "STRONG", "boldtext"],
+    ["英文加粗两侧有空格时正常显示", "a **b** c", "b", "STRONG", "a b c"],
+    ["数字之间的星号仍渲染斜体", "2*3*4", "3", "EM", "234"],
+  ])("%s", (_name, text, emphasizedText, tagName, visibleText) => {
+    const { container } = render(<Answer text={text} />);
+
+    expect(screen.getByText(emphasizedText).tagName).toBe(tagName);
+    expect(container.textContent).toBe(visibleText);
+  });
+
   it("HTML 标签按文字显示，不生成元素", () => {
     const { container } = render(<Answer text={'看这里 <b>加粗</b> <img src="x" onerror="alert(1)"> <script>alert(1)</script>'} />);
     expect(container.querySelector("b, img, script")).toBeNull();

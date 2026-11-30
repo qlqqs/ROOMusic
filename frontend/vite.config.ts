@@ -6,9 +6,9 @@ function thirdPartyScript(pattern: RegExp) {
   return (moduleId: string) => pattern.test(moduleId) && !/\.css(\?|$)/.test(moduleId);
 }
 
-// 回答的 Markdown 渲染（react-markdown、remark-gfm 及其间接依赖）：只有管家的对话界面用到，单独成块，随对话界面按需加载，不进首屏的 vendor。
+// 回答的 Markdown 渲染（react-markdown、remark 插件及其间接依赖）随管家的对话界面按需加载。
 const markdownPackages =
-  /[\\/]node_modules[\\/](react-markdown|remark-[^\\/]+|mdast-util-[^\\/]+|micromark[^\\/]*|hast-util-[^\\/]+|unist-util-[^\\/]+|unified|vfile[^\\/]*|bail|ccount|character-entities[^\\/]*|character-reference-invalid|comma-separated-tokens|space-separated-tokens|decode-named-character-reference|devlop|estree-util-is-identifier-name|extend|html-url-attributes|inline-style-parser|style-to-object|style-to-js|is-alphabetical|is-alphanumerical|is-decimal|is-hexadecimal|is-plain-obj|longest-streak|markdown-table|escape-string-regexp|parse-entities|stringify-entities|property-information|trim-lines|trough|zwitch|@ungap[\\/]structured-clone|debug|ms)[\\/]/;
+  /[\\/]node_modules[\\/](react-markdown|remark-[^\\/]+|mdast-util-[^\\/]+|micromark[^\\/]*|hast-util-[^\\/]+|unist-util-[^\\/]+|unified|vfile[^\\/]*|bail|ccount|character-entities[^\\/]*|character-reference-invalid|comma-separated-tokens|space-separated-tokens|decode-named-character-reference|devlop|estree-util-is-identifier-name|extend|get-east-asian-width|html-url-attributes|inline-style-parser|style-to-object|style-to-js|is-alphabetical|is-alphanumerical|is-decimal|is-hexadecimal|is-plain-obj|longest-streak|markdown-table|escape-string-regexp|parse-entities|stringify-entities|property-information|trim-lines|trough|zwitch|@ungap[\\/]structured-clone|debug|ms)[\\/]/;
 
 export default defineConfig({
   plugins: [react()],
