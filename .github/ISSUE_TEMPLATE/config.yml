@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题与交流
+    url: https://github.com/qlqqs/ROOMusic/discussions
+    about: 安装、配置和使用上的疑问，或者想分享你的用法，请到讨论区。

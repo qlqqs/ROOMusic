@@ -20,12 +20,17 @@
 </p>
 
 <p align="center">
+  <a href="README.en.md">English</a> · <b>简体中文</b>
+</p>
+
+<p align="center">
   <a href="#快速开始">快速开始</a> ·
   <a href="#私人音乐库对比">产品对比</a> ·
   <a href="docs/install-nas.md">在 NAS 上安装</a> ·
   <a href="deploy/production/README.md">部署说明</a> ·
   <a href="docs/subsonic-clients.md">Subsonic 客户端</a> ·
-  <a href="https://github.com/qlqqs/ROOMusic/releases">更新说明</a>
+  <a href="https://github.com/qlqqs/ROOMusic/releases">更新说明</a> ·
+  <a href="https://github.com/qlqqs/ROOMusic/discussions">讨论区</a>
 </p>
 
 <p align="center">

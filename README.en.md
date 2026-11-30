@@ -1,0 +1,225 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo.svg" alt="ROOMusic" width="88">
+  </picture>
+</p>
+
+<h1 align="center">ROOMusic</h1>
+
+<p align="center">
+  <strong>Your private AI music steward and streaming server</strong><br>
+  Compare the original and remastered editions of an album on your own server, let the AI steward fill in what's missing, and undo any change item by item. When you listen, the server tunes the sound separately for your phone and your living-room speakers.
+</p>
+
+<p align="center">
+  <a href="https://github.com/qlqqs/ROOMusic/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/qlqqs/ROOMusic"></a>
+  <a href="https://github.com/qlqqs/ROOMusic/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/qlqqs/ROOMusic/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-compares">How it compares</a> ·
+  <a href="https://github.com/qlqqs/ROOMusic/releases">Releases</a> ·
+  <a href="https://github.com/qlqqs/ROOMusic/discussions">Discussions</a>
+</p>
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/albums-dark.png"><img src="docs/screenshots/albums-light.png" alt="ROOMusic album wall" width="900"></picture>
+</p>
+
+> **Language note:** the web interface is currently available in Simplified Chinese only, and most linked documentation is in Chinese. Album, artist and track names are shown as they appear in your library.
+
+## How it compares
+
+✅ Supported　❌ Not supported　— Not confirmed by official sources
+
+| Library curation | ROOMusic<br>open source | Navidrome<br>open source | Jellyfin<br>open source | Roon<br>proprietary | Plexamp<br>proprietary |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| AI corrects library metadata automatically | ✅ | ❌ | — | — | — |
+| Automatic changes can be undone one by one or in bulk | ✅ | ❌ | — | — | — |
+| Built-in AI steward you can chat with to curate the library | ✅ | — | — | — | — |
+| External AI agents can work with the library through a built-in MCP server | ✅ | — | — | — | — |
+| Reads label, catalog number and barcode from file tags | ✅ | ✅ | — | ✅ | — |
+| Matches the specific release in external databases | ✅ | — | ✅ | ✅ | ✅ |
+| Groups multi-artist compilations into one album | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Groups multi-disc sets into one album | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Separates several albums mixed in one folder | ✅ | ✅ | ❌ | ✅ | — |
+| Compares the tracks of different editions side by side | ✅ | — | — | — | — |
+| Builds the library from a read-only music folder | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Stores album metadata edits in the library database | ✅ | ❌ | ✅ | ✅ | ✅ |
+
+| Playback and compatibility | ROOMusic<br>open source | Navidrome<br>open source | Jellyfin<br>open source | Roon<br>proprietary | Plexamp<br>proprietary |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Self-hosted library streaming | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Reads sidecar `.lrc` lyrics | ✅ | ✅ | ✅ | — | ✅ |
+| Reads lyrics embedded in audio files | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Server-side EQ and convolution | ✅ | — | — | ✅ | — |
+| Synchronized multi-room playback (endpoints grouped in the app) | ✅ Squeezelite players | — | ✅ Web clients | ✅ Roon Ready and similar devices | ✅ Caldera speakers |
+| Official casting protocols (DLNA / AirPlay / Cast) | ✅ DLNA / AirPlay 2 / Cast | — | ✅ DLNA / AirPlay / Cast | ✅ AirPlay / Cast | ✅ AirPlay / Cast |
+| Works with Subsonic clients | ✅ | ✅ | — | — | — |
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/steward-demo.gif" alt="Animation: asking the steward a question; it searches the library and replies with a curation plan" width="900">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steward-dark.png"><img src="docs/screenshots/steward-light.png" alt="Steward chat: after eight lookups it lists the editions of two albums and what metadata is missing"></picture><br><sub>The AI steward searches your library and proposes a plan before changing anything</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/curation-dark.png"><img src="docs/screenshots/curation-light.png" alt="Model corrections: every correction shows its evidence and can be undone per album"></picture><br><sub>Every model correction cites its evidence and can be undone item by item or per album</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/album-versions-dark.png"><img src="docs/screenshots/album-versions-light.png" alt="Edition comparison: label, barcode and media of two editions side by side, differences highlighted"></picture><br><sub>Editions of the same album compared side by side</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/player-lyrics-dark.png"><img src="docs/screenshots/player-lyrics-light.png" alt="Full-screen player with line-synced lyrics on the right"></picture><br><sub>Full-screen player with line-synced lyrics</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/signal-path-dark.png"><img src="docs/screenshots/signal-path-light.png" alt="Signal path: every processing step on the server"></picture><br><sub>Signal path: every step the server applies is visible</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/peq-dark.png"><img src="docs/screenshots/peq-light.png" alt="Parametric EQ editor: response curve and filters"></picture><br><sub>Parametric EQ; paste in a headphone EQ profile</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-home-dark.png"><img src="docs/screenshots/mobile-home-light.png" alt="Home screen on a phone" width="240"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-steward-dark.png"><img src="docs/screenshots/mobile-steward-light.png" alt="Steward chat on a phone" width="240"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-player-dark.png"><img src="docs/screenshots/mobile-player-light.png" alt="Full-screen player on a phone" width="240"></picture>
+</p>
+
+Screenshots follow your system's light or dark appearance and come from the author's own library.
+
+## Features
+
+### Listening
+
+- Gapless playback, crossfade and loudness normalization; ALAC, DSD and CUE-split albums are decoded on the server and play directly in the browser
+- Line-synced lyrics from embedded tags, sidecar `.lrc` files or automatic curation
+- Search ignores the difference between Traditional and Simplified Chinese and between spelling variants
+- Per-member sound: parametric EQ (with headphone EQ import), convolution, sample-rate conversion and headroom
+- Remote-control playback on another device from one page
+- Install the web app on your phone's home screen, with now-playing and controls on the lock screen
+
+### Where it plays
+
+| Device or client | Connection | Notes |
+| --- | --- | --- |
+| Browser, phone home screen | Web | Installable as an app on desktop, iPhone and Android |
+| Amplifiers, TVs, player apps | UPnP/DLNA | Discovered automatically; your sound settings still apply |
+| Chromecast, Nest speakers | Google Cast | Discovered automatically |
+| HomePod, Apple TV, Mac | AirPlay 2 | Discovered automatically |
+| piCorePlayer, moOde and other Squeezelite players | SlimProto | Lossless at the original sample rate, up to 768 kHz; group several players in sync, with per-frame clock-drift compensation on the server (about 1 ms deviation) |
+| Symfonium, Feishin, Amperfy and others | OpenSubsonic | Favorites, ratings, playlists, lyrics and play history shared with the web app; jukebox mode controls a playback zone. See [setup](docs/subsonic-clients.md) (Chinese) |
+| Claude Code and other MCP clients | MCP | Search the library and play music with an access token. See [setup](docs/steward-mcp.md) (Chinese) |
+
+LAN devices are enabled by the admin, who also decides whether members share them.
+
+### Curation
+
+- Fix release details, adjust grouping, merge or split artists, upload artist images, edit bios, or pin a MusicBrainz / Wikidata entry
+- Automatic curation fills in cover art, lyrics, empty fields, and artist images and bios from MusicBrainz and other open databases; what the rules can't decide goes to a model
+  - No manual work or confirmation needed once it's on: tags are applied right away, open databases are queried slowly in the background within rate limits, and the rest goes to the model
+  - Model changes are written only with evidence: an open database, how other albums in your library spell it, or a cited web page; anything without evidence is kept as an "unadopted suggestion" you can review and adopt by hand
+  - Every automatic change can be undone individually or in bulk; files with no tags, no audio fingerprint and nothing useful in the file name still need manual curation
+- Artists the open databases don't know go to web search: the model identifies them online, or collects images and bios with cited sources
+- Install third-party data-source plugins, which run in a sandbox; see the [plugin guide](docs/plugins.md) (Chinese)
+- Steward: connect your own model provider and use chat to search the library, play music and curate metadata; changes can wait for your confirmation or be reviewed by a second model call
+
+### Household and administration
+
+- One admin curates the library, adds members and resets their passwords; each member has their own history, favorites, playlists and 1–5 star ratings
+- Scans music folders read-only, optionally on a schedule
+- Daily database backups, plus backups before upgrades and downgrades; back up now, download, and set retention from the web app
+- An admin who forgets their own password can reset it with a command on the server
+
+### Supported formats
+
+FLAC, ALAC and AAC (.m4a), MP3, Ogg Vorbis, Opus, WAV, AIFF, APE, WavPack, DSD (DSF/DFF), and CUE sheets.
+
+## Quick start
+
+Requires Docker and Docker Compose v2. To install from the Docker UI of a NAS such as Synology, fnOS, UGREEN, QNAP, TrueNAS or Unraid, see [Install on a NAS](docs/install-nas.md) (Chinese); no command line needed.
+
+From the command line:
+
+```bash
+mkdir roomusic && cd roomusic
+curl -fL -o compose.yaml https://raw.githubusercontent.com/qlqqs/ROOMusic/main/compose.prod.yaml
+curl -fL -o .env https://raw.githubusercontent.com/qlqqs/ROOMusic/main/.env.prod.example
+chmod 600 .env
+```
+
+Edit `.env` and set your music folder. If the user that can read your music isn't uid 1000, set its user and group IDs too:
+
+```ini
+ROOMUSIC_MUSIC_DIR=/path/to/music     # absolute path to your music folder
+# PUID=1000
+# PGID=1000
+```
+
+Start it:
+
+```bash
+docker compose up -d --wait
+```
+
+Open `http://<host>:8090`, create the admin account, add `/music` under scan folders (扫描目录), and start listening once the scan finishes.
+
+The database password is generated on first start. All data lives in `secrets/`, `postgres/`, `data/` and `backups/` inside the deployment folder, created by Docker. The default container names are `roomusic-app`, `roomusic-postgres` and `roomusic-ptp` (clock sync for AirPlay 2); change them in `.env` if needed.
+
+**Install on your phone's home screen:** on iPhone and iPad, open it in Safari, tap Share and choose "Add to Home Screen" (the home-screen app doesn't share its login with Safari, so sign in once more). On Android, use "Install app" in the Chrome menu. On desktop, click the install button at the right of the Chrome or Edge address bar.
+
+### Connecting a model (optional)
+
+ROOMusic works without a model: playback, scanning, and automatic fill-in from tags and open databases all run as usual. When something has several plausible answers, the program doesn't guess; it leaves it as is until a model is configured.
+
+Model decisions in automatic curation, web search and the steward all use your own model provider. Enter its URL and key under Settings › Agent › Model (设置 › Agent › 模型). Three APIs are supported: OpenAI Chat Completions, OpenAI Responses and Anthropic Messages. These providers are recognized from their URL:
+
+- Cloud: OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, Mistral, xAI, Moonshot, SiliconFlow, Zhipu, Ollama Cloud
+- Local: Ollama, LM Studio, vLLM
+
+Any other service compatible with one of these APIs works too.
+
+### Upgrading
+
+```bash
+docker compose pull && docker compose up -d --wait
+```
+
+The admin sees the running version next to the logo at the top left; clicking it opens Settings › About. Deployments follow `latest` by default. To pin or downgrade, set `ROOMUSIC_VERSION` in `.env` to a specific version (without the `v`) and run the same command. The database is backed up automatically before schema changes; if a version can't be rolled back automatically, the app refuses to start and the log prints the command to restore the backup.
+
+For ports, reverse proxies, backup and restore, and troubleshooting, see the [deployment guide](deploy/production/README.md) (Chinese).
+
+## Anonymous statistics
+
+By default ROOMusic sends the project one anonymous report a day: version, library size in coarse ranges, and which features are in use. It never includes tracks, file names, accounts or IP addresses. Turn it off under Settings › Anonymous statistics (设置 › 匿名统计), or set `ROOMUSIC_INSIGHTS_DISABLED=true` in `.env` before the first start to never send anything. The fields are listed in [docs/insights.md](docs/insights.md) (Chinese), and the aggregated results are public at [roomusic.org/stats](https://roomusic.org/stats).
+
+## Contributing
+
+Issues and pull requests are welcome; for larger changes, please open an issue first to describe the problem. Contribution requirements and the contributor license agreement are in [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese). Questions and ideas are welcome in [Discussions](https://github.com/qlqqs/ROOMusic/discussions), in English or Chinese.
+
+The backend is Go, the frontend is React and TypeScript, and the database is PostgreSQL 18. The toolchain is managed by [mise](https://mise.jdx.dev/):
+
+```bash
+mise install
+cp .env.dev.example .env.dev   # set the local PostgreSQL password
+make dev                       # PostgreSQL + Go backend (8080) + Vite (5173)
+```
+
+## Acknowledgements
+
+Automatic curation draws on [MusicBrainz](https://musicbrainz.org/), Cover Art Archive, [LRCLIB](https://lrclib.net/), [AcoustID](https://acoustid.org/), Wikidata, Wikimedia Commons, Wikipedia, Fanart.tv and TheAudioDB; audio decoding and conversion use [FFmpeg](https://ffmpeg.org/). Bundled third-party software and data are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Friends
+
+- [LINUX DO](https://linux.do/)
+
+## License
+
+Copyright (C) 2026 qlqqs
+
+ROOMusic is released under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only): you are free to use, modify and distribute it. If you distribute a modified version, or offer one to others as a network service, you must publish its source under the same license.
