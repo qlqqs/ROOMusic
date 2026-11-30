@@ -65,7 +65,7 @@ var (
 // Endpoints 登记工具用途、权限、参数和出参过滤；路径变量自动成为必填文本字段。
 var Endpoints = []Endpoint{
 
-	endpoint("GET admin/curation/conflicts", "list_conflicts", "列出有冲突的发行及外部匹配候选", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...)), optional("state", stringEnum(apicontract.ConflictStates()...))).redact("items.*.directory"),
+	endpoint("GET admin/curation/conflicts", "list_conflicts", "分页列出有冲突的发行、版本线索及候选简表，按快照和候选编号读取曲表", "外部匹配", read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...)), optional("state", stringEnum(apicontract.ConflictStates()...))).redact("items.*.directory"),
 	endpoint("GET admin/curation/unmatched", "list_unmatched", "列出未匹配的发行、本地版本信息及查询经过", "外部匹配", read, pageNumber, pageSize, optional("state", stringEnum(apicontract.ConflictStates()...))).redact("items.*.directory"),
 	endpoint("POST admin/curation/releases/{id}/match-dismissal", "dismiss_match_conflict", "确认发行不对应外部来源并记录理由，冲突传快照编号，未匹配传文件摘要和已有快照编号", "外部匹配", reversible, required("source", stringEnum(apicontract.MusicBrainz)), optional("snapshot_id", text), optional("file_digest", text), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)).action("不匹配外部源", "dismiss").on("release", "id"),
 	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", "选择外部匹配冲突的候选版本", "外部匹配", write, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("external_id", text)).action("选定匹配版本", "select").on("release", "id"),
@@ -76,7 +76,8 @@ var Endpoints = []Endpoint{
 	endpoint("POST admin/curation/corrections/revert", "revert_corrections", "撤销指定发行或全部模型修正", "外部匹配", write, optional("scope", stringEnum(apicontract.CorrectionRevertScopes()...)), optional("release_id", text)).action("撤销模型修正", "revert").on("release", "release_id"),
 	endpoint("POST admin/curation/corrections/retry", "retry_corrections", "重新处理模型修正", "外部匹配", write).action("重试模型修正", "retry"),
 	endpoint("POST admin/curation/releases/{id}/correction", "retry_release_correction", "重新对这张发行提出模型修正", "外部匹配", write).action("重新修正专辑", "retry").on("release", "id"),
-	endpoint("GET admin/curation/releases/{id}/match-results", "get_match_results", "查询发行的外部匹配结果", "外部匹配", read),
+	endpoint("GET admin/curation/releases/{id}/match-results", "get_match_results", "查询发行的外部匹配结果、候选简表和快照编号", "外部匹配", read),
+	endpoint("GET admin/curation/releases/{id}/match-candidates/{external_id}", "get_match_candidate", "按冲突列表的发行、快照、候选编号读取已存版本证据和曲表，可以指定碟号并分页。tracklist_status 标示整个快照曲表的完整程度。", "外部匹配", read, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), optional("disc", `{"type":"integer","minimum":1}`), pageNumber, pageSize),
 	endpoint("POST admin/curation/releases/{id}/recheck", "recheck_release", "重新查询一张发行的外部匹配", "外部匹配", write).action("重查专辑匹配", "requery").on("release", "id"),
 	endpoint("POST admin/curation/releases/{id}/adopt-name", "adopt_musicbrainz_name", "采用MusicBrainz提供的名称", "外部匹配", reversible, required("target_id", text), required("field", stringEnum(apicontract.MatchedNameFields()...)), required("basis_operation_id", text), revision).action("采用来源名称", "adopt").on("release", "id"),
 

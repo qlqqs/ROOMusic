@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
@@ -162,6 +163,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE "+base+"/sources/{id}/keys/{name}", h.admin(h.clearSourceKey))
 	mux.HandleFunc("GET "+base+"/classifications", h.admin(h.classifications))
 	mux.HandleFunc("GET "+base+"/releases/{id}/match-results", h.admin(h.releaseMatchResults))
+	mux.HandleFunc("GET "+base+"/releases/{id}/match-candidates/{external_id}", h.admin(h.matchCandidateEvidence))
 	mux.HandleFunc("POST "+base+"/releases/{id}/recheck", h.admin(h.recheckUnlisted))
 	mux.HandleFunc("POST "+base+"/musicbrainz/fields/backfill", h.admin(h.retryCuration("musicbrainz_fields")))
 	mux.HandleFunc("POST "+base+"/requery", h.admin(h.requery))
@@ -502,6 +504,26 @@ func (h *Handlers) clearSuppression(w http.ResponseWriter, r *http.Request, _ id
 func (h *Handlers) releaseMatchResults(w http.ResponseWriter, r *http.Request, _ identity.User) {
 	results, eligible, err := h.writer.MatchResultsWithEligibility(r.Context(), r.PathValue("id"))
 	h.respond(w, r, map[string]any{"results": results, "recheckable": eligible}, err)
+}
+
+func (h *Handlers) matchCandidateEvidence(w http.ResponseWriter, r *http.Request, _ identity.User) {
+	page, size, err := httpserver.ParsePagination(r, 20, 100)
+	if err != nil {
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "曲目分页参数无效"))
+		return
+	}
+	q := r.URL.Query()
+	disc := 0
+	if q.Has("disc") {
+		disc, err = strconv.Atoi(q.Get("disc"))
+		if err != nil || disc < 1 {
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "碟号必须为正整数"))
+			return
+		}
+	}
+	choice := curation.MatchChoice{Source: q.Get("source"), SnapshotID: q.Get("snapshot_id"), ExternalID: r.PathValue("external_id")}
+	result, err := h.writer.MatchCandidateEvidence(r.Context(), r.PathValue("id"), choice, disc, page, size)
+	h.respond(w, r, result, err)
 }
 
 func (h *Handlers) matchList(unmatched bool) func(http.ResponseWriter, *http.Request, identity.User) {

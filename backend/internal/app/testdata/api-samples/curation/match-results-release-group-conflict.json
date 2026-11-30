@@ -17,32 +17,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -61,32 +35,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -105,32 +53,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -149,32 +71,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -193,32 +89,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -237,32 +107,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -281,32 +125,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -325,32 +143,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -369,32 +161,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -413,32 +179,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -457,32 +197,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -501,32 +215,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -545,32 +233,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -589,32 +251,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -633,32 +269,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -677,32 +287,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -721,32 +305,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -765,32 +323,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -809,32 +341,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -853,32 +359,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -897,32 +377,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -941,32 +395,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -985,32 +413,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1029,32 +431,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1073,32 +449,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1117,32 +467,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1161,32 +485,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1205,32 +503,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1249,32 +521,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1293,32 +539,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1337,32 +557,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1381,32 +575,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1425,32 +593,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1469,32 +611,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1513,32 +629,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1557,32 +647,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1601,32 +665,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1645,32 +683,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1689,32 +701,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1733,32 +719,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1777,32 +737,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1821,32 +755,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1865,32 +773,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1909,32 +791,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -1953,32 +809,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -1997,32 +827,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -2041,32 +845,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -2085,32 +863,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",
@@ -2129,32 +881,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000002",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000002",
             "source": "musicbrainz",
             "status": "",
@@ -2173,32 +899,6 @@
               "CD"
             ],
             "method": "search",
-            "release": {
-              "Artists": [
-                {
-                  "ArtistID": "",
-                  "JoinPhrase": "",
-                  "Name": "合成乐队"
-                }
-              ],
-              "Complete": false,
-              "Disambiguation": "",
-              "Group": {
-                "FirstReleaseDate": "2021-01-02",
-                "ID": "00000000-0000-4000-8000-000000000004",
-                "PrimaryType": "",
-                "Title": "合成同名双组专辑"
-              },
-              "Media": [
-                {
-                  "Format": "CD",
-                  "Position": 1,
-                  "Title": "",
-                  "TrackCount": 5
-                }
-              ],
-              "Status": ""
-            },
             "release_group_id": "00000000-0000-4000-8000-000000000004",
             "source": "musicbrainz",
             "status": "",

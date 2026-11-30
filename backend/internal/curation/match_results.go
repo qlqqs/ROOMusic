@@ -78,23 +78,35 @@ func SaveReleaseMatchResult(ctx context.Context, q Execer, id string, r ReleaseM
 	return err
 }
 
-// 两个读取接口共用候选字段清单，管理员选择仍直接读取保存的完整快照。
-const matchCandidatesSQL = `to_jsonb(ARRAY(SELECT to_jsonb(c) || jsonb_strip_nulls(jsonb_build_object(
- 'medium',obj->'medium','counts',obj->'counts','verification',obj->'verification','conflicts',obj->'conflicts',
- 'tag_text',obj->'tag_text','score',obj->'score','recording',(obj->'recording')-'Releases',
- 'release',(obj->'release')-ARRAY['ID','Title','Date','Country','Barcode','TotalTracks']))
- FROM jsonb_array_elements(m.candidates) WITH ORDINALITY choice(obj,ord)
- CROSS JOIN LATERAL jsonb_to_record(obj) AS c(
+// 列表只投影选择具体版本所需的字段。候选的逐曲证据由 MatchCandidateEvidence 按同一快照读取。
+const candidateIndexFieldsSQL = `to_jsonb(c) || jsonb_strip_nulls(jsonb_build_object(
+ 'medium',obj->'medium','counts',obj->'counts','conflicts',obj->'conflicts','score',obj->'score'))`
+const candidateIndexRecordSQL = `jsonb_to_record(obj) AS c(
  source text, entity text, external_id text, title text, artist text, release_group_id text, date text, country text,
- barcode text, catalog_numbers jsonb, method text, status text, track_count integer) ORDER BY ord))`
+ barcode text, catalog_numbers jsonb, method text, status text, track_count integer)`
+const matchCandidatesSQL = `to_jsonb(ARRAY(SELECT ` + candidateIndexFieldsSQL + `
+ FROM jsonb_array_elements(m.candidates) WITH ORDINALITY choice(obj,ord)
+ CROSS JOIN LATERAL ` + candidateIndexRecordSQL + ` ORDER BY ord))`
 
-// 外部匹配列表从当前页的发行取本地层和曲表。已采纳的外部值不能回流成本地依据。
-const localMatchEvidenceSQL = `(SELECT jsonb_build_object('fields',coalesce((
- SELECT jsonb_object_agg(field,value) FROM (
+// 直接构造结果摘要，避免整行转成 JSON 时把所有候选的完整快照再复制一遍。
+const matchResultIndexSQL = `jsonb_build_object('source',m.source,'status',m.status,'checked_at',m.checked_at,
+ 'reason',m.reason,'conflicts',m.conflicts,'snapshot_id',m.snapshot_id,'accepted_differences',m.accepted_differences,
+ 'found_via_hint',m.found_via_hint,'candidates',` + matchCandidatesSQL + `)`
+
+// 本地依据只读本地字段层，避免已采纳的外部值回流。
+const localMatchFieldsSQL = `coalesce((SELECT jsonb_object_agg(field,value) FROM (
    SELECT DISTINCT ON (field) field,value FROM catalog_field_layers
    WHERE release_id=m.release_id AND track_id IS NULL AND valid AND layer IN ('manual','model','scan')
    AND field IN ('title','album_artist','artist','year','edition','release_date','label','country','barcode','catalog_number','media_type')
-   ORDER BY field,rank,source) fields),'{}'), 'tracks',coalesce((
+   ORDER BY field,rank,source) fields),'{}')`
+
+const localMatchIndexSQL = `(SELECT jsonb_build_object('fields',` + localMatchFieldsSQL + `,
+ 'discs',coalesce(jsonb_agg(to_jsonb(disc) ORDER BY position),'[]')) FROM (
+ SELECT d.position,count(t.id) AS track_count FROM media d
+ LEFT JOIN tracks t ON t.medium_id=d.id AND t.source_status='present'
+ WHERE d.release_id=m.release_id GROUP BY d.id,d.position) disc)`
+
+const localMatchEvidenceSQL = `(SELECT jsonb_build_object('fields',` + localMatchFieldsSQL + `, 'tracks',coalesce((
  SELECT jsonb_agg(jsonb_build_object('track_id',t.id,'disc',d.position,'position',t.position,'title',t.title,'artist',t.artist,
  'duration_seconds',t.duration_seconds,'identifiers',(SELECT coalesce(jsonb_agg(jsonb_build_object('kind',i.kind,'value',i.value) ORDER BY i.kind,i.value),'[]')
  FROM track_identifiers i WHERE i.track_id=t.id)) ORDER BY d.position,t.position,t.id)
@@ -147,7 +159,7 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 	var data []byte
 	var visible, eligible bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg((to_jsonb(m)-'release_id'-'selection') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'selection',CASE WHEN `+activeMatchSelectionSQL+` THEN m.selection-'key'-'snapshot_id' END,
+ SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg(`+matchResultIndexSQL+` || jsonb_build_object('selection',CASE WHEN `+activeMatchSelectionSQL+` THEN m.selection-'key'-'snapshot_id' END,
  'dismissal',`+activeMatchDismissalSQL+`,'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
  'summary_method', coalesce(o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
  FROM curation_release_match_results m
@@ -248,7 +260,9 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
  category_counts AS (
    SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category
  )
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(((to_jsonb(m)-'multiple_editions'-'match_operation_id') || jsonb_build_object('candidates',`+matchCandidatesSQL+`,'local',`+localMatchEvidenceSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg((`+matchResultIndexSQL+` || jsonb_build_object('release_id',m.release_id,'group_id',m.group_id,
+   'title',m.title,'artist',m.artist,'directory',m.directory,'dismissal',m.dismissal,'categories',m.categories,
+   'local',`+localMatchIndexSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
  (SELECT * FROM filtered ORDER BY checked_at DESC,release_id,source LIMIT $2 OFFSET ($1::bigint-1)*$2) m),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
  'summary',jsonb_build_object('total',(SELECT count(*) FROM conflicts WHERE dismissal IS NULL),'dismissed',(SELECT count(*) FROM conflicts WHERE dismissal IS NOT NULL),'categories',

@@ -53,6 +53,8 @@ func TestAdminQueuesExternalMatchRejectionGuidance(t *testing.T) {
 	}{
 		{"专辑名或艺人确实不符", []string{"api_dismiss_match_conflict", "反证"}},
 		{"规则未通过", []string{"直接点名", "本地资料无需修改"}},
+		{"严格区分版本", []string{"锁定具体版本", "保留待处理"}},
+		{"允许代表版本", []string{"曲目内容吻合", "版本差异"}},
 		{"不再提出", []string{"先用 `api_list_operations`", "release_id", "产生标记的撤销操作", "撤销的具体对应", "再向用户说明来由"}},
 		{"本地证据", []string{"确实有误", "才请用户修正", "字段和依据"}},
 	} {
@@ -97,7 +99,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 		"input_schema", "raw_tags", "inferred_fields", "issue", "basis", "basis_token", "source", "snapshot_id", "external_id", "reason",
 		"fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks",
 		"summary", "same_external", "identity", "resolve_artist_identity", "verify_artist_credit", "verify_artist_merge",
-		"unidentified", "correction_shelved", "inferred_value", "album_artist_track_roster",
+		"unidentified", "correction_shelved", "inferred_value", "album_artist_track_roster", "pending_item_id",
 	}
 	inlineName := regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)*)`")
 	for _, match := range inlineName.FindAllStringSubmatch(content, -1) {

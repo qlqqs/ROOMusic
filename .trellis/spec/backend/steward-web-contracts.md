@@ -127,7 +127,7 @@ Responses 的 action.query/queries 可以缺失，sources 官方字段可能只�
 | web_search | q 必填且非空；max_results 默认 5，1–10 | results 数组，每项 title/url/snippet |
 | fetch_page | url 必填，最多 2048 字节 | url/final_url/title/text/truncated |
 | search_music_metadata | entity 为 artist/release/release-group/recording；query 非空；limit 默认 5，1–10 | results 数组 |
-| get_music_metadata | entity、合法 UUID mbid；可选 include 白名单 | metadata 与可选 covers |
+| get_music_metadata | entity、合法 UUID mbid，可选 include 和从零起算的 offset | metadata、可选 covers；长曲表与版本清单从第一页起每次最多 25 项，有下一页时提供 next_offset |
 
 web_search 仅在来源为 searxng 或 tavily 时可用，未填地址或密钥的错误在调用时报告。
 四个工具在已认证调用入口按用户共用进程内滚动一分钟额度（跨聊天、MCP 与 Service）：

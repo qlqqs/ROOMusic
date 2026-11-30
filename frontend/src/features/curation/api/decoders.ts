@@ -217,6 +217,8 @@ const progressDecoder = d.object({
 /** 一张发行在各来源的识别结论（ADR 0009 第 4.6 节）：各来源各记各的，互不覆盖。 */
 export const MATCH_RESULT_STATUSES = ["matched", "unmatched", "conflict"] as const;
 export type MatchResultStatus = (typeof MATCH_RESULT_STATUSES)[number];
+const matchText = d.string({ max: d.unbounded });
+const matchStrings = d.array(matchText, { max: d.unbounded });
 // checked_at 是最近一次成功查询的时刻（UTC），历史记录不知道时为 null；reason 为 candidates_revoked 时表示候选都被撤销或被别的专辑占用；
 // conflicts 是冲突在哪的代码（例如 track_count、duration_mismatch）。
 // 有冲突时列出几张都对得上的候选，管理员挑一张直接写成对应；snapshot_id 是提交挑选时要带的这次候选快照。
@@ -235,6 +237,10 @@ const matchCandidateDecoder = d.object({
   method: d.string({ max: 64 }),
   status: d.string({ max: 64 }),
   track_count: d.integer({ min: 0 }),
+  medium: d.optional(matchStrings),
+  counts: d.optional(d.object({ total: d.optional(count()), media: d.optional(d.array(d.nullable(count()), { max: d.unbounded })) })),
+  conflicts: d.optional(matchStrings),
+  score: d.optional(d.number()),
 });
 // selection 是管理员挑过的那一张；没挑过时为 null。
 const matchSelectionDecoder = d.object({
@@ -292,6 +298,15 @@ const conflictPageDecoder = d.object({
     artist: d.string({ max: d.unbounded }),
     artwork: d.nullable(artworkDecoder),
     categories: d.array(d.oneOf(CONFLICT_CATEGORIES), { max: CONFLICT_CATEGORIES.length }),
+    local: d.optional(d.object({
+      fields: d.object({
+        title: d.optional(matchText), album_artist: d.optional(matchText), artist: d.optional(matchText),
+        year: d.optional(d.integer()), edition: d.optional(matchText), release_date: d.optional(matchText),
+        label: d.optional(matchText), country: d.optional(matchText), barcode: d.optional(matchText),
+        catalog_number: d.optional(matchText), media_type: d.optional(matchText),
+      }),
+      discs: d.optional(d.array(d.object({ position: count(), track_count: count() }), { max: d.unbounded })),
+    })),
     // 已确认不对应的 dismissal 只在 state=dismissed 的列表里出现。
     ...matchResultShape,
   }), { max: MAX_PAGE_ITEMS }),
@@ -440,6 +455,40 @@ const unmatchedPageDecoder = d.object({
 export const decodeUnmatchedPage = d.defineDecoder(unmatchedPageDecoder);
 export type UnmatchedPageDTO = d.Infer<typeof unmatchedPageDecoder>;
 export type MatchCandidateDTO = d.Infer<typeof matchCandidateDecoder>;
+const sourceCreditDecoder = d.object({ ArtistID: d.string(), Name: matchText, JoinPhrase: matchText });
+const sourceCredits = d.array(sourceCreditDecoder, { max: d.unbounded });
+const matchVerificationDecoder = d.object({
+  method: d.optional(matchText), direct: d.optional(d.boolean()), contradicted: d.optional(d.boolean()),
+  local_tracks: d.optional(count()), external_tracks: d.optional(count()), comparable: d.optional(count()), within: d.optional(count()),
+  title_match: d.optional(d.boolean()), artist_match: d.optional(d.boolean()),
+  matched_track_titles: d.optional(count()), comparable_track_titles: d.optional(count()),
+  conflicts: d.optional(matchStrings), accepted_differences: d.optional(matchStrings),
+  differences: d.optional(d.array(d.object({ disc: count(), position: count(), difference_ms: d.integer() }), { max: d.unbounded })),
+});
+/** GET /admin/curation/releases/{id}/match-candidates/{external_id}：候选编号与本页曲目属于同一快照。 */
+export const decodeMatchCandidateEvidence = d.defineDecoder(d.object({
+  release_id: d.uuid(), snapshot_id: d.uuid(), source: d.string(), external_id: d.uuid(),
+  candidate: matchCandidateDecoder,
+  verification: d.optional(matchVerificationDecoder),
+  tag_text: d.optional(d.object({ title_match: d.boolean(), artist_match: d.boolean(), comparable: count(), matches: count() })),
+  labels: d.optional(d.array(d.object({ Name: matchText, CatalogNumber: matchText }), { max: d.unbounded })),
+  group: d.optional(d.object({ ID: d.string(), Title: matchText, PrimaryType: matchText, FirstReleaseDate: matchText, SecondaryTypes: d.nullable(matchStrings) })),
+  disambiguation: d.optional(matchText),
+  recording: d.optional(d.object({
+    ID: d.string(), Title: matchText, LengthMS: d.nullable(count()),
+    Artists: d.nullable(sourceCredits), ISRCs: d.nullable(matchStrings), Releases: d.nullable(d.array(d.object({}), { max: 0 })),
+  })),
+  tracklist_status: d.oneOf(["complete", "partial", "unavailable"] as const),
+  discs: d.array(d.object({
+    position: count(), track_count: count(), saved_tracks: count(), format: matchText, title: d.optional(matchText), disc_ids: d.optional(matchStrings),
+  }), { max: d.unbounded }),
+  items: d.array(d.object({
+    disc: count(), position: count(), title: matchText, length_ms: d.nullable(count()), number: d.optional(matchText), id: d.optional(d.uuid()),
+    artist_credits: d.optional(sourceCredits), recording_id: d.optional(d.uuid()), recording_title: d.optional(matchText),
+    isrcs: d.optional(matchStrings), difference_ms: d.optional(d.integer()),
+  }), { max: MAX_PAGE_ITEMS }),
+  pagination: paginationDecoder,
+}));
 /** GET /admin/curation/releases/{id}/match-results：按来源排序，没有记录时为空数组。 */
 export const decodeReleaseMatchResults = d.defineDecoder(matchResultsDecoder);
 export type ReleaseMatchResultDTO = d.Infer<typeof matchResultDecoder>;

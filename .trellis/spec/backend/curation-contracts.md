@@ -154,7 +154,9 @@
 
 冲突结果写入 `curation_release_match_results.candidates` 时最多保留 50 条，与前端 `matchCandidateDecoder` 的上限一致。单组按原顺序截取，多组按组首次出现的次序轮流取，每组内部保留原顺序。超过 50 组时展示前 50 组的各一条。快照标识按完整的可选候选计算。管理员从显示的候选中挑选，程序核对 `snapshot_id` 和已保存的候选，再按选中的编号读取详情。
 
-冲突列表与发行匹配结果接口的候选只输出 `entity`（`release`、`release_group` 或 `recording`）、`external_id`、`release_group_id`、`title`、`artist`、`date`、`country`、`track_count`、`barcode`、`catalog_numbers`、`method`、`source` 和 `status`。候选中的外部文本按不可信文本处理，`candidates` 为空数组而非 null。`snapshot_id` 总是出现，没有快照时为 `null`。`selection` 含 `external_id`、`selected_by`、`selected_at` 和 `operation_ids`，未选择时为 null。
+冲突列表与发行匹配结果接口返回候选简表。候选带有 `entity`（`release`、`release_group` 或 `recording`）、`external_id,release_group_id,title,artist,date,country,track_count,barcode,catalog_numbers,method,source,status` 和快照已有的 `medium,counts,conflicts,score`。冲突列表的 `local` 含本地字段 `fields` 及逐碟曲数 `discs:[{position,track_count}]`。管家可另用 `get_release` 读取本地曲序。候选外部文本按不可信资料处理，空候选为数组。`snapshot_id` 没有快照时为 null。`selection` 含 `external_id,selected_by,selected_at,operation_ids`，未选择时为 null。
+
+`GET /api/v1/admin/curation/releases/{id}/match-candidates/{external_id}?source=musicbrainz&snapshot_id=…&disc=…&page=…&page_size=…` 读取当前冲突保存的同一候选。管理员通过 `api_get_match_candidate` 传入列表的本地发行、来源、快照、候选编号。可指定正整数碟号；默认每页 20 首，上限 100。响应含版本和核对依据、碟数明细、录音及按碟曲序排列的 `items` 与 `pagination`。分页总数指本次筛选范围内已存的曲目数；`tracklist_status` 标示整张发行快照曲表的 `complete,partial,unavailable`。录音候选单独返回其录音依据。资格、状态或快照已变更返回 409 `item_stale`；候选不在指定快照内返回 404。
 
 `POST /api/v1/admin/curation/releases/{id}/match-selection` 接受 `{source,snapshot_id,external_id}`，要求 `Idempotency-Key`。后端在发行锁内重新读取快照、候选、外部发行和本地证据，选择必须仍是当前候选。摘要、文件、来源结果或候选发生变化，或已确认不对应时，返回 `409 item_stale`。已标记为“不再提出”的对应返回 `409 suppressed`。成功响应是更新后的匹配结果并包含实际 `operation_ids`。
 

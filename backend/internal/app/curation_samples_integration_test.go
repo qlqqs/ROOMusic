@@ -96,6 +96,9 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 	}
 	record("operations/track-auto-list", "GET", "/api/v1/operations?provider=track-sample", nil)
 	record("operations/track-auto-reverted", "POST", revertPath(applied.OperationID), nil)
+	album := seedConflictEvidence(t, f)[0]
+	record("curation/match-candidate-tracks", http.MethodGet,
+		curationBase+"/releases/"+album.ReleaseID+"/match-candidates/"+album.Choice.ExternalID+"?source=musicbrainz&snapshot_id="+album.Choice.SnapshotID+"&disc=2&page=2&page_size=1", nil)
 	recordReleaseMergeCurationSamples(t, samples)
 }
 
@@ -166,6 +169,9 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 		t.Fatalf("单曲冲突候选或快照错误：%+v", row)
 	}
 	choice := curation.MatchChoice{Source: visible[1].Source, SnapshotID: row.SnapshotID, ExternalID: visible[1].ExternalID}
+	evidencePath := curationBase + "/releases/" + single + "/match-candidates/" + choice.ExternalID + "?source=" + choice.Source + "&snapshot_id=" + choice.SnapshotID
+	samples.record("curation/match-candidate-recording", app.request(t, http.MethodGet, evidencePath, nil, &f.admin, nil), http.StatusOK)
+
 	selection := app.request(t, http.MethodPost, curationBase+"/releases/"+single+"/match-selection", choice, &f.admin, idempotencyHeader(uuid.New()))
 	if selection.Code != http.StatusOK {
 		t.Fatalf("提交显示候选返回 HTTP %d：%s", selection.Code, selection.Body)

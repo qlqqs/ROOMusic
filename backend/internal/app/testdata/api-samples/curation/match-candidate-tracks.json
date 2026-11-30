@@ -1,0 +1,86 @@
+{
+  "body": {
+    "candidate": {
+      "artist": "合成艺人",
+      "barcode": "0654321000000",
+      "catalog_numbers": [
+        "SYNTH-CD"
+      ],
+      "conflicts": [
+        "track_count"
+      ],
+      "country": "HK",
+      "date": "",
+      "entity": "release",
+      "external_id": "00000000-0000-4000-8000-000000000001",
+      "medium": [
+        "CD"
+      ],
+      "method": "isrc",
+      "release_group_id": "00000000-0000-4000-8000-000000000002",
+      "source": "musicbrainz",
+      "status": "",
+      "title": "合成冲突专辑 1",
+      "track_count": 64
+    },
+    "discs": [
+      {
+        "format": "CD",
+        "position": 1,
+        "saved_tracks": 32,
+        "track_count": 32
+      },
+      {
+        "format": "CD",
+        "position": 2,
+        "saved_tracks": 32,
+        "track_count": 32
+      }
+    ],
+    "external_id": "00000000-0000-4000-8000-000000000001",
+    "group": {
+      "FirstReleaseDate": "",
+      "ID": "00000000-0000-4000-8000-000000000002",
+      "PrimaryType": "",
+      "SecondaryTypes": null,
+      "Title": "合成冲突专辑 1"
+    },
+    "items": [
+      {
+        "difference_ms": -1530,
+        "disc": 2,
+        "id": "00000000-0000-4000-8000-000000000003",
+        "isrcs": [
+          "SYN000002002"
+        ],
+        "length_ms": 180002,
+        "position": 2,
+        "recording_id": "00000000-0000-4000-8000-000000000004",
+        "title": "样本 02-02"
+      }
+    ],
+    "pagination": {
+      "page": 2,
+      "page_size": 1,
+      "total": 32
+    },
+    "release_id": "00000000-0000-4000-8000-000000000005",
+    "snapshot_id": "00000000-0000-4000-8000-000000000006",
+    "source": "musicbrainz",
+    "tracklist_status": "complete",
+    "verification": {
+      "artist_match": false,
+      "comparable": 0,
+      "comparable_track_titles": 0,
+      "contradicted": false,
+      "direct": false,
+      "external_tracks": 0,
+      "local_tracks": 0,
+      "matched_track_titles": 0,
+      "method": "",
+      "title_match": false,
+      "within": 0
+    }
+  },
+  "status": 200
+}

@@ -2,6 +2,7 @@ package apitools
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -121,5 +122,21 @@ func TestStewardAPIShrinksOversizedPage(t *testing.T) {
 				t.Errorf("实际请求 %+v，期望 %+v", requests, tc.requests)
 			}
 		})
+	}
+}
+
+func TestMatchCandidateOversizedTrackIsExplicit(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/admin/curation/releases/{id}/match-candidates/{external_id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("disc") != "2" || r.URL.Query().Get("snapshot_id") != "snapshot" {
+			t.Fatal("缩页时丢失了快照或碟号")
+		}
+		fmt.Fprintf(w, `{"pagination":{"page":1,"page_size":%s,"total":3},"items":[{"title":%q}]}`, r.URL.Query().Get("page_size"), strings.Repeat("x", tool.DefaultMaxOutputBytes))
+	})
+	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}
+	_, err := apiRegistry(t, mux).Invoke(t.Context(), caller, "api_get_match_candidate", json.RawMessage(`{"id":"release","external_id":"edition","snapshot_id":"snapshot","source":"musicbrainz","disc":2,"page":1,"page_size":2}`))
+	var failure *tool.Error
+	if !errors.As(err, &failure) || failure.Code != "result_too_large" {
+		t.Fatalf("过长的单曲行应报告可识别的错误，实际 %v", err)
 	}
 }

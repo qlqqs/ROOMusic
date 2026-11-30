@@ -22,6 +22,7 @@ func TestEndpointEnumContracts(t *testing.T) {
 		"api_list_unmatched.state":                          apicontract.ConflictStates(),
 		"api_dismiss_match_conflict.source":                 {apicontract.MusicBrainz},
 		"api_select_match.source":                           {apicontract.MusicBrainz},
+		"api_get_match_candidate.source":                    {apicontract.MusicBrainz},
 		"api_list_relaxed_matches.scope":                    append(apicontract.RelaxedMatchScopes(), ""),
 		"api_revert_relaxed_matches.scope":                  apicontract.RelaxedMatchScopes(),
 		"api_list_corrections.state":                        apicontract.CorrectionStates(),
