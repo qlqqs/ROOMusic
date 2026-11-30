@@ -20,6 +20,7 @@ func Declaration() sources.Declaration {
 
 type Options = sources.Options
 type Client struct {
+	cacheReads  *CacheReads
 	baseURL     string
 	cacheDir    string
 	now         func() time.Time
@@ -50,7 +51,34 @@ func (c *Client) StartCacheCleanup(ctx context.Context) { c.requests.StartCacheC
 
 func (c *Client) get(ctx context.Context, path string, params url.Values, decode func([]byte) (bool, bool)) error {
 	params.Set("fmt", "json")
-	return c.requests.GetJSON(ctx, c.baseURL+"/"+path+"?"+params.Encode(), decode)
+	fetched, err := c.requests.GetJSONWithCacheTime(ctx, c.baseURL+"/"+path+"?"+params.Encode(), decode)
+	if err == nil && c.cacheReads != nil {
+		if fetched.IsZero() {
+			c.cacheReads.live = true
+		} else if c.cacheReads.oldest.IsZero() || fetched.Before(c.cacheReads.oldest) {
+			c.cacheReads.oldest = fetched
+		}
+	}
+	return err
+}
+
+// CacheReads 汇总一次查询中各页的来源。全部来自缓存时采用最早的抓取时间。
+type CacheReads struct {
+	live   bool
+	oldest time.Time
+}
+
+func (r *CacheReads) FetchedAt() *time.Time {
+	if r.live || r.oldest.IsZero() {
+		return nil
+	}
+	return &r.oldest
+}
+
+// WithCacheReads 返回只在本次同步查询内记录抓取时间的客户端副本。
+func (c Client) WithCacheReads(r *CacheReads) *Client {
+	c.cacheReads = r
+	return &c
 }
 
 func (c *Client) Lookup(ctx context.Context, entity, mbid string, inc []string) (Entity, error) {

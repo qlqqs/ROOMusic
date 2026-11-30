@@ -20,7 +20,11 @@ func releaseURL(base, id, inc string) (*url.URL, error) {
 		return nil, err
 	}
 	u.Host = strings.ToLower(u.Host)
-	u.RawQuery = url.Values{"fmt": {"json"}, "inc": {inc}}.Encode()
+	params := url.Values{"fmt": {"json"}}
+	if inc != "" {
+		params.Set("inc", inc)
+	}
+	u.RawQuery = params.Encode()
 	return u, nil
 }
 

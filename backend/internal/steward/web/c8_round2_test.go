@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -105,7 +106,12 @@ func TestC8UserRateWindowPrunesPartialHistory(t *testing.T) {
 	if err := l.allow("user", "fetch_page", 2); err != nil {
 		t.Fatal(err)
 	}
-	c8Code(t, l.allow("user", "fetch_page", 2), "rate_limited")
+	err := l.allow("user", "fetch_page", 2)
+	c8Code(t, err, "rate_limited")
+	var limited *tool.Error
+	if !errors.As(err, &limited) || limited.QuotaResetsAt == nil || !limited.QuotaResetsAt.Equal(now.Add(30*time.Second)) {
+		t.Fatalf("没有返回下次可用时间：%v", err)
+	}
 	now = now.Add(30 * time.Second)
 	if err := l.allow("user", "fetch_page", 2); err != nil {
 		t.Fatal(err)

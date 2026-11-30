@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -299,6 +300,63 @@ func TestC8SearchDeniedAndMissingKey(t *testing.T) {
 	_, err = s.Search(context.Background(), identity.User{ID: "user"}, "query", 1)
 	c8Code(t, err, "search_key_invalid")
 }
+func TestMusicReadChatRecoveryThroughRegistry(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{{"聊天", tool.SourceChat}, {"后台补查", tool.SourceChat}, {"MCP", tool.SourceMCP}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests int
+			client := &http.Client{Transport: c8Transport(func(*http.Request) (*http.Response, error) {
+				requests++
+				return nil, io.EOF
+			})}
+			music := musicbrainz.New(musicbrainz.Options{
+				Limiter:   sources.NewLimiter(0, nil, nil),
+				NewClient: func(egress.Options) (*http.Client, error) { return client, nil },
+			})
+			registry := tool.NewRegistry()
+			for _, def := range New(nil, nil, nil, nil).WithMusic(music).StewardTools() {
+				if err := registry.Register(def); err != nil {
+					t.Fatal(err)
+				}
+			}
+			caller := tool.Caller{Source: tc.source, User: identity.User{ID: t.Name(), Role: "admin"}}
+			var checks int
+			if tc.name == "后台补查" {
+				caller.RetryPermit = func(context.Context) error { checks++; return nil }
+			}
+			for _, q := range []struct{ name, input string }{
+				{"get_music_metadata", `{"entity":"artist","mbid":"11111111-1111-3111-8111-111111111111"}`},
+				{"search_music_metadata", `{"entity":"release","query":"合成专辑"}`},
+			} {
+				requests = 0
+				checks = 0
+				_, err := registry.Invoke(t.Context(), caller, q.name, json.RawMessage(q.input))
+				want := 1
+				if tc.name == "聊天" {
+					want = 2
+				}
+				var failure *tool.Error
+				if requests != want || !errors.As(err, &failure) || (failure.SourceRetryAt != nil) != (tc.source == tool.SourceChat) || (checks > 0) != (caller.RetryPermit != nil) {
+					t.Fatalf("%s 出站 %d 次，错误 %v", q.name, requests, err)
+				}
+			}
+		})
+	}
+}
+
+func TestMusicReadRetryUsesSourcePause(t *testing.T) {
+	later := time.Now().Add(2 * time.Minute)
+	for _, source := range []string{"musicbrainz", "cover_art_archive"} {
+		err := musicError(&sources.QueuePause{Source: source, RetryAt: later})
+		var failure *tool.Error
+		if !errors.As(err, &failure) || (failure.SourceRetryAt != nil) != (source == "musicbrainz") {
+			t.Fatalf("来源 %s 的补查标记错误：%v", source, err)
+		}
+		if failure.SourceRetryAt != nil && !failure.SourceRetryAt.Equal(later) {
+			t.Fatalf("没有沿用来源要求的时间 %v", failure.SourceRetryAt)
+		}
+	}
+}
+
 func TestC8MusicRateLimitUserAgentAndFailures(t *testing.T) {
 	s1, s2 := New(nil, nil, nil, nil), New(nil, nil, nil, nil)
 	if s1.music.Limiter() != s2.music.Limiter() || s1.music.Limiter() != sources.DefaultLimiter(musicbrainz.Declaration()) {

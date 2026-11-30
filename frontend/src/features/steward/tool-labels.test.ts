@@ -233,7 +233,18 @@ describe("联网（C8）", () => {
     expect(toolArgumentOf("search_music_metadata", { entity: "release-group", query: "Kind of Blue", limit: 5 }, { results: [1, 2] })).toBe("专辑：Kind of Blue");
     expect(toolResultOf("search_music_metadata", {}, { results: [1, 2] })).toBe("2 条");
     expect(toolArgumentOf("get_music_metadata", { entity: "release", mbid: "x" }, { title: "Kind of Blue" })).toBe("Kind of Blue");
-    expect(toolArgumentOf("get_music_metadata", { entity: "artist", mbid: "x" }, null)).toBe("艺人");
+    expect(toolArgumentOf("get_music_metadata", { entity: "artist", mbid: "x" }, null)).toBe("艺人 x");
+    const mbid = "00000000-0000-4000-8000-000000000003";
+    const recovered = { retried: true, results: [{ mbid, title: "合成专辑", date: "2001" }] };
+    expect(toolResultOf("search_music_metadata", {}, recovered)).toBe("补查完成 · 1 条");
+    expect(toolSourcesOf("search_music_metadata", recovered, { entity: "release-group" })).toEqual([
+      { title: "合成专辑 · 2001", url: `https://musicbrainz.org/release-group/${mbid}` },
+    ]);
+    const page = { metadata: { releases: [{ mbid, title: "合成专辑", country: "HK", barcode: "1234", media: [{ format: "CD", track_count: 12 }] }] }, retried: true };
+    expect(toolSourcesOf("get_music_metadata", page, { entity: "release_group" })).toEqual([
+      { title: "合成专辑 · HK · CD 12 首 · 条码 1234", url: `https://musicbrainz.org/release/${mbid}` },
+    ]);
+    expect(toolResultOf("search_music_metadata", {}, { ...recovered, from_cache: true, fetched_at: "2026-11-09T12:00:00Z" })).toContain("保存的资料");
     expect(toolWritesOf("fetch_page")).toBe(false);
     expect(toolDataScopeOf("web_search")).toBeNull();
   });
@@ -245,6 +256,7 @@ describe("联网（C8）", () => {
     expect(toolFailureOf("searxng_json_disabled")).toBe("SearXNG 没有开启 JSON 输出");
     expect(toolFailureOf("rate_limited")).toBe("请求太频繁");
     expect(toolFailureOf("source_unavailable")).toBe("资料来源暂时不可用");
+    expect(toolFailureOf("source_incomplete")).toBe("来源返回的曲表或版本清单不全");
   });
 });
 

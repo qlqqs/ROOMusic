@@ -70,8 +70,8 @@ const noticeTitles = {
  * 挂载期间登记“正停在这个会话里”，运行结束时先标记已读再刷新未读数。
  */
 export function ConversationView({ conversationId, settings, name, onCreated }: ConversationViewProps) {
-  const detail = useConversation(conversationId);
   const snapshot = useRunSnapshot();
+  const detail = useConversation(conversationId, conversationId !== null && !snapshot.runs.has(conversationId));
   const view = useThread(conversationId, detail.data);
   const attach = useAttachRun();
   const markRead = useMarkRead();

@@ -158,12 +158,12 @@ HTML 使用 x/net/html 分词，移除 script/style/nav/header/footer/aside/form
 
 M7 B1 起，两个工具经 `sources/musicbrainz` 的适配器请求 MusicBrainz（实体级的 `Lookup` 与 `Search`，对话身份），
 与后台自动整理共用同一个适配器实例、同一个最小间隔 1.1 秒的 MusicBrainz 限速器与同一份缓存；规则见[外部源合同](./sources-contracts.md)。
-工具的名字、参数、输出字段与每用户额度没有变化：
+聊天读取已有版本资料、补查结果和界面状态见[管家音乐资料补查](./steward-music-recovery.md)。
 
 - 固定 `https://musicbrainz.org/ws/2`，请求带 fmt=json，PublicOnly；User-Agent 为 `ROOMusic/<构建版本或 dev> ( <buildinfo.ProjectURL> )`，不含实例信息。
-- 对话调用排队超过 10 秒返回 rate_limited，取消立即退出；503、429 按 `sources-contracts.md` 第 4 节请求内短重试（含首次最多 5 次），用尽返回 source_unavailable；响应读取上限 2 MiB。
-- 错误码的对应：适配器的 `ErrRateLimited` → `rate_limited`；`ErrNotFound`、`ErrUnavailable`、`ErrTryLater` → `source_unavailable`。
-- 适配器多解出的字段（ISRC、别名、disc ID 等）不进入工具输出。
+- 对话排队最多 10 秒，取消立即退出。503、429 沿用来源限速和恢复时间。聊天读取响应上限为 2 MiB。
+- 查到来源 404 时返回 `not_found`。符合补查条件的临时故障由聊天运行时保存。
+- 工具只展示所支持的音乐字段，包括所求的 ISRC、艺人别名、条码和分碟资料。
 - 有结果的响应缓存 30 天、空结果 1 天：有效期内同一查询读到的是缓存，不反映 MusicBrainz 上更新的编辑。
 - **自动整理的总开关与各源开关不影响这两个工具**：对话里的查询是用户本人发起的请求。
 - `web.New` 自己构造一个不缓存的默认适配器；`app` 用 `WithMusic` 换成带缓存的共用实例。测试经适配器的构造参数替换基础地址、
@@ -177,9 +177,10 @@ include 白名单：
 
 | entity | include |
 | --- | --- |
-| artist | releases、release-groups、recordings |
-| release | artist-credits、recordings、labels、release-groups、cover-art |
-| release-group、recording | artist-credits、releases |
+| artist | releases、release-groups、recordings、aliases |
+| release | artist-credits、recordings、labels、release-groups、media、discids、isrcs、cover-art |
+| release-group | artist-credits、releases（`release_group` 会加上 releases） |
+| recording | artist-credits、releases、isrcs |
 
 cover-art 是本工具的本地选项，不传给 MusicBrainz；只对 release 读取
 `https://coverartarchive.org/release/{mbid}/`，404 表示无封面。返回 URL、front/back、thumbnails，不下载图片。
@@ -214,7 +215,9 @@ cover-art 是本工具的本地选项，不传给 MusicBrainz；只对 release �
 | 网页最终响应 401、403 | fetch_forbidden |
 | 网页其他 HTTP/读取错误 | fetch_failed |
 | 用户工具频率超限或 MusicBrainz 排队超限 | rate_limited |
-| MusicBrainz/封面源 503、连接、解析或其他失败 | source_unavailable |
+| 聊天读取 MusicBrainz 暂时断线或来源限流 | musicbrainz_retry_pending，补查次数用尽为 musicbrainz_retry_failed |
+| MusicBrainz 返回缺项的曲表或版本清单 | source_incomplete |
+| 音乐资料源的其他读取或解析失败 | source_unavailable |
 | 原生搜索 HTTP 200 错误块或 Responses 搜索 failed/incomplete | search.status=failed、search_failed；不改变本地写操作审批 |
 | 原始块协议、端点或模型不匹配，或序列化后超过 256 KiB | 丢弃原始块，仅重放普通消息历史 |
 | 工具 schema、音乐 entity/mbid/include 或查询输入错误 | validation_failed（沿用注册表） |

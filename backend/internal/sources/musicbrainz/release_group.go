@@ -45,7 +45,7 @@ func (c *Client) releaseGroupDetails(ctx context.Context, id string, withMedia, 
 		return Entity{}, sources.ErrIncompleteList
 	}
 	if len(group.Releases) >= 25 || slices.ContainsFunc(group.Releases, func(r Entity) bool {
-		return withMedia && r.TrackCount == nil && len(r.Media) == 0 || withLabels && (r.LabelInfo == nil || len(r.Media) == 0)
+		return withMedia && len(r.Media) == 0 || withLabels && r.LabelInfo == nil
 	}) {
 		browseIncludes := "media"
 		if withLabels {

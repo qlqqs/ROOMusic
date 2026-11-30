@@ -53,6 +53,7 @@ func TestAdminQueuesExternalMatchRejectionGuidance(t *testing.T) {
 	}{
 		{"外部资料库收录有限", []string{"匹配不到是正常结果", "查完本地线索和当前来源", "api_dismiss_match_conflict", "`reason`", "为什么没对上"}},
 		{"查询超时或来源报错", []string{"核查没能完成", "保留待处理"}},
+		{"已有 MusicBrainz 发行组编号", []string{"get_music_metadata", "next_offset", "fetched_at", "后台补查", "预定时间"}},
 		{"忽略冲突时", []string{"`source`", "`snapshot_id`", "专辑名、艺人、曲序", "理由"}},
 		{"用 `api_list_unmatched`", []string{"查完仍没找到就提议忽略", "file_digest", "snapshot_id", "具体理由"}},
 		{"规则未通过", []string{"直接点名", "本地资料无需修改"}},
@@ -100,7 +101,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 	// 技能中的工具、字段和筛选值都用行内代码。
 	fieldsAndFilters := []string{
 		"input_schema", "raw_tags", "inferred_fields", "issue", "basis", "basis_token", "source", "snapshot_id", "external_id", "reason",
-		"fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks",
+		"fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks", "next_offset", "fetched_at",
 		"summary", "same_external", "identity", "resolve_artist_identity", "verify_artist_credit", "verify_artist_merge",
 		"unidentified", "correction_shelved", "inferred_value", "album_artist_track_roster", "pending_item_id",
 	}

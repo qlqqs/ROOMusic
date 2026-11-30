@@ -136,6 +136,9 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		}
 		if configuration.music != nil {
 			webService.WithMusic(configuration.music)
+			if configuration.sources != nil {
+				webService.WithReleaseSnapshots(configuration.sources.VisitMusicBrainzReleaseSnapshots)
+			}
 		}
 		definitions = append(definitions, librarytools.ConfigTools(scans, configuration.allowedRoots, logger)...)
 		definitions = append(definitions, diagnostictools.StewardTools(configuration.diagnostics)...)
@@ -245,6 +248,9 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		return runtime.ReviewEvidenceFacts{Targets: raw, External: external, ReleaseMerge: merge, ArtistIdentity: identity.Facts, RecentOperationCount: len(page.Items)}, err
 	}
 	runner := runtime.NewRunner(store, registry, logger).WithMemories(memories).WithReviewEvidence(evidence)
+	if database != nil && lifecycle != nil {
+		runner.StartMusicReadRetries(lifecycle, store)
+	}
 	background := runtime.NewRunner(store, backgroundRegistry, logger)
 	supervisor = runtime.NewSupervisor(lifecycle, curationRunners{runner, background}, logger)
 	tokens := token.NewStore(database, guard)

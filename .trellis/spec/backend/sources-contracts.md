@@ -71,10 +71,10 @@ type Declaration struct {
 | --- | --- | --- |
 | 限速排队 | 优先；排队超过 10 秒返回 `ErrRateLimited` | 让对话先走；一直等到轮到或 ctx 结束 |
 | 503、429 | 请求内短重试，用尽返回 `ErrUnavailable` | 相同短重试，用尽返回 `ErrTryLater` 并携带恢复时刻 |
-| 暂时网络错误 | `ErrUnavailable` | 原有指数退避加抖动，单次至多 60 秒，最多重试 4 次；队列连续两次失败进入来源冷却 |
+| 暂时网络错误 | `ErrUnavailable`。管家的 MusicBrainz 只读查询可[补查原请求](./steward-music-recovery.md) | 原有指数退避加抖动，单次至多 60 秒，最多重试 4 次；队列连续两次失败进入来源冷却 |
 | 其他非 200（404 除外）、响应结构不对、地址策略拒绝 | `ErrUnavailable` | `ErrTryLater`，不重试 |
 | 单次请求时限 | `GetJSON` 20 秒，`GetBytes` 60 秒 | 同左 |
-| 响应读取上限 | `GetJSON` 2 MiB | `GetJSON` 8 MiB；`GetBytes` 由调用方给 |
+| 响应读取上限 | `GetJSON` 2 MiB | `GetJSON` 8 MiB，管家聊天的原请求补查用 2 MiB。`GetBytes` 由调用方给 |
 | 失败的进程内记忆 | 不读不写，每次都真实尝试 | 普通后台请求用尽后记 5 秒，遇到更晚的上游恢复时刻则记到该时刻；队列使用共享来源冷却 |
 
 503、429 含首次最多尝试 5 次。等待从 300 ms 起翻倍，上限 3 秒，重试总预算 10 秒。有效的 `Retry-After`（秒数或 HTTP 日期）优先，等待超出剩余预算时交回调用方。每次重发都重新取得来源许可，遵守 ctx 取消。模型线索每项最多 15 次实际首发，预算在请求构造完成、准备出站时扣除。缓存命中、429/503 的短重试和 HTTP 跳转不再扣项级预算；每一跳仍检查来源开关。队列连续失败从 5 秒起翻倍，最长 3 分钟，以较晚的上游恢复时刻为准。出站成功（包括有效空结果与 404）清零，缓存命中保留来源状态。
@@ -262,7 +262,7 @@ type Declaration struct {
 | --- | --- |
 | 限速：间隔、对话优先、对话排队超时、后台等待 | `backend/internal/sources` 的限速器用例 |
 | 缓存：三种有效期、不落盘的失败、目录为空、目录不可写、结构不对的 200 | `backend/internal/sources/musicbrainz/request_policy_test.go` |
-| 重试与错误：`Retry-After`、退避、上限、后台的断网是“稍后再试”、对话网络错误不重试 | 同上 |
+| 重试与错误：`Retry-After`、退避、上限、按调用入口处理断线 | 同上及 `backend/internal/sources/music_read_test.go` |
 | 重定向：放行；主机、协议降级、端口、带凭据、次数各自被拒且不重试；每跳的请求头；一条链一个许可；两跳之间放行回调拒绝 | `backend/internal/sources` 与 `sources/coverartarchive` 的用例 |
 | `GetBytes`：404、超限、重试、不写响应缓存、失败记忆 | 同上 |
 | Cover Art Archive：清单解析、两种目标、选图、四档回退、PDF、两个限速器各自计数、默认装配与 MusicBrainz 共用同一个限速器 | `backend/internal/sources/coverartarchive` |

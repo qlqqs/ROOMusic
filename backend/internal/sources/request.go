@@ -12,6 +12,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -114,8 +115,10 @@ func (c caller) check(ctx context.Context) error {
 }
 
 type response struct {
+	cachedAt    time.Time
 	denied      *egress.Error
-	proxyError  egress.ErrorCode
+	networkCode string
+	temporary   bool
 	contentType string
 	status      int
 	body        []byte
@@ -124,6 +127,8 @@ type response struct {
 }
 
 type requestSpec struct {
+	variant                 *jsonVariant
+	recoverMusicRead        bool
 	binaryCache             bool
 	acceptResponse          func(int, string, []byte) bool
 	prepare                 func(context.Context, *url.URL) (map[string]string, error)
@@ -136,7 +141,7 @@ type requestSpec struct {
 }
 
 func jsonLimit(ctx context.Context) int64 {
-	if _, background := ctx.Value(backgroundKey{}).(caller); background {
+	if _, background := ctx.Value(backgroundKey{}).(caller); background && ctx.Value(musicReadKey{}) != true {
 		return 8 << 20
 	}
 	return 2 << 20
@@ -149,7 +154,17 @@ func (r *Requester) GetJSON(ctx context.Context, address string, decode func([]b
 
 // GetAuthenticatedJSON 的 address 只含公开参数，prepare 在每次真正出站前为本次请求填入密钥。
 func (r *Requester) GetAuthenticatedJSON(ctx context.Context, address string, prepare func(context.Context, *url.URL) (map[string]string, error), keyName string, decode func([]byte) (empty, valid bool)) error {
-	spec := requestSpec{method: http.MethodGet, address: address, accept: "application/json", limit: jsonLimit(ctx), timeout: 20 * time.Second, prepare: prepare}
+	_, err := r.getJSON(ctx, address, nil, prepare, keyName, decode)
+	return err
+}
+
+// GetJSONWithCacheTime 返回所用缓存的原始抓取时间，实际联网时为零。
+func (r *Requester) GetJSONWithCacheTime(ctx context.Context, address string, decode func([]byte) (empty, valid bool)) (time.Time, error) {
+	return r.getJSON(ctx, address, nil, nil, "", decode)
+}
+
+func (r *Requester) getJSON(ctx context.Context, address string, variant *jsonVariant, prepare func(context.Context, *url.URL) (map[string]string, error), keyName string, decode func([]byte) (empty, valid bool)) (time.Time, error) {
+	spec := requestSpec{method: http.MethodGet, address: address, variant: variant, accept: "application/json", limit: jsonLimit(ctx), timeout: 20 * time.Second, prepare: prepare}
 	spec.decode = func(status int, body []byte) (bool, bool, error) {
 		if keyName != "" && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
 			return false, false, &InvalidKeyError{Name: keyName}
@@ -164,8 +179,8 @@ func (r *Requester) GetAuthenticatedJSON(ctx context.Context, address string, pr
 		}
 		return false, false, ErrUnavailable
 	}
-	_, err := r.do(ctx, spec)
-	return err
+	res, err := r.do(ctx, spec)
+	return res.cachedAt, err
 }
 
 // PostForm 在每次出站前重新取表单并压缩。cacheInput 只含决定查询结果的参数。
@@ -222,8 +237,15 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		keyInput += "\x00" + spec.accept
 	}
 	key := cacheKey(keyInput)
+	if spec.variant != nil {
+		key = spec.variant.key
+	}
 	queue, queued := ctx.Value(queueKey{}).(queueRequest)
 	e, hit, failedUntil := r.cache.lookup(ctx, key, background && !queued, spec.decode != nil || spec.binaryCache)
+	if !hit && failedUntil.IsZero() && spec.variant != nil {
+		// 旧版按整个 URL 存储；同一请求的空结果与不存在记录也沿用原有效期。
+		e, hit, _ = r.cache.lookup(ctx, cacheKey(keyInput), false, true)
+	}
 	if !failedUntil.IsZero() {
 		r.hit(ctx)
 		return response{}, &QueuePause{Source: r.cache.source, Reason: "source_unavailable", RetryAt: failedUntil}
@@ -244,21 +266,35 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		if int64(len(e.Body)) > spec.limit {
 			return response{}, failure
 		}
-		_, _, err := spec.decode(e.Status, []byte(e.Body))
-		if err == nil || errors.Is(err, ErrNotFound) {
+		if spec.variant != nil {
+			if spec.variant.use(e.StoredAt, []byte(e.Body)) {
+				r.hit(ctx)
+				return response{}, nil
+			}
+		} else if _, _, err := spec.decode(e.Status, []byte(e.Body)); err == nil || errors.Is(err, ErrNotFound) {
 			r.hit(ctx)
-			return response{}, err
+			return response{cachedAt: e.StoredAt}, err
+		} else {
+			r.cache.warning(ctx)
 		}
-		r.cache.warning(ctx)
 	}
-	deadline := r.cache.now().Add(10 * time.Second)
+	started := r.cache.now()
+	deadline := started.Add(10 * time.Second)
+	spec.recoverMusicRead = r.cache.source == "musicbrainz" && spec.method == http.MethodGet && ctx.Value(musicReadKey{}) == true
+	quickRetry := false
 	var throttled *QueuePause
 	for attempt := 1; ; attempt++ {
 		attemptCtx := ctx
 		cancel := func() {}
-		if throttled != nil {
+		if throttled != nil || quickRetry {
 			remaining := deadline.Sub(r.cache.now())
+			if throttled == nil {
+				remaining = started.Add(spec.timeout).Sub(r.cache.now())
+			}
 			if remaining <= 0 {
+				if throttled == nil {
+					return response{}, errors.Join(failure, ErrTemporaryNetwork)
+				}
 				break
 			}
 			attemptCtx, cancel = context.WithTimeout(ctx, remaining)
@@ -271,6 +307,14 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		}
 		if throttled != nil && expired && err != nil {
 			break
+		}
+		if quickRetry && expired && err != nil {
+			return response{}, errors.Join(failure, ErrTemporaryNetwork)
+		}
+		if errors.Is(err, ErrTemporaryNetwork) && !background && attempt == 1 && r.cache.now().Sub(started) < 2*time.Second {
+			// 快速断线只补发一次，重新排队并与首发共用这次查询的等待预算。
+			quickRetry = true
+			continue
 		}
 		if err != nil || !res.retry {
 			return res, err
@@ -310,6 +354,9 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		}
 		r.cache.fail(key, throttled.RetryAt)
 		return response{}, throttled
+	}
+	if spec.recoverMusicRead {
+		return response{}, errors.Join(failure, throttled)
 	}
 	return response{}, failure
 }
@@ -362,6 +409,9 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 		}
 	}
 	if err := r.limiter.acquire(ctx, background); err != nil {
+		if spec.recoverMusicRead && errors.Is(err, ErrRateLimited) {
+			return response{}, errors.Join(err, &QueuePause{Source: source, Reason: "rate_limited", RetryAt: r.cache.now().Add(SourceRetryDelay(0))})
+		}
 		return response{}, err
 	}
 	held := true
@@ -401,6 +451,14 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 	network := res.retry && res.body == nil && !throttled && attempt == 1
 	if throttled {
 		return res, nil
+	}
+	if spec.recoverMusicRead {
+		if res.temporary || res.status == http.StatusBadGateway || res.status == http.StatusGatewayTimeout {
+			return res, errors.Join(failure, ErrTemporaryNetwork)
+		}
+		if res.retry {
+			return response{}, failure
+		}
 	}
 	result, err := r.decodeResponse(ctx, spec, res, key, background, failure)
 	valid := (!result.retry && err == nil || errors.Is(err, ErrNotFound)) &&
@@ -581,9 +639,10 @@ func (r *Requester) fetchAttempt(ctx context.Context, c caller, request *http.Re
 		attrs := []any{"event", "sources.request.finished", "module", "sources", "message", "外部源请求结束", "source", r.cache.source, "domain", req.URL.Hostname(), "duration_ms", time.Since(started).Milliseconds(), "attempt", attempt}
 		if res.status != 0 {
 			attrs = append(attrs, "status", res.status)
-		} else if res.proxyError != "" {
-			attrs = append(attrs, "error_code", string(res.proxyError))
-		} else {
+		}
+		if res.networkCode != "" {
+			attrs = append(attrs, "error_code", res.networkCode)
+		} else if res.status == 0 {
 			attrs = append(attrs, "error_code", "request_failed")
 		}
 		logger.InfoContext(ctx, "外部源请求结束", attrs...)
@@ -627,17 +686,21 @@ func (r *Requester) checkRedirect(target *url.URL, via []*http.Request) error {
 }
 
 func fetch(client *http.Client, req *http.Request, limit int64, allStatuses bool) response {
+	var sent atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) { sent.Store(info.Err == nil) }}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 	resp, err := client.Do(req)
 	if err != nil {
 		// 地址策略与禁止重定向产生的错误无需重试。
 		var outbound *egress.Error
 		if errors.As(err, &outbound) {
 			if errors.Is(outbound, egress.ErrDenied) {
-				return response{denied: outbound}
+				return response{denied: outbound, networkCode: string(outbound.Code)}
 			}
-			return response{retry: true, proxyError: outbound.Code}
+			return response{retry: true, networkCode: string(outbound.Code), temporary: outbound.Code == egress.CodeProxyUnavailable}
 		}
-		return response{retry: true}
+		code, temporary := networkFailure(err, sent.Load(), false)
+		return response{retry: true, networkCode: code, temporary: temporary}
 	}
 	defer resp.Body.Close()
 	res := response{status: resp.StatusCode, contentType: resp.Header.Get("Content-Type"), retryAfter: resp.Header.Get("Retry-After")}
@@ -667,6 +730,7 @@ func fetch(client *http.Client, req *http.Request, limit int64, allStatuses bool
 			res.body = body
 		} else if resp.StatusCode == http.StatusOK {
 			res.retry = true
+			res.networkCode, res.temporary = networkFailure(err, true, true)
 		}
 	}
 	return res

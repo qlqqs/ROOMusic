@@ -91,6 +91,10 @@ type ToolCallInput struct {
 
 // ToolCallResult 是已结束工具调用的结果。
 type ToolCallResult struct {
+	// WaitedForQuota 表示本次补查因本机额度暂缓，没有消耗一次来源读取机会。
+	WaitedForQuota bool
+	// RetryAt 只在管家登记或推迟一次 MusicBrainz 补查时使用。
+	RetryAt *time.Time
 	// Output 是输出 JSON；没有输出时为 nil。
 	Output json.RawMessage
 	// Truncated 表示输出已被截断。

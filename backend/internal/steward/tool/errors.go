@@ -1,5 +1,7 @@
 package tool
 
+import "time"
+
 // ErrorCode 是调用入口及工具处理器的稳定错误分类。
 type ErrorCode string
 
@@ -18,6 +20,10 @@ const (
 
 // Error 是可由 errors.As 识别并按 Code 区分的调用错误。
 type Error struct {
+	// SourceRetryAt 表示来源读取可补查，零时间使用管家的默认间隔。
+	SourceRetryAt *time.Time `json:"-"`
+	// QuotaResetsAt 是用户在本机的工具额度最早恢复时间，此次请求尚未发往来源。
+	QuotaResetsAt *time.Time `json:"-"`
 	// HTTPStatus 标记管理接口已给出最终响应。
 	HTTPStatus int
 	// Code 是稳定分类。

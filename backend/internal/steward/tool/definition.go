@@ -54,7 +54,9 @@ const SourceMCP = "mcp"
 // Caller 携带入口提供的当前已认证用户与调用来源。
 // 入口负责取得当前用户，工具处理器仍须按 User 限定具体资源的可见范围。
 type Caller struct {
-	CanViewImages bool `json:"-"`
+	// RetryPermit 在后台补查读取缓存或实际联网前复核原调用的权限。
+	RetryPermit   func(context.Context) error `json:"-"`
+	CanViewImages bool                        `json:"-"`
 	attachments   *[]Attachment
 
 	UserValues     map[string]string `json:"-"`

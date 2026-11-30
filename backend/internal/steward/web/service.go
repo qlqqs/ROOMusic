@@ -35,15 +35,16 @@ type EndpointClient func(context.Context, identity.User) (*http.Client, error)
 
 // Service 的客户端和时钟可在包内替换；不向用户暴露源站配置。
 type Service struct {
-	tavilyURL      string
-	tavilyMockHost sources.MockHost
-	settings       SettingsReader
-	secrets        *secret.Store
-	endpointClient EndpointClient
-	logger         *slog.Logger
-	newClient      func(egress.Options) (*http.Client, error)
-	covers         *coverartarchive.Client
-	music          *musicbrainz.Client
+	tavilyURL        string
+	tavilyMockHost   sources.MockHost
+	settings         SettingsReader
+	secrets          *secret.Store
+	endpointClient   EndpointClient
+	logger           *slog.Logger
+	newClient        func(egress.Options) (*http.Client, error)
+	covers           *coverartarchive.Client
+	music            *musicbrainz.Client
+	releaseSnapshots musicbrainz.ReleaseSnapshotReader
 }
 
 // New 装配依赖，不发出请求。
@@ -66,6 +67,11 @@ func (s *Service) WithCovers(client *coverartarchive.Client) *Service {
 
 func (s *Service) WithMusic(client *musicbrainz.Client) *Service {
 	s.music = client
+	return s
+}
+
+func (s *Service) WithReleaseSnapshots(read musicbrainz.ReleaseSnapshotReader) *Service {
+	s.releaseSnapshots = read
 	return s
 }
 

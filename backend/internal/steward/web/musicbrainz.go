@@ -24,37 +24,68 @@ var includesByEntity = map[string][]string{
 func musicError(err error) error {
 	switch {
 	case errors.Is(err, sources.ErrRateLimited):
-		return errors.Join(failure("rate_limited"), err)
+		return musicReadFailure("rate_limited", err)
 	case errors.Is(err, sources.ErrNotFound):
 		return &tool.Error{Code: tool.CodeTargetNotFound, Message: "来源没有这条记录"}
+	case errors.Is(err, sources.ErrIncompleteList):
+		return &tool.Error{Code: "source_incomplete", Message: "MusicBrainz 返回的曲表或版本清单不全，还需补查"}
 	case errors.Is(err, egress.ErrDenied):
 		return failure("egress_denied")
 	case errors.Is(err, sources.ErrUnavailable), errors.Is(err, sources.ErrTryLater):
-		return errors.Join(failure("source_unavailable"), err)
+		return musicReadFailure("source_unavailable", err)
 	default:
 		return err
 	}
 }
 
+func musicReadFailure(code string, err error) error {
+	result := failure(code)
+	var pause *sources.QueuePause
+	switch {
+	case errors.As(err, &pause) && pause.Source == "musicbrainz":
+		result.SourceRetryAt = &pause.RetryAt
+	case errors.Is(err, sources.ErrTemporaryNetwork):
+		result.SourceRetryAt = new(time.Time)
+	}
+	return errors.Join(result, err)
+}
+
 // SearchMusic 查找整理专辑所需的有限音乐实体字段。
 func (s *Service) SearchMusic(ctx context.Context, entity, query string, limit int) (results []Metadata, err error) {
+	found, err := s.searchMusic(ctx, entity, query, limit)
+	return found.Results, err
+}
+
+type musicSearch struct {
+	Results   []Metadata `json:"results"`
+	FromCache bool       `json:"from_cache,omitempty"`
+	FetchedAt *time.Time `json:"fetched_at,omitempty"`
+}
+
+func (s *Service) searchMusic(ctx context.Context, entity, query string, limit int) (result musicSearch, err error) {
 	started := time.Now()
-	defer func() { s.logRequest(ctx, "musicbrainz", s.music.BaseURL(), started, len(results), err) }()
+	defer func() { s.logRequest(ctx, "musicbrainz", s.music.BaseURL(), started, len(result.Results), err) }()
 	if _, ok := includesByEntity[entity]; !ok || strings.TrimSpace(query) == "" || limit < 1 || limit > 10 {
-		return nil, &tool.Error{Code: tool.CodeInvalidInput, Message: "音乐实体、查询词或结果数无效"}
+		return result, &tool.Error{Code: tool.CodeInvalidInput, Message: "音乐实体、查询词或结果数无效"}
 	}
-	entities, err := s.music.Search(ctx, entity, query, limit)
+	var reads musicbrainz.CacheReads
+	entities, err := s.music.WithCacheReads(&reads).Search(ctx, entity, query, limit)
 	if err != nil {
-		return nil, musicError(err)
+		return result, musicError(err)
 	}
-	return projectEntities(entities), nil
+	result.Results = projectEntities(entities)
+	result.FetchedAt = reads.FetchedAt()
+	result.FromCache = result.FetchedAt != nil
+	return result, nil
 }
 
 // MusicDetails 将 MusicBrainz 元数据与可选封面清单分开，不下载图片。
 type MusicDetails struct {
-	Metadata   Metadata `json:"metadata"`
-	NextOffset *int     `json:"next_offset,omitempty"`
-	Covers     []Cover  `json:"covers,omitempty"`
+	FromCache  bool       `json:"from_cache,omitempty"`
+	FetchedAt  *time.Time `json:"fetched_at,omitempty"`
+	Metadata   Metadata   `json:"metadata"`
+	NextOffset *int       `json:"next_offset,omitempty"`
+	Covers     []Cover    `json:"covers,omitempty"`
 }
 
 // GetMusic 仅接受 MBID 和按实体限定的 include 白名单；cover-art 只适用于 release。
@@ -100,15 +131,23 @@ func (s *Service) GetMusic(ctx context.Context, entity, mbid string, include []s
 		inc = append(inc, value)
 	}
 	var response musicbrainz.Entity
+	var reads musicbrainz.CacheReads
+	client := s.music.WithCacheReads(&reads)
 	if entity == "release-group" && slices.Contains(inc, "releases") {
-		response, err = s.music.ReleaseGroupDetails(ctx, strings.ToLower(mbid), true, inc...)
+		response, err = client.ReleaseGroupDetails(ctx, strings.ToLower(mbid), true, inc...)
+	} else if entity == "release" {
+		response, result.FetchedAt, err = client.LookupRelease(ctx, mbid, inc, s.releaseSnapshots)
 	} else {
-		response, err = s.music.Lookup(ctx, entity, mbid, inc)
+		response, err = client.Lookup(ctx, entity, mbid, inc)
 	}
 	if err != nil {
 		return MusicDetails{}, musicError(err)
 	}
-	result = MusicDetails{Metadata: projectMetadata(response)}
+	result.Metadata = projectMetadata(response)
+	if result.FetchedAt == nil {
+		result.FetchedAt = reads.FetchedAt()
+	}
+	result.FromCache = result.FetchedAt != nil
 	if entity == "artist" && slices.Contains(inc, "aliases") {
 		for _, alias := range response.Aliases {
 			result.Metadata.Aliases = append(result.Metadata.Aliases, alias.Name)

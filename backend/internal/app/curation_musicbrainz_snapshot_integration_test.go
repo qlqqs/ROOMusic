@@ -128,6 +128,11 @@ func TestPostgreSQLMusicBrainzReleaseSnapshots(t *testing.T) {
  WHERE source='musicbrainz' AND entity_type='release' AND entity_id=$1`, id); count != 1 {
 					t.Errorf("第 %d 次读取后期望一条快照，实际 %d 条", i+1, count)
 				}
+				saved, stamp, err := clientAt(read.wantTime.Add(time.Minute)).LookupRelease(ctx, id, []string{"recordings"}, gate.VisitMusicBrainzReleaseSnapshots)
+				requireCurationOK(t, err)
+				if stamp == nil || !stamp.Equal(read.wantTime) || saved.Title != fmt.Sprintf("合成发行 %d", read.wantBody) || len(saved.Media) != 1 || len(saved.Media[0].Tracks) != 1 {
+					t.Fatalf("管家读取快照的曲表或原始日期有误：%s，%v", saved.Title, stamp)
+				}
 			}
 			wantCalls := int32(len(tc.reads))
 			if tc.cache {

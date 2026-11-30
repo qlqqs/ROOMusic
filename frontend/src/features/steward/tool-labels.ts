@@ -65,8 +65,11 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { isUuid } from "../../shared/lib/ids";
+import { formatDate, formatDateTime } from "../../shared/lib/time";
 import type { PlanItemDTO } from "./api/decoders";
 import type { StewardDataScope } from "./context/host";
+import { isMusicRead, musicRetryAt, musicRetryFailedCode, musicRetryPendingCode } from "./music-retry";
 import { NATIVE_SEARCH } from "./run/reduce";
 
 // 过程条目的显示：工具的中文名称、图标，以及从输入与输出里取“主要参数”和“结果”的规则（工具清单见后端合同第 3 节）。
@@ -210,7 +213,11 @@ function resultCountOf(output: unknown, unit: string): string | undefined {
   return list === null ? undefined : `${list.length.toLocaleString("zh-CN")} ${unit}`;
 }
 
-const musicEntities: Readonly<Record<string, string>> = { artist: "艺人", release: "版本", "release-group": "专辑", recording: "录音" };
+const musicEntities: Readonly<Record<string, string>> = { artist: "艺人", release: "版本", "release-group": "专辑", release_group: "专辑", recording: "录音" };
+const musicFields: Readonly<Record<string, string>> = {
+  "artist-credits": "艺人署名", releases: "版本清单", "release-groups": "专辑清单", recordings: "曲目和录音",
+  labels: "厂牌", "cover-art": "封面", media: "各碟曲表", discids: "光盘编号", isrcs: "录音编号", aliases: "别名",
+};
 
 /** search_music_metadata：“专辑：查询词”。 */
 function musicQueryOf(input: unknown): string | undefined {
@@ -220,9 +227,17 @@ function musicQueryOf(input: unknown): string | undefined {
   return entity === undefined ? query : `${entity}：${query}`;
 }
 
-/** get_music_metadata：结果的标题或名字，没有时是条目的种类。 */
+/** 查到条目后显示名称，等待结果时用编号区分不同的请求。 */
 function musicEntryOf(input: unknown, output: unknown): string | undefined {
-  return stringField(output, "title") ?? stringField(output, "name") ?? musicEntities[stringField(input, "entity") ?? ""];
+  const entry = isRecord(output) && isRecord(output["metadata"]) ? output["metadata"] : output;
+  const name = stringField(entry, "title") ?? stringField(entry, "name");
+  const entity = musicEntities[stringField(input, "entity") ?? ""];
+  const target = name ?? [entity, stringField(input, "mbid")].filter(Boolean).join(" ");
+  const include = isRecord(input) ? input["include"] : undefined;
+  const fields = Array.isArray(include) ? include.map((field: unknown) => typeof field === "string" ? musicFields[field] : undefined).filter(Boolean) : [];
+  const offset = isRecord(input) ? input["offset"] : undefined;
+  const page = typeof offset === "number" && offset > 0 ? `从第 ${offset + 1} 项起` : undefined;
+  return [target, fields.join("、"), page].filter(Boolean).join(" · ") || undefined;
 }
 
 const searchResultsOf = (_input: unknown, output: unknown) => resultCountOf(output, "条结果");
@@ -485,7 +500,39 @@ export function toolArgumentOf(name: string, input: unknown, output: unknown): s
 }
 
 /** 搜索结果里的来源（web_search 与模型自带搜索）：标题与地址；标题可能为空，没有可用地址的项不列。 */
-export function toolSourcesOf(name: string, output: unknown): { title: string; url: string }[] {
+export function toolSourcesOf(name: string, output: unknown, input?: unknown): { title: string; url: string }[] {
+  if (isMusicRead(name) && isRecord(output) && output["retried"] === true) {
+    const kind = stringField(input, "entity");
+    if (kind === undefined || !Object.hasOwn(musicEntities, kind)) return [];
+    let entity = kind === "release_group" ? "release-group" : kind;
+    const metadata = output["metadata"];
+    let entries = name === "get_music_metadata" ? [metadata] : output["results"];
+    if (entity === "release-group" && isRecord(metadata) && Array.isArray(metadata["releases"])) {
+      entity = "release";
+      entries = metadata["releases"];
+    }
+    if (!Array.isArray(entries)) return [];
+    const links = [];
+    for (const entry of entries) {
+      const id = stringField(entry, "mbid");
+      if (!isUuid(id)) continue;
+      const parts = [stringField(entry, "title") ?? stringField(entry, "name") ?? id, stringField(entry, "date"), stringField(entry, "country")];
+      if (entity === "release" && isRecord(entry)) {
+        const media = Array.isArray(entry["media"]) ? entry["media"] : [];
+        for (const disc of media) {
+          const count = isRecord(disc) ? disc["track_count"] : undefined;
+          const detail = [stringField(disc, "format"), typeof count === "number" && `${count} 首`].filter(Boolean).join(" ");
+          if (detail) parts.push(detail);
+        }
+        if (media.length === 0 && typeof entry["track_count"] === "number") parts.push(`${entry["track_count"]} 首`);
+        const barcode = stringField(entry, "barcode");
+        if (barcode) parts.push(`条码 ${barcode}`);
+      }
+      const title = parts.filter(Boolean).join(" · ");
+      links.push({ title, url: `https://musicbrainz.org/${entity}/${id}` });
+    }
+    return links;
+  }
   if ((name !== "web_search" && name !== NATIVE_SEARCH) || !isRecord(output) || !Array.isArray(output["results"])) return [];
   const sources: { title: string; url: string }[] = [];
   for (const result of output["results"] as unknown[]) {
@@ -509,7 +556,12 @@ export function toolCountOf(name: string, input: unknown, output: unknown): stri
 
 /** 成功的工具调用右侧的说明：改动类工具的结果（“已收藏”“3 首”），其余是数量；都没有时是 null。 */
 export function toolResultOf(name: string, input: unknown, output: unknown): string | null {
-  return toolLabels[name]?.result?.(input, output) ?? toolCountOf(name, input, output);
+  const result = toolLabels[name]?.result?.(input, output) ?? toolCountOf(name, input, output);
+  if (!isMusicRead(name) || !isRecord(output)) return result;
+  const fetched = stringField(output, "fetched_at");
+  const saved = output["from_cache"] === true && fetched !== undefined ? `使用 ${formatDate(fetched)} 保存的资料` : null;
+  const retry = output["retried"] === true ? "补查完成" : null;
+  return [retry, result, saved].filter(Boolean).join(" · ") || null;
 }
 
 /** 读文件读到的图片（文件夹图片或音频内嵌封面）：缩略图接口所需的根与根内路径；没有图片时是 null。 */
@@ -578,9 +630,16 @@ const failurePhrases: Readonly<Record<string, string>> = {
   fetch_failed: "没能读取",
   rate_limited: "请求太频繁",
   source_unavailable: "资料来源暂时不可用",
+  source_incomplete: "来源返回的曲表或版本清单不全",
+  [musicRetryPendingCode]: "等待后台补查",
+  [musicRetryFailedCode]: "自动补查已结束，资料仍待核实",
 };
 
 /** 失败的工具调用右侧的短语。 */
-export function toolFailureOf(errorCode: string | null): string {
+export function toolFailureOf(errorCode: string | null, output?: unknown): string {
+  if (errorCode === musicRetryPendingCode) {
+    const at = musicRetryAt(output);
+    if (at !== undefined) return `预计 ${formatDateTime(at)} 补查`;
+  }
   return (errorCode === null ? undefined : failurePhrases[errorCode]) ?? "失败";
 }
