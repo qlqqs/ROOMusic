@@ -9,7 +9,8 @@
 
 <p align="center">
   <strong>Your private AI music steward and streaming server</strong><br>
-  Compare the original and remastered editions of an album on your own server, let the AI steward fill in what's missing, and undo any change item by item. When you listen, the server tunes the sound separately for your phone and your living-room speakers.
+  Compare the original and remastered editions of an album on your own server, let the AI steward fill in what's missing, and undo any change item by item. When you listen, the server tunes the sound separately for your phone and your living-room speakers.<br>
+  Your music files stay read-only: curation lives in ROOMusic's own database and never writes tags back, moves, renames or deletes files.
 </p>
 
 <p align="center">
@@ -134,7 +135,7 @@ LAN devices are enabled by the admin, who also decides whether members share the
 ### Household and administration
 
 - One admin curates the library, adds members and resets their passwords; each member has their own history, favorites, playlists and 1–5 star ratings
-- Scans music folders read-only, optionally on a schedule
+- Music folders are mounted read-only, so scanning and curation never touch your files; scans can run on a schedule
 - Daily database backups, plus backups before upgrades and downgrades; back up now, download, and set retention from the web app
 - An admin who forgets their own password can reset it with a command on the server
 
