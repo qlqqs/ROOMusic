@@ -149,9 +149,6 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_values v SET withdrawn_by=$2 WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($3='' OR release_id=nullif($3,'')::uuid)`, record.ID, id, release); err != nil {
 		return out, err
 	}
-	if err = refreshCorrectionGroups(ctx, tx, changedIDs, false, ""); err != nil {
-		return out, err
-	}
 	if err = refreshCorrectionFieldOwners(ctx, tx, []string{record.ID}, release); err != nil {
 		return out, err
 	}

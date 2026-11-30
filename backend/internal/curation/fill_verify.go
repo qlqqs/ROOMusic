@@ -68,7 +68,6 @@ var fillNote = regexp.MustCompile(`\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[
 const FillNoiseWords = "FLAC|ALAC|MP3|WAV|APE|WEB-DL|WEB|CD-Rip|Hi-Res|Release|kbps|[0-9]+(?:[.][0-9]+)?(?:kbps|bit|kHz)"
 
 var fillNoiseToken = regexp.MustCompile(`(?i)^(?:` + FillNoiseWords + `)$`)
-var fillNoise = regexp.MustCompile(`(?i)(?:^|\s+)(?:` + FillNoiseWords + `)$`)
 var fillVersion = regexp.MustCompile(`(?i)deluxe|edition|remaster|single|\b(?:ep|live|instrumental|remix|acoustic|edit|version|mix)\b|豪华版|豪華版|限定|初回|周年|特典`)
 var roleMarker = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:cv|vo|vocal|feat|ft|featuring|with)(?:$|[^a-z])`)
 
@@ -95,7 +94,7 @@ var fillDateDigits = regexp.MustCompile(`[0-9]+`)
 var fillISRCToken = regexp.MustCompile(`[A-Za-z0-9-]+`)
 
 func FillFieldNames() []string {
-	return slices.Concat(fillAlbumFields, fillTrackFields, []string{"group", "alias", "lyricist", "composer", "arranger", "conductor", "performer", "producer"})
+	return slices.Concat(fillAlbumFields, fillTrackFields, []string{"alias", "lyricist", "composer", "arranger", "conductor", "performer", "producer"})
 }
 
 func fillArtist(field string) bool {
@@ -120,16 +119,6 @@ func fillDashIndexes(s string, notes [][]int) [][]int {
 		outer = append(outer, d)
 	}
 	return outer
-}
-
-func fillDashParts(s string) []string {
-	var parts []string
-	start := 0
-	for _, d := range fillDashIndexes(s, fillNote.FindAllStringIndex(s, -1)) {
-		parts = append(parts, s[start:d[0]])
-		start = d[1]
-	}
-	return append(parts, s[start:])
 }
 
 // 标题以完整的最外层括注为单位，避免改动版本或署名括注里的文字。
@@ -224,8 +213,6 @@ func fillValues(source, field string, filename bool, artists []string, artistSep
 					values = append(values, left)
 				}
 			}
-		} else if field == "group" {
-			values = append(values, fillDashParts(base)...)
 		}
 	}
 	for i := range values {
@@ -244,11 +231,6 @@ func fillValues(source, field string, filename bool, artists []string, artistSep
 		}
 		if fillTitle(field) {
 			values = append(values, removeFillTitleNoise(v))
-			continue
-		}
-		if field == "group" {
-			clean := strings.TrimSpace(fillNote.ReplaceAllString(v, ""))
-			values = append(values, clean, strings.TrimSpace(fillNoise.ReplaceAllString(clean, "")))
 		}
 	}
 	return values
@@ -340,7 +322,6 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 	lookup := map[string]fileRef{}
 	type directoryMember struct{ dir, release string }
 	directories := map[directoryMember]fileRef{}
-	first := map[string]fileRef{}
 	var directoryFile FillFile
 	refs := make([]fileRef, len(fields))
 	primaryArtists := map[string]metadata.PrimaryArtistCounts{}
@@ -354,11 +335,7 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 			}
 			lookup[f.ID] = fileRef{r, f}
 			dir := path.Dir(f.Path)
-			ref := fileRef{r, &directoryFile}
-			directories[directoryMember{dir, r.ID}] = ref
-			if first[dir].release == nil {
-				first[dir] = ref
-			}
+			directories[directoryMember{dir, r.ID}] = fileRef{r, &directoryFile}
 		}
 		primaryArtists[r.ID] = counts
 	}
@@ -392,15 +369,12 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 		ref := lookup[p.Source.File]
 		if dir := p.Source.Directory; dir != "" {
-			if !slices.Contains(item.Directories, dir) || first[dir].release == nil {
+			if !slices.Contains(item.Directories, dir) {
 				checks[i].Reason = "unknown_source_directory"
 				continue
 			}
 			ref = directories[directoryMember{dir, p.Target}]
-			if p.Field == "group" && p.Target == dir {
-				ref = first[dir]
-			}
-			if ref.release == nil || p.Field == "group" && p.Target != dir {
+			if ref.release == nil {
 				checks[i].Reason = "invalid_source"
 				continue
 			}
@@ -417,8 +391,6 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 			checks[i].Scan = r.Scan[p.Field]
 		case slices.Contains(fillTrackFields, p.Field) && p.Target == f.ID:
 			checks[i].Scan = f.Scan[p.Field]
-		case p.Field == "group" && (p.Source.Directory != "" || p.Target == path.Dir(f.Path)):
-			checks[i].Scan = r.Scan["album"]
 		default:
 			checks[i].Reason = "invalid_target_or_field"
 			continue

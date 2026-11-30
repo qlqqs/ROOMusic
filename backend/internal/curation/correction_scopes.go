@@ -13,7 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 )
 
-const correctionOwned = `v.withdrawn_by IS NULL AND EXISTS(SELECT FROM curation_correction_scopes s
+const correctionOwned = `v.field<>'group' AND v.withdrawn_by IS NULL AND EXISTS(SELECT FROM curation_correction_scopes s
  WHERE (s.directory_key,s.operation_id,s.source_digest)=(v.directory_key,v.operation_id,v.source_digest)
  AND v.release_id=ANY(s.release_ids))`
 
@@ -136,7 +136,7 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 			return err
 		}
 	}
-	if err := refreshInvalidatedCorrectionOwners(ctx, tx, owners); err != nil {
+	if err := refreshCorrectionFieldOwners(ctx, tx, owners, ""); err != nil {
 		return err
 	}
 	if err := governance.RefreshFieldLayers(ctx, tx, slices.Sorted(maps.Keys(changed))); err != nil {
@@ -155,26 +155,6 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 		}
 	}
 	return requeueCorrectionChanges(ctx, tx, before, after)
-}
-
-func refreshInvalidatedCorrectionOwners(ctx context.Context, tx *sql.Tx, owners []string) error {
-	if len(owners) == 0 {
-		return nil
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT release_id::text FROM curation_correction_values WHERE operation_id=ANY($1::uuid[]) AND field='group' AND withdrawn_by IS NULL`, owners)
-	if err != nil {
-		return err
-	}
-	ids, err := correctionIDs(rows)
-	if err != nil {
-		return err
-	}
-	if len(ids) > 0 {
-		if err := refreshCorrectionGroups(ctx, tx, ids, false, ""); err != nil {
-			return err
-		}
-	}
-	return refreshCorrectionFieldOwners(ctx, tx, owners, "")
 }
 
 // PruneCorrectionScopes 在最后一个成员也已不可见时撤下该范围和依赖它的操作。
@@ -206,7 +186,7 @@ func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := refreshInvalidatedCorrectionOwners(ctx, tx, owners); err != nil {
+	if err := refreshCorrectionFieldOwners(ctx, tx, owners, ""); err != nil {
 		return err
 	}
 	if err := governance.RefreshFieldLayers(ctx, tx, changed); err != nil {

@@ -18,6 +18,7 @@ export function operationOriginLabel(origin: OperationOriginDTO | null | undefin
 
 // 外部源的显示名：已知的内置源写名字，其他的写标识本身（标识来自后端的声明，不是用户输入）。
 const sourceNames: Record<string, string> = {
+  local_tracks: "本地曲目",
   musicbrainz: "MusicBrainz",
   coverartarchive: "Cover Art Archive",
   lrclib: "LRCLIB",

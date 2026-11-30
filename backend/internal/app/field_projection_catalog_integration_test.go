@@ -68,34 +68,24 @@ func TestPostgreSQLFieldProjectionMergeTriggers(t *testing.T) {
 }
 
 func TestPostgreSQLFieldProjectionGroupTriggers(t *testing.T) {
-	f := newConfiguredCorrectionGroupFixture(t)
-	app := f.application
-	a, b := seedCorrectionGroupPair(t, f, correctionGroupKey, correctionGroupArtist)
-	// 两版扫描名均不同于模型入口名，撤销时可观测程序层是否恢复。
-	a.title = "独立现场名称 (Deluxe Edition)"
-	b.title = "独立选集名称 (Anniversary Edition)"
-	for _, r := range []correctionGroupRelease{a, b} {
-		mustExec(t, app, `UPDATE releases SET title=$2 WHERE id=$1`, r.id, r.title)
+	f := newCurationFixture(t)
+	f.enable(t)
+	a, b := seedLocalAlbumPair(t, f)
+	checkNames := func(t *testing.T) {
+		t.Helper()
+		for _, version := range []localAlbumVersion{a, b} {
+			album := projectedField{version.id, "", "album_title"}
+			album.requireNoLayer(t, f.application, "model")
+			album.requireLayer(t, f.application, expectedFieldLayer{"program", version.album, true, true})
+			projectedField{version.id, "", "title"}.requireDisplay(t, f.application, "scan", version.title)
+		}
 	}
-	refreshFixtureLayers(t, app, a.id, b.id)
-	t.Run("join", func(t *testing.T) {
-		completeCorrectionGroupPair(t, f, a, b)
-		requireCorrectionGroup(t, f, b, a.group)
-		for _, r := range []correctionGroupRelease{a, b} {
-			projectedField{r.id, "", "album_title"}.requireLayer(t, app, expectedFieldLayer{"model", correctionGroupKey, true, true})
-			projectedField{r.id, "", "title"}.requireDisplay(t, app, "scan", r.title)
-		}
-	})
-	t.Run("revert", func(t *testing.T) {
-		f.undo(t, correctionGroupMoveID(t, f, b))
-		requireCorrectionGroup(t, f, b, b.group)
-		for i, r := range []correctionGroupRelease{a, b} {
-			projected := projectedField{r.id, "", "album_title"}
-			projected.requireNoLayer(t, app, "model")
-			projected.requireLayer(t, app, expectedFieldLayer{"program", []string{"独立现场名称", "独立选集名称"}[i], true, true})
-			projectedField{r.id, "", "title"}.requireDisplay(t, app, "scan", r.title)
-		}
-	})
+	requireCurationOK(t, f.writer.ReconcileLocalAlbumGroups(t.Context()))
+	requireLocalAlbumGroup(t, f, b, a.group)
+	checkNames(t)
+	f.undo(t, localAlbumJoinID(t, f, b))
+	requireLocalAlbumGroup(t, f, b, b.group)
+	checkNames(t)
 }
 
 func TestPostgreSQLFieldProjectionArtworkAndLyrics(t *testing.T) {

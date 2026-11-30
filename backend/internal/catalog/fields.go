@@ -304,5 +304,5 @@ var additionalFieldLabels = map[string]string{
 	"first_release_date": "首发日期", "country": "地区", "status": "发行状态", "packaging": "包装", "language": "语言",
 	"script": "文字", "release_group_title": "发行组标题", "media_formats": "碟格式", "disc_ids": "碟 ID",
 	"artwork": "封面", "role_credits": "角色署名", "track_number": "曲号", "disc_number": "碟号", "duration_ms": "时长",
-	"lyrics": "歌词", "isrc": "ISRC", "recording_title": "录音标题", "works": "作品", "group": "归组", "alias": "别名",
+	"lyrics": "歌词", "isrc": "ISRC", "recording_title": "录音标题", "works": "作品", "group": "共同专辑名（已停用）", "alias": "别名",
 }

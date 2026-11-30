@@ -257,6 +257,7 @@ describe("自动整理的记录（M7 A）", () => {
 
   it("来源标签带来源标识；标识缺失时只写“自动整理”", () => {
     expect(operationOriginLabel({ source: "curation", provider_kind: "source", provider: "musicbrainz", basis: "条码一致" })).toBe("自动整理 · MusicBrainz");
+    expect(operationOriginLabel({ source: "curation", provider_kind: "source", provider: "local_tracks" })).toBe("自动整理 · 本地曲目");
     expect(operationOriginLabel({ source: "curation" })).toBe("自动整理");
   });
 

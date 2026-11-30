@@ -11,7 +11,7 @@ import (
 
 type ReleaseSummary struct {
 	AlbumTitle      string          `json:"album_title"`
-	GroupTitle      *string         `json:"group_title"`
+	GroupTitle      *string         `json:"group_title"` // v1 兼容字段，始终返回 null。
 	Edition         *string         `json:"edition"`
 	AlbumTypes      []string        `json:"album_types"`
 	ID              string          `json:"id"`

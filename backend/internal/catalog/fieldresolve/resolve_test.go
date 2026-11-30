@@ -58,7 +58,7 @@ func requireDisplay(t *testing.T, rows fr.Rows, field, layer, value string) fr.L
 func TestResolveContractFieldLayers(t *testing.T) {
 	standard := []string{fr.Manual, fr.Model, fr.Scan, fr.External, fr.Program}
 	localFirst := []string{fr.Manual, fr.Scan, fr.External}
-	albumName := []string{fr.Manual, fr.Model, fr.Program}
+	albumName := []string{fr.Manual, fr.Program}
 	media := []string{fr.Manual, fr.Model, fr.Scan}
 	credits := []string{fr.Manual, fr.Model, fr.Program, fr.Scan, fr.External}
 	textValues := []string{`"人工文字"`, `"模型文字"`, `"扫描文字"`, `"外部文字"`, `"程序文字"`}
@@ -84,7 +84,7 @@ func TestResolveContractFieldLayers(t *testing.T) {
 		showOnly string
 	}{
 		{fr.Release, "title", standard, textValues, ""},
-		{fr.Release, "album_title", albumName, []string{`"人工显示名"`, `"模型入口标题"`, `"程序显示名"`}, ""},
+		{fr.Release, "album_title", albumName, []string{`"人工显示名"`, `"程序显示名"`}, ""},
 		{fr.Release, "album_artist", standard, textValues, ""},
 		{fr.Release, "year", standard, []string{`2026`, `2025`, `2024`, `2023`, `2022`}, ""},
 		{fr.Release, "release_date", standard, dateValues, ""},

@@ -13,13 +13,14 @@ func TestResolveAlbumTitlePrecedence(t *testing.T) {
 		candidate("album_title", fr.Manual, `"人工显示名 (Deluxe Edition)"`),
 		candidate("title", fr.Manual, `"人工完整名 - Single"`),
 		candidate("group_title", fr.Model, `"模型入口标题 - EP"`),
-		candidate("group", fr.Model, `"仅用于识别的归组线索"`),
+		candidate("group", fr.Model, `"旧目录归组键"`),
+		candidate("album_title", fr.Model, `"旧入口标题"`),
 		candidate("title", fr.Scan, `"远处的灯 (Deluxe Edition) - Single"`),
 	}
 	for i, tc := range []struct{ name, layer, value string }{
 		{"manual_album_title", fr.Manual, `"人工显示名 (Deluxe Edition)"`},
 		{"manual_full_title", fr.Manual, `"人工完整名 - Single"`},
-		{"model_group_entry_title", fr.Model, `"模型入口标题 - EP"`},
+		{"legacy_group_title_ignored", fr.Program, `"远处的灯"`},
 		{"program_strips_suffixes", fr.Program, `"远处的灯"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -28,7 +29,9 @@ func TestResolveAlbumTitlePrecedence(t *testing.T) {
 			if tc.layer == fr.Program && row.Source != "album_display" {
 				t.Errorf("程序显示名的来源为 %q，期望 album_display", row.Source)
 			}
-			requireDisplay(t, rows, "group", "", "")
+			if len(rowsFor(rows, "group")) != 0 {
+				t.Fatal("旧归组字段进入了专辑取值")
+			}
 		})
 	}
 }

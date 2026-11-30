@@ -26,7 +26,7 @@ const (
 
 // GroupChangeRequest 是一次已校验的归组请求：Action 是 join 或 detach，join 时 GroupID 是目标组（小写 UUID）。
 type GroupChangeRequest struct {
-	Correction       *CorrectionGroupEvidence
+	LocalEvidence    *LocalAlbumGroupEvidence
 	ReleaseID        string // 小写 UUID
 	ExpectedRevision int64
 	Action           string
@@ -58,18 +58,18 @@ type groupRecordState struct {
 	GroupTitle string `json:"group_title"`
 }
 
-// CorrectionGroupEvidence 绑定成员与目标入口中用作依据的两条模型修正值。
-type CorrectionGroupEvidence struct {
-	Key           string `json:"correction_key"`
-	AnchorID      string `json:"anchor_release_id"`
-	MemberValueID int64  `json:"member_value_id"`
-	AnchorValueID int64  `json:"anchor_value_id"`
+// LocalAlbumGroupEvidence 记录归组时用来对照的发行，以及同位核对通过的曲目数。
+type LocalAlbumGroupEvidence struct {
+	AnchorReleaseID  string `json:"anchor_release_id"`
+	MatchedTracks    int    `json:"matched_tracks"`
+	IdentifiedTracks int    `json:"identified_tracks"`
 }
 
 type groupAfterState struct {
-	*CorrectionGroupEvidence
 	groupRecordState
-	Action string `json:"action"`
+	Action        string                   `json:"action"`
+	LocalEvidence *LocalAlbumGroupEvidence `json:"local_album_evidence,omitempty"`
+	LegacyKey     string                   `json:"correction_key,omitempty"`
 }
 
 // lockGroups 按 UUID 顺序锁住这些组行（不存在的组不会出现在结果里），返回存在的组。所有会锁多个组的操作都用同一个顺序，
@@ -138,6 +138,16 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 			if !existing[target] {
 				return operations.Outcome{}, operations.NotFound("group_not_found", "目标专辑不存在")
 			}
+			if request.LocalEvidence != nil {
+				// 等候组行锁时可能刚有用户收藏或评分；在同一把锁内再读一次。
+				var saved bool
+				if err := tx.QueryRowContext(ctx, `SELECT `+releasesql.SavedAlbumGroup+` FROM release_groups WHERE id=$1`, current).Scan(&saved); err != nil {
+					return operations.Outcome{}, err
+				}
+				if saved {
+					return operations.Outcome{}, operations.Conflict("nothing_to_apply", "原专辑入口已有收藏、评分或指定的默认版本")
+				}
+			}
 			members, err := visibleMembersExcept(ctx, tx, target, request.ReleaseID)
 			if err != nil {
 				return operations.Outcome{}, err
@@ -185,7 +195,7 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 				return projections.RefreshGroups(ctx, tx, request.ReleaseID, []string{current, target})
 			},
 			Before: groupRecordState{GroupID: current, GroupTitle: currentTitle},
-			After:  groupAfterState{request.Correction, groupRecordState{GroupID: target, GroupTitle: targetTitle}, request.Action},
+			After:  groupAfterState{groupRecordState: groupRecordState{GroupID: target, GroupTitle: targetTitle}, Action: request.Action, LocalEvidence: request.LocalEvidence},
 			Response: GroupChangeResult{
 				ReleaseID: strings.ToLower(request.ReleaseID), GroupID: target, PreviousGroupID: current,
 				Revision: locked.revision + 1, OperationID: operationID,

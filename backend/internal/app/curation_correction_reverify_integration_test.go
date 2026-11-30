@@ -33,6 +33,7 @@ func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 	unverifiedEdition := curation.FillField{Target: release, Field: "edition", Value: "合成限量版", Source: location}
 	raw, err := json.Marshal([]curation.FillCheck{
 		{FillField: labelField, Reason: "unsupported_transformation"},
+		{FillField: curation.FillField{Target: directory, Field: "group", Value: "夜潮", Source: location}, Accepted: true},
 		{FillField: mediumField, Accepted: true, Different: true, Scan: "cd"},
 		{FillField: unverifiedEdition, Reason: "value_not_in_quote"},
 	})
@@ -67,6 +68,7 @@ func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
 		WHERE directory_key=$1 AND status='done' AND verify_version=$2 AND attempts=2 AND operation_id<>$3
 		AND run_id IS NULL AND redo_requested_at IS NULL AND finished_at='2026-01-01T00:00:00Z'
+		AND jsonb_array_length(result)=3
 		AND result @> '[{"field":"label","accepted":true,"different":true},{"field":"medium","accepted":true,"different":false},
 			{"field":"edition","accepted":false,"unverified":true,"reason":"value_not_in_quote"}]'`,
 		item.ID, curation.FillVerifyVersion, oldOwner)

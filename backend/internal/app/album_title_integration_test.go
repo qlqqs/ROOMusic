@@ -125,38 +125,23 @@ func TestPostgreSQLAlbumTitleCompletedWithoutEdition(t *testing.T) {
 	requireAlbumTitleRelease(t, f, id, albumTitleFields{title, title, "", nil})
 }
 
-func TestPostgreSQLAlbumTitleModelGroupAndManualTitle(t *testing.T) {
-	f := newConfiguredCorrectionGroupFixture(t)
-	const groupTitle = "纸屿来信"
-	seed := func(edition, title string) correctionGroupRelease {
-		t.Helper()
-		id, track := seedCorrectionRelease(t, f.application, f.rootID, edition+"/"+groupTitle, title)
-		mustExec(t, f.application, `UPDATE releases SET album_artist=$2 WHERE id=$1`, id, correctionGroupArtist)
-		groupID, _, _ := f.state(t, id)
-		return correctionGroupRelease{id, groupID, track, groupTitle, edition, title}
+func TestPostgreSQLAlbumTitleLocalGroupAndManualTitle(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	a, b := seedLocalAlbumPair(t, f)
+	requireCurationOK(t, f.writer.ReconcileLocalAlbumGroups(t.Context()))
+	requireLocalAlbumGroup(t, f, b, a.group)
+	entry := albumTitleRepresentative(t, f, a.group)
+	if entry.ReleaseCount != 2 || entry.Representative.GroupTitle != nil {
+		t.Fatalf("入口应有两个版本且仅通过 album_title 显示专辑名，实际 %+v", entry)
 	}
-	a := seed("Deluxe Edition", "纸屿来信现场 (Deluxe Edition)")
-	b := seed("Anniversary Edition", "纸屿来信选集 (Anniversary Edition)")
-	completeCorrectionGroupPair(t, f, a, b)
-
-	groupID, _, _ := f.state(t, a.id)
-	requireCorrectionGroup(t, f, b, groupID)
-	entry := albumTitleRepresentative(t, f, groupID)
-	if entry.ReleaseCount != 2 {
-		t.Fatalf("模型归组入口的发行数为 %d，期望 2", entry.ReleaseCount)
-	}
-	representative, ok := map[string]correctionGroupRelease{a.id: a, b.id: b}[entry.Representative.ID]
-	if !ok {
-		t.Fatalf("模型归组入口的代表发行 %s 不在合成发行中", entry.Representative.ID)
-	}
-	if entry.Representative.GroupTitle == nil || *entry.Representative.GroupTitle != groupTitle {
-		t.Errorf("模型归组入口缺少 group_title=%q，实际 %+v", groupTitle, entry.Representative)
-	}
-	requireAlbumTitleFields(t, "/api/v1/release-groups representative", representative.id, entry.Representative,
-		albumTitleFields{representative.title, groupTitle, representative.edition, nil})
-
-	_, revision, _ := f.state(t, representative.id)
-	manualTitle := "人工专辑名 (" + representative.edition + ")"
-	f.correct(t, representative.id, int(revision), map[string]any{"title": setChange(manualTitle)})
-	requireAlbumTitleRelease(t, f, representative.id, albumTitleFields{manualTitle, manualTitle, representative.edition, nil})
+	requireAlbumTitleFields(t, "/api/v1/release-groups representative", a.id, entry.Representative,
+		albumTitleFields{a.title, a.album, a.edition, nil})
+	_, revision, _ := f.state(t, a.id)
+	manualTitle := "人工专辑名 (" + a.edition + ")"
+	f.correct(t, a.id, int(revision), map[string]any{"title": setChange(manualTitle)})
+	requireAlbumTitleRelease(t, f, a.id, albumTitleFields{manualTitle, manualTitle, a.edition, nil})
+	requireCurationOK(t, f.writer.ReconcileLocalAlbumGroups(t.Context()))
+	requireLocalAlbumGroup(t, f, b, a.group)
+	requireAlbumTitleRelease(t, f, b.id, albumTitleFields{b.title, b.album, b.edition, nil})
 }

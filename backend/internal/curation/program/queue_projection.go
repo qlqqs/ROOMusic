@@ -83,7 +83,7 @@ func (w *Worker) refreshQueueProjection(ctx context.Context) error {
 	if err = w.writer.PruneCorrectionScopes(ctx); err != nil {
 		return err
 	}
-	if err := w.writer.ReconcileCorrectionGroups(ctx); err != nil {
+	if err := w.writer.ReconcileLocalAlbumGroups(ctx); err != nil {
 		return err
 	}
 	return w.refreshArtists(ctx, nil)
@@ -105,7 +105,7 @@ func (w *Worker) refreshReleaseQueue(ctx context.Context, releaseID string) erro
 	if err := w.projectReleasePage(ctx, []catalog.CurationCursor{row}, opts); err != nil {
 		return err
 	}
-	if err := w.writer.RefreshReleaseCorrectionGroups(ctx, releaseID); err != nil {
+	if err := w.writer.RefreshReleaseLocalAlbumGroups(ctx, releaseID); err != nil {
 		return err
 	}
 	artists, err := w.creditedTargets(ctx, "release_id", []string{releaseID})

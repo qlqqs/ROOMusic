@@ -44,7 +44,7 @@ func TestResolveModelCluesAreLocalOnly(t *testing.T) {
 		kind  fr.ObjectType
 		field string
 	}{
-		{fr.Release, "group"}, {fr.Release, "alias"}, {fr.Track, "alias"},
+		{fr.Release, "alias"}, {fr.Track, "alias"},
 	} {
 		t.Run(string(tc.kind)+"/"+tc.field, func(t *testing.T) {
 			rows := fr.Resolve(observedObject(tc.kind, tc.field), []fr.Candidate{

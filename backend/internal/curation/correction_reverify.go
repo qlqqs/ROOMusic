@@ -86,6 +86,8 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	if err = json.Unmarshal(result, &answers); err != nil {
 		return false, err
 	}
+	// 升级前保存的目录归组名只留作历史，复核时跳过。
+	answers = slices.DeleteFunc(answers, func(a FillCheck) bool { return a.Field == "group" })
 	// 解码时已丢弃的非法键或短编号不能从还原后的出处重新解析。
 	for i := range answers {
 		a := &answers[i]

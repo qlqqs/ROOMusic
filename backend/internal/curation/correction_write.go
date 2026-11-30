@@ -69,11 +69,11 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			}
 			_, member := files[c.Source.File]
 			if dir := c.Source.Directory; dir != "" {
-				member = directories[dir] && (c.Target == r.ID || c.Field == "group" && c.Target == dir)
+				member = directories[dir] && c.Target == r.ID
 			}
 			if c.Unverified {
 				_, track := files[c.Target]
-				member = c.Target == r.ID || track || c.Field == "group" && directories[c.Target]
+				member = c.Target == r.ID || track
 			}
 			if !member || !c.Accepted && !c.Unverified {
 				continue
@@ -293,7 +293,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if err = requeueCorrectionChanges(ctx, tx, beforeEvidence, afterEvidence); err != nil {
 		return err
 	}
-	if err = refreshCorrectionGroups(ctx, tx, ids, true, completion.batch); err != nil {
+	if err = refreshLocalAlbumGroups(ctx, tx, ids); err != nil {
 		return err
 	}
 	return updateCorrectionGate(ctx, tx)
@@ -321,7 +321,7 @@ func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, previous, curr
 	var unchanged bool
 	err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT ROW(
  ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id','unverified'] FROM curation_correction_values v
-       WHERE v.operation_id=owner.id ORDER BY v.id),
+       WHERE v.operation_id=owner.id AND v.field<>'group' ORDER BY v.id),
  ARRAY(SELECT to_jsonb(p)-'operation_id' FROM local_credit_parts p
        WHERE p.operation_id=owner.id ORDER BY p.target_id,p.role,p.source_ref)
  ))=1 FROM unnest(ARRAY[$1::uuid,$2::uuid]) owner(id)`, previous, current).Scan(&unchanged)
@@ -456,7 +456,7 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 }
 
 // 最近最多二十个已完成范围，在同一模型或手动重试后的窗口内按字段数计。
-const correctionWindow = `WITH recent AS (SELECT s.result FROM curation_correction_scopes s,curation_model_state m WHERE m.id AND s.status='done' AND (m.correction_since IS NULL OR s.finished_at>=m.correction_since) ORDER BY s.finished_at DESC,s.directory_key LIMIT 20), rates AS (SELECT count(*) n,count(*) FILTER(WHERE NOT (f->>'accepted')::boolean) rejected FROM recent CROSS JOIN LATERAL jsonb_array_elements(result) f) `
+const correctionWindow = `WITH recent AS (SELECT s.result FROM curation_correction_scopes s,curation_model_state m WHERE m.id AND s.status='done' AND (m.correction_since IS NULL OR s.finished_at>=m.correction_since) ORDER BY s.finished_at DESC,s.directory_key LIMIT 20), rates AS (SELECT count(*) n,count(*) FILTER(WHERE NOT (f->>'accepted')::boolean) rejected FROM recent CROSS JOIN LATERAL jsonb_array_elements(result) f WHERE f->>'field' IS DISTINCT FROM 'group') `
 
 func updateCorrectionGate(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `SELECT id FROM curation_model_state WHERE id FOR UPDATE`); err != nil {

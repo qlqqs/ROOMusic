@@ -109,8 +109,8 @@ func NewRegistry() *Registry {
 	add(Release, "album_types", List, WordSet, original(Model, "album_type"), original(Manual, "album_type"),
 		prepare(prepareAlbumTypes), derive(deriveAlbumTypes))
 	add(Release, "edition", Text, Name, localDisplay, derive(deriveEdition))
-	add(Release, "album_title", Text, Name, layers(Manual, Model, Program),
-		original(Manual, "title"), original(Model, "group_title"), derive(deriveAlbumTitle), func(f *Field) { f.InheritFrom = "title" })
+	add(Release, "album_title", Text, Name, layers(Manual, Program),
+		original(Manual, "title"), derive(deriveAlbumTitle), func(f *Field) { f.InheritFrom = "title" })
 	add(Release, "media_type", Text, Media, layers(Manual, Model, Scan), original(Model, "medium"), prepare(prepareMedia))
 	add(Release, "source_type", Text, Word)
 	add(Release, "country", Text, Word, original(Model, "region"))
@@ -131,7 +131,6 @@ func NewRegistry() *Registry {
 			return ""
 		}
 	})
-	add(Release, "group", Text, Name, clue)
 	add(Release, "alias", Text, Name, clue)
 
 	add(Track, "title", Text, Name, scanName)

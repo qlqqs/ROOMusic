@@ -22,7 +22,7 @@ func TestFillTrialAnswerSchema(t *testing.T) {
 			{"target":"r1","field":"album_artist","value":"星","source":{"file_id":"f1","tag":"ALBUMARTIST","encoding":"GBK","quote":"星"}},
 			{"target":"f1","field":"title","value":"一","source":{"file_id":"f1","segment":1,"quote":"一.flac"}},
 			{"target":"r1","field":"edition","value":"初版","source":{"file_id":"f1","cue_segment":0,"quote":"初版.cue"}},
-			{"target":"d1","field":"group","value":"海图","source":{"directory_id":"d1","segment":1,"quote":"海图"}},
+			{"target":"r1","field":"album","value":"海图","source":{"directory_id":"d1","segment":1,"quote":"海图"}},
 			{"target":"f1","field":"composer","parts":["青","空"],"joins":[" & "],"source":{"file_id":"f1","tag":"COMPOSER","occurrence_index":0,"quote":"青 & 空"}}
 		],"hints":[{"release_id":"r1","origin":"local","title":"夜潮","artist":""}]},
 		{"item_id":"i2","digest":"摘要二","fields":[{"target":"f2","field":"title","value":"二","source":{"file_id":"f2","tag":"TITLE","quote":"二"}}],"hints":[]}
@@ -34,6 +34,8 @@ func TestFillTrialAnswerSchema(t *testing.T) {
 		{"未知项号", `"item_id":"i1"`, `"item_id":"i9"`},
 		{"其他项的摘要", `"digest":"摘要一"`, `"digest":"摘要二"`},
 		{"未知目标", `"target":"r1"`, `"target":"r9"`},
+		{"目录只作出处", `"target":"r1"`, `"target":"d1"`},
+		{"旧目录归组名", `"field":"album"`, `"field":"group"`},
 		{"未知字段", `"field":"album"`, `"field":"disc_number"`},
 		{"其他项的文件", `"file_id":"f1"`, `"file_id":"f2"`},
 		{"未知出处目录", `"directory_id":"d1"`, `"directory_id":"d9"`},

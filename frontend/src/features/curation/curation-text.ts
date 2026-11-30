@@ -440,7 +440,7 @@ const modelCorrectionFieldLabels: Record<CorrectionField, string> = {
   region: "地区",
   medium: "介质",
   alias: "别名",
-  group: "归组",
+  group: "共同专辑名（已停用）",
   lyricist: "作词署名拆分",
   composer: "作曲署名拆分",
   arranger: "编曲署名拆分",
@@ -455,9 +455,9 @@ export function correctionFieldText(entry: Pick<CorrectionEntryDTO, "field" | "t
   return modelCorrectionFieldLabels[entry.field];
 }
 
-/** 只供识别、不改显示的字段：别名、归组。专辑类型、地区、介质的修正已经进入显示（0119 起）。 */
+/** 别名参与识别。 */
 export function correctionForMatchingOnly(field: CorrectionField): boolean {
-  return field === "alias" || field === "group";
+  return field === "alias";
 }
 
 /** 一处出处拆成三段（不可信文本，按文本节点显示）：文件路径或目录、取自哪里（标签、旧编码、路径段或 CUE 路径段）、引文。 */

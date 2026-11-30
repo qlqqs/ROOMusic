@@ -142,10 +142,10 @@ func TestFillDirectoryEvidenceScope(t *testing.T) {
 		segment                                       int
 	}{
 		{"同目录的发行", "r1", "album", "d1", "北窗", "", 1},
-		{"本目录的分组", "d2", "group", "d2", "南窗", "", 1},
+		{"另一张发行引用本目录", "r2", "album", "d2", "南窗", "", 1},
 		{"曲目引用目录", "f1", "title", "d1", "北窗", "invalid_source", 1},
 		{"发行引用别的目录", "r2", "album", "d1", "北窗", "invalid_source", 1},
-		{"分组引用别的目录", "d2", "group", "d1", "北窗", "invalid_source", 1},
+		{"目录不能作为字段目标", "d2", "album", "d2", "南窗", "invalid_source", 1},
 		{"其他范围的短号", "r1", "album", "d3", "后窗", "unknown_source_directory", 1},
 		{"段号越界", "r1", "album", "d1", "北窗", "unknown_path_segment", 2},
 		{"引文只在其他段", "r1", "album", "d1", "北窗", "quote_not_found", 0},
@@ -214,14 +214,14 @@ func TestFillTrialShortIDMapping(t *testing.T) {
 		t.Fatalf("真实输入被短号改写 %+v", row.Input)
 	}
 	raw := json.RawMessage(`{"item_id":"i7","digest":"真实来源摘要","fields":[
-		{"target":"d1","field":"group","value":"青い海","source":{"file_id":"f2","segment":1,"quote":"青い海"}},
-		{"target":"d2","field":"group","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}},
+		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"f2","segment":1,"quote":"青い海"}},
+		{"target":"r2","field":"album","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}},
 		{"target":"f3","field":"title","value":"空","source":{"file_id":"f3","segment":3,"quote":"03 空.flac"}},
 		{"target":"r1","field":"title","value":"青","source":{"file_id":"f1","segment":3,"quote":"整轨.cue#track-1@整轨.flac"}},
 		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"r1","segment":1,"quote":"青い海"}},
 		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"f4","segment":1,"quote":"青い海"}},
 		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"虚轨甲","segment":1,"quote":"青い海"}},
-		{"target":"d3","field":"group","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}}
+		{"target":"d3","field":"album","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}}
 	],"hints":[{"release_id":"r2","origin":"local","title":"青い海"},{"release_id":"f3","origin":"memory","title":"青い海"}]}`)
 	rows := []fillRow{row}
 	bindFillAnswers(rows, []json.RawMessage{raw})
@@ -230,7 +230,7 @@ func TestFillTrialShortIDMapping(t *testing.T) {
 		t.Fatalf("报告的原始行或核对项错误 %+v", got)
 	}
 	for i, expected := range []struct{ target, file, reason string }{
-		{want["d1"], want["f2"], ""}, {want["d2"], want["f3"], ""}, {want["f3"], want["f3"], ""},
+		{want["r1"], want["f2"], ""}, {want["r2"], want["f3"], ""}, {want["f3"], want["f3"], ""},
 		{want["r1"], want["f1"], "invalid_target_or_field"}, {want["r1"], "", "unknown_source_file"},
 		{want["r1"], "", "unknown_source_file"}, {want["r1"], "", "unknown_source_file"},
 		{"", want["f3"], "invalid_target_or_field"},
@@ -264,8 +264,12 @@ func TestSummarizeFillCountsChangedTargetsAndSwappedFields(t *testing.T) {
 			check("乙", "artist", "青空", true, true, ""),
 			check("发行", "album", "白云", false, false, "real_tag_replacement"),
 			check("发行", "album_artist", "青い海", false, false, "real_tag_replacement"),
+			check("目录", "group", "青い海", false, false, "invalid_target_or_field"),
 		},
 	}}})
+	if _, ok := summary.Fields["group"]; ok || summary.Reasons["invalid_target_or_field"] != 1 {
+		t.Fatalf("退役字段应只计入拒绝原因：%+v", summary)
+	}
 	count := summary.Fields["artist"]
 	if summary.Different != 2 || summary.Swaps != 1 || count.Total != 4 || count.Passed != 3 || count.Rate == nil || *count.Rate != 0.75 ||
 		summary.Reasons["quote_not_found"] != 1 || summary.Reasons["real_tag_replacement"] != 2 || summary.Fields["composer"].Rate != nil {

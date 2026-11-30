@@ -223,6 +223,12 @@ func TestPostgreSQLCorrectionInactiveReasons(t *testing.T) {
 	previous := writeAlbum(superseded, false)
 	basis := seedLayerEdition(t, f, "旧扫描版本")
 	writeScopedEdition(t, f, basis)
+	// 重现升级前只写过目录归组名的一轮修正。
+	legacy, _ := seedCorrectionRelease(t, app, f.rootID, "旧版目录", "扫描丁")
+	writeAlbum(legacy, false)
+	mustExec(t, app, `UPDATE curation_correction_values SET field='group',display_field=NULL WHERE release_id=$1`, legacy)
+	refreshFixtureLayers(t, app, legacy)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND curation_correction_revertible(operation_id)`, legacy)
 
 	type reasonsByField map[string]string
 	type summary struct{ Active, Inactive int }
@@ -268,15 +274,15 @@ func TestPostgreSQLCorrectionInactiveReasons(t *testing.T) {
 			}
 		}
 	}
-	allActive := summary{Active: 4}
+	initialCounts := summary{Active: 4, Inactive: 1}
 	activeFields := map[string]reasonsByField{
 		manual: {"album": "", "medium": ""}, reverted: {"album": ""}, superseded: {"album": ""}, basis: {"edition": ""},
 	}
-	checkPage("active", allActive, activeFields)
+	checkPage("active", initialCounts, activeFields)
 	f.correct(t, manual, 1, map[string]any{"title": setChange("人工修正专辑")})
 	activeFields[manual]["album"] = "manual"
-	checkPage("active", allActive, activeFields)
-	checkPage("inactive", allActive, nil)
+	checkPage("active", initialCounts, activeFields)
+	checkPage("inactive", initialCounts, map[string]reasonsByField{legacy: {"group": "basis_invalid"}})
 
 	result := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(),
 		map[string]string{"scope": "release", "release_id": reverted}))
@@ -303,11 +309,11 @@ func TestPostgreSQLCorrectionInactiveReasons(t *testing.T) {
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
 		AND source_digest<>$2`, manualScope.ID, manualScope.Digest)
 
-	allInactive := summary{Inactive: 4}
+	allInactive := summary{Inactive: 5}
 	checkPage("active", allInactive, nil)
 	checkPage("inactive", allInactive, map[string]reasonsByField{
 		manual: {"album": "manual", "medium": "local_changed"}, reverted: {"album": "reverted"},
-		superseded: {"album": "superseded"}, basis: {"edition": "basis_invalid"},
+		superseded: {"album": "superseded"}, basis: {"edition": "basis_invalid"}, legacy: {"group": "basis_invalid"},
 	})
 }
 
@@ -341,19 +347,17 @@ func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 	dirSource := curation.FillCitation{Directory: dirID, Segment: &segment, Quote: "夜航 [WEB]"}
 	request.answerItems(t, map[string]any{"item_id": item.ID, "digest": item.Digest, "fields": []curation.FillField{
 		{Target: album.ID, Field: "album", Value: "夜航 [WEB]", Source: dirSource},
-		{Target: dirID, Field: "group", Value: "夜航", Source: dirSource},
 		{Target: legacy.ID, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: legacy.Files[0].ID, Segment: &segment, Quote: "[WEB]"}},
 	}})
 	schedulerWait(t, "两张发行的目录修正完成", func() bool {
 		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) == 1
 	})
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes
-		WHERE status='done' AND cardinality(release_ids)=2 AND jsonb_array_length(result)=3
+		WHERE status='done' AND cardinality(release_ids)=2 AND jsonb_array_length(result)=2
 		  AND result @> jsonb_build_array(
 		    jsonb_build_object('field','album','target',$1::text,'accepted',true,'source',jsonb_build_object('directory_id',$2::text,'segment',1,'quote','夜航 [WEB]')),
-		    jsonb_build_object('field','group','target',$2::text,'accepted',true,'source',jsonb_build_object('directory_id',$2::text,'segment',1,'quote','夜航 [WEB]')),
 		    '{"field":"medium","accepted":true}'::jsonb)`, a, directory)
-	b3RequireCount(t, f.application, 4, `SELECT count(*) FROM curation_correction_values`)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_values`)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title='夜航 [WEB]'`, a)
 
 	replacement := autoRequest(a, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "外部夜航"})
@@ -389,8 +393,6 @@ func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 		source map[string]any
 	}{
 		{a, "album"}:  {"夜航 [WEB]", true, directorySource},
-		{a, "group"}:  {"夜航", true, directorySource},
-		{b, "group"}:  {"夜航", true, directorySource},
 		{b, "medium"}: {"web", true, fileSource},
 	}
 	if len(page.Items) != 2 {

@@ -135,9 +135,9 @@ func TestCorrectionWritesKeepArtistSplitForSameNames(t *testing.T) {
 	}
 }
 
-func TestCorrectionWritesKeepRoleAliasAndGroup(t *testing.T) {
+func TestCorrectionWritesKeepRoleAndAlias(t *testing.T) {
 	const roleQuote = "青空 & 白云"
-	item := FillItem{Releases: []FillRelease{{
+	item := FillItem{Directories: []string{"合成专辑"}, Releases: []FillRelease{{
 		ID: "release", Scan: map[string]string{"album": "合成专辑"},
 		Files: []FillFile{{
 			ID: "file", TrackID: "track", Path: "合成专辑/01.flac",
@@ -157,13 +157,13 @@ func TestCorrectionWritesKeepRoleAliasAndGroup(t *testing.T) {
 		{FillField: FillField{Target: "合成专辑", Field: "group", Value: "合成专辑",
 			Source: FillCitation{File: "file", Tag: "ALBUM", Quote: "合成专辑"}}},
 	})
-	assertFillReasons(t, checks, []string{"", "", ""})
-	if checks[2].Different {
-		t.Errorf("归组键与扫描专辑名相同时应判为同值：%+v", checks[2])
+	assertFillReasons(t, checks, []string{"", "", "invalid_target_or_field"})
+	if checks[2].Unverified {
+		t.Fatalf("旧归组名进入待核实字段：%+v", checks[2])
 	}
 	writes := correctionWrites(item, checks)
-	if len(writes) != 3 {
-		t.Fatalf("期望写入角色署名、别名和归组键，收到 %+v", writes)
+	if len(writes) != 2 {
+		t.Fatalf("期望写入角色署名及别名，收到 %+v", writes)
 	}
 	for i, write := range writes {
 		if write.field != checks[i].Field || write.value != checks[i].Value {

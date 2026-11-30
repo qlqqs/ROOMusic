@@ -56,7 +56,7 @@ func TestCheckFillFieldsCitations(t *testing.T) {
 		{"标题不按署名标点切分", "track", "title", "Love", FillCitation{File: "track", Tag: "COMMENT", Quote: "Love"}, "unsupported_transformation"},
 		{"括注内的横线不能切出曲名", "track", "title", "特典", FillCitation{File: "track", Tag: "COMMENT", Quote: "特典"}, "unsupported_transformation"},
 		{"不能用括注填专辑名", "release", "album", "初回盤", FillCitation{File: "track", Tag: "ALBUM", Quote: "初回盤"}, "unsupported_transformation"},
-		{"不能用括注填归组名", "曲库/星の海", "group", "初回盤", FillCitation{File: "track", Tag: "ALBUM", Quote: "初回盤"}, "unsupported_transformation"},
+		{"目录归组名已停用", "曲库/星の海", "group", "星の海", FillCitation{File: "track", Tag: "ALBUM", Quote: "星の海"}, "invalid_target_or_field"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := CheckFillFields(item, []FillField{{Target: tc.target, Field: tc.field, Value: tc.value, Source: tc.source}})

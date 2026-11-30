@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCurationProgress, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
-import { conflictReasonText, correctionFieldText, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
+import { conflictReasonText, correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
 import { dismissHint, hintDismissed, shouldShowFirstScanHint } from "./first-scan-hint";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
@@ -148,6 +148,11 @@ describe("文案", () => {
 });
 
 describe("模型修正的角色署名拆分", () => {
+  it("旧共同专辑名显示为历史字段", () => {
+    expect(correctionFieldText({ field: "group", track_id: null })).toBe("共同专辑名（已停用）");
+    expect(correctionForMatchingOnly("group")).toBe(false);
+  });
+
   it("字段名按角色写，出处写出同一标签的第几项", () => {
     expect(correctionFieldText({ field: "composer", track_id: "t" })).toBe("作曲署名拆分");
     expect(correctionFieldText({ field: "lyricist", track_id: "t" })).toBe("作词署名拆分");

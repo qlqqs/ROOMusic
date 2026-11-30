@@ -180,7 +180,7 @@ func (r *Registry) Resolve(object Object, inputs []Candidate) Rows {
 	return rows
 }
 
-// 继承已核验的完整名。直接指定的专辑显示名、模型归组名保持原来的优先级。
+// 没有单独指定显示名时，沿用完整标题的来源和出处。
 func (f Field) inheritTitle(rows Rows, original LayerRow) Rows {
 	inherited := original
 	inherited.Field = f.Name

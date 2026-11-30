@@ -161,7 +161,8 @@ These rules survive later phases and adapter changes:
   指向同一个外部对象。这是强证据，不是相似度；弱相似仍然只能产生候选。
   2026-11-25 起（ADR 0006 第 16 节，2026-11-26 已实施）另有两种依据：发行组级对应可以用于专辑归组与艺人对应；
   艺人合并可依据外部登记的别名、库内佐证或带引用的网页加模型判断，并要求两个名字从未在同一首曲目上并列署名。
-  多个模型一致仍然只能产生候选；发行合并的依据不变。
+  多个模型一致仍然只能产生候选。发行合并继续要求发行级证据。
+  2026-11-30 起，同名同艺人的版本还可以通过本地曲目核对共用专辑入口。规则见[专辑归组合同](../backend/correction-group-contracts.md)。
 - A failed, canceled, offline, permission-denied, or incomplete scan cannot
   mark previously observed sources missing. Only a complete successful scan can
   perform negative reconciliation.

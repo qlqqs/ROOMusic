@@ -69,7 +69,7 @@ func fillItemSchema(item fillModelInput) fillSchema {
 	}
 	if len(sources) != 0 {
 		fields = append(fields, fillObjectSchema(fillSchema{
-			"target": fillEnum(slices.Concat(releases, files, directories)...), "field": fillEnum(ordinary...),
+			"target": fillEnum(slices.Concat(releases, files)...), "field": fillEnum(ordinary...),
 			"value": str, "source": fillSchema{"anyOf": sources},
 		}))
 	}

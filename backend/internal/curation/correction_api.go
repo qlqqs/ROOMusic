@@ -24,12 +24,12 @@ const correctionInactiveReason = `CASE
              AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'artist' END))
  THEN '` + apicontract.CorrectionInactiveReasonManual + `'
  WHEN s.directory_key IS NULL THEN '` + apicontract.CorrectionInactiveReasonLocalChanged + `'
- WHEN s.operation_id=v.operation_id AND v.display_field IS NOT NULL
+ WHEN s.operation_id IS DISTINCT FROM v.operation_id THEN '` + apicontract.CorrectionInactiveReasonSuperseded + `'
+ WHEN v.field='group' OR (v.display_field IS NOT NULL
    AND NOT EXISTS(SELECT FROM catalog_field_layers f WHERE f.release_id=v.release_id
      AND f.track_id IS NOT DISTINCT FROM v.track_id AND f.field=v.display_field
-     AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid)
+     AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid))
  THEN '` + apicontract.CorrectionInactiveReasonBasisInvalid + `'
- WHEN s.operation_id IS DISTINCT FROM v.operation_id THEN '` + apicontract.CorrectionInactiveReasonSuperseded + `'
  END`
 
 type CorrectionProgress struct {

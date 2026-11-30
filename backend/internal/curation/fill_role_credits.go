@@ -108,9 +108,6 @@ func writableFillValue(c FillCheck, item FillItem, files map[string]*FillFile) b
 	if IsRoleCreditField(c.Field) {
 		return files[c.Target] != nil && len(c.Parts) > 0 && !slices.ContainsFunc(c.Parts, func(s string) bool { return strings.TrimSpace(s) == "" })
 	}
-	if c.Field == "group" {
-		return slices.Contains(item.Directories, c.Target)
-	}
 	if files[c.Target] != nil {
 		return c.Field == "alias" || slices.Contains(fillTrackFields, c.Field)
 	}
