@@ -57,7 +57,7 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `ROOMUSIC_IMAGE` | `ghcr.io/qlqqs/roomusic` | 应用镜像仓库 |
+| `ROOMUSIC_IMAGE` | `qlqqs/roomusic` | 应用镜像仓库；同一镜像也发布在 `ghcr.io/qlqqs/roomusic` |
 | `PUID`、`PGID` | `1000`、`1000` | 应用的用户和组 ID，按 NAS 音乐目录权限填写 |
 | `ROOMUSIC_VERSION` | `latest` | 镜像版本；固定或降级时填具体版本，不带 `v` |
 | `ROOMUSIC_APP_CONTAINER_NAME` | `roomusic-app` | 应用固定容器名，同机多实例分别设置 |

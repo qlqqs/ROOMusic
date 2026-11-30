@@ -288,13 +288,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          HUB_IMAGE: ${{ needs.prepare.outputs.dockerhub == 'true' && vars.DOCKERHUB_IMAGE || '' }}
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/release-notes.md"
           previous=$(git tag --merged "$GITHUB_SHA" --list 'v*' --sort=-v:refname | grep -vxF "$TAG" | head -n 1 || true)
           {
             cat "docs/releases/$TAG.md"
-            printf '\n镜像：\x60%s:%s\x60，支持 \x60linux/amd64\x60 和 \x60linux/arm64\x60。\n' "$IMAGE" "$VERSION"
+            if [[ -n "$HUB_IMAGE" ]]; then
+              printf '\n镜像：\x60%s:%s\x60（Docker Hub）或 \x60%s:%s\x60，支持 \x60linux/amd64\x60 和 \x60linux/arm64\x60。\n' "${HUB_IMAGE#docker.io/}" "$VERSION" "$IMAGE" "$VERSION"
+            else
+              printf '\n镜像：\x60%s:%s\x60，支持 \x60linux/amd64\x60 和 \x60linux/arm64\x60。\n' "$IMAGE" "$VERSION"
+            fi
             if [[ -n "$previous" ]]; then
               printf '\n**完整变更**：%s/%s/compare/%s...%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$TAG"
             fi

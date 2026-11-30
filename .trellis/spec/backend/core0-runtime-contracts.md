@@ -43,7 +43,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
 ## 2. 接口签名
 
 - 生产启动：从 `main` 下载 `compose.prod.yaml` 为部署目录的 `compose.yaml`、`.env.prod.example` 为 `.env`，执行 `chmod 600 .env`，填好配置后运行 `docker compose up -d --wait`；
-  镜像默认 `ghcr.io/qlqqs/roomusic:latest`，升级用 `docker compose pull && docker compose up -d --wait`；固定或降级时先改 `.env` 的 `ROOMUSIC_VERSION` 为具体版本（不带 `v`），再执行同样命令（2026-11-06 部署体验改进）。
+  镜像默认 Docker Hub 的 `qlqqs/roomusic:latest`（同一镜像也在 `ghcr.io/qlqqs/roomusic`，2026-11-30 起默认改为 Docker Hub），升级用 `docker compose pull && docker compose up -d --wait`；固定或降级时先改 `.env` 的 `ROOMUSIC_VERSION` 为具体版本（不带 `v`），再执行同样命令（2026-11-06 部署体验改进）。
 - 开发启动：`./scripts/dev.sh`，默认读取 `.env.dev`，Go 运行在 `backend/`，
   Vite 通过开发配置代理 `/api` 到 `:8080`。
 - HTTP：`POST /api/v1/users`、`PATCH /api/v1/users/{id}`、

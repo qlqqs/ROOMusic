@@ -64,7 +64,8 @@ git tag -a vX.Y.Z -m "ROOMusic vX.Y.Z" && git push origin vX.Y.Z
 另写“升级注意”。镜像地址和完整变更链接由发布流程追加，不用手写。
 
 推送标签后，GitHub Actions 会确认该提交在 `main` 上的 CI 已经通过，然后构建 amd64 和 arm64 镜像，推送到
-`ghcr.io/qlqqs/roomusic`，并以这份更新说明发布 Release。
+`ghcr.io/qlqqs/roomusic`，同时复制到 Docker Hub 的 `qlqqs/roomusic`（仓库变量 `DOCKERHUB_IMAGE` 与密钥
+`DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 配齐时；发布后核对两边的清单摘要一致），并以这份更新说明发布 Release。
 
 ## 浏览器测试与截图
 

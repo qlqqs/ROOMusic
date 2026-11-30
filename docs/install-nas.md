@@ -97,10 +97,10 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 
 ## 国内拉取镜像
 
-数据库镜像来自 Docker Hub，NAS 自带的镜像加速对它有效。应用镜像发布在 `ghcr.io/qlqqs/roomusic`，镜像加速对它无效；拉取很慢或失败时：
+应用镜像 `qlqqs/roomusic` 和数据库镜像都来自 Docker Hub，NAS 自带的镜像加速对它们有效。拉取仍然很慢或失败时：
 
-- 在 NAS 的 Docker 设置里配置网络代理；或
-- 把 `ROOMUSIC_IMAGE`（单文件版本里是 `image:` 一行）改成可用的 ghcr 镜像站地址，标签部分不变。
+- 在 NAS 的 Docker 设置里配置镜像加速地址或网络代理；或
+- 把 `ROOMUSIC_IMAGE`（单文件版本里是 `image:` 一行）改成 `ghcr.io/qlqqs/roomusic`，两边是同一个镜像，标签部分不变。
 
 ## 更新
 

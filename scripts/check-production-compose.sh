@@ -41,7 +41,7 @@ compose required.env config --format json | jq -e '
   .name == "roomusic-server" and
   (.services | keys) == ["app", "postgres", "ptp"] and
   .services.app.user == "1000:1000" and
-  .services.app.image == "ghcr.io/qlqqs/roomusic:latest" and
+  .services.app.image == "qlqqs/roomusic:latest" and
   .services.app.container_name == "roomusic-app" and
   .services.postgres.container_name == "roomusic-postgres" and
   ((.volumes // {}) | length) == 0 and

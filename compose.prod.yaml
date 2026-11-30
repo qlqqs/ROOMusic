@@ -12,7 +12,7 @@ services:
   app:
     container_name: "${ROOMUSIC_APP_CONTAINER_NAME:-roomusic-app}"
     user: "${PUID:-1000}:${PGID:-1000}"
-    image: "${ROOMUSIC_IMAGE:-ghcr.io/qlqqs/roomusic}:${ROOMUSIC_VERSION:-latest}"
+    image: "${ROOMUSIC_IMAGE:-qlqqs/roomusic}:${ROOMUSIC_VERSION:-latest}"
     network_mode: host
     environment:
       ROOMUSIC_ENV: production
@@ -57,7 +57,7 @@ services:
 
   ptp:
     container_name: "${ROOMUSIC_PTP_CONTAINER_NAME:-roomusic-ptp}"
-    image: "${ROOMUSIC_IMAGE:-ghcr.io/qlqqs/roomusic}:${ROOMUSIC_VERSION:-latest}"
+    image: "${ROOMUSIC_IMAGE:-qlqqs/roomusic}:${ROOMUSIC_VERSION:-latest}"
     entrypoint: ["/app/roomusic-ptp"]
     user: "0:0"
     network_mode: host

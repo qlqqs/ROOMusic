@@ -6,7 +6,7 @@ services:
   app:
     container_name: "roomusic-app"
     user: "1000:1000"
-    image: "ghcr.io/qlqqs/roomusic:latest"
+    image: "qlqqs/roomusic:latest"
     network_mode: host
     environment:
       ROOMUSIC_ENV: production
@@ -53,7 +53,7 @@ services:
 
   ptp:
     container_name: "roomusic-ptp"
-    image: "ghcr.io/qlqqs/roomusic:latest"
+    image: "qlqqs/roomusic:latest"
     entrypoint: ["/app/roomusic-ptp"]
     user: "0:0"
     network_mode: host
