@@ -68,6 +68,8 @@ describe("接回时的对话内容（C10）", () => {
     expect(threadOf({ ...idle, summary_through_message_id: null }, empty, id).compactedAfter).toBeNull();
     const live = threadOf(detail, snapshotWith({ view: { ...emptyRunView, compactedThrough: detail.messages[3]?.id ?? null } }), id);
     expect(live.compactedAfter).toBe(detail.messages[2]?.id);
+    const inTurn = threadOf(detail, snapshotWith({ userText: "接着核对", view: { ...emptyRunView, compactedThrough: message(8, "tool", "", finished).id } }), id);
+    expect(inTurn.compactedAfter).toBe("live");
   });
 });
 

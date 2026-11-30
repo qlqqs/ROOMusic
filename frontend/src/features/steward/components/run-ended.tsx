@@ -66,8 +66,7 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
         case "token_limit":
           return { tone: "warning", title: "用量到了上限，回答还没有完成", detail: "这次回答用掉的 token 到了上限，或者模型一次输出太长。", action: "continue" };
         case "context_limit":
-          // 继续也还是放不下，不给继续按钮。
-          return { tone: "warning", title: "对话太长了，这次回答没有完成", detail: "早先的对话压缩之后仍然放不下，请新开一个对话接着问。" };
+          return { tone: "warning", title: "对话太长了，这次回答没有完成", detail: end.message || "本次请求超过模型可用的上下文空间。" };
         case "provider_error": {
           const message = end.message ?? "";
           const status = end.status_code === undefined ? "" : `接口返回 ${end.status_code}${message === "" ? "" : `：${message}`}。`;

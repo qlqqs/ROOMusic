@@ -349,7 +349,7 @@ describe("对话", () => {
     setup({ conversations: [conversationOf(id, { messages, summary_through_message_id: "00000000-0000-4000-8000-000000000004" })] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    const marker = await conversation.findByText("更早的内容已压缩");
+    const marker = await conversation.findByText("管家已将部分对话整理为摘要");
     expect(conversation.getByText("第一个回答")).toBeTruthy();
     const first = conversation.getByText("第一个回答");
     const second = conversation.getByText("第二个问题");
@@ -507,7 +507,10 @@ describe("审查后的修正", () => {
     expect(within(status).queryByRole("button")).toBeNull();
   });
 
-  it("对话太长结束：说明请新开一个对话，不给“继续”", async () => {
+  it.each([
+    ["本次输入超过上下文空间。", "本次输入超过上下文空间。"],
+    [undefined, "本次请求超过模型可用的上下文空间。"],
+  ])("上下文结束时显示实际原因或旧事件提示：%s", async (message, detail) => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
@@ -519,10 +522,10 @@ describe("审查后的修正", () => {
       storedMessage(1, "user", [{ type: "text", text: "接着说" }]),
       storedMessage(2, "tool", [{ type: "tool_result", tool_result: { call_id: "c", content: "{}", is_error: false } }]),
     ];
-    state.runs[0]?.stream.send("done", { type: "done", step: 1, end: { reason: "context_limit", message: "对话太长，请新开一个对话。" } });
+    state.runs[0]?.stream.send("done", { type: "done", step: 1, end: { reason: "context_limit", message } });
     state.runs[0]?.stream.close();
     expect(await conversation.findByText("对话太长了，这次回答没有完成")).toBeTruthy();
-    expect(conversation.getByText("早先的对话压缩之后仍然放不下，请新开一个对话接着问。")).toBeTruthy();
+    expect(conversation.getByText(detail)).toBeTruthy();
     expect(conversation.queryByRole("button", { name: "继续" })).toBeNull();
     expect(conversation.queryByRole("button", { name: "重试" })).toBeNull();
   });

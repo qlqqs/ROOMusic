@@ -229,7 +229,7 @@ export function runBaseSequenceOf(detail: Pick<ConversationDetailDTO, "messages"
 
 /**
  * 摘要分界（C10）所在的回合：摘要覆盖到的那条消息属于哪个回合，返回回合的 key（与 turnsFromMessages 一致）；
- * 找不到这条消息时是 null。分界总落在回合的边界上，界面在这个回合之后标一行“更早的内容已压缩”。
+ * 同一用户回合内也可以生成摘要。尚未读回分界消息时返回 null。
  */
 export function compactedTurnKeyOf(messages: readonly MessageDTO[], throughMessageId: string): string | null {
   let key: string | null = null;

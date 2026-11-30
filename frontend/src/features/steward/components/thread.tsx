@@ -102,10 +102,9 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
               busy={busy}
               onAnswer={onAnswer}
             />
-            {/* 较早的历史压成了摘要（C10）：之后发给模型的是摘要加这一行之后的回合，界面上的历史照常完整显示。 */}
             {turn.key === view.compactedAfter ? (
               <p className={styles.compacted}>
-                <span>更早的内容已压缩</span>
+                <span>管家已将部分对话整理为摘要</span>
               </p>
             ) : null}
           </Fragment>

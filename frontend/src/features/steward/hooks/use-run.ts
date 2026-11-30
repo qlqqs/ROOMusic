@@ -118,7 +118,7 @@ export function useAttachRun() {
  * - canContinue：落库内容确实没有完成（最后一条是用户或工具消息，或有已确认但还没执行完的方案；会话空闲、本页没有运行），
  *   继续接口才不会得到 nothing_to_continue；
  * - unfinishedPlans：已确认但还没执行完的方案（C6），由方案卡片给出“继续”，结束说明不再重复这个按钮；
- * - compactedAfter：较早的历史压成摘要后（C10），分界所在回合的 key，界面在它后面标一行；没有摘要时是 null。
+ * - compactedAfter：显示摘要提示的回合。正在运行的步骤还没读回详情时，在当前回合显示提示。
  * 接回时较早的事件已经省略（history_gap）：收到的内容不完整，显示全部落库内容，运行只给出进行中的状态。
  */
 export type ThreadView = {
@@ -167,7 +167,10 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
     else if (canContinue) end = { kind: "incomplete" };
   }
   const live = run !== null && run.phase !== "settling";
-  const through = run?.view.compactedThrough ?? detail?.summary_through_message_id ?? null;
+  const liveBoundary = run?.view.compactedThrough;
+  const through = liveBoundary ?? detail?.summary_through_message_id;
+  const boundaryTurn = through ? compactedTurnKeyOf(messages, through) : null;
+  const compactedAfter = liveBoundary && !turns.some((turn) => turn.key === boundaryTurn) ? (turns.at(-1)?.key ?? null) : boundaryTurn;
   return {
     turns,
     live,
@@ -177,7 +180,7 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
     canContinue,
     unfinishedPlans,
     lastSequence: messages.at(-1)?.sequence ?? 0,
-    compactedAfter: through === null ? null : compactedTurnKeyOf(messages, through),
+    compactedAfter,
   };
 }
 

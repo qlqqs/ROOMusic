@@ -169,8 +169,9 @@ type messagesParser struct {
 	finish              string
 }
 
-func (p *messagesParser) parse(event sseEvent) ([]Event, bool, error) {
+func (p *messagesParser) parse(event *sseEvent) ([]Event, bool, error) {
 	if event.name == "ping" {
+		event.opening = true
 		return nil, false, nil
 	}
 	var frame struct {
@@ -198,9 +199,13 @@ func (p *messagesParser) parse(event sseEvent) ([]Event, bool, error) {
 		return nil, false, failure(ErrorInvalidResponse, 0, "Messages 事件名与类型不一致", "")
 	}
 	switch frame.Type {
+	case "ping":
+		event.opening = true
+		return nil, false, nil
 	case "error":
 		return nil, false, responseFailure(0, []byte(event.data), "")
 	case "message_start":
+		event.opening = true
 		return p.updateUsage(frame.Message.Usage), false, nil
 	case "message_delta":
 		if frame.Delta.StopReason != nil {

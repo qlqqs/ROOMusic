@@ -180,7 +180,7 @@ func (s *compatibleStream) open() error {
 }
 
 func parameterRejection(e *Error) bool {
-	return (e.Kind == ErrorOther || e.Kind == ErrorToolUnsupported) && e.Class != "provider_quota" && (e.StatusCode == 400 || e.StatusCode == 422 || e.StatusCode == 200)
+	return (e.Kind == ErrorOther || e.Kind == ErrorToolUnsupported) && e.Class != "provider_quota" && e.Class != "content_too_long" && (e.StatusCode == 400 || e.StatusCode == 422 || e.StatusCode == 200)
 }
 
 func (s *compatibleStream) adjust(err error) bool {

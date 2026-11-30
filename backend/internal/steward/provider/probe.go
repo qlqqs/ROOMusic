@@ -32,6 +32,8 @@ type Model struct {
 	ID string `json:"id"`
 	// DisplayName 是 Messages 可选的展示名称。
 	DisplayName string `json:"display_name,omitempty"`
+	// ContextLength 是端点对这个模型报告的上下文容量。
+	ContextLength int64 `json:"context_length,omitempty"`
 }
 
 // ProbeFailure 保存某一步的失败原因，成功后的早先协议尝试失败也会保留。
@@ -324,12 +326,15 @@ func ValidNativeSearch(value NativeSearchSupport) bool {
 	return slices.Contains(apicontract.NativeSearchOverrides(), string(value))
 }
 
-// UnmarshalJSON 只提取当前模型的搜索能力，不将供应方能力字典扩展成设置接口。
+// UnmarshalJSON 把端点报告的容量和搜索能力归入同一个模型条目。
 func (model *Model) UnmarshalJSON(data []byte) error {
 	var wire struct {
-		ID           string `json:"id"`
-		DisplayName  string `json:"display_name"`
-		Capabilities struct {
+		ID             string          `json:"id"`
+		DisplayName    string          `json:"display_name"`
+		ContextLength  json.RawMessage `json:"context_length"`
+		MaxModelLen    json.RawMessage `json:"max_model_len"`
+		MaxInputTokens json.RawMessage `json:"max_input_tokens"`
+		Capabilities   struct {
 			ServerTools struct {
 				WebSearch struct {
 					Supported *bool `json:"supported"`
@@ -340,7 +345,13 @@ func (model *Model) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
-	model.ID, model.DisplayName, model.nativeSearch = wire.ID, wire.DisplayName, wire.Capabilities.ServerTools.WebSearch.Supported
+	*model = Model{ID: wire.ID, DisplayName: wire.DisplayName, nativeSearch: wire.Capabilities.ServerTools.WebSearch.Supported}
+	for _, raw := range []json.RawMessage{wire.ContextLength, wire.MaxModelLen, wire.MaxInputTokens} {
+		var n int64
+		if json.Unmarshal(raw, &n) == nil && n > 0 && (model.ContextLength == 0 || n < model.ContextLength) {
+			model.ContextLength = n
+		}
+	}
 	return nil
 }
 

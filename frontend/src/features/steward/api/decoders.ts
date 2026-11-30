@@ -37,7 +37,7 @@ const probeFailureDecoder = d.object({
 const probeResultDecoder = d.object({
   provider_name: d.optional(d.string()),
   protocol: d.optional(d.oneOf(protocols)),
-  models: d.array(d.object({ id: d.string({ min: 1 }), display_name: d.optional(d.string()) }), { max: 5000 }),
+  models: d.array(d.object({ id: d.string({ min: 1 }), display_name: d.optional(d.string()), context_length: d.optional(d.integer({ min: 1 })) }), { max: 5000 }),
   tool_support: d.oneOf(toolSupports),
   // C8 之前保存的检测结论没有这两项：自带搜索按“没有确认”、Responses 按没有确认处理。
   native_search: d.optional(d.oneOf(nativeSearchSupports)),
@@ -402,7 +402,7 @@ export const decodeMarkedRead = d.defineDecoder(d.object({ read: d.literal(true)
 
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；
 // curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；
-// context_limit（第六轮）：对话输入超过 27.2 万 token，压缩早先的回合后仍然放不下，这一步没有发出请求；
+// context_limit：本次输入超过可用上下文，结束消息说明发生原因。
 // awaiting_answer：管家用 ask_user 提了一个选择题，等用户的下一条消息作答。
 export const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
 export type EndReason = (typeof endReasons)[number];

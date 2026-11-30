@@ -25,11 +25,11 @@ const (
 )
 
 type runState struct {
-	planRevisions planRevisions
-	pendingImages map[string]*provider.ToolResult
-	memoryBlock   string
-	summary       ConversationSummary
-	summaryFailed bool
+	planRevisions  planRevisions
+	pendingImages  map[string]*provider.ToolResult
+	memoryBlock    string
+	summary        ConversationSummary
+	summaryFailure string
 	*Runner
 	params        RunParams
 	sink          EventSink
@@ -362,14 +362,26 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			if err != nil || end.Reason != "" {
 				return end, err
 			}
-			messages = request.Messages
 			if s.inputTokens+s.outputTokens >= maxRunTokens {
 				return RunEnd{Reason: EndTokenLimit}, nil
 			}
 		}
-		request = s.withPendingImages(request)
+		step, err := s.readStep(ctx, s.withPendingImages(request))
+		if !s.params.Background && ctx.Err() == nil && step.rejectedInput(err) {
+			s.recordUsage(ctx, UsageMain, step.usage)
+			var end RunEnd
+			request, end, err = s.retryRequestAfterOverflow(ctx, request)
+			if end.Reason != "" || err != nil {
+				return end, err
+			}
+			step, err = s.readStep(ctx, s.withPendingImages(request))
+			if ctx.Err() == nil && step.rejectedInput(err) {
+				s.recordUsage(ctx, UsageMain, step.usage)
+				return RunEnd{Reason: EndContextLimit, Message: "模型仍然拒绝了缩短后的输入，已保留本次对话。"}, nil
+			}
+		}
 		s.pendingImages = nil
-		step, err := s.readStep(ctx, request)
+		messages = request.Messages
 		s.resolveAPICalls(&step)
 		s.recordUsage(ctx, UsageMain, step.usage)
 		var check *requestCheckError
@@ -465,7 +477,7 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 				return end, err
 			}
 		}
-		if stop == "" && s.step < limit && (len(step.calls) > 0 || step.finish.Reason == provider.FinishPause) && (s.conversation.Mode == "steward" || (!s.summaryFailed && step.usage.InputTokens != nil && *step.usage.InputTokens > summaryInputThreshold)) {
+		if stop == "" && s.step < limit && (len(step.calls) > 0 || step.finish.Reason == provider.FinishPause) && (s.conversation.Mode == "steward" || (s.params.Background && s.summaryFailure == "" && step.usage.InputTokens != nil && *step.usage.InputTokens > summaryInputThreshold)) {
 			detail, readErr := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
 			if readErr != nil {
 				return RunEnd{}, readErr
@@ -600,6 +612,24 @@ func (s *runState) chargeMissingUsage(ctx context.Context, estimate int64, u pro
 		return s.params.ChargeEstimatedUsage(context.WithoutCancel(ctx), estimate)
 	}
 	return nil
+}
+
+// 摘要本身会消耗本次运行额度。只有真正缩短且仍有额度，才重发这一步。
+func (s *runState) retryRequestAfterOverflow(ctx context.Context, request provider.Request) (provider.Request, RunEnd, error) {
+	if s.inputTokens+s.outputTokens >= maxRunTokens {
+		return request, RunEnd{Reason: EndTokenLimit}, nil
+	}
+	request, end, err := s.fitConversationAfterOverflow(ctx, request)
+	if err == nil && end.Reason == "" && s.inputTokens+s.outputTokens >= maxRunTokens {
+		end = RunEnd{Reason: EndTokenLimit}
+	}
+	return request, end, err
+}
+
+func (s modelStep) rejectedInput(err error) bool {
+	var rejected *provider.Error
+	return errors.As(err, &rejected) && rejected.CanRetryInputOverflow() &&
+		len(s.content.Content) == 0 && len(s.content.Searches) == 0 && len(s.content.Citations) == 0
 }
 
 func (s *runState) readStep(ctx context.Context, request provider.Request) (modelStep, error) {

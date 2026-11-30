@@ -26,11 +26,13 @@ func (s *Store) SaveSummary(ctx context.Context, userID, conversationID, text, t
 	if _, err := lockConversation(ctx, tx, userID, conversationID); err != nil {
 		return err
 	}
-	// 分界必须属于本会话，下一条必须是用户消息，避免拆开工具调用和结果。
+	// 下一条开始新的用户回合或助手步骤，且被摘要的调用均已结束；只允许分界前进。
 	err = requireAffected(tx.ExecContext(ctx, `UPDATE steward_conversations c SET summary=$3,summary_through_message_id=$4::uuid,summary_updated_at=clock_timestamp()
  WHERE c.user_id=$1::uuid AND c.id=$2::uuid AND EXISTS (
  SELECT 1 FROM steward_messages m JOIN steward_messages n ON n.conversation_id=m.conversation_id AND n.sequence=m.sequence+1
- WHERE m.conversation_id=c.id AND m.id=$4::uuid AND n.role='user')`, userID, conversationID, text, throughID))
+ WHERE m.conversation_id=c.id AND m.id=$4::uuid AND m.role<>'user' AND n.role IN ('user','assistant')
+ AND NOT EXISTS(SELECT FROM steward_messages a JOIN steward_tool_calls t ON t.message_id=a.id WHERE a.conversation_id=c.id AND a.sequence<=m.sequence AND t.status IN ('running','awaiting_confirmation'))
+ AND NOT EXISTS(SELECT FROM steward_messages previous WHERE previous.id=c.summary_through_message_id AND previous.sequence>=m.sequence))`, userID, conversationID, text, throughID))
 	if err != nil {
 		return storeError("保存管家摘要", err)
 	}

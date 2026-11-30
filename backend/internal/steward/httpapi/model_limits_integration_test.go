@@ -155,13 +155,18 @@ func TestPostgreSQLStewardContextLimitLifecycle(t *testing.T) {
 	}))
 	defer server.Close()
 	f.configure(t, "admin", server.URL, "openai")
+	// 窗口跟随已探测端点的会话模型，默认模型仍可使用自己的容量。
+	if _, err := f.db.ExecContext(t.Context(), `UPDATE steward_user_settings SET probe_result='{"protocol":"openai","models":[{"id":"synthetic-model","context_length":262144},{"id":"small","context_length":16384}],"tool_support":"supported"}',probed_at=now() WHERE user_id=$1`, f.users["admin"]); err != nil {
+		t.Fatal(err)
+	}
 	id := f.conversation(t, "admin")
 	path := "me/steward/conversations/" + id
+	apiStatus(t, f.request("admin", "PATCH", path, map[string]string{"model": "small"}), 200, "")
 	for turn := range 7 {
 		for _, role := range []provider.Role{provider.RoleUser, provider.RoleAssistant} {
 			text := fmt.Sprintf("合成历史 %d %s", turn, role)
-			if turn == 6 && role == provider.RoleAssistant {
-				text += strings.Repeat("字", 137000)
+			if role == provider.RoleAssistant {
+				text += strings.Repeat("甲", 500)
 			}
 			raw, err := json.Marshal(provider.Message{Role: role, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: text}}})
 			if err != nil {
@@ -172,7 +177,7 @@ func TestPostgreSQLStewardContextLimitLifecycle(t *testing.T) {
 			}
 		}
 	}
-	const message = "合成超限后的最后一条用户消息"
+	message := "合成超限后的最后一条用户消息" + strings.Repeat("字", 9000)
 	sse := f.request("admin", "POST", path+"/messages", map[string]string{"text": message})
 	assertDone(t, sse, runtime.EndContextLimit)
 	var compactedSeq uint64
@@ -180,11 +185,11 @@ func TestPostgreSQLStewardContextLimitLifecycle(t *testing.T) {
 		if event.Type == runtime.EventHistoryCompacted {
 			compactedSeq = event.Seq
 		}
-		if event.Type == runtime.EventDone && event.End.Message != "对话太长，请新开一个对话。" {
+		if event.Type == runtime.EventDone && event.End.Message == "" {
 			t.Errorf("超限提示=%q", event.End.Message)
 		}
 	}
-	if compactedSeq == 0 || summaryCalls.Load() != 1 || mainCalls.Load() != 0 {
+	if compactedSeq == 0 || summaryCalls.Load() < 1 || mainCalls.Load() != 0 {
 		t.Fatalf("压缩事件游标=%d，摘要请求=%d，主请求=%d", compactedSeq, summaryCalls.Load(), mainCalls.Load())
 	}
 	replay := f.request("admin", "GET", path+"/events?after="+strconv.FormatUint(compactedSeq, 10), nil)

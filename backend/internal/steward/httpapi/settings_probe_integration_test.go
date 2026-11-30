@@ -23,7 +23,7 @@ func TestPostgreSQLStewardHTTPProbeUnsupportedSavesAndOverrideAllowsMessages(t *
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		if r.Method == http.MethodGet {
-			_, _ = io.WriteString(w, `{"data":[{"id":"probed-model"}]}`)
+			_, _ = io.WriteString(w, `{"data":[{"id":"probed-model","max_model_len":32768}]}`)
 		} else if unsupported.Load() {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"error":{"message":"model does not support tools"}}`)
@@ -61,7 +61,7 @@ func TestPostgreSQLStewardHTTPProbeUnsupportedSavesAndOverrideAllowsMessages(t *
 	}
 	if probe.Protocol != provider.ProtocolOpenAI || probe.ToolSupport != provider.ToolSupportUnsupported ||
 		probe.ReasoningEffort != provider.ToolSupportUnsupported || probe.ResponsesAvailable ||
-		len(probe.Models) != 1 || probe.Models[0].ID != "probed-model" || len(probe.Failures) != len(wantFailures) {
+		len(probe.Models) != 1 || probe.Models[0].ID != "probed-model" || probe.Models[0].ContextLength != 32768 || len(probe.Failures) != len(wantFailures) {
 		t.Fatalf("不支持工具的报告不完整：%s", settings.ProbeResult)
 	}
 	for i, want := range wantFailures {

@@ -39,10 +39,12 @@ const (
 
 // Error 是可用 errors.As 读取的失败，不保留密钥、请求头或原始请求。
 type Error struct {
-	parameter  string
-	Code       string         `json:"-"`
-	Class      string         `json:"-"`
-	RetryDelay *time.Duration `json:"-"`
+	// streamStarted 表示上游已开始生成内容，不能通过重发恢复这次拒绝。
+	streamStarted bool
+	parameter     string
+	Code          string         `json:"-"`
+	Class         string         `json:"-"`
+	RetryDelay    *time.Duration `json:"-"`
 
 	// Kind 是稳定分类。
 	Kind ErrorKind `json:"kind"`
@@ -140,6 +142,11 @@ func responseFailure(status int, data []byte, key string) *Error {
 		err.Class = "provider_quota"
 	case (status == 400 || status == 429 || status < 300) && (hasCode("insufficient_quota", "insufficient_balance", "billing_hard_limit_reached") || strings.Contains(lower, "insufficient balance") || strings.Contains(lower, "insufficient quota") || strings.Contains(lower, "exceeded your current quota") || strings.Contains(lower, "余额不足") || strings.Contains(lower, "额度已用完")):
 		err.Class = "provider_quota"
+	case (status == 400 || status == 413 || status == 422 || status < 300) &&
+		(hasCode("context_length_exceeded", "context_window_exceeded", "prompt_too_long") ||
+			strings.HasPrefix(lower, "prompt is too long") || lower == "context window exceeded" ||
+			(strings.Contains(lower, "maximum context length") && strings.Contains(lower, "tokens") && !strings.Contains(lower, "maximum output"))):
+		err.Class = "content_too_long"
 	case hasCode("model_not_found", "tool_unsupported", "permission_error", "authentication_error") || strings.Contains(lower, "does not support tools"):
 		err.Class = "configuration"
 	case hasCode("overloaded_error", "server_error", "api_error", "rate_limit_exceeded", "rate_limit_error", "timeout_error"):
@@ -155,6 +162,11 @@ func safeErrorCode(code, key string) string {
 		return code
 	}
 	return ""
+}
+
+// CanRetryInputOverflow 表示模型明确拒收了输入，而且流尚未产生输出或工具动作。
+func (err *Error) CanRetryInputOverflow() bool {
+	return err.Class == "content_too_long" && !err.streamStarted
 }
 
 // BackgroundClass 将上游错误映射到后台调度的处置。

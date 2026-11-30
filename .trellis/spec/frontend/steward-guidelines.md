@@ -16,7 +16,7 @@
   C8 起有设置里的“联网搜索”一组（来源、SearXNG 地址、Tavily 密钥、测试搜索）、检测结果里的“自带搜索”、接口类型 Responses，
   联网四个工具与模型自带搜索的过程条目，以及回答下面的来源列表（见第 13 节）；
   C10 起运行不随连接停止：断线自动接回、打开或刷新正在运行的会话时接回、任何标签页都能停止，会话列表的运行中、等待确认与有新回答三种标记，
-  入口的提示点，“更早的内容已压缩”一行，设置里的“记忆”一组，以及记忆三个工具的过程条目（见第 14 节）。
+  入口的提示点，“管家已将部分对话整理为摘要”一行，设置里的“记忆”一组，以及记忆三个工具的过程条目（见第 14 节）。
 - 没有（后端也没有）：审查模型用另一个端点、跨服务重启接回运行、摘要正文的显示、
   展开工具条目看原始输入输出、在对话里显示历史消息带过的上下文、浏览器通知。不做禁用占位。
 
@@ -89,7 +89,7 @@ features/steward/
 - `hooks/use-run.ts` 的 `threadOf` 组合落库内容与运行：发消息是新回合，继续并进最后一个回合；`canContinue` 只在本页没有运行、
   会话空闲、最后一条落库消息是 `user` 或 `tool`（`isIncomplete`），或有已确认但没执行完的方案（`unfinishedPlans`，C6）时为真，
   结束说明的“重试”“继续”只在这时出现（有没执行完的方案时由方案卡片给“继续”），避免 `409 nothing_to_continue`。
-  以 `context_limit`（第六轮：输入超过 27.2 万 token、压缩早先回合后仍放不下）结束时，结束说明写“对话太长了，这次回答没有完成”，请新开一个对话，不给“继续”。
+  以 `context_limit` 结束时显示服务端提供的具体原因；旧事件缺少说明时采用中性的输入过长提示。
 - 工具条目（`tool-labels.ts`，后端合同第 3 节与 C6 的全部工具）：每个工具有中文名与 lucide 图标；未登记的工具名原样显示（扳手图标）。
   - 主要参数 `toolArgumentOf(name, input, output)`：先用工具自己的规则——`control_playback`、`edit_queue` 的 `action`，`play_tracks` 的 `placement`，
     `set_play_mode` 的 `mode`，`set_device_volume` 的音量（`volume` 0–1 写成百分比，`muted`），`list_favorites`、`set_favorite` 的 `kind`，
@@ -349,7 +349,7 @@ features/steward/
   `run_status` 是 `running` 都算）、“N 项等你确认”（`run_status` 是 `awaiting_confirmation` 而没有项数时“等你确认”）、“有新回答”（`unread` 且不在运行，标题前另有装饰性的圆点）。
   C10 之前的后端没有 `unread`、`run_status` 等字段，解码器按可缺失处理。
 - 摘要分界：`summary_through_message_id`（会话详情）或运行里的 `history_compacted` 给出摘要覆盖到的最后一条消息，`compactedTurnKeyOf` 找到它所在的回合，
-  `Thread` 在这个回合之后显示一行“更早的内容已压缩”（两侧细线）；完整历史照常显示，摘要正文前端拿不到。
+  `Thread` 在这个回合之后显示一行“管家已将部分对话整理为摘要”。若摘要覆盖到当前回合中尚未读回的步骤，实时提示跟随当前回合。界面保留完整历史。
 - 发送处的新错误：`409 steward_run_limit`、`steward_run_invalidated` 显示服务端给的原因；`503 steward_shutting_down` 写“服务正在关闭，请稍后再试。”。
 - 记忆（`settings/agent-memories.tsx`、`hooks/use-memories.ts`）：
   - 列表按更新时间倒序，每条内容保留换行、只按文字显示，下面是更新时间与“修改…”“删除…”（按钮经 `aria-describedby` 指向这条内容）；
@@ -373,7 +373,7 @@ C7 起方案可带 `review`（`reviewOf` 合成）与 `reviewed`（审查已处�
 取消让这个会话每条还开着的流收到 `done`（cancelled）并把会话置回空闲；`POST …/read` 记进 `reads`；记忆接口按上限与成员开关回答）：`installStewardApi` 实现设置的读写（`PUT` 按后端 `mergeSettings` 的规则 1–3 清密钥、清检测结论、降级工具能力）与检测、会话增删改查、可控的运行流（`fakeSse` 逐个推送事件、`fail` 模拟断开，请求被中止时流随之出错）、取消、管理员接口；`nextRunResponse`、`probeResponse` 预置开流前的拒绝与检测失败。运行请求按后端规则检查请求体（发消息只认 `text`、`context`，`kind` 枚举与长度上限；继续带 `context` 也算不合格；不合格时 `400 invalid_request`），`runs[i].context` 记下请求体里的上下文（没有时 `null`） |
 | `src/features/steward/**/*.test.ts(x)` | 解码器（含消息的 `context`、方案、模式、没有 `step` 的工具事件）、方案 store（默认值、过期、摘要变化、gone、作废、历史）、方案文字、归并（含等待确认的条目与确认后的替换）、工具标签（参数、结果说明、失败短语、只读与改动、改动的数据）、过程摘要的措辞、上下文的点掉与截断、Markdown 安全、run-store（发起、发消息请求体里的 `context`、继续没有请求体、`onToolFinished`、`onPlan`、确认的请求体与开流前拒绝、停止、登出中止） |
 | `src/features/steward/**` 的 C10 用例 | 解码器（会话与设置的新字段、`seq`、`history_gap`、`history_compacted`、已读与记忆的边界用合成数据；C10 的后端样本在 `src/test/api-contract.test.ts` 登记）；归并（按序号去重、合并文字的后缀、gap 与分界、微秒比较、`runBaseSequenceOf`、`compactedTurnKeyOf`）；`threadOf`（接回不重复、gap 显示落库内容、分界的回合）；run-store（带 `Last-Event-ID` 重连与去重、204 回退、重试用完、4xx 不重试、`history_gap`、接回与 `detached`、两个 store 实例一处停止两处都结束、登出中止接回与等待中的重试、接回的流断开再接）；会话列表的三种标记；记忆工具的标签；`apiStream` 的 `Last-Event-ID` 与 204 |
-| `src/app/steward.test.tsx`、`src/app/agent-settings.test.tsx` 的 C10 用例 | 入口提示点与读屏说明、打开会话后消失、后台结束时出现而停在会话里时结束即标记已读；打开正在运行的会话接回并停止、接不回来的说明与只请求一次、`steward_run_limit` 的原因、“更早的内容已压缩”的位置、列表标记与已读；记忆的空状态与上限说明、添加（去空白、超长停用）、修改、删除与全部清除的确认、到上限、后端说到上限、成员开关关闭时只读可删 |
+| `src/app/steward.test.tsx`、`src/app/agent-settings.test.tsx` 的 C10 用例 | 入口提示点与读屏说明、打开会话后消失、后台结束时出现而停在会话里时结束即标记已读；打开正在运行的会话接回并停止、接不回来的说明与只请求一次、`steward_run_limit` 的原因、“管家已将部分对话整理为摘要”的位置、列表标记与已读；记忆的空状态与上限说明、添加（去空白、超长停用）、修改、删除与全部清除的确认、到上限、后端说到上限、成员开关关闭时只读可删 |
 | `src/app/steward.test.tsx` 的“修改方案”“模式” | 运行里出现方案与卡片的位置、旧值新值与依据、勾选与提交的请求体、结果与撤销、撤销被拒绝、刷新后恢复（未处理与已处理）、“不修改”、发消息作废、过期、摘要不一致；空白新对话与已有会话的模式切换、Shift+Tab 只在输入框里、运行中与有方案时停用 |
 | `src/app/steward.test.tsx` 的“审查” | 运行中的审查中、结论与批准项的执行、转人工的确认卡片；刷新后的撤销、拒绝理由按文字显示、确认转人工的项；审查不可用后重新审查与“我自己确认”（Steward 模式没有“不再问我”）；不是 Steward 模式时没有“重新审查”与 `review_not_applicable` 的说明；
 审查中被停止后不再显示“审查中”；批准之后内容变了；重新审查开流前被拒绝；同一个模型的说明与模型菜单里的审查模型；会话列表的“N 项等你确认” |

@@ -90,8 +90,29 @@ type RunParams struct {
 	Provider provider.Provider
 	// Model 是本次使用的模型名。
 	Model string
+	// ModelContextWindow 取自同一端点、协议和模型的探测结果，零值表示未知。
+	ModelContextWindow int64
 	// Started 在原子占用会话成功后、执行模型请求之前调用，供传输层开始响应。
 	Started func()
+}
+
+func (p RunParams) conversationInputBudget() int64 {
+	if p.ModelContextWindow <= 0 {
+		return contextInputLimit
+	}
+	reserve := min(int64(8192), max(int64(1), p.ModelContextWindow/8))
+	return min(int64(contextInputLimit), p.ModelContextWindow-reserve)
+}
+
+// Messages 必须明确指定 max_tokens，给回复的额度不能超出同一请求剩余的窗口。
+func (p RunParams) fitConversationOutput(req provider.Request, input int64) provider.Request {
+	if p.Protocol == provider.ProtocolMessages && p.ModelContextWindow > 0 {
+		remaining := p.ModelContextWindow - input
+		if remaining > 0 && (req.MaxOutputTokens == 0 || int64(req.MaxOutputTokens) > remaining) {
+			req.MaxOutputTokens = int(remaining)
+		}
+	}
+	return req
 }
 
 func (p RunParams) modelEffort(model string) string {

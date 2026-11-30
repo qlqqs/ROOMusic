@@ -89,11 +89,25 @@ func replayMessages(messages []Message) ([]provider.Message, error) {
 }
 
 func (s *runState) replayMessages(messages []Message) ([]provider.Message, error) {
+	return s.replayWithSummary(messages, s.summary)
+}
+
+func (s *runState) replayWithSummary(messages []Message, summary ConversationSummary) ([]provider.Message, error) {
 	var prefix []provider.Message
-	if !s.summaryFailed && s.summary.Text != "" && s.summary.ThroughMessageID != nil {
-		if start := summaryStart(messages, s.summary.ThroughMessageID); start > 0 {
+	if start := summaryStart(messages, summary.ThroughMessageID); start > 0 && summary.Text != "" {
+		prefix = []provider.Message{textMessage(provider.RoleUser, summaryReplayHeader+escapeSource(summary.Text)+sourceEnd).Message}
+		if start < len(messages) {
+			// 分界后的用户消息可能正是选项答案，一并取出可保留完整问答并避免重复回放。
+			if messages[start].Role == "user" {
+				start++
+			}
+			anchors, err := retainedInvestigationMessages(messages[:start])
+			if err != nil {
+				return nil, err
+			}
+			messages = append(anchors, messages[start:]...)
+		} else {
 			messages = messages[start:]
-			prefix = []provider.Message{textMessage(provider.RoleUser, summaryReplayHeader+escapeSource(s.summary.Text)+sourceEnd).Message}
 		}
 	}
 	replay, err := replayMessagesFor(messages, providerOrigin{Protocol: s.params.Protocol, Endpoint: s.params.Endpoint, Model: s.params.Model})

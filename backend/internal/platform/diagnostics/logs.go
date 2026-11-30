@@ -195,6 +195,7 @@ func safeLogKey(key string) (text, number bool) {
 		"target_generation", "from_version", "to_version", "version", "textnorm_version", "search_projection_version", "artist_projection_version",
 		"track_budget", "name_budget", "estimated_tracks", "estimated_input_names", "files_parsed", "parse_cache_hits", "parse_cache_writes", "candidates_written", "candidates_skipped", "artwork_deferred_loads",
 		"matched", "rebound", "ambiguous_keys", "content_replaced", "deferred_scopes", "fingerprints_borrowed", "fingerprints_computed", "fingerprints_reused", "fingerprint_failures", "scope_failures",
+		"input_tokens_before", "input_tokens_after", "input_limit", "folded_results",
 		"step", "steps", "input_tokens", "output_tokens", "usage_known_steps", "search_count", "failed_count", "result_count", "approved", "rejected", "needs_human_confirmation":
 		return false, true
 	default:

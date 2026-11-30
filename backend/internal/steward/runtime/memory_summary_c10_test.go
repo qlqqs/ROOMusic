@@ -108,12 +108,15 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 					tokens = 200000
 				}
 				history := c10History(t, tokens)
+				if name != "equal_threshold" {
+					history[7].Content = oversizedHistoryText(t, provider.RoleAssistant, "大量历史", 103000)
+				}
 				if name == "success" {
 					history[1].Content = json.RawMessage(`{"role":"assistant","content":[{"type":"tool_call","tool_call":{"id":"call-1","name":"remember","arguments":{"content":"旧记忆参数标记"}}}]}`)
 					history[2].Content = json.RawMessage(`{"role":"tool","content":[{"type":"tool_result","tool_result":{"call_id":"call-1","content":"旧记忆回执标记"}}]}`)
 				}
 				store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: history}}, failSummary: name == "storage"}
-				// 已有摘要也必须在新摘要失败时停用，恢复完整历史。
+				// 新摘要失败时仍要使用之前已成功落库的摘要。
 				if name != "success" && name != "equal_threshold" {
 					through := store.detail.Messages[3].ID
 					store.detail.Summary = ConversationSummary{Text: "旧摘要正文", ThroughMessageID: &through}
@@ -160,12 +163,19 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 					if !strings.Contains(r.System, "私有记忆标记") {
 						t.Error("主模型缺记忆")
 					}
-					if name == "success" {
-						if strings.Contains(text, "旧回合1") || strings.Contains(text, "结果3") || !strings.Contains(text, "旧回合4") || !strings.Contains(text, "结果4") || !strings.Contains(text, "摘要私有正文") || len(r.Messages) != 22 {
-							t.Errorf("压缩后历史=%s，条数=%d", text, len(r.Messages))
+					switch name {
+					case "success":
+						if strings.Contains(text, "大量历史") || !strings.Contains(text, "旧回合8") || !strings.Contains(text, "摘要私有正文") {
+							t.Error("主请求没有采用新的摘要和近期内容")
 						}
-					} else if !strings.Contains(text, "旧回合1") || strings.Contains(text, "旧摘要正文") || len(r.Messages) != 33 {
-						t.Errorf("回退历史不完整：%s", text)
+					case "equal_threshold":
+						if !strings.Contains(text, "旧回合1") || len(r.Messages) != 33 {
+							t.Error("小请求应直接回放")
+						}
+					default:
+						if !strings.Contains(text, "旧摘要正文") || strings.Contains(text, "旧回合1") || !strings.Contains(text, "大量历史") {
+							t.Error("摘要失败后没有保留旧摘要和其后的完整内容")
+						}
 					}
 					return &fakeStream{events: []provider.Event{{Type: provider.EventText, Text: "正常回答"}, modelUsage(30, 4), modelDone(provider.FinishNormal)}}, nil
 				})
@@ -186,7 +196,7 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 				for _, e := range events {
 					if e.Type == EventHistoryCompacted {
 						compacted++
-						if e.ThroughMessageID != "history-12" {
+						if e.ThroughMessageID != "history-8" {
 							t.Fatal(e)
 						}
 					}
@@ -210,6 +220,9 @@ func TestC10SummaryThresholdReplayAndFailures(t *testing.T) {
 				}
 				if len(store.detail.Messages) != 34 || events[len(events)-1].End.Reason != EndCompleted {
 					t.Fatal("原历史或回答丢失")
+				}
+				if name == "timeout" && !strings.Contains(logs.String(), `"outcome":"summary_timeout"`) {
+					t.Error("诊断没有记录摘要超时")
 				}
 				for _, secret := range []string{"摘要私有正文", "私有记忆标记", "旧回合1"} {
 					if strings.Contains(logs.String(), secret) {
@@ -264,7 +277,9 @@ func TestC10SummaryUnknownUsageAndShortHistory(t *testing.T) {
 	}
 }
 func TestC10SummaryIncrementalReplay(t *testing.T) {
-	store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: c10History(t, 200001)}}}
+	history := c10History(t, 0)
+	history[11].Content = oversizedHistoryText(t, provider.RoleAssistant, "已完成长查询", 103000)
+	store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: history}}}
 	through := "history-4"
 	store.detail.Summary = ConversationSummary{Text: "上次摘要", ThroughMessageID: &through}
 	p := &fakeProvider{next: func(_ context.Context, step int, r provider.Request) ([]provider.Event, error) {

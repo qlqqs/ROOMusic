@@ -230,7 +230,8 @@ func assertReplayEnvelope(t *testing.T, raw json.RawMessage, want string) {
 }
 
 func TestStewardAPICompactedModelHistory(t *testing.T) {
-	history := c10History(t, 200001)
+	history := c10History(t, 0)
+	history[7].Content = oversizedHistoryText(t, provider.RoleAssistant, "较早的大批量查询", 103000)
 	// 第 4 回合保留在压缩后的历史中。这里用旧协议块模拟早期保存的真实工具名。
 	const retained = 13
 	var content messageContent

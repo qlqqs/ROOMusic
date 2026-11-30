@@ -19,6 +19,20 @@ func c9Record(h slog.Handler, at time.Time, level slog.Level, attrs ...slog.Attr
 	return h.Handle(context.Background(), r)
 }
 
+func TestLogRingContextBudgetFields(t *testing.T) {
+	const input = int64(201234)
+	ring := NewLogRing()
+	logger := slog.New(NewHandler(slog.NewJSONHandler(io.Discard, nil), ring))
+	logger.Info("管家核对上下文预算", "event", "steward.history.context_budget", "trigger", "estimated_input", "outcome", "compacted",
+		"input_tokens_before", input, "input_tokens_after", input/2, "input_limit", int64(272000), "folded_results", 3,
+		"summary", "合成摘要正文")
+	fields := ring.Recent(LogFilter{})[0].Fields
+	if fields["input_tokens_before"] != input || fields["input_tokens_after"] != input/2 || fields["input_limit"] != int64(272000) ||
+		fields["folded_results"] != int64(3) || fields["trigger"] != "estimated_input" || fields["outcome"] != "compacted" || fields["summary"] != nil {
+		t.Fatal(fields)
+	}
+}
+
 func TestC9LogRingCapacityFiltersAndSnapshot(t *testing.T) {
 	ring := NewLogRing()
 	h := NewHandler(slog.New(slog.NewJSONHandler(io.Discard, nil)).Handler(), ring)

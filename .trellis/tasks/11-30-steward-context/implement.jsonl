@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "核对既有实现合同、权限及验收约束。"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对既有实现合同、权限及验收约束。"}
+{"file": ".trellis/spec/backend/steward-review-contracts.md", "reason": "核对既有实现合同、权限及验收约束。"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "核对既有实现合同、权限及验收约束。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "核对既有实现合同、权限及验收约束。"}
+{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "核对既有实现合同、权限及验收约束。"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "核对既有实现合同、权限及验收约束。"}

@@ -151,7 +151,7 @@ type openAIParser struct {
 	finishedCalls bool
 }
 
-func (p *openAIParser) parse(event sseEvent) ([]Event, bool, error) {
+func (p *openAIParser) parse(event *sseEvent) ([]Event, bool, error) {
 	if event.data == "[DONE]" {
 		events, err := p.completeCalls()
 		if err != nil {
@@ -224,6 +224,9 @@ func (p *openAIParser) parse(event sseEvent) ([]Event, bool, error) {
 		}
 	}
 	if chunk.Usage != nil {
+		if len(chunk.Choices) == 0 && (chunk.Usage.Completion == nil || *chunk.Usage.Completion == 0) {
+			event.opening = true
+		}
 		events = append(events, Event{Type: EventUsage, Usage: &Usage{InputTokens: chunk.Usage.Prompt, OutputTokens: chunk.Usage.Completion}})
 	}
 	return events, false, nil

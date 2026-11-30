@@ -139,12 +139,13 @@ func (h *Handlers) startRun(w http.ResponseWriter, r *http.Request, user identit
 	if modelName == "" {
 		modelName = settings.Model
 	}
+	vision, contextWindow := conversationModelCapabilities(settings, modelName)
 	run, err := h.supervisor.Start(r.Context(), runtime.RunParams{
 		Finished: closeClient,
-		Check:    h.runCredentialCheck(r, user, settings), Caller: tool.Caller{User: user, Source: tool.SourceChat, CanViewImages: canViewImages(settings, modelName), RequestID: r.Header.Get("X-Request-ID")},
+		Check:    h.runCredentialCheck(r, user, settings), Caller: tool.Caller{User: user, Source: tool.SourceChat, CanViewImages: vision, RequestID: r.Header.Get("X-Request-ID")},
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		ReviewPlanID: reviewPlanID, ReviewModel: settings.ReviewModel, Decision: decision, ConversationID: id, Text: text, Context: messageContext, Continue: continuation, DisplayName: settings.DisplayName,
-		Provider: model, Model: modelName, Protocol: provider.Protocol(settings.Protocol), Endpoint: settings.Endpoint,
+		Provider: model, Model: modelName, ModelContextWindow: contextWindow, Protocol: provider.Protocol(settings.Protocol), Endpoint: settings.Endpoint,
 		NativeSearch: nativeSearchEnabled(settings)})
 	if err != nil {
 		closeClient()
@@ -340,10 +341,19 @@ func writeEvent(w http.ResponseWriter, event any) error {
 	return writeAndFlush(w, payload)
 }
 
-func canViewImages(settings runtime.UserSettings, model string) bool {
-	if settings.Probe == nil || model != settings.Model {
-		return false
+func conversationModelCapabilities(settings runtime.UserSettings, model string) (vision bool, window int64) {
+	if settings.Probe == nil {
+		return false, 0
 	}
 	var result provider.ProbeResult
-	return json.Unmarshal(settings.Probe.Result, &result) == nil && result.Protocol == provider.Protocol(settings.Protocol) && result.Vision == provider.VisionYes
+	if json.Unmarshal(settings.Probe.Result, &result) != nil || result.Protocol != provider.Protocol(settings.Protocol) {
+		return false, 0
+	}
+	vision = model == settings.Model && result.Vision == provider.VisionYes
+	for _, listed := range result.Models {
+		if listed.ID == model {
+			return vision, listed.ContextLength
+		}
+	}
+	return vision, 0
 }

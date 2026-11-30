@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
@@ -151,7 +150,9 @@ func TestPostgreSQLStewardC10F11SummaryAfterMainFailure(t *testing.T) {
 	ctx := context.Background()
 	c, err := store.CreateConversation(ctx, user, "摘要重试合成", "model")
 	mustStore(t, err)
-	for _, m := range c10History(t, 200001) {
+	history := c10History(t, 0)
+	history[7].Content = oversizedHistoryText(t, provider.RoleAssistant, "历史批次一", 103000)
+	for _, m := range history {
 		_, err := store.AppendMessage(ctx, user, c.ID, MessageInput{Role: m.Role, Content: m.Content, InputTokens: m.InputTokens})
 		mustStore(t, err)
 	}
@@ -187,33 +188,22 @@ func TestPostgreSQLStewardC10F11SummaryAfterMainFailure(t *testing.T) {
 	if summaryCalls != 1 {
 		t.Fatal("无新用量仍重复摘要", summaryCalls)
 	}
-	// 有可压缩历史时，未知、等于阈值、早于/等于摘要时间均不触发。
-	for _, kind := range []string{"unknown", "equal_threshold", "same_time", "older_time", "new_high"} {
-		tokens := int64(200001)
-		var input *int64 = &tokens
-		if kind == "unknown" {
-			input = nil
-		}
-		if kind == "equal_threshold" {
-			tokens = 200000
-		}
-		m, err := store.AppendMessage(ctx, user, c.ID, MessageInput{Role: "assistant", Content: json.RawMessage(`{"role":"assistant","content":[{"type":"text","text":"合成新回答"}]}`), InputTokens: input})
+	// 小请求即使上次 usage 很高，也不会因前一次主请求失败而反复摘要。
+	n := int64(210000)
+	appendAssistant := func(text string, size int) {
+		_, err := store.AppendMessage(ctx, user, c.ID, MessageInput{Role: "assistant", Content: oversizedHistoryText(t, provider.RoleAssistant, text, size), InputTokens: &n})
 		mustStore(t, err)
-		if kind == "same_time" || kind == "older_time" {
-			at := *d.Summary.UpdatedAt
-			if kind == "older_time" {
-				at = at.Add(-time.Second)
-			}
-			_, err = store.db.Exec(`UPDATE steward_messages SET created_at=$2 WHERE id=$1`, m.ID, at)
-			mustStore(t, err)
-		}
-		run(false)
-		want := 1
-		if kind == "new_high" {
-			want = 2
-		}
-		if summaryCalls != want {
-			t.Fatalf("%s 摘要调用=%d，期望=%d", kind, summaryCalls, want)
-		}
 	}
+	appendAssistant("本次较短", 10)
+	run(false)
+	if summaryCalls != 1 {
+		t.Fatalf("再次调用摘要 %d 次", summaryCalls)
+	}
+	appendAssistant("历史批次二", 103000)
+	appendAssistant("最新决定", 0)
+	run(false)
+	if summaryCalls != 2 {
+		t.Fatalf("新调查超出预算后摘要次数 %d", summaryCalls)
+	}
+
 }

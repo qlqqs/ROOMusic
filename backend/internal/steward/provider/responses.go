@@ -98,7 +98,7 @@ type responsesParser struct {
 	incompleteArguments error
 }
 
-func (p *responsesParser) parse(event sseEvent) ([]Event, bool, error) {
+func (p *responsesParser) parse(event *sseEvent) ([]Event, bool, error) {
 	var frame struct {
 		Type        string          `json:"type"`
 		Delta       string          `json:"delta"`
@@ -117,6 +117,9 @@ func (p *responsesParser) parse(event sseEvent) ([]Event, bool, error) {
 		return nil, false, failure(ErrorInvalidResponse, 0, "无法解析 Responses 流事件", "")
 	}
 	switch frame.Type {
+	case "response.created", "response.queued", "response.in_progress":
+		event.opening = true
+		return nil, false, nil
 	case "response.output_text.delta", "response.refusal.delta":
 		return []Event{{Type: EventText, Text: frame.Delta}}, false, nil
 	case "response.output_item.added":

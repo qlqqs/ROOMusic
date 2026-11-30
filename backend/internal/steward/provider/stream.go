@@ -14,10 +14,13 @@ import (
 const maxEventBytes = 8 << 20
 const maxResponseBytes = 64 << 20
 
-type sseEvent struct{ name, data string }
+type sseEvent struct {
+	name, data string
+	opening    bool
+}
 
 type streamParser interface {
-	parse(sseEvent) ([]Event, bool, error)
+	parse(*sseEvent) ([]Event, bool, error)
 }
 
 type eventStream struct {
@@ -31,6 +34,7 @@ type eventStream struct {
 	status    int
 	queue     []Event
 	finished  bool
+	started   bool
 	readBytes int
 	closeOnce sync.Once
 	stopClose func() bool
@@ -80,7 +84,7 @@ func (s *eventStream) Next() (Event, error) {
 		var events []Event
 		var done bool
 		if err == nil {
-			events, done, err = s.parser.parse(frame)
+			events, done, err = s.parser.parse(&frame)
 		}
 		if err != nil {
 			s.finished = true
@@ -96,11 +100,15 @@ func (s *eventStream) Next() (Event, error) {
 			if errors.As(err, &typed) {
 				// 解析失败只返回固定说明，不能把加密内容块或搜索正文拼进公开错误。
 				clean := failure(typed.Kind, s.status, typed.Message, s.key)
-				clean.parameter = typed.parameter
+				clean.parameter, clean.streamStarted = typed.parameter, s.started
 				clean.Code, clean.Class, clean.RetryDelay = safeErrorCode(typed.Code, s.key), typed.Class, typed.RetryDelay
 				return Event{}, clean
 			}
 			return Event{}, failure(ErrorStreamInterrupted, s.status, "流在协议结束标志前中断", "")
+		}
+		// 协议解析器同时识别命名事件和纯 data 帧，开场通知只确认接收请求。
+		if !frame.opening {
+			s.started = true
 		}
 		s.queue = events
 		if done {

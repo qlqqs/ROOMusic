@@ -135,7 +135,11 @@ func TestPostgreSQLStewardC10SummaryUsesOwnerEndpointAndHidesBody(t *testing.T) 
 		path := "me/steward/conversations/" + id
 		for i := 0; i < 8; i++ {
 			for _, mr := range []string{"user", "assistant"} {
-				raw, _ := json.Marshal(provider.Message{Role: provider.Role(mr), Content: []provider.ContentBlock{{Type: provider.BlockText, Text: fmt.Sprintf("历史%d-%s", i, mr)}}})
+				content := fmt.Sprintf("历史%d-%s", i, mr)
+				if i == 1 && mr == "assistant" {
+					content += strings.Repeat("字", 103000)
+				}
+				raw, _ := json.Marshal(provider.Message{Role: provider.Role(mr), Content: []provider.ContentBlock{{Type: provider.BlockText, Text: content}}})
 				input := runtime.MessageInput{Role: mr, Content: raw}
 				if mr == "assistant" {
 					n := int64(200001)
