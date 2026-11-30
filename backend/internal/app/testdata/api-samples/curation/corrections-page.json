@@ -12,10 +12,11 @@
         "fields": [
           {
             "active": true,
-            "after": "WEB",
+            "after": "web",
             "before": "",
             "directory_key": "0000000000000000000000000000000000000000000000000000000000000001",
             "field": "medium",
+            "inactive_reason": null,
             "operation_id": "00000000-0000-4000-8000-000000000001",
             "sources": [
               {
@@ -33,6 +34,7 @@
             "before": "合成扫描",
             "directory_key": "0000000000000000000000000000000000000000000000000000000000000001",
             "field": "album",
+            "inactive_reason": "manual",
             "operation_id": "00000000-0000-4000-8000-000000000001",
             "sources": [
               {

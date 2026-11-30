@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, ChevronRight, CircleOff, MoreHorizontal, RefreshCw, ScanSearch, Split, Undo2 } from "lucide-react";
+import { ArrowRight, ChevronRight, FileDiff, FileX, History, MoreHorizontal, RefreshCw, ScanSearch, Split, Undo2, UserPen, type LucideIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { Button, ConfirmDialog, FailureNotice, LinkSegments, MenuButton, Pagination, QueryContent, Skeleton, useMutationToast, useTooltip, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { Cover } from "../../catalog";
-import type { CorrectionEntryDTO, CorrectionPageDTO, CorrectionState } from "../api/decoders";
+import type { CorrectionEntryDTO, CorrectionInactiveReason, CorrectionPageDTO, CorrectionState } from "../api/decoders";
 import { correctionFieldText, correctionForMatchingOnly, correctionSourceText } from "../curation-text";
 import { useCorrections, useRefillCorrection, useRevertCorrections } from "../hooks/use-corrections";
 import { CorrectionSourcePopover } from "./correction-source-popover";
@@ -19,6 +19,28 @@ function splitOnly(entry: CorrectionEntryDTO): boolean {
   return entry.before === entry.after && (entry.field === "album_artist" || entry.field === "artist");
 }
 
+/** 不再生效的每种原因各用一个图标，提示只写这一条自己的原因。 */
+const inactiveReasons: Record<CorrectionInactiveReason, { icon: LucideIcon; text: string }> = {
+  reverted: { icon: Undo2, text: "已撤销" },
+  manual: { icon: UserPen, text: "有了人工修改" },
+  local_changed: { icon: FileDiff, text: "本地文字变了" },
+  basis_invalid: { icon: FileX, text: "原有依据已失效" },
+  superseded: { icon: History, text: "这个目录后来又修正了一轮" },
+};
+
+function inactiveText(entry: CorrectionEntryDTO): string {
+  return entry.inactive_reason === null ? "已不再生效" : `已不再生效：${inactiveReasons[entry.inactive_reason].text}`;
+}
+
+function InactiveMark({ entry }: { entry: CorrectionEntryDTO }) {
+  const Icon = entry.inactive_reason === null ? History : inactiveReasons[entry.inactive_reason].icon;
+  return (
+    <MarkIcon tip={inactiveText(entry)}>
+      <Icon size={14} aria-hidden="true" />
+    </MarkIcon>
+  );
+}
+
 /** 一项修正的读屏名：字段、修正前后、是否只供识别、是否仍生效，以及出处。 */
 function entryDescription(entry: CorrectionEntryDTO): string {
   const field = correctionFieldText(entry);
@@ -28,7 +50,7 @@ function entryDescription(entry: CorrectionEntryDTO): string {
       : entry.before === entry.after
         ? `${field}：${entry.after}（${splitOnly(entry) ? "按原文的分隔符拆成几位艺人，" : ""}显示不变）`
         : `${field}：${entry.before} 改为 ${entry.after}`;
-  const notes = [correctionForMatchingOnly(entry.field) ? "只供识别，不改显示" : "", entry.active ? "" : "已不再生效", ...entry.sources.map((source) => `出处 ${correctionSourceText(source)}`)].filter((part) => part !== "");
+  const notes = [correctionForMatchingOnly(entry.field) ? "只供识别，不改显示" : "", entry.active ? "" : inactiveText(entry), ...entry.sources.map((source) => `出处 ${correctionSourceText(source)}`)].filter((part) => part !== "");
   return [change, ...notes].join("；");
 }
 
@@ -42,7 +64,7 @@ function MarkIcon({ tip, children }: { tip: string; children: ReactNode }) {
   );
 }
 
-/** 一项修正：字段名、修正前（空或与修正后相同时不写，划掉）→ 修正后；右侧是拆分署名、只供识别、已不再生效的标记与出处按钮。 */
+/** 一项修正：字段名、修正前（空或与修正后相同时不写，划掉）→ 修正后；右侧是拆分署名、只供识别、不再生效原因的标记与出处按钮。 */
 function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
   const field = correctionFieldText(entry);
   return (
@@ -71,11 +93,7 @@ function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
             <ScanSearch size={14} aria-hidden="true" />
           </MarkIcon>
         ) : null}
-        {entry.active ? null : (
-          <MarkIcon tip="已不再生效：有了人工修改、本地文字变了、这个目录后来又修正了一轮，或已撤销">
-            <CircleOff size={14} aria-hidden="true" />
-          </MarkIcon>
-        )}
+        {entry.active ? null : <InactiveMark entry={entry} />}
         <CorrectionSourcePopover label={`${field}的出处`} sources={entry.sources} value={entry.after} />
       </span>
     </li>

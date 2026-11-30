@@ -1,9 +1,11 @@
 package app
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -194,6 +196,121 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting' AND attempts=0 AND last_error IS NULL`)
 }
 
+func TestPostgreSQLCorrectionInactiveReasons(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	app := f.application
+	batch := f.batch(t, "model")
+	writeAlbum := func(release string, medium bool) curation.FillItem {
+		t.Helper()
+		projectCorrections(t, app, release)
+		run, item := claimCorrection(t, f.writer)
+		input := item.Releases[0]
+		fields := []curation.FillField{correctionPathAlbum(input)}
+		if medium {
+			segment := 0
+			fields = append(fields, curation.FillField{Target: release, Field: "medium", Value: "WEB",
+				Source: curation.FillCitation{File: input.Files[0].ID, Segment: &segment, Quote: "[WEB]"}})
+		}
+		completeCorrection(t, f, run, batch, item, fields...)
+		return item
+	}
+	manual, track := seedCorrectionRelease(t, app, f.rootID, "人工覆盖 [WEB]", "扫描甲")
+	manualScope := writeAlbum(manual, true)
+	reverted, _ := seedCorrectionRelease(t, app, f.rootID, "待撤销目录", "扫描乙")
+	writeAlbum(reverted, false)
+	superseded, _ := seedCorrectionRelease(t, app, f.rootID, "重做目录", "扫描丙")
+	previous := writeAlbum(superseded, false)
+	basis := seedLayerEdition(t, f, "旧扫描版本")
+	writeScopedEdition(t, f, basis)
+
+	type reasonsByField map[string]string
+	type summary struct{ Active, Inactive int }
+	checkPage := func(state string, wantSummary summary, want map[string]reasonsByField) {
+		t.Helper()
+		var page struct {
+			Items []struct {
+				ReleaseID string `json:"release_id"`
+				Fields    []struct {
+					Field          string
+					Active         json.RawMessage
+					InactiveReason json.RawMessage `json:"inactive_reason"`
+				}
+			}
+			Pagination struct{ Total int }
+			Summary    summary
+		}
+		getJSON(t, app, &f.admin, correctionAPI+"?state="+state, &page)
+		if page.Summary != wantSummary || page.Pagination.Total != len(want) || len(page.Items) != len(want) {
+			t.Fatalf("%s 列表统计 %+v、总数 %d、返回 %d 张，期望统计 %+v、总数和返回数均为 %d",
+				state, page.Summary, page.Pagination.Total, len(page.Items), wantSummary, len(want))
+		}
+		remaining := maps.Clone(want)
+		for _, release := range page.Items {
+			fields, ok := remaining[release.ReleaseID]
+			if !ok || len(release.Fields) != len(fields) {
+				t.Fatalf("%s 列表发行 %s 的字段为 %+v，期望 %+v", state, release.ReleaseID, release.Fields, fields)
+			}
+			delete(remaining, release.ReleaseID)
+			fields = maps.Clone(fields)
+			for _, field := range release.Fields {
+				reason, ok := fields[field.Field]
+				wantActive := reason == ""
+				wantReason := "null"
+				if !wantActive {
+					wantReason = strconv.Quote(reason)
+				}
+				if !ok || string(field.Active) != strconv.FormatBool(wantActive) || string(field.InactiveReason) != wantReason {
+					t.Errorf("%s 列表发行 %s 字段 %s 的 active=%q、inactive_reason=%q，期望 active=%t、inactive_reason=%s",
+						state, release.ReleaseID, field.Field, field.Active, field.InactiveReason, wantActive, wantReason)
+				}
+				delete(fields, field.Field)
+			}
+		}
+	}
+	allActive := summary{Active: 4}
+	activeFields := map[string]reasonsByField{
+		manual: {"album": "", "medium": ""}, reverted: {"album": ""}, superseded: {"album": ""}, basis: {"edition": ""},
+	}
+	checkPage("active", allActive, activeFields)
+	f.correct(t, manual, 1, map[string]any{"title": setChange("人工修正专辑")})
+	activeFields[manual]["album"] = "manual"
+	checkPage("active", allActive, activeFields)
+	checkPage("inactive", allActive, nil)
+
+	result := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(),
+		map[string]string{"scope": "release", "release_id": reverted}))
+	if result["reverted"] != float64(1) {
+		t.Fatalf("应撤销一张发行的修正，实际 %v", result)
+	}
+	var detail catalog.ReleaseDetail
+	getJSON(t, app, &f.admin, "/api/v1/releases/"+reverted, &detail)
+	f.correct(t, reverted, int(detail.Revision), map[string]any{"title": setChange("撤销后人工修正")})
+
+	run, current := claimCorrectionAgain(t, f, superseded, previous)
+	completeCorrection(t, f, run, batch, current)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
+		AND source_digest=$2 AND operation_id IS NULL AND status='done'`, previous.ID, previous.Digest)
+
+	mustExec(t, app, `UPDATE releases SET edition='新扫描版本' WHERE id=$1`, basis)
+	refreshFixtureLayers(t, app, basis)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values v JOIN curation_correction_scopes s
+		ON (s.directory_key,s.source_digest,s.operation_id)=(v.directory_key,v.source_digest,v.operation_id)
+		WHERE v.release_id=$1 AND v.release_id=ANY(s.release_ids) AND v.field='edition'`, basis)
+
+	mustExec(t, app, `UPDATE tracks SET relative_path='人工覆盖 [WEB]/改名文件.flac' WHERE id=$1`, track)
+	projectCorrections(t, app, manual)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
+		AND source_digest<>$2`, manualScope.ID, manualScope.Digest)
+
+	allInactive := summary{Inactive: 4}
+	checkPage("active", allInactive, nil)
+	checkPage("inactive", allInactive, map[string]reasonsByField{
+		manual: {"album": "manual", "medium": "local_changed"}, reverted: {"album": "reverted"},
+		superseded: {"album": "superseded"}, basis: {"edition": "basis_invalid"},
+	})
+}
+
 func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 	f := newSchedulerFixture(t)
 	const directory = "合成曲库/夜航 [WEB]"
@@ -274,7 +391,7 @@ func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 		{a, "album"}:  {"夜航 [WEB]", true, directorySource},
 		{a, "group"}:  {"夜航", true, directorySource},
 		{b, "group"}:  {"夜航", true, directorySource},
-		{b, "medium"}: {"WEB", true, fileSource},
+		{b, "medium"}: {"web", true, fileSource},
 	}
 	if len(page.Items) != 2 {
 		t.Fatalf("修正列表应返回两张发行：%+v", page)

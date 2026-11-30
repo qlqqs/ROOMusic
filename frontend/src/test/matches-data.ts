@@ -98,6 +98,7 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
       directory_key: "synth-singer",
       operation_id: id(300),
       active,
+      inactive_reason: active ? null : "local_changed",
       sources: [{ file_id: "singer-file", path: "合成歌手/潮间带/01.flac", quote: "合成歌手 (Synth Singer)", tag: "ALBUMARTIST" }],
     }],
   });

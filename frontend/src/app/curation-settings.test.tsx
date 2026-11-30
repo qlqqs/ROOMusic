@@ -584,6 +584,7 @@ describe("模型修正（ADR 0010）", () => {
         directory_key: "dir-1",
         operation_id: OPERATION,
         active: true,
+        inactive_reason: null,
         sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 (Synth Singer)", tag: "ALBUMARTIST" }],
       },
       {
@@ -594,6 +595,7 @@ describe("模型修正（ADR 0010）", () => {
         directory_key: "dir-1",
         operation_id: OPERATION,
         active: true,
+        inactive_reason: null,
         sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 (Synth Singer)", tag: "ALBUMARTIST" }],
       },
       {
@@ -604,6 +606,7 @@ describe("模型修正（ADR 0010）", () => {
         directory_key: "dir-1",
         operation_id: OPERATION,
         active: true,
+        inactive_reason: null,
         sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 & 合成和声", tag: "ARTIST" }],
       },
       {
@@ -614,7 +617,19 @@ describe("模型修正（ADR 0010）", () => {
         directory_key: "dir-1",
         operation_id: OPERATION,
         active: false,
+        inactive_reason: "superseded",
         sources: [{ directory: "合成歌手/合成修正专辑 {WEB}", quote: "WEB", segment: 1 }],
+      },
+      {
+        track_id: null,
+        field: "label",
+        before: "",
+        after: "合成唱片",
+        directory_key: "dir-1",
+        operation_id: OPERATION,
+        active: false,
+        inactive_reason: "manual",
+        sources: [{ directory: "合成歌手/合成修正专辑 {WEB}", quote: "合成唱片", segment: 1 }],
       },
     ],
   });
@@ -685,7 +700,10 @@ describe("模型修正（ADR 0010）", () => {
     expect(screen.getByText(/^专辑艺人的别名：Synth Singer；只供识别，不改显示；出处/)).toBeTruthy();
     expect(screen.getByText("曲目艺人：合成歌手 & 合成和声（按原文的分隔符拆成几位艺人，显示不变）；出处 合成歌手/合成修正专辑/01.flac · 标签 ARTIST：「合成歌手 & 合成和声」")).toBeTruthy();
     // 介质的修正已经进入显示，不再标“只供识别”。
-    expect(screen.getByText("介质：WEB；已不再生效；出处 目录 合成歌手/合成修正专辑 {WEB} · 第 2 段：「WEB」")).toBeTruthy();
+    expect(screen.getByText("介质：WEB；已不再生效：这个目录后来又修正了一轮；出处 目录 合成歌手/合成修正专辑 {WEB} · 第 2 段：「WEB」")).toBeTruthy();
+    // 每条只写自己的原因，不再并列几种可能。
+    expect(screen.getByText(/^厂牌：合成唱片；已不再生效：有了人工修改；出处/)).toBeTruthy();
+    expect(screen.queryByText(/或已撤销/)).toBeNull();
   });
 
   it("没有修正时列表说明没有，“撤销全部”停用", async () => {

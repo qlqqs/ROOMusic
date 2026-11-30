@@ -729,7 +729,7 @@ export function respondToCorrectionRevert(data: CurationData, key: string | null
   for (const item of targets) {
     if (!item.fields.some((entry) => entry.active)) continue;
     reverted += 1;
-    item.fields = item.fields.map((entry) => ({ ...entry, active: false }));
+    item.fields = item.fields.map((entry) => (entry.active ? { ...entry, active: false, inactive_reason: "reverted" as const } : entry));
   }
   recountCorrections(data);
   return { status: 200, body: { reverted, skipped: [], next_cursor: null } };

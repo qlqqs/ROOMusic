@@ -304,11 +304,15 @@ const conflictPageDecoder = d.object({
   }),
 });
 // 模型修正的记录（ADR 0010 第 3 节）：按发行分页，同一发行的字段新的在前。field 是修正层的字段名（album 是专辑名，track_id 不为 null 的 title、artist 是曲目的）；
-// before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效（有了人工修改、本地文字变了、所在目录后来又修正了一轮，或已撤销）。
+// before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效，inactive_reason 写明是哪一种（见 CORRECTION_INACTIVE_REASONS），生效时为 null。
 // sources 是逐字出处，四种之一：文件标签（file_id、path、tag，旧编码另有 encoding）、文件路径段（file_id、path、segment）、
 // CUE 路径段（file_id、path、cue、cue_segment）、目录路径段（directory、segment）；都带引文 quote。
 export const CORRECTION_FIELDS = ["album", "album_artist", "year", "release_date", "label", "genre", "edition", "catalog_number", "barcode", "title", "artist", "isrc", "album_type", "region", "medium", "alias", "group", "lyricist", "composer", "arranger", "conductor", "performer", "producer"] as const;
 export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
+// 不再生效的原因，多条同时成立时后端按此顺序取第一条：已撤销、有了人工修改、本地文字变了（含目录不在、所在专辑成员变了）、
+// 原有依据已失效（同一轮，但扫描依据不符、旧值不过现行字段规则或同字段另一条修正胜出）、这个目录后来又修正了一轮。
+export const CORRECTION_INACTIVE_REASONS = ["reverted", "manual", "local_changed", "basis_invalid", "superseded"] as const;
+export type CorrectionInactiveReason = (typeof CORRECTION_INACTIVE_REASONS)[number];
 const correctionSourceDecoder = d.object({
   file_id: d.optional(d.string({ min: 1, max: 200 })),
   path: d.optional(d.string({ max: d.unbounded })),
@@ -330,6 +334,7 @@ const correctionEntryDecoder = d.object({
   directory_key: d.string({ min: 1, max: 200 }),
   operation_id: d.uuid(),
   active: d.boolean(),
+  inactive_reason: d.nullable(d.oneOf(CORRECTION_INACTIVE_REASONS)),
   sources: d.array(correctionSourceDecoder, { max: 50 }),
 });
 const correctionPageDecoder = d.object({

@@ -135,19 +135,22 @@ func testCorrectionRedoReplacement(t *testing.T) {
 	}
 	run, item := claimCorrection(t, f.writer)
 	batch := f.batch(t, "model")
+	const unverifiedBarcode = "1234567890123"
 	completeCorrection(t, f, run, batch, item, correctionPathAlbum(item.Releases[0]),
-		comment(item, "label", "首轮厂牌"), comment(item, "year", "2021"), comment(item, "barcode", "1234567890123"))
+		comment(item, "label", "首轮厂牌"), comment(item, "year", "2021"), comment(item, "barcode", unverifiedBarcode))
 	first := correctionScopeOperation(t, f, item)
 	if !uuid.Valid(first) {
 		t.Fatalf("首轮缺少操作编号，实际 %q", first)
 	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1
+		AND operation_id=$2 AND field='barcode' AND value=$3 AND unverified`, release, first, unverifiedBarcode)
 	var beforeManual catalog.ReleaseDetail
 	getJSON(t, app, &f.admin, "/api/v1/releases/"+release, &beforeManual)
 	manual, _ := f.correct(t, release, int(beforeManual.Revision), map[string]any{"year": autoIntent(2025)})
 	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,needs_work)
 		VALUES('release',$1,1,'合成识别摘要','unmatched',false)
 		ON CONFLICT(subject,target_id) DO UPDATE SET status='unmatched',needs_work=false`, release)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='barcode'`, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_unverified' AND field='barcode'`, release)
 	detail("首轮专辑", "首轮厂牌", 1)
 
 	requireCorrectionRedoCount(t, f, uuid.New(), 1)
@@ -180,7 +183,7 @@ func testCorrectionRedoReplacement(t *testing.T) {
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND status='done'
 		AND operation_id=$2 AND redo_requested_at IS NULL AND run_id IS NULL`, item.ID, next)
 	b3RequireCount(t, app, 2, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='model_correction'`, release)
-	b3RequireCount(t, app, 5, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1`, release)
+	b3RequireCount(t, app, 6, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1`, release)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM releases WHERE id=$1 AND auto_revision=$2`, release, autoRevision)
 	detail("扫描专辑", "新厂牌", 0)
 

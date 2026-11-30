@@ -48,6 +48,14 @@ const CorrectionRetryAll = "all"
 func CorrectionStates() []string { return []string{CorrectionActive, "inactive"} }
 
 const (
+	CorrectionInactiveReasonReverted     = "reverted"
+	CorrectionInactiveReasonManual       = "manual"
+	CorrectionInactiveReasonLocalChanged = "local_changed"
+	CorrectionInactiveReasonBasisInvalid = "basis_invalid"
+	CorrectionInactiveReasonSuperseded   = "superseded"
+)
+
+const (
 	CorrectionRevertAll     = "all"
 	CorrectionRevertRelease = "release"
 	CurationRevertBatch     = "batch"

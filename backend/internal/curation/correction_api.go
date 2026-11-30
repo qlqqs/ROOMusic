@@ -13,11 +13,24 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-const correctionActive = correctionOwned + ` AND (v.display_field IS NULL OR EXISTS(SELECT FROM catalog_field_layers f
-     WHERE f.release_id=v.release_id AND f.track_id IS NOT DISTINCT FROM v.track_id
-       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid))
- AND NOT EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'album_artist' END))
- AND NOT EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'artist' END))`
+const correctionScopeJoin = ` LEFT JOIN curation_correction_scopes s ON s.directory_key=v.directory_key
+ AND s.source_digest=v.source_digest AND v.release_id=ANY(s.release_ids)`
+
+const correctionInactiveReason = `CASE
+ WHEN v.withdrawn_by IS NOT NULL THEN '` + apicontract.CorrectionInactiveReasonReverted + `'
+ WHEN EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id
+             AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'album_artist' END))
+   OR EXISTS(SELECT FROM track_corrections m WHERE m.track_id=v.track_id
+             AND m.field=coalesce(v.display_field,CASE v.field WHEN 'alias' THEN 'artist' END))
+ THEN '` + apicontract.CorrectionInactiveReasonManual + `'
+ WHEN s.directory_key IS NULL THEN '` + apicontract.CorrectionInactiveReasonLocalChanged + `'
+ WHEN s.operation_id=v.operation_id AND v.display_field IS NOT NULL
+   AND NOT EXISTS(SELECT FROM catalog_field_layers f WHERE f.release_id=v.release_id
+     AND f.track_id IS NOT DISTINCT FROM v.track_id AND f.field=v.display_field
+     AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid)
+ THEN '` + apicontract.CorrectionInactiveReasonBasisInvalid + `'
+ WHEN s.operation_id IS DISTINCT FROM v.operation_id THEN '` + apicontract.CorrectionInactiveReasonSuperseded + `'
+ END`
 
 type CorrectionProgress struct {
 	CorrectedReleases int      `json:"corrected_releases"`
@@ -33,7 +46,9 @@ type CorrectionProgress struct {
 
 func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, error) {
 	var p CorrectionProgress
-	err := w.db.QueryRowContext(ctx, correctionWindow+`, current_values AS(SELECT v.release_id FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id WHERE `+correctionActive+`)
+	err := w.db.QueryRowContext(ctx, correctionWindow+`, current_values AS (
+ SELECT v.release_id FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id`+correctionScopeJoin+`
+ WHERE (`+correctionInactiveReason+`) IS NULL)
  SELECT (SELECT count(DISTINCT release_id) FROM current_values),(SELECT count(*) FROM current_values),
  count(*) FILTER(WHERE status='waiting'),count(*) FILTER(WHERE `+correctionRedoPending+` AND run_id IS NULL),
  count(*) FILTER(WHERE run_id IS NOT NULL),count(*) FILTER(WHERE status='shelved'),
@@ -49,15 +64,23 @@ func (w *Writer) Corrections(ctx context.Context, page, size int, states ...stri
 		return nil, operations.Invalid("invalid_input", "模型修正状态无效")
 	}
 	active := len(states) == 0 || states[0] == apicontract.CorrectionActive
-	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, corrected AS (
-   SELECT v.release_id,bool_or(`+correctionActive+`) active
-   FROM curation_correction_values v JOIN visible e ON e.id=v.release_id GROUP BY v.release_id
+	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, correction_status AS (
+   SELECT v.id,v.release_id,`+correctionInactiveReason+` AS inactive_reason
+   FROM curation_correction_values v JOIN visible e ON e.id=v.release_id`+correctionScopeJoin+`
+ ),
+ corrected AS (
+   SELECT release_id,bool_or(inactive_reason IS NULL) AS active FROM correction_status GROUP BY release_id
  ),
  filtered AS (SELECT release_id FROM corrected WHERE active=$3::boolean),
- paged AS(SELECT r.id AS release_id,r.title,r.group_id,coalesce(nullif(r.album_artist,''),r.artist,'') artist FROM filtered JOIN release_effective r ON r.id=release_id ORDER BY r.id LIMIT $2 OFFSET ($1::bigint-1)*$2)
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('fields',
- (SELECT jsonb_agg(jsonb_build_object('track_id',v.track_id,'field',v.field,'before',v.before_value,'after',v.value,
- 'sources',v.sources,'directory_key',v.directory_key,'operation_id',v.operation_id,'active',`+correctionActive+`) ORDER BY v.id DESC) FROM curation_correction_values v WHERE v.release_id=p.release_id)) ORDER BY p.release_id) FROM paged p),'[]'),
+ paged AS(SELECT r.id AS release_id,r.title,r.group_id,coalesce(nullif(r.album_artist,''),r.artist,'') artist FROM filtered JOIN release_effective r ON r.id=release_id ORDER BY r.id LIMIT $2 OFFSET ($1::bigint-1)*$2),
+ paged_fields AS (
+   SELECT c.release_id,jsonb_agg(jsonb_build_object('track_id',v.track_id,'field',v.field,'before',v.before_value,'after',v.value,
+     'sources',v.sources,'directory_key',v.directory_key,'operation_id',v.operation_id,
+     'active',c.inactive_reason IS NULL,'inactive_reason',c.inactive_reason) ORDER BY v.id DESC) AS fields
+   FROM paged p JOIN correction_status c USING (release_id) JOIN curation_correction_values v ON v.id=c.id GROUP BY c.release_id
+ )
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('fields',f.fields) ORDER BY p.release_id)
+ FROM paged p JOIN paged_fields f USING (release_id)),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
  'summary',(SELECT jsonb_build_object('active',count(*) FILTER (WHERE active),'inactive',count(*) FILTER (WHERE NOT active)) FROM corrected))`, page, size, active)
 	return w.pageWithArtworks(ctx, row)
