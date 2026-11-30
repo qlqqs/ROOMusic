@@ -37,32 +37,34 @@
 
 ## How it compares
 
-✅ Supported　❌ Not supported　— Not confirmed by official sources
+✅ Supported　❌ Not supported　— Not confirmed by official sources　·　Checked on 2026-11-30
 
 | Library curation | ROOMusic<br>open source | Navidrome<br>open source | Jellyfin<br>open source | Roon<br>proprietary | Plexamp<br>proprietary |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| AI corrects library metadata automatically | ✅ | ❌ | — | — | — |
-| Automatic changes can be undone one by one or in bulk | ✅ | ❌ | — | — | — |
-| Built-in AI steward you can chat with to curate the library | ✅ | — | — | — | — |
-| External AI agents can work with the library through a built-in MCP server | ✅ | — | — | — | — |
-| Reads label, catalog number and barcode from file tags | ✅ | ✅ | — | ✅ | — |
-| Matches the specific release in external databases | ✅ | — | ✅ | ✅ | ✅ |
+| AI corrects album and track metadata automatically | ✅ | ❌ | ❌ | — | — |
+| Automatic curation changes can be undone one at a time or in bulk | ✅ | ❌ | ❌ | — | — |
+| Edit library metadata by chatting with a built-in AI | ✅ | ❌ | ❌ | — | ❌ |
+| Built-in MCP server that can query and edit library metadata | ✅ | ❌ | ❌ | — | — |
+| Reads label, catalog number and barcode from audio tags | ✅ | ✅ | ❌ | ✅ | — |
+| Identifies or pins the specific release in external databases | ✅ | ❌ | ✅ | ✅ | ✅ |
 | Groups multi-artist compilations into one album | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Groups multi-disc sets into one album | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Separates several albums mixed in one folder | ✅ | ✅ | ❌ | ✅ | — |
-| Compares the tracks of different editions side by side | ✅ | — | — | — | — |
-| Builds the library from a read-only music folder | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Stores album metadata edits in the library database | ✅ | ❌ | ✅ | ✅ | ✅ |
+| Groups multi-disc releases into one album | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Separates albums mixed in one folder during scanning | ✅ | ✅ | ❌ | ✅ | — |
+| Compares track counts and audio formats of an album's editions side by side | ✅ | ❌ | — | ✅ | — |
+| Builds the library by scanning a read-only music folder | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Saves manual album metadata edits in the library database | ✅ | ❌ | ✅ | ✅ | ✅ |
 
 | Playback and compatibility | ROOMusic<br>open source | Navidrome<br>open source | Jellyfin<br>open source | Roon<br>proprietary | Plexamp<br>proprietary |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Self-hosted library streaming | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Reads sidecar `.lrc` lyrics | ✅ | ✅ | ✅ | — | ✅ |
-| Reads lyrics embedded in audio files | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Server-side EQ and convolution | ✅ | — | — | ✅ | — |
-| Synchronized multi-room playback (endpoints grouped in the app) | ✅ Squeezelite players | — | ✅ Web clients | ✅ Roon Ready and similar devices | ✅ Caldera speakers |
-| Official casting protocols (DLNA / AirPlay / Cast) | ✅ DLNA / AirPlay 2 / Cast | — | ✅ DLNA / AirPlay / Cast | ✅ AirPlay / Cast | ✅ AirPlay / Cast |
-| Works with Subsonic clients | ✅ | ✅ | — | — | — |
+| Streams your own music files from a self-hosted server | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Reads same-name `.lrc` lyrics from the same folder | ✅ | ✅ | ✅ | — | ✅ |
+| Reads lyrics embedded in audio tags | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Server applies EQ and convolution before streaming | ✅ | ❌ | ❌ | ✅ | — |
+| Synchronized playback (grouping in the app or a sync session) | ✅ Squeezelite | ❌ | ✅ Jellyfin Web SyncPlay | ✅ RAAT, AirPlay, Sonos, etc. | ✅ Caldera endpoints |
+| Cast from the official app (DLNA / AirPlay / Cast) | ✅ DLNA / AirPlay 1 & 2 / Cast | ❌ | ✅ AirPlay / Cast<br>DLNA via official plugin | ✅ AirPlay 1 & 2 / Cast | ✅ AirPlay / Cast |
+| Server provides a Subsonic-compatible API | ✅ | ✅ | ❌ | — | — |
+
+Other products were checked against their public stable releases as of 2026-11-30 (Navidrome 0.65.0, Jellyfin 12.4, Roon 2.75.1, Plex Media Server 1.43.5 with Plexamp 4.50.20), using only official documentation, official source code and official release notes. The Plexamp column includes Plex Media Server, which manages the library. For Navidrome and Jellyfin only built-in features count; official plugins are noted in the cell. ROOMusic's AI corrections and chat require a connected model. Spotted a mistake? Please [open an issue](https://github.com/qlqqs/ROOMusic/issues).
 
 ## Screenshots
 
