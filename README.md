@@ -8,7 +8,9 @@
 <h1 align="center">ROOMusic</h1>
 
 <p align="center">
-  自托管私人音乐库，支持多房间同步播放、服务器端音效、DLNA / AirPlay / Cast 投放、Subsonic 客户端和 AI Agent。
+  <strong>你的私人 AI 音乐管家与串流服务</strong><br>
+  <em>Your private AI music steward and streaming server</em><br>
+  在自己的服务器上对照专辑的原版和重制版，让 AI 管家补全资料，改动可逐项撤销。听歌时，服务器可以为手机和客厅音箱分别调音。
 </p>
 
 <p align="center">
@@ -19,6 +21,7 @@
 
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
+  <a href="#私人音乐库对比">产品对比</a> ·
   <a href="docs/install-nas.md">在 NAS 上安装</a> ·
   <a href="deploy/production/README.md">部署说明</a> ·
   <a href="docs/subsonic-clients.md">Subsonic 客户端</a> ·
@@ -26,36 +29,67 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/albums.png" alt="ROOMusic 的专辑页：专辑封面墙，底部是正在播放的播放条" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/albums-dark.png"><img src="docs/screenshots/albums-light.png" alt="ROOMusic 的专辑页：专辑封面墙" width="900"></picture>
 </p>
 
-## 有什么不同
+## 私人音乐库对比
 
-- **按专辑和版本理解音乐**：曲库按 `专辑 → 版本 → 碟 → 曲目` 组织，而不是列出文件夹。同一张专辑的原版、重制版、豪华版归在一起，可以并排对比曲目，管理员选定默认版本。
-- **音效在服务器上处理**：参数均衡、卷积、采样率转换都在服务器上完成。浏览器、局域网音箱和手机客户端走同一条信号路径，每一步都能在网页上看到。
-- **家里的音箱直接用**：自动发现 UPnP/DLNA、Google Cast 和 AirPlay 2 设备。Squeezelite 播放器以原采样率无损播放，几台编成一组，在不同房间同步出声。
-- **整理随时可以撤销**：手动修正、自动补全、管家做的修改都有记录，每一项都能撤销，重新扫描也不会覆盖。音乐目录只读挂载，从不改动音乐文件。
+✅ 支持　❌ 不支持　— 官方资料尚未确认
+
+| 曲库整理 | ROOMusic<br>开源 | Navidrome<br>开源 | Jellyfin<br>开源 | Roon<br>闭源 | Plexamp<br>闭源 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| AI 自动修正曲库资料 | ✅ | ❌ | — | — | — |
+| 自动修改可逐项撤销，也可整批撤销 | ✅ | ❌ | — | — | — |
+| 与内置 AI 管家对话整理曲库 | ✅ | — | — | — | — |
+| 外部 AI Agent 可通过内置 MCP 接口操作曲库 | ✅ | — | — | — | — |
+| 从文件标签读取厂牌、目录号和条码 | ✅ | ✅ | — | ✅ | — |
+| 从外部资料库匹配具体发行版本 | ✅ | — | ✅ | ✅ | ✅ |
+| 多位艺人的合辑归为一张专辑 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 多张碟片归为一张专辑 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 同一目录混放的多张专辑可分别归组 | ✅ | ✅ | ❌ | ✅ | — |
+| 并排对照同一专辑不同版本的曲目 | ✅ | — | — | — | — |
+| 从只读音乐目录建立曲库 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 专辑资料的修改存入曲库数据库 | ✅ | ❌ | ✅ | ✅ | ✅ |
+
+| 播放与兼容 | ROOMusic<br>开源 | Navidrome<br>开源 | Jellyfin<br>开源 | Roon<br>闭源 | Plexamp<br>闭源 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| 自托管曲库串流 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 读取同名 `.lrc` 外挂歌词 | ✅ | ✅ | ✅ | — | ✅ |
+| 读取音频文件内嵌歌词 | ✅ | ✅ | ✅ | ✅ | ❌ |
+| 在服务器端应用均衡与卷积 | ✅ | — | — | ✅ | — |
+| 多房间同步播放（可在应用内编组的播放端） | ✅ Squeezelite 播放器 | — | ✅ 网页客户端 | ✅ Roon Ready 等同类设备 | ✅ Caldera 音箱 |
+| 官方投放协议（DLNA / AirPlay / Cast） | ✅ DLNA / AirPlay 2 / Cast | — | ✅ DLNA / AirPlay / Cast | ✅ AirPlay / Cast | ✅ AirPlay / Cast |
+| 兼容 Subsonic 客户端 | ✅ | ✅ | — | — | — |
+
 
 ## 截图
 
+<p align="center">
+  <img src="docs/screenshots/steward-demo.gif" alt="动图：向管家提问，管家查询曲库后给出整理方案" width="900">
+</p>
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/album-versions.png" alt="专辑页：同一张专辑的两个版本，可以切换和对比"><br><sub>一张专辑的多个版本，可以切换、并排对比</sub></td>
-    <td width="50%"><img src="docs/screenshots/player-lyrics.png" alt="全屏播放器，右侧逐行同步歌词"><br><sub>全屏播放器与逐行同步歌词</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steward-dark.png"><img src="docs/screenshots/steward-light.png" alt="管家对话：查了八处资料后，列出两张专辑的版本和缺的资料"></picture><br><sub>AI 管家查曲库、列整理方案，修改前先给你看</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/curation-dark.png"><img src="docs/screenshots/curation-light.png" alt="外部匹配的模型修正：每项修正都附依据，可以单张撤销"></picture><br><sub>模型修正都附依据，可以单项或整张撤销</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/signal-path.png" alt="信号路径：来源、电平化、参数均衡、抖动、编码、输出"><br><sub>信号路径：服务器上的每一步处理都看得到</sub></td>
-    <td width="50%"><img src="docs/screenshots/peq.png" alt="参数均衡编辑器：均衡曲线和六段滤波器"><br><sub>参数均衡，可以粘贴导入耳机均衡曲线</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/album-versions-dark.png"><img src="docs/screenshots/album-versions-light.png" alt="对比版本：两个版本的厂牌、条码、介质并排，不同处标出"></picture><br><sub>同一张专辑的多个版本并排对比</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/player-lyrics-dark.png"><img src="docs/screenshots/player-lyrics-light.png" alt="全屏播放器，右侧逐行同步歌词"></picture><br><sub>全屏播放器与逐行同步歌词</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/signal-path-dark.png"><img src="docs/screenshots/signal-path-light.png" alt="信号路径：服务器上的每一步处理"></picture><br><sub>信号路径：服务器上的每一步处理都看得到</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/peq-dark.png"><img src="docs/screenshots/peq-light.png" alt="参数均衡编辑器：均衡曲线和滤波器"></picture><br><sub>参数均衡，可以粘贴导入耳机均衡曲线</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/screenshots/mobile-home.png" alt="手机上的概览页" width="240">
-  <img src="docs/screenshots/mobile-player.png" alt="手机上的全屏播放器" width="240">
-  <img src="docs/screenshots/mobile-lyrics.png" alt="手机上的歌词页" width="240">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-home-dark.png"><img src="docs/screenshots/mobile-home-light.png" alt="手机上的概览页" width="240"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-steward-dark.png"><img src="docs/screenshots/mobile-steward-light.png" alt="手机上的管家对话" width="240"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-player-dark.png"><img src="docs/screenshots/mobile-player-light.png" alt="手机上的全屏播放器" width="240"></picture>
 </p>
 
-截图中的专辑、艺人、封面和歌词都是为演示合成的虚构内容。
+截图跟随系统的浅色或深色配色显示，来自作者自己的曲库。
 
 ## 功能
 
@@ -140,6 +174,18 @@ docker compose up -d --wait
 **装到手机主屏幕**：iPhone、iPad 用 Safari 打开，点分享按钮，选“添加到主屏幕”（主屏幕窗口和 Safari 不共享登录，第一次要重新登录）；
 Android 用 Chrome 菜单里的“安装应用”；电脑上点 Chrome、Edge 地址栏右侧的安装按钮。
 
+### 接入模型（可选）
+
+不配模型也能正常用：听歌、扫描，以及按标签和开放资料库的自动补全都照常进行；要在几种可能里挑一种的，程序不猜，保持原样，配了模型再交给模型。
+
+自动整理里的模型判断、网络搜索和管家用的都是你自己的模型服务，在“设置 › Agent › 模型”里填地址和密钥。
+支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 三种接口，下面这些服务填上地址就能识别：
+
+- 云端：OpenAI、Anthropic、Google Gemini、DeepSeek、OpenRouter、Groq、Mistral、xAI、Moonshot、硅基流动、智谱、Ollama 云端
+- 本机：Ollama、LM Studio、vLLM
+
+其他兼容这三种接口的服务也可以直接填。
+
 ### 升级
 
 ```bash
@@ -190,6 +236,10 @@ make dev                       # PostgreSQL + Go 后端（8080）+ Vite（5173�
 自动整理的资料来自 [MusicBrainz](https://musicbrainz.org/)、Cover Art Archive、[LRCLIB](https://lrclib.net/)、[AcoustID](https://acoustid.org/)、
 Wikidata、Wikimedia Commons、维基百科、Fanart.tv 和 TheAudioDB；音频解码与转换使用 [FFmpeg](https://ffmpeg.org/)。
 随附的第三方程序与数据见[第三方组件与许可](THIRD-PARTY-NOTICES.md)。
+
+## 友情链接
+
+- [LINUX DO](https://linux.do/)：新的理想型社区
 
 ## 许可证
 
