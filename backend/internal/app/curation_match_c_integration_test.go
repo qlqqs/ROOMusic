@@ -58,6 +58,9 @@ func TestPostgreSQL整理发行组对应的封面归组和撤销(t *testing.T) {
 	a := cMatchAlbum("合成组第一版", artist.Name, 5, artist.ID)
 	b := cMatchAlbum("合成组第一版", artist.Name, 5, artist.ID)
 	b.ID, b.Local.Directory = "合成组第二版", "合成组第二版"
+	// 两版的首曲不同，由 MusicBrainz 的发行组对应建立归组。
+	b.Local.Tracks[0].Title = "第二版序曲"
+	b.External.Releases[0].Tracks[0].Title = b.Local.Tracks[0].Title
 	a.External.Artists = []metricArtist{artist}
 	group := a.External.Releases[0].Group
 	a.External.Releases[0].Image = "cover.png"
@@ -123,7 +126,7 @@ func TestPostgreSQL整理发行组对应的封面归组和撤销(t *testing.T) {
 	}
 	aID, bID := ids[0], ids[1]
 	b3RequireCount(t, app, 1, `SELECT count(DISTINCT group_id) FROM releases WHERE id IN ($1,$2)`, aID, bID)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_group_change' AND origin->>'source'='curation'`, bID)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='release_group_change' AND origin->>'provider'='musicbrainz'`, bID)
 	f := cMatchFixture(app, admin)
 	requireCurationOK(t, f.writer.DiscoverReleaseMerges(t.Context(), group, program.StoredRuleVersion))
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE kind='release_merge'`)

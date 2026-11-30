@@ -23,6 +23,8 @@ const item: UnmatchedPageDTO["items"][number] = {
   directory: "雾港/海边的练习曲",
   source: "musicbrainz",
   status: "unmatched",
+  local: { fields: { title: "海边的练习曲", catalog_number: "WH-0042" }, tracks: [] },
+  reason: "", conflicts: [], candidates: [], blocked: null, skipped_sources: null, search_pages: null,
   checked_at: "2026-01-05T00:00:00Z",
   snapshot_id: null,
   file_digest: digest,

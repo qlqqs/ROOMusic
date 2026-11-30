@@ -1,9 +1,12 @@
 package stewardtools
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 func issueReader(store *governance.Store) func(context.Context, input) (any, error) {
@@ -14,7 +17,16 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 		}
 		fields := make([]any, 0, len(issues.Fields))
 		for _, field := range issues.Fields {
+			if field.Field == "lyrics" {
+				fields = append(fields, "[redacted]")
+				continue
+			}
+			evidence, err := issueData(field.Evidence, "**.directory_key", "**.directory_id", "**.directory", "**.path", "**.cue")
+			if err != nil {
+				return nil, err
+			}
 			fields = append(fields, map[string]any{
+				"evidence": evidence, "shown_value": field.ShownValue, "candidate_track_counts": field.CandidateTrackCounts,
 				"field": field.Field, "kind": field.Kind, "track_id": field.TrackID, "track_title": field.TrackTitle, "disc": field.Disc, "position": field.Position,
 				"issue": field.Issue, "value": field.Value, "reason_code": field.ReasonCode,
 				"candidates": field.Candidates, "reviewable": field.Reviewable,
@@ -26,6 +38,9 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 			unidentified = map[string]any{"mode": u.Mode, "method": u.Method, "basis": u.Basis, "status": u.Status, "review": presentReview(u.Review)}
 		}
 		if c := issues.CorrectionShelved; c != nil {
+			for i := range c.Scopes {
+				c.Scopes[i].DirectoryKey = "[redacted]"
+			}
 			shelved = map[string]any{"scopes": c.Scopes, "basis": c.Basis, "status": c.Status, "review": presentReview(c.Review)}
 		}
 		if g := issues.Grouping; g != nil {
@@ -55,4 +70,16 @@ func presentReview(review *governance.IssueReviewInfo) any {
 		return nil
 	}
 	return map[string]any{"operation_id": review.OperationID, "reviewed_at": review.ReviewedAt}
+}
+
+// 与元数据接口工具一样，提供核对依据时遮住来源目录与文件定位信息。
+func issueData(raw json.RawMessage, privatePaths ...string) (json.RawMessage, error) {
+	var evidence any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&evidence); err != nil {
+		return nil, err
+	}
+	tool.RedactPaths(evidence, privatePaths...)
+	return json.Marshal(evidence)
 }

@@ -489,6 +489,11 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
 
 describe("放宽规则匹配", () => {
   const relaxedOf = (index: number, overrides: Partial<RelaxedMatchDTO> = {}): RelaxedMatchDTO => ({
+    source: "musicbrainz", method: "search", relaxed: true, object_type: "release_group_match",
+    operation_id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
+    external_id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    local: { fields: { title: `合成专辑 ${index}` }, tracks: [] },
+    external: null, external_edition: null, basis: null, verification: null, rule: null,
     release_id: `00000000-0000-4000-a000-${String(index).padStart(12, "0")}`,
     group_id: `00000000-0000-4000-b000-${String(index).padStart(12, "0")}`,
     title: `合成专辑 ${index}`,
@@ -577,7 +582,7 @@ describe("模型修正（ADR 0010）", () => {
     artist: "合成歌手",
     fields: [
       {
-        track_id: null,
+        track_id: null, track_title: null, model: "mock-model", review_basis: null,
         field: "album_artist",
         before: "合成歌手 (Synth Singer)",
         after: "合成歌手",
@@ -588,7 +593,7 @@ describe("模型修正（ADR 0010）", () => {
         sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 (Synth Singer)", tag: "ALBUMARTIST" }],
       },
       {
-        track_id: null,
+        track_id: null, track_title: null, model: "mock-model", review_basis: null,
         field: "alias",
         before: "",
         after: "Synth Singer",
@@ -599,6 +604,7 @@ describe("模型修正（ADR 0010）", () => {
         sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 (Synth Singer)", tag: "ALBUMARTIST" }],
       },
       {
+        track_title: "合成曲目", model: "mock-model", review_basis: null,
         track_id: "00000000-0000-4000-a000-0000000000d1",
         field: "artist",
         before: "合成歌手 & 合成和声",
@@ -610,7 +616,7 @@ describe("模型修正（ADR 0010）", () => {
         sources: [{ file_id: "f1", path: "合成歌手/合成修正专辑/01.flac", quote: "合成歌手 & 合成和声", tag: "ARTIST" }],
       },
       {
-        track_id: null,
+        track_id: null, track_title: null, model: "mock-model", review_basis: null,
         field: "medium",
         before: "",
         after: "WEB",
@@ -621,7 +627,7 @@ describe("模型修正（ADR 0010）", () => {
         sources: [{ directory: "合成歌手/合成修正专辑 {WEB}", quote: "WEB", segment: 1 }],
       },
       {
-        track_id: null,
+        track_id: null, track_title: null, model: "mock-model", review_basis: null,
         field: "label",
         before: "",
         after: "合成唱片",

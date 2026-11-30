@@ -57,6 +57,7 @@ export function claimDetail(index: number, overrides: ClaimOverrides = {}): Clai
       suppressions: 0,
       field_reviews: reviews.filter((item) => item.issue.includes(":")).length,
     },
+    objects: { links: [], suppressions: [], track_corrections: [] },
     revision: overrides.revision ?? 2,
     corrections,
     siblings: album === null ? [] : album.siblings,

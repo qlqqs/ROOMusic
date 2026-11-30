@@ -109,15 +109,17 @@ func TestPostgreSQLFillTrialReadOnlyAndSampling(t *testing.T) {
 		item.IDMap["d2"] != path.Dir(tide.tracks[1].file) {
 		t.Fatalf("真实输入与模型短号不匹配 %+v %+v", item, sent)
 	}
-	if len(sent.Directories) != 2 || len(report.Albums[0].Checks) != 2 {
-		t.Fatalf("应收到两个目录和两个归组核对 %+v %+v", sent, report.Albums[0].Checks)
+	if len(sent.Directories) != 2 || len(report.Albums[0].Checks) != 1 {
+		t.Fatalf("应收到两个目录和一个专辑名核对项 %+v %+v", sent, report.Albums[0].Checks)
 	}
-	for i, check := range report.Albums[0].Checks {
-		directory := sent.Directories[i]
-		if path.IsAbs(directory.Path) || directory.Path != path.Dir(tide.tracks[i].file) ||
-			check.Target != directory.Path || !check.Accepted || check.Source.File != item.IDMap[fmt.Sprintf("f%d", i+1)] {
-			t.Errorf("第 %d 个目录短号及归组字段 %+v %+v", i, directory, check)
+	for i, directory := range sent.Directories {
+		if path.IsAbs(directory.Path) || directory.Path != path.Dir(tide.tracks[i].file) || item.IDMap[directory.ID] != directory.Path {
+			t.Errorf("第 %d 个目录短号及相对路径 %+v", i, directory)
 		}
+	}
+	check := report.Albums[0].Checks[0]
+	if !check.Accepted || check.Field != "album" || check.Target != tide.id || check.Value != tide.title || check.Source.Directory != sent.Directories[1].Path {
+		t.Errorf("目录出处与发行专辑名核对 %+v", check)
 	}
 	for _, raw := range []json.RawMessage{sent.Releases[0].Files[0].ScanTags, item.Releases[0].Files[0].ScanTags} {
 		assertFillTrialTags(t, raw)
@@ -533,12 +535,10 @@ func writeTrialModelStep(t *testing.T, w http.ResponseWriter, items []trialTestI
 		hints := []curation.FillHint{}
 		if step.probe && item.Item == "i1" {
 			segment := 1
-			for i, dir := range item.Directories {
-				fields = append(fields, curation.FillField{
-					Field: "group", Target: dir.ID, Value: "潮线以北",
-					Source: curation.FillCitation{File: fmt.Sprintf("f%d", i+1), Segment: &segment, Quote: "潮线以北"},
-				})
-			}
+			fields = append(fields, curation.FillField{
+				Field: "album", Target: item.Releases[0].ID, Value: "潮线以北",
+				Source: curation.FillCitation{Directory: item.Directories[1].ID, Segment: &segment, Quote: "潮线以北"},
+			})
 			hints = append(hints, curation.FillHint{Release: "r1", Origin: "memory", MBID: fillTestReleaseMBID, Entity: "release"})
 		}
 		rows = append(rows, map[string]any{"item_id": item.Item, "digest": item.Digest, "fields": fields, "hints": hints})

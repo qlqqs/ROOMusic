@@ -72,6 +72,10 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
   curation.releases = { ...curation.releases, total: 7, processed: 7, conflict: 7 };
 
   const relaxedItem = (group: ReleaseGroupSummaryDTO, uncertain: boolean): RelaxedMatchDTO => ({
+    source: "musicbrainz", method: "search", relaxed: true, object_type: uncertain ? "release_group_match" : "release",
+    operation_id: id(uncertain ? 601 : 602), external_id: id(uncertain ? 701 : 702),
+    local: { fields: { title: group.representative.title }, tracks: [] },
+    external: null, external_edition: null, basis: null, verification: null, rule: null,
     release_id: group.representative.id,
     group_id: group.id,
     title: group.representative.title,
@@ -91,7 +95,7 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
     artist: group.representative.artist,
     artwork: group.representative.artwork,
     fields: [{
-      track_id: null,
+      track_id: null, track_title: null, model: "mock-model", review_basis: null,
       field: "album_artist",
       before: "合成歌手 (Synth Singer)",
       after: "合成歌手",

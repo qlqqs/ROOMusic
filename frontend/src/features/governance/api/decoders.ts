@@ -218,6 +218,11 @@ const issueSummaryCountsDecoder = d.object({
 // 列表的一行：版本摘要（attention_count 等于 open 三项之和）、所在的组、版本说明，以及待处理与已核对的数目；
 // summary 是筛选项上的数字，不随类别筛选与分页变化。
 const issueListItemDecoder = d.object({
+  issues: d.array(d.object({
+    kind: d.string(), issue: d.string(), field: d.string(), track_id: d.nullable(d.uuid()), track_title: d.nullable(d.string()),
+    reviewed: d.boolean(), shown_value: fieldJSONDecoder, candidates: d.nullable(d.array(fieldJSONDecoder, { max: d.unbounded })),
+    reason: d.nullable(d.string()), basis: d.record(fieldJSONDecoder),
+  }), { max: d.unbounded }),
   release: releaseSummaryDecoder,
   group_id: d.uuid(),
   edition: d.nullable(d.string()),
@@ -246,6 +251,8 @@ const issueTextDecoder = d.string({ max: MAX_ISSUE_TEXT });
 
 // 每个字段条目带独立核对键，曲目字段同时给出曲目编号。
 const fieldIssueDecoder = d.object({
+  shown_value: d.optional(fieldJSONDecoder),
+  evidence: d.optional(d.record(fieldJSONDecoder)),
   kind: d.optional(d.oneOf(FIELD_ISSUE_KINDS)),
   track_id: d.optional(d.nullable(d.uuid())),
   track_title: d.nullable(d.string()),
@@ -769,7 +776,17 @@ const claimReleaseDecoder = d.object({
   year: d.nullable(d.integer({ min: 1, max: 9999 })),
   edition: d.nullable(d.string()),
 });
+// 推荐的新版本：可见版本的摘要、版本说明、理由码（同样的文件、同一目录）与命中的路径数。理由码按字符串解码，后端新增理由时原样显示。
+const claimSuggestionDecoder = d.object({
+  release: releaseSummaryDecoder,
+  group_id: d.uuid(),
+  edition: d.nullable(d.string()),
+  reasons: d.array(d.string({ min: 1, max: 64 }), { max: 4 }),
+  same_files: d.integer({ min: 0 }),
+});
+
 const claimEntryShape = {
+  suggestions: d.array(claimSuggestionDecoder, { max: MAX_CLAIM_SUGGESTIONS }),
   release: claimReleaseDecoder,
   // 旧版本和别的发行同在一张专辑里时才有；title 是别的成员里按代表版本规则排第一的有效标题。
   album: d.nullable(d.object({ id: d.uuid(), title: d.string(), other_release_count: d.integer({ min: 1 }) })),
@@ -798,15 +815,6 @@ const claimPageDecoder = d.object({
   }),
 });
 
-// 推荐的新版本：可见版本的摘要、版本说明、理由码（同样的文件、同一目录）与命中的路径数。理由码按字符串解码，后端新增理由时原样显示。
-const claimSuggestionDecoder = d.object({
-  release: releaseSummaryDecoder,
-  group_id: d.uuid(),
-  edition: d.nullable(d.string()),
-  reasons: d.array(d.string({ min: 1, max: 64 }), { max: 4 }),
-  same_files: d.integer({ min: 0 }),
-});
-
 // 详情：列表项的全部字段在顶层，再加旧版本的版本号、修正明细（意图与扫描值）、同专辑的别的发行、作为默认版本的专辑、核对与推荐。
 const claimDetailDecoder = d.object({
   ...claimEntryShape,
@@ -824,7 +832,19 @@ const claimDetailDecoder = d.object({
     d.object({ issue: claimIssueDecoder, reviewed_at: d.timestamp(), reviewer: d.object({ id: d.uuid(), username: d.string({ max: 200 }) }) }),
     { max: d.unbounded },
   ),
-  suggestions: d.array(claimSuggestionDecoder, { max: MAX_CLAIM_SUGGESTIONS }),
+  objects: d.object({
+    track_corrections: d.array(d.object({
+      track_id: d.uuid(), track_title: d.string(), field: d.oneOf(trackManualFields), mode: d.oneOf(["set", "null"]),
+      value: fieldJSONDecoder, scan_value: fieldJSONDecoder, operation_id: d.uuid(),
+    }), { max: d.unbounded }),
+    links: d.array(d.object({
+      object_type: d.string(), object_id: d.uuid(), source: d.string(), external_id: d.string(),
+      method: d.string(), confidence: d.string(), operation_id: d.nullable(d.uuid()),
+    }), { max: d.unbounded }),
+    suppressions: d.array(d.object({
+      target_type: d.string(), target_id: d.uuid(), subject: d.string(), value: fieldJSONDecoder, operation_id: d.nullable(d.uuid()),
+    }), { max: d.unbounded }),
+  }),
 });
 
 // 专辑详情用的提示：把这个可见版本列为推荐的待认领旧版本。
@@ -1007,6 +1027,12 @@ const sameExternalCandidateDecoder = d.object({
 const identityNameDecoder = d.object({ id: d.uuid(), name: d.string() });
 const webIdentityDecoder = d.object({
   kind: d.literal("resolve_artist_identity"),
+  evidence: d.record(fieldJSONDecoder),
+  changes: d.nullable(d.array(d.object({
+    field: d.string(), before: d.optional(fieldJSONDecoder), after: d.optional(fieldJSONDecoder),
+  }), { max: d.unbounded })),
+  reason_code: d.string(),
+  reasons: d.array(d.string({ max: d.unbounded }), { max: d.unbounded }),
   exception_id: d.uuid(),
   artist: identityNameDecoder,
   source: d.string({ min: 1, max: 100 }),
@@ -1018,6 +1044,11 @@ const webIdentityDecoder = d.object({
 const verifyIdentityDecoder = d.object({
   kind: d.oneOf(["verify_artist_credit", "verify_artist_merge"] as const),
   pending_item_id: d.uuid(),
+  basis: d.optional(d.record(fieldJSONDecoder)),
+  artist_a: d.optional(d.uuid()),
+  artist_b: d.optional(d.uuid()),
+  external_id: d.optional(d.string()),
+  shelved_reason: d.optional(d.string()),
   state: d.oneOf(["undetermined", "shelved"] as const),
   artists: d.array(identityNameDecoder, { max: 20 }),
   release: d.nullable(d.object({ id: d.uuid(), group_id: d.uuid(), title: d.string() })),
@@ -1026,6 +1057,7 @@ const verifyIdentityDecoder = d.object({
       name: d.string({ max: 1000 }),
       role: d.string({ max: 64 }),
       track_title: d.optional(d.string({ max: 1000 })),
+      track_id: d.optional(d.uuid()), artist_id: d.optional(d.uuid()), position: d.optional(d.integer({ min: 0 })),
     }),
   ),
   external: d.optional(
@@ -1035,6 +1067,7 @@ const verifyIdentityDecoder = d.object({
       primary_name: d.string({ max: 1000 }),
       credit_name: d.optional(d.string({ max: 1000 })),
       disambiguation: d.optional(d.string({ max: 1000 })),
+      aliases: d.optional(d.array(d.string(), { max: d.unbounded })), country: d.optional(d.string()),
     }),
   ),
   before: d.optional(d.string({ max: 1000 })),

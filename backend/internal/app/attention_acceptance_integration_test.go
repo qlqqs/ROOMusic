@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -138,8 +139,15 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 					default:
 						t.Errorf("意外的字段关注项种类 %q", field.Kind)
 					}
-					// 管家输出省略核对人的身份，以及字段候选的曲目计数。
-					field.CandidateTrackCounts = nil
+					// 两个入口都返回核对依据。管家依据中屏蔽来源目录；比较实际 JSON 内容。
+					var evidence any
+					requireCurationOK(t, json.Unmarshal(field.Evidence, &evidence))
+					if detail == &httpDetail {
+						tool.RedactPaths(evidence, "**.directory_key", "**.directory_id", "**.directory", "**.path", "**.cue")
+					}
+					raw, err := json.Marshal(evidence)
+					requireCurationOK(t, err)
+					field.Evidence = raw
 					if field.Review != nil {
 						field.Review.Reviewer = governance.Reviewer{}
 					}
@@ -177,6 +185,11 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 					}
 				}
 				if shelved := detail.CorrectionShelved; shelved != nil {
+					if detail == &httpDetail {
+						for i := range shelved.Scopes {
+							shelved.Scopes[i].DirectoryKey = "[redacted]"
+						}
+					}
 					if shelved.Status == governance.IssueStatusOpen {
 						got.open.CorrectionShelved++
 					} else {
@@ -223,6 +236,13 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 				var httpList, stewardList list
 				getJSON(t, app, &f.admin, path, &httpList)
 				invoke("list_release_issues", args, &stewardList)
+				for _, item := range stewardList.Items {
+					for _, directory := range []string{"synthetic-reader", "a-scope", "z-scope"} {
+						if bytes.Contains(item.Issues, []byte(directory)) {
+							t.Errorf("管家问题列表包含目录标识 %q", directory)
+						}
+					}
+				}
 				for _, result := range []list{httpList, stewardList} {
 					items := make(map[string]counts)
 					for _, item := range result.Items {

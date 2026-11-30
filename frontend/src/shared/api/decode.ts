@@ -39,6 +39,14 @@ function isRecord(input: unknown): input is Record<string, unknown> {
   return typeof input === "object" && input !== null && !Array.isArray(input);
 }
 
+/** 键由来源或字段名决定，各值遵守同一个合同。 */
+export function record<T>(item: Decoder<T>): Decoder<Record<string, T>> {
+  return (input, path) => {
+    if (!isRecord(input)) throw new DecodeError(path, "应为对象");
+    return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, item(value, path + "." + key)]));
+  };
+}
+
 export function object<S extends Shape>(shape: S): Decoder<ObjectOf<S>> {
   const keys = Object.keys(shape);
   return (input, path) => {

@@ -1081,7 +1081,22 @@ export function respondToIssues(data: GovernanceData, query: URLSearchParams): A
     const groupId = groupIdOf(data.catalog, releaseId);
     if (summary === undefined || groupId === undefined || releaseDetailFor(data.catalog, releaseId) === undefined) continue;
     const counts = countsOf(data, releaseId, state);
-    rows.push({ release: { ...summary, attention_count: sumOf(counts.open) }, group_id: groupId, edition: releaseDetailFor(data.catalog, releaseId)?.edition ?? null, ...counts });
+    const detail = issueDetailOf(data, releaseId, state);
+    const issues: IssueListItemDTO["issues"] = detail.fields.map((field) => ({
+      kind: "uncertain", issue: field.issue ?? field.field, field: field.field, track_id: null, track_title: null,
+      shown_value: field.value, candidates: field.candidates, reason: field.reason_code, reviewed: field.status === "reviewed", basis: {},
+    }));
+    if (detail.grouping !== null) issues.push({
+      kind: "grouping", issue: "grouping", field: "grouping", track_id: null, track_title: null, shown_value: null,
+      candidates: null, reason: detail.grouping.reason_codes[0] ?? null, reviewed: detail.grouping.status === "reviewed", basis: {},
+    });
+    for (const track of detail.missing_tracks?.tracks ?? []) issues.push({
+      kind: "missing", issue: "missing_tracks", field: "missing_tracks", track_id: track.id, track_title: track.title,
+      shown_value: null, candidates: null, reason: null, reviewed: track.reviewed, basis: { last_seen_at: track.last_seen_at },
+    });
+    const matchingIssues = issues.filter((issue) => issue.reviewed === (status === "reviewed") && (category === null ||
+      (category === "fields" ? issue.kind === "uncertain" : issue.issue === category)));
+    rows.push({ issues: matchingIssues, release: { ...summary, attention_count: sumOf(counts.open) }, group_id: groupId, edition: releaseDetailFor(data.catalog, releaseId)?.edition ?? null, ...counts });
   }
   rows.sort(
     (a, b) => lower(a.release.title).localeCompare(lower(b.release.title)) || lower(a.release.artist).localeCompare(lower(b.release.artist)) || a.release.id.localeCompare(b.release.id),
@@ -1185,7 +1200,7 @@ const CLAIM_PAGE_MAX = 100;
 
 /** 详情里列表项的部分：release、album、location、last_seen_at 与 holds。 */
 function claimEntryOf(detail: ClaimDetailDTO): ClaimEntryDTO {
-  return { release: detail.release, album: detail.album, location: detail.location, last_seen_at: detail.last_seen_at, holds: detail.holds };
+  return { release: detail.release, album: detail.album, location: detail.location, last_seen_at: detail.last_seen_at, holds: detail.holds, suggestions: detail.suggestions };
 }
 
 /** GET /release-claims：按最后一次被看到的时间倒序（再按 ID）、分页，参数无效 400 invalid_pagination。 */

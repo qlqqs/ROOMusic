@@ -123,7 +123,16 @@ func StewardTools(store *catalog.Store, issues *governance.Store) []tool.Definit
 					p.Status = governance.IssueStatusOpen
 				}
 				result, err := issues.ListIssues(ctx, governance.IssueListParams{Status: p.Status, Category: p.Category, Page: p.Page, PageSize: p.PageSize})
-				return map[string]any{"items": result.Items, "summary": result.Summary, "pagination": pagination(p, result.Total)}, err
+				if err != nil {
+					return nil, err
+				}
+				for i := range result.Items {
+					result.Items[i].Issues, err = issueData(result.Items[i].Issues, "field=lyrics", "*.basis.**.directory_key", "*.basis.**.directory_id")
+					if err != nil {
+						return nil, err
+					}
+				}
+				return map[string]any{"items": result.Items, "summary": result.Summary, "pagination": pagination(p, result.Total)}, nil
 			}),
 		definition("get_release_issues", "管理员查看版本的字段、归组、缺失曲目、识别不了和修正搁置问题时使用，id 为版本 UUID。返回问题、依据令牌与核对状态，省略核对人身份；missing_tracks.pagination 对缺失曲目明细分页，原有 truncated 表示服务层明细上限。不对字段与归组分页。"+pageDescription,
 			tool.RoleAdmin, idProperty+","+pageProperties, `"id"`, issueReader(issues)),

@@ -1,4 +1,4 @@
-import { artworkDecoder } from "../../catalog/api/decoders";
+import { artworkDecoder, fieldJSONDecoder } from "../../catalog/api/decoders";
 import { decode as d } from "../../../shared/api";
 
 // 自动整理的管理员接口（M7 A、B1、C、D；合同 backend curation-contracts.md 第 7、11、15、17 节）。
@@ -289,6 +289,21 @@ export const CONFLICT_CATEGORIES = ["structure", "duration", "text", "identifier
 export type ConflictCategory = (typeof CONFLICT_CATEGORIES)[number];
 export type CorrectionState = "active" | "inactive";
 
+const localMatchFieldsDecoder = d.object({
+  title: d.optional(matchText), album_artist: d.optional(matchText), artist: d.optional(matchText),
+  year: d.optional(d.integer()), edition: d.optional(matchText), release_date: d.optional(matchText),
+  label: d.optional(matchText), country: d.optional(matchText), barcode: d.optional(matchText),
+  catalog_number: d.optional(matchText), media_type: d.optional(matchText),
+});
+const localMatchEvidenceDecoder = d.object({
+  fields: localMatchFieldsDecoder,
+  tracks: d.array(d.object({
+    track_id: d.uuid(), disc: count(), position: count(), title: matchText, artist: matchText,
+    duration_seconds: d.nullable(d.number({ min: 0 })),
+    identifiers: d.array(d.object({ kind: matchText, value: matchText }), { max: d.unbounded }),
+  }), { max: d.unbounded }),
+});
+
 const conflictPageDecoder = d.object({
   items: d.array(d.object({
     release_id: d.uuid(),
@@ -299,12 +314,7 @@ const conflictPageDecoder = d.object({
     artwork: d.nullable(artworkDecoder),
     categories: d.array(d.oneOf(CONFLICT_CATEGORIES), { max: CONFLICT_CATEGORIES.length }),
     local: d.optional(d.object({
-      fields: d.object({
-        title: d.optional(matchText), album_artist: d.optional(matchText), artist: d.optional(matchText),
-        year: d.optional(d.integer()), edition: d.optional(matchText), release_date: d.optional(matchText),
-        label: d.optional(matchText), country: d.optional(matchText), barcode: d.optional(matchText),
-        catalog_number: d.optional(matchText), media_type: d.optional(matchText),
-      }),
+      fields: localMatchFieldsDecoder,
       discs: d.optional(d.array(d.object({ position: count(), track_count: count() }), { max: d.unbounded })),
     })),
     // 已确认不对应的 dismissal 只在 state=dismissed 的列表里出现。
@@ -328,20 +338,29 @@ export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
 // 原有依据已失效（同一轮，但扫描依据不符、旧值不过现行字段规则或同字段另一条修正胜出）、这个目录后来又修正了一轮。
 export const CORRECTION_INACTIVE_REASONS = ["reverted", "manual", "local_changed", "basis_invalid", "superseded"] as const;
 export type CorrectionInactiveReason = (typeof CORRECTION_INACTIVE_REASONS)[number];
-const correctionSourceDecoder = d.object({
+const correctionCitationShape = {
   file_id: d.optional(d.string({ min: 1, max: 200 })),
-  path: d.optional(d.string({ max: d.unbounded })),
-  directory: d.optional(d.string({ max: d.unbounded })),
   quote: d.string({ max: d.unbounded }),
-  cue: d.optional(d.string({ max: d.unbounded })),
   tag: d.optional(d.string({ max: 200 })),
   encoding: d.optional(d.string({ max: 100 })),
   segment: d.optional(d.integer({ min: 0 })),
   cue_segment: d.optional(d.integer({ min: 0 })),
   // 同一标签有多份时是第几份（从 0 起），只在角色署名拆分里出现。
   occurrence_index: d.optional(d.integer({ min: 0 })),
+};
+const correctionSourceDecoder = d.object({
+  ...correctionCitationShape, path: d.optional(matchText), directory: d.optional(matchText), cue: d.optional(matchText),
+});
+const correctionCheckDecoder = d.object({
+  target: matchText, field: matchText, value: matchText,
+  source: d.object({ ...correctionCitationShape, directory_id: d.optional(matchText) }),
+  repaired: d.boolean(), unverified: d.optional(d.boolean()), parts: d.optional(matchStrings), joins: d.optional(matchStrings),
+  accepted: d.boolean(), reason: d.optional(matchText), scan_value: matchText, different: d.boolean(),
 });
 const correctionEntryDecoder = d.object({
+  track_title: d.nullable(matchText),
+  model: d.nullable(matchText),
+  review_basis: d.nullable(d.array(correctionCheckDecoder, { max: d.unbounded })),
   track_id: d.nullable(d.uuid()),
   field: d.oneOf(CORRECTION_FIELDS),
   before: d.string({ max: d.unbounded }),
@@ -381,6 +400,9 @@ export type ConflictState = (typeof CONFLICT_STATES)[number];
 
 // 外部编号点名：预览写明认到哪一层（选定后都是 release；release_group 只出现在旧记录）、外部专辑的展示信息（不可信文本）与会改动的字段。
 const externalSummaryDecoder = d.object({
+  label: d.optional(matchText),
+  local_disc_count: d.optional(count()),
+  local_track_count: d.optional(count()),
   disc_count: d.optional(d.integer({ min: 0 })),
   track_count: d.optional(d.integer({ min: 0 })),
   title: d.string({ max: 1000 }),
@@ -420,6 +442,15 @@ export type ConflictPageDTO = d.Infer<typeof conflictPageDecoder>;
 
 // 未匹配：程序查过、外部没有找到候选的专辑。查询经过（method、mode、fingerprint）是后端结论的原始字符串，按开放字符串解码；
 // 没有候选时 snapshot_id 通常为 null，确认不对应改用 file_digest 绑定看到的那批文件。
+const searchPageInfoShape = {
+  count: d.nullable(count()), offset: d.nullable(count()), limit: count(), returned: count(), complete: d.boolean(),
+};
+const searchPageDecoder = d.object({
+  ...searchPageInfoShape, kind: matchText, query: d.optional(fieldJSONDecoder),
+  parts: d.optional(d.array(d.object({ ...searchPageInfoShape, query: matchText }), { max: d.unbounded })),
+  release_counts: d.optional(d.record(count())), ids: d.optional(matchStrings),
+  canonical: d.optional(d.boolean()), relaxed: d.optional(d.boolean()),
+});
 const unmatchedPageDecoder = d.object({
   items: d.array(
     d.object({
@@ -430,6 +461,13 @@ const unmatchedPageDecoder = d.object({
       directory: d.string({ max: d.unbounded }),
       source: d.string({ min: 1, max: 100 }),
       status: d.oneOf(["unmatched"] as const),
+      reason: matchResultShape.reason,
+      conflicts: matchResultShape.conflicts,
+      candidates: matchResultShape.candidates,
+      local: localMatchEvidenceDecoder,
+      search_pages: d.nullable(d.array(searchPageDecoder, { max: d.unbounded })),
+      blocked: d.nullable(d.array(d.object({ external_id: d.uuid(), conflicts: d.nullable(matchStrings) }), { max: d.unbounded })),
+      skipped_sources: d.nullable(d.record(matchText)),
       checked_at: d.nullable(d.timestamp()),
       snapshot_id: d.nullable(d.uuid()),
       file_digest: d.nullable(d.string({ max: 128 })),
@@ -662,7 +700,18 @@ export const decodeScopeRevert = d.defineDecoder(scopeRevertDecoder);
 export const RELAXED_SCOPES = ["all", "version_uncertain"] as const;
 export type RelaxedScope = (typeof RELAXED_SCOPES)[number];
 const relaxedCountsDecoder = d.object({ all: count(), version_uncertain: count() });
+// artist_credit 和 label_info 保存 MusicBrainz 的原始条目，字段由上游决定。
+const externalEditionDecoder = d.object({
+  title: d.nullable(matchText), date: d.nullable(matchText), country: d.nullable(matchText), barcode: d.nullable(matchText),
+  artist_credit: d.nullable(d.array(d.record(fieldJSONDecoder), { max: d.unbounded })),
+  label_info: d.nullable(d.array(d.record(fieldJSONDecoder), { max: d.unbounded })),
+  media: d.nullable(d.array(d.object({ position: d.nullable(count()), format: d.nullable(matchText), track_count: d.nullable(count()) }), { max: d.unbounded })),
+});
 const relaxedMatchDecoder = d.object({
+  operation_id: d.uuid(), object_type: d.oneOf(["release", "release_group_match"]), external_id: d.uuid(),
+  source: matchText, relaxed: d.boolean(), method: d.nullable(matchText), rule: d.nullable(matchText), basis: d.nullable(matchText),
+  external: d.nullable(externalSummaryDecoder), external_edition: d.nullable(externalEditionDecoder),
+  verification: d.nullable(matchVerificationDecoder), local: localMatchEvidenceDecoder,
   artwork: d.nullable(artworkDecoder),
   release_id: d.uuid(),
   group_id: d.uuid(),

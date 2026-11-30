@@ -107,6 +107,11 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			}
 		}
 		switch mode.Load() {
+		case 9:
+			// 模型拒收过长对话后，允许摘要请求和压缩后的重试成功。
+			mode.Store(3)
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"code":"context_length_exceeded","message":"Input too long"}}`)
 		case 8:
 			args := `{"question":"专辑年份采用哪一种？","options":[{"label":"首发年份","description":"采用作品首次发行的年份"},{"label":"当前版本年份","description":"采用当前版本标注的年份"}],"recommended":0,"reason":"便于按作品的首发顺序浏览。"}`
 			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"sample-question\",\"function\":{\"name\":\"ask_user\",\"arguments\":%q}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", args)
@@ -409,6 +414,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			}
 		}
 	}
+	mode.Store(9)
 	compactedStream := call("admin", "POST", compactPath+"/messages", map[string]string{"text": "继续合成对话"})
 	if compactedStream.Code != 200 {
 		t.Fatal(compactedStream.Body)

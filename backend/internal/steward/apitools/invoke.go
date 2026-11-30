@@ -136,9 +136,7 @@ func (e Endpoint) call(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, r
 	if !json.Valid(recorder.Body.Bytes()) || dec.Decode(&result) != nil {
 		return nil, &tool.Error{Code: "api_error", Message: fmt.Sprintf("接口返回 HTTP %d，响应不是 JSON", recorder.Code)}
 	}
-	for _, path := range e.Redact {
-		redactPath(result, strings.Split(path, "."))
-	}
+	tool.RedactPaths(result, e.Redact...)
 	if len(c.UserValues) > 0 {
 		result = maskUserValues(result, c.UserValues)
 	}
@@ -158,48 +156,6 @@ func (e Endpoint) call(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, r
 	return out, nil
 }
 
-func redactPath(node any, parts []string) {
-	// 已存依据可能是来源数组，也可能包在原始依据对象中。双星号只在指定子树内匹配。
-	if parts[0] == "**" {
-		redactPath(node, parts[1:])
-		switch obj := node.(type) {
-		case map[string]any:
-			for _, child := range obj {
-				redactPath(child, parts)
-			}
-		case []any:
-			for _, child := range obj {
-				redactPath(child, parts)
-			}
-		}
-		return
-	}
-	switch obj := node.(type) {
-	case map[string]any:
-		if val, ok := obj[parts[0]]; ok {
-			if len(parts) == 1 {
-				obj[parts[0]] = "[redacted]"
-			} else {
-				redactPath(val, parts[1:])
-			}
-		}
-	case []any:
-		key, expected, condition := strings.Cut(parts[0], "=")
-		for i, v := range obj {
-			if parts[0] != "*" {
-				row, ok := v.(map[string]any)
-				if !condition || !ok || row[key] != expected {
-					continue
-				}
-			}
-			if len(parts) == 1 {
-				obj[i] = "[redacted]"
-			} else {
-				redactPath(v, parts[1:])
-			}
-		}
-	}
-}
 func maskUserValues(node any, values map[string]string) any {
 	switch v := node.(type) {
 	case string:

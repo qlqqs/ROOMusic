@@ -11,6 +11,7 @@ import {
   object,
   oneOf,
   optional,
+  record,
   string,
   timestamp,
   unbounded,
@@ -26,6 +27,17 @@ function decodeFailure(run: () => unknown): DecodeError {
   }
   throw new Error("预期抛出 DecodeError");
 }
+
+describe("record", () => {
+  const decode = defineDecoder(record(integer({ min: 0 })));
+
+  it("逐项解码动态键，并在字段路径上报告错误", () => {
+    expect(decode({ first: 1, second: 0 })).toEqual({ first: 1, second: 0 });
+    expect(decodeFailure(() => decode({ second: -1 })).path).toBe("$.second");
+    expect(() => decode([])).toThrow(DecodeError);
+    expect(() => decode(null)).toThrow(DecodeError);
+  });
+});
 
 describe("string", () => {
   const decode = defineDecoder(string({ min: 1, max: 5 }));
