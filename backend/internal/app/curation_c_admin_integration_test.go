@@ -151,8 +151,8 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 		}
 	}
 	want := curation.Progress{State: "unavailable", RuleVersion: version,
-		Releases: curation.ReleaseProgress{Recheckable: 2, Total: 6, Processed: 4, Matched: 1, Conflict: 0, Unmatched: 2, TryLater: 1},
-		Pending:  curation.PendingProgress{WaitingModel: 1}}
+		Releases: curation.ReleaseProgress{Recheckable: 2, Total: 6, Processed: 4, Matched: 1, Conflict: 1, Unmatched: 1, TryLater: 1},
+		Pending:  curation.PendingProgress{WaitingModel: 2}}
 	for i, id := range [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint"} {
 		want.Queues[i] = curation.QueueProgress{ID: id, State: "unavailable"}
 	}
@@ -163,8 +163,6 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 	refreshFixtureLayers(t, app, f.b)
 	got, err := f.writer.Progress(t.Context(), version, nil)
 	requireCurationOK(t, err)
-	want.Releases.Conflict, want.Releases.Unmatched = 1, 1
-	want.Pending.WaitingModel = 2
 	if got != want {
 		t.Fatalf("补录目录号后进度=%+v，期望 %+v", got, want)
 	}

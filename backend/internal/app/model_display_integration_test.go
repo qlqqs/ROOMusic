@@ -171,10 +171,12 @@ func TestPostgreSQLModelDisplayMediumTitleAndWithdrawal(t *testing.T) {
 		curation.FillField{Target: web, Field: "medium", Value: "WEB-DL",
 			Source: curation.FillCitation{Directory: webDir, Segment: &segment, Quote: webDir}},
 	)
-	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_scopes
-		WHERE status='done' AND operation_id IS NOT NULL AND release_ids && ARRAY[$1::uuid,$2::uuid]`, vinyl, web)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_values
-		WHERE release_id=$1 AND field='medium' AND value='WEB-DL' AND withdrawn_by IS NULL AND EXISTS(SELECT FROM catalog_field_layers f WHERE f.operation_id=curation_correction_values.operation_id AND f.field='media_type' AND f.shown AND f.value=to_jsonb('web'::text))`, web)
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes
+		WHERE status='done' AND operation_id IS NOT NULL AND $1::uuid=ANY(release_ids)`, vinyl)
+	// WEB-DL 与扫描值 web 属于同一介质，核对完成后无需写入或撤销修正。
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes
+		WHERE status='done' AND operation_id IS NULL AND $1::uuid=ANY(release_ids)`, web)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND field='medium'`, web)
 
 	check(t, vinyl, albumTitleFields{title: vinylTitle, albumTitle: "X", albumTypes: []string{"Single"}}, &vinylMedia, "cd")
 	check(t, web, webScan, &webMedia, "sacd")
@@ -189,8 +191,8 @@ func TestPostgreSQLModelDisplayMediumTitleAndWithdrawal(t *testing.T) {
 	}
 
 	response := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "all"}))
-	if response["reverted"] != float64(2) || len(response["skipped"].([]any)) != 0 {
-		t.Fatalf("期望整批撤销两个模型修正范围，实际 %v", response)
+	if response["reverted"] != float64(1) || len(response["skipped"].([]any)) != 0 {
+		t.Fatalf("期望撤销唯一写入的模型修正范围，实际 %v", response)
 	}
 	check(t, vinyl, vinylScan, nil, "cd")
 	check(t, web, webScan, &webMedia, "sacd")

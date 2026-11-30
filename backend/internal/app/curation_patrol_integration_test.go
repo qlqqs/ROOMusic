@@ -103,5 +103,7 @@ func TestPostgreSQLCorrectionTitlePreservesTrackPositions(t *testing.T) {
 	}
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL) v JOIN operations o ON o.id=v.operation_id
 		WHERE v.field='title' AND v.text_value='纸灯 (Live)' AND v.writer_level=1 AND o.origin->>'mode'='model_correction'`)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NOT NULL)`)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values
+		WHERE track_id IS NOT NULL AND field='title' AND value='凭空编造曲名' AND unverified`)
+	b3RequireCount(t, app, 2, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NOT NULL`)
 }

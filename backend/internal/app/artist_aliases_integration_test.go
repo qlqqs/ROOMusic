@@ -352,13 +352,13 @@ func TestPostgreSQLArtistManualAliasSearchRescanAndDisplay(t *testing.T) {
 		if raw := programString(t, app, `SELECT raw_value FROM artist_tag_evidence WHERE track_id=$1 AND role='track_artist'`, track); raw != duet {
 			t.Errorf("文件 ARTIST 标签应保留 %q，实际 %q", duet, raw)
 		}
-		// 曲目编辑使用现有扫描字段的署名，扫描字段会按名字排序。
+		// 曲目编辑保留扫描字段中的署名顺序。
 		releaseState := systemDecode[governance.CorrectionState](t, get("/api/v1/releases/"+release+"/corrections"))
 		trackState := systemDecode[governance.TrackCorrectionState](t, get("/api/v1/tracks/"+track+"/corrections"))
 		for _, tc := range []struct {
 			field, want string
 			fields      []governance.CorrectionField
-		}{{"album_artist", mainName, releaseState.Fields}, {"artist", guestName + " / " + mainName, trackState.Fields}} {
+		}{{"album_artist", mainName, releaseState.Fields}, {"artist", mainName + " / " + guestName, trackState.Fields}} {
 			index := slices.IndexFunc(tc.fields, func(field governance.CorrectionField) bool { return field.Field == tc.field })
 			if index == -1 || tc.fields[index].ScanValue != tc.want || tc.fields[index].EffectiveValue != tc.want {
 				t.Errorf("编辑框预填 %s 应为原署名 %q，实际 %+v", tc.field, tc.want, tc.fields)

@@ -154,7 +154,7 @@ func TestPostgreSQLProgramRule116CorrectionClueRemovalQueuesRelease(t *testing.T
 				versionClueCitation{"region", "日本", "合成唱片 (日本)"},
 			)
 			active := versionClueEvidence(t, f, id)
-			if active.ModelVersionClues != (catalog.VersionClues{Medium: "Vinyl", Region: "日本"}) || IdentityDigest(active) == IdentityDigest(before) {
+			if active.ModelVersionClues != (catalog.VersionClues{Medium: "vinyl", Region: "日本"}) || IdentityDigest(active) == IdentityDigest(before) {
 				t.Fatalf("有效的介质和地区应改变识别摘要：%+v", active.ModelVersionClues)
 			}
 			state := curation.WorkState{Subject: "release", TargetID: id, Status: "unmatched", Generation: 7, PatrolRevision: 4,

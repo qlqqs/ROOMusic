@@ -395,10 +395,10 @@ func metricsPendingStage(p metricsPending, system string) string {
 	return ""
 }
 
-func (m *metricsModel) correctionReply(ctx context.Context, input string) (metricsModelReply, error) {
+func (m *metricsModel) correctionReply(ctx context.Context, q metricsChatRequest) (metricsModelReply, error) {
 	rep := metricsModelReply{category: "correction"}
 	var items []fillModelInput
-	if err := json.Unmarshal([]byte(input), &items); err != nil {
+	if err := json.Unmarshal([]byte(q.Messages[1].Content), &items); err != nil {
 		return rep, err
 	}
 	var rows []map[string]any
@@ -432,7 +432,12 @@ func (m *metricsModel) correctionReply(ctx context.Context, input string) (metri
 		})
 		rep.sampleIDs = append(rep.sampleIDs, sampleID)
 	}
-	raw, err := json.Marshal(map[string]any{"items": rows})
+	answer := map[string]any{"items": rows}
+	if len(q.Tools) == 1 && q.Tools[0].Function.Name == "submit_corrections" {
+		rep.calls = []metricsToolCall{{name: "submit_corrections", args: answer}}
+		return rep, nil
+	}
+	raw, err := json.Marshal(answer)
 	rep.text = string(raw)
 	return rep, err
 }
@@ -505,8 +510,8 @@ func metricFilenameCredits(release curation.FillRelease) []curation.FillField {
 
 func (m *metricsModel) pendingReply(ctx context.Context, q metricsChatRequest) (metricsModelReply, error) {
 	rep := metricsModelReply{text: "处理完成"}
-	if len(q.Tools) == 0 && len(q.Messages) == 2 && q.Messages[0].Content == fillTrialPrompt {
-		return m.correctionReply(ctx, q.Messages[1].Content)
+	if len(q.Messages) >= 2 && strings.HasPrefix(q.Messages[0].Content, fillTrialPrompt) {
+		return m.correctionReply(ctx, q)
 	}
 	var pending []metricsPending
 	var lastTool, lastResult, system string

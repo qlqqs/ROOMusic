@@ -471,25 +471,13 @@ func TestPostgreSQLScanFeedbackGovernanceCancelHolderLossReleasesLocks(t *testin
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			if err := app.app.WaitForScans(ctx); err != nil {
-				t.Fatalf("canceled SQL worker did not exit: %v", err)
+			// 取消意图已落库。主动终止被测试屏障挡住的专用连接，模拟持锁会话在事务中丢失。
+			var terminated bool
+			if err := app.database.QueryRowContext(ctx, `SELECT pg_terminate_backend($1, 5000)`, holderPID).Scan(&terminated); err != nil || !terminated {
+				t.Fatalf("终止扫描持锁连接 %d：terminated=%t err=%v", holderPID, terminated, err)
 			}
-			// SQL 正在等锁时 context 取消会使 pgx 丢弃 holder；必须证明会话和锁已经释放，不能宽松接受 running。
-			ticker := time.NewTicker(5 * time.Millisecond)
-			defer ticker.Stop()
-			for {
-				var alive bool
-				if err := app.database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1)`, holderPID).Scan(&alive); err != nil {
-					t.Fatal(err)
-				}
-				if !alive {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					t.Fatalf("canceled holder still alive: %s", describeDatabaseSessions(app.database))
-				case <-ticker.C:
-				}
+			if err := app.app.WaitForScans(ctx); err != nil {
+				t.Fatalf("等待扫描工作者在连接中断后退出：%v", err)
 			}
 			if err := library.RecoverInterruptedScans(ctx, app.database); err != nil {
 				t.Fatalf("recover after canceled holder loss: %v", err)

@@ -19,6 +19,18 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	139: `WITH added AS (
+ INSERT INTO catalog_attention_items(release_id,field,kind,basis)
+ SELECT 'e1130000-0000-4000-8000-000000000002', kind, kind, '{}' FROM unnest(ARRAY['unidentified','correction_shelved']) AS kinds(kind)
+ RETURNING release_id,kind,basis
+ ) INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ SELECT a.release_id,a.kind,a.basis,o.id FROM added a JOIN operations o ON o.target_id=a.release_id AND o.operation_type='release_issue_review';`,
+	137: `WITH added AS (
+ INSERT INTO catalog_attention_items(release_id,field,kind,basis)
+ VALUES ('e1130000-0000-4000-8000-000000000002','title','model_unverified','{}')
+ RETURNING release_id,kind,field,basis
+ ) INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ SELECT a.release_id,a.kind||':'||a.field,a.basis,o.id FROM added a JOIN operations o ON o.target_id=a.release_id AND o.operation_type='release_issue_review';`,
 	135: numberedArtworkRollbackFixture,
 	132: curationRedoRollbackFixture,
 	130: `INSERT INTO curation_batches(id,tier,closed_at,actor_id)
@@ -397,6 +409,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 137 || m.Version == 139 {
+				rollbackExec(t, db, correctionRollbackSeed)
+				rollbackExec(t, db, correctionOperationSQL, "release_issue_review")
+			}
 			if m.Version == 128 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, roleCreditRollbackSeed)

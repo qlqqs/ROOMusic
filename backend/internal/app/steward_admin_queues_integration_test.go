@@ -32,7 +32,7 @@ func TestPostgreSQLStewardAdminQueuesConflictPlan(t *testing.T) {
 
 	loaded := stewardAPICallOutput(t, model.call(t, conversation, "load_skill"))
 	content, _ := loaded["text"].(string)
-	if loaded["name"] != "admin-queues" || !strings.Contains(content, listTool) || !strings.Contains(content, selectTool) {
+	if loaded["name"] != "admin-queues" || !strings.Contains(content, listTool) || !strings.Contains(content, "match_release_external") {
 		t.Fatalf("加载结果缺少外部匹配处理步骤 %v", loaded)
 	}
 
