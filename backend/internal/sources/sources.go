@@ -20,6 +20,7 @@ const (
 	FingerprintLookup Capability = "fingerprint_lookup"
 	ArtistImageLookup Capability = "artist_image"
 	ArtistBioLookup   Capability = "artist_bio"
+	TrackSearch       Capability = "track_search"
 )
 
 type Declaration struct {

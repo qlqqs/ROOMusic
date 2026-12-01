@@ -4,7 +4,7 @@ import "github.com/extism/go-pdk"
 
 //go:wasmexport describe
 func describe() uint32 {
-	pdk.OutputString(`{"capabilities":["artist_bio"]}`)
+	pdk.OutputString(`{"capabilities":["track_search"]}`)
 	return 0
 }
 

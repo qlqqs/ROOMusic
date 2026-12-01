@@ -1,19 +1,14 @@
 import { MoreHorizontal, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
+import { failureOf } from "../../../shared/api";
 import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, useMutationToast } from "../../../shared/ui";
 import type { InstalledPluginDTO, PluginPreviewDTO } from "../api/plugins";
+import { capabilitiesText, writesOwnChanges } from "../curation-text";
 import { useDeletePlugin, useInstallPlugin, usePlugins, usePreviewPlugin } from "../hooks/use-plugins";
 import styles from "./plugins-section.module.css";
 
-const capabilityText: Record<PluginPreviewDTO["capabilities"][number], string> = { cover_art: "封面", lyrics: "歌词", artist_image: "艺人图片", artist_bio: "艺人简介" };
-const previewFailures = { invalid_plugin: "这不是可用的插件包：需要只含 manifest.json 与 plugin.wasm 的 zip，清单与导出的函数要对得上。" } as const;
-
-function capabilitiesOf(items: readonly PluginPreviewDTO["capabilities"][number][]): string {
-  return items.length === 0 ? "没有可用的能力" : items.map((item) => capabilityText[item]).join("、");
-}
-
 function pluginDescription(plugin: InstalledPluginDTO): string {
-  const parts = [`${plugin.manifest.version}`, plugin.manifest.author === "" ? null : plugin.manifest.author, capabilitiesOf(plugin.capabilities)];
+  const parts = [`${plugin.manifest.version}`, plugin.manifest.author === "" ? null : plugin.manifest.author, capabilitiesText(plugin)];
   if (plugin.disabled_reason === "hash_changed") parts.push("插件文件被改动过，已停用；重新上传确认后才能再用");
   return parts.filter((part) => part !== null).join(" · ");
 }
@@ -25,7 +20,13 @@ function pluginDescription(plugin: InstalledPluginDTO): string {
 export function PluginsSection() {
   const plugins = usePlugins();
   const preview = usePreviewPlugin();
-  useMutationToast(preview, { failure: { title: "插件没有通过检查", messages: previewFailures } });
+  const previewFailure = failureOf(preview.error);
+  useMutationToast(preview, {
+    failure: {
+      title: "插件没有通过检查",
+      messages: previewFailure?.kind === "http" ? { invalid_plugin: `${previewFailure.message}。需要只含 manifest.json 与 plugin.wasm 的 zip。` } : {},
+    },
+  });
   const remove = useDeletePlugin();
   const fileInput = useRef<HTMLInputElement>(null);
   const [deleting, setDeleting] = useState<InstalledPluginDTO | null>(null);
@@ -54,7 +55,7 @@ export function PluginsSection() {
       <QueryContent query={plugins} loading={<Skeleton label="正在加载插件" lines={2} />}>
         {(items) =>
           items.length === 0 ? (
-            <p className={styles.empty}>还没有安装插件。插件由第三方提供，补充内置来源没有的封面、歌词与艺人资料；它在沙箱里运行，只能访问自己声明的地址。</p>
+            <p className={styles.empty}>还没有安装插件。数据源插件可提供曲目搜索、封面、歌词和艺人资料。插件在沙箱里运行，只能访问自己声明的地址。</p>
           ) : (
             items.map((plugin) => (
               <SettingRow key={plugin.manifest.id} label={plugin.manifest.name} description={pluginDescription(plugin)}>
@@ -89,7 +90,7 @@ export function PluginsSection() {
           if (deleting !== null) remove.mutate(deleting.manifest.id, { onSuccess: () => setDeleting(null) });
         }}
       >
-        <p>插件会停用并删除。它已经补上的内容不会自动去掉；需要时先在“外部源”里撤销来自它的全部自动修改。</p>
+        <p>插件会停用并删除。{deleting !== null && writesOwnChanges(deleting) ? "它已经补上的内容不会自动去掉；需要时先在“外部源”里撤销来自它的全部自动修改。" : null}</p>
       </ConfirmDialog>
     </SettingsGroup>
   );
@@ -114,7 +115,7 @@ function InstallDialog({ preview, onClose }: { preview: PluginPreviewDTO; onClos
           {manifest.author === "" ? "未署名" : manifest.author} · {manifest.version}
         </dd>
         <dt>提供</dt>
-        <dd>{capabilitiesOf(preview.capabilities)}</dd>
+        <dd>{capabilitiesText(preview)}</dd>
         <dt>会访问</dt>
         <dd>
           {manifest.upstreams.length === 0 ? "不访问任何地址" : (

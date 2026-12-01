@@ -364,11 +364,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if database != nil && lifecycle != nil {
 		var err error
 		pluginStore, err = plugins.Open(lifecycle, database, settings.DataDirectory, settings.UpstreamMockURL, logger, sourceGate.Keys, func(items []*plugins.Source) {
-			reg := make([]curation.SourceRegistration, 0, len(items))
-			for _, p := range items {
-				reg = append(reg, curation.SourceRegistration{Declaration: p.Declaration(), PluginHash: p.SHA256, Covers: p, Lyrics: p, ArtistImages: p, ArtistBios: p, Unavailable: func(context.Context, string) string { return p.Reason() }})
-			}
-			sourceGate.ReplacePlugins(reg)
+			sourceGate.ReplacePlugins(pluginRegistrations(items))
 		})
 		if err != nil {
 			logger.Error("插件宿主启动失败", "error", err)
@@ -519,6 +515,18 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		trial.finder = curationMusicBrainz{musicbrainz.New(opts)}
 	}
 	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService, catalogDone: catalogDone, analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
+}
+
+func pluginRegistrations(items []*plugins.Source) []curation.SourceRegistration {
+	reg := make([]curation.SourceRegistration, 0, len(items))
+	for _, p := range items {
+		reg = append(reg, curation.SourceRegistration{
+			Declaration: p.Declaration(), PluginHash: p.SHA256,
+			Covers: p, Lyrics: p, ArtistImages: p, ArtistBios: p, Tracks: p,
+			Unavailable: func(context.Context, string) string { return p.Reason() },
+		})
+	}
+	return reg
 }
 
 // InitializeCatalog 在允许扫描与治理写入前短事务登记目标版本，不发现对象或等待回填。

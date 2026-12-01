@@ -15,6 +15,7 @@ import (
 type SourceRegistration struct {
 	PluginHash      string
 	Declaration     sources.Declaration
+	Tracks          sources.TrackFinder
 	Releases        sources.ReleaseFinder
 	Recordings      sources.RecordingFinder
 	Artists         sources.ArtistFinder

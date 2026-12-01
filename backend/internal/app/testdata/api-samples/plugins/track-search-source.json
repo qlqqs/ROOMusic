@@ -1,0 +1,16 @@
+{
+  "body": {
+    "active": false,
+    "capabilities": [
+      "track_search"
+    ],
+    "enabled": true,
+    "id": "plugin:track-flat-demo",
+    "inactive_reason": "curation_disabled",
+    "name": "示例曲目源（扁平目录）",
+    "upstreams": [
+      "https://tracks.example.org/api"
+    ]
+  },
+  "status": 200
+}

@@ -14,6 +14,7 @@ const base = "/api/v1/admin/plugins";
 const installed = decodeInstalledPlugin(sampleBody("plugins/install"));
 const source = decodeCurationSource(sampleBody("plugins/enable-source"));
 const preview = decodePluginPreview(sampleBody("plugins/preview"));
+const trackSearch: typeof installed.capabilities = ["track_search"];
 const name = installed.manifest.name;
 const upstream = "https://lyrics.example.org/api";
 const installTitle = `安装插件“${name}”？`;
@@ -38,19 +39,20 @@ const previewWithKeys = {
   },
 };
 
-function setup({ alreadyInstalled = false } = {}) {
+function setup({ alreadyInstalled = false, capabilities = installed.capabilities } = {}) {
   const api = installFakeApi();
   installFakeSession(api, { current: "curator" });
   installOverviewApi(api);
   const curation = installCurationApi(api);
-  let items = alreadyInstalled ? [installed] : [];
-  const addSource = () => curation.sources.push({ ...source, active: false, enabled: false, inactive_reason: "curation_disabled" });
+  const plugin = { ...installed, capabilities };
+  let items = alreadyInstalled ? [plugin] : [];
+  const addSource = () => curation.sources.push({ ...source, capabilities, active: false, enabled: false, inactive_reason: "curation_disabled" });
   if (alreadyInstalled) addSource();
   api.on("GET", base, () => jsonResponse(200, { items }));
   api.on("POST", base, () => {
-    items = [installed];
+    items = [plugin];
     addSource();
-    return sampleResponse("plugins/install");
+    return jsonResponse(loadApiSample("plugins/install").status, plugin);
   });
   api.on("DELETE", deletePath, () => {
     items = [];
@@ -111,9 +113,9 @@ async function openDelete(user: ReturnType<typeof userEvent.setup>) {
   return within(await screen.findByRole("dialog", { name: deleteTitle }));
 }
 
-it("上传 ZIP 预检并展示安装确认信息，确认后两个列表刷新且新来源默认关闭", async () => {
-  const { api, user } = setup();
-  const requests = mockPreview({ status: 200, body: previewWithKeys });
+it("预检、已安装插件和外部源都显示曲目搜索，纯查歌源默认关闭且没有修改历史菜单", async () => {
+  const { api, user } = setup({ capabilities: trackSearch });
+  const requests = mockPreview({ status: 200, body: { ...previewWithKeys, capabilities: trackSearch } });
   renderApp({ path: "/settings/library?tab=sources" });
 
   const card = within(await pluginsCard());
@@ -130,18 +132,32 @@ it("上传 ZIP 预检并展示安装确认信息，确认后两个列表刷新�
   expect(Array.from(form?.entries() ?? [])).toEqual([["file", file]]);
   expect(api.requestsTo("POST", base)).toHaveLength(0);
 
-  for (const text of ["ROOMusic · 1.0.0", "歌词、艺人简介", upstream, "api_key、personal（可选）", "cf813b55b3a5"]) {
+  for (const text of ["ROOMusic · 1.0.0", "曲目搜索", upstream, "api_key、personal（可选）", "cf813b55b3a5"]) {
     expect(dialog.getByText(text, { exact: true })).toBeTruthy();
   }
   expect(dialog.queryByText(preview.sha256, { exact: true })).toBeNull();
 
   await user.click(dialog.getByRole("button", { name: "安装" }));
   expect(await card.findByText(name, { exact: true })).toBeTruthy();
+  expect(card.getByText(/ROOMusic · 曲目搜索$/)).toBeTruthy();
   const toggle = await sourceSwitch();
   expect(toggle).toHaveProperty("checked", false);
-  expect(descriptionOf(toggle)).toContain(`访问 ${upstream}`);
+  expect(descriptionOf(toggle)).toContain(`曲目搜索 · 访问 ${upstream}`);
+  expect(sources.queryByRole("button", { name: `${name} 的更多操作` })).toBeNull();
   await waitFor(() => expect(screen.queryByRole("dialog", { name: installTitle })).toBeNull());
   expect(api.requestsTo("POST", base).map(({ body }) => body)).toEqual([{ preview_token: preview.preview_token }]);
+});
+
+it("同时提供曲目搜索和歌词的插件保留查看和撤销修改的菜单", async () => {
+  const { user } = setup({ alreadyInstalled: true, capabilities: ["lyrics", "track_search"] });
+  renderApp({ path: "/settings/library?tab=sources" });
+
+  expect(descriptionOf(await sourceSwitch())).toContain("歌词、曲目搜索");
+  const menuName = `${name} 的更多操作`;
+  await user.click(within(await sourcesCard()).getByRole("button", { name: menuName }));
+  const menu = within(await screen.findByRole("menu", { name: menuName }));
+  expect(menu.getByRole("menuitem", { name: `查看来自 ${name} 的改动` })).toBeTruthy();
+  expect(menu.getByRole("menuitem", { name: `撤销来自 ${name} 的全部自动修改` })).toBeTruthy();
 });
 
 it("取消预检确认后不安装，同一个 ZIP 可以再次预检", async () => {
@@ -164,15 +180,17 @@ it("取消预检确认后不安装，同一个 ZIP 可以再次预检", async ()
   expect(requests).toHaveLength(2);
 });
 
-it("预检返回 invalid_plugin 时显示包格式提示且不打开确认框", async () => {
+it("预检显示宿主返回的能力不兼容原因且不打开确认框", async () => {
   const { api, user } = setup();
-  mockPreview(failure(400, "invalid_plugin", "插件包或预检信息无效"));
+  const reason = 'describe 声明了能力 "track_search"，但模块未导出该函数';
+  mockPreview(failure(400, "invalid_plugin", `插件包或预检信息无效：${reason}`));
   renderApp({ path: "/settings/library?tab=sources" });
 
   const card = await pluginsCard();
   await upload(user, card);
   const error = await screen.findByRole("alert");
   expect(error.textContent).toContain("插件没有通过检查");
+  expect(error.textContent).toContain(reason);
   expect(error.textContent).toContain("需要只含 manifest.json 与 plugin.wasm 的 zip");
   expect(screen.queryByRole("dialog", { name: installTitle })).toBeNull();
   expect(api.requestsTo("POST", base)).toHaveLength(0);
@@ -208,27 +226,45 @@ it("取消删除保留插件，确认删除后插件和外部源同时消失", a
   expect(api.requestsTo("DELETE", deletePath)).toHaveLength(1);
 });
 
-it("打开自动整理前，用插件的名称和访问地址说明发给它的数据", async () => {
+it("打开自动整理前说明混合插件会收到的数据，跳过纯查歌插件", async () => {
   const { curation, user } = setup();
-  curation.sources.push({ ...source, active: false, inactive_reason: "curation_disabled" });
+  const trackSearchName = "示例查歌源";
+  const trackSearchUpstream = "https://catalog.example.org/api";
+  curation.sources.push(
+    { ...source, capabilities: ["lyrics", "track_search"], active: false, inactive_reason: "curation_disabled" },
+    {
+      ...source,
+      id: "plugin:track-search-demo",
+      name: trackSearchName,
+      capabilities: trackSearch,
+      upstreams: [trackSearchUpstream],
+      active: false,
+      inactive_reason: "curation_disabled",
+    },
+  );
   renderApp({ path: "/settings/library?tab=sources" });
 
   const toggle = await sourceSwitch();
   expect(toggle).toHaveProperty("checked", true);
   expect(descriptionOf(toggle)).toContain(`访问 ${upstream}`);
+  const trackSearchToggle = within(await sourcesCard()).getByRole("switch", { name: `${trackSearchName}（插件）` });
+  expect(trackSearchToggle).toHaveProperty("checked", true);
   await user.click(within(screen.getByRole("navigation", { name: "曲库" })).getByRole("link", { name: "自动整理" }));
   await user.click(await screen.findByRole("switch", { name: "自动整理" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "打开自动整理？" }));
+  const confirmation = await screen.findByRole("dialog", { name: "打开自动整理？" });
+  const dialog = within(confirmation);
   expect(dialog.getByText(name, { exact: true }).closest("li")?.textContent).toContain(`插件决定的查询内容，只会发往 ${upstream}`);
+  expect(dialog.queryByText(trackSearchName, { exact: true })).toBeNull();
+  expect(confirmation.textContent).not.toContain(trackSearchUpstream);
 });
 
-it("从外部源启用插件后，插件卡片也应显示已启用", async () => {
-  const { api, user } = setup({ alreadyInstalled: true });
-  let item = installed;
+it("从外部源启用纯查歌插件后，插件卡片也显示已启用", async () => {
+  const { api, user } = setup({ alreadyInstalled: true, capabilities: trackSearch });
+  let item = { ...installed, capabilities: trackSearch };
   api.on("GET", base, () => jsonResponse(200, { items: [item] }));
   api.on("PUT", sourcePath, () => {
     item = { ...item, enabled: true };
-    return jsonResponse(200, { ...source, active: false, inactive_reason: "curation_disabled" });
+    return jsonResponse(200, { ...source, capabilities: trackSearch, active: false, inactive_reason: "curation_disabled" });
   });
   renderApp({ path: "/settings/library?tab=sources" });
 

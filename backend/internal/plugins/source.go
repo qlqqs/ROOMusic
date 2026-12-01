@@ -33,6 +33,10 @@ func (p *Source) current() bool {
 }
 
 func (p *Source) call(ctx context.Context, name string, input any, out any) error {
+	return p.callDecoded(ctx, name, input, func(b []byte) bool { return strict(b, out) })
+}
+
+func (p *Source) callDecoded(ctx context.Context, name string, input any, decode func([]byte) bool) error {
 	s := p.store
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -62,10 +66,13 @@ func (p *Source) call(ctx context.Context, name string, input any, out any) erro
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if name == string(sources.TrackSearch) && errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	if err == nil {
 		switch r.Code {
 		case 0:
-			if strict(r.Output, out) {
+			if decode(r.Output) {
 				return nil
 			}
 		case 1:
@@ -79,6 +86,9 @@ func (p *Source) call(ctx context.Context, name string, input any, out any) erro
 
 func (p *Source) invalid(ctx context.Context, name string) error {
 	p.store.logger.WarnContext(ctx, "插件调用失败或返回值无效", "plugin", p.Manifest.ID, "function", name)
+	if name == string(sources.TrackSearch) {
+		return sources.ErrInvalidResponse
+	}
 	return sources.ErrTryLater
 }
 

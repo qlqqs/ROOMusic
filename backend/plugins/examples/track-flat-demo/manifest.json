@@ -1,0 +1,9 @@
+{
+  "id": "track-flat-demo",
+  "name": "示例曲目源（扁平目录）",
+  "version": "1.0.0",
+  "author": "ROOMusic",
+  "abi": 1,
+  "upstreams": [{"id": "main", "base_url": "https://tracks.example.org/api", "min_interval_ms": 0}],
+  "keys": []
+}

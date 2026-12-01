@@ -1,6 +1,6 @@
 # 数据源插件开发
 
-插件提供自动整理所需的封面、歌词、艺人图片或简介。宿主按安装顺序询问启用的插件，先尝试内置来源。每次调用都会创建实例，插件可通过宿主访问管理员确认的上游。一个可构建的实现见[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)。
+数据源插件在自己的工程中把上游格式转换成 ROOMusic 的公开字段。宿主按来源查询曲目候选。自动整理使用封面、歌词、艺人图片和简介时，先尝试内置来源，再按安装顺序询问启用的插件。每次调用都会创建实例，插件通过宿主访问管理员确认的上游。[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)
 
 ## 清单与打包
 
@@ -37,10 +37,51 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 | `lyrics` | `title,artist,album,duration_seconds`，时长为整数 | `kind,text,source_url,external_id`，种类为 `synced` 或 `plain` |
 | `artist_image` | `mbid,name,wikidata`，未知条目号为空 | `url,source_url,external_id`，可选 `author,license,license_url` |
 | `artist_bio` | `mbid,name,lang`，第一版依次尝试 `zh` 与 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
+| `track_search` | `title`，可选 `artist,album,duration_seconds,limit` | `total,items`，可选 `total_known,complete` |
 
 `artist_image` 和 `artist_bio` 也会按名字调用。此时 `mbid` 是空字符串，`name` 为本地艺人名，图片查询的 `wikidata` 同样为空。插件可用名字查询自身目录，无法确认时返回 1。
 
-提供至少一种能力。`external_id` 是用于撤销和抑制的稳定条目标识，最长 128 字节。URL 使用 HTTP(S)，最长 2048 字节。图片下载地址须属于已声明的上游基础路径，宿主下载并校验图片。简介经宿主去 HTML、取首段并限制为 4000 字。歌词文本最多 64 KiB、2000 行，同步歌词使用 LRC 时间戳。
+提供至少一种能力。`external_id` 标识来源中的稳定条目，最长 128 字节。整理采纳插件资料时，用它关联撤销和抑制。URL 使用 HTTP(S)，最长 2048 字节。图片下载地址须属于已声明的上游基础路径，宿主下载并校验图片。简介经宿主去 HTML、取首段并限制为 4000 字。歌词文本最多 64 KiB、2000 行，同步歌词使用 LRC 时间戳。
+
+### 按名称查询曲目
+
+在 `describe.capabilities` 中声明 `track_search` 并导出同名函数。宿主向选定的已启用插件发送一次查询。例如 `{"title":"潮汐信箱","artist":"纸屿","limit":10}`。标题为空或全为空白时，插件直接返回 1，出站请求数为零。`duration_seconds` 使用整数秒，0 表示未知。`limit` 缺省为 10，可指定 1 至 50。示例工程分别演示从一行曲目和从一张专辑中取得候选，各自附带编译、打包和查询命令。[扁平曲目目录](../backend/plugins/examples/track-flat-demo/README.md) · [按专辑嵌套的档案](../backend/plugins/examples/track-nested-demo/README.md)
+
+本版宿主把候选返回给调用方，供后续自动整理接入。每条候选对应具体发行中的一个曲目位置。以下是只有必填资料的成功响应。
+
+```json
+{
+  "total": 1,
+  "items": [
+    {
+      "external_id": "42",
+      "title": "潮汐信箱",
+      "artists": ["纸屿"],
+      "source_url": "https://catalog.example.org/tracks/42"
+    }
+  ]
+}
+```
+
+成功时 `items` 有 1 至 `limit` 条。`total` 填来源报告的命中数，未知时填本次返回条数。`total_known` 标明来源是否给了总数，`complete` 标明本次是否已经给出全部命中。没有命中返回 1，暂时不可用返回 2。宿主保留候选的顺序及重复项，并附上实际来源 `plugin:<id>`。两个插件可以各有一条 `42`。同一录音分别收录在原专辑和精选集时，插件给两个版内条目各自的稳定标识。
+
+可选资料缺失就留空，JSON 中可直接省略字段。可选字符串、计数和数组也可分别用空串、0 和空数组表示缺值。可选布尔值未知时省略，来源给出的 `false` 照常填写。具名 ABI 字段不接受 `null`。以下字段按上游实际给出的单位、顺序和精度填写。[完整字段定义](plugins/track-search.schema.json) · [两个版次的完整样例](plugins/track-search.example.json)
+
+| 资料 | 填写位置 |
+| --- | --- |
+| 版内曲目 | `title,artists,artist_ids,album,album_id,album_artists`。若提供艺人编号，和署名按下标对应，缺一个编号就在该位置填空串。 |
+| 位置与时间 | `disc_number,track_number` 从 1 起，`track_number_text` 可保留黑胶印刷号。整版总曲数用 `total_tracks`，每碟曲数用 `release.media[].track_count`。曲目时长用 `duration_seconds` 或 `duration_ms`，录音时长另在 `recording.duration_ms`。 |
+| 版次与录音 | `year,release_date` 是当前版次的发行时间，日期可只给年或年月，如 `2024-06`。`release` 带地区、载体、条码和厂牌，厂牌和目录号成对放入 `labels[]`。`release.group` 是发行组，`recording` 是录音。 |
+| 人员、作品与编号 | 详细署名用 `artist_credits,album_artist_credits,role_credits`，作品用 `works[]`。公共编号在对应实体的 `identifiers[]` 中写成 `{"scheme":"musicbrainz","value":"…"}` 等形式，AcoustID 条目标识随录音，光盘标识随碟，ISRC 用 `isrc` 或 `isrcs[]`。 |
+| 分类、别名与出处 | 单值流派用 `genre`，多值用 `genres[]`。别名可用 `aliases[]` 或带语言的 `localized_aliases[]`。图片、歌词引用与单项出处在 `artwork[],lyric_refs[],evidence[]`。`cover_url` 和图片下载地址须在已声明的上游基础路径内，搜索只返回地址。 |
+
+署名顺序沿用来源，`name` 是这次实际使用的名字，`join_phrase` 属于前一位署名者并保留空格。角色使用 `composer`、`lyricist`、`arranger`、`conductor`、`performer`、`producer` 等值，可在 `detail` 填乐器或具体工种。译名和语言使用 BCP 47（如 `zh-Hans`），书写系统使用 ISO 15924（如 `Hans`）。每个 `evidence[].paths[]` 是相对于当前候选的 JSON Pointer，例如 `/release/labels/0/catalog_number`。
+
+具体发行、录音、发行组、作品和艺人各自持有来源内的编号，以及已知的公共编号。MusicBrainz 各类实体编号都用 `scheme: "musicbrainz"`，由所在对象区分指向。AcoustID 条目标识使用 `scheme: "acoustid"`，艺人对应的 Wikidata 条目使用 `scheme: "wikidata"`。编号值按原字符串传递，保留条码和目录号的前导零。多碟发行可用 `release.media[]` 返回每碟的摘要，`media_complete` 表示是否给齐了这些摘要。
+
+`raw` 可附单个上游条目的 JSON 对象，按编码字节最多 8 KiB。宿主将它作为本次调用的不透明附件，不用于判断、日志或模型输入。整次成功输出仍限 256 KiB。新的可选输出键可由较早的曲目搜索实现跳过。
+
+`track_search` 是 ABI 1 的新增能力。ROOMusic v0.8.6 及此前支持插件的版本在预检时拒绝声明它的整包，包括同时声明旧能力的包。新宿主可继续运行旧 ABI 1 插件。回退到旧宿主前，先卸载查歌包或换回只提供旧能力的版本。
 
 ## 宿主函数
 

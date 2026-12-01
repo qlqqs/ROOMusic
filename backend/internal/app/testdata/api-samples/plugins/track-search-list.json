@@ -1,0 +1,30 @@
+{
+  "body": {
+    "items": [
+      {
+        "capabilities": [
+          "track_search"
+        ],
+        "enabled": false,
+        "installed_at": "2026-01-01T00:00:00Z",
+        "manifest": {
+          "abi": 1,
+          "author": "ROOMusic",
+          "id": "track-flat-demo",
+          "keys": [],
+          "name": "示例曲目源（扁平目录）",
+          "upstreams": [
+            {
+              "base_url": "https://tracks.example.org/api",
+              "id": "main",
+              "min_interval_ms": 0
+            }
+          ],
+          "version": "1.0.0"
+        },
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    ]
+  },
+  "status": 200
+}

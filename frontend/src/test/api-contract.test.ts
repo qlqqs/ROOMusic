@@ -862,6 +862,9 @@ const successContracts: Record<string, Contract> = {
   "plugins/list": { status: 200, decode: decodeInstalledPlugins },
   "plugins/hash-changed": { status: 200, decode: decodeInstalledPlugins },
   "plugins/enable-source": { status: 200, decode: decodeCurationSource },
+  "plugins/track-search-preview": { status: 200, decode: decodePluginPreview },
+  "plugins/track-search-list": { status: 200, decode: decodeInstalledPlugins },
+  "plugins/track-search-source": { status: 200, decode: decodeCurationSource },
 };
 
 // 错误样本都用统一信封；这里同时记录界面要处理的错误码与状态码。

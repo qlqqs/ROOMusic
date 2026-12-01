@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -97,7 +98,7 @@ func TestPluginPackagePreviewValidation(t *testing.T) {
 			return bundleFixture(t, bytes.Replace(manifest, []byte("lyrics-demo"), []byte("../Demo"), 1), good, zip.Deflate, false)
 		}, "标识"},
 		{"missing_describe", func(t *testing.T) []byte { return bundleFixture(t, manifest, noDescribe, zip.Deflate, false) }, "describe"},
-		{"inconsistent_exports", func(t *testing.T) []byte { return bundleFixture(t, manifest, mismatch, zip.Deflate, false) }, "能力"},
+		{"inconsistent_exports", func(t *testing.T) []byte { return bundleFixture(t, manifest, mismatch, zip.Deflate, false) }, `"track_search"，但模块未导出`},
 		{"extra_file", func(t *testing.T) []byte { return bundleFixture(t, manifest, good, zip.Deflate, true) }, "zip"},
 		{"oversized_package", func(t *testing.T) []byte {
 			return bundleFixture(t, manifest, make([]byte, MaxPackage), zip.Store, false)
@@ -119,6 +120,42 @@ func TestPluginPackagePreviewValidation(t *testing.T) {
 	got, err := store.Preview(t.Context(), bundleFixture(t, manifest, good, zip.Deflate, false))
 	if err != nil || got.Token == "" || got.Manifest.ID != "lyrics-demo" || len(got.Capabilities) != 1 || got.Capabilities[0] != "lyrics" {
 		t.Fatalf("有效包未通过预检，能力 %v，错误 %v", got.Capabilities, err)
+	}
+}
+
+func TestPluginTrackSearchPreviewErrors(t *testing.T) {
+	engine, dir := pluginTestEngine(t)
+	store := &Store{dir: dir, engine: engine}
+	manifest, err := os.ReadFile("../../plugins/examples/track-flat-demo/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fixture = `package main
+import "github.com/extism/go-pdk"
+//go:wasmexport describe
+func describe() uint32 { pdk.OutputString(%q); return 0 }
+//go:wasmexport track_search
+func search(%s) uint32 { return 1 }
+func main() {}
+`
+	for _, tc := range []struct {
+		name, declaration, parameter, reason string
+	}{
+		{"unknown", `{"capabilities":["release_details"]}`, "", `不支持的能力 "release_details"`},
+		{"duplicate", `{"capabilities":["track_search","track_search"]}`, "", `重复声明能力 "track_search"`},
+		{"wrong_signature", `{"capabilities":["track_search"]}`, "limit uint32", "track_search 应为无参数并返回 i32"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.name+".go")
+			if err := os.WriteFile(path, []byte(fmt.Sprintf(fixture, tc.declaration, tc.parameter)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			wasm := buildPluginFixture(t, dir, path)
+			got, err := store.Preview(t.Context(), bundleFixture(t, manifest, wasm, zip.Deflate, false))
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.reason) || got.Token != "" {
+				t.Errorf("预检应拒绝并说明 %q，错误 %v", tc.reason, err)
+			}
+		})
 	}
 }
 

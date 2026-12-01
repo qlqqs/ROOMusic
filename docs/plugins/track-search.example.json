@@ -1,0 +1,112 @@
+{
+  "total": 2,
+  "total_known": true,
+  "complete": true,
+  "items": [
+    {
+      "external_id": "42",
+      "title": "潮汐信箱",
+      "artists": ["纸屿", "岸声"],
+      "artist_ids": ["artist-7", ""],
+      "album": "潮线以北",
+      "album_id": "album-12",
+      "album_artists": ["纸屿"],
+      "track_number": 3,
+      "track_number_text": "A3",
+      "disc_number": 1,
+      "total_tracks": 12,
+      "duration_seconds": 180,
+      "duration_ms": 180427,
+      "year": 2024,
+      "release_date": "2024-06",
+      "genre": "室内乐",
+      "genres": ["室内乐", "民谣"],
+      "isrc": "QMZ9X2400001",
+      "isrcs": ["QMZ9X2400001", "QMZ9X2400002"],
+      "aliases": ["潮汐来信"],
+      "localized_aliases": [{"name": "潮汐来信", "locale": "zh-Hans", "primary": false}],
+      "identifiers": [{"scheme": "example-archive", "value": "track-42"}],
+      "artist_credits": [
+        {
+          "name": "纸屿", "id": "artist-7", "canonical_name": "纸屿乐团", "sort_name": "Zhi Yu",
+          "join_phrase": " feat. ", "type": "group", "country": "CN", "disambiguation": "室内乐组合",
+          "description": "成立于海边的室内乐团", "classifications": [{"scheme": "example-archive", "value": "ensemble"}],
+          "links": [{"kind": "profile", "url": "https://catalog.example.org/artists/7", "lang": "zh"}],
+          "aliases": [{"name": "Paper Isle", "locale": "en", "sort_name": "Paper Isle", "primary": true}],
+          "identifiers": [{"scheme": "example-archive", "value": "artist-7"}]
+        },
+        {"name": "岸声"}
+      ],
+      "album_artist_credits": [{"name": "纸屿", "id": "artist-7"}],
+      "role_credits": [{"role": "performer", "name": "岸声", "detail": "violin"}],
+      "recording": {
+        "id": "rec-9", "title": "潮汐信箱（音乐厅实况）", "version": "现场版", "live": true,
+        "language": "zh", "duration_ms": 182040, "recording_date": "2021-03-08",
+        "start_date": "2021-03-08", "end_date": "2021-03-09", "first_release_date": "2021-10",
+        "artist_credits": [{"name": "纸屿", "id": "artist-7"}],
+        "role_credits": [{"role": "conductor", "name": "林澄"}],
+        "aliases": [{"name": "Tide Letter", "locale": "en"}],
+        "identifiers": [{"scheme": "example-archive", "value": "recording-9"}, {"scheme": "musicbrainz", "value": "a1234567-0000-4000-8000-000000000009"}]
+      },
+      "release": {
+        "edition": "双碟再版", "country": "CN",
+        "events": [{"country": "CN", "date": "2024-06"}, {"country": "JP", "date": "2024-07-12"}],
+        "status": "official", "packaging": "gatefold", "language": "zh", "script": "Hans",
+        "source_type": "physical", "media_type": "Vinyl + CD", "album_types": ["Album", "Live"],
+        "compilation": false, "genres": ["古典", "民谣"], "barcodes": ["0012345678905"],
+        "labels": [
+          {"id": "label-1", "name": "河岸唱片", "catalog_number": "HA-001", "identifiers": [{"scheme": "example-archive", "value": "l-1"}]},
+          {"id": "label-2", "name": "回声厂牌", "catalog_number": "EC-17"}
+        ],
+        "total_discs": 2, "media_complete": true,
+        "media": [
+          {"position": 1, "title": "正篇", "format": "Vinyl", "track_count": 6},
+          {"position": 2, "title": "加收", "format": "CD", "track_count": 6, "disc_ids": ["AbCdEf0123456789._-abcdefgh-"], "identifiers": [{"scheme": "example-archive", "value": "disc-2"}]}
+        ],
+        "group": {
+          "id": "group-4", "title": "潮线以北", "primary_type": "Album", "secondary_types": ["Live"],
+          "first_release_date": "2021", "genres": ["古典"],
+          "aliases": [{"name": "North of the Tide", "locale": "en"}],
+          "identifiers": [{"scheme": "example-archive", "value": "group-4"}]
+        },
+        "aliases": [{"name": "潮线以北双碟版", "locale": "zh-Hans"}],
+        "role_credits": [{"role": "producer", "name": "闻川", "detail": "mastering"}],
+        "identifiers": [{"scheme": "example-archive", "value": "release-12"}]
+      },
+      "works": [
+        {
+          "id": "work-8", "parent_id": "cycle-2", "title": "潮线组曲", "movement_number": 2,
+          "movement_total": 3, "movement_title": "信箱", "catalogs": [{"system": "Op.", "number": "7"}],
+          "role_credits": [{"role": "composer", "name": "谢舟"}, {"role": "lyricist", "name": "许遥"}],
+          "identifiers": [{"scheme": "example-archive", "value": "work-8"}]
+        },
+        {"id": "work-9", "title": "潮线尾声", "role_credits": [{"role": "arranger", "name": "岸声"}]}
+      ],
+      "cover_url": "https://catalog.example.org/covers/album-12.jpg",
+      "artwork": [
+        {
+          "scope": "release", "kind": "front", "url": "https://catalog.example.org/covers/album-12.jpg",
+          "external_id": "image-12", "source_url": "https://catalog.example.org/art/12",
+          "author": "许遥", "license": "CC BY 4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "mime": "image/jpeg", "width": 1500, "height": 1500
+        },
+        {"scope": "track", "kind": "front", "url": "https://catalog.example.org/covers/track-42.jpg"}
+      ],
+      "lyric_refs": [
+        {"external_id": "lyric-5", "kind": "synced", "lang": "zh", "source_url": "https://catalog.example.org/lyrics/5",
+         "author": "许遥", "license": "CC BY 4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/"}
+      ],
+      "source_url": "https://catalog.example.org/tracks/42",
+      "evidence": [
+        {"paths": ["/release/labels/1/catalog_number"], "source_url": "https://catalog.example.org/booklet/12", "author": "回声厂牌"}
+      ],
+      "raw": {"entry": {"number": 42, "note": null}}
+    },
+    {
+      "external_id": "87", "title": "潮汐信箱", "artists": ["纸屿", "岸声"],
+      "album": "十年选集", "album_id": "album-26", "track_number": 8, "disc_number": 1,
+      "recording": {"id": "rec-9"}, "release": {"compilation": true},
+      "source_url": "https://catalog.example.org/tracks/87"
+    }
+  ]
+}

@@ -23,15 +23,16 @@ type Options struct {
 }
 
 type Server struct {
-	mux         *http.ServeMux
-	data        dataset
-	script      script
-	mu          sync.Mutex
-	scenarios   map[string]Scenario
-	counters    map[string]map[string]int
-	lastRequest map[string]time.Time
-	records     [500]*requestRecord
-	next, count int
+	mux          *http.ServeMux
+	data         dataset
+	pluginTracks pluginTrackCatalogs
+	script       script
+	mu           sync.Mutex
+	scenarios    map[string]Scenario
+	counters     map[string]map[string]int
+	lastRequest  map[string]time.Time
+	records      [500]*requestRecord
+	next, count  int
 }
 
 type requestRecord struct {
@@ -52,11 +53,15 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	pluginTracks, err := loadPluginTrackCatalogs()
+	if err != nil {
+		return nil, err
+	}
 	script, err := loadScript(opts.ScriptFile)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{mux: http.NewServeMux(), data: data, script: script}
+	s := &Server{mux: http.NewServeMux(), data: data, pluginTracks: pluginTracks, script: script}
 	s.reset()
 	for service, name := range opts.Scenarios {
 		sc := defaultScenario()
@@ -83,6 +88,8 @@ func New(opts Options) (*Server, error) {
 	s.route("GET /theaudiodb/images/{image}", s.audioDBImage)
 	s.route("GET /theaudiodb/images/{image}/medium", s.audioDBImage)
 	s.route("GET /plugins/lyrics-demo/main/{kind}", s.pluginDemo)
+	s.route("GET /plugins/track-flat-demo/main/search", s.flatPluginTracks)
+	s.route("GET /plugins/track-nested-demo/main/albums/search", s.nestedPluginTracks)
 	s.route("GET /lrclib/api/get", s.lyrics)
 	s.route("GET /lrclib/api/search", s.lyrics)
 	s.route("POST /insights/api/v1/heartbeat", func(_ *http.Request, notFound bool) response {

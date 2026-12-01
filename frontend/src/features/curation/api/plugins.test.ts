@@ -51,11 +51,11 @@ it("插件列表返回不合法的成功响应时，客户端报告 invalid_resp
 });
 
 it("外部源列表保留 plugin:<id> 与 upstreams，拒绝无效的上游条目", () => {
-  const source = sampleBody("plugins/enable-source");
+  const source = sampleBody("plugins/track-search-source");
   const builtIn = decodeCurationSources(sampleBody("curation/sources"));
   const list = { items: [...builtIn.items, source] };
   const decoded = decodeCurationSources(list);
   expect(decoded).toStrictEqual(list);
-  expect(decoded.items.find(({ id }) => id === "plugin:lyrics-demo")?.upstreams).toEqual(["https://lyrics.example.org/api"]);
+  expect(decoded.items.find(({ id }) => id === "plugin:track-flat-demo")?.upstreams).toEqual(["https://tracks.example.org/api"]);
   expect(() => decodeCurationSources({ items: [withValue(source, ["upstreams", 0], 42)] })).toThrow(d.DecodeError);
 });

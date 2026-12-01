@@ -4,7 +4,7 @@ import { apiRequest, apiUpload, decode as d } from "../../../shared/api";
 // 第三方数据源插件的管理员接口（M8，ADR 0007；合同见 .trellis/spec/backend/plugin-contracts.md）。
 // 清单里的名称、作者、地址都是插件作者写的不可信文本，只按纯文本显示。
 
-export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio"] as const;
+export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search"] as const;
 
 const manifestDecoder = d.object({
   abi: d.integer({ min: 1 }),

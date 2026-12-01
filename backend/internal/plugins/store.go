@@ -156,8 +156,6 @@ func (p *Source) verified(ctx context.Context) ([]byte, error) {
 	return nil, ErrInvalid
 }
 
-var capabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup}
-
 func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 	b, err := unpack(data)
 	if err != nil {
@@ -169,10 +167,14 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 	var desc struct {
 		Capabilities []sources.Capability `json:"capabilities"`
 	}
+	if errors.Is(err, runtime.ErrExport) {
+		return Preview{}, errors.Join(ErrInvalid, err)
+	}
 	if err != nil || res.Code != 0 || !strict(res.Output, &desc) {
 		return Preview{}, errors.Join(ErrInvalid, errors.New("describe 调用或能力列表无效"))
 	}
 	declared := make(map[sources.Capability]bool, len(desc.Capabilities))
+	capabilities := runtime.ABI1Capabilities()
 	for _, c := range desc.Capabilities {
 		if !slices.Contains(capabilities, c) {
 			return Preview{}, fmt.Errorf("%w：describe 声明了 ABI 1 不支持的能力 %q", ErrInvalid, c)

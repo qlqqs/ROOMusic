@@ -103,11 +103,12 @@ const capabilityText: Record<SourceCapability, string> = {
   fingerprint_lookup: "声学指纹",
   artist_image: "艺人图片",
   artist_bio: "艺人简介",
+  track_search: "曲目搜索",
 };
 
 /** 一个源能提供什么，如“发行、录音、艺人”。 */
-export function capabilitiesText(source: CurationSourceDTO): string {
-  return source.capabilities.map((capability) => capabilityText[capability]).join("、");
+export function capabilitiesText({ capabilities }: Pick<CurationSourceDTO, "capabilities">): string {
+  return capabilities.length === 0 ? "没有可用的能力" : capabilities.map((capability) => capabilityText[capability]).join("、");
 }
 
 /**
@@ -133,12 +134,9 @@ export function sourceInactiveText(reason: SourceInactiveReason | null): string 
   }
 }
 
-/**
- * 只用来识别、自己不写入任何内容的源（AcoustID 的指纹、Wikidata 的艺人条目）：经它对上的结果记在别的源名下，
- * 没有“来自它的改动”可看或可撤。
- */
-export function writesOwnChanges(source: CurationSourceDTO): boolean {
-  return source.capabilities.some((capability) => capability !== "fingerprint_lookup" && capability !== "artist_lookup");
+/** 只读查询不会产生归到该来源名下的修改记录。 */
+export function writesOwnChanges({ capabilities }: Pick<CurationSourceDTO, "capabilities">): boolean {
+  return capabilities.some((capability) => capability !== "fingerprint_lookup" && capability !== "artist_lookup" && capability !== "track_search");
 }
 
 /** 插件源（标识 plugin:<id>，M8）。 */

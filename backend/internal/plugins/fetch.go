@@ -140,9 +140,27 @@ func (p *Source) image(ctx context.Context, raw string) ([]byte, error) {
 	if !p.current() {
 		return nil, sources.ErrNotFound
 	}
+	selected, path, query, err := p.imageEndpoint(raw)
+	if err != nil {
+		return nil, err
+	}
+	res, err := p.get(ctx, selected, path, query, "image/*")
+	if err != nil {
+		return nil, err
+	}
+	if res.Status == 404 {
+		return nil, sources.ErrNotFound
+	}
+	if res.Status != 200 {
+		return nil, sources.ErrTryLater
+	}
+	return res.Body, nil
+}
+
+func (p *Source) imageEndpoint(raw string) (*endpoint, string, map[string]string, error) {
 	u, ok := webURL(raw)
 	if !ok || !safePath(u.EscapedPath()) {
-		return nil, sources.ErrUnavailable
+		return nil, "", nil, sources.ErrUnavailable
 	}
 	// 地址先匹配声明的原始基础地址，再应用 mock 替换。重叠的前缀取最长者。
 	var selected *endpoint
@@ -156,24 +174,14 @@ func (p *Source) image(ctx context.Context, raw string) ([]byte, error) {
 		}
 	}
 	if selected == nil {
-		return nil, sources.ErrUnavailable
+		return nil, "", nil, sources.ErrUnavailable
 	}
 	query := map[string]string{}
 	for k, v := range u.Query() {
 		if len(v) != 1 {
-			return nil, errors.New("图片地址含重复查询参数")
+			return nil, "", nil, errors.New("图片地址含重复查询参数")
 		}
 		query[k] = v[0]
 	}
-	res, err := p.get(ctx, selected, path, query, "image/*")
-	if err != nil {
-		return nil, err
-	}
-	if res.Status == 404 {
-		return nil, sources.ErrNotFound
-	}
-	if res.Status != 200 {
-		return nil, sources.ErrTryLater
-	}
-	return res.Body, nil
+	return selected, path, query, nil
 }

@@ -35,6 +35,11 @@ const demoSourcePath = curationBase + "/sources/" + demoPluginSource
 
 func demoPluginFiles(t *testing.T) (plugins.Manifest, []byte) {
 	t.Helper()
+	return examplePluginFiles(t, "lyrics-demo")
+}
+
+func examplePluginFiles(t *testing.T, example string) (plugins.Manifest, []byte) {
+	t.Helper()
 	root := "../../../temp"
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
@@ -49,7 +54,7 @@ func demoPluginFiles(t *testing.T) (plugins.Manifest, []byte) {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildmode=c-shared", "-o", output, ".")
-	cmd.Dir = "../../plugins/examples/lyrics-demo"
+	cmd.Dir = filepath.Join("../../plugins/examples", example)
 	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("构建示例插件失败 %v\n%s", err, out)

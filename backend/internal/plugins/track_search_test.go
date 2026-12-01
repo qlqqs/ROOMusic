@@ -1,0 +1,91 @@
+package plugins
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/qlqq/roomusic/backend/internal/plugins/runtime/runtimetest"
+	"github.com/qlqq/roomusic/backend/internal/sources"
+)
+
+func TestPluginTrackSearchBoundary(t *testing.T) {
+	p := fixtureSource(t, "testdata/track_response.go", "", sources.TrackSearch)
+	item := func(extra map[string]any) map[string]any {
+		v := map[string]any{"external_id": "42", "title": "潮汐信箱", "artists": []string{"纸屿"}, "source_url": "https://fixture.invalid/42"}
+		for k, val := range extra {
+			v[k] = val
+		}
+		return v
+	}
+	result := func(items ...map[string]any) string {
+		return string(fixtureJSON(t, map[string]any{"total": len(items), "items": items}))
+	}
+	t.Run("extensions_and_repeated_items", func(t *testing.T) {
+		v := item(map[string]any{"source": "冒名来源", "future_metadata": map[string]any{"x": nil}, "raw": map[string]any{"note": nil}})
+		got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "默认条数", Album: result(v, v)})
+		if err != nil || len(got.Items) != 2 || got.Items[0].Source != "plugin:validation" || got.Items[0].ExternalID != got.Items[1].ExternalID || got.TotalKnown != nil || string(got.Items[0].Raw) != `{"note":null}` {
+			t.Fatalf("重复项、来源或可选资料有误：%+v，错误 %v", got, err)
+		}
+	})
+	for _, tc := range []struct {
+		name  string
+		extra map[string]any
+	}{
+		{"missing_title", map[string]any{"title": " "}},
+		{"null_known_field", map[string]any{"recording": map[string]any{"live": nil}}},
+		{"wrong_duration_type", map[string]any{"duration_ms": "180427"}},
+		{"misaligned_artists", map[string]any{"artist_ids": []string{"a", "b"}}},
+		{"outside_artwork_base", map[string]any{"artwork": []any{map[string]any{"scope": "release", "kind": "front", "url": "https://fixture.invalid/outside/photo.png"}}}},
+		{"large_raw", map[string]any{"raw": map[string]string{"entry": strings.Repeat("a", 8<<10)}}},
+		{"nested_external_id_bytes", map[string]any{"lyric_refs": []any{map[string]any{"external_id": strings.Repeat("曲", 43), "source_url": "https://fixture.invalid/lyrics/7"}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "查询", Album: result(item(nil), item(tc.extra))})
+			if !errors.Is(err, sources.ErrInvalidResponse) || len(got.Items) != 0 {
+				t.Fatalf("无效输出不应泄漏部分结果，实际 %d 项，错误 %v", len(got.Items), err)
+			}
+		})
+	}
+	zero, one, above := 0, 1, 51
+	for _, tc := range []struct {
+		name string
+		q    sources.TrackSearchQuery
+		want error
+	}{
+		{"blank", sources.TrackSearchQuery{Title: "  "}, sources.ErrNotFound},
+		{"zero_limit", sources.TrackSearchQuery{Title: "查询", Limit: &zero}, sources.ErrInvalidQuery},
+		{"high_limit", sources.TrackSearchQuery{Title: "查询", Limit: &above}, sources.ErrInvalidQuery},
+		{"negative_duration", sources.TrackSearchQuery{Title: "查询", DurationSeconds: -1}, sources.ErrInvalidQuery},
+		{"result_count", sources.TrackSearchQuery{Title: "查询", Limit: &one, Album: result(item(nil), item(nil))}, sources.ErrInvalidResponse},
+		{"no_match", sources.TrackSearchQuery{Title: "无匹配"}, sources.ErrNotFound},
+		{"retry", sources.TrackSearchQuery{Title: "稍后再试"}, sources.ErrTryLater},
+		{"guest_error", sources.TrackSearchQuery{Title: "调用失败"}, sources.ErrInvalidResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := p.SearchTracks(t.Context(), tc.q)
+			if !errors.Is(err, tc.want) || len(got.Items) != 0 {
+				t.Fatalf("读取 %d 项，错误 %v，预期 %v", len(got.Items), err, tc.want)
+			}
+		})
+	}
+}
+
+func TestTrackSearchExamplesBlankTitle(t *testing.T) {
+	engine, dir := pluginTestEngine(t)
+	for _, id := range []string{"track-flat-demo", "track-nested-demo"} {
+		t.Run(id, func(t *testing.T) {
+			example := filepath.Join("../../plugins/examples", id)
+			wasm := runtimetest.Build(t, dir, example, example)
+			got, err := engine.Call(t.Context(), id, func(context.Context) ([]byte, error) { return wasm, nil }, "track_search", []byte(`{"title":"  "}`), func(context.Context, []byte) []byte {
+				t.Error("空标题仍请求了上游")
+				return nil
+			})
+			if err != nil || got.Code != 1 {
+				t.Errorf("空标题应返回无匹配，退出码 %d，错误 %v", got.Code, err)
+			}
+		})
+	}
+}

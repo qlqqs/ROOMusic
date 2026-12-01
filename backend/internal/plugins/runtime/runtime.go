@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	extism "github.com/extism/go-sdk"
+	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -21,6 +23,12 @@ const Timeout = 10 * time.Second
 
 // 来宾模块与 Extism 的交换区各有一份线性内存，共享 64 MiB 预算。
 const pagesPerMemory = 512
+
+func ABI1Capabilities() []sources.Capability {
+	return []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch}
+}
+
+var ErrExport = errors.New("插件 ABI 导出无效")
 
 type Engine struct {
 	config wazero.RuntimeConfig
@@ -105,18 +113,19 @@ func (e *Engine) exports(ctx context.Context, wasm []byte) (map[string]bool, err
 	}
 	functions := mod.ExportedFunctions()
 	result := map[string]bool{}
-	for _, name := range []string{"describe", "cover_art", "lyrics", "artist_image", "artist_bio"} {
+	if functions["describe"] == nil {
+		return nil, fmt.Errorf("%w：插件缺少 describe", ErrExport)
+	}
+	for _, export := range append(ABI1Capabilities(), "describe") {
+		name := string(export)
 		def := functions[name]
 		if def == nil {
 			continue
 		}
 		if len(def.ParamTypes()) != 0 || len(def.ResultTypes()) != 1 || def.ResultTypes()[0] != api.ValueTypeI32 {
-			return nil, errors.New("ABI 导出应为无参数并返回 i32 的函数")
+			return nil, fmt.Errorf("%w：%s 应为无参数并返回 i32 的函数", ErrExport, name)
 		}
 		result[name] = true
-	}
-	if !result["describe"] {
-		return nil, errors.New("插件缺少 describe")
 	}
 	return result, nil
 }

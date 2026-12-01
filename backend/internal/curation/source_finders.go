@@ -23,6 +23,16 @@ func (g guardedFinders) background(ctx context.Context) (context.Context, error)
 	return sources.WithBackground(ctx, permit), nil
 }
 
+func (s *Sources) SearchTracks(ctx context.Context, sourceID string, query sources.TrackSearchQuery) (sources.TrackSearchResult, error) {
+	r, ok := s.lookup(sourceID)
+	if !ok || r.Tracks == nil || !slices.Contains(r.Declaration.Capabilities, sources.TrackSearch) {
+		return sources.TrackSearchResult{}, sources.ErrUnavailable
+	}
+	return withSourceKeys(ctx, guardedFinders{registration: r, gate: s}, func(ctx context.Context) (sources.TrackSearchResult, error) {
+		return r.Tracks.SearchTracks(ctx, query)
+	})
+}
+
 type guardedRelease struct{ guardedFinders }
 
 func (s *Sources) ReleaseFinder(sourceID string) (sources.ReleaseFinder, bool) {

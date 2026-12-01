@@ -174,7 +174,7 @@ make mock-upstream MOCK_ADDR=127.0.0.1:18091 MOCK_ARGS='-scenario lrclib=slow -s
 make mock-upstream MOCK_ARGS='-data ../temp/mock-data -script ../temp/mock-script.json'
 ```
 
-数据源插件的 mock 前缀是 `/plugins/<插件标识>/<上游标识>`。示例歌词源提供合成歌词与艺人简介，请求记录可按 `service=plugins` 过滤。构建、打包与试用步骤见[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)。
+数据源插件的 mock 前缀是 `/plugins/<插件标识>/<上游标识>`，请求记录可按 `service=plugins` 过滤。歌词示例提供合成歌词与艺人简介。两个查歌示例分别返回扁平曲目和嵌套专辑，均可用“潮汐信箱”和“纸屿”查到原版与精选集两条候选。各包的构建和试用步骤见[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)、[扁平目录](../backend/plugins/examples/track-flat-demo/README.md)和[专辑档案](../backend/plugins/examples/track-nested-demo/README.md)。
 
 ### Compose 试用实例
 

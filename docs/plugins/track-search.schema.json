@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ROOMusic ABI 1 曲目搜索成功响应",
+  "description": "成功输出最多 256 KiB。external_id 最多 128 个 UTF-8 字节，URL 最多 2048 个 UTF-8 字节。items 的条数受本次查询的 limit 限制。",
+  "type": "object",
+  "required": ["total", "items"],
+  "properties": {
+    "total": {"$ref": "#/$defs/count"},
+    "total_known": {"type": "boolean"},
+    "complete": {"type": "boolean"},
+    "items": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"$ref": "#/$defs/item"}}
+  },
+  "$defs": {
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": {"type": "string"},
+        "artist": {"type": "string"},
+        "album": {"type": "string"},
+        "duration_seconds": {"$ref": "#/$defs/count"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}
+      }
+    },
+    "name": {"type": "string", "pattern": "\\S"},
+    "names": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+    "id": {"type": "string", "maxLength": 128},
+    "required_id": {"allOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/name"}]},
+    "count": {"type": "integer", "minimum": 0},
+    "year": {"type": "integer", "minimum": 0, "maximum": 9999},
+    "date": {"type": "string", "pattern": "^(?:|[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?)?)$"},
+    "url": {"type": "string", "format": "uri", "pattern": "^https?://", "maxLength": 2048},
+    "optional_url": {"anyOf": [{"const": ""}, {"$ref": "#/$defs/url"}]},
+    "identifiers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scheme", "value"],
+        "properties": {
+          "scheme": {"type": "string", "pattern": "^[a-z][a-z0-9._-]*$"},
+          "value": {"$ref": "#/$defs/required_id"}
+        }
+      }
+    },
+    "aliases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"$ref": "#/$defs/name"},
+          "locale": {"type": "string"},
+          "sort_name": {"type": "string"},
+          "primary": {"type": "boolean"}
+        }
+      }
+    },
+    "artist": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "id": {"$ref": "#/$defs/id"},
+        "canonical_name": {"type": "string"},
+        "sort_name": {"type": "string"},
+        "join_phrase": {"type": "string"},
+        "aliases": {"$ref": "#/$defs/aliases"},
+        "type": {"type": "string"},
+        "country": {"type": "string"},
+        "disambiguation": {"type": "string"},
+        "description": {"type": "string"},
+        "classifications": {"$ref": "#/$defs/identifiers"},
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "url"],
+            "properties": {"kind": {"$ref": "#/$defs/name"}, "url": {"$ref": "#/$defs/url"}, "lang": {"type": "string"}}
+          }
+        },
+        "identifiers": {"$ref": "#/$defs/identifiers"}
+      }
+    },
+    "artist_credits": {"type": "array", "items": {"$ref": "#/$defs/artist"}},
+    "role_credits": {
+      "type": "array",
+      "items": {
+        "allOf": [{"$ref": "#/$defs/artist"}],
+        "type": "object",
+        "required": ["role"],
+        "properties": {"role": {"$ref": "#/$defs/name"}, "detail": {"type": "string"}}
+      }
+    },
+    "recording": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "version": {"type": "string"},
+        "live": {"type": "boolean"},
+        "language": {"type": "string"},
+        "duration_ms": {"$ref": "#/$defs/count"},
+        "recording_date": {"$ref": "#/$defs/date"},
+        "start_date": {"$ref": "#/$defs/date"},
+        "end_date": {"$ref": "#/$defs/date"},
+        "first_release_date": {"$ref": "#/$defs/date"},
+        "artist_credits": {"$ref": "#/$defs/artist_credits"},
+        "role_credits": {"$ref": "#/$defs/role_credits"},
+        "aliases": {"$ref": "#/$defs/aliases"},
+        "identifiers": {"$ref": "#/$defs/identifiers"}
+      }
+    },
+    "work": {
+      "type": "object",
+      "required": ["title"],
+      "properties": {
+        "title": {"$ref": "#/$defs/name"},
+        "id": {"$ref": "#/$defs/id"},
+        "parent_id": {"$ref": "#/$defs/id"},
+        "movement_title": {"type": "string"},
+        "movement_number": {"$ref": "#/$defs/count"},
+        "movement_total": {"$ref": "#/$defs/count"},
+        "catalogs": {
+          "type": "array",
+          "items": {"type": "object", "required": ["number"], "properties": {"system": {"type": "string"}, "number": {"$ref": "#/$defs/name"}}}
+        },
+        "role_credits": {"$ref": "#/$defs/role_credits"},
+        "identifiers": {"$ref": "#/$defs/identifiers"}
+      }
+    },
+    "label": {
+      "type": "object",
+      "anyOf": [
+        {"required": ["name"], "properties": {"name": {"$ref": "#/$defs/name"}}},
+        {"required": ["catalog_number"], "properties": {"catalog_number": {"$ref": "#/$defs/name"}}}
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string"},
+        "catalog_number": {"type": "string"},
+        "identifiers": {"$ref": "#/$defs/identifiers"}
+      }
+    },
+    "medium": {
+      "type": "object",
+      "required": ["position"],
+      "properties": {
+        "position": {"type": "integer", "minimum": 1},
+        "title": {"type": "string"},
+        "format": {"type": "string"},
+        "track_count": {"$ref": "#/$defs/count"},
+        "disc_ids": {"$ref": "#/$defs/names"},
+        "identifiers": {"$ref": "#/$defs/identifiers"}
+      }
+    },
+    "group": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "primary_type": {"type": "string"},
+        "secondary_types": {"$ref": "#/$defs/names"},
+        "first_release_date": {"$ref": "#/$defs/date"},
+        "genres": {"$ref": "#/$defs/names"},
+        "aliases": {"$ref": "#/$defs/aliases"},
+        "identifiers": {"$ref": "#/$defs/identifiers"}
+      }
+    },
+    "release": {
+      "type": "object",
+      "properties": {
+        "edition": {"type": "string"},
+        "country": {"type": "string"},
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "anyOf": [
+              {"required": ["country"], "properties": {"country": {"$ref": "#/$defs/name"}}},
+              {"required": ["date"], "properties": {"date": {"minLength": 4}}}
+            ],
+            "properties": {"country": {"type": "string"}, "date": {"$ref": "#/$defs/date"}}
+          }
+        },
+        "status": {"type": "string"},
+        "packaging": {"type": "string"},
+        "language": {"type": "string"},
+        "script": {"type": "string"},
+        "source_type": {"type": "string"},
+        "media_type": {"type": "string"},
+        "album_types": {"$ref": "#/$defs/names"},
+        "compilation": {"type": "boolean"},
+        "genres": {"$ref": "#/$defs/names"},
+        "barcodes": {"$ref": "#/$defs/names"},
+        "labels": {"type": "array", "items": {"$ref": "#/$defs/label"}},
+        "total_discs": {"$ref": "#/$defs/count"},
+        "media": {"type": "array", "items": {"$ref": "#/$defs/medium"}},
+        "media_complete": {"type": "boolean"},
+        "group": {"$ref": "#/$defs/group"},
+        "aliases": {"$ref": "#/$defs/aliases"},
+        "role_credits": {"$ref": "#/$defs/role_credits"},
+        "identifiers": {"$ref": "#/$defs/identifiers"}
+      }
+    },
+    "attribution": {
+      "type": "object",
+      "properties": {
+        "external_id": {"$ref": "#/$defs/id"},
+        "source_url": {"$ref": "#/$defs/optional_url"},
+        "author": {"type": "string"},
+        "license": {"type": "string"},
+        "license_url": {"$ref": "#/$defs/optional_url"}
+      }
+    },
+    "artwork": {
+      "allOf": [{"$ref": "#/$defs/attribution"}],
+      "type": "object",
+      "required": ["scope", "kind", "url"],
+      "properties": {
+        "scope": {"enum": ["track", "recording", "release", "release_group"]},
+        "kind": {"$ref": "#/$defs/name"},
+        "url": {"$ref": "#/$defs/url"},
+        "mime": {"type": "string"},
+        "width": {"$ref": "#/$defs/count"},
+        "height": {"$ref": "#/$defs/count"}
+      }
+    },
+    "lyric_ref": {
+      "allOf": [{"$ref": "#/$defs/attribution"}],
+      "type": "object",
+      "required": ["external_id", "source_url"],
+      "properties": {
+        "external_id": {"$ref": "#/$defs/required_id"},
+        "source_url": {"$ref": "#/$defs/url"},
+        "kind": {"enum": ["plain", "synced", "instrumental"]},
+        "lang": {"type": "string"}
+      }
+    },
+    "evidence": {
+      "allOf": [{"$ref": "#/$defs/attribution"}],
+      "type": "object",
+      "required": ["paths", "source_url"],
+      "properties": {
+        "paths": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^/"}},
+        "source_url": {"$ref": "#/$defs/url"}
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["external_id", "title", "artists", "source_url"],
+      "properties": {
+        "external_id": {"$ref": "#/$defs/required_id"},
+        "title": {"$ref": "#/$defs/name"},
+        "artists": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}},
+        "artist_ids": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "album": {"type": "string"},
+        "album_id": {"$ref": "#/$defs/id"},
+        "album_artists": {"$ref": "#/$defs/names"},
+        "track_number": {"$ref": "#/$defs/count"},
+        "disc_number": {"$ref": "#/$defs/count"},
+        "total_tracks": {"$ref": "#/$defs/count"},
+        "duration_seconds": {"$ref": "#/$defs/count"},
+        "year": {"$ref": "#/$defs/year"},
+        "release_date": {"$ref": "#/$defs/date"},
+        "genre": {"type": "string"},
+        "isrc": {"type": "string"},
+        "aliases": {"$ref": "#/$defs/names"},
+        "cover_url": {"$ref": "#/$defs/optional_url"},
+        "source_url": {"$ref": "#/$defs/url"},
+        "raw": {"type": "object", "description": "可选的原始条目对象，按实际 JSON 编码最多 8 KiB，内部允许来源自己的 JSON 空值。"},
+        "track_number_text": {"type": "string"},
+        "duration_ms": {"$ref": "#/$defs/count"},
+        "genres": {"$ref": "#/$defs/names"},
+        "isrcs": {"$ref": "#/$defs/names"},
+        "localized_aliases": {"$ref": "#/$defs/aliases"},
+        "artist_credits": {"$ref": "#/$defs/artist_credits"},
+        "album_artist_credits": {"$ref": "#/$defs/artist_credits"},
+        "role_credits": {"$ref": "#/$defs/role_credits"},
+        "identifiers": {"$ref": "#/$defs/identifiers"},
+        "recording": {"$ref": "#/$defs/recording"},
+        "release": {"$ref": "#/$defs/release"},
+        "works": {"type": "array", "items": {"$ref": "#/$defs/work"}},
+        "artwork": {"type": "array", "items": {"$ref": "#/$defs/artwork"}},
+        "lyric_refs": {"type": "array", "items": {"$ref": "#/$defs/lyric_ref"}},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "body": {
+    "capabilities": [
+      "track_search"
+    ],
+    "manifest": {
+      "abi": 1,
+      "author": "ROOMusic",
+      "id": "track-flat-demo",
+      "keys": [],
+      "name": "示例曲目源（扁平目录）",
+      "upstreams": [
+        {
+          "base_url": "https://tracks.example.org/api",
+          "id": "main",
+          "min_interval_ms": 0
+        }
+      ],
+      "version": "1.0.0"
+    },
+    "preview_token": "example-preview-token",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "status": 200
+}

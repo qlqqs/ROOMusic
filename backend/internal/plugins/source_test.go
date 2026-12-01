@@ -14,9 +14,32 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-func TestPluginSourceValidatesResults(t *testing.T) {
+func fixtureSource(t *testing.T, file, mock string, caps ...sources.Capability) *Source {
+	t.Helper()
 	engine, dir := pluginTestEngine(t)
-	wasm := buildPluginFixture(t, dir, "../../plugins/examples/lyrics-demo/main.go")
+	wasm := buildPluginFixture(t, dir, file)
+	st := &Store{dir: filepath.Join(dir, "plugins"), engine: engine, mock: mock, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	m := Manifest{
+		ID: "validation", Name: "返回值校验夹具", Author: "ROOMusic", Version: "1", ABI: 1,
+		Upstreams: []Upstream{{ID: "main", BaseURL: "https://fixture.invalid/catalog"}},
+	}
+	raw := fixtureJSON(t, m)
+	p := &Source{Metadata: Metadata{Manifest: m, Capabilities: caps}, store: st, wasmHash: checksum(wasm), manifestHash: checksum(raw)}
+	st.installed = []*Source{p}
+	p.initEndpoints()
+	base := filepath.Join(st.dir, m.ID)
+	if err := os.MkdirAll(base, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"manifest.json": raw, "plugin.wasm": wasm} {
+		if err := os.WriteFile(filepath.Join(base, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p
+}
+
+func TestPluginSourceValidatesResults(t *testing.T) {
 	const goodURL = "https://fixture.invalid/catalog"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var result map[string]string
@@ -52,24 +75,7 @@ func TestPluginSourceValidatesResults(t *testing.T) {
 	}))
 	defer server.Close()
 
-	st := &Store{dir: dir, engine: engine, mock: server.URL, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	m := Manifest{
-		ID: "validation", Name: "返回值校验夹具", Author: "ROOMusic", Version: "1", ABI: 1,
-		Upstreams: []Upstream{{ID: "main", BaseURL: goodURL}},
-	}
-	raw := fixtureJSON(t, m)
-	p := &Source{Metadata: Metadata{Manifest: m}, store: st, wasmHash: checksum(wasm), manifestHash: checksum(raw)}
-	st.installed = []*Source{p}
-	p.initEndpoints()
-	base := filepath.Join(dir, m.ID)
-	if err := os.Mkdir(base, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string][]byte{"manifest.json": raw, "plugin.wasm": wasm} {
-		if err := os.WriteFile(filepath.Join(base, name), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	p := fixtureSource(t, "../../plugins/examples/lyrics-demo/main.go", server.URL, sources.LyricsLookup, sources.ArtistBioLookup)
 
 	t.Run("lyrics", func(t *testing.T) {
 		for _, title := range []string{"non_http", "long_url", "long_text", "many_lines", "long_id"} {

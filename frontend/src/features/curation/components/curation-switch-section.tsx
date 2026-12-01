@@ -9,11 +9,11 @@ import styles from "./curation-sections.module.css";
 
 /** 总开关那一行的说明：开着时写谁在什么时候打开；打开它的管理员不可用时说明后台已停止；关着时说明打开后会做什么。 */
 function switchDescription(settings: CurationSettingsDTO): string {
-  if (!settings.enabled) return "关闭时不向外部服务发任何请求。打开之后后台自动补全，已写入的内容随时可以撤销。";
+  if (!settings.enabled) return "打开后，后台会查询外部源并自动补全资料。已写入的内容随时可以撤销。";
   if (settings.inactive_reason === "enabler_unavailable") return "打开它的管理员已不可用，后台已经停止。";
   const who = settings.enabled_by === null ? "" : `由 ${settings.enabled_by.username} `;
   const when = settings.enabled_at === null ? "" : `于 ${formatDateTime(settings.enabled_at)} `;
-  return `${who}${when}打开。关闭后不再向外部发请求，已写入的内容保留，可以按来源撤销。`;
+  return `${who}${when}打开。关闭后后台停止查询，已写入的内容仍可按来源撤销。`;
 }
 
 /**
@@ -97,12 +97,12 @@ function PauseRow({ paused, stopped, saving, busy, onChange }: { paused: boolean
 
 /** 打开前的说明：这台服务器会直接连接哪些网站、各自收到什么；不发送什么；之后不再逐项询问。 */
 function EnableConsent({ sources }: { sources: readonly CurationSourceDTO[] | undefined }) {
-  const enabled = (sources ?? []).filter((source) => source.enabled);
+  const enabled = (sources ?? []).filter((source) => source.enabled && source.capabilities.some((capability) => capability !== "track_search"));
   return (
     <div className={styles.consent}>
       <p>打开之后，这台服务器会在后台直接连接下面这些网站，把曲库和它们的资料对上，自动补全封面、歌词与空着的信息：</p>
       {enabled.length === 0 ? (
-        <p>现在没有开着的外部源，打开后不会发出请求。</p>
+        <p>自动整理可使用的外部源目前都未启用。</p>
       ) : (
         <ul>
           {enabled.map((source) => (

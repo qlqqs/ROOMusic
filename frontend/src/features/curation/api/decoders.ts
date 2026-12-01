@@ -1,5 +1,6 @@
 import { artworkDecoder, fieldJSONDecoder } from "../../catalog/api/decoders";
 import { decode as d } from "../../../shared/api";
+import { PLUGIN_CAPABILITIES } from "./plugins";
 
 // 自动整理的管理员接口（M7 A、B1、C、D；合同 backend curation-contracts.md 第 7、11、15、17 节）。
 // 枚举用 oneOf：后端新增取值时样本契约测试先失败，在这里补上才算确认前端已经知道。
@@ -30,7 +31,7 @@ const settingsDecoder = d.object({
   paused: d.boolean(),
 });
 
-export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "cover_art", "lyrics", "fingerprint_lookup", "artist_image", "artist_bio"] as const;
+export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", ...PLUGIN_CAPABILITIES] as const;
 export type SourceCapability = (typeof SOURCE_CAPABILITIES)[number];
 
 export const SOURCE_INACTIVE_REASONS = ["curation_disabled", "enabler_unavailable", "source_disabled", "fingerprint_unavailable", "bundled_key_rejected", "key_missing", "key_invalid", "search_unconfigured"] as const;
