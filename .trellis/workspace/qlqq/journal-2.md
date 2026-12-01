@@ -1036,3 +1036,33 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 ### Next Steps
 
 - 问题列表的五个子任务已合入并部署。父任务保留，等待补齐 Liszt 专辑关联、原 11 条冲突与未匹配项、四个列表及管家处置的生产验收记录。
+
+
+## Session 87: 数据源插件的统一曲目搜索
+<!-- trellis-session: v=2 fp=6d4e0eaeaa3b23e8 -->
+
+**Date**: 2026-12-01
+**Task**: 数据源插件的统一曲目搜索
+**Branch**: `feat/unified-plugin-system`
+
+### Summary
+
+交付 ABI 1 曲目搜索、两个独立数据源示例和管理界面支持。
+
+### Main Changes
+
+- 宿主按已启用来源读取版内曲目，保留可选资料、显式布尔值及来源精度。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5d4e21a6` | feat(plugins): 为数据源插件增加统一曲目搜索接口 |
+
+### Testing
+
+- [OK] 5 个定向 Go 用例、4 个隔离 PostgreSQL 用例、前端定向 Vitest、TypeScript 与定向 ESLint 通过。
+
+### Status
+
+[OK] **Completed**
