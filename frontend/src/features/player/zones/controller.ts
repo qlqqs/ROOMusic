@@ -134,11 +134,13 @@ function settingsPatchOf(patch: Partial<PlaybackSettings>): SettingsPatch {
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
+    const finish = () => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
       resolve();
-    }, { once: true });
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
   });
 }
 
@@ -237,7 +239,7 @@ export class PlayerController {
     this.unsubscribeVisibility = this.deps.visibility?.subscribe(() => {
       if (this.deps.visibility?.hidden() === false) this.recheckTarget();
     }) ?? null;
-    void this.boot(this.abort.signal);
+    void this.connectDevice(this.abort.signal, "attach");
   }
 
   /** 停下：断开事件流，释放输出权并停声。服务端的队列与状态不受影响。 */
@@ -272,11 +274,11 @@ export class PlayerController {
     this.emitProgress();
   }
 
-  private async boot(signal: AbortSignal): Promise<void> {
+  private async connectDevice(signal: AbortSignal, reason: "attach" | "replacement"): Promise<void> {
     for (let attempt = 0; !signal.aborted; attempt += 1) {
       try {
-        this.store.applySnapshot(await this.deps.api.fetchSnapshot());
-        const deviceId = await this.ensureDevice();
+        if (reason === "attach") await this.refreshSnapshot(signal);
+        const deviceId = await this.ensureDevice(signal);
         if (signal.aborted) return;
         this.deviceId = deviceId;
         const zoneId = this.store.device(deviceId)?.zoneId;
@@ -285,7 +287,7 @@ export class PlayerController {
         this.ready = true;
         this.resolveReady(this.controlledZoneId());
         this.rebuild();
-        void importLegacyQueue(this.deps.sessionStorage, this.deps.userId, (command) => this.send(command));
+        if (reason === "attach") void importLegacyQueue(this.deps.sessionStorage, this.deps.userId, (command) => this.send(command));
         this.requestOutput(deviceId, signal);
         return;
       } catch (error) {
@@ -297,22 +299,31 @@ export class PlayerController {
     }
   }
 
+  private async refreshSnapshot(signal: AbortSignal): Promise<void> {
+    const snapshot = await this.deps.api.fetchSnapshot();
+    signal.throwIfAborted();
+    this.store.applySnapshot(snapshot);
+  }
+
   /** 存着的设备 ID 还在快照里就用它；否则在登记锁里再看一次（别的标签页可能刚登记过），还没有就登记一台。 */
-  private async ensureDevice(): Promise<string> {
+  private async ensureDevice(signal: AbortSignal): Promise<string> {
     const { localStorage, userId } = this.deps;
     const stored = readDeviceId(localStorage, userId);
     if (stored !== null && this.store.device(stored) !== undefined) return stored;
     return withRegistrationLock(this.deps.locks, userId, async () => {
+      signal.throwIfAborted();
       const again = readDeviceId(localStorage, userId);
-      if (again !== null && again !== stored) {
-        if (this.store.device(again) === undefined) this.store.applySnapshot(await this.deps.api.fetchSnapshot());
+      if (again !== null) {
+        if (this.store.device(again) === undefined) await this.refreshSnapshot(signal);
         if (this.store.device(again) !== undefined) return again;
       }
       const result = await this.deps.api.registerDevice(registerBodyOf(localStorage, this.deps.userAgent, this.deps.maxTouchPoints));
+      // 即使标签页已卸载，也为同账号的下一次连接保留服务端刚创建的设备。
+      writeDeviceId(localStorage, userId, result.device.deviceId);
+      signal.throwIfAborted();
       this.store.noteServerTime(result.serverTime);
       this.store.applyDevice(result.device);
       this.store.applyZone(result.zone);
-      writeDeviceId(localStorage, userId, result.device.deviceId);
       return result.device.deviceId;
     });
   }
@@ -386,11 +397,12 @@ export class PlayerController {
     this.releaseOutputLock = null;
   }
 
-  /** 设备被清理或删除（认领 404、device_removed）：重新登记一台，再拿输出锁。 */
+  /** 认领或事件流确认本机设备已被删除，重新登记后再拿输出锁。 */
   private onDeviceMissing(deviceId: string): void {
-    if (this.deviceId !== deviceId || this.lifecycle !== "attached") return;
-    this.stopOutput();
+    const signal = this.abort?.signal;
+    if (this.deviceId !== deviceId || signal === undefined || signal.aborted) return;
     this.deviceId = null;
+    this.stopOutput();
     if (readDeviceId(this.deps.localStorage, this.deps.userId) === deviceId) {
       try {
         this.deps.localStorage?.removeItem(deviceStorageKey(this.deps.userId));
@@ -398,16 +410,10 @@ export class PlayerController {
         // 存储不可用：下面照样登记。
       }
     }
-    const signal = this.abort?.signal;
-    if (signal === undefined) return;
-    void this.ensureDevice().then((id) => {
-      if (signal.aborted) return;
-      this.deviceId = id;
-      const zoneId = this.store.device(id)?.zoneId;
-      if (zoneId !== undefined) this.store.watchQueue(zoneId);
-      this.rebuild();
-      this.requestOutput(id, signal);
-    }, () => undefined);
+    const old = this.store.device(deviceId);
+    if (old !== undefined) this.store.removeDevice(deviceId, old.zoneId);
+    this.rebuild();
+    void this.connectDevice(signal, "replacement");
   }
 
   private readonly onFirstGesture = (): void => {
@@ -420,9 +426,11 @@ export class PlayerController {
         // 带着本标签页的输出会话连上，快照却说设备不在线或会话不是它：会话已失效（服务重启）。
         // 先重新认领（此时取正在放的条目与位置），再应用快照；认领前输出端不对齐，不会因快照里的 stream: null 卸载媒体。
         const output = this.output;
-        const device = event.snapshot.devices.find((item) => item.deviceId === this.deviceId);
+        const localId = this.deviceId;
+        const device = event.snapshot.devices.find((item) => item.deviceId === localId);
         if (output !== null && session !== null && session === output.session && device !== undefined && (!device.online || device.outputSessionId !== session)) output.reclaim();
         this.store.applySnapshot(event.snapshot);
+        if (localId !== null && device === undefined) this.onDeviceMissing(localId);
         return;
       }
       case "zone":
@@ -917,7 +925,7 @@ export class PlayerController {
       event: zone !== null && this.store.isFreshEvent(zone) ? zone.event : null,
       volume: volume.volume,
       muted: volume.muted,
-      restoring: !this.ready,
+      restoring: this.deviceId === null,
       settings: zone?.settings ?? defaultSettings,
       volumeControllable: group?.controllable ?? device?.volumeControllable ?? true,
       zone,

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
+import { ApiError } from "../../../shared/api";
 import startedSample from "../../../../../backend/internal/app/testdata/api-samples/playback-zones/events/zone-track-started.json";
 import recordedSample from "../../../../../backend/internal/app/testdata/api-samples/playback-zones/events/zone-play-recorded.json";
 import { fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
@@ -111,6 +112,62 @@ it("重连后的快照说设备已不在本会话上：带正在放的条目与�
   expect(server.claims[1]).toMatchObject({ takeover: false, playing: { entry_id: entryId, position_seconds: 12 } });
   expect(audio.src).not.toBe("");
   expect(audio.paused).toBe(false);
+});
+
+it.each(["device_removed", "snapshot"])("%s 通知本机设备被移除后，登记失败按退避重试并为新设备认领输出", async (event) => {
+  vi.useFakeTimers();
+  const server = fakeZoneServer();
+  const old = server.device();
+  const device = { ...old, deviceId: "00000000-0000-4000-8000-00000000d002", zoneId: "00000000-0000-4000-8000-00000000e002" };
+  const zone = { ...server.zone(), deviceId: device.deviceId, zoneId: device.zoneId };
+  const registerDevice = vi.fn(server.api.registerDevice).mockRejectedValueOnce(new Error("暂时离线")).mockResolvedValue({ serverTime: Date.now(), device, zone });
+  const claimOutput = vi.fn<typeof server.api.claimOutput>(async (id, body) => {
+    const result = await server.api.claimOutput(id, body);
+    return id === device.deviceId ? { ...result, device, zone } : result;
+  });
+  let remove: () => void = () => { throw new Error("事件流尚未打开"); };
+  const openEventStream = async () => new Response(new ReadableStream<Uint8Array>({
+    start(sink) {
+      const data = event === "device_removed" ? { device_id: old.deviceId, zone_id: old.zoneId }
+        : { protocol: 1, server_time: new Date().toISOString(), devices: [], zones: [] };
+      remove = () => sink.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+    },
+  }));
+  const { controller } = testPlayerController(server, { audio: true, deps: { api: {
+    ...server.api, openEventStream, claimOutput, registerDevice,
+  } } });
+  controllers.push(controller);
+  controller.attach();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(claimOutput).toHaveBeenCalledTimes(1);
+  remove();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(registerDevice).toHaveBeenCalledTimes(1);
+  expect(controller.getSnapshot()).toMatchObject({ restoring: true, device: null });
+  await vi.advanceTimersByTimeAsync(999);
+  expect(registerDevice).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(registerDevice).toHaveBeenCalledTimes(2);
+  expect(controller.getSnapshot()).toMatchObject({ restoring: false, device: { deviceId: device.deviceId }, zone: { zoneId: zone.zoneId } });
+  expect(claimOutput.mock.calls.map(([id]) => id)).toEqual([old.deviceId, device.deviceId]);
+});
+
+it("认领返回 404 后等待重新登记，退出会话会取消重试", async () => {
+  vi.useFakeTimers();
+  const server = fakeZoneServer();
+  const missing = new ApiError({ kind: "http", status: 404, code: "not_found", message: "", requestId: "test" });
+  const claimOutput = vi.fn(server.api.claimOutput).mockRejectedValueOnce(missing);
+  const registerDevice = vi.fn(server.api.registerDevice).mockRejectedValue(new Error("暂时离线"));
+  const { controller } = testPlayerController(server, { audio: true, deps: { api: { ...server.api, claimOutput, registerDevice } } });
+  controllers.push(controller);
+  controller.attach();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(registerDevice).toHaveBeenCalledTimes(1);
+  expect(controller.getSnapshot().restoring).toBe(true);
+  controller.endSession();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(registerDevice).toHaveBeenCalledTimes(1);
+  expect(claimOutput).toHaveBeenCalledTimes(1);
 });
 
 it("本机拖动后服务端版本已更新、输出端还在旧流上时，进度停在目标位置，新流出声后从那里走", async () => {
