@@ -32,7 +32,7 @@ func pluginTestEngine(t *testing.T) (*pluginruntime.Engine, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	engine, err := pluginruntime.New(filepath.Join(dir, ".cache"), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	engine, err := openEngine(filepath.Join(dir, ".cache"), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
