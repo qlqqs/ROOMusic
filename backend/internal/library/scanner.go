@@ -167,7 +167,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			feedback.weight = 1
 		}
 		feedback.phase(scanContext, "reading_tags", feedback.counts[index].files)
-		if rootError := service.scanRootWithOptions(scanContext, executor, scanID, root, StartOptions{Mode: mode}, feedback); rootError != nil {
+		if rootError := service.scanRootWithOptions(scanContext, execution.connection, scanID, root, StartOptions{Mode: mode}, feedback); rootError != nil {
 			outcome.Complete = false
 			service.logger.Error("scan root incomplete", "event", "library.scan.root_incomplete", "scan_run_id", scanID, "root_id", root.ID, "error", rootError)
 			if errors.Is(rootError, errStagingCleanup) {
@@ -350,7 +350,8 @@ func (service *Service) scanRoot(ctx context.Context, executor scanExecutor, sca
 	return service.scanRootWithOptions(ctx, executor, scanID, root, StartOptions{Mode: ScanModeIncremental}, feedbacks...)
 }
 
-func (service *Service) scanRootWithOptions(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, options StartOptions, feedbacks ...*scanFeedback) (returnError error) {
+func (service *Service) scanRootWithOptions(ctx context.Context, connection scanExecutor, scanID string, root registeredRoot, options StartOptions, feedbacks ...*scanFeedback) (returnError error) {
+	executor := uncancelableScanExecutor{connection}
 	stats := &incrementalStats{}
 	defer service.logIncrementalSummary(scanID, root.ID, options.Mode, stats)
 	cache := &parseCache{service: service, executor: executor, scanID: scanID, rootID: root.ID, mode: options.Mode, stats: stats}
@@ -364,14 +365,15 @@ func (service *Service) scanRootWithOptions(ctx context.Context, executor scanEx
 		return cleanupError
 	}
 	defer func() {
+		// 退出清理使用独立期限，直接交给持锁连接执行。
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		cleanupError := ingest.ClearStagedObservations(cleanupCtx, executor, scanID, root.ID)
+		cleanupError := ingest.ClearStagedObservations(cleanupCtx, connection, scanID, root.ID)
 		if cleanupError == nil {
 			return
 		}
 		cleanupError = fmt.Errorf("%w: %w", errStagingCleanup, cleanupError)
-		if diagnosticError := service.recordDiagnosticWith(cleanupCtx, executor, scanID, "", "staging_write_failure", "无法清理扫描暂存观察"); diagnosticError != nil {
+		if diagnosticError := service.recordDiagnosticWith(cleanupCtx, connection, scanID, "", "staging_write_failure", "无法清理扫描暂存观察"); diagnosticError != nil {
 			cleanupError = errors.Join(cleanupError, fmt.Errorf("record staging cleanup diagnostic: %w", diagnosticError))
 		}
 		returnError = errors.Join(returnError, cleanupError)

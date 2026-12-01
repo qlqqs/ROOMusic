@@ -211,6 +211,53 @@ func TestPostgreSQLCancelDuringScanSQLFinalizesAndReleasesHolder(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLScanExitCleanupHonorsDeadline(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "blocked-exit-cleanup")
+	writeAudio(t, root, "Album/01.flac", audioFile{seed: 1, title: "Track", album: "Album", track: 1})
+	service := scannerTestApplication(fixture)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		directoryOK(t, service.WaitForScans(ctx))
+	})
+
+	// 入口清理时暂存表为空，行级触发器只会拦住退出清理。
+	_, err := fixture.database.ExecContext(t.Context(), `CREATE FUNCTION block_staging_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN PERFORM pg_advisory_xact_lock(TG_RELID::int, 1); RETURN OLD; END $$;
+		CREATE TRIGGER block_staging_delete BEFORE DELETE ON scan_observations
+		FOR EACH ROW EXECUTE FUNCTION block_staging_delete()`)
+	directoryOK(t, err)
+	gate := beginDirectoryGate(t, fixture)
+	_, err = gate.tx.ExecContext(t.Context(), `SELECT pg_advisory_xact_lock('scan_observations'::regclass::int, 1)`)
+	directoryOK(t, err)
+	started, err := service.StartScan(t.Context())
+	if err != nil || !started.Started {
+		t.Fatalf("启动扫描：started=%v err=%v", started.Started, err)
+	}
+	gate.wait(t)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	if err := service.WaitForScans(ctx); err != nil {
+		t.Fatalf("退出清理被锁住后，扫描工作者未在期限内退出：%v", err)
+	}
+	// pgx 异步关闭超时连接，等数据库确认协调锁已释放再启动下一轮。
+	waitDirectoryCondition(t, "退出清理超时后释放扫描协调锁", func() bool {
+		acquired, err := TryLockScanCoordination(t.Context(), gate.tx)
+		directoryOK(t, err)
+		return acquired
+	})
+	gate.release(t)
+	boundaryCompletedScan(t, service)
+	scan, err := service.GetScan(t.Context(), started.Scan.ID)
+	directoryOK(t, err)
+	if scan.Status != "incomplete" {
+		t.Fatalf("清理超时的扫描状态为 %q，期望 incomplete", scan.Status)
+	}
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_observations WHERE scan_run_id=$1`, 0, started.Scan.ID)
+}
+
 const candidateReleaseInsert = "INSERT INTO releases("
 
 type scanCancellationTrace struct {
