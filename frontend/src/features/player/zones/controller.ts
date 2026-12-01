@@ -676,7 +676,7 @@ export class PlayerController {
     if (this.lifecycle === "ended") return;
     if (targetZoneId === this.localDevice()?.zoneId) this.output?.unlock();
     // 转移失败由设备列表就近提示，不记成被拒的命令。
-    await this.enqueueCommand(() => sourceZoneId, { command: "transfer", target_zone_id: targetZoneId }, false);
+    await this.enqueueCommand(sourceZoneId, { command: "transfer", target_zone_id: targetZoneId }, false);
     this.setControlTarget(targetZoneId);
   }
 
@@ -805,17 +805,18 @@ export class PlayerController {
   /** 发给正在控制的播放区；命令按顺序一条一条发，不自动重试。 */
   private send(command: ZoneCommand): Promise<void> {
     if (this.lifecycle === "ended") return Promise.resolve();
-    return this.enqueueCommand(() => this.controlledZoneId(), command);
+    return this.enqueueCommand(this.controlledZoneId(), command);
   }
 
   private sendTo(zoneId: string | undefined, command: ZoneCommand): Promise<void> {
     if (zoneId === undefined || this.lifecycle === "ended") return Promise.resolve();
-    return this.enqueueCommand(() => zoneId, command);
+    return this.enqueueCommand(zoneId, command);
   }
 
-  private enqueueCommand(target: () => string | undefined, command: ZoneCommand, noteRejection = true): Promise<void> {
+  private enqueueCommand(targetZoneId: string | undefined, command: ZoneCommand, noteRejection = true): Promise<void> {
     const run = this.chain.then(() => this.readyPromise).then(async () => {
-      const zoneId = target();
+      // 只有入队时还没有目标的命令，才在就绪后查找播放区。
+      const zoneId = targetZoneId ?? this.controlledZoneId();
       if (zoneId === undefined || this.lifecycle === "ended") return;
       let result: CommandResult;
       try {

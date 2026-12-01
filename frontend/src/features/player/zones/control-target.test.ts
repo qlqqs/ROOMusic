@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { deferred } from "../../../test/deferred";
 import { fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
 import { memoryStorage } from "../../../test/memory-storage";
 import { CONTROL_TARGET_IDLE_MS, controlTargetStorageKey, readControlTarget } from "./control-target";
@@ -21,8 +22,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function harness(options: { online?: boolean; missing?: boolean; pausedFor?: number; selectedAt?: number } = {}) {
-  const server = fakeZoneServer();
+async function harness(options: { online?: boolean; missing?: boolean; pausedFor?: number; selectedAt?: number } = {}, server = fakeZoneServer()) {
   const remoteDevice = { ...server.device(), deviceId: REMOTE_DEVICE, zoneId: REMOTE_ZONE, online: options.online ?? true };
   const remoteZone = { ...server.zone(), zoneId: REMOTE_ZONE, deviceId: REMOTE_DEVICE,
     pausedAt: NOW + SERVER_OFFSET - (options.pausedFor ?? 0) };
@@ -43,6 +43,37 @@ async function harness(options: { online?: boolean; missing?: boolean; pausedFor
   await vi.waitFor(() => expect(controller.getSnapshot().restoring).toBe(false));
   return { controller, storage, localZoneId: server.zone().zoneId };
 }
+
+it("设备尚未登记完成时提交的命令在启动完成后发给本机", async () => {
+  const server = fakeZoneServer();
+  const sendZoneCommand = vi.spyOn(server.api, "sendZoneCommand");
+  const { controller } = testPlayerController(server);
+  controllers.push(controller);
+  controller.attach();
+  controller.play();
+  await vi.waitFor(() => expect(sendZoneCommand).toHaveBeenCalledExactlyOnceWith(server.zone().zoneId, { command: "play" }));
+});
+
+it("清空队列命令排队期间切换设备，仍清空确认时的播放区", async () => {
+  const server = fakeZoneServer();
+  const paused = deferred<void>();
+  const sendZoneCommand = vi.spyOn(server.api, "sendZoneCommand").mockImplementation(async (zoneId, command) => {
+    if (command.command === "pause") await paused.promise;
+    const zone = zoneId === REMOTE_ZONE ? { ...server.zone(), zoneId, deviceId: REMOTE_DEVICE } : server.zone();
+    return { serverTime: NOW, zone, queueChange: null, targetZone: null, imported: null };
+  });
+  const { controller, localZoneId } = await harness({}, server);
+  controller.pause();
+  await vi.waitFor(() => expect(sendZoneCommand).toHaveBeenCalledWith(localZoneId, { command: "pause" }));
+
+  controller.clearQueue();
+  controller.setControlTarget(REMOTE_ZONE);
+  controller.play();
+  paused.resolve();
+  await vi.waitFor(() => expect(sendZoneCommand).toHaveBeenCalledTimes(3));
+  expect(sendZoneCommand).toHaveBeenNthCalledWith(2, localZoneId, { command: "clear_queue" });
+  expect(sendZoneCommand).toHaveBeenNthCalledWith(3, REMOTE_ZONE, { command: "play" });
+});
 
 it.each([
   { name: "目标离线", online: false },
