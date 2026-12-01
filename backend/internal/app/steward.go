@@ -20,7 +20,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	curationtools "github.com/qlqq/roomusic/backend/internal/curation/stewardtools"
-	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/dspsettings"
 	dsptools "github.com/qlqq/roomusic/backend/internal/dspsettings/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -56,7 +56,7 @@ import (
 )
 
 type stewardConfig struct {
-	devices        *upnp.Service
+	devices        *devices.Service
 	forgetPassword func(string)
 	tavilyEndpoint string
 	mockHost       sources.MockHost

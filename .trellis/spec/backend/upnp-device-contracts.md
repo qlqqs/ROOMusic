@@ -2,7 +2,7 @@
 
 ## 设置与持久化
 
-`app.New` 为每个实例装配一个 `upnp.Service` 与一个 `Registry`。迁移 `0069_upnp_devices` 采用实例设置的单行表模式。
+`app.Open` 为每个实例装配一个 `devices.Service`，由它协调各协议的注册表。迁移 `0069_upnp_devices` 采用实例设置的单行表模式。
 
 | 表 | 内容 |
 |---|---|
@@ -89,7 +89,7 @@ contentFeatures.dlna.org: DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=0170000000
 
 ## 托管输出与占用
 
-- `upnp.Service.Acquire` 在实例内串行检查设备上线、成员启用、有效会话及当前共享／分配。以 UDN 记录物理占用。相同成员重复激活同一设备共用输出会话，占用者显示名取自账号的 `username`。占用冲突使用统一的 409 错误信封，`error.code` 为 `device_busy`，`error.message` 包含占用者显示名，顶层携带 `request_id`。其他成员需要确认接管；接管等旧输出停止并完成 `ReleaseOutput` 后才认领新播放区。
+- `devices.Service.Acquire` 在实例内串行检查设备上线、成员启用、有效会话及当前共享／分配。以 UDN 记录物理占用。相同成员重复激活同一设备共用输出会话，占用者显示名取自账号的 `username`。占用冲突使用统一的 409 错误信封，`error.code` 为 `device_busy`，`error.message` 包含占用者显示名，顶层携带 `request_id`。其他成员需要确认接管；接管等旧输出停止并完成 `ReleaseOutput` 后才认领新播放区。
 - 关闭发现时先停止全部托管输出。关闭共享、变更分配、删除手动设备时重新核对占用者权限。成员停用或失去最后一条有效会话时，`WithSessionRevoked` 释放该成员的所有占用。队列转移后释放仍处于暂停且队列为空的原设备。
 - 每个占用者通过进程内的 `ClaimOutput`、`SubscribeOutput` 接收所属设备的音量和播放区事件。流地址优先取 `ROOMUSIC_LAN_URL`，否则取发现设备时的本机 IPv4 和实际 HTTP 监听端口。推送新流前查询播放状态，在播放中先 Stop，再设置 URI 和 DIDL、Play。协议选取音频、位深、采样率的规则见上文。新登记的成员设备沿用探测到的 Master 音量。可调设备未提供有效读数时登记 0.5 供显示，首次由成员设置音量或静音后才向设备发送 SetVolume。成员的设备行持久保存该状态，重新认领或重启后继续生效。后续使用成员保存的音量，从 0–1 映射至 0–100，静音取 0。
 - 播放中每秒读取 TransportInfo 与 PositionInfo，其余状态每五秒读取 TransportInfo。RelTime 可用时采用设备位置，停滞或回跳后，从既有播放头改按墙钟累计，暂停时冻结。通过 `ReportOutput` 回报状态与流内位置。连续三次控制或轮询失败导致设备下线、释放输出并暂停播放区。
@@ -148,7 +148,7 @@ contentFeatures.dlna.org: DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=0170000000
 
 ### 托管输出的锁
 
-`upnp.Service.mu` 内不等待旧输出的网络收尾：
+`devices.Service.mu` 内不等待旧输出的网络收尾：
 
 | 路径 | 做法 |
 | --- | --- |

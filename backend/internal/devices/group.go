@@ -1,8 +1,9 @@
-package upnp
+package devices
 
 import (
 	"context"
 
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
@@ -10,7 +11,7 @@ import (
 var _ zones.GroupOutputs = (*Service)(nil)
 
 func (s *Service) AcquireMember(ctx context.Context, userID, leaderID, deviceID, udn string, takeover bool) error {
-	if deviceKind(udn) != "slimproto" || leaderID == "" {
+	if lan.DeviceKind(udn) != "slimproto" || leaderID == "" {
 		return zones.ErrGroupUnsupported
 	}
 	return s.acquire(ctx, userID, deviceID, udn, zones.Capabilities{}, takeover, leaderID, nil)

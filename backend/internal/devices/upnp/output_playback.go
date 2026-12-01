@@ -2,15 +2,44 @@ package upnp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
-func (o *deviceOutput) run(sub *zones.Subscription) {
+type Output struct {
+	Zones                                        *zones.Service
+	Registry                                     *Registry
+	UserID, DeviceID, ZoneID, SessionID, BaseURL string
+	Device                                       Device
+	Logger                                       *slog.Logger
+	// 先标记占用正在退出，收尾的 SOAP 请求期间不能再复用这个会话。
+	Stopping context.CancelFunc
+}
+
+type outputSession struct {
+	*Output
+	ctx                   context.Context
+	zone                  zones.Zone
+	seq                   *int64
+	path, state           string
+	volume                int
+	seconds               float64
+	started               time.Time
+	lastRel               time.Duration
+	useClock, needsStream bool
+}
+
+func (o Output) Run(ctx context.Context, sub *zones.Subscription) zones.ReleaseOutputInput {
+	s := outputSession{Output: &o, ctx: ctx, volume: -1}
+	s.run(sub)
+	return zones.ReleaseOutputInput{StreamSeq: s.seq, StreamSeconds: s.position()}
+}
+
+func (o *outputSession) run(sub *zones.Subscription) {
 	defer func() { o.finish(sub) }()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
@@ -30,17 +59,17 @@ func (o *deviceOutput) run(sub *zones.Subscription) {
 				subscriptionClosed = true
 				break
 			}
-			if !o.receive(msg) {
+			if !msg.ApplyToOutput(&o.zone, o.ZoneID, o.DeviceID) {
 				continue
 			}
 			err = o.apply()
 		case <-timer.C:
 			poll = true
-			d, ok := o.registry.Lookup(o.device.UDN)
+			d, ok := o.Registry.Lookup(o.Device.UDN)
 			if !ok || !d.Online {
 				return
 			}
-			o.device = d.Device
+			o.Device = d.Device
 			// 上一轮控制动作失败时先重试，避免把未执行的指令识别为遥控操作。
 			err = o.apply()
 			if err == nil {
@@ -68,9 +97,9 @@ func (o *deviceOutput) run(sub *zones.Subscription) {
 				return
 			}
 			failures++
-			o.manager.logger.Warn("渲染器控制失败", "event", "upnp.output.failed", "udn", o.device.UDN, "count", failures, "error", err)
+			o.Logger.Warn("渲染器控制失败", "event", "upnp.output.failed", "udn", o.Device.UDN, "count", failures, "error", err)
 			if failures >= 3 {
-				o.registry.offline(o.device.UDN)
+				o.Registry.offline(o.Device.UDN)
 				return
 			}
 		} else if poll || before != o.state {
@@ -82,16 +111,15 @@ func (o *deviceOutput) run(sub *zones.Subscription) {
 	}
 }
 
-func (o *deviceOutput) resubscribe() (*zones.Subscription, error) {
+func (o *outputSession) resubscribe() (*zones.Subscription, error) {
 	if err := o.ctx.Err(); err != nil {
 		return nil, err
 	}
-	kind := deviceKind(o.udn)
-	o.manager.logger.Warn("托管输出订阅已关闭，正在重新订阅", "event", "devices.output.resubscribing", "module", kind, "zone_id", o.zoneID)
-	return o.manager.zones.SubscribeOutput(o.ctx, o.actor.ID, o.sessionID)
+	o.Logger.Warn("托管输出订阅已关闭，正在重新订阅", "event", "devices.output.resubscribing", "module", "upnp", "zone_id", o.ZoneID)
+	return o.Zones.SubscribeOutput(o.ctx, o.UserID, o.SessionID)
 }
 
-func (o *deviceOutput) interval() time.Duration {
+func (o *outputSession) interval() time.Duration {
 	if o.state == "PLAYING" {
 		return time.Second
 	}
@@ -107,65 +135,25 @@ func (r *Registry) offline(udn string) {
 	}
 }
 
-func (o *deviceOutput) finish(sub *zones.Subscription) {
+func (o *outputSession) finish(sub *zones.Subscription) {
 	sub.Close()
-	o.cancel()
+	o.Stopping()
 	if o.path != "" {
 		// 关闭开关时先停止渲染器，再关闭发现网络；进程退出也要尽力停止。
-		d := o.device
+		d := o.Device
 		d.discoveryContext = nil
 		if err := d.Stop(context.Background()); err != nil {
-			o.manager.logger.Warn("停止渲染器失败", "module", "upnp", "udn", d.UDN, "error", err)
+			o.Logger.Warn("停止渲染器失败", "module", "upnp", "udn", d.UDN, "error", err)
 		}
 	}
-	o.release(zones.ReleaseOutputInput{StreamSeq: o.seq, StreamSeconds: o.position()})
 }
 
-func (o *deviceOutput) release(position zones.ReleaseOutputInput) {
-	o.releaseErr = o.manager.zones.ReleaseOutput(context.Background(), o.actor.ID, o.sessionID, position)
-	if o.releaseErr != nil {
-		o.manager.logger.Error("释放播放区输出失败", "module", deviceKind(o.udn), "zone_id", o.zoneID, "error", o.releaseErr)
-	}
-	o.manager.mu.Lock()
-	delete(o.manager.owners, o.udn)
-	close(o.done)
-	o.manager.mu.Unlock()
-}
-
-func (o *deviceOutput) receive(msg zones.Message) bool {
-	switch msg.Kind {
-	case "snapshot":
-		var snapshot zones.Snapshot
-		if json.Unmarshal(msg.Data, &snapshot) != nil {
-			return false
-		}
-		for _, z := range snapshot.Zones {
-			if z.ZoneID == o.zoneID {
-				o.zone = z
-				return true
-			}
-		}
-	case "zone":
-		var update struct{ Zone zones.Zone }
-		if json.Unmarshal(msg.Data, &update) == nil && update.Zone.ZoneID == o.zoneID && update.Zone.Revision >= o.zone.Revision {
-			o.zone = update.Zone
-			return true
-		}
-	case "device":
-		var update struct{ Device zones.Device }
-		if json.Unmarshal(msg.Data, &update) == nil && update.Device.DeviceID == o.deviceID {
-			return true
-		}
-	}
-	return false
-}
-
-func (o *deviceOutput) apply() error {
-	if o.device.Capabilities.Volume == "number" {
-		if volume, ok := o.manager.zones.ManagedOutputVolume(o.actor.ID, o.sessionID); ok {
+func (o *outputSession) apply() error {
+	if o.Device.Capabilities.Volume == "number" {
+		if volume, ok := o.Zones.ManagedOutputVolume(o.UserID, o.SessionID); ok {
 			desired := int(math.Round(volume * 100))
 			if desired != o.volume {
-				if err := o.device.SetVolume(o.ctx, desired); err != nil {
+				if err := o.Device.SetVolume(o.ctx, desired); err != nil {
 					return err
 				}
 				o.volume = desired
@@ -176,7 +164,7 @@ func (o *deviceOutput) apply() error {
 	if z.Stream == nil {
 		if o.path != "" {
 			if o.state != "STOPPED" {
-				if err := o.device.Stop(o.ctx); err != nil {
+				if err := o.Device.Stop(o.ctx); err != nil {
 					return err
 				}
 			}
@@ -195,17 +183,17 @@ func (o *deviceOutput) apply() error {
 			return o.report("fault", "paused", &fault)
 		}
 		if o.state != "PLAYING" {
-			if err := o.device.Play(o.ctx); err != nil {
+			if err := o.Device.Play(o.ctx); err != nil {
 				return err
 			}
 			o.setState("PLAYING")
 			return o.report("status", "playing", nil)
 		}
 	} else if o.state == "PLAYING" {
-		if err := o.device.Pause(o.ctx); err != nil {
+		if err := o.Device.Pause(o.ctx); err != nil {
 			return err
 		}
-		if o.device.Capabilities.Pause {
+		if o.Device.Capabilities.Pause {
 			o.setState("PAUSED_PLAYBACK")
 		} else {
 			o.setState("STOPPED")
@@ -216,8 +204,8 @@ func (o *deviceOutput) apply() error {
 	return nil
 }
 
-func (o *deviceOutput) push(stream *zones.Stream) error {
-	info, err := o.manager.zones.UPnPStream(o.actor.ID, o.sessionID, stream.Seq)
+func (o *outputSession) push(stream *zones.Stream) error {
+	info, err := o.Zones.UPnPStream(o.UserID, o.SessionID, stream.Seq)
 	if err != nil {
 		return err
 	}
@@ -232,16 +220,16 @@ func (o *deviceOutput) push(stream *zones.Stream) error {
 		}
 		return nil
 	}
-	state, err := o.device.GetTransportInfo(o.ctx)
+	state, err := o.Device.GetTransportInfo(o.ctx)
 	if err != nil {
 		return err
 	}
 	if state == "PLAYING" || state == "TRANSITIONING" {
-		if err := o.device.Stop(o.ctx); err != nil {
+		if err := o.Device.Stop(o.ctx); err != nil {
 			return err
 		}
 	}
-	uri := o.base + info.Path
+	uri := o.BaseURL + info.Path
 	meta := TrackMetadata{URI: uri, MIMEType: stream.MimeType}
 	if len(stream.Segments) > 0 {
 		t := stream.Segments[0].Track
@@ -250,7 +238,7 @@ func (o *deviceOutput) push(stream *zones.Stream) error {
 			meta.ArtURI = uri + "/artwork"
 		}
 	}
-	if err := o.device.SetAVTransportURI(o.ctx, uri, BuildDIDL(meta)); err != nil {
+	if err := o.Device.SetAVTransportURI(o.ctx, uri, BuildDIDL(meta)); err != nil {
 		return err
 	}
 	o.path, o.seq = info.Path, &stream.Seq
@@ -258,21 +246,21 @@ func (o *deviceOutput) push(stream *zones.Stream) error {
 	o.seconds, o.lastRel = 0, 0
 	o.started = time.Time{}
 	o.useClock, o.needsStream = false, false
-	if err := o.device.Play(o.ctx); err != nil {
+	if err := o.Device.Play(o.ctx); err != nil {
 		return err
 	}
 	o.setState("PLAYING")
 	return o.report("status", "playing", nil)
 }
 
-func (o *deviceOutput) position() float64 {
+func (o *outputSession) position() float64 {
 	if !o.started.IsZero() {
 		return o.seconds + time.Since(o.started).Seconds()
 	}
 	return o.seconds
 }
 
-func (o *deviceOutput) setState(state string) {
+func (o *outputSession) setState(state string) {
 	o.seconds = o.position()
 	o.started = time.Time{}
 	if state == "PLAYING" {
@@ -281,8 +269,8 @@ func (o *deviceOutput) setState(state string) {
 	o.state = state
 }
 
-func (o *deviceOutput) report(kind, status string, fault *string) error {
-	r, err := o.manager.zones.ReportOutput(o.ctx, o.actor.ID, o.sessionID, zones.ReportOutputInput{Kind: kind, Status: status, Fault: fault, StreamSeq: o.seq, StreamSeconds: o.position()})
+func (o *outputSession) report(kind, status string, fault *string) error {
+	r, err := o.Zones.ReportOutput(o.ctx, o.UserID, o.SessionID, zones.ReportOutputInput{Kind: kind, Status: status, Fault: fault, StreamSeq: o.seq, StreamSeconds: o.position()})
 	if err == nil {
 		o.zone = r.Zone
 	}

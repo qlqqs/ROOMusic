@@ -1,4 +1,4 @@
-package upnp
+package devices
 
 import (
 	"context"
@@ -10,11 +10,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/cast"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
+	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
@@ -121,7 +122,7 @@ func (s *Service) acquire(ctx context.Context, userID, deviceID, udn string, cap
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := s.output
-	protocol := s.protocols[deviceKind(udn)]
+	protocol := s.protocols[lan.DeviceKind(udn)]
 	run := protocol.ctx
 	for {
 		if protocol.ctx != run || run == nil || run.Err() != nil {
@@ -234,7 +235,7 @@ func (s *Service) claimOutput(ctx context.Context, actor identity.User, deviceID
 		return errors.Join(err, m.zones.ReleaseOutput(context.WithoutCancel(ctx), userID, claim.SessionID, zones.ReleaseOutputInput{}))
 	}
 	run, cancel := context.WithCancel(s.lifecycle)
-	o := &deviceOutput{manager: m, registry: s.registry, device: device, udn: udn, base: base, actor: actor, deviceID: deviceID, sessionID: claim.SessionID, zoneID: claim.Zone.ZoneID, ctx: run, cancel: cancel, done: make(chan struct{}), volume: -1}
+	o := &deviceOutput{manager: m, device: device, udn: udn, actor: actor, deviceID: deviceID, sessionID: claim.SessionID, zoneID: claim.Zone.ZoneID, ctx: run, cancel: cancel, done: make(chan struct{})}
 	m.mu.Lock()
 	m.owners[udn] = o
 	m.mu.Unlock()
@@ -257,7 +258,11 @@ func (s *Service) claimOutput(ctx context.Context, actor identity.User, deviceID
 		output := cast.Output{Zones: m.zones, UserID: userID, DeviceID: deviceID, ZoneID: o.zoneID, SessionID: o.sessionID, BaseURL: base, Address: device.Address, Logger: m.logger, Online: func() bool { d, ok := s.cast.Lookup(udn); return ok && d.Online }, Offline: func() { s.cast.Offline(udn) }}
 		go func() { position := output.Run(run, sub); o.cancel(); o.release(position) }()
 	} else {
-		go o.run(sub)
+		output := upnp.Output{
+			Zones: m.zones, Registry: s.upnp, UserID: userID, DeviceID: deviceID, ZoneID: o.zoneID, SessionID: o.sessionID,
+			BaseURL: base, Device: device.renderer, Logger: m.logger, Stopping: o.cancel,
+		}
+		go func() { o.release(output.Run(run, sub)) }()
 	}
 	return nil
 }
@@ -301,7 +306,7 @@ func (s *Service) enforceGrants(ctx context.Context) error {
 		grants, err = s.grants(ctx, "")
 	}
 	stopped := s.cancelOutputs(func(o *deviceOutput) bool {
-		d, exists := s.protocols[deviceKind(o.udn)].registry.Lookup(o.udn)
+		d, exists := s.protocols[lan.DeviceKind(o.udn)].registry.Lookup(o.udn)
 		return !exists || !d.Online || err != nil || (!settings.Shared && o.actor.Role != "admin" && !slices.Contains(grants[d.UDN], o.actor.ID))
 	})
 	s.waitOutputsLocked(stopped)
@@ -328,27 +333,27 @@ func (s *Service) SessionRevoked(userID string) {
 type deviceOutput struct {
 	leader *deviceOutput
 	// 受 manager.mu 保护；协调器归还播放器后，成员的物理占用才能交接。
-	borrowed                               chan struct{}
-	manager                                *outputManager
-	registry                               *Registry
-	actor                                  identity.User
-	device                                 Device
-	udn, deviceID, zoneID, sessionID, base string
-	ctx                                    context.Context
-	cancel                                 context.CancelFunc
-	done                                   chan struct{}
-	releaseErr                             error
+	borrowed chan struct{}
+	manager  *outputManager
 
-	zone        zones.Zone
-	seq         *int64
-	path        string
-	state       string
-	volume      int
-	seconds     float64
-	started     time.Time
-	lastRel     time.Duration
-	useClock    bool
-	needsStream bool
+	actor                            identity.User
+	device                           Device
+	udn, deviceID, zoneID, sessionID string
+	ctx                              context.Context
+	cancel                           context.CancelFunc
+	done                             chan struct{}
+	releaseErr                       error
+}
+
+func (o *deviceOutput) release(position zones.ReleaseOutputInput) {
+	o.releaseErr = o.manager.zones.ReleaseOutput(context.Background(), o.actor.ID, o.sessionID, position)
+	if o.releaseErr != nil {
+		o.manager.logger.Error("释放播放区输出失败", "module", lan.DeviceKind(o.udn), "zone_id", o.zoneID, "error", o.releaseErr)
+	}
+	o.manager.mu.Lock()
+	delete(o.manager.owners, o.udn)
+	close(o.done)
+	o.manager.mu.Unlock()
 }
 
 // 队列成功转移后检查原会话，避免释放已经被其他命令重新使用的设备。

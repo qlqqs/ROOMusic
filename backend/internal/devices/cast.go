@@ -1,33 +1,15 @@
-package upnp
+package devices
 
 import (
 	"context"
-	"sync"
 
 	"github.com/qlqq/roomusic/backend/internal/devices/cast"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 )
-
-// 各协议共享手动登记、成员授权和物理占用，注册表各自管理网络发现。
-type deviceRegistry interface {
-	Start(context.Context, []ManualDevice) error
-	Stop()
-	List() []Entry
-	Lookup(string) (Entry, bool)
-	Probe(context.Context, string) (Device, error)
-	Remember(Device)
-	Forget(string)
-}
-
-type protocol struct {
-	probes   sync.WaitGroup
-	registry deviceRegistry
-	ctx      context.Context
-	cancel   context.CancelFunc
-}
 
 type castRegistry struct{ *cast.Registry }
 
-func (r castRegistry) Start(ctx context.Context, targets []ManualDevice) error {
+func (r castRegistry) Start(ctx context.Context, targets []lan.ManualDevice) error {
 	items := make([]cast.Device, 0, len(targets))
 	for _, t := range targets {
 		items = append(items, cast.Device{Key: t.UDN, Address: t.Address})
@@ -49,7 +31,7 @@ func castDevice(d cast.Device) Device {
 		level = &full
 	}
 	return Device{Kind: "cast", UDN: d.Key, Name: d.Name, Model: d.Model, Address: d.Address, LocalAddress: d.LocalAddress, initialVolume: level,
-		Capabilities: Capabilities{Pause: true, Volume: volume, StreamFormats: []string{"mp3"}, FormatDeclared: true, MaxSampleRate: 48000, MaxBitDepth: 24}}
+		Capabilities: Capabilities{AudioCapabilities: lan.AudioCapabilities{Pause: true, Volume: volume, StreamFormats: []string{"mp3"}, FormatDeclared: true, MaxSampleRate: 48000, MaxBitDepth: 24}}}
 }
 
 func (r castRegistry) List() []Entry {

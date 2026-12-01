@@ -12,6 +12,35 @@ type Message struct {
 	Data json.RawMessage
 }
 
+// ApplyToOutput 判断事件是否影响此输出，并更新它所见的播放区。
+func (msg Message) ApplyToOutput(zone *Zone, zoneID, deviceID string) bool {
+	switch msg.Kind {
+	case "snapshot":
+		var snapshot Snapshot
+		if json.Unmarshal(msg.Data, &snapshot) != nil {
+			return false
+		}
+		for _, z := range snapshot.Zones {
+			if z.ZoneID == zoneID {
+				*zone = z
+				return true
+			}
+		}
+	case "zone":
+		var update struct{ Zone Zone }
+		if json.Unmarshal(msg.Data, &update) == nil && update.Zone.ZoneID == zoneID && update.Zone.Revision >= zone.Revision {
+			*zone = update.Zone
+			return true
+		}
+	case "device":
+		var update struct{ Device Device }
+		if json.Unmarshal(msg.Data, &update) == nil && update.Device.DeviceID == deviceID {
+			return true
+		}
+	}
+	return false
+}
+
 type Hub struct {
 	mu          sync.Mutex
 	subscribers map[string]map[*Subscription]struct{}

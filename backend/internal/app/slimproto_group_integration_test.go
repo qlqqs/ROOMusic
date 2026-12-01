@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
@@ -43,7 +43,7 @@ func TestPostgreSQLSlimProtoGroupMemberTakeoverAndLeaderRevocation(t *testing.T)
 	updateGrants(slimProtoTestKey, a.id)
 	updateGrants(slimProtoGroupSecondKey, b.id)
 	updateGrants(slimProtoGroupMemberKey, a.id, b.id)
-	zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"shared": false}, &f.admin, nil), 200)
+	zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"shared": false}, &f.admin, nil), 200)
 
 	aLeader := slimProtoDeviceByKey(t, f, &a, slimProtoTestKey)
 	bLeader := slimProtoDeviceByKey(t, f, &b, slimProtoGroupSecondKey)

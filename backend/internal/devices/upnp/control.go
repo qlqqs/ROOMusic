@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 )
 
 var ErrUnsupportedAction = errors.New("设备未声明该动作")
@@ -44,7 +46,7 @@ func arg(name, value string) soapArgument {
 func (d Device) invoke(ctx context.Context, service, action string, args ...soapArgument) (soapResult, error) {
 	if d.discoveryContext != nil {
 		if d.discoveryContext.Err() != nil {
-			return soapResult{}, ErrDisabled
+			return soapResult{}, lan.ErrDisabled
 		}
 		requestCtx, cancel := context.WithCancel(ctx)
 		defer cancel()

@@ -1,4 +1,4 @@
-package upnp
+package devices
 
 import (
 	"context"
@@ -60,6 +60,8 @@ func (p *pcmSource) close(ended bool) {
 
 type airplayOutput struct {
 	*deviceOutput
+	zone           zones.Zone
+	seq            *int64
 	clock          *ptp.Client
 	receiver       airplay.Device
 	credentials    *airplay.CredentialStore
@@ -77,6 +79,14 @@ type airplayOutput struct {
 	paused, eof    bool
 	metadataEntry  string
 	volumeSent     *float64
+}
+
+func (o *airplayOutput) resubscribe() (*zones.Subscription, error) {
+	if err := o.ctx.Err(); err != nil {
+		return nil, err
+	}
+	o.manager.logger.Warn("托管输出订阅已关闭，正在重新订阅", "event", "devices.output.resubscribing", "module", "airplay", "zone_id", o.zoneID)
+	return o.manager.zones.SubscribeOutput(o.ctx, o.actor.ID, o.sessionID)
 }
 
 func (p *airplayOutput) run(sub *zones.Subscription) {
@@ -150,7 +160,7 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 				subscriptionClosed = true
 				break
 			}
-			if p.receive(msg) {
+			if msg.ApplyToOutput(&p.zone, p.zoneID, p.deviceID) {
 				if err := p.applyState(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
 					return err
 				}

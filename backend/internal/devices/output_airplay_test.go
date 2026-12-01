@@ -1,4 +1,4 @@
-package upnp
+package devices
 
 import (
 	"bufio"
@@ -29,6 +29,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/bplist"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -53,7 +54,7 @@ func TestAirPlayOutputWarnsOnLivePTPFallback(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	device := airplay.Device{Key: "airplay:02:00:00:00:00:42",
+	device := airplay.Device{Key: "airplay:02:00:00:00:00:42", Address: receiver,
 		Info: airplay.Info{AirPlayAddress: receiver, Features: 1 << 41}}
 	sender, err := airplay.OpenSender(ctx, device, airplay.SenderConfig{
 		PTP: &ptp.Client{Address: strings.TrimPrefix(clock.URL, "http://")},
@@ -65,8 +66,8 @@ func TestAirPlayOutputWarnsOnLivePTPFallback(t *testing.T) {
 	if got := sender.TimingProtocol(); got != "PTP" {
 		t.Fatalf("初始计时协议 = %s，期望 PTP", got)
 	}
-	registry := NewRegistry()
-	registry.Remember(Device{UDN: device.Key})
+	registry := airplayRegistry{airplay.NewRegistry()}
+	registry.Registry.Remember(device)
 	output := &airplayOutput{
 		deviceOutput: &deviceOutput{ctx: ctx, zoneID: "fixture-zone", manager: &outputManager{logger: logger}},
 		sender:       sender, receiver: device, registry: registry,
@@ -138,7 +139,7 @@ func newFallbackReceiver(t *testing.T) string {
 	}
 	for _, addr := range addrs {
 		prefix, err := netip.ParsePrefix(addr.String())
-		if err != nil || !IsLANAddress(prefix.Addr()) {
+		if err != nil || !lan.IsLANAddress(prefix.Addr()) {
 			continue
 		}
 		bind := netip.AddrPortFrom(prefix.Addr(), 0).String()

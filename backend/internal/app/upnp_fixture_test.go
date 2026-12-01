@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/devices/fakerenderer"
 	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
@@ -188,7 +189,7 @@ func (r *upnpTestRenderer) remote(t *testing.T, action string) {
 
 func (f *upnpFixture) enable(t *testing.T) {
 	t.Helper()
-	if got := zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"enabled": true}, &f.admin, nil), 200); !got.Enabled || !got.Shared {
+	if got := zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"enabled": true}, &f.admin, nil), 200); !got.Enabled || !got.Shared {
 		t.Fatalf("局域网开关 = %+v", got)
 	}
 }
@@ -196,7 +197,7 @@ func (f *upnpFixture) enable(t *testing.T) {
 func (f *upnpFixture) add(t *testing.T, r *upnpTestRenderer) *httptest.ResponseRecorder {
 	t.Helper()
 	resp := f.request(t, "POST", upnpAdmin+"/devices", map[string]string{"address": r.address}, &f.admin, nil)
-	if got := zonesSampleDecode[upnp.AdminDevice](t, resp, 200); got.UDN != r.udn || !got.Online || !got.Manual {
+	if got := zonesSampleDecode[devices.AdminDevice](t, resp, 200); got.UDN != r.udn || !got.Online || !got.Manual {
 		t.Fatalf("手动登记结果 = %+v", got)
 	}
 	return resp

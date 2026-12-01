@@ -51,6 +51,16 @@ async function harness(options: HarnessOptions = {}) {
   return player;
 }
 
+it("设备尚未登记完成时提交的命令在启动完成后发给本机", async () => {
+  const server = fakeZoneServer();
+  const sendZoneCommand = vi.spyOn(server.api, "sendZoneCommand");
+  const { controller } = testPlayerController(server);
+  controllers.push(controller);
+  controller.attach();
+  controller.play();
+  await vi.waitFor(() => expect(sendZoneCommand).toHaveBeenCalledExactlyOnceWith(server.zone().zoneId, { command: "play" }));
+});
+
 it.each(["启动中", "已就绪"])("%s时提交的清空队列命令，在切换设备后仍发往原播放区", async (phase) => {
   const server = fakeZoneServer();
   const paused = deferred<void>();
@@ -62,9 +72,9 @@ it.each(["启动中", "已就绪"])("%s时提交的清空队列命令，在切�
   const { controller, localZoneId } = startController({}, server);
   if (phase === "已就绪") await vi.waitFor(() => expect(controller.getSnapshot().restoring).toBe(false));
   controller.pause();
-  controller.clearQueue();
+  if (phase === "启动中") controller.clearQueue();
   await vi.waitFor(() => expect(sendZoneCommand).toHaveBeenCalledWith(localZoneId, { command: "pause" }));
-
+  if (phase === "已就绪") controller.clearQueue();
   controller.setControlTarget(REMOTE_ZONE);
   controller.play();
   paused.resolve();

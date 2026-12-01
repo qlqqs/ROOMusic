@@ -9,13 +9,13 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/backup"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
 )
 
 type stewardPreviewNames struct {
 	db      *sql.DB
-	devices *upnp.Service
+	devices *devices.Service
 	backups *backup.Service
 }
 

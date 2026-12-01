@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -61,7 +60,10 @@ func TestPostgreSQLUPnPResubscribesAfterHubOverflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caps := playbackCaps(device.Capabilities)
+	caps := zones.Capabilities{MaxChannels: 2, DSD: "none", Volume: device.Capabilities.Volume,
+		StreamFormats: []zones.StreamFormatCapability{{Codec: "flac", MIMEType: "audio/flac", Lossless: true,
+			MaxSampleRate: &device.Capabilities.MaxSampleRate, MaxBitDepth: &device.Capabilities.MaxBitDepth}},
+	}
 	volume := 0.5
 	zoneService := zones.NewService(db, zones.Options{})
 	defer zoneService.Close()
@@ -112,14 +114,19 @@ func TestPostgreSQLUPnPResubscribesAfterHubOverflow(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	registry := NewRegistry()
 	registry.Remember(device)
-	output := &deviceOutput{
-		ctx: run, cancel: cancel, done: make(chan struct{}), registry: registry,
-		manager: &outputManager{zones: zoneService, logger: logger},
-		actor:   identity.User{ID: userID}, device: device, udn: device.UDN, deviceID: speaker.DeviceID,
-		zoneID: claim.Zone.ZoneID, sessionID: claim.SessionID, volume: -1,
+	output := Output{
+		Zones: zoneService, Registry: registry, Logger: logger, Stopping: cancel, Device: device,
+		UserID: userID, DeviceID: speaker.DeviceID, ZoneID: claim.Zone.ZoneID, SessionID: claim.SessionID,
 	}
-	go output.run(sub)
-	defer func() { cancel(); <-output.done }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		position := output.Run(run, sub)
+		if err := zoneService.ReleaseOutput(context.Background(), userID, claim.SessionID, position); err != nil {
+			t.Errorf("释放输出：%v", err)
+		}
+	}()
+	defer func() { cancel(); <-done }()
 
 	// 服务在重订阅和释放时都会广播设备，另查原会话的控制权限。
 	timer := time.NewTimer(2 * time.Second)

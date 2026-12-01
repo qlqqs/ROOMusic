@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 )
 
 var searchInterval = 30 * time.Second
@@ -31,7 +33,7 @@ type discovery struct {
 	pending map[string]*refresh // 由注册表的锁保护，旧请求不得覆盖 byebye 或移除操作。
 }
 
-func (r *Registry) Start(parent context.Context, manual []ManualDevice) error {
+func (r *Registry) Start(parent context.Context, manual []lan.ManualDevice) error {
 	r.lifecycle.Lock()
 	defer r.lifecycle.Unlock()
 	if err := parent.Err(); err != nil {

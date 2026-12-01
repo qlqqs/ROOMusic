@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/cast"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
@@ -18,10 +20,10 @@ import (
 
 type Handlers struct {
 	guard   *identity.Guard
-	service *upnp.Service
+	service *devices.Service
 }
 
-func New(guard *identity.Guard, service *upnp.Service) *Handlers {
+func New(guard *identity.Guard, service *devices.Service) *Handlers {
 	return &Handlers{guard: guard, service: service}
 }
 
@@ -70,34 +72,34 @@ func respond(w http.ResponseWriter, r *http.Request, result any, err error) {
 	}
 	status, code, message := http.StatusServiceUnavailable, "database_unavailable", "服务暂不可用"
 	switch {
-	case errors.Is(err, upnp.ErrAirPlayDisabled):
-		status, code, message = 409, "airplay_disabled", upnp.ErrAirPlayDisabled.Error()
-	case errors.Is(err, upnp.ErrCastDisabled):
-		status, code, message = 409, "cast_disabled", upnp.ErrCastDisabled.Error()
+	case errors.Is(err, devices.ErrAirPlayDisabled):
+		status, code, message = 409, "airplay_disabled", devices.ErrAirPlayDisabled.Error()
+	case errors.Is(err, devices.ErrCastDisabled):
+		status, code, message = 409, "cast_disabled", devices.ErrCastDisabled.Error()
 	case errors.Is(err, cast.ErrAddress), errors.Is(err, airplay.ErrAddress):
 		status, code, message = 400, "invalid_address", err.Error()
-	case errors.Is(err, upnp.ErrDisabled):
-		status, code, message = 409, "upnp_disabled", upnp.ErrDisabled.Error()
-	case errors.Is(err, upnp.ErrUnknownDevice):
-		status, code, message = 404, "not_found", upnp.ErrUnknownDevice.Error()
-	case errors.Is(err, upnp.ErrManualDevice):
-		status, code, message = 404, "not_found", upnp.ErrManualDevice.Error()
-	case errors.Is(err, upnp.ErrPairingBusy):
+	case errors.Is(err, lan.ErrDisabled):
+		status, code, message = 409, "upnp_disabled", lan.ErrDisabled.Error()
+	case errors.Is(err, devices.ErrUnknownDevice):
+		status, code, message = 404, "not_found", devices.ErrUnknownDevice.Error()
+	case errors.Is(err, devices.ErrManualDevice):
+		status, code, message = 404, "not_found", devices.ErrManualDevice.Error()
+	case errors.Is(err, devices.ErrPairingBusy):
 		status, code, message = 409, "pairing_busy", err.Error()
-	case errors.Is(err, upnp.ErrPairingExpired):
+	case errors.Is(err, devices.ErrPairingExpired):
 		status, code, message = 409, "pairing_expired", err.Error()
-	case errors.Is(err, upnp.ErrPairingRejected):
+	case errors.Is(err, devices.ErrPairingRejected):
 		status, code, message = 422, "pairing_rejected", err.Error()
-	case errors.Is(err, upnp.ErrPairingInput), errors.Is(err, upnp.ErrAirPlayFormat), errors.Is(err, upnp.ErrSlimProtoFormat), errors.Is(err, upnp.ErrFormat), errors.Is(err, upnp.ErrKind):
+	case errors.Is(err, devices.ErrPairingInput), errors.Is(err, devices.ErrAirPlayFormat), errors.Is(err, devices.ErrSlimProtoFormat), errors.Is(err, devices.ErrFormat), errors.Is(err, devices.ErrKind):
 		status, code, message = 400, "invalid_input", err.Error()
-	case errors.Is(err, upnp.ErrGrantUser):
-		status, code, message = 400, "invalid_input", upnp.ErrGrantUser.Error()
+	case errors.Is(err, devices.ErrGrantUser):
+		status, code, message = 400, "invalid_input", devices.ErrGrantUser.Error()
 	case errors.Is(err, upnp.ErrDeviceAddress):
 		status, code, message = 400, "invalid_address", "需要局域网设备 IP 或同主机的 HTTP 描述地址"
-	case errors.Is(err, upnp.ErrProbe):
-		status, code, message = 422, "device_unreachable", upnp.ErrProbe.Error()
-	case errors.Is(err, upnp.ErrDiscovery):
-		status, code, message = 503, "discovery_unavailable", upnp.ErrDiscovery.Error()
+	case errors.Is(err, devices.ErrProbe):
+		status, code, message = 422, "device_unreachable", devices.ErrProbe.Error()
+	case errors.Is(err, devices.ErrDiscovery):
+		status, code, message = 503, "discovery_unavailable", devices.ErrDiscovery.Error()
 	}
 	httpserver.WriteError(w, r, status, code, message)
 }
@@ -108,11 +110,11 @@ func (h *Handlers) settings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) updateSettings(w http.ResponseWriter, r *http.Request) {
-	var body upnp.SettingsUpdate
+	var body devices.SettingsUpdate
 	if !decode(w, r, &body) {
 		return
 	}
-	if body == (upnp.SettingsUpdate{}) {
+	if body == (devices.SettingsUpdate{}) {
 		httpserver.WriteError(w, r, 400, "invalid_input", "需要指定设备开关或共享开关")
 		return
 	}
@@ -152,7 +154,7 @@ func (h *Handlers) grants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.UserIDs == nil {
-		respond(w, r, nil, upnp.ErrGrantUser)
+		respond(w, r, nil, devices.ErrGrantUser)
 		return
 	}
 	ids, err := h.service.SetGrants(r.Context(), r.PathValue("udn"), body.UserIDs)
@@ -161,7 +163,7 @@ func (h *Handlers) grants(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) format(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("udn")
-	var format upnp.DeviceFormat
+	var format devices.DeviceFormat
 	if strings.HasPrefix(key, "slim:") {
 		var body struct {
 			Codec         string `json:"codec"`
@@ -174,7 +176,7 @@ func (h *Handlers) format(w http.ResponseWriter, r *http.Request) {
 		format.Codec, format.Volume = body.Codec, body.Volume
 		if body.MaxSampleRate != nil {
 			if *body.MaxSampleRate <= 0 {
-				respond(w, r, nil, upnp.ErrSlimProtoFormat)
+				respond(w, r, nil, devices.ErrSlimProtoFormat)
 				return
 			}
 			format.MaxSampleRate = *body.MaxSampleRate
@@ -188,7 +190,7 @@ func (h *Handlers) format(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &body) {
 			return
 		}
-		format = upnp.DeviceFormat{Codec: body.Codec, MaxSampleRate: body.MaxSampleRate, MaxBitDepth: body.MaxBitDepth}
+		format = devices.DeviceFormat{Codec: body.Codec, MaxSampleRate: body.MaxSampleRate, MaxBitDepth: body.MaxBitDepth}
 	}
 	result, err := h.service.SetFormat(r.Context(), key, format)
 	respond(w, r, result, err)

@@ -1,4 +1,4 @@
-package upnp
+package devices
 
 import (
 	"context"
