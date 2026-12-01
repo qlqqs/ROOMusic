@@ -482,7 +482,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		backupapi.New(assembly.backups, database, guard, lifecycle).Register(mux)
 	}
 	httpserver.RegisterAPIFallback(mux, httpserver.APINotFoundHandler(mux))
-	mux.Handle("/", httpserver.Frontend(frontend))
+	mux.Handle("/", httpserver.Frontend(frontend, logger))
 	catalogDone := make(chan struct{})
 	if database != nil && !assembly.pauseCatalogMaintenance {
 		go func() {
@@ -613,7 +613,7 @@ func Degraded(frontend fs.FS, logger *slog.Logger) http.Handler {
 	httpserver.RegisterAPIFallback(mux, http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂不可用")
 	}))
-	mux.Handle("/", httpserver.Frontend(frontend))
+	mux.Handle("/", httpserver.Frontend(frontend, logger))
 	return httpserver.Middleware(logger, mux)
 }
 

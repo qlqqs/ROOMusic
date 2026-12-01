@@ -33,7 +33,7 @@ const (
 )
 
 func TestFrontendCacheHeaders(t *testing.T) {
-	handler := Frontend(testWebAssets())
+	handler := Frontend(testWebAssets(), nil)
 	for _, testCase := range []struct {
 		name         string
 		target       string
@@ -68,7 +68,7 @@ func TestFrontendCacheHeaders(t *testing.T) {
 }
 
 func TestFrontendIndexHasNoValidatorAndKeepsItsContentType(t *testing.T) {
-	response := serve(Frontend(testWebAssets()), http.MethodGet, "/")
+	response := serve(Frontend(testWebAssets(), nil), http.MethodGet, "/")
 	if got := response.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
 		t.Fatalf("Content-Type = %q", got)
 	}
@@ -81,7 +81,7 @@ func TestFrontendIndexHasNoValidatorAndKeepsItsContentType(t *testing.T) {
 }
 
 func TestFrontendDoesNotListDirectories(t *testing.T) {
-	handler := Frontend(testWebAssets())
+	handler := Frontend(testWebAssets(), nil)
 	for _, target := range []string{"/assets", "/assets/", "/assets/./"} {
 		response := serve(handler, http.MethodGet, target)
 		if response.Code != http.StatusNotFound {
@@ -112,7 +112,7 @@ func TestFrontendDoesNotListDirectories(t *testing.T) {
 }
 
 func TestFrontendMissingAssetIsNotFoundAndNeverFallsBack(t *testing.T) {
-	handler := Frontend(testWebAssets())
+	handler := Frontend(testWebAssets(), nil)
 	for _, target := range []string{"/assets/missing-AbC12345.js", "/assets/deep/missing.css", "/assets/index-AbC12345.js/extra"} {
 		response := serve(handler, http.MethodGet, target)
 		if response.Code != http.StatusNotFound {
@@ -128,7 +128,7 @@ func TestFrontendMissingAssetIsNotFoundAndNeverFallsBack(t *testing.T) {
 }
 
 func TestFrontendHeadRequestsCarryTheSameCacheHeaders(t *testing.T) {
-	handler := Frontend(testWebAssets())
+	handler := Frontend(testWebAssets(), nil)
 	for target, want := range map[string]string{"/assets/index-AbC12345.js": immutable, "/": revalidate, "/licenses/lora-OFL.txt": revalidate} {
 		response := serve(handler, http.MethodHead, target)
 		if response.Code != http.StatusOK {
@@ -141,7 +141,7 @@ func TestFrontendHeadRequestsCarryTheSameCacheHeaders(t *testing.T) {
 }
 
 func TestFrontendWithoutIndexReportsUnavailable(t *testing.T) {
-	handler := Frontend(fstest.MapFS{"assets/app-AbC12345.js": {Data: []byte("x")}})
+	handler := Frontend(fstest.MapFS{"assets/app-AbC12345.js": {Data: []byte("x")}}, nil)
 	response := serve(handler, http.MethodGet, "/anything")
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", response.Code)

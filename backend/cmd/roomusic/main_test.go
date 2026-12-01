@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -25,7 +26,7 @@ func productionFrontendTestAssets() fstest.MapFS {
 }
 
 func TestProductionFrontendServesRootFallbackAndAsset404(t *testing.T) {
-	handler := httpserver.Frontend(productionFrontendTestAssets())
+	handler := httpserver.Frontend(productionFrontendTestAssets(), nil)
 	for _, requestPath := range []string{"/", "/releases/example"} {
 		responseRecorder := httptest.NewRecorder()
 		handler.ServeHTTP(responseRecorder, httptest.NewRequest(http.MethodGet, requestPath, nil))
@@ -50,8 +51,10 @@ var hashedAssetName = regexp.MustCompile(`^.+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$`)
 
 func TestEmbeddedAssetsAreContentHashed(t *testing.T) {
 	assets := frontendSub()
-	if assets == nil {
+	if _, err := fs.Stat(assets, "index.html"); errors.Is(err, fs.ErrNotExist) {
 		t.Skip("前端尚未构建，跳过真实内嵌 web/dist 的哈希检查")
+	} else if err != nil {
+		t.Fatal(err)
 	}
 	files := 0
 	err := fs.WalkDir(assets, "assets", func(name string, entry fs.DirEntry, walkErr error) error {
@@ -73,7 +76,7 @@ func TestEmbeddedAssetsAreContentHashed(t *testing.T) {
 }
 
 func TestProductionFrontendCachePolicy(t *testing.T) {
-	handler := httpserver.Frontend(productionFrontendTestAssets())
+	handler := httpserver.Frontend(productionFrontendTestAssets(), nil)
 	for _, testCase := range []struct {
 		target       string
 		status       int
@@ -108,12 +111,7 @@ func TestMissingFrontendServesUnavailableAndPreservesApplicationRoutes(t *testin
 		t.Run(testCase.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
-			application := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("X-Test-Application", "handled")
-				w.WriteHeader(http.StatusAccepted)
-				_, _ = w.Write([]byte(r.Method + " " + r.URL.Path))
-			})
-			handler := frontendHandler(testCase.assets, application, logger)
+			handler := serverHandler(nil, testCase.assets, logger)
 			if count := strings.Count(logs.String(), `"event":"platform.frontend.missing"`); count != 1 {
 				t.Fatalf("启动时缺产物日志应有一条，实际 %d 条：%s", count, logs.String())
 			}
@@ -129,21 +127,23 @@ func TestMissingFrontendServesUnavailableAndPreservesApplicationRoutes(t *testin
 				if got := recorder.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
 					t.Errorf("GET %s: Content-Type = %q，期望中文纯文本", target, got)
 				}
-				if recorder.Header().Get("X-Test-Application") != "" {
-					t.Errorf("GET %s: 前端请求意外进入应用", target)
-				}
 			}
-			for _, request := range []struct{ method, target string }{
-				{http.MethodGet, "/api"},
-				{http.MethodGet, "/api/"},
-				{http.MethodGet, "/api/v1/setup/status"},
-				{http.MethodPost, "/api/v1/example"},
-				{http.MethodGet, "/healthz"},
-				{http.MethodGet, "/readyz"},
+			for _, request := range []struct {
+				method, target string
+				status         int
+				body           string
+			}{
+				{http.MethodGet, "/api", http.StatusServiceUnavailable, "database_unavailable"},
+				{http.MethodGet, "/api/", http.StatusServiceUnavailable, "database_unavailable"},
+				{http.MethodGet, "/api/v1/setup/status", http.StatusServiceUnavailable, "database_unavailable"},
+				{http.MethodPost, "/api/v1/example", http.StatusServiceUnavailable, "database_unavailable"},
+				{http.MethodGet, "/healthz", http.StatusOK, `"status":"ok"`},
+				{http.MethodGet, "/readyz", http.StatusServiceUnavailable, `"status":"not_ready"`},
+				{http.MethodGet, "/upnp/streams/missing", http.StatusNotFound, "404"},
 			} {
 				recorder := httptest.NewRecorder()
 				handler.ServeHTTP(recorder, httptest.NewRequest(request.method, request.target, nil))
-				if recorder.Code != http.StatusAccepted || recorder.Header().Get("X-Test-Application") != "handled" || recorder.Body.String() != request.method+" "+request.target {
+				if recorder.Code != request.status || !strings.Contains(recorder.Body.String(), request.body) {
 					t.Errorf("%s %s: 未保留应用响应，实际 HTTP %d: %s", request.method, request.target, recorder.Code, recorder.Body.String())
 				}
 			}

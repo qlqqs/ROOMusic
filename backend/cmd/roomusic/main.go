@@ -64,7 +64,6 @@ func main() {
 		logger.Error("roomusic database unavailable", "event", "platform.database.unavailable", "error", databaseErr)
 	}
 	frontend := frontendSub()
-	requestHandler := app.Degraded(frontend, logger)
 	var application *app.App
 	var analyzer *analysis.Analyzer
 	if database != nil {
@@ -94,7 +93,6 @@ func main() {
 		if openErr != nil {
 			logger.Error("出站代理设置加载失败", "event", "network.proxy.load_failed", "module", "network")
 		} else {
-			requestHandler = application.Handler()
 			if err := serveFillTrial(applicationContext, settings.DataDirectory, application); err != nil {
 				logger.Warn("试填入口不可用", "error", err)
 			}
@@ -102,7 +100,7 @@ func main() {
 	}
 	server := &http.Server{
 		Addr:              settings.Address,
-		Handler:           frontendHandler(frontend, requestHandler, logger),
+		Handler:           serverHandler(application, frontend, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -195,37 +193,18 @@ func openDatabase(ctx context.Context, databaseURL string, options ...postgres.O
 	return connection, nil
 }
 
-// frontendSub 返回嵌入的前端产物子树；未构建入口页时返回 nil。
+// frontendSub 返回嵌入的前端产物子树。
 func frontendSub() fs.FS {
 	webAssets, err := fs.Sub(frontendAssets, "web/dist")
 	if err != nil {
 		panic(fmt.Errorf("load embedded frontend assets: %w", err))
 	}
-	if _, err := fs.Stat(webAssets, "index.html"); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		panic(fmt.Errorf("load embedded frontend index: %w", err))
-	}
 	return webAssets
 }
 
-// frontendHandler 在产物缺失时提供开发提示，API 与健康检查仍交给原应用处理。
-// webAssets 是以 dist 为根的文件系统，允许测试传入合成产物。
-func frontendHandler(webAssets fs.FS, application http.Handler, logger *slog.Logger) http.Handler {
-	if webAssets != nil {
-		if _, err := fs.Stat(webAssets, "index.html"); err == nil {
-			return application
-		}
+func serverHandler(application *app.App, frontend fs.FS, logger *slog.Logger) http.Handler {
+	if application != nil {
+		return application.Handler()
 	}
-	const message = "前端未构建，开发请使用 Vite 开发服务器（默认端口 5173）。"
-	logger.Warn("frontend assets missing", "event", "platform.frontend.missing", "module", "platform")
-	mux := http.NewServeMux()
-	for _, route := range []string{"/api", "/api/", "/upnp/streams", "/upnp/streams/", "GET /healthz", "GET /readyz"} {
-		mux.Handle(route, application)
-	}
-	mux.HandleFunc("/", func(responseWriter http.ResponseWriter, request *http.Request) {
-		responseWriter.Header().Set("Cache-Control", "no-store")
-		http.Error(responseWriter, message, http.StatusServiceUnavailable)
-	})
-	return mux
+	return app.Degraded(frontend, logger)
 }

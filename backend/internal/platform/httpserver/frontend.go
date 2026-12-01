@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
@@ -18,12 +19,28 @@ const (
 //   - assets/ 下存在的文件原样返回并长期缓存；缺失的资源与 assets/ 目录本身返回 404，不列目录；
 //   - 其他存在的文件（licenses/ 下的许可文本等）原样返回，每次验证；
 //   - 其余路径（含 / 与根目录以外的目录）回落到 index.html，每次验证，由前端路由决定显示什么。
-func Frontend(webAssets fs.FS) http.Handler {
+func Frontend(webAssets fs.FS, logger *slog.Logger) http.Handler {
+	if webAssets != nil {
+		if indexHTML, err := fs.ReadFile(webAssets, "index.html"); err == nil {
+			return serveFrontend(webAssets, indexHTML)
+		}
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Warn("frontend assets missing", "event", "platform.frontend.missing", "module", "platform")
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "前端未构建，开发请使用 Vite 开发服务器（默认端口 5173）。", http.StatusServiceUnavailable)
+	})
+}
+
+func serveFrontend(webAssets fs.FS, indexHTML []byte) http.Handler {
 	fileServer := http.FileServer(http.FS(webAssets))
 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 		requestedPath := strings.TrimPrefix(path.Clean(request.URL.Path), "/")
 		if requestedPath == "." || requestedPath == "" {
-			serveIndex(responseWriter, webAssets)
+			serveIndex(responseWriter, indexHTML)
 			return
 		}
 		// 先清理路径再判断前缀：/assets/../licenses/x.txt 清理后不在 assets/ 里，不能因为字面上带着 assets/ 就被长期缓存。
@@ -34,7 +51,7 @@ func Frontend(webAssets fs.FS) http.Handler {
 				http.NotFound(responseWriter, request)
 				return
 			}
-			serveIndex(responseWriter, webAssets)
+			serveIndex(responseWriter, indexHTML)
 			return
 		}
 		if inAssets {
@@ -47,12 +64,7 @@ func Frontend(webAssets fs.FS) http.Handler {
 	})
 }
 
-func serveIndex(responseWriter http.ResponseWriter, webAssets fs.FS) {
-	indexHTML, err := fs.ReadFile(webAssets, "index.html")
-	if err != nil {
-		http.Error(responseWriter, "frontend unavailable", http.StatusServiceUnavailable)
-		return
-	}
+func serveIndex(responseWriter http.ResponseWriter, indexHTML []byte) {
 	responseWriter.Header().Set("Content-Type", "text/html; charset=utf-8")
 	responseWriter.Header().Set("Cache-Control", revalidateCacheControl)
 	_, _ = responseWriter.Write(indexHTML)
