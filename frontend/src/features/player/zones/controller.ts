@@ -151,8 +151,8 @@ export class PlayerController {
   private abort: AbortController | null = null;
   private deviceId: string | null = null;
   private ready = false;
-  private resolveReady: () => void = () => undefined;
-  private readyPromise: Promise<void>;
+  private resolveReady: (zoneId: string | undefined) => void = () => undefined;
+  private readonly readyPromise: Promise<string | undefined>;
   private chain: Promise<unknown> = Promise.resolve();
   private output: OutputEndpoint | null = null;
   private releaseOutputLock: (() => void) | null = null;
@@ -283,7 +283,7 @@ export class PlayerController {
         if (zoneId !== undefined) this.store.watchQueue(zoneId);
         this.events.start();
         this.ready = true;
-        this.resolveReady();
+        this.resolveReady(this.controlledZoneId());
         this.rebuild();
         void importLegacyQueue(this.deps.sessionStorage, this.deps.userId, (command) => this.send(command));
         this.requestOutput(deviceId, signal);
@@ -676,7 +676,7 @@ export class PlayerController {
     if (this.lifecycle === "ended") return;
     if (targetZoneId === this.localDevice()?.zoneId) this.output?.unlock();
     // 转移失败由设备列表就近提示，不记成被拒的命令。
-    await this.enqueueCommand(() => sourceZoneId, { command: "transfer", target_zone_id: targetZoneId }, false);
+    await this.enqueueCommand(sourceZoneId, { command: "transfer", target_zone_id: targetZoneId }, false);
     this.setControlTarget(targetZoneId);
   }
 
@@ -804,18 +804,20 @@ export class PlayerController {
 
   /** 发给正在控制的播放区；命令按顺序一条一条发，不自动重试。 */
   private send(command: ZoneCommand): Promise<void> {
-    if (this.lifecycle === "ended") return Promise.resolve();
-    return this.enqueueCommand(() => this.controlledZoneId(), command);
+    const zoneId = this.controlledZoneId();
+    if (this.lifecycle === "ended" || (this.ready && zoneId === undefined)) return Promise.resolve();
+    return this.enqueueCommand(zoneId, command);
   }
 
   private sendTo(zoneId: string | undefined, command: ZoneCommand): Promise<void> {
     if (zoneId === undefined || this.lifecycle === "ended") return Promise.resolve();
-    return this.enqueueCommand(() => zoneId, command);
+    return this.enqueueCommand(zoneId, command);
   }
 
-  private enqueueCommand(target: () => string | undefined, command: ZoneCommand, noteRejection = true): Promise<void> {
-    const run = this.chain.then(() => this.readyPromise).then(async () => {
-      const zoneId = target();
+  private enqueueCommand(targetZoneId: string | undefined, command: ZoneCommand, noteRejection = true): Promise<void> {
+    const run = this.chain.then(() => this.readyPromise).then(async (initialZoneId) => {
+      // 启动时尚无目标的命令共用首次就绪的播放区。
+      const zoneId = targetZoneId ?? initialZoneId;
       if (zoneId === undefined || this.lifecycle === "ended") return;
       let result: CommandResult;
       try {
