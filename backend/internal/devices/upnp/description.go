@@ -11,8 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
-	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 )
 
 const (
@@ -21,28 +20,16 @@ const (
 	connectionService = "ConnectionManager"
 )
 
-type Capabilities struct {
-	SlimProto      *SlimProtoInfo `json:"slimproto,omitempty"`
-	AirPlay        *airplay.Info  `json:"airplay"`
-	Pause          bool           `json:"pause"`
-	Volume         string         `json:"volume"`
-	StreamFormats  []string       `json:"stream_formats"`
-	FormatDeclared bool           `json:"format_declared"`
-	MaxSampleRate  int            `json:"max_sample_rate"`
-	MaxBitDepth    int            `json:"max_bit_depth"`
-}
-
 type Device struct {
-	Kind         string       `json:"kind"`
-	UDN          string       `json:"udn"`
-	Name         string       `json:"name"`
-	Model        string       `json:"model"`
-	Address      string       `json:"address"`
-	LocalAddress string       `json:"-"`
-	Capabilities Capabilities `json:"capabilities"`
+	Kind         string                `json:"kind"`
+	UDN          string                `json:"udn"`
+	Name         string                `json:"name"`
+	Model        string                `json:"model"`
+	Address      string                `json:"address"`
+	LocalAddress string                `json:"-"`
+	Capabilities lan.AudioCapabilities `json:"capabilities"`
 
-	slimPlayer       *slimproto.Player
-	initialVolume    *float64
+	InitialVolume    *float64 `json:"-"`
 	discoveryContext context.Context
 	peerIP           netip.Addr
 	services         map[string]serviceEndpoint
@@ -134,7 +121,7 @@ func describeDevice(ctx context.Context, u *url.URL, peerIP netip.Addr) (Device,
 		return Device{}, fmt.Errorf("解析设备描述: %w", err)
 	}
 	renderer := root.Device.renderer()
-	if renderer == nil || strings.TrimSpace(renderer.UDN) == "" || deviceKind(strings.TrimSpace(renderer.UDN)) != "upnp" {
+	if renderer == nil || strings.TrimSpace(renderer.UDN) == "" || lan.DeviceKind(strings.TrimSpace(renderer.UDN)) != "upnp" {
 		return Device{}, errors.New("设备描述缺少媒体渲染器或 UDN")
 	}
 	base := u
@@ -147,7 +134,7 @@ func describeDevice(ctx context.Context, u *url.URL, peerIP netip.Addr) (Device,
 	d := Device{
 		Kind: "upnp", UDN: strings.TrimSpace(renderer.UDN), Name: strings.TrimSpace(renderer.Name), Model: strings.TrimSpace(renderer.Model),
 		Address: u.String(), LocalAddress: local, peerIP: peerIP, services: make(map[string]serviceEndpoint),
-		Capabilities: Capabilities{Volume: "fixed", StreamFormats: []string{"flac"}, MaxSampleRate: 48000, MaxBitDepth: 24},
+		Capabilities: lan.AudioCapabilities{Volume: "fixed", StreamFormats: []string{"flac"}, MaxSampleRate: 48000, MaxBitDepth: 24},
 		volumeRange:  volumeRange{Min: 0, Max: 100, Step: 1},
 	}
 	for _, s := range renderer.Services {
@@ -184,10 +171,10 @@ func describeDevice(ctx context.Context, u *url.URL, peerIP netip.Addr) (Device,
 	// 首次为成员登记设备时沿用功放的 Master 音量。
 	if d.Capabilities.Volume == "fixed" {
 		volume := 1.0
-		d.initialVolume = &volume
+		d.InitialVolume = &volume
 	} else if volume, err := d.GetVolume(ctx); err == nil {
 		level := float64(volume) / 100
-		d.initialVolume = &level
+		d.InitialVolume = &level
 	} else if ctx.Err() != nil {
 		return Device{}, ctx.Err()
 	}

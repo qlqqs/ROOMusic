@@ -8,23 +8,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto/slimtest"
-	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
 const slimProtoTestKey = "slim:02:00:00:00:00:01"
 
-func slimProtoSettings(t *testing.T, f *upnpFixture, enabled bool) upnp.Settings {
+func slimProtoSettings(t *testing.T, f *upnpFixture, enabled bool) devices.Settings {
 	t.Helper()
-	return zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{
+	return zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{
 		"enabled": true, "upnp_enabled": false, "cast_enabled": false, "airplay_enabled": false, "slimproto_enabled": enabled,
 	}, &f.admin, nil), 200)
 }
 
-func slimProtoAdminDevices(t *testing.T, f *upnpFixture) []upnp.AdminDevice {
+func slimProtoAdminDevices(t *testing.T, f *upnpFixture) []devices.AdminDevice {
 	t.Helper()
-	return zonesSampleDecode[struct{ Items []upnp.AdminDevice }](t, f.request(t, "GET", upnpAdmin+"/devices", nil, &f.admin, nil), 200).Items
+	return zonesSampleDecode[struct{ Items []devices.AdminDevice }](t, f.request(t, "GET", upnpAdmin+"/devices", nil, &f.admin, nil), 200).Items
 }
 
 func slimProtoDevice(t *testing.T, f *upnpFixture, user *integrationTestUser) zones.Device {
@@ -143,7 +143,7 @@ func checkSlimProtoAPISamples(t *testing.T, f *upnpFixture) {
 		t.Fatal(err)
 	}
 	f.wait(t, 36*time.Second, "3483 释放后自动恢复监听", func() bool {
-		settings := zonesSampleDecode[upnp.Settings](t, f.request(t, "GET", upnpAdmin+"/settings", nil, &f.admin, nil), 200)
+		settings := zonesSampleDecode[devices.Settings](t, f.request(t, "GET", upnpAdmin+"/settings", nil, &f.admin, nil), 200)
 		return settings.SlimProtoEnabled && settings.SlimProtoUnavailable == nil
 	})
 	p := startSlimProtoTestPlayer(t, f, 192000, "flc,pcm")
@@ -183,7 +183,7 @@ func TestPostgreSQLSlimProtoFormats(t *testing.T) {
 	}
 	path := upnpAdmin + "/devices/" + url.PathEscape(slimProtoTestKey) + "/format"
 	for _, rate := range []int{44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000} {
-		got := zonesSampleDecode[upnp.DeviceFormat](t, f.request(t, "PUT", path,
+		got := zonesSampleDecode[devices.DeviceFormat](t, f.request(t, "PUT", path,
 			map[string]any{"codec": "flac", "max_sample_rate": rate, "volume": "fixed"}, &f.admin, nil), 200)
 		if got.Codec != "flac" || got.MaxSampleRate != rate || got.Volume != "fixed" {
 			t.Fatalf("%d Hz 格式响应 = %+v", rate, got)

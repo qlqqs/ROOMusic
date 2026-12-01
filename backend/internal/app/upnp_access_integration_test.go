@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
@@ -136,7 +136,7 @@ func TestPostgreSQLUPnPSharingTakeoverAndRevocation(t *testing.T) {
 		"uuid:00000000-0000-4000-8000-000000000003", r.udn,
 		"00000000-0000-4000-8000-000000000004", a.id)
 
-	zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"shared": false}, &f.admin, nil), 200)
+	zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"shared": false}, &f.admin, nil), 200)
 	if _, visible := deviceFor(f.snapshot(t, &b), r.udn); visible {
 		t.Fatal("关闭共享后未分配的成员仍看见设备")
 	}
@@ -279,7 +279,7 @@ func TestPostgreSQLUPnPReactivatesSameMemberDuringRevocation(t *testing.T) {
 	a := f.createUser(t, "user")
 	f.enable(t)
 	f.add(t, r)
-	zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"shared": false}, &f.admin, nil), 200)
+	zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"shared": false}, &f.admin, nil), 200)
 	grants := upnpAdmin + "/devices/" + url.PathEscape(r.udn) + "/grants"
 	grant := func(ids ...string) *httptest.ResponseRecorder {
 		return f.request(t, "PUT", grants, map[string][]string{"user_ids": append([]string{}, ids...)}, &f.admin, nil)

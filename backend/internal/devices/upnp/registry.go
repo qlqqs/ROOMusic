@@ -8,11 +8,9 @@ import (
 	"sort"
 	"sync"
 	"time"
-)
 
-type ManualDevice struct {
-	UDN, Address string
-}
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
+)
 
 type Entry struct {
 	Device
@@ -82,7 +80,7 @@ func (r *Registry) Probe(ctx context.Context, address string) (Device, error) {
 	run := r.run
 	if run == nil || run.ctx.Err() != nil {
 		r.mu.RUnlock()
-		return Device{}, ErrDisabled
+		return Device{}, lan.ErrDisabled
 	}
 	run.probes.Add(1)
 	r.mu.RUnlock()

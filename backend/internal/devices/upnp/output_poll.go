@@ -2,8 +2,8 @@ package upnp
 
 import "time"
 
-func (o *deviceOutput) poll() error {
-	state, err := o.device.GetTransportInfo(o.ctx)
+func (o *outputSession) poll() error {
+	state, err := o.Device.GetTransportInfo(o.ctx)
 	if err != nil {
 		return err
 	}
@@ -15,7 +15,7 @@ func (o *deviceOutput) poll() error {
 	}
 	wasPlaying := o.state == "PLAYING"
 	if state == "PLAYING" {
-		rel, err := o.device.GetPositionInfo(o.ctx)
+		rel, err := o.Device.GetPositionInfo(o.ctx)
 		if err != nil {
 			return err
 		}
@@ -67,8 +67,8 @@ func (o *deviceOutput) poll() error {
 }
 
 // 设备可能已将整首短曲缓存起来；交付完毕时仍需核对实际播放头，区分遥控 Stop。
-func (o *deviceOutput) atEnd() (bool, error) {
-	info, err := o.manager.zones.UPnPStream(o.actor.ID, o.sessionID, *o.seq)
+func (o *outputSession) atEnd() (bool, error) {
+	info, err := o.Zones.UPnPStream(o.UserID, o.SessionID, *o.seq)
 	if err != nil || !info.Delivered {
 		return false, err
 	}
@@ -87,8 +87,8 @@ func (o *deviceOutput) atEnd() (bool, error) {
 	return o.position()+1 >= end, nil
 }
 
-func (o *deviceOutput) remote(command string) error {
-	result, err := o.manager.zones.CommandFromOutput(o.ctx, o.actor.ID, o.sessionID, command)
+func (o *outputSession) remote(command string) error {
+	result, err := o.Zones.CommandFromOutput(o.ctx, o.UserID, o.SessionID, command)
 	if err == nil {
 		o.zone = result.Zone
 	}

@@ -1,4 +1,4 @@
-package upnp
+package devices
 
 import (
 	"context"
@@ -8,12 +8,13 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
 )
 
 type slimRegistry struct{ *slimproto.Registry }
 
-func (r slimRegistry) Start(ctx context.Context, _ []ManualDevice) error {
+func (r slimRegistry) Start(ctx context.Context, _ []lan.ManualDevice) error {
 	return r.Registry.Start(ctx)
 }
 func (r slimRegistry) Remember(Device) {}
@@ -34,9 +35,8 @@ func slimEntry(d slimproto.Device) Entry {
 	return Entry{Online: true, Device: Device{
 		Kind: "slimproto", UDN: d.Key, Name: d.Name, Model: d.Model, Address: d.Address.String(),
 		LocalAddress: d.LocalAddress.String(), slimPlayer: d.Player, initialVolume: &level,
-		Capabilities: Capabilities{
-			Pause: true, Volume: "number", StreamFormats: []string{"flac"}, FormatDeclared: true,
-			MaxSampleRate: min(d.MaxSampleRate, 768000), MaxBitDepth: 24,
+		Capabilities: Capabilities{AudioCapabilities: lan.AudioCapabilities{Pause: true, Volume: "number", StreamFormats: []string{"flac"}, FormatDeclared: true,
+			MaxSampleRate: min(d.MaxSampleRate, 768000), MaxBitDepth: 24},
 			SlimProto: &SlimProtoInfo{
 				ModelName: d.ModelName, Firmware: d.Firmware, DeclaredMaxSampleRate: d.MaxSampleRate,
 				Unsupported: !slices.Contains(d.Codecs, "flc"),

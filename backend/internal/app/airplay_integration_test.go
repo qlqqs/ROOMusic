@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/hap"
 	"github.com/qlqq/roomusic/backend/internal/devices/mdns"
-	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/insights/schema"
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
@@ -75,7 +75,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 	headers := map[string]string{"X-Request-ID": "sample-request"}
 	addBody := map[string]string{"kind": "airplay", "address": "8.8.8.8"}
 	requireAPIError(t, f.request(t, "POST", base, addBody, &f.admin, nil), 409, "airplay_disabled")
-	settings := zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings",
+	settings := zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings",
 		map[string]bool{"enabled": true, "upnp_enabled": false, "cast_enabled": false}, &f.admin, nil), 200)
 	if !settings.Enabled || !settings.Shared || !settings.AirPlayEnabled || settings.UPnPEnabled || settings.CastEnabled {
 		t.Fatalf("启用局域网后的协议设置 = %+v", settings)
@@ -116,7 +116,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 		return f.request(t, "GET", base, nil, &f.admin, nil)
 	}
 	f.wait(t, 8*time.Second, "两种 AirPlay 服务公告已合并", func() bool {
-		for _, d := range zonesSampleDecode[struct{ Items []upnp.AdminDevice }](t, list(), 200).Items {
+		for _, d := range zonesSampleDecode[struct{ Items []devices.AdminDevice }](t, list(), 200).Items {
 			if d.UDN == key && d.Online && d.Capabilities.AirPlay != nil &&
 				d.Capabilities.AirPlay.AirPlayAddress != "" && d.Capabilities.AirPlay.RAOPAddress != "" {
 				return true
@@ -130,8 +130,8 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 		"192.168.144.2:7000", address.String())
 
 	pin := map[string]string{"pin": "0123"}
-	defaultFormat := upnp.DeviceFormat{Codec: "alac", MaxSampleRate: 44100, MaxBitDepth: 16}
-	highFormat := upnp.DeviceFormat{Codec: "alac", MaxSampleRate: 48000, MaxBitDepth: 24}
+	defaultFormat := devices.DeviceFormat{Codec: "alac", MaxSampleRate: 44100, MaxBitDepth: 16}
+	highFormat := devices.DeviceFormat{Codec: "alac", MaxSampleRate: 48000, MaxBitDepth: 24}
 	for _, req := range []struct {
 		method, path string
 		body         any
@@ -147,7 +147,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 	requireAPIError(t, f.request(t, "POST", path+"/pair/start", nil, &f.admin, nil), 409, "pairing_busy")
 
 	assertUPnPSample(t, "airplay-format", f.request(t, "PUT", path+"/format", defaultFormat, &f.admin, nil))
-	for _, invalid := range []upnp.DeviceFormat{
+	for _, invalid := range []devices.DeviceFormat{
 		{Codec: "mp3", MaxSampleRate: 44100, MaxBitDepth: 16},
 		{Codec: "alac", MaxSampleRate: 48000, MaxBitDepth: 16},
 		{Codec: "alac", MaxSampleRate: 44100, MaxBitDepth: 24},
@@ -169,7 +169,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 	}
 	requireAPIError(t, f.activate(t, &other, otherDevice, false), 409, "device_busy")
 	zonesSampleDecode[zones.DeviceResult](t, f.activate(t, &other, otherDevice, true), 200)
-	zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings",
+	zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings",
 		map[string]bool{"shared": false}, &f.admin, nil), 200)
 	requireAPIError(t, f.activate(t, &other, otherDevice, true), 404, "not_found")
 	if _, visible := deviceFor(f.snapshot(t, &member), key); visible {
@@ -206,7 +206,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 			t.Fatalf("%s 不可用原因 = %q", model.name, blocked.UnavailableReason)
 		}
 		requireAPIError(t, f.activate(t, &f.admin, blocked, false), 409, "device_unsupported")
-		for _, row := range zonesSampleDecode[struct{ Items []upnp.AdminDevice }](t, list(), 200).Items {
+		for _, row := range zonesSampleDecode[struct{ Items []devices.AdminDevice }](t, list(), 200).Items {
 			if row.UDN == "airplay:"+model.id && (!row.Capabilities.AirPlay.PTPRequired ||
 				!row.Capabilities.AirPlay.Unsupported || row.Capabilities.AirPlay.TimingReason != "port_in_use") {
 				t.Fatalf("%s 端口冲突时的管理员设备信息 = %+v", model.name, row.Capabilities.AirPlay)
@@ -220,7 +220,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 		_, online := deviceFor(f.snapshot(t, &member), key)
 		return !online
 	})
-	settings = zonesSampleDecode[upnp.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings",
+	settings = zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings",
 		map[string]bool{"airplay_enabled": false}, &f.admin, nil), 200)
 	if !settings.Enabled || settings.AirPlayEnabled {
 		t.Fatalf("单独关闭 AirPlay 后的设置 = %+v", settings)

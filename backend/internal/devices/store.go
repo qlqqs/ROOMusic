@@ -1,4 +1,4 @@
-package upnp
+package devices
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 )
 
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
@@ -65,7 +66,7 @@ func (s *Service) deleteManual(ctx context.Context, udn string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM upnp_device_grants WHERE udn=$1`, udn); err != nil {
 		return err
 	}
-	if deviceKind(udn) == "airplay" {
+	if lan.DeviceKind(udn) == "airplay" {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM airplay_pairings WHERE udn=$1`, udn); err != nil {
 			return err
 		}

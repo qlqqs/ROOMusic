@@ -22,9 +22,9 @@ import (
 	curationapi "github.com/qlqq/roomusic/backend/internal/curation/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/devices"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
-	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
-	upnpapi "github.com/qlqq/roomusic/backend/internal/devices/upnp/httpapi"
+	devicesapi "github.com/qlqq/roomusic/backend/internal/devices/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/dspsettings"
 	dspsettingsapi "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/dspsettings/irload"
@@ -227,7 +227,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		assembly.loginThrottle = identity.NewLoginThrottle(nil)
 	}
 	subsonic := subsonicauth.New(database, instanceSecrets, assembly.loginThrottle, logger)
-	lanDevices := upnp.NewService(lifecycle, database, upnp.NewRegistryWithLogger(logger), airplay.NewCredentialStore(database, instanceSecrets), settings.PTPAddress)
+	lanDevices := devices.NewService(lifecycle, database, logger, airplay.NewCredentialStore(database, instanceSecrets), settings.PTPAddress)
 	lanDevices.AttachOutput(zonesService, settings.LANURL, settings.Address, logger)
 	zonesService.SetManagedOutputs(lanDevices)
 	if database != nil && lifecycle != nil {
@@ -476,7 +476,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	lanDevices.WithAirPlayArtwork(readArtwork)
 	zonesapi.New(guard, zonesService).WithStreamArtwork(readArtwork).Register(mux)
-	upnpapi.New(guard, lanDevices).Register(mux)
+	devicesapi.New(guard, lanDevices).Register(mux)
 	dspsettingsapi.New(guard, dspSettingsService, dspsettingsapi.WithIRDeleter(zonesService)).Register(mux)
 	if assembly.backups != nil {
 		backupapi.New(assembly.backups, database, guard, lifecycle).Register(mux)

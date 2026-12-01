@@ -14,7 +14,7 @@
 | 位置 | 签名 |
 | --- | --- |
 | `internal/devices/slimproto` | `NewRegistry(name string, logger *slog.Logger, configure func(ctx, key string, declaredRate int) (fixed bool, err error)) *Registry`；`Start(ctx) error`、`Stop()`、`List() []Device`、`Lookup(key)`、`PortInUse() bool`、`Offline(key, *Player)`；`Output.Run(ctx, *zones.Subscription) zones.ReleaseOutputInput`，与 `cast.Output` 同形 |
-| `internal/devices/upnp/slimproto.go` | 注册表适配器（实现 `deviceRegistry`）与设备投影 |
+| `internal/devices/slimproto.go` | 注册表适配器（实现 `deviceRegistry`）与设备投影 |
 | 迁移 | `0078_slimproto_devices`：`upnp_settings.slimproto_enabled boolean NOT NULL DEFAULT true`；新表 `slimproto_device_formats(udn PK CHECK udn LIKE 'slim:%', declared_max_sample_rate, max_sample_rate NULL, volume 'number'|'fixed')`；`playback_devices` 的种类约束加入 `slimproto`，其采样率约束为 1–768000 |
 | 测试替换点 | `listenPort`（默认 3483）、`refreshInterval`（30 秒）、`listLinks` |
 
@@ -31,7 +31,7 @@
 - 来源不是局域网 IPv4 的 TCP 连接立即关闭；并发连接上限 64。
 - 5 秒内必须收到 HELO。设备键 `slim:<小写 MAC>`；同一 MAC 再次 HELO 时替换旧连接。
 - HELO 之后发 `aude 1,1`、`audg`、`setd` id 0、`strm q`。每 5 秒发 `strm t`；15 秒没有 STAT 判离线。
-- 上行帧载荷超过 64 KiB 断开；下行帧整帧不超过 4096 字节。每条连接一个写协程，有界队列 64 条，写超时 5 秒。所有网络 IO 都不在 `upnp.Service.mu` 内。
+- 上行帧载荷超过 64 KiB 断开；下行帧整帧不超过 4096 字节。每条连接一个写协程，有界队列 64 条，写超时 5 秒。所有网络 IO 都不在 `devices.Service.mu` 内。
 
 ### 3.3 开流与状态
 
@@ -104,7 +104,7 @@
 | `zones/group_dispatcher.go`、`group_stream.go`、`groups.go` | 一次渲染，共享分块缓冲上限为 `max(8 MiB, 30 秒码率)`，每台设备独立令牌与读位置。主设备直读；`Options.NewMemberStreamFilter` 为每条非主设备流创建过滤器，未注入时所有读者直读。`ManagedGroupStream` 返回成员的 `GroupMemberStream.Drift`；主设备为 nil。超限、8 秒未取流、过滤失败均单独剔除，二次 GET 得 `ErrStreamGone`。名册与回报走 `GroupMembers`、`ReportGroupMember`，占用走 `GroupOutputs{AcquireMember, ReleaseMember}` |
 | `playback/render/member_filter.go`、`drift_frames.go`、`drift_sinc.go` | 首次 GET 共用渲染工具一次预约两个 ffmpeg 名额，按共享 FLAC 的 16/24 位整数 PCM 解码和重编码，沿用 FLAC 编码参数（高于 48 kHz 时块长 4096）。每个完整调整块长 L ≥ 2000 个输出帧，消耗 L±1 个源帧。第 i 帧按源位置 i×(L±1)/L 分声道插值，使用 32 抽头 Kaiser 窗 sinc（β=8、1024 个分相间隔，系数线性插值）。计算后四舍五入并裁剪回原位深。块间保留真实上下文，块外及不足一块的尾段逐位直通。块的右边界记录累计净调整，块内按最近整数换算播放点 |
 | `devices/slimproto/group.go`、`group_members.go`、`group_timing.go` | 协调器在 `strm s` 时把采样率与补偿器存入对应流，接续流随 `STMs` 晋升。编组时替换主输出的单设备循环，独占各台的命令发送，排空各台事件通道 |
-| `devices/upnp/group.go` | 成员占用进 `owners`（复用 `Acquire` 循环与接管）；`Acquire` 的“同一用户同一设备在用”判断不含成员占用；主输出关闭前等全部成员归还 |
+| `devices/group.go` | 成员占用进 `owners`（复用 `Acquire` 循环与接管）；`Acquire` 的“同一用户同一设备在用”判断不含成员占用；主输出关闭前等全部成员归还 |
 
 ### 8.2 时钟
 

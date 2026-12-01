@@ -1,4 +1,4 @@
-package upnp
+package devices
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 )
 
 type DeviceFormat struct {
@@ -96,7 +97,7 @@ func applyFormat(e *Entry, formats map[string]storedFormat) *DeviceFormat {
 }
 
 func (s *Service) requireDevice(ctx context.Context, udn string) error {
-	if _, ok := s.protocols[deviceKind(udn)].registry.Lookup(udn); ok {
+	if _, ok := s.protocols[lan.DeviceKind(udn)].registry.Lookup(udn); ok {
 		return nil
 	}
 	var exists bool
@@ -110,7 +111,7 @@ func (s *Service) requireDevice(ctx context.Context, udn string) error {
 }
 
 func (s *Service) SetFormat(ctx context.Context, udn string, f DeviceFormat) (DeviceFormat, error) {
-	if deviceKind(udn) == "slimproto" {
+	if lan.DeviceKind(udn) == "slimproto" {
 		return s.setSlimFormat(ctx, udn, f)
 	}
 	s.mu.Lock()
@@ -118,10 +119,10 @@ func (s *Service) SetFormat(ctx context.Context, udn string, f DeviceFormat) (De
 	if f.Volume != "" {
 		return DeviceFormat{}, ErrFormat
 	}
-	if deviceKind(udn) == "airplay" {
+	if lan.DeviceKind(udn) == "airplay" {
 		return s.setAirPlayFormat(ctx, udn, f)
 	}
-	if deviceKind(udn) != "cast" || f.MaxBitDepth != 0 || !slices.Contains(apicontract.CastCodecs(), f.Codec) {
+	if lan.DeviceKind(udn) != "cast" || f.MaxBitDepth != 0 || !slices.Contains(apicontract.CastCodecs(), f.Codec) {
 		return DeviceFormat{}, ErrFormat
 	}
 	if f.MaxSampleRate != 44100 && f.MaxSampleRate != 48000 && !(f.Codec == apicontract.LANCodecFLAC && f.MaxSampleRate == 96000) {

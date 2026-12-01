@@ -1,10 +1,11 @@
-package upnp
+package devices
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -12,14 +13,15 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/cast"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
+	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 )
 
 var (
-	ErrDisabled        = errors.New("局域网设备开关已关闭")
 	ErrAirPlayDisabled = errors.New("AirPlay 发现已关闭")
 	ErrCastDisabled    = errors.New("Google Cast 发现已关闭")
 	ErrUnknownDevice   = errors.New("找不到这个设备")
@@ -49,7 +51,7 @@ type AdminDevice struct {
 type Service struct {
 	lifecycle          context.Context
 	db                 *sql.DB
-	registry           *Registry
+	upnp               *upnp.Registry
 	mu                 sync.RWMutex
 	protocolMu         sync.Mutex // 协议启停跨越输出收尾，期间允许查询与认领其他设备。
 	slim               *slimproto.Registry
@@ -61,17 +63,18 @@ type Service struct {
 	pendingPIN         map[string]*pinChallenge
 }
 
-func NewService(ctx context.Context, db *sql.DB, registry *Registry, credentials *airplay.CredentialStore, ptpAddress string) *Service {
-	receivers := cast.NewRegistryWithLogger(registry.logger)
+func NewService(ctx context.Context, db *sql.DB, logger *slog.Logger, credentials *airplay.CredentialStore, ptpAddress string) *Service {
+	registry := upnp.NewRegistryWithLogger(logger)
+	receivers := cast.NewRegistryWithLogger(logger)
 	s := &Service{
-		lifecycle: ctx, db: db, registry: registry, cast: receivers, airplayCredentials: credentials, clock: ptp.Client{Address: ptpAddress}, pendingPIN: make(map[string]*pinChallenge),
+		lifecycle: ctx, db: db, upnp: registry, cast: receivers, airplayCredentials: credentials, clock: ptp.Client{Address: ptpAddress}, pendingPIN: make(map[string]*pinChallenge),
 		protocols: map[string]*protocol{
-			apicontract.LANDeviceUPnP:    {registry: registry},
+			apicontract.LANDeviceUPnP:    {registry: upnpRegistry{registry}},
 			apicontract.LANDeviceCast:    {registry: castRegistry{receivers}},
-			apicontract.LANDeviceAirPlay: {registry: airplayRegistry{airplay.NewRegistryWithLogger(registry.logger)}},
+			apicontract.LANDeviceAirPlay: {registry: airplayRegistry{airplay.NewRegistryWithLogger(logger)}},
 		},
 	}
-	s.slim = slimproto.NewRegistry("", registry.logger, s.configureSlimPlayer)
+	s.slim = slimproto.NewRegistry("", logger, s.configureSlimPlayer)
 	s.protocols["slimproto"] = &protocol{registry: slimRegistry{s.slim}}
 	return s
 }
@@ -117,9 +120,9 @@ func (s *Service) startProtocols(ctx context.Context, settings Settings) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	targets := make(map[string][]ManualDevice)
+	targets := make(map[string][]lan.ManualDevice)
 	for _, d := range devices {
-		targets[d.Kind] = append(targets[d.Kind], ManualDevice{UDN: d.UDN, Address: d.Address})
+		targets[d.Kind] = append(targets[d.Kind], lan.ManualDevice{UDN: d.UDN, Address: d.Address})
 	}
 	var started []string
 	type cycle struct {
@@ -151,7 +154,7 @@ func (s *Service) stopProtocols(kinds []string) {
 	for _, kind := range kinds {
 		s.protocols[kind].ctx = nil
 	}
-	stopped := s.cancelOutputs(func(o *deviceOutput) bool { return slices.Contains(kinds, deviceKind(o.udn)) })
+	stopped := s.cancelOutputs(func(o *deviceOutput) bool { return slices.Contains(kinds, lan.DeviceKind(o.udn)) })
 	s.waitOutputsLocked(stopped)
 	for _, kind := range kinds {
 		p := s.protocols[kind]
@@ -236,18 +239,6 @@ func (s *Service) UpdateSettings(ctx context.Context, changes SettingsUpdate) (S
 	return after, err
 }
 
-func deviceKind(udn string) string {
-	if strings.HasPrefix(udn, "slim:") {
-		return "slimproto"
-	}
-	if strings.HasPrefix(udn, "airplay:") {
-		return "airplay"
-	}
-	if strings.HasPrefix(udn, "cast:") {
-		return "cast"
-	}
-	return "upnp"
-}
 func (s *Service) entries() []Entry {
 	var items []Entry
 	for _, p := range s.protocols {
@@ -321,7 +312,7 @@ func disabledProtocol(kind string) error {
 	if kind == "cast" {
 		return ErrCastDisabled
 	}
-	return ErrDisabled
+	return lan.ErrDisabled
 }
 
 func (s *Service) Add(ctx context.Context, kind, address string) (AdminDevice, error) {
@@ -351,7 +342,7 @@ func (s *Service) Add(ctx context.Context, kind, address string) (AdminDevice, e
 		return AdminDevice{}, disabledProtocol(kind)
 	}
 	if err != nil {
-		if errors.Is(err, ErrDeviceAddress) || errors.Is(err, cast.ErrAddress) || errors.Is(err, airplay.ErrAddress) {
+		if errors.Is(err, upnp.ErrDeviceAddress) || errors.Is(err, cast.ErrAddress) || errors.Is(err, airplay.ErrAddress) {
 			return AdminDevice{}, err
 		}
 		return AdminDevice{}, fmt.Errorf("%w: %w", ErrProbe, err)
@@ -382,7 +373,7 @@ func (s *Service) Remove(ctx context.Context, udn string) error {
 	if flow := s.pendingPIN[udn]; flow != nil {
 		flow.cancel()
 	}
-	s.protocols[deviceKind(udn)].registry.Forget(udn)
+	s.protocols[lan.DeviceKind(udn)].registry.Forget(udn)
 	return s.enforceGrants(ctx)
 }
 
@@ -441,7 +432,7 @@ func (s *Service) visibleLocked(ctx context.Context, actor identity.User, udn st
 	var entries []Entry
 	if udn == "" {
 		entries = s.entries()
-	} else if p := s.protocols[deviceKind(udn)]; p.ctx != nil {
+	} else if p := s.protocols[lan.DeviceKind(udn)]; p.ctx != nil {
 		if e, ok := p.registry.Lookup(udn); ok {
 			entries = []Entry{e}
 		}

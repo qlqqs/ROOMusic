@@ -1,14 +1,15 @@
-package upnp
+package devices
 
 import (
 	"context"
 
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
+	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 )
 
 type airplayRegistry struct{ *airplay.Registry }
 
-func (r airplayRegistry) Start(ctx context.Context, targets []ManualDevice) error {
+func (r airplayRegistry) Start(ctx context.Context, targets []lan.ManualDevice) error {
 	devices := make([]airplay.Device, 0, len(targets))
 	for _, t := range targets {
 		devices = append(devices, airplay.Device{Key: t.UDN, Address: t.Address})
@@ -21,8 +22,8 @@ func airplayDevice(d airplay.Device) Device {
 	return Device{
 		Kind: "airplay", UDN: d.Key, Name: d.Name, Model: d.Model,
 		Address: d.Address, LocalAddress: d.LocalAddress,
-		Capabilities: Capabilities{AirPlay: &d.Info, Pause: true, Volume: "number",
-			StreamFormats: []string{"alac"}, MaxSampleRate: 44100, MaxBitDepth: 16},
+		Capabilities: Capabilities{AirPlay: &d.Info, AudioCapabilities: lan.AudioCapabilities{Pause: true, Volume: "number",
+			StreamFormats: []string{"alac"}, MaxSampleRate: 44100, MaxBitDepth: 16}},
 	}
 }
 
