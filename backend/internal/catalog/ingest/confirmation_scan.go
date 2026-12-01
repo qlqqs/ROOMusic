@@ -1,0 +1,108 @@
+package ingest
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+)
+
+// ConfirmationFile 补充曲目表未记录的 CUE 文件、未读来源和变化中的成员。
+type ConfirmationFile struct {
+	Root      string `json:"root"`
+	Path      string `json:"path"`
+	Size      int64  `json:"size"`
+	Directory string `json:"directory"`
+	Unread    bool   `json:"unread"`
+	Moving    bool   `json:"moving"`
+	Tree      bool   `json:"tree"`
+	Scope     string `json:"scope"`
+}
+
+// ConfirmationScan 是扫描终态事务内核对成员签名所需的观察。Coverage 为 nil 表示完整根目录。
+type ConfirmationScan struct {
+	ID               string
+	RootIDs          []string
+	Succeeded        bool
+	Coverage         []byte
+	AffectedReleases []string
+	Files            []ConfirmationFile
+}
+
+// FinishScanConfirmation 在扫描收尾事务内比较成员签名并更新发行的确认状态。
+func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationScan) error {
+	if len(scan.RootIDs) == 0 {
+		return nil
+	}
+	if scan.Files == nil {
+		scan.Files = []ConfirmationFile{}
+	}
+	data, err := json.Marshal(scan.Files)
+	if err != nil {
+		return err
+	}
+	// 失败、取消的扫描只能撤销已有确认。缺失对账与确认共用扫描终态事务。
+	_, err = tx.ExecContext(ctx, `WITH extras AS MATERIALIZED (
+ SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(root uuid,path text,size bigint,directory text,unread bool,moving bool,tree bool,scope text)
+), files AS MATERIALIZED (
+ SELECT f.* FROM curation_scan_files f
+ WHERE f.release_id=ANY($6::uuid[]) OR EXISTS (SELECT 1 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=f.release_id
+   AND t.source_root_id=ANY($2::uuid[]) AND t.source_status='present'
+   AND t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$4::uuid))
+), held AS (
+ SELECT DISTINCT f.release_id,x.root AS root_id,x.path,x.size,x.moving
+ FROM extras x JOIN files f ON f.root_id=x.root
+ JOIN releases r ON r.id=f.release_id
+ WHERE x.unread AND (
+  f.path=x.path OR (x.tree AND starts_with(f.path,x.path||'/'))
+  OR (NOT x.tree AND x.directory<>'' AND r.candidate_kind IS DISTINCT FROM 'loose_unknown'
+    AND regexp_replace(f.path,'[^/]*$','')=x.directory||'/'))
+ UNION
+ SELECT DISTINCT m.release_id,x.root,x.path,x.size,x.moving
+ FROM extras x JOIN releases origin ON origin.source_root_id=x.root
+  AND origin.candidate_kind='strict_multidisc' AND x.scope='disc-parent:'||origin.relative_directory
+ JOIN media m ON COALESCE(m.origin_release_id,m.release_id)=origin.id
+ WHERE x.unread AND EXISTS (SELECT FROM files f WHERE f.release_id=m.release_id)
+), observations AS (
+ SELECT f.release_id,f.root_id,f.path,coalesce(x.size,f.size) AS size,
+   coalesce(x.unread OR x.moving,false) AS blocked,coalesce(x.moving,false) AS moved
+ FROM files f LEFT JOIN extras x ON x.root=f.root_id AND x.path=f.path
+ UNION ALL SELECT release_id,root_id,path,size,true,moving FROM held
+), members AS (
+ SELECT release_id, root_id,path,max(size) AS size,bool_or(blocked) AS blocked,bool_or(moved) AS moved
+ FROM observations GROUP BY release_id,root_id,path
+), signatures AS (
+ SELECT release_id,sha256(convert_to(jsonb_agg(jsonb_build_array(root_id,path,size)
+ ORDER BY root_id,path COLLATE "C",size)::text,'UTF8')) AS signature,bool_or(blocked) AS blocked,bool_or(moved) AS moved
+  ,bool_and(root_id=ANY($2::uuid[]) AND ($5::jsonb IS NULL OR ($5::jsonb->root_id::text) ? regexp_replace(path,'(^|/)[^/]*$',''))) AS covered
+ FROM members GROUP BY release_id
+),
+-- 迁移时只能取得父音频大小。按同一份成员和现存音频大小还原旧摘要，
+-- 仅当缺失的是 sheet 大小、其它证据完整相同时，才沿用已稳定的基线。
+legacy_cue AS (
+ SELECT f.release_id
+ FROM files f JOIN signatures s ON s.release_id=f.release_id JOIN releases r ON r.id=f.release_id
+ WHERE r.curation_confirmed AND r.curation_changed_at IS NULL AND NOT s.blocked
+   AND r.curation_member_signature<>s.signature
+ GROUP BY f.release_id,r.curation_member_signature
+ HAVING bool_or(f.size IS NULL AND right(lower(f.path),4)='.cue')
+    AND r.curation_member_signature=sha256(convert_to(jsonb_agg(jsonb_build_array(f.root_id,f.path,f.size)
+        ORDER BY f.root_id,f.path COLLATE "C",f.size)::text,'UTF8'))
+), updates AS (
+ SELECT r.id,
+  CASE WHEN $3 AND s.covered THEN s.signature ELSE r.curation_member_signature END AS signature,
+  CASE WHEN s.moved OR (l.release_id IS NULL AND r.curation_member_signature IS DISTINCT FROM s.signature AND ($3 OR r.curation_confirmed))
+       OR (s.blocked AND r.curation_confirmed) THEN now() ELSE r.curation_changed_at END AS changed_at,
+  ((s.covered OR r.curation_confirmed) AND NOT s.blocked AND (l.release_id IS NOT NULL OR r.curation_member_signature=s.signature) AND ($3 OR r.curation_confirmed)) IS TRUE AS confirmed
+ FROM signatures s JOIN releases r ON r.id=s.release_id LEFT JOIN legacy_cue l ON l.release_id=s.release_id
+)
+UPDATE releases r SET curation_member_signature=u.signature,curation_changed_at=u.changed_at,curation_confirmed=u.confirmed
+ FROM updates u WHERE r.id=u.id AND (r.curation_member_signature,r.curation_changed_at,r.curation_confirmed)
+ IS DISTINCT FROM (u.signature,u.changed_at,u.confirmed)`, string(data), scan.RootIDs, scan.Succeeded, scan.ID, scan.Coverage, scan.AffectedReleases)
+	if err != nil || !scan.Succeeded || len(scan.AffectedReleases) == 0 {
+		return err
+	}
+	// 失去最后一个成员的发行在本轮没有新签名，撤销旧确认。
+	_, err = tx.ExecContext(ctx, `UPDATE releases r SET curation_confirmed=false,curation_member_signature=NULL,curation_changed_at=now()
+		WHERE id=ANY($1::uuid[]) AND NOT EXISTS(SELECT FROM curation_scan_files f WHERE f.release_id=r.id)`, scan.AffectedReleases)
+	return err
+}

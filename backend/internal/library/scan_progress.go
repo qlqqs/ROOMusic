@@ -47,7 +47,7 @@ type scanFeedback struct {
 	completedWholeRoots       []registeredRoot
 	coverage                  []byte
 	affectedReleases          []string
-	observedFiles             map[scanFileKey]scanFileObservation
+	observedFiles             map[scanFileKey]ingest.ConfirmationFile
 	progress                  ScanProgress
 	root                      RootProgress
 	counts                    []rootCount

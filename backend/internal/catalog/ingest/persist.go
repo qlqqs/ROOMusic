@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"sort"
@@ -108,10 +109,7 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 			if !plan.MemberChanged {
 				continue
 			}
-			// 扫描中断前先撤销展示发行的已有确认。已在等待的发行由终态比较成员签名，
-			// 避免曲目表追平上轮实测大小时重新开始静默计时。
-			if _, err = tx.ExecContext(ctx, `UPDATE releases SET curation_confirmed=false,curation_changed_at=now()
- WHERE id=COALESCE(NULLIF($2,'')::uuid,$1::uuid) AND curation_confirmed`, releaseID, mergeTargetID); err != nil {
+			if err = invalidateMemberConfirmation(ctx, tx, cmp.Or(mergeTargetID, releaseID)); err != nil {
 				return "", err
 			}
 			break

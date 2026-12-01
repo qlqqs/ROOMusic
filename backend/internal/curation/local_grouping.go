@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -154,8 +155,7 @@ func requestGroupScan(ctx context.Context, tx *sql.Tx, g groupingState, immediat
 	for _, p := range g.Rows {
 		paths = append(paths, p.File)
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE releases SET curation_confirmed=false,curation_changed_at=CASE WHEN $3 THEN now()-interval '60 seconds' ELSE now() END WHERE id IN(SELECT release_id FROM curation_scan_files WHERE root_id=$1 AND path=ANY($2::text[]))`, g.Root, paths, immediate)
-	return err
+	return ingest.RequestGroupingConfirmation(ctx, tx, g.Root, paths, immediate)
 }
 func (w *Writer) writeLocalGrouping(ctx context.Context, s localSubmission, a localAlbum, plan localPlan, batch, conversation string) error {
 	source := Source{Kind: "model", Provider: plan.Provider, Basis: "依据本地文件推断归组与曲序"}
