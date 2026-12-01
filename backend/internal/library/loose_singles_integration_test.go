@@ -100,12 +100,12 @@ func TestPostgreSQLLooseSinglesGroupingUpgradeKeepsSmallestKey(t *testing.T) {
 	// 在隔离库里先按第 3 版归组，然后用现行规则增量重扫原文件。
 	ingestDir := filepath.Join("..", "catalog", "ingest")
 	versionPath := filepath.Join(ingestDir, "version.go")
-	organizerPath := filepath.Join(ingestDir, "organizer.go")
+	organizerPath := filepath.Join(ingestDir, "organizer_groups.go")
 	legacyOrganizer, err := os.ReadFile(organizerPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate := []byte("meta.kind == CandidateOrdinary && directoryLooseSingles(meta.scope, observations, filenameEvidence)")
+	gate := []byte("dir.kind == CandidateOrdinary && directoryLooseSingles(dir.scope, observations, filenameEvidence)")
 	if bytes.Count(legacyOrganizer, gate) != 1 {
 		t.Fatal("未找到可关闭的散曲归组条件")
 	}
