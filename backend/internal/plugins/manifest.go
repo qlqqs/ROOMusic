@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"regexp"
@@ -13,6 +14,8 @@ import (
 
 	"golang.org/x/net/http/httpguts"
 )
+
+const ABIVersion = 1
 
 type Manifest struct {
 	ID        string     `json:"id"`
@@ -63,8 +66,11 @@ func webURL(raw string) (*url.URL, bool) {
 
 func parseManifest(b []byte) (Manifest, error) {
 	var m Manifest
-	if !strict(b, &m) || !pluginID.MatchString(m.ID) || m.ABI != 1 || !label(m.Name, 160) || !label(m.Version, 64) || !label(m.Author, 160) {
-		return m, errors.New("清单标识、作者、版本、名称或 ABI 无效")
+	if !strict(b, &m) || !pluginID.MatchString(m.ID) || !label(m.Name, 160) || !label(m.Version, 64) || !label(m.Author, 160) {
+		return m, errors.New("清单标识、作者、版本或名称无效")
+	}
+	if m.ABI != ABIVersion {
+		return m, fmt.Errorf("插件 ABI %d 不受支持，当前需要 ABI %d", m.ABI, ABIVersion)
 	}
 	ups := map[string]bool{}
 	for _, up := range m.Upstreams {

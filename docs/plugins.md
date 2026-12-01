@@ -28,7 +28,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 
 ## ABI 1
 
-每个导出函数形式为 `() -> i32`。用 Extism PDK 读入 UTF-8 JSON、写出 UTF-8 JSON 并返回退出码。0 表示成功，1 表示没有匹配，2 表示稍后再试。其他退出码及 SetError 表示调用失败。成功返回的 JSON 最多 256 KiB。
+清单的 `abi` 必须为 `1`。每个导出函数的签名为 `() -> i32`，通过 Extism PDK 读写 UTF-8 JSON。五种能力都用 0 表示成功，1 表示没有匹配，2 表示稍后再试。其他退出码、`SetError` 或不符合字段定义的成功输出都会返回 `invalid_source_response`。调用超时单独报告。成功输出最多 256 KiB。
 
 | 导出函数 | 输入字段 | 成功输出字段 |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 | `cover_art` | `kind` 为 `release` 或 `release_group`，以及 `mbid,title,artist` | `url`、可选 `mime` |
 | `lyrics` | `title,artist,album,duration_seconds`，时长为整数 | `kind,text,source_url,external_id`，种类为 `synced` 或 `plain` |
 | `artist_image` | `mbid,name,wikidata`，未知条目号为空 | `url,source_url,external_id`，可选 `author,license,license_url` |
-| `artist_bio` | `mbid,name,lang`，第一版依次尝试 `zh` 与 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
+| `artist_bio` | `mbid,name,lang`，宿主依次尝试 `zh` 与 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
 | `track_search` | `title`，可选 `artist,album,duration_seconds,limit` | `total,items`，可选 `total_known,complete` |
 
 `artist_image` 和 `artist_bio` 也会按名字调用。此时 `mbid` 是空字符串，`name` 为本地艺人名，图片查询的 `wikidata` 同样为空。插件可用名字查询自身目录，无法确认时返回 1。
@@ -79,9 +79,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 
 具体发行、录音、发行组、作品和艺人各自持有来源内的编号，以及已知的公共编号。MusicBrainz 各类实体编号都用 `scheme: "musicbrainz"`，由所在对象区分指向。AcoustID 条目标识使用 `scheme: "acoustid"`，艺人对应的 Wikidata 条目使用 `scheme: "wikidata"`。编号值按原字符串传递，保留条码和目录号的前导零。多碟发行可用 `release.media[]` 返回每碟的摘要，`media_complete` 表示是否给齐了这些摘要。
 
-`raw` 可附单个上游条目的 JSON 对象，按编码字节最多 8 KiB。宿主将它作为本次调用的不透明附件，不用于判断、日志或模型输入。整次成功输出仍限 256 KiB。新的可选输出键可由较早的曲目搜索实现跳过。
-
-`track_search` 是 ABI 1 的新增能力。ROOMusic v0.8.6 及此前支持插件的版本在预检时拒绝声明它的整包，包括同时声明旧能力的包。新宿主可继续运行旧 ABI 1 插件。回退到旧宿主前，先卸载查歌包或换回只提供旧能力的版本。
+响应及嵌套对象只接受字段定义中列出的键。插件可在候选的 `raw` 对象中附带上游自定义字段，按编码字节最多 8 KiB。宿主将它作为本次调用的不透明附件，不用于判断、日志或模型输入。
 
 ## 宿主函数
 

@@ -20,7 +20,7 @@ func fixtureSource(t *testing.T, file, mock string, caps ...sources.Capability) 
 	wasm := buildPluginFixture(t, dir, file)
 	st := &Store{dir: filepath.Join(dir, "plugins"), engine: engine, mock: mock, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	m := Manifest{
-		ID: "validation", Name: "返回值校验夹具", Author: "ROOMusic", Version: "1", ABI: 1,
+		ID: "validation", Name: "返回值校验夹具", Author: "ROOMusic", Version: "1", ABI: ABIVersion,
 		Upstreams: []Upstream{{ID: "main", BaseURL: "https://fixture.invalid/catalog"}},
 	}
 	raw := fixtureJSON(t, m)
@@ -37,6 +37,18 @@ func fixtureSource(t *testing.T, file, mock string, caps ...sources.Capability) 
 		}
 	}
 	return p
+}
+
+func TestPluginImagesRequireDeclaredUpstream(t *testing.T) {
+	p := fixtureSource(t, "testdata/images.go", "", sources.CoverArt, sources.ArtistImageLookup)
+	target := sources.CoverTarget{Kind: "release", ID: "release-42", Title: "潮线以北", Artist: "纸屿"}
+	if covers, err := p.Covers(t.Context(), target); !errors.Is(err, sources.ErrInvalidResponse) || len(covers) != 0 {
+		t.Fatalf("未声明上游的封面应被拒绝，实际 %v，错误 %v", covers, err)
+	}
+	artist := sources.ArtistLinks{MBID: "artist-7", Name: "纸屿", WikidataID: "Q7"}
+	if image, err := p.ArtistImage(t.Context(), artist); !errors.Is(err, sources.ErrInvalidResponse) || image.ID != "" {
+		t.Fatalf("未声明上游的艺人图片应被拒绝，标识 %q，错误 %v", image.ID, err)
+	}
 }
 
 func TestPluginSourceValidatesResults(t *testing.T) {
@@ -81,7 +93,7 @@ func TestPluginSourceValidatesResults(t *testing.T) {
 		for _, title := range []string{"non_http", "long_url", "long_text", "many_lines", "long_id"} {
 			t.Run(title, func(t *testing.T) {
 				got, err := p.LyricsFor(t.Context(), sources.LyricsQuery{Title: title})
-				if !errors.Is(err, sources.ErrTryLater) || got.ID != "" || got.Plain != "" || got.Synced != "" {
+				if !errors.Is(err, sources.ErrInvalidResponse) || got.ID != "" || got.Plain != "" || got.Synced != "" {
 					t.Errorf("无效歌词应被拒绝，标识 %q，错误 %v", got.ID, err)
 				}
 			})
@@ -92,7 +104,7 @@ func TestPluginSourceValidatesResults(t *testing.T) {
 		}
 	})
 	t.Run("artist_bio", func(t *testing.T) {
-		if got, err := p.ArtistBio(t.Context(), sources.ArtistLinks{MBID: "non_http"}, "zh"); !errors.Is(err, sources.ErrTryLater) || got.Text != "" {
+		if got, err := p.ArtistBio(t.Context(), sources.ArtistLinks{MBID: "non_http"}, "zh"); !errors.Is(err, sources.ErrInvalidResponse) || got.Text != "" {
 			t.Errorf("非 HTTP(S) 来源的简介应被拒绝，标识 %q，错误 %v", got.ID, err)
 		}
 		got, err := p.ArtistBio(t.Context(), sources.ArtistLinks{MBID: "valid"}, "zh")

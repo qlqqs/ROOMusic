@@ -7,7 +7,7 @@ import { apiRequest, apiUpload, decode as d } from "../../../shared/api";
 export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search"] as const;
 
 const manifestDecoder = d.object({
-  abi: d.integer({ min: 1 }),
+  abi: d.literal(1),
   id: d.string({ min: 3, max: 40, pattern: /^[a-z0-9-]+$/ }),
   name: d.string({ min: 1, max: 200 }),
   author: d.string({ max: 200 }),
@@ -24,14 +24,13 @@ export const pluginPreviewDecoder = d.object({
 });
 export type PluginPreviewDTO = d.Infer<typeof pluginPreviewDecoder>;
 
-// disabled_reason：插件文件被改动（hash_changed）等原因自动停用；需要重新上传确认。
 export const installedPluginDecoder = d.object({
   manifest: manifestDecoder,
   capabilities: d.array(d.oneOf(PLUGIN_CAPABILITIES), { max: PLUGIN_CAPABILITIES.length }),
   sha256: d.string({ min: 64, max: 64, pattern: /^[0-9a-f]+$/ }),
   enabled: d.boolean(),
   installed_at: d.timestamp(),
-  disabled_reason: d.optional(d.nullable(d.string({ min: 1, max: 64 }))),
+  disabled_reason: d.optional(d.literal("hash_changed")),
 });
 export type InstalledPluginDTO = d.Infer<typeof installedPluginDecoder>;
 

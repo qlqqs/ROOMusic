@@ -234,6 +234,9 @@ func TestPostgreSQLPluginCuration(t *testing.T) {
 	requireAPIError(t, app.request(t, "GET", pluginAPIBase, nil, nil, nil), 401, "unauthorized")
 	requireAPIError(t, previewPluginRequest(t, app, member, archive), 403, "forbidden")
 	requireAPIError(t, previewPluginRequest(t, app, admin, []byte("bad package")), 400, "invalid_plugin")
+	invalidManifest := manifest
+	invalidManifest.ABI = plugins.ABIVersion + 1
+	requireAPIError(t, previewPluginRequest(t, app, admin, demoPluginArchive(t, invalidManifest, wasm)), 400, "invalid_plugin")
 	previewResponse, preview := previewDemoPlugin(t, app, admin, archive)
 	requirePluginSample(t, "preview", previewResponse)
 	confirm := map[string]string{"preview_token": preview.Token}

@@ -3,6 +3,7 @@
   "title": "ROOMusic ABI 1 曲目搜索成功响应",
   "description": "成功输出最多 256 KiB。external_id 最多 128 个 UTF-8 字节，URL 最多 2048 个 UTF-8 字节。items 的条数受本次查询的 limit 限制。",
   "type": "object",
+  "additionalProperties": false,
   "required": ["total", "items"],
   "properties": {
     "total": {"$ref": "#/$defs/count"},
@@ -36,6 +37,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["scheme", "value"],
         "properties": {
           "scheme": {"type": "string", "pattern": "^[a-z][a-z0-9._-]*$"},
@@ -47,6 +49,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["name"],
         "properties": {
           "name": {"$ref": "#/$defs/name"},
@@ -75,6 +78,7 @@
           "type": "array",
           "items": {
             "type": "object",
+            "additionalProperties": false,
             "required": ["kind", "url"],
             "properties": {"kind": {"$ref": "#/$defs/name"}, "url": {"$ref": "#/$defs/url"}, "lang": {"type": "string"}}
           }
@@ -82,18 +86,20 @@
         "identifiers": {"$ref": "#/$defs/identifiers"}
       }
     },
-    "artist_credits": {"type": "array", "items": {"$ref": "#/$defs/artist"}},
+    "artist_credits": {"type": "array", "items": {"$ref": "#/$defs/artist", "unevaluatedProperties": false}},
     "role_credits": {
       "type": "array",
       "items": {
         "allOf": [{"$ref": "#/$defs/artist"}],
         "type": "object",
+        "unevaluatedProperties": false,
         "required": ["role"],
         "properties": {"role": {"$ref": "#/$defs/name"}, "detail": {"type": "string"}}
       }
     },
     "recording": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
@@ -113,6 +119,7 @@
     },
     "work": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["title"],
       "properties": {
         "title": {"$ref": "#/$defs/name"},
@@ -123,7 +130,7 @@
         "movement_total": {"$ref": "#/$defs/count"},
         "catalogs": {
           "type": "array",
-          "items": {"type": "object", "required": ["number"], "properties": {"system": {"type": "string"}, "number": {"$ref": "#/$defs/name"}}}
+          "items": {"type": "object", "additionalProperties": false, "required": ["number"], "properties": {"system": {"type": "string"}, "number": {"$ref": "#/$defs/name"}}}
         },
         "role_credits": {"$ref": "#/$defs/role_credits"},
         "identifiers": {"$ref": "#/$defs/identifiers"}
@@ -131,6 +138,7 @@
     },
     "label": {
       "type": "object",
+      "additionalProperties": false,
       "anyOf": [
         {"required": ["name"], "properties": {"name": {"$ref": "#/$defs/name"}}},
         {"required": ["catalog_number"], "properties": {"catalog_number": {"$ref": "#/$defs/name"}}}
@@ -144,6 +152,7 @@
     },
     "medium": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["position"],
       "properties": {
         "position": {"type": "integer", "minimum": 1},
@@ -156,6 +165,7 @@
     },
     "group": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "title": {"type": "string"},
@@ -169,6 +179,7 @@
     },
     "release": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "edition": {"type": "string"},
         "country": {"type": "string"},
@@ -176,6 +187,7 @@
           "type": "array",
           "items": {
             "type": "object",
+            "additionalProperties": false,
             "anyOf": [
               {"required": ["country"], "properties": {"country": {"$ref": "#/$defs/name"}}},
               {"required": ["date"], "properties": {"date": {"minLength": 4}}}
@@ -216,6 +228,7 @@
     "artwork": {
       "allOf": [{"$ref": "#/$defs/attribution"}],
       "type": "object",
+      "unevaluatedProperties": false,
       "required": ["scope", "kind", "url"],
       "properties": {
         "scope": {"enum": ["track", "recording", "release", "release_group"]},
@@ -229,6 +242,7 @@
     "lyric_ref": {
       "allOf": [{"$ref": "#/$defs/attribution"}],
       "type": "object",
+      "unevaluatedProperties": false,
       "required": ["external_id", "source_url"],
       "properties": {
         "external_id": {"$ref": "#/$defs/required_id"},
@@ -240,6 +254,7 @@
     "evidence": {
       "allOf": [{"$ref": "#/$defs/attribution"}],
       "type": "object",
+      "unevaluatedProperties": false,
       "required": ["paths", "source_url"],
       "properties": {
         "paths": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^/"}},
@@ -248,6 +263,7 @@
     },
     "item": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["external_id", "title", "artists", "source_url"],
       "properties": {
         "external_id": {"$ref": "#/$defs/required_id"},

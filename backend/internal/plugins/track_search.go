@@ -43,17 +43,17 @@ func (p *Source) decodeTrackSearch(raw []byte, limit int) (sources.TrackSearchRe
 		return sources.TrackSearchResult{}, false
 	}
 	d := trackDecoder{source: p}
-	obj := d.object(raw)
-	entries := trackValue[[]json.RawMessage](&d, obj["items"])
+	obj := trackValue[trackObject](&d, raw)
+	entries := trackValue[[]json.RawMessage](&d, obj.take("items"))
 	result := sources.TrackSearchResult{
-		Total: d.count(obj["total"]), TotalKnown: d.boolean(obj["total_known"]), Complete: d.boolean(obj["complete"]),
+		Total: d.count(obj.take("total")), TotalKnown: d.boolean(obj.take("total_known")), Complete: d.boolean(obj.take("complete")),
 	}
-	if d.invalid || len(entries) == 0 || len(entries) > limit || result.Total < len(entries) {
+	if d.invalid || len(obj) != 0 || len(entries) == 0 || len(entries) > limit || result.Total < len(entries) {
 		return sources.TrackSearchResult{}, false
 	}
 	result.Items = make([]sources.TrackCandidate, len(entries))
 	for i, v := range entries {
-		result.Items[i] = d.candidate(v)
+		result.Items[i] = readTrackObject(&d, v, d.candidate)
 		if d.invalid {
 			return sources.TrackSearchResult{}, false
 		}
@@ -61,13 +61,19 @@ func (p *Source) decodeTrackSearch(raw []byte, limit int) (sources.TrackSearchRe
 	return result, true
 }
 
-// 只读取合同定义的键。缺键保留零值，已出现的键按其类型校验，任一错误使整次响应无效。
 type trackDecoder struct {
 	source  *Source
 	invalid bool
 }
 
 type trackObject map[string]json.RawMessage
+
+// 取过的字段从对象移除，解码结束时剩余的键都是未声明字段。
+func (obj trackObject) take(key string) json.RawMessage {
+	value := obj[key]
+	delete(obj, key)
+	return value
+}
 
 func trackValue[T any](d *trackDecoder, raw json.RawMessage) T {
 	var v T
@@ -77,8 +83,13 @@ func trackValue[T any](d *trackDecoder, raw json.RawMessage) T {
 	return v
 }
 
-func (d *trackDecoder) object(raw json.RawMessage) trackObject {
-	return trackValue[trackObject](d, raw)
+func readTrackObject[T any](d *trackDecoder, raw json.RawMessage, decode func(trackObject) T) T {
+	obj := trackValue[trackObject](d, raw)
+	value := decode(obj)
+	if len(obj) != 0 {
+		d.invalid = true
+	}
+	return value
 }
 
 func trackList[T any](d *trackDecoder, raw json.RawMessage, item func(json.RawMessage) T) []T {
@@ -93,11 +104,15 @@ func trackList[T any](d *trackDecoder, raw json.RawMessage, item func(json.RawMe
 	return items
 }
 
-func trackOptional[T any](raw json.RawMessage, decode func(json.RawMessage) T) *T {
+func trackObjects[T any](d *trackDecoder, raw json.RawMessage, decode func(trackObject) T) []T {
+	return trackList(d, raw, func(item json.RawMessage) T { return readTrackObject(d, item, decode) })
+}
+
+func trackOptional[T any](d *trackDecoder, raw json.RawMessage, decode func(trackObject) T) *T {
 	if raw == nil {
 		return nil
 	}
-	v := decode(raw)
+	v := readTrackObject(d, raw, decode)
 	return &v
 }
 

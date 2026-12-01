@@ -2,8 +2,11 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -23,8 +26,8 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 	result := func(items ...map[string]any) string {
 		return string(fixtureJSON(t, map[string]any{"total": len(items), "items": items}))
 	}
-	t.Run("extensions_and_repeated_items", func(t *testing.T) {
-		v := item(map[string]any{"source": "冒名来源", "future_metadata": map[string]any{"x": nil}, "raw": map[string]any{"note": nil}})
+	t.Run("raw_and_repeated_items", func(t *testing.T) {
+		v := item(map[string]any{"raw": map[string]any{"note": nil}})
 		got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "默认条数", Album: result(v, v)})
 		if err != nil || len(got.Items) != 2 || got.Items[0].Source != "plugin:validation" || got.Items[0].ExternalID != got.Items[1].ExternalID || got.TotalKnown != nil || string(got.Items[0].Raw) != `{"note":null}` {
 			t.Fatalf("重复项、来源或可选资料有误：%+v，错误 %v", got, err)
@@ -35,6 +38,9 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 		extra map[string]any
 	}{
 		{"missing_title", map[string]any{"title": " "}},
+		{"host_owned_source", map[string]any{"source": "other"}},
+		{"unknown_item_field", map[string]any{"extra": "value"}},
+		{"unknown_nested_field", map[string]any{"recording": map[string]any{"extra": true}}},
 		{"null_known_field", map[string]any{"recording": map[string]any{"live": nil}}},
 		{"wrong_duration_type", map[string]any{"duration_ms": "180427"}},
 		{"misaligned_artists", map[string]any{"artist_ids": []string{"a", "b"}}},
@@ -60,6 +66,7 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 		{"high_limit", sources.TrackSearchQuery{Title: "查询", Limit: &above}, sources.ErrInvalidQuery},
 		{"negative_duration", sources.TrackSearchQuery{Title: "查询", DurationSeconds: -1}, sources.ErrInvalidQuery},
 		{"result_count", sources.TrackSearchQuery{Title: "查询", Limit: &one, Album: result(item(nil), item(nil))}, sources.ErrInvalidResponse},
+		{"unknown_result_field", sources.TrackSearchQuery{Title: "查询", Album: string(fixtureJSON(t, map[string]any{"total": 1, "items": []any{item(nil)}, "extra": true}))}, sources.ErrInvalidResponse},
 		{"no_match", sources.TrackSearchQuery{Title: "无匹配"}, sources.ErrNotFound},
 		{"retry", sources.TrackSearchQuery{Title: "稍后再试"}, sources.ErrTryLater},
 		{"guest_error", sources.TrackSearchQuery{Title: "调用失败"}, sources.ErrInvalidResponse},
@@ -70,6 +77,27 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 				t.Fatalf("读取 %d 项，错误 %v，预期 %v", len(got.Items), err, tc.want)
 			}
 		})
+	}
+}
+
+func TestTrackSearchDocumentedResponse(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/plugins/track-search.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want sources.TrackSearchResult
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	p := Source{
+		Metadata:  Metadata{Manifest: Manifest{ID: "catalog"}},
+		upstreams: map[string]*endpoint{"main": {Upstream: Upstream{BaseURL: "https://catalog.example.org"}}},
+	}
+	for i := range want.Items {
+		want.Items[i].Source = "plugin:catalog"
+	}
+	if got, ok := p.decodeTrackSearch(raw, 10); !ok || !reflect.DeepEqual(got, want) {
+		t.Fatal("文档中的候选及其嵌套资料应能完整读回")
 	}
 }
 

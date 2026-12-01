@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -160,7 +159,7 @@ func (p *Source) image(ctx context.Context, raw string) ([]byte, error) {
 func (p *Source) imageEndpoint(raw string) (*endpoint, string, map[string]string, error) {
 	u, ok := webURL(raw)
 	if !ok || !safePath(u.EscapedPath()) {
-		return nil, "", nil, sources.ErrUnavailable
+		return nil, "", nil, sources.ErrInvalidResponse
 	}
 	// 地址先匹配声明的原始基础地址，再应用 mock 替换。重叠的前缀取最长者。
 	var selected *endpoint
@@ -174,12 +173,12 @@ func (p *Source) imageEndpoint(raw string) (*endpoint, string, map[string]string
 		}
 	}
 	if selected == nil {
-		return nil, "", nil, sources.ErrUnavailable
+		return nil, "", nil, sources.ErrInvalidResponse
 	}
 	query := map[string]string{}
 	for k, v := range u.Query() {
 		if len(v) != 1 {
-			return nil, "", nil, errors.New("图片地址含重复查询参数")
+			return nil, "", nil, sources.ErrInvalidResponse
 		}
 		query[k] = v[0]
 	}

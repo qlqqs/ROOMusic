@@ -68,11 +68,11 @@ type Source struct {
 	upstreams              map[string]*endpoint
 }
 
-var abi1Capabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch}
+var supportedCapabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch}
 
 func openEngine(cacheDir string, logger *slog.Logger) (*runtime.Engine, error) {
-	names := make([]string, len(abi1Capabilities))
-	for i, capability := range abi1Capabilities {
+	names := make([]string, len(supportedCapabilities))
+	for i, capability := range supportedCapabilities {
 		names[i] = string(capability)
 	}
 	return runtime.New(cacheDir, logger, names...)
@@ -106,7 +106,7 @@ func Open(ctx context.Context, db *sql.DB, data, mock string, logger *slog.Logge
 		var reason string
 		err = rows.Scan(&raw, &caps, &p.SHA256, &p.wasmHash, &p.manifestHash, &p.installedAt, &reason)
 		if err == nil {
-			err = json.Unmarshal(raw, &p.Manifest)
+			p.Manifest, err = parseManifest(raw)
 		}
 		if err == nil {
 			err = json.Unmarshal(caps, &p.Capabilities)
@@ -185,8 +185,8 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 	}
 	declared := make(map[sources.Capability]bool, len(desc.Capabilities))
 	for _, c := range desc.Capabilities {
-		if !slices.Contains(abi1Capabilities, c) {
-			return Preview{}, fmt.Errorf("%w：describe 声明了 ABI 1 不支持的能力 %q", ErrInvalid, c)
+		if !slices.Contains(supportedCapabilities, c) {
+			return Preview{}, fmt.Errorf("%w：describe 声明了不支持的能力 %q", ErrInvalid, c)
 		}
 		if declared[c] {
 			return Preview{}, fmt.Errorf("%w：describe 重复声明能力 %q", ErrInvalid, c)
@@ -197,7 +197,7 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 		declared[c] = true
 	}
 	var exports []sources.Capability
-	for _, c := range abi1Capabilities {
+	for _, c := range supportedCapabilities {
 		if res.Exports[string(c)] {
 			if !declared[c] {
 				return Preview{}, fmt.Errorf("%w：模块导出了能力 %q，但 describe 未声明该能力", ErrInvalid, c)

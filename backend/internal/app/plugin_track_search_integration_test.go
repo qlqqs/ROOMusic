@@ -207,7 +207,7 @@ func TestPostgreSQLPluginTrackSearch(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLPluginLegacyImages(t *testing.T) {
+func TestPostgreSQLPluginImages(t *testing.T) {
 	const id = "plugin:image-fixture"
 	const prefix = "/plugins/image-fixture/main/"
 	var requests atomic.Int32
@@ -218,8 +218,8 @@ func TestPostgreSQLPluginLegacyImages(t *testing.T) {
 	}))
 	defer server.Close()
 	h := newPluginTestHost(t, server.URL)
-	wasm := runtimetest.Build(t, filepath.Join(h.dataDirectory, "plugins"), "../../plugins/examples/lyrics-demo", "../plugins/testdata/legacy_images.go")
-	manifest := plugins.Manifest{ID: "image-fixture", Name: "旧版图片源", Author: "ROOMusic", Version: "1", ABI: 1,
+	wasm := runtimetest.Build(t, filepath.Join(h.dataDirectory, "plugins"), "../../plugins/examples/lyrics-demo", "../plugins/testdata/images.go")
+	manifest := plugins.Manifest{ID: "image-fixture", Name: "测试图片源", Author: "ROOMusic", Version: "1", ABI: plugins.ABIVersion,
 		Upstreams: []plugins.Upstream{{ID: "main", BaseURL: "https://images.example.org/art"}}}
 	h.install(t, manifest, wasm, sources.CoverArt, sources.ArtistImageLookup)
 	h.enable(t, id, true)
@@ -238,11 +238,11 @@ func TestPostgreSQLPluginLegacyImages(t *testing.T) {
 	links := sources.ArtistLinks{MBID: "artist-7", Name: "纸屿", WikidataID: "Q7"}
 	cover, err := covers.FrontCover(ctx, target)
 	if err != nil || !cover.Image.Front || cover.Image.URL != "https://images.example.org/art/cover.png" {
-		t.Fatalf("旧版封面结果有误 %+v，错误 %v", cover.Image, err)
+		t.Fatalf("封面结果有误 %+v，错误 %v", cover.Image, err)
 	}
 	artist, err := artists.ArtistImage(ctx, links)
 	if err != nil || artist.Source != id || artist.ID != "portrait-7" || artist.Author != "纸屿" {
-		t.Fatalf("旧版艺人图片结果有误 %+v，错误 %v", artist.Attribution, err)
+		t.Fatalf("艺人图片结果有误 %+v，错误 %v", artist.Attribution, err)
 	}
 	for name, got := range map[string][]byte{"cover.png": cover.Data, "artist-portrait.png": artist.Data} {
 		want, err := os.ReadFile(filepath.Join("../upstreammock/testdata", name))

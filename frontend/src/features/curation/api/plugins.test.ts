@@ -11,6 +11,7 @@ it("预检保留令牌、清单与完整指纹，拒绝缺少令牌、无效指�
   expect(decodePluginPreview(sample)).toStrictEqual(sample);
   for (const input of [
     without(sample, ["preview_token"]),
+    withValue(sample, ["manifest", "abi"], 2),
     withValue(sample, ["sha256"], "cf813b55b3a5"),
     withValue(sample, ["capabilities", 0], "release_lookup"),
     withValue(sample, ["manifest", "upstreams", 0, "base_url"], null),
@@ -26,15 +27,16 @@ it("安装保留默认停用状态，拒绝无效的状态和安装时间", () =
   }
 });
 
-it("列表接受空列表与缺省、空值、hash_changed 停用原因，拒绝不合法的原因", () => {
+it("列表的停用原因只在文件被改动时出现", () => {
   const list = sampleBody("plugins/list");
   const changed = sampleBody("plugins/hash-changed");
-  const explicitlyNull = withValue(changed, ["items", 0, "disabled_reason"], null);
-  for (const input of [{ items: [] }, list, changed, explicitlyNull]) {
+  for (const input of [{ items: [] }, list, changed]) {
     expect(decodeInstalledPlugins(input)).toStrictEqual(input);
   }
   expect(decodeInstalledPlugins(changed).items[0]?.disabled_reason).toBe("hash_changed");
-  expect(() => decodeInstalledPlugins(withValue(changed, ["items", 0, "disabled_reason"], false))).toThrow(d.DecodeError);
+  for (const reason of [null, false, "unknown"]) {
+    expect(() => decodeInstalledPlugins(withValue(changed, ["items", 0, "disabled_reason"], reason))).toThrow(d.DecodeError);
+  }
 });
 
 it("删除接口将无响应体的 204 解码为 null", async () => {

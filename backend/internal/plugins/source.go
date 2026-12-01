@@ -66,7 +66,7 @@ func (p *Source) callDecoded(ctx context.Context, name string, input any, decode
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if name == string(sources.TrackSearch) && errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	if err == nil {
@@ -86,10 +86,7 @@ func (p *Source) callDecoded(ctx context.Context, name string, input any, decode
 
 func (p *Source) invalid(ctx context.Context, name string) error {
 	p.store.logger.WarnContext(ctx, "插件调用失败或返回值无效", "plugin", p.Manifest.ID, "function", name)
-	if name == string(sources.TrackSearch) {
-		return sources.ErrInvalidResponse
-	}
-	return sources.ErrTryLater
+	return sources.ErrInvalidResponse
 }
 
 func (p *Source) Covers(ctx context.Context, t sources.CoverTarget) ([]sources.CoverImage, error) {
@@ -101,7 +98,7 @@ func (p *Source) Covers(ctx context.Context, t sources.CoverTarget) ([]sources.C
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := webURL(r.URL); !ok || len(r.MIME) > 128 {
+	if _, _, _, err := p.imageEndpoint(r.URL); err != nil || len(r.MIME) > 128 {
 		return nil, p.invalid(ctx, "cover_art")
 	}
 	return []sources.CoverImage{{ID: sources.ImageURLID(r.URL), URL: r.URL, Front: true}}, nil
@@ -182,7 +179,10 @@ func (p *Source) ArtistImage(ctx context.Context, l sources.ArtistLinks) (source
 	}
 	c.Author = sources.PlainText(r.Author)
 	b, err := p.image(ctx, r.URL)
-	return sources.ArtistImage{ID: r.ID, Attribution: c, Data: b}, err
+	if err != nil {
+		return sources.ArtistImage{}, err
+	}
+	return sources.ArtistImage{ID: r.ID, Attribution: c, Data: b}, nil
 }
 
 func (p *Source) ArtistBio(ctx context.Context, l sources.ArtistLinks, lang string) (sources.ArtistBio, error) {
