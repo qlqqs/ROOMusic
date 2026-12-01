@@ -14,7 +14,6 @@ import (
 	"time"
 
 	extism "github.com/extism/go-sdk"
-	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -24,18 +23,15 @@ const Timeout = 10 * time.Second
 // 来宾模块与 Extism 的交换区各有一份线性内存，共享 64 MiB 预算。
 const pagesPerMemory = 512
 
-func ABI1Capabilities() []sources.Capability {
-	return []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch}
-}
-
 var ErrExport = errors.New("插件 ABI 导出无效")
 
 type Engine struct {
-	config wazero.RuntimeConfig
-	cache  wazero.CompilationCache
-	logger *slog.Logger
-	mu     sync.Mutex
-	slots  map[string]*quota
+	exportNames []string
+	config      wazero.RuntimeConfig
+	cache       wazero.CompilationCache
+	logger      *slog.Logger
+	mu          sync.Mutex
+	slots       map[string]*quota
 }
 
 type quota struct {
@@ -50,7 +46,7 @@ type Result struct {
 	Exports map[string]bool
 }
 
-func New(dir string, logger *slog.Logger) (*Engine, error) {
+func New(dir string, logger *slog.Logger, optionalExports ...string) (*Engine, error) {
 	if _, ok := os.LookupEnv("EXTISM_ENABLE_WASI_OUTPUT"); ok {
 		return nil, errors.New("插件沙箱要求取消 EXTISM_ENABLE_WASI_OUTPUT")
 	}
@@ -60,7 +56,13 @@ func New(dir string, logger *slog.Logger) (*Engine, error) {
 	}
 	config, mode := engineConfig()
 	logger.Info("插件运行时已就绪", "mode", mode, "cache", "plugins/.cache")
-	return &Engine{config: config.WithCompilationCache(cache).WithMemoryLimitPages(pagesPerMemory).WithCloseOnContextDone(true), cache: cache, logger: logger, slots: make(map[string]*quota)}, nil
+	return &Engine{
+		exportNames: append([]string{"describe"}, optionalExports...),
+		config:      config.WithCompilationCache(cache).WithMemoryLimitPages(pagesPerMemory).WithCloseOnContextDone(true),
+		cache:       cache,
+		logger:      logger,
+		slots:       make(map[string]*quota),
+	}, nil
 }
 
 // 显式探测当前系统的可执行内存权限，编译器不可用时选择解释器。
@@ -116,8 +118,7 @@ func (e *Engine) exports(ctx context.Context, wasm []byte) (map[string]bool, err
 	if functions["describe"] == nil {
 		return nil, fmt.Errorf("%w：插件缺少 describe", ErrExport)
 	}
-	for _, export := range append(ABI1Capabilities(), "describe") {
-		name := string(export)
+	for _, name := range e.exportNames {
 		def := functions[name]
 		if def == nil {
 			continue

@@ -68,6 +68,16 @@ type Source struct {
 	upstreams              map[string]*endpoint
 }
 
+var abi1Capabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch}
+
+func openEngine(cacheDir string, logger *slog.Logger) (*runtime.Engine, error) {
+	names := make([]string, len(abi1Capabilities))
+	for i, capability := range abi1Capabilities {
+		names[i] = string(capability)
+	}
+	return runtime.New(cacheDir, logger, names...)
+}
+
 func Open(ctx context.Context, db *sql.DB, data, mock string, logger *slog.Logger, keys func(context.Context, string) (map[string]string, error), changed func([]*Source)) (*Store, error) {
 	s := &Store{db: db, dir: filepath.Join(data, "plugins"), mock: mock, logger: logger, keys: keys, previews: map[string]pending{}, changed: changed}
 	if err := os.MkdirAll(s.dir, 0700); err != nil {
@@ -80,7 +90,7 @@ func Open(ctx context.Context, db *sql.DB, data, mock string, logger *slog.Logge
 	if err := os.Mkdir(filepath.Join(s.dir, ".preview"), 0700); err != nil {
 		return nil, err
 	}
-	engine, err := runtime.New(filepath.Join(s.dir, ".cache"), logger)
+	engine, err := openEngine(filepath.Join(s.dir, ".cache"), logger)
 	if err != nil {
 		return nil, err
 	}
@@ -174,9 +184,8 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 		return Preview{}, errors.Join(ErrInvalid, errors.New("describe 调用或能力列表无效"))
 	}
 	declared := make(map[sources.Capability]bool, len(desc.Capabilities))
-	capabilities := runtime.ABI1Capabilities()
 	for _, c := range desc.Capabilities {
-		if !slices.Contains(capabilities, c) {
+		if !slices.Contains(abi1Capabilities, c) {
 			return Preview{}, fmt.Errorf("%w：describe 声明了 ABI 1 不支持的能力 %q", ErrInvalid, c)
 		}
 		if declared[c] {
@@ -188,7 +197,7 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 		declared[c] = true
 	}
 	var exports []sources.Capability
-	for _, c := range capabilities {
+	for _, c := range abi1Capabilities {
 		if res.Exports[string(c)] {
 			if !declared[c] {
 				return Preview{}, fmt.Errorf("%w：模块导出了能力 %q，但 describe 未声明该能力", ErrInvalid, c)
