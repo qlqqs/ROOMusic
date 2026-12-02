@@ -25,8 +25,8 @@
 - 每组必有 `name` 和至少一个文件。命名组的路径以该组名加斜线开头。零散文件组以 null 表示，一批最多一组，每个路径只有文件名。零字节文件发送 offset=0 的空 PUT。
 - 路径在所选根内，以斜线分隔，每段最多 255 字节，全长最多 1024 字节。拒绝绝对路径、反斜线、空段、隐藏段（含点和双点）、控制字符。组名不可重复，全批文件路径不可重复，文件不可同时作为父目录。大小必填、非负，批次总大小使用 int64。
 - 扩展名忽略大小写。音频复用扫描器的支持及候选格式；附件复用附件扩展名表，另接受 lrc、cue、log。其他格式拒绝。
-- 完整批次字段为 `id,status,root_id,root_name,created_at,updated_at,finished_at,scan_id,scan_status,folders`。每组含 `id,name,status,track_count,total_bytes,files`。每个文件含 `id,relative_path,size,received,state,error`。删除登记根后，`root_id`、`root_name` 均为 null。未结束时 `finished_at` 为 null。
-- 最近上传按创建时间及 ID 倒序，含全部批次字段（除 folders）及 `folder_names,loose_count,track_count,failed_count,skipped_count`。名称列表按清单顺序排，仅零散文件时为空数组。零散计数含组内附件，曲目数只算音频，总字节数含附件。失败数、跳过数按对应文件状态计。
+- 完整批次字段为 `id,status,root_id,root_name,created_at,updated_at,finished_at,scan_id,scan_status,folders`。每组含 `id,name,status,track_count,total_bytes,files`，其中 `track_count` 为组内清单音频数，`total_bytes` 含附件。每个文件含 `id,relative_path,size,received,state,error`。删除登记根后，`root_id`、`root_name` 均为 null。未结束时 `finished_at` 为 null。
+- 最近上传按创建时间及 ID 倒序，含全部批次字段（除 folders）及 `folder_names,loose_count,track_count,failed_count,skipped_count`。名称列表按清单顺序排，仅零散文件时为空数组。`track_count` 只统计本批 `state=published` 的音频文件。零散计数含组内附件，失败数、跳过数按对应文件状态计。
 - `scan_id` 和 `scan_status` 在没有关联扫描时均为 null。关联后使用扫描本身的状态：running、succeeded、incomplete、failed 或 canceled。
 
 ## 状态与持久化

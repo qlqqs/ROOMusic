@@ -78,10 +78,10 @@ func TestPostgreSQLAdminMusicUploadMigrationRoundTrip(t *testing.T) {
 	batchID, folderID := uuid.New(), uuid.New()
 	mustExec(t, app, "INSERT INTO upload_batches(id,created_by,root_id,root_path) VALUES($1,$2,$3,'/synthetic/removed')", batchID, admin.id, uploadRootID)
 	mustExec(t, app, "INSERT INTO upload_folders(id,batch_id,name,position,track_count,total_bytes) VALUES($1,$2,NULL,0,1,4)", folderID, batchID)
-	mustExec(t, app, "INSERT INTO upload_files(id,folder_id,relative_path,size) VALUES($1,$2,'01.flac',4)", uuid.New(), folderID)
+	mustExec(t, app, "INSERT INTO upload_files(id,folder_id,relative_path,size,is_audio) VALUES($1,$2,'01.flac',4,true)", uuid.New(), folderID)
 	mustExec(t, app, "DELETE FROM library_roots WHERE id=$1", uploadRootID)
 	if got := countRows(t, app, `SELECT count(*) FROM upload_batches b JOIN upload_folders d ON d.batch_id=b.id JOIN upload_files f ON f.folder_id=d.id
-		WHERE b.id=$1 AND b.root_id IS NULL AND b.root_path='/synthetic/removed' AND d.name IS NULL AND f.relative_path='01.flac'`, batchID); got != 1 {
+		WHERE b.id=$1 AND b.root_id IS NULL AND b.root_path='/synthetic/removed' AND d.name IS NULL AND f.relative_path='01.flac' AND f.is_audio`, batchID); got != 1 {
 		t.Fatal("删除目录后应保留批次原路径和零散文件组，并清空目录外键")
 	}
 

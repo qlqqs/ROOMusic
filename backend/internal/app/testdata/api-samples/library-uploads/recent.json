@@ -14,7 +14,7 @@
         "scan_status": null,
         "skipped_count": 0,
         "status": "cancelled",
-        "track_count": 1,
+        "track_count": 0,
         "updated_at": "2026-01-01T00:00:07Z"
       },
       {
@@ -32,7 +32,7 @@
         "scan_status": null,
         "skipped_count": 0,
         "status": "interrupted",
-        "track_count": 2,
+        "track_count": 0,
         "updated_at": "2026-01-01T00:00:05Z"
       },
       {
@@ -50,7 +50,7 @@
         "scan_status": null,
         "skipped_count": 0,
         "status": "finished",
-        "track_count": 1,
+        "track_count": 0,
         "updated_at": "2026-01-01T00:00:03Z"
       },
       {
@@ -68,7 +68,7 @@
         "scan_status": "succeeded",
         "skipped_count": 1,
         "status": "finished",
-        "track_count": 2,
+        "track_count": 1,
         "updated_at": "2026-01-01T00:00:01Z"
       }
     ],

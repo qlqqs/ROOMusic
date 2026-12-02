@@ -40,11 +40,15 @@ func TestPostgreSQLAdminMusicUpload(t *testing.T) {
 	for i := range paths {
 		audio[i] = uploadTestAudio(t, byte(i+1), "Uploaded Track "+strconv.Itoa(i+1))
 	}
+	const samePath, skippedPath = "same.flac", "skipped.flac"
+	sameAudio := uploadTestAudio(t, 5, "Already Present")
+	existingAudio := uploadTestAudio(t, 6, "Keep Existing")
 	manifest := uploadManifest(root, "Album", paths[0], len(audio[0]))
 	manifest.Folders[0].Files = append(manifest.Folders[0].Files,
 		upload.FileInput{RelativePath: paths[1], Size: int64(len(audio[1]))}, upload.FileInput{RelativePath: "Album/cover.log", Size: 4})
 	manifest.Folders = append(manifest.Folders, upload.FolderInput{Files: []upload.FileInput{
 		{RelativePath: paths[2], Size: int64(len(audio[2]))}, {RelativePath: paths[3], Size: int64(len(audio[3]))}, {RelativePath: "notes.lrc", Size: 0},
+		{RelativePath: samePath, Size: int64(len(sameAudio))}, {RelativePath: skippedPath, Size: int64(len(sameAudio))},
 	}})
 	member := f.app.createUser(t, "user")
 	for _, method := range []string{"GET", "POST"} {
@@ -53,13 +57,16 @@ func TestPostgreSQLAdminMusicUpload(t *testing.T) {
 	requireAPIError(t, f.app.request(t, "GET", uploadAPI+"/targets", nil, &member, nil), http.StatusForbidden, "forbidden")
 
 	writeUploadTestFile(t, filepath.Join(base, "Album/cover.log"), []byte("keep"))
+	writeUploadTestFile(t, filepath.Join(base, samePath), sameAudio)
+	writeUploadTestFile(t, filepath.Join(base, skippedPath), existingAudio)
 	writeSyntheticTrack(t, filepath.Join(base, "unrelated.flac"), 20, "TITLE=Unrelated Top")
 	writeSyntheticTrack(t, filepath.Join(base, "Other/unrelated.flac"), 21, "TITLE=Unrelated Subtree")
 	created := f.create(manifest)
 	if created.RootID == nil || *created.RootID != root || created.RootName == nil || *created.RootName != "album-library" ||
 		created.FinishedAt != nil || len(created.Folders) != 2 || created.Folders[0].Name == nil || *created.Folders[0].Name != "Album" ||
-		created.Folders[1].Name != nil || created.Folders[0].TrackCount != 2 || created.Folders[1].TrackCount != 2 ||
-		created.Folders[0].TotalBytes != int64(len(audio[0])+len(audio[1])+4) || created.Folders[1].TotalBytes != int64(len(audio[2])+len(audio[3])) {
+		created.Folders[1].Name != nil || created.Folders[0].TrackCount != 2 || created.Folders[1].TrackCount != 4 ||
+		created.Folders[0].TotalBytes != int64(len(audio[0])+len(audio[1])+4) ||
+		created.Folders[1].TotalBytes != int64(len(audio[2])+len(audio[3])+2*len(sameAudio)) {
 		t.Fatalf("混合清单不符：%+v", created)
 	}
 	first := created.Folders[0].Files[0]
@@ -85,7 +92,10 @@ func TestPostgreSQLAdminMusicUpload(t *testing.T) {
 		f.put(created.ID, file, 0, audio[i+2][:10], "pending")
 		f.put(created.ID, file, 10, audio[i+2][10:], "staged")
 	}
-	zero := created.Folders[1].Files[2]
+	looseFiles := created.Folders[1].Files
+	f.put(created.ID, looseFiles[3], 0, sameAudio, "same")
+	f.put(created.ID, looseFiles[4], 0, sameAudio, "skipped")
+	zero := looseFiles[2]
 	f.put(created.ID, zero, 0, nil, "published")
 	f.put(created.ID, zero, 0, nil, "published")
 	f.put(created.ID, first, int64(len(audio[0])), nil, "published")
@@ -94,8 +104,13 @@ func TestPostgreSQLAdminMusicUpload(t *testing.T) {
 	}
 	requireUploadBytes(t, filepath.Join(base, "notes.lrc"), nil)
 	requireUploadBytes(t, filepath.Join(base, "Album/cover.log"), []byte("keep"))
+	requireUploadBytes(t, filepath.Join(base, samePath), sameAudio)
+	requireUploadBytes(t, filepath.Join(base, skippedPath), existingAudio)
 	requireUploadAbsent(t, filepath.Join(base, ".roomusic-staging"))
 	finished := f.finishedScan(created.ID)
+	if len(finished.Folders) != 2 || finished.Folders[0].TrackCount != 2 || finished.Folders[1].TrackCount != 4 {
+		t.Fatalf("完成批次的组计数应保留清单音频数：%+v", finished.Folders)
+	}
 	if got := countRows(t, f.app, `SELECT count(*) FROM scan_runs WHERE id=$1 AND scan_mode='incremental' AND NOT whole_library`, *finished.ScanID); got != 1 {
 		t.Fatal("上传应启动范围增量扫描")
 	}
@@ -114,7 +129,7 @@ func TestPostgreSQLAdminMusicUpload(t *testing.T) {
 	item := page.Items[0]
 	if item.ID != created.ID || item.RootID == nil || *item.RootID != root || item.RootName == nil || *item.RootName != "album-library" ||
 		item.Status != "finished" || item.ScanID == nil || *item.ScanID != *finished.ScanID || item.ScanStatus == nil || *item.ScanStatus != "succeeded" ||
-		item.TrackCount != 4 || item.LooseCount != 3 || item.FailedCount != 0 || item.SkippedCount != 1 || !slices.Equal(item.FolderNames, []string{"Album"}) {
+		item.TrackCount != 4 || item.LooseCount != 5 || item.FailedCount != 0 || item.SkippedCount != 2 || !slices.Equal(item.FolderNames, []string{"Album"}) {
 		t.Fatalf("最近上传与清单或扫描不符：%+v", item)
 	}
 }

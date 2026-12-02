@@ -28,6 +28,7 @@ CREATE TABLE upload_files (
     id uuid PRIMARY KEY,
     folder_id uuid NOT NULL REFERENCES upload_folders(id) ON DELETE CASCADE,
     relative_path text NOT NULL,
+    is_audio boolean NOT NULL,
     size bigint NOT NULL CHECK (size >= 0),
     received bigint NOT NULL DEFAULT 0 CHECK (received BETWEEN 0 AND size),
     hash_state bytea,

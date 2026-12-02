@@ -30,7 +30,7 @@
 
 ## 合入前门禁
 
-- 迁移号：main 上 0145（12-02-scrobble-loves）、0146（12-02-subsonic-gaps）已被其他任务占用（2026-12-02 协调）。合入前把上传迁移改为 main 当前最大号加一，同步测试与规范里的编号，重跑迁移往返用例；合入前先通知其他会话。
+- 迁移号：2026-12-02 与喜欢同步、Subsonic 补齐两个任务协调后定为上传先合入，占 0145，不改名；对方两个分支合入时按 main 当前最大号顺延。合入前、合入后各通知一次其他会话。
 
 - 合并结果上跑 `go build ./...` 与依赖门禁 `go test ./internal/app -run '^TestPackageDependencyDirections$' -count=1`。
 - 改动的 Go 包各跑一次整包单元测试（`go test ./internal/library/...`）。

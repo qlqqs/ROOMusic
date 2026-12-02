@@ -56,7 +56,7 @@ upload_batches   id uuid PK, created_by uuid FK users,
 upload_folders   id uuid PK, batch_id FK, name text NULL（零散文件组）, position int,
                  status text CHECK (status IN ('pending','uploading','done','cancelled','failed')),
                  track_count int, total_bytes bigint
-upload_files     id uuid PK, folder_id FK, relative_path text, size bigint, received bigint,
+upload_files     id uuid PK, folder_id FK, relative_path text, is_audio bool, size bigint, received bigint,
                  hash_state bytea NULL, sha256 bytea NULL,
                  state text CHECK (state IN ('pending','staged','same','skipped','published','failed','cancelled')),
                  error text NULL
@@ -76,8 +76,8 @@ upload_files     id uuid PK, folder_id FK, relative_path text, size bigint, rece
 | `GET /{batch}` | 完整批次，供前端在发布阶段对账 |
 | `GET /?page=` | 最近上传，每页 10 条 |
 
-- 完整批次：`{id,status,root_id,root_name,created_at,updated_at,finished_at,scan_id,scan_status,folders:[{id,name|null,status,track_count,total_bytes,files:[{id,relative_path,size,received,state,error}]}]}`。`root_name` 在目录被移除后为 `null`。
-- 最近上传每项：批次信息（同上，不含 folders）加 `folder_names`（零散文件组不计入）、`loose_count`（零散文件数）、`track_count`、`failed_count`、`skipped_count`。
+- 完整批次：`{id,status,root_id,root_name,created_at,updated_at,finished_at,scan_id,scan_status,folders:[{id,name|null,status,track_count,total_bytes,files:[{id,relative_path,size,received,state,error}]}]}`。每组的 `track_count` 为该组清单音频数。`root_name` 在目录被移除后为 `null`。
+- 最近上传每项：批次信息（同上，不含 folders）加 `folder_names`（零散文件组不计入）、`loose_count`（零散文件数）、`track_count`（本批 `state=published` 的音频文件数）、`failed_count`、`skipped_count`。
 - 整批都有结论后，对本批发布过的位置发起一次范围扫描（增量），并把 `scan_id` 写回批次：文件夹组按文件夹扫描；零散文件只覆盖根目录顶层的这些文件，不能退化成整个根目录的递归扫描。扫描已在进行时沿用现有的扫描协调机制。
 - 错误按 `error-handling.md` 的分类返回；目录停用/移除优先复用 library 现有的错误码。日志遵守 `logging-guidelines.md`，不记录文件内容。
 

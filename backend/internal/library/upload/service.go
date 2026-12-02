@@ -168,7 +168,8 @@ func (s *Service) Create(ctx context.Context, actor string, input Manifest) (Bat
 			return Batch{}, err
 		}
 		for _, file := range folder.Files {
-			_, err = tx.ExecContext(ctx, "INSERT INTO upload_files(id,folder_id,relative_path,size) VALUES($1,$2,$3,$4)", file.ID, folder.ID, file.RelativePath, file.Size)
+			audio, _ := library.UploadFileType(file.RelativePath)
+			_, err = tx.ExecContext(ctx, "INSERT INTO upload_files(id,folder_id,relative_path,size,is_audio) VALUES($1,$2,$3,$4,$5)", file.ID, folder.ID, file.RelativePath, file.Size, audio)
 			if err != nil {
 				return Batch{}, err
 			}

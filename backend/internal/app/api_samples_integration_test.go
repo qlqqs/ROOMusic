@@ -103,7 +103,12 @@ func TestPostgreSQLAdminMusicUploadAPISamples(t *testing.T) {
 		t.Fatalf("未取得扫描中的批次：%+v", scanning.BatchInfo)
 	}
 	record("batch-scanning", response, http.StatusOK)
-	record("recent-scanning", f.call("GET", uploadAPI, nil), http.StatusOK)
+	response = f.call("GET", uploadAPI, nil)
+	active := requireUploadJSON[upload.RecentPage](t, response, http.StatusOK)
+	if len(active.Items) != 1 || active.Items[0].ID != batch.ID || active.Items[0].TrackCount != 1 {
+		t.Fatalf("正在扫描的上传批次应只计入已发布的音频：%+v", active.Items)
+	}
+	record("recent-scanning", response, http.StatusOK)
 	release()
 	f.finishedScan(batch.ID)
 	record("batch-skipped", f.call("GET", batchURL, nil), http.StatusOK)
@@ -131,8 +136,13 @@ func TestPostgreSQLAdminMusicUploadAPISamples(t *testing.T) {
 	page := requireUploadJSON[upload.RecentPage](t, response, http.StatusOK)
 	if page.Pagination.Total != 4 || len(page.Items) != 4 || page.Items[0].ID != removed.ID || page.Items[0].RootID != nil || page.Items[0].RootName != nil ||
 		page.Items[0].LooseCount != 1 || page.Items[0].FolderNames == nil || len(page.Items[0].FolderNames) != 0 ||
-		page.Items[3].ID != batch.ID || page.Items[3].LooseCount != 1 || page.Items[3].SkippedCount != 1 {
-		t.Fatalf("最近上传样本缺少已移除目录、零散文件或跳过计数：%+v", page)
+		page.Items[3].ID != batch.ID || page.Items[3].LooseCount != 1 || page.Items[3].SkippedCount != 1 || page.Items[3].TrackCount != 1 {
+		t.Fatalf("最近上传样本的目录字段或文件计数异常：%+v", page)
+	}
+	for _, item := range page.Items[:3] {
+		if item.TrackCount != 0 {
+			t.Fatalf("未发布音频的批次曲目数应为零：%+v", item)
+		}
 	}
 	record("recent", response, http.StatusOK)
 	samples.finish()

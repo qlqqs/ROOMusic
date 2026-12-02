@@ -53,12 +53,13 @@ func (s *Service) Recent(ctx context.Context, page int) (RecentPage, error) {
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+batchFields+`,d.names,d.tracks,f.loose,f.failed,f.skipped
+	rows, err := s.db.QueryContext(ctx, `SELECT `+batchFields+`,d.names,f.tracks,f.loose,f.failed,f.skipped
 		FROM (SELECT * FROM upload_batches ORDER BY created_at DESC,id DESC LIMIT 10 OFFSET $1) b
 		LEFT JOIN library_roots r ON r.id=b.root_id LEFT JOIN scan_runs s ON s.id=b.scan_id
-		CROSS JOIN LATERAL (SELECT coalesce(json_agg(name ORDER BY position) FILTER (WHERE name IS NOT NULL),'[]'::json) names,
-			sum(track_count) tracks FROM upload_folders WHERE batch_id=b.id) d
-		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE g.name IS NULL) loose, count(*) FILTER (WHERE f.state='failed') failed,
+		CROSS JOIN LATERAL (SELECT coalesce(json_agg(name ORDER BY position) FILTER (WHERE name IS NOT NULL),'[]'::json) names
+			FROM upload_folders WHERE batch_id=b.id) d
+		CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE f.state='published' AND f.is_audio) tracks,
+			count(*) FILTER (WHERE g.name IS NULL) loose, count(*) FILTER (WHERE f.state='failed') failed,
 			count(*) FILTER (WHERE f.state='skipped') skipped FROM upload_folders g JOIN upload_files f ON f.folder_id=g.id WHERE g.batch_id=b.id) f
 		ORDER BY b.created_at DESC,b.id DESC`, int64(page-1)*10)
 	if err != nil {
