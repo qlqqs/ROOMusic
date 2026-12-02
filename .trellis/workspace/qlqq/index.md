@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 88
+- **Total Sessions**: 89
 - **Last Active**: 2026-12-02
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1109 | Active |
+| `journal-2.md` | ~1148 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 89 | 2026-12-02 | 进度计数不含已忽略的冲突与未匹配 | `1998b1df` | `main` |
 | 88 | 2026-12-02 | 问题都进列表：生产验收与父任务归档 | `1df764ff` | `main` |
 | 87 | 2026-12-01 | 数据源插件的统一曲目搜索 | `5d4e21a6` | `feat/unified-plugin-system` |
 | 86 | 2026-11-30 | 管家长调查任务归档与分支清理 | `896a8c93`, `4a9a11d1` | `main` |

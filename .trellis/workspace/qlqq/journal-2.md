@@ -1107,3 +1107,42 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 
 - 直接打开未匹配等标签时，“有冲突”标签显示进度接口的 releases.conflict（含已忽略，显示 10），与冲突页的 0 不一致
 - 管家会话里有 2 条陈旧的 api_dismiss_match_conflict 停在 awaiting_confirmation（对应专辑后来已确认不对应）
+
+
+## Session 89: 进度计数不含已忽略的冲突与未匹配
+<!-- trellis-session: v=2 fp=f6076112fedaccc8 -->
+
+**Date**: 2026-12-02
+**Task**: 进度计数不含已忽略的冲突与未匹配
+**Branch**: `main`
+
+### Summary
+
+修复验收中发现的口径问题：进度接口的有冲突、未匹配把已确认不对应的也算进去，与列表待处理数不一致。按一类问题从接口口径修，前端不加特例。
+
+### Main Changes
+
+- progress.go：conflict、unmatched 排除 curation_active_match_dismissals，processed 仍含已忽略
+- 接口样本 progress-match-list.json 的 unmatched 2→1；规范 curation-contracts.md 计数说明同步
+- 实现与测试分别由两个 Codex 子代理（gpt-6.2-sol）完成；任务 12-02-progress-dismissed-counts 已归档，工作目录与分支已清理
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1998b1df` | fix(curation): 进度里的有冲突与未匹配只算待处理 |
+
+### Testing
+
+- [OK] [OK] 实现代理：go build ./...、go test ./internal/curation/、依赖门禁、5 个定向集成用例；样本重录后 TestPostgreSQLAPIResponseSamples 复核通过
+- [OK] [OK] 测试代理：TestPostgreSQLCuration(MatchDismissal|UnmatchedDismissal) 断言确认与撤销时计数 1→0→1、与列表 summary.total 一致；go vet ./internal/app/
+- [OK] [OK] 主代理：合入树上 go build ./... 与 TestPackageDependencyDirections（快进合入，与分支同树）
+- [OK] 前端契约只按结构解码该样本，未跑前端测试
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 部署后曲库页“等你决定”、外部查询行、识别结果条和外部匹配标签应显示 0 张有冲突（需授权部署）
