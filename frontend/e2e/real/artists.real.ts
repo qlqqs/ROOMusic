@@ -230,9 +230,10 @@ test("真实艺人：管理员合并邓丽君与 Teresa Teng，别名搜索后�
   await expect(page).toHaveURL((url) => url.pathname === "/search" && url.searchParams.get("q") === source.name);
   const section = page.getByRole("region", { name: "艺人", exact: true });
   await expect(section.getByText(`别名：${source.name}`, { exact: true })).toBeVisible();
-  const link = section.getByRole("link", { name: target.name, exact: true });
+  // 整张卡片是链接，可访问名还含概况与别名行，按卡片里的名字找。
+  const link = section.getByRole("link").filter({ has: page.getByText(target.name, { exact: true }) });
   await expect(link).toHaveAttribute("href", `/artists/${target.id}`);
-  await expect(section.getByRole("link", { name: source.name, exact: true })).toHaveCount(0);
+  await expect(section.getByRole("link").filter({ has: page.getByText(source.name, { exact: true }) })).toHaveCount(0);
   const result = decodeArtistResults(await body(await request.get(`/api/v1/search?type=artists&q=${encodeURIComponent(source.name)}`)));
   expect(result.pagination.total).toBe(1);
   expect(result.items.map((item) => item.artist.id)).toEqual([target.id]);

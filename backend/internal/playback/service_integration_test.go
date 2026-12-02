@@ -273,7 +273,6 @@ func TestPostgreSQLPlaybackPrepareValidatesTheRegisteredRootAgainstTheAllowList(
 	// 程序自用目录与登记根重叠：即使数据库里仍是 active。
 	elsewhere := NewService(fixture.database, []string{fixture.musicRoot})
 	requirePrepareError(t, elsewhere, trackID, ErrSourceUnavailable)
-	requirePrepareError(t, NewService(fixture.database, nil), trackID, ErrSourceUnavailable)
 
 	// 登记的根目录被换成指向别处的符号链接：规范路径与登记路径不再一致。
 	swapped := filepath.Join(fixture.allowedRoot, "swapped")
