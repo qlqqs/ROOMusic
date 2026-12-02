@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 90
+- **Total Sessions**: 91
 - **Last Active**: 2026-12-02
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1190 | Active |
+| `journal-2.md` | ~1216 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 91 | 2026-12-02 | 管理员网页上传音乐（第二版：上传到所选音乐目录） | `1c671545`, `11eb42ab`, `c2e1205b`, `55fe7411`, `947d95af` | `main` |
 | 90 | 2026-12-02 | 成员听歌同步（Last.fm、ListenBrainz）实现并合入 main | `73b67778`, `bcc673a5`, `46f7ad27` | `feat/member-scrobbling` |
 | 89 | 2026-12-02 | 进度计数不含已忽略的冲突与未匹配 | `1998b1df` | `main` |
 | 88 | 2026-12-02 | 问题都进列表：生产验收与父任务归档 | `1df764ff` | `main` |
