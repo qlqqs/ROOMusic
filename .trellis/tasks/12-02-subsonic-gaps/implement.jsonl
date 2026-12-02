@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "Subsonic 现有契约"}
-{"file": ".trellis/spec/backend/playback-zone-contracts.md", "reason": "播放区队列"}
-{"file": ".trellis/spec/backend/library-scan-contracts.md", "reason": "扫描入口"}
-{"file": ".trellis/spec/backend/genre-contracts.md", "reason": "流派"}
-{"file": ".trellis/spec/backend/identity-contracts.md", "reason": "认证与成员停用"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移规范"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量"}

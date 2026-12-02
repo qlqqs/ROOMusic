@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/scrobbling-contracts.md", "reason": "听歌同步现有契约"}
-{"file": ".trellis/spec/backend/personal-contracts.md", "reason": "喜欢与歌单数据"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移与触发器规范"}
-{"file": ".trellis/spec/backend/outbound-proxy-contracts.md", "reason": "外发请求策略"}
-{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "日志不含凭据"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量"}
