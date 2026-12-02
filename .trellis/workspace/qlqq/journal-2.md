@@ -1146,3 +1146,45 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 ### Next Steps
 
 - 部署后曲库页“等你决定”、外部查询行、识别结果条和外部匹配标签应显示 0 张有冲突（需授权部署）
+
+
+## Session 90: 成员听歌同步（Last.fm、ListenBrainz）实现并合入 main
+<!-- trellis-session: v=2 fp=f212d87c71a4bae1 -->
+
+**Date**: 2026-12-02
+**Task**: 成员听歌同步（Last.fm、ListenBrainz）实现并合入 main
+**Branch**: `feat/member-scrobbling`
+
+### Summary
+
+12-01-member-scrobbling：迁移 0144、发送循环与正在播放、成员与管理员接口、账号页“听歌同步”、管家密钥工具；AC1–AC8 完成，AC9 待部署授权后用真实账号验收
+
+### Main Changes
+
+- 后端（Codex astra 实现，sol 测试）：play_history.started_at、scrobble_accounts/queue/receipts/lastfm_settings、入队触发器加 pg_notify、Sender 分批与退避、授权失效暂停、ListenBrainz 400 减半拆批、幂等收据重放首次响应
+- 测试发现两处缺陷（整批 400 拖住正常记录、重放返回最新状态）已返工；拒收只认 400，其他 4xx 退避，避免地址填错时删光记录
+- 前端：features/scrobbling、账号页一组、Last.fm 回调清参数、ListenBrainz 对话框（可改自建地址）、管理员密钥对话框；18 份样本登记契约
+- 管家：get/set/clear_lastfm_key 照外部来源密钥登记，成员 5 个接口排除（qlqq 选定）
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `73b67778` | chore(task): 规划成员自行开启 Last.fm 或 ListenBrainz 同步 |
+| `bcc673a5` | feat(scrobbling): 成员自行开启 Last.fm 或 ListenBrainz 同步 |
+| `46f7ad27` | feat(steward): Last.fm 应用密钥登记为管家工具，成员听歌同步接口排除 |
+
+### Testing
+
+- [OK] 子代理：15 个 TestPostgreSQLScrobbling 集成用例、scrobbling 单测、apitools/upstreammock/app 整包单测通过
+- [OK] 主代理：go build、依赖门禁、scrobbling/listening/zones/subsonic/catalog/steward/sources/secret 整包单测；tsc、eslint、12 个组件测试、契约测试 978 项；浅色/深色/手机截图
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 部署需授权；本机镜像缺 Last.fm 内置密钥，部署后管理员先在设置里填写
+- AC9：qlqq 用真实账号验收 Last.fm 授权、正在播放、开始时间与 MBID，断开后不再发送；Last.fm 协议细节未经官方文档核对
+- 验收后归档任务；main 领先 origin 未推送
