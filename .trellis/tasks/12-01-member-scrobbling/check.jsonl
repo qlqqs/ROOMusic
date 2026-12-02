@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "检查错误路径、断开后不再外发、凭据不出日志。"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "用隔离 PostgreSQL 验证触发器入队、级联删除、迁移回退。"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "接口样本与前端契约、设置页交互测试。"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "播放计次到入队、发送、状态显示全链路贯通。"}
