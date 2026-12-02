@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端质量检查要求"}
-{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "验证分层：单测、组件测试与 e2e 的分工"}
-{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "可访问性与组件状态检查"}
-{"file": ".trellis/tasks/12-02-search-redesign/research/mockup.html", "reason": "对照设计稿验收交互"}
