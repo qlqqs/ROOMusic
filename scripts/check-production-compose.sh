@@ -52,7 +52,8 @@ compose required.env config --format json | jq -e '
   .services.postgres.environment.POSTGRES_PASSWORD_FILE == "/run/secrets/postgres_password" and
   .services.app.read_only and
   (.services.app.security_opt | index("no-new-privileges:true") != null) and
-  ([.services.app.volumes[] | select(.target == "/run/secrets" or .target == "/music") | .read_only] == [true, true]) and
+  ([.services.app.volumes[] | select(.target == "/run/secrets") | .read_only] == [true]) and
+  ([.services.app.volumes[] | select(.target == "/music") | .read_only // false] == [false]) and
   .services.app.cap_drop == ["ALL"] and
   (.services.app.cap_add | length) == 0 and
   .services.ptp.container_name == "roomusic-ptp" and

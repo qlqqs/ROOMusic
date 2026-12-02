@@ -41,7 +41,7 @@
 - 开发与测试的 PostgreSQL 镜像与 `compose.prod.yaml` 的 `x-postgres-image` 是同一个钉死字符串，CI 校验三者一致。
 - 生产镜像固定 Node、Go、Alpine、PostgreSQL 基础镜像版本与摘要，ffmpeg 与 `scripts/ffmpeg-pinned.sh` 同一摘要；
   Node 阶段（`--platform=$BUILDPLATFORM`，版本与 `.mise.toml` 一致，CI 校验）`npm ci` 后 `npm run build`，Go 阶段校验 `dist/index.html`、
-  运行 `TestEmbeddedAssetsAreContentHashed` 后内嵌；运行镜像不含 Node。构建上下文的排除规则在 `deploy/production/Dockerfile.dockerignore`。应用以 `PUID:PGID`（默认 1000:1000）运行，音乐只读挂载。
+  运行 `TestEmbeddedAssetsAreContentHashed` 后内嵌；运行镜像不含 Node。构建上下文的排除规则在 `deploy/production/Dockerfile.dockerignore`。应用以 `PUID:PGID`（默认 1000:1000）运行，音乐目录可读写挂载：管理员网页上传往所选音乐目录新增文件（`library-upload-contracts.md`），扫描与整理不写音乐文件；管理员要禁止上传时可自行加 `read_only`，上传页显示为只读。
   生产 Compose 包含 postgres（健康检查）→ app 与独立的 ptp 服务，顶层 `name: roomusic-server`。固定容器名默认为 `roomusic-app`、`roomusic-postgres`，分别通过 `ROOMUSIC_APP_CONTAINER_NAME`、`ROOMUSIC_POSTGRES_CONTAINER_NAME` 配置。ptp 默认名为 `roomusic-ptp`，由 `ROOMUSIC_PTP_CONTAINER_NAME` 配置。同机多实例使用不同名称。首次安装直接 up，升级 pull 后 up。应用镜像仓库由 `ROOMUSIC_IMAGE` 指定，默认 `qlqqs/roomusic`（Docker Hub；发布流程同时推送 `ghcr.io/qlqqs/roomusic`，两边清单摘要一致）。必填仅 `ROOMUSIC_MUSIC_DIR`。
   `./secrets`、`./postgres`、`./data`、`./backups` 全部为 bind mount；PostgreSQL 18 挂载点为 `/var/lib/postgresql`，不创建命名或匿名卷。
   postgres 服务启动时只将属主为 root 的 secrets/data/backups 顶层目录改归 `PUID:PGID`，目录权限 0700。密码文件属主为 `PUID:PGID`、权限 0600。首次生成 32 字节随机十六进制密码，已有密码继续复用。PGDATA 非空但密码文件缺失或为空时停止。

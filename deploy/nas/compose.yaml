@@ -35,7 +35,6 @@ services:
       - type: bind
         source: "/path/to/music"
         target: /music
-        read_only: true
         bind: { create_host_path: false }
       - /path/to/roomusic/data:/data
       - /path/to/roomusic/secrets:/run/secrets:ro
