@@ -4,11 +4,10 @@ import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { Pagination, Panel, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
-import { artistInitialGroups, artistRoleLabels, artistRolesText, initialGroupLabel, type ArtistInitialGroup, type ArtistSummaryDTO } from "../../catalog";
+import { ArtistMonogram, artistInitialGroups, artistRoleLabels, artistRolesText, initialGroupLabel, type ArtistInitialGroup, type ArtistSummaryDTO } from "../../catalog";
 import type { ArtistsSearch } from "../artist-search";
 import { ARTISTS_PAGE_SIZE, isArtistCatalogPreparing, useArtistsPage } from "../hooks/use-artists";
 import { ArtistFilters } from "./artist-filters";
-import { ArtistMonogram } from "./artist-monogram";
 import { ArtistPreparing } from "./artist-preparing";
 import styles from "./artists-list-view.module.css";
 

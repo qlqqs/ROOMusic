@@ -1,12 +1,6 @@
-.box {
-  max-width: 480px;
-  margin-bottom: var(--space-6);
-}
-
-/* 宽屏有侧栏的搜索框，页面里不重复；窄屏（与外壳的断点一致）才显示。 */
+/* 宽屏有顶栏的搜索框，页面里不重复；窄屏（与外壳的断点一致）才显示。各块之间的距离由页面的网格间距给出。 */
 .narrowBox {
   max-width: 480px;
-  margin-bottom: var(--space-6);
 }
 
 @media (min-width: 768px) {
@@ -15,12 +9,114 @@
   }
 }
 
-.sections {
+.overview {
   display: grid;
   gap: var(--space-8);
   min-width: 0;
 }
 
+/* 总览里各块靠留白分开：类别切换下面已经有一条线，块顶不再各画一条。 */
+.overview [data-panel] {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* 最佳匹配（最多 340px）与曲目并排；窄屏上下排。 */
+.lead {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.leadAlone {
+  grid-template-columns: minmax(260px, 340px);
+}
+
+@media (max-width: 767px) {
+  .lead {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+}
+
+/* 区块标题行右侧：“全部 N …”与书架的翻页按钮。 */
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .empty {
   color: var(--text-secondary);
+}
+
+/* 没有查询词：最近搜索，一行一个词。 */
+.hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-6) 0;
+  color: var(--text-secondary);
+}
+
+.recent {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 520px;
+}
+
+.recentHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.recentHead h2 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-weight: 400;
+}
+
+.recentList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recentItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-md);
+}
+
+.recentItem:hover {
+  background: var(--color-hover);
+}
+
+.recentLink {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.recentLink svg {
+  flex: none;
+  color: var(--color-neutral-500);
+}
+
+.recentLink span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

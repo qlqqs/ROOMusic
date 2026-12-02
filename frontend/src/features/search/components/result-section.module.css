@@ -1,9 +1,3 @@
-.count {
-  margin: 0;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 .results {
   display: grid;
   gap: var(--space-4);
@@ -14,6 +8,24 @@
   opacity: 0.6;
 }
 
+.category {
+  /* 只给读屏的标题是绝对定位的：区块是它的定位祖先，翻页后滚到区块顶部。 */
+  position: relative;
+  min-width: 0;
+}
+
+/* 翻页后滚到这里：不被窄屏的吸顶栏盖住。 */
+.anchor {
+  scroll-margin-top: calc(var(--layout-topbar-height) + var(--space-3));
+}
+
 .empty {
   margin: 0;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
 }

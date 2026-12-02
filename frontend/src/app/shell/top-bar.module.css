@@ -12,6 +12,18 @@
 .search {
   flex: 0 1 360px;
   min-width: 0;
+  transition: flex-basis 0.16s ease;
+}
+
+/* 聚焦时展开，建议有地方放下缩略图与两行文字。 */
+.search:focus-within {
+  flex-basis: 520px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search {
+    transition: none;
+  }
 }
 
 .actions {

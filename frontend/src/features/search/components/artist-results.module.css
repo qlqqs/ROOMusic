@@ -1,22 +1,51 @@
-.list {
+/* 与专辑卡片同一种网格（每列至少 160px）；总览里由书架改成一行横排。 */
+.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--space-2) var(--space-6);
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--space-6) var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* 卡片是播放键的定位祖先，也是尺寸容器：头像与卡片同宽，头像底边在 100cqi 处。 */
 .item {
-  display: grid;
-  gap: 2px;
+  position: relative;
+  container-type: inline-size;
   min-width: 0;
-  padding: var(--space-1) 0;
+}
+
+.card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+
+.card > :first-child {
+  margin-bottom: var(--space-1);
 }
 
 .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: var(--fs-14);
+  font-family: var(--font-heading);
+  font-size: var(--fs-15);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.3;
+}
+
+.card:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .meta,
@@ -24,10 +53,11 @@
   overflow-wrap: anywhere;
   color: var(--text-secondary);
   font-size: var(--fs-13);
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 
-/* 匹配说明最多两行，超出用省略号；完整文字仍在 DOM 里。 */
+/* 匹配说明最多两行，超出用省略号；完整文字仍在 DOM 里，卡片链接的可访问名称不受影响。 */
 .note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -36,4 +66,61 @@
   overflow: hidden;
   color: var(--text-accent);
   font-size: var(--fs-12);
+}
+
+/* 头像右下角的圆形播放键：与专辑卡片同一套外观与显隐。 */
+.play {
+  position: absolute;
+  inset-block-start: calc(100cqi - 48px);
+  inset-inline-end: var(--space-2);
+  display: none;
+}
+
+.play button {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+
+.play button:enabled:not([aria-disabled="true"]):hover,
+.play button:enabled:not([aria-disabled="true"]):active {
+  background: var(--color-accent-700);
+  color: var(--color-bg);
+}
+
+.play button > span {
+  margin-inline-start: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .play {
+    display: block;
+  }
+
+  .play button {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(4px);
+    transition:
+      opacity 0.12s ease,
+      transform 0.12s ease;
+  }
+
+  .item:is(:hover, :focus-within) .play button,
+  .play button[aria-busy="true"] {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play button {
+    transform: none;
+    transition: none;
+  }
 }

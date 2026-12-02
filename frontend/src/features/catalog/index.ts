@@ -18,6 +18,7 @@ export { albumArtistRefsOf, MAX_TRACK_SUMMARY_BATCH, trackArtistOf, trackArtistR
 export { artistFilterRoles, artistInitialGroups, artistMetaText, artistRoleLabels, artistRoles, artistRolesText, artistSummaryDecoder, initialGroupLabel, type ArtistInitialGroup, type ArtistRole, type ArtistSummaryDTO } from "./api/artist-summary";
 export { ArtistLinksScope, ArtistNames, useArtistLinksReady } from "./components/artist-names";
 export { ArtistMeta } from "./components/artist-meta";
+export { ArtistMonogram, monogramOf } from "./components/artist-monogram";
 export { AlbumGridLayout, AlbumGridSkeleton } from "./components/album-grid";
 export type { MusicBrainzNameDTO } from "./api/decoders";
 export type { RenderAdoptNames } from "./components/evidence-section";

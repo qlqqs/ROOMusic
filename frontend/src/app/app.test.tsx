@@ -341,7 +341,7 @@ describe("外壳", () => {
     expect(document.activeElement).toBe(main);
   });
 
-  it("窄屏顶栏的搜索按钮打开带名称的搜索对话框，焦点进输入框，取消后焦点回到按钮", async () => {
+  it("窄屏顶栏的搜索按钮打开带名称的搜索层，焦点进输入框，返回后焦点回到按钮", async () => {
     setup({ current: "curator" });
     renderApp();
     await heading("概览");
@@ -352,14 +352,14 @@ describe("外壳", () => {
     const dialog = screen.getByRole("dialog", { name: "搜索全部音乐" });
     const input = within(dialog).getByRole("combobox", { name: "搜索" });
     expect(document.activeElement).toBe(input);
-    expect(input.getAttribute("placeholder")).toBe("搜索全部音乐");
+    expect(input.getAttribute("placeholder")).toBe("搜索艺人、专辑、曲目");
     expect(within(dialog).queryByRole("navigation")).toBeNull();
-    await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "返回" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(searchButton);
   });
 
-  it("搜索对话框按 Esc 或点遮罩关闭", async () => {
+  it("搜索层按 Esc 关闭，点击层内输入框保持打开", async () => {
     setup({ current: "curator" });
     renderApp();
     await heading("概览");
@@ -368,11 +368,8 @@ describe("外壳", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "搜索全部音乐" }));
     const dialog = screen.getByRole("dialog", { name: "搜索全部音乐" });
-    // 点在输入框上不关闭；点遮罩时事件目标是 <dialog> 本身。
     await userEvent.click(within(dialog).getByRole("combobox", { name: "搜索" }));
     expect(screen.getByRole("dialog", { name: "搜索全部音乐" })).toBe(dialog);
-    fireEvent.click(dialog);
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("在搜索对话框里提交后进入结果页并关闭对话框", async () => {

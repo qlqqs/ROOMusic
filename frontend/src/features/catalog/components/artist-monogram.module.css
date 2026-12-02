@@ -39,3 +39,12 @@
   height: 100%;
   object-fit: cover;
 }
+
+/* 撑满容器宽度（卡片里），字号随圆的大小变化（按最近的尺寸容器，通常是卡片本身；没有容器时按视口，限在 20–60px）。 */
+.monogram[data-size="fill"] {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  font-size: clamp(18px, 24cqi, 48px);
+  font-weight: 500;
+}

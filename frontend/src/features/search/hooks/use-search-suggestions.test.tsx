@@ -50,8 +50,8 @@ describe("搜索建议查询", () => {
     expect(result.current.data).toEqual(sample);
     expect(requests()).toHaveLength(1);
     const params = new URL(requests()[0]?.path ?? "", "http://localhost").searchParams;
-    expect(Object.fromEntries(params)).toEqual({ q: "爱", limit: "5" });
-    expect(client.getQueryData(searchKeys.suggestions(generation, readyCatalogState().epoch, "爱", 5))).toEqual({ status: 200, data: sample });
+    expect(Object.fromEntries(params)).toEqual({ q: "爱", limit: "4" });
+    expect(client.getQueryData(searchKeys.suggestions(generation, readyCatalogState().epoch, "爱", 4))).toEqual({ status: 200, data: sample });
   });
 
   it("目录状态未返回时不抢发建议请求，状态就绪后自动查询", async () => {

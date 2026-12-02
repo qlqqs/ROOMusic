@@ -102,25 +102,38 @@ test.describe("390px 窄屏外壳", () => {
     }
   });
 
-  test("顶栏搜索按钮打开搜索对话框，提交后关闭并进入结果页", async ({ page, backend }) => {
+  test("顶栏打开整屏搜索层，提交后进入结果页，再打开时选中已有查询词", async ({ page, backend }) => {
     await backend.start({ signedInAs: "listener" });
     await page.goto("/");
     await expect(heading(page, "概览")).toBeVisible();
-    await page.getByRole("button", { name: "搜索全部音乐", exact: true }).click();
+    const trigger = page.getByRole("button", { name: "搜索全部音乐", exact: true });
+    await trigger.click();
     const dialog = page.getByRole("dialog", { name: "搜索全部音乐", exact: true });
     await expect(dialog).toBeVisible();
     const input = dialog.getByRole("combobox", { name: "搜索" });
     await expect(input).toBeFocused();
-    await expect(input).toHaveAttribute("placeholder", "搜索全部音乐");
+    await expect(input).toHaveAttribute("placeholder", "搜索艺人、专辑、曲目");
+    await expect(input).toHaveCSS("font-size", "16px");
     // 触屏与窄屏不显示“/”快捷键提示。
     await expect(dialog.locator("kbd")).toBeHidden();
     const bounds = await dialog.boundingBox();
     if (bounds === null) throw new Error("搜索对话框必须有边界");
-    expect(bounds.y, "搜索条贴在窗口顶部").toBeLessThanOrEqual(1);
-    expect(bounds.width, "搜索条占满宽度").toBeGreaterThanOrEqual(389);
+    const viewport = page.viewportSize();
+    if (viewport === null) throw new Error("缺少浏览器视口尺寸");
+    expect(bounds.x).toBeCloseTo(0, 0);
+    expect(bounds.y).toBeCloseTo(0, 0);
+    expect(bounds.width).toBeCloseTo(viewport.width, 0);
+    expect(bounds.height).toBeCloseTo(viewport.height, 0);
     await input.fill("合成");
     await input.press("Enter");
     await expect(page).toHaveURL(/\/search\?/);
     await expect(dialog).toBeHidden();
+    await trigger.click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("合成");
+    expect(await input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 2]);
+    await dialog.getByRole("button", { name: "返回", exact: true }).click({ timeout: 3000 });
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
   });
 });

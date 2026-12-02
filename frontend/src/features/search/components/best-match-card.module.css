@@ -1,0 +1,140 @@
+/*
+ * 最佳匹配：次级表面上的一块（页面里唯一的大封面），封面带一层浅阴影；名字 24px，下面一行类别与概况。
+ * 窄屏里封面缩到左边 96px，文字在右。播放键在右下角，常显（这一块就是为了直接播放）。
+ */
+.card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-6) var(--space-6) var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.art {
+  display: block;
+  container-type: inline-size;
+  width: 168px;
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.art:has([data-size]) {
+  border-radius: 50%;
+}
+
+.name {
+  margin: 0;
+  padding-right: 56px;
+  font-size: var(--fs-24);
+  font-weight: var(--font-display-weight);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.name a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.meta,
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding-right: 56px;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-12);
+}
+
+.kind > span {
+  display: inline-flex;
+}
+
+.note,
+.noteInline {
+  margin: 0;
+  color: var(--text-accent);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+/* 右下角的大播放键：金色描边的圆，浮起的底色。 */
+.play {
+  position: absolute;
+  right: var(--space-6);
+  bottom: var(--space-6);
+}
+
+.play button {
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  border: 1px solid var(--color-accent);
+  border-radius: 50%;
+  background: var(--color-raised);
+  color: var(--text-accent);
+  box-shadow: var(--shadow-md);
+}
+
+.play button:enabled:not([aria-disabled="true"]):hover {
+  background: var(--color-accent-100);
+  color: var(--text-accent);
+}
+
+.play button > span {
+  margin-inline-start: 2px;
+}
+
+@media (max-width: 767px) {
+  .card {
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: var(--space-4);
+    padding: var(--space-4);
+  }
+
+  .art {
+    grid-row: span 4;
+    width: 96px;
+    margin: 0;
+  }
+
+  .name {
+    padding-right: 0;
+    font-size: var(--fs-18);
+  }
+
+  .meta,
+  .tags {
+    padding-right: 0;
+  }
+
+  .play {
+    right: var(--space-4);
+    bottom: var(--space-4);
+  }
+
+  .play button {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+  }
+}

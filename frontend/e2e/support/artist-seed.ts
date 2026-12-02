@@ -52,14 +52,14 @@ export function seedArtistsE2E(mock: ApiMock, options: { merged?: boolean; favor
   const match = result.items[0]?.match;
   if (match === undefined) throw new Error("别名搜索样本缺少匹配说明");
   result.items = [{ artist, match: { ...match, artist_id: artist.id, alias: query, original: query } }];
-  result.pagination = { page: 1, page_size: 12, total: 1, total_relation: "eq", has_more: false };
+  result.pagination = { page: 1, page_size: 10, total: 1, total_relation: "eq", has_more: false };
   result.query = query;
   result.catalog_state = artistCatalogState(data);
   const register = (type: string, pageSize: number, body: unknown) => mock.search.responses.set(
     searchRequestKey("/api/v1/search", new URLSearchParams({ q: query, type, page_size: String(pageSize) })), { status: 200, body },
   );
-  register("artists", 12, result);
-  register("albums", 12, searchAlbumPage({ query, catalog_state: artistCatalogState(data), items: [], pagination: { page_size: 12 } }));
-  register("tracks", 20, searchTrackPage({ query, catalog_state: artistCatalogState(data), items: [], pagination: { page_size: 20 } }));
+  register("artists", 10, result);
+  register("albums", 10, searchAlbumPage({ query, catalog_state: artistCatalogState(data), items: [], pagination: { page_size: 10 } }));
+  register("tracks", 5, searchTrackPage({ query, catalog_state: artistCatalogState(data), items: [], pagination: { page_size: 5 } }));
   return { data, artist, source, sourceKeys, query, albums, tracks };
 }

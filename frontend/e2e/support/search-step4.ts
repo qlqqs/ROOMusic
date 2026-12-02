@@ -3,7 +3,7 @@ import { decodeAlbumResults, decodeSearchSuggestions, decodeTrackResults } from 
 import { sampleBody } from "../../src/test/api-samples";
 import { albumGroup, groupDetailOf, releaseDetailOf } from "../../src/test/catalog-data";
 import { PERSONAL_LISTENER_ID, personalTracksOf, seedPlaylist } from "../../src/test/personal-data";
-import { searchAlbumItem, searchAlbumPage, searchRequestKey, searchTrackItem, searchTrackPage } from "../../src/test/search-data";
+import { searchAlbumItem, searchAlbumPage, searchArtistPage, searchRequestKey, searchTrackItem, searchTrackPage } from "../../src/test/search-data";
 import type { ApiMock } from "./api-mock";
 import { expect } from "./fixtures";
 
@@ -25,18 +25,19 @@ export function seedSearchStep4(mock: ApiMock) {
   const summary = personalTracksOf(mock).find((track) => track.track_id === target.id);
   if (summary === undefined) throw new Error("多碟定位夹具缺少安全曲目摘要");
   const album = { ...searchAlbumItem(), group: albumGroupFixture, matched_release_id: albumGroupFixture.representative.id };
-  album.match = { ...album.match, field: "credit", role: "composer", original: SEARCH_STEP4_CREDIT, release_id: album.matched_release_id, track_id: null };
+  album.match = { ...album.match, kind: "prefix", field: "credit", role: "composer", original: SEARCH_STEP4_CREDIT, release_id: album.matched_release_id, track_id: null };
   const track = { ...searchTrackItem(), ...summary };
-  track.match = { ...track.match, field: "track_title", role: null, original: target.title, release_id: release.id, track_id: target.id };
+  track.match = { ...track.match, kind: "prefix", field: "track_title", role: null, original: target.title, release_id: release.id, track_id: target.id };
   const suggestions = decodeSearchSuggestions(sampleBody("search/suggestions"));
   suggestions.query = "爱";
   suggestions.albums.items = [album];
   suggestions.tracks.items = [track];
   const register = (path: string, params: Record<string, string>, body: unknown) =>
     mock.search.responses.set(searchRequestKey(path, new URLSearchParams(params)), { status: 200, body });
-  register("/api/v1/search/suggestions", { q: "爱" }, decodeSearchSuggestions(suggestions));
-  register("/api/v1/search", { q: "爱", type: "albums", page_size: "12" }, decodeAlbumResults(searchAlbumPage({ items: [album], pagination: { page_size: 12 } })));
-  register("/api/v1/search", { q: "爱", type: "tracks", page_size: "20" }, decodeTrackResults(searchTrackPage({ items: [track], pagination: { page_size: 20 } })));
+  register("/api/v1/search/suggestions", { q: "爱", limit: "4" }, decodeSearchSuggestions(suggestions));
+  register("/api/v1/search", { q: "爱", type: "artists", page_size: "10" }, searchArtistPage({ items: [], pagination: { page_size: 10 } }));
+  register("/api/v1/search", { q: "爱", type: "albums", page_size: "10" }, decodeAlbumResults(searchAlbumPage({ items: [album], pagination: { page_size: 10 } })));
+  register("/api/v1/search", { q: "爱", type: "tracks", page_size: "5" }, decodeTrackResults(searchTrackPage({ items: [track], pagination: { page_size: 5 } })));
   const playlist = seedPlaylist(mock.personal, PERSONAL_LISTENER_ID, { name: SEARCH_STEP4_PLAYLIST });
   const releaseURL = `/albums/${group.id}?release=${release.id}`;
   return { album, track, detail, target, playlist, releaseURL, locatedURL: `${releaseURL}&track=${target.id}` };

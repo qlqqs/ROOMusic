@@ -32,7 +32,7 @@ frontend/
     │   ├── player/                 # 播放器：api、engine（含计次跟踪器、歌词分组与定位）、provider、能力查询、底栏、歌词面板与正在播放页
     │   ├── listening/              # 播放历史：播放上报器（带幂等键、有限重试、会话结束作废）、概览的“最近播放”区块与“播放历史”页（`/me/history`，M5 ①）
     │   ├── personal/               # 收藏与歌单（M5 ② ③）：心形与批量收藏状态、收藏页、歌单列表与详情（拖动与菜单排序、撤销）、“添加到歌单…”与新建对话框、跨标签页刷新
-    │   ├── search/                 # 全局搜索（M5 ④）：侧栏搜索框与建议、结果页的艺人（M5 ⑤）、专辑、曲目各栏与分页、匹配说明
+    │   ├── search/                 # 全局搜索（M5 ④）：顶栏搜索框与建议、最近搜索、结果页的类别切换、总览（最佳匹配）与各类分页、匹配说明
     │   ├── artists/                # 艺人（M5 ⑤）：艺人列表（首字母、两种排序、角色筛选）与艺人页（名字、专辑、按角色的曲目），播放与管理经插槽由 app 组合
     │   ├── scrobbling/             # 听歌同步：账号页的 Last.fm 与 ListenBrainz 连接、Last.fm 授权回调（?lastfm=callback 完成后替换地址）、管理员的 Last.fm 应用密钥对话框；合同见 backend/scrobbling-contracts.md
     │   ├── subsonic/               # 第三方客户端（Subsonic）：账号页的连接方式、确认密码与点唱机控制（可选播放区由 app/routes/account-page 从播放器设备算出，subsonic 不导入 player）、设置 › 第三方客户端的实例开关（管理员）
@@ -129,11 +129,12 @@ features/governance/
   它导入 catalog 的公开合同（封面、专辑艺人的显示规则、专辑搜索与专辑详情的读取），**catalog 从不导入 governance**：专辑详情里的管理员区块由 app 经插槽
   （`renderAdminActions`、`renderAdminSections`）传给 catalog 的详情视图；写操作之后刷新什么缓存、版本换了专辑组之后导航到哪里，由 app 提供给命令 hook，
   governance 不知道别的 feature 的查询键，也不依赖路由的页面。
-- `search`（M5 ④）拥有全局搜索：侧栏的搜索框（组合框与建议）、结果页 `/search` 的 URL 状态（`q`、`albums_page`、`tracks_page`）、两栏结果与专用分页、
+- `search`（M5 ④）拥有全局搜索：顶栏与窄屏搜索层的搜索框（组合框、建议与最近搜索）、结果页 `/search` 的 URL 状态（`q`、`type`、`page`）、类别切换、“全部”总览与最佳匹配、各类结果与专用分页、
   “匹配到了什么”的小字（`match-note.ts`）。它只经 catalog 的 `api/decoders` 与 `api/track-summary` 复用组摘要、曲目安全摘要（`trackSummaryDecoder`，曲目结果在它之外再解码 `match`）与目录状态的解码器，
   曲目标题与艺人的显示规则用 catalog 公开的 `trackTitleOf`、`trackArtistOf`，
   经公开入口读目录状态（`useCatalogState`）；**不导入 player 与 personal**：曲目行用统一的 `TrackActions`（播放、心形、“更多”里的下一首播放、加入队列、添加到歌单…），
-  由 app（`app/routes/search-playback.tsx`）经插槽 `renderTrackActions` 组合，一页曲目的收藏状态经插槽 `renderTrackRowsScope` 由 `TrackFavoritesScope` 一次读出（`app/routes/search-page.tsx`）；建议浮层只用于跳转，没有心形；
+  由 app（`app/routes/search-playback.tsx`）经插槽 `renderTrackActions` 组合，一页曲目的收藏状态经插槽 `renderTrackRowsScope` 由 `TrackFavoritesScope` 一次读出（`app/routes/search-page.tsx`）；
+  专辑卡片、艺人头像与最佳匹配的播放键经 `renderAlbumPlay`、`renderArtistPlay`、`renderBestMatchPlay` 组合（`AlbumCardPlay`、`ArtistRowPlay`），建议里曲目的直接播放经 `onPlayTrack` 与 `nowPlaying`（`useSearchTrackPlay`，顶栏与窄屏搜索层共用）；建议浮层没有心形；
   曲目摘要转队列曲目与“能否播放”的判断和其他页共用（`app/routes/track-playback.ts` 的 `playerTrackOfSummary`、`unplayableReason`）。
   外壳（app）放置搜索框、处理“/”快捷键，并在目录状态的 epoch 变大时取消旧代次的搜索请求、让目录缓存失效（`app/shell/use-catalog-epoch-sync.ts`）。
 - `artists`（M5 ⑤）拥有艺人列表与艺人页的 API、解码器、查询键（带目录 epoch）、URL 校验与视图；只导入 catalog 的公开合同（艺人摘要、艺人引用、可点的艺人名

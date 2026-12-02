@@ -1,6 +1,7 @@
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { cx } from "../../../shared/lib/class-names";
-import type { PaginationLinkProps } from "../../../shared/ui";
+import { VisuallyHidden, type PaginationLinkProps } from "../../../shared/ui";
 import styles from "./search-pagination.module.css";
 
 type SearchPaginationProps = {
@@ -13,8 +14,8 @@ type SearchPaginationProps = {
 };
 
 /**
- * 搜索结果的分页：“上一页”“第 N 页”“下一页”，下一页由 has_more 决定，不写总页数（显示“1,000+”时末页未知）。
- * 只有一页时不渲染；到头的方向显示为不可用的文字，布局不跳动。
+ * 搜索结果的分页：上一页、“第 N 页”、下一页，两端是图标（读屏名仍是“上一页”“下一页”），下一页由 has_more 决定，不写总页数（显示“1,000+”时末页未知）。
+ * 只有一页时不渲染；到头的方向显示为变淡的图标，布局不跳动。
  */
 export function SearchPagination({ label, page, hasMore, renderLink }: SearchPaginationProps) {
   if (page <= 1 && !hasMore) return null;
@@ -23,10 +24,10 @@ export function SearchPagination({ label, page, hasMore, renderLink }: SearchPag
       <ul className={styles.list}>
         <li>
           {page > 1 ? (
-            renderLink(page - 1, { className: cx(styles.link), rel: "prev", children: "上一页" })
+            renderLink(page - 1, { className: cx(styles.link), rel: "prev", children: <><ChevronLeft size={18} aria-hidden="true" /><VisuallyHidden>上一页</VisuallyHidden></> })
           ) : (
             <span className={styles.unavailable} aria-disabled="true">
-              上一页
+              {<><ChevronLeft size={18} aria-hidden="true" /><VisuallyHidden>上一页</VisuallyHidden></>}
             </span>
           )}
         </li>
@@ -37,10 +38,10 @@ export function SearchPagination({ label, page, hasMore, renderLink }: SearchPag
         </li>
         <li>
           {hasMore ? (
-            renderLink(page + 1, { className: cx(styles.link), rel: "next", children: "下一页" })
+            renderLink(page + 1, { className: cx(styles.link), rel: "next", children: <><ChevronRight size={18} aria-hidden="true" /><VisuallyHidden>下一页</VisuallyHidden></> })
           ) : (
             <span className={styles.unavailable} aria-disabled="true">
-              下一页
+              {<><ChevronRight size={18} aria-hidden="true" /><VisuallyHidden>下一页</VisuallyHidden></>}
             </span>
           )}
         </li>

@@ -2,20 +2,23 @@ import { describe, expect, it } from "vitest";
 import { draftQueryOf, parseSearchPageSearch, searchPageFor } from "./search-params";
 
 describe("搜索地址与草稿", () => {
-  it("保留原样查询、分别恢复三栏页码", () => {
-    expect(parseSearchPageSearch({ q: "  Ｂeyoncé 周杰倫  ", albums_page: "02", tracks_page: 21, artists_page: 3 })).toEqual({
-      q: "Ｂeyoncé 周杰倫", albums_page: 2, tracks_page: 21, artists_page: 3,
+  it.each(["artists", "albums", "tracks"])("保留原样查询、恢复 %s 类别和页码", (type) => {
+    expect(parseSearchPageSearch({ q: "  Ｂeyoncé 周杰倫  ", type, page: "02" })).toStrictEqual({
+      q: "Ｂeyoncé 周杰倫", type, page: 2,
     });
   });
 
-  it.each([undefined, null, "", "bad", "1.5", "-2", 0, 1, 1.5, Infinity, 1_000_001])("非法或默认页码 %s 归一，不影响另一栏", (page) => {
-    expect(parseSearchPageSearch({ q: "爱", albums_page: page, tracks_page: 4 })).toEqual({ q: "爱", albums_page: undefined, tracks_page: 4 });
-    expect(parseSearchPageSearch({ q: "爱", albums_page: 4, tracks_page: page })).toEqual({ q: "爱", albums_page: 4, tracks_page: undefined });
-    expect(parseSearchPageSearch({ q: "爱", albums_page: 4, tracks_page: 5, artists_page: page })).toEqual({ q: "爱", albums_page: 4, tracks_page: 5, artists_page: undefined });
+  it.each([undefined, null, "", "bad", "1.5", "-2", 0, 1, 1.5, Infinity, 1_000_001])("非法或默认页码 %s 归一，保留类别", (page) => {
+    expect(parseSearchPageSearch({ q: "爱", type: "tracks", page })).toStrictEqual({ q: "爱", type: "tracks", page: undefined });
   });
 
-  it("换词清除三栏旧页码，保留用户写法而非自行规范化", () => {
-    expect(searchPageFor("Beyoncé")).toEqual({ q: "Beyoncé", albums_page: undefined, tracks_page: undefined, artists_page: undefined });
+  it.each([undefined, "all", "unknown"])("类别 %s 回到总览，忽略页码和旧分页参数", (type) => {
+    expect(parseSearchPageSearch({ q: "爱", type, page: 2, artists_page: 2, albums_page: 3, tracks_page: 4 }))
+      .toStrictEqual({ q: "爱", type: undefined, page: undefined });
+  });
+
+  it("换词回到总览，保留用户写法", () => {
+    expect(searchPageFor("Beyoncé")).toStrictEqual({ q: "Beyoncé", type: undefined, page: undefined });
   });
 
   it("空白不查，单字可查；长度按 UTF-8 字节而非字符数限制", () => {

@@ -4,8 +4,8 @@ import { fetchSearchSuggestions } from "../api/endpoints";
 import { searchKeys } from "../query-keys";
 import { adoptNewerCatalogState, keepPreviousInSameEpoch, useSearchEpoch } from "./search-epoch";
 
-/** 每类建议几条。 */
-export const SUGGESTION_LIMIT = 5;
+/** 每类请求几条建议（每类最多显示几条见 GlobalSearchBox 的 SUGGESTION_SHOWN）。 */
+export const SUGGESTION_LIMIT = 4;
 
 /**
  * 输入框下方的建议（q 是防抖之后、去掉首尾空白的查询词；null 时不查询）。换词时保留上一份建议直到新的到达，

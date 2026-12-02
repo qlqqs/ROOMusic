@@ -1,5 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 import { lazy, useCallback, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useViewerScope } from "../../features/auth";
 import { usePlayerSelector, FullscreenPlayer, PlayerBar, PlayerAnnouncement } from "../../features/player";
@@ -18,6 +18,7 @@ const renderBarTrackActions = (track: PlayerTrack) => <CurrentTrackPersonal trac
 const renderFullscreenTrackActions = (track: PlayerTrack) => <CurrentTrackPersonal track={track} variant="fullscreen" />;
 const renderQueueActions = (tracks: readonly PlayerTrack[]) => <SaveQueueAsPlaylist tracks={tracks} />;
 import { LazyPage } from "../routes/lazy-page";
+import { useSearchTrackPlay } from "../routes/search-playback";
 import { Brand } from "./brand";
 import { PlaybackOriginProvider } from "./playback-origin";
 import { PrimaryNav, SidebarSettingsLink } from "./primary-nav";
@@ -147,10 +148,14 @@ function ShellFrame({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
-  // 搜索对话框打开后焦点直接进输入框。
+  // 搜索层打开后焦点直接进输入框。
   const searchContentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (searchOpen) searchContentRef.current?.querySelector<HTMLInputElement>(GLOBAL_SEARCH_INPUT_SELECTOR)?.focus();
+    if (!searchOpen) return;
+    const input = searchContentRef.current?.querySelector<HTMLInputElement>(GLOBAL_SEARCH_INPUT_SELECTOR);
+    input?.focus();
+    // 带着结果页的查询词打开时整段选中：直接输入就是换词，想改一点再点一下。
+    input?.select();
   }, [searchOpen]);
   const previousPathname = useRef(pathname);
   useEffect(() => {
@@ -201,16 +206,27 @@ function ShellFrame({ children }: { children: ReactNode }) {
       {hasPlayer ? <div ref={playerRef} className={styles.player}><PlayerBar renderCurrentTrackActions={renderBarTrackActions} renderQueueActions={renderQueueActions} /></div> : null}
       {narrow ? <TabBar ref={tabBarRef} /> : null}
       <FullscreenPlayer renderCurrentTrackActions={renderFullscreenTrackActions} renderQueueActions={renderQueueActions} />
-      <ModalDialog open={searchOpen} titleId={searchTitleId} className={styles.searchSheet} closeOnBackdrop onRequestClose={() => setSearchOpen(false)}>
+      <ModalDialog open={searchOpen} titleId={searchTitleId} className={styles.searchSheet} onRequestClose={() => setSearchOpen(false)}>
         <div ref={searchContentRef} className={styles.searchContent}>
           <h2 id={searchTitleId} className={styles.searchTitle}>
             搜索全部音乐
           </h2>
-          <GlobalSearchBox currentQuery={searchQuery} onNavigate={() => setSearchOpen(false)} className={styles.searchBox} />
-          <Button onClick={() => setSearchOpen(false)}>取消</Button>
+          <span className={styles.searchBack}>
+            <Button variant="icon" icon={<ArrowLeft size={20} />} label="返回" onClick={() => setSearchOpen(false)} />
+          </span>
+          <SearchSheetBox currentQuery={searchQuery} onNavigate={() => setSearchOpen(false)} />
         </div>
       </ModalDialog>
     </div>
     </ArtistLinksScope>
   );
+}
+
+/**
+ * 窄屏整屏搜索层里的搜索框：建议铺满下方，曲目可以直接播放（搜索层不关，结果在顶部提示）；打开别的东西后搜索层关闭。
+ * 单独一个组件：播放状态变化只重绘这里，不重绘整个外壳。
+ */
+function SearchSheetBox({ currentQuery, onNavigate }: { currentQuery: string | undefined; onNavigate: () => void }) {
+  const { onPlayTrack, nowPlaying } = useSearchTrackPlay();
+  return <GlobalSearchBox layout="sheet" currentQuery={currentQuery} onNavigate={onNavigate} onPlayTrack={onPlayTrack} nowPlaying={nowPlaying} className={styles.searchBox} />;
 }

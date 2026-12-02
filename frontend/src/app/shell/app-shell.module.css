@@ -56,25 +56,52 @@
   outline: none;
 }
 
-/* 窄屏的搜索：贴在窗口顶部的一条（输入框加“取消”），建议浮层照常在它下方；点下面的遮罩关闭。 */
+/* 窄屏的搜索：铺满整屏，顶部左边“返回”、右边输入框，建议或最近搜索铺在下面（GlobalSearchBox 的 sheet 布局）。 */
 .searchSheet {
   width: 100%;
   max-width: 100%;
-  margin: 0 0 auto;
-  border-width: 0 0 1px;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
   border-radius: 0;
   background: var(--color-bg);
 }
 
 .searchContent {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--layout-page-inset-x);
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-2) var(--layout-page-inset-x) 0 var(--space-2);
+}
+
+.searchBack {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  /* 搜索框的表单铺满整行（左边留出它的位置），叠在表单上面才点得到。 */
+  z-index: 1;
+  display: flex;
+}
+
+.searchBack button {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .searchBox {
   flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 输入框让出左边“返回”的位置；下面的建议列表从左边缘开始。 */
+.searchBox > form {
+  padding-left: 48px;
+}
+
+.searchBox > div:last-child {
+  padding-left: var(--space-2);
 }
 
 .searchTitle {

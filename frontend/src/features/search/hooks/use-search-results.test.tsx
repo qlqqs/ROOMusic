@@ -9,7 +9,7 @@ import { installFakeApi, installFakeSession } from "../../../test/fake-api";
 import { jsonResponse } from "../../../test/http";
 import { readyCatalogState, searchAlbumPage, searchTrackItem, searchTrackPage } from "../../../test/search-data";
 import { searchKeys } from "../query-keys";
-import { useAlbumResults, useTrackResults } from "./use-search-results";
+import { CATEGORY_PAGE_SIZE, useAlbumResults, useTrackResults } from "./use-search-results";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
@@ -39,13 +39,15 @@ async function context(initial: CatalogStateDTO = legacy) {
 describe("搜索结果 epoch 隔离", () => {
   it.each(["albums", "tracks"] as const)("%s 响应从 legacy 发布到 normalized，迁入新键而不重复请求", async (type) => {
     const { api, client, statusKey, generation, Wrapper } = await context();
-    const page = type === "albums" ? searchAlbumPage({ pagination: { page: 3, page_size: 12 } }) : searchTrackPage({ pagination: { page: 3, page_size: 20 } });
+    const pageSize = CATEGORY_PAGE_SIZE[type];
+    const pagination = { page: 3, page_size: pageSize };
+    const page = type === "albums" ? searchAlbumPage({ pagination }) : searchTrackPage({ pagination });
     api.on("GET", "/api/v1/search", () => jsonResponse(200, page));
     const hook = type === "albums" ? useAlbumResults : useTrackResults;
-    const { result } = renderHook(() => hook("爱", 3), { wrapper: Wrapper });
+    const { result } = renderHook(() => hook("爱", 3, pageSize), { wrapper: Wrapper });
     await waitFor(() => expect(result.current.data?.catalog_state).toEqual(normalized));
     expect(client.getQueryData(statusKey)).toEqual({ status: 200, data: normalized });
-    expect(client.getQueryData(searchKeys.page(generation, normalized.epoch, type, "爱", 3, type === "albums" ? 12 : 20))).toEqual({ status: 200, data: page });
+    expect(client.getQueryData(searchKeys.page(generation, normalized.epoch, type, "爱", 3, pageSize))).toEqual({ status: 200, data: page });
     expect(api.requestsTo("GET", "/api/v1/search")).toHaveLength(1);
     expect(result.current.isPlaceholderData).toBe(false);
   });
@@ -54,7 +56,7 @@ describe("搜索结果 epoch 隔离", () => {
     const { api, client, statusKey, Wrapper } = await context();
     const oldItem = { ...searchTrackItem(), title: "旧规则命中" };
     api.on("GET", "/api/v1/search", () => jsonResponse(200, searchTrackPage({ catalog_state: legacy, items: [oldItem] })));
-    const { result } = renderHook(() => useTrackResults("爱", 1), { wrapper: Wrapper });
+    const { result } = renderHook(() => useTrackResults("爱", 1, 5), { wrapper: Wrapper });
     await waitFor(() => expect(result.current.data?.items[0]?.title).toBe("旧规则命中"));
     const pending = deferred<Response>();
     api.on("GET", "/api/v1/search", () => pending.promise);
@@ -71,10 +73,10 @@ describe("搜索结果 epoch 隔离", () => {
     const { api, client, statusKey, Wrapper } = await context();
     const pending = deferred<Response>();
     api.on("GET", "/api/v1/search", () => pending.promise);
-    const { result } = renderHook(() => useTrackResults("爱", 2), { wrapper: Wrapper });
+    const { result } = renderHook(() => useTrackResults("爱", 2, 50), { wrapper: Wrapper });
     await waitFor(() => expect(api.requestsTo("GET", "/api/v1/search")).toHaveLength(1));
     const oldRequest = api.requestsTo("GET", "/api/v1/search")[0];
-    api.on("GET", "/api/v1/search", () => jsonResponse(200, searchTrackPage({ items: [{ ...searchTrackItem(), title: "新规则命中" }], pagination: { page: 2, page_size: 20 } })));
+    api.on("GET", "/api/v1/search", () => jsonResponse(200, searchTrackPage({ items: [{ ...searchTrackItem(), title: "新规则命中" }], pagination: { page: 2, page_size: 50 } })));
     act(() => client.setQueryData(statusKey, { status: 200, data: normalized }));
     await waitFor(() => expect(result.current.data?.items[0]?.title).toBe("新规则命中"));
     expect(oldRequest?.signal?.aborted).toBe(true);
@@ -86,15 +88,15 @@ describe("搜索结果 epoch 隔离", () => {
 
   it("同 epoch 翻页可保留上一页，新页数据随后替换", async () => {
     const { api, Wrapper } = await context(normalized);
-    api.on("GET", "/api/v1/search", () => jsonResponse(200, searchTrackPage({ pagination: { page: 1, page_size: 20 } })));
-    const { result, rerender } = renderHook(({ page }) => useTrackResults("爱", page), { initialProps: { page: 1 }, wrapper: Wrapper });
+    api.on("GET", "/api/v1/search", () => jsonResponse(200, searchTrackPage({ pagination: { page: 1, page_size: 50 } })));
+    const { result, rerender } = renderHook(({ page }) => useTrackResults("爱", page, 50), { initialProps: { page: 1 }, wrapper: Wrapper });
     await waitFor(() => expect(result.current.data?.pagination.page).toBe(1));
     const pending = deferred<Response>();
     api.on("GET", "/api/v1/search", () => pending.promise);
     rerender({ page: 2 });
     await waitFor(() => expect(result.current.isPlaceholderData).toBe(true));
     expect(result.current.data?.pagination.page).toBe(1);
-    await act(async () => pending.resolve(jsonResponse(200, searchTrackPage({ pagination: { page: 2, page_size: 20 } }))));
+    await act(async () => pending.resolve(jsonResponse(200, searchTrackPage({ pagination: { page: 2, page_size: 50 } }))));
     await waitFor(() => expect(result.current.data?.pagination.page).toBe(2));
     expect(result.current.isPlaceholderData).toBe(false);
   });

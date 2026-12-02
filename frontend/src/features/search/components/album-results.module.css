@@ -9,6 +9,8 @@
 }
 
 .item {
+  position: relative;
+  container-type: inline-size;
   min-width: 0;
 }
 
@@ -78,4 +80,61 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
+}
+
+/* 封面右下角的圆形播放键：与专辑库的卡片同一套（features/catalog 的 album-card），精确指针设备上悬停或聚焦时出现，触屏不显示。 */
+.play {
+  position: absolute;
+  inset-block-start: calc(100cqi - 48px);
+  inset-inline-end: var(--space-2);
+  display: none;
+}
+
+.play button {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+
+.play button:enabled:not([aria-disabled="true"]):hover,
+.play button:enabled:not([aria-disabled="true"]):active {
+  background: var(--color-accent-700);
+  color: var(--color-bg);
+}
+
+.play button > span {
+  margin-inline-start: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .play {
+    display: block;
+  }
+
+  .play button {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(4px);
+    transition:
+      opacity 0.12s ease,
+      transform 0.12s ease;
+  }
+
+  .item:is(:hover, :focus-within) .play button,
+  .play button[aria-busy="true"] {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play button {
+    transform: none;
+    transition: none;
+  }
 }

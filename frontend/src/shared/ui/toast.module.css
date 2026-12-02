@@ -12,6 +12,19 @@
   pointer-events: none;
 }
 
+/* 作为 popover 放进顶层时，去掉浏览器给 popover 的默认外观（居中、边框、底色、滚动），位置仍由上面决定。 */
+.viewport[popover] {
+  right: auto;
+  bottom: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
 .toast {
   position: absolute;
   top: 0;

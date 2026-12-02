@@ -16,15 +16,24 @@ import { jsonResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 import { searchAlbumItem, searchAlbumPage, searchArtistPage, searchTrackItem, searchTrackPage } from "../test/search-data";
 
-const albums = searchAlbumPage();
-const tracks = searchTrackPage();
-const firstAlbum = searchAlbumItem();
-const firstTrack = searchTrackItem();
+const albumSample = searchAlbumItem();
+const trackSample = searchTrackItem();
+const firstAlbum = { ...albumSample, match: { ...albumSample.match, kind: "prefix" as const } };
+const firstTrack = { ...trackSample, match: { ...trackSample.match, kind: "prefix" as const } };
+const albums = searchAlbumPage({ items: [firstAlbum] });
+const tracks = searchTrackPage({ items: [firstTrack] });
 const path = "/api/v1/search";
 type Kind = "albums" | "tracks";
 const labels = { albums: "专辑", tracks: "曲目" };
 const paramsOf = (url: string) => new URL(url, "http://test").searchParams;
 const section = (type: Kind) => screen.getByRole("region", { name: labels[type] });
+const categories = () => within(screen.getByRole("navigation", { name: "结果类别" }));
+const pagination = (type: Kind) => within(screen.getByRole("navigation", { name: `${labels[type]}结果分页` }));
+
+async function paginationLink(type: Kind, name: "上一页" | "下一页") {
+  const nav = await screen.findByRole("navigation", { name: `${labels[type]}结果分页` });
+  return within(nav).getByRole("link", { name });
+}
 
 const zones = vi.hoisted(() => ({ server: undefined as FakeZoneServer | undefined }));
 vi.mock("../features/player/zones/api", async (original) => {
@@ -146,7 +155,7 @@ describe("搜索结果页", () => {
     const lookups = () => api.requestsTo("POST", "/api/v1/me/favorites/lookup");
     async function expectBatch(count: number, ids: string[]) {
       await waitFor(() => {
-        const hearts = within(section("tracks")).getAllByRole("button", { name: /^收藏《/ });
+        const hearts = within(screen.getByRole("table", { name: "曲目结果" })).getAllByRole("button", { name: /^收藏《/ });
         expect(hearts).toHaveLength(3);
         for (const heart of hearts) expect(heart.hasAttribute("disabled")).toBe(false);
         expect(lookups()).toHaveLength(count);
@@ -154,10 +163,12 @@ describe("搜索结果页", () => {
       });
     }
     await expectBatch(1, idsFor("爱", 1));
-    await userEvent.click(within(section("albums")).getByRole("link", { name: "下一页" }));
-    await screen.findByRole("link", { name: /爱的专辑第2页/ });
+    await userEvent.click(await within(section("albums")).findByRole("link", { name: "全部 1,000+ 张" }));
+    await screen.findByRole("link", { name: /爱的专辑第1页/ });
     expect(lookups()).toHaveLength(1);
-    await userEvent.click(within(section("tracks")).getByRole("link", { name: "下一页" }));
+    await userEvent.click(categories().getByRole("link", { name: "曲目，1,000+ 首" }));
+    await expectBatch(1, idsFor("爱", 1));
+    await userEvent.click(pagination("tracks").getByRole("link", { name: "下一页" }));
     await expectBatch(2, idsFor("爱", 2));
     const input = screen.getAllByRole("combobox", { name: "搜索" })[0];
     if (input === undefined) throw new Error("缺少搜索框");
@@ -210,11 +221,12 @@ describe("搜索结果页", () => {
     const pending = deferred<Response>();
     api.on("GET", path, (request) => paramsOf(request.path).get("type") === type ? pending.promise : respond(request.path));
     renderApp({ path: "/search?q=爱" });
-    expect(await screen.findByText(`正在查找${labels[type]}`)).toBeTruthy();
+    const pendingSection = await screen.findByRole("region", { name: labels[type] });
+    expect(await within(pendingSection).findByText(type === "albums" ? "正在加载专辑" : "正在查找曲目")).toBeTruthy();
     const other = type === "albums" ? "tracks" : "albums";
-    await waitFor(() => expect(within(section(other)).getByText("1,000+ " + (other === "albums" ? "张" : "首"))).toBeTruthy());
+    await within(section(other)).findByRole("link", { name: "全部 1,000+ " + (other === "albums" ? "张" : "首") });
     expect(within(section(type)).queryByText(/没有找到/)).toBeNull();
-    pending.resolve(respond(`${path}?type=${type}&q=爱&page=1&page_size=${type === "albums" ? 12 : 20}`));
+    pending.resolve(respond(`${path}?type=${type}&q=爱&page=1&page_size=${type === "albums" ? 10 : 5}`));
     await loaded();
   });
 
@@ -225,7 +237,7 @@ describe("搜索结果页", () => {
     renderApp({ path: "/search?q=爱" });
     expect((await screen.findByRole("alert")).textContent).not.toContain("search-column-error");
     const other = type === "albums" ? "tracks" : "albums";
-    expect(within(section(other)).getByText("1,000+ " + (other === "albums" ? "张" : "首"))).toBeTruthy();
+    await within(section(other)).findByRole("link", { name: "全部 1,000+ " + (other === "albums" ? "张" : "首") });
     expect(within(section(type)).queryByText(/没有找到/)).toBeNull();
     const otherRequests = requests(other).length;
     api.on("GET", path, (request) => respond(request.path));
@@ -240,8 +252,11 @@ describe("搜索结果页", () => {
     const { api, respond, requests } = setup();
     api.on("GET", path, () => jsonResponse(500, { error: { code: "internal_error", message: "读取失败" }, request_id: "search-all-error" }));
     renderApp({ path: "/search?q=爱" });
-    const alert = await screen.findByRole("alert");
-    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
+    const title = await screen.findByText("暂时搜不到结果");
+    const [alert] = screen.getAllByRole("alert");
+    if (alert === undefined) throw new Error("缺少搜索错误提示");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(alert.contains(title)).toBe(true);
     expect(alert.textContent).toContain("暂时搜不到结果");
     expect(alert.textContent).not.toContain("search-all-error");
     expect(screen.queryByRole("region", { name: "专辑" })).toBeNull();
@@ -256,31 +271,29 @@ describe("搜索结果页", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("直达 URL 恢复两栏，分别用 12/20 条；翻页只改本栏且不重新请求另一栏", async () => {
+  it("旧地址打开第 1 页总览，类别链接使用独立分页，切换时清除页码", async () => {
     const { requests } = setup(true);
     const { history } = renderApp({ path: "/search?q=爱&albums_page=2&tracks_page=3" });
+    await screen.findByRole("link", { name: /爱的专辑第1页/ });
+    await screen.findByText("爱的曲目第1页");
+    expect(paramsOf(requests("albums")[0]?.path ?? "")).toEqual(new URLSearchParams({ type: "albums", q: "爱", page: "1", page_size: "10" }));
+    expect(paramsOf(requests("tracks")[0]?.path ?? "")).toEqual(new URLSearchParams({ type: "tracks", q: "爱", page: "1", page_size: "5" }));
+    expect(categories().getByRole("link", { name: "全部" }).getAttribute("aria-current")).toBe("page");
+    const empty = categories().getByRole("link", { name: "艺人，0 位" });
+    expect(empty.getAttribute("aria-disabled")).toBe("true");
+    expect(empty.hasAttribute("href")).toBe(false);
+    await userEvent.click(categories().getByRole("link", { name: "专辑，1,000+ 张" }));
+    expect(paramsOf(history.location.href)).toEqual(new URLSearchParams({ q: "爱", type: "albums" }));
+    await userEvent.click(await paginationLink("albums", "下一页"));
     await screen.findByRole("link", { name: /爱的专辑第2页/ });
-    await screen.findByText("爱的曲目第3页");
-    expect(paramsOf(requests("albums")[0]?.path ?? "")).toEqual(new URLSearchParams({ type: "albums", q: "爱", page: "2", page_size: "12" }));
-    expect(paramsOf(requests("tracks")[0]?.path ?? "")).toEqual(new URLSearchParams({ type: "tracks", q: "爱", page: "3", page_size: "20" }));
-    await userEvent.click(within(screen.getByRole("navigation", { name: "专辑结果分页" })).getByRole("link", { name: "下一页" }));
-    await waitFor(() => expect(requests("albums")).toHaveLength(2));
-    expect(new URLSearchParams(history.location.search).get("albums_page")).toBe("3");
-    expect(new URLSearchParams(history.location.search).get("tracks_page")).toBe("3");
+    expect(paramsOf(history.location.href)).toEqual(new URLSearchParams({ q: "爱", type: "albums", page: "2" }));
+    expect(requests("albums").map(({ path: url }) => [paramsOf(url).get("page"), paramsOf(url).get("page_size")])).toEqual([["1", "10"], ["1", "24"], ["2", "24"]]);
     expect(requests("tracks")).toHaveLength(1);
-    await screen.findByRole("link", { name: /爱的专辑第3页/ });
-    expect(screen.queryByRole("link", { name: /爱的专辑第2页/ })).toBeNull();
-    expect(screen.getByText("爱的曲目第3页")).toBeTruthy();
-    expect(paramsOf(requests("albums").at(-1)?.path ?? "").get("page")).toBe("3");
-    await userEvent.click(within(screen.getByRole("navigation", { name: "曲目结果分页" })).getByRole("link", { name: "上一页" }));
-    await waitFor(() => expect(requests("tracks")).toHaveLength(2));
-    expect(new URLSearchParams(history.location.search).get("albums_page")).toBe("3");
-    expect(new URLSearchParams(history.location.search).get("tracks_page")).toBe("2");
-    expect(requests("albums")).toHaveLength(2);
-    await screen.findByText("爱的曲目第2页");
-    expect(screen.queryByText("爱的曲目第3页")).toBeNull();
-    expect(screen.getByRole("link", { name: /爱的专辑第3页/ })).toBeTruthy();
-    expect(paramsOf(requests("tracks").at(-1)?.path ?? "").get("page")).toBe("2");
+    await userEvent.click(categories().getByRole("link", { name: "曲目，1,000+ 首" }));
+    await screen.findByRole("table", { name: "曲目结果" });
+    expect(paramsOf(history.location.href)).toEqual(new URLSearchParams({ q: "爱", type: "tracks" }));
+    expect(paramsOf(requests("tracks").at(-1)?.path ?? "")).toEqual(new URLSearchParams({ type: "tracks", q: "爱", page: "1", page_size: "50" }));
+    expect(screen.queryByRole("link", { name: /爱的专辑/ })).toBeNull();
   });
 
   it.each([999, 1000])("eq 精确显示 %s 而不是下界，末页由 has_more 禁用下一页", async (total) => {
@@ -288,47 +301,46 @@ describe("搜索结果页", () => {
     api.on("GET", path, (request) => {
       const response = pageFor(request.path);
       if (response.type === "artists") return jsonResponse(200, response);
-      return jsonResponse(200, { ...response, pagination: { ...response.pagination, total, total_relation: "eq", has_more: false } });
+      const { page, page_size } = response.pagination;
+      return jsonResponse(200, { ...response, pagination: { ...response.pagination, total, total_relation: "eq", has_more: page * page_size < total } });
     });
-    renderApp({ path: "/search?q=爱&albums_page=84&tracks_page=50" });
-    await loaded();
-    expect(within(section("albums")).getByText(`${total.toLocaleString("en-US")} 张`)).toBeTruthy();
-    expect(within(section("tracks")).getByText(`${total.toLocaleString("en-US")} 首`)).toBeTruthy();
-    expect(screen.queryByText(/1,000\+/)).toBeNull();
-    for (const type of ["albums", "tracks"] as const) expect(within(section(type)).queryByRole("link", { name: "下一页" })).toBeNull();
+    renderApp({ path: "/search?q=爱&type=albums&page=42" });
+    await screen.findByText("第 42 页");
+    const count = total.toLocaleString("en-US");
+    expect(await categories().findByRole("link", { name: `专辑，${count} 张` })).toBeTruthy();
+    expect(await categories().findByRole("link", { name: `曲目，${count} 首` })).toBeTruthy();
+    expect(pagination("albums").queryByRole("link", { name: "下一页" })).toBeNull();
   });
 
   it("gte 的第 21 页及超过下界推算的第 51 页仍能继续，不显示虚假总页数", async () => {
     setup();
-    const { history } = renderApp({ path: "/search?q=爱&tracks_page=21" });
-    await loaded();
-    await userEvent.click(within(section("tracks")).getByRole("link", { name: "下一页" }));
-    await waitFor(() => expect(new URLSearchParams(history.location.search).get("tracks_page")).toBe("22"));
-    act(() => history.push("/search?q=爱&tracks_page=51"));
+    const { history } = renderApp({ path: "/search?q=爱&type=tracks&page=21" });
+    await userEvent.click(await paginationLink("tracks", "下一页"));
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("page")).toBe("22"));
+    act(() => history.push("/search?q=爱&type=tracks&page=51"));
     await screen.findByText("第 51 页");
-    expect(within(section("tracks")).getByRole("link", { name: "下一页" }).getAttribute("href")).toContain("tracks_page=52");
+    expect(pagination("tracks").getByRole("link", { name: "下一页" }).getAttribute("href")).toContain("page=52");
     expect(screen.queryByText(/共\s*\d+\s*页/)).toBeNull();
   });
 
-  it.each(["eq", "gte"] as const)("%s 越界空页不当作零结果，回首页只清本栏页码", async (relation) => {
+  it.each(["eq", "gte"] as const)("%s 越界空页仍可回到该类别第一页", async (relation) => {
     const { api, respond } = setup();
     api.on("GET", path, (request) => paramsOf(request.path).get("type") === "tracks" && paramsOf(request.path).get("page") === "99"
-      ? jsonResponse(200, { ...tracks, items: [], pagination: { page: 99, page_size: 20, total: relation === "gte" ? 1000 : 1, total_relation: relation, has_more: false } }) : respond(request.path));
-    const { history } = renderApp({ path: "/search?q=爱&albums_page=2&tracks_page=99" });
+      ? jsonResponse(200, { ...tracks, items: [], pagination: { page: 99, page_size: 50, total: relation === "gte" ? 1000 : 1, total_relation: relation, has_more: false } }) : respond(request.path));
+    const { history } = renderApp({ path: "/search?q=爱&type=tracks&page=99" });
     await screen.findByText(/这一页没有结果/);
-    expect(within(section("tracks")).queryByText("没有找到匹配的曲目。")).toBeNull();
-    await userEvent.click(within(section("tracks")).getByRole("link", { name: "回到第一页" }));
-    await loaded();
+    expect(screen.queryByText("没有找到匹配的曲目。")).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: "回到第一页" }));
+    await screen.findByRole("table", { name: "曲目结果" });
     const params = new URLSearchParams(history.location.search);
     expect(params.get("q")).toBe("爱");
-    expect(params.get("albums_page")).toBe("2");
-    expect(params.has("tracks_page")).toBe(false);
+    expect(params.get("type")).toBe("tracks");
+    expect(params.has("page")).toBe(false);
   });
 
-  it("换词重置双页，前进后退恢复查询与页码，复制刷新后的地址可独立重建", async () => {
+  it("换词回到总览，前进后退恢复查询、类别与页码，刷新后类别页可独立重建", async () => {
     const { requests } = setup(true);
-    const app = renderApp({ path: "/search?q=爱&albums_page=2&tracks_page=3" });
-    await screen.findByRole("link", { name: /爱的专辑第2页/ });
+    const app = renderApp({ path: "/search?q=爱&type=tracks&page=3" });
     await screen.findByText("爱的曲目第3页");
     const input = screen.getAllByRole("combobox")[0];
     if (input === undefined) throw new Error("缺少搜索框");
@@ -338,11 +350,10 @@ describe("搜索结果页", () => {
     await waitFor(() => expect(requests("tracks").some((request) => paramsOf(request.path).get("q") === "新词")).toBe(true));
     const nextSearch = new URLSearchParams(app.history.location.search);
     expect(nextSearch.get("q")).toBe("新词");
-    expect(nextSearch.has("albums_page")).toBe(false);
-    expect(nextSearch.has("tracks_page")).toBe(false);
+    expect(nextSearch.has("type")).toBe(false);
+    expect(nextSearch.has("page")).toBe(false);
     await screen.findByRole("link", { name: /新词的专辑第1页/ });
     await screen.findByText("新词的曲目第1页");
-    expect(screen.queryByRole("link", { name: /爱的专辑第2页/ })).toBeNull();
     expect(screen.queryByText("爱的曲目第3页")).toBeNull();
     for (const type of ["albums", "tracks"] as const) {
       const params = paramsOf(requests(type).at(-1)?.path ?? "");
@@ -351,28 +362,27 @@ describe("搜索结果页", () => {
     }
     act(() => app.history.back());
     await screen.findByRole("heading", { name: "搜索“爱”" });
-    await screen.findByText("第 2 页");
     await screen.findByText("第 3 页");
-    await screen.findByRole("link", { name: /爱的专辑第2页/ });
     await screen.findByText("爱的曲目第3页");
+    expect(categories().getByRole("link", { name: "曲目，1,000+ 首" }).getAttribute("aria-current")).toBe("page");
     expect(screen.queryByRole("link", { name: /新词的专辑第1页/ })).toBeNull();
     expect(screen.queryByText("新词的曲目第1页")).toBeNull();
     act(() => app.history.forward());
     await screen.findByRole("heading", { name: "搜索“新词”" });
     await screen.findByRole("link", { name: /新词的专辑第1页/ });
     await screen.findByText("新词的曲目第1页");
-    expect(screen.queryByRole("link", { name: /爱的专辑第2页/ })).toBeNull();
     expect(screen.queryByText("爱的曲目第3页")).toBeNull();
+    act(() => app.history.back());
+    await screen.findByText("爱的曲目第3页");
     const refreshedPath = app.history.location.href;
     app.view.unmount();
     app.runtime.dispose();
     const before = requests("tracks").length;
     renderApp({ path: refreshedPath });
-    await screen.findByRole("link", { name: /新词的专辑第1页/ });
-    await screen.findByText("新词的曲目第1页");
-    await waitFor(() => expect(requests("tracks")).toHaveLength(before + 1));
-    expect(paramsOf(requests("tracks").at(-1)?.path ?? "").get("q")).toBe("新词");
-    expect(paramsOf(requests("tracks").at(-1)?.path ?? "").get("page")).toBe("1");
+    await screen.findByText("爱的曲目第3页");
+    await screen.findByText("第 3 页");
+    expect(categories().getByRole("link", { name: "曲目，1,000+ 首" }).getAttribute("aria-current")).toBe("page");
+    expect(requests("tracks").slice(before).map(({ path: url }) => [paramsOf(url).get("page"), paramsOf(url).get("page_size")]).sort()).toEqual([["1", "5"], ["3", "50"]]);
   });
 
 
@@ -423,5 +433,55 @@ describe("搜索结果页", () => {
     await loaded();
     const row = screen.getByRole("row", { name: new RegExp(firstTrack.title) });
     expect(within(row).getByRole("link", { name: firstTrack.release.title }).getAttribute("href")).toBe(`/albums/${firstTrack.group_id}?release=${firstTrack.release.id}`);
+  });
+
+  it.each(["exact", "prefix"] as const)("首位艺人是 %s 时只给完全匹配显示最佳匹配和播放入口", async (kind) => {
+    const { api, respond } = setup();
+    const artist = searchArtistPage().items[0];
+    if (artist === undefined) throw new Error("缺少艺人搜索样本");
+    const artistName = kind === "exact" ? "巴赫" : "巴赫合唱团";
+    const item = { ...artist, artist: { ...artist.artist, name: artistName }, match: { ...artist.match, kind, field: "artist_name" as const, original: artistName } };
+    api.on("GET", path, (request) => paramsOf(request.path).get("type") === "artists"
+      ? jsonResponse(200, searchArtistPage({ query: "巴赫", items: [item], pagination: { page_size: 10 } })) : respond(request.path));
+    renderApp({ path: "/search?q=巴赫" });
+    const artists = await screen.findByRole("region", { name: "艺人" });
+    await within(artists).findByText(artistName, { exact: true });
+    await loaded();
+    if (kind === "exact") {
+      const best = await screen.findByRole("region", { name: "最佳匹配" });
+      expect(within(best).getByRole("link", { name: artistName }).getAttribute("href")).toBe(`/artists/${item.artist.id}`);
+      expect(within(best).getByRole("button", { name: `播放 ${artistName} 的全部曲目` })).toBeTruthy();
+    } else {
+      expect(screen.queryByRole("region", { name: "最佳匹配" })).toBeNull();
+    }
+  });
+
+  it("各类别都无结果时只显示一句空态", async () => {
+    const { api, pageFor } = setup();
+    api.on("GET", path, (request) => {
+      const page = pageFor(request.path);
+      return jsonResponse(200, { ...page, items: [], pagination: { ...page.pagination, total: 0, total_relation: "eq", has_more: false } });
+    });
+    renderApp({ path: "/search?q=没有匹配" });
+    await screen.findByText("没有找到与“没有匹配”有关的艺人、专辑或曲目。");
+    expect(screen.getAllByText(/没有找到/)).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("空查询页能删除、打开和清空账号的最近搜索", async () => {
+    setup();
+    const key = "roomusic:recent-searches:00000000-0000-4000-8000-000000000003";
+    localStorage.setItem(key, '["爱","巴赫"]');
+    const { history } = renderApp({ path: "/search" });
+    const recent = within(await screen.findByRole("region", { name: "最近搜索" }));
+    await userEvent.click(recent.getByRole("button", { name: "从最近搜索中删除“巴赫”" }));
+    expect(recent.queryByRole("link", { name: "巴赫" })).toBeNull();
+    await userEvent.click(recent.getByRole("link", { name: "爱" }));
+    await screen.findByRole("heading", { name: "搜索“爱”" });
+    act(() => history.back());
+    const restored = within(await screen.findByRole("region", { name: "最近搜索" }));
+    await userEvent.click(restored.getByRole("button", { name: "清空最近搜索" }));
+    expect(screen.getByText("输入艺人、专辑或曲目名开始搜索。")).toBeTruthy();
+    expect(localStorage.getItem(key)).toBeNull();
   });
 });

@@ -1,13 +1,15 @@
-/* 与共用分页（shared/ui/pagination）同一套外观。 */
+/* 居中的一行：上一页、第 N 页、下一页。 */
 .pagination {
-  margin-block-start: var(--space-3);
+  display: flex;
+  justify-content: center;
+  margin-block-start: var(--space-6);
 }
 
 .list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -20,7 +22,22 @@
 .current {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: var(--control-height);
   min-height: var(--control-height);
+  border-radius: var(--radius-md);
+}
+
+.link {
+  color: var(--text-primary);
+}
+
+.link:hover {
+  background: var(--color-hover);
+}
+
+.unavailable {
+  opacity: 0.4;
 }
 
 .unavailable,

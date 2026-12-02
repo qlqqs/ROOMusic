@@ -236,12 +236,24 @@ function ToastStack({ items, toaster }: { items: readonly ToastItem[]; toaster: 
   const [expanded, setExpanded] = useState(false);
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   const onHeight = useMemo(() => (id: string, height: number) => setHeights((current) => (current[id] === height ? current : { ...current, [id]: height })), []);
+  const viewport = useRef<HTMLElement>(null);
   const shown = [...items].reverse();
   const front = shown[0] === undefined ? undefined : heights[shown[0].id];
+  // 提示放进浏览器的顶层（手动 popover），打开着的模态对话框（例如窄屏的整屏搜索层）盖不住它；
+  // 每来一条新提示重新放一次，排到这期间打开的对话框上面。不支持 popover 的浏览器照旧靠 z-index。
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (element === null || typeof element.showPopover !== "function") return;
+    // 属性只在支持时加：带 popover 属性却没打开的元素会被隐藏。
+    if (!element.hasAttribute("popover")) element.setAttribute("popover", "manual");
+    if (element.matches(":popover-open")) element.hidePopover();
+    element.showPopover();
+  }, [items]);
   // 展开时每条的位置：前面各条的高度加间距。
   const offsets = shown.map((_, index) => shown.slice(0, index).reduce((sum, other) => sum + (heights[other.id] ?? 0) + GAP, 0));
   return (
     <section
+      ref={viewport}
       className={styles.viewport}
       aria-label="提示"
       onPointerEnter={() => setExpanded(true)}

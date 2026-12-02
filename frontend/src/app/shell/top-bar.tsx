@@ -5,6 +5,7 @@ import { toggleDock, useDockState, useStewardEntry } from "../../features/stewar
 import { useTooltip } from "../../shared/ui";
 import { StewardIcon } from "./nav-items";
 import { stewardUnreadText } from "./primary-nav";
+import { useSearchTrackPlay } from "../routes/search-playback";
 import { UserMenu } from "./user-menu";
 import styles from "./top-bar.module.css";
 
@@ -14,13 +15,14 @@ export const STEWARD_DOCK_ID = "steward-dock";
 export const STEWARD_ENTRY_ID = "steward-entry";
 
 /**
- * 宽屏（≥768px）主内容上方的顶栏：左边全局搜索，右边管家按钮与当前用户的头像菜单。窄屏不渲染（外壳另有顶栏与标签栏）。
+ * 宽屏（≥768px）主内容上方的顶栏：左边全局搜索（聚焦时展开，建议里的曲目可以直接播放），右边管家按钮与当前用户的头像菜单。窄屏不渲染（外壳另有顶栏与标签栏）。
  */
 export function TopBar({ searchQuery }: { searchQuery: string | undefined }) {
   const steward = useStewardEntry();
+  const { onPlayTrack, nowPlaying } = useSearchTrackPlay();
   return (
     <div className={styles.bar}>
-      <GlobalSearchBox currentQuery={searchQuery} className={styles.search} />
+      <GlobalSearchBox currentQuery={searchQuery} onPlayTrack={onPlayTrack} nowPlaying={nowPlaying} className={styles.search} />
       <div className={styles.actions}>
         {steward.available ? <StewardButton name={steward.name} unread={steward.unread} /> : null}
         <UserMenu />

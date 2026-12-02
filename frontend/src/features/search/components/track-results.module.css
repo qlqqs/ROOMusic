@@ -1,6 +1,19 @@
-/* 与历史页的曲目列同一套外观（features/listening 的 history-view）。 */
+/*
+ * 标题前的小封面：与标题同一行（宽表里随标题一起省略），帮助一眼认出是哪张专辑里的。
+ * 上下各 -6px 外边距伸进单元格的内边距：行高不变，与艺人、专辑、时长几列仍在同一条基线上。
+ */
+.thumb {
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  margin-block: -6px;
+  margin-right: var(--space-3);
+  vertical-align: middle;
+}
+
 .title {
   display: inline;
+  vertical-align: middle;
 }
 
 /* 命中说明在标题后、同一行，宽表里随标题一起省略。 */

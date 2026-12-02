@@ -10,6 +10,8 @@ import type { ApiMock } from "./api-mock";
 export function seedSearch(mock: ApiMock, long = false) {
   const album = searchAlbumItem();
   const track = searchTrackItem();
+  album.match.kind = "prefix";
+  track.match.kind = "prefix";
   // 两种建议故意指向不同专辑，防止错用专辑建议的目标也能通过导航断言。
   track.group_id = "00000000-0000-4000-8000-000000000091";
   track.release.id = "00000000-0000-4000-8000-000000000092";
@@ -42,12 +44,12 @@ export function seedSearch(mock: ApiMock, long = false) {
   mock.releases.set(track.release.id, releaseDetailOf(track.release));
   const register = (path: string, params: Record<string, string>, body: unknown) =>
     mock.search.responses.set(searchRequestKey(path, new URLSearchParams(params)), { status: 200, body });
-  register("/api/v1/search/suggestions", { q: "爱" }, suggestions);
-  register("/api/v1/search", { q: "爱", type: "artists", page_size: "12" }, decodeArtistResults(searchArtistPage({ items: [], pagination: { page_size: 12 } })));
-  register("/api/v1/search", { q: "爱", type: "albums", page_size: "12" }, decodeAlbumResults(searchAlbumPage({ items: [album], pagination: { page_size: 12 } })));
-  register("/api/v1/search", { q: "爱", type: "tracks", page_size: "20" }, decodeTrackResults(searchTrackPage({ items: [track], pagination: { page_size: 20 } })));
+  register("/api/v1/search/suggestions", { q: "爱", limit: "4" }, suggestions);
+  register("/api/v1/search", { q: "爱", type: "artists", page_size: "10" }, decodeArtistResults(searchArtistPage({ items: [], pagination: { page_size: 10 } })));
+  register("/api/v1/search", { q: "爱", type: "albums", page_size: "10" }, decodeAlbumResults(searchAlbumPage({ items: [album], pagination: { page_size: 10 } })));
+  register("/api/v1/search", { q: "爱", type: "tracks", page_size: "5" }, decodeTrackResults(searchTrackPage({ items: [track], pagination: { page_size: 5 } })));
   mock.zones.register([track]);
-  return { album, track };
+  return { album, track, suggestions };
 }
 
 /** 搜索入口使用服务端播放区与合成渲染流，保留原生媒体播放。 */

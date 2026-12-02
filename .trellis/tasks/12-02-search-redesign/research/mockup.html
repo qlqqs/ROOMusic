@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>搜索重做设计稿</title>
+<style>
+  body { margin: 0; background: #fff; color: #171717; font-family: system-ui, sans-serif; }
+  .wrap { padding: 16px; display: grid; gap: 12px; max-width: 1240px; margin: 0 auto; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; font-size: 13px; color: #666; }
+  .bar .grp { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid #e5e5e5; border-radius: 8px; }
+  .bar button { font: inherit; font-size: 12.5px; border: 0; background: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .bar button:hover { background: #f4f4f5; }
+  .bar button[aria-pressed="true"] { background: #171717; color: #fff; }
+  .cap { font-size: 12.5px; color: #666; margin: 0 2px; line-height: 1.7; }
+  .cap kbd { font: 11px ui-monospace, monospace; border: 1px solid #ddd; border-radius: 3px; padding: 0 4px; }
+
+  /* —— ROOMusic 设计变量（取自 frontend/src/styles/tokens.css），只作用在 .rm 里 —— */
+  .rm {
+    --bg: #f3f2f2; --surface: #eae9e9; --raised: #fff; --text: #201f1d; --t2: #605d5d; --accent: #b68235; --a7: #7d5411; --a1: #fff3e4;
+    --n3: #d7d3d3; --n4: #bab6b6; --n5: #9b9797; --n6: #7d7979;
+    --hover: color-mix(in srgb, var(--text) 6%, transparent); --selected: color-mix(in srgb, var(--accent) 11%, transparent);
+    --divider: color-mix(in srgb, #201f1d 10%, transparent);
+    --sh-md: 0 3px 10px color-mix(in srgb, #2d2b2b 16%, transparent); --sh-lg: 0 12px 32px color-mix(in srgb, #2d2b2b 22%, transparent);
+    --cover-l: 52%;
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6;
+    border: 1px solid #e5e5e5; border-radius: 10px; margin: 0 auto; position: relative; overflow: hidden;
+    width: 100%; height: 780px; display: grid; grid-template-columns: 216px 1fr; grid-template-rows: 56px 1fr 64px;
+  }
+  .rm[data-theme="dark"] {
+    --bg: #1f1d1c; --surface: #292726; --raised: #353230; --text: #f8f4f4; --t2: #b3afac; --a7: #facb8d; --a1: #3a270d;
+    --n3: #524e4c; --n4: #6b6765; --n5: #8a8684; --n6: #a9a5a3;
+    --hover: color-mix(in srgb, var(--text) 7%, transparent); --selected: color-mix(in srgb, var(--accent) 16%, transparent);
+    --divider: color-mix(in srgb, #f8f4f4 12%, transparent);
+    --sh-md: 0 3px 10px rgb(0 0 0 / 36%); --sh-lg: 0 12px 32px rgb(0 0 0 / 48%); --cover-l: 40%;
+  }
+  .rm[data-w="narrow"] { width: 390px; height: 800px; grid-template-columns: 1fr; grid-template-rows: 52px 1fr 56px; }
+  .rm * { box-sizing: border-box; }
+  .rm button, .rm input { font: inherit; color: inherit; }
+  .rm :focus-visible { outline: 2px solid var(--a7); outline-offset: 2px; }
+  .rm a { color: var(--a7); text-decoration: none; cursor: pointer; }
+  .rm a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+  .ib { width: 32px; height: 32px; display: inline-grid; place-items: center; border: 0; background: none; border-radius: 4px; color: var(--t2); cursor: pointer; flex: none; }
+  .ib:hover { background: var(--hover); color: var(--text); }
+  .num { font-variant-numeric: tabular-nums; }
+  .t2 { color: var(--t2); }
+  .clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+
+  /* —— 外壳占位 —— */
+  .side { grid-row: 1 / 3; border-right: 1px solid var(--divider); padding: 14px 12px; font-size: 13px; }
+  .brand { font-weight: 700; font-size: 17px; padding: 2px 8px 14px; }
+  .side .nav { display: grid; gap: 2px; color: var(--t2); }
+  .side .nav span { padding: 6px 8px; border-radius: 4px; }
+  .side .nav small { padding: 12px 8px 4px; font-size: 12px; color: var(--n5); }
+  .top { display: flex; align-items: center; gap: 12px; padding: 0 32px; border-bottom: 1px solid var(--divider); position: relative; }
+  .top .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--accent); color: var(--a7); display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+  .main { overflow-y: auto; padding: 24px 32px 40px; min-width: 0; }
+  .player { grid-column: 1 / -1; border-top: 1px solid var(--divider); display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--t2); font-size: 12px; }
+  .player .now { position: absolute; left: 24px; display: flex; gap: 10px; align-items: center; max-width: 260px; }
+  .rm[data-w="narrow"] .side { display: none; }
+  .rm[data-w="narrow"] .top { padding: 0 8px 0 16px; }
+  .rm[data-w="narrow"] .main { padding: 16px 16px 32px; }
+  .rm[data-w="narrow"] .player .now { left: 16px; max-width: 200px; }
+  .rm[data-w="narrow"] .tabbar { display: flex; }
+
+  /* —— 搜索框：聚焦时从 360 展开到 520 —— */
+  .sbox { position: relative; width: 360px; transition: width .16s ease; }
+  .sbox.focus { width: 520px; }
+  .field { position: relative; display: flex; align-items: center; }
+  .field > .ico { position: absolute; left: 11px; color: var(--t2); pointer-events: none; }
+  .sinput { width: 100%; height: 36px; padding: 0 34px 0 36px; border: 1px solid transparent; border-radius: 7px; background: color-mix(in srgb, var(--text) 5%, transparent); font-size: 13px; caret-color: var(--a7); outline: none; }
+  .sinput:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  .sinput:focus { border-color: var(--a7); background: var(--raised); }
+  .sinput::placeholder { color: var(--t2); }
+  .field .clear, .field kbd { position: absolute; right: 6px; }
+  .field .clear { width: 24px; height: 24px; }
+  .field kbd { right: 9px; font: 12px/1.4 inherit; padding: 0 6px; border: 1px solid var(--n3); border-radius: 4px; color: var(--t2); pointer-events: none; }
+
+  /* —— 建议浮层 —— */
+  .pop { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--raised); border: 1px solid var(--divider); border-radius: 7px; box-shadow: var(--sh-lg); overflow: hidden; }
+  .pop[hidden] { display: none; }
+  .pop .loading { height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: slide 1s linear infinite; }
+  .pop .loading.off { visibility: hidden; animation: none; }
+  @keyframes slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+  .pop .list { max-height: 480px; overflow-y: auto; padding: 4px; }
+  .pop.stale .list { opacity: .55; }
+  /* 类别名放在左侧窄栏，每类只在第一行写一次 */
+  .opt { display: grid; grid-template-columns: 44px 36px 1fr auto; align-items: center; gap: 0 10px; min-height: 48px; padding: 6px 8px 6px 0; border-radius: 4px; cursor: pointer; position: relative; }
+  .opt .kind { font-size: 12px; color: var(--n5); text-align: right; align-self: center; }
+  .opt.first:not(:first-child) { margin-top: 4px; }
+  .opt.first:not(:first-child)::before { content: ""; position: absolute; left: 52px; right: 8px; top: -3px; border-top: 1px solid var(--divider); }
+  .opt.active { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
+  .opt .txt { min-width: 0; display: grid; line-height: 1.35; }
+  .opt .p { font-size: 13.5px; }
+  .opt .s { font-size: 12px; color: var(--t2); }
+  .opt .note { font-size: 12px; color: var(--a7); }
+  .opt .tail { display: flex; align-items: center; gap: 4px; color: var(--t2); font-size: 12px; }
+  .opt .tail .dur { min-width: 32px; text-align: right; }
+  .opt .tail .play { display: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--accent); color: var(--a7); background: var(--raised); }
+  .opt .tail .play:hover { background: var(--a1); }
+  .opt.active .tail .play, .opt:hover .tail .play { display: inline-grid; }
+  .opt.active .tail .dur, .opt:hover .tail .dur { display: none; }
+  .opt .tag { font-size: 11.5px; color: var(--a7); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+  .opt.recent { grid-template-columns: 44px 1fr auto; min-height: 36px; }
+  .opt.recent .ico { justify-self: end; color: var(--n5); }
+  .opt.recent .rm-x { visibility: hidden; width: 26px; height: 26px; }
+  .opt.recent.active .rm-x, .opt.recent:hover .rm-x { visibility: visible; }
+  .pop .head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 2px 54px; font-size: 12px; color: var(--n5); }
+  .pop .allwrap { padding: 0 4px 4px; border-top: 1px solid var(--divider); padding-top: 4px; }
+  .pop .all { grid-template-columns: 44px 1fr auto; min-height: 40px; }
+  .pop .all .tail .ico { width: 14px; height: 14px; color: var(--n5); }
+  .pop .all .ico { justify-self: end; color: var(--t2); }
+  .pop .status { padding: 14px 16px 14px 54px; color: var(--t2); font-size: 13px; }
+  .pop .keys { display: flex; gap: 14px; padding: 7px 12px 7px 54px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--n5); background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+  .pop .keys kbd { font: 11px/1.5 inherit; padding: 0 5px; border: 1px solid var(--n3); border-radius: 3px; color: var(--t2); margin-right: 4px; background: var(--raised); }
+
+  /* —— 封面与头像 —— */
+  .cv { position: relative; flex: none; border-radius: 3px; overflow: hidden; background: hsl(var(--h) 32% var(--cover-l)); }
+  .cv::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 10%, transparent); border-radius: inherit; }
+  .cv i { position: absolute; display: block; background: hsl(calc(var(--h) + 40) 45% 82% / .85); }
+  .cv[data-m="0"] i { width: 56%; height: 56%; left: 22%; top: 22%; border-radius: 50%; }
+  .cv[data-m="1"] i { width: 100%; height: 34%; left: 0; top: 50%; }
+  .cv[data-m="2"] i { width: 30%; height: 100%; left: 58%; top: 0; }
+  .cv[data-m="3"] i { width: 70%; height: 70%; left: 15%; top: 45%; border-radius: 50% 50% 0 0; }
+  .av { flex: none; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-weight: 600; color: var(--t2); background: var(--surface); position: relative; }
+  .av.img { background: radial-gradient(circle at 50% 38%, hsl(var(--h) 25% 72%) 0 22%, transparent 23%), radial-gradient(ellipse at 50% 100%, hsl(var(--h) 25% 72%) 0 42%, transparent 43%), hsl(var(--h) 22% calc(var(--cover-l) - 8%)); }
+  .eq { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 2px; background: rgb(0 0 0 / 45%); }
+  .eq b { width: 3px; background: #facb8d; border-radius: 1px; animation: eq .9s ease-in-out infinite; }
+  .eq b:nth-child(2) { animation-delay: -.3s; } .eq b:nth-child(3) { animation-delay: -.6s; }
+  @keyframes eq { 0%,100% { height: 25%; } 50% { height: 65%; } }
+  @media (prefers-reduced-motion: reduce) { .eq b, .pop .loading { animation: none; } .eq b { height: 50%; } .sbox { transition: none; } }
+
+  /* —— 结果页 —— */
+  h1.pt { font-size: 24px; line-height: 1.3; margin: 0 0 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .rm[data-w="narrow"] h1.pt { font-size: 20px; }
+  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--divider); margin-bottom: 24px; overflow-x: auto; scrollbar-width: none; }
+  .tabs a { color: var(--t2); padding: 8px 0 9px; display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; font-size: 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs a:hover { color: var(--text); text-decoration: none; }
+  .tabs a[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+  .tabs a small { font-size: 12px; color: var(--n5); font-weight: 400; }
+  .tabs a[aria-disabled="true"] { color: var(--n4); pointer-events: none; }
+
+  .lead { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 32px; margin-bottom: 36px; }
+  .rm[data-w="narrow"] .lead { grid-template-columns: 1fr; gap: 24px; }
+  .sh { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+  .sh h2 { font-size: 16px; margin: 0; font-weight: 600; }
+  .sh .more { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+  .sh .more .ico { width: 14px; height: 14px; }
+
+  .best { background: var(--surface); border-radius: 7px; padding: 20px; display: grid; gap: 14px; align-content: start; position: relative; }
+  .best .art { box-shadow: var(--sh-md); }
+  .best .name { font-size: 24px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; margin: 0; }
+  .best .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--t2); }
+  .best .kindchip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--t2); }
+  .best .kindchip .ico { width: 14px; height: 14px; }
+  .best .why { font-size: 12px; color: var(--a7); }
+  .best .bigplay { position: absolute; right: 20px; bottom: 20px; width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--accent); background: var(--raised); color: var(--a7); display: grid; place-items: center; cursor: pointer; box-shadow: var(--sh-md); }
+  .best .bigplay:hover { background: var(--a1); }
+  .best .bigplay .ico { width: 20px; height: 20px; margin-left: 2px; }
+  .rm[data-w="narrow"] .best { grid-template-columns: 96px 1fr; align-items: center; padding: 14px; gap: 6px 14px; }
+  .rm[data-w="narrow"] .best .art { grid-row: span 3; }
+  .rm[data-w="narrow"] .best .name { font-size: 18px; }
+  .rm[data-w="narrow"] .best .bigplay { width: 40px; height: 40px; right: 14px; bottom: 14px; }
+
+  /* 曲目行 */
+  .rows { display: grid; }
+  .colhead { display: grid; grid-template-columns: 40px minmax(0, 1fr) minmax(0, .8fr) 96px 44px; gap: 12px; padding: 0 8px 6px; font-size: 12px; color: var(--n5); border-bottom: 1px solid var(--divider); }
+  .colhead span:last-child { text-align: right; }
+  .row .s a, .row .alb a { color: inherit; }
+  .row { display: grid; grid-template-columns: 40px minmax(0, 1fr) minmax(0, .8fr) auto 44px; align-items: center; gap: 12px; min-height: 52px; padding: 6px 8px; border-radius: 4px; }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .row:hover { background: var(--hover); }
+  .row .txt { display: grid; min-width: 0; line-height: 1.35; }
+  .row .p { font-size: 14px; }
+  .row .s { font-size: 12px; color: var(--t2); }
+  .row .note { font-size: 12px; color: var(--a7); }
+  .row .alb { font-size: 13px; color: var(--t2); }
+  .row .acts { display: flex; gap: 0; opacity: 0; width: 96px; justify-content: flex-end; }
+  .row:hover .acts, .row:focus-within .acts { opacity: 1; }
+  .row .dur { font-size: 13px; color: var(--t2); text-align: right; }
+  .row.playing .p { color: var(--a7); }
+  .rows.compact .row { grid-template-columns: 40px minmax(0, 1fr) auto 44px; }
+  .rows.compact .alb { display: none; }
+  .rm[data-w="narrow"] .row { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; padding: 6px 0; }
+  .rm[data-w="narrow"] .row .alb, .rm[data-w="narrow"] .row .dur { display: none; }
+  .rm[data-w="narrow"] .row .acts { opacity: 1; }
+  .rm[data-w="narrow"] .row .acts .ib:not(.more-b) { display: none; }
+
+  .block { margin-bottom: 36px; }
+  .shelf { display: grid; grid-auto-flow: column; grid-auto-columns: 152px; gap: 20px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+  .rm[data-w="narrow"] .shelf { grid-auto-columns: 132px; gap: 14px; }
+  .card { display: grid; gap: 6px; align-content: start; color: inherit; cursor: pointer; min-width: 0; }
+  .card .ct { font-weight: 600; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .card:hover .ct { text-decoration: underline; text-underline-offset: 3px; }
+  .card .cs { font-size: 12.5px; color: var(--t2); line-height: 1.4; }
+  .card .note { font-size: 12px; color: var(--a7); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .card .vers { justify-self: start; font-size: 11.5px; color: var(--a7); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 3px; padding: 0 5px; }
+  .acard { justify-items: center; text-align: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: 24px 20px; }
+  .rm[data-w="narrow"] .grid { grid-template-columns: repeat(2, 1fr); gap: 20px 14px; }
+
+  .pager { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 24px; font-size: 13px; color: var(--t2); }
+  .pager .ib[aria-disabled="true"] { opacity: .35; pointer-events: none; }
+  .empty { color: var(--t2); margin: 48px 0; text-align: center; }
+  .empty .ico { width: 28px; height: 28px; margin: 0 auto 10px; color: var(--n4); }
+  .sk { background: color-mix(in srgb, var(--text) 7%, transparent); border-radius: 4px; }
+
+  .recentPage { max-width: 520px; }
+  .recentPage .opt.recent { grid-template-columns: 20px 1fr auto; padding-left: 8px; }
+  .recentPage .head { padding-left: 8px; }
+
+  /* —— 窄屏：搜索铺满整屏 —— */
+  .sheet { position: absolute; inset: 0; z-index: 40; background: var(--bg); display: grid; grid-template-rows: auto 1fr; }
+  .sheet[hidden] { display: none; }
+  .sheet .shead { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 4px; border-bottom: 1px solid var(--divider); }
+  .sheet .shead .ib { width: 44px; height: 44px; }
+  .sheet .sbox { width: auto; flex: 1; }
+  .sheet .sinput { height: 40px; font-size: 16px; }
+  .sheet .sbody { overflow-y: auto; min-height: 0; }
+  .sheet .pop { position: static; border: 0; box-shadow: none; border-radius: 0; background: transparent; overflow-y: auto; }
+  .sheet .pop .list { max-height: none; padding: 4px 8px; }
+  .sheet .opt { grid-template-columns: 40px 1fr auto; min-height: 56px; padding-left: 8px; }
+  .sheet .opt .kind { display: none; }
+  .sheet .opt.first::before { display: none; }
+  .sheet .grouplabel + .opt { margin-top: 0; }
+  .sheet .grouplabel:not(:first-child) { border-top: 1px solid var(--divider); margin-top: 6px; }
+  .sheet .opt .tail .play { display: inline-grid; width: 36px; height: 36px; }
+  .sheet .opt .tail .dur { display: none; }
+  .sheet .opt.recent { grid-template-columns: 24px 1fr auto; }
+  .sheet .opt.recent .rm-x { visibility: visible; width: 36px; height: 36px; }
+  .sheet .grouplabel { font-size: 12px; color: var(--n5); padding: 10px 8px 2px; }
+  .sheet .pop .head { padding-left: 8px; }
+  .sheet .pop .status { padding-left: 8px; }
+  .sheet .pop .all { grid-template-columns: 24px 1fr auto; padding-left: 8px; }
+  .sheet .pop .allwrap { padding: 4px 8px; }
+  .sheet .keys { display: none; }
+  .tabbar { display: none; grid-column: 1 / -1; border-top: 1px solid var(--divider); justify-content: space-around; align-items: center; color: var(--t2); font-size: 11px; }
+  .rm[data-w="narrow"] .player { display: none; }
+
+  .toast { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg); font-size: 13px; padding: 8px 14px; border-radius: 7px; box-shadow: var(--sh-lg); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .toast[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span>宽度</span>
+    <span class="grp" data-ctl="w"><button data-v="wide" aria-pressed="true">宽屏</button><button data-v="narrow">手机</button></span>
+    <span>配色</span>
+    <span class="grp" data-ctl="theme"><button data-v="light" aria-pressed="true">浅色</button><button data-v="dark">深色</button></span>
+    <span>最佳匹配</span>
+    <span class="grp" data-ctl="best"><button data-v="exact" aria-pressed="true">只在完全相同时</button><button data-v="always">总是给一个</button></span>
+    <span>示例</span>
+    <span class="grp" data-ctl="demo"><button data-v="">空查询</button><button data-v="moon" aria-pressed="true">moon</button><button data-v="bach">bach</button><button data-v="moonlight sonatas">专辑同名</button><button data-v="qwzx">没有结果</button><button data-v="!loading">加载中</button></span>
+  </div>
+  <p class="cap">
+    点顶栏搜索框（或按 <kbd>/</kbd>）：空着时出最近搜索，<kbd>Delete</kbd> 删掉选中的一条；输入后出建议，<kbd>↑</kbd><kbd>↓</kbd> 选择，<kbd>Enter</kbd> 打开，选中曲目时 <kbd>Shift</kbd>+<kbd>Enter</kbd> 直接播放；<kbd>Esc</kbd> 收起，收起后再按一次清空。
+    结果页的类别写进地址（<code>?q=moon&amp;type=tracks</code>）。示例数据是虚构的；稿里每页条数调小了，方便看到分页。
+  </p>
+  <div class="rm" id="rm" data-w="wide" data-theme="light"></div>
+</div>
+
+<script>
+/* ---------- 图标（lucide 线条） ---------- */
+const P = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  clock: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+  play: '<path d="M7 4v16l13-8z"/>',
+  heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  right: '<path d="m9 18 6-6-6-6"/>', left: '<path d="m15 18-6-6 6-6"/>',
+  back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  mic: '<path d="m12 8-9 9 2 2 9-9"/><circle cx="16" cy="6" r="4"/>',
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  enter: '<path d="M9 10 4 15l5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>',
+  sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/>',
+  home: '<path d="M3 10 12 3l9 7v10H3z"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  skipb: '<path d="M19 20 9 12l10-8zM5 19V5"/>', skipf: '<path d="m5 4 10 8-10 8zM19 5v14"/>',
+};
+const ic = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const hash = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } h ^= h >>> 15; h = Math.imul(h, 2246822507) >>> 0; return (h ^ (h >>> 13)) >>> 0; };
+const cover = (seed, size, playing = false) => { const h = hash(seed); return `<span class="cv" style="--h:${h % 360};width:${size}px;height:${size}px" data-m="${h % 4}" aria-hidden="true"><i></i>${playing ? '<span class="eq"><b></b><b></b><b></b></span>' : ''}</span>`; };
+const avatar = (a, size) => a.img
+  ? `<span class="av img" style="--h:${hash(a.name) % 360};width:${size}px;height:${size}px" aria-hidden="true"></span>`
+  : `<span class="av" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px" aria-hidden="true">${esc([...a.name][0].toUpperCase())}</span>`;
+
+/* ---------- 虚构曲库 ---------- */
+const artists = [
+  { id: 'a1', name: 'Moon Harbor', albums: 4, tracks: 41, img: true },
+  { id: 'a2', name: 'Clara Moonen', albums: 2, tracks: 18, img: true },
+  { id: 'a3', name: 'The Moonlit Choir', albums: 1, tracks: 12, img: false },
+  { id: 'a4', name: 'Ida Lark', albums: 3, tracks: 30, img: true },
+  { id: 'a5', name: 'Johann Sebastian Bach', albums: 6, tracks: 88, img: true, roles: '作曲' },
+  { id: 'a6', name: 'Bachelor Kings', albums: 1, tracks: 11, img: false },
+  { id: 'a7', name: 'Field Ensemble', albums: 2, tracks: 20, img: false },
+  { id: 'a8', name: 'Moonbeam Trio', albums: 1, tracks: 9, img: true },
+];
+const albums = [
+  { id: 'r1', title: 'Moonlight Sonatas', artist: 'Clara Moonen', year: 2019, n: 12, v: 2 },
+  { id: 'r2', title: 'Blue Moon Sessions', artist: 'Moon Harbor', year: 2021, n: 10 },
+  { id: 'r3', title: 'Under a Paper Moon', artist: 'Ida Lark', year: 2016, n: 11 },
+  { id: 'r4', title: 'Moonrise', artist: 'Moon Harbor', year: 2023, n: 9, v: 3 },
+  { id: 'r5', title: 'Harvest Radio', artist: 'Field Ensemble', year: 2008, n: 14, via: '曲目：Harvest Moon Dance' },
+  { id: 'r6', title: 'Low Tide', artist: 'Moon Harbor', year: 2017, n: 8 },
+  { id: 'r7', title: 'Night Songs for Strings', artist: 'The Moonlit Choir', year: 2012, n: 12 },
+  { id: 'r8', title: 'Lanterns', artist: 'Moonbeam Trio', year: 2020, n: 9 },
+  { id: 'r9', title: 'Salt and Silver', artist: 'Ida Lark', year: 2022, n: 10, via: '曲目：Silver Moon Letter' },
+  { id: 'r10', title: 'Late Harbour Lights', artist: 'Moon Harbor', year: 2014, n: 12 },
+  { id: 'r11', title: 'Cello Suites', artist: 'Mira Adler', year: 2018, n: 36, v: 2, credit: 'Johann Sebastian Bach', role: '作曲' },
+  { id: 'r12', title: 'Goldberg Variations', artist: 'Tomas Weil', year: 2015, n: 32, credit: 'Johann Sebastian Bach', role: '作曲' },
+  { id: 'r13', title: 'Brandenburg Concertos', artist: 'Field Ensemble', year: 2011, n: 18, v: 2, credit: 'Johann Sebastian Bach', role: '作曲' },
+  { id: 'r14', title: 'Bachelor Kings', artist: 'Bachelor Kings', year: 2009, n: 11 },
+];
+const T = (title, artist, album, d, extra = {}) => ({ id: 't' + hash(title + album), title, artist, album, d, ...extra });
+const tracks = [
+  T('Moon River Waltz', 'Ida Lark', 'Under a Paper Moon', 221), T('Paper Moon', 'Ida Lark', 'Under a Paper Moon', 198),
+  T('Moonrise Over the Bay', 'Moon Harbor', 'Moonrise', 264), T('Half Moon', 'Moon Harbor', 'Blue Moon Sessions', 187),
+  T('Blue Moon (Live)', 'Moon Harbor', 'Blue Moon Sessions', 305), T('Harvest Moon Dance', 'Field Ensemble', 'Harvest Radio', 242),
+  T('Silver Moon Letter', 'Ida Lark', 'Salt and Silver', 233), T('Sonata No. 14: I. Adagio sostenuto', 'Clara Moonen', 'Moonlight Sonatas', 362, { credit: 'Ludwig van Beethoven', role: '作曲' }),
+  T('Moon Song for Two Voices', 'The Moonlit Choir', 'Night Songs for Strings', 276), T('New Moon', 'Moonbeam Trio', 'Lanterns', 199),
+  T('Moonwalk Interlude', 'Moon Harbor', 'Low Tide', 94), T('The Moon Is Down', 'Moon Harbor', 'Late Harbour Lights', 251),
+  T('Under the Moon, Again', 'Ida Lark', 'Under a Paper Moon', 214), T('Moonlight Rondo', 'Clara Moonen', 'Moonlight Sonatas', 288),
+  T('Full Moon Coda', 'Moon Harbor', 'Moonrise', 402), T('Moonless', 'Moonbeam Trio', 'Lanterns', 230),
+  T('Suite No. 1: I. Prélude', 'Mira Adler', 'Cello Suites', 152, { credit: 'Johann Sebastian Bach', role: '作曲' }),
+  T('Suite No. 1: II. Allemande', 'Mira Adler', 'Cello Suites', 281, { credit: 'Johann Sebastian Bach', role: '作曲' }),
+  T('Aria', 'Tomas Weil', 'Goldberg Variations', 230, { credit: 'Johann Sebastian Bach', role: '作曲' }),
+  T('Variatio 1 a 1 Clav.', 'Tomas Weil', 'Goldberg Variations', 61, { credit: 'Johann Sebastian Bach', role: '作曲' }),
+  T('Concerto No. 3: I. Allegro', 'Field Ensemble', 'Brandenburg Concertos', 344, { credit: 'Johann Sebastian Bach', role: '作曲' }),
+  T('Bachelor Blues', 'Bachelor Kings', 'Bachelor Kings', 201),
+];
+
+/* ---------- 检索（只为演示：不分大小写的包含匹配，精确 > 前缀 > 包含） ---------- */
+const rank = (text, q) => { const t = text.toLowerCase(); return t === q ? 0 : t.startsWith(q) ? 1 : t.includes(q) ? 2 : 9; };
+function search(qRaw) {
+  const q = qRaw.trim().toLowerCase();
+  const by = (arr, f) => arr.map((x) => ({ x, ...f(x) })).filter((r) => r.r < 9).sort((a, b) => a.r - b.r);
+  const ar = by(artists, (a) => ({ r: rank(a.name, q) }));
+  const al = by(albums, (a) => {
+    const r1 = Math.min(rank(a.title, q), rank(a.artist, q));
+    if (r1 < 9) return { r: r1 };
+    if (a.credit && rank(a.credit, q) < 9) return { r: 6, note: `${a.role}：${a.credit}` };
+    if (a.via && a.via.toLowerCase().includes(q)) return { r: 7, note: a.via };
+    return { r: 9 };
+  });
+  const tr = by(tracks, (t) => {
+    const r1 = Math.min(rank(t.title, q), rank(t.artist, q) + 3, rank(t.album, q) + 3);
+    if (r1 < 9) return { r: r1 };
+    if (t.credit && rank(t.credit, q) < 9) return { r: 6, note: `${t.role}：${t.credit}` };
+    return { r: 9 };
+  });
+  // 最佳匹配：名字与查询词完全相同的艺人 > 专辑 > 曲目。规则“总是给一个”时，没有完全相同的就取开头相同的第一位艺人，再没有取第一张专辑
+  let best = null;
+  if (ar[0]?.r === 0) best = { kind: 'artist', ...ar[0] };
+  else if (al[0]?.r === 0) best = { kind: 'album', ...al[0] };
+  else if (tr[0]?.r === 0) best = { kind: 'track', ...tr[0] };
+  else if (S.bestRule === 'always') {
+    if (ar[0]?.r === 1) best = { kind: 'artist', ...ar[0] };
+    else if (al[0]) best = { kind: 'album', ...al[0] };
+    else if (ar[0]) best = { kind: 'artist', ...ar[0] };
+  }
+  return { artists: ar, albums: al, tracks: tr, best };
+}
+const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/* ---------- 状态 ---------- */
+const S = {
+  w: 'wide', theme: 'light', bestRule: 'exact',
+  route: { q: 'moon', type: 'all', page: 1 },
+  draft: 'moon', focus: false, open: false, active: -1, loading: false, forceLoading: false,
+  recent: ['moon harbor', 'bach cello', '林月', 'goldberg', 'ida lark'],
+  playing: null, sheet: false, toast: '',
+};
+const LIMIT = { artist: 3, album: 3, track: 4 };
+const PAGE = { artists: 6, albums: 8, tracks: 8 };
+let loadTimer = 0, toastTimer = 0;
+
+function remember(q) { S.recent = [q, ...S.recent.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6); }
+function go(q, type = 'all', page = 1) { S.route = { q, type, page }; S.draft = q; if (q) remember(q); closePop(); S.sheet = false; render(); document.querySelector('.main')?.scrollTo(0, 0); }
+function play(t) { S.playing = t.id; showToast(`正在播放《${t.title}》`); render(); }
+function showToast(text) { S.toast = text; clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = ''; render(); }, 2600); }
+function closePop() { S.open = false; S.active = -1; }
+
+/* ---------- 建议选项 ---------- */
+function options() {
+  const q = S.draft.trim();
+  if (q === '') return S.recent.map((r) => ({ kind: 'recent', q: r }));
+  const res = search(q);
+  const list = [
+    ...res.artists.slice(0, LIMIT.artist).map((r) => ({ kind: 'artist', ...r })),
+    ...res.albums.slice(0, LIMIT.album).map((r) => ({ kind: 'album', ...r })),
+    ...res.tracks.slice(0, LIMIT.track).map((r) => ({ kind: 'track', ...r })),
+  ];
+  if (list.length) list.push({ kind: 'all', q });
+  return list;
+}
+function choose(o, shift = false) {
+  if (o.kind === 'recent' || o.kind === 'all') return go(o.q);
+  if (o.kind === 'track' && shift) return play(o.x);
+  remember(S.draft.trim());
+  const label = { artist: `打开艺人页：${o.x.name}`, album: `打开专辑：${o.x.title}`, track: `打开专辑《${o.x.album}》并定位到《${o.x.title}》` }[o.kind];
+  closePop(); S.sheet = false; showToast(label); render();
+}
+
+function popHTML(sheet) {
+  const q = S.draft.trim();
+  const opts = options();
+  const loading = S.loading || S.forceLoading;
+  let body = '';
+  if (q === '' && !S.recent.length) return '';
+  if (q === '') {
+    body += `<div class="head"><span>最近搜索</span><button class="ib" data-act="clear-recent" title="清空最近搜索" aria-label="清空最近搜索">${ic('trash')}</button></div>`;
+  } else if (!opts.length && !loading) {
+    body += `<p class="status">没有与“${esc(q)}”匹配的内容</p>`;
+  } else if (!opts.length && loading) {
+    body += `<p class="status">正在查找…</p>`;
+  }
+  let prev = null, allRow = '';
+  const kindName = { artist: '艺人', album: '专辑', track: '曲目' };
+  opts.forEach((o, i) => {
+    const act = i === S.active ? ' active' : '';
+    const first = o.kind !== prev && o.kind !== 'all' && o.kind !== 'recent';
+    if (sheet && first) body += `<div class="grouplabel">${kindName[o.kind]}</div>`;
+    const k = `<span class="kind">${first && !sheet ? kindName[o.kind] : ''}</span>`;
+    const common = `role="option" aria-selected="${i === S.active}" data-i="${i}"`;
+    if (o.kind === 'recent') {
+      body += `<div class="opt recent${act}" ${common}>${ic('clock')}<span class="clip">${esc(o.q)}</span><button class="ib rm-x" data-act="rm-recent" data-q="${esc(o.q)}" title="从最近搜索中删除" aria-label="从最近搜索中删除 ${esc(o.q)}">${ic('x')}</button></div>`;
+    } else if (o.kind === 'artist') {
+      body += `<div class="opt${first ? ' first' : ''}${act}" ${common}>${k}${avatar(o.x, 36)}<span class="txt"><span class="p clip">${esc(o.x.name)}</span><span class="s">${o.x.albums} 张专辑 · ${o.x.tracks} 首曲目</span></span><span class="tail"></span></div>`;
+    } else if (o.kind === 'album') {
+      body += `<div class="opt${first ? ' first' : ''}${act}" ${common}>${k}${cover(o.x.title, 36)}<span class="txt"><span class="p clip">${esc(o.x.title)}</span><span class="s clip">${esc(o.x.artist)} · ${o.x.year}</span>${o.note ? `<span class="note clip">${esc(o.note)}</span>` : ''}</span><span class="tail">${o.x.v ? `<span class="tag">${o.x.v} 个版本</span>` : ''}</span></div>`;
+    } else if (o.kind === 'track') {
+      const playing = S.playing === o.x.id;
+      body += `<div class="opt${first ? ' first' : ''}${act}" ${common}>${k}${cover(o.x.album, 36, playing)}<span class="txt"><span class="p clip">${esc(o.x.title)}</span><span class="s clip">${esc(o.x.artist)} · ${esc(o.x.album)}</span>${o.note ? `<span class="note clip">${esc(o.note)}</span>` : ''}</span><span class="tail"><span class="dur num">${fmt(o.x.d)}</span><button class="ib play" data-act="play" data-i="${i}" title="播放" aria-label="播放 ${esc(o.x.title)}" tabindex="-1">${ic('play')}</button></span></div>`;
+    } else {
+      allRow = `<div class="opt all${act}" ${common}>${ic('search')}<span class="clip">查看“${esc(o.q)}”的全部结果</span><span class="tail">${ic('enter')}</span></div>`;
+    }
+    prev = o.kind;
+  });
+  const activeOpt = opts[S.active];
+  const keys = q === ''
+    ? `<span><kbd>↑↓</kbd>选择</span><span><kbd>Enter</kbd>搜索</span><span><kbd>Delete</kbd>删除</span>`
+    : `<span><kbd>↑↓</kbd>选择</span><span><kbd>Enter</kbd>打开</span>${activeOpt?.kind === 'track' ? '<span><kbd>Shift Enter</kbd>播放</span>' : ''}<span><kbd>Esc</kbd>收起</span>`;
+  return `<div class="pop${loading && opts.length ? ' stale' : ''}" role="listbox" aria-label="${q === '' ? '最近搜索' : '搜索建议'}"><div class="loading${loading ? '' : ' off'}"></div><div class="list">${body}</div>${allRow ? `<div class="allwrap">${allRow}</div>` : ''}${opts.length ? `<div class="keys">${keys}</div>` : ''}</div>`;
+}
+
+function boxHTML(sheet) {
+  const showPop = !sheet && S.open && S.focus;
+  return `<div class="sbox${S.focus && !sheet ? ' focus' : ''}" role="search">
+    <div class="field">${ic('search')}
+      <input class="sinput" data-global-search placeholder="搜索艺人、专辑、曲目" aria-label="搜索全部音乐" role="combobox" aria-expanded="${showPop}" autocomplete="off" spellcheck="false" value="${esc(S.draft)}">
+      ${S.draft ? `<button class="ib clear" data-act="clear" title="清空" aria-label="清空搜索词">${ic('x')}</button>` : (!S.focus && !sheet ? '<kbd>/</kbd>' : '')}
+    </div>
+    ${showPop ? popHTML(sheet) : ''}
+  </div>`;
+}
+
+/* ---------- 结果页 ---------- */
+function trackRow(t, note, compact) {
+  const playing = S.playing === t.id;
+  return `<div class="row${playing ? ' playing' : ''}">
+    ${cover(t.album, 40, playing)}
+    <span class="txt"><span class="p clip">${esc(t.title)}</span><span class="s clip"><a>${esc(t.artist)}</a>${S.w === 'narrow' || compact ? ` · ${esc(t.album)}` : ''}</span>${note ? `<span class="note clip">${esc(note)}</span>` : ''}</span>
+    ${compact ? '' : `<span class="alb clip"><a style="color:inherit">${esc(t.album)}</a></span>`}
+    <span class="acts"><button class="ib" data-act="play-t" data-id="${t.id}" title="播放" aria-label="播放 ${esc(t.title)}">${ic('play')}</button><button class="ib" title="收藏" aria-label="收藏">${ic('heart')}</button><button class="ib more-b" title="更多操作" aria-label="更多操作">${ic('more')}</button></span>
+    <span class="dur num">${fmt(t.d)}</span>
+  </div>`;
+}
+const albumCard = (r) => `<a class="card" data-open="album" data-name="${esc(r.x.title)}">${cover(r.x.title, S.w === 'narrow' ? 132 : 152)}<span class="ct">${esc(r.x.title)}</span><span class="cs">${esc(r.x.artist)}<br><span class="num">${r.x.year} · ${r.x.n} 首</span></span>${r.note ? `<span class="note">${esc(r.note)}</span>` : ''}${r.x.v ? `<span class="vers">${r.x.v} 个版本</span>` : ''}</a>`;
+const artistCard = (r) => `<a class="card acard" data-open="artist" data-name="${esc(r.x.name)}">${avatar(r.x, S.w === 'narrow' ? 112 : 132)}<span class="ct">${esc(r.x.name)}</span><span class="cs num">${r.x.albums} 张专辑 · ${r.x.tracks} 首</span></a>`;
+function moreLink(type, text) { return `<a class="more" data-type="${type}">${text}${ic('right')}</a>`; }
+
+function bestHTML(b) {
+  if (!b) return '';
+  const x = b.x;
+  const size = S.w === 'narrow' ? 96 : 168;
+  if (b.kind === 'artist') return `<section class="best" aria-label="最佳匹配">
+      ${avatar(x, size).replace('class="av', 'class="art av')}
+      <p class="name">${esc(x.name)}</p>
+      <div class="meta"><span class="kindchip">${ic('mic')}艺人</span><span class="num">${x.albums} 张专辑 · ${x.tracks} 首</span></div>
+      <button class="bigplay" data-act="play-best" title="播放全部" aria-label="播放 ${esc(x.name)} 的全部曲目">${ic('play')}</button></section>`;
+  if (b.kind === 'album') return `<section class="best" aria-label="最佳匹配">
+      ${cover(x.title, size).replace('class="cv"', 'class="cv art"')}
+      <p class="name">${esc(x.title)}</p>
+      <div class="meta"><span class="kindchip">${ic('disc')}专辑</span><a>${esc(x.artist)}</a><span class="num">${x.year} · ${x.n} 首</span></div>
+      ${b.note || x.v ? `<div class="meta">${b.note ? `<span class="why">${esc(b.note)}</span>` : ''}${x.v ? `<span class="why">${x.v} 个版本</span>` : ''}</div>` : ''}
+      <button class="bigplay" data-act="play-best" title="播放" aria-label="播放 ${esc(x.title)}">${ic('play')}</button></section>`;
+  return `<section class="best" aria-label="最佳匹配">
+      ${cover(x.album, size).replace('class="cv"', 'class="cv art"')}
+      <p class="name">${esc(x.title)}</p>
+      <div class="meta"><span class="kindchip">${ic('music')}曲目</span><a>${esc(x.artist)}</a><span>${esc(x.album)}</span></div>
+      <button class="bigplay" data-act="play-best" title="播放" aria-label="播放 ${esc(x.title)}">${ic('play')}</button></section>`;
+}
+
+function pager(type, total) {
+  const pages = Math.ceil(total / PAGE[type]);
+  if (pages <= 1) return '';
+  const p = S.route.page;
+  return `<nav class="pager" aria-label="分页"><button class="ib" data-page="${p - 1}" aria-label="上一页" title="上一页" aria-disabled="${p <= 1}">${ic('left')}</button><span class="num">第 ${p} 页</span><button class="ib" data-page="${p + 1}" aria-label="下一页" title="下一页" aria-disabled="${p >= pages}">${ic('right')}</button></nav>`;
+}
+
+function pageHTML() {
+  const { q, type } = S.route;
+  if (!q) {
+    const narrowBox = S.w === 'narrow' ? `<div style="margin-bottom:20px">${boxHTML(false).replace('sbox', 'sbox pagebox')}</div>` : '';
+    return `<h1 class="pt">搜索</h1>${narrowBox}${S.recent.length ? `<div class="recentPage"><div class="pop" style="position:static;box-shadow:none;border:0;background:transparent"><div class="head"><span>最近搜索</span><button class="ib" data-act="clear-recent" title="清空最近搜索" aria-label="清空最近搜索">${ic('trash')}</button></div><div class="list" style="padding:0">${S.recent.map((r) => `<div class="opt recent" data-go="${esc(r)}">${ic('clock')}<span class="clip">${esc(r)}</span><button class="ib rm-x" data-act="rm-recent" data-q="${esc(r)}" title="从最近搜索中删除" aria-label="从最近搜索中删除 ${esc(r)}">${ic('x')}</button></div>`).join('')}</div></div></div>` : `<div class="empty">${ic('search')}输入艺人、专辑或曲目名开始搜索</div>`}`;
+  }
+  if (S.forceLoading) {
+    return `<h1 class="pt">搜索“${esc(q)}”</h1><div class="tabs"><a aria-current="page">全部</a><a>艺人</a><a>专辑</a><a>曲目</a></div>
+      <div class="lead"><div class="sk" style="height:300px"></div><div style="display:grid;gap:14px;align-content:start">${'<div class="sk" style="height:38px"></div>'.repeat(5)}</div></div>`;
+  }
+  const res = search(q);
+  const n = { artists: res.artists.length, albums: res.albums.length, tracks: res.tracks.length };
+  const tab = (t, label) => `<a data-type="${t}" ${type === t ? 'aria-current="page"' : ''} ${t !== 'all' && !n[t] ? 'aria-disabled="true"' : ''}>${label}${t === 'all' ? '' : ` <small class="num">${n[t]}</small>`}</a>`;
+  let html = `<h1 class="pt">搜索“${esc(q)}”</h1>`;
+  if (!n.artists && !n.albums && !n.tracks) return html + `<div class="empty">${ic('search')}没有与“${esc(q)}”有关的艺人、专辑或曲目</div>`;
+  html += `<nav class="tabs" aria-label="结果类别">${tab('all', '全部')}${tab('artists', '艺人')}${tab('albums', '专辑')}${tab('tracks', '曲目')}</nav>`;
+  const slice = (arr, t) => arr.slice((S.route.page - 1) * PAGE[t], S.route.page * PAGE[t]);
+  if (type === 'all') {
+    const topTracks = res.tracks.slice(0, 5);
+    const tracksSec = topTracks.length ? `<section><div class="sh"><h2>曲目</h2>${n.tracks > 5 ? moreLink('tracks', `全部 ${n.tracks} 首`) : ''}</div><div class="rows${res.best ? ' compact' : ''}">${topTracks.map((r) => trackRow(r.x, r.note, !!res.best)).join('')}</div></section>` : '';
+    html += res.best ? `<div class="lead">${bestHTML(res.best)}${tracksSec || '<div></div>'}</div>` : tracksSec ? `<div class="block">${tracksSec}</div>` : '';
+    if (n.albums) html += `<section class="block"><div class="sh"><h2>专辑</h2>${S.w === 'wide' && n.albums > 6 ? `<button class="ib" aria-label="向前">${ic('left')}</button><button class="ib" aria-label="向后">${ic('right')}</button>` : ''}${moreLink('albums', `全部 ${n.albums} 张`)}</div><div class="shelf">${res.albums.slice(0, 10).map(albumCard).join('')}</div></section>`;
+    if (n.artists) html += `<section class="block"><div class="sh"><h2>艺人</h2>${n.artists > 6 ? moreLink('artists', `全部 ${n.artists} 位`) : ''}</div><div class="shelf">${res.artists.slice(0, 10).map(artistCard).join('')}</div></section>`;
+  } else if (type === 'tracks') {
+    html += `${S.w === 'wide' ? '<div class="colhead"><span></span><span>曲目</span><span>专辑</span><span></span><span>时长</span></div>' : ''}<div class="rows">${slice(res.tracks, 'tracks').map((r) => trackRow(r.x, r.note, false)).join('')}</div>${pager('tracks', n.tracks)}`;
+  } else if (type === 'albums') {
+    html += `<div class="grid">${slice(res.albums, 'albums').map(albumCard).join('')}</div>${pager('albums', n.albums)}`;
+  } else {
+    html += `<div class="grid">${slice(res.artists, 'artists').map(artistCard).join('')}</div>${pager('artists', n.artists)}`;
+  }
+  return html;
+}
+
+/* ---------- 外壳 ---------- */
+function render() {
+  const rm = document.getElementById('rm');
+  const hadFocus = document.activeElement?.classList.contains('sinput');
+  const caret = hadFocus ? document.activeElement.selectionStart : null;
+  rm.dataset.w = S.w; rm.dataset.theme = S.theme;
+  const wide = S.w === 'wide';
+  const nowT = tracks.find((t) => t.id === S.playing);
+  rm.innerHTML = `
+    ${wide ? `<aside class="side"><div class="brand">ROOMusic</div><nav class="nav"><small>聆听</small><span>概览</span><span>管家</span><span>专辑</span><span>艺人</span><small>我的音乐</small><span>我喜欢的音乐</span><span>播放历史</span><span>我的歌单</span></nav></aside>` : ''}
+    <header class="top">
+      ${wide ? boxHTML(false) : `<div class="brand" style="padding:0">ROOMusic</div>`}
+      <div class="right">${wide ? `<button class="ib" aria-label="管家">${ic('sparkle')}</button><span class="avatar">Q</span>` : `<button class="ib" data-act="open-sheet" style="width:44px;height:44px" aria-label="搜索全部音乐" title="搜索">${ic('search', '')}</button>`}</div>
+    </header>
+    <main class="main">${pageHTML()}</main>
+    <footer class="player">${nowT ? `<span class="now">${cover(nowT.album, 36)}<span class="clip" style="display:grid;line-height:1.35"><span class="clip" style="color:var(--text);font-size:13px">${esc(nowT.title)}</span><span class="clip">${esc(nowT.artist)}</span></span></span>` : ''}${ic('skipb')}${ic('play')}${ic('skipf')}</footer>
+    <nav class="tabbar">${ic('home')}${ic('disc')}${ic('mic')}${ic('sparkle')}${ic('user')}</nav>
+    ${!wide ? `<div class="sheet" ${S.sheet ? '' : 'hidden'} role="dialog" aria-label="搜索全部音乐"><div class="shead"><button class="ib" data-act="close-sheet" aria-label="返回" title="返回">${ic('back')}</button>${S.sheet ? boxHTML(true) : ''}</div>${S.sheet ? `<div class="sbody">${popHTML(true)}</div>` : ''}</div>` : ''}
+    <div class="toast" ${S.toast ? '' : 'hidden'} role="status">${S.toast ? ic('play') + esc(S.toast) : ''}</div>`;
+  if (hadFocus || (S.sheet && !wide)) {
+    const input = rm.querySelector(S.sheet && !wide ? '.sheet .sinput' : '.top .sinput, .pagebox .sinput');
+    if (input) { input.focus(); if (caret !== null) input.setSelectionRange(caret, caret); }
+  }
+  rm.querySelector('.opt.active')?.scrollIntoView({ block: 'nearest' });
+}
+
+/* ---------- 事件 ---------- */
+const rm = document.getElementById('rm');
+rm.addEventListener('focusin', (e) => { if (e.target.classList.contains('sinput') && !S.focus) { S.focus = true; S.open = true; render(); } });
+rm.addEventListener('focusout', (e) => {
+  if (!e.target.classList.contains('sinput')) return;
+  setTimeout(() => { if (!rm.contains(document.activeElement) || !document.activeElement.closest('.sbox')) { if (S.focus) { S.focus = false; closePop(); if (S.route.q) S.draft = S.route.q; render(); } } }, 0);
+});
+rm.addEventListener('input', (e) => {
+  if (!e.target.classList.contains('sinput')) return;
+  S.draft = e.target.value; S.open = true; S.active = -1; S.loading = S.draft.trim() !== '';
+  clearTimeout(loadTimer); loadTimer = setTimeout(() => { S.loading = false; render(); }, 320);
+  render();
+});
+rm.addEventListener('keydown', (e) => {
+  if (!e.target.classList.contains('sinput') || e.isComposing) return;
+  const opts = options();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); S.open = true;
+    if (opts.length) S.active = e.key === 'ArrowDown' ? (S.active + 1) % opts.length : (S.active <= 0 ? opts.length - 1 : S.active - 1);
+    render();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const o = opts[S.active];
+    if (o && S.open) choose(o, e.shiftKey); else if (S.draft.trim()) go(S.draft.trim());
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    if (S.open) closePop(); else if (S.sheet) S.sheet = false; else S.draft = '';
+    render();
+  } else if ((e.key === 'Delete') && opts[S.active]?.kind === 'recent') {
+    e.preventDefault(); S.recent = S.recent.filter((r) => r !== opts[S.active].q); S.active = Math.min(S.active, S.recent.length - 1); render();
+  }
+});
+rm.addEventListener('mousedown', (e) => { if (e.target.closest('.pop')) e.preventDefault(); });
+rm.addEventListener('mousemove', (e) => { const o = e.target.closest('.opt[data-i]'); if (o && +o.dataset.i !== S.active) { S.active = +o.dataset.i; render(); } });
+rm.addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'clear') { S.draft = ''; S.open = true; S.active = -1; render(); return; }
+  if (act === 'clear-recent') { S.recent = []; showToast('已清空最近搜索'); render(); return; }
+  if (act === 'rm-recent') { S.recent = S.recent.filter((r) => r !== e.target.closest('[data-q]').dataset.q); S.active = -1; render(); return; }
+  if (act === 'play') { const o = options()[+e.target.closest('[data-i]').dataset.i]; play(o.x); return; }
+  if (act === 'play-t') { play(tracks.find((t) => t.id === e.target.closest('[data-id]').dataset.id)); return; }
+  if (act === 'play-best') { const b = search(S.route.q).best; showToast(b.kind === 'artist' ? `正在播放 ${b.x.name} 的全部曲目` : `正在播放《${b.x.title ?? b.x.name}》`); if (b.kind === 'track') S.playing = b.x.id; render(); return; }
+  if (act === 'open-sheet') { S.sheet = true; S.draft = ''; S.open = true; S.focus = true; render(); return; }
+  if (act === 'close-sheet') { S.sheet = false; S.focus = false; closePop(); render(); return; }
+  const opt = e.target.closest('.opt[data-i]'); if (opt) { choose(options()[+opt.dataset.i], e.shiftKey); return; }
+  const g = e.target.closest('[data-go]'); if (g) { go(g.dataset.go); return; }
+  const t = e.target.closest('[data-type]'); if (t) { go(S.route.q, t.dataset.type); return; }
+  const pg = e.target.closest('[data-page]'); if (pg) { S.route.page = +pg.dataset.page; render(); return; }
+  const op = e.target.closest('[data-open]'); if (op) { showToast(`打开${op.dataset.open === 'album' ? '专辑' : '艺人页'}：${op.dataset.name}`); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  e.preventDefault();
+  if (S.w === 'narrow') { S.sheet = true; S.open = true; S.focus = true; render(); }
+  else rm.querySelector('.top .sinput')?.focus();
+});
+
+/* ---------- 稿件控制条 ---------- */
+document.querySelectorAll('.bar .grp').forEach((g) => g.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const ctl = g.dataset.ctl, v = b.dataset.v;
+  g.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  if (ctl === 'w') { S.w = v; S.sheet = false; S.focus = false; closePop(); }
+  if (ctl === 'theme') S.theme = v;
+  if (ctl === 'best') S.bestRule = v;
+  if (ctl === 'demo') { S.forceLoading = v === '!loading'; if (!S.forceLoading) go(v); else S.route = { q: 'moon', type: 'all', page: 1 }; }
+  render();
+}));
+render();
+</script>
+</body>
+</html>

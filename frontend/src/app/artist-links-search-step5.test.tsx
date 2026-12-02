@@ -209,41 +209,36 @@ describe("全局搜索的艺人栏", () => {
     const requests = (kind: "artists" | "albums" | "tracks") => fixture.api.requestsTo("GET", "/api/v1/search").filter((request) => new URL(request.path, "http://test").searchParams.get("type") === kind);
     return { ...fixture, requests, artists, albums, tracks };
   }
-  it("ready显示别名解释，artists_page只请求自己的新页，另两栏内容与请求数不变", async () => {
+  it("ready 显示别名命中，总览艺人书架可切换到艺人类别并独立翻页", async () => {
     const { requests } = searchSetup();
-    const { history } = renderApp({ path: "/search?q=Teresa&albums_page=2&tracks_page=3" });
+    const { history } = renderApp({ path: "/search?q=Teresa" });
     const section = await screen.findByRole("region", { name: "艺人" });
     expect(await within(section).findByText("别名：Teresa Teng")).toBeTruthy();
     const albumSection = screen.getByRole("region", { name: "专辑" });
     const trackSection = screen.getByRole("region", { name: "曲目" });
-    await within(albumSection).findByRole("link", { name: /^搜索专辑 13 / });
-    await within(trackSection).findByRole("row", { name: /搜索曲目 41/ });
-    const albumTitles = () => within(albumSection).getAllByRole("link", { name: /^搜索专辑 / }).map((link) => link.textContent);
-    const trackTitles = () => within(trackSection).getAllByRole("rowheader").map((cell) => cell.textContent);
-    const albumsBefore = albumTitles();
-    const tracksBefore = trackTitles();
-    expect(albumsBefore).toHaveLength(12);
-    expect(tracksBefore).toHaveLength(20);
-    expect(within(section).getAllByRole("link").filter((link) => link.getAttribute("href")?.startsWith("/artists/"))).toHaveLength(12);
+    expect(await within(albumSection).findAllByRole("link", { name: /^搜索专辑 / })).toHaveLength(10);
+    expect(await within(trackSection).findAllByRole("rowheader")).toHaveLength(5);
+    expect(within(section).getAllByRole("link").filter((link) => link.getAttribute("href")?.startsWith("/artists/"))).toHaveLength(10);
     expect(requests("artists")).toHaveLength(1);
     expect(requests("albums")).toHaveLength(1);
     expect(requests("tracks")).toHaveLength(1);
-    expect(new URL(requests("artists")[0]?.path ?? "", "http://test").searchParams.get("page_size")).toBe("12");
-    const otherReads = { albums: requests("albums").length, tracks: requests("tracks").length };
-    await userEvent.click(within(section).getByRole("link", { name: "下一页" }));
-    await within(section).findByRole("link", { name: "搜索艺人 13" });
-    expect(within(section).getByRole("link", { name: "搜索艺人 24" })).toBeTruthy();
-    expect(within(section).queryByRole("link", { name: "搜索艺人 12" })).toBeNull();
-    expect(within(section).queryByText("别名：Teresa Teng")).toBeNull();
-    expect(history.location.search).toContain("artists_page=2");
-    expect(history.location.search).toContain("albums_page=2");
-    expect(history.location.search).toContain("tracks_page=3");
-    expect(requests("artists")).toHaveLength(2);
-    expect(new URL(requests("artists").at(-1)?.path ?? "", "http://test").searchParams.get("page")).toBe("2");
-    expect(requests("albums")).toHaveLength(otherReads.albums);
-    expect(requests("tracks")).toHaveLength(otherReads.tracks);
-    expect(albumTitles()).toEqual(albumsBefore);
-    expect(trackTitles()).toEqual(tracksBefore);
+    await userEvent.click(within(section).getByRole("link", { name: "全部 37 位" }));
+    await screen.findByText("搜索艺人 24", { exact: true });
+    expect(screen.queryByRole("region", { name: "专辑" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "曲目结果" })).toBeNull();
+    const pager = within(screen.getByRole("navigation", { name: "艺人结果分页" }));
+    await userEvent.click(pager.getByRole("link", { name: "下一页" }));
+    await screen.findByText("搜索艺人 25", { exact: true });
+    expect(screen.getByText("搜索艺人 37", { exact: true })).toBeTruthy();
+    expect(screen.queryByText("搜索艺人 24", { exact: true })).toBeNull();
+    expect(screen.queryByText("别名：Teresa Teng")).toBeNull();
+    expect(new URLSearchParams(history.location.search)).toEqual(new URLSearchParams({ q: "Teresa", type: "artists", page: "2" }));
+    expect(requests("artists").map(({ path }) => {
+      const params = new URL(path, "http://test").searchParams;
+      return [params.get("page"), params.get("page_size")];
+    })).toEqual([["1", "10"], ["1", "24"], ["2", "24"]]);
+    expect(requests("albums")).toHaveLength(1);
+    expect(requests("tracks")).toHaveLength(1);
   });
   it("preparing不请求艺人搜索、不显示栏或整理说明，专辑曲目照常", async () => {
     const { api, data } = searchSetup();
@@ -253,6 +248,7 @@ describe("全局搜索的艺人栏", () => {
     await waitFor(() => expect(api.requestsTo("GET", "/api/v1/search")).toHaveLength(2));
     expect(api.requestsTo("GET", "/api/v1/search").some((request) => request.path.includes("type=artists"))).toBe(false);
     expect(screen.queryByRole("region", { name: "艺人" })).toBeNull();
+    expect(within(screen.getByRole("navigation", { name: "结果类别" })).queryByRole("link", { name: /^艺人/ })).toBeNull();
     expect(screen.queryByText(/艺人信息正在整理/)).toBeNull();
   });
 });

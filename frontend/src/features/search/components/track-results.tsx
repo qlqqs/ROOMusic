@@ -4,7 +4,7 @@ import { formatDuration } from "../../../shared/lib/duration";
 import { DataTable, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
 import type { SearchTrackItemDTO } from "../api/decoders";
 import { matchNote } from "../match-note";
-import { ArtistNames, trackArtistOf, trackArtistRefsOf, trackTitleOf } from "../../catalog";
+import { ArtistNames, Cover, trackArtistOf, trackArtistRefsOf, trackTitleOf } from "../../catalog";
 import styles from "./track-results.module.css";
 
 type TrackResultsProps = {
@@ -14,7 +14,7 @@ type TrackResultsProps = {
 };
 
 /**
- * 曲目结果：一首一行（标题、艺人、所在专辑、动作、时长）；宽表里标题、艺人、专辑各占一行、过长省略，窄容器里艺人、专辑与时长合成标题下一行。命中的不是这一行已经显示的文字时（例如作曲者、厂牌、编号），
+ * 曲目结果：一首一行（所在发行的小封面与标题、艺人、所在专辑、动作、时长）；宽表里标题、艺人、专辑各占一行、过长省略，窄容器里艺人、专辑与时长合成标题下一行。命中的不是这一行已经显示的文字时（例如作曲者、厂牌、编号），
  * 标题下方一行小字说明匹配到了什么。全局曲目结果只有当前存在的曲目；万一出现缺失的曲目，照历史页的做法标“文件缺失”、专辑名不做链接。
  */
 export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
@@ -32,6 +32,9 @@ export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
           const note = matchNote(item.match, [title, trackArtistOf(item), item.release.album_title]);
           return (
             <span className={item.present ? undefined : styles.missing}>
+              <span className={styles.thumb}>
+                <Cover artwork={item.release.artwork} title={item.release.album_title} variant="thumb" />
+              </span>
               <span className={styles.title}>{title}</span>
               {item.present ? null : (
                 <span className={styles.tag}>

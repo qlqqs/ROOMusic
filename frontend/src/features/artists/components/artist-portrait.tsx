@@ -9,7 +9,7 @@ import { SourceGlyph } from "./source-glyph";
 import { ArtistCandidates } from "./artist-candidates";
 import { ArtistLinkPopover, linkInputOf } from "./artist-link-popover";
 import { CitationRows } from "./citation-rows";
-import { ArtistMonogram } from "./artist-monogram";
+import { ArtistMonogram } from "../../catalog";
 import { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
 import styles from "./artist-portrait.module.css";
 

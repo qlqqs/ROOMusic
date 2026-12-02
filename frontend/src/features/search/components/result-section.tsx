@@ -1,33 +1,77 @@
+import { ChevronRight } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Panel, QueryContent, Skeleton, type PaginationLinkProps, type QuerySource } from "../../../shared/ui";
+import { Panel, QueryContent, Skeleton, VisuallyHidden, type PaginationLinkProps, type QuerySource } from "../../../shared/ui";
 import type { SearchPaginationDTO } from "../api/decoders";
 import { SearchPagination } from "./search-pagination";
 import styles from "./result-section.module.css";
 
 type ResultPage<T> = { items: readonly T[]; pagination: SearchPaginationDTO };
+type ResultQuery<T> = QuerySource<ResultPage<T>> & { isPlaceholderData: boolean };
 
-type ResultSectionProps<T> = {
+/** 数量：不超过 1,000 时是精确数，超过时显示“1,000+”（接口只探测到第 1,001 个就停）。 */
+export function resultTotalText(pagination: Pick<SearchPaginationDTO, "total" | "total_relation">): string {
+  return `${formatCount(pagination.total)}${pagination.total_relation === "gte" ? "+" : ""}`;
+}
+
+/** 带量词的结果数：“14 张”“1,000+ 首”。 */
+export function resultCountText(pagination: Pick<SearchPaginationDTO, "total" | "total_relation">, unit: string): string {
+  return `${resultTotalText(pagination)} ${unit}`;
+}
+
+type OverviewSectionProps<T> = {
   title: string;
-  /** 计数的量词：“张”“首”。 */
-  unit: string;
-  query: QuerySource<ResultPage<T>> & { isPlaceholderData: boolean };
-  emptyText: string;
-  /** 指向这一栏某一页的链接（只改这一栏的页码，另一栏不动）。 */
-  renderPageLink: (page: number, props: PaginationLinkProps & { onClick: () => void }) => ReactNode;
+  query: ResultQuery<T>;
+  /** 标题行右侧：“全部 N …”（进入这一类）与书架的翻页按钮。 */
+  action?: ReactNode;
+  /** 首次加载的占位。 */
+  loading?: ReactNode;
   children: (items: readonly T[]) => ReactNode;
 };
 
-/** 结果数：不超过 1,000 时是精确数，超过时显示“1,000+”（接口只探测到第 1,001 个就停）。 */
-export function resultCountText(pagination: Pick<SearchPaginationDTO, "total" | "total_relation">, unit: string): string {
-  return `${formatCount(pagination.total)}${pagination.total_relation === "gte" ? "+" : ""} ${unit}`;
+/** “全部”总览里的一块：标题、右侧入口，各自加载、失败与重试（只影响这一块）。 */
+export function OverviewSection<T>({ title, query, action, loading, children }: OverviewSectionProps<T>) {
+  return (
+    <Panel title={title} action={action}>
+      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}`} lines={3} />}>
+        {({ items }) => (
+          <div className={styles.results} aria-busy={query.isPlaceholderData}>
+            {children(items)}
+          </div>
+        )}
+      </QueryContent>
+    </Panel>
+  );
 }
 
+/** 区块标题行右侧的“全部 N 首”：进入这一类的完整列表。 */
+export function MoreLink({ render, pagination, unit }: { render: (children: ReactNode, className: string) => ReactNode; pagination: SearchPaginationDTO | undefined; unit: string }) {
+  if (pagination === undefined) return null;
+  return render(
+    <>
+      全部 {resultCountText(pagination, unit)}
+      <ChevronRight size={16} aria-hidden="true" />
+    </>,
+    styles.more ?? "",
+  );
+}
+
+type CategorySectionProps<T> = {
+  /** 类别名：给读屏的区块标题（看得见的类别在上方的切换里）。 */
+  title: string;
+  query: ResultQuery<T>;
+  emptyText: string;
+  /** 指向这一类某一页的链接。 */
+  renderPageLink: (page: number, props: PaginationLinkProps & { onClick: () => void }) => ReactNode;
+  loading?: ReactNode;
+  children: (items: readonly T[]) => ReactNode;
+};
+
 /**
- * 结果页的一栏：标题与结果数、首次加载、失败与重试（只影响这一栏）、没有结果、页码超出（给回到第一页的链接）与分页。
- * 翻页时旧结果保持可见并标 aria-busy；点页码链接时把这一栏的标题滚到视野顶部并聚焦。
+ * 单个类别的完整列表：首次加载、失败与重试、没有结果、页码超出（给回到第一页的链接）与分页。
+ * 翻页时旧结果保持可见并标 aria-busy；点页码链接时把这一块的标题滚到视野顶部并聚焦。
  */
-export function ResultSection<T>({ title, unit, query, emptyText, renderPageLink, children }: ResultSectionProps<T>) {
+export function CategorySection<T>({ title, query, emptyText, renderPageLink, loading, children }: CategorySectionProps<T>) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const showTop = () => {
     const heading = headingRef.current;
@@ -35,18 +79,14 @@ export function ResultSection<T>({ title, unit, query, emptyText, renderPageLink
     heading.scrollIntoView({ block: "start" });
     heading.focus({ preventScroll: true });
   };
-  const data = query.data;
   return (
-    <Panel
-      title={title}
-      headingRef={headingRef}
-      action={
-        <p className={styles.count} aria-live="polite">
-          {data === undefined || data.pagination.total === 0 ? "" : resultCountText(data.pagination, unit)}
-        </p>
-      }
-    >
-      <QueryContent query={query} loading={<Skeleton label={`正在查找${title}`} lines={3} />}>
+    <section className={styles.category}>
+      <VisuallyHidden>
+        <h2 ref={headingRef} tabIndex={-1} className={styles.anchor}>
+          {title}
+        </h2>
+      </VisuallyHidden>
+      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}`} lines={5} />}>
         {({ items, pagination }) => {
           if (pagination.total === 0 && items.length === 0 && pagination.page === 1) return <p className={styles.empty}>{emptyText}</p>;
           return (
@@ -68,6 +108,6 @@ export function ResultSection<T>({ title, unit, query, emptyText, renderPageLink
           );
         }}
       </QueryContent>
-    </Panel>
+    </section>
   );
 }

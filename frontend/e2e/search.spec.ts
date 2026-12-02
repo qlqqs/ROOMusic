@@ -1,11 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
+import { albumGroup } from "../src/test/catalog-data";
+import { searchAlbumPage, searchRequestKey } from "../src/test/search-data";
 import { expect, test } from "./support/fixtures";
 import { expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing } from "./support/checks";
 import { installSearchPlayback, seedSearch } from "./support/search";
 import { mediaState, observeMedia } from "./real/support";
 import { queueSnapshotStep4 } from "./support/search-step4";
-import { artistMetaSegmentLines } from "./support/artists";
 import { seedArtistsE2E } from "./support/artist-seed";
 
 const visibleSearch = (page: Page) => page.locator('input[data-global-search]:visible');
@@ -37,16 +38,23 @@ async function tabTo(page: Page, target: Locator) {
   throw new Error("纯键盘无法到达播放按钮");
 }
 
-// 设计的五宽度，加上交付截图要求的 390px。
-for (const width of [320, 375, 390, 768, 1024, 1440]) {
-  test(`${width}px：搜索框、长建议与两栏结果无溢出且 axe 无违规`, async ({ page, backend }, info) => {
+const layouts = [
+  ...[320, 375, 390, 768, 1024, 1440].map((width) => ({ width, colorScheme: "light" as const })),
+  ...[390, 1440].map((width) => ({ width, colorScheme: "dark" as const })),
+];
+
+for (const { width, colorScheme } of layouts) {
+  test(`${width}px ${colorScheme}：搜索框、长建议与总览无溢出且 axe 无违规`, async ({ page, backend }, info) => {
     await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const mock = await backend.start({ signedInAs: "listener" });
     const { album, track } = seedSearch(mock, true);
     expect(track.artist_refs?.map((ref) => ref.name).join(" / "), "长曲目署名与艺人引用必须一致").toBe(track.artist);
     expect(album.group.representative.artist_refs?.map((ref) => ref.name).join(" / "), "长专辑署名与艺人引用必须一致").toBe(album.group.representative.artist);
     await page.goto("/albums");
     await expect(page.getByRole("heading", { name: "专辑", exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    if (width === 1440) await expect(visibleSearch(page)).toHaveCSS("width", "360px");
     await page.keyboard.press("/");
     const input = visibleSearch(page);
     await expect(input).toBeFocused();
@@ -54,9 +62,9 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) {
     if (width >= 768) {
       const rect = await input.boundingBox();
       expect(rect).not.toBeNull();
-      // 宽屏的搜索框在顶栏左侧，最宽 360px，不超出窗口。
       expect(rect?.x).toBeGreaterThanOrEqual(0);
-      expect(rect?.width).toBeLessThanOrEqual(360);
+      expect(rect?.width).toBeLessThanOrEqual(520);
+      if (width === 1440) expect(rect?.width).toBe(520);
       expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeLessThanOrEqual(width);
     } else {
       await expect(page.getByRole("dialog", { name: "搜索全部音乐" })).toBeVisible();
@@ -66,61 +74,47 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) {
     const popup = page.getByRole("listbox", { name: "搜索建议", exact: true });
     await expect(popup.getByRole("option")).toHaveCount(3);
     const rect = await popup.boundingBox();
-    expect(rect?.width).toBeCloseTo(Math.min(380, width - 16), 0);
-    expect(rect?.x).toBeGreaterThanOrEqual(8);
-    expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeLessThanOrEqual(width - 8);
+    expect(rect?.x).toBeGreaterThanOrEqual(0);
+    expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeLessThanOrEqual(width);
+    if (width === 1440) expect(rect?.width).toBeCloseTo(518, 0);
     expect(rect?.y).toBeGreaterThan((await input.boundingBox())?.y ?? 0);
     expect(await popup.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
-    // Range 也会返回被 line-clamp 裁掉的行；用真实可见高度÷行高量两行限制，原始行盒证明长夹具确实触发截断。
-    const options = popup.getByRole("option");
     const fullTexts = [
-      [album.group.representative.album_title, album.group.representative.artist, `作曲：${album.match.original}`],
-      [track.title, `${track.artist} · ${track.release.album_title}`, `厂牌：${track.match.original}`],
-    ];
-    for (const [index, texts] of fullTexts.entries()) {
-      const option = options.nth(index);
-      const spans = option.locator(":scope > span");
-      await expect(spans).toHaveCount(3);
-      const primary = spans.nth(0);
-      expect(await textLines(primary), "长标题应实际超过两行，避免夹具过短造成假通过").toBeGreaterThan(2);
-      for (let line = 0; line < 3; line += 1) {
-        const span = spans.nth(line);
-        const expected = texts[line];
-        if (expected === undefined) throw new Error("缺少建议文字夹具");
-        await expect(span).toHaveText(expected);
-        const metrics = await span.evaluate((node) => {
-          const style = getComputedStyle(node);
-          return { lines: node.getBoundingClientRect().height / Number.parseFloat(style.lineHeight),
-            overflow: style.overflow, ellipsis: style.textOverflow, clamp: style.webkitLineClamp,
-            clipped: node.scrollWidth > node.clientWidth };
-        });
-        expect(metrics.lines).toBeGreaterThan(0);
-        expect(metrics.lines).toBeLessThanOrEqual((line === 0 ? 2 : 1) + 0.05);
-        expect(metrics.overflow).toBe("hidden");
-        if (line === 0) expect(metrics.clamp).toBe("2");
-        else {
-          expect(await textLines(span)).toBe(1);
-          expect(metrics.ellipsis).toBe("ellipsis");
-          expect(metrics.clipped, "副行与匹配原文足够长，确实产生省略号").toBe(true);
-        }
+      ["专辑", [album.group.representative.album_title, album.group.representative.artist, `作曲：${album.match.original}`]],
+      ["曲目", [track.title, `${track.artist} · ${track.release.album_title}`, `厂牌：${track.match.original}`]],
+    ] as const;
+    for (const [group, texts] of fullTexts) {
+      const option = popup.getByRole("group", { name: group, exact: true }).getByRole("option");
+      for (const expected of texts) {
+        const line = option.getByText(expected.replace(/\s+/g, " ").trim(), { exact: true });
+        await expect(line).toHaveCSS("white-space", "nowrap");
+        await expect(line).toHaveCSS("text-overflow", "ellipsis");
+        await expect(line).toHaveCSS("overflow", "hidden");
+        expect(await textLines(line)).toBe(1);
+        expect(await line.evaluate((node) => node.scrollWidth > node.clientWidth), "长文字应实际截断").toBe(true);
       }
-      // 不把截断后的视觉短串当作名称：读屏必须能读出完整的标题、艺人/专辑与命中原文。
-      await expect(option).toHaveAccessibleName(texts.join(" ").replace(/\s+/g, " ").trim());
+      // 行尾还有版本数或时长，读屏名仍必须包含三行完整原文。
+      const fullText = texts.join(" ").replace(/\s+/g, " ").trim();
+      const prefix = new RegExp(`^${fullText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`);
+      await expect(option).toHaveAccessibleName(prefix);
     }
-    // 本夹具两条建议（每条2+1+1行）及分组/查看全部，不能再膨胀到旧版约500px。
-    expect(rect?.height).toBeLessThanOrEqual(320);
-    expect((rect?.y ?? 0) + (rect?.height ?? 0)).toBeLessThanOrEqual(892);
+    if (width >= 768) expect(rect?.height).toBeLessThanOrEqual(320);
+    expect((rect?.y ?? 0) + (rect?.height ?? 0)).toBeLessThanOrEqual(900);
     const first = await popup.getByRole("option").nth(0).boundingBox();
     const second = await popup.getByRole("option").nth(1).boundingBox();
     expect(second?.y).toBeGreaterThanOrEqual((first?.y ?? 0) + (first?.height ?? 0));
     await expectNoHorizontalOverflow(page, "建议浮层");
-    if (width === 1440 || width === 390) await page.screenshot({ path: info.outputPath(`search-${width}-suggestions.png`), fullPage: true });
+    if (width === 1440 || width === 390) await page.screenshot({ path: info.outputPath(`search-${width}-${colorScheme}-suggestions.png`), fullPage: true });
     await expectAxeClean(page);
     await input.press("Enter");
     await expect(page).toHaveURL(/\/search\?q=/);
     await expect(page.getByRole("table", { name: "曲目结果" })).toBeVisible();
     // 专辑与曲目有结果时，没有结果的艺人一栏不出现（不留一块只写“没有找到”的区块）。
     await expect(page.getByRole("heading", { name: "艺人", exact: true })).toHaveCount(0);
+    const categories = page.getByRole("navigation", { name: "结果类别" });
+    const empty = categories.getByRole("link", { name: "艺人，0 位" });
+    await expect(empty).toBeDisabled();
+    await expect(empty).not.toHaveAttribute("href");
     await expect(page.getByText("没有找到匹配的艺人。", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("alert")).toHaveCount(0);
     const albums = page.getByRole("heading", { name: "专辑", exact: true });
@@ -129,7 +123,7 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) {
     const trackBox = await tracks.boundingBox();
     expect(albumBox).not.toBeNull();
     expect(trackBox).not.toBeNull();
-    expect(trackBox?.y).toBeGreaterThan((albumBox?.y ?? 0) + (albumBox?.height ?? 0));
+    expect(albumBox?.y).toBeGreaterThan((trackBox?.y ?? 0) + (trackBox?.height ?? 0));
     // 宽表单行省略，窄容器标题可换行；省略后仍提供完整的悬停文字与可访问名称。
     const table = page.getByRole("table", { name: "曲目结果" });
     const stacked = await table.evaluate((node) => node.clientWidth < 640);
@@ -149,12 +143,12 @@ for (const width of [320, 375, 390, 768, 1024, 1440]) {
     await expect(table.getByText(`厂牌：${track.match.original}`, { exact: true })).toHaveText(`厂牌：${track.match.original}`);
     expect(await textLines(artist), "艺人栏目在宽表与窄容器中均保持单行").toBe(1);
     if (stacked) expect(await textLines(table.getByText(track.title, { exact: true })), "窄容器的长标题可换行").toBeGreaterThan(1);
-    const action = page.getByRole("button", { name: /^播放 / });
+    const action = table.getByRole("button", { name: /^播放 / });
     await expect(action).toHaveAccessibleName(/^播放 /);
     expect(await action.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await expectNoHorizontalOverflow(page, "两栏结果");
-    await expectNoDocumentScroll(page, "两栏结果");
-    if (width === 1440 || width === 390) await page.screenshot({ path: info.outputPath(`search-${width}-results.png`), fullPage: true });
+    await expectNoHorizontalOverflow(page, "总览结果");
+    await expectNoDocumentScroll(page, "总览结果");
+    if (width === 1440 || width === 390) await page.screenshot({ path: info.outputPath(`search-${width}-${colorScheme}-results.png`), fullPage: true });
     await expectAxeClean(page);
     // 时长是一个数值，不应被长标题或专辑名挤成“3:0 / 4”。保留截图复核发现的产品回归。
     const duration = page.getByRole("table", { name: "曲目结果" }).getByText("3:04", { exact: true });
@@ -217,19 +211,146 @@ test("选择曲目建议只打开所在专辑，不直接播放", async ({ page,
   expect(await queueSnapshotStep4(mock)).toEqual(queueBefore);
 });
 
+test("Shift+Enter 直接播放选中建议，保留浮层并记录最近搜索", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "listener" });
+  const { track } = seedSearch(mock);
+  await installSearchPlayback(page);
+  await observeMedia(page);
+  await page.goto("/albums");
+  const input = visibleSearch(page);
+  await input.fill("爱");
+  const popup = page.getByRole("listbox", { name: "搜索建议" });
+  const option = popup.getByRole("group", { name: "曲目" }).getByRole("option");
+  await expect(option).toBeVisible();
+  await input.press("ArrowDown");
+  await input.press("ArrowDown");
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  await input.press("Shift+Enter");
+  await expect(page.getByText(`正在播放《${track.title}》`, { exact: true })).toBeVisible();
+  await expect.poll(() => mock.zones.currentTrack()).toBe(track.track_id);
+  await expect.poll(() => page.evaluate(() => window.playbackTestEvents.some((event) => event.type === "playing" && event.src.includes("/streams/")))).toBe(true);
+  await expect(option).toBeVisible();
+  await expect(option).toHaveAttribute("data-current", "");
+  await expect(input).toBeFocused();
+  await expect(page).toHaveURL(/\/albums$/);
+  await input.press("Escape");
+  await expect(popup).toBeHidden();
+  await input.press("Escape");
+  await expect(input).toHaveValue("");
+  await page.getByRole("heading", { name: "专辑", exact: true }).click();
+  await input.focus();
+  const recent = page.getByRole("listbox", { name: "最近搜索" });
+  await expect(recent.getByRole("option", { name: "爱", exact: true })).toBeVisible();
+  await input.press("ArrowDown");
+  await input.press("Delete");
+  await expect(recent).toBeHidden();
+  await page.goto("/search");
+  await expect(visibleSearch(page)).toHaveCount(1);
+  await expect(page.getByText("输入艺人、专辑或曲目名开始搜索。")).toBeVisible();
+});
+
+test("点击窄屏曲目建议的播放键，整屏搜索层保持打开", async ({ page, backend }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const mock = await backend.start({ signedInAs: "listener" });
+  const { track } = seedSearch(mock);
+  await installSearchPlayback(page);
+  await page.goto("/albums");
+  await page.getByRole("button", { name: "搜索全部音乐" }).click();
+  const sheet = page.getByRole("dialog", { name: "搜索全部音乐" });
+  await sheet.getByRole("combobox").fill("爱");
+  const play = sheet.getByTitle(`播放 ${track.title}`, { exact: true });
+  await expect(play).toBeVisible();
+  await play.click();
+  await expect.poll(() => mock.zones.currentTrack()).toBe(track.track_id);
+  await expect(sheet).toBeVisible();
+  await expect(page).toHaveURL(/\/albums$/);
+  const toast = page.getByText(`正在播放《${track.title}》`, { exact: true });
+  await expect(toast).toBeVisible();
+  await expect(page.locator('section[aria-label="提示"]:popover-open').filter({ has: toast })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+});
+
+test("滚动建议时全部结果入口固定在浮层底部", async ({ page, backend }) => {
+  await page.setViewportSize({ width: 1440, height: 360 });
+  const mock = await backend.start({ signedInAs: "listener" });
+  const { album, track, suggestions } = seedSearch(mock);
+  suggestions.albums.items = Array.from({ length: 4 }, (_, index) => {
+    const group = albumGroup(350 + index, { title: `爱之建议专辑 ${index + 1}` });
+    return { ...album, group, matched_release_id: group.representative.id };
+  });
+  suggestions.tracks.items = Array.from({ length: 4 }, (_, index) => {
+    const id = `00000000-0000-4000-8000-00000000010${index}`;
+    return { ...track, track_id: id, title: `爱之建议曲目 ${index + 1}`, match: { ...track.match, track_id: id } };
+  });
+  await page.goto("/albums");
+  await visibleSearch(page).fill("爱");
+  const popup = page.getByRole("listbox", { name: "搜索建议" });
+  const all = popup.getByRole("option", { name: "查看“爱”的全部结果" });
+  const firstAlbum = popup.getByRole("group", { name: "专辑" }).getByRole("option").first();
+  const lastTrack = popup.getByRole("group", { name: "曲目" }).getByRole("option").last();
+  await expect(firstAlbum).toBeInViewport({ ratio: 1 });
+  await expect(lastTrack).not.toBeInViewport();
+  await expect(all).toBeInViewport({ ratio: 1 });
+  const before = await all.boundingBox();
+  await firstAlbum.hover();
+  await page.mouse.wheel(0, 420);
+  await expect(lastTrack).toBeInViewport({ ratio: 1 });
+  await expect(firstAlbum).not.toBeInViewport();
+  await expect(all).toBeInViewport({ ratio: 1 });
+  expect((await all.boundingBox())?.y).toBe(before?.y);
+});
+
+test("类别切换与分页写进地址，刷新和历史导航保持结果", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "listener" });
+  const { album } = seedSearch(mock);
+  const items = Array.from({ length: 25 }, (_, i) => {
+    const group = albumGroup(300 + i, { title: `爱之合成专辑 ${i + 1}` });
+    return { ...album, group, matched_release_id: group.representative.id };
+  });
+  for (const [pageNumber, pageSize] of [[1, 10], [1, 24], [2, 24]] as const) {
+    const params = new URLSearchParams({ q: "爱", type: "albums", page: String(pageNumber), page_size: String(pageSize) });
+    mock.search.responses.set(searchRequestKey("/api/v1/search", params), {
+      status: 200,
+      body: searchAlbumPage({
+        items: items.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+        pagination: { page: pageNumber, page_size: pageSize, total: items.length, has_more: pageNumber * pageSize < items.length },
+      }),
+    });
+  }
+  await page.goto("/search?q=爱");
+  await page.getByRole("link", { name: "全部 25 张" }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("type") === "albums" && !url.searchParams.has("page"));
+  const tab = page.getByRole("navigation", { name: "结果类别" }).getByRole("link", { name: "专辑，25 张" });
+  const pager = page.getByRole("navigation", { name: "专辑结果分页" });
+  await pager.getByRole("link", { name: "下一页" }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("type") === "albums" && url.searchParams.get("page") === "2");
+  await page.reload();
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  await expect(pager.getByText("第 2 页")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^爱之合成专辑 25\s/ })).toBeVisible();
+  await page.goBack();
+  await expect(pager.getByText("第 1 页")).toBeVisible();
+  await page.goForward();
+  await expect(pager.getByText("第 2 页")).toBeVisible();
+});
+
 for (const width of [320, 375, 1024, 1440]) {
-  test(`${width}px 搜索结果艺人栏：概况只在“·”“、”处换行`, async ({ page, backend }) => {
+  test(`${width}px 搜索艺人书架：显示艺人概况和别名且不溢出`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "listener" });
     const seed = seedArtistsE2E(mock, { merged: true });
     await page.goto(`/search?q=${encodeURIComponent(seed.query)}`);
-    const heading = page.getByRole("heading", { name: "艺人", exact: true });
-    await expect(heading).toBeVisible();
-    await expect(page.locator("#main").getByRole("link", { name: seed.artist.name, exact: true }).first()).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
     const section = page.getByRole("region", { name: "艺人", exact: true });
-    const segments = await artistMetaSegmentLines(section);
-    expect(segments.length, "艺人栏里应有概况段").toBeGreaterThan(0);
-    expect(segments.filter(([, lines]) => lines !== 1), `${width}px 段内换行`).toEqual([]);
+    const card = section.getByRole("link").filter({ hasText: seed.artist.name });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(seed.artist.name, { exact: true })).toBeVisible();
+    await expect(card.getByText(`别名：${seed.query}`, { exact: true })).toBeVisible();
+    const counts = [`${seed.artist.album_count} 张专辑`, `${seed.artist.track_count} 首曲目`];
+    const meta = card.getByText(counts.join(" · "), { exact: true });
+    await expect(meta).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await meta.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    await expectNoHorizontalOverflow(page, "搜索艺人书架");
   });
 }

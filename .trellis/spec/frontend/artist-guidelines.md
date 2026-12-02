@@ -32,7 +32,7 @@
   role 是九个角色之一；按名字排序是默认、不写；任何筛选改变都回到第 1 页；越界页码替换成末页。按名字排序时按首字母分组显示，按专辑数排序时不分组。
 - `/artists/{id}?albums_page=&appears_page=&track_role=&tracks_page=`：专辑、参与的专辑、曲目各自翻页（名字不在地址里，见“又名”）；“参与的专辑”取 `participation=appears_on`（以其他身份参与、不是专辑艺人的组），卡片下写专辑艺人，第 1 页就没有时整栏不出现；曲目栏按七个曲目级角色分栏（`artistTrackRoles`，只列有曲目的角色，没有数据的角色不显示），换角色时曲目回到第 1 页。
   路径不是 UUID 时不发请求、显示“艺人不存在”；详情给出 `redirect_artist_id` 时用替换历史的方式带到现在的艺人页。
-- `/me/favorites?tab=artists`：“我的收藏”的艺人一栏；`/search?artists_page=`：搜索结果的艺人栏页码；`/operations?artist=`：这位艺人的操作记录（与 release、group 取并集）；
+- `/me/favorites?tab=artists`：“我的收藏”的艺人一栏；`/search?type=artists&page=`：搜索结果的艺人一类与页码；`/operations?artist=`：这位艺人的操作记录（与 release、group 取并集）；
   `/artist-candidates?status=&page=`（管理员）：“重复艺人”。`status` 只接受 `ignored`，不传就是待处理；切换时不带页码，回到第一页；
   两个状态链接用 `activeOptions={{ explicitUndefined: true }}`，只有当前那个是 `aria-current`。
 - 侧栏“艺人”与“重复艺人”、“我的收藏”的“艺人”一栏只在 `artists_state` 是 `preparing` 或 `ready` 时出现；`unavailable`、状态还没读到或读取失败时不出现（I5）。
@@ -53,7 +53,7 @@
 ## 列表与详情呈现（2026-11-15）
 
 - 列表用 `FilterField` 即时筛选、`FilterChip` 单选角色与 `SortMenu` 排序，历史规则见[状态规范](./state-management.md)；`release_artist` 仍归到“专辑艺人”胶囊。
-- 宽屏三栏目录，窄屏一栏；每行是 `ArtistMonogram` 名字圆章、姓名、角色与专辑数，姓名是链接名称，其他信息作描述。首字母索引宽屏横排吸顶、手机右侧竖排；不推算接口未提供的分组数量。
+- 宽屏三栏目录，窄屏一栏；每行是 `ArtistMonogram` 名字圆章（2026-12 起放在 catalog，搜索结果也用它；尺寸有 small、large 与撑满卡片的 fill）、姓名、角色与专辑数，姓名是链接名称，其他信息作描述。首字母索引宽屏横排吸顶、手机右侧竖排；不推算接口未提供的分组数量。
 - `ArtistHeader` 统一返回、圆章、名字、角色与操作行；播放与随机由 app 的 `useArtistPlayback` 组合，行内悬停播放复用同一钩子。
 - `useArtistAdminActions` 返回 `{ actions, panel }`，管理项进入详情“更多”的“管理”组，对话框与操作反馈经 panel 渲染；普通成员不显示管理菜单。
 

@@ -4,7 +4,7 @@
   min-width: 0;
 }
 
-/* 侧栏里标签只给读屏与点击：放大镜图标与位置已经说明用途，看得见的标签会多占一行。 */
+/* 标签只给读屏与点击：放大镜图标与位置已经说明用途，看得见的标签会多占一行。 */
 .label {
   position: absolute;
   width: 1px;
@@ -22,20 +22,20 @@
 
 .icon {
   position: absolute;
-  left: 10px;
+  left: 11px;
   color: var(--text-secondary);
   pointer-events: none;
 }
 
 /*
- * 浅底、无描边的搜索入口：底色是半透明的墨色，侧栏纸面上接近次级表面，窄屏菜单（次级表面）里也仍能看出输入框；
- * 悬停加深，焦点环照常。
+ * 浅底、无描边的搜索入口：底色是半透明的墨色，纸面与次级表面上都看得出输入框；悬停加深。
+ * 聚焦时换成浮起的底色加金色细框（焦点环照常），与下方浮层连成一体。
  */
 .input {
   width: 100%;
   min-width: 0;
-  min-height: var(--control-height);
-  padding: 6px 10px 6px 34px;
+  min-height: 36px;
+  padding: 6px 38px 6px 36px;
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--color-text) 5%, transparent);
@@ -50,11 +50,15 @@
 }
 
 .input:hover {
-  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+
+.input:focus {
+  border-color: var(--color-accent-700);
+  background: var(--color-raised);
 }
 
 .input:focus-visible {
-  border-color: var(--color-accent-700);
   outline-offset: 0;
 }
 
@@ -63,29 +67,37 @@
   box-shadow: inset 0 0 0 1px var(--color-neutral-900);
 }
 
-/* 快捷键提示：默认不显示；宽屏（与外壳断点一致）的精确指针设备上输入框为空且没有焦点时出现在右侧。窄屏多是触屏，搜索在对话框里，不提示。 */
+/* 输入框右侧：有内容时是清空按钮。 */
+.clear {
+  position: absolute;
+  right: 2px;
+  display: flex;
+}
+
+.clear button {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+/* 快捷键提示：默认不显示；宽屏（与外壳断点一致）的精确指针设备上输入框为空且没有焦点时出现在右侧。窄屏多是触屏，不提示。 */
 .shortcut {
   display: none;
   position: absolute;
-  right: 8px;
-  padding: 1px 6px;
+  right: 9px;
+  padding: 0 6px;
   border: 1px solid var(--color-neutral-300);
   border-radius: var(--radius-md);
   background: var(--color-bg);
   color: var(--text-secondary);
   font-family: var(--font-body);
   font-size: var(--fs-12);
-  line-height: 1.4;
+  line-height: 1.5;
   pointer-events: none;
 }
 
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) {
   .input:placeholder-shown:not(:focus) + .shortcut {
     display: block;
-  }
-
-  .input:placeholder-shown:not(:focus) {
-    padding-right: 34px;
   }
 }
 
@@ -96,68 +108,171 @@
   overflow-wrap: anywhere;
 }
 
-/* 建议浮层：fixed 定位（位置由脚本按输入框计算），侧栏的滚动区与菜单对话框都不会裁掉它。 */
+/* —— 建议浮层：fixed 定位（位置由脚本按输入框计算），侧栏与顶栏的裁切都不影响它。 —— */
 .popup {
   position: fixed;
   z-index: 30;
-  display: grid;
-  align-content: start;
-  gap: var(--space-1);
-  overflow-y: auto;
-  padding: var(--space-1);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-lg);
 }
 
 .popup[hidden] {
   display: none;
 }
 
+/* 加载中：顶边一条金色细线来回扫过；减少动态效果时是一条静止的细线。不加载时占位不显示，内容不跳动。 */
+.progress {
+  flex: none;
+  height: 2px;
+}
+
+.progress[data-active] {
+  background: linear-gradient(90deg, transparent, var(--color-accent), transparent) no-repeat;
+  background-size: 40% 100%;
+  animation: sweep 1s linear infinite;
+}
+
+@keyframes sweep {
+  from {
+    background-position: -60% 0;
+  }
+
+  to {
+    background-position: 160% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress[data-active] {
+    animation: none;
+    background: color-mix(in srgb, var(--color-accent) 60%, transparent);
+  }
+}
+
+/* 新词的结果还没到：旧建议变淡，仍可选择。 */
+.popup[data-stale] .scroll {
+  opacity: 0.55;
+}
+
+.recentHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px var(--space-1) 0 var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
 .status {
+  flex: none;
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   color: var(--text-secondary);
   font-size: var(--fs-13);
 }
 
+.listbox {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.scroll:empty {
+  display: none;
+}
+
+/* 一类建议：左侧 44px 窄栏写类别名（只在第一行旁边），右边是这一类的选项；类别之间一条细线（从内容列开始）。 */
 .group {
   display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: var(--space-2);
+}
+
+.group + .group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  background: linear-gradient(var(--color-divider), var(--color-divider)) no-repeat 52px 0 / calc(100% - 52px) 1px;
+}
+
+.group > .option {
+  grid-column: 2;
 }
 
 .groupLabel {
-  padding: var(--space-1) var(--space-2) 2px;
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
   color: var(--text-secondary);
-  font-family: var(--font-heading);
   font-size: var(--fs-12);
-  font-weight: var(--font-heading-weight);
-  letter-spacing: 0.04em;
+  text-align: right;
 }
 
+/* 每条建议：缩略图、两到三行文字、行尾（版本数、时长或播放键）。 */
 .option {
+  position: relative;
   display: grid;
-  gap: 2px;
-  min-height: var(--control-height);
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 48px;
   padding: 6px var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-size: var(--fs-13);
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 /* 选中的建议：金色轻底加左侧细线，不只靠底色。 */
 .active {
   background: var(--color-selected);
-  box-shadow: inset 2px 0 0 var(--color-accent-700);
+  box-shadow: inset 2px 0 0 var(--color-accent);
 }
 
 .option:active {
   background: var(--color-pressed);
 }
 
+.thumb {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+
+/* 正在播放的曲目：封面上一层暗底，音柱居中。 */
+.nowPlaying {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: rgb(0 0 0 / 45%);
+  color: var(--color-accent-300);
+}
+
+.text {
+  display: grid;
+  min-width: 0;
+}
+
 /*
- * 建议是快速选择用的，每条保持紧凑：标题最多两行，副行（艺人、专辑）与匹配说明各一行，超出用省略号。
+ * 每条保持紧凑：标题、副行（艺人、专辑）与匹配说明各一行，超出用省略号。
  * 截断只是视觉上的，完整文字仍在 DOM 里，选项的可访问名称不受影响。
  */
 .primary,
@@ -165,21 +280,17 @@
 .note {
   min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .primary {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow-wrap: anywhere;
   color: var(--text-primary);
+  font-size: 13.5px;
 }
 
 .secondary,
 .note {
-  white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--text-secondary);
   font-size: var(--fs-12);
 }
@@ -188,15 +299,196 @@
   color: var(--text-accent);
 }
 
-.all {
+.tail {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  border-top: 1px solid var(--color-divider);
-  border-radius: 0;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
 }
 
-.all svg {
-  flex: none;
+.duration {
+  min-width: 34px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 行尾只给指针的小圆键（播放、删除）：选中或悬停时出现。 */
+.rowButton {
+  display: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.rowButton:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+.play {
+  border: 1px solid var(--color-accent);
+  background: var(--color-raised);
+  color: var(--text-accent);
+}
+
+.play:hover {
+  background: var(--color-accent-100);
+  color: var(--text-accent);
+}
+
+.play svg {
+  margin-left: 2px;
+}
+
+.option:is(:hover, .active) .rowButton {
+  display: inline-grid;
+}
+
+.option:is(:hover, .active) .duration:has(+ .play) {
+  display: none;
+}
+
+/* 最近搜索：一行一个词，左边时钟图标，右边删除键。 */
+.recent {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  min-height: 36px;
+}
+
+.recentIcon {
+  color: var(--color-neutral-500);
+}
+
+.single {
+  font-size: var(--fs-13);
+}
+
+/* “查看全部结果”固定在列表下方，不随列表滚动。 */
+.allRow {
+  flex: none;
+  padding: var(--space-1);
+  border-top: 1px solid var(--color-divider);
+}
+
+.all {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  min-height: 40px;
+}
+
+.allIcon,
+.enterIcon {
+  color: var(--text-secondary);
+}
+
+/* 按键提示：只在宽屏的精确指针设备上出现。 */
+.keys {
+  display: none;
+  flex: none;
+  gap: var(--space-4);
+  padding: 6px var(--space-3);
+  border-top: 1px solid var(--color-divider);
+  background: color-mix(in srgb, var(--color-text) 2.5%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.keyHint kbd {
+  margin-right: var(--space-1);
+  padding: 0 5px;
+  border: 1px solid var(--color-neutral-300);
+  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  font-family: var(--font-body);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .keys {
+    display: flex;
+  }
+}
+
+/* —— 整屏搜索层（窄屏）：输入框更高、16px（iOS 不放大页面），建议铺在下面，类别名是组标题，播放键常显。 —— */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sheet .input {
+  min-height: 44px;
+  font-size: var(--fs-16);
+}
+
+.sheet .clear button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.sheetPopup {
+  position: static;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sheetPopup .scroll {
+  padding: 0;
+}
+
+.sheetPopup .recentHead {
+  padding-left: 0;
+}
+
+.sheetPopup .status {
+  padding-inline: 0;
+}
+
+.groupStacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.groupStacked > .option {
+  grid-column: 1;
+}
+
+.groupStacked .groupLabel {
+  grid-row: auto;
+  padding: var(--space-3) 0 var(--space-1);
+  text-align: left;
+}
+
+.group.groupStacked + .group.groupStacked {
+  background: linear-gradient(var(--color-divider), var(--color-divider)) no-repeat 0 0 / 100% 1px;
+}
+
+.sheetPopup .option {
+  min-height: 56px;
+  padding-inline: var(--space-1);
+}
+
+.sheetPopup .recent {
+  min-height: 44px;
+}
+
+.sheetPopup .rowButton {
+  display: inline-grid;
+  width: 40px;
+  height: 40px;
+}
+
+.sheetPopup .duration:has(+ .play) {
+  display: none;
+}
+
+.sheetPopup .allRow {
+  padding-inline: 0;
 }
