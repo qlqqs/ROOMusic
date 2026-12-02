@@ -221,12 +221,21 @@ func TestPostgreSQLCurationUnmatchedDismissal(t *testing.T) {
 		getJSON(t, app, &f.admin, unmatchedPath+"?state="+state, &page)
 		return page
 	}
+	checkProgress := func(wantUnmatched int64) {
+		t.Helper()
+		var progress curation.Progress
+		getJSON(t, app, &f.admin, curationBase+"/progress", &progress)
+		if progress.Releases.Unmatched != wantUnmatched || progress.Releases.Processed != 1 {
+			t.Fatalf("进度发行统计 %+v，期望待处理未匹配 %d、已处理 1", progress.Releases, wantUnmatched)
+		}
+	}
 	changeFile := func() {
 		t.Helper()
 		mustExec(t, app, `UPDATE tracks SET source_size=coalesce(source_size,0)+1
 			WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.a)
 	}
 	checkUnmatchedPage(t, read("open"), 1, 20, 1, 1, 0, f.a)
+	checkProgress(1)
 	t.Run("缺摘要或摘要过期", func(t *testing.T) {
 		requireAPIError(t, post(map[string]any{"source": "musicbrainz", "reason": reason}, uuid.New()), http.StatusBadRequest, "invalid_input")
 		requireAPIError(t, post(map[string]any{"source": "musicbrainz", "reason": reason, "file_digest": "过期摘要"}, uuid.New()), http.StatusConflict, "item_stale")
@@ -261,15 +270,12 @@ func TestPostgreSQLCurationUnmatchedDismissal(t *testing.T) {
 		item.Dismissal.Reason != reason || item.Dismissal.CreatedAt.IsZero() {
 		t.Fatalf("无快照的确认信息错误：%+v", item)
 	}
-	var progress curation.Progress
-	getJSON(t, app, &f.admin, curationBase+"/progress", &progress)
-	if progress.Releases.Unmatched != 1 || progress.Releases.Processed != 1 {
-		t.Fatalf("确认不对应仍是已处理的未匹配结论：%+v", progress.Releases)
-	}
+	checkProgress(0)
 	f.undo(t, operationID)
 	checkReplay()
 	checkUnmatchedPage(t, read("open"), 1, 20, 1, 1, 0, f.a)
 	checkUnmatchedPage(t, read("dismissed"), 1, 20, 0, 1, 0)
+	checkProgress(1)
 
 	t.Run("带快照的结论及确认后文件变化", func(t *testing.T) {
 		snapshotID := uuid.New()

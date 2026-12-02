@@ -18,6 +18,10 @@ import (
 func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 	f, _, choice, _ := selectionFixture(t)
 	app := f.application
+	unmatchedID, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{
+		title: "合成未匹配发行", artist: "合成艺人", tracks: []string{"present"},
+	})
+	seedUnmatchedResult(t, app, unmatchedID, nil)
 	const conflicts = curationBase + "/conflicts"
 	path := curationBase + "/releases/" + f.a + "/match-dismissal"
 	in := curation.MatchDismissal{Source: choice.Source, SnapshotID: choice.SnapshotID, Reason: "现有证据无法确认与任何候选对应"}
@@ -43,7 +47,7 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 		t.Fatal("匹配结果缺少该来源的冲突")
 		return nil
 	}
-	checkList := func(state string, open, dismissed int, operationID string) {
+	checkList := func(state string, open, dismissed int, operationID string) int {
 		t.Helper()
 		var result struct {
 			Items []struct {
@@ -75,7 +79,7 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 			t.Fatalf("%q 的列表为 %+v，总数 %d，期望 %d 条", state, result.Items, result.Pagination.Total, wantItems)
 		}
 		if wantItems == 0 {
-			return
+			return result.Summary.Total
 		}
 		item := result.Items[0]
 		if item.ReleaseID != f.a || item.SnapshotID != choice.SnapshotID {
@@ -93,9 +97,24 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 		} else if item.Dismissal != nil {
 			t.Fatalf("未处理冲突含忽略记录：%+v", item.Dismissal)
 		}
+		return result.Summary.Total
+	}
+	checkProgress := func(conflictTotal int) {
+		t.Helper()
+		var unmatched unmatchedTestPage
+		getJSON(t, app, &f.admin, unmatchedPath, &unmatched)
+		checkUnmatchedPage(t, unmatched, 1, 20, 1, 1, 0, unmatchedID)
+
+		var progress curation.Progress
+		getJSON(t, app, &f.admin, curationBase+"/progress", &progress)
+		if progress.Releases.Conflict != int64(conflictTotal) || progress.Releases.Unmatched != int64(unmatched.Summary.Total) ||
+			progress.Releases.Processed != 2 {
+			t.Fatalf("进度发行统计 %+v，期望冲突列表总数 %d、未匹配列表总数 %d、已处理 2",
+				progress.Releases, conflictTotal, unmatched.Summary.Total)
+		}
 	}
 
-	checkList("", 1, 0, "")
+	checkProgress(checkList("", 1, 0, ""))
 	requireAPIError(t, app.request(t, http.MethodPost, path, in, &f.ordinary, idempotencyHeader(uuid.New())), http.StatusForbidden, "forbidden")
 	t.Run("快照过期", func(t *testing.T) {
 		stale := in
@@ -134,13 +153,13 @@ func TestPostgreSQLCurationMatchDismissal(t *testing.T) {
 	}
 	checkReplay()
 	requireAPIError(t, post(in, uuid.New()), http.StatusConflict, "conflict")
-	checkList("", 0, 1, "")
+	checkProgress(checkList("", 0, 1, ""))
 	checkList("open", 0, 1, "")
 	checkList("dismissed", 0, 1, receipt.OperationID)
 
 	f.undo(t, receipt.OperationID)
 	checkReplay()
-	checkList("open", 1, 0, "")
+	checkProgress(checkList("open", 1, 0, ""))
 	checkList("dismissed", 1, 0, "")
 	if got := matchResultDismissal(); string(got) != "null" {
 		t.Fatalf("撤销后 dismissal 应为显式 null，得到 %s", got)
