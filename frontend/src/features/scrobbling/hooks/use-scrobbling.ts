@@ -3,7 +3,17 @@ import type { ApiResponse } from "../../../shared/api";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import type { ScrobblingStatusDTO } from "../api/decoders";
-import { authorizeLastfm, completeLastfm, connectListenBrainz, disconnectScrobbling, fetchLastfmKey, fetchScrobblingStatus, saveLastfmKey, type ScrobbleService } from "../api/endpoints";
+import {
+  authorizeLastfm,
+  completeLastfm,
+  connectListenBrainz,
+  disconnectScrobbling,
+  fetchLastfmKey,
+  fetchScrobblingStatus,
+  saveLastfmKey,
+  setListenBrainzPlaylistsPublic,
+  type ScrobbleService,
+} from "../api/endpoints";
 import { scrobblingKeys } from "../query-keys";
 
 export function useScrobblingStatus() {
@@ -32,6 +42,10 @@ export function useCompleteLastfm() {
 
 export function useConnectListenBrainz() {
   return useStatusWrite((input: { token: string; baseURL: string | null }, key) => connectListenBrainz(input.token, input.baseURL, key));
+}
+
+export function useSetPlaylistsPublic() {
+  return useStatusWrite((playlistsPublic: boolean, key) => setListenBrainzPlaylistsPublic(playlistsPublic, key));
 }
 
 export function useDisconnectScrobbling() {

@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "not_connected",
+      "message": "尚未连接 ListenBrainz"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

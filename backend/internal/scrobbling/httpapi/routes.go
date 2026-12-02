@@ -88,6 +88,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *scrobbling.Service) 
 	route("POST", member+"/lastfm/authorize", "authorize", false)
 	route("POST", member+"/lastfm/complete", "complete", true)
 	route("PUT", member+"/listenbrainz", "connect", true)
+	route("PUT", member+"/listenbrainz/settings", "settings", true)
 	route("DELETE", member+"/{service}", "disconnect", false)
 	route("GET", keys, "", false)
 	route("PUT", keys, "set_key", true)
@@ -106,6 +107,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpserver.WriteError(w, r, 403, "address_not_allowed", "实例未放行该服务地址")
 	case errors.Is(err, scrobbling.ErrMissing):
 		httpserver.WriteError(w, r, 409, "lastfm_unavailable", "管理员尚未配置 Last.fm 应用密钥")
+	case errors.Is(err, scrobbling.ErrDisconnected):
+		httpserver.WriteError(w, r, 409, "not_connected", "尚未连接 ListenBrainz")
 	case errors.Is(err, scrobbling.ErrConflict):
 		httpserver.WriteError(w, r, 409, "idempotency_conflict", "幂等键已用于不同的请求")
 	default:

@@ -7,6 +7,9 @@
       "last_error": null,
       "last_sent_at": null,
       "pending": 0,
+      "pending_history": 0,
+      "pending_loves": 0,
+      "pending_playlists": 0,
       "remote_username": "mock-lastfm",
       "state": "active"
     },
@@ -16,6 +19,10 @@
       "last_error": null,
       "last_sent_at": null,
       "pending": 0,
+      "pending_history": 0,
+      "pending_loves": 0,
+      "pending_playlists": 0,
+      "playlists_public": false,
       "remote_username": null,
       "state": "disconnected"
     }

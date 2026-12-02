@@ -147,6 +147,7 @@ var Exclusions = map[string]string{
 	"PUT /api/v1/me/ratings/albums/{group_id}":                             "个人评分",
 	"PUT /api/v1/me/ratings/artists/{artist_id}":                           "个人评分",
 	"PUT /api/v1/me/scrobbling/listenbrainz":                               "个人听歌同步连接，授权与凭据在本人浏览器里完成",
+	"PUT /api/v1/me/scrobbling/listenbrainz/settings":                      "个人歌单公开设置，由成员在本人浏览器里修改",
 	"PUT /api/v1/me/subsonic":                                              "个人第三方客户端设置",
 	"PUT /api/v1/system/backups/retention":                                 "使用 set_backup_retention 在保存时复核保留规则能否删除现有备份",
 }

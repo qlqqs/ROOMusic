@@ -355,7 +355,7 @@ func TestPostgreSQLScrobblingListenBrainzConnection(t *testing.T) {
 		t.Fatalf("断开后仍有 %d 行待发", got)
 	}
 	reconnected := connect("fixture-new-listener", "")
-	if got := scrobblingDecode[scrobbling.Status](t, reconnected)[scrobbling.ListenBrainz]; !got.Connected || got.Pending != 0 {
+	if got := scrobblingDecode[scrobbling.Status](t, reconnected)[scrobbling.ListenBrainz]; !got.Connected || got.Pending != 0 || got.PendingHistory != 1 {
 		t.Fatalf("重新连接后状态 %+v", got)
 	}
 	if got := countRows(t, app, `SELECT count(*) FROM play_history`); got != 1 {
@@ -364,13 +364,21 @@ func TestPostgreSQLScrobblingListenBrainzConnection(t *testing.T) {
 	newStart := time.Now().UTC().Truncate(time.Second).Add(-5 * time.Second)
 	mustExec(t, app, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at,started_at)
 		VALUES($1,$2,$3,60,now(),$4)`, member.id, track, uuid.New(), newStart)
-	select {
-	case got := <-submissions:
-		if len(got) != 1 || got[0] != newStart.Unix() {
-			t.Fatalf("重新连接后提交的开始时间 %v，期望只发送新记录 %d", got, newStart.Unix())
+	var previous int64
+	if err := app.database.QueryRow(`SELECT floor(extract(epoch FROM min(started_at)))::bigint FROM play_history WHERE user_id=$1`, member.id).Scan(&previous); err != nil {
+		t.Fatal(err)
+	}
+	want := map[int64]bool{previous: true, newStart.Unix(): true}
+	for range 2 {
+		select {
+		case got := <-submissions:
+			if len(got) != 1 || !want[got[0]] {
+				t.Fatalf("重连后的补发或实时记录不符：%v", got)
+			}
+			delete(want, got[0])
+		case <-time.After(20 * time.Second):
+			t.Fatal("重连后的补发和实时记录未全部送出")
 		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("重新连接后的新记录未送出")
 	}
 	for _, response := range []*httptest.ResponseRecorder{denied, invalid, valid, disconnected, reconnected} {
 		requireScrobblingRedacted(t, response.Body.String(), token, "fixture-new-listener")

@@ -58,10 +58,19 @@ func (s *Store) LoadBrowseTracks(ctx context.Context, ids []string) ([]BrowseTra
 }
 
 func (s *Store) browseTracks(ctx context.Context, ids []string) ([]BrowseTrack, error) {
+	return s.tracksByID(ctx, ids, false)
+}
+
+// LoadPersonalSyncTracks 读取个人数据引用的曲目，包括源文件已缺失但仍保留元数据的曲目。
+func (s *Store) LoadPersonalSyncTracks(ctx context.Context, ids []string) ([]BrowseTrack, error) {
+	return browseRead(ctx, s, func(snapshot *Store) ([]BrowseTrack, error) { return snapshot.tracksByID(ctx, ids, true) })
+}
+
+func (s *Store) tracksByID(ctx context.Context, ids []string, includeMissing bool) ([]BrowseTrack, error) {
 	result := make([]BrowseTrack, 0, len(ids))
 	for len(ids) > 0 {
 		n := min(len(ids), maxSummaryTrackIDs)
-		batch, err := s.browseTrackBatch(ctx, ids[:n])
+		batch, err := s.browseTrackBatch(ctx, ids[:n], includeMissing)
 		if err != nil {
 			return nil, err
 		}
@@ -71,7 +80,7 @@ func (s *Store) browseTracks(ctx context.Context, ids []string) ([]BrowseTrack, 
 	return result, nil
 }
 
-func (s *Store) browseTrackBatch(ctx context.Context, ids []string) ([]BrowseTrack, error) {
+func (s *Store) browseTrackBatch(ctx context.Context, ids []string, includeMissing bool) ([]BrowseTrack, error) {
 	summaries, err := s.LoadTrackSummaries(ctx, ids)
 	if err != nil {
 		return nil, err
@@ -89,7 +98,7 @@ func (s *Store) browseTrackBatch(ctx context.Context, ids []string) ([]BrowseTra
  LEFT JOIN track_analyses a ON a.track_id=t.id AND a.status='done'
  AND (a.content_fingerprint,a.source_size,a.source_modified_at,a.cue_index_frames,a.cue_end_frames)
  IS NOT DISTINCT FROM (t.content_fingerprint,t.source_size,t.source_modified_at,t.cue_index_frames,t.cue_end_frames)
- WHERE t.id=ANY($1::uuid[]) AND t.source_status='present'`, knownIDs)
+ WHERE t.id=ANY($1::uuid[]) AND ($2 OR t.source_status='present')`, knownIDs, includeMissing)
 	if err != nil {
 		return nil, err
 	}

@@ -1,12 +1,12 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { Check, KeyRound, Link2, RefreshCw, Unplug } from "lucide-react";
+import { Check, Globe, KeyRound, Link2, Lock, RefreshCw, Unplug } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatDateTime, formatRelativeTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, FailureNotice, SettingRow, SettingsGroup, StatusTag, failureToast, useToast } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import type { ScrobbleAccountDTO } from "../api/decoders";
 import type { ScrobbleService } from "../api/endpoints";
-import { useAuthorizeLastfm, useCompleteLastfm, useDisconnectScrobbling, useScrobblingStatus } from "../hooks/use-scrobbling";
+import { useAuthorizeLastfm, useCompleteLastfm, useDisconnectScrobbling, useScrobblingStatus, useSetPlaylistsPublic } from "../hooks/use-scrobbling";
 import { LastfmKeyDialog } from "./lastfm-key-dialog";
 import { ListenBrainzDialog } from "./listenbrainz-dialog";
 import styles from "./scrobbling.module.css";
@@ -20,8 +20,14 @@ const failureMessages = {
   address_not_allowed: "实例没有放行这个服务地址。",
 };
 
+/** 各类待同步的数量合计。 */
+export function pendingTotal(account: ScrobbleAccountDTO): number {
+  return account.pending + account.pending_history + account.pending_loves + account.pending_playlists;
+}
+
 /**
- * 设置 › 账号里的“听歌同步”一组：Last.fm 与 ListenBrainz 各一行。连接后，计入听歌记录的播放会发给对方，正在播放也会同步。
+ * 设置 › 账号里的“听歌同步”一组：Last.fm 与 ListenBrainz 各一行。连接后，计入听歌记录的播放会发给对方，正在播放也会同步；
+ * 喜欢的歌同步为红心，连接前的播放记录补发过去，ListenBrainz 还会同步个人歌单。
  * Last.fm 整页跳到对方授权，回到本页时地址带 ?lastfm=callback&token&state，这里完成连接后清掉参数。
  * 管理员在 Last.fm 一行多一个钥匙按钮，管理实例的应用密钥。
  */
@@ -108,6 +114,7 @@ function ServiceRow({ service, account, admin, headingRef }: RowProps) {
     <SettingRow label={name} description={describe(account, unavailable, admin)} plainLabel>
       <span className={styles.controls}>
         {admin ? <Button variant="icon" icon={<KeyRound size={16} />} label="Last.fm 应用密钥" onClick={() => setDialog("key")} /> : null}
+        {service === "listenbrainz" && connected ? <PlaylistsPublicToggle value={account.playlists_public ?? false} /> : null}
         {account.state === "active" ? (
           <StatusTag icon={<Check size={14} />}>已连接</StatusTag>
         ) : unavailable ? null : (
@@ -149,7 +156,8 @@ function ServiceRow({ service, account, admin, headingRef }: RowProps) {
         }
       >
         <p>
-          删除保存的授权{account.pending > 0 ? `和 ${account.pending} 条未发的记录` : ""}，之后不再同步。{name} 上已有的记录不受影响。
+          删除保存的授权{pendingTotal(account) > 0 ? "，还没同步的内容不再发送" : ""}。{name} 上已有的记录{service === "listenbrainz" ? "、红心和歌单" : "和红心"}
+          都保留；以后重新连接同一个账号，会接着补齐。
         </p>
       </ConfirmDialog>
     </SettingRow>
@@ -190,7 +198,51 @@ function describe(account: ScrobbleAccountDTO, unavailable: boolean, admin: bool
       </time>,
     );
   }
-  if (account.pending > 0) parts.push(<span key="pending">{account.pending} 条待发</span>);
-  if (account.state === "active" && account.last_error === "upstream_unavailable" && account.pending > 0) parts.push(<span key="retry">对方暂时不可用，稍后重试</span>);
+  const pending = describePending(account);
+  if (pending !== null) parts.push(<span key="pending">{pending}</span>);
+  if (account.state === "active" && account.last_error === "upstream_unavailable" && pendingTotal(account) > 0) parts.push(<span key="retry">对方暂时不可用，稍后重试</span>);
   return <span className={styles.meta}>{parts}</span>;
+}
+
+/** 待同步：“待同步 记录 12、红心 3、歌单 1”，只列不为零的几类；都为零时不写。新播放和补发的记录合在一起算。 */
+function describePending(account: ScrobbleAccountDTO): string | null {
+  const counts: [string, number][] = [
+    ["记录", account.pending + account.pending_history],
+    ["红心", account.pending_loves],
+    ["歌单", account.pending_playlists],
+  ];
+  const shown = counts.filter(([, count]) => count > 0).map(([label, count]) => `${label} ${count}`);
+  return shown.length === 0 ? null : `待同步 ${shown.join("、")}`;
+}
+
+/**
+ * ListenBrainz 歌单公开还是私有：一个图标按钮，锁表示私有、地球表示公开，按下状态即“公开”。即改即存，保存中显示刚选的值；
+ * 结果用顶部提示。改后所有已同步的歌单跟着改。
+ */
+function PlaylistsPublicToggle({ value }: { value: boolean }) {
+  const save = useSetPlaylistsPublic();
+  const toaster = useToast();
+  const shown = save.isPending ? save.variables : value;
+  return (
+    <Button
+      variant="icon"
+      icon={shown ? <Globe size={16} /> : <Lock size={16} />}
+      label="公开同步到 ListenBrainz 的歌单"
+      tooltip={shown ? "歌单公开：所有人都能在 ListenBrainz 上看到。点按改为私有" : "歌单私有：只有你能在 ListenBrainz 上看到。点按改为公开"}
+      aria-pressed={shown}
+      busy={save.isPending}
+      onClick={() =>
+        save.mutate(!shown, {
+          onSuccess: (response) =>
+            toaster.show({
+              tone: "success",
+              message: response.data.listenbrainz.playlists_public === true ? "ListenBrainz 上的歌单已改为公开" : "ListenBrainz 上的歌单已改为私有",
+              key: "scrobbling-playlists-public",
+            }),
+          onError: (error) =>
+            toaster.show(failureToast(error, { title: "没有改成", context: "write", messages: { not_connected: "ListenBrainz 已经断开，请先连接。" }, key: "scrobbling-playlists-public" })),
+        })
+      }
+    />
+  );
 }

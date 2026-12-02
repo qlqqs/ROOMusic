@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Last.fm 协议待真实账号核对：网页授权传 api_key、cb，回调的 token 用 auth.getSession 交换；
@@ -47,8 +48,12 @@ func (r lastResponse) failure() error {
 		return nil
 	case 9, 4, 14, 15:
 		return ErrCredential
-	case 11, 16, 29:
+	case 6:
+		return errListenRejected
+	case 11, 16:
 		return &retryError{}
+	case 29:
+		return &retryError{30 * time.Second}
 	default:
 		return ErrUnavailable
 	}
@@ -146,6 +151,9 @@ func (s *Service) submitLast(ctx context.Context, k appKeys, credential string, 
 			return batchResult{}, ErrUnavailable
 		}
 		out.done = append(out.done, tracks[i].playID)
+		if code == 0 {
+			out.delivered = append(out.delivered, tracks[i].playID)
+		}
 		out.sent = out.sent || code == 0
 	}
 	return out, nil

@@ -39,6 +39,11 @@ type senderFixture struct {
 
 func newSenderFixture(t *testing.T) *senderFixture {
 	t.Helper()
+	return newSenderFixtureWithUpstream(t, nil)
+}
+
+func newSenderFixtureWithUpstream(t *testing.T, wrap func(http.Handler) http.Handler) *senderFixture {
+	t.Helper()
 	db, err := postgres.Open(t.Context(), postgrestest.NewSchema(t, "roomusic_scrobble_"))
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +54,10 @@ func newSenderFixture(t *testing.T) *senderFixture {
 		t.Fatal(err)
 	}
 	f := &senderFixture{mock: mock, requests: make(chan scrobbleRequest, 16), user: uuid.New(), track: uuid.New()}
+	var upstream http.Handler = mock
+	if wrap != nil {
+		upstream = wrap(upstream)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/lastfm/2.0/" {
 			if err := r.ParseForm(); err != nil {
@@ -86,7 +95,7 @@ func newSenderFixture(t *testing.T) *senderFixture {
 			}
 			r.Body = io.NopCloser(bytes.NewReader(raw))
 		}
-		mock.ServeHTTP(w, r)
+		upstream.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
 	store := secret.New(filepath.Join(t.TempDir(), "instance.key"))
@@ -150,6 +159,11 @@ func (f *senderFixture) connect(t *testing.T, service string) {
 		return
 	}
 	f.change(t, Change{Action: "set_key", APIKey: "synthetic-public", SharedSecret: "synthetic-private"})
+	f.connectLastFM(t, "mock-authorized")
+}
+
+func (f *senderFixture) connectLastFM(t *testing.T, token string) {
+	t.Helper()
 	auth, err := f.Authorize(t.Context(), f.user, "http://roomusic.test")
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +176,7 @@ func (f *senderFixture) connect(t *testing.T, service string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.change(t, Change{Action: "complete", Token: "mock-authorized", State: cb.Query().Get("state")})
+	f.change(t, Change{Action: "complete", Token: token, State: cb.Query().Get("state")})
 }
 
 func (f *senderFixture) scenario(t *testing.T, service, body string) {
@@ -393,6 +407,8 @@ func TestPostgreSQLScrobblingListenBrainzBadBatch(t *testing.T) {
 			t.Fatalf("提交 %s %v 后状态 %+v", req.Type, titles, s)
 		}
 	}
+	// 这里只检查拒收和播放重试；已送达记录的异步回查独立排期。
+	f.exec(t, `UPDATE scrobble_msid_queue SET next_attempt_at=now()+interval '1 day'`)
 	f.batch(t, false)
 	f.noRequests(t)
 
@@ -416,12 +432,12 @@ func TestPostgreSQLScrobblingListenBrainzBadBatch(t *testing.T) {
 
 func TestPostgreSQLScrobblingPausedQueueExpires(t *testing.T) {
 	f := newSenderFixture(t)
-	f.connect(t, ListenBrainz)
+	f.connect(t, LastFM)
 	f.seedPlays(t, f.track, time.Now().Add(-time.Hour), 1)
 	f.exec(t, `UPDATE scrobble_accounts SET state='reauth_required'`)
 	f.exec(t, `UPDATE play_history SET started_at=now()-interval '14 days 1 second'`)
 	f.drain(t.Context())
-	if s := f.status(t, ListenBrainz); s.State != "reauth_required" || s.Pending != 0 {
+	if s := f.status(t, LastFM); s.State != "reauth_required" || s.Pending != 0 {
 		t.Fatalf("暂停连接上的过期记录未清理：%+v", s)
 	}
 	f.noRequests(t)

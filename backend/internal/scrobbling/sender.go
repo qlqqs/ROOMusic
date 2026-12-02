@@ -17,6 +17,7 @@ type Sender struct {
 	playing map[string]chan playEvent
 	// 仅发送循环读写；连接没有缩小批次时不保留条目。
 	listenLimits map[string]int
+	lookupCache  map[lookupKey]lookupEntry
 }
 type playEvent struct {
 	user, track string
@@ -27,6 +28,7 @@ func NewSender(s *Service) *Sender {
 	return &Sender{
 		Service: s, playing: map[string]chan playEvent{LastFM: make(chan playEvent, 64), ListenBrainz: make(chan playEvent, 64)},
 		listenLimits: make(map[string]int),
+		lookupCache:  make(map[lookupKey]lookupEntry),
 	}
 }
 func (s *Sender) NowPlaying(ctx context.Context, user, id string) {
@@ -79,18 +81,21 @@ func (s *Sender) Run(ctx context.Context) {
 
 type account struct {
 	id, user, service, role, base string
+	remote                        string
+	public                        bool
 	credential                    []byte
 }
 
-const accountColumns = `a.id::text,a.user_id::text,a.service,u.role,coalesce(a.base_url,''),a.credential`
+const accountColumns = `a.id::text,a.user_id::text,a.service,u.role,coalesce(a.base_url,''),a.credential,a.remote_username,a.playlists_public`
 
-func (a *account) scan(row *sql.Row) error {
-	return row.Scan(&a.id, &a.user, &a.service, &a.role, &a.base, &a.credential)
+func (a *account) scan(row *sql.Row, extra ...any) error {
+	return row.Scan(append([]any{&a.id, &a.user, &a.service, &a.role, &a.base, &a.credential, &a.remote, &a.public}, extra...)...)
 }
 
 func (s *Sender) drain(ctx context.Context) {
 	// 暂停的连接也要删除过期记录。
-	_, err := s.db.ExecContext(ctx, `DELETE FROM scrobble_queue q USING play_history p WHERE p.id=q.play_id AND p.started_at < now()-interval '14 days'`)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM scrobble_queue q USING play_history p,scrobble_accounts a
+	WHERE a.id=q.account_id AND a.service='lastfm' AND p.id=q.play_id AND p.started_at < now()-interval '14 days'`)
 	for err == nil && ctx.Err() == nil {
 		var more bool
 		more, err = s.sendBatch(ctx)
@@ -110,15 +115,38 @@ func (s *Sender) sendBatch(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback()
 	var a account
-	err = a.scan(tx.QueryRowContext(ctx, `SELECT `+accountColumns+` FROM scrobble_accounts a JOIN users u ON u.id=a.user_id
-	WHERE a.state='active' AND u.disabled_at IS NULL AND EXISTS (SELECT 1 FROM scrobble_queue q WHERE q.account_id=a.id AND q.next_attempt_at<=now())
-	ORDER BY a.last_sent_at NULLS FIRST,a.id LIMIT 1 FOR NO KEY UPDATE OF a SKIP LOCKED`))
+	var kind int
+	err = a.scan(tx.QueryRowContext(ctx, `SELECT `+accountColumns+`,work.kind FROM scrobble_accounts a JOIN users u ON u.id=a.user_id
+	CROSS JOIN LATERAL (SELECT CASE
+	  WHEN EXISTS (SELECT FROM scrobble_queue WHERE account_id=a.id AND NOT history AND next_attempt_at<=now()) THEN 1
+	  WHEN EXISTS (SELECT FROM scrobble_love_queue WHERE account_id=a.id AND next_attempt_at<=now()) THEN 2
+	  WHEN EXISTS (SELECT FROM scrobble_playlist_queue WHERE account_id=a.id AND next_attempt_at<=now()) THEN 3
+	  WHEN a.service='listenbrainz' AND EXISTS (SELECT FROM scrobble_msid_queue WHERE user_id=a.user_id
+	    AND remote_username=a.remote_username AND next_attempt_at<=now()) THEN 5
+	  WHEN EXISTS (SELECT FROM scrobble_queue WHERE account_id=a.id AND history AND next_attempt_at<=now()) THEN 4 END kind) work
+	WHERE a.state='active' AND a.next_attempt_at<=now() AND u.disabled_at IS NULL AND work.kind IS NOT NULL
+	ORDER BY (work.kind=1) DESC,a.last_sent_at NULLS FIRST,a.id LIMIT 1 FOR NO KEY UPDATE OF a SKIP LOCKED`), &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	switch kind {
+	case 1, 4:
+		return s.sendPlays(ctx, tx, a, kind == 4)
+	case 2, 3:
+		err = s.sendPersonal(ctx, tx, a, kind == 3)
+	case 5:
+		err = s.backfillMSIDs(ctx, tx, a)
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+func (s *Sender) sendPlays(ctx context.Context, tx *sql.Tx, a account, history bool) (bool, error) {
 	limit := listenBatchSize
 	if a.service == LastFM {
 		limit = lastBatchSize
@@ -126,13 +154,14 @@ func (s *Sender) sendBatch(ctx context.Context) (bool, error) {
 		limit = reduced
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT q.play_id::text,p.track_id::text,p.started_at FROM scrobble_queue q JOIN play_history p ON p.id=q.play_id
-	WHERE q.account_id=$1 AND q.next_attempt_at<=now() ORDER BY p.started_at,p.id LIMIT $2 FOR UPDATE OF q SKIP LOCKED`, a.id, limit)
+	WHERE q.account_id=$1 AND q.next_attempt_at<=now() AND q.history=$3 ORDER BY p.started_at,p.id LIMIT $2 FOR UPDATE OF q SKIP LOCKED`, a.id, limit, history)
 	if err != nil {
 		return false, err
 	}
 	var batch []track
 	for rows.Next() {
 		var t track
+		t.history = history
 		if err = rows.Scan(&t.playID, &t.trackID, &t.start); err != nil {
 			rows.Close()
 			return false, err
@@ -143,14 +172,32 @@ func (s *Sender) sendBatch(ctx context.Context) (bool, error) {
 	if err = rows.Err(); err != nil || len(batch) == 0 {
 		return false, err
 	}
-	items, discard, err := metadataFor(ctx, tx, batch)
+	items, discard, err := metadataFor(ctx, tx, batch, history)
 	if err != nil {
 		return false, err
 	}
 	var result batchResult
 	var sendErr error
+	// 长时间排空队列时，Last.fm 的保留期限也会在两批之间推进。
+	if a.service == LastFM {
+		eligible := items[:0]
+		cutoff := time.Now().Add(-14 * 24 * time.Hour)
+		for _, item := range items {
+			if item.start.Before(cutoff) {
+				discard = append(discard, item.playID)
+			} else {
+				eligible = append(eligible, item)
+			}
+		}
+		items = eligible
+	}
 	if len(items) > 0 {
 		result, sendErr = s.submit(ctx, tx, a, items, false)
+	}
+	if len(result.delivered) > 0 {
+		if err = s.recordDelivered(ctx, tx, a, items, result.delivered); err != nil {
+			return false, err
+		}
 	}
 	discard = append(discard, result.done...)
 	if len(discard) > 0 {
@@ -174,7 +221,7 @@ func (s *Sender) sendBatch(ctx context.Context) (bool, error) {
 		if _, err = tx.ExecContext(ctx, `UPDATE scrobble_queue SET attempts=attempts+1,next_attempt_at=now()+interval '1 second' *
 		(CASE WHEN $3::float8>0 THEN $3 ELSE least(3600,30*power(2,least(attempts,7))) END)
 		WHERE account_id=$1 AND play_id=ANY($2::uuid[])`, a.id, ids, delay); err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE scrobble_accounts SET last_error='upstream_unavailable' WHERE id=$1`, a.id)
+			err = recordFailure(ctx, tx, a, sendErr)
 		}
 	case result.sent:
 		_, err = tx.ExecContext(ctx, `UPDATE scrobble_accounts SET last_sent_at=now(),last_error=NULL WHERE id=$1`, a.id)
@@ -195,13 +242,18 @@ func (s *Sender) sendBatch(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-func metadataFor(ctx context.Context, tx *sql.Tx, batch []track) (items []track, discard []string, err error) {
+func metadataFor(ctx context.Context, tx *sql.Tx, batch []track, includeMissing bool) (items []track, discard []string, err error) {
 	ids := make([]string, len(batch))
 	for i, t := range batch {
 		ids[i] = t.trackID
 	}
 	// BrowseTrack 复用界面使用的有效署名、专辑名和时长投影。
-	tracks, err := catalog.NewStore(tx).LoadBrowseTracks(ctx, ids)
+	store := catalog.NewStore(tx)
+	load := store.LoadBrowseTracks
+	if includeMissing {
+		load = store.LoadPersonalSyncTracks
+	}
+	tracks, err := load(ctx, ids)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -211,7 +263,7 @@ func metadataFor(ctx context.Context, tx *sql.Tx, batch []track) (items []track,
 	}
 	for _, t := range batch {
 		info, ok := byID[t.trackID]
-		if !ok || (!t.start.IsZero() && time.Since(t.start) > 14*24*time.Hour) {
+		if !ok {
 			discard = append(discard, t.playID)
 			continue
 		}
@@ -264,7 +316,7 @@ func (s *Sender) playOnce(ctx context.Context, e playEvent, service string) erro
 	if err != nil {
 		return err
 	}
-	items, _, err := metadataFor(ctx, tx, []track{{trackID: e.track}})
+	items, _, err := metadataFor(ctx, tx, []track{{trackID: e.track}}, false)
 	if err != nil || len(items) == 0 {
 		return err
 	}

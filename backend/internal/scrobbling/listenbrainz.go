@@ -108,7 +108,7 @@ func (s *Service) submitBrainz(ctx context.Context, tx *sql.Tx, role, base, toke
 	}
 	if playing {
 		payload.Type = "playing_now"
-	} else if len(submitted) == 1 {
+	} else if len(submitted) == 1 && !tracks[0].history {
 		payload.Type = "single"
 	}
 	body, err := json.Marshal(payload)
@@ -141,6 +141,7 @@ func (s *Service) submitBrainz(ctx context.Context, tx *sql.Tx, role, base, toke
 		return out, ErrUnavailable
 	}
 	out.done = append(out.done, submitted...)
+	out.delivered = submitted
 	out.sent = true
 	return out, nil
 }

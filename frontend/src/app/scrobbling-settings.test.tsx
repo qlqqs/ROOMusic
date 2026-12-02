@@ -61,6 +61,50 @@ describe("听歌同步", () => {
     expect(section.getByRole("button", { name: "断开 ListenBrainz" })).toBeTruthy();
   });
 
+  it("待同步：记录（新播放加补发）、红心、歌单分别计数，只列不为零的", async () => {
+    setup({ status: "connected" });
+    renderApp({ path: "/settings/account" });
+    const section = await group();
+    expect(section.getByText("待同步 红心 1")).toBeTruthy();
+    expect(section.getByText("待同步 记录 1、红心 1、歌单 1")).toBeTruthy();
+  });
+
+  it("歌单公开：ListenBrainz 一行有开关，切换后提交并顶部提示；Last.fm 没有", async () => {
+    const user = userEvent.setup();
+    const { api, setStatus } = setup({ status: "connected" });
+    api.on("PUT", `${statusPath}/listenbrainz/settings`, () => {
+      setStatus("playlists-public");
+      return sampleResponse("scrobbling/playlists-public");
+    });
+    renderApp({ path: "/settings/account" });
+    const section = await group();
+    const toggle = section.getByRole("button", { name: "公开同步到 ListenBrainz 的歌单" });
+    expect(section.getAllByRole("button", { name: /歌单/ })).toHaveLength(1);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await user.click(toggle);
+    expect(await screen.findByText("ListenBrainz 上的歌单已改为公开")).toBeTruthy();
+    await waitFor(() => expect(section.getByRole("button", { name: "公开同步到 ListenBrainz 的歌单" }).getAttribute("aria-pressed")).toBe("true"));
+    const [request] = api.requestsTo("PUT", `${statusPath}/listenbrainz/settings`);
+    expect(request?.body).toEqual({ playlists_public: true });
+  });
+
+  it("歌单公开：已断开时提示先连接", async () => {
+    const user = userEvent.setup();
+    const { api } = setup({ status: "connected" });
+    api.on("PUT", `${statusPath}/listenbrainz/settings`, () => sampleResponse("scrobbling/errors/not-connected"));
+    renderApp({ path: "/settings/account" });
+    const section = await group();
+    await user.click(section.getByRole("button", { name: "公开同步到 ListenBrainz 的歌单" }));
+    expect(await screen.findByText("ListenBrainz 已经断开，请先连接。")).toBeTruthy();
+  });
+
+  it("未连接时没有歌单公开开关", async () => {
+    setup();
+    renderApp({ path: "/settings/account" });
+    const section = await group();
+    expect(section.queryByRole("button", { name: "公开同步到 ListenBrainz 的歌单" })).toBeNull();
+  });
+
   it("需要重新连接：说明原因，按钮换成重新连接", async () => {
     setup({ status: "reauth-required" });
     renderApp({ path: "/settings/account" });

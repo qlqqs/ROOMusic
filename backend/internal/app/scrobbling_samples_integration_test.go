@@ -84,7 +84,10 @@ func TestPostgreSQLScrobblingAPISamples(t *testing.T) {
 		deadline := time.Now().Add(30 * time.Second)
 		for {
 			var sent bool
-			if err := app.database.QueryRow("SELECT last_sent_at IS NOT NULL FROM scrobble_accounts WHERE user_id=$1 AND service=$2", user.id, service).Scan(&sent); err != nil {
+			if err := app.database.QueryRow(`SELECT last_sent_at IS NOT NULL AND NOT EXISTS(SELECT FROM scrobble_queue WHERE account_id=a.id)
+				AND NOT EXISTS(SELECT FROM scrobble_love_queue WHERE account_id=a.id)
+				AND NOT EXISTS(SELECT FROM scrobble_playlist_queue WHERE account_id=a.id)
+				FROM scrobble_accounts a WHERE user_id=$1 AND service=$2`, user.id, service).Scan(&sent); err != nil {
 				t.Fatal(err)
 			}
 			if sent {
@@ -98,11 +101,21 @@ func TestPostgreSQLScrobblingAPISamples(t *testing.T) {
 		record(service+"-sent", "GET", base, nil)
 	}
 	recordSent("lastfm")
+	// 暂停新连接的派发，依次录下有待发项、变更公开设置、恢复派发后的稳定状态。
+	mustExec(t, app, `ALTER TABLE scrobble_accounts ALTER COLUMN next_attempt_at SET DEFAULT 'infinity'`)
+	mustExec(t, app, `UPDATE scrobble_accounts SET next_attempt_at='infinity' WHERE service='lastfm'`)
+	mustExec(t, app, `INSERT INTO favorite_tracks(user_id,track_id) VALUES($1,$2)`, user.id, track)
+	mustExec(t, app, `INSERT INTO personal_playlists(id,user_id,name) VALUES(gen_random_uuid(),$1,'样本歌单')`, user.id)
+	mustExec(t, app, `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
+		VALUES(gen_random_uuid(),'musicbrainz','track',$1,'10000000-0000-4000-8000-000000000001','exact','high')`, track)
 	record("connected", "PUT", base+"/listenbrainz", map[string]string{"token": token})
+	record("playlists-public", "PUT", base+"/listenbrainz/settings", map[string]bool{"playlists_public": true})
 	record("key-cleared", "DELETE", keys, nil)
 	record("reauth-required", "GET", base, nil)
+	mustExec(t, app, `UPDATE scrobble_accounts SET next_attempt_at=now() WHERE service='listenbrainz'`)
 	recordSent("listenbrainz")
 	record("disconnect", "DELETE", base+"/listenbrainz", nil)
+	recordError("not-connected", "not_connected", call("PUT", base+"/listenbrainz/settings", map[string]bool{"playlists_public": true}), 409)
 	recordError("invalid-credential", "invalid_credential", call("PUT", base+"/listenbrainz", map[string]string{"token": "invalid"}), 400)
 	recordError("invalid-input", "invalid_input", call("PUT", base+"/listenbrainz", map[string]string{"token": ""}), 400)
 	member := app.createUser(t, "user")

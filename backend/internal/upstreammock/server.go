@@ -33,6 +33,7 @@ type Server struct {
 	lastRequest  map[string]time.Time
 	records      [500]*requestRecord
 	next, count  int
+	scrobbles    mockScrobbles
 }
 
 type requestRecord struct {
@@ -102,6 +103,13 @@ func New(opts Options) (*Server, error) {
 	s.route("POST /lastfm/2.0/{$}", s.lastFM)
 	s.route("GET /listenbrainz/1/validate-token", s.listenBrainz)
 	s.route("POST /listenbrainz/1/submit-listens", s.listenBrainz)
+	s.route("POST /listenbrainz/1/feedback/recording-feedback", s.listenBrainz)
+	s.route("GET /listenbrainz/1/metadata/lookup/{$}", s.listenBrainz)
+	s.route("GET /listenbrainz/1/user/{name}/listens", s.listenBrainz)
+	for _, pattern := range []string{"POST /create", "POST /edit/{id}", "GET /{id}", "POST /{id}/item/add", "POST /{id}/item/add/{offset}", "POST /{id}/item/delete", "POST /{id}/item/move", "POST /{id}/{action}"} {
+		method, path, _ := strings.Cut(pattern, " ")
+		s.route(method+" /listenbrainz/1/playlist"+path, s.listenBrainz)
+	}
 	s.mux.HandleFunc("GET /lastfm/auth/{$}", mockLastFMAuthorize)
 	s.route("GET /searxng/search", s.search)
 	s.route("GET /searxng/artists/coast", func(r *http.Request, empty bool) response {

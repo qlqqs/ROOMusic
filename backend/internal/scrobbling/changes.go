@@ -12,12 +12,13 @@ import (
 var ErrConflict = errors.New("idempotency_conflict")
 
 type Change struct {
-	Action       string `json:"-"`
-	Token        string `json:"token,omitempty"`
-	State        string `json:"state,omitempty"`
-	BaseURL      string `json:"base_url,omitempty"`
-	APIKey       string `json:"api_key,omitempty"`
-	SharedSecret string `json:"shared_secret,omitempty"`
+	Action          string `json:"-"`
+	Token           string `json:"token,omitempty"`
+	State           string `json:"state,omitempty"`
+	BaseURL         string `json:"base_url,omitempty"`
+	APIKey          string `json:"api_key,omitempty"`
+	SharedSecret    string `json:"shared_secret,omitempty"`
+	PlaylistsPublic *bool  `json:"playlists_public,omitempty"`
 }
 
 func (s *Service) Apply(ctx context.Context, user, role, key string, c Change) error {
@@ -89,6 +90,16 @@ func (s *Service) applyChange(ctx context.Context, tx *sql.Tx, user, role string
 		err = s.complete(ctx, tx, user, c.Token, c.State)
 	case "connect":
 		err = s.connectListenBrainz(ctx, tx, user, role, c.Token, c.BaseURL)
+	case "settings":
+		if c.PlaylistsPublic == nil {
+			return nil, ErrInvalid
+		}
+		var id string
+		err = tx.QueryRowContext(ctx, `UPDATE scrobble_accounts SET playlists_public=$2
+			WHERE user_id=$1 AND service='listenbrainz' RETURNING id`, user, *c.PlaylistsPublic).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrDisconnected
+		}
 	case "disconnect.lastfm":
 		err = s.disconnect(ctx, tx, user, LastFM)
 	case "disconnect.listenbrainz":

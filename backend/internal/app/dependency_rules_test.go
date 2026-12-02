@@ -26,7 +26,7 @@ type packageRule struct {
 // 新增包必须先在这里声明规则，测试才会通过。
 var packageRules = map[string]packageRule{
 	"apicontract":                       {},
-	"scrobbling":                        {imports: []string{"catalog", "platform/buildinfo", "platform/egress", "platform/secret", "sources"}, http: true},
+	"scrobbling":                        {imports: []string{"catalog", "platform/buildinfo", "platform/egress", "platform/secret", "platform/uuid", "sources"}, http: true},
 	"scrobbling/httpapi":                {imports: []string{"identity", "platform/egress", "platform/httpserver", "scrobbling"}, http: true},
 	"insights":                          {imports: []string{"insights/schema", "platform/egress", "sources"}, http: true},
 	"insights/httpapi":                  {imports: []string{"identity", "insights", "platform/httpserver"}, http: true},
@@ -58,7 +58,7 @@ var packageRules = map[string]packageRule{
 	"steward/runtime":                   {imports: []string{"steward/memory", "platform/uuid", "steward/provider", "steward/skills", "steward/tool"}},
 	"steward/apitools":                  {imports: []string{"apicontract", "catalog", "identity", "steward/tool"}, http: true},
 	"steward/skills":                    {imports: []string{"identity", "steward/tool"}},
-	"upstreammock":                      {imports: []string{"catalog/metadata", "catalog/textnorm", "insights/schema"}, http: true},
+	"upstreammock":                      {imports: []string{"catalog/metadata", "catalog/textnorm", "insights/schema", "platform/uuid"}, http: true},
 	"subsonic/protocol":                 {http: true},
 	"subsonic":                          {imports: []string{"catalog", "subsonic/protocol"}},
 	"subsonic/auth":                     {imports: []string{"identity", "platform/secret", "subsonic/protocol"}},

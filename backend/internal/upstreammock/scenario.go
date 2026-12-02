@@ -21,6 +21,7 @@ func (s *Server) reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scenarios = map[string]Scenario{}
+	s.scrobbles = newMockScrobbles()
 	s.counters = make(map[string]map[string]int)
 	s.lastRequest = make(map[string]time.Time)
 	for _, service := range []string{"lastfm", "listenbrainz", "insights", "plugins", "musicbrainz", "coverartarchive", "lrclib", "acoustid", "wikidata", "commons", "wikipedia", "fanarttv", "theaudiodb", "openai", "anthropic", "tavily", "searxng"} {

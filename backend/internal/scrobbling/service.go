@@ -24,11 +24,12 @@ const (
 )
 
 var (
-	ErrInvalid     = errors.New("invalid_input")
-	ErrState       = errors.New("invalid_state")
-	ErrMissing     = errors.New("lastfm_unavailable")
-	ErrCredential  = errors.New("invalid_credential")
-	ErrUnavailable = errors.New("upstream_unavailable")
+	ErrInvalid      = errors.New("invalid_input")
+	ErrState        = errors.New("invalid_state")
+	ErrMissing      = errors.New("lastfm_unavailable")
+	ErrDisconnected = errors.New("not_connected")
+	ErrCredential   = errors.New("invalid_credential")
+	ErrUnavailable  = errors.New("upstream_unavailable")
 )
 
 type Service struct {
@@ -45,14 +46,18 @@ func New(db *sql.DB, secrets *secret.Store, client func(context.Context, *sql.Tx
 }
 
 type AccountStatus struct {
-	Connected      bool       `json:"connected"`
-	State          string     `json:"state"`
-	RemoteUsername *string    `json:"remote_username"`
-	BaseURL        *string    `json:"base_url"`
-	LastSentAt     *time.Time `json:"last_sent_at"`
-	LastError      *string    `json:"last_error"`
-	Pending        int64      `json:"pending"`
-	Available      *bool      `json:"available,omitempty"`
+	Connected        bool       `json:"connected"`
+	State            string     `json:"state"`
+	RemoteUsername   *string    `json:"remote_username"`
+	BaseURL          *string    `json:"base_url"`
+	LastSentAt       *time.Time `json:"last_sent_at"`
+	LastError        *string    `json:"last_error"`
+	Pending          int64      `json:"pending"`
+	PendingHistory   int64      `json:"pending_history"`
+	PendingLoves     int64      `json:"pending_loves"`
+	PendingPlaylists int64      `json:"pending_playlists"`
+	PlaylistsPublic  *bool      `json:"playlists_public,omitempty"`
+	Available        *bool      `json:"available,omitempty"`
 }
 
 type Status map[string]AccountStatus
@@ -72,9 +77,15 @@ func (s *Service) status(ctx context.Context, q statusReader, user string) (Stat
 		return nil, err
 	}
 	available := key.source != "missing"
-	result := Status{LastFM: {State: "disconnected", Available: &available}, ListenBrainz: {State: "disconnected"}}
+	result := Status{LastFM: {State: "disconnected", Available: &available}, ListenBrainz: {State: "disconnected", PlaylistsPublic: new(bool)}}
 	rows, err := q.QueryContext(ctx, `SELECT service,state,remote_username,base_url,last_sent_at,last_error,
-	(SELECT count(*) FROM scrobble_queue q WHERE q.account_id=a.id) FROM scrobble_accounts a WHERE user_id=$1`, user)
+	plays.live,plays.history,
+	(SELECT count(*) FROM scrobble_love_queue WHERE account_id=a.id),
+	(SELECT count(*) FROM scrobble_playlist_queue WHERE account_id=a.id),
+	CASE WHEN service='listenbrainz' THEN playlists_public END
+	FROM scrobble_accounts a CROSS JOIN LATERAL
+	(SELECT count(*) FILTER (WHERE NOT history) live,count(*) FILTER (WHERE history) history
+	 FROM scrobble_queue WHERE account_id=a.id) plays WHERE user_id=$1`, user)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +93,8 @@ func (s *Service) status(ctx context.Context, q statusReader, user string) (Stat
 	for rows.Next() {
 		var name string
 		var a AccountStatus
-		if err := rows.Scan(&name, &a.State, &a.RemoteUsername, &a.BaseURL, &a.LastSentAt, &a.LastError, &a.Pending); err != nil {
+		if err := rows.Scan(&name, &a.State, &a.RemoteUsername, &a.BaseURL, &a.LastSentAt, &a.LastError, &a.Pending,
+			&a.PendingHistory, &a.PendingLoves, &a.PendingPlaylists, &a.PlaylistsPublic); err != nil {
 			return nil, err
 		}
 		a.Available = result[name].Available
@@ -219,10 +231,13 @@ func (s *Service) save(ctx context.Context, tx *sql.Tx, user, name string, base 
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `WITH connected AS (INSERT INTO scrobble_accounts(user_id,service,credential,base_url,remote_username,connected_at) VALUES($1,$2,$3,$4,$5,clock_timestamp())
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(1396920898,hashtext($1))`, user); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO scrobble_accounts(user_id,service,credential,base_url,remote_username,connected_at) VALUES($1,$2,$3,$4,$5,clock_timestamp())
 	ON CONFLICT(user_id,service) DO UPDATE SET credential=EXCLUDED.credential,base_url=EXCLUDED.base_url,remote_username=EXCLUDED.remote_username,
-	state='active',last_error=NULL,connected_at=EXCLUDED.connected_at RETURNING id)
-	SELECT pg_notify('roomusic_scrobble','') FROM connected WHERE EXISTS (SELECT 1 FROM scrobble_queue WHERE account_id=connected.id)`, user, name, cipher, base, remote)
+	last_sent_at=CASE WHEN scrobble_accounts.remote_username=EXCLUDED.remote_username THEN scrobble_accounts.last_sent_at END,
+	state='active',last_error=NULL,next_attempt_at='-infinity',connected_at=EXCLUDED.connected_at`, user, name, cipher, base, remote)
 	return err
 }
 

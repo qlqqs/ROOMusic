@@ -29,7 +29,12 @@ export function connectListenBrainz(token: string, baseURL: string | null, idemp
   );
 }
 
-/** 断开：删除凭据和未发记录，返回改后的状态。 */
+/** 同步过去的 ListenBrainz 歌单公开还是私有；改后所有已同步的歌单跟着改。未连接 409 not_connected。 */
+export function setListenBrainzPlaylistsPublic(playlistsPublic: boolean, idempotencyKey: string): Promise<ApiResponse<ScrobblingStatusDTO>> {
+  return apiRequest({ method: "PUT", path: `${member}/listenbrainz/settings`, body: { playlists_public: playlistsPublic }, idempotencyKey }, decodeScrobblingStatus);
+}
+
+/** 断开：删除凭据和未发的同步项，返回改后的状态。 */
 export function disconnectScrobbling(service: ScrobbleService, idempotencyKey: string): Promise<ApiResponse<ScrobblingStatusDTO>> {
   return apiRequest({ method: "DELETE", path: `${member}/${service}`, idempotencyKey }, decodeScrobblingStatus);
 }

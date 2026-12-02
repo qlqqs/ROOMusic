@@ -158,8 +158,13 @@ func TestPostgreSQLScrobblingSubsonicEnqueue(t *testing.T) {
 	requireScrobblingConnected(t, scrobblingDecode[scrobbling.Status](t, last)[scrobbling.LastFM], "mock-lastfm")
 	brainz := scrobblingCall(t, app, &admin, "PUT", scrobblingMemberPath+"/listenbrainz", map[string]string{"token": "fixture-listener"})
 	requireScrobblingConnected(t, scrobblingDecode[scrobbling.Status](t, brainz)[scrobbling.ListenBrainz], "mock-listener")
-	assertScrobbleEnqueued(t, app.database, admin.id, track, start, nil)
-
+	for _, service := range []string{"lastfm", "listenbrainz"} {
+		var covered bool
+		if err := app.database.QueryRow(`SELECT EXISTS(SELECT FROM scrobble_queue q JOIN scrobble_accounts a ON a.id=q.account_id
+			WHERE a.user_id=$1 AND a.service=$2 AND q.history) OR EXISTS(SELECT FROM scrobble_delivered WHERE user_id=$1 AND service=$2)`, admin.id, service).Scan(&covered); err != nil || !covered {
+			t.Fatalf("连接后缺少 %s 的历史补发或送达记录：%v", service, err)
+		}
+	}
 	locked := lockScrobblingAccounts(t, app, admin.id)
 	dual := start.Add(time.Second)
 	requireSubsonicOK(t, scrobbleSubsonic(app, track, dual, true))

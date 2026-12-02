@@ -1,0 +1,31 @@
+{
+  "body": {
+    "lastfm": {
+      "available": true,
+      "base_url": null,
+      "connected": true,
+      "last_error": null,
+      "last_sent_at": "2026-01-01T00:00:00Z",
+      "pending": 0,
+      "pending_history": 0,
+      "pending_loves": 1,
+      "pending_playlists": 0,
+      "remote_username": "mock-lastfm",
+      "state": "active"
+    },
+    "listenbrainz": {
+      "base_url": "https://api.listenbrainz.org",
+      "connected": true,
+      "last_error": null,
+      "last_sent_at": null,
+      "pending": 0,
+      "pending_history": 1,
+      "pending_loves": 1,
+      "pending_playlists": 1,
+      "playlists_public": true,
+      "remote_username": "mock-listener",
+      "state": "active"
+    }
+  },
+  "status": 200
+}

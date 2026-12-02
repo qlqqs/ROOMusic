@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -20,11 +21,13 @@ type track struct {
 	playID, trackID, title, artist, album, albumArtist, recordingMBID, releaseMBID string
 	start                                                                          time.Time
 	durationMS, position                                                           int
+	history                                                                        bool
 }
 
 type retryError struct{ delay time.Duration }
 
-var errListenRejected = errors.New("listen_submission_rejected")
+var errListenRejected = fmt.Errorf("upstream_rejected: %w", ErrUnavailable)
+var errRemoteMissing = errors.New("remote_not_found")
 
 func (*retryError) Error() string { return "upstream_unavailable" }
 func (*retryError) Unwrap() error { return ErrUnavailable }
@@ -110,6 +113,9 @@ func (s *Service) request(ctx context.Context, tx *sql.Tx, role string, req *htt
 					break
 				}
 			}
+			if resp.StatusCode == http.StatusTooManyRequests && delay == 0 {
+				delay = 30 * time.Second
+			}
 			if delay > 0 {
 				s.rates.mu.Lock()
 				entry.cooldown = time.Now().Add(delay)
@@ -122,19 +128,32 @@ func (s *Service) request(ctx context.Context, tx *sql.Tx, role string, req *htt
 		if !lastfm && resp.StatusCode == 401 {
 			return ErrCredential
 		}
-		if !lastfm && req.Method == http.MethodPost && resp.StatusCode == http.StatusBadRequest {
+		if !lastfm && resp.StatusCode == http.StatusBadRequest {
 			return errListenRejected
+		}
+		if !lastfm && resp.StatusCode == http.StatusNotFound {
+			return errRemoteMissing
 		}
 		if !lastfm && resp.StatusCode != 200 {
 			return ErrUnavailable
 		}
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result); err != nil {
+		// Last.fm 的 400 仍可能包含授权错误，先解析其协议错误代码。
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(result); err != nil {
+			if resp.StatusCode == http.StatusBadRequest {
+				return errListenRejected
+			}
 			return ErrUnavailable
 		}
 		if lastfm {
 			if err := result.(*lastResponse).failure(); err != nil {
+				if err == ErrUnavailable && resp.StatusCode == http.StatusBadRequest {
+					return errListenRejected
+				}
 				return err
 			}
+		}
+		if resp.StatusCode == http.StatusBadRequest {
+			return errListenRejected
 		}
 		if resp.StatusCode != 200 {
 			return ErrUnavailable
@@ -155,6 +174,7 @@ func effectivePort(req *http.Request) string {
 
 type batchResult struct {
 	done      []string
+	delivered []string
 	sent      bool
 	nextLimit int
 }
