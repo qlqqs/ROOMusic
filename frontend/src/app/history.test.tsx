@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listeningKeys } from "../features/listening";
 import type { HistoryItemDTO } from "../features/listening/api/decoders";
-import { formatDateTime } from "../shared/lib/time";
+import { formatDateTime, formatRelativeTime } from "../shared/lib/time";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { FakeAudio } from "../test/fake-audio";
@@ -14,7 +14,14 @@ import { renderApp } from "../test/render-app";
 const plays = "/api/v1/me/plays";
 const tracks = `${plays}/tracks`;
 const recent = `${plays}/recent-releases`;
-const emptyText = "还没有播放记录。曲目听过一半就会记在这里。";
+const emptyText = "还没有播放记录";
+const songsHeading = () => screen.getByRole("heading", { name: /^歌曲/ });
+
+/** 清除全部历史在页头的“···”（历史操作）里。 */
+async function openClear() {
+  await userEvent.click(screen.getByRole("button", { name: "历史操作" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "清除全部历史" }));
+}
 const first = historyItem(1);
 const second = historyItem(2);
 const row = (title: string) => screen.getByRole("row", { name: new RegExp(title) });
@@ -77,9 +84,11 @@ describe("我的音乐历史页", () => {
     expect(await screen.findByText("正在加载播放历史")).toBeTruthy();
     expect(screen.queryByText(emptyText)).toBeNull();
     pending.resolve(jsonResponse(200, historyPage([])));
-    expect(await screen.findByText(emptyText, { exact: false })).toBeTruthy();
+    expect(await screen.findByText(emptyText)).toBeTruthy();
+    expect(screen.getByText("曲目听过一半就会记在这里。")).toBeTruthy();
     expect(screen.getByRole("link", { name: "去专辑页挑一张来听" }).getAttribute("href")).toBe("/albums");
-    expect(screen.queryByRole("button", { name: "清除全部历史" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^歌曲/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "历史操作" })).toBeNull();
     expect(screen.queryByRole("button", { name: "播放全部" })).toBeNull();
   });
 
@@ -95,6 +104,17 @@ describe("我的音乐历史页", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("页头与我喜欢的音乐同一套：标题、用户名、播放全部与历史操作；“歌曲 N”旁写计次规则", async () => {
+    setup([second, first]);
+    renderApp({ path: "/me/history" });
+    await screen.findByRole("table", { name: "播放历史" });
+    expect(screen.getByRole("heading", { level: 1, name: "播放历史" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "播放全部" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "历史操作" })).toBeTruthy();
+    expect(songsHeading().textContent).toBe("歌曲 2");
+    expect(screen.getByText("曲目听过一半就会记在这里。")).toBeTruthy();
+  });
+
   it("遵循服务端顺序显示次数、最近时间和当前发行链接，不提供次数排序", async () => {
     setup([second, first]);
     renderApp({ path: "/me/history" });
@@ -103,8 +123,10 @@ describe("我的音乐历史页", () => {
     expect(within(table).getByRole("columnheader", { name: "艺人" })).toBeTruthy();
     expect(within(row(first.title)).getByRole("cell", { name: first.artist })).toBeTruthy();
     expect(within(row(first.title)).getByRole("link").getAttribute("href")).toBe(`/albums/${first.group_id}?release=${first.release.id}`);
-    expect(within(row(first.title)).getByText(String(first.play_count))).toBeTruthy();
-    expect(row(first.title).querySelector("time")?.textContent).toBe(formatDateTime(first.last_played_at));
+    expect(Array.from(table.querySelectorAll('[role="columnheader"]')).map((cell) => cell.textContent)).toEqual(["#序号", "标题", "艺人", "专辑", "最近播放", "播放", "操作", "时长"]);
+    expect(within(row(first.title)).getByText(`${first.play_count} 次`)).toBeTruthy();
+    expect(row(first.title).querySelector("time")?.textContent).toBe(formatRelativeTime(first.last_played_at));
+    expect(row(first.title).querySelector("time")?.getAttribute("title")).toBe(formatDateTime(first.last_played_at));
     expect(row(first.title).querySelector("time")?.getAttribute("datetime")).toBe(first.last_played_at);
     expect(screen.queryByRole("button", { name: /排序/ })).toBeNull();
   });
@@ -119,7 +141,7 @@ describe("我的音乐历史页", () => {
     await userEvent.click(screen.getByRole("link", { name: "上一页" }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).has("page")).toBe(false));
     expect(await screen.findByText("历史曲目 1", { exact: true })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "听过的曲目" }));
+    expect(document.activeElement).toBe(songsHeading());
     await userEvent.click(screen.getByRole("link", { name: "下一页" }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("page")).toBe("2"));
   });
@@ -178,7 +200,7 @@ describe("我的音乐历史页", () => {
     expect(screen.queryByRole("row", { name: new RegExp(first.title) })).toBeNull();
     expect(row(second.title)).toBeTruthy();
     expect(screen.getByText(`已从历史中移除《${first.title}》。`)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "听过的曲目" }));
+    expect(document.activeElement).toBe(songsHeading());
     for (const key of caches.mine) expect(runtime.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     for (const key of caches.other) expect(runtime.queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     expect(api.requestsTo("DELETE", `${tracks}/${first.track_id}`)).toHaveLength(1);
@@ -211,13 +233,13 @@ describe("我的音乐历史页", () => {
     const { runtime } = renderApp({ path: "/me/history" });
     await screen.findByRole("table");
     const caches = seedCaches(runtime);
-    await userEvent.click(screen.getByRole("button", { name: "清除全部历史" }));
+    await openClear();
     let dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("全部播放记录都会被清除，不能恢复。")).toBeTruthy();
     await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(api.requestsTo("DELETE", plays)).toHaveLength(0);
     api.on("DELETE", plays, () => sampleResponse("errors/database-unavailable"));
-    await userEvent.click(screen.getByRole("button", { name: "清除全部历史" }));
+    await openClear();
     dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "清除播放历史" }));
     expect(await within(dialog).findByRole("alert")).toBeTruthy();
@@ -228,8 +250,10 @@ describe("我的音乐历史页", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "重试清除" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText("已清除你的播放历史。")).toBeTruthy();
-    expect(screen.getByText(emptyText, { exact: false })).toBeTruthy();
+    expect(screen.getByText(emptyText)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+    // “歌曲 N”随清空消失，焦点落到页头的标题。
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "播放历史" }));
     for (const key of caches.mine) expect(runtime.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     for (const key of caches.other) expect(runtime.queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     expect(api.requestsTo("DELETE", plays)).toHaveLength(2);
@@ -278,7 +302,7 @@ describe("我的音乐历史页", () => {
     const pending = deferred<Response>();
     api.on("DELETE", command === "remove" ? `${tracks}/${first.track_id}` : plays, () => pending.promise);
     if (command === "remove") await openRemove();
-    else await userEvent.click(screen.getByRole("button", { name: "清除全部历史" }));
+    else await openClear();
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: command === "remove" ? "从历史中移除" : "清除播放历史" }));
     await waitFor(() => expect(api.requestsTo("DELETE", command === "remove" ? `${tracks}/${first.track_id}` : plays)).toHaveLength(1));

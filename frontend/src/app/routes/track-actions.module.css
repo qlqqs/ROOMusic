@@ -19,14 +19,16 @@
 }
 
 /*
- * 专辑曲目行：播放按钮放在曲目号的位置。位置与宽度由所在的行给出（--track-lead-top、--track-lead-width，行是定位祖先），
+ * 专辑曲目行与“我的音乐”曲目表：播放按钮放在曲目号的位置。位置与宽度由所在的行给出（行是定位祖先）：
+ * --track-lead-top、--track-lead-bottom（给了下沿就在上下之间垂直居中）、--track-lead-start（前面还有把手列时）、--track-lead-width。
  * 这里不重复行的列宽；按钮在那一格里居中。显隐规则与其他图标相同（下面），曲目号的隐藏由行负责。
  */
 .lead {
   position: absolute;
-  inset-block-start: var(--track-lead-top, 0);
-  inset-inline-start: 0;
+  inset-block: var(--track-lead-top, 0) var(--track-lead-bottom, auto);
+  inset-inline-start: var(--track-lead-start, 0);
   display: flex;
+  align-items: center;
   justify-content: center;
   width: var(--track-lead-width, var(--control-height));
 }
@@ -56,6 +58,11 @@
     transition: opacity 0.12s ease;
   }
 
+  /* 不可用的按钮（例如缺失曲目的播放）平时同样隐藏：按钮自己的禁用淡色优先级更高，这里单独压住，否则会叠在曲目号上。 */
+  .actions button:disabled {
+    opacity: 0;
+  }
+
   [role="row"]:is(:hover, :focus-within) .actions button,
   [data-track-row]:is(:hover, :focus-within) .actions button,
   .actions button:is([aria-pressed="true"], [aria-expanded="true"], [aria-busy="true"]),
@@ -63,6 +70,12 @@
   .actions [data-favorite-retry] {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  /* 悬停或聚焦时显现的不可用按钮保持禁用的淡色。 */
+  [role="row"]:is(:hover, :focus-within) .actions button:disabled,
+  [data-track-row]:is(:hover, :focus-within) .actions button:disabled {
+    opacity: 0.45;
   }
 }
 

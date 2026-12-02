@@ -178,12 +178,18 @@ for (const width of widths) {
     const play = row.getByRole("button", { name: "播放 缺失的第三乐章", exact: true });
     const heart = row.getByRole("button", { name: "收藏《缺失的第三乐章》", exact: true });
     const more = row.getByRole("button", { name: "更多操作", exact: true });
-    // 窄屏（小于 768px）心形收进“更多”：一行只有播放与“更多”；宽屏是播放、心形、“更多”一排。
-    const actions = width < 768 ? [play, more] : [play, heart, more];
+    // 与专辑曲目行相同，播放按钮在序号的位置（标题左边、与标题同行）；窄屏（小于 768px）心形收进“更多”，右边只有“更多”；宽屏是心形、“更多”一排。
+    const actions = width < 768 ? [more] : [heart, more];
     if (width < 768) await expect(heart).toHaveCount(0);
     else await expect(heart).toBeEnabled();
+    const missingTitle = await row.getByText("缺失的第三乐章", { exact: true }).boundingBox();
+    const playBox = await play.boundingBox();
+    expect((playBox?.x ?? 0) + (playBox?.width ?? 0)).toBeLessThanOrEqual(missingTitle?.x ?? 0);
+    expect(playBox?.y ?? 0).toBeLessThan((missingTitle?.y ?? 0) + (missingTitle?.height ?? 0));
+    expect((playBox?.y ?? 0) + (playBox?.height ?? 0)).toBeGreaterThan(missingTitle?.y ?? 0);
     const boxes = await Promise.all(actions.map((item) => item.boundingBox()));
     expect(boxes.every((box) => box !== null)).toBe(true);
+    expect(boxes[0]?.x ?? 0).toBeGreaterThan((missingTitle?.x ?? 0) + (missingTitle?.width ?? 0));
     for (let index = 1; index < boxes.length; index += 1) expect((boxes[index]?.x ?? 0) - (boxes[index - 1]?.x ?? 0)).toBeGreaterThan(0);
     await expect(more).toHaveText("");
     expect(boxes.at(-1)?.y).toBe(boxes[0]?.y);
@@ -232,14 +238,20 @@ for (const width of widths) {
     const handle = first.getByRole("button", { name: "拖动《第一乐章》调整顺序", exact: true });
     const title = first.getByText("第一乐章", { exact: true });
     const play = first.getByRole("button", { name: "播放 第一乐章", exact: true });
+    const more = first.getByRole("button", { name: "更多操作", exact: true });
     const a = await handle.boundingBox();
     const b = await title.boundingBox();
     const c = await play.boundingBox();
+    const d = await more.boundingBox();
     expect(b?.x ?? 0).toBeGreaterThan((a?.x ?? 0) + (a?.width ?? 0));
-    // 各宽度下动作都在标题右侧、与标题同行，不再在窄屏另起一行。
-    expect(c?.x ?? 0).toBeGreaterThan((b?.x ?? 0) + (b?.width ?? 0));
-    expect(c?.y ?? 0).toBeLessThan((b?.y ?? 0) + (b?.height ?? 0));
-    expect((c?.y ?? 0) + (c?.height ?? 0)).toBeGreaterThan(b?.y ?? 0);
+    // 与专辑曲目行相同，播放按钮在序号的位置：把手与标题之间，与标题同行；“更多”在标题右侧、与标题同行。
+    expect(c?.x ?? 0).toBeGreaterThanOrEqual((a?.x ?? 0) + (a?.width ?? 0));
+    expect((c?.x ?? 0) + (c?.width ?? 0)).toBeLessThanOrEqual(b?.x ?? 0);
+    for (const box of [c, d]) {
+      expect(box?.y ?? 0).toBeLessThan((b?.y ?? 0) + (b?.height ?? 0));
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(b?.y ?? 0);
+    }
+    expect(d?.x ?? 0).toBeGreaterThan((b?.x ?? 0) + (b?.width ?? 0));
     const playAll = await page.getByRole("button", { name: /播放全部/ }).boundingBox();
     const playlistActions = await page.getByRole("button", { name: "歌单操作", exact: true }).boundingBox();
     expect(playAll).not.toBeNull();

@@ -1,5 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { DataTable, type Column } from "./data-table";
 import styles from "./data-table.module.css";
 
@@ -53,5 +53,23 @@ describe("DataTable", () => {
     expect(headers[1]?.textContent).toBe("");
     expect(headers[0]?.textContent).toBe("目录");
     expect(screen.getAllByRole("cell")[0]?.getAttribute("data-label")).toBe("数量");
+  });
+
+  it("曲目行（contextRows）双击等同于点行里的播放按钮；在按钮上双击、普通表格双击都不触发", () => {
+    const play = vi.fn();
+    const trackColumns: Column<Row>[] = [
+      { id: "name", header: "标题", cell: (row) => row.name, rowHeader: true },
+      { id: "play", header: "操作", cell: (row) => <button type="button" data-track-play="" onClick={() => play(row.id)}>播放 {row.name}</button>, hideLabelWhenStacked: true },
+    ];
+    const view = render(<DataTable caption="曲目" columns={trackColumns} rows={rows} rowKey={(row) => row.id} contextRows />);
+    fireEvent.doubleClick(screen.getByRole("button", { name: "播放 classical-a" }));
+    expect(play).toHaveBeenCalledTimes(0);
+    fireEvent.doubleClick(screen.getByRole("rowheader", { name: "classical-b" }));
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(play).toHaveBeenLastCalledWith("b");
+    view.unmount();
+    render(<DataTable caption="曲目" columns={trackColumns} rows={rows} rowKey={(row) => row.id} />);
+    fireEvent.doubleClick(screen.getByRole("rowheader", { name: "classical-a" }));
+    expect(play).toHaveBeenCalledTimes(1);
   });
 });

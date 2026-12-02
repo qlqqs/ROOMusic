@@ -105,7 +105,9 @@ for (const width of widths) {
     await expectNoHorizontalOverflow(page, "移除确认");
     await axe(page, "移除确认");
     await dialog.getByRole("button", { name: "取消" }).click();
-    await page.getByRole("button", { name: "清除全部历史" }).click();
+    // 清除全部历史在页头的“···”（历史操作）里。
+    await page.getByRole("button", { name: "历史操作", exact: true }).click();
+    await page.getByRole("menuitem", { name: "清除全部历史" }).click();
     dialog = page.getByRole("dialog", { name: "清除播放历史？" });
     await expect(dialog).toBeVisible();
     await expectNoHorizontalOverflow(page, "清除确认");
@@ -145,8 +147,10 @@ test("纯键盘：侧栏进入播放历史，行内播放，更多→移除→�
   await page.keyboard.press("Enter");
   await expect(row(page, first.title)).toHaveCount(0);
   expect(state.deletes).toEqual([`${plays}/tracks/${first.track_id}`]);
-  await expect(page.getByRole("heading", { name: "听过的曲目", exact: true })).toBeFocused();
-  await keyboardActivate(page, page.getByRole("button", { name: "清除全部历史" }));
+  await expect(page.getByRole("heading", { name: /^歌曲/ })).toBeFocused();
+  await keyboardActivate(page, page.getByRole("button", { name: "历史操作", exact: true }));
+  await expect(page.getByRole("menuitem", { name: "清除全部历史" })).toBeFocused();
+  await page.keyboard.press("Enter");
   dialog = page.getByRole("dialog", { name: "清除播放历史？" });
   await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -154,6 +158,8 @@ test("纯键盘：侧栏进入播放历史，行内播放，更多→移除→�
   await page.keyboard.press("Enter");
   await expect(page.getByText("已清除你的播放历史。")).toBeVisible();
   await expect(table(page)).toHaveCount(0);
+  // “歌曲 N”随清空消失，焦点落到页头的标题。
+  await expect(page.getByRole("heading", { level: 1, name: "播放历史" })).toBeFocused();
   expect(state.deletes).toEqual([`${plays}/tracks/${first.track_id}`, plays]);
 });
 

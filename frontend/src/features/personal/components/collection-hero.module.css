@@ -65,7 +65,8 @@
   min-width: 0;
 }
 
-.liked {
+/* 集合页的封面（我喜欢的音乐、播放历史）：金色淡底上一个金色图标，或者铺满的专辑封面上压一个白色图标。 */
+.iconCover {
   position: relative;
   display: grid;
   place-items: center;
@@ -75,8 +76,8 @@
   color: var(--color-accent-600);
 }
 
-/* 封面铺满（裁成正方形），中心压一层淡淡的暗晕，亮色封面上的白色心形也看得清。 */
-.likedImage {
+/* 封面铺满（裁成正方形），中心压一层淡淡的暗晕，亮色封面上的白色图标也看得清。 */
+.iconCoverImage {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -84,21 +85,27 @@
   object-fit: cover;
 }
 
-.liked[data-photo]::after {
+.iconCover[data-photo]::after {
   content: "";
   position: absolute;
   inset: 0;
   background: radial-gradient(circle at center, rgb(0 0 0 / 0.28) 0%, rgb(0 0 0 / 0.08) 55%, rgb(0 0 0 / 0) 80%);
 }
 
-.likedHeart {
+.iconCoverGlyph {
   position: relative;
   z-index: 1;
+  display: grid;
   width: 40%;
   height: 40%;
 }
 
-.liked[data-photo] .likedHeart {
+.iconCoverGlyph svg {
+  width: 100%;
+  height: 100%;
+}
+
+.iconCover[data-photo] .iconCoverGlyph {
   color: #fff;
   filter: drop-shadow(0 4px 12px rgb(0 0 0 / 0.3));
 }

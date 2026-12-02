@@ -30,8 +30,8 @@ type TrackActionsProps = {
   /** 页面自己的菜单项，放在通用项之后（从历史中移除、歌单的移动与移除）。 */
   extraActions?: readonly MenuAction[] | undefined;
   /**
-   * 播放按钮放在哪里：inline（默认）与心形、“更多”一排；lead 是专辑曲目行的曲目号位置（按所在行给出的 --track-lead-* 定位，
-   * 平时显示曲目号，悬停、聚焦或触屏时换成播放按钮，见 release-media.module.css）。
+   * 播放按钮放在哪里：inline（默认）与心形、“更多”一排；lead 是曲目号的位置（专辑曲目行与“我的音乐”曲目表，按所在行给出的 --track-lead-* 定位，
+   * 平时显示曲目号，悬停、聚焦或触屏时换成播放按钮，见 release-media.module.css 与 track-table.module.css）。
    */
   playPlacement?: "inline" | "lead";
   /** “更多”里有没有“前往专辑”：专辑页自己的曲目行不要（就在这张专辑里）。 */

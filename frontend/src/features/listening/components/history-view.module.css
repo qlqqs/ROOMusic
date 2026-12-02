@@ -1,31 +1,12 @@
-.results {
+/* 正文：“歌曲 N”、曲目表与翻页上下排列，与我喜欢的音乐相同的间距。 */
+.view {
   display: grid;
   gap: var(--space-4);
   min-width: 0;
 }
 
-.title {
-  display: inline;
-}
-
-/* “文件缺失”标签在标题后、同一行。 */
-.tag {
-  margin-left: var(--space-2);
-  font-family: var(--font-body);
-  font-weight: 400;
-}
-
-/* 文件缺失的行整行灰色（用次级文字色，仍满足对比度；缺失行的专辑名不是链接）；不能播放由“文件缺失”标签与操作区的禁用说明表达，不只靠颜色。 */
-.missing {
-  color: var(--text-secondary);
-}
-
-/* 时间只在日期与时分之间换行（与操作记录相同）。 */
-.timePart {
-  white-space: nowrap;
-}
-
-.note {
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
+.results {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
 }

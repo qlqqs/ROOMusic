@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/class-names";
+import { playOnDoubleClick, preventWordSelection } from "../lib/track-row-gestures";
 import styles from "./data-table.module.css";
 
 export type Column<Row> = {
@@ -32,7 +33,7 @@ type DataTableProps<Row> = {
   rows: readonly Row[];
   /** 行的稳定标识（后端 ID），不用下标或显示内容。 */
   rowKey: (row: Row) => string;
-  /** 行上挂 data-context-row：行里的 TrackActions 据此接管右键菜单。 */
+  /** 曲目行：挂 data-context-row（行里的 TrackActions 据此接管右键菜单）；双击一行等同于点行里带 data-track-play 的播放按钮。 */
   contextRows?: boolean;
 };
 
@@ -58,7 +59,13 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = f
         </thead>
         <tbody role="rowgroup">
           {rows.map((row) => (
-            <tr key={rowKey(row)} role="row" data-context-row={contextRows ? "" : undefined}>
+            <tr
+              key={rowKey(row)}
+              role="row"
+              data-context-row={contextRows ? "" : undefined}
+              onMouseDown={contextRows ? preventWordSelection : undefined}
+              onDoubleClick={contextRows ? playOnDoubleClick : undefined}
+            >
               {columns.map((column) => {
                 const content = <div className={styles.value} title={column.cellTitle?.(row)}>{column.cell(row)}</div>;
                 if (column.rowHeader) {

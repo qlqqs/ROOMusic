@@ -3,9 +3,11 @@ import { formatCount } from "../../../shared/lib/number";
 import { StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { ArtistRefDTO, ReleaseMediumDTO, ReleaseTrackDTO } from "../api/decoders";
 import { formatDuration } from "../../../shared/lib/duration";
+import { isInteractive, playOnDoubleClick, preventWordSelection } from "../../../shared/lib/track-row-gestures";
 import { mediumHeading, totalDuration } from "../format";
 import { ownTrackCredits, sharedTrackCredits } from "../track-credits";
 import { ArtistNames } from "./artist-names";
+import { Equalizer } from "./equalizer";
 import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
 import styles from "./release-media.module.css";
 
@@ -62,13 +64,6 @@ type TrackListProps = Pick<ReleaseMediaProps, "albumArtist" | "renderTrackAction
   columns: Columns;
 };
 
-/** 双击发生在这些元素上时不播放：它们有自己的点击含义。 */
-const INTERACTIVE = "a, button, input, select, textarea, label, summary, [role='menuitem']";
-
-function isInteractive(target: EventTarget): boolean {
-  return target instanceof Element && target.closest(INTERACTIVE) !== null;
-}
-
 /** 单击行（不在控件上、没有拖选文字、不是双击的第二下）：选中或取消选中这一行。 */
 function selectOnClick(event: MouseEvent<HTMLLIElement>, trackId: string, onSelect: (trackId: string) => void) {
   if (event.detail > 1 || isInteractive(event.target)) return;
@@ -100,35 +95,6 @@ function sameArtist(track: ReleaseTrackDTO, albumArtist: string, albumIds: Reado
     return trackIds.size === albumIds.size && [...trackIds].every((id) => albumIds.has(id));
   }
   return track.artist.trim() === "" || track.artist.trim() === albumArtist;
-}
-
-/** 双击的第二次按下不选中文字（否则双击会选中一个词）；按在控件上时不拦，焦点照常移动。 */
-function preventWordSelection(event: MouseEvent<HTMLLIElement>) {
-  if (event.detail > 1 && !isInteractive(event.target)) event.preventDefault();
-}
-
-/**
- * 双击行：等同于点这一行的播放按钮（按钮不可用时什么也不做）。在链接、按钮上双击不触发；
- * 拖选了文字（选区不是空的）时不触发，免得选文字时误播。
- */
-function playOnDoubleClick(event: MouseEvent<HTMLLIElement>) {
-  if (isInteractive(event.target)) return;
-  const selection = window.getSelection();
-  if (selection !== null && !selection.isCollapsed) return;
-  const play = event.currentTarget.querySelector<HTMLButtonElement>("button[data-track-play]");
-  if (play === null || play.disabled) return;
-  play.click();
-}
-
-/** 曲目号位置的音柱：装饰性的，当前曲目的状态由标题旁只给读屏的文字说明。 */
-function Equalizer({ playing }: { playing: boolean }) {
-  return (
-    <span className={styles.eq} data-playing={playing ? "" : undefined} aria-hidden="true">
-      <i />
-      <i />
-      <i />
-    </span>
-  );
 }
 
 /**

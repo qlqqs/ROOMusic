@@ -15,7 +15,7 @@
 - app 负责组合：
   - `app/routes/track-actions.tsx` 的 `TrackActions` 是**所有曲目行的统一动作**：三个只有图标的按钮——播放、心形、“更多操作”菜单（下一首播放、加入队列、添加到歌单…，
     再接页面自己的项，例如“从历史中移除”、歌单的移动与移除），放在标题行右侧、时长左边，一行不换行；读屏名和悬停提示是 `playLabel`（“从这首开始播放”“播放 曲名”）、“收藏《曲名》”与“更多操作”（2026-11-07 起）。
-    专辑页、历史页、收藏页、歌单详情、艺人页与全局搜索的曲目结果（M5 ④）都用它，不另造一套；历史页等 `DataTable` 列表的动作列用 `besideRowHeader`，窄屏堆叠时留在行标题同一行；我喜欢的音乐与歌单详情用 `TrackTable`（见下文“曲目表与页头”）。
+    专辑页、历史页、收藏页、歌单详情、艺人页与全局搜索的曲目结果（M5 ④）都用它，不另造一套；搜索、艺人页等 `DataTable` 列表的动作列用 `besideRowHeader`，窄屏堆叠时留在行标题同一行，带 `contextRows` 的行双击等同于点播放；我喜欢的音乐、我的评分、歌单详情与播放历史用 `TrackTable`（见下文“曲目表与页头”）。
   - `app/routes/track-playback.ts` 是曲目安全摘要（历史条目同形）→ `PlayerTrack` 的唯一映射与“为什么不能播放”的判断。
   - `app/routes/personal-playback.tsx` 的 `PersonalPlayAll` 是收藏与歌单的“播放全部”。
   - `app/player-personal-actions.tsx` 把心形与“存为歌单”放进 player 的中立插槽；player 不导入 personal。
@@ -81,16 +81,20 @@
 
 ## 曲目表与页头（2026-11-08）
 
-- `TrackTable` / `TrackTableRow`（`features/personal/components/track-table.tsx`）：我喜欢的音乐（“收藏的曲目”）与歌单详情（“歌单曲目”）共用。
+- `TrackTable` / `TrackTableRow`（`features/personal/components/track-table.tsx`）：我喜欢的音乐（“收藏的曲目”）、我的评分、歌单详情（“歌单曲目”）与播放历史（listening，经 personal 的公开入口）共用。
+  交互与专辑曲目表相同（2026-12-02）：`TrackActions` 用 `playPlacement="lead"`，播放按钮绝对定位在序号一格，精确指针下悬停或聚焦时换掉序号，触屏常驻；双击行等同于点它（`shared/lib/track-row-gestures.ts`）；
+  当前曲目由 app 用 `useCurrentTrackMarker` 经 `CurrentTrackScope` 传入，序号换成音柱（catalog 的 `Equalizer`）、标题强调色加粗。
+  专辑之后的列默认是“发行”；页面可以用 `details`（表）与 `details`（行）换成自己的列：播放历史是“最近播放”（相对时间，悬停看完整时间）与“播放 N 次”。
   div 加 `table`/`rowgroup`/`row`/`columnheader`/`rowheader`/`cell` 角色，表头依次是 `#`、标题、专辑艺人、专辑、发行、（操作）、时长，各行用 subgrid 与表头对齐。
   标题下只在曲目艺人与专辑艺人不同时小字写曲目艺人（与专辑页规则相同）；专辑艺人用 `album_artist`，没有时退回发行艺人；专辑名链接到专辑（文件缺失时是纯文字）；发行只写年份。
   `sortable` 时最前面多一列拖动把手：能悬停的设备上把手平时透明，悬停、聚焦或拖动这一行时出现，触屏一直显示。
   容器窄于 640px 时去掉表头，折叠成“[把手] 序号、标题 + 次要信息一行（专辑艺人 · 专辑 · 年份，放不下省略）、操作、时长”，不横向滚动。
   rowgroup 里只能放行：歌单的 `DndContext` 包在 `TrackTable` 外面（dnd-kit 不传 `accessibility.container` 时把读屏说明与播报区渲染在原位）。
-- `CollectionHero`（`collection-hero.tsx`）：左封面（歌单是拼图封面，我喜欢的音乐是金色心形 `LikedCover`），右边 `h1` 标题（歌单后有铅笔“改名”）、`Avatar` 与用户名（歌单加创建日期）、
+- `CollectionHero`（`collection-hero.tsx`）：左封面（歌单是拼图封面，我喜欢的音乐是心形 `LikedCover`，播放历史是时钟；后两者都是 `IconCover`：最近那首的专辑封面压白色图标，没有封面时金色淡底），右边 `h1` 标题（歌单后有铅笔“改名”）、`Avatar` 与用户名（歌单加创建日期）、
   “播放全部”与“···”（`PersonalPlayAll` 的 `trailing`；我喜欢的音乐没有“···”）。背景从 `useArtworkTint`（catalog，24×24 取样封面饱和色、
   低饱和返回 null，按资源缓存）的淡色渐变到页面底色；没有颜色时用中性淡色，我喜欢的音乐用金色淡色。容器窄于 560px 时封面缩小，仍是左封面右信息。
-- `SongsHeading`：页头下的“歌曲 N”（`h2`，`tabIndex=-1`），翻页与移除后程序把焦点放在这里；歌单旁边灰色小字写总时长。
+- `SongsHeading`：页头下的“歌曲 N”（`h2`，`tabIndex=-1`），翻页与移除后程序把焦点放在这里；歌单旁边灰色小字写总时长，播放历史写计次规则。
+  播放历史清除全部后“歌曲 N”随空状态消失，焦点落到页头标题（`CollectionHero` 的 `titleRef`）；“清除全部历史”在页头“···”（历史操作）里。
 
 ## 歌单
 

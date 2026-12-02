@@ -20,20 +20,22 @@ type CollectionHeroProps = {
   createdAt?: string;
   /** “播放全部”与“···”。 */
   actions: ReactNode;
+  /** 标题的引用：给了就能由程序聚焦（不进 Tab 顺序），页面里别的焦点目标消失时（清除全部播放历史）把焦点放到这里。 */
+  titleRef?: RefObject<HTMLHeadingElement | null>;
 };
 
 /**
  * 歌单与我喜欢的音乐的页头：左边封面，右边标题、头像与用户名（歌单加创建日期）、播放全部与“···”。
  * 背景从封面主色的淡色渐变到页面底色。容器窄于 560px 时封面缩小，仍是左封面右信息。
  */
-export function CollectionHero({ title, cover, tint, onRename, renameBusy = false, owner, createdAt, actions }: CollectionHeroProps) {
+export function CollectionHero({ title, cover, tint, onRename, renameBusy = false, owner, createdAt, actions, titleRef }: CollectionHeroProps) {
   return (
     <header className={styles.container}>
       <div className={styles.hero} style={tint === null ? undefined : ({ "--hero-tint": tint } as CSSProperties)}>
         <div className={styles.cover}>{cover}</div>
         <div className={styles.info}>
           <div className={styles.titleRow}>
-            <h1>{title}</h1>
+            <h1 ref={titleRef} tabIndex={titleRef === undefined ? undefined : -1}>{title}</h1>
             {onRename === undefined ? null : <Button variant="icon" icon={<PencilLine size={16} />} label="改名" busy={renameBusy} onClick={onRename} />}
           </div>
           <p className={styles.owner}>
@@ -53,17 +55,25 @@ export function CollectionHero({ title, cover, tint, onRename, renameBusy = fals
  * 没有收藏、那张专辑没有封面或封面加载失败时，是金色淡底上一颗金色心形。装饰性的。
  */
 export function LikedCover({ artwork }: { artwork: ArtworkDTO | null }) {
-  // 换了封面就用新的 key 重新挂载，失败状态不沿用到下一张。
-  return <LikedCoverImage key={artwork?.resource_id ?? "none"} artwork={artwork} />;
+  return <IconCover artwork={artwork} icon={<Heart fill="currentColor" strokeWidth={1.5} />} />;
 }
 
-function LikedCoverImage({ artwork }: { artwork: ArtworkDTO | null }) {
+/**
+ * 集合页的封面（我喜欢的音乐、播放历史）：最近那首曲目的专辑封面铺满，中间压一个白色图标；
+ * 没有封面或封面加载失败时，是金色淡底上一个金色图标。装饰性的。
+ */
+export function IconCover({ artwork, icon }: { artwork: ArtworkDTO | null; icon: ReactNode }) {
+  // 换了封面就用新的 key 重新挂载，失败状态不沿用到下一张。
+  return <IconCoverImage key={artwork?.resource_id ?? "none"} artwork={artwork} icon={icon} />;
+}
+
+function IconCoverImage({ artwork, icon }: { artwork: ArtworkDTO | null; icon: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const photo = artwork !== null && !failed;
   return (
-    <div className={styles.liked} data-photo={photo ? "" : undefined} aria-hidden="true">
-      {photo ? <img className={styles.likedImage} src={artworkPath(artwork.resource_id)} alt="" onError={() => setFailed(true)} /> : null}
-      <Heart className={styles.likedHeart} fill="currentColor" strokeWidth={1.5} />
+    <div className={styles.iconCover} data-photo={photo ? "" : undefined} aria-hidden="true">
+      {photo ? <img className={styles.iconCoverImage} src={artworkPath(artwork.resource_id)} alt="" onError={() => setFailed(true)} /> : null}
+      <span className={styles.iconCoverGlyph}>{icon}</span>
     </div>
   );
 }

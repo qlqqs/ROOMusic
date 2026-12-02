@@ -4,17 +4,21 @@
   min-width: 0;
 }
 
-/* 列轨道定义在表上；表体与每一行用 subgrid，auto 列（操作）按全表最宽者对齐。 */
+/*
+ * 列轨道定义在表上；表体与每一行用 subgrid，auto 列（操作）按全表最宽者对齐。
+ * 序号一列至少与播放按钮同宽（--lead，只用 px 与控件高度：行把它传给播放按钮，em 在按钮那里会按另一个字号算）。
+ */
 .table {
+  --lead: max(var(--control-height), 42px);
   display: grid;
-  grid-template-columns: 3em minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) 4em auto 4.5em;
+  grid-template-columns: var(--lead) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) var(--detail-cols, 4em) auto 4.5em;
   column-gap: var(--space-3);
   min-width: 0;
   font-size: var(--fs-14);
 }
 
 .sortable {
-  grid-template-columns: 28px 3em minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) 4em auto 4.5em;
+  grid-template-columns: 28px var(--lead) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) var(--detail-cols, 4em) auto 4.5em;
 }
 
 .group,
@@ -41,6 +45,21 @@
   background: var(--color-hover);
 }
 
+/*
+ * 曲目行：操作里的播放按钮按这些变量绝对定位在序号一格（行是定位祖先），上下撑满、垂直居中；有把手列时往右让开把手。
+ * 序号用透明度隐藏而不是 visibility，读屏仍能读到它。
+ */
+.row:not(.head) {
+  --track-lead-top: 0;
+  --track-lead-bottom: 0;
+  --track-lead-width: var(--lead);
+  position: relative;
+}
+
+.sortable .row:not(.head) {
+  --track-lead-start: calc(28px + var(--space-3));
+}
+
 /* 拖动中的行浮在其他行之上：阴影与表面色表达“拿起来了”，原位置由其他行让开。 */
 .row[data-dragging] {
   position: relative;
@@ -58,6 +77,38 @@
   text-align: right;
 }
 
+/* 序号与播放按钮在同一格里居中。 */
+.number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.numberContent {
+  display: inline-flex;
+  align-items: center;
+  transition: opacity 0.12s ease;
+}
+
+/* 精确指针设备上悬停或行内获得焦点时序号（或音柱）淡出、播放按钮显现；触屏与没有悬停的设备上播放按钮常驻，序号不显示。 */
+@media (hover: hover) and (pointer: fine) {
+  .row:not(.head):is(:hover, :focus-within) .numberContent {
+    opacity: 0;
+  }
+}
+
+@media not ((hover: hover) and (pointer: fine)) {
+  .row:not(.head) .numberContent {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .numberContent {
+    transition: none;
+  }
+}
+
 /* 宽容器里每首一行：标题、艺人、专辑过长时末尾省略，悬停提示全文。 */
 .title {
   min-width: 0;
@@ -70,6 +121,12 @@
 .tag {
   margin-left: var(--space-2);
   font-weight: 400;
+}
+
+/* 当前曲目：标题用强调色加粗，序号换成音柱。 */
+.row[data-current] .name {
+  color: var(--text-accent);
+  font-weight: 600;
 }
 
 /* 文件缺失的行灰色；“文件缺失”标签用文字表达同一件事。 */
@@ -90,7 +147,8 @@
   font-size: var(--fs-13);
 }
 
-.year {
+/* 专辑之后的列（发行年份、最近播放、播放次数）：数字等宽。 */
+.detail {
   font-variant-numeric: tabular-nums;
 }
 
@@ -153,12 +211,17 @@
  */
 @container (max-width: 639px) {
   .table {
-    grid-template-columns: 2.5em minmax(0, 1fr) auto auto;
+    --lead: max(var(--control-height), 36px);
+    grid-template-columns: var(--lead) minmax(0, 1fr) auto auto;
     column-gap: var(--space-2);
   }
 
   .sortable {
-    grid-template-columns: 28px 2.5em minmax(0, 1fr) auto auto;
+    grid-template-columns: 28px var(--lead) minmax(0, 1fr) auto auto;
+  }
+
+  .sortable .row:not(.head) {
+    --track-lead-start: calc(28px + var(--space-2));
   }
 
   .head {

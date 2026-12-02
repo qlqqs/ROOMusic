@@ -113,6 +113,7 @@ features/governance/
   不反向导入 app，也不把播放器全局状态放到 shared。进度与离散快照分开订阅。
 - `listening` 拥有播放上报（幂等键、有限重试、会话结束作废）、概览的“最近播放”区块（读取、卡片、“全部历史”链接、清除确认）与“播放历史”页（`/me/history`）的内容
   （M5 ①，`HistoryView`：按曲目汇总的列表、分页、缺失行、移除与清除确认，以及“播放全部”候选的读取 `useHistoryQueue`）；经 catalog 公开合同取封面与专辑艺人的显示规则，
+  历史页与“我的音乐”其他页同一套页面（2026-12-02），经 personal 的公开入口只取展示组件（`CollectionHero`、`IconCover`、`SongsHeading`、`TrackTable`），不用 personal 的数据与命令（personal 不导入 listening，没有循环）；
   不导入 player：`player` 导入它的上报器，概览页（app 层）组合区块。历史页的播放动作由 app 组合：`HistoryView` 经插槽 `renderPlayAll` 与
   `renderTrackActions(item, requestRemove)` 接收 `app/routes/history-playback.tsx` 里的“播放全部”与行内播放/“更多”菜单，菜单里的“从历史中移除”调用插槽给的
   `requestRemove`（确认对话框仍归 listening）。`HistoryItem → PlayerTrack` 的映射（`playerTrackOfHistoryItem`）也在 app：player 只经 catalog 公开合同读发行，不认识历史条目。
