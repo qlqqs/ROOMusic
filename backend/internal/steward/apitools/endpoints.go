@@ -10,14 +10,16 @@ import (
 )
 
 var (
-	pageNumber    = optional("page", `{"type":"integer","minimum":1}`)
-	pageSize      = optional("page_size", `{"type":"integer","minimum":1,"maximum":100,"description":"每页条数。结果过大时会自动缩页，续读请沿用返回的 pagination.page_size，并传入 pagination.page 加一。"}`)
-	revision      = required("expected_revision", `{"type":"integer","minimum":1}`)
-	password      = tool.UserField{Name: "password", Label: "密码", Secret: true}
-	proxyPassword = tool.UserField{Name: "password", Label: "代理密码", Secret: true, Optional: true}
-	modelKey      = tool.UserField{Name: "key", Label: "模型密钥", Secret: true, Optional: true, EmptyAsNull: true}
-	sourceKey     = tool.UserField{Name: "key", Label: "数据源密钥", Secret: true}
-	folderPath    = tool.UserField{Name: "path", Label: "曲库目录"}
+	pageNumber         = optional("page", `{"type":"integer","minimum":1}`)
+	pageSize           = optional("page_size", `{"type":"integer","minimum":1,"maximum":100,"description":"每页条数。结果过大时会自动缩页，续读请沿用返回的 pagination.page_size，并传入 pagination.page 加一。"}`)
+	revision           = required("expected_revision", `{"type":"integer","minimum":1}`)
+	password           = tool.UserField{Name: "password", Label: "密码", Secret: true}
+	proxyPassword      = tool.UserField{Name: "password", Label: "代理密码", Secret: true, Optional: true}
+	modelKey           = tool.UserField{Name: "key", Label: "模型密钥", Secret: true, Optional: true, EmptyAsNull: true}
+	sourceKey          = tool.UserField{Name: "key", Label: "数据源密钥", Secret: true}
+	lastfmAPIKey       = tool.UserField{Name: "api_key", Label: "Last.fm API Key", Secret: true}
+	lastfmSharedSecret = tool.UserField{Name: "shared_secret", Label: "Last.fm 共享密钥", Secret: true}
+	folderPath         = tool.UserField{Name: "path", Label: "曲库目录"}
 )
 
 // 修正支持的字段随人工入口的字段表更新，具体值和操作组合仍由治理层核验。
@@ -200,6 +202,10 @@ var Endpoints = []Endpoint{
 
 	endpoint("GET admin/subsonic", "get_subsonic_settings", "查看第三方客户端开关", "第三方客户端", read),
 	endpoint("PUT admin/subsonic", "set_subsonic_enabled", "修改第三方客户端开关", "第三方客户端", sensitive, required("enabled", boolean)).action("切换客户端接入", "toggle"),
+
+	endpoint("GET admin/scrobbling/lastfm-key", "get_lastfm_key", "查看 Last.fm 应用密钥配置状态", "听歌同步", read).redact("api_key_last_four", "shared_secret_last_four"),
+	endpoint("PUT admin/scrobbling/lastfm-key", "set_lastfm_key", "设置 Last.fm 应用密钥，已有连接需要重新授权", "听歌同步", sensitive).user(lastfmAPIKey, lastfmSharedSecret).redact("api_key_last_four", "shared_secret_last_four").action("设置 Last.fm 应用密钥", "key"),
+	endpoint("DELETE admin/scrobbling/lastfm-key", "clear_lastfm_key", "清除自定义 Last.fm 应用密钥，已有连接需要重新授权", "听歌同步", sensitive).redact("api_key_last_four", "shared_secret_last_four").action("清除 Last.fm 应用密钥", "key_clear"),
 
 	endpoint("GET admin/plugins", "list_plugins", "列出已安装的数据源插件", "数据源插件", read),
 	endpoint("POST admin/plugins", "install_plugin", "使用上传预览令牌安装数据源插件", "数据源插件", sensitive, required("preview_token", text)).action("安装数据源插件", "plugin"),

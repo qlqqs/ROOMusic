@@ -42,6 +42,8 @@ down 迁移删除触发器、函数、四张表和 `started_at`。
 | `DELETE /api/v1/me/scrobbling/{service}` | | 状态。删除连接，队列随级联删除 |
 | `GET/PUT/DELETE /api/v1/admin/scrobbling/lastfm-key` | PUT `{api_key, shared_secret}` | `{source, api_key_last_four, shared_secret_last_four}`，`source` 为 `bundled`、`custom`、`missing` |
 
+管家：管理员密钥的三个接口登记为管家工具 `get_lastfm_key`（只读）、`set_lastfm_key`、`clear_lastfm_key`（敏感操作，逐次确认；`api_key`、`shared_secret` 由用户在确认卡片里填写，不经模型），响应的末四位脱敏，做法同外部来源密钥。成员的 5 个接口在 `apitools.Exclusions` 中排除：连接的授权与凭据只在本人浏览器里完成。
+
 `state` 为 `<到期秒>.<HMAC>`，HMAC 由 `secret.Store.Sign` 绑定成员、用途 `scrobble.lastfm.state`、到期时间和当时的 API key，有效 10 分钟；换了密钥的旧 `state` 也失效。
 
 | 错误码 | 状态 | 场景 |

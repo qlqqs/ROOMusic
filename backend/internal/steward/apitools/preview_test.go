@@ -112,6 +112,20 @@ func TestWriteEndpointPreviews(t *testing.T) {
 			forbidden:  []string{"synthetic-user-key"},
 		},
 		{
+			name: "设置 Last.fm 应用密钥", endpoint: "api_set_lastfm_key", input: `{}`,
+			label: "设置 Last.fm 应用密钥", icon: "key", target: "听歌同步",
+			userValues: map[string]string{"api_key": "synthetic-lastfm-api-key", "shared_secret": "synthetic-lastfm-shared-secret"},
+			userFields: []tool.UserField{
+				{Name: "api_key", Label: "Last.fm API Key", Secret: true},
+				{Name: "shared_secret", Label: "Last.fm 共享密钥", Secret: true},
+			},
+			forbidden: []string{"synthetic-lastfm-api-key", "synthetic-lastfm-shared-secret"},
+		},
+		{
+			name: "清除 Last.fm 应用密钥", endpoint: "api_clear_lastfm_key", input: `{}`,
+			label: "清除 Last.fm 应用密钥", icon: "key_clear", target: "听歌同步",
+		},
+		{
 			name: "全库重查", endpoint: "api_requery_all_releases",
 			input: `{"scope":"all"}`,
 			label: "重查全库匹配", icon: "requery", target: "自动整理设置",

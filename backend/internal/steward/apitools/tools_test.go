@@ -1,9 +1,12 @@
 package apitools
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
 	"reflect"
 	"strings"
@@ -16,8 +19,13 @@ import (
 
 func apiRegistry(t *testing.T, mux *http.ServeMux) *tool.Registry {
 	t.Helper()
+	return apiRegistryWithLogger(t, mux, nil)
+}
+
+func apiRegistryWithLogger(t *testing.T, mux *http.ServeMux, logger *slog.Logger) *tool.Registry {
+	t.Helper()
 	registry := tool.NewRegistry()
-	for _, definition := range Definitions(mux, nil, nil, nil) {
+	for _, definition := range Definitions(mux, logger, nil, nil) {
 		if err := registry.Register(definition); err != nil {
 			t.Fatal(err)
 		}
@@ -36,6 +44,7 @@ func TestStewardAPIFindByKeyword(t *testing.T) {
 		{"模型修正", "api_list_corrections", "外部匹配"},
 		{"自动整理设置", "api_get_curation_settings", "自动整理设置"},
 		{"数据源密钥", "api_set_source_key", "自动整理设置"},
+		{"Last.fm", "api_get_lastfm_key", "听歌同步"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			input, err := json.Marshal(map[string]string{"query": tc.query})
@@ -105,6 +114,50 @@ func TestStewardAPIDeclaredRedaction(t *testing.T) {
 	title, ok := item.Fields[1].(map[string]any)
 	if !ok || !reflect.DeepEqual(title["review_basis"], []any{map[string]any{"source": map[string]any{"directory_id": "[redacted]", "quote": "判断依据"}}}) || title["value"] != "retained-title" || title["directory_key"] != "[redacted]" || !reflect.DeepEqual(title["sources"], []any{"synthetic-source"}) {
 		t.Fatalf("字段打码结果 %s", result.Output)
+	}
+}
+
+func TestStewardAPISetLastFMKeyKeepsCredentialsPrivate(t *testing.T) {
+	const name = "api_set_lastfm_key"
+	values := map[string]string{"api_key": "synthetic-lastfm-key-A123", "shared_secret": "synthetic-lastfm-secret-B456"}
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/scrobbling/lastfm-key", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !maps.Equal(body, values) {
+			t.Error("已确认的两个凭据未完整传给 HTTP 处理器")
+		}
+		fmt.Fprint(w, `{"source":"custom","api_key_last_four":"A123","shared_secret_last_four":"B456"}`)
+	})
+	var logs bytes.Buffer
+	registry := apiRegistryWithLogger(t, mux, slog.New(slog.NewJSONHandler(&logs, nil)))
+	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}
+	for field, value := range values {
+		input := json.RawMessage(fmt.Sprintf(`{%q:%q}`, field, value))
+		_, err := registry.PreviewCall(t.Context(), caller, name, input)
+		var failure *tool.Error
+		if !errors.As(err, &failure) || failure.Code != tool.CodeInvalidInput || !strings.Contains(failure.Message, field) {
+			t.Errorf("模型输入中的 %s 应在生成预览前被拒绝", field)
+		}
+	}
+	caller.SharedExecution = true
+	caller.UserValues = values
+	result, err := registry.Invoke(t.Context(), caller, name, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output map[string]string
+	want := map[string]string{"source": "custom", "api_key_last_four": "[redacted]", "shared_secret_last_four": "[redacted]"}
+	if err := json.Unmarshal(result.Output, &output); err != nil || !maps.Equal(output, want) {
+		t.Error("设置工具结果未保留来源或未脱敏两个凭据的后四位")
+	}
+	var event struct{ Event, Tool string }
+	if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Event != "steward.api.finished" || event.Tool != name {
+		t.Fatal("未捕获到设置工具的调用日志")
+	}
+	for field, value := range values {
+		if strings.Contains(logs.String(), value) || strings.Contains(logs.String(), value[len(value)-4:]) {
+			t.Errorf("调用日志包含 %s 的值或后四位", field)
+		}
 	}
 }
 
