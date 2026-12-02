@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量门槛"}
-{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移 up/down 往返与隔离库验证"}
-{"file": ".trellis/spec/backend/library-scan-verification.md", "reason": "扫描相关改动的验证要求"}
-{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "前端测试分层与样本契约"}
-{"file": ".trellis/spec/frontend/type-safety.md", "reason": "解码器与类型边界"}
