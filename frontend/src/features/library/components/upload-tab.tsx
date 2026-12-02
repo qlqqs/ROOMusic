@@ -372,9 +372,9 @@ function recentContent(item: RecentUploadDTO): string {
 }
 
 const recentColumns: Column<RecentUploadDTO>[] = [
-  { id: "time", header: "时间", rowHeader: true, cell: (item) => formatDateTime(item.created_at) },
-  { id: "root", header: "目录", truncate: true, cell: (item) => item.root_name ?? "已移除的目录" },
-  { id: "folders", header: "内容", truncate: true, cellTitle: recentContent, cell: recentContent },
+  { id: "time", header: "时间", rowHeader: true, width: "22%", cell: (item) => formatDateTime(item.created_at) },
+  { id: "root", header: "目录", truncate: true, width: "14%", cell: (item) => item.root_name ?? "已移除的目录" },
+  { id: "folders", header: "内容", truncate: true, width: "30%", cellTitle: recentContent, cell: recentContent },
   { id: "tracks", header: "曲目", numeric: true, cell: (item) => `${formatCount(item.track_count)} 首` },
   { id: "result", header: "结果", cell: (item) => <RecentResult item={item} /> },
   {
