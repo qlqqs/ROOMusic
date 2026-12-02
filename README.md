@@ -10,8 +10,7 @@
 <p align="center">
   <strong>你的私人 AI 音乐管家与串流服务</strong><br>
   <em>Your private AI music steward and streaming server</em><br>
-  在自己的服务器上对照专辑的原版和重制版，让 AI 管家补全资料，改动可逐项撤销。听歌时，服务器可以为手机和客厅音箱分别调音。<br>
-  不改动已有的音乐文件：整理结果只存在 ROOMusic 的数据库里，不写回标签，也不移动、重命名或删除文件。
+  在自己的服务器上对照专辑的原版和重制版，让 AI 管家补全资料，改动可逐项撤销。听歌时，服务器可以为手机和客厅音箱分别调音。
 </p>
 
 <p align="center">

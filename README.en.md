@@ -9,8 +9,7 @@
 
 <p align="center">
   <strong>Your private AI music steward and streaming server</strong><br>
-  Compare the original and remastered editions of an album on your own server, let the AI steward fill in what's missing, and undo any change item by item. When you listen, the server tunes the sound separately for your phone and your living-room speakers.<br>
-  Your existing music files are never modified: curation lives in ROOMusic's own database and never writes tags back, moves, renames or deletes files.
+  Compare the original and remastered editions of an album on your own server, let the AI steward fill in what's missing, and undo any change item by item. When you listen, the server tunes the sound separately for your phone and your living-room speakers.
 </p>
 
 <p align="center">
