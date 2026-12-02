@@ -86,6 +86,9 @@ func (h *Handlers) scrobble(r *http.Request) protocol.Response {
 				at = now
 			}
 			h.nowPlaying.set(user.ID, playingTrack{username: user.Username, trackID: id, player: r.Form.Get("c"), at: at})
+			if h.browse.NowPlaying != nil {
+				h.browse.NowPlaying.NowPlaying(r.Context(), user.ID, id)
+			}
 		}
 	default:
 		err = errParameter

@@ -1,0 +1,6 @@
+{
+  "body": {
+    "url": "https://www.last.fm/api/auth/?api_key=example&cb=http%3A%2F%2Froomusic.test%2Fsettings%2Faccount%3Flastfm%3Dcallback%26state%3Dsample-state"
+  },
+  "status": 200
+}

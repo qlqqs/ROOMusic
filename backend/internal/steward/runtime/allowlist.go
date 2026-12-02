@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"net/netip"
 	"strings"
 	"time"
@@ -21,7 +22,14 @@ type AllowlistEntry struct {
 
 // ListAllowlist 返回全部放行项，按主机和端口排序，供管理界面或出站策略装配使用。
 func (s *Store) ListAllowlist(ctx context.Context) ([]AllowlistEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT host,port,added_by::text,created_at
+	return ListAllowlist(ctx, s.db)
+}
+
+// ListAllowlist 允许外发任务在持有业务事务时读取当前名单，避免占用第二个池连接。
+func ListAllowlist(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) ([]AllowlistEntry, error) {
+	rows, err := q.QueryContext(ctx, `SELECT host,port,added_by::text,created_at
  FROM steward_egress_allowlist ORDER BY host,port`)
 	if err != nil {
 		return nil, storeError("读取管家放行名单", err)

@@ -46,6 +46,7 @@ M5 增加按曲目汇总的历史页、播放全部候选与按曲目移除。�
 | `idempotency_key` | UUID，`UNIQUE (user_id, idempotency_key)`：作用域是用户，另一个用户用同一个键得到的是自己的新记录 |
 | `played_seconds` | 达到规则那一刻累计的实际出声秒数（约等于门槛，不是这次一共听了多久）；`CHECK (> 0 AND <= 86400)` |
 | `played_at` | 服务端收到上报的时间（UTC 输出），不信任客户端时钟；重试晚到几秒到几十秒不影响顺序 |
+| `started_at` | 迁移 0144：开始播放的时刻，供[听歌同步](./scrobbling-contracts.md)发给外部服务。播放区写 `now() - played_seconds`，Subsonic 写客户端给的时间（与 `played_at` 相同）；存量行回填为 `played_at - played_seconds`。不进任何听歌历史接口，幂等重放不比较它 |
 
 不存 IP、User-Agent、设备或会话信息。没有自动过期，只有本人可以清除或按曲目移除。M5 不改变表、计次规则与迁移 0016；不保存播放时的发行/组快照。
 

@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_state",
+      "message": "授权已过期或无效，请重新连接"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

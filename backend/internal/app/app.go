@@ -56,6 +56,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/playback/render/ffmpeg"
 	"github.com/qlqq/roomusic/backend/internal/plugins"
 	pluginapi "github.com/qlqq/roomusic/backend/internal/plugins/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/scrobbling"
+	scrobblingapi "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/acoustid"
 	"github.com/qlqq/roomusic/backend/internal/sources/commons"
@@ -216,9 +218,16 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	dspSettingsService := dspsettings.NewService(database)
 	dspSettingsService.ConfigureIR(irload.NewLoader(assembly.renderer))
 	listeningService := listening.NewService(database)
+	scrobbleService := scrobbling.New(database, instanceSecrets, func(ctx context.Context, tx *sql.Tx, role string) (*http.Client, error) {
+		return stewardapi.OutboundClientForRole(ctx, role, func(ctx context.Context) ([]runtime.AllowlistEntry, error) {
+			return runtime.ListAllowlist(ctx, tx)
+		})
+	}, settings.UpstreamMockURL, logger)
+	scrobbleSender := scrobbling.NewSender(scrobbleService)
 	playbackService := newPlaybackService(database, settings, assembly)
 	renderer, closeRenderer := assembleRenderer(database, playbackService, assembly.renderer, logger, dspSettingsService)
 	zoneOptions := zones.Options{Logger: logger, Renderer: renderer, IRReferences: zoneIRReferences{service: dspSettingsService}, PlayRecorder: zonePlayRecorder{service: listeningService}}
+	zoneOptions.NowPlaying = scrobbleSender
 	if renderer != nil {
 		zoneOptions.NewMemberStreamFilter = render.NewMemberStreamFilter(assembly.renderer)
 	}
@@ -236,11 +245,18 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		}
 	}
 	zonesDone := make(chan struct{})
+	senderDone := make(chan struct{})
+	if database != nil && lifecycle != nil {
+		go func() { defer close(senderDone); scrobbleSender.Run(lifecycle) }()
+	} else {
+		close(senderDone)
+	}
 	if lifecycle != nil {
 		context.AfterFunc(lifecycle, func() {
 			lanDevices.Close()
 			zonesService.Close()
 			closeRenderer()
+			<-senderDone
 			close(zonesDone)
 		})
 	} else {
@@ -464,6 +480,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		AnalysisProgress: progress,
 	}).Register(mux)
 	listeningapi.New(guard, listeningService).Register(mux)
+	scrobblingapi.Register(mux, guard, scrobbleService)
 	personalapi.New(guard, personalService).Register(mux)
 	coversStore := artwork.NewStore(settings.DataDirectory)
 	readArtwork := func(ctx context.Context, id string, head bool) (string, []byte, error) {
@@ -497,7 +514,8 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	trackRenderer, _ := renderer.(zones.SingleTrackRenderer)
 	subsonicapi.Register(mux, subsonic, guard, buildinfo.Current().Version, subsonicapi.Browse{
 		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
-		Zones: zonesService, Playback: playbackService, Renderer: trackRenderer,
+		NowPlaying: scrobbleSender,
+		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,
 		ReadArtwork: readArtwork, DataDirectory: settings.DataDirectory,
 	})
 	identityapi.New(database, guard, assembly.loginThrottle, logger).WithPasswordObserver(subsonic).WithSessionRevoked(func(userID string) {

@@ -129,6 +129,7 @@ import { decodeInstalledPlugin, decodeInstalledPlugins, decodePluginPreview } fr
 import { decodeAirPlayFormat, decodeCastFormat, decodeLanDevice, decodeLanDeviceGrants, decodeLanDevices, decodeLanDeviceSettings, decodeSlimProtoFormat } from "../features/lan-devices/api/decoders";
 import { decodeAbout, decodeInsightsStatus } from "../features/insights/api/decoders";
 import { decodeSubsonicConnection, decodeSubsonicSettings } from "../features/subsonic/api/decoders";
+import { decodeLastfmAuthorize, decodeLastfmKey, decodeScrobblingStatus } from "../features/scrobbling/api/decoders";
 import { decodeTrackSummaries } from "../features/catalog/api/track-summary";
 import { listApiSampleNames, loadApiSample, loadRawApiSample } from "./api-samples";
 import {
@@ -854,6 +855,18 @@ const successContracts: Record<string, Contract> = {
   "subsonic/me-put": { status: 200, decode: decodeSubsonicConnection },
   "subsonic/admin-get": { status: 200, decode: decodeSubsonicSettings },
   "subsonic/admin-put": { status: 200, decode: decodeSubsonicSettings },
+  "scrobbling/unavailable": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/disconnected": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/connected": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/lastfm-complete": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/lastfm-sent": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/listenbrainz-sent": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/reauth-required": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/disconnect": { status: 200, decode: decodeScrobblingStatus },
+  "scrobbling/authorize": { status: 200, decode: decodeLastfmAuthorize },
+  "scrobbling/key-missing": { status: 200, decode: decodeLastfmKey },
+  "scrobbling/key-custom": { status: 200, decode: decodeLastfmKey },
+  "scrobbling/key-cleared": { status: 200, decode: decodeLastfmKey },
   "diagnostics/admin": { status: 200, decode: decodeDiagnosticsReport, preservesWireShape: false },
   "upnp/playback-snapshot": { status: 200, decode: decodeSnapshot, preservesWireShape: false },
   "upnp/playback-occupied": { status: 200, decode: decodeDeviceResult, preservesWireShape: false },
@@ -884,6 +897,12 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "upnp/cast-invalid-format": { status: 400, code: "invalid_input" },
   "upnp/airplay-pair-expired": { status: 409, code: "pairing_expired" },
   "insights/forced-off": { status: 409, code: "insights_forced_off" },
+  "scrobbling/errors/address-not-allowed": { status: 403, code: "address_not_allowed" },
+  "scrobbling/errors/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
+  "scrobbling/errors/invalid-credential": { status: 400, code: "invalid_credential" },
+  "scrobbling/errors/invalid-input": { status: 400, code: "invalid_input" },
+  "scrobbling/errors/invalid-state": { status: 400, code: "invalid_state" },
+  "scrobbling/errors/lastfm-unavailable": { status: 409, code: "lastfm_unavailable" },
   "subsonic/errors/current-password-incorrect": { status: 403, code: "current_password_incorrect" },
   "subsonic/errors/invalid-input": { status: 400, code: "invalid_input" },
   "subsonic/errors/jukebox-zone-not-found": { status: 404, code: "not_found" },

@@ -206,6 +206,7 @@ type Options struct {
 	Logger                *slog.Logger
 	Renderer              Renderer
 	PlayRecorder          PlayRecorder
+	NowPlaying            NowPlayingNotifier
 	IRReferences          IRReferences
 	Now                   func() time.Time
 	AfterFunc             func(time.Duration, func()) Timer

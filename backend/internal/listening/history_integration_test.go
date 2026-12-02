@@ -81,14 +81,14 @@ func TestPostgreSQLHistoryQueueCandidateBoundary(t *testing.T) {
 	f.exec(t, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
  SELECT ('10000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid,$1::uuid,i,'边界曲目','艺人',1,$2::uuid,'queue-'||i||'.flac',CASE WHEN i=1000 THEN 'missing' ELSE 'present' END,NOW(),'physical'
  FROM generate_series(1,1001) i`, r.mediumID, f.rootID)
-	f.exec(t, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at)
- SELECT $1::uuid,id,gen_random_uuid(),120,$2::timestamptz + position * interval '1 second' FROM tracks WHERE position<=1000`, user, baseTime)
+	f.exec(t, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at,started_at)
+ SELECT $1::uuid,id,gen_random_uuid(),120,$2::timestamptz + position * interval '1 second',$2::timestamptz + (position-120)*interval '1 second' FROM tracks WHERE position<=1000`, user, baseTime)
 	q, err := f.service.Queue(ctx, user)
 	if err != nil || q.Total != 1000 || len(q.Items) != 1000 || q.Limit != 1000 || q.Truncated || !q.HasHistory || q.Items[0].Present {
 		t.Fatalf("1000: total=%d items=%d truncated=%v err=%v", q.Total, len(q.Items), q.Truncated, err)
 	}
-	f.exec(t, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at)
- SELECT $1::uuid,id,gen_random_uuid(),120,$2::timestamptz + position * interval '1 second' FROM tracks WHERE position=1001`, user, baseTime)
+	f.exec(t, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at,started_at)
+ SELECT $1::uuid,id,gen_random_uuid(),120,$2::timestamptz + position * interval '1 second',$2::timestamptz + (position-120)*interval '1 second' FROM tracks WHERE position=1001`, user, baseTime)
 	q, err = f.service.Queue(ctx, user)
 	if err != nil || q.Total != 1001 || len(q.Items) != 1000 || !q.Truncated || q.Items[1].Present || q.Items[999].TrackID != fmt.Sprintf("10000000-0000-4000-8000-%012d", 2) {
 		t.Fatalf("1001: total=%d items=%d truncated=%v err=%v", q.Total, len(q.Items), q.Truncated, err)

@@ -19,7 +19,7 @@ RUN go mod download
 COPY backend/ ./
 COPY --from=web /src/backend/cmd/roomusic/web/dist cmd/roomusic/web/dist
 # 发布流水线可传入 AcoustID 应用密钥与 Fanart.tv 项目密钥。secret 内容不参与构建缓存键，本地更换密钥时使用 --no-cache。
-RUN --mount=type=secret,id=acoustid_client --mount=type=secret,id=fanarttv_project \
+RUN --mount=type=secret,id=acoustid_client --mount=type=secret,id=fanarttv_project --mount=type=secret,id=lastfm_api_key --mount=type=secret,id=lastfm_shared_secret \
     acoustid_ldflags= \
  && if [ -s /run/secrets/acoustid_client ]; then \
         key=$(tr -d '[:space:]' < /run/secrets/acoustid_client); \
@@ -33,10 +33,18 @@ RUN --mount=type=secret,id=acoustid_client --mount=type=secret,id=fanarttv_proje
         fanarttv_ldflags=" -X github.com/qlqq/roomusic/backend/internal/sources/fanarttv.bundledProjectKey=${key}"; \
     else echo '警告：没有内置 Fanart.tv 项目密钥，可在外部源设置中填写' >&2; \
     fi \
+ && lastfm_ldflags= \
+ && if [ -s /run/secrets/lastfm_api_key ] && [ -s /run/secrets/lastfm_shared_secret ]; then \
+        api=$(tr -d '[:space:]' < /run/secrets/lastfm_api_key); \
+        shared=$(tr -d '[:space:]' < /run/secrets/lastfm_shared_secret); \
+        case "$api$shared" in *[!A-Za-z0-9]*) echo 'Last.fm 应用密钥格式错误' >&2; exit 1;; esac; \
+        lastfm_ldflags=" -X github.com/qlqq/roomusic/backend/internal/scrobbling.bundledAPIKey=$api -X github.com/qlqq/roomusic/backend/internal/scrobbling.bundledSharedSecret=$shared"; \
+    else echo '警告：未内置 Last.fm 应用密钥，管理员可自行配置' >&2; \
+    fi \
  && test -f cmd/roomusic/web/dist/index.html \
  && go test ./cmd/roomusic/ -run TestEmbeddedAssetsAreContentHashed \
  && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath \
-    -ldflags="-s -w -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.version=${ROOMUSIC_VERSION} -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.commit=${ROOMUSIC_COMMIT}${acoustid_ldflags}${fanarttv_ldflags}" \
+    -ldflags="-s -w -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.version=${ROOMUSIC_VERSION} -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.commit=${ROOMUSIC_COMMIT}${acoustid_ldflags}${fanarttv_ldflags}${lastfm_ldflags}" \
     -o /out/roomusic ./cmd/roomusic
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/roomusic-ptp ./cmd/roomusic-ptp

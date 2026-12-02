@@ -83,6 +83,7 @@ Before writing or reviewing backend code:
 | [播放区协议：托管的局域网输出与编组](./playback-zone-lan-contracts.md) | 托管局域网设备在播放区里的投影与接口；SlimProto 多台同步编组的 DTO、端点、不变式与错误 |
 | [播放区服务端实现合同](./playback-zone-service-contracts.md) | B2/B3：Service 签名与渲染端口、锁与事务、hub、输出端租约、会话事件应用与服务端计次、测试接点 |
 | [播放历史合同](./listening-contracts.md) | 阶段 P：`play_history`、计次规则与服务端校验、三个接口、最近播放读取规则、前端计次与上报、测试 |
+| [听歌同步合同](./scrobbling-contracts.md) | 迁移 0144：成员连接 Last.fm 与 ListenBrainz、入队触发器、发送循环与结果处理、正在播放、应用密钥的取用顺序、接口与错误码、出站与限速 |
 | [本人收藏与歌单合同](./personal-contracts.md) | M5 P 线：typed 收藏、歌单间隔键/revision、稳定收据、适应撤销、队列限量与精确统计 |
 | [受治理操作合同](./governance-contracts.md) | 阶段 M3：操作记录与共同写入流程 `operations.Run`、发行字段修正与有效值视图、人工归组、撤销、操作记录接口、错误码、测试与真实服务用例 |
 | [默认版本与版本对比合同](./default-version-contracts.md) | M4 第一项：迁移 0018、组的默认版本与版本号、生效与失效规则、设定接口与执行器、撤销与展示、版本对比接口、测试 |

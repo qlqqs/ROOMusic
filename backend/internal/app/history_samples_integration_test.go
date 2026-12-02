@@ -46,7 +46,8 @@ func recordHistorySamples(t *testing.T, samples *apiSampleRecorder) {
  CASE WHEN i=1000 THEN 'missing' ELSE 'present' END,NOW(),'flac_vorbis_comment','flac'
  FROM tracks t CROSS JOIN generate_series(1,1001) i WHERE t.id=$1::uuid`, id)
 	refreshFixtureLayers(t, app, releaseID)
-	mustExec(t, app, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at)
- SELECT $1::uuid,id,gen_random_uuid(),120,'2026-11-01T00:00:00Z'::timestamptz+position*interval '1 second' FROM tracks WHERE id<>$2::uuid`, user.id, id)
+	mustExec(t, app, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at,started_at)
+ SELECT $1::uuid,id,gen_random_uuid(),120,'2026-11-01T00:00:00Z'::timestamptz+position*interval '1 second',
+ '2026-11-01T00:00:00Z'::timestamptz+(position-120)*interval '1 second' FROM tracks WHERE id<>$2::uuid`, user.id, id)
 	samples.record("listening/history-queue-truncated", call(http.MethodGet, historyQueueURL), 200)
 }

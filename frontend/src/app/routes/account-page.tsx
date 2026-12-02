@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { ChangePasswordButton, roleLabels, useViewerScope } from "../../features/auth";
 import { usePlayerSelector, type PlaybackDeviceRow } from "../../features/player";
+import { ScrobblingSettings } from "../../features/scrobbling";
 import { ClientConnectionSettings, type JukeboxZoneOption } from "../../features/subsonic";
 import { Page, SettingRow, SettingsGroup } from "../../shared/ui";
 import styles from "./account-page.module.css";
@@ -15,7 +16,7 @@ export function jukeboxZoneOptions(rows: readonly PlaybackDeviceRow[]): JukeboxZ
     });
 }
 
-/** 设置 › 账号：当前账号的用户名、角色与修改密码一张卡片；实例开启 Subsonic 接口时，下面再有“第三方客户端”一组。所有登录用户都能用。 */
+/** 设置 › 账号：当前账号的用户名、角色与修改密码一张卡片；实例开启 Subsonic 接口时，下面再有“第三方客户端”一组；最后是“听歌同步”（Last.fm、ListenBrainz）。所有登录用户都能用。 */
 export function AccountPage() {
   const { viewer } = useViewerScope();
   const rows = usePlayerSelector((snapshot) => snapshot.devices);
@@ -35,6 +36,7 @@ export function AccountPage() {
         </SettingRow>
       </SettingsGroup>
       <ClientConnectionSettings zones={zones} />
+      <ScrobblingSettings />
     </Page>
   );
 }

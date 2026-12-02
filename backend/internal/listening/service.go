@@ -108,8 +108,9 @@ func (s *Service) RecordTrackAt(ctx context.Context, userID, idempotencyKey, tra
 
 func (s *Service) insert(ctx context.Context, userID, idempotencyKey, trackID string, playedSeconds float64, at *time.Time) (Recorded, error) {
 	var recorded Recorded
-	err := s.database.QueryRowContext(ctx, `INSERT INTO play_history (user_id, track_id, idempotency_key, played_seconds, played_at)
-		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, COALESCE($5::timestamptz, now()))
+	err := s.database.QueryRowContext(ctx, `INSERT INTO play_history (user_id, track_id, idempotency_key, played_seconds, played_at, started_at)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, COALESCE($5::timestamptz, now()),
+		        COALESCE($5::timestamptz, now() - $4::double precision * interval '1 second'))
 		ON CONFLICT (user_id, idempotency_key) DO NOTHING
 		RETURNING id::text, track_id::text, played_at`, userID, trackID, idempotencyKey, playedSeconds, at).Scan(&recorded.ID, &recorded.TrackID, &recorded.PlayedAt)
 	switch {

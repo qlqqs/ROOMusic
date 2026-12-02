@@ -34,6 +34,7 @@ frontend/
     │   ├── personal/               # 收藏与歌单（M5 ② ③）：心形与批量收藏状态、收藏页、歌单列表与详情（拖动与菜单排序、撤销）、“添加到歌单…”与新建对话框、跨标签页刷新
     │   ├── search/                 # 全局搜索（M5 ④）：侧栏搜索框与建议、结果页的艺人（M5 ⑤）、专辑、曲目各栏与分页、匹配说明
     │   ├── artists/                # 艺人（M5 ⑤）：艺人列表（首字母、两种排序、角色筛选）与艺人页（名字、专辑、按角色的曲目），播放与管理经插槽由 app 组合
+    │   ├── scrobbling/             # 听歌同步：账号页的 Last.fm 与 ListenBrainz 连接、Last.fm 授权回调（?lastfm=callback 完成后替换地址）、管理员的 Last.fm 应用密钥对话框；合同见 backend/scrobbling-contracts.md
     │   ├── subsonic/               # 第三方客户端（Subsonic）：账号页的连接方式、确认密码与点唱机控制（可选播放区由 app/routes/account-page 从播放器设备算出，subsonic 不导入 player）、设置 › 第三方客户端的实例开关（管理员）
     │   ├── steward/                # 管家（M6 C3/C4）：访问令牌、管家卡片与整页对话、运行 store、设置页 Agent 栏目；轻量入口 index.ts 与按需加载的 chat.ts
     │   ├── governance/             # 受治理操作（M3，管理员）：编辑发行信息、调整归组、设定默认版本（M4）、撤销、操作记录页与专辑详情的“修改记录”

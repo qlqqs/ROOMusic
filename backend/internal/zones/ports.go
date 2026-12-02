@@ -121,6 +121,10 @@ type Event struct {
 	Signal        any
 }
 
+type NowPlayingNotifier interface {
+	NowPlaying(context.Context, string, string)
+}
+
 // PlayRecorder 是计次消费方端口，由 app 装配 listening 适配器。
 type PlayRecorder interface {
 	Record(ctx context.Context, userID, idempotencyKey, trackID string, playedSeconds float64) error

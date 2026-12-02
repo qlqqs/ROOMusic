@@ -123,7 +123,7 @@ func TestPostgreSQLScanProtectsEachKindOfUserDataOnReplacedMissingSources(t *tes
 	cases := []struct{ name, seed string }{
 		{"曲目收藏", "INSERT INTO favorite_tracks(user_id,track_id) SELECT actor,track FROM fixture"},
 		{"曲目评分", "INSERT INTO rating_tracks(user_id,track_id,rating) SELECT actor,track,5 FROM fixture"},
-		{"播放记录", "INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds) SELECT actor,track,gen_random_uuid(),60 FROM fixture"},
+		{"播放记录", "INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,started_at) SELECT actor,track,gen_random_uuid(),60,now()-interval '60 seconds' FROM fixture"},
 		{"歌单条目", "INSERT INTO personal_playlist_items(id,user_id,playlist_id,track_id,order_key) SELECT gen_random_uuid(),actor,playlist,track,1 FROM fixture"},
 		{"歌单撤销曲目", `INSERT INTO personal_playlist_undo(user_id,playlist_id,token,item_id,track_id,order_key,added_at,original_position,removal_revision)
 		 SELECT actor,playlist,gen_random_uuid(),gen_random_uuid(),track,1,now(),1,1 FROM fixture`},

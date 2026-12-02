@@ -1693,6 +1693,9 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if strings.HasPrefix(name, "insights/") {
 		return recorder.scope == "insights"
 	}
+	if strings.HasPrefix(name, "scrobbling/") {
+		return recorder.scope == "scrobbling"
+	}
 	if strings.HasPrefix(name, "plugins/") {
 		return recorder.scope == "plugins"
 	}

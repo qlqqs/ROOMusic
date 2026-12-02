@@ -150,6 +150,15 @@ jobs:
           if [[ -z "$FANARTTV_PROJECT" ]]; then
             echo "::warning::未配置 FANARTTV_PROJECT_KEY，管理员可在外部源设置中填写 Fanart.tv 项目密钥"
           fi
+      - name: Check optional Last.fm application keys
+        if: needs.prepare.outputs.publish == 'true'
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SHARED_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
+        run: |
+          if [[ -z "$LASTFM_API_KEY" || -z "$LASTFM_SHARED_SECRET" ]]; then
+            echo "::warning::未配置完整的 Last.fm 应用密钥，管理员可在听歌同步设置中填写"
+          fi
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7
@@ -163,6 +172,8 @@ jobs:
           secrets: |
             acoustid_client=${{ secrets.ACOUSTID_CLIENT_KEY }}
             fanarttv_project=${{ secrets.FANARTTV_PROJECT_KEY }}
+            lastfm_api_key=${{ secrets.LASTFM_API_KEY }}
+            lastfm_shared_secret=${{ secrets.LASTFM_SHARED_SECRET }}
           labels: ${{ steps.meta.outputs.labels }}
           tags: |
             ${{ env.IMAGE }}

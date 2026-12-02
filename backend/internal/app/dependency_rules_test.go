@@ -26,6 +26,8 @@ type packageRule struct {
 // 新增包必须先在这里声明规则，测试才会通过。
 var packageRules = map[string]packageRule{
 	"apicontract":                       {},
+	"scrobbling":                        {imports: []string{"catalog", "platform/buildinfo", "platform/egress", "platform/secret", "sources"}, http: true},
+	"scrobbling/httpapi":                {imports: []string{"identity", "platform/egress", "platform/httpserver", "scrobbling"}, http: true},
 	"insights":                          {imports: []string{"insights/schema", "platform/egress", "sources"}, http: true},
 	"insights/httpapi":                  {imports: []string{"identity", "insights", "platform/httpserver"}, http: true},
 	"insights/schema":                   {imports: []string{"platform/uuid", "platform/buildinfo"}},
@@ -175,7 +177,7 @@ var packageRules = map[string]packageRule{
 		"curation", "curation/program", "curation/httpapi", "curation/model", "curation/stewardtools", "steward/provider", "sources", "sources/acoustid", "playback/fingerprint", "sources/musicbrainz", "sources/coverartarchive", "sources/lrclib",
 		"sources/wikidata", "sources/commons", "sources/wikipedia", "sources/fanarttv", "sources/theaudiodb",
 		"platform/diagnostics", "platform/diagnostics/httpapi", "platform/diagnostics/stewardtools", "backup/stewardtools", "identity/stewardtools", "playback/stewardtools", "dspsettings/stewardtools",
-		"devices/airplay", "devices", "devices/httpapi", "zones/stewardtools", "listening/stewardtools", "personal/stewardtools",
+		"devices/airplay", "devices", "devices/httpapi", "zones/stewardtools", "listening/stewardtools", "personal/stewardtools", "scrobbling", "scrobbling/httpapi",
 		"catalog/stewardtools", "catalog/governance/stewardtools", "library/stewardtools", "operations", "operations/stewardtools",
 		"steward/httpapi", "steward/runtime", "platform/secret", "steward/tool",
 		"steward/token", "steward/mcp", "steward/web", "steward/memory", "steward/skills",

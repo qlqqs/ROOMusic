@@ -1,0 +1,114 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/egress"
+	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/scrobbling"
+)
+
+func Register(mux *http.ServeMux, guard *identity.Guard, s *scrobbling.Service) {
+	const member = "/api/v1/me/scrobbling"
+	const keys = "/api/v1/admin/scrobbling/lastfm-key"
+	route := func(method, path, action string, body bool) {
+		mux.HandleFunc(method+" "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || (site == "same-site" && r.Header.Get("Origin") == "") {
+				httpserver.WriteError(w, r, 403, "origin_forbidden", "请求来源不受信任")
+				return
+			}
+			if (method != "GET" || r.Header.Get("Origin") != "") && !guard.RequireSameOrigin(w, r) {
+				return
+			}
+			var u identity.User
+			if path == keys {
+				var ok bool
+				u, ok = guard.RequireAdmin(w, r)
+				if !ok {
+					return
+				}
+			} else {
+				var err error
+				u, err = guard.Authenticate(r)
+				if err != nil {
+					guard.WriteUnauthenticated(w, r)
+					return
+				}
+			}
+			key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+			if method != "GET" && (key == "" || len(key) > 256) {
+				writeError(w, r, scrobbling.ErrInvalid)
+				return
+			}
+			ctx := r.Context()
+			if action == "authorize" {
+				address, err := s.Authorize(ctx, u.ID, r.Header.Get("Origin"))
+				if err != nil {
+					writeError(w, r, err)
+					return
+				}
+				httpserver.WriteJSON(w, 200, map[string]string{"url": address})
+				return
+			}
+			if method != "GET" {
+				c := scrobbling.Change{Action: action}
+				if body && !httpserver.DecodeJSON(w, r, &c) {
+					return
+				}
+				if action == "disconnect" {
+					c.Action += "." + r.PathValue("service")
+				}
+				result, err := s.ApplyWithResponse(ctx, u.ID, u.Role, key, c)
+				if err != nil {
+					writeError(w, r, err)
+					return
+				}
+				httpserver.WriteJSON(w, result.Status, result.Body)
+				return
+			}
+			var out any
+			var err error
+			if path == keys {
+				out, err = s.Keys(ctx)
+			} else {
+				out, err = s.Status(ctx, u.ID)
+			}
+			if err != nil {
+				writeError(w, r, err)
+				return
+			}
+			httpserver.WriteJSON(w, 200, out)
+		})
+	}
+	route("GET", member, "", false)
+	route("POST", member+"/lastfm/authorize", "authorize", false)
+	route("POST", member+"/lastfm/complete", "complete", true)
+	route("PUT", member+"/listenbrainz", "connect", true)
+	route("DELETE", member+"/{service}", "disconnect", false)
+	route("GET", keys, "", false)
+	route("PUT", keys, "set_key", true)
+	route("DELETE", keys, "clear_key", false)
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, scrobbling.ErrInvalid):
+		httpserver.WriteError(w, r, 400, "invalid_input", "听歌同步参数无效")
+	case errors.Is(err, scrobbling.ErrState):
+		httpserver.WriteError(w, r, 400, "invalid_state", "授权已过期或无效，请重新连接")
+	case errors.Is(err, scrobbling.ErrCredential):
+		httpserver.WriteError(w, r, 400, "invalid_credential", "对方服务拒绝了凭据")
+	case errors.Is(err, egress.ErrDenied):
+		httpserver.WriteError(w, r, 403, "address_not_allowed", "实例未放行该服务地址")
+	case errors.Is(err, scrobbling.ErrMissing):
+		httpserver.WriteError(w, r, 409, "lastfm_unavailable", "管理员尚未配置 Last.fm 应用密钥")
+	case errors.Is(err, scrobbling.ErrConflict):
+		httpserver.WriteError(w, r, 409, "idempotency_conflict", "幂等键已用于不同的请求")
+	default:
+		httpserver.WriteError(w, r, 503, "scrobbling_unavailable", "听歌同步暂不可用")
+	}
+}

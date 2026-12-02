@@ -28,6 +28,7 @@ type Browse struct {
 	Catalog       *catalog.Store
 	Personal      *personal.Service
 	Listening     *listening.Service
+	NowPlaying    zones.NowPlayingNotifier
 	ReadArtwork   func(ctx context.Context, id string, head bool) (string, []byte, error)
 	DataDirectory string
 }

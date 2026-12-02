@@ -18,9 +18,13 @@ func (h *Handlers) outboundClient(ctx context.Context, user identity.User) (*htt
 
 // OutboundClient 为模型端点和 SearXNG 复用同一出站策略。
 func OutboundClient(ctx context.Context, user identity.User, store *runtime.Store) (*http.Client, error) {
+	return OutboundClientForRole(ctx, user.Role, store.ListAllowlist)
+}
+
+func OutboundClientForRole(ctx context.Context, role string, list func(context.Context) ([]runtime.AllowlistEntry, error)) (*http.Client, error) {
 	options := egress.Options{Policy: egress.Unrestricted, MaxRedirects: 0, Timeout: 5 * time.Minute}
-	if user.Role != "admin" {
-		entries, err := store.ListAllowlist(ctx)
+	if role != "admin" {
+		entries, err := list(ctx)
 		if err != nil {
 			return nil, err
 		}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -135,6 +136,11 @@ type zonesSampleFixture struct {
 
 func newZonesSampleFixture(t *testing.T) *zonesSampleFixture {
 	t.Helper()
+	return newZonesSampleFixtureWithNotifier(t, nil)
+}
+
+func newZonesSampleFixtureWithNotifier(t *testing.T, notifier func(*sql.DB) zones.NowPlayingNotifier) *zonesSampleFixture {
+	t.Helper()
 	db, err := postgres.Open(context.Background(), postgrestest.NewSchema(t, "roomusic_zones_samples_"))
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +153,11 @@ func newZonesSampleFixture(t *testing.T) *zonesSampleFixture {
 	clock := &zonesSampleClock{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
 	renderer := &zonesSampleRenderer{Renderer: zonestest.NewRenderer(zonestest.Options{Now: clock.Now})}
 	id := 0
-	service := zones.NewService(db, zones.Options{Renderer: renderer, IRReferences: zoneIRReferences{service: dspsettings.NewService(db)}, Now: clock.Now, AfterFunc: clock.After, Random: func() float64 { return 0 }, NewID: func() string { id++; return fmt.Sprintf("20000000-0000-4000-8000-%012d", id) }, PlayRecorder: zonePlayRecorder{service: listening.NewService(db)}})
+	options := zones.Options{Renderer: renderer, IRReferences: zoneIRReferences{service: dspsettings.NewService(db)}, Now: clock.Now, AfterFunc: clock.After, Random: func() float64 { return 0 }, NewID: func() string { id++; return fmt.Sprintf("20000000-0000-4000-8000-%012d", id) }, PlayRecorder: zonePlayRecorder{service: listening.NewService(db)}}
+	if notifier != nil {
+		options.NowPlaying = notifier(db)
+	}
+	service := zones.NewService(db, options)
 	t.Cleanup(service.Close)
 	mux := http.NewServeMux()
 	zonesapi.New(identity.NewGuard(db, false, "http://roomusic.test"), service).Register(mux)

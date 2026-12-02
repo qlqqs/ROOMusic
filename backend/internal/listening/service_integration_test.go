@@ -281,7 +281,7 @@ func TestPostgreSQLPlayHistoryConstraints(t *testing.T) {
 	user := fixture.user(t)
 	track := fixture.track(t, fixture.release(t, "专辑"), "曲目", 200)
 	insert := func(userID, trackID, key string, seconds float64) error {
-		_, err := fixture.database.Exec(`INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds) VALUES($1::uuid,$2::uuid,$3::uuid,$4)`, userID, trackID, key, seconds)
+		_, err := fixture.database.Exec(`INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,started_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4,now())`, userID, trackID, key, seconds)
 		return err
 	}
 	for _, seconds := range []float64{0, -1, 86400.5, math.NaN(), math.Inf(1)} {

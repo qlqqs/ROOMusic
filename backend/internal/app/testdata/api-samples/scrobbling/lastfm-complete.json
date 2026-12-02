@@ -1,0 +1,24 @@
+{
+  "body": {
+    "lastfm": {
+      "available": true,
+      "base_url": null,
+      "connected": true,
+      "last_error": null,
+      "last_sent_at": null,
+      "pending": 0,
+      "remote_username": "mock-lastfm",
+      "state": "active"
+    },
+    "listenbrainz": {
+      "base_url": null,
+      "connected": false,
+      "last_error": null,
+      "last_sent_at": null,
+      "pending": 0,
+      "remote_username": null,
+      "state": "disconnected"
+    }
+  },
+  "status": 200
+}

@@ -527,7 +527,12 @@ func (s *Service) applyTime(userID string, z *zoneRuntime, h *renderHandle, e Ev
 	if z.visit == nil {
 		s.beginVisit(z, e.EntryID, false)
 	}
-	if !z.visit.sample(p.PositionSeconds, at) || s.options.PlayRecorder == nil {
+	record := z.visit.sample(p.PositionSeconds, at)
+	if v := z.visit; v != nil && v.accumulated > 0 && !v.notified && s.options.NowPlaying != nil {
+		v.notified = true
+		s.options.NowPlaying.NowPlaying(s.ctx, userID, v.trackID)
+	}
+	if !record || s.options.PlayRecorder == nil {
 		return nil
 	}
 	if err := s.options.PlayRecorder.Record(s.ctx, userID, z.visit.id, z.visit.trackID, *z.visit.pendingSeconds); err != nil {

@@ -99,6 +99,10 @@ func New(opts Options) (*Server, error) {
 		return response{status: http.StatusNoContent}
 	})
 	s.route("POST /acoustid/v2/lookup", s.acoustid)
+	s.route("POST /lastfm/2.0/{$}", s.lastFM)
+	s.route("GET /listenbrainz/1/validate-token", s.listenBrainz)
+	s.route("POST /listenbrainz/1/submit-listens", s.listenBrainz)
+	s.mux.HandleFunc("GET /lastfm/auth/{$}", mockLastFMAuthorize)
 	s.route("GET /searxng/search", s.search)
 	s.route("GET /searxng/artists/coast", func(r *http.Request, empty bool) response {
 		if empty {
@@ -193,7 +197,7 @@ func (s *Server) record(service string, r *http.Request) (Scenario, *requestReco
 			continue
 		}
 		switch strings.ToLower(key) {
-		case "client", "user", "key", "api_key", "token":
+		case "client", "user", "key", "api_key", "token", "sk", "api_sig", "cb":
 			q.Set(key, "***")
 		}
 	}
@@ -264,7 +268,11 @@ func (s *Server) route(pattern string, handler func(*http.Request, bool) respons
 	service, _, _ := strings.Cut(path, "/")
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		sc, rec := s.record(service, r)
-		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+		limit := int64(8 << 20)
+		if service == "listenbrainz" {
+			limit = 10240000
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if service == "insights" {
 			payload, err := schema.Decode(r.Body)
 			s.mu.Lock()
@@ -284,6 +292,14 @@ func (s *Server) route(pattern string, handler func(*http.Request, bool) respons
 		}
 		var res response
 		switch sc.Name {
+		case "invalid_credential":
+			if service == "lastfm" {
+				res = ok(object{"error": 9})
+			} else {
+				res = problem(401, "凭据无效")
+			}
+		case "ignored":
+			res = lastFMScrobbles(r, true)
 		case "malformed":
 			res = ok(nil)
 			switch {

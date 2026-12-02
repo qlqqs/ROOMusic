@@ -1,0 +1,8 @@
+{
+  "body": {
+    "api_key_last_four": "1234",
+    "shared_secret_last_four": "5678",
+    "source": "custom"
+  },
+  "status": 200
+}

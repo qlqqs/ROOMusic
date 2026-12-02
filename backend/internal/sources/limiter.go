@@ -127,3 +127,13 @@ func (l *Limiter) startSerial() {
 	defer l.mu.Unlock()
 	l.next = l.now().Add(l.interval)
 }
+
+// Do 为不缓存、不重试的出站写请求复用同一服务地址的串行许可。
+func (l *Limiter) Do(ctx context.Context, fn func() error) error {
+	if err := l.acquire(ctx, false); err != nil {
+		return err
+	}
+	l.startSerial()
+	defer l.release(false)
+	return fn()
+}

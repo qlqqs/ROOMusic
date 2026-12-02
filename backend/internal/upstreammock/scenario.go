@@ -23,7 +23,7 @@ func (s *Server) reset() {
 	s.scenarios = map[string]Scenario{}
 	s.counters = make(map[string]map[string]int)
 	s.lastRequest = make(map[string]time.Time)
-	for _, service := range []string{"insights", "plugins", "musicbrainz", "coverartarchive", "lrclib", "acoustid", "wikidata", "commons", "wikipedia", "fanarttv", "theaudiodb", "openai", "anthropic", "tavily", "searxng"} {
+	for _, service := range []string{"lastfm", "listenbrainz", "insights", "plugins", "musicbrainz", "coverartarchive", "lrclib", "acoustid", "wikidata", "commons", "wikipedia", "fanarttv", "theaudiodb", "openai", "anthropic", "tavily", "searxng"} {
 		s.scenarios[service] = defaultScenario()
 	}
 	clear(s.records[:])
@@ -37,6 +37,10 @@ func (s *Server) setScenario(service string, sc Scenario) error {
 		return fmt.Errorf("未知服务 %q", service)
 	}
 	switch sc.Name {
+	case "invalid_credential", "ignored":
+		if service != "lastfm" && (service != "listenbrainz" || sc.Name == "ignored") {
+			return fmt.Errorf("当前服务不支持此情景")
+		}
 	case "rate_threshold":
 		if sc.MinIntervalMS <= 0 || int64(sc.MinIntervalMS) > int64((1<<63-1)/time.Millisecond) {
 			return fmt.Errorf("min_interval_ms 必须是有效的正毫秒数")

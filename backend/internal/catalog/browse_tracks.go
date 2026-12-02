@@ -11,6 +11,7 @@ type BrowseTrack struct {
 	TrackSummary
 	Position, Disc                   int
 	DiscTitle, Suffix, MusicBrainzID string
+	ReleaseMusicBrainzID             string
 	Size                             *int64
 	Genres                           []string
 	TrackGain, TrackPeak             *float64
@@ -67,9 +68,10 @@ func (s *Store) browseTrackBatch(ctx context.Context, ids []string) ([]BrowseTra
 	}
 	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.position,coalesce(t.disc_number,0),CASE WHEN m.title='Medium' THEN '' ELSE m.title END,
  lower(COALESCE(substring(COALESCE(NULLIF(t.cue_parent_relative_path,''),t.relative_path) from '\.([[:alnum:]]+)$'),'')),
- t.source_size,to_json(r.genres),COALESCE(l.external_id,''),a.integrated_lufs,a.true_peak_dbtp
+ t.source_size,to_json(r.genres),COALESCE(l.external_id,''),COALESCE(rl.external_id,''),a.integrated_lufs,a.true_peak_dbtp
  FROM track_effective t JOIN media m ON m.id=t.medium_id JOIN release_effective r ON r.id=m.release_id
  LEFT JOIN external_links l ON l.source='musicbrainz' AND l.object_type='track' AND l.object_id=t.id
+ LEFT JOIN external_links rl ON rl.source='musicbrainz' AND rl.object_type='release' AND rl.object_id=r.id
  LEFT JOIN track_analyses a ON a.track_id=t.id AND a.status='done'
  AND (a.content_fingerprint,a.source_size,a.source_modified_at,a.cue_index_frames,a.cue_end_frames)
  IS NOT DISTINCT FROM (t.content_fingerprint,t.source_size,t.source_modified_at,t.cue_index_frames,t.cue_end_frames)
@@ -84,7 +86,7 @@ func (s *Store) browseTrackBatch(ctx context.Context, ids []string) ([]BrowseTra
 		var t BrowseTrack
 		var genres []byte
 		var lufs, peak *float64
-		if err := rows.Scan(&id, &t.Position, &t.Disc, &t.DiscTitle, &t.Suffix, &t.Size, &genres, &t.MusicBrainzID, &lufs, &peak); err != nil {
+		if err := rows.Scan(&id, &t.Position, &t.Disc, &t.DiscTitle, &t.Suffix, &t.Size, &genres, &t.MusicBrainzID, &t.ReleaseMusicBrainzID, &lufs, &peak); err != nil {
 			return nil, err
 		}
 		t.TrackSummary = summaries[id]

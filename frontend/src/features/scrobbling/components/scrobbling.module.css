@@ -1,0 +1,68 @@
+/* 一行右侧的控件：管理员的钥匙在最前，状态或连接按钮居中，断开在最后；两行的连接按钮与断开图标因此右侧对齐。 */
+.controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+/* 说明行：对方用户名、上次同步、待发条数，用中点隔开。中点跟在前一项末尾，换行时不会落到行首；除用户名外每项不在中间断开。 */
+.meta > * + * {
+  white-space: nowrap;
+}
+
+.meta > :not(:last-child)::after {
+  content: "·";
+  margin: 0 var(--space-2);
+  color: var(--text-secondary);
+}
+
+.username {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.warning {
+  color: var(--color-warning);
+}
+
+/* 对话框：与其他设置对话框同宽，标题、说明与按钮行的样式一致。 */
+.dialog {
+  width: min(440px, calc(100vw - 2 * var(--space-4)));
+}
+
+.content {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.title {
+  font-size: var(--fs-16);
+}
+
+.lead {
+  font-size: var(--fs-13);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.lastFour {
+  margin-left: var(--space-2);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* 清除自定义靠左，与取消、保存分开。 */
+.leading {
+  margin-right: auto;
+}

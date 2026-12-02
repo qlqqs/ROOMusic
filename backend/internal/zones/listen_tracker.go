@@ -9,6 +9,7 @@ type listenVisit struct {
 	position               float64
 	at                     time.Time
 	baseline, recorded     bool
+	notified               bool
 	pendingSeconds         *float64
 }
 

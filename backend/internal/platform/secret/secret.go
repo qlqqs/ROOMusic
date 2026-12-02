@@ -4,7 +4,9 @@ package secret
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"sync"
@@ -18,9 +20,10 @@ var ErrCannotOpen = errors.New("无法解密密钥，请重新填写")
 // Store 持有实例密钥文件路径，首次使用时加载密钥，之后在内存中复用。
 // 一个实例由调用方共享一个 Store；Seal 和 Open 可并发调用。
 type Store struct {
-	path string
-	mu   sync.Mutex
-	aead cipher.AEAD
+	path       string
+	mu         sync.Mutex
+	aead       cipher.AEAD
+	signingKey []byte
 }
 
 // New 创建密钥存储；path 由调用方从实例数据目录拼出，构造时不读写文件。
@@ -82,7 +85,24 @@ func (store *Store) load(create bool) (cipher.AEAD, error) {
 		return nil, errors.New("初始化实例密钥失败")
 	}
 	store.aead, err = cipher.NewGCM(block)
+	if err == nil {
+		store.signingKey = digest(key, []byte("ROOMusic HMAC key v1"))
+	}
 	return store.aead, err
+}
+
+// Sign 将签名与实例、用户和用途绑定，实例主密钥不离开 Store。
+func (store *Store) Sign(userID, purpose string, message []byte) ([]byte, error) {
+	if _, err := store.load(true); err != nil {
+		return nil, err
+	}
+	return digest(store.signingKey, append(associatedData(userID, purpose), message...)), nil
+}
+
+func digest(key, message []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(message)
+	return mac.Sum(nil)
 }
 
 func associatedData(userID, purpose string) []byte {

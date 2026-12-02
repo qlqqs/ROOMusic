@@ -156,11 +156,11 @@ func TestSubsonicBrowsePersonalAlbumLists(t *testing.T) {
 	}
 
 	for i, title := range []string{"Overture", "Finale", "Overture", "Maple Song", "Maple Song", "Blue Song"} {
-		mustExec(t, f.app, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at)
- VALUES ($1,$2,gen_random_uuid(),60,$3)`, f.admin.id, f.tracks[title], time.Date(2026, 11, 1+i, 0, 0, 0, 0, time.UTC))
+		mustExec(t, f.app, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at,started_at)
+ VALUES ($1,$2,gen_random_uuid(),60,$3,$3)`, f.admin.id, f.tracks[title], time.Date(2026, 11, 1+i, 0, 0, 0, 0, time.UTC))
 	}
-	mustExec(t, f.app, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at)
- SELECT $1,$2,gen_random_uuid(),60,NOW() FROM generate_series(1,10)`, otherID, f.tracks["Cue One"])
+	mustExec(t, f.app, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,played_at,started_at)
+ SELECT $1,$2,gen_random_uuid(),60,NOW(),NOW() FROM generate_series(1,10)`, otherID, f.tracks["Cue One"])
 
 	for _, tc := range []struct {
 		kind string
