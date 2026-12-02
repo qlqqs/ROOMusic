@@ -42,15 +42,30 @@ export ROOMUSIC_TEST_FFMPEG ROOMUSIC_TEST_FPCALC ROOMUSIC_TEST_PG_BIN_DIR
 
 # ROOMUSIC_TEST_RUN 可缩小测试集；未设置时保留原有 PostgreSQL/ffmpeg 范围。
 test_run="${ROOMUSIC_TEST_RUN:-TestPostgreSQL|TestFFmpeg}"
-# ROOMUSIC_TEST_SHARD=i/n 把匹配的顶层测试按名字轮流分成 n 份，只跑第 i 份；CI 用它把集成测试分到并行的作业。
+# ROOMUSIC_TEST_SHARD=i/n 把匹配的顶层测试分成 n 份，只跑第 i 份；CI 用它把集成测试分到并行的作业。
+# solo_tests 里的用例单条就接近一片的总时长，各自独占末尾一片；其余用例按名字轮流分到前面的片。
 # 每个测试使用自己的 schema 或数据库，分开运行不改变结果。
+solo_tests=(TestPostgreSQLCurationMetrics)
 if [[ -n "${ROOMUSIC_TEST_SHARD:-}" ]]; then
   if [[ ! "$ROOMUSIC_TEST_SHARD" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || (( BASH_REMATCH[1] > BASH_REMATCH[2] )); then
     echo 'ROOMUSIC_TEST_SHARD 必须是 i/n，且 1 ≤ i ≤ n' >&2; exit 1
   fi
   shard_index="${BASH_REMATCH[1]}" shard_count="${BASH_REMATCH[2]}"
-  shard_tests="$(cd "$ROOT_DIR/backend" && go test -list "$test_run" ./... | awk '/^Test/' | sort -u |
-    awk -v i="$shard_index" -v n="$shard_count" '(NR - 1) % n == i - 1' | paste -sd '|')"
+  all_tests="$(cd "$ROOT_DIR/backend" && go test -list "$test_run" ./... | awk '/^Test/' | sort -u)"
+  solo_present=()
+  for name in "${solo_tests[@]}"; do
+    grep -qxF "$name" <<<"$all_tests" && solo_present+=("$name")
+  done
+  rotate_count=$(( shard_count - ${#solo_present[@]} ))
+  if (( rotate_count < 1 )); then
+    solo_present=() rotate_count="$shard_count"
+  fi
+  if (( shard_index > rotate_count )); then
+    shard_tests="${solo_present[shard_index - rotate_count - 1]}"
+  else
+    shard_tests="$(grep -vxF -f <(printf '%s\n' "${solo_present[@]}") <<<"$all_tests" |
+      awk -v i="$shard_index" -v n="$rotate_count" '(NR - 1) % n == i - 1' | paste -sd '|')"
+  fi
   [[ -n "$shard_tests" ]] || { echo "分片 $ROOMUSIC_TEST_SHARD 没有测试" >&2; exit 1; }
   printf '分片 %s：%s 个测试\n' "$ROOMUSIC_TEST_SHARD" "$(tr '|' '\n' <<<"$shard_tests" | wc -l)" >&2
   test_run="^(${shard_tests})\$"
@@ -71,7 +86,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 "${COMPOSE[@]}" up -d --wait postgres
 printf '运行隔离 PostgreSQL 与 ffmpeg 集成测试：project=%s database=%s port=%s\n' "$COMPOSE_PROJECT" "$ROOMUSIC_TEST_PG_DATABASE" "$ROOMUSIC_TEST_PG_PORT" >&2
-# CI 分 10 片时最慢一片的 app 包约 17 分钟（标注样本评分单条约 12 分钟），全包并行共用一个库时会更慢。
+# CI 分 10 片时标注样本评分单条约 9～16 分钟，独占一片；GitHub 机器慢的时候整体会慢近一倍，全包并行共用一个库时也会更慢。
 test_timeout=30m
 # 显式真实曲库试用有独立的来源退避观察窗，给 28 张的 140 分钟和评分留足时间。
 if [[ -n "${ROOMUSIC_LIVE_MODE:-}" ]]; then
