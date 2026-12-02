@@ -1,23 +1,25 @@
 import { Link } from "@tanstack/react-router";
 import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, PluginsSection, RedoRunRow, SuppressionsSection, useCurationSettings } from "../../features/curation";
 import { useViewerScope } from "../../features/auth";
-import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows, ScanScheduleControl } from "../../features/library";
+import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows, ScanScheduleControl, UploadTab } from "../../features/library";
 import { useStewardModels } from "../../features/steward";
 import { FlowSteps, LinkSegments, Page, ProcessTable, SettingsGroup, type LinkSegment } from "../../shared/ui";
 import { useReleaseDataRefresh } from "./use-release-refresh";
 import styles from "./library-page.module.css";
 
-/** 曲库的标签页（目录与扫描是默认的，不写进地址）与“记录”里的分段（扫描记录是默认的）。 */
+/** 曲库的标签页（目录与扫描是默认的，不写进地址）与“记录”里的分段（扫描记录是默认的）；upload_page 是最近上传的页码。 */
 export type LibrarySearch = {
-  tab?: "curation" | "sources" | "records" | undefined;
+  tab?: "upload" | "curation" | "sources" | "records" | undefined;
   log?: "roots" | "batches" | "markers" | undefined;
   scan_page?: number | undefined;
   batch_page?: number | undefined;
   marker_page?: number | undefined;
+  upload_page?: number | undefined;
 };
 
 const tabs = [
   { key: "dirs", label: "目录与扫描" },
+  { key: "upload", label: "上传" },
   { key: "curation", label: "自动整理" },
   { key: "sources", label: "外部来源" },
   { key: "records", label: "记录" },
@@ -104,7 +106,7 @@ function RecordsTab({ search }: { search: LibrarySearch }) {
 
 /**
  * 曲库（管理员）：从目录读取音乐，再自动对上外部资料。顶部的流程条写每一步的现状（目录、扫描、识别、补全、等你决定），点一下去对应的标签页或外部匹配；
- * 四个标签页写进地址（tab）：目录与扫描、自动整理、外部来源、记录（扫描、目录操作、整理批次与“不再提出”四段，log）。
+ * 五个标签页写进地址（tab）：目录与扫描、上传、自动整理、外部来源、记录（扫描、目录操作、整理批次与“不再提出”四段，log）。
  * 管理员专用，由路由层的 AdminGate 把关。各分区组件沿用原来的，只是按标签页重新组合。
  */
 export function LibraryPage({ search }: { search: LibrarySearch }) {
@@ -130,6 +132,7 @@ export function LibraryPage({ search }: { search: LibrarySearch }) {
             <ProcessingSection />
           </>
         ) : null}
+        {tab === "upload" ? <UploadTab page={search.upload_page ?? 1} /> : null}
         {tab === "curation" ? <CurationTab /> : null}
         {tab === "sources" ? <SourcesTab /> : null}
         {tab === "records" ? <RecordsTab search={search} /> : null}

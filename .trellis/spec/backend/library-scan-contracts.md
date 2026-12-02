@@ -70,6 +70,10 @@ M5 新增全根预计数、逐根加权进度与事务内变更记账；候选/�
   `0035_root_relocate.down.sql` 先删除 `operation_type='relocate'` 的记录，再恢复不含 `relocate` 的原五类约束。
   下行会丢弃改路径收据，但不会把 `library_roots.path` 改回旧值，也不回退 revision；不提供操作记录撤销入口，改回位置须再次调用改路径接口。
 
+### 上传后的范围扫描
+
+上传批次使用所选登记根的当前修订与增量扫描协调锁。有已发布文件的命名组遍历该顶层子树，沿用目录排除规则。零散文件按已发布文件名逐个访问，计数与正式解析使用同一范围。仅完整遍历的目录进入缺失对账；仅有零散文件时目录覆盖列表为空，不扩展到整个根，也不影响同层其他来源。详见[管理员音乐上传合同](./library-upload-contracts.md)。
+
 ### 路径过滤
 
 - `library/scan_filter.go` 拥有 `newScanFilter(exclusions []string)`、`skipDir(relativeDir, name string)`、`skipFile(name string)` 和现有扩展名表。每根构造一次，预计数与正式遍历共用该过滤；`relativeDir` 是当前目录的根内相对路径。只看注册根之后的段，注册根自身不参与过滤。

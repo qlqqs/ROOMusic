@@ -1,0 +1,172 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/library/upload"
+	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+)
+
+type uploadRoutes struct {
+	*upload.Service
+	guard *identity.Guard
+}
+
+func RegisterUploads(mux *http.ServeMux, service *upload.Service, guard *identity.Guard) {
+	routes := uploadRoutes{service, guard}
+	const base = "/api/v1/library/uploads"
+	for _, collection := range []string{base, base + "/{$}"} {
+		mux.HandleFunc("POST "+collection, routes.handle(201, routes.create))
+		mux.HandleFunc("GET "+collection, routes.handle(200, routes.recent))
+	}
+	mux.HandleFunc("GET "+base+"/targets", routes.handle(200, routes.targets))
+	mux.HandleFunc("GET "+base+"/{batch}", routes.handle(200, routes.batch))
+	mux.HandleFunc("DELETE "+base+"/{batch}", routes.handle(200, routes.cancel))
+	mux.HandleFunc("DELETE "+base+"/{batch}/folders/{folder}", routes.handle(200, routes.cancel))
+	mux.HandleFunc("PUT "+base+"/{batch}/files/{file}", routes.handle(200, routes.chunk))
+}
+
+type uploadAction func(*http.Request, string) (any, error)
+
+func (routes uploadRoutes) handle(status int, action uploadAction) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !routes.guard.RequireSameOrigin(w, r) {
+			return
+		}
+		actor, ok := routes.guard.RequireAdmin(w, r)
+		if !ok {
+			return
+		}
+		for _, field := range []string{"batch", "folder", "file"} {
+			if id := r.PathValue(field); id != "" {
+				if !uuid.Valid(id) {
+					httpserver.WriteError(w, r, 400, "invalid_id", "上传标识无效")
+					return
+				}
+				r.SetPathValue(field, strings.ToLower(id))
+			}
+		}
+		limit := int64(1 << 20)
+		if r.Method == http.MethodPut {
+			limit = upload.MaxChunkSize
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		result, err := action(r, actor.ID)
+		if err != nil {
+			writeUploadError(w, r, err)
+			return
+		}
+		httpserver.WriteJSON(w, status, result)
+	}
+}
+
+func writeUploadError(w http.ResponseWriter, r *http.Request, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		if r.Method == http.MethodPut {
+			httpserver.WriteError(w, r, 413, "chunk_too_large", "分块超过 32 MiB")
+		} else {
+			httpserver.WriteError(w, r, 413, "manifest_too_large", "上传清单过大")
+		}
+		return
+	}
+	var known *upload.Error
+	if !errors.As(err, &known) {
+		httpserver.WriteError(w, r, 503, "database_unavailable", "上传服务暂不可用")
+		return
+	}
+	status := 400
+	switch known.Code {
+	case "root_disabled", "upload_state_conflict":
+		status = 409
+	case "offset_conflict":
+		httpserver.WriteErrorDetails(w, r, 409, known.Code, known.Message, map[string]string{"offset": strconv.FormatInt(known.Offset, 10)})
+		return
+	case "not_found":
+		status = 404
+	case "upload_unwritable":
+		status = 503
+	case "insufficient_space":
+		status = 507
+	case "chunk_too_large":
+		status = 413
+	case "unsupported_media_type":
+		status = 415
+	}
+	httpserver.WriteError(w, r, status, known.Code, known.Message)
+}
+
+func decodeUpload(r *http.Request, value any) error {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(value)
+	if err == nil {
+		err = decoder.Decode(new(any))
+		if err == io.EOF {
+			return nil
+		}
+	}
+	var limit *http.MaxBytesError
+	if errors.As(err, &limit) {
+		return err
+	}
+	return &upload.Error{Code: "invalid_json", Message: "请求格式无效"}
+}
+
+func (routes uploadRoutes) targets(r *http.Request, _ string) (any, error) {
+	items, err := routes.Targets(r.Context())
+	return struct {
+		Items []upload.Target `json:"items"`
+	}{items}, err
+}
+func (routes uploadRoutes) recent(r *http.Request, _ string) (any, error) {
+	page := int64(1)
+	if r.URL.Query().Has("page") {
+		var err error
+		page, err = strconv.ParseInt(r.URL.Query().Get("page"), 10, 32)
+		if err != nil || page < 1 {
+			return nil, &upload.Error{Code: "invalid_input", Message: "页码无效"}
+		}
+	}
+	return routes.Recent(r.Context(), int(page))
+}
+func (routes uploadRoutes) batch(r *http.Request, _ string) (any, error) {
+	return routes.Get(r.Context(), r.PathValue("batch"))
+}
+func (routes uploadRoutes) create(r *http.Request, actor string) (any, error) {
+	var manifest upload.Manifest
+	if err := decodeUpload(r, &manifest); err != nil {
+		return nil, err
+	}
+	return routes.Create(r.Context(), actor, manifest)
+}
+func (routes uploadRoutes) chunk(r *http.Request, _ string) (any, error) {
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if media != "application/octet-stream" {
+		return nil, &upload.Error{Code: "unsupported_media_type", Message: "分块需要 application/octet-stream"}
+	}
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if err != nil || offset < 0 {
+		return nil, &upload.Error{Code: "invalid_input", Message: "分块偏移无效"}
+	}
+	chunk, err := io.ReadAll(r.Body)
+	if err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			return nil, err
+		}
+		return nil, &upload.Error{Code: "invalid_input", Message: "未能读取上传分块"}
+	}
+	return routes.Put(r.Context(), r.PathValue("batch"), r.PathValue("file"), offset, chunk)
+}
+func (routes uploadRoutes) cancel(r *http.Request, _ string) (any, error) {
+	return routes.Cancel(r.Context(), r.PathValue("batch"), r.PathValue("folder"))
+}

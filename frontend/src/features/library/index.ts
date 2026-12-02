@@ -9,4 +9,6 @@ export { ScanRows } from "./components/scan-section";
 export { ScanScheduleControl } from "./components/scan-schedule-control";
 export { ScanSummary } from "./components/scan-summary";
 export { LibraryFlowSteps } from "./components/library-flow-steps";
+export { UploadTab } from "./components/upload-tab";
+export { UploadToasts } from "./components/upload-toasts";
 export { scanReportsQueryKey } from "./query-keys";

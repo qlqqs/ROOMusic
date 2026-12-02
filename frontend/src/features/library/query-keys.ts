@@ -9,6 +9,10 @@ export const libraryKeys = {
   folderListings: (generation: number) => viewerQueryKey(generation, "library", "folders"),
   /** rootId 不为 null 时是某个目录之内的浏览（选不扫描的子文件夹）。 */
   folders: (generation: number, path: string | null, rootId: string | null) => viewerQueryKey(generation, "library", "folders", rootId, path),
+  /** 网页上传：上传目录的状态与最近上传（前缀，一批结束后整体失效）。 */
+  uploads: (generation: number) => viewerQueryKey(generation, "library", "uploads"),
+  uploadTargets: (generation: number) => viewerQueryKey(generation, "library", "uploads", "targets"),
+  recentUploads: (generation: number, page: number) => viewerQueryKey(generation, "library", "uploads", "recent", page),
   /** 每天自动扫描的设置。 */
   scanSchedule: (generation: number) => viewerQueryKey(generation, "library", "scan-schedule"),
   activeScan: (generation: number) => viewerQueryKey(generation, "library", "scans", "active"),

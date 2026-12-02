@@ -79,8 +79,8 @@ func newScanPipeline(ctx context.Context, service *Service, executor scanExecuto
 	return pipeline
 }
 
-func (pipeline *scanPipeline) youngUntil(info fs.FileInfo) time.Time {
-	if pipeline.service.writeQuietPeriod == 0 {
+func (pipeline *scanPipeline) youngUntil(relative string, info fs.FileInfo) time.Time {
+	if pipeline.service.writeQuietPeriod == 0 || pipeline.root.published.matches(relative, info) {
 		return time.Time{}
 	}
 	now := time.Now()
@@ -117,7 +117,7 @@ func (pipeline *scanPipeline) scheduleWaitingFiles() {
 
 func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileInfo) (scanAudio, error) {
 	relative = ingest.NormalizedPath(relative)
-	if due := pipeline.youngUntil(info); !due.IsZero() {
+	if due := pipeline.youngUntil(relative, info); !due.IsZero() {
 		return scanAudio{path: path, relative: relative, info: info, waitUntil: due}, nil
 	}
 	// CUE 与物理条目可能读同一父音频。先应用早先的写缓存，不能让命中与 worker 完成时机有关。
@@ -159,7 +159,7 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 		slot.heldKind = ingest.HeldCueSheet
 		return slot, nil
 	}
-	if due := pipeline.youngUntil(before); !due.IsZero() {
+	if due := pipeline.youngUntil(slot.relative, before); !due.IsZero() {
 		slot.waitUntil, slot.heldKind = due, ingest.HeldCueSheet
 		slot.changedCueParents = []string{}
 		return slot, nil
@@ -222,7 +222,7 @@ func (pipeline *scanPipeline) submit(slot scanSlot) error {
 			if audio.prepared && !audio.cached {
 				audio.info, audio.err = os.Stat(audio.path)
 				if audio.err == nil {
-					if audio.waitUntil = pipeline.youngUntil(audio.info); !audio.waitUntil.IsZero() {
+					if audio.waitUntil = pipeline.youngUntil(audio.relative, audio.info); !audio.waitUntil.IsZero() {
 						continue
 					}
 					audio.observation, audio.err = parser.ParseAudioFile(audio.path)

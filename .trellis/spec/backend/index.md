@@ -53,6 +53,7 @@ Before writing or reviewing backend code:
 | [来源与会话 Cookie 合同](./identity-origin-contracts.md) | 三模式配置、Host 规范化、守卫装配、Cookie Secure 与来源拒绝日志 |
 | [音乐目录浏览合同](./library-folder-contracts.md) | 管理员逐级浏览允许范围内的子文件夹、登记标记、错误与截断 |
 | [目录与扫描流程合同](./library-scan-contracts.md) | 范围、接口签名、目录幂等、路径过滤、排除子文件夹、保住登记；拆分文件目录 |
+| [管理员音乐上传合同](./library-upload-contracts.md) | 登记目录选择、分块续传、同名跳过、原子发布、清理与范围扫描 |
 | [扫描流程](./library-scan-pipeline.md) | 扫描完整性、暂存、身份、CUE 与封面，根保存后的收藏转移，并发解析（⑤），搜索投影挂接 |
 | [增量扫描](./library-scan-incremental.md) | 增量扫描（④）：解析缓存、延迟封面、版本号与升版本、借用指纹、候选签名与跳过 |
 | [归组与发行](./library-scan-grouping.md) | 发行候选、抓轨与封面，碟号与独占合成，文件名推断与同目录归组（③），MP3 时长，新格式指纹 |

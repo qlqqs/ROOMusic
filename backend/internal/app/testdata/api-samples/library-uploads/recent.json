@@ -1,0 +1,82 @@
+{
+  "body": {
+    "items": [
+      {
+        "created_at": "2026-01-01T00:00:06Z",
+        "failed_count": 0,
+        "finished_at": "2026-01-01T00:00:07Z",
+        "folder_names": [],
+        "id": "00000000-0000-4000-8000-000000000001",
+        "loose_count": 1,
+        "root_id": null,
+        "root_name": null,
+        "scan_id": null,
+        "scan_status": null,
+        "skipped_count": 0,
+        "status": "cancelled",
+        "track_count": 1,
+        "updated_at": "2026-01-01T00:00:07Z"
+      },
+      {
+        "created_at": "2026-01-01T00:00:04Z",
+        "failed_count": 1,
+        "finished_at": "2026-01-01T00:00:05Z",
+        "folder_names": [
+          "Interrupted"
+        ],
+        "id": "00000000-0000-4000-8000-000000000002",
+        "loose_count": 1,
+        "root_id": "00000000-0000-4000-8000-000000000003",
+        "root_name": "music-library",
+        "scan_id": null,
+        "scan_status": null,
+        "skipped_count": 0,
+        "status": "interrupted",
+        "track_count": 2,
+        "updated_at": "2026-01-01T00:00:05Z"
+      },
+      {
+        "created_at": "2026-01-01T00:00:02Z",
+        "failed_count": 0,
+        "finished_at": "2026-01-01T00:00:03Z",
+        "folder_names": [
+          "Album"
+        ],
+        "id": "00000000-0000-4000-8000-000000000004",
+        "loose_count": 0,
+        "root_id": "00000000-0000-4000-8000-000000000003",
+        "root_name": "music-library",
+        "scan_id": null,
+        "scan_status": null,
+        "skipped_count": 0,
+        "status": "finished",
+        "track_count": 1,
+        "updated_at": "2026-01-01T00:00:03Z"
+      },
+      {
+        "created_at": "2026-01-01T00:00:00Z",
+        "failed_count": 0,
+        "finished_at": "2026-01-01T00:00:01Z",
+        "folder_names": [
+          "Album"
+        ],
+        "id": "00000000-0000-4000-8000-000000000005",
+        "loose_count": 1,
+        "root_id": "00000000-0000-4000-8000-000000000003",
+        "root_name": "music-library",
+        "scan_id": "00000000-0000-4000-8000-000000000006",
+        "scan_status": "succeeded",
+        "skipped_count": 1,
+        "status": "finished",
+        "track_count": 2,
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 10,
+      "total": 4
+    }
+  },
+  "status": 200
+}

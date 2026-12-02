@@ -1,0 +1,11 @@
+{
+  "body": {
+    "error": null,
+    "id": "00000000-0000-4000-8000-000000000001",
+    "received": 4,
+    "relative_path": "Album/notes.log",
+    "size": 4,
+    "state": "skipped"
+  },
+  "status": 200
+}

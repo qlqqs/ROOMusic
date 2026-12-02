@@ -245,3 +245,15 @@ the backend journal.
 See [Hook Guidelines](./hook-guidelines.md),
 [Cross-Layer Thinking](../guides/cross-layer-thinking-guide.md), and the
 Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-rebuild/prd.md`）.
+
+## 管理员上传的队列
+
+2026-12-02 起曲库设置有“上传”标签页（`/settings/library?tab=upload`，后端合同见[网页上传合同](../backend/library-upload-contracts.md)）。
+
+- 队列是 `features/library/upload-store.ts` 导出的模块级单例，组件用 `useSyncExternalStore` 读快照。离开页面上传继续；结束提示由外壳里的 `UploadToasts` 弹出，所以队列不能放进组件状态或查询缓存。
+- 服务端状态以批次为准：传满的文件只用回执里的 `state`（`staged`、`same`、`skipped`）更新本地行。轮询批次后用 `syncFiles` 并入服务端状态，客户端不自己判断同名文件、发布结果或扫描是否完成。
+- 分块用 `XMLHttpRequest` 发送，因为 `fetch` 拿不到上传进度。请求头和错误体与 `shared/api/request.ts` 一致。
+- 409 `offset_conflict` 时，按 `details.offset` 续传，不从头重传。
+- 队列快照带 `rootId`，`reset()` 后保留。上次选的目录记在 localStorage（`roomusic.upload.root`），只作为初值，读写都包 try/catch；所选目录不在 targets 里或已只读时，回到第一个可写目录。
+- 有文件在传时注册 `beforeunload`，队列空了就撤掉。
+- 测试：`upload-files.test.ts` 和 `upload-queue.test.ts` 覆盖分组和队列状态机；页面级用例在 `app/library-upload.test.tsx`，用 XHR 替身和 `uploadBackend` 模拟服务端，`afterEach` 里要清空单例队列和 localStorage。

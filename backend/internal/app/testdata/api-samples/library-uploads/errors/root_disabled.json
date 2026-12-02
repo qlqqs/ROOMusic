@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "root_disabled",
+      "message": "所选音乐目录已停用、移除或改址"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

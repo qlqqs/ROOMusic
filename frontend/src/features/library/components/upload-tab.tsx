@@ -1,0 +1,452 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Check, ChevronRight, FileUp, Files, Folder, FolderUp, Info, RotateCcw, TriangleAlert, Upload, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { formatBytes } from "../../../shared/lib/bytes";
+import { formatCount } from "../../../shared/lib/number";
+import { pageCountOf } from "../../../shared/lib/pagination";
+import { formatDateTime } from "../../../shared/lib/time";
+import { useClampedPage } from "../../../shared/lib/use-clamped-page";
+import { Button, DataTable, FailureNotice, failureToast, Notice, Pagination, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, useToast, useTooltip, type Column } from "../../../shared/ui";
+import type { RecentUploadDTO, UploadTargetDTO } from "../api/uploads";
+import { useRecentUploads, useUploadTargets } from "../hooks/use-uploads";
+import { pickedFromDataTransfer, pickedFromInput } from "../upload-files";
+import { isSettled, type QueueGroup, type SkippedNotice } from "../upload-queue";
+import { uploadQueue, useUploadQueue } from "../upload-store";
+import styles from "./upload-tab.module.css";
+
+type GroupPhase = "selected" | "progress" | "failed" | "done" | "cancelled";
+
+/** 一个文件夹的显示状态：失败优先，需要管理员重试。 */
+export function groupPhase(group: QueueGroup, started: boolean): GroupPhase {
+  if (!started) return "selected";
+  if (group.cancelled) return "cancelled";
+  if (group.files.some((file) => file.state === "failed")) return "failed";
+  if (group.files.every((file) => isSettled(file.state))) return "done";
+  return "progress";
+}
+
+/** 零散文件组没有文件夹名，直接放在所选目录顶层。 */
+const groupLabel = (group: QueueGroup) => group.name ?? "零散文件";
+const groupKey = (group: QueueGroup) => group.name ?? "\u0000loose";
+const trackCount = (group: QueueGroup) => group.files.filter((file) => file.audio).length;
+const groupBytes = (group: QueueGroup) => group.files.reduce((sum, file) => sum + file.file.size, 0);
+/** 组内显示的文件名：去掉开头的文件夹名。 */
+const innerPath = (group: QueueGroup, path: string) => (group.name === null ? path : path.slice(group.name.length + 1));
+
+/** 失败的操作（取消、重试）弹出错误提示，不打断其余文件夹。 */
+function useCommand() {
+  const toaster = useToast();
+  return (command: Promise<void>, title: string) =>
+    void command.catch((error: unknown) => {
+      toaster.show(failureToast(error, { title }));
+    });
+}
+
+/** 目标位置已有同名但内容不同的文件：不覆盖，逐个列在组下面。 */
+function SkippedFiles({ group }: { group: QueueGroup }) {
+  const skipped = group.files.filter((file) => file.state === "skipped");
+  if (skipped.length === 0) return null;
+  return (
+    <ul className={styles.skippedFiles} aria-label={`${groupLabel(group)} 里已有同名文件、没有上传的文件`}>
+      {skipped.map((file) => (
+        <li key={file.path} className={styles.skippedFile}>
+          <span className={styles.skippedName}>{innerPath(group, file.path)}</span>
+          <span className={styles.meta}>已有同名文件，未上传</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function GroupStatus({ group, phase }: { group: QueueGroup; phase: GroupPhase }) {
+  const total = groupBytes(group);
+  const sent = group.files.reduce((sum, file) => sum + (isSettled(file.state) ? file.file.size : file.sent), 0);
+  const failed = group.files.filter((file) => file.state === "failed").length;
+  const skipped = group.files.filter((file) => file.state === "skipped").length;
+  switch (phase) {
+    case "selected":
+      return null;
+    case "cancelled":
+      return <StatusTag tone="outline">已取消</StatusTag>;
+    case "done":
+      return skipped === 0 ? (
+        <StatusTag tone="success" icon={<Check size={14} />}>
+          完成
+        </StatusTag>
+      ) : (
+        <StatusTag tone="outline">跳过 {formatCount(skipped)} 个</StatusTag>
+      );
+    case "failed":
+      return <StatusTag tone="accent">{formatCount(failed)} 个失败</StatusTag>;
+    case "progress": {
+      const percent = total === 0 ? 0 : Math.floor((sent / total) * 100);
+      const done = group.files.filter((file) => isSettled(file.state)).length;
+      return (
+        <span className={styles.progress}>
+          <progress max={1} value={total === 0 ? 0 : sent / total} aria-label={`${groupLabel(group)} 的上传进度`} />
+          <span className={styles.meta}>
+            {percent}% · {formatCount(done)} / {formatCount(group.files.length)}
+          </span>
+        </span>
+      );
+    }
+  }
+}
+
+function GroupAction({ group, phase }: { group: QueueGroup; phase: GroupPhase }) {
+  const run = useCommand();
+  const label = groupLabel(group);
+  const failedPaths = group.files.filter((file) => file.state === "failed").map((file) => file.path);
+  switch (phase) {
+    case "selected":
+      return <Button variant="icon" icon={<X size={16} />} label={`移除 ${label}`} onClick={() => uploadQueue.removeGroup(group.name)} />;
+    case "progress":
+      return <Button variant="icon" icon={<X size={16} />} label={`取消 ${label}`} tooltip="取消这一组" onClick={() => run(uploadQueue.cancelGroup(group.name), "没有取消成功")} />;
+    case "failed":
+      return <Button variant="icon" icon={<RotateCcw size={16} />} label={`重试 ${label}`} tooltip="重试失败的文件" onClick={() => run(Promise.all(failedPaths.map((path) => uploadQueue.retry(path))).then(() => undefined), "重试没有成功")} />;
+    case "done":
+    case "cancelled":
+      return <span />;
+  }
+}
+
+function GroupRow({ group, started }: { group: QueueGroup; started: boolean }) {
+  const phase = groupPhase(group, started);
+  const Icon = group.name === null ? Files : Folder;
+  return (
+    <li className={styles.item}>
+      <div className={styles.row}>
+        <Icon size={16} aria-hidden="true" className={styles.icon} />
+        <span className={styles.name}>{groupLabel(group)}</span>
+        <span className={styles.num}>{formatCount(trackCount(group))} 首</span>
+        <span className={styles.num}>{formatBytes(groupBytes(group))}</span>
+        <span className={styles.status}>
+          <GroupStatus group={group} phase={phase} />
+        </span>
+        <span className={styles.action}>
+          <GroupAction group={group} phase={phase} />
+        </span>
+      </div>
+      {started ? <SkippedFiles group={group} /> : null}
+    </li>
+  );
+}
+
+function SkippedNote({ skipped }: { skipped: readonly string[] }) {
+  const listed = skipped.slice(0, 20).join("\n") + (skipped.length > 20 ? `\n……共 ${formatCount(skipped.length)} 个` : "");
+  const tip = useTooltip(listed);
+  return (
+    <span className={styles.note} tabIndex={0} {...tip.triggerProps}>
+      <Info size={14} aria-hidden="true" />
+      略过 {formatCount(skipped.length)} 个不支持的文件
+      {tip.tooltip}
+    </span>
+  );
+}
+
+/** 上一批里已有同名文件、没有上传的：留到再选文件或关掉为止。 */
+function LastSkipped({ notice, targets }: { notice: SkippedNotice; targets: readonly UploadTargetDTO[] }) {
+  const root = targets.find((target) => target.root_id === notice.rootId)?.name;
+  const shown = notice.paths.slice(0, 20);
+  return (
+    <Notice tone="info" title={`${formatCount(notice.paths.length)} 个文件已有同名文件，没有上传`} action={<Button variant="icon" icon={<X size={16} />} label="关闭" onClick={() => uploadQueue.dismissNotice()} />}>
+      <p className={styles.noticeLine}>和{root === undefined ? "目录" : `“${root}”`}里的已有文件内容不同。要替换时先在文件管理器里删掉旧文件，再上传。</p>
+      <ul className={styles.noticeList}>
+        {shown.map((path) => (
+          <li key={path}>{path}</li>
+        ))}
+        {notice.paths.length > shown.length ? <li>……共 {formatCount(notice.paths.length)} 个</li> : null}
+      </ul>
+    </Notice>
+  );
+}
+
+/** 拖放区与文件选择；有了清单之后收成一行，可以继续添加。 */
+function DropZone({ compact }: { compact: boolean }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const hintId = useId();
+
+  const choose = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (files !== null) uploadQueue.add(pickedFromInput(files));
+    event.target.value = "";
+  };
+  const dragging = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setOver(true);
+  };
+  const leave = (event: DragEvent<HTMLDivElement>) => {
+    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setOver(false);
+  };
+  const drop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setOver(false);
+    void pickedFromDataTransfer(event.dataTransfer).then((picked) => uploadQueue.add(picked));
+  };
+
+  return (
+    <div className={styles.drop} data-over={over || undefined} data-compact={compact || undefined} onDragEnter={dragging} onDragOver={dragging} onDragLeave={leave} onDrop={drop}>
+      <span id={hintId} className={styles.dropHint}>
+        <Upload size={16} aria-hidden="true" />
+        {compact ? "继续拖入，或" : "拖入文件或文件夹"}
+      </span>
+      <span className={styles.pickers}>
+        <input ref={fileInput} type="file" multiple className={styles.file} tabIndex={-1} aria-hidden="true" onChange={choose} />
+        <input ref={folderInput} type="file" multiple {...{ webkitdirectory: "" }} className={styles.file} tabIndex={-1} aria-hidden="true" onChange={choose} />
+        <Button variant="icon" icon={<FileUp size={16} />} label="选择文件" aria-describedby={hintId} onClick={() => fileInput.current?.click()} />
+        <Button variant="icon" icon={<FolderUp size={16} />} label="选择文件夹" aria-describedby={hintId} onClick={() => folderInput.current?.click()} />
+      </span>
+    </div>
+  );
+}
+
+const startFailureMessages = {
+  insufficient_space: "所选目录的剩余空间不够放下这些文件。",
+  upload_unwritable: "所选目录不能写入。",
+  root_disabled: "所选目录已停用或已改了路径，刷新页面后重新选择。",
+};
+
+function UploadArea({ target }: { target: UploadTargetDTO }) {
+  const queue = useUploadQueue();
+  const run = useCommand();
+  const started = queue.phase !== "selecting";
+  const totalBytes = queue.groups.reduce((sum, group) => sum + groupBytes(group), 0);
+  const totalTracks = queue.groups.reduce((sum, group) => sum + trackCount(group), 0);
+  const available = target.available_bytes;
+  // 服务端读不到剩余空间时给 0：只在拿到了空间时提前提示，空间不足最终由建批次的 507 判断。
+  const tooBig = !started && available > 0 && totalBytes > available;
+
+  return (
+    <div className={styles.area}>
+      {started ? null : <DropZone compact={queue.groups.length > 0} />}
+      {queue.groups.length === 0 ? null : (
+        <ul className={styles.list} aria-label="上传清单">
+          {queue.groups.map((group) => (
+            <GroupRow key={groupKey(group)} group={group} started={started} />
+          ))}
+        </ul>
+      )}
+      {queue.startError === null ? null : <FailureNotice title="没有开始上传" error={queue.startError} messages={startFailureMessages} />}
+      {started ? (
+        <div className={styles.foot}>
+          <span className={styles.note}>{queue.phase === "finishing" ? "正在写入并开始扫描…" : "关闭浏览器标签前会提醒"}</span>
+          {queue.phase === "finishing" ? null : (
+            <Button icon={<X size={16} />} onClick={() => run(uploadQueue.cancelAll(), "没有取消成功")}>
+              全部取消
+            </Button>
+          )}
+        </div>
+      ) : queue.groups.length === 0 && queue.skipped.length === 0 ? null : (
+        <div className={styles.foot}>
+          <span className={styles.notes}>
+            {queue.skipped.length === 0 ? null : <SkippedNote skipped={queue.skipped} />}
+            {tooBig ? (
+              <span className={styles.note}>
+                <TriangleAlert size={14} aria-hidden="true" />
+                剩余空间 {formatBytes(available)}，放不下
+              </span>
+            ) : null}
+          </span>
+          <span className={styles.buttons}>
+            <Button onClick={() => uploadQueue.clear()}>清空</Button>
+            <Button variant="primary" icon={<Upload size={16} />} disabled={queue.groups.length === 0 || tooBig} onClick={() => void uploadQueue.start()}>
+              上传 {formatCount(totalTracks)} 首 · {formatBytes(totalBytes)}
+            </Button>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const LAST_ROOT_KEY = "roomusic.upload.root";
+
+function rememberedRoot(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_ROOT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberRoot(rootId: string) {
+  try {
+    window.localStorage.setItem(LAST_ROOT_KEY, rootId);
+  } catch {
+    // 存不了只是下次不记得，不影响上传。
+  }
+}
+
+/** 选择阶段的目标目录：沿用队列里已选的；无效时取上次用过的，再退到第一个可写的。上传中沿用已选的。 */
+function useTargetChoice(targets: readonly UploadTargetDTO[]) {
+  const queue = useUploadQueue();
+  const current = targets.find((target) => target.root_id === queue.rootId);
+  const usable = current !== undefined && (current.writable || queue.phase !== "selecting");
+  useEffect(() => {
+    if (usable || queue.phase !== "selecting") return;
+    const writable = targets.filter((target) => target.writable);
+    const remembered = rememberedRoot();
+    const next = writable.find((target) => target.root_id === remembered) ?? writable[0];
+    if (next !== undefined) uploadQueue.setRoot(next.root_id);
+  }, [usable, queue.phase, targets]);
+  return usable ? current : undefined;
+}
+
+function TargetPicker({ targets, selected, locked }: { targets: readonly UploadTargetDTO[]; selected: UploadTargetDTO | undefined; locked: boolean }) {
+  const description = selected === undefined ? undefined : `${selected.path}${selected.available_bytes > 0 ? ` · 剩余 ${formatBytes(selected.available_bytes)}` : ""}`;
+  return (
+    <SettingRow label="上传到" description={description}>
+      {(ids) => (
+        <select
+          id={ids.controlId}
+          aria-describedby={ids.descriptionId}
+          className={styles.select}
+          value={selected?.root_id ?? ""}
+          disabled={locked}
+          onChange={(event) => {
+            uploadQueue.setRoot(event.target.value);
+            rememberRoot(event.target.value);
+          }}
+        >
+          {selected === undefined ? <option value="">没有可写入的目录</option> : null}
+          {targets.map((target) => (
+            <option key={target.root_id} value={target.root_id} disabled={!target.writable}>
+              {target.writable ? target.name : `${target.name}（只读）`}
+            </option>
+          ))}
+        </select>
+      )}
+    </SettingRow>
+  );
+}
+
+function UploadTargets({ targets }: { targets: readonly UploadTargetDTO[] }) {
+  const queue = useUploadQueue();
+  const selected = useTargetChoice(targets);
+  if (targets.length === 0)
+    return (
+      <Notice tone="warning" title="还没有可以上传到的音乐目录" action={<Link to="/settings/library">到目录与扫描添加</Link>}>
+        先添加一个音乐目录（或恢复停用的目录），上传的文件会放进这个目录。
+      </Notice>
+    );
+  return (
+    <>
+      <TargetPicker targets={targets} selected={selected} locked={queue.phase !== "selecting"} />
+      {queue.notice === null ? null : <LastSkipped notice={queue.notice} targets={targets} />}
+      {selected === undefined ? (
+        <Notice tone="warning" title="音乐目录都是只读的">
+          运行 ROOMusic 的身份（PUID）对这些目录没有写入权限。在 NAS 的共享文件夹权限里改为读写；Compose 的 /music 挂载带着 read_only: true 时，删掉这一行后重新启动。
+        </Notice>
+      ) : (
+        <UploadArea target={selected} />
+      )}
+    </>
+  );
+}
+
+function RecentResult({ item }: { item: RecentUploadDTO }) {
+  if (item.status === "uploading") return <StatusTag>上传中</StatusTag>;
+  if (item.status === "cancelled") return <StatusTag tone="outline">已取消</StatusTag>;
+  if (item.status === "interrupted") return <StatusTag tone="outline">已中断</StatusTag>;
+  if (item.failed_count > 0) return <StatusTag tone="accent">{formatCount(item.failed_count)} 个失败</StatusTag>;
+  if (item.scan_status === "running") return <StatusTag>扫描中</StatusTag>;
+  if (item.skipped_count > 0) return <StatusTag tone="outline">跳过 {formatCount(item.skipped_count)} 个</StatusTag>;
+  if (item.scan_status === null || item.scan_status === "succeeded")
+    return (
+      <StatusTag tone="success" icon={<Check size={14} />}>
+        已入库
+      </StatusTag>
+    );
+  return <StatusTag tone="outline">扫描未完成</StatusTag>;
+}
+
+/** 文件夹名，零散文件写成“N 个零散文件”。 */
+function recentContent(item: RecentUploadDTO): string {
+  const parts = [...item.folder_names];
+  if (item.loose_count > 0) parts.push(`${formatCount(item.loose_count)} 个零散文件`);
+  return parts.join("、");
+}
+
+const recentColumns: Column<RecentUploadDTO>[] = [
+  { id: "time", header: "时间", rowHeader: true, cell: (item) => formatDateTime(item.created_at) },
+  { id: "root", header: "目录", truncate: true, cell: (item) => item.root_name ?? "已移除的目录" },
+  { id: "folders", header: "内容", truncate: true, cellTitle: recentContent, cell: recentContent },
+  { id: "tracks", header: "曲目", numeric: true, cell: (item) => `${formatCount(item.track_count)} 首` },
+  { id: "result", header: "结果", cell: (item) => <RecentResult item={item} /> },
+  {
+    id: "scan",
+    header: "扫描",
+    hideLabelWhenStacked: true,
+    cell: (item) =>
+      item.scan_id === null ? null : (
+        <Link to="/settings/library/scans/$scanId" params={{ scanId: item.scan_id }} className={styles.detailLink} aria-label={`查看扫描（${formatDateTime(item.created_at)} 的上传）`}>
+          <ChevronRight size={16} aria-hidden="true" />
+        </Link>
+      ),
+  },
+];
+
+function RecentUploads({ page }: { page: number }) {
+  const recent = useRecentUploads(page);
+  const navigate = useNavigate();
+  const pagination = recent.data?.pagination;
+  const outOfRange = useClampedPage({
+    page,
+    pageCount: pagination === undefined ? 0 : pageCountOf(pagination.total, pagination.page_size),
+    ready: pagination !== undefined && !recent.isPlaceholderData,
+    onOutOfRange: (lastPage) => void navigate({ to: "/settings/library", search: (previous) => ({ ...previous, tab: "upload", upload_page: lastPage > 1 ? lastPage : undefined }), replace: true }),
+  });
+  const data = recent.data;
+  const paged = data !== undefined && !outOfRange && data.pagination.total > data.pagination.page_size;
+  return (
+    <SettingsGroup
+      title="最近上传"
+      footer={
+        paged ? (
+          <Pagination
+            label="最近上传分页"
+            page={data.pagination.page}
+            pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
+            renderLink={(target, props) => <Link to="/settings/library" search={(previous) => ({ ...previous, tab: "upload", upload_page: target > 1 ? target : undefined })} {...props} />}
+          />
+        ) : null
+      }
+    >
+      <QueryContent query={recent} loading={<Skeleton label="正在加载最近上传" lines={2} />}>
+        {(result) =>
+          outOfRange ? (
+            <Skeleton label="正在加载最近上传" lines={2} />
+          ) : result.pagination.total === 0 ? (
+            <p className={styles.empty}>还没有上传过。</p>
+          ) : (
+            <div aria-busy={recent.isPlaceholderData}>
+              <DataTable caption="最近上传" columns={recentColumns} rows={result.items} rowKey={(item) => item.id} />
+            </div>
+          )
+        }
+      </QueryContent>
+    </SettingsGroup>
+  );
+}
+
+/**
+ * 曲库的“上传”标签页（管理员）：先选上传到哪个音乐目录，再拖入或选择文件与文件夹；文件按原有结构放进所选目录，
+ * 同名的已有文件不覆盖；传完由服务端写入并扫描。没有可用目录或都只读时，拖放区换成说明。下方是最近上传，页码在地址里（upload_page）。
+ */
+export function UploadTab({ page }: { page: number }) {
+  const targets = useUploadTargets();
+  return (
+    <>
+      <SettingsGroup>
+        <QueryContent query={targets} loading={<Skeleton label="正在检查音乐目录" lines={2} />}>
+          {(items) => <UploadTargets targets={items} />}
+        </QueryContent>
+      </SettingsGroup>
+      <RecentUploads page={page} />
+    </>
+  );
+}

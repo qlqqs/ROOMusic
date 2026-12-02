@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "upload_unwritable",
+      "message": "上传目录不可写"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 503
+}

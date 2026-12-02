@@ -1,0 +1,340 @@
+// 上传队列：放在 React 之外，切换页面时上传不停；组件经 useSyncExternalStore 读取快照。
+// 分块顺序发送，同时传两个文件；网络失败按退避重试，偏移不一致时从服务端记录的偏移续传。
+import { isApiError } from "../../shared/api";
+import { groupFiles, type PickedFile, type UploadGroup } from "./upload-files";
+
+/** 单块上限：反向代理常把单次请求体限制在 100 MB 左右（Cloudflare Tunnel 等）。 */
+export const UPLOAD_CHUNK_BYTES = 32 * 1024 * 1024;
+const PARALLEL_FILES = 2;
+const RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
+const POLL_MS = 1500;
+
+/**
+ * 文件状态（design.md §3）；queued 与 sending 只在浏览器里。same 是目标位置已有相同内容；
+ * skipped 是目标位置已有同名但内容不同的文件，不覆盖。
+ */
+export type UploadFileState = "queued" | "sending" | "staged" | "same" | "skipped" | "published" | "failed" | "cancelled";
+
+export type QueueFile = {
+  path: string;
+  file: File;
+  audio: boolean;
+  fileId: string | null;
+  sent: number;
+  state: UploadFileState;
+};
+
+/** name 为 null 的是零散文件组。 */
+export type QueueGroup = { name: string | null; folderId: string | null; cancelled: boolean; files: QueueFile[] };
+
+/** 上一批结束时被跳过的同名文件，留在页面上直到再选文件或关掉。 */
+export type SkippedNotice = { rootId: string; paths: readonly string[] };
+
+export type QueueSnapshot = {
+  /** selecting：在挑文件；uploading：传输中；finishing：都有结论，等服务端发布与开始扫描。 */
+  phase: "selecting" | "uploading" | "finishing";
+  /** 上传到哪个音乐目录；开始上传后不能再换。 */
+  rootId: string | null;
+  groups: readonly QueueGroup[];
+  /** 选择时略过的不支持文件。 */
+  skipped: readonly string[];
+  batchId: string | null;
+  /** 建批次失败（如空间不足）：留在 selecting，组件显示原因。 */
+  startError: unknown;
+  notice: SkippedNotice | null;
+};
+
+export type UploadManifest = { rootId: string; folders: { name: string | null; files: { path: string; size: number }[] }[] };
+export type CreatedBatch = { batchId: string; folders: { folderId: string; name: string | null; files: { fileId: string; path: string }[] }[] };
+export type ChunkResult = { received: number; state: UploadFileState };
+export type BatchStatus = {
+  status: "uploading" | "finished" | "cancelled" | "interrupted";
+  scanId: string | null;
+  /** 各文件在服务端的状态：发布时才发现的同名文件或写入失败要同步回来。 */
+  files: { fileId: string; state: UploadFileState; received: number }[];
+};
+export type FinishedBatch = { batchId: string; scanId: string | null; folders: number; looseFiles: number; tracks: number; skipped: number };
+
+/** 队列用到的接口；默认实现在 api/uploads.ts，测试里换成替身。 */
+export type UploadApi = {
+  createBatch: (manifest: UploadManifest) => Promise<CreatedBatch>;
+  putChunk: (batchId: string, fileId: string, offset: number, chunk: Blob, signal: AbortSignal, onProgress: (sent: number) => void) => Promise<ChunkResult>;
+  /** 偏移与服务端不一致时，从错误里取出服务端已收到的字节数；不是这种错误时返回 null。 */
+  currentOffset: (error: unknown) => number | null;
+  cancelFolder: (batchId: string, folderId: string) => Promise<void>;
+  cancelBatch: (batchId: string) => Promise<void>;
+  batchStatus: (batchId: string) => Promise<BatchStatus>;
+};
+
+// 有结论的状态。浏览器这边重试用尽的 failed 不算：服务端那个文件还没收全，所在文件夹不会发布，等重试或取消文件夹。
+const settled = new Set<UploadFileState>(["staged", "same", "skipped", "published", "cancelled"]);
+
+export function isSettled(state: UploadFileState): boolean {
+  return settled.has(state);
+}
+
+const initial: QueueSnapshot = { phase: "selecting", rootId: null, groups: [], skipped: [], batchId: null, startError: null, notice: null };
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+  });
+
+type QueueOptions = {
+  window?: Pick<Window, "addEventListener" | "removeEventListener"> | undefined;
+  /** 测试用：块大小、重试间隔与查询间隔。 */
+  chunkBytes?: number;
+  retryDelaysMs?: readonly number[];
+  pollMs?: number;
+};
+
+export function createUploadQueue(api: UploadApi, options: QueueOptions = {}) {
+  const chunkBytes = options.chunkBytes ?? UPLOAD_CHUNK_BYTES;
+  const retryDelays = options.retryDelaysMs ?? RETRY_DELAYS_MS;
+  const pollMs = options.pollMs ?? POLL_MS;
+  let snapshot = initial;
+  const listeners = new Set<() => void>();
+  const finishedListeners = new Set<(batch: FinishedBatch) => void>();
+  // 每个文件的中止控制：取消文件夹或全部取消时中断正在发送的块。
+  const controllers = new Map<string, AbortController>();
+  let run: AbortController | null = null;
+  const win = options.window ?? (typeof window === "undefined" ? undefined : window);
+
+  const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+  };
+
+  const set = (next: QueueSnapshot) => {
+    const wasActive = snapshot.phase !== "selecting";
+    const active = next.phase !== "selecting";
+    snapshot = next;
+    if (active && !wasActive) win?.addEventListener("beforeunload", warnBeforeUnload);
+    if (!active && wasActive) win?.removeEventListener("beforeunload", warnBeforeUnload);
+    listeners.forEach((listener) => listener());
+  };
+
+  /** 回到选择阶段，保留所选目录。 */
+  const reset = (notice: SkippedNotice | null = null) => set({ ...initial, rootId: snapshot.rootId, notice });
+
+  const updateFile = (path: string, patch: Partial<QueueFile>) => {
+    set({
+      ...snapshot,
+      groups: snapshot.groups.map((group) => (group.files.some((file) => file.path === path) ? { ...group, files: group.files.map((file) => (file.path === path ? { ...file, ...patch } : file)) } : group)),
+    });
+  };
+
+  const findFile = (path: string) => snapshot.groups.flatMap((group) => group.files).find((file) => file.path === path);
+
+  async function sendFile(batchId: string, path: string, signal: AbortSignal): Promise<void> {
+    let attempt = 0;
+    for (;;) {
+      const current = findFile(path);
+      if (current === undefined || current.fileId === null || current.state === "cancelled" || signal.aborted) return;
+      const { file, fileId } = current;
+      let offset = current.sent;
+      try {
+        // 空文件也要发一次（长度 0 的块），服务端才能给出结论。
+        do {
+          const end = Math.min(offset + chunkBytes, file.size);
+          const base = offset;
+          const result = await api.putChunk(batchId, fileId, base, file.slice(base, end), signal, (sent) => updateFile(path, { sent: base + sent, state: "sending" }));
+          offset = result.received;
+          updateFile(path, { sent: offset, state: result.state === "staged" && offset < file.size ? "sending" : result.state });
+          attempt = 0;
+        } while (offset < file.size);
+        return;
+      } catch (error) {
+        if (signal.aborted) return;
+        const serverOffset = api.currentOffset(error);
+        if (serverOffset !== null) {
+          updateFile(path, { sent: serverOffset });
+          continue;
+        }
+        if (attempt >= retryDelays.length || (isApiError(error) && error.failure.kind === "http" && error.failure.status < 500)) {
+          updateFile(path, { state: "failed" });
+          return;
+        }
+        await sleep(retryDelays[attempt] as number, signal);
+        attempt += 1;
+      }
+    }
+  }
+
+  /** 取下一个待发的文件，同时最多 PARALLEL_FILES 个。 */
+  async function pump(batchId: string, signal: AbortSignal): Promise<void> {
+    const worker = async () => {
+      for (;;) {
+        if (signal.aborted) return;
+        const next = snapshot.groups.filter((group) => !group.cancelled).flatMap((group) => group.files).find((file) => file.state === "queued");
+        if (next === undefined) return;
+        const controller = new AbortController();
+        signal.addEventListener("abort", () => controller.abort(), { once: true });
+        controllers.set(next.path, controller);
+        updateFile(next.path, { state: "sending" });
+        await sendFile(batchId, next.path, controller.signal);
+        controllers.delete(next.path);
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL_FILES }, worker));
+    await maybeFinish(batchId, signal);
+  }
+
+  /** 把服务端的文件状态并进未取消的组。 */
+  const syncFiles = (status: BatchStatus) => {
+    const server = new Map(status.files.map((file) => [file.fileId, file]));
+    return snapshot.groups.map((group) =>
+      group.cancelled
+        ? group
+        : {
+            ...group,
+            files: group.files.map((file) => {
+              const latest = file.fileId === null ? undefined : server.get(file.fileId);
+              return latest === undefined ? file : { ...file, state: latest.state, sent: latest.received };
+            }),
+          },
+    );
+  };
+
+  /** 所有文件都有结论后，等服务端发布并开始扫描，再通知并清空队列。 */
+  async function maybeFinish(batchId: string, signal: AbortSignal): Promise<void> {
+    if (snapshot.batchId !== batchId || snapshot.phase !== "uploading") return;
+    const files = snapshot.groups.flatMap((group) => group.files);
+    if (!files.every((file) => isSettled(file.state))) return;
+    set({ ...snapshot, phase: "finishing" });
+    let status: BatchStatus;
+    for (;;) {
+      try {
+        status = await api.batchStatus(batchId);
+        const groups = syncFiles(status);
+        if (status.status !== "uploading") {
+          set({ ...snapshot, groups });
+          break;
+        }
+        // 发布时写入失败：回到上传中，让管理员重试或取消。
+        if (groups.some((group) => !group.cancelled && group.files.some((file) => !isSettled(file.state)))) {
+          set({ ...snapshot, phase: "uploading", groups });
+          return;
+        }
+      } catch {
+        // 查询失败时稍后再问；批次在服务端有结论，不会因为这里重试而重复发布。
+      }
+      await sleep(pollMs, signal);
+      if (signal.aborted) return;
+    }
+    const kept = snapshot.groups.filter((group) => !group.cancelled);
+    const keptFiles = kept.flatMap((group) => group.files);
+    const skippedPaths = keptFiles.filter((file) => file.state === "skipped").map((file) => file.path);
+    const finished: FinishedBatch = {
+      batchId,
+      scanId: status.scanId,
+      folders: kept.filter((group) => group.name !== null).length,
+      looseFiles: kept.find((group) => group.name === null)?.files.length ?? 0,
+      tracks: keptFiles.filter((file) => file.audio && (file.state === "staged" || file.state === "published")).length,
+      skipped: skippedPaths.length,
+    };
+    run = null;
+    reset(skippedPaths.length === 0 || snapshot.rootId === null ? null : { rootId: snapshot.rootId, paths: skippedPaths });
+    finishedListeners.forEach((listener) => listener(finished));
+  }
+
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    snapshot: () => snapshot,
+    onFinished(listener: (batch: FinishedBatch) => void) {
+      finishedListeners.add(listener);
+      return () => void finishedListeners.delete(listener);
+    },
+
+    /** 选择阶段换目标目录。 */
+    setRoot(rootId: string) {
+      if (snapshot.phase !== "selecting" || snapshot.rootId === rootId) return;
+      set({ ...snapshot, rootId, startError: null });
+    },
+    /** 选择阶段加入文件；上传开始后不能再加。 */
+    add(picked: readonly PickedFile[]) {
+      if (snapshot.phase !== "selecting") return;
+      const plain: UploadGroup[] = snapshot.groups.map((group) => ({ name: group.name, files: group.files.map(({ path, file, audio }) => ({ path, file, audio })) }));
+      const { groups, skipped } = groupFiles(plain, picked);
+      set({
+        ...snapshot,
+        startError: null,
+        notice: null,
+        skipped: [...snapshot.skipped, ...skipped],
+        groups: groups.map((group) => ({ ...group, folderId: null, cancelled: false, files: group.files.map((entry) => ({ ...entry, fileId: null, sent: 0, state: "queued" as const })) })),
+      });
+    },
+    removeGroup(name: string | null) {
+      if (snapshot.phase !== "selecting") return;
+      set({ ...snapshot, groups: snapshot.groups.filter((group) => group.name !== name) });
+    },
+    clear() {
+      if (snapshot.phase !== "selecting") return;
+      reset();
+    },
+    dismissNotice() {
+      if (snapshot.notice !== null) set({ ...snapshot, notice: null });
+    },
+
+    async start() {
+      const { rootId } = snapshot;
+      if (snapshot.phase !== "selecting" || snapshot.groups.length === 0 || rootId === null) return;
+      const manifest: UploadManifest = { rootId, folders: snapshot.groups.map((group) => ({ name: group.name, files: group.files.map((file) => ({ path: file.path, size: file.file.size })) })) };
+      let created: CreatedBatch;
+      try {
+        created = await api.createBatch(manifest);
+      } catch (error) {
+        set({ ...snapshot, startError: error });
+        return;
+      }
+      const ids = new Map(created.folders.flatMap((folder) => folder.files.map((file) => [file.path, file.fileId] as const)));
+      const folderIds = new Map(created.folders.map((folder) => [folder.name, folder.folderId]));
+      set({
+        ...snapshot,
+        phase: "uploading",
+        batchId: created.batchId,
+        startError: null,
+        notice: null,
+        groups: snapshot.groups.map((group) => ({ ...group, folderId: folderIds.get(group.name) ?? null, files: group.files.map((file) => ({ ...file, fileId: ids.get(file.path) ?? null })) })),
+      });
+      run = new AbortController();
+      await pump(created.batchId, run.signal);
+    },
+
+    /** 失败的文件从服务端已收到的位置续传。 */
+    async retry(path: string) {
+      const { batchId } = snapshot;
+      if (batchId === null || run === null || findFile(path)?.state !== "failed") return;
+      updateFile(path, { state: "queued" });
+      await pump(batchId, run.signal);
+    },
+
+    async cancelGroup(name: string | null) {
+      const group = snapshot.groups.find((item) => item.name === name);
+      const { batchId } = snapshot;
+      if (group === undefined || batchId === null || group.folderId === null) return;
+      group.files.forEach((file) => controllers.get(file.path)?.abort());
+      set({ ...snapshot, groups: snapshot.groups.map((item) => (item.name === name ? { ...item, cancelled: true, files: item.files.map((file) => (isSettled(file.state) ? file : { ...file, state: "cancelled" as const })) } : item)) });
+      await api.cancelFolder(batchId, group.folderId);
+      if (snapshot.groups.every((item) => item.cancelled)) {
+        run?.abort();
+        reset();
+        return;
+      }
+      if (run !== null) await maybeFinish(batchId, run.signal);
+    },
+
+    async cancelAll() {
+      const { batchId } = snapshot;
+      if (batchId === null) return;
+      run?.abort();
+      reset();
+      await api.cancelBatch(batchId);
+    },
+  };
+}
+
+export type UploadQueue = ReturnType<typeof createUploadQueue>;

@@ -117,8 +117,9 @@ function settle<T>(status: number, body: JsonBody, requestId: string, generation
 
 export type ApiUploadSpec = {
   path: ApiPath;
-  form: FormData;
-  /** 默认 POST；替换一份资源（艺人图片）用 PUT。 */
+  /** multipart 表单；Blob 按 application/octet-stream 原样发送（音乐上传的分块）。 */
+  form: FormData | Blob;
+  /** 默认 POST；替换一份资源（艺人图片）与上传分块用 PUT。 */
   method?: "POST" | "PUT";
   /** 写操作的幂等键（结果不确定后的重试沿用同一个）。 */
   idempotencyKey?: string | undefined;
@@ -128,8 +129,8 @@ export type ApiUploadSpec = {
 };
 
 /**
- * 上传文件（multipart）：与 apiRequest 同源、带 Cookie、带请求 ID，响应同样按错误信封与 decoder 处理。
- * fetch 拿不到上传进度，这里用 XMLHttpRequest；Content-Type 由浏览器连同 boundary 一起生成。
+ * 上传文件（multipart 或原始字节）：与 apiRequest 同源、带 Cookie、带请求 ID，响应同样按错误信封与 decoder 处理。
+ * fetch 拿不到上传进度，这里用 XMLHttpRequest；multipart 的 Content-Type 由浏览器连同 boundary 一起生成。
  */
 export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, status: number) => T): Promise<ApiResponse<T>> {
   const requestId = newRequestId();
@@ -147,6 +148,7 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
     xhr.setRequestHeader("Accept", "application/json");
     xhr.setRequestHeader("X-Request-ID", requestId);
     if (spec.idempotencyKey !== undefined) xhr.setRequestHeader("Idempotency-Key", spec.idempotencyKey);
+    if (spec.form instanceof Blob) xhr.setRequestHeader("Content-Type", "application/octet-stream");
     const { onProgress } = spec;
     if (onProgress !== undefined) {
       xhr.upload.addEventListener("progress", (event) => {

@@ -2,9 +2,18 @@ package apitools
 
 // Exclusions 按应用主路由表的完整模式逐条说明排除原因。
 var Exclusions = map[string]string{
-	"POST /api/v1/admin/curation/releases/{id}/adopt-names": "专辑详情按当前名称依据和目标修订号一次采用多项，管家使用单项采用工具",
-	"POST /api/v1/admin/curation/redo-runs":                 "全库重扫可能强制撤销并覆盖人工修改，只由用户在界面上开始（ADR 0011）",
-	"POST /api/v1/admin/curation/redo-runs/{id}/cancel":     "全库重扫只由用户在界面上开始和停止",
+	"GET /api/v1/library/uploads":                             "管理员网页上传记录",
+	"GET /api/v1/library/uploads/{$}":                         "管理员网页上传记录",
+	"POST /api/v1/library/uploads":                            "管理员从浏览器提交本地文件",
+	"POST /api/v1/library/uploads/{$}":                        "管理员从浏览器提交本地文件",
+	"GET /api/v1/library/uploads/targets":                     "管理员网页上传目标目录",
+	"GET /api/v1/library/uploads/{batch}":                     "管理员网页上传进度",
+	"DELETE /api/v1/library/uploads/{batch}":                  "管理员在上传页取消批次",
+	"DELETE /api/v1/library/uploads/{batch}/folders/{folder}": "管理员在上传页取消文件夹",
+	"PUT /api/v1/library/uploads/{batch}/files/{file}":        "上传本地文件的二进制分块",
+	"POST /api/v1/admin/curation/releases/{id}/adopt-names":   "专辑详情按当前名称依据和目标修订号一次采用多项，管家使用单项采用工具",
+	"POST /api/v1/admin/curation/redo-runs":                   "全库重扫可能强制撤销并覆盖人工修改，只由用户在界面上开始（ADR 0011）",
+	"POST /api/v1/admin/curation/redo-runs/{id}/cancel":       "全库重扫只由用户在界面上开始和停止",
 	"/":                                      "前端页面",
 	"/api":                                   "API 未匹配请求处理",
 	"/api/":                                  "API 未匹配请求处理",

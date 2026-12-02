@@ -1,0 +1,238 @@
+.area {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.file {
+  display: none;
+}
+
+/* 拖放区：虚线细框；拖着文件经过时换成强调色。有了清单之后收成一行，提示在左、选择按钮在右。 */
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: 88px;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-neutral-500);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.drop[data-compact] {
+  justify-content: space-between;
+  min-height: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+}
+
+.drop[data-over] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  color: var(--text-accent);
+}
+
+.dropHint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-14);
+}
+
+.drop[data-compact] .dropHint {
+  font-size: var(--fs-13);
+}
+
+.pickers {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-divider);
+}
+
+.item {
+  border-bottom: 1px solid var(--color-divider);
+}
+
+/* 一行：图标 | 文件夹名 | 曲目数 | 大小 | 状态 | 操作；数字列右对齐，各行对齐。 */
+.row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 64px 72px minmax(120px, 168px) var(--control-height);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.icon {
+  color: var(--color-neutral-600);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.num {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.status {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.action {
+  display: inline-flex;
+  justify-content: center;
+}
+
+.meta {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+}
+
+.progress progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--color-accent);
+}
+
+/* 已有同名文件、没有上传的文件逐个列在组下面，缩进到名称那一列。 */
+.skippedFiles {
+  margin: 0 0 var(--space-2);
+  padding: 0 0 0 calc(16px + var(--space-3));
+  list-style: none;
+}
+
+.skippedFile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  font-size: var(--fs-13);
+}
+
+.skippedName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* “上传到”：与播放设置里的下拉框同样的细框。 */
+.select {
+  min-height: var(--control-height);
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-13);
+}
+
+.select:hover:not(:disabled) {
+  border-color: var(--color-neutral-800);
+}
+
+.select:focus-visible {
+  border-color: var(--color-accent-700);
+  outline-offset: 0;
+}
+
+.select:disabled {
+  cursor: not-allowed;
+}
+
+.noticeLine {
+  margin: 0 0 var(--space-1);
+}
+
+.noticeList {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.notes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+.note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.buttons {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+
+.empty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.detailLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+}
+
+.detailLink:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+/* 窄屏：隐藏曲目数与大小两列，不横向滚动（合计仍在上传按钮上）。 */
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: 16px minmax(0, 1fr) minmax(96px, 120px) var(--control-height);
+    padding: var(--space-2) 0;
+  }
+
+  .num {
+    display: none;
+  }
+}

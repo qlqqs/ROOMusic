@@ -467,17 +467,18 @@ function LibraryRoute() {
   );
 }
 
-// tab 是标签页（目录与扫描时没有），log 是“记录”里的分段（扫描记录时没有）；scan_page、batch_page、marker_page 是扫描记录、整理批次与“不再提出”的页码，
+// tab 是标签页（目录与扫描时没有），log 是“记录”里的分段（扫描记录时没有）；scan_page、batch_page、marker_page、upload_page 是扫描记录、整理批次、“不再提出”与最近上传的页码，
 // 只在 2 及以上时出现。不合法的值显式写成 undefined（路由把校验结果合并到原始查询串上）。
 const libraryRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/library",
   validateSearch: (search: Record<string, unknown>): LibrarySearch => ({
-    tab: search["tab"] === "curation" || search["tab"] === "sources" || search["tab"] === "records" ? search["tab"] : undefined,
+    tab: search["tab"] === "upload" || search["tab"] === "curation" || search["tab"] === "sources" || search["tab"] === "records" ? search["tab"] : undefined,
     log: search["log"] === "roots" || search["log"] === "batches" || search["log"] === "markers" ? search["log"] : undefined,
     scan_page: parsePageParam(search["scan_page"]),
     batch_page: parsePageParam(search["batch_page"]),
     marker_page: parsePageParam(search["marker_page"]),
+    upload_page: parsePageParam(search["upload_page"]),
   }),
   component: LibraryRoute,
 });

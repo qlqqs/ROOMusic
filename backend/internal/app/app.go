@@ -34,6 +34,7 @@ import (
 	insightsapi "github.com/qlqq/roomusic/backend/internal/insights/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/library"
 	libraryapi "github.com/qlqq/roomusic/backend/internal/library/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/library/upload"
 	"github.com/qlqq/roomusic/backend/internal/listening"
 	listeningapi "github.com/qlqq/roomusic/backend/internal/listening/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/networkproxy"
@@ -214,6 +215,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	guard.WithLogger(logger)
 	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers)
+	uploadService := upload.New(database, libraryService)
 	personalService := personal.NewService(database)
 	dspSettingsService := dspsettings.NewService(database)
 	dspSettingsService.ConfigureIR(irload.NewLoader(assembly.renderer))
@@ -275,9 +277,12 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		go func() {
 			defer close(scanSchedulerDone)
 			watchDone := make(chan struct{})
+			uploadsDone := make(chan struct{})
+			go func() { defer close(uploadsDone); uploadService.RunCleanup(lifecycle, logger) }()
 			go func() { defer close(watchDone); libraryService.RunDirectoryWatcher(lifecycle) }()
 			libraryService.RunScanScheduler(lifecycle, settings.Backup.Location)
 			<-watchDone
+			<-uploadsDone
 		}()
 	} else {
 		close(scanSchedulerDone)
@@ -429,6 +434,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	curationWriter.WithReverter(reverter)
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))
 	libraryapi.New(database, guard, libraryService, settings.AllowedLibraryRoots, logger).Register(mux)
+	libraryapi.RegisterUploads(mux, uploadService, guard)
 	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
 	// 受治理操作的撤销与展示：每种操作类型的能力由拥有对应业务表的包提供，operations/httpapi 不导入业务包。
 	operationsapi.New(database, guard, logger, operationKinds...).Register(mux)

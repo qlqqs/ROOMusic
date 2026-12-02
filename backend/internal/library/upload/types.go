@@ -1,0 +1,136 @@
+// Package upload 管理管理员上传的清单、暂存文件及发布状态。
+package upload
+
+import (
+	"bytes"
+	"encoding/json"
+	"time"
+)
+
+const MaxChunkSize = 32 << 20
+
+type Manifest struct {
+	RootID  string        `json:"root_id"`
+	Folders []FolderInput `json:"folders"`
+}
+type FolderInput struct {
+	Name  *string     `json:"name"`
+	Files []FileInput `json:"files"`
+}
+
+// 显式 null 表示零散文件组，漏传 name 则是清单格式错误。
+func (f *FolderInput) UnmarshalJSON(data []byte) error {
+	var group struct {
+		Name  json.RawMessage `json:"name"`
+		Files []FileInput     `json:"files"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&group); err != nil {
+		return err
+	}
+	if group.Name == nil {
+		return errInvalid
+	}
+	if err := json.Unmarshal(group.Name, &f.Name); err != nil {
+		return err
+	}
+	f.Files = group.Files
+	return nil
+}
+
+type FileInput struct {
+	RelativePath string `json:"relative_path"`
+	Size         int64  `json:"size"`
+}
+
+func (f *FileInput) UnmarshalJSON(data []byte) error {
+	var input struct {
+		RelativePath string `json:"relative_path"`
+		Size         *int64 `json:"size"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return err
+	}
+	if input.Size == nil {
+		return errInvalid
+	}
+	f.RelativePath = input.RelativePath
+	f.Size = *input.Size
+	return nil
+}
+
+type Target struct {
+	RootID         string `json:"root_id"`
+	Name           string `json:"name"`
+	Path           string `json:"path"`
+	Writable       bool   `json:"writable"`
+	AvailableBytes int64  `json:"available_bytes"`
+}
+type BatchInfo struct {
+	RootID     *string    `json:"root_id"`
+	RootName   *string    `json:"root_name"`
+	ID         string     `json:"id"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	ScanID     *string    `json:"scan_id"`
+	ScanStatus *string    `json:"scan_status"`
+}
+type Batch struct {
+	BatchInfo
+	Folders []Folder `json:"folders"`
+}
+type Folder struct {
+	ID         string  `json:"id"`
+	Name       *string `json:"name"`
+	Status     string  `json:"status"`
+	TrackCount int     `json:"track_count"`
+	TotalBytes int64   `json:"total_bytes"`
+	Files      []File  `json:"files"`
+}
+type File struct {
+	ID           string  `json:"id"`
+	RelativePath string  `json:"relative_path"`
+	Size         int64   `json:"size"`
+	Received     int64   `json:"received"`
+	State        string  `json:"state"`
+	Error        *string `json:"error"`
+}
+type RecentItem struct {
+	LooseCount   int `json:"loose_count"`
+	SkippedCount int `json:"skipped_count"`
+	BatchInfo
+	FolderNames []string `json:"folder_names"`
+	TrackCount  int      `json:"track_count"`
+	FailedCount int      `json:"failed_count"`
+}
+type RecentPage struct {
+	Items      []RecentItem `json:"items"`
+	Pagination struct {
+		Page     int `json:"page"`
+		PageSize int `json:"page_size"`
+		Total    int `json:"total"`
+	} `json:"pagination"`
+}
+
+type Error struct {
+	Code    string
+	Message string
+	Offset  int64
+}
+
+func (e *Error) Error() string { return e.Message }
+
+var (
+	errInvalid     = &Error{Code: "invalid_input", Message: "上传清单、路径或文件大小无效"}
+	errUnavailable = &Error{Code: "upload_unwritable", Message: "上传目录不可写"}
+	errSpace       = &Error{Code: "insufficient_space", Message: "上传目录空间不足"}
+	errDisabled    = &Error{Code: "root_disabled", Message: "所选音乐目录已停用、移除或改址"}
+	errClosed      = &Error{Code: "upload_state_conflict", Message: "上传状态已变化"}
+	errMissing     = &Error{Code: "not_found", Message: "找不到这项上传"}
+	errChunkSize   = &Error{Code: "chunk_too_large", Message: "分块超过 32 MiB"}
+)

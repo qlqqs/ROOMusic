@@ -51,8 +51,7 @@ func listAttachments(root registeredRoot, dir string) attachmentDirectory {
 			if root.filter.skipFile(name) || !entry.Type().IsRegular() {
 				continue
 			}
-			switch strings.ToLower(filepath.Ext(name)) {
-			case ".pdf", ".jpeg", ".jpg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp":
+			if isAttachmentExtension(strings.ToLower(filepath.Ext(name))) {
 				info, err := entry.Info()
 				if err != nil {
 					return attachmentDirectory{err: err}
@@ -63,6 +62,14 @@ func listAttachments(root registeredRoot, dir string) attachmentDirectory {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].path < files[j].path })
 	return attachmentDirectory{files: files}
+}
+
+func isAttachmentExtension(ext string) bool {
+	switch ext {
+	case ".pdf", ".jpeg", ".jpg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp":
+		return true
+	}
+	return false
 }
 
 func candidateAttachments(root registeredRoot, c ingest.OrganizedCandidate, cache map[string]attachmentDirectory) attachmentDirectory {

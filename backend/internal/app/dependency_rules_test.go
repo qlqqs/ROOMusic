@@ -170,7 +170,8 @@ var packageRules = map[string]packageRule{
 	"identity":                          {imports: []string{"platform/httpserver", "platform/weborigin"}, http: true},
 	"identity/httpapi":                  {imports: []string{"identity", "platform/httpserver", "platform/uuid"}, http: true},
 	"catalog/httpapi":                   {imports: []string{"catalog", "catalog/artwork", "catalog/governance", "identity", "operations", "platform/httpserver", "platform/uuid"}, http: true},
-	"library/httpapi":                   {imports: []string{"apicontract", "identity", "library", "platform/httpserver", "platform/uuid"}, http: true},
+	"library/upload":                    {imports: []string{"library", "platform/uuid"}},
+	"library/httpapi":                   {imports: []string{"apicontract", "identity", "library", "library/upload", "platform/httpserver", "platform/uuid"}, http: true},
 	"playback/httpapi":                  {imports: []string{"identity", "platform/httpserver", "platform/uuid", "playback"}, http: true},
 	"listening/httpapi":                 {imports: []string{"identity", "listening", "platform/httpserver", "platform/uuid"}, http: true},
 	"app": {imports: []string{"steward/apitools", "networkproxy", "networkproxy/httpapi", "platform/egress", "subsonic/auth", "subsonic/httpapi", "insights", "insights/httpapi", "platform/buildinfo", "plugins", "plugins/httpapi",
@@ -182,7 +183,7 @@ var packageRules = map[string]packageRule{
 		"steward/httpapi", "steward/runtime", "platform/secret", "steward/tool",
 		"steward/token", "steward/mcp", "steward/web", "steward/memory", "steward/skills",
 		"dspsettings", "dspsettings/httpapi", "dspsettings/irload", "dsp/chain", "backup", "backup/httpapi", "zones", "zones/queue", "zones/httpapi",
-		"catalog", "catalog/artwork", "catalog/governance", "catalog/httpapi", "catalog/maintenance", "identity", "identity/httpapi", "library", "library/httpapi", "listening", "listening/httpapi",
+		"catalog", "catalog/artwork", "catalog/governance", "catalog/httpapi", "catalog/maintenance", "identity", "identity/httpapi", "library", "library/httpapi", "library/upload", "listening", "listening/httpapi",
 		"personal", "personal/httpapi", "operations/httpapi", "platform/config", "platform/httpserver", "playback", "playback/analysis", "playback/httpapi", "playback/render", "playback/render/ffmpeg",
 	}, http: true},
 }

@@ -1,0 +1,11 @@
+{
+  "body": {
+    "error": null,
+    "id": "00000000-0000-4000-8000-000000000001",
+    "received": 217,
+    "relative_path": "Album/01.flac",
+    "size": 217,
+    "state": "same"
+  },
+  "status": 200
+}

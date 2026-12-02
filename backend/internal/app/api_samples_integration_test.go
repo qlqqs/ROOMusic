@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,6 +30,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
+	"github.com/qlqq/roomusic/backend/internal/library/upload"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 )
@@ -45,6 +47,155 @@ const (
 	sampleListenerPassword  = "listener-sample-password"
 	sampleArchivistPassword = "archivist-sample-password"
 )
+
+func TestPostgreSQLAdminMusicUploadAPISamples(t *testing.T) {
+	f := newUploadIntegration(t)
+	samples := newAPISampleRecorder(t, f.app)
+	samples.scope = "library-uploads"
+	samples.forbid(f.admin.token)
+	record := func(name string, response *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		samples.record("library-uploads/"+name, response, status)
+	}
+	recordError := func(code string, response *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		requireAPIError(t, response, status, code)
+		record("errors/"+code, response, status)
+	}
+	record("targets-empty", f.call("GET", uploadAPI+"/targets", nil), http.StatusOK)
+	record("recent-empty", f.call("GET", uploadAPI+"?page=1", nil), http.StatusOK)
+	base, root := f.addRoot("music-library")
+	readOnly, readOnlyID := f.addRoot("readonly-library")
+	makeUploadRootReadOnly(t, readOnly)
+	targets := f.call("GET", uploadAPI+"/targets", nil)
+	items := requireUploadJSON[uploadTargets](t, targets, http.StatusOK).Items
+	if len(items) != 2 || items[0].RootID != root || !items[0].Writable || items[0].Path != base ||
+		items[1].RootID != readOnlyID || items[1].Writable || items[1].Path != readOnly {
+		t.Fatalf("上传目标样本不符：%+v", items)
+	}
+	record("targets", targets, http.StatusOK)
+	recordError("upload_unwritable", f.call("POST", uploadAPI, uploadManifest(readOnlyID, "", "single.flac", 4)), http.StatusServiceUnavailable)
+	recordError("insufficient_space", f.call("POST", uploadAPI, uploadManifest(root, "", "huge.flac", math.MaxInt64)), http.StatusInsufficientStorage)
+	disabled := createAndDisableRoot(t, f.app, f.admin, createLibraryDirectory(t, f.app, "disabled-library"), "upload-sample-disabled")
+	recordError("root_disabled", f.call("POST", uploadAPI, uploadManifest(disabled, "", "single.flac", 4)), http.StatusConflict)
+
+	audio := uploadTestAudio(t, 70, "Upload Sample")
+	input := uploadManifest(root, "Album", "Album/01.flac", len(audio))
+	input.Folders[0].Files = append(input.Folders[0].Files, upload.FileInput{RelativePath: "Album/notes.log", Size: 4})
+	input.Folders = append(input.Folders, upload.FolderInput{Files: []upload.FileInput{{RelativePath: "single.flac", Size: 4}}})
+	writeUploadTestFile(t, filepath.Join(base, "Album/notes.log"), []byte("keep"))
+	writeUploadTestFile(t, filepath.Join(base, "single.flac"), []byte("keep"))
+	response := f.call("POST", uploadAPI, input)
+	batch := requireUploadJSON[upload.Batch](t, response, http.StatusCreated)
+	record("create", response, http.StatusCreated)
+	file := batch.Folders[0].Files[0]
+	record("chunk-pending", f.put(batch.ID, file, 0, audio[:10], "pending"), http.StatusOK)
+	recordError("offset_conflict", f.chunk(batch.ID, file.ID, 0, audio[10:]), http.StatusConflict)
+	f.put(batch.ID, file, 10, audio[10:], "staged")
+	record("chunk-skipped", f.put(batch.ID, batch.Folders[0].Files[1], 0, []byte("skip"), "skipped"), http.StatusOK)
+	// 暂时阻止扫描写入曲目，确保录到仍在运行的真实扫描。
+	release := lockUploadScanWrites(t, f.app)
+	f.put(batch.ID, batch.Folders[1].Files[0], 0, []byte("keep"), "same")
+	batchURL := uploadAPI + "/" + batch.ID
+	response = f.call("GET", batchURL, nil)
+	scanning := requireUploadJSON[upload.Batch](t, response, http.StatusOK)
+	if scanning.Status != "finished" || scanning.ScanID == nil || scanning.ScanStatus == nil || *scanning.ScanStatus != "running" {
+		t.Fatalf("未取得扫描中的批次：%+v", scanning.BatchInfo)
+	}
+	record("batch-scanning", response, http.StatusOK)
+	record("recent-scanning", f.call("GET", uploadAPI, nil), http.StatusOK)
+	release()
+	f.finishedScan(batch.ID)
+	record("batch-skipped", f.call("GET", batchURL, nil), http.StatusOK)
+	requireUploadBytes(t, filepath.Join(base, "Album/notes.log"), []byte("keep"))
+
+	same := f.create(uploadManifest(root, "Album", "Album/01.flac", len(audio)))
+	record("chunk-same", f.put(same.ID, same.Folders[0].Files[0], 0, audio, "same"), http.StatusOK)
+	if got := f.get(same.ID); got.Status != "finished" || got.ScanID != nil || got.ScanStatus != nil {
+		t.Fatalf("只有相同内容的批次不应触发扫描：%+v", got.BatchInfo)
+	}
+	recordUploadInterruptionSamples(t, f, base, root, record)
+
+	removedPath, removedID := f.addRoot("removed-library")
+	removed := f.create(uploadManifest(removedID, "", "orphan.flac", 4))
+	f.put(removed.ID, removed.Folders[0].Files[0], 0, []byte("ab"), "pending")
+	mustExec(t, f.app, `DELETE FROM library_roots WHERE id=$1`, removedID)
+	response = f.call("DELETE", uploadAPI+"/"+removed.ID, nil)
+	cancelled := requireUploadJSON[upload.Batch](t, response, http.StatusOK)
+	if cancelled.Status != "cancelled" || cancelled.RootID != nil || cancelled.RootName != nil || cancelled.Folders[0].Files[0].State != "cancelled" {
+		t.Fatalf("整批取消或已移除目录的字段异常：%+v", cancelled)
+	}
+	requireUploadAbsent(t, filepath.Join(removedPath, ".roomusic-staging"))
+	record("cancel-batch", response, http.StatusOK)
+	response = f.call("GET", uploadAPI, nil)
+	page := requireUploadJSON[upload.RecentPage](t, response, http.StatusOK)
+	if page.Pagination.Total != 4 || len(page.Items) != 4 || page.Items[0].ID != removed.ID || page.Items[0].RootID != nil || page.Items[0].RootName != nil ||
+		page.Items[0].LooseCount != 1 || page.Items[0].FolderNames == nil || len(page.Items[0].FolderNames) != 0 ||
+		page.Items[3].ID != batch.ID || page.Items[3].LooseCount != 1 || page.Items[3].SkippedCount != 1 {
+		t.Fatalf("最近上传样本缺少已移除目录、零散文件或跳过计数：%+v", page)
+	}
+	record("recent", response, http.StatusOK)
+	samples.finish()
+}
+
+func recordUploadInterruptionSamples(t *testing.T, f uploadIntegration, base, root string, record func(string, *httptest.ResponseRecorder, int)) {
+	t.Helper()
+	input := uploadManifest(root, "Interrupted", "Interrupted/01.flac", 6)
+	input.Folders = append(input.Folders, upload.FolderInput{Files: []upload.FileInput{{RelativePath: "cancel.flac", Size: 4}}})
+	batch := f.create(input)
+	batchURL := uploadAPI + "/" + batch.ID
+	stage := filepath.Join(base, ".roomusic-staging", batch.ID)
+	for _, group := range batch.Folders {
+		f.put(batch.ID, group.Files[0], 0, []byte("ab"), "pending")
+	}
+	response := f.call("DELETE", batchURL+"/folders/"+batch.Folders[1].ID, nil)
+	got := requireUploadJSON[upload.Batch](t, response, http.StatusOK)
+	if got.Status != "uploading" || got.Folders[1].Status != "cancelled" || got.Folders[1].Files[0].State != "cancelled" {
+		t.Fatalf("单组取消异常：%+v", got)
+	}
+	record("cancel-folder", response, http.StatusOK)
+	requireUploadAbsent(t, filepath.Join(stage, batch.Folders[1].ID))
+	file := batch.Folders[0].Files[0]
+	partial := filepath.Join(stage, batch.Folders[0].ID, file.ID)
+	requireUploadBytes(t, partial, []byte("ab"))
+	if err := os.Remove(partial); err != nil {
+		t.Fatal(err)
+	}
+	requireAPIError(t, f.chunk(batch.ID, file.ID, 2, []byte("cd")), http.StatusServiceUnavailable, "upload_unwritable")
+	response = f.call("GET", batchURL, nil)
+	failed := requireUploadJSON[upload.Batch](t, response, http.StatusOK)
+	failedFile := failed.Folders[0].Files[0]
+	if failed.Status != "uploading" || failed.Folders[0].Status != "failed" || failedFile.State != "failed" || failedFile.Received != 2 ||
+		failedFile.Error == nil || *failedFile.Error != "upload_unwritable" {
+		t.Fatalf("未记录分块失败：%+v", failed)
+	}
+	record("batch-failed", response, http.StatusOK)
+	writeUploadTestFile(t, partial, []byte("ab"))
+	f.put(batch.ID, file, 2, []byte("cd"), "pending")
+	requireUploadBytes(t, partial, []byte("abcd"))
+	service := upload.New(f.app.database, f.app.app.library)
+	mustExec(t, f.app, `UPDATE upload_batches SET updated_at=now()-interval '23 hours' WHERE id=$1`, batch.ID)
+	if err := service.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.get(batch.ID); got.Status != "uploading" {
+		t.Fatalf("23 小时无进展的批次仍应可续传：%+v", got.BatchInfo)
+	}
+	requireUploadBytes(t, partial, []byte("abcd"))
+	mustExec(t, f.app, `UPDATE upload_batches SET updated_at=now()-interval '25 hours' WHERE id=$1`, batch.ID)
+	if err := service.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	response = f.call("GET", batchURL, nil)
+	expired := requireUploadJSON[upload.Batch](t, response, http.StatusOK)
+	expiredFile := expired.Folders[0].Files[0]
+	if expired.Status != "interrupted" || expired.FinishedAt == nil || expired.ScanID != nil || expiredFile.State != "failed" || expiredFile.Received != 4 ||
+		expiredFile.Error == nil || *expiredFile.Error != "upload_interrupted" {
+		t.Fatalf("批次未按预期过期：%+v", expired)
+	}
+	record("batch-interrupted", response, http.StatusOK)
+	requireUploadAbsent(t, filepath.Join(base, ".roomusic-staging"))
+}
 
 // 样本等候实际监听注册，并固定安静窗口时钟，避免录制过程中改动合成文件触发额外扫描。
 type sampleDirectoryWatchClock struct{ now time.Time }
@@ -1531,12 +1682,18 @@ func (recorder *apiSampleRecorder) record(name string, response *httptest.Respon
 		t.Fatalf("sample %s was recorded twice", name)
 	}
 	body := response.Body.String()
+	encoded := encodeAPISample(t, name, response.Code, response.Body.Bytes(), firstUUIDs...)
 	for _, secret := range recorder.forbidden {
-		if apiSampleContainsSecret(body, secret) {
+		// 上传目标公开合成根路径。样本只保留归一化后的路径，其他敏感值仍检查原始响应。
+		checked := body
+		if name == "library-uploads/targets" && filepath.IsAbs(secret) {
+			checked = string(encoded)
+		}
+		if apiSampleContainsSecret(checked, secret) {
 			t.Fatalf("sample %s contains a forbidden value %q: %s", name, secret, body)
 		}
 	}
-	recorder.samples[name] = encodeAPISample(t, name, response.Code, response.Body.Bytes(), firstUUIDs...)
+	recorder.samples[name] = encoded
 }
 
 func (recorder *apiSampleRecorder) recordEmpty(name string, response *httptest.ResponseRecorder, wantStatus int) {
@@ -1696,6 +1853,9 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if strings.HasPrefix(name, "scrobbling/") {
 		return recorder.scope == "scrobbling"
 	}
+	if strings.HasPrefix(name, "library-uploads/") {
+		return recorder.scope == "library-uploads"
+	}
 	if strings.HasPrefix(name, "plugins/") {
 		return recorder.scope == "plugins"
 	}
@@ -1738,6 +1898,7 @@ func TestAPISampleRecorderOwnership(t *testing.T) {
 		{"release-groups/list.json", true, false},
 		{"scans/active.json", true, false},
 		{"library-roots/scan-interval-put.json", true, false},
+		{"library-uploads/targets.json", false, false},
 		{"errors/root-scan-interval-invalid-input.json", true, false},
 		{"errors/not-found-api.json", true, false},
 		{"favorites/list.json", false, false},
@@ -1833,6 +1994,7 @@ func encodeAPISample(t *testing.T, name string, status int, body []byte, firstUU
 	if _, err := decoder.Token(); err != io.EOF {
 		t.Fatalf("sample %s: response has trailing data: %s", name, body)
 	}
+	normalizeUploadSample(name, parsed)
 	normalizer := newSampleNormalizer()
 	for _, id := range firstUUIDs {
 		normalizer.collect(id)
@@ -1847,6 +2009,38 @@ func encodeAPISample(t *testing.T, name string, status int, body []byte, firstUU
 		t.Fatalf("sample %s: encode: %v", name, err)
 	}
 	return output.Bytes()
+}
+
+func normalizeUploadSample(name string, body any) {
+	if !strings.HasPrefix(name, "library-uploads/") {
+		return
+	}
+	fields, _ := body.(map[string]any)
+	items, _ := fields["items"].([]any)
+	for _, item := range items {
+		row, _ := item.(map[string]any)
+		if name == "library-uploads/targets" {
+			if path, ok := row["path"].(string); ok && filepath.IsAbs(path) {
+				row["path"] = "/music/" + filepath.Base(path)
+			}
+			if available, ok := row["available_bytes"].(json.Number); ok {
+				if size, err := available.Int64(); err == nil && size > 0 {
+					row["available_bytes"] = json.Number("8589934592")
+				}
+			}
+		}
+		normalizeUploadBatchTimes(row)
+	}
+	normalizeUploadBatchTimes(fields)
+}
+
+func normalizeUploadBatchTimes(batch map[string]any) {
+	// 结束批次时在同一语句取两次时间，归一化该语句内的时差。
+	if finished, ok := batch["finished_at"].(string); ok {
+		if _, ok := batch["updated_at"].(string); ok {
+			batch["updated_at"] = finished
+		}
+	}
 }
 
 // sampleNormalizer 把随机 UUID 替换为按首次出现顺序编号的固定值，把时间替换为按先后顺序逐秒递增的固定值：

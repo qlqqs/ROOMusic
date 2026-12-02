@@ -74,6 +74,7 @@ Before writing or reviewing frontend code:
 | [Core 0 当前运行合同](../backend/core0-runtime-contracts.md) | 平台层 REST 通则、HTTP 缓存、环境、CI 与专题合同索引 |
 | [身份与成员合同](../backend/identity-contracts.md) | 查看者响应、密码规则、成员与初始化接口的错误映射 |
 | [目录与扫描流程合同](../backend/library-scan-contracts.md) | 目录接口、目录幂等、扫描整理与封面发现 |
+| [网页上传合同](../backend/library-upload-contracts.md) | 管理员上传到所选音乐目录：targets、分块续传、只新增不覆盖、范围扫描；前端队列约定见[状态管理](./state-management.md#管理员上传的队列) |
 | [扫描协调合同](../backend/scan-coordination-contracts.md) | 扫描状态、扫描记录、持久化取消与 `ScanDTO` |
 | [Catalog REST 合同](../backend/catalog-rest-contracts.md) | 发行与按组接口、封面摘要、可见性与错误合同 |
 | [受治理操作合同](../backend/governance-contracts.md) | M3 的修正、归组、撤销、操作记录接口与错误码，前端命令与界面据此 |

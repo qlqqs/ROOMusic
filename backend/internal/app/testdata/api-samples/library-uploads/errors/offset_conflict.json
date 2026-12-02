@@ -1,0 +1,13 @@
+{
+  "body": {
+    "error": {
+      "code": "offset_conflict",
+      "details": {
+        "offset": "10"
+      },
+      "message": "请从已接收的位置继续上传"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

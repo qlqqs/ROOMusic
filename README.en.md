@@ -10,7 +10,7 @@
 <p align="center">
   <strong>Your private AI music steward and streaming server</strong><br>
   Compare the original and remastered editions of an album on your own server, let the AI steward fill in what's missing, and undo any change item by item. When you listen, the server tunes the sound separately for your phone and your living-room speakers.<br>
-  Your music files stay read-only: curation lives in ROOMusic's own database and never writes tags back, moves, renames or deletes files.
+  Your existing music files are never modified: curation lives in ROOMusic's own database and never writes tags back, moves, renames or deletes files.
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@
 | Groups multi-disc releases into one album | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Separates albums mixed in one folder during scanning | ✅ | ✅ | ❌ | ✅ | — |
 | Compares track counts and audio formats of an album's editions side by side | ✅ | ❌ | — | ✅ | — |
-| Builds the library by scanning a read-only music folder | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Builds the library by scanning your music folders | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Saves manual album metadata edits in the library database | ✅ | ❌ | ✅ | ✅ | ✅ |
 
 | Playback and compatibility | ROOMusic<br>open source | Navidrome<br>open source | Jellyfin<br>open source | Roon<br>proprietary | Plexamp<br>proprietary |
@@ -135,7 +135,8 @@ LAN devices are enabled by the admin, who also decides whether members share the
 ### Household and administration
 
 - One admin curates the library, adds members and resets their passwords; each member has their own history, favorites, playlists and 1–5 star ratings
-- Music folders are mounted read-only, so scanning and curation never touch your files; scans can run on a schedule
+- Scanning and curation never touch your music files; scans can run on a schedule
+- The admin can upload files or folders from the web app into a chosen music folder, keeping their structure; they are scanned in automatically, and existing files with the same name are never overwritten
 - Daily database backups, plus backups before upgrades and downgrades; back up now, download, and set retention from the web app
 - An admin who forgets their own password can reset it with a command on the server
 

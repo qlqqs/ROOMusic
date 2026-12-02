@@ -1,0 +1,21 @@
+{
+  "body": {
+    "items": [
+      {
+        "available_bytes": 8589934592,
+        "name": "music-library",
+        "path": "/music/music-library",
+        "root_id": "00000000-0000-4000-8000-000000000001",
+        "writable": true
+      },
+      {
+        "available_bytes": 8589934592,
+        "name": "readonly-library",
+        "path": "/music/readonly-library",
+        "root_id": "00000000-0000-4000-8000-000000000002",
+        "writable": false
+      }
+    ]
+  },
+  "status": 200
+}

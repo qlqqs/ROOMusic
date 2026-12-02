@@ -33,6 +33,7 @@ import (
 )
 
 type registeredRoot struct {
+	published          *publishedUpload
 	revision           int64
 	baseline, lastPoll sql.NullTime
 	interval           int

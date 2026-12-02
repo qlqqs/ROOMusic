@@ -20,6 +20,7 @@ type scanTarget struct {
 	removedTrees []string
 	revision     int64
 	directories  []string
+	published    *publishedUpload
 }
 
 type scanTargets map[string]scanTarget
@@ -64,6 +65,21 @@ func (root registeredRoot) directoryExists(dir string) (bool, error) {
 func (root registeredRoot) walk(visit fs.WalkDirFunc) error {
 	if root.directories == nil {
 		return filepath.WalkDir(root.Path, visit)
+	}
+	if root.published != nil {
+		for _, name := range root.published.loose {
+			full := filepath.Join(root.Path, name)
+			info, err := os.Lstat(full)
+			if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if err := visit(full, fs.FileInfoToDirEntry(info), nil); err != nil {
+				return err
+			}
+		}
 	}
 	for _, dir := range root.directories {
 		exists, err := root.directoryExists(dir)
@@ -197,13 +213,20 @@ func scopedRoots(ctx context.Context, db scanExecutor, roots []registeredRoot, t
 		if root.revision != target.revision {
 			return nil, errors.New("扫描目录配置已变更")
 		}
-		if target.directories != nil {
+		if target.published != nil {
+			dirs, err := target.published.directories(ctx, root)
+			if err != nil {
+				return nil, err
+			}
+			root.directories = dirs
+		} else if target.directories != nil {
 			dirs, err := root.expandDirectories(ctx, db, target)
 			if err != nil {
 				return nil, err
 			}
 			root.directories = dirs
 		}
+		root.published = target.published
 		selected = append(selected, root)
 	}
 	if len(selected) != len(targets) {

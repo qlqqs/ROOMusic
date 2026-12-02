@@ -1,0 +1,30 @@
+{
+  "body": {
+    "items": [
+      {
+        "created_at": "2026-01-01T00:00:00Z",
+        "failed_count": 0,
+        "finished_at": "2026-01-01T00:00:01Z",
+        "folder_names": [
+          "Album"
+        ],
+        "id": "00000000-0000-4000-8000-000000000001",
+        "loose_count": 1,
+        "root_id": "00000000-0000-4000-8000-000000000002",
+        "root_name": "music-library",
+        "scan_id": "00000000-0000-4000-8000-000000000003",
+        "scan_status": "running",
+        "skipped_count": 1,
+        "status": "finished",
+        "track_count": 2,
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 10,
+      "total": 1
+    }
+  },
+  "status": 200
+}
