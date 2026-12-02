@@ -68,6 +68,7 @@ type Command struct {
 
 	ExpectedRevision     *int64   `json:"-"`
 	StartPositionSeconds *float64 `json:"-"`
+	clientQueue          bool
 }
 
 type QueueEntry struct {

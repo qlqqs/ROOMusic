@@ -8,10 +8,34 @@ import (
 )
 
 // SetFavorites 校验三类稳定身份后原子切换收藏。实际变化只递增一次集合修订号。
-func (s *Service) SetFavorites(ctx context.Context, userID string, trackIDs, groupIDs, artistIDs []string, favorited bool) error {
-	tracks, err := normalizeIDs(trackIDs, TrackLimit)
+func (s *Service) SetFavorites(ctx context.Context, userID string, ids, groupIDs, artistIDs []string, favorited bool) error {
+	ids, err := normalizeIDs(ids, TrackLimit)
 	if err != nil {
 		return ErrNotFound
+	}
+	tx, err := s.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var tracks []string
+	if len(ids) > 0 {
+		kinds, err := catalog.NewStore(tx).PersonalTargetKinds(ctx, ids)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			switch kinds[id] {
+			case "track":
+				tracks = append(tracks, id)
+			case "album":
+				groupIDs = append(groupIDs, id)
+			case "artist":
+				artistIDs = append(artistIDs, id)
+			default:
+				return ErrNotFound
+			}
+		}
 	}
 	groups, err := normalizeIDs(groupIDs, 1000)
 	if err != nil {
@@ -21,11 +45,6 @@ func (s *Service) SetFavorites(ctx context.Context, userID string, trackIDs, gro
 	if err != nil {
 		return ErrNotFound
 	}
-	tx, err := s.database.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	var canonical []string
 	if len(artists) > 0 {
 		if err := catalog.AcquireArtistWriteGate(ctx, tx); err != nil {

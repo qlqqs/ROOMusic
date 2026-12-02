@@ -1,0 +1,46 @@
+{
+  "body": {
+    "subsonic-response": {
+      "directory": {
+        "child": [
+          {
+            "album": "Maple Record",
+            "artist": "Zenith Group",
+            "artistId": "00000000-0000-4000-8000-000000000001",
+            "artists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Zenith Group"
+              }
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "displayArtist": "Zenith Group",
+            "duration": 240,
+            "genre": "Rock",
+            "genres": [
+              {
+                "name": "Rock"
+              }
+            ],
+            "id": "00000000-0000-4000-8000-000000000002",
+            "isDir": true,
+            "name": "Maple Record",
+            "parent": "00000000-0000-4000-8000-000000000001",
+            "songCount": 1,
+            "sortName": "Maple Record",
+            "title": "Maple Record",
+            "year": 2010
+          }
+        ],
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Zenith Group"
+      },
+      "openSubsonic": true,
+      "serverVersion": "dev",
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

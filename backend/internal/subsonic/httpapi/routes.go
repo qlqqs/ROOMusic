@@ -14,6 +14,7 @@ import (
 )
 
 type Handlers struct {
+	indexVersions   indexVersions
 	nowPlaying      nowPlayingStore
 	browse          Browse
 	artworkFlights  singleflight.Group
@@ -42,42 +43,62 @@ func Register(mux *http.ServeMux, service *auth.Service, guard *identity.Guard, 
 				{Name: "formPost", Versions: []int{1}},
 				{Name: "songLyrics", Versions: []int{1}},
 				{Name: "transcodeOffset", Versions: []int{1}},
+				{Name: "indexBasedQueue", Versions: []int{1}},
+				{Name: "apiKeyAuthentication", Versions: []int{1}},
 			}}
 		},
 		"getMusicFolders": func(*http.Request) protocol.Response {
 			return protocol.Response{MusicFolders: &protocol.MusicFolders{Folders: []protocol.MusicFolder{{ID: 1, Name: "ROOMusic"}}}}
 		},
-		"scrobble":          h.scrobble,
-		"getNowPlaying":     h.getNowPlaying,
-		"getUser":           getUser,
-		"setRating":         h.setRating,
-		"getArtists":        h.getArtists,
-		"getArtist":         h.getArtist,
-		"getAlbum":          h.getAlbum,
-		"getSong":           h.getSong,
-		"getAlbumList2":     h.getAlbumList2,
-		"getArtistInfo2":    h.getArtistInfo2,
-		"getAlbumInfo2":     h.getAlbumInfo2,
-		"search3":           h.search3,
-		"getRandomSongs":    h.getRandomSongs,
-		"getGenres":         h.getGenres,
-		"star":              h.star,
-		"unstar":            h.unstar,
-		"getStarred2":       h.getStarred2,
-		"getPlaylists":      h.getPlaylists,
-		"getPlaylist":       h.getPlaylist,
-		"createPlaylist":    h.createPlaylist,
-		"updatePlaylist":    h.updatePlaylist,
-		"deletePlaylist":    h.deletePlaylist,
-		"getLyricsBySongId": h.getLyricsBySongID,
-		"getLyrics":         h.getLyrics,
-		"jukeboxControl":    h.jukeboxControl,
+		"scrobble":             h.scrobble,
+		"getPlayQueue":         func(r *http.Request) protocol.Response { return h.getPlayQueue(r, false) },
+		"getPlayQueueByIndex":  func(r *http.Request) protocol.Response { return h.getPlayQueue(r, true) },
+		"savePlayQueue":        func(r *http.Request) protocol.Response { return h.savePlayQueue(r, false) },
+		"savePlayQueueByIndex": func(r *http.Request) protocol.Response { return h.savePlayQueue(r, true) },
+		"getNowPlaying":        h.getNowPlaying,
+		"getUser":              getUser,
+		"setRating":            h.setRating,
+		"getArtists":           h.getArtists,
+		"getArtist":            h.getArtist,
+		"getAlbum":             h.getAlbum,
+		"getSong":              h.getSong,
+		"getAlbumList2":        h.getAlbumList2,
+		"getArtistInfo2":       h.getArtistInfo2,
+		"getAlbumInfo2":        h.getAlbumInfo2,
+		"search3":              h.search3,
+		"getRandomSongs":       h.getRandomSongs,
+		"getGenres":            h.getGenres,
+		"getIndexes":           h.getIndexes,
+		"getMusicDirectory":    h.getMusicDirectory,
+		"getStarred":           h.getStarred,
+		"getAlbumList":         h.getAlbumList,
+		"search2":              h.search2,
+		"getArtistInfo":        h.getArtistInfo,
+		"getAlbumInfo":         h.getAlbumInfo2,
+		"getSongsByGenre":      h.getSongsByGenre,
+		"getScanStatus":        h.getScanStatus,
+		"startScan":            h.startScan,
+		"star":                 h.star,
+		"unstar":               h.unstar,
+		"getStarred2":          h.getStarred2,
+		"getPlaylists":         h.getPlaylists,
+		"getPlaylist":          h.getPlaylist,
+		"createPlaylist":       h.createPlaylist,
+		"updatePlaylist":       h.updatePlaylist,
+		"deletePlaylist":       h.deletePlaylist,
+		"getLyricsBySongId":    h.getLyricsBySongID,
+		"getLyrics":            h.getLyrics,
+		"jukeboxControl":       h.jukeboxControl,
 	}
 	h.binaryEndpoints = map[string]func(http.ResponseWriter, *http.Request) error{"getCoverArt": h.getCoverArt, "stream": h.stream, "download": h.download}
 	mux.HandleFunc("/rest/", h.rest)
 	mux.HandleFunc("GET /api/v1/me/subsonic", h.me)
 	mux.HandleFunc("PUT /api/v1/me/subsonic", h.setJukeboxZone)
 	mux.HandleFunc("POST /api/v1/me/subsonic/confirm-password", h.confirm)
+	mux.HandleFunc("GET /api/v1/me/subsonic/api-keys", h.apiKeys)
+	mux.HandleFunc("POST /api/v1/me/subsonic/api-keys", h.apiKeys)
+	mux.HandleFunc("GET /api/v1/me/subsonic/api-keys/{id}/secret", h.apiKey)
+	mux.HandleFunc("DELETE /api/v1/me/subsonic/api-keys/{id}", h.apiKey)
 	mux.HandleFunc("GET /api/v1/admin/subsonic", h.admin)
 	mux.HandleFunc("PUT /api/v1/admin/subsonic", h.setEnabled)
 }
@@ -130,6 +151,10 @@ func (h *Handlers) rest(w http.ResponseWriter, r *http.Request) {
 func authFailure(err error) protocol.Response {
 	var throttled *identity.ThrottledError
 	switch {
+	case errors.Is(err, auth.ErrInvalidAPIKey):
+		return protocol.Failure(protocol.InvalidAPIKey, "Invalid API key")
+	case errors.Is(err, auth.ErrConflictingAuth):
+		return protocol.Failure(protocol.ConflictingAuth, "Multiple conflicting authentication mechanisms provided")
 	case errors.Is(err, auth.ErrMissingCredentials):
 		return protocol.Failure(protocol.MissingParameter, "Missing required parameter")
 	case errors.Is(err, auth.ErrDisabled), errors.Is(err, identity.ErrInvalidCredentials), errors.As(err, &throttled):

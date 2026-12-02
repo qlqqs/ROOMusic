@@ -489,6 +489,17 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 	return StartResult{Scan: scan, Started: true}, nil
 }
 
+func (service *Service) ScanRunning(ctx context.Context) (bool, error) {
+	var running bool
+	err := service.database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM scan_runs WHERE status='running')`).Scan(&running)
+	return running, err
+}
+
+func (service *Service) StartIncrementalScan(ctx context.Context) (bool, error) {
+	result, err := service.StartScan(ctx)
+	return result.Scan.Status == "running", err
+}
+
 // ActiveScan 返回最早开始的运行中扫描；没有运行中的扫描时返回 nil。
 func (service *Service) ActiveScan(ctx context.Context) (*Scan, error) {
 	scan, err := service.activeScan(ctx)

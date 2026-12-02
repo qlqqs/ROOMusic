@@ -64,6 +64,7 @@ func TestPostgreSQLSubsonicWebSettings(t *testing.T) {
 	requireSubsonicCredentialCount(t, a, 1)
 	samples.record("subsonic/admin-get", call(http.MethodGet, subsonicAdminPath, nil, &admin, a.origin), http.StatusOK)
 	samples.record("subsonic/me-needs-confirmation", requireSubsonicMe(t, a, &member, name, true, false), http.StatusOK)
+	recordSubsonicKeySamples(t, samples, a, &member)
 
 	for _, test := range []struct {
 		name string
@@ -115,7 +116,74 @@ func TestPostgreSQLSubsonicWebSettings(t *testing.T) {
 	response := call(http.MethodPost, subsonicConfirmPath, validPassword, &member, a.origin)
 	requireAPIError(t, response, http.StatusConflict, "subsonic_disabled")
 	samples.record("subsonic/errors/subsonic-disabled", response, http.StatusConflict)
+	recordSubsonicBrowseSamples(t, samples)
 	samples.finish()
+}
+
+func recordSubsonicKeySamples(t *testing.T, samples *apiSampleRecorder, a *integrationTestApplication, user *integrationTestUser) {
+	t.Helper()
+	const path = subsonicMePath + "/api-keys"
+	call := func(method, path string, body any) *httptest.ResponseRecorder {
+		return a.request(t, method, path, body, user, nil)
+	}
+	samples.record("subsonic/api-keys-empty", call("GET", path, nil), 200)
+	for i, name := range []string{"手机", "桌面"} {
+		response := call("POST", path, map[string]string{"name": name})
+		body := decodeJSONMap(t, response)
+		value, ok := body["secret"].(string)
+		if !ok || value == "" {
+			t.Fatal("生成密钥的响应缺少明文")
+		}
+		samples.forbid(value)
+		if i == 0 {
+			recordMasked := func(label string, r *httptest.ResponseRecorder, fields map[string]any, status int) {
+				if fields["secret"] != value {
+					t.Fatal("样本响应中的密钥与生成结果不符")
+				}
+				fields["secret"] = "synthetic-subsonic-key"
+				r.Body.Reset()
+				if err := json.NewEncoder(r.Body).Encode(fields); err != nil {
+					t.Fatal(err)
+				}
+				samples.record(label, r, status)
+			}
+			recordMasked("subsonic/api-key-created", response, body, 201)
+			reveal := call("GET", path+"/"+body["id"].(string)+"/secret", nil)
+			recordMasked("subsonic/api-key-secret", reveal, decodeJSONMap(t, reveal), 200)
+			requireSubsonicOK(t, requestSubsonic(a, "POST", "ping", url.Values{"apiKey": {value}, "c": {"sample"}, "v": {"1.16.1"}, "f": {"json"}}))
+		}
+	}
+	samples.record("subsonic/api-keys-two", call("GET", path, nil), 200)
+}
+
+func recordSubsonicBrowseSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	f := newSubsonicBrowseFixture(t)
+	f.publish(t)
+	read := func(name, endpoint string, fields ...string) {
+		response := requestSubsonic(f.app, "GET", endpoint, f.params("json", fields...))
+		payload := requireSubsonicOK(t, response)
+		if endpoint == "getIndexes" {
+			indexes := payload["indexes"].(map[string]any)
+			if _, ok := indexes["lastModified"].(float64); !ok {
+				t.Fatal("索引缺少毫秒时间戳")
+			}
+			indexes["lastModified"] = 1767225600000
+			response.Body.Reset()
+			if err := json.NewEncoder(response.Body).Encode(map[string]any{"subsonic-response": payload}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		samples.record("subsonic/"+name, response, 200)
+	}
+	read("play-queue-empty", "getPlayQueue")
+	id := f.tracks["Maple Song"]
+	requireSubsonicOK(t, requestSubsonic(f.app, "POST", "savePlayQueue", f.params("json", "id", id, "current", id, "position", "100")))
+	read("play-queue", "getPlayQueue")
+	read("indexes", "getIndexes")
+	read("directory-artist", "getMusicDirectory", "id", f.artists["Zenith Group"])
+	read("directory-album", "getMusicDirectory", "id", f.albums[subsonicMaple].group)
+	read("scan-status", "getScanStatus")
 }
 
 func registerJukeboxDevice(t *testing.T, a *integrationTestApplication, user *integrationTestUser) zones.RegisterDeviceResult {

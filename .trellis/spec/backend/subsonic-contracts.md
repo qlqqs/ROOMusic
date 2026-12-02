@@ -1,6 +1,6 @@
 # Subsonic 兼容接口合同
 
-`backend/internal/subsonic` 让 Symfonium、Feishin 等 Subsonic/OpenSubsonic 客户端用 ROOMusic 的账号连接。本文记录骨架（2026-11-25，迁移 0081）的协议外壳、鉴权、登录密码副本、实例开关与网页端设置接口，以及浏览、搜索与封面（§4.1–4.3）、点唱机（§4.4，迁移 0084）、收藏歌单与歌词（§4.5）、播放流与听歌记录（§4.6，迁移 0085）。产品裁决见任务 `.trellis/tasks/11-25-opensubsonic-api/`。
+`backend/internal/subsonic` 让 Symfonium、Feishin 等 Subsonic/OpenSubsonic 客户端用 ROOMusic 的账号连接。本文记录骨架（2026-11-25，迁移 0081）的协议外壳、鉴权、登录密码副本、实例开关与网页端设置接口，以及浏览、搜索与封面（§4.1–4.3）、点唱机（§4.4，迁移 0084）、收藏歌单与歌词（§4.5）、播放流与听歌记录（§4.6，迁移 0085），以及播放队列、旧版与按文件夹浏览、流派取歌与扫描（§4.7）和 API 密钥（§5、§6，迁移 0146）。产品裁决见任务 `.trellis/tasks/11-25-opensubsonic-api/` 与 `12-02-subsonic-gaps`。
 
 ## 1. 范围与触发
 
@@ -11,7 +11,7 @@
 | 包 | 职责 | 允许依赖 |
 | --- | --- | --- |
 | `subsonic/protocol` | 请求解析（`.view` 后缀、GET 与 POST 表单、`f`）、外壳、错误码、XML/JSON 双标签编码 | 标准库，可用 `net/http` |
-| `subsonic/auth` | 实例开关、客户端凭据校验、成功校验缓存、密码副本写入 | `identity`、`platform/secret`、`subsonic/protocol` |
+| `subsonic/auth` | 实例开关、客户端凭据校验、成功校验缓存、密码副本写入、成员 API 密钥 | `identity`、`platform/secret`、`subsonic/protocol` |
 | `subsonic` | 目录与个人状态到协议实体的转换：`Song`、`Album`、`Artist(…, PersonalState)`，browse、personal、stream 共用 | `catalog`、`subsonic/protocol` |
 | `subsonic/httpapi` | `/rest/` 分发与各接口处理器、网页端设置接口 | `catalog`、`identity`、`listening`、`personal`、`platform/uuid`、`platform/httpserver`、`subsonic`、`subsonic/auth`、`subsonic/protocol` |
 | `platform/secret` | 实例密钥与 AES-GCM 加解密，从 `steward/secret` 原样移来，密钥文件仍是 `<数据目录>/steward/instance.key` | 无 |
@@ -38,6 +38,8 @@ func (s *Service) Forget(userID string) // 会话撤销后清这个用户的校�
 ```go
 // subsonic/httpapi：浏览依赖由 app 注入
 type Browse struct {
+    Scan          ScanControl // getScanStatus、startScan：library.Service 的 ScanRunning、StartIncrementalScan
+    Zones         *zones.Service // 点唱机与播放队列
     Catalog       *catalog.Store
     Personal      *personal.Service
     Listening     *listening.Service
@@ -95,7 +97,7 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 | --- | --- |
 | `ping` | 空外壳 |
 | `getLicense` | `license{valid=true}` |
-| `getOpenSubsonicExtensions` | 只列已实现的扩展：`formPost` v1、`songLyrics` v1、`transcodeOffset` v1 |
+| `getOpenSubsonicExtensions` | 只列已实现的扩展，都是 v1：`formPost`、`songLyrics`、`transcodeOffset`、`indexBasedQueue`、`apiKeyAuthentication` |
 | `getMusicFolders` | 一个虚拟文件夹 `id=1`、`name="ROOMusic"` |
 | `getUser` | 只能查本人；`streamRole`、`downloadRole`、`jukeboxRole` 为 true，`folder=[1]` |
 | `setRating` | `id` 是曲目、专辑组或艺人（`personal.SetRatingByID` 判断类型）；`rating=0` 清除，1–5 设置。缺参数或非整数 → 10，整数越界 → 0，ID 不存在 → 70，失败都不写入。与网页端评分是同一份数据，见 `personal-contracts.md` §9 |
@@ -199,15 +201,30 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 - `scrobble`：`submission=true`（默认）经 `listening.RecordTrackAt` 计入听歌记录，播放时长取目录里的曲目时长，客户端给的 `time`（毫秒）作播放时间；幂等键为用户、曲目与 `time` 字符串的 SHA-256，按 UUIDv8 写入，没给 `time` 时按服务器整秒算。重复或并发提交只记一次。`submission=false` 只更新“正在播放”。
 - `getNowPlaying`：“正在播放”只存在进程内，按用户覆盖，10 分钟后过期，所有用户都能看到；歌曲经 `ratedEntities`，带请求者本人的评分与收藏。
 
+### 4.7 播放队列、旧版与按文件夹浏览、流派与扫描
+
+| 接口 | 合同 |
+| --- | --- |
+| `savePlayQueue`、`savePlayQueueByIndex` | 写进调用方 `c` 对应设备的播放区。每项一个 `id`，空值忽略；非空队列必须给 `current`（在列表内）或从 0 开始的 `currentIndex`。下标越界、清空时仍给下标返回 10。`position` 单位毫秒，省略或为空时为 0。没有 `id` 时清空这台客户端的队列。只记状态，播放留在客户端。 |
+| `getPlayQueue`、`getPlayQueueByIndex` | `zones.LatestQueue` 在本人所有设备（网页、手机、其他客户端）的非空队列里，按位置保存时间和最近播放时间取最新的一个。返回 `playQueue` 或 `playQueueByIndex`：`username`、`changedBy`（设备名）、`changed`、毫秒 `position`、有序 `entry`；ByIndex 用下标，可区分重复曲目。没有队列时返回空的 `playQueue`，没有当前项。 |
+| `getIndexes`、`getMusicDirectory` | 虚拟文件夹 1。根索引按艺人首字母分组，带 `ignoredArticles` 与毫秒 `lastModified`，`ifModifiedSince` 命中时返回空成功外壳。艺人目录的子项是专辑（`isDir=true`、`title`、`parent`）；专辑目录的子项是歌曲，`parent` 为专辑组 ID。ID 与 ID3 接口互通，可直接用于 `stream`、`star`、`getAlbum`。 |
+| `getStarred`、`getAlbumList`、`search2` | 复用 ID3 版的查询与分页，外层换成 `starred`、`albumList`、`searchResult2`，专辑按目录子项输出。`star`/`unstar` 的 `id` 可以是曲目、专辑组或艺人的 UUID。 |
+| `getArtistInfo`、`getAlbumInfo` | 外层 `artistInfo`、`albumInfo`。前者接受艺人、专辑、曲目 ID，后者接受专辑或曲目 ID，换算到对应实体后与 ID3 版一致。 |
+| `getSongsByGenre` | 必填 `genre`；`count` 默认 10、上限 500，`offset` 默认 0，`musicFolderId` 只认 1。按代表发行的流派选在场曲目，顺序稳定，返回 `songsByGenre.song`。 |
+| `getScanStatus`、`startScan` | `scanStatus.scanning` 表示是否在扫描，`count` 是在场曲目数。所有成员可读；只有管理员能触发，与网页端“扫描”是同一个手动增量扫描，正在扫描时返回当前状态；普通成员 50。 |
+
+协议依据：[indexBasedQueue](https://opensubsonic.netlify.app/docs/extensions/indexbasedqueue/)、[savePlayQueueByIndex](https://opensubsonic.netlify.app/docs/endpoints/saveplayqueuebyindex/)。
+
 ## 5. 鉴权
 
 1. 实例关闭 → 40（先于参数检查，不泄露原因）。
-2. 缺 `u`、`v`、`c` 任一，或既没有 `p` 也没有完整的 `t`+`s` → 10。
-3. `identity.CheckLogin`：先查来源限流，再按用户名查未停用的账号，再查账号限流；与网页登录共用同一个 `LoginThrottle` 和计数。找不到、停用、限流都返回 40，与密码错误不可区分。
-4. `p`：有 `enc:` 前缀时按 hex 解码（解码失败按密码错误处理），再按 bcrypt 校验。
-5. `t`+`s`：解密副本，计算 `md5(密码+s)`，与 hex 解码后的 `t` 常量时间比较；没有副本或解密失败返回 40，计入失败次数。
-6. 成功校验缓存（只用于 `p`）：按用户存 `sha256(当前密码哈希)` 与 `sha256(哈希 + "\x00" + 密码)`，5 分钟过期，每分钟清扫一次。改密后哈希变化，缓存自然失效；会话撤销时 `Forget`，关闭实例时清空。每个请求仍会查一次账号，停用立即生效。
-7. 成功后 `httpserver.SetActor` 记 `actor_id`，用户放进请求上下文。不建会话、不写 cookie，`/rest` 不做同源检查。
+2. 带 `apiKey`：同时带 `u`、`p`、`t`、`s` 任一项 → 43；缺 `v` 或 `c` → 10。按密钥的 HMAC-SHA256 摘要查 `subsonic_api_keys`，查不到、已吊销或成员已停用 → 44。`last_used_at` 至多每分钟更新一次。只带 `p` 和 `t`/`s` 的旧式请求不算冲突，仍按密码登录。依据：[apiKeyAuthentication](https://opensubsonic.netlify.app/docs/extensions/apikeyauth/)、[错误码](https://opensubsonic.netlify.app/docs/responses/error/)。
+3. 密码或令牌登录：缺 `u`、`v`、`c` 任一，或既没有 `p` 也没有完整的 `t`+`s` → 10。
+4. `identity.CheckLogin`：先查来源限流，再按用户名查未停用的账号，再查账号限流；与网页登录共用同一个 `LoginThrottle` 和计数。找不到、停用、限流都返回 40，与密码错误不可区分。
+5. `p`：有 `enc:` 前缀时按 hex 解码（解码失败按密码错误处理），再按 bcrypt 校验。
+6. `t`+`s`：解密副本，计算 `md5(密码+s)`，与 hex 解码后的 `t` 常量时间比较；没有副本或解密失败返回 40，计入失败次数。
+7. 成功校验缓存（只用于 `p`）：按用户存 `sha256(当前密码哈希)` 与 `sha256(哈希 + "\x00" + 密码)`，5 分钟过期，每分钟清扫一次。改密后哈希变化，缓存自然失效；会话撤销时 `Forget`，关闭实例时清空。每个请求仍会查一次账号，停用立即生效。
+8. 成功后 `httpserver.SetActor` 记 `actor_id`，用户放进请求上下文。不建会话、不写 cookie，`/rest` 不做同源检查。
 
 ## 6. 网页端接口
 
@@ -221,6 +238,17 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | PUT `/api/v1/me/subsonic` | `{jukebox_zone_id: UUID \| null}` | 与 GET 相同的对象 | 400 `invalid_input`（严格解码）；404 `not_found`（不存在或不是本人的播放区）；409 `subsonic_disabled` |
 | PUT `/api/v1/admin/subsonic` | `{enabled}` | `{enabled}`；关闭时同事务删除全部副本 | 400 `invalid_input`、503 |
 
+成员 API 密钥（迁移 0146，表 `subsonic_api_keys(id, user_id, name, digest UNIQUE, ciphertext, created_at, last_used_at)`；`digest` 是实例密钥派生的 HMAC-SHA256，`ciphertext` 用 `platform/secret` 加密并绑定成员）：
+
+| 方法与路径 | 请求 | 成功 | 错误 |
+| --- | --- | --- | --- |
+| GET `/api/v1/me/subsonic/api-keys` | — | `{items:[{id,name,created_at,last_used_at}]}`，新建的在前，不含明文 | 401 |
+| POST `/api/v1/me/subsonic/api-keys` | `{name}`，去掉首尾空格后 1–64 字 | 201，元数据加 `secret` | 400 `invalid_input`；同源校验 |
+| GET `/api/v1/me/subsonic/api-keys/{id}/secret` | — | `{secret}`，随时可以再取 | 404 `not_found`（不存在、已吊销、不是本人的） |
+| DELETE `/api/v1/me/subsonic/api-keys/{id}` | — | 204 | 404 `not_found`；同源校验 |
+
+四条路由涉及凭据，在管家工具清单 `steward/apitools` 里登记为排除。
+
 确认密码用 403 而不是 401：前端请求层把 401 当作会话结束。它与成员自助改密的当前密码核对共用限流与计数。样本在 `app/testdata/api-samples/subsonic/`，前端契约测试 `frontend/src/test/api-contract.test.ts` 逐份登记。
 
 ## 7. 错误矩阵（`/rest`）
@@ -230,6 +258,8 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | 实例关闭（任何接口，含未知接口） | 200 | 40 |
 | 缺少凭据参数 | 200 | 10 |
 | 用户不存在、停用、密码错、令牌错、没有副本、限流 | 200 | 40 |
+| `apiKey` 与 `u`/`p`/`t`/`s` 任一项同时出现 / 密钥无效、已吊销或成员停用 | 200 | 43 / 44 |
+| 普通成员 `startScan` | 200 | 50 |
 | `getUser` 缺 `username` / 查别人 | 200 | 10 / 50 |
 | 浏览接口缺必填参数、数字参数非法或为负、未知 `type` | 200 | 10 |
 | 浏览 ID 不是 UUID 或不存在、专辑不可用、没有封面 | 200 | 70 |
@@ -241,7 +271,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 
 - 请求完成日志的 `route_template` 固定为 `/rest/`；接口名记在 `subsonic_endpoint`，只取已注册的接口名，其他一律记 `unknown`，不回显客户端输入。
 - 查询串不进日志（中间件原有行为）。`subsonic` 包内的日志不写 `u`、`p`、`t`、`s` 的值。
-- 诊断导出：`subsonic_endpoint` 列为安全字段，`/rest/` 列为安全路由；凭据正则覆盖 `u=`、`p=`、`t=`、`s=`。
+- 诊断导出：`subsonic_endpoint` 列为安全字段，`/rest/` 列为安全路由；凭据正则覆盖 `u=`、`p=`、`t=`、`s=`、`apiKey=`。API 密钥的明文和摘要都不进日志、错误信息和缓存键。
 
 ## 9. 正确与错误的做法
 
@@ -257,6 +287,8 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
   **正确**：新建用随机键；只有带 revision 的修改类请求按内容算键（§4.5）。
 - **错误**：改密后靠清缓存来让旧密码失效。
   **正确**：缓存绑定当前密码哈希，哈希一变就不会命中；`Forget` 只是额外的清理。
+- **错误**：把“`p` 与 `t`/`s` 同时出现”也判为 43。这会拒绝原来能登录的旧客户端。
+  **正确**：43 只用于 `apiKey` 与其他凭据参数混传（§5）。
 
 ## 10. 测试
 
@@ -287,6 +319,11 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `TestSubsonicBrowseRandomTracks` | 流派、年份、在场过滤 |
 | `TestSubsonicBrowseCoverArt` | 五档、透明 PNG、缓存命中、ETag/304、艺人图回退、歌单隔离、70 |
 | `TestSubsonicBrowseScale` | 一万个可见专辑组下 `getAlbumList2` 与 `search3` 单次 p95 < 300ms；需 `ROOMUSIC_SUBSONIC_BROWSE_SCALE=1`，夹具 `testdata/subsonic-browse-scale.sql` |
+| `TestPostgreSQLSubsonicPlayQueueSync` | §4.7：跨客户端保存与读取、网页后改动成为最新、ByIndex 一致、显式空 `id` 与省略 `id` 都清空、没有队列时为空、扩展声明 |
+| `TestPostgreSQLSubsonicLegacyBrowse` | §4.7：索引→艺人目录→专辑目录走通，ID 用于 `stream`、`star`、`getAlbum`；旧版列表、搜索、收藏、资料与 ID3 版一致 |
+| `TestPostgreSQLSubsonicSongsByGenrePagination`、`…ScanStatusAndPermissions` | §4.7：流派分页；扫描状态；管理员触发、普通成员 50 |
+| `TestPostgreSQLSubsonicAPIKeyLifecycle` | §5、§6：生成、列表、取回、吊销；他人取回 404；登录、吊销后 44、混传 43、停用成员 44；旧式 `p`+`t`/`s` 仍可登录；列表与日志不含明文；`last_used_at` 节流 |
+| `TestPostgreSQLMigrationRollbackRoundTrip/0146_` | 0146 up → down → up |
 
 ```bash
 cd backend

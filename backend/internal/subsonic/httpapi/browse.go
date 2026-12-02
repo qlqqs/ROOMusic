@@ -17,11 +17,13 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/render"
+	"github.com/qlqq/roomusic/backend/internal/subsonic"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
 type Browse struct {
+	Scan          ScanControl
 	Zones         *zones.Service
 	Playback      *playback.Service
 	Renderer      zones.SingleTrackRenderer
@@ -173,9 +175,12 @@ func (h *Handlers) getArtistInfo2(r *http.Request) protocol.Response {
 	if _, err := number(r.Form, "count", 20); err != nil {
 		return browseFailure(err)
 	}
-	id, err := entityID(r.Form)
+	id, err := h.infoID(r, "artist")
 	if err != nil {
 		return browseFailure(err)
+	}
+	if id == "" {
+		return protocol.Response{ArtistInfo2: &protocol.ArtistInfo{}}
 	}
 	d, err := h.browse.Catalog.LoadArtist(r.Context(), id)
 	if err != nil {
@@ -192,7 +197,7 @@ func (h *Handlers) getArtistInfo2(r *http.Request) protocol.Response {
 }
 
 func (h *Handlers) getAlbumInfo2(r *http.Request) protocol.Response {
-	id, err := entityID(r.Form)
+	id, err := h.infoID(r, "album")
 	if err != nil {
 		return browseFailure(err)
 	}
@@ -204,6 +209,40 @@ func (h *Handlers) getAlbumInfo2(r *http.Request) protocol.Response {
 		return browseFailure(errNotFound)
 	}
 	return protocol.Response{AlbumInfo: &protocol.AlbumInfo{MusicBrainzID: items[0].MusicBrainzID}}
+}
+
+func (h *Handlers) infoID(r *http.Request, want string) (string, error) {
+	id, err := entityID(r.Form)
+	if err != nil {
+		return "", err
+	}
+	store, ctx := h.browse.Catalog, r.Context()
+	kind, err := store.PersonalTargetKind(ctx, id)
+	if err != nil || kind == want {
+		return id, err
+	}
+	switch kind {
+	case "track":
+		tracks, err := store.LoadBrowseTracks(ctx, []string{id})
+		if err != nil {
+			return "", err
+		}
+		if len(tracks) > 0 {
+			if want == "album" {
+				return tracks[0].GroupID, nil
+			}
+			return subsonic.Song(tracks[0], subsonic.PersonalState{}).ArtistID, nil
+		}
+	case "album":
+		albums, err := store.LoadBrowseAlbums(ctx, []string{id})
+		if err != nil {
+			return "", err
+		}
+		if len(albums) > 0 {
+			return subsonic.Album(albums[0], subsonic.PersonalState{}).ArtistID, nil
+		}
+	}
+	return "", errNotFound
 }
 
 func (h *Handlers) search3(r *http.Request) protocol.Response {

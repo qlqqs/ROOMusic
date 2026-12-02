@@ -129,7 +129,7 @@ import { decode as d, decodeErrorEnvelope } from "../shared/api";
 import { decodeInstalledPlugin, decodeInstalledPlugins, decodePluginPreview } from "../features/curation/api/plugins";
 import { decodeAirPlayFormat, decodeCastFormat, decodeLanDevice, decodeLanDeviceGrants, decodeLanDevices, decodeLanDeviceSettings, decodeSlimProtoFormat } from "../features/lan-devices/api/decoders";
 import { decodeAbout, decodeInsightsStatus } from "../features/insights/api/decoders";
-import { decodeSubsonicConnection, decodeSubsonicSettings } from "../features/subsonic/api/decoders";
+import { decodeCreatedSubsonicApiKey, decodeSubsonicApiKeys, decodeSubsonicApiKeySecret, decodeSubsonicConnection, decodeSubsonicSettings } from "../features/subsonic/api/decoders";
 import { decodeLastfmAuthorize, decodeLastfmKey, decodeScrobblingStatus } from "../features/scrobbling/api/decoders";
 import { decodeTrackSummaries } from "../features/catalog/api/track-summary";
 import { listApiSampleNames, loadApiSample, loadRawApiSample } from "./api-samples";
@@ -871,6 +871,10 @@ const successContracts: Record<string, Contract> = {
   "subsonic/me-put": { status: 200, decode: decodeSubsonicConnection },
   "subsonic/admin-get": { status: 200, decode: decodeSubsonicSettings },
   "subsonic/admin-put": { status: 200, decode: decodeSubsonicSettings },
+  "subsonic/api-keys-empty": { status: 200, decode: decodeSubsonicApiKeys },
+  "subsonic/api-keys-two": { status: 200, decode: decodeSubsonicApiKeys },
+  "subsonic/api-key-created": { status: 201, decode: decodeCreatedSubsonicApiKey },
+  "subsonic/api-key-secret": { status: 200, decode: decodeSubsonicApiKeySecret },
   "scrobbling/unavailable": { status: 200, decode: decodeScrobblingStatus },
   "scrobbling/disconnected": { status: 200, decode: decodeScrobblingStatus },
   "scrobbling/connected": { status: 200, decode: decodeScrobblingStatus },
@@ -1197,6 +1201,16 @@ const mediaResponseContracts: Record<string, { reason: string }> = {
   "playback-zones/responses/stream-headers": { reason: "渲染流响应头由媒体元素消费，不是 JSON 响应体" },
 };
 
+// Subsonic 协议（/rest/）的响应由第三方客户端消费，网页端没有 decoder；这里只登记协议样本。
+const protocolResponseContracts: Record<string, { reason: string }> = {
+  "subsonic/indexes": { reason: "getIndexes，第三方客户端消费" },
+  "subsonic/directory-artist": { reason: "getMusicDirectory（艺人），第三方客户端消费" },
+  "subsonic/directory-album": { reason: "getMusicDirectory（专辑），第三方客户端消费" },
+  "subsonic/play-queue": { reason: "getPlayQueue，第三方客户端消费" },
+  "subsonic/play-queue-empty": { reason: "getPlayQueue（没有队列），第三方客户端消费" },
+  "subsonic/scan-status": { reason: "getScanStatus，第三方客户端消费" },
+};
+
 // 后端已有接口、前端还没有消费的样本（自动整理的样本在 M7 E1 起都由界面消费）。
 const unconsumedContracts: readonly string[] = [];
 
@@ -1364,6 +1378,7 @@ describe("API 样本契约", () => {
       ...Object.keys(errorContracts),
       ...Object.keys(emptyResponseContracts),
       ...Object.keys(mediaResponseContracts),
+      ...Object.keys(protocolResponseContracts),
       ...unconsumedContracts,
       ...Object.keys(eventContracts),
       ...Object.keys(requestContracts),

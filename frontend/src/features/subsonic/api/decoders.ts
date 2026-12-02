@@ -19,3 +19,22 @@ export const decodeSubsonicConnection = d.defineDecoder(connectionDecoder);
 const settingsDecoder = d.object({ enabled: d.boolean() });
 export type SubsonicSettingsDTO = d.Infer<typeof settingsDecoder>;
 export const decodeSubsonicSettings = d.defineDecoder(settingsDecoder);
+
+/** 一把 API 密钥的元数据；列表里没有明文。last_used_at 在服务器上至多每分钟更新一次。 */
+const apiKeyShape = {
+  id: d.uuid(),
+  name: d.string({ min: 1, max: 64 }),
+  created_at: d.timestamp(),
+  last_used_at: d.nullable(d.timestamp()),
+};
+const apiKeyDecoder = d.object(apiKeyShape);
+export type SubsonicApiKeyDTO = d.Infer<typeof apiKeyDecoder>;
+export const decodeSubsonicApiKeys = d.defineDecoder(d.object({ items: d.array(apiKeyDecoder, { max: d.unbounded }) }));
+export type SubsonicApiKeyListDTO = ReturnType<typeof decodeSubsonicApiKeys>;
+
+/** 生成结果：元数据加明文。 */
+export const decodeCreatedSubsonicApiKey = d.defineDecoder(d.object({ ...apiKeyShape, secret: d.string({ min: 1 }) }));
+export type CreatedSubsonicApiKeyDTO = ReturnType<typeof decodeCreatedSubsonicApiKey>;
+
+/** 取回明文：只有本人能取回自己的密钥。 */
+export const decodeSubsonicApiKeySecret = d.defineDecoder(d.object({ secret: d.string({ min: 1 }) }));

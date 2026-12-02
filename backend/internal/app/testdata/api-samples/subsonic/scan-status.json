@@ -1,0 +1,16 @@
+{
+  "body": {
+    "subsonic-response": {
+      "openSubsonic": true,
+      "scanStatus": {
+        "count": 8,
+        "scanning": false
+      },
+      "serverVersion": "dev",
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

@@ -519,6 +519,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	trackRenderer, _ := renderer.(zones.SingleTrackRenderer)
 	subsonicapi.Register(mux, subsonic, guard, buildinfo.Current().Version, subsonicapi.Browse{
+		Scan:    libraryService,
 		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
 		NowPlaying: scrobbleSender,
 		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,

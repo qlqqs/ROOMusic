@@ -83,7 +83,7 @@ func (s *Service) Command(ctx context.Context, userID, zoneID string, command Co
 }
 
 func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRuntime, c Command) (CommandResult, error) {
-	if z.device.Kind == "subsonic" && c.Command != "set_settings" {
+	if !c.allowedOnDevice(z.device.Kind) {
 		return CommandResult{}, ErrClientPlayback
 	}
 	if c.ExpectedRevision != nil && z.persisted.Revision != *c.ExpectedRevision {
@@ -276,6 +276,9 @@ func (s *Service) plan(ctx context.Context, userID string, z *zoneRuntime, c Com
 			}
 			p.persisted.Queue = queue.ReplaceQueue(q, c.TrackIDs, c.StartIndex, env)
 			position(0)
+			if c.clientQueue {
+				position(clampPosition(p.persisted.Queue.CurrentEntryID, c.PositionSeconds, p.persisted.Queue.Entries, tracks))
+			}
 			p.clearFailures = true
 			p.change = replaceChange(p.persisted.Queue.Entries, tracks)
 			p.writeEntries = func(store *Store) error {

@@ -273,22 +273,8 @@ func (s *Service) Snapshot(ctx context.Context, userID string) (Snapshot, error)
 	u.mu.RLock()
 	defer u.mu.RUnlock()
 	// 与转移使用相同的 ID 锁序，避免读到源转移前、目标转移后的混合快照。
-	ids := make([]string, 0, len(u.zones))
-	for id := range u.zones {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	locked := make([]*zoneRuntime, 0, len(ids))
-	for _, id := range ids {
-		z := u.zones[id]
-		z.mu.Lock()
-		locked = append(locked, z)
-	}
-	defer func() {
-		for i := len(locked) - 1; i >= 0; i-- {
-			locked[i].mu.Unlock()
-		}
-	}()
+	unlock := lockUserZones(u)
+	defer unlock()
 	result := Snapshot{ServerTime: timestamp(s.options.Now()), Protocol: 1, Devices: []Device{}, Zones: []Zone{}}
 	for _, z := range u.order {
 		if !z.visible() {
@@ -302,6 +288,25 @@ func (s *Service) Snapshot(ctx context.Context, userID string) (Snapshot, error)
 		result.Zones = append(result.Zones, s.zoneOf(z, tracks))
 	}
 	return result, nil
+}
+
+func lockUserZones(u *userRuntime) func() {
+	ids := make([]string, 0, len(u.zones))
+	for id := range u.zones {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	locked := make([]*zoneRuntime, 0, len(ids))
+	for _, id := range ids {
+		z := u.zones[id]
+		z.mu.Lock()
+		locked = append(locked, z)
+	}
+	return func() {
+		for i := len(locked) - 1; i >= 0; i-- {
+			locked[i].mu.Unlock()
+		}
+	}
 }
 func (s *Service) ReadQueue(ctx context.Context, userID, zoneID string) (QueueResult, error) {
 	if !validID(zoneID) {

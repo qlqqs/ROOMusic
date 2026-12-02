@@ -44,6 +44,7 @@ function setup(options: { fail?: boolean } = {}) {
   const state = { zone: null as string | null };
   const connection = () => ({ enabled: true, ready: true, username: "listener", jukebox_zone_id: state.zone });
   api.on("GET", connectionPath, () => jsonResponse(200, connection()));
+  api.on("GET", "/api/v1/me/subsonic/api-keys", () => jsonResponse(200, { items: [] }));
   api.on("PUT", connectionPath, ({ body }) => {
     if (options.fail === true) return jsonResponse(404, { error: { code: "not_found", message: "不存在" }, request_id: "r" });
     state.zone = putBody(body).jukebox_zone_id;

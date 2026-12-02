@@ -1,0 +1,66 @@
+{
+  "body": {
+    "subsonic-response": {
+      "indexes": {
+        "ignoredArticles": "",
+        "index": [
+          {
+            "artist": [
+              {
+                "albumCount": 1,
+                "coverArt": "ar-00000000-0000-4000-8000-000000000001",
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Atlas Collective",
+                "sortName": "atlas collective"
+              }
+            ],
+            "name": "A"
+          },
+          {
+            "artist": [
+              {
+                "albumCount": 1,
+                "coverArt": "ar-00000000-0000-4000-8000-000000000002",
+                "id": "00000000-0000-4000-8000-000000000002",
+                "name": "Cedar Band",
+                "sortName": "cedar band"
+              }
+            ],
+            "name": "C"
+          },
+          {
+            "artist": [
+              {
+                "albumCount": 1,
+                "coverArt": "ar-00000000-0000-4000-8000-000000000003",
+                "id": "00000000-0000-4000-8000-000000000003",
+                "name": "Echo Ensemble",
+                "sortName": "echo ensemble"
+              }
+            ],
+            "name": "E"
+          },
+          {
+            "artist": [
+              {
+                "albumCount": 1,
+                "coverArt": "ar-00000000-0000-4000-8000-000000000004",
+                "id": "00000000-0000-4000-8000-000000000004",
+                "name": "Zenith Group",
+                "sortName": "zenith group"
+              }
+            ],
+            "name": "Z"
+          }
+        ],
+        "lastModified": 1767225600000
+      },
+      "openSubsonic": true,
+      "serverVersion": "dev",
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

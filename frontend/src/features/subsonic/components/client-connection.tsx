@@ -2,6 +2,7 @@ import { Check, Copy, KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, FailureNotice, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
 import { useSubsonicConnection } from "../hooks/use-subsonic";
+import { ApiKeyRows } from "./api-keys";
 import { ConfirmPasswordDialog } from "./confirm-password-dialog";
 import { JukeboxZoneRow, type JukeboxZoneOption } from "./jukebox-zone";
 import styles from "./subsonic.module.css";
@@ -50,6 +51,7 @@ export function ClientConnectionSettings({ zones }: { zones: readonly JukeboxZon
           </Button>
         )}
       </SettingRow>
+      <ApiKeyRows />
       <JukeboxZoneRow saved={data.jukebox_zone_id} zones={zones} />
       <ConfirmPasswordDialog
         open={dialogOpen}

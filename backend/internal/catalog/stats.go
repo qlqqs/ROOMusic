@@ -23,7 +23,8 @@ func ReadCatalogStats(ctx context.Context, database ReadTransactionBeginner) (Ca
 		if err := tx.QueryRowContext(ctx, "WITH "+releaseGroupRankedCTE(false)+" SELECT COUNT(*) FROM ranked WHERE member_rank = 1").Scan(&stats.Albums); err != nil {
 			return stats, fmt.Errorf("count catalog albums: %w", err)
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM tracks WHERE source_status = 'present'`).Scan(&stats.Tracks); err != nil {
+		var err error
+		if stats.Tracks, err = store.PresentTrackCount(ctx); err != nil {
 			return stats, fmt.Errorf("count catalog tracks: %w", err)
 		}
 		if err := store.requireArtistsReady(ctx); err != nil {
@@ -44,6 +45,12 @@ func ReadCatalogStats(ctx context.Context, database ReadTransactionBeginner) (Ca
 		stats.Composers = &composers
 		return stats, nil
 	})
+}
+
+func (s *Store) PresentTrackCount(ctx context.Context) (int64, error) {
+	var count int64
+	err := s.database.QueryRowContext(ctx, `SELECT count(*) FROM tracks WHERE source_status='present'`).Scan(&count)
+	return count, err
 }
 
 // LibraryCounts 返回当前可见的曲目与发行数，同一张专辑的不同发行分别计数。

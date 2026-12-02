@@ -1,0 +1,19 @@
+{
+  "body": {
+    "subsonic-response": {
+      "openSubsonic": true,
+      "playQueue": {
+        "changed": "2026-01-01T00:00:00Z",
+        "changedBy": "",
+        "entry": [],
+        "position": 0,
+        "username": "subsonic-admin"
+      },
+      "serverVersion": "dev",
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

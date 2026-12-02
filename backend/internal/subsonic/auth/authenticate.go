@@ -20,10 +20,19 @@ func (s *Service) Authenticate(ctx context.Context, request protocol.Request, so
 	if err := s.RequireEnabled(ctx); err != nil {
 		return identity.User{}, err
 	}
+	params := request.Values
+	if params.Has("apiKey") {
+		if params.Has("u") || params.Has("p") || params.Has("t") || params.Has("s") {
+			return identity.User{}, ErrConflictingAuth
+		}
+		if params.Get("v") == "" || params.Get("c") == "" {
+			return identity.User{}, ErrMissingCredentials
+		}
+		return s.authenticateAPIKey(ctx, params.Get("apiKey"))
+	}
 	if !request.HasCredentials() {
 		return identity.User{}, ErrMissingCredentials
 	}
-	params := request.Values
 	password := params.Get("p")
 	verify := func(user identity.User, hash string) (bool, error) {
 		if password == "" {

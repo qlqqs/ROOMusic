@@ -1,0 +1,63 @@
+{
+  "body": {
+    "subsonic-response": {
+      "directory": {
+        "child": [
+          {
+            "album": "Maple Record",
+            "albumArtists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Zenith Group"
+              }
+            ],
+            "albumId": "00000000-0000-4000-8000-000000000002",
+            "artist": "Zenith Group",
+            "artistId": "00000000-0000-4000-8000-000000000001",
+            "artists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Zenith Group"
+              }
+            ],
+            "bitDepth": 16,
+            "channelCount": 2,
+            "contentType": "audio/flac",
+            "discNumber": 1,
+            "displayAlbumArtist": "Zenith Group",
+            "displayArtist": "Zenith Group",
+            "duration": 240,
+            "genre": "Rock",
+            "genres": [
+              {
+                "name": "Rock"
+              }
+            ],
+            "id": "00000000-0000-4000-8000-000000000003",
+            "isDir": false,
+            "isVideo": false,
+            "mediaType": "song",
+            "parent": "00000000-0000-4000-8000-000000000002",
+            "samplingRate": 44100,
+            "size": 284,
+            "sortName": "Maple Song",
+            "suffix": "flac",
+            "title": "Maple Song",
+            "track": 1,
+            "type": "music",
+            "year": 2010
+          }
+        ],
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "Maple Record",
+        "parent": "00000000-0000-4000-8000-000000000001"
+      },
+      "openSubsonic": true,
+      "serverVersion": "dev",
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

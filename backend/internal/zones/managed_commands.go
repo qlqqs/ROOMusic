@@ -28,7 +28,7 @@ func (s *Service) prepareManagedCommand(ctx context.Context, userID string, u *u
 		return ErrNotFound
 	}
 	source.mu.Lock()
-	unsupported := source.device.Kind == "subsonic" && c.Command != "set_settings"
+	unsupported := !c.allowedOnDevice(source.device.Kind)
 	grouped := source.leaderZoneID != ""
 	visible := source.visible()
 	revision := source.persisted.Revision

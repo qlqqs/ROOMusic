@@ -231,14 +231,21 @@ func (h *Handlers) writeJukebox(ctx context.Context, userID string, state jukebo
 }
 
 func (h *Handlers) jukeboxPlaylist(r *http.Request, state jukeboxState) protocol.Response {
-	entries := state.queue.Entries
+	songs, err := h.queueSongs(r, state.queue.Entries)
+	if err != nil {
+		return browseFailure(err)
+	}
+	return protocol.Response{JukeboxPlaylist: &protocol.JukeboxPlaylist{JukeboxStatus: state.status(), Entries: songs}}
+}
+
+func (h *Handlers) queueSongs(r *http.Request, entries []zones.QueueEntry) ([]protocol.Song, error) {
 	ids := make([]string, len(entries))
 	for i, entry := range entries {
 		ids[i] = entry.Track.TrackID
 	}
 	browseTracks, err := h.browse.Catalog.LoadBrowseTracks(r.Context(), ids)
 	if err != nil {
-		return browseFailure(err)
+		return nil, err
 	}
 	byID := make(map[string]catalog.BrowseTrack, len(browseTracks))
 	for _, track := range browseTracks {
@@ -254,10 +261,7 @@ func (h *Handlers) jukeboxPlaylist(r *http.Request, state jukeboxState) protocol
 		tracks[i] = track
 	}
 	mapped, err := h.ratedEntities(r, nil, nil, tracks)
-	if err != nil {
-		return browseFailure(err)
-	}
-	return protocol.Response{JukeboxPlaylist: &protocol.JukeboxPlaylist{JukeboxStatus: state.status(), Entries: mapped.Songs}}
+	return mapped.Songs, err
 }
 
 func jukeboxFailure(err error) protocol.Response {
