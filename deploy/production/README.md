@@ -28,7 +28,7 @@ chmod 600 .env
 docker compose up -d --wait
 ```
 
-打开 `http://<主机>:8090`，**先创建管理员，再开放公网访问**。在“扫描目录”添加 `/music` 或其子目录，扫描完成后即可浏览和播放；
+打开 `http://<主机>:38988`，**先创建管理员，再开放公网访问**。在“扫描目录”添加 `/music` 或其子目录，扫描完成后即可浏览和播放；
 在“成员”页添加其他账号。
 
 数据库首次启动时生成随机密码并保存到 `secrets/postgres_password`。应用和数据库共享该文件，重建和升级时继续使用。数据库已有数据但密码文件缺失或为空时，请从备份恢复该文件。
@@ -62,9 +62,9 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 | `ROOMUSIC_VERSION` | `latest` | 镜像版本；固定或降级时填具体版本，不带 `v` |
 | `ROOMUSIC_APP_CONTAINER_NAME` | `roomusic-app` | 应用固定容器名，同机多实例分别设置 |
 | `ROOMUSIC_POSTGRES_CONTAINER_NAME` | `roomusic-postgres` | 数据库固定容器名，同机多实例分别设置 |
-| `ROOMUSIC_HTTP_PORT` | `8090` | 应用监听的 IPv4 网页及音频流端口 |
+| `ROOMUSIC_HTTP_PORT` | `38988` | 应用监听的 IPv4 网页及音频流端口 |
 | `ROOMUSIC_DB_PORT` | `55439` | host 部署下 PostgreSQL 发布在 127.0.0.1 的 TCP 端口 |
-| `ROOMUSIC_LAN_URL` | 空 | 设备可达的 HTTP 基址，须含端口，例如 `http://192.168.1.10:8090`。留空时取发现设备的本机网卡地址和应用监听端口 |
+| `ROOMUSIC_LAN_URL` | 空 | 设备可达的 HTTP 基址，须含端口，例如 `http://192.168.1.10:38988`。留空时取发现设备的本机网卡地址和应用监听端口 |
 | `ROOMUSIC_BACKUP_DIR` | `./backups` | 可指定其他宿主机目录 |
 | `ROOMUSIC_BACKUP_HOUR` | `3` | 每天几点后自动备份，0–23 |
 | `ROOMUSIC_TIMEZONE` | `Asia/Shanghai` | 自动备份使用的时区 |
@@ -101,7 +101,7 @@ docker compose pull && docker compose up -d --wait
 docker compose exec app /app/roomusic --version
 ```
 
-从原有 bridge 配置升级时，保留部署目录、项目名、容器名、密码文件和数据挂载，下载新版 `compose.yaml`。网络改为 host，应用直接监听 `0.0.0.0:${ROOMUSIC_HTTP_PORT:-8090}`，直接访问时登录限速按 TCP 对端地址区分。先用 `ss -ltn` 核对 HTTP 端口和回环数据库端口（默认 55439）是否可用；HTTP 端口可沿用本实例之前发布的端口。同机多实例分别指定 HTTP 端口、数据库端口、项目名和固定容器名，再执行上面的升级命令。现有 `postgres/` 和账号继续使用。
+从原有 bridge 配置升级时，保留部署目录、项目名、容器名、密码文件和数据挂载，下载新版 `compose.yaml`。网络改为 host，应用直接监听 `0.0.0.0:${ROOMUSIC_HTTP_PORT:-38988}`，直接访问时登录限速按 TCP 对端地址区分。先用 `ss -ltn` 核对 HTTP 端口和回环数据库端口（默认 55439）是否可用；HTTP 端口可沿用本实例之前发布的端口。同机多实例分别指定 HTTP 端口、数据库端口、项目名和固定容器名，再执行上面的升级命令。现有 `postgres/` 和账号继续使用。
 
 从旧版包含 `init` 的 Compose 切换时，先更新部署文件，并执行一次 `docker compose up -d --wait --remove-orphans`，清除该项目遗留的初始化容器；已有目录和密码继续复用。固定名称变更会重建应用和数据库容器，安排在维护窗口执行。
 
@@ -136,7 +136,7 @@ docker compose exec app /app/roomusic --version
 
 | 入站端口 | 使用场景 |
 | --- | --- |
-| TCP `ROOMUSIC_HTTP_PORT`（默认 8090） | UPnP、Cast 接收端与 SlimProto 播放器从 ROOMusic 拉取音频 |
+| TCP `ROOMUSIC_HTTP_PORT`（默认 38988） | UPnP、Cast 接收端与 SlimProto 播放器从 ROOMusic 拉取音频 |
 | UDP 5353 | AirPlay 和 Cast 的 mDNS 组播发现与应答 |
 | UDP 1900 | UPnP 设备的 SSDP 组播公告 |
 | UDP 临时端口 | UPnP 设备向 M-SEARCH 的源端口发送单播回包。只放行目的端口 1900 会漏掉这些回包 |
@@ -209,7 +209,7 @@ proxy_set_header Host $http_host;
 无法修正反向代理时，在 `.env` 列出所有访问入口，再执行 `docker compose up -d`：
 
 ```ini
-ROOMUSIC_ALLOWED_ORIGINS=http://192.168.1.10:8090,https://music.example.com:8888
+ROOMUSIC_ALLOWED_ORIGINS=http://192.168.1.10:38988,https://music.example.com:8888
 ```
 
 每个入口都要写完整网址，不支持通配符和路径。应用不读取 `X-Forwarded-*` 或 `Forwarded` 头，改它们没有用。

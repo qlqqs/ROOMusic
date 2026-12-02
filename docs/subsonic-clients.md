@@ -17,7 +17,7 @@ ROOMusic 在 `/rest` 提供 OpenSubsonic 兼容接口。Symfonium、Feishin、Am
 
 | 客户端里的项目 | 填写 |
 | --- | --- |
-| 服务器地址 | ROOMusic 的网址，例如 `http://192.168.1.10:8090/`；从外网访问时填反向代理后的地址 |
+| 服务器地址 | ROOMusic 的网址，例如 `http://192.168.1.10:38988/`；从外网访问时填反向代理后的地址 |
 | 用户名 | ROOMusic 的用户名 |
 | 密码 | ROOMusic 的登录密码 |
 

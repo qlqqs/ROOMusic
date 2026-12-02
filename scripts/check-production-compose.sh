@@ -69,7 +69,7 @@ compose required.env config --format json | jq -e '
   .services.ptp.environment.ROOMUSIC_PTP_ADDR == .services.app.environment.ROOMUSIC_PTP_ADDR and
   .services.app.network_mode == "host" and
   (.services.app.ports | length) == 0 and
-  .services.app.environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:8090" and
+  .services.app.environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:38988" and
   .services.app.environment.ROOMUSIC_DATABASE_URL == "postgres://roomusic@127.0.0.1:55439/roomusic?sslmode=disable" and
   .services.postgres.ports[0].host_ip == "127.0.0.1" and
   .services.postgres.ports[0].published == "55439" and

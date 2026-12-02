@@ -102,7 +102,7 @@ class Deployment:
         if variant == "nas":
             # 单文件中的端口是字面值。隔离测试端口，同时保留原来的监听方式。
             compose = nas_compose(self.folder, self.music)
-            compose = compose.replace("0.0.0.0:8090", f"0.0.0.0:{self.http_port}")
+            compose = compose.replace("0.0.0.0:38988", f"0.0.0.0:{self.http_port}")
             compose = compose.replace("127.0.0.1:55439", f"127.0.0.1:{self.db_port}")
             override["app"].update(image=self.image, container_name=self.env["ROOMUSIC_APP_CONTAINER_NAME"])
             override["postgres"]["container_name"] = self.env["ROOMUSIC_POSTGRES_CONTAINER_NAME"]

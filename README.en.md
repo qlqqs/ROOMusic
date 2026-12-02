@@ -170,7 +170,7 @@ Start it:
 docker compose up -d --wait
 ```
 
-Open `http://<host>:8090`, create the admin account, add `/music` under scan folders (扫描目录), and start listening once the scan finishes.
+Open `http://<host>:38988`, create the admin account, add `/music` under scan folders (扫描目录), and start listening once the scan finishes.
 
 The database password is generated on first start. All data lives in `secrets/`, `postgres/`, `data/` and `backups/` inside the deployment folder, created by Docker. The default container names are `roomusic-app`, `roomusic-postgres` and `roomusic-ptp` (clock sync for AirPlay 2); change them in `.env` if needed.
 

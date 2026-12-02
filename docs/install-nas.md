@@ -20,7 +20,7 @@ ROOMusic 由三个容器组成：应用、数据库（PostgreSQL）和为 AirPla
    不是第一个用户、或者想确认时，在 NAS 的终端（SSH）里执行 `id 用户名`，`uid=` 后面是 PUID，`gid=` 后面是 PGID。
    这个用户要对数据文件夹和音乐文件夹都有读写权限。只给音乐文件夹读取权限也能用，只是不能在网页上传，上传页会把这些目录标为“只读”。
 
-4. **端口**：网页默认用 8090，数据库只在本机的 55439 上。被别的应用占用时，改 `ROOMUSIC_HTTP_PORT`、`ROOMUSIC_DB_PORT`。
+4. **端口**：网页默认用 38988，数据库只在本机的 55439 上。被别的应用占用时，改 `ROOMUSIC_HTTP_PORT`、`ROOMUSIC_DB_PORT`。
 
 ## 两种 Compose 文件
 
@@ -38,7 +38,7 @@ ROOMusic 由三个容器组成：应用、数据库（PostgreSQL）和为 AirPla
    群晖的文本编辑器打不开点开头的文件，可以先传成 `env.txt` 编辑好再改名为 `.env`。
 3. 编辑 `.env`：`ROOMUSIC_MUSIC_DIR=/volume1/music`（换成你的音乐文件夹），`PUID=1026`、`PGID=100`（换成你的）。
 4. Container Manager → 项目 → 新增：项目名 `roomusic`，路径选上面的文件夹，提示已有 `docker-compose.yml` 时选择使用它，完成后启动。
-5. 打开 `http://NAS地址:8090`。
+5. 打开 `http://NAS地址:38988`。
 
 注意：开启 DSM 防火墙后，放行网页端口；使用局域网播放设备时，还需按下表配置入站规则。
 
@@ -48,7 +48,7 @@ ROOMusic 由三个容器组成：应用、数据库（PostgreSQL）和为 AirPla
 
 | 入站端口 | 使用场景 |
 | --- | --- |
-| TCP `ROOMUSIC_HTTP_PORT`（默认 8090） | UPnP、Cast 接收端与 SlimProto 播放器从 ROOMusic 拉取音频 |
+| TCP `ROOMUSIC_HTTP_PORT`（默认 38988） | UPnP、Cast 接收端与 SlimProto 播放器从 ROOMusic 拉取音频 |
 | UDP 5353 | AirPlay 和 Cast 的 mDNS 组播发现与应答 |
 | UDP 1900 | UPnP 设备的 SSDP 组播公告 |
 | UDP 临时端口 | UPnP 设备向 M-SEARCH 的源端口发送单播回包。只放行目的端口 1900 会漏掉这些回包 |
@@ -115,4 +115,4 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 | 网页打开了，扫描时看不到音乐 | 运行身份（PUID、PGID）对音乐文件夹没有读取权限；在 NAS 的共享文件夹权限里给这个用户“读写” |
 | 上传页把音乐目录标为“只读” | 运行身份对这个音乐文件夹没有写入权限，在 NAS 的共享文件夹权限里改为“读写”；用的是旧版 Compose 时，再删掉 `/music` 挂载下的 `read_only: true` 后重新启动 |
 | 应用日志说数据目录不可写 | 数据文件夹在网络存储上，或者权限被 ACL 拦住；在 NAS 界面里给 PUID 对应的用户读写权限 |
-| 8090 端口被占用 | 改 `ROOMUSIC_HTTP_PORT` |
+| 38988 端口被占用 | 改 `ROOMUSIC_HTTP_PORT` |

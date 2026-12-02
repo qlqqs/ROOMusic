@@ -46,7 +46,7 @@
   `./secrets`、`./postgres`、`./data`、`./backups` 全部为 bind mount；PostgreSQL 18 挂载点为 `/var/lib/postgresql`，不创建命名或匿名卷。
   postgres 服务启动时只将属主为 root 的 secrets/data/backups 顶层目录改归 `PUID:PGID`，目录权限 0700。密码文件属主为 `PUID:PGID`、权限 0600。首次生成 32 字节随机十六进制密码，已有密码继续复用。PGDATA 非空但密码文件缺失或为空时停止。
   PostgreSQL 官方入口以 root 读取 `POSTGRES_PASSWORD_FILE`，导出密码并清除文件变量后降权；应用通过 `ROOMUSIC_DB_PASSWORD_FILE` 在 config.DatabaseURL 中读取，使用 URL 编码组装，服务和所有 CLI 共用。未配置文件时保留原 DATABASE_URL 行为；文件模式不接受 URL 内另一份密码，读取错误不输出密码或路径。
-  生产应用默认使用 host 网络，监听 `0.0.0.0:${ROOMUSIC_HTTP_PORT:-8090}`。数据库保留独立项目网络，只发布 `127.0.0.1:${ROOMUSIC_DB_PORT:-55439}`，应用按该地址连接。健康检查访问实际监听端口；同机多实例的两个端口均需独立。
+  生产应用默认使用 host 网络，监听 `0.0.0.0:${ROOMUSIC_HTTP_PORT:-38988}`。数据库保留独立项目网络，只发布 `127.0.0.1:${ROOMUSIC_DB_PORT:-55439}`，应用按该地址连接。健康检查访问实际监听端口；同机多实例的两个端口均需独立。
   ptp 与 app 使用同一镜像，入口为 `/app/roomusic-ptp`，在 host 网络收发 UDP 319/320。ptp 以 `0:0` 和只读根运行，丢弃 ALL 后仅保留 NET_BIND_SERVICE，启用 no-new-privileges。app 丢弃 ALL，以 PUID:PGID 运行。应用经 `ROOMUSIC_PTP_ADDR`（默认 `127.0.0.1:55440`）查询本地时钟；UDP 端口占用或时钟不可达时，兼容设备使用 NTP，必须 PTP 的设备显示“精确对时不可用”。生产镜像对时演练使用独立网络命名空间。
   局域网设备所需的入站端口（mDNS 5353/UDP、SSDP 1900/UDP 与单播回包、UPnP 与 Cast 拉流的 HTTP 端口、AirPlay 随机计时与控制端口、PTP 319/320）列在 `deploy/production/README.md` 与 `docs/install-nas.md` 的入站端口表里，新增协议时同步两处。
   只支持 host 部署，不提供 bridge 覆盖文件。host 模式默认采用发现设备的网卡地址，`ROOMUSIC_LAN_URL` 可指定设备拉流地址。主文件和无锚点的 NAS 单文件支持 Compose v2.20.1。

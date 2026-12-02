@@ -10,7 +10,7 @@ services:
     network_mode: host
     environment:
       ROOMUSIC_ENV: production
-      ROOMUSIC_HTTP_ADDR: "0.0.0.0:8090"
+      ROOMUSIC_HTTP_ADDR: "0.0.0.0:38988"
       ROOMUSIC_PTP_ADDR: "127.0.0.1:55440"
       ROOMUSIC_LAN_URL: ""
       ROOMUSIC_INSIGHTS_DISABLED: "false"
