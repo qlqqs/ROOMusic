@@ -1066,3 +1066,44 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 88: 问题都进列表：生产验收与父任务归档
+<!-- trellis-session: v=2 fp=f70b4650e9b17bf8 -->
+
+**Date**: 2026-12-02
+**Task**: 问题都进列表：生产验收与父任务归档
+**Branch**: `main`
+
+### Summary
+
+部署版 local-2f5c4fc4 只读验收 11-29-queue-coverage：Liszt 由管家关联，原 11 条冲突都已处理，未匹配列出 14 张；父任务归档。
+
+### Main Changes
+
+- Liszt Vol 24 由管家选定关联（11-30 08:26，matched）
+- 外部匹配：Liszt、Paragon 由管家关联；Town of Windmill、Grimgar、13 Reasons Why 等 9 条由管家确认不对应，另有 1 条此前人工忽略；冲突页待处理 0、已忽略 10；未匹配 14
+- 重复艺人身份建议出现过一项（CAPCOM），管家读到后已解决；同一外部艺人、元数据识别不了与修正搁置、待认领在生产上没有样本，沿用子任务用例
+- 验收记录写入归档 PRD 的“生产验收（2026-12-02）”一节
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1df764ff` | chore(task): 归档问题都进列表父任务 |
+
+### Testing
+
+- [OK] [OK] 只读接口：conflicts、unmatched、artist-candidates 三个分区、release-claims、release-issues、progress
+- [OK] [OK] 只读事务查询 external_links、operations、curation_match_dismissals、steward_tool_calls、catalog_attention_items
+- [OK] [OK] 无头浏览器拦截写请求，截图外部匹配两个标签、元数据、重复艺人、待认领
+- [OK] AC-P1 沿用子任务合入前的结果，本轮未跑代码测试
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 直接打开未匹配等标签时，“有冲突”标签显示进度接口的 releases.conflict（含已忽略，显示 10），与冲突页的 0 不一致
+- 管家会话里有 2 条陈旧的 api_dismiss_match_conflict 停在 awaiting_confirmation（对应专辑后来已确认不对应）
