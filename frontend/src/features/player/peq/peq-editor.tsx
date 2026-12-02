@@ -96,7 +96,7 @@ function BandRow({ band, index, draft, onChange }: { band: PeqBand; index: numbe
   return (
     <li className={styles.band} data-off={band.enabled ? undefined : ""}>
       <input type="checkbox" className={styles.check} aria-label={`启用${name}`} checked={band.enabled} onChange={(event) => update({ enabled: event.target.checked }, true)} />
-      <select className={styles.select} aria-label={`${name}类型`} value={band.type} onChange={(event) => onChange({ ...draft, bands: draft.bands.map((item, at) => (at === index ? withType(item, event.target.value as PeqBandType) : item)) }, true)}>
+      <select aria-label={`${name}类型`} value={band.type} onChange={(event) => onChange({ ...draft, bands: draft.bands.map((item, at) => (at === index ? withType(item, event.target.value as PeqBandType) : item)) }, true)}>
         {peqBandTypes.map((type) => <option key={type} value={type}>{typeLabels[type]}</option>)}
       </select>
       <NumberInput label={`${name}频率`} value={band.freqHz} range={peqLimits.freqHz} step={1} unit="Hz" onPreview={(freqHz) => update({ freqHz }, false)} onCommit={(freqHz) => update({ freqHz }, true)} />
@@ -104,13 +104,13 @@ function BandRow({ band, index, draft, onChange }: { band: PeqBand; index: numbe
         <NumberInput label={`${name}增益`} value={band.gainDb ?? 0} range={peqLimits.gainDb} step={0.1} unit="dB" onPreview={(gainDb) => update({ gainDb }, false)} onCommit={(gainDb) => update({ gainDb }, true)} />
       ) : <span className={styles.empty} />}
       {bandHasSlope(band.type) ? (
-        <select className={styles.select} aria-label={`${name}斜率`} value={band.slopeDb ?? 12} onChange={(event) => update({ slopeDb: Number(event.target.value) }, true)}>
+        <select aria-label={`${name}斜率`} value={band.slopeDb ?? 12} onChange={(event) => update({ slopeDb: Number(event.target.value) }, true)}>
           {peqSlopes.map((slope) => <option key={slope} value={slope}>{slope} dB/oct</option>)}
         </select>
       ) : (
         <NumberInput label={`${name} Q`} value={band.q ?? 0.71} range={peqLimits.q} step={0.01} unit="Q" onPreview={(q) => update({ q }, false)} onCommit={(q) => update({ q }, true)} />
       )}
-      <select className={styles.select} aria-label={`${name}声道`} value={channelsKey(band.channels)} onChange={(event) => update({ channels: options.find((option) => option.key === event.target.value)?.channels ?? "all" }, true)}>
+      <select aria-label={`${name}声道`} value={channelsKey(band.channels)} onChange={(event) => update({ channels: options.find((option) => option.key === event.target.value)?.channels ?? "all" }, true)}>
         {options.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
       </select>
       <Button variant="icon" icon={<Trash2 size={16} />} label={`删除${name}`} onClick={() => onChange({ ...draft, bands: draft.bands.filter((_, at) => at !== index) }, true)} />

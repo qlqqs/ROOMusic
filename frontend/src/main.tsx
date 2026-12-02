@@ -6,6 +6,7 @@ import { reportRenderError } from "./features/system";
 import { initColorScheme } from "./shared/lib/color-scheme";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/select.css";
 
 const container = document.getElementById("root");
 if (container === null) throw new Error("缺少 #root 容器");

@@ -11,10 +11,6 @@
 .sliderValue { min-width: 7ch; color: var(--text-secondary); font-size: var(--fs-12); font-variant-numeric: tabular-nums; text-align: end; }
 
 /* 下拉选择：与其他控件同高，细边框。 */
-.select { min-height: var(--control-height); max-width: 100%; padding: 4px 8px; border: 1px solid var(--color-control-border); border-radius: var(--radius-md); background: transparent; color: var(--text-primary); font: inherit; font-size: var(--fs-13); }
-.select:hover:not(:disabled) { border-color: var(--color-neutral-800); }
-.select:focus-visible { border-color: var(--color-accent-700); outline-offset: 0; }
-.select:disabled { cursor: not-allowed; }
 
 /* 参数均衡与卷积的先后：两个小胶囊连成一条链，中间是箭头（箭头是装饰，读屏只读两步的名字）。 */
 .chain { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-12); }

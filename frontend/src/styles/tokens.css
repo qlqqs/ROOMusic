@@ -61,6 +61,8 @@
 
   /* 控件边界取 neutral-600（对纸面约 3.8:1）；--color-divider 只做结构分隔，不承担控件识别。 */
   --color-control-border: var(--color-neutral-600);
+  /* 原生选择框右侧的箭头（lucide chevron-down，次要文字色）：背景图里不能用变量取色，按两套颜色各写一份。 */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23605d5d' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --color-hover: color-mix(in srgb, var(--color-text) 6%, transparent);
   --color-pressed: color-mix(in srgb, var(--color-text) 12%, transparent);
   --color-selected: color-mix(in srgb, var(--color-accent) 11%, transparent);
@@ -134,6 +136,7 @@
   --text-accent: var(--color-accent-700);
 
   --color-control-border: var(--color-neutral-500);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23b3afac' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --color-hover: color-mix(in srgb, var(--color-text) 7%, transparent);
   --color-pressed: color-mix(in srgb, var(--color-text) 13%, transparent);
   --color-selected: color-mix(in srgb, var(--color-accent) 16%, transparent);

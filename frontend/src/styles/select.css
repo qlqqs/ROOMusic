@@ -1,0 +1,149 @@
+/*
+ * 原生选择框的统一外观（全站所有 <select>）：与输入框同高、同圆角、同一种控件边界，底色比纸面浮起一点，
+ * 下沿一道极淡的细线压出纸感；右侧是与图标库同款的细线箭头。组件的样式模块只写布局（宽度、对齐、数字字形），不再各写一份外观。
+ * 元素选择器优先级最低，组件的类名规则总能覆盖它。
+ */
+select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 0 30px 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-md);
+  background: var(--select-chevron) no-repeat right 8px center / 15px 15px,
+    color-mix(in srgb, var(--color-raised) 55%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text) 5%, transparent);
+  color: var(--text-primary);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease;
+}
+
+select:enabled:hover {
+  border-color: var(--color-neutral-800);
+  background-color: var(--color-raised);
+}
+
+/* 聚焦：边框换成强调色，焦点环贴着边框（与输入框相同）。 */
+select:focus-visible {
+  border-color: var(--color-accent-700);
+  outline-offset: 0;
+}
+
+select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/*
+ * 支持可定制选择框的浏览器（Chromium 135 起）在精确指针设备上：弹出的选项列表也画成站内菜单的样子
+ * （浮起的面板、细边、圆角、阴影，项悬停有浅底，选中项强调色加粗、右边一个勾），箭头展开时翻转。
+ * 其他浏览器与触屏保留系统自己的选项列表（手机上是系统的选择面板，更顺手）。
+ */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    select,
+    ::picker(select) {
+      appearance: base-select;
+    }
+
+    select {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding-inline-end: 8px;
+      background-image: none;
+    }
+
+    select::picker-icon {
+      content: "";
+      flex: none;
+      width: 15px;
+      height: 15px;
+      margin-inline-start: auto;
+      background: var(--text-secondary);
+      mask: var(--select-chevron) center / contain no-repeat;
+      transition: rotate 0.15s ease;
+    }
+
+    select:enabled:is(:hover, :open)::picker-icon {
+      background: var(--text-primary);
+    }
+
+    /* 展开时（鼠标仍在上面也一样）：强调色边框，箭头翻转。 */
+    select:enabled:open {
+      border-color: var(--color-accent-700);
+      background-color: var(--color-raised);
+    }
+
+    select:open::picker-icon {
+      rotate: 180deg;
+    }
+
+    ::picker(select) {
+      max-height: min(320px, calc(100dvh - 16px));
+      margin-block: 4px;
+      padding: var(--space-1);
+      border: 1px solid var(--color-divider);
+      border-radius: var(--radius-lg);
+      background: var(--color-bg);
+      box-shadow: var(--shadow-md);
+      color: var(--text-primary);
+    }
+
+    select option {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: var(--control-height);
+      padding: var(--space-1) var(--space-2);
+      border-radius: var(--radius-md);
+      font-size: var(--fs-13);
+      font-weight: 400;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    select option:hover {
+      background: var(--color-hover);
+    }
+
+    select option:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: -2px;
+      background: var(--color-selected);
+    }
+
+    select option:checked {
+      color: var(--text-accent);
+      font-weight: 600;
+    }
+
+    select option:disabled {
+      color: var(--text-secondary);
+      cursor: not-allowed;
+    }
+
+    /* 勾放在项的右端，只有选中项看得见。 */
+    select option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: var(--text-accent);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  select,
+  select::picker-icon {
+    transition: none;
+  }
+}

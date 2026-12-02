@@ -27,7 +27,7 @@ export function Segmented<T extends string | number>({ options, value, onChange,
     return (
       <select
         id={controlId}
-        className={styles.select}
+       
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
         value={options.findIndex((option) => option.value === value)}

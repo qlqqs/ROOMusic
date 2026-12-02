@@ -46,7 +46,7 @@ export function PlaybackSettingsTarget({ deviceId, onSelect }: { deviceId: strin
       <SettingRow label="设置的设备" description="第三方客户端在自己那里播放，这里的设置作用于它从 ROOMusic 取的音频。">
         {(ids) => (
           <span className={styles.target}>
-            <select id={ids.controlId} aria-describedby={ids.descriptionId} className={styles.select} value={selected?.device.deviceId ?? CONTROLLED} onChange={(event) => onSelect(event.target.value === CONTROLLED ? null : event.target.value)}>
+            <select id={ids.controlId} aria-describedby={ids.descriptionId} value={selected?.device.deviceId ?? CONTROLLED} onChange={(event) => onSelect(event.target.value === CONTROLLED ? null : event.target.value)}>
               <option value={CONTROLLED}>{controlledName === null ? "正在控制的设备" : `正在控制：${controlledName}`}</option>
               {clients.map((row) => (
                 <option key={row.device.deviceId} value={row.device.deviceId}>

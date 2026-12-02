@@ -52,31 +52,6 @@
   max-width: 100%;
 }
 
-.select {
-  min-height: var(--control-height);
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--fs-13);
-}
-
-.select:hover:not(:disabled) {
-  border-color: var(--color-neutral-800);
-}
-
-.select:focus-visible {
-  border-color: var(--color-accent-700);
-  outline-offset: 0;
-}
-
-.select:disabled {
-  cursor: not-allowed;
-}
-
 /* API 密钥：每把一行，名称前一个小钥匙；复制与吊销两个图标并排。 */
 .keyName {
   display: inline-flex;

@@ -61,29 +61,3 @@
 .segment input:disabled + span {
   cursor: not-allowed;
 }
-
-/* 窄卡片里的下拉：与其他控件同高，细边框。 */
-.select {
-  min-height: var(--control-height);
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--fs-13);
-}
-
-.select:hover:not(:disabled) {
-  border-color: var(--color-neutral-800);
-}
-
-.select:focus-visible {
-  border-color: var(--color-accent-700);
-  outline-offset: 0;
-}
-
-.select:disabled {
-  cursor: not-allowed;
-}

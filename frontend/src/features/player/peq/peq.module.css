@@ -19,7 +19,7 @@
 
 /* 数字输入：数字等宽、单位跟在后面。 */
 .number { display: inline-flex; align-items: center; gap: var(--space-1); }
-.number input, .input, .select {
+.number input, .input {
   min-height: var(--control-height);
   padding: 4px 6px;
   border: 1px solid var(--color-control-border);
@@ -32,7 +32,7 @@
 .number input { width: 9ch; font-variant-numeric: tabular-nums; }
 .input { min-width: 0; flex: 1; }
 .unit { min-width: 2.5ch; color: var(--text-secondary); font-size: var(--fs-12); }
-.number input:focus-visible, .input:focus-visible, .select:focus-visible { border-color: var(--color-accent-700); outline-offset: 0; }
+.number input:focus-visible, .input:focus-visible { border-color: var(--color-accent-700); outline-offset: 0; }
 
 /* 频响曲线：网格只有三条频率线、±半量程与 0 dB。 */
 .curve { margin: 0; }

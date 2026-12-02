@@ -26,7 +26,7 @@ export function JukeboxZoneRow({ saved, zones }: { saved: string | null; zones: 
         <span className={styles.jukebox}>
           <select
             id={ids.controlId}
-            className={styles.select}
+           
             aria-describedby={ids.descriptionId}
             value={shown ?? AUTO}
             disabled={zones === null}

@@ -1,21 +1,4 @@
-/* 整点下拉：与其他控件同高，细边框。 */
+/* 整点下拉：外观是全站统一的选择框（styles/select.css），这里只让钟点数字等宽。 */
 .hour select {
-  min-height: var(--control-height);
-  padding: 4px 8px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
-}
-
-.hour select:hover {
-  border-color: var(--color-neutral-800);
-}
-
-.hour select:focus-visible {
-  border-color: var(--color-accent-700);
-  outline-offset: 0;
 }

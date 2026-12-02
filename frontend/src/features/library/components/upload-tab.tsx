@@ -304,7 +304,7 @@ function TargetPicker({ targets, selected, locked }: { targets: readonly UploadT
         <select
           id={ids.controlId}
           aria-describedby={ids.descriptionId}
-          className={styles.select}
+         
           value={selected?.root_id ?? ""}
           disabled={locked}
           onChange={(event) => {

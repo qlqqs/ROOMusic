@@ -39,7 +39,7 @@ type Option<T extends string | number> = { value: T; label: string };
 /** 下拉选择：选中即提交。名称来自所在设置行的 label（id 由行给出）。 */
 function Select<T extends string | number>({ id, describedBy, options, value, disabled, onChange }: { id: string; describedBy?: string | undefined; options: readonly Option<T>[]; value: T; disabled: boolean; onChange: (value: T) => void }) {
   return (
-    <select id={id} aria-describedby={describedBy} className={styles.select} value={value} disabled={disabled} onChange={(event) => {
+    <select id={id} aria-describedby={describedBy} value={value} disabled={disabled} onChange={(event) => {
       const picked = options.find((option) => String(option.value) === event.target.value);
       if (picked !== undefined) onChange(picked.value);
     }}>
@@ -112,7 +112,7 @@ function ConvolutionRows({ disabled }: { disabled: boolean }) {
       {convolution.enabled ? (
         <SettingRow label="IR 文件" nested>
           {(ids) => <>
-            <select id={ids.controlId} className={styles.select} value={convolution.irId ?? ""} disabled={disabled || files.data === undefined} onChange={(event) => {
+            <select id={ids.controlId} value={convolution.irId ?? ""} disabled={disabled || files.data === undefined} onChange={(event) => {
               if (event.target.value !== "") target.set({ convolution: { ...convolution, irId: event.target.value } });
             }}>
               {convolution.irId === null ? <option value="">选择 IR</option> : null}

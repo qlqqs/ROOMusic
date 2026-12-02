@@ -78,7 +78,7 @@ export function ProcessAction({ label, options, busy = false, busyText, disabled
   if (current === undefined) return null;
   return (
     <>
-      <select className={styles.choice} aria-label={label} value={current.value} disabled={disabled} onChange={(event) => setValue(event.target.value)}>
+      <select aria-label={label} value={current.value} disabled={disabled} onChange={(event) => setValue(event.target.value)}>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
