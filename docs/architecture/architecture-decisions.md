@@ -83,7 +83,7 @@ backend/internal/
 ├── app/          composition root, route mounting, lifecycle
 ├── platform/     config, HTTP mechanics, PostgreSQL, clock, observability
 ├── identity/     setup, users, sessions, roles, authentication authority
-├── library/      allowed roots, filesystem safety, scanner, parsers, diagnostics
+├── library/      registered roots, filesystem safety, scanner, parsers, diagnostics
 ├── catalog/      ReleaseGroup, Release, Medium, Track, provenance, read model
 ├── search/       query semantics and rebuildable search projections
 ├── operations/   Change Set, Operation Journal, revision, idempotency, recovery
@@ -151,10 +151,9 @@ enforce physical storage constraints.
 - Setup atomically creates one initial administrator and then closes public setup.
 - Sessions use high-entropy opaque tokens; PostgreSQL stores only token hashes,
   expiry, and revocation state.
-- Library roots are canonicalized and checked with realpath containment against
-  configured `allowed_library_roots`.
+- 曲库登记使用真实绝对路径，排除文件系统根、系统目录，以及与数据或备份目录重叠的目录。
 - Directory symlinks are not followed by default. File symlinks are readable only
-  when their resolved target remains within the same allowed root.
+  when their resolved target remains within the same registered root.
 - The music library is read-only. Core code never modifies, moves, deletes, or
   writes tags to source files.
 - Only a complete successful scan may perform negative `missing` reconciliation.

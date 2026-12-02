@@ -39,7 +39,7 @@ func TestAnalysisWorkerWaitsForScanWithoutAnalyzing(t *testing.T) {
 	fixture.insertPlayableFLAC(t, "first.flac")
 	analyzer := &workerTestAnalyzer{}
 	ctx, cancel := context.WithCancel(context.Background())
-	worker := NewAnalysisWorker(fixture.database, []string{fixture.allowedRoot}, analyzer, func(context.Context) (bool, error) {
+	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) {
 		cancel()
 		return true, nil
 	}, nil)
@@ -64,7 +64,7 @@ func TestAnalysisWorkerPersistsFailureAndContinuesToNextCandidate(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	analyzer := &workerTestAnalyzer{cancel: cancel}
-	worker := NewAnalysisWorker(fixture.database, []string{fixture.allowedRoot}, analyzer, func(context.Context) (bool, error) { return false, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) { return false, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	worker.Run(ctx)
 	if analyzer.calls.Load() != 2 {
 		t.Fatalf("Analyze called %d times, want failure then next candidate", analyzer.calls.Load())
@@ -90,7 +90,7 @@ func TestAnalysisWorkerRunReturnsWhenContextIsCanceled(t *testing.T) {
 	fixture.insertPlayableFLAC(t, "first.flac")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	worker := NewAnalysisWorker(fixture.database, []string{fixture.allowedRoot}, &workerTestAnalyzer{}, func(context.Context) (bool, error) { return false, nil }, nil)
+	worker := NewAnalysisWorker(fixture.database, nil, &workerTestAnalyzer{}, func(context.Context) (bool, error) { return false, nil }, nil)
 	worker.Run(ctx)
 	if worker.State() != "idle" {
 		t.Fatalf("state = %q after canceled Run", worker.State())

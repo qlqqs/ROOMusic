@@ -59,7 +59,7 @@ func TestPostgreSQLRelocateRootRejectsInvalidRequestsWithoutChanges(t *testing.T
 	occupiedID := createRoot(t, application, admin, occupiedPath, "create-occupied")
 	disabledPath := createLibraryDirectory(t, application, "occupied-disabled")
 	disabledID := createAndDisableRoot(t, application, admin, disabledPath, "occupied-disabled")
-	outsidePath := t.TempDir()
+	outsidePath := application.dataDirectory
 	linkPath := filepath.Join(application.allowedRoot, "directory-link")
 	if err := os.Symlink(newPath, linkPath); err != nil {
 		t.Fatal(err)

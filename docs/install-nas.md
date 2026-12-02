@@ -95,6 +95,18 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 2. 编辑 Compose 文件：粘贴 `compose.prod.yaml`；编辑 env 文件：粘贴 `.env.prod.example` 并填写，数据路径建议放在 `/mnt/user/appdata/roomusic`，`PUID=99`、`PGID=100`。
 3. Compose Up。
 
+## 添加更多音乐文件夹
+
+例如要添加 qBittorrent 下载目录，在 Compose 的 `app` 服务现有 `volumes` 列表中追加一行，把左侧路径换成实际下载目录：
+
+```yaml
+      - ./qbittorrent/downloads:/qbittorrent
+```
+
+容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“扫描目录”中添加 `/qbittorrent` 或其子目录。
+
+新挂载默认可读写，和 `/music` 一样支持网页上传。能否写入取决于宿主机授予 `PUID:PGID` 的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
+
 ## 国内拉取镜像
 
 应用镜像 `qlqqs/roomusic` 和数据库镜像都来自 Docker Hub，NAS 自带的镜像加速对它们有效。拉取仍然很慢或失败时：

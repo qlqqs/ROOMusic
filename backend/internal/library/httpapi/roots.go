@@ -34,6 +34,6 @@ func (handlers *Handlers) addRoot(responseWriter http.ResponseWriter, request *h
 	if !httpserver.DecodeJSON(responseWriter, request, &input) {
 		return
 	}
-	result, err := handlers.service.AddRoot(request.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: request.Header.Get("X-Request-ID")}, input.Path, handlers.allowedRoots)
+	result, err := handlers.service.AddRoot(request.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: request.Header.Get("X-Request-ID")}, input.Path, handlers.reservedPaths)
 	handlers.writeRootOperationResult(responseWriter, request, result, err)
 }

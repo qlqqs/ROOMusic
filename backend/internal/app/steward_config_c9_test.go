@@ -108,7 +108,7 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	dir := t.TempDir()
-	music := filepath.Join(dir, "synthetic-music")
+	music := filepath.Join(t.TempDir(), "synthetic-music")
 	backupDir := filepath.Join(dir, "synthetic-backups")
 	for _, p := range []string{music, backupDir} {
 		if err := os.MkdirAll(p, 0700); err != nil {
@@ -141,19 +141,19 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 			t.Error(err)
 		}
 	})
-	audio := playback.NewService(db, []string{music})
+	audio := playback.NewService(db, []string{dir, backupDir})
 	progress := playback.NewAnalysisProgressProvider(db, analysis.Version, nil)
-	f.diagnostics = newDiagnostics(db, config.Server{DataDirectory: dir, AllowedLibraryRoots: []string{music}, Backup: config.Backup{Directory: backupDir}}, f.scans, options{diagnosticLogs: ring, startedAt: time.Now().Add(-time.Minute)})
-	cfg := stewardConfig{diagnostics: f.diagnostics, backups: f.backups, allowedRoots: []string{music}, audio: audio, progress: progress, dsp: f.dsp}
+	f.diagnostics = newDiagnostics(db, config.Server{DataDirectory: dir, Backup: config.Backup{Directory: backupDir}}, f.scans, options{diagnosticLogs: ring, startedAt: time.Now().Add(-time.Minute)})
+	cfg := stewardConfig{diagnostics: f.diagnostics, backups: f.backups, reservedPaths: []string{dir, backupDir}, audio: audio, progress: progress, dsp: f.dsp}
 	guard := identity.NewGuardWithSameHost(db)
 	base.tokens = token.NewStore(db, guard)
 	registerSteward(ctx, base.mux, db, guard, newInstanceSecrets(dir), logger, f.scans, nil, f.zones, nil, nil, cfg)
 	identityapi.New(db, guard, nil, logger).Register(base.mux)
-	libraryapi.New(db, guard, f.scans, []string{music}, logger).Register(base.mux)
+	libraryapi.New(db, guard, f.scans, []string{dir, backupDir}, logger).Register(base.mux)
 	backupapi.New(f.backups, db, guard, ctx).Register(base.mux)
 	f.defs = append(f.defs, diagnostictools.StewardTools(f.diagnostics)...)
 	f.defs = append(f.defs, backuptools.StewardTools(f.backups, db, logger)...)
-	f.defs = append(f.defs, librarytools.ConfigTools(f.scans, []string{music}, logger)...)
+	f.defs = append(f.defs, librarytools.ConfigTools(f.scans, []string{dir, backupDir}, logger)...)
 	f.defs = append(f.defs, identitytools.StewardTools(db, logger)...)
 	f.defs = append(f.defs, playbacktools.StewardTools(audio, catalog.NewStore(db), progress)...)
 	f.defs = append(f.defs, zonestools.SettingsTools(f.zones, logger)...)
@@ -428,7 +428,7 @@ func TestPostgreSQLC9ConfigToolsSuccessPreviewAndBoundaries(t *testing.T) {
 	state["expected_revision"] = revision + 1
 	invoke("set_library_root_enabled", state)
 	f.invoke(t, "admin", "set_library_root_enabled", state, "revision_conflict")
-	f.invoke(t, "admin", "add_library_root", map[string]any{"path": t.TempDir()}, "invalid_library_path")
+	f.invoke(t, "admin", "add_library_root", map[string]any{"path": f.backupDir}, "invalid_library_path")
 	f.invoke(t, "admin", "add_root_exclusion", map[string]any{"root_id": added.ID, "path": t.TempDir()}, "invalid_library_path")
 	f.invoke(t, "admin", "remove_root_exclusion", map[string]any{"root_id": added.ID, "path": "../outside"}, "invalid_input")
 	f.invoke(t, "admin", "set_scan_schedule", map[string]any{"enabled": true, "hour": 24}, "validation_failed")
@@ -1111,15 +1111,15 @@ func TestPostgreSQLC9PreviewPathsAndTargetCards(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{filepath.Join(f.music, "missing"), outside, link, "/"} {
+	for _, path := range []string{filepath.Join(f.music, "missing"), f.backupDir, link, "/"} {
 		t.Run(path, func(t *testing.T) {
 			_, err := f.registry.PreviewCall(ctx, f.caller("admin"), "add_library_root", c9JSON(map[string]any{"path": path}))
 			c9Code(t, err, "invalid_library_path")
 		})
 	}
-	// 即使允许根包含 /，工具也拒绝文件系统根。
+	// 无需配置程序自用目录，工具也拒绝文件系统根。
 	registry := tool.NewRegistry()
-	for _, d := range librarytools.ConfigTools(f.scans, []string{"/"}, nil) {
+	for _, d := range librarytools.ConfigTools(f.scans, nil, nil) {
 		if err := registry.Register(d); err != nil {
 			t.Fatal(err)
 		}
@@ -1143,7 +1143,8 @@ func TestPostgreSQLC9PreviewPathsAndTargetCards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Target != rel || !strings.Contains(string(c9JSON(p.Changes)), rel) || strings.Contains(string(c9JSON(p)), f.dir) {
+		wantTarget := filepath.Join(filepath.Base(filepath.Dir(rel)), filepath.Base(rel))
+		if p.Target != wantTarget || !strings.Contains(string(c9JSON(p.Changes)), wantTarget) || strings.Contains(string(c9JSON(p)), f.dir) {
 			t.Fatalf("目录层级卡片: %+v", p)
 		}
 		targets[p.Target] = true

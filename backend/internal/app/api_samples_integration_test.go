@@ -398,18 +398,11 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	if startListing["path"] != "/" || startListing["parent"] != nil || startListing["selectable"] != false {
 		t.Fatalf("folder start must be the non-selectable filesystem root: %v", startListing)
 	}
-	startItems, ok := startListing["items"].([]any)
-	if !ok || len(startItems) != 1 {
-		t.Fatalf("folder start must contain exactly one route to the allowed root: %v", startListing)
-	}
-	realAllowedRoot, err = filepath.EvalSymlinks(application.allowedRoot)
-	if err != nil {
-		t.Fatalf("resolve allowed root for folder start assertion: %v", err)
-	}
-	firstSegment := strings.Split(strings.TrimPrefix(realAllowedRoot, string(filepath.Separator)), string(filepath.Separator))[0]
-	startItem, ok := startItems[0].(map[string]any)
-	if !ok || startItem["path"] != "/"+firstSegment || startItem["selectable"] != false {
-		t.Fatalf("folder start must list only the first path segment toward the allowed root: %v", startListing)
+	for _, value := range startListing["items"].([]any) {
+		item := value.(map[string]any)
+		if filepath.Dir(item["path"].(string)) != "/" || item["selectable"] != true {
+			t.Fatalf("folder start must list selectable top-level directories: %v", item)
+		}
 	}
 	childListing := recordFolderSample("library-folders/child", "/api/v1/library-folders?path="+url.QueryEscape(libraryA))
 	if childListing["path"] != "/music/classical-a" || childListing["parent"] != "/music" || childListing["can_go_up"] != true || childListing["registered"] != true {

@@ -26,7 +26,7 @@ The initial ownership map is a planned Core 0 contract:
 | Capability | Owns | Does not own |
 | --- | --- | --- |
 | Identity and access | setup closure, users, password verification, sessions, role decisions | frontend navigation or library policy |
-| Library and scanner | allowed-root registration use cases, filesystem observations, scan runs, parser coordination, missing reconciliation | Release merge policy or arbitrary file management |
+| Library and scanner | library root registration use cases, filesystem observations, scan runs, parser coordination, missing reconciliation | Release merge policy or arbitrary file management |
 | Release Graph | ReleaseGroup/Release/Medium/Track rules and provenance links | filesystem walking or HTTP decoding |
 | Search | basic PostgreSQL-backed query contract and result projection | authoritative catalog writes |
 | Operations | Change Set, Operation Journal, idempotency, revision and supported recovery workflows | ordinary runtime logs or Agent reasoning |

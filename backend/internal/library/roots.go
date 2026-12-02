@@ -1,37 +1,81 @@
 package library
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/pathutil"
 )
 
-// ValidatePath 把请求的目录规范化并要求它是位于某个允许根内的真实目录：绝对路径、不含目录符号链接，
-// 解析后仍在允许根之内。返回规范化路径；任何不满足的情况都返回错误，且不暴露允许根的位置。
-func ValidatePath(input string, allowedRoots []string) (string, error) {
-	clean, err := filepath.Abs(filepath.Clean(input))
+// ValidatePath 规范化待登记的绝对路径，拒绝符号链接、系统目录和与程序自用目录重叠的路径。
+func ValidatePath(input string, reservedPaths []string) (string, error) {
+	boundary, err := libraryPathBoundary(reservedPaths)
 	if err != nil {
 		return "", err
 	}
-	// Registration must not silently follow a directory symlink. The lexical
-	// path and its real path differ whenever any component is a symlink.
-	real, err := filepath.EvalSymlinks(clean)
-	if err != nil {
-		return "", err
+	return boundary.validate(input)
+}
+
+type pathBoundary struct {
+	system   []string
+	reserved []string
+}
+
+func libraryPathBoundary(reservedPaths []string) (pathBoundary, error) {
+	var boundary pathBoundary
+	for _, path := range []string{"/proc", "/sys", "/dev", "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/boot", "/run", "/app"} {
+		real, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return boundary, err
+		}
+		boundary.system = append(boundary.system, real)
 	}
-	if filepath.Clean(real) != clean {
-		return "", fmt.Errorf("directory symlink is not allowed")
+	for _, path := range reservedPaths {
+		if path == "" {
+			continue
+		}
+		real, err := pathutil.ResolveForCreate(path)
+		if err != nil {
+			return boundary, err
+		}
+		boundary.reserved = append(boundary.reserved, real)
 	}
-	info, err := os.Stat(real)
-	if err != nil || !info.IsDir() {
-		return "", fmt.Errorf("not directory")
+	return boundary, nil
+}
+
+func (b pathBoundary) validate(input string) (string, error) {
+	if !filepath.IsAbs(input) {
+		return "", errors.New("expected absolute directory path")
 	}
-	for _, allowed := range allowedRoots {
-		allowedReal, evalErr := filepath.EvalSymlinks(allowed)
-		if evalErr == nil && (real == allowedReal || strings.HasPrefix(real, allowedReal+string(filepath.Separator))) {
-			return real, nil
+	clean := filepath.Clean(input)
+	if !registeredRootAvailable(clean) || !b.permits(clean) {
+		return "", errors.New("invalid library path")
+	}
+	return clean, nil
+}
+
+func (b pathBoundary) permits(path string) bool {
+	if path == "/" {
+		return false
+	}
+	for _, system := range b.system {
+		if withinDirectory(system, path) {
+			return false
 		}
 	}
-	return "", fmt.Errorf("outside allowlist")
+	for _, reserved := range b.reserved {
+		if withinDirectory(reserved, path) || withinDirectory(path, reserved) {
+			return false
+		}
+	}
+	return true
+}
+
+func withinDirectory(parent, path string) bool {
+	return parent == path || strings.HasPrefix(path, strings.TrimSuffix(parent, "/")+"/")
 }

@@ -31,7 +31,7 @@ M2a 在既有同源会话与只读音乐源之上新增播放格式表、预检�
 - `GET|HEAD /api/v1/tracks/{id}/audio`：直出原字节，支持单范围（下一版删除）。
 - `catalog.Store.LoadTrackSource(ctx, trackID)`：公开曲目来源合同；非 `present` 与不存在统一为 `catalog.ErrTrackNotFound`。
 - `library.LoadRootLocation(ctx, querier, rootID)`：返回登记根目录与启用状态。
-- `playback.NewService(database, allowedRoots, options...)`：`WithRenderDecoders(...)` 装配已自检的解码器清单，启用 `RenderFormats` 与 `OpenForRender`；不传时格式表为空。
+- `playback.NewService(database, reservedPaths, options...)`：`WithRenderDecoders(...)` 装配已自检的解码器清单，启用 `RenderFormats` 与 `OpenForRender`；不传时格式表为空。
 - `playback.Service.Prepare(ctx, trackID)`：旧接口入口，只查直出表，返回 `Prepared{TrackID, Format, File, Size, ETag}`，调用方负责关闭文件。
 - `playback.NewLifecycleReader(file io.ReadSeeker, lifecycle context.Context) *playback.LifecycleReader`：可定位读取器，
   只因应用生命周期结束而中止读取；`Aborted() bool` 供 handler 在响应结束后判断是否记停机日志。
@@ -49,7 +49,7 @@ M2a 在既有同源会话与只读音乐源之上新增播放格式表、预检�
 安全打开顺序：
 
 1. 曲目可见且来源 `present`；读取登记 root，先检查启用状态与格式白名单。
-2. `library.ValidatePath` 核对登记目录仍被配置允许且规范路径未变。
+2. `library.ValidatePath` 核对登记目录仍符合登记规则且规范路径未变。
 3. `os.OpenRoot` 后以 `O_RDONLY|O_NONBLOCK` 打开相对路径；对已打开的句柄 `Stat`，必须是普通文件。
 4. 大小与修改时间（截到微秒）严格等于扫描记录，任一记录缺失也拒绝；再用 `ReadAt` 核对容器头。
    MP4 允许 `ftyp` 前有其他顶层 atom（最多检查 8 个）；APE 是可选 ID3v2 前缀后的 `MAC `（标签头与标签体合计最多 16 MiB，含页脚标志时再跳过 10 字节），

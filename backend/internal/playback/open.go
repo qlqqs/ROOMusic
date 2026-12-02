@@ -44,7 +44,7 @@ func sourceAudioPath(kind, relative string, cueParent *string) (string, error) {
 	return *cueParent, nil
 }
 
-// openVerified 在扫描快照核对后检查容器；rootPath 必须已经通过允许根校验。
+// openVerified 在扫描快照核对后检查容器；rootPath 必须已经通过目录安全校验。
 func openVerified(rootPath, relativePath string, expected expectedSource, kind container, trackID string) (*openedSource, error) {
 	opened, err := openScannedSource(rootPath, relativePath, expected, trackID)
 	if err != nil {

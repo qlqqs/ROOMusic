@@ -31,7 +31,7 @@
 | `backend/internal/library/parser/m4a.go`、`cue.go`、`cue_path.go` | M4A 解析区分 AAC/ALAC sample entry；CUE 解析有 `INDEX`、帧位置和引用验证 | 元数据可解析不代表浏览器可解码；`.m4a` 不是 codec 名称 |
 | `backend/internal/catalog/projection.go`、`read.go` | 详情可返回 codec、位深、采样率、声道、时长和 CUE 起止事实 | 这些 nullable 扫描观察不是当前源文件可播性的实时证明 |
 | `backend/migrations/0010_album_organization.sql`、`0011_scan_staging_and_identity.sql` 与 `scanner.go` | 已有物理/CUE 来源身份、父来源与 CUE 范围；扫描保持源只读 | `source_identity` 是身份线索，不是媒体内容摘要或派生缓存版本 |
-| `backend/internal/identity/guard.go`、`backend/internal/platform/config/config.go` | Cookie 会话由后端验证；有允许的音乐根和受管数据目录概念 | 扫描时验证过路径，不等于播放时可省略重新验证 |
+| `backend/internal/identity/guard.go`、`backend/internal/platform/config/config.go` | Cookie 会话由后端验证；区分登记的音乐根与受管数据目录 | 扫描时验证过路径，不等于播放时可省略重新验证 |
 | `deploy/smoke/current.Dockerfile` | 当前 Smoke 镜像只安装基础运行依赖，没有安装 FFmpeg | 不能将外部可执行文件假设为当前 Go 二进制或部署镜像的一部分 |
 | `.trellis/spec/guides/real-music-assets.md` | `music/` 是受保护真实资产，默认只读，测试不得依赖它 | 派生缓存不是向源目录写入的授权 |
 
@@ -70,7 +70,7 @@ FFmpeg 外部进程可作为模块化单体的媒体适配器，不必新增独�
 - 身份模块拥有会话与角色；catalog 拥有 Track 与来源事实，library 拥有根的有效性与读取约束。
   媒体用例通过窄合同消费它们，不直接依赖跨模块私有表。前端只能提交资源身份，不能提交路径、
   FFmpeg 参数、任意 URL、滤镜文本或用于执行的 codec 名称。
-- 源文件在真正打开/处理时重新验证：允许根内的正规文件、实际解析后的 containment、符号链接与
+- 源文件在真正打开/处理时重新验证：登记根内的正规文件、实际解析后的 containment、符号链接与
   替换竞态、缺失/离线/权限错误。CUE 父来源须同样验证，不能把扫描时保存的相对引用直接拼接执行。
   播放实现必须证明“检查后打开”不会造成越界；具体安全文件句柄/快照方案留待适配器设计。
 - 仅允许当前可见、来源有效且根允许读取的曲目建立传输；停用根拒绝新请求，不切断已建立传输（2026-11-03 修订）。

@@ -45,7 +45,7 @@ func newPlaybackFixture(t *testing.T) *playbackFixture {
 	}
 	fixture := &playbackFixture{database: database, allowedRoot: allowedRoot, musicRoot: musicRoot, rootID: uuid.New()}
 	fixture.exec(t, `INSERT INTO library_roots(id,path,status,revision) VALUES($1::uuid,$2,'active',1)`, fixture.rootID, musicRoot)
-	fixture.service = NewService(database, []string{allowedRoot})
+	fixture.service = NewService(database, nil)
 	return fixture
 }
 
@@ -270,8 +270,8 @@ func TestPostgreSQLPlaybackPrepareValidatesTheRegisteredRootAgainstTheAllowList(
 	fixture := newPlaybackFixture(t)
 	trackID := fixture.insertPlayableFLAC(t, "01.flac")
 
-	// 配置不再允许这个根目录（例如管理员改了 ROOMUSIC_ALLOWED_LIBRARY_ROOTS）：即使数据库里仍是 active。
-	elsewhere := NewService(fixture.database, []string{realTempDir(t)})
+	// 程序自用目录与登记根重叠：即使数据库里仍是 active。
+	elsewhere := NewService(fixture.database, []string{fixture.musicRoot})
 	requirePrepareError(t, elsewhere, trackID, ErrSourceUnavailable)
 	requirePrepareError(t, NewService(fixture.database, nil), trackID, ErrSourceUnavailable)
 
@@ -302,6 +302,6 @@ func TestPostgreSQLPlaybackReportsDatabaseFailuresAsErrDatabase(t *testing.T) {
 	if err := closed.Close(); err != nil {
 		t.Fatalf("close database handle: %v", err)
 	}
-	broken := NewService(closed, []string{fixture.allowedRoot})
+	broken := NewService(closed, nil)
 	requirePrepareError(t, broken, trackID, ErrDatabase)
 }

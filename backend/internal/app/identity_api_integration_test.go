@@ -798,10 +798,9 @@ func newAllowedOriginsIntegrationTestApplication(t *testing.T) *integrationTestA
 	root, data := t.TempDir(), t.TempDir()
 	lifecycle, stop := context.WithCancel(context.Background())
 	application := New(lifecycle, config.Server{
-		OriginMode:          config.OriginModeAllowList,
-		AllowedOrigins:      []string{"http://192.168.50.206:8080", "https://music.example.com"},
-		AllowedLibraryRoots: []string{root},
-		DataDirectory:       data,
+		OriginMode:     config.OriginModeAllowList,
+		AllowedOrigins: []string{"http://192.168.50.206:8080", "https://music.example.com"},
+		DataDirectory:  data,
 	}, database, testFrontend(), slog.New(slog.NewTextHandler(io.Discard, nil)), func(settings *options) {
 		settings.pauseCatalogMaintenance = true
 		settings.disableProgram = true
@@ -960,10 +959,9 @@ func newSameHostIntegrationTestApplication(t *testing.T) *integrationTestApplica
 	root, data := t.TempDir(), t.TempDir()
 	lifecycle, stop := context.WithCancel(context.Background())
 	application := New(lifecycle, config.Server{
-		Environment:         "production",
-		OriginMode:          config.OriginModeSameHost,
-		AllowedLibraryRoots: []string{root},
-		DataDirectory:       data,
+		Environment:   "production",
+		OriginMode:    config.OriginModeSameHost,
+		DataDirectory: data,
 	}, database, testFrontend(), slog.New(slog.NewTextHandler(io.Discard, nil)), func(settings *options) {
 		settings.pauseCatalogMaintenance = true
 		settings.disableProgram = true

@@ -15,7 +15,7 @@
     “12 个字符”而规则按字节~~（另有过长密码在 bcrypt 处变成 500）、~~`PATCH /users/{id}` 与撤销会话对格式不对的 ID 返回 503，撤销
     未知用户也返回 200~~：F3 已修复，见 [身份与成员合同](./identity-contracts.md)。
   - ~~401 信封的 message 与角色无关~~：F3 起统一为“需要登录”。
-  - 没有查询允许根目录的接口，新增目录只能手输服务器上的绝对路径。
+  - 最初只能手输目录；目前可从文件系统根逐层浏览，见[目录浏览合同](./library-folder-contracts.md)。
   - ~~`httpserver.Frontend` 不设缓存头；`/assets/`、`/licenses/` 这类目录路径会返回目录列表；封面缓存头 `private, max-age=86400`~~：
     F3 已修复，见 [Core 0 运行合同](./core0-runtime-contracts.md) 的“HTTP 缓存”。
 - ~~M1b 真实接口冒烟（2026-10-03，见任务 `09-28-classical-m1b-album-browsing` 的 `research/real-api-smoke.md`）发现的封面发现缺口~~：

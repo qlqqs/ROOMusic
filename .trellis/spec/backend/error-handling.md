@@ -40,7 +40,7 @@ persisted scan diagnostics, not reasons to fail the entire REST request.
 
 - `scan_running`：`409` / “正在扫描，稍后再试”，表示改路径事务未取得扫描协调锁；不写操作记录、不占用幂等键。
 - `path_already_registered`：`409` / “这个文件夹已经添加过了”，包括其他停用根占用新路径；不回显冲突路径。当前根的同路径请求不属于该错误。
-- 改路径 `ValidatePath` 失败统一为 `400 invalid_library_path` / “目录不在允许的音乐根目录内”，与新增目录一致；不进入幂等流程，不回显允许根或操作系统错误。
+- 改路径 `ValidatePath` 失败统一为 `400 invalid_library_path` / “目录不在允许的音乐根目录内”，与新增目录一致；不进入幂等流程，不回显排除列表或操作系统错误。
 - 并发 `StartScan` 因改路径持锁而无法取得锁且读不到活动扫描时，仍为 `503 scan_coordination_unavailable`，不能与改路径入口的 `409 scan_running` 混用。
 
 改路径操作记录的绝对路径仅保存在库内 `before_state` / `after_state`，成功响应、回放响应、操作记录列表及错误均不得返回；下文目录浏览的管理员成功响应例外不扩展到改路径接口。

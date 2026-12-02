@@ -25,7 +25,6 @@ services:
       ROOMUSIC_DATABASE_URL: "postgres://roomusic@127.0.0.1:${ROOMUSIC_DB_PORT:-55439}/roomusic?sslmode=disable"
       ROOMUSIC_DB_PASSWORD_FILE: /run/secrets/postgres_password
       ROOMUSIC_ALLOWED_ORIGINS: "${ROOMUSIC_ALLOWED_ORIGINS:-}"
-      ROOMUSIC_ALLOWED_LIBRARY_ROOTS: /music
       ROOMUSIC_SCAN_WORKERS: "${ROOMUSIC_SCAN_WORKERS:-4}"
       ROOMUSIC_DATA_DIR: /data
       ROOMUSIC_BACKUP_DIR: /backups

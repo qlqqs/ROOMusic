@@ -48,7 +48,7 @@ M5 新增全根预计数、逐根加权进度与事务内变更记账；候选/�
   路由 root ID 格式错误返回 `400 invalid_id`，不进入幂等流程。只有成功的操作写记录，失败的
   尝试不占用幂等键。2026-09-29 起指纹含目标；此前记录的停用/恢复键不做兼容，升级后重试
   返回 `409 idempotency_conflict`（开发阶段裁决，见 F2 任务）。
-- 改路径操作类型为 `relocate`，复用 `library.ValidatePath`（Abs + Clean、真实目录、允许根内、任一层不得为符号链接）。处理顺序固定为：
+- 改路径操作类型为 `relocate`，复用 `library.ValidatePath`（绝对路径、Clean、真实目录、排除系统目录和与程序自用目录重叠的路径、任一层不得为符号链接）。处理顺序固定为：
   同源 → 管理员 → 路由 ID → 幂等键 → 解码/参数校验 → `ValidatePath` → `beginRootOperation`（键锁及回放检查）
   → `library.TryLockScanCoordination(ctx, tx)` → `SELECT … FOR UPDATE` 锁目录行 → revision 校验 → 新路径冲突检查 → 更新与记录 → 提交。
   回放先于扫描锁探测，不因后来开始的扫描改报 `scan_running`；入口参数与路径校验仍先执行。

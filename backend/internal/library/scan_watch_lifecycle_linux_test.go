@@ -98,8 +98,7 @@ func TestPostgreSQLDirectoryWatchLifecycle(t *testing.T) {
 		root := registeredRoot{Path: filepath.Join(f.allowedRoot, "Local")}
 		directoryOK(t, os.MkdirAll(filepath.Join(root.Path, "Continuous"), 0o755))
 		directoryOK(t, os.Mkdir(filepath.Join(root.Path, "Interrupted"), 0o755))
-		allowed := []string{f.allowedRoot}
-		added, err := s.AddRoot(ctx, op("add"), root.Path, allowed)
+		added, err := s.AddRoot(ctx, op("add"), root.Path, nil)
 		directoryOK(t, err)
 		var created RootInfo
 		directoryOK(t, json.Unmarshal(added.Response, &created))
@@ -225,7 +224,7 @@ func TestPostgreSQLDirectoryWatchLifecycle(t *testing.T) {
 			AND source_status='present' AND source_size=$2`, 1, root.ID, oldSize+3)
 
 		beforeExclusion := currentDirectoryWatch(s, root.ID)
-		_, err = s.AddExclusion(ctx, op("exclude"), root.ID, exclusion, allowed)
+		_, err = s.AddExclusion(ctx, op("exclude"), root.ID, exclusion, nil)
 		directoryOK(t, err)
 		directoryOK(t, s.refreshWatches(ctx))
 		requireWatchMode(t, s, root.ID, "realtime")
@@ -259,7 +258,7 @@ func TestPostgreSQLDirectoryWatchLifecycle(t *testing.T) {
 		}
 		replacement := filepath.Join(f.allowedRoot, "Replacement")
 		directoryOK(t, os.Mkdir(replacement, 0o755))
-		_, err = s.RelocateRoot(ctx, op("relocate"), root.ID, 2, replacement, allowed)
+		_, err = s.RelocateRoot(ctx, op("relocate"), root.ID, 2, replacement, nil)
 		directoryOK(t, err)
 		_, err = s.RestoreRoot(ctx, op("restore"), root.ID, 3)
 		directoryOK(t, err)

@@ -36,20 +36,20 @@ type analysisRunner interface {
 
 // AnalysisWorker 顺序分析 catalog 提供的曲目快照；一个 worker 最多运行一个 ffmpeg。
 type AnalysisWorker struct {
-	store      *catalog.Store
-	database   catalog.Queryer
-	roots      []string
-	analyzer   analysisRunner
-	activeScan func(context.Context) (bool, error)
-	logger     *slog.Logger
-	mu         sync.RWMutex
-	state      string
+	store         *catalog.Store
+	database      catalog.Queryer
+	reservedPaths []string
+	analyzer      analysisRunner
+	activeScan    func(context.Context) (bool, error)
+	logger        *slog.Logger
+	mu            sync.RWMutex
+	state         string
 }
 
 // NewAnalysisWorker 装配后台单线程分析工作者。
-func NewAnalysisWorker(database catalog.Queryer, allowedRoots []string, analyzer analysisRunner,
+func NewAnalysisWorker(database catalog.Queryer, reservedPaths []string, analyzer analysisRunner,
 	activeScan func(context.Context) (bool, error), logger *slog.Logger) *AnalysisWorker {
-	return &AnalysisWorker{store: catalog.NewStore(database), database: database, roots: allowedRoots, analyzer: analyzer,
+	return &AnalysisWorker{store: catalog.NewStore(database), database: database, reservedPaths: reservedPaths, analyzer: analyzer,
 		activeScan: activeScan, logger: logger, state: "idle"}
 }
 
@@ -154,7 +154,7 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 }
 
 func (w *AnalysisWorker) analyze(ctx context.Context, candidate catalog.TrackAnalysisCandidate) (catalog.TrackAnalysisResult, error) {
-	file, err := openAnalysisSource(ctx, w.database, w.roots, candidate)
+	file, err := openAnalysisSource(ctx, w.database, w.reservedPaths, candidate)
 	if err != nil {
 		if errors.Is(err, errAnalysisDatabase) {
 			return catalog.TrackAnalysisResult{}, err
@@ -183,7 +183,7 @@ func (w *AnalysisWorker) analyze(ctx context.Context, candidate catalog.TrackAna
 		DurationMS: result.DurationMS, LeadingSilenceMS: result.LeadingSilenceMS, TrailingSilenceMS: result.TrailingSilenceMS, Waveform: result.Waveform}, nil
 }
 
-func openAnalysisSource(ctx context.Context, database catalog.Queryer, roots []string, catalogCandidate catalog.TrackAnalysisCandidate) (*os.File, error) {
+func openAnalysisSource(ctx context.Context, database catalog.Queryer, reservedPaths []string, catalogCandidate catalog.TrackAnalysisCandidate) (*os.File, error) {
 	location, err := library.LoadRootLocation(ctx, database, catalogCandidate.RootID)
 	if errors.Is(err, library.ErrRootNotFound) || (err == nil && !location.Active) {
 		return nil, fmt.Errorf("%w: root unavailable", errAnalysisSourceUnavailable)
@@ -191,9 +191,9 @@ func openAnalysisSource(ctx context.Context, database catalog.Queryer, roots []s
 	if err != nil {
 		return nil, fmt.Errorf("%w: load root: %w", errAnalysisDatabase, err)
 	}
-	rootPath, err := library.ValidatePath(location.Path, roots)
+	rootPath, err := library.ValidatePath(location.Path, reservedPaths)
 	if err != nil || rootPath != location.Path {
-		return nil, fmt.Errorf("%w: root is outside allowed roots", errAnalysisSourceUnavailable)
+		return nil, fmt.Errorf("%w: root is not a permitted directory", errAnalysisSourceUnavailable)
 	}
 	relative, err := sourceAudioPath(catalogCandidate.SourceKind, catalogCandidate.RelativePath, catalogCandidate.CueParentRelativePath)
 	var opened *openedSource

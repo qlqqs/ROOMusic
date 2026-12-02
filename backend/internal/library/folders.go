@@ -4,12 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"unicode/utf8"
 )
 
-// FolderItem 是可浏览的目录；Selectable 表示是否位于允许根内，Registered 由传输层补齐。
+// FolderItem 是可浏览的目录；Selectable 表示是否可登记，Registered 由传输层补齐。
 type FolderItem struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
@@ -28,61 +27,37 @@ type FolderListing struct {
 	Items      []FolderItem `json:"items"`
 }
 
-// ListFolders 只读列举允许根内的直接子目录，或通往允许根的上层路径，不访问数据库。
-// input 为空时从文件系统根目录起步；非空时必须是规范绝对路径。
-func ListFolders(input string, allowedRoots []string, limit int) (FolderListing, error) {
+// ListFolders 从文件系统根开始浏览；首层只显示用户挂载所在的顶层目录。
+func ListFolders(input string, reservedPaths []string, limit int) (FolderListing, error) {
 	if input == "" {
 		input = "/"
 	}
 	if !filepath.IsAbs(input) || input != filepath.Clean(input) {
 		return FolderListing{}, errors.New("打不开这个文件夹")
 	}
-
-	roots := folderRoots(allowedRoots)
-	if len(roots) == 0 {
-		return FolderListing{}, errors.New("打不开这个文件夹")
+	boundary, err := libraryPathBoundary(reservedPaths)
+	if err != nil {
+		return FolderListing{}, err
 	}
-	listing := FolderListing{Path: input, Items: []FolderItem{}}
-	if current, err := ValidatePath(input, allowedRoots); err == nil {
-		return listFoldersAt(current, limit)
-	}
-
-	prefix := strings.TrimSuffix(input, "/") + "/"
-	rootSet := make(map[string]bool, len(roots))
-	itemByPath := make(map[string]FolderItem, len(roots))
-	for _, root := range roots {
-		rootSet[root] = true
-		if root == input || !strings.HasPrefix(root, prefix) {
-			continue
+	var mounted map[string]bool
+	if input == "/" {
+		data, err := os.ReadFile("/proc/self/mountinfo")
+		if err == nil {
+			mounted = mountedTopDirectories(string(data))
 		}
-		name := strings.SplitN(strings.TrimPrefix(root, prefix), "/", 2)[0]
-		path := prefix + name
-		itemByPath[path] = FolderItem{Name: name, Path: path}
+	} else if _, err := boundary.validate(input); err != nil {
+		return FolderListing{}, err
 	}
-	if len(itemByPath) == 0 {
-		return FolderListing{}, errors.New("打不开这个文件夹")
-	}
-	parent := filepath.Dir(input)
-	if input != "/" {
-		listing.Parent = &parent
-		listing.CanGoUp = true
-	}
-	paths := make([]string, 0, len(itemByPath))
-	for path := range itemByPath {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
-	for _, path := range paths {
-		item := itemByPath[path]
-		item.Selectable = rootSet[path]
-		listing.Items = append(listing.Items, item)
-	}
-	return listing, nil
+	return listFoldersAt(input, limit, boundary, mounted)
 }
 
 // ListFoldersWithin 只浏览登记根本身及其子目录，不允许向根外导航或选择根本身。
-func ListFoldersWithin(input, rootPath string, allowedRoots []string, limit int) (FolderListing, error) {
-	root, err := ValidatePath(rootPath, allowedRoots)
+func ListFoldersWithin(input, rootPath string, reservedPaths []string, limit int) (FolderListing, error) {
+	boundary, err := libraryPathBoundary(reservedPaths)
+	if err != nil {
+		return FolderListing{}, err
+	}
+	root, err := boundary.validate(rootPath)
 	if err != nil {
 		return FolderListing{}, err
 	}
@@ -92,14 +67,14 @@ func ListFoldersWithin(input, rootPath string, allowedRoots []string, limit int)
 	if !filepath.IsAbs(input) || input != filepath.Clean(input) {
 		return FolderListing{}, errors.New("打不开这个文件夹")
 	}
-	current, err := ValidatePath(input, allowedRoots)
+	current, err := boundary.validate(input)
 	if err != nil {
 		return FolderListing{}, err
 	}
 	if _, err := relativePathWithinRoot(root, current); err != nil {
 		return FolderListing{}, err
 	}
-	listing, err := listFoldersAt(current, limit)
+	listing, err := listFoldersAt(current, limit, boundary, nil)
 	if err != nil {
 		return FolderListing{}, err
 	}
@@ -111,8 +86,8 @@ func ListFoldersWithin(input, rootPath string, allowedRoots []string, limit int)
 	return listing, nil
 }
 
-func listFoldersAt(current string, limit int) (FolderListing, error) {
-	listing := FolderListing{Path: current, Selectable: true, Items: []FolderItem{}}
+func listFoldersAt(current string, limit int, boundary pathBoundary, mounted map[string]bool) (FolderListing, error) {
+	listing := FolderListing{Path: current, Selectable: current != "/", Items: []FolderItem{}}
 	if current != "/" {
 		parent := filepath.Dir(current)
 		listing.Parent = &parent
@@ -127,31 +102,42 @@ func listFoldersAt(current string, limit int) (FolderListing, error) {
 		if !entry.Type().IsDir() || strings.HasPrefix(name, ".") || !utf8.ValidString(name) {
 			continue
 		}
+		path := filepath.Join(current, name)
+		if !boundary.permits(path) || (mounted != nil && !mounted[name]) {
+			continue
+		}
 		if len(listing.Items) >= limit {
 			listing.Truncated = true
 			break
 		}
 		listing.Items = append(listing.Items, FolderItem{
-			Name: name, Path: filepath.Join(current, name), Selectable: true,
+			Name: name, Path: path, Selectable: true,
 		})
 	}
 	return listing, nil
 }
 
-func folderRoots(allowedRoots []string) []string {
-	roots := []string{}
-	seen := make(map[string]bool, len(allowedRoots))
-	for _, allowed := range allowedRoots {
-		real, err := filepath.EvalSymlinks(allowed)
-		if err != nil {
+// mountinfo 的分隔符是 ASCII 空格；内核用八进制转义挂载点名称中的空白与反斜杠。
+func mountedTopDirectories(data string) map[string]bool {
+	mounted := make(map[string]bool)
+	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+	for line := range strings.SplitSeq(data, "\n") {
+		left, right, ok := strings.Cut(line, " - ")
+		if !ok {
 			continue
 		}
-		info, err := os.Stat(real)
-		if err != nil || !info.IsDir() || seen[real] {
+		fsType, _, _ := strings.Cut(right, " ")
+		switch fsType {
+		case "proc", "sysfs", "tmpfs", "ramfs", "devtmpfs", "devpts", "mqueue", "cgroup", "cgroup2", "overlay",
+			"securityfs", "debugfs", "tracefs", "configfs", "pstore", "bpf", "fusectl", "hugetlbfs", "autofs", "nsfs", "binfmt_misc":
 			continue
 		}
-		seen[real] = true
-		roots = append(roots, real)
+		fields := strings.SplitN(left, " ", 6)
+		if len(fields) < 6 || fields[4] == "/" {
+			continue
+		}
+		top, _, _ := strings.Cut(strings.TrimPrefix(fields[4], "/"), "/")
+		mounted[unescape.Replace(top)] = true
 	}
-	return roots
+	return mounted
 }

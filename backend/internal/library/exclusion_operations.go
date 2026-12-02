@@ -13,8 +13,8 @@ import (
 const maxRootExclusions = 100
 
 // AddExclusion 校验真实子目录并添加排除项；已有项仍记录成功收据。
-func (service *Service) AddExclusion(ctx context.Context, operation RootOperation, id, path string, allowedRoots []string) (RootOperationResult, error) {
-	return service.changeExclusion(ctx, operation, id, path, allowedRoots, false)
+func (service *Service) AddExclusion(ctx context.Context, operation RootOperation, id, path string, reservedPaths []string) (RootOperationResult, error) {
+	return service.changeExclusion(ctx, operation, id, path, reservedPaths, false)
 }
 
 // RemoveExclusion 移除相对路径排除项，不要求对应目录仍然存在。
@@ -22,7 +22,7 @@ func (service *Service) RemoveExclusion(ctx context.Context, operation RootOpera
 	return service.changeExclusion(ctx, operation, id, path, nil, true)
 }
 
-func (service *Service) changeExclusion(ctx context.Context, operation RootOperation, id, path string, allowedRoots []string, remove bool) (RootOperationResult, error) {
+func (service *Service) changeExclusion(ctx context.Context, operation RootOperation, id, path string, reservedPaths []string, remove bool) (RootOperationResult, error) {
 
 	if !uuid.Valid(id) {
 		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效"}
@@ -54,7 +54,7 @@ func (service *Service) changeExclusion(ctx context.Context, operation RootOpera
 	}
 	relativePath := path
 	if !remove {
-		relativePath, err = ValidateExclusionPath(path, rootPath, allowedRoots)
+		relativePath, err = ValidateExclusionPath(path, rootPath, reservedPaths)
 		if err != nil {
 			return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "打不开这个文件夹", Err: err}
 		}

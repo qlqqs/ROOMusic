@@ -171,8 +171,7 @@ func newTrialTestDB(t *testing.T) *trialTestDB {
 	requireFillTrial(t, err)
 	t.Cleanup(func() { requireFillTrial(t, os.RemoveAll(data)) })
 	t.Setenv("ROOMUSIC_DATA_DIR", data)
-	root := filepath.Join(data, "music")
-	requireFillTrial(t, os.Mkdir(root, 0700))
+	root := t.TempDir()
 	f := &trialTestDB{db: db, actor: uuid.New(), root: uuid.New(), run: uuid.New(), data: data}
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireFillTrial(t, err)
@@ -187,7 +186,7 @@ func newTrialTestDB(t *testing.T) *trialTestDB {
 	requireFillTrial(t, app.InitializeCatalog(t.Context(), db))
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	application, err := app.Open(ctx, config.Server{DataDirectory: data, AllowedLibraryRoots: []string{root}, UpstreamMockURL: upstream.URL}, db, frontendSub(), nil,
+	application, err := app.Open(ctx, config.Server{DataDirectory: data, UpstreamMockURL: upstream.URL}, db, frontendSub(), nil,
 		app.WithCurationProgram(false, program.Options{}), app.WithCurationModel(false, model.Options{}))
 	requireFillTrial(t, err)
 	t.Cleanup(func() {

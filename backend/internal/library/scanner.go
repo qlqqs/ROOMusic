@@ -1,4 +1,4 @@
-// Package library 拥有目录与扫描能力：允许根内路径校验、只读来源发现、扫描运行与取消、把观察交给 catalog 暂存、
+// Package library 拥有目录与扫描能力：登记目录路径校验、只读来源发现、扫描运行与取消、把观察交给 catalog 暂存、
 // 诊断、中断恢复与仅在完整成功后才执行的 missing 对账。它不含 HTTP，也从不写音乐库。
 package library
 

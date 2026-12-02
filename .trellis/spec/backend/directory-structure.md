@@ -98,7 +98,7 @@ C2 的 B3 已将治理实现移到 `catalog/governance`，其 `Store` 经 `NewSt
 
 - `identity` owns initialization closure, users, password verification, sessions,
   revocation, and admin/user authorization decisions.
-- `library` owns allowed-root registration workflows, read-only source
+- `library` owns library root registration workflows, read-only source
   discovery, parsers, scan runs, diagnostics, and missing-source reconciliation.
 - `catalog` 核心拥有 ReleaseGroup、Release、Medium、Track 的读取投影与字段来源读取、有效值视图 `release_effective` 的读取、
   组的生效默认版本与版本对比读取。`fields.go` 保存修正字段词表与修正意图读取；“需要关注”的三类表达式由
@@ -164,6 +164,8 @@ clearly named application service, not a circular callback chain.
 依赖方向由 `internal/app/dependency_rules_test.go` 强制：它读取每个 `internal/` 包的导入，要求
 每个包在 `packageRules` 中声明允许依赖的内部包，以及是否可以使用 `net/http`（能力核心 `catalog`、
 `library`、`parser` 不可以）。新增包必须先声明规则，测试才会通过；CI 的 `go test ./...` 会运行它。
+
+`platform/pathutil` 只依赖标准库；`app` 和 `library` 共用其对尚未创建目录的真实路径解析。
 
 `platform/workpool` 是只依赖标准库的机制包；`library` 与 `catalog/ingest` 可导入，不能把解析、诊断或 SQL 放入池实现。
 

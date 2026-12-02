@@ -106,10 +106,10 @@ func filepathBase(path string) string {
 	return path
 }
 
-// AddRoot 校验允许根并登记目录，与幂等收据在同一事务提交。
-func (service *Service) AddRoot(ctx context.Context, operation RootOperation, path string, allowedRoots []string) (RootOperationResult, error) {
+// AddRoot 校验并登记曲库目录，与幂等收据在同一事务提交。
+func (service *Service) AddRoot(ctx context.Context, operation RootOperation, path string, reservedPaths []string) (RootOperationResult, error) {
 	key := strings.TrimSpace(operation.IdempotencyKey)
-	safePath, err := ValidatePath(path, allowedRoots)
+	safePath, err := ValidatePath(path, reservedPaths)
 	if err != nil {
 		return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内", Err: err}
 	}
@@ -241,7 +241,7 @@ func (service *Service) RestoreRoot(ctx context.Context, operation RootOperation
 }
 
 // RelocateRoot 沿用目录操作的校验、事务与幂等收据。
-func (service *Service) RelocateRoot(ctx context.Context, operation RootOperation, id string, expectedRevision int64, path string, allowedRoots []string) (RootOperationResult, error) {
+func (service *Service) RelocateRoot(ctx context.Context, operation RootOperation, id string, expectedRevision int64, path string, reservedPaths []string) (RootOperationResult, error) {
 	key := strings.TrimSpace(operation.IdempotencyKey)
 	if !uuid.Valid(id) {
 		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效"}
@@ -253,7 +253,7 @@ func (service *Service) RelocateRoot(ctx context.Context, operation RootOperatio
 	if path == "" || expectedRevision < 1 {
 		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "路径或 revision 无效"}
 	}
-	safePath, err := ValidatePath(path, allowedRoots)
+	safePath, err := ValidatePath(path, reservedPaths)
 	if err != nil {
 		return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内", Err: err}
 	}

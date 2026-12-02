@@ -121,7 +121,7 @@ func TestPostgreSQLCurationReadOnlyMusicTree(t *testing.T) {
 	id := programString(t, app, `SELECT id FROM releases WHERE relative_directory='合成正式专辑'`)
 	other := programString(t, app, `SELECT id FROM releases WHERE relative_directory='第二版'`)
 	track, _ := externalTrack(t, app, id)
-	prints := playback.NewFingerprints(app.database, []string{app.allowedRoot}, tool, slog.Default())
+	prints := playback.NewFingerprints(app.database, nil, tool, slog.Default())
 	print, status, err := prints.Fingerprint(t.Context(), track)
 	if err != nil || status != playback.FingerprintOK || print.Value == "" || print.DurationSeconds != 12 {
 		t.Fatalf("指纹状态 %v，时长 %d，错误 %v", status, print.DurationSeconds, err)

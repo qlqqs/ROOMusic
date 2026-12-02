@@ -8,11 +8,11 @@ import (
 )
 
 // ValidateExclusionPath 校验真实子目录，并返回适合保存的斜杠分隔相对路径。
-func ValidateExclusionPath(input, rootPath string, allowedRoots []string) (string, error) {
+func ValidateExclusionPath(input, rootPath string, reservedPaths []string) (string, error) {
 	if !filepath.IsAbs(input) || input != filepath.Clean(input) {
 		return "", errors.New("打不开这个文件夹")
 	}
-	validated, err := ValidatePath(input, allowedRoots)
+	validated, err := ValidatePath(input, reservedPaths)
 	if err != nil {
 		return "", err
 	}

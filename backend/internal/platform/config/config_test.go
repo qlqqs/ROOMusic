@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,13 +11,34 @@ import (
 func setRequired(t *testing.T) {
 	t.Helper()
 	t.Setenv("ROOMUSIC_DATABASE_URL", "postgres://example.invalid/roomusic")
-	t.Setenv("ROOMUSIC_ALLOWED_LIBRARY_ROOTS", "/music")
+
 	t.Setenv("ROOMUSIC_ENV", "development")
 	t.Setenv("ROOMUSIC_ALLOWED_ORIGINS", "")
 	t.Setenv("ROOMUSIC_SECURE_COOKIES", "")
 	t.Setenv("ROOMUSIC_PUBLIC_URL", "")
 	t.Setenv("ROOMUSIC_FFMPEG_PATH", "")
 	t.Setenv("ROOMUSIC_AUDIO_ANALYSIS", "")
+}
+
+func TestLoadIgnoresLegacyAllowedLibraryRoots(t *testing.T) {
+	setRequired(t)
+	const name = "ROOMUSIC_ALLOWED_LIBRARY_ROOTS"
+	t.Setenv(name, "")
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+	without, err := Load()
+	if err != nil {
+		t.Fatalf("Load with %s unset: %v", name, err)
+	}
+	t.Setenv(name, "/legacy/music,relative/path")
+	with, err := Load()
+	if err != nil {
+		t.Fatalf("Load with %s set: %v", name, err)
+	}
+	if !reflect.DeepEqual(with, without) {
+		t.Fatalf("Load changed settings when %s was set", name)
+	}
 }
 
 func TestLoadUsesTheFFmpegDefault(t *testing.T) {

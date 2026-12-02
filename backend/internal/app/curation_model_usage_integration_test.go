@@ -120,7 +120,7 @@ func TestPostgreSQLCurationModelRestartRecovery(t *testing.T) {
 	f.application.shutdown()
 	requireCurationOK(t, f.application.app.WaitForCurationProgram(t.Context()))
 	ctx, stop := context.WithCancel(t.Context())
-	cfg := config.Server{AllowedLibraryRoots: []string{f.application.allowedRoot}, DataDirectory: f.application.dataDirectory}
+	cfg := config.Server{DataDirectory: f.application.dataDirectory}
 	app := New(ctx, cfg, f.application.database, testFrontend(), slog.New(slog.NewTextHandler(io.Discard, nil)), func(o *options) { o.pauseCatalogMaintenance = true; o.disableProgram = true }, WithCurationModel(true, model.Options{Now: newProgramClock().options().Now, PollInterval: 20 * time.Millisecond}))
 	t.Cleanup(func() {
 		stop()

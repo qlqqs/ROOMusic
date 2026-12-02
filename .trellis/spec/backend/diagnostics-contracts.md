@@ -17,6 +17,8 @@
 若 `SystemStatus` 返回请求上下文错误，返回 `503 diagnostics_unavailable`，消息为“暂时无法读取诊断信息”。
 导出复用管家的脱敏结果，仅含诊断字段、固定消息和分类错误。字段白名单及凭据、路径、自由日志正文的处理见[日志规范](./logging-guidelines.md)。
 
+日志环的文本字段使用统一的路径脱敏规则，音乐文件的绝对路径在入环前替换为 `[redacted]`。
+
 ## 已登录用户上报页面报错
 
 `POST /api/v1/diagnostics/client-errors` 先通过 `RequireSameOrigin` 校验来源，再验证已登录用户。

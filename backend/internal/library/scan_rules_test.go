@@ -22,7 +22,7 @@ func TestValidateLibraryPathEnforcesRealContainment(t *testing.T) {
 		}
 	}
 
-	validatedPath, err := ValidatePath(registeredDirectory, []string{allowedRoot})
+	validatedPath, err := ValidatePath(registeredDirectory, []string{outsideDirectory})
 	if err != nil {
 		t.Fatalf("validate contained directory: %v", err)
 	}
@@ -30,18 +30,18 @@ func TestValidateLibraryPathEnforcesRealContainment(t *testing.T) {
 		t.Fatalf("expected canonical directory %q, got %q", registeredDirectory, validatedPath)
 	}
 
-	if _, err := ValidatePath(filepath.Join(allowedRoot, "..", filepath.Base(outsideDirectory)), []string{allowedRoot}); err == nil {
-		t.Fatal("path traversal outside the allowed root was accepted")
+	if _, err := ValidatePath(filepath.Join(allowedRoot, "..", filepath.Base(outsideDirectory)), []string{outsideDirectory}); err == nil {
+		t.Fatal("path traversal into a reserved directory was accepted")
 	}
-	if _, err := ValidatePath(outsideDirectory, []string{allowedRoot}); err == nil {
-		t.Fatal("prefix-collision directory outside the allowed root was accepted")
+	if _, err := ValidatePath(outsideDirectory, []string{outsideDirectory}); err == nil {
+		t.Fatal("reserved directory was accepted")
 	}
 
 	directoryLink := filepath.Join(allowedRoot, "linked-collection")
 	if err := os.Symlink(registeredDirectory, directoryLink); err != nil {
 		t.Fatalf("create directory symlink: %v", err)
 	}
-	if _, err := ValidatePath(directoryLink, []string{allowedRoot}); err == nil {
+	if _, err := ValidatePath(directoryLink, []string{outsideDirectory}); err == nil {
 		t.Fatal("directory symlink registration was accepted")
 	}
 }

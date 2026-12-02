@@ -36,3 +36,26 @@ func LoadRootLocation(ctx context.Context, querier RootQuerier, rootID string) (
 	location.Active = status == "active"
 	return location, nil
 }
+
+type RegisteredLocation struct {
+	ID string
+	RootLocation
+}
+
+// ListRootLocations 读取所有已登记目录，包含停用目录，供启动清理及诊断使用。
+func (service *Service) ListRootLocations(ctx context.Context) ([]RegisteredLocation, error) {
+	rows, err := service.database.QueryContext(ctx, "SELECT id::text,path,status='active' FROM library_roots ORDER BY path")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var locations []RegisteredLocation
+	for rows.Next() {
+		var root RegisteredLocation
+		if err := rows.Scan(&root.ID, &root.Path, &root.Active); err != nil {
+			return nil, err
+		}
+		locations = append(locations, root)
+	}
+	return locations, rows.Err()
+}

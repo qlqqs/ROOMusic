@@ -24,12 +24,11 @@
 - 新工具入口：`diagnostics/stewardtools.StewardTools(service)`、`backup/stewardtools.StewardTools(service,db,logger)`、
   `identity/stewardtools.StewardTools(db,logger)`、`playback/stewardtools.StewardTools(service,catalogStore,progress)`、
   `dspsettings/stewardtools.StewardTools(service,zonesService,logger)`。
-- 已有工具包新增 `library/stewardtools.ConfigTools(service,allowedRoots,logger)` 和
+- 已有工具包新增 `library/stewardtools.ConfigTools(service,reservedPaths,logger)` 和
   `zones/stewardtools.SettingsTools(service,logger)`，不重复已有扫描/播放工具。
-- `cmd/roomusic/main.go` 在建立 logger 时包上 Handler；配置加载后注入数据、备份与允许音乐根。
+- `cmd/roomusic/main.go` 在建立 logger 时包上 Handler，配置加载后向日志环传入数据和备份目录。
   `app.WithDiagnostics(logs,startedAt)` 将同一环传入应用。`app.New` 在分析工作者与进度服务装配后注册管家。
-- `app/diagnostics.go` 通过 `library.ListRoots`、`LoadRootLocation` 获取音乐目录，通过 `catalog.ReadCatalogStats` 获取统计。
-  磁盘读取同时把已登记根加入日志脱敏根；最长匹配根优先。
+- `app/diagnostics.go` 调用 `ListRootLocations` 读取登记目录，为启用的目录报告磁盘用量，通过 `catalog.ReadCatalogStats` 获取统计。
 - `registerSteward` 的可选 `stewardConfig` 保留旧装配测试入口；生产 `app.New` 始终传完整配置。
 
 新包的直接内部依赖（测试代理登记精确 allowlist）：
@@ -116,7 +115,7 @@
   原始规则损坏时预览 before=null；保存仍可修复规则，复用现有服务行为。
 - 目录响应的 name/path 只含目录名，excluded_paths 只含根内相对路径。输入 path 长度 1–4096，
   添加目录在 Preview 与 Execute 都调用 `library.ValidatePath`，不回显 OS 错误，且拒绝文件系统根 `/`；
-  预览目标显示相对允许根的完整层级（选最长匹配根，等于允许根时显示根名称）。排除真实校验继续由原服务负责。
+  预览显示目录末两级，顶层目录仅显示名称。排除真实校验继续由原服务负责。
   revision 为 1–9007199254740990。停用/恢复保持原状态与版本冲突语义，不添加幂等空操作。
 - mode 默认 incremental，可选 full；trigger 固定 manual。scan 复用既有 `presentScan`，root_progress 不含名称或路径。
   started=false 表示已有活动扫描，requested 表示仍在运行且已提交取消意图。
@@ -176,7 +175,7 @@
 | 未获 shared 执行许可 | approval_required；不调用业务服务 |
 | schema、UUID、时间范围、保留值、设置形状或值非法 | validation_failed |
 | 目录/成员/扫描/曲目/本人分区/本人预设不存在 | not_found |
-| 添加路径不在允许范围或排除路径校验失败 | invalid_library_path，不回显允许根或 OS 错误 |
+| 添加路径不在允许范围或排除路径校验失败 | invalid_library_path，不回显排除列表或 OS 错误 |
 | 根状态或 revision 已变化 | revision_conflict |
 | 目录同键不同参数 | idempotency_conflict |
 | 移除排除项的相对路径不合规 | invalid_input（沿用原服务） |

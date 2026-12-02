@@ -105,7 +105,7 @@ Core 0 is the smallest useful local-library loop:
 
 1. Initialize one administrator and authenticate private users with opaque,
    server-side sessions carried by secure cookie settings.
-2. Register only a configured, allowed library root or one of its descendants.
+2. 登记真实目录，排除系统目录及与程序数据、备份目录重叠的路径。
 3. Scan music read-only and parse the initial supported formats: FLAC, MP3, OGG,
    Opus, WAV, and common CUE sheets.
 4. Build a conservative, evidence-linked Release Graph and expose browse,
@@ -182,7 +182,7 @@ files.
 | GraphQL-first product API | Versioned REST | Deliver a narrow, inspectable first loop |
 | PostgreSQL + required Redis/Meilisearch | PostgreSQL-only product loop | Avoid queues and projections before a real need |
 | JWT access/refresh tokens | Opaque server-side sessions in HttpOnly cookies | Immediate revocation and no browser-readable bearer token |
-| Following directory symlinks | Do not follow directory symlinks by default; file targets must remain inside the same allowed root | Fail closed on cycles and boundary escapes |
+| Following directory symlinks | Do not follow directory symlinks by default; file targets must remain inside the same registered root | Fail closed on cycles and boundary escapes |
 | Runnable Agent and operator foundation | Mode and authority contracts only | Agent runtime begins after Core 0 |
 | Playback and file operations | Deferred | The first loop is stewardship and read-only browsing |
 

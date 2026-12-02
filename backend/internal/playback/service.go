@@ -26,16 +26,16 @@ var (
 type Service struct {
 	sources        *catalog.Store
 	database       library.RootQuerier
-	allowedRoots   []string
+	reservedPaths  []string
 	renderDecoders RenderDecoders
 }
 
 // ServiceOption 调整服务的装配。
 type ServiceOption func(*Service)
 
-// NewService 返回服务。allowedRoots 是配置允许的音乐根目录，每次打开都会重新核对登记的根目录仍在其中。
-func NewService(database catalog.Queryer, allowedRoots []string, options ...ServiceOption) *Service {
-	service := &Service{sources: catalog.NewStore(database), database: database, allowedRoots: allowedRoots}
+// NewService 返回服务。reservedPaths 是程序自用目录，每次打开都会重新验证登记根。
+func NewService(database catalog.Queryer, reservedPaths []string, options ...ServiceOption) *Service {
+	service := &Service{sources: catalog.NewStore(database), database: database, reservedPaths: reservedPaths}
 	for _, option := range options {
 		option(service)
 	}
@@ -57,7 +57,7 @@ type Prepared struct {
 type resolved struct {
 	source catalog.TrackSource
 	format Format
-	// rootPath 是已通过允许根校验的目录规范路径。
+	// rootPath 是已通过目录安全校验的目录规范路径。
 	rootPath string
 }
 
@@ -70,7 +70,7 @@ func (service *Service) deliveryFormat(source catalog.TrackSource) (Format, erro
 	return format, nil
 }
 
-// resolveFormat 共用来源、目录状态与允许根的检查顺序，由入口选择自己的格式策略。
+// resolveFormat 共用来源、目录状态与目录安全的检查顺序，由入口选择自己的格式策略。
 func (service *Service) resolveFormat(ctx context.Context, trackID string, selectFormat func(catalog.TrackSource) (Format, error)) (resolved, error) {
 	source, err := service.sources.LoadTrackSource(ctx, trackID)
 	if err != nil {
@@ -89,7 +89,7 @@ func (service *Service) resolveFormat(ctx context.Context, trackID string, selec
 	}
 	// 登记时验证过的目录在播放时必须仍是配置允许范围内的真实目录；ValidatePath 返回的规范路径必须与登记路径一致，
 	// 否则目录已被换成符号链接或移出允许范围。
-	validated, err := library.ValidatePath(location.Path, service.allowedRoots)
+	validated, err := library.ValidatePath(location.Path, service.reservedPaths)
 	if err != nil || validated != location.Path {
 		return resolved{}, fmt.Errorf("%w: root is not an allowed directory", ErrSourceUnavailable)
 	}

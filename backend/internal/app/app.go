@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -198,8 +199,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		apply(&assembly)
 	}
 	if assembly.diagnosticLogs == nil {
-		roots := append([]string{settings.DataDirectory, settings.Backup.Directory}, settings.AllowedLibraryRoots...)
-		assembly.diagnosticLogs = diagnostics.NewLogRing(roots...)
+		assembly.diagnosticLogs = diagnostics.NewLogRing(settings.ReservedLibraryPaths()...)
 	}
 	logger = slog.New(diagnostics.NewHandler(logger.Handler(), assembly.diagnosticLogs))
 	var guard *identity.Guard
@@ -215,6 +215,19 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	guard.WithLogger(logger)
 	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers)
+	if database != nil && settings.DataDirectory != "" {
+		registered, err := libraryService.ListRootLocations(lifecycle)
+		if err != nil {
+			return nil, err
+		}
+		paths := make([]string, 0, len(registered))
+		for _, root := range registered {
+			paths = append(paths, root.Path)
+		}
+		if err := RemoveLegacyMediaCache(settings, paths, logger); err != nil {
+			return nil, errors.Join(ErrLegacyMediaCache, err)
+		}
+	}
 	uploadService := upload.New(database, libraryService)
 	personalService := personal.NewService(database)
 	dspSettingsService := dspsettings.NewService(database)
@@ -343,7 +356,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		return scan != nil, err
 	}
 	if assembly.fingerprinter != nil {
-		assembly.program.Fingerprints = programFingerprints{playback.NewFingerprints(database, settings.AllowedLibraryRoots, assembly.fingerprinter, logger)}
+		assembly.program.Fingerprints = programFingerprints{playback.NewFingerprints(database, settings.ReservedLibraryPaths(), assembly.fingerprinter, logger)}
 	}
 	sourceGate = curation.NewSources(database,
 		curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: matchMusic, Recordings: matchMusic, Artists: matchMusic, ArtistLinks: music},
@@ -433,7 +446,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	reverter := curation.NewReverter(database, operationKinds...)
 	curationWriter.WithReverter(reverter)
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))
-	libraryapi.New(database, guard, libraryService, settings.AllowedLibraryRoots, logger).Register(mux)
+	libraryapi.New(database, guard, libraryService, settings.ReservedLibraryPaths(), logger).Register(mux)
 	libraryapi.RegisterUploads(mux, uploadService, guard)
 	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
 	// 受治理操作的撤销与展示：每种操作类型的能力由拥有对应业务表的包提供，operations/httpapi 不导入业务包。
@@ -441,7 +454,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	var analysisWorker *playback.AnalysisWorker
 	analysisDone := make(chan struct{})
 	if database != nil && assembly.analysis != nil {
-		analysisWorker = playback.NewAnalysisWorker(database, settings.AllowedLibraryRoots, assembly.analysis, scanRunning, logger)
+		analysisWorker = playback.NewAnalysisWorker(database, settings.ReservedLibraryPaths(), assembly.analysis, scanRunning, logger)
 		go func() { defer close(analysisDone); analysisWorker.Run(lifecycle) }()
 	} else {
 		close(analysisDone)
@@ -451,7 +464,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithMatchNames(matcher.RefreshMatchNames)).Register(mux)
 	diagnosticService := newDiagnostics(database, settings, libraryService, assembly)
 	diagnosticsapi.Register(mux, guard, diagnosticService, logger)
-	supervisor, launcher := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, stewardConfig{devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, allowedRoots: settings.AllowedLibraryRoots, audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, stewardConfig{devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	if database != nil && !assembly.disableProgram {

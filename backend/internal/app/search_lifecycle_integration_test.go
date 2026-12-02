@@ -36,7 +36,7 @@ func TestPostgreSQLSearchMaintenanceLifecycleKeepsReady(t *testing.T) {
 		}
 	}()
 	life, stop := context.WithCancel(ctx)
-	application := New(life, config.Server{AllowedLibraryRoots: []string{fixture.allowedRoot}, DataDirectory: fixture.dataDirectory}, fixture.database, testFrontend(), nil)
+	application := New(life, config.Server{DataDirectory: fixture.dataDirectory}, fixture.database, testFrontend(), nil)
 	defer stop()
 	response := httptest.NewRecorder()
 	application.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/readyz", nil))
@@ -56,7 +56,7 @@ func TestPostgreSQLSearchMaintenanceLifecycleKeepsReady(t *testing.T) {
 	}
 	locked = false
 	// 正常装配再次启动，空库也必须自动完成发现/原子发布，并能等待worker退出。
-	application = New(ctx, config.Server{AllowedLibraryRoots: []string{fixture.allowedRoot}, DataDirectory: fixture.dataDirectory}, fixture.database, testFrontend(), nil)
+	application = New(ctx, config.Server{DataDirectory: fixture.dataDirectory}, fixture.database, testFrontend(), nil)
 	if err = application.WaitForCatalogMaintenance(ctx); err != nil {
 		t.Fatalf("正常装配未启动维护：%v", err)
 	}

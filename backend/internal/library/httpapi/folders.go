@@ -32,9 +32,9 @@ func (handlers *Handlers) listFolders(responseWriter http.ResponseWriter, reques
 			httpserver.WriteError(responseWriter, request, 503, "database_unavailable", "服务暂不可用")
 			return
 		}
-		listing, err = library.ListFoldersWithin(query.Get("path"), root.Path, handlers.allowedRoots, 2000)
+		listing, err = library.ListFoldersWithin(query.Get("path"), root.Path, handlers.reservedPaths, 2000)
 	} else {
-		listing, err = library.ListFolders(query.Get("path"), handlers.allowedRoots, 2000)
+		listing, err = library.ListFolders(query.Get("path"), handlers.reservedPaths, 2000)
 	}
 	if err != nil {
 		httpserver.WriteError(responseWriter, request, 400, "invalid_library_path", "打不开这个文件夹")

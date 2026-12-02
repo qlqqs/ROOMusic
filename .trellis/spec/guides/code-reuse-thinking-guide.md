@@ -13,7 +13,7 @@ for its vocabulary and behavior:
 
 ```bash
 rg -n "revision_conflict|expected_revision" .
-rg -n "allowed_library_roots|realpath|symlink" .
+rg -n "ValidatePath|realpath|symlink" .
 rg -n "ReleaseGroup|Medium|Track" .
 ```
 

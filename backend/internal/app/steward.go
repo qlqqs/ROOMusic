@@ -67,7 +67,7 @@ type stewardConfig struct {
 	covers         *coverartarchive.Client
 	diagnostics    *diagnostics.Service
 	backups        *backup.Service
-	allowedRoots   []string
+	reservedPaths  []string
 	audio          *playback.Service
 	progress       playback.AnalysisProgressProvider
 	dsp            *dspsettings.Service
@@ -140,7 +140,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 				webService.WithReleaseSnapshots(configuration.sources.VisitMusicBrainzReleaseSnapshots)
 			}
 		}
-		definitions = append(definitions, librarytools.ConfigTools(scans, configuration.allowedRoots, logger)...)
+		definitions = append(definitions, librarytools.ConfigTools(scans, configuration.reservedPaths, logger)...)
 		definitions = append(definitions, diagnostictools.StewardTools(configuration.diagnostics)...)
 		definitions = append(definitions, backuptools.StewardTools(configuration.backups, database, logger)...)
 		definitions = append(definitions, identitytools.StewardTools(database, logger, func(userID string) { supervisor.CancelUser(userID) }, configuration.forgetPassword)...)

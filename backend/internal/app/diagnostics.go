@@ -17,7 +17,6 @@ func WithDiagnostics(logs *diagnostics.LogRing, startedAt time.Time) Option {
 }
 func newDiagnostics(database *sql.DB, settings config.Server, scans *library.Service, assembly options) *diagnostics.Service {
 	logs := assembly.diagnosticLogs
-	roots := append([]string{settings.DataDirectory, settings.Backup.Directory}, settings.AllowedLibraryRoots...)
 	started := assembly.startedAt
 	if started.IsZero() {
 		started = time.Now()
@@ -25,23 +24,16 @@ func newDiagnostics(database *sql.DB, settings config.Server, scans *library.Ser
 	return &diagnostics.Service{Database: database, StartedAt: started, Logs: logs, DataDirectory: settings.DataDirectory, BackupDirectory: settings.Backup.Directory,
 		CatalogStats: func(ctx context.Context) (any, error) { return catalog.ReadCatalogStats(ctx, database) },
 		MusicDirectories: func(ctx context.Context) ([]diagnostics.Directory, error) {
-			registered, err := scans.ListRoots(ctx)
+			registered, err := scans.ListRootLocations(ctx)
 			if err != nil {
 				return nil, err
 			}
 			out := []diagnostics.Directory{}
-			known := append([]string(nil), roots...)
 			for _, root := range registered {
-				location, err := library.LoadRootLocation(ctx, database, root.ID)
-				if err != nil {
-					return nil, err
-				}
-				known = append(known, location.Path)
-				if location.Active {
-					out = append(out, diagnostics.Directory{Kind: "music", RootID: root.ID, Path: location.Path})
+				if root.Active {
+					out = append(out, diagnostics.Directory{Kind: "music", RootID: root.ID, Path: root.Path})
 				}
 			}
-			logs.SetRoots(known...)
 			return out, nil
 		},
 	}

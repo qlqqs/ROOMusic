@@ -177,7 +177,7 @@ func TestPostgreSQLAnalysisCorrectsVBRWithoutXingDurationInReleaseHTTP(t *testin
 		t.Fatalf("打开真实分析器：%v", err)
 	}
 	// 扫描完成后才启动 worker，避免空库的 1 分钟等待；仍走真实安全打开、分析与保存路径。
-	worker := playback.NewAnalysisWorker(application.database, []string{application.allowedRoot}, analyzer,
+	worker := playback.NewAnalysisWorker(application.database, nil, analyzer,
 		func(context.Context) (bool, error) { return false, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	workerDone := make(chan struct{})
 	go func() {

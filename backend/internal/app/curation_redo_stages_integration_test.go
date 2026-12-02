@@ -497,7 +497,7 @@ func testRedoRunRestart(t *testing.T) {
 
 	// 新进程从同一隔离库读活动记录和目录标记，不重新提交启动请求。
 	ctx, stop := context.WithCancel(t.Context())
-	settings := config.Server{AllowedLibraryRoots: []string{app.allowedRoot}, DataDirectory: app.dataDirectory, InsightsDisabled: true}
+	settings := config.Server{DataDirectory: app.dataDirectory, InsightsDisabled: true}
 	restarted := New(ctx, settings, app.database, testFrontend(), slog.New(slog.NewTextHandler(io.Discard, nil)),
 		withPausedScanTimers, func(o *options) {
 			o.pauseCatalogMaintenance = true

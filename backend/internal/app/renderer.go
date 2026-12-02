@@ -50,7 +50,7 @@ func newPlaybackService(database *sql.DB, settings config.Server, assembly optio
 	if assembly.renderer != nil {
 		opts = append(opts, playback.WithRenderDecoders(assembly.renderer))
 	}
-	return playback.NewService(database, settings.AllowedLibraryRoots, opts...)
+	return playback.NewService(database, settings.ReservedLibraryPaths(), opts...)
 }
 
 func assembleRenderer(database *sql.DB, service *playback.Service, tool *ffmpeg.Tool, logger *slog.Logger, irs *dspsettings.Service) (zones.Renderer, func()) {

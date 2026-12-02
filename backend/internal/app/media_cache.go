@@ -10,32 +10,35 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
+	"github.com/qlqq/roomusic/backend/internal/platform/pathutil"
 )
+
+var ErrLegacyMediaCache = errors.New("旧音频缓存清理失败")
 
 // mediaCacheDirectoryName 是派生缓存在数据目录下的子目录名。
 const mediaCacheDirectoryName = "media-cache"
 
 // RemoveLegacyMediaCache 在启动时清除旧派生缓存；目录不存在时不操作，也不记录删除日志。
-// 删除只限数据目录内部，并继续要求缓存与所有允许的音乐根互不包含。
-func RemoveLegacyMediaCache(settings config.Server, logger *slog.Logger) error {
+// 删除只限数据目录内部，并继续要求缓存与所有登记的音乐根互不包含。
+func RemoveLegacyMediaCache(settings config.Server, registeredRoots []string, logger *slog.Logger) error {
 	directory := filepath.Join(settings.DataDirectory, mediaCacheDirectoryName)
 	if _, err := os.Lstat(directory); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("stat media cache directory: %w", err)
 	}
-	data, err := resolveForCreate(settings.DataDirectory)
+	data, err := pathutil.ResolveForCreate(settings.DataDirectory)
 	if err != nil {
 		return fmt.Errorf("resolve data directory: %w", err)
 	}
-	cache, err := resolveForCreate(directory)
+	cache, err := pathutil.ResolveForCreate(directory)
 	if err != nil {
 		return fmt.Errorf("resolve media cache directory: %w", err)
 	}
 	if cache == data || !isWithin(data, cache) {
 		return fmt.Errorf("media cache directory must remain inside ROOMUSIC_DATA_DIR")
 	}
-	if err := checkCacheDirectoryIsolated(directory, settings.AllowedLibraryRoots); err != nil {
+	if err := checkCacheDirectoryIsolated(directory, registeredRoots); err != nil {
 		return err
 	}
 	var bytes int64
@@ -62,15 +65,15 @@ func RemoveLegacyMediaCache(settings config.Server, logger *slog.Logger) error {
 	return nil
 }
 
-// checkCacheDirectoryIsolated 要求旧缓存目录与每个允许的音乐根互不包含，避免删除音乐文件；
+// checkCacheDirectoryIsolated 要求旧缓存目录与每个登记的音乐根互不包含，避免删除音乐文件；
 // 比较用真实路径（符号链接已解析），尚不存在的部分接在最深的已存在祖先之后。
-func checkCacheDirectoryIsolated(directory string, allowedRoots []string) error {
-	cache, err := resolveForCreate(directory)
+func checkCacheDirectoryIsolated(directory string, registeredRoots []string) error {
+	cache, err := pathutil.ResolveForCreate(directory)
 	if err != nil {
 		return fmt.Errorf("resolve media cache directory: %w", err)
 	}
-	for _, configured := range allowedRoots {
-		root, err := resolveForCreate(configured)
+	for _, configured := range registeredRoots {
+		root, err := pathutil.ResolveForCreate(configured)
 		if err != nil {
 			// 解析不了的根下不会有可播放的曲目；退回字面路径，仍然比较重叠。
 			if root, err = filepath.Abs(configured); err != nil {
@@ -82,30 +85,6 @@ func checkCacheDirectoryIsolated(directory string, allowedRoots []string) error 
 		}
 	}
 	return nil
-}
-
-// resolveForCreate 返回 path 的规范绝对路径，允许末尾若干层尚不存在：对最深的已存在祖先解析符号链接，再接上其余部分。
-func resolveForCreate(path string) (string, error) {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	var missing []string
-	for current := absolute; ; {
-		resolved, err := filepath.EvalSymlinks(current)
-		if err == nil {
-			for index := len(missing) - 1; index >= 0; index-- {
-				resolved = filepath.Join(resolved, missing[index])
-			}
-			return resolved, nil
-		}
-		parent := filepath.Dir(current)
-		if !errors.Is(err, fs.ErrNotExist) || parent == current {
-			return "", err
-		}
-		missing = append(missing, filepath.Base(current))
-		current = parent
-	}
 }
 
 // isWithin 判断 child 是否等于 parent 或位于其内（两者都是已清理的绝对路径）。

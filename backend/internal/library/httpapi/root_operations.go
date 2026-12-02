@@ -186,6 +186,6 @@ func (handlers *Handlers) relocateRoot(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteError(w, r, 400, "invalid_input", "路径或 revision 无效")
 		return
 	}
-	result, err := handlers.service.RelocateRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision, in.Path, handlers.allowedRoots)
+	result, err := handlers.service.RelocateRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision, in.Path, handlers.reservedPaths)
 	handlers.writeRootOperationResult(w, r, result, err)
 }

@@ -25,7 +25,7 @@ func TestListFoldersFiltersAndSorts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	listing, err := ListFolders(root, []string{root}, 10)
+	listing, err := ListFolders(root, nil, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestListFoldersFiltersAndSorts(t *testing.T) {
 	}
 
 	child := filepath.Join(root, "classical")
-	listing, err = ListFolders(child, []string{root}, 10)
+	listing, err = ListFolders(child, nil, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestListFoldersTruncatesAfterFiltering(t *testing.T) {
 		{name: "少于上限", limit: 4, names: []string{"a", "b", "c"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			listing, err := ListFolders(root, []string{root}, test.limit)
+			listing, err := ListFolders(root, nil, test.limit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -124,7 +124,7 @@ func TestListFoldersRejectsInvalidPaths(t *testing.T) {
 		path string
 	}{
 		{name: "允许范围之外", path: "/etc"},
-		{name: "允许根旁边的目录", path: other},
+		{name: "程序自用目录", path: other},
 		{name: "相对路径", path: "child"},
 		{name: "上级片段", path: root + "/../x"},
 		{name: "当前片段", path: root + "/./child"},
@@ -136,57 +136,124 @@ func TestListFoldersRejectsInvalidPaths(t *testing.T) {
 		{name: "祖先符号链接", path: filepath.Join(link, "nested")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if listing, err := ListFolders(test.path, []string{root}, 2); err == nil {
+			if listing, err := ListFolders(test.path, []string{other}, 2); err == nil {
 				t.Fatalf("非法路径应返回错误，实际列表 %#v", listing)
 			}
 		})
 	}
 }
 
-func TestListFoldersStartsAtAllowedRoots(t *testing.T) {
+func TestListFoldersStartsAtFilesystemRoot(t *testing.T) {
+	listing, err := ListFolders("", nil, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listing.Path != "/" || listing.Selectable || listing.Parent != nil || listing.CanGoUp {
+		t.Fatalf("根目录列表 = %#v", listing)
+	}
+	for _, item := range listing.Items {
+		if filepath.Dir(item.Path) != "/" || !item.Selectable {
+			t.Fatalf("根目录条目 = %#v", item)
+		}
+	}
+}
+
+func TestMountedTopDirectoriesUsesRealMounts(t *testing.T) {
+	const mountInfo = `20 1 8:1 / / rw - ext4 /dev/sda1 rw
+21 20 0:20 / /proc rw - proc proc rw
+22 20 0:21 / /scratch/volatile rw - tmpfs tmpfs rw
+23 20 0:22 / /layers rw - overlay overlay rw
+24 20 8:2 / /mnt/recordings rw - ext4 /dev/sda2 rw
+25 20 8:3 / /mnt/backup rw - ext4 /dev/sda3 rw
+26 20 0:23 / /Music\040Share/box rw shared:1 - nfs server:/box rw
+27 20 8:4 / /tab\011name rw - ext4 /dev/sda4 rw
+28 20 8:5 / /line\012name rw - ext4 /dev/sda5 rw
+29 20 8:6 / /slash\134040 rw - ext4 /dev/sda6 rw
+not a mount record
+`
+	want := map[string]bool{"mnt": true, "Music Share": true, "tab\tname": true, "line\nname": true, `slash\040`: true}
+	if got := mountedTopDirectories(mountInfo); !reflect.DeepEqual(got, want) {
+		t.Fatalf("mounted directories = %#v, want %#v", got, want)
+	}
+}
+
+func TestListFoldersAtFilesystemRootFiltersMounts(t *testing.T) {
+	tempPath := realTestPath(t, t.TempDir())
+	top, _, _ := strings.Cut(strings.TrimPrefix(tempPath, "/"), "/")
+	boundary, err := libraryPathBoundary(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := listFoldersAt("/", 10, boundary, map[string]bool{top: true, "proc": true, "etc": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := FolderListing{Path: "/", Items: []FolderItem{{Name: top, Path: "/" + top, Selectable: true}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("root listing = %#v, want %#v", got, want)
+	}
+}
+
+func TestListFoldersHidesReservedDirectories(t *testing.T) {
 	base := realTestPath(t, t.TempDir())
-	first := filepath.Join(base, "z-root")
-	second := filepath.Join(base, "a-root")
-	for _, root := range []string{first, second} {
-		if err := os.MkdirAll(filepath.Join(root, "child"), 0o755); err != nil {
+	data := filepath.Join(base, "data")
+	backup := filepath.Join(base, "archive", "backup")
+	music := filepath.Join(base, "data-music")
+	for _, path := range []string{data, backup, music} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	link := filepath.Join(base, "linked-root")
-	if err := os.Symlink(first, link); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(base, "other"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	listing, err := ListFolders("", []string{first}, 3)
+	reserved := []string{data, backup}
+	boundary, err := libraryPathBoundary(reserved)
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstSegment := strings.Split(strings.TrimPrefix(base, string(filepath.Separator)), string(filepath.Separator))[0]
-	wantRoot := "/" + firstSegment
-	want := FolderListing{
-		Path: "/", Selectable: false, Items: []FolderItem{{Name: firstSegment, Path: wantRoot, Selectable: false}},
-	}
-	if !reflect.DeepEqual(listing, want) {
-		t.Fatalf("根目录列表 = %#v，预期 %#v", listing, want)
-	}
-
-	parent := filepath.Dir(base)
-	listing, err = ListFolders(base, []string{link, second, first}, 3)
+	got, err := listFoldersAt(base, 10, boundary, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = FolderListing{
-		Path: base, Parent: &parent, CanGoUp: true, Selectable: false,
-		Items: []FolderItem{
-			{Name: "a-root", Path: second, Selectable: true},
-			{Name: "z-root", Path: first, Selectable: true},
-		},
+	want := []FolderItem{{Name: "data-music", Path: music, Selectable: true}}
+	if !reflect.DeepEqual(got.Items, want) {
+		t.Errorf("listing items = %#v, want %#v", got.Items, want)
 	}
+	if _, err := ListFolders(base, reserved, 10); err == nil {
+		t.Error("ListFolders accepted an ancestor of reserved directories")
+	}
+	if got, err := ListFolders(music, reserved, 10); err != nil || !got.Selectable {
+		t.Errorf("ListFolders(%q) = %#v, %v, want a selectable sibling", music, got, err)
+	}
+}
+
+func TestListFoldersWithinKeepsRegisteredRootBoundary(t *testing.T) {
+	base := realTestPath(t, t.TempDir())
+	root := filepath.Join(base, "library")
+	child := filepath.Join(root, "album")
+	outside := filepath.Join(base, "library-other")
+	for _, path := range []string{child, outside} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	listing, err := ListFoldersWithin("", root, nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := FolderListing{Path: root, Items: []FolderItem{{Name: "album", Path: child, Selectable: true}}}
 	if !reflect.DeepEqual(listing, want) {
-		t.Fatalf("允许根上层路径列表 = %#v，预期 %#v", listing, want)
+		t.Errorf("registered root listing = %#v, want %#v", listing, want)
+	}
+	listing, err = ListFoldersWithin(child, root, nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = FolderListing{Path: child, Parent: &root, CanGoUp: true, Selectable: true, Items: []FolderItem{}}
+	if !reflect.DeepEqual(listing, want) {
+		t.Errorf("child listing = %#v, want %#v", listing, want)
+	}
+	if _, err := ListFoldersWithin(outside, root, nil, 10); err == nil {
+		t.Error("ListFoldersWithin accepted a sibling with the same path prefix")
 	}
 }
 

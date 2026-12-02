@@ -24,7 +24,6 @@ services:
       ROOMUSIC_ENV: development
       ROOMUSIC_HTTP_ADDR: "0.0.0.0:8080"
       ROOMUSIC_PUBLIC_URL: http://app:8080
-      ROOMUSIC_ALLOWED_LIBRARY_ROOTS: /music
       ROOMUSIC_DATA_DIR: /tmp/data
       ROOMUSIC_DATABASE_URL: postgres://slimproto_probe@postgres:5432/slimproto_probe?sslmode=disable
       ROOMUSIC_FFMPEG_PATH: /ffmpeg

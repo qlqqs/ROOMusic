@@ -103,7 +103,7 @@ func newCoverViewFixture(t *testing.T) *coverViewFixture {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	guard := identity.NewGuardWithSameHost(f.db)
 	service := library.NewService(t.Context(), f.db, dir, logger)
-	libraryapi.New(f.db, guard, service, []string{f.root}, logger).Register(f.mux)
+	libraryapi.New(f.db, guard, service, nil, logger).Register(f.mux)
 	return f
 }
 

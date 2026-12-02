@@ -366,7 +366,7 @@ func BenchmarkPostgreSQLSearchScale(b *testing.B) {
 	defer stop()
 	// 背景扫描关联同一合成负载会话；每轮HTTP与scan ID另记，不声称生产传播请求上下文。
 	scanLife := scaleDiagnosticContext(life, "scan_background", scanRequestID)
-	application := New(scanLife, config.Server{AllowedLibraryRoots: []string{root}, DataDirectory: data}, db, testFrontend(), slog.New(slog.NewJSONHandler(applicationFile, nil)), func(o *options) { o.pauseCatalogMaintenance = true })
+	application := New(scanLife, config.Server{DataDirectory: data}, db, testFrontend(), slog.New(slog.NewJSONHandler(applicationFile, nil)), func(o *options) { o.pauseCatalogMaintenance = true })
 	var workerDone <-chan struct{}
 	defer func() {
 		stop()

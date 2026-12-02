@@ -53,11 +53,7 @@ func main() {
 		logger.Error("roomusic configuration invalid", "event", "platform.config.invalid", "error", configErr)
 		os.Exit(1)
 	}
-	diagnosticLogs.SetRoots(append([]string{settings.DataDirectory, settings.Backup.Directory}, settings.AllowedLibraryRoots...)...)
-	if err := app.RemoveLegacyMediaCache(settings, logger); err != nil {
-		logger.Error("旧音频缓存清理失败", "event", "platform.config.invalid", "error", err)
-		os.Exit(1)
-	}
+	diagnosticLogs.SetRoots(settings.ReservedLibraryPaths()...)
 	backups := backup.NewService(settings.Backup, logger)
 	database, databaseErr := openDatabase(applicationContext, settings.DatabaseURL, postgres.WithMigrationBackups(backups), postgres.WithLogger(logger))
 	if databaseErr != nil {
@@ -91,7 +87,11 @@ func main() {
 		var openErr error
 		application, openErr = app.Open(applicationContext, settings, database, frontend, logger, appOptions...)
 		if openErr != nil {
-			logger.Error("出站代理设置加载失败", "event", "network.proxy.load_failed", "module", "network")
+			if errors.Is(openErr, app.ErrLegacyMediaCache) {
+				logger.Error("旧音频缓存清理失败", "event", "platform.config.invalid", "error", openErr)
+				os.Exit(1)
+			}
+			logger.Error("应用启动配置加载失败", "event", "platform.config.invalid")
 		} else {
 			if err := serveFillTrial(applicationContext, settings.DataDirectory, application); err != nil {
 				logger.Warn("试填入口不可用", "error", err)

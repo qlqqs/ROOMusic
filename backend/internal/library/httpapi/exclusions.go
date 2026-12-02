@@ -45,7 +45,7 @@ func (handlers *Handlers) changeExclusion(w http.ResponseWriter, r *http.Request
 	if remove {
 		result, err = handlers.service.RemoveExclusion(r.Context(), operation, id, input.Path)
 	} else {
-		result, err = handlers.service.AddExclusion(r.Context(), operation, id, input.Path, handlers.allowedRoots)
+		result, err = handlers.service.AddExclusion(r.Context(), operation, id, input.Path, handlers.reservedPaths)
 	}
 	handlers.writeRootOperationResult(w, r, result, err)
 }

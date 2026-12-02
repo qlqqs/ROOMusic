@@ -202,7 +202,7 @@ export ROOMUSIC_PLAYBACK_RESTART_SCRIPT="$TEMP_DIR/restart-server.sh"
 printf '#!/usr/bin/env bash\nset -euo pipefail\nexec python3 %q --restart %q\n' \
   "$ROOT_DIR/scripts/playback-e2e-server.py" "$TEMP_DIR/server.sock" > "$ROOMUSIC_PLAYBACK_RESTART_SCRIPT"
 env ROOMUSIC_ENV=development ROOMUSIC_HTTP_ADDR="127.0.0.1:$PORT" \
-  ROOMUSIC_DATABASE_URL="$ROOMUSIC_TEST_DATABASE_URL" ROOMUSIC_ALLOWED_LIBRARY_ROOTS="$TEMP_DIR/library" \
+  ROOMUSIC_DATABASE_URL="$ROOMUSIC_TEST_DATABASE_URL" \
   ROOMUSIC_DATA_DIR="$TEMP_DIR/data" ROOMUSIC_PUBLIC_URL="$ROOMUSIC_PLAYBACK_BASE_URL" ROOMUSIC_SECURE_COOKIES=false \
   ROOMUSIC_FFMPEG_PATH="$FFMPEG_PATH" \
   python3 "$ROOT_DIR/scripts/playback-e2e-server.py" "$TEMP_DIR/roomusic" "$TEMP_DIR/server.log" "$TEMP_DIR/server.sock" &

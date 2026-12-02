@@ -141,8 +141,7 @@ Before declaring backend work complete:
   revocation state.
 - Every protected backend endpoint performs authorization. Frontend route guards
   are not an authority boundary.
-- Library root input is canonicalized and checked against configured
-  `allowed_library_roots`. Core 0 does not follow directory symlinks by default
+- 曲库目录须为真实绝对路径；系统目录及与程序自用目录重叠的路径不得登记。 Core 0 does not follow directory symlinks by default
   and never modifies source music.
 - Only a complete successful scan can mark absent sources `missing`.
 - User-initiated persistent management changes use Change Set and Operation

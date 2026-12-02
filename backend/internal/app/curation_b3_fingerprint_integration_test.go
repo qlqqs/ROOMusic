@@ -127,7 +127,7 @@ func TestPostgreSQLB3AcousticFingerprintCache(t *testing.T) {
 	b3TrackSnapshot(t, app, shortFraction, "short-fraction.flac", 9.75)
 	mustExec(t, app, `UPDATE tracks SET source_kind='cue_virtual',relative_path='disc.cue#1',cue_sheet_path='disc.cue',
  cue_parent_relative_path='image.flac',cue_index_frames=0,cue_end_frames=900 WHERE id=$1`, cue)
-	cache := playback.NewFingerprints(app.database, []string{app.allowedRoot}, tool, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	cache := playback.NewFingerprints(app.database, nil, tool, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	get := func(id string, duration int) playback.TrackFingerprint {
 		t.Helper()
 		got, status, err := cache.Fingerprint(t.Context(), id)

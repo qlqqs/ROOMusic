@@ -26,15 +26,15 @@ type TrackFingerprint struct {
 }
 
 type Fingerprints struct {
-	database catalog.Queryer
-	store    *catalog.Store
-	roots    []string
-	runner   *fingerprint.Fingerprinter
-	logger   *slog.Logger
+	database      catalog.Queryer
+	store         *catalog.Store
+	reservedPaths []string
+	runner        *fingerprint.Fingerprinter
+	logger        *slog.Logger
 }
 
-func NewFingerprints(database catalog.Queryer, allowedRoots []string, runner *fingerprint.Fingerprinter, logger *slog.Logger) *Fingerprints {
-	return &Fingerprints{database: database, store: catalog.NewStore(database), roots: allowedRoots, runner: runner, logger: logger}
+func NewFingerprints(database catalog.Queryer, reservedPaths []string, runner *fingerprint.Fingerprinter, logger *slog.Logger) *Fingerprints {
+	return &Fingerprints{database: database, store: catalog.NewStore(database), reservedPaths: reservedPaths, runner: runner, logger: logger}
 }
 
 // Fingerprint 按需计算；缺失或变化的来源下轮可重试，取消与数据库错误中止调用。
@@ -59,7 +59,7 @@ func (p *Fingerprints) Fingerprint(ctx context.Context, trackID string) (TrackFi
 		return TrackFingerprint{}, FingerprintTransient, nil
 	}
 
-	file, err := openAnalysisSource(ctx, p.database, p.roots, src.TrackAnalysisCandidate)
+	file, err := openAnalysisSource(ctx, p.database, p.reservedPaths, src.TrackAnalysisCandidate)
 	if err != nil {
 		if errors.Is(err, errAnalysisDatabase) {
 			return TrackFingerprint{}, FingerprintTransient, err

@@ -28,7 +28,6 @@ type Server struct {
 	Address             string
 	Environment         string
 	DatabaseURL         string
-	AllowedLibraryRoots []string
 	AllowedOrigins      []string
 	OriginMode          OriginMode
 	SecureCookies       bool
@@ -46,6 +45,11 @@ type Server struct {
 	FPCalcPath    string
 	AudioAnalysis bool
 	ScanWorkers   int
+}
+
+// ReservedLibraryPaths 返回不能与曲库重叠的程序自用目录。
+func (s Server) ReservedLibraryPaths() []string {
+	return []string{s.DataDirectory, s.Backup.Directory}
 }
 
 // DataDirectory 单独定位实例数据，无需加载数据库凭据。
@@ -102,14 +106,6 @@ func Load() (Server, error) {
 	config := Server{PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
 	if err := configureInsights(&config); err != nil {
 		return Server{}, err
-	}
-	for _, configuredRoot := range strings.Split(os.Getenv("ROOMUSIC_ALLOWED_LIBRARY_ROOTS"), ",") {
-		if root := strings.TrimSpace(configuredRoot); root != "" {
-			config.AllowedLibraryRoots = append(config.AllowedLibraryRoots, root)
-		}
-	}
-	if len(config.AllowedLibraryRoots) == 0 {
-		return Server{}, fmt.Errorf("ROOMUSIC_ALLOWED_LIBRARY_ROOTS must contain at least one root")
 	}
 	config.AllowedOrigins, err = configuredAllowedOrigins(publicURL)
 	if err != nil {

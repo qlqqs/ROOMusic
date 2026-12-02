@@ -115,7 +115,7 @@ func TestPostgreSQLSystemAboutPublicWithoutVersion(t *testing.T) {
 func TestPostgreSQLInsightsHeartbeatMatchesAdminPreview(t *testing.T) {
 	postgresURL := "postgres://synthetic:synthetic@example.invalid/roomusic"
 	t.Setenv("ROOMUSIC_DATABASE_URL", postgresURL)
-	t.Setenv("ROOMUSIC_ALLOWED_LIBRARY_ROOTS", t.TempDir())
+
 	t.Setenv("ROOMUSIC_ENV", "development")
 	t.Setenv("ROOMUSIC_ALLOWED_ORIGINS", "")
 	t.Setenv("ROOMUSIC_SECURE_COOKIES", "")

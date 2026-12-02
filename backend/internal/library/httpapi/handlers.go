@@ -1,4 +1,4 @@
-// Package httpapi 是目录与扫描能力的 REST 传输层：允许根的登记、停用、恢复、改路径与操作历史，
+// Package httpapi 是目录与扫描能力的 REST 传输层：曲库目录的登记、停用、恢复、改路径与操作历史，
 // 以及扫描的启动、查询、取消和诊断。
 //
 // 目录列表、写操作与扫描用例在 library.Service；handler 负责解析、鉴权和响应映射。
@@ -16,16 +16,16 @@ import (
 
 // Handlers 汇集目录与扫描相关的 HTTP handler。
 type Handlers struct {
-	database     *sql.DB
-	guard        *identity.Guard
-	service      *library.Service
-	allowedRoots []string
-	logger       *slog.Logger
+	database      *sql.DB
+	guard         *identity.Guard
+	service       *library.Service
+	reservedPaths []string
+	logger        *slog.Logger
 }
 
-// New 返回目录与扫描 handler；allowedRoots 是启动配置中允许登记的音乐根。
-func New(database *sql.DB, guard *identity.Guard, service *library.Service, allowedRoots []string, logger *slog.Logger) *Handlers {
-	return &Handlers{database: database, guard: guard, service: service, allowedRoots: allowedRoots, logger: logger}
+// New 返回目录与扫描 handler；reservedPaths 是启动配置中的程序自用目录。
+func New(database *sql.DB, guard *identity.Guard, service *library.Service, reservedPaths []string, logger *slog.Logger) *Handlers {
+	return &Handlers{database: database, guard: guard, service: service, reservedPaths: reservedPaths, logger: logger}
 }
 
 // Register 在 mux 上注册目录与扫描路由。

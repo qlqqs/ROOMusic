@@ -74,7 +74,6 @@ func newConfiguredIntegrationTestApplication(t *testing.T, logger *slog.Logger, 
 	}
 	allowedRoot := t.TempDir()
 	dataDirectory := t.TempDir()
-	settings.AllowedLibraryRoots = []string{allowedRoot}
 	settings.DataDirectory = dataDirectory
 	scanContext, cancelScans := context.WithCancel(context.Background())
 	// 旧接口夹具直接写 SQL，默认保留 legacy；搜索测试显式启动真实后台。
@@ -244,6 +243,37 @@ func TestPostgreSQLPermissionMatrixAndImmediateSessionInvalidation(t *testing.T)
 	for _, path := range []string{"/api/v1/releases", "/api/v1/users", "/api/v1/library-roots", "/api/v1/library-root-operations"} {
 		requireAPIError(t, application.request(t, http.MethodGet, path, nil, nil, nil), http.StatusUnauthorized, "unauthorized")
 	}
+}
+
+func TestPostgreSQLRootRegistrationPathBoundaries(t *testing.T) {
+	t.Setenv("ROOMUSIC_ALLOWED_LIBRARY_ROOTS", t.TempDir())
+	application := newIntegrationTestApplication(t)
+	admin := application.createUser(t, "admin")
+
+	t.Run("outside legacy roots", func(t *testing.T) {
+		path, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := createRoot(t, application, admin, path, "create-outside-legacy-roots")
+		location, err := library.LoadRootLocation(t.Context(), application.database, id)
+		if err != nil || !location.Active || location.Path != path {
+			t.Fatalf("registered root = %#v, %v, want active root at %q", location, err, path)
+		}
+	})
+
+	t.Run("ancestor of data directory", func(t *testing.T) {
+		parent := filepath.Dir(application.dataDirectory)
+		response := application.request(t, http.MethodPost, "/api/v1/library-roots", map[string]string{"path": parent},
+			&admin, idempotencyHeader("reject-data-ancestor"))
+		requireAPIError(t, response, http.StatusBadRequest, "invalid_library_path")
+		if response.Header().Get("Content-Type") != "application/json" || response.Header().Get("X-Request-ID") == "" {
+			t.Errorf("expected a correlated JSON error, got headers %v", response.Header())
+		}
+		if strings.Contains(response.Body.String(), parent) {
+			t.Errorf("error disclosed a reserved path: %s", response.Body.String())
+		}
+	})
 }
 
 func TestPostgreSQLRootOperationTransactionsAndConflicts(t *testing.T) {

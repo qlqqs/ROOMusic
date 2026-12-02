@@ -28,14 +28,14 @@ type configInput struct {
 }
 
 type configAdapter struct {
-	service *library.Service
-	allowed []string
-	logger  *slog.Logger
+	service  *library.Service
+	reserved []string
+	logger   *slog.Logger
 }
 
-// ConfigTools 复用目录操作收据、扫描协调与计划服务；允许根仅由装配注入。
-func ConfigTools(service *library.Service, allowedRoots []string, logger *slog.Logger) []tool.Definition {
-	a := configAdapter{service, append([]string(nil), allowedRoots...), logger}
+// ConfigTools 复用目录操作收据、扫描协调与计划服务；程序自用目录由装配注入。
+func ConfigTools(service *library.Service, reservedPaths []string, logger *slog.Logger) []tool.Definition {
+	a := configAdapter{service, append([]string(nil), reservedPaths...), logger}
 	definitions := []tool.Definition{
 		definition("list_library_roots", "查看音乐目录及排除规则；仅返回目录名、状态、revision 与相对排除路径。", tool.RoleAdmin, "", "", func(ctx context.Context, _ tool.Caller, _ input) (any, error) {
 			roots, err := service.ListRoots(ctx)
@@ -145,10 +145,10 @@ func (a configAdapter) preview(ctx context.Context, name string, p configInput) 
 		if err != nil {
 			return preview, err
 		}
-		preview.Target = a.relativeAllowedPath(path)
+		preview.Target = displayLibraryPath(path)
 		preview.Summary = "添加音乐目录「" + preview.Target + "」，不可撤销"
 	case "add_root_exclusion":
-		preview.Summary = "在音乐目录「" + preview.Target + "」添加子目录「" + a.relativeAllowedPath(p.Path) + "」的排除规则，不可撤销"
+		preview.Summary = "在音乐目录「" + preview.Target + "」添加子目录「" + displayLibraryPath(p.Path) + "」的排除规则，不可撤销"
 	case "remove_root_exclusion":
 		if err := library.ValidateExclusionRelativePath(p.Path); err != nil {
 			return preview, &tool.Error{Code: "invalid_input", Message: "排除路径必须是根内相对路径"}
@@ -187,7 +187,7 @@ func (a configAdapter) run(ctx context.Context, caller tool.Caller, name string,
 		if pathErr != nil {
 			return nil, target, pathErr
 		}
-		result, err = a.service.AddRoot(ctx, op, path, a.allowed)
+		result, err = a.service.AddRoot(ctx, op, path, a.reserved)
 	case "set_library_root_enabled":
 		if p.Enabled {
 			result, err = a.service.RestoreRoot(ctx, op, p.RootID, p.ExpectedRevision)
@@ -195,7 +195,7 @@ func (a configAdapter) run(ctx context.Context, caller tool.Caller, name string,
 			result, err = a.service.DisableRoot(ctx, op, p.RootID, p.ExpectedRevision)
 		}
 	case "add_root_exclusion":
-		result, err = a.service.AddExclusion(ctx, op, p.RootID, p.Path, a.allowed)
+		result, err = a.service.AddExclusion(ctx, op, p.RootID, p.Path, a.reserved)
 	case "remove_root_exclusion":
 		result, err = a.service.RemoveExclusion(ctx, op, p.RootID, p.Path)
 	case "start_scan":
@@ -255,32 +255,19 @@ func configError(err error) error {
 }
 
 func (a configAdapter) validateNewRoot(path string) (string, error) {
-	clean, err := library.ValidatePath(path, a.allowed)
-	if err != nil || clean == string(filepath.Separator) {
+	clean, err := library.ValidatePath(path, a.reserved)
+	if err != nil {
 		return "", &tool.Error{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内，或为文件系统根目录"}
 	}
 	return clean, nil
 }
 
-// relativeAllowedPath 与校验使用相同的真实允许根；保留根内层级，避免同名末级目录混淆。
-func (a configAdapter) relativeAllowedPath(path string) string {
-	bestRoot, display := "", filepath.Base(path)
-	for _, allowed := range a.allowed {
-		root, err := filepath.EvalSymlinks(allowed)
-		if err != nil {
-			continue
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-			continue
-		}
-		if len(root) > len(bestRoot) {
-			bestRoot = root
-			display = filepath.ToSlash(rel)
-			if rel == "." {
-				display = filepath.Base(root)
-			}
-		}
+// 预览显示末两级目录，用父目录区分同名项，同时省略完整的服务器路径。
+func displayLibraryPath(path string) string {
+	clean := filepath.Clean(path)
+	parent := filepath.Dir(clean)
+	if parent == "/" || parent == "." {
+		return filepath.Base(clean)
 	}
-	return display
+	return filepath.Join(filepath.Base(parent), filepath.Base(clean))
 }

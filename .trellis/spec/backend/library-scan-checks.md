@@ -12,7 +12,7 @@
 | 重复注册 disabled root | 返回 `status=disabled` 与真实 revision，不隐式恢复 |
 | 改路径未登录 / 非管理员 / 来源不符 | `401` / `403` / 来源拒绝；无副作用，鉴权先于资源读取 |
 | 改路径缺幂等键、缺 path 或 `expected_revision < 1` | `400 invalid_input`；不写记录 |
-| 改路径越界、不存在、非目录或任一层为符号链接 | `400 invalid_library_path` / “目录不在允许的音乐根目录内”；不进入幂等流程，不泄露允许根或系统错误 |
+| 改路径越界、不存在、非目录或任一层为符号链接 | `400 invalid_library_path` / “目录不在允许的音乐根目录内”；不进入幂等流程，不泄露排除列表或系统错误 |
 | 改路径时本进程或其他进程持有扫描锁 | `409 scan_running` / “正在扫描，稍后再试”；不修改、不写记录 |
 | 改路径目录不存在 / revision 不符 | `404 not_found` / `409 revision_conflict`；不修改、不写记录 |
 | 新路径已被其他根登记（含停用根），或并发新增触发 `23505` 且约束为 `library_roots_path_key` | `409 path_already_registered` / “这个文件夹已经添加过了”；回滚，不把其他唯一约束错误误判为路径冲突 |

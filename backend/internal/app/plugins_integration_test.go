@@ -197,7 +197,7 @@ func TestPostgreSQLPluginCuration(t *testing.T) {
 
 	t.Setenv("ROOMUSIC_UPSTREAM_MOCK_URL", server.URL)
 	t.Setenv("ROOMUSIC_DATABASE_URL", os.Getenv("ROOMUSIC_TEST_DATABASE_URL"))
-	t.Setenv("ROOMUSIC_ALLOWED_LIBRARY_ROOTS", t.TempDir())
+
 	settings, err := config.Load()
 	if err != nil {
 		t.Fatal(err)

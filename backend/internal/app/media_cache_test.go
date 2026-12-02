@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
+	"github.com/qlqq/roomusic/backend/internal/platform/pathutil"
 )
 
 func jsonLogger() (*slog.Logger, *lockedBuffer) {
@@ -101,12 +102,12 @@ func TestResolveForCreateKeepsTheMissingTail(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks are not available: %v", err)
 	}
-	got, err := resolveForCreate(filepath.Join(link, "missing", "deeper"))
+	got, err := pathutil.ResolveForCreate(filepath.Join(link, "missing", "deeper"))
 	if err != nil || got != filepath.Join(target, "missing", "deeper") {
 		t.Fatalf("resolveForCreate = %q, %v; want %q", got, err, filepath.Join(target, "missing", "deeper"))
 	}
-	if got, err := resolveForCreate(target); err != nil || got != target {
-		t.Fatalf("resolveForCreate(existing) = %q, %v; want %q", got, err, target)
+	if got, err := pathutil.ResolveForCreate(target); err != nil || got != target {
+		t.Fatalf("pathutil.ResolveForCreate(existing) = %q, %v; want %q", got, err, target)
 	}
 }
 
@@ -143,7 +144,7 @@ func TestRemoveLegacyMediaCacheRemovesFilesAndLogsTheirBytes(t *testing.T) {
 		wantBytes += int64(len(content))
 	}
 	logger, logs := jsonLogger()
-	if err := RemoveLegacyMediaCache(config.Server{DataDirectory: data, AllowedLibraryRoots: []string{t.TempDir()}}, logger); err != nil {
+	if err := RemoveLegacyMediaCache(config.Server{DataDirectory: data}, nil, logger); err != nil {
 		t.Fatalf("删除旧缓存失败：%v", err)
 	}
 	if _, err := os.Stat(cache); !errors.Is(err, fs.ErrNotExist) {
@@ -160,7 +161,7 @@ func TestRemoveLegacyMediaCacheRemovesFilesAndLogsTheirBytes(t *testing.T) {
 
 func TestRemoveLegacyMediaCacheDoesNotLogWhenAbsent(t *testing.T) {
 	logger, logs := jsonLogger()
-	if err := RemoveLegacyMediaCache(config.Server{DataDirectory: t.TempDir()}, logger); err != nil {
+	if err := RemoveLegacyMediaCache(config.Server{DataDirectory: t.TempDir()}, nil, logger); err != nil {
 		t.Fatalf("缓存不存在时不应报错：%v", err)
 	}
 	if logs.String() != "" {
@@ -193,7 +194,7 @@ func TestRemoveLegacyMediaCacheRefusesOverlappingLibraryRootsWithoutDeleting(t *
 				}
 			}
 			logger, logs := jsonLogger()
-			if err := RemoveLegacyMediaCache(config.Server{DataDirectory: data, AllowedLibraryRoots: []string{music}}, logger); err == nil {
+			if err := RemoveLegacyMediaCache(config.Server{DataDirectory: data}, []string{music}, logger); err == nil {
 				t.Fatal("重叠目录未被拒绝")
 			}
 			for _, file := range files {

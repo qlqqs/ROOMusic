@@ -12,7 +12,7 @@ func (cueTestDecoders) HasDecoder(name string) bool { return name == "flac" }
 // 假 TrackSource 的渲染测试接收样本帧；这里单独覆盖其上游真实的 75 Hz 索引换算。
 func TestPostgreSQLRenderCUEFramesShareBoundary(t *testing.T) {
 	fixture := newPlaybackFixture(t)
-	service := NewService(fixture.database, []string{fixture.allowedRoot}, WithRenderDecoders(cueTestDecoders{}))
+	service := NewService(fixture.database, nil, WithRenderDecoders(cueTestDecoders{}))
 	const parent = "专辑/整轨.flac"
 	content := flacContent(4096)
 	writeSource(t, fixture.musicRoot, parent, content, scanTime)
@@ -55,7 +55,7 @@ func TestPostgreSQLRenderCUEFramesShareBoundary(t *testing.T) {
 
 func TestPostgreSQLRenderDSDCUEFramesShareBoundary(t *testing.T) {
 	fixture := newPlaybackFixture(t)
-	service := NewService(fixture.database, []string{fixture.allowedRoot}, WithRenderDecoders(noRenderDecoders{}))
+	service := NewService(fixture.database, nil, WithRenderDecoders(noRenderDecoders{}))
 	const parent = "专辑/整轨.dsf"
 	const dsdRate = 5644800
 	content := dsdSourceContent(dsdRate)
