@@ -63,7 +63,7 @@ export function registerBodyOf(localStorage: StorageLike | null, userAgent: stri
 
 /** Web Locks 的最小形状；浏览器没有时为 null（每个标签页直接执行）。 */
 export type LockManagerLike = {
-  request: (name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: unknown) => Promise<unknown>) => Promise<unknown>;
+  request: (name: string, options: { ifAvailable?: boolean; steal?: boolean; signal?: AbortSignal }, callback: (lock: unknown) => Promise<unknown>) => Promise<unknown>;
 };
 
 export function browserLocks(): LockManagerLike | null {

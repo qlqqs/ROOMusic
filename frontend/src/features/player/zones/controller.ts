@@ -15,6 +15,7 @@ import type { ClaimResult, CommandResult, DeviceResult, GroupVolumeResult, Regis
 import { deviceStorageKey, readDeviceId, registerBodyOf, withRegistrationLock, writeDeviceId, type LockManagerLike } from "./device";
 import { EventStream, type EventStreamDeps } from "./event-stream";
 import { importLegacyQueue } from "./legacy-import";
+import { requestOutputLock } from "./output-lock";
 import { CLIENT_DEVICE_KIND, type CommandRejection, type Device, type PlaybackFailureReason, type PlaybackSettings, type PlayerEvent, type PlayerFault, type PlayerStatus, type Snapshot, type Zone, type ZoneQueue } from "./model";
 import { ThrottledWrites } from "./throttled-writes";
 import { ZoneStore } from "./zone-store";
@@ -328,7 +329,10 @@ export class PlayerController {
     });
   }
 
-  /** 排队拿本设备的输出锁：立即拿到的是普通认领，排队等到的是接替刚关掉的标签页（takeover）。没有 Web Locks 时直接出声。 */
+  /**
+   * 排队拿本设备的输出锁：立即拿到的是普通认领，排队等到或抢到的是接替（takeover）。没有 Web Locks 时直接出声。
+   * 持锁的页面被冻结、设备一直离线时，可见的排队页抢锁接管（output-lock.ts）。
+   */
   private requestOutput(deviceId: string, signal: AbortSignal): void {
     if (this.deps.createAudio === null) return;
     const locks = this.deps.locks;
@@ -336,26 +340,31 @@ export class PlayerController {
       this.startOutput(deviceId, false);
       return;
     }
-    const name = `roomusic:output:${deviceId}`;
-    const hold = (takeover: boolean) => () => {
-      if (signal.aborted || this.deviceId !== deviceId) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        this.releaseOutputLock = resolve;
-        this.startOutput(deviceId, takeover);
-      });
-    };
-    let queued = false;
-    locks.request(name, { ifAvailable: true }, (lock) => {
-      if (lock === null) {
-        queued = true;
-        return Promise.resolve();
-      }
-      return hold(false)();
-    }).then(() => {
-      if (queued && !signal.aborted) return locks.request(name, { signal }, hold(true));
-      return undefined;
-    }).catch(() => {
-      // 中止排队（卸载）时 request 以 AbortError 结束。
+    requestOutputLock({
+      locks,
+      name: `roomusic:output:${deviceId}`,
+      signal,
+      hold: (takeover) => {
+        if (this.deviceId !== deviceId) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          this.releaseOutputLock = resolve;
+          this.startOutput(deviceId, takeover);
+        });
+      },
+      // 锁被另一个标签页抢走：停声，排到它后面。旧会话已被新认领顶掉，释放请求服务端不处理。
+      onLost: () => {
+        this.stopOutput();
+        if (!signal.aborted && this.deviceId === deviceId) this.requestOutput(deviceId, signal);
+      },
+      canTakeOver: () => this.output === null && this.deps.visibility?.hidden() !== true && this.store.device(deviceId)?.online === false,
+      subscribe: (listener) => {
+        const unsubscribeStore = this.store.subscribe(listener);
+        const unsubscribeVisibility = this.deps.visibility?.subscribe(listener);
+        return () => {
+          unsubscribeStore();
+          unsubscribeVisibility?.();
+        };
+      },
     });
   }
 
