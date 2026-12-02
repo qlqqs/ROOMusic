@@ -29,7 +29,7 @@
   - `scrobble_love_queue(account_id, track_id, attempts, next_attempt_at)`。
   - `scrobble_playlist_queue(account_id, playlist_id, attempts, next_attempt_at)`。
 - `scrobble_accounts` 增加 `playlists_public boolean NOT NULL DEFAULT false`，只对 ListenBrainz 有意义。
-- 迁移号先用 0145 占位。另一个会话的上传分支也有 0145，合入时按“后合入者取 main 当前值加一”调整。
+- 迁移号：合入时定为 0147（0145 是上传，0146 是 Subsonic 密钥），2026-12-02 合入。
 
 ## 入队
 

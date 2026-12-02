@@ -16,4 +16,4 @@
 - 集成用例用 `ROOMUSIC_TEST_RUN` 收窄到 `TestPostgreSQLScrobbling`，以及接口样本用例。
 - 前端：tsc、定向 eslint、`src/features/scrobbling` 和 `src/app/scrobbling-settings.test.tsx`、`src/test/api-contract.test.ts`。
 
-迁移号：先占 0145，合入时按 main 当前值加一调整，并和上传分支所在会话核对。部署要另行授权。
+迁移号：最终为 0147，2026-12-02 合入 main（`2a7fb94b`）。部署要另行授权。

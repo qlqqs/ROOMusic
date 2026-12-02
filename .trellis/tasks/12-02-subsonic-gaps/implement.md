@@ -16,4 +16,4 @@
 - 集成用例用 `ROOMUSIC_TEST_RUN` 收窄到 `TestPostgreSQLSubsonic`，以及接口样本用例。
 - 前端：tsc、定向 eslint、`src/features/subsonic` 相关组件测试、`src/test/api-contract.test.ts`。
 
-迁移号：先占 0146（`scrobble-loves` 占 0145），合入时按 main 当前值加一调整。
+迁移号：最终为 0146，2026-12-02 合入 main（`edcb2588`）。

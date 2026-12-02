@@ -56,11 +56,11 @@ Subsonic 第一版有意没做一批接口，它们对接的都是 ROOMusic 已�
 
 ## Acceptance Criteria
 
-- [ ] AC1 集成测试：一台客户端 `savePlayQueue` 后，另一台客户端 `getPlayQueue` 拿到相同的队列和位置；网页端后改动的队列会成为最新；ByIndex 两个接口一致；扩展里有声明。
-- [ ] AC2 集成测试：`getIndexes`、`getMusicDirectory` 三层可以走通，ID 能直接用于 `stream`、`star`、`getAlbum`；旧版列表、搜索、收藏、资料接口与 ID3 版内容一致。
-- [ ] AC3 集成测试：`getSongsByGenre` 分页正确；`getScanStatus` 返回内容正确；`startScan` 管理员能触发、普通成员被拒。
-- [ ] AC4 集成测试：apiKey 能登录；吊销后被拒；和 `u` 同时出现、密钥错误时按协议报错；停用成员的密钥失效；只有本人的取回请求返回明文，列表、其他响应和日志里都不出现密钥。
-- [ ] AC5 前端：密钥的生成、列表、复制、吊销组件测试；接口样本登记进契约测试；浅色、深色、手机宽度截图。
+- [x] AC1 集成测试：一台客户端 `savePlayQueue` 后，另一台客户端 `getPlayQueue` 拿到相同的队列和位置；网页端后改动的队列会成为最新；ByIndex 两个接口一致；扩展里有声明。
+- [x] AC2 集成测试：`getIndexes`、`getMusicDirectory` 三层可以走通，ID 能直接用于 `stream`、`star`、`getAlbum`；旧版列表、搜索、收藏、资料接口与 ID3 版内容一致。
+- [x] AC3 集成测试：`getSongsByGenre` 分页正确；`getScanStatus` 返回内容正确；`startScan` 管理员能触发、普通成员被拒。
+- [x] AC4 集成测试：apiKey 能登录；吊销后被拒；和 `u` 同时出现、密钥错误时按协议报错；停用成员的密钥失效；只有本人的取回请求返回明文，列表、其他响应和日志里都不出现密钥。
+- [x] AC5 前端：密钥的生成、列表、复制、吊销组件测试；接口样本登记进契约测试；浅色、深色、手机宽度截图。
 - [ ] AC6 部署后（需授权）qlqq 用真实客户端抽查：
   - 换设备续播；
   - 按文件夹浏览（用支持的客户端）；
