@@ -81,9 +81,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # 重跑后才通过的 CI 用 --status success 查不到，按最新一次的结论判断。
-          passed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --commit "$GITHUB_SHA" \
-            --event push --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
+          # 按提交、分支、状态筛选的列表接口收录有延迟，CI 刚通过时常查不到；取最近的运行在本地筛选。
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?per_page=100" --jq \
+            "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .head_branch == \"main\" and .event == \"push\" and .conclusion == \"success\")] | length")
           if [[ "$passed" == 0 ]]; then
             echo "::error::该提交在 main 上还没有通过的 CI，等 CI 通过后重新推送标签"
             exit 1
