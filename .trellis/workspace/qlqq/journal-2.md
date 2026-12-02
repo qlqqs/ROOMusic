@@ -1214,3 +1214,25 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 92: 搜索框与搜索结果页重做
+<!-- trellis-session: v=2 fp=aabb3296fabae12e -->
+
+**Date**: 2026-12-02
+**Task**: 搜索框与搜索结果页重做
+**Branch**: `main`
+
+### Summary
+
+交互稿（research/mockup.html）经用户确认后实现：建议浮层带缩略图、左侧类别栏、底部固定全部结果、Shift+Enter 播放、按账号的最近搜索；结果页按全部/艺人/专辑/曲目切换（type/page 写进地址，旧 *_page 不兼容），名字完全相同时显示最佳匹配，专辑与艺人书架；窄屏整屏搜索层；艺人圆章移到 catalog；顶部提示在支持时进入顶层 popover。Codex（gpt-6.2-sol）更新与新增测试。验证：tsc、eslint、搜索相关 vitest 263 通过，6 个 e2e 文件 310 通过（2 个 responsive 用例并发超时，单独重跑通过），axe 浅深色与窄屏无 serious/critical，后端依赖门禁通过。合入本地 main，未推送、未部署。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fb455f47` | feat(frontend): 重做搜索框与搜索结果页 |
+
+### Status
+
+[OK] **Completed**
