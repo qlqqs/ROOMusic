@@ -1,3 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对实现与更新后的修正合同一致（答题卡、沿用、复核 v7）"}
-{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "核对重做轮的同值比较与撤回行为未被破坏"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "local_credit_parts 与 operations 外键、同事务发布的约束"}
