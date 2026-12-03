@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { decodeCurationSources, type CorrectionPageDTO, type CurationQueueDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
+import { decodeCurationSource, decodeCurationSources, type CorrectionPageDTO, type CurationQueueDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
 import type { OperationChangesDTO } from "../features/governance/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import processStyles from "../shared/ui/process-table.module.css";
@@ -14,7 +14,7 @@ import { installCatalogApi } from "../test/fake-catalog";
 import { installCurationApi } from "../test/fake-curation";
 import { installGovernanceApi } from "../test/fake-governance";
 import { installLibraryApi } from "../test/fake-library";
-import { jsonResponse } from "../test/http";
+import { jsonResponse, sampleResponse } from "../test/http";
 import { seedAutoOperation, type GovernanceData } from "../test/governance-data";
 import { renderApp } from "../test/render-app";
 
@@ -22,6 +22,11 @@ const albumA = () => albumGroup(1, { title: "Sample Symphonies", album_artist: "
 const albumB = () => albumGroup(2, { title: "Beta Quartets", artist: "Beta Quartet", year: 1990 });
 const releaseOf = (group: ReturnType<typeof albumA>) => group.representative.id;
 const BATCH = "00000000-0000-4000-8000-0000000000b1";
+const pluginSource = {
+  ...decodeCurationSource(sampleBody("plugins/enable-source")),
+  active: false,
+  inactive_reason: "curation_disabled",
+} as const;
 
 function setup(options: { role?: "admin" | "user" } = {}) {
   const api = installFakeApi();
@@ -88,6 +93,35 @@ describe("自动整理设置：入口与权限", () => {
 });
 
 describe("总开关与暂停", () => {
+  it("打开自动整理前说明混合插件和纯查歌插件访问的地址，可选密钥不是使用条件", async () => {
+    const { curation } = setup();
+    const user = userEvent.setup();
+    const trackSearchName = "示例查歌源";
+    const trackSearchUpstream = "https://catalog.example.org/api";
+    curation.sources.push(
+      {
+        ...pluginSource,
+        capabilities: ["lyrics", "track_search"],
+        keys: [{ name: "personal", optional: true, configured: false, last_four: "", status: "unchecked" }],
+      },
+      {
+        ...pluginSource,
+        id: "plugin:track-search-demo",
+        name: trackSearchName,
+        capabilities: ["track_search"],
+        upstreams: [trackSearchUpstream],
+      },
+    );
+    renderApp({ path: "/settings/library?tab=curation" });
+
+    await user.click(await screen.findByRole("switch", { name: "自动整理" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "打开自动整理？" }));
+    const mixedPlugin = dialog.getByText(pluginSource.name, { exact: true }).closest("li")?.textContent;
+    expect(mixedPlugin).toContain("插件决定的查询内容，只会发往 https://lyrics.example.org/api");
+    expect(mixedPlugin).not.toContain("填入密钥后");
+    expect(dialog.getByText(trackSearchName, { exact: true }).closest("li")?.textContent).toContain(trackSearchUpstream);
+  });
+
   it("从关到开先确认，确认框列出开着的源会收到什么；取消不发请求，确认后暂停按钮出现", async () => {
     const { api, curation } = setup();
     curation.sources = curation.sources.map((source) => (source.id === "lrclib" ? { ...source, enabled: false } : source));
@@ -771,6 +805,24 @@ describe("模型修正（ADR 0010）", () => {
 });
 
 describe("外部源", () => {
+  it("外部源只列内置来源，插件仍出现在来源先后", async () => {
+    const { api, curation } = setup();
+    curation.sources.push(pluginSource);
+    api.on("GET", "/api/v1/admin/curation/source-order", () => sampleResponse("curation/source-order/default"));
+    renderApp({ path: "/settings/library?tab=sources" });
+
+    const sources = within(await group("外部源"));
+    expect(await sources.findByRole("switch", { name: "MusicBrainz" })).toBeTruthy();
+    expect(sources.queryByText(/示例歌词源/)).toBeNull();
+    expect(sources.queryByRole("switch", { name: /示例歌词源/ })).toBeNull();
+    const order = within(await group("来源先后"));
+    const lyrics = within(await order.findByRole("list", { name: "歌词的来源先后" }));
+    expect(lyrics.getByText("示例歌词源（插件）")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /^(插件|已安装)$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "上传插件" })).toBeNull();
+    expect(api.requestsTo("GET", "/api/v1/admin/plugins")).toHaveLength(0);
+  });
+
   it("总开关关着时在分组层面说明；开关即改即存，关着的源不另写原因", async () => {
     const { api, curation } = setup();
     const user = userEvent.setup();

@@ -9,7 +9,7 @@ const screenshots = resolve(import.meta.dirname, "../../temp/m8-plugin-shots");
 const emptyList = /^还没有安装插件。/;
 const deletePath = `${PLUGINS_API}/${id}`;
 const sourcePath = `/api/v1/admin/curation/sources/${encodeURIComponent(sourceId)}`;
-const cardOn = (page: Page) => page.getByRole("region", { name: "插件", exact: true });
+const cardOn = (page: Page) => page.getByRole("region", { name: "已安装", exact: true });
 
 async function uploadForPreview(page: Page) {
   const card = cardOn(page);
@@ -33,14 +33,13 @@ async function openDelete(page: Page) {
 }
 
 for (const width of [390, 1440]) {
-  test(`${width}px：上传、安装、打开外部源、删除插件，页面与确认框无横向溢出`, async ({ page, backend }) => {
+  test(`${width}px：上传、安装、启用、删除插件，页面与确认框无横向溢出`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "curator" });
-    await page.goto("/settings/library?tab=sources");
+    await page.goto("/settings/plugins");
+    await expect(page.getByRole("heading", { name: "插件", level: 1 })).toBeVisible();
     const card = cardOn(page);
-    const sources = page.getByRole("region", { name: "外部源", exact: true });
-    const toggle = sources.getByRole("switch", { name: `${name}（插件）` });
-    await expect(sources.getByRole("switch", { name: "MusicBrainz" })).toBeVisible();
+    const toggle = card.getByRole("switch", { name, exact: true });
     await expect(toggle).toHaveCount(0);
 
     const preview = await uploadForPreview(page);
@@ -81,7 +80,7 @@ for (const width of [390, 1440]) {
 
 test("删除失败后，提示应在仍打开的确认框内可读", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
-  await page.goto("/settings/library?tab=sources");
+  await page.goto("/settings/plugins");
   const preview = await uploadForPreview(page);
   await preview.getByRole("button", { name: "安装", exact: true }).click();
   await expect(preview).toBeHidden();
