@@ -135,6 +135,100 @@ func TestCurationModelRulesStreamFailures(t *testing.T) {
 	}
 }
 
+func curationRuleSSEFailure(t *testing.T, protocol Protocol, wire string) *Error {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, wire)
+	}))
+	defer server.Close()
+	return curationRuleRead(t, curationRuleProvider(t, protocol, server.Client(), server.URL))
+}
+
+func TestCurationModelUnknownSSEFailuresAreTemporary(t *testing.T) {
+	const message = "Upstream service temporarily unavailable"
+	const delta = `{"type":"response.output_text.delta","delta":"partial"}`
+	for _, tc := range []struct {
+		name     string
+		protocol Protocol
+		prefix   string
+		event    string
+		format   string
+	}{
+		{"responses_error_event", ProtocolResponses, "", "error", `{"type":"error","message":%q,"code":%q}`},
+		{"responses_failed_after_delta", ProtocolResponses, dataFrame(delta), "response.failed", `{"type":"response.failed","response":{"error":{"message":%q,"code":%q}}}`},
+		{"responses_error_data", ProtocolResponses, "", "", `{"error":{"message":%q,"code":%q}}`},
+		{"messages_error_event", ProtocolMessages, "", "error", `{"type":"error","error":{"type":"api_gateway_error","message":%q,"code":%q}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, code := range []string{"upstream_error", "unknown_gateway_failure"} {
+				t.Run(code, func(t *testing.T) {
+					data := fmt.Sprintf(tc.format, message, code)
+					wire := dataFrame(data)
+					if tc.event != "" {
+						wire = namedFrame(tc.event, data)
+					}
+					got := curationRuleSSEFailure(t, tc.protocol, tc.prefix+wire)
+					if got.BackgroundClass() != "temporary" || got.Class != "" || got.Code != code ||
+						got.StatusCode != http.StatusOK || got.Message != message || got.streamStarted != (tc.prefix != "") {
+						t.Fatalf("期望保留流内错误并归为 temporary，实际后台分类=%q，错误=%#v", got.BackgroundClass(), got)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestCurationModelKnownSSEFailuresKeepClassification(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"insufficient_quota", "provider_quota"},
+		{"context_length_exceeded", "content_too_long"},
+		{"authentication_error", "configuration"},
+		{"model_not_found", "configuration"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			data := fmt.Sprintf(`{"type":"response.failed","response":{"error":{"message":"Request failed","code":%q}}}`, tc.code)
+			got := curationRuleSSEFailure(t, ProtocolResponses, namedFrame("response.failed", data))
+			if got.BackgroundClass() != tc.want || got.Code != tc.code || got.StatusCode != http.StatusOK {
+				t.Fatalf("期望流内错误分类=%q，实际=%q，错误=%#v", tc.want, got.BackgroundClass(), got)
+			}
+		})
+	}
+}
+
+func TestCurationModelJSONFailuresKeepClassification(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusOK} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				io.WriteString(w, `{"error":{"message":"Upstream service temporarily unavailable","code":"upstream_error"}}`)
+			}))
+			defer server.Close()
+			p := curationRuleProvider(t, ProtocolResponses, server.Client(), server.URL)
+			stream, err := p.Stream(SingleAttempt(t.Context()), testRequest())
+			if stream != nil {
+				defer stream.Close()
+			}
+			if status == http.StatusOK {
+				if err != nil || stream == nil {
+					t.Fatalf("HTTP 200 裸 JSON 应在读取流时报错，建立流时收到 %v", err)
+				}
+				_, err = stream.Next()
+			} else if stream != nil {
+				t.Fatal("HTTP 400 应在建立流时报错")
+			}
+			var got *Error
+			if !errors.As(err, &got) {
+				t.Fatalf("应返回结构化供应方错误，实际 %v", err)
+			}
+			if got.BackgroundClass() != "request_rejected" || got.Code != "upstream_error" || got.StatusCode != status {
+				t.Fatalf("期望非 SSE 错误分类为 request_rejected，实际=%q，错误=%#v", got.BackgroundClass(), got)
+			}
+		})
+	}
+}
+
 type curationRuleTransport func(*http.Request) (*http.Response, error)
 
 func (fn curationRuleTransport) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }

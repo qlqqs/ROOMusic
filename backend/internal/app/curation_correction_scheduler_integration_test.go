@@ -205,3 +205,27 @@ func TestPostgreSQLCorrectionSchedulerProviderFailuresAndBudget(t *testing.T) {
 	})
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_conversations`)
 }
+
+func TestPostgreSQLCorrectionSchedulerSSEFailureSetsTemporaryPause(t *testing.T) {
+	f := newSchedulerFixture(t)
+	correctionSchedulerModel(t, f, "mock-model")
+	schedulerCorrectionScopes(t, f, 1)
+	f.enable(t)
+	req := f.nextModel(t, "mock-model", false)
+	correctionRequestItems(t, req, 1)
+	const message = "Upstream service temporarily unavailable"
+	req.reply <- `data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}` + "\n\n" +
+		"event: error\n" + fmt.Sprintf(`data: {"error":{"message":%q,"code":"upstream_error"}}`, message) + "\n\n"
+	var progress curation.ModelProgress
+	schedulerWait(t, "流内错误后模型段暂停", func() bool {
+		progress = f.progress(t)
+		return progress.PauseKind != nil && progress.Running == 0
+	})
+	wantRetry := f.clock.options().Now().Add(5 * time.Second)
+	if *progress.PauseKind != "temporary" || progress.RetryAt == nil || !progress.RetryAt.Equal(wantRetry) {
+		t.Fatalf("期望模型段暂停为 temporary，恢复时间为 %v，实际类别=%q，恢复时间=%v", wantRetry, *progress.PauseKind, progress.RetryAt)
+	}
+	if progress.ReasonDetail == nil || *progress.ReasonDetail != message {
+		t.Fatalf("期望模型段暂停原因为 %q，实际 %v", message, progress.ReasonDetail)
+	}
+}

@@ -79,7 +79,7 @@ func (s *eventStream) Next() (Event, error) {
 		}
 		frame, err := s.readEvent()
 		if err == nil && (frame.name == "error" || hasError([]byte(frame.data))) {
-			err = responseFailure(s.status, []byte(frame.data), s.key)
+			err = streamResponseFailure(s.status, []byte(frame.data), s.key)
 		}
 		var events []Event
 		var done bool
@@ -101,6 +101,7 @@ func (s *eventStream) Next() (Event, error) {
 				// 解析失败只返回固定说明，不能把加密内容块或搜索正文拼进公开错误。
 				clean := failure(typed.Kind, s.status, typed.Message, s.key)
 				clean.parameter, clean.streamStarted = typed.parameter, s.started
+				clean.streamErrorFrame = typed.streamErrorFrame
 				clean.Code, clean.Class, clean.RetryDelay = safeErrorCode(typed.Code, s.key), typed.Class, typed.RetryDelay
 				return Event{}, clean
 			}

@@ -170,9 +170,9 @@ func (p *responsesParser) parse(event *sseEvent) ([]Event, bool, error) {
 		return events, false, err
 	case "response.failed":
 		raw, _ := json.Marshal(map[string]any{"error": frame.Response.Error})
-		return nil, false, responseFailure(0, raw, "")
+		return nil, false, streamResponseFailure(0, raw, "")
 	case "error":
-		return nil, false, responseFailure(0, []byte(event.data), "")
+		return nil, false, streamResponseFailure(0, []byte(event.data), "")
 	case "response.completed", "response.incomplete":
 		if len(p.pending) != 0 {
 			return nil, false, failure(ErrorInvalidResponse, 0, "Responses 在输出项完成前结束", "")

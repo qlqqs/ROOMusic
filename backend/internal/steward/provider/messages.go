@@ -228,7 +228,7 @@ func (p *messagesParser) parse(event *sseEvent) ([]Event, bool, error) {
 		event.opening = true
 		return nil, false, nil
 	case "error":
-		return nil, false, responseFailure(0, []byte(event.data), "")
+		return nil, false, streamResponseFailure(0, []byte(event.data), "")
 	case "message_start":
 		event.opening = true
 		return p.updateUsage(frame.Message.Usage), false, nil

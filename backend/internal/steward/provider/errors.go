@@ -41,10 +41,12 @@ const (
 type Error struct {
 	// streamStarted 表示上游已开始生成内容，不能通过重发恢复这次拒绝。
 	streamStarted bool
-	parameter     string
-	Code          string         `json:"-"`
-	Class         string         `json:"-"`
-	RetryDelay    *time.Duration `json:"-"`
+	// streamErrorFrame 表示上游在 SSE 流中发出了错误帧。
+	streamErrorFrame bool
+	parameter        string
+	Code             string         `json:"-"`
+	Class            string         `json:"-"`
+	RetryDelay       *time.Duration `json:"-"`
 
 	// Kind 是稳定分类。
 	Kind ErrorKind `json:"kind"`
@@ -159,6 +161,12 @@ func responseFailure(status int, data []byte, key string) *Error {
 	return err
 }
 
+func streamResponseFailure(status int, data []byte, key string) *Error {
+	err := responseFailure(status, data, key)
+	err.streamErrorFrame = true
+	return err
+}
+
 var stableErrorCode = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,80}$`)
 var cacheParameter = regexp.MustCompile(`\b(?:prompt_cache_key|cache_control)\b`)
 
@@ -180,10 +188,15 @@ func (err *Error) BackgroundClass() string {
 		return err.Class
 	}
 	switch err.Kind {
-	case ErrorTimeout, ErrorUnreachable, ErrorStreamInterrupted, ErrorRateLimit:
-		return "temporary"
 	case ErrorAuthentication, ErrorModelNotFound, ErrorToolUnsupported, ErrorEgressDenied:
 		return "configuration"
+	}
+	if err.streamErrorFrame {
+		return "temporary"
+	}
+	switch err.Kind {
+	case ErrorTimeout, ErrorUnreachable, ErrorStreamInterrupted, ErrorRateLimit:
+		return "temporary"
 	case ErrorInvalidResponse:
 		return "empty_reply"
 	}
