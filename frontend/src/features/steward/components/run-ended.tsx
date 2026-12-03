@@ -12,11 +12,11 @@ type Ended = RunEnd | { kind: "incomplete" };
 function providerReason(end: RunEndDTO): string {
   switch (end.error_code) {
     case "provider_timeout":
-      return "模型接口没有及时回应";
+      return "模型接口响应超时";
     case "egress_denied":
-      return "不允许连接这个接口地址";
+      return "不允许连接此接口地址";
     case "provider_no_tool_support":
-      return "这个模型不支持调用工具";
+      return "此模型不支持调用工具";
   }
   switch (end.error_kind) {
     case "authentication":
@@ -24,30 +24,30 @@ function providerReason(end: RunEndDTO): string {
     case "rate_limit":
       return "模型接口限流或额度不足";
     case "model_not_found":
-      return "模型接口里没有这个模型";
+      return "模型接口中没有此模型";
     case "invalid_response":
       return "模型接口返回的内容无法识别";
     case "stream_interrupted":
-      return "模型接口的回应中断了";
+      return "模型接口的响应中断";
     case "unreachable":
       return "连不上模型接口";
     default:
-      return "模型接口出错了";
+      return "模型接口出错";
   }
 }
 
 type Note = { tone: "warning" | "calm"; title: string; detail?: string | undefined; action?: "retry" | "continue"; settings?: boolean };
 
 function noteOf(ended: Ended, hasSteps: boolean): Note | null {
-  const saved = hasSteps ? "前面查到的资料已经保存。" : "";
+  const saved = hasSteps ? "已查询到的信息已保存。" : "";
   switch (ended.kind) {
     case "incomplete":
-      return { tone: "warning", title: "这次回答没有完成", action: "continue" };
+      return { tone: "warning", title: "本次回答未完成", action: "continue" };
     case "disconnected":
       // 运行不随连接停止（C10）：重新接回也没接上时，回答可能还在后台继续。
-      return { tone: "warning", title: "连接断了，没能接上这次回答", detail: `${saved}回答可能还在后台继续，可以刷新页面查看最新的结果。`, action: "continue" };
+      return { tone: "warning", title: "连接已断开，无法继续接收本次回答", detail: `${saved}回答可能仍在后台继续，可以刷新页面查看最新结果。`, action: "continue" };
     case "request_failed":
-      return { tone: "warning", title: "没有发出去", detail: describeFailure(ended.failure, { context: "write", messages: requestMessages }).message };
+      return { tone: "warning", title: "未发送", detail: describeFailure(ended.failure, { context: "write", messages: requestMessages }).message };
     case "done": {
       const end = ended.end;
       switch (end.reason) {
@@ -60,25 +60,25 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
         case "cancelled":
           return { tone: "calm", title: "已停止" };
         case "curation_stopped":
-          return { tone: "calm", title: "自动整理停下了", detail: "总开关关闭、暂停、开启者变动或今天的用量到了上限，后台在这一步之后停下；条件恢复后会接着处理。" };
+          return { tone: "calm", title: "自动整理已停止", detail: "总开关停用、暂停、启用者变动或今日用量已达上限时，后台会在此步骤后停止；条件恢复后将继续处理。" };
         case "step_limit":
           // 上限由服务端给出（后台整理可能另有上限），没有时不写这一句。
-          return { tone: "warning", title: "查询步数用完了，回答还没有完成", ...(end.step_limit === undefined ? {} : { detail: `一次回答最多请求模型 ${end.step_limit} 次。` }), action: "continue" };
+          return { tone: "warning", title: "查询步数已用完，回答未完成", ...(end.step_limit === undefined ? {} : { detail: `单次回答最多请求模型 ${end.step_limit} 次。` }), action: "continue" };
         case "token_limit":
-          return { tone: "warning", title: "用量到了上限，回答还没有完成", detail: "这次回答用掉的 token 到了上限，或者模型一次输出太长。", action: "continue" };
+          return { tone: "warning", title: "用量已达上限，回答未完成", detail: "本次回答使用的 token 已达上限，或模型单次输出过长。", action: "continue" };
         case "context_limit":
-          return { tone: "warning", title: "对话太长了，这次回答没有完成", detail: end.message || "本次请求超过模型可用的上下文空间。" };
+          return { tone: "warning", title: "对话过长，本次回答未完成", detail: end.message || "本次请求超过模型可用的上下文空间。" };
         case "provider_error": {
           const message = end.message ?? "";
           const status = end.status_code === undefined ? "" : `接口返回 ${end.status_code}${message === "" ? "" : `：${message}`}。`;
           const detail = (status === "" && message !== "" ? `${message}。` : status) + saved;
-          return { tone: "warning", title: `${providerReason(end)}，这次回答没有完成`, detail: detail || undefined, action: "retry", settings: true };
+          return { tone: "warning", title: `${providerReason(end)}，本次回答未完成`, detail: detail || undefined, action: "retry", settings: true };
         }
         case "internal_error":
-          return { tone: "warning", title: "管家运行时出了内部错误，这次回答没有完成", detail: saved || undefined, action: "retry" };
+          return { tone: "warning", title: "管家运行时发生内部错误，本次回答未完成", detail: saved || undefined, action: "retry" };
         default:
           // 没有 reason：运行中存储失败（合同第 5 节）。
-          return { tone: "warning", title: "保存对话时出错，这次回答没有完成", detail: saved || undefined, action: "retry" };
+          return { tone: "warning", title: "保存对话时出错，本次回答未完成", detail: saved || undefined, action: "retry" };
       }
     }
   }
@@ -86,17 +86,17 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
 
 // 开始流之前的拒绝（合同 4.5 与第 10 节）。
 const requestMessages: Readonly<Record<string, string>> = {
-  conversation_busy: "这个对话正在回答，等它结束或先停止。",
-  steward_not_configured: "还没有配置好模型，请先到设置里检查。",
-  provider_no_tool_support: "当前模型不支持调用工具，请换一个模型。",
-  egress_denied: "不允许连接这个接口地址。成员只能用公网地址，内网地址需要管理员放行。",
-  provider_timeout: "模型接口没有及时回应，请稍后重试。",
-  provider_unreachable: "连不上模型接口，请检查接口地址。",
-  nothing_to_continue: "上一次回答已经完成，没有需要继续的内容。",
-  steward_disabled: "管理员暂时关闭了成员使用管家。",
-  not_found: "这个对话不存在或已经删除。",
+  conversation_busy: "此对话正在回答，请等待结束或先停止。",
+  steward_not_configured: "尚未配置模型，请先在设置中检查。",
+  provider_no_tool_support: "当前模型不支持调用工具，请更换模型。",
+  egress_denied: "不允许连接此接口地址。成员只能使用公网地址，内网地址需要管理员添加。",
+  provider_timeout: "模型接口响应超时，请稍后重试。",
+  provider_unreachable: "无法连接模型接口，请检查接口地址。",
+  nothing_to_continue: "上一次回答已完成，没有需要继续的内容。",
+  steward_disabled: "管理员已暂时停用成员的管家功能。",
+  not_found: "此对话不存在或已被删除。",
   // 503 的原因不显示服务端的说明，这里写明；同时运行的会话超过上限（steward_run_limit）等 409 显示服务端给的原因。
-  steward_shutting_down: "服务正在关闭，请稍后再试。",
+  steward_shutting_down: "服务正在关闭，请稍后重试。",
 };
 
 /**

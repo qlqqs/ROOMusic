@@ -6,5 +6,5 @@ export const handoffPrompts = {
   conflicts: "处理外部匹配页有冲突的专辑",
   unmatched: "处理外部匹配页未匹配的专辑",
   artistCandidates: "处理重复艺人页待处理的候选",
-  claims: "处理待认领页的版本",
+  claims: "处理待认领页的发行",
 } as const;

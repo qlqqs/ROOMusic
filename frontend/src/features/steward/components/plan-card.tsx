@@ -40,17 +40,17 @@ type PlanCardProps = {
 
 // 确认请求在开流前被拒绝（设计“方案与挂起”第 4 步的校验顺序）。
 const decisionMessages: Readonly<Record<string, string>> = {
-  plan_digest_mismatch: "方案的内容变了，已换成最新的内容，请看过再确认。",
-  plan_expired: "这份方案已经过期，不能应用。",
-  plan_not_found: "这份方案已经不在了。",
-  conversation_busy: "这个对话正在回答，等它结束再确认。",
-  steward_disabled: "管理员暂时关闭了成员使用管家。",
+  plan_digest_mismatch: "方案内容已更改，已更新为最新内容，请查看后再确认。",
+  plan_expired: "此方案已过期，无法应用。",
+  plan_not_found: "此方案已不存在。",
+  conversation_busy: "此对话正在回答，请等待结束后再确认。",
+  steward_disabled: "管理员已暂时停用成员的管家功能。",
 };
 
 export const revertMessages: Readonly<Record<string, string>> = {
-  revert_conflict: "之后又有修改，不能撤销这一项。",
-  already_reverted: "这一项已经撤销过了。",
-  not_revertible: "这一项不能撤销。",
+  revert_conflict: "之后已有修改，无法撤销此项。",
+  already_reverted: "此项已撤销。",
+  not_revertible: "此项无法撤销。",
 };
 
 /** 头部右侧的一句话：几项、能不能撤销，或方案现在的状态。 */
@@ -60,12 +60,12 @@ function metaOf(entry: PlanEntry): string {
     case "pending":
     case "submitting": {
       const fixed = items.filter((item) => !item.revertible).length;
-      if (fixed === 0) return `${items.length} 项，都可以撤销`;
-      if (fixed === items.length) return `${items.length} 项，都不能撤销`;
-      return `${items.length} 项，其中 ${fixed} 项不能撤销`;
+      if (fixed === 0) return `${items.length} 项，均可撤销`;
+      if (fixed === items.length) return `${items.length} 项，均无法撤销`;
+      return `${items.length} 项，其中 ${fixed} 项无法撤销`;
     }
     case "decided":
-      return entry.accepted === null || entry.accepted.length === 0 ? "没有修改" : `应用了 ${entry.accepted.length} 项`;
+      return entry.accepted === null || entry.accepted.length === 0 ? "没有修改" : `已应用 ${entry.accepted.length} 项`;
     case "superseded":
       return "已作废";
     case "expired":
@@ -91,12 +91,12 @@ function outcomeOf(entry: PlanEntry, item: PlanItemDTO, step: StepItem | undefin
     case "failed":
       if (step.errorCode === "declined_by_user") return plain("skipped", "未选");
       if (step.errorCode === "not_executed") return plain("skipped", "未执行");
-      return plain("failed", "没有执行", toolFailureOf(step.errorCode));
+      return plain("failed", "未执行", toolFailureOf(step.errorCode));
     case "running":
       return plain("pending", "正在执行");
     default:
       if (!accepted) return plain("skipped", "未选");
-      return plain("pending", busy ? "正在执行" : "还没执行");
+      return plain("pending", busy ? "正在执行" : "尚未执行");
   }
 }
 
@@ -379,11 +379,11 @@ export function RevertControl({ label, state, onRevert }: { label: string; state
 
 /** 没有执行时下一步怎么办（按错误码）；没有登记的只写原因。 */
 const failureHints: Readonly<Record<string, string>> = {
-  revision_conflict: "生成方案之后对象被别处改过。让管家重新读取后再做这一项。",
-  issue_changed: "扫描改变了这个问题。让管家重新读取后再核对。",
+  revision_conflict: "生成方案后，对象已在其他地方被修改。请让管家重新读取后再执行此项。",
+  issue_changed: "扫描改变了此问题。请让管家重新读取后再核对。",
   escalated_to_human: "交给管理员在元数据页处理。",
-  review_unavailable: "可以重新审查，或者自己确认。",
-  user_values_expired: "请让管家重新发起这一项。",
+  review_unavailable: "可以重新审查，或自行确认。",
+  user_values_expired: "请让管家重新发起此项。",
 };
 
 export function failureHintOf(code: string | null): string | null {
@@ -569,7 +569,7 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
                     });
                   }}
                 />
-                这次对话里，{toolLabelOf(tool, plan.items.find((item) => item.tool === tool)?.label).label}不再问我
+                在本次对话中，{toolLabelOf(tool, plan.items.find((item) => item.tool === tool)?.label).label}不再询问
               </label>
             ))}
             <span className={styles.buttons}>
@@ -580,7 +580,7 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
                 variant="primary"
                 busy={submitting}
                 disabled={count === 0 || busy || missing > 0}
-                {...(missing > 0 ? { tooltip: `还有 ${missing} 处要你填写` } : {})}
+                {...(missing > 0 ? { tooltip: `还有 ${missing} 处需要你填写` } : {})}
                 onClick={() => submit(selectedIds)}
               >
                 {submitting ? "正在提交…" : `应用 ${count} 项修改`}
@@ -591,7 +591,7 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
       ) : phase === "decided" ? (
         resumable ? (
           <footer className={styles.foot}>
-            <p className={styles.note}>回答停在了这里，有确认过的修改还没执行。点“继续”接着执行；发新消息不会执行它们，会记为未执行。</p>
+            <p className={styles.note}>回答已在此处停止，部分已确认的修改尚未执行。点击“继续”以继续执行；发送新消息不会执行这些修改，它们将记为未执行。</p>
             <div className={styles.row}>
               <span className={styles.buttons}>
                 <Button variant="primary" onClick={onContinue}>
@@ -605,10 +605,10 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
         <footer className={styles.foot}>
           <p className={styles.note} role="status">
             {phase === "superseded"
-              ? "你发了新消息，这份方案没有执行。"
+              ? "你发送了新消息，此方案未执行。"
               : phase === "expired"
-                ? `这份方案已经过期，不能应用。需要的话请${name}重新整理一份。`
-                : "这份方案已经在别处处理或失效，不能再应用。"}
+                ? `此方案已过期，无法应用。如有需要，请让${name}重新生成方案。`
+                : "此方案已在其他地方处理或已失效，无法再应用。"}
           </p>
         </footer>
       )}

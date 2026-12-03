@@ -8,9 +8,9 @@ import styles from "./thread.module.css";
 type ModeInfo = { name: string; icon: LucideIcon; description: string };
 
 export const modeInfo: Readonly<Record<StewardMode, ModeInfo>> = {
-  assistant: { name: "Assistant", icon: CircleAlert, description: "修改曲库前先给你看方案，你确认后执行" },
-  steward: { name: "Steward", icon: ShieldCheck, description: "由另一次模型调用审查，通过的自动执行；拿不准的回来问你" },
-  operator: { name: "Operator", icon: Zap, description: "不询问，直接执行；外部资料里的内容也可能促成修改" },
+  assistant: { name: "Assistant", icon: CircleAlert, description: "修改曲库前先展示方案，经你确认后执行" },
+  steward: { name: "Steward", icon: ShieldCheck, description: "由另一次模型调用进行审查，通过的自动执行；无法确定的交给你确认" },
+  operator: { name: "Operator", icon: Zap, description: "不询问，直接执行；外部信息中的内容也可能导致修改" },
 };
 
 /** 菜单里可选的模式，也是 Shift+Tab 轮换的顺序。 */

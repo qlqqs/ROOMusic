@@ -7,9 +7,9 @@ import styles from "./suggestions.module.css";
 export type Suggestion = { icon: LucideIcon; text: string };
 
 const general: readonly Suggestion[] = [
-  { icon: CalendarPlus, text: "最近加了哪些专辑" },
+  { icon: CalendarPlus, text: "最近添加了哪些专辑" },
   { icon: FileQuestion, text: "哪些专辑信息还不全" },
-  { icon: Play, text: "接着放上次听的" },
+  { icon: Play, text: "继续播放上次的内容" },
 ];
 
 /**
@@ -22,21 +22,21 @@ export function suggestionsOf(page: StewardPageContext | null, search: Readonly<
     case "album":
     case "track":
       return [
-        { icon: ClipboardCheck, text: "核对这张专辑的信息" },
+        { icon: ClipboardCheck, text: "核对此专辑的信息" },
         { icon: Disc3, text: "找出同一作品的其他版本" },
-        { icon: Play, text: "播放这张专辑" },
+        { icon: Play, text: "播放此专辑" },
       ];
     case "artist":
       return [
-        { icon: Disc3, text: "这位艺人有哪些专辑" },
-        { icon: Play, text: "播放这位艺人的作品" },
-        { icon: Users, text: "看看有没有重复的艺人" },
+        { icon: Disc3, text: "此艺人有哪些专辑" },
+        { icon: Play, text: "播放此艺人的作品" },
+        { icon: Users, text: "检查是否有重复的艺人" },
       ];
     case "playlist":
       return [
-        { icon: Play, text: "播放这个歌单" },
-        { icon: MicVocal, text: "这个歌单里都有谁" },
-        { icon: ListPlus, text: "再找几首风格相近的加进来" },
+        { icon: Play, text: "播放此歌单" },
+        { icon: MicVocal, text: "此歌单中有哪些艺人" },
+        { icon: ListPlus, text: "再添加几首风格相近的曲目" },
       ];
     case "other":
       break;
@@ -76,7 +76,7 @@ export function EmptyConversation({ name, page, onPick }: { name: string; page: 
           <Sparkles size={18} aria-hidden="true" />
           {name}
         </p>
-        <p className={styles.lead}>{`可以问${name}曲库里有什么、哪些专辑信息不全，也可以让它放歌。`}</p>
+        <p className={styles.lead}>{`可以询问${name}曲库中有什么、哪些专辑信息不完整，也可以让它播放音乐。`}</p>
       </div>
       <ul className={styles.list} aria-label="建议">
         {suggestions.map(({ icon: Icon, text }) => (

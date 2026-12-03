@@ -93,7 +93,7 @@ export function isRunningItem(item: ConversationListItemDTO, local: boolean): bo
 export function sessionStateOf(item: ConversationListItemDTO, running: boolean, reviews: ReadonlyMap<string, ReviewEntry>): string | null {
   const reviewing = [...reviews.values()].some((entry) => entry.conversationId === item.id && entry.live?.reviewing === true);
   const pending = item.pending_item_count ?? 0;
-  const awaiting = pending > 0 ? `${pending} 项等你确认` : item.run_status === "awaiting_confirmation" ? "等你确认" : null;
+  const awaiting = pending > 0 ? `${pending} 项等待你确认` : item.run_status === "awaiting_confirmation" ? "等你确认" : null;
   const parts = [running ? (reviewing ? "审查中" : "正在回答") : null, awaiting, !running && item.unread === true ? "有新回答" : null];
   const text = parts.filter((part) => part !== null).join("，");
   return text === "" ? null : text;
@@ -116,8 +116,8 @@ export function SessionList({ currentId, onNew, onDeleted, onPicked, showNew = t
           <Button variant="icon" icon={<Plus size={16} />} label="新对话" onClick={onNew} />
         </header>
       ) : null}
-      {query.isPending ? <Skeleton label="正在读取对话" lines={4} /> : null}
-      {query.isError && query.data === undefined ? <LoadFailure error={query.error} onRetry={query.refetch} title="对话列表没能读出来" /> : null}
+      {query.isPending ? <Skeleton label="正在加载对话…" lines={4} /> : null}
+      {query.isError && query.data === undefined ? <LoadFailure error={query.error} onRetry={query.refetch} title="对话列表无法加载" /> : null}
       {query.data !== undefined && query.data.items.length === 0 ? <p className={styles.none}>还没有对话。</p> : null}
       {query.data === undefined
         ? null

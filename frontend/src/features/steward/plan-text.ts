@@ -5,28 +5,28 @@ import { releaseFieldLabels } from "./tool-labels";
 
 const fieldLabels: Readonly<Record<string, string>> = {
   ...releaseFieldLabels,
-  default_release_id: "默认版本",
+  default_release_id: "默认发行",
   group: "所在专辑",
   grouping: "归组冲突",
   missing_tracks: "缺失曲目",
-  unidentified: "识别不了",
+  unidentified: "无法识别",
   correction_shelved: "修正搁置",
   source_type: "来源类型",
   media_type: "介质类型",
   name: "主名",
   artist: "艺人",
   correction: "人工修正",
-  group_default: "默认版本",
+  group_default: "默认发行",
   issue_review: "问题核对",
 };
 
 // 核对问题的问题标识（与后端 governance.ReviewableIssue 一致）：“类型:字段”是专辑级，“类型:曲目ID:字段”是曲目级。
 const issueKinds: Readonly<Record<string, string>> = {
-  uncertain: "拿不准",
-  model_external_mismatch: "模型修正与外部资料不一致",
+  uncertain: "无法确定",
+  model_external_mismatch: "模型修正与外部信息不一致",
   model_rejected: "模型修正被拒",
   model_unverified: "模型修正待核实",
-  plugin_unverified: "插件资料未核对",
+  plugin_unverified: "插件信息未核对",
 };
 
 const trackFieldLabels: Readonly<Record<string, string>> = { title: "曲目标题", artist: "曲目艺人" };
@@ -75,8 +75,8 @@ export function planValueText(value: unknown): string {
 
 const basisSources: Readonly<Record<PlanBasisDTO["source"], string>> = {
   local: "本地证据",
-  external: "外部资料",
-  mixed: "本地证据与外部资料",
+  external: "外部信息",
+  mixed: "本地证据与外部信息",
 };
 
 /** 依据的来源：本地证据、外部资料或两者都有（ADR 0005 4.3）。 */

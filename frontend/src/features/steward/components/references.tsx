@@ -10,7 +10,7 @@ import styles from "./references.module.css";
 // 回答里的站内引用（对话卡片）：句中的引用是带小封面的标签，整段只列对象的列表是卡片。
 // 回答还在生成或正在读取时显示同尺寸的占位；对象不存在、看不到或读取失败时按链接文字显示。
 
-const kindNames: Record<AnswerReference["kind"], string> = { album: "专辑", release: "版本", track: "曲目", artist: "艺人", playlist: "歌单", external: "MusicBrainz 发行" };
+const kindNames: Record<AnswerReference["kind"], string> = { album: "专辑", release: "发行", track: "曲目", artist: "艺人", playlist: "歌单", external: "MusicBrainz 发行" };
 
 function joined(parts: readonly (string | null | undefined)[]): string {
   return parts.filter((part): part is string => part !== null && part !== undefined && part.trim() !== "").join(" · ");
@@ -26,7 +26,7 @@ function duration(seconds: number | null): string | null {
 function describe({ kind, entry }: ReferenceEntry): { name: string; meta: string } {
   switch (kind) {
     case "album":
-      return { name: entry.title, meta: joined([entry.album_artist, entry.year?.toString(), entry.formats[0], entry.release_count > 1 ? `${entry.release_count} 个版本` : null]) };
+      return { name: entry.title, meta: joined([entry.album_artist, entry.year?.toString(), entry.formats[0], entry.release_count > 1 ? `${entry.release_count} 个发行` : null]) };
     case "release":
       return { name: entry.title, meta: joined([entry.edition, entry.year?.toString(), entry.country, entry.formats[0], `${entry.track_count} 首`]) };
     case "track":

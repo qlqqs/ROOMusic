@@ -70,7 +70,7 @@ function useRunCallbacks() {
         settleReviews(conversationId);
         const detail = queryClient.getQueryData<ApiResponse<ConversationDetailDTO>>(stewardKeys.conversation(generation, conversationId))?.data;
         if (answeredUnseen(end, conversationId, detail?.kind)) {
-          toast.show({ key: `steward-answered:${conversationId}`, tone: "success", message: `${name}回答好了`, action: <ViewAnswer conversationId={conversationId} /> });
+          toast.show({ key: `steward-answered:${conversationId}`, tone: "success", message: `${name}已回答`, action: <ViewAnswer conversationId={conversationId} /> });
         }
       },
       onReview: (event: Parameters<NonNullable<StartRunParams["onReview"]>>[0]) => {
@@ -84,7 +84,7 @@ function useRunCallbacks() {
       onGap: () => void queryClient.invalidateQueries({ queryKey: stewardKeys.conversation(generation, conversationId) }),
       onReturned: (texts: string[]) => {
         appendDraft(conversationId, texts);
-        toast.show({ tone: "warning", message: "插话没有送达，已放回输入框", key: `steward-returned:${conversationId}`, duration: 8_000 });
+        toast.show({ tone: "warning", message: "插话未送达，已放回输入框", key: `steward-returned:${conversationId}`, duration: 8_000 });
       },
     }),
     [queryClient, generation, refreshData, toast, name],

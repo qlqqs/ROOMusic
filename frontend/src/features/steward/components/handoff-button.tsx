@@ -18,7 +18,7 @@ export function StewardHandoffButton({ prompt, count }: { prompt: string; count:
   const navigate = useNavigate();
   if (!available || !configured) return null;
   const tooltip =
-    count === undefined ? "正在读取列表" : count === 0 ? "列表是空的，没有要处理的" : `开一个新对话，把处理这个列表的提示填进输入框，你补充后再发给${name}`;
+    count === undefined ? "正在加载列表…" : count === 0 ? "列表为空，没有需要处理的项" : `新建对话，并将处理此列表的提示填入输入框，你补充后再发送给${name}`;
   return (
     <Button
       icon={<Sparkles size={14} aria-hidden="true" />}

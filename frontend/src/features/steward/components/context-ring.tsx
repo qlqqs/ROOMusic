@@ -22,7 +22,7 @@ export function ContextRing({ turns, contextLength }: { turns: readonly Turn[]; 
   const window = contextLength ?? DEFAULT_CONTEXT_WINDOW;
   const used = usage?.lastInput ?? null;
   const percent = used === null ? 0 : percentOf(used, window);
-  const label = `上下文 ${percent}%${percent >= RING_WARNING_RATIO * 100 ? "，快满了" : ""}`;
+  const label = `上下文 ${percent}%${percent >= RING_WARNING_RATIO * 100 ? "，即将用满" : ""}`;
   const tip = useTooltip(open ? undefined : label);
 
   // 点外面或按 Esc 收起。

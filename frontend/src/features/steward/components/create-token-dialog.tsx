@@ -101,7 +101,7 @@ function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCanc
           ref={nameRef}
           label="名称"
           autoComplete="off"
-          description="用来认出这个令牌用在哪里，例如“书房电脑上的 Claude Code”。"
+          description="用于区分令牌的使用位置，例如“书房电脑上的 Claude Code”。"
           value={name}
           error={nameError}
           onChange={(event) => {
@@ -117,7 +117,7 @@ function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCanc
           <p id={scopeHintId} className={styles.hint}>
             {scope === "read"
               ? "只能查看曲库和你的个人数据。"
-              : "还可以执行修改操作，修改直接生效，ROOMusic 不会再向你确认。目前提供的工具都是只读的。"}
+              : "还可以执行修改操作，修改将直接生效，ROOMusic 不会再向你确认。目前提供的工具均为只读。"}
           </p>
         </div>
         <div className={styles.choice}>
@@ -127,7 +127,7 @@ function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCanc
           <Segmented options={lifetimeOptions} value={days} onChange={setDays} disabled={pending} labelId={lifetimeLabelId} />
         </div>
       </div>
-      {error === null ? null : <FailureNotice error={error} context="write" messages={tokenFailureMessages} title="没有创建成功" />}
+      {error === null ? null : <FailureNotice error={error} context="write" messages={tokenFailureMessages} title="无法创建令牌" />}
       <div className={styles.actions}>
         <Button onClick={onCancel} disabled={pending}>
           取消

@@ -117,7 +117,7 @@ export function Steps({ items, narration = noNarration, live, elapsedMs = null, 
         {progress === null ? null : <RunProgress step={progress.step} startedAt={progress.startedAt} />}
         <ul className={styles.stepList}>
           {ledgerOf(items, narration)}
-          {waiting ? <li className={styles.thinking}>正在想…</li> : null}
+          {waiting ? <li className={styles.thinking}>正在思考…</li> : null}
         </ul>
       </div>
     );
@@ -132,8 +132,8 @@ export function Steps({ items, narration = noNarration, live, elapsedMs = null, 
       ? `${awaiting} 项修改等你确认`
       : reads > 0
         ? elapsed === null
-          ? `查了 ${reads} 处资料`
-          : `查了 ${reads} 处资料，${elapsed}`
+          ? `查询了 ${reads} 处信息`
+          : `查询了 ${reads} 处信息，${elapsed}`
         : (elapsed ?? `做了 ${executed.length} 步`);
   const exposed = executed.filter((item) => isWrite(item) && !placed.has(item.callId));
   return (

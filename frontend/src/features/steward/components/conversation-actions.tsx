@@ -45,12 +45,12 @@ export function useConversationActions({ onDeleted }: { onDeleted: (id: string) 
       <RenameDialog key={renaming?.id ?? ""} target={renaming} onClose={() => setRenaming(null)} />
       <ConfirmDialog
         open={deleting !== null}
-        title={deleting?.running === true ? "这个对话正在回答" : "删除这个对话？"}
+        title={deleting?.running === true ? "此对话正在回答" : "删除此对话？"}
         confirmLabel={deleting?.running === true ? "停止回答" : "删除"}
         pending={remove.isPending}
         error={
           remove.error === null ? undefined : busy ? (
-            <Notice tone="warning">这个对话正在回答，先停止再删除。</Notice>
+            <Notice tone="warning">此对话正在回答，请先停止再删除。</Notice>
           ) : (
             <FailureNotice error={remove.error} context="write" />
           )

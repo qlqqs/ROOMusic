@@ -67,8 +67,8 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
     return (
       <div className={styles.message}>
         <h1 className={styles.visuallyHidden}>{DEFAULT_STEWARD_NAME}</h1>
-        <EmptyState icon={<Settings size={24} />} title="管理员暂时关闭了这个功能">
-          成员现在不能使用{DEFAULT_STEWARD_NAME}。需要时请联系管理员在设置里打开。
+        <EmptyState icon={<Settings size={24} />} title="管理员已暂时停用此功能">
+          成员目前无法使用{DEFAULT_STEWARD_NAME}。如需使用，请联系管理员启用。
         </EmptyState>
       </div>
     );
@@ -77,7 +77,7 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
     return (
       <div className={styles.message}>
         <h1 className={styles.visuallyHidden}>{name}</h1>
-        {settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置没能读出来" /> : <Skeleton label="正在读取设置" />}
+        {settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置无法加载" /> : <Skeleton label="正在加载设置…" />}
       </div>
     );
   }
@@ -109,7 +109,7 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
           />
           {redirecting ? (
             <div className={styles.message}>
-              <Skeleton label="正在打开最近的对话" />
+              <Skeleton label="正在打开最近的对话…" />
             </div>
           ) : (
             <ConversationView

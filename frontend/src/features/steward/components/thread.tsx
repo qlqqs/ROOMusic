@@ -204,7 +204,7 @@ function Rejoining({ active }: { active: boolean }) {
   return (
     <p className={styles.rejoining} role="status">
       <LoaderCircle className={styles.spin} size={14} aria-hidden="true" />
-      连接断了，正在接回
+      连接已断开，正在重新连接
     </p>
   );
 }

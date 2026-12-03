@@ -53,7 +53,7 @@ export function ModelMenu({ current, defaultModel, models, reviewModel, disabled
   const menu = useMenu({ label: "对话模型", actions, placement: "above" });
   return (
     <>
-      <button type="button" className={styles.modelButton} {...menu.triggerProps} disabled={disabled} aria-label={`对话模型：${shown === "" ? "未选择" : shown}`} title="模型（只影响这个对话）">
+      <button type="button" className={styles.modelButton} {...menu.triggerProps} disabled={disabled} aria-label={`对话模型：${shown === "" ? "未选择" : shown}`} title="模型（仅影响此对话）">
         <Cpu size={13} aria-hidden="true" />
         <span>{shown === "" ? "选择模型" : shown}</span>
         <ChevronDown size={14} aria-hidden="true" />

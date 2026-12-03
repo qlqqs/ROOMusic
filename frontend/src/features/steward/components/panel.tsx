@@ -64,11 +64,11 @@ export function StewardPanel({ id, onClose, canTakeFocus }: { id: string; onClos
         <ConversationView key={dock.conversationId ?? "new"} conversationId={dock.conversationId} settings={settings.data} name={name} onCreated={setDockConversation} />
       ) : settings.isError ? (
         <div className={styles.state}>
-          <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置没能读出来" />
+          <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置无法加载" />
         </div>
       ) : (
         <div className={styles.state}>
-          <Skeleton label="正在读取设置" />
+          <Skeleton label="正在加载设置…" />
         </div>
       )}
     </aside>

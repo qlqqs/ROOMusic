@@ -17,8 +17,8 @@ export function AccessTokens() {
   const create = useCreateToken();
   const revoke = useRevokeToken();
   useMutationToast(revoke, {
-    success: () => `已吊销令牌“${revoke.variables?.name ?? ""}”，用它的客户端不能再连接。`,
-    failure: { title: "没有吊销成功", messages: tokenFailureMessages },
+    success: () => `已吊销令牌“${revoke.variables?.name ?? ""}”，使用它的客户端将无法连接`,
+    failure: { title: "无法吊销令牌", messages: tokenFailureMessages },
   });
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<TokenDTO | null>(null);
@@ -51,11 +51,11 @@ export function AccessTokens() {
         <QueryContent query={tokens} loading={<Skeleton label="正在加载令牌" lines={3} />}>
           {(data) => (
             <>
-              {data.available ? null : <Notice tone="warning">管理员已关闭成员使用管家，已有的令牌暂时不能使用，也不能新建。</Notice>}
+              {data.available ? null : <Notice tone="warning">管理员已停用成员的管家功能，已有的令牌暂时无法使用，也无法新建。</Notice>}
               {data.available && data.tokens.length >= MAX_TOKENS ? <Notice>令牌数量已到上限（{MAX_TOKENS} 个），吊销不用的令牌后才能新建。</Notice> : null}
               {data.tokens.length === 0 ? (
                 <EmptyState icon={<KeyRound size={24} />} title="还没有令牌">
-                  新建一个令牌，就可以让 Claude Code 等 MCP 客户端以你的身份查看曲库。
+                  新建令牌后，Claude Code 等 MCP 客户端即可以你的身份查看曲库。
                 </EmptyState>
               ) : (
                 <TokenTable
@@ -93,7 +93,7 @@ export function AccessTokens() {
         }}
         onCancel={() => setRevoking(null)}
       >
-        <p>用这个令牌的客户端会马上连不上，吊销后不能恢复，需要时只能新建一个。</p>
+        <p>使用此令牌的客户端将立即无法连接。吊销后无法恢复，需要时请新建令牌。</p>
       </ConfirmDialog>
     </>
   );

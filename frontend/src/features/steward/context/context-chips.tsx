@@ -36,7 +36,7 @@ export function ContextChips({
   const chips = chipsOf(page, playback);
   if (chips.length === 0) return null;
   return (
-    <ul className={styles.ctx} aria-label="这条消息附带的信息">
+    <ul className={styles.ctx} aria-label="此消息附带的信息">
       {chips.map((chip) => (
         <li key={chip.key} className={styles.chip} title={`${chip.prefix}：${chip.text}`}>
           <chip.icon size={12} aria-hidden="true" />

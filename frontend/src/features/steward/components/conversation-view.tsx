@@ -49,23 +49,23 @@ type ConversationViewProps = {
 };
 
 const createMessages: Readonly<Record<string, string>> = {
-  steward_not_configured: "还没有配置好模型，请先到设置里检查。",
-  provider_no_tool_support: "当前模型不支持调用工具，请换一个模型。",
-  steward_disabled: "管理员暂时关闭了成员使用管家。",
-  conversation_busy: "这个对话正在回答或有等你确认的方案，现在不能切换模式。",
+  steward_not_configured: "尚未配置模型，请先在设置中检查。",
+  provider_no_tool_support: "当前模型不支持调用工具，请更换模型。",
+  steward_disabled: "管理员已暂时停用成员的管家功能。",
+  conversation_busy: "此对话正在回答或有等待你确认的方案，目前无法切换模式。",
   // M7 D：自动整理的会话模式固定，后台方案由后台自己处理。
-  curation_conversation: "自动整理的对话固定用“审查后执行”，不能切换模式。",
-  curation_plan: "这是后台自动整理的方案，由后台处理；没有自动执行的修改记在“自动整理”页的“未采用的建议”里。",
-  queue_full: "最多同时等 5 条插话，等管家并入几条再发。",
+  curation_conversation: "自动整理的对话固定使用“审查后执行”，无法切换模式。",
+  curation_plan: "这是后台自动整理的方案，由后台处理；未自动执行的修改记录在“自动整理”页的“未采用的建议”中。",
+  queue_full: "最多同时有 5 条待处理的插话，请等管家处理后再发送。",
 };
 
 const noticeTitles = {
-  create: "没能开始新对话",
-  model: "没能切换模型",
-  mode: "没能切换模式",
-  new_model: "对话已经建好，但模型没有切换成功，消息还没有发出",
-  queue: "插话没有发出",
-  withdraw: "没能撤回插话",
+  create: "无法开始新对话",
+  model: "无法切换模型",
+  mode: "无法切换模式",
+  new_model: "对话已创建，但无法切换模型，消息未发送",
+  queue: "插话未发送",
+  withdraw: "无法撤回插话",
 } as const;
 
 /**
@@ -274,12 +274,12 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     );
   }
 
-  if (conversationId !== null && detail.isPending) return <div className={styles.loading}><Skeleton label="正在读取对话" /></div>;
+  if (conversationId !== null && detail.isPending) return <div className={styles.loading}><Skeleton label="正在加载对话…" /></div>;
   if (conversationId !== null && detail.isError && detail.data === undefined) {
     const missing = isMissingConversation(detail.error);
     return (
       <div className={styles.loading}>
-        {missing ? <Notice tone="warning">这个对话不存在或已经删除。</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title="对话没能读出来" />}
+        {missing ? <Notice tone="warning">此对话不存在或已被删除。</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title="对话无法加载" />}
       </div>
     );
   }
@@ -293,7 +293,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   /** 会话详情里这份方案的完整内容（含审查已处理的项）。 */
   const storedPlanOf = (planId: string) =>
     detail.data?.pending_plan?.plan_id === planId ? detail.data.pending_plan : detail.data?.plans?.find((plan) => plan.plan_id === planId);
-  const placeholder = view.turns.length === 0 ? `问问${name}` : `回复${name}`;
+  const placeholder = view.turns.length === 0 ? `询问${name}` : `回复${name}`;
   const contextLength = settings.probe_result?.models.find((model) => model.id === conversationModel)?.context_length ?? null;
   // 等回答的选择题贴在输入框正上方（能作答、不在回答中时）；回答之后它回到对话里，作为只读的记录。
   const answerable = ready && conversationId !== null && !curation;
@@ -392,16 +392,16 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
           sendDisabled={elsewhere || creating}
           onSend={() => void send()}
           onStop={() => conversationId !== null && stopRun(conversationId)}
-          note={detached ? "没能接上这次回答的进度，可以刷新页面查看最新的结果。" : undefined}
+          note={detached ? "无法继续接收本次回答的进度，可以刷新页面查看最新结果。" : undefined}
           hint={
             curation
-              ? "这是后台自动整理的对话；你在这里发的消息按你本人的对话处理，改动写进人工修正"
+              ? "这是后台自动整理的对话；你在此发送的消息按你本人的对话处理，修改将记为人工修正"
               : running
-              ? "回答时也能接着说，管家会在下一步开始前看到"
+              ? "回答过程中也可以继续发送，管家会在下一步开始前看到"
               : planOpen
-              ? "发新消息会作废上面的方案"
+              ? "发送新消息将使上方的方案失效"
               : view.unfinishedPlans.size > 0 && view.canContinue
-                ? "发新消息不会执行方案里剩下的项"
+                ? "发送新消息不会执行方案中剩余的项"
                 : mode === "steward" && sameReviewModel
                   ? "审查与对话是同一个模型，独立性有限"
                   : undefined

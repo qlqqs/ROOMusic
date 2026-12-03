@@ -7,7 +7,7 @@ import styles from "./plan-outcome.module.css";
 const kindTitles: Readonly<Record<PlanOutcomeDTO["kind"], string>> = {
   keep: "保留现值",
   adopt: "改用外部写法",
-  set: "改成新值",
+  set: "改为新值",
   step: "需要你先做一步",
 };
 

@@ -65,7 +65,7 @@ function ReleasePlay({ releaseId, groupId, title }: { releaseId: string; groupId
       else toast.show({ key: playToast, tone: "info", message: `正在播放《${title}》` });
     } catch {
       // 401 由请求层结束会话；其余失败说一句，再按一次就是重试。
-      toast.show({ key: playToast, tone: "error", message: `没能读取《${title}》，请重试。` });
+      toast.show({ key: playToast, tone: "error", message: `无法加载《${title}》，请重试。` });
     } finally {
       setPending(false);
     }
@@ -95,7 +95,7 @@ function TrackPlay({ trackId, title }: { trackId: string; title: string }) {
       else if (engine.playTracks([track]) === "queue_full") toast.show({ key: playToast, tone: "warning", message: QUEUE_FULL_TEXT });
       else toast.show({ key: playToast, tone: "info", message: `正在播放《${track.title}》` });
     } catch {
-      toast.show({ key: playToast, tone: "error", message: `没能读取《${title}》，请重试。` });
+      toast.show({ key: playToast, tone: "error", message: `无法加载《${title}》，请重试。` });
     } finally {
       setPending(false);
     }
@@ -110,7 +110,7 @@ function PlaylistPlay({ playlistId, title }: { playlistId: string; title: string
   const queue = usePersonalQueue({ kind: "playlist", playlistId });
   const recordOrigin = useRecordPlaybackOrigin();
   const toast = useToast();
-  useResultToast(queue.error, () => (queue.error === null ? null : { key: playToast, tone: "error", message: `没能读取歌单《${title}》的曲目，请重试。` }));
+  useResultToast(queue.error, () => (queue.error === null ? null : { key: playToast, tone: "error", message: `无法加载歌单《${title}》的曲目，请重试。` }));
   function start() {
     const table = capability.data;
     if (table === undefined) return;

@@ -26,9 +26,9 @@ export function CreatedToken({ titleId, token, onDone }: CreatedTokenProps) {
       <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
         令牌“{token.name}”已创建
       </h2>
-      <Notice tone="warning">令牌只显示这一次，关闭后不能再查看。现在复制并保存好。</Notice>
+      <Notice tone="warning">令牌只显示一次，关闭后无法再次查看。请立即复制并妥善保存。</Notice>
       <CopyField label="令牌" value={token.token} rows={2} />
-      <CopyField label="在 Claude Code 里接入" value={connectCommand(window.location.origin, token.token)} rows={4} />
+      <CopyField label="在 Claude Code 中接入" value={connectCommand(window.location.origin, token.token)} rows={4} />
       <div className={styles.actions}>
         <Button variant="primary" onClick={onDone}>
           完成

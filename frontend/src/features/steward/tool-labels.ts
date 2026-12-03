@@ -103,7 +103,7 @@ const favoriteUnits: Readonly<Record<string, string>> = { track: "首", tracks: 
 const favoriteKinds: Readonly<Record<string, string>> = { track: "曲目", tracks: "曲目", album: "专辑", albums: "专辑", artist: "艺人", artists: "艺人" };
 const playbackActions: Readonly<Record<string, string>> = { play: "播放", pause: "暂停", stop: "停止", next: "下一首", previous: "上一首", seek: "跳转" };
 const placements: Readonly<Record<string, string>> = { replace: "替换队列", next: "下一首播放", end: "加到队尾" };
-const queueActions: Readonly<Record<string, string>> = { remove: "移除", move: "移动", clear: "清空", play_entry: "播放这一首" };
+const queueActions: Readonly<Record<string, string>> = { remove: "移除", move: "移动", clear: "清空", play_entry: "播放此曲目" };
 const playModes: Readonly<Record<string, string>> = { sequential: "顺序", repeat_all: "列表循环", repeat_one: "单曲循环", shuffle: "随机" };
 
 /** 输入里某个枚举字段对应的中文。 */
@@ -132,7 +132,7 @@ function favoritedOf(input: unknown, output: unknown): string | undefined {
 const done = (phrase: string) => () => phrase;
 
 /** 外部匹配认到的层级（match_release_external 的 level）。 */
-const matchLevels: Readonly<Record<string, string>> = { release: "版本", release_group: "发行组", recording: "录音" };
+const matchLevels: Readonly<Record<string, string>> = { release: "发行", release_group: "发行组", recording: "录音" };
 
 /** 修正专辑字段的字段名（与发行信息的编辑对话框一致）。 */
 export const releaseFieldLabels: Readonly<Record<string, string>> = {
@@ -168,12 +168,12 @@ const reviewResults: Readonly<Record<string, string>> = { review: "已核对", u
 
 /** set_default_release：release_id 为 null 是改回自动选择。 */
 function defaultReleaseOf(input: unknown): string | undefined {
-  return isRecord(input) && input["release_id"] === null ? "改回自动选择" : undefined;
+  return isRecord(input) && input["release_id"] === null ? "恢复为自动选择" : undefined;
 }
 
 /** rename_artist：mode=auto 是改回最常见的写法，否则是新名字。 */
 function renameOf(input: unknown): string | undefined {
-  return stringField(input, "mode") === "auto" ? "改回最常见的写法" : stringField(input, "name");
+  return stringField(input, "mode") === "auto" ? "恢复为最常见的写法" : stringField(input, "name");
 }
 
 /** ignore_artist_candidate：ignored 为 false 是恢复提示。 */
@@ -202,7 +202,7 @@ function fetchedDomainOf(input: unknown, output: unknown): string | undefined {
 }
 
 function fetchedOf(_input: unknown, output: unknown): string | undefined {
-  return isRecord(output) && output["truncated"] === true ? "已读取，过长的部分截掉了" : "已读取";
+  return isRecord(output) && output["truncated"] === true ? "已读取，过长的部分已截断" : "已读取";
 }
 
 /** 结果列表的条数：输出的 results，没有时 items。 */
@@ -216,9 +216,9 @@ export function isMusicRead(name: string): boolean {
   return name === "search_music_metadata" || name === "get_music_metadata";
 }
 
-const musicEntities: Readonly<Record<string, string>> = { artist: "艺人", release: "版本", "release-group": "专辑", release_group: "专辑", recording: "录音" };
+const musicEntities: Readonly<Record<string, string>> = { artist: "艺人", release: "发行", "release-group": "专辑", release_group: "专辑", recording: "录音" };
 const musicFields: Readonly<Record<string, string>> = {
-  "artist-credits": "艺人署名", releases: "版本清单", "release-groups": "专辑清单", recordings: "曲目和录音",
+  "artist-credits": "艺人署名", releases: "发行清单", "release-groups": "专辑清单", recordings: "曲目和录音",
   labels: "厂牌", "cover-art": "封面", media: "各碟曲表", discids: "光盘编号", isrcs: "录音编号", aliases: "别名",
 };
 
@@ -249,16 +249,16 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   // ---- 曲库（只读，C2）----
   search_library: { label: "搜索曲库", icon: Search, unit: (input) => searchUnits[stringField(input, "type") ?? ""] },
   list_albums: { label: "浏览专辑", icon: Disc3, unit: "张" },
-  get_album: { label: "读取专辑", icon: FileText, unit: "个版本" },
-  get_release: { label: "读取版本", icon: FileText, unit: "首" },
+  get_album: { label: "读取专辑", icon: FileText, unit: "个发行" },
+  get_release: { label: "读取发行", icon: FileText, unit: "首" },
   get_track: { label: "读取曲目", icon: FileText },
   list_artists: { label: "浏览艺人", icon: MicVocal, unit: "位" },
   get_artist: { label: "读取艺人", icon: MicVocal },
   list_artist_albums: { label: "查看艺人的专辑", icon: Disc3, unit: "张" },
   list_artist_tracks: { label: "查看艺人的曲目", icon: ListMusic, unit: "首" },
-  get_release_evidence: { label: "读取版本的来源证据", icon: FileSearch },
-  list_release_issues: { label: "查看待关注的问题", icon: ClipboardCheck, unit: "个版本" },
-  get_release_issues: { label: "查看版本的问题", icon: ClipboardCheck },
+  get_release_evidence: { label: "读取发行的来源证据", icon: FileSearch },
+  list_release_issues: { label: "查看待关注的问题", icon: ClipboardCheck, unit: "个发行" },
+  get_release_issues: { label: "查看发行的问题", icon: ClipboardCheck },
   list_scans: { label: "查看扫描记录", icon: ScanLine, unit: "次" },
   get_scan_report: { label: "读取扫描报告", icon: ScanLine },
   get_scan_status: { label: "查看扫描状态", icon: Activity },
@@ -277,7 +277,7 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   // ---- 播放历史（C5）----
   list_play_history: { label: "查看播放历史", icon: History, unit: "首" },
   list_recent_releases: { label: "查看最近播放的专辑", icon: Disc3, unit: "张" },
-  delete_play_history_item: { label: "删除一条播放历史", icon: Trash2, result: done("已删除"), changes: "history" },
+  delete_play_history_item: { label: "删除播放历史记录", icon: Trash2, result: done("已删除"), changes: "history" },
 
   // ---- 收藏与歌单（C5）----
   list_favorites: {
@@ -290,7 +290,7 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   get_playlist: { label: "读取歌单", icon: ListMusic, unit: "首" },
   set_favorite: { label: "收藏", icon: Heart, argument: pick("kind", favoriteKinds), result: favoritedOf, changes: "favorites" },
   create_playlist: { label: "新建歌单", icon: ListPlus, argument: (input) => stringField(input, "name"), result: done("已新建"), changes: "playlists" },
-  rename_playlist: { label: "改歌单名", icon: Pencil, argument: (input) => stringField(input, "name"), result: done("已改名"), changes: "playlists" },
+  rename_playlist: { label: "重命名歌单", icon: Pencil, argument: (input) => stringField(input, "name"), result: done("已改名"), changes: "playlists" },
   delete_playlist: { label: "删除歌单", icon: Trash2, result: done("已删除"), changes: "playlists" },
   add_playlist_tracks: { label: "加到歌单", icon: ListPlus, result: trackCountOf, changes: "playlists" },
   remove_playlist_track: { label: "从歌单移除曲目", icon: ListMinus, result: done("已移除"), changes: "playlists" },
@@ -300,7 +300,7 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   correct_release: { label: "修正专辑信息", icon: PenLine, argument: correctedFieldsOf, result: done("已修改"), changes: "catalog" },
   correct_track: { label: "修正曲目信息", icon: PenLine, argument: correctedTrackFieldsOf, result: done("已修改"), changes: "catalog" },
   change_release_group: { label: "调整归组", icon: Layers, argument: pick("action", groupActions), result: done("已调整"), changes: "catalog" },
-  set_default_release: { label: "设定默认版本", icon: Pin, argument: defaultReleaseOf, result: done("已设定"), changes: "catalog" },
+  set_default_release: { label: "设定默认发行", icon: Pin, argument: defaultReleaseOf, result: done("已设定"), changes: "catalog" },
   review_release_issue: {
     label: "核对问题",
     icon: ClipboardCheck,
@@ -323,7 +323,7 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
     result: (input) => ignoredOf(input, ["已忽略", "已恢复"]),
     changes: "artists",
   },
-  revert_operation: { label: "撤销一条修改", icon: Undo2, result: done("已撤销"), changes: "catalog" },
+  revert_operation: { label: "撤销修改", icon: Undo2, result: done("已撤销"), changes: "catalog" },
 
   // ---- 单张专辑整理（管理员）：读音乐目录里的文件，经程序核对后建立对应、重新归组 ----
   list_library_directory: { label: "查看文件夹", icon: FolderOpen, argument: (input) => stringField(input, "path") || undefined, unit: "项" },
@@ -341,7 +341,7 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   web_search: { label: "联网搜索", icon: Globe, result: searchResultsOf },
   [NATIVE_SEARCH]: { label: "联网搜索（模型自带）", icon: Globe, result: searchResultsOf },
   fetch_page: { label: "读取网页", icon: Newspaper, argument: fetchedDomainOf, result: fetchedOf },
-  search_music_metadata: { label: "查 MusicBrainz", icon: Library, argument: musicQueryOf, result: (_input, output) => resultCountOf(output, "条") },
+  search_music_metadata: { label: "查询 MusicBrainz", icon: Library, argument: musicQueryOf, result: (_input, output) => resultCountOf(output, "条") },
   get_music_metadata: { label: "读取 MusicBrainz 条目", icon: BookOpen, argument: musicEntryOf },
   get_system_status: { label: "查看系统状态", icon: Activity },
   get_disk_usage: { label: "查看磁盘占用", icon: Activity },
@@ -562,7 +562,7 @@ export function toolResultOf(name: string, input: unknown, output: unknown): str
   const result = toolLabels[name]?.result?.(input, output) ?? toolCountOf(name, input, output);
   if (!isMusicRead(name) || !isRecord(output)) return result;
   const fetched = stringField(output, "fetched_at");
-  const saved = output["from_cache"] === true && fetched !== undefined ? `使用 ${formatDate(fetched)} 保存的资料` : null;
+  const saved = output["from_cache"] === true && fetched !== undefined ? `使用 ${formatDate(fetched)} 保存的信息` : null;
   const retry = output["retried"] === true ? "补查完成" : null;
   return [retry, result, saved].filter(Boolean).join(" · ") || null;
 }
@@ -589,52 +589,52 @@ export function toolDataScopeOf(name: string): ToolDataScope | null {
   return toolLabels[name]?.changes ?? null;
 }
 
-const unfinishedMusicRead = "这次没查完，需要时可以再查";
+const unfinishedMusicRead = "本次查询未完成，需要时可以重新查询";
 const failurePhrases: Readonly<Record<string, string>> = {
-  not_found: "没找到",
-  permission_denied: "没有权限",
+  not_found: "未找到",
+  permission_denied: "无权限",
   cancelled: "已停止",
-  interrupted: "没有完成",
+  interrupted: "未完成",
   // 确认时填写的密钥、密码只在内存里，确认后服务重启就丢了（接口工具）。
-  user_values_expired: "填写的值已失效，请重新发起",
+  user_values_expired: "填写的值已失效，请重新发起请求",
   // 该步触发了 token 上限，调用没有执行（合同第 7 节）。
-  token_limit: "没有执行",
+  token_limit: "未执行",
   zone_offline: "分区不在线",
   renderer_unavailable: "没有可用的输出",
   // 目标在读取之后被改过（版本号对不上），需要重新读取。
-  revision_conflict: "内容已被改过",
+  revision_conflict: "内容已被修改",
   // C6：方案里用户没有勾选的项；用户发了新消息、方案作废时没有执行的项。
-  declined_by_user: "你没有选这一项",
-  not_executed: "没有执行",
+  declined_by_user: "未选择此项",
+  not_executed: "未执行",
   // C7：被审查拒绝的项；审查不可用时没有执行的项。
-  rejected_by_review:"审查没有通过",
+  rejected_by_review:"审查未通过",
   review_unavailable: "审查不可用",
   // M7 D：自动整理里审查转人工的项（记为例外，等管理员处理）；一步里提出的修改超过 20 项。
   escalated_to_human: "转给管理员处理",
-  too_many_proposals: "这一步提出的修改太多",
+  too_many_proposals: "此步骤提出的修改过多",
   queue_full: "队列已满",
-  volume_fixed: "这个设备的音量不能调",
+  volume_fixed: "此设备无法调节音量",
   playlist_limit_reached: "歌单数量已到上限",
   playlist_track_limit_reached: "歌单曲目已到上限",
   no_playable_tracks: "没有可播放的曲目",
   // C8：联网搜索、读取网页与音乐资料库。
-  search_not_configured: "没有配置搜索",
-  searxng_json_disabled: "SearXNG 没有开启 JSON 输出",
+  search_not_configured: "未配置搜索",
+  searxng_json_disabled: "SearXNG 未启用 JSON 输出",
   search_key_invalid: "搜索密钥不对",
-  search_quota_exceeded: "搜索额度用完了",
+  search_quota_exceeded: "搜索额度已用完",
   search_unreachable: "连不上搜索服务",
   egress_denied: "地址不允许连接",
-  fetch_blocked_address: "不能访问这个地址",
+  fetch_blocked_address: "无法访问此地址",
   fetch_blocked_port: "只能访问 80 和 443 端口",
   fetch_unsupported_type: "不是文字网页",
-  fetch_too_many_redirects: "跳转太多次",
+  fetch_too_many_redirects: "重定向次数过多",
   fetch_timeout: "超时",
   fetch_not_found: "网页不存在",
   fetch_forbidden: "网站拒绝访问",
-  fetch_failed: "没能读取",
-  rate_limited: "请求太频繁",
-  source_unavailable: "资料来源暂时不可用",
-  source_incomplete: "来源返回的曲表或版本清单不全",
+  fetch_failed: "无法读取",
+  rate_limited: "请求过于频繁",
+  source_unavailable: "信息来源暂时不可用",
+  source_incomplete: "来源返回的曲表或发行清单不完整",
   musicbrainz_retry_pending: unfinishedMusicRead,
   musicbrainz_retry_failed: unfinishedMusicRead,
 };

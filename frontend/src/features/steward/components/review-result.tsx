@@ -38,12 +38,12 @@ type RowStatus = { tone: Tone; label: string; detail: string | null; operationId
 
 // 重新审查在开流前被拒绝。
 const rereviewMessages: Readonly<Record<string, string>> = {
-  plan_expired: "这份方案已经过期，不能再审查。",
-  plan_not_found: "这份方案已经不在了。",
-  conversation_busy: "这个对话正在回答，等它结束再重新审查。",
-  review_unavailable: "审查仍然不可用，可以稍后再试，或者自己确认。",
-  review_not_applicable: "当前模式不使用审查，可以自己确认。",
-  steward_disabled: "管理员暂时关闭了成员使用管家。",
+  plan_expired: "此方案已过期，无法再审查。",
+  plan_not_found: "此方案已不存在。",
+  conversation_busy: "此对话正在回答，请等待结束后再重新审查。",
+  review_unavailable: "审查仍不可用，可以稍后重试，或自行确认。",
+  review_not_applicable: "当前模式不使用审查，可以自行确认。",
+  steward_disabled: "管理员已暂时停用成员的管家功能。",
 };
 
 const riskLabels: Readonly<Record<ReviewItemDTO["risk"], string | null>> = { low: null, medium: "风险中等", high: "风险高" };
@@ -56,27 +56,27 @@ function rowStatusOf(entry: PlanEntry, item: PlanItemDTO, decision: ReviewDecisi
   const none = { detail: null, operationId: null };
   const open = entry.phase === "pending" || entry.phase === "submitting";
   if (step?.status === "succeeded") return { tone: "done", label: "已执行", detail: null, operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
-  if (step?.status === "failed") return { tone: "no", label: "没有执行", detail: toolFailureOf(step.errorCode), operationId: null, code: step.errorCode };
+  if (step?.status === "failed") return { tone: "no", label: "未执行", detail: toolFailureOf(step.errorCode), operationId: null, code: step.errorCode };
   // 审查前为送审的调用发过 tool_started：被拒绝或转人工的项在拿到工具结果、方案事件之前仍是进行中，以审查结论为准。
   if (item.decision === "escalated") return { tone: "ask", label: "转给管理员", detail: toolFailureOf("escalated_to_human"), operationId: null, code: "escalated_to_human" };
-  if (item.decision === "rejected_by_review" || decision === "rejected") return { tone: "no", label: "没有执行", detail: toolFailureOf("rejected_by_review"), operationId: null, code: "rejected_by_review" };
+  if (item.decision === "rejected_by_review" || decision === "rejected") return { tone: "no", label: "未执行", detail: toolFailureOf("rejected_by_review"), operationId: null, code: "rejected_by_review" };
   if (decision === "needs_human_confirmation" && open) return { tone: "ask", label: "等你确认", ...none };
   if (step?.status === "running") return { tone: "pending", label: "正在执行", ...none };
   if (item.operation_id !== undefined && item.operation_id !== null) return { tone: "done", label: "已执行", detail: null, operationId: item.operation_id };
   switch (entry.phase) {
     case "superseded":
-      return { tone: "no", label: "没有执行", detail: "方案已作废", operationId: null };
+      return { tone: "no", label: "未执行", detail: "方案已作废", operationId: null };
     case "expired":
-      return { tone: "no", label: "没有执行", detail: "方案已过期", operationId: null };
+      return { tone: "no", label: "未执行", detail: "方案已过期", operationId: null };
     case "gone":
-      return { tone: "no", label: "没有执行", detail: "方案已失效", operationId: null };
+      return { tone: "no", label: "未执行", detail: "方案已失效", operationId: null };
   }
   if (decision === "approved" && busy) return { tone: "pending", label: "正在执行", ...none };
   // 批准之后、执行之前方案或证据变了：没有执行，等重新审查（或用户自己确认）。
-  if (decision === "approved" && open) return { tone: "no", label: "没有执行", detail: "批准之后内容变了，需要重新审查", operationId: null };
+  if (decision === "approved" && open) return { tone: "no", label: "未执行", detail: "批准后内容已更改，需要重新审查", operationId: null };
   if (open) return { tone: "ask", label: "等你确认", ...none };
-  if (entry.accepted?.includes(item.id) === true) return { tone: "pending", label: busy ? "正在执行" : "还没执行", ...none };
-  return { tone: "no", label: "没有执行", detail: toolFailureOf("declined_by_user"), operationId: null };
+  if (entry.accepted?.includes(item.id) === true) return { tone: "pending", label: busy ? "正在执行" : "尚未执行", ...none };
+  return { tone: "no", label: "未执行", detail: toolFailureOf("declined_by_user"), operationId: null };
 }
 
 /** 审查意见：可以展开的一节，标题写风险（只有“风险高”用警示色）。理由原样按文字显示。 */
@@ -196,7 +196,7 @@ function groupTitle(key: GroupKey, reviewing: boolean): string {
     case "done":
       return "已执行";
     case "no":
-      return "没有执行";
+      return "未执行";
   }
 }
 
@@ -204,18 +204,18 @@ function groupTitle(key: GroupKey, reviewing: boolean): string {
 function closedNote(phase: PlanEntry["phase"], name: string): string | null {
   switch (phase) {
     case "superseded":
-      return "你发了新消息，这份方案没有执行。";
+      return "你发送了新消息，此方案未执行。";
     case "expired":
-      return `这份方案已经过期，不能应用。需要的话请${name}重新整理一份。`;
+      return `此方案已过期，无法应用。如有需要，请让${name}重新生成方案。`;
     case "gone":
-      return "这份方案已经在别处处理或失效，不能再应用。";
+      return "此方案已在其他地方处理或已失效，无法再应用。";
     default:
       return null;
   }
 }
 
 /**
- * 审查结果（C7）：标题写由哪个模型独立审查（“不带这次对话的内容”在提示与读屏名里），与对话是同一个模型时一行警示。
+ * 审查结果（C7）：标题写由哪个模型独立审查（“不包含本次对话的内容”在提示与读屏名里），与对话是同一个模型时一行警示。
  * 各项按状态分组，要你处理的在最上面：等你确认（就是确认卡片，勾选与应用在组内完成）→ 转给管理员 → 进行中 → 已执行 → 没有执行；
  * 同一项只出现一次。除等你确认外每项收成一行（原因或改动摘要），点开看完整内容；已执行且可撤销的项有“撤销”。
  * 审查不可用时整份方案没有执行，可以重新审查或自己确认。理由来自审查模型，只按文本节点渲染，不走 Markdown。
@@ -281,10 +281,10 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
           <ShieldCheck className={styles.headIcon} size={15} aria-hidden="true" />
           审查结果
         </h3>
-        <span className={styles.meta} title="不带这次对话的内容">
-          由 {model} 独立审查<VisuallyHidden>，不带这次对话的内容</VisuallyHidden>
+        <span className={styles.meta} title="不包含本次对话的内容">
+          由 {model} 独立审查<VisuallyHidden>，不包含本次对话的内容</VisuallyHidden>
         </span>
-        {model === conversationModel ? <span className={styles.same}>与对话是同一个模型，独立性有限；可以在设置里另选审查模型。</span> : null}
+        {model === conversationModel ? <span className={styles.same}>与对话使用同一个模型，独立性有限；可以在设置中另选审查模型。</span> : null}
       </header>
       {view.kind === "reviewing" ? (
         <p className={styles.state} role="status">
@@ -292,7 +292,7 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
         </p>
       ) : unavailable ? (
         <p className={styles.state} role="status">
-          审查不可用，这份方案什么都没有执行。
+          审查不可用，此方案中的任何修改都未执行。
         </p>
       ) : null}
       {showConfirm ? (
@@ -348,8 +348,8 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
             </Notice>
           )}
           <p className={styles.note}>
-            {stale ? "批准之后内容有变化，批准的项没有执行。" : ""}
-            {mode === "steward" ? "可以重新审查，或者自己逐项确认。" : "可以自己逐项确认。"}
+            {stale ? "批准后内容已更改，已批准的项未执行。" : ""}
+            {mode === "steward" ? "可以重新审查，或自行逐项确认。" : "可以自行逐项确认。"}
           </p>
           <div className={styles.buttons}>
             <Button
@@ -359,7 +359,7 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
                 updateReview(conversationId, entry.plan.plan_id, () => ({ manual: true, failure: null }));
               }}
             >
-              我自己确认
+              自行确认
             </Button>
             {mode === "steward" ? (
               <Button variant="primary" busy={reviewState?.submitting === true} disabled={busy} onClick={() => void onRereview()}>
@@ -371,7 +371,7 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
       ) : null}
       {phase === "decided" && resumable ? (
         <footer className={styles.foot}>
-          <p className={styles.note}>回答停在了这里，有确认过的修改还没执行。点“继续”接着执行；发新消息不会执行它们，会记为未执行。</p>
+          <p className={styles.note}>回答已在此处停止，部分已确认的修改尚未执行。点击“继续”以继续执行；发送新消息不会执行这些修改，它们将记为未执行。</p>
           <div className={styles.buttons}>
             <Button variant="primary" onClick={onContinue}>
               继续
