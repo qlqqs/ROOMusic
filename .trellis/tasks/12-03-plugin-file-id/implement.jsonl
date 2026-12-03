@@ -1,9 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "定位后端模块归属、合同文档与最小验证约定。"}
-{"file": ".trellis/spec/guides/modular-design.md", "reason": "插件只做来源适配，编号路线单独成文件。"}
-{"file": "docs/architecture/adr/0012-plugin-sources-in-curation.md", "reason": "D1–D13，本任务修订 D2 并新增 D14、D15。"}
-{"file": ".trellis/spec/backend/plugin-contracts.md", "reason": "清单字段、能力调用、出错语义；新增 file_ids 与 file_id_lookup。"}
-{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "标签里的外部标识链路（track_identifiers），文件编号沿用同一链路。"}
-{"file": ".trellis/spec/backend/library-scan-contracts.md", "reason": "扫描签名、ParserVersion 与重读规则。"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "插件识别投影、路线、结构判定、列表与写入的现行合同。"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移、回退 SQL 与迁移号约定。"}
-{"file": "docs/plugins.md", "reason": "插件作者文档，需补清单字段、新能力与最低版本。"}
