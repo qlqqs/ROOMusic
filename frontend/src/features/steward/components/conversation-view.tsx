@@ -279,7 +279,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     const missing = isMissingConversation(detail.error);
     return (
       <div className={styles.loading}>
-        {missing ? <Notice tone="warning">此对话不存在或已被删除。</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title="对话无法加载" />}
+        {missing ? <Notice tone="warning">此对话不存在或已被删除。</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title="无法加载对话" />}
       </div>
     );
   }

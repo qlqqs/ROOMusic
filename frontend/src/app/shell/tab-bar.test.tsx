@@ -132,7 +132,7 @@ describe("窄屏底部标签栏", () => {
     await userEvent.click(within(bar()).getByRole("link", { name: "小蓝" }));
     await waitFor(() => expect(history.location.pathname).toBe("/steward"));
     await waitFor(() => expect(within(bar()).getByRole("link", { name: "小蓝" }).getAttribute("aria-current")).toBe("page"));
-    expect(await screen.findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "询问小蓝" })).toBeTruthy();
     expect(history.location.pathname).toBe("/steward");
   });
 

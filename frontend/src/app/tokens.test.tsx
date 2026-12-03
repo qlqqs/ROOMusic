@@ -89,7 +89,7 @@ describe("设置 › Agent › 访问令牌", () => {
     const done = await screen.findByRole("dialog", { name: "令牌“笔记本”已创建" });
     expect(api.requestsTo("POST", tokensPath).map((request) => request.body)).toEqual([{ name: "笔记本", scope: "read_write", expires_at: null }]);
     expect((within(done).getByLabelText("令牌") as HTMLTextAreaElement).value).toBe(secret);
-    expect((within(done).getByLabelText("在 Claude Code 里接入") as HTMLTextAreaElement).value).toBe(
+    expect((within(done).getByLabelText("在 Claude Code 中接入") as HTMLTextAreaElement).value).toBe(
       `claude mcp add --transport http roomusic ${window.location.origin}/api/v1/mcp --header "Authorization: Bearer ${secret}"`,
     );
 
@@ -117,7 +117,7 @@ describe("设置 › Agent › 访问令牌", () => {
     const { api } = await openTokens({ tokens: [] });
     await userEvent.click(await screen.findByRole("button", { name: "新建令牌" }));
     await userEvent.click(screen.getByRole("button", { name: "创建" }));
-    expect(screen.getByText("名称需要 1 到 64 个字。")).toBeTruthy();
+    expect(screen.getByText("名称需为 1 到 64 个字符。")).toBeTruthy();
     expect(screen.getByLabelText("名称").getAttribute("aria-invalid")).toBe("true");
     expect(api.requestsTo("POST", tokensPath)).toHaveLength(0);
   });
@@ -128,7 +128,7 @@ describe("设置 › Agent › 访问令牌", () => {
     await userEvent.type(screen.getByLabelText("名称"), "多一个");
     await userEvent.click(screen.getByRole("button", { name: "创建" }));
     const dialog = screen.getByRole("dialog", { name: "新建访问令牌" });
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("令牌数量已到上限，请先吊销不用的令牌。");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("令牌数量已达上限，请先吊销不再使用的令牌。");
     expect((within(dialog).getByLabelText("名称") as HTMLInputElement).value).toBe("多一个");
   });
 
@@ -138,14 +138,14 @@ describe("设置 › Agent › 访问令牌", () => {
     const dialog = screen.getByRole("dialog", { name: "吊销令牌“书房电脑”？" });
     expect(api.requestsTo("DELETE", tokenPath)).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole("button", { name: "吊销令牌" }));
-    expect(await screen.findByText("已吊销令牌“书房电脑”，用它的客户端不能再连接。")).toBeTruthy();
+    expect(await screen.findByText("已吊销令牌“书房电脑”，使用它的客户端将无法连接")).toBeTruthy();
     expect(api.requestsTo("DELETE", tokenPath).map((request) => request.path)).toEqual([`${tokensPath}/${existing.id}`]);
     await waitFor(() => expect(screen.queryByRole("rowheader", { name: "书房电脑" })).toBeNull());
   });
 
   it("成员开关关闭时说明原因，不能新建，仍能吊销已有的令牌", async () => {
     await openTokens({ role: "user", available: false });
-    expect(await screen.findByText("管理员已关闭成员使用管家，已有的令牌暂时不能使用，也不能新建。")).toBeTruthy();
+    expect(await screen.findByText("管理员已停用成员的管家功能，已有的令牌暂时无法使用，也无法新建。")).toBeTruthy();
     expect(screen.getByRole("button", { name: "新建令牌" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "吊销令牌 书房电脑" }).hasAttribute("disabled")).toBe(false);
   });

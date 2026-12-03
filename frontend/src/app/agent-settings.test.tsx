@@ -51,7 +51,7 @@ describe("设置 › Agent › 名称", () => {
     const panel = within(await screen.findByRole("complementary", { name: "小蓝" }));
     expect(panel.getByRole("heading", { level: 2, name: /小蓝\s*新对话/ })).toBeTruthy();
     expect(panel.getByRole("button", { name: "小蓝：新对话，切换对话" })).toBeTruthy();
-    expect(await panel.findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
+    expect(await panel.findByRole("textbox", { name: "询问小蓝" })).toBeTruthy();
   });
 
   it("恢复为“管家”提交空名字；超过 20 个字不能保存", async () => {
@@ -207,15 +207,15 @@ describe("设置 › Agent › 模型", () => {
     expect(result.getByText("支持")).toBeTruthy();
 
     history.push("/steward");
-    expect(await screen.findByRole("textbox", { name: "问问管家" })).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "询问管家" })).toBeTruthy();
   });
 
-  it("面板里的“去设置”到达这一栏", async () => {
+  it("面板里的“前往设置”到达这一栏", async () => {
     setup({ settings: emptySettings() });
     const { history } = renderApp({ path: "/" });
     await screen.findByRole("heading", { level: 1, name: "概览" });
     await userEvent.click(await screen.findByRole("button", { name: "管家" }));
-    await userEvent.click(within(await screen.findByRole("complementary", { name: "管家" })).getByRole("link", { name: "去设置" }));
+    await userEvent.click(within(await screen.findByRole("complementary", { name: "管家" })).getByRole("link", { name: "前往设置" }));
     await waitFor(() => expect(history.location.pathname).toBe("/settings/agent"));
     expect(await screen.findByRole("heading", { level: 1, name: "Agent" })).toBeTruthy();
   });

@@ -76,7 +76,7 @@ describe("管家对话卡片", () => {
     setup();
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    const chip = (await conversation.findAllByRole("link", { name: "专辑 第九交响曲，卡拉扬 · 1963 · CD · 2 个版本" })).find((link) => link.textContent === "这一版");
+    const chip = (await conversation.findAllByRole("link", { name: "专辑 第九交响曲，卡拉扬 · 1963 · CD · 2 个发行" })).find((link) => link.textContent === "这一版");
     expect(chip?.getAttribute("href")).toBe(`/albums/${album}`);
     expect(conversation.getByText(/对不上的/)).toBeTruthy();
     expect(conversation.queryByRole("link", { name: /对不上的/ })).toBeNull();

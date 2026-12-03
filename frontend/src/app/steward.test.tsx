@@ -99,7 +99,7 @@ describe("管家的入口与名字", () => {
     expect(screen.getByRole("complementary", { name: "小蓝" }).id).toBe("steward-dock");
     const heading = within(panel.getByRole("heading", { level: 2, name: /小蓝\s*新对话/ }));
     expect(heading.getByRole("button", { name: "小蓝：新对话，切换对话" }).getAttribute("aria-haspopup")).toBe("menu");
-    expect(await panel.findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
+    expect(await panel.findByRole("textbox", { name: "询问小蓝" })).toBeTruthy();
     // 当前页面没有变化。
     expect(screen.getByRole("heading", { level: 1, name: "概览" })).toBeTruthy();
     await userEvent.click(entry);
@@ -175,7 +175,7 @@ describe("管家的入口与名字", () => {
     setDockOpen(true);
     renderApp({ path: "/" });
     const panel = within(await screen.findByRole("complementary", { name: "小蓝" }));
-    await userEvent.type(await panel.findByRole("textbox", { name: "问问小蓝" }), "慢慢查{Enter}");
+    await userEvent.type(await panel.findByRole("textbox", { name: "询问小蓝" }), "慢慢查{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const created = state.conversations.find((item) => item.id !== id);
     if (created === undefined) throw new Error("没有创建会话");
@@ -226,7 +226,7 @@ describe("管家的入口与名字", () => {
   it("成员开关关闭时直接打开地址看到说明", async () => {
     setup({ role: "user", disabled: true });
     renderApp({ path: "/steward" });
-    expect(await screen.findByText("管理员暂时关闭了这个功能")).toBeTruthy();
+    expect(await screen.findByText("管理员已暂时停用此功能")).toBeTruthy();
   });
 
   it("未配置模型时面板里是配置引导，没有输入框", async () => {
@@ -234,7 +234,7 @@ describe("管家的入口与名字", () => {
     renderApp({ path: "/" });
     const panel = await openPanel();
     expect(await panel.findByRole("heading", { name: "先接上一个模型" })).toBeTruthy();
-    expect(panel.getByRole("link", { name: "去设置" }).getAttribute("href")).toBe("/settings/agent");
+    expect(panel.getByRole("link", { name: "前往设置" }).getAttribute("href")).toBe("/settings/agent");
     expect(panel.queryByRole("textbox")).toBeNull();
   });
 });
@@ -244,7 +244,7 @@ describe("对话", () => {
     const { api, state } = setup();
     renderApp({ path: "/" });
     const panel = await openPanel();
-    const input = await panel.findByRole("textbox", { name: "问问小蓝" });
+    const input = await panel.findByRole("textbox", { name: "询问小蓝" });
     await userEvent.type(input, "贝九有几版？{Enter}");
 
     await waitFor(() => expect(state.runs).toHaveLength(1));
@@ -274,7 +274,7 @@ describe("对话", () => {
     created.title = "贝九有几版？";
     stream?.send("done", { type: "done", step: 2, end: { reason: "completed" } });
     stream?.close();
-    expect(await panel.findByText(/^查了 1 处资料，用时 .+$/)).toBeTruthy();
+    expect(await panel.findByText(/^查询 1 次，用时 .+$/)).toBeTruthy();
     expect(panel.getByText("3 版").tagName).toBe("STRONG");
     expect(panel.getByRole("button", { name: "发送" })).toBeTruthy();
     expect(await panel.findByText("贝九有几版？", { selector: "span" })).toBeTruthy();
@@ -286,7 +286,7 @@ describe("对话", () => {
     const panel = await openPanel();
     await userEvent.click(await sidebarNav().findByRole("link", { name: "专辑" }));
     await waitFor(() => expect(history.location.pathname).toBe("/albums"));
-    await userEvent.type(await panel.findByRole("textbox", { name: "问问小蓝" }), "你好{Enter}");
+    await userEvent.type(await panel.findByRole("textbox", { name: "询问小蓝" }), "你好{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     state.runs[0]?.stream.send("text", { type: "text", step: 1, text: "正在看曲库" });
     expect(await panel.findByText("正在看曲库")).toBeTruthy();
@@ -324,7 +324,7 @@ describe("对话", () => {
     const { api, state } = setup({ conversations: [conversationOf(id)] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "1942 那版的来源？{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "1942 那版的来源？{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const target = state.conversations[0];
     if (target === undefined) throw new Error("没有会话");
@@ -332,7 +332,7 @@ describe("对话", () => {
     state.runs[0]?.stream.send("done", { type: "done", step: 1, end: { reason: "provider_error", error_kind: "other", error_code: "provider_unreachable", status_code: 529, message: "Overloaded" } });
     state.runs[0]?.stream.close();
 
-    expect(await conversation.findByText("模型接口出错了，这次回答没有完成")).toBeTruthy();
+    expect(await conversation.findByText("模型接口出错，本次回答未完成")).toBeTruthy();
     expect(conversation.getByText("接口返回 529：Overloaded。")).toBeTruthy();
     expect(conversation.getByRole("link", { name: "检查模型设置" }).getAttribute("href")).toBe("/settings/agent");
     await userEvent.click(conversation.getByRole("button", { name: "重试" }));
@@ -348,7 +348,7 @@ describe("对话", () => {
     setup({ conversations: [conversationOf(id, { messages: [storedMessage(1, "user", [{ type: "text", text: "问题" }])] })] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    expect(await conversation.findByText("这次回答没有完成")).toBeTruthy();
+    expect(await conversation.findByText("本次回答未完成")).toBeTruthy();
     expect(conversation.getByRole("button", { name: "继续" })).toBeTruthy();
   });
 
@@ -374,7 +374,7 @@ describe("对话", () => {
     const { api } = setup({ conversations: [conversationOf(id, { status: "running", messages: [storedMessage(1, "user", [{ type: "text", text: "问题" }])] })] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    expect(await conversation.findByText("没能接上这次回答的进度，可以刷新页面查看最新的结果。")).toBeTruthy();
+    expect(await conversation.findByText("无法继续接收本次回答的进度，可以刷新页面查看最新结果。")).toBeTruthy();
     await userEvent.type(conversation.getByRole("textbox", { name: "回复小蓝" }), "插一句");
     expect((conversation.getByRole("button", { name: "发送" }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.requestsTo("GET", `/api/v1/me/steward/conversations/${id}/events`)).toHaveLength(1);
@@ -385,9 +385,9 @@ describe("对话", () => {
     state.nextRunResponse = jsonResponse(409, { error: { code: "steward_run_limit", message: "最多同时运行 3 个会话，请等待或停止一个回答" }, request_id: "fake-request" });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "再开一个{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "再开一个{Enter}");
     expect(await conversation.findByText("最多同时运行 3 个会话，请等待或停止一个回答")).toBeTruthy();
-    expect((conversation.getByRole("textbox", { name: "问问小蓝" }) as HTMLTextAreaElement).value).toBe("再开一个");
+    expect((conversation.getByRole("textbox", { name: "询问小蓝" }) as HTMLTextAreaElement).value).toBe("再开一个");
   });
 
   it("较早的历史压成了摘要：在分界的回合之后标一行，完整历史照常显示", async () => {
@@ -453,13 +453,13 @@ describe("会话列表", () => {
     // 正在回答的会话删除前要先停止。
     await userEvent.click(list.getByRole("button", { name: "“富特文格勒的贝九”的操作" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "删除" }));
-    const busy = within(screen.getByRole("dialog", { name: "这个对话正在回答" }));
+    const busy = within(screen.getByRole("dialog", { name: "此对话正在回答" }));
     expect(busy.getByRole("button", { name: "停止回答" })).toBeTruthy();
     await userEvent.click(busy.getByRole("button", { name: "取消" }));
 
     await userEvent.click(await list.findByRole("button", { name: "“扫描变慢”的操作" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "删除" }));
-    await userEvent.click(within(screen.getByRole("dialog", { name: "删除这个对话？" })).getByRole("button", { name: "删除" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "删除此对话？" })).getByRole("button", { name: "删除" }));
     await waitFor(() => expect(history.location.pathname).toBe("/steward"));
     expect(api.requestsTo("DELETE", `/api/v1/me/steward/conversations/${other}`)).toHaveLength(1);
     // 换了路由，列表重新挂载。
@@ -488,7 +488,7 @@ describe("会话列表", () => {
     expect(await list.findByRole("link", { name: /还在跑的\s*（正在回答）/ })).toBeTruthy();
     const group = list.getByRole("region", { name: "等你确认" });
     expect(list.getAllByRole("region")[0]).toBe(group);
-    expect(within(group).getByRole("link", { name: /还要确认的\s*（2 项等你确认）/ })).toBeTruthy();
+    expect(within(group).getByRole("link", { name: /还要确认的\s*（2 项等待你确认）/ })).toBeTruthy();
     expect(list.queryByRole("region", { name: "更早" })).toBeNull();
     await userEvent.click(await list.findByRole("link", { name: /后台跑完的\s*（有新回答）/ }));
     await waitFor(() => expect(state.reads).toContain(id));
@@ -505,7 +505,7 @@ describe("会话列表", () => {
     await userEvent.click(newConversation);
     await waitFor(() => expect(history.location.pathname).toBe("/steward"));
     expect(await screen.findByRole("heading", { level: 1, name: "新对话" })).toBeTruthy();
-    expect(await screen.findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "询问小蓝" })).toBeTruthy();
   });
 });
 
@@ -515,8 +515,8 @@ describe("审查后的修正", () => {
     state.nextRunResponse = sampleResponse("steward/egress-denied-settings");
     renderApp({ path: "/" });
     const panel = await openPanel();
-    await userEvent.type(await panel.findByRole("textbox", { name: "问问小蓝" }), "贝九有几版？{Enter}");
-    expect(await panel.findByText("没有发出去")).toBeTruthy();
+    await userEvent.type(await panel.findByRole("textbox", { name: "询问小蓝" }), "贝九有几版？{Enter}");
+    expect(await panel.findByText("未发送")).toBeTruthy();
     await waitFor(() => expect((panel.getByRole("textbox") as HTMLTextAreaElement).value).toBe("贝九有几版？"));
     expect(state.conversations).toHaveLength(1);
   });
@@ -528,8 +528,8 @@ describe("审查后的修正", () => {
     const conversation = () => within(screen.getByRole("region", { name: "对话" }));
     await userEvent.click(await screen.findByRole("button", { name: "对话模型：synthetic-model" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "bigger-model" }));
-    await userEvent.type(conversation().getByRole("textbox", { name: "问问小蓝" }), "你好{Enter}");
-    expect(await screen.findByText("对话已经建好，但模型没有切换成功，消息还没有发出")).toBeTruthy();
+    await userEvent.type(conversation().getByRole("textbox", { name: "询问小蓝" }), "你好{Enter}");
+    expect(await screen.findByText("对话已创建，但无法切换模型，消息未发送")).toBeTruthy();
     const created = state.conversations[0];
     expect(created).toBeDefined();
     expect(screen.getByRole("heading", { level: 1, name: "新对话" })).toBeTruthy();
@@ -545,7 +545,7 @@ describe("审查后的修正", () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "长一点{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "长一点{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const target = state.conversations[0];
     if (target === undefined) throw new Error("没有会话");
@@ -557,10 +557,10 @@ describe("审查后的修正", () => {
     ];
     state.runs[0]?.stream.send("done", { type: "done", step: 1, end: { reason: "token_limit" } });
     state.runs[0]?.stream.close();
-    expect(await conversation.findByText("用量到了上限，回答还没有完成")).toBeTruthy();
+    expect(await conversation.findByText("用量已达上限，回答未完成")).toBeTruthy();
     await waitFor(() => expect(conversation.queryByRole("button", { name: "继续" }) !== null).toBe(offered));
     // 说明是 live region，按钮在它外面。
-    const status = conversation.getByText("用量到了上限，回答还没有完成").closest("[role='status']") as HTMLElement;
+    const status = conversation.getByText("用量已达上限，回答未完成").closest("[role='status']") as HTMLElement;
     expect(within(status).queryByRole("button")).toBeNull();
   });
 
@@ -571,7 +571,7 @@ describe("审查后的修正", () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "接着说{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "接着说{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const target = state.conversations[0];
     if (target === undefined) throw new Error("没有会话");
@@ -581,13 +581,13 @@ describe("审查后的修正", () => {
     ];
     state.runs[0]?.stream.send("done", { type: "done", step: 1, end: { reason: "context_limit", message } });
     state.runs[0]?.stream.close();
-    expect(await conversation.findByText("对话太长了，这次回答没有完成")).toBeTruthy();
+    expect(await conversation.findByText("对话过长，本次回答未完成")).toBeTruthy();
     expect(conversation.getByText(detail)).toBeTruthy();
     expect(conversation.queryByRole("button", { name: "继续" })).toBeNull();
     expect(conversation.queryByRole("button", { name: "重试" })).toBeNull();
   });
 
-  it("没执行的工具调用显示“没有执行”；摘要只数执行过的", async () => {
+  it("没执行的工具调用显示“未执行”；摘要只数执行过的", async () => {
     setup({
       conversations: [
         conversationOf(id, {
@@ -609,23 +609,23 @@ describe("审查后的修正", () => {
     });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    expect(await conversation.findByText(/^查了 1 处资料，用时 .+$/)).toBeTruthy();
+    expect(await conversation.findByText(/^查询 1 次，用时 .+$/)).toBeTruthy();
     const row = conversation.getByText("浏览艺人").closest("li") as HTMLElement;
-    expect(within(row).getByText("没有执行")).toBeTruthy();
+    expect(within(row).getByText("未执行")).toBeTruthy();
   });
 
-  it("工具都执行完、等模型下一段输出时显示“正在想…”；刚结束还没重读时摘要不写用时", async () => {
+  it("工具都执行完、等模型下一段输出时显示“正在思考…”；刚结束还没重读时摘要不写用时", async () => {
     const { api, state } = setup({ conversations: [conversationOf(id)] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "贝九{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "贝九{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const stream = state.runs[0]?.stream;
     stream?.send("tool_started", { type: "tool_started", step: 1, tool_started: { call_id: "call-1", name: "list_albums", input: { q: "贝九" } } });
     expect(await conversation.findByText("进行中")).toBeTruthy();
-    expect(conversation.queryByText("正在想…")).toBeNull();
+    expect(conversation.queryByText("正在思考…")).toBeNull();
     stream?.send("tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "call-1", status: "succeeded", output: { items: [1, 2] }, truncated: false, untrusted: true } });
-    expect(await conversation.findByText("正在想…")).toBeTruthy();
+    expect(await conversation.findByText("正在思考…")).toBeTruthy();
 
     // 结束后的重读先挂住：此时没有耗时数据。
     let release: () => void = () => undefined;
@@ -641,9 +641,9 @@ describe("审查后的修正", () => {
     stream?.send("text", { type: "text", step: 2, text: "两张。" });
     stream?.send("done", { type: "done", step: 2, end: { reason: "completed" } });
     stream?.close();
-    expect(await conversation.findByText("查了 1 处资料")).toBeTruthy();
+    expect(await conversation.findByText("查询 1 次")).toBeTruthy();
     release();
-    expect(await conversation.findByText(/^查了 1 处资料，用时 .+$/)).toBeTruthy();
+    expect(await conversation.findByText(/^查询 1 次，用时 .+$/)).toBeTruthy();
   });
 
   it("发消息得到 steward_disabled：设置重读，整页换成“已关闭”的说明（旧的设置数据还在也一样）", async () => {
@@ -652,15 +652,15 @@ describe("审查后的修正", () => {
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
     state.disabled = true;
     state.nextRunResponse = sampleResponse("steward/disabled");
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "你好{Enter}");
-    expect(await screen.findByText("管理员暂时关闭了这个功能")).toBeTruthy();
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "你好{Enter}");
+    expect(await screen.findByText("管理员已暂时停用此功能")).toBeTruthy();
   });
 
   it("用户打开面板时焦点进输入框；收起后回到顶栏管家按钮", async () => {
     setup();
     renderApp({ path: "/" });
     const panel = await openPanel();
-    const input = await panel.findByRole("textbox", { name: "问问小蓝" });
+    const input = await panel.findByRole("textbox", { name: "询问小蓝" });
     await waitFor(() => expect(document.activeElement).toBe(input));
     await userEvent.click(panel.getByRole("button", { name: "收起" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "小蓝" }));
@@ -677,7 +677,7 @@ describe("审查后的修正", () => {
     setup();
     renderApp({ path: "/" });
     const panel = await openPanel();
-    const input = await panel.findByRole("textbox", { name: "问问小蓝" });
+    const input = await panel.findByRole("textbox", { name: "询问小蓝" });
     await waitFor(() => expect(document.activeElement).toBe(input));
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("complementary", { name: "小蓝" })).toBeNull();
@@ -688,7 +688,7 @@ describe("审查后的修正", () => {
     setup();
     renderApp({ path: "/" });
     const panel = await openPanel();
-    const input = await panel.findByRole("textbox", { name: "问问小蓝" });
+    const input = await panel.findByRole("textbox", { name: "询问小蓝" });
     await waitFor(() => expect(document.activeElement).toBe(input));
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }));
     expect(screen.getByRole("complementary", { name: "小蓝" })).toBeTruthy();
@@ -719,7 +719,7 @@ describe("审查后的修正", () => {
     const search = screen.getAllByRole("combobox")[0] as HTMLElement;
     search.focus();
     release();
-    expect(await within(screen.getByRole("complementary", { name: "小蓝" })).findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
+    expect(await within(screen.getByRole("complementary", { name: "小蓝" })).findByRole("textbox", { name: "询问小蓝" })).toBeTruthy();
     expect(document.activeElement).toBe(search);
   });
 
@@ -734,15 +734,15 @@ describe("审查后的修正", () => {
     });
     renderApp({ path: "/" });
     const panel = await openPanel();
-    await userEvent.type(await panel.findByRole("textbox", { name: "问问小蓝" }), "不该留下的草稿{Enter}");
+    await userEvent.type(await panel.findByRole("textbox", { name: "询问小蓝" }), "不该留下的草稿{Enter}");
     await userEvent.type(await screen.findByLabelText("用户名"), "listener");
     await userEvent.type(screen.getByLabelText("密码"), "listener-password");
     await userEvent.click(screen.getByRole("button", { name: "登录" }));
     // 面板开关是这个浏览器的偏好：重新登录后面板仍开着。
     await screen.findByRole("heading", { level: 1, name: "概览" });
     const again = within(await screen.findByRole("complementary", { name: "小蓝" }));
-    expect((await again.findByRole("textbox", { name: "问问小蓝" }) as HTMLTextAreaElement).value).toBe("");
-    expect(again.queryByText("没能开始新对话")).toBeNull();
+    expect((await again.findByRole("textbox", { name: "询问小蓝" }) as HTMLTextAreaElement).value).toBe("");
+    expect(again.queryByText("无法开始新对话")).toBeNull();
     expect(screen.queryByText("不该留下的草稿")).toBeNull();
   });
 
@@ -761,7 +761,7 @@ describe("审查后的修正", () => {
   it("没有会话时 /steward 是空白新对话", async () => {
     setup();
     const { history } = renderApp({ path: "/steward" });
-    expect(await screen.findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "询问小蓝" })).toBeTruthy();
     expect(history.location.pathname).toBe("/steward");
   });
 
@@ -781,9 +781,9 @@ describe("审查后的修正", () => {
   it("地址里不存在的 ID 不记进面板状态", async () => {
     setup();
     const { history } = renderApp({ path: "/steward/not-a-uuid" });
-    expect(await screen.findByText("这个对话不存在或已经删除。")).toBeTruthy();
+    expect(await screen.findByText("此对话不存在或已被删除。")).toBeTruthy();
     history.push("/steward");
-    expect(await screen.findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "询问小蓝" })).toBeTruthy();
     expect(history.location.pathname).toBe("/steward");
   });
 });
@@ -807,14 +807,14 @@ describe("页面上下文", () => {
     return server;
   }
 
-  const contextRow = (scope: ReturnType<typeof within>) => scope.queryByRole("list", { name: "这条消息附带的信息" });
+  const contextRow = (scope: ReturnType<typeof within>) => scope.queryByRole("list", { name: "此消息附带的信息" });
 
   it("专辑页：标签是“正在看：专辑名”（按文字显示），发消息时带上页面的路径、类型、ID 与标题", async () => {
     const { state } = setupAlbum();
     renderApp({ path: `/albums/${group.id}` });
     const panel = within(await screen.findByRole("complementary", { name: "小蓝" }));
     const chip = await panel.findByTitle(`正在看：${group.representative.title}`);
-    const input = await panel.findByRole("textbox", { name: "问问小蓝" });
+    const input = await panel.findByRole("textbox", { name: "询问小蓝" });
     expect(chip.closest(`.${composerStyles.box}`)).toBe(input.parentElement);
     expect(within(chip).getByText(group.representative.title)).toBeTruthy();
     expect(within(chip).getByText("正在看：")).toBeTruthy();
@@ -834,7 +834,7 @@ describe("页面上下文", () => {
     await userEvent.click(panel.getByRole("button", { name: "移除“正在看”" }));
     // 只有这一项，点掉后整行不渲染。
     expect(contextRow(panel)).toBeNull();
-    await userEvent.type(panel.getByRole("textbox", { name: "问问小蓝" }), "随便聊聊{Enter}");
+    await userEvent.type(panel.getByRole("textbox", { name: "询问小蓝" }), "随便聊聊{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     expect(state.runs[0]?.request.body).toEqual({ text: "随便聊聊" });
     expect(state.runs[0]?.context).toBeNull();
@@ -852,7 +852,7 @@ describe("页面上下文", () => {
     await userEvent.click(panel.getByRole("button", { name: "移除“正在播放”" }));
     expect(panel.queryByTitle("正在播放：Presto")).toBeNull();
     expect(panel.getByTitle(`正在看：${group.representative.title}`)).toBeTruthy();
-    await userEvent.type(panel.getByRole("textbox", { name: "问问小蓝" }), "暂停{Enter}");
+    await userEvent.type(panel.getByRole("textbox", { name: "询问小蓝" }), "暂停{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     expect(state.runs[0]?.context).toEqual({ page: { path: `/albums/${group.id}`, kind: "album", id: group.id, title: group.representative.title } });
     expect(await panel.findByTitle("正在播放：Presto")).toBeTruthy();
@@ -865,7 +865,7 @@ describe("页面上下文", () => {
     const panel = within(await screen.findByRole("complementary", { name: "小蓝" }));
     await panel.findByTitle("正在播放：Presto");
     await userEvent.click(panel.getByRole("button", { name: "移除“正在播放”" }));
-    await userEvent.type(panel.getByRole("textbox", { name: "问问小蓝" }), "暂停{Enter}");
+    await userEvent.type(panel.getByRole("textbox", { name: "询问小蓝" }), "暂停{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     expect(state.runs[0]?.context).toEqual({ page: { path: `/albums/${group.id}`, kind: "album", id: group.id, title: group.representative.title } });
     const created = state.conversations[0];
@@ -873,7 +873,7 @@ describe("页面上下文", () => {
     created.messages = [storedMessage(1, "user", [{ type: "text", text: "暂停" }])];
     // 断开后接回得到 204（服务端没有这次运行的事件）：以落库内容为准，最后一条是用户消息，没有完成。
     state.runs[0]?.stream.fail();
-    expect(await panel.findByText("这次回答没有完成")).toBeTruthy();
+    expect(await panel.findByText("本次回答未完成")).toBeTruthy();
     await userEvent.click(panel.getByRole("button", { name: "继续" }));
     await waitFor(() => expect(state.runs).toHaveLength(2));
     expect(state.runs[1]?.kind).toBe("continue");
@@ -889,7 +889,7 @@ describe("页面上下文", () => {
     // 整页对话里没有“正在看”。
     expect(await conversation.findByTitle("正在播放：Presto")).toBeTruthy();
     expect(conversation.queryByTitle(/^正在看：/)).toBeNull();
-    await userEvent.type(conversation.getByRole("textbox", { name: "问问小蓝" }), "下一首{Enter}");
+    await userEvent.type(conversation.getByRole("textbox", { name: "询问小蓝" }), "下一首{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     expect(state.runs[0]?.context).toEqual({
       playback: { zone_id: server.zone().zoneId, zone_name: server.device().name, track_id: "00000000-0000-4000-8000-0000000000f1", title: "Presto", artist: "Furtwängler", status: "paused" },
@@ -900,7 +900,7 @@ describe("页面上下文", () => {
     const { state } = setup();
     renderApp({ path: "/steward" });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "你好{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "你好{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     expect(contextRow(conversation)).toBeNull();
     expect(state.runs[0]?.request.body).toEqual({ text: "你好" });
@@ -912,9 +912,9 @@ describe("页面上下文", () => {
     renderApp({ path: dock ? `/albums/${group.id}` : "/steward" });
     const scope = within(dock ? await screen.findByRole("complementary", { name: "小蓝" }) : await screen.findByRole("region", { name: "对话" }));
     const suggestions = within(await scope.findByRole("list", { name: "建议" }));
-    const text = dock ? "核对这张专辑的信息" : "最近加了哪些专辑";
+    const text = dock ? "核对此专辑的信息" : "最近添加了哪些专辑";
     await userEvent.click(suggestions.getByRole("button", { name: text }));
-    const input = scope.getByRole<HTMLTextAreaElement>("textbox", { name: "问问小蓝" });
+    const input = scope.getByRole<HTMLTextAreaElement>("textbox", { name: "询问小蓝" });
     expect(input.value).toBe(text);
     expect(document.activeElement).toBe(input);
     expect(input.selectionStart).toBe(text.length);
@@ -929,13 +929,13 @@ describe("页面上下文", () => {
     renderApp({ path: "/claims" });
     const panel = await openPanel();
     const suggestions = within(await panel.findByRole("list", { name: "建议" }));
-    const suggestion = suggestions.getByRole("button", { name: "处理待认领页的版本" });
+    const suggestion = suggestions.getByRole("button", { name: "处理待认领页的发行" });
     expect(suggestions.getAllByRole("button")).toEqual([suggestion]);
 
     const handoff = await screen.findByRole("button", { name: "交给小蓝" });
     await waitFor(() => expect(handoff.getAttribute("aria-disabled")).not.toBe("true"));
     await userEvent.click(handoff);
-    expect(panel.getByRole("textbox", { name: "问问小蓝" })).toHaveProperty("value", suggestion.textContent);
+    expect(panel.getByRole("textbox", { name: "询问小蓝" })).toHaveProperty("value", suggestion.textContent);
     expect(api.requestsTo("POST", "/api/v1/me/steward/conversations")).toHaveLength(0);
     expect(state.runs).toHaveLength(0);
   });
@@ -947,7 +947,7 @@ describe("工具结束后刷新个人数据", () => {
     const { runtime } = renderApp({ path: "/" });
     const invalidate = vi.spyOn(runtime.queryClient, "invalidateQueries");
     const panel = await openPanel();
-    await userEvent.type(await panel.findByRole("textbox", { name: "问问小蓝" }), "收藏这张，再加到歌单{Enter}");
+    await userEvent.type(await panel.findByRole("textbox", { name: "询问小蓝" }), "收藏这张，再加到歌单{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const stream = state.runs[0]?.stream;
     const scopes = () => invalidate.mock.calls.map(([filters]) => (filters?.queryKey ?? []).slice(2).join("/"));
@@ -968,7 +968,7 @@ describe("工具结束后刷新个人数据", () => {
     finish("c5", "delete_play_history_item");
     await waitFor(() => expect(scopes()).toContain("listening"));
     expect(panel.getByText("加到歌单")).toBeTruthy();
-    expect(panel.getByText("删除一条播放历史")).toBeTruthy();
+    expect(panel.getByText("删除播放历史记录")).toBeTruthy();
   });
 });
 
@@ -1021,7 +1021,7 @@ describe("管家的提问", () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     const conversation = await openConversation();
     const user = userEvent.setup();
-    await user.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "帮我核对年份{Enter}");
+    await user.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "帮我核对年份{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const stream = state.runs[0]?.stream;
     stream?.send("text", { type: "text", step: 1, text: reply });
@@ -1045,7 +1045,7 @@ describe("管家的提问", () => {
     const input = conversation.getByRole("textbox", { name: "回复小蓝" });
     const card = () => conversation.getByRole("region", { name: "管家的提问" });
     await waitFor(() => expect(card().closest(`.${composerStyles.above}`)?.nextElementSibling).toBe(input.parentElement));
-    expect(within(card()).getByText("也可以直接在输入框里回复")).toBeTruthy();
+    expect(within(card()).getByText("也可以直接在输入框中回复")).toBeTruthy();
     expect(conversation.getAllByRole("region", { name: "管家的提问" })).toHaveLength(1);
 
     await user.click(within(card()).getByRole("button", { name: "首发年份" }));
@@ -1054,7 +1054,7 @@ describe("管家的提问", () => {
     await waitFor(() => expect(card().closest(`.${composerStyles.compose}`)).toBeNull());
     expect(within(card()).getByRole("button", { name: /首发年份/, pressed: true })).toHaveProperty("disabled", true);
     expect(within(card()).getByRole("button", { name: "当前版本年份", pressed: false })).toHaveProperty("disabled", true);
-    expect(within(card()).queryByText("也可以直接在输入框里回复")).toBeNull();
+    expect(within(card()).queryByText("也可以直接在输入框中回复")).toBeNull();
   });
 });
 
@@ -1108,7 +1108,7 @@ describe("修改方案", () => {
   it("运行里出现方案：逐项列出旧值、新值、依据与不可撤销；排在提出它的那段文字之后", async () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     const conversation = await openConversation();
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "把这张专辑整理好{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "把这张专辑整理好{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const stream = state.runs[0]?.stream;
     stream?.send("text", { type: "text", step: 1, text: "建议改下面两处。" });
@@ -1127,10 +1127,10 @@ describe("修改方案", () => {
     await waitFor(() => expect((conversation.getByRole("button", { name: "应用 2 项修改" }) as HTMLButtonElement).disabled).toBe(false));
     const card = within(conversation.getByRole("region", { name: "修改方案" }));
     // 等确认不是“没有完成”：没有结束说明。
-    expect(conversation.queryByText("这次回答没有完成")).toBeNull();
+    expect(conversation.queryByText("本次回答未完成")).toBeNull();
     expect(conversation.getByText("2 项修改等你确认")).toBeTruthy();
 
-    expect(card.getByText("2 项，其中 1 项不能撤销")).toBeTruthy();
+    expect(card.getByText("2 项，其中 1 项无法撤销")).toBeTruthy();
     expect((card.getByRole("checkbox", { name: "修正专辑信息 Bayreuth 1951" }) as HTMLInputElement).checked).toBe(true);
     expect((card.getByRole("checkbox", { name: "合并艺人 威廉·富特文格勒" }) as HTMLInputElement).checked).toBe(true);
     const before = card.getByText("Beethoven Symphony No.9").closest("del");
@@ -1141,8 +1141,8 @@ describe("修改方案", () => {
     expect(after?.querySelector("mark")).toBeNull();
     expect(card.getByText("（空）").closest("[data-side]")).toBeNull();
     expect(card.getByText("厂牌")).toBeTruthy();
-    const external = card.getByTitle("外部资料");
-    expect(within(external).getByText("依据（外部资料）：")).toBeTruthy();
+    const external = card.getByTitle("外部信息");
+    expect(within(external).getByText("依据（外部信息）：")).toBeTruthy();
     expect(external.nextElementSibling?.textContent).toBe("来自 MusicBrainz，本地没有可核对的证据");
     const local = card.getByTitle("本地证据");
     expect(within(local).getByText("依据（本地证据）：")).toBeTruthy();
@@ -1150,9 +1150,9 @@ describe("修改方案", () => {
     expect(card.getByText("不可撤销").getAttribute("data-tone")).toBe("neutral");
     const decline = card.getByRole("button", { name: "不修改" });
     expect(decline.nextElementSibling).toBe(card.getByRole("button", { name: "应用 2 项修改" }));
-    expect(card.getByRole("checkbox", { name: "这次对话里，修正专辑信息不再问我" })).toBeTruthy();
-    // 不可撤销的修改每次都要确认，没有“不再问我”。
-    expect(card.queryByRole("checkbox", { name: "这次对话里，合并艺人不再问我" })).toBeNull();
+    expect(card.getByRole("checkbox", { name: "在本次对话中，修正专辑信息不再询问" })).toBeTruthy();
+    // 不可撤销的修改每次都要确认，没有“不再询问”。
+    expect(card.queryByRole("checkbox", { name: "在本次对话中，合并艺人不再询问" })).toBeNull();
     // 卡片在“建议改下面两处。”之后。
     const intro = conversation.getByText("建议改下面两处。");
     expect(intro.closest("details")).toBeNull();
@@ -1183,7 +1183,7 @@ describe("修改方案", () => {
     await userEvent.click(card.getByRole("checkbox", { name: "修正专辑信息 Bayreuth 1951" }));
     expect((card.getByRole("button", { name: "应用 0 项修改" }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(card.getByRole("checkbox", { name: "修正专辑信息 Bayreuth 1951" }));
-    await userEvent.click(card.getByRole("checkbox", { name: "这次对话里，修正专辑信息不再问我" }));
+    await userEvent.click(card.getByRole("checkbox", { name: "在本次对话中，修正专辑信息不再询问" }));
     await userEvent.click(card.getByRole("button", { name: "应用 1 项修改" }));
 
     await waitFor(() => expect(state.decisions).toHaveLength(1));
@@ -1201,7 +1201,7 @@ describe("修改方案", () => {
 
     expect(await card.findByText("已执行")).toBeTruthy();
     expect(card.getByText("未选")).toBeTruthy();
-    expect(card.getByText("应用了 1 项")).toBeTruthy();
+    expect(card.getByText("已应用 1 项")).toBeTruthy();
     expect(card.queryByRole("checkbox")).toBeNull();
     // 回答接在卡片后面。
     const answer = await conversation.findByText("标题改好了，艺人没有动。");
@@ -1214,24 +1214,24 @@ describe("修改方案", () => {
     expect(state.reverts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it("“不再问我”只带上至少有一项被接受的工具", async () => {
+  it("“不再询问”只带上至少有一项被接受的工具", async () => {
     const { api, state } = setupWithPlan();
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "修改方案" }));
-    await userEvent.click(card.getByRole("checkbox", { name: "这次对话里，修正专辑信息不再问我" }));
+    await userEvent.click(card.getByRole("checkbox", { name: "在本次对话中，修正专辑信息不再询问" }));
     await userEvent.click(card.getByRole("checkbox", { name: "修正专辑信息 Bayreuth 1951" }));
     await userEvent.click(card.getByRole("button", { name: "应用 1 项修改" }));
     await waitFor(() => expect(state.decisions).toHaveLength(1));
     expect(api.requestsTo("POST", decisionPath)[0]?.body).toEqual({ digest: state.plans[0]?.digest, accepted_item_ids: [mergeItem.id], auto_approve_tools: [] });
   });
 
-  it("已确认但没执行完（停止或服务重启之后）：写“还没执行”，卡片给出“继续”，提示发新消息不会执行剩下的项", async () => {
+  it("已确认但没执行完（停止或服务重启之后）：写“尚未执行”，卡片给出“继续”，提示发新消息不会执行剩下的项", async () => {
     const { state } = setupWithPlan({ status: "applied", accepted: [titleItem.id, mergeItem.id] });
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "修改方案" }));
-    expect(card.getAllByText("还没执行")).toHaveLength(2);
-    expect(card.getByText("回答停在了这里，有确认过的修改还没执行。点“继续”接着执行；发新消息不会执行它们，会记为未执行。")).toBeTruthy();
-    expect(conversation.getByText("发新消息不会执行方案里剩下的项")).toBeTruthy();
+    expect(card.getAllByText("尚未执行")).toHaveLength(2);
+    expect(card.getByText("回答已在此处停止，部分已确认的修改尚未执行。点击“继续”以继续执行；发送新消息不会执行这些修改，它们将记为未执行。")).toBeTruthy();
+    expect(conversation.getByText("发送新消息不会执行方案中剩余的项")).toBeTruthy();
     // 只有卡片里一个“继续”。
     expect(conversation.getAllByRole("button", { name: "继续" })).toHaveLength(1);
     await userEvent.click(card.getByRole("button", { name: "继续" }));
@@ -1248,13 +1248,13 @@ describe("修改方案", () => {
     const stream = state.decisions[0]?.stream;
     stream?.send("tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "call-2", status: "succeeded", output: { operation_id: operationId }, truncated: false, untrusted: false } });
     stream?.send("tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "call-3", status: "failed", output: null, truncated: false, untrusted: false, error_code: "revision_conflict" } });
-    expect(await card.findByText("没有执行")).toBeTruthy();
+    expect(await card.findByText("未执行")).toBeTruthy();
     // 原因下面写怎么办。
-    expect(card.getByText("内容已被改过").textContent).toBe("内容已被改过生成方案之后对象被别处改过。让管家重新读取后再做这一项。");
+    expect(card.getByText("内容已被修改").textContent).toBe("内容已被修改生成方案后，对象已在其他地方被修改。请让管家重新读取后再执行此项。");
     expect(card.getAllByRole("button", { name: /^撤销/ })).toHaveLength(1);
     state.nextRevertResponse = jsonResponse(409, { error: { code: "revert_conflict", message: "之后又有修改" }, request_id: "fake-request" });
     await userEvent.click(card.getByRole("button", { name: /^撤销/ }));
-    expect(await card.findByText("之后又有修改，不能撤销这一项。")).toBeTruthy();
+    expect(await card.findByText("之后已有修改，无法撤销此项。")).toBeTruthy();
   });
 
   it("接口工具按动作显示：图标加动作、对象名、参数名称与值与理由正文，没有箭头和“（空）”", async () => {
@@ -1281,14 +1281,14 @@ describe("修改方案", () => {
     expect(card.getByText("现有两个候选都是五碟盒装，本地 5 首只对应其中一碟。").tagName).toBe("P");
     expect(card.queryByText("（空）")).toBeNull();
     expect(card.queryByText("原来")).toBeNull();
-    expect(card.getByRole("checkbox", { name: "这次对话里，不匹配外部源不再问我" })).toBeTruthy();
+    expect(card.getByRole("checkbox", { name: "在本次对话中，不匹配外部源不再询问" })).toBeTruthy();
   });
 
   it("刷新后从会话详情恢复未处理的方案；“不修改”提交空的接受列表，各项是未选", async () => {
     const { api, state } = setupWithPlan();
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "修改方案" }));
-    expect(card.getByText("2 项，其中 1 项不能撤销")).toBeTruthy();
+    expect(card.getByText("2 项，其中 1 项无法撤销")).toBeTruthy();
     await userEvent.click(card.getByRole("button", { name: "不修改" }));
     await waitFor(() => expect(state.decisions).toHaveLength(1));
     expect(api.requestsTo("POST", decisionPath)[0]?.body).toEqual({ digest: state.plans[0]?.digest, accepted_item_ids: [], auto_approve_tools: [] });
@@ -1303,7 +1303,7 @@ describe("修改方案", () => {
     state.plans.push(planOf(planId, id, [titleItem, mergeItem], { status: "applied", accepted: [titleItem.id] }));
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "修改方案" }));
-    expect(card.getByText("应用了 1 项")).toBeTruthy();
+    expect(card.getByText("已应用 1 项")).toBeTruthy();
     expect(card.getByText("已执行")).toBeTruthy();
     expect(card.getByText("未选")).toBeTruthy();
     await userEvent.click(card.getByRole("button", { name: /^撤销/ }));
@@ -1315,13 +1315,13 @@ describe("修改方案", () => {
     const { state } = setupWithPlan();
     const conversation = await openConversation();
     await conversation.findByRole("region", { name: "修改方案" });
-    expect(conversation.getByText("发新消息会作废上面的方案")).toBeTruthy();
+    expect(conversation.getByText("发送新消息将使上方的方案失效")).toBeTruthy();
     await userEvent.type(conversation.getByRole("textbox", { name: "回复小蓝" }), "先别改，帮我查查别的版本{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     expect(state.plans[0]?.status).toBe("superseded");
     const card = within(conversation.getByRole("region", { name: "修改方案" }));
     expect(await card.findByText("已作废")).toBeTruthy();
-    expect(card.getByText("你发了新消息，这份方案没有执行。")).toBeTruthy();
+    expect(card.getByText("你发送了新消息，此方案未执行。")).toBeTruthy();
     expect(card.getAllByText("未执行")).toHaveLength(2);
     expect(card.queryByRole("button", { name: /应用/ })).toBeNull();
   });
@@ -1334,7 +1334,7 @@ describe("修改方案", () => {
     if (plan !== undefined) plan.expires_at = "2026-01-01T00:00:00Z";
     await userEvent.click(card.getByRole("button", { name: "应用 2 项修改" }));
     expect(await card.findByText("已过期")).toBeTruthy();
-    expect(card.getByText("这份方案已经过期，不能应用。需要的话请小蓝重新整理一份。")).toBeTruthy();
+    expect(card.getByText("此方案已过期，无法应用。如有需要，请让小蓝重新生成方案。")).toBeTruthy();
     expect(card.queryByRole("button", { name: /应用/ })).toBeNull();
     expect(card.queryByRole("checkbox")).toBeNull();
     expect(api.requestsTo("POST", decisionPath)).toHaveLength(1);
@@ -1350,7 +1350,7 @@ describe("修改方案", () => {
     plan.digest = "digest-new";
     plan.items = [{ ...titleItem, changes: [{ field: "title", before: "Beethoven Symphony No.9", after: "第九交响曲（拜罗伊特）" }] }, mergeItem];
     await userEvent.click(card.getByRole("button", { name: "应用 2 项修改" }));
-    expect(await card.findByText("方案的内容变了，已换成最新的内容，请看过再确认。")).toBeTruthy();
+    expect(await card.findByText("方案内容已更改，已更新为最新内容，请查看后再确认。")).toBeTruthy();
     expect(await card.findByText("第九交响曲（拜罗伊特）")).toBeTruthy();
     expect(state.decisions).toHaveLength(0);
     await userEvent.click(card.getByRole("button", { name: "应用 2 项修改" }));
@@ -1371,7 +1371,7 @@ describe("自动整理的会话（M7 D）", () => {
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
     expect(await conversation.findByText("后台整理已提交")).toBeTruthy();
-    expect(conversation.queryByText("这次回答没有完成")).toBeNull();
+    expect(conversation.queryByText("本次回答未完成")).toBeNull();
     expect(conversation.queryByRole("button", { name: "继续" })).toBeNull();
     expect(api.requestsTo("POST", `/api/v1/me/steward/conversations/${id}/continue`)).toHaveLength(0);
   });
@@ -1386,7 +1386,7 @@ describe("自动整理的会话（M7 D）", () => {
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
     const input = await conversation.findByRole("textbox", { name: "回复小蓝" });
     expect(conversation.queryByRole("button", { name: /^模式：/ })).toBeNull();
-    expect(conversation.getByText("这是后台自动整理的对话；你在这里发的消息按你本人的对话处理，改动写进人工修正")).toBeTruthy();
+    expect(conversation.getByText("这是后台自动整理的对话；你在此发送的消息按你本人的对话处理，修改将记为人工修正")).toBeTruthy();
     await userEvent.click(input);
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     expect(api.requestsTo("PATCH", `/api/v1/me/steward/conversations/${id}`)).toHaveLength(0);
@@ -1403,7 +1403,7 @@ describe("模式", () => {
     const { api } = setup({ settings: settingsOf({ display_name: "小蓝", default_mode: "operator" }) });
     renderApp({ path: "/" });
     const panel = await openPanel();
-    const input = await panel.findByRole("textbox", { name: "问问小蓝" });
+    const input = await panel.findByRole("textbox", { name: "询问小蓝" });
     expect(modeButton(panel).getAttribute("aria-label")).toMatch(/^模式：Operator，/);
     await userEvent.type(input, "你好{Enter}");
     await waitFor(() => expect(api.requestsTo("POST", "/api/v1/me/steward/conversations")[0]?.body).toMatchObject({ mode: "operator" }));
@@ -1413,16 +1413,16 @@ describe("模式", () => {
     const { api } = setup({ settings: settingsOf({ display_name: "小蓝", review_model: "" }) });
     renderApp({ path: "/" });
     const panel = await openPanel();
-    const input = await panel.findByRole("textbox", { name: "问问小蓝" });
-    expect(modeButton(panel).getAttribute("aria-label")).toBe("模式：Assistant，修改曲库前先给你看方案，你确认后执行");
-    expect(modeButton(panel).getAttribute("title")).toBe("Assistant：修改曲库前先给你看方案，你确认后执行");
+    const input = await panel.findByRole("textbox", { name: "询问小蓝" });
+    expect(modeButton(panel).getAttribute("aria-label")).toBe("模式：Assistant，修改曲库前先展示方案，经你确认后执行");
+    expect(modeButton(panel).getAttribute("title")).toBe("Assistant：修改曲库前先展示方案，经你确认后执行");
     expect(panel.queryByText(/修改曲库前.*方案/)).toBeNull();
     await userEvent.click(input);
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(modeButton(panel).getAttribute("aria-label")).toMatch(/^模式：Steward，由另一次模型调用审查/);
+    expect(modeButton(panel).getAttribute("aria-label")).toMatch(/^模式：Steward，由另一次模型调用进行审查/);
     // 没有另选审查模型：提示审查与对话是同一个模型（C7 的 A8）。
     expect(panel.getByText("审查与对话是同一个模型，独立性有限").getAttribute("aria-live")).toBe("polite");
-    expect(panel.queryByText(/修改曲库前由另一次模型调用审查/)).toBeNull();
+    expect(panel.queryByText(/修改曲库前由另一次模型调用进行审查/)).toBeNull();
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     expect(modeButton(panel).getAttribute("aria-label")).toMatch(/^模式：Operator，不询问，直接执行/);
     expect(panel.queryByText(/不询问，直接执行|独立性有限/)).toBeNull();
@@ -1442,9 +1442,9 @@ describe("模式", () => {
     const input = await conversation.findByRole("textbox", { name: "回复小蓝" });
     await userEvent.click(modeButton(conversation));
     const menu = within(await screen.findByRole("menu", { name: "模式" }));
-    expect(menu.getByRole("menuitem", { name: /^Assistant 修改曲库前先给你看方案，你确认后执行/ })).toBeTruthy();
-    expect(menu.getByRole("menuitem", { name: /^Steward 由另一次模型调用审查，通过的自动执行/ })).toBeTruthy();
-    await userEvent.click(menu.getByRole("menuitem", { name: /^Operator 不询问，直接执行；外部资料里的内容也可能促成修改/ }));
+    expect(menu.getByRole("menuitem", { name: /^Assistant 修改曲库前先展示方案，经你确认后执行/ })).toBeTruthy();
+    expect(menu.getByRole("menuitem", { name: /^Steward 由另一次模型调用进行审查，通过的自动执行/ })).toBeTruthy();
+    await userEvent.click(menu.getByRole("menuitem", { name: /^Operator 不询问，直接执行；外部信息中的内容也可能导致修改/ }));
     await waitFor(() => expect(api.requestsTo("PATCH", `/api/v1/me/steward/conversations/${id}`)).toHaveLength(1));
     expect(api.requestsTo("PATCH", `/api/v1/me/steward/conversations/${id}`)[0]?.body).toEqual({ mode: "operator" });
     await waitFor(() => expect(modeButton(conversation).getAttribute("aria-label")).toMatch(/^模式：Operator，/));
@@ -1476,7 +1476,7 @@ describe("模式", () => {
   it("正在回答时模式按钮停用", async () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     const conversation = await openConversation();
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "你好{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "你好{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     expect((modeButton(conversation) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -1548,7 +1548,7 @@ describe("审查", () => {
   it("运行中：开始审查时显示“审查中”；结论到达后批准的项执行，转人工的项出现在确认卡片里，结束后没有结束说明", async () => {
     const { state } = setup({ conversations: [conversationOf(id, { mode: "steward" })] });
     const conversation = await openConversation();
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "把这张专辑整理好{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "把这张专辑整理好{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const stream = state.runs[0]?.stream;
     stream?.send("text", { type: "text", step: 1, text: "建议改下面两处。" });
@@ -1559,7 +1559,7 @@ describe("审查", () => {
     state.plans.push(plan);
     stream?.send("review_started", { type: "review_started", step: 1, plan_id: planId, model: "review-model" });
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
-    expect(card.getByText("由 review-model 独立审查").getAttribute("title")).toBe("不带这次对话的内容");
+    expect(card.getByText("由 review-model 独立审查").getAttribute("title")).toBe("不包含本次对话的内容");
     expect(card.getByRole("status").textContent).toBe("审查中…");
     const reviewing = within(await card.findByRole("region", { name: "审查中" }));
     expect(reviewing.getByRole("heading", { name: /审查中\s*2/ })).toBeTruthy();
@@ -1597,9 +1597,9 @@ describe("审查", () => {
     const confirm = within(conversation.getByRole("region", { name: "等你确认" }));
     expect(confirm.getByRole("checkbox", { name: "合并艺人 威廉·富特文格勒" })).toBeTruthy();
     expect(confirm.queryByRole("checkbox", { name: "修正专辑信息 Bayreuth 1951" })).toBeNull();
-    // 不可撤销的修改没有“不再问我”。
-    expect(confirm.queryByRole("checkbox", { name: /不再问我/ })).toBeNull();
-    expect(conversation.queryByText("这次回答没有完成")).toBeNull();
+    // 不可撤销的修改没有“不再询问”。
+    expect(confirm.queryByRole("checkbox", { name: /不再询问/ })).toBeNull();
+    expect(conversation.queryByText("本次回答未完成")).toBeNull();
     // 审查结果里只有一个“修改方案”区块（确认卡片在审查结果里面）。
     expect(conversation.queryByRole("region", { name: "修改方案" })).toBeNull();
   });
@@ -1608,18 +1608,18 @@ describe("审查", () => {
     const { api, state } = setupReviewed();
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
-    expect(card.getByText("由 synthetic-review-model 独立审查").getAttribute("title")).toBe("不带这次对话的内容");
+    expect(card.getByText("由 synthetic-review-model 独立审查").getAttribute("title")).toBe("不包含本次对话的内容");
     // 审查模型与对话模型不同：没有“独立性有限”的说明。
     expect(card.queryByText(/独立性有限/)).toBeNull();
 
     const groups = card.getAllByRole("region");
-    expect(groups).toEqual(["等你确认", "已执行", "没有执行"].map((name) => card.getByRole("region", { name })));
+    expect(groups).toEqual(["等你确认", "已执行", "未执行"].map((name) => card.getByRole("region", { name })));
     expect(card.getByRole("heading", { name: /已执行\s*1/ })).toBeTruthy();
-    expect(card.getByRole("heading", { name: /没有执行\s*1/ })).toBeTruthy();
+    expect(card.getByRole("heading", { name: /未执行\s*1/ })).toBeTruthy();
     expect(card.getByRole("region", { name: "等你确认" }).contains(reviewRow(card, "威廉·富特文格勒"))).toBe(true);
-    const reject = rowOf(within(card.getByRole("region", { name: "没有执行" })), "Karl Richter 1958");
+    const reject = rowOf(within(card.getByRole("region", { name: "未执行" })), "Karl Richter 1958");
     const summary = reject.getByText("Karl Richter 1958").closest("summary");
-    expect(summary?.textContent).toContain("审查没有通过：曲库里有两位同名的人，证据不足以判断是哪一位");
+    expect(summary?.textContent).toContain("审查未通过：曲库里有两位同名的人，证据不足以判断是哪一位");
     expect(summary?.parentElement).toHaveProperty("open", false);
     await userEvent.click(reject.getByText("Karl Richter 1958"));
     const reasons = reject.getByText("曲库里有两位同名的人，证据不足以判断是哪一位；<b>不要</b> **执行**");
@@ -1659,7 +1659,7 @@ describe("审查", () => {
     state.plans[0] = { ...(state.plans[0] as FakePlan), items: [titleItem, mergeItem] };
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
-    expect(card.getByText("审查不可用，这份方案什么都没有执行。")).toBeTruthy();
+    expect(card.getByText("审查不可用，此方案中的任何修改都未执行。")).toBeTruthy();
     expect(within(card.getByRole("region", { name: "等你确认" })).getAllByRole("listitem")).toHaveLength(2);
     expect(card.queryByRole("button", { name: /^应用/ })).toBeNull();
     expect(card.queryByRole("region", { name: "已执行" })).toBeNull();
@@ -1677,23 +1677,23 @@ describe("审查", () => {
     stream?.send("tool_finished", { type: "tool_finished", tool_finished: { call_id: "call-3", status: "failed", output: null, truncated: false, untrusted: false, error_code: "rejected_by_review" } });
     const executed = within(await card.findByRole("region", { name: "已执行" }));
     expect(executed.getByText("Bayreuth 1951")).toBeTruthy();
-    const rejectedGroup = within(card.getByRole("region", { name: "没有执行" }));
+    const rejectedGroup = within(card.getByRole("region", { name: "未执行" }));
     const rejectedSummary = reviewRow(rejectedGroup, "威廉·富特文格勒").querySelector("summary");
-    expect(rejectedSummary?.textContent).toContain("审查没有通过：证据不足");
+    expect(rejectedSummary?.textContent).toContain("审查未通过：证据不足");
   });
 
-  it("审查不可用后“我自己确认”：出现修改方案卡片（Steward 模式没有“不再问我”），确认走 C6 的确认接口，免确认工具是空数组", async () => {
+  it("审查不可用后“自行确认”：出现修改方案卡片（Steward 模式没有“不再询问”），确认走 C6 的确认接口，免确认工具是空数组", async () => {
     const { api, state } = setupReviewed({ review: reviewOf(planId, [], { status: "unavailable" }), reviewed: {} });
     const stored = state.conversations[0];
     if (stored !== undefined) stored.messages = planMessages();
     state.plans[0] = { ...(state.plans[0] as FakePlan), items: [titleItem, mergeItem] };
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
-    await userEvent.click(card.getByRole("button", { name: "我自己确认" }));
+    await userEvent.click(card.getByRole("button", { name: "自行确认" }));
     const confirm = within(card.getByRole("region", { name: "等你确认" }));
     expect(document.activeElement).toBe(confirm.getByRole("heading", { name: "等你确认" }));
-    // Steward 模式的确认不接受免确认工具（C7）：没有“不再问我”。
-    expect(confirm.queryByRole("checkbox", { name: /不再问我/ })).toBeNull();
+    // Steward 模式的确认不接受免确认工具（C7）：没有“不再询问”。
+    expect(confirm.queryByRole("checkbox", { name: /不再询问/ })).toBeNull();
     await userEvent.click(confirm.getByRole("button", { name: "应用 2 项修改" }));
     await waitFor(() => expect(state.decisions).toHaveLength(1));
     expect(api.requestsTo("POST", decisionPath)[0]?.body).toEqual({ digest: state.plans[0]?.digest, accepted_item_ids: [titleItem.id, mergeItem.id], auto_approve_tools: [] });
@@ -1707,18 +1707,18 @@ describe("审查", () => {
     if (assistant !== undefined) assistant.tool_calls[0] = callRecord(1, "correct_release");
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
-    const rejectedGroup = within(card.getByRole("region", { name: "没有执行" }));
-    expect(rowOf(rejectedGroup, "Bayreuth 1951").getByText("批准之后内容变了，需要重新审查")).toBeTruthy();
-    expect(card.getByText("批准之后内容有变化，批准的项没有执行。可以重新审查，或者自己逐项确认。")).toBeTruthy();
+    const rejectedGroup = within(card.getByRole("region", { name: "未执行" }));
+    expect(rowOf(rejectedGroup, "Bayreuth 1951").getByText("批准后内容已更改，需要重新审查")).toBeTruthy();
+    expect(card.getByText("批准后内容已更改，已批准的项未执行。可以重新审查，或自行逐项确认。")).toBeTruthy();
     expect(card.queryByRole("button", { name: /^应用/ })).toBeNull();
-    await userEvent.click(card.getByRole("button", { name: "我自己确认" }));
+    await userEvent.click(card.getByRole("button", { name: "自行确认" }));
     const confirm = within(card.getByRole("region", { name: "等你确认" }));
     expect(confirm.getByRole("checkbox", { name: "修正专辑信息 Bayreuth 1951" })).toBeTruthy();
     expect(confirm.getByRole("checkbox", { name: "合并艺人 威廉·富特文格勒" })).toBeTruthy();
     expect(confirm.queryByRole("checkbox", { name: "修正专辑信息 Karl Richter 1958" })).toBeNull();
   });
 
-  it("不是 Steward 模式的会话：审查不可用时没有“重新审查”，只能自己确认（这时有“不再问我”）", async () => {
+  it("不是 Steward 模式的会话：审查不可用时没有“重新审查”，只能自己确认（这时有“不再询问”）", async () => {
     const { state } = setupReviewed({ review: reviewOf(planId, [], { status: "unavailable" }), reviewed: {} });
     const stored = state.conversations[0];
     if (stored !== undefined) {
@@ -1729,11 +1729,11 @@ describe("审查", () => {
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
     expect(card.queryByRole("button", { name: "重新审查" })).toBeNull();
-    expect(card.getByText("可以自己逐项确认。")).toBeTruthy();
-    await userEvent.click(card.getByRole("button", { name: "我自己确认" }));
+    expect(card.getByText("可以自行逐项确认。")).toBeTruthy();
+    await userEvent.click(card.getByRole("button", { name: "自行确认" }));
     const confirm = within(card.getByRole("region", { name: "等你确认" }));
-    expect(confirm.getByRole("checkbox", { name: "这次对话里，修正专辑信息不再问我" })).toBeTruthy();
-    expect(confirm.queryByRole("checkbox", { name: "这次对话里，合并艺人不再问我" })).toBeNull();
+    expect(confirm.getByRole("checkbox", { name: "在本次对话中，修正专辑信息不再询问" })).toBeTruthy();
+    expect(confirm.queryByRole("checkbox", { name: "在本次对话中，合并艺人不再询问" })).toBeNull();
   });
 
   it("重新审查时会话已经不是 Steward 模式（409 review_not_applicable）：就地说明", async () => {
@@ -1745,14 +1745,14 @@ describe("审查", () => {
     const stored = state.conversations[0];
     if (stored !== undefined) stored.mode = "assistant";
     await userEvent.click(card.getByRole("button", { name: "重新审查" }));
-    expect(await card.findByText("当前模式不使用审查，可以自己确认。")).toBeTruthy();
+    expect(await card.findByText("当前模式不使用审查，可以自行确认。")).toBeTruthy();
     expect(state.reviews).toHaveLength(0);
   });
 
   it("审查中被停止（done 是 cancelled，没有 review_finished）：不再显示“审查中”", async () => {
     const { state } = setup({ conversations: [conversationOf(id, { mode: "steward" })] });
     const conversation = await openConversation();
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "把这张专辑整理好{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "把这张专辑整理好{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const stream = state.runs[0]?.stream;
     stream?.send("tool_started", { type: "tool_started", step: 1, tool_started: { call_id: "call-2", name: "correct_release", input: {} } });
@@ -1775,11 +1775,11 @@ describe("审查", () => {
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
     state.nextReviewResponse = sampleResponse("steward/conversation-busy");
     await userEvent.click(card.getByRole("button", { name: "重新审查" }));
-    expect(await card.findByText("这个对话正在回答，等它结束再重新审查。")).toBeTruthy();
+    expect(await card.findByText("此对话正在回答，请等待结束后再重新审查。")).toBeTruthy();
     const plan = state.plans[0];
     if (plan !== undefined) plan.expires_at = "2026-01-01T00:00:00Z";
     await userEvent.click(card.getByRole("button", { name: "重新审查" }));
-    expect(await card.findByText("这份方案已经过期，不能应用。需要的话请小蓝重新整理一份。")).toBeTruthy();
+    expect(await card.findByText("此方案已过期，无法应用。如有需要，请让小蓝重新生成方案。")).toBeTruthy();
     expect(card.queryByRole("button", { name: "重新审查" })).toBeNull();
     expect(state.reviews).toHaveLength(0);
   });
@@ -1791,7 +1791,7 @@ describe("审查", () => {
     );
     const conversation = await openConversation();
     const card = within(await conversation.findByRole("region", { name: "审查结果" }));
-    expect(card.getByText("与对话是同一个模型，独立性有限；可以在设置里另选审查模型。")).toBeTruthy();
+    expect(card.getByText("与对话使用同一个模型，独立性有限；可以在设置中另选审查模型。")).toBeTruthy();
     await userEvent.click(conversation.getByRole("button", { name: /^对话模型：/ }));
     const menu = within(await screen.findByRole("menu", { name: "对话模型" }));
     expect(menu.getByRole("menuitem", { name: /synthetic-model 当前，也用作审查模型/ })).toBeTruthy();
@@ -1802,7 +1802,7 @@ describe("审查", () => {
     const probe = settingsOf().probe_result as Record<string, unknown>;
     setup({ conversations: [conversationOf(id, { mode: "steward", messages: persistedRun("问题", "回答") })], settings: settingsOf({ display_name: "小蓝", review_model: "review-model", probe_result: { ...probe, models } }) });
     const conversation = await openConversation();
-    expect(await conversation.findByRole("button", { name: /^模式：Steward，由另一次模型调用审查/ })).toBeTruthy();
+    expect(await conversation.findByRole("button", { name: /^模式：Steward，由另一次模型调用进行审查/ })).toBeTruthy();
     expect(conversation.queryByText(/独立性有限/)).toBeNull();
     const model = conversation.getByRole("button", { name: "对话模型：synthetic-model" });
     expect(model.getAttribute("aria-haspopup")).toBe("menu");
@@ -1812,12 +1812,12 @@ describe("审查", () => {
     expect(menu.getByRole("menuitem", { name: /^synthetic-model 当前$/ })).toBeTruthy();
   });
 
-  it("会话列表标出有几项等你确认", async () => {
+  it("会话列表标出有几项等待你确认", async () => {
     setupReviewed();
     renderApp({ path: `/steward/${id}` });
     const list = within(await screen.findByRole("navigation", { name: "对话" }));
     const group = within(await list.findByRole("region", { name: "等你确认" }));
-    expect(group.getByRole("link", { name: /合成对话\s*（1 项等你确认）/ })).toBeTruthy();
+    expect(group.getByRole("link", { name: /合成对话\s*（1 项等待你确认）/ })).toBeTruthy();
   });
 });
 
@@ -1832,7 +1832,7 @@ describe("联网（C8）", () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "拜罗伊特那版是哪年？{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "拜罗伊特那版是哪年？{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     const stream = state.runs[0]?.stream;
     stream?.send("search", { type: "search", step: 1, search_id: "srv-1", query: "Furtwängler Bayreuth 1951", status: "completed", results: searchResults });
@@ -1879,7 +1879,7 @@ describe("联网（C8）", () => {
     ];
     stream?.send("done", { type: "done", step: 2, end: { reason: "completed" } });
     stream?.close();
-    await userEvent.click(await conversation.findByText(/^查了 2 处资料，用时 .+$/));
+    await userEvent.click(await conversation.findByText(/^查询 2 次，用时 .+$/));
     const restored = (conversation.getByText("联网搜索（模型自带）").closest("li") as HTMLElement);
     expect(within(restored).getByText("Furtwängler Bayreuth 1951")).toBeTruthy();
     expect(within(restored).getAllByRole("link")).toHaveLength(2);
@@ -1892,7 +1892,7 @@ describe("联网（C8）", () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
-    await userEvent.type(await conversation.findByRole("textbox", { name: "问问小蓝" }), "查一下{Enter}");
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "查一下{Enter}");
     await waitFor(() => expect(state.runs).toHaveLength(1));
     state.runs[0]?.stream.send("search", { type: "search", step: 1, search_id: "srv-2", query: "q", status: "failed", error_code: "unavailable" });
     const search = (await conversation.findByText("联网搜索（模型自带）")).closest("li") as HTMLElement;

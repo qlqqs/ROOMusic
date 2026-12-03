@@ -18,13 +18,13 @@ test.describe("管家对话", () => {
     const panel = page.getByRole("complementary", { name: "小蓝" });
     await expect(panel).toBeVisible();
     await expect(heading(page, "概览")).toBeVisible();
-    const input = panel.getByRole("textbox", { name: "问问小蓝" });
+    const input = panel.getByRole("textbox", { name: "询问小蓝" });
     await expect(input).toBeFocused();
     await input.fill("贝九有几版？");
     await input.press("Enter");
 
     await expect(panel.getByText("贝九有几版？", { exact: true }).first()).toBeVisible();
-    const summary = panel.getByText(/^查了 1 处资料，用时 .+$/);
+    const summary = panel.getByText(/^查询 1 次，用时 .+$/);
     const narration = panel.getByText("我查一下。", { exact: true });
     await expect(summary).toBeVisible();
     await expect(narration).toBeHidden();
@@ -94,7 +94,7 @@ test.describe("管家对话", () => {
       const entry = page.getByRole("button", { name: "小蓝", exact: true });
       await entry.click();
       const panel = page.getByRole("complementary", { name: "小蓝" });
-      const input = panel.getByRole("textbox", { name: "问问小蓝" });
+      const input = panel.getByRole("textbox", { name: "询问小蓝" });
       await expect(input).toBeFocused();
       await expect(entry).toHaveAttribute("aria-expanded", "true");
       const bounds = await panel.boundingBox();
@@ -125,11 +125,11 @@ test.describe("管家对话", () => {
 
     await tabBar(page).getByRole("link", { name: "小蓝", exact: true }).click();
     await expect(page).toHaveURL(/\/steward$/);
-    const input = page.getByRole("textbox", { name: "问问小蓝" });
+    const input = page.getByRole("textbox", { name: "询问小蓝" });
     await input.fill("贝九有几版？");
     await input.press("Enter");
     await expect(page).toHaveURL(/\/steward\/[0-9a-f-]{36}$/);
-    await expect(page.getByText(/^查了 1 处资料，用时 .+$/)).toBeVisible();
+    await expect(page.getByText(/^查询 1 次，用时 .+$/)).toBeVisible();
     await expect(page.getByRole("table").getByRole("cell", { name: "拜罗伊特" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "手机对话");
 
@@ -144,7 +144,7 @@ test.describe("管家对话", () => {
 
     await page.getByRole("button", { name: "新对话" }).click();
     await expect(page).toHaveURL(/\/steward$/);
-    await expect(page.getByRole("textbox", { name: "问问小蓝" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "询问小蓝" })).toBeVisible();
   });
 
   test("运行中刷新页面：重新接回，回答接着显示，与之前的内容衔接、不重复（C10）", async ({ page, backend }) => {
@@ -152,7 +152,7 @@ test.describe("管家对话", () => {
     const mock = await installStewardMock(page, { background: true });
     await page.goto("/steward");
     const conversation = page.getByRole("region", { name: "对话" });
-    const input = conversation.getByRole("textbox", { name: "问问小蓝" });
+    const input = conversation.getByRole("textbox", { name: "询问小蓝" });
     await input.fill("贝九有几版？");
     await input.press("Enter");
     await expect(page).toHaveURL(/\/steward\/[0-9a-f-]{36}$/);
@@ -165,7 +165,7 @@ test.describe("管家对话", () => {
     await page.reload();
     // 刷新后从头接回：回放整次运行（第一步的文字已合并）并结束；已落库的第一步不再显示一遍。
     await expect(conversation.getByRole("table").getByRole("cell", { name: "拜罗伊特" })).toBeVisible();
-    const summary = conversation.getByText(/^查了 1 处资料，用时 .+$/);
+    const summary = conversation.getByText(/^查询 1 次，用时 .+$/);
     await expect(summary).toBeVisible();
     await expect(conversation.getByText("贝九有几版？", { exact: true })).toHaveCount(1);
     await expect(conversation.getByText("我查一下。", { exact: true })).toHaveCount(1);

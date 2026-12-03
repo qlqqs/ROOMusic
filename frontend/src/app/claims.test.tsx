@@ -28,7 +28,7 @@ describe("待认领页：入口与权限", () => {
     await screen.findByText("共 3 个发行");
     await userEvent.click(await within(claimList()).findByRole("button", { name: "交给管家" }));
     const panel = await screen.findByRole("complementary", { name: "管家" });
-    expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理待认领页的版本");
+    expect(within(panel).getByRole("textbox", { name: "询问管家" })).toHaveProperty("value", "处理待认领页的发行");
   });
 
   it("管理员在“管理”下看到“待认领”，点进去是待认领页，不显示数量", async () => {

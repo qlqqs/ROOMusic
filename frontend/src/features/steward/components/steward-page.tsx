@@ -77,7 +77,7 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
     return (
       <div className={styles.message}>
         <h1 className={styles.visuallyHidden}>{name}</h1>
-        {settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置无法加载" /> : <Skeleton label="正在加载设置…" />}
+        {settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="无法加载设置" /> : <Skeleton label="正在加载设置…" />}
       </div>
     );
   }

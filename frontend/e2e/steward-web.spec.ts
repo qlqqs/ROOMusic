@@ -45,13 +45,13 @@ test.describe("管家联网", () => {
     await expect(sources.getByRole("link", { name: "来源 2：archive.example.net，archive.example.net" })).toHaveAttribute("target", "_blank");
     await expect(sources).not.toContainText("utm_source");
 
-    await thread.getByText(/^查了 2 处资料/).click();
+    await thread.getByText(/^查询 2 次/).click();
     const search = thread.getByRole("listitem").filter({ hasText: "联网搜索（模型自带）" }).first();
     await expect(search.getByText("Furtwängler Beethoven 9 Bayreuth 1951")).toBeVisible();
     await expect(search.getByRole("list", { name: "联网搜索（模型自带）的结果" }).getByRole("link")).toHaveCount(2);
     const fetch = thread.getByRole("listitem").filter({ hasText: "读取网页" }).first();
     await expect(fetch.getByText("example.org", { exact: true })).toBeVisible();
-    await expect(fetch.getByText("已读取，过长的部分截掉了")).toBeVisible();
+    await expect(fetch.getByText("已读取，过长的部分已截断")).toBeVisible();
     await expectNoHorizontalOverflow(page, "联网的对话");
   });
 
@@ -72,7 +72,7 @@ test.describe("管家联网", () => {
     await page.goto(`/steward/${conversation.id}`);
     const thread = page.getByRole("region", { name: "对话" });
     await expect(thread.getByRole("list", { name: "来源" }).getByRole("link")).toHaveCount(2);
-    await thread.getByText(/^查了 2 处资料/).click();
+    await thread.getByText(/^查询 2 次/).click();
     await expect(thread.getByRole("list", { name: "联网搜索（模型自带）的结果" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "手机上的联网对话");
   });

@@ -36,7 +36,7 @@ export function suggestionsOf(page: StewardPageContext | null, search: Readonly<
       return [
         { icon: Play, text: "播放此歌单" },
         { icon: MicVocal, text: "此歌单中有哪些艺人" },
-        { icon: ListPlus, text: "再添加几首风格相近的曲目" },
+        { icon: ListPlus, text: "查找并添加几首风格相近的曲目" },
       ];
     case "other":
       break;

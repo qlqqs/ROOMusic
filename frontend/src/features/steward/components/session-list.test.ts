@@ -12,8 +12,8 @@ describe("会话名下的状态", () => {
     expect(sessionStateOf(item, false, none)).toBeNull();
     expect(sessionStateOf({ ...item, pending_item_count: 0 }, false, none)).toBeNull();
     expect(sessionStateOf(item, true, none)).toBe("正在回答");
-    expect(sessionStateOf({ ...item, pending_item_count: 1 }, false, none)).toBe("1 项等你确认");
-    expect(sessionStateOf({ ...item, pending_item_count: 1 }, true, new Map([[reviewing.planId, reviewing]]))).toBe("审查中，1 项等你确认");
+    expect(sessionStateOf({ ...item, pending_item_count: 1 }, false, none)).toBe("1 项等待你确认");
+    expect(sessionStateOf({ ...item, pending_item_count: 1 }, true, new Map([[reviewing.planId, reviewing]]))).toBe("审查中，1 项等待你确认");
   });
 
   it("C10：运行中、等待确认、刚完成未读三种标记都有文字；运行中不显示未读", () => {
@@ -21,7 +21,7 @@ describe("会话名下的状态", () => {
     expect(sessionStateOf({ ...item, unread: true }, false, none)).toBe("有新回答");
     expect(sessionStateOf({ ...item, unread: true }, true, none)).toBe("正在回答");
     expect(sessionStateOf({ ...item, run_status: "awaiting_confirmation" }, false, none)).toBe("等你确认");
-    expect(sessionStateOf({ ...item, run_status: "awaiting_confirmation", pending_item_count: 2, unread: true }, false, none)).toBe("2 项等你确认，有新回答");
+    expect(sessionStateOf({ ...item, run_status: "awaiting_confirmation", pending_item_count: 2, unread: true }, false, none)).toBe("2 项等待你确认，有新回答");
   });
 
   it("C10：服务端的 run_status 或本页的运行都算在运行", () => {

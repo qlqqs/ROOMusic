@@ -29,7 +29,7 @@ it("收起的过程藏起中间的话，展开后按调用顺序显示；最后�
   });
   const snapshot: RunSnapshot = { runs: new Map(), ends: new Map(), detached: new Map() };
   render(<Thread view={threadOf(detail, snapshot, detail.id)} busy={false} onContinue={() => undefined} />);
-  const summary = screen.getByText(/^查了 1 处资料，用时 .+$/);
+  const summary = screen.getByText(/^查询 1 次，用时 .+$/);
   const process = summary.closest("details") as HTMLDetailsElement;
   expect(process.open).toBe(false);
   const narration = within(process).getByText("我先查一下。");
@@ -43,7 +43,7 @@ it("收起的过程藏起中间的话，展开后按调用顺序显示；最后�
   expect(rows[1]?.textContent).toContain("浏览专辑");
 });
 
-it("运行中的第一行显示步数与时钟，等模型时在过程末尾显示正在想", () => {
+it("运行中的第一行显示步数与时钟，等模型时在过程末尾显示正在思考", () => {
   const startedAt = new Date(Date.now() - 35_000).toISOString();
   const events = [
     { type: "tool_started", step: 2, tool_started: { call_id: "read", name: "list_albums", input: {} } },
@@ -65,7 +65,7 @@ it("运行中的第一行显示步数与时钟，等模型时在过程末尾显�
   expect(progress.nextElementSibling).toBe(list);
   const rows = within(list).getAllByRole("listitem");
   expect(rows[0]?.textContent).toContain("浏览专辑");
-  expect(rows.at(-1)?.textContent).toBe("正在想…");
+  expect(rows.at(-1)?.textContent).toBe("正在思考…");
 });
 
 it("只为成功的提问渲染卡片，用紧接的用户回合标记答案", () => {
@@ -127,9 +127,9 @@ it("运行持续重连两秒后显示读屏提示，接回后立即清除", () =
 
   rerender(renderThread(true));
   act(() => vi.advanceTimersByTime(1_999));
-  expect(screen.queryByText("连接断了，正在接回")).toBeNull();
+  expect(screen.queryByText("连接已断开，正在重新连接")).toBeNull();
   act(() => vi.advanceTimersByTime(1));
-  expect(screen.getByRole("status").textContent).toBe("连接断了，正在接回");
+  expect(screen.getByRole("status").textContent).toBe("连接已断开，正在重新连接");
 
   rerender(renderThread(false));
   expect(screen.queryByRole("status")).toBeNull();

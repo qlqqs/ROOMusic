@@ -55,7 +55,7 @@ it("从候选列表头部交给管家，草稿指向待处理的重复艺人候�
   expect(status.nextElementSibling).toBe(button);
   await user.click(button);
   const panel = await screen.findByRole("complementary", { name: "管家" });
-  expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理重复艺人页待处理的候选");
+  expect(within(panel).getByRole("textbox", { name: "询问管家" })).toHaveProperty("value", "处理重复艺人页待处理的候选");
 });
 
 function expectSelected(status: "pending" | "ignored") {

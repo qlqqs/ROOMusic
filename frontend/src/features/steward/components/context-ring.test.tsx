@@ -16,7 +16,7 @@ it("采用最近有输入用量的回合，四舍五入到 80% 时圆环和读�
   expect(screen.queryByRole("group", { name: "上下文用量" })).toBeNull();
 
   rerender(<ContextRing turns={[turn("last", [{ ...usage, input: 799, cached: 400 }]), turn("empty", [])]} contextLength={1000} />);
-  const warning = screen.getByRole("button", { name: "上下文 80%，快满了" });
+  const warning = screen.getByRole("button", { name: "上下文 80%，即将用满" });
   expect(warning.querySelector("svg[data-high]")).toBeTruthy();
   const user = userEvent.setup();
   await user.click(warning);

@@ -71,7 +71,7 @@ describe("元数据页：入口与权限", () => {
     await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
     await user.click(button);
     const panel = await screen.findByRole("complementary", { name: "管家" }, { timeout: 8000 });
-    expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理元数据页待处理的问题（类别：归组）");
+    expect(within(panel).getByRole("textbox", { name: "询问管家" })).toHaveProperty("value", "处理元数据页待处理的问题（类别：归组）");
   });
 
   it("管理员在“管理”下看到“元数据”，点进去是元数据页，不显示数量", async () => {

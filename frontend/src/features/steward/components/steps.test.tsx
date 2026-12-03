@@ -11,9 +11,9 @@ function item(callId: string, name: string, overrides: Partial<StepItem> = {}): 
 }
 
 describe("过程摘要", () => {
-  it("只有只读工具：查了 N 处资料", () => {
+  it("只有只读工具：查询了 N 处信息", () => {
     render(<Steps items={[item("c1", "list_albums"), item("c2", "get_playback")]} live={false} elapsedMs={2_000} />);
-    expect(screen.getByText(/^查了 2 处资料，用时 .+$/)).toBeTruthy();
+    expect(screen.getByText(/^查询 2 次，用时 .+$/)).toBeTruthy();
   });
 
   it("只统计只读调用，收起时两类改动各占一行，已放进方案的调用只留在展开的过程里", () => {
@@ -24,7 +24,7 @@ describe("过程摘要", () => {
     ];
     const placed = new Set(["plan"]);
     const { rerender } = render(<Steps items={[item("read", "get_playback"), ...writes]} placed={placed} live={false} elapsedMs={1_000} />);
-    const summary = screen.getByText(/^查了 1 处资料，用时 .+$/);
+    const summary = screen.getByText(/^查询 1 次，用时 .+$/);
     expect(summary.closest("details")?.hasAttribute("open")).toBe(false);
     const rows = screen.getAllByRole("listitem").filter((row) => row.closest("details") === null);
     expect(rows).toHaveLength(2);
@@ -37,9 +37,9 @@ describe("过程摘要", () => {
     expect(screen.getByText(/^用时 .+$/).closest("summary")).toBeTruthy();
   });
 
-  it("改动类工具没有执行（token_limit）时仍是查了 N 处资料", () => {
+  it("改动类工具没有执行（token_limit）时仍是查询了 N 处信息", () => {
     render(<Steps items={[item("c1", "list_playlists"), item("c2", "create_playlist", { status: "failed", errorCode: "token_limit", durationMs: null, executed: false })]} live={false} elapsedMs={1_000} />);
-    expect(screen.getByText(/^查了 1 处资料，用时 .+$/)).toBeTruthy();
+    expect(screen.getByText(/^查询 1 次，用时 .+$/)).toBeTruthy();
   });
 });
 
@@ -50,12 +50,12 @@ describe("联网搜索的条目与来源（C8）", () => {
       input, status: "failed", errorCode, output: { retry_at: "2026-11-16T12:15:00Z" },
     });
     const { rerender } = render(<Steps items={[failed]} live={true} />);
-    expect(screen.getByText(`版本 ${input.mbid} · 各碟曲表、厂牌`)).toBeTruthy();
-    expect(screen.getByText("这次没查完，需要时可以再查")).toBeTruthy();
+    expect(screen.getByText(`发行 ${input.mbid} · 各碟曲表、厂牌`)).toBeTruthy();
+    expect(screen.getByText("本次查询未完成，需要时可以重新查询")).toBeTruthy();
 
     rerender(<Steps items={[failed]} live={false} elapsedMs={1_000} />);
-    expect(screen.getByText(/^查了 1 处资料，用时 .+$/).closest("summary")).toBeTruthy();
-    expect(screen.getByText("这次没查完，需要时可以再查")).toBeTruthy();
+    expect(screen.getByText(/^查询 1 次，用时 .+$/).closest("summary")).toBeTruthy();
+    expect(screen.getByText("本次查询未完成，需要时可以重新查询")).toBeTruthy();
     expect(screen.queryByText(/补查/)).toBeNull();
   });
 
@@ -67,7 +67,7 @@ describe("联网搜索的条目与来源（C8）", () => {
     });
     render(<Steps items={[completed]} live={false} />);
     expect(screen.getByText("合成专辑 · 各碟曲表、厂牌")).toBeTruthy();
-    expect(screen.getByText(`补查完成 · 使用 ${formatDate(fetched)} 保存的资料`)).toBeTruthy();
+    expect(screen.getByText(`补查完成 · 使用 ${formatDate(fetched)} 保存的信息`)).toBeTruthy();
     expect(screen.getByText("合成专辑 · 1995 · HK").closest("a")?.href).toBe(`https://musicbrainz.org/release/${input.mbid}`);
   });
 
@@ -89,7 +89,7 @@ describe("联网搜索的条目与来源（C8）", () => {
 
   it("搜索失败时写原因，不列结果", () => {
     render(<Steps items={[item("s2", "web_search", { input: { q: "q" }, status: "failed", errorCode: "search_quota_exceeded", output: { code: "search_quota_exceeded" } })]} live={true} />);
-    expect(screen.getByText("搜索额度用完了")).toBeTruthy();
+    expect(screen.getByText("搜索额度已用完")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "联网搜索的结果" })).toBeNull();
   });
 
@@ -150,7 +150,7 @@ describe("读过图片的步骤显示缩略图", () => {
 
 it("用时是回合的实际等待时间；什么都没执行、只有等确认的修改时不写用时", () => {
   const { rerender } = render(<Steps items={[item("c1", "list_albums", { durationMs: 90_000 })]} live={false} elapsedMs={3_000} />);
-  expect(screen.getByText(/^查了 1 处资料，用时 .+$/)).toBeTruthy();
+  expect(screen.getByText(/^查询 1 次，用时 .+$/)).toBeTruthy();
   rerender(<Steps items={[item("c1", "correct_release", { status: "awaiting_confirmation", executed: false, durationMs: null })]} live={false} elapsedMs={3_000} />);
   expect(screen.getByText("1 项修改等你确认")).toBeTruthy();
 });

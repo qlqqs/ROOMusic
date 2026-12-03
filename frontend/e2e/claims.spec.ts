@@ -49,13 +49,13 @@ function start(mock: ApiMock) {
   seedClaim(mock.governance, claimDetail(3, { title: "Mozart: Serenades", artist: "Wind Ensemble", directory: "", lastSeenAt: "2025-12-01T08:00:00Z" }));
 }
 
-test("待认领列表的交给管家预填待认领版本的提示", async ({ page, backend }) => {
+test("待认领列表的交给管家预填待认领发行的提示", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   start(mock);
   const steward = await installStewardMock(page, { displayName: "管家" });
   await page.goto("/claims");
   const list = page.getByRole("region", { name: "留有修改的旧发行" });
-  await expectStewardHandoff(page, list.getByRole("button", { name: "交给管家" }), steward, "处理待认领页的版本");
+  await expectStewardHandoff(page, list.getByRole("button", { name: "交给管家" }), steward, "处理待认领页的发行");
 });
 
 /** 长内容：标题超过 1000 字，目录与修正值是没有空格的长串，推荐也是长标题，用来检查各种宽度下的换行。 */

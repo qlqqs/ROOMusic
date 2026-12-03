@@ -42,7 +42,7 @@ it("只在有冲突标签的列表里交给管家，草稿带上冲突类别", a
   await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
   await user.click(button);
   const panel = await screen.findByRole("complementary", { name: "管家" }, { timeout: 8000 });
-  expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理外部匹配页有冲突的专辑（类别：曲目结构不一致）");
+  expect(within(panel).getByRole("textbox", { name: "询问管家" })).toHaveProperty("value", "处理外部匹配页有冲突的专辑（类别：曲目结构不一致）");
 
   for (const name of [/^放宽匹配/, /^模型修正/]) {
     const navigation = await tabs();

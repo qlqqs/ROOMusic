@@ -117,7 +117,7 @@ export function SessionList({ currentId, onNew, onDeleted, onPicked, showNew = t
         </header>
       ) : null}
       {query.isPending ? <Skeleton label="正在加载对话…" lines={4} /> : null}
-      {query.isError && query.data === undefined ? <LoadFailure error={query.error} onRetry={query.refetch} title="对话列表无法加载" /> : null}
+      {query.isError && query.data === undefined ? <LoadFailure error={query.error} onRetry={query.refetch} title="无法加载对话列表" /> : null}
       {query.data !== undefined && query.data.items.length === 0 ? <p className={styles.none}>还没有对话。</p> : null}
       {query.data === undefined
         ? null

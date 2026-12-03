@@ -30,8 +30,8 @@ it.each([
 });
 
 it.each([
-  { count: 0, tooltip: "列表是空的，没有要处理的" },
-  { count: undefined, tooltip: "正在读取列表" },
+  { count: 0, tooltip: "列表为空，没有需要处理的项" },
+  { count: undefined, tooltip: "正在加载列表…" },
 ])("列表数量为 $count 时停用，悬停显示原因", async ({ count, tooltip }) => {
   const user = userEvent.setup();
   render(<StewardHandoffButton prompt={prompt} count={count} />);

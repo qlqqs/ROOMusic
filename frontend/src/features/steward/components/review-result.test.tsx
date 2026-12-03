@@ -68,7 +68,7 @@ function renderReview(phase: PlanEntry["phase"], items: PlanItemDTO[], runningNo
 
 it("五类审查结果按处理优先级排列，组头注明项数，按规则转管理员的项带规则标签", () => {
   const { card } = renderReview("pending", [rejected, completed, running, escalated, awaiting], true);
-  const groups = ["等你确认", "转给管理员", "进行中", "已执行", "没有执行"];
+  const groups = ["等你确认", "转给管理员", "进行中", "已执行", "未执行"];
   expect(card.getAllByRole("region")).toEqual(groups.map((name) => card.getByRole("region", { name })));
   for (const name of groups) {
     const group = within(card.getByRole("region", { name }));
@@ -95,7 +95,7 @@ it("等你确认组只给按规则转来的项标“规则”，模型转来的�
 it("已确认但执行未完成时，可继续审查结果里的剩余修改", async () => {
   const { card, onContinue } = renderReview("decided", [running], false);
   expect(card.getAllByRole("region")).toEqual([card.getByRole("region", { name: "进行中" })]);
-  expect(card.getByText(/发新消息不会执行它们/)).toBeTruthy();
+  expect(card.getByText(/发送新消息不会执行这些修改/)).toBeTruthy();
   await userEvent.click(card.getByRole("button", { name: "继续" }));
   expect(onContinue).toHaveBeenCalledTimes(1);
 });

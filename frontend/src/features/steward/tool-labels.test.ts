@@ -70,10 +70,10 @@ describe("主要参数", () => {
     ["rename_playlist", { playlist_id: "p", name: "新名字" }, "新名字"],
     ["correct_release", { release_id: "r", changes: { title: { mode: "set", value: "x" }, year: { mode: "clear" } } }, "标题、年份"],
     ["change_release_group", { release_id: "r", action: "detach" }, "移出为独立专辑"],
-    ["set_default_release", { group_id: "g", release_id: null }, "改回自动选择"],
+    ["set_default_release", { group_id: "g", release_id: null }, "恢复为自动选择"],
     ["review_release_issue", { release_id: "r", issue: "grouping", action: "unreview" }, "取消核对"],
     ["rename_artist", { artist_id: "a", mode: "set", name: "威廉·富特文格勒" }, "威廉·富特文格勒"],
-    ["rename_artist", { artist_id: "a", mode: "auto" }, "改回最常见的写法"],
+    ["rename_artist", { artist_id: "a", mode: "auto" }, "恢复为最常见的写法"],
     ["ignore_artist_candidate", { artist_id: "a", ignored: false }, "恢复提示"],
   ])("%s 的主要参数取自输入 %j", (name, input, expected) => {
     expect(toolArgumentOf(name, input, { title: "别的" })).toBe(expected);
@@ -176,18 +176,18 @@ describe("只读与改动", () => {
 
 describe("失败原因", () => {
   it.each([
-    ["not_found", "没找到"],
-    ["permission_denied", "没有权限"],
+    ["not_found", "未找到"],
+    ["permission_denied", "无权限"],
     ["cancelled", "已停止"],
-    ["interrupted", "没有完成"],
-    ["token_limit", "没有执行"],
+    ["interrupted", "未完成"],
+    ["token_limit", "未执行"],
     ["zone_offline", "分区不在线"],
     ["renderer_unavailable", "没有可用的输出"],
-    ["revision_conflict", "内容已被改过"],
-    ["declined_by_user", "你没有选这一项"],
-    ["not_executed", "没有执行"],
+    ["revision_conflict", "内容已被修改"],
+    ["declined_by_user", "未选择此项"],
+    ["not_executed", "未执行"],
     ["queue_full", "队列已满"],
-    ["volume_fixed", "这个设备的音量不能调"],
+    ["volume_fixed", "此设备无法调节音量"],
     ["playlist_limit_reached", "歌单数量已到上限"],
     ["playlist_track_limit_reached", "歌单曲目已到上限"],
     ["no_playable_tracks", "没有可播放的曲目"],
@@ -226,7 +226,7 @@ describe("联网（C8）", () => {
     expect(toolArgumentOf("fetch_page", { url: "https://a.example.org/" }, { final_url: "https://b.example.net/x", title: "页面标题" })).toBe("a.example.org → b.example.net");
     expect(toolArgumentOf("fetch_page", { url: "https://a.example.org/" }, { final_url: "https://a.example.org/x" })).toBe("a.example.org");
     expect(toolResultOf("fetch_page", {}, { truncated: false })).toBe("已读取");
-    expect(toolResultOf("fetch_page", {}, { truncated: true })).toBe("已读取，过长的部分截掉了");
+    expect(toolResultOf("fetch_page", {}, { truncated: true })).toBe("已读取，过长的部分已截断");
   });
 
   it("MusicBrainz：搜索写种类与查询词，读取写条目的标题", () => {
@@ -244,20 +244,20 @@ describe("联网（C8）", () => {
     expect(toolSourcesOf("get_music_metadata", page, { entity: "release_group" })).toEqual([
       { title: "合成专辑 · HK · CD 12 首 · 条码 1234", url: `https://musicbrainz.org/release/${mbid}` },
     ]);
-    expect(toolResultOf("search_music_metadata", {}, { ...recovered, from_cache: true, fetched_at: "2026-11-09T12:00:00Z" })).toContain("保存的资料");
+    expect(toolResultOf("search_music_metadata", {}, { ...recovered, from_cache: true, fetched_at: "2026-11-09T12:00:00Z" })).toContain("保存的信息");
     expect(toolWritesOf("fetch_page")).toBe(false);
     expect(toolDataScopeOf("web_search")).toBeNull();
   });
 
   it("联网的错误码有中文说明", () => {
-    expect(toolFailureOf("fetch_blocked_address")).toBe("不能访问这个地址");
+    expect(toolFailureOf("fetch_blocked_address")).toBe("无法访问此地址");
     expect(toolFailureOf("fetch_blocked_port")).toBe("只能访问 80 和 443 端口");
     expect(toolFailureOf("fetch_unsupported_type")).toBe("不是文字网页");
-    expect(toolFailureOf("searxng_json_disabled")).toBe("SearXNG 没有开启 JSON 输出");
-    expect(toolFailureOf("rate_limited")).toBe("请求太频繁");
-    expect(toolFailureOf("source_unavailable", "get_music_metadata")).toBe("这次没查完，需要时可以再查");
-    expect(toolFailureOf("source_unavailable", "fetch_page")).toBe("资料来源暂时不可用");
-    expect(toolFailureOf("source_incomplete")).toBe("来源返回的曲表或版本清单不全");
+    expect(toolFailureOf("searxng_json_disabled")).toBe("SearXNG 未启用 JSON 输出");
+    expect(toolFailureOf("rate_limited")).toBe("请求过于频繁");
+    expect(toolFailureOf("source_unavailable", "get_music_metadata")).toBe("本次查询未完成，需要时可以重新查询");
+    expect(toolFailureOf("source_unavailable", "fetch_page")).toBe("信息来源暂时不可用");
+    expect(toolFailureOf("source_incomplete")).toBe("来源返回的曲表或发行清单不完整");
   });
 });
 
@@ -294,7 +294,7 @@ describe("方案项的显示", () => {
 
   it.each([
     ["release_group", "匹配到 MusicBrainz 发行组", "发行组名称"],
-    ["release", "匹配到 MusicBrainz 版本", "版本名称"],
+    ["release", "匹配到 MusicBrainz 发行", "发行名称"],
     ["recording", "匹配到 MusicBrainz 录音", "录音名称"],
   ])("外部匹配按层级写全名称（%s），名称与编号是参数", (level, label, nameLabel) => {
     const view = planItemViewOf(planItem({ tool: "match_release_external", changes: matchChanges(level) }));

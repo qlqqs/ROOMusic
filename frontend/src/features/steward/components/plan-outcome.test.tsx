@@ -25,7 +25,7 @@ describe("改法", () => {
 
   it.each([
     [{ kind: "adopt", current: "線乱縁舞 (Game Size)", next: "線乱縁舞 - Game Size", source: "MusicBrainz" }, "改法：改用外部写法", "改用 MusicBrainz線乱縁舞 - Game Size"],
-    [{ kind: "set", current: "2026 年", next: "2026 年 11 月 18 日" }, "改法：改成新值", "改为2026 年 11 月 18 日"],
+    [{ kind: "set", current: "2026 年", next: "2026 年 11 月 18 日" }, "改法：改为新值", "改为2026 年 11 月 18 日"],
   ] as const)("%j：现在的值在前，改后的值标为生效", (outcome, name, after) => {
     render(<PlanOutcome outcome={outcome} />);
     const [before, chosen] = cards(screen.getByRole("region", { name }));

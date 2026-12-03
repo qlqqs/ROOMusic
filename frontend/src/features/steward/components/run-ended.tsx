@@ -89,7 +89,7 @@ const requestMessages: Readonly<Record<string, string>> = {
   conversation_busy: "此对话正在回答，请等待结束或先停止。",
   steward_not_configured: "尚未配置模型，请先在设置中检查。",
   provider_no_tool_support: "当前模型不支持调用工具，请更换模型。",
-  egress_denied: "不允许连接此接口地址。成员只能使用公网地址，内网地址需要管理员添加。",
+  egress_denied: "不允许连接此接口地址。成员只能使用公网地址；内网地址需要管理员在“成员可以连接的内网地址”中添加。",
   provider_timeout: "模型接口响应超时，请稍后重试。",
   provider_unreachable: "无法连接模型接口，请检查接口地址。",
   nothing_to_continue: "上一次回答已完成，没有需要继续的内容。",

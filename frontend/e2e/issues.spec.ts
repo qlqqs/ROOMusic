@@ -76,7 +76,7 @@ test.describe("元数据：主流程", () => {
     await issueList(page).getByRole("button", { name: "交给管家" }).click();
 
     await expect(page).toHaveURL(/\/steward$/);
-    const input = page.getByRole("region", { name: "对话" }).getByRole("textbox", { name: "问问管家" });
+    const input = page.getByRole("region", { name: "对话" }).getByRole("textbox", { name: "询问管家" });
     await expect(input).toHaveValue("处理元数据页待处理的问题（类别：归组）");
     await expect(input).not.toBeFocused();
     await expect(page.getByRole("complementary", { name: "管家" })).toHaveCount(0);

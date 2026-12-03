@@ -64,7 +64,7 @@ export function StewardPanel({ id, onClose, canTakeFocus }: { id: string; onClos
         <ConversationView key={dock.conversationId ?? "new"} conversationId={dock.conversationId} settings={settings.data} name={name} onCreated={setDockConversation} />
       ) : settings.isError ? (
         <div className={styles.state}>
-          <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置无法加载" />
+          <LoadFailure error={settings.error} onRetry={settings.refetch} title="无法加载设置" />
         </div>
       ) : (
         <div className={styles.state}>

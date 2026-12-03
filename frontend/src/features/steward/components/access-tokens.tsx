@@ -55,7 +55,7 @@ export function AccessTokens() {
               {data.available && data.tokens.length >= MAX_TOKENS ? <Notice>令牌数量已到上限（{MAX_TOKENS} 个），吊销不用的令牌后才能新建。</Notice> : null}
               {data.tokens.length === 0 ? (
                 <EmptyState icon={<KeyRound size={24} />} title="还没有令牌">
-                  新建令牌后，Claude Code 等 MCP 客户端即可以你的身份查看曲库。
+                  新建令牌后，Claude Code 等 MCP 客户端可使用你的身份查看曲库。
                 </EmptyState>
               ) : (
                 <TokenTable
