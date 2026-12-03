@@ -1,6 +1,20 @@
 /* 全屏固定深色：对话框带 data-theme="dark"（见 tokens.css），里面的歌词、控件、抽屉、弹层与渲染到对话框里的提示、菜单都用深色变量。 */
-dialog.dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-dialog.dialog::backdrop { background: transparent; }
+dialog.dialog {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+dialog.dialog::backdrop {
+  background: transparent;
+}
 
 /* 叠在模糊封面上：次要文字、分隔线与悬停底比普通深色页面更亮一些。 */
 .root {
@@ -19,93 +33,407 @@ dialog.dialog::backdrop { background: transparent; }
   color: var(--text-primary);
   transform-origin: var(--origin-x, 50%) var(--origin-y, 100%);
 }
-.root a { color: inherit; }
+.root a {
+  color: inherit;
+}
 
 /* 背景：封面放大 1.2 倍、模糊、压暗，再叠一层黑。 */
-.backdrop { position: absolute; inset: 0; overflow: hidden; }
-.backdrop img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.2); filter: blur(64px) saturate(1.2) brightness(0.45); }
-.backdrop::after { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / 35%); }
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.2);
+  filter: blur(64px) saturate(1.2) brightness(0.45);
+}
+.backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 35%);
+}
 
 /* 宽屏：顶部一行（左上收起），下面两栏等宽、整体居中：左“唱机 + 控制台”，右“歌词 / 接下来”，各在自己一栏里居中。 */
-.layout { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; padding: 18px 20px 36px; }
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-.collapse button { width: 40px; height: 40px; }
-.stage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px; width: 100%; max-width: 1240px; min-height: 0; margin-inline: auto; padding-inline: 36px; }
-.left { display: grid; align-content: center; justify-items: center; gap: 22px; min-width: 0; min-height: 0; overflow-y: auto; padding-block: var(--space-2); scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
-.console { display: grid; justify-items: center; gap: 14px; width: min(400px, 100%); min-width: 0; }
-.info { display: grid; gap: var(--space-1); width: 100%; min-width: 0; }
-.titleRow { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.layout {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  padding: 18px 20px 36px;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.collapse button {
+  width: 40px;
+  height: 40px;
+}
+.stage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 56px;
+  width: 100%;
+  max-width: 1240px;
+  min-height: 0;
+  margin-inline: auto;
+  padding-inline: 36px;
+}
+.left {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 22px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-block: var(--space-2);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.console {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(400px, 100%);
+  min-width: 0;
+}
+.info {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+}
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
 /* 标题把心形与更多推到行尾。 */
-.title { flex: 0 1 auto; min-width: 0; margin-right: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 26px; font-weight: 600; line-height: 1.3; }
-.meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-14); color: var(--text-secondary); }
-.meta a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
-.trackActions { display: flex; align-items: center; flex: none; }
-.seek { width: 100%; min-width: 0; }
-.seek > div > div { --wave-rest: rgb(255 255 255 / 22%); --wave-played: var(--color-accent-700); }
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.meta {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-14);
+  color: var(--text-secondary);
+}
+.meta a {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+.trackActions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.seek {
+  width: 100%;
+  min-width: 0;
+}
+.seek > div > div {
+  --wave-rest: rgb(255 255 255 / 22%);
+  --wave-played: var(--color-accent-700);
+}
 
-.right { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 22px; justify-self: center; width: min(520px, 100%); min-width: 0; min-height: 0; padding-top: 34px; }
-.panel { display: grid; min-width: 0; min-height: 0; }
-.segmented { justify-self: start; display: inline-flex; padding: 3px; border-radius: var(--radius-lg); background: rgb(255 255 255 / 8%); }
-.segmented button { min-height: 28px; padding: 0 14px; white-space: nowrap; border: 0; border-radius: var(--radius-lg); background: none; color: var(--text-secondary); font-family: var(--font-body); font-size: var(--fs-13); cursor: pointer; }
-.segmented button:hover { color: var(--text-primary); }
-.segmented button[aria-pressed="true"] { background: rgb(255 255 255 / 16%); color: var(--text-primary); font-weight: 600; }
+.right {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 22px;
+  justify-self: center;
+  width: min(520px, 100%);
+  min-width: 0;
+  min-height: 0;
+  padding-top: 34px;
+}
+.panel {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+.segmented {
+  justify-self: start;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: rgb(255 255 255 / 8%);
+}
+.segmented button {
+  min-height: 28px;
+  padding: 0 14px;
+  white-space: nowrap;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+.segmented button:hover {
+  color: var(--text-primary);
+}
+.segmented button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 16%);
+  color: var(--text-primary);
+  font-weight: 600;
+}
 
 /* 768–1023px：两栏各占一半，收窄间距，右栏的歌词不被挤成一两个字一行。 */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .stage { gap: var(--space-8); padding-inline: 0; }
+  .stage {
+    gap: var(--space-8);
+    padding-inline: 0;
+  }
 }
 
 /* 唱片在左栏里按视口高度缩放，给下面的控制台留出位置。 */
-.left .deck { width: min(38vh, 30vw, 360px); margin-right: 0; }
+.left .deck {
+  width: min(38vh, 30vw, 360px);
+  margin-right: 0;
+}
 
 /* 黑胶：盘面纹路、中心封面；唱臂绕右上方的支点转动。 */
-.deck { position: relative; width: min(44vh, 38vw, 440px); aspect-ratio: 1; margin-right: 6%; }
-.disc { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, transparent 0 31%, rgb(255 255 255 / 6%) 31.5% 32%, transparent 32.5%), repeating-radial-gradient(circle, #141313 0 2px, #1d1c1b 2px 3px); box-shadow: 0 0 0 8px rgb(0 0 0 / 22%), 0 18px 48px rgb(0 0 0 / 45%); }
-.label { position: absolute; inset: 19%; overflow: hidden; border-radius: 50%; }
-.label > div { padding: 0; border: 0; }
-.label img { object-fit: cover; }
-.arm { position: absolute; top: -4%; right: -6%; width: 34%; height: 68%; overflow: visible; transform-origin: 75% 9%; transform: rotate(-24deg); }
-.deck[data-active] .arm { transform: rotate(0deg); }
-.armBase { fill: var(--color-neutral-700); }
-.armPivot { fill: var(--color-neutral-400); }
-.armRod { fill: none; stroke: var(--color-neutral-700); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.armHead { stroke: var(--color-neutral-800); stroke-width: 11; stroke-linecap: round; }
+.deck {
+  position: relative;
+  width: min(44vh, 38vw, 440px);
+  aspect-ratio: 1;
+  margin-right: 6%;
+}
+.disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 0 31%, rgb(255 255 255 / 6%) 31.5% 32%, transparent 32.5%), repeating-radial-gradient(circle, #141313 0 2px, #1d1c1b 2px 3px);
+  box-shadow: 0 0 0 8px rgb(0 0 0 / 22%), 0 18px 48px rgb(0 0 0 / 45%);
+}
+.label {
+  position: absolute;
+  inset: 19%;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.label > div {
+  padding: 0;
+  border: 0;
+}
+.label img {
+  object-fit: cover;
+}
+.arm {
+  position: absolute;
+  top: -4%;
+  right: -6%;
+  width: 34%;
+  height: 68%;
+  overflow: visible;
+  transform-origin: 75% 9%;
+  transform: rotate(-24deg);
+}
+.deck[data-active] .arm {
+  transform: rotate(0deg);
+}
+.armBase {
+  fill: var(--color-neutral-700);
+}
+.armPivot {
+  fill: var(--color-neutral-400);
+}
+.armRod {
+  fill: none;
+  stroke: var(--color-neutral-700);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.armHead {
+  stroke: var(--color-neutral-800);
+  stroke-width: 11;
+  stroke-linecap: round;
+}
 
-.deckButton { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; border-radius: var(--radius-lg); background: none; cursor: pointer; }
+.deckButton {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  cursor: pointer;
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  dialog.dialog[open] .root { animation: grow 220ms ease-out; }
-  dialog.dialog[open] .root[data-closing] { animation: shrink 180ms ease-in forwards; }
-  .disc { animation: spin 24s linear infinite; animation-play-state: paused; }
-  .deck[data-playing] .disc { animation-play-state: running; }
-  .arm { transition: transform 400ms ease; }
+  dialog.dialog[open] .root {
+    animation: grow 220ms ease-out;
+  }
+  dialog.dialog[open] .root[data-closing] {
+    animation: shrink 180ms ease-in forwards;
+  }
+  .disc {
+    animation: spin 24s linear infinite;
+    animation-play-state: paused;
+  }
+  .deck[data-playing] .disc {
+    animation-play-state: running;
+  }
+  .arm {
+    transition: transform 400ms ease;
+  }
 }
-@keyframes grow { from { opacity: 0; transform: scale(0.08); } }
-@keyframes shrink { to { opacity: 0; transform: scale(0.08); } }
-@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scale(0.08);
+  }
+}
+@keyframes shrink {
+  to {
+    opacity: 0;
+    transform: scale(0.08);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 /* 窄屏：单栏、一个滚动区。顶部收起、“正在播放 · 专辑名”与更多；中间是唱片或歌词视图；下面的进度、传输行与底部一排（设备 | 歌词、队列）位置不变。不显示音量。 */
 @media (max-width: 767px) {
-  .layout { grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--space-3); padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) 18px calc(18px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
-  .context { flex: 1; display: grid; min-width: 0; text-align: center; font-size: var(--fs-12); line-height: 1.3; color: var(--text-secondary); }
-  .contextAlbum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; color: var(--text-primary); }
-  .view { display: grid; grid-template-rows: minmax(240px, 1fr) auto; gap: var(--space-4); min-height: 0; }
-  .deckCell { display: grid; place-items: center; min-height: 0; }
-  .deck { width: min(72vw, 40vh, 300px); margin-right: 0; }
-  .title { font-size: 22px; }
+  .layout {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: var(--space-3);
+    padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) 18px calc(18px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  .context {
+    flex: 1;
+    display: grid;
+    min-width: 0;
+    text-align: center;
+    font-size: var(--fs-12);
+    line-height: 1.3;
+    color: var(--text-secondary);
+  }
+  .contextAlbum {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-13);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .view {
+    display: grid;
+    grid-template-rows: minmax(240px, 1fr) auto;
+    gap: var(--space-4);
+    min-height: 0;
+  }
+  .deckCell {
+    display: grid;
+    place-items: center;
+    min-height: 0;
+  }
+  .deck {
+    width: min(72vw, 40vh, 300px);
+    margin-right: 0;
+  }
+  .title {
+    font-size: 22px;
+  }
   /* 顶部已经写着“正在播放 专辑名”：标题下只留艺人。 */
-  .metaAlbum { display: none; }
-  .lyricsView { grid-template-rows: auto minmax(0, 1fr); }
-  .miniHead { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
-  .miniArt { display: block; width: 52px; height: 52px; overflow: hidden; border-radius: var(--radius-md); }
-  .miniArt > div { padding: 0; border: 0; }
-  .miniArt img { object-fit: cover; }
-  .miniText { min-width: 0; }
-  .miniTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-15); font-weight: 600; }
-  .miniText .meta { font-size: var(--fs-12); -webkit-line-clamp: 1; }
-  .lyrics { display: grid; min-height: 0; }
-  .controls { display: grid; justify-items: center; gap: var(--space-3); min-width: 0; }
-  .bottomRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; min-width: 0; }
-  .bottomActions { display: flex; align-items: center; gap: var(--space-1); }
-  .bottomActions button[aria-pressed="true"] { border-radius: var(--radius-pill); background: color-mix(in srgb, var(--color-accent-700) 12%, transparent); }
+  .metaAlbum {
+    display: none;
+  }
+  .lyricsView {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .miniHead {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .miniArt {
+    display: block;
+    width: 52px;
+    height: 52px;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+  }
+  .miniArt > div {
+    padding: 0;
+    border: 0;
+  }
+  .miniArt img {
+    object-fit: cover;
+  }
+  .miniText {
+    min-width: 0;
+  }
+  .miniTitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-15);
+    font-weight: 600;
+  }
+  .miniText .meta {
+    font-size: var(--fs-12);
+    -webkit-line-clamp: 1;
+  }
+  .lyrics {
+    display: grid;
+    min-height: 0;
+  }
+  .controls {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .bottomRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    min-width: 0;
+  }
+  .bottomActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .bottomActions button[aria-pressed="true"] {
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--color-accent-700) 12%, transparent);
+  }
 }

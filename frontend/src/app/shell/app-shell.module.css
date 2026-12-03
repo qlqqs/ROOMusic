@@ -214,21 +214,49 @@
  * 迷你栏是浮起的卡片，外层透明、不挡下面的点击。桌面播放器参与网格，没有标签栏。
  */
 /* --shell-bottom-inset：窄屏底部被标签栏与迷你播放栏占去的高度，页面里需要占满窗口的内容（整页对话）据此计算；宽屏为 0。 */
-.frame { --shell-bottom-inset: var(--tabbar-measured-height, calc(57px + env(safe-area-inset-bottom, 0px))); }
-.frame[data-player] { --shell-bottom-inset: calc(var(--tabbar-measured-height, calc(57px + env(safe-area-inset-bottom, 0px))) + var(--player-measured-height, 72px)); }
-.player { position: fixed; bottom: var(--tabbar-measured-height, calc(57px + env(safe-area-inset-bottom, 0px))); left: 0; right: 0; z-index: var(--z-player); min-width: 0; pointer-events: none; }
-.main { padding-bottom: var(--shell-bottom-inset); }
+.frame {
+  --shell-bottom-inset: var(--tabbar-measured-height, calc(57px + env(safe-area-inset-bottom, 0px)));
+}
+.frame[data-player] {
+  --shell-bottom-inset: calc(var(--tabbar-measured-height, calc(57px + env(safe-area-inset-bottom, 0px))) + var(--player-measured-height, 72px));
+}
+.player {
+  position: fixed;
+  bottom: var(--tabbar-measured-height, calc(57px + env(safe-area-inset-bottom, 0px)));
+  left: 0;
+  right: 0;
+  z-index: var(--z-player);
+  min-width: 0;
+  pointer-events: none;
+}
+.main {
+  padding-bottom: var(--shell-bottom-inset);
+}
 @media (min-width: 768px) {
-  .frame, .frame[data-player] { --shell-bottom-inset: 0px; }
-  .frame[data-player] { grid-template-rows: var(--layout-deskbar-height) minmax(0, 1fr) 68px; }
-  .player { position: relative; bottom: auto; grid-column: 1 / -1; grid-row: 3; z-index: var(--z-player); background: var(--color-bg); pointer-events: auto; }
+  .frame, .frame[data-player] {
+    --shell-bottom-inset: 0px;
+  }
+  .frame[data-player] {
+    grid-template-rows: var(--layout-deskbar-height) minmax(0, 1fr) 68px;
+  }
+  .player {
+    position: relative;
+    bottom: auto;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    z-index: var(--z-player);
+    background: var(--color-bg);
+    pointer-events: auto;
+  }
 }
 
 /*
  * 管家卡片（≥768px）：浮在主内容右侧，外形同队列抽屉（12px 圆角、细边框、大阴影），上沿在顶栏下方、下沿在播放栏上方各留 12px；
  * 不加遮罩，页面照样能点，内容区不被挤窄。打开时从右侧滑入（减少动态效果时没有）。窄屏不渲染（外壳按同一断点决定）。
  */
-.dock { display: none; }
+.dock {
+  display: none;
+}
 @media (min-width: 768px) {
   .dock {
     position: absolute;
@@ -245,7 +273,9 @@
     background: var(--color-bg);
     box-shadow: var(--shadow-lg);
   }
-  .frame[data-player] .dock { bottom: calc(68px + var(--space-3)); }
+  .frame[data-player] .dock {
+    bottom: calc(68px + var(--space-3));
+  }
 }
 /* 卡片左边缘的拖宽把手：8px 宽的命中区，悬停、聚焦与拖动时显出一道 2px 金线。 */
 .dockResizer {
@@ -282,6 +312,13 @@
   user-select: none;
 }
 @media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
-  .dock { animation: dock-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .dock {
+    animation: dock-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
 }
-@keyframes dock-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}

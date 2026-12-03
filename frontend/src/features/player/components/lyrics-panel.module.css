@@ -1,32 +1,129 @@
 /* 面板绝对铺满所在格：歌词再长也不撑高所在的格子，在面板内滚动（再有一个下限）。 */
-.panel { position: relative; min-width: 0; min-height: 280px; }
-.heading { margin: 0; }
-.frame { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
-.state { flex: 1 1 auto; display: grid; place-items: center; align-content: center; gap: var(--space-3); margin: 0; padding: var(--space-4); text-align: center; color: var(--text-secondary); }
+.panel {
+  position: relative;
+  min-width: 0;
+  min-height: 280px;
+}
+.heading {
+  margin: 0;
+}
+.frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+.state {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text-secondary);
+}
 /* 不显示滚动条（参考 Apple Music、Spotify），滚轮、触控与键盘照常滚动；上下渐隐提示还有内容。 */
-.scroller { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-inline: var(--space-2); -webkit-mask-image: linear-gradient(transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(transparent, #000 10%, #000 90%, transparent); }
-.scroller::-webkit-scrollbar { display: none; }
-.list { margin: 0; padding: var(--space-8) 0; list-style: none; display: grid; gap: var(--space-3); }
-.text { padding: var(--space-8) 0; display: grid; gap: var(--space-4); }
-.paragraph { margin: 0; font-family: var(--font-heading); font-size: var(--fs-15); line-height: 1.6; overflow-wrap: anywhere; }
-.plainLine { display: block; }
+.scroller {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding-inline: var(--space-2);
+  -webkit-mask-image: linear-gradient(transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(transparent, #000 10%, #000 90%, transparent);
+}
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+.list {
+  margin: 0;
+  padding: var(--space-8) 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-3);
+}
+.text {
+  padding: var(--space-8) 0;
+  display: grid;
+  gap: var(--space-4);
+}
+.paragraph {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--fs-15);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.plainLine {
+  display: block;
+}
 
 /* 高亮只改颜色与左侧标记，不改字号、字重与行高：换行时版面不会跳动。左边框常驻（透明），所以状态变化不挪动文字。 */
-.group { padding-left: var(--space-3); border-left: 3px solid transparent; font-family: var(--font-heading); font-size: var(--fs-16); line-height: 1.4; overflow-wrap: anywhere; color: var(--text-primary); }
-.group[data-state="past"] { color: var(--text-secondary); }
-.group[data-state="active"] { border-left-color: var(--color-accent); color: var(--text-accent); }
-.line { display: grid; gap: var(--space-1); width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
-button.line { cursor: pointer; }
-button.line:hover { color: var(--text-accent); }
-.primary { display: block; }
-.secondary { display: block; font-family: var(--font-body); font-size: var(--fs-14); }
-.gap { height: var(--space-3); }
+.group {
+  padding-left: var(--space-3);
+  border-left: 3px solid transparent;
+  font-family: var(--font-heading);
+  font-size: var(--fs-16);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.group[data-state="past"] {
+  color: var(--text-secondary);
+}
+.group[data-state="active"] {
+  border-left-color: var(--color-accent);
+  color: var(--text-accent);
+}
+.line {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.line {
+  cursor: pointer;
+}
+button.line:hover {
+  color: var(--text-accent);
+}
+.primary {
+  display: block;
+}
+.secondary {
+  display: block;
+  font-family: var(--font-body);
+  font-size: var(--fs-14);
+}
+.gap {
+  height: var(--space-3);
+}
 
 /* 只放“回到当前行”；常驻占位，按钮出现时歌词不跳动。 */
-.footer { display: flex; align-items: center; justify-content: flex-end; min-height: var(--space-6); padding-inline: var(--space-2); }
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--space-6);
+  padding-inline: var(--space-2);
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .group { transition: color 0.2s ease, border-left-color 0.2s ease; }
+  .group {
+    transition: color 0.2s ease, border-left-color 0.2s ease;
+  }
 }
 
 /*
@@ -34,12 +131,41 @@ button.line:hover { color: var(--text-accent); }
  * 当前行换行时字号变化会让版面移动，所以字号不做过渡，只有颜色过渡；跟随滚动把当前行放回约 35% 高度。
  * 三种颜色对深色背景的对比度都不低于 4.5:1（未唱 70%、已唱 52% 的主文字色）。
  */
-.panel[data-size="large"] .scroller { -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 78%, transparent); }
-.panel[data-size="large"] .list { gap: 18px; padding: 30vh 0 50vh; }
-.panel[data-size="large"] .text { padding: var(--space-8) 0 30vh; }
-.panel[data-size="large"] .paragraph { font-size: var(--fs-20); font-weight: 600; line-height: 1.5; }
-.panel[data-size="large"] .group { padding-left: 0; border-left: 0; font-size: var(--fs-24); font-weight: 600; line-height: 1.35; color: color-mix(in srgb, var(--text-primary) 70%, transparent); }
-.panel[data-size="large"] .group[data-state="past"] { color: color-mix(in srgb, var(--text-primary) 52%, transparent); }
-.panel[data-size="large"] .group[data-state="active"] { font-size: 32px; color: var(--text-primary); }
-.panel[data-size="large"] button.line:hover { color: var(--text-primary); }
-.panel[data-size="large"] .secondary { font-size: var(--fs-16); font-weight: 500; }
+.panel[data-size="large"] .scroller {
+  -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 78%, transparent);
+  mask-image: linear-gradient(transparent, #000 18%, #000 78%, transparent);
+}
+.panel[data-size="large"] .list {
+  gap: 18px;
+  padding: 30vh 0 50vh;
+}
+.panel[data-size="large"] .text {
+  padding: var(--space-8) 0 30vh;
+}
+.panel[data-size="large"] .paragraph {
+  font-size: var(--fs-20);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.panel[data-size="large"] .group {
+  padding-left: 0;
+  border-left: 0;
+  font-size: var(--fs-24);
+  font-weight: 600;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--text-primary) 70%, transparent);
+}
+.panel[data-size="large"] .group[data-state="past"] {
+  color: color-mix(in srgb, var(--text-primary) 52%, transparent);
+}
+.panel[data-size="large"] .group[data-state="active"] {
+  font-size: 32px;
+  color: var(--text-primary);
+}
+.panel[data-size="large"] button.line:hover {
+  color: var(--text-primary);
+}
+.panel[data-size="large"] .secondary {
+  font-size: var(--fs-16);
+  font-weight: 500;
+}
