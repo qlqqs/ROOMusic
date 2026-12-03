@@ -148,7 +148,7 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
                 {filtered ? undefined : "修改发行信息、调整归组或自动整理后，记录会显示在这里。"}
               </EmptyState>
             ) : (
-              <div aria-busy={operations.isPlaceholderData}>
+              <div aria-busy={operations.isPlaceholderData} data-settings-flush="">
                 <OperationList caption="操作记录" items={data.items} showRelease onRevert={revert.open} />
               </div>
             )

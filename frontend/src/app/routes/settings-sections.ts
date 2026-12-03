@@ -25,7 +25,7 @@ export const settingsSections: readonly SettingsSection[] = [
   { to: "/settings/devices", label: "局域网设备", icon: Speaker, adminOnly: true, group: "管理" },
   { to: "/settings/network", label: "网络", icon: Globe, adminOnly: true, group: "管理" },
   { to: "/settings/clients", label: "第三方客户端", icon: MonitorSmartphone, adminOnly: true, group: "管理" },
-  { to: "/settings/operations", label: "操作记录", icon: History, adminOnly: true, group: "管理" },
+  { to: "/settings/operations", label: "操作记录", icon: History, adminOnly: true, group: "管理", wide: true },
   { to: "/settings/backups", label: "备份", icon: DatabaseBackup, adminOnly: true, group: "管理" },
   { to: "/settings/insights", label: "匿名统计", icon: BarChart3, adminOnly: true, group: "管理" },
 ];
