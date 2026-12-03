@@ -14,3 +14,90 @@
 .dialog::backdrop {
   background: color-mix(in srgb, var(--color-scrim) 50%, transparent);
 }
+
+:where(.sm) {
+  width: min(440px, calc(100vw - 2 * var(--space-4)));
+}
+
+:where(.md) {
+  width: min(520px, calc(100vw - 2 * var(--space-4)));
+}
+
+:where(.lg) {
+  width: min(640px, calc(100vw - 2 * var(--space-4)));
+}
+
+:where(.xl) {
+  width: min(980px, calc(100vw - 2 * var(--space-4)));
+}
+
+/* 标题区：标题与说明在左，关闭按钮在右上角，图标与内容的右边缘对齐。 */
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-4) var(--space-4) 0;
+}
+
+.title {
+  grid-column: 1;
+  font-size: var(--fs-16);
+  font-weight: var(--font-heading-weight);
+  line-height: var(--lh-heading);
+  overflow-wrap: anywhere;
+}
+
+.description {
+  grid-column: 1;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+
+.close {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: -6px -8px 0 0;
+}
+
+.body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+/* 按钮栏吸在对话框（滚动容器）底部；底色同对话框，滚上去的正文从它下面经过。 */
+.footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+  background: var(--color-surface);
+}
+
+.footer[data-divided] {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+.status {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}

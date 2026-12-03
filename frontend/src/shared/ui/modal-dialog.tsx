@@ -1,7 +1,12 @@
+import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { useEffect, useRef } from "react";
 import { cx } from "../lib/class-names";
+import { Button } from "./button";
 import styles from "./modal-dialog.module.css";
+
+/** 宽度四档：确认与简单表单 440px，一般表单 520px，带列表或封面的表单 640px，并排对比 980px；窄屏时两侧各留 16px。 */
+export type DialogSize = "sm" | "md" | "lg" | "xl";
 
 type ModalDialogProps = {
   open: boolean;
@@ -13,6 +18,8 @@ type ModalDialogProps = {
   initialFocus?: RefObject<HTMLElement | null>;
   /** 点对话框外面（遮罩）也调用 onRequestClose。内容要包一层占满对话框的容器，点在内容空白处才不会被当成点外面。 */
   closeOnBackdrop?: boolean;
+  /** 宽度档；不给时宽度由内容或 className 决定（抽屉、整屏弹层）。 */
+  size?: DialogSize;
   className?: string | undefined;
   /** 固定配色（全屏播放器是深色）：写成对话框的 data-theme，里面与渲染到对话框里的提示、菜单都用这套颜色变量。 */
   theme?: "dark";
@@ -23,7 +30,7 @@ type ModalDialogProps = {
  * 原生 <dialog> 模态：打开时焦点进入并被约束在其中，关闭后焦点回到打开前的元素，不只靠点遮罩关闭。
  * 子内容只在打开时渲染，关闭即丢弃其中的私有状态。
  */
-export function ModalDialog({ open, titleId, onRequestClose, initialFocus, closeOnBackdrop = false, className, theme, children }: ModalDialogProps) {
+export function ModalDialog({ open, titleId, onRequestClose, initialFocus, closeOnBackdrop = false, size, className, theme, children }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -41,7 +48,7 @@ export function ModalDialog({ open, titleId, onRequestClose, initialFocus, close
   return (
     <dialog
       ref={dialogRef}
-      className={cx(styles.dialog, className)}
+      className={cx(styles.dialog, size === undefined ? undefined : styles[size], className)}
       data-theme={theme}
       aria-labelledby={titleId}
       onCancel={(event) => {
@@ -62,5 +69,58 @@ export function ModalDialog({ open, titleId, onRequestClose, initialFocus, close
     >
       {open ? children : null}
     </dialog>
+  );
+}
+
+type DialogHeaderProps = {
+  /** 标题元素的 id，与 ModalDialog 的 titleId 相同。 */
+  titleId: string;
+  title: ReactNode;
+  /** 标题下一行说明（影响范围、来源）。 */
+  description?: ReactNode;
+  /** 给了就在右上角放关闭按钮（读屏名“关闭”）；确认框不给，只留“取消”。 */
+  onClose?: () => void;
+  /** 提交中等不能关闭的时候。 */
+  closeDisabled?: boolean;
+};
+
+/** 对话框标题区：标题、可选说明与右上角的关闭按钮。 */
+export function DialogHeader({ titleId, title, description, onClose, closeDisabled = false }: DialogHeaderProps) {
+  return (
+    <div className={styles.header}>
+      <h2 id={titleId} className={styles.title}>
+        {title}
+      </h2>
+      {description === undefined ? null : <div className={styles.description}>{description}</div>}
+      {onClose === undefined ? null : (
+        <span className={styles.close}>
+          <Button variant="icon" icon={<X size={18} />} label="关闭" disabled={closeDisabled} onClick={onClose} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 对话框正文：对话框超高时随对话框滚动，按钮栏吸底。 */
+export function DialogBody({ children }: { children: ReactNode }) {
+  return <div className={styles.body}>{children}</div>;
+}
+
+type DialogFooterProps = {
+  /** 按钮栏左侧的状态文字（“已修改 2 项”）。 */
+  status?: ReactNode;
+  /** 正文很长、会滚动的对话框：按钮栏上方加一道细线，与滚上去的正文分开。 */
+  divided?: boolean;
+  /** 按钮，从左到右是次要到主要。 */
+  children: ReactNode;
+};
+
+/** 对话框按钮栏：按钮靠右，吸在对话框底部。 */
+export function DialogFooter({ status, divided = false, children }: DialogFooterProps) {
+  return (
+    <div className={styles.footer} data-divided={divided ? "" : undefined}>
+      {status === undefined ? null : <div className={styles.status}>{status}</div>}
+      <div className={styles.actions}>{children}</div>
+    </div>
   );
 }

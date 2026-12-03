@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useId, useRef } from "react";
 import { Button } from "./button";
 import styles from "./confirm-dialog.module.css";
-import { ModalDialog } from "./modal-dialog";
+import { DialogBody, DialogFooter, DialogHeader, ModalDialog } from "./modal-dialog";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -30,26 +30,24 @@ export function ConfirmDialog({ open, title, children, confirmLabel, pending = f
       open={open}
       titleId={titleId}
       initialFocus={cancelRef}
-      className={styles.dialog}
+      size="sm"
       onRequestClose={() => {
         if (!pending) onCancel();
       }}
     >
-      <div className={styles.content}>
-        <h2 id={titleId} className={styles.title}>
-          {title}
-        </h2>
-        <div className={styles.body}>{children}</div>
+      <DialogHeader titleId={titleId} title={title} />
+      <DialogBody>
+        <div className={styles.message}>{children}</div>
         {error}
-        <div className={styles.actions}>
-          <Button ref={cancelRef} onClick={onCancel} disabled={pending}>
-            取消
-          </Button>
-          <Button variant="primary" busy={pending} disabled={confirmDisabled} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
-        </div>
-      </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button ref={cancelRef} onClick={onCancel} disabled={pending}>
+          取消
+        </Button>
+        <Button variant="primary" busy={pending} disabled={confirmDisabled} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </DialogFooter>
     </ModalDialog>
   );
 }

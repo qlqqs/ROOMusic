@@ -1,0 +1,48 @@
+/*
+ * 锚点弹出层（信号路径、音量、设备选择）：透明的整屏对话框里一张浮起的卡片，水平居中于触发按钮、贴着视口边缘收住；
+ * 按钮在视口上半部分时卡片在按钮下方（data-below），否则在上方。窄屏（<768px）改成从底部弹出、铺满宽度的抽屉。
+ * 卡片外观按 DESIGN 3.3 的浮起卡片：12px 圆角、细边框、大阴影；底色可由 --popover-card-bg 覆盖（全屏播放器里是炭色面）。
+ */
+.dialog {
+  composes: dialog from "./fullscreen-dialog.module.css";
+}
+
+.card {
+  position: absolute;
+  left: clamp(var(--space-2), calc(var(--anchor-x, 50vw) - var(--popover-width) / 2), calc(100vw - var(--popover-width) - var(--space-2)));
+  bottom: calc(100dvh - var(--anchor-top, 100dvh) + var(--space-2));
+  width: var(--popover-width);
+  max-height: calc(var(--anchor-top, 100dvh) - 2 * var(--space-4));
+  overflow-y: auto;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-xl);
+  background: var(--popover-card-bg, var(--color-bg));
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.card[data-below] {
+  top: calc(var(--anchor-bottom) + var(--space-2));
+  bottom: auto;
+  max-height: calc(100dvh - var(--anchor-bottom) - 2 * var(--space-4));
+}
+
+@media (max-width: 767px) {
+  dialog.sheet::backdrop {
+    background: color-mix(in srgb, var(--color-scrim) 40%, transparent);
+  }
+
+  .sheet .card {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 80dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-width: 1px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}

@@ -1,28 +1,8 @@
-.dialog {
-  width: min(440px, calc(100vw - 2 * var(--space-4)));
-}
-
-.content {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-.title {
-  font-size: var(--fs-16);
-}
-
-.body {
+/* 影响范围与后果的说明：几段短文字。 */
+.message {
   display: grid;
   gap: var(--space-2);
   font-size: var(--fs-13);
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
 }

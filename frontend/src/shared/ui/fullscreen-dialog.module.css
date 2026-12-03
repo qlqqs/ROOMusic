@@ -1,0 +1,22 @@
+/*
+ * 铺满视口、本身透明的原生对话框：锚点弹出层与全屏播放器用它，内容自己定位与着色。
+ * 弹出层在 DOM 里可能位于不换行的容器（播放栏）里，这里恢复换行。
+ */
+dialog.dialog {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  white-space: normal;
+}
+
+dialog.dialog::backdrop {
+  background: transparent;
+}
