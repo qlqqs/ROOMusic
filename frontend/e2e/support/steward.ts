@@ -53,6 +53,7 @@ const sample = (route: Route, name: string) => {
 
 /** 回答里的表格（Markdown），冒烟断言它按表格渲染。 */
 export const ANSWER_TABLE = ["一共 **2 版**：", "", "| 版本 | 年份 |", "| --- | --- |", "| 拜罗伊特 | 1951 |", "| 柏林 | 1942 |"].join("\n");
+const ANSWER_CREATED_AT = "2026-11-16T00:00:01Z";
 
 let counter = 0;
 const idOf = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
@@ -80,7 +81,7 @@ function persistRun(conversation: Conversation, question: string) {
     ]),
   );
   conversation.messages.push(message(conversation, "tool", [{ type: "tool_result", tool_result: { call_id: "call-1", content: "{}", is_error: false } }]));
-  conversation.messages.push(message(conversation, "assistant", [{ type: "text", text: ANSWER_TABLE }]));
+  conversation.messages.push({ ...message(conversation, "assistant", [{ type: "text", text: ANSWER_TABLE }]), created_at: ANSWER_CREATED_AT });
   if (conversation.title === "") conversation.title = question.slice(0, 32);
   conversation.updated_at = new Date().toISOString();
 }
@@ -114,14 +115,13 @@ function startBackgroundRun(conversation: Conversation, question: string): strin
   conversation.last_run_finished_at = "2026-11-01T00:00:00Z";
   conversation.status = "running";
   if (conversation.title === "") conversation.title = "后台运行的回答";
-  conversation.messages.push({ ...message(conversation, "user", [{ type: "text", text: question }]), created_at: new Date().toISOString() });
-  conversation.messages.push({
-    ...message(conversation, "assistant", [{ type: "text", text: "我查一下。" }, { type: "tool_call", tool_call: { id: "call-1", name: "list_albums", arguments: { q: "贝九" } } }], [
+  conversation.messages.push(message(conversation, "user", [{ type: "text", text: question }]));
+  conversation.messages.push(
+    message(conversation, "assistant", [{ type: "text", text: "我查一下。" }, { type: "tool_call", tool_call: { id: "call-1", name: "list_albums", arguments: { q: "贝九" } } }], [
       { id: idOf(6900), name: "list_albums", input: { q: "贝九" }, output: albumsOutput, truncated: false, untrusted: true, status: "succeeded", error_code: null, duration_ms: 1_200 },
     ]),
-    created_at: new Date().toISOString(),
-  });
-  conversation.messages.push({ ...message(conversation, "tool", [{ type: "tool_result", tool_result: { call_id: "call-1", content: "{}", is_error: false } }]), created_at: new Date().toISOString() });
+  );
+  conversation.messages.push(message(conversation, "tool", [{ type: "tool_result", tool_result: { call_id: "call-1", content: "{}", is_error: false } }]));
   return sseWithIds([
     ["text", { type: "text", seq: 11, step: 1, text: "我查" }],
     ["text", { type: "text", seq: 12, step: 1, text: "一下。" }],
@@ -132,9 +132,9 @@ function startBackgroundRun(conversation: Conversation, question: string): strin
 
 /** 从头接回：回放整次运行（第一步的文字已合并），第二步给出带表格的回答并结束；落库后会话空闲。 */
 function finishBackgroundRun(conversation: Conversation): string {
-  conversation.messages.push({ ...message(conversation, "assistant", [{ type: "text", text: ANSWER_TABLE }]), created_at: new Date().toISOString() });
+  conversation.messages.push({ ...message(conversation, "assistant", [{ type: "text", text: ANSWER_TABLE }]), created_at: ANSWER_CREATED_AT });
   conversation.status = "idle";
-  conversation.last_run_finished_at = new Date().toISOString();
+  conversation.last_run_finished_at = ANSWER_CREATED_AT;
   return sseWithIds([
     ["text", { type: "text", seq: 12, step: 1, text: "我查一下。" }],
     ["tool_started", { type: "tool_started", seq: 13, step: 1, tool_started: { call_id: "call-1", name: "list_albums", input: { q: "贝九" } } }],

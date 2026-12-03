@@ -2,13 +2,14 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/migrations"
 )
@@ -39,14 +40,26 @@ func TestC6ReplayStopsBeforeAwaitingConfirmation(t *testing.T) {
 		t.Fatalf("等待确认重放=%+v err=%v", got, err)
 	}
 }
+
+func seedLegacyPlanToolCall(t *testing.T, db *sql.DB, conversationID, callID string) string {
+	t.Helper()
+	messageID, toolCallID := uuid.New(), uuid.New()
+	raw, err := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockToolCall, ToolCall: &provider.ToolCall{ID: callID, Name: "correct_release", Arguments: json.RawMessage(`{}`)}}}})
+	mustStore(t, err)
+	// 0054、0055 的往返测试按历史表结构写入消息和调用。
+	_, err = db.Exec(`INSERT INTO steward_messages(id,conversation_id,sequence,role,content) VALUES($1,$2,1,'assistant',$3)`, messageID, conversationID, raw)
+	mustStore(t, err)
+	_, err = db.Exec(`INSERT INTO steward_tool_calls(id,message_id,position,tool_name,input) VALUES($1,$2,0,'correct_release','{}')`, toolCallID, messageID)
+	mustStore(t, err)
+	return toolCallID
+}
+
 func TestPostgreSQLStewardC6Migration54RoundTrip(t *testing.T) {
 	db, s, user, _ := runtimeDatabase(t, postgres.WithMigrationFS(runtimeMigrationFiles(t, 64)))
 	ctx := context.Background()
 	c, err := s.CreateConversation(ctx, user, "C6 旧会话", "model")
 	mustStore(t, err)
-	raw, _ := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockToolCall, ToolCall: &provider.ToolCall{ID: "c6", Name: "correct_release", Arguments: json.RawMessage(`{}`)}}}})
-	m, err := s.AppendMessage(ctx, user, c.ID, MessageInput{Role: "assistant", Content: raw, ToolCalls: []ToolCallInput{{Name: "correct_release", Input: json.RawMessage(`{}`)}}})
-	mustStore(t, err)
+	toolCallID := seedLegacyPlanToolCall(t, db, c.ID, "c6")
 	up, err := migrations.Files.ReadFile("0054_steward_plans.sql")
 	mustStore(t, err)
 	down, err := migrations.Files.ReadFile("0054_steward_plans.down.sql")
@@ -82,7 +95,7 @@ func TestPostgreSQLStewardC6Migration54RoundTrip(t *testing.T) {
 	checkIndex(true)
 	_, err = db.Exec(string(up64))
 	mustStore(t, err)
-	plan, err := s.CreatePlan(ctx, user, c.ID, []PlanItem{{Tool: "correct_release", CallID: "c6", ToolCallID: m.ToolCalls[0].ID, Input: json.RawMessage(`{}`)}})
+	plan, err := s.CreatePlan(ctx, user, c.ID, []PlanItem{{Tool: "correct_release", CallID: "c6", ToolCallID: toolCallID, Input: json.RawMessage(`{}`)}})
 	mustStore(t, err)
 	if plan.ID == "" {
 		t.Fatal("未生成方案")
@@ -94,13 +107,13 @@ func TestPostgreSQLStewardC6Migration54RoundTrip(t *testing.T) {
 	checkIndex(false)
 	var status string
 	var code *string
-	err = db.QueryRow(`SELECT status,error_code FROM steward_tool_calls WHERE id=$1`, m.ToolCalls[0].ID).Scan(&status, &code)
+	err = db.QueryRow(`SELECT status,error_code FROM steward_tool_calls WHERE id=$1`, toolCallID).Scan(&status, &code)
 	mustStore(t, err)
 	if status != "failed" || code == nil || *code != "not_executed" {
 		t.Fatal(status, code)
 	}
 	// 回退有意把等待状态转换成未执行，其余旧数据逐行保持。
-	_, err = db.Exec(`UPDATE steward_tool_calls SET status='running',error_code=NULL WHERE id=$1`, m.ToolCalls[0].ID)
+	_, err = db.Exec(`UPDATE steward_tool_calls SET status='running',error_code=NULL WHERE id=$1`, toolCallID)
 	mustStore(t, err)
 	after, err := postgrestest.Snapshot(ctx, db)
 	mustStore(t, err)
@@ -116,13 +129,16 @@ func TestPostgreSQLStewardC6Migration54RoundTrip(t *testing.T) {
 	mustStore(t, err)
 	_, err = db.Exec(string(up64))
 	mustStore(t, err)
-	detail, err := s.GetConversation(ctx, user, c.ID)
-	mustStore(t, err)
-	if detail.Conversation.Title != "C6 旧会话" || len(detail.Messages) != 1 || !reflect.DeepEqual(detail.Conversation.AutoApprovedTools, []string{}) {
-		t.Fatalf("再升级旧数据=%+v", detail)
+	var title string
+	var messageCount, autoApprovedCount int
+	mustStore(t, db.QueryRow(`SELECT title,cardinality(auto_approved_tools),
+ (SELECT count(*) FROM steward_messages WHERE conversation_id=$1)
+ FROM steward_conversations WHERE id=$1`, c.ID).Scan(&title, &autoApprovedCount, &messageCount))
+	if title != "C6 旧会话" || messageCount != 1 || autoApprovedCount != 0 {
+		t.Fatalf("再升级旧会话标题=%q，消息数=%d，免确认工具数=%d", title, messageCount, autoApprovedCount)
 	}
 	var key string
-	err = db.QueryRow(`SELECT idempotency_key::text FROM steward_tool_calls WHERE id=$1`, m.ToolCalls[0].ID).Scan(&key)
+	err = db.QueryRow(`SELECT idempotency_key::text FROM steward_tool_calls WHERE id=$1`, toolCallID).Scan(&key)
 	mustStore(t, err)
 	if key == "" {
 		t.Fatal("未补幂等键")

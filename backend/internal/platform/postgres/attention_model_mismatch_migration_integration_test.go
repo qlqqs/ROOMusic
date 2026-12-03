@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/migrations"
 )
@@ -40,17 +39,12 @@ SELECT target_id,'label','musicbrainz','set','"外部厂牌"',id,'"扫描厂牌"
 	rollbackExec(t, legacy, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
 VALUES ('release',$1,1,'synthetic-migration','unmatched')`, releaseID)
 
-	tx, err := legacy.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := governance.RefreshFieldLayers(t.Context(), tx, []string{releaseID}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	// 0124 将显示的扫描厂牌与不同的外部厂牌列为差异项。
+	rollbackExec(t, legacy, `INSERT INTO catalog_field_layers(release_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown)
+		SELECT release_id,field,layer,source,CASE layer WHEN 'scan' THEN 3 ELSE 4 END,value,true,layer='scan',evidence,operation_id,
+			CASE WHEN layer='external' THEN false END
+		FROM catalog_layer_values WHERE release_id=$1 AND track_id IS NULL AND field='label' AND layer IN ('scan','external')`, releaseID)
+	rollbackExec(t, legacy, `SELECT catalog_refresh_attention(ARRAY[$1::uuid])`, releaseID)
 
 	check := func(db *sql.DB, step string, want bool) {
 		t.Helper()
@@ -94,17 +88,13 @@ func TestPostgreSQLRemoveMismatchAttentionMigrationRoundTrip(t *testing.T) {
 	rollbackExec(t, db, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason)
 		VALUES($1,'year','"2026"','tag','medium','uncertain_apply','majority_v1','["2026","2025"]','inconsistent_candidates')`, release)
 
-	tx, err := db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := governance.RefreshFieldLayers(t.Context(), tx, []string{release}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	// 0133 显示模型厂牌，保留与外部厂牌的差异以及独立的年份关注项。
+	rollbackExec(t, db, `INSERT INTO catalog_field_layers(release_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown)
+		SELECT release_id,field,layer,source,CASE layer WHEN 'model' THEN 2 WHEN 'scan' THEN 3 ELSE 4 END,value,true,
+			layer='model' OR field='year',evidence,operation_id,CASE WHEN layer='external' THEN false END
+		FROM catalog_layer_values WHERE release_id=$1 AND track_id IS NULL
+			AND (field='label' AND layer IN ('model','scan','external') OR field='year' AND layer='scan')`, release)
+	rollbackExec(t, db, `SELECT catalog_refresh_attention(ARRAY[$1::uuid])`, release)
 	check := func(step string, wantMismatch bool, wantCount int64) {
 		t.Helper()
 		var mismatch, uncertain bool

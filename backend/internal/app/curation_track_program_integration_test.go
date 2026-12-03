@@ -87,7 +87,8 @@ func TestPostgreSQLCurationProgramTrackFields(t *testing.T) {
 	}
 	requireProgramTrackFields(t, f, album, tracks[0], "外部曲名 1", "外部艺人 1", 2)
 	requireProgramTrackFields(t, f, album, tracks[1], "02-文件名", "外部艺人 2", 2)
-	requireProgramTrackFields(t, f, album, tracks[2], "人工曲名", "既有自动艺人", 2)
+	// 同一字段存在多个外部值时，按 ADR 0012 D6 优先显示 MusicBrainz 的值。
+	requireProgramTrackFields(t, f, album, tracks[2], "人工曲名", "外部艺人 3", 2)
 	f.assertCount(t, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND source='musicbrainz' AND field='artist' AND value=to_jsonb('外部艺人 3'::text)`, tracks[2])
 	f.assertCount(t, 1, `SELECT count(*) FROM track_external_values WHERE track_id=$1 AND source='fixture' AND field='artist' AND operation_id=$2`, tracks[2], automatic)
 	requireProgramTrackFields(t, f, album, tracks[3], "04-文件名", "未知艺术家", 0)

@@ -52,7 +52,13 @@ func TestPostgreSQLScrobblingUpgradeDeliveryLedger(t *testing.T) {
 	app := &integrationTestApplication{database: open(previous), allowedRoot: t.TempDir()}
 	user := app.createUser(t, "user")
 	library := createPlaybackLibrary(t, app)
-	track := library.addTrack(t, app, playbackTrackSpec{relative: "migration.flac", skipFile: true})
+	// 旧库只需要播放历史引用的曲目，无需刷新当前版本的字段层。
+	group, release, medium, track := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	mustExec(t, app, `INSERT INTO release_groups(id) VALUES($1)`, group)
+	mustExec(t, app, `INSERT INTO releases(id,group_id,title,artist) VALUES($1,$2,'专辑','艺人')`, release, group)
+	mustExec(t, app, `INSERT INTO media(id,release_id,position) VALUES($1,$2,1)`, medium, release)
+	mustExec(t, app, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,observed_at)
+		VALUES($1,$2,1,'曲目','艺人',$3,'migration.flac','present',now())`, track, medium, library.rootID)
 	historical, delivered, pending := uuid.New(), uuid.New(), uuid.New()
 	mustExec(t, app, `INSERT INTO play_history(id,user_id,track_id,idempotency_key,played_seconds,played_at,started_at)
 		VALUES($1,$2,$3,gen_random_uuid(),60,now()-interval '3 hours',now()-interval '3 hours 1 minute')`, historical, user.id, track)

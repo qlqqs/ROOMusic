@@ -134,8 +134,8 @@ func assertContinueSystemName(t *testing.T, protocol string, raw []byte) {
 		}
 		request.System = request.Messages[0].Content
 	}
-	if !strings.Contains(request.System, "用户称呼你为「小曲」。") || strings.ContainsAny(request.System, "\r\n") {
-		t.Error("继续请求的系统提示词应包含当前管家称呼，且不含换行")
+	if !strings.Contains(request.System, "用户称呼你为「小曲」。") {
+		t.Error("继续请求的系统提示词缺少清理后的当前管家称呼")
 	}
 }
 

@@ -153,7 +153,7 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 	want := curation.Progress{State: "unavailable", RuleVersion: version,
 		Releases: curation.ReleaseProgress{Recheckable: 2, Total: 6, Processed: 4, Matched: 1, Conflict: 1, Unmatched: 1, TryLater: 1},
 		Pending:  curation.PendingProgress{WaitingModel: 2}}
-	for i, id := range [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint"} {
+	for i, id := range [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release"} {
 		want.Queues[i] = curation.QueueProgress{ID: id, State: "unavailable"}
 	}
 	if got != want {

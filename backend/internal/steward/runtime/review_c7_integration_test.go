@@ -10,7 +10,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
-	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/migrations"
 )
 
@@ -19,10 +18,8 @@ func TestPostgreSQLStewardC7Migration55RoundTrip(t *testing.T) {
 	ctx := context.Background()
 	c, err := s.CreateConversation(ctx, user, "C7 保留会话", "model")
 	mustStore(t, err)
-	raw, _ := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockToolCall, ToolCall: &provider.ToolCall{ID: "c7", Name: "correct_release", Arguments: json.RawMessage(`{}`)}}}})
-	m, err := s.AppendMessage(ctx, user, c.ID, MessageInput{Role: "assistant", Content: raw, ToolCalls: []ToolCallInput{{Name: "correct_release", Input: json.RawMessage(`{}`)}}})
-	mustStore(t, err)
-	plan, err := s.CreatePlan(ctx, user, c.ID, []PlanItem{{Tool: "correct_release", CallID: "c7", ToolCallID: m.ToolCalls[0].ID, Input: json.RawMessage(`{}`)}})
+	toolCallID := seedLegacyPlanToolCall(t, db, c.ID, "c7")
+	plan, err := s.CreatePlan(ctx, user, c.ID, []PlanItem{{Tool: "correct_release", CallID: "c7", ToolCallID: toolCallID, Input: json.RawMessage(`{}`)}})
 	mustStore(t, err)
 	review := Review{ID: uuid.New(), PlanID: plan.ID, PlanDigest: plan.Digest, EvidenceDigest: "c7-evidence", PolicyVersion: 1, Model: "c7-reviewer", Status: "completed", Items: []ReviewItem{{ItemID: plan.Items[0].ID, Decision: "rejected", Risk: "low", Reasons: []string{"合成理由"}, Source: "model"}}, ExpiresAt: time.Now().UTC().Add(15 * time.Minute).Truncate(time.Microsecond)}
 	mustStore(t, s.SaveReview(ctx, user, c.ID, review))
@@ -30,10 +27,11 @@ func TestPostgreSQLStewardC7Migration55RoundTrip(t *testing.T) {
 	mustStore(t, err)
 	_, err = db.Exec(`UPDATE steward_plan_items SET decision='rejected_by_review' WHERE id=$1`, plan.Items[0].ID)
 	mustStore(t, err)
-	detail, err := s.GetConversation(ctx, user, c.ID)
-	mustStore(t, err)
-	if detail.Plans[0].Review == nil || detail.Plans[0].Review.ID != review.ID || detail.Plans[0].Review.PlanDigest != review.PlanDigest || detail.Plans[0].Review.EvidenceDigest != review.EvidenceDigest || !detail.Plans[0].Review.ExpiresAt.Equal(review.ExpiresAt) {
-		t.Fatal("审查未持久化", detail.Plans)
+	var saved Review
+	mustStore(t, db.QueryRow(`SELECT id::text,plan_digest,evidence_digest,expires_at FROM steward_reviews WHERE plan_id=$1`, plan.ID).
+		Scan(&saved.ID, &saved.PlanDigest, &saved.EvidenceDigest, &saved.ExpiresAt))
+	if saved.ID != review.ID || saved.PlanDigest != review.PlanDigest || saved.EvidenceDigest != review.EvidenceDigest || !saved.ExpiresAt.Equal(review.ExpiresAt) {
+		t.Fatalf("审查落库字段不匹配：%+v", saved)
 	}
 	before, err := postgrestest.Snapshot(ctx, db)
 	mustStore(t, err)
@@ -89,10 +87,16 @@ func TestPostgreSQLStewardC7Migration55RoundTrip(t *testing.T) {
 	mustStore(t, err)
 	_, err = db.Exec(string(up64))
 	mustStore(t, err)
-	detail, err = s.GetConversation(ctx, user, c.ID)
-	mustStore(t, err)
-	if len(detail.Messages) != 1 || detail.Conversation.Title != "C7 保留会话" || detail.Plans[0].Review != nil || detail.Plans[0].Items[0].Decision != "declined" {
-		t.Fatal("重新升级损坏旧数据", detail)
+	var title string
+	var messageCount int
+	var hasReview bool
+	mustStore(t, db.QueryRow(`SELECT title,
+ (SELECT count(*) FROM steward_messages WHERE conversation_id=$1),
+ EXISTS(SELECT 1 FROM steward_reviews WHERE plan_id=$2),
+ (SELECT decision FROM steward_plan_items WHERE id=$3)
+ FROM steward_conversations WHERE id=$1`, c.ID, plan.ID, plan.Items[0].ID).Scan(&title, &messageCount, &hasReview, &decision))
+	if title != "C7 保留会话" || messageCount != 1 || hasReview || decision != "declined" {
+		t.Fatalf("再升级旧会话标题=%q，消息数=%d，保留审查=%v，方案项结果=%q", title, messageCount, hasReview, decision)
 	}
 	review.ID = uuid.New()
 	mustStore(t, s.SaveReview(ctx, user, c.ID, review))

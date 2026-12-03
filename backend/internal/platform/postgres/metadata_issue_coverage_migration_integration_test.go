@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/migrations"
 )
 
@@ -44,17 +43,8 @@ func TestPostgreSQLMetadataIssueCoverageMigrationRoundTrip(t *testing.T) {
 		INSERT INTO release_grouping_evidence(release_id,candidate_kind,rule_id,source_refs,reason)
 		SELECT id,'same_dir_split','organizer_v2','["fixture/01.flac","fixture/02.flac"]','same_directory_conflict' FROM releases`)
 
-	tx, err := db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := governance.RefreshFieldLayers(t.Context(), tx, []string{legacy, unidentified, shelved}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	// 0137 可直接从分组证据与修正核对记录生成旧问题。
+	rollbackExec(t, db, `SELECT catalog_refresh_attention(ARRAY[$1::uuid,$2::uuid,$3::uuid])`, legacy, unidentified, shelved)
 	const seedReview = `INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
 		SELECT r.release_id,r.issue,r.basis,o.id FROM catalog_attention_reviews r
 		JOIN operations o ON o.target_id=r.release_id AND o.operation_type='release_issue_review'
