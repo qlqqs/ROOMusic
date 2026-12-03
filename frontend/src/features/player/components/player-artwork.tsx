@@ -4,10 +4,20 @@ import { artworkPath } from "../../catalog";
 import type { PlayerTrack } from "../engine/queue";
 import styles from "./player-artwork.module.css";
 
-/** 保留原图比例；没有封面或加载失败时保留同尺寸的唱片标记。 */
-export function PlayerArtwork({ track }: { track: PlayerTrack }) {
+/**
+ * 保留原图比例，不裁切；没有封面或加载失败时保留同尺寸的唱片标记。
+ * frame 是播放栏与全屏的裱边封面；thumb 是队列与“接下来”里的小缩略图（与 catalog 的 Cover thumb 同一外观），尺寸由父元素给。
+ */
+export function PlayerArtwork({ track, variant = "frame" }: { track: PlayerTrack; variant?: "frame" | "thumb" }) {
   const [failedId, setFailedId] = useState<string | null>(null);
-  return <div className={styles.cover}>
-    {track.artworkId === null || failedId === track.artworkId ? <Disc3 aria-label="没有可用封面" size={32} /> : <img src={artworkPath(track.artworkId)} alt={`《${track.albumTitle}》封面`} onError={() => setFailedId(track.artworkId)} />}
-  </div>;
+  const artworkId = track.artworkId === failedId ? null : track.artworkId;
+  return (
+    <div className={styles.cover} data-variant={variant} data-state={artworkId === null ? "none" : "image"}>
+      {artworkId === null ? (
+        <Disc3 aria-label="没有可用封面" {...(variant === "thumb" ? { strokeWidth: 1.5 } : { size: 32 })} />
+      ) : (
+        <img src={artworkPath(artworkId)} alt={`《${track.albumTitle}》封面`} onError={() => setFailedId(artworkId)} />
+      )}
+    </div>
+  );
 }

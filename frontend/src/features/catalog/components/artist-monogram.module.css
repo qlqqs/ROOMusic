@@ -14,18 +14,24 @@
   user-select: none;
 }
 
+.monogram[data-size="medium"] {
+  width: 40px;
+  height: 40px;
+  font-size: var(--fs-14);
+}
+
+/* 大章：字号按圆章直径取比例，窄屏缩小圆章时字跟着缩。 */
 .monogram[data-size="large"] {
-  width: 168px;
-  height: 168px;
-  font-size: 60px;
+  --monogram-size: 168px;
+  width: var(--monogram-size);
+  height: var(--monogram-size);
+  font-size: calc(var(--monogram-size) * 0.36);
   font-weight: 500;
 }
 
 @media (max-width: 767px) {
   .monogram[data-size="large"] {
-    width: 128px;
-    height: 128px;
-    font-size: 46px;
+    --monogram-size: 128px;
   }
 }
 

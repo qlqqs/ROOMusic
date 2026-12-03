@@ -31,9 +31,9 @@ function hueOf(id: string): number {
 
 /**
  * 艺人的圆章：有自动整理补上的艺人图片时显示图片（圆形裁切），没有或读不出来时是名字缩写放在按 ID 取色的淡色圆里。
- * 装饰性的，名字总在旁边写出来。size 是列表里的小章、艺人页头的大章，或撑满所在容器宽度的方形（搜索结果的卡片）。
+ * 装饰性的，名字总在旁边写出来。size 是列表里的小章（36px）、候选与链接里的中章（40px）、艺人页头的大章，或撑满所在容器宽度的方形（搜索结果的卡片）。
  */
-export function ArtistMonogram({ id, name, image = null, size = "small" }: { id: string; name: string; image?: string | null; size?: "small" | "large" | "fill" }) {
+export function ArtistMonogram({ id, name, image = null, size = "small" }: { id: string; name: string; image?: string | null; size?: "small" | "medium" | "large" | "fill" }) {
   // 读失败的那张图记下来：换了一张图（重新整理、撤销后补了别的）时再试。
   const [failed, setFailed] = useState<string | null>(null);
   const style = { "--monogram-hue": hueOf(id) } as CSSProperties;

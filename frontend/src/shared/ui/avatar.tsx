@@ -8,10 +8,10 @@ function initialOf(username: string): string {
   return first.toLocaleUpperCase();
 }
 
-/** 圆形头像：用户名的首字。装饰性的，用户名总在旁边写出来。 */
-export function Avatar({ name }: { name: string }) {
+/** 圆形头像：用户名的首字。装饰性的，用户名总在旁边写出来。sm 是顶栏与列表里的 28px，md 是「我的」页头的 40px。 */
+export function Avatar({ name, size = "sm" }: { name: string; size?: "sm" | "md" }) {
   return (
-    <span className={styles.avatar} aria-hidden="true">
+    <span className={styles.avatar} data-size={size} aria-hidden="true">
       {initialOf(name)}
     </span>
   );

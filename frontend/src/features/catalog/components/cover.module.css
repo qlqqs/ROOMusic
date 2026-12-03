@@ -60,15 +60,16 @@
   color: var(--text-secondary);
   font-family: var(--font-body);
   font-size: var(--fs-12);
-  line-height: 1.4;
+  line-height: var(--lh-ui);
 }
 
-/* 小缩略图（侧栏歌单等）：没有裱边，2px 圆角加 1px 分隔线描边；加载中是同尺寸的静态底色，没有封面时居中一个图标。 */
+/* 小缩略图：没有裱边，2px 圆角加 1px 分隔线描边；加载中是同尺寸的静态底色，没有封面时居中一枚唱片图标（边长的 45%）。 */
 .thumb {
   box-sizing: border-box;
   display: grid;
+  flex: none;
   place-items: center;
-  width: 100%;
+  width: var(--thumb-size, 100%);
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: var(--radius-sm);
@@ -82,8 +83,9 @@
 }
 
 .thumb svg {
-  width: 54%;
-  height: 54%;
+  width: 45%;
+  height: 45%;
+  color: var(--color-neutral-500);
 }
 
 .thumbImage {
