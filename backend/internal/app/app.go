@@ -560,8 +560,12 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		opts.DataDirectory = ""
 		trial.finder = curationMusicBrainz{musicbrainz.New(opts)}
 	}
+	var lifecycleDone <-chan struct{}
+	if lifecycle != nil {
+		lifecycleDone = lifecycle.Done()
+	}
 	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService,
-		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycle.Done(),
+		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycleDone,
 		analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
 }
 

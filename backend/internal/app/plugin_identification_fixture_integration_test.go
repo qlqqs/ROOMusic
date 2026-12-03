@@ -33,12 +33,14 @@ var identSongs = []string{"渡口", "风标", "山脊", "归途"}
 
 // 内置模拟服务处理 MB 等请求。档案插件的测试目录可以返回同组多版、分页曲表和逐来源的错误。
 type identificationUpstream struct {
-	builtin  http.Handler
-	mu       sync.Mutex
-	calls    []string
-	status   map[string]int
-	groups   []string
-	pageSize int
+	builtin           http.Handler
+	mu                sync.Mutex
+	calls             []string
+	status            map[string]int
+	groups            []string
+	pageSize          int
+	unavailableTracks int
+	trackPositions    []int
 }
 
 func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -58,14 +60,19 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	type obj = map[string]any
 	q := r.URL.Query()
 	credits := []obj{{"name": identArtist}}
+	declaredTracks := len(identSongs) + m.unavailableTracks
 	album := func(i int) obj {
-		return obj{"code": fmt.Sprintf("album-%d", i+1), "name": identTitle, "albumCredits": credits, "issued": "2024-08", "trackCount": len(identSongs),
+		return obj{"code": fmt.Sprintf("album-%d", i+1), "name": identTitle, "albumCredits": credits, "issued": "2024-08", "trackCount": declaredTracks,
 			"jacket": "https://catalog.example.org/front.jpg",
 			"pressing": obj{"genres": []string{"Folk"}, "group": obj{"id": m.groups[i], "title": identTitle, "primary_type": "Album"},
 				"barcodes": []string{"0012345678905"}, "imprints": []obj{{"name": "外部厂牌", "catalog": "SYN-24"}}}}
 	}
 	song := func(i int) obj {
-		return obj{"number": 41 + i, "index": i + 1, "disc": 1, "name": identSongs[i], "performers": credits,
+		position := i + 1
+		if m.trackPositions != nil {
+			position = m.trackPositions[i]
+		}
+		return obj{"number": 41 + i, "index": position, "disc": 1, "name": identSongs[i], "performers": credits,
 			"page": fmt.Sprintf("https://catalog.example.org/songs/%d", 41+i), "playback": obj{"milliseconds": (180 + i) * 1000}}
 	}
 	var body obj
@@ -114,8 +121,8 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		if end < len(identSongs) {
 			cursor = strconv.Itoa(end)
 		}
-		body = obj{"album": album(index - 1), "discCount": 1, "trackCount": len(identSongs), "cursor": cursor, "complete": cursor == "",
-			"discs": []obj{{"position": 1, "track_count": len(identSongs), "songs": rows}}}
+		body = obj{"album": album(index - 1), "discCount": 1, "trackCount": declaredTracks, "cursor": cursor, "complete": cursor == "" && m.unavailableTracks == 0,
+			"discs": []obj{{"position": 1, "track_count": declaredTracks, "songs": rows}}}
 	default:
 		http.NotFound(w, r)
 		return

@@ -35,8 +35,10 @@ func pluginReleaseFields(e catalog.CurationEvidence, m MatchResult) map[string]c
 	if genres := metadata.SplitGenres(r.Genres...); len(genres) > 0 {
 		fields["genre"] = catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: genres}
 	}
+	// 年份、流派和专辑艺人与版本无关。
+	editionIndependent := map[string]bool{"year": true, "genre": true, "album_artist": true}
 	for name := range fields {
-		if !gaps[name] || e.Corrected[name] || e.Automatic[name] || m.MultipleEditions && name != "year" {
+		if !gaps[name] || e.Corrected[name] || e.Automatic[name] || m.MultipleEditions && !editionIndependent[name] {
 			delete(fields, name)
 		}
 	}

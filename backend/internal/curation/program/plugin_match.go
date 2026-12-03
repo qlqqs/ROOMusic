@@ -192,8 +192,9 @@ func (a *pluginAttempt) collect(ctx context.Context, e catalog.CurationEvidence)
 			wrong = true
 		}
 		if wrong {
+			// 摘要里的曲数可能包含已下架曲目，同名候选须读曲表才能判断覆盖范围。
 			same, relaxed := partialAlbumNames(e, r, c.TotalTracks)
-			if !relaxed && !(same && (MatchSnapshot{}).possiblePartialCount(len(e.Tracks), c.TotalTracks)) {
+			if !same && !relaxed {
 				continue
 			}
 		}
@@ -277,7 +278,7 @@ func decidePlugin(e catalog.CurationEvidence, source string, p pluginEvidence) M
 		candidate.Verification = verifyAlbum(e, r, c)
 		if r.Complete && c.passes("search") {
 			passed = append(passed, verifiedEdition{&r, c})
-		} else if rule, _ := partialStructureRule(e, r, MatchSnapshot{Method: "search"}); rule != "" && (r.Complete || rule == "partial_subset") {
+		} else if rule, _ := partialStructureRule(e, r, MatchSnapshot{Method: "search"}, !r.Complete); rule != "" {
 			c.accepted = append(c.accepted, rule)
 			passed = append(passed, verifiedEdition{&r, c})
 		}

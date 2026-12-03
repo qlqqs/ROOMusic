@@ -1,11 +1,26 @@
 package app
 
 import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/steward/provider"
+	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
 func TestFillTrialRepairReplacesArtistGroup(t *testing.T) {
@@ -43,4 +58,316 @@ func TestFillTrialRepairReplacesArtistGroup(t *testing.T) {
 			t.Errorf("修复后应通过核对：%+v", check)
 		}
 	}
+}
+
+func TestFillTrialCorrectionPromptCache(t *testing.T) {
+	item, first, second := fillCacheRepairFixture(t)
+	for _, tc := range []struct {
+		name                  string
+		protocol              provider.Protocol
+		tool                  bool
+		firstUsage, nextUsage string
+		cached, written       int64
+	}{
+		{
+			name: "responses", protocol: provider.ProtocolResponses,
+			firstUsage: `{"input_tokens":17,"output_tokens":5,"input_tokens_details":{"cached_tokens":11}}`,
+			nextUsage:  `{"input_tokens":23,"output_tokens":5,"input_tokens_details":{"cached_tokens":7}}`,
+			cached:     18,
+		},
+		{
+			name: "chat_tool", protocol: provider.ProtocolOpenAI, tool: true,
+			firstUsage: `{"prompt_tokens":17,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":11}}`,
+			nextUsage:  `{"prompt_tokens":23,"completion_tokens":5}`,
+			cached:     11,
+		},
+		{
+			name: "messages_mixed_usage", protocol: provider.ProtocolMessages,
+			firstUsage: `{"input_tokens":6,"cache_read_input_tokens":8,"cache_creation_input_tokens":3}`,
+			nextUsage:  `{"input_tokens":23}`,
+			cached:     8, written: 3,
+		},
+		{
+			name: "messages_both_report_usage", protocol: provider.ProtocolMessages,
+			firstUsage: `{"input_tokens":6,"cache_read_input_tokens":8,"cache_creation_input_tokens":3}`,
+			nextUsage:  `{"input_tokens":17,"cache_read_input_tokens":2,"cache_creation_input_tokens":4}`,
+			cached:     10, written: 7,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api, captured := newFillCacheEndpoint(t, tc.protocol, tc.tool,
+				fillCacheFrames(t, tc.protocol, tc.tool, first, tc.firstUsage),
+				fillCacheFrames(t, tc.protocol, tc.tool, second, tc.nextUsage),
+			)
+			reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, -1, []curation.FillItem{item})
+			if err != nil || reply.Code != "" || reply.Failure != nil || len(reply.Rows) != 1 || reply.Rows[0].Error != "" {
+				t.Fatalf("修正结果 %+v，错误 %v", reply, err)
+			}
+			if reply.Calls != 2 || reply.Input != 40 || reply.Output != 10 || reply.Cached != tc.cached || reply.CacheWrite != tc.written {
+				t.Errorf("两轮用量为 %d 次、输入 %d、输出 %d、缓存读 %d、缓存写 %d，期望 2 次、输入 40、输出 10、缓存读 %d、缓存写 %d",
+					reply.Calls, reply.Input, reply.Output, reply.Cached, reply.CacheWrite, tc.cached, tc.written)
+			}
+			requests := captured()
+			if len(requests) != 2 {
+				t.Fatalf("发出 %d 个请求，期望两轮", len(requests))
+			}
+			for i, req := range requests {
+				var want json.RawMessage
+				if tc.protocol != provider.ProtocolMessages {
+					want = json.RawMessage(`"curation-correction"`)
+				}
+				if string(req.CacheKey) != string(want) {
+					t.Errorf("第 %d 轮 prompt_cache_key = %s，期望 %s", i+1, req.CacheKey, want)
+				}
+			}
+			firstSystem, _ := requests[0].prompts(t, tc.protocol)
+			nextSystem, feedback := requests[1].prompts(t, tc.protocol)
+			if firstSystem != nextSystem {
+				t.Error("后续请求的系统提示或文本格式说明与首轮不同")
+			}
+			if !strings.HasPrefix(feedback, "首轮已结束") {
+				t.Errorf("后续请求的末条用户消息缺少开头说明：%q", feedback)
+			}
+			if tc.tool {
+				messages := requests[1].Messages
+				if len(messages) != 5 || messages[2].Role != "assistant" || messages[3].Role != "tool" {
+					t.Error("后续请求缺少首轮工具答复及核对结果")
+				}
+			} else {
+				if !strings.Contains(firstSystem, "每项原样抄 digest") {
+					t.Error("首轮系统提示缺少文本格式说明")
+				}
+				if !strings.Contains(feedback, "返回 JSON") || !strings.Contains(feedback, "每项保留 digest") {
+					t.Errorf("文本入口的末条用户消息缺少后续 JSON 格式说明：%q", feedback)
+				}
+			}
+			if checks := reply.Rows[0].Checks; len(checks) != 1 || !checks[0].Accepted || !checks[0].Repaired {
+				t.Errorf("未获得通过核对的修复结果：%+v", checks)
+			}
+		})
+	}
+}
+
+func TestFillTrialCorrectionDoesNotCountUnsentFollowup(t *testing.T) {
+	item, first, _ := fillCacheRepairFixture(t)
+	const day = 30_000
+	api, captured := newFillCacheEndpoint(t, provider.ProtocolOpenAI, false,
+		fillCacheFrames(t, provider.ProtocolOpenAI, false, first, `{"prompt_tokens":29989,"completion_tokens":5}`),
+	)
+	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", day, day, []curation.FillItem{item})
+	if err != nil || reply.Code != "" || reply.Failure != nil {
+		t.Fatalf("修正结果 %+v，错误 %v", reply, err)
+	}
+	// 扣掉首轮用量后还有六个 token，后续请求会进入预算检查并在发送前返回。
+	if got := len(captured()); got != 1 || reply.Calls != 1 || reply.Input != 29989 || reply.Output != 5 || reply.Cached != 0 || reply.CacheWrite != 0 {
+		t.Fatalf("上游收到 %d 个请求，修正用量 %+v", got, reply)
+	}
+	if len(reply.Rows) != 1 || len(reply.Rows[0].Checks) != 1 || reply.Rows[0].Checks[0].Accepted {
+		t.Fatalf("首轮应保留未修复的出处错误：%+v", reply.Rows)
+	}
+}
+
+func TestFillTrialTextOmitsPromptCacheKey(t *testing.T) {
+	for _, protocol := range []provider.Protocol{provider.ProtocolResponses, provider.ProtocolOpenAI, provider.ProtocolMessages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			api, captured := newFillCacheEndpoint(t, protocol, false, fillCacheFrames(t, protocol, false, "合成报告", `{}`))
+			answer, _, err := api.FillTrialText(t.Context(), fillCacheActor, "", "合成提示", "合成输入", 30_000)
+			if err != nil || answer != "合成报告" {
+				t.Fatalf("试填报告 %q，错误 %v", answer, err)
+			}
+			requests := captured()
+			if len(requests) != 1 {
+				t.Fatalf("发出 %d 个试填请求，期望 1", len(requests))
+			}
+			if key := requests[0].CacheKey; key != nil {
+				t.Errorf("试填报告的请求体出现 prompt_cache_key = %s", key)
+			}
+			requests[0].prompts(t, protocol)
+		})
+	}
+}
+
+func fillCacheRepairFixture(t *testing.T) (curation.FillItem, string, string) {
+	t.Helper()
+	item := curation.FillItem{ID: "合成范围", Digest: "合成摘要", Releases: []curation.FillRelease{{
+		ID: "合成发行", Files: []curation.FillFile{{ID: "合成文件", Tags: map[string][]string{"COMMENT": {"首版"}}}},
+	}}}
+	m := newFillRow(item, 1).modelInput
+	field := curation.FillField{Target: "r1", Field: "edition", Value: "首版", Source: curation.FillCitation{File: "f99", Tag: "COMMENT", Quote: "首版"}}
+	first := fillTestReply(t, m, field)
+	field.Source.File = "f1"
+	return item, string(first), string(fillTestReply(t, m, field))
+}
+
+func fillCacheFrames(t *testing.T, protocol provider.Protocol, tool bool, answer, usage string) string {
+	t.Helper()
+	body := answerJSON(t, answer)
+	frame := func(payload string) string { return "data: " + payload + "\n\n" }
+	switch protocol {
+	case provider.ProtocolResponses:
+		return frame(fmt.Sprintf(`{"type":"response.output_text.delta","delta":%s}`, body)) +
+			frame(fmt.Sprintf(`{"type":"response.completed","response":{"status":"completed","usage":%s}}`, usage))
+	case provider.ProtocolMessages:
+		return frame(fmt.Sprintf(`{"type":"message_start","message":{"usage":%s}}`, usage)) +
+			frame(fmt.Sprintf(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":%s}}`, body)) +
+			frame(`{"type":"content_block_stop","index":0}`) +
+			frame(`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`) +
+			frame(`{"type":"message_stop"}`)
+	default:
+		delta, finish := fmt.Sprintf(`{"content":%s}`, body), "stop"
+		if tool {
+			delta = fmt.Sprintf(`{"tool_calls":[{"index":0,"id":"synthetic-call","type":"function","function":{"name":"submit_corrections","arguments":%s}}]}`, body)
+			finish = "tool_calls"
+		}
+		return frame(fmt.Sprintf(`{"choices":[{"index":0,"delta":%s,"finish_reason":%q}]}`, delta, finish)) +
+			frame(fmt.Sprintf(`{"choices":[],"usage":%s}`, usage)) + frame("[DONE]")
+	}
+}
+
+type fillCacheWireMessage struct {
+	Role    string
+	Content json.RawMessage
+}
+
+type fillCacheWireRequest struct {
+	CacheKey     json.RawMessage `json:"prompt_cache_key"`
+	Instructions string
+	System       json.RawMessage
+	Messages     []fillCacheWireMessage
+	Input        []fillCacheWireMessage
+}
+
+type fillCacheWireBlock struct {
+	Text         string
+	CacheControl json.RawMessage `json:"cache_control"`
+}
+
+func (r fillCacheWireRequest) prompts(t *testing.T, protocol provider.Protocol) (string, string) {
+	t.Helper()
+	messages := r.Messages
+	system := r.Instructions
+	switch protocol {
+	case provider.ProtocolOpenAI:
+		if len(messages) == 0 || messages[0].Role != "system" {
+			t.Fatal("Chat 请求缺少首条系统消息")
+		}
+		system = decodeFillCacheWire[string](t, messages[0].Content)
+	case provider.ProtocolResponses:
+		messages = r.Input
+	case provider.ProtocolMessages:
+		blocks := decodeFillCacheWire[[]fillCacheWireBlock](t, r.System)
+		if len(blocks) == 0 {
+			t.Fatal("Messages 请求缺少系统提示块")
+		}
+		last := blocks[len(blocks)-1]
+		control := decodeFillCacheWire[map[string]string](t, last.CacheControl)
+		if control["type"] != "ephemeral" {
+			t.Errorf("Messages 系统提示末块缓存标记 %v，期望 ephemeral", control)
+		}
+		system = last.Text
+	}
+	if system == "" || len(messages) == 0 || messages[len(messages)-1].Role != "user" {
+		t.Fatal("请求缺少系统提示或末条用户消息")
+	}
+	last := messages[len(messages)-1].Content
+	if protocol != provider.ProtocolMessages {
+		return system, decodeFillCacheWire[string](t, last)
+	}
+	blocks := decodeFillCacheWire[[]fillCacheWireBlock](t, last)
+	if len(blocks) == 0 {
+		t.Fatal("Messages 末条用户消息缺少内容块")
+	}
+	for _, block := range blocks {
+		if block.CacheControl != nil {
+			t.Errorf("Messages 末条用户消息带 cache_control：%s", block.CacheControl)
+		}
+	}
+	return system, blocks[len(blocks)-1].Text
+}
+
+func decodeFillCacheWire[T any](t *testing.T, raw json.RawMessage) T {
+	t.Helper()
+	var decoded T
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("无法读取请求字段 %s：%v", raw, err)
+	}
+	return decoded
+}
+
+func newFillCacheEndpoint(t *testing.T, protocol provider.Protocol, tool bool, frames ...string) (*stewardapi.Handlers, func() []fillCacheWireRequest) {
+	t.Helper()
+	var mu sync.Mutex
+	var requests []fillCacheWireRequest
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req fillCacheWireRequest
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil {
+			http.Error(w, "invalid model request", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		i := len(requests)
+		requests = append(requests, req)
+		mu.Unlock()
+		if i >= len(frames) {
+			http.Error(w, "unexpected model request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, frames[i])
+	}))
+	t.Cleanup(upstream.Close)
+	overrides := `{"tool_support":"unsupported"}`
+	if tool {
+		overrides = `{"tool_support":"supported"}`
+	}
+	db := sql.OpenDB(fillCacheSettings{upstream.URL, string(protocol), overrides})
+	t.Cleanup(func() { _ = db.Close() })
+	api := stewardapi.New(identity.NewGuardWithSameHost(db), runtime.NewStore(db), nil, nil, slog.New(slog.DiscardHandler))
+	return api, func() []fillCacheWireRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(requests)
+	}
+}
+
+const fillCacheActor = "10000000-0000-4000-8000-000000000001"
+
+// 只返回试填所需的合成账号和模型配置。
+type fillCacheSettings struct{ endpoint, protocol, overrides string }
+
+func (s fillCacheSettings) Connect(context.Context) (driver.Conn, error) { return s, nil }
+func (s fillCacheSettings) Driver() driver.Driver                        { return s }
+func (s fillCacheSettings) Open(string) (driver.Conn, error)             { return s, nil }
+func (s fillCacheSettings) Close() error                                 { return nil }
+func (s fillCacheSettings) Prepare(string) (driver.Stmt, error)          { return nil, driver.ErrSkip }
+func (s fillCacheSettings) Begin() (driver.Tx, error)                    { return nil, driver.ErrSkip }
+
+func (s fillCacheSettings) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if len(args) != 1 || args[0].Value != fillCacheActor {
+		return nil, fmt.Errorf("意外的试填查询参数：%v", args)
+	}
+	var values []driver.Value
+	switch {
+	case strings.Contains(query, "FROM users"):
+		values = []driver.Value{fillCacheActor, "synthetic-admin", "admin"}
+	case strings.Contains(query, "FROM steward_user_settings"):
+		values = []driver.Value{fillCacheActor, s.endpoint, nil, "", s.protocol, "synthetic-model",
+			"", nil, nil, []byte(s.overrides), time.Unix(0, 0), "", "none", "", "", nil, "", "assistant"}
+	default:
+		return nil, fmt.Errorf("意外的试填查询：%s", query)
+	}
+	return &fillCacheSettingsRow{values: values}, nil
+}
+
+type fillCacheSettingsRow struct{ values []driver.Value }
+
+func (r *fillCacheSettingsRow) Columns() []string { return make([]string, len(r.values)) }
+func (r *fillCacheSettingsRow) Close() error      { return nil }
+func (r *fillCacheSettingsRow) Next(dest []driver.Value) error {
+	if r.values == nil {
+		return io.EOF
+	}
+	copy(dest, r.values)
+	r.values = nil
+	return nil
 }
