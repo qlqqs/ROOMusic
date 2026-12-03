@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { ArrowRight, BadgeCheck, Disc3, FolderOpen, PencilLine } from "lucide-react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -11,6 +10,7 @@ import { displayValue, releaseFieldLabel, reviewIssueLabel } from "../labels";
 import { ClaimPreview } from "./claim-preview";
 import { ClaimTargetPicker } from "./claim-target-picker";
 import styles from "./claim-detail.module.css";
+import { ReleaseLinkList } from "./release-link-list";
 
 type Correction = ClaimDetailDTO["corrections"][number];
 type Review = ClaimDetailDTO["reviews"][number];
@@ -56,21 +56,10 @@ function AlbumSection({ detail }: { detail: ClaimDetailDTO }) {
         <>
           <p className={styles.explain}>此发行与另外 {formatCount(detail.album.other_release_count)} 个发行同属专辑《{detail.album.title}》。</p>
           {detail.siblings.length === 0 ? null : (
-            <ul className={styles.bullets}>
-              {detail.siblings.map((sibling) => (
-                <li key={sibling.id}>
-                  {sibling.visible ? (
-                    <Link to="/albums/$groupId" params={{ groupId: detail.album?.id ?? "" }} search={{ release: sibling.id }}>
-                      {sibling.title}
-                    </Link>
-                  ) : (
-                    <>
-                      {sibling.title} <span className={styles.hidden}>（已不可见）</span>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <ReleaseLinkList
+              label={`专辑《${detail.album.title}》的其他发行`}
+              items={detail.siblings.map((sibling) => ({ releaseId: sibling.id, groupId: detail.album?.id ?? "", title: sibling.title, visible: sibling.visible }))}
+            />
           )}
         </>
       )}

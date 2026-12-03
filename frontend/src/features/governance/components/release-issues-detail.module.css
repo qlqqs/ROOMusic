@@ -210,13 +210,10 @@
   font-size: var(--fs-13);
 }
 
-.paths,
-.siblings {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding-inline-start: var(--space-4);
-  font-size: var(--fs-13);
+/* 缺失曲目表里的文件：与路径列表同样的等宽字。 */
+.path {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
 

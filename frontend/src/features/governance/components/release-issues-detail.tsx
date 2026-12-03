@@ -3,12 +3,13 @@ import { BadgeCheck, CirclePause, ExternalLink, FileX, Info, SearchX, Split, Tag
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { DataTable, IconLink, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
+import { DataTable, IconLink, PathList, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
 import { albumArtistOf, Cover, evidenceFieldLabel, reasonCodeLabel } from "../../catalog";
 import type { CorrectionShelvedIssueDTO, FieldIssueDTO, GroupingIssueDTO, IssueReviewDTO, MissingTrackDTO, MissingTracksIssueDTO, ReleaseIssuesDTO, ReviewableIssue, UnidentifiedIssueDTO } from "../api/decoders";
 import { fieldIssueKindLabels } from "../labels";
 import { ValueDistribution } from "./value-distribution";
 import styles from "./release-issues-detail.module.css";
+import { ReleaseLinkList } from "./release-link-list";
 
 type ReleaseIssuesDetailProps = {
   issues: ReleaseIssuesDTO;
@@ -125,23 +126,14 @@ function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingI
       <ReviewState status={grouping.status} review={grouping.review} staleText="核对后涉及的文件已更改" />
       <div className={styles.facts}>
         <h4>涉及的文件</h4>
-        <ul className={styles.paths}>
-          {grouping.source_refs.map((ref) => (
-            <li key={ref}>{ref}</li>
-          ))}
-        </ul>
+        <PathList paths={grouping.source_refs} label="涉及的文件" />
         {grouping.siblings.length === 0 ? null : (
           <>
             <h4>同一目录的其他发行</h4>
-            <ul className={styles.siblings}>
-              {grouping.siblings.map((sibling) => (
-                <li key={sibling.release_id}>
-                  <Link to="/albums/$groupId" params={{ groupId: sibling.group_id }} search={{ release: sibling.release_id }}>
-                    {sibling.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <ReleaseLinkList
+              label="同一目录的其他发行"
+              items={grouping.siblings.map((sibling) => ({ releaseId: sibling.release_id, groupId: sibling.group_id, title: sibling.title, visible: true }))}
+            />
           </>
         )}
         {grouping.truncated ? <p className={styles.note}>内容较多，此处只列出部分。</p> : null}
@@ -154,7 +146,7 @@ function MissingTracksSection({ missing, renderReviewAction }: { missing: Missin
   const columns: readonly Column<MissingTrackDTO>[] = [
     { id: "title", header: "曲目", rowHeader: true, cell: (track) => track.title },
     { id: "position", header: "碟与曲序", cell: (track) => `第 ${track.medium_position} 张 · ${track.position >= 1 ? `第 ${track.position} 首` : "曲号未知"}` },
-    { id: "source", header: "文件", cell: (track) => track.source },
+    { id: "source", header: "文件", cell: (track) => <code className={styles.path}>{track.source}</code> },
     { id: "seen", header: "最后一次看到", cell: (track) => formatDateTime(track.last_seen_at) },
     {
       id: "state",
