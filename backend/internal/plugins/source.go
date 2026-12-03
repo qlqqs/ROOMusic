@@ -77,6 +77,9 @@ func (p *Source) callDecoded(ctx context.Context, name string, input any, decode
 				return nil
 			}
 		case 1:
+			if name == string(sources.FileIDLookup) {
+				return errNoFileIDMatch
+			}
 			return sources.ErrNotFound
 		case 2:
 			return sources.ErrTryLater

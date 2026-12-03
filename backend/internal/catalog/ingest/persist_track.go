@@ -138,6 +138,20 @@ func vacateSourceIdentity(ctx context.Context, tx *sql.Tx, scanID, rootID, ident
 	return searchindex.RefreshTrackVisibility(ctx, tx, ids)
 }
 
+func persistTrackFileIDs(ctx context.Context, tx *sql.Tx, trackID string, ids map[string][]string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM track_file_ids WHERE track_id=$1", trackID); err != nil {
+		return err
+	}
+	for key, values := range ids {
+		for ordinal, value := range values {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO track_file_ids(track_id,key,value,ordinal) VALUES($1,$2,$3,$4)", trackID, key, value, ordinal); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func persistTrackIdentifiers(ctx context.Context, tx *sql.Tx, trackID string, identifiers []metadata.Identifier) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM track_identifiers WHERE track_id=$1::uuid", trackID); err != nil {
 		return err

@@ -26,6 +26,7 @@ type Service struct {
 	watch             directoryWatcher
 	scanMutex         sync.Mutex
 	runningScan       string
+	fileIDKeys        func() map[string][]string
 	// albumFavoriteMover 由 app 在扫描启动前注入。
 	albumFavoriteMover AlbumFavoriteMover
 	// fingerprinter 为 root 提供指纹计算；nil 时使用 root 内的文件实现。仅供测试注入可计数或会失败的实现。
@@ -43,6 +44,12 @@ func NewService(scanContext context.Context, database *sql.DB, dataDirectory str
 // WithWriteQuietPeriod 配置文件最后一次写入到允许入库的间隔，零值允许立即扫描。
 func (service *Service) WithWriteQuietPeriod(period time.Duration) *Service {
 	service.writeQuietPeriod = period
+	return service
+}
+
+// WithFileIDKeys 在扫描调度启动前装配，每轮扫描只取一次声明快照。
+func (service *Service) WithFileIDKeys(keys func() map[string][]string) *Service {
+	service.fileIDKeys = keys
 	return service
 }
 

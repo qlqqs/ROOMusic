@@ -339,6 +339,7 @@ const (
 type StartOptions struct {
 	Mode          string
 	Trigger       string
+	fileIDKeys    map[string][]string
 	scheduledSlot time.Time
 	prepare       prepareScan
 	onCreate      func(*sql.Tx, string) error

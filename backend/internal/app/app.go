@@ -287,22 +287,6 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if assembly.directoryWatchClock != nil {
 		libraryService.WithDirectoryWatchClock(assembly.directoryWatchClock)
 	}
-	scanSchedulerDone := make(chan struct{})
-	if database != nil {
-		go func() {
-			defer close(scanSchedulerDone)
-			watchDone := make(chan struct{})
-			uploadsDone := make(chan struct{})
-			go func() { defer close(uploadsDone); uploadService.RunCleanup(lifecycle, logger) }()
-			go func() { defer close(watchDone); libraryService.RunDirectoryWatcher(lifecycle) }()
-			libraryService.RunScanScheduler(lifecycle, settings.Backup.Location)
-			<-watchDone
-			<-uploadsDone
-		}()
-	} else {
-		close(scanSchedulerDone)
-	}
-
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", httpserver.HealthHandler)
 	networkproxyapi.Register(mux, guard, networkProxy)
@@ -405,8 +389,30 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		if err != nil {
 			logger.Error("插件宿主启动失败", "error", err)
 		} else {
+			libraryService.WithFileIDKeys(pluginStore.FileIDKeys)
+			pluginStore.OnFileIDKeysChanged(func() {
+				// 已有扫描时复用该次扫描，后续定时扫描会按新的解析签名重读，无需额外排队。
+				if _, err := libraryService.StartScan(lifecycle, library.StartOptions{Mode: library.ScanModeIncremental, Trigger: library.ScanTriggerScheduled}); err != nil {
+					logger.Warn("插件文件编号声明变化后启动扫描失败", "error", err)
+				}
+			})
 			context.AfterFunc(lifecycle, pluginStore.Close)
 		}
+	}
+	scanSchedulerDone := make(chan struct{})
+	if database != nil {
+		go func() {
+			defer close(scanSchedulerDone)
+			watchDone := make(chan struct{})
+			uploadsDone := make(chan struct{})
+			go func() { defer close(uploadsDone); uploadService.RunCleanup(lifecycle, logger) }()
+			go func() { defer close(watchDone); libraryService.RunDirectoryWatcher(lifecycle) }()
+			libraryService.RunScanScheduler(lifecycle, settings.Backup.Location)
+			<-watchDone
+			<-uploadsDone
+		}()
+	} else {
+		close(scanSchedulerDone)
 	}
 	pluginapi.Register(mux, guard, pluginStore)
 	artistGovernance := governance.NewArtistGovernance(artistResolutionAdapter{})

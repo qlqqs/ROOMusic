@@ -55,6 +55,7 @@ type SourceObservation struct {
 	FieldSources          map[string]string            `json:"field_sources,omitempty"`
 	Genres                []string                     `json:"genres,omitempty"`
 	Identifiers           []metadata.Identifier        `json:"identifiers,omitempty"`
+	FileIDs               map[string][]string          `json:"file_ids,omitempty"`
 	InferredFields        map[string]bool              `json:"inferred_fields,omitempty"`
 	Label                 string                       `json:"label,omitempty"`
 	Lyrics                string                       `json:"lyrics,omitempty"`

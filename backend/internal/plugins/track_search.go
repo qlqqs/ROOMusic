@@ -43,7 +43,7 @@ func (p *Source) SearchTracks(ctx context.Context, q sources.TrackSearchQuery) (
 }
 
 func (p *Source) decodeTrackSearch(raw []byte, limit int) (sources.TrackSearchResult, bool) {
-	header, items, ok := decodeSearch(p, raw, limit, (*trackDecoder).candidate)
+	header, items, ok := decodeSearch(p, raw, limit, false, (*trackDecoder).candidate)
 	return sources.TrackSearchResult{Total: header.total, TotalKnown: header.totalKnown, Complete: header.complete, Items: items}, ok
 }
 
@@ -52,7 +52,7 @@ type searchHeader struct {
 	totalKnown, complete *bool
 }
 
-func decodeSearch[T any](p *Source, raw []byte, limit int, decode func(*trackDecoder, trackObject) T) (searchHeader, []T, bool) {
+func decodeSearch[T any](p *Source, raw []byte, limit int, allowEmpty bool, decode func(*trackDecoder, trackObject) T) (searchHeader, []T, bool) {
 	if !utf8.Valid(raw) {
 		return searchHeader{}, nil, false
 	}
@@ -61,7 +61,7 @@ func decodeSearch[T any](p *Source, raw []byte, limit int, decode func(*trackDec
 	entries := trackValue[[]json.RawMessage](&d, obj.take("items"))
 	total := obj.take("total")
 	header := searchHeader{total: d.count(total), totalKnown: d.boolean(obj.take("total_known")), complete: d.boolean(obj.take("complete"))}
-	if d.invalid || len(obj.fields) != 0 || total == nil || len(entries) == 0 || len(entries) > limit || header.total < len(entries) {
+	if d.invalid || len(obj.fields) != 0 || total == nil || entries == nil || !allowEmpty && len(entries) == 0 || len(entries) > limit || header.total < len(entries) {
 		return searchHeader{}, nil, false
 	}
 	items := make([]T, 0, len(entries))

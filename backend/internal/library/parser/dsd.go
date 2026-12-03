@@ -13,7 +13,7 @@ import (
 // 扫描接入时通过 errors.Is 将其映射为 unsupported_format。
 var ErrUnsupportedEncoding = errors.New("unsupported audio encoding")
 
-func parseDSDFile(file *os.File, container dsdio.Container, tags func(io.ReaderAt, int64, dsdio.Layout, *AudioObservation) error, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseDSDFile(file *os.File, container dsdio.Container, tags func(io.ReaderAt, int64, dsdio.Layout, *AudioObservation) error, readers tagReaders) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
@@ -31,8 +31,8 @@ func parseDSDFile(file *os.File, container dsdio.Container, tags func(io.ReaderA
 		SampleRate: layout.Rate, Channels: layout.Channels,
 		DurationSeconds: float64(layout.Samples) / float64(layout.Rate),
 		// 沿用观察值的 kbps 单位，不把 DSD 比特率直接写成 bps。
-		Bitrate: int(int64(layout.Rate) * int64(layout.Channels) / 1000),
-		rawTags: rawTags,
+		Bitrate:    int(int64(layout.Rate) * int64(layout.Channels) / 1000),
+		tagReaders: readers,
 	}
 	if err := tags(file, info.Size(), layout, &observation); err != nil {
 		return AudioObservation{}, err

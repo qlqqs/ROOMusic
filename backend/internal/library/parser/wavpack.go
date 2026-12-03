@@ -23,12 +23,12 @@ type wavpackBlock struct {
 	totalSamples int64
 }
 
-func parseWavPack(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseWavPack(file *os.File, readers tagReaders) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
 	}
-	observation := AudioObservation{SourceKind: "wavpack_apev2", Codec: "wavpack", rawTags: rawTags}
+	observation := AudioObservation{SourceKind: "wavpack_apev2", Codec: "wavpack", tagReaders: readers}
 	var foundAudio, firstGroupComplete bool
 	var declaredChannels, groupChannels int
 	var totalSamples, countedSamples int64

@@ -3,6 +3,7 @@ package parser
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
 	"strings"
 )
 
@@ -87,7 +88,26 @@ func decodeRawID3Text(encoding, decodeEncoding byte, data []byte) (string, bool)
 	return text, valid
 }
 
-func (c *rawTagCollector) addID3Prefix(prefix []byte) error {
+func (c tagReaders) wantsID3Frame(id string) bool {
+	return c.rawTags != nil && !c.rawTags.truncated && isRawID3TextFrame(id) ||
+		c.fileIDs != nil && (id == "TXXX" || id == "TXX")
+}
+
+func (c tagReaders) collectID3Frame(id string, frame []byte) {
+	if c.fileIDs != nil && (id == "TXXX" || id == "TXX") {
+		parts := decodeID3ArtistValues(frame)
+		if len(parts) > 1 && slices.Contains(c.fileIDs.keys, parts[0]) {
+			for _, value := range parts[1:] {
+				c.fileIDs.add(parts[0], value)
+			}
+		}
+	}
+	if c.rawTags != nil && !c.rawTags.truncated {
+		c.rawTags.addID3Frame(id, frame)
+	}
+}
+
+func (c tagReaders) addID3Prefix(prefix []byte) error {
 	data, err := id3ChunkFrames(prefix)
 	if err != nil {
 		return err
@@ -105,7 +125,7 @@ func (c *rawTagCollector) addID3Prefix(prefix []byte) error {
 }
 
 // addID3SpecialTag 读取 v2.2 或带扩展头的标签，保持原有投影的解析范围。
-func (c *rawTagCollector) addID3SpecialTag(data []byte, major, flags byte) {
+func (c tagReaders) addID3SpecialTag(data []byte, major, flags byte) {
 	if major == 2 {
 		if flags&0x40 != 0 {
 			return
@@ -113,13 +133,13 @@ func (c *rawTagCollector) addID3SpecialTag(data []byte, major, flags byte) {
 		if flags&0x80 != 0 {
 			data = removeUnsynchronisation(data)
 		}
-		for len(data) >= 6 && data[0] != 0 && !c.truncated {
+		for len(data) >= 6 && data[0] != 0 && (c.fileIDs != nil || !c.rawTags.truncated) {
 			size := int(data[3])<<16 | int(data[4])<<8 | int(data[5])
 			if size <= 0 || size > len(data)-6 {
 				return
 			}
-			if id := string(data[:3]); isRawID3TextFrame(id) {
-				c.addID3Frame(id, data[6:6+size])
+			if id := string(data[:3]); c.wantsID3Frame(id) {
+				c.collectID3Frame(id, data[6:6+size])
 			}
 			data = data[6+size:]
 		}
@@ -138,8 +158,8 @@ func (c *rawTagCollector) addID3SpecialTag(data []byte, major, flags byte) {
 	c.addID3Frames(data[size:], major)
 }
 
-func (c *rawTagCollector) addID3Frames(data []byte, major byte) {
-	for offset := 0; offset+10 <= len(data) && data[offset] != 0 && !c.truncated; {
+func (c tagReaders) addID3Frames(data []byte, major byte) {
+	for offset := 0; offset+10 <= len(data) && data[offset] != 0 && (c.fileIDs != nil || !c.rawTags.truncated); {
 		id := string(data[offset : offset+4])
 		size := id3FrameSize(data, offset, major)
 		formatFlags := data[offset+9]
@@ -147,9 +167,9 @@ func (c *rawTagCollector) addID3Frames(data []byte, major byte) {
 		if size <= 0 || size > len(data)-offset {
 			return
 		}
-		if isRawID3TextFrame(id) {
+		if c.wantsID3Frame(id) {
 			if payload, ok := id3FramePayload(data[offset:offset+size], major, formatFlags); ok {
-				c.addID3Frame(id, payload)
+				c.collectID3Frame(id, payload)
 			}
 		}
 		offset += size

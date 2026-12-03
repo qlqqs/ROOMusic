@@ -16,7 +16,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
-func parseM4A(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseM4A(file *os.File, readers tagReaders) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
@@ -29,7 +29,7 @@ func parseM4A(file *os.File, rawTags *rawTagCollector) (AudioObservation, error)
 		SourceKind:     "m4a",
 		InferredFields: map[string]bool{},
 		RawAtoms:       make(map[string]string),
-		rawTags:        rawTags,
+		tagReaders:     readers,
 	}
 	budget := m4aParseBudget{remaining: maxM4AMetadataTotal, atomsRemaining: maxM4AAtoms}
 	var foundFTYP bool
@@ -516,7 +516,7 @@ func parseM4AItem(reader io.ReaderAt, atom m4aAtom, observation *AudioObservatio
 				}
 			} else {
 				freeformName = text
-				if observation.rawTags != nil {
+				if observation.rawTags != nil || observation.fileIDs != nil {
 					rawName = string(bytes.TrimRight(payload[4:], "\x00"))
 				}
 			}
@@ -524,6 +524,9 @@ func parseM4AItem(reader io.ReaderAt, atom m4aAtom, observation *AudioObservatio
 		offset = child.End
 	}
 	for _, value := range values {
+		if observation.fileIDs != nil {
+			observation.fileIDs.m4a(itemType, rawName, value.value, binary.BigEndian.Uint32(value.typeCode[:]))
+		}
 		if rawTags := observation.rawTags; rawTags != nil && !rawTags.truncated {
 			rawTags.addM4A(itemType, rawMean, rawName, value.value, binary.BigEndian.Uint32(value.typeCode[:]))
 		}

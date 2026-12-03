@@ -12,6 +12,15 @@ type AlbumFinder interface {
 	AlbumTracks(ctx context.Context, albumID, cursor string) (AlbumTracksPage, error)
 }
 
+type FileIDFinder interface {
+	LookupFileID(context.Context, FileIDQuery) (AlbumSearchResult, error)
+}
+
+type FileIDQuery struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
 type AlbumQuery struct {
 	Title      string `json:"title"`
 	Artist     string `json:"artist,omitempty"`

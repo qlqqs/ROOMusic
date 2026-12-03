@@ -64,10 +64,11 @@ type Store struct {
 	engine    *runtime.Engine
 	keys      func(context.Context, string) (map[string]string, error)
 	// 安装和删除在调用结束后替换目录；注册通知只发布快照。
-	mu        sync.RWMutex
-	installed []*Source
-	previews  map[string]pending
-	changed   func([]*Source)
+	mu             sync.RWMutex
+	installed      []*Source
+	previews       map[string]pending
+	changed        func([]*Source)
+	fileIDsChanged func()
 }
 
 type Source struct {
@@ -80,7 +81,11 @@ type Source struct {
 	upstreams              map[string]*endpoint
 }
 
-var supportedCapabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks}
+var supportedCapabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks, sources.FileIDLookup}
+
+func hasFileIDCapabilities(m Manifest, caps []sources.Capability) bool {
+	return len(m.FileIDs) == 0 || slices.Contains(caps, sources.FileIDLookup) && slices.Contains(caps, sources.AlbumTracks)
+}
 
 func openEngine(cacheDir string, logger *slog.Logger) (*runtime.Engine, error) {
 	names := make([]string, len(supportedCapabilities))
@@ -138,7 +143,7 @@ func (s *Store) loadInstalled(ctx context.Context) error {
 		p.Manifest = manifest
 		var capsValid bool
 		p.Capabilities, capsValid = storedCapabilities(caps)
-		if (!validManifest || !capsValid) && reason != invalidManifest {
+		if (!validManifest || !capsValid || !hasFileIDCapabilities(manifest, p.Capabilities)) && reason != invalidManifest {
 			invalid = append(invalid, p)
 			reason = invalidManifest
 		}
@@ -238,6 +243,9 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 		return Preview{}, errors.Join(ErrInvalid, errors.New("describe 调用或能力列表无效"))
 	}
 	declared := make(map[sources.Capability]bool, len(desc.Capabilities))
+	if len(b.manifest.FileIDs) > 0 && (!hasFileIDCapabilities(b.manifest, desc.Capabilities) || !res.Exports[string(sources.FileIDLookup)] || !res.Exports[string(sources.AlbumTracks)]) {
+		return Preview{}, errors.Join(ErrInvalid, fmt.Errorf("%w：声明文件编号需要实现 file_id_lookup 和 album_tracks", ErrInvalidManifest))
+	}
 	for _, c := range desc.Capabilities {
 		if !slices.Contains(supportedCapabilities, c) {
 			return Preview{}, fmt.Errorf("%w：describe 声明了不支持的能力 %q", ErrInvalid, c)
@@ -288,8 +296,9 @@ func (s *Store) index(id string) int {
 }
 
 func (s *Store) Install(ctx context.Context, token string) (Item, error) {
+	var notify func()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify(&notify)
 	v, ok := s.previews[token]
 	if !ok || !time.Now().Before(v.expires) {
 		return Item{}, ErrInvalid
@@ -358,13 +367,14 @@ func (s *Store) Install(ctx context.Context, token string) (Item, error) {
 	if moved {
 		os.RemoveAll(backup)
 	}
+	before := fileIDKeys(s.installed)
 	if i := s.index(id); i >= 0 {
 		s.engine.DiscardCompiled(id)
 		s.installed[i] = p
 	} else {
 		s.installed = append(s.installed, p)
 	}
-	s.changed(slices.Clone(s.installed))
+	notify = s.publishInstalled(before)
 	s.dropPreview(token)
 	return Item{Metadata: p.Metadata, InstalledAt: p.installedAt}, nil
 }
@@ -401,8 +411,9 @@ func (s *Store) List(ctx context.Context) ([]Item, error) {
 }
 
 func (s *Store) Delete(ctx context.Context, id string) error {
+	var notify func()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify(&notify)
 	i := s.index(id)
 	if i < 0 {
 		return ErrNotFound
@@ -431,8 +442,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		}
 		return err
 	}
+	before := fileIDKeys(s.installed)
 	s.installed = slices.Delete(s.installed, i, i+1)
 	s.engine.DiscardCompiled(id)
-	s.changed(slices.Clone(s.installed))
+	notify = s.publishInstalled(before)
 	return os.RemoveAll(backup)
 }

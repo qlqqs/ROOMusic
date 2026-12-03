@@ -16,12 +16,12 @@ type aiffChunk struct {
 	start, size int64
 }
 
-func parseAIFF(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseAIFF(file *os.File, readers tagReaders) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
 	}
-	observation := AudioObservation{SourceKind: "aiff_id3", Codec: "aiff", rawTags: rawTags}
+	observation := AudioObservation{SourceKind: "aiff_id3", Codec: "aiff", tagReaders: readers}
 	var foundCOMM, foundSSND bool
 	var name, author string
 	err = walkAIFFChunks(context.Background(), file, info.Size(), func(chunk aiffChunk, compressed bool) error {
@@ -58,12 +58,12 @@ func parseAIFF(file *os.File, rawTags *rawTagCollector) (AudioObservation, error
 				}
 			case "NAME":
 				name = string(bytes.TrimRight(data, "\x00"))
-				if rawTags != nil {
+				if rawTags := readers.rawTags; rawTags != nil {
 					rawTags.add(chunk.id, name)
 				}
 			case "AUTH":
 				author = string(bytes.TrimRight(data, "\x00"))
-				if rawTags != nil {
+				if rawTags := readers.rawTags; rawTags != nil {
 					rawTags.add(chunk.id, author)
 				}
 			}

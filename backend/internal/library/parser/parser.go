@@ -11,8 +11,9 @@ import (
 )
 
 type AudioObservation struct {
-	Format                  string             `json:",omitempty"`
-	ScanTags                *metadata.ScanTags `json:",omitempty"`
+	Format                  string              `json:",omitempty"`
+	FileIDs                 map[string][]string `json:",omitempty"`
+	ScanTags                *metadata.ScanTags  `json:",omitempty"`
 	Title, Artist, Album    string
 	AlbumArtist             string
 	Compilation             bool
@@ -66,7 +67,7 @@ type AudioObservation struct {
 	latinArtistTags map[int]bool
 	workTags        workTags
 	artworkFront    bool
-	rawTags         *rawTagCollector
+	tagReaders
 }
 
 const (
@@ -87,30 +88,35 @@ const (
 const maxMP3FrameSearchBytes = 64 << 10
 
 func ParseAudioFile(path string) (AudioObservation, error) {
+	return ParseAudioFileWithFileIDs(path, nil)
+}
+
+// ParseAudioFileWithFileIDs 按探测到的容器格式（含点扩展名）选择本次扫描声明的键。
+func ParseAudioFileWithFileIDs(path string, keys map[string][]string) (AudioObservation, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return AudioObservation{}, err
 	}
 	defer file.Close()
-	return ParseOpenedAudioFile(file, path)
+	return parseOpenedAudioFile(file, path, nil, keys)
 }
 
 // ParseOpenedAudioFile 从已打开的句柄解析容器和标签。name 只用于文件名推断，句柄仍由调用方关闭。
 func ParseOpenedAudioFile(file *os.File, name string) (AudioObservation, error) {
-	return parseOpenedAudioFile(file, name, nil)
+	return parseOpenedAudioFile(file, name, nil, nil)
 }
 
 // ParseOpenedAudioFileWithRawTags 额外保留文件中的原始文本标签。句柄仍由调用方关闭。
 func ParseOpenedAudioFileWithRawTags(file *os.File, name string) (AudioObservation, error) {
 	tags := rawTagCollector{tags: []RawTag{}}
-	observation, err := parseOpenedAudioFile(file, name, &tags)
+	observation, err := parseOpenedAudioFile(file, name, &tags, nil)
 	observation.RawTags = tags.tags
 	observation.RawTagsTruncated = tags.truncated
 	observation.rawTags = nil
 	return observation, err
 }
 
-func parseOpenedAudioFile(file *os.File, name string, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseOpenedAudioFile(file *os.File, name string, rawTags *rawTagCollector, keys map[string][]string) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
@@ -122,50 +128,58 @@ func parseOpenedAudioFile(file *os.File, name string, rawTags *rawTagCollector) 
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return AudioObservation{}, err
 	}
-	if rawTags != nil && streamStart > 0 && format != ".mp3" {
+	readers := tagReaders{rawTags: rawTags}
+	if len(keys[format]) > 0 {
+		readers.fileIDs = &fileIDCollector{keys: keys[format]}
+	}
+	if (rawTags != nil || readers.fileIDs != nil) && streamStart > 0 && format != ".mp3" {
 		prefix := make([]byte, streamStart)
 		if _, err := file.ReadAt(prefix, 0); err != nil {
 			return AudioObservation{}, err
 		}
-		if err := rawTags.addID3Prefix(prefix); err != nil {
+		if err := readers.addID3Prefix(prefix); err != nil {
 			return AudioObservation{}, err
 		}
 	}
-	observation, err := parseAudioFormat(file, format, streamStart, info.Size(), rawTags)
+	observation, err := parseAudioFormat(file, format, streamStart, info.Size(), readers)
 	observation.Format = format
+	if readers.fileIDs != nil {
+		observation.FileIDs = readers.fileIDs.values
+	}
 	if err == nil && rawTags != nil && !rawTags.truncated && (format == ".ape" || format == ".wv") {
 		err = readID3v1(file, info.Size(), &observation, false)
 	}
+	observation.tagReaders = tagReaders{}
 	if err == nil {
 		observation = applyFilenameFallback(name, observation)
 	}
 	return observation, err
 }
 
-func parseAudioFormat(file *os.File, extension string, streamStart, size int64, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseAudioFormat(file *os.File, extension string, streamStart, size int64, readers tagReaders) (AudioObservation, error) {
 	switch extension {
 	case ".flac":
-		return parseFLAC(io.NewSectionReader(file, streamStart, size-streamStart), rawTags)
+		return parseFLAC(io.NewSectionReader(file, streamStart, size-streamStart), readers)
 	case ".mp3":
-		return parseMP3(file, rawTags)
+		return parseMP3(file, readers)
 	case ".ogg":
-		return parseOggStream(file, false, rawTags)
+		return parseOggStream(file, false, readers)
 	case ".opus":
-		return parseOggStream(file, true, rawTags)
+		return parseOggStream(file, true, readers)
 	case ".wav":
-		return parseWAV(file, rawTags)
+		return parseWAV(file, readers)
 	case ".m4a":
-		return parseM4A(file, rawTags)
+		return parseM4A(file, readers)
 	case ".ape":
-		return parseAPE(file, rawTags)
+		return parseAPE(file, readers)
 	case ".wv":
-		return parseWavPack(file, rawTags)
+		return parseWavPack(file, readers)
 	case ".aif", ".aiff":
-		return parseAIFF(file, rawTags)
+		return parseAIFF(file, readers)
 	case ".dsf":
-		return parseDSF(file, rawTags)
+		return parseDSF(file, readers)
 	case ".dff":
-		return parseDFF(file, rawTags)
+		return parseDFF(file, readers)
 	default:
 		return AudioObservation{}, fmt.Errorf("unsupported format")
 	}

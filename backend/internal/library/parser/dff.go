@@ -10,8 +10,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/playback/dsdio"
 )
 
-func parseDFF(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
-	return parseDSDFile(file, dsdio.DFF, readDFFTags, rawTags)
+func parseDFF(file *os.File, readers tagReaders) (AudioObservation, error) {
+	return parseDSDFile(file, dsdio.DFF, readDFFTags, readers)
 }
 
 func readDFFTags(reader io.ReaderAt, _ int64, layout dsdio.Layout, observation *AudioObservation) error {

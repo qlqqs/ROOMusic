@@ -8,7 +8,7 @@ import (
 	"os"
 )
 
-func parseWAV(file *os.File, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseWAV(file *os.File, readers tagReaders) (AudioObservation, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return AudioObservation{}, err
@@ -21,8 +21,8 @@ func parseWAV(file *os.File, rawTags *rawTagCollector) (AudioObservation, error)
 	if declaredEnd < 12 || declaredEnd > info.Size() {
 		return AudioObservation{}, fmt.Errorf("truncated WAV stream")
 	}
-	o := AudioObservation{SourceKind: "wav_info", InferredFields: map[string]bool{}, Codec: "wav", rawTags: rawTags}
-	infoTags := AudioObservation{SourceKind: "wav_info", rawTags: rawTags}
+	o := AudioObservation{SourceKind: "wav_info", InferredFields: map[string]bool{}, Codec: "wav", tagReaders: readers}
+	infoTags := AudioObservation{SourceKind: "wav_info", tagReaders: readers}
 	var byteRate int
 	var foundFormat bool
 	var dataBytes int64

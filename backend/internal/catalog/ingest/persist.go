@@ -149,6 +149,9 @@ func PersistCandidateAttachments(ctx context.Context, database TxBeginner, scanI
 			if err = persistTrackIdentifiers(ctx, tx, trackID, observation.Identifiers); err != nil {
 				return "", err
 			}
+			if err = persistTrackFileIDs(ctx, tx, trackID, observation.FileIDs); err != nil {
+				return "", err
+			}
 			if _, err = tx.ExecContext(ctx, "DELETE FROM track_credits WHERE track_id=$1::uuid", trackID); err != nil {
 				return "", err
 			}

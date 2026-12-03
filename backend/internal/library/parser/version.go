@@ -1,7 +1,9 @@
 package parser
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -25,10 +27,16 @@ var formatVersions = map[string]int{
 }
 
 // CacheVersion 返回支持格式的解析版本，未知扩展名返回空串。
-func CacheVersion(extension string) string {
+func CacheVersion(extension string, keys ...string) string {
 	version, ok := formatVersions[strings.ToLower(extension)]
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("c%d.f%d", CommonVersion, version)
+	base := fmt.Sprintf("c%d.f%d", CommonVersion, version)
+	if len(keys) == 0 {
+		return base
+	}
+	keys = slices.Clone(keys)
+	slices.Sort(keys)
+	return fmt.Sprintf("%s.ids-%x", base, sha256.Sum256([]byte(strings.Join(slices.Compact(keys), "\x00"))))
 }

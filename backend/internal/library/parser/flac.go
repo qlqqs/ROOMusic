@@ -8,12 +8,12 @@ import (
 	"io"
 )
 
-func parseFLAC(stream *io.SectionReader, rawTags *rawTagCollector) (AudioObservation, error) {
+func parseFLAC(stream *io.SectionReader, readers tagReaders) (AudioObservation, error) {
 	magic := make([]byte, 4)
 	if _, err := io.ReadFull(stream, magic); err != nil || string(magic) != "fLaC" {
 		return AudioObservation{}, fmt.Errorf("invalid FLAC stream")
 	}
-	observation := AudioObservation{SourceKind: "flac_vorbis_comment", InferredFields: make(map[string]bool), Codec: "flac", rawTags: rawTags}
+	observation := AudioObservation{SourceKind: "flac_vorbis_comment", InferredFields: make(map[string]bool), Codec: "flac", tagReaders: readers}
 	lastBlock := false
 	for !lastBlock {
 		header := make([]byte, 4)
@@ -122,6 +122,9 @@ func parseVorbisComments(block []byte, observation *AudioObservation) error {
 			continue
 		}
 		tagKey, tagValue := string(key), string(value)
+		if observation.fileIDs != nil {
+			observation.fileIDs.vorbis(tagKey, tagValue)
+		}
 		if rawTags := observation.rawTags; rawTags != nil {
 			rawTags.add(tagKey, tagValue)
 		}

@@ -135,6 +135,10 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		wakeWatch(service.watch.refresh)
 	}()
 	executor := uncancelableScanExecutor{scanExecutor: execution.connection}
+	options := StartOptions{Mode: mode}
+	if service.fileIDKeys != nil {
+		options.fileIDKeys = service.fileIDKeys()
+	}
 	roots, loadError := service.loadRegisteredRoots(scanContext, executor)
 	if loadError == nil {
 		roots, loadError = scopedRoots(scanContext, executor, roots, targets)
@@ -168,7 +172,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			feedback.weight = 1
 		}
 		feedback.phase(scanContext, "reading_tags", feedback.counts[index].files)
-		if rootError := service.scanRootWithOptions(scanContext, execution.connection, scanID, root, StartOptions{Mode: mode}, feedback); rootError != nil {
+		if rootError := service.scanRootWithOptions(scanContext, execution.connection, scanID, root, options, feedback); rootError != nil {
 			outcome.Complete = false
 			service.logger.Error("scan root incomplete", "event", "library.scan.root_incomplete", "scan_run_id", scanID, "root_id", root.ID, "error", rootError)
 			if errors.Is(rootError, errStagingCleanup) {
@@ -355,7 +359,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	executor := uncancelableScanExecutor{connection}
 	stats := &incrementalStats{}
 	defer service.logIncrementalSummary(scanID, root.ID, options.Mode, stats)
-	cache := &parseCache{service: service, executor: executor, scanID: scanID, rootID: root.ID, mode: options.Mode, stats: stats}
+	cache := &parseCache{service: service, executor: executor, scanID: scanID, rootID: root.ID, mode: options.Mode, stats: stats, fileIDKeys: options.fileIDKeys}
 	feedback := feedbackArg(feedbacks)
 	// 遍历前必须清理同一扫描重试留下的旧行，否则旧 observation 会混入本次候选。
 	if err := ingest.ClearStagedObservations(ctx, executor, scanID, root.ID); err != nil {
@@ -633,7 +637,7 @@ func cueTrackCanBeStaged(track parser.CueTrack) bool {
 	return track.ReferenceStatus == "present" && track.IndexPresent
 }
 
-func buildPhysicalSourceObservation(observation parser.AudioObservation, relativePath string) ingest.SourceObservation {
+func buildPhysicalSourceObservation(observation parser.AudioObservation, relativePath string, fileIDKeys ...string) ingest.SourceObservation {
 	// 播放按既有 MP3 物理格式键分派，标签版本记在逐字段观察。
 	sourceKind := observation.SourceKind
 	if sourceKind == "mp3_id3v1" {
@@ -648,7 +652,7 @@ func buildPhysicalSourceObservation(observation parser.AudioObservation, relativ
 		SourceType: observation.SourceType, MediaType: observation.MediaType, MediumTitle: observation.MediumTitle,
 		Country: observation.Country, Status: observation.Status, Language: observation.Language, Script: observation.Script,
 		AlbumTypes: albumTypes, Genres: append([]string(nil), observation.Genres...),
-		Identifiers: observation.Identifiers, CatalogNumber: observation.Catalog,
+		Identifiers: observation.Identifiers, FileIDs: observation.FileIDs, CatalogNumber: observation.Catalog,
 		Work: observation.Work, MovementName: observation.MovementName, MovementNumber: observation.MovementNumber,
 		Edition: observation.Edition, Label: observation.Label, Barcode: observation.Barcode, Year: observation.Year,
 		TrackNumber: observation.TrackNumber, DiscNumber: observation.DiscNumber, VinylSide: observation.VinylSide,
@@ -657,7 +661,7 @@ func buildPhysicalSourceObservation(observation parser.AudioObservation, relativ
 		DurationSeconds: observation.DurationSeconds, Codec: observation.Codec, Compilation: observation.Compilation,
 		BitDepth: observation.BitDepth, SampleRate: observation.SampleRate, Channels: observation.Channels, Bitrate: observation.Bitrate,
 		Artwork: observation.Artwork, ArtworkMIME: observation.ArtworkMIME, ArtworkRelativePath: relativePath,
-		ParserVersion:     parser.CacheVersion(observation.Format),
+		ParserVersion:     parser.CacheVersion(observation.Format, fileIDKeys...),
 		Credits:           append([]metadata.Credit(nil), observation.Credits...),
 		ArtistTagEvidence: append([]metadata.ArtistTagEvidence(nil), observation.ArtistTagEvidence...),
 		Lyrics:            observation.Lyrics, LyricsSource: observation.LyricsSource, ContentFingerprint: observation.ContentFingerprint,
@@ -681,7 +685,7 @@ func isCueCatalogBarcode(value string) bool {
 	return sum%10 == 0
 }
 
-func buildCueVirtualObservation(parent parser.AudioObservation, document parser.CueDocument, cue parser.CueTrack, sheetRelativePath string) ingest.SourceObservation {
+func buildCueVirtualObservation(parent parser.AudioObservation, document parser.CueDocument, cue parser.CueTrack, sheetRelativePath string, fileIDKeys ...string) ingest.SourceObservation {
 	observation := parent
 	observation.InferredFields = cloneBoolMap(parent.InferredFields)
 	observation.SourceKind = "cue_virtual"
@@ -773,6 +777,7 @@ func buildCueVirtualObservation(parent parser.AudioObservation, document parser.
 		Format: observation.Format, ScanTags: observation.ScanTags,
 		LegacyText:            observation.LegacyText,
 		Identifiers:           identifiers,
+		FileIDs:               parent.FileIDs,
 		RelativePath:          virtualPath,
 		Directory:             ingest.DirectoryOf(sheetRelativePath),
 		Title:                 observation.Title,
@@ -818,7 +823,7 @@ func buildCueVirtualObservation(parent parser.AudioObservation, document parser.
 		Artwork:               parent.Artwork,
 		ArtworkMIME:           parent.ArtworkMIME,
 		ArtworkRelativePath:   parentRelative,
-		ParserVersion:         parser.CacheVersion(parent.Format),
+		ParserVersion:         parser.CacheVersion(parent.Format, fileIDKeys...),
 		ContentFingerprint:    parent.ContentFingerprint,
 		ArtistTagEvidence:     cueArtistTagEvidence(parent, document, cue, fieldSources),
 	}

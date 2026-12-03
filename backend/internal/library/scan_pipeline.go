@@ -225,7 +225,7 @@ func (pipeline *scanPipeline) submit(slot scanSlot) error {
 					if audio.waitUntil = pipeline.youngUntil(audio.relative, audio.info); !audio.waitUntil.IsZero() {
 						continue
 					}
-					audio.observation, audio.err = parser.ParseAudioFile(audio.path)
+					audio.observation, audio.err = parser.ParseAudioFileWithFileIDs(audio.path, pipeline.cache.fileIDKeys)
 					if err := checkReadTime(audio.path, audio.info); err != nil {
 						audio.err = err
 					}
@@ -281,7 +281,7 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 			if audio.externalLyrics != "" {
 				parser.ApplyExternalLyrics(&audio.observation, audio.externalLyrics)
 			}
-			observation := buildPhysicalSourceObservation(audio.observation, slot.relative)
+			observation := buildPhysicalSourceObservation(audio.observation, slot.relative, pipeline.cache.fileIDKeys[audio.observation.Format]...)
 			observation.ArtworkDeferred = audio.deferred()
 			observation.SourceSize, observation.SourceModifiedAt = audio.info.Size(), audio.info.ModTime()
 			if observation.Directory == "" && observation.InferredFields["album"] {
@@ -445,7 +445,7 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 		if !ok {
 			continue
 		}
-		observation := buildCueVirtualObservation(audio.observation, document, cue, slot.relative)
+		observation := buildCueVirtualObservation(audio.observation, document, cue, slot.relative, pipeline.cache.fileIDKeys[audio.observation.Format]...)
 		observation.ArtworkDeferred = audio.deferred()
 		observation.SourceSize, observation.SourceModifiedAt = audio.info.Size(), audio.info.ModTime()
 		if err := pipeline.stage(slot.relative, observation, "无法暂存 CUE 观察"); err != nil {

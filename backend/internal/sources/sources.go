@@ -23,6 +23,7 @@ const (
 	ArtistBioLookup   Capability = "artist_bio"
 	TrackSearch       Capability = "track_search"
 	AlbumSearch       Capability = "album_search"
+	FileIDLookup      Capability = "file_id_lookup"
 	AlbumTracks       Capability = "album_tracks"
 )
 

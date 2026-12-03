@@ -52,6 +52,7 @@ type parseCache struct {
 	directory            string
 	loaded, overflow     bool
 	entries              map[string]parseCacheEntry
+	fileIDKeys           map[string][]string
 	seen                 []string
 }
 
@@ -134,7 +135,7 @@ func (cache *parseCache) lookupObservation(ctx context.Context, audio *scanAudio
 		cache.warn("decode")
 		return false
 	}
-	if observation.Format == "" || parser.CacheVersion(observation.Format) != entry.version {
+	if observation.Format == "" || parser.CacheVersion(observation.Format, cache.fileIDKeys[observation.Format]...) != entry.version {
 		return false
 	}
 	observation.Artwork = nil
@@ -159,7 +160,7 @@ func (cache *parseCache) applyAudio(ctx context.Context, audio scanAudio) {
 		cache.write(ctx, audio, unknownFormatCacheVersion, []byte("{}"))
 		return
 	}
-	version := parser.CacheVersion(audio.observation.Format)
+	version := parser.CacheVersion(audio.observation.Format, cache.fileIDKeys[audio.observation.Format]...)
 	if audio.err != nil || version == "" {
 		return
 	}

@@ -29,6 +29,8 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *plugins.Store) {
 			r.Body = http.MaxBytesReader(w, r.Body, plugins.MaxPackage+(64<<10))
 			out, err := fn(r)
 			switch {
+			case errors.Is(err, plugins.ErrInvalidManifest):
+				httpserver.WriteError(w, r, 400, "invalid_manifest", err.Error())
 			case errors.Is(err, plugins.ErrInvalid):
 				httpserver.WriteError(w, r, 400, "invalid_plugin", err.Error())
 			case errors.Is(err, plugins.ErrNotFound):

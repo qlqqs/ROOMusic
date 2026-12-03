@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -23,9 +24,29 @@ func (p *Source) SearchAlbums(ctx context.Context, q sources.AlbumQuery) (source
 		return sources.AlbumSearchResult{}, sources.ErrNotFound
 	}
 	q.Limit = &limit
+	return p.albumCandidates(ctx, sources.AlbumSearch, q, limit)
+}
+
+var errNoFileIDMatch = errors.New("文件编号未命中")
+
+func (p *Source) LookupFileID(ctx context.Context, q sources.FileIDQuery) (sources.AlbumSearchResult, error) {
+	if !slices.Contains(p.Capabilities, sources.FileIDLookup) {
+		return sources.AlbumSearchResult{}, sources.ErrUnavailable
+	}
+	if !label(q.Key, 64) || strings.TrimSpace(q.Value) == "" || len(q.Value) > 256 {
+		return sources.AlbumSearchResult{}, sources.ErrInvalidQuery
+	}
+	result, err := p.albumCandidates(ctx, sources.FileIDLookup, q, 50)
+	if errors.Is(err, errNoFileIDMatch) {
+		return sources.AlbumSearchResult{Items: []sources.AlbumCandidate{}}, nil
+	}
+	return result, err
+}
+
+func (p *Source) albumCandidates(ctx context.Context, capability sources.Capability, query any, limit int) (sources.AlbumSearchResult, error) {
 	var result sources.AlbumSearchResult
-	err := p.callDecoded(ctx, string(sources.AlbumSearch), q, func(raw []byte) bool {
-		header, items, ok := decodeSearch(p, raw, limit, (*trackDecoder).albumCandidate)
+	err := p.callDecoded(ctx, string(capability), query, func(raw []byte) bool {
+		header, items, ok := decodeSearch(p, raw, limit, capability == sources.FileIDLookup, (*trackDecoder).albumCandidate)
 		result = sources.AlbumSearchResult{Total: header.total, TotalKnown: header.totalKnown, Complete: header.complete, Items: items}
 		return ok
 	})
