@@ -1,9 +1,9 @@
-import { AudioLines, BarChart3, DatabaseBackup, Globe, History, Info, LibraryBig, MonitorSmartphone, Speaker, UserRound, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, BarChart3, DatabaseBackup, Globe, History, Info, LibraryBig, MonitorSmartphone, Puzzle, Speaker, UserRound, Users, type LucideIcon } from "lucide-react";
 import { StewardIcon } from "../shell/nav-items";
 import type { UserRole } from "../../features/auth";
 
 export type SettingsSection = {
-  to: "/settings/account" | "/settings/playback" | "/settings/agent" | "/settings/library" | "/settings/members" | "/settings/operations" | "/settings/backups" | "/settings/devices" | "/settings/network" | "/settings/clients" | "/settings/insights" | "/settings/about";
+  to: "/settings/account" | "/settings/playback" | "/settings/agent" | "/settings/library" | "/settings/plugins" | "/settings/members" | "/settings/operations" | "/settings/backups" | "/settings/devices" | "/settings/network" | "/settings/clients" | "/settings/insights" | "/settings/about";
   label: string;
   icon: LucideIcon;
   /** 只有管理员看到；页面仍由路由里的 AdminGate 把关，后端也独立鉴权，这里只决定显示。 */
@@ -20,6 +20,7 @@ export const settingsSections: readonly SettingsSection[] = [
   { to: "/settings/agent", label: "Agent", icon: StewardIcon, adminOnly: false },
   { to: "/settings/about", label: "关于", icon: Info, adminOnly: false },
   { to: "/settings/library", label: "曲库", icon: LibraryBig, adminOnly: true, group: "管理", wide: true },
+  { to: "/settings/plugins", label: "插件", icon: Puzzle, adminOnly: true, group: "管理" },
   { to: "/settings/members", label: "成员", icon: Users, adminOnly: true, group: "管理" },
   { to: "/settings/devices", label: "局域网设备", icon: Speaker, adminOnly: true, group: "管理" },
   { to: "/settings/network", label: "网络", icon: Globe, adminOnly: true, group: "管理" },

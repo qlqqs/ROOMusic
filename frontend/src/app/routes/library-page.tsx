@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, PluginsSection, RedoRunRow, SourceOrderSection, SuppressionsSection, useCurationSettings } from "../../features/curation";
+import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, RedoRunRow, SourceOrderSection, SuppressionsSection, useCurationSettings } from "../../features/curation";
 import { useViewerScope } from "../../features/auth";
 import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows, ScanScheduleControl, UploadTab } from "../../features/library";
 import { useStewardModels } from "../../features/steward";
@@ -78,7 +78,6 @@ function SourcesTab() {
     <>
       <CurationSourcesSection settings={settings.data} refresh={refresh} />
       <SourceOrderSection />
-      <PluginsSection />
     </>
   );
 }

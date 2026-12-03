@@ -22,7 +22,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 }
 ```
 
-插件标识匹配 `[a-z0-9-]{3,40}`，上游标识匹配 `[a-z0-9-]{1,40}`，密钥名称匹配 `[a-z_]{1,32}`。每个标识在对应列表内唯一。`base_url` 是 HTTP(S) 基础地址，可带目录前缀。请求间隔以毫秒计，允许 0 至 86400000。`inject.in` 支持 `header` 和 `query`。密钥值由管理员在源设置中填写。
+插件标识匹配 `[a-z0-9-]{3,40}`，上游标识匹配 `[a-z0-9-]{1,40}`，密钥名称匹配 `[a-z_]{1,32}`。每个标识在对应列表内唯一。`base_url` 是 HTTP(S) 基础地址，可带目录前缀。请求间隔以毫秒计，允许 0 至 86400000。`inject.in` 支持 `header` 和 `query`。密钥值由管理员在设置 › 插件里填写。
 
 用仓库固定的 Go 工具链构建 WASI reactor，导出函数使用 `//go:wasmexport`。在示例目录内构建时，使用 `GOOS=wasip1 GOARCH=wasm mise exec -- go build -buildmode=c-shared -o plugin.wasm .`。打包命令为 `python3 -m zipfile -c plugin.zip manifest.json plugin.wasm`。
 

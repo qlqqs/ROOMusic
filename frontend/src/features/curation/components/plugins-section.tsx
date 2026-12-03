@@ -1,26 +1,60 @@
+import { useNavigate } from "@tanstack/react-router";
 import { MoreHorizontal, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 import { failureOf } from "../../../shared/api";
-import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, useMutationToast } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, useMutationToast, type MenuAction } from "../../../shared/ui";
+import type { CurationSourceDTO } from "../api/decoders";
 import type { InstalledPluginDTO, PluginPreviewDTO } from "../api/plugins";
-import { capabilitiesText, writesOwnChanges } from "../curation-text";
+import { capabilitiesText, sourceInactiveText, writesOwnChanges } from "../curation-text";
+import { useCurationSettings, useCurationSources, useSetCurationSource, useSetCurationSourceKey } from "../hooks/use-curation";
 import { useDeletePlugin, useInstallPlugin, usePlugins, usePreviewPlugin } from "../hooks/use-plugins";
+import { sourcesGroupNote, useProviderRevert } from "./provider-revert";
+import { keyLabel, SourceKeyRow } from "./source-key-row";
+import sectionStyles from "./curation-sections.module.css";
 import styles from "./plugins-section.module.css";
 
-function pluginDescription(plugin: InstalledPluginDTO): string {
-  if (plugin.disabled_reason === "invalid_manifest") return "清单无效，已停用；请重新上传";
-  const parts = [`${plugin.manifest.version}`, plugin.manifest.author === "" ? null : plugin.manifest.author, capabilitiesText(plugin)];
-  if (plugin.disabled_reason === "hash_changed") parts.push("插件文件被改动过，已停用；重新上传确认后才能再用");
-  if (plugin.dropped_items !== undefined) parts.push(`最近一次搜索丢掉 ${plugin.dropped_items.count} 条格式不对的结果（${plugin.dropped_items.first_reason}）`);
-  return parts.filter((part) => part !== null).join(" · ");
+const disabledText: Record<NonNullable<InstalledPluginDTO["disabled_reason"]>, string> = {
+  invalid_manifest: "清单无效，已停用；请重新上传。",
+  hash_changed: "插件文件被改动过，已停用；重新上传确认后才能再用。",
+};
+
+/**
+ * 一个插件的说明：版本、作者与它提供什么；它会访问的地址；不能用的原因另起一行（停用原因、源自己的原因，关着不写）；最近一次搜索丢掉的结果。
+ * 清单无效时版本与作者是占位，不显示。
+ */
+function PluginDescription({ plugin, source }: { plugin: InstalledPluginDTO; source: CurationSourceDTO | undefined }) {
+  const invalid = plugin.disabled_reason === "invalid_manifest";
+  const facts = invalid ? [] : [plugin.manifest.version, plugin.manifest.author === "" ? null : plugin.manifest.author, capabilitiesText(plugin)];
+  const upstreams = source?.upstreams ?? [];
+  const reason = plugin.disabled_reason !== undefined ? disabledText[plugin.disabled_reason] : source === undefined || source.inactive_reason === "source_disabled" ? null : sourceInactiveText(source.inactive_reason);
+  return (
+    <>
+      {facts.length === 0 ? null : <span className={styles.line}>{facts.filter((part) => part !== null).join(" · ")}</span>}
+      {upstreams.length === 0 ? null : <span className={`${styles.line} ${styles.address}`}>访问 {upstreams.join("、")}</span>}
+      {reason === null ? null : <span className={sectionStyles.reason}>{reason}</span>}
+      {plugin.dropped_items === undefined ? null : (
+        <span className={styles.line}>
+          最近一次搜索丢掉 {plugin.dropped_items.count} 条格式不对的结果（{plugin.dropped_items.first_reason}）
+        </span>
+      )}
+    </>
+  );
 }
 
 /**
- * 插件（管理员，M8，ADR 0007）：上传 zip 包 → 看清它会提供什么、访问哪些地址、要哪些密钥 → 确认安装。
- * 装好的插件默认不启用，在“外部源”里像内置来源一样打开、填密钥、撤销它的修改。插件在沙箱里运行，只能访问它声明的地址。
+ * 插件（管理员，M8，ADR 0007；设置 › 插件）：一个插件的事都在这里做完。上传 zip 包 → 看清它会提供什么、访问哪些地址、要哪些密钥 → 确认安装；
+ * 装好的插件默认不启用，每行的开关即改即存（插件就是一个外部源，开关与密钥走外部源的接口），开着时下面列它的密钥；
+ * 行尾菜单查看、撤销来自它的自动修改，最后是删除。被停用的插件（文件改动过、清单无效）开关打不开，要重新上传确认。
+ * 插件在沙箱里运行，只能访问它声明的地址。来源先后仍在曲库 › 外部来源，与内置来源一起排。
  */
-export function PluginsSection() {
+export function PluginsSection({ refresh }: { refresh: () => void }) {
   const plugins = usePlugins();
+  const sources = useCurationSources();
+  const settings = useCurationSettings();
+  const setSource = useSetCurationSource();
+  const setKey = useSetCurationSourceKey();
+  const revert = useProviderRevert(refresh);
+  const navigate = useNavigate();
   const preview = usePreviewPlugin();
   const previewFailure = failureOf(preview.error);
   useMutationToast(preview, {
@@ -32,15 +66,63 @@ export function PluginsSection() {
   const remove = useDeletePlugin();
   const fileInput = useRef<HTMLInputElement>(null);
   const [deleting, setDeleting] = useState<InstalledPluginDTO | null>(null);
+  const note = sourcesGroupNote(settings.data, "插件");
 
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (file !== undefined) preview.mutate(file);
   }
+
+  function row(plugin: InstalledPluginDTO) {
+    const source = sources.data?.items.find(({ id }) => id === `plugin:${plugin.manifest.id}`);
+    const name = plugin.manifest.name;
+    const checked = source === undefined ? false : setSource.isPending && setSource.variables.id === source.id ? setSource.variables.enabled : source.enabled;
+    const actions: MenuAction[] = [];
+    if (source !== undefined && writesOwnChanges(plugin)) {
+      actions.push(
+        { id: "view", label: `查看来自 ${name} 的改动`, onSelect: () => void navigate({ to: "/settings/operations", search: { provider: source.id } }) },
+        { id: "revert", label: `撤销来自 ${name} 的全部自动修改`, danger: true, onSelect: () => revert.ask(source) },
+      );
+    }
+    actions.push({ id: "delete", label: `删除 ${name}`, danger: true, onSelect: () => setDeleting(plugin) });
+    return (
+      <div key={plugin.manifest.id} className={sectionStyles.sourceCell}>
+        <SettingRow label={name} description={<PluginDescription plugin={plugin} source={source} />}>
+          {({ controlId, descriptionId }) => (
+            <span className={styles.rowEnd}>
+              {plugin.disabled_reason !== undefined ? <StatusTag>需要重新确认</StatusTag> : null}
+              {source === undefined ? null : (
+                <Switch
+                  id={controlId}
+                  aria-describedby={descriptionId}
+                  checked={checked}
+                  disabled={setSource.isPending || (plugin.disabled_reason !== undefined && !checked)}
+                  onChange={(enabled) => setSource.mutate({ id: source.id, enabled })}
+                />
+              )}
+              <MenuButton label={`${name} 的更多操作`} iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
+            </span>
+          )}
+        </SettingRow>
+        {source !== undefined && checked
+          ? source.keys?.map((sourceKey) => (
+              <SourceKeyRow
+                key={sourceKey.name}
+                source={source}
+                sourceKey={sourceKey}
+                busy={setKey.isPending && setKey.variables.id === source.id && setKey.variables.name === sourceKey.name}
+                onSave={(key, done) => setKey.mutate({ id: source.id, name: sourceKey.name, key }, { onSuccess: done })}
+              />
+            ))
+          : null}
+      </div>
+    );
+  }
+
   return (
     <SettingsGroup
-      title="插件"
+      title="已安装"
       action={
         <>
           <input ref={fileInput} type="file" accept=".zip,application/zip" className={styles.file} tabIndex={-1} aria-hidden="true" onChange={choose} />
@@ -51,6 +133,9 @@ export function PluginsSection() {
       }
       footer={
         <>
+          {setSource.isError ? <FailureNotice error={setSource.error} context="write" title="插件的开关没有改成" /> : null}
+          {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={`${keyLabel(setKey.variables.id, setKey.variables.name)}没有${setKey.variables.key === null ? "清除" : "保存"}`} /> : null}
+          {revert.result}
         </>
       }
     >
@@ -59,21 +144,12 @@ export function PluginsSection() {
           items.length === 0 ? (
             <p className={styles.empty}>还没有安装插件。数据源插件可提供曲目搜索、封面、歌词和艺人资料。插件在沙箱里运行，只能访问自己声明的地址。</p>
           ) : (
-            items.map((plugin) => (
-              <SettingRow key={plugin.manifest.id} label={plugin.manifest.name} description={pluginDescription(plugin)}>
-                {() => (
-                  <span className={styles.rowEnd}>
-                    {plugin.disabled_reason !== undefined ? <StatusTag>需要重新确认</StatusTag> : plugin.enabled ? <StatusTag>已启用</StatusTag> : null}
-                    <MenuButton
-                      label={`${plugin.manifest.name} 的更多操作`}
-                      iconOnly
-                      icon={<MoreHorizontal size={18} />}
-                      actions={[{ id: "delete", label: `删除 ${plugin.manifest.name}`, danger: true, onSelect: () => setDeleting(plugin) }]}
-                    />
-                  </span>
-                )}
-              </SettingRow>
-            ))
+            <>
+              {note === null ? null : <p className={sectionStyles.groupNote}>{note}</p>}
+              <div className={styles.list} data-settings-flush="">
+                {items.map(row)}
+              </div>
+            </>
           )
         }
       </QueryContent>
@@ -92,8 +168,9 @@ export function PluginsSection() {
           if (deleting !== null) remove.mutate(deleting.manifest.id, { onSuccess: () => setDeleting(null) });
         }}
       >
-        <p>插件会停用并删除。{deleting !== null && writesOwnChanges(deleting) ? "它已经补上的内容不会自动去掉；需要时先在“外部源”里撤销来自它的全部自动修改。" : null}</p>
+        <p>插件会停用并删除。{deleting !== null && writesOwnChanges(deleting) ? "它已经补上的内容不会自动去掉；需要时先在它的菜单里撤销来自它的全部自动修改。" : null}</p>
       </ConfirmDialog>
+      {revert.dialog}
     </SettingsGroup>
   );
 }
@@ -121,7 +198,7 @@ function InstallDialog({ preview, onClose }: { preview: PluginPreviewDTO; onClos
         <dt>会访问</dt>
         <dd>
           {manifest.upstreams.length === 0 ? "不访问任何地址" : (
-            <ul className={styles.list}>
+            <ul className={styles.addresses}>
               {manifest.upstreams.map((upstream) => (
                 <li key={upstream.id} className={styles.address}>{upstream.base_url}</li>
               ))}
@@ -133,7 +210,7 @@ function InstallDialog({ preview, onClose }: { preview: PluginPreviewDTO; onClos
         <dt>文件指纹</dt>
         <dd className={styles.address}>{preview.sha256.slice(0, 12)}</dd>
       </dl>
-      <p className={styles.note}>插件由第三方编写。安装后默认不启用，在“外部源”里打开它才会使用；密钥由服务器代为附在请求上，插件读不到。</p>
+      <p className={styles.note}>插件由第三方编写。安装后默认不启用，在插件列表里打开它才会使用；密钥由服务器代为附在请求上，插件读不到。</p>
     </ConfirmDialog>
   );
 }

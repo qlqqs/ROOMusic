@@ -52,7 +52,7 @@ export function previewPlugin(file: File, onProgress?: (fraction: number) => voi
   return apiUpload({ path: `${BASE}/preview`, form, ...(onProgress === undefined ? {} : { onProgress }) }, decodePluginPreview);
 }
 
-/** 确认安装预检过的包（默认不启用；启用在“外部源”里打开它的开关）。 */
+/** 确认安装预检过的包（默认不启用；在设置 › 插件里打开它的开关）。 */
 export function installPlugin(previewToken: string): Promise<ApiResponse<InstalledPluginDTO>> {
   return apiRequest({ method: "POST", path: BASE, body: { preview_token: previewToken } }, decodeInstalledPlugin);
 }

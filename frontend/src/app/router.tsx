@@ -42,6 +42,7 @@ const MatchesPage = lazyRouteComponent(() => import("./routes/matches-page"), "M
 const PlaybackSettingsPage = lazyRouteComponent(() => import("./routes/playback-settings-page"), "PlaybackSettingsPage");
 const AgentSettingsPage = lazyRouteComponent(() => import("./routes/agent-settings-page"), "AgentSettingsPage");
 const LibraryPage = lazyRouteComponent(() => import("./routes/library-page"), "LibraryPage");
+const PluginsPage = lazyRouteComponent(() => import("./routes/plugins-page"), "PluginsPage");
 const ScanDetail = lazyRouteComponent(() => import("../features/library"), "ScanDetail");
 const MembersPage = lazyRouteComponent(() => import("./routes/members-page"), "MembersPage");
 const OperationsPage = lazyRouteComponent(() => import("./routes/operations-page"), "OperationsPage");
@@ -506,6 +507,18 @@ const scanDetailRoute = createRoute({
   component: ScanDetailRoute,
 });
 
+function PluginsRoute() {
+  return (
+    <AdminGate>
+      <LazyPage>
+        <PluginsPage />
+      </LazyPage>
+    </AdminGate>
+  );
+}
+
+const pluginsRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/plugins", component: PluginsRoute });
+
 function MembersRoute() {
   return (
     <AdminGate>
@@ -637,7 +650,7 @@ const routeTree = rootRoute.addChildren([
     artistCandidatesRoute,
     stewardRoute,
     stewardConversationRoute,
-    settingsRoute.addChildren([settingsIndexRoute, accountRoute, playbackSettingsRoute, agentSettingsRoute, libraryRoute, scanDetailRoute, membersRoute, curationRoute, operationsRoute, backupsRoute, lanDevicesRoute, networkRoute, clientsRoute, insightsRoute, aboutRoute]),
+    settingsRoute.addChildren([settingsIndexRoute, accountRoute, playbackSettingsRoute, agentSettingsRoute, libraryRoute, scanDetailRoute, pluginsRoute, membersRoute, curationRoute, operationsRoute, backupsRoute, lanDevicesRoute, networkRoute, clientsRoute, insightsRoute, aboutRoute]),
     notFoundRoute,
   ]),
 ]);
