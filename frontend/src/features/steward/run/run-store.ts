@@ -1,7 +1,7 @@
-import { failureOf, type ApiFailure } from "../../../shared/api";
+import { failureOf, isHttpFailure, type ApiFailure } from "../../../shared/api";
 import { SseParser } from "../../../shared/lib/sse";
 import { decodeRunEvent, type PlanDTO, type RunEndDTO, type RunEvent } from "../api/decoders";
-import { cancelConversation, openDecision, openEvents, openReview, openRun, type PlanDecisionBody } from "../api/endpoints";
+import { cancelConversation, openDecision, openEvents, openReview, openRun, queueMessage, withdrawQueuedMessage, type PlanDecisionBody } from "../api/endpoints";
 import type { StewardRequestContext } from "../context/context";
 import { applyRunEvent, emptyRunView, isNewEvent, type RunView, type StepItem } from "./reduce";
 
@@ -61,6 +61,11 @@ type RunCallbacks = {
    * 调用方据此清掉“审查中”（C7）。
    */
   onEnd?: () => void;
+  /**
+   * 运行中插话没有并入（运行因停止、出错、上限、等确认或等回答而结束；或流断了、最后没接上时本地还有待并入的）：
+   * 带上这些插话的文字（按发出顺序），调用方把它们放回输入框并提示。
+   */
+  onReturned?: (texts: string[]) => void;
 };
 
 export type StartRunParams = RunCallbacks & {
@@ -89,6 +94,12 @@ export type AttachRunParams = RunCallbacks & {
 /** 流是否开起来了：没开起来时带失败原因（调用方据此把草稿放回输入框）；同一会话已有运行时 failure 为 null。 */
 export type StartResult = { started: true } | { started: false; failure: ApiFailure | null };
 
+/** 插话的结果：not_running 是服务端已经没有进行中的运行（回答刚好结束），调用方等这边收尾完再按普通消息发。 */
+export type QueueResult = { kind: "queued" } | { kind: "not_running" } | { kind: "failed"; error: unknown };
+
+/** 撤回的结果：withdrawn 带上撤回的文字（调用方放回输入框）；accepted 是已经并入、撤不回了；gone 是已经不在队列里（未送达时由 onReturned 放回）。 */
+export type WithdrawResult = { kind: "withdrawn"; text: string | null } | { kind: "accepted" } | { kind: "gone" } | { kind: "failed"; error: unknown };
+
 export type RunStore = {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => RunSnapshot;
@@ -96,6 +107,12 @@ export type RunStore = {
   /** 接回一次不是本页发起的运行；已有这次运行或它已经接不回来时返回 false。 */
   attachRun: (params: AttachRunParams) => boolean;
   stopRun: (conversationId: string) => void;
+  /** 运行中插话：放进这次运行的待并入队列。 */
+  queue: (conversationId: string, text: string, context: StewardRequestContext | null) => Promise<QueueResult>;
+  /** 撤回一条还没并入的插话。 */
+  withdraw: (conversationId: string, queuedId: string) => Promise<WithdrawResult>;
+  /** 这个会话本页的运行收尾完（重读完、从 store 移除）之后完成；没有运行时马上完成。 */
+  whenSettled: (conversationId: string) => Promise<void>;
   reset: () => void;
 };
 
@@ -203,12 +220,16 @@ export function createRunStore({ reconnectDelays = RECONNECT_DELAYS }: { reconne
           const run = snapshot.runs.get(conversationId);
           if (run === undefined || !isNewEvent(run.lastSeq, event)) continue;
           received = true;
+          // 没有并入的插话：先按队列里的顺序取出文字，归并后它们就不在队列里了。
+          const ids = event.type === "input_returned" ? new Set(event.queued_ids) : null;
+          const returned = ids === null ? [] : run.view.queued.filter((entry) => ids.has(entry.id)).map((entry) => entry.text);
           const applied = event;
           setRun(conversationId, (current) => ({ ...current, view: applyRunEvent(current.view, applied), lastSeq: applied.seq ?? current.lastSeq, reconnecting: false }));
           if (event.type === "done") done = event.end;
           if (event.type === "plan") callbacks.onPlan?.(event.plan);
           if (event.type === "review_started" || event.type === "review_finished") callbacks.onReview?.(event);
           if (event.type === "history_gap") callbacks.onGap?.();
+          if (returned.length > 0) callbacks.onReturned?.(returned);
           if (event.type === "tool_finished") {
             const callId = event.tool_finished.call_id;
             const item = snapshot.runs.get(conversationId)?.view.items.find((entry) => entry.callId === callId);
@@ -227,7 +248,10 @@ export function createRunStore({ reconnectDelays = RECONNECT_DELAYS }: { reconne
   async function finish(conversationId: string, end: RunEnd | null, live: () => boolean, callbacks: RunCallbacks) {
     callbacks.onEnd?.();
     controllers.delete(conversationId);
-    setRun(conversationId, (run) => ({ ...run, phase: "settling", reconnecting: false }));
+    // 服务端在 done 之前退回没并入的插话；流断了、最后没接上时本地还记着的也当作没有送达。
+    const left = snapshot.runs.get(conversationId)?.view.queued ?? [];
+    setRun(conversationId, (run) => ({ ...run, phase: "settling", reconnecting: false, view: { ...run.view, queued: [] } }));
+    if (left.length > 0) callbacks.onReturned?.(left.map((entry) => entry.text));
     if (end !== null) setEnd(conversationId, end);
     await callbacks.refresh().catch(() => undefined);
     if (live()) setRun(conversationId, null);
@@ -339,6 +363,51 @@ export function createRunStore({ reconnectDelays = RECONNECT_DELAYS }: { reconne
     }, resume);
   }
 
+  async function queue(conversationId: string, text: string, context: StewardRequestContext | null): Promise<QueueResult> {
+    const current = epoch;
+    try {
+      const { data: queued } = await queueMessage(conversationId, { text, context });
+      // 事件可能比响应晚到：先按响应放进队列，事件来了不重复。
+      if (current === epoch) setRun(conversationId, (run) => ({ ...run, view: applyRunEvent(run.view, { type: "input_queued", queued }) }));
+      return { kind: "queued" };
+    } catch (error) {
+      return isHttpFailure(failureOf(error), 409, "not_running") ? { kind: "not_running" } : { kind: "failed", error };
+    }
+  }
+
+  async function withdraw(conversationId: string, queuedId: string): Promise<WithdrawResult> {
+    const text = snapshot.runs.get(conversationId)?.view.queued.find((entry) => entry.id === queuedId)?.text ?? null;
+    const current = epoch;
+    const drop = () => {
+      if (current === epoch) setRun(conversationId, (run) => ({ ...run, view: applyRunEvent(run.view, { type: "input_withdrawn", queued_id: queuedId }) }));
+    };
+    try {
+      await withdrawQueuedMessage(conversationId, queuedId);
+    } catch (error) {
+      const failure = failureOf(error);
+      if (isHttpFailure(failure, 409, "already_accepted")) return { kind: "accepted" };
+      if (isHttpFailure(failure, 404)) {
+        drop();
+        return { kind: "gone" };
+      }
+      return { kind: "failed", error };
+    }
+    drop();
+    return { kind: "withdrawn", text };
+  }
+
+  function whenSettled(conversationId: string): Promise<void> {
+    if (!snapshot.runs.has(conversationId)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const listener = () => {
+        if (snapshot.runs.has(conversationId)) return;
+        listeners.delete(listener);
+        resolve();
+      };
+      listeners.add(listener);
+    });
+  }
+
   /** 登出或换用户：中止所有运行（含正在接回的连接）并清空。 */
   function reset(): void {
     epoch += 1;
@@ -356,6 +425,9 @@ export function createRunStore({ reconnectDelays = RECONNECT_DELAYS }: { reconne
     startRun,
     attachRun,
     stopRun,
+    queue,
+    withdraw,
+    whenSettled,
     reset,
   };
 }
@@ -367,5 +439,8 @@ export const getRunSnapshot = store.getSnapshot;
 export const startRun = store.startRun;
 export const attachRun = store.attachRun;
 export const stopRun = store.stopRun;
+export const queueRunMessage = store.queue;
+export const withdrawRunMessage = store.withdraw;
+export const whenRunSettled = store.whenSettled;
 /** 登出或换用户：中止所有运行并清空。 */
 export const resetRuns = store.reset;

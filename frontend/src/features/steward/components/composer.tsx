@@ -6,8 +6,10 @@ type ComposerProps = {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
-  /** 正在回答：发送换成停止。 */
+  /** 正在回答：显示停止键。 */
   running: boolean;
+  /** 正在回答时也能发送（运行中插话）：停止键旁边保留发送键，读屏名是“插话”。 */
+  queueable?: boolean;
   /** 不能发送（正在别处回答、正在创建会话等）；仍可输入。 */
   sendDisabled: boolean;
   onSend: () => void;
@@ -29,10 +31,10 @@ type ComposerProps = {
 const MAX_HEIGHT = 200;
 
 /**
- * 输入框：Enter 发送，Shift+Enter 换行，输入法组合期间（选字的回车）不发送；运行中发送按钮变成停止按钮。
+ * 输入框：Enter 发送，Shift+Enter 换行，输入法组合期间（选字的回车）不发送；运行中显示停止按钮，能插话时发送按钮仍在、Enter 即插话。
  * 焦点在输入框里时 Shift+Tab 轮换模式（只在这里拦截，页面其余地方的 Shift+Tab 照常是反向移动焦点）。
  */
-export function Composer({ value, onChange, placeholder, running, sendDisabled, onSend, onStop, stopping, tools, context, note, hint, onShiftTab }: ComposerProps) {
+export function Composer({ value, onChange, placeholder, running, queueable = false, sendDisabled, onSend, onStop, stopping, tools, context, note, hint, onShiftTab }: ComposerProps) {
   const textarea = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const element = textarea.current;
@@ -40,7 +42,7 @@ export function Composer({ value, onChange, placeholder, running, sendDisabled, 
     element.style.height = "auto";
     element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT)}px`;
   }, [value]);
-  const canSend = !running && !sendDisabled && value.trim() !== "";
+  const canSend = (!running || queueable) && !sendDisabled && value.trim() !== "";
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Tab" && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && onShiftTab !== undefined) {
       event.preventDefault();
@@ -67,15 +69,18 @@ export function Composer({ value, onChange, placeholder, running, sendDisabled, 
         />
         <div className={styles.tools}>
           <div className={styles.pick}>{tools}</div>
-          {running ? (
-            <button type="button" className={styles.send} data-kind="stop" aria-label="停止回答" aria-busy={stopping ? true : undefined} onClick={() => !stopping && onStop()}>
-              <Square size={10} fill="currentColor" aria-hidden="true" />
-            </button>
-          ) : (
-            <button type="button" className={styles.send} aria-label="发送" disabled={!canSend} onClick={onSend}>
-              <ArrowUp size={16} aria-hidden="true" />
-            </button>
-          )}
+          <div className={styles.actions}>
+            {running ? (
+              <button type="button" className={styles.send} data-kind="stop" aria-label="停止回答" aria-busy={stopping ? true : undefined} onClick={() => !stopping && onStop()}>
+                <Square size={10} fill="currentColor" aria-hidden="true" />
+              </button>
+            ) : null}
+            {!running || queueable ? (
+              <button type="button" className={styles.send} aria-label={running ? "插话" : "发送"} disabled={!canSend} onClick={onSend}>
+                <ArrowUp size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
       {note !== undefined ? (

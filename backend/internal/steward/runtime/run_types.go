@@ -94,6 +94,8 @@ type RunParams struct {
 	ModelContextWindow int64
 	// Started 在原子占用会话成功后、执行模型请求之前调用，供传输层开始响应。
 	Started func()
+	// TakeQueued 按发送顺序取走本批插话，取走后即不可撤回。
+	TakeQueued func() []QueuedInput
 }
 
 func (p RunParams) conversationInputBudget() int64 {
@@ -126,6 +128,10 @@ func (p RunParams) modelEffort(model string) string {
 type EventType string
 
 const (
+	EventInputQueued      EventType = "input_queued"
+	EventInputWithdrawn   EventType = "input_withdrawn"
+	EventInputAccepted    EventType = "input_accepted"
+	EventInputReturned    EventType = "input_returned"
 	EventHistoryCompacted EventType = "history_compacted"
 	EventHistoryGap       EventType = "history_gap"
 	EventReviewStarted    EventType = "review_started"
@@ -219,9 +225,13 @@ type ToolFinished struct {
 
 // Event 由 Type 选择载荷；不向接收方暴露助手的不透明块。
 type Event struct {
-	ThroughMessageID string `json:"through_message_id,omitempty"`
-	Seq              uint64 `json:"seq,omitempty"`
-	Failure          error  `json:"-"`
+	Queued           *QueuedInput `json:"queued,omitempty"`
+	QueuedID         string       `json:"queued_id,omitempty"`
+	QueuedIDs        []string     `json:"queued_ids,omitempty"`
+	MessageID        string       `json:"message_id,omitempty"`
+	ThroughMessageID string       `json:"through_message_id,omitempty"`
+	Seq              uint64       `json:"seq,omitempty"`
+	Failure          error        `json:"-"`
 	*provider.Search
 	Citations []provider.Citation `json:"citations,omitempty"`
 	PlanID    string              `json:"plan_id,omitempty"`

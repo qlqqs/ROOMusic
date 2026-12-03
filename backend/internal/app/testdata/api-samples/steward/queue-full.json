@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "queue_full",
+      "message": "最多同时等待并入五条插话"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

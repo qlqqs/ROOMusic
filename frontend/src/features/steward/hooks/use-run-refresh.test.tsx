@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { installFakeApi } from "../../../test/fake-api";
 import { conversationOf, installStewardApi } from "../../../test/fake-steward";
+import { ToastProvider } from "../../../shared/ui";
 import { createSessionController, SessionProvider, ViewerScopeProvider } from "../../auth";
 import { StewardHostProvider } from "../context/host";
 import { getRunSnapshot, resetRuns } from "../run/run-store";
@@ -32,7 +33,9 @@ it.each([
       <QueryClientProvider client={client}>
         <SessionProvider controller={controller}>
           <ViewerScopeProvider viewer={viewer} generation={controller.currentGeneration()}>
-            <StewardHostProvider value={host}>{children}</StewardHostProvider>
+            <ToastProvider>
+              <StewardHostProvider value={host}>{children}</StewardHostProvider>
+            </ToastProvider>
           </ViewerScopeProvider>
         </SessionProvider>
       </QueryClientProvider>

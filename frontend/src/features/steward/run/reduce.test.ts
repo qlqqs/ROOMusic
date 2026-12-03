@@ -10,6 +10,7 @@ import {
   isNewEvent,
   NATIVE_SEARCH,
   runBaseSequenceOf,
+  runSegmentsOf,
   summarizeSteps,
   turnsFromMessages,
   type RunView,
@@ -385,5 +386,70 @@ describe("事件序号与接回（C10）", () => {
     expect(compactedTurnKeyOf(messages, messages[1]?.id ?? "")).toBe(turns[0]?.key);
     expect(compactedTurnKeyOf(messages, messages[3]?.id ?? "")).toBe(turns[1]?.key);
     expect(compactedTurnKeyOf(messages, "00000000-0000-4000-8000-00000000ffff")).toBeNull();
+  });
+});
+
+describe("运行中插话", () => {
+  const first = "00000000-0000-4000-8000-0000000000a1";
+  const second = "00000000-0000-4000-8000-0000000000a2";
+  const third = "00000000-0000-4000-8000-0000000000a3";
+  const accepted = "00000000-0000-4000-8000-0000000000b1";
+  const queued = (id: string, text: string): RunEvent => ({ type: "input_queued", queued: { id, text, context: null, queued_at: at } });
+  const apply = (events: RunEvent[], view: RunView = emptyRunView) => events.reduce(applyRunEvent, view);
+  const toolStarted = (callId: string, step: number): RunEvent => ({ type: "tool_started", step, tool_started: { call_id: callId, name: "list_albums", input: {} } });
+  const toolFinished = (callId: string, step: number): RunEvent => ({
+    type: "tool_finished",
+    step,
+    tool_finished: { call_id: callId, status: "succeeded", output: {}, truncated: false, untrusted: false },
+  });
+
+  it("待并入、撤回与退回按事件增删队列；同一条再到达一次不重复", () => {
+    let view = apply([queued(first, "换成现场版"), queued(first, "换成现场版"), queued(second, "只要黑胶"), queued(third, "算了")]);
+    expect(view.queued.map((entry) => entry.id)).toEqual([first, second, third]);
+    view = apply([{ type: "input_withdrawn", queued_id: third }], view);
+    expect(view.queued.map((entry) => entry.text)).toEqual(["换成现场版", "只要黑胶"]);
+    view = apply([{ type: "input_returned", queued_ids: [second] }], view);
+    expect(view.queued).toEqual([{ id: first, text: "换成现场版" }]);
+  });
+
+  it("并入：移出队列，记下在第几步之后、当时已有的条目与来源数，接着等模型回答", () => {
+    const view = apply([
+      { type: "text", step: 1, text: "我查一下。" },
+      toolStarted("c1", 1),
+      toolFinished("c1", 1),
+      { type: "citations", step: 1, citations: [{ url: "https://example.org/a", title: "A" }] },
+      queued(first, "只看黑胶"),
+      { type: "input_accepted", step: 1, queued_id: first, message_id: accepted },
+    ]);
+    expect(view.queued).toEqual([]);
+    expect(view.accepted).toEqual([{ id: first, messageId: accepted, text: "只看黑胶", afterStep: 1, itemsBefore: 1, citationsBefore: 1 }]);
+    expect(view.waiting).toBe(true);
+    // 重复的并入事件不再记一次。
+    expect(apply([{ type: "input_accepted", step: 1, queued_id: first, message_id: accepted }], view).accepted).toHaveLength(1);
+  });
+
+  it("按并入切成回合：之后的文字、条目与来源属于以插话开头的新回合，条目前的文字段数从新回合算起", () => {
+    const view = apply([
+      toolStarted("c1", 1),
+      toolFinished("c1", 1),
+      queued(first, "只看黑胶"),
+      { type: "input_accepted", step: 1, queued_id: first, message_id: accepted },
+      { type: "text", step: 2, text: "好的，只看黑胶。" },
+      toolStarted("c2", 2),
+      { type: "citations", step: 2, citations: [{ url: "https://example.org/b", title: "B" }] },
+    ]);
+    const { head, rest } = runSegmentsOf(view);
+    expect(head).toMatchObject({ key: null, userText: null, texts: [""], citations: [] });
+    expect(head.items.map((item) => [item.callId, item.textsBefore])).toEqual([["c1", 1]]);
+    expect(rest).toHaveLength(1);
+    expect(rest[0]).toMatchObject({ key: accepted, userText: "只看黑胶", texts: ["好的，只看黑胶。"], citations: [{ url: "https://example.org/b", title: "B" }] });
+    expect(rest[0]?.items.map((item) => [item.callId, item.textsBefore])).toEqual([["c2", 1]]);
+  });
+
+  it("没有并入时只有一段，就是整个运行", () => {
+    const view = apply([{ type: "text", step: 1, text: "好的。" }, toolStarted("c1", 1)]);
+    const { head, rest } = runSegmentsOf(view);
+    expect(rest).toEqual([]);
+    expect(head).toEqual({ key: null, userText: null, texts: view.texts, items: view.items, citations: view.citations });
   });
 });

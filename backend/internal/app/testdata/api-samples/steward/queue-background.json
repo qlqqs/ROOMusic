@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "not_running",
+      "message": "当前没有进行中的交互运行"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

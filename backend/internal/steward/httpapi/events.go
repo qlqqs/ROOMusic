@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"io"
 	"net/http"
 	"strconv"
@@ -14,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
@@ -29,24 +30,80 @@ func (h *Handlers) sendMessage(w http.ResponseWriter, r *http.Request, user iden
 	if !ok {
 		return
 	}
-	var input struct {
-		// Text 是消息文本。
-		Text    string          `json:"text"`
-		Context json.RawMessage `json:"context"`
+	input, ok := readMessageInput(w, r)
+	if ok {
+		h.startRun(w, r, user, id, input.Text, false, input.Context)
 	}
+}
+
+type messageInput struct {
+	Text    string          `json:"text"`
+	Context json.RawMessage `json:"context"`
+}
+
+func readMessageInput(w http.ResponseWriter, r *http.Request) (messageInput, bool) {
+	var input messageInput
 	if !decodeInput(w, r, &input) {
-		return
+		return input, false
 	}
 	if strings.TrimSpace(input.Text) == "" || !validText(input.Text) {
 		invalidInput(w, r)
-		return
+		return input, false
 	}
 	normalized, err := runtime.NormalizeContext(input.Context)
 	if err != nil {
 		httpserver.WriteError(w, r, 400, "invalid_request", "页面上下文无效")
+		return input, false
+	}
+	input.Context = normalized
+	return input, true
+}
+
+func (h *Handlers) queueMessage(w http.ResponseWriter, r *http.Request, user identity.User) {
+	id, ok := conversationID(w, r)
+	if !ok {
 		return
 	}
-	h.startRun(w, r, user, id, input.Text, false, normalized)
+	input, ok := readMessageInput(w, r)
+	if !ok {
+		return
+	}
+	kind, err := h.store.ConversationKind(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if kind == "curation" {
+		h.writeStoreError(w, r, runtime.ErrNotRunning)
+		return
+	}
+	queued, err := h.supervisor.Enqueue(user.ID, id, runtime.QueuedInput{Text: input.Text, Context: input.Context})
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusAccepted, map[string]runtime.QueuedInput{"queued": queued})
+}
+
+func (h *Handlers) withdrawMessage(w http.ResponseWriter, r *http.Request, user identity.User) {
+	id, ok := conversationID(w, r)
+	if !ok {
+		return
+	}
+	queuedID := r.PathValue("queued_id")
+	if !uuid.Valid(queuedID) {
+		httpserver.WriteError(w, r, 400, "invalid_id", "插话标识无效")
+		return
+	}
+	if _, err := h.store.ConversationKind(r.Context(), user.ID, id); err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if err := h.supervisor.Withdraw(user.ID, id, strings.ToLower(queuedID)); err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handlers) continueConversation(w http.ResponseWriter, r *http.Request, user identity.User) {

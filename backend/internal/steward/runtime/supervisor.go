@@ -2,12 +2,16 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 const (
@@ -15,6 +19,7 @@ const (
 	EventLogLimit   = 4 << 20
 	EventRetention  = 60 * time.Second
 	ShutdownTimeout = 10 * time.Second
+	maxQueuedInputs = 5
 )
 
 var (
@@ -24,7 +29,17 @@ var (
 	ErrRunLimit         = errors.New("同时运行的会话已达上限")
 	ErrSupervisorClosed = errors.New("管家正在关闭")
 	ErrRunInvalidated   = errors.New("运行凭据已变化")
+	ErrNotRunning       = errors.New("当前没有进行中的交互运行")
+	ErrQueueFull        = errors.New("最多同时等待并入五条插话")
+	ErrQueuedAccepted   = errors.New("插话已开始并入，无法撤回")
 )
+
+type QueuedInput struct {
+	ID       string          `json:"id"`
+	Text     string          `json:"text"`
+	Context  json.RawMessage `json:"context"`
+	QueuedAt time.Time       `json:"queued_at"`
+}
 
 // RunExecutor 是 Supervisor 消费的运行入口，便于用独立执行器验证生命周期。
 type RunExecutor interface {
@@ -57,6 +72,10 @@ type Run struct {
 	cancel         context.CancelFunc
 	done           chan struct{}
 	finished       bool
+	queueOpen      bool
+	queued         []QueuedInput
+	savingIDs      []string // 已取走、尚未确认落库的插话，顺序与取走时一致。
+	acceptedIDs    map[string]bool
 	log            eventLog
 	subscribers    map[*Subscription]struct{}
 }
@@ -115,7 +134,17 @@ func (s *Supervisor) Start(request context.Context, params RunParams) (*Run, err
 	ready := make(chan struct{})
 	result := make(chan error, 1)
 	var once sync.Once
-	params.Started = func() { once.Do(func() { close(ready) }) }
+	params.Started = func() {
+		once.Do(func() {
+			run.mu.Lock()
+			run.queueOpen = !run.background
+			run.mu.Unlock()
+			close(ready)
+		})
+	}
+	if !params.Background {
+		params.TakeQueued = run.takeQueued
+	}
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
@@ -191,10 +220,11 @@ func (s *Supervisor) Start(request context.Context, params RunParams) (*Run, err
 			}
 			terminal.Failure = err
 		}
-		if terminal != nil && !preflightFailed {
-			s.publish(run, *terminal)
-		}
 		run.mu.Lock()
+		run.closeQueueLocked()
+		if terminal != nil && !preflightFailed {
+			s.publishLocked(run, *terminal)
+		}
 		s.mu.Lock()
 		run.finished = true
 		if preflightFailed {
@@ -250,6 +280,17 @@ func (s *Supervisor) Start(request context.Context, params RunParams) (*Run, err
 func (s *Supervisor) publish(run *Run, event Event) {
 	run.mu.Lock()
 	defer run.mu.Unlock()
+	if event.Type == EventInputAccepted {
+		run.savingIDs = slices.DeleteFunc(run.savingIDs, func(id string) bool { return id == event.QueuedID })
+		if run.acceptedIDs == nil {
+			run.acceptedIDs = make(map[string]bool)
+		}
+		run.acceptedIDs[event.QueuedID] = true
+	}
+	s.publishLocked(run, event)
+}
+
+func (s *Supervisor) publishLocked(run *Run, event Event) {
 	event.Seq = s.sequence.Add(1)
 	run.log.append(event)
 	for sub := range run.subscribers {
@@ -259,6 +300,79 @@ func (s *Supervisor) publish(run *Run, event Event) {
 			close(sub.events)
 			delete(run.subscribers, sub)
 		}
+	}
+}
+
+func (s *Supervisor) userRun(userID, conversationID string) *Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := s.runs[conversationID]
+	if run == nil || run.userID != userID || run.background {
+		return nil
+	}
+	return run
+}
+
+func (s *Supervisor) Enqueue(userID, conversationID string, in QueuedInput) (QueuedInput, error) {
+	run := s.userRun(userID, conversationID)
+	if run == nil {
+		return QueuedInput{}, ErrNotRunning
+	}
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if !run.queueOpen {
+		return QueuedInput{}, ErrNotRunning
+	}
+	if len(run.queued)+len(run.savingIDs) >= maxQueuedInputs {
+		return QueuedInput{}, ErrQueueFull
+	}
+	in.ID, in.QueuedAt = uuid.New(), time.Now().UTC()
+	run.queued = append(run.queued, in)
+	s.publishLocked(run, Event{Type: EventInputQueued, Queued: &in})
+	return in, nil
+}
+
+func (s *Supervisor) Withdraw(userID, conversationID, id string) error {
+	run := s.userRun(userID, conversationID)
+	if run == nil {
+		return ErrNotFound
+	}
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if run.acceptedIDs[id] || slices.Contains(run.savingIDs, id) {
+		return ErrQueuedAccepted
+	}
+	for i, input := range run.queued {
+		if input.ID == id {
+			run.queued = slices.Delete(run.queued, i, i+1)
+			s.publishLocked(run, Event{Type: EventInputWithdrawn, QueuedID: id})
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (run *Run) takeQueued() []QueuedInput {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	inputs := run.queued
+	run.queued = nil
+	for _, in := range inputs {
+		run.savingIDs = append(run.savingIDs, in.ID)
+	}
+	return inputs
+}
+
+func (run *Run) closeQueueLocked() {
+	run.queueOpen = false
+	ids := run.savingIDs
+	for _, in := range run.queued {
+		ids = append(ids, in.ID)
+	}
+	run.savingIDs = nil
+	run.queued = nil
+	if len(ids) != 0 {
+		run.supervisor.publishLocked(run, Event{Type: EventInputReturned, QueuedIDs: ids})
 	}
 }
 

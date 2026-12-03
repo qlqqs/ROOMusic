@@ -74,6 +74,19 @@ features/steward/
   `resetDock` 递增它，异步操作开始时记下，返回后不一致就不再写入。发送（`components/conversation-view.tsx` 的 `send`）在建会话、
   写入预选模型、开流前被拒绝之后都先核对 `dockEpoch()`：请求得到 401 时会话边界先清空这里，旧用户的草稿与提示不能留给下一个登录的人。
 
+- 运行中插话（2026-12-03）：
+  - 解码：`input_queued {queued}`、`input_withdrawn {queued_id}`、`input_accepted {step, queued_id, message_id}`、`input_returned {queued_ids}`；接口 `queueMessage`（`202 {queued}`）与 `withdrawQueuedMessage`（`204`）。
+  - 归并：`RunView.queued` 是待并入的插话，`RunView.accepted` 记下每条并入发生在第几步之后、当时已有的条目与来源数；`runSegmentsOf` 据此把一次运行切成几段，
+    `threadOf` 让第一段照旧（发消息是新回合、继续并进最后一个回合），其余每段是以插话开头的新回合，key 是它落库的消息 ID，刷新后与落库还原的回合一致。
+    `ThreadView.queued` 是还没并入的插话（`history_gap` 时为空）。
+  - 发送（`conversation-view.tsx` 的 `send`）：本页运行在 `running` 且不是后台整理会话时走 `queueRunMessage`，先按接口的响应放进队列，事件再到不重复；
+    `409 not_running`（回答刚好结束）或本页在停止、收尾时，`whenRunSettled` 等运行收尾完，再用缓存里会话的最后序号（`useCachedLastSequence`）按普通消息发。
+    其他拒绝把文字放回输入框并就地说明（`queue_full` 写“最多同时等 5 条插话……”）。
+  - 撤回：插话气泡左边的撤回键调用 `withdrawRunMessage`，成功后文字接回输入框（`appendDraft`，换行分隔）；`already_accepted` 不做什么（它随即成为新回合），不在队列里时移除气泡。
+  - 未送达：`input_returned` 或流断了、最后没接上时本地还有待并入的，run-store 调 `onReturned`，`useRunCallbacks` 把文字按顺序接回这个会话的输入框并弹顶部提示“插话没有送达，已放回输入框”（每个打开这个会话的标签页都放回）。
+  - 输入框：运行中停止键旁保留发送键（读屏名“插话”），回车即插话；提示行写“回答时也能接着说，管家会在下一步开始前看到”。后台整理会话运行时只有停止键。
+  - 气泡（`thread.tsx` 的 `QueuedMessage`）：用户的话的样子，虚线边、次要色，时钟图标（读屏名“待并入”），排在回合之后、接回提示与结束说明之前。
+
 ## 3. 归并与显示（`run/reduce.ts`）
 
 - 流式事件与已落库消息归并成同一种结构：`Turn = {key, userText, items, texts}`，`items` 是所有步骤的工具调用，`texts` 是各步文字。
@@ -383,6 +396,7 @@ C7 起方案可带 `review`（`reviewOf` 合成）与 `reviewed`（审查已处�
 | `src/app/steward.test.tsx` 的“页面上下文”“工具结束后刷新个人数据” | 用 `vi.mock` 换掉 `features/player/zones/api` 的 `browserZoneApi`：设了 `fakeZoneServer` 的用例有分区与曲目，其余用例照旧（没有播放区）；专辑页的标签与请求体、点掉后发送、点掉后中断再继续（继续没有请求体）、整页里没有“正在看”、`invalidateQueries` 的键 |
 | `src/app/agent-settings.test.tsx` 的“联网搜索（C8）”、`src/app/steward.test.tsx` 的“联网（C8）” | SearXNG 保存的请求体与测试搜索、测试失败的原因、Tavily 密钥（请求体、末四位、不进 mutation 缓存、清除、需要重新填写）、模型自带的可选条件与“修改自带搜索”、成员的 `egress_denied`、手动选 Responses；运行里的 search 事件、读取网页的域名与失败原因、citations 的来源列表，刷新后从落库的 `searches`、`citations` 显示一致，模型自带搜索失败 |
 | `src/features/steward/**` 的 C8 用例 | 解码器（设置的搜索字段、测试搜索、search 与 citations 事件、消息上的 `searches`、`citations` 可省略）、归并（搜索条目与来源去重、落库还原）、工具标签（域名、结果条数、读取网页、MusicBrainz、错误码）、过程条目的结果列表与来源列表（只有 http/https 是链接、标题按文字显示） |
+| 运行中插话 | `run/reduce.test.ts`（四个事件、按并入切段）、`run/run-store.test.ts`（入队、未送达、断线时本地的插话、`not_running`、撤回、等收尾）、`hooks/use-run.test.ts`（发消息与接回时切出新回合）、`components/composer.test.tsx`、`components/thread.test.tsx`（待并入气泡与撤回）；后端样本 `steward/queue-*`、`steward/event-input-*` 在 `src/test/api-contract.test.ts` 登记 |
 | `src/app/steward.test.tsx`、`src/app/agent-settings.test.tsx`、`src/app/tokens.test.tsx` | 页面级：入口与名字、面板与整页、流式与结束说明、会话列表、`/steward` 去向、焦点与 Esc、Agent 栏目、令牌与旧地址 |
 | `e2e/support/steward.ts`、`e2e/steward.spec.ts`、`e2e/steward-plan.spec.ts`、`e2e/steward-review.spec.ts`、`e2e/steward-web.spec.ts` | 浏览器冒烟（C8 另有设置的 PUT 与测试搜索、`seedWebConversation`（模型自带搜索、读取网页、回答引用两处来源）；联网搜索一组的保存与测试、对话里的搜索条目与来源、390px 无横向溢出；C7 另有 `seedReviewedConversation`（批准已执行、转人工、拒绝各一项）与 `seedUnavailableReviewConversation`，重新审查接口一次性返回整段 SSE；审查结果、撤销与确认、390px 重新审查、三种模式与模型菜单里的审查模型；C6 另有 `seedPlanConversation` 预置停在方案上的会话，确认接口一次性返回整段 SSE，撤销接口只认方案里的那条记录；方案的勾选、应用、结果与撤销，模式菜单与 Shift+Tab）：`installStewardMock(page)` 用 `page.route` 接管管家接口（优先于 `api-mock.ts` 的上下文拦截），发消息一次性返回整段 SSE；桌面面板到整页、390px 标签栏对话与切换会话、旧地址重定向；
 C10 的 `background: true` 让发消息只返回前半段事件就断开，带 `Last-Event-ID` 的接回挂着（`heldEvents`），刷新后从头接回时回放整次运行并结束：运行中刷新后回答接着显示、问题与第一步各出现一次 |

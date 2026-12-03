@@ -15,6 +15,7 @@ import {
   decodeMarkedRead,
   decodeMemory,
   decodeMemoryList,
+  decodeQueued,
   decodeReverted,
   decodeSearchTest,
   decodeSettings,
@@ -30,6 +31,7 @@ import {
   type MemoryListDTO,
   type NativeSearchSupport,
   type Protocol,
+  type QueuedDTO,
   type ReasoningEffort,
   type SearchSource,
   type SearchTestDTO,
@@ -144,6 +146,20 @@ export function openRun(id: string, message: { text: string; context: StewardReq
 /** 对一份方案的决定：接受的方案项（空数组是“不修改”）与这次对话里不再询问的工具。 */
 /** user_values：按方案项填写的字段值（密钥、密码等），只随这次确认请求发出，不存进任何地方。 */
 export type PlanDecisionBody = { digest: string; accepted_item_ids: string[]; auto_approve_tools: string[]; user_values?: Record<string, Record<string, string>> };
+
+/**
+ * 运行中插话：把消息放进这次运行的待并入队列（202），管家在下一步开始前把它作为用户消息并入。
+ * 会话没有进行中的交互运行时 409 not_running（调用方改走普通发送），队列满时 409 queue_full。
+ */
+export function queueMessage(id: string, message: { text: string; context: StewardRequestContext | null }): Promise<ApiResponse<QueuedDTO>> {
+  const { text, context } = message;
+  return apiRequest({ method: "POST", path: `${conversationsPath}/${id}/queued-messages`, body: context === null ? { text } : { text, context } }, (input) => decodeQueued(input).queued);
+}
+
+/** 撤回一条还没并入的插话（204）；已经并入时 409 already_accepted，不在队列里时 404。 */
+export function withdrawQueuedMessage(id: string, queuedId: string): Promise<ApiResponse<null>> {
+  return apiRequest({ method: "DELETE", path: `${conversationsPath}/${id}/queued-messages/${queuedId}` }, () => null);
+}
 
 /**
  * 确认或拒绝一份方案（C6），响应是 SSE，与继续接口相同：先执行接受的项，再让模型接着回答。

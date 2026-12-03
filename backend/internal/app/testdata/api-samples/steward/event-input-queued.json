@@ -1,0 +1,18 @@
+{
+  "body": {
+    "queued": {
+      "context": {
+        "page": {
+          "kind": "other",
+          "path": "/albums"
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000001",
+      "queued_at": "2026-01-01T00:00:00Z",
+      "text": "也查一下首发年份"
+    },
+    "seq": 1,
+    "type": "input_queued"
+  },
+  "status": 200
+}

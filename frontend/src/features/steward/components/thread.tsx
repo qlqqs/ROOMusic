@@ -1,7 +1,8 @@
-import { LoaderCircle } from "lucide-react";
+import { Clock3, LoaderCircle, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
-import type { Turn } from "../run/reduce";
+import { useTooltip } from "../../../shared/ui";
+import type { QueuedInput, Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
@@ -64,19 +65,24 @@ type ThreadProps = {
   renderPlan?: (plan: PlacedPlan, turn: Turn) => ReactNode;
   /** 点选择题的选项：把选项文字作为下一条消息发出。 */
   onAnswer?: ((text: string) => void) | undefined;
+  /** 撤回一条待并入的插话；没有时不显示撤回键。 */
+  onWithdraw?: ((id: string) => void) | undefined;
+  /** 正在撤回的插话：撤回键停用。 */
+  withdrawing?: ReadonlySet<string>;
 };
 
 const noPlans: readonly PlacedPlan[] = [];
+const noIds: ReadonlySet<string> = new Set();
 
 /**
- * 对话内容：回合（较早的历史压成摘要时在分界之后标一行）、最后一次运行的结束说明，以及调用方给的尾部（未配置引导等）。
+ * 对话内容：回合（较早的历史压成摘要时在分界之后标一行）、待并入的插话、最后一次运行的结束说明，以及调用方给的尾部（未配置引导等）。
  * 新内容出现时，如果原本就停在底部，跟着滚到底部；用户往上翻看时不打扰。
  */
-export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer }: ThreadProps) {
+export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = view.turns.at(-1);
-  const contentKey = `${view.turns.length}:${last?.items.length ?? 0}:${last?.items.filter((item) => item.status !== "running").length ?? 0}:${last?.texts.join("").length ?? 0}:${last?.citations.length ?? 0}:${view.end === null ? "" : view.end.kind}:${plans.map((plan) => `${plan.entry.plan.plan_id}:${plan.entry.phase}`).join(",")}`;
+  const contentKey = `${view.turns.length}:${last?.items.length ?? 0}:${last?.items.filter((item) => item.status !== "running").length ?? 0}:${last?.texts.join("").length ?? 0}:${last?.citations.length ?? 0}:${view.end === null ? "" : view.end.kind}:${plans.map((plan) => `${plan.entry.plan.plan_id}:${plan.entry.phase}`).join(",")}:${view.queued.length}`;
   useEffect(() => {
     const element = scroller.current;
     if (element !== null && pinned.current) element.scrollTop = element.scrollHeight;
@@ -111,10 +117,37 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
             ) : null}
           </Fragment>
         ))}
+        {view.queued.map((entry) => (
+          <QueuedMessage key={entry.id} entry={entry} pending={withdrawing.has(entry.id)} onWithdraw={onWithdraw} />
+        ))}
         <Rejoining active={view.live && view.run?.reconnecting === true} />
         {view.end === null ? null : <RunEnded ended={view.end} hasSteps={(last?.items.length ?? 0) > 0} canContinue={view.canContinue && view.unfinishedPlans.size === 0} busy={busy} onContinue={onContinue} />}
         {footer}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 待并入的插话：用户的话的样子，虚线边、次要色，带“待并入”的时钟图标；左边是撤回（文字回到输入框）。
+ * 并入后它成为下一个回合开头的用户的话。
+ */
+function QueuedMessage({ entry, pending, onWithdraw }: { entry: QueuedInput; pending: boolean; onWithdraw: ((id: string) => void) | undefined }) {
+  const tip = useTooltip("撤回到输入框");
+  return (
+    <div className={styles.queued}>
+      {onWithdraw === undefined ? null : (
+        <>
+          <button type="button" className={styles.withdraw} aria-label="撤回" disabled={pending} onClick={() => onWithdraw(entry.id)} {...tip.triggerProps}>
+            <Undo2 size={14} aria-hidden="true" />
+          </button>
+          {tip.tooltip}
+        </>
+      )}
+      <p>
+        <Clock3 className={styles.queuedMark} size={12} role="img" aria-label="待并入" />
+        {entry.text}
+      </p>
     </div>
   );
 }

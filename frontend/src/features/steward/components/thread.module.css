@@ -50,6 +50,59 @@
   white-space: pre-wrap;
 }
 
+/* 待并入的插话：用户的话的样子，虚线边、次要色；左边是撤回。 */
+.queued {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.queued p {
+  max-width: 86%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--color-control-border);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.queuedMark {
+  margin-inline-end: var(--space-1);
+  vertical-align: -1px;
+}
+
+.withdraw {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.withdraw:enabled:hover {
+  background: var(--color-hover);
+  color: var(--text-primary);
+}
+
+.withdraw:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.withdraw:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
 /* 摘要分界（C10）：两侧是细线的一行小字。 */
 .compacted {
   display: flex;

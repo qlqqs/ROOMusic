@@ -93,7 +93,7 @@ export function setNewConversationMode(mode: StewardMode | null): void {
 // 新对话创建后对话区按新会话重新挂载，之前的请求失败时写回的文字与提示也能显示出来。----
 
 /** 对话区里就近显示的失败：新建会话失败；切换模型或模式失败；新对话建好了但预选的模型没有写进去（消息还没发）。 */
-export type ViewNotice = { action: "create" | "model" | "mode" | "new_model"; error: unknown };
+export type ViewNotice = { action: "create" | "model" | "mode" | "new_model" | "queue" | "withdraw"; error: unknown };
 
 const drafts = new Map<string, string>();
 const notices = new Map<string, ViewNotice>();
@@ -118,6 +118,12 @@ export function saveDraft(key: string, text: string): void {
   if (text === "") drafts.delete(key);
   else drafts.set(key, text);
   notifyEntries();
+}
+
+/** 把文字按顺序接到草稿现有内容之后，换行分隔（撤回或没有送达的插话放回输入框）。 */
+export function appendDraft(key: string, texts: readonly string[]): void {
+  const parts = [draftOf(key), ...texts].filter((text) => text.trim() !== "");
+  if (parts.length > 0) saveDraft(key, parts.join("\n"));
 }
 
 export function useDraft(key: string): string {

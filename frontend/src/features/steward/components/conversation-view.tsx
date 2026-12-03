@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FailureNotice, LoadFailure, Notice, Skeleton } from "../../../shared/ui";
 import type { SettingsDTO, StewardMode } from "../api/decoders";
 import { noDismissed, pageIdentityOf, playbackIdentityOf, requestContextOf, visibleContextOf } from "../context/context";
 import { ContextChips } from "../context/context-chips";
 import { usePageContext, usePlaybackContext } from "../context/host";
 import {
+  appendDraft,
   dockEpoch,
   draftOf,
   saveDraft,
@@ -17,13 +18,13 @@ import {
   useDraft,
   useViewNotice,
 } from "../dock-store";
-import { isMissingConversation, useConversation, useCreateConversation, useMarkRead, usePatchConversation } from "../hooks/use-conversations";
+import { isMissingConversation, useCachedLastSequence, useConversation, useCreateConversation, useMarkRead, usePatchConversation } from "../hooks/use-conversations";
 import { placePlans, useConversationPlans, useReviewSnapshot } from "../hooks/use-plans";
 import { useAttachRun, useRunSnapshot, useStartRun, useStewardDisabledCheck, useThread } from "../hooks/use-run";
 import { effectiveModelOf, readinessOf } from "../hooks/use-steward-settings";
 import { supersedePlans } from "../run/plan-store";
 import { reviewViewOf } from "../run/review-store";
-import { stopRun } from "../run/run-store";
+import { queueRunMessage, stopRun, whenRunSettled, withdrawRunMessage } from "../run/run-store";
 import { markViewing } from "../run/viewing";
 import { Composer } from "./composer";
 import { ModeMenu, modeInfo, nextMode } from "./mode-menu";
@@ -51,6 +52,7 @@ const createMessages: Readonly<Record<string, string>> = {
   // M7 D：自动整理的会话模式固定，后台方案由后台自己处理。
   curation_conversation: "自动整理的对话固定用“审查后执行”，不能切换模式。",
   curation_plan: "这是后台自动整理的方案，由后台处理；没有自动执行的修改记在“自动整理”页的“未采用的建议”里。",
+  queue_full: "最多同时等 5 条插话，等管家并入几条再发。",
 };
 
 const noticeTitles = {
@@ -58,6 +60,8 @@ const noticeTitles = {
   model: "没能切换模型",
   mode: "没能切换模式",
   new_model: "对话已经建好，但模型没有切换成功，消息还没有发出",
+  queue: "插话没有发出",
+  withdraw: "没能撤回插话",
 } as const;
 
 /**
@@ -68,6 +72,8 @@ const noticeTitles = {
  * 正在回答或有未处理的方案时不能切换。审查过（或正在审查）的方案显示为审查结果（C7），转给用户确认的项在其中确认。
  * C10：打开时标记已读；会话正在运行而本页没有这次运行（刷新、另一个标签页、重新打开）时接回它的事件流；
  * 挂载期间登记“正停在这个会话里”，运行结束时先标记已读再刷新未读数。
+ * 运行中插话：正在回答时发出的消息进入待并入队列，管家在下一步开始前看到；并入前可以撤回，文字回到输入框。
+ * 后台自动整理的对话不能插话，回答时照旧不能发送。
  */
 export function ConversationView({ conversationId, settings, name, onCreated }: ConversationViewProps) {
   const snapshot = useRunSnapshot();
@@ -76,6 +82,8 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   const attach = useAttachRun();
   const markRead = useMarkRead();
   const startRun = useStartRun();
+  const cachedLastSequence = useCachedLastSequence();
+  const [withdrawing, setWithdrawing] = useState<ReadonlySet<string>>(() => new Set());
   const checkDisabled = useStewardDisabledCheck();
   const create = useCreateConversation();
   const patch = usePatchConversation();
@@ -144,7 +152,25 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     const started = dockEpoch();
     const stale = () => dockEpoch() !== started;
     if (conversationId !== null) {
-      const result = await startRun(conversationId, text, view.lastSequence, context);
+      let baseSequence = view.lastSequence;
+      if (view.run !== null) {
+        // 正在回答：插话。服务端已经没有这次运行（回答刚好结束），或本页正在停止、收尾时，等收尾完按普通消息发。
+        if (view.run.phase === "running" && !curation) {
+          const queued = await queueRunMessage(conversationId, text, context);
+          if (stale() || queued.kind === "queued") return;
+          if (queued.kind === "failed") {
+            restore(draftKey);
+            setViewNotice(draftKey, { action: "queue", error: queued.error });
+            checkDisabled(queued.error);
+            return;
+          }
+        }
+        await whenRunSettled(conversationId);
+        if (stale()) return;
+        // 收尾时已重读会话，这时组件可能还没按新的详情重绘：序号取缓存里的。
+        baseSequence = cachedLastSequence(conversationId) ?? baseSequence;
+      }
+      const result = await startRun(conversationId, text, baseSequence, context);
       if (stale()) return;
       // 后端收下新消息时把未处理的方案标为作废。
       if (result.started && planOpen) supersedePlans(conversationId, detail.data);
@@ -184,6 +210,22 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     onCreated(id);
     const result = await run;
     if (!stale() && !result.started && result.failure !== null) restore(id);
+  }
+
+  /** 撤回一条待并入的插话：成功时文字接回输入框；已经并入时什么也不做（它随即出现在对话里）。 */
+  async function withdraw(queuedId: string) {
+    if (conversationId === null || withdrawing.has(queuedId)) return;
+    const started = dockEpoch();
+    setWithdrawing((current) => new Set(current).add(queuedId));
+    const result = await withdrawRunMessage(conversationId, queuedId);
+    setWithdrawing((current) => {
+      const next = new Set(current);
+      next.delete(queuedId);
+      return next;
+    });
+    if (dockEpoch() !== started) return;
+    setViewNotice(draftKey, result.kind === "failed" ? { action: "withdraw", error: result.error } : null);
+    if (result.kind === "withdrawn" && result.text !== null) appendDraft(draftKey, [result.text]);
   }
 
   function continueRun() {
@@ -254,6 +296,8 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
         busy={running}
         onContinue={continueRun}
         onAnswer={conversationId === null || curation ? undefined : (choice) => void send(choice)}
+        onWithdraw={conversationId === null ? undefined : (queuedId) => void withdraw(queuedId)}
+        withdrawing={withdrawing}
         plans={placedPlans}
         renderPlan={(placed, turn) => {
           if (conversationId === null) return null;
@@ -317,6 +361,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
           onChange={setDraft}
           placeholder={placeholder}
           running={running}
+          queueable={running && !curation}
           stopping={view.run?.phase === "stopping"}
           sendDisabled={elsewhere || creating}
           onSend={() => void send()}
@@ -325,6 +370,8 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
           hint={
             curation
               ? "这是后台自动整理的对话；你在这里发的消息按你本人的对话处理，改动写进人工修正"
+              : running
+              ? "回答时也能接着说，管家会在下一步开始前看到"
               : planOpen
               ? "发新消息会作废上面的方案"
               : view.unfinishedPlans.size > 0 && view.canContinue

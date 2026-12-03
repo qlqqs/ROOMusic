@@ -1,12 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { isHttpFailure } from "../../../shared/api";
+import { useToast } from "../../../shared/ui";
 import { useCallback, useSyncExternalStore } from "react";
 import { useViewerScope } from "../../auth";
 import { stewardKeys } from "../query-keys";
 import type { ConversationDetailDTO } from "../api/decoders";
 import type { StewardRequestContext } from "../context/context";
 import { useStewardHost } from "../context/host";
-import { compactedTurnKeyOf, isIncomplete, mergeCitations, runBaseSequenceOf, turnsFromMessages, type Turn } from "../run/reduce";
+import { appendDraft } from "../dock-store";
+import { compactedTurnKeyOf, isIncomplete, mergeCitations, runBaseSequenceOf, runSegmentsOf, turnsFromMessages, type QueuedInput, type Turn } from "../run/reduce";
 import { rememberPlan, unfinishedPlanIdsOf } from "../run/plan-store";
 import { reviewFinished, reviewStarted, settleReviews } from "../run/review-store";
 import { attachRun, getRunSnapshot, startRun, subscribeRuns, type ActiveRun, type RunEnd, type RunSnapshot, type StartResult, type StartRunParams } from "../run/run-store";
@@ -42,11 +44,13 @@ export function useStewardDisabledCheck() {
  * 打开的专辑页、外部匹配与问题列表随之重读。
  * 运行里出现的修改方案记进方案的 store；审查的开始与结论记进审查的 store，开始审查时重读会话，取得送审方案的各项（审查事件里只有方案 ID）。
  * 接回时较早的事件已经省略（history_gap）：重读会话，以落库内容为准。
+ * 运行中插话没有并入：文字按顺序接回这个会话的输入框，弹出提示。
  */
 function useRunCallbacks() {
   const queryClient = useQueryClient();
   const { generation } = useViewerScope();
   const { refreshData } = useStewardHost();
+  const toast = useToast();
   return useCallback(
     (conversationId: string) => ({
       refresh: () => refreshAfterRun(queryClient, generation, conversationId),
@@ -68,8 +72,12 @@ function useRunCallbacks() {
         void refreshConversation(queryClient, generation, conversationId).catch(() => undefined);
       },
       onGap: () => void queryClient.invalidateQueries({ queryKey: stewardKeys.conversation(generation, conversationId) }),
+      onReturned: (texts: string[]) => {
+        appendDraft(conversationId, texts);
+        toast.show({ tone: "warning", message: "插话没有送达，已放回输入框", key: `steward-returned:${conversationId}`, duration: 8_000 });
+      },
     }),
-    [queryClient, generation, refreshData],
+    [queryClient, generation, refreshData, toast],
   );
 }
 
@@ -119,6 +127,7 @@ export function useAttachRun() {
  *   继续接口才不会得到 nothing_to_continue；
  * - unfinishedPlans：已确认但还没执行完的方案（C6），由方案卡片给出“继续”，结束说明不再重复这个按钮；
  * - compactedAfter：显示摘要提示的回合。正在运行的步骤还没读回详情时，在当前回合显示提示。
+ * - queued：运行中插话的待并入队列，排在对话最后；并入了的插话各自开始一个新回合（runSegmentsOf）。
  * 接回时较早的事件已经省略（history_gap）：收到的内容不完整，显示全部落库内容，运行只给出进行中的状态。
  */
 export type ThreadView = {
@@ -131,6 +140,7 @@ export type ThreadView = {
   unfinishedPlans: ReadonlySet<string>;
   lastSequence: number;
   compactedAfter: string | null;
+  queued: readonly QueuedInput[];
 };
 
 export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: RunSnapshot, id: string | null): ThreadView {
@@ -140,13 +150,14 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
   const base = run === null || gap ? messages : messages.filter((message) => message.sequence <= run.baseSequence);
   const turns = turnsFromMessages(base);
   if (run !== null && !gap) {
+    const { head: first, rest: accepted } = runSegmentsOf(run.view);
     const last = turns.at(-1);
     if (run.userText !== null || last === undefined) {
-      turns.push({ key: "live", userText: run.userText, items: run.view.items, texts: run.view.texts, citations: run.view.citations });
+      turns.push({ key: "live", userText: run.userText, items: first.items, texts: first.texts, citations: first.citations });
     } else {
       // 继续或确认方案：并进最后一个回合。同一个调用（确认后执行的方案项）用运行里的状态替换落库的，位置不变；
       // 新的调用排在后面，它们之前的文字段数加上回合里已有的。
-      const live = new Map(run.view.items.map((item) => [item.callId, item]));
+      const live = new Map(first.items.map((item) => [item.callId, item]));
       const items = last.items.map((item) => {
         const current = live.get(item.callId);
         if (current === undefined) return item;
@@ -154,8 +165,10 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
         return { ...current, textsBefore: item.textsBefore };
       });
       for (const item of live.values()) items.push({ ...item, textsBefore: item.textsBefore + last.texts.length });
-      turns[turns.length - 1] = { ...last, items, texts: [...last.texts, ...run.view.texts], citations: mergeCitations(last.citations, run.view.citations) };
+      turns[turns.length - 1] = { ...last, items, texts: [...last.texts, ...first.texts], citations: mergeCitations(last.citations, first.citations) };
     }
+    // 运行中并入的插话：各自是一个新回合，key 是它落库的消息 ID。
+    for (const segment of accepted) turns.push({ key: segment.key ?? "live", userText: segment.userText, items: segment.items, texts: segment.texts, citations: segment.citations });
   }
   const stored = id === null ? undefined : snapshot.ends.get(id);
   const unfinishedPlans = run === null ? unfinishedPlanIdsOf(detail) : new Set<string>();
@@ -181,6 +194,7 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
     unfinishedPlans,
     lastSequence: messages.at(-1)?.sequence ?? 0,
     compactedAfter,
+    queued: run === null || gap ? [] : run.view.queued,
   };
 }
 

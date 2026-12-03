@@ -73,6 +73,8 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	h.route(mux, "DELETE /api/v1/me/steward/conversations/{id}", false, h.deleteConversation)
 	h.route(mux, "PATCH /api/v1/me/steward/conversations/{id}", false, h.renameConversation)
 	h.route(mux, "POST /api/v1/me/steward/conversations/{id}/messages", false, h.sendMessage)
+	h.route(mux, "POST /api/v1/me/steward/conversations/{id}/queued-messages", false, h.queueMessage)
+	h.route(mux, "DELETE /api/v1/me/steward/conversations/{id}/queued-messages/{queued_id}", false, h.withdrawMessage)
 	h.route(mux, "POST /api/v1/me/steward/conversations/{id}/plans/{plan_id}/decision", false, h.decidePlan)
 	h.route(mux, "POST /api/v1/me/steward/conversations/{id}/plans/{plan_id}/review", false, h.reviewPlan)
 	h.route(mux, "POST /api/v1/me/steward/conversations/{id}/continue", false, h.continueConversation)

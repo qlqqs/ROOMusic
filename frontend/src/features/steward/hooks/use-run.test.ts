@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationDetailDTO, MessageDTO } from "../api/decoders";
-import { emptyRunView, runBaseSequenceOf } from "../run/reduce";
+import { applyRunEvent, emptyRunView, runBaseSequenceOf } from "../run/reduce";
+import type { RunEvent } from "../api/decoders";
 import type { ActiveRun, RunSnapshot } from "../run/run-store";
 import { threadOf } from "./use-run";
 
@@ -101,4 +102,40 @@ it("整理会话中的用户追问中断后仍可继续", () => {
   const empty: RunSnapshot = { runs: new Map(), ends: new Map(), detached: new Map() };
   const view = threadOf(followUp, empty, id);
   expect({ canContinue: view.canContinue, end: view.end }).toEqual({ canContinue: true, end: { kind: "incomplete" } });
+});
+
+describe("运行中插话", () => {
+  const accepted = "00000000-0000-4000-8000-0000000000b1";
+  const queuedAt = "2026-11-16T00:00:13Z";
+  const events: RunEvent[] = [
+    { type: "tool_started", step: 1, tool_started: { call_id: "c1", name: "list_albums", input: {} } },
+    { type: "tool_finished", step: 1, tool_finished: { call_id: "c1", status: "succeeded", output: {}, truncated: false, untrusted: false } },
+    { type: "input_queued", queued: { id: "00000000-0000-4000-8000-0000000000a1", text: "只看黑胶", context: null, queued_at: queuedAt } },
+    { type: "input_accepted", step: 1, queued_id: "00000000-0000-4000-8000-0000000000a1", message_id: accepted },
+    { type: "text", step: 2, text: "好的，只看黑胶。" },
+    { type: "input_queued", queued: { id: "00000000-0000-4000-8000-0000000000a2", text: "再加上 CD", context: null, queued_at: queuedAt } },
+  ];
+  const view = events.reduce(applyRunEvent, emptyRunView);
+
+  it("发消息开始的运行：并入的插话另起一个回合，key 是它落库的消息 ID；还没并入的排在最后", () => {
+    const thread = threadOf(detail, snapshotWith({ userText: "这次的问题", baseSequence: 2, view }), id);
+    expect(thread.turns.map((turn) => [turn.key, turn.userText])).toEqual([
+      [detail.messages[0]?.id, "上一个问题"],
+      ["live", "这次的问题"],
+      [accepted, "只看黑胶"],
+    ]);
+    expect(thread.turns[1]?.items.map((item) => item.callId)).toEqual(["c1"]);
+    expect(thread.turns[2]?.texts).toEqual(["好的，只看黑胶。"]);
+    expect(thread.queued.map((entry) => entry.text)).toEqual(["再加上 CD"]);
+  });
+
+  it("接回（并进最后一个回合）时同样切开；回放省略了较早的事件时不显示队列", () => {
+    const thread = threadOf(detail, snapshotWith({ view }), id);
+    expect(thread.turns.map((turn) => turn.userText)).toEqual(["上一个问题", "这次的问题", "只看黑胶"]);
+    // 第 4 条消息属于这次运行，由回放重新显示：落库部分保留到这次的用户消息为止。
+    expect(thread.turns[1]?.items.map((item) => item.callId)).toEqual(["c1"]);
+    expect(thread.turns[2]?.texts).toEqual(["好的，只看黑胶。"]);
+    const gapped = threadOf(detail, snapshotWith({ view: { ...view, gap: true } }), id);
+    expect(gapped.queued).toEqual([]);
+  });
 });

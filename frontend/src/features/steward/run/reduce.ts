@@ -42,16 +42,36 @@ export type StepItem = {
  */
 export type Turn = { key: string; userText: string | null; items: StepItem[]; texts: string[]; citations: Citation[] };
 
+/** 运行中插话：还在待并入队列里的一条（按发出顺序）。 */
+export type QueuedInput = { id: string; text: string };
+
+/**
+ * 并入了的插话：在第 afterStep 步之后成为一条用户消息（messageId），之后的步骤属于以它开头的新回合。
+ * itemsBefore、citationsBefore 是并入时已有的条目与来源数，用来把运行切成回合；没收到它的待并入事件（接回时较早的事件省略了）时 text 为 null。
+ */
+export type AcceptedInput = { id: string; messageId: string; text: string | null; afterStep: number; itemsBefore: number; citationsBefore: number };
+
 /**
  * 一次运行收到的事件归并出的样子；texts 的下标是 step - 1。
  * waiting：在等模型的下一段输出（刚开始，或这一步的工具都执行完了），界面显示“正在想…”。
  * citations：回答引用的来源（C8，各步合在一起、按地址去重）。
  * gap：接回时较早的事件已经省略（C10 的 history_gap），收到的内容不完整，界面改以落库内容为准，结束后再读一次。
  * compactedThrough：这次运行把较早的历史压成了摘要（C10 的 history_compacted），摘要覆盖到的最后一条消息。
+ * queued、accepted：运行中插话的待并入队列与已并入的插话。
  */
-export type RunView = { items: StepItem[]; texts: string[]; citations: Citation[]; end: RunEndDTO | null; waiting: boolean; gap: boolean; compactedThrough: string | null };
+export type RunView = {
+  items: StepItem[];
+  texts: string[];
+  citations: Citation[];
+  end: RunEndDTO | null;
+  waiting: boolean;
+  gap: boolean;
+  compactedThrough: string | null;
+  queued: QueuedInput[];
+  accepted: AcceptedInput[];
+};
 
-export const emptyRunView: RunView = { items: [], texts: [], citations: [], end: null, waiting: true, gap: false, compactedThrough: null };
+export const emptyRunView: RunView = { items: [], texts: [], citations: [], end: null, waiting: true, gap: false, compactedThrough: null, queued: [], accepted: [] };
 
 /**
  * 按事件序号去重（C10）：断线接回时带着收到的最后一个序号，服务端只回放它之后的内容；序号不大于它的事件已经收到过，丢掉。
@@ -151,9 +171,58 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
       return { ...view, gap: true };
     case "history_compacted":
       return { ...view, compactedThrough: event.through_message_id };
+    case "input_queued": {
+      // 本页发出时已按接口的响应放进队列，事件再来一次时不重复。
+      const { id, text } = event.queued;
+      if (view.queued.some((entry) => entry.id === id) || view.accepted.some((entry) => entry.id === id)) return view;
+      return { ...view, queued: [...view.queued, { id, text }] };
+    }
+    case "input_withdrawn":
+      return { ...view, queued: view.queued.filter((entry) => entry.id !== event.queued_id) };
+    case "input_accepted": {
+      if (view.accepted.some((entry) => entry.id === event.queued_id)) return view;
+      const text = view.queued.find((entry) => entry.id === event.queued_id)?.text ?? null;
+      const accepted: AcceptedInput = {
+        id: event.queued_id,
+        messageId: event.message_id,
+        text,
+        afterStep: event.step ?? view.texts.length,
+        itemsBefore: view.items.length,
+        citationsBefore: view.citations.length,
+      };
+      // 并入之后模型接着回答这条插话。
+      return { ...view, queued: view.queued.filter((entry) => entry.id !== event.queued_id), accepted: [...view.accepted, accepted], waiting: true };
+    }
+    case "input_returned":
+      return { ...view, queued: view.queued.filter((entry) => !event.queued_ids.includes(entry.id)) };
     case "done":
       return { ...view, end: event.end, waiting: false };
   }
+}
+
+/**
+ * 运行里的一段：并入的插话把一次运行切成几个回合。第一段属于发起运行的那句话（继续时并进最后一个回合，key 为 null），
+ * 之后每段以一条并入的插话开头，key 是它落库的消息 ID（与刷新后从落库内容还原的回合一致）。
+ * 各段的条目按并入时已有的条目数切开，文字按步数切开，条目排在前面的文字段数改为段内的计数。
+ */
+export type RunSegment = { key: string | null; userText: string | null; items: StepItem[]; texts: string[]; citations: Citation[] };
+
+type Cut = { key: string | null; userText: string | null; step: number; items: number; citations: number };
+
+export function runSegmentsOf(view: RunView): { head: RunSegment; rest: RunSegment[] } {
+  const start: Cut = { key: null, userText: null, step: 0, items: 0, citations: 0 };
+  const cuts = view.accepted.map((entry): Cut => ({ key: entry.messageId, userText: entry.text, step: entry.afterStep, items: entry.itemsBefore, citations: entry.citationsBefore }));
+  const segmentOf = (cut: Cut, next: Cut | undefined): RunSegment => {
+    const end = next ?? { step: Math.max(view.texts.length, cut.step), items: view.items.length, citations: view.citations.length };
+    return {
+      key: cut.key,
+      userText: cut.userText,
+      texts: view.texts.slice(cut.step, end.step),
+      items: view.items.slice(cut.items, end.items).map((item) => (cut.step === 0 ? item : { ...item, textsBefore: Math.max(0, item.textsBefore - cut.step) })),
+      citations: view.citations.slice(cut.citations, end.citations),
+    };
+  };
+  return { head: segmentOf(start, cuts[0]), rest: cuts.map((cut, index) => segmentOf(cut, cuts[index + 1])) };
 }
 
 function textOf(message: MessageDTO): string {

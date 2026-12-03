@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	maxSteps                = 24      // 一次运行最多发起 24 次模型请求。
+	maxSteps                = 24      // 每次收到新输入后最多发起 24 次模型请求。
 	maxRunTokens      int64 = 2000000 // 只累计输入、输出用量均已知的步骤。
 	contextInputLimit       = 272000
 	finalizeTimeout         = 5 * time.Second // 每次持久化收尾及释放会话最多等待五秒。
@@ -35,6 +35,7 @@ type runState struct {
 	sink          EventSink
 	logger        *slog.Logger
 	step          int
+	stepBase      int
 	inputTokens   int64
 	outputTokens  int64
 	countedSteps  int
@@ -267,12 +268,7 @@ func (s *runState) prepare(ctx context.Context) ([]provider.Message, error) {
 	content := textMessage(provider.RoleUser, s.params.Text)
 	content.BackgroundItemID = s.params.BackgroundItemID
 	content.BackgroundClaims = s.params.BackgroundClaims
-	input, err := messageInput(content, provider.Usage{}, nil)
-	if err != nil {
-		return nil, err
-	}
-	input.Context = s.params.Context
-	if _, err := s.store.AppendMessage(ctx, s.params.Caller.User.ID, s.params.ConversationID, input); err != nil {
+	if _, err := s.appendUserMessage(ctx, content, s.params.Context); err != nil {
 		return nil, err
 	}
 	if s.params.Selection != nil {
@@ -296,6 +292,38 @@ func (s *runState) prepare(ctx context.Context) ([]provider.Message, error) {
 		}
 	}
 	return s.prepareHistory(ctx, detail.Messages)
+}
+
+func (s *runState) appendUserMessage(ctx context.Context, content messageContent, pageContext json.RawMessage) (Message, error) {
+	input, err := messageInput(content, provider.Usage{}, nil)
+	if err != nil {
+		return Message{}, err
+	}
+	input.Context = pageContext
+	return s.store.AppendMessage(ctx, s.params.Caller.User.ID, s.params.ConversationID, input)
+}
+
+func (s *runState) acceptQueued(ctx context.Context) (bool, error) {
+	if s.params.TakeQueued == nil || s.params.Background {
+		return false, nil
+	}
+	batch := s.params.TakeQueued()
+	for _, in := range batch {
+		pageContext, err := NormalizeContext(in.Context)
+		if err != nil {
+			return false, err
+		}
+		msg, err := s.appendUserMessage(ctx, textMessage(provider.RoleUser, in.Text), pageContext)
+		if err != nil {
+			return false, err
+		}
+		s.sink(Event{Type: EventInputAccepted, Step: s.step, QueuedID: in.ID, MessageID: msg.ID})
+	}
+	if len(batch) == 0 {
+		return false, nil
+	}
+	s.stepBase = s.step
+	return true, nil
 }
 
 func (s *runState) beforeStep(ctx context.Context) (RunEnd, error) {
@@ -337,10 +365,10 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 	}
 	var definitions []provider.ToolDefinition
 	limit := maxSteps
-	if s.params.Background && s.params.StepLimit > 0 {
+	if s.params.StepLimit > 0 {
 		limit = s.params.StepLimit
 	}
-	for s.step < limit {
+	for s.step-s.stepBase < limit {
 		if end, err := s.beforeStep(ctx); err != nil || end.Reason != "" {
 			return end, err
 		}
@@ -478,7 +506,24 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 				return end, err
 			}
 		}
-		if stop == "" && s.step < limit && (len(step.calls) > 0 || step.finish.Reason == provider.FinishPause) && (s.conversation.Mode == "steward" || (s.params.Background && s.summaryFailure == "" && step.usage.InputTokens != nil && *step.usage.InputTokens > summaryInputThreshold)) {
+		if ctx.Err() != nil {
+			return RunEnd{Reason: EndCancelled}, nil
+		}
+		if stop != "" {
+			return RunEnd{Reason: stop}, nil
+		}
+		completed := len(step.calls) == 0 && step.finish.Reason != provider.FinishPause
+		if !completed && s.step-s.stepBase >= limit {
+			break
+		}
+		accepted, err := s.acceptQueued(ctx)
+		if err != nil {
+			return RunEnd{}, err
+		}
+		if completed && !accepted {
+			return RunEnd{Reason: EndCompleted}, nil
+		}
+		if accepted || s.conversation.Mode == "steward" || (s.params.Background && s.summaryFailure == "" && step.usage.InputTokens != nil && *step.usage.InputTokens > summaryInputThreshold) {
 			detail, readErr := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
 			if readErr != nil {
 				return RunEnd{}, readErr
@@ -489,15 +534,6 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			}
 		} else {
 			messages = append(messages, toolMessages...)
-		}
-		if ctx.Err() != nil {
-			return RunEnd{Reason: EndCancelled}, nil
-		}
-		if stop != "" {
-			return RunEnd{Reason: stop}, nil
-		}
-		if len(step.calls) == 0 && step.finish.Reason != provider.FinishPause {
-			return RunEnd{Reason: EndCompleted}, nil
 		}
 	}
 	return RunEnd{Reason: EndStepLimit}, nil

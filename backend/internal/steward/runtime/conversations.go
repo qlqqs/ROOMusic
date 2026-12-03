@@ -138,6 +138,14 @@ func (s *Store) listConversations(ctx context.Context, userID string, page Conve
 	return conversations, storeError("关闭管家会话列表读取", rows.Close())
 }
 
+// ConversationKind 只核对本人会话的类型，插话时无需锁定会话或读取历史。
+func (s *Store) ConversationKind(ctx context.Context, userID, conversationID string) (string, error) {
+	var kind string
+	err := s.db.QueryRowContext(ctx, `SELECT kind FROM steward_conversations WHERE user_id=$1::uuid AND id=$2::uuid`,
+		userID, conversationID).Scan(&kind)
+	return kind, storeError("读取管家会话类型", err)
+}
+
 // GetConversation 在 READ COMMITTED 事务内用 FOR UPDATE 锁定会话，收尾过期方案后读取完整历史。
 // 事务会写入过期状态及工具结果；不存在与属于他人都返回 ErrNotFound。
 func (s *Store) GetConversation(ctx context.Context, userID, conversationID string) (ConversationDetail, error) {

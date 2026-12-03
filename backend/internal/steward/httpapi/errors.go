@@ -41,6 +41,12 @@ func storeProblem(err error) problem {
 		return problem{404, "not_found", "记忆不存在"}
 	case errors.Is(err, runtime.ErrRunLimit):
 		return problem{409, "steward_run_limit", "最多同时运行 3 个会话，请等待或停止一个回答"}
+	case errors.Is(err, runtime.ErrNotRunning):
+		return problem{409, "not_running", "当前没有进行中的交互运行"}
+	case errors.Is(err, runtime.ErrQueueFull):
+		return problem{409, "queue_full", "最多同时等待并入五条插话"}
+	case errors.Is(err, runtime.ErrQueuedAccepted):
+		return problem{409, "already_accepted", "插话已开始并入，无法撤回"}
 	case errors.Is(err, runtime.ErrRunInvalidated):
 		return problem{409, "steward_run_invalidated", "运行凭据已变化，请重新发起"}
 	case errors.Is(err, runtime.ErrSupervisorClosed):

@@ -522,6 +522,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	if !foundGap {
 		t.Fatal("日志省略事件未生成")
 	}
+	recordStewardSteeringSamples(t, ctx, supervisor, store, users["admin"], call, record)
 	for i := 0; i < 3; i++ {
 		conversation, err := store.CreateConversation(ctx, users["admin"], "合成占用", "")
 		if err != nil {
@@ -538,7 +539,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	record("shutting-down", call("admin", "POST", compactPath+"/messages", map[string]string{"text": "停止接收"}), 503)
-	if len(samples.samples) != 72 {
+	if len(samples.samples) != 83 {
 		t.Fatalf("管家样本覆盖清单发生变化：%d", len(samples.samples))
 	}
 	samples.finish()
@@ -549,6 +550,134 @@ func TestStewardAPISampleOwnership(t *testing.T) {
 		if recorder.ownsSample("steward/settings-empty.json") != (scope == "steward") {
 			t.Errorf("管家样本归属错误：scope=%q", scope)
 		}
+	}
+}
+
+func recordStewardSteeringSamples(t *testing.T, ctx context.Context, supervisor *runtime.Supervisor, store *runtime.Store, user string,
+	call func(string, string, string, any) *httptest.ResponseRecorder, record func(string, *httptest.ResponseRecorder, int)) {
+	t.Helper()
+	conversation, err := store.CreateConversation(ctx, user, "合成插话对话", "synthetic-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	background, err := store.CreateCurationConversation(ctx, user, "合成后台会话", "synthetic-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "me/steward/conversations/" + conversation.ID
+	queuePath := path + "/queued-messages"
+	body := map[string]any{
+		"text":    "也查一下首发年份",
+		"context": map[string]any{"page": map[string]string{"kind": "other", "path": "/albums"}},
+	}
+	queue := func() *httptest.ResponseRecorder {
+		return call("admin", http.MethodPost, queuePath, body)
+	}
+	record("queue-not-running", queue(), http.StatusConflict)
+	record("queue-background", call("admin", http.MethodPost, "me/steward/conversations/"+background.ID+"/queued-messages", body), http.StatusConflict)
+
+	steps := make(steeringSampleModel)
+	run, err := supervisor.Start(ctx, runtime.RunParams{
+		Caller:         tool.Caller{User: identity.User{ID: user, Role: "admin"}, Source: tool.SourceChat},
+		ConversationID: conversation.ID, Text: "查一张合成专辑", Model: "synthetic-model", Provider: steps,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer supervisor.Cancel(conversation.ID)
+	nextStep := func() chan struct{} {
+		t.Helper()
+		select {
+		case step := <-steps:
+			return step
+		case <-ctx.Done():
+			t.Fatal("等待合成插话模型超时")
+			return nil
+		}
+	}
+	first := nextStep()
+	readID := func(w *httptest.ResponseRecorder) string {
+		t.Helper()
+		var response struct {
+			Queued runtime.QueuedInput `json:"queued"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != http.StatusAccepted || !uuid.Valid(response.Queued.ID) {
+			t.Fatalf("合成插话响应 %d：%s，错误 %v", w.Code, w.Body, err)
+		}
+		return response.Queued.ID
+	}
+	response := queue()
+	withdrawnID := readID(response)
+	record("queue-created", response, http.StatusAccepted)
+	withdraw := func(id string) *httptest.ResponseRecorder {
+		return call("admin", http.MethodDelete, queuePath+"/"+id, nil)
+	}
+	record("queue-withdrawn", withdraw(withdrawnID), http.StatusNoContent)
+	record("queue-not-found", withdraw(withdrawnID), http.StatusNotFound)
+	acceptedID := readID(queue())
+	for range 4 {
+		readID(queue())
+	}
+	record("queue-full", queue(), http.StatusConflict)
+	close(first)
+	nextStep()
+	record("queue-already-accepted", withdraw(acceptedID), http.StatusConflict)
+	readID(queue())
+	readID(queue())
+	if !supervisor.Cancel(conversation.ID) {
+		t.Fatal("合成插话运行无法停止")
+	}
+	if end, err := run.Wait(ctx); err != nil || end.Reason != runtime.EndCancelled {
+		t.Fatalf("合成插话运行结束为 %+v，错误 %v", end, err)
+	}
+	stream := call("admin", http.MethodGet, path+"/events", nil)
+	if stream.Code != http.StatusOK || !strings.HasPrefix(stream.Header().Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("合成插话 SSE 响应 %d：%s", stream.Code, stream.Body)
+	}
+	pending := map[runtime.EventType]bool{
+		runtime.EventInputQueued: true, runtime.EventInputWithdrawn: true,
+		runtime.EventInputAccepted: true, runtime.EventInputReturned: true,
+	}
+	for _, line := range strings.Split(stream.Body.String(), "\n") {
+		raw, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var event runtime.Event
+		if err := json.Unmarshal([]byte(raw), &event); err != nil {
+			t.Fatal(err)
+		}
+		if !pending[event.Type] {
+			continue
+		}
+		delete(pending, event.Type)
+		sample := httptest.NewRecorder()
+		sample.Header().Set("Content-Type", "application/json")
+		sample.Body.WriteString(raw)
+		record("event-"+strings.ReplaceAll(string(event.Type), "_", "-"), sample, http.StatusOK)
+	}
+	if len(pending) > 0 {
+		t.Fatalf("缺少插话事件样本：%v", pending)
+	}
+}
+
+type steeringSampleModel chan chan struct{}
+
+func (model steeringSampleModel) Stream(ctx context.Context, _ provider.Request) (provider.Stream, error) {
+	resume := make(chan struct{})
+	select {
+	case model <- resume:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case <-resume:
+		return &c10SampleStream{events: []provider.Event{
+			{Type: provider.EventText, Text: "合成回答"},
+			{Type: provider.EventDone, Finish: &provider.Finish{Reason: provider.FinishNormal}},
+		}}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 

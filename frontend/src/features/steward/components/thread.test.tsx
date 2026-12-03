@@ -78,3 +78,27 @@ it("运行持续重连两秒后显示读屏提示，接回后立即清除", () =
   rerender(renderThread(false));
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+it("待并入的插话排在最后，带“待并入”标记；撤回键交给调用方，撤回中停用", () => {
+  const detail = decodeConversationDetail(sampleBody("steward/conversation"));
+  const queuedId = "00000000-0000-4000-8000-0000000000a1";
+  const run: ActiveRun = {
+    conversationId: detail.id,
+    userText: "找贝九",
+    baseSequence: detail.messages.at(-1)?.sequence ?? 0,
+    view: { ...emptyRunView, queued: [{ id: queuedId, text: "只看黑胶" }] },
+    phase: "running",
+    lastSeq: 0,
+    reconnecting: false,
+  };
+  const snapshot: RunSnapshot = { runs: new Map([[detail.id, run]]), ends: new Map(), detached: new Map() };
+  const onWithdraw = vi.fn();
+  const view = threadOf(detail, snapshot, detail.id);
+  const { rerender } = render(<Thread view={view} busy onContinue={() => undefined} onWithdraw={onWithdraw} />);
+  expect(screen.getByText("只看黑胶")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "待并入" })).toBeTruthy();
+  screen.getByRole("button", { name: "撤回" }).click();
+  expect(onWithdraw).toHaveBeenCalledWith(queuedId);
+  rerender(<Thread view={view} busy onContinue={() => undefined} onWithdraw={onWithdraw} withdrawing={new Set([queuedId])} />);
+  expect(screen.getByRole("button", { name: "撤回" })).toHaveProperty("disabled", true);
+});

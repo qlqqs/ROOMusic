@@ -60,6 +60,13 @@
   min-width: 0;
 }
 
+/* 停止与发送（运行中插话时两个并列）。 */
+.actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
 .send {
   display: grid;
   flex: none;

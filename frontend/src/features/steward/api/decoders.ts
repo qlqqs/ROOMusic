@@ -258,6 +258,10 @@ const messageDecoder = d.object({
   content: d.array(blockDecoder, { max: d.unbounded }),
   input_tokens: d.nullable(d.integer({ min: 0 })),
   output_tokens: d.nullable(d.integer({ min: 0 })),
+  // 缓存读取、缓存写入（仅 Messages 接口）与推理输出（迁移 0148），是输入、输出的一部分；未知为 null，旧数据没有这些键。
+  cached_input_tokens: d.optional(d.nullable(d.integer({ min: 0 }))),
+  cache_write_tokens: d.optional(d.nullable(d.integer({ min: 0 }))),
+  reasoning_tokens: d.optional(d.nullable(d.integer({ min: 0 }))),
   created_at: d.timestamp(),
   tool_calls: d.array(toolCallRecordDecoder, { max: d.unbounded }),
   context: d.optional(d.nullable(messageContextDecoder)),
@@ -398,6 +402,16 @@ export const decodeReverted = d.defineDecoder(d.object({ operation_id: d.uuid() 
 export const decodeCancelled = d.defineDecoder(d.object({ cancelled: d.boolean() }));
 export const decodeMarkedRead = d.defineDecoder(d.object({ read: d.literal(true) }));
 
+// 运行中插话：待并入的消息（发出时的文字与页面上下文），并入前可以撤回。上下文只为保持形状，对话里不显示。
+const queuedDecoder = d.object({
+  id: d.uuid(),
+  text: d.string({ max: d.unbounded }),
+  context: d.optional(d.nullable(messageContextDecoder)),
+  queued_at: d.string(),
+});
+export type QueuedDTO = d.Infer<typeof queuedDecoder>;
+export const decodeQueued = d.defineDecoder(d.object({ queued: queuedDecoder }));
+
 // ---- 运行流的事件（合同第 5 节）----
 
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；
@@ -463,6 +477,11 @@ const runEventDecoders = {
   history_gap: d.object({ type: d.literal("history_gap"), seq: d.integer({ min: 0 }) }),
   // 较早的历史压成了摘要（C10）：through_message_id 是摘要覆盖到的最后一条消息。
   history_compacted: d.object({ type: d.literal("history_compacted"), seq, through_message_id: d.uuid() }),
+  // 运行中插话：进入待并入队列、撤回、在第 step 步之后并入成为用户消息、运行结束时没有并入（在 done 之前）。
+  input_queued: d.object({ type: d.literal("input_queued"), seq, queued: queuedDecoder }),
+  input_withdrawn: d.object({ type: d.literal("input_withdrawn"), seq, queued_id: d.uuid() }),
+  input_accepted: d.object({ type: d.literal("input_accepted"), seq, step: d.optional(step), queued_id: d.uuid(), message_id: d.uuid() }),
+  input_returned: d.object({ type: d.literal("input_returned"), seq, queued_ids: d.array(d.uuid(), { max: 5 }) }),
 };
 
 type RunEventDecoders = typeof runEventDecoders;

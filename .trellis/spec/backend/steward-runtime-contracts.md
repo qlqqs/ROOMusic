@@ -628,6 +628,8 @@ UUID 校验格式并转小写；分页默认 `page=1/page_size=20`，页码最�
 | `POST /me/steward/conversations/{id}/plans/{plan_id}/decision` | 登录 | 确认方案并继续，响应是 SSE | `200 text/event-stream` |
 | `POST /me/steward/conversations/{id}/plans/{plan_id}/review` | 登录 | 重新独立审查 pending 项，响应是 SSE | `200 text/event-stream` |
 | `POST /me/steward/conversations/{id}/cancel` | 登录 | 取消正在进行的运行，任意标签页可调用 | `200 {cancelled}` |
+| `POST /me/steward/conversations/{id}/queued-messages` | 登录、同源 | 运行中插话：请求体与发消息相同（`text`、`context`，同一套校验），放进本次运行的待并入队列 | `202 {queued: {id, text, context, queued_at}}`；会话不存在或不是本人 `404`；没有进行中的交互运行或是后台整理会话 `409 not_running`；队列已有 5 条 `409 queue_full` |
+| `DELETE /me/steward/conversations/{id}/queued-messages/{queued_id}` | 登录、同源 | 撤回还没并入的插话 | `204`；已开始并入 `409 already_accepted`；不在队列里 `404 not_found` |
 | `GET /me/steward/conversations/{id}/events` | 登录 | 按游标回放并接回当前运行 | `200 text/event-stream`；无日志 `204` |
 | `POST /me/steward/conversations/{id}/read` | 登录、同源 | 标记本人会话已读，不改变排序 | `200 {read: true}` |
 | `GET /admin/steward/settings` | 管理员 | 读成员开关 | `200 {members_enabled}` |
@@ -816,6 +818,10 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `tool_started` | `{type, step, tool_started: {call_id, name, input}}` | 即将执行一次工具调用 |
 | `tool_finished` | `{type, step, tool_finished: {call_id, status: "succeeded"\|"failed", output, truncated, untrusted, error_code?}}` | 结果已落库 |
 | `usage` | `{type, step, usage: {input_tokens?, output_tokens?, cached_input_tokens?, cache_write_tokens?, reasoning_tokens?}}` | 一次模型请求结束后（失败的请求已收到用量时也发），该步的最终用量；缓存读写与推理是输入、输出的一部分，未知的项省略；端点没给任何用量时不发 |
+| `input_queued` | `{type, queued: {id, text, context, queued_at}}` | 运行中插话进了待并入队列（Supervisor 发出，不带 `step`） |
+| `input_withdrawn` | `{type, queued_id}` | 插话在并入前被撤回 |
+| `input_accepted` | `{type, step, queued_id, message_id}` | 插话在第 `step` 步之后落库为用户消息（`message_id`），之后的步骤回答它 |
+| `input_returned` | `{type, queued_ids}` | 运行结束时还没并入的插话（按入队顺序），在 `done` 之前发出；前端把文字放回输入框 |
 | `done` | `{type, step?, end: {reason?, error_code?, error_kind?, status_code?, message?}}` | 运行结束，最后一个事件 |
 
 - `step` 从 1 开始，是第几次模型请求。`call_id` 是模型给的调用标识。`output` 是未加来源标记的工具输出 JSON（失败时是 `{code, message}`）。
@@ -830,7 +836,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `reason` | 其他字段 | 含义 |
 | --- | --- | --- |
 | `completed` | — | 模型给出了不含工具请求的回答 |
-| `step_limit` | — | 用完 24 次模型请求 |
+| `step_limit` | — | 收到新输入后用完 24 次模型请求 |
 | `context_limit` | `message` | 本次输入无法压入有效预算，message 说明实际原因。沿用会话置 idle、完成时间与未读状态落库、done 事件与回放路径 |
 | `token_limit` | — | 累计用量达到上限，或模型因输出上限停止（包括截断在工具参数中间） |
 | `cancelled` | — | 调用了取消接口、身份/设置取消钩子、应用关闭，或后台凭据复查不通过 |
@@ -955,7 +961,7 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 
 | 常量（`runtime/run.go`） | 值 | 含义 |
 | --- | --- | --- |
-| `maxSteps` | 24 | 一次运行最多发起的模型请求数 |
+| `maxSteps` | 24 | 收到新输入后最多发起的模型请求数（运行中并入插话后重新计；`RunParams.StepLimit` 大于 0 时以它为准） |
 | `maxRunTokens` | 2,000,000 | 累计输入加输出 token；只累计两项用量都已知的步骤，缺失不估算 |
 | `contextInputLimit` | 272,000 | 单次对话输入的产品上限，含提示、消息、工具与协议开销；有效模型窗口可进一步收紧 |
 | `finalizeTimeout` | 5 秒 | 每次落库收尾与释放会话的时限（不受取消影响） |
@@ -980,6 +986,13 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
    写入、个人范围的修改与提问是分隔点，只读调用不跨过它们合并。事件、落库、暂存图片都在运行协程里按调用顺序进行，并发协程只执行调用；
    并发协程的 panic 交回运行协程按流程第 8 步处理。后台整理运行全部串行，每个调用前扣逐项额度。
 6. 没有工具请求且不是 pause_turn 则以 `completed` 结束；否则带着原始块和工具结果进入下一步。
+   运行中插话（交互运行，`RunParams.TakeQueued`）：停止、取消、等确认、等回答与步数上限先判；之后取走队列里的全部插话，
+   逐条按发消息的路径追加用户消息（文字与页面上下文的规范化、方案收尾规则相同），每条落库后发 `input_accepted`；
+   有并入时所有模式都从库里重读历史并走 `prepareHistory`（重放格式与提示缓存前缀不变），本来要以 `completed` 结束的也接着回答。
+   每次并入把 `stepBase` 设为当前步数，步数上限按 `step - stepBase` 判断（并入的插话与新发消息一样有 24 步）；运行累计 token 上限不重置。
+   队列在 Supervisor 的 `run.mu` 下：`Started` 之后才接收，最多 5 条（含已取走、尚未落库的）；取走即不可撤回；
+   运行收尾时在同一把锁里关闭队列，把已取走未落库的与还在队列里的按顺序以 `input_returned` 发出，再发 `done`，之后的插话得到 `not_running`。
+   队列不落库，进程重启即丢，由前端把文字放回输入框。后台运行不接收插话。
 7. 所有退出路径都释放会话；释放失败作为存储错误返回。释放在同一个事务里把该会话仍是 `running` 的工具调用标为
    `failed`、`error_code: "interrupted"`（不写输出，不追加 `tool` 消息）。
 8. `Run` 内有 panic 保护：捕获后记 `steward.run.panicked`，照常释放会话，以 `internal_error` 发 `done`，`Run` 返回 `nil`（释放失败时返回该错误）。

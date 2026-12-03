@@ -37,6 +37,18 @@ export function useConversation(id: string | null) {
 }
 
 /**
+ * 缓存里这个会话最后一条消息的序号。等本页的运行收尾完再发消息时用：收尾时已经重读了会话，组件却可能还没按新的详情重绘。
+ */
+export function useCachedLastSequence(): (id: string) => number | null {
+  const queryClient = useQueryClient();
+  const { generation } = useViewerScope();
+  return useCallback(
+    (id: string) => queryClient.getQueryData<ApiResponse<ConversationDetailDTO>>(stewardKeys.conversation(generation, id))?.data.messages.at(-1)?.sequence ?? null,
+    [queryClient, generation],
+  );
+}
+
+/**
  * 打开会话后标记已读（C10）。这个会话原本是未读的、或入口还有提示点时，再重读列表与设置，让标记与提示点消失。
  * 标记失败不提示：下次打开时再标。
  */

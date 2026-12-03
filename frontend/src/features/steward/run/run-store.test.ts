@@ -2,8 +2,8 @@ import { waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "../../../test/fake-api";
 import { conversationOf, installStewardApi, planOf, planPayload, reviewOf } from "../../../test/fake-steward";
-import { sampleResponse } from "../../../test/http";
-import { createRunStore, getRunSnapshot, resetRuns, startRun, stopRun, type RunStore } from "./run-store";
+import { jsonResponse, sampleResponse } from "../../../test/http";
+import { createRunStore, getRunSnapshot, queueRunMessage, resetRuns, startRun, stopRun, whenRunSettled, withdrawRunMessage, type RunStore } from "./run-store";
 
 const id = "00000000-0000-4000-8000-000000000001";
 
@@ -416,5 +416,86 @@ describe("接回运行（C10）", () => {
     steward.runs[0]?.stream.send("text", { type: "text", step: 1, text: "甲" });
     steward.runs[0]?.stream.send("text", { type: "text", step: 1, text: "乙" });
     await waitFor(() => expect(getRunSnapshot().runs.get(id)?.view.texts).toEqual(["甲乙"]));
+  });
+});
+
+describe("运行中插话", () => {
+  const queuedId = "00000000-0000-4000-8000-0000000000a1";
+  const queuePath = `/api/v1/me/steward/conversations/${id}/queued-messages`;
+  const queued = { id: queuedId, text: "只看黑胶", context: null, queued_at: "2026-11-16T00:00:00Z" };
+  const problem = (status: number, code: string) => jsonResponse(status, { error: { code, message: code }, request_id: "fake-request" });
+
+  it("插话：先按接口的响应放进队列，事件再到不重复；没有并入的在 done 之前退回，文字交给调用方", async () => {
+    const { api, steward, options } = setup();
+    api.on("POST", queuePath, () => jsonResponse(202, { queued }));
+    const onReturned = vi.fn<(texts: string[]) => void>();
+    await startRun({ conversationId: id, text: "找贝九", baseSequence: 0, ...options, onReturned });
+    const context = { page: { path: "/albums", kind: "other" as const, title: "专辑" }, playback: null };
+    await expect(queueRunMessage(id, "只看黑胶", context)).resolves.toEqual({ kind: "queued" });
+    expect(api.requestsTo("POST", queuePath)[0]?.body).toEqual({ text: "只看黑胶", context });
+    expect(getRunSnapshot().runs.get(id)?.view.queued).toEqual([{ id: queuedId, text: "只看黑胶" }]);
+
+    const stream = steward.runs[0]?.stream;
+    stream?.send("input_queued", { type: "input_queued", seq: 1, queued });
+    stream?.send("input_returned", { type: "input_returned", seq: 2, queued_ids: [queuedId] });
+    await waitFor(() => expect(onReturned).toHaveBeenCalledWith(["只看黑胶"]));
+    expect(getRunSnapshot().runs.get(id)?.view.queued).toEqual([]);
+    stream?.send("done", { type: "done", seq: 3, end: { reason: "cancelled" } });
+    stream?.close();
+    await waitFor(() => expect(getRunSnapshot().runs.has(id)).toBe(false));
+    expect(onReturned).toHaveBeenCalledTimes(1);
+  });
+
+  it("流断了、最后没接上：本地还记着的插话也当作没有送达", async () => {
+    const { api, steward, options } = setup();
+    api.on("POST", queuePath, () => jsonResponse(202, { queued }));
+    const store = createRunStore({ reconnectDelays: [] });
+    const onReturned = vi.fn<(texts: string[]) => void>();
+    await store.startRun({ conversationId: id, text: "找贝九", baseSequence: 0, ...options, onReturned });
+    await store.queue(id, "只看黑胶", null);
+    steward.runs[0]?.stream.close();
+    await waitFor(() => expect(store.getSnapshot().runs.has(id)).toBe(false));
+    expect(onReturned).toHaveBeenCalledWith(["只看黑胶"]);
+    expect(store.getSnapshot().ends.get(id)).toEqual({ kind: "disconnected" });
+  });
+
+  it("服务端已经没有这次运行：not_running，调用方改走普通发送；其他拒绝原样交回", async () => {
+    const { api, options } = setup();
+    await startRun({ conversationId: id, text: "找贝九", baseSequence: 0, ...options });
+    api.on("POST", queuePath, () => problem(409, "not_running"));
+    await expect(queueRunMessage(id, "只看黑胶", null)).resolves.toEqual({ kind: "not_running" });
+    api.on("POST", queuePath, () => problem(409, "queue_full"));
+    const result = await queueRunMessage(id, "只看黑胶", null);
+    expect(result.kind).toBe("failed");
+    expect(getRunSnapshot().runs.get(id)?.view.queued).toEqual([]);
+  });
+
+  it("撤回：204 后移出队列并交回文字；已经并入时是 accepted，不在队列里时移出", async () => {
+    const { api, steward, options } = setup();
+    await startRun({ conversationId: id, text: "找贝九", baseSequence: 0, ...options });
+    steward.runs[0]?.stream.send("input_queued", { type: "input_queued", seq: 1, queued });
+    await waitFor(() => expect(getRunSnapshot().runs.get(id)?.view.queued).toHaveLength(1));
+
+    api.on("DELETE", `${queuePath}/${queuedId}`, () => problem(409, "already_accepted"));
+    await expect(withdrawRunMessage(id, queuedId)).resolves.toEqual({ kind: "accepted" });
+    expect(getRunSnapshot().runs.get(id)?.view.queued).toHaveLength(1);
+
+    api.on("DELETE", `${queuePath}/${queuedId}`, () => new Response(null, { status: 204 }));
+    await expect(withdrawRunMessage(id, queuedId)).resolves.toEqual({ kind: "withdrawn", text: "只看黑胶" });
+    expect(getRunSnapshot().runs.get(id)?.view.queued).toEqual([]);
+    expect(api.requestsTo("DELETE", `${queuePath}/${queuedId}`)).toHaveLength(2);
+  });
+
+  it("等收尾：本页的运行结束、重读完并移除之后才完成", async () => {
+    const { steward, options } = setup();
+    await startRun({ conversationId: id, text: "找贝九", baseSequence: 0, ...options });
+    const settled = vi.fn();
+    void whenRunSettled(id).then(settled);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+    steward.runs[0]?.stream.send("done", { type: "done", end: { reason: "completed" } });
+    steward.runs[0]?.stream.close();
+    await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    expect(getRunSnapshot().runs.has(id)).toBe(false);
   });
 });
