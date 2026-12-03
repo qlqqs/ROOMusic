@@ -1,0 +1,12 @@
+{
+  "body": {
+    "artist": "纸屿",
+    "items": [],
+    "local_disc_count": 1,
+    "local_track_count": 1,
+    "release_id": "00000000-0000-4000-8000-000000000001",
+    "source": "plugin:track-nested-demo",
+    "title": "未收录的查询"
+  },
+  "status": 200
+}

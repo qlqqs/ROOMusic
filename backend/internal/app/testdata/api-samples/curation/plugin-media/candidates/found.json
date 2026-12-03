@@ -1,0 +1,21 @@
+{
+  "body": {
+    "artist": "纸屿",
+    "items": [
+      {
+        "artist": "纸屿",
+        "disc_count": 2,
+        "external_id": "album-12",
+        "source_url": "https://catalog.example.org/albums/album-12",
+        "title": "潮线以北",
+        "track_count": 12
+      }
+    ],
+    "local_disc_count": 1,
+    "local_track_count": 1,
+    "release_id": "00000000-0000-4000-8000-000000000001",
+    "source": "plugin:track-nested-demo",
+    "title": "潮线以北"
+  },
+  "status": 200
+}

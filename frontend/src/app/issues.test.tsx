@@ -140,15 +140,29 @@ describe("元数据页：列表与筛选", () => {
       "拿不准的字段，2 个版本",
       "模型修正未通过核对，0 个版本",
       "模型修正待核实，0 个版本",
+      "插件资料未核对，0 个版本",
       "归组，1 个版本",
       "缺失曲目，1 个版本",
       "识别不了，0 个版本",
       "修正搁置，0 个版本",
     ]);
-    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "1", "1", "0", "0"]);
+    expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "0", "1", "1", "0", "0"]);
     expect(screen.getByText("共 2 个版本")).toBeTruthy();
     expect(screen.getByText("从列表里选一个版本。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30");
+  });
+
+  it("插件资料未核对筛选显示拼图图标，点击后按该类别查询", async () => {
+    const { api } = setup();
+    api.on("GET", "/api/v1/release-issues", () => sampleResponse("curation/plugin-media/issues/list-open"));
+    const user = userEvent.setup();
+    const { history } = renderApp({ path: "/issues" });
+    const link = await screen.findByRole("link", { name: "插件资料未核对，1 个版本" });
+    expect(link.querySelector("svg.lucide-puzzle")).toBeTruthy();
+    await user.click(link);
+    await waitFor(() => expect(history.location.search).toBe("?category=plugin_unverified"));
+    await waitFor(() => expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toContain("category=plugin_unverified"));
+    expect(within(issueList()).getByRole("link", { name: /潮线以北.*2 个字段/ })).toBeTruthy();
   });
 
   it("按类别筛选与切到“已核对”写进地址，可以刷新与分享；回到全部时参数去掉", async () => {

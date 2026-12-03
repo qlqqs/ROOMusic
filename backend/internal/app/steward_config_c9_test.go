@@ -283,8 +283,13 @@ func TestPostgreSQLC9ToolContractsAndDenials(t *testing.T) {
 
 func (f *c9Fixture) mcp(t *testing.T, server *httptest.Server, role string, scope token.Scope) *sdk.ClientSession {
 	t.Helper()
+	return stewardMCPSession(t, server, f.tokens, f.users[role].ID, scope)
+}
+
+func stewardMCPSession(t *testing.T, server *httptest.Server, store *token.Store, userID string, scope token.Scope) *sdk.ClientSession {
+	t.Helper()
 	ctx := context.Background()
-	_, plain, err := f.tokens.Issue(ctx, f.users[role].ID, token.IssueInput{Name: "C9 合成客户端", Scope: scope})
+	_, plain, err := store.Issue(ctx, userID, token.IssueInput{Name: "合成客户端", Scope: scope})
 	if err != nil {
 		t.Fatal(err)
 	}

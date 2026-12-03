@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "source_unavailable",
+      "message": "外部资料源暂不可用"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 503
+}

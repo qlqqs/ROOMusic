@@ -27,6 +27,7 @@
           "missing_tracks": 1,
           "model_rejected": 0,
           "model_unverified": 0,
+          "plugin_unverified": 0,
           "uncertain": 2,
           "unidentified": 0
         },
@@ -56,6 +57,7 @@
           "missing_tracks": 1,
           "model_rejected": 0,
           "model_unverified": 0,
+          "plugin_unverified": 0,
           "uncertain": 0,
           "unidentified": 0
         }
@@ -75,6 +77,7 @@
         "missing_tracks": 1,
         "model_rejected": 0,
         "model_unverified": 0,
+        "plugin_unverified": 0,
         "uncertain": 1,
         "unidentified": 0
       },
@@ -87,6 +90,7 @@
         "missing_tracks": 1,
         "model_rejected": 0,
         "model_unverified": 0,
+        "plugin_unverified": 0,
         "uncertain": 0,
         "unidentified": 0
       }

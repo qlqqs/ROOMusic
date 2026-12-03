@@ -214,6 +214,15 @@ const decodeAdoptedNames = d.defineDecoder(d.object({
   }), { max: 500 }),
 }));
 
+const decodePluginCandidates = d.defineDecoder(d.object({
+  source: d.string(), release_id: d.uuid(), title: d.string(), artist: d.string(),
+  local_disc_count: d.integer({ min: 0 }), local_track_count: d.integer({ min: 0 }),
+  items: d.array(d.object({
+    external_id: d.string(), title: d.string(), artist: d.string(), source_url: d.string(),
+    disc_count: d.nullable(d.integer({ min: 0 })), track_count: d.nullable(d.integer({ min: 0 })),
+  }), { max: d.unbounded }),
+}));
+
 const successContracts: Record<string, Contract> = {
   // 播放区响应把 wire 字段、时间与曲目摘要转换为客户端模型。
   "playback-zones/responses/claim-fixed": { status: 200, decode: decodeOutputClaimResult, preservesWireShape: false },
@@ -707,6 +716,12 @@ const successContracts: Record<string, Contract> = {
   "curation/plugin-identification/matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-identification/unmatched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-identification/list": { status: 200, decode: decodeUnmatchedPage },
+  "curation/plugin-media/candidates/found": { status: 200, decode: decodePluginCandidates },
+  "curation/plugin-media/candidates/empty": { status: 200, decode: decodePluginCandidates },
+  "curation/plugin-media/issues/list-open": { status: 200, decode: decodeIssuePage },
+  "curation/plugin-media/issues/list-reviewed": { status: 200, decode: decodeIssuePage },
+  "curation/plugin-media/issues/detail-open": { status: 200, decode: decodeReleaseIssues },
+  "curation/plugin-media/issues/detail-reviewed": { status: 200, decode: decodeReleaseIssues },
   "curation/plugin-identification/progress": curationProgressContract,
   "curation/plugin-identification/retry": curationProgressContract,
   "curation/match-results-empty": { status: 200, decode: decodeReleaseMatchResults },
@@ -940,6 +955,7 @@ const successContracts: Record<string, Contract> = {
 const adoptNamesErrorDetails = { field: "title", target_id: expect.stringMatching(/^[0-9a-f-]{36}$/) };
 
 const errorContracts: Record<string, { status: number; code: string; details?: unknown }> = {
+  "curation/plugin-media/candidates/unavailable": { status: 503, code: "source_unavailable" },
   "steward/conversation-busy": { status: 409, code: "conversation_busy" },
   "steward/queue-not-running": { status: 409, code: "not_running" },
   "steward/queue-background": { status: 409, code: "not_running" },

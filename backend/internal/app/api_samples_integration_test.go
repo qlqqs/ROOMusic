@@ -1831,6 +1831,11 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
+	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues} {
+		if strings.HasPrefix(name, scope+"/") {
+			return recorder.scope == scope
+		}
+	}
 	if strings.HasPrefix(name, identSamples+"/") {
 		return recorder.scope == identSamples
 	}

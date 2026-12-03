@@ -19,6 +19,12 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	152: `WITH added AS (
+ INSERT INTO catalog_attention_items(release_id,field,kind,basis)
+ VALUES ('e1130000-0000-4000-8000-000000000002','artwork','plugin_unverified','{}')
+ RETURNING release_id,kind,field,basis
+ ) INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ SELECT a.release_id,a.kind||':'||a.field,a.basis,o.id FROM added a JOIN operations o ON o.target_id=a.release_id AND o.operation_type='release_issue_review';`,
 	151: `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
  VALUES('plugin_release','e1130000-0000-4000-8000-000000000002',1,repeat('a',64),'pending');
  INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
@@ -432,7 +438,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 140 || m.Version == 150 || m.Version == 151 {
 				rollbackExec(t, db, correctionRollbackSeed)
 			}
-			if m.Version == 137 || m.Version == 139 {
+			if m.Version == 137 || m.Version == 139 || m.Version == 152 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, correctionOperationSQL, "release_issue_review")
 			}

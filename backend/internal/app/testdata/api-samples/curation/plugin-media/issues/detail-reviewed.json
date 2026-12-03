@@ -1,0 +1,99 @@
+{
+  "body": {
+    "correction_shelved": null,
+    "edition": null,
+    "fields": [
+      {
+        "basis": "0000000000000000000000000000000000000000000000000000000000000001",
+        "candidate_track_counts": null,
+        "candidates": [],
+        "disc": null,
+        "evidence": {
+          "external_id": "0000000000000000000000000000000000000000000000000000000000000002",
+          "operation_id": "00000000-0000-4000-8000-000000000001",
+          "plugin_version": "1.0.0",
+          "source": "plugin:media-cover"
+        },
+        "field": "artwork",
+        "issue": "plugin_unverified:artwork",
+        "kind": "plugin_unverified",
+        "position": null,
+        "reason_code": "plugin_unverified",
+        "review": {
+          "operation_id": "00000000-0000-4000-8000-000000000002",
+          "reviewed_at": "2026-01-01T00:00:00Z",
+          "reviewer": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "username": "合成管理员"
+          }
+        },
+        "reviewable": true,
+        "status": "reviewed",
+        "track_id": null,
+        "track_title": null,
+        "value": null
+      },
+      {
+        "basis": "0000000000000000000000000000000000000000000000000000000000000003",
+        "candidate_track_counts": null,
+        "candidates": [],
+        "disc": 1,
+        "evidence": {
+          "external_id": "demo-tide",
+          "operation_id": "00000000-0000-4000-8000-000000000004",
+          "plugin_version": "1.0.0",
+          "source": "plugin:lyrics-demo"
+        },
+        "field": "lyrics",
+        "issue": "plugin_unverified:00000000-0000-4000-8000-000000000005:lyrics",
+        "kind": "plugin_unverified",
+        "position": 1,
+        "reason_code": "plugin_unverified",
+        "review": {
+          "operation_id": "00000000-0000-4000-8000-000000000006",
+          "reviewed_at": "2026-01-01T00:00:01Z",
+          "reviewer": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "username": "合成管理员"
+          }
+        },
+        "reviewable": true,
+        "status": "reviewed",
+        "track_id": "00000000-0000-4000-8000-000000000005",
+        "track_title": "潮汐信箱",
+        "value": null
+      }
+    ],
+    "group_id": "00000000-0000-4000-8000-000000000007",
+    "grouping": null,
+    "missing_tracks": null,
+    "release": {
+      "album_artist": null,
+      "album_artist_refs": [],
+      "album_title": "潮线以北",
+      "album_types": [],
+      "artist": "纸屿",
+      "artist_refs": [],
+      "artwork": {
+        "height": 64,
+        "mime": "image/png",
+        "resource_id": "28e84b8f75db28325ebb4f49a70b634ae7900e53d717a46f1271dc5d8bfd8a8b.png",
+        "width": 64
+      },
+      "attention_count": 0,
+      "edition": null,
+      "group_title": null,
+      "id": "00000000-0000-4000-8000-000000000008",
+      "media_type": null,
+      "medium_count": 1,
+      "source_type": null,
+      "title": "潮线以北",
+      "track_count": 1,
+      "year": null
+    },
+    "release_id": "00000000-0000-4000-8000-000000000008",
+    "revision": 3,
+    "unidentified": null
+  },
+  "status": 200
+}
