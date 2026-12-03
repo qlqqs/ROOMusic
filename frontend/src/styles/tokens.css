@@ -190,6 +190,17 @@
   --fs-18: 18px;
   --fs-20: 20px;
   --fs-24: 24px;
+  /* 展示字号：只用于艺人字母分组、全屏播放器标题与歌词当前行，不进正文字阶。 */
+  --fs-display-s: 22px;
+  --fs-display-m: 28px;
+  --fs-display-l: 32px;
+  /* 衬线展示字：只用于艺人字母分组的大字母。 */
+  --font-display-serif: Georgia, "Times New Roman", "Songti SC", serif;
+  /* 行高四档：单行标签与数字、标题、控件表格与说明、正文段落。图标盒保留 line-height: 1。 */
+  --lh-tight: 1.2;
+  --lh-heading: 1.3;
+  --lh-ui: 1.45;
+  --lh-body: 1.6;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -205,6 +216,17 @@
   --radius-lg: 7px;
   --radius-xl: 12px;
   --radius-pill: 999px;
+
+  /* 动效三档：悬停、按下与颜色变化；展开、淡入与小位移；抽屉与整屏弹层。旋转与进度类的匀速动画保留各自时长。 */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --ease-standard: ease;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* 叠在封面、照片上的白字与压暗遮罩（DESIGN.md 3.1 的例外），浅色、深色相同。 */
+  --on-media-text: #fff;
+  --on-media-scrim: rgb(0 0 0 / 45%);
 
   /*
    * 全局层级，自下而上：页内浮层（滚动时从顶栏下经过）、窄屏顶栏、管家卡片、播放栏、窄屏标签栏、
