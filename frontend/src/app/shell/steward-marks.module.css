@@ -1,0 +1,86 @@
+/* 管家入口的记号：外圈弧线（回答中）、右上角数字（等你确认）或圆点（有新回答）。 */
+.ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.ring[data-variant="tabbar"] {
+  top: 19px;
+}
+
+.ring circle {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 28 72;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ring circle {
+    animation: steward-ring 1.2s linear infinite;
+  }
+}
+
+/* 减少动态效果：静止的整圈。 */
+@media (prefers-reduced-motion: reduce) {
+  .ring circle {
+    stroke-dasharray: none;
+    opacity: 0.7;
+  }
+}
+
+@keyframes steward-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.count {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1.5px solid var(--color-bg);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-700);
+  color: var(--color-bg);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  box-sizing: content-box;
+}
+
+.count[data-variant="tabbar"] {
+  top: 4px;
+  right: auto;
+  left: calc(50% + 6px);
+}
+
+.dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--color-bg);
+  border-radius: 50%;
+  background: var(--color-accent-700);
+}
+
+.dot[data-variant="tabbar"] {
+  top: 9px;
+  right: auto;
+  left: calc(50% + 7px);
+  border-width: 1.5px;
+  box-sizing: content-box;
+}

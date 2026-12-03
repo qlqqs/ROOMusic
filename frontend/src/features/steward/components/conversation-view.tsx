@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { FailureNotice, LoadFailure, Notice, Skeleton } from "../../../shared/ui";
 import type { SettingsDTO, StewardMode } from "../api/decoders";
 import { noDismissed, pageIdentityOf, playbackIdentityOf, requestContextOf, visibleContextOf } from "../context/context";
@@ -27,11 +28,13 @@ import { reviewViewOf } from "../run/review-store";
 import { queueRunMessage, stopRun, whenRunSettled, withdrawRunMessage } from "../run/run-store";
 import { markViewing } from "../run/viewing";
 import { Composer } from "./composer";
-import { ModeMenu, modeInfo, nextMode } from "./mode-menu";
+import { ContextRing } from "./context-ring";
+import { ModeMenu, nextMode } from "./mode-menu";
 import { ModelMenu } from "./model-menu";
 import { PlanCard } from "./plan-card";
 import { ReviewResult } from "./review-result";
 import { SetupGuide } from "./setup-guide";
+import { EmptyConversation } from "./suggestions";
 import { Thread } from "./thread";
 import styles from "./thread.module.css";
 
@@ -84,6 +87,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   const startRun = useStartRun();
   const cachedLastSequence = useCachedLastSequence();
   const [withdrawing, setWithdrawing] = useState<ReadonlySet<string>>(() => new Set());
+  const input = useRef<HTMLTextAreaElement>(null);
   const checkDisabled = useStewardDisabledCheck();
   const create = useCreateConversation();
   const patch = usePatchConversation();
@@ -289,6 +293,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   const storedPlanOf = (planId: string) =>
     detail.data?.pending_plan?.plan_id === planId ? detail.data.pending_plan : detail.data?.plans?.find((plan) => plan.plan_id === planId);
   const placeholder = view.turns.length === 0 ? `问问${name}` : `回复${name}`;
+  const contextLength = settings.probe_result?.models.find((model) => model.id === conversationModel)?.context_length ?? null;
   return (
     <>
       <Thread
@@ -297,7 +302,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
         onContinue={continueRun}
         onAnswer={conversationId === null || curation ? undefined : (choice) => void send(choice)}
         onWithdraw={conversationId === null ? undefined : (queuedId) => void withdraw(queuedId)}
-        contextLength={settings.probe_result?.models.find((model) => model.id === conversationModel)?.context_length ?? null}
+        contextLength={contextLength}
         withdrawing={withdrawing}
         plans={placedPlans}
         renderPlan={(placed, turn) => {
@@ -341,7 +346,22 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
             />
           );
         }}
-        empty={ready ? <p className={styles.empty}>{`可以问${name}曲库里有什么、哪些专辑信息不全、最近扫描的情况。`}</p> : null}
+        empty={
+          ready ? (
+            <EmptyConversation
+              name={name}
+              page={pageContext}
+              onPick={(text) => {
+                // 先把文字写进输入框（同步渲染），再聚焦并把光标放到末尾；不自动发送。
+                flushSync(() => setDraft(text));
+                const element = input.current;
+                if (element === null) return;
+                element.focus();
+                element.setSelectionRange(text.length, text.length);
+              }}
+            />
+          ) : null
+        }
         footer={
           <>
             {failure === null ? null : (
@@ -378,10 +398,12 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
               : view.unfinishedPlans.size > 0 && view.canContinue
                 ? "发新消息不会执行方案里剩下的项"
                 : mode === "steward" && sameReviewModel
-                  ? `${modeInfo.steward.hint}；审查与对话是同一个模型，独立性有限`
-                  : modeInfo[mode].hint
+                  ? "审查与对话是同一个模型，独立性有限"
+                  : undefined
           }
+          meter={<ContextRing turns={view.turns} contextLength={contextLength} />}
           onShiftTab={modeLocked ? undefined : () => selectMode(nextMode(mode))}
+          inputRef={input}
           context={<ContextChips page={shownContext.page} playback={shownContext.playback} onDismiss={dismissContext} />}
           tools={
             <>

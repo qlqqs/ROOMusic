@@ -394,3 +394,22 @@ export function formatElapsed(durationMs: number): string {
   const rest = seconds % 60;
   return rest === 0 ? `${minutes} 分钟` : `${minutes} 分 ${rest} 秒`;
 }
+
+/**
+ * 回合里哪些文字是过程里的话（“我查一下”）：第 i 段之后还有执行过的工具调用时，它是过程里的话，排进过程、收起时不显示；
+ * 其余是回答。等确认的方案项（以及已放进方案卡片、审查结果的调用，placedCallIds）不算“之后执行过”，所以方案前的那段说明仍是回答。
+ * 返回过程里的话的下标。
+ */
+export function narrationIndexesOf(turn: Pick<Turn, "items" | "texts">, placedCallIds: ReadonlySet<string>): Set<number> {
+  let last = 0;
+  for (const item of turn.items) {
+    if (!item.executed || item.status === "awaiting_confirmation" || placedCallIds.has(item.callId)) continue;
+    // 模型自带搜索发生在它那一步生成文字之前（textsBefore 已算上那一步的文字），所以只在更早的文字之后。
+    last = Math.max(last, item.name === NATIVE_SEARCH ? item.textsBefore - 1 : item.textsBefore);
+  }
+  const indexes = new Set<number>();
+  for (let index = 0; index < Math.min(last, turn.texts.length); index++) {
+    if ((turn.texts[index] ?? "").trim() !== "") indexes.add(index);
+  }
+  return indexes;
+}

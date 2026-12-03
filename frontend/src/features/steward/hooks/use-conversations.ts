@@ -9,13 +9,14 @@ import { stewardKeys } from "../query-keys";
 // 正在运行的会话不再轮询（C10）：对话区打开时接回运行的事件流，运行结束后重读；列表与入口的未读数在运行结束、打开会话、
 // 窗口重新聚焦时重读。
 
-/** 会话列表：最近的 100 个（按最后活动时间倒序）。 */
-export function useConversations() {
+/** 会话列表：最近的 100 个（按最后活动时间倒序）。enabled 为假时不发请求（顶栏在管家不可用或没接上模型时）。 */
+export function useConversations({ enabled = true }: { enabled?: boolean } = {}) {
   const { generation } = useViewerScope();
   return useQuery({
     queryKey: stewardKeys.conversations(generation),
     queryFn: ({ signal }) => fetchConversations(1, MAX_CONVERSATION_PAGE_SIZE, signal),
     select: (response) => response.data,
+    enabled,
   });
 }
 

@@ -82,6 +82,12 @@
 
   /* 封面主色淡色（固定高亮度）混入底色的比例：浅色照原样，深色只留一层色调，上面的浅色文字对比度不降。 */
   --tint-mix: 100%;
+
+  /* 管家卡片里的差异（只限管家，DESIGN.md 3.1 的例外）：旧值浅红底、新值浅绿底，改动的字深一档；文字仍用正文色。 */
+  --diff-del-bg: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  --diff-del-mark: color-mix(in srgb, var(--color-warning) 28%, transparent);
+  --diff-ins-bg: color-mix(in srgb, var(--color-success) 14%, transparent);
+  --diff-ins-mark: color-mix(in srgb, var(--color-success) 32%, transparent);
 }
 
 /*
@@ -153,6 +159,11 @@
   --shadow-lg: 0 12px 32px rgb(0 0 0 / 48%);
 
   --tint-mix: 22%;
+
+  --diff-del-bg: color-mix(in srgb, var(--color-warning) 20%, transparent);
+  --diff-del-mark: color-mix(in srgb, var(--color-warning) 40%, transparent);
+  --diff-ins-bg: color-mix(in srgb, var(--color-success) 20%, transparent);
+  --diff-ins-mark: color-mix(in srgb, var(--color-success) 40%, transparent);
 }
 
 :root {
@@ -222,6 +233,9 @@
   --layout-settings-nav-width: 176px;
   /* 管家：浮起的卡片（≥768px，浮在主内容右侧）与整页的会话列表。 */
   --layout-steward-width: 390px;
+  /* 卡片左边缘可拖宽的范围。 */
+  --layout-steward-width-min: 360px;
+  --layout-steward-width-max: 560px;
   --layout-session-width: 248px;
 
   /* 控件最小高度：桌面 32px，触屏与窄屏 44px（见下方媒体查询）。 */

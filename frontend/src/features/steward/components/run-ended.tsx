@@ -1,4 +1,4 @@
-import { CircleAlert, CircleStop } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { describeFailure } from "../../../shared/api";
 import { Button } from "../../../shared/ui";
 import type { RunEndDTO } from "../api/decoders";
@@ -102,16 +102,15 @@ const requestMessages: Readonly<Record<string, string>> = {
 /**
  * 运行没有正常结束时跟在过程后面的说明：原因、接口返回的状态与信息，以及下一步（重试、继续、检查模型设置）。
  * 重试与继续都从现有历史接着跑，不重复追加用户消息；只在落库内容确实没有完成时给出（否则继续接口必得 nothing_to_continue）。
- * 说明文字是 live region，按钮放在它外面。
+ * 说明文字是 live region，按钮放在它外面。样式同过程的账簿：左侧一条警示色细线；“已停止”这类平静的结束只有一行次要色小字。
  */
 export function RunEnded({ ended, hasSteps, canContinue, busy, onContinue }: { ended: Ended; hasSteps: boolean; canContinue: boolean; busy: boolean; onContinue: () => void }) {
   const note = noteOf(ended, hasSteps);
   if (note === null) return null;
-  const Icon = note.tone === "calm" ? CircleStop : CircleAlert;
   const action = canContinue ? note.action : undefined;
   return (
     <div className={styles.ended} data-tone={note.tone}>
-      <Icon size={16} aria-hidden="true" />
+      {note.tone === "calm" ? null : <TriangleAlert size={14} aria-hidden="true" />}
       <div>
         <div role="status">
           <p>{note.title}</p>

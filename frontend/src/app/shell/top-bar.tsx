@@ -1,10 +1,10 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useId } from "react";
 import { GlobalSearchBox } from "../../features/search";
-import { toggleDock, useDockState, useStewardEntry } from "../../features/steward";
+import { toggleDock, useDockState, useStewardActivity, useStewardEntry, type StewardActivity } from "../../features/steward";
 import { useTooltip } from "../../shared/ui";
 import { StewardIcon } from "./nav-items";
-import { stewardUnreadText } from "./primary-nav";
+import { StewardMarks, stewardStatusText } from "./steward-marks";
 import { useSearchTrackPlay } from "../routes/search-playback";
 import { UserMenu } from "./user-menu";
 import styles from "./top-bar.module.css";
@@ -24,7 +24,7 @@ export function TopBar({ searchQuery }: { searchQuery: string | undefined }) {
     <div className={styles.bar}>
       <GlobalSearchBox currentQuery={searchQuery} onPlayTrack={onPlayTrack} nowPlaying={nowPlaying} className={styles.search} />
       <div className={styles.actions}>
-        {steward.available ? <StewardButton name={steward.name} unread={steward.unread} /> : null}
+        {steward.available ? <StewardButton name={steward.name} /> : null}
         <UserMenu />
       </div>
     </div>
@@ -33,18 +33,21 @@ export function TopBar({ searchQuery }: { searchQuery: string | undefined }) {
 
 /**
  * 管家按钮：名字取自设置，在提示与读屏名里。在别的页面上点它开合浮起的管家卡片（aria-expanded 表达开合）；
- * 在整页对话里它是当前项（链接）。有运行结束后还没打开看过的会话时右上角有提示点，数量经 aria-describedby 说明。
+ * 在整页对话里它是当前项（链接）。记号：有对话在回答时外圈转动的金线，等你确认的项数在右上角，有新回答时右上角圆点（数字优先）；
+ * 说明经 aria-describedby 读到。
  */
-function StewardButton({ name, unread }: { name: string; unread: number }) {
+function StewardButton({ name }: { name: string }) {
+  const activity: StewardActivity = useStewardActivity();
   const onPage = useRouterState({ select: (state) => state.location.pathname === "/steward" || state.location.pathname.startsWith("/steward/") });
   const dock = useDockState();
   const descriptionId = useId();
   const tip = useTooltip(name);
-  const described = unread > 0 ? descriptionId : undefined;
+  const status = stewardStatusText(activity);
+  const described = status === "" ? undefined : descriptionId;
   const content = (
     <>
       <StewardIcon size={18} aria-hidden="true" />
-      {unread > 0 ? <span className={styles.dot} aria-hidden="true" /> : null}
+      <StewardMarks activity={activity} size={36} variant="topbar" />
     </>
   );
   return (
@@ -69,11 +72,11 @@ function StewardButton({ name, unread }: { name: string; unread: number }) {
         </button>
       )}
       {tip.tooltip}
-      {unread > 0 ? (
+      {described === undefined ? null : (
         <span id={descriptionId} hidden>
-          {stewardUnreadText(unread)}
+          {status}
         </span>
-      ) : null}
+      )}
     </>
   );
 }

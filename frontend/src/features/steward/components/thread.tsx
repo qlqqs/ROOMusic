@@ -3,14 +3,14 @@ import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
 import { useTooltip } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
-import { turnElapsedMs, type QueuedInput, type StepItem, type Turn } from "../run/reduce";
+import { narrationIndexesOf, turnElapsedMs, type QueuedInput, type StepItem, type Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
 import { QuestionCard, questionOf } from "./question-card";
 import { RunEnded } from "./run-ended";
 import { Citations } from "./sources";
-import { RunProgress, Steps } from "./steps";
+import { Steps } from "./steps";
 import { TurnUsage } from "./turn-usage";
 import styles from "./thread.module.css";
 
@@ -31,17 +31,21 @@ export function playbackZoneOf(items: readonly StepItem[]): { zoneId: string | n
 }
 
 /**
- * 一个回合：用户的话（右侧浅底），过程，然后按顺序是各步的文字（中间步骤说的话与最终回答）。
- * 有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。管家的选择题（ask_user）排在这一回合的文字之后，
- * 下一回合用户的话就是回答。回答引用的来源（C8）列在这一回合的回答下面。
+ * 一个回合：用户的话（右侧浅底），过程，然后是回答。一段文字之后还有执行过的工具调用时，它是过程里的话（“我查一下”），排进过程；
+ * 回答区只留其余的文字。有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。
+ * 管家的选择题（ask_user）排在这一回合的文字之后，下一回合用户的话就是回答。最后一行左边是回答引用的来源（C8），右边是本轮用量。
  */
 function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, answer, busy, onAnswer }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined }) {
   const { renderPlaybackCard } = useStewardHost();
   const references = { texts: turn.texts, live };
   const playback = last && renderPlaybackCard !== undefined ? playbackZoneOf(turn.items) : null;
   const cut = plans.length === 0 ? turn.texts.length : Math.min(...plans.map((plan) => plan.textsBefore));
-  const before = turn.texts.slice(0, cut).filter(nonEmpty);
-  const after = turn.texts.slice(cut).filter(nonEmpty);
+  const placed = new Set(plans.flatMap((plan) => plan.entry.plan.items.map((item) => item.call_id)));
+  const narrated = narrationIndexesOf(turn, placed);
+  const narration = [...narrated].map((index) => ({ index, text: turn.texts[index] ?? "" }));
+  const answers = turn.texts.map((text, index) => ({ text, index })).filter(({ text, index }) => nonEmpty(text) && !narrated.has(index));
+  const before = answers.filter(({ index }) => index < cut).map(({ text }) => text);
+  const after = answers.filter(({ index }) => index >= cut).map(({ text }) => text);
   const running = live && turn.items.some((item) => item.status === "running");
   const cursorAt = live && !running && !waiting ? before.length + after.length - 1 : -1;
   const questions = turn.items.flatMap((item) => {
@@ -55,8 +59,7 @@ function TurnView({ turn, live, last, progress, contextLength, waiting, plans, r
           <p>{turn.userText}</p>
         </div>
       )}
-      {live && progress !== null ? <RunProgress step={progress.step} startedAt={progress.startedAt} /> : null}
-      <Steps items={turn.items} live={live} elapsedMs={turnElapsedMs(turn)} />
+      <Steps items={turn.items} narration={narration} live={live} elapsedMs={turnElapsedMs(turn)} placed={placed} progress={live ? progress : null} waiting={live && waiting} />
       {before.map((text, index) => (
         <Answer key={index} text={text} cursor={index === cursorAt} references={references} />
       ))}
@@ -68,10 +71,10 @@ function TurnView({ turn, live, last, progress, contextLength, waiting, plans, r
       {questions.map(({ key, question }) => (
         <QuestionCard key={key} question={question} answer={answer} busy={busy} onAnswer={onAnswer} />
       ))}
-      <Citations citations={turn.citations} />
-      <TurnUsage usage={turn.usage} contextLength={contextLength} />
-      {/* 刚开始、或这一步的工具都执行完了，在等模型的下一段输出。 */}
-      {live && waiting ? <p className={styles.thinking}>正在想…</p> : null}
+      <div className={styles.tail}>
+        <Citations citations={turn.citations} />
+        <TurnUsage usage={turn.usage} contextLength={contextLength} />
+      </div>
     </>
   );
 }

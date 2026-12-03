@@ -15,7 +15,7 @@ import { recheckReleaseMatch, retryReleaseCorrection } from "../api/endpoints";
 import { governanceKeys } from "../query-keys";
 import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import { useIssues, useReleaseIssues } from "../hooks/use-issues";
-import { StewardHandoffButton } from "../../steward";
+import { handoffPrompts, StewardHandoffButton } from "../../steward";
 import { issueCategoryLabels } from "../issue-text";
 import { ISSUE_CATEGORIES, type IssueCategory, type IssuesSearch } from "../issues-search";
 import { IssueList } from "./issue-list";
@@ -84,7 +84,7 @@ function IssueFilters({ search, summary }: { search: IssuesSearch; summary: Issu
     };
   });
   const pending = summary === undefined ? undefined : search.category === undefined ? summary.open.all : summary.open[search.category];
-  const prompt = `处理元数据页待处理的问题${search.category === undefined ? "" : `（类别：${issueCategoryLabels[search.category]}）`}`;
+  const prompt = `${handoffPrompts.issues}${search.category === undefined ? "" : `（类别：${issueCategoryLabels[search.category]}）`}`;
   return (
     <div className={styles.filters}>
       <div className={styles.statusRow}>

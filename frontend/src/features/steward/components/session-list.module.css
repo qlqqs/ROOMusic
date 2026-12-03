@@ -11,8 +11,18 @@
   scrollbar-color: transparent transparent;
 }
 
-.sessions > button {
-  margin: 0 var(--space-1);
+/* 列表标题行：“对话”与右侧的“新对话”。 */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 0 0 var(--space-3);
+}
+
+.heading {
+  font-size: var(--fs-13);
+  font-weight: 600;
 }
 
 .group {
@@ -42,9 +52,11 @@
 }
 
 .item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-height: var(--control-height);
-  padding: 6px calc(var(--control-height) + var(--space-1)) 6px var(--space-3);
+  padding: 6px var(--space-2) 6px var(--space-3);
   border-radius: var(--radius-md);
   color: var(--text-primary);
   font-size: var(--fs-13);
@@ -67,51 +79,83 @@
 }
 
 .title {
-  display: block;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.state {
-  display: block;
-  color: var(--text-secondary);
+/* 行尾的状态记号：转圈（回答中）、手形加项数（等你确认）、圆点（有新回答）；文字说明只给读屏。 */
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-accent);
   font-size: var(--fs-12);
-  font-weight: 400;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 有新回答（C10）：标题前一个强调色圆点，状态文字用强调色；文字本身说明了状态，圆点只是装饰。 */
+.awaiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
 .unreadDot {
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin-right: 6px;
   border-radius: 50%;
   background: var(--color-accent-700);
-  vertical-align: 2px;
 }
 
-.state[data-unread] {
-  color: var(--text-accent);
+@media (prefers-reduced-motion: no-preference) {
+  .spin {
+    animation: session-spin 1s linear infinite;
+  }
 }
 
-/* 每项的“更多”：悬停、键盘聚焦、当前项与触屏上显示，平时不占视线。 */
+@keyframes session-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 每项的“更多”：悬停、键盘聚焦与触屏上盖在行尾（记号让位），平时不占视线。 */
 .more {
   position: absolute;
   top: 0;
   right: 0;
   opacity: 0;
+  pointer-events: none;
 }
 
 .row:hover .more,
-.row:focus-within .more,
-.item[aria-current="page"] + .more {
+.row:focus-within .more {
   opacity: 1;
+  pointer-events: auto;
+}
+
+.row:hover .item,
+.row:focus-within .item {
+  padding-right: calc(var(--control-height) + var(--space-1));
+}
+
+.row:hover .mark,
+.row:focus-within .mark {
+  display: none;
 }
 
 @media (pointer: coarse) {
+  .item {
+    padding-right: calc(var(--control-height) + var(--space-1));
+  }
+
   .more {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 

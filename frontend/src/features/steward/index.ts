@@ -8,8 +8,10 @@ import { resetRuns } from "./run/run-store";
 
 export { AgentSettings } from "./settings/agent-settings";
 export { StewardHandoffButton } from "./components/handoff-button";
-export { preferBlankConversation, setDockOpen, toggleDock, useDockState } from "./dock-store";
+export { handoffPrompts } from "./handoff-prompts";
+export { DOCK_WIDTH_DEFAULT, DOCK_WIDTH_MAX, DOCK_WIDTH_MIN, preferBlankConversation, setDockOpen, setDockWidth, toggleDock, useDockState } from "./dock-store";
 export { DEFAULT_STEWARD_NAME, useStewardEntry, useStewardModels } from "./hooks/use-steward-settings";
+export { useStewardActivity, type StewardActivity } from "./hooks/use-steward-activity";
 export { StewardHostProvider, type StewardDataScope, type StewardHost, type StewardReferenceArt, type StewardReferencePlay } from "./context/host";
 export type { PageKind, StewardPageContext, StewardPlaybackContext } from "./context/context";
 

@@ -1,8 +1,9 @@
-import { ArrowRight, Ban, Check, ChevronRight, Clock, Minus, type LucideIcon } from "lucide-react";
-import { createElement, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, Ban, Check, ChevronRight, Clock, FolderOpen, Globe, Hand, ListChecks, Lock, Minus, type LucideIcon } from "lucide-react";
+import { createElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { describeFailure, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
-import { Button, Notice, TextField, VisuallyHidden } from "../../../shared/ui";
-import { operationIdOf, type PlanItemDTO } from "../api/decoders";
+import { Button, Notice, StatusTag, TextField, VisuallyHidden } from "../../../shared/ui";
+import { operationIdOf, type PlanBasisDTO, type PlanItemDTO } from "../api/decoders";
+import { diffText, EMPTY_VALUE, type DiffSegment } from "../diff-text";
 import { useDecidePlan, useRevertPlanItem } from "../hooks/use-plans";
 import { basisSourceLabel, planFieldLabel, planValueText } from "../plan-text";
 import { autoApprovableTools, missingUserFields, updatePlan, type PlanEntry, type RevertState, type UserValues } from "../run/plan-store";
@@ -25,8 +26,10 @@ type PlanCardProps = {
   onContinue: () => void;
   /** 管家的名字。 */
   name: string;
-  /** 卡片标题；审查结果里转给用户确认的部分用“等你确认的修改”（C7）。 */
+  /** 卡片标题；审查结果里转给用户确认的部分用“等你确认”（C7）。 */
   title?: string;
+  /** card：独立的卡片（外框与标题）；embedded：审查结果里“等你确认”一组，标题是组头，不画外框。 */
+  variant?: "card" | "embedded";
   /** 出现时把焦点移到标题（审查不可用后用户选了“我自己确认”）。 */
   focusOnMount?: boolean;
   /** 显示“这次对话里不再问我”：只有 assistant 模式；steward 模式的确认不接受免确认工具（C7）。 */
@@ -98,16 +101,57 @@ function outcomeOf(entry: PlanEntry, item: PlanItemDTO, step: StepItem | undefin
 // 核对状态的值写成标签：未核对灰色，已核对绿色（与后端预览的写法一致）。
 const reviewTones: Readonly<Record<string, "muted" | "done">> = { 未核对: "muted", 已核对: "done" };
 
-/** 一个旧值或新值：核对状态是标签，其余是文字。值来自曲库，只按文本节点渲染。 */
-function ChangeValue({ value }: { value: unknown }) {
-  const text = planValueText(value);
-  const tone = reviewTones[text];
-  return tone === undefined ? <span>{text}</span> : <span className={styles.state} data-tone={tone}>{text}</span>;
+/** 值的片段：改动的字包在 mark 里（旧值深一档红、新值深一档绿）。 */
+function Segments({ segments }: { segments: readonly DiffSegment[] }) {
+  return segments.map((segment, index) => (segment.changed ? <mark key={index}>{segment.text}</mark> : segment.text));
 }
 
 /**
- * 字段的旧值与新值，一项一行：字段名在左（多项时左缘对齐），“旧值 → 新值”在右；旧值次要色，不加删除线，核对状态用灰、绿两色标签。
- * 读屏听到“原来”“改为”。
+ * 一个旧值或新值：旧值浅红底、新值浅绿底，按字比对出的改动片段深一档；“（空）”不加底色；核对状态是标签。
+ * 值来自曲库，只按文本节点渲染。
+ */
+function ChangeValue({ text, side, segments }: { text: string; side: "del" | "ins"; segments: readonly DiffSegment[] | null }) {
+  const tone = reviewTones[text];
+  if (tone !== undefined) {
+    return (
+      <span className={styles.state} data-tone={tone}>
+        {text}
+      </span>
+    );
+  }
+  if (text === EMPTY_VALUE) return <span className={styles.empty}>{text}</span>;
+  return (
+    <span className={styles.value} data-side={side}>
+      {segments === null ? text : <Segments segments={segments} />}
+    </span>
+  );
+}
+
+/** 一处改动的旧值与新值（含读屏的“原来”“改为”）；审查结果收成一行时也用它。 */
+export function ChangePair({ before, after }: { before: unknown; after: unknown }) {
+  const old = planValueText(before);
+  const next = planValueText(after);
+  const diff = diffText(old, next);
+  return (
+    <>
+      <del className={styles.side}>
+        <VisuallyHidden>原来</VisuallyHidden>
+        <ChangeValue text={old} side="del" segments={diff?.before ?? null} />
+      </del>
+      <span className={styles.next}>
+        <ArrowRight className={styles.arrow} size={13} aria-hidden="true" />
+        <ins className={styles.side}>
+          <VisuallyHidden>改为</VisuallyHidden>
+          <ChangeValue text={next} side="ins" segments={diff?.after ?? null} />
+        </ins>
+      </span>
+    </>
+  );
+}
+
+/**
+ * 字段的旧值与新值，一项一行：窄卡片里字段名在左、“旧值 → 新值”在右（短值同行，长值换行）；
+ * 宽卡片（≥520px）里字段、旧值、新值三列对齐。读屏听到“原来”“改为”。
  */
 function Changes({ changes }: { changes: PlanItemDTO["changes"] }) {
   if (changes.length === 0) return null;
@@ -117,15 +161,7 @@ function Changes({ changes }: { changes: PlanItemDTO["changes"] }) {
         <div key={index} className={styles.change}>
           <dt>{planFieldLabel(change.field)}</dt>
           <dd>
-            <del>
-              <VisuallyHidden>原来</VisuallyHidden>
-              <ChangeValue value={change.before} />
-            </del>
-            <ArrowRight className={styles.arrow} size={13} aria-hidden="true" />
-            <ins>
-              <VisuallyHidden>改为</VisuallyHidden>
-              <ChangeValue value={change.after} />
-            </ins>
+            <ChangePair before={change.before} after={change.after} />
           </dd>
         </div>
       ))}
@@ -161,14 +197,59 @@ export function Note({ title, children, open = false, tone }: { title: ReactNode
   );
 }
 
+const basisIcons: Readonly<Record<PlanBasisDTO["source"], readonly LucideIcon[]>> = {
+  local: [FolderOpen],
+  external: [Globe],
+  mixed: [FolderOpen, Globe],
+};
+
+/**
+ * 依据：来源图标（文件夹是本地证据，地球是外部资料，两者都有时两个图标）加一段话，最多两行；超出时末尾“展开”。
+ * 正文是模型写的原文，只按文本节点渲染。
+ */
+export function Basis({ basis }: { basis: PlanBasisDTO }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null || expanded) return;
+    const measure = () => setOverflowing(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [basis.note, expanded]);
+  const source = basisSourceLabel(basis.source);
+  return (
+    <div className={styles.basis}>
+      <span className={styles.basisIcons} title={source}>
+        {basisIcons[basis.source].map((Icon, index) => (
+          <Icon key={index} size={12} aria-hidden="true" />
+        ))}
+        <VisuallyHidden>依据（{source}）：</VisuallyHidden>
+      </span>
+      <p ref={ref} className={styles.basisText} data-expanded={expanded ? "" : undefined}>
+        {basis.note}
+      </p>
+      {overflowing || expanded ? (
+        <button type="button" className={styles.more} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+          {expanded ? "收起" : "展开"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * 一项修改：第一行是要做的事（工具名；接口工具是图标加一句动作），下面一行是对象（专辑、曲目或艺人）；再下面是改动（旧值 → 新值）、
- * 接口工具的参数（名称与值）与理由正文，最后是可以展开的依据。
- * 给了 labelFor 时前两行是勾选框的 label，读屏名是“工具名 对象”。basisOpen：依据默认展开（还要人决定的项）。
+ * 接口工具的参数（名称与值）与理由正文，最后是依据（一两行，长了可以展开）。右上角是“不可撤销”“需要你本人确认”的锁形标签。
+ * 给了 labelFor 时前两行是勾选框的 label，读屏名是“工具名 对象”。bare：不画第一行（审查结果收成一行的项展开后，名字已在摘要行）。
  * result：没有执行的原因与怎么办，排在改动之后、依据之前（先看结论，再看依据）。
  * outcome：在依据之后画改法（PlanOutcome）；审查结果的行传 false，自己排在审查意见之后。
  */
-export function ItemBody({ item, labelFor, basisOpen = false, result, outcome = true }: { item: PlanItemDTO; labelFor?: string; basisOpen?: boolean; result?: ReactNode; outcome?: boolean }) {
+export function ItemBody({ item, labelFor, result, outcome = true, bare = false }: { item: PlanItemDTO; labelFor?: string; result?: ReactNode; outcome?: boolean; bare?: boolean }) {
   const { label, icon, changes, params } = planItemViewOf(item);
   const what = (
     <>
@@ -181,20 +262,20 @@ export function ItemBody({ item, labelFor, basisOpen = false, result, outcome = 
   );
   return (
     <div className={styles.body}>
-      <div className={styles.what}>
+      {bare ? null : <div className={styles.what}>
         {labelFor === undefined ? <span className={styles.whatText}>{what}</span> : <label htmlFor={labelFor} className={styles.whatText}>{what}</label>}
-        {item.revertible ? null : <span className={styles.badge}>不可撤销</span>}
-        {item.sensitive === true ? <span className={styles.badge}>需要你本人确认</span> : null}
-      </div>
+        {item.revertible && item.sensitive !== true ? null : (
+          <span className={styles.tags}>
+            {item.revertible ? null : <StatusTag icon={<Lock size={11} />}>不可撤销</StatusTag>}
+            {item.sensitive === true ? <StatusTag icon={<Lock size={11} />}>需要你本人确认</StatusTag> : null}
+          </span>
+        )}
+      </div>}
       <Changes changes={changes} />
       <Params params={params} />
       {item.statement === undefined || item.statement === "" ? null : <p className={styles.statement}>{item.statement}</p>}
       {result}
-      {item.basis === undefined || item.basis === null ? null : (
-        <Note title={`依据（${basisSourceLabel(item.basis.source)}）`} open={basisOpen}>
-          {item.basis.note}
-        </Note>
-      )}
+      {item.basis === undefined || item.basis === null ? null : <Basis basis={item.basis} />}
       {outcome && item.outcome !== undefined && item.outcome !== null ? <PlanOutcome outcome={item.outcome} /> : null}
     </div>
   );
@@ -252,7 +333,7 @@ function PendingItem({ conversationId, entry, item, disabled, values, onValue }:
         }}
       />
       <div className={styles.body}>
-        <ItemBody item={item} labelFor={id} basisOpen />
+        <ItemBody item={item} labelFor={id} />
         <UserFields item={item} values={values} disabled={disabled} onChange={onValue} />
       </div>
     </li>
@@ -292,7 +373,6 @@ export function RevertControl({ label, state, onRevert }: { label: string; state
 const failureHints: Readonly<Record<string, string>> = {
   revision_conflict: "生成方案之后对象被别处改过。让管家重新读取后再做这一项。",
   issue_changed: "扫描改变了这个问题。让管家重新读取后再核对。",
-  rejected_by_review: "审查认为不该这样改，原因见审查意见。需要的话可以换个说法再让管家整理。",
   escalated_to_human: "交给管理员在元数据页处理。",
   review_unavailable: "可以重新审查，或者自己确认。",
   user_values_expired: "请让管家重新发起这一项。",
@@ -383,7 +463,7 @@ export function seedOf(entry: PlanEntry, items: readonly StepItem[]): StepItem[]
  * 有接受的项还没执行完（停止或服务重启之后）时给出“继续”，发新消息不会执行它们。作废、过期与已失效的方案只列出内容，不能再应用。
  * 目标名、旧值新值与依据都来自曲库或模型，只按文本节点渲染。
  */
-export function PlanCard({ conversationId, entry, items, baseSequence, busy, resumable, onContinue, name, title = "修改方案", focusOnMount = false, autoApprove = true }: PlanCardProps) {
+export function PlanCard({ conversationId, entry, items, baseSequence, busy, resumable, onContinue, name, title = "修改方案", variant = "card", focusOnMount = false, autoApprove = true }: PlanCardProps) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const decide = useDecidePlan(conversationId);
@@ -416,13 +496,24 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
   };
 
   return (
-    <section className={styles.plan} aria-labelledby={headingId}>
-      <header className={styles.head}>
-        <h3 id={headingId} ref={heading} tabIndex={-1}>
-          {title}
-        </h3>
-        <span className={styles.meta}>{metaOf(entry)}</span>
-      </header>
+    <section className={styles.plan} aria-labelledby={headingId} data-variant={variant} data-awaiting={editable ? "" : undefined}>
+      {variant === "embedded" ? (
+        <header className={styles.groupHead}>
+          <h4 id={headingId} ref={heading} tabIndex={-1}>
+            <Hand size={13} aria-hidden="true" />
+            {title}
+          </h4>
+          <span className={styles.count}>{plan.items.length}</span>
+        </header>
+      ) : (
+        <header className={styles.head}>
+          <h3 id={headingId} ref={heading} tabIndex={-1}>
+            <ListChecks className={styles.headIcon} size={15} aria-hidden="true" />
+            {title}
+          </h3>
+          <span className={styles.meta}>{metaOf(entry)}</span>
+        </header>
+      )}
       <ul className={styles.items}>
         {plan.items.map((item) =>
           editable ? (
@@ -453,47 +544,51 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
             <DecisionFailure failure={entry.failure} />
           )}
           <div className={styles.row}>
-            <Button
-              variant="primary"
-              busy={submitting}
-              disabled={count === 0 || busy || missing > 0}
-              {...(missing > 0 ? { tooltip: `还有 ${missing} 处要你填写` } : {})}
-              onClick={() => submit(selectedIds)}
-            >
-              {submitting ? "正在提交…" : `应用 ${count} 项修改`}
-            </Button>
-            <Button disabled={busy || submitting} onClick={() => submit([])}>
-              不修改
-            </Button>
+            {tools.map((tool) => (
+              <label key={tool} className={styles.auto}>
+                <input
+                  type="checkbox"
+                  checked={entry.autoApprove.has(tool)}
+                  disabled={submitting}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    updatePlan(conversationId, plan, (current) => {
+                      const autoApprove = new Set(current.autoApprove);
+                      if (checked) autoApprove.add(tool);
+                      else autoApprove.delete(tool);
+                      return { autoApprove };
+                    });
+                  }}
+                />
+                这次对话里，{toolLabelOf(tool, plan.items.find((item) => item.tool === tool)?.label).label}不再问我
+              </label>
+            ))}
+            <span className={styles.buttons}>
+              <Button disabled={busy || submitting} onClick={() => submit([])}>
+                不修改
+              </Button>
+              <Button
+                variant="primary"
+                busy={submitting}
+                disabled={count === 0 || busy || missing > 0}
+                {...(missing > 0 ? { tooltip: `还有 ${missing} 处要你填写` } : {})}
+                onClick={() => submit(selectedIds)}
+              >
+                {submitting ? "正在提交…" : `应用 ${count} 项修改`}
+              </Button>
+            </span>
           </div>
-          {tools.map((tool) => (
-            <label key={tool} className={styles.auto}>
-              <input
-                type="checkbox"
-                checked={entry.autoApprove.has(tool)}
-                disabled={submitting}
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  updatePlan(conversationId, plan, (current) => {
-                    const autoApprove = new Set(current.autoApprove);
-                    if (checked) autoApprove.add(tool);
-                    else autoApprove.delete(tool);
-                    return { autoApprove };
-                  });
-                }}
-              />
-              这次对话里，{toolLabelOf(tool, plan.items.find((item) => item.tool === tool)?.label).label}不再问我
-            </label>
-          ))}
         </footer>
       ) : phase === "decided" ? (
         resumable ? (
           <footer className={styles.foot}>
             <p className={styles.note}>回答停在了这里，有确认过的修改还没执行。点“继续”接着执行；发新消息不会执行它们，会记为未执行。</p>
             <div className={styles.row}>
-              <Button variant="primary" onClick={onContinue}>
-                继续
-              </Button>
+              <span className={styles.buttons}>
+                <Button variant="primary" onClick={onContinue}>
+                  继续
+                </Button>
+              </span>
             </div>
           </footer>
         ) : null

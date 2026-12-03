@@ -18,8 +18,42 @@
   gap: var(--space-1);
   min-width: 0;
   min-height: var(--layout-topbar-height);
-  padding: 0 var(--space-2) 0 var(--space-4);
+  padding: 0 var(--space-2) 0 var(--space-2);
   border-bottom: 1px solid var(--color-divider);
+}
+
+/* 标题下拉：名字（加粗）、对话标题（次要色，省略号）与箭头，整块是一个按钮。 */
+.heading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  font-size: inherit;
+}
+
+.switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.switcher:hover,
+.switcher[aria-expanded="true"] {
+  background: var(--color-hover);
+}
+
+.switcher:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .name {
@@ -27,19 +61,23 @@
   max-width: 50%;
   overflow: hidden;
   font-size: var(--fs-15);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .session {
-  flex: 1;
   min-width: 0;
-  margin-left: var(--space-1);
   overflow: hidden;
   color: var(--text-secondary);
   font-size: var(--fs-13);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.switcherChevron {
+  flex: none;
+  color: var(--text-secondary);
 }
 
 .state {

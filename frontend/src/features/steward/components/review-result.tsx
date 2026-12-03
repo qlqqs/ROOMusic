@@ -1,14 +1,15 @@
-import { Ban, Check, Clock, Hand, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { Ban, Check, ChevronDown, Clock, Hand, ShieldCheck, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { createElement, useEffect, useId, useRef, useState } from "react";
 import { describeFailure } from "../../../shared/api";
-import { Button, Notice } from "../../../shared/ui";
+import { Button, Notice, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import { operationIdOf, type PlanDTO, type PlanItemDTO, type ReviewDecision, type ReviewItemDTO, type StewardMode } from "../api/decoders";
 import { useRereviewPlan, useRevertPlanItem } from "../hooks/use-plans";
 import type { PlanEntry, RevertState } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
 import { updateReview, type ReviewEntry, type ReviewView } from "../run/review-store";
+import { planFieldLabel } from "../plan-text";
 import { planItemViewOf, toolFailureOf } from "../tool-labels";
-import { failureHintOf, ItemBody, Note, PlanCard, RevertControl, seedOf } from "./plan-card";
+import { ChangePair, failureHintOf, ItemBody, Note, PlanCard, RevertControl, seedOf } from "./plan-card";
 import { PlanOutcome } from "./plan-outcome";
 import styles from "./review-result.module.css";
 
@@ -34,8 +35,6 @@ type ReviewResultProps = {
 
 type Tone = "done" | "ask" | "no" | "pending";
 type RowStatus = { tone: Tone; label: string; detail: string | null; operationId: string | null; code?: string | null };
-
-const toneIcons: Readonly<Record<Tone, LucideIcon>> = { done: Check, ask: Hand, no: Ban, pending: Clock };
 
 // 重新审查在开流前被拒绝。
 const rereviewMessages: Readonly<Record<string, string>> = {
@@ -80,23 +79,26 @@ function rowStatusOf(entry: PlanEntry, item: PlanItemDTO, decision: ReviewDecisi
   return { tone: "no", label: "没有执行", detail: toolFailureOf("declined_by_user"), operationId: null };
 }
 
-/** 审查意见：可以展开的一节，标题写风险；策略规则转人工的说明是规则要求，不是审查模型的判断。理由原样按文字显示。 */
-function Reasons({ review, open }: { review: ReviewItemDTO; open: boolean }) {
+/** 审查意见：可以展开的一节，标题写风险（只有“风险高”用警示色）。理由原样按文字显示。 */
+function Reasons({ review }: { review: ReviewItemDTO }) {
   const risk = riskLabels[review.risk];
   const reasons = review.reasons.join("；");
-  if (reasons === "" && review.source !== "policy") return null;
+  if (reasons === "") return null;
   return (
     <Note
-      open={open}
-      {...(risk === null ? {} : { tone: "risk" as const })}
+      open
       title={
         <>
-          审查意见{risk === null ? null : <span className={styles.risk}>{risk}</span>}
+          审查意见
+          {risk === null ? null : (
+            <span className={styles.risk} data-level={review.risk}>
+              {risk}
+            </span>
+          )}
         </>
       }
     >
-      {review.source === "policy" ? <span className={styles.policy}>按规则交给你确认，不是审查模型的判断。</span> : null}
-      {reasons === "" ? null : <span>{reasons}</span>}
+      <span>{reasons}</span>
     </Note>
   );
 }
@@ -109,42 +111,93 @@ type RowProps = {
   onRevert: (operationId: string, key: string | null) => void;
 };
 
-function Row({ item, review, status, revertState, onRevert }: RowProps) {
-  const Icon = toneIcons[status.tone];
+/** 收起时的第二行：没有执行的原因（加审查的第一条理由），否则是第一处改动的“旧值 → 新值”。 */
+function Summary({ item, review, status }: { item: PlanItemDTO; review: ReviewItemDTO | null; status: RowStatus }) {
+  if (status.detail !== null) {
+    const reason = review?.source === "policy" ? null : (review?.reasons[0] ?? null);
+    return (
+      <span className={styles.sub}>
+        <span>
+          <b>{status.detail}</b>
+          {reason === null || reason === "" ? null : `：${reason}`}
+        </span>
+      </span>
+    );
+  }
+  const change = planItemViewOf(item).changes[0];
+  if (change === undefined) return null;
+  return (
+    <span className={styles.sub}>
+      <span className={styles.field}>{planFieldLabel(change.field)}</span>
+      <ChangePair before={change.before} after={change.after} />
+    </span>
+  );
+}
+
+/**
+ * 审查结果里收成一行的项：工具图标、工具名与对象（一行，省略号），第二行是原因或改动摘要；点开看完整的改动、依据、审查意见与改法。
+ * 按规则转人工的项带“规则”标签。已执行且可撤销的项右侧是撤销。
+ */
+function CompactRow({ item, review, status, revertState, onRevert }: RowProps) {
+  const { label, icon } = planItemViewOf(item);
   const { operationId } = status;
-  // 还要人决定或没有执行的项：依据与审查意见默认展开；已执行的收起。
-  const open = status.tone === "ask" || status.tone === "no";
   const hint = status.tone === "no" || status.tone === "ask" ? failureHintOf(status.code ?? null) : null;
   return (
     <li className={styles.row}>
-      <span className={styles.status} data-tone={status.tone}>
-        <Icon size={14} aria-hidden="true" />
-        {status.label}
-      </span>
-      <div className={styles.main}>
-        <ItemBody
-          item={item}
-          basisOpen={open}
-          outcome={false}
-          result={
-            status.detail === null ? null : (
-              <p className={styles.detail} data-tone={status.tone}>
-                {status.detail}
-                {hint === null ? null : <span className={styles.hint}>{hint}</span>}
-              </p>
-            )
-          }
-        />
-        {review === null ? null : <Reasons review={review} open={open} />}
-        {item.outcome === undefined || item.outcome === null ? null : <PlanOutcome outcome={item.outcome} />}
-      </div>
-      <span className={styles.actions}>
-        {status.tone === "done" && item.revertible && operationId !== null ? (
-          <RevertControl label={`${planItemViewOf(item).label} ${item.target}`} state={revertState} onRevert={(key) => onRevert(operationId, key)} />
-        ) : null}
-      </span>
+      <details className={styles.line}>
+        <summary>
+          <span className={styles.icon}>{icon === null ? <Wrench size={14} aria-hidden="true" /> : createElement(icon, { size: 14, "aria-hidden": true })}</span>
+          <span className={styles.title}>
+            <span className={styles.tool}>{label}</span>
+            <span className={styles.target}>{item.target}</span>
+          </span>
+          {review?.source === "policy" ? (
+            <span className={styles.policy} title="按规则交给你确认，不是审查模型的判断">
+              <StatusTag>规则</StatusTag>
+            </span>
+          ) : null}
+          <ChevronDown className={styles.chevron} size={13} aria-hidden="true" />
+          <Summary item={item} review={review} status={status} />
+        </summary>
+        <div className={styles.full}>
+          <ItemBody item={item} bare outcome={false} result={hint === null ? null : <p className={styles.hint}>{hint}</p>} />
+          {review === null ? null : <Reasons review={review} />}
+          {item.outcome === undefined || item.outcome === null ? null : <PlanOutcome outcome={item.outcome} />}
+        </div>
+      </details>
+      {status.tone === "done" && item.revertible && operationId !== null ? (
+        <span className={styles.actions}>
+          <RevertControl label={`${label} ${item.target}`} state={revertState} onRevert={(key) => onRevert(operationId, key)} />
+        </span>
+      ) : null}
     </li>
   );
+}
+
+type GroupKey = "ask" | "escalated" | "pending" | "done" | "no";
+
+const groupOrder: readonly GroupKey[] = ["ask", "escalated", "pending", "done", "no"];
+
+const groupIcons: Readonly<Record<GroupKey, LucideIcon>> = { ask: Hand, escalated: UserRound, pending: Clock, done: Check, no: Ban };
+
+function groupOf(status: RowStatus): GroupKey {
+  if (status.code === "escalated_to_human") return "escalated";
+  return status.tone;
+}
+
+function groupTitle(key: GroupKey, reviewing: boolean): string {
+  switch (key) {
+    case "ask":
+      return "等你确认";
+    case "escalated":
+      return "转给管理员";
+    case "pending":
+      return reviewing ? "审查中" : "进行中";
+    case "done":
+      return "已执行";
+    case "no":
+      return "没有执行";
+  }
 }
 
 /** 方案不能再处理时的说明（与修改方案卡片相同的情形）。 */
@@ -162,10 +215,10 @@ function closedNote(phase: PlanEntry["phase"], name: string): string | null {
 }
 
 /**
- * 审查结果（C7，原型的 section.review）：标题写明由哪个模型独立审查、不带这次对话的内容；与对话是同一个模型时说明独立性有限。
- * 每项是状态（已执行、等你确认、没有执行）、修改摘要与理由，已执行且可撤销的项有“撤销”；转给用户确认的项在下面的确认卡片里逐项决定
- * （沿用修改方案卡片：不可撤销的修改没有“不再问我”）。审查中只列出送审的项；审查不可用时整份方案没有执行，可以重新审查或自己确认。
- * 理由来自审查模型，与目标名、旧值新值一样只按文本节点渲染，不走 Markdown。
+ * 审查结果（C7）：标题写由哪个模型独立审查（“不带这次对话的内容”在提示与读屏名里），与对话是同一个模型时一行警示。
+ * 各项按状态分组，要你处理的在最上面：等你确认（就是确认卡片，勾选与应用在组内完成）→ 转给管理员 → 进行中 → 已执行 → 没有执行；
+ * 同一项只出现一次。除等你确认外每项收成一行（原因或改动摘要），点开看完整内容；已执行且可撤销的项有“撤销”。
+ * 审查不可用时整份方案没有执行，可以重新审查或自己确认。理由来自审查模型，只按文本节点渲染，不走 Markdown。
  */
 export function ReviewResult({ conversationId, entry, plan, view, reviewState, items, baseSequence, busy, resumable, onContinue, name, conversationModel, mode }: ReviewResultProps) {
   const headingId = useId();
@@ -209,16 +262,29 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
     if (await rereview(entry, seedOf(entry, items), baseSequence)) heading.current?.focus();
   };
 
+  const statusOf = (item: PlanItemDTO): RowStatus => {
+    if (view.kind === "reviewing") return { tone: "pending", label: "审查中", detail: null, operationId: null };
+    return rowStatusOf(entry, item, decisions.get(item.id)?.decision ?? null, stepOf(item), busy);
+  };
+  const confirmIds = new Set(showConfirm ? confirmable.map((item) => item.id) : []);
+  const groups = new Map<GroupKey, PlanItemDTO[]>();
+  for (const item of rows) {
+    if (confirmIds.has(item.id)) continue;
+    const key = groupOf(statusOf(item));
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+
   return (
-    <section className={styles.review} aria-labelledby={headingId}>
+    <section className={styles.review} aria-labelledby={headingId} data-awaiting={showConfirm ? "" : undefined}>
       <header className={styles.head}>
         <h3 id={headingId} ref={heading} tabIndex={-1}>
+          <ShieldCheck className={styles.headIcon} size={15} aria-hidden="true" />
           审查结果
         </h3>
-        <span className={styles.meta}>
-          <span>由 {model} 独立审查，不带这次对话的内容</span>
-          {model === conversationModel ? <span className={styles.same}>审查与对话用的是同一个模型，独立性有限；可以在设置里另选审查模型。</span> : null}
+        <span className={styles.meta} title="不带这次对话的内容">
+          由 {model} 独立审查<VisuallyHidden>，不带这次对话的内容</VisuallyHidden>
         </span>
+        {model === conversationModel ? <span className={styles.same}>与对话是同一个模型，独立性有限；可以在设置里另选审查模型。</span> : null}
       </header>
       {view.kind === "reviewing" ? (
         <p className={styles.state} role="status">
@@ -229,23 +295,50 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
           审查不可用，这份方案什么都没有执行。
         </p>
       ) : null}
-      <ul className={styles.rows}>
-        {rows.map((item) => {
-          const decision = decisions.get(item.id) ?? null;
-          const status: RowStatus =
-            view.kind === "reviewing" ? { tone: "pending", label: "审查中", detail: null, operationId: null } : rowStatusOf(entry, item, decision?.decision ?? null, stepOf(item), busy);
-          return (
-            <Row
-              key={item.id}
-              item={item}
-              review={decision}
-              status={status}
-              revertState={entry.reverts.get(item.id)}
-              onRevert={(operationId, key) => void revert(entry.plan, item.id, operationId, key)}
-            />
-          );
-        })}
-      </ul>
+      {showConfirm ? (
+        <div className={styles.group}>
+          <PlanCard
+            conversationId={conversationId}
+            entry={confirmEntry}
+            items={items}
+            baseSequence={baseSequence}
+            busy={busy}
+            resumable={false}
+            onContinue={onContinue}
+            name={name}
+            title="等你确认"
+            variant="embedded"
+            focusOnMount={focusConfirm}
+            autoApprove={mode === "assistant"}
+          />
+        </div>
+      ) : null}
+      {groupOrder.map((key) => {
+        const members = groups.get(key);
+        if (members === undefined) return null;
+        const Icon = groupIcons[key];
+        return (
+          <section key={key} className={styles.group} aria-label={groupTitle(key, view.kind === "reviewing")}>
+            <h4 className={styles.groupHead} data-group={key}>
+              <Icon size={13} aria-hidden="true" />
+              {groupTitle(key, view.kind === "reviewing")}
+              <span className={styles.count}>{members.length}</span>
+            </h4>
+            <ul className={styles.rows}>
+              {members.map((item) => (
+                <CompactRow
+                  key={item.id}
+                  item={item}
+                  review={decisions.get(item.id) ?? null}
+                  status={statusOf(item)}
+                  revertState={entry.reverts.get(item.id)}
+                  onRevert={(operationId, key) => void revert(entry.plan, item.id, operationId, key)}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
       {needsReview && open && !manual ? (
         <footer className={styles.foot}>
           {failure === null || refusal === null ? null : (
@@ -258,11 +351,6 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
             {mode === "steward" ? "可以重新审查，或者自己逐项确认。" : "可以自己逐项确认。"}
           </p>
           <div className={styles.buttons}>
-            {mode === "steward" ? (
-              <Button variant="primary" busy={reviewState?.submitting === true} disabled={busy} onClick={() => void onRereview()}>
-                {reviewState?.submitting === true ? "正在提交…" : "重新审查"}
-              </Button>
-            ) : null}
             <Button
               disabled={busy || reviewState?.submitting === true}
               onClick={() => {
@@ -272,25 +360,13 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
             >
               我自己确认
             </Button>
+            {mode === "steward" ? (
+              <Button variant="primary" busy={reviewState?.submitting === true} disabled={busy} onClick={() => void onRereview()}>
+                {reviewState?.submitting === true ? "正在提交…" : "重新审查"}
+              </Button>
+            ) : null}
           </div>
         </footer>
-      ) : null}
-      {showConfirm ? (
-        <div className={styles.confirm}>
-          <PlanCard
-            conversationId={conversationId}
-            entry={confirmEntry}
-            items={items}
-            baseSequence={baseSequence}
-            busy={busy}
-            resumable={false}
-            onContinue={onContinue}
-            name={name}
-            title={needsReview ? "修改方案" : "等你确认的修改"}
-            focusOnMount={focusConfirm}
-            autoApprove={mode === "assistant"}
-          />
-        </div>
       ) : null}
       {phase === "decided" && resumable ? (
         <footer className={styles.foot}>

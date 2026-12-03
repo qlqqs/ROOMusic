@@ -18,7 +18,7 @@ import { Check, Contact, EyeOff, Fingerprint, GitMerge, Link2, Type, Undo2 } fro
 import { ArtistFace } from "./artist-face";
 import { IdentitySection, SameExternalSection } from "./artist-candidate-sections";
 import { MergeCandidateDialog } from "./merge-artist-dialog";
-import { StewardHandoffButton } from "../../steward";
+import { handoffPrompts, StewardHandoffButton } from "../../steward";
 import styles from "./artist-candidates-view.module.css";
 
 /** 理由里的一段文字；hl 为真的是要高亮的关键文字（括号里的名字、两种写法）。 */
@@ -193,7 +193,7 @@ function CandidateStatusFilter({ status, counts }: { status: ArtistCandidateStat
 }
 
 const kindTabs: readonly { key: ArtistCandidateKind; label: string; icon: React.ReactNode; prompt: string }[] = [
-  { key: "name", label: "名字相近", icon: <Type size={15} />, prompt: "处理重复艺人页待处理的候选" },
+  { key: "name", label: "名字相近", icon: <Type size={15} />, prompt: handoffPrompts.artistCandidates },
   { key: "same_external", label: "同一外部艺人", icon: <Fingerprint size={15} />, prompt: "处理重复艺人页“同一外部艺人”的候选" },
   { key: "identity", label: "身份建议", icon: <Contact size={15} />, prompt: "处理重复艺人页的身份建议" },
 ];
@@ -335,7 +335,7 @@ function NameCandidatesView({ page, status, commands }: { page: number; status: 
     <>
       <div className={styles.toolbar}>
         <CandidateStatusFilter status={status} counts={counts} />
-        <StewardHandoffButton prompt="处理重复艺人页待处理的候选" count={counts.pending} />
+        <StewardHandoffButton prompt={handoffPrompts.artistCandidates} count={counts.pending} />
       </div>
       {ignoreDone ? null : (
         <ArtistCommandNotice

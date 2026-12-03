@@ -109,11 +109,6 @@ function NavLinkItem({ item, count, marker }: { item: NavItem; count: number | n
   );
 }
 
-/** 入口提示点的说明（读屏经 aria-describedby 读到；提示点本身是装饰）。 */
-export function stewardUnreadText(count: number): string {
-  return `${formatCount(count)} 个对话有新回答`;
-}
-
 // 展开状态是这个浏览器的偏好，默认展开。
 const EXPANDED_KEY = "roomusic.nav.playlists-expanded";
 

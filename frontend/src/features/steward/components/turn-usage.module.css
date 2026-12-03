@@ -1,8 +1,9 @@
-/* 回合末尾的用量：一个小仪表图标，展开后是三行次要色的小字。 */
+/* 回合末尾的用量：一个小圆环，展开后是三行次要色的小字（靠右）。 */
 .usage {
   display: grid;
-  justify-items: start;
+  justify-items: end;
   gap: var(--space-1);
+  margin-left: auto;
 }
 
 .toggle {
@@ -36,4 +37,5 @@
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   line-height: 1.6;
+  text-align: end;
 }

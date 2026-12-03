@@ -1,4 +1,4 @@
-/* 输入框上方的上下文标签，按原型的 .ctx 与 .chip。 */
+/* 输入框里、文字上方的上下文标签：图标加标题；“正在看”等前缀只给读屏。 */
 .ctx {
   display: flex;
   flex-wrap: wrap;
@@ -14,7 +14,8 @@
   gap: 5px;
   max-width: 100%;
   min-width: 0;
-  padding: 2px 4px 2px 8px;
+  height: 22px;
+  padding: 0 2px 0 6px;
   border-radius: var(--radius-tag);
   background: var(--color-neutral-200);
   color: var(--color-neutral-800);
@@ -29,6 +30,16 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 前缀只给读屏（与 VisuallyHidden 相同的写法）。 */
+.prefix {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 

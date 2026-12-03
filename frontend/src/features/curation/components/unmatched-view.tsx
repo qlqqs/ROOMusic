@@ -30,7 +30,7 @@ import {
 } from "../../../shared/ui";
 import { Cover } from "../../catalog";
 import { sourceName } from "../../governance";
-import { StewardHandoffButton } from "../../steward";
+import { handoffPrompts, StewardHandoffButton } from "../../steward";
 import type { ConflictState, ExternalMatchPreviewDTO, UnmatchedPageDTO } from "../api/decoders";
 import { fingerprintStepText, matchMethodText } from "../curation-text";
 import { useCurationUnmatched, useDismissConflict, useExternalMatch, useUndoDismissal } from "../hooks/use-match-decisions";
@@ -367,7 +367,7 @@ export function UnmatchedView({ search, refresh }: { search: MatchesSearch; refr
       </VisuallyHidden>
       {state === "open" ? (
         <div className={styles.listHead}>
-          <StewardHandoffButton prompt="处理外部匹配页未匹配的专辑" count={summary?.total} />
+          <StewardHandoffButton prompt={handoffPrompts.unmatched} count={summary?.total} />
         </div>
       ) : null}
       <StateFilter state={state} summary={summary} />

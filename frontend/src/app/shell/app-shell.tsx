@@ -1,6 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Search } from "lucide-react";
-import { lazy, useCallback, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { lazy, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useViewerScope } from "../../features/auth";
 import { usePlayerSelector, FullscreenPlayer, PlayerBar, PlayerAnnouncement } from "../../features/player";
 import { GLOBAL_SEARCH_INPUT_SELECTOR, GlobalSearchBox } from "../../features/search";
@@ -23,6 +23,7 @@ import { Brand } from "./brand";
 import { PlaybackOriginProvider } from "./playback-origin";
 import { PrimaryNav, SidebarSettingsLink } from "./primary-nav";
 import { StewardHostScope } from "./steward-host";
+import { DockResizer } from "./dock-resizer";
 import { TabBar } from "./tab-bar";
 import { useCatalogEpochSync } from "./use-catalog-epoch-sync";
 import { STEWARD_DOCK_ID, STEWARD_ENTRY_ID, TopBar } from "./top-bar";
@@ -197,7 +198,8 @@ function ShellFrame({ children }: { children: ReactNode }) {
         {children}
       </main>
       {showDock ? (
-        <div className={styles.dock}>
+        <div className={styles.dock} style={dock.width === null ? undefined : ({ "--steward-dock-width": `${dock.width}px` } as CSSProperties)}>
+          <DockResizer width={dock.width} />
           <LazyPage>
             <StewardPanel id={STEWARD_DOCK_ID} onClose={closeDock} canTakeFocus={focusStillOnEntry} />
           </LazyPage>

@@ -1,9 +1,10 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Disc3, Heart, LayoutDashboard, MicVocal, type LucideIcon } from "lucide-react";
 import { useId, type RefObject } from "react";
-import { preferBlankConversation, useStewardEntry } from "../../features/steward";
+import { preferBlankConversation, useStewardActivity, useStewardEntry } from "../../features/steward";
 import { StewardIcon } from "./nav-items";
-import { stewardUnreadText, useArtistsAvailable } from "./primary-nav";
+import { useArtistsAvailable } from "./primary-nav";
+import { StewardMarks, stewardStatusText } from "./steward-marks";
 import styles from "./tab-bar.module.css";
 
 type Tab = { id: "overview" | "albums" | "artists" | "steward" | "me"; to: "/" | "/albums" | "/artists" | "/steward" | "/me"; label: string; icon: LucideIcon };
@@ -40,7 +41,9 @@ export function TabBar({ ref }: { ref: RefObject<HTMLElement | null> }) {
   const artists = useArtistsAvailable();
   const steward = useStewardEntry();
   const current = useRouterState({ select: (state) => tabAt(state.location.pathname) });
-  const unreadId = useId();
+  const statusId = useId();
+  const activity = useStewardActivity();
+  const status = stewardStatusText(activity);
   const unread = steward.unread > 0;
   return (
     <nav ref={ref} className={styles.bar} aria-label="主导航">
@@ -56,16 +59,16 @@ export function TabBar({ ref }: { ref: RefObject<HTMLElement | null> }) {
                 activeOptions={{ exact: true }}
                 aria-current={current === tab.id ? "page" : undefined}
                 onClick={tab.id === "steward" ? preferBlankConversation : undefined}
-                aria-describedby={tab.id === "steward" && unread ? unreadId : undefined}
+                aria-describedby={tab.id === "steward" && status !== "" ? statusId : undefined}
               >
                 <tab.icon size={20} aria-hidden="true" fill={tab.id === "me" && current === "me" ? "currentColor" : "none"} />
                 <span className={styles.label}>{tab.id === "steward" ? steward.name : tab.label}</span>
-                {/* 有运行结束后还没打开看过的会话（C10）：图标右上角的提示点，数量经 aria-describedby 说明。 */}
-                {tab.id === "steward" && unread ? <span className={styles.dot} aria-hidden="true" /> : null}
+                {/* 回答中、等你确认、有新回答（C10）：图标上的记号，说明经 aria-describedby 读到。 */}
+                {tab.id === "steward" ? <StewardMarks activity={activity} size={30} variant="tabbar" /> : null}
               </Link>
-              {tab.id === "steward" && unread ? (
-                <span id={unreadId} hidden>
-                  {stewardUnreadText(steward.unread)}
+              {tab.id === "steward" && status !== "" ? (
+                <span id={statusId} hidden>
+                  {status}
                 </span>
               ) : null}
             </li>

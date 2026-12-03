@@ -1,0 +1,88 @@
+/* 上下文圆环与点开后的小说明块（在圆环上方、右缘对齐）。 */
+.wrapper {
+  position: relative;
+  display: inline-flex;
+}
+
+.button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.button:hover,
+.button[aria-expanded="true"] {
+  background: var(--color-hover);
+}
+
+.button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.panel {
+  position: absolute;
+  right: -36px;
+  bottom: calc(100% + var(--space-2));
+  z-index: var(--z-popover);
+  display: grid;
+  gap: 6px;
+  width: 248px;
+  padding: 10px var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-md);
+  font-size: var(--fs-12);
+}
+
+.title {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+.number {
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-neutral-300);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+}
+
+.bar[data-high] > span {
+  background: var(--color-warning);
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.rows dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}

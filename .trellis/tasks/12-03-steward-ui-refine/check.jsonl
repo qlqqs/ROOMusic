@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端门禁、测试与可访问性要求"}
+{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "测试分层与最小命令"}
+{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "管家前端约定与测试表"}
+{"file": "frontend/DESIGN-acceptance.md", "reason": "可访问性门槛与验收"}

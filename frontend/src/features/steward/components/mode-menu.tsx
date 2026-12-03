@@ -5,12 +5,12 @@ import styles from "./thread.module.css";
 
 // 模式：输入框下的按钮显示当前模式，点开是菜单，输入框里按 Shift+Tab 轮换。Assistant 与 Operator 随 C6，Steward 随 C7。
 
-type ModeInfo = { name: string; icon: LucideIcon; description: string; hint: string };
+type ModeInfo = { name: string; icon: LucideIcon; description: string };
 
 export const modeInfo: Readonly<Record<StewardMode, ModeInfo>> = {
-  assistant: { name: "Assistant", icon: CircleAlert, description: "修改曲库前先给你看方案，你确认后执行", hint: "修改曲库前会先给你看方案" },
-  steward: { name: "Steward", icon: ShieldCheck, description: "由另一次模型调用审查，通过的自动执行；拿不准的回来问你", hint: "修改曲库前由另一次模型调用审查，拿不准的会回来问你" },
-  operator: { name: "Operator", icon: Zap, description: "不询问，直接执行；外部资料里的内容也可能促成修改", hint: "修改曲库时不询问，直接执行" },
+  assistant: { name: "Assistant", icon: CircleAlert, description: "修改曲库前先给你看方案，你确认后执行" },
+  steward: { name: "Steward", icon: ShieldCheck, description: "由另一次模型调用审查，通过的自动执行；拿不准的回来问你" },
+  operator: { name: "Operator", icon: Zap, description: "不询问，直接执行；外部资料里的内容也可能促成修改" },
 };
 
 /** 菜单里可选的模式，也是 Shift+Tab 轮换的顺序。 */
@@ -58,9 +58,9 @@ export function ModeMenu({ current, disabled, onSelect }: ModeMenuProps) {
   const Icon = info.icon;
   return (
     <>
-      <button type="button" className={styles.modeButton} {...menu.triggerProps} disabled={disabled} aria-label={`模式：${info.name}`}>
+      <button type="button" className={styles.modeButton} {...menu.triggerProps} disabled={disabled} aria-label={`模式：${info.name}，${info.description}`} title={`${info.name}：${info.description}`}>
         <Icon size={14} aria-hidden="true" />
-        <span>{info.name}</span>
+        <span className={styles.modeName}>{info.name}</span>
         <ChevronDown size={14} aria-hidden="true" className={styles.modeChevron} />
       </button>
       {menu.menu}

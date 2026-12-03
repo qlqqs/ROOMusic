@@ -1,28 +1,76 @@
-/* 修改方案卡片（C6，原型的 section.plan）：细框浅底，逐项是勾选框（或结果状态）、工具与对象、“旧值 → 新值”、可以展开的依据。 */
+/*
+ * 修改方案卡片（C6）：浮起的白卡（细分隔线边框、小阴影），等你决定时顶边一道金线；逐项是勾选框（或结果状态）、工具与对象、
+ * “旧值 → 新值”（红底、绿底）、一两行依据。宽度按卡片自身（容器查询）排版。
+ */
 .plan {
-  border: 1px solid var(--color-control-border);
+  container-type: inline-size;
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
-  background: var(--color-neutral-100);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.plan[data-awaiting] {
+  border-top: 2px solid var(--color-accent);
+}
+
+/* 审查结果里的“等你确认”一组：没有外框，组头代替卡片标题。 */
+.plan[data-variant="embedded"] {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
 
 .head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--space-1) var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding: 9px var(--space-3) var(--space-2);
 }
 
 .head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-14);
 }
 
-.head h3:focus {
+.head h3:focus,
+.groupHead h4:focus {
   outline: none;
 }
 
+.headIcon {
+  color: var(--color-accent-700);
+}
+
+/* 组头：图标、组名与数量，小字；“等你确认”用强调色。 */
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-2) var(--space-3) 6px;
+  color: var(--text-accent);
+  font-size: var(--fs-12);
+}
+
+.groupHead h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
 .meta {
+  margin-left: auto;
   color: var(--text-secondary);
   font-size: var(--fs-12);
 }
@@ -35,11 +83,23 @@
 
 .item {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-columns: 16px minmax(0, 1fr);
   gap: 0 var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  padding: 10px var(--space-3);
   border-top: 1px solid var(--color-divider);
   font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+/* 嵌在审查结果的组里：项之间用虚线，第一项紧贴组头。 */
+.plan[data-variant="embedded"] .item {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.plan[data-variant="embedded"] .item + .item {
+  border-top: 1px dashed var(--color-divider);
+  padding-top: var(--space-2);
 }
 
 /* 结果列表与不能再应用的方案：没有勾选框。 */
@@ -54,8 +114,12 @@
   align-items: start;
 }
 
-.item input {
-  margin: 3px 0 0;
+/* 勾选框与项名第一行（13px × 1.5）居中对齐。 */
+.item > input {
+  align-self: start;
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
   accent-color: var(--color-accent-700);
 }
 
@@ -73,18 +137,26 @@
   max-width: 360px;
 }
 
-/* 第一行：工具名（加粗），对象另起一行用次要色；右侧是“不可撤销”等小标签。 */
+/* 第一行：工具名（加粗），对象另起一行用次要色；右上角是“不可撤销”等锁形标签。 */
 .what {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
 
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .whatText {
   display: grid;
   gap: 1px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -95,9 +167,9 @@
 /* 接口工具的动作图标：与动作文字同色，贴在文字前。 */
 .toolIcon {
   display: inline-block;
-  margin-right: 5px;
+  margin-right: 6px;
   vertical-align: -2px;
-  color: var(--color-accent-700);
+  color: var(--color-neutral-700);
 }
 
 /* 接口工具的理由：正文段落，左侧细线与参数区分。 */
@@ -117,23 +189,13 @@
   overflow-wrap: anywhere;
 }
 
-.badge {
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
-  border-radius: var(--radius-pill);
-  color: var(--color-warning);
-  font-size: var(--fs-12);
-  line-height: 1.6;
-  white-space: nowrap;
-}
-
-/* 改动：字段名一列（多项时左缘对齐），“旧值 → 新值”一列。 */
+/* 改动：窄卡片里字段名一列、“旧值 → 新值”一列（短值同行，长值换行）；宽卡片里字段、旧值、箭头、新值四列对齐。 */
 .changes {
   display: grid;
-  grid-template-columns: minmax(4em, max-content) minmax(0, 1fr);
-  gap: 2px var(--space-3);
+  grid-template-columns: minmax(3.2em, max-content) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
   align-items: baseline;
-  margin: 2px 0 0;
+  margin: 4px 0 0;
 }
 
 .change {
@@ -150,21 +212,70 @@
 .change dd {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 2px 6px;
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.change del {
-  color: var(--text-secondary);
+/* 旧值与新值：差异靠底色区分，不用删除线与下划线。 */
+.side {
+  min-width: 0;
   text-decoration: none;
 }
 
-.change ins {
-  font-weight: 500;
-  text-decoration: none;
+.next {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+@container (min-width: 520px) {
+  .changes {
+    grid-template-columns: minmax(3.2em, max-content) minmax(0, 1fr) 13px minmax(0, 1fr);
+    column-gap: var(--space-3);
+  }
+
+  .change dd,
+  .next {
+    display: contents;
+  }
+}
+
+/* 旧值浅红底、新值浅绿底，文字仍用正文色；改动的字深一档（DESIGN.md 3.1 的例外，只限管家卡片）。 */
+.value {
+  padding: 0 3px;
+  border-radius: var(--radius-tag);
+  color: var(--text-primary);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.value[data-side="del"] {
+  background: var(--diff-del-bg);
+}
+
+.value[data-side="ins"] {
+  background: var(--diff-ins-bg);
+}
+
+.value mark {
+  border-radius: var(--radius-sm);
+  color: inherit;
+}
+
+.value[data-side="del"] mark {
+  background: var(--diff-del-mark);
+}
+
+.value[data-side="ins"] mark {
+  background: var(--diff-ins-mark);
+}
+
+.empty {
+  color: var(--text-secondary);
 }
 
 /* 核对状态的标签：未核对灰色，已核对绿色。 */
@@ -188,8 +299,65 @@
 
 .arrow {
   flex: none;
-  align-self: center;
+  margin-top: 4px;
+  color: var(--color-neutral-500);
+}
+
+/* 依据：来源图标加一两行次要色小字，超出时末尾“展开”。 */
+.basis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 6px;
+  margin-top: 4px;
   color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: 1.6;
+}
+
+.basisIcons {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-top: 3px;
+}
+
+.basisText {
+  display: -webkit-box;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.basisText[data-expanded] {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+.more {
+  margin-left: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-accent);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.more:hover {
+  text-decoration: underline;
+}
+
+.more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* 可以展开的依据与审查意见：标题一行（次要色小字，箭头展开时转向），正文缩进到标题文字下。 */
@@ -283,21 +451,31 @@
 .foot {
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: 10px var(--space-3);
   border-top: 1px solid var(--color-divider);
 }
 
+/* 底部一行：“不再问我”靠左，按钮靠右（“不修改”在“应用”左边，与全站对话框一致）。 */
 .row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 .auto {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--color-neutral-800);
+  color: var(--text-secondary);
   font-size: var(--fs-12);
 }
 

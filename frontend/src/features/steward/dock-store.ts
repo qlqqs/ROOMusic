@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { StewardMode } from "./api/decoders";
 import { noDismissed, type DismissedContext } from "./context/context";
 
-// 面板的状态（应用级）：开没开、显示哪个会话、空白新对话预先选的模型。开关记在这个浏览器里；
+// 面板的状态（应用级）：开没开、多宽、显示哪个会话、空白新对话预先选的模型。开关与宽度记在这个浏览器里；
 // 会话 ID、草稿、草稿里点掉的上下文标签与对话区的提示只在内存里，登出或换用户时由应用调用 resetDock 清掉。
 
 export type DockState = {
@@ -20,11 +20,24 @@ export type DockState = {
   blankIntent: boolean;
   /** 由用户打开面板：面板内容就绪后把焦点移进去（页面载入时按记住的开关打开的不移）。 */
   focusPending: boolean;
+  /** 卡片宽度（px），左边缘拖动或用方向键改；null 是默认宽度（--layout-steward-width）。 */
+  width: number | null;
 };
 
 const OPEN_KEY = "roomusic.steward.dock-open";
+const WIDTH_KEY = "roomusic.steward.dock-width";
 
-let state: DockState = { open: window.localStorage.getItem(OPEN_KEY) === "1", conversationId: null, newModel: null, newMode: null, blankIntent: false, focusPending: false };
+/** 卡片拖宽的范围（与 tokens.css 的 --layout-steward-width-min/-max 一致）与默认宽度。 */
+export const DOCK_WIDTH_MIN = 360;
+export const DOCK_WIDTH_MAX = 560;
+export const DOCK_WIDTH_DEFAULT = 390;
+
+function storedWidth(): number | null {
+  const value = Number(window.localStorage.getItem(WIDTH_KEY) ?? "");
+  return Number.isFinite(value) && value >= DOCK_WIDTH_MIN && value <= DOCK_WIDTH_MAX ? value : null;
+}
+
+let state: DockState = { open: window.localStorage.getItem(OPEN_KEY) === "1", conversationId: null, newModel: null, newMode: null, blankIntent: false, focusPending: false, width: storedWidth() };
 const listeners = new Set<() => void>();
 
 function update(next: Partial<DockState>) {
@@ -54,6 +67,19 @@ export function setDockOpen(open: boolean, { focus = false }: { focus?: boolean 
 /** 侧栏入口：用户点击开合。 */
 export function toggleDock(): void {
   setDockOpen(!state.open, { focus: true });
+}
+
+/** 卡片换了会话（标题下拉）：新会话的对话区就绪后把焦点移进输入框。 */
+export function requestDockFocus(): void {
+  if (!state.focusPending) update({ focusPending: true });
+}
+
+/** 卡片宽度：夹在 360–560px 之间，记在这个浏览器里。 */
+export function setDockWidth(width: number): void {
+  const clamped = Math.round(Math.min(DOCK_WIDTH_MAX, Math.max(DOCK_WIDTH_MIN, width)));
+  if (clamped === state.width) return;
+  window.localStorage.setItem(WIDTH_KEY, String(clamped));
+  update({ width: clamped });
 }
 
 /** 面板已经把焦点移进去了。 */

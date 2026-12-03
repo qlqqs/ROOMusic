@@ -35,7 +35,7 @@ type QuestionCardProps = {
 
 /**
  * 管家的选择题：选项按管家给的顺序编号 1–4（与模型看到的一致，用户打“2”也对得上；推荐项由提示约定放第一），
- * 推荐项带绿色“推荐”标签，推荐理由写在它的说明下面。点一项就作答；也可以直接在输入框里回复。
+ * 编号是键帽样式的小方块；推荐项左侧一道金线、键帽金边，带金色“推荐”标签，推荐理由写在它的说明下面。点一项就作答；也可以直接在输入框里回复。
  * 回答之后卡片只读，与回答文字（选项文字或序号）相同的那一项打勾。
  */
 export function QuestionCard({ question, answer, busy, onAnswer }: QuestionCardProps) {
@@ -51,13 +51,13 @@ export function QuestionCard({ question, answer, busy, onAnswer }: QuestionCardP
           const chosen = answered && (answer.trim() === option.label.trim() || answer.trim() === String(index + 1));
           return (
             <li key={index}>
-              <button type="button" className={styles.option} disabled={disabled} data-chosen={chosen || undefined} aria-pressed={answered ? chosen : undefined} onClick={() => onAnswer?.(option.label)}>
+              <button type="button" className={styles.option} disabled={disabled} data-chosen={chosen || undefined} data-recommended={recommended || undefined} aria-pressed={answered ? chosen : undefined} onClick={() => onAnswer?.(option.label)}>
                 <span className={styles.index} aria-hidden="true">
                   {index + 1}
                 </span>
                 <span className={styles.labelRow}>
                   <span className={styles.label}>{option.label}</span>
-                  {recommended ? <StatusTag tone="success">推荐</StatusTag> : null}
+                  {recommended ? <StatusTag tone="accent">推荐</StatusTag> : null}
                   {chosen ? <Check className={styles.check} size={14} aria-label="已选" /> : null}
                 </span>
                 {option.description === "" ? null : <span className={styles.description}>{option.description}</span>}

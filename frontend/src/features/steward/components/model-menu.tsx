@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Cpu } from "lucide-react";
 import { useMenu, type MenuAction } from "../../../shared/ui";
 import { AGENT_SETTINGS_PATH } from "./settings-link";
 import styles from "./thread.module.css";
@@ -25,7 +25,7 @@ function hintOf(model: { id: string; display_name?: string }, shown: string, rev
 }
 
 /**
- * 输入框下的模型按钮：列出探测到的模型，切换只影响当前会话；Steward 模式下标出审查模型（没有另选时就是当前模型）；
+ * 输入框下的模型选择框（细边框、芯片图标、模型名与箭头，看得出是下拉框）：列出探测到的模型，切换只影响当前会话；Steward 模式下标出审查模型（没有另选时就是当前模型）；
  * 菜单最后是去设置更换接口的入口。当前模型不在探测结果里（手动填的）时也列在最前面。
  */
 export function ModelMenu({ current, defaultModel, models, reviewModel, disabled, onSelect }: ModelMenuProps) {
@@ -53,7 +53,8 @@ export function ModelMenu({ current, defaultModel, models, reviewModel, disabled
   const menu = useMenu({ label: "对话模型", actions, placement: "above" });
   return (
     <>
-      <button type="button" className={styles.modelButton} {...menu.triggerProps} disabled={disabled} aria-label={`对话模型：${shown === "" ? "未选择" : shown}`}>
+      <button type="button" className={styles.modelButton} {...menu.triggerProps} disabled={disabled} aria-label={`对话模型：${shown === "" ? "未选择" : shown}`} title="模型（只影响这个对话）">
+        <Cpu size={13} aria-hidden="true" />
         <span>{shown === "" ? "选择模型" : shown}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>

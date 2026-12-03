@@ -1,0 +1,25 @@
+/* 上下文占用的圆环：从 12 点钟方向顺时针画弧。 */
+.ring {
+  display: block;
+  flex: none;
+  transform: rotate(-90deg);
+}
+
+.track,
+.arc {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.track {
+  stroke: var(--color-neutral-300);
+}
+
+.arc {
+  stroke: var(--color-accent);
+  stroke-linecap: round;
+}
+
+.ring[data-high] .arc {
+  stroke: var(--color-warning);
+}

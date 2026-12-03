@@ -10,7 +10,7 @@ import { useStickyItems } from "../../../shared/lib/use-sticky-items";
 import { LinkSegments, Pagination, QueryContent, QueueMark, QueueRowContent, queueRowClassName, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { Cover } from "../../catalog";
 import { CONFLICT_CATEGORIES, type ConflictCategory, type ConflictPageDTO, type ConflictState } from "../api/decoders";
-import { StewardHandoffButton } from "../../steward";
+import { handoffPrompts, StewardHandoffButton } from "../../steward";
 import { conflictCategoryLabels, conflictReasonText } from "../curation-text";
 import { useCurationConflicts } from "../hooks/use-match-decisions";
 import type { MatchesSearch } from "../matches-search";
@@ -167,7 +167,7 @@ export function ConflictsView({ search, refresh }: { search: MatchesSearch; refr
         {state === "open" ? <CategoryFilter category={category} summary={conflicts.data?.summary} /> : null}
         {state === "open" ? (
           <StewardHandoffButton
-            prompt={`处理外部匹配页有冲突的专辑${category === undefined ? "" : `（类别：${conflictCategoryLabels[category]}）`}`}
+            prompt={`${handoffPrompts.conflicts}${category === undefined ? "" : `（类别：${conflictCategoryLabels[category]}）`}`}
             count={summary === undefined ? undefined : category === undefined ? summary.total : summary.categories[category]}
           />
         ) : null}

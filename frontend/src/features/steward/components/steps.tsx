@@ -1,6 +1,6 @@
-import { ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
-import { formatElapsed, summarizeSteps, type StepItem } from "../run/reduce";
+import { ChevronRight, LoaderCircle } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { formatElapsed, NATIVE_SEARCH, type StepItem } from "../run/reduce";
 import { isMusicRead, toolArgumentOf, toolFailureOf, toolImageOf, toolLabelOf, toolResultOf, toolSourcesOf, toolWritesOf } from "../tool-labels";
 import { SourceList } from "./sources";
 import styles from "./thread.module.css";
@@ -32,7 +32,7 @@ function StepRow({ item }: { item: StepItem }) {
           : toolResultOf(item.name, item.input, item.output);
   return (
     <li className={styles.step} data-status={item.status} data-music={isMusicRead(item.name) || undefined}>
-      <Icon size={14} aria-hidden="true" />
+      {item.status === "running" ? <LoaderCircle className={styles.spin} size={14} aria-hidden="true" /> : <Icon size={14} aria-hidden="true" />}
       <span className={styles.stepName}>
         {label}
         {argument === null ? null : <span className={styles.stepArg}>{argument}</span>}
@@ -44,33 +44,115 @@ function StepRow({ item }: { item: StepItem }) {
   );
 }
 
+/** 过程里的一段话（“我查一下”）：小圆点加次要色文字；Markdown 只取纯文本，按文本节点渲染。 */
+function NarrationRow({ text }: { text: string }) {
+  return <li className={styles.narration}>{plainTextOf(text)}</li>;
+}
+
+/** Markdown 的纯文本：去掉链接地址、强调与代码记号、标题与列表记号，连成一段。 */
+export function plainTextOf(markdown: string): string {
+  return markdown
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/gm, "")
+    .replace(/(\*\*|__|\*|`+|~~)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** 改动类调用（播放、收藏、歌单、治理等）：收起过程时仍各占一行露在外面。 */
+function isWrite(item: StepItem): boolean {
+  return toolWritesOf(item.name) || item.write === true;
+}
+
+export type Narration = { index: number; text: string };
+
+/** 条目与过程里的话按时间排：第 i 段话排在“之前的文字段数”大于 i 的第一个条目之前。 */
+function ledgerOf(items: readonly StepItem[], narration: readonly Narration[]): ReactNode[] {
+  const rows: ReactNode[] = [];
+  let next = 0;
+  const flush = (upTo: number) => {
+    while (next < narration.length && (narration[next]?.index ?? 0) < upTo) {
+      const entry = narration[next];
+      if (entry !== undefined) rows.push(<NarrationRow key={`t${entry.index}`} text={entry.text} />);
+      next += 1;
+    }
+  };
+  items.forEach((item, index) => {
+    flush(item.name === NATIVE_SEARCH ? item.textsBefore - 1 : item.textsBefore);
+    rows.push(<StepRow key={`${index}:${item.callId}`} item={item} />);
+  });
+  flush(Number.POSITIVE_INFINITY);
+  return rows;
+}
+
+type StepsProps = {
+  items: readonly StepItem[];
+  /** 过程里的话（第几段与原文）。 */
+  narration?: readonly Narration[];
+  live: boolean;
+  /** 这一回合的实际等待时间（收起后的“用时”）。 */
+  elapsedMs?: number | null;
+  /** 已经在方案卡片、审查结果里显示的调用：收起后不再单独露出。 */
+  placed?: ReadonlySet<string>;
+  /** 进行中的进度（第几步、开始时间）。 */
+  progress?: { step: number; startedAt: string | null } | null;
+  /** 进行中、在等模型的下一段输出：末尾一行“正在想…”。 */
+  waiting?: boolean;
+};
+
+const noNarration: readonly Narration[] = [];
+const noIds: ReadonlySet<string> = new Set();
+
 /**
- * 过程：进行中逐条列出；结束后收成一行摘要，点开再看条目。只有只读工具时写“查了 N 处资料，用时 X”，
- * 执行过改动类工具（播放控制、收藏、歌单、历史的写入，曲库与艺人的治理）时写“做了 N 步，用时 X”；
- * 什么也没执行、只有等确认的修改时写“N 项修改等你确认”。没有工具调用时不显示。
+ * 过程：一本细线账簿。进行中时第一行是进度（转圈、第几步、已用多久），下面逐条列出条目与过程里的话，在等模型时末尾是“正在想…”。
+ * 结束后收成一行摘要：“查了 N 处资料，用时 X”（只数执行过的只读调用；没有时只写用时）；什么也没执行、只有等确认的修改时写
+ * “N 项修改等你确认”。收起时执行过的改动类调用各占一行露在摘要下面（已在方案卡片、审查结果里的除外）；点开后按时间列出全部。
  */
-export function Steps({ items, live, elapsedMs = null }: { items: readonly StepItem[]; live: boolean; /** 这一回合的实际等待时间（收起后的“用时”）。 */ elapsedMs?: number | null }) {
+export function Steps({ items, narration = noNarration, live, elapsedMs = null, placed = noIds, progress = null, waiting = false }: StepsProps) {
+  const [open, setOpen] = useState(false);
+  if (live) {
+    if (items.length === 0 && narration.length === 0 && !waiting && progress === null) return null;
+    return (
+      <div className={styles.steps} data-live="">
+        {progress === null ? null : <RunProgress step={progress.step} startedAt={progress.startedAt} />}
+        <ul className={styles.stepList}>
+          {ledgerOf(items, narration)}
+          {waiting ? <li className={styles.thinking}>正在想…</li> : null}
+        </ul>
+      </div>
+    );
+  }
   if (items.length === 0) return null;
-  const list = (
-    <ul className={styles.stepList}>
-      {items.map((item, index) => (
-        <StepRow key={`${index}:${item.callId}`} item={item} />
-      ))}
-    </ul>
-  );
-  if (live) return <div className={styles.steps}>{list}</div>;
-  const { count } = summarizeSteps(items);
+  const executed = items.filter((item) => item.executed);
+  const reads = executed.filter((item) => !isWrite(item)).length;
   const awaiting = items.filter((item) => item.status === "awaiting_confirmation").length;
-  const done =
-    count === 0 && awaiting > 0 ? `${awaiting} 项修改等你确认` : items.some((item) => item.executed && toolWritesOf(item.name)) ? `做了 ${count} 步` : `查了 ${count} 处资料`;
+  const elapsed = elapsedMs === null ? null : `用时 ${formatElapsed(elapsedMs)}`;
+  const summary =
+    executed.length === 0 && awaiting > 0
+      ? `${awaiting} 项修改等你确认`
+      : reads > 0
+        ? elapsed === null
+          ? `查了 ${reads} 处资料`
+          : `查了 ${reads} 处资料，${elapsed}`
+        : (elapsed ?? `做了 ${executed.length} 步`);
+  const exposed = executed.filter((item) => isWrite(item) && !placed.has(item.callId));
   return (
-    <details className={styles.steps}>
-      <summary className={styles.stepSummary}>
-        <ChevronRight size={14} aria-hidden="true" className={styles.chevron} />
-        {elapsedMs === null || count === 0 ? done : `${done}，用时 ${formatElapsed(elapsedMs)}`}
-      </summary>
-      {list}
-    </details>
+    <div className={styles.steps}>
+      <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary className={styles.stepSummary}>
+          <ChevronRight size={14} aria-hidden="true" className={styles.chevron} />
+          {summary}
+        </summary>
+        <ul className={styles.stepList}>{ledgerOf(items, narration)}</ul>
+      </details>
+      {open || exposed.length === 0 ? null : (
+        <ul className={styles.stepList}>
+          {exposed.map((item, index) => (
+            <StepRow key={`${index}:${item.callId}`} item={item} />
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -101,5 +183,10 @@ export function formatClock(ms: number): string {
 export function RunProgress({ step, startedAt }: { step: number; startedAt: string | null }) {
   const now = useNow(startedAt === null ? null : 1000);
   const label = `第 ${Math.max(step, 1)} 步`;
-  return <p className={styles.progress}>{startedAt === null ? label : `${label} · 已用 ${formatClock(now - Date.parse(startedAt))}`}</p>;
+  return (
+    <p className={styles.progress}>
+      <LoaderCircle className={styles.spin} size={14} aria-hidden="true" />
+      {startedAt === null ? label : `${label}，已用 ${formatClock(now - Date.parse(startedAt))}`}
+    </p>
+  );
 }

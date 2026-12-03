@@ -1,8 +1,8 @@
-import { Gauge } from "lucide-react";
 import { useId, useState } from "react";
 import { useTooltip } from "../../../shared/ui";
 import { sumUsage, type StepUsage, type UsageTotal } from "../run/reduce";
 import styles from "./turn-usage.module.css";
+import { UsageRing } from "./usage-ring";
 
 /** 模型没有给上下文长度时按管家的单次输入上限算占用。 */
 export const DEFAULT_CONTEXT_WINDOW = 272_000;
@@ -26,12 +26,13 @@ export function usageLines(usage: UsageTotal, contextWindow: number): string[] {
 }
 
 /**
- * 回合末尾的用量：仪表图标，悬停时提示三行说明；点击（或聚焦后按回车）展开同样的三行，再按一次收起。
- * 用量全未知的回合不显示。
+ * 回合末尾的用量：一个小圆环（这一轮的上下文占用），悬停时提示三行说明；点击（或聚焦后按回车）展开同样的三行，再按一次收起。
+ * 用量全未知的回合不显示；不知道上下文占用时圆环是空的。
  */
 export function TurnUsage({ usage, contextLength }: { usage: readonly StepUsage[]; contextLength: number | null }) {
   const total = sumUsage(usage);
-  const lines = total === null ? [] : usageLines(total, contextLength ?? DEFAULT_CONTEXT_WINDOW);
+  const window = contextLength ?? DEFAULT_CONTEXT_WINDOW;
+  const lines = total === null ? [] : usageLines(total, window);
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const tip = useTooltip(lines.length === 0 ? undefined : lines.join("，"));
@@ -39,7 +40,7 @@ export function TurnUsage({ usage, contextLength }: { usage: readonly StepUsage[
   return (
     <div className={styles.usage}>
       <button type="button" className={styles.toggle} aria-label="本轮用量" aria-expanded={open} aria-controls={open ? detailId : undefined} onClick={() => setOpen(!open)} {...tip.triggerProps}>
-        <Gauge size={14} aria-hidden="true" />
+        <UsageRing ratio={(total?.lastInput ?? 0) / window} size={14} />
       </button>
       {tip.tooltip}
       {open ? (
