@@ -492,7 +492,7 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 
 // 最近最多二十个已完成范围，在同一模型或手动重试后的窗口内按字段数计。
 const correctionWindow = `WITH recent AS (SELECT s.result FROM curation_correction_scopes s,curation_model_state m WHERE m.id AND s.status='done' AND (m.correction_since IS NULL OR s.finished_at>=m.correction_since) ORDER BY s.finished_at DESC,s.directory_key LIMIT 20), rates AS (SELECT count(*) n,count(*) FILTER(WHERE NOT (f->>'accepted')::boolean) rejected FROM recent CROSS JOIN LATERAL jsonb_array_elements(result) f WHERE f->>'field' IS DISTINCT FROM 'group'
- AND NOT coalesce((f->>'carried')::boolean,false) AND coalesce(f->>'reason','') NOT IN ('missing_status','missing_value','status_conflict')) `
+ AND NOT coalesce((f->>'carried')::boolean,false)) `
 
 func updateCorrectionGate(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `SELECT id FROM curation_model_state WHERE id FOR UPDATE`); err != nil {

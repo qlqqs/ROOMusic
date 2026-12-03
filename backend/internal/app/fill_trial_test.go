@@ -14,36 +14,81 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
 
-// 为现有模型替身生成完整答题卡，new 使用模型看到的短编号。
-func fillTestStatus(item fillModelInput, newCells ...string) json.RawMessage {
-	card := map[string]map[string]any{}
+type fillTestObject = map[string]any
+
+func fillTestRow(item fillModelInput, fields ...curation.FillField) fillTestObject {
+	row := fillTestObject{"digest": item.Digest, "hints": []any{}}
 	curation.WalkFillSlots(item.Releases, func(slot curation.FillSlot, index int) {
-		target := card[slot.Target]
-		if target == nil {
-			target = map[string]any{}
-			card[slot.Target] = target
-		}
-		label := slot.Target + "." + slot.Field
-		if index >= 0 {
-			label = slot.Target + ".role_credits." + strconv.Itoa(index)
-		}
-		status := "none"
-		if slices.Contains(newCells, label) {
-			status = "new"
-		}
-		if index < 0 {
-			target[slot.Field] = status
-			return
-		}
-		roles, ok := target["role_credits"].(map[string]string)
+		target, ok := row[slot.Target].(fillTestObject)
 		if !ok {
-			roles = map[string]string{}
-			target["role_credits"] = roles
+			target = fillTestObject{}
+			row[slot.Target] = target
 		}
-		roles[strconv.Itoa(index)] = status
+		if index >= 0 {
+			roles, ok := target["role_credits"].(fillTestObject)
+			if !ok {
+				roles = fillTestObject{}
+				target["role_credits"] = roles
+			}
+			roles[strconv.Itoa(index)] = "无"
+		} else {
+			target[slot.Field] = "无"
+		}
 	})
-	raw, _ := json.Marshal(card)
+	for _, f := range fields {
+		s := f.Source
+		kind, id, segment := "tag", s.File, 0
+		switch {
+		case s.Directory != "":
+			kind, id, segment = "directory_path", s.Directory, *s.Segment
+		case s.CueSegment != nil:
+			kind, segment = "cue_path", *s.CueSegment
+		case s.Segment != nil:
+			kind, segment = "path", *s.Segment
+		case s.Encoding != "":
+			kind = "encoded_tag"
+		}
+		v := fillTestObject{"value": f.Value, "source": fillTestObject{"kind": kind, "id": id, "tag": s.Tag, "encoding": s.Encoding, "segment": segment, "quote": s.Quote}}
+		target := row[f.Target].(fillTestObject)
+		switch f.Field {
+		case "genre", "artist", "album_artist", "alias":
+			field := f.Field
+			if field == "alias" {
+				v["kind"] = "alias"
+				if strings.HasPrefix(f.Target, "r") {
+					field = "album_artist"
+				} else {
+					field = "artist"
+				}
+			} else if field != "genre" {
+				v["kind"] = "name"
+			}
+			list, _ := target[field].([]any)
+			target[field] = append(list, v)
+		default:
+			target[f.Field] = v
+		}
+	}
+	return row
+}
+
+func answerJSON(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return raw
+}
+
+func fillTestReply(t *testing.T, item fillModelInput, fields ...curation.FillField) json.RawMessage {
+	t.Helper()
+	return answerJSON(t, fillTestObject{"items": fillTestObject{item.ID: fillTestRow(item, fields...)}})
+}
+
+func (q schedulerRequest) answerFill(t *testing.T, item fillModelInput, fields ...curation.FillField) {
+	t.Helper()
+	q.reply <- q.frame(t, map[string]string{"content": string(fillTestReply(t, item, fields...))}, "stop")
 }
 
 func TestBindFillAnswersIsolatesRows(t *testing.T) {
@@ -60,54 +105,42 @@ func TestBindFillAnswersIsolatesRows(t *testing.T) {
 		}
 		return rows
 	}
-	answer := func(id, digest, title string) json.RawMessage {
-		t.Helper()
-		wire, err := json.Marshal(map[string]any{
-			"item_id": id, "digest": digest, "hints": []curation.FillHint{}, "status": fillTestStatus(makeRows()[0].modelInput, "r1.album"),
-			"fields": []curation.FillField{{
-				Target: "r1", Field: "album", Value: title,
-				Source: curation.FillCitation{File: "f1", Tag: "ALBUM", Quote: title},
-			}},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return wire
+	answer := func(digest, title string) json.RawMessage {
+		m := makeRows()[0].modelInput
+		m.Digest = digest
+		return answerJSON(t, fillTestRow(m, curation.FillField{Target: "r1", Field: "album", Value: title, Source: curation.FillCitation{File: "f1", Tag: "ALBUM", Quote: title}}))
 	}
-	a, b, c := answer("i1", "摘要甲", "雨天"), answer("i2", "摘要乙", "晴天"), answer("i3", "摘要丙", "雪天")
+	a, b, c := answer("摘要甲", "雨天"), answer("摘要乙", "晴天"), answer("摘要丙", "雪天")
 	for _, tc := range []struct {
-		name         string
-		reply        []json.RawMessage
-		rowErrors    []string
-		fieldReasons []string
+		name                  string
+		second                json.RawMessage
+		key, rowError, reason string
 	}{
-		{"乱序照样按项号绑定", []json.RawMessage{c, a, b}, []string{"", "", ""}, []string{"", "", ""}},
-		{"缺行", []json.RawMessage{c, a}, []string{"", "missing_row", ""}, []string{"", "", ""}},
-		{"重复行", []json.RawMessage{a, b, b, c}, []string{"", "duplicate_row", ""}, []string{"", "", ""}},
-		{"串行摘要", []json.RawMessage{a, answer("i2", "摘要甲", "雨天"), c}, []string{"", "digest_mismatch", ""}, []string{"", "", ""}},
-		{"串行片段", []json.RawMessage{a, answer("i2", "摘要乙", "雨天"), c}, []string{"", "", ""}, []string{"", "quote_not_found", ""}},
-		{"长号不能绑定", []json.RawMessage{a, answer("目录乙", "摘要乙", "晴天"), c}, []string{"", "missing_row", ""}, []string{"", "", ""}},
-		{"单行格式错", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","digest":"摘要乙","fields":[],"hints":[],"extra":0}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
-		{"缺来源摘要", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","fields":[]}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
-		{"缺字段数组", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","digest":"摘要乙"}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
-		{"重复行级键", []json.RawMessage{a, json.RawMessage(`{"item_id":"i2","digest":"摘要乙","digest":"摘要乙","fields":[]}`), c}, []string{"", "invalid_row", ""}, []string{"", "", ""}},
+		{"乱序照样按项号绑定", b, "i2", "", ""},
+		{"缺行", nil, "", "missing_row", ""},
+		{"重复行", nil, "i2", "duplicate_row", ""},
+		{"串行摘要", a, "i2", "digest_mismatch", ""},
+		{"串行片段", answer("摘要乙", "雨天"), "i2", "", "quote_not_found"},
+		{"长号不能绑定", b, "目录乙", "missing_row", ""},
+		{"单行格式错", json.RawMessage(`{"digest":"摘要乙","extra":0}`), "i2", "invalid_row", ""},
+		{"缺来源摘要", json.RawMessage(`{}`), "i2", "invalid_row", ""},
+		{"重复行级键", json.RawMessage(`{"digest":"摘要乙","digest":"摘要乙"}`), "i2", "invalid_row", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := makeRows()
-			bindFillAnswers(rows, tc.reply)
-			for i, got := range rows {
-				if got.Error != tc.rowErrors[i] {
-					t.Errorf("%s 错误=%q，期望 %q", got.Input.ShortID, got.Error, tc.rowErrors[i])
+			answers := map[string]json.RawMessage{"i3": c, "i1": a}
+			if tc.key != "" {
+				answers[tc.key] = tc.second
+			}
+			bindFillRows(rows, answers, false)
+			for i, r := range rows {
+				rowError, reason := "", ""
+				if i == 1 {
+					rowError, reason = tc.rowError, tc.reason
 				}
-				if tc.rowErrors[i] != "" {
-					if len(got.Checks) != 0 || len(got.Hints) != 0 {
-						t.Errorf("错误行产生了字段或线索 %+v", got)
-					}
-					continue
-				}
-				reason := tc.fieldReasons[i]
-				if len(got.Checks) != 1 || got.Checks[0].Reason != reason || got.Checks[0].Accepted != (reason == "") {
-					t.Errorf("%s 核对=%+v，期望原因 %q", got.Input.ShortID, got.Checks, reason)
+				if r.Error != rowError || rowError != "" && len(r.Checks) != 0 ||
+					rowError == "" && (len(r.Checks) != 1 || r.Checks[0].Reason != reason || r.Checks[0].Accepted != (reason == "")) {
+					t.Errorf("项 %s 错误 %q，核对 %+v", r.Input.ShortID, r.Error, r.Checks)
 				}
 			}
 		})
@@ -123,23 +156,21 @@ func TestBindFillAnswersIsolatesInvalidSources(t *testing.T) {
 		},
 	}
 	for _, tc := range []struct{ name, source string }{
-		{"混用目录和文件", `{"directory_id":"d1","file_id":"f1","segment":1,"quote":"夜航"}`},
-		{"重复出处键", `{"directory_id":"d1","segment":1,"segment":1,"quote":"夜航"}`},
-		{"未知出处键", `{"directory_id":"d1","segment":1,"quote":"夜航","side":0}`},
-		{"缺必填引文", `{"directory_id":"d1","segment":1}`},
-		{"段号类型错误", `{"directory_id":"d1","segment":"1","quote":"夜航"}`},
-		{"空引文键值", `{"directory_id":"d1","segment":1,"quote":null}`},
+		{"混用目录和标签", `{"kind":"directory_path","id":"d1","tag":"TITLE","encoding":"","segment":1,"quote":"夜航"}`},
+		{"重复出处键", `{"kind":"directory_path","id":"d1","tag":"","encoding":"","segment":1,"segment":1,"quote":"夜航"}`},
+		{"未知出处键", `{"kind":"directory_path","id":"d1","tag":"","encoding":"","segment":1,"quote":"夜航","side":0}`},
+		{"缺必填引文", `{"kind":"directory_path","id":"d1","tag":"","encoding":"","segment":1}`},
+		{"段号类型错误", `{"kind":"directory_path","id":"d1","tag":"","encoding":"","segment":"1","quote":"夜航"}`},
+		{"空引文键值", `{"kind":"directory_path","id":"d1","tag":"","encoding":"","segment":1,"quote":null}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := json.RawMessage(`{"item_id":"i1","digest":"混合摘要","status":` + string(fillTestStatus(newFillRow(item, 1).modelInput, "r1.album", "r1.year", "f1.title", "r2.medium", "r2.catalog_number")) + `,"fields":[
-				{"target":"r1","field":"album","value":"夜航","source":{"directory_id":"d1","segment":1,"quote":"夜航"}},
-				{"target":"r1","field":"year","value":"2024","source":` + tc.source + `},
-				{"target":"f1","field":"title","value":"启程","source":{"file_id":"f1","tag":"TITLE","quote":"启程"}},
-				{"target":"r2","field":"medium","value":"WEB","source":{"file_id":"f2","segment":1,"quote":"[WEB]"}},
-				{"target":"r2","field":"catalog_number","value":"AB-102","source":{"file_id":"f2","cue_segment":2,"quote":"AB-102.cue"}}
-			]}`)
+			raw := json.RawMessage(`{"digest":"混合摘要","r1":{"album":{"value":"夜航","source":{"kind":"directory_path","id":"d1","tag":"","encoding":"","segment":1,"quote":"夜航"}},
+				"year":{"value":"2024","source":` + tc.source + `}},
+				"f1":{"title":{"value":"启程","source":{"kind":"tag","id":"f1","tag":"TITLE","encoding":"","segment":0,"quote":"启程"}}},
+				"r2":{"medium":{"value":"WEB","source":{"kind":"path","id":"f2","tag":"","encoding":"","segment":1,"quote":"[WEB]"}},
+				"catalog_number":{"value":"AB-102","source":{"kind":"cue_path","id":"f2","tag":"","encoding":"","segment":2,"quote":"AB-102.cue"}}}}`)
 			rows := []fillRow{newFillRow(item, 1)}
-			bindFillAnswers(rows, []json.RawMessage{raw})
+			bindFillRows(rows, map[string]json.RawMessage{"i1": raw}, false)
 			row := rows[0]
 			if row.Error != "" || len(row.Checks) != 5 {
 				t.Fatalf("混合答复应保留整行和五个核对结果：%+v", row)
@@ -186,12 +217,22 @@ func TestFillDirectoryEvidenceScope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			field := curation.FillField{Target: tc.target, Field: tc.field, Value: tc.quote,
 				Source: curation.FillCitation{Directory: tc.directory, Segment: &tc.segment, Quote: tc.quote}}
-			raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": []curation.FillField{field}, "status": fillTestStatus(newFillRow(item, 1).modelInput, tc.target+"."+tc.field)})
-			if err != nil {
-				t.Fatal(err)
-			}
 			rows := []fillRow{newFillRow(item, 1), newFillRow(other, 2)}
-			bindFillAnswers(rows, []json.RawMessage{raw, json.RawMessage(`{"item_id":"i2","digest":"摘要乙","fields":[]}`)})
+			m := rows[0].modelInput
+			if tc.target == "d2" {
+				field.Target = "r1"
+			}
+			row := fillTestRow(m, field)
+			if tc.target == "d2" {
+				row["d2"] = row["r1"]
+			}
+			bindFillRows(rows, map[string]json.RawMessage{"i1": answerJSON(t, row), "i2": answerJSON(t, fillTestRow(rows[1].modelInput))}, false)
+			if tc.target == "d2" {
+				if rows[0].Error != "invalid_row" {
+					t.Fatal(rows[0].Error)
+				}
+				return
+			}
 			if rows[0].Error != "" || rows[1].Error != "" || len(rows[0].Checks) != 1 {
 				t.Fatalf("两行绑定出错：%+v", rows)
 			}
@@ -206,10 +247,10 @@ func TestFillDirectoryEvidenceScope(t *testing.T) {
 
 func TestFillModelItemRowsRejectsInvalidBatch(t *testing.T) {
 	for _, reply := range []string{
-		"", "模型说明", `[]`, `{"items":null}`, `{"items":{}}`,
+		"", "模型说明", `[]`, `{"items":null}`, `{"items":[]}`,
 		`{"items":[],"items":[]}`, `{"items":[],"extra":0}`, `{"items":[]} {}`, `{"items":[{}`,
 	} {
-		if rows, err := modelItemRows(reply); err == nil {
+		if rows, err := fillItemRows(reply); err == nil {
 			t.Errorf("错误整批 %q 被接受为 %s", reply, rows)
 		}
 	}
@@ -246,31 +287,27 @@ func TestFillTrialShortIDMapping(t *testing.T) {
 	if row.Input.ID != want["i7"] || row.Input.Releases[1].ID != want["r2"] || row.Input.Releases[1].Files[0].ID != want["f3"] {
 		t.Fatalf("真实输入被短号改写 %+v", row.Input)
 	}
-	raw := json.RawMessage(`{"item_id":"i7","digest":"真实来源摘要","status":` + string(fillTestStatus(row.modelInput, "r1.album", "r2.album", "f3.title")) + `,"fields":[
-		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"f2","segment":1,"quote":"青い海"}},
-		{"target":"r2","field":"album","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}},
-		{"target":"f3","field":"title","value":"空","source":{"file_id":"f3","segment":3,"quote":"03 空.flac"}},
-		{"target":"r1","field":"title","value":"青","source":{"file_id":"f1","segment":3,"quote":"整轨.cue#track-1@整轨.flac"}},
-		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"r1","segment":1,"quote":"青い海"}},
-		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"f4","segment":1,"quote":"青い海"}},
-		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"虚轨甲","segment":1,"quote":"青い海"}},
-		{"target":"d3","field":"album","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}}
-	],"hints":[{"release_id":"r2","origin":"local","title":"青い海"},{"release_id":"f3","origin":"memory","title":"青い海"}]}`)
+	seg := 1
+	f := func(target, field, file, value string, index int, quote string) curation.FillField {
+		return curation.FillField{Target: target, Field: field, Value: value, Source: curation.FillCitation{File: file, Segment: &index, Quote: quote}}
+	}
+	answer := fillTestRow(model,
+		f("r1", "album", "f2", "青い海", seg, "青い海"), f("r2", "album", "f3", "青い海", seg, "青い海"), f("f3", "title", "f3", "空", 3, "03 空.flac"),
+		f("r1", "year", "r1", "2024", seg, "2024"), f("r1", "label", "f4", "甲", seg, "甲"), f("r1", "edition", "虚轨甲", "乙", seg, "乙"))
+	answer["hints"] = []curation.FillHint{{Release: "r2", Origin: "local", Title: "青い海"}, {Release: "f3", Origin: "memory", Title: "青い海"}}
+	raw := answerJSON(t, answer)
 	rows := []fillRow{row}
-	bindFillAnswers(rows, []json.RawMessage{raw})
+	bindFillRows(rows, map[string]json.RawMessage{"i7": raw}, false)
 	got := rows[0]
-	if got.Error != "" || string(got.Raw) != string(raw) || len(got.Checks) != 8 || len(got.Hints) != 2 {
-		t.Fatalf("报告的原始行或核对项错误 %+v", got)
+	if got.Error != "" || string(got.Raw) != string(raw) || len(got.Checks) != 6 || len(got.Hints) != 2 {
+		t.Fatalf("报告错误 %+v", got)
 	}
 	for i, expected := range []struct{ target, file, reason string }{
-		{want["r1"], want["f2"], ""}, {want["r2"], want["f3"], ""}, {want["f3"], want["f3"], ""},
-		{want["r1"], want["f1"], "invalid_target_or_field"}, {want["r1"], "", "unknown_source_file"},
-		{want["r1"], "", "unknown_source_file"}, {want["r1"], "", "unknown_source_file"},
-		{"", want["f3"], "invalid_target_or_field"},
+		{want["r1"], want["f2"], ""}, {want["r1"], "", "unknown_source_file"}, {want["r1"], "", "unknown_source_file"}, {want["r1"], "", "unknown_source_file"},
+		{want["r2"], want["f3"], ""}, {want["f3"], want["f3"], ""},
 	} {
 		check := got.Checks[i]
-		if check.Target != expected.target || check.Source.File != expected.file ||
-			check.Reason != expected.reason || check.Accepted != (expected.reason == "") {
+		if check.Target != expected.target || check.Source.File != expected.file || check.Reason != expected.reason || check.Accepted != (expected.reason == "") {
 			t.Errorf("第 %d 项 %+v，期望 %+v", i, check, expected)
 		}
 	}
@@ -374,9 +411,7 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 		if len(input) != 1 || input[0].ID != item.ID || modelWireInput(q.wire) > budget || q.outputLimit() != 0 || q.ReasoningEffort != "low" {
 			t.Fatalf("试填拆批请求项数=%d，输入估算=%d，输出上限=%d，强度=%q", len(input), modelWireInput(q.wire), q.outputLimit(), q.ReasoningEffort)
 		}
-		answer, err := json.Marshal(map[string]any{"items": []any{map[string]any{"item_id": item.ID, "digest": item.Digest, "status": fillTestStatus(item), "fields": []any{}, "hints": []any{}}}})
-		requireCurationOK(t, err)
-		q.reply <- q.frame(t, map[string]string{"content": string(answer)}, "stop")
+		q.answerFill(t, item)
 	}
 	select {
 	case err := <-done:
@@ -391,7 +426,7 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 }
 
 func TestFillTrialPromptMatchesCorrectionEvidenceRules(t *testing.T) {
-	for _, rule := range []string{"保留 item_id 与 digest", "CUE 路径用 cue_segment"} {
+	for _, rule := range []string{"每项原样抄 digest", "items 按输入项号作键"} {
 		if strings.Contains(fillTrialPrompt, rule) || !strings.Contains(fillTextFormat, rule) {
 			t.Errorf("文本格式说明 %q 应只出现在文本路径", rule)
 		}

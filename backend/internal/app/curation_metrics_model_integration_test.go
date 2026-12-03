@@ -401,7 +401,7 @@ func (m *metricsModel) correctionReply(ctx context.Context, q metricsChatRequest
 	if err := json.Unmarshal([]byte(q.Messages[1].Content), &items); err != nil {
 		return rep, err
 	}
-	var rows []map[string]any
+	rows := fillTestObject{}
 	for _, item := range items {
 		fields := []curation.FillField{}
 		sampleID := "未标注修正范围"
@@ -427,13 +427,7 @@ func (m *metricsModel) correctionReply(ctx context.Context, q metricsChatRequest
 				}
 			}
 		}
-		var cells []string
-		for _, f := range fields {
-			cells = append(cells, f.Target+"."+f.Field)
-		}
-		rows = append(rows, map[string]any{
-			"item_id": item.ID, "digest": item.Digest, "status": fillTestStatus(item, cells...), "fields": fields, "hints": []any{},
-		})
+		rows[item.ID] = fillTestRow(item, fields...)
 		rep.sampleIDs = append(rep.sampleIDs, sampleID)
 	}
 	answer := map[string]any{"items": rows}

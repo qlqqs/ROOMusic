@@ -226,23 +226,12 @@ func TestPostgreSQLCorrectionReverifyOmitsNoCorrections(t *testing.T) {
 	f.enable(t)
 	run, item := claimCorrection(t, f.writer)
 
-	rows := []fillRow{newFillRow(item, 1)}
-	raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "status": fillTestStatus(rows[0].modelInput, "f1.role_credits.0", "r1.label"), "fields": []json.RawMessage{
-		json.RawMessage(`{"target":"f1","field":"composer","parts":["合成作曲者"],"joins":[],
-			"source":{"file_id":"f1","tag":"COMPOSER","occurrence_index":0,"quote":"合成作曲者"}}`),
-		json.RawMessage(`{"target":"r1","field":"label","value":"","source":{"quote":""}}`),
-	}})
-	requireCurationOK(t, err)
-	bindFillAnswers(rows, []json.RawMessage{raw})
-	if row := rows[0]; row.Error != "" || len(row.Checks) != 2 {
-		t.Fatalf("模型回包解析失败，错误 %q，核对项 %+v", row.Error, row.Checks)
+	// 直接构造第 5 版保存的核对行，旧答复使用真实编号和原出处。
+	file := item.Releases[0].Files[0].ID
+	saved := []curation.FillCheck{
+		{FillField: curation.FillField{Target: file, Field: "composer", Value: credit, Source: curation.FillCitation{File: file, Tag: "COMPOSER", Occurrence: new(int), Quote: credit}}, Parts: []string{credit}},
+		{FillField: curation.FillField{Target: item.Releases[0].ID, Field: "label"}},
 	}
-	plans, feedback := fillRepairs(rows)
-	if len(plans[0]) != 0 || feedback != "" {
-		t.Fatalf("原样署名和空答复应跳过修复轮，计划 %+v，反馈 %q", plans[0], feedback)
-	}
-
-	saved := rows[0].Checks
 	saved[0].Accepted, saved[0].Unverified, saved[0].Reason, saved[0].Scan = false, true, "split_mismatch", credit
 	saved[1].Accepted, saved[1].Reason = false, "invalid_source"
 	// 先写入同值的待核实署名，再把出处和结果还原为 v5 对原样署名的判定。
@@ -251,7 +240,7 @@ func TestPostgreSQLCorrectionReverifyOmitsNoCorrections(t *testing.T) {
 	requireCurationOK(t, f.writer.CompleteCorrection(t.Context(), run, f.batch(t, "model"), f.admin.id, "mock-model",
 		item, []curation.FillCheck{mismatched}))
 	owner := correctionScopeOperation(t, f.curationFixture, item)
-	raw, err = json.Marshal(saved)
+	raw, err := json.Marshal(saved)
 	requireCurationOK(t, err)
 	reviewBasis, err := json.Marshal(saved[:1])
 	requireCurationOK(t, err)

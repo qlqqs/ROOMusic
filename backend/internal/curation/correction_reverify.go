@@ -106,7 +106,8 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	// 解码时已丢弃的非法键或短编号不能从还原后的出处重新解析。
 	for i := range answers {
 		a := &answers[i]
-		if fillFormatError(a.Reason) && !a.Source.Valid() {
+		// 旧答复用空值和空引文表示无修正；复核仍按当时的空格语义处理。
+		if (strings.TrimSpace(a.Value+a.Source.Quote) != "" || len(a.Parts) > 0) && fillFormatError(a.Reason) && !a.Source.Valid() {
 			a.Source.DecodeError = a.Reason
 		}
 	}

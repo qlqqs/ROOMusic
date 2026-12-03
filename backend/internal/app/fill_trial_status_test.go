@@ -14,52 +14,23 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
-func answerJSON(t *testing.T, value any) json.RawMessage {
-	t.Helper()
-	raw, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
-func answerRow(item fillModelInput, status any, fields ...curation.FillField) map[string]any {
-	if fields == nil {
-		fields = []curation.FillField{}
-	}
-	return map[string]any{"item_id": item.ID, "digest": item.Digest, "status": status, "fields": fields, "hints": []any{}}
-}
-
-func TestFillStatusRequiredCells(t *testing.T) {
+func TestFillCellsRequiredCells(t *testing.T) {
 	item := fillModelInput{ID: "i1", Digest: "digest", Releases: []curation.FillRelease{{ID: "r1", Files: []curation.FillFile{
 		{ID: "f1", RoleCredits: []metadata.ArtistTagEvidence{
 			{Role: "composer", TagKey: "COMPOSER", OccurrenceIndex: 5},
 			{Role: "composer", TagKey: "COMPOSER", OccurrenceIndex: 8},
 		}}, {ID: "f2"},
 	}}}}
-	album, first, second := map[string]any{}, map[string]any{}, map[string]any{}
-	for _, field := range strings.Fields("album album_artist year album_type region medium edition catalog_number barcode label genre release_date") {
-		album[field] = "none"
-	}
-	for _, field := range strings.Fields("title artist isrc") {
-		first[field], second[field] = "none", "none"
-	}
-	roles := map[string]any{"0": "none", "1": "new"}
-	first["role_credits"] = roles
-	card := map[string]any{"r1": album, "f1": first, "f2": second}
+	row := fillTestRow(item)
+	album, first, second := row["r1"].(fillTestObject), row["f1"].(fillTestObject), row["f2"].(fillTestObject)
+	roles := first["role_credits"].(fillTestObject)
+	items := fillTestObject{"i1": row}
 	schema := fillAnswerSchema([]fillModelInput{item})
-	validate := func() error {
-		return tool.ValidateInput(schema, answerJSON(t, map[string]any{"items": []any{answerRow(item, card)}}))
-	}
+	validate := func() error { return tool.ValidateInput(schema, answerJSON(t, fillTestObject{"items": items})) }
 	if err := validate(); err != nil {
 		t.Fatal(err)
 	}
-	withoutStatus := answerRow(item, card)
-	delete(withoutStatus, "status")
-	if tool.ValidateInput(schema, answerJSON(t, map[string]any{"items": []any{withoutStatus}})) == nil {
-		t.Fatal("Schema 接受了没有 status 的答复")
-	}
-	for section, obj := range map[string]map[string]any{"status": card, "r1": album, "f1": first, "f2": second, "roles": roles} {
+	for section, obj := range map[string]map[string]any{"items": items, "i1": row, "r1": album, "f1": first, "f2": second, "roles": roles} {
 		for key, value := range obj {
 			delete(obj, key)
 			if validate() == nil {
@@ -73,13 +44,13 @@ func TestFillStatusRequiredCells(t *testing.T) {
 		t.Error("无角色文件接受了 role_credits")
 	}
 	delete(second, "role_credits")
-	roles["5"] = "none"
+	roles["5"] = "无"
 	if validate() == nil {
 		t.Fatal("角色键接受了标签 occurrence_index")
 	}
 }
 
-func TestFillStatusMixedFollowup(t *testing.T) {
+func TestFillCellsMixedFollowup(t *testing.T) {
 	release := curation.FillRelease{ID: "release", Files: []curation.FillFile{{ID: "file", Tags: map[string][]string{"COMMENT": {"2024"}}}}}
 	item := curation.FillItem{ID: "scope", Digest: "digest", Releases: []curation.FillRelease{release}, Previous: map[curation.FillSlot][]curation.FillCheck{}}
 	for field, value := range map[string]string{"edition": "初版", "label": "厂牌"} {
@@ -88,9 +59,10 @@ func TestFillStatusMixedFollowup(t *testing.T) {
 	}
 	rows := []fillRow{newFillRow(item, 1)}
 	m := rows[0].modelInput
-	card := fillTestStatus(m, "r1.year", "r1.medium")
 	year := curation.FillField{Target: "r1", Field: "year", Value: "2024", Source: curation.FillCitation{File: "f1", Tag: "COMMENT", Quote: "2024"}}
-	bindFillAnswers(rows, []json.RawMessage{answerJSON(t, answerRow(m, card, year))})
+	first := fillTestRow(m, year)
+	first["r1"].(fillTestObject)["medium"] = "非法"
+	bindFillRows(rows, map[string]json.RawMessage{m.ID: answerJSON(t, first)}, false)
 	plan := planFillFollowup(rows)
 	if len(plan.conflicts) != 2 || len(plan.schema) != 2 || plan.schema["items"] == nil || plan.schema["decisions"] == nil {
 		t.Fatalf("应合并两项冲突与介质修复：%+v", plan)
@@ -100,8 +72,8 @@ func TestFillStatusMixedFollowup(t *testing.T) {
 	for _, c := range plan.conflicts {
 		decisions[c.id] = want[c.slot.Field]
 	}
-	revised := answerRow(m, fillTestStatus(m))
-	msg := map[string]any{"decisions": decisions, "items": []any{revised}}
+	revised := fillTestRow(m, year)
+	msg := map[string]any{"decisions": decisions, "items": fillTestObject{m.ID: revised}}
 	schema := answerJSON(t, fillObjectSchema(plan.schema))
 	if err := tool.ValidateInput(schema, answerJSON(t, msg)); err != nil {
 		t.Fatal(err)
@@ -116,7 +88,7 @@ func TestFillStatusMixedFollowup(t *testing.T) {
 	}
 	raw, choices := decodeFillFollowup(string(answerJSON(t, msg)), plan.schema)
 	repair := []fillRow{newFillRow(item, 1)}
-	bindFillAnswers(repair, raw)
+	bindFillRows(repair, raw, false)
 	applyFillRepairs(&rows[0], repair[0], plan.repairs[0])
 	plan.resolve(rows, choices)
 	row := rows[0]
@@ -130,21 +102,38 @@ func TestFillStatusMixedFollowup(t *testing.T) {
 	}
 }
 
-func TestFillStatusSchemaLinearGrowth(t *testing.T) {
-	size := func(n int) int {
+func TestFillCellsSchemaLinearGrowth(t *testing.T) {
+	sample := func(n int) fillModelInput {
 		files := make([]curation.FillFile, n)
 		for i := range files {
-			files[i].ID = fmt.Sprintf("f%04d", i)
+			files[i] = curation.FillFile{ID: fmt.Sprintf("f%d", i+1), RoleCredits: []metadata.ArtistTagEvidence{{Role: "composer", TagKey: "COMPOSER", RawValue: "甲 & 乙"}}}
 		}
-		return len(fillAnswerSchema([]fillModelInput{{ID: "i1", Digest: "digest", Releases: []curation.FillRelease{{ID: "r1", Files: files}}}}))
+		return fillModelInput{ID: "i1", Digest: "digest", Releases: []curation.FillRelease{{ID: "r1", Files: files}}}
 	}
+	size := func(n int) int {
+		return len(fillAnswerSchema([]fillModelInput{sample(n)}))
+	}
+	t.Logf("13 个文件各一条角色，Schema 为 %d 字节", size(13))
 	a, b, c := size(16), size(32), size(64)
 	if b <= a || c-b != 2*(b-a) {
 		t.Fatalf("文件数 16/32/64，Schema 字节数 %d/%d/%d", a, b, c)
 	}
+	for _, shape := range []struct{ items, files int }{{1, 97}, {8, 35}} {
+		batch := make([]fillModelInput, shape.items)
+		for i := range batch {
+			batch[i] = sample(shape.files)
+			batch[i].ID = fmt.Sprintf("i%d", i+1)
+			batch[i].Digest = fmt.Sprintf("%064x", i+1)
+		}
+		counts := fillBatchSchema(batch).size()
+		t.Logf("%d 项各 %d 文件：%d 属性，%d 字符", shape.items, shape.files, counts.properties, counts.characters)
+		if tooLarge := fillAnswerSchema(batch) == nil; tooLarge != (shape.items == 8) {
+			t.Fatalf("大小检查结果 %t，实际统计 %+v", tooLarge, counts)
+		}
+	}
 }
 
-func TestFillStatusBlindAndReconcile(t *testing.T) {
+func TestFillCellsBlindAndReconcile(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, old, answer, disposition string
 		want                                   model.CorrectionReconcile
@@ -167,13 +156,11 @@ func TestFillStatusBlindAndReconcile(t *testing.T) {
 			if strings.Contains(input, "上一轮独有的出处") || strings.Contains(input, "旧版") || strings.Contains(strings.ToLower(input), "previous") {
 				t.Fatalf("首轮输入泄露旧值：%s", input)
 			}
-			card := fillTestStatus(rows[0].modelInput)
 			var fields []curation.FillField
 			if tc.status == "new" {
-				card = fillTestStatus(rows[0].modelInput, "r1.edition")
 				fields = []curation.FillField{{Target: "r1", Field: "edition", Value: "新版", Source: curation.FillCitation{File: "f1", Tag: "COMMENT", Quote: "新版"}}}
 			}
-			bindFillAnswers(rows, []json.RawMessage{answerJSON(t, answerRow(rows[0].modelInput, card, fields...))})
+			bindFillRows(rows, map[string]json.RawMessage{"i1": answerJSON(t, fillTestRow(rows[0].modelInput, fields...))}, false)
 			if tc.name == "额度为零" {
 				req := stewardapi.FillTrialRequest{Tool: &provider.ToolDefinition{}, RemainingDay: 20}
 				err := (backgroundLauncher{}).repairFillAnswers(t.Context(), "", "", req, stewardapi.FillTrialReply{}, rows, &model.CorrectionReply{Input: 13, Output: 7})
@@ -206,44 +193,27 @@ func TestFillStatusBlindAndReconcile(t *testing.T) {
 	}
 }
 
-func TestFillStatusUnresolvedRepair(t *testing.T) {
+func TestFillUnresolvedRepair(t *testing.T) {
 	item := curation.FillItem{ID: "scope", Digest: "digest", Releases: []curation.FillRelease{{ID: "release", Files: []curation.FillFile{{ID: "file"}}}}}
 	bind := func() []fillRow {
 		rows := []fillRow{newFillRow(item, 1)}
-		m := rows[0].modelInput
-		var status map[string]map[string]any
-		if err := json.Unmarshal(fillTestStatus(m, "r1.label"), &status); err != nil {
-			t.Fatal(err)
-		}
-		delete(status["r1"], "album")
-		field := curation.FillField{Target: "r1", Field: "edition", Value: "非法行", Source: curation.FillCitation{File: "f1", Tag: "COMMENT", Quote: "非法行"}}
-		bindFillAnswers(rows, []json.RawMessage{answerJSON(t, answerRow(m, status, field))})
+		row := fillTestRow(rows[0].modelInput)
+		row["r1"].(fillTestObject)["edition"] = fillTestObject{"value": "新版", "source": fillTestObject{}}
+		bindFillRows(rows, map[string]json.RawMessage{"i1": answerJSON(t, row)}, false)
 		return rows
 	}
 	rows := bind()
 	plan := planFillFollowup(rows)
 	applyFillRepairs(&rows[0], bind()[0], plan.repairs[0])
 	plan.resolve(rows, nil)
-	want := map[string]string{"album": "missing_status", "label": "missing_value", "edition": "status_conflict"}
-	if len(rows[0].Checks) != len(want) {
-		t.Fatalf("修复后字段行 %+v", rows[0].Checks)
+	if len(rows[0].Checks) != 1 || rows[0].Checks[0].Reason != "invalid_source" || !rows[0].Checks[0].Repaired {
+		t.Fatal(rows[0].Checks)
 	}
-	for _, c := range rows[0].Checks {
-		if want[c.Field] != c.Reason || rows[0].slots[item.Slot(c.FillField)] != "none" || !c.Repaired || c.Value != "" || c.Unverified || c.Accepted {
-			t.Fatalf("修复后不一致的格 %+v", c)
-		}
-		delete(want, c.Field)
-	}
-	if len(want) != 0 {
-		t.Fatalf("缺少原因：%v", want)
-	}
-	// 同一字段混入通过、拒绝和沿用项，使分子分母都可验证。
-	for _, c := range []curation.FillCheck{{Accepted: true}, {Reason: "invalid_source"}, {Carried: true, Accepted: true}, {Carried: true, Unverified: true}, {Carried: true, Unverified: true}} {
+	for _, c := range []curation.FillCheck{{Accepted: true}, {Accepted: true, Carried: true}, {Unverified: true, Carried: true}} {
 		c.Field = "edition"
 		rows[0].Checks = append(rows[0].Checks, c)
 	}
-	s := summarizeFill(FillReport{Albums: rows})
-	if r := s.Fields["edition"]; r.Total != 2 || r.Passed != 1 || r.Rate == nil || *r.Rate != 0.5 || s.Fields["album"].Total != 0 || s.Fields["label"].Total != 0 {
-		t.Fatalf("统计含答题卡或沿用项：%+v", s.Fields)
+	if r := summarizeFill(FillReport{Albums: rows}).Fields["edition"]; r.Total != 2 || r.Passed != 1 || r.Rate == nil || *r.Rate != 0.5 {
+		t.Fatal(r)
 	}
 }

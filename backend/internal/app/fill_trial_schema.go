@@ -5,24 +5,67 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 )
 
 type fillSchema map[string]any
 
-func fillObjectSchema(properties fillSchema) fillSchema {
-	return fillSchema{"type": "object", "properties": properties, "required": slices.Sorted(maps.Keys(properties)), "additionalProperties": false}
+// OpenAI Structured Outputs 严格模式公开上限：整个 Schema 的对象属性数，以及属性名、枚举值与常量的总字符数。
+const (
+	fillSchemaPropertyLimit  = 5000
+	fillSchemaCharacterLimit = 120000
+)
+
+type fillSchemaSize struct {
+	properties, characters int
 }
 
-func fillArraySchema(variants []fillSchema) fillSchema {
-	if len(variants) == 0 {
-		return fillSchema{"type": "array", "maxItems": 0}
+func (size fillSchemaSize) exceedsLimits() bool {
+	return size.properties > fillSchemaPropertyLimit || size.characters > fillSchemaCharacterLimit
+}
+
+func (s fillSchema) size() fillSchemaSize {
+	var size fillSchemaSize
+	var measure func(fillSchema)
+	measure = func(node fillSchema) {
+		properties, _ := node["properties"].(fillSchema)
+		size.properties += len(properties)
+		for name, child := range properties {
+			size.characters += utf8.RuneCountInString(name)
+			measure(child.(fillSchema))
+		}
+		values, _ := node["enum"].([]string)
+		for _, value := range values {
+			size.characters += utf8.RuneCountInString(value)
+		}
+		if value, ok := node["const"].(string); ok {
+			size.characters += utf8.RuneCountInString(value)
+		}
+		if element, ok := node["items"].(fillSchema); ok {
+			measure(element)
+		}
+		variants, _ := node["anyOf"].([]fillSchema)
+		for _, variant := range variants {
+			measure(variant)
+		}
 	}
-	if len(variants) == 1 {
-		return fillSchema{"type": "array", "items": variants[0]}
+	measure(s)
+	return size
+}
+
+// 超限时返回 nil，调用方在发起模型请求前执行拆批或结束追问。
+func (s fillSchema) boundedJSON() json.RawMessage {
+	if s.size().exceedsLimits() {
+		return nil
 	}
-	return fillSchema{"type": "array", "items": fillSchema{"anyOf": variants}}
+	raw, _ := json.Marshal(s)
+	return raw
+}
+
+func fillObjectSchema(properties fillSchema) fillSchema {
+	return fillSchema{"type": "object", "properties": properties, "required": slices.Sorted(maps.Keys(properties)), "additionalProperties": false}
 }
 
 func fillEnum(values ...string) fillSchema {
@@ -30,92 +73,68 @@ func fillEnum(values ...string) fillSchema {
 }
 
 func fillItemSchema(item fillModelInput) fillSchema {
-	status := fillSchema{}
+	str := fillSchema{"type": "string"}
+	source := fillObjectSchema(fillSchema{
+		"kind": fillEnum("tag", "encoded_tag", "path", "cue_path", "directory_path"),
+		"id":   str, "tag": str, "encoding": str, "segment": fillSchema{"type": "integer", "minimum": 0}, "quote": str,
+	})
+	value := fillObjectSchema(fillSchema{"value": str, "source": source})
+	artist := fillObjectSchema(fillSchema{"kind": fillEnum("name", "alias"), "value": str, "source": source})
+	names := fillSchema{"type": "array", "items": str}
+	role := fillObjectSchema(fillSchema{"parts": names, "joins": names})
+	blank := func(s fillSchema) fillSchema {
+		return fillSchema{"anyOf": []fillSchema{fillEnum("无"), s}}
+	}
+	scalar := blank(value)
+	genres := blank(fillSchema{"type": "array", "items": value, "minItems": 1})
+	artists := blank(fillSchema{"type": "array", "items": artist, "minItems": 1})
+	split := blank(role)
+	targets := map[string]fillSchema{}
 	curation.WalkFillSlots(item.Releases, func(slot curation.FillSlot, index int) {
-		target, ok := status[slot.Target].(fillSchema)
-		if !ok {
+		target := targets[slot.Target]
+		if target == nil {
 			target = fillSchema{}
-			status[slot.Target] = target
+			targets[slot.Target] = target
 		}
-		if index >= 0 {
+		switch {
+		case index >= 0:
 			roles, ok := target["role_credits"].(fillSchema)
 			if !ok {
 				roles = fillSchema{}
 				target["role_credits"] = roles
 			}
-			roles[strconv.Itoa(index)] = fillEnum("new", "none")
-		} else {
-			target[slot.Field] = fillEnum("new", "none")
+			roles[strconv.Itoa(index)] = split
+		case slot.Field == "genre":
+			target[slot.Field] = genres
+		case slot.Field == "artist" || slot.Field == "album_artist":
+			target[slot.Field] = artists
+		default:
+			target[slot.Field] = scalar
 		}
 	})
-	for id, raw := range status {
-		target := raw.(fillSchema)
+	properties := fillSchema{
+		"digest": fillEnum(item.Digest),
+		"hints": fillSchema{"type": "array", "items": fillObjectSchema(fillSchema{
+			"release_id": str, "origin": fillEnum("local"), "title": str, "artist": str,
+		})},
+	}
+	for id, target := range targets {
 		if roles, ok := target["role_credits"].(fillSchema); ok {
 			target["role_credits"] = fillObjectSchema(roles)
 		}
-		status[id] = fillObjectSchema(target)
+		properties[id] = fillObjectSchema(target)
 	}
-	var releases, files, directories []string
-	for _, r := range item.Releases {
-		releases = append(releases, r.ID)
-		for _, f := range r.Files {
-			files = append(files, f.ID)
-		}
+	return fillObjectSchema(properties)
+}
+
+func fillBatchSchema(items []fillModelInput) fillSchema {
+	rows := fillSchema{}
+	for _, item := range items {
+		rows[item.ID] = fillItemSchema(item)
 	}
-	for _, d := range item.Directories {
-		directories = append(directories, d.ID)
-	}
-	var ordinary, roles []string
-	for _, name := range curation.FillFieldNames() {
-		if curation.IsRoleCreditField(name) {
-			roles = append(roles, name)
-		} else {
-			ordinary = append(ordinary, name)
-		}
-	}
-	str := fillSchema{"type": "string"}
-	index := fillSchema{"type": "integer", "minimum": 0}
-	stringsArray := fillArraySchema([]fillSchema{str})
-	var sources, fields, hints []fillSchema
-	if len(files) != 0 {
-		file := fillEnum(files...)
-		sources = append(sources,
-			fillObjectSchema(fillSchema{"file_id": file, "tag": str, "quote": str}),
-			fillObjectSchema(fillSchema{"file_id": file, "tag": str, "encoding": str, "quote": str}),
-			fillObjectSchema(fillSchema{"file_id": file, "segment": index, "quote": str}),
-			fillObjectSchema(fillSchema{"file_id": file, "cue_segment": index, "quote": str}),
-		)
-		fields = append(fields, fillObjectSchema(fillSchema{
-			"target": file, "field": fillEnum(roles...), "parts": stringsArray, "joins": stringsArray,
-			"source": fillObjectSchema(fillSchema{"file_id": file, "tag": str, "occurrence_index": index, "quote": str}),
-		}))
-	}
-	if len(directories) != 0 {
-		sources = append(sources, fillObjectSchema(fillSchema{"directory_id": fillEnum(directories...), "segment": index, "quote": str}))
-	}
-	if len(sources) != 0 {
-		fields = append(fields, fillObjectSchema(fillSchema{
-			"target": fillEnum(slices.Concat(releases, files)...), "field": fillEnum(ordinary...),
-			"value": str, "source": fillSchema{"anyOf": sources},
-		}))
-	}
-	if len(releases) != 0 {
-		hints = append(hints, fillObjectSchema(fillSchema{
-			"release_id": fillEnum(releases...), "origin": fillEnum("local"), "title": str, "artist": str,
-		}))
-	}
-	return fillObjectSchema(fillSchema{
-		"item_id": fillEnum(item.ID), "digest": fillEnum(item.Digest),
-		"status": fillObjectSchema(status),
-		"fields": fillArraySchema(fields), "hints": fillArraySchema(hints),
-	})
+	return fillObjectSchema(fillSchema{"items": fillObjectSchema(rows)})
 }
 
 func fillAnswerSchema(items []fillModelInput) json.RawMessage {
-	var variants []fillSchema
-	for _, item := range items {
-		variants = append(variants, fillItemSchema(item))
-	}
-	raw, _ := json.Marshal(fillObjectSchema(fillSchema{"items": fillArraySchema(variants)}))
-	return raw
+	return fillBatchSchema(items).boundedJSON()
 }

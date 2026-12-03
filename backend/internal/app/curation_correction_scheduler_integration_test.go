@@ -132,12 +132,13 @@ func TestPostgreSQLCorrectionSchedulerSplitAndIsolate(t *testing.T) {
 	}
 	right := f.nextModel(t, "mock-model", false)
 	items := correctionRequestItems(t, right, 4)
-	row := func(i int, digest string) map[string]any {
-		return map[string]any{"item_id": items[i].ID, "digest": digest, "status": fillTestStatus(items[i]), "fields": []any{}, "hints": []any{}}
+	row := func(i int, digest string) string {
+		item := items[i]
+		item.Digest = digest
+		return string(answerJSON(t, item.ID)) + ":" + string(answerJSON(t, fillTestRow(item)))
 	}
-	raw, err := json.Marshal(map[string]any{"items": []any{row(0, items[0].Digest), row(0, items[0].Digest), row(2, "错误摘要"), row(3, items[3].Digest)}})
-	requireCurationOK(t, err)
-	right.reply <- right.frame(t, map[string]string{"content": string(raw)}, "stop")
+	raw := `{"items":{` + row(0, items[0].Digest) + "," + row(0, items[0].Digest) + "," + row(2, "错误摘要") + "," + row(3, items[3].Digest) + "}}"
+	right.reply <- right.frame(t, map[string]string{"content": raw}, "stop")
 	schedulerWait(t, "有效行完成且三种错误独立计次", func() bool {
 		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE attempts=1 AND status IN ('done','waiting')`) == 8
 	})
@@ -158,7 +159,7 @@ func TestPostgreSQLCorrectionSchedulerSplitAndIsolate(t *testing.T) {
 	for attempt := 2; attempt <= 3; attempt++ {
 		retry := f.nextModel(t, "mock-reviewer", false)
 		correctionRequestItems(t, retry, 3)
-		retry.reply <- retry.frame(t, map[string]string{"content": `{"items":[]}`}, "stop")
+		retry.reply <- retry.frame(t, map[string]string{"content": `{"items":{}}`}, "stop")
 		schedulerWait(t, "错误范围增加一次尝试", func() bool {
 			return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE attempts=$1`, attempt) == 3
 		})

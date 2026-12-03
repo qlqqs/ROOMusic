@@ -18,37 +18,36 @@ func TestCorrectionReplyBindsLocalIdentifiersAndSources(t *testing.T) {
 		t.Fatalf("无工具修正返回工具：%+v", rep.Calls)
 	}
 	var result struct {
-		Items []struct {
-			ID     string `json:"item_id"`
-			Digest string
-			Fields []struct {
-				Target, Value string
-				Source        struct {
-					File       string `json:"file_id"`
-					Directory  string `json:"directory_id"`
-					Tag, Quote string
-					Segment    *int
+		Items map[string]struct {
+			Digest  string
+			Release struct {
+				Album struct {
+					Value  string
+					Source struct {
+						Kind, ID, Tag, Encoding, Quote string
+						Segment                        *int
+					}
 				}
-			}
+			} `json:"r7"`
 		}
 	}
 	if err := json.Unmarshal([]byte(rep.Text), &result); err != nil || len(result.Items) != 3 {
 		t.Fatalf("文本 JSON %s：%v", rep.Text, err)
 	}
 	for i, expected := range []struct {
-		id, digest, value, quote, file, directory, tag string
-		segment                                        int
+		id, digest, value, quote, sourceID, kind, tag string
+		segment                                       int
 	}{
-		{"i3", "alpha", "合成甲", "  合成甲  ", "f8", "", "ALBUM", -1},
-		{"i9", "beta", "合成乙", "合成乙", "f8", "", "", 1},
-		{"i12", "gamma", "合成丙", "合成丙", "", "d2", "", 2},
+		{"i3", "alpha", "合成甲", "  合成甲  ", "f8", "tag", "ALBUM", 0},
+		{"i9", "beta", "合成乙", "合成乙", "f8", "path", "", 1},
+		{"i12", "gamma", "合成丙", "合成丙", "d2", "directory_path", "", 2},
 	} {
-		item := result.Items[i]
-		if item.ID != expected.id || item.Digest != expected.digest || len(item.Fields) != 1 {
+		item, ok := result.Items[expected.id]
+		if !ok || item.Digest != expected.digest {
 			t.Fatalf("第 %d 行缺少本项编号、摘要或字段：%+v", i, item)
 		}
-		field := item.Fields[0]
-		if field.Target != "r7" || field.Source.File != expected.file || field.Source.Directory != expected.directory ||
+		field := item.Release.Album
+		if field.Source.ID != expected.sourceID || field.Source.Kind != expected.kind || field.Source.Encoding != "" ||
 			field.Value != expected.value || field.Source.Quote != expected.quote {
 			t.Fatalf("第 %d 行出处串项：%+v", i, field)
 		}

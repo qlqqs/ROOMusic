@@ -17,9 +17,6 @@ func IsRoleCreditField(field string) bool {
 func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 	fields := make([]FillField, len(answers))
 	for i, a := range answers {
-		if a.StatusError() {
-			continue
-		}
 		fields[i] = a.FillField
 		if IsRoleCreditField(a.Field) && len(a.Parts) > 0 {
 			fields[i].Value = strings.Join(a.Parts, " / ")
@@ -49,11 +46,11 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 			continue
 		}
 		src := c.Source
-		if len(c.Parts) == 1 && c.Parts[0] == src.Quote {
-			c.Accepted, c.Different, c.Reason, c.omitted = true, false, "", true
+		if src.DecodeError != "" {
 			continue
 		}
-		if src.DecodeError != "" {
+		if len(c.Parts) == 1 && c.Parts[0] == src.Quote {
+			c.Accepted, c.Different, c.Reason, c.omitted = true, false, "", true
 			continue
 		}
 		if !src.Valid() || src.Occurrence == nil || src.Tag == "" || src.Encoding != "" || src.File != c.Target {
@@ -88,10 +85,6 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 	for i := range checks {
 		c := &checks[i]
 		a := answers[i]
-		if a.StatusError() {
-			*c = a
-			continue
-		}
 		c.Carried = a.Carried
 		if c.Accepted {
 			continue

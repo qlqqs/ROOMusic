@@ -30,10 +30,10 @@ func correctionReply(input, encoding string) reply {
 	if json.Unmarshal([]byte(input), &items) != nil {
 		return reply{Text: "修正请求中的范围数组无效。"}
 	}
-	rows := make([]object, 0, len(items))
+	rows := object{}
 	for _, item := range items {
-		fields := []object{}
-		card := object{}
+		row := object{"digest": item.Digest, "hints": []object{}}
+		rows[item.ID] = row
 		directoryIDs := make(map[string]string, len(item.Directories))
 		for _, directory := range item.Directories {
 			directoryIDs[directory.Path] = directory.ID
@@ -41,19 +41,19 @@ func correctionReply(input, encoding string) reply {
 		for _, release := range item.Releases {
 			album := object{}
 			for _, key := range strings.Fields("album album_artist year album_type region medium edition catalog_number barcode label genre release_date") {
-				album[key] = "none"
+				album[key] = "无"
 			}
-			card[release.ID] = album
+			row[release.ID] = album
 			for _, file := range release.Files {
-				f := object{"title": "none", "artist": "none", "isrc": "none"}
+				f := object{"title": "无", "artist": "无", "isrc": "无"}
 				if len(file.RoleCredits) > 0 {
 					roles := object{}
 					for i := range file.RoleCredits {
-						roles[strconv.Itoa(i)] = "none"
+						roles[strconv.Itoa(i)] = "无"
 					}
 					f["role_credits"] = roles
 				}
-				card[file.ID] = f
+				row[file.ID] = f
 			}
 			if len(release.Files) == 0 {
 				continue
@@ -61,8 +61,8 @@ func correctionReply(input, encoding string) reply {
 			var field object
 			for _, file := range release.Files {
 				if quote := file.Readings[encoding]["album"]; encoding != "" && quote != "" {
-					field = correctionAlbumField(release.ID, strings.TrimSpace(quote),
-						object{"file_id": file.ID, "tag": "album", "encoding": encoding, "quote": quote})
+					field = correctionAlbumField(strings.TrimSpace(quote),
+						object{"kind": "encoded_tag", "id": file.ID, "tag": "album", "encoding": encoding, "segment": 0, "quote": quote})
 					break
 				}
 				tag, quote := correctionTag(file.Tags, "album")
@@ -79,7 +79,7 @@ func correctionReply(input, encoding string) reply {
 						}
 					}
 				}
-				field = correctionAlbumField(release.ID, value, object{"file_id": file.ID, "tag": tag, "quote": quote})
+				field = correctionAlbumField(value, object{"kind": "tag", "id": file.ID, "tag": tag, "encoding": "", "segment": 0, "quote": quote})
 				break
 			}
 			if field == nil {
@@ -89,25 +89,21 @@ func correctionReply(input, encoding string) reply {
 					continue
 				}
 				quote := path.Base(dir)
-				source := object{"segment": strings.Count(dir, "/"), "quote": quote}
+				source := object{"kind": "path", "id": file.ID, "tag": "", "encoding": "", "segment": strings.Count(dir, "/"), "quote": quote}
 				if id := directoryIDs[dir]; id != "" {
-					source["directory_id"] = id
-				} else {
-					source["file_id"] = file.ID
+					source["kind"], source["id"] = "directory_path", id
 				}
-				field = correctionAlbumField(release.ID, strings.TrimSpace(quote), source)
+				field = correctionAlbumField(strings.TrimSpace(quote), source)
 			}
-			fields = append(fields, field)
-			album["album"] = "new"
+			album["album"] = field
 		}
-		rows = append(rows, object{"item_id": item.ID, "digest": item.Digest, "status": card, "fields": fields, "hints": []object{}})
 	}
 	raw, _ := json.Marshal(object{"items": rows})
 	return reply{Text: string(raw)}
 }
 
-func correctionAlbumField(target, value string, source object) object {
-	return object{"target": target, "field": "album", "value": value, "source": source}
+func correctionAlbumField(value string, source object) object {
+	return object{"value": value, "source": source}
 }
 
 func correctionTag(tags map[string][]string, name string) (string, string) {

@@ -316,7 +316,7 @@ func testRedoRunModelWait(t *testing.T) {
 	clock.now.Store(curation.NextBudgetDay(clock.options().Now()).UnixNano())
 	req := f.next(t, false)
 	correction := correctionRequestItems(t, req, 1)[0]
-	req.answerItems(t, map[string]any{"item_id": correction.ID, "digest": correction.Digest, "status": fillTestStatus(correction), "fields": []any{}, "hints": []any{}})
+	req.answerFill(t, correction)
 
 	waitRedoProgress(t, f.curationFixture, run.ID, "running", "judgement", nil)
 	req = f.nextAfterPatrol(t)

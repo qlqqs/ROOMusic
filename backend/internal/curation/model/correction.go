@@ -22,7 +22,7 @@ type CorrectionRow struct {
 	Error     string
 }
 
-type CorrectionReconcile struct{ Same, Changed, Kept, Reverted, Defaulted int }
+type CorrectionReconcile struct{ Same, Changed, Kept, Reverted, Defaulted, MissingCells int }
 
 func (s *Scheduler) processCorrections(ctx context.Context, w *modelWork) (err error) {
 	run := uuid.New()
@@ -99,7 +99,7 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 			err = s.writer.CompleteCorrection(ctx, run, batch, actor, w.model, item, reply.Rows[i].Checks, reply.Rows[i].Slots)
 			if err == nil {
 				r := reply.Rows[i].Reconcile
-				s.logger.InfoContext(ctx, "模型修正逐格核对完成", "event", "curation.correction.reconcile", "directory_key", item.ID, "same", r.Same, "changed", r.Changed, "kept", r.Kept, "reverted", r.Reverted, "defaulted", r.Defaulted)
+				s.logger.InfoContext(ctx, "模型修正逐格核对完成", "event", "curation.correction.reconcile", "directory_key", item.ID, "same", r.Same, "changed", r.Changed, "kept", r.Kept, "reverted", r.Reverted, "defaulted", r.Defaulted, "missing_cells", r.MissingCells)
 			}
 		}
 		if err != nil {

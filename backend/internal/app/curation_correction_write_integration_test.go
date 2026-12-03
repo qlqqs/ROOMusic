@@ -69,12 +69,7 @@ func TestPostgreSQLCorrectionSlotArtistRounds(t *testing.T) {
 			respond := func(names ...string) func(schedulerRequest) {
 				return func(q schedulerRequest) {
 					m := correctionRequestItems(t, q, 1)[0]
-					var cells []string
-					if len(names) > 0 {
-						cells = []string{"f1.artist"}
-					}
-					raw := answerJSON(t, map[string]any{"items": []any{answerRow(m, fillTestStatus(m, cells...), slotArtistFields("f1", names...)...)}})
-					q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
+					q.answerFill(t, m, slotArtistFields("f1", names...)...)
 				}
 			}
 			write := func(row model.CorrectionRow) {
@@ -136,13 +131,12 @@ func TestPostgreSQLCorrectionSlotRejectionWindow(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
 	seedCorrectionGateHistory(t, f, f.b, 3, 1)
-	// 正常项一拒两过；混入的五行被拒和一行通过均不应改变 1/3。
-	raw := json.RawMessage(`[{"accepted":false,"carried":true},{"accepted":false,"carried":true},{"accepted":true,"carried":true},
-		{"accepted":false,"reason":"missing_status"},{"accepted":false,"reason":"missing_value"},{"accepted":false,"reason":"status_conflict"}]`)
+	// 正常项一拒两过，沿用的两拒一过不计入拒绝率。
+	raw := json.RawMessage(`[{"accepted":false,"carried":true},{"accepted":false,"carried":true},{"accepted":true,"carried":true}]`)
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET result=result||$1::jsonb WHERE directory_key='gate-history'`, raw)
 	got := correctionProgress(t, f).RejectionRate
 	if got == nil || *got != 1.0/3 {
-		t.Fatalf("含沿用与答题卡错误时拒绝率 %v，期望 1/3", got)
+		t.Fatalf("含沿用项时拒绝率 %v，期望 1/3", got)
 	}
 }
 

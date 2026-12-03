@@ -46,10 +46,6 @@ type FillCheck struct {
 	Different bool     `json:"different"`
 }
 
-func (c FillCheck) StatusError() bool {
-	return c.Reason == "missing_status" || c.Reason == "missing_value" || c.Reason == "status_conflict"
-}
-
 type FillHint struct {
 	Release string `json:"release_id"`
 	Origin  string `json:"origin"`
@@ -357,7 +353,7 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 		}
 		c := FillCheck{FillField: p}
 		// 保留答复位置供修复轮关联原文，空答复不参与字段核对。
-		if p.Field != "" && strings.TrimSpace(p.Value) == "" && strings.TrimSpace(p.Source.Quote) == "" {
+		if p.Source.DecodeError == "" && p.Field != "" && strings.TrimSpace(p.Value) == "" && strings.TrimSpace(p.Source.Quote) == "" {
 			c.Accepted, c.omitted = true, true
 			checks[i] = c
 			continue

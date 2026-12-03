@@ -17,7 +17,7 @@
      - `backend/internal/curation/model/correction.go`
      - 同步修改受影响的既有测试断言，不新增测试。
    - 同步规范：
-     - `.trellis/spec/backend/curation-contracts.md`：模型修正提示词、答题卡、沿用、复核第 7 版各节。
+     - `.trellis/spec/backend/curation-contracts.md`：模型修正提示词、填空答复、沿用、复核第 7 版各节。
      - `.trellis/spec/backend/curation-redo-contracts.md`：第 2 节，重做轮带 `previous`、可用 `scan` 撤回。
    - 自检：
      - `cd backend && mise exec -- go build ./...`
@@ -50,6 +50,20 @@
    - 另 4 张丢失主署名拆分的发行，复核后有当前有效的拆分；
    - 新一轮修正的 `result` 带 `carried` 项；
    - 日志里有 `curation.correction.reconcile` 计数。
+
+## 返工：填空作答（12-03 抽样后）
+
+工作目录：`correction-fill-blank`（分支 `task/correction-fill-blank`，基线为本地 main）。
+
+5. [ ] 实现代理（Codex `gpt-6.2-astra`）：按 design 第 4、5 节改结构。
+   - 删除 `fill_trial_status.go` 的答题卡逻辑及三个原因码；
+   - 改 `fillItemSchema`、`fillAnswerSchema` 和后续消息的 `items` Schema；
+   - 解码展开为 `[]FillCheck`，角色格由程序补出处；
+   - 改提示词与 `fillTextFormat`，同步 `upstreammock` 与规范。
+   - 自检：编译、vet、依赖门禁，以及改过断言的既有用例。
+6. [ ] 测试代理：改写第一版的答题卡用例为填空用例，补 AC1、AC6 的单测；第一版集成用例改用新答复格式，并跑通这些用例。
+7. [ ] 合入门禁：在合并结果上跑依赖门禁和改动包整包单测。
+8. [ ] 部署后生产复测（AC10）：对同一批 20 个范围重新修正，对比快照。
 
 ## 回退点
 

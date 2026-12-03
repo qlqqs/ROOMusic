@@ -52,7 +52,7 @@ func runSlotModel(t *testing.T, f *schedulerFixture, item curation.FillItem, rep
 	return model.CorrectionRow{}
 }
 
-func TestPostgreSQLFillStatusCombinedRepair(t *testing.T) {
+func TestPostgreSQLFillCellsCombinedRepair(t *testing.T) {
 	f := newSchedulerFixture(t, WithCurationModel(false, model.Options{}))
 	f.configure(t, &f.admin)
 	f.update(t, http.MethodPut, stewardBase+"/settings", map[string]any{"overrides": map[string]string{"tool_support": "supported"}})
@@ -63,19 +63,18 @@ func TestPostgreSQLFillStatusCombinedRepair(t *testing.T) {
 	m := newFillRow(item, 1).modelInput
 	artist := curation.FillSlot{Target: item.Releases[0].Files[0].ID, Field: "artist"}
 	item.Previous = map[curation.FillSlot][]curation.FillCheck{artist: {{FillField: curation.FillField{Target: artist.Target, Field: "artist", Value: "旧模型艺名", Source: curation.FillCitation{File: artist.Target, Tag: "artist", Quote: "旧引文"}}, Accepted: true}}}
-	var status map[string]map[string]any
-	requireCurationOK(t, json.Unmarshal(fillTestStatus(m), &status))
-	delete(status["r1"], "label")
 	field := curation.FillField{Target: "r1", Field: "edition", Value: "合成目录", Source: curation.FillCitation{File: "f1", Quote: "合成目录", Segment: new(int)}}
 	row := runSlotModel(t, f, item, func(q schedulerRequest) {
 		if strings.Contains(string(q.wire), "旧模型艺名") || strings.Contains(string(q.wire), "旧引文") {
 			t.Error("首轮请求包含上一轮的值或引文")
 		}
-		q.tool(t, "submit_corrections", map[string]any{"items": []any{answerRow(m, status, field)}})
+		first := fillTestRow(m, field)
+		first["r1"].(fillTestObject)["edition"].(fillTestObject)["source"].(fillTestObject)["id"] = "f99"
+		q.tool(t, "submit_corrections", fillTestObject{"items": fillTestObject{m.ID: first}})
 	}, func(q schedulerRequest) {
 		var feedback string
 		requireCurationOK(t, json.Unmarshal(q.Messages[len(q.Messages)-1].Content, &feedback))
-		for _, want := range []string{"missing_status", "r1.label", "status_conflict", "r1.edition", "旧模型艺名", "旧引文", "c1"} {
+		for _, want := range []string{"unknown_source_file", "f99", "r1.edition", "旧模型艺名", "旧引文", "c1"} {
 			if !strings.Contains(feedback, want) {
 				t.Errorf("后续消息缺少 %q：%s", want, feedback)
 			}
@@ -95,7 +94,7 @@ func TestPostgreSQLFillStatusCombinedRepair(t *testing.T) {
 		if len(props) != 2 || props["items"] == nil || props["decisions"] == nil {
 			t.Fatalf("合并修复 Schema：%v", props)
 		}
-		q.tool(t, "submit_corrections", map[string]any{"items": []any{answerRow(m, fillTestStatus(m, "r1.edition"), field)}, "decisions": map[string]string{"c1": "scan"}})
+		q.tool(t, "submit_corrections", map[string]any{"items": fillTestObject{m.ID: fillTestRow(m, field)}, "decisions": map[string]string{"c1": "scan"}})
 	})
 	if row.Slots[artist] != "scan" || row.Reconcile.Reverted != 1 || len(row.Checks) != 1 || row.Checks[0].Field != "edition" || !row.Checks[0].Accepted || !row.Checks[0].Repaired {
 		t.Fatalf("合并修复与决定未同时生效：%+v", row)
@@ -128,30 +127,29 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 			projectCorrections(t, app, release)
 			f.enable(t)
 			run, item := claimCorrection(t, f.writer)
-			synthetic := func(fields ...string) json.RawMessage {
-				var cells []string
-				for _, field := range fields {
-					f := repairField(json.RawMessage(field))
-					cells = append(cells, f.Target+"."+f.Field)
+			synthetic := func(repair bool) json.RawMessage {
+				m := newFillRow(item, 1).modelInput
+				field := func(name, value, quote, id string) curation.FillField {
+					return curation.FillField{Target: "r1", Field: name, Value: value, Source: curation.FillCitation{File: id, Tag: "COMMENT", Quote: quote}}
 				}
-				status := fillTestStatus(newFillRow(item, 1).modelInput, cells...)
-				return json.RawMessage(`{"items":[{"item_id":"i1","digest":"` + item.Digest + `","status":` + string(status) + `,"fields":[` + strings.Join(fields, ",") + `],"hints":[]}]}`)
+				quote, id := "原文没有这段", "f99"
+				if repair {
+					quote, id = "海图", "f1"
+				}
+				row := fillTestRow(m, field("label", "海图", quote, "f1"), field("catalog_number", "SYN-103", "SYN-103", id), field("medium", "CD+DVD", "CD+DVD", "f1"), field("year", "2024", "2024", "f1"), field("edition", "初版", "初版", "f1"))
+				row["r1"].(fillTestObject)["year"].(fillTestObject)["value"] = 2024
+				return answerJSON(t, fillTestObject{"items": fillTestObject{m.ID: row}})
 			}
-			const badQuote = `{"target":"r1","field":"label","value":"海图","source":{"file_id":"f1","tag":"COMMENT","quote":"原文没有这段"}}`
-			const badID = `{"target":"r99","field":"catalog_number","value":"SYN-103","source":{"file_id":"f1","tag":"COMMENT","quote":"SYN-103"}}`
-			const medium = `{"target":"r1","field":"medium","value":"CD+DVD","source":{"file_id":"f1","tag":"COMMENT","quote":"CD+DVD"}}`
-			const undecodable = `{"target":"r1","field":"year","value":2024,"source":{"file_id":"f1","tag":"COMMENT","quote":"2024"}}`
-			const good = `{"target":"r1","field":"edition","value":"初版","source":{"file_id":"f1","tag":"COMMENT","quote":"初版"}}`
 			answer := func(q schedulerRequest, raw json.RawMessage) {
 				t.Helper()
 				if tc.support == "supported" {
 					if len(q.Tools) != 1 || q.Tools[0].Function.Name != toolName ||
-						!strings.Contains(string(q.ToolChoice), toolName) || strings.Contains(string(q.Messages[0].Content), "保留 item_id 与 digest") {
+						!strings.Contains(string(q.ToolChoice), toolName) || (strings.Contains(string(q.Messages[0].Content), "每项原样抄 digest") || strings.Contains(string(q.Messages[0].Content), "每项保留 digest")) {
 						t.Fatalf("工具修正请求的工具、选择器或提示不正确：%s", q.wire)
 					}
 					q.tool(t, toolName, raw)
 				} else {
-					if len(q.Tools) != 0 || len(q.ToolChoice) != 0 || !strings.Contains(string(q.Messages[0].Content), "保留 item_id 与 digest") {
+					if len(q.Tools) != 0 || len(q.ToolChoice) != 0 || !(strings.Contains(string(q.Messages[0].Content), "每项原样抄 digest") || strings.Contains(string(q.Messages[0].Content), "每项保留 digest")) {
 						t.Fatalf("不支持工具时应请求文本 JSON：%s", q.wire)
 					}
 					q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
@@ -176,12 +174,12 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 			if tc.dailyLimit {
 				first.inputTokens = int(day) - 8
 			}
-			answer(first, synthetic(badQuote, badID, medium, undecodable, good))
+			answer(first, synthetic(false))
 			if tc.repair {
 				second := f.nextModel(t, "test-main", tc.support == "supported")
 				var feedback string
 				requireCurationOK(t, json.Unmarshal(second.Messages[len(second.Messages)-1].Content, &feedback))
-				for _, required := range []string{"quote_not_found", "invalid_target_or_field", "r99", "CD+DVD"} {
+				for _, required := range []string{"quote_not_found", "invalid_target_or_field", "unknown_source_file", "f99", "CD+DVD"} {
 					if !strings.Contains(feedback, required) {
 						t.Errorf("修复反馈缺少 %q：%s", required, feedback)
 					}
@@ -202,7 +200,7 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 					}
 				}
 				second.inputTokens = 23
-				answer(second, synthetic(strings.Replace(badQuote, "原文没有这段", "海图", 1), strings.Replace(badID, "r99", "r1", 1), medium, undecodable))
+				answer(second, synthetic(true))
 			}
 			var got outcome
 			select {
@@ -218,17 +216,21 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 				t.Fatalf("修正结果 %+v", reply)
 			}
 			checks := reply.Rows[0].Checks
+			byField := map[string]curation.FillCheck{}
+			for _, c := range checks {
+				byField[c.Field] = c
+			}
 			input, output, calls := int64(13), int64(7), int32(1)
 			if tc.repair {
 				input, output, calls = 36, 14, 2
-				for _, i := range []int{0, 1} {
-					if !checks[i].Accepted || checks[i].Unverified {
-						t.Errorf("修复轮应替换第 %d 条建议：%+v", i, checks[i])
+				for _, name := range []string{"label", "catalog_number"} {
+					if !byField[name].Accepted || byField[name].Unverified {
+						t.Errorf("修复轮应替换 %s 建议：%+v", name, byField[name])
 					}
 				}
 			} else {
 				input = int64(first.inputTokens)
-				if checks[0].Reason != "quote_not_found" || !checks[0].Unverified || checks[1].Reason != "invalid_target_or_field" {
+				if byField["label"].Reason != "quote_not_found" || !byField["label"].Unverified || byField["catalog_number"].Reason != "unknown_source_file" {
 					t.Errorf("日余量不足时应保留首轮结果：%+v", checks)
 				}
 			}
@@ -241,8 +243,8 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 					t.Errorf("第 %d 条修复记录 %+v，期望 Repaired=%t", i, c, tc.repair)
 				}
 			}
-			if checks[2].Accepted || !checks[2].Unverified || checks[2].Reason != "invalid_value" ||
-				checks[3].Accepted || checks[3].Unverified || checks[3].Reason != "invalid_target_or_field" {
+			if byField["medium"].Accepted || !byField["medium"].Unverified || byField["medium"].Reason != "invalid_value" ||
+				byField["year"].Accepted || byField["year"].Unverified || byField["year"].Reason != "invalid_target_or_field" {
 				t.Fatalf("介质原文应待核实，错误类型年份应被拒：%+v", checks)
 			}
 			if !tc.repair {
@@ -284,13 +286,7 @@ func TestPostgreSQLFillTrialCorrectionRepairUsageLedger(t *testing.T) {
 	dir := item.Directories[0]
 	answer := func(q schedulerRequest, quote string) {
 		t.Helper()
-		raw, err := json.Marshal(map[string]any{"items": []any{map[string]any{
-			"item_id": item.ID, "digest": item.Digest, "hints": []any{}, "status": fillTestStatus(item, item.Releases[0].ID+".label"),
-			"fields": []any{map[string]any{"target": item.Releases[0].ID, "field": "label", "value": dir.Path,
-				"source": map[string]any{"directory_id": dir.ID, "segment": 0, "quote": quote}}},
-		}}})
-		requireCurationOK(t, err)
-		q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
+		q.answerFill(t, item, curation.FillField{Target: item.Releases[0].ID, Field: "label", Value: dir.Path, Source: curation.FillCitation{Directory: dir.ID, Segment: new(int), Quote: quote}})
 	}
 	answer(first, "不存在的引文")
 	second := f.next(t, false)

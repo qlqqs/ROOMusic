@@ -51,24 +51,16 @@ func assertComposerNames(t *testing.T, f *curationFixture, track, want string) {
 func bindComposerReplies(t *testing.T, item curation.FillItem, replies ...composerReply) []curation.FillCheck {
 	t.Helper()
 	rows := []fillRow{newFillRow(item, 1)}
-	fields := make([]map[string]any, 0, len(replies))
-	for _, reply := range replies {
-		fields = append(fields, map[string]any{
-			"target": "f1", "field": "composer", "parts": reply.parts, "joins": []string{reply.join},
-			"source": map[string]any{"file_id": "f1", "tag": "COMPOSER", "occurrence_index": reply.occurrence, "quote": reply.quote},
-		})
-	}
-	var cells []string
+	row := fillTestRow(rows[0].modelInput)
+	roles := row["f1"].(fillTestObject)["role_credits"].(fillTestObject)
 	for i, role := range item.Releases[0].Files[0].RoleCredits {
 		for _, r := range replies {
 			if role.Role == "composer" && role.OccurrenceIndex == r.occurrence {
-				cells = append(cells, "f1.role_credits."+strconv.Itoa(i))
+				roles[strconv.Itoa(i)] = fillTestObject{"parts": r.parts, "joins": []string{r.join}}
 			}
 		}
 	}
-	raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": fields, "status": fillTestStatus(rows[0].modelInput, cells...)})
-	requireCurationOK(t, err)
-	bindFillAnswers(rows, []json.RawMessage{raw})
+	bindFillRows(rows, map[string]json.RawMessage{"i1": answerJSON(t, row)}, false)
 	if row := rows[0]; row.Error != "" || len(row.Checks) != len(replies) {
 		t.Fatalf("模型回包解析结果：错误 %q，核对项 %+v", row.Error, row.Checks)
 	}

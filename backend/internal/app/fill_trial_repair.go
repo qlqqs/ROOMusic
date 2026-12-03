@@ -33,7 +33,7 @@ func planFillFollowup(rows []fillRow) fillFollowup {
 	plans, feedback := fillRepairs(rows)
 	var instructions strings.Builder
 	instructions.WriteString(feedback)
-	var items []fillSchema
+	items := fillSchema{}
 	decisions := fillSchema{}
 	var conflicts []fillConflict
 	for i := range rows {
@@ -41,8 +41,8 @@ func planFillFollowup(rows []fillRow) fillFollowup {
 		if row.Error != "" {
 			continue
 		}
-		if len(plans[i])+len(row.issues) > 0 {
-			items = append(items, fillItemSchema(row.modelInput))
+		if len(plans[i]) > 0 {
+			items[row.Input.ShortID] = fillItemSchema(row.modelInput)
 		}
 		shortIDs := map[string]string{}
 		for short, id := range row.Input.IDs {
@@ -55,9 +55,6 @@ func planFillFollowup(rows []fillRow) fillFollowup {
 		}
 		row.walkCells(func(cell fillCell) {
 			key := cell.slot
-			if reason := row.issues[key]; reason != "" {
-				fmt.Fprintf(&instructions, "\n%s %s %s：%s。原字段 %s", row.Input.ShortID, cell.label(), reason, fillRejectionText[reason], row.issueFields[key])
-			}
 			old := row.Input.Previous[key]
 			if len(old) == 0 {
 				return
@@ -74,13 +71,13 @@ func planFillFollowup(rows []fillRow) fillFollowup {
 			decisions[id] = fillEnum("keep", "scan")
 			conflicts = append(conflicts, fillConflict{i, key, id})
 			prior, _ := json.Marshal(previousFillFeedback(shortIDs, old))
-			fmt.Fprintf(&instructions, "\n%s %s %s 本轮 none，上一轮 %s。保留上一轮答 keep，撤回到扫描值答 scan。", id, row.Input.ShortID, cell.label(), prior)
+			fmt.Fprintf(&instructions, "\n%s %s %s 本轮填无，上一轮 %s。保留上一轮答 keep，撤回到扫描值答 scan。", id, row.Input.ShortID, cell.label(), prior)
 		})
 	}
 	properties := fillSchema{}
 	if len(items) > 0 {
-		properties["items"] = fillArraySchema(items)
-		instructions.WriteString("\nitems 里重交待修复项的答题卡与对应字段，其余格沿用首轮。")
+		properties["items"] = fillObjectSchema(items)
+		instructions.WriteString("\nitems 以待修复项号为键，按首轮填空格式整项重交。")
 	}
 	if len(decisions) > 0 {
 		properties["decisions"] = fillObjectSchema(decisions)
@@ -89,24 +86,13 @@ func planFillFollowup(rows []fillRow) fillFollowup {
 	return fillFollowup{plans, conflicts, properties, instructions.String()}
 }
 
-func decodeFillFollowup(answer string, schema fillSchema) ([]json.RawMessage, map[string]json.RawMessage) {
-	body := strings.TrimSpace(answer)
-	if fence, text, ok := strings.Cut(body, "\n"); ok && (fence == "```" || strings.EqualFold(fence, "```json")) {
-		if raw, closed := strings.CutSuffix(text, "\n```"); closed {
-			body = strings.TrimSpace(raw)
-		}
-	}
-	raw := json.RawMessage(body)
-	if !json.Valid(raw) {
-		return nil, nil
-	}
-	obj, ok := fillObject(raw, slices.Collect(maps.Keys(schema))...)
+func decodeFillFollowup(answer string, schema fillSchema) (map[string]json.RawMessage, map[string]json.RawMessage) {
+	obj, ok := fillReplyObject(answer, slices.Collect(maps.Keys(schema))...)
 	if !ok {
 		return nil, nil
 	}
-	var items []json.RawMessage
+	items, _ := fillObjectEntries(obj["items"])
 	var choices map[string]json.RawMessage
-	_ = json.Unmarshal(obj["items"], &items)
 	if httpserver.UniqueJSONObject(obj["decisions"]) == nil {
 		_ = json.Unmarshal(obj["decisions"], &choices)
 	}
@@ -118,11 +104,16 @@ func (l backgroundLauncher) repairFillAnswers(ctx context.Context, actor, name s
 	if len(plan.schema) == 0 {
 		return nil
 	}
+	schema := fillObjectSchema(plan.schema).boundedJSON()
+	if schema == nil {
+		plan.resolve(rows, nil)
+		return nil
+	}
 	tool := *req.Tool
-	tool.InputSchema, _ = json.Marshal(fillObjectSchema(plan.schema))
+	tool.InputSchema = schema
 	req.Tool = &tool
 	req.System += "\n首轮已结束。仅提交最后一条消息要求的部分。"
-	req.TextFormat = "\n按最后一条消息指定的键返回 JSON；items 中保留 item_id 与 digest。"
+	req.TextFormat = "\n按最后一条消息指定的键返回 JSON；items 以短项号为键，每项保留 digest 并填全各格。"
 	if req.RemainingDay >= 0 {
 		req.RemainingDay = max(0, req.RemainingDay-reply.Input-reply.Output)
 	}
@@ -134,7 +125,7 @@ func (l backgroundLauncher) repairFillAnswers(ctx context.Context, actor, name s
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		var revised []json.RawMessage
+		var revised map[string]json.RawMessage
 		if err == nil {
 			revised, choices = decodeFillFollowup(second.Answer, plan.schema)
 		}
@@ -145,7 +136,7 @@ func (l backgroundLauncher) repairFillAnswers(ctx context.Context, actor, name s
 			}
 			bindFillRows(repaired, revised, second.Call != nil)
 			for i := range rows {
-				if len(plan.repairs[i])+len(rows[i].issues) == 0 {
+				if len(plan.repairs[i]) == 0 {
 					continue
 				}
 				applyFillRepairs(&rows[i], repaired[i], plan.repairs[i])
@@ -183,7 +174,6 @@ func (plan fillFollowup) resolve(rows []fillRow, choices map[string]json.RawMess
 				row.reconcile.Defaulted++
 			}
 		}
-		row.appendStatusErrors()
 	}
 }
 
@@ -208,45 +198,19 @@ type fillPriorValue struct {
 }
 
 func applyFillRepairs(row *fillRow, revised fillRow, plan []fillRepairGroup) {
-	row.repairSent = true
+	row.MissingCells += revised.MissingCells
 	if revised.Error == "" {
-		// 答题卡修复按整格替换。其余核对错误继续按原建议分组匹配。
-		ordinary := revised
-		ordinary.Checks, ordinary.rawFields = nil, nil
-		var restored []curation.FillCheck
-		for i, c := range revised.Checks {
-			if row.issues[row.Input.Slot(c.FillField)] != "" {
-				restored = append(restored, c)
-			} else {
-				ordinary.Checks = append(ordinary.Checks, c)
-				ordinary.rawFields = append(ordinary.rawFields, revised.rawFields[i])
-			}
-		}
-		checks := append(mergeFillRepairs(*row, ordinary, plan), restored...)
-		for key := range row.issues {
-			if reason := revised.issues[key]; reason != "" {
-				if reason != "missing_status" || len(revised.issueFields[key]) > 0 {
-					row.issues[key] = reason
-				}
-				continue
-			}
-			delete(row.issues, key)
-			row.slots[key] = revised.slots[key]
-		}
-		omit := map[curation.FillSlot]bool{}
-		for _, g := range plan {
-			key := row.Input.Slot(row.Checks[g.indices[0]].FillField)
-			if reason := revised.issues[key]; reason != "" && (reason != "missing_status" || len(revised.issueFields[key]) > 0) {
-				row.issues[key], row.slots[key] = reason, "none"
-				omit[key] = true
-			} else if revised.slots[key] == "none" && revised.issues[key] == "" {
+		checks := mergeFillRepairs(*row, revised, plan)
+		omitted := map[curation.FillSlot]bool{}
+		for _, group := range plan {
+			key := row.Input.Slot(row.Checks[group.indices[0]].FillField)
+			if revised.slots[key] == "none" {
 				row.slots[key] = "none"
-				omit[key] = true
+				omitted[key] = true
 			}
 		}
 		row.Checks = slices.DeleteFunc(checks, func(c curation.FillCheck) bool {
-			key := row.Input.Slot(c.FillField)
-			return omit[key] && (!c.Accepted || row.issues[key] != "")
+			return !c.Accepted && omitted[row.Input.Slot(c.FillField)]
 		})
 		for _, c := range row.Checks {
 			key := row.Input.Slot(c.FillField)
@@ -278,9 +242,6 @@ func fillRepairMessages(first stewardapi.FillTrialReply, feedback string) []prov
 }
 
 var fillRejectionText = map[string]string{
-	"missing_status":               "缺少合法的 new 或 none 状态",
-	"missing_value":                "状态为 new，须给出对应字段行",
-	"status_conflict":              "状态为 none，却给出了字段行",
 	"invalid_source":               "出处的键、编号或类型不符合本项的出处形式",
 	"unknown_source_file":          "引用的文件编号在本项中不存在",
 	"unknown_source_directory":     "引用的目录编号在本项中不存在",
@@ -308,12 +269,6 @@ var fillRejectionText = map[string]string{
 type fillRepairField struct {
 	Target, Field, Value string
 	Source               curation.FillCitation
-}
-
-func repairField(raw json.RawMessage) fillRepairField {
-	var field fillRepairField
-	_ = json.Unmarshal(raw, &field)
-	return field
 }
 
 func (f fillRepairField) artist() bool {
@@ -349,7 +304,7 @@ func fillRepairs(rows []fillRow) ([][]fillRepairGroup, string) {
 		type key struct{ target, field string }
 		artists := map[key]bool{}
 		for j, c := range row.Checks {
-			f := repairField(row.rawFields[j])
+			f := row.submitted[j].fillRepairField
 			fields[j] = f
 			if !c.Accepted && f.artist() {
 				artists[key{f.Target, f.Field}] = true
@@ -364,7 +319,7 @@ func fillRepairs(rows []fillRow) ([][]fillRepairGroup, string) {
 			if c.Accepted {
 				reason = "请连同同组艺人按原顺序重新提交"
 			}
-			fmt.Fprintf(&feedback, "\n%s 第%d条 %s（%s %s）", row.Input.ShortID, j+1, row.rawFields[j], c.Reason, reason)
+			fmt.Fprintf(&feedback, "\n%s %s 第%d条 %s（%s %s）", row.Input.ShortID, row.submitted[j].label, j+1, row.submitted[j].raw, c.Reason, reason)
 			g := 0
 			for g < len(plans[i]) && !plans[i][g].field.sameGroup(f) {
 				g++
@@ -381,7 +336,7 @@ func fillRepairs(rows []fillRow) ([][]fillRepairGroup, string) {
 	if feedback.Len() == 0 {
 		return plans, ""
 	}
-	return plans, "只重交下列字段；艺人拆分整组重交，改不了的省略。保留原项号和摘要。" + feedback.String()
+	return plans, "请修正下列格；艺人拆分整组核对，缺乏依据填无。" + feedback.String()
 }
 
 func repairGroupFor(plan []fillRepairGroup, f fillRepairField) int {
@@ -412,12 +367,12 @@ func mergeFillRepairs(row, revised fillRow, plan []fillRepairGroup) []curation.F
 	var passed []fillRepairField
 	for j, c := range row.Checks {
 		if c.Accepted {
-			passed = append(passed, repairField(row.rawFields[j]))
+			passed = append(passed, row.submitted[j].fillRepairField)
 		}
 	}
 	replacements := make([][]curation.FillCheck, len(plan))
-	for i, raw := range revised.rawFields {
-		f := repairField(raw)
+	for i, field := range revised.submitted {
+		f := field.fillRepairField
 		g := repairGroupFor(plan, f)
 		if g < 0 {
 			continue
