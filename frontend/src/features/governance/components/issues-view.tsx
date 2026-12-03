@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CirclePause, FileQuestion, FileX, Hourglass, RotateCcw, SearchX, ShieldQuestion, ShieldX, Split, Tag } from "lucide-react";
+import { ArrowLeft, CirclePause, FileQuestion, FileX, Hourglass, Puzzle, RotateCcw, SearchX, ShieldQuestion, ShieldX, Split, Tag } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
@@ -46,6 +46,7 @@ const categoryIcons: Readonly<Record<IssueCategory, ReactNode>> = {
   uncertain: <FileQuestion size={14} />,
   model_rejected: <ShieldX size={14} />,
   model_unverified: <ShieldQuestion size={14} />,
+  plugin_unverified: <Puzzle size={14} />,
   grouping: <Split size={14} />,
   missing_tracks: <FileX size={14} />,
   unidentified: <SearchX size={14} />,

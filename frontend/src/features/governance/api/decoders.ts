@@ -164,12 +164,12 @@ const groupDefaultResultDecoder = d.object({
 
 // 核对问题（M4 第二项）：可以标记为已核对的四类问题，与后端 backend/internal/catalog/issue_review.go 的取值一致。
 export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type", "unidentified", "correction_shelved"] as const;
-const FIELD_ISSUE_KINDS = ["uncertain", "model_rejected", "model_unverified"] as const;
+const FIELD_ISSUE_KINDS = ["uncertain", "model_rejected", "model_unverified", "plugin_unverified"] as const;
 type FieldIssueKind = (typeof FIELD_ISSUE_KINDS)[number];
 export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number] | `${FieldIssueKind}:${string}`;
 const issueKeyDecoder = d.string({
   max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified|plugin_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
 }) as d.Decoder<ReviewableIssue>;
 
 // 核对或取消核对成功的响应：发行、问题、现在是否有核对、新的人工修改版本号与这次操作的 ID（撤销用）。
@@ -197,6 +197,7 @@ const fieldIssueCounts = {
   uncertain: d.integer({ min: 0 }),
   model_rejected: d.integer({ min: 0 }),
   model_unverified: d.integer({ min: 0 }),
+  plugin_unverified: d.integer({ min: 0 }),
 };
 // 识别不了、修正搁置是发行级的问题：每个版本每种状态最多 1。
 const issueCountsDecoder = d.object({
@@ -508,7 +509,7 @@ const issueReviewChangesDecoder = d.object({
 // （含历史上的 model_external_mismatch 与 model_rejected:model_output）。
 const claimIssueDecoder = d.string({
   max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified|plugin_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
 }) as d.Decoder<ReviewableIssue>; // 历史核对里的 model_external_mismatch 键在类型上按字段级键处理
 // 认领迁移的发行修正可以是编辑发行信息里的任何字段（含外部资料补上的那些，如 album_types、status）。
 const claimReleaseField = d.oneOf(releaseManualFields);
