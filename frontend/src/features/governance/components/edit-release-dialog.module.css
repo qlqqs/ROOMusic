@@ -73,7 +73,7 @@
 
 .hint,
 .scanned {
-  color: var(--color-neutral-600);
+  color: var(--text-secondary);
   font-size: var(--fs-12);
 }
 
