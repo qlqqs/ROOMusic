@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Disc3, EyeOff, ExternalLink, Folder, Link2, Undo2 } from "lucide-react";
+import { ArrowLeft, Disc3, ExternalLink, EyeOff, Folder, Link2, MousePointerClick, Undo2 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { isUuid } from "../../../shared/lib/ids";
 import { formatCount } from "../../../shared/lib/number";
@@ -9,25 +9,7 @@ import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
-import {
-  Button,
-  FailureNotice,
-  IconLink,
-  LinkSegments,
-  Notice,
-  Pagination,
-  QueryContent,
-  QueueMark,
-  QueueRowContent,
-  queueRowClassName,
-  Skeleton,
-  StatusTag,
-  TextField,
-  ToastButton,
-  useMutationToast,
-  VisuallyHidden,
-  type LinkSegment,
-} from "../../../shared/ui";
+import { Button, DetailPlaceholder, FailureNotice, IconLink, LinkSegments, Notice, Pagination, QueryContent, QueueMark, queueRowClassName, QueueRowContent, Skeleton, StatusTag, TextField, ToastButton, useMutationToast, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { Cover } from "../../catalog";
 import { sourceName } from "../../governance";
 import { handoffPrompts, StewardHandoffButton } from "../../steward";
@@ -399,7 +381,7 @@ export function UnmatchedView({ search, refresh }: { search: MatchesSearch; refr
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表中选择一张专辑。</p>
+      <DetailPlaceholder icon={<MousePointerClick />}>从列表中选择一张专辑。</DetailPlaceholder>
     ) : (
       <UnmatchedDetail key={search.release} releaseId={search.release} item={selectedItem} refresh={refresh} onNext={next === undefined ? undefined : () => select(next)} />
     );

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, EyeOff } from "lucide-react";
+import { ArrowLeft, EyeOff, MousePointerClick } from "lucide-react";
 import { useCallback, useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
@@ -7,7 +7,7 @@ import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
-import { LinkSegments, Pagination, QueryContent, QueueMark, QueueRowContent, queueRowClassName, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
+import { DetailPlaceholder, LinkSegments, Pagination, QueryContent, QueueMark, queueRowClassName, QueueRowContent, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { Cover } from "../../catalog";
 import { CONFLICT_CATEGORIES, type ConflictCategory, type ConflictPageDTO, type ConflictState } from "../api/decoders";
 import { handoffPrompts, StewardHandoffButton } from "../../steward";
@@ -201,7 +201,7 @@ export function ConflictsView({ search, refresh }: { search: MatchesSearch; refr
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表中选择一张专辑。</p>
+      <DetailPlaceholder icon={<MousePointerClick />}>从列表中选择一张专辑。</DetailPlaceholder>
     ) : (
       <ConflictDetail key={search.release} releaseId={search.release} item={selectedItem} refresh={refresh} onNext={next === undefined ? undefined : () => select(next)} />
     );

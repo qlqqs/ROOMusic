@@ -1,12 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Disc3 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Disc3, MousePointerClick } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
-import { Button, Notice, Pagination, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import { Button, DetailPlaceholder, Notice, Pagination, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { ClaimEntryDTO } from "../api/decoders";
 import type { ClaimsSearch } from "../claims-search";
 import { useClaim, useClaims } from "../hooks/use-claims";
@@ -146,7 +146,7 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表中选择一个发行。</p>
+      <DetailPlaceholder icon={<MousePointerClick />}>从列表中选择一个发行。</DetailPlaceholder>
     ) : (
       <ClaimDetailPane key={search.release} releaseId={search.release} targetId={search.target} done={entries.some((entry) => entry.done && entry.item.release.id === search.release)} commands={commands} />
     );

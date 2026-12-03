@@ -49,10 +49,6 @@
   font-size: var(--fs-13);
 }
 
-.placeholder {
-  color: var(--text-secondary);
-}
-
 /* 空状态：虚线封面（文件不见了）到实线封面（新版本）的示意。 */
 .emptyState {
   display: grid;

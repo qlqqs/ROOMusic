@@ -65,7 +65,6 @@
   font-size: var(--fs-13);
 }
 
-.placeholder,
 .empty {
   color: var(--text-secondary);
 }

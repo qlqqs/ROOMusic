@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CirclePause, FileQuestion, FileX, Hourglass, Puzzle, RotateCcw, SearchX, ShieldQuestion, ShieldX, Split, Tag } from "lucide-react";
+import { ArrowLeft, CirclePause, FileQuestion, FileX, Hourglass, MousePointerClick, Puzzle, RotateCcw, SearchX, ShieldQuestion, ShieldX, Split, Tag } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
@@ -9,7 +9,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
-import { Button, LinkSegments, Notice, Pagination, QueryContent, Skeleton, useMutationToast, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
+import { Button, DetailPlaceholder, LinkSegments, Notice, Pagination, QueryContent, Skeleton, useMutationToast, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { recheckReleaseMatch, retryReleaseCorrection } from "../api/endpoints";
 import { governanceKeys } from "../query-keys";
@@ -240,7 +240,7 @@ export function IssuesView({ search, commands, refresh }: IssuesViewProps) {
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表中选择一个发行。</p>
+      <DetailPlaceholder icon={<MousePointerClick />}>从列表中选择一个发行。</DetailPlaceholder>
     ) : (
       <IssueDetailPane key={search.release} releaseId={search.release} commands={commands} refresh={refresh} />
     );
