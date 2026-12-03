@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/plugin-contracts.md", "reason": "核对清单校验与能力合同。"}
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "核对文件编号的读取与存储规则。"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对编号路线、D2 例外与列表规则。"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "核对迁移回退与样本版本号。"}
+{"file": "docs/architecture/adr/0012-plugin-sources-in-curation.md", "reason": "核对 D1、D5、D13 不被破坏。"}

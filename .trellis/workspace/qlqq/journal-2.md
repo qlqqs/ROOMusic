@@ -1416,3 +1416,30 @@ CI 中两个试填集成用例的假模型仍按旧数组格式答复，改为�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 100: 模型修正提示词重写
+<!-- trellis-session: v=2 fp=a38183c218bc05db -->
+
+**Date**: 2026-12-03
+**Task**: 模型修正提示词重写
+**Branch**: `main`
+
+### Summary
+
+提示词按何时填/输入/出处/字段/清理/角色/线索/格式分块，与 scan 相同填无，四个经核对器把关的例子，冲突追问给判断标准；生产 20 个范围实测空修正 206→0，真实修正 98 保持
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `295b5dca` | feat(curation): 重写模型修正提示词，现值已正确时填无 |
+
+### Testing
+
+- [OK] 例子过核对器等 3 项新单测；app/upstreammock 整包单测、依赖门禁；修正调度与试填集成通过
+- [OK] 生产 local-a8bcac99 重试 20 个范围：被拒/缺格 0，每范围输出约 2.5K→0.8K
+
+### Status
+
+[OK] **Completed**
