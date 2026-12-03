@@ -41,9 +41,9 @@ func TestProblemMapsFailuresToStableResponses(t *testing.T) {
 		{"not found", NotFound("not_found", "不存在"), 404, "not_found", "不存在"},
 		{"conflict", Conflict("revision_conflict", "已变化"), 409, "revision_conflict", "已变化"},
 		{"wrapped failure", fmt.Errorf("context: %w", Conflict("same_group", "已在这张专辑里")), 409, "same_group", "已在这张专辑里"},
-		{"unavailable", fmt.Errorf("%w: begin: boom", ErrUnavailable), 503, "database_unavailable", "服务暂不可用"},
-		{"operation failed", fmt.Errorf("%w: insert: SQL internals", ErrOperationFailed), 500, "operation_failed", "操作未能完成"},
-		{"unknown", errors.New("anything else"), 500, "operation_failed", "操作未能完成"},
+		{"unavailable", fmt.Errorf("%w: begin: boom", ErrUnavailable), 503, "database_unavailable", "服务暂时不可用。"},
+		{"operation failed", fmt.Errorf("%w: insert: SQL internals", ErrOperationFailed), 500, "operation_failed", "无法完成操作。"},
+		{"unknown", errors.New("anything else"), 500, "operation_failed", "无法完成操作。"},
 	} {
 		status, code, message := Problem(testCase.err)
 		if status != testCase.status || code != testCase.code || message != testCase.message {

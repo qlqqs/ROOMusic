@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_artist_role",
-      "message": "署名角色无效"
+      "message": "署名角色无效。"
     },
     "request_id": "sample-request"
   },

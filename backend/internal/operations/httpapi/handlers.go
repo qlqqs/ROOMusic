@@ -256,7 +256,7 @@ func (handlers *Handlers) revertOperation(responseWriter http.ResponseWriter, re
 	if !registered {
 		message := "此类操作不支持撤销。"
 		if original.Type == operations.TypeRevert {
-			message = "无法撤销此前的撤销操作。如有需要。请重新修改。"
+			message = "撤销操作无法再撤销。如需恢复，请重新修改。"
 		}
 		httpserver.WriteError(responseWriter, request, http.StatusConflict, "not_revertible", message)
 		return

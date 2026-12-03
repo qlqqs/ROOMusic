@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "revert_conflict",
-      "message": "这张专辑之后又被修改过，不能撤销这一条"
+      "message": "此专辑已有后续修改，无法撤销此次操作。"
     },
     "request_id": "sample-request"
   },

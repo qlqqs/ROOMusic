@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "database_unavailable",
-      "message": "暂时无法读取搜索结果"
+      "message": "暂时无法加载搜索结果。"
     },
     "request_id": "sample-request"
   },

@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "ir_too_large",
-      "message": "IR 文件或解码结果太大"
+      "message": "IR 文件或解码结果超过大小限制。"
     },
     "request_id": "sample-request"
   },

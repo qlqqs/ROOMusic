@@ -275,7 +275,7 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
           const { takeover } = d.object({ takeover: d.boolean() })(input, "$");
           const owner = renderer.occupied_by;
           if (owner != null && owner.user_id !== viewer.id && !takeover) {
-            return json({ error: { code: "device_busy", message: `${owner.display_name} 正在使用这台设备` } }, 409);
+            return json({ error: { code: "device_busy", message: `${owner.display_name} 正在使用此设备。` } }, 409);
           }
           renderer.occupied_by = { user_id: viewer.id, display_name: viewer.username };
           return json({ server_time: now(), device: renderer });
@@ -312,7 +312,7 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
           if (member.group !== undefined) return json({ error: { code: "device_grouped", message: "这台设备已在组里" } }, 409);
           if (members.length + 1 >= MAX_GROUP_DEVICES) return json({ error: { code: "group_full", message: "组已满" } }, 409);
           const owner = member.occupied_by;
-          if (owner != null && owner.user_id !== viewer.id && !takeover) return json({ error: { code: "device_busy", message: `${owner.display_name} 正在使用这台设备` } }, 409);
+          if (owner != null && owner.user_id !== viewer.id && !takeover) return json({ error: { code: "device_busy", message: `${owner.display_name} 正在使用此设备。` } }, 409);
           member.occupied_by = { user_id: viewer.id, display_name: viewer.username };
           joinGroup(leader, member, "joining");
           return json({ server_time: now(), zone: leader.zone, device: member });

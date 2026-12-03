@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_input",
-      "message": "采用项须为 1 至 500 条"
+      "message": "请选择 1 至 500 条要采用的项目。"
     },
     "request_id": "sample-request"
   },

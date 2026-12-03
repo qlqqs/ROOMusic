@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "already_accepted",
-      "message": "插话已开始并入，无法撤回"
+      "message": "插话已开始并入，无法撤回。"
     },
     "request_id": "sample-request"
   },

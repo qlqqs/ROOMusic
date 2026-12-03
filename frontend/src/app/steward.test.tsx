@@ -382,11 +382,11 @@ describe("对话", () => {
 
   it("同时运行的会话超过上限：发送处显示服务端给的原因，文字回到输入框", async () => {
     const { state } = setup({ conversations: [conversationOf(id)] });
-    state.nextRunResponse = jsonResponse(409, { error: { code: "steward_run_limit", message: "最多同时运行 3 个会话，请等待或停止一个回答" }, request_id: "fake-request" });
+    state.nextRunResponse = jsonResponse(409, { error: { code: "steward_run_limit", message: "最多同时运行 3 个会话。请等待或停止一个回答。" }, request_id: "fake-request" });
     renderApp({ path: `/steward/${id}` });
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
     await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "再开一个{Enter}");
-    expect(await conversation.findByText("最多同时运行 3 个会话，请等待或停止一个回答")).toBeTruthy();
+    expect(await conversation.findByText("最多同时运行 3 个会话。请等待或停止一个回答。")).toBeTruthy();
     expect((conversation.getByRole("textbox", { name: "询问小蓝" }) as HTMLTextAreaElement).value).toBe("再开一个");
   });
 

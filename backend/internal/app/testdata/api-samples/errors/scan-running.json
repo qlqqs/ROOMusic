@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "scan_running",
-      "message": "正在扫描，稍后再试"
+      "message": "扫描正在进行。请稍后重试。"
     },
     "request_id": "sample-request"
   },

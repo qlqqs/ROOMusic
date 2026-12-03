@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "method_not_allowed",
-      "message": "接口不支持该请求方法"
+      "message": "请求的操作不受支持。"
     },
     "request_id": "sample-request"
   },

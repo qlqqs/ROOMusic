@@ -58,7 +58,7 @@ describe("每天自动扫描设置", () => {
     const { api } = setup();
     let fail = true;
     api.on("PUT", path, (request) => fail
-      ? jsonResponse(503, { error: { code: "database_unavailable", message: "无法保存定时扫描设置" }, request_id: "schedule-retry" })
+      ? jsonResponse(503, { error: { code: "database_unavailable", message: "无法保存定时扫描设置。" }, request_id: "schedule-retry" })
       : jsonResponse(200, request.body));
     renderApp({ path: "/settings/library" });
     await changeSchedule(desired.enabled);

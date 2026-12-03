@@ -39,7 +39,7 @@ export function pluginsMock() {
       return loadApiSample("plugins/install");
     },
     delete(curation: CurationData) {
-      if (item === null) return failure(404, "not_found", "插件不存在");
+      if (item === null) return failure(404, "not_found", "插件不存在。");
       item = null;
       curation.sources = curation.sources.filter(({ id }) => id !== source.id);
       return loadApiSample("plugins/delete");

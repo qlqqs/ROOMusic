@@ -37,7 +37,7 @@
           "state": "running"
         }
       },
-      "message": "正在全库重扫"
+      "message": "全库重扫正在进行。请等待当前任务结束。"
     },
     "request_id": "sample-request"
   },

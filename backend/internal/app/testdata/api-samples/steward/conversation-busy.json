@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "conversation_busy",
-      "message": "这个会话正在运行"
+      "message": "此会话正在运行。"
     },
     "request_id": "sample-request"
   },

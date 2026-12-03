@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "scan_report_unavailable",
-      "message": "扫描结果已保留，报告未能生成"
+      "message": "扫描结果已保留。无法生成报告。"
     },
     "request_id": "sample-request"
   },

@@ -225,7 +225,7 @@ it("取消预检确认后不安装，同一个 ZIP 可以再次预检", async ()
 
 it("预检显示宿主返回的能力不兼容原因且不打开确认框", async () => {
   const { api, user } = setup();
-  const reason = 'describe 声明了能力 "track_search"，但模块未导出该函数';
+  const reason = '插件声明了功能 "track_search"，但未提供相应实现。';
   mockPreview(failure(400, "invalid_plugin", `插件包或预检信息无效：${reason}`));
   renderApp({ path });
 
@@ -233,8 +233,7 @@ it("预检显示宿主返回的能力不兼容原因且不打开确认框", asyn
   await upload(user, card);
   const error = await screen.findByRole("alert");
   expect(error.textContent).toContain("插件未通过检查");
-  expect(error.textContent).toContain(reason);
-  expect(error.textContent).toContain("插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件");
+  expect(error.textContent).toContain(`${reason}插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件。`);
   expect(screen.queryByRole("dialog", { name: installTitle })).toBeNull();
   expect(api.requestsTo("POST", base)).toHaveLength(0);
 });
@@ -265,7 +264,7 @@ it("预检返回 invalid_manifest 时显示清单错误并提示联系插件作�
   await upload(user, await pluginsCard());
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByText("插件未通过检查")).toBeTruthy();
-  expect(alert.getByText("插件清单无效：文件编号的键、范围或格式无效。请联系插件作者更新插件。")).toBeTruthy();
+  expect(alert.getByText("插件清单无效：文件编号的名称、适用范围或格式无效。请联系插件作者更新插件。")).toBeTruthy();
   expect(screen.queryByText("读取的文件标签")).toBeNull();
   expect(api.requestsTo("POST", base)).toHaveLength(0);
 });

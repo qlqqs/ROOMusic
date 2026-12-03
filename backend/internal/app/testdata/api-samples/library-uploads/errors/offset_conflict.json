@@ -5,7 +5,7 @@
       "details": {
         "offset": "10"
       },
-      "message": "请从已接收的位置继续上传"
+      "message": "请从已接收的位置继续上传。"
     },
     "request_id": "sample-request"
   },

@@ -100,7 +100,7 @@ for (const width of [375, 1440]) {
       await expect(heart).not.toHaveAttribute("aria-busy", "true");
     }
     // 先完成初次读取，再令写入与对账读取都失败，稳定停留在可手动重读的状态。
-    const unavailable = { status: 503, json: { error: { code: "database_unavailable", message: "个人音乐暂时不可用" }, request_id: "personal-layout" } };
+    const unavailable = { status: 503, json: { error: { code: "database_unavailable", message: "个人音乐暂时不可用。" }, request_id: "personal-layout" } };
     await page.route(`**/api/v1/me/favorites/tracks/${firstTrack.track_id}`, (route) => route.request().method() === "DELETE" ? route.fulfill(unavailable) : route.fallback());
     await page.route("**/api/v1/me/favorites/lookup", (route) => route.fulfill(unavailable));
     if (narrow) {

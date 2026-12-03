@@ -543,18 +543,18 @@ export async function installStewardMock(
     if (decision !== null && method === "POST") {
       const conversation = mock.conversations.find((item) => item.id === decision[1]);
       if (conversation === undefined) return sample(route, "steward/conversation-not-found");
-      if (conversation.plan === null || conversation.plan.plan_id !== decision[2]) return json(route, 404, { error: { code: "plan_not_found", message: "方案不存在或已处理" }, request_id: "e2e" });
+      if (conversation.plan === null || conversation.plan.plan_id !== decision[2]) return json(route, 404, { error: { code: "plan_not_found", message: "方案不存在或已处理。" }, request_id: "e2e" });
       const { digest, accepted_item_ids: accepted, auto_approve_tools: autoApprove } = body as { digest: string; accepted_item_ids: string[]; auto_approve_tools: string[] };
       // steward 模式的确认不接受免确认工具（C7）。
       if (conversation.mode === "steward" && autoApprove.length > 0) return json(route, 400, { error: { code: "invalid_input", message: "steward 模式不接受免确认工具" }, request_id: "e2e" });
-      if (digest !== conversation.plan.digest) return json(route, 409, { error: { code: "plan_digest_mismatch", message: "方案内容已变化" }, request_id: "e2e" });
+      if (digest !== conversation.plan.digest) return json(route, 409, { error: { code: "plan_digest_mismatch", message: "方案内容已变化。" }, request_id: "e2e" });
       return route.fulfill({ status: 200, contentType: "text/event-stream", headers: { "Cache-Control": "no-store" }, body: applyDecision(conversation, accepted) });
     }
     const rereview = /^\/api\/v1\/me\/steward\/conversations\/([^/]+)\/plans\/([^/]+)\/review$/.exec(path);
     if (rereview !== null && method === "POST") {
       const conversation = mock.conversations.find((item) => item.id === rereview[1]);
       if (conversation === undefined) return sample(route, "steward/conversation-not-found");
-      if (conversation.plan === null || conversation.plan.plan_id !== rereview[2]) return json(route, 404, { error: { code: "plan_not_found", message: "方案不存在或已处理" }, request_id: "e2e" });
+      if (conversation.plan === null || conversation.plan.plan_id !== rereview[2]) return json(route, 404, { error: { code: "plan_not_found", message: "方案不存在或已处理。" }, request_id: "e2e" });
       if (conversation.mode !== "steward") return json(route, 409, { error: { code: "review_not_applicable", message: "当前模式不使用审查" }, request_id: "e2e" });
       return route.fulfill({ status: 200, contentType: "text/event-stream", headers: { "Cache-Control": "no-store" }, body: applyRereview(conversation) });
     }

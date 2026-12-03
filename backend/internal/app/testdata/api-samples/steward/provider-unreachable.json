@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "provider_unreachable",
-      "message": "模型端点认证失败，请检查密钥"
+      "message": "无法通过模型服务认证。请检查密钥。"
     },
     "probe_result": {
       "failures": [

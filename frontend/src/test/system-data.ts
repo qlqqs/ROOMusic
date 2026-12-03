@@ -104,7 +104,7 @@ export function respondToSystem(data: SystemData, method: string, path: string, 
   }
   if (method === "POST" && path === "/api/v1/system/backups") {
     if (data.status.running !== null) return { status: 200, body: { status: data.status } };
-    if (data.busy) return failure(409, "backup_busy", "另一份备份正在进行，稍后再试");
+    if (data.busy) return failure(409, "backup_busy", "已有备份正在进行。请稍后重试。");
     data.status = { ...data.status, running: { source: "manual", started_at: now() } };
     runningReads.set(data, 0);
     return { status: 202, body: { status: data.status } };
@@ -125,9 +125,9 @@ export function backupFileAt(data: SystemData, path: string): BackupFileDTO | nu
   return data.backups.find((file) => file.name === name) ?? null;
 }
 
-export const backupNotFound = (): ApiResult => failure(404, "backup_not_found", "备份不存在");
+export const backupNotFound = (): ApiResult => failure(404, "backup_not_found", "备份不存在。");
 
-const notWritable = (): ApiResult => failure(503, "backup_directory_not_writable", "备份目录不能写入");
+const notWritable = (): ApiResult => failure(503, "backup_directory_not_writable", "无法写入备份目录。");
 
 /** 读取、删除与保存规则的响应共用的 Overview：状态、规则、最近 500 份与总数。 */
 function overviewOf(data: SystemData): BackupOverviewDTO {
@@ -147,7 +147,7 @@ function removeFiles(data: SystemData, names: readonly string[]): void {
 function deleteMany(data: SystemData, body: unknown): ApiResult {
   const names = typeof body === "object" && body !== null && "names" in body ? body.names : undefined;
   if (!Array.isArray(names) || names.length === 0 || names.length > BACKUP_DELETE_LIMIT || !names.every((name) => typeof name === "string")) {
-    return failure(400, "invalid_input", "要删除的备份无效");
+    return failure(400, "invalid_input", "要删除的备份无效。");
   }
   const result = { deleted: [] as string[], missing: [] as string[], failed: [] as string[] };
   for (const name of new Set(names as string[])) {
@@ -178,7 +178,7 @@ export function retentionPlan(files: readonly BackupFileDTO[], rule: BackupReten
 
 /** 保存规则：不带确认而会删除文件时什么都不改，只回答份数；否则保存并按新规则清理（删不掉的计入 failed）。 */
 function saveRetention(data: SystemData, body: unknown, now: () => string): ApiResult {
-  const invalid = failure(400, "invalid_input", "清理设置无效");
+  const invalid = failure(400, "invalid_input", "清理设置无效。");
   if (typeof body !== "object" || body === null || Array.isArray(body)) return invalid;
   const input = body as Record<string, unknown>;
   const days = limitOf(input, "keep_days", RETENTION_DAYS_RANGE);

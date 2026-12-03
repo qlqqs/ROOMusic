@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "source_unavailable",
-      "message": "外部资料源暂不可用"
+      "message": "外部来源暂不可用。"
     },
     "request_id": "sample-request"
   },

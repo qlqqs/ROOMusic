@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "play_too_short",
-      "message": "播放时间不够，不计入播放历史"
+      "message": "播放时长未达到要求，无法计入播放历史。"
     },
     "request_id": "sample-request"
   },

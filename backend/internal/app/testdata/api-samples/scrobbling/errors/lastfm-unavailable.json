@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "lastfm_unavailable",
-      "message": "管理员尚未配置 Last.fm 应用密钥"
+      "message": "请先由管理员设置 Last.fm 应用密钥。"
     },
     "request_id": "sample-request"
   },

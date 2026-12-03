@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "source_unavailable",
-      "message": "音频文件无法读取"
+      "message": "无法读取音频文件。"
     },
     "request_id": "sample-request"
   },

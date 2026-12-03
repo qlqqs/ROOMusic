@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_found",
-      "message": "内容不存在"
+      "message": "内容不存在。"
     },
     "request_id": "sample-request"
   },

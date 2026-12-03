@@ -168,7 +168,7 @@ describe("归入其他专辑", () => {
 
   it("目标专辑已不存在（404 group_not_found）：对话框保持打开并说明，结果刷新", async () => {
     const { api } = setup();
-    api.on("POST", groupPath(releaseOf(albumA())), () => jsonResponse(404, { error: { code: "group_not_found", message: "目标专辑不存在" }, request_id: "r-1" }));
+    api.on("POST", groupPath(releaseOf(albumA())), () => jsonResponse(404, { error: { code: "group_not_found", message: "目标专辑不存在。" }, request_id: "r-1" }));
     const user = userEvent.setup();
     renderApp({ path: `/albums/${albumA().id}` });
     await heading("Sample Symphonies");
@@ -300,7 +300,7 @@ describe("移出为独立专辑", () => {
   it("版本刚被修改过（409）：对话框关闭，页面提示说明并已刷新", async () => {
     const { api } = setup();
     const releaseId = albumD().representative.id;
-    api.on("POST", groupPath(releaseId), () => jsonResponse(409, { error: { code: "revision_conflict", message: "这张专辑刚被修改过，请刷新后再试" }, request_id: "r-2" }));
+    api.on("POST", groupPath(releaseId), () => jsonResponse(409, { error: { code: "revision_conflict", message: "此专辑已更新。请刷新后重试。" }, request_id: "r-2" }));
     const user = userEvent.setup();
     renderApp({ path: `/albums/${albumD().id}` });
     await heading("Delta Concertos");

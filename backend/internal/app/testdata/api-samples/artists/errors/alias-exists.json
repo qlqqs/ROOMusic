@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "alias_exists",
-      "message": "这位艺人已有这个名字"
+      "message": "此艺人已有此名称。"
     },
     "request_id": "sample-request"
   },

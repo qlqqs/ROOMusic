@@ -62,7 +62,7 @@ const newId = (data: PersonalData) => uuidOf("9", ++data.sequence);
 const now = (data: PersonalData) => new Date(Date.UTC(2026, 10, 4) + ++data.clock * 1000).toISOString();
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const safeRevision = (value: unknown, min = 1): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= min;
-const invalid = () => failure(400, "invalid_input", "请求参数无效");
+const invalid = () => failure(400, "invalid_input", "请求参数无效。");
 const notFound = () => failure(404, "not_found", "目标不存在");
 const conflict = () => failure(409, "revision_conflict", "歌单刚在别处改过");
 const success = (body: unknown, status = 200): ApiResult => ({ status, body });
@@ -392,7 +392,7 @@ function execute(data: PersonalData, user: PersonalUser, userId: string, command
 function respond(data: PersonalData, userId: string | null, request: PersonalRequest): ApiResult {
   const url = new URL(request.path, "http://localhost");
   const route = routes.find((candidate) => candidate.pattern.test(url.pathname));
-  if (route === undefined) return failure(404, "not_found", "接口不存在");
+  if (route === undefined) return failure(404, "not_found", "请求的功能不存在。");
   if (!route.methods.includes(request.method)) return failure(405, "method_not_allowed", "请求方法不支持");
   if (userId === null) return failure(401, "unauthorized", "请先登录");
   const captures = route.pattern.exec(url.pathname)?.slice(1) ?? [];
@@ -405,7 +405,7 @@ function respond(data: PersonalData, userId: string | null, request: PersonalReq
   if ([...query.keys()].some((key) => !allowedQueries.includes(key) || query.getAll(key).length !== 1 || query.get(key) === "")) return invalid();
   if (query.has("revision") && (!/^\d+$/.test(query.get("revision") ?? "") || !safeRevision(Number(query.get("revision")), kind === "items" ? 1 : 0))) return invalid();
   const page = pageOf(query, kind === "playlists" ? 20 : 50, kind === "playlists" ? 20 : 100);
-  if (page === null) return failure(400, "invalid_pagination", "分页参数无效");
+  if (page === null) return failure(400, "invalid_pagination", "分页参数无效。");
   const user = personalUserOf(data, userId);
   if (kind === "lookup") {
     const body = objectBody(request.body, ["track_ids", "group_ids"]);
@@ -446,7 +446,7 @@ function respond(data: PersonalData, userId: string | null, request: PersonalReq
     const key = rawKey.toLowerCase();
     const fingerprint = JSON.stringify([kind, targetId, itemId, command]);
     const receipt = user.receipts.get(key);
-    if (receipt !== undefined) return receipt.fingerprint === fingerprint ? snapshot(receipt.result) : failure(409, "idempotency_conflict", "幂等键已用于其他请求");
+    if (receipt !== undefined) return receipt.fingerprint === fingerprint ? snapshot(receipt.result) : failure(409, "idempotency_conflict", "此请求标识已用于其他操作。");
     const result = snapshot(execute(data, user, userId, command, targetId, itemId));
     if (result.status < 300) user.receipts.set(key, { fingerprint, result: snapshot(result) });
     return result;

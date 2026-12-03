@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "idempotency_conflict",
-      "message": "幂等键已用于其他范围"
+      "message": "此请求标识已用于其他范围。"
     },
     "request_id": "sample-request"
   },

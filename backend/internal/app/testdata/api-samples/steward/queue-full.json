@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "queue_full",
-      "message": "最多同时等待并入五条插话"
+      "message": "最多可有 5 条待处理的插话。请等待已有插话开始处理。"
     },
     "request_id": "sample-request"
   },

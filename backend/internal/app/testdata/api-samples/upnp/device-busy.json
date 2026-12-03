@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "device_busy",
-      "message": "listener 正在使用这台设备"
+      "message": "listener 正在使用此设备。"
     },
     "request_id": "sample-request"
   },

@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "volume_fixed",
-      "message": "这台设备不能调音量"
+      "message": "此设备不支持调整音量。"
     },
     "request_id": "sample-request"
   },

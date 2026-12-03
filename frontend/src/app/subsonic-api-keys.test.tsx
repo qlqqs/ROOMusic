@@ -32,7 +32,7 @@ function setup(keys: Key[] = [phone, desktop]) {
   });
   api.on("GET", secretPath, (request) => {
     const id = request.path.split("/").at(-2) ?? "";
-    if (!state.keys.some((key) => key.id === id)) return jsonResponse(404, { error: { code: "not_found", message: "密钥不存在" }, request_id: "r" });
+    if (!state.keys.some((key) => key.id === id)) return jsonResponse(404, { error: { code: "not_found", message: "密钥不存在。" }, request_id: "r" });
     return jsonResponse(200, { secret: secrets[id] });
   });
   api.on("DELETE", keyPath, (request) => {

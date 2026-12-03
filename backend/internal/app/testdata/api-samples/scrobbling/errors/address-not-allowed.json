@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "address_not_allowed",
-      "message": "实例未放行该服务地址"
+      "message": "此服务地址未获准访问。"
     },
     "request_id": "sample-request"
   },

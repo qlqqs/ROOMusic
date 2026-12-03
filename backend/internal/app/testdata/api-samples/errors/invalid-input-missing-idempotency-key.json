@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_input",
-      "message": "请求需要 Idempotency-Key"
+      "message": "操作请求缺少标识。"
     },
     "request_id": "sample-request"
   },

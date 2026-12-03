@@ -127,7 +127,7 @@ export function installLibraryApi(api: FakeApi, overrides: Partial<FakeLibrary> 
   api.on("PUT", /^\/api\/v1\/library-roots\/([^/]+)\/scan-interval$/, (request) => {
     const id = /^\/api\/v1\/library-roots\/([^/]+)\/scan-interval/.exec(request.path)?.[1];
     const root = library.roots.find((candidate) => candidate.id === id);
-    if (root === undefined) return errorResponse(404, "not_found", "目录不存在");
+    if (root === undefined) return errorResponse(404, "not_found", "目录不存在。");
     const minutes = (request.body as { poll_interval_minutes?: unknown } | null)?.poll_interval_minutes;
     if (typeof minutes !== "number" || !(pollIntervalMinutes as readonly number[]).includes(minutes)) return sampleResponse("errors/root-scan-interval-invalid-input");
     root.poll_interval_minutes = minutes;
@@ -140,7 +140,7 @@ export function installLibraryApi(api: FakeApi, overrides: Partial<FakeLibrary> 
     if (replay !== null) return replay;
     const index = library.roots.findIndex((candidate) => candidate.id === id);
     const root = library.roots[index];
-    if (root === undefined) return errorResponse(404, "not_found", "目录不存在");
+    if (root === undefined) return errorResponse(404, "not_found", "目录不存在。");
     const expectedStatus = kind === "disable" ? "active" : "disabled";
     if (root.revision !== expectedRevision || root.status !== expectedStatus) return sampleResponse("errors/revision-conflict");
     const updated: RootListItemDTO = { ...root, status: kind === "disable" ? "disabled" : "active", revision: root.revision + 1, updated_at: now() };

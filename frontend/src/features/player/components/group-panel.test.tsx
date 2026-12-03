@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const busyError = new ApiError({ kind: "http", status: 409, code: "device_busy", message: "小王正在使用这台设备", requestId: "group-test" });
+const busyError = new ApiError({ kind: "http", status: 409, code: "device_busy", message: "小王 正在使用此设备。", requestId: "group-test" });
 
 /**
  * 主设备“客厅”的组：书房（同步中，微调 −20 ms）、厨房（固定音量，被占用）、一台看不到的成员（已掉线）。
@@ -129,7 +129,7 @@ describe("编组面板", () => {
     const add = vi.spyOn(engine, "addGroupMember").mockRejectedValueOnce(busyError).mockResolvedValueOnce(undefined);
     await user.click(panel.getByRole("button", { name: "加入“卧室”" }));
     const confirm = await screen.findByRole("dialog", { name: "接管“卧室”？" });
-    expect(confirm.textContent).toContain("小王正在使用这台设备");
+    expect(confirm.textContent).toContain("小王 正在使用此设备。");
     await user.click(within(confirm).getByRole("button", { name: "接管" }));
     expect(add.mock.calls).toEqual([[zone.zoneId, slimDeviceId(4), false], [zone.zoneId, slimDeviceId(4), true]]);
   });

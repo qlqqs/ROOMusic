@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "issue_changed",
-      "message": "扫描刚刚改变了这个问题，请重新读取后再核对"
+      "message": "扫描更新了此问题。请刷新后重新核对。"
     },
     "request_id": "sample-request"
   },

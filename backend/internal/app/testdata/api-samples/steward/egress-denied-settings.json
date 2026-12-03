@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "egress_denied",
-      "message": "出站地址不允许"
+      "message": "无法访问此服务地址。"
     },
     "request_id": "sample-request"
   },

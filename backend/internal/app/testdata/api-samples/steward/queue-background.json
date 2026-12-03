@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_running",
-      "message": "当前没有进行中的交互运行"
+      "message": "当前没有正在生成的回答。"
     },
     "request_id": "sample-request"
   },

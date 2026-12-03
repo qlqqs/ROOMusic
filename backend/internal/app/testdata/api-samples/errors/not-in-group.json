@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_in_group",
-      "message": "这个版本不在这张专辑里，或现在不可见"
+      "message": "此发行不属于此专辑，或当前不可见。"
     },
     "request_id": "sample-request"
   },

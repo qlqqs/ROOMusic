@@ -127,13 +127,13 @@ describe("编辑发行信息：入口与读取", () => {
   it("读取失败时在对话框里说明并可以重试；发行已不可见时只能关闭", async () => {
     const { api } = setup();
     // 500 不会被查询自动重试（只有网络失败与 503 会），失败立刻显示。
-    api.on("GET", correctionsPath, () => jsonResponse(500, { error: { code: "database_error", message: "无法读取修正状态" }, request_id: "r-1" }));
+    api.on("GET", correctionsPath, () => jsonResponse(500, { error: { code: "database_error", message: "无法加载修正状态。" }, request_id: "r-1" }));
     const user = userEvent.setup();
     renderApp({ path: `/albums/${groupId}` });
     const dialog = await openEditor(user);
     expect(await within(dialog).findByRole("alert")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "重试" })).toBeTruthy();
-    api.on("GET", correctionsPath, () => jsonResponse(404, { error: { code: "not_found", message: "发行版本不存在" }, request_id: "r-2" }));
+    api.on("GET", correctionsPath, () => jsonResponse(404, { error: { code: "not_found", message: "发行不存在。" }, request_id: "r-2" }));
     await user.click(within(dialog).getByRole("button", { name: "重试" }));
     expect(await within(dialog).findByText("此发行已不存在，可能已重新扫描。")).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "重试" })).toBeNull();

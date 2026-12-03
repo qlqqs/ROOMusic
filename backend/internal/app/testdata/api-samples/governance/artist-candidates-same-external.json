@@ -37,7 +37,7 @@
           ],
           "blocked": {
             "code": "no_strong_evidence",
-            "message": "两位艺人缺少唯一且一致的 MusicBrainz 对应"
+            "message": "两位艺人没有唯一且一致的 MusicBrainz 对应。"
           },
           "external_id": "00000000-0000-4000-8000-000000000003"
         }

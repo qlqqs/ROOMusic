@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "revision_conflict",
-      "message": "艺人刚被修改过，请刷新后再试"
+      "message": "艺人信息已更新。请刷新后重试。"
     },
     "request_id": "sample-request"
   },

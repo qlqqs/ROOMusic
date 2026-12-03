@@ -244,7 +244,7 @@ describe("设定与清除默认版本", () => {
     const user = userEvent.setup();
     await openAlbum(context, context.versions[1]);
     await onVersion("4 首");
-    context.api.on("POST", defaultPath(context.album.id), () => jsonResponse(409, { error: { code: "not_in_group", message: "这个版本不在这张专辑里，或现在不可见" }, request_id: "r-default" }));
+    context.api.on("POST", defaultPath(context.album.id), () => jsonResponse(409, { error: { code: "not_in_group", message: "此发行不属于此专辑，或当前不可见。" }, request_id: "r-default" }));
     await chooseAlbumAction(user, "设为默认发行");
     expect(await screen.findByText("此发行已不在该专辑中，页面已刷新。")).toBeTruthy();
   });

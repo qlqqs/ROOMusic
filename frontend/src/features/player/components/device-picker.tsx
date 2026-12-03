@@ -73,13 +73,13 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
   function activate(row: PlaybackDeviceRow, then: () => Promise<void>) {
     setError(null);
     if (row.occupant !== null) {
-      setTakeover({ row, who: `${row.occupant} 正在使用此设备`, then });
+      setTakeover({ row, who: `${row.occupant} 正在使用此设备。`, then });
       return;
     }
     engine.activateDevice(row.device.deviceId, false).then(then).then(onClose, (failure: unknown) => {
       // 列表刷新前别人刚开始用：改为确认接管。
       const busy = failureOf(failure);
-      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用此设备", then });
+      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用此设备。", then });
       else setError(failure);
     });
   }
@@ -172,7 +172,7 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
       pending={takeoverPending}
       onCancel={() => setTakeover(null)}
       onConfirm={confirmTakeover}
-    ><p>{takeover?.who}。接管后对方的播放会暂停。</p></ConfirmDialog>
+    ><p>{takeover?.who}接管后对方的播放会暂停。</p></ConfirmDialog>
     {rateRow === null ? null : <SampleRateDialog key={rateRow.device.deviceId} row={rateRow} onClose={() => setRateRow(null)} />}
     <ConfirmDialog
       open={deleting !== null}

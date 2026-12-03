@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_id",
-      "message": "扫描标识无效"
+      "message": "扫描标识无效。"
     },
     "request_id": "sample-request"
   },

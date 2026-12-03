@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_claimable",
-      "message": "这个版本现在不需要认领：它可见，或已经没有人工修改"
+      "message": "无需认领此发行。此发行仍然可见，或没有人工修改。"
     },
     "request_id": "sample-request"
   },

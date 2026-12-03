@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "artist_catalog_preparing",
-      "message": "艺人资料正在整理"
+      "message": "艺人资料正在整理。"
     },
     "request_id": "sample-request"
   },

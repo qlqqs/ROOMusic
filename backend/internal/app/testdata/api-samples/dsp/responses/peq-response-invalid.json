@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_input",
-      "message": "请求参数无效"
+      "message": "请求参数无效。"
     },
     "request_id": "sample-request"
   },

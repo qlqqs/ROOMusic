@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "merge_changed",
-      "message": "预览后发行内容已变化，请重新预览"
+      "message": "发行内容已在预览后变化。请重新预览。"
     },
     "request_id": "sample-request"
   },

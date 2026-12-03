@@ -109,7 +109,7 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
       }
       case "play_next":
       case "enqueue": {
-        if (full(command.track_ids.length)) throw new ApiError({ kind: "http", status: 409, code: "queue_full", message: "队列已满", requestId: "fake" });
+        if (full(command.track_ids.length)) throw new ApiError({ kind: "http", status: 409, code: "queue_full", message: "队列已满。", requestId: "fake" });
         const added = newEntries(command.track_ids);
         const at = command.command === "enqueue" ? entries.length : index(zone.current?.entryId ?? null) + 1;
         entries = [...entries.slice(0, at), ...added, ...entries.slice(at)];

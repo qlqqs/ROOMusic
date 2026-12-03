@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_revertible",
-      "message": "撤销不能再被撤销；需要的话请重新修改"
+      "message": "撤销操作无法再撤销。如需恢复，请重新修改。"
     },
     "request_id": "sample-request"
   },

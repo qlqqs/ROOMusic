@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_manifest",
-      "message": "插件清单无效：文件编号的键、范围或格式无效"
+      "message": "插件清单无效：文件编号的名称、适用范围或格式无效。"
     },
     "request_id": "sample-request"
   },

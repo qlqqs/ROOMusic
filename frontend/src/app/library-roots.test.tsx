@@ -386,7 +386,7 @@ describe("停用目录", () => {
   it("404 not_found：目录已不存在，提示并刷新", async () => {
     const { api } = await openLibrary();
     api.on("PATCH", `${rootsPath}/${classicalA}`, () =>
-      jsonResponse(404, { error: { code: "not_found", message: "目录不存在" }, request_id: "sample-request" }),
+      jsonResponse(404, { error: { code: "not_found", message: "目录不存在。" }, request_id: "sample-request" }),
     );
     await userEvent.click(within(await openDisableDialog()).getByRole("button", { name: "停用目录" }));
     expect(await screen.findByText("目录已不存在，列表已刷新。")).toBeTruthy();

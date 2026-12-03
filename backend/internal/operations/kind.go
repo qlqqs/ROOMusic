@@ -108,7 +108,7 @@ func RevertExecutor(kind Kind, originalID string) Executor {
 		}
 		switch {
 		case original.Type == TypeRevert:
-			return Outcome{}, Conflict("not_revertible", "无法撤销此前的撤销操作。如有需要。请重新修改。")
+			return Outcome{}, Conflict("not_revertible", "撤销操作无法再撤销。如需恢复，请重新修改。")
 		case original.Type != kind.Type():
 			return Outcome{}, Conflict("not_revertible", "此类操作不支持撤销。")
 		case original.RevertedByID != "":

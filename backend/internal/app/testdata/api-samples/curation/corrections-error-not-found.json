@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_found",
-      "message": "发行没有可修正的目录范围"
+      "message": "此发行没有可修正的目录。"
     },
     "request_id": "sample-request"
   },

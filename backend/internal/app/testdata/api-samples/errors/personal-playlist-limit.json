@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "playlist_limit_reached",
-      "message": "歌单数量已达上限"
+      "message": "最多创建 1,000 个歌单。请先删除部分歌单。"
     },
     "request_id": "sample-request"
   },

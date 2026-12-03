@@ -27,13 +27,13 @@ func TestParseCorrectionGenreChanges(t *testing.T) {
 	}
 	overLimitJSON, _ := json.Marshal(overLimit)
 	for _, test := range []struct{ name, value, message string }{
-		{"非数组", `"Jazz"`, "流派必须是文本列表"},
-		{"非文本项", `["Jazz",null]`, "流派必须是文本列表"},
-		{"空列表", `[]`, "流派至少填一个；要清空请选择留空"},
-		{"空白列表", `[" ","\t"]`, "流派至少填一个；要清空请选择留空"},
-		{"超过数量", string(overLimitJSON), "流派最多 20 个"},
-		{"控制字符", `["Ja\u0007zz"]`, "流派含有不允许的字符"},
-		{"超过字节", `["` + strings.Repeat("x", 4097) + `"]`, "流派超过 4096 字节"},
+		{"非数组", `"Jazz"`, "流派必须是文本列表。"},
+		{"非文本项", `["Jazz",null]`, "流派必须是文本列表。"},
+		{"空列表", `[]`, "请至少填写一个流派，或选择留空。"},
+		{"空白列表", `[" ","\t"]`, "请至少填写一个流派，或选择留空。"},
+		{"超过数量", string(overLimitJSON), "流派最多 20 个。"},
+		{"控制字符", `["Ja\u0007zz"]`, "流派含有不允许的字符。"},
+		{"超过字节", `["` + strings.Repeat("x", 4097) + `"]`, "流派超过 4096 字节。"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := ParseCorrectionChanges(map[string]RawCorrectionChange{

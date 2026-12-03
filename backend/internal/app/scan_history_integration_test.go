@@ -191,7 +191,7 @@ func TestPostgreSQLScanListReportsDatabaseFailures(t *testing.T) {
 			mustExec(t, application, fmt.Sprintf(`ALTER TABLE %s RENAME TO %s_hidden`, table, table))
 			response := application.request(t, http.MethodGet, "/api/v1/scans", nil, &admin, nil)
 			requireAPIError(t, response, http.StatusServiceUnavailable, "database_unavailable")
-			if message := apiErrorMessage(t, response); message != "无法读取扫描记录" {
+			if message := apiErrorMessage(t, response); message != "无法加载扫描记录。" {
 				t.Fatalf("unexpected message %q", message)
 			}
 		})

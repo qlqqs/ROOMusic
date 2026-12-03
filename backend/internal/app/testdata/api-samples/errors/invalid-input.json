@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_input",
-      "message": "用户名不能为空，密码需要 12 到 72 位英文字母、数字或符号"
+      "message": "请输入用户名。密码须为 12 至 72 个字符，可使用英文字母、数字或符号。"
     },
     "request_id": "sample-request"
   },

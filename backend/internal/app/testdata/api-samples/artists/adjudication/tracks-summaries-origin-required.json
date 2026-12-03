@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "origin_required",
-      "message": "请求缺少来源校验"
+      "message": "无法验证请求来源。"
     },
     "request_id": "sample-request"
   },

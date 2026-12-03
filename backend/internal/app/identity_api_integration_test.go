@@ -212,7 +212,7 @@ CREATE TRIGGER mark_setup_completed AFTER INSERT ON users FOR EACH ROW EXECUTE F
 		} {
 			response := application.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody(testCase.username, testCase.password), nil, nil)
 			requireAPIError(t, response, http.StatusBadRequest, "invalid_input")
-			if message := apiErrorMessage(t, response); message != "用户名不能为空，密码需要 12 到 72 位英文字母、数字或符号" {
+			if message := apiErrorMessage(t, response); message != "请输入用户名。密码须为 12 至 72 个字符，可使用英文字母、数字或符号。" {
 				t.Fatalf("%s: unexpected message %q", testCase.name, message)
 			}
 		}
@@ -245,7 +245,7 @@ func TestPostgreSQLCreateUserMapsOnlyUniqueViolationsToUsernameTaken(t *testing.
 	installRejectingInsertTrigger(t, application, "users", "NEW.username = 'blocked-by-trigger'")
 	blocked := create("blocked-by-trigger", identityTestPassword)
 	requireAPIError(t, blocked, http.StatusServiceUnavailable, "database_unavailable")
-	if message := apiErrorMessage(t, blocked); message != "无法创建用户" {
+	if message := apiErrorMessage(t, blocked); message != "无法创建用户。" {
 		t.Fatalf("unexpected message %q", message)
 	}
 	if count := countRows(t, application, `SELECT COUNT(*) FROM users WHERE username='blocked-by-trigger'`); count != 0 {
@@ -275,7 +275,7 @@ func TestPostgreSQLCreateUserMapsOnlyUniqueViolationsToUsernameTaken(t *testing.
 		response := create(username, testCase.password)
 		if testCase.status == http.StatusBadRequest {
 			requireAPIError(t, response, http.StatusBadRequest, "invalid_input")
-			if message := apiErrorMessage(t, response); message != "用户名不能为空，密码需要 12 到 72 位英文字母、数字或符号" {
+			if message := apiErrorMessage(t, response); message != "请输入用户名。密码须为 12 至 72 个字符，可使用英文字母、数字或符号。" {
 				t.Fatalf("%s: unexpected message %q", testCase.name, message)
 			}
 			if count := countRows(t, application, `SELECT COUNT(*) FROM users WHERE username=$1`, username); count != 0 {
@@ -307,7 +307,7 @@ func TestPostgreSQLUserRoutesRejectMalformedAndUnknownIDs(t *testing.T) {
 	for _, malformed := range []string{"not-a-uuid", "0123456789abcdef0123456789abcdef", "01234567-89ab-cdef-0123-456789abcdeg"} {
 		patch := application.request(t, http.MethodPatch, "/api/v1/users/"+malformed, disable, &admin, nil)
 		requireAPIError(t, patch, http.StatusBadRequest, "invalid_id")
-		if message := apiErrorMessage(t, patch); message != "用户标识无效" {
+		if message := apiErrorMessage(t, patch); message != "用户标识无效。" {
 			t.Fatalf("unexpected message %q", message)
 		}
 		requireAPIError(t, application.request(t, http.MethodPost, "/api/v1/users/"+malformed+"/sessions/revoke", map[string]any{}, &admin, nil), http.StatusBadRequest, "invalid_id")
@@ -317,7 +317,7 @@ func TestPostgreSQLUserRoutesRejectMalformedAndUnknownIDs(t *testing.T) {
 	unknownID := uuid.New()
 	revoke := application.request(t, http.MethodPost, "/api/v1/users/"+unknownID+"/sessions/revoke", map[string]any{}, &admin, nil)
 	requireAPIError(t, revoke, http.StatusNotFound, "not_found")
-	if message := apiErrorMessage(t, revoke); message != "用户不存在" {
+	if message := apiErrorMessage(t, revoke); message != "用户不存在。" {
 		t.Fatalf("unexpected message %q", message)
 	}
 	requireAPIError(t, application.request(t, http.MethodPatch, "/api/v1/users/"+unknownID, disable, &admin, nil), http.StatusNotFound, "not_found")
@@ -372,7 +372,7 @@ func TestPostgreSQLUnauthenticatedMessageIsRoleNeutral(t *testing.T) {
 	} {
 		response := application.request(t, http.MethodGet, testCase.path, nil, testCase.user, nil)
 		requireAPIError(t, response, http.StatusUnauthorized, "unauthorized")
-		if message := apiErrorMessage(t, response); message != "需要登录" {
+		if message := apiErrorMessage(t, response); message != "请先登录。" {
 			t.Fatalf("%s: message %q names a role or differs from the neutral text", testCase.name, message)
 		}
 	}
@@ -515,7 +515,7 @@ func TestPostgreSQLChangeOwnPasswordRejectsWrongCurrentPassword(t *testing.T) {
 	before := passwordDatabaseState(t, e.application)
 	response := e.change(t, "wrong-current-password", "changed-member-password")
 	requireAPIError(t, response, 403, "current_password_incorrect")
-	if message := apiErrorMessage(t, response); message != "当前密码不正确" {
+	if message := apiErrorMessage(t, response); message != "当前密码不正确。" {
 		t.Fatalf("当前密码错误提示：%q", message)
 	}
 	requirePasswordStateUnchanged(t, e.application, before)

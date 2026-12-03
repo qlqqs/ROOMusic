@@ -173,11 +173,11 @@ describe("播放设备列表的局域网操作", () => {
     const user = userEvent.setup();
     viewDevice("local", { occupant: null });
     const activate = vi.spyOn(engine, "activateDevice").mockRejectedValueOnce(new ApiError({
-      kind: "http", status: 409, code: "device_busy", message: "小林正在使用这台设备", requestId: "busy-test",
+      kind: "http", status: 409, code: "device_busy", message: "小林 正在使用此设备。", requestId: "busy-test",
     })).mockResolvedValueOnce(undefined);
     await user.click(remoteRow(await open(user)));
     expect(activate).toHaveBeenCalledExactlyOnceWith(remoteDeviceId, false);
-    expect(takeoverDialog().textContent).toContain("小林正在使用这台设备");
+    expect(takeoverDialog().textContent).toContain("小林 正在使用此设备。");
     await user.click(within(takeoverDialog()).getByRole("button", { name: "接管" }));
     expect(activate.mock.calls).toEqual([[remoteDeviceId, false], [remoteDeviceId, true]]);
   });

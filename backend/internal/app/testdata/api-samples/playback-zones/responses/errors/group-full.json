@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "group_full",
-      "message": "播放组最多容纳八台设备"
+      "message": "每个播放组最多容纳 8 台设备。请先移除部分设备。"
     },
     "request_id": "sample-request"
   },

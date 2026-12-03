@@ -58,14 +58,14 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
     if (zone === null) return;
     setError(null);
     if (row.occupant !== null) {
-      setTakeover({ row, who: `${row.occupant} 正在使用此设备` });
+      setTakeover({ row, who: `${row.occupant} 正在使用此设备。` });
       return;
     }
     setPending(row.device.deviceId);
     engine.addGroupMember(zone.zoneId, row.device.deviceId, false).catch((failure: unknown) => {
       // 列表刷新前别人刚开始用：改为确认接管。
       const busy = failureOf(failure);
-      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用此设备" });
+      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用此设备。" });
       else setError(failure);
     }).finally(() => setPending(null));
   }
@@ -124,7 +124,7 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
       pending={takeoverPending}
       onCancel={() => setTakeover(null)}
       onConfirm={confirmTakeover}
-    ><p>{takeover?.who}。接管后对方的播放会暂停。</p></ConfirmDialog>
+    ><p>{takeover?.who}接管后对方的播放会暂停。</p></ConfirmDialog>
   </div>;
 }
 

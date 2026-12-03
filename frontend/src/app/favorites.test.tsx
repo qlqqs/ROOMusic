@@ -66,12 +66,12 @@ function setup(initialTracks: FavoriteTrackDTO[] = [first, second], initialAlbum
       const favorited = method === "PUT";
       if (isTrack) {
         const item = initialTracks.find((candidate) => candidate.track.track_id === id);
-        if (item === undefined) return jsonResponse(404, { error: { code: "not_found", message: "曲目不存在" } });
+        if (item === undefined) return jsonResponse(404, { error: { code: "not_found", message: "曲目不存在。" } });
         state.tracks = state.tracks.filter((candidate) => candidate.track.track_id !== id);
         if (favorited) state.tracks.unshift(item);
       } else {
         const item = initialAlbums.find((candidate) => candidate.album.group_id === id);
-        if (item === undefined) return jsonResponse(404, { error: { code: "not_found", message: "专辑不存在" } });
+        if (item === undefined) return jsonResponse(404, { error: { code: "not_found", message: "专辑不存在。" } });
         state.albums = state.albums.filter((candidate) => candidate.album.group_id !== id);
         if (favorited) state.albums.unshift(item);
       }

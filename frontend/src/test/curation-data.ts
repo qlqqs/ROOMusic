@@ -226,7 +226,7 @@ export function respondToSetCurationSource(data: CurationData, id: string, body:
   const enabled = typeof body === "object" && body !== null && typeof (body as { enabled?: unknown }).enabled === "boolean" ? (body as { enabled: boolean }).enabled : undefined;
   if (enabled === undefined) return failure(400, "invalid_input", "请求体无效");
   const index = data.sources.findIndex((source) => source.id === id);
-  if (index < 0) return failure(404, "not_found", "外部源不存在");
+  if (index < 0) return failure(404, "not_found", "外部来源不存在。");
   data.sources[index] = { ...(data.sources[index] as CurationSourceDTO), enabled };
   refreshSources(data);
   return { status: 200, body: data.sources[index] };
@@ -235,10 +235,10 @@ export function respondToSetCurationSource(data: CurationData, id: string, body:
 /** 填写或清除一个源的某一把密钥：key 为 null 时清除；只返回末四位，状态回到“还没用过”。 */
 export function respondToSetCurationSourceKey(data: CurationData, id: string, name: string, key: string | null): ApiResult {
   const index = data.sources.findIndex((source) => source.id === id);
-  if (index < 0) return failure(404, "not_found", "外部源不存在");
+  if (index < 0) return failure(404, "not_found", "外部来源不存在。");
   const source = data.sources[index] as CurationSourceDTO;
   if (source.keys === undefined) return failure(400, "key_not_supported", "这个外部源不需要密钥");
-  if (!source.keys.some((item) => item.name === name)) return failure(404, "not_found", "密钥不存在");
+  if (!source.keys.some((item) => item.name === name)) return failure(404, "not_found", "密钥不存在。");
   if (key !== null && (key.trim() === "" || key.trim().length > 128)) return failure(400, "invalid_input", "密钥无效");
   const trimmed = key?.trim() ?? "";
   const keys = source.keys.map((item) => (item.name === name ? { name, configured: key !== null, last_four: [...trimmed].slice(-4).join(""), status: "unchecked" as const } : item));
@@ -341,7 +341,7 @@ function redoConflict(data: CurationData): ApiResult | null {
   if (run?.state !== "running") return null;
   return {
     status: 409,
-    body: { error: { code: "redo_running", message: "正在全库重扫", details: { run } }, request_id: "sample-request" },
+    body: { error: { code: "redo_running", message: "全库重扫正在进行。请等待当前任务结束。", details: { run } }, request_id: "sample-request" },
   };
 }
 
@@ -360,7 +360,7 @@ export function respondToRequeryAll(data: CurationData, body: unknown): ApiResul
 
 export function respondToRedoJudgements(data: CurationData, body: unknown): ApiResult {
   const mode = typeof body === "object" && body !== null && "mode" in body ? body.mode : undefined;
-  if (mode !== "unsettled" && mode !== "all") return failure(400, "invalid_input", "重判方式无效");
+  if (mode !== "unsettled" && mode !== "all") return failure(400, "invalid_input", "重判方式无效。");
   const conflict = redoConflict(data);
   if (conflict !== null) return conflict;
   const count = data.redo.judgement[mode];
@@ -393,7 +393,7 @@ function batchBody(data: CurationData, batch: CurationData["batches"][number]) {
 function paged<T>(items: readonly T[], query: URLSearchParams): ApiResult | { page: number; pageSize: number; slice: T[] } {
   const page = Number(query.get("page") ?? "1");
   const pageSize = Number(query.get("page_size") ?? "50");
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failure(400, "invalid_pagination", "分页参数无效");
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failure(400, "invalid_pagination", "分页参数无效。");
   const start = (page - 1) * pageSize;
   return { page, pageSize, slice: items.slice(start, start + pageSize) };
 }
@@ -420,7 +420,7 @@ export function seedBatch(data: CurationData, batch: { id: string; openedAt: str
  * 同键重试不会重复撤销）。游标是上一段最后一条的记录 ID。
  */
 export function respondToScopeRevert(data: CurationData, key: string | null, body: unknown): ApiResult {
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
   const request = typeof body === "object" && body !== null ? (body as { scope?: { kind?: unknown; id?: unknown; provider?: unknown; release_id?: unknown }; cursor?: unknown }) : {};
   const scope = request.scope;
   const matches =
@@ -468,7 +468,7 @@ export function respondToRelaxedMatches(data: CurationData, query: URLSearchPara
 
 /** 整批撤销放宽规则匹配的一段：每段至多 revertPageSize 张，游标是上一段最后一张的发行编号；同键换范围回 409。 */
 export function respondToRelaxedRevert(data: CurationData, key: string | null, body: unknown): ApiResult {
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
   const request = typeof body === "object" && body !== null ? (body as { scope?: unknown; cursor?: unknown }) : {};
   const scope = request.scope;
   if (scope !== "all" && scope !== "version_uncertain") return failure(400, "invalid_input", "范围无效");
@@ -492,7 +492,7 @@ export function respondToSuppressions(data: CurationData, query: URLSearchParams
 /** 清除一条标记：封面与歌词的一对一起清除（同一目标、同一操作）。 */
 export function respondToClearSuppression(data: CurationData, id: string): ApiResult {
   const target = data.suppressions.find((item) => item.id === id);
-  if (target === undefined) return failure(404, "not_found", "不再提出标记不存在");
+  if (target === undefined) return failure(404, "not_found", "已忽略的记录不存在。");
   const pair: Record<string, string> = { artwork: "artwork_source", artwork_source: "artwork", lyrics: "lyrics_source", lyrics_source: "lyrics" };
   const partner = pair[target.subject];
   data.suppressions = data.suppressions.filter(
@@ -560,7 +560,7 @@ export function seedException(data: CurationData, patch: Partial<CurationExcepti
 function decide(data: CurationData, id: string, status: "accepted" | "declined"): { decided: CurationExceptionDTO } | { error: ApiResult } {
   const index = data.exceptions.findIndex((item) => item.id === id);
   const current = data.exceptions[index];
-  if (current === undefined) return { error: failure(404, "not_found", "例外不存在") };
+  if (current === undefined) return { error: failure(404, "not_found", "例外不存在。") };
   if (current.status !== "open") return { error: failure(409, "exception_decided", "例外已经有了结论") };
   data.counter += 1;
   const operation = `00000000-0000-4000-e000-${String(data.counter).padStart(12, "0")}`;
@@ -592,7 +592,7 @@ export function respondToCurationConflicts(data: CurationData, search: URLSearch
   const size = Number(search.get("page_size") ?? "20");
   const filters = search.getAll("category");
   const category = CONFLICT_CATEGORIES.find((value) => value === filters[0]);
-  if (filters.length > 1 || (filters.length === 1 && category === undefined)) return failure(400, "invalid_input", "冲突类别无效");
+  if (filters.length > 1 || (filters.length === 1 && category === undefined)) return failure(400, "invalid_input", "冲突类别无效。");
   const states = search.getAll("state");
   const state = states[0] ?? "open";
   if (states.length > 1 || (state !== "open" && state !== "dismissed")) return failure(400, "invalid_input", "冲突处理状态无效");
@@ -702,7 +702,7 @@ function recountCorrections(data: CurationData) {
 export function respondToCorrections(data: CurationData, query: URLSearchParams): ApiResult {
   const filters = query.getAll("state");
   const state = filters[0] ?? "active";
-  if (filters.length > 1 || (state !== "active" && state !== "inactive")) return failure(400, "invalid_input", "模型修正状态无效");
+  if (filters.length > 1 || (state !== "active" && state !== "inactive")) return failure(400, "invalid_input", "模型修正状态无效。");
   const active = data.corrections.items.filter((item) => item.fields.some((entry) => entry.active));
   const inactive = data.corrections.items.filter((item) => item.fields.every((entry) => !entry.active));
   const rows = state === "active" ? active : inactive;
@@ -721,11 +721,11 @@ export function respondToCorrections(data: CurationData, query: URLSearchParams)
 /** 撤销修正：全部，或一张发行的；被撤的字段标为不再生效，每张算一次操作。 */
 export function respondToCorrectionRevert(data: CurationData, key: string | null, body: unknown): ApiResult {
   data.corrections.reverts.push({ key, body });
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
   const request = typeof body === "object" && body !== null ? (body as { scope?: unknown; release_id?: unknown }) : {};
-  if (request.scope !== "all" && !(request.scope === "release" && typeof request.release_id === "string")) return failure(400, "invalid_input", "撤销范围无效");
+  if (request.scope !== "all" && !(request.scope === "release" && typeof request.release_id === "string")) return failure(400, "invalid_input", "撤销范围无效。");
   const targets = data.corrections.items.filter((item) => request.scope === "all" || item.release_id === request.release_id);
-  if (request.scope === "release" && targets.length === 0) return failure(404, "not_found", "发行不存在");
+  if (request.scope === "release" && targets.length === 0) return failure(404, "not_found", "发行不存在。");
   let reverted = 0;
   for (const item of targets) {
     if (!item.fields.some((entry) => entry.active)) continue;
@@ -747,7 +747,7 @@ export function respondToCorrectionRetry(data: CurationData): ApiResult {
 
 /** 手动重填一张发行所在的范围。 */
 export function respondToCorrectionRefill(data: CurationData, releaseId: string): ApiResult {
-  if (!data.corrections.items.some((item) => item.release_id === releaseId)) return failure(404, "not_found", "发行没有可修正的目录范围");
+  if (!data.corrections.items.some((item) => item.release_id === releaseId)) return failure(404, "not_found", "此发行没有可修正的目录。");
   data.corrections.refills.push(releaseId);
   data.corrections.progress = { ...data.corrections.progress, waiting: data.corrections.progress.waiting + 1 };
   return { status: 200, body: { count: 1 } };

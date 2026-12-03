@@ -102,7 +102,7 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
   it("失败后的重试沿用失败模式，两次实际请求的请求体一致", async () => {
     const { api, library } = setup();
     library.startScanFailure = jsonResponse(503, {
-      error: { code: "scan_coordination_unavailable", message: "暂时无法协调扫描任务" },
+      error: { code: "scan_coordination_unavailable", message: "无法协调扫描任务。" },
       request_id: "scan-mode-retry",
     });
     const { history } = renderApp({ path: "/settings/library" });

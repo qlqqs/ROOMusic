@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "scan_running",
-      "message": "曲库正在扫描"
+      "message": "曲库正在扫描。"
     },
     "request_id": "sample-request"
   },

@@ -43,9 +43,9 @@ func requireOriginDecision(t *testing.T, guard *Guard, host, origin string, head
 	if response.Code != http.StatusForbidden || response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("来源错误响应不符：HTTP %d headers=%v", response.Code, response.Header())
 	}
-	message := "请求来源不受信任"
+	message := "请求来源不受信任。"
 	if wantCode == "origin_required" {
-		message = "请求缺少来源校验"
+		message = "无法验证请求来源。"
 	}
 	want := map[string]any{"error": map[string]any{"code": wantCode, "message": message}, "request_id": "origin-unit-test"}
 	var body map[string]any

@@ -260,7 +260,7 @@ func TestPostgreSQLPasswordThrottleAcrossSourcesKeepsSession(t *testing.T) {
 	}
 	response := throttleRequest(t, a, "/api/v1/auth/password", ownPasswordBody(identityTestPassword, identityTestPassword), &user, "192.0.2.11:1", nil)
 	requireTooManyAttempts(t, response, "60")
-	if apiErrorMessage(t, response) != "当前密码输错次数太多，请过几分钟再试" {
+	if apiErrorMessage(t, response) != "当前密码输入错误次数过多。请几分钟后重试。" {
 		t.Fatal("改密码限速提示不符")
 	}
 	requirePasswordStateUnchanged(t, a, before)

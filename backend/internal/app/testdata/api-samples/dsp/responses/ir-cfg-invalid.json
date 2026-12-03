@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "ir_cfg_invalid",
-      "message": "cfg 第 1 行看不懂"
+      "message": "CFG 文件第 1 行的格式无效。"
     },
     "request_id": "sample-request"
   },

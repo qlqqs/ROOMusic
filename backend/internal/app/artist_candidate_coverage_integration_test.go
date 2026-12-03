@@ -187,7 +187,7 @@ func recordExpandedArtistCandidateSamples(t *testing.T, samples *apiSampleRecord
 	before := countRows(t, f.app, `SELECT count(*) FROM operations`)
 	external := f.get("governance/artist-candidates-same-external", artistCandidateURL+"?kind=same_external")
 	item := artistCandidatePage(t, external, "same_external", 1, 50, 1, 1, summary)[0]
-	externalCandidateRow(t, item, artistMediaMBID, a, b, 1, 1, "no_strong_evidence", "两位艺人缺少唯一且一致的 MusicBrainz 对应")
+	externalCandidateRow(t, item, artistMediaMBID, a, b, 1, 1, "no_strong_evidence", "两位艺人没有唯一且一致的 MusicBrainz 对应。")
 	empty := f.get("governance/artist-candidates-same-external-out-of-range", artistCandidateURL+"?kind=same_external&page=2&page_size=1")
 	artistCandidatePage(t, empty, "same_external", 2, 1, 1, 0, summary)
 
@@ -281,7 +281,7 @@ func TestPostgreSQLArtistCandidateExternalLifecycle(t *testing.T) {
 			if pair[1] == c {
 				albumsB = cAlbums
 			}
-			externalCandidateRow(t, rows[i], artistMediaMBID, pair[0], pair[1], 1, albumsB, "no_strong_evidence", "两位艺人缺少唯一且一致的 MusicBrainz 对应")
+			externalCandidateRow(t, rows[i], artistMediaMBID, pair[0], pair[1], 1, albumsB, "no_strong_evidence", "两位艺人没有唯一且一致的 MusicBrainz 对应。")
 		}
 	}
 	ab, ac, bc := [2]string{a, b}, [2]string{a, c}, [2]string{b, c}
@@ -356,14 +356,14 @@ func TestPostgreSQLArtistCandidateExternalMergeEvidence(t *testing.T) {
 	linkArtistMedia(t, f.application, b, f.mbid)
 	_, err := f.writer.MergeArtists(t.Context(), f.mergeRequest(t, a, b))
 	curationCRequireProblem(t, err, 409, "no_strong_evidence")
-	externalCandidateRow(t, row(), f.mbid, a, b, 1, 1, "no_strong_evidence", "两位艺人缺少唯一且一致的 MusicBrainz 对应")
+	externalCandidateRow(t, row(), f.mbid, a, b, 1, 1, "no_strong_evidence", "两位艺人没有唯一且一致的 MusicBrainz 对应。")
 	mustExec(t, f.application, `DELETE FROM external_links WHERE object_type='artist' AND object_id IN ($1,$2)`, a, b)
 	f.seedEvidence(t)
 	externalCandidateRow(t, row(), f.mbid, a, b, 1, 1, "", "")
 	mustExec(t, f.application, `INSERT INTO artist_credits(id,track_id,role,name_id,position,layer)
  SELECT gen_random_uuid(),$1,'track_artist',n.id,2,'scan' FROM artist_names n
  JOIN artist_name_keys k ON k.id=n.key_id WHERE k.initial_artist_id=$2 LIMIT 1`, f.track, f.primary)
-	externalCandidateRow(t, row(), f.mbid, a, b, 1, 1, "no_strong_evidence", "两位艺人曾在同一曲目并列署名")
+	externalCandidateRow(t, row(), f.mbid, a, b, 1, 1, "no_strong_evidence", "两位艺人曾在同一首曲目上并列署名。")
 	mustExec(t, f.application, `DELETE FROM artist_credits WHERE track_id=$1 AND position=2`, f.track)
 
 	mustExec(t, f.application, `INSERT INTO artist_name_keys(id,normalization_version,normalized_key,key_hash,initial_artist_id)
@@ -384,5 +384,5 @@ func TestPostgreSQLArtistCandidateExternalMergeEvidence(t *testing.T) {
 	f.postArtist(t, f.primary, "split", scope)
 	body := getArtistCandidatePage(api, "?kind=same_external")
 	blockedRow := artistSampleItems(t, body, 1)[0]
-	externalCandidateRow(t, blockedRow, f.mbid, a, b, 1, 1, "manual_structure", "这两位艺人已有分开决定")
+	externalCandidateRow(t, blockedRow, f.mbid, a, b, 1, 1, "manual_structure", "两位艺人已标记为分别保留。")
 }

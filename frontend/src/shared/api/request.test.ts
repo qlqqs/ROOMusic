@@ -125,7 +125,7 @@ describe("apiRequest 后端错误", () => {
   });
 
   it("http 失败带着整个 JSON 响应体：错误信封旁边的字段（探测报告）交给调用方自己解码", async () => {
-    const body = { error: { code: "egress_denied", message: "出站地址不允许" }, request_id: "r", probe_result: { models: [] }, probed_at: "2026-01-01T00:00:00Z" };
+    const body = { error: { code: "egress_denied", message: "无法访问此服务地址。" }, request_id: "r", probe_result: { models: [] }, probed_at: "2026-01-01T00:00:00Z" };
     stubFetch(() => jsonResponse(403, body));
     const error = await apiRequest({ method: "POST", path: "/api/v1/me/steward/settings/probe" }, decodeOk).then(
       () => null,
@@ -136,7 +136,7 @@ describe("apiRequest 后端错误", () => {
   });
 
   it("信封的 request_id 为空时回退到客户端请求 ID", async () => {
-    stubFetch(() => jsonResponse(503, { error: { code: "database_unavailable", message: "服务暂不可用" }, request_id: "" }));
+    stubFetch(() => jsonResponse(503, { error: { code: "database_unavailable", message: "服务暂时不可用。" }, request_id: "" }));
     const failure = await failureFrom(apiRequest({ method: "GET", path: "/api/v1/setup/status" }, decodeOk));
     expect(failure.kind === "http" && failure.requestId).toMatch(/^web-[0-9a-f]{16}$/);
   });
@@ -220,7 +220,7 @@ describe("apiRequest 网络失败与取消", () => {
 
 describe("apiRequest 与会话边界", () => {
   const unauthorized = () =>
-    jsonResponse(401, { error: { code: "unauthorized", message: "需要登录" }, request_id: "r" });
+    jsonResponse(401, { error: { code: "unauthorized", message: "请先登录。" }, request_id: "r" });
 
   it("受保护请求得到 401 unauthorized 时，带上请求发出时的代次通知会话边界", async () => {
     let generation = 3;
@@ -249,7 +249,7 @@ describe("apiRequest 与会话边界", () => {
     const onUnauthorized = vi.fn();
     setSessionBoundary({ currentGeneration: () => 1, onUnauthorized });
     stubFetch(() =>
-      jsonResponse(401, { error: { code: "invalid_credentials", message: "用户名或密码错误" }, request_id: "r" }),
+      jsonResponse(401, { error: { code: "invalid_credentials", message: "用户名或密码错误。" }, request_id: "r" }),
     );
     await failureFrom(apiRequest({ method: "POST", path: "/api/v1/auth/login", body: {} }, decodeOk));
     expect(onUnauthorized).not.toHaveBeenCalled();
@@ -258,7 +258,7 @@ describe("apiRequest 与会话边界", () => {
   it("403 与其他状态不通知会话边界", async () => {
     const onUnauthorized = vi.fn();
     setSessionBoundary({ currentGeneration: () => 1, onUnauthorized });
-    stubFetch(() => jsonResponse(403, { error: { code: "forbidden", message: "需要管理员权限" }, request_id: "r" }));
+    stubFetch(() => jsonResponse(403, { error: { code: "forbidden", message: "此操作需要管理员权限。" }, request_id: "r" }));
     await failureFrom(apiRequest({ method: "GET", path: "/api/v1/users" }, decodeOk));
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
@@ -341,7 +341,7 @@ describe.each([
 
   it("收到后端 JSON 503 错误信封时归为 http 并上报 ok", async () => {
     stubFetch(() => jsonResponse(503, {
-      error: { code: "database_unavailable", message: "服务暂不可用" }, request_id: "backend-503",
+      error: { code: "database_unavailable", message: "服务暂时不可用。" }, request_id: "backend-503",
     }));
     const report = vi.fn();
     setConnectionReporter(report);

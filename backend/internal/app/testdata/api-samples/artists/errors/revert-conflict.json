@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "revert_conflict",
-      "message": "这位艺人之后又有修改，不能撤销这一条"
+      "message": "此艺人已有后续修改，无法撤销此次操作。"
     },
     "request_id": "sample-request"
   },

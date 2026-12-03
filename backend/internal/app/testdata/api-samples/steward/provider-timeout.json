@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "provider_timeout",
-      "message": "模型端点请求超时"
+      "message": "模型服务请求超时。"
     },
     "probe_result": {
       "failures": [

@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_revertible",
-      "message": "艺人拆分不能撤销，需要时可以再合并"
+      "message": "无法撤销艺人拆分。如有需要，可重新合并。"
     },
     "request_id": "sample-request"
   },

@@ -225,7 +225,7 @@ describe("设置 › Agent › 模型", () => {
     state.probeResponse = sampleResponse("steward/provider-unreachable");
     await userEvent.click(await screen.findByRole("button", { name: "检测" }));
     expect(await screen.findByText("检测未通过，原设置保持不变")).toBeTruthy();
-    expect(screen.getByText("模型端点认证失败，请检查密钥。")).toBeTruthy();
+    expect(screen.getByText("无法通过模型服务认证。请检查密钥。")).toBeTruthy();
     const result = within(screen.getByRole("region", { name: "检测结果" }));
     expect(result.getByText("本次检测结果（未保存）")).toBeTruthy();
     expect(result.getByRole("list", { name: "未通过的步骤" }).textContent).toBe(

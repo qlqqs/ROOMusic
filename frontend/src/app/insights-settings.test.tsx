@@ -25,7 +25,7 @@ function setup({ current = "curator", status = {} }: { current?: "curator" | "li
   let state = { ...(sampleBody("insights/status") as Status), ...status };
   api.on("GET", statusPath, () => jsonResponse(200, state));
   api.on("PUT", statusPath, ({ body }) => {
-    if (state.forced_off) return jsonResponse(409, { error: { code: "insights_forced_off", message: "部署配置已关闭匿名统计" }, request_id: "r" });
+    if (state.forced_off) return jsonResponse(409, { error: { code: "insights_forced_off", message: "匿名统计已在部署设置中停用。" }, request_id: "r" });
     state = { ...state, enabled: enabledBody(body).enabled };
     return jsonResponse(200, state);
   });
@@ -163,7 +163,7 @@ describe("设置 › 关于", () => {
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
     const api = renderAbout();
     api.on("GET", diagnosticsPath, () => jsonResponse(503, {
-      error: { code: "diagnostics_unavailable", message: "暂时无法读取诊断信息" },
+      error: { code: "diagnostics_unavailable", message: "暂时无法加载诊断信息。" },
       request_id: "sample-request",
     }));
     await user.click(await screen.findByRole("button", { name: "复制诊断信息" }));
@@ -188,7 +188,7 @@ describe("设置 › 关于", () => {
 
     // 剪贴板替身没有消费 Blob Promise，泄漏的拒绝会由 Vitest 报错。
     response.resolve(jsonResponse(503, {
-      error: { code: "diagnostics_unavailable", message: "暂时无法读取诊断信息" },
+      error: { code: "diagnostics_unavailable", message: "暂时无法加载诊断信息。" },
       request_id: "sample-request",
     }));
     expect((await screen.findByRole("alert")).textContent).toContain("无法获取诊断信息");

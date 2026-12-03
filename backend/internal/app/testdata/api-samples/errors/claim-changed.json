@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "claim_changed",
-      "message": "两个版本的状态在预览之后变了，请重新查看预览"
+      "message": "两项发行的状态已在预览后变化。请重新预览。"
     },
     "request_id": "sample-request"
   },

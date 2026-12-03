@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "item_stale",
-      "message": "匹配结论已变化"
+      "message": "匹配结论已变化。"
     },
     "request_id": "sample-request"
   },

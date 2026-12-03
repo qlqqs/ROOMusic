@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "peq_preset_limit",
-      "message": "预设数量已达上限"
+      "message": "最多保存 200 个预设。请先删除部分预设。"
     },
     "request_id": "sample-request"
   },

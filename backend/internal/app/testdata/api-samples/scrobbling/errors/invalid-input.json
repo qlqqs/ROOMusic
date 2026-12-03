@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_input",
-      "message": "听歌同步参数无效"
+      "message": "听歌同步参数无效。"
     },
     "request_id": "sample-request"
   },

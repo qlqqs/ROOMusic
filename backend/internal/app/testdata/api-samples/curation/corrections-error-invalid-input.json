@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_input",
-      "message": "请选择全部或指定一张发行"
+      "message": "请选择全部发行或指定一项发行。"
     },
     "request_id": "sample-request"
   },

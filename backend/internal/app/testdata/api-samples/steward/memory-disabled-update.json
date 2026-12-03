@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "steward_disabled",
-      "message": "管理员已关闭成员使用管家"
+      "message": "管理员已停用成员的管家功能。"
     },
     "request_id": "sample-request"
   },

@@ -158,7 +158,7 @@ describe("系统备份：提示与写入失败", () => {
     const user = userEvent.setup();
     render();
     await ready();
-    api.on("POST", path, () => jsonResponse(409, { error: { code: "backup_busy", message: "另一份备份正在进行，稍后再试" }, request_id: "busy-request-id" }));
+    api.on("POST", path, () => jsonResponse(409, { error: { code: "backup_busy", message: "已有备份正在进行。请稍后重试。" }, request_id: "busy-request-id" }));
     await user.click(screen.getByRole("button", { name: "立即备份" }));
     const message = await screen.findByText("另一个备份正在进行，请稍后重试。");
     expect(message.closest('[role="status"]')).not.toBeNull();
@@ -278,7 +278,7 @@ describe("设置 › 备份：单份删除", () => {
     if (file === undefined) throw new Error("缺少种子备份");
     api.on("DELETE", `${path}/${file.name}`, () => {
       data.backups = data.backups.filter((candidate) => candidate.name !== file.name);
-      return jsonResponse(404, { error: { code: "backup_not_found", message: "备份不存在" }, request_id: "already-missing" });
+      return jsonResponse(404, { error: { code: "backup_not_found", message: "备份不存在。" }, request_id: "already-missing" });
     });
     const user = userEvent.setup();
     render();
@@ -775,7 +775,7 @@ describe("设置 › 备份：异步状态与规则同步", () => {
     const { api, data } = setup();
     let fail = true;
     api.on("POST", deletionPath, (request) => fail
-      ? jsonResponse(503, { error: { code: "backup_directory_not_writable", message: "备份目录不能写入" }, request_id: "batch-failed" })
+      ? jsonResponse(503, { error: { code: "backup_directory_not_writable", message: "无法写入备份目录。" }, request_id: "batch-failed" })
       : systemAnswer(data, "POST", deletionPath, request.body));
     const names = data.backups.map((file) => file.name);
     const user = userEvent.setup();

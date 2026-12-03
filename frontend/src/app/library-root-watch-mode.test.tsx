@@ -100,7 +100,7 @@ describe("音乐目录的监听方式", () => {
     const { api } = setup();
     let fail = true;
     api.on("PUT", intervalPath, (request) => fail
-      ? jsonResponse(503, { error: { code: "database_unavailable", message: "服务暂不可用" }, request_id: "scan-interval-retry" })
+      ? jsonResponse(503, { error: { code: "database_unavailable", message: "服务暂时不可用。" }, request_id: "scan-interval-retry" })
       : jsonResponse(200, request.body));
 
     await user.click(await screen.findByRole("button", { name: hourlyLabel }));

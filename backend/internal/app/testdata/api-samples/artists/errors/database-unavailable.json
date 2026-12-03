@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "database_unavailable",
-      "message": "暂时无法读取艺人信息"
+      "message": "暂时无法加载艺人信息。"
     },
     "request_id": "sample-request"
   },

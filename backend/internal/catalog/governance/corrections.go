@@ -123,21 +123,21 @@ func parseCorrectionChange(field catalog.CorrectableField, item RawCorrectionCha
 	switch item.Mode {
 	case catalog.CorrectionClear:
 		if hasValue {
-			return CorrectionChange{}, invalidCorrection("清除%s 的修正时，请勿填写内容。", field.Label)
+			return CorrectionChange{}, invalidCorrection("清除%s的修正时，请勿填写内容。", field.Label)
 		}
 		return CorrectionChange{Mode: catalog.CorrectionClear}, nil
 	case catalog.CorrectionNull:
 		if field.Required {
-			return CorrectionChange{}, invalidCorrection("%s 不能留空。", field.Label)
+			return CorrectionChange{}, invalidCorrection("%s不能留空。", field.Label)
 		}
 		if hasValue {
-			return CorrectionChange{}, invalidCorrection("将%s 留空时，请勿填写内容。", field.Label)
+			return CorrectionChange{}, invalidCorrection("将%s留空时，请勿填写内容。", field.Label)
 		}
 		return CorrectionChange{Mode: catalog.CorrectionNull}, nil
 	case catalog.CorrectionSet:
 		if !hasValue {
 			if field.IsList {
-				return CorrectionChange{}, invalidCorrection("%s 必须是文本列表。", field.Label)
+				return CorrectionChange{}, invalidCorrection("%s必须是文本列表。", field.Label)
 			}
 			return CorrectionChange{}, invalidCorrection("请填写%s，或选择留空。", field.Label)
 		}
@@ -158,7 +158,7 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 	if field.Name == "album_type" || field.Name == "album_types" {
 		var values []string
 		if err := json.Unmarshal(raw, &values); err != nil {
-			return CorrectionChange{}, invalidCorrection("%s 必须是文本列表。", field.Label)
+			return CorrectionChange{}, invalidCorrection("%s必须是文本列表。", field.Label)
 		}
 		types, valid := catalog.NormalizeAlbumTypes(values)
 		if !valid || len(types) == 0 {
@@ -172,7 +172,7 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 	if field.Declaration.Editable {
 		value, valid := field.Declaration.ManualValue(raw)
 		if !valid {
-			return CorrectionChange{}, invalidCorrection("%s 的格式无效。", field.Label)
+			return CorrectionChange{}, invalidCorrection("%s的格式无效。", field.Label)
 		}
 		if field.Declaration.Kind != fieldresolve.Text || field.Name == "lyrics" {
 			return CorrectionChange{Mode: catalog.CorrectionSet, Value: value}, nil
@@ -181,7 +181,7 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 	}
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
-		return CorrectionChange{}, invalidCorrection("%s 必须是文本。", field.Label)
+		return CorrectionChange{}, invalidCorrection("%s必须是文本。", field.Label)
 	}
 	text, err := normalizeCorrectionText(field, text)
 	if err != nil {
@@ -197,9 +197,9 @@ func normalizeCorrectionText(field catalog.CorrectableField, text string) (strin
 	text = metadata.NormalizeValue(text)
 	switch {
 	case !utf8.ValidString(text) || strings.IndexFunc(text, unicode.IsControl) >= 0:
-		return "", invalidCorrection("%s 含有不允许的字符。", field.Label)
+		return "", invalidCorrection("%s含有不允许的字符。", field.Label)
 	case len(text) > maxCorrectionTextBytes:
-		return "", invalidCorrection("%s 超过 %d 字节。", field.Label, maxCorrectionTextBytes)
+		return "", invalidCorrection("%s超过 %d 字节。", field.Label, maxCorrectionTextBytes)
 	}
 	return text, nil
 }

@@ -360,7 +360,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     if (path === "/api/v1/system/version" || path === "/api/v1/system/backups" || (method !== "GET" && path.startsWith("/api/v1/system/backups/"))) {
       if (method !== "GET") {
         const origin = headers.origin ?? null;
-        if (origin === null) return json({ error: { code: "origin_required", message: "请求缺少来源校验" }, request_id: "sample-request" }, 403);
+        if (origin === null) return json({ error: { code: "origin_required", message: "无法验证请求来源。" }, request_id: "sample-request" }, 403);
         if (origin !== requestOrigin) return sample("errors/origin-forbidden");
       }
       return guarded(method, path, true, () =>
@@ -517,7 +517,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         const restoring = rootChange[1] !== undefined;
         const index = mock.roots.findIndex((candidate) => candidate.id === idIn(path, "library-roots"));
         const root = mock.roots[index];
-        if (root === undefined) return notFound("目录不存在");
+        if (root === undefined) return notFound("目录不存在。");
         const { expected_revision: expected } = body as { expected_revision: number };
         if (root.revision !== expected || root.status !== (restoring ? "disabled" : "active")) return sample("errors/revision-conflict");
         const updated: RootListItemDTO = { ...root, status: restoring ? "active" : "disabled", revision: root.revision + 1, updated_at: now(), scan_watch_mode: null };
@@ -757,7 +757,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     if (artwork !== null && request.method() === "GET") {
       const resourceId = decodeURIComponent(artwork[1] ?? "");
       if (viewer() === null || mock.brokenArtworks.has(resourceId)) {
-        const failed = viewer() === null ? sample("errors/unauthorized") : notFound("封面不存在");
+        const failed = viewer() === null ? sample("errors/unauthorized") : notFound("封面不存在。");
         if (failed !== "abort") await route.fulfill({ status: failed.status, contentType: "application/json", body: JSON.stringify(failed.body) });
         return;
       }

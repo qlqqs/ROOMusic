@@ -76,8 +76,8 @@ func TestParseCorrectionChanges(t *testing.T) {
 		}
 		if failure != nil {
 			wantMessage := map[string]string{
-				"control character":        "流派含有不允许的字符",
-				"text over the byte limit": "流派超过 4096 字节",
+				"control character":        "流派含有不允许的字符。",
+				"text over the byte limit": "流派超过 4096 字节。",
 			}[name]
 			if wantMessage != "" && failure.Message != wantMessage {
 				t.Errorf("%s: message = %q, want %q", name, failure.Message, wantMessage)

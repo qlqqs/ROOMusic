@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "not_found",
-      "message": "接口不存在"
+      "message": "请求的功能不存在。"
     },
     "request_id": "sample-request"
   },

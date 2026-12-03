@@ -39,7 +39,7 @@ it("同一外部艺人：写明没有自动合并的原因；忽略带外部编�
   expect(await tabs.findByRole("link", { name: "同一外部艺人，1 条", current: "page" })).toBeTruthy();
   expect(tabs.getByRole("link", { name: "身份建议，3 条" })).toBeTruthy();
   expect(screen.queryByRole("navigation", { name: "候选状态" })).toBeNull();
-  expect(await screen.findByText("没有自动合并：两位艺人缺少唯一且一致的 MusicBrainz 对应")).toBeTruthy();
+  expect(await screen.findByText("没有自动合并：两位艺人没有唯一且一致的 MusicBrainz 对应。")).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "忽略“潮岸合奏”和“山径独奏”" }));
   expect(await screen.findByText("已忽略，这两位艺人不再列出")).toBeTruthy();

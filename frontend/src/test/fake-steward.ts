@@ -534,14 +534,14 @@ export function installStewardApi(api: FakeApi, initial: Partial<StewardFake> = 
     const conversation = find(match?.[1] ?? "");
     const planId = match?.[2] ?? "";
     const plan = state.plans.find((item) => item.plan_id === planId && item.conversation_id === conversation?.id);
-    if (conversation === undefined || plan === undefined || plan.status !== "pending") return failureOf(404, "plan_not_found", "方案不存在或已处理");
+    if (conversation === undefined || plan === undefined || plan.status !== "pending") return failureOf(404, "plan_not_found", "方案不存在或已处理。");
     if (Date.parse(plan.expires_at) <= Date.now()) {
       plan.status = "expired";
-      return failureOf(409, "plan_expired", "方案已过期");
+      return failureOf(409, "plan_expired", "方案已过期。");
     }
     const body = request.body;
     if (!isRecord(body) || Object.keys(body).some((key) => !["digest", "accepted_item_ids", "auto_approve_tools"].includes(key))) return failureOf(400, "invalid_request", "请求体不合格");
-    if (body["digest"] !== plan.digest) return failureOf(409, "plan_digest_mismatch", "方案内容已变化");
+    if (body["digest"] !== plan.digest) return failureOf(409, "plan_digest_mismatch", "方案内容已变化。");
     if (conversation.status === "running") return sampleResponse("steward/conversation-busy");
     // 审查已经处理（批准执行或拒绝）的项不能再确认（C7）。
     const itemIds = plan.items.filter((item) => plan.reviewed?.[item.id] === undefined).map((item) => item.id);
@@ -582,10 +582,10 @@ export function installStewardApi(api: FakeApi, initial: Partial<StewardFake> = 
     const conversation = find(match?.[1] ?? "");
     const planId = match?.[2] ?? "";
     const plan = state.plans.find((item) => item.plan_id === planId && item.conversation_id === conversation?.id);
-    if (conversation === undefined || plan === undefined || plan.status !== "pending") return failureOf(404, "plan_not_found", "方案不存在或已处理");
+    if (conversation === undefined || plan === undefined || plan.status !== "pending") return failureOf(404, "plan_not_found", "方案不存在或已处理。");
     if (Date.parse(plan.expires_at) <= Date.now()) {
       plan.status = "expired";
-      return failureOf(409, "plan_expired", "方案已过期");
+      return failureOf(409, "plan_expired", "方案已过期。");
     }
     if (conversation.mode !== "steward") return failureOf(409, "review_not_applicable", "当前模式不使用审查");
     if (conversation.status === "running") return sampleResponse("steward/conversation-busy");
@@ -686,7 +686,7 @@ export function installStewardApi(api: FakeApi, initial: Partial<StewardFake> = 
     const refused = denied();
     if (refused !== null) return refused;
     const memory = state.memories.find((item) => item.id === idOf(request, memoryPath));
-    if (memory === undefined) return failureOf(404, "not_found", "记忆不存在");
+    if (memory === undefined) return failureOf(404, "not_found", "记忆不存在。");
     const content = memoryContentOf(request.body);
     if (content === null) return failureOf(400, "invalid_input", "内容为空或超长");
     memoryCounter += 1;
@@ -695,7 +695,7 @@ export function installStewardApi(api: FakeApi, initial: Partial<StewardFake> = 
   });
   api.on("DELETE", memoryPath, (request) => {
     const id = idOf(request, memoryPath);
-    if (!state.memories.some((item) => item.id === id)) return failureOf(404, "not_found", "记忆不存在");
+    if (!state.memories.some((item) => item.id === id)) return failureOf(404, "not_found", "记忆不存在。");
     state.memories = state.memories.filter((item) => item.id !== id);
     return new Response(null, { status: 204 });
   });

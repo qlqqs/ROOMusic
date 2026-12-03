@@ -92,16 +92,16 @@ export function respondToGroupList(groups: readonly ReleaseGroupSummaryDTO[], qu
   const page = Number(query.get("page") ?? "1");
   const pageSize = Number(query.get("page_size") ?? "50");
   if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
-    return failure(400, "invalid_pagination", "分页参数无效");
+    return failure(400, "invalid_pagination", "分页参数无效。");
   }
   const sort = query.get("sort");
   if (query.getAll("sort").length > 1 || (sort !== null && sort !== "title" && sort !== "added_at_desc")) {
-    return failure(400, "invalid_sort", "排序参数无效");
+    return failure(400, "invalid_sort", "排序参数无效。");
   }
   const search = query.get("q");
-  if (search !== null && (search.trim() === "" || utf8Length(search) > 200)) return failure(400, "invalid_query", "搜索条件无效");
+  if (search !== null && (search.trim() === "" || utf8Length(search) > 200)) return failure(400, "invalid_query", "搜索条件无效。");
   const attention = query.get("attention");
-  if (attention !== null && attention !== "required") return failure(400, "invalid_attention", "检查筛选条件无效");
+  if (attention !== null && attention !== "required") return failure(400, "invalid_attention", "检查筛选条件无效。");
 
   const needle = search?.toLowerCase();
   const ordered = sort === "added_at_desc" ? [...groups].sort(compareAddedGroups) : groups;
@@ -311,19 +311,19 @@ export function releaseDetailFor(data: CatalogData, id: string): ReleaseDetailDT
 /** GET /release-groups/{id}：不存在返回 404。 */
 export function respondToGroupDetail(data: CatalogData, id: string): ApiResult {
   const group = groupDetailFor(data, id);
-  return group === undefined ? failure(404, "not_found", "发行组不存在") : { status: 200, body: group };
+  return group === undefined ? failure(404, "not_found", "发行组不存在。") : { status: 200, body: group };
 }
 
 /** GET /releases/{id}：不存在或已被隐藏返回 404。 */
 export function respondToReleaseDetail(data: CatalogData, id: string): ApiResult {
   const release = releaseDetailFor(data, id);
-  return release === undefined ? failure(404, "not_found", "发行版本不存在") : { status: 200, body: release };
+  return release === undefined ? failure(404, "not_found", "发行不存在。") : { status: 200, body: release };
 }
 
 /** GET /releases/{id}/evidence：版本不存在或已被隐藏返回 404；调用方负责管理员鉴权（403）。 */
 export function respondToReleaseEvidence(data: CatalogData, id: string): ApiResult {
   const release = releaseDetailFor(data, id);
-  if (release === undefined) return failure(404, "not_found", "发行版本不存在");
+  if (release === undefined) return failure(404, "not_found", "发行不存在。");
   return { status: 200, body: data.evidence.get(id) ?? releaseEvidenceOf(release) };
 }
 
@@ -375,12 +375,12 @@ function comparedReleaseOf(detail: ReleaseDetailDTO): ComparedReleaseDTO {
  */
 export function respondToGroupComparison(data: CatalogData, id: string): ApiResult {
   const group = groupDetailFor(data, id);
-  if (group === undefined) return failure(404, "not_found", "发行组不存在");
+  if (group === undefined) return failure(404, "not_found", "发行组不存在。");
   const releases = group.releases.flatMap((member) => {
     const detail = releaseDetailFor(data, member.id);
     return detail === undefined ? [] : [comparedReleaseOf(detail)];
   });
-  if (releases.length === 0) return failure(404, "not_found", "发行组不存在");
+  if (releases.length === 0) return failure(404, "not_found", "发行组不存在。");
   const first = releases[0];
   const comparison: ReleaseComparisonDTO = {
     group_id: group.id,

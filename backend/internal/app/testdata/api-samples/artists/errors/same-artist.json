@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "same_artist",
-      "message": "不能合并同一位艺人"
+      "message": "不能合并同一位艺人。"
     },
     "request_id": "sample-request"
   },

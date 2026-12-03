@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "alias_not_found",
-      "message": "这位艺人没有该手动别名"
+      "message": "此艺人没有此手动添加的别名。"
     },
     "request_id": "sample-request"
   },

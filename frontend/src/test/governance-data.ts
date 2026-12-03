@@ -360,7 +360,7 @@ function syncRelease(data: GovernanceData, releaseId: string): void {
 function replayOrConflict(data: GovernanceData, key: string, fingerprint: string): ApiResult | null {
   const recorded = data.idempotency.get(key);
   if (recorded === undefined) return null;
-  return recorded.fingerprint === fingerprint ? recorded.result : failure(409, "idempotency_conflict", "幂等键已用于其他请求");
+  return recorded.fingerprint === fingerprint ? recorded.result : failure(409, "idempotency_conflict", "此请求标识已用于其他操作。");
 }
 
 function remember(data: GovernanceData, key: string, fingerprint: string, result: ApiResult): ApiResult {
@@ -389,7 +389,7 @@ function nextOperation(data: GovernanceData, type: OperationType, target: Operat
 
 export function respondToCorrections(data: GovernanceData, releaseId: string): ApiResult {
   const state = stateOf(data, releaseId);
-  return state === undefined ? failure(404, "not_found", "发行版本不存在") : { status: 200, body: stateDTO(releaseId, state) };
+  return state === undefined ? failure(404, "not_found", "发行不存在。") : { status: 200, body: stateDTO(releaseId, state) };
 }
 
 type RawChange = { mode?: unknown; value?: unknown };
@@ -409,20 +409,20 @@ const sameIntent = (a: Intent, b: Intent) =>
 
 export function respondToCorrect(data: GovernanceData, releaseId: string, key: string | null, body: unknown): ApiResult {
   const { expected_revision: expectedRevision, changes = {} } = (body ?? {}) as RawCorrectionBody;
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
-  if (typeof expectedRevision !== "number" || expectedRevision < 1) return failure(400, "invalid_input", "版本号无效");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
+  if (typeof expectedRevision !== "number" || expectedRevision < 1) return failure(400, "invalid_input", "版本号无效。");
   const fingerprint = JSON.stringify({ type: "correct", releaseId, expectedRevision, changes });
   const replay = replayOrConflict(data, key, fingerprint);
   if (replay !== null) return replay;
   const state = stateOf(data, releaseId);
-  if (state === undefined) return failure(404, "not_found", "发行版本不存在");
-  if (state.revision !== expectedRevision) return failure(409, "revision_conflict", "这张专辑刚被修改过，请刷新后再试");
+  if (state === undefined) return failure(404, "not_found", "发行不存在。");
+  if (state.revision !== expectedRevision) return failure(409, "revision_conflict", "此专辑已更新。请刷新后重试。");
 
   const next: Record<CorrectableField, Intent> = { ...state.corrections };
   const changed: CorrectableField[] = [];
   for (const [name, change] of Object.entries(changes)) {
     const field = CORRECTABLE_FIELDS.find((candidate) => candidate === name);
-    if (field === undefined) return failure(400, "invalid_correction", "不能修正这个字段");
+    if (field === undefined) return failure(400, "invalid_correction", "无法修正此项信息。");
     const wanted = intentOf(change);
     if (wanted === "invalid") return failure(400, "invalid_correction", "修改方式无效");
     if (wanted?.mode === "null" && (field === "title" || field === "album_artist")) return failure(400, "invalid_correction", `${field === "title" ? "标题" : "专辑艺人"}不能留空`);
@@ -431,7 +431,7 @@ export function respondToCorrect(data: GovernanceData, releaseId: string, key: s
       changed.push(field);
     }
   }
-  if (changed.length === 0) return failure(400, "no_changes", "没有需要修改的内容");
+  if (changed.length === 0) return failure(400, "no_changes", "没有可修改的内容。");
 
   const before = { ...state.corrections };
   const beforeEffective = Object.fromEntries(changed.map((field) => [field, effectiveOf(state, field)])) as Record<string, Scalar>;
@@ -492,12 +492,12 @@ function applyAdoptedNames(release: ReleaseDetailDTO, names: readonly MusicBrain
 
 /** 先校验整批写法的依据与修订号，再按目标生成可撤销的修改记录。 */
 export function respondToAdoptNames(data: GovernanceData, releaseId: string, key: string | null, body: unknown, batch: boolean): ApiResult {
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
   const fingerprint = JSON.stringify({ releaseId, body, batch });
   const replay = replayOrConflict(data, key, fingerprint);
   if (replay !== null) return replay;
   const release = releaseDetailFor(data.catalog, releaseId);
-  if (release === undefined) return failure(404, "not_found", "发行版本不存在");
+  if (release === undefined) return failure(404, "not_found", "发行不存在。");
   const items = batch ? (body as { items?: NameRequest[] } | null)?.items : [body as NameRequest];
   if (!Array.isArray(items) || items.length < 1) return loadApiSample("errors/adopt-names-empty");
   if (items.length > 500) return loadApiSample("errors/adopt-names-limit");
@@ -576,16 +576,16 @@ function moveRelease(data: GovernanceData, releaseId: string, target: string): {
 
 export function respondToGroupChange(data: GovernanceData, releaseId: string, key: string | null, body: unknown): ApiResult {
   const { expected_revision: expectedRevision, action, group_id: groupId } = (body ?? {}) as RawGroupBody;
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
-  if (typeof expectedRevision !== "number" || expectedRevision < 1) return failure(400, "invalid_input", "版本号无效");
-  if (action !== "join" && action !== "detach") return failure(400, "invalid_input", "归组动作无效");
-  if (action === "join" && typeof groupId !== "string") return failure(400, "invalid_input", "目标专辑标识无效");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
+  if (typeof expectedRevision !== "number" || expectedRevision < 1) return failure(400, "invalid_input", "版本号无效。");
+  if (action !== "join" && action !== "detach") return failure(400, "invalid_input", "归组动作无效。");
+  if (action === "join" && typeof groupId !== "string") return failure(400, "invalid_input", "目标专辑标识无效。");
   const fingerprint = JSON.stringify({ type: "group", releaseId, expectedRevision, action, groupId: groupId ?? null });
   const replay = replayOrConflict(data, key, fingerprint);
   if (replay !== null) return replay;
   const state = stateOf(data, releaseId);
-  if (state === undefined) return failure(404, "not_found", "发行版本不存在");
-  if (state.revision !== expectedRevision) return failure(409, "revision_conflict", "这张专辑刚被修改过，请刷新后再试");
+  if (state === undefined) return failure(404, "not_found", "发行不存在。");
+  if (state.revision !== expectedRevision) return failure(409, "revision_conflict", "此专辑已更新。请刷新后重试。");
 
   const { catalog } = data;
   const current = groupIdOf(catalog, releaseId) as string;
@@ -595,11 +595,11 @@ export function respondToGroupChange(data: GovernanceData, releaseId: string, ke
   let target: string;
   if (action === "join") {
     target = groupId as string;
-    if (target === current) return failure(409, "same_group", "这个版本已经在这张专辑里");
-    if (membersOf(catalog, target).length === 0) return failure(404, "group_not_found", "目标专辑不存在");
+    if (target === current) return failure(409, "same_group", "此发行已在此专辑中。");
+    if (membersOf(catalog, target).length === 0) return failure(404, "group_not_found", "目标专辑不存在。");
     toTitle = titleOfGroup(catalog, target);
   } else {
-    if (others(current).length === 0) return failure(409, "already_alone", "这个版本已经是独立专辑");
+    if (others(current).length === 0) return failure(409, "already_alone", "此发行已是独立专辑。");
     target = "new";
     toTitle = state.corrections.title === null ? String(state.scan.title) : String(effectiveOf(state, "title"));
   }
@@ -645,20 +645,20 @@ const albumTitleOf = (catalog: CatalogData, groupId: string): string => groupDet
  */
 export function respondToGroupDefault(data: GovernanceData, groupId: string, key: string | null, body: unknown): ApiResult {
   const raw = (body ?? {}) as RawDefaultBody;
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
-  if (typeof raw.expected_revision !== "number" || raw.expected_revision < 1) return failure(400, "invalid_input", "版本号无效");
-  if (raw.release_id !== null && typeof raw.release_id !== "string") return failure(400, "invalid_input", "默认版本需要是版本标识（UUID），或 null（改回自动选择）");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
+  if (typeof raw.expected_revision !== "number" || raw.expected_revision < 1) return failure(400, "invalid_input", "版本号无效。");
+  if (raw.release_id !== null && typeof raw.release_id !== "string") return failure(400, "invalid_input", "请选择有效的默认发行，或恢复自动选择。");
   const target = raw.release_id;
   const fingerprint = JSON.stringify({ type: "default", groupId, expectedRevision: raw.expected_revision, target });
   const replay = replayOrConflict(data, key, fingerprint);
   if (replay !== null) return replay;
   const { catalog } = data;
-  if (groupDetailFor(catalog, groupId) === undefined) return failure(404, "not_found", "发行组不存在");
+  if (groupDetailFor(catalog, groupId) === undefined) return failure(404, "not_found", "发行组不存在。");
   const state = groupStateOf(data, groupId);
-  if (state.revision !== raw.expected_revision) return failure(409, "revision_conflict", "这张专辑刚被修改过，请刷新后再试");
+  if (state.revision !== raw.expected_revision) return failure(409, "revision_conflict", "此专辑已更新。请刷新后重试。");
   const members = membersOf(catalog, groupId);
-  if (target !== null && !members.some((member) => member.id === target)) return failure(409, "not_in_group", "这个版本不在这张专辑里，或现在不可见");
-  if (target === state.defaultReleaseId) return failure(400, "no_changes", "没有需要修改的内容");
+  if (target !== null && !members.some((member) => member.id === target)) return failure(409, "not_in_group", "此发行不属于此专辑，或当前不可见。");
+  if (target === state.defaultReleaseId) return failure(400, "no_changes", "没有可修改的内容。");
 
   const previous = state.defaultReleaseId;
   const titleBefore = albumTitleOf(catalog, groupId);
@@ -783,7 +783,7 @@ function summarizeOperationFields(records: readonly OperationRecord[]): Operatio
 /** 版本与所在专辑的记录按批次合并，无批号的各自成组。 */
 export function respondToOperationGroups(data: GovernanceData, query: URLSearchParams): ApiResult {
   const limit = Number(query.get("limit") ?? 8);
-  if (query.getAll("limit").length > 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) return failure(400, "invalid_input", "limit 必须为 1 至 50");
+  if (query.getAll("limit").length > 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) return failure(400, "invalid_input", "每页须为 1 至 50 条。");
   const groups = new Map<string, OperationRecord[]>();
   for (const record of operationsForAlbum(data, query).reverse()) {
     const key = record.batchId ?? record.id;
@@ -822,7 +822,7 @@ export function respondToOperationGroups(data: GovernanceData, query: URLSearchP
 export function respondToOperations(data: GovernanceData, query: URLSearchParams): ApiResult {
   const page = Number(query.get("page") ?? "1");
   const pageSize = Number(query.get("page_size") ?? "50");
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failure(400, "invalid_pagination", "分页参数无效");
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failure(400, "invalid_pagination", "分页参数无效。");
   const source = query.get("source");
   const provider = query.get("provider");
   const batchId = query.get("batch_id");
@@ -841,14 +841,14 @@ export function respondToOperations(data: GovernanceData, query: URLSearchParams
 }
 
 export function respondToRevert(data: GovernanceData, operationId: string, key: string | null): ApiResult {
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
   const fingerprint = JSON.stringify({ type: "revert", operationId });
   const replay = replayOrConflict(data, key, fingerprint);
   if (replay !== null) return replay;
   const original = data.operations.find((record) => record.id === operationId);
-  if (original === undefined) return failure(404, "not_found", "操作记录不存在");
-  if (original.type === "revert") return failure(409, "not_revertible", "撤销不能再被撤销；需要的话请重新修改");
-  if (original.revertedBy !== null) return failure(409, "already_reverted", "这条操作已经撤销过了");
+  if (original === undefined) return failure(404, "not_found", "操作记录不存在。");
+  if (original.type === "revert") return failure(409, "not_revertible", "撤销操作无法再撤销。如需恢复，请重新修改。");
+  if (original.revertedBy !== null) return failure(409, "already_reverted", "此操作已撤销。");
   if (isAutoType(original.type) || original.type === "track_correction") {
     // 自动整理：这一格已被更晚的改写时冲突；否则恢复，不动人工修改版本号。
     if (!(original.owned?.() ?? true)) return failure(409, "revert_conflict", "这个值之后又被自动整理改写，不能撤销这一条");
@@ -863,8 +863,8 @@ export function respondToRevert(data: GovernanceData, operationId: string, key: 
   }
   // 目标的版本号：发行与专辑各有自己的。撤销之后目标的版本号加一，只有最近一次修改可以撤销。
   const targetState = original.target.type === "release_group" ? (groupDetailFor(data.catalog, original.target.id) === undefined ? undefined : groupStateOf(data, original.target.id)) : stateOf(data, original.target.id);
-  if (targetState === undefined) return failure(404, "not_found", original.target.type === "release_group" ? "专辑不存在" : "发行版本不存在");
-  if (targetState.revision !== original.resultRevision) return failure(409, "revert_conflict", "这张专辑之后又被修改过，不能撤销这一条");
+  if (targetState === undefined) return failure(404, "not_found", original.target.type === "release_group" ? "专辑不存在。" : "发行不存在。");
+  if (targetState.revision !== original.resultRevision) return failure(409, "revert_conflict", "此专辑已有后续修改，无法撤销此次操作。");
 
   original.restore();
   if (original.target.type === "release") {
@@ -1060,7 +1060,7 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
 
 /** GET /releases/{id}/issues：版本不可见 404；没有登记问题的版本返回空的问题。 */
 export function respondToReleaseIssues(data: GovernanceData, releaseId: string): ApiResult {
-  if (releaseDetailFor(data.catalog, releaseId) === undefined || groupIdOf(data.catalog, releaseId) === undefined) return failure(404, "not_found", "发行版本不存在");
+  if (releaseDetailFor(data.catalog, releaseId) === undefined || groupIdOf(data.catalog, releaseId) === undefined) return failure(404, "not_found", "发行不存在。");
   const state: IssueState = data.issues.get(releaseId) ?? { seed: {}, reviews: new Map() };
   return { status: 200, body: issueDetailOf(data, releaseId, state) };
 }
@@ -1071,11 +1071,11 @@ const ISSUE_PAGE_MAX = 100;
 export function respondToIssues(data: GovernanceData, query: URLSearchParams): ApiResult {
   const page = Number(query.get("page") ?? "1");
   const pageSize = Number(query.get("page_size") ?? "50");
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > ISSUE_PAGE_MAX) return failure(400, "invalid_pagination", "分页参数无效");
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > ISSUE_PAGE_MAX) return failure(400, "invalid_pagination", "分页参数无效。");
   const status = query.get("status") ?? "open";
   const category = query.get("category");
   if ((status !== "open" && status !== "reviewed") || (category !== null && category !== "fields" && category !== "grouping" && category !== "missing_tracks")) {
-    return failure(400, "invalid_filter", "问题筛选条件无效");
+    return failure(400, "invalid_filter", "问题筛选条件无效。");
   }
   const rows: IssueListItemDTO[] = [];
   for (const [releaseId, state] of data.issues) {
@@ -1137,32 +1137,32 @@ type RawReviewBody = { expected_revision?: unknown; issue?: unknown; action?: un
  */
 export function respondToIssueReview(data: GovernanceData, releaseId: string, key: string | null, body: unknown): ApiResult {
   const raw = (body ?? {}) as RawReviewBody;
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
-  if (typeof raw.expected_revision !== "number" || raw.expected_revision < 1) return failure(400, "invalid_input", "版本号无效");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
+  if (typeof raw.expected_revision !== "number" || raw.expected_revision < 1) return failure(400, "invalid_input", "版本号无效。");
   const issue = REVIEWABLE_ISSUES.find((candidate) => candidate === raw.issue);
-  if (issue === undefined) return failure(400, "invalid_input", "这类问题不能标记为已核对");
-  if (raw.action === "review" && (typeof raw.basis !== "string" || raw.basis === "")) return failure(400, "invalid_input", "核对需要问题的依据");
-  if (raw.action !== "review" && raw.action !== "unreview") return failure(400, "invalid_input", "核对动作无效");
+  if (issue === undefined) return failure(400, "invalid_input", "此类问题无法标记为已核对。");
+  if (raw.action === "review" && (typeof raw.basis !== "string" || raw.basis === "")) return failure(400, "invalid_input", "请先提供核对依据。");
+  if (raw.action !== "review" && raw.action !== "unreview") return failure(400, "invalid_input", "核对动作无效。");
   const fingerprint = JSON.stringify({ type: "review", releaseId, expectedRevision: raw.expected_revision, issue, action: raw.action, basis: raw.basis ?? null });
   const replay = replayOrConflict(data, key, fingerprint);
   if (replay !== null) return replay;
   const release = stateOf(data, releaseId);
-  if (release === undefined || groupIdOf(data.catalog, releaseId) === undefined) return failure(404, "not_found", "发行版本不存在");
-  if (release.revision !== raw.expected_revision) return failure(409, "revision_conflict", "这张专辑刚被修改过，请刷新后再试");
+  if (release === undefined || groupIdOf(data.catalog, releaseId) === undefined) return failure(404, "not_found", "发行不存在。");
+  if (release.revision !== raw.expected_revision) return failure(409, "revision_conflict", "此专辑已更新。请刷新后重试。");
   const state: IssueState = data.issues.get(releaseId) ?? { seed: {}, reviews: new Map() };
   data.issues.set(releaseId, state);
   const previous = state.reviews.get(issue);
   let next: IssueReview | MissingReview | undefined;
   if (raw.action === "review") {
     const basis = issueBasis(state.seed, issue);
-    if (basis === null || basis !== raw.basis) return failure(409, "issue_changed", "扫描刚刚改变了这个问题，请重新读取后再核对");
+    if (basis === null || basis !== raw.basis) return failure(409, "issue_changed", "扫描更新了此问题。请刷新后重新核对。");
     const open = countsOf(data, releaseId, state).open;
     const stillOpen = issue === "grouping" ? open.grouping > 0 : issue === "missing_tracks" ? open.missing_tracks > 0 : !reviewValid(state, issue);
-    if (!stillOpen) return failure(400, "no_changes", "这个问题已经核对过了");
+    if (!stillOpen) return failure(400, "no_changes", "此问题已核对。");
     next = { basis, operationId: "", reviewedAt: "" };
     if (issue === "missing_tracks") next = { ...next, tracks: new Map((state.seed.missing ?? []).map((track) => [track.id, track.lastSeenAt])) };
   } else if (previous === undefined) {
-    return failure(400, "no_changes", "这个问题没有核对过");
+    return failure(400, "no_changes", "此问题尚未核对。");
   }
   const trackCount = (review: IssueReview | MissingReview | undefined) => (review !== undefined && "tracks" in review ? review.tracks.size : null);
   release.revision += 1;
@@ -1210,7 +1210,7 @@ function claimEntryOf(detail: ClaimDetailDTO): ClaimEntryDTO {
 export function respondToClaims(data: GovernanceData, query: URLSearchParams): ApiResult {
   const page = Number(query.get("page") ?? "1");
   const pageSize = Number(query.get("page_size") ?? "50");
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > CLAIM_PAGE_MAX) return failure(400, "invalid_pagination", "分页参数无效");
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > CLAIM_PAGE_MAX) return failure(400, "invalid_pagination", "分页参数无效。");
   const rows = [...data.claims.values()].sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at) || a.release.id.localeCompare(b.release.id));
   const start = (page - 1) * pageSize;
   return { status: 200, body: { items: rows.slice(start, start + pageSize).map(claimEntryOf), pagination: { page, page_size: pageSize, total: rows.length } } };
@@ -1219,14 +1219,14 @@ export function respondToClaims(data: GovernanceData, query: URLSearchParams): A
 /** GET /release-claims/{id}：不满足待认领的判定（没有登记，或认领之后）404。 */
 export function respondToClaim(data: GovernanceData, releaseId: string): ApiResult {
   const detail = data.claims.get(releaseId);
-  return detail === undefined ? failure(404, "not_found", "发行版本不存在") : { status: 200, body: detail };
+  return detail === undefined ? failure(404, "not_found", "发行不存在。") : { status: 200, body: detail };
 }
 
 const CLAIM_HINTS_MAX = 3;
 
 /** GET /releases/{id}/claim-hints：把这个可见版本列为推荐的待认领旧版本（最近看到的在前，最多 3 个）；版本不可见 404。 */
 export function respondToClaimHints(data: GovernanceData, releaseId: string): ApiResult {
-  if (releaseDetailFor(data.catalog, releaseId) === undefined) return failure(404, "not_found", "发行版本不存在");
+  if (releaseDetailFor(data.catalog, releaseId) === undefined) return failure(404, "not_found", "发行不存在。");
   const items = [...data.claims.values()]
     .filter((detail) => detail.suggestions.some((suggestion) => suggestion.release.id === releaseId))
     .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at) || a.release.id.localeCompare(b.release.id))
@@ -1297,9 +1297,9 @@ const claimTokenOf = (sourceId: string, targetId: string, items: readonly ClaimI
 /** 预览与写入共用的检查：新版本不可见 404；旧版本不在待认领里 409 not_claimable。 */
 function claimContext(data: GovernanceData, sourceId: string, targetId: string): { detail: ClaimDetailDTO; target: ReleaseState } | ApiResult {
   const target = stateOf(data, targetId);
-  if (target === undefined || groupIdOf(data.catalog, targetId) === undefined) return failure(404, "not_found", "发行版本不存在");
+  if (target === undefined || groupIdOf(data.catalog, targetId) === undefined) return failure(404, "not_found", "发行不存在。");
   const detail = data.claims.get(sourceId);
-  if (detail === undefined) return failure(409, "not_claimable", "这个版本现在不需要认领：它可见，或已经没有人工修改");
+  if (detail === undefined) return failure(409, "not_claimable", "无需认领此发行。此发行仍然可见，或没有人工修改。");
   return { detail, target };
 }
 
@@ -1308,9 +1308,9 @@ const isFailure = (value: { detail: ClaimDetailDTO; target: ReleaseState } | Api
 /** GET /releases/{id}/claim-preview?source=：逐项说明旧版本上的修改会怎么处理，带两个版本的版本号和令牌。 */
 export function respondToClaimPreview(data: GovernanceData, targetId: string, query: URLSearchParams): ApiResult {
   const sources = query.getAll("source");
-  if (sources.length !== 1 || !/^[0-9a-f-]{36}$/i.test(sources[0] ?? "")) return failure(400, "invalid_id", "旧版本标识无效");
+  if (sources.length !== 1 || !/^[0-9a-f-]{36}$/i.test(sources[0] ?? "")) return failure(400, "invalid_id", "旧发行标识无效。");
   const sourceId = (sources[0] as string).toLowerCase();
-  if (sourceId === targetId) return failure(400, "invalid_input", "不能把一个版本认领给它自己");
+  if (sourceId === targetId) return failure(400, "invalid_input", "无法用此发行认领自身。");
   const context = claimContext(data, sourceId, targetId);
   if (isFailure(context)) return context;
   const plan = claimPlanOf(data, context.detail, targetId);
@@ -1349,21 +1349,21 @@ function summarizeClaimPlan(plan: ClaimPlan) {
  */
 export function respondToClaimRelease(data: GovernanceData, targetId: string, key: string | null, body: unknown): ApiResult {
   const raw = (body ?? {}) as RawClaimBody;
-  if (key === null) return failure(400, "invalid_input", "请求需要 Idempotency-Key（UUID）");
-  if (typeof raw.expected_revision !== "number" || raw.expected_revision < 1 || typeof raw.source_revision !== "number" || raw.source_revision < 1) return failure(400, "invalid_input", "版本号无效");
-  if (typeof raw.source_release_id !== "string" || !/^[0-9a-f-]{36}$/i.test(raw.source_release_id)) return failure(400, "invalid_input", "旧版本标识无效");
+  if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
+  if (typeof raw.expected_revision !== "number" || raw.expected_revision < 1 || typeof raw.source_revision !== "number" || raw.source_revision < 1) return failure(400, "invalid_input", "版本号无效。");
+  if (typeof raw.source_release_id !== "string" || !/^[0-9a-f-]{36}$/i.test(raw.source_release_id)) return failure(400, "invalid_input", "旧发行标识无效。");
   const sourceId = raw.source_release_id.toLowerCase();
-  if (sourceId === targetId) return failure(400, "invalid_input", "不能把一个版本认领给它自己");
-  if (typeof raw.preview !== "string" || raw.preview === "") return failure(400, "invalid_input", "认领需要预览的令牌");
+  if (sourceId === targetId) return failure(400, "invalid_input", "无法用此发行认领自身。");
+  if (typeof raw.preview !== "string" || raw.preview === "") return failure(400, "invalid_input", "请先查看认领预览。");
   const fingerprint = JSON.stringify({ type: "claim", targetId, sourceId, expectedRevision: raw.expected_revision, sourceRevision: raw.source_revision, preview: raw.preview });
   const replay = replayOrConflict(data, key, fingerprint);
   if (replay !== null) return replay;
   const context = claimContext(data, sourceId, targetId);
   if (isFailure(context)) return context;
   const { detail, target } = context;
-  if (target.revision !== raw.expected_revision || detail.revision !== raw.source_revision) return failure(409, "revision_conflict", "这张专辑刚被修改过，请刷新后再试");
+  if (target.revision !== raw.expected_revision || detail.revision !== raw.source_revision) return failure(409, "revision_conflict", "此专辑已更新。请刷新后重试。");
   const plan = claimPlanOf(data, detail, targetId);
-  if (claimTokenOf(sourceId, targetId, plan.items) !== raw.preview) return failure(409, "claim_changed", "两个版本的状态在预览之后变了，请重新查看预览");
+  if (claimTokenOf(sourceId, targetId, plan.items) !== raw.preview) return failure(409, "claim_changed", "两项发行的状态已在预览后变化。请重新预览。");
 
   // 拍下执行前的状态：撤销要把它们原样还回去。
   const before = {

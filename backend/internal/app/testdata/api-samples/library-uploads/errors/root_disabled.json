@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "root_disabled",
-      "message": "所选音乐目录已停用、移除或改址"
+      "message": "所选音乐目录已停用、移除或更改路径。"
     },
     "request_id": "sample-request"
   },

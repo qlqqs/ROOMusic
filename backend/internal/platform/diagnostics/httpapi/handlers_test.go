@@ -119,7 +119,7 @@ func TestAdminDiagnosticsCanceledSystemStatus(t *testing.T) {
 	request := diagnosticsRequest(t, http.MethodGet, diagnosticsPath, adminSession, "").WithContext(ctx)
 	response := fixture.serve(request)
 	detail := requireDiagnosticsError(t, response, http.StatusServiceUnavailable, "diagnostics_unavailable")
-	if detail.Message != "暂时无法读取诊断信息" {
+	if detail.Message != "暂时无法加载诊断信息。" {
 		t.Errorf("诊断不可用错误消息 = %q", detail.Message)
 	}
 }

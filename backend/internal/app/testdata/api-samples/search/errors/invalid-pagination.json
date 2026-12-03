@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "invalid_pagination",
-      "message": "分页参数无效"
+      "message": "分页参数无效。"
     },
     "request_id": "sample-request"
   },

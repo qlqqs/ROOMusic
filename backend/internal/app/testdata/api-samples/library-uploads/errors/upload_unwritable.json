@@ -2,7 +2,7 @@
   "body": {
     "error": {
       "code": "upload_unwritable",
-      "message": "上传目录不可写"
+      "message": "无法写入上传目录。"
     },
     "request_id": "sample-request"
   },

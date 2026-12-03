@@ -79,7 +79,7 @@ describe("发行整张并入（M7 H）", () => {
   it("预览之后有扫描（409 merge_changed）：对话框保持打开并说明，预览重新读取", async () => {
     const { api, album } = setup();
     api.on("POST", /^\/api\/v1\/releases\/[^/]+\/merge$/, () => {
-      const { status, body } = failure(409, "merge_changed", "预览后发行内容已变化，请重新预览");
+      const { status, body } = failure(409, "merge_changed", "发行内容已在预览后变化。请重新预览。");
       return jsonResponse(status, body);
     });
     renderApp({ path: `/albums/${album.id}` });
