@@ -1,0 +1,11 @@
+{"file": ".trellis/tasks/12-03-ui-polish/research/audit-2026-12-03.md", "reason": "审查记录：各需求编号对应的文件与行号"}
+{"file": "frontend/DESIGN.md", "reason": "设计变量、圆角、阴影、层级与布局 token 的规则"}
+{"file": "frontend/DESIGN-components.md", "reason": "组件状态与页面能力的设计约定"}
+{"file": ".trellis/spec/frontend/component-catalog.md", "reason": "已实现共用组件的逐项约定"}
+{"file": ".trellis/spec/frontend/interface-layout-guidelines.md", "reason": "界面布局与交互约定"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "测试、无障碍、门禁与禁止做法"}
+{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "新写界面文字的用语规范"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "组件的表现合同、状态与可访问性"}
+{"file": ".trellis/spec/frontend/directory-structure.md", "reason": "shared/ui 与 features 的归属和依赖方向"}
+{"file": ".trellis/spec/frontend/governance-components.md", "reason": "编辑发行信息、操作记录等受治理组件的约定"}
+{"file": ".trellis/spec/frontend/personal-guidelines.md", "reason": "我的音乐各页（收藏、评分、合集页头）的约定"}
