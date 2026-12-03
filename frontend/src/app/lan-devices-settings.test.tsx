@@ -13,7 +13,7 @@ const settingsPath = "/api/v1/admin/upnp/settings";
 const devicesPath = "/api/v1/admin/upnp/devices";
 const added = decodeLanDevice(sampleBody("upnp/manual-added"));
 const devicePath = `${devicesPath}/${encodeURIComponent(added.udn)}`;
-const useLan = () => screen.findByRole<HTMLInputElement>("switch", { name: "使用局域网里的播放设备" });
+const useLan = () => screen.findByRole<HTMLInputElement>("switch", { name: "使用局域网中的播放设备" });
 const shared = () => screen.getByRole<HTMLInputElement>("switch", { name: "所有成员共用" });
 const settingsPatch = d.defineDecoder(d.object({ enabled: d.optional(d.boolean()), shared: d.optional(d.boolean()), upnp_enabled: d.optional(d.boolean()), cast_enabled: d.optional(d.boolean()), airplay_enabled: d.optional(d.boolean()), slimproto_enabled: d.optional(d.boolean()) }));
 const addressBody = d.defineDecoder(d.object({ address: d.string() }));
@@ -46,7 +46,7 @@ describe("设置 › 局域网设备", () => {
     const enabled = await useLan();
     expect(enabled.checked).toBe(false);
     expect(shared().checked).toBe(true);
-    expect(await screen.findByText("打开“使用局域网里的播放设备”后开始查找。")).toBeTruthy();
+    expect(await screen.findByText("启用“使用局域网中的播放设备”后开始查找。")).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "手动添加" }).disabled).toBe(true);
 
     await user.click(enabled);
@@ -60,7 +60,7 @@ describe("设置 › 局域网设备", () => {
     expect(api.requestsTo("PUT", settingsPath).map(({ body }) => body)).toEqual([{ enabled: true }, { shared: false }]);
   });
 
-  it.each(["使用局域网里的播放设备", "所有成员共用"])("写入“%s”失败时提示并回到服务端值", async (name) => {
+  it.each(["使用局域网中的播放设备", "所有成员共用"])("写入“%s”失败时提示并回到服务端值", async (name) => {
     const user = userEvent.setup();
     const { api } = setup();
     api.on("PUT", settingsPath, () => jsonResponse(503, { error: { code: "unavailable", message: "暂不可用" } }));
@@ -68,7 +68,7 @@ describe("设置 › 局域网设备", () => {
     const toggle = await screen.findByRole<HTMLInputElement>("switch", { name });
     const initial = toggle.checked;
     await user.click(toggle);
-    expect(await screen.findByText("开关没有改成")).toBeTruthy();
+    expect(await screen.findByText("无法更改设置")).toBeTruthy();
     expect(toggle.checked).toBe(initial);
     expect(toggle.disabled).toBe(false);
   });
@@ -85,7 +85,7 @@ describe("设置 › 局域网设备", () => {
     expect(await screen.findByText("客厅功放")).toBeTruthy();
     expect(screen.getByText(`Fake Renderer · 在线 · FLAC、WAV，最高 96 kHz / 24 位 · ${added.address}`)).toBeTruthy();
     expect(screen.getByText("书房音响")).toBeTruthy();
-    expect(screen.getByText(`离线 · 没有声明支持的格式，先试 FLAC，最高 48 kHz / 24 位 · 音量在设备上调 · ${added.address}`)).toBeTruthy();
+    expect(screen.getByText(`离线 · 设备未声明支持的格式，将先尝试 FLAC，最高 48 kHz / 24 位 · 在设备上调节音量 · ${added.address}`)).toBeTruthy();
   });
 
   it("设备列表显示设备的描述地址", async () => {
@@ -116,7 +116,7 @@ describe("设置 › 局域网设备", () => {
     const address = dialog.getByRole("textbox", { name: "设备地址" });
     await user.type(address, "invalid");
     await user.click(dialog.getByRole("button", { name: "添加" }));
-    expect(await dialog.findByText(/需要设备的局域网 IP/)).toBeTruthy();
+    expect(await dialog.findByText(/请填写设备的局域网 IP/)).toBeTruthy();
 
     await user.clear(address);
     await user.type(address, "192.168.44.2");
@@ -149,10 +149,10 @@ describe("设置 › 局域网设备", () => {
     await user.keyboard("{Escape}");
     await user.click(shared());
 
-    expect(await screen.findByText(/只有管理员可用/)).toBeTruthy();
+    expect(await screen.findByText(/仅管理员可用/)).toBeTruthy();
     await user.click(menu);
     await user.click(screen.getByRole("menuitem", { name: /分配.*给成员/ }));
-    const dialog = within(screen.getByRole("dialog", { name: `哪些成员可以用“${added.name}”` }));
+    const dialog = within(screen.getByRole("dialog", { name: `可以使用“${added.name}”的成员` }));
     const checkbox = await dialog.findByRole<HTMLInputElement>("checkbox", { name: "listener" });
     expect(dialog.getAllByRole("checkbox")).toEqual([checkbox]);
     expect(checkbox.checked).toBe(false);
@@ -295,7 +295,7 @@ describe("设置 › 局域网设备", () => {
     expect(await region.findByText("书房")).toBeTruthy();
     expect(region.getAllByText("SlimProto")).toHaveLength(2);
     expect(region.getByText("squeezelite · 在线 · SqueezeLite 2.0.0 · FLAC，最高 192 kHz / 24 位 · 192.168.44.2")).toBeTruthy();
-    expect(region.getByText(/播放器不支持 FLAC，暂时不能使用/)).toBeTruthy();
+    expect(region.getByText(/播放器不支持 FLAC，暂时无法使用/)).toBeTruthy();
     expect(region.getAllByText("不支持")).toHaveLength(1);
   });
 
@@ -326,13 +326,13 @@ describe("设置 › 局域网设备", () => {
       "192 kHz",
     ]);
     expect(rateGroup.getByRole<HTMLInputElement>("radio", { name: "跟随播放器（192 kHz）" }).checked).toBe(true);
-    expect(dialog.getByRole<HTMLInputElement>("radio", { name: "在 ROOMusic 里调" }).checked).toBe(true);
+    expect(dialog.getByRole<HTMLInputElement>("radio", { name: "在 ROOMusic 中调节" }).checked).toBe(true);
     await user.click(dialog.getByRole("button", { name: "保存" }));
     await dialogClosed();
 
     dialog = await openDialog();
     await user.click(dialog.getByRole("radio", { name: "96 kHz" }));
-    await user.click(dialog.getByRole("radio", { name: "固定，在功放或解码器上调" }));
+    await user.click(dialog.getByRole("radio", { name: "固定，在功放或解码器上调节" }));
     await user.click(dialog.getByRole("button", { name: "保存" }));
     await dialogClosed();
     expect(api.requestsTo("PUT", formatPath).map(({ body }) => body)).toEqual([

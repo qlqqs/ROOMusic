@@ -30,7 +30,7 @@ for (const width of [390, 1440]) {
     await page.getByRole("navigation", { name: "设置" }).getByRole("link", { name: "局域网设备" }).click();
     await expect(heading(page, "局域网设备")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${settingsPath}$`));
-    const enabled = page.getByRole("switch", { name: "使用局域网里的播放设备" });
+    const enabled = page.getByRole("switch", { name: "使用局域网中的播放设备" });
     const shared = page.getByRole("switch", { name: "所有成员共用" });
     await expect(enabled).not.toBeChecked();
     await expect(shared).toBeChecked();
@@ -50,7 +50,7 @@ for (const width of [390, 1440]) {
 
     await page.getByRole("button", { name: `${rendererName} 的更多操作` }).click();
     await page.getByRole("menuitem", { name: `分配 ${rendererName} 给成员…` }).click();
-    const grants = page.getByRole("dialog", { name: `哪些成员可以用“${rendererName}”` });
+    const grants = page.getByRole("dialog", { name: `可以使用“${rendererName}”的成员` });
     const listener = grants.getByRole("checkbox", { name: "listener" });
     await expect(listener).not.toBeChecked();
     await expectPanelFits(grants);
@@ -76,7 +76,7 @@ for (const width of [390, 1440]) {
     expect(declared, "样本播放器声明 192 kHz").toBe(192000);
     await page.goto(settingsPath);
     await expect(heading(page, "局域网设备")).toBeVisible();
-    await page.getByRole("switch", { name: "使用局域网里的播放设备" }).click();
+    await page.getByRole("switch", { name: "使用局域网中的播放设备" }).click();
 
     const slimSwitch = page.getByRole("switch", { name: "SlimProto", exact: true });
     await expect(slimSwitch).toBeChecked();
@@ -102,16 +102,16 @@ for (const width of [390, 1440]) {
     for (const name of ["44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz", "176.4 kHz", "192 kHz"]) await expect(rates.getByRole("radio", { name, exact: true })).toBeVisible();
     for (const name of ["352.8 kHz", "384 kHz", "705.6 kHz", "768 kHz"]) await expect(rates.getByRole("radio", { name, exact: true }), "不列出高于播放器声明值的采样率").toHaveCount(0);
     const volume = quality.getByRole("group", { name: "音量" });
-    await expect(volume.getByRole("radio", { name: "在 ROOMusic 里调" })).toBeChecked();
+    await expect(volume.getByRole("radio", { name: "在 ROOMusic 中调节" })).toBeChecked();
     await rates.getByRole("radio", { name: "96 kHz", exact: true }).check();
-    await volume.getByRole("radio", { name: "固定，在功放或解码器上调" }).check();
+    await volume.getByRole("radio", { name: "固定，在功放或解码器上调节" }).check();
     await expectPanelFits(quality);
     await page.screenshot({ path: `${screenshots}/slimproto-quality-${width}.png`, animations: "disabled" });
     await quality.getByRole("button", { name: "保存" }).click();
     await expect(quality).toBeHidden();
     expect(mock.callsTo("PUT", `${LAN_DEVICE_API}/devices/${encodeURIComponent(player.udn)}/format`).map(({ body }) => body))
       .toEqual([{ codec: "flac", max_sample_rate: 96000, volume: "fixed" }]);
-    await expect(row.getByText(/FLAC，最高 96 kHz \/ 24 位 · 固定音量，在功放或解码器上调/)).toBeVisible();
+    await expect(row.getByText(/FLAC，最高 96 kHz \/ 24 位 · 固定音量，在功放或解码器上调节/)).toBeVisible();
 
     await slimSwitch.click();
     await expect(slimSwitch).not.toBeChecked();

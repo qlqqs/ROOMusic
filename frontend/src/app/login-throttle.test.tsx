@@ -19,7 +19,7 @@ describe("B5：登录限速", () => {
     await userEvent.click(screen.getByRole("button", { name: "登录" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("登录失败次数太多，请过几分钟再试。");
+    expect(alert.textContent).toContain("登录失败次数过多，请几分钟后再试。");
     expect(history.location.pathname).toBe("/login");
     expect(new URLSearchParams(history.location.search).get("redirect")).toBe("/settings/members");
     expect(runtime.session.getSnapshot()).toEqual(state);
@@ -32,7 +32,7 @@ describe("B5：登录限速", () => {
     expect(submit.disabled).toBe(false);
     expect(submit.getAttribute("aria-busy")).not.toBe("true");
     await userEvent.click(submit);
-    await screen.findByText("登录失败次数太多，请过几分钟再试。");
+    await screen.findByText("登录失败次数过多，请几分钟后再试。");
     expect(api.requestsTo("POST", "/api/v1/auth/login")).toHaveLength(2);
     expect(history.location.pathname).toBe("/login");
     expect(runtime.session.currentGeneration()).toBe(generation);

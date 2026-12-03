@@ -17,5 +17,5 @@ export const deleteManyTitle = (count: number) => `删除 ${count} 份备份？`
 export const deleteManyFailedTitle = (count: number) => `有 ${count} 份无法删除`;
 export const deletedManyAnnouncement = (count: number) => `已删除 ${count} 份`;
 export const retentionConfirmText = (count: number) => `将删除 ${count} 份旧备份。${BACKUP_DELETE_WARNING}`;
-export const retentionSavedText = (deleted: number) => (deleted > 0 ? `已保存，并删除了 ${deleted} 份旧备份` : "已保存");
+export const retentionSavedText = (deleted: number) => (deleted > 0 ? `已保存，并删除 ${deleted} 份旧备份` : "已保存");
 export const retentionFailedText = (failed: number) => `有 ${failed} 份旧备份无法删除。`;

@@ -38,7 +38,7 @@ function AdminInsightsNotice() {
       }
     >
       <p className={styles.noticeText}>
-        ROOMusic 每天向项目发送一次匿名统计，包括版本、曲库规模分档和使用的功能。不包含曲目、文件名、账号或 IP，可以随时在设置中停用。
+        ROOMusic 每天向项目发送一次匿名统计，包括版本、平台、随机实例 ID、曲库规模分档和功能启用状态。不包含曲目、文件名、账号或 IP，可以随时在设置中停用。
       </p>
       {error === null ? null : <FailureNotice error={error} context="write" title="无法保存" />}
     </Notice>

@@ -95,7 +95,7 @@ describe("听歌同步", () => {
     renderApp({ path: "/settings/account" });
     const section = await group();
     await user.click(section.getByRole("button", { name: "公开同步到 ListenBrainz 的歌单" }));
-    expect(await screen.findByText("ListenBrainz 已经断开，请先连接。")).toBeTruthy();
+    expect(await screen.findByText("ListenBrainz 已断开，请先连接。")).toBeTruthy();
   });
 
   it("未连接时没有歌单公开开关", async () => {
@@ -110,7 +110,7 @@ describe("听歌同步", () => {
     renderApp({ path: "/settings/account" });
     const section = await group();
     // 样本里 Last.fm 的应用密钥被清除后已经不可用：成员只看到说明，没有重新连接的按钮。
-    expect(section.getByText("管理员尚未配置，暂时不能同步。")).toBeTruthy();
+    expect(section.getByText("管理员尚未配置，暂时无法同步。")).toBeTruthy();
     expect(section.queryByRole("button", { name: "重新连接 Last.fm" })).toBeNull();
   });
 
@@ -120,7 +120,7 @@ describe("听歌同步", () => {
     api.on("GET", statusPath, () => jsonResponse(200, { ...body, lastfm: { ...body.lastfm, available: true } }));
     renderApp({ path: "/settings/account" });
     const section = await group();
-    expect(section.getByText("应用密钥已更换，需要重新连接。")).toBeTruthy();
+    expect(section.getByText("应用密钥已更换，请重新连接。")).toBeTruthy();
     expect(section.getByRole("button", { name: "重新连接 Last.fm" })).toBeTruthy();
   });
 
@@ -128,7 +128,7 @@ describe("听歌同步", () => {
     setup({ status: "unavailable" });
     const first = renderApp({ path: "/settings/account" });
     let section = await group();
-    expect(section.getByText("管理员尚未配置，暂时不能连接。")).toBeTruthy();
+    expect(section.getByText("管理员尚未配置，暂时无法连接。")).toBeTruthy();
     expect(section.queryByRole("button", { name: "连接 Last.fm" })).toBeNull();
     expect(section.queryByRole("button", { name: "Last.fm 应用密钥" })).toBeNull();
     first.view.unmount();
@@ -136,7 +136,7 @@ describe("听歌同步", () => {
     setup({ user: "curator", status: "unavailable" });
     renderApp({ path: "/settings/account" });
     section = await group();
-    expect(section.getByText("还没有应用密钥，点钥匙填写后成员才能连接。")).toBeTruthy();
+    expect(section.getByText("还没有应用密钥。点击钥匙图标填写后，成员才能连接。")).toBeTruthy();
     expect(section.getByRole("button", { name: "Last.fm 应用密钥" })).toBeTruthy();
   });
 
@@ -185,7 +185,7 @@ describe("听歌同步", () => {
     expect(document.activeElement).toBe(address);
     await user.type(address, "http://192.168.1.2:8100");
     await user.click(within(dialog).getByRole("button", { name: "连接" }));
-    expect(await within(dialog).findByText("实例没有放行这个地址，请管理员把它加入管家的出站放行名单。")).toBeTruthy();
+    expect(await within(dialog).findByText("此地址未被允许访问，请管理员将其加入出站允许列表。")).toBeTruthy();
     expect(sent).toEqual({ token: "token", base_url: "http://192.168.1.2:8100" });
   });
 
@@ -208,7 +208,7 @@ describe("听歌同步", () => {
     const { api } = setup();
     api.on("POST", `${statusPath}/lastfm/complete`, () => sampleResponse("scrobbling/errors/invalid-state"));
     renderApp({ path: "/settings/account?lastfm=callback&state=bad&token=tok" });
-    expect(await screen.findByText("没有连接 Last.fm")).toBeTruthy();
+    expect(await screen.findByText("无法连接 Last.fm")).toBeTruthy();
     expect(screen.getByText("授权已过期，请重新连接。")).toBeTruthy();
   });
 
@@ -252,7 +252,7 @@ describe("听歌同步", () => {
     renderApp({ path: "/settings/account" });
     await user.click((await group()).getByRole("button", { name: "Last.fm 应用密钥" }));
     const dialog = await screen.findByRole("dialog", { name: "Last.fm 应用密钥" });
-    expect(await within(dialog).findByText("还没有密钥，成员暂时不能连接 Last.fm。")).toBeTruthy();
+    expect(await within(dialog).findByText("还没有密钥，成员暂时无法连接 Last.fm。")).toBeTruthy();
     await user.type(within(dialog).getByLabelText("API key"), "key-1234");
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(within(dialog).getByText("请填写 shared secret。")).toBeTruthy();

@@ -8,7 +8,7 @@ const switchFailures = { insights_forced_off: "匿名统计已由部署配置（
 
 /** 上次发送的结果：错误码换成一句话。 */
 function lastResult(status: InsightsStatusDTO): string {
-  if (status.last_attempt_at === null) return `尚未发送。将在 ${formatDateTime(status.first_send_after)} 之后首次发送。`;
+  if (status.last_attempt_at === null) return `尚未发送。最早将在 ${formatDateTime(status.first_send_after)} 之后首次发送。`;
   const when = formatDateTime(status.last_attempt_at);
   if (status.last_error === null) return `${when} 发送成功。`;
   if (status.last_error === "network") return `${when} 无法连接统计服务，将于明天重试。`;
@@ -34,7 +34,7 @@ export function InsightsSettings() {
                 description={
                   data.forced_off
                     ? "已由部署配置（ROOMUSIC_INSIGHTS_DISABLED）停用，不会发送。"
-                    : `每天向 ${data.endpoint_host} 发送一次，帮助项目了解使用中的实例数量和常用功能。不包含曲目、文件名、账号、地址或 IP。`
+                    : `每天向 ${data.endpoint_host} 发送一次，帮助项目了解使用中的实例数量和功能启用情况。不包含曲目、文件名、账号、地址或 IP。`
                 }
               >
                 {({ controlId, descriptionId }) => (

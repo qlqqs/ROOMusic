@@ -156,8 +156,8 @@ describe("V1/V5：设置账号栏修改密码", () => {
     const generation = context.runtime.session.currentGeneration();
     await fill(context, "wrong-password");
     await submit(context);
-    await context.dialog.findByText("当前密码不对。");
-    expectFieldError(context, "当前密码", "当前密码不对。");
+    await context.dialog.findByText("当前密码不正确。");
+    expectFieldError(context, "当前密码", "当前密码不正确。");
     expect(context.dialog.getByLabelText<HTMLInputElement>("当前密码").value).toBe("wrong-password");
     expect(context.dialog.getByLabelText<HTMLInputElement>("新密码").value).toBe(newPassword);
     expect(context.dialog.getByLabelText<HTMLInputElement>("确认新密码").value).toBe(newPassword);
@@ -168,7 +168,7 @@ describe("V1/V5：设置账号栏修改密码", () => {
     expect(context.session.accounts.listener?.password).toBe(oldPassword);
     await userEvent.clear(context.dialog.getByLabelText("当前密码"));
     await userEvent.type(context.dialog.getByLabelText("当前密码"), oldPassword);
-    expect(context.dialog.queryByText("当前密码不对。")).toBeNull();
+    expect(context.dialog.queryByText("当前密码不正确。")).toBeNull();
     await submit(context);
     await expectPasswordChanged(context);
     expect(context.runtime.session.currentGeneration()).toBe(generation);
@@ -185,8 +185,8 @@ describe("V1/V5：设置账号栏修改密码", () => {
     await fill(context);
     await submit(context);
     const alert = await context.dialog.findByRole("alert");
-    expect(alert.textContent).toContain("当前密码输错次数太多，请过几分钟再试。");
-    expect(context.dialog.queryByText("结果未确认")).toBeNull();
+    expect(alert.textContent).toContain("当前密码错误次数过多，请几分钟后再试。");
+    expect(context.dialog.queryByText("无法确认结果")).toBeNull();
     expect(context.dialog.getByLabelText("当前密码").getAttribute("aria-invalid")).not.toBe("true");
     expect(context.dialog.getByLabelText<HTMLInputElement>("当前密码").value).toBe(oldPassword);
     expect(context.dialog.getByLabelText<HTMLInputElement>("新密码").value).toBe(newPassword);
@@ -201,7 +201,7 @@ describe("V1/V5：设置账号栏修改密码", () => {
     expect(context.api.requestsTo("POST", passwordPath)).toHaveLength(1);
     expect(context.dialog.getByRole<HTMLButtonElement>("button", { name: "修改密码" }).disabled).toBe(false);
     await submit(context);
-    await context.dialog.findByText("当前密码输错次数太多，请过几分钟再试。");
+    await context.dialog.findByText("当前密码错误次数过多，请几分钟后再试。");
     expect(context.api.requestsTo("POST", passwordPath)).toHaveLength(2);
     expect(context.runtime.session.currentGeneration()).toBe(generation);
   });
@@ -229,7 +229,7 @@ describe("V1/V5：设置账号栏修改密码", () => {
     await fill(context);
     await submit(context);
     const alert = await context.dialog.findByRole("alert");
-    expect(within(alert).getByText("结果未确认")).toBeTruthy();
+    expect(within(alert).getByText("无法确认结果")).toBeTruthy();
     expect(context.dialog.getByLabelText<HTMLInputElement>("当前密码").value).toBe(oldPassword);
     expect(context.dialog.getByLabelText<HTMLInputElement>("新密码").value).toBe(newPassword);
     expect(context.api.requestsTo("POST", passwordPath)).toHaveLength(1);
@@ -246,8 +246,8 @@ describe("V1/V5：设置账号栏修改密码", () => {
     await fill(context);
     await submit(context);
     const alert = await context.dialog.findByRole("alert");
-    expect(within(alert).getByText("结果未确认")).toBeTruthy();
-    expect(within(alert).getByText("不确定改好了没有，可以退出后用新密码登录试试。")).toBeTruthy();
+    expect(within(alert).getByText("无法确认结果")).toBeTruthy();
+    expect(within(alert).getByText("无法确认密码是否已修改。请退出后使用新密码登录验证。")).toBeTruthy();
   });
 
   it("真正的 401 unauthorized 结束会话、清缓存并回到登录页", async () => {
@@ -295,7 +295,7 @@ describe("V1/V5：设置账号栏修改密码", () => {
     const context = await openPasswordChange();
     await submit(context);
     expectFieldError(context, "当前密码", "请输入当前密码。");
-    for (const [value, message] of [["a".repeat(11), "密码至少要 12 位。"], ["a".repeat(73), "密码太长了，请短一些。"], ["password1234密", "密码只能用英文字母、数字和符号。"]] as const) {
+    for (const [value, message] of [["a".repeat(11), "密码至少需要 12 位。"], ["a".repeat(73), "密码最多 72 位。"], ["password1234密", "密码只能使用英文字母、数字和符号。"]] as const) {
       await fill(context, oldPassword, value);
       await submit(context);
       expectFieldError(context, "新密码", message);

@@ -363,7 +363,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     const name = engine.getSnapshot().device?.name ?? "";
     expect(name).not.toBe("");
     const { container } = render(<PlaybackSettingsDevice />);
-    expect(container.textContent).toBe(`这些设置作用于正在控制的设备：${name}`);
+    expect(container.textContent).toBe(`以下设置作用于正在控制的设备：${name}`);
   });
 
   it("Headroom 与削波开关各发送一次完整设置，保留其他 Headroom 字段", async () => {

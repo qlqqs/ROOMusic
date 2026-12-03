@@ -92,7 +92,7 @@ describe("第三方客户端的设备", () => {
     target.focus();
     await user.selectOptions(target, "Symfonium（第三方客户端）");
     await waitFor(() => expect(history.location.search).toContain(`device=${CLIENT_DEVICE}`));
-    expect(await screen.findByText(/这些设置作用于第三方客户端/)).toBeTruthy();
+    expect(await screen.findByText(/以下设置作用于第三方客户端/)).toBeTruthy();
     expect(screen.getByText(/最近使用于5 分钟前/)).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "无缝播放" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "交叉渐变" })).toBeNull();

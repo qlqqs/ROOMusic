@@ -47,7 +47,7 @@ describe("系统备份：状态、文件与权限", () => {
     render();
     expect(await screen.findByText("还没有备份。")).toBeTruthy();
     expect(await screen.findByText("开发版")).toBeTruthy();
-    expect(screen.getByText("还没有")).toBeTruthy();
+    expect(screen.getByText("无")).toBeTruthy();
     expect(screen.getByText("—")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("link", { name: /^下载/ })).toBeNull();
@@ -141,15 +141,15 @@ describe("系统备份：提示与写入失败", () => {
     const status = { ...systemDataOf().status, directory, last_failure: { at: "2026-11-06T11:00:00Z", stage: "directory" as const, source: "scheduled" as const } };
     setup({ status });
     render();
-    expect(await screen.findByText("备份目录无法写入，请检查部署设置。")).toBeTruthy();
-    expect(screen.queryByText(/的备份没有成功/)).toBeNull();
+    expect(await screen.findByText("无法写入备份目录，请检查部署设置。")).toBeTruthy();
+    expect(screen.queryByText(/的备份失败/)).toBeNull();
   });
 
   it("最近失败展示时间，不泄漏阶段、连接串或原始错误", async () => {
     const at = "2026-11-06T11:00:00Z";
     setup({ status: { ...systemDataOf().status, last_failure: { at, stage: "pg_dump", source: "scheduled" } } });
     render();
-    expect(await screen.findByText(`${formatDateTime(at)} 的备份没有成功。`)).toBeTruthy();
+    expect(await screen.findByText(`${formatDateTime(at)} 的备份失败。`)).toBeTruthy();
     expect(screen.queryByText(/pg_dump|postgres:\/\//)).toBeNull();
   });
 
@@ -160,7 +160,7 @@ describe("系统备份：提示与写入失败", () => {
     await ready();
     api.on("POST", path, () => jsonResponse(409, { error: { code: "backup_busy", message: "另一份备份正在进行，稍后再试" }, request_id: "busy-request-id" }));
     await user.click(screen.getByRole("button", { name: "立即备份" }));
-    const message = await screen.findByText("另一份备份正在进行，稍后再试。");
+    const message = await screen.findByText("另一个备份正在进行，请稍后重试。");
     expect(message.closest('[role="status"]')).not.toBeNull();
     expect(message.closest("[data-tone]")?.getAttribute("data-tone")).toBe("info");
     expect(message.closest('[role="alert"]')).toBeNull();
@@ -233,7 +233,7 @@ describe("设置 › 备份：单份删除", () => {
     await ready();
     await removeOne(user, file);
     const dialog = screen.getByRole("dialog", { name: `删除 ${formatDateTime(file.created_at)} 的备份？` });
-    expect(within(dialog).getByText("删除后不能恢复。")).toBeTruthy();
+    expect(within(dialog).getByText("删除后无法恢复。")).toBeTruthy();
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "取消" }));
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -268,7 +268,7 @@ describe("设置 › 备份：单份删除", () => {
     expect(hasFileRow(file)).toBe(false);
     expect(queryBulkDelete()).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "备份文件" }));
-    expect(screen.getByText("已删除。")).toBeTruthy();
+    expect(screen.getByText("已删除")).toBeTruthy();
     expect(data.status.last_success_at).toBe(data.backups[0]?.created_at);
   });
 
@@ -303,7 +303,7 @@ describe("设置 › 备份：单份删除", () => {
     await removeOne(user, file);
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "删除" }));
-    expect(await within(dialog).findByText("备份目录不能写入，没有删除。")).toBeTruthy();
+    expect(await within(dialog).findByText("无法写入备份目录，未删除。")).toBeTruthy();
     expect(data.backups).toContain(file);
     data.undeletable = new Set();
     await user.click(within(dialog).getByRole("button", { name: action === "重试" ? "删除" : "取消" }));
@@ -381,7 +381,7 @@ describe("设置 › 备份：批量删除", () => {
     for (const file of chosen) await user.click(fileCheck(file));
     await user.click(bulkDelete(2));
     const dialog = screen.getByRole("dialog", { name: "删除 2 份备份？" });
-    expect(within(dialog).getByText("删除后不能恢复。")).toBeTruthy();
+    expect(within(dialog).getByText("删除后无法恢复。")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "删除" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const requests = api.requestsTo("POST", deletionPath);
@@ -391,7 +391,7 @@ describe("设置 › 备份：批量删除", () => {
     for (const file of chosen) expect(hasFileRow(file)).toBe(false);
     expect(queryBulkDelete()).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "备份文件" }));
-    expect(screen.getByText("已删除 2 份。")).toBeTruthy();
+    expect(screen.getByText("已删除 2 份")).toBeTruthy();
   });
 
   it("批删提交忙碌期间不能重复提交、取消或Esc，完成后移除全部", async () => {
@@ -445,7 +445,7 @@ describe("设置 › 备份：批量删除", () => {
     await user.click(bulkDelete(2));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "删除" }));
     const dialog = await screen.findByRole("dialog", { name: "删除 1 份备份？" });
-    expect(within(dialog).getByText("有 1 份没能删除")).toBeTruthy();
+    expect(within(dialog).getByText("有 1 份无法删除")).toBeTruthy();
     expect(within(dialog).getByRole("list").textContent).toBe(formatDateTime(failed.created_at));
     expect(within(await ready()).getAllByRole("checkbox", { name: /^选择 / })).toHaveLength(3);
     data.undeletable = new Set();
@@ -474,7 +474,7 @@ describe("设置 › 备份：批量删除", () => {
     await user.click(bulkDelete(2));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "删除" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.queryByText(/没能删除/)).toBeNull();
+    expect(screen.queryByText(/无法删除/)).toBeNull();
     expect(data.backups).toHaveLength(2);
     expect(api.requestsTo("POST", deletionPath)).toHaveLength(1);
   });
@@ -544,7 +544,7 @@ describe("设置 › 备份：自动清理", () => {
     await ready();
     expect(savedStatus().textContent).toBe("");
     await user.click(retentionFields().daysUnlimited);
-    await waitFor(() => expect(savedStatus().textContent).toBe("已保存。"));
+    await waitFor(() => expect(savedStatus().textContent).toBe("已保存"));
     expect(api.requestsTo("PUT", retentionPath)).toHaveLength(1);
     expect(api.requestsTo("PUT", retentionPath)[0]?.body).toEqual({ keep_days: null, keep_count: null, confirm: false });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -562,7 +562,7 @@ describe("设置 › 备份：自动清理", () => {
     await user.type(days, "3650");
     expect(api.requestsTo("PUT", retentionPath)).toHaveLength(0);
     await user.tab();
-    await waitFor(() => expect(savedStatus().textContent).toBe("已保存。"));
+    await waitFor(() => expect(savedStatus().textContent).toBe("已保存"));
     expect(api.requestsTo("PUT", retentionPath).map((request) => request.body)).toEqual([{ keep_days: 3650, keep_count: null, confirm: false }]);
     expect(data.retention).toEqual({ keep_days: 3650, keep_count: null });
 
@@ -606,13 +606,13 @@ describe("设置 › 备份：自动清理", () => {
   });
 
   it.each([
-    ["保留天数", "0", "填 1 到 3650 之间的整数。"],
-    ["保留天数", "3651", "填 1 到 3650 之间的整数。"],
-    ["保留天数", "1.5", "填 1 到 3650 之间的整数。"],
-    ["保留天数", "", "填 1 到 3650 之间的整数。"],
-    ["保留份数", "0", "填 1 到 1000 之间的整数。"],
-    ["保留份数", "1001", "填 1 到 1000 之间的整数。"],
-    ["保留份数", "1.5", "填 1 到 1000 之间的整数。"],
+    ["保留天数", "0", "请输入 1 到 3650 之间的整数。"],
+    ["保留天数", "3651", "请输入 1 到 3650 之间的整数。"],
+    ["保留天数", "1.5", "请输入 1 到 3650 之间的整数。"],
+    ["保留天数", "", "请输入 1 到 3650 之间的整数。"],
+    ["保留份数", "0", "请输入 1 到 1000 之间的整数。"],
+    ["保留份数", "1001", "请输入 1 到 1000 之间的整数。"],
+    ["保留份数", "1.5", "请输入 1 到 1000 之间的整数。"],
   ])("%s=%s回车时显示字段错误且不发请求", async (legend, value, error) => {
     const { api } = setup();
     render();
@@ -638,7 +638,7 @@ describe("设置 › 备份：自动清理", () => {
     await user.clear(days);
     await user.type(days, "0");
     await user.tab();
-    expect(screen.getByText("填 1 到 3650 之间的整数。")).toBeTruthy();
+    expect(screen.getByText("请输入 1 到 3650 之间的整数。")).toBeTruthy();
     expect(days.getAttribute("aria-invalid")).toBe("true");
     expect(api.requestsTo("PUT", retentionPath)).toHaveLength(0);
   });
@@ -651,7 +651,7 @@ describe("设置 › 备份：自动清理", () => {
     await ready();
     setCountRule("1");
     const dialog = await screen.findByRole("dialog", { name: "保存清理设置？" });
-    expect(within(dialog).getByText("将删除 3 份旧备份。删除后不能恢复。")).toBeTruthy();
+    expect(within(dialog).getByText("将删除 3 份旧备份。删除后无法恢复。")).toBeTruthy();
     expect(data.retention).toEqual({ keep_days: null, keep_count: null });
     expect(data.backups).toEqual(before);
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
@@ -669,9 +669,9 @@ describe("设置 › 备份：自动清理", () => {
     await ready();
     setCountRule("3");
     const dialog = await screen.findByRole("dialog", { name: "保存清理设置？" });
-    expect(within(dialog).getByText("将删除 1 份旧备份。删除后不能恢复。")).toBeTruthy();
+    expect(within(dialog).getByText("将删除 1 份旧备份。删除后无法恢复。")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "保存并删除" }));
-    await waitFor(() => expect(savedStatus().textContent).toBe("已保存，删除了 1 份旧备份。"));
+    await waitFor(() => expect(savedStatus().textContent).toBe("已保存，并删除 1 份旧备份"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.requestsTo("PUT", retentionPath).map((request) => request.body)).toEqual([
       { keep_days: null, keep_count: 3, confirm: false },
@@ -692,10 +692,10 @@ describe("设置 › 备份：自动清理", () => {
     await ready();
     setCountRule("1");
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("将删除 3 份旧备份。删除后不能恢复。")).toBeTruthy();
+    expect(within(dialog).getByText("将删除 3 份旧备份。删除后无法恢复。")).toBeTruthy();
     data.backups = data.backups.slice(0, 3);
     await user.click(within(dialog).getByRole("button", { name: "保存并删除" }));
-    expect(await screen.findByText("已保存，删除了 2 份旧备份。")).toBeTruthy();
+    expect(await screen.findByText("已保存，并删除 2 份旧备份")).toBeTruthy();
     expect(data.backups).toEqual([latest]);
   });
 
@@ -709,19 +709,19 @@ describe("设置 › 备份：自动清理", () => {
     if (confirmation) {
       const dialog = await screen.findByRole("dialog");
       await user.click(within(dialog).getByRole("button", { name: "保存并删除" }));
-      expect(await within(dialog).findByText("备份目录不能写入，没有保存。")).toBeTruthy();
+      expect(await within(dialog).findByText("无法写入备份目录，未保存。")).toBeTruthy();
       data.retentionNotWritable = false;
       await user.click(within(dialog).getByRole("button", { name: "保存并删除" }));
     } else {
-      expect(await screen.findByText("备份目录不能写入，没有保存。")).toBeTruthy();
+      expect(await screen.findByText("无法写入备份目录，未保存。")).toBeTruthy();
       expect(screen.queryByRole("dialog")).toBeNull();
       // 失败后恢复原值：“不限”又是没勾上的，再勾一次就是重试。
       expect(retentionFields().daysUnlimited.checked).toBe(false);
       data.retentionNotWritable = false;
       await user.click(retentionFields().daysUnlimited);
     }
-    expect(await screen.findByText(confirmation ? "已保存，删除了 3 份旧备份。" : "已保存。")).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText("备份目录不能写入，没有保存。")).toBeNull());
+    expect(await screen.findByText(confirmation ? "已保存，并删除 3 份旧备份" : "已保存")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("无法写入备份目录，未保存。")).toBeNull());
     expect(api.requestsTo("GET", path).length).toBeGreaterThan(1);
   });
 
@@ -736,8 +736,8 @@ describe("设置 › 备份：自动清理", () => {
     setCountRule("1");
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "保存并删除" }));
-    expect(await screen.findByText("已保存，删除了 2 份旧备份。")).toBeTruthy();
-    expect(screen.getByText("有 1 份旧备份没能删除。")).toBeTruthy();
+    expect(await screen.findByText("已保存，并删除 2 份旧备份")).toBeTruthy();
+    expect(screen.getByText("有 1 份旧备份无法删除。")).toBeTruthy();
     expect(data.backups).toContain(failed);
     expect(data.retention).toEqual({ keep_days: null, keep_count: 1 });
   });
@@ -747,12 +747,12 @@ describe("设置 › 备份：自动清理", () => {
     const user = userEvent.setup();
     render();
     await ready();
-    expect(screen.getByText("没能读取当前设置。")).toBeTruthy();
+    expect(screen.getByText("无法加载当前设置。")).toBeTruthy();
     expect(retentionFields().days.value).toBe("14");
     expect(retentionFields().countUnlimited.checked).toBe(true);
     await user.click(retentionFields().daysUnlimited);
-    expect(await screen.findByText("已保存。")).toBeTruthy();
-    expect(screen.queryByText("没能读取当前设置。")).toBeNull();
+    expect(await screen.findByText("已保存")).toBeTruthy();
+    expect(screen.queryByText("无法加载当前设置。")).toBeNull();
     expect(data.retention).toEqual({ keep_days: null, keep_count: null });
   });
 });
@@ -785,7 +785,7 @@ describe("设置 › 备份：异步状态与规则同步", () => {
     await user.click(bulkDelete(4));
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "删除" }));
-    expect(await within(dialog).findByText("备份目录不能写入，没有删除。")).toBeTruthy();
+    expect(await within(dialog).findByText("无法写入备份目录，未删除。")).toBeTruthy();
     expect(data.backups).toHaveLength(4);
     fail = false;
     await user.click(within(dialog).getByRole("button", { name: "删除" }));

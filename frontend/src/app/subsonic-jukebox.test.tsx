@@ -84,7 +84,7 @@ describe("点唱机控制", () => {
     renderApp({ path: "/settings/account" });
     const { select } = await jukeboxSelect();
     await user.selectOptions(select, "测试设备");
-    expect(await screen.findByText("这个播放区已经不存在。")).toBeTruthy();
+    expect(await screen.findByText("此播放区已不存在。")).toBeTruthy();
     expect(select.selectedOptions[0]?.textContent).toBe("最近播放过的播放区");
   });
 });
@@ -105,6 +105,6 @@ describe("点唱机可选的播放区", () => {
       row(device("b", "书房", { zoneId: "zone-a", role: "member" })),
       row(device("c", "卧室")),
     ]);
-    expect(options).toEqual([{ id: "zone-a", label: "客厅（编组 2 台）" }, { id: "zone-c", label: "卧室" }]);
+    expect(options).toEqual([{ id: "zone-a", label: "客厅（编组，共 2 台）" }, { id: "zone-c", label: "卧室" }]);
   });
 });

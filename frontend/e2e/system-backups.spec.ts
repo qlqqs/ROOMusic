@@ -166,7 +166,7 @@ for (const width of [1440, 375]) {
     await chooseRowAction(page, firstRow, "删除…");
     const dialog = singleDeleteDialog(page);
     await expect(dialog).toHaveAccessibleName(`删除 ${time} 的备份？`);
-    await expect(dialog.getByText("删除后不能恢复。", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("删除后无法恢复。", { exact: true })).toBeVisible();
     await expectConfirmationLayout(page, dialog, width);
     await testInfo.attach(`单删确认-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
@@ -199,7 +199,7 @@ for (const width of [1440, 375]) {
     await expect(dialog).toBeHidden();
     await expect(backupRows(page)).toHaveCount(3);
     await expect(filesPanel(page).getByRole("heading", { name: "备份文件", exact: true })).toBeFocused();
-    await expect(filesAnnouncement(page)).toHaveText("已删除。");
+    await expect(filesAnnouncement(page)).toHaveText("已删除");
     expect(mock.callsTo("DELETE", `/api/v1/system/backups/${file.name}`)).toHaveLength(1);
     expect(mock.system.backups.some((backup) => backup.name === file.name)).toBe(false);
     expect(mock.system.status.last_success_at).toBe(mock.system.backups[0]?.created_at);
@@ -225,7 +225,7 @@ for (const width of [1440, 375]) {
     await selectedDelete(page, 4).click();
     const dialog = bulkDeleteDialog(page);
     await expect(dialog).toHaveAccessibleName("删除 4 份备份？");
-    await expect(dialog.getByText("删除后不能恢复。", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("删除后无法恢复。", { exact: true })).toBeVisible();
     await expectConfirmationLayout(page, dialog, width);
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     expect(mock.callsTo("POST", "/api/v1/system/backups/deletions")).toHaveLength(0);
@@ -255,7 +255,7 @@ for (const width of [1440, 375]) {
     await expect(filesPanel(page).getByText("还没有备份。", { exact: true })).toBeVisible();
     await expect(anySelectedDelete(page)).toHaveCount(0);
     await expect(filesPanel(page).getByRole("heading", { name: "备份文件", exact: true })).toBeFocused();
-    await expect(filesAnnouncement(page)).toHaveText("已删除 4 份。");
+    await expect(filesAnnouncement(page)).toHaveText("已删除 4 份");
     expect(mock.callsTo("POST", "/api/v1/system/backups/deletions").map(({ body }) => body)).toEqual([{ names }]);
   });
 
@@ -276,7 +276,7 @@ for (const width of [1440, 375]) {
     await expect(countUnlimited).toBeChecked();
     await daysUnlimited.check();
     await expect(days).toBeDisabled();
-    await expect(saved).toHaveText("已保存。");
+    await expect(saved).toHaveText("已保存");
     await expectBackupControlsLayout(page, width);
     await expect(retentionDialog(page)).toBeHidden();
     expect(mock.system.retention).toEqual({ keep_days: null, keep_count: null });
@@ -288,7 +288,7 @@ for (const width of [1440, 375]) {
     await count.fill("1");
     await count.press("Enter");
     const dialog = retentionDialog(page);
-    await expect(dialog.getByText("将删除 3 份旧备份。删除后不能恢复。", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("将删除 3 份旧备份。删除后无法恢复。", { exact: true })).toBeVisible();
     await expectConfirmationLayout(page, dialog, width);
     await testInfo.attach(`自动清理确认-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
     expect(mock.system.backups.map((file) => file.name)).toEqual(originalNames);
@@ -303,7 +303,7 @@ for (const width of [1440, 375]) {
     await count.press("Enter");
     await dialog.getByRole("button", { name: "保存并删除", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(saved).toHaveText("已保存，删除了 3 份旧备份。");
+    await expect(saved).toHaveText("已保存，并删除 3 份旧备份");
     await expect(backupRows(page)).toHaveCount(1);
     expect(mock.system.backups.map((file) => file.name)).toEqual(originalNames.slice(0, 1));
     await expect(count).toHaveValue("1");
@@ -328,7 +328,7 @@ test("单删：不可写留在确认框可重试；文件已被别处删除时 4
   await chooseRowAction(page, backupRows(page).first(), "删除…");
   const dialog = singleDeleteDialog(page);
   await dialog.getByRole("button", { name: "删除", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("备份目录不能写入，没有删除。");
+  await expect(dialog.getByRole("alert")).toContainText("无法写入备份目录，未删除。");
   await expect(backupRows(page)).toHaveCount(4);
   mock.system.undeletable = new Set();
   mock.system.backups = mock.system.backups.filter((backup) => backup.name !== file.name);
@@ -355,7 +355,7 @@ test("批删：missing 算成功，部分失败保留时间与勾选，重试只
   await bulkDeleteDialog(page).getByRole("button", { name: "删除", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "删除 1 份备份？", exact: true });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("alert")).toContainText("有 1 份没能删除");
+  await expect(dialog.getByRole("alert")).toContainText("有 1 份无法删除");
   await expect(dialog.getByRole("listitem")).toHaveText([failedTime]);
   await expect(backupRows(page)).toHaveCount(1);
   await expect(rowCheckboxes(page)).toBeChecked();
@@ -372,7 +372,7 @@ test("自动清理：越界不请求，损坏规则可覆盖，保存失败恢�
   await page.goto("/settings/backups");
   const panel = retentionPanel(page);
   const saved = panel.locator('p[role="status"]');
-  await expect(panel.getByText("没能读取当前设置。", { exact: true })).toBeVisible();
+  await expect(panel.getByText("无法加载当前设置。", { exact: true })).toBeVisible();
   const days = panel.getByRole("spinbutton", { name: "保留天数", exact: true });
   const count = panel.getByRole("spinbutton", { name: "保留份数", exact: true });
   const countUnlimited = panel.getByRole("group", { name: "保留份数", exact: true }).getByRole("checkbox", { name: "不限" });
@@ -381,15 +381,15 @@ test("自动清理：越界不请求，损坏规则可覆盖，保存失败恢�
     await days.fill(invalid);
     await days.press("Enter");
     await expect(days).toHaveAttribute("aria-invalid", "true");
-    await expect(days).toHaveAccessibleDescription("填 1 到 3650 之间的整数。");
+    await expect(days).toHaveAccessibleDescription("请输入 1 到 3650 之间的整数。");
     await expect(days).toBeFocused();
   }
   expect(puts()).toHaveLength(0);
   // 离开数字框也保存：读不到的规则直接被覆盖。
   await days.fill("3650");
   await days.blur();
-  await expect(saved).toHaveText("已保存。");
-  await expect(panel.getByText("没能读取当前设置。", { exact: true })).toHaveCount(0);
+  await expect(saved).toHaveText("已保存");
+  await expect(panel.getByText("无法加载当前设置。", { exact: true })).toHaveCount(0);
   expect(mock.system.retention).toEqual({ keep_days: 3650, keep_count: null });
   await countUnlimited.uncheck();
   await expect(count).toBeFocused();
@@ -397,14 +397,14 @@ test("自动清理：越界不请求，损坏规则可覆盖，保存失败恢�
     await count.fill(invalid);
     await count.press("Enter");
     await expect(count).toHaveAttribute("aria-invalid", "true");
-    await expect(count).toHaveAccessibleDescription("填 1 到 1000 之间的整数。");
+    await expect(count).toHaveAccessibleDescription("请输入 1 到 1000 之间的整数。");
     await expect(count).toBeFocused();
   }
   expect(puts()).toHaveLength(1);
   await count.fill("1000");
   mock.system.retentionNotWritable = true;
   await count.press("Enter");
-  await expect(panel.getByRole("alert")).toContainText("备份目录不能写入，没有保存。");
+  await expect(panel.getByRole("alert")).toContainText("无法写入备份目录，未保存。");
   await expect(retentionDialog(page)).toBeHidden();
   // 保存失败：恢复原值（份数又是“不限”），再改一次就是重试。
   await expect(countUnlimited).toBeChecked();
@@ -412,7 +412,7 @@ test("自动清理：越界不请求，损坏规则可覆盖，保存失败恢�
   await countUnlimited.uncheck();
   await count.fill("1000");
   await count.press("Enter");
-  await expect(saved).toHaveText("已保存。");
+  await expect(saved).toHaveText("已保存");
   await expect(panel.getByRole("alert")).toHaveCount(0);
   expect(mock.system.retention).toEqual({ keep_days: 3650, keep_count: 1000 });
 
@@ -425,12 +425,12 @@ test("自动清理：越界不请求，损坏规则可覆盖，保存失败恢�
   await expect(dialog).toBeVisible();
   mock.system.retentionNotWritable = true;
   await dialog.getByRole("button", { name: "保存并删除", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("备份目录不能写入，没有保存。");
+  await expect(dialog.getByRole("alert")).toContainText("无法写入备份目录，未保存。");
   mock.system.retentionNotWritable = false;
   await dialog.getByRole("button", { name: "保存并删除", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(saved).toHaveText("已保存，删除了 2 份旧备份。");
-  await expect(panel.getByText("有 1 份旧备份没能删除。", { exact: true })).toBeVisible();
+  await expect(saved).toHaveText("已保存，并删除 2 份旧备份");
+  await expect(panel.getByText("有 1 份旧备份无法删除。", { exact: true })).toBeVisible();
   await expect(backupRows(page)).toHaveCount(2);
 });
 

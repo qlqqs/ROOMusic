@@ -37,7 +37,7 @@ test.describe("成员管理", () => {
     await expect(page.getByLabel("用户名")).toHaveValue("");
     await fillForm(page, "listener", "correct horse battery");
     await page.getByRole("button", { name: "创建", exact: true }).click();
-    await expect(page.getByText("用户名已存在，请换一个。")).toBeVisible();
+    await expect(page.getByText("用户名已存在，请使用其他用户名。")).toBeVisible();
     await expect(page.getByLabel("用户名")).toHaveValue("listener");
   });
 
@@ -48,7 +48,7 @@ test.describe("成员管理", () => {
 
     await chooseMemberAction(page, "listener", "停用…");
     const dialog = page.getByRole("dialog", { name: "停用成员“listener”？" });
-    await expect(dialog.getByText("停用后对方会马上退出登录，之后可以重新启用。", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("停用后，该成员将立即退出登录，之后可以重新启用。", { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "停用成员" }).click();
     await expect(page.getByText(/已停用成员“listener”/)).toBeVisible();
     await expect(row("listener")).toContainText("已停用");
@@ -59,9 +59,9 @@ test.describe("成员管理", () => {
     await expect(row("listener")).toContainText("启用");
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    await chooseMemberAction(page, "listener", "撤销会话…");
-    await page.getByRole("dialog", { name: "撤销成员“listener”的全部会话？" }).getByRole("button", { name: "撤销会话" }).click();
-    await expect(page.getByText(/已撤销成员“listener”的全部会话/)).toBeVisible();
+    await chooseMemberAction(page, "listener", "退出所有设备…");
+    await page.getByRole("dialog", { name: "让成员“listener”退出所有设备？" }).getByRole("button", { name: "退出所有设备" }).click();
+    await expect(page.getByText(/成员“listener”已退出所有设备/)).toBeVisible();
     expect(mock.callsTo("POST", /\/sessions\/revoke$/)).toHaveLength(1);
   });
 
@@ -70,7 +70,7 @@ test.describe("成员管理", () => {
     await page.goto("/settings/members");
     await chooseMemberAction(page, "curator", "停用…");
     const dialog = page.getByRole("dialog", { name: "停用成员“curator”？" });
-    await expect(dialog).toContainText("这是你自己的账号，确认后你会马上退出登录。");
+    await expect(dialog).toContainText("这是你自己的账号，确认后你将立即退出登录。");
     await dialog.getByRole("button", { name: "停用成员" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "不能停用最后一个管理员" })).toBeVisible();
     await expect(heading(page, "成员")).toBeVisible();
@@ -100,12 +100,12 @@ test.describe("账户密码：管理员重置", () => {
       await expect(memberMenu(page, username).getByRole("menuitem")).toHaveCount(disabled ? 2 : 3);
       await memberMenu(page, username).getByRole("menuitem", { name: "重置密码…", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: `重置“${username}”的密码`, exact: true });
-      await expect(dialog).toContainText(disabled ? "对方仍是停用状态，重新启用后才能登录。" : "对方需要用新密码重新登录。");
+      await expect(dialog).toContainText(disabled ? "该成员仍处于停用状态，重新启用后才能登录。" : "该成员需要使用新密码重新登录。");
       await dialog.getByLabel("新密码", { exact: true }).fill(changedPassword);
       await dialog.getByLabel("确认新密码", { exact: true }).fill(changedPassword);
       await dialog.getByRole("button", { name: "重置密码", exact: true }).click();
       await expect(dialog).toBeHidden();
-      await expect(page.getByRole("status").filter({ hasText: `已重置“${username}”的密码。` })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: `已重置成员“${username}”的密码` })).toBeVisible();
       await expect(row).toContainText(disabled ? "已停用" : "启用");
       expect(mock.users.find((user) => user.username === username)?.disabled).toBe(disabled);
       const calls = mock.callsTo("POST", /\/users\/[^/]+\/password$/);
@@ -127,9 +127,9 @@ test.describe("账户密码：管理员重置", () => {
     await chooseMemberAction(page, "listener", "重置密码…");
     const dialog = page.getByRole("dialog", { name: "重置“listener”的密码", exact: true });
     for (const { password, confirmation, field, error } of [
-      { password: "x".repeat(11), confirmation: "x".repeat(11), field: "新密码", error: "密码至少要 12 位。" },
-      { password: "x".repeat(73), confirmation: "x".repeat(73), field: "新密码", error: "密码太长了，请短一些。" },
-      { password: "new-password-中文", confirmation: "new-password-中文", field: "新密码", error: "密码只能用英文字母、数字和符号。" },
+      { password: "x".repeat(11), confirmation: "x".repeat(11), field: "新密码", error: "密码至少需要 12 位。" },
+      { password: "x".repeat(73), confirmation: "x".repeat(73), field: "新密码", error: "密码最多 72 位。" },
+      { password: "new-password-中文", confirmation: "new-password-中文", field: "新密码", error: "密码只能使用英文字母、数字和符号。" },
       { password: changedPassword, confirmation: "different-password", field: "确认新密码", error: "两次输入的密码不一致。" },
     ]) {
       await dialog.getByLabel("新密码", { exact: true }).fill(password);

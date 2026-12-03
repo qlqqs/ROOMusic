@@ -454,7 +454,7 @@ const states: State[] = [
       await page.getByLabel("密码", { exact: true }).fill("correct horse battery");
       await page.getByLabel("确认密码").fill("correct horse battery");
       await page.getByRole("button", { name: "创建", exact: true }).click();
-      await expect(page.getByText("用户名已存在，请换一个。")).toBeVisible();
+      await expect(page.getByText("用户名已存在，请使用其他用户名。")).toBeVisible();
     },
   },
   {

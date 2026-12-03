@@ -88,7 +88,7 @@ test("删除失败后，提示应在仍打开的确认框内可读", async ({ pa
   mock.forbid.add(`DELETE ${deletePath}`);
   const dialog = await openDelete(page);
   await dialog.getByRole("button", { name: "删除", exact: true }).click();
-  await expect(cardOn(page).getByText("插件没有删除", { exact: true })).toBeVisible();
+  await expect(cardOn(page).getByText("无法删除插件", { exact: true })).toBeVisible();
   expect(mock.callsTo("DELETE", deletePath)).toHaveLength(1);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("alert")).toBeVisible({ timeout: 2000 });

@@ -13,7 +13,7 @@ export const memberRow = (page: Page, username: string) => page.getByRole("table
 export const memberMenuButton = (page: Page, username: string) => memberRow(page, username).getByRole("button", { name: `成员 ${username} 的更多操作`, exact: true });
 export const memberMenu = (page: Page, username: string) => page.getByRole("menu", { name: `成员 ${username} 的更多操作`, exact: true });
 
-/** 打开成员行的“更多”菜单并选一项（“重置密码…”“撤销会话…”“停用…”“重新启用”）。 */
+/** 打开成员行的“更多”菜单并选一项（“重置密码…”“退出所有设备…”“停用…”“重新启用”）。 */
 export async function chooseMemberAction(page: Page, username: string, action: string): Promise<void> {
   await memberMenuButton(page, username).click();
   await memberMenu(page, username).getByRole("menuitem", { name: action, exact: true }).click();
@@ -78,11 +78,11 @@ export async function openAccountScene(page: Page, mock: ApiMock, scene: Account
       await page.route("**/api/v1/users/*/password", (route) => route.fulfill({ status: sample.status, json: sample.body }));
     }
     await dialog.getByRole("button", { name: "重置密码", exact: true }).click();
-    if (scene === "重置密码字段错误") await expect(dialog.getByText("密码至少要 12 位。", { exact: true })).toBeVisible();
-    else if (scene === "重置密码成功提示") await expect(page.getByText("已重置“listener”的密码。", { exact: true })).toBeVisible();
+    if (scene === "重置密码字段错误") await expect(dialog.getByText("密码至少需要 12 位。", { exact: true })).toBeVisible();
+    else if (scene === "重置密码成功提示") await expect(page.getByText("已重置成员“listener”的密码", { exact: true })).toBeVisible();
     else {
       const notice = page.getByRole("alert");
-      await expect(notice).toContainText("成员已不存在，列表已刷新。");
+      await expect(notice).toContainText("该成员已不存在，列表已刷新。");
       await expect(notice).toHaveCSS("opacity", "1");
     }
     return;
@@ -103,9 +103,9 @@ export async function openAccountScene(page: Page, mock: ApiMock, scene: Account
     await page.route("**/api/v1/auth/password", (route) => route.fulfill({ status: sample.status, json: sample.body }));
   }
   await dialog.getByRole("button", { name: "修改密码", exact: true }).click();
-  if (scene === "当前密码错误") await expect(dialog.getByText("当前密码不对。", { exact: true })).toBeVisible();
-  else if (scene === "新密码字段错误") await expect(dialog.getByText("密码至少要 12 位。", { exact: true })).toBeVisible();
-  else if (scene === "改密码结果未确认") await expect(dialog.getByRole("alert")).toContainText("结果未确认");
+  if (scene === "当前密码错误") await expect(dialog.getByText("当前密码不正确。", { exact: true })).toBeVisible();
+  else if (scene === "新密码字段错误") await expect(dialog.getByText("密码至少需要 12 位。", { exact: true })).toBeVisible();
+  else if (scene === "改密码结果未确认") await expect(dialog.getByRole("alert")).toContainText("无法确认结果");
   else {
     const done = await expectPasswordChanged(page);
     if (scene === "成功关闭后账号栏") {

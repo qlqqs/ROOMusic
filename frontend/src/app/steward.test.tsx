@@ -63,6 +63,7 @@ const sidebarNav = () => within(screen.getAllByRole("navigation", { name: "主�
 
 async function openPanel() {
   await userEvent.click(await screen.findByRole("button", { name: "小蓝" }));
+  await vi.dynamicImportSettled();
   return within(await screen.findByRole("complementary", { name: "小蓝" }));
 }
 

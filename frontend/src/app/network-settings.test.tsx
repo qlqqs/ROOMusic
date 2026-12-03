@@ -29,7 +29,7 @@ function setup(initial: Partial<Proxy> = {}, testResult: Record<string, unknown>
 
 async function openPage() {
   renderApp({ path: "/settings/network" });
-  return screen.findByRole<HTMLInputElement>("switch", { name: "通过代理访问外网" });
+  return screen.findByRole<HTMLInputElement>("switch", { name: "通过代理访问互联网" });
 }
 
 describe("设置 › 网络", () => {
@@ -64,7 +64,7 @@ describe("设置 › 网络", () => {
     const port = screen.getByRole("textbox", { name: "代理端口" });
     await user.clear(port);
     await user.type(port, "70000");
-    expect(screen.getByText("端口是 1 到 65535 的整数。")).toBeTruthy();
+    expect(screen.getByText("端口需为 1 到 65535 之间的整数。")).toBeTruthy();
     expect(port.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "保存" }).disabled).toBe(true);
   });
@@ -98,7 +98,7 @@ describe("设置 › 网络", () => {
     await user.clear(port);
     await user.type(port, "3128");
     await user.click(screen.getByRole("button", { name: "测试连接" }));
-    expect(await screen.findByText("代理可以用，用时 230 毫秒")).toBeTruthy();
+    expect(await screen.findByText("代理可用，耗时 230 毫秒")).toBeTruthy();
     expect(api.requestsTo("POST", testPath).map(({ body }) => body)).toEqual([{ scheme: "http", host: "proxy.lan", port: 3128, username: "" }]);
     expect(api.requestsTo("PUT", proxyPath)).toHaveLength(0);
   });
@@ -108,7 +108,7 @@ describe("设置 › 网络", () => {
     setup({ enabled: true, host: "proxy.lan", port: 8080 }, { ok: false, code: "proxy_auth_failed", latency_ms: null });
     await openPage();
     await user.click(screen.getByRole("button", { name: "测试连接" }));
-    expect(await screen.findByText("代理拒绝了用户名或密码。")).toBeTruthy();
+    expect(await screen.findByText("代理服务器拒绝了用户名或密码。")).toBeTruthy();
   });
 
   it("别处改过（409）时提示刷新", async () => {
@@ -120,7 +120,7 @@ describe("设置 › 网络", () => {
     await user.type(screen.getByRole("textbox", { name: "代理主机" }), "proxy.lan");
     await user.type(screen.getByRole("textbox", { name: "代理端口" }), "8080");
     await user.click(screen.getByRole("button", { name: "保存" }));
-    expect(await screen.findByText("设置刚在别处改过，刷新页面后再改。")).toBeTruthy();
+    expect(await screen.findByText("设置已在其他地方更改，请刷新页面后再修改。")).toBeTruthy();
   });
 
   it("关闭代理保存时保留已填的地址", async () => {

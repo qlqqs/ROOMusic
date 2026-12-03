@@ -67,13 +67,13 @@ describe("第三方客户端：账号页", () => {
     const field = dialog.getByLabelText("登录密码");
     await user.click(field);
     await user.keyboard("wrong-password{Enter}");
-    expect(await dialog.findByText("密码不对。")).toBeTruthy();
+    expect(await dialog.findByText("密码不正确。")).toBeTruthy();
     expect(document.activeElement).toBe(field);
     await user.clear(field);
     await user.keyboard("listener-password{Enter}");
     const done = await dialog.findByRole("button", { name: "完成" });
     expect(document.activeElement).toBe(done);
-    expect(dialog.getByText("已确认，客户端现在可以登录了。")).toBeTruthy();
+    expect(dialog.getByText("已确认，客户端现在可以登录。")).toBeTruthy();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await group.findByText("已就绪")).toBeTruthy();
@@ -104,10 +104,10 @@ describe("第三方客户端：管理开关", () => {
     expect(toggle.getAttribute("aria-describedby")).not.toBeNull();
     toggle.focus();
     await user.keyboard(" ");
-    const dialog = within(await screen.findByRole("dialog", { name: "关闭第三方客户端连接？" }));
-    expect(dialog.getByText(/保存的登录密码副本会全部删除/)).toBeTruthy();
+    const dialog = within(await screen.findByRole("dialog", { name: "停用第三方客户端连接？" }));
+    expect(dialog.getByText(/保存的登录密码副本将全部删除/)).toBeTruthy();
     expect(api.requestsTo("PUT", adminPath)).toHaveLength(0);
-    await user.click(dialog.getByRole("button", { name: "关闭" }));
+    await user.click(dialog.getByRole("button", { name: "停用" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect((screen.getByRole("switch", { name: "允许第三方客户端连接" }) as HTMLInputElement).checked).toBe(false));
     await user.click(screen.getByRole("switch", { name: "允许第三方客户端连接" }));
@@ -120,7 +120,7 @@ describe("第三方客户端：管理开关", () => {
     const { api } = setup({ current: "curator" });
     renderApp({ path: "/settings/clients" });
     await user.click(await screen.findByRole("switch", { name: "允许第三方客户端连接" }));
-    await user.click(within(await screen.findByRole("dialog", { name: "关闭第三方客户端连接？" })).getByRole("button", { name: "取消" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "停用第三方客户端连接？" })).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((screen.getByRole("switch", { name: "允许第三方客户端连接" }) as HTMLInputElement).checked).toBe(true);
     expect(api.requestsTo("PUT", adminPath)).toHaveLength(0);

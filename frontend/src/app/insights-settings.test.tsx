@@ -57,11 +57,11 @@ describe("匿名统计", () => {
     expect(api.requestsTo("PUT", statusPath)).toHaveLength(0);
   });
 
-  it("概览说明：“关闭统计”先关开关再确认", async () => {
+  it("概览说明：“停用统计”先关开关再确认", async () => {
     const user = userEvent.setup();
     const api = setup();
     renderApp({ path: "/" });
-    await user.click(await screen.findByRole("button", { name: "关闭统计" }));
+    await user.click(await screen.findByRole("button", { name: "停用统计" }));
     await waitFor(() => expect(api.requestsTo("POST", ackPath)).toHaveLength(1));
     expect(api.requestsTo("PUT", statusPath).map(({ body }) => body)).toEqual([{ enabled: false }]);
     await waitFor(() => expect(screen.queryByText(/每天向项目发送一次匿名统计/)).toBeNull());
@@ -88,7 +88,7 @@ describe("匿名统计", () => {
     renderApp({ path: "/settings/insights" });
     const toggle = await screen.findByRole<HTMLInputElement>("switch", { name: "发送匿名统计" });
     expect(toggle.checked).toBe(true);
-    expect(screen.getByText(/还没有发送过；最早在/)).toBeTruthy();
+    expect(screen.getByText(/尚未发送。最早将在/)).toBeTruthy();
     const payload = screen.getByLabelText("将要发送的内容");
     expect(payload.textContent).toContain('"instance_id": "00000000-0000-4000-8000-000000000001"');
     expect(payload.textContent).toContain('"tracks": "0"');
@@ -167,7 +167,7 @@ describe("设置 › 关于", () => {
       request_id: "sample-request",
     }));
     await user.click(await screen.findByRole("button", { name: "复制诊断信息" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("没有拿到诊断信息");
+    expect((await screen.findByRole("alert")).textContent).toContain("无法获取诊断信息");
     expect(writeText).not.toHaveBeenCalled();
   });
 
@@ -191,7 +191,7 @@ describe("设置 › 关于", () => {
       error: { code: "diagnostics_unavailable", message: "暂时无法读取诊断信息" },
       request_id: "sample-request",
     }));
-    expect((await screen.findByRole("alert")).textContent).toContain("没有拿到诊断信息");
+    expect((await screen.findByRole("alert")).textContent).toContain("无法获取诊断信息");
     expect(screen.getByRole("button", { name: "复制诊断信息" })).toBeTruthy();
   });
 

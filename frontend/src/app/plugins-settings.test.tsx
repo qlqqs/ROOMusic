@@ -24,7 +24,7 @@ const upstream = "https://lyrics.example.org/api";
 const installTitle = `安装插件“${name}”？`;
 const deleteTitle = `删除插件“${name}”？`;
 const revertAction = `撤销来自 ${name} 的全部自动修改`;
-const viewAction = `查看来自 ${name} 的改动`;
+const viewAction = `查看来自 ${name} 的修改`;
 const deletePath = `${base}/${installed.manifest.id}`;
 const sourcePath = `/api/v1/admin/curation/sources/${encodeURIComponent(source.id)}`;
 const empty = /^还没有安装插件。.*沙箱.*声明的地址/;
@@ -231,9 +231,9 @@ it("预检显示宿主返回的能力不兼容原因且不打开确认框", asyn
   const card = await pluginsCard();
   await upload(user, card);
   const error = await screen.findByRole("alert");
-  expect(error.textContent).toContain("插件没有通过检查");
+  expect(error.textContent).toContain("插件未通过检查");
   expect(error.textContent).toContain(reason);
-  expect(error.textContent).toContain("需要只含 manifest.json 与 plugin.wasm 的 zip");
+  expect(error.textContent).toContain("插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件");
   expect(screen.queryByRole("dialog", { name: installTitle })).toBeNull();
   expect(api.requestsTo("POST", base)).toHaveLength(0);
 });
@@ -245,7 +245,7 @@ it("hash_changed 的插件显示需要重新确认，开关不可打开", async 
 
   const card = within(await pluginsCard());
   expect(await card.findByText("需要重新确认")).toBeTruthy();
-  expect(card.getByText(/插件文件被改动过，已停用.*重新上传确认后才能再用/)).toBeTruthy();
+  expect(card.getByText(/插件文件已被修改，已停用。请重新上传并确认后再使用/)).toBeTruthy();
   const toggle = await pluginSwitch();
   expect(toggle).toHaveProperty("disabled", true);
   await user.click(toggle);
@@ -261,7 +261,7 @@ it("插件描述显示专辑能力与最近一次搜索丢弃的结果", async (
   const card = within(await pluginsCard());
   expect(await card.findByText("示例专辑源", { exact: true })).toBeTruthy();
   expect(card.getByText("1.0.0 · ROOMusic · 专辑搜索、专辑曲表")).toBeTruthy();
-  expect(card.getByText("最近一次搜索丢掉 1 条格式不对的结果（/items/1/release_date 字段无效）")).toBeTruthy();
+  expect(card.getByText("最近一次搜索丢弃 1 条格式无效的结果（/items/1/release_date 字段无效）")).toBeTruthy();
 });
 
 it("清单无效的插件提示重新上传并隐藏占位版本与作者", async () => {
@@ -270,7 +270,7 @@ it("清单无效的插件提示重新上传并隐藏占位版本与作者", asyn
   renderApp({ path });
 
   const card = within(await pluginsCard());
-  expect(await card.findByText("清单无效，已停用；请重新上传。")).toBeTruthy();
+  expect(await card.findByText("清单无效，已停用。请重新上传。")).toBeTruthy();
   expect(card.getByText("需要重新确认")).toBeTruthy();
   expect(card.getByText("track-flat-demo", { exact: true })).toBeTruthy();
   expect(card.queryByText(/未知/)).toBeNull();
@@ -282,7 +282,7 @@ it("取消删除保留插件，确认删除后插件行消失", async () => {
 
   expect(await pluginSwitch()).toBeTruthy();
   const dialog = await openDelete(user);
-  expect(dialog.getByText(/已经补上的内容不会自动去掉/)).toBeTruthy();
+  expect(dialog.getByText(/已补全的信息不会自动移除/)).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: "取消" }));
   expect(api.requestsTo("DELETE", deletePath)).toHaveLength(0);
   expect(await pluginSwitch()).toBeTruthy();
@@ -302,7 +302,7 @@ it("自动整理关着时显示分组说明，插件开关和密钥仍可保存"
   renderApp({ path });
 
   const card = within(await pluginsCard());
-  expect(await card.findByText("自动整理没有打开，后台不使用任何插件。")).toBeTruthy();
+  expect(await card.findByText("自动整理未启用，后台不会使用任何插件。")).toBeTruthy();
   const toggle = await pluginSwitch();
   expect(toggle).toHaveProperty("checked", false);
   expect(card.queryByLabelText("personal", { selector: "input" })).toBeNull();

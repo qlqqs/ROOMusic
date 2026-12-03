@@ -828,7 +828,7 @@ describe("外部源", () => {
     const user = userEvent.setup();
     renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
-    expect(await within(sources).findByText("自动整理没有打开，后台不使用任何外部源。")).toBeTruthy();
+    expect(await within(sources).findByText("自动整理未启用，后台不会使用任何外部源。")).toBeTruthy();
     enableCuration(curation);
     await user.click(await within(sources).findByRole("switch", { name: "LRCLIB" }));
     await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/sources/lrclib")[0]?.body).toEqual({ enabled: false }));
@@ -889,7 +889,7 @@ describe("AcoustID 与两把密钥", () => {
     // 没填的密钥直接是输入框（占位“未填写”），说明写去哪里申请；输入了内容才出现 ✓。
     expect(within(sources).getAllByPlaceholderText("未填写")).toHaveLength(2);
     expect(within(sources).getByRole("link", { name: "注册一个应用" }).getAttribute("href")).toBe("https://acoustid.org/new-application");
-    expect(within(sources).getByRole("link", { name: "这个页面" }).getAttribute("href")).toBe("https://acoustid.org/api-key");
+    expect(within(sources).getByRole("link", { name: "此页面" }).getAttribute("href")).toBe("https://acoustid.org/api-key");
 
     const application = within(sources).getByLabelText("应用密钥", { selector: "input" });
     expect(within(sources).queryByRole("button", { name: "保存 AcoustID 的应用密钥" })).toBeNull();
@@ -961,7 +961,7 @@ describe("AcoustID 与两把密钥", () => {
     renderApp({ path: "/settings/library?tab=sources" });
     const sources = await group("外部源");
     expect(await within(sources).findByText("密钥无效，请重新填写。")).toBeTruthy();
-    expect(within(sources).getAllByText(/AcoustID 说这把密钥无效/)).toHaveLength(1);
+    expect(within(sources).getAllByText(/AcoustID 拒绝了此密钥/)).toHaveLength(1);
     expect(within(sources).getByText("已保存，末四位 u123")).toBeTruthy();
 
     await user.click(within(sources).getByRole("switch", { name: "AcoustID" }));
@@ -1386,8 +1386,8 @@ describe("M8 艺人资料外部源", () => {
 
     for (const [name, guide, link, address] of [
       ["项目密钥", "在 Fanart.tv 的申请页面免费申请。", "申请页面", "https://fanart.tv/get-an-api-key/"],
-      ["个人密钥（可选）", "登录 Fanart.tv 后在这个页面取得；填了以后新上传的图片能更早用上。", "这个页面", "https://fanart.tv/get-an-api-key/"],
-      ["API 密钥", "在这个页面查看：免费的测试密钥是 123，订阅后可以换成自己的密钥。", "这个页面", "https://www.theaudiodb.com/free_music_api"],
+      ["个人密钥（可选）", "登录 Fanart.tv 后在此页面获取。填写后可以更早使用新上传的图片。", "此页面", "https://fanart.tv/get-an-api-key/"],
+      ["API 密钥", "在此页面查看。免费测试密钥为 123，订阅后可以更换为自己的密钥。", "此页面", "https://www.theaudiodb.com/free_music_api"],
     ] as const) {
       // 没填时直接是输入框，说明（去哪里申请）挂在它上面。
       const input = sources.getByLabelText(name, { selector: "input" });

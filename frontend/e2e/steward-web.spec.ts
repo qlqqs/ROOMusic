@@ -15,18 +15,18 @@ test.describe("管家联网", () => {
     await expect(heading(page, "Agent")).toBeVisible();
 
     const group = page.getByRole("region", { name: "联网搜索" });
-    await expect(group.getByRole("radio", { name: /^不联网搜索/ })).toBeChecked();
-    await expect(group.getByRole("radio", { name: /^模型自带的搜索/ })).toBeDisabled();
+    await expect(group.getByRole("radio", { name: /^不使用联网搜索/ })).toBeChecked();
+    await expect(group.getByRole("radio", { name: /^模型自带搜索/ })).toBeDisabled();
     await expect(page.getByRole("region", { name: "检测结果" }).getByText("自带搜索")).toBeVisible();
 
-    await group.getByRole("radio", { name: /^自己的 SearXNG/ }).check();
+    await group.getByRole("radio", { name: /^自行部署的 SearXNG/ }).check();
     await group.getByRole("textbox", { name: "SearXNG 地址" }).fill("https://search.example.org");
     await group.getByRole("button", { name: "保存" }).click();
     await expect(group.getByText("已保存")).toBeVisible();
     expect(mock.requests.find((request) => request.method === "PUT" && request.path.endsWith("/settings"))?.body).toEqual({ search_source: "searxng", searxng_url: "https://search.example.org" });
 
     await group.getByRole("button", { name: "测试搜索" }).click();
-    await expect(page.getByRole("region", { name: "提示" }).getByText("这次搜到 3 条结果。")).toBeVisible();
+    await expect(page.getByRole("region", { name: "提示" }).getByText("本次搜索到 3 条结果。")).toBeVisible();
     await expectNoHorizontalOverflow(page, "联网搜索设置");
   });
 

@@ -90,7 +90,7 @@ export async function openSettingsScene(page: Page, scene: SettingsScene): Promi
     const retention = page.getByRole("region", { name: "自动清理", exact: true });
     // 即改即存：勾上“不限”立即保存；取消份数的“不限”、填 1 后回车保存，会删除旧备份时弹出确认。
     await retention.getByRole("group", { name: "保留天数", exact: true }).getByRole("checkbox", { name: "不限" }).check();
-    await expect(retention.locator('p[role="status"]')).toHaveText("已保存。");
+    await expect(retention.locator('p[role="status"]')).toHaveText("已保存");
     await retention.getByRole("group", { name: "保留份数", exact: true }).getByRole("checkbox", { name: "不限" }).uncheck();
     const count = retention.getByRole("spinbutton", { name: "保留份数", exact: true });
     await count.fill("1");

@@ -17,21 +17,21 @@ export function utf8ByteLength(value: string): number {
 export type NewAccountInput = { username: string; password: string; confirmation: string };
 export type NewAccountErrors = { username?: string; password?: string; confirmation?: string };
 
-export const passwordHint = `至少 ${MIN_PASSWORD_LENGTH} 位，可用英文字母、数字和符号。`;
+export const passwordHint = `${MIN_PASSWORD_LENGTH} 到 ${MAX_PASSWORD_LENGTH} 位，可用英文字母、数字和符号。`;
 
 /** 后端以 invalid_input 拒绝不合规的用户名或密码时显示的说明（界面按错误码选文案）。 */
-export const invalidAccountMessage = `用户名不能为空，密码至少 ${MIN_PASSWORD_LENGTH} 位，只能用英文字母、数字和符号。`;
+export const invalidAccountMessage = `用户名不能为空；密码需为 ${MIN_PASSWORD_LENGTH} 到 ${MAX_PASSWORD_LENGTH} 位，只能使用英文字母、数字和符号。`;
 
 /** 后端以 invalid_input 拒绝新密码（自助改密码与管理员重置）时显示的说明。 */
-export const newPasswordRuleMessage = `新密码至少 ${MIN_PASSWORD_LENGTH} 位，只能用英文字母、数字和符号。`;
+export const newPasswordRuleMessage = `新密码需为 ${MIN_PASSWORD_LENGTH} 到 ${MAX_PASSWORD_LENGTH} 位，只能使用英文字母、数字和符号。`;
 
 export type NewPasswordErrors = { password?: string; confirmation?: string };
 
 /** 新密码与“再输入一次”：新建账号、自助改密码与管理员重置共用。 */
 export function validateNewPassword(password: string, confirmation: string): NewPasswordErrors {
-  if (!PASSWORD_PATTERN.test(password)) return { password: "密码只能用英文字母、数字和符号。" };
+  if (!PASSWORD_PATTERN.test(password)) return { password: "密码只能使用英文字母、数字和符号。" };
   if (password.length < MIN_PASSWORD_LENGTH) return { password: `密码至少需要 ${MIN_PASSWORD_LENGTH} 位。` };
-  if (password.length > MAX_PASSWORD_LENGTH) return { password: "密码过长。" };
+  if (password.length > MAX_PASSWORD_LENGTH) return { password: `密码最多 ${MAX_PASSWORD_LENGTH} 位。` };
   if (confirmation !== password) return { confirmation: "两次输入的密码不一致。" };
   return {};
 }

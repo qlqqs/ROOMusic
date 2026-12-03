@@ -34,7 +34,7 @@ function PluginDescription({ plugin, source }: { plugin: InstalledPluginDTO; sou
       {reason === null ? null : <span className={sectionStyles.reason}>{reason}</span>}
       {plugin.dropped_items === undefined ? null : (
         <span className={styles.line}>
-          最近一次搜索丢弃了 {plugin.dropped_items.count} 条格式无效的结果（{plugin.dropped_items.first_reason}）
+          最近一次搜索丢弃 {plugin.dropped_items.count} 条格式无效的结果（{plugin.dropped_items.first_reason}）
         </span>
       )}
     </>

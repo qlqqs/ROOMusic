@@ -77,7 +77,7 @@ describe("第三方客户端：API 密钥", () => {
     await user.click(await group.findByRole("button", { name: "新建 API 密钥" }));
     const dialog = await screen.findByRole("dialog", { name: "新建 API 密钥" });
     await user.click(within(dialog).getByRole("button", { name: "创建" }));
-    expect(within(dialog).getByText("名称需要 1 到 64 个字。")).toBeTruthy();
+    expect(within(dialog).getByText("名称需为 1 到 64 个字符。")).toBeTruthy();
     expect(api.requestsTo("POST", keysPath)).toHaveLength(0);
 
     await user.type(within(dialog).getByRole("textbox", { name: "名称" }), " 平板 ");
@@ -146,7 +146,7 @@ describe("第三方客户端：API 密钥", () => {
 
     await user.click(group.getByRole("button", { name: "吊销密钥 桌面" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "吊销密钥" }));
-    expect(await screen.findByText("已吊销密钥“桌面”，用它的客户端不能再登录。")).toBeTruthy();
+    expect(await screen.findByText("已吊销密钥“桌面”，使用它的客户端将无法登录")).toBeTruthy();
     await waitFor(() => expect(group.queryByText("桌面")).toBeNull());
     expect(api.requestsTo("DELETE", keyPath)[0]?.path).toContain(desktop.id);
   });
@@ -159,7 +159,7 @@ describe("第三方客户端：API 密钥", () => {
     await group.findByText("手机");
     state.keys = state.keys.filter((key) => key.id !== phone.id);
     await user.click(group.getByRole("button", { name: "复制密钥 手机" }));
-    expect(await screen.findByText("这把密钥已经吊销，列表已刷新。")).toBeTruthy();
+    expect(await screen.findByText("此密钥已吊销，列表已刷新。")).toBeTruthy();
     await waitFor(() => expect(group.queryByText("手机")).toBeNull());
   });
 });

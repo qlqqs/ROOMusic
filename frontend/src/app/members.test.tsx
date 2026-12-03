@@ -100,14 +100,14 @@ describe("成员页：访问与列表", () => {
     expect(within(curator).getByText("管理员")).toBeTruthy();
     expect(within(curator).getByText("启用")).toBeTruthy();
     // 自己没有“重置密码”；停用是破坏性操作，排在最后。
-    expect((await memberActions("curator")).map((item) => item.name)).toEqual(["撤销会话…", "停用…"]);
+    expect((await memberActions("curator")).map((item) => item.name)).toEqual(["退出所有设备…", "停用…"]);
 
     // 已停用的成员没有会话可撤销，只提供重新启用。
     const archivist = rowOf("archivist");
     expect(within(archivist).getByText("已停用")).toBeTruthy();
     expect(within(archivist).getByText("成员")).toBeTruthy();
     expect((await memberActions("archivist")).map((item) => item.name)).toEqual(["重置密码…", "重新启用"]);
-    expect((await memberActions("listener")).map((item) => item.name)).toEqual(["重置密码…", "撤销会话…", "停用…"]);
+    expect((await memberActions("listener")).map((item) => item.name)).toEqual(["重置密码…", "退出所有设备…", "停用…"]);
     expect(within(archivist).queryByText("你")).toBeNull();
   });
 
@@ -123,8 +123,8 @@ describe("成员页：访问与列表", () => {
 
     expect(within(rowOf("listener")).getByText("你")).toBeTruthy();
     expect(within(rowOf("curator")).queryByText("你")).toBeNull();
-    await chooseMember("listener", "撤销会话…");
-    expect(within(await screen.findByRole("dialog")).getByText("这是你自己的账号，确认后你会马上退出登录。")).toBeTruthy();
+    await chooseMember("listener", "退出所有设备…");
+    expect(within(await screen.findByRole("dialog")).getByText("这是你自己的账号，确认后你将立即退出登录。")).toBeTruthy();
   });
 
   it("查看者的 ID 不在列表里：即使有同名成员，也没有任何一行标“你”，确认框不提示是自己的账号", async () => {
@@ -137,7 +137,7 @@ describe("成员页：访问与列表", () => {
     await screen.findByRole("rowheader", { name: /^listener/ });
 
     expect(screen.queryByText("你")).toBeNull();
-    await chooseMember("curator", "撤销会话…");
+    await chooseMember("curator", "退出所有设备…");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByText(/这是你自己的账号/)).toBeNull();
   });
@@ -226,7 +226,7 @@ describe("新建成员", () => {
     await userEvent.type(screen.getByLabelText("用户名"), "newbie");
     await userEvent.type(screen.getByLabelText("密码"), "short");
     await create();
-    expect(await screen.findByText("密码至少要 12 位。")).toBeTruthy();
+    expect(await screen.findByText("密码至少需要 12 位。")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText("密码"));
 
     await userEvent.clear(screen.getByLabelText("密码"));
@@ -242,7 +242,7 @@ describe("新建成员", () => {
     const { api } = await openMembers();
     await fillForm("han", "密码密码密码密码密码密码");
     await create();
-    expect(await screen.findByText("密码只能用英文字母、数字和符号。")).toBeTruthy();
+    expect(await screen.findByText("密码只能使用英文字母、数字和符号。")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText("密码"));
     expect(api.requestsTo("POST", usersPath)).toHaveLength(0);
 
@@ -259,7 +259,7 @@ describe("新建成员", () => {
     const { api } = await openMembers();
     await fillForm("wide", "a".repeat(73));
     await create();
-    expect(await screen.findByText("密码太长了，请短一些。")).toBeTruthy();
+    expect(await screen.findByText("密码最多 72 位。")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText("密码"));
     expect(api.requestsTo("POST", usersPath)).toHaveLength(0);
 
@@ -277,7 +277,7 @@ describe("新建成员", () => {
     await fillForm("listener");
     await create();
 
-    expect(await screen.findByText("用户名已存在，请换一个。")).toBeTruthy();
+    expect(await screen.findByText("用户名已存在，请使用其他用户名。")).toBeTruthy();
     const username = screen.getByLabelText("用户名") as HTMLInputElement;
     expect(username.getAttribute("aria-invalid")).toBe("true");
     expect(username.value).toBe("listener");
@@ -285,7 +285,7 @@ describe("新建成员", () => {
     expect(screen.queryByRole("alert")).toBeNull();
 
     await userEvent.type(username, "2");
-    expect(screen.queryByText("用户名已存在，请换一个。")).toBeNull();
+    expect(screen.queryByText("用户名已存在，请使用其他用户名。")).toBeNull();
   });
 
   it("后端以 invalid_input 拒绝（400）：按错误码显示文案，不直接显示后端的 message", async () => {
@@ -294,8 +294,8 @@ describe("新建成员", () => {
     await fillForm("newbie");
     await create();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("用户名不能为空，密码至少 12 位，只能用英文字母、数字和符号。")).toBeTruthy();
-    expect(within(alert).getByText("操作没有完成")).toBeTruthy();
+    expect(within(alert).getByText("用户名不能为空；密码需为 12 到 72 位，只能使用英文字母、数字和符号。")).toBeTruthy();
+    expect(within(alert).getByText("无法完成操作")).toBeTruthy();
   });
 
   it("响应丢失（服务端已创建）：提示结果未确认，列表已显示新成员，不提供重试，表单保留输入", async () => {
@@ -304,9 +304,9 @@ describe("新建成员", () => {
     await create();
 
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("结果未确认")).toBeTruthy();
+    expect(within(alert).getByText("无法确认结果")).toBeTruthy();
     expect(within(alert).getByText(/不确定操作有没有完成/)).toBeTruthy();
-    expect(within(alert).getByText(/列表已刷新，请看一下成员现在的状态再操作/)).toBeTruthy();
+    expect(within(alert).getByText(/列表已刷新，请确认成员的当前状态后再操作/)).toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
     expect(await screen.findByRole("rowheader", { name: /^lost-response/ })).toBeTruthy();
     expect((screen.getByLabelText("用户名") as HTMLInputElement).value).toBe("lost-response");
@@ -315,7 +315,7 @@ describe("新建成员", () => {
 
     // 用户核对后重新提交，服务器以“用户名已存在”确认它已经创建。
     await create();
-    expect(await screen.findByText("用户名已存在，请换一个。")).toBeTruthy();
+    expect(await screen.findByText("用户名已存在，请使用其他用户名。")).toBeTruthy();
     expect(api.requestsTo("POST", usersPath)).toHaveLength(2);
   });
 
@@ -339,7 +339,7 @@ describe("停用、重新启用与撤销会话", () => {
     const { api } = await openMembers();
     await chooseMember("listener", "停用…");
     const dialog = await screen.findByRole("dialog", { name: "停用成员“listener”？" });
-    expect(within(dialog).getByText(/停用后对方会马上退出登录，之后可以重新启用/)).toBeTruthy();
+    expect(within(dialog).getByText(/停用后，该成员将立即退出登录，之后可以重新启用/)).toBeTruthy();
     expect(within(dialog).queryByText(/这是你自己的账号/)).toBeNull();
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "取消" }));
 
@@ -379,12 +379,12 @@ describe("停用、重新启用与撤销会话", () => {
 
   it("撤销会话要确认：说明对方需要重新登录而账号不受影响，确认后发请求并提示", async () => {
     const { api, members } = await openMembers();
-    await chooseMember("listener", "撤销会话…");
-    const dialog = await screen.findByRole("dialog", { name: "撤销成员“listener”的全部会话？" });
-    expect(within(dialog).getByText(/对方的所有设备都会退出登录，需要重新登录/)).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole("button", { name: "撤销会话" }));
+    await chooseMember("listener", "退出所有设备…");
+    const dialog = await screen.findByRole("dialog", { name: "让成员“listener”退出所有设备？" });
+    expect(within(dialog).getByText(/该成员将在所有设备上退出登录，之后需要重新登录/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "退出所有设备" }));
 
-    expect(await screen.findByText(/已撤销成员“listener”的全部会话/)).toBeTruthy();
+    expect(await screen.findByText(/成员“listener”已退出所有设备/)).toBeTruthy();
     expect(api.requestsTo("POST", revokePath)[0]?.path).toBe(`${usersPath}/${memberId(members, "listener")}/sessions/revoke`);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -393,7 +393,7 @@ describe("停用、重新启用与撤销会话", () => {
     await openMembers();
     await chooseMember("curator", "停用…");
     const dialog = await screen.findByRole("dialog", { name: "停用成员“curator”？" });
-    expect(within(dialog).getByText("这是你自己的账号，确认后你会马上退出登录。")).toBeTruthy();
+    expect(within(dialog).getByText("这是你自己的账号，确认后你将立即退出登录。")).toBeTruthy();
     await userEvent.click(within(dialog).getByRole("button", { name: "停用成员" }));
 
     const alert = await screen.findByRole("alert");
@@ -420,10 +420,10 @@ describe("停用、重新启用与撤销会话", () => {
 
   it("撤销自己的会话：同样会被退出登录", async () => {
     await openMembers();
-    await chooseMember("curator", "撤销会话…");
+    await chooseMember("curator", "退出所有设备…");
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("这是你自己的账号，确认后你会马上退出登录。")).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole("button", { name: "撤销会话" }));
+    expect(within(dialog).getByText("这是你自己的账号，确认后你将立即退出登录。")).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "退出所有设备" }));
     expect(await heading("登录")).toBeTruthy();
   });
 
@@ -432,7 +432,7 @@ describe("停用、重新启用与撤销会话", () => {
     members.users = members.users.filter((user) => user.username !== "listener");
     await chooseMember("listener", "停用…");
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "停用成员" }));
-    expect(await screen.findByText("成员已不存在，列表已刷新。")).toBeTruthy();
+    expect(await screen.findByText("该成员已不存在，列表已刷新。")).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("rowheader", { name: /^listener/ })).toBeNull());
     expect(api.requestsTo("GET", usersPath).length).toBeGreaterThan(1);
   });
@@ -440,10 +440,10 @@ describe("停用、重新启用与撤销会话", () => {
   it("撤销会话时成员已不存在（404）：提示并刷新列表，不再提示撤销成功", async () => {
     const { api, members } = await openMembers();
     members.users = members.users.filter((user) => user.username !== "listener");
-    await chooseMember("listener", "撤销会话…");
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "撤销会话" }));
-    expect(await screen.findByText("成员已不存在，列表已刷新。")).toBeTruthy();
-    expect(screen.queryByText(/已撤销成员/)).toBeNull();
+    await chooseMember("listener", "退出所有设备…");
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "退出所有设备" }));
+    expect(await screen.findByText("该成员已不存在，列表已刷新。")).toBeTruthy();
+    expect(screen.queryByText(/成员“listener”已退出所有设备/)).toBeNull();
     await waitFor(() => expect(screen.queryByRole("rowheader", { name: /^listener/ })).toBeNull());
     expect(api.requestsTo("GET", usersPath).length).toBeGreaterThan(1);
   });
@@ -454,7 +454,7 @@ describe("停用、重新启用与撤销会话", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "停用成员" }));
 
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("结果未确认")).toBeTruthy();
+    expect(within(alert).getByText("无法确认结果")).toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(rowOf("listener")).getByText("已停用")).toBeTruthy());
@@ -465,7 +465,7 @@ describe("停用、重新启用与撤销会话", () => {
     const { api } = await openMembers({ members: { loseRequests: 1 } });
     await chooseMember("listener", "停用…");
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "停用成员" }));
-    expect(await screen.findByText("结果未确认")).toBeTruthy();
+    expect(await screen.findByText("无法确认结果")).toBeTruthy();
     expect(within(rowOf("listener")).getByText("启用")).toBeTruthy();
 
     await chooseMember("listener", "停用…");
@@ -568,7 +568,7 @@ describe("V2/V5：管理员重置成员密码", () => {
 
   it("启用成员的确认说明提示用新密码重新登录", async () => {
     const context = await openReset();
-    expect(context.dialog.getByText("对方需要用新密码重新登录。")).toBeTruthy();
+    expect(context.dialog.getByText("该成员需要使用新密码重新登录。")).toBeTruthy();
   });
 
   it("带输入框的重置密码对话框初始焦点在标题", async () => {
@@ -584,7 +584,7 @@ describe("V2/V5：管理员重置成员密码", () => {
     const reads = context.api.requestsTo("GET", usersPath).length;
     // 为停用成员显式登记可核对的旧凭据，重置后仍不得更改 disabled。
     context.session.accounts[username] = { id, password: "old-member-password", role: "user" };
-    if (disabled) expect(context.dialog.getByText("对方仍是停用状态，重新启用后才能登录。")).toBeTruthy();
+    if (disabled) expect(context.dialog.getByText("该成员仍处于停用状态，重新启用后才能登录。")).toBeTruthy();
     await fillReset(context);
     await submitReset(context);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -599,14 +599,14 @@ describe("V2/V5：管理员重置成员密码", () => {
     expect(context.runtime.session.currentGeneration()).toBe(generation);
     expect(context.session.current).toBe("curator");
     expect(document.body.textContent).not.toContain(password);
-    expect(screen.getByText(`已重置“${username}”的密码。`)).toBeTruthy();
+    expect(screen.getByText(`已重置成员“${username}”的密码`)).toBeTruthy();
   });
 
   it("本地校验覆盖长度、字符与确认，错误关联字段并聚焦，不发送请求", async () => {
     const context = await openReset();
     await submitReset(context);
-    resetFieldError(context, "新密码", "密码至少要 12 位。");
-    for (const [value, message] of [["a".repeat(11), "密码至少要 12 位。"], ["a".repeat(73), "密码太长了，请短一些。"], ["password1234密", "密码只能用英文字母、数字和符号。"]] as const) {
+    resetFieldError(context, "新密码", "密码至少需要 12 位。");
+    for (const [value, message] of [["a".repeat(11), "密码至少需要 12 位。"], ["a".repeat(73), "密码最多 72 位。"], ["password1234密", "密码只能使用英文字母、数字和符号。"]] as const) {
       await fillReset(context, value);
       await submitReset(context);
       resetFieldError(context, "新密码", message);
@@ -624,7 +624,7 @@ describe("V2/V5：管理员重置成员密码", () => {
     context.members.users = context.members.users.filter((member) => member.username !== "listener");
     await fillReset(context);
     await submitReset(context);
-    expect(await screen.findByText("成员已不存在，列表已刷新。")).toBeTruthy();
+    expect(await screen.findByText("该成员已不存在，列表已刷新。")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(context.api.requestsTo("GET", usersPath).length).toBeGreaterThan(reads);
     expect(screen.queryByRole("rowheader", { name: /^listener/ })).toBeNull();
@@ -639,7 +639,7 @@ describe("V2/V5：管理员重置成员密码", () => {
     await fillReset(context);
     await submitReset(context);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("新密码至少 12 位，只能用英文字母、数字和符号。")).toBeTruthy();
+    expect(within(alert).getByText("新密码需为 12 到 72 位，只能使用英文字母、数字和符号。")).toBeTruthy();
     expect(within(alert).queryByText(/用户名不能为空/)).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(context.api.requestsTo("GET", usersPath).length).toBeGreaterThan(reads);
@@ -651,7 +651,7 @@ describe("V2/V5：管理员重置成员密码", () => {
     await fillReset(context);
     await submitReset(context);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("结果未确认")).toBeTruthy();
+    expect(within(alert).getByText("无法确认结果")).toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(context.api.requestsTo("GET", usersPath).length).toBeGreaterThan(reads);
