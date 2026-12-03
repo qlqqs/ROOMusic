@@ -32,31 +32,36 @@ export function setSessionBoundary(boundary: SessionBoundary | null): void {
   sessionBoundary = boundary;
 }
 
-/** 请求层与连接状态之间的接线：拿到任何 HTTP 响应报 "ok"，连不上服务器报 "network"；取消与离线未发出的请求不报。由应用启动时注册。 */
+/** 请求层与连接状态之间的接线：拿到后端的响应报 "ok"，连不上服务器（含反向代理的网关错误页）报 "network"；取消与离线未发出的请求不报。由应用启动时注册。 */
 export type ConnectionReporter = (outcome: "ok" | "network") => void;
 
 let connectionReporter: ConnectionReporter | null = null;
+
+const jsonContentType = /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i;
 
 export function setConnectionReporter(reporter: ConnectionReporter | null): void {
   connectionReporter = reporter;
 }
 
-/** 探测服务器：/readyz 不需要登录，拿到任何 HTTP 响应（包括 503）就说明服务器可达。不经 apiRequest，探测本身不上报。 */
+/** 探测服务器：/readyz 不需要登录，后端总是回 JSON（包括数据库未就绪的 503）；反向代理在后端没起来时回的 502/504 页面不是 JSON，算连不上。不经 apiRequest，探测本身不上报。 */
 export async function probeServer(): Promise<boolean> {
   try {
-    await fetch("/readyz", { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(5_000) });
-    return true;
+    const response = await fetch("/readyz", { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(5_000) });
+    return jsonContentType.test(response.headers.get("Content-Type") ?? "");
   } catch {
     return false;
   }
+}
+
+/** 网关错误（502/503/504）且不是 JSON：响应来自反向代理而不是后端，等同于连不上服务器。后端自己的 503 带错误信封，不在此列。 */
+function isGatewayFailure(status: number, contentType: string | null): boolean {
+  return (status === 502 || status === 503 || status === 504) && !jsonContentType.test(contentType ?? "");
 }
 
 /** 浏览器报告离线时，写请求不发出：结果确定是“没有提交”，不会在恢复后悄悄生效。 */
 function offlineFailure(requestId: string): ApiError | null {
   return typeof navigator !== "undefined" && navigator.onLine === false ? new ApiError({ kind: "network", requestId, notSent: true }) : null;
 }
-
-const jsonContentType = /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i;
 
 type JsonBody = { ok: true; value: unknown } | { ok: false };
 
@@ -95,22 +100,27 @@ export async function apiRequest<T>(spec: ApiRequestSpec, decode: (input: unknow
     if (offline !== null) throw offline;
   }
 
+  const failed = (error: unknown) => (spec.signal?.aborted ? new ApiError({ kind: "aborted" }, { cause: error }) : new ApiError({ kind: "network", requestId }, { cause: error }));
   let response: Response;
+  try {
+    response = await fetch(spec.path, init);
+  } catch (error) {
+    if (!spec.signal?.aborted) connectionReporter?.("network");
+    throw failed(error);
+  }
+  if (isGatewayFailure(response.status, response.headers.get("Content-Type"))) {
+    connectionReporter?.("network");
+    throw new ApiError({ kind: "network", requestId });
+  }
+  connectionReporter?.("ok");
+
   let body: JsonBody;
   try {
-    try {
-      response = await fetch(spec.path, init);
-    } catch (error) {
-      if (!spec.signal?.aborted) connectionReporter?.("network");
-      throw error;
-    }
-    connectionReporter?.("ok");
     // 204 没有响应体，202 受理时也可能没有（例如重新巡检）：解码器拿到 null。
     if (response.status === 204 || (response.status === 202 && response.headers.get("Content-Length") === "0")) return { status: response.status, data: decode(null, response.status) };
     body = await readJsonBody(response);
   } catch (error) {
-    if (spec.signal?.aborted) throw new ApiError({ kind: "aborted" }, { cause: error });
-    throw new ApiError({ kind: "network", requestId }, { cause: error });
+    throw failed(error);
   }
 
   return settle(response.status, body, requestId, generation, spec.session, decode);
@@ -196,6 +206,11 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
     }
     xhr.addEventListener("load", () => {
       finish();
+      if (isGatewayFailure(xhr.status, xhr.getResponseHeader("Content-Type"))) {
+        connectionReporter?.("network");
+        reject(new ApiError({ kind: "network", requestId }));
+        return;
+      }
       connectionReporter?.("ok");
       let body: JsonBody = { ok: false };
       if (jsonContentType.test(xhr.getResponseHeader("Content-Type") ?? "")) {
@@ -247,6 +262,10 @@ export async function apiStream(spec: { path: ApiPath; signal: AbortSignal; meth
     if (spec.signal.aborted) throw new ApiError({ kind: "aborted" }, { cause: error });
     connectionReporter?.("network");
     throw new ApiError({ kind: "network", requestId }, { cause: error });
+  }
+  if (isGatewayFailure(response.status, response.headers.get("Content-Type"))) {
+    connectionReporter?.("network");
+    throw new ApiError({ kind: "network", requestId });
   }
   connectionReporter?.("ok");
   if (response.status === 204 || (response.ok && response.body !== null)) return response;

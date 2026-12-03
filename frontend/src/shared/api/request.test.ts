@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse, stubFetch } from "../../test/http";
 import { decode as d } from "./index";
 import { ApiError, errorBodyOf, failureOf, type ApiFailure } from "./errors";
-import { apiRequest, apiStream, apiUpload, setConnectionReporter, setSessionBoundary } from "./request";
+import { apiRequest, apiStream, apiUpload, probeServer, setConnectionReporter, setSessionBoundary } from "./request";
 
 const decodeOk = d.defineDecoder(d.object({ ok: d.boolean() }));
 
@@ -147,7 +147,7 @@ describe("apiRequest 无效响应", () => {
     ["HTML 回落页", () => new Response("<!doctype html>", { status: 200, headers: { "Content-Type": "text/html" } })],
     ["缺少 Content-Type 的响应", () => new Response('{"ok":true}', { status: 200 })],
     ["损坏的 JSON", () => new Response("{not json", { status: 200, headers: { "Content-Type": "application/json" } })],
-    ["非 JSON 的错误响应", () => new Response("Bad Gateway", { status: 502, headers: { "Content-Type": "text/plain" } })],
+    ["非 JSON 的错误响应", () => new Response("Internal Server Error", { status: 500, headers: { "Content-Type": "text/plain" } })],
     ["不合法的错误信封", () => jsonResponse(400, { error: "bad" })],
     ["decoder 拒绝的成功体", () => jsonResponse(200, { ok: "yes" })],
   ];
@@ -160,9 +160,9 @@ describe("apiRequest 无效响应", () => {
   });
 
   it("invalid_response 记录收到的状态码", async () => {
-    stubFetch(() => new Response("<html>", { status: 502, headers: { "Content-Type": "text/html" } }));
+    stubFetch(() => new Response("<html>", { status: 500, headers: { "Content-Type": "text/html" } }));
     const failure = await failureFrom(apiRequest({ method: "GET", path: "/api/v1/auth/me" }, decodeOk));
-    expect(failure.kind === "invalid_response" && failure.status).toBe(502);
+    expect(failure).toMatchObject({ kind: "invalid_response", status: 500 });
   });
 
   it("202 受理且没有响应体时，解码器拿到 null", async () => {
@@ -323,7 +323,7 @@ describe.each([
   { name: "apiRequest", request: (signal: AbortSignal) => apiRequest({ method: "GET", path: "/api/v1/scans", signal }, decodeOk) },
   { name: "apiStream", request: (signal: AbortSignal) => apiStream({ path: "/api/v1/events", signal }) },
 ])("$name 的连接上报", ({ request }) => {
-  it.each([200, 404, 503])("收到 HTTP %i 上报 ok", async (status) => {
+  it.each([200, 404])("收到 HTTP %i 上报 ok", async (status) => {
     stubFetch(() => jsonResponse(status, status === 200 ? { ok: true } : {
       error: { code: "test_error", message: "请求失败" }, request_id: "connection-test",
     }));
@@ -337,6 +337,33 @@ describe.each([
       expect(await failureFrom(response)).toMatchObject({ kind: "http", status });
     }
     expect(report.mock.calls).toEqual([["ok"]]);
+  });
+
+  it("收到后端 JSON 503 错误信封时归为 http 并上报 ok", async () => {
+    stubFetch(() => jsonResponse(503, {
+      error: { code: "database_unavailable", message: "服务暂不可用" }, request_id: "backend-503",
+    }));
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    const failure = await failureFrom(request(new AbortController().signal));
+    expect(failure).toMatchObject({ kind: "http", status: 503, code: "database_unavailable", requestId: "backend-503" });
+    expect(report.mock.calls).toEqual([["ok"]]);
+  });
+
+  it.each([
+    [502, "text/html", "<html>Bad Gateway</html>"],
+    [503, "text/html", "<html>Service Unavailable</html>"],
+    [504, "text/plain", "Gateway Timeout"],
+  ])("收到非 JSON 网关响应 %i（%s）时归为 network 并上报 network", async (status, contentType, body) => {
+    const requests = stubFetch(() => new Response(body, { status, headers: { "Content-Type": contentType } }));
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    const failure = await failureFrom(request(new AbortController().signal));
+    expect(requests[0]?.headers.get("X-Request-ID")).toMatch(/^web-[0-9a-f]{16}$/);
+    expect(failure).toEqual({ kind: "network", requestId: requests[0]?.headers.get("X-Request-ID") });
+    expect(report.mock.calls).toEqual([["network"]]);
   });
 
   it("fetch 网络失败时上报 network", async () => {
@@ -364,7 +391,7 @@ describe.each([
 });
 
 describe("apiUpload 的连接上报", () => {
-  it("上传收到 HTTP 503 也上报 ok", async () => {
+  it("上传收到后端 JSON 503 错误信封时归为 http 并上报 ok", async () => {
     vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
       vi.spyOn(this, "status", "get").mockReturnValue(503);
       vi.spyOn(this, "responseText", "get").mockReturnValue(JSON.stringify({
@@ -381,6 +408,21 @@ describe("apiUpload 的连接上报", () => {
     expect(report.mock.calls).toEqual([["ok"]]);
   });
 
+  it("上传收到 HTML 网关错误页时归为 network 并上报 network", async () => {
+    vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+      vi.spyOn(this, "status", "get").mockReturnValue(503);
+      vi.spyOn(this, "responseText", "get").mockReturnValue("<html>Service Unavailable</html>");
+      vi.spyOn(this, "getResponseHeader").mockReturnValue("text/html");
+      this.dispatchEvent(new Event("load"));
+    });
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    const failure = await failureFrom(apiUpload({ path: "/api/v1/uploads", form: new FormData() }, decodeOk));
+    expect(failure).toEqual({ kind: "network", requestId: expect.stringMatching(/^web-[0-9a-f]{16}$/) });
+    expect(report.mock.calls).toEqual([["network"]]);
+  });
+
   it.each([
     { event: "error", kind: "network", reports: [["network"]] },
     { event: "abort", kind: "aborted", reports: [] },
@@ -394,5 +436,35 @@ describe("apiUpload 的连接上报", () => {
     const failure = await failureFrom(apiUpload({ path: "/api/v1/uploads", form: new FormData() }, decodeOk));
     expect(failure).toMatchObject({ kind });
     expect(report.mock.calls).toEqual(reports);
+  });
+});
+
+describe("probeServer", () => {
+  it.each([
+    [200, "ready"],
+    [503, "not_ready"],
+  ])("GET /readyz 收到 JSON %i 时判定服务器可达", async (status, readiness) => {
+    const requests = stubFetch(() => jsonResponse(status, { status: readiness }));
+
+    await expect(probeServer()).resolves.toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ method: "GET", path: "/readyz" });
+  });
+
+  it.each([
+    [502, "text/html", "<html>Bad Gateway</html>"],
+    [504, "text/plain", "Gateway Timeout"],
+  ])("GET /readyz 收到非 JSON 网关响应 %i（%s）时判定服务器不可达", async (status, contentType, body) => {
+    stubFetch(() => new Response(body, { status, headers: { "Content-Type": contentType } }));
+
+    await expect(probeServer()).resolves.toBe(false);
+  });
+
+  it("fetch 抛错时判定服务器不可达", async () => {
+    stubFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+
+    await expect(probeServer()).resolves.toBe(false);
   });
 });

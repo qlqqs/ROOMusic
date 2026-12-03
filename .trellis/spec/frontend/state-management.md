@@ -225,7 +225,8 @@ the backend journal.
 
 ## 连接状态（2026-12-03）
 
-- `shared/api/connection.ts` 的 `ConnectionMonitor` 每个 `AppRuntime` 一份，经路由上下文交给根布局。输入是浏览器的 online/offline 事件与请求层的上报（`setConnectionReporter`：拿到任何 HTTP 响应报 `ok`，连不上报 `network`；取消与离线未发出的写请求不报）；连不上时用 `probeServer()`（`GET /readyz`，任何 HTTP 响应即可达，不需要登录，也不上报）按 2、5、10、30 秒退避探测。
+- `shared/api/connection.ts` 的 `ConnectionMonitor` 每个 `AppRuntime` 一份，经路由上下文交给根布局。输入是浏览器的 online/offline 事件与请求层的上报（`setConnectionReporter`：拿到后端的响应报 `ok`，连不上报 `network`；取消与离线未发出的写请求不报）；连不上时用 `probeServer()`（`GET /readyz`，不需要登录，也不上报）按 2、5、10、30 秒退避探测。
+- 反向代理在后端没起来时回的 502/503/504 不是 JSON：请求层把它当作 `network` 失败并上报，探测也只在响应是 JSON 时算可达（后端的 `/readyz` 总是回 JSON，数据库未就绪的 503 也算可达）；后端自己带错误信封的 503 仍是 `http` 失败（2026-12-03）。
 - 阶段：`online → waiting（宽限 2 秒，期间探测一次）→ unreachable / browser_offline → probing → recovered（2 秒）→ online`；宽限期内恢复直接回 `online`，用户看不到。
 - TanStack 的 `onlineManager` 跟着 `reachable()`：连不上时查询暂停（不刷出一屏读取失败），恢复时继续被暂停的查询并按 `refetchOnReconnect` 重读过期与失败的查询。写操作 `networkMode: "always"`，不因离线暂停后悄悄补发。
 - 浏览器报告离线时，非 GET 的 `apiRequest` 与 `apiUpload` 不发出，抛 `{kind: "network", notSent: true}`：`isOutcomeUncertain` 为 false，文案“当前离线，没有提交。”。浏览器在线但服务器连不上时写请求照常发出，失败仍是“结果不确定”。
