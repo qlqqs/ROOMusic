@@ -64,15 +64,14 @@
       },
       {
         "completed_items_per_second": null,
-        "eta_seconds": null,
+        "eta_seconds": 0,
         "id": "artwork",
-        "inactive_reason": "source_disabled",
-        "pause_reason": "source_disabled",
+        "pause_reason": null,
         "ready": 0,
         "remaining": 0,
         "retry_at": null,
-        "source": "coverartarchive",
-        "state": "disabled",
+        "source": null,
+        "state": "idle",
         "successful_requests_per_second": null
       },
       {

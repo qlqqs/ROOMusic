@@ -11,7 +11,11 @@ import (
 
 const localAlbumName = `casefold(normalize(btrim(f.value #>> '{}'), NFKC) COLLATE pg_unicode_fast)`
 const localAlbumBucket = `md5(` + localAlbumName + `)`
-const localAlbumField = `f.track_id IS NULL AND f.field='album_title' AND f.shown AND btrim(f.value #>> '{}')<>''`
+
+// 缩短后的专辑显示名也可能来自插件，程序层记录了推导时使用的字段来源。
+const localAlbumInput = `f.source NOT LIKE 'plugin:%' AND (f.layer<>'program' OR NOT
+ coalesce(f.evidence @? '$[*] ? (@.source starts with "plugin:")',false))`
+const localAlbumField = `f.track_id IS NULL AND f.field='album_title' AND f.shown AND btrim(f.value #>> '{}')<>'' AND ` + localAlbumInput
 
 // LocalAlbumTitleBuckets 按固定长度的摘要分页找跨入口的同名发行。指定发行时只取其当前名字。
 func LocalAlbumTitleBuckets(ctx context.Context, q Queryer, ids []string, after string) ([]string, error) {
@@ -73,11 +77,25 @@ func LocalAlbumCandidates(ctx context.Context, q Queryer, bucket string) (map[Lo
 		return nil, err
 	}
 	rows, err := q.QueryContext(ctx, `WITH named AS MATERIALIZED (
- SELECT f.release_id,r.group_id,`+localAlbumName+` AS name
+ SELECT f.release_id,r.group_id,r.artist AS scan_artist,`+localAlbumName+` AS name
  FROM catalog_field_layers f JOIN releases r ON r.id=f.release_id JOIN curation_eligible_releases e ON e.id=r.id
- WHERE `+localAlbumField+` AND `+localAlbumBucket+`=$1 AND NOT EXISTS(SELECT FROM scan_runs WHERE status='running'))
- SELECT releases.id,releases.group_id,coalesce(n.name,''),coalesce(nullif(releases.album_artist,''),releases.artist,''),
- coalesce((SELECT lower(btrim(typ)) FROM unnest(releases.album_types) typ WHERE lower(btrim(typ)) IN ('album','ep','single','broadcast','other') LIMIT 1),''),
+ WHERE `+localAlbumField+` AND `+localAlbumBucket+`=$1 AND NOT EXISTS(SELECT FROM scan_runs WHERE status='running')),
+ plugin_fields AS (
+ SELECT f.release_id,f.field FROM named n JOIN catalog_field_layers f ON f.release_id=n.release_id
+ WHERE f.track_id IS NULL AND f.field IN ('album_artist','album_types') AND f.shown AND NOT (`+localAlbumInput+`)),
+ fallback AS (
+ SELECT p.release_id,p.field,v.layer,v.value FROM plugin_fields p LEFT JOIN LATERAL (
+   SELECT f.layer,f.value FROM catalog_field_layers f
+   LEFT JOIN curation_identification_order o ON f.layer='external' AND o.source=f.source
+   WHERE f.release_id=p.release_id AND f.track_id IS NULL AND f.field=p.field AND f.valid AND `+localAlbumInput+`
+   ORDER BY f.rank,o.priority NULLS LAST,f.source COLLATE "C" LIMIT 1
+ ) v ON true)
+ SELECT releases.id,releases.group_id,coalesce(n.name,''),
+ CASE WHEN aa.release_id IS NULL THEN coalesce(nullif(releases.album_artist,''),releases.artist,'')
+ ELSE coalesce(nullif(aa.value #>> '{}',''),CASE WHEN aa.layer IS NULL OR aa.layer='scan' THEN n.scan_artist END,'') END,
+ coalesce((SELECT lower(btrim(typ)) FROM unnest(CASE WHEN atyp.release_id IS NULL THEN releases.album_types
+ ELSE ARRAY(SELECT jsonb_array_elements_text(nullif(atyp.value,'null'))) END) typ
+ WHERE lower(btrim(typ)) IN ('album','ep','single','broadcast','other') LIMIT 1),''),
  coalesce(rg.external_group_id,''),coalesce(gm.external_id,''),coalesce(gl.external_id,''),rl.object_id IS NOT NULL,
  `+releasesql.SavedAlbumGroup+`,
  stable.id IS NULL AND EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id=releases.id),
@@ -86,6 +104,8 @@ func LocalAlbumCandidates(ctx context.Context, q Queryer, bucket string) (map[Lo
    AND NOT EXISTS(SELECT FROM operations u WHERE u.reverts_operation_id=o.id) ORDER BY o.result_revision DESC LIMIT 1),'')
  FROM (SELECT DISTINCT group_id FROM named) g JOIN release_groups ON release_groups.id=g.group_id
  JOIN release_effective releases ON releases.group_id=g.group_id
+ LEFT JOIN fallback aa ON aa.release_id=releases.id AND aa.field='album_artist'
+ LEFT JOIN fallback atyp ON atyp.release_id=releases.id AND atyp.field='album_types'
  LEFT JOIN named n ON n.release_id=releases.id LEFT JOIN curation_stable_releases stable ON stable.id=releases.id
  LEFT JOIN external_links gl ON gl.source='musicbrainz'
  AND gl.object_type='release_group' AND gl.object_id=releases.group_id `+curationReleaseLinkJoin+`

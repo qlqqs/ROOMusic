@@ -193,6 +193,9 @@ func TestPostgreSQLPluginIdentificationMergeAndRevert(t *testing.T) {
 		f.result(t, id, identFirst, "matched")
 	}
 	f.count(t, 2, `SELECT count(*) FROM external_links WHERE source=$1 AND object_type='release' AND external_id='album-1'`, identFirst)
+	// 盘点时仍显示插件补出的标题，但不能用它和本地曲表归组。
+	f.count(t, 1, `SELECT count(*) FROM catalog_field_layers WHERE release_id=$1 AND field='album_title' AND shown AND source=$2`, b, identFirst)
+	requireCurationOK(t, curation.NewWriter(f.database, f.dataDirectory, nil).ReconcileLocalAlbumGroups(t.Context()))
 	f.count(t, 2, `SELECT count(*) FROM releases WHERE (id=$1 AND group_id=$2) OR (id=$3 AND group_id=$4)`, a, groupA, b, groupB)
 	f.count(t, 0, `SELECT count(*) FROM external_links WHERE source=$1 AND object_type='artist'`, identFirst)
 	pair, err := curation.ReadReleaseMergeEvidence(t.Context(), f.database, a, b, nil, false)
@@ -217,6 +220,32 @@ func TestPostgreSQLPluginIdentificationMergeAndRevert(t *testing.T) {
 	f.run(t)
 	check()
 	f.result(t, a, identFirst, "unmatched")
+}
+
+func TestPostgreSQLPluginIdentificationLocalGroupEvidence(t *testing.T) {
+	f := newIdentificationFixture(t, "group-a")
+	a, _ := f.release(t, identTitle, false)
+	b, _ := f.release(t, "未知专辑", false)
+	mustExec(t, f.integrationTestApplication, `UPDATE releases SET album_artist=NULL WHERE id=$1`, b)
+	refreshFixtureLayers(t, f.integrationTestApplication, b)
+	f.run(t)
+	for _, id := range []string{a, b} {
+		f.result(t, id, identFirst, "matched")
+	}
+
+	writer := curation.NewWriter(f.database, f.dataDirectory, nil)
+	checkArtist := func(artist, albumArtist string, groups int) {
+		t.Helper()
+		mustExec(t, f.integrationTestApplication, `UPDATE releases SET title=$2,artist=$3,album_artist=nullif($4,'') WHERE id=$1`, b, identTitle, artist, albumArtist)
+		refreshFixtureLayers(t, f.integrationTestApplication, b)
+		f.count(t, 1, `SELECT count(*) FROM catalog_field_layers WHERE release_id=$1 AND field='album_artist' AND shown AND source=$2`, b, identFirst)
+		requireCurationOK(t, writer.ReconcileLocalAlbumGroups(t.Context()))
+		f.count(t, groups, `SELECT count(DISTINCT group_id) FROM releases WHERE id IN ($1,$2)`, a, b)
+	}
+	// 插件遮住的扫描占位名仍不能归组。扫描专辑艺人缺失时，才按发行艺人核对。
+	checkArtist(identArtist, "未知艺人", 2)
+	checkArtist("另一合成乐团", "", 2)
+	checkArtist(identArtist, "", 1)
 }
 
 func TestPostgreSQLPluginIdentificationUpgrade(t *testing.T) {

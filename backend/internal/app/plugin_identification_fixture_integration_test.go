@@ -48,7 +48,11 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		m.builtin.ServeHTTP(w, r)
 		return
 	}
-	source, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/plugins/"), "/main/albums/")
+	source, path, albumRequest := strings.Cut(strings.TrimPrefix(r.URL.Path, "/plugins/"), "/main/albums/")
+	if !albumRequest {
+		http.NotFound(w, r)
+		return
+	}
 	source = "plugin:" + source
 	m.mu.Lock()
 	defer m.mu.Unlock()
