@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { decodeCurationSource, decodeCurationSources, type CorrectionPageDTO, type CurationQueueDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
+import sourceStyles from "../features/curation/components/curation-sections.module.css";
 import type { OperationChangesDTO } from "../features/governance/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import processStyles from "../shared/ui/process-table.module.css";
@@ -544,6 +545,21 @@ describe("放宽规则匹配", () => {
     ...overrides,
   });
 
+  it("流程条将待你决定的现状分成两段，链接仍读出完整现状", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.releases = { ...curation.releases, total: 5, processed: 5, matched: 2, conflict: 3 };
+    curation.relaxed = [relaxedOf(1), relaxedOf(2)];
+    renderApp({ path: "/settings/library" });
+
+    const flow = within(await screen.findByRole("list", { name: "曲库的处理流程" }));
+    const step = await flow.findByRole("link", { name: "待你决定：3 张有冲突，2 张放宽匹配" });
+    const conflicts = within(step).getByText("3 张有冲突", { selector: "span" });
+    const relaxed = within(step).getByText("2 张放宽匹配", { selector: "span" });
+    expect(conflicts.nextElementSibling).toBe(relaxed);
+    expect(step.getAttribute("href")).toBe("/matches");
+  });
+
   it("分段写全部与版本存疑的张数；表格链到这一版的详情，可以只看版本存疑的", async () => {
     const { curation } = setup();
     enableCuration(curation);
@@ -892,6 +908,11 @@ describe("AcoustID 与两把密钥", () => {
     expect(within(sources).getByRole("link", { name: "此页面" }).getAttribute("href")).toBe("https://acoustid.org/api-key");
 
     const application = within(sources).getByLabelText("应用密钥", { selector: "input" });
+    const sourceCell = within(sources).getByRole("switch", { name: "AcoustID" }).closest(`.${sourceStyles.sourceCell}`);
+    const keyBlock = application.closest(`.${sourceStyles.sourceKeys}`);
+    if (!(keyBlock instanceof HTMLElement)) throw new Error("找不到 AcoustID 的密钥区");
+    expect(sourceCell?.nextElementSibling).toBe(keyBlock);
+    expect(within(keyBlock).getByLabelText("用户密钥", { selector: "input" })).toBeTruthy();
     expect(within(sources).queryByRole("button", { name: "保存 AcoustID 的应用密钥" })).toBeNull();
     await user.type(application, "  abcdEFGH1234  ");
     await user.click(within(sources).getByRole("button", { name: "保存 AcoustID 的应用密钥" }));

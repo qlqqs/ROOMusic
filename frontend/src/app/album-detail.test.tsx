@@ -64,6 +64,8 @@ describe("专辑详情：单版本", () => {
     expect(headerFact("介质")).toBe("2 张碟");
     expect(headerFact("曲目")).toBe("3 首");
     expect(headerFact("总时长")).toBe("6 分钟");
+    const [firstFact] = within(screen.getByRole("list", { name: "概况" })).getAllByRole("listitem");
+    expect(firstFact?.hasAttribute("data-line-start")).toBe(true);
 
     const aside = screen.getByRole("complementary", { name: "发行信息" });
     // 单版本的组：区块叫“发行信息”，页面上没有“此版本”之类的版本字样。

@@ -2,7 +2,6 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { decodeRedoRun, type CurationModelProgressDTO } from "../features/curation/api/decoders";
-import redoStyles from "../features/curation/components/redo.module.css";
 import { formatDateTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
 import { enableCuration, respondToRedoPreview } from "../test/curation-data";
@@ -129,7 +128,7 @@ describe("全库处理：单独重做各环节", () => {
     expect(screen.queryByText(redoNotice)).toBeNull();
   });
 
-  it("全部重新查询说明重查与保留的张数、有红色警告，确认后按 all 提交", async () => {
+  it("全部重新查询说明重查与保留的张数、播报警示，确认后按 all 提交", async () => {
     const { api } = setup();
     const user = userEvent.setup();
     renderApp({ path: "/settings/library" });
@@ -137,8 +136,9 @@ describe("全库处理：单独重做各环节", () => {
     const dialog = await openDialog(user, "全部重新查询");
     expect((await dialog.findByText(/^重新向外部来源查询/)).closest("p")?.textContent).toMatch(/^11 张专辑重新向外部来源查询/);
     expect(dialog.getByText(/人工选定或驳回的、管家写入的以及通过模型找到的 4 张专辑保持不变/)).toBeTruthy();
-    const warning = dialog.getByText(/已确定的匹配也会重新查询，可能更换为其他发行.*耗时较长/);
-    expect(warning.closest("p")?.classList.contains(redoStyles.caution ?? "")).toBe(true);
+    const warning = dialog.getByRole("status");
+    expect(warning.getAttribute("data-tone")).toBe("warning");
+    expect(warning.textContent).toMatch(/已确定的匹配也会重新查询，可能更换为其他发行.*耗时较长/);
     await user.click(dialog.getByRole("button", { name: "全部重新查询" }));
 
     expect(await screen.findByText("已将 11 张专辑加入队列，结果将由后台写入")).toBeTruthy();
@@ -179,8 +179,9 @@ describe("全库处理：单独重做各环节", () => {
       await user.click(all);
       expect(all).toHaveProperty("checked", true);
       expect(dialog.getByText("5 项找不到当初执行的操作，不重判。")).toBeTruthy();
-      const warning = dialog.getByText(/结论变化时，会先撤销.*之后人工修改的内容也会被覆盖/);
-      expect(warning.closest("p")?.classList.contains(redoStyles.caution ?? "")).toBe(true);
+      const warning = dialog.getByRole("status");
+      expect(warning.getAttribute("data-tone")).toBe("warning");
+      expect(warning.textContent).toMatch(/结论变化时，会先撤销.*之后人工修改的内容也会被覆盖/);
     }
     await user.click(dialog.getByRole("button", { name: "重新判断" }));
 
@@ -258,9 +259,13 @@ describe("全库处理：全库重扫", () => {
       ["模型判断", judgement],
     ]);
     expect(dialog.getByText("上一步完成后才开始下一步；扫描失败或停止时，后续步骤不再执行。")).toBeTruthy();
-    const warning = dialog.queryByText(/已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/);
-    if (mode === "redo_settled") expect(warning?.closest("p")?.classList.contains(redoStyles.caution ?? "")).toBe(true);
-    else expect(warning).toBeNull();
+    if (mode === "redo_settled") {
+      const warning = dialog.getByRole("status");
+      expect(warning.getAttribute("data-tone")).toBe("warning");
+      expect(warning.textContent).toMatch(/已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/);
+    } else {
+      expect(dialog.queryByText(/已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/)).toBeNull();
+    }
     await user.click(dialog.getByRole("button", { name: "开始重扫" }));
 
     expect(await (await processing()).findByText("第 1 步 程序扫描")).toBeTruthy();

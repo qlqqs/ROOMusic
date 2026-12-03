@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { FlowStep, FlowSteps } from "./flow-steps";
@@ -22,4 +22,19 @@ it("步骤按顺序排列，整步可聚焦，链接的读屏名含现状", asyn
   expect(document.activeElement).toBe(directory);
   await user.tab();
   expect(document.activeElement).toBe(scan);
+});
+
+it("流程条列表随横向滚动标记被遮住的一端", () => {
+  render(<FlowSteps label="曲库的处理流程"><li>目录</li></FlowSteps>);
+  const list = screen.getByRole("list", { name: "曲库的处理流程" });
+  Object.defineProperties(list, { scrollWidth: { value: 600 }, clientWidth: { value: 300 } });
+
+  fireEvent.scroll(list);
+  expect(list.hasAttribute("data-fade-start")).toBe(false);
+  expect(list.hasAttribute("data-fade-end")).toBe(true);
+
+  list.scrollLeft = 300;
+  fireEvent.scroll(list);
+  expect(list.hasAttribute("data-fade-start")).toBe(true);
+  expect(list.hasAttribute("data-fade-end")).toBe(false);
 });

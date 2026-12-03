@@ -279,7 +279,9 @@ test("全库处理在 390 像素下显示六行，全库重扫确认框通过 ax
     "外部查询734 张，包括已确定的专辑",
     "模型判断175 项，结论变化时才替换",
   ]);
-  await expect(dialog.getByText(/已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/)).toHaveCSS("color", "rgb(179, 38, 30)");
+  const warning = dialog.getByRole("status").filter({ hasText: /已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/ });
+  await expect(warning).toBeVisible();
+  await expect(warning).toHaveAttribute("data-tone", "warning");
   const bounds = await dialog.evaluate((element) => {
     const { left, right } = element.getBoundingClientRect();
     return { left, right, width: window.innerWidth, overflow: element.scrollWidth - element.clientWidth };
