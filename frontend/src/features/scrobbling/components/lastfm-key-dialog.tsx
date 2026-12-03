@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { describeFailure, failureOf, isOutcomeUncertain } from "../../../shared/api";
-import { Button, ModalDialog, Notice, QueryFailure, Skeleton, TextField, useToast } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, QueryFailure, Skeleton, TextField, useToast } from "../../../shared/ui";
 import type { LastfmKeyDTO } from "../api/decoders";
 import { useLastfmKey, useSaveLastfmKey } from "../hooks/use-scrobbling";
 import styles from "./scrobbling.module.css";
@@ -20,7 +20,7 @@ export function LastfmKeyDialog({ open, onClose }: { open: boolean; onClose: () 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const save = useSaveLastfmKey();
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={() => (save.isPending ? undefined : onClose())}>
+    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} size="sm" onRequestClose={() => (save.isPending ? undefined : onClose())}>
       <KeyForm titleId={titleId} headingRef={headingRef} save={save} onClose={onClose} />
     </ModalDialog>
   );
@@ -71,68 +71,69 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
 
   const data = key.data;
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        Last.fm 应用密钥
-      </h2>
-      {key.isError ? (
-        <QueryFailure query={key} context="read" title="无法加载密钥状态" />
-      ) : data === undefined ? (
-        <Skeleton label="正在加载密钥状态…" />
-      ) : (
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title="Last.fm 应用密钥" headingRef={headingRef} onClose={onClose} closeDisabled={pending} />
+      <DialogBody>
+        {key.isError ? (
+          <QueryFailure query={key} context="read" title="无法加载密钥状态" />
+        ) : data === undefined ? (
+          <Skeleton label="正在加载密钥状态…" />
+        ) : (
+          <p className={styles.lead}>
+            {sourceText[data.source]}
+            {data.source === "missing" ? null : <span className={styles.lastFour}>API key ···{data.api_key_last_four}</span>}
+          </p>
+        )}
         <p className={styles.lead}>
-          {sourceText[data.source]}
-          {data.source === "missing" ? null : <span className={styles.lastFour}>API key ···{data.api_key_last_four}</span>}
+          在 Last.fm 上
+          <a href="https://www.last.fm/api/account/create" target="_blank" rel="noreferrer">
+            创建 API 账号
+          </a>
+          后获取。更换或清除后，已连接的成员需要重新连接。
         </p>
-      )}
-      <p className={styles.lead}>
-        在 Last.fm 上
-        <a href="https://www.last.fm/api/account/create" target="_blank" rel="noreferrer">
-          创建 API 账号
-        </a>
-        后获取。更换或清除后，已连接的成员需要重新连接。
-      </p>
-      <TextField
-        ref={apiRef}
-        label="API key"
-        autoComplete="off"
-        spellCheck={false}
-        value={apiKey}
-        error={errors.api ?? null}
-        onChange={(event) => {
-          setApiKey(event.target.value);
-          setErrors((current) => ({ ...current, api: undefined }));
-        }}
-      />
-      <TextField
-        ref={secretRef}
-        label="Shared secret"
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        value={sharedSecret}
-        error={errors.secret ?? null}
-        onChange={(event) => {
-          setSharedSecret(event.target.value);
-          setErrors((current) => ({ ...current, secret: undefined }));
-        }}
-      />
-      {failure === null ? null : <SaveFailure error={failure} />}
-      <div className={styles.actions}>
-        {data?.source === "custom" ? (
-          <span className={styles.leading}>
+        <TextField
+          ref={apiRef}
+          label="API key"
+          autoComplete="off"
+          spellCheck={false}
+          value={apiKey}
+          error={errors.api ?? null}
+          onChange={(event) => {
+            setApiKey(event.target.value);
+            setErrors((current) => ({ ...current, api: undefined }));
+          }}
+        />
+        <TextField
+          ref={secretRef}
+          label="Shared secret"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={sharedSecret}
+          error={errors.secret ?? null}
+          onChange={(event) => {
+            setSharedSecret(event.target.value);
+            setErrors((current) => ({ ...current, secret: undefined }));
+          }}
+        />
+        {failure === null ? null : <SaveFailure error={failure} />}
+      </DialogBody>
+      <DialogFooter
+        status={
+          data?.source === "custom" ? (
             <Button onClick={() => run(null)} disabled={pending}>
               清除自定义密钥
             </Button>
-          </span>
-        ) : null}
+          ) : undefined
+        }
+      >
         <Button onClick={onClose} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在保存…" : "保存"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

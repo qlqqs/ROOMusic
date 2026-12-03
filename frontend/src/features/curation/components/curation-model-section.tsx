@@ -4,7 +4,7 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings, tokenText } from "../curation-text";
@@ -321,18 +321,16 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
               <span className={styles.unit} aria-hidden="true">
                 {unit === WAN ? "万 token" : "token"}
               </span>
-              <label className={styles.check}>
-                <input
-                  type="checkbox"
-                  checked={form.unlimited}
-                  onChange={(event) => {
-                    const unlimited = event.target.checked;
-                    flushSync(() => edit({ unlimited }, "limit"));
-                    if (!unlimited) limitRef.current?.focus();
-                  }}
-                />
-                <span>不限</span>
-              </label>
+              <CheckboxRow
+                checked={form.unlimited}
+                onChange={(event) => {
+                  const unlimited = event.target.checked;
+                  flushSync(() => edit({ unlimited }, "limit"));
+                  if (!unlimited) limitRef.current?.focus();
+                }}
+              >
+                不限
+              </CheckboxRow>
             </div>
             <ErrorLine error={form.unlimited ? null : (errors.limit ?? null)} />
           </div>

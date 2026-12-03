@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { describeFailure, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { Server } from "lucide-react";
-import { Button, ModalDialog, Notice, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, TextField } from "../../../shared/ui";
 import { useConnectListenBrainz } from "../hooks/use-scrobbling";
 import styles from "./scrobbling.module.css";
 
@@ -21,7 +21,7 @@ export function ListenBrainzDialog({ open, baseURL, onClose }: Props) {
   const tokenRef = useRef<HTMLInputElement>(null);
   const mutation = useConnectListenBrainz();
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={tokenRef} className={styles.dialog} onRequestClose={() => (mutation.isPending ? undefined : onClose(null))}>
+    <ModalDialog open={open} titleId={titleId} initialFocus={tokenRef} size="sm" onRequestClose={() => (mutation.isPending ? undefined : onClose(null))}>
       <ConnectForm titleId={titleId} tokenRef={tokenRef} savedBaseURL={baseURL} mutation={mutation} onClose={onClose} />
     </ModalDialog>
   );
@@ -93,62 +93,62 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
   }
 
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} className={styles.title}>
-        连接 ListenBrainz
-      </h2>
-      <p className={styles.lead}>
-        在 ListenBrainz 的
-        <a href="https://listenbrainz.org/settings/" target="_blank" rel="noreferrer">
-          设置页
-        </a>
-        复制用户令牌。令牌将加密保存，仅用于提交你的听歌记录。
-      </p>
-      <TextField
-        ref={tokenRef}
-        label="用户令牌"
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        value={token}
-        error={tokenError}
-        onChange={(event) => {
-          setToken(event.target.value);
-          setTokenError(null);
-        }}
-      />
-      {showAddress ? (
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title="连接 ListenBrainz" onClose={() => onClose(null)} closeDisabled={pending} />
+      <DialogBody>
+        <p className={styles.lead}>
+          在 ListenBrainz 的
+          <a href="https://listenbrainz.org/settings/" target="_blank" rel="noreferrer">
+            设置页
+          </a>
+          复制用户令牌。令牌将加密保存，仅用于提交你的听歌记录。
+        </p>
         <TextField
-          ref={addressRef}
-          label="服务地址"
-          type="url"
-          inputMode="url"
+          ref={tokenRef}
+          label="用户令牌"
+          type="password"
+          autoComplete="off"
           spellCheck={false}
-          placeholder={officialListenBrainz}
-          description="兼容 ListenBrainz 接口的自建服务；留空则使用官方地址。"
-          value={address}
-          error={addressError}
+          value={token}
+          error={tokenError}
           onChange={(event) => {
-            setAddress(event.target.value);
-            setAddressError(null);
+            setToken(event.target.value);
+            setTokenError(null);
           }}
         />
-      ) : (
-        <span>
-          <Button icon={<Server size={16} />} onClick={() => setShowAddress(true)}>
-            自建服务
-          </Button>
-        </span>
-      )}
-      {failure === null ? null : <ConnectFailure error={failure} />}
-      <div className={styles.actions}>
+        {showAddress ? (
+          <TextField
+            ref={addressRef}
+            label="服务地址"
+            type="url"
+            inputMode="url"
+            spellCheck={false}
+            placeholder={officialListenBrainz}
+            description="兼容 ListenBrainz 接口的自建服务；留空则使用官方地址。"
+            value={address}
+            error={addressError}
+            onChange={(event) => {
+              setAddress(event.target.value);
+              setAddressError(null);
+            }}
+          />
+        ) : (
+          <span>
+            <Button icon={<Server size={16} />} onClick={() => setShowAddress(true)}>
+              自建服务
+            </Button>
+          </span>
+        )}
+        {failure === null ? null : <ConnectFailure error={failure} />}
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={() => onClose(null)} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在校验…" : "连接"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

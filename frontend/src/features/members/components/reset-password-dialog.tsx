@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
-import { Button, ModalDialog, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, TextField } from "../../../shared/ui";
 import { passwordHint, validateNewPassword, type NewPasswordErrors } from "../../auth";
 import type { MemberDTO } from "../api/decoders";
 import styles from "./reset-password-dialog.module.css";
@@ -20,7 +20,7 @@ export function ResetPasswordDialog({ member, pending, onSubmit, onCancel }: Res
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
-    <ModalDialog open={member !== null} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={() => (pending ? undefined : onCancel())}>
+    <ModalDialog open={member !== null} titleId={titleId} initialFocus={headingRef} size="sm" onRequestClose={() => (pending ? undefined : onCancel())}>
       {member === null ? null : (
         <ResetPasswordForm titleId={titleId} headingRef={headingRef} member={member} pending={pending} onSubmit={onSubmit} onCancel={onCancel} />
       )}
@@ -53,46 +53,46 @@ function ResetPasswordForm({
   }
 
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        重置“{member.username}”的密码
-      </h2>
-      <p className={styles.body}>{member.disabled ? "该成员仍处于停用状态，重新启用后才能登录。" : "该成员需要使用新密码重新登录。"}</p>
-      <div className={styles.fields}>
-        <TextField
-          ref={passwordRef}
-          label="新密码"
-          type="password"
-          autoComplete="new-password"
-          description={passwordHint}
-          value={password}
-          error={errors.password ?? null}
-          onChange={(event) => {
-            setPassword(event.target.value);
-            setErrors({});
-          }}
-        />
-        <TextField
-          ref={confirmationRef}
-          label="确认新密码"
-          type="password"
-          autoComplete="new-password"
-          value={confirmation}
-          error={errors.confirmation ?? null}
-          onChange={(event) => {
-            setConfirmation(event.target.value);
-            setErrors({});
-          }}
-        />
-      </div>
-      <div className={styles.actions}>
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title={`重置“${member.username}”的密码`} headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
+      <DialogBody>
+        <p className={styles.body}>{member.disabled ? "该成员仍处于停用状态，重新启用后才能登录。" : "该成员需要使用新密码重新登录。"}</p>
+        <div className={styles.fields}>
+          <TextField
+            ref={passwordRef}
+            label="新密码"
+            type="password"
+            autoComplete="new-password"
+            description={passwordHint}
+            value={password}
+            error={errors.password ?? null}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setErrors({});
+            }}
+          />
+          <TextField
+            ref={confirmationRef}
+            label="确认新密码"
+            type="password"
+            autoComplete="new-password"
+            value={confirmation}
+            error={errors.confirmation ?? null}
+            onChange={(event) => {
+              setConfirmation(event.target.value);
+              setErrors({});
+            }}
+          />
+        </div>
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={onCancel} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在重置…" : "重置密码"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

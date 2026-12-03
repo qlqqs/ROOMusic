@@ -1,7 +1,7 @@
-import { Check, CircleAlert } from "lucide-react";
+import { Check } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ConfirmDialog, FailureNotice, Notice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { CheckboxRow, ConfirmDialog, FailureNotice, FieldError, Notice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import { RETENTION_COUNT_RANGE, RETENTION_DAYS_RANGE, type BackupRetentionDTO } from "../api/decoders";
 import { useBackupOverview } from "../hooks/use-backup-overview";
 import { useSaveRetention } from "../hooks/use-save-retention";
@@ -308,25 +308,20 @@ function LimitField({
               <span className={styles.unit} aria-hidden="true">
                 {unit}
               </span>
-              <label className={styles.check}>
-                <input
-                  type="checkbox"
-                  checked={unlimited}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    // 取消“不限”时数字框要先解除停用才能聚焦，所以同步提交这次更新。
-                    flushSync(() => onUnlimited(checked));
-                    if (!checked) inputRef.current?.focus();
-                  }}
-                />
-                <span>不限</span>
-              </label>
+              <CheckboxRow
+                checked={unlimited}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  // 取消“不限”时数字框要先解除停用才能聚焦，所以同步提交这次更新。
+                  flushSync(() => onUnlimited(checked));
+                  if (!checked) inputRef.current?.focus();
+                }}
+              >
+                不限
+              </CheckboxRow>
             </div>
             {error === null || unlimited ? null : (
-              <p id={errorId} className={styles.error}>
-                <CircleAlert size={14} aria-hidden="true" />
-                <span>{error}</span>
-              </p>
+              <FieldError id={errorId}>{error}</FieldError>
             )}
           </div>
         );

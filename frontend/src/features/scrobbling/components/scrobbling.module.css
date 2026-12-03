@@ -27,21 +27,6 @@
   color: var(--color-warning);
 }
 
-/* 对话框：与其他设置对话框同宽，标题、说明与按钮行的样式一致。 */
-.dialog {
-  width: min(440px, calc(100vw - 2 * var(--space-4)));
-}
-
-.content {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-.title {
-  font-size: var(--fs-16);
-}
-
 .lead {
   font-size: var(--fs-13);
   line-height: var(--lh-body);
@@ -52,17 +37,4 @@
   margin-left: var(--space-2);
   font-family: var(--font-mono);
   white-space: nowrap;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-/* 清除自定义靠左，与取消、保存分开。 */
-.leading {
-  margin-right: auto;
 }

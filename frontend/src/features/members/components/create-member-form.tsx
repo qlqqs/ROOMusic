@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { isHttpFailure } from "../../../shared/api";
-import { Button, ModalDialog, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, TextField } from "../../../shared/ui";
 import { passwordHint, validateNewAccount, type NewAccountErrors } from "../../auth";
 import type { MemberCommands } from "../hooks/use-member-commands";
 import styles from "./create-member-form.module.css";
@@ -28,7 +28,7 @@ export function CreateMemberDialog({ open, commands, onClose }: CreateMemberDial
     onClose();
   };
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={cancel}>
+    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} size="sm" onRequestClose={cancel}>
       <CreateMemberForm titleId={titleId} headingRef={headingRef} commands={commands} onCreated={onClose} onCancel={cancel} />
     </ModalDialog>
   );
@@ -76,58 +76,58 @@ function CreateMemberForm({ titleId, headingRef, commands, onCreated, onCancel }
 
   const busy = state.status === "pending";
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        新建成员
-      </h2>
-      <div className={styles.fields}>
-        <TextField
-          ref={usernameRef}
-          label="用户名"
-          // 这是给另一个人新建账号：不要让浏览器把当前管理员保存的凭据填进来。
-          autoComplete="off"
-          value={username}
-          error={errors.username ?? (taken ? memberFailureMessages.username_taken : null)}
-          onChange={(event) => {
-            setUsername(event.target.value);
-            setErrors({});
-          }}
-        />
-        <TextField
-          ref={passwordRef}
-          label="密码"
-          type="password"
-          autoComplete="new-password"
-          description={passwordHint}
-          value={password}
-          error={errors.password ?? null}
-          onChange={(event) => {
-            setPassword(event.target.value);
-            setErrors({});
-          }}
-        />
-        <TextField
-          ref={confirmationRef}
-          label="确认密码"
-          type="password"
-          autoComplete="new-password"
-          value={confirmation}
-          error={errors.confirmation ?? null}
-          onChange={(event) => {
-            setConfirmation(event.target.value);
-            setErrors({});
-          }}
-        />
-      </div>
-      <MemberCommandNotice state={state} scope="create" />
-      <div className={styles.actions}>
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title="新建成员" headingRef={headingRef} onClose={onCancel} closeDisabled={busy} />
+      <DialogBody>
+        <div className={styles.fields}>
+          <TextField
+            ref={usernameRef}
+            label="用户名"
+            // 这是给另一个人新建账号：不要让浏览器把当前管理员保存的凭据填进来。
+            autoComplete="off"
+            value={username}
+            error={errors.username ?? (taken ? memberFailureMessages.username_taken : null)}
+            onChange={(event) => {
+              setUsername(event.target.value);
+              setErrors({});
+            }}
+          />
+          <TextField
+            ref={passwordRef}
+            label="密码"
+            type="password"
+            autoComplete="new-password"
+            description={passwordHint}
+            value={password}
+            error={errors.password ?? null}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setErrors({});
+            }}
+          />
+          <TextField
+            ref={confirmationRef}
+            label="确认密码"
+            type="password"
+            autoComplete="new-password"
+            value={confirmation}
+            error={errors.confirmation ?? null}
+            onChange={(event) => {
+              setConfirmation(event.target.value);
+              setErrors({});
+            }}
+          />
+        </div>
+        <MemberCommandNotice state={state} scope="create" />
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={onCancel} disabled={busy}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={busy}>
           {busy ? "正在创建…" : "创建"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

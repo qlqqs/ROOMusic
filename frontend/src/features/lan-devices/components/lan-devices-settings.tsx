@@ -1,7 +1,7 @@
 import { MoreHorizontal, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useMembers } from "../../members";
-import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, TextField, useMutationToast } from "../../../shared/ui";
+import { Button, CheckboxRow, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, TextField, useMutationToast } from "../../../shared/ui";
 import type { AirPlayFormatDTO, CastFormatDTO, LanDeviceDTO, LanDeviceSettingsChange, LanDeviceSettingsDTO, SlimProtoFormatDTO } from "../api/decoders";
 import { useAddLanDevice, useFinishAirPlayPairing, useLanDevices, useLanDeviceSettings, usePutAirPlayFormat, usePutCastFormat, usePutSlimProtoFormat, usePutLanDeviceGrants, useRemoveLanDevice, useStartAirPlayPairing, useUpdateLanDeviceSettings } from "../hooks/use-lan-devices";
 import styles from "./lan-devices-settings.module.css";
@@ -261,10 +261,9 @@ function GrantsForm({ device, onClose }: { device: LanDeviceDTO; onClose: () => 
             {items
               .filter((member) => member.role !== "admin" && !member.disabled)
               .map((member) => (
-                <label key={member.id} className={styles.member}>
-                  <input type="checkbox" checked={selected.has(member.id)} onChange={(event) => toggle(member.id, event.target.checked)} />
+                <CheckboxRow key={member.id} checked={selected.has(member.id)} onChange={(event) => toggle(member.id, event.target.checked)}>
                   {member.username}
-                </label>
+                </CheckboxRow>
               ))}
           </fieldset>
         )}

@@ -1,7 +1,7 @@
 import { KeyRound } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { describeFailure, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
-import { Button, ModalDialog, Notice, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, TextField } from "../../../shared/ui";
 import { newPasswordRuleMessage, passwordHint, validatePasswordChange, type PasswordChangeErrors } from "../account-rules";
 import { usePasswordChange, type PasswordChangeMutation } from "../hooks/use-password-change";
 import { useViewerScope } from "../session/session-context";
@@ -54,7 +54,7 @@ export function ChangePasswordDialog({ open, username, requiresCurrent, mutation
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={() => (mutation.pending ? undefined : onClose())}>
+    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} size="sm" onRequestClose={() => (mutation.pending ? undefined : onClose())}>
       <ChangePasswordContent
         titleId={titleId}
         headingRef={headingRef}
@@ -86,19 +86,19 @@ function PasswordChanged({ titleId, headingRef, onClose }: ContentProps) {
     doneRef.current?.focus();
   }, []);
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        修改密码
-      </h2>
-      <p id={resultId} className={styles.lead}>
-        密码已修改。
-      </p>
-      <div className={styles.actions}>
+    <>
+      <DialogHeader titleId={titleId} title="修改密码" headingRef={headingRef} />
+      <DialogBody>
+        <p id={resultId} className={styles.lead}>
+          密码已修改。
+        </p>
+      </DialogBody>
+      <DialogFooter>
         <Button ref={doneRef} variant="primary" aria-describedby={resultId} onClick={onClose}>
           完成
         </Button>
-      </div>
-    </div>
+      </DialogFooter>
+    </>
   );
 }
 
@@ -161,53 +161,53 @@ function ChangePasswordForm({
   }
 
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        修改密码
-      </h2>
-      <p className={styles.lead}>修改后，其他设备需要重新登录。</p>
-      <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
-      <div className={styles.fields}>
-        {requiresCurrent ? (
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title="修改密码" headingRef={headingRef} onClose={onClose} closeDisabled={pending} />
+      <DialogBody>
+        <p className={styles.lead}>修改后，其他设备需要重新登录。</p>
+        <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
+        <div className={styles.fields}>
+          {requiresCurrent ? (
+            <TextField
+              ref={currentRef}
+              label="当前密码"
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              error={errors.current ?? null}
+              onChange={edited(setCurrent)}
+            />
+          ) : null}
           <TextField
-            ref={currentRef}
-            label="当前密码"
+            ref={passwordRef}
+            label="新密码"
             type="password"
-            autoComplete="current-password"
-            value={current}
-            error={errors.current ?? null}
-            onChange={edited(setCurrent)}
+            autoComplete="new-password"
+            description={passwordHint}
+            value={password}
+            error={errors.password ?? null}
+            onChange={edited(setPassword)}
           />
-        ) : null}
-        <TextField
-          ref={passwordRef}
-          label="新密码"
-          type="password"
-          autoComplete="new-password"
-          description={passwordHint}
-          value={password}
-          error={errors.password ?? null}
-          onChange={edited(setPassword)}
-        />
-        <TextField
-          ref={confirmationRef}
-          label="确认新密码"
-          type="password"
-          autoComplete="new-password"
-          value={confirmation}
-          error={errors.confirmation ?? null}
-          onChange={edited(setConfirmation)}
-        />
-      </div>
-      {failure === null ? null : <PasswordChangeFailure failure={failure} />}
-      <div className={styles.actions}>
+          <TextField
+            ref={confirmationRef}
+            label="确认新密码"
+            type="password"
+            autoComplete="new-password"
+            value={confirmation}
+            error={errors.confirmation ?? null}
+            onChange={edited(setConfirmation)}
+          />
+        </div>
+        {failure === null ? null : <PasswordChangeFailure failure={failure} />}
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={onClose} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在修改…" : "修改密码"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

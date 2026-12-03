@@ -39,7 +39,6 @@ export function MemberManagement() {
         title="成员列表"
         action={
           <Button
-            variant="primary"
             icon={<UserPlus size={16} />}
             onClick={() => {
               commands.dismiss();

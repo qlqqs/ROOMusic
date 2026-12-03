@@ -30,7 +30,7 @@ export function BackupStatusSection() {
     <SettingsGroup
       title="状态"
       action={
-        <Button variant="primary" icon={<DatabaseBackup size={16} />} busy={busy} onClick={begin}>
+        <Button icon={<DatabaseBackup size={16} />} busy={busy} onClick={begin}>
           {busy ? "正在备份…" : "立即备份"}
         </Button>
       }

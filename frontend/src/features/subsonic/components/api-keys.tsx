@@ -1,7 +1,7 @@
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { formatDate, formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog, QueryFailure, SettingRow, TextField, useMutationToast } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, QueryFailure, SettingRow, TextField, useMutationToast } from "../../../shared/ui";
 import type { SubsonicApiKeyDTO } from "../api/decoders";
 import { useCreateSubsonicApiKey, useRevealSubsonicApiKey, useRevokeSubsonicApiKey, useSubsonicApiKeys } from "../hooks/use-api-keys";
 import styles from "./subsonic.module.css";
@@ -126,7 +126,7 @@ export function ApiKeyRows() {
           create.reset();
         }}
       />
-      <ModalDialog open={shown !== null} titleId={shownTitleId} className={styles.dialog} onRequestClose={() => setShown(null)}>
+      <ModalDialog open={shown !== null} titleId={shownTitleId} size="sm" onRequestClose={() => setShown(null)}>
         {shown === null ? null : <SecretView titleId={shownTitleId} title={`密钥“${shown.name}”`} secret={shown.secret} onDone={() => setShown(null)} />}
       </ModalDialog>
       <ConfirmDialog
@@ -165,7 +165,7 @@ function CreateApiKeyDialog({ open, pending, error, created, onSubmit, onClose }
       open={open}
       titleId={titleId}
       initialFocus={headingRef}
-      className={styles.dialog}
+      size="sm"
       onRequestClose={() => {
         if (!pending) onClose();
       }}
@@ -206,31 +206,31 @@ function CreateForm({ titleId, headingRef, pending, error, onSubmit, onCancel }:
   }
 
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        新建 API 密钥
-      </h2>
-      <TextField
-        ref={nameRef}
-        label="名称"
-        autoComplete="off"
-        description="用于区分密钥对应的客户端，例如“手机上的 Symfonium”。"
-        value={name}
-        error={nameError}
-        onChange={(event) => {
-          setName(event.target.value);
-          setNameError(null);
-        }}
-      />
-      {error === null ? null : <FailureNotice error={error} context="write" messages={failureMessages} title="无法创建密钥" />}
-      <div className={styles.actions}>
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title="新建 API 密钥" headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
+      <DialogBody>
+        <TextField
+          ref={nameRef}
+          label="名称"
+          autoComplete="off"
+          description="用于区分密钥对应的客户端，例如“手机上的 Symfonium”。"
+          value={name}
+          error={nameError}
+          onChange={(event) => {
+            setName(event.target.value);
+            setNameError(null);
+          }}
+        />
+        {error === null ? null : <FailureNotice error={error} context="write" messages={failureMessages} title="无法创建密钥" />}
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={onCancel} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在创建…" : "创建"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -248,40 +248,40 @@ function SecretView({ titleId, title, secret, onDone }: { titleId: string; title
     fieldRef.current?.select();
   }, []);
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} tabIndex={-1} className={styles.title}>
-        {title}
-      </h2>
-      <p className={styles.lead}>在客户端的“API 密钥”一栏中填写，用户名和密码留空。之后可以随时在此复制。</p>
-      <span className={styles.secretRow}>
-        <label htmlFor={fieldId} className={styles.secretLabel}>
-          密钥
-        </label>
-        <input
-          ref={fieldRef}
-          id={fieldId}
-          className={styles.secret}
-          readOnly
-          value={secret}
-          spellCheck={false}
-          onFocus={(event) => event.target.select()}
-        />
-        {clipboardAvailable() ? (
-          <Button
-            variant="icon"
-            icon={copied ? <Check size={16} /> : <Copy size={16} />}
-            label={copied ? "已复制密钥" : "复制密钥"}
-            onClick={() => {
-              void navigator.clipboard.writeText(secret).then(() => setCopied(true));
-            }}
+    <>
+      <DialogHeader titleId={titleId} title={title} />
+      <DialogBody>
+        <p className={styles.lead}>在客户端的“API 密钥”一栏中填写，用户名和密码留空。之后可以随时在此复制。</p>
+        <span className={styles.secretRow}>
+          <label htmlFor={fieldId} className={styles.secretLabel}>
+            密钥
+          </label>
+          <input
+            ref={fieldRef}
+            id={fieldId}
+            className={styles.secret}
+            readOnly
+            value={secret}
+            spellCheck={false}
+            onFocus={(event) => event.target.select()}
           />
-        ) : null}
-      </span>
-      <div className={styles.actions}>
+          {clipboardAvailable() ? (
+            <Button
+              variant="icon"
+              icon={copied ? <Check size={16} /> : <Copy size={16} />}
+              label={copied ? "已复制密钥" : "复制密钥"}
+              onClick={() => {
+                void navigator.clipboard.writeText(secret).then(() => setCopied(true));
+              }}
+            />
+          ) : null}
+        </span>
+      </DialogBody>
+      <DialogFooter>
         <Button variant="primary" onClick={onDone}>
           完成
         </Button>
-      </div>
-    </div>
+      </DialogFooter>
+    </>
   );
 }

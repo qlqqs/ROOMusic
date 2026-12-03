@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { ModalDialog } from "../../../shared/ui";
+import { DialogBody, DialogHeader, ModalDialog } from "../../../shared/ui";
 import type { RootCommands } from "../hooks/use-root-commands";
 import { AddRootForm } from "./add-root-form";
 import styles from "./add-root-dialog.module.css";
@@ -31,16 +31,20 @@ export function AddRootDialog({ open, commands, path, onPathChange, onRetry, onC
     onClose();
   };
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={cancel}>
-      <div className={styles.content}>
-        <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-          添加音乐目录
-        </h2>
-        <p className={styles.hint}>输入服务器上的绝对路径，或点击路径框选择文件夹。</p>
+    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} size="md" className={styles.dialog} onRequestClose={cancel}>
+      <DialogHeader
+        titleId={titleId}
+        title="添加音乐目录"
+        description="输入服务器上的绝对路径，或点击路径框选择文件夹。"
+        headingRef={headingRef}
+        onClose={cancel}
+        closeDisabled={pending}
+      />
+      <DialogBody>
         <AddRootForm commands={commands} path={path} onPathChange={onPathChange} onAdded={onClose} onCancel={cancel} />
         {/* 失败留在这里；重试成功但用户已改了输入时对话框不关，成功的结果也显示在这里（卡片下方的提示在对话框打开时不显示）。 */}
         {commands.state.status === "failed" || commands.state.status === "succeeded" ? <RootCommandNotice inline state={commands.state} onRetry={onRetry} /> : null}
-      </div>
+      </DialogBody>
     </ModalDialog>
   );
 }

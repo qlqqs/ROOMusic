@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Button, FailureNotice, ModalDialog } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog } from "../../../shared/ui";
 import type { RootDTO } from "../api/decoders";
 import type { RootCommands } from "../hooks/use-root-commands";
 import { FolderBrowser } from "./folder-browser";
@@ -28,7 +28,7 @@ export function RelocateRootDialog({ root, commands, onClose, onRelocated }: Rel
     onClose();
   };
   return (
-    <ModalDialog open={root !== null} titleId={titleId} className={styles.dialog} onRequestClose={close}>
+    <ModalDialog open={root !== null} titleId={titleId} size="md" onRequestClose={close}>
       {root === null ? null : <RelocateBody root={root} titleId={titleId} commands={commands} onCancel={close} onRelocated={onRelocated} />}
     </ModalDialog>
   );
@@ -56,40 +56,40 @@ function RelocateBody({ root, titleId, commands, onCancel, onRelocated }: Reloca
   };
 
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} className={styles.title}>
-        修改“{root.name}”的路径
-      </h2>
-      <FolderBrowser
-        id={browserId}
-        inline
-        onSelect={(path) => {
-          if (!pending) setSelected(path);
-        }}
-      />
-      {selected === null ? null : (
-        <p className={styles.selected}>
-          <span className={styles.label}>新路径</span>
-          <span className={styles.path}>{selected}</span>
-        </p>
-      )}
-      {failed === null ? null : (
-        <FailureNotice
-          error={failed.error}
-          context="write"
-          messages={relocateFailureMessages}
-          title={failed.uncertain ? "无法确认结果" : "无法完成操作"}
-          action={failed.uncertain ? <Button onClick={() => commands.retry(callbacks)}>重试</Button> : undefined}
+    <>
+      <DialogHeader titleId={titleId} title={`修改“${root.name}”的路径`} onClose={onCancel} closeDisabled={pending} />
+      <DialogBody>
+        <FolderBrowser
+          id={browserId}
+          inline
+          onSelect={(path) => {
+            if (!pending) setSelected(path);
+          }}
         />
-      )}
-      <div className={styles.actions}>
+        {selected === null ? null : (
+          <p className={styles.selected}>
+            <span className={styles.label}>新路径</span>
+            <span className={styles.path}>{selected}</span>
+          </p>
+        )}
+        {failed === null ? null : (
+          <FailureNotice
+            error={failed.error}
+            context="write"
+            messages={relocateFailureMessages}
+            title={failed.uncertain ? "无法确认结果" : "无法完成操作"}
+            action={failed.uncertain ? <Button onClick={() => commands.retry(callbacks)}>重试</Button> : undefined}
+          />
+        )}
+      </DialogBody>
+      <DialogFooter>
         <Button disabled={pending} onClick={onCancel}>
           取消
         </Button>
         <Button variant="primary" busy={pending} disabled={selected === null} onClick={submit}>
           确定
         </Button>
-      </div>
-    </div>
+      </DialogFooter>
+    </>
   );
 }

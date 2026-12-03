@@ -1,6 +1,6 @@
 import { Plus, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { Button, FailureNotice, ModalDialog } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog } from "../../../shared/ui";
 import type { RootDTO } from "../api/decoders";
 import type { RootCommands } from "../hooks/use-root-commands";
 import { FolderBrowser } from "./folder-browser";
@@ -28,7 +28,7 @@ export function RootExclusionsDialog({ root, commands, onClose }: RootExclusions
     onClose();
   };
   return (
-    <ModalDialog open={root !== null} titleId={titleId} className={styles.dialog} onRequestClose={close}>
+    <ModalDialog open={root !== null} titleId={titleId} size="md" onRequestClose={close}>
       {root === null ? null : <ExclusionsBody root={root} titleId={titleId} commands={commands} onClose={close} />}
     </ModalDialog>
   );
@@ -51,55 +51,58 @@ function ExclusionsBody({ root, titleId, commands, onClose }: { root: RootDTO; t
   const failed = state.status === "failed" && (state.command.kind === "exclude" || state.command.kind === "unexclude") ? state : null;
 
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} className={styles.title}>
-        “{root.name}”里不扫描的文件夹
-      </h2>
-      {root.excluded_paths.length === 0 ? null : (
-        <ul className={styles.list}>
-          {root.excluded_paths.map((path) => (
-            <li key={path} className={styles.row}>
-              <span className={styles.path}>{path}</span>
-              <Button
-                variant="icon"
-                icon={<X size={16} />}
-                label={`恢复扫描 ${path}`}
-                tooltip="恢复扫描"
-                busy={pending}
-                onClick={() => commands.submit({ kind: "unexclude", root: target, relativePath: path }, settled)}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding ? (
-        <FolderBrowser
-          id={browserId}
-          rootId={root.id}
-          inline
-          onSelect={(path) => {
-            if (pending) return;
-            commands.submit({ kind: "exclude", root: target, path }, settled);
-          }}
-        />
-      ) : null}
-      {failed === null ? null : (
-        <FailureNotice
-          error={failed.error}
-          context="write"
-          messages={exclusionFailureMessages}
-          title={failed.uncertain ? "无法确认结果" : "无法完成操作"}
-          action={failed.uncertain ? <Button onClick={() => commands.retry(settled)}>重试</Button> : undefined}
-        />
-      )}
-      <div className={styles.actions}>
-        <Button ref={addRef} icon={<Plus size={16} />} aria-expanded={adding} aria-controls={adding ? browserId : undefined} onClick={() => setAdding(!adding)}>
-          添加
-        </Button>
+    <>
+      <DialogHeader titleId={titleId} title={`“${root.name}”里不扫描的文件夹`} />
+      <DialogBody>
+        {root.excluded_paths.length === 0 ? null : (
+          <ul className={styles.list}>
+            {root.excluded_paths.map((path) => (
+              <li key={path} className={styles.row}>
+                <span className={styles.path}>{path}</span>
+                <Button
+                  variant="icon"
+                  icon={<X size={16} />}
+                  label={`恢复扫描 ${path}`}
+                  tooltip="恢复扫描"
+                  busy={pending}
+                  onClick={() => commands.submit({ kind: "unexclude", root: target, relativePath: path }, settled)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {adding ? (
+          <FolderBrowser
+            id={browserId}
+            rootId={root.id}
+            inline
+            onSelect={(path) => {
+              if (pending) return;
+              commands.submit({ kind: "exclude", root: target, path }, settled);
+            }}
+          />
+        ) : null}
+        {failed === null ? null : (
+          <FailureNotice
+            error={failed.error}
+            context="write"
+            messages={exclusionFailureMessages}
+            title={failed.uncertain ? "无法确认结果" : "无法完成操作"}
+            action={failed.uncertain ? <Button onClick={() => commands.retry(settled)}>重试</Button> : undefined}
+          />
+        )}
+      </DialogBody>
+      <DialogFooter
+        status={
+          <Button ref={addRef} icon={<Plus size={16} />} aria-expanded={adding} aria-controls={adding ? browserId : undefined} onClick={() => setAdding(!adding)}>
+            添加
+          </Button>
+        }
+      >
         <Button variant="primary" disabled={pending} onClick={onClose}>
           关闭
         </Button>
-      </div>
-    </div>
+      </DialogFooter>
+    </>
   );
 }

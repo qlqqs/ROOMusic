@@ -114,23 +114,6 @@
   font-size: var(--fs-13);
 }
 
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.check input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--color-accent-700);
-  cursor: pointer;
-}
-
 /* 最近的后台会话与例外里的多行内容：紧凑的列表，长标题换行。 */
 .linkList {
   display: grid;

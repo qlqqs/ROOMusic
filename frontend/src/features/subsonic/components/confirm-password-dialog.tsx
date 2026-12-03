@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { describeFailure, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
-import { Button, ModalDialog, Notice, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, TextField } from "../../../shared/ui";
 import { useConfirmSubsonicPassword } from "../hooks/use-subsonic";
 import styles from "./subsonic.module.css";
 
@@ -22,7 +22,7 @@ export function ConfirmPasswordDialog({ open, username, onClose }: ConfirmPasswo
       open={open}
       titleId={titleId}
       initialFocus={headingRef}
-      className={styles.dialog}
+      size="sm"
       onRequestClose={() => (mutation.isPending ? undefined : onClose(mutation.isSuccess))}
     >
       <DialogContent titleId={titleId} headingRef={headingRef} username={username} mutation={mutation} onClose={onClose} />
@@ -53,19 +53,19 @@ function Confirmed({ titleId, headingRef, onClose }: ContentProps) {
   const doneRef = useRef<HTMLButtonElement>(null);
   useEffect(() => doneRef.current?.focus(), []);
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        确认登录密码
-      </h2>
-      <p id={resultId} className={styles.lead}>
-        已确认，客户端现在可以登录。
-      </p>
-      <div className={styles.actions}>
+    <>
+      <DialogHeader titleId={titleId} title="确认登录密码" headingRef={headingRef} />
+      <DialogBody>
+        <p id={resultId} className={styles.lead}>
+          已确认，客户端现在可以登录。
+        </p>
+      </DialogBody>
+      <DialogFooter>
         <Button ref={doneRef} variant="primary" aria-describedby={resultId} onClick={() => onClose(true)}>
           完成
         </Button>
-      </div>
-    </div>
+      </DialogFooter>
+    </>
   );
 }
 
@@ -104,33 +104,33 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
   }
 
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        确认登录密码
-      </h2>
-      <p className={styles.lead}>服务器将使用实例密钥加密保存一份登录密码，用于验证客户端的令牌登录。修改密码后会自动更新。</p>
-      <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
-      <TextField
-        ref={passwordRef}
-        label="登录密码"
-        type="password"
-        autoComplete="current-password"
-        value={password}
-        error={fieldError}
-        onChange={(event) => {
-          setPassword(event.target.value);
-          setFieldError(null);
-        }}
-      />
-      {failure === null ? null : <ConfirmFailure error={failure} />}
-      <div className={styles.actions}>
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title="确认登录密码" headingRef={headingRef} onClose={() => onClose(false)} closeDisabled={pending} />
+      <DialogBody>
+        <p className={styles.lead}>服务器将使用实例密钥加密保存一份登录密码，用于验证客户端的令牌登录。修改密码后会自动更新。</p>
+        <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
+        <TextField
+          ref={passwordRef}
+          label="登录密码"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          error={fieldError}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            setFieldError(null);
+          }}
+        />
+        {failure === null ? null : <ConfirmFailure error={failure} />}
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={() => onClose(false)} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在确认…" : "确认"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
