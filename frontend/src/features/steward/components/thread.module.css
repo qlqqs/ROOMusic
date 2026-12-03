@@ -538,15 +538,3 @@ a.sourceTitle:focus-visible {
   color: var(--text-secondary);
   font-size: var(--fs-13);
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .spin {
-    animation: rejoin-spin 1s linear infinite;
-  }
-}
-
-@keyframes rejoin-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}

@@ -13,7 +13,7 @@
   color: var(--color-neutral-100);
   box-shadow: var(--shadow-lg);
   transform: translateX(-50%);
-  animation: rise 0.2s ease-out;
+  animation: rise var(--duration-base) var(--ease-out);
 }
 
 @media (min-width: 768px) {

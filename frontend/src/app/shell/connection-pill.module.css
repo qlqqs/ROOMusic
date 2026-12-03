@@ -72,11 +72,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .pill {
-    animation: enter 0.3s cubic-bezier(0.21, 1.02, 0.73, 1);
-  }
-
-  .spin {
-    animation: spin 1s linear infinite;
+    animation: enter var(--duration-slow) cubic-bezier(0.21, 1.02, 0.73, 1);
   }
 }
 
@@ -84,11 +80,5 @@
   from {
     opacity: 0;
     transform: translateY(-8px);
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
   }
 }

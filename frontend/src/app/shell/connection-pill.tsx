@@ -1,7 +1,7 @@
-import { CircleCheck, CloudOff, LoaderCircle, RotateCcw, WifiOff } from "lucide-react";
+import { CircleCheck, CloudOff, RotateCcw, WifiOff } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ConnectionMonitor, ConnectionPhase, ConnectionSnapshot } from "../../shared/api";
-import { VisuallyHidden } from "../../shared/ui";
+import { Spinner, VisuallyHidden } from "../../shared/ui";
 import styles from "./connection-pill.module.css";
 
 /** 读屏播报的一句话：只在阶段变化时播报，倒计时的秒数不播报。 */
@@ -63,7 +63,7 @@ export function useConnectionPill(connection: ConnectionMonitor): ReactNode {
   const probing = phase === "probing";
   return (
     <div className={styles.pill}>
-      {probing ? <LoaderCircle className={styles.spin} size={15} aria-hidden="true" /> : <CloudOff size={15} aria-hidden="true" />}
+      {probing ? <Spinner size={15} /> : <CloudOff size={15} aria-hidden="true" />}
       <span aria-hidden="true">
         {probing ? "正在重连" : "连不上服务器"}
         {probing || seconds === null ? null : <span className={styles.countdown}>{seconds} 秒后重连</span>}

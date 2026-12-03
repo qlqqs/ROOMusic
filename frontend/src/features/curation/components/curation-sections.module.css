@@ -156,18 +156,6 @@
   color: var(--text-accent);
 }
 
-/* 放宽规则匹配的专辑：范围的两枚筛选与“版本存疑”的小图标。 */
-.chips {
-  display: inline-flex;
-  gap: var(--space-2);
-}
-
-.mark {
-  margin-left: var(--space-1);
-  vertical-align: -2px;
-  color: var(--text-secondary);
-}
-
 /* 链到外部匹配的计数（模型修正的张数）：金色文字加箭头，整块是一个链接。 */
 .countLink {
   display: inline-flex;

@@ -278,7 +278,7 @@ button.main {
     animation-delay: -0.6s;
   }
   .row[data-removing] {
-    animation: collapse 160ms ease-in forwards;
+    animation: collapse var(--duration-fast) ease-in forwards;
   }
   .handle button, .actions button {
     transition: opacity var(--duration-fast) var(--ease-standard);

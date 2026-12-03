@@ -64,7 +64,7 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 .row:hover {

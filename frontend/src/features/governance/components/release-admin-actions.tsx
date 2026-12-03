@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRightLeft, Bookmark, ClipboardCheck, Combine, LoaderCircle, Merge, PencilLine, RotateCcw, Split } from "lucide-react";
+import { ArrowRightLeft, Bookmark, ClipboardCheck, Combine, Merge, PencilLine, RotateCcw, Split } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { MenuAction } from "../../../shared/ui";
+import { Spinner, type MenuAction } from "../../../shared/ui";
 import { useClaimHints } from "../hooks/use-claims";
 import type { ReleaseCommand, ReleaseCommandResult, ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { DetachAlbumDialog } from "./detach-album-dialog";
@@ -82,7 +82,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
             id: "default",
             group: ADMIN_GROUP,
             label: defaultPending ? "正在保存…" : isDefault ? "恢复为自动选择" : "设为默认发行",
-            icon: defaultPending ? <LoaderCircle size={16} className={styles.spinner} /> : isDefault ? <RotateCcw size={16} /> : <Bookmark size={16} />,
+            icon: defaultPending ? <Spinner /> : isDefault ? <RotateCcw size={16} /> : <Bookmark size={16} />,
             disabled: defaultPending,
             onSelect: () => {
               commands.dismiss();

@@ -28,10 +28,6 @@
   border-inline-end: 1px solid var(--color-divider);
 }
 
-.listTitle {
-  font-size: var(--fs-15);
-}
-
 .listBody {
   display: grid;
   gap: var(--space-3);
@@ -53,8 +49,7 @@
   font-size: var(--fs-13);
 }
 
-.placeholder,
-.empty {
+.placeholder {
   color: var(--text-secondary);
 }
 

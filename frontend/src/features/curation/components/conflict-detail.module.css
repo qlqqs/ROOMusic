@@ -112,13 +112,6 @@
   color: var(--text-secondary);
 }
 
-.noticeActions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-}
-
 /* 候选表在窄屏可以横向滚动，不撑宽页面；仅供读屏的表头以它为定位祖先。 */
 .tableWrap {
   position: relative;

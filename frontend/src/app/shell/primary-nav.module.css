@@ -33,7 +33,7 @@
   gap: 10px;
   min-height: var(--control-height);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   color: var(--text-primary);
   font-size: var(--fs-14);
   text-decoration: none;
@@ -84,16 +84,6 @@ button.link {
   display: flex;
   flex: none;
   margin-left: auto;
-}
-
-/* 管家入口的提示点（C10）：有运行结束后还没打开看过的会话时，名字右侧一个强调色圆点。 */
-.dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-left: auto;
-  border-radius: 50%;
-  background: var(--color-accent-700);
 }
 
 /* 正在播放的来源：三根强调色音柱，真的在播放时跳动。 */
@@ -189,7 +179,7 @@ button.link {
   gap: 10px;
   min-height: var(--control-height);
   padding: 0 var(--space-3) 0 calc(var(--space-3) - 4px);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   color: var(--text-secondary);
   font-size: var(--fs-13);
   text-decoration: none;

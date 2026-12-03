@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { Hand, LoaderCircle, MoreHorizontal, Plus } from "lucide-react";
-import { Button, LoadFailure, MenuButton, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import { Hand, MoreHorizontal, Plus } from "lucide-react";
+import { Button, LoadFailure, MenuButton, Skeleton, Spinner, VisuallyHidden } from "../../../shared/ui";
 import type { ConversationListItemDTO } from "../api/decoders";
 import { useConversations } from "../hooks/use-conversations";
 import { useReviewSnapshot } from "../hooks/use-plans";
@@ -56,7 +56,7 @@ export function SessionMark({ item, running, state }: { item: ConversationListIt
   return (
     <span className={styles.mark}>
       {running ? (
-        <LoaderCircle className={styles.spin} size={13} aria-hidden="true" />
+        <Spinner size={13} />
       ) : isAwaitingItem(item) ? (
         <span className={styles.awaiting} aria-hidden="true">
           <Hand size={12} />

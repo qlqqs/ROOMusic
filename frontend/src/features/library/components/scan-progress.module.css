@@ -27,13 +27,3 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-
-@media (forced-colors: active) {
-  .track {
-    border: 1px solid CanvasText;
-  }
-
-  .fill {
-    background: Highlight;
-  }
-}

@@ -18,7 +18,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .tooltip {
-    animation: appear 0.1s ease-out;
+    animation: appear var(--duration-fast) var(--ease-out);
   }
 }
 

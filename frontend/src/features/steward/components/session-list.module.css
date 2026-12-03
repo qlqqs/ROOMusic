@@ -56,7 +56,7 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   padding: 6px var(--space-2) 6px var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   color: var(--text-primary);
   font-size: var(--fs-13);
   text-decoration: none;
@@ -108,18 +108,6 @@
   height: 7px;
   border-radius: 50%;
   background: var(--color-accent-700);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .spin {
-    animation: session-spin 1s linear infinite;
-  }
-}
-
-@keyframes session-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* 每项的“更多”：悬停、键盘聚焦与触屏上盖在行尾（记号让位），平时不占视线。 */

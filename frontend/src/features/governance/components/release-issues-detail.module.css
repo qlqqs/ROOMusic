@@ -220,12 +220,6 @@
   overflow-wrap: anywhere;
 }
 
-.fieldState {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-}
-
 /* 搁置的目录：目录名一行（长名换行不撑宽），下面是失败原因、次数与模型。 */
 .scopeRow {
   display: grid;

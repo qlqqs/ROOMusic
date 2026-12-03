@@ -1,7 +1,7 @@
-import { Clock3, LoaderCircle, Undo2 } from "lucide-react";
+import { Clock3, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
-import { Button } from "../../../shared/ui";
+import { Button, Spinner } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
 import { narrationIndexesOf, turnElapsedMs, type QueuedInput, type StepItem, type Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
@@ -197,7 +197,7 @@ function Rejoining({ active }: { active: boolean }) {
   if (!shown) return null;
   return (
     <p className={styles.rejoining} role="status">
-      <LoaderCircle className={styles.spin} size={14} aria-hidden="true" />
+      <Spinner size={14} />
       连接已断开，正在重新连接
     </p>
   );

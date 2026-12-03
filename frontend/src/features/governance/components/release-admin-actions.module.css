@@ -3,19 +3,6 @@
   display: contents;
 }
 
-/* 保存默认版本时的转圈；减少动态时静止。 */
-@media (prefers-reduced-motion: no-preference) {
-  .spinner {
-    animation: spin 1s linear infinite;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* “可能接替了已不可见的……”是线索：低调的一行文字加一个链接，不是警告。 */
 .hints {
   display: grid;

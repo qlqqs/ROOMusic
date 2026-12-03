@@ -260,10 +260,10 @@
 
 @media (prefers-reduced-motion: no-preference) {
   dialog.dialog[open] .root {
-    animation: grow 220ms ease-out;
+    animation: grow var(--duration-base) var(--ease-out);
   }
   dialog.dialog[open] .root[data-closing] {
-    animation: shrink 180ms ease-in forwards;
+    animation: shrink var(--duration-base) ease-in forwards;
   }
   .disc {
     animation: spin 24s linear infinite;
