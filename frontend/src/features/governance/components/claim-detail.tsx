@@ -131,7 +131,7 @@ export function ClaimDetail({ detail, targetId, onSelectTarget, commands }: Clai
             {release.edition === null ? null : (
               <>
                 {" "}
-                <span className={styles.edition}>{release.edition}</span>
+                <span className={styles.edition} data-tone="neutral">{release.edition}</span>
               </>
             )}
           </p>

@@ -1,8 +1,8 @@
 import { formatCount } from "../../../shared/lib/number";
 import styles from "./value-distribution.module.css";
 
-/** 分布条的颜色：第一项（多数值）金色，其余依次变浅。 */
-const SHADES = ["var(--color-accent)", "var(--color-neutral-500)", "var(--color-neutral-400)", "var(--color-neutral-300)"];
+/** 分布条的颜色：第一项（多数值）与计量条（Meter）同一种深金色，其余依次变浅。 */
+const SHADES = ["var(--color-accent-700)", "var(--color-neutral-600)", "var(--color-neutral-500)", "var(--color-neutral-400)"];
 const shadeOf = (index: number) => SHADES[Math.min(index, SHADES.length - 1)];
 
 /**
@@ -16,7 +16,7 @@ export function ValueDistribution({ values, counts }: { values: readonly string[
     return (
       <ul className={styles.tags} aria-label="各曲目的值">
         {values.map((value) => (
-          <li key={value} className={styles.tag}>
+          <li key={value} className={styles.tag} data-tone="neutral">
             {value}
           </li>
         ))}

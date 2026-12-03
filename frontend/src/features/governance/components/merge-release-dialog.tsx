@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbum, useAlbumSearchResults, type ReleaseGroupSummaryDTO } from "../../catalog";
 import type { MergePreviewDTO } from "../api/decoders";
@@ -82,7 +82,7 @@ function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }
             <label className={styles.option}>
               <input type="radio" name="merge-album" checked={selectedId === group.id} onChange={() => onSelect(group)} />
               <span className={styles.cover}>
-                <Cover artwork={group.representative.artwork} title={group.representative.title} variant="card" />
+                <Cover artwork={group.representative.artwork} title={group.representative.title} variant="thumb" size={48} />
               </span>
               <span className={styles.text}>
                 <span className={styles.optionTitle}>{group.representative.title}</span>{" "}
@@ -212,10 +212,9 @@ function MergeReleaseForm({ titleId, headingRef, release, groupId, commands, onC
   };
 
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        将另一个发行并入此发行
-      </h2>
+    <>
+      <DialogHeader titleId={titleId} title="将另一个发行并入此发行" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogBody>
       <p className={styles.lead}>扫描把一张专辑拆成了几个发行时（例如每张碟各成一个），选一个发行，它的全部碟会接在《{release.title}》后面，合成一个发行。</p>
       <SiblingVersions groupId={groupId} releaseId={release.id} selectedId={source?.id ?? null} disabled={pending} onSelect={choose} />
       <form role="search" aria-label="搜索其他专辑的发行" className={styles.search} onSubmit={search}>
@@ -249,7 +248,8 @@ function MergeReleaseForm({ titleId, headingRef, release, groupId, commands, onC
       ) : (
         <MergePreview release={release} source={source} commands={commands} onClose={onClose} />
       )}
-    </div>
+      </DialogBody>
+    </>
   );
 }
 
@@ -266,7 +266,7 @@ export function MergeReleaseDialog({ open, release, groupId, commands, onClose }
       open={open}
       titleId={titleId}
       initialFocus={headingRef}
-      className={styles.dialog}
+      size="lg"
       onRequestClose={() => {
         if (!pending) onClose();
       }}

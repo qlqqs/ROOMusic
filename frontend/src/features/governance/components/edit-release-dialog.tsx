@@ -2,7 +2,7 @@ import { PencilLine, TriangleAlert, Wand } from "lucide-react";
 import { autoValueShown, sourceName } from "../change-summary";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, StatusTag, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, StatusTag, TextField } from "../../../shared/ui";
 import type { CorrectableField, CorrectionFieldDTO, CorrectionStateDTO } from "../api/decoders";
 import { confirmScanDraft, draftOf, planChanges, type DraftEdits, type FieldDraft, type FieldMode } from "../field-draft";
 import { useReleaseCorrections } from "../hooks/use-release-corrections";
@@ -173,6 +173,7 @@ function EditFields({ focusField, focusReason, release, state, commands, onClose
 
   return (
     <>
+      <DialogBody>
       <div className={styles.fields}>
         {state.fields.map((field) => (
           <FieldEditor
@@ -187,40 +188,39 @@ function EditFields({ focusField, focusReason, release, state, commands, onClose
           />
         ))}
       </div>
-      <div className={styles.footer}>
-        {failed === null ? null : failed.uncertain ? (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
-        ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
-          <Notice tone="warning" title="此专辑已被修改">
-            已重新加载，你的输入已保留，请核对后再保存。
-          </Notice>
-        ) : (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法保存" />
-        )}
-        <p id={summaryId} className={styles.summary} aria-live="polite">
-          {summaryOf(planned.fields, errorCount)}
-        </p>
-        <div className={styles.actions}>
-          <Button
-            onClick={() => {
-              commands.dismiss();
-              onClose();
-            }}
-            disabled={pending}
-          >
-            取消
-          </Button>
-          <Button
-            variant="primary"
-            busy={pending}
-            disabled={!canSave && !failed?.uncertain}
-            aria-describedby={summaryId}
-            onClick={save}
-          >
-            {pending ? "正在保存…" : failed?.uncertain ? "重试保存" : "保存修改"}
-          </Button>
-        </div>
-      </div>
+      </DialogBody>
+      <DialogFooter
+        divided
+        notes={
+          failed === null ? undefined : failed.uncertain ? (
+            <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
+          ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
+            <Notice tone="warning" title="此专辑已被修改">
+              已重新加载，你的输入已保留，请核对后再保存。
+            </Notice>
+          ) : (
+            <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法保存" />
+          )
+        }
+        status={
+          <p id={summaryId} aria-live="polite">
+            {summaryOf(planned.fields, errorCount)}
+          </p>
+        }
+      >
+        <Button
+          onClick={() => {
+            commands.dismiss();
+            onClose();
+          }}
+          disabled={pending}
+        >
+          取消
+        </Button>
+        <Button variant="primary" busy={pending} disabled={!canSave && !failed?.uncertain} aria-describedby={summaryId} onClick={save}>
+          {pending ? "正在保存…" : failed?.uncertain ? "重试保存" : "保存修改"}
+        </Button>
+      </DialogFooter>
     </>
   );
 }
@@ -230,30 +230,28 @@ type EditReleaseFormProps = { focusField: CorrectableField | null; focusReason: 
 function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release, commands, onClose }: EditReleaseFormProps) {
   const corrections = useReleaseCorrections(release.id);
   const gone = corrections.isError && isHttpFailure(failureOf(corrections.error), 404);
+  const pending = commands.state.status === "pending" && commands.state.command.kind === "correct";
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        编辑发行信息
-      </h2>
+    <>
+      <DialogHeader titleId={titleId} title="编辑发行信息" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
       {corrections.data !== undefined ? (
         <EditFields focusField={focusField} focusReason={focusReason} titleId={titleId} release={release} state={corrections.data} commands={commands} onClose={onClose} />
       ) : (
         <>
-          {corrections.isError ? (
-            gone ? (
-              <FailureNotice error={corrections.error} messages={governanceFailureMessages} />
+          <DialogBody>
+            {corrections.isError ? (
+              gone ? (
+                <FailureNotice error={corrections.error} messages={governanceFailureMessages} />
+              ) : (
+                <LoadFailure error={corrections.error} messages={governanceFailureMessages} onRetry={corrections.refetch} title="无法加载发行信息" />
+              )
             ) : (
-              <LoadFailure error={corrections.error} messages={governanceFailureMessages} onRetry={corrections.refetch} title="无法加载发行信息" />
-            )
-          ) : (
-            <Skeleton label="正在加载发行信息…" lines={6} />
-          )}
-          <div className={styles.actions}>
-            <Button onClick={onClose}>关闭</Button>
-          </div>
+              <Skeleton label="正在加载发行信息…" lines={6} />
+            )}
+          </DialogBody>
         </>
       )}
-    </div>
+    </>
   );
 }
 
@@ -272,7 +270,7 @@ export function EditReleaseDialog({ open, focusField = null, focusReason = null,
       open={open}
       titleId={titleId}
       initialFocus={headingRef}
-      className={styles.dialog}
+      size="lg"
       onRequestClose={() => {
         if (!pending) onClose();
       }}

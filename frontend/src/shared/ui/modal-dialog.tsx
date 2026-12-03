@@ -116,6 +116,8 @@ export function DialogBody({ children }: { children: ReactNode }) {
 type DialogFooterProps = {
   /** 按钮栏左侧的状态文字（“已修改 2 项”）。 */
   status?: ReactNode;
+  /** 按钮上方占满一行的说明、预览与失败提示（随按钮一起吸底）。 */
+  notes?: ReactNode;
   /** 正文很长、会滚动的对话框：按钮栏上方加一道细线，与滚上去的正文分开。 */
   divided?: boolean;
   /** 按钮，从左到右是次要到主要。 */
@@ -123,9 +125,10 @@ type DialogFooterProps = {
 };
 
 /** 对话框按钮栏：按钮靠右，吸在对话框底部。 */
-export function DialogFooter({ status, divided = false, children }: DialogFooterProps) {
+export function DialogFooter({ status, notes, divided = false, children }: DialogFooterProps) {
   return (
     <div className={styles.footer} data-divided={divided ? "" : undefined}>
+      {notes === undefined ? null : <div className={styles.notes}>{notes}</div>}
       {status === undefined ? null : <div className={styles.status}>{status}</div>}
       <div className={styles.actions}>{children}</div>
     </div>

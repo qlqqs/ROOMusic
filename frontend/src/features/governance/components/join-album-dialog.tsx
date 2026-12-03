@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { isHttpFailure } from "../../../shared/api";
-import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbumSearchResults, type ReleaseGroupSummaryDTO } from "../../catalog";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
@@ -55,7 +55,7 @@ function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }
             <label className={styles.option}>
               <input type="radio" name="join-target" checked={selectedId === group.id} onChange={() => onSelect(group)} />
               <span className={styles.cover}>
-                <Cover artwork={group.representative.artwork} title={group.representative.title} variant="card" />
+                <Cover artwork={group.representative.artwork} title={group.representative.title} variant="thumb" size={48} />
               </span>
               <span className={styles.text}>
                 <span className={styles.optionTitle}>{group.representative.title}</span>{" "}
@@ -124,67 +124,71 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
   };
 
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        将此发行归入其他专辑
-      </h2>
-      <p className={styles.lead}>
-        《{release.title}》将与你选择的专辑合并，之后可以撤销。
-      </p>
-      <form role="search" aria-label="搜索要归入的专辑" className={styles.search} onSubmit={search}>
-        <div className={styles.searchRow}>
-          <div className={styles.searchField}>
-            <TextField
-              label="搜索专辑"
-              type="text"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              value={draft}
-              error={searchError}
-              disabled={pending}
-              onChange={(event) => setDraft(event.target.value)}
-            />
+    <>
+      <DialogHeader titleId={titleId} title="将此发行归入其他专辑" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogBody>
+        <p className={styles.lead}>
+          《{release.title}》将与你选择的专辑合并，之后可以撤销。
+        </p>
+        <form role="search" aria-label="搜索要归入的专辑" className={styles.search} onSubmit={search}>
+          <div className={styles.searchRow}>
+            <div className={styles.searchField}>
+              <TextField
+                label="搜索专辑"
+                type="text"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                value={draft}
+                error={searchError}
+                disabled={pending}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+            </div>
+            <div className={styles.searchButton}>
+              <Button type="submit" disabled={pending}>
+                搜索
+              </Button>
+            </div>
           </div>
-          <div className={styles.searchButton}>
-            <Button type="submit" disabled={pending}>
-              搜索
-            </Button>
-          </div>
-        </div>
-      </form>
-      {query === undefined ? null : <SearchResults query={query} currentGroupId={currentGroupId} selectedId={selected?.id ?? null} disabled={pending} onSelect={(group) => setSelectedId(group.id)} />}
-      <div className={styles.footer}>
-        {selected === null ? null : (
-          <p className={styles.preview} role="status">
-            归入后，此发行将与《{selected.representative.title}》的 {selected.release_count} 个发行同属一张专辑。
-          </p>
-        )}
-        {failed === null ? null : failed.uncertain ? (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
-        ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
-          <Notice tone="warning" title="此发行已被修改">
-            页面已刷新。请重新确认要归入的专辑。
-          </Notice>
-        ) : (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法归入" />
-        )}
-        <div className={styles.actions}>
-          <Button
-            onClick={() => {
-              commands.dismiss();
-              onClose();
-            }}
-            disabled={pending}
-          >
-            取消
-          </Button>
-          <Button variant="primary" busy={pending} disabled={selected === null && !failed?.uncertain} onClick={confirm}>
-            {pending ? "正在归入…" : failed?.uncertain ? "重试归入" : "归入此专辑"}
-          </Button>
-        </div>
-      </div>
-    </div>
+        </form>
+        {query === undefined ? null : <SearchResults query={query} currentGroupId={currentGroupId} selectedId={selected?.id ?? null} disabled={pending} onSelect={(group) => setSelectedId(group.id)} />}
+      </DialogBody>
+      <DialogFooter
+        divided
+        notes={
+          <>
+            {selected === null ? null : (
+              <p className={styles.preview} role="status">
+                归入后，此发行将与《{selected.representative.title}》的 {selected.release_count} 个发行同属一张专辑。
+              </p>
+            )}
+            {failed === null ? null : failed.uncertain ? (
+              <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
+            ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
+              <Notice tone="warning" title="此发行已被修改">
+                页面已刷新。请重新确认要归入的专辑。
+              </Notice>
+            ) : (
+              <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法归入" />
+            )}
+          </>
+        }
+      >
+        <Button
+          onClick={() => {
+            commands.dismiss();
+            onClose();
+          }}
+          disabled={pending}
+        >
+          取消
+        </Button>
+        <Button variant="primary" busy={pending} disabled={selected === null && !failed?.uncertain} onClick={confirm}>
+          {pending ? "正在归入…" : failed?.uncertain ? "重试归入" : "归入此专辑"}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
 
@@ -202,7 +206,7 @@ export function JoinAlbumDialog({ open, release, currentGroupId, commands, onClo
       open={open}
       titleId={titleId}
       initialFocus={headingRef}
-      className={styles.dialog}
+      size="lg"
       onRequestClose={() => {
         if (!pending) onClose();
       }}

@@ -273,7 +273,7 @@ export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAct
             {issues.edition === null ? null : (
               <>
                 {" "}
-                <span className={styles.edition}>{issues.edition}</span>
+                <span className={styles.edition} data-tone="neutral">{issues.edition}</span>
               </>
             )}
           </p>

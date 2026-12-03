@@ -3,7 +3,7 @@ import { Bot, ChevronRight, Image, Link2, MessageSquare, Music, PencilLine, Spar
 import { useId, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, Disclosure, FailureNotice, QueryContent, Skeleton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
+import { Button, ConfirmDialog, Disclosure, FactList, FailureNotice, QueryContent, Skeleton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import type { OperationGroupDTO, OperationItemDTO } from "../api/decoders";
 import { changeLines, notRevertibleReason, operationOriginLabel, operationTypeLabel } from "../change-summary";
 import { useOperationGroups, useRevertOperationBatch } from "../hooks/use-operations";
@@ -75,20 +75,12 @@ function GroupDetail({ group }: { group: OperationGroupDTO }) {
   return (
     <div className={styles.detail}>
       {shownRelease.length + shownTracks.length === 0 ? null : (
-        <dl className={styles.fields}>
-          {shownRelease.length === 0 ? null : (
-            <div>
-              <dt>专辑</dt>
-              <dd>{fieldList(shownRelease)}</dd>
-            </div>
-          )}
-          {shownTracks.map((entry) => (
-            <div key={entry.field}>
-              <dt>{fieldLabel(entry)}</dt>
-              <dd>{formatCount(entry.shown_count)} 首</dd>
-            </div>
-          ))}
-        </dl>
+        <FactList
+          items={[
+            ...(shownRelease.length === 0 ? [] : [{ label: "专辑", value: fieldList(shownRelease) }]),
+            ...shownTracks.map((entry) => ({ key: entry.field, label: fieldLabel(entry), value: `${formatCount(entry.shown_count)} 首` })),
+          ]}
+        />
       )}
       {hidden.length === 0 ? null : <p className={styles.quiet}>{fieldList(hidden)}也写了新值，页面仍显示原来的值。</p>}
     </div>

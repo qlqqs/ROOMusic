@@ -1,30 +1,10 @@
-/* 版本选项：没有封面，只有单选与文字；选中与焦点的样子同“归入其他专辑”的专辑选项。 */
+/* 版本选项：没有封面，只有单选与文字；选项卡片的外框与状态（shared/ui/option-card.module.css）。 */
 .version {
-  display: grid;
+  composes: card from "../../../shared/ui/option-card.module.css";
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.version:has(input:checked) {
-  border-color: var(--color-accent);
-  background: var(--color-selected);
-}
-
-.version:has(input:focus-visible) {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-.version input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--color-accent-700);
 }
 
 .preview {

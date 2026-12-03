@@ -143,28 +143,6 @@
   list-style: none;
   overflow-wrap: anywhere;
 }
-
-.fields {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-}
-
-.fields > div {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-4);
-}
-
-.fields dt {
-  min-width: 7em;
-  color: var(--text-secondary);
-}
-
-.fields dd {
-  margin: 0;
-}
-
 .quiet {
   margin: 0;
   color: var(--text-secondary);

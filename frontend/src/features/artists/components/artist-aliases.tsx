@@ -1,8 +1,8 @@
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { Button, ModalDialog, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
+import { Button, DialogBody, DialogHeader, ModalDialog, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
 import type { ArtistDetailDTO, ArtistNameDTO } from "../api/decoders";
 import { useArtistNames } from "../hooks/use-artists";
 import styles from "./artist-aliases.module.css";
@@ -67,14 +67,9 @@ function AllNamesDialog({ detail, renderName, onClose }: { detail: ArtistDetailD
   const pagination = names.data?.pagination;
   const pageCount = pagination === undefined ? 1 : pageCountOf(pagination.total, pagination.page_size);
   return (
-    <ModalDialog open titleId={titleId} initialFocus={headingRef} onRequestClose={onClose} closeOnBackdrop className={styles.dialog}>
-      <div className={styles.dialogBody}>
-        <div className={styles.dialogHead}>
-          <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.dialogTitle}>
-            {detail.artist.name} 的全部名称
-          </h2>
-          <Button variant="icon" icon={<X size={16} />} label="关闭" onClick={onClose} />
-        </div>
+    <ModalDialog open size="md" titleId={titleId} initialFocus={headingRef} onRequestClose={onClose} closeOnBackdrop>
+      <DialogHeader titleId={titleId} title={`${detail.artist.name} 的全部名称`} headingRef={headingRef} onClose={onClose} />
+      <DialogBody>
         <QueryContent query={names} loading={<Skeleton label="正在加载名称…" lines={6} />}>
           {(data) => (
             <ul className={styles.all} aria-busy={names.isPlaceholderData}>
@@ -96,7 +91,7 @@ function AllNamesDialog({ detail, renderName, onClose }: { detail: ArtistDetailD
             <Button variant="icon" icon={<ChevronRight size={16} />} label="下一页" disabled={page >= pageCount} onClick={() => setPage(page + 1)} />
           </div>
         ) : null}
-      </div>
+      </DialogBody>
     </ModalDialog>
   );
 }

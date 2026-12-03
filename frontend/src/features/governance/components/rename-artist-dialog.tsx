@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { Button, ModalDialog, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, TextField } from "../../../shared/ui";
 import type { ArtistCommands, ArtistTarget } from "../hooks/use-artist-commands";
 import { ArtistDialogFailure } from "./artist-command-notice";
 import styles from "./artist-dialog.module.css";
@@ -20,7 +20,7 @@ export function RenameArtistDialog({ open, artist, commands, onClose }: RenameAr
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pending = commands.state.status === "pending" && commands.state.command.kind === "rename";
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={() => (pending ? undefined : onClose())}>
+    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} size="lg" onRequestClose={() => (pending ? undefined : onClose())}>
       <RenameForm titleId={titleId} headingRef={headingRef} artist={artist} commands={commands} onClose={onClose} />
     </ModalDialog>
   );
@@ -55,46 +55,50 @@ function RenameForm({ titleId, headingRef, artist, commands, onClose }: Omit<Ren
   };
 
   return (
-    <form className={styles.content} onSubmit={submit}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        修改主名
-      </h2>
-      {artist.nameSource === "manual" ? (
-        <fieldset className={styles.section} disabled={pending}>
-          <legend className={styles.legend}>主名</legend>
-          <label className={styles.option}>
-            <input type="radio" name={radioName} checked={mode === "set"} onChange={() => setMode("set")} />
-            <span className={styles.optionText}>使用以下名称</span>
-          </label>
-          <label className={styles.option}>
-            <input type="radio" name={radioName} checked={mode === "auto"} onChange={() => setMode("auto")} />
-            <span className={styles.optionText}>恢复为最常见的写法</span>
-          </label>
-        </fieldset>
-      ) : null}
-      {mode === "set" ? (
-        <div className={styles.nameField}>
-          <TextField label="主名" type="text" autoComplete="off" value={draft} error={error} disabled={pending} onChange={(event) => setDraft(event.target.value)} />
-        </div>
-      ) : null}
-      <div className={styles.footer}>
-        <p className={styles.hint}>改名后可以在操作记录中撤销。</p>
-        <ArtistDialogFailure state={state} kind="rename" />
-        <div className={styles.actions}>
-          <Button
-            onClick={() => {
-              commands.dismiss();
-              onClose();
-            }}
-            disabled={pending}
-          >
-            取消
-          </Button>
-          <Button type="submit" variant="primary" busy={pending}>
-            {pending ? "正在保存…" : failed?.uncertain ? "重试保存" : "保存"}
-          </Button>
-        </div>
-      </div>
+    <form onSubmit={submit}>
+      <DialogHeader titleId={titleId} title="修改主名" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogBody>
+        {artist.nameSource === "manual" ? (
+          <fieldset className={styles.section} disabled={pending}>
+            <legend className={styles.legend}>主名</legend>
+            <label className={styles.option}>
+              <input type="radio" name={radioName} checked={mode === "set"} onChange={() => setMode("set")} />
+              <span className={styles.optionText}>使用以下名称</span>
+            </label>
+            <label className={styles.option}>
+              <input type="radio" name={radioName} checked={mode === "auto"} onChange={() => setMode("auto")} />
+              <span className={styles.optionText}>恢复为最常见的写法</span>
+            </label>
+          </fieldset>
+        ) : null}
+        {mode === "set" ? (
+          <div className={styles.nameField}>
+            <TextField label="主名" type="text" autoComplete="off" value={draft} error={error} disabled={pending} onChange={(event) => setDraft(event.target.value)} />
+          </div>
+        ) : null}
+      </DialogBody>
+      <DialogFooter
+        divided
+        notes={
+          <>
+            <p className={styles.hint}>改名后可以在操作记录中撤销。</p>
+            <ArtistDialogFailure state={state} kind="rename" />
+          </>
+        }
+      >
+        <Button
+          onClick={() => {
+            commands.dismiss();
+            onClose();
+          }}
+          disabled={pending}
+        >
+          取消
+        </Button>
+        <Button type="submit" variant="primary" busy={pending}>
+          {pending ? "正在保存…" : failed?.uncertain ? "重试保存" : "保存"}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }

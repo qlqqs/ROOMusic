@@ -257,11 +257,9 @@
   font-size: var(--fs-13);
 }
 
-/* 版本说明：与标签同样的淡底，但可以换行（长串不撑出横向滚动）。 */
+/* 版本说明：标签外观（StatusTag 中性档），但可以换行（长串不撑出横向滚动）。 */
 .edition {
-  padding: 0 6px;
-  border-radius: var(--radius-tag);
-  background: var(--color-hover);
-  font-size: var(--fs-12);
+  composes: tag from "../../../shared/ui/status-tag.module.css";
+  white-space: normal;
   overflow-wrap: anywhere;
 }

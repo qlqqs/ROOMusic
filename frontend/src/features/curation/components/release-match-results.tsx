@@ -87,7 +87,7 @@ function summaryTags(summary: MatchReleaseSummaryDTO): { key: string; text: stri
 function SummaryTag({ tag }: { tag: ReturnType<typeof summaryTags>[number] }) {
   const tip = useTooltip(tag.tip);
   return (
-    <li className={styles.tag} data-tone={tag.tone} {...tip.triggerProps} tabIndex={tag.tip === undefined ? undefined : 0} aria-label={tag.tip === undefined ? undefined : `${tag.tip}：${tag.text}`}>
+    <li className={styles.tag} data-tone={tag.tone === "warn" ? "accent" : "neutral"} {...tip.triggerProps} tabIndex={tag.tip === undefined ? undefined : 0} aria-label={tag.tip === undefined ? undefined : `${tag.tip}：${tag.text}`}>
       {tag.tone === "ok" ? <Check size={11} aria-hidden="true" /> : null}
       <span aria-hidden={tag.tip === undefined ? undefined : true}>{tag.text}</span>
       {tip.tooltip}

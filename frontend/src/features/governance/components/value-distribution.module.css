@@ -4,12 +4,13 @@
   min-width: 0;
 }
 
+/* 分布条：与计量条（shared/ui 的 Meter）同样的胶囊形轨道与高度。 */
 .bar {
   display: flex;
   height: 6px;
   overflow: hidden;
-  border-radius: var(--radius-tag);
-  background: var(--color-surface);
+  border-radius: var(--radius-pill);
+  background: var(--color-neutral-300);
 }
 
 .bar > span {
@@ -32,14 +33,13 @@
   gap: 4px;
 }
 
+/* 取值：标签外观（StatusTag 中性档），可以换行。 */
 .tag {
+  composes: tag from "../../../shared/ui/status-tag.module.css";
   min-width: 0;
   max-width: 100%;
+  white-space: normal;
   overflow-wrap: anywhere;
-  padding: 0 6px;
-  border-radius: var(--radius-tag);
-  background: var(--color-hover);
-  line-height: 20px;
 }
 
 .swatch {

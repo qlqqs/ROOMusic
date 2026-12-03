@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { Button, FailureNotice, LoadFailure, ModalDialog, Skeleton, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { artistMetaText, MAX_SEARCH_BYTES, parseSearchText, type ArtistSummaryDTO } from "../../catalog";
 import { useArtist, useArtistsPage } from "../../artists";
@@ -69,7 +69,7 @@ export function MergeArtistDialog({ open, target, commands, onClose }: MergeArti
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pending = commands.state.status === "pending" && commands.state.command.kind === "merge";
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={() => (pending ? undefined : onClose())}>
+    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} size="lg" onRequestClose={() => (pending ? undefined : onClose())}>
       <MergeForm titleId={titleId} headingRef={headingRef} target={target} commands={commands} onClose={onClose} />
     </ModalDialog>
   );
@@ -115,47 +115,51 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
   };
 
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        合并艺人
-      </h2>
-      <form role="search" aria-label="查找要并入的艺人" className={styles.search} onSubmit={search}>
-        <div className={styles.searchRow}>
-          <div className={styles.searchField}>
-            <TextField label="查找艺人" type="text" inputMode="search" enterKeyHint="search" autoComplete="off" value={draft} error={searchError} disabled={pending} onChange={(event) => setDraft(event.target.value)} />
+    <>
+      <DialogHeader titleId={titleId} title="合并艺人" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogBody>
+        <form role="search" aria-label="查找要并入的艺人" className={styles.search} onSubmit={search}>
+          <div className={styles.searchRow}>
+            <div className={styles.searchField}>
+              <TextField label="查找艺人" type="text" inputMode="search" enterKeyHint="search" autoComplete="off" value={draft} error={searchError} disabled={pending} onChange={(event) => setDraft(event.target.value)} />
+            </div>
+            <div className={styles.searchButton}>
+              <Button type="submit" disabled={pending}>
+                查找
+              </Button>
+            </div>
           </div>
-          <div className={styles.searchButton}>
-            <Button type="submit" disabled={pending}>
-              查找
-            </Button>
-          </div>
-        </div>
-      </form>
-      {query === undefined ? null : <SearchResults query={query} target={target} selectedId={selected?.id ?? null} disabled={pending} onSelect={setSelected} />}
-      <div className={styles.footer}>
-        {selected === null ? null : (
-          <p className={styles.preview} role="status">
-            “{selected.name}”将并入“{target.name}”，其名称将成为“{target.name}”的别名。{MERGE_IRREVERSIBLE_TEXT}
-          </p>
-        )}
-        {source.error === null ? null : <FailureNotice error={source.error} action={<Button onClick={source.retry}>重试</Button>} />}
-        <ArtistDialogFailure state={state} kind="merge" />
-        <div className={styles.actions}>
-          <Button
-            onClick={() => {
-              commands.dismiss();
-              onClose();
-            }}
-            disabled={pending}
-          >
-            取消
-          </Button>
-          <Button variant="primary" busy={pending} disabled={!failed?.uncertain && (selected === null || source.revision === null)} onClick={confirm}>
-            {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : "合并"}
-          </Button>
-        </div>
-      </div>
-    </div>
+        </form>
+        {query === undefined ? null : <SearchResults query={query} target={target} selectedId={selected?.id ?? null} disabled={pending} onSelect={setSelected} />}
+      </DialogBody>
+      <DialogFooter
+        divided
+        notes={
+          <>
+            {selected === null ? null : (
+              <p className={styles.preview} role="status">
+                “{selected.name}”将并入“{target.name}”，其名称将成为“{target.name}”的别名。{MERGE_IRREVERSIBLE_TEXT}
+              </p>
+            )}
+            {source.error === null ? null : <FailureNotice error={source.error} action={<Button onClick={source.retry}>重试</Button>} />}
+            <ArtistDialogFailure state={state} kind="merge" />
+          </>
+        }
+      >
+        <Button
+          onClick={() => {
+            commands.dismiss();
+            onClose();
+          }}
+          disabled={pending}
+        >
+          取消
+        </Button>
+        <Button variant="primary" busy={pending} disabled={!failed?.uncertain && (selected === null || source.revision === null)} onClick={confirm}>
+          {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : "合并"}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
 
@@ -183,7 +187,7 @@ export function MergeCandidateDialog({ pair, commands, onClose, onMerged }: { pa
   const headingRef = useRef<HTMLHeadingElement>(null);
   const pending = commands.state.status === "pending" && commands.state.command.kind === "merge";
   return (
-    <ModalDialog open={pair !== null} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={() => (pending ? undefined : onClose())}>
+    <ModalDialog open={pair !== null} titleId={titleId} initialFocus={headingRef} size="lg" onRequestClose={() => (pending ? undefined : onClose())}>
       {pair === null ? null : <CandidateMergeForm titleId={titleId} headingRef={headingRef} pair={pair} commands={commands} onClose={onClose} onMerged={onMerged} />}
     </ModalDialog>
   );
@@ -223,52 +227,56 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMe
   };
   const loadError = keepDetail.isError ? keepDetail.error : mergedDetail.isError ? mergedDetail.error : null;
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        合并为同一位艺人
-      </h2>
-      <fieldset className={styles.results} disabled={pending}>
-        <legend className={styles.legend}>选择要保留的艺人；另一位的名称将成为别名，曲目、收藏和评分都将归入保留的艺人。</legend>
-        <div className={styles.keepCards}>
-          <KeepCard artist={pair.left} name={radioName} checked={kept === "left"} disabled={pending} onSelect={() => setKept("left")} />
-          <KeepCard artist={pair.right} name={radioName} checked={kept === "right"} disabled={pending} onSelect={() => setKept("right")} />
-        </div>
-      </fieldset>
-      <div className={styles.footer}>
-        <p className={styles.preview} role="status">
-          “{merged.name}”将并入“{keep.name}”，其名称将成为别名。{MERGE_IRREVERSIBLE_TEXT}
-        </p>
-        {loadError === null ? null : (
-          <FailureNotice
-            error={loadError}
-            action={
-              <Button
-                onClick={() => {
-                  void keepDetail.refetch();
-                  void mergedDetail.refetch();
-                }}
-              >
-                重试
-              </Button>
-            }
-          />
-        )}
-        <ArtistDialogFailure state={state} kind="merge" />
-        <div className={styles.actions}>
-          <Button
-            onClick={() => {
-              commands.dismiss();
-              onClose();
-            }}
-            disabled={pending}
-          >
-            取消
-          </Button>
-          <Button variant="primary" busy={pending} disabled={!failed?.uncertain && !ready} onClick={confirm}>
-            {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : `合并到 ${keep.name}`}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <>
+      <DialogHeader titleId={titleId} title="合并为同一位艺人" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogBody>
+        <fieldset className={styles.results} disabled={pending}>
+          <legend className={styles.legend}>选择要保留的艺人；另一位的名称将成为别名，曲目、收藏和评分都将归入保留的艺人。</legend>
+          <div className={styles.keepCards}>
+            <KeepCard artist={pair.left} name={radioName} checked={kept === "left"} disabled={pending} onSelect={() => setKept("left")} />
+            <KeepCard artist={pair.right} name={radioName} checked={kept === "right"} disabled={pending} onSelect={() => setKept("right")} />
+          </div>
+        </fieldset>
+      </DialogBody>
+      <DialogFooter
+        divided
+        notes={
+          <>
+            <p className={styles.preview} role="status">
+              “{merged.name}”将并入“{keep.name}”，其名称将成为别名。{MERGE_IRREVERSIBLE_TEXT}
+            </p>
+            {loadError === null ? null : (
+              <FailureNotice
+                error={loadError}
+                action={
+                  <Button
+                    onClick={() => {
+                      void keepDetail.refetch();
+                      void mergedDetail.refetch();
+                    }}
+                  >
+                    重试
+                  </Button>
+                }
+              />
+            )}
+            <ArtistDialogFailure state={state} kind="merge" />
+          </>
+        }
+      >
+        <Button
+          onClick={() => {
+            commands.dismiss();
+            onClose();
+          }}
+          disabled={pending}
+        >
+          取消
+        </Button>
+        <Button variant="primary" busy={pending} disabled={!failed?.uncertain && !ready} onClick={confirm}>
+          {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : `合并到 ${keep.name}`}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

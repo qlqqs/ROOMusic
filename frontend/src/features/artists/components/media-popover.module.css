@@ -9,7 +9,7 @@
   max-width: calc(100vw - 2 * var(--layout-page-inset-x));
   padding: var(--space-2);
   text-align: start;
-  animation: appear 0.14s ease-out;
+  animation: appear var(--duration-fast) var(--ease-out);
 }
 
 .popover:focus-visible {

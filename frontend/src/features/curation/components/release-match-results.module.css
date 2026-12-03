@@ -107,25 +107,12 @@ a.titleText:hover {
   list-style: none;
 }
 
+/* 标签外观（StatusTag）：一致的是中性档，需要留意的（不一致、发行存疑）是金色档，不另设警示色。 */
 .tag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
+  composes: tag from "../../../shared/ui/status-tag.module.css";
 }
 
-.tag[data-tone="ok"] {
-  background: color-mix(in srgb, var(--color-accent) 13%, transparent);
-  color: var(--text-accent);
-}
 
-.tag[data-tone="warn"] {
-  color: var(--color-warning);
-}
 
 .when {
   color: var(--text-secondary);

@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
-import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, StatusTag, TextArea, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, StatusTag, TextArea, TextField } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import type { TrackCorrectableField, TrackCorrectionStateDTO } from "../api/decoders";
 import { correctTrack, fetchTrackCorrections, type TrackCorrectionChange } from "../api/endpoints";
@@ -212,6 +212,7 @@ function EditFields({ state, trackId, focusField, focusReason, refresh, onClose 
     errorCount > 0 ? `有 ${errorCount} 个字段需要修正后才能保存。` : plan.fields.length === 0 ? "还没有修改任何字段。" : `将修改：${plan.fields.map((field) => trackFieldLabels[field] ?? field).join("、")}。`;
   return (
     <>
+      <DialogBody>
       <div className={styles.fields}>
         {state.fields.map((field) => (
           <FieldEditor
@@ -226,28 +227,33 @@ function EditFields({ state, trackId, focusField, focusReason, refresh, onClose 
           />
         ))}
       </div>
-      <div className={styles.footer}>
-        {save.isError ? (
-          isHttpFailure(failure, 409, "revision_conflict") ? (
-            <Notice tone="warning" title="此曲目已被修改">
-              已重新加载，你的输入已保留，请核对后再保存。
-            </Notice>
-          ) : (
-            <FailureNotice error={save.error} context="write" messages={trackMessages} title={uncertain ? "无法确认结果" : "无法保存"} />
-          )
-        ) : null}
-        <p id={summaryId} className={styles.summary} aria-live="polite">
-          {summary}
-        </p>
-        <div className={styles.actions}>
-          <Button onClick={onClose} disabled={save.isPending}>
-            取消
-          </Button>
-          <Button variant="primary" busy={save.isPending} disabled={(plan.fields.length === 0 || errorCount > 0) && !uncertain} aria-describedby={summaryId} onClick={() => save.mutate()}>
-            {save.isPending ? "正在保存…" : uncertain ? "重试保存" : "保存修改"}
-          </Button>
-        </div>
-      </div>
+      </DialogBody>
+      <DialogFooter
+        divided
+        notes={
+          save.isError ? (
+            isHttpFailure(failure, 409, "revision_conflict") ? (
+              <Notice tone="warning" title="此曲目已被修改">
+                已重新加载，你的输入已保留，请核对后再保存。
+              </Notice>
+            ) : (
+              <FailureNotice error={save.error} context="write" messages={trackMessages} title={uncertain ? "无法确认结果" : "无法保存"} />
+            )
+          ) : undefined
+        }
+        status={
+          <p id={summaryId} aria-live="polite">
+            {summary}
+          </p>
+        }
+      >
+        <Button onClick={onClose} disabled={save.isPending}>
+          取消
+        </Button>
+        <Button variant="primary" busy={save.isPending} disabled={(plan.fields.length === 0 || errorCount > 0) && !uncertain} aria-describedby={summaryId} onClick={() => save.mutate()}>
+          {save.isPending ? "正在保存…" : uncertain ? "重试保存" : "保存修改"}
+        </Button>
+      </DialogFooter>
     </>
   );
 }
@@ -287,26 +293,21 @@ export function EditTrackDialog({
   });
   const gone = corrections.isError && isHttpFailure(failureOf(corrections.error), 404);
   return (
-    <ModalDialog open titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={onClose}>
-      <div className={styles.content}>
-        <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-          修正曲目信息：{trackTitle}
-        </h2>
-        {corrections.data !== undefined ? (
-          <EditFields state={corrections.data} trackId={trackId} focusField={focusField} focusReason={focusReason} refresh={refresh} onClose={onClose} />
-        ) : (
-          <>
+    <ModalDialog open titleId={titleId} initialFocus={headingRef} size="lg" onRequestClose={onClose}>
+      <DialogHeader titleId={titleId} title={`修正曲目信息：${trackTitle}`} headingRef={headingRef} onClose={onClose} />
+      {corrections.data !== undefined ? (
+        <EditFields state={corrections.data} trackId={trackId} focusField={focusField} focusReason={focusReason} refresh={refresh} onClose={onClose} />
+      ) : (
+        <>
+          <DialogBody>
             {corrections.isError ? (
               gone ? <FailureNotice error={corrections.error} messages={trackMessages} /> : <LoadFailure error={corrections.error} messages={trackMessages} onRetry={corrections.refetch} title="无法加载曲目信息" />
             ) : (
               <Skeleton label="正在加载曲目信息…" lines={4} />
             )}
-            <div className={styles.actions}>
-              <Button onClick={onClose}>关闭</Button>
-            </div>
-          </>
-        )}
-      </div>
+          </DialogBody>
+        </>
+      )}
     </ModalDialog>
   );
 }

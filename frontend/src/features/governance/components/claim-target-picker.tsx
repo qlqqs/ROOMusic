@@ -20,7 +20,7 @@ function Option({ name, checked, onChange, release, extra, recommended = false }
     <label className={styles.option}>
       <input type="radio" name={name} checked={checked} onChange={onChange} className={styles.radio} />
       <span className={styles.cover}>
-        <Cover artwork={release.artwork} title={release.title} variant="card" />
+        <Cover artwork={release.artwork} title={release.title} variant="thumb" size={40} />
       </span>
       <span className={styles.text}>
         <span className={styles.optionTitle}>
