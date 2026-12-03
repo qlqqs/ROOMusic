@@ -30,7 +30,7 @@ test.describe("管家联网", () => {
     await expectNoHorizontalOverflow(page, "联网搜索设置");
   });
 
-  test("桌面：对话里的模型自带搜索与读取网页条目，回答下面的来源只显示标题与域名", async ({ page, backend }) => {
+  test("桌面：对话里的模型自带搜索与读取网页条目，回答下面的来源显示编号和域名", async ({ page, backend }) => {
     await backend.start({ signedInAs: "curator" });
     const mock = await installStewardMock(page);
     const conversation = seedWebConversation(mock);
@@ -38,8 +38,11 @@ test.describe("管家联网", () => {
 
     const thread = page.getByRole("region", { name: "对话" });
     const sources = thread.getByRole("list", { name: "来源" });
-    await expect(sources.getByRole("link", { name: WEB_RESULTS[0]?.title ?? "" })).toHaveAttribute("rel", "noopener noreferrer");
-    await expect(sources.getByRole("link", { name: "archive.example.net" })).toHaveAttribute("target", "_blank");
+    const first = sources.getByRole("link", { name: /^来源 1：/ });
+    await expect(first).toHaveAttribute("title", WEB_RESULTS[0]?.title ?? "");
+    await expect(first).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(first).toContainText("example.org");
+    await expect(sources.getByRole("link", { name: "来源 2：archive.example.net，archive.example.net" })).toHaveAttribute("target", "_blank");
     await expect(sources).not.toContainText("utm_source");
 
     await thread.getByText(/^查了 2 处资料/).click();

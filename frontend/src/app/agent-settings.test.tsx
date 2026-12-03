@@ -48,7 +48,8 @@ describe("设置 › Agent › 名字", () => {
 
     await userEvent.click(entry);
     const panel = within(await screen.findByRole("complementary", { name: "小蓝" }));
-    expect(panel.getByRole("heading", { level: 2, name: "小蓝" })).toBeTruthy();
+    expect(panel.getByRole("heading", { level: 2, name: /小蓝\s*新对话/ })).toBeTruthy();
+    expect(panel.getByRole("button", { name: "小蓝：新对话，切换对话" })).toBeTruthy();
     expect(await panel.findByRole("textbox", { name: "问问小蓝" })).toBeTruthy();
   });
 

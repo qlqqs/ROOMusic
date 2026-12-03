@@ -15,24 +15,23 @@ test.describe("管家的审查", () => {
 
     const card = page.getByRole("region", { name: "审查结果" });
     await expect(card).toBeVisible();
-    await expect(card.getByText(`由 ${REVIEW_MODEL} 独立审查，不带这次对话的内容`)).toBeVisible();
+    await expect(card.getByTitle("不带这次对话的内容")).toContainText(`由 ${REVIEW_MODEL} 独立审查`);
     await expect(card.getByText(/独立性有限/)).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "对话" }).getByText("1 项等你确认")).toBeVisible();
+    const waiting = page.getByRole("navigation", { name: "对话" }).getByRole("region", { name: "等你确认" });
+    await expect(waiting.getByRole("link", { name: /（1 项等你确认）/ })).toBeVisible();
 
-    const done = card.getByRole("listitem").filter({ hasText: "Beethoven Symphony No.9 (Bayreuth 1951)" }).first();
-    await expect(done.getByText("已执行")).toBeVisible();
-    await done.locator("summary", { hasText: "审查意见" }).click();
+    const executed = card.getByRole("region", { name: "已执行" });
+    const done = executed.getByRole("listitem").filter({ hasText: "Beethoven Symphony No.9 (Bayreuth 1951)" });
+    await expect(executed.getByRole("heading", { name: /已执行\s*1/ })).toBeVisible();
+    await done.getByText("Beethoven Symphony No.9 (Bayreuth 1951)", { exact: true }).click();
     await expect(done.getByText("目标明确，有 CUE 文件佐证，可以单独撤销")).toBeVisible();
-    const rejected = card.getByRole("listitem").filter({ hasText: "Karl Richter 1958" });
-    await expect(rejected.getByText("没有执行")).toBeVisible();
-    await expect(rejected.getByText("审查没有通过")).toBeVisible();
-    await expect(rejected.getByText("曲库里有两位同名的人，证据不足以判断是哪一位")).toBeVisible();
-    const human = card.getByRole("listitem").filter({ hasText: "等你确认" }).first();
-    await expect(human.getByText("按规则交给你确认，不是审查模型的判断。")).toBeVisible();
+    const rejected = card.getByRole("region", { name: "没有执行" }).getByRole("listitem").filter({ hasText: "Karl Richter 1958" });
+    await expect(rejected.locator("summary").filter({ hasText: "曲库里有两位同名的人，证据不足以判断是哪一位" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "审查结果");
 
-    const confirm = card.getByRole("region", { name: "等你确认的修改" });
+    const confirm = card.getByRole("region", { name: "等你确认" });
     await expect(confirm.getByRole("checkbox", { name: "合并艺人 格伦·古尔德" })).toBeChecked();
+    await expect(card.getByRole("listitem").filter({ has: page.getByText("格伦·古尔德", { exact: true }) })).toHaveCount(1);
     await expect(confirm.getByText(/不再问我/)).toHaveCount(0);
 
     await done.getByRole("button", { name: /^撤销/ }).click();
@@ -41,7 +40,8 @@ test.describe("管家的审查", () => {
 
     await confirm.getByRole("button", { name: "应用 1 项修改" }).click();
     await expect(confirm).toHaveCount(0);
-    await expect(card.getByRole("listitem").filter({ hasText: "格伦·古尔德" }).first().getByText("已执行")).toBeVisible();
+    const merged = executed.getByRole("listitem").filter({ hasText: "格伦·古尔德" });
+    await expect(merged.getByText("规则", { exact: true })).toBeVisible();
     const decision = mock.requests.find((request) => request.path.endsWith("/decision"));
     expect(decision?.body).toEqual({ digest: "synthetic-review-digest", accepted_item_ids: ["00000000-0000-4000-8000-000000007402"], auto_approve_tools: [] });
   });
@@ -59,8 +59,8 @@ test.describe("管家的审查", () => {
     await expectNoHorizontalOverflow(page, "审查不可用");
 
     await card.getByRole("button", { name: "重新审查" }).click();
-    await expect(card.getByRole("listitem").filter({ hasText: "Karl Richter 1958" }).getByText("已执行")).toBeVisible();
-    await expect(card.getByRole("region", { name: "等你确认的修改" }).getByRole("checkbox", { name: "合并艺人 格伦·古尔德" })).toBeVisible();
+    await expect(card.getByRole("region", { name: "已执行" }).getByText("Karl Richter 1958", { exact: true })).toBeVisible();
+    await expect(card.getByRole("region", { name: "等你确认" }).getByRole("checkbox", { name: "合并艺人 格伦·古尔德" })).toBeVisible();
     await expect(card.getByRole("button", { name: "重新审查" })).toHaveCount(0);
     expect(mock.requests.filter((request) => request.path.endsWith("/review")).map((request) => [request.method, request.body])).toEqual([["POST", undefined]]);
     await expectNoHorizontalOverflow(page, "重新审查之后");
@@ -79,18 +79,18 @@ test.describe("管家的审查", () => {
 
     await input.focus();
     await page.keyboard.press("Shift+Tab");
-    await expect(mode).toHaveAccessibleName("模式：Steward");
-    await expect(page.getByText("修改曲库前由另一次模型调用审查，拿不准的会回来问你；审查与对话是同一个模型，独立性有限")).toBeVisible();
+    await expect(mode).toHaveAccessibleName(/^模式：Steward，由另一次模型调用审查/);
+    await expect(page.getByText("审查与对话是同一个模型，独立性有限", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /^对话模型：/ }).click();
     await expect(page.getByRole("menu", { name: "对话模型" }).getByRole("menuitem", { name: /synthetic-model 当前，也用作审查模型/ })).toBeVisible();
     await page.keyboard.press("Escape");
 
     await input.focus();
     await page.keyboard.press("Shift+Tab");
-    await expect(mode).toHaveAccessibleName("模式：Operator");
+    await expect(mode).toHaveAccessibleName(/^模式：Operator，不询问，直接执行/);
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Shift+Tab");
-    await expect(mode).toHaveAccessibleName("模式：Steward");
+    await expect(mode).toHaveAccessibleName(/^模式：Steward，由另一次模型调用审查/);
     await input.fill("把待关注的问题过一遍");
     await input.press("Enter");
     await expect(page).toHaveURL(/\/steward\/[0-9a-f-]{36}$/);

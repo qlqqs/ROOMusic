@@ -16,8 +16,8 @@ test.describe("管家的修改方案", () => {
     await expect(card).toBeVisible();
     await expect(card.getByText("2 项，其中 1 项不能撤销")).toBeVisible();
     await expect(card.getByText("贝多芬：第九交响曲“合唱”")).toBeVisible();
-    const evidence = card.locator("details").filter({ has: page.getByText("依据（外部资料）", { exact: true }) });
-    await expect(evidence.getByText("来自 MusicBrainz，本地没有可核对的证据", { exact: true })).toBeVisible();
+    await expect(card.getByTitle("外部资料", { exact: true })).toHaveText("依据（外部资料）：");
+    await expect(card.getByText("来自 MusicBrainz，本地没有可核对的证据", { exact: true })).toBeVisible();
     await expect(card.getByText("不可撤销")).toBeVisible();
     await expectNoHorizontalOverflow(page, "方案卡片");
 
@@ -53,7 +53,7 @@ test.describe("管家的修改方案", () => {
 
     const input = page.getByRole("textbox", { name: "问问小蓝" });
     const mode = page.getByRole("button", { name: /^模式：/ });
-    await expect(mode).toHaveAccessibleName("模式：Assistant");
+    await expect(mode).toHaveAccessibleName(/^模式：Assistant，修改曲库前先给你看方案/);
     await mode.click();
     const menu = page.getByRole("menu", { name: "模式" });
     await expect(menu.getByRole("menuitem", { name: /Operator 不询问，直接执行；外部资料里的内容也可能促成修改/ })).toBeVisible();
@@ -62,10 +62,11 @@ test.describe("管家的修改方案", () => {
 
     await input.focus();
     await page.keyboard.press("Shift+Tab");
-    await expect(mode).toHaveAccessibleName("模式：Steward");
+    await expect(mode).toHaveAccessibleName(/^模式：Steward，由另一次模型调用审查/);
     await page.keyboard.press("Shift+Tab");
-    await expect(mode).toHaveAccessibleName("模式：Operator");
-    await expect(page.getByText("修改曲库时不询问，直接执行")).toBeVisible();
+    await expect(mode).toHaveAccessibleName(/^模式：Operator，不询问，直接执行/);
+    await expect(mode).toHaveAttribute("title", /^Operator：不询问，直接执行/);
+    await expect(page.getByText("修改曲库时不询问，直接执行")).toHaveCount(0);
     await expect(input).toBeFocused();
 
     await input.fill("把标题都改成中文");

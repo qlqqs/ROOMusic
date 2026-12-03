@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../../test/fake-api";
-import { conversationOf, installStewardApi, settingsOf } from "../../test/fake-steward";
+import { conversationOf, installStewardApi, planOf, settingsOf } from "../../test/fake-steward";
 import { jsonResponse, sampleResponse } from "../../test/http";
 import { readyCatalogState } from "../../test/search-data";
 import { renderApp } from "../../test/render-app";
@@ -44,14 +44,30 @@ afterEach(() => {
   window.matchMedia = originalMatchMedia;
 });
 
-function setup(options: { artists?: boolean; steward?: "on" | "disabled" | "unconfigured" | "unconfigured-unread" } = {}) {
+function setup(options: { artists?: boolean; steward?: "on" | "disabled" | "unconfigured" | "unconfigured-unread" | "active" } = {}) {
   const api = installFakeApi();
   // 已有会话：标签栏进入时仍是空白新对话，不转到最近的会话。
   if (options.steward !== undefined) {
     const unconfigured = options.steward === "unconfigured" || options.steward === "unconfigured-unread";
     const settings = settingsOf({ display_name: "小蓝", ...(unconfigured ? { endpoint: "", model: "" } : {}) });
-    const conversation = { ...conversationOf("00000000-0000-4000-8000-000000000005"), unread: options.steward === "unconfigured-unread" };
-    installStewardApi(api, { settings, disabled: options.steward === "disabled", conversations: [conversation] });
+    const conversation = conversationOf("00000000-0000-4000-8000-000000000005", { unread: options.steward === "unconfigured-unread" || options.steward === "active" });
+    const awaiting = conversationOf("00000000-0000-4000-8000-000000000007");
+    const conversations = options.steward === "active" ? [
+      conversation,
+      conversationOf("00000000-0000-4000-8000-000000000006", { status: "running" }),
+      awaiting,
+    ] : [conversation];
+    const plans = options.steward !== "active" ? [] : [
+      planOf("00000000-0000-4000-8000-000000000010", awaiting.id, [1, 2].map((index) => ({
+        id: `00000000-0000-4000-8000-00000000002${index}`,
+        call_id: `call-${index}`,
+        tool: "correct_release",
+        target: `合成专辑 ${index}`,
+        changes: [{ field: "year", before: 1955, after: 1951 }],
+        revertible: true,
+      }))),
+    ];
+    installStewardApi(api, { settings, disabled: options.steward === "disabled", conversations, plans });
   }
   installFakeSession(api, { current: "curator" });
   installOverviewApi(api);
@@ -135,6 +151,18 @@ describe("窄屏底部标签栏", () => {
     renderApp({ path: "/" });
     await screen.findByRole("heading", { level: 1, name: "概览" });
     await waitFor(() => expect(within(bar()).getAllByRole("link").map((link) => link.textContent)).toEqual(["概览", "专辑", "艺人", "小蓝", "我的"]));
+    const link = within(bar()).getByRole("link", { name: "小蓝", description: "1 个对话有新回答" });
+    expect(link.querySelector("span[data-variant='tabbar']")).toHaveProperty("textContent", "");
+  });
+
+  it("管家标签说明三种状态，待确认数字优先于未读圆点", async () => {
+    setup({ steward: "active" });
+    renderApp({ path: "/" });
+    await screen.findByRole("heading", { name: "概览" });
+    const link = await within(bar()).findByRole("link", { name: "小蓝", description: "正在回答；2 项修改等你确认；1 个对话有新回答" });
+    expect(link.querySelector("svg[data-variant='tabbar'] circle")).toBeTruthy();
+    const badges = link.querySelectorAll("span[data-variant='tabbar']");
+    expect(Array.from(badges, (badge) => badge.textContent)).toEqual(["2"]);
   });
 
   it("管理员关闭了成员使用管家时没有这一项", async () => {

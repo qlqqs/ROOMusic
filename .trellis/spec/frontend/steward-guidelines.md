@@ -430,6 +430,7 @@ C7 起方案可带 `review`（`reviewOf` 合成）与 `reviewed`（审查已处�
 | `src/app/steward.test.tsx` 的“审查” | 运行中的审查中、结论与批准项的执行、转人工的确认卡片；刷新后的撤销、拒绝理由按文字显示、确认转人工的项；审查不可用后重新审查与“我自己确认”（Steward 模式没有“不再问我”）；不是 Steward 模式时没有“重新审查”与 `review_not_applicable` 的说明；
 审查中被停止后不再显示“审查中”；批准之后内容变了；重新审查开流前被拒绝；同一个模型的说明与模型菜单里的审查模型；会话列表的“N 项等你确认” |
 | `src/features/steward/run/review-store.test.ts`、`components/session-list.test.ts` | 审查的界面状态（审查中、结论、运行中与刷新后的取舍、运行结束去掉审查中）、会话名下的状态 |
+| 界面细化（2026-12-03） | `diff-text.test.ts`（变音、末位数字、整体替换、空值、长值、码点）、`run/reduce.test.ts` 的“过程里的话”（含 ask_user 与模型自带搜索）、`components/steps.test.tsx`（摘要、露出的改动行、进行中）、`thread.test.tsx`、`review-result.test.tsx`（分组、规则标签）、`context-ring.test.tsx`（80% 按四舍五入）、`suggestions.test.tsx`（按页面、待认领、点了不发送）、`app/shell/dock-resizer.test.tsx`、`steward-marks.test.tsx`、`tab-bar.test.tsx`；`src/app/steward.test.tsx` 的提问贴在输入框上方、卡片下拉换对话后焦点 |
 | `src/app/operations.test.tsx` 的来源标签 | 管家（确认）、管家（直接执行）、MCP、管家（审查通过），没有来源的不显示 |
 | `src/app/steward.test.tsx` 的“页面上下文”“工具结束后刷新个人数据” | 用 `vi.mock` 换掉 `features/player/zones/api` 的 `browserZoneApi`：设了 `fakeZoneServer` 的用例有分区与曲目，其余用例照旧（没有播放区）；专辑页的标签与请求体、点掉后发送、点掉后中断再继续（继续没有请求体）、整页里没有“正在看”、`invalidateQueries` 的键 |
 | `src/app/agent-settings.test.tsx` 的“联网搜索（C8）”、`src/app/steward.test.tsx` 的“联网（C8）” | SearXNG 保存的请求体与测试搜索、测试失败的原因、Tavily 密钥（请求体、末四位、不进 mutation 缓存、清除、需要重新填写）、模型自带的可选条件与“修改自带搜索”、成员的 `egress_denied`、手动选 Responses；运行里的 search 事件、读取网页的域名与失败原因、citations 的来源列表，刷新后从落库的 `searches`、`citations` 显示一致，模型自带搜索失败 |

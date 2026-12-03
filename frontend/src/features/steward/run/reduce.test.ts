@@ -8,6 +8,7 @@ import {
   formatElapsed,
   isIncomplete,
   isNewEvent,
+  narrationIndexesOf,
   NATIVE_SEARCH,
   runBaseSequenceOf,
   runSegmentsOf,
@@ -45,6 +46,48 @@ const record = (name: string, overrides: Partial<MessageDTO["tool_calls"][number
   error_code: null,
   duration_ms: 1200,
   ...overrides,
+});
+
+describe("过程里的话", () => {
+  it("ask_user 已执行时也保留提问前的说明为回答", () => {
+    const events = [
+      { type: "text", step: 1, text: "这张专辑有两个可用年份。" },
+      { type: "tool_started", step: 1, tool_started: { call_id: "ask", name: "ask_user", input: { question: "用哪一个年份？", options: [{ label: "首发年份" }, { label: "当前版本年份" }] } } },
+      { type: "tool_finished", step: 1, tool_finished: { call_id: "ask", status: "succeeded", output: {}, truncated: false, untrusted: false } },
+    ] satisfies RunEvent[];
+    const turn = events.reduce(applyRunEvent, emptyRunView);
+    expect(turn.items[0]).toMatchObject({ executed: true, textsBefore: 1 });
+    expect(narrationIndexesOf(turn, new Set())).toEqual(new Set());
+  });
+  it("之后有执行过的调用才归入过程，略过空段、待确认和已放入卡片的调用", () => {
+    const events = [
+      { type: "text", step: 1, text: "我先查一下。" },
+      { type: "text", step: 3, text: "再核对年份。" },
+      { type: "tool_started", step: 3, tool_started: { call_id: "read", name: "list_albums", input: {} } },
+      { type: "text", step: 4, text: "我建议改年份。" },
+      { type: "tool_started", step: 4, tool_started: { call_id: "placed", name: "correct_release", input: {} } },
+    ] satisfies RunEvent[];
+    const view = events.reduce(applyRunEvent, emptyRunView);
+    const placed = view.items[1];
+    if (placed === undefined) throw new Error("缺少方案调用");
+    const turn = {
+      texts: [...view.texts, "请确认另一项。"],
+      items: [...view.items, { ...placed, callId: "awaiting", status: "awaiting_confirmation" as const, textsBefore: 5 }],
+    };
+    expect(narrationIndexesOf(turn, new Set(["placed"]))).toEqual(new Set([0, 2]));
+    expect(narrationIndexesOf(turn, new Set())).toEqual(new Set([0, 2, 3]));
+  });
+
+  it("模型自带搜索发生在同一步的文字之前", () => {
+    const events = [
+      { type: "text", step: 1, text: "我去找外部资料。" },
+      { type: "search", step: 2, search_id: "search", query: "合成专辑", status: "completed", results: [] },
+      { type: "text", step: 2, text: "找到了资料。" },
+    ] satisfies RunEvent[];
+    const turn = events.reduce(applyRunEvent, emptyRunView);
+    expect(turn.items.map((item) => item.name)).toEqual([NATIVE_SEARCH]);
+    expect(narrationIndexesOf(turn, new Set())).toEqual(new Set([0]));
+  });
 });
 
 describe("运行事件归并", () => {

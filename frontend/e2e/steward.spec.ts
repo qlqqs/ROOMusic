@@ -24,13 +24,17 @@ test.describe("管家对话", () => {
     await input.press("Enter");
 
     await expect(panel.getByText("贝九有几版？", { exact: true }).first()).toBeVisible();
-    await expect(panel.getByText("查了 1 处资料，用时 1 秒")).toBeVisible();
+    const summary = panel.getByText(/^查了 1 处资料，用时 .+$/);
+    const narration = panel.getByText("我查一下。", { exact: true });
+    await expect(summary).toBeVisible();
+    await expect(narration).toBeHidden();
     const table = panel.getByRole("table");
     await expect(table.getByRole("cell", { name: "拜罗伊特" })).toBeVisible();
     await expect(table.getByRole("cell", { name: "1942" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "面板打开时的概览");
 
-    await panel.getByText("查了 1 处资料，用时 1 秒").click();
+    await summary.click();
+    await expect(narration).toBeVisible();
     await expect(panel.getByText("浏览专辑")).toBeVisible();
     await expect(panel.getByText("2 张")).toBeVisible();
 
@@ -42,6 +46,31 @@ test.describe("管家对话", () => {
     await expect(conversation.getByRole("table").getByRole("cell", { name: "柏林" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "对话" }).getByRole("link", { name: /贝九有几版/ })).toHaveAttribute("aria-current", "page");
     await expectNoHorizontalOverflow(page, "整页对话");
+  });
+
+  test("1440px：拖宽卡片，刷新后恢复宽度", async ({ page, backend }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await backend.start({ signedInAs: "curator" });
+    await installStewardMock(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "小蓝", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "小蓝" });
+    const separator = page.getByRole("separator", { name: "调整管家卡片宽度" });
+    await expect(separator).toHaveAttribute("aria-valuenow", "390");
+    const handle = await separator.boundingBox();
+    if (handle === null) throw new Error("拖宽把手未布局");
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 80, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(separator).toHaveAttribute("aria-valuenow", "470");
+    expect(await panel.evaluate((element) => element.parentElement?.getBoundingClientRect().width)).toBe(470);
+    await page.reload();
+    await expect(separator).toHaveAttribute("aria-valuenow", "470");
+    expect(await panel.evaluate((element) => element.parentElement?.getBoundingClientRect().width)).toBe(470);
+    await expectNoHorizontalOverflow(page, "拖宽后的管家卡片");
   });
 
   for (const width of [768, 1100, 1440]) {
@@ -100,7 +129,7 @@ test.describe("管家对话", () => {
     await input.fill("贝九有几版？");
     await input.press("Enter");
     await expect(page).toHaveURL(/\/steward\/[0-9a-f-]{36}$/);
-    await expect(page.getByText("查了 1 处资料，用时 1 秒")).toBeVisible();
+    await expect(page.getByText(/^查了 1 处资料，用时 .+$/)).toBeVisible();
     await expect(page.getByRole("table").getByRole("cell", { name: "拜罗伊特" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "手机对话");
 
@@ -136,9 +165,13 @@ test.describe("管家对话", () => {
     await page.reload();
     // 刷新后从头接回：回放整次运行（第一步的文字已合并）并结束；已落库的第一步不再显示一遍。
     await expect(conversation.getByRole("table").getByRole("cell", { name: "拜罗伊特" })).toBeVisible();
-    await expect(conversation.getByText("查了 1 处资料，用时 1 秒")).toBeVisible();
+    const summary = conversation.getByText(/^查了 1 处资料，用时 .+$/);
+    await expect(summary).toBeVisible();
     await expect(conversation.getByText("贝九有几版？", { exact: true })).toHaveCount(1);
     await expect(conversation.getByText("我查一下。", { exact: true })).toHaveCount(1);
+    await expect(conversation.getByText("我查一下。", { exact: true })).toBeHidden();
+    await summary.click();
+    await expect(conversation.getByText("我查一下。", { exact: true })).toBeVisible();
     await expect(conversation.getByRole("table")).toHaveCount(1);
     await expect(conversation.getByRole("button", { name: "发送" })).toBeVisible();
     const attaches = mock.requests.filter((request) => request.method === "GET" && request.path.endsWith("/events"));

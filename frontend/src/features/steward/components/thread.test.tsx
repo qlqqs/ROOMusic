@@ -1,15 +1,71 @@
 import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { sampleBody } from "../../../test/api-samples";
 import { storedMessage } from "../../../test/fake-steward";
-import { decodeConversationDetail } from "../api/decoders";
+import { decodeConversationDetail, type RunEvent } from "../api/decoders";
 import { threadOf } from "../hooks/use-run";
-import { emptyRunView } from "../run/reduce";
+import { applyRunEvent, emptyRunView } from "../run/reduce";
 import type { ActiveRun, RunSnapshot } from "../run/run-store";
 import { playbackZoneOf, Thread } from "./thread";
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it("收起的过程藏起中间的话，展开后按调用顺序显示；最后的回答一直在过程之外", async () => {
+  const detail = decodeConversationDetail({
+    ...decodeConversationDetail(sampleBody("steward/conversation")),
+    messages: [
+      storedMessage(1, "user", [{ type: "text", text: "查库存" }]),
+      storedMessage(2, "assistant", [
+        { type: "text", text: "我先**查一下**。" },
+        { type: "tool_call", tool_call: { id: "read", name: "list_albums", arguments: {} } },
+      ], [
+        { id: "00000000-0000-4000-8000-0000000000a1", name: "list_albums", input: {}, output: {}, truncated: false, untrusted: true, status: "succeeded", error_code: null, duration_ms: 10 },
+      ]),
+      storedMessage(3, "assistant", [{ type: "text", text: "找到一张专辑。" }]),
+    ],
+  });
+  const snapshot: RunSnapshot = { runs: new Map(), ends: new Map(), detached: new Map() };
+  render(<Thread view={threadOf(detail, snapshot, detail.id)} busy={false} onContinue={() => undefined} />);
+  const summary = screen.getByText(/^查了 1 处资料，用时 .+$/);
+  const process = summary.closest("details") as HTMLDetailsElement;
+  expect(process.open).toBe(false);
+  const narration = within(process).getByText("我先查一下。");
+  expect(screen.getAllByText("我先查一下。")).toEqual([narration]);
+  expect(screen.getByText("找到一张专辑。").closest("details")).toBeNull();
+
+  await userEvent.click(summary);
+  expect(process.open).toBe(true);
+  const rows = within(process).getAllByRole("listitem");
+  expect(rows[0]).toBe(narration);
+  expect(rows[1]?.textContent).toContain("浏览专辑");
+});
+
+it("运行中的第一行显示步数与时钟，等模型时在过程末尾显示正在想", () => {
+  const startedAt = new Date(Date.now() - 35_000).toISOString();
+  const events = [
+    { type: "tool_started", step: 2, tool_started: { call_id: "read", name: "list_albums", input: {} } },
+    { type: "tool_finished", step: 2, tool_finished: { call_id: "read", status: "succeeded", output: {}, truncated: false, untrusted: true } },
+  ] satisfies RunEvent[];
+  const run: ActiveRun = {
+    conversationId: "conversation",
+    userText: "查库存",
+    baseSequence: 0,
+    view: events.reduce(applyRunEvent, { ...emptyRunView, startedAt }),
+    phase: "running",
+    lastSeq: 0,
+    reconnecting: false,
+  };
+  const snapshot: RunSnapshot = { runs: new Map([[run.conversationId, run]]), ends: new Map(), detached: new Map() };
+  render(<Thread view={threadOf(undefined, snapshot, run.conversationId)} busy onContinue={() => undefined} />);
+  const progress = screen.getByText(/^第 2 步，已用 \d+:[0-5]\d$/);
+  const list = screen.getByRole("list");
+  expect(progress.nextElementSibling).toBe(list);
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows[0]?.textContent).toContain("浏览专辑");
+  expect(rows.at(-1)?.textContent).toBe("正在想…");
 });
 
 it("只为成功的提问渲染卡片，用紧接的用户回合标记答案", () => {
