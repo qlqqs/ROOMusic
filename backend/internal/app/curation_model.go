@@ -205,7 +205,7 @@ func backgroundPrompt(kind model.TaskKind) string {
 		baseQuestion := backgroundPrompt(model.VerifyEvidence)
 		return baseQuestion + "按 evidence 中原问题的类型和证据判断，答复使用最外层重判项的 item_id。"
 	case model.VerifyEvidence:
-		return base + `仅输出 {"items":[{"item_id":"…","verdict":"…","reason":"简短理由"}]}。名字选 typo、keep、undetermined。艺人身份选 same、different、undetermined。发行并入选 merge、keep、undetermined。`
+		return base + verifyEvidencePrompt
 	case model.ArtistWeb:
 		return base + "按本项本地艺人和实际网页引用核对身份，提交可证明的 MusicBrainz 艺人编号。无法区分的同名艺人分别提交各候选；没有证据时用 shelve_pending_item 结束。"
 	default:
