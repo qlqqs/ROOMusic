@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
-import { useResultToast } from "../../../shared/ui";
+import { BackLink, useResultToast } from "../../../shared/ui";
 import { ArtistMeta, artistRoleLabels, type ArtistSummaryDTO } from "../../catalog";
 import type { ArtistBioDTO, ArtistImageDTO, ArtistLinksDTO, ArtistTrackRole } from "../api/decoders";
 import type { ArtistMediaControls } from "../hooks/use-artist-media";
@@ -54,10 +53,7 @@ export function ArtistHeader({
   });
   return (
     <header className={styles.container}>
-      <Link to="/artists" className={styles.back} aria-label="返回艺人列表">
-        <ChevronLeft size={16} aria-hidden="true" />
-        艺人
-      </Link>
+      <BackLink label="艺人" accessibleName="返回艺人列表" renderLink={(props) => <Link to="/artists" {...props} />} />
       <div className={styles.hero}>
         <ArtistPortrait artist={artist} image={image} links={links} media={media} />
         <div className={styles.info}>

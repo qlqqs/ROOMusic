@@ -1,6 +1,6 @@
 /*
  * 首字母导航（全部、A–Z、假名、#）：宽屏是一条紧凑的横排索引，滚动时停在主内容区顶部（纸面底色盖住下面滚过的内容，下方紧接结果区的分隔线）；
- * 放不下一行时换行。当前分组反白（墨色底、纸色字），不只靠颜色。
+ * 放不下一行时换行。当前分组是金色浅底加粗（与其他选中项相同），不只靠颜色。
  */
 .initials {
   position: sticky;
@@ -20,35 +20,21 @@
   list-style: none;
 }
 
+/* 选中与悬停见 shared/ui/chip.module.css 的 .choice；这里只定紧凑的尺寸。 */
 .initial {
+  composes: choice from "../../../shared/ui/chip.module.css";
   display: grid;
   place-items: center;
   min-width: 26px;
+  min-height: 0;
   height: 26px;
   padding: 0 2px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
-  text-decoration: none;
 }
 
 .initial[data-wide] {
   min-width: 40px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .initial:hover {
-    background: var(--color-hover);
-    color: var(--text-primary);
-  }
-}
-
-.initial[aria-current="page"],
-.initial[aria-current="page"]:hover {
-  background: var(--color-text);
-  color: var(--color-bg);
-  font-weight: 600;
 }
 
 .shortLabel {
@@ -100,6 +86,7 @@
 
   .initial[aria-current="page"] {
     height: 20px;
+    font-weight: 600;
   }
 
   /* 与 VisuallyHidden 相同的写法（媒体查询里不能用 composes）。链接是定位祖先。 */
@@ -229,34 +216,15 @@
 }
 
 /*
- * 行的播放键：盖在圆章上（同样大小的墨色圆），精确指针设备上行悬停或聚焦到它时出现，平时透明且不接收点击；
+ * 行的播放键（PlayButton bar 档，墨色）：居中盖在 36px 的圆章上，精确指针设备上行悬停或聚焦到它时出现，平时透明且不接收点击；
  * 触屏与没有悬停的设备不显示（点行进艺人页播放）。播放结果的提示不受显隐影响。
  */
 .play {
   position: absolute;
   inset-block-start: 50%;
-  inset-inline-start: var(--space-1);
+  inset-inline-start: calc(var(--space-1) + 2px);
   display: none;
   transform: translateY(-50%);
-}
-
-.play button {
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  min-height: 36px;
-  border-radius: 50%;
-  background: var(--color-text);
-  color: var(--color-bg);
-}
-
-.play button:enabled:not([aria-disabled="true"]):hover {
-  background: var(--color-neutral-800);
-  color: var(--color-bg);
-}
-
-.play button > span {
-  margin-inline-start: 2px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -274,11 +242,5 @@
   .play button[aria-busy="true"] {
     opacity: 1;
     pointer-events: auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .play button {
-    transition: none;
   }
 }

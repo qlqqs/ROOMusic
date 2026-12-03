@@ -1,5 +1,6 @@
-/* 艺人页的小弹层：纸面浅底、大阴影、7px 圆角；行高 30px，图标在前。 */
+/* 艺人页的小弹层：外壳见 shared/ui/popover.module.css；行高 30px，图标在前。 */
 .popover {
+  composes: popover from "../../../shared/ui/popover.module.css";
   position: absolute;
   z-index: var(--z-popover);
   display: grid;
@@ -7,9 +8,6 @@
   width: 300px;
   max-width: calc(100vw - 2 * var(--layout-page-inset-x));
   padding: var(--space-2);
-  border-radius: var(--radius-lg);
-  background: var(--color-neutral-100);
-  box-shadow: var(--shadow-lg);
   text-align: start;
   animation: appear 0.14s ease-out;
 }

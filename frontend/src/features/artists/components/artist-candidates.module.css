@@ -19,17 +19,6 @@
   background: var(--color-hover);
 }
 
-.disc {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--color-surface);
-  color: var(--text-secondary);
-  font-weight: 600;
-}
-
 .body {
   display: grid;
   gap: 2px;
@@ -91,42 +80,16 @@
 }
 
 .accept {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  margin-top: 5px;
-  padding: 0;
-  border: 1px solid var(--color-accent);
-  border-radius: 50%;
-  background: none;
+  margin-top: 6px;
+}
+
+.accept button {
   color: var(--text-accent);
-  cursor: pointer;
-}
-
-.accept:hover {
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
-}
-
-.accept:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
 }
 
 .spin {
+  display: inline-flex;
   margin-top: 12px;
   color: var(--text-secondary);
-  animation: spin 0.8s linear infinite;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
-  }
-}

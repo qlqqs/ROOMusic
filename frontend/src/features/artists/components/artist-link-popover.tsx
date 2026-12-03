@@ -1,7 +1,8 @@
-import { Check, Link2, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { Check, Link2, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 import { describeFailure, failureOf } from "../../../shared/api";
-import { useTooltip } from "../../../shared/ui";
+import { ArtistMonogram } from "../../catalog";
+import { Button, Spinner } from "../../../shared/ui";
 import type { ArtistLinkPreviewDTO, ArtistLinksDTO } from "../api/decoders";
 import { previewArtistLink } from "../api/endpoints";
 import { MediaPopover } from "./media-popover";
@@ -29,16 +30,12 @@ const previewMessages: Readonly<Record<string, string>> = {
 type Preview = { status: "idle" } | { status: "loading" } | { status: "ready"; preview: ArtistLinkPreviewDTO } | { status: "failed"; message: string };
 type Result = { key: string; value: { status: "ready"; preview: ArtistLinkPreviewDTO } | { status: "failed"; message: string } };
 
+/** 确认：小号图标按钮，肯定操作用强调色图标表达。 */
 function ConfirmButton({ preview, onApply }: { preview: ArtistLinkPreviewDTO; onApply: () => void }) {
-  const label = preview.name_matches ? "匹配到此艺人" : "名称不一致，仍匹配到此艺人";
-  const tip = useTooltip(label);
   return (
-    <>
-      <button type="button" className={styles.confirm} aria-label={label} onClick={onApply} {...tip.triggerProps}>
-        <Check size={15} aria-hidden="true" />
-      </button>
-      {tip.tooltip}
-    </>
+    <span className={styles.confirm}>
+      <Button variant="icon" size="sm" icon={<Check size={16} />} label={preview.name_matches ? "匹配到此艺人" : "名称不一致，仍匹配到此艺人"} onClick={onApply} />
+    </span>
   );
 }
 
@@ -115,9 +112,7 @@ export function ArtistLinkPopover({
           onChange={(event) => setText(event.currentTarget.value)}
         />
         {text === "" ? null : (
-          <button type="button" className={styles.clear} aria-label="清空" onClick={() => setText("")}>
-            <X size={14} aria-hidden="true" />
-          </button>
+          <Button variant="icon" size="sm" icon={<X size={14} />} label="清空" onClick={() => setText("")} />
         )}
       </label>
       {preview.status === "loading" ? (
@@ -127,7 +122,9 @@ export function ArtistLinkPopover({
             <span />
             <span />
           </span>
-          <LoaderCircle className={styles.spin} size={15} aria-hidden="true" />
+          <span className={styles.spin}>
+            <Spinner />
+          </span>
         </div>
       ) : null}
       {preview.status === "failed" ? (
@@ -137,9 +134,7 @@ export function ArtistLinkPopover({
       ) : null}
       {preview.status === "ready" ? (
         <div className={styles.candidate}>
-          <span className={styles.disc} aria-hidden="true">
-            {Array.from(preview.preview.name)[0] ?? ""}
-          </span>
+          <ArtistMonogram id={preview.preview.wikidata ?? preview.preview.musicbrainz ?? preview.preview.name} name={preview.preview.name} size="medium" />
           <span className={styles.body}>
             <span className={styles.name}>{preview.preview.name}</span>
             {preview.preview.description === null ? null : <span className={styles.description}>{preview.preview.description}</span>}
@@ -155,7 +150,9 @@ export function ArtistLinkPopover({
           {current ? (
             <Check className={styles.already} size={15} aria-label="已是当前匹配" />
           ) : applying ? (
-            <LoaderCircle className={styles.spin} size={15} aria-label="正在匹配…" />
+            <span className={styles.spin}>
+              <Spinner label="正在匹配…" />
+            </span>
           ) : (
             <ConfirmButton
               preview={preview.preview}

@@ -1,8 +1,8 @@
-import { Play, Shuffle } from "lucide-react";
+import { Shuffle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../shared/lib/number";
 import { newIdempotencyKey } from "../../shared/lib/ids";
-import { Button, FailureNotice } from "../../shared/ui";
+import { Button, FailureNotice, PlayButton } from "../../shared/ui";
 import { ARTIST_QUEUE_LIMIT, useArtistQueue, type ArtistQueueDTO, type ArtistQueueOrder } from "../../features/artists";
 import { usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
 import { QUEUE_FULL_TEXT } from "./track-actions";
@@ -102,7 +102,7 @@ export function ArtistPlayActions({ artistId, extra }: { artistId: string; extra
     <div className={styles.playAll}>
       <div className={styles.actions}>
         <span className={styles.disc}>
-          <Button variant="icon" icon={<Play size={20} fill="currentColor" />} label="播放全部" disabled={disabled} busy={playback.pending === "album"} onClick={() => playback.start("album")} />
+          <PlayButton size="page" tone="ink" label="播放全部" disabled={disabled} busy={playback.pending === "album"} onClick={() => playback.start("album")} />
         </span>
         <Button icon={<Shuffle size={16} />} disabled={disabled} busy={playback.pending === "random"} onClick={() => playback.start("random")}>
           {playback.pending === "random" ? "正在加载…" : "随机播放"}

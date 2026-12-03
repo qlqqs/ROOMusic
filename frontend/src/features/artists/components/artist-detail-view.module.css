@@ -8,79 +8,52 @@
   opacity: 0.6;
 }
 
-/* 与专辑库同一种卡片（features/catalog 的 album-card）。 */
+/* 与专辑库同一种卡片：外观见 shared/ui/media-card.module.css。 */
 .album {
-  min-width: 0;
+  composes: item from "../../../shared/ui/media-card.module.css";
 }
 
 .card {
-  display: grid;
-  align-content: start;
-  gap: var(--space-2);
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
+  composes: card from "../../../shared/ui/media-card.module.css";
 }
 
 .cardTitle {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font-family: var(--font-heading);
-  font-size: var(--fs-15);
-  font-weight: var(--font-heading-weight);
-  line-height: var(--lh-heading);
-}
-
-.card:hover .cardTitle {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  composes: title from "../../../shared/ui/media-card.module.css";
 }
 
 .cardMeta {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  font-variant-numeric: tabular-nums;
+  composes: meta from "../../../shared/ui/media-card.module.css";
 }
 
 .cardTags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+  composes: tags from "../../../shared/ui/media-card.module.css";
 }
 
+/* 曲目区的角色筛选：胶囊（shared/ui/chip.module.css），当前角色金色浅底。 */
 .roles {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* 选中的角色：下划线加金色轻底，不只靠颜色。 */
 .role {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-1);
-  min-height: var(--control-height);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  composes: chip from "../../../shared/ui/chip.module.css";
 }
 
-.role[aria-current="page"] {
-  background: var(--color-selected);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.role[aria-current="page"] .roleCount {
+  color: inherit;
 }
 
-.roleCount,
+.roleCount {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .single {
   color: var(--text-secondary);
   font-size: var(--fs-13);

@@ -2,8 +2,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 34px;
-  padding: 0 4px 0 10px;
+  min-height: var(--control-height);
+  padding: 0 2px 0 10px;
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-md);
   background: var(--color-bg);
@@ -30,23 +30,6 @@
   font-size: var(--fs-13);
 }
 
-.clear {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.clear:hover {
-  background: var(--color-hover);
-}
-
 .candidate {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
@@ -54,19 +37,15 @@
   align-items: center;
   margin-top: 6px;
   padding: 6px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
-.disc,
+/* 加载中的圆章占位：与 ArtistMonogram 的中号同大。 */
 .skeletonDisc {
-  display: grid;
-  place-items: center;
   width: 40px;
   height: 40px;
   border-radius: 50%;
   background: var(--color-surface);
-  color: var(--text-secondary);
-  font-weight: 600;
 }
 
 .skeletonLines {
@@ -119,26 +98,8 @@
   color: var(--color-warning);
 }
 
-.confirm {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--color-accent);
-  border-radius: 50%;
-  background: none;
+.confirm button {
   color: var(--text-accent);
-  cursor: pointer;
-}
-
-.confirm:hover {
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
-}
-
-.confirm:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
 }
 
 .already {
@@ -152,20 +113,8 @@
 }
 
 .spin {
+  display: inline-flex;
   color: var(--text-secondary);
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
-  }
 }
 
 /* 焦点环画在外框上（:focus-within），输入框自己不再画一圈。 */

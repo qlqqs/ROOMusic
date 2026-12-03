@@ -1,5 +1,4 @@
-import { Play } from "lucide-react";
-import { Button } from "../../shared/ui";
+import { PlayButton } from "../../shared/ui";
 import { useArtistPlayback } from "./artist-playback";
 import styles from "./artist-row-play.module.css";
 
@@ -11,9 +10,9 @@ export function ArtistRowPlay({ artistId, name }: { artistId: string; name: stri
   const playback = useArtistPlayback(artistId);
   return (
     <>
-      <Button
-        variant="icon"
-        icon={<Play size={14} fill="currentColor" />}
+      <PlayButton
+        size="bar"
+        tone="ink"
         label={`播放 ${name} 的全部曲目`}
         disabled={playback.disabledReason !== null}
         busy={playback.pending !== null}

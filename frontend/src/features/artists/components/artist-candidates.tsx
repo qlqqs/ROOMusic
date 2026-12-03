@@ -1,19 +1,16 @@
-import { Check, Globe, LoaderCircle } from "lucide-react";
-import { useTooltip } from "../../../shared/ui";
+import { Check, Globe } from "lucide-react";
+import { ArtistMonogram } from "../../catalog";
+import { Button, Spinner } from "../../../shared/ui";
 import type { ArtistCandidateDTO } from "../api/decoders";
 import styles from "./artist-candidates.module.css";
 import { CitationRows } from "./citation-rows";
 
+/** 采纳：小号图标按钮，肯定操作用强调色图标表达。 */
 function AcceptButton({ candidate, disabled, onAccept }: { candidate: ArtistCandidateDTO; disabled: boolean; onAccept: () => void }) {
-  const label = `是 ${candidate.name}`;
-  const tip = useTooltip(label);
   return (
-    <>
-      <button type="button" className={styles.accept} aria-label={label} aria-disabled={disabled ? true : undefined} onClick={() => !disabled && onAccept()} {...tip.triggerProps}>
-        <Check size={15} aria-hidden="true" />
-      </button>
-      {tip.tooltip}
-    </>
+    <span className={styles.accept}>
+      <Button variant="icon" size="sm" icon={<Check size={16} />} label={`是 ${candidate.name}`} disabled={disabled} onClick={onAccept} />
+    </span>
   );
 }
 
@@ -26,9 +23,7 @@ export function ArtistCandidates({ candidates, deciding, onAccept }: { candidate
     <ul className={styles.list} aria-label="身份候选">
       {candidates.map((candidate) => (
         <li key={candidate.exception_id} className={styles.candidate}>
-          <span className={styles.disc} aria-hidden="true">
-            {Array.from(candidate.name)[0] ?? ""}
-          </span>
+          <ArtistMonogram id={candidate.external_id} name={candidate.name} size="medium" />
           <span className={styles.body}>
             <span className={styles.name}>{candidate.name}</span>
             {candidate.description === null ? null : <span className={styles.description}>{candidate.description}</span>}
@@ -47,7 +42,7 @@ export function ArtistCandidates({ candidates, deciding, onAccept }: { candidate
               )}
             </span>
           </span>
-          {deciding ? <LoaderCircle className={styles.spin} size={15} aria-label="正在处理…" /> : <AcceptButton candidate={candidate} disabled={deciding} onAccept={() => onAccept(candidate)} />}
+          {deciding ? <span className={styles.spin}><Spinner label="正在处理…" /></span> : <AcceptButton candidate={candidate} disabled={deciding} onAccept={() => onAccept(candidate)} />}
         </li>
       ))}
     </ul>

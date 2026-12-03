@@ -88,22 +88,12 @@
   width: min(72ch, 100%);
 }
 
+/* 简介编辑框：输入框外观（shared/ui/input.module.css 的多行档），正文字号。 */
 .textarea {
+  composes: input multiline from "../../../shared/ui/input.module.css";
   min-height: 132px;
   padding: var(--space-2) 10px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: var(--color-neutral-100);
-  color: var(--text-primary);
-  font: inherit;
   font-size: var(--fs-14);
-  line-height: var(--lh-body);
-  resize: vertical;
-}
-
-.textarea:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 1px;
 }
 
 .count {
