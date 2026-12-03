@@ -10,7 +10,6 @@
   min-width: 0;
 }
 
-
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -42,9 +41,10 @@
 }
 
 @media (max-width: 767px) {
-  /* 胶囊一行，横向滚动到页面两边；里面的按钮都能 Tab 到，滚动区不另加 tabindex。 */
+  /* 胶囊一行，横向滚动到页面两边；里面的按钮都能 Tab 到，滚动区不另加 tabindex。
+     伸到两边的负边距也算进占位宽度，这一行才真正占满，筛选与排序换到下一行（否则会挤进剩下的那一点宽度，压在胶囊上）。 */
   .chips {
-    flex: 1 1 100%;
+    flex: 0 0 calc(100% + 2 * var(--layout-page-inset-x));
     flex-wrap: nowrap;
     margin-inline: calc(-1 * var(--layout-page-inset-x));
     padding-inline: var(--layout-page-inset-x);
@@ -64,6 +64,7 @@
   }
 
   .toolbar[data-rail] .chips {
+    flex-basis: calc(100% + var(--layout-page-inset-x));
     margin-inline-end: 0;
     padding-inline-end: 0;
   }
