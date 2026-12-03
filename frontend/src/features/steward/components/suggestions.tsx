@@ -13,7 +13,7 @@ const general: readonly Suggestion[] = [
 ];
 
 /**
- * 空白对话的建议，按当前页面：专辑与曲目、艺人、歌单各三条；管理列表（元数据、外部匹配、重复艺人）是与“交给管家”相同的那句；
+ * 空白对话的建议，按当前页面：专辑与曲目、艺人、歌单各三条；管理列表（元数据、外部匹配、待认领、重复艺人）是与“交给管家”相同的那句；
  * 其他页面与整页对话（没有页面上下文）是通用的三条。search 是地址里的查询参数（外部匹配页按标签页选句子）。
  */
 export function suggestionsOf(page: StewardPageContext | null, search: Readonly<Record<string, unknown>>): readonly Suggestion[] {
@@ -44,6 +44,8 @@ export function suggestionsOf(page: StewardPageContext | null, search: Readonly<
   switch (page.path) {
     case "/issues":
       return [{ icon: Sparkles, text: handoffPrompts.issues }];
+    case "/claims":
+      return [{ icon: Sparkles, text: handoffPrompts.claims }];
     case "/artist-candidates":
       return [{ icon: Sparkles, text: handoffPrompts.artistCandidates }];
     case "/matches":

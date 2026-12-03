@@ -32,8 +32,8 @@ export function StewardPanel({ id, onClose, canTakeFocus }: { id: string; onClos
   }, [missing]);
   useEffect(() => {
     if (!dock.focusPending || !contentReady) return;
-    // 加载期间用户已经把焦点挪去别处时不抢。
-    if (canTakeFocus()) {
+    // 加载期间用户已经把焦点挪去别处时不抢；焦点还在卡片里（标题下拉换了对话）时照样移进输入框。
+    if (canTakeFocus() || (panel.current?.contains(document.activeElement) ?? false)) {
       const input = panel.current?.querySelector("textarea");
       if (input === null || input === undefined) panel.current?.focus();
       else {

@@ -28,6 +28,8 @@ type PlanCardProps = {
   name: string;
   /** 卡片标题；审查结果里转给用户确认的部分用“等你确认”（C7）。 */
   title?: string;
+  /** 按规则转给你确认的项（审查结果给出），右上角带“规则”标签。 */
+  ruleItemIds?: ReadonlySet<string>;
   /** card：独立的卡片（外框与标题）；embedded：审查结果里“等你确认”一组，标题是组头，不画外框。 */
   variant?: "card" | "embedded";
   /** 出现时把焦点移到标题（审查不可用后用户选了“我自己确认”）。 */
@@ -245,11 +247,11 @@ export function Basis({ basis }: { basis: PlanBasisDTO }) {
 /**
  * 一项修改：第一行是要做的事（工具名；接口工具是图标加一句动作），下面一行是对象（专辑、曲目或艺人）；再下面是改动（旧值 → 新值）、
  * 接口工具的参数（名称与值）与理由正文，最后是依据（一两行，长了可以展开）。右上角是“不可撤销”“需要你本人确认”的锁形标签。
- * 给了 labelFor 时前两行是勾选框的 label，读屏名是“工具名 对象”。bare：不画第一行（审查结果收成一行的项展开后，名字已在摘要行）。
+ * 给了 labelFor 时前两行是勾选框的 label，读屏名是“工具名 对象”。rule：按规则转给你确认的项（审查结果的确认组），右上角加“规则”标签。bare：不画第一行（审查结果收成一行的项展开后，名字已在摘要行）。
  * result：没有执行的原因与怎么办，排在改动之后、依据之前（先看结论，再看依据）。
  * outcome：在依据之后画改法（PlanOutcome）；审查结果的行传 false，自己排在审查意见之后。
  */
-export function ItemBody({ item, labelFor, result, outcome = true, bare = false }: { item: PlanItemDTO; labelFor?: string; result?: ReactNode; outcome?: boolean; bare?: boolean }) {
+export function ItemBody({ item, labelFor, result, outcome = true, bare = false, rule = false }: { item: PlanItemDTO; labelFor?: string; result?: ReactNode; outcome?: boolean; bare?: boolean; rule?: boolean }) {
   const { label, icon, changes, params } = planItemViewOf(item);
   const what = (
     <>
@@ -264,8 +266,13 @@ export function ItemBody({ item, labelFor, result, outcome = true, bare = false 
     <div className={styles.body}>
       {bare ? null : <div className={styles.what}>
         {labelFor === undefined ? <span className={styles.whatText}>{what}</span> : <label htmlFor={labelFor} className={styles.whatText}>{what}</label>}
-        {item.revertible && item.sensitive !== true ? null : (
+        {item.revertible && item.sensitive !== true && !rule ? null : (
           <span className={styles.tags}>
+            {rule ? (
+              <span title="按规则交给你确认，不是审查模型的判断">
+                <StatusTag>规则</StatusTag>
+              </span>
+            ) : null}
             {item.revertible ? null : <StatusTag icon={<Lock size={11} />}>不可撤销</StatusTag>}
             {item.sensitive === true ? <StatusTag icon={<Lock size={11} />}>需要你本人确认</StatusTag> : null}
           </span>
@@ -305,6 +312,7 @@ function UserFields({ item, values, disabled, onChange }: { item: PlanItemDTO; v
 }
 
 type PendingItemProps = {
+  rule: boolean;
   conversationId: string;
   entry: PlanEntry;
   item: PlanItemDTO;
@@ -313,7 +321,7 @@ type PendingItemProps = {
   onValue: (name: string, value: string) => void;
 };
 
-function PendingItem({ conversationId, entry, item, disabled, values, onValue }: PendingItemProps) {
+function PendingItem({ rule, conversationId, entry, item, disabled, values, onValue }: PendingItemProps) {
   const id = useId();
   return (
     <li className={styles.item}>
@@ -333,7 +341,7 @@ function PendingItem({ conversationId, entry, item, disabled, values, onValue }:
         }}
       />
       <div className={styles.body}>
-        <ItemBody item={item} labelFor={id} />
+        <ItemBody item={item} labelFor={id} rule={rule} />
         <UserFields item={item} values={values} disabled={disabled} onChange={onValue} />
       </div>
     </li>
@@ -463,7 +471,7 @@ export function seedOf(entry: PlanEntry, items: readonly StepItem[]): StepItem[]
  * 有接受的项还没执行完（停止或服务重启之后）时给出“继续”，发新消息不会执行它们。作废、过期与已失效的方案只列出内容，不能再应用。
  * 目标名、旧值新值与依据都来自曲库或模型，只按文本节点渲染。
  */
-export function PlanCard({ conversationId, entry, items, baseSequence, busy, resumable, onContinue, name, title = "修改方案", variant = "card", focusOnMount = false, autoApprove = true }: PlanCardProps) {
+export function PlanCard({ conversationId, entry, items, baseSequence, busy, resumable, onContinue, name, title = "修改方案", ruleItemIds, variant = "card", focusOnMount = false, autoApprove = true }: PlanCardProps) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const decide = useDecidePlan(conversationId);
@@ -519,6 +527,7 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
           editable ? (
             <PendingItem
               key={item.id}
+              rule={ruleItemIds?.has(item.id) === true}
               conversationId={conversationId}
               entry={entry}
               item={item}

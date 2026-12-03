@@ -307,6 +307,7 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
             onContinue={onContinue}
             name={name}
             title="等你确认"
+            ruleItemIds={new Set(confirmable.filter((item) => decisions.get(item.id)?.source === "policy").map((item) => item.id))}
             variant="embedded"
             focusOnMount={focusConfirm}
             autoApprove={mode === "assistant"}
