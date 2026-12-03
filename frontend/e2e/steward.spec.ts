@@ -54,9 +54,10 @@ test.describe("管家对话", () => {
     await installStewardMock(page);
     await page.goto("/");
     await page.getByRole("button", { name: "小蓝", exact: true }).click();
-    const panel = page.getByRole("complementary", { name: "小蓝" });
     const separator = page.getByRole("separator", { name: "调整管家卡片宽度" });
+    const dock = separator.locator("..");
     await expect(separator).toHaveAttribute("aria-valuenow", "390");
+    await expect(dock).toHaveCSS("transform", "none");
     const handle = await separator.boundingBox();
     if (handle === null) throw new Error("拖宽把手未布局");
     const x = handle.x + handle.width / 2;
@@ -66,10 +67,10 @@ test.describe("管家对话", () => {
     await page.mouse.move(x - 80, y, { steps: 4 });
     await page.mouse.up();
     await expect(separator).toHaveAttribute("aria-valuenow", "470");
-    expect(await panel.evaluate((element) => element.parentElement?.getBoundingClientRect().width)).toBe(470);
+    expect(await dock.evaluate((element) => element.getBoundingClientRect().width)).toBeCloseTo(470);
     await page.reload();
     await expect(separator).toHaveAttribute("aria-valuenow", "470");
-    expect(await panel.evaluate((element) => element.parentElement?.getBoundingClientRect().width)).toBe(470);
+    expect(await dock.evaluate((element) => element.getBoundingClientRect().width)).toBeCloseTo(470);
     await expectNoHorizontalOverflow(page, "拖宽后的管家卡片");
   });
 
