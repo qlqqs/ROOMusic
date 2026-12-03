@@ -36,3 +36,10 @@
     display: none;
   }
 }
+
+/* 专辑页头在窄容器里整体居中：单独一行的星级也居中，与上方内容对齐。 */
+@container (max-width: 559px) {
+  .header {
+    justify-content: center;
+  }
+}

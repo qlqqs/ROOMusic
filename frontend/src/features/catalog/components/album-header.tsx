@@ -1,12 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { BackLink, revealDisclosure, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { ReleaseDetailDTO, ReleaseSummaryDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { albumArtistRefsOf } from "../api/track-summary";
 import { formatSpokenDuration } from "../../../shared/lib/duration";
+import { useLineStarts } from "../../../shared/lib/use-line-starts";
 import { albumArtistOf, formatGenres, totalDuration, type FieldLayers } from "../format";
 import styles from "./album-header.module.css";
 import { ArtistNames } from "./artist-names";
@@ -93,6 +94,9 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
   const artist = albumArtistOf(release);
   const media = detail?.media;
   const shared = useMemo(() => (media === undefined ? [] : sharedTrackCredits(media).groups), [media]);
+  const facts = factsOf(release, detail);
+  const factsRef = useRef<HTMLUListElement>(null);
+  useLineStarts(factsRef, [release, detail]);
   return (
     <header className={styles.container}>
       <BackLink label="专辑" accessibleName="返回专辑列表" renderLink={(props) => <Link to="/albums" search={list} {...props} />} />
@@ -115,8 +119,8 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
             )}
           </div>
           <div className={styles.factsClip}>
-            <ul className={styles.facts} aria-label="概况">
-              {factsOf(release, detail).map((fact) => (
+            <ul ref={factsRef} className={styles.facts} aria-label="概况">
+              {facts.map((fact) => (
                 <li key={fact.label}>
                   <VisuallyHidden>{fact.label}：</VisuallyHidden>
                   {fact.value}
