@@ -10,10 +10,11 @@ import (
 )
 
 type CorrectionReply struct {
-	Rows          []CorrectionRow
-	Input, Output int64
-	Code          string
-	Failure       *curation.ModelFailure
+	Rows                              []CorrectionRow
+	Calls                             int
+	Input, Output, Cached, CacheWrite int64
+	Code                              string
+	Failure                           *curation.ModelFailure
 }
 type CorrectionRow struct {
 	Reconcile CorrectionReconcile
@@ -59,6 +60,10 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 		remaining = *live.DailyTokenLimit - live.Today.InputTokens - live.Today.OutputTokens
 	}
 	reply, callErr := s.launcher.CorrectionText(ctx, actor, w.model, live.budget, remaining, items)
+	if reply.Calls > 0 {
+		s.logger.InfoContext(ctx, "模型修正批次用量", "event", "curation.correction.usage", "calls", reply.Calls, "items", len(items),
+			"input_tokens", reply.Input, "output_tokens", reply.Output, "cached_input_tokens", reply.Cached, "cache_write_tokens", reply.CacheWrite)
+	}
 	if reply.Input+reply.Output > 0 {
 		if err := s.writer.AddModelUsage(context.WithoutCancel(ctx), s.options.Now(), reply.Input, reply.Output); err != nil {
 			return err

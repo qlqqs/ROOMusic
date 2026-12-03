@@ -149,7 +149,7 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 					}
 					q.tool(t, toolName, raw)
 				} else {
-					if len(q.Tools) != 0 || len(q.ToolChoice) != 0 || !(strings.Contains(string(q.Messages[0].Content), "每项原样抄 digest") || strings.Contains(string(q.Messages[0].Content), "每项保留 digest")) {
+					if len(q.Tools) != 0 || len(q.ToolChoice) != 0 || !strings.Contains(string(q.Messages[0].Content), "每项原样抄 digest") {
 						t.Fatalf("不支持工具时应请求文本 JSON：%s", q.wire)
 					}
 					q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")

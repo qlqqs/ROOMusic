@@ -239,10 +239,10 @@ var ErrFillToolReply = errors.New("模型返回了意外的试填工具调用")
 var ErrFillOutputLimit = errors.New("试填模型达到输出上限")
 
 type FillTrialRequest struct {
-	System, TextFormat   string
-	Messages             []provider.Message
-	Tool                 *provider.ToolDefinition
-	Budget, RemainingDay int64
+	System, TextFormat, CacheKey string
+	Messages                     []provider.Message
+	Tool                         *provider.ToolDefinition
+	Budget, RemainingDay         int64
 }
 
 type FillTrialReply struct {
@@ -293,7 +293,11 @@ func (h *Handlers) FillTrialMessages(ctx context.Context, actor, override string
 		return reply, backgroundOutboundFailure(err)
 	}
 	defer closeClient()
+	protocol := provider.Protocol(settings.Protocol)
 	req := provider.Request{Model: settings.Model, System: input.System, ReasoningEffort: reasoningEffort(settings, settings.Model), Messages: input.Messages}
+	if input.CacheKey != "" && protocol != provider.ProtocolMessages {
+		req.PromptCacheKey = input.CacheKey
+	}
 	if input.Tool != nil && supportsFillTool(raw, settings) {
 		req.Tools = []provider.ToolDefinition{*input.Tool}
 		req.ForceTool = input.Tool.Name
@@ -301,7 +305,7 @@ func (h *Handlers) FillTrialMessages(ctx context.Context, actor, override string
 	} else {
 		req.System += input.TextFormat
 	}
-	size, err := provider.RequestTokens(provider.Protocol(settings.Protocol), settings.Endpoint, req)
+	size, err := provider.RequestTokens(protocol, settings.Endpoint, req)
 	if err != nil {
 		return reply, err
 	}

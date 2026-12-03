@@ -1,9 +1,16 @@
 package model
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -116,4 +123,126 @@ func TestCurationModelRulesFirstMessageLocalEvidence(t *testing.T) {
 		string(sent[0].Candidates) != string(item.Candidates) || string(sent[0].Conflicts) != string(item.Conflicts) {
 		t.Fatalf("本地信息、冲突和候选应原样进入请求，实际 %s", content)
 	}
+}
+
+func TestCorrectionBatchLogsUsage(t *testing.T) {
+	items := []curation.FillItem{{ID: "synthetic-first"}, {ID: "synthetic-second"}}
+	for _, tc := range []struct {
+		name  string
+		reply CorrectionReply
+	}{
+		{"two_calls", CorrectionReply{Calls: 2, Input: 40, Output: 10, Cached: 18, CacheWrite: 7}},
+		{"missing_cache_usage", CorrectionReply{Calls: 2, Input: 40, Output: 10}},
+		{"unsent", CorrectionReply{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			db := sql.OpenDB(correctionUsageDB{})
+			t.Cleanup(func() { _ = db.Close() })
+			writer := curation.NewWriter(db, "", logger)
+			reply := tc.reply
+			reply.Rows = []CorrectionRow{{Error: "missing_row"}, {Error: "missing_row"}}
+			launcher := correctionUsageLauncher{reply: reply}
+			s := NewScheduler(db, writer, curation.NewSources(db), launcher, logger, Options{})
+			work := &modelWork{actor: "synthetic-admin", config: "synthetic-config", model: "synthetic-model"}
+			if err := s.correctionBatch(t.Context(), work, "synthetic-run", "synthetic-batch", items); err != nil {
+				t.Fatalf("处理修正批次失败：%v", err)
+			}
+			if tc.reply.Calls == 0 {
+				if logs.Len() != 0 {
+					t.Errorf("没有发出请求时产生了日志：%s", &logs)
+				}
+				return
+			}
+
+			var record map[string]json.RawMessage
+			if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+				t.Fatalf("期望一条结构化日志，实际 %q，解析错误 %v", &logs, err)
+			}
+			if string(record["event"]) != `"curation.correction.usage"` || string(record["level"]) != `"INFO"` {
+				t.Errorf("修正用量日志的事件或级别错误：%s", &logs)
+			}
+			for key, want := range map[string]int64{
+				"calls": int64(tc.reply.Calls), "items": int64(len(items)),
+				"input_tokens": tc.reply.Input, "output_tokens": tc.reply.Output,
+				"cached_input_tokens": tc.reply.Cached, "cache_write_tokens": tc.reply.CacheWrite,
+			} {
+				if got := string(record[key]); got != strconv.FormatInt(want, 10) {
+					t.Errorf("日志 %s = %q，期望 %d", key, got, want)
+				}
+			}
+		})
+	}
+}
+
+type correctionUsageLauncher struct {
+	Launcher
+	reply CorrectionReply
+}
+
+func (correctionUsageLauncher) OnSettingsChanged(func()) {}
+
+func (correctionUsageLauncher) Availability(context.Context, string, string) (Configuration, error) {
+	return Configuration{Key: "synthetic-config", Model: "synthetic-model"}, nil
+}
+
+func (l correctionUsageLauncher) CorrectionText(context.Context, string, string, int64, int64, []curation.FillItem) (CorrectionReply, error) {
+	return l.reply, nil
+}
+
+// 提供批次启动所需的合成设置及额度，允许记录日用量。
+type correctionUsageDB struct{}
+
+func (d correctionUsageDB) Connect(context.Context) (driver.Conn, error) { return d, nil }
+func (d correctionUsageDB) Driver() driver.Driver                        { return d }
+func (d correctionUsageDB) Open(string) (driver.Conn, error)             { return d, nil }
+func (d correctionUsageDB) Close() error                                 { return nil }
+func (d correctionUsageDB) Prepare(string) (driver.Stmt, error)          { return nil, driver.ErrSkip }
+func (d correctionUsageDB) Begin() (driver.Tx, error)                    { return d, nil }
+func (d correctionUsageDB) Rollback() error                              { return nil }
+func (d correctionUsageDB) Commit() error                                { return nil }
+
+func (d correctionUsageDB) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	var values []driver.Value
+	switch {
+	case strings.Contains(query, "FROM curation_settings"):
+		values = []driver.Value{false, true, "synthetic-admin", nil, "synthetic-model", nil, int64(30_000), int64(1)}
+	case strings.HasPrefix(query, "SELECT username FROM users"):
+		values = []driver.Value{"synthetic-admin"}
+	case strings.HasPrefix(query, "SELECT EXISTS (SELECT 1 FROM users"):
+		values = []driver.Value{true}
+	case strings.Contains(query, "FROM curation_model_usage"):
+		values = []driver.Value{int64(0), int64(0)}
+	case strings.HasPrefix(query, "SELECT config_key,model_key"):
+		values = []driver.Value{"synthetic-config", "", nil, nil, nil, nil, false}
+	case strings.HasPrefix(query, "SELECT correction_pause IS NOT NULL"):
+		values = []driver.Value{false}
+	default:
+		return nil, fmt.Errorf("意外的修正批次查询：%s", query)
+	}
+	return &correctionUsageRow{values: values}, nil
+}
+
+func (d correctionUsageDB) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	switch {
+	case strings.HasPrefix(query, "INSERT INTO curation_model_usage"),
+		strings.HasPrefix(query, "UPDATE curation_correction_scopes SET run_id=NULL"):
+		return driver.RowsAffected(1), nil
+	default:
+		return nil, fmt.Errorf("意外的修正批次写入：%s", query)
+	}
+}
+
+type correctionUsageRow struct{ values []driver.Value }
+
+func (r *correctionUsageRow) Columns() []string { return make([]string, len(r.values)) }
+func (r *correctionUsageRow) Close() error      { return nil }
+func (r *correctionUsageRow) Next(dest []driver.Value) error {
+	if r.values == nil {
+		return io.EOF
+	}
+	copy(dest, r.values)
+	r.values = nil
+	return nil
 }

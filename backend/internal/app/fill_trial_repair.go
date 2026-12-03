@@ -112,8 +112,6 @@ func (l backgroundLauncher) repairFillAnswers(ctx context.Context, actor, name s
 	tool := *req.Tool
 	tool.InputSchema = schema
 	req.Tool = &tool
-	req.System += "\n首轮已结束。仅提交最后一条消息要求的部分。"
-	req.TextFormat = "\n按最后一条消息指定的键返回 JSON；items 以短项号为键，每项保留 digest 并填全各格。"
 	if req.RemainingDay >= 0 {
 		req.RemainingDay = max(0, req.RemainingDay-reply.Input-reply.Output)
 	}
@@ -121,7 +119,7 @@ func (l backgroundLauncher) repairFillAnswers(ctx context.Context, actor, name s
 	if req.RemainingDay != 0 {
 		req.Messages = append(req.Messages, fillRepairMessages(first, plan.feedback)...)
 		second, err := l.api.FillTrialMessages(ctx, actor, name, req)
-		addFillUsage(reply, second.Usage)
+		addFillUsage(reply, second)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -230,14 +228,17 @@ func fillTextMessage(role provider.Role, text string) provider.Message {
 }
 
 func fillRepairMessages(first stewardapi.FillTrialReply, feedback string) []provider.Message {
+	const intro = "首轮已结束。仅提交本条消息要求的部分。"
+	feedback = "\n" + strings.TrimPrefix(feedback, "\n")
 	if first.Call == nil {
-		return []provider.Message{fillTextMessage(provider.RoleAssistant, first.Answer), fillTextMessage(provider.RoleUser, feedback)}
+		const format = "\n按本条消息指定的键返回 JSON；items 以短项号为键，每项保留 digest 并填全各格。"
+		return []provider.Message{fillTextMessage(provider.RoleAssistant, first.Answer), fillTextMessage(provider.RoleUser, intro+format+feedback)}
 	}
 	return []provider.Message{
 		{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockToolCall, ToolCall: first.Call}}},
 		{Role: provider.RoleTool, Content: []provider.ContentBlock{{Type: provider.BlockToolResult,
 			ToolResult: &provider.ToolResult{CallID: first.Call.ID, Content: "首轮答复已核对。"}}}},
-		fillTextMessage(provider.RoleUser, feedback),
+		fillTextMessage(provider.RoleUser, intro+feedback),
 	}
 }
 
