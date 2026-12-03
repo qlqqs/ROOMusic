@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/frontend/component-catalog.md", "reason": "Notice、QueryContent、Toast 的现有约定，改动后要同步"}
-{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "组件写法与无障碍约定"}
-{"file": ".trellis/spec/frontend/state-management.md", "reason": "查询缓存与模块级存储的约定，连接状态放在哪里"}
-{"file": ".trellis/spec/frontend/session-lifecycle.md", "reason": "runtime、会话边界与请求层注入方式"}
-{"file": ".trellis/spec/frontend/player-design-guidelines.md", "reason": "播放栏、设备按钮与故障显示规则"}
-{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "管家运行流断开与接回"}
