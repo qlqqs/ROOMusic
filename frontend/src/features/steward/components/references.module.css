@@ -3,8 +3,12 @@
  * 封面是这里唯一有分量的东西，其余只用细线、次要色与现有字阶。
  */
 
-/* 封面：标签里 18px，卡片里 44px；艺人圆形；没有图或还在读取时是按类型的占位图标。 */
+/*
+ * 封面：标签里 18px，卡片里 44px；艺人圆形；没有图或还在读取时是按类型的占位图标。
+ * 封面框是尺寸容器：艺人头像（ArtistMonogram 的 fill）按它取首字母的字号，不按整个对话区。
+ */
 .art {
+  container-type: inline-size;
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -18,6 +22,11 @@
   width: 18px;
   height: 18px;
   border-radius: 3px;
+}
+
+/* 标签里的头像太小，首字母另压到 10px。 */
+.art[data-size="chip"] > * {
+  font-size: 10px;
 }
 
 .art[data-size="card"] {
