@@ -9,7 +9,17 @@ type BaseProps = Omit<ComponentPropsWithRef<"button">, "className" | "style" | "
    * 文案由调用方改成“正在…”，让进行中的状态不只靠样式。
    */
   busy?: boolean;
+  /** md 为控件高度（桌面 32px）；sm 为 28px，用在密集的工具条与行内图标按钮里，触屏上仍是控件高度。 */
+  size?: ButtonSize;
 };
+
+export type ButtonVariant = "primary" | "secondary" | "outline" | "icon";
+export type ButtonSize = "md" | "sm";
+
+/** 让链接也有按钮外观（空状态里的“添加目录”这类导航入口）。导航仍用链接元素，不用 Button。 */
+export function buttonClassName(variant: Exclude<ButtonVariant, "icon"> = "secondary", size: ButtonSize = "md"): string {
+  return cx(styles.button, styles[variant], size === "sm" && styles.sm);
+}
 
 /**
  * 四种外观：
@@ -33,6 +43,7 @@ export function Button({
   label,
   tooltip,
   busy = false,
+  size = "md",
   type = "button",
   onClick,
   onPointerEnter,
@@ -56,7 +67,7 @@ export function Button({
         aria-describedby={textTip === undefined ? describedBy : [describedBy, describedId].filter(Boolean).join(" ")}
         disabled={soft ? undefined : disabled}
         type={type}
-        className={cx(styles.button, styles[variant])}
+        className={cx(styles.button, styles[variant], size === "sm" && styles.sm)}
         aria-busy={busy ? true : undefined}
         aria-disabled={busy || soft ? true : undefined}
         onPointerEnter={(event) => {

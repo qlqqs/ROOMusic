@@ -12,12 +12,32 @@
   font-family: var(--font-body);
   font-size: var(--fs-13);
   font-weight: 500;
-  line-height: 1.2;
+  line-height: var(--lh-tight);
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color 0.12s ease,
-    color 0.12s ease;
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+/* 小号：28px；触屏上回到控件高度，命中区不变小。 */
+.sm {
+  min-height: 28px;
+}
+
+.sm.icon {
+  min-width: 28px;
+}
+
+@media (pointer: coarse) {
+  .sm {
+    min-height: var(--control-height);
+  }
+
+  .sm.icon {
+    min-width: var(--control-height);
+  }
 }
 
 .glyph {
@@ -36,7 +56,7 @@
   border-color: var(--color-neutral-400);
 }
 
-.outline:enabled:not([aria-disabled="true"]):hover {
+.outline:not(:disabled, [aria-disabled="true"]):hover {
   border-color: var(--color-control-border);
 }
 
@@ -47,7 +67,7 @@
   color: var(--text-secondary);
 }
 
-.icon:enabled:not([aria-disabled="true"]):hover {
+.icon:not(:disabled, [aria-disabled="true"]):hover {
   color: var(--text-primary);
 }
 
@@ -55,19 +75,19 @@
   color: var(--text-accent);
 }
 
-.button:enabled:not([aria-disabled="true"]):hover {
+.button:not(:disabled, [aria-disabled="true"]):hover {
   background: var(--color-hover);
 }
 
-.button:enabled:not([aria-disabled="true"]):active {
+.button:not(:disabled, [aria-disabled="true"]):active {
   background: var(--color-pressed);
 }
 
-.primary:enabled:not([aria-disabled="true"]):hover {
+.primary:not(:disabled, [aria-disabled="true"]):hover {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
-.primary:enabled:not([aria-disabled="true"]):active {
+.primary:not(:disabled, [aria-disabled="true"]):active {
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 
