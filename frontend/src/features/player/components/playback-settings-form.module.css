@@ -59,14 +59,9 @@
   content: "→" / "";
   color: var(--text-secondary);
 }
+/* 信号链的一节：标签外观（StatusTag 的中性档）。 */
 .node {
-  display: inline-flex;
-  align-items: center;
-  min-height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--color-neutral-300);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-raised) 45%, var(--color-bg));
+  composes: tag from "../../../shared/ui/status-tag.module.css";
 }
 
 /* 设置的设备：下拉与删除图标同一行。 */

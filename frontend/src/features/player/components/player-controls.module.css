@@ -7,7 +7,7 @@
   min-width: 0;
 }
 /* 只管传输行自己的按钮：插槽里的设备、音量、信号路径弹层是渲染在行内的 <dialog>，里面的按钮不受这些尺寸影响。 */
-.transport button:where(:not(.transport dialog *)) {
+.transport button:where(:not(.transport dialog *, .play *)) {
   width: var(--transport-button);
 }
 /* 两侧插槽：里面的按钮与传输键同一间距。 */
@@ -22,23 +22,6 @@
   justify-content: center;
   width: var(--control-height);
   height: var(--control-height);
-}
-/* 播放键是播放条的主要操作：墨色实心圆。 */
-.play button {
-  width: 32px;
-  min-width: 32px;
-  min-height: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--color-text);
-  color: var(--color-bg);
-}
-.play button:enabled:not([aria-disabled="true"]):hover {
-  background: color-mix(in srgb, var(--color-text) 85%, var(--color-bg));
-  color: var(--color-bg);
-}
-.play button:enabled:not([aria-disabled="true"]):active {
-  background: color-mix(in srgb, var(--color-text) 75%, var(--color-bg));
 }
 /* 播放模式非顺序时：图标强调色（按钮的 aria-pressed 样式）加下方 4px 圆点。 */
 .mode {
@@ -120,40 +103,12 @@
   align-items: center;
   gap: var(--space-1);
 }
-dialog.volumeDialog {
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-dialog.volumeDialog::backdrop {
-  background: transparent;
-}
+/* 音量卡片（AnchoredPopover，宽 56px）：竖向滑块、数值与静音。 */
 .volumeCard {
-  position: absolute;
-  left: clamp(var(--space-2), calc(var(--anchor-x, 50vw) - 28px), calc(100vw - 56px - var(--space-2)));
-  bottom: calc(100dvh - var(--anchor-top, 100dvh) + var(--space-2));
   display: grid;
   justify-items: center;
   gap: var(--space-2);
-  width: 56px;
   padding: var(--space-2) 0 var(--space-1);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-xl);
-  background: var(--signal-card-bg, color-mix(in srgb, var(--color-raised) 55%, var(--color-bg)));
-  color: var(--text-primary);
-  box-shadow: var(--shadow-lg);
-}
-.volumeCard[data-below] {
-  top: calc(var(--anchor-bottom) + var(--space-2));
-  bottom: auto;
 }
 .volumeValue {
   font-size: var(--fs-12);
@@ -178,22 +133,17 @@ input[type="range"] {
   .desktop {
     display: none;
   }
-  .play button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
+  /* 窄屏：播放键放大到控件高度（44px）。 */
+  .play > span {
+    --play-size: 44px;
   }
   .seek input {
     min-height: 44px;
   }
 }
 @media (pointer: coarse) {
-  .play button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
+  .play > span {
+    --play-size: 44px;
   }
 }
 
@@ -204,18 +154,18 @@ input[type="range"] {
   .compact .play {
     height: 32px;
   }
-  .compact button:where(:not(.transport dialog *)) {
+  .compact button:where(:not(.transport dialog *, .play *)) {
     min-height: 32px;
     height: 32px;
   }
 }
 
-/* 全屏：按钮 40px、间距 14px（宽屏一行七个控件放进 400px 的控制台），播放键是 64px 的圆，带阴影。 */
+/* 全屏：按钮 40px、间距 14px（宽屏一行七个控件放进 400px 的控制台），播放键是全屏档（64px）的 PlayButton。 */
 .large {
   --transport-button: 40px;
   gap: 14px;
 }
-.large button:where(:not(.transport dialog *)) {
+.large button:where(:not(.transport dialog *, .play *)) {
   min-width: 40px;
   height: 40px;
   min-height: 40px;
@@ -224,13 +174,6 @@ input[type="range"] {
   width: 64px;
   height: 64px;
 }
-.large .play button {
-  width: 64px;
-  min-width: 64px;
-  min-height: 64px;
-  height: 64px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
-}
 @media (max-width: 767px) {
   .large {
     --transport-button: 44px;
@@ -238,16 +181,18 @@ input[type="range"] {
     gap: 0;
     width: 100%;
   }
-  .large button:where(:not(.transport dialog *)) {
+  .large button:where(:not(.transport dialog *, .play *)) {
     min-width: 44px;
     height: 44px;
     min-height: 44px;
   }
-  .large .play, .large .play button {
-    width: 68px;
-    min-width: 68px;
-    height: 68px;
-    min-height: 68px;
+  .large .play {
+    width: 64px;
+    height: 64px;
+  }
+
+  .large .play > span {
+    --play-size: 64px;
   }
 }
 

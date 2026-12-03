@@ -1,8 +1,8 @@
-import { ListOrdered, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX, type LucideIcon } from "lucide-react";
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ListOrdered, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { cx } from "../../../shared/lib/class-names";
 import { formatDuration } from "../../../shared/lib/duration";
-import { Button, ModalDialog, VisuallyHidden } from "../../../shared/ui";
+import { AnchoredPopover, Button, PlayButton, VisuallyHidden } from "../../../shared/ui";
 import type { PlayMode } from "../engine/queue";
 import { usePlayer, usePlayerEngine, usePlayerProgress } from "../player-provider";
 import { playModeLabels } from "./player-labels";
@@ -24,12 +24,11 @@ export function TransportControls({ size = "default", leading, trailing }: Trans
   const { engine, snapshot } = usePlayer();
   // 与 togglePlayback 用同一判定：播放区的意图是播放时按下去是暂停，按钮就写“暂停”。
   const active = snapshot.zone?.intent === "play";
-  const playSize = size === "large" ? 26 : 18;
   const hideNarrow = compact ? styles.desktop : undefined;
   return <div className={cx(styles.transport, compact && styles.compact, size === "large" && styles.large)}>
     {leading === undefined ? null : <span className={cx(styles.slot, hideNarrow)}>{leading}</span>}
     <span className={hideNarrow}><Button variant="icon" label="上一首" icon={<SkipBack size={18} />} disabled={snapshot.current === null} onClick={() => engine.previous()} /></span>
-    <span className={styles.play}><Button variant="icon" label={active ? "暂停" : "播放"} icon={active ? <Pause size={playSize} /> : <Play size={playSize} />} disabled={snapshot.current === null} onClick={() => engine.togglePlayback()} /></span>
+    <span className={styles.play}><PlayButton size={size === "large" ? "stage" : "bar"} tone="ink" playing={active} label={active ? "暂停" : "播放"} disabled={snapshot.current === null} onClick={() => engine.togglePlayback()} /></span>
     <Button variant="icon" label="下一首" icon={<SkipForward size={18} />} disabled={!snapshot.hasNext} onClick={() => engine.next()} />
     {trailing === undefined ? null : <span className={cx(styles.slot, hideNarrow)}>{trailing}</span>}
   </div>;
@@ -109,14 +108,10 @@ function VolumeDialog({ anchor, onClose }: { anchor: DOMRect | null; onClose: ()
   const { engine, snapshot } = usePlayer();
   const titleId = useId();
   const sliderRef = useRef<HTMLInputElement>(null);
-  const position = anchor === null ? undefined : ({ "--anchor-x": `${anchor.left + anchor.width / 2}px`, "--anchor-top": `${anchor.top}px`, "--anchor-bottom": `${anchor.bottom}px` } as CSSProperties);
-  const below = anchor !== null && anchor.top < window.innerHeight / 2;
   const percent = `${Math.round(snapshot.volume * 100)}%`;
-  return <ModalDialog open={anchor !== null} titleId={titleId} onRequestClose={onClose} closeOnBackdrop initialFocus={sliderRef} className={styles.volumeDialog}>
-    <div className={styles.volumeCard} style={position} data-below={below ? "" : undefined}>
-      <h2 id={titleId} className={styles.volumeValue}><VisuallyHidden>音量 </VisuallyHidden>{snapshot.muted ? "静音" : percent}</h2>
-      <input ref={sliderRef} type="range" className={styles.volumeSlider} aria-label={snapshot.zone?.group == null ? "播放器音量" : "组音量"} aria-valuetext={percent} min={0} max={1} step={0.01} value={snapshot.volume} onChange={(event) => engine.setVolume(Number(event.target.value))} />
-      <Button variant="icon" label={snapshot.muted ? "取消静音" : "静音"} aria-pressed={snapshot.muted} icon={snapshot.muted ? <VolumeX size={16} /> : <Volume2 size={16} />} onClick={() => engine.setMuted(!snapshot.muted)} />
-    </div>
-  </ModalDialog>;
+  return <AnchoredPopover anchor={anchor} titleId={titleId} onClose={onClose} width={56} sheet={false} initialFocus={sliderRef} className={styles.volumeCard}>
+    <h2 id={titleId} className={styles.volumeValue}><VisuallyHidden>音量 </VisuallyHidden>{snapshot.muted ? "静音" : percent}</h2>
+    <input ref={sliderRef} type="range" className={styles.volumeSlider} aria-label={snapshot.zone?.group == null ? "播放器音量" : "组音量"} aria-valuetext={percent} min={0} max={1} step={0.01} value={snapshot.volume} onChange={(event) => engine.setVolume(Number(event.target.value))} />
+    <Button variant="icon" label={snapshot.muted ? "取消静音" : "静音"} aria-pressed={snapshot.muted} icon={snapshot.muted ? <VolumeX size={16} /> : <Volume2 size={16} />} onClick={() => engine.setMuted(!snapshot.muted)} />
+  </AnchoredPopover>;
 }

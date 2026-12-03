@@ -13,9 +13,11 @@
   font-size: var(--fs-13);
   color: var(--text-secondary);
 }
+/* 一句话的空状态：13px 次要色。 */
 .empty {
   padding: var(--space-8) 0;
   color: var(--text-secondary);
+  font-size: var(--fs-13);
 }
 .list {
   display: grid;
@@ -51,19 +53,11 @@
 .item:active {
   background: var(--color-pressed);
 }
+/* 缩略图（PlayerArtwork thumb，40px）。 */
 .art {
   display: block;
-  width: 44px;
-  height: 44px;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-}
-.art > div {
-  padding: 0;
-  border: 0;
-}
-.art img {
-  object-fit: cover;
+  width: 40px;
+  height: 40px;
 }
 .text {
   display: grid;

@@ -1,6 +1,6 @@
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useId, useState } from "react";
-import { Button, ModalDialog, QueryFailure, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogHeader, ModalDialog, QueryFailure, TextField } from "../../../shared/ui";
 import opraLogo from "../../../assets/opra/opra-logo.png";
 import type { PeqDocument } from "./document";
 import { useOpraProduct, useOpraSearch } from "./hooks";
@@ -73,15 +73,12 @@ function OpraBrowser({ onApply }: { onApply: (peq: PeqDocument) => void }) {
 export function OpraDialog({ open, onApply, onClose }: { open: boolean; onApply: (peq: PeqDocument) => void; onClose: () => void }) {
   const titleId = useId();
   return (
-    <ModalDialog open={open} titleId={titleId} className={styles.subDialog} onRequestClose={onClose} closeOnBackdrop>
-      <div className={styles.panel}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>耳机校正</h2>
-          <div className={styles.toolbar}><Button variant="icon" icon={<X size={18} />} label="关闭" onClick={onClose} /></div>
-        </div>
+    <ModalDialog open={open} titleId={titleId} size="md" onRequestClose={onClose} closeOnBackdrop>
+      <DialogHeader titleId={titleId} title="耳机校正" onClose={onClose} />
+      <DialogBody>
         <OpraBrowser onApply={onApply} />
         <OpraAttribution />
-      </div>
+      </DialogBody>
     </ModalDialog>
   );
 }

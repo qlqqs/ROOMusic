@@ -1,8 +1,8 @@
 import { ArrowRightLeft, AudioWaveform, Group, MonitorSpeaker, Pencil, Speaker, Trash2, Unlink, X } from "lucide-react";
-import { useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { cx } from "../../../shared/lib/class-names";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog, StatusTag, TextField } from "../../../shared/ui";
+import { AnchoredPopover, Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, StatusTag, TextField } from "../../../shared/ui";
 import { usePlayer, usePlayerSelector } from "../player-provider";
 import type { PlaybackDeviceRow } from "../zones/controller";
 import { UPNP_SAMPLE_RATES } from "../zones/model";
@@ -47,11 +47,9 @@ export function DeviceButton({ className }: { className?: string | undefined }) 
  */
 function DeviceDialog({ anchor, onClose }: { anchor: DOMRect | null; onClose: () => void }) {
   const titleId = useId();
-  const position = anchor === null ? undefined : ({ "--anchor-x": `${anchor.left + anchor.width / 2}px`, "--anchor-top": `${anchor.top}px`, "--anchor-bottom": `${anchor.bottom}px` } as CSSProperties);
-  const below = anchor !== null && anchor.top < window.innerHeight / 2;
-  return <ModalDialog open={anchor !== null} titleId={titleId} onRequestClose={onClose} closeOnBackdrop className={styles.dialog}>
-    <div className={styles.content} style={position} data-below={below ? "" : undefined}><DeviceList titleId={titleId} onClose={onClose} /></div>
-  </ModalDialog>;
+  return <AnchoredPopover anchor={anchor} titleId={titleId} onClose={onClose} width={340}>
+    <div className={styles.content}><DeviceList titleId={titleId} onClose={onClose} /></div>
+  </AnchoredPopover>;
 }
 
 function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void }) {
@@ -188,7 +186,7 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
 
 function RenameDialog({ row, onClose }: { row: PlaybackDeviceRow | null; onClose: () => void }) {
   const titleId = useId();
-  return <ModalDialog open={row !== null} titleId={titleId} onRequestClose={onClose} className={styles.renameDialog}>
+  return <ModalDialog open={row !== null} titleId={titleId} onRequestClose={onClose} size="sm">
     {row === null ? null : <RenameForm key={row.device.deviceId} row={row} titleId={titleId} onClose={onClose} />}
   </ModalDialog>;
 }
@@ -213,14 +211,16 @@ function RenameForm({ row, titleId, onClose }: { row: PlaybackDeviceRow; titleId
       setPending(false);
     });
   }
-  return <form className={styles.renameForm} onSubmit={submit}>
-    <h2 id={titleId} className={styles.title}>改名</h2>
-    <TextField label="设备名称" value={name} maxLength={MAX_NAME_LENGTH} autoFocus onChange={(event) => setName(event.target.value)} />
-    {error === null ? null : <FailureNotice error={error} />}
-    <div className={styles.formActions}>
+  return <form onSubmit={submit}>
+    <DialogHeader titleId={titleId} title="改名" onClose={onClose} closeDisabled={pending} />
+    <DialogBody>
+      <TextField label="设备名称" value={name} maxLength={MAX_NAME_LENGTH} autoFocus onChange={(event) => setName(event.target.value)} />
+      {error === null ? null : <FailureNotice error={error} />}
+    </DialogBody>
+    <DialogFooter>
       <Button onClick={onClose} disabled={pending}>取消</Button>
       <Button type="submit" variant="primary" busy={pending} disabled={trimmed === ""}>保存</Button>
-    </div>
+    </DialogFooter>
   </form>;
 }
 

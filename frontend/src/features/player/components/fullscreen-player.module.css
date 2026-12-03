@@ -1,19 +1,6 @@
 /* 全屏固定深色：对话框带 data-theme="dark"（见 tokens.css），里面的歌词、控件、抽屉、弹层与渲染到对话框里的提示、菜单都用深色变量。 */
-dialog.dialog {
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-dialog.dialog::backdrop {
-  background: transparent;
+.dialog {
+  composes: dialog from "../../../shared/ui/fullscreen-dialog.module.css";
 }
 
 /* 叠在模糊封面上：次要文字、分隔线与悬停底比普通深色页面更亮一些。 */
@@ -24,8 +11,8 @@ dialog.dialog::backdrop {
   --color-pressed: rgb(255 255 255 / 14%);
   --color-selected: color-mix(in srgb, var(--color-accent) 14%, transparent);
   --wave-height: 28px;
-  /* 信号路径弹层在深色面上的底色。 */
-  --signal-card-bg: var(--color-surface);
+  /* 锚点弹出层（信号路径、音量、设备）在深色面上的底色。 */
+  --popover-card-bg: var(--color-surface);
   position: relative;
   height: 100%;
   overflow: hidden;
@@ -219,6 +206,7 @@ dialog.dialog::backdrop {
   overflow: hidden;
   border-radius: 50%;
 }
+/* 唱片中心的标签是圆形的：封面按圆形铺满是唱片本来的样子，这是“封面不裁切”的唯一例外。 */
 .label > div {
   padding: 0;
   border: 0;
@@ -368,15 +356,6 @@ dialog.dialog::backdrop {
     display: block;
     width: 52px;
     height: 52px;
-    overflow: hidden;
-    border-radius: var(--radius-md);
-  }
-  .miniArt > div {
-    padding: 0;
-    border: 0;
-  }
-  .miniArt img {
-    object-fit: cover;
   }
   .miniText {
     min-width: 0;

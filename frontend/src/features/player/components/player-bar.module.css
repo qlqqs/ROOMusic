@@ -39,8 +39,8 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgb(0 0 0 / 40%);
-  color: white;
+  background: var(--on-media-scrim);
+  color: var(--on-media-text);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease-out);

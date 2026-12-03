@@ -1,7 +1,7 @@
 import { ArrowDownToLine, ArrowLeftRight, AudioWaveform, Binary, FileAudio, Grip, Merge, MonitorSpeaker, SlidersHorizontal, SlidersVertical, Waves, X, Zap, type LucideIcon } from "lucide-react";
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState } from "react";
 import { dsdRateName } from "../../../shared/lib/dsd";
-import { Button, ModalDialog, StatusTag, useTooltip, VisuallyHidden } from "../../../shared/ui";
+import { AnchoredPopover, Button, StatusTag, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import { useTrackAnalysis } from "../hooks/use-track-analysis";
 import { usePlayerSelector } from "../player-provider";
 import type { Signal, SignalQuality, SignalStep } from "../zones/model";
@@ -159,10 +159,8 @@ function SignalPathDialog({ signal, anchor, onClose }: { signal: Signal; anchor:
   const subtitle = [sourceText, deviceName].filter((part) => part !== null).join(" → ");
   const worst = worstIndex(signal);
   const QualityIcon = qualityIcons[signal.quality];
-  const position = anchor === null ? undefined : ({ "--anchor-x": `${anchor.left + anchor.width / 2}px`, "--anchor-top": `${anchor.top}px`, "--anchor-bottom": `${anchor.bottom}px` } as CSSProperties);
-  const below = anchor !== null && anchor.top < window.innerHeight / 2;
-  return <ModalDialog open={anchor !== null} titleId={titleId} onRequestClose={onClose} closeOnBackdrop className={styles.dialog}>
-    <div className={styles.content} style={position} data-quality={signal.quality} data-below={below ? "" : undefined}>
+  return <AnchoredPopover anchor={anchor} titleId={titleId} onClose={onClose} width={340}>
+    <div className={styles.content} data-quality={signal.quality}>
       <div className={styles.header}>
         <span className={styles.badge} aria-hidden="true"><QualityIcon size={20} /></span>
         <div className={styles.heading}>
@@ -193,5 +191,5 @@ function SignalPathDialog({ signal, anchor, onClose }: { signal: Signal; anchor:
         {measurements.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>}
     </div>
-  </ModalDialog>;
+  </AnchoredPopover>;
 }

@@ -1,6 +1,6 @@
 import { Check, Pencil, Trash2, X } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog, QueryFailure } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogHeader, FailureNotice, Input, ModalDialog, QueryFailure } from "../../../shared/ui";
 import type { PeqPreset } from "./api";
 import type { PeqDocument } from "./document";
 import { usePeqPresetActions, usePeqPresets } from "./hooks";
@@ -30,7 +30,7 @@ function PresetRow({ preset, onApply, onDelete }: { preset: PeqPreset; onApply: 
     return (
       <li className={styles.presetRow}>
         <form className={styles.rename} onSubmit={submit}>
-          <input className={styles.input} aria-label="预设名称" value={editing} maxLength={64} autoFocus onChange={(event) => setEditing(event.target.value)} />
+          <Input compact aria-label="预设名称" value={editing} maxLength={64} autoFocus onChange={(event) => setEditing(event.target.value)} />
           <Button variant="icon" type="submit" icon={<Check size={16} />} label="保存名称" busy={rename.isPending} />
           <Button variant="icon" icon={<X size={16} />} label="取消" onClick={() => setEditing(null)} />
         </form>
@@ -52,14 +52,11 @@ function PresetRow({ preset, onApply, onDelete }: { preset: PeqPreset; onApply: 
 export function PeqPresetsDialog({ open, current, onApply, onClose }: { open: boolean; current: PeqDocument; onApply: (peq: PeqDocument) => void; onClose: () => void }) {
   const titleId = useId();
   return (
-    <ModalDialog open={open} titleId={titleId} className={styles.subDialog} onRequestClose={onClose}>
-      <div className={styles.panel}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>预设</h2>
-          <div className={styles.toolbar}><Button variant="icon" icon={<X size={18} />} label="关闭" onClick={onClose} /></div>
-        </div>
+    <ModalDialog open={open} titleId={titleId} size="md" onRequestClose={onClose}>
+      <DialogHeader titleId={titleId} title="预设" onClose={onClose} />
+      <DialogBody>
         <PresetsBody current={current} onApply={onApply} />
-      </div>
+      </DialogBody>
     </ModalDialog>
   );
 }
@@ -89,7 +86,7 @@ function PresetsBody({ current, onApply }: { current: PeqDocument; onApply: (peq
         ))}
       </ul>
       <form className={styles.rename} onSubmit={save}>
-        <input className={styles.input} aria-label="新预设名称" placeholder="存为预设" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
+        <Input compact aria-label="新预设名称" placeholder="存为预设" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
         <Button type="submit" busy={create.isPending} disabled={presetName(name) === null}>保存</Button>
       </form>
       {create.isError ? <FailureNotice error={create.error} context="write" messages={presetMessages} /> : null}

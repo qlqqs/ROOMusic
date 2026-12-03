@@ -193,7 +193,7 @@ function NarrowLayout({ track, titleId, collapse, queue, renderCurrentTrackActio
       </div>
       : <div className={`${styles.view} ${styles.lyricsView}`}>
         <div className={styles.miniHead}>
-          <span className={styles.miniArt}><PlayerArtwork track={track} /></span>
+          <span className={styles.miniArt}><PlayerArtwork track={track} variant="thumb" /></span>
           <div className={styles.miniText}><h2 id={titleId} className={styles.miniTitle} title={track.title}>{track.title}</h2><p className={styles.meta}><ArtistNames text={track.artist} refs={track.artistRefs ?? noRefs} /></p></div>
           {actions}
         </div>

@@ -75,7 +75,7 @@ function QueueRow({ entry, index, count, current, secondary, playing, removing, 
     { id: "remove", label: "移除", icon: <Trash2 size={16} />, danger: true, onSelect: onRemove },
   ];
   const body = <>
-    <span className={styles.art} aria-hidden="true"><PlayerArtwork track={entry.track} />{current ? <PlayingBars playing={playing} /> : null}</span>
+    <span className={styles.art} aria-hidden="true"><PlayerArtwork track={entry.track} variant="thumb" />{current ? <PlayingBars playing={playing} /> : null}</span>
     <span className={styles.text}>
       <span className={styles.title} title={title}>{title}</span>
       <span className={styles.secondary} title={secondary}>{secondary}</span>

@@ -1,6 +1,6 @@
-import { BookmarkCheck, ClipboardPaste, Headphones, Plus, Trash2, X } from "lucide-react";
+import { BookmarkCheck, ClipboardPaste, Headphones, Plus, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { Button, ModalDialog } from "../../../shared/ui";
+import { Button, DialogBody, DialogHeader, ModalDialog } from "../../../shared/ui";
 import { useSettingsTarget } from "../components/settings-target";
 import { bandHasGain, bandHasSlope, newBand, peqBandTypes, peqLimits, peqSlopes, PEQ_MAX_BANDS, samePeq, sourceLabel, withType, type PeqBand, type PeqBandType, type PeqChannels, type PeqDocument } from "./document";
 import { usePeqResponse } from "./hooks";
@@ -51,6 +51,7 @@ function NumberInput({ label, value, range, step, unit, onPreview, onCommit }: {
   return (
     <span className={styles.number}>
       <input
+        className={styles.numberInput}
         type="number"
         inputMode="decimal"
         aria-label={label}
@@ -140,23 +141,30 @@ function PeqEditorBody({ titleId, onClose }: { titleId: string; onClose: () => v
   };
   const label = sourceLabel(draft.source);
   return (
-    <div className={styles.editor}>
-      <div className={styles.header}>
-        <div className={styles.heading}>
-          <h2 id={titleId} className={styles.title}>参数均衡</h2>
-          {label === null ? null : (
-            <p className={styles.source}>
-              {draft.source?.kind === "opra" && draft.source.link !== "" ? <>{draft.source.product} · <a href={draft.source.link} target="_blank" rel="noreferrer">{draft.source.author}</a></> : label}
-            </p>
-          )}
-        </div>
-        <div className={styles.toolbar}>
-          <Button variant="icon" icon={<Headphones size={18} />} label="耳机校正" onClick={() => setPanel("opra")} />
-          <Button variant="icon" icon={<ClipboardPaste size={18} />} label="粘贴导入" onClick={() => setPanel("import")} />
-          <Button variant="icon" icon={<BookmarkCheck size={18} />} label="预设" onClick={() => setPanel("presets")} />
-          <Button variant="icon" icon={<X size={18} />} label="关闭" onClick={onClose} />
-        </div>
-      </div>
+    <>
+      <DialogHeader
+        titleId={titleId}
+        title="参数均衡"
+        description={
+          label === null ? undefined : draft.source?.kind === "opra" && draft.source.link !== "" ? (
+            <>
+              {draft.source.product} · <a href={draft.source.link} target="_blank" rel="noreferrer">{draft.source.author}</a>
+            </>
+          ) : (
+            label
+          )
+        }
+        actions={
+          <>
+            <Button variant="icon" icon={<Headphones size={18} />} label="耳机校正" onClick={() => setPanel("opra")} />
+            <Button variant="icon" icon={<ClipboardPaste size={18} />} label="粘贴导入" onClick={() => setPanel("import")} />
+            <Button variant="icon" icon={<BookmarkCheck size={18} />} label="预设" onClick={() => setPanel("presets")} />
+          </>
+        }
+        onClose={onClose}
+      />
+      <DialogBody>
+      <div className={styles.editor}>
       <label className={styles.preamp}>
         <span className={styles.label}>前级增益</span>
         <NumberInput label="前级增益" value={draft.preampDb} range={peqLimits.preampDb} step={0.1} unit="dB" onPreview={(preampDb) => change({ ...draft, preampDb }, false)} onCommit={(preampDb) => change({ ...draft, preampDb }, true)} />
@@ -171,7 +179,9 @@ function PeqEditorBody({ titleId, onClose }: { titleId: string; onClose: () => v
       <OpraDialog open={panel === "opra"} onApply={apply} onClose={() => setPanel(null)} />
       <PeqImportDialog open={panel === "import"} onApply={apply} onClose={() => setPanel(null)} />
       <PeqPresetsDialog open={panel === "presets"} current={draft} onApply={apply} onClose={() => setPanel(null)} />
-    </div>
+      </div>
+      </DialogBody>
+    </>
   );
 }
 

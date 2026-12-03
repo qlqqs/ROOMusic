@@ -78,6 +78,8 @@ type DialogHeaderProps = {
   title: ReactNode;
   /** 标题下一行说明（影响范围、来源）。 */
   description?: ReactNode;
+  /** 关闭按钮左边的图标按钮（编辑器的工具）。 */
+  actions?: ReactNode;
   /** 给了就在右上角放关闭按钮（读屏名“关闭”）；确认框不给，只留“取消”。 */
   onClose?: () => void;
   /** 提交中等不能关闭的时候。 */
@@ -89,16 +91,17 @@ type DialogHeaderProps = {
 };
 
 /** 对话框标题区：标题、可选说明与右上角的关闭按钮。 */
-export function DialogHeader({ titleId, title, description, onClose, closeDisabled = false, headingRef, sticky = false }: DialogHeaderProps) {
+export function DialogHeader({ titleId, title, description, actions, onClose, closeDisabled = false, headingRef, sticky = false }: DialogHeaderProps) {
   return (
     <div className={styles.header} data-sticky={sticky ? "" : undefined}>
       <h2 id={titleId} ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1} className={styles.title}>
         {title}
       </h2>
       {description === undefined ? null : <div className={styles.description}>{description}</div>}
-      {onClose === undefined ? null : (
-        <span className={styles.close}>
-          <Button variant="icon" icon={<X size={18} />} label="关闭" disabled={closeDisabled} onClick={onClose} />
+      {onClose === undefined && actions === undefined ? null : (
+        <span className={styles.tools}>
+          {actions}
+          {onClose === undefined ? null : <Button variant="icon" icon={<X size={18} />} label="关闭" disabled={closeDisabled} onClick={onClose} />}
         </span>
       )}
     </div>

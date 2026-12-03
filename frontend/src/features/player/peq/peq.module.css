@@ -1,54 +1,24 @@
 /* PEQ 编辑面板与它的三个子面板（耳机校正、粘贴导入、预设）。 */
+/* PEQ 编辑面板（曲线与频段表需要比 lg 档宽，单独定 760px）；三个子面板用对话框的 md 档。标题区、正文与按钮栏见 shared/ui 的对话框部件。 */
 .dialog {
   width: min(760px, calc(100vw - 2 * var(--space-4)));
 }
-.subDialog {
-  width: min(520px, calc(100vw - 2 * var(--space-4)));
-}
 
-.editor, .panel {
+.editor {
   display: grid;
   gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-4);
 }
-.panel {
-  gap: var(--space-3);
-}
+
 .panelBody {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.heading {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.title {
-  font-size: var(--fs-16);
-}
-.source {
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  overflow-wrap: anywhere;
-}
-.source a, .eqText a, .attribution a {
+.eqText a, .attribution a {
   color: var(--text-accent);
 }
-.toolbar {
-  display: flex;
-  flex-shrink: 0;
-  gap: var(--space-1);
-}
-
 .label {
   font-size: var(--fs-13);
   font-weight: 600;
@@ -70,32 +40,16 @@
   align-items: center;
   gap: var(--space-1);
 }
-.number input, .input {
-  min-height: var(--control-height);
-  padding: 4px 6px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--fs-13);
-}
-.number input {
+/* 数字框：输入框外观（shared/ui/input.module.css 的小号），定宽。 */
+.numberInput {
+  composes: input compact from "../../../shared/ui/input.module.css";
   width: 9ch;
   font-variant-numeric: tabular-nums;
-}
-.input {
-  min-width: 0;
-  flex: 1;
 }
 .unit {
   min-width: 2.5ch;
   color: var(--text-secondary);
   font-size: var(--fs-12);
-}
-.number input:focus-visible, .input:focus-visible {
-  border-color: var(--color-accent-700);
-  outline-offset: 0;
 }
 
 /* 频响曲线：网格只有三条频率线、±半量程与 0 dB。 */
@@ -258,22 +212,13 @@
   margin-left: var(--space-1);
 }
 
+/* 粘贴的参数：输入框外观的多行档，等宽字。 */
 .textarea {
-  width: 100%;
+  composes: input multiline from "../../../shared/ui/input.module.css";
   min-height: 160px;
   padding: var(--space-2);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--fs-12);
-  resize: vertical;
-}
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
 }
 
 .presetRow {
@@ -290,6 +235,7 @@
 }
 .rename {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--space-2);
   width: 100%;

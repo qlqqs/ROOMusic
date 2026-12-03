@@ -138,7 +138,7 @@ function DspOrder({ disabled }: { disabled: boolean }) {
     <SettingRow label="处理顺序" plainLabel>
       {(ids) => <>
         <ol role="list" className={styles.chain} aria-labelledby={ids.labelId}>
-          {order.map((step) => <li key={step}><span className={styles.node}>{step}</span></li>)}
+          {order.map((step) => <li key={step}><span className={styles.node} data-tone="neutral">{step}</span></li>)}
         </ol>
         <Button disabled={disabled} onClick={() => target.set({ convolution: { ...convolution, beforePeq: !convolution.beforePeq } })}><span>对调<VisuallyHidden>处理顺序</VisuallyHidden></span></Button>
       </>}

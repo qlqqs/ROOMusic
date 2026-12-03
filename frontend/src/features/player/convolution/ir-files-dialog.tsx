@@ -1,7 +1,7 @@
 import { Check, Pencil, Trash2, Upload, X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { failureOf } from "../../../shared/api";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog, QueryFailure } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogHeader, FailureNotice, Input, Meter, ModalDialog, QueryFailure } from "../../../shared/ui";
 import { useSettingsTarget } from "../components/settings-target";
 import { IR_ACCEPT, type IrFile } from "./api";
 import { useIrFileActions, useIrFiles } from "./hooks";
@@ -47,7 +47,7 @@ function IrRow({ file, onDelete }: { file: IrFile; onDelete: () => void }) {
     return (
       <li className={styles.row}>
         <form className={styles.inline} onSubmit={submit}>
-          <input className={styles.input} aria-label="IR 名称" value={editing} maxLength={64} autoFocus onChange={(event) => setEditing(event.target.value)} />
+          <Input compact aria-label="IR 名称" value={editing} maxLength={64} autoFocus onChange={(event) => setEditing(event.target.value)} />
           <Button variant="icon" type="submit" icon={<Check size={16} />} label="保存名称" busy={rename.isPending} />
           <Button variant="icon" icon={<X size={16} />} label="取消" onClick={() => setEditing(null)} />
         </form>
@@ -90,7 +90,7 @@ function IrFilesBody() {
       {upload.isPending ? (
         <div className={styles.progress}>
           <span className={styles.name}>{uploading}</span>
-          <progress max={1} value={progress} aria-label="上传进度" />
+          <span className={styles.bar}><Meter label="上传进度" value={progress} max={1} /></span>
           <span className={styles.meta}>{Math.round(progress * 100)}%</span>
           <Button variant="icon" icon={<X size={16} />} label="取消上传" onClick={cancelUpload} />
         </div>
@@ -133,14 +133,9 @@ function IrFilesBody() {
 export function IrFilesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const titleId = useId();
   return (
-    <ModalDialog open={open} titleId={titleId} className={styles.dialog} onRequestClose={onClose}>
-      <div className={styles.panel}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>IR 文件</h2>
-          <Button variant="icon" icon={<X size={18} />} label="关闭" onClick={onClose} />
-        </div>
-        {open ? <IrFilesBody /> : null}
-      </div>
+    <ModalDialog open={open} titleId={titleId} size="md" onRequestClose={onClose}>
+      <DialogHeader titleId={titleId} title="IR 文件" onClose={onClose} />
+      <DialogBody>{open ? <IrFilesBody /> : null}</DialogBody>
     </ModalDialog>
   );
 }

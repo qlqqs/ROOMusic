@@ -12,9 +12,3 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.inline button {
-  flex: 0 0 auto;
-  min-height: 24px;
-  height: 24px;
-  min-width: 24px;
-}

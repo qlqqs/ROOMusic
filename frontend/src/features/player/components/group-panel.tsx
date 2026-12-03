@@ -1,7 +1,7 @@
-import { AudioLines, Clock, Crown, LoaderCircle, Lock, Plus, Timer, Unlink, Unplug, Volume1, VolumeX, WifiOff, X, type LucideIcon } from "lucide-react";
+import { AudioLines, Clock, Crown, LoaderCircle, Lock, Plus, Timer, Unlink, Unplug, Volume1, VolumeX, WifiOff, type LucideIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog, useTooltip } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogHeader, FailureNotice, ModalDialog, useTooltip } from "../../../shared/ui";
 import { usePlayer } from "../player-provider";
 import type { PlaybackDeviceRow } from "../zones/controller";
 import type { Device, GroupMemberState } from "../zones/model";
@@ -24,7 +24,7 @@ const stateIcons: Record<GroupMemberState, LucideIcon> = { active: AudioLines, j
 /** 编组面板：leaderDeviceId 是主设备；为 null 时关闭。 */
 export function GroupDialog({ leaderDeviceId, onClose }: { leaderDeviceId: string | null; onClose: () => void }) {
   const titleId = useId();
-  return <ModalDialog open={leaderDeviceId !== null} titleId={titleId} onRequestClose={onClose} className={styles.dialog}>
+  return <ModalDialog open={leaderDeviceId !== null} titleId={titleId} onRequestClose={onClose} size="sm" className={styles.dialog}>
     {leaderDeviceId === null ? null : <GroupPanel leaderDeviceId={leaderDeviceId} titleId={titleId} onClose={onClose} />}
   </ModalDialog>;
 }
@@ -84,11 +84,9 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
     engine.removeGroupMember(zone.zoneId, deviceId).catch(setError).finally(() => setPending(null));
   }
 
-  return <div className={styles.panel}>
-    <div className={styles.header}>
-      <h2 id={titleId} className={styles.title}>编组{leader === undefined ? "" : `：${leader.device.name}`}</h2>
-      <Button variant="icon" icon={<X size={16} />} label="关闭" onClick={onClose} />
-    </div>
+  return <>
+    <DialogHeader titleId={titleId} title={`编组${leader === undefined ? "" : `：${leader.device.name}`}`} onClose={onClose} />
+    <DialogBody>
     {error === null ? null : <FailureNotice error={error} messages={failureMessages} />}
     {leader === undefined ? <p className={styles.note}>此设备已不可用。</p> : <>
       <section className={styles.section} aria-labelledby={`${titleId}-members`}>
@@ -125,7 +123,8 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
       onCancel={() => setTakeover(null)}
       onConfirm={confirmTakeover}
     ><p>{takeover?.who}接管后对方的播放会暂停。</p></ConfirmDialog>
-  </div>;
+    </DialogBody>
+  </>;
 }
 
 /** 组内的一台：主设备标皇冠，成员标状态；看不到的成员（例如被收回授权）只剩移出按钮。 */

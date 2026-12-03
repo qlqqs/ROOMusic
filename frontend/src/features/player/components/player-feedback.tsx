@@ -47,6 +47,6 @@ export function PlayerFaultInline({ showStatus = false, className }: { showStatu
   if (text === null) return null;
   return <p className={`${styles.inline} ${className ?? ""}`}>
     <span className={styles.text}>{text}</span>
-    {retryable ? <Button variant="icon" icon={<RotateCcw size={16} />} label="重试播放" onClick={() => engine.retry()} /> : null}
+    {retryable ? <Button variant="icon" size="sm" icon={<RotateCcw size={16} />} label="重试播放" onClick={() => engine.retry()} /> : null}
   </p>;
 }

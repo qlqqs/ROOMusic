@@ -25,7 +25,7 @@ export function UpNextList() {
         const failure = snapshot.failures[entry.entryId];
         return <li key={entry.entryId}>
           <button type="button" className={styles.item} aria-label={`播放《${entry.track.title}》`} onClick={() => engine.playEntry(entry.entryId)}>
-            <span className={styles.art} aria-hidden="true"><PlayerArtwork track={entry.track} /></span>
+            <span className={styles.art} aria-hidden="true"><PlayerArtwork track={entry.track} variant="thumb" /></span>
             <span className={styles.text}>
               <span className={styles.title}>{entry.track.title}</span>
               <span className={styles.secondary}>{failure === undefined ? entry.track.artist : failureLabels[failure]}</span>

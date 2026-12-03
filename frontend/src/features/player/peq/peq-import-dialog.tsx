@@ -1,7 +1,6 @@
-import { X } from "lucide-react";
 import { useId, useState } from "react";
 import { failureOf } from "../../../shared/api";
-import { Button, FailureNotice, ModalDialog } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog } from "../../../shared/ui";
 import type { PeqDocument } from "./document";
 import { usePeqImport, usePeqResponse } from "./hooks";
 import { PeqCurve } from "./peq-curve";
@@ -22,13 +21,9 @@ export function PeqImportDialog({ open, onApply, onClose }: { open: boolean; onA
   const empty = failure?.kind === "http" && failure.code === "peq_import_empty";
   const result = text.trim() === "" ? undefined : parsed.data;
   return (
-    <ModalDialog open={open} titleId={titleId} className={styles.subDialog} onRequestClose={onClose}>
-      <div className={styles.panel}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>粘贴导入</h2>
-          <div className={styles.toolbar}><Button variant="icon" icon={<X size={18} />} label="关闭" onClick={onClose} /></div>
-        </div>
-        <div className={styles.panelBody}>
+    <ModalDialog open={open} titleId={titleId} size="md" onRequestClose={onClose}>
+      <DialogHeader titleId={titleId} title="粘贴导入" onClose={onClose} />
+      <DialogBody>
           <label htmlFor={textId} className={styles.label}>参数</label>
           <textarea id={textId} className={styles.textarea} rows={8} spellCheck={false} placeholder={"Preamp: -6.2 dB\nFilter 1: ON PK Fc 105 Hz Gain 6.5 dB Q 0.70"} value={text} onChange={(event) => setText(event.target.value)} />
           {text.trim() !== "" && empty ? <p className={styles.meta}>无法识别滤波器</p> : null}
@@ -41,11 +36,10 @@ export function PeqImportDialog({ open, onApply, onClose }: { open: boolean; onA
               </p>
             </>
           )}
-          <div className={styles.actions}>
-            <Button variant="primary" disabled={result === undefined} onClick={() => result !== undefined && onApply(result.peq)}>应用</Button>
-          </div>
-        </div>
-      </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="primary" disabled={result === undefined} onClick={() => result !== undefined && onApply(result.peq)}>应用</Button>
+      </DialogFooter>
     </ModalDialog>
   );
 }

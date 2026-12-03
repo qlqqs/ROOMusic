@@ -121,43 +121,9 @@
   }
 }
 
-/* 对话框铺满视口且透明，弹层在里面按按钮位置摆放；点在弹层外就是点在对话框本身，即关闭。 */
-dialog.dialog {
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-dialog.dialog::backdrop {
-  background: transparent;
-}
+/* 信号路径卡片（AnchoredPopover，宽 340px）里的内容；质量色由 data-quality 决定。 */
 .content {
-  position: absolute;
-  left: clamp(var(--space-2), calc(var(--anchor-x, 50vw) - 170px), calc(100vw - 340px - var(--space-2)));
-  bottom: calc(100dvh - var(--anchor-top, 100dvh) + var(--space-2));
   display: grid;
-  width: 340px;
-  max-height: calc(var(--anchor-top, 100dvh) - 2 * var(--space-4));
-  overflow-y: auto;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-xl);
-  background: var(--signal-card-bg, color-mix(in srgb, var(--color-raised) 55%, var(--color-bg)));
-  color: var(--text-primary);
-  box-shadow: var(--shadow-lg);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-}
-.content[data-below] {
-  top: calc(var(--anchor-bottom) + var(--space-2));
-  bottom: auto;
-  max-height: calc(100dvh - var(--anchor-bottom) - 2 * var(--space-4));
 }
 
 /* 头部：质量徽标、质量词与“来源格式 → 输出设备”、关闭。 */
@@ -255,13 +221,13 @@ dialog.dialog::backdrop {
   height: 22px;
   border: 2px solid var(--signal-color);
   border-radius: 50%;
-  background: var(--signal-card-bg, color-mix(in srgb, var(--color-raised) 55%, var(--color-bg)));
+  background: var(--popover-card-bg, var(--color-bg));
   color: var(--signal-color);
 }
 .node.output {
   border-color: var(--signal-color);
   background: var(--signal-color);
-  color: var(--signal-card-bg, var(--color-bg));
+  color: var(--popover-card-bg, var(--color-bg));
 }
 .step {
   display: grid;
@@ -320,20 +286,3 @@ dialog.dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-/* 窄屏：从底部弹出，铺满宽度。 */
-@media (max-width: 767px) {
-  dialog.dialog::backdrop {
-    background: color-mix(in srgb, var(--color-scrim) 40%, transparent);
-  }
-  .content, .content[data-below] {
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: auto;
-    max-height: 80dvh;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    border-width: 1px 0 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  }
-}

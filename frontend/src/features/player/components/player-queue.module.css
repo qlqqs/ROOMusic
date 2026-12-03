@@ -49,11 +49,12 @@
   min-width: 0;
   padding-inline: var(--space-2);
 }
+/* 分组小标题：12px 次要色常规字重。 */
 .groupTitle {
   padding: var(--space-2) var(--space-2) 0;
-  font-size: var(--fs-13);
-  font-weight: 600;
   color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
 }
 .note, .empty {
   padding: 0 var(--space-2);
@@ -130,26 +131,12 @@
 button.main {
   cursor: pointer;
 }
+/* 缩略图（PlayerArtwork thumb，40px）；正在播放的音柱叠在上面。 */
 .art {
   position: relative;
   display: block;
   width: 40px;
   height: 40px;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-}
-.art > div {
-  padding: 0;
-  border: 0;
-}
-.art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.art svg {
-  width: 20px;
-  height: 20px;
 }
 .text {
   display: grid;
@@ -236,7 +223,7 @@ button.main {
   height: 12px;
   padding: 2px 3px;
   border-radius: var(--radius-tag);
-  background: rgb(0 0 0 / 45%);
+  background: var(--on-media-scrim);
 }
 .bars i {
   width: 2px;
