@@ -1,0 +1,86 @@
+/*
+ * 圆形播放键：按位置五档尺寸（行内 28、播放栏 32、卡片 40、页头 52、全屏 64px），两种色调。
+ * ink：墨色实心，页头与播放栏用；在 data-theme="dark" 的全屏播放器里自动成为浅底深图标。accent：金色实心，叠在卡片封面上用。
+ * 触屏上小档（row、bar）用透明的伪元素把命中区补到控件高度。
+ */
+.root {
+  --play-size: 40px;
+  display: inline-flex;
+  flex: none;
+}
+
+.root > button {
+  position: relative;
+  width: var(--play-size);
+  min-width: var(--play-size);
+  height: var(--play-size);
+  min-height: var(--play-size);
+  padding: 0;
+  border-radius: 50%;
+}
+
+.row {
+  --play-size: 28px;
+}
+
+.bar {
+  --play-size: 32px;
+}
+
+.card {
+  --play-size: 40px;
+}
+
+.page {
+  --play-size: 52px;
+}
+
+.stage {
+  --play-size: 64px;
+}
+
+.card > button,
+.page > button,
+.stage > button {
+  box-shadow: var(--shadow-md);
+}
+
+.ink > button,
+.ink > button:not(:disabled, [aria-disabled="true"]):hover {
+  color: var(--color-bg);
+}
+
+.ink > button {
+  background: var(--color-text);
+}
+
+.ink > button:not(:disabled, [aria-disabled="true"]):is(:hover, :active) {
+  background: var(--color-neutral-800);
+}
+
+.accent > button,
+.accent > button:not(:disabled, [aria-disabled="true"]):hover {
+  color: var(--color-bg);
+}
+
+.accent > button {
+  background: var(--color-accent);
+}
+
+.accent > button:not(:disabled, [aria-disabled="true"]):is(:hover, :active) {
+  background: var(--color-accent-700);
+}
+
+/* 三角形的视觉重心偏左，往右挪一点看起来才居中；暂停图标本来就居中。 */
+.root[data-play] > button > span {
+  margin-inline-start: calc(var(--play-size) * 0.06);
+}
+
+@media (pointer: coarse) {
+  .row > button::after,
+  .bar > button::after {
+    position: absolute;
+    inset: calc((var(--play-size) - var(--control-height)) / 2);
+    content: "";
+  }
+}
