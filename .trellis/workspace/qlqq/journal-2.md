@@ -1353,3 +1353,40 @@ SSE 流内错误帧在未判出类别时按临时错误退避重试，不再落�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 98: 整理模型修正请求加提示缓存键
+<!-- trellis-session: v=2 fp=bb2cbbf887f1bd07 -->
+
+**Date**: 2026-12-03
+**Task**: 整理模型修正请求加提示缓存键
+**Branch**: `main`
+
+### Summary
+
+修正请求在 Responses/Chat 下带固定缓存键 curation-correction，后续消息不改系统提示词，每批记 curation.correction.usage；生产实测后续消息复用首轮约 2.25 万输入 token，不改结构
+
+### Main Changes
+
+- FillTrialRequest.CacheKey；Messages 协议不带键
+- 后续说明移入末条用户消息
+- CorrectionReply.Calls/Cached/CacheWrite 与用量日志
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4e3e4994` | feat(curation): 模型修正请求带提示缓存键并记录缓存命中 |
+
+### Testing
+
+- [OK] 新增 4 个单测；改动包整包单测、依赖门禁通过
+- [OK] 生产 local-9a92ee30 重试 5 个范围：带后续的一批 49531 输入中 22528 命中
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 修 CI 中 TestPostgreSQLFillTrialBatchRecovery/ReadOnlyAndSampling
