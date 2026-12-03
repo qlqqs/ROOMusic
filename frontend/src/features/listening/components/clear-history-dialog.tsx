@@ -20,7 +20,7 @@ export function ClearHistoryDialog({ open, state, onConfirm, onCancel }: ClearHi
       title="清除播放历史？"
       confirmLabel={failed === null ? "清除播放历史" : "重试清除"}
       pending={state.status === "pending"}
-      error={failed === null ? undefined : <FailureNotice error={failed.error} context="write" title={failed.uncertain ? "结果未确认" : "清除失败"} />}
+      error={failed === null ? undefined : <FailureNotice error={failed.error} context="write" title={failed.uncertain ? "无法确认结果" : "无法清除播放历史"} />}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >

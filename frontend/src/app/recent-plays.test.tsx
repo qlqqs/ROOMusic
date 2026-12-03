@@ -216,7 +216,7 @@ describe("概览的“最近播放”", () => {
       const dialog = await screen.findByRole("dialog", { name: "清除播放历史？" });
       await userEvent.click(within(dialog).getByRole("button", { name: "清除播放历史" }));
       expect(await within(dialog).findByRole("alert")).toBeTruthy();
-      expect(within(dialog).getByText("结果未确认")).toBeTruthy();
+      expect(within(dialog).getByText("无法确认结果")).toBeTruthy();
       expect(within(panel).getAllByRole("link")).toHaveLength(2);
 
       await userEvent.click(within(dialog).getByRole("button", { name: "重试清除" }));
