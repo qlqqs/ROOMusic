@@ -248,19 +248,24 @@ it("插件行和预检确认显示清单声明的文件标签", async () => {
   const card = await pluginsCard();
   const label = await within(card).findByText("文件编号：", { exact: true });
   expect(label.parentElement?.textContent).toContain("文件编号：plID");
+  await user.hover(label);
+  expect(await screen.findByText("读取文件中的 plID（m4a），并优先按此编号匹配专辑。")).toBeTruthy();
   await upload(user, card);
   const dialog = within(await screen.findByRole("dialog", { name: "安装插件“iTunes 示例音乐源”？" }));
   expect(dialog.getByText("读取的文件标签")).toBeTruthy();
-  expect(dialog.getByText(/plID（m4a）/)).toBeTruthy();
+  expect(dialog.getByText("plID（m4a）。安装后，会在后台重新读取这些格式的文件。")).toBeTruthy();
+  expect(dialog.getByText(/按文件编号查找专辑/)).toBeTruthy();
 });
 
-it("预检返回 invalid_manifest 时提示清单不合格", async () => {
+it("预检返回 invalid_manifest 时显示清单错误并提示联系插件作者", async () => {
   const { api, user } = setup();
   mockPreview(loadApiSample("plugins/file-id/invalid-manifest"));
   renderApp({ path });
 
   await upload(user, await pluginsCard());
-  expect((await screen.findByRole("alert")).textContent).toContain("清单不合格");
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByText("插件未通过检查")).toBeTruthy();
+  expect(alert.getByText("插件清单无效：文件编号的键、范围或格式无效。请联系插件作者更新插件。")).toBeTruthy();
   expect(screen.queryByText("读取的文件标签")).toBeNull();
   expect(api.requestsTo("POST", base)).toHaveLength(0);
 });

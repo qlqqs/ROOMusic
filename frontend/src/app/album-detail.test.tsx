@@ -963,7 +963,7 @@ describe("专辑详情：外部识别", () => {
     await user.click(await screen.findByText("外部识别"));
     const row = (await screen.findByText("有冲突")).closest("li");
     if (row === null) throw new Error("缺少冲突来源行");
-    expect(within(row).getByText(/按文件里的编号查的/)).toBeTruthy();
+    expect(within(row).getByText(/按文件中的编号查找/)).toBeTruthy();
   });
 
   it("按文件编号匹配的发行摘要显示文件编号标签", async () => {
