@@ -105,8 +105,8 @@ function GroupEntry({ group, onRevert }: { group: OperationGroupDTO; onRevert: (
   const when = formatDateTime(group.created_at);
   const gap = when.indexOf(" ");
   const who = operationOriginLabel(group.origin) ?? group.actor.username;
-  const blocked = item !== null ? notRevertibleReason(item) : group.revertable ? null : (group.not_revertible_reason ?? "不能撤销");
-  const revertLabel = item !== null || group.count === 1 ? `撤销：${title}` : `撤销这批：${title}（${formatCount(group.count)} 条）`;
+  const blocked = item !== null ? notRevertibleReason(item) : group.revertable ? null : (group.not_revertible_reason ?? "无法撤销");
+  const revertLabel = item !== null || group.count === 1 ? `撤销：${title}` : `撤销此批次：${title}（${formatCount(group.count)} 条）`;
   return (
     <li className={styles.entry} data-reverted={item?.reverted_by ? "" : undefined}>
       <span className={styles.time}>
@@ -137,7 +137,7 @@ function GroupEntry({ group, onRevert }: { group: OperationGroupDTO; onRevert: (
           variant="icon"
           icon={<Undo2 size={16} />}
           label={revertLabel}
-          tooltip={blocked === null ? revertLabel : `不能撤销：${blocked}`}
+          tooltip={blocked === null ? revertLabel : `无法撤销：${blocked}`}
           disabled={blocked !== null}
           onClick={() => onRevert(item !== null ? { kind: "item", item } : { kind: "batch", group })}
         />
@@ -153,7 +153,7 @@ function GroupEntry({ group, onRevert }: { group: OperationGroupDTO; onRevert: (
 function HistoryBody({ releaseId, groupId, onRevert }: { releaseId: string; groupId: string; onRevert: (request: RevertRequest) => void }) {
   const groups = useOperationGroups(releaseId, groupId);
   return (
-    <QueryContent query={groups} loading={<Skeleton label="正在加载修改记录" lines={3} />}>
+    <QueryContent query={groups} loading={<Skeleton label="正在加载修改记录…" lines={3} />}>
       {({ items, total }) =>
         total === 0 ? (
           <p>还没有修改记录。</p>
@@ -218,8 +218,8 @@ export function ReleaseHistory({ release, groupId, commands, refresh }: ReleaseH
       <RevertOperationDialog item={revert.target} current={release} commands={commands} onClose={revert.close} />
       <ConfirmDialog
         open={pendingBatch !== null}
-        title={pendingBatch === null ? "" : `撤销「${groupTitle(pendingBatch)}」这一批？`}
-        confirmLabel="撤销这批"
+        title={pendingBatch === null ? "" : `撤销“${groupTitle(pendingBatch)}”此批次？`}
+        confirmLabel="撤销此批次"
         pending={batch.isPending}
         error={batch.isError ? <FailureNotice error={batch.error} context="write" /> : undefined}
         onCancel={() => setPendingBatch(null)}
@@ -228,7 +228,7 @@ export function ReleaseHistory({ release, groupId, commands, refresh }: ReleaseH
           batch.mutate(pendingBatch.batch_id, { onSuccess: () => setPendingBatch(null) });
         }}
       >
-        <p>这张专辑在这一批里的 {formatCount(pendingBatch?.count ?? 0)} 条修改一起撤销，回到修改前；之后又被改过的不动。</p>
+        <p>此专辑在此批次中的 {formatCount(pendingBatch?.count ?? 0)} 条修改将一并撤销，恢复为修改前的状态；之后已被修改的内容保持不变。</p>
       </ConfirmDialog>
     </div>
   );

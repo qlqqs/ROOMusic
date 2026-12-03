@@ -33,7 +33,7 @@ export function AlbumCard({ group, search, renderPlay }: AlbumCardProps) {
         <span className={styles.meta}>{albumMeta(release)}</span>
         {group.release_count > 1 || group.attention_count > 0 ? (
           <span className={styles.tags}>
-            {group.release_count > 1 ? <StatusTag>{group.release_count} 个版本</StatusTag> : null}
+            {group.release_count > 1 ? <StatusTag>{group.release_count} 个发行</StatusTag> : null}
             {group.attention_count > 0 ? (
               <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
                 需要关注

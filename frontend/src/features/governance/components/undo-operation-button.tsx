@@ -20,13 +20,13 @@ export function UndoOperationButton({ operationId }: { operationId: string }) {
     try {
       await revertOperation(operationId, newIdempotencyKey());
       await queryClient.invalidateQueries();
-      toast.replace({ tone: "success", message: "已撤销。" });
+      toast.replace({ tone: "success", message: "已撤销" });
     } catch (error) {
       const failure = failureOf(error);
-      const description = failure === null ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null } : describeFailure(failure, { context: "write", messages: governanceFailureMessages });
+      const description = failure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(failure, { context: "write", messages: governanceFailureMessages });
       toast.replace({
         tone: "error",
-        title: "没有撤销",
+        title: "无法撤销",
         message: description.message,
         requestId: description.requestId,
         action: <Link to="/settings/operations">操作记录</Link>,

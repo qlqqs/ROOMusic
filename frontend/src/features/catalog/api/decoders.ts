@@ -12,7 +12,7 @@ const MAX_EVIDENCE_CANDIDATES = 20;
 const MAX_EVIDENCE_SOURCE_REFS = 100;
 const MAX_EVIDENCE_TEXT = 500; // 证据里的值、候选、原因码与来源引用，后端按 500 字节截断
 const MAX_MERGED_RELEASES = 256; // 并入一个发行的其他发行；每个至少一碟，不会超过发行的碟数上限
-const MAX_COMPARED_FORMATS = 32; // 版本对比里一个版本的不同音频参数组合（maxComparedFormats）
+const MAX_COMPARED_FORMATS = 32; // 版本对比里一个发行的不同音频参数组合（maxComparedFormats）
 
 // 别的 feature（歌单卡片的封面拼图）经这个模块复用同一个封面摘要解码器。
 export const artworkDecoder = d.object({

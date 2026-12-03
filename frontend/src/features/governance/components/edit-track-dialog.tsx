@@ -20,17 +20,17 @@ type FieldValueJSON = TrackField["effective_value"];
 
 const trackMessages: Readonly<Record<string, string>> = {
   ...governanceFailureMessages,
-  revision_conflict: "这首曲目刚被修改过，已重新载入，请核对后再保存。",
-  no_changes: "和现在显示的一样，没有需要保存的修改。",
+  revision_conflict: "此曲目已被修改，已重新加载，请核对后再保存。",
+  no_changes: "与当前显示的内容相同，没有需要保存的修改。",
 };
 
 /** 一行一项的字段：角色署名每行“角色：名字”，作品每行一个作品名；歌词是多行原文。 */
 const MULTILINE: readonly TrackCorrectableField[] = ["role_credits", "works", "lyrics"];
 const REQUIRED: readonly TrackCorrectableField[] = ["title", "artist"];
 const hints: Partial<Record<TrackCorrectableField, string>> = {
-  role_credits: "一行一位，写成“作曲：张三”；角色可以写中文名或 composer 这样的键。",
-  works: "一行一个作品名。",
-  track_number: "可以是数字，也可以是 A1 这样的盘面编号。",
+  role_credits: "每行一位，格式为“作曲：张三”；角色可以使用中文名或 composer 这样的键。",
+  works: "每行一个作品名。",
+  track_number: "可以是数字，也可以是 A1 这样的面编号。",
 };
 
 type WorkJSON = { title: string; mbid?: string; credits: { role: string; name: string; mbid?: string }[] };
@@ -57,7 +57,7 @@ function valueOf(field: TrackField, text: string): { value: FieldValueJSON | nul
       const credits: { role: string; name: string }[] = [];
       for (const line of trimmed.split("\n").map((item) => item.trim()).filter((item) => item !== "")) {
         const match = /^([^：:]+)[：:](.+)$/u.exec(line);
-        if (match === null || match[1] === undefined || match[2] === undefined || match[2].trim() === "") return { error: `“${line}”要写成“角色：名字”。` };
+        if (match === null || match[1] === undefined || match[2] === undefined || match[2].trim() === "") return { error: `“${line}”应写成“角色：名称”。` };
         credits.push({ role: creditRoleKey(match[1]), name: match[2].trim() });
       }
       return { value: credits };
@@ -126,7 +126,7 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
       </legend>
       {focused && reason !== null ? (
         <p className={styles.focusReason}>
-          <TriangleAlert size={13} aria-hidden="true" /> 拿不准：{reason}
+          <TriangleAlert size={13} aria-hidden="true" /> 无法确定：{reason}
         </p>
       ) : null}
       <div className={styles.facts}>
@@ -209,7 +209,7 @@ function EditFields({ state, trackId, focusField, focusReason, refresh, onClose 
   const failure = save.isError ? failureOf(save.error) : null;
   const uncertain = failure !== null && isOutcomeUncertain(failure);
   const summary =
-    errorCount > 0 ? `有 ${errorCount} 个字段需要改好才能保存。` : plan.fields.length === 0 ? "还没有修改任何字段。" : `将修改：${plan.fields.map((field) => trackFieldLabels[field] ?? field).join("、")}。`;
+    errorCount > 0 ? `有 ${errorCount} 个字段需要修正后才能保存。` : plan.fields.length === 0 ? "还没有修改任何字段。" : `将修改：${plan.fields.map((field) => trackFieldLabels[field] ?? field).join("、")}。`;
   return (
     <>
       <div className={styles.fields}>
@@ -229,11 +229,11 @@ function EditFields({ state, trackId, focusField, focusReason, refresh, onClose 
       <div className={styles.footer}>
         {save.isError ? (
           isHttpFailure(failure, 409, "revision_conflict") ? (
-            <Notice tone="warning" title="这首曲目刚被修改过">
-              已重新载入，你的输入还在，请核对后再保存。
+            <Notice tone="warning" title="此曲目已被修改">
+              已重新加载，你的输入已保留，请核对后再保存。
             </Notice>
           ) : (
-            <FailureNotice error={save.error} context="write" messages={trackMessages} title={uncertain ? "结果未确认" : "没有保存"} />
+            <FailureNotice error={save.error} context="write" messages={trackMessages} title={uncertain ? "无法确认结果" : "无法保存"} />
           )
         ) : null}
         <p id={summaryId} className={styles.summary} aria-live="polite">
@@ -297,9 +297,9 @@ export function EditTrackDialog({
         ) : (
           <>
             {corrections.isError ? (
-              gone ? <FailureNotice error={corrections.error} messages={trackMessages} /> : <LoadFailure error={corrections.error} messages={trackMessages} onRetry={corrections.refetch} title="没有读到曲目信息" />
+              gone ? <FailureNotice error={corrections.error} messages={trackMessages} /> : <LoadFailure error={corrections.error} messages={trackMessages} onRetry={corrections.refetch} title="无法加载曲目信息" />
             ) : (
-              <Skeleton label="正在读取曲目信息" lines={4} />
+              <Skeleton label="正在加载曲目信息…" lines={4} />
             )}
             <div className={styles.actions}>
               <Button onClick={onClose}>关闭</Button>

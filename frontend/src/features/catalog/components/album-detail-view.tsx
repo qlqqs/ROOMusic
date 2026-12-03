@@ -80,7 +80,7 @@ function BackToList({ list }: { list: AlbumSearch }) {
 function AlbumNotFound({ list }: { list: AlbumSearch }) {
   return (
     <Page title="专辑不存在" actions={<BackToList list={list} />}>
-      <p>它可能已被移除，或者地址不正确。</p>
+      <p>该专辑可能已被移除，或地址不正确。</p>
     </Page>
   );
 }
@@ -218,18 +218,18 @@ function ReleaseGone({ groupId, group, selected }: { groupId: string; group: Rel
   return (
     <Notice
       tone="warning"
-      title="这个版本已经找不到了"
+      title="此发行已不存在"
       action={
         isRepresentative ? (
           <Button onClick={refreshGroup}>刷新</Button>
         ) : (
           <Link to="/albums/$groupId" params={{ groupId }} search={{ release: undefined }} onClick={refreshGroup}>
-            查看代表版本
+            查看代表发行
           </Link>
         )
       }
     >
-      可能刚重新扫描过。{isRepresentative ? "刷新后会显示这张专辑现在的内容。" : "可以回到这张专辑的代表版本。"}
+      可能已重新扫描。{isRepresentative ? "刷新后将显示此专辑的当前内容。" : "可以返回此专辑的代表发行。"}
     </Notice>
   );
 }
@@ -257,7 +257,7 @@ function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, re
       {gone ? (
         <ReleaseGone groupId={groupId} group={group} selected={selected} />
       ) : (
-        <QueryContent query={detail} loading={<Skeleton label="正在加载曲目" lines={6} />}>
+        <QueryContent query={detail} loading={<Skeleton label="正在加载曲目…" lines={6} />}>
           {(data) => <ReleaseContent groupId={groupId} release={data} versioned={group.release_count > 1} isAdmin={isAdmin} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />}
         </QueryContent>
       )}
@@ -308,7 +308,7 @@ function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin,
     // 组详情还没读到（或第一次读取就失败）：默认页头，标题是“专辑”。
     return (
       <Page title="专辑" actions={<BackToList list={list} />}>
-        <QueryContent query={group} loading={<Skeleton label="正在加载专辑" lines={6} />}>
+        <QueryContent query={group} loading={<Skeleton label="正在加载专辑…" lines={6} />}>
           {() => null}
         </QueryContent>
       </Page>

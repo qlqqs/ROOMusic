@@ -11,7 +11,7 @@ import styles from "./evidence-source.module.css";
 // 完整依据接口只有管理员能读：403 只会在角色刚被改动时出现，404 表示版本已经不可见。
 const failureMessages = {
   forbidden: "你没有权限查看出处。",
-  not_found: "这个版本已经找不到了，可能刚重新扫描过。",
+  not_found: "此发行已不存在，可能已重新扫描。",
 } as const;
 
 function layerTitle(entry: ReleaseFieldEvidenceDTO): string {
@@ -94,14 +94,14 @@ export function EvidenceSourceButton({ releaseId, field, trackId }: { releaseId:
         <div id={id} role="dialog" aria-label={label} className={styles.popover}>
           {evidence.data !== undefined ? (
             <>
-              {evidence.data.truncated ? <p className={styles.none}>依据太长，只显示了前面一部分。</p> : null}
+              {evidence.data.truncated ? <p className={styles.none}>依据过长，只显示前面部分。</p> : null}
               {entries.length === 0 && !evidence.data.truncated ? <p className={styles.none}>没有记录出处。</p> : null}
               {entries.map((entry) => <LayerFacts key={`${entry.layer}:${entry.source ?? ""}`} entry={entry} />)}
             </>
           ) : evidence.isError ? (
-            <LoadFailure error={evidence.error} messages={failureMessages} onRetry={evidence.refetch} title="没有读到出处" />
+            <LoadFailure error={evidence.error} messages={failureMessages} onRetry={evidence.refetch} title="无法加载出处" />
           ) : (
-            <Skeleton label="正在读取出处" lines={3} />
+            <Skeleton label="正在加载出处…" lines={3} />
           )}
         </div>
       ) : null}

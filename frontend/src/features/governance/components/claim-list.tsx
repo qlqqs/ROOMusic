@@ -44,11 +44,11 @@ export function ClaimList({ entries, selectedId }: ClaimListProps) {
     <ul className={styles.list}>
       {entries.map(({ item, done }) => {
         const selected = item.release.id === selectedId;
-        const seen = `${formatDateTime(item.last_seen_at)} 后不见`;
+        const seen = `${formatDateTime(item.last_seen_at)} 后消失`;
         const name = [
           item.release.title,
           item.release.edition ?? "",
-          item.album === null ? "" : `原来在《${item.album.title}》的专辑里`,
+          item.album === null ? "" : `原属于专辑《${item.album.title}》`,
           locationText(item.location),
           `最后一次看到 ${formatDateTime(item.last_seen_at)}`,
           done ? "已认领" : holdsText(item.holds),

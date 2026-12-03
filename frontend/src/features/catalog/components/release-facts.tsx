@@ -28,7 +28,7 @@ export function ReleaseFacts({ release, versioned }: ReleaseFactsProps) {
   return (
     <>
       {facts.length === 0 ? null : (
-        <Panel title={versioned ? "此版本" : "发行信息"}>
+        <Panel title={versioned ? "此发行" : "发行信息"}>
           <dl className={styles.facts}>
             {facts.map((fact) => (
               <Fragment key={fact.label}>

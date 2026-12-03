@@ -91,7 +91,7 @@ function SameExternalItem({
       {handled?.kind === "ignored" ? (
         <div className={styles.handled} role="status">
           <EyeOff size={16} aria-hidden="true" />
-          <span>已忽略，这两位不再列出。</span>
+          <span>已忽略，这两位艺人不再列出</span>
           <Button busy={busy} onClick={() => onRestore(handled.operationId)} aria-label={`撤销忽略：${label}`}>
             撤销
           </Button>
@@ -99,13 +99,13 @@ function SameExternalItem({
       ) : handled !== null ? (
         <div className={styles.handled} role="status">
           <Check size={16} aria-hidden="true" />
-          <span>{handled.kind === "merged" ? "已合并。" : handled.kind === "restored" ? "已撤销忽略，回到待处理。" : "已处理。"}</span>
+          <span>{handled.kind === "merged" ? "已合并" : handled.kind === "restored" ? "已撤销忽略，已移回待处理" : "已处理"}</span>
         </div>
       ) : (
         <>
           <ul className={styles.reasons}>
             <li>
-              两位都对应 <ExternalId source="musicbrainz" id={item.same_external.external_id} /> 这一位外部艺人
+              两位艺人均匹配到 <ExternalId source="musicbrainz" id={item.same_external.external_id} /> 这位外部艺人
             </li>
             {blocked === null ? null : <li>没有自动合并：{blocked.message}</li>}
           </ul>
@@ -139,7 +139,7 @@ function WebIdentityItem({ identity, busy, decided, onDecide }: { identity: WebI
         </span>
         <span className={styles.link}>
           <Link2 size={18} aria-hidden="true" />
-          <VisuallyHidden>建议对应</VisuallyHidden>
+          <VisuallyHidden>建议匹配</VisuallyHidden>
         </span>
         <span className={styles.artist} data-end="">
           <ExternalId source={identity.source} id={identity.external_id} />
@@ -148,7 +148,7 @@ function WebIdentityItem({ identity, busy, decided, onDecide }: { identity: WebI
       {decided !== null ? (
         <div className={styles.handled} role="status">
           <Check size={16} aria-hidden="true" />
-          <span>{decided === "accept" ? "已采纳，这位艺人对应到这个外部身份。" : "已拒绝这条建议。"}</span>
+          <span>{decided === "accept" ? "已采纳，此艺人已匹配到该外部身份" : "已拒绝此建议"}</span>
         </div>
       ) : (
         <>
@@ -167,7 +167,7 @@ function WebIdentityItem({ identity, busy, decided, onDecide }: { identity: WebI
           <div className={styles.foot}>
             <span />
             <div className={styles.actions}>
-              <Button variant="icon" icon={<X size={16} />} label={`拒绝：${identity.artist.name} 的身份建议`} tooltip="拒绝这条建议" busy={busy} onClick={() => onDecide("decline")} />
+              <Button variant="icon" icon={<X size={16} />} label={`拒绝：${identity.artist.name} 的身份建议`} tooltip="拒绝此建议" busy={busy} onClick={() => onDecide("decline")} />
               <Button icon={<Check size={16} />} busy={busy} onClick={() => onDecide("accept")} aria-label={`采纳：${identity.artist.name} 的身份建议`}>
                 采纳
               </Button>
@@ -201,8 +201,8 @@ function creditPlace(local: NonNullable<VerifyIdentityDTO["local"]>): string {
 }
 
 const verdictDone: Readonly<Record<VerifyIdentityDTO["kind"], Record<Verdict, string>>> = {
-  verify_artist_credit: { same: "已确认是同一位，关联到这个外部艺人，署名不变。", different: "已确认不是同一位，不再提示。" },
-  verify_artist_merge: { same: "已合并这两位艺人。", different: "已确认不是同一位，不再提示。" },
+  verify_artist_credit: { same: "已确认是同一位艺人，已关联到该外部艺人，署名不变", different: "已确认不是同一位艺人，不再提示" },
+  verify_artist_merge: { same: "已合并这两位艺人", different: "已确认不是同一位艺人，不再提示" },
 };
 
 /**
@@ -379,12 +379,12 @@ export function SameExternalSection({ page, commands }: { page: number; commands
         <VisuallyHidden>
           <h2 id="same-external-title">同一外部艺人</h2>
         </VisuallyHidden>
-        <QueryContent query={candidates} loading={<Skeleton label="正在加载候选" lines={4} />}>
+        <QueryContent query={candidates} loading={<Skeleton label="正在加载候选…" lines={4} />}>
           {(data) =>
             outOfRange ? (
-              <Skeleton label="正在加载候选" lines={4} />
+              <Skeleton label="正在加载候选…" lines={4} />
             ) : data.pagination.total === 0 && entries.length === 0 ? (
-              <p className={styles.empty}>没有对应同一位外部艺人的重复艺人。</p>
+              <p className={styles.empty}>没有匹配到同一外部艺人的重复艺人。</p>
             ) : (
               <div className={styles.results} aria-busy={candidates.isPlaceholderData}>
                 <ul className={styles.list}>
@@ -463,8 +463,8 @@ export function IdentitySection({ page }: { page: number }) {
     },
   });
   useMutationToast(verify, {
-    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? "已确认是同一位。" : "已确认不是同一位。", action: <UndoOperationButton operationId={data.operation_id} /> }),
-    failure: { title: "没有保存核对结论", messages: governanceFailureMessages },
+    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? "已确认是同一位艺人" : "已确认不是同一位艺人", action: <UndoOperationButton operationId={data.operation_id} /> }),
+    failure: { title: "无法保存核对结果", messages: governanceFailureMessages },
   });
   const items = useMemo(() => candidates.data?.items.filter((item): item is IdentityCandidateDTO => item.kind === "identity"), [candidates.data]);
   const entries = useStickyItems(items, identityKey, `identity|${page}`, candidates.isPlaceholderData);
@@ -488,12 +488,12 @@ export function IdentitySection({ page }: { page: number }) {
         <VisuallyHidden>
           <h2 id="identity-title">身份建议</h2>
         </VisuallyHidden>
-        <QueryContent query={candidates} loading={<Skeleton label="正在加载身份建议" lines={4} />}>
+        <QueryContent query={candidates} loading={<Skeleton label="正在加载身份建议…" lines={4} />}>
           {(data) =>
             outOfRange ? (
-              <Skeleton label="正在加载身份建议" lines={4} />
+              <Skeleton label="正在加载身份建议…" lines={4} />
             ) : data.pagination.total === 0 && entries.length === 0 ? (
-              <p className={styles.empty}>现在没有待处理的身份建议。</p>
+              <p className={styles.empty}>目前没有待处理的身份建议。</p>
             ) : (
               <div className={styles.results} aria-busy={candidates.isPlaceholderData}>
                 <ul className={styles.list}>

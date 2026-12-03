@@ -38,7 +38,7 @@ const PLACEHOLDER_CARDS = 12;
 export function AlbumGridSkeleton({ count = PLACEHOLDER_CARDS }: { count?: number }) {
   return (
     <div role="status">
-      <VisuallyHidden>正在加载专辑</VisuallyHidden>
+      <VisuallyHidden>正在加载专辑…</VisuallyHidden>
       <ul className={styles.grid} aria-hidden="true">
         {Array.from({ length: count }, (_, index) => (
           <li key={index} className={styles.placeholder}>

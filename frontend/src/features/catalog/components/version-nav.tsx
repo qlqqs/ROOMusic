@@ -49,8 +49,8 @@ export function VersionNav({ groupId, releases, releaseCount, representativeId, 
   // 各版本的标题完全相同时标题不提供区分信息，不重复显示。
   const titlesDiffer = new Set(releases.map(versionLabelOf)).size > 1;
   return (
-    <nav aria-label="版本" className={styles.nav}>
-      <h2 className={styles.heading}>版本</h2>
+    <nav aria-label="发行" className={styles.nav}>
+      <h2 className={styles.heading}>发行</h2>
       <div className={styles.row}>
         <ul className={styles.list}>
           {releases.map((release, index) => (
@@ -82,13 +82,13 @@ export function VersionNav({ groupId, releases, releaseCount, representativeId, 
         </ul>
         <span className={styles.compare}>
           <Button icon={<Columns2 size={16} />} onClick={() => setComparing(true)}>
-            对比版本
+            对比发行
           </Button>
         </span>
       </div>
       {releaseCount > releases.length ? (
         <p className={styles.note}>
-          共 {formatCount(releaseCount)} 个版本，这里只列出前 {formatCount(releases.length)} 个。
+          共 {formatCount(releaseCount)} 个发行，此处只列出前 {formatCount(releases.length)} 个。
         </p>
       ) : null}
       <VersionComparisonDialog open={comparing} groupId={groupId} list={list} onClose={() => setComparing(false)} />

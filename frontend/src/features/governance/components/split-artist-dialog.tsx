@@ -16,7 +16,7 @@ import { ArtistDialogFailure } from "./artist-command-notice";
 import styles from "./artist-dialog.module.css";
 
 /** 拆开不能撤销：一句话说清楚，以及反向的办法。 */
-export const SPLIT_IRREVERSIBLE_TEXT = "拆开不能撤销，需要时可以再合并。";
+export const SPLIT_IRREVERSIBLE_TEXT = "拆分后无法撤销，需要时可以重新合并。";
 
 type SplitSource = ArtistTarget & { revision: number };
 
@@ -26,7 +26,7 @@ type SplitArtistDialogProps = { open: boolean; artist: SplitSource; commands: Ar
  * 拆开（管理员）：两种方式——
  * - 别名：把选中的名字（同一个名字键的繁简、大小写写法一起）拆成另一位艺人；
  * - 按专辑：在选中的专辑上，把这些名字的署名分给另一位同名的人（记住当时的版本，这些版本以后新增的曲目跟着走）。
- * 最前面列出之前并入这里的艺人，“拆回 X”一键选好那次合并带过来的名字并恢复这位（收藏和原来的链接随之回来）；手动选名字时，
+ * 最前面列出之前并入此艺人的艺人，“拆回 X”一键选好那次合并带过来的名字并恢复这位（收藏和原来的链接随之回来）；手动选名字时，
  * 所选名字全部来自同一位已并入的艺人就默认恢复这位，否则默认新艺人，管理员都可以改。先预览影响范围，再确认；预览过时（409 artist_scope_changed）就重新预览。
  */
 export function SplitArtistDialog({ open, artist, commands, onClose }: SplitArtistDialogProps) {
@@ -83,7 +83,7 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
   const [mode, setMode] = useState<"aliases" | "albums">("aliases");
   const [keyIds, setKeyIds] = useState<readonly string[]>([]);
   const [groupIds, setGroupIds] = useState<readonly string[]>([]);
-  // 拆给谁：管理员明确选过就按他选的；没选过时按所选名字自动决定（全部来自同一位已并入的艺人就恢复这位，否则新艺人）。
+  // 拆分给：管理员明确选过就按他选的；没选过时按所选名字自动决定（全部来自同一位已并入的艺人就恢复这位，否则新艺人）。
   const [chosenTarget, setChosenTarget] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [previewing, setPreviewing] = useState<ArtistSplitScope | null>(null);
@@ -150,18 +150,18 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
   return (
     <div className={styles.content}>
       <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        拆开艺人
+        拆分艺人
       </h2>
       {sources.length === 0 ? null : (
         <section className={styles.section} aria-labelledby={`${titleId}-merged`}>
           <h3 id={`${titleId}-merged`} className={styles.legend}>
-            之前并入这里的艺人
+            之前并入此艺人的艺人
           </h3>
           <ul className={styles.list}>
             {sources.map((source) => (
               <li key={source.artist_id}>
                 <Button aria-pressed={restore?.artist_id === source.artist_id && mode === "aliases" && sameKeys(keyIds, source.name_key_ids)} disabled={pending} onClick={() => splitBack(source)}>
-                  拆回 {source.name}
+                  拆分回 {source.name}
                 </Button>
               </li>
             ))}
@@ -170,22 +170,22 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
       )}
       {merged.isError ? <FailureNotice error={merged.error} action={<Button onClick={() => void merged.refetch()}>重试</Button>} /> : null}
       <fieldset className={styles.section} disabled={pending}>
-        <legend className={styles.legend}>怎样拆开</legend>
+        <legend className={styles.legend}>拆分方式</legend>
         <label className={styles.option}>
           <input type="radio" name={radioName} checked={mode === "aliases"} onChange={() => change(() => setMode("aliases"))} />
-          <span className={styles.optionText}>把一些名字拆成另一位艺人</span>
+          <span className={styles.optionText}>将部分名称拆分为另一位艺人</span>
         </label>
         <label className={styles.option}>
           <input type="radio" name={radioName} checked={mode === "albums"} onChange={() => change(() => setMode("albums"))} />
-          <span className={styles.optionText}>按专辑分给另一位同名的人</span>
+          <span className={styles.optionText}>按专辑分配给另一位同名艺人</span>
         </label>
       </fieldset>
       {names.isError ? <FailureNotice error={names.error} action={<Button onClick={() => void names.refetch()}>重试</Button>} /> : null}
       {loading ? (
-        <Skeleton label="正在读取名字" lines={3} />
+        <Skeleton label="正在加载名称…" lines={3} />
       ) : (
         <fieldset className={styles.section} disabled={pending}>
-          <legend className={styles.legend}>{mode === "aliases" ? "要拆出去的名字" : "这些专辑上的哪些名字"}</legend>
+          <legend className={styles.legend}>{mode === "aliases" ? "要拆分出去的名称" : "这些专辑上的哪些名称"}</legend>
           <ul className={styles.list}>
             {groups.map((group) => (
               <li key={group.keyId}>
@@ -193,7 +193,7 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
                   <input type="checkbox" checked={chosenKeys.includes(group.keyId)} onChange={() => change(() => setKeyIds(toggle(chosenKeys, group.keyId)))} />
                   <span className={styles.optionText}>
                     <span className={styles.optionTitle}>{group.names.join(" / ")}</span>
-                    {group.display ? <span className={styles.optionMeta}>现在的主名</span> : null}
+                    {group.display ? <span className={styles.optionMeta}>当前主名</span> : null}
                   </span>
                 </label>
               </li>
@@ -203,17 +203,17 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
       )}
       {mode === "albums" ? <AlbumChoices artistId={artist.id} selected={groupIds} disabled={pending} onToggle={(groupId) => change(() => setGroupIds(toggle(groupIds, groupId)))} /> : null}
       <fieldset className={styles.section} disabled={pending}>
-        <legend className={styles.legend}>拆给谁</legend>
+        <legend className={styles.legend}>拆分给</legend>
         <label className={styles.option}>
           <input type="radio" name={targetRadio} checked={restore === null} onChange={() => change(() => setChosenTarget("new"))} />
-          <span className={styles.optionText}>一位新的艺人</span>
+          <span className={styles.optionText}>新艺人</span>
         </label>
         {sources.map((source) => (
           <label key={source.artist_id} className={styles.option}>
             <input type="radio" name={targetRadio} checked={restore?.artist_id === source.artist_id} onChange={() => change(() => setChosenTarget(source.artist_id))} />
             <span className={styles.optionText}>
               <span className={styles.optionTitle}>恢复为“{source.name}”</span>
-              <span className={styles.optionMeta}>收藏和原来的链接会一起回来</span>
+              <span className={styles.optionMeta}>收藏和原有链接将一并恢复</span>
             </span>
           </label>
         ))}
@@ -226,20 +226,20 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
       <div className={styles.footer}>
         {previewing === null ? null : preview.data === undefined ? (
           preview.isError ? (
-            <LoadFailure error={preview.error} onRetry={preview.refetch} title="没有生成预览" />
+            <LoadFailure error={preview.error} onRetry={preview.refetch} title="无法生成预览" />
           ) : (
-            <Skeleton label="正在预览" lines={1} />
+            <Skeleton label="正在预览…" lines={1} />
           )
         ) : (
           <p className={styles.preview} role="status">
-            会把 {formatCount(preview.data.scope.release_count)} 个版本、{formatCount(preview.data.scope.track_count)} 首曲目上的署名分给“{targetName}”。
-            {preview.data.scope.excluded_scope_count > 0 ? `已经分给别人的 ${formatCount(preview.data.scope.excluded_scope_count)} 处不动。` : ""}
+            将把 {formatCount(preview.data.scope.release_count)} 个发行、{formatCount(preview.data.scope.track_count)} 首曲目上的署名分配给“{targetName}”。
+            {preview.data.scope.excluded_scope_count > 0 ? `已分配给其他艺人的 ${formatCount(preview.data.scope.excluded_scope_count)} 处保持不变。` : ""}
             {SPLIT_IRREVERSIBLE_TEXT}
           </p>
         )}
         {scopeChanged ? (
-          <Notice tone="warning" title="预览已经过时">
-            已重新预览，请再确认一次。
+          <Notice tone="warning" title="预览已过期">
+            已重新预览，请重新确认。
           </Notice>
         ) : (
           <ArtistDialogFailure state={state} kind="split" />
@@ -260,7 +260,7 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
             </Button>
           ) : (
             <Button variant="primary" busy={pending} onClick={confirm}>
-              {pending ? "正在拆开…" : failed?.uncertain ? "重试拆开" : "拆开"}
+              {pending ? "正在拆分…" : failed?.uncertain ? "重试拆分" : "拆分"}
             </Button>
           )}
         </div>
@@ -286,7 +286,7 @@ function AlbumChoices({ artistId, selected, disabled, onToggle }: { artistId: st
   const filter = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (utf8ByteLength(draft.trim()) > MAX_SEARCH_BYTES) {
-      setError("搜索词太长了，请短一些。");
+      setError("搜索词过长。");
       return;
     }
     setError(null);
@@ -309,9 +309,9 @@ function AlbumChoices({ artistId, selected, disabled, onToggle }: { artistId: st
         </div>
       </form>
       {data === undefined ? (
-        albums.isError ? <LoadFailure error={albums.error} onRetry={albums.refetch} title="没有读到专辑" /> : <Skeleton label="正在读取专辑" lines={3} />
+        albums.isError ? <LoadFailure error={albums.error} onRetry={albums.refetch} title="无法加载专辑" /> : <Skeleton label="正在加载专辑…" lines={3} />
       ) : data.pagination.total === 0 ? (
-        <p className={styles.hint}>{query === undefined ? "这位艺人还没有参与的专辑。" : "没有找到匹配的专辑。"}</p>
+        <p className={styles.hint}>{query === undefined ? "此艺人还没有参与的专辑。" : "没有找到匹配的专辑。"}</p>
       ) : (
         <fieldset className={styles.results} disabled={disabled} aria-busy={albums.isPlaceholderData}>
           <legend className={styles.legend}>分出去的专辑{selected.length === 0 ? "" : `（已选 ${formatCount(selected.length)} 张）`}</legend>
@@ -324,7 +324,7 @@ function AlbumChoices({ artistId, selected, disabled, onToggle }: { artistId: st
                     <span className={styles.optionTitle}>{item.group.representative.title}</span>
                     <span className={styles.optionMeta}>
                       {artistRolesText(item.roles)}
-                      {item.group.release_count > 1 ? ` · ${item.group.release_count} 个版本` : ""}
+                      {item.group.release_count > 1 ? ` · ${item.group.release_count} 个发行` : ""}
                     </span>
                   </span>
                 </label>

@@ -19,18 +19,18 @@ type ArtistCommandNoticeProps = {
 function successText(command: ArtistCommand, result: ArtistCommandResult): string {
   switch (result.kind) {
     case "merge":
-      return command.kind === "merge" ? `已把“${command.source.name}”并入“${command.artist.name}”，“${command.source.name}”成为别名。` : "已合并。";
+      return command.kind === "merge" ? `已将“${command.source.name}”并入“${command.artist.name}”，“${command.source.name}”已成为别名` : "已合并";
     case "split":
-      return command.kind === "split" ? `已拆出“${command.targetName}”。` : "已拆开。";
+      return command.kind === "split" ? `已拆分出“${command.targetName}”` : "已拆分";
     case "rename":
-      return result.result.name_source === "auto" ? `主名改回了最常见的写法：“${result.result.display_name}”。` : `主名已改为“${result.result.display_name}”。`;
+      return result.result.name_source === "auto" ? `主名已恢复为最常见的写法：“${result.result.display_name}”` : `主名已改为“${result.result.display_name}”`;
     case "alias_add":
-      return `已添加别名“${result.result.name}”，按它能搜到这位艺人。`;
+      return `已添加别名“${result.result.name}”，可以用它搜索此艺人`;
     case "alias_remove":
-      return `已删除别名“${result.result.name}”。`;
+      return `已删除别名“${result.result.name}”`;
     case "ignore":
-      if (command.kind !== "ignore") return "已更新。";
-      return result.result.ignored ? `以后不再提示“${command.artist.name}”和“${command.other.name}”重复。` : `已恢复“${command.artist.name}”和“${command.other.name}”的提示。`;
+      if (command.kind !== "ignore") return "已更新";
+      return result.result.ignored ? `不再提示“${command.artist.name}”和“${command.other.name}”重复` : `已恢复“${command.artist.name}”和“${command.other.name}”的重复提示`;
   }
 }
 
@@ -89,16 +89,16 @@ export function ArtistCommandNotice({ state, artistId, hideFailure, onUnignore, 
     if (state.status === "succeeded") return successToast(state.command, state.result, artistId, onUnignore);
     if (hideFailure) return null;
     if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) {
-      return { key: TOAST_KEY, tone: "warning", title: "艺人刚被修改过", message: "页面已刷新。请看过之后再操作。" };
+      return { key: TOAST_KEY, tone: "warning", title: "艺人已被修改", message: "页面已刷新。请查看后再操作。" };
     }
     const description =
       state.failure === null
-        ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+        ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
         : describeFailure(state.failure, { context: "write", messages: artistFailureMessages });
     return {
       key: TOAST_KEY,
       tone: "error",
-      title: state.uncertain ? "结果未确认" : "操作没有完成",
+      title: state.uncertain ? "无法确认结果" : "无法完成操作",
       requestId: description.requestId,
       message: description.message,
       ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>重试</ToastButton> } : {}),
@@ -112,17 +112,17 @@ export function ArtistDialogFailure({ state, kind }: { state: ArtistCommandState
   if (state.status !== "failed" || state.command.kind !== kind) return null;
   if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) {
     return (
-      <Notice tone="warning" title="艺人刚被修改过">
-        页面已刷新。请再确认一次。
+      <Notice tone="warning" title="艺人已被修改">
+        页面已刷新。请重新确认。
       </Notice>
     );
   }
   const description =
     state.failure === null
-      ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
       : describeFailure(state.failure, { context: "write", messages: artistFailureMessages });
   return (
-    <Notice tone="error" title={state.uncertain ? "结果未确认" : "没有完成"} requestId={description.requestId}>
+    <Notice tone="error" title={state.uncertain ? "无法确认结果" : "无法完成"} requestId={description.requestId}>
       {description.message}
     </Notice>
   );

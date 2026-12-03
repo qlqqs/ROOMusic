@@ -96,7 +96,7 @@ function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fiel
             <div className={styles.fieldAction}>
               {field.reviewable && field.basis !== null ? (
                 <>
-                  <ReviewState status={field.status} review={field.review} staleText="核对之后各曲目的值变了" />
+                  <ReviewState status={field.status} review={field.review} staleText="核对后各曲目的值已更改" />
                   {renderReviewAction?.({ issue: field.issue ?? (field.field as ReviewableIssue), basis: field.basis, status: field.status, review: field.review, value: field.value })}
                 </>
               ) : null}
@@ -120,9 +120,9 @@ function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingI
         {renderReviewAction?.({ issue: "grouping", basis: grouping.basis, status: grouping.status, review: grouping.review })}
       </div>
       <p className={styles.explain}>
-        {`${grouping.reason_codes.map((code) => reasonCodeLabel(code)).join("；")}：这个目录被拆成了几个版本。如果其实是同一张专辑，可以在专辑页“归入其他专辑”。`}
+        {`${grouping.reason_codes.map((code) => reasonCodeLabel(code)).join("；")}：此目录被拆分为多个发行。如果实际是同一张专辑，可以在专辑页使用“归入其他专辑”。`}
       </p>
-      <ReviewState status={grouping.status} review={grouping.review} staleText="核对之后涉及的文件变了" />
+      <ReviewState status={grouping.status} review={grouping.review} staleText="核对后涉及的文件已更改" />
       <div className={styles.facts}>
         <h4>涉及的文件</h4>
         <ul className={styles.paths}>
@@ -132,7 +132,7 @@ function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingI
         </ul>
         {grouping.siblings.length === 0 ? null : (
           <>
-            <h4>同一目录的其他版本</h4>
+            <h4>同一目录的其他发行</h4>
             <ul className={styles.siblings}>
               {grouping.siblings.map((sibling) => (
                 <li key={sibling.release_id}>
@@ -144,7 +144,7 @@ function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingI
             </ul>
           </>
         )}
-        {grouping.truncated ? <p className={styles.note}>内容较多，这里只列出一部分。</p> : null}
+        {grouping.truncated ? <p className={styles.note}>内容较多，此处只列出部分。</p> : null}
       </div>
     </section>
   );
@@ -171,8 +171,8 @@ function MissingTracksSection({ missing, renderReviewAction }: { missing: Missin
         </h3>
         {renderReviewAction?.({ issue: "missing_tracks", basis: missing.basis, status: missing.status, review: missing.review })}
       </div>
-      <p className={styles.explain}>扫描时找不到这些文件。放回原处再扫描就会恢复；不需要了就标记为已核对。</p>
-      <ReviewState status={missing.status} review={missing.review} staleText="核对之后又有曲目缺失" />
+      <p className={styles.explain}>扫描时找不到这些文件。将文件放回原处并重新扫描即可恢复；不再需要时请标记为已核对。</p>
+      <ReviewState status={missing.status} review={missing.review} staleText="核对后又有曲目缺失" />
       <DataTable caption="缺失的曲目" columns={columns} rows={missing.tracks} rowKey={(track) => track.id} />
       {missing.truncated ? <p className={styles.note}>只列出前 {formatCount(missing.tracks.length)} 首。</p> : null}
     </section>
@@ -197,7 +197,7 @@ function UnidentifiedSection({ issue, renderReviewAction, renderRecoveryAction }
       <div className={styles.sectionHead}>
         <h3 id="issues-unidentified" tabIndex={-1} className={styles.sectionTitle}>
           <SearchX size={16} aria-hidden="true" />
-          识别不了
+          无法识别
         </h3>
         <span className={styles.sectionActions}>
           {renderRecoveryAction?.("unidentified")}
@@ -205,9 +205,9 @@ function UnidentifiedSection({ issue, renderReviewAction, renderRecoveryAction }
         </span>
       </div>
       <p className={styles.explain}>
-        {method === null ? "程序" : `程序${method}查过，`}没能从本地资料认出这是哪张专辑。补上目录号、条码等本地线索后重新查询，或交给管家查证后点名外部编号；不需要外部资料就标记为已核对。
+        {method === null ? "程序" : `程序${method}查询过，`}无法根据本地信息识别此专辑。请补充目录号、条码等本地线索后重新查询，或交给管家查证后指定外部编号；不需要外部信息时请标记为已核对。
       </p>
-      <ReviewState status={issue.status} review={issue.review} staleText="核对之后识别结论变了" />
+      <ReviewState status={issue.status} review={issue.review} staleText="核对后识别结论已更改" />
     </section>
   );
 }
@@ -215,9 +215,9 @@ function UnidentifiedSection({ issue, renderReviewAction, renderRecoveryAction }
 /** 修正失败的原因（错误码，认不出的原样显示）。 */
 const correctionErrors: Readonly<Record<string, string>> = {
   output_limit: "回答超出长度上限",
-  request_budget: "请求次数用完",
-  invalid_batch: "回答格式不对",
-  invalid_row: "有一行格式不对",
+  request_budget: "请求次数已用完",
+  invalid_batch: "回答格式无效",
+  invalid_row: "有一行格式无效",
 };
 
 function CorrectionShelvedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: CorrectionShelvedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {
@@ -233,14 +233,14 @@ function CorrectionShelvedSection({ issue, renderReviewAction, renderRecoveryAct
           {renderReviewAction?.({ issue: "correction_shelved", basis: issue.basis, status: issue.status, review: issue.review })}
         </span>
       </div>
-      <p className={styles.explain}>模型修正这张专辑的目录几次都没成功，已经搁置；它的其他问题照常列出。换好模型后重新修正，成功后这一项自动消失。</p>
-      <ReviewState status={issue.status} review={issue.review} staleText="核对之后又搁置了" />
+      <p className={styles.explain}>模型多次修正此专辑的目录均未成功，已搁置；此专辑的其他问题照常列出。更换模型后重新修正，成功后此项将自动消失。</p>
+      <ReviewState status={issue.status} review={issue.review} staleText="核对后又被搁置" />
       <ul className={styles.ledger} aria-label="搁置的目录">
         {issue.scopes.map((scope) => (
           <li key={scope.directory_key} className={styles.scopeRow}>
             <span className={styles.directory}>{scope.directory_key}</span>
             <span className={styles.note}>
-              {[scope.last_error === null ? null : (correctionErrors[scope.last_error] ?? scope.last_error), `试过 ${formatCount(scope.attempts)} 次`, scope.model].filter((part) => part !== null).join(" · ")}
+              {[scope.last_error === null ? null : (correctionErrors[scope.last_error] ?? scope.last_error), `已尝试 ${formatCount(scope.attempts)} 次`, scope.model].filter((part) => part !== null).join(" · ")}
             </span>
           </li>
         ))}
@@ -279,7 +279,7 @@ export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAct
           </p>
           <p className={styles.tags}>
             {release.attention_count === 0 ? (
-              <span className={styles.meta}>这个版本已经没有待处理的问题。</span>
+              <span className={styles.meta}>此发行已没有待处理的问题。</span>
             ) : (
               <>
                 <VisuallyHidden>需要关注：{formatCount(release.attention_count)}。</VisuallyHidden>
@@ -300,7 +300,7 @@ export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAct
                 ) : null}
                 {issues.unidentified?.status === "open" ? (
                   <StatusTag tone="accent" icon={<SearchX size={12} />}>
-                    识别不了
+                    无法识别
                   </StatusTag>
                 ) : null}
                 {issues.correction_shelved?.status === "open" ? (
@@ -314,14 +314,14 @@ export function ReleaseIssuesDetail({ issues, renderFieldAction, renderReviewAct
         </div>
         <div className={styles.headActions}>
           <IconLink
-            label="打开这张专辑"
+            label="打开此专辑"
             icon={<ExternalLink size={16} />}
             renderLink={(props) => <Link to="/albums/$groupId" params={{ groupId: issues.group_id }} search={{ release: release.id }} {...props} />}
           />
           {headerActions}
         </div>
       </header>
-      {empty ? <p>已经没有问题了。</p> : null}
+      {empty ? <p>已没有问题。</p> : null}
       {issues.fields.length === 0 ? null : <FieldsSection fields={issues.fields} renderFieldAction={renderFieldAction} renderReviewAction={renderReviewAction} />}
       {issues.grouping === null ? null : <GroupingSection grouping={issues.grouping} renderReviewAction={renderReviewAction} />}
       {issues.missing_tracks === null ? null : <MissingTracksSection missing={issues.missing_tracks} renderReviewAction={renderReviewAction} />}

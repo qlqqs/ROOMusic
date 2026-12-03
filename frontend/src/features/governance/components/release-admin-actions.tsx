@@ -81,7 +81,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
           {
             id: "default",
             group: ADMIN_GROUP,
-            label: defaultPending ? "正在保存…" : isDefault ? "改回自动选择" : "设为默认版本",
+            label: defaultPending ? "正在保存…" : isDefault ? "恢复为自动选择" : "设为默认发行",
             icon: defaultPending ? <LoaderCircle size={16} className={styles.spinner} /> : isDefault ? <RotateCcw size={16} /> : <Bookmark size={16} />,
             disabled: defaultPending,
             onSelect: () => {
@@ -93,19 +93,19 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
       : []),
     { id: "join", group: ADMIN_GROUP, label: "归入其他专辑…", icon: <Combine size={16} />, onSelect: () => open("join") },
     ...(releaseCount > 1 ? [{ id: "detach", group: ADMIN_GROUP, label: "移出为独立专辑", icon: <Split size={16} />, onSelect: () => open("detach") }] : []),
-    { id: "merge", group: ADMIN_GROUP, label: "并入另一个版本…", icon: <Merge size={16} />, onSelect: () => open("merge") },
+    { id: "merge", group: ADMIN_GROUP, label: "并入另一个发行…", icon: <Merge size={16} />, onSelect: () => open("merge") },
     // 导航类菜单项：菜单项是按钮，在 onSelect 里跳转（与用户菜单的“设置”相同）。
     ...(release.attentionCount > 0 ? [{ id: "issues", group: ADMIN_GROUP, label: "查看问题", icon: <ClipboardCheck size={16} />, onSelect: () => void navigate({ to: "/issues", search: { release: release.id } }) }] : []),
   ];
   const panel = (
     <div className={styles.admin}>
       {hints.length === 0 ? null : (
-        <ul className={styles.hints} aria-label="可能接替了已不可见的版本">
+        <ul className={styles.hints} aria-label="可能已取代不可见的发行">
           {hints.map((hint) => (
             <li key={hint.id} className={styles.hint}>
               <ArrowRightLeft size={16} aria-hidden="true" className={styles.hintIcon} />
               <span>可能接替了已不可见的《{hint.title}》</span>
-              <Link to="/claims" search={{ release: hint.id, target: release.id }} className={styles.hintLink} aria-label={`查看并认领《${hint.title}》，它可能被这个版本接替了`}>
+              <Link to="/claims" search={{ release: hint.id, target: release.id }} className={styles.hintLink} aria-label={`查看并认领《${hint.title}》，它可能已被此发行取代`}>
                 查看并认领
               </Link>
             </li>
@@ -113,7 +113,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
         </ul>
       )}
       {mergedReleases.length === 0 ? null : (
-        <ul className={styles.hints} aria-label="已并入这个版本的其他版本">
+        <ul className={styles.hints} aria-label="已并入此发行的其他发行">
           {mergedReleases.map((merged) => (
             <li key={merged.id} className={styles.hint}>
               <Merge size={16} aria-hidden="true" className={styles.hintIcon} />
@@ -123,7 +123,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
                   type="button"
                   className={styles.hintLink}
                   disabled={revertPending}
-                  aria-label={`撤销合并，《${merged.title}》恢复为单独的版本`}
+                  aria-label={`撤销合并，《${merged.title}》恢复为独立发行`}
                   onClick={() => {
                     commands.dismiss();
                     commands.submit({ kind: "revert", release, operationId: merged.operation_id, subject: "merge" });
@@ -132,7 +132,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
                   撤销合并
                 </button>
               ) : (
-                <span className={styles.hintNote}>之后又有改动，不能撤销</span>
+                <span className={styles.hintNote}>之后已有修改，无法撤销</span>
               )}
             </li>
           ))}

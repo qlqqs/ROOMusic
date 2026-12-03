@@ -49,7 +49,7 @@ export function ArtistAliases({ detail, renderName, renderAddName }: AliasProps)
       )}
       {hidden > 0 ? (
         <button type="button" className={styles.more} onClick={() => setShowAll(true)}>
-          还有 {formatCount(hidden)} 个
+          另有 {formatCount(hidden)} 个
         </button>
       ) : null}
       {renderAddName?.(detail, aliases.length === 0)}
@@ -71,11 +71,11 @@ function AllNamesDialog({ detail, renderName, onClose }: { detail: ArtistDetailD
       <div className={styles.dialogBody}>
         <div className={styles.dialogHead}>
           <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.dialogTitle}>
-            {detail.artist.name} 的全部名字
+            {detail.artist.name} 的全部名称
           </h2>
           <Button variant="icon" icon={<X size={16} />} label="关闭" onClick={onClose} />
         </div>
-        <QueryContent query={names} loading={<Skeleton label="正在加载名字" lines={6} />}>
+        <QueryContent query={names} loading={<Skeleton label="正在加载名称…" lines={6} />}>
           {(data) => (
             <ul className={styles.all} aria-busy={names.isPlaceholderData}>
               {data.items.map((name) => (

@@ -44,26 +44,26 @@ function revertIntentOf(item: OperationItemDTO, current: ReleaseTarget | undefin
 }
 
 const titles = {
-  release_correction: "撤销这次修改？",
-  release_group_change: "撤销这次归组调整？",
-  release_group_default: "撤销这次默认版本调整？",
-  release_issue_review: "撤销这次核对？",
-  release_claim: "撤销这次认领？",
-  release_merge: "撤销这次合并？",
-  release_auto_merge: "撤销这次自动合并？",
-  local_model_grouping: "撤销这次模型归组？",
-  model_correction: "撤销这次模型修正？",
-  release_auto_correction: "撤销这次自动补全？",
-  track_correction: "撤销这次曲目修改？",
-  track_auto_correction: "撤销这次曲目的自动补全？",
-  release_external_artwork: "去掉这张自动补的封面？",
-  track_external_lyrics: "去掉这份自动补的歌词？",
-  artist_external_artwork: "去掉这张自动补的艺人图片？",
-  artist_external_bio: "去掉这段自动补的艺人简介？",
-  external_link: "解除这次外部对应？",
-  artist_merge: "撤销这次艺人合并？",
-  artist_rename: "撤销这次改名？",
-  artist_candidate_ignore: "撤销这次忽略或恢复提示？",
+  release_correction: "撤销此次修改？",
+  release_group_change: "撤销此次归组调整？",
+  release_group_default: "撤销此次默认发行调整？",
+  release_issue_review: "撤销此次核对？",
+  release_claim: "撤销此次认领？",
+  release_merge: "撤销此次合并？",
+  release_auto_merge: "撤销此次自动合并？",
+  local_model_grouping: "撤销此次模型归组？",
+  model_correction: "撤销此次模型修正？",
+  release_auto_correction: "撤销此次自动补全？",
+  track_correction: "撤销此次曲目修改？",
+  track_auto_correction: "撤销此次曲目的自动补全？",
+  release_external_artwork: "移除自动补全的封面？",
+  track_external_lyrics: "移除自动补全的歌词？",
+  artist_external_artwork: "移除自动补全的艺人图片？",
+  artist_external_bio: "移除自动补全的艺人简介？",
+  external_link: "解除此外部匹配？",
+  artist_merge: "撤销此次艺人合并？",
+  artist_rename: "撤销此次改名？",
+  artist_candidate_ignore: "撤销此次忽略或恢复提示？",
 } as const;
 
 /**
@@ -86,12 +86,12 @@ export function RevertOperationDialog({ item, current, commands, onClose }: Reve
   return (
     <ConfirmDialog
       open={item !== null}
-      title={item === null || !(item.type in titles) ? "撤销这条操作？" : titles[item.type as keyof typeof titles]}
+      title={item === null || !(item.type in titles) ? "撤销此操作？" : titles[item.type as keyof typeof titles]}
       confirmLabel={uncertainFailure === null ? "撤销" : "重试撤销"}
       pending={pending}
       error={
         uncertainFailure === null ? undefined : (
-          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title="结果未确认" />
+          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
         )
       }
       onConfirm={() => {
@@ -111,7 +111,7 @@ export function RevertOperationDialog({ item, current, commands, onClose }: Reve
       {item === null ? null : (
         <>
           <p>
-            撤销 {item.actor.username} 在 {formatDateTime(item.created_at)} 做的“{operationTypeLabel(item)}”。
+            撤销 {item.actor.username} 在 {formatDateTime(item.created_at)} 执行的“{operationTypeLabel(item)}”。
             {item.artist !== null && item.artist !== undefined ? `“${item.artist.name}”` : `《${(item.release ?? item.album)?.title ?? ""}》`}会改回：
           </p>
           <ul className={styles.lines}>
@@ -119,7 +119,7 @@ export function RevertOperationDialog({ item, current, commands, onClose }: Reve
               <li key={index}>{line}</li>
             ))}
           </ul>
-          <p>撤销之后不能再撤销，需要时可以重新修改。</p>
+          <p>撤销后无法再次撤销，需要时可以重新修改。</p>
         </>
       )}
     </ConfirmDialog>

@@ -23,37 +23,37 @@ type ReleaseCommandNoticeProps = {
 };
 
 const revertedText: Readonly<Record<RevertSubject, string>> = {
-  correct: "已撤销这次修改，相关字段恢复到修改之前的状态。",
-  join: "已撤销归组，这个版本回到了原来的专辑。",
-  detach: "已撤销移出，这个版本回到了原来的专辑。",
-  group: "已撤销这次归组调整，这个版本回到了原来的专辑。",
-  default: "已撤销默认版本的调整。",
-  review: "已撤销这次核对，问题恢复到之前的状态。",
-  claim: "已撤销这次认领，修改还给了旧版本。",
-  merge: "已撤销合并，被并入的版本恢复为单独的发行。",
-  artist: "已撤销，艺人恢复到这次操作之前的样子。",
-  other: "已撤销。",
+  correct: "已撤销此次修改，相关字段已恢复为修改前的状态",
+  join: "已撤销归组，此发行已回到原专辑",
+  detach: "已撤销移出，此发行已回到原专辑",
+  group: "已撤销此次归组调整，此发行已回到原专辑",
+  default: "已撤销默认发行调整",
+  review: "已撤销此次核对，问题已恢复为之前的状态",
+  claim: "已撤销此次认领，修改已还给旧发行",
+  merge: "已撤销合并，被并入的发行已恢复为独立发行",
+  artist: "已撤销，艺人已恢复为此次操作前的状态",
+  other: "已撤销",
 };
 
 function successText(command: ReleaseCommand, result: ReleaseCommandResult): string {
   switch (result.kind) {
     case "correct":
-      return `已保存修改：${(command.kind === "correct" ? command.fields : []).map((field) => correctionFieldLabels[field]).join("、")}。`;
+      return `已保存修改：${(command.kind === "correct" ? command.fields : []).map((field) => correctionFieldLabels[field]).join("、")}`;
     case "join":
-      return `已把这个版本归入《${result.groupTitle}》。`;
+      return `已将此发行归入《${result.groupTitle}》`;
     case "detach":
-      return "已把这个版本移出为独立专辑。";
+      return "已将此发行移出为独立专辑";
     case "default":
       return result.result.default_release_id === null
-        ? "已改回自动选择：这张专辑默认显示年份最早的版本。"
-        : "已把这个版本设为默认版本。";
+        ? "已恢复为自动选择：此专辑默认显示年份最早的发行"
+        : "已将此发行设为默认发行";
     case "claim":
       return claimResultText(command.kind === "claim" ? command.source.title : "", command.release.title, result.result);
     case "merge":
-      return `已把《${command.kind === "merge" ? command.source.title : ""}》并入这个版本。`;
+      return `已将《${command.kind === "merge" ? command.source.title : ""}》并入此发行`;
     case "review": {
       const label = reviewIssueLabel(result.result.issue);
-      return result.result.reviewed ? `已把“${label}”标记为已核对。` : `已取消“${label}”的核对。`;
+      return result.result.reviewed ? `已将“${label}”标记为已核对` : `已取消“${label}”的核对`;
     }
     case "revert":
       return revertedText[command.kind === "revert" ? command.subject : "other"];
@@ -64,7 +64,7 @@ function successText(command: ReleaseCommand, result: ReleaseCommandResult): str
 function OpenClaimedAlbum({ command, result }: { command: ReleaseCommand; result: ClaimResultDTO }) {
   return (
     <Link to="/albums/$groupId" params={{ groupId: result.group_id }} search={{ release: command.release.id }}>
-      打开这张专辑
+      打开此专辑
     </Link>
   );
 }
@@ -101,23 +101,23 @@ function resultToast({ state, releaseId, hideFailure, onUndo, onRetry, extraActi
     };
   }
   if (hideFailure) return null;
-  if (!state.uncertain && isHttpFailure(state.failure, 409, "issue_changed")) return warning("这个问题刚刚变了", "扫描刚刚改变了这个问题，已重新读取，请看过之后再核对。");
+  if (!state.uncertain && isHttpFailure(state.failure, 409, "issue_changed")) return warning("此问题已发生变化", "扫描改变了此问题，已重新加载，请查看后再核对。");
   if (!state.uncertain && state.command.kind === "claim" && (isHttpFailure(state.failure, 409, "claim_changed") || isHttpFailure(state.failure, 409, "revision_conflict"))) {
-    return warning("两个版本刚被改动过", "预览之后又有扫描或修改，已重新读取。请看过新的预览再认领。");
+    return warning("两个发行已被修改", "预览后有新的扫描或修改，已重新加载。请查看新的预览后再认领。");
   }
-  if (!state.uncertain && state.command.kind === "claim" && isHttpFailure(state.failure, 409, "not_claimable")) return warning("这个旧版本现在不需要认领", "可能它的文件回来了，或者已经认领过了。");
+  if (!state.uncertain && state.command.kind === "claim" && isHttpFailure(state.failure, 409, "not_claimable")) return warning("此旧发行已无需认领", "可能其文件已恢复，或已被认领。");
   if (!state.uncertain && state.command.kind === "revert" && state.command.subject === "merge" && isHttpFailure(state.failure, 409, "revert_conflict")) {
-    return warning("这次合并现在不能撤销", "被并入的版本之后又被改动过，或者合并之后又有人工的归组、认领或合并。");
+    return warning("此次合并无法撤销", "被并入的发行之后已被修改，或合并后又有人工归组、认领或合并。");
   }
-  if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) return warning("这张专辑刚被修改过", "页面已刷新。请核对当前内容后再重新操作。");
+  if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) return warning("此专辑已被修改", "页面已刷新。请核对当前内容后再重新操作。");
   const description =
     state.failure === null
-      ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
       : describeFailure(state.failure, { context: "write", messages: governanceFailureMessages });
   return {
     key: TOAST_KEY,
     tone: "error",
-    title: state.uncertain ? "结果未确认" : "操作没有完成",
+    title: state.uncertain ? "无法确认结果" : "无法完成操作",
     requestId: description.requestId,
     message: description.message,
     ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>重试</ToastButton> } : {}),

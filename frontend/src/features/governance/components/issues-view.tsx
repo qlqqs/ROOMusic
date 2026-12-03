@@ -39,7 +39,7 @@ type IssuesViewProps = {
 };
 
 /** 筛选链接的可访问名称：名称后面接数目；数目还没读到时只有名称。 */
-const filterName = (name: string, count: string | null) => (count === null ? name : `${name}，${count} 个版本`);
+const filterName = (name: string, count: string | null) => (count === null ? name : `${name}，${count} 个发行`);
 
 const categoryIcons: Readonly<Record<IssueCategory, ReactNode>> = {
   fields: <Tag size={14} />,
@@ -105,7 +105,7 @@ function IssueFilters({ search, summary }: { search: IssuesSearch; summary: Issu
       {summary?.processing === undefined || summary.processing === 0 ? null : (
         <p className={styles.processing}>
           <Hourglass size={14} aria-hidden="true" />
-          另有 {formatCount(summary.processing)} 个版本还在识别或排队修正，完成后才判定要不要核对。
+          另有 {formatCount(summary.processing)} 个发行正在识别或等待修正，完成后才会判断是否需要核对。
         </p>
       )}
     </div>
@@ -119,10 +119,10 @@ function IssueFilters({ search, summary }: { search: IssuesSearch; summary: Issu
 function IssueDetailPane({ releaseId, commands, refresh }: { releaseId: string; commands: ReleaseCommands; refresh: () => Promise<unknown> }) {
   const issues = useReleaseIssues(releaseId);
   if (issues.status === "error" && isHttpFailure(failureOf(issues.error), 404, "not_found")) {
-    return <Notice tone="warning">这个版本已经找不到了，可能刚重新扫描过。</Notice>;
+    return <Notice tone="warning">此发行已不存在，可能已重新扫描。</Notice>;
   }
   return (
-    <QueryContent query={issues} loading={<Skeleton label="正在加载这个版本的问题" lines={6} />}>
+    <QueryContent query={issues} loading={<Skeleton label="正在加载此发行的问题…" lines={6} />}>
       {(data) => <IssueDetailBody data={data} commands={commands} refresh={refresh} />}
     </QueryContent>
   );
@@ -143,13 +143,13 @@ function RecoveryAction({ releaseId, issue }: { releaseId: string; issue: "unide
   };
   const recheck = useMutation({ mutationFn: () => recheckReleaseMatch(releaseId), onSuccess: settled });
   const retry = useMutation({ mutationFn: () => retryReleaseCorrection(releaseId, key).then((response) => response.data), onSuccess: settled });
-  useMutationToast(recheck, { success: { tone: "info", message: "已排上重新查询，结果由后台写回。" } });
-  useMutationToast(retry, { success: (data) => ({ tone: "info", message: data.count === 0 ? "这张专辑现在没有搁置的目录。" : "已放回修正队列，修正成功后这一项自动消失。" }) });
+  useMutationToast(recheck, { success: { tone: "info", message: "已加入重新查询队列，结果将由后台写入。" } });
+  useMutationToast(retry, { success: (data) => ({ tone: "info", message: data.count === 0 ? "此专辑目前没有已搁置的目录。" : "已重新加入修正队列，修正成功后此项将自动消失。" }) });
   const mutation = issue === "unidentified" ? recheck : retry;
   const label = issue === "unidentified" ? "重新查询" : "重新修正";
   return (
     <Button icon={<RotateCcw size={16} />} busy={mutation.isPending} disabled={mutation.isSuccess} onClick={() => mutation.mutate()}>
-      {mutation.isSuccess ? `已排上${label}` : label}
+      {mutation.isSuccess ? `已加入${label}队列` : label}
     </Button>
   );
 }
@@ -211,21 +211,21 @@ export function IssuesView({ search, commands, refresh }: IssuesViewProps) {
   const list = (
     <section className={styles.listColumn} aria-labelledby="issues-list-title">
       <VisuallyHidden>
-        <h2 id="issues-list-title">有问题的版本</h2>
+        <h2 id="issues-list-title">有问题的发行</h2>
       </VisuallyHidden>
       <IssueFilters search={search} summary={issues.data?.summary} />
-      <QueryContent query={issues} loading={<Skeleton label="正在加载问题列表" lines={6} />}>
+      <QueryContent query={issues} loading={<Skeleton label="正在加载问题列表…" lines={6} />}>
         {(data) =>
           outOfRange ? (
-            <Skeleton label="正在加载问题列表" lines={6} />
+            <Skeleton label="正在加载问题列表…" lines={6} />
           ) : data.pagination.total === 0 && entries.length === 0 ? (
             <p className={styles.empty}>
-              {status === "reviewed" ? "没有已核对的问题。" : search.category === undefined ? "没有待处理的问题。" : "这一类没有待处理的问题。"}
+              {status === "reviewed" ? "没有已核对的问题。" : search.category === undefined ? "没有待处理的问题。" : "此类别中没有待处理的问题。"}
             </p>
           ) : (
             <div aria-busy={issues.isPlaceholderData} className={styles.listBody}>
               <IssueList entries={entries} status={status} selectedId={search.release} />
-              <p className={styles.note}>共 {formatCount(data.pagination.total)} 个版本</p>
+              <p className={styles.note}>共 {formatCount(data.pagination.total)} 个发行</p>
               <Pagination
                 label="问题列表分页"
                 page={data.pagination.page}
@@ -241,7 +241,7 @@ export function IssuesView({ search, commands, refresh }: IssuesViewProps) {
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表里选一个版本。</p>
+      <p className={styles.placeholder}>从列表中选择一个发行。</p>
     ) : (
       <IssueDetailPane key={search.release} releaseId={search.release} commands={commands} refresh={refresh} />
     );

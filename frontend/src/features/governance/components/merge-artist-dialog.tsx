@@ -9,7 +9,7 @@ import { ArtistFace } from "./artist-face";
 import styles from "./artist-dialog.module.css";
 
 /** 合并之后可以从操作记录撤销（M7 G）；之后又有修改时要先撤销更晚的那些。 */
-export const MERGE_IRREVERSIBLE_TEXT = "合并之后可以从操作记录撤销。";
+export const MERGE_IRREVERSIBLE_TEXT = "合并后可以在操作记录中撤销。";
 
 type MergeTarget = ArtistTarget & { revision: number };
 
@@ -40,10 +40,10 @@ function SearchResults({ query, target, selectedId, disabled, onSelect }: { quer
   const results = useArtistsPage({ q: query, sort: "name", page: 1, pageSize: PICKER_PAGE_SIZE });
   const radioName = useId();
   if (results.data === undefined) {
-    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="没有找到艺人" /> : <Skeleton label="正在查找艺人" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="没有找到艺人" /> : <Skeleton label="正在查找艺人…" lines={3} />;
   }
   const artists = results.data.items.filter((artist) => artist.id !== target.id);
-  if (artists.length === 0) return <p className={styles.hint}>没有找到可以并入的艺人。可以换个名字再试。</p>;
+  if (artists.length === 0) return <p className={styles.hint}>没有找到可并入的艺人。请尝试其他名称。</p>;
   const more = results.data.pagination.total > results.data.items.length;
   return (
     <fieldset className={styles.results} disabled={disabled}>
@@ -53,7 +53,7 @@ function SearchResults({ query, target, selectedId, disabled, onSelect }: { quer
           <ArtistOption key={artist.id} artist={artist} name={radioName} checked={selectedId === artist.id} disabled={disabled} onSelect={() => onSelect(artist)} />
         ))}
       </ul>
-      {more ? <p className={styles.hint}>只显示最相关的 {results.data.items.length} 位，找不到可以换个更准确的名字。</p> : null}
+      {more ? <p className={styles.hint}>只显示最相关的 {results.data.items.length} 位。如果找不到，请尝试更准确的名称。</p> : null}
     </fieldset>
   );
 }
@@ -88,7 +88,7 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (utf8ByteLength(draft.trim()) > MAX_SEARCH_BYTES) {
-      setSearchError("搜索词太长了，请短一些。");
+      setSearchError("搜索词过长。");
       return;
     }
     const text = parseSearchText(draft);
@@ -135,7 +135,7 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
       <div className={styles.footer}>
         {selected === null ? null : (
           <p className={styles.preview} role="status">
-            “{selected.name}”会并入“{target.name}”，名字成为“{target.name}”的别名。{MERGE_IRREVERSIBLE_TEXT}
+            “{selected.name}”将并入“{target.name}”，其名称将成为“{target.name}”的别名。{MERGE_IRREVERSIBLE_TEXT}
           </p>
         )}
         {source.error === null ? null : <FailureNotice error={source.error} action={<Button onClick={source.retry}>重试</Button>} />}
@@ -165,7 +165,7 @@ function KeepCard({ artist, checked, disabled, onSelect, name }: { artist: Artis
   return (
     <label className={styles.keepCard}>
       <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onSelect} className={styles.keepRadio} />
-      {checked ? <span className={styles.keepMark}>留下</span> : null}
+      {checked ? <span className={styles.keepMark}>保留</span> : null}
       <ArtistFace name={artist.name} image={artist.image} size={48} />
       <span className={styles.keepName}>{artist.name}</span>
       {meta === "" ? null : <span className={styles.optionMeta}>{meta}</span>}
@@ -228,7 +228,7 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMe
         合并为同一位艺人
       </h2>
       <fieldset className={styles.results} disabled={pending}>
-        <legend className={styles.legend}>点选留下的一位；另一位的名字成为别名，曲目、收藏与评分都归到留下的这位。</legend>
+        <legend className={styles.legend}>选择要保留的艺人；另一位的名称将成为别名，曲目、收藏和评分都将归入保留的艺人。</legend>
         <div className={styles.keepCards}>
           <KeepCard artist={pair.left} name={radioName} checked={kept === "left"} disabled={pending} onSelect={() => setKept("left")} />
           <KeepCard artist={pair.right} name={radioName} checked={kept === "right"} disabled={pending} onSelect={() => setKept("right")} />
@@ -236,7 +236,7 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMe
       </fieldset>
       <div className={styles.footer}>
         <p className={styles.preview} role="status">
-          “{merged.name}”会并入“{keep.name}”，名字成为别名。{MERGE_IRREVERSIBLE_TEXT}
+          “{merged.name}”将并入“{keep.name}”，其名称将成为别名。{MERGE_IRREVERSIBLE_TEXT}
         </p>
         {loadError === null ? null : (
           <FailureNotice

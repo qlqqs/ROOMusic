@@ -38,10 +38,10 @@ function ClaimDetailPane({ releaseId, targetId, done, commands }: { releaseId: s
   const navigate = useNavigate();
   if (claim.status === "error" && isHttpFailure(failureOf(claim.error), 404, "not_found")) {
     // 刚在这里认领完：上方的结果提示已经说明了，不再重复一条警告。
-    return done ? null : <Notice tone="warning">这个版本已经不需要认领了。</Notice>;
+    return done ? null : <Notice tone="warning">此发行已无需认领。</Notice>;
   }
   return (
-    <QueryContent query={claim} loading={<Skeleton label="正在加载这个版本留着的修改" lines={6} />}>
+    <QueryContent query={claim} loading={<Skeleton label="正在加载此发行保留的修改…" lines={6} />}>
       {(data) => (
         <ClaimDetail
           detail={data}
@@ -68,8 +68,8 @@ function ClaimsEmpty() {
           <Disc3 size={28} strokeWidth={1.25} />
         </span>
       </div>
-      <p className={styles.emptyTitle}>没有待认领的版本</p>
-      <p className={styles.emptyText}>重新扫描后某个版本的文件不见了，你在它上面改过的字段、核对和默认版本会留在这里，等你迁到新版本。</p>
+      <p className={styles.emptyTitle}>没有待认领的发行</p>
+      <p className={styles.emptyText}>重新扫描后，如果某个发行的文件已不存在，你在该发行上修改的字段、核对和默认发行会保留在此处，等待你迁移到新发行。</p>
     </div>
   );
 }
@@ -118,21 +118,21 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
   const list = (
     <section className={styles.listColumn} aria-labelledby="claims-list-title">
       <VisuallyHidden>
-        <h2 id="claims-list-title">留有修改的旧版本</h2>
+        <h2 id="claims-list-title">留有修改的旧发行</h2>
       </VisuallyHidden>
       <div className={styles.listHead}>
         <StewardHandoffButton prompt={handoffPrompts.claims} count={pagination?.total} />
       </div>
-      <QueryContent query={claims} loading={<Skeleton label="正在加载待认领的版本" lines={6} />}>
+      <QueryContent query={claims} loading={<Skeleton label="正在加载待认领的发行…" lines={6} />}>
         {(data) =>
           outOfRange ? (
-            <Skeleton label="正在加载待认领的版本" lines={6} />
+            <Skeleton label="正在加载待认领的发行…" lines={6} />
           ) : data.pagination.total === 0 && entries.length === 0 ? (
             <ClaimsEmpty />
           ) : (
             <div aria-busy={claims.isPlaceholderData} className={styles.listBody}>
               <ClaimList entries={entries} selectedId={search.release} />
-              <p className={styles.note}>共 {formatCount(data.pagination.total)} 个版本</p>
+              <p className={styles.note}>共 {formatCount(data.pagination.total)} 个发行</p>
               <Pagination
                 label="待认领列表分页"
                 page={data.pagination.page}
@@ -148,7 +148,7 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表里选一个版本。</p>
+      <p className={styles.placeholder}>从列表中选择一个发行。</p>
     ) : (
       <ClaimDetailPane key={search.release} releaseId={search.release} targetId={search.target} done={entries.some((entry) => entry.done && entry.item.release.id === search.release)} commands={commands} />
     );
@@ -168,7 +168,7 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
     />
   );
 
-  // 没有待认领的版本：只有空状态，不分栏。
+  // 没有待认领的发行：只有空状态，不分栏。
   if (claims.data !== undefined && claims.data.pagination.total === 0 && entries.length === 0 && search.release === undefined) {
     return <ClaimsEmpty />;
   }

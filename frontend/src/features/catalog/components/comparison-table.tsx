@@ -54,7 +54,7 @@ export function ComparisonTable({ releases, rows, defaultReleaseId, renderViewLi
   return (
     <div className={styles.container}>
       <table className={styles.table} role="table">
-        <caption className={styles.caption}>各个版本的对比</caption>
+        <caption className={styles.caption}>各个发行的对比</caption>
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" className={styles.corner}>

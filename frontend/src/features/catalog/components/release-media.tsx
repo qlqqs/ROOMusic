@@ -366,7 +366,7 @@ function ColumnHeader({ columns, withActions }: { columns: Columns; withActions:
 
 function TrackList({ tracks, albumArtist, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying = false, selectedTrackId, onSelectTrack, located, columns, showColumns = true }: TrackListProps & { tracks: readonly ReleaseTrackDTO[]; showColumns?: boolean }) {
   const idPrefix = useId();
-  if (tracks.length === 0) return <p>这一张里没有可显示的曲目。</p>;
+  if (tracks.length === 0) return <p>此碟中没有可显示的曲目。</p>;
   const withActions = renderTrackActions !== undefined;
   const rowOf = (track: ReleaseTrackDTO) => (
     <TrackRow
@@ -452,7 +452,7 @@ export function ReleaseMedia({ media, albumArtist, albumArtistRefs, renderTrackA
     };
   }, [media, albumArtist, albumArtistRefs]);
 
-  if (media.length === 0) return <p>这个版本没有可显示的曲目。</p>;
+  if (media.length === 0) return <p>此发行没有可显示的曲目。</p>;
   const [only] = media;
   const listProps: TrackListProps = { albumArtist, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying, selectedTrackId, onSelectTrack, located, columns };
   if (only !== undefined && media.length === 1) return <TrackList tracks={only.tracks} {...listProps} />;

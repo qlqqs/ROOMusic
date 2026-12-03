@@ -36,12 +36,12 @@ function Option({ name, checked, onChange, release, extra, recommended = false }
   );
 }
 
-/** 推荐的版本：按旧版本最后的文件路径推荐，每项写明理由。 */
+/** 推荐的发行：按旧版本最后的文件路径推荐，每项写明理由。 */
 function Suggestions({ suggestions, selectedId, onSelect }: PickerProps) {
-  if (suggestions.length === 0) return <p className={styles.hint}>没有找到文件或目录相同的版本，可以点搜索图标找。</p>;
+  if (suggestions.length === 0) return <p className={styles.hint}>没有找到文件或目录相同的发行，可以点击搜索图标查找。</p>;
   return (
     <fieldset className={styles.group}>
-      <legend className={styles.hiddenLegend}>推荐的版本</legend>
+      <legend className={styles.hiddenLegend}>推荐的发行</legend>
       <ul className={styles.cards}>
         {suggestions.map((suggestion, index) => (
           <li key={suggestion.release.id}>
@@ -64,7 +64,7 @@ function Suggestions({ suggestions, selectedId, onSelect }: PickerProps) {
 function GroupVersions({ group, selectedId, onSelect }: { group: ReleaseGroupSummaryDTO; selectedId: string | undefined; onSelect: (releaseId: string) => void }) {
   const detail = useAlbum(group.id);
   if (detail.status === "error") return <QueryFailure query={detail} />;
-  if (detail.data === undefined) return <Skeleton label="正在读取这张专辑的版本" lines={2} />;
+  if (detail.data === undefined) return <Skeleton label="正在加载此专辑的发行…" lines={2} />;
   return (
     <fieldset className={styles.group}>
       <legend className={styles.legend}>选择《{group.representative.title}》的版本</legend>
@@ -84,11 +84,11 @@ function SearchResults({ query, selectedId, onSelect }: { query: string; selecte
   const results = useAlbumSearchResults(query);
   const [groupId, setGroupId] = useState<string | null>(null);
   if (results.data === undefined) {
-    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="没有搜到专辑" /> : <Skeleton label="正在搜索专辑" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="无法搜索专辑" /> : <Skeleton label="正在搜索专辑…" lines={3} />;
   }
   const groups = results.data.items;
   const more = results.data.pagination.total > groups.length;
-  if (groups.length === 0) return <p className={styles.hint}>没有找到匹配的专辑。可以换个搜索词再试。</p>;
+  if (groups.length === 0) return <p className={styles.hint}>没有找到匹配的专辑。请尝试其他搜索词。</p>;
   const chosen = groups.find((group) => group.id === groupId) ?? null;
   return (
     <>
@@ -106,7 +106,7 @@ function SearchResults({ query, selectedId, onSelect }: { query: string; selecte
                   if (group.release_count === 1) onSelect(group.representative.id);
                 }}
                 release={group.representative}
-                extra={group.release_count > 1 ? `${group.release_count} 个版本` : ""}
+                extra={group.release_count > 1 ? `${group.release_count} 个发行` : ""}
               />
             </li>
           ))}
@@ -119,7 +119,7 @@ function SearchResults({ query, selectedId, onSelect }: { query: string; selecte
 }
 
 /**
- * 选择接替旧版本的新版本：先是按文件路径与目录推荐的版本（单选），然后是“搜索其他版本”——按搜索词找专辑（与“归入其他专辑”同一个搜索），
+ * 选择接替旧版本的新版本：先是按文件路径与目录推荐的发行（单选），然后是“搜索其他版本”——按搜索词找专辑（与“归入其他专辑”同一个搜索），
  * 选中专辑后再选它的版本（专辑只有一个版本就直接选中）。别的目录、别的扫描目录里的版本都能这样选到。选择写进地址，由调用方持有。
  */
 export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerProps) {
@@ -133,7 +133,7 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
     event.preventDefault();
     const bytes = utf8ByteLength(draft.trim());
     if (bytes > MAX_SEARCH_BYTES) {
-      setSearchError("搜索词太长了，请短一些。");
+      setSearchError("搜索词过长。");
       return;
     }
     const text = parseSearchText(draft);
@@ -153,11 +153,11 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
   return (
     <div className={styles.picker}>
       <div className={styles.toolbar} ref={toggleRef}>
-        <span className={styles.legend}>{suggestions.length === 0 ? "没有推荐的版本" : "推荐的版本"}</span>
+        <span className={styles.legend}>{suggestions.length === 0 ? "没有推荐的发行" : "推荐的发行"}</span>
         <Button
           variant="icon"
           icon={open ? <X size={16} /> : <Search size={16} />}
-          label={open ? "收起搜索" : "搜索其他版本"}
+          label={open ? "收起搜索" : "搜索其他发行"}
           aria-expanded={open}
           onClick={() => (open ? close() : setOpen(true))}
         />
@@ -165,7 +165,7 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
       {open ? (
         <form
           role="search"
-          aria-label="搜索其他版本"
+          aria-label="搜索其他发行"
           className={styles.search}
           onSubmit={search}
           onKeyDown={(event) => {
@@ -178,7 +178,7 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
           <div className={styles.searchRow}>
             <div className={styles.searchField}>
               <TextField
-                label="搜索其他版本"
+                label="搜索其他发行"
                 type="text"
                 inputMode="search"
                 enterKeyHint="search"

@@ -111,19 +111,19 @@ export const fieldLayerName = labeller({
   manual: "人工修改",
   model: "模型修正",
   scan: "扫描",
-  external: "外部资料",
+  external: "外部信息",
   program: "程序推断",
 });
 
 /** 某一层的值为什么没有用上：失效的原因，或排在后面的原因。 */
 export const layerReasonLabel = labeller({
-  stale: "文件已改动，这个值已过期",
+  stale: "文件已更改，此值已过期",
   withdrawn: "已撤回",
   scope_invalid: "所属的修正已失效",
-  invalid_value: "值不合格式",
+  invalid_value: "值的格式无效",
   placeholder: "扫描到的是占位文字",
   low_trust_source: "扫描来源不可靠",
-  less_precise: "本地日期不够精确，与外部资料同年，显示外部的完整日期",
+  less_precise: "本地日期不够精确，与外部信息同年，显示外部信息的完整日期",
 });
 
 /** 取值的出处。带 fallback 的是整理时没有找到可靠来源、退而采用的推断。 */
@@ -161,26 +161,26 @@ export const confidenceLabel = labeller({
 
 /** 字段证据与归组证据里的原因码。 */
 export const reasonCodeLabel = labeller({
-  field_missing: "没有找到这个字段",
+  field_missing: "未找到此字段",
   inconsistent_candidates: "候选值互相不一致",
   inferred_value: "取值由推断得到",
-  same_directory_conflict: "同一目录里的内容无法确定归属",
+  same_directory_conflict: "同一目录中的内容无法确定归属",
   // 同一字段几首不一致、又没有明确多数时不填（ADR 0009 第 3.3 节）。
-  tied_candidates: "有冲突：几首的取值票数相同，没有填",
+  tied_candidates: "有冲突：多首曲目的取值票数相同，未填写",
   // 模型修正没有通过核对的原因（backend/internal/curation/fill_verify.go）：待核实的值已写入，这里说明哪里没核对上。
-  invalid_source: "出处的写法不对",
+  invalid_source: "出处的格式无效",
   unknown_source_file: "引用的文件不存在",
   unknown_source_directory: "引用的目录不存在",
-  invalid_target_or_field: "目标或字段不对",
-  invalid_split: "拆分的写法不对",
-  split_mismatch: "拆分后还原不出原文",
-  stored_single_artist: "扫描已把这个名字记为一人",
-  album_type_unknown: "认不出专辑类型",
+  invalid_target_or_field: "目标或字段无效",
+  invalid_split: "拆分的格式无效",
+  split_mismatch: "拆分后无法还原原文",
+  stored_single_artist: "扫描已将此名称记为一人",
+  album_type_unknown: "无法识别专辑类型",
   invalid_value: "不在可识别的取值里",
   invalid_date: "日期无效",
   invalid_year: "年份无效",
   invalid_isrc: "ISRC 写法无效",
-  invalid_genre: "流派没有一值一行",
+  invalid_genre: "流派未按每行一个值填写",
   year_conflict: "与年份不一致",
   duplicate_field: "同一字段重复提交",
   empty_value_or_quote: "值或引文为空",
@@ -198,7 +198,7 @@ export const candidateKindLabel = labeller({
   ordinary_directory: "普通目录",
   strict_multidisc: "多碟目录结构",
   box_leaf: "套装里的子目录",
-  same_dir_split: "同一目录里拆分",
+  same_dir_split: "同一目录中拆分",
   format_split: "同一目录按格式分开",
   loose_album: "散放的专辑",
   loose_unknown: "散放的未知文件",

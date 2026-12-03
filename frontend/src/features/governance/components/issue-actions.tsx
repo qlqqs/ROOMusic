@@ -22,9 +22,9 @@ const INLINE_VALUE_MAX = 20;
 
 /** 核对按钮写明确认的是什么：“确认是 CD”“确实是几个版本”“不需要了”。字段没有值时退回“标记为已核对”。 */
 function confirmText(subject: ReviewSubject): string {
-  if (subject.issue === "grouping") return "确实是几个版本";
-  if (subject.issue === "missing_tracks") return "不需要了";
-  if (subject.issue === "unidentified") return "不需要外部资料";
+  if (subject.issue === "grouping") return "确实是几个发行";
+  if (subject.issue === "missing_tracks") return "不再需要";
+  if (subject.issue === "unidentified") return "不需要外部信息";
   if (subject.issue === "correction_shelved") return "不再修正";
   if (!("value" in subject) || subject.value === null) return "标记为已核对";
   return [...subject.value].length > INLINE_VALUE_MAX ? "确认当前值" : `确认是 ${subject.value}`;
@@ -51,7 +51,7 @@ export function ReviewAction({ subject, release, commands }: { subject: ReviewSu
     commands.dismiss();
     commands.submit({ kind: "review", release: target, revision: release.revision, issue: subject.issue, action, basis: action === "review" ? subject.basis : undefined });
   };
-  const reviewText = pendingAction === "review" ? "正在保存…" : subject.review === null ? confirmText(subject) : "按现在的情况重新核对";
+  const reviewText = pendingAction === "review" ? "正在保存…" : subject.review === null ? confirmText(subject) : "按当前情况重新核对";
   const unreviewText = pendingAction === "unreview" ? "正在取消…" : "取消核对";
   // 可访问名称用 aria-label 一次写全：看不见的后缀单独成段时，浏览器会在全角冒号前插入空格。
   return (
@@ -104,8 +104,8 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
           <Button
             variant="icon"
             icon={<PencilLine size={16} />}
-            label={`在修正曲目信息里修改${trackTitle === "" ? "" : `《${trackTitle}》的`}${name}`}
-            tooltip="在修正曲目信息里修改"
+            label={`在修正曲目信息中修改${trackTitle === "" ? "" : `《${trackTitle}》的`}${name}`}
+            tooltip="在修正曲目信息中修改"
             onClick={() => open({ kind: "track", trackId, trackTitle, focus: trackField, reason })}
           />
         );
@@ -116,8 +116,8 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
         <Button
           variant="icon"
           icon={<PencilLine size={16} />}
-          label={`在编辑发行信息里处理${correctionFieldLabels[target]}`}
-          tooltip="在编辑发行信息里修改或确认"
+          label={`在编辑发行信息中处理${correctionFieldLabels[target]}`}
+          tooltip="在编辑发行信息中修改或确认"
           onClick={() => open({ kind: "release", focus: target, reason })}
         />
       );

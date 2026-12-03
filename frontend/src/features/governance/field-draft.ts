@@ -109,11 +109,11 @@ export function fieldError(field: CorrectableField, draft: FieldDraft): string |
     const genres = genresOf(draft);
     if (genres.length > MAX_GENRES) return `最多 ${MAX_GENRES} 个。`;
     if (genres.some(hasControlCharacter)) return "含有不允许的字符。";
-    if (genres.some((genre) => new TextEncoder().encode(genre).length > MAX_TEXT_BYTES)) return "内容太长了。";
+    if (genres.some((genre) => new TextEncoder().encode(genre).length > MAX_TEXT_BYTES)) return "内容过长。";
     return null;
   }
   const text = normalizeText(draft.text);
-  if (text === "") return canBeEmpty(field) ? "请输入内容；要清空这个字段，请选择“留空”。" : `${label}不能为空。`;
+  if (text === "") return canBeEmpty(field) ? "请输入内容；如需清空此字段，请选择“留空”。" : `${label}不能为空。`;
   if (field === "year") {
     return /^\d{1,4}$/.test(text) && Number(text) >= 1 ? null : "请填写有效的年份。";
   }
@@ -124,7 +124,7 @@ export function fieldError(field: CorrectableField, draft: FieldDraft): string |
     return /^[A-Za-z]{2}$/.test(text) ? null : "请填写两位地区代码，如 CN、JP、US；全球写 XW。";
   }
   if (hasControlCharacter(text)) return "含有不允许的字符。";
-  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) return "内容太长了。";
+  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) return "内容过长。";
   return null;
 }
 

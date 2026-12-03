@@ -24,7 +24,7 @@ const actionIcons: Readonly<Record<ClaimPreviewDTO["items"][number]["action"], R
 
 function PreviewItems({ preview, detail }: { preview: ClaimPreviewDTO; detail: ClaimDetailDTO }) {
   return (
-    <ul className={styles.items} aria-label="认领会怎样处理旧版本上的修改">
+    <ul className={styles.items} aria-label="认领将如何处理旧发行上的修改">
       {preview.items.map((item, index) => {
         const text = claimItemText(item, detail);
         return (
@@ -57,11 +57,11 @@ export function ClaimPreview({ detail, targetId, commands }: ClaimPreviewProps) 
 
   if (preview.status === "error") {
     const failure = failureOf(preview.error);
-    if (isHttpFailure(failure, 404, "not_found")) return <Notice tone="warning">选中的版本已经找不到了，请重新选一个。</Notice>;
-    if (isHttpFailure(failure, 409, "not_claimable")) return <Notice tone="warning">这个旧版本已经不需要认领了。</Notice>;
+    if (isHttpFailure(failure, 404, "not_found")) return <Notice tone="warning">所选发行已不存在，请重新选择。</Notice>;
+    if (isHttpFailure(failure, 409, "not_claimable")) return <Notice tone="warning">此旧发行已无需认领。</Notice>;
     return <LoadFailure error={preview.error} onRetry={preview.refetch} />;
   }
-  if (preview.data === undefined) return <Skeleton label="正在生成认领预览" lines={4} />;
+  if (preview.data === undefined) return <Skeleton label="正在生成认领预览…" lines={4} />;
 
   const data = preview.data;
   const submit = () => {
@@ -81,10 +81,10 @@ export function ClaimPreview({ detail, targetId, commands }: ClaimPreviewProps) 
   return (
     <section className={styles.preview} aria-labelledby="claim-preview-title">
       <h3 id="claim-preview-title" className={styles.title} tabIndex={-1}>
-        认领到《{data.release.title}》会怎样
+        认领到《{data.release.title}》的结果
       </h3>
-      {data.items.length === 0 ? <p className={styles.empty}>旧版本上没有可以迁移的修改。</p> : <PreviewItems preview={data} detail={detail} />}
-      <p className={styles.note}>认领之后可以撤销。</p>
+      {data.items.length === 0 ? <p className={styles.empty}>旧发行上没有可迁移的修改。</p> : <PreviewItems preview={data} detail={detail} />}
+      <p className={styles.note}>认领后可以撤销。</p>
       <div className={styles.submit}>
         <Button variant="primary" busy={pending} onClick={submit}>
           {pending ? "正在认领…" : uncertain ? "重试认领" : `认领到《${data.release.title}》`}

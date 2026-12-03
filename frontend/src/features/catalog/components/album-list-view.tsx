@@ -73,10 +73,10 @@ export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: Al
                 </p>
               ) : isAdmin ? (
                 <p>
-                  资料库里还没有专辑。添加音乐目录并扫描后就会出现。 <Link to="/settings/library">前往曲库</Link>
+                  曲库中还没有专辑。添加音乐目录并扫描后，专辑会出现在这里。 <Link to="/settings/library">前往曲库</Link>
                 </p>
               ) : (
-                <p>资料库里还没有专辑。</p>
+                <p>曲库中还没有专辑。</p>
               );
             }
             return (

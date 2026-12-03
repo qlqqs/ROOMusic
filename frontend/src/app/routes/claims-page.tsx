@@ -14,7 +14,7 @@ export function ClaimsPage({ search }: { search: ClaimsSearch }) {
   const refresh = useReleaseDataRefresh();
   const commands = useReleaseCommands({ refresh, onMoved: stayOnPage });
   return (
-    <Page title="待认领" description="旧版本在重新扫描后不见了，你在上面做的修改会留在这里，可以迁到新版本上。">
+    <Page title="待认领" description="重新扫描后已消失的旧发行上，你所做的修改会保留在此处，可以迁移到新发行。">
       <ClaimsView search={search} commands={commands} />
     </Page>
   );

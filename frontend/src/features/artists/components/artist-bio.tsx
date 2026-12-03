@@ -43,7 +43,7 @@ function BioEditor({ initial, saving, onSave, onCancel }: { initial: string; sav
         </span>
         <span className={styles.spacer} />
         <MediaIconButton label="取消" onClick={onCancel} icon={<X size={15} aria-hidden="true" />} />
-        <MediaIconButton label={saving ? "正在保存" : "保存"} tone="accent" onClick={save} icon={<Check size={15} aria-hidden="true" />} />
+        <MediaIconButton label={saving ? "正在保存…" : "保存"} tone="accent" onClick={save} icon={<Check size={15} aria-hidden="true" />} />
       </div>
     </div>
   );
@@ -96,7 +96,7 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
     return (
       <section className={styles.bio} aria-label="艺人简介">
         <div className={styles.row}>
-          <MediaIconButton label="写简介" onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
+          <MediaIconButton label="添加简介" onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
         </div>
       </section>
     );
@@ -125,7 +125,7 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
                 <PopoverActions
                   start={
                     <MediaIconButton
-                      label="简介不对"
+                      label="简介有误"
                       tone="danger"
                       onClick={() => {
                         setPopover(false);
@@ -153,7 +153,7 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
         {media === null ? null : (
           <span className={styles.admin}>
             <MediaIconButton label="编辑简介" onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
-            <MediaIconButton label="简介不对" tone="danger" onClick={() => media.reject("bio")} icon={<Flag size={14} aria-hidden="true" />} />
+            <MediaIconButton label="简介有误" tone="danger" onClick={() => media.reject("bio")} icon={<Flag size={14} aria-hidden="true" />} />
           </span>
         )}
       </div>

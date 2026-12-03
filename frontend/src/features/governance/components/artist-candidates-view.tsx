@@ -36,9 +36,9 @@ function reasonParts(reason: ArtistCandidateDTO["reasons"][number]): ReasonPart[
   if (inner !== undefined) {
     const at = bracketed.lastIndexOf(inner);
     const quoted: ReasonPart[] = at < 0 ? [{ text: bracketed }] : [{ text: bracketed.slice(0, at) }, { text: inner, hl: true }, { text: bracketed.slice(at + inner.length) }];
-    return [{ text: "“" }, ...quoted, { text: `”括号里写着“${inner}”，可能是别名，也可能是所属团体` }];
+    return [{ text: "“" }, ...quoted, { text: `”括号中写有“${inner}”，可能是别名，也可能是所属团体` }];
   }
-  if (reason.alias_part === "outer") return [{ text: "“" }, { text: bracketed, hl: true }, { text: `”去掉括号就是“${other}”` }];
+  if (reason.alias_part === "outer") return [{ text: "“" }, { text: bracketed, hl: true }, { text: `”去掉括号后为“${other}”` }];
   return [];
 }
 
@@ -123,7 +123,7 @@ function CandidateItem({ candidate, status, busy, handled, onMerge, onIgnore, on
       {handled === "ignored" ? (
         <div className={styles.handled} role="status">
           <EyeOff size={16} aria-hidden="true" />
-          <span>已忽略，这两个名字不再提示。</span>
+          <span>已忽略，这两个名称不再提示</span>
           <Button busy={busy} onClick={onRestore} aria-label={`恢复提示：${label}`}>
             恢复提示
           </Button>
@@ -131,17 +131,17 @@ function CandidateItem({ candidate, status, busy, handled, onMerge, onIgnore, on
       ) : handled === "merged" ? (
         <div className={styles.handled} role="status">
           <Check size={16} aria-hidden="true" />
-          <span>已合并。</span>
+          <span>已合并</span>
         </div>
       ) : handled === "restored" ? (
         <div className={styles.handled} role="status">
           <Check size={16} aria-hidden="true" />
-          <span>已恢复提示，回到待处理。</span>
+          <span>已恢复提示，已移回待处理</span>
         </div>
       ) : handled === "other" ? (
         <div className={styles.handled} role="status">
           <Check size={16} aria-hidden="true" />
-          <span>已处理。</span>
+          <span>已处理</span>
         </div>
       ) : (
         <>
@@ -161,7 +161,7 @@ function CandidateItem({ candidate, status, busy, handled, onMerge, onIgnore, on
                 <Button variant="icon" icon={<Undo2 size={16} />} label={`恢复提示：${label}`} tooltip="恢复提示" busy={busy} onClick={onRestore} />
               ) : (
                 <>
-                  <Button variant="icon" icon={<EyeOff size={16} />} label={`忽略${label}`} tooltip="忽略：这两个名字不再提示" busy={busy} onClick={onIgnore} />
+                  <Button variant="icon" icon={<EyeOff size={16} />} label={`忽略${label}`} tooltip="忽略：这两个名称不再提示" busy={busy} onClick={onIgnore} />
                   <Button icon={<GitMerge size={16} />} busy={busy} onClick={onMerge} aria-label={`合并${label}…`}>
                     合并…
                   </Button>
@@ -193,7 +193,7 @@ function CandidateStatusFilter({ status, counts }: { status: ArtistCandidateStat
 }
 
 const kindTabs: readonly { key: ArtistCandidateKind; label: string; icon: React.ReactNode; prompt: string }[] = [
-  { key: "name", label: "名字相近", icon: <Type size={15} />, prompt: handoffPrompts.artistCandidates },
+  { key: "name", label: "名称相近", icon: <Type size={15} />, prompt: handoffPrompts.artistCandidates },
   { key: "same_external", label: "同一外部艺人", icon: <Fingerprint size={15} />, prompt: "处理重复艺人页“同一外部艺人”的候选" },
   { key: "identity", label: "身份建议", icon: <Contact size={15} />, prompt: "处理重复艺人页的身份建议" },
 ];
@@ -322,7 +322,7 @@ function NameCandidatesView({ page, status, commands }: { page: number; status: 
   };
 
   if (candidates.isError && candidates.data === undefined && isHttpFailure(failureOf(candidates.error), 503, "artist_catalog_preparing")) {
-    return <p role="status">艺人信息正在整理，请稍后再试。</p>;
+    return <p role="status">艺人信息正在整理，请稍后重试。</p>;
   }
   const pendingIgnore = commands.state.status === "pending" && commands.state.command.kind === "ignore" ? commands.state.command : null;
   // 忽略与恢复的结果写在卡片里，不在上方再提示一遍；合并与失败仍在上方。
@@ -353,12 +353,12 @@ function NameCandidatesView({ page, status, commands }: { page: number; status: 
             {ignoredView ? "已忽略的候选" : "候选"}
           </h2>
         </VisuallyHidden>
-        <QueryContent query={candidates} loading={<Skeleton label="正在加载候选" lines={4} />}>
+        <QueryContent query={candidates} loading={<Skeleton label="正在加载候选…" lines={4} />}>
           {(data) =>
             outOfRange ? (
-              <Skeleton label="正在加载候选" lines={4} />
+              <Skeleton label="正在加载候选…" lines={4} />
             ) : data.pagination.total === 0 && entries.length === 0 ? (
-              <p className={styles.empty}>{ignoredView ? "没有忽略过的候选。" : "现在没有需要确认的候选。"}</p>
+              <p className={styles.empty}>{ignoredView ? "没有已忽略的候选。" : "目前没有需要确认的候选。"}</p>
             ) : (
               <div className={styles.results} aria-busy={candidates.isPlaceholderData}>
                 <ul className={styles.list}>

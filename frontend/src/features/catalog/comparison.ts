@@ -30,7 +30,7 @@ function formatLines(formats: readonly AudioFormatDTO[]): string[] {
 
 /** 列头与差异说明里的版本名，与版本导航一致（按接口给出的顺序，第一个是默认版本或自动选出的代表版本）。 */
 export function versionLabel(index: number): string {
-  return `版本 ${index + 1}`;
+  return `发行 ${index + 1}`;
 }
 
 export type ComparisonCell = {

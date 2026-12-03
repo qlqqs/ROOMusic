@@ -5,7 +5,7 @@ import styles from "./artist-candidates.module.css";
 import { CitationRows } from "./citation-rows";
 
 function AcceptButton({ candidate, disabled, onAccept }: { candidate: ArtistCandidateDTO; disabled: boolean; onAccept: () => void }) {
-  const label = `就是 ${candidate.name}`;
+  const label = `是 ${candidate.name}`;
   const tip = useTooltip(label);
   return (
     <>
@@ -47,7 +47,7 @@ export function ArtistCandidates({ candidates, deciding, onAccept }: { candidate
               )}
             </span>
           </span>
-          {deciding ? <LoaderCircle className={styles.spin} size={15} aria-label="正在处理" /> : <AcceptButton candidate={candidate} disabled={deciding} onAccept={() => onAccept(candidate)} />}
+          {deciding ? <LoaderCircle className={styles.spin} size={15} aria-label="正在处理…" /> : <AcceptButton candidate={candidate} disabled={deciding} onAccept={() => onAccept(candidate)} />}
         </li>
       ))}
     </ul>

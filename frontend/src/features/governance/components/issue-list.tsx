@@ -39,7 +39,7 @@ export function IssueList({ entries, status, selectedId }: IssueListProps) {
         const countText = issueCountsText(counts);
         const meta = [item.edition, albumArtistOf(item.release)].filter((part) => part !== null).join(" · ");
         const selected = item.release.id === selectedId;
-        const state = done ? "已处理" : countText === "" ? "已没有待处理的问题" : countText;
+        const state = done ? "已处理" : countText === "" ? "没有待处理的问题" : countText;
         return (
           <li key={item.release.id}>
             <Link

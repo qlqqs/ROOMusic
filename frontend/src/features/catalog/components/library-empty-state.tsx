@@ -14,7 +14,7 @@ export function LibraryEmptyState({ isAdmin }: { isAdmin: boolean }) {
   return (
     <EmptyState
       icon={<Library size={22} />}
-      title="资料库还是空的"
+      title="曲库中还没有音乐"
       action={
         isAdmin ? (
           <Link to="/settings/library" className={styles.action}>
@@ -24,7 +24,7 @@ export function LibraryEmptyState({ isAdmin }: { isAdmin: boolean }) {
         ) : undefined
       }
     >
-      {isAdmin ? "添加放音乐的目录，扫描完成后专辑就会出现在这里。" : "管理员添加音乐并扫描之后，就能在这里浏览和播放。"}
+      {isAdmin ? "添加存放音乐的目录，扫描完成后专辑会出现在这里。" : "管理员添加音乐并扫描后，即可在此浏览和播放。"}
     </EmptyState>
   );
 }

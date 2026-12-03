@@ -31,12 +31,12 @@ export function DetachAlbumDialog({ release, isDefault, commands, onClose }: Det
   return (
     <ConfirmDialog
       open={release !== null}
-      title="把这个版本移出为独立专辑？"
+      title="将此发行移出为独立专辑？"
       confirmLabel={uncertainFailure === null ? "移出" : "重试移出"}
       pending={pending}
       error={
         uncertainFailure === null ? undefined : (
-          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title="结果未确认" />
+          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
         )
       }
       onConfirm={() => {
@@ -50,7 +50,7 @@ export function DetachAlbumDialog({ release, isDefault, commands, onClose }: Det
       }}
     >
       <p>《{release?.title ?? ""}》会从现在的专辑里分出来，成为单独的一张专辑。</p>
-      {isDefault ? <p>它是这张专辑的默认版本，移出后会自动另选一个。</p> : null}
+      {isDefault ? <p>此发行是该专辑的默认发行，移出后将自动另选一个。</p> : null}
       <p>之后可以撤销。</p>
     </ConfirmDialog>
   );

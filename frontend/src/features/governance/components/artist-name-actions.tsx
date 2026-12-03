@@ -38,7 +38,7 @@ export function ArtistNameMenu({ name, detail, commands }: { name: ArtistNameDTO
       onSelect: () => commands.submit({ kind: "alias_remove", artist, revision, aliasId: name.id, name: name.name }),
     });
   }
-  const menu = useMenu({ label: name.name, actions, footer: manual ? "手动添加的别名，用于搜索" : "来自文件里的署名" });
+  const menu = useMenu({ label: name.name, actions, footer: manual ? "手动添加的别名，用于搜索" : "来自文件中的署名" });
   return (
     <>
       <button type="button" className={styles.name} {...menu.triggerProps}>
@@ -99,7 +99,7 @@ export function ArtistAddName({ detail, commands, empty }: { detail: ArtistDetai
             添加别名
           </button>
         ) : (
-          <Button variant="icon" icon={<Plus size={14} />} label="添加别名" tooltip="添加别名（按它能搜到这位艺人，也可以设为主名）" onClick={() => setOpen(true)} />
+          <Button variant="icon" icon={<Plus size={14} />} label="添加别名" tooltip="添加别名（可用于搜索此艺人，也可以设为主名）" onClick={() => setOpen(true)} />
         )}
       </span>
     );

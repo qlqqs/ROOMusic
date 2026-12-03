@@ -45,18 +45,18 @@ const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const failureMessages: Readonly<Record<string, string>> = {
-  revision_conflict: "艺人刚被修改过，页面已刷新，请再试一次。",
-  nothing_to_apply: "这项资料已经不在了。",
-  revert_conflict: "这项资料刚被换过，页面已刷新，请再看一下。",
-  artist_catalog_not_ready: "艺人信息正在整理，请稍后再试。",
-  model_not_configured: "还没有配好整理用的模型，到设置里配好后再查。",
-  search_unconfigured: "管家设置里还没有配网页搜索，配好后再查。",
-  source_disabled: "MusicBrainz 已关闭，联网查找要用它核对。",
+  revision_conflict: "艺人已被修改，页面已刷新，请重试。",
+  nothing_to_apply: "此信息已不存在。",
+  revert_conflict: "此信息已被更换，页面已刷新，请重新确认。",
+  artist_catalog_not_ready: "艺人信息正在整理，请稍后重试。",
+  model_not_configured: "尚未配置整理模型，请在设置中配置后再查找。",
+  search_unconfigured: "尚未在管家设置中配置网页搜索，请配置后再查找。",
+  source_disabled: "MusicBrainz 已停用，联网查找需要使用它进行核对。",
 };
 
 function messageOf(failure: ApiFailure | null, fallback: string): string {
   if (failure === null) return fallback;
-  if (failure.kind === "http" && failure.status === 413) return "图片太大了：请选择 16 MB 以内的图片。";
+  if (failure.kind === "http" && failure.status === 413) return "图片过大，请选择 16 MB 以内的图片。";
   return describeFailure(failure, { context: "write", messages: failureMessages }).message;
 }
 
@@ -106,7 +106,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
     (cause: unknown, fallback: string) => {
       if (!scope.isCurrent()) return;
       const failure = failureOf(cause);
-      setError(isOutcomeUncertain(failure) ? "连接断了，不确定操作有没有完成，页面已刷新。" : messageOf(failure, fallback));
+      setError(isOutcomeUncertain(failure) ? "连接已断开，无法确认操作是否完成，页面已刷新。" : messageOf(failure, fallback));
     },
     [scope],
   );
@@ -121,7 +121,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
       setPendingReject(null);
       setSubmitted((current) => ({ ...current, [job.field]: true }));
       rejectArtistMedia(job.artistId, { expectedRevision: latestRevision.current, field: job.field }, job.key, keepalive)
-        .catch((cause: unknown) => fail(cause, "没能标记，请重试。"))
+        .catch((cause: unknown) => fail(cause, "无法标记，请重试。"))
         .finally(() => void settle());
     },
     [fail, settle],
@@ -164,13 +164,13 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
         return;
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        setError("图片太大了：请选择 16 MB 以内的图片。");
+        setError("图片过大，请选择 16 MB 以内的图片。");
         return;
       }
       const preview = URL.createObjectURL(file);
       setUpload({ status: "uploading", progress: null, preview });
       uploadArtistImage(artistId, { expectedRevision: revision, file, onProgress: (progress) => setUpload({ status: "uploading", progress, preview }) }, newIdempotencyKey())
-        .catch((cause: unknown) => fail(cause, "图片没能上传，请重试。"))
+        .catch((cause: unknown) => fail(cause, "无法上传图片，请重试。"))
         .finally(() => {
           void settle().finally(() => {
             URL.revokeObjectURL(preview);
@@ -190,7 +190,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
         await settle();
         return true;
       } catch (cause) {
-        fail(cause, "简介没能保存，请重试。");
+        fail(cause, "无法保存简介，请重试。");
         void settle();
         return false;
       } finally {
@@ -208,7 +208,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
         await settle();
         return true;
       } catch (cause) {
-        fail(cause, "没能指定对应，请重试。");
+        fail(cause, "无法指定匹配，请重试。");
         void settle();
         return false;
       }
@@ -225,7 +225,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
         await settle();
         return true;
       } catch (cause) {
-        fail(cause, decision === "accept" ? "没能采纳这个候选，请重试。" : "没能处理这些候选，请重试。");
+        fail(cause, decision === "accept" ? "无法采纳此候选，请重试。" : "无法处理这些候选，请重试。");
         void settle();
         return false;
       } finally {
@@ -245,7 +245,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
       if (scope.isCurrent()) queryClient.setQueryData(artistsKeys.webSearch(generation, artistId), response);
       return true;
     } catch (cause) {
-      fail(cause, "没能开始联网查找，请重试。");
+      fail(cause, "无法开始联网查找，请重试。");
       return false;
     } finally {
       if (scope.isCurrent()) setStartingWebSearch(false);

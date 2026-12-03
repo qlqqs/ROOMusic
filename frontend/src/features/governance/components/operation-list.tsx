@@ -111,7 +111,7 @@ export function OperationList({ caption, items, showRelease, onRevert }: Operati
       { id: "time", header: "时间", rowHeader: true, cell: (item) => <TimeCell value={item.created_at} /> },
       { id: "actor", header: "操作者", cell: (item) => <ActorCell item={item} /> },
       ...release,
-      { id: "change", header: "改动", cell: (item) => <ChangeCell item={item} /> },
+      { id: "change", header: "修改", cell: (item) => <ChangeCell item={item} /> },
       {
         id: "action",
         header: "操作",

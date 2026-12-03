@@ -26,15 +26,15 @@ function ComparisonBody({ comparison, groupId, list, onClose }: Pick<ContentProp
   const { releases } = comparison;
   // 对话框打开期间别人重新扫描、版本只剩一个：没有可以对比的内容，如实说明。
   if (releases.length < 2) {
-    return <Notice tone="info" title="现在只有一个版本">这张专辑刚有变化，没有可以对比的版本了。</Notice>;
+    return <Notice tone="info" title="目前只有一个发行">此专辑已发生变化，没有可对比的发行。</Notice>;
   }
   const rows = comparisonRows(releases);
   const first = releases[0];
   return (
     <>
       <p className={styles.lead}>
-        和{versionLabel(0)} 不同的地方用金色下划线标出。
-        {first?.id === comparison.default_release_id ? `${versionLabel(0)} 是这张专辑的默认版本。` : ""}
+        与{versionLabel(0)} 不同之处用金色下划线标出。
+        {first?.id === comparison.default_release_id ? `${versionLabel(0)} 是此专辑的默认发行。` : ""}
       </p>
       <ComparisonTable
         releases={releases}
@@ -49,14 +49,14 @@ function ComparisonBody({ comparison, groupId, list, onClose }: Pick<ContentProp
             state={{ albumList: list }}
             onClick={onClose}
           >
-            查看这个版本
+            查看此发行
             <VisuallyHidden>（{versionLabel(index)}）</VisuallyHidden>
           </Link>
         )}
       />
       {comparison.release_count > releases.length ? (
         <p className={styles.note}>
-          共 {formatCount(comparison.release_count)} 个版本，这里只比较前 {formatCount(releases.length)} 个。
+          共 {formatCount(comparison.release_count)} 个发行，此处只比较前 {formatCount(releases.length)} 个。
         </p>
       ) : null}
     </>
@@ -70,12 +70,12 @@ function ComparisonContent({ groupId, list, onClose, titleId, headingRef }: Cont
     <div className={styles.content}>
       <header className={styles.header}>
         <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-          对比版本
+          对比发行
         </h2>
         <Button onClick={onClose}>关闭</Button>
       </header>
       <div className={styles.body}>
-        <QueryContent query={comparison} loading={<Skeleton label="正在读取版本对比" lines={6} />}>
+        <QueryContent query={comparison} loading={<Skeleton label="正在加载发行对比…" lines={6} />}>
           {(data) => <ComparisonBody comparison={data} groupId={groupId} list={list} onClose={onClose} />}
         </QueryContent>
       </div>

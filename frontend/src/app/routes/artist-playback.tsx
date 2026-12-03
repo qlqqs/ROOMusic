@@ -15,10 +15,10 @@ import styles from "./artist-playback.module.css";
 export function artistQueueNotice(queued: number, queue: Pick<ArtistQueueDTO, "missing_total" | "truncated">, unsupported: number): string {
   const skipped = [
     queue.missing_total > 0 ? `${formatCount(queue.missing_total)} 首文件缺失` : "",
-    unsupported > 0 ? `${formatCount(unsupported)} 首不能在这里播放` : "",
+    unsupported > 0 ? `${formatCount(unsupported)} 首无法在此播放` : "",
   ].filter((part) => part !== "");
-  const head = queued === 0 ? "没有能播放的曲目，队列没有变。" : `已选择 ${formatCount(queued)} 首。`;
-  const skippedText = skipped.length === 0 ? "" : `跳过了${skipped.join("、")}。`;
+  const head = queued === 0 ? "没有可播放的曲目，队列未更改。" : `已选择 ${formatCount(queued)} 首。`;
+  const skippedText = skipped.length === 0 ? "" : `已跳过${skipped.join("、")}。`;
   const truncated = queue.truncated ? `曲目较多，本次最多播放 ${formatCount(ARTIST_QUEUE_LIMIT)} 首。` : "";
   return `${head}${skippedText}${truncated}`;
 }
@@ -62,7 +62,7 @@ export function useArtistPlayback(artistId: string): ArtistPlayback {
       const tracks = data.items.map(playerTrackOfSummary).filter((track) => unplayableReason(track, true, table) === null);
       const unsupported = data.items.length - tracks.length;
       if (tracks.length === 0) {
-        setNotice(data.total === 0 && data.missing_total === 0 ? "还没有曲目，队列没有变。" : artistQueueNotice(0, data, unsupported));
+        setNotice(data.total === 0 && data.missing_total === 0 ? "还没有曲目，队列未更改。" : artistQueueNotice(0, data, unsupported));
         return;
       }
       if (engine.playTracks(tracks) === "queue_full") {
@@ -76,13 +76,13 @@ export function useArtistPlayback(artistId: string): ArtistPlayback {
   return {
     start,
     pending: queue.pending,
-    brief: queue.error === null ? { text: notice, quiet } : { text: "没能读取曲目，请重试。", quiet: false },
+    brief: queue.error === null ? { text: notice, quiet } : { text: "无法加载曲目，请重试。", quiet: false },
     disabledReason,
     status: (
       <>
         {disabledReason === null ? null : <p>{disabledReason}</p>}
         {capability.isError ? <FailureNotice error={capability.error} action={<Button onClick={() => void capability.refetch()}>重试检查</Button>} /> : null}
-        {queue.error === null ? null : <FailureNotice error={queue.error} title="没能读取曲目" action={<Button onClick={() => start(lastOrder)}>重试</Button>} />}
+        {queue.error === null ? null : <FailureNotice error={queue.error} title="无法加载曲目" action={<Button onClick={() => start(lastOrder)}>重试</Button>} />}
         <p role="status" className={quiet ? styles.quiet : undefined}>
           {notice}
         </p>
@@ -105,7 +105,7 @@ export function ArtistPlayActions({ artistId, extra }: { artistId: string; extra
           <Button variant="icon" icon={<Play size={20} fill="currentColor" />} label="播放全部" disabled={disabled} busy={playback.pending === "album"} onClick={() => playback.start("album")} />
         </span>
         <Button icon={<Shuffle size={16} />} disabled={disabled} busy={playback.pending === "random"} onClick={() => playback.start("random")}>
-          {playback.pending === "random" ? "正在读取…" : "随机播放"}
+          {playback.pending === "random" ? "正在加载…" : "随机播放"}
         </Button>
         {extra}
       </div>

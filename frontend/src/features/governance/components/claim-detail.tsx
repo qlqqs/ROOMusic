@@ -22,7 +22,7 @@ function CorrectionsSection({ corrections }: { corrections: readonly Correction[
         <PencilLine size={16} aria-hidden="true" />
         字段修正 <span className={styles.sectionCount}>{formatCount(corrections.length)} 项</span>
       </h3>
-      <ul className={styles.ledger} aria-label="旧版本上的字段修正">
+      <ul className={styles.ledger} aria-label="旧发行上的字段修正">
         {corrections.map((item) => (
           <li key={item.field} className={styles.ledgerRow}>
             <span className={styles.ledgerKey}>{releaseFieldLabel(item.field)}</span>
@@ -33,7 +33,7 @@ function CorrectionsSection({ corrections }: { corrections: readonly Correction[
               </span>
               <ArrowRight size={13} aria-hidden="true" className={styles.arrow} />
               <span className={styles.new}>
-                <VisuallyHidden>你改成了：</VisuallyHidden>
+                <VisuallyHidden>你修改为：</VisuallyHidden>
                 {intentText(item.correction, item.field)}
               </span>
             </span>
@@ -54,7 +54,7 @@ function AlbumSection({ detail }: { detail: ClaimDetailDTO }) {
       </h3>
       {detail.album === null ? null : (
         <>
-          <p className={styles.explain}>它和另外 {formatCount(detail.album.other_release_count)} 个版本同在《{detail.album.title}》这张专辑里。</p>
+          <p className={styles.explain}>此发行与另外 {formatCount(detail.album.other_release_count)} 个发行同属专辑《{detail.album.title}》。</p>
           {detail.siblings.length === 0 ? null : (
             <ul className={styles.bullets}>
               {detail.siblings.map((sibling) => (
@@ -76,7 +76,7 @@ function AlbumSection({ detail }: { detail: ClaimDetailDTO }) {
       )}
       {detail.default_of.map((album) => (
         <p key={album.id} className={styles.explain}>
-          它是《{album.title}》这张专辑的默认版本。
+          此发行是专辑《{album.title}》的默认发行。
         </p>
       ))}
     </section>
@@ -95,7 +95,7 @@ function ReviewsSection({ reviews }: { reviews: readonly Review[] }) {
         <BadgeCheck size={16} aria-hidden="true" />
         问题核对 <span className={styles.sectionCount}>{formatCount(reviews.length)} 项</span>
       </h3>
-      <DataTable caption="旧版本上的问题核对" columns={columns} rows={reviews} rowKey={(item) => item.issue} />
+      <DataTable caption="旧发行上的问题核对" columns={columns} rows={reviews} rowKey={(item) => item.issue} />
     </section>
   );
 }
@@ -138,22 +138,22 @@ export function ClaimDetail({ detail, targetId, onSelectTarget, commands }: Clai
           <p className={styles.where}>
             <FolderOpen size={13} aria-hidden="true" />
             <span>
-              扫描时没找到它的音乐文件，最后一次是 {formatDateTime(detail.last_seen_at)} 在 {locationText(detail.location)} 看到的。
+              扫描时未找到其音乐文件，最后一次于 {formatDateTime(detail.last_seen_at)} 在 {locationText(detail.location)} 发现。
             </span>
           </p>
         </div>
       </header>
       <p className={styles.explain}>
-        你在这个旧版本上做的修改现在看不到效果，下面是它留着的修改。
+        你在此旧发行上所做的修改目前不再生效，以下是其保留的修改。
       </p>
       {detail.corrections.length === 0 ? null : <CorrectionsSection corrections={detail.corrections} />}
       <AlbumSection detail={detail} />
       {detail.reviews.length === 0 ? null : <ReviewsSection reviews={detail.reviews} />}
       <section className={styles.section} aria-labelledby="claim-target">
         <h3 id="claim-target" tabIndex={-1} className={styles.sectionTitle}>
-          选择接替它的版本
+          选择取代它的发行
         </h3>
-        <p className={styles.explain}>旧版本上的修改会迁给你选的版本，新版本已有的修改不会被覆盖。</p>
+        <p className={styles.explain}>旧发行上的修改将迁移到你选择的发行，新发行已有的修改不会被覆盖。</p>
         <fieldset className={styles.pickerLock} disabled={pending}>
           <ClaimTargetPicker suggestions={detail.suggestions} selectedId={targetId} onSelect={onSelectTarget} />
         </fieldset>

@@ -8,7 +8,7 @@ import { StatusTag } from "../../../shared/ui";
 export function DefaultVersionTag() {
   return (
     <StatusTag tone="outline" icon={<Bookmark size={12} />}>
-      默认版本
+      默认发行
     </StatusTag>
   );
 }

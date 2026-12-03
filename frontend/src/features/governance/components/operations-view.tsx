@@ -52,15 +52,15 @@ function FilterNote({
   const subject =
     artistId !== undefined && releaseId === undefined && groupId === undefined
       ? artistName === undefined
-        ? "这位艺人"
+        ? "此艺人"
         : `“${artistName}”`
       : groupId === undefined
         ? title === undefined
-          ? "这个版本"
+          ? "此发行"
           : `《${title}》`
         : releaseId === undefined
-          ? "这张专辑"
-          : "这个版本和它所在的专辑";
+          ? "此专辑"
+          : "此发行和它所在的专辑";
   const automatic = curationText(curation);
   const text = target && automatic !== null ? `只显示${subject}${automatic}的记录。` : target ? `只显示${subject}的记录。` : `只显示${automatic ?? ""}的记录。`;
   return (
@@ -77,7 +77,7 @@ function FilterNote({
 function curationText(curation: CurationFilter | undefined): string | null {
   if (curation === undefined) return null;
   const parts = [
-    curation.batchId === undefined ? null : "这一批",
+    curation.batchId === undefined ? null : "此批次",
     curation.provider === undefined ? null : `来自 ${sourceName(curation.provider)} 的`,
   ].filter((part) => part !== null);
   if (parts.length > 0) return `${parts.join("、")}自动整理`;
@@ -114,7 +114,7 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
       {filtered ? <FilterNote releaseId={releaseId} groupId={groupId} artistId={artistId} curation={curation} data={operations.data} /> : null}
       <ReleaseCommandNotice state={commands.state} releaseId={null} hideFailure={revert.target !== null} onRetry={() => commands.retry()} />
       <SettingsGroup
-        title={!filtered ? "全部记录" : !targeted ? "自动整理的记录" : artistId !== undefined && releaseId === undefined && groupId === undefined ? "这位艺人的记录" : groupId === undefined ? "这个版本的记录" : releaseId === undefined ? "这张专辑的记录" : "这个版本和专辑的记录"}
+        title={!filtered ? "全部记录" : !targeted ? "自动整理的记录" : artistId !== undefined && releaseId === undefined && groupId === undefined ? "此艺人的记录" : groupId === undefined ? "此发行的记录" : releaseId === undefined ? "此专辑的记录" : "此发行和专辑的记录"}
         headingRef={headingRef}
         footer={
           listed ? (
@@ -134,12 +134,12 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
           ) : null
         }
       >
-        <QueryContent query={operations} loading={<Skeleton label="正在加载操作记录" lines={4} />}>
+        <QueryContent query={operations} loading={<Skeleton label="正在加载操作记录…" lines={4} />}>
           {(data) =>
             outOfRange ? (
-              <Skeleton label="正在加载操作记录" lines={4} />
+              <Skeleton label="正在加载操作记录…" lines={4} />
             ) : data.pagination.total === 0 ? (
-              <p>{!filtered ? "还没有操作记录。" : !targeted ? "还没有这些自动整理的记录。" : groupId === undefined ? "这个版本还没有操作记录。" : "还没有这些记录。"}</p>
+              <p>{!filtered ? "还没有操作记录。" : !targeted ? "还没有这些自动整理的记录。" : groupId === undefined ? "此发行还没有操作记录。" : "还没有这些记录。"}</p>
             ) : (
               <div aria-busy={operations.isPlaceholderData}>
                 <OperationList caption="操作记录" items={data.items} showRelease onRevert={revert.open} />

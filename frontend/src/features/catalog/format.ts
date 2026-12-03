@@ -91,7 +91,7 @@ const externalSourceNames: Readonly<Record<string, string>> = { musicbrainz: "Mu
 
 /** 外部来源的显示名；未知来源照原名显示，空名（历史记录）写“外部资料”。 */
 export function externalSourceName(source: string | undefined): string {
-  if (source === undefined || source === "") return "外部资料";
+  if (source === undefined || source === "") return "外部信息";
   return externalSourceNames[source] ?? source;
 }
 

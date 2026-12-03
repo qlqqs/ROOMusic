@@ -8,13 +8,13 @@ import styles from "./artist-filters.module.css";
 type ArtistSort = "name" | "album_count";
 
 const sortOptions: readonly SortOption<ArtistSort>[] = [
-  { value: "name", label: "按名字" },
+  { value: "name", label: "按名称" },
   { value: "album_count", label: "按专辑数" },
 ];
 
 /** 超长的筛选词不静默丢弃：说明现状，不写进地址。 */
 function validate(text: string): string | null {
-  return utf8ByteLength(text.trim()) > MAX_SEARCH_BYTES ? "筛选词太长了，请短一些。" : null;
+  return utf8ByteLength(text.trim()) > MAX_SEARCH_BYTES ? "筛选词过长。" : null;
 }
 
 /**

@@ -28,12 +28,12 @@ export function AlbumCardPlay({ group }: { group: ReleaseGroupSummaryDTO }) {
     try {
       const detail = await loadRelease(release.id);
       const tracks = playerTracksOf(detail, group.id).filter((track) => unplayableReason(track, true, table) === null);
-      if (tracks.length === 0) setNotice({ text: "这张专辑没有能播放的曲目。", quiet: false });
+      if (tracks.length === 0) setNotice({ text: "此专辑没有可播放的曲目。", quiet: false });
       else if (engine.playTracks(tracks) === "queue_full") setNotice({ text: QUEUE_FULL_TEXT, quiet: false });
       else setNotice({ text: `已选择 ${formatCount(tracks.length)} 首。`, quiet: true });
     } catch {
       // 401 由请求层结束会话；其余失败就地说一句，再按一次就是重试。
-      setNotice({ text: "没能读取这张专辑，请重试。", quiet: false });
+      setNotice({ text: "无法加载此专辑，请重试。", quiet: false });
     } finally {
       setPending(false);
     }

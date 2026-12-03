@@ -160,9 +160,9 @@ export function ArtistsListView({ search, renderArtistPlay }: { search: ArtistsS
           headingRef={headingRef}
           action={pagination === undefined ? undefined : <span aria-live="polite">{formatCount(pagination.total)} 位艺人</span>}
         >
-          <QueryContent query={query} loading={<Skeleton label="正在加载艺人" lines={6} />}>
+          <QueryContent query={query} loading={<Skeleton label="正在加载艺人…" lines={6} />}>
             {(data) => {
-              if (outOfRange) return <Skeleton label="正在加载艺人" lines={6} />;
+              if (outOfRange) return <Skeleton label="正在加载艺人…" lines={6} />;
               if (data.pagination.total === 0) {
                 return filtered ? (
                   <p>
@@ -172,7 +172,7 @@ export function ArtistsListView({ search, renderArtistPlay }: { search: ArtistsS
                     </Link>
                   </p>
                 ) : (
-                  <p>资料库里还没有艺人。</p>
+                  <p>曲库中还没有艺人。</p>
                 );
               }
               return (

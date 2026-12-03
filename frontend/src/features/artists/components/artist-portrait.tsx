@@ -66,23 +66,23 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
   const queue = webSearch?.queue ?? null;
   const lookup =
     media !== null && webSearch !== null && webSearch.configured ? (
-      <MediaIconButton label="联网查找这位艺人的身份" icon={<SearchCheck size={15} aria-hidden="true" />} disabled={!webSearch.can_start || media.startingWebSearch} onClick={() => void media.startWebSearch()} />
+      <MediaIconButton label="联网查找此艺人的身份" icon={<SearchCheck size={15} aria-hidden="true" />} disabled={!webSearch.can_start || media.startingWebSearch} onClick={() => void media.startWebSearch()} />
     ) : null;
   // 印章的模式：有候选待确认优先；其次是联网查找中（只在点了“联网查找”或“整理艺人”后才有，点完立刻看得到进展）；再次是图片来源；
   // 都没有时管理员看到“指定对应”。
   const seal = candidates.length > 0 ? "pending" : searching ? "searching" : shown !== null ? "source" : media !== null ? "link" : null;
   const sealLabel =
     seal === "pending"
-      ? `有 ${candidates.length} 个身份候选等你确认`
+      ? `有 ${candidates.length} 个身份候选等待你确认`
       : seal === "source" && shown !== null
         ? sourceSummaryOf("图片", shown)
         : seal === "searching"
           ? webState === "running"
-            ? "正在联网查找"
+            ? "正在联网查找…"
             : queue === null
               ? "排队等待联网查找"
               : `排队等待联网查找（第 ${queue.position} 位，共 ${queue.total} 位）`
-          : "指定对应";
+          : "指定匹配";
   const sealTip = useTooltip(popover === null ? sealLabel : undefined);
   const veilTip = useTooltip(shown === null ? "上传图片" : "更换图片");
 
@@ -172,7 +172,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
         )}
       </div>
       {upload.status === "uploading" ? (
-        <svg className={styles.ring} data-indeterminate={upload.progress === null ? "" : undefined} viewBox="0 0 100 100" role="progressbar" aria-label="正在上传图片" aria-valuemin={0} aria-valuemax={100} {...(upload.progress === null ? {} : { "aria-valuenow": Math.round(upload.progress * 100) })}>
+        <svg className={styles.ring} data-indeterminate={upload.progress === null ? "" : undefined} viewBox="0 0 100 100" role="progressbar" aria-label="正在上传图片…" aria-valuemin={0} aria-valuemax={100} {...(upload.progress === null ? {} : { "aria-valuenow": Math.round(upload.progress * 100) })}>
           <circle className={styles.track} cx="50" cy="50" r="48" pathLength={100} />
           <circle className={styles.arc} cx="50" cy="50" r="48" pathLength={100} style={{ strokeDashoffset: upload.progress === null ? undefined : 100 - upload.progress * 100 }} />
         </svg>
@@ -209,7 +209,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
           <PopoverActions
             start={
               <MediaIconButton
-                label="都不是"
+                label="都不是此艺人"
                 tone="danger"
                 disabled={media.deciding}
                 icon={<X size={15} aria-hidden="true" />}
@@ -225,7 +225,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
             }
             end={
               <>
-                <MediaIconButton label="指定对应" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
+                <MediaIconButton label="指定匹配" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
                 <MediaIconButton label={shown === null ? "上传图片" : "更换图片"} icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />
               </>
             }
@@ -250,7 +250,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
               start={
                 <>
                   <MediaIconButton
-                    label="图片不对"
+                    label="图片有误"
                     tone="danger"
                     icon={<Flag size={15} aria-hidden="true" />}
                     onClick={() => {
@@ -258,7 +258,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
                       media.reject("image");
                     }}
                   />
-                  <MediaIconButton label="指定对应" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
+                  <MediaIconButton label="指定匹配" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
                   {lookup}
                 </>
               }

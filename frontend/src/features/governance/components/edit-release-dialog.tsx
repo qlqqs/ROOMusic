@@ -71,7 +71,7 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
       </legend>
       {focused && reason !== null ? (
         <p className={styles.focusReason}>
-          <TriangleAlert size={13} aria-hidden="true" /> 拿不准：{reason}
+          <TriangleAlert size={13} aria-hidden="true" /> 无法确定：{reason}
         </p>
       ) : null}
       <div className={styles.facts}>
@@ -137,7 +137,7 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
 }
 
 function summaryOf(changedFields: readonly CorrectableField[], errorCount: number): string {
-  if (errorCount > 0) return `有 ${errorCount} 个字段需要改好才能保存。`;
+  if (errorCount > 0) return `有 ${errorCount} 个字段需要修正后才能保存。`;
   if (changedFields.length === 0) return "还没有修改任何字段。";
   return `将修改：${changedFields.map((field) => correctionFieldLabels[field]).join("、")}。`;
 }
@@ -189,13 +189,13 @@ function EditFields({ focusField, focusReason, release, state, commands, onClose
       </div>
       <div className={styles.footer}>
         {failed === null ? null : failed.uncertain ? (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="结果未确认" />
+          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
         ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
-          <Notice tone="warning" title="这张专辑刚被修改过">
-            已重新载入，你的输入还在，请核对后再保存。
+          <Notice tone="warning" title="此专辑已被修改">
+            已重新加载，你的输入已保留，请核对后再保存。
           </Notice>
         ) : (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="没有保存" />
+          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法保存" />
         )}
         <p id={summaryId} className={styles.summary} aria-live="polite">
           {summaryOf(planned.fields, errorCount)}
@@ -243,10 +243,10 @@ function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release
             gone ? (
               <FailureNotice error={corrections.error} messages={governanceFailureMessages} />
             ) : (
-              <LoadFailure error={corrections.error} messages={governanceFailureMessages} onRetry={corrections.refetch} title="没有读到发行信息" />
+              <LoadFailure error={corrections.error} messages={governanceFailureMessages} onRetry={corrections.refetch} title="无法加载发行信息" />
             )
           ) : (
-            <Skeleton label="正在读取发行信息" lines={6} />
+            <Skeleton label="正在加载发行信息…" lines={6} />
           )}
           <div className={styles.actions}>
             <Button onClick={onClose}>关闭</Button>

@@ -21,16 +21,16 @@ export function linkInputOf(text: string): { source: "musicbrainz" | "wikidata";
 }
 
 const previewMessages: Readonly<Record<string, string>> = {
-  not_found: "找不到这个条目。",
-  invalid_input: "无法识别这个链接。",
-  source_inactive: "这个来源没有启用，请先在“自动整理”的来源里打开。",
+  not_found: "找不到此条目。",
+  invalid_input: "无法识别此链接。",
+  source_inactive: "此来源未启用，请先在“外部来源”中启用。",
 };
 
 type Preview = { status: "idle" } | { status: "loading" } | { status: "ready"; preview: ArtistLinkPreviewDTO } | { status: "failed"; message: string };
 type Result = { key: string; value: { status: "ready"; preview: ArtistLinkPreviewDTO } | { status: "failed"; message: string } };
 
 function ConfirmButton({ preview, onApply }: { preview: ArtistLinkPreviewDTO; onApply: () => void }) {
-  const label = preview.name_matches ? "对应到这位" : "名字不一致，仍然对应到这位";
+  const label = preview.name_matches ? "匹配到此艺人" : "名称不一致，仍匹配到此艺人";
   const tip = useTooltip(label);
   return (
     <>
@@ -87,7 +87,7 @@ export function ArtistLinkPopover({
         .catch((cause: unknown) => {
           const failure = failureOf(cause);
           if (failure?.kind === "aborted") return;
-          setResult({ key, value: { status: "failed", message: failure === null ? "没能读取这个条目。" : describeFailure(failure, { messages: previewMessages }).message } });
+          setResult({ key, value: { status: "failed", message: failure === null ? "无法加载此条目。" : describeFailure(failure, { messages: previewMessages }).message } });
         });
     }, 250);
     return () => {
@@ -101,7 +101,7 @@ export function ArtistLinkPopover({
   const current = preview.status === "ready" && (preview.preview.musicbrainz === null || links.musicbrainz === preview.preview.musicbrainz) && (preview.preview.wikidata === null || links.wikidata === preview.preview.wikidata);
 
   return (
-    <MediaPopover label="指定对应" anchorRef={anchorRef} onClose={onClose} className={className}>
+    <MediaPopover label="指定匹配" anchorRef={anchorRef} onClose={onClose} className={className}>
       <label className={styles.field} htmlFor={inputId} data-valid={parsed === null ? undefined : ""}>
         <Link2 size={15} aria-hidden="true" />
         <input
@@ -121,7 +121,7 @@ export function ArtistLinkPopover({
         )}
       </label>
       {preview.status === "loading" ? (
-        <div className={styles.candidate} aria-busy="true" aria-label="正在读取条目">
+        <div className={styles.candidate} aria-busy="true" aria-label="正在加载条目…">
           <span className={styles.skeletonDisc} />
           <span className={styles.skeletonLines}>
             <span />
@@ -146,16 +146,16 @@ export function ArtistLinkPopover({
             <span className={styles.ids}>
               {[preview.preview.wikidata, preview.preview.musicbrainz?.slice(0, 8)].filter((id) => id !== null && id !== undefined).join(" · ")}
               {preview.preview.name_matches ? (
-                <Check className={styles.match} size={12} aria-label="名字一致" />
+                <Check className={styles.match} size={12} aria-label="名称一致" />
               ) : (
-                <TriangleAlert className={styles.mismatch} size={12} aria-label="名字与本地不一致" />
+                <TriangleAlert className={styles.mismatch} size={12} aria-label="名称与本地不一致" />
               )}
             </span>
           </span>
           {current ? (
-            <Check className={styles.already} size={15} aria-label="已是当前对应" />
+            <Check className={styles.already} size={15} aria-label="已是当前匹配" />
           ) : applying ? (
-            <LoaderCircle className={styles.spin} size={15} aria-label="正在对应" />
+            <LoaderCircle className={styles.spin} size={15} aria-label="正在匹配…" />
           ) : (
             <ConfirmButton
               preview={preview.preview}

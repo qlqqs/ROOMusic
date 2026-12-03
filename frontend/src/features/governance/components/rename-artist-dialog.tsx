@@ -47,7 +47,7 @@ function RenameForm({ titleId, headingRef, artist, commands, onClose }: Omit<Ren
     }
     const name = draft.trim();
     if (name === "" || new TextEncoder().encode(name).length > MAX_ARTIST_NAME_BYTES || /\p{Cc}/u.test(name)) {
-      setError("请写一个名字，不要太长。");
+      setError("请输入名称，且不要过长。");
       return;
     }
     setError(null);
@@ -64,11 +64,11 @@ function RenameForm({ titleId, headingRef, artist, commands, onClose }: Omit<Ren
           <legend className={styles.legend}>主名</legend>
           <label className={styles.option}>
             <input type="radio" name={radioName} checked={mode === "set"} onChange={() => setMode("set")} />
-            <span className={styles.optionText}>使用下面的名字</span>
+            <span className={styles.optionText}>使用以下名称</span>
           </label>
           <label className={styles.option}>
             <input type="radio" name={radioName} checked={mode === "auto"} onChange={() => setMode("auto")} />
-            <span className={styles.optionText}>改回最常见的写法</span>
+            <span className={styles.optionText}>恢复为最常见的写法</span>
           </label>
         </fieldset>
       ) : null}
@@ -78,7 +78,7 @@ function RenameForm({ titleId, headingRef, artist, commands, onClose }: Omit<Ren
         </div>
       ) : null}
       <div className={styles.footer}>
-        <p className={styles.hint}>改名之后可以从操作记录撤销。</p>
+        <p className={styles.hint}>改名后可以在操作记录中撤销。</p>
         <ArtistDialogFailure state={state} kind="rename" />
         <div className={styles.actions}>
           <Button

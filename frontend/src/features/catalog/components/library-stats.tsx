@@ -27,9 +27,9 @@ export function LibraryStats() {
   if (stats.data?.albums === 0) return null;
   return (
     <section aria-labelledby={headingId} className={styles.section}>
-      <h2 id={headingId}>资料库</h2>
+      <h2 id={headingId}>曲库</h2>
       <div className={styles.card}>
-        <QueryContent query={stats} loading={<div className={styles.pending}><Skeleton label="正在加载资料库统计" lines={2} /></div>}>
+        <QueryContent query={stats} loading={<div className={styles.pending}><Skeleton label="正在加载曲库统计…" lines={2} /></div>}>
           {(data) => (
             <ul role="list" className={styles.entries}>
               {entries.map(({ key, unit, link }) => {

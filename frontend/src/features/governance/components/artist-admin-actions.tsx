@@ -35,7 +35,7 @@ export function useArtistAdminActions({ artist, commands }: ArtistAdminActionsPr
   const close = () => setDialog(null);
   const actions: MenuAction[] = [
     { id: "merge", group: ADMIN_GROUP, label: "合并艺人…", icon: <Combine size={16} />, onSelect: () => open("merge") },
-    { id: "split", group: ADMIN_GROUP, label: "拆开…", icon: <Split size={16} />, onSelect: () => open("split") },
+    { id: "split", group: ADMIN_GROUP, label: "拆分…", icon: <Split size={16} />, onSelect: () => open("split") },
     { id: "rename", group: ADMIN_GROUP, label: "修改主名…", icon: <PencilLine size={16} />, onSelect: () => open("rename") },
     // 导航类菜单项：菜单项是按钮，在 onSelect 里跳转（与用户菜单的“设置”相同）。
     { id: "operations", group: ADMIN_GROUP, label: "操作记录", icon: <History size={16} />, onSelect: () => void navigate({ to: "/settings/operations", search: { artist: artist.id } }) },

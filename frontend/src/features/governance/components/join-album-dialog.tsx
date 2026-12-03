@@ -20,7 +20,7 @@ type JoinAlbumDialogProps = {
 };
 
 function versionsText(group: ReleaseGroupSummaryDTO): string {
-  return group.release_count > 1 ? ` · ${group.release_count} 个版本` : "";
+  return group.release_count > 1 ? ` · ${group.release_count} 个发行` : "";
 }
 
 type ResultsProps = {
@@ -36,15 +36,15 @@ function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }
   const results = useAlbumSearchResults(query);
   if (results.data === undefined) {
     return results.isError ? (
-      <LoadFailure error={results.error} onRetry={results.refetch} title="没有搜到专辑" />
+      <LoadFailure error={results.error} onRetry={results.refetch} title="无法搜索专辑" />
     ) : (
-      <Skeleton label="正在搜索专辑" lines={3} />
+      <Skeleton label="正在搜索专辑…" lines={3} />
     );
   }
   const groups = results.data.items.filter((group) => group.id !== currentGroupId);
   const more = results.data.pagination.total > results.data.items.length;
   if (groups.length === 0) {
-    return <p className={styles.hint}>{more ? "没找到可以归入的专辑，换个更准确的词试试。" : "没有找到可以归入的专辑。可以换个搜索词再试。"}</p>;
+    return <p className={styles.hint}>{more ? "没有找到可归入的专辑，请尝试更准确的搜索词。" : "没有找到可归入的专辑。请尝试其他搜索词。"}</p>;
   }
   return (
     <fieldset className={styles.results} disabled={disabled}>
@@ -99,7 +99,7 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
     event.preventDefault();
     const bytes = utf8ByteLength(draft.trim());
     if (bytes > MAX_SEARCH_BYTES) {
-      setSearchError("搜索词太长了，请短一些。");
+      setSearchError("搜索词过长。");
       return;
     }
     const text = parseSearchText(draft);
@@ -126,10 +126,10 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
   return (
     <div className={styles.content}>
       <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        把这个版本归入其他专辑
+        将此发行归入其他专辑
       </h2>
       <p className={styles.lead}>
-        《{release.title}》会和你选的专辑合在一起，之后可以撤销。
+        《{release.title}》将与你选择的专辑合并，之后可以撤销。
       </p>
       <form role="search" aria-label="搜索要归入的专辑" className={styles.search} onSubmit={search}>
         <div className={styles.searchRow}>
@@ -157,17 +157,17 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
       <div className={styles.footer}>
         {selected === null ? null : (
           <p className={styles.preview} role="status">
-            归入后，这个版本会和《{selected.representative.title}》的 {selected.release_count} 个版本放在一起，同属一张专辑。
+            归入后，此发行将与《{selected.representative.title}》的 {selected.release_count} 个发行同属一张专辑。
           </p>
         )}
         {failed === null ? null : failed.uncertain ? (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="结果未确认" />
+          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
         ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
-          <Notice tone="warning" title="这个版本刚被修改过">
-            页面已刷新。请再确认一次要归入的专辑。
+          <Notice tone="warning" title="此发行已被修改">
+            页面已刷新。请重新确认要归入的专辑。
           </Notice>
         ) : (
-          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="没有归入" />
+          <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法归入" />
         )}
         <div className={styles.actions}>
           <Button
@@ -180,7 +180,7 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
             取消
           </Button>
           <Button variant="primary" busy={pending} disabled={selected === null && !failed?.uncertain} onClick={confirm}>
-            {pending ? "正在归入…" : failed?.uncertain ? "重试归入" : "归入这张专辑"}
+            {pending ? "正在归入…" : failed?.uncertain ? "重试归入" : "归入此专辑"}
           </Button>
         </div>
       </div>

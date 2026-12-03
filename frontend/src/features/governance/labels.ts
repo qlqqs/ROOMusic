@@ -29,17 +29,17 @@ export const reviewableIssueLabels: Readonly<Record<"grouping" | "missing_tracks
   missing_tracks: "缺失曲目",
   source_type: "来源类型",
   media_type: "介质类型",
-  unidentified: "识别不了",
+  unidentified: "无法识别",
   correction_shelved: "修正搁置",
 };
 
 /** 字段条目的种类：扫描拿不准、模型的修正没有通过核对、模型的修正已写入但待核实。 */
 export const fieldIssueKindLabels: Readonly<Record<string, string>> = {
-  uncertain: "拿不准",
+  uncertain: "无法确定",
   model_rejected: "模型修正未通过核对",
   model_unverified: "模型修正待核实",
   plugin_unverified: "插件资料未核对",
-  model_external_mismatch: "模型修正与外部资料不符",
+  model_external_mismatch: "模型修正与外部信息不一致",
 };
 
 /**

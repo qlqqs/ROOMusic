@@ -28,7 +28,7 @@ function adoptableNames(release: ReleaseDetailDTO, row: DigestRow): MusicBrainzN
 function externalHeader(rows: readonly DigestRow[]): { title: string; mixed: boolean } {
   const sources = new Set(rows.flatMap((row) => (row.external === null ? [] : [row.external.source])));
   if (sources.size <= 1) return { title: externalSourceName([...sources][0]), mixed: false };
-  return { title: "外部资料", mixed: true };
+  return { title: "外部信息", mixed: true };
 }
 
 function rowLabel(row: DigestRow): string {
@@ -67,7 +67,7 @@ function Value({ side, prefix, extra, note }: { side: DigestSide | null; prefix:
         ) : (
           side.text
         )}
-        {side?.shown === true ? <VisuallyHidden>（页面显示的是这个）</VisuallyHidden> : null}
+        {side?.shown === true ? <VisuallyHidden>（页面显示此值）</VisuallyHidden> : null}
       </span>
       <span className={styles.meta}>
         {side === null || side.layer === "external" || side.layer === "scan" ? null : <FieldLayerMark layer={{ layer: side.layer, source: side.source }} />}
@@ -141,12 +141,12 @@ export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: Re
   const { rows, filled, consistent } = digest;
   const header = externalHeader(rows);
   const filledSources = new Set(filled.map((item) => item.source));
-  const filledTitle = filledSources.size === 1 ? `${externalSourceName([...filledSources][0])}补上` : "外部补上";
+  const filledTitle = filledSources.size === 1 ? `${externalSourceName([...filledSources][0])}补全` : "外部补上";
   const detail = rows.length === 0 ? (release.provenance.length === 0 ? undefined : "（各来源一致）") : `（${formatCount(rows.length)} 处不同）`;
   return (
     <Disclosure id={EVIDENCE_SECTION_ID} title="取值来历" {...(detail === undefined ? {} : { detail })}>
       {release.provenance.length === 0 ? (
-        <p className={styles.note}>这个版本没有记录取值。</p>
+        <p className={styles.note}>此发行没有记录取值。</p>
       ) : (
         <div className={styles.body}>
           {rows.length === 0 ? null : (
@@ -157,7 +157,7 @@ export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: Re
                 <span />
                 <span>{header.title}</span>
               </div>
-              <ul className={styles.rows} aria-label="和外部资料不同的字段">
+              <ul className={styles.rows} aria-label="与外部信息不同的字段">
                 {rows.map((row) => (
                   <CompareRow key={row.key} release={release} row={row} isAdmin={isAdmin} mixed={header.mixed} renderAdopt={renderAdopt} />
                 ))}

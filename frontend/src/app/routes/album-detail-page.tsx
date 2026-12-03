@@ -100,7 +100,7 @@ function AlbumTrackActions({ release, track, groupId, showInfo, onEdit }: { rele
       present
       playPlacement="lead"
       albumLink={false}
-      playLabel="从这首开始播放"
+      playLabel="从此曲目开始播放"
       retryHint="请在专辑头部重试。"
       onPlay={({ engine, table }) => {
         const playable = playerTracksOf(release, groupId).filter((entry) => unplayableReason(entry, true, table) === null);

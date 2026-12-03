@@ -8,7 +8,7 @@ import styles from "./undo-capsule.module.css";
  * 倒计时走完由 useArtistMedia 提交；读屏经 role="status" 读出完整的一句话。
  */
 export function UndoCapsule({ pending, onUndo }: { pending: PendingReject; onUndo: () => void }) {
-  const label = "撤回";
+  const label = "撤销";
   const tip = useTooltip(label);
   const what = pending.field === "image" ? "图片" : "简介";
   const Icon = pending.field === "image" ? Image : BookOpen;

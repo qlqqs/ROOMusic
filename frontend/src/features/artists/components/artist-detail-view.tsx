@@ -70,7 +70,7 @@ function useSectionTop() {
 function ArtistNotFound() {
   return (
     <Page title="艺人不存在" actions={<Link to="/artists">全部艺人</Link>}>
-      <p>它可能已被移除，或者地址不正确。</p>
+      <p>该艺人可能已被移除，或地址不正确。</p>
     </Page>
   );
 }
@@ -104,8 +104,8 @@ export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderAct
   if (data === undefined || data.redirect_artist_id !== null) {
     return (
       <Page title={data?.artist.name ?? "艺人"}>
-        <QueryContent query={detail} loading={<Skeleton label="正在加载艺人" lines={6} />}>
-          {() => <Skeleton label="正在打开现在的艺人页" lines={6} />}
+        <QueryContent query={detail} loading={<Skeleton label="正在加载艺人…" lines={6} />}>
+          {() => <Skeleton label="正在打开当前艺人页…" lines={6} />}
         </QueryContent>
       </Page>
     );
@@ -163,7 +163,7 @@ function ArtistAlbumCard({ item, meta }: { item: ArtistAlbumDTO; meta: string })
         <span className={styles.cardTitle}>{release.album_title}</span> <span className={styles.cardMeta}>{meta}</span>
         {item.group.release_count > 1 ? (
           <span className={styles.cardTags}>
-            <StatusTag>{item.group.release_count} 个版本</StatusTag>
+            <StatusTag>{item.group.release_count} 个发行</StatusTag>
           </span>
         ) : null}
       </Link>
@@ -185,9 +185,9 @@ function AlbumShelf({ artistId, title, pageKey, query, metaOf }: { artistId: str
         {(page) =>
           page.items.length === 0 ? (
             <p>
-              这一页没有专辑。{" "}
+              此页没有专辑。{" "}
               <Link to="/artists/$artistId" params={{ artistId }} search={(previous) => ({ ...previous, [pageKey]: undefined })}>
-                回到第一页
+                返回第一页
               </Link>
             </p>
           ) : (
@@ -321,16 +321,16 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
           {artistRoleLabels[role]} · {formatCount(total)} 首
         </p>
       )}
-      <QueryContent query={tracks} loading={<Skeleton label="正在加载曲目" lines={4} />}>
+      <QueryContent query={tracks} loading={<Skeleton label="正在加载曲目…" lines={4} />}>
         {(data) => {
           if (data.items.length === 0) {
             return data.pagination.total === 0 ? (
               <p>没有曲目。</p>
             ) : (
               <p>
-                这一页没有曲目。{" "}
+                此页没有曲目。{" "}
                 <Link to="/artists/$artistId" params={{ artistId: detail.artist.id }} search={(previous) => ({ ...previous, tracks_page: undefined })}>
-                  回到第一页
+                  返回第一页
                 </Link>
               </p>
             );
