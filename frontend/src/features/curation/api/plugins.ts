@@ -6,7 +6,7 @@ import { apiRequest, apiUpload, decode as d } from "../../../shared/api";
 // 上游与密钥个数不设上限，与后端一致：后端只限清单整体 64 KiB。
 
 export const PLUGIN_DISABLED_REASONS = ["hash_changed", "invalid_manifest"] as const;
-export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search", "album_search", "album_tracks"] as const;
+export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search", "album_search", "album_tracks", "file_id_lookup"] as const;
 
 const manifestDecoder = d.object({
   abi: d.literal(1),
@@ -16,6 +16,8 @@ const manifestDecoder = d.object({
   version: d.string({ min: 1, max: 64 }),
   upstreams: d.array(d.object({ id: d.string({ min: 1, max: 64 }), base_url: d.string({ min: 1, max: 2048 }), min_interval_ms: d.integer({ min: 0 }) }), { max: d.unbounded }),
   keys: d.array(d.object({ name: d.string({ min: 1, max: 32 }), optional: d.optional(d.boolean()) }), { max: d.unbounded }),
+  // 插件认识的文件标签（ADR 0012 D14）：扫描读出原值，识别时先按编号查专辑。没有声明时省略。
+  file_ids: d.optional(d.array(d.object({ key: d.string({ min: 1, max: 64 }), formats: d.array(d.string({ min: 1, max: 8 }), { min: 1, max: 12 }), scope: d.literal("album") }), { max: 8 })),
 });
 
 export const pluginPreviewDecoder = d.object({

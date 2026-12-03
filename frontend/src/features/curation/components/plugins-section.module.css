@@ -63,3 +63,10 @@
   font-size: var(--fs-13);
   line-height: 1.6;
 }
+
+.fileIds {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  inline-size: fit-content;
+}

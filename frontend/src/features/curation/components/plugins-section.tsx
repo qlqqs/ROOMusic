@@ -1,8 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
-import { MoreHorizontal, Upload } from "lucide-react";
+import { FileDigit, MoreHorizontal, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 import { failureOf } from "../../../shared/api";
-import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, useMutationToast, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, useMutationToast, useTooltip, VisuallyHidden, type MenuAction } from "../../../shared/ui";
 import type { CurationSourceDTO } from "../api/decoders";
 import type { InstalledPluginDTO, PluginPreviewDTO } from "../api/plugins";
 import { capabilitiesText, sourceInactiveText, writesOwnChanges } from "../curation-text";
@@ -18,8 +18,28 @@ const disabledText: Record<NonNullable<InstalledPluginDTO["disabled_reason"]>, s
   hash_changed: "插件文件已被修改，已停用。请重新上传并确认后再使用。",
 };
 
+type FileIDs = NonNullable<InstalledPluginDTO["manifest"]["file_ids"]>;
+
+/** 声明的文件标签写法：“plID（m4a）、XYZ（flac、ogg）”。 */
+function fileIDsText(ids: FileIDs): string {
+  return ids.map(({ key, formats }) => `${key}（${formats.join("、")}）`).join("、");
+}
+
+/** 插件认识的文件标签：图标加键名，说法在悬停提示与读屏名里。 */
+function FileIDsLine({ ids }: { ids: FileIDs }) {
+  const tip = useTooltip(`读取文件中的 ${fileIDsText(ids)}，并优先按此编号匹配专辑。`);
+  return (
+    <span className={`${styles.line} ${styles.fileIds}`} {...tip.triggerProps} tabIndex={0}>
+      <FileDigit size={13} aria-hidden="true" />
+      <VisuallyHidden>文件编号：</VisuallyHidden>
+      {ids.map(({ key }) => key).join("、")}
+      {tip.tooltip}
+    </span>
+  );
+}
+
 /**
- * 一个插件的说明：版本、作者与它提供什么；它会访问的地址；不能用的原因另起一行（停用原因、源自己的原因，关着不写）；最近一次搜索丢掉的结果。
+ * 一个插件的说明：版本、作者与它提供什么；它认识的文件标签；它会访问的地址；不能用的原因另起一行（停用原因、源自己的原因，关着不写）；最近一次搜索丢掉的结果。
  * 清单无效时版本与作者是占位，不显示。
  */
 function PluginDescription({ plugin, source }: { plugin: InstalledPluginDTO; source: CurationSourceDTO | undefined }) {
@@ -30,6 +50,7 @@ function PluginDescription({ plugin, source }: { plugin: InstalledPluginDTO; sou
   return (
     <>
       {facts.length === 0 ? null : <span className={styles.line}>{facts.filter((part) => part !== null).join(" · ")}</span>}
+      {invalid || plugin.manifest.file_ids === undefined ? null : <FileIDsLine ids={plugin.manifest.file_ids} />}
       {upstreams.length === 0 ? null : <span className={`${styles.line} ${styles.address}`}>访问 {upstreams.join("、")}</span>}
       {reason === null ? null : <span className={sectionStyles.reason}>{reason}</span>}
       {plugin.dropped_items === undefined ? null : (
@@ -60,7 +81,13 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
   useMutationToast(preview, {
     failure: {
       title: "插件未通过检查",
-      messages: previewFailure?.kind === "http" ? { invalid_plugin: `${previewFailure.message}。插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件。` } : {},
+      messages:
+        previewFailure?.kind === "http"
+          ? {
+              invalid_plugin: `${previewFailure.message}。插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件。`,
+              invalid_manifest: `${previewFailure.message}。请联系插件作者更新插件。`,
+            }
+          : {},
     },
   });
   const remove = useDeletePlugin();
@@ -195,6 +222,12 @@ function InstallDialog({ preview, onClose }: { preview: PluginPreviewDTO; onClos
         </dd>
         <dt>提供</dt>
         <dd>{capabilitiesText(preview)}</dd>
+        {manifest.file_ids === undefined ? null : (
+          <>
+            <dt>读取的文件标签</dt>
+            <dd>{fileIDsText(manifest.file_ids)}。安装后，会在后台重新读取这些格式的文件。</dd>
+          </>
+        )}
         <dt>会访问</dt>
         <dd>
           {manifest.upstreams.length === 0 ? "不访问任何地址" : (

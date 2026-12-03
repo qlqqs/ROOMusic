@@ -107,6 +107,7 @@ const capabilityText: Record<SourceCapability, string> = {
   track_search: "曲目搜索",
   album_search: "专辑搜索",
   album_tracks: "专辑曲表",
+  file_id_lookup: "按文件编号查找专辑",
 };
 
 /** 一个源能提供什么，如“发行、录音、艺人”。 */
@@ -339,6 +340,7 @@ export const matchMethodText: Record<string, string> = {
   disc_id: "光盘编号",
   model: "模型线索",
   independent_review: "人工复核",
+  file_id: "文件编号",
 };
 
 /** 未匹配专辑的声纹一步：没走到、用不了、用过（后端结论的原始值）。 */

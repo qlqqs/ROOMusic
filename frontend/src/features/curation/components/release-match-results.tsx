@@ -1,4 +1,4 @@
-import { Check, EqualApproximately, ExternalLink, Lightbulb, RotateCcw, Undo2 } from "lucide-react";
+import { Check, EqualApproximately, ExternalLink, FileDigit, Lightbulb, RotateCcw, Undo2 } from "lucide-react";
 import { regionName } from "../../catalog";
 import { formatDateTime } from "../../../shared/lib/time";
 import { formatCount } from "../../../shared/lib/number";
@@ -20,6 +20,7 @@ function resultDetails(result: ReleaseMatchResultDTO): string {
   if (result.conflicts.length > 0) parts.push(`冲突：${[...new Set(result.conflicts.map(matchConflictText))].join("、")}`);
   if (result.accepted_differences.length > 0) parts.push(`接受的差异：${[...new Set(result.accepted_differences.map(matchConflictText))].join("、")}`);
   if (result.found_via_hint) parts.push("按模型线索找到");
+  if (result.route === "file_id") parts.push("按文件中的编号查找");
   return parts.join(" · ");
 }
 
@@ -153,9 +154,10 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
           {dismissal === null ? matchStatusText[result.status] : "已确认不对应"}
         </span>
         <span className={styles.platform}>{resultSourceName(result)}</span>
-        {/* 放宽规则放行与按线索找到只用图标标出，说法在同一个悬停提示与读屏名里。 */}
+        {/* 放宽规则放行、按线索找到与按文件编号查只用图标标出，说法在同一个悬停提示与读屏名里。 */}
         {result.accepted_differences.length > 0 ? <EqualApproximately size={14} aria-hidden="true" className={styles.mark} data-mark="accepted" /> : null}
         {result.found_via_hint ? <Lightbulb size={14} aria-hidden="true" className={styles.mark} data-mark="hint" /> : null}
+        {result.route === "file_id" ? <FileDigit size={14} aria-hidden="true" className={styles.mark} data-mark="file-id" /> : null}
         {details === "" ? null : <VisuallyHidden>，{details}</VisuallyHidden>}
       </span>
       {tip.tooltip}
