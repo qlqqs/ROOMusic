@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -363,12 +364,13 @@ func checkFillTrialSamples(t *testing.T, report trialTestReport, ids []int, shap
 }
 
 type trialTestFile struct {
-	ID       string              `json:"file_id"`
-	Path     string              `json:"path"`
-	Cue      string              `json:"cue"`
-	CueTags  []string            `json:"cue_tags"`
-	Tags     map[string][]string `json:"tags"`
-	ScanTags json.RawMessage     `json:"scan_tags"`
+	ID          string              `json:"file_id"`
+	Path        string              `json:"path"`
+	Cue         string              `json:"cue"`
+	CueTags     []string            `json:"cue_tags"`
+	Tags        map[string][]string `json:"tags"`
+	ScanTags    json.RawMessage     `json:"scan_tags"`
+	RoleCredits []json.RawMessage   `json:"role_credits"`
 }
 
 type trialTestRelease struct {
@@ -503,6 +505,41 @@ func (f *trialTestDB) model(t *testing.T, steps ...trialModelStep) *trialModelSt
 	return stub
 }
 
+func trialModelRow(item trialTestInput, probe bool) map[string]any {
+	row := map[string]any{"digest": item.Digest, "hints": []curation.FillHint{}}
+	for _, release := range item.Releases {
+		row[release.ID] = map[string]any{
+			"album": "无", "album_artist": "无", "year": "无", "album_type": "无",
+			"region": "无", "medium": "无", "edition": "无", "catalog_number": "无",
+			"barcode": "无", "label": "无", "genre": "无", "release_date": "无",
+		}
+		for _, file := range release.Files {
+			fields := map[string]any{"title": "无", "artist": "无", "isrc": "无"}
+			if len(file.RoleCredits) > 0 {
+				roles := make(map[string]string, len(file.RoleCredits))
+				for i := range file.RoleCredits {
+					roles[strconv.Itoa(i)] = "无"
+				}
+				fields["role_credits"] = roles
+			}
+			row[file.ID] = fields
+		}
+	}
+	if probe && item.Item == "i1" {
+		releaseID := item.Releases[0].ID
+		album := row[releaseID].(map[string]any)
+		album["album"] = map[string]any{
+			"value": "潮线以北",
+			"source": map[string]any{
+				"kind": "directory_path", "id": item.Directories[1].ID, "tag": "",
+				"encoding": "", "segment": 1, "quote": "潮线以北",
+			},
+		}
+		row["hints"] = []curation.FillHint{{Release: releaseID, Origin: "memory", MBID: fillTestReleaseMBID, Entity: "release"}}
+	}
+	return row
+}
+
 func writeTrialModelStep(t *testing.T, w http.ResponseWriter, items []trialTestInput, step trialModelStep) {
 	t.Helper()
 	var status int
@@ -528,19 +565,9 @@ func writeTrialModelStep(t *testing.T, w http.ResponseWriter, items []trialTestI
 		fmt.Fprintf(w, `{"error":{"code":%q,"message":"合成模型故障"}}`, code)
 		return
 	}
-	rows := make([]map[string]any, 0, len(items))
+	rows := make(map[string]map[string]any, len(items))
 	for _, item := range items {
-		fields := []curation.FillField{}
-		hints := []curation.FillHint{}
-		if step.probe && item.Item == "i1" {
-			segment := 1
-			fields = append(fields, curation.FillField{
-				Field: "album", Target: item.Releases[0].ID, Value: "潮线以北",
-				Source: curation.FillCitation{Directory: item.Directories[1].ID, Segment: &segment, Quote: "潮线以北"},
-			})
-			hints = append(hints, curation.FillHint{Release: "r1", Origin: "memory", MBID: fillTestReleaseMBID, Entity: "release"})
-		}
-		rows = append(rows, map[string]any{"item_id": item.Item, "digest": item.Digest, "fields": fields, "hints": hints})
+		rows[item.Item] = trialModelRow(item, step.probe)
 	}
 	answer, err := json.Marshal(map[string]any{"items": rows})
 	if err != nil {
