@@ -143,7 +143,7 @@
   padding-block: var(--space-2);
   border-block-end: 1px solid var(--color-divider);
   color: var(--text-accent);
-  font-family: Georgia, "Times New Roman", "Songti SC", serif;
+  font-family: var(--font-display-serif);
   font-size: var(--fs-display-s);
   font-weight: 600;
   line-height: 1;
