@@ -43,7 +43,7 @@ export function PlaybackSettingsTarget({ deviceId, onSelect }: { deviceId: strin
   };
   return (
     <SettingsGroup>
-      <SettingRow label="设置的设备" description="第三方客户端在自己那里播放，这里的设置作用于它从 ROOMusic 取的音频。">
+      <SettingRow label="设置的设备" description="第三方客户端在本地播放，此处的设置作用于它从 ROOMusic 获取的音频。">
         {(ids) => (
           <span className={styles.target}>
             <select id={ids.controlId} aria-describedby={ids.descriptionId} value={selected?.device.deviceId ?? CONTROLLED} onChange={(event) => onSelect(event.target.value === CONTROLLED ? null : event.target.value)}>
@@ -69,7 +69,7 @@ export function PlaybackSettingsTarget({ deviceId, onSelect }: { deviceId: strin
         onCancel={() => setDeleting(null)}
         onConfirm={confirmDelete}
       >
-        <p>它的播放设置会一并删除。这个客户端下次连接时会重新登记，设置恢复为默认（不做任何处理，直接发原文件）。</p>
+        <p>其播放设置将一并删除。该客户端下次连接时会重新登记，设置恢复为默认（不做任何处理，直接发送原文件）。</p>
       </ConfirmDialog>
     </SettingsGroup>
   );
@@ -80,8 +80,8 @@ export function PlaybackSettingsDevice({ deviceId = null }: { deviceId?: string 
   const name = usePlayerSelector((snapshot) => snapshot.device?.name ?? null);
   const client = useClientDevice(deviceId);
   if (client !== null) {
-    return <>这些设置作用于第三方客户端：<span className={styles.deviceName}>{client.device.name}</span>。最近使用于{formatRelativeTime(new Date(client.device.lastSeenAt).toISOString())}。</>;
+    return <>以下设置作用于第三方客户端：<span className={styles.deviceName}>{client.device.name}</span>。最近使用于{formatRelativeTime(new Date(client.device.lastSeenAt).toISOString())}。</>;
   }
   if (name === null) return null;
-  return <>这些设置作用于正在控制的设备：<span className={styles.deviceName}>{name}</span></>;
+  return <>以下设置作用于正在控制的设备：<span className={styles.deviceName}>{name}</span></>;
 }

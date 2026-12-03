@@ -14,8 +14,8 @@ import sectionStyles from "./curation-sections.module.css";
 import styles from "./plugins-section.module.css";
 
 const disabledText: Record<NonNullable<InstalledPluginDTO["disabled_reason"]>, string> = {
-  invalid_manifest: "清单无效，已停用；请重新上传。",
-  hash_changed: "插件文件被改动过，已停用；重新上传确认后才能再用。",
+  invalid_manifest: "清单无效，已停用。请重新上传。",
+  hash_changed: "插件文件已被修改，已停用。请重新上传并确认后再使用。",
 };
 
 /**
@@ -34,7 +34,7 @@ function PluginDescription({ plugin, source }: { plugin: InstalledPluginDTO; sou
       {reason === null ? null : <span className={sectionStyles.reason}>{reason}</span>}
       {plugin.dropped_items === undefined ? null : (
         <span className={styles.line}>
-          最近一次搜索丢掉 {plugin.dropped_items.count} 条格式不对的结果（{plugin.dropped_items.first_reason}）
+          最近一次搜索丢弃了 {plugin.dropped_items.count} 条格式无效的结果（{plugin.dropped_items.first_reason}）
         </span>
       )}
     </>
@@ -59,8 +59,8 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
   const previewFailure = failureOf(preview.error);
   useMutationToast(preview, {
     failure: {
-      title: "插件没有通过检查",
-      messages: previewFailure?.kind === "http" ? { invalid_plugin: `${previewFailure.message}。需要只含 manifest.json 与 plugin.wasm 的 zip。` } : {},
+      title: "插件未通过检查",
+      messages: previewFailure?.kind === "http" ? { invalid_plugin: `${previewFailure.message}。插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件。` } : {},
     },
   });
   const remove = useDeletePlugin();
@@ -81,7 +81,7 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
     const actions: MenuAction[] = [];
     if (source !== undefined && writesOwnChanges(plugin)) {
       actions.push(
-        { id: "view", label: `查看来自 ${name} 的改动`, onSelect: () => void navigate({ to: "/settings/operations", search: { provider: source.id } }) },
+        { id: "view", label: `查看来自 ${name} 的修改`, onSelect: () => void navigate({ to: "/settings/operations", search: { provider: source.id } }) },
         { id: "revert", label: `撤销来自 ${name} 的全部自动修改`, danger: true, onSelect: () => revert.ask(source) },
       );
     }
@@ -133,16 +133,16 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
       }
       footer={
         <>
-          {setSource.isError ? <FailureNotice error={setSource.error} context="write" title="插件的开关没有改成" /> : null}
-          {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={`${keyLabel(setKey.variables.id, setKey.variables.name)}没有${setKey.variables.key === null ? "清除" : "保存"}`} /> : null}
+          {setSource.isError ? <FailureNotice error={setSource.error} context="write" title="无法更改插件状态" /> : null}
+          {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={`无法${setKey.variables.key === null ? "清除" : "保存"}${keyLabel(setKey.variables.id, setKey.variables.name)}`} /> : null}
           {revert.result}
         </>
       }
     >
-      <QueryContent query={plugins} loading={<Skeleton label="正在加载插件" lines={2} />}>
+      <QueryContent query={plugins} loading={<Skeleton label="正在加载插件…" lines={2} />}>
         {(items) =>
           items.length === 0 ? (
-            <p className={styles.empty}>还没有安装插件。数据源插件可提供曲目搜索、封面、歌词和艺人资料。插件在沙箱里运行，只能访问自己声明的地址。</p>
+            <p className={styles.empty}>还没有安装插件。数据来源插件可提供曲目搜索、封面、歌词和艺人信息。插件在沙箱中运行，只能访问其声明的地址。</p>
           ) : (
             <>
               {note === null ? null : <p className={sectionStyles.groupNote}>{note}</p>}
@@ -159,7 +159,7 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
         title={`删除插件“${deleting?.manifest.name ?? ""}”？`}
         confirmLabel="删除"
         pending={remove.isPending}
-        error={remove.isError ? <FailureNotice error={remove.error} context="write" title="插件没有删除" /> : undefined}
+        error={remove.isError ? <FailureNotice error={remove.error} context="write" title="无法删除插件" /> : undefined}
         onCancel={() => {
           setDeleting(null);
           remove.reset();
@@ -168,7 +168,7 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
           if (deleting !== null) remove.mutate(deleting.manifest.id, { onSuccess: () => setDeleting(null) });
         }}
       >
-        <p>插件会停用并删除。{deleting !== null && writesOwnChanges(deleting) ? "它已经补上的内容不会自动去掉；需要时先在它的菜单里撤销来自它的全部自动修改。" : null}</p>
+        <p>插件将被停用并删除。{deleting !== null && writesOwnChanges(deleting) ? "插件已补全的信息不会自动移除。如需移除，请先在插件菜单中撤销来自它的全部自动修改。" : null}</p>
       </ConfirmDialog>
       {revert.dialog}
     </SettingsGroup>
@@ -210,7 +210,7 @@ function InstallDialog({ preview, onClose }: { preview: PluginPreviewDTO; onClos
         <dt>文件指纹</dt>
         <dd className={styles.address}>{preview.sha256.slice(0, 12)}</dd>
       </dl>
-      <p className={styles.note}>插件由第三方编写。安装后默认不启用，在插件列表里打开它才会使用；密钥由服务器代为附在请求上，插件读不到。</p>
+      <p className={styles.note}>插件由第三方编写。安装后默认停用，在插件列表中启用后才会使用。密钥由服务器附加到请求中，插件无法读取。</p>
     </ConfirmDialog>
   );
 }

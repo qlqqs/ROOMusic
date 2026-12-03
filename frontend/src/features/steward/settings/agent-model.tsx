@@ -23,17 +23,17 @@ function failedProbeOf(error: unknown): FailedProbe | null {
 /** 检测失败的说明：接口错误码按合同 4.3 的分类；模型端点的失败用后端按分类给的固定说明。 */
 function probeFailureText(error: unknown): string {
   const failure = failureOf(error);
-  if (failure === null) return "检测没能完成，请重试。";
+  if (failure === null) return "无法完成检测，请重试。";
   if (failure.kind !== "http") return describeFailure(failure, { context: "write" }).message;
   switch (failure.code) {
     case "egress_denied":
       return EGRESS_DENIED_TEXT;
     case "provider_timeout":
-      return "模型接口在时限内没有完成检测，请稍后重试。";
+      return "模型接口未在规定时间内完成检测，请稍后重试。";
     case "provider_unreachable":
-      return failure.message === "" ? "连不上模型接口。" : `${failure.message}。`;
+      return failure.message === "" ? "无法连接模型接口。" : `${failure.message}。`;
     case "steward_not_configured":
-      return "先填接口地址；已保存的密钥解不开时请重新填写。";
+      return "请先填写接口地址；如果已保存的密钥无法解密，请重新填写。";
     default:
       return describeFailure(failure, { context: "write", messages: settingsFailureMessages }).message;
   }
@@ -66,13 +66,13 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
   const secret = useRef<string | null>(null);
   const probe = useProbeSettings(secret);
   useResultToast(`${probe.status}:${probe.submittedAt}`, () =>
-    probe.isError ? { tone: "error", title: "检测没有通过，原来的设置没有改动", message: probeFailureText(probe.error), requestId: requestIdOf(probe.error) } : null,
+    probe.isError ? { tone: "error", title: "检测未通过，原设置保持不变", message: probeFailureText(probe.error), requestId: requestIdOf(probe.error) } : null,
   );
   const probing = useProbePending();
   const update = useUpdateSettings();
   const updateReview = useUpdateSettings();
-  useMutationToast(update, { failure: { title: "没有保存", messages: settingsFailureMessages } });
-  useMutationToast(updateReview, { failure: { title: "审查模型没有保存", messages: settingsFailureMessages } });
+  useMutationToast(update, { failure: { title: "无法保存", messages: settingsFailureMessages } });
+  useMutationToast(updateReview, { failure: { title: "无法保存审查模型", messages: settingsFailureMessages } });
   const modelListId = useId();
   const [endpoint, setEndpoint] = useState(settings.endpoint);
   const [key, setKey] = useState("");
@@ -130,13 +130,13 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
   const showResult = failed !== null || settings.probe_result !== null || settings.protocol !== "" || Object.keys(settings.overrides).length > 0;
   return (
     <SettingsGroup title="模型">
-      <p className={styles.note}>填你自己的接口地址和密钥。它们只给你一个人用，其他成员和管理员都看不到。</p>
+      <p className={styles.note}>填写你自己的接口地址和密钥。仅供你本人使用，其他成员和管理员都无法查看。</p>
       {settings.key_needs_reentry ? (
-        <Notice tone="warning" title="密钥需要重新填写">
-          已保存的密钥在这台服务器上解不开了（服务器的密钥文件换过）。重新填写后点“检测”，或者清除它；其余设置都还在。
+        <Notice tone="warning" title="需要重新填写密钥">
+          无法在此服务器上解密已保存的密钥（服务器的密钥文件已更换）。请重新填写后点击“检测”，或将其清除；其他设置不受影响。
         </Notice>
       ) : null}
-      <SettingRow label="接口地址" description="例如 https://api.deepseek.com，或局域网里的 http://192.168.1.20:11434。">
+      <SettingRow label="接口地址" description="例如 https://api.deepseek.com，或局域网中的 http://192.168.1.20:11434。">
         {({ controlId, descriptionId }) => (
           <form id={`${modelListId}-probe`} className={styles.inline} onSubmit={runProbe} noValidate>
             <input
@@ -160,7 +160,7 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
         label="密钥"
         plainLabel={!keyInput}
         description={
-          !keyInput ? undefined : hostChanged ? "换了地址要重新填写密钥：原来的密钥只发给原来的地址。留空表示这个地址不需要密钥。" : "没有密钥就留空。填了要点“检测”才会保存。"
+          !keyInput ? undefined : hostChanged ? "更换地址后需要重新填写密钥：原密钥只会发送到原地址。留空表示此地址不需要密钥。" : "没有密钥时留空。填写后需要点击“检测”才会保存。"
         }
       >
         {({ controlId, descriptionId }) => (
@@ -181,7 +181,7 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
             value={key}
             onChange={setKey}
             form={`${modelListId}-probe`}
-            placeholder={replacingKey && !hostChanged ? "新的密钥" : "没有密钥就留空"}
+            placeholder={replacingKey && !hostChanged ? "新的密钥" : "没有密钥时留空"}
             onClear={!keyInput || settings.key_needs_reentry ? clearKey : undefined}
             disabled={busy}
             clearing={update.isPending}
@@ -194,7 +194,7 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
       ) : (
         <ProbeResult report={settings.probe_result} probedAt={settings.probed_at} settings={settings} />
       )}
-      <SettingRow label="对话模型" description={models.length > 0 ? "从检测到的模型里选，也可以直接填写。" : "先检测接口，再从检测到的模型里选；也可以直接填写。"}>
+      <SettingRow label="对话模型" description={models.length > 0 ? "从检测到的模型中选择，也可以直接填写。" : "请先检测接口，再从检测到的模型中选择；也可以直接填写。"}>
         {({ controlId, descriptionId }) => (
           <form className={styles.inline} onSubmit={saveModel}>
             <input
@@ -223,7 +223,7 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
       <AgentReasoning settings={settings} />
       <SettingRow
         label="审查模型"
-        description="Steward 模式下用它独立审查修改方案。留空表示与对话模型相同；两者相同时审查的独立性有限，选另一个模型更稳妥。"
+        description="Steward 模式下用于独立审查修改方案。留空表示与对话模型相同；两者相同时审查的独立性有限，建议选择其他模型。"
       >
         {({ controlId, descriptionId }) => (
           <form className={styles.inline} onSubmit={saveReviewModel}>

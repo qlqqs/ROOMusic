@@ -164,7 +164,7 @@ function SettingsFormBody() {
   return (
     <div className={styles.form}>
       <SettingsGroup title="播放">
-        <SettingRow label="串流音质" description="省流量时转成有损格式传输">
+        <SettingRow label="串流音质" description="省流量模式下转换为有损格式传输">
           {(ids) => <Segmented<StreamQuality>
             {...ids}
             options={streamQualities.map((quality) => ({ value: quality, label: qualityLabels[quality] }))}
@@ -243,7 +243,7 @@ function SettingsFormBody() {
         <PeqRows disabled={disabled} />
         <ConvolutionRows disabled={disabled} />
         <DspOrder disabled={disabled} />
-        <SettingRow label="Headroom" description="整体降低电平，给均衡与卷积留出余量">
+        <SettingRow label="Headroom" description="整体降低电平，为均衡和卷积留出余量">
           {(ids) => <Switch id={ids.controlId} aria-describedby={ids.descriptionId} checked={settings.headroom.enabled} disabled={disabled} onChange={(enabled) => target.set({ headroom: { ...settings.headroom, enabled } })} />}
         </SettingRow>
         {settings.headroom.enabled ? (
@@ -252,7 +252,7 @@ function SettingsFormBody() {
           </SettingRow>
         ) : null}
         {/* 削波检测不依赖 Headroom（服务端只看这个开关），所以不是 Headroom 的从属项：Headroom 关着时也能开关它。 */}
-        <SettingRow label="削波指示" description="出现削波时在信号路径里提示">
+        <SettingRow label="削波指示" description="出现削波时在信号路径中提示">
           {(ids) => <Switch id={ids.controlId} aria-describedby={ids.descriptionId} checked={settings.headroom.clipIndicator} disabled={disabled} onChange={(clipIndicator) => target.set({ headroom: { ...settings.headroom, clipIndicator } })} />}
         </SettingRow>
       </SettingsGroup>

@@ -24,7 +24,7 @@ export function ClientConnectionSettings({ zones }: { zones: readonly JukeboxZon
   if (connection.isError) {
     return (
       <SettingsGroup title="第三方客户端">
-        <QueryFailure query={connection} context="read" title="没有读到连接方式" />
+        <QueryFailure query={connection} context="read" title="无法加载连接信息" />
       </SettingsGroup>
     );
   }
@@ -32,7 +32,7 @@ export function ClientConnectionSettings({ zones }: { zones: readonly JukeboxZon
   if (data === undefined || !data.enabled) return null;
   return (
     <SettingsGroup title="第三方客户端" headingRef={headingRef}>
-      <SettingRow label="服务器地址" description="在 Symfonium、Feishin 等支持 Subsonic 的客户端里填写。" plainLabel>
+      <SettingRow label="服务器地址" description="在 Symfonium、Feishin 等支持 Subsonic 的客户端中填写。" plainLabel>
         <CopyValue name="服务器地址" value={serverAddress(window.location.origin)} />
       </SettingRow>
       <SettingRow label="用户名" plainLabel>
@@ -40,7 +40,7 @@ export function ClientConnectionSettings({ zones }: { zones: readonly JukeboxZon
       </SettingRow>
       <SettingRow
         label="密码"
-        description={data.ready ? "用登录密码连接。" : "用登录密码连接。大多数客户端用令牌方式登录，需要先在这里确认一次密码。"}
+        description={data.ready ? "使用登录密码连接。" : "使用登录密码连接。大多数客户端使用令牌登录，需要先在此确认一次密码。"}
         plainLabel
       >
         {data.ready ? (

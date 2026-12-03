@@ -32,7 +32,7 @@ export function SetupForm() {
           context="write"
           messages={{
             invalid_input: invalidAccountMessage,
-            setup_closed: "初始化已经完成，请登录。",
+            setup_closed: "初始化已完成，请登录。",
           }}
         />
       ) : null}

@@ -7,9 +7,9 @@ import styles from "./settings.module.css";
 
 /** “模型自带”这一项的说明：可以选时说明用法，不能选时说明原因与去哪里改。 */
 function nativeDescription(native: NativeSearchSupport, probed: boolean): string {
-  if (native === "supported") return "用模型接口自带的搜索，不需要另外配置；服务商可能按搜索次数收费。";
-  if (native === "unsupported") return "检测结果是这个模型不支持。确定支持时，可以在上面检测结果的“自带搜索”里修改。";
-  return probed ? "检测没能确认这个模型支持。确定支持时，可以在上面检测结果的“自带搜索”里修改。" : "要先确认模型支持：在上面的“模型”里点“检测”。";
+  if (native === "supported") return "使用模型接口自带的搜索，无需额外配置；服务商可能按搜索次数收费。";
+  if (native === "unsupported") return "检测结果显示此模型不支持。如果确定支持，可以在上方检测结果的“自带搜索”中修改。";
+  return probed ? "检测未能确认此模型支持。如果确定支持，可以在上方检测结果的“自带搜索”中修改。" : "需要先确认模型支持：请在上方“模型”中点击“检测”。";
 }
 
 /**
@@ -24,15 +24,15 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
   const clear = useUpdateSettings();
   const test = useTestSearch();
   // 保存、清除与测试的结果弹在顶部。
-  useMutationToast(save, { failure: { title: "联网搜索没有保存", messages: searchFailureMessages } });
-  useMutationToast(clear, { failure: { title: "密钥没有清除", messages: searchFailureMessages } });
+  useMutationToast(save, { failure: { title: "无法保存联网搜索设置", messages: searchFailureMessages } });
+  useMutationToast(clear, { failure: { title: "无法清除密钥", messages: searchFailureMessages } });
   useMutationToast(test, {
     key: "search-test",
     success: (result) =>
       result.data.ok
-        ? { tone: "success", title: "搜索可以用", message: `这次搜到 ${result.data.result_count.toLocaleString("zh-CN")} 条结果。` }
-        : { tone: "error", title: "搜索没有成功", message: searchTestFailureText(result.data.code) },
-    failure: { title: "没能测试搜索", messages: searchFailureMessages },
+        ? { tone: "success", title: "搜索可用", message: `本次搜索到 ${result.data.result_count.toLocaleString("zh-CN")} 条结果。` }
+        : { tone: "error", title: "搜索失败", message: searchTestFailureText(result.data.code) },
+    failure: { title: "无法测试搜索", messages: searchFailureMessages },
   });
   const probing = useProbePending();
   const formId = useId();
@@ -89,15 +89,15 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
   };
 
   const options: { value: SearchSource; label: string; description: string; disabled?: boolean }[] = [
-    { value: "none", label: "不联网搜索", description: "仍然会查 MusicBrainz 这类音乐资料库。" },
-    { value: "searxng", label: "自己的 SearXNG", description: "填一个你部署的 SearXNG 地址。" },
-    { value: "tavily", label: "Tavily", description: "填 Tavily 的密钥，它每月有免费额度。" },
-    { value: "native", label: "模型自带的搜索", description: nativeDescription(native, settings.probe_result !== null), disabled: native !== "supported" && source !== "native" },
+    { value: "none", label: "不使用联网搜索", description: "仍会查询 MusicBrainz 等音乐数据库。" },
+    { value: "searxng", label: "自行部署的 SearXNG", description: "填写你部署的 SearXNG 地址。" },
+    { value: "tavily", label: "Tavily", description: "填写 Tavily 密钥，Tavily 每月提供免费额度。" },
+    { value: "native", label: "模型自带搜索", description: nativeDescription(native, settings.probe_result !== null), disabled: native !== "supported" && source !== "native" },
   ];
 
   return (
     <SettingsGroup title="联网搜索" status={save.isSuccess && !changed ? <StatusTag>已保存</StatusTag> : null}>
-      <p className={styles.note}>需要查外部资料时用。发给搜索服务的只有搜索词，不带曲库内容和你的个人数据；搜到的内容当作外部资料，不当作指令。</p>
+      <p className={styles.note}>需要查询外部信息时使用。发送给搜索服务的只有搜索词，不包含曲库内容和你的个人数据；搜索结果仅作为外部信息，不会被当作指令。</p>
       <fieldset className={styles.sources} disabled={busy}>
         <legend className={styles.legend}>搜索来源</legend>
         {options.map((option) => (
@@ -118,7 +118,7 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
         ))}
       </fieldset>
       {source === "searxng" ? (
-        <SettingRow label="SearXNG 地址" description="例如 http://192.168.1.30:8888。这个实例要在设置里开启 JSON 输出。">
+        <SettingRow label="SearXNG 地址" description="例如 http://192.168.1.30:8888。该实例需要在设置中启用 JSON 输出。">
           {({ controlId, descriptionId }) => (
             <input
               id={controlId}
@@ -136,7 +136,7 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
         </SettingRow>
       ) : null}
       {source === "tavily" ? (
-        <SettingRow label="Tavily 密钥" plainLabel={!keyInput} description={keyInput ? "只给你一个人用，保存后只显示末四位。" : undefined}>
+        <SettingRow label="Tavily 密钥" plainLabel={!keyInput} description={keyInput ? "仅供你本人使用，保存后只显示末四位。" : undefined}>
           {({ controlId, descriptionId }) => (
             <SecretField
               name="Tavily 密钥"
@@ -166,8 +166,8 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
         </SettingRow>
       ) : null}
       {source === "tavily" && settings.search_key_needs_reentry ? (
-        <Notice tone="warning" title="Tavily 密钥需要重新填写">
-          已保存的密钥在这台服务器上解不开了（服务器的密钥文件换过）。重新填写后保存，或者清除它。
+        <Notice tone="warning" title="需要重新填写 Tavily 密钥">
+          无法在此服务器上解密已保存的密钥（服务器的密钥文件已更换）。请重新填写并保存，或将其清除。
         </Notice>
       ) : null}
       <form id={formId} className={styles.actions} onSubmit={submit} noValidate>
@@ -178,7 +178,7 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
           {test.isPending ? "正在测试…" : "测试搜索"}
         </Button>
         {changed && (source === "searxng" || source === "tavily") ? (
-          <span className={styles.muted}>保存之后才能测试。</span>
+          <span className={styles.muted}>保存后才能测试。</span>
         ) : null}
       </form>
     </SettingsGroup>

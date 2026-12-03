@@ -17,7 +17,7 @@ export function AboutSettings({ mark }: { mark: ReactNode }) {
   const about = useAbout();
   const { viewer } = useViewerScope();
   return (
-    <QueryContent query={about} loading={<Skeleton label="正在加载" lines={3} />}>
+    <QueryContent query={about} loading={<Skeleton label="正在加载…" lines={3} />}>
       {(data) => (viewer.role === "admin" ? <AdminAbout mark={mark} sourceUrl={data.source_url} /> : <About mark={mark} sourceUrl={data.source_url} build={null} />)}
     </QueryContent>
   );
@@ -72,7 +72,7 @@ function About({ mark, sourceUrl, build, buildPending = false, diagnostics }: Ab
       {links.feedback === null && diagnostics === undefined ? null : (
         <SettingsGroup
           title="反馈"
-          footer={diagnostics === undefined || diagnostics.error === null ? undefined : <FailureNotice error={diagnostics.error} title="没有拿到诊断信息" />}
+          footer={diagnostics === undefined || diagnostics.error === null ? undefined : <FailureNotice error={diagnostics.error} title="无法获取诊断信息" />}
         >
           <ul className={styles.list} data-settings-flush="">
             {links.feedback === null ? null : <LinkRow href={links.feedback} label="反馈问题" icon={<MessageSquareWarning size={ICON} aria-hidden="true" />} value="GitHub Issues" />}

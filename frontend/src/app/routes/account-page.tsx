@@ -12,7 +12,7 @@ export function jukeboxZoneOptions(rows: readonly PlaybackDeviceRow[]): JukeboxZ
     .filter((row) => row.device.group?.role !== "member")
     .map(({ device, zone }) => {
       const members = zone?.group?.members.length ?? 0;
-      return { id: device.zoneId, label: members > 0 ? `${device.name}（编组 ${members + 1} 台）` : device.name };
+      return { id: device.zoneId, label: members > 0 ? `${device.name}（编组，共 ${members + 1} 台）` : device.name };
     });
 }
 

@@ -11,13 +11,13 @@ const schemeOptions = [
 ] as const satisfies readonly { value: ProxyScheme; label: string }[];
 
 const testFailureText: Record<ProxyTestCode, string> = {
-  proxy_unreachable: "连不上代理服务器，检查地址和端口。",
-  proxy_auth_failed: "代理拒绝了用户名或密码。",
-  target_unreachable: "代理连上了，但通过它访问不到 MusicBrainz。",
-  timeout: "10 秒内没有收到响应。",
+  proxy_unreachable: "无法连接代理服务器，请检查地址和端口。",
+  proxy_auth_failed: "代理服务器拒绝了用户名或密码。",
+  target_unreachable: "已连接代理服务器，但无法通过它访问 MusicBrainz。",
+  timeout: "10 秒内未收到响应。",
 };
 
-const saveFailures = { version_conflict: "设置刚在别处改过，刷新页面后再改。" } as const;
+const saveFailures = { version_conflict: "设置已在其他地方更改，请刷新页面后再修改。" } as const;
 
 /** 端口输入：只接受 1–65535 的整数；空串与其它输入都算没填。 */
 function parsePort(text: string): number | null {
@@ -30,7 +30,7 @@ function parsePort(text: string): number | null {
 export function ProxySettings() {
   const settings = useProxySettings();
   return (
-    <QueryContent query={settings} loading={<Skeleton label="正在加载代理设置" lines={4} />}>
+    <QueryContent query={settings} loading={<Skeleton label="正在加载代理设置…" lines={4} />}>
       {(data) => <ProxyForm settings={data} />}
     </QueryContent>
   );
@@ -67,7 +67,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
     username.trim() !== settings.username ||
     passwordChanged;
   const addressComplete = host.trim() !== "" && port !== null;
-  const portError = portText.trim() !== "" && port === null ? "端口是 1 到 65535 的整数。" : null;
+  const portError = portText.trim() !== "" && port === null ? "端口需为 1 到 65535 之间的整数。" : null;
   const savable = changed && (!enabled || addressComplete) && portError === null;
   const busy = save.isPending || test.isPending;
 
@@ -110,9 +110,9 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
     <SettingsGroup
       title="代理"
       status={save.isSuccess && !changed ? <StatusTag>已保存</StatusTag> : null}
-      footer={save.isError ? <FailureNotice error={save.error} context="write" messages={saveFailures} title="代理设置没有保存" /> : undefined}
+      footer={save.isError ? <FailureNotice error={save.error} context="write" messages={saveFailures} title="无法保存代理设置" /> : undefined}
     >
-      <SettingRow label="通过代理访问外网" description="元数据、封面、歌词、艺人资料、模型接口和网页读取都走这个代理；局域网和本机地址始终直连。">
+      <SettingRow label="通过代理访问互联网" description="元数据、封面、歌词、艺人信息、模型接口和网页读取都通过此代理访问。局域网和本机地址始终直接连接。">
         {({ controlId, descriptionId }) => <Switch id={controlId} aria-describedby={descriptionId} checked={enabled} disabled={busy} onChange={(next) => edit(() => setEnabled(next))} />}
       </SettingRow>
       {enabled ? (
@@ -120,7 +120,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
           <SettingRow label="类型" plainLabel nested>
             {({ labelId }) => <Segmented options={schemeOptions} value={scheme} labelId={labelId} disabled={busy} onChange={(next) => edit(() => setScheme(next))} />}
           </SettingRow>
-          <SettingRow label="地址" plainLabel nested description={portError ?? "主机名或 IP，加端口，例如 192.168.1.2 和 7890。"}>
+          <SettingRow label="地址" plainLabel nested description={portError ?? "主机名或 IP 地址及端口，例如 192.168.1.2 和 7890。"}>
             {({ labelId, descriptionId }) => (
               <div className={styles.address} role="group" aria-labelledby={labelId}>
                 <input
@@ -149,7 +149,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
               </div>
             )}
           </SettingRow>
-          <SettingRow label="用户名" nested description="代理不需要认证就留空。">
+          <SettingRow label="用户名" nested description="代理不需要认证时留空。">
             {({ controlId, descriptionId }) => (
               <input
                 id={controlId}
@@ -197,7 +197,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
                   <span className={styles.value}>{clearPassword ? "保存后清除" : "已设置"}</span>
                   {clearPassword ? (
                     <Button disabled={busy} onClick={() => edit(() => setClearPassword(false))}>
-                      撤回
+                      取消清除
                     </Button>
                   ) : (
                     <>
@@ -220,7 +220,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
           {save.isPending ? "正在保存…" : "保存"}
         </Button>
         {enabled ? (
-          <Button variant="icon" icon={<PlugZap size={16} aria-hidden="true" />} label="测试连接" tooltip="按现在填的地址试连一次 MusicBrainz，不必先保存" busy={test.isPending} disabled={!addressComplete || (busy && !test.isPending)} onClick={runTest} />
+          <Button variant="icon" icon={<PlugZap size={16} aria-hidden="true" />} label="测试连接" tooltip="使用当前填写的设置连接 MusicBrainz，无需先保存" busy={test.isPending} disabled={!addressComplete || (busy && !test.isPending)} onClick={runTest} />
         ) : null}
         <TestResult test={test} />
       </form>
@@ -230,20 +230,20 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
 
 function TestResult({ test }: { test: ReturnType<typeof useTestProxy> }) {
   if (test.isPending) return <span className={styles.muted} role="status">正在测试…</span>;
-  if (test.isError) return <FailureNotice error={test.error} context="write" title="没能测试代理" />;
+  if (test.isError) return <FailureNotice error={test.error} context="write" title="无法测试代理" />;
   if (!test.isSuccess) return null;
   const result = test.data.data;
   if (result.ok)
     return (
       <span className={styles.result} role="status">
         <CircleCheck size={14} aria-hidden="true" />
-        {result.latency_ms === null ? "代理可以用" : `代理可以用，用时 ${result.latency_ms.toLocaleString("zh-CN")} 毫秒`}
+        {result.latency_ms === null ? "代理可用" : `代理可用，耗时 ${result.latency_ms.toLocaleString("zh-CN")} 毫秒`}
       </span>
     );
   return (
     <span className={styles.failure} role="status">
       <CircleAlert size={14} aria-hidden="true" />
-      {result.code === null ? "代理没有连通。" : testFailureText[result.code]}
+      {result.code === null ? "代理连接失败。" : testFailureText[result.code]}
     </span>
   );
 }

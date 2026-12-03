@@ -62,7 +62,7 @@ export function BackupRetentionSection() {
         </p>
       }
     >
-      <QueryContent query={overview} loading={<Skeleton label="正在加载自动清理设置" lines={2} />}>
+      <QueryContent query={overview} loading={<Skeleton label="正在加载自动清理设置…" lines={2} />}>
         {(data) => <RetentionForm retention={data.retention} onSaved={setSavedText} />}
       </QueryContent>
     </SettingsGroup>

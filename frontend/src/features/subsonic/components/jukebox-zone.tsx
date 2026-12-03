@@ -13,14 +13,14 @@ const AUTO = "";
  */
 export function JukeboxZoneRow({ saved, zones }: { saved: string | null; zones: readonly JukeboxZoneOption[] | null }) {
   const save = useSetJukeboxZone();
-  useMutationToast(save, { failure: { title: "没有保存点唱机控制", messages: { not_found: "这个播放区已经不存在。" } } });
+  useMutationToast(save, { failure: { title: "无法保存点唱机控制", messages: { not_found: "此播放区已不存在。" } } });
   const shown = save.isPending ? save.variables : saved;
   const options = zones ?? [];
   const missing = shown !== null && !options.some((zone) => zone.id === shown);
   return (
     <SettingRow
       label="点唱机控制"
-      description="支持点唱机模式的客户端（DSub、Ultrasonic、Symfonium 等）可以遥控这个播放区，声音从它的设备出来。"
+      description="支持点唱机模式的客户端（DSub、Ultrasonic、Symfonium 等）可以遥控此播放区，声音从该播放区的设备输出。"
     >
       {(ids) => (
         <span className={styles.jukebox}>

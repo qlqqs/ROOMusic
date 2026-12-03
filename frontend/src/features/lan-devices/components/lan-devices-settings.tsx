@@ -7,9 +7,9 @@ import { useAddLanDevice, useFinishAirPlayPairing, useLanDevices, useLanDeviceSe
 import styles from "./lan-devices-settings.module.css";
 
 const addFailures = {
-  upnp: { invalid_address: "需要设备的局域网 IP，或这台设备自己的 HTTP 描述地址（例如 http://192.168.1.25:49152/description.xml）。", upnp_disabled: "UPnP/DLNA 已关闭，先在上面打开。" },
-  cast: { invalid_address: "需要设备的局域网 IP，可以带端口（例如 192.168.1.25 或 192.168.1.25:8009）。", cast_disabled: "Google Cast 已关闭，先在上面打开。" },
-  airplay: { invalid_address: "需要设备的局域网 IP，可以带端口（例如 192.168.1.25 或 192.168.1.25:7000）。", airplay_disabled: "AirPlay 已关闭，先在上面打开。" },
+  upnp: { invalid_address: "请填写设备的局域网 IP，或设备的 HTTP 描述地址（例如 http://192.168.1.25:49152/description.xml）。", upnp_disabled: "UPnP/DLNA 已停用。请先启用 UPnP/DLNA。" },
+  cast: { invalid_address: "请填写设备的局域网 IP，可以带端口（例如 192.168.1.25 或 192.168.1.25:8009）。", cast_disabled: "Google Cast 已停用。请先启用 Google Cast。" },
+  airplay: { invalid_address: "请填写设备的局域网 IP，可以带端口（例如 192.168.1.25 或 192.168.1.25:7000）。", airplay_disabled: "AirPlay 已停用。请先启用 AirPlay。" },
 } as const;
 
 type ManualKind = keyof typeof addFailures;
@@ -20,8 +20,8 @@ const codecLabels = { mp3: "MP3", aac: "AAC", flac: "FLAC" } as const;
 /** AirPlay 精确对时（PTP）不可用的原因码。 */
 const timingReasons: Record<string, string> = {
   port_in_use: "对时端口（UDP 319/320）被本机其他程序占用",
-  clock_unavailable: "对时服务没有运行",
-  missing_airplay_service: "设备没有公告 AirPlay 2 服务",
+  clock_unavailable: "对时服务未运行",
+  missing_airplay_service: "设备未公告 AirPlay 2 服务",
 };
 
 /** 采样率写成“48 kHz”“44.1 kHz”。 */
@@ -36,7 +36,7 @@ function deviceDescription(device: LanDeviceDTO): string {
   const slim = device.capabilities.slimproto ?? null;
   if (device.kind === "slimproto") {
     if (slim !== null && slim.firmware !== "") parts.push(`${slim.model_name === "" ? "播放器" : slim.model_name} ${slim.firmware}`);
-    parts.push(slim?.unsupported === true ? "播放器不支持 FLAC，暂时不能使用" : `FLAC，最高 ${rateText(device.capabilities.max_sample_rate)} / ${device.capabilities.max_bit_depth} 位`);
+    parts.push(slim?.unsupported === true ? "播放器不支持 FLAC，暂时无法使用" : `FLAC，最高 ${rateText(device.capabilities.max_sample_rate)} / ${device.capabilities.max_bit_depth} 位`);
   } else if (device.format !== null && device.format.codec === "alac") {
     parts.push(`ALAC，最高 ${rateText(device.format.max_sample_rate)} / ${device.format.max_bit_depth} 位`);
     if (airplay?.timing_protocol != null) parts.push(airplay.timing_protocol === "PTP" ? "精确对时" : "兼容模式");
@@ -44,10 +44,10 @@ function deviceDescription(device: LanDeviceDTO): string {
   } else if (device.format !== null && !("volume" in device.format)) {
     parts.push(`${codecLabels[device.format.codec]}，最高 ${rateText(device.format.max_sample_rate)}，曲目之间可能有短暂停顿`);
   } else {
-    const formats = device.capabilities.format_declared ? device.capabilities.stream_formats.map((format) => format.toUpperCase()).join("、") : "没有声明支持的格式，先试 FLAC";
+    const formats = device.capabilities.format_declared ? device.capabilities.stream_formats.map((format) => format.toUpperCase()).join("、") : "设备未声明支持的格式，将先尝试 FLAC";
     parts.push(`${formats}，最高 ${rateText(device.capabilities.max_sample_rate)} / ${device.capabilities.max_bit_depth} 位`);
   }
-  if (device.capabilities.volume === "fixed") parts.push(device.kind === "slimproto" ? "固定音量，在功放或解码器上调" : "音量在设备上调");
+  if (device.capabilities.volume === "fixed") parts.push(device.kind === "slimproto" ? "固定音量，在功放或解码器上调节" : "在设备上调节音量");
   parts.push(device.address);
   return parts.filter((part) => part !== null).join(" · ");
 }
@@ -59,33 +59,33 @@ function deviceDescription(device: LanDeviceDTO): string {
 export function LanDevicesSettings() {
   const settings = useLanDeviceSettings();
   const update = useUpdateLanDeviceSettings();
-  useMutationToast(update, { failure: { title: "开关没有改成" } });
+  useMutationToast(update, { failure: { title: "无法更改设置" } });
   const pending = update.isPending ? update.variables : undefined;
   const value = (key: keyof LanDeviceSettingsChange, current: boolean) => pending?.[key] ?? current;
   return (
     <>
       <SettingsGroup title="局域网设备">
-        <QueryContent query={settings} loading={<Skeleton label="正在加载设置" lines={2} />}>
+        <QueryContent query={settings} loading={<Skeleton label="正在加载设置…" lines={2} />}>
           {(data) => (
             <>
-              <SettingRow label="使用局域网里的播放设备" description="打开后在局域网里查找功放、音箱、电视与播放软件，找到的设备出现在播放器的设备列表里。">
+              <SettingRow label="使用局域网中的播放设备" description="启用后将在局域网中查找功放、音箱、电视和播放软件，找到的设备会出现在播放器的设备列表中。">
                 {({ controlId, descriptionId }) => (
                   <Switch id={controlId} aria-describedby={descriptionId} checked={value("enabled", data.enabled)} disabled={update.isPending} onChange={(enabled) => update.mutate({ enabled })} />
                 )}
               </SettingRow>
               {value("enabled", data.enabled) ? (
                 <>
-                  <SettingRow nested label="UPnP/DLNA" description="大多数功放、网络播放器、电视与播放软件。">
+                  <SettingRow nested label="UPnP/DLNA" description="大多数功放、网络播放器、电视和播放软件。">
                     {({ controlId, descriptionId }) => (
                       <Switch id={controlId} aria-describedby={descriptionId} checked={value("upnp_enabled", data.upnp_enabled)} disabled={update.isPending} onChange={(on) => update.mutate({ upnp_enabled: on })} />
                     )}
                   </SettingRow>
-                  <SettingRow nested label="Google Cast" description="Chromecast、Google TV、Nest 音箱，以及内置 Google Cast 的音箱与功放。">
+                  <SettingRow nested label="Google Cast" description="Chromecast、Google TV、Nest 音箱，以及内置 Google Cast 的音箱和功放。">
                     {({ controlId, descriptionId }) => (
                       <Switch id={controlId} aria-describedby={descriptionId} checked={value("cast_enabled", data.cast_enabled)} disabled={update.isPending} onChange={(on) => update.mutate({ cast_enabled: on })} />
                     )}
                   </SettingRow>
-                  <SettingRow nested label="AirPlay" description="HomePod、Apple TV、Mac，以及支持 AirPlay 的音箱与功放。">
+                  <SettingRow nested label="AirPlay" description="HomePod、Apple TV、Mac，以及支持 AirPlay 的音箱和功放。">
                     {({ controlId, descriptionId }) => (
                       <Switch id={controlId} aria-describedby={descriptionId} checked={value("airplay_enabled", data.airplay_enabled)} disabled={update.isPending} onChange={(on) => update.mutate({ airplay_enabled: on })} />
                     )}
@@ -95,8 +95,8 @@ export function LanDevicesSettings() {
                     label="SlimProto"
                     description={
                       data.slimproto_unavailable === "port_in_use" && data.slimproto_enabled
-                        ? "端口 3483 被本机其他程序占用（例如 Lyrion Music Server），暂时用不了；端口空出来后自动恢复。"
-                        : "piCorePlayer、moOde 等装了 Squeezelite 的播放器，无损高码率。播放器会自己连上来，服务器地址填这台机器。"
+                        ? "端口 3483 被本机其他程序占用（例如 Lyrion Music Server），暂时无法使用。端口释放后将自动恢复。"
+                        : "piCorePlayer、moOde 等安装了 Squeezelite 的播放器，支持无损高码率。播放器会主动连接，服务器地址填写本机。"
                     }
                   >
                     {({ controlId, descriptionId }) => (
@@ -108,7 +108,7 @@ export function LanDevicesSettings() {
                   </SettingRow>
                 </>
               ) : null}
-              <SettingRow label="所有成员共用" description="关掉后，每台设备只给你分配的成员使用；管理员始终能看到全部设备。同一时间一台设备只为一个人播放，别人可以确认后接管。">
+              <SettingRow label="所有成员共用" description="停用后，每台设备只供分配的成员使用；管理员始终可以看到全部设备。同一时间一台设备只为一个人播放，其他人确认后可以接管。">
                 {({ controlId, descriptionId }) => (
                   <Switch id={controlId} aria-describedby={descriptionId} checked={value("shared", data.shared)} disabled={update.isPending} onChange={(shared) => update.mutate({ shared })} />
                 )}
@@ -125,7 +125,7 @@ export function LanDevicesSettings() {
 function DeviceList({ settings }: { settings: LanDeviceSettingsDTO }) {
   const devices = useLanDevices(settings.enabled);
   const remove = useRemoveLanDevice();
-  useMutationToast(remove, { failure: { title: "设备没有移除" } });
+  useMutationToast(remove, { failure: { title: "无法移除设备" } });
   const [adding, setAdding] = useState(false);
   const [granting, setGranting] = useState<LanDeviceDTO | null>(null);
   const [formatting, setFormatting] = useState<LanDeviceDTO | null>(null);
@@ -135,13 +135,13 @@ function DeviceList({ settings }: { settings: LanDeviceSettingsDTO }) {
       title="设备"
       action={<Button icon={<Plus size={16} />} onClick={() => setAdding(true)} disabled={!settings.enabled}>手动添加</Button>}
     >
-      <QueryContent query={devices} loading={<Skeleton label="正在加载设备" lines={3} />}>
+      <QueryContent query={devices} loading={<Skeleton label="正在加载设备…" lines={3} />}>
         {(items) =>
           items.length === 0 ? (
             <p className={styles.empty}>
               {settings.enabled
-                ? "还没有找到设备。确认设备和服务器在同一个局域网，也可以手动添加。"
-                : "打开“使用局域网里的播放设备”后开始查找。"}
+                ? "还没有找到设备。请确认设备和服务器在同一个局域网中，也可以手动添加。"
+                : "启用“使用局域网中的播放设备”后开始查找。"}
             </p>
           ) : (
             items.map((device) => {
@@ -152,7 +152,7 @@ function DeviceList({ settings }: { settings: LanDeviceSettingsDTO }) {
                 ...(device.manual ? [{ id: "remove", label: `移除 ${device.name}`, danger: true, onSelect: () => remove.mutate(device.udn) }] : []),
               ];
               const unavailable = device.capabilities.airplay?.unavailable_reason ?? null;
-              const assigned = settings.shared ? null : device.user_ids.length === 0 ? "只有管理员可用" : `分配给 ${device.user_ids.length} 位成员`;
+              const assigned = settings.shared ? null : device.user_ids.length === 0 ? "仅管理员可用" : `分配给 ${device.user_ids.length} 位成员`;
               return (
                 <SettingRow key={device.udn} label={device.name === "" ? "未命名设备" : device.name} description={assigned === null ? deviceDescription(device) : `${deviceDescription(device)} · ${assigned}`}>
                   {() => (
@@ -218,10 +218,10 @@ function AddDeviceDialog({ open, onClose }: { open: boolean; onClose: () => void
         <TextField label="设备地址" value={address} placeholder="192.168.1.25" autoFocus onChange={(event) => setAddress(event.target.value)} />
         <p className={styles.hint}>
           {kind === "upnp"
-            ? "填设备的局域网 IP；如果设备不响应查找，填它的描述地址（http://IP:端口/…xml）。"
+            ? "填写设备的局域网 IP；如果设备不响应查找，请填写其描述地址（http://IP:端口/…xml）。"
             : kind === "cast"
-              ? "填设备的局域网 IP；端口不是 8009 时写成 IP:端口。"
-              : "填设备的局域网 IP；端口不是 7000 时写成 IP:端口。"}
+              ? "填写设备的局域网 IP；端口不是 8009 时请写成 IP:端口。"
+              : "填写设备的局域网 IP；端口不是 7000 时请写成 IP:端口。"}
         </p>
       </form>
     </ConfirmDialog>
@@ -247,17 +247,17 @@ function GrantsForm({ device, onClose }: { device: LanDeviceDTO; onClose: () => 
   return (
     <ConfirmDialog
       open
-      title={`哪些成员可以用“${device.name}”`}
+      title={`可以使用“${device.name}”的成员`}
       confirmLabel="保存"
       pending={put.isPending}
       error={put.isError ? <FailureNotice error={put.error} context="write" /> : undefined}
       onCancel={onClose}
       onConfirm={() => put.mutate({ udn: device.udn, userIds: [...selected] }, { onSuccess: onClose })}
     >
-      <QueryContent query={members} loading={<Skeleton label="正在加载成员" lines={3} />}>
+      <QueryContent query={members} loading={<Skeleton label="正在加载成员…" lines={3} />}>
         {(items) => (
           <fieldset className={styles.members}>
-            <legend className={styles.hint}>管理员始终可以使用，不用勾选。</legend>
+            <legend className={styles.hint}>管理员始终可以使用，无需勾选。</legend>
             {items
               .filter((member) => member.role !== "admin" && !member.disabled)
               .map((member) => (
@@ -300,7 +300,7 @@ function SlimProtoFormatForm({ device, format, onClose }: { device: LanDeviceDTO
       title={`“${device.name}”的音质`}
       confirmLabel="保存"
       pending={put.isPending}
-      error={put.isError ? <FailureNotice error={put.error} context="write" messages={{ invalid_input: "这台播放器不支持这个采样率。" }} /> : undefined}
+      error={put.isError ? <FailureNotice error={put.error} context="write" messages={{ invalid_input: "此播放器不支持该采样率。" }} /> : undefined}
       onCancel={onClose}
       onConfirm={() => put.mutate({ udn: device.udn, format: { codec: "flac", max_sample_rate: rate, volume } }, { onSuccess: onClose })}
     >
@@ -322,14 +322,14 @@ function SlimProtoFormatForm({ device, format, onClose }: { device: LanDeviceDTO
           <legend className={styles.legend}>音量</legend>
           <label className={styles.choice}>
             <input type="radio" name="slimproto-volume" checked={volume === "number"} onChange={() => setVolume("number")} />
-            在 ROOMusic 里调
+            在 ROOMusic 中调节
           </label>
           <label className={styles.choice}>
             <input type="radio" name="slimproto-volume" checked={volume === "fixed"} onChange={() => setVolume("fixed")} />
-            固定，在功放或解码器上调
+            固定，在功放或解码器上调节
           </label>
         </fieldset>
-        <p className={styles.hint}>高于上限的音乐会转换后再送给播放器，DSD 转成 PCM。采样率下一首起生效，音量方式立即生效。</p>
+        <p className={styles.hint}>高于上限的音乐会先转换再发送给播放器，DSD 会转换为 PCM。采样率从下一首开始生效，音量方式立即生效。</p>
       </div>
     </ConfirmDialog>
   );
@@ -351,7 +351,7 @@ function AirPlayFormatForm({ device, format, onClose }: { device: LanDeviceDTO; 
       title={`“${device.name}”的音质`}
       confirmLabel="保存"
       pending={put.isPending}
-      error={put.isError ? <FailureNotice error={put.error} context="write" messages={{ invalid_input: "这台设备只支持 44.1 kHz / 16 位。" }} /> : undefined}
+      error={put.isError ? <FailureNotice error={put.error} context="write" messages={{ invalid_input: "此设备仅支持 44.1 kHz / 16 位。" }} /> : undefined}
       onCancel={onClose}
       onConfirm={() => put.mutate({ udn: device.udn, format: { codec: "alac", max_sample_rate: chosen.rate, max_bit_depth: chosen.depth } }, { onSuccess: onClose })}
     >
@@ -365,13 +365,13 @@ function AirPlayFormatForm({ device, format, onClose }: { device: LanDeviceDTO; 
             </label>
           ))}
         </fieldset>
-        <p className={styles.hint}>高于上限的音乐会转换后再送给设备；HomePod 通过 Wi-Fi 播放 24 位时可能有杂音。下一首起生效。</p>
+        <p className={styles.hint}>高于上限的音乐会先转换再发送给设备；HomePod 通过 Wi-Fi 播放 24 位音频时可能有杂音。从下一首开始生效。</p>
       </div>
     </ConfirmDialog>
   );
 }
 
-const pairFailures = { pairing_expired: "这次配对已过期，关掉对话框重新开始。" } as const;
+const pairFailures = { pairing_expired: "此次配对已过期，请关闭对话框后重新开始。" } as const;
 
 /** Apple TV 等需要屏幕 PIN 的设备：打开对话框即请设备显示 PIN，输入后完成配对；凭据保存在服务器上，之后不再需要。 */
 function PairDialog({ device, onClose }: { device: LanDeviceDTO | null; onClose: () => void }) {
@@ -405,7 +405,7 @@ function PairForm({ device, onClose }: { device: LanDeviceDTO; onClose: () => vo
     >
       <form onSubmit={submit} className={styles.form}>
         <TextField label="屏幕上的 PIN" value={pin} inputMode="numeric" autoComplete="one-time-code" autoFocus onChange={(event) => setPin(event.target.value)} />
-        <p className={styles.hint}>{start.isPending ? "正在请设备显示 PIN…" : "输入设备屏幕上显示的 4 位数字。配对只需要做一次。"}</p>
+        <p className={styles.hint}>{start.isPending ? "正在请求设备显示 PIN…" : "输入设备屏幕上显示的 4 位数字。配对只需进行一次。"}</p>
       </form>
     </ConfirmDialog>
   );
@@ -446,7 +446,7 @@ function FormatForm({ device, format, onClose }: { device: LanDeviceDTO; format:
             </label>
           ))}
         </fieldset>
-        <p className={styles.hint}>MP3 兼容性最好（320 kb/s）。FLAC 无损，但部分 Nest 与三星音箱播放较长的曲目会中断。下一首起生效。</p>
+        <p className={styles.hint}>MP3 兼容性最好（320 kb/s）。FLAC 为无损格式，但部分 Nest 和三星音箱播放较长曲目时会中断。从下一首开始生效。</p>
       </div>
     </ConfirmDialog>
   );

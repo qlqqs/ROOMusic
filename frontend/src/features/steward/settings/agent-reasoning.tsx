@@ -15,7 +15,7 @@ export function AgentReasoning({ settings }: { settings: SettingsDTO }) {
   const probing = useProbePending();
   const current = update.isPending && update.variables.reasoning_effort !== undefined ? update.variables.reasoning_effort : settings.reasoning_effort;
   const ignored = settings.probe_result?.reasoning_effort === "unsupported";
-  const description = `想得越多，回答越稳，也越慢、用量越多。管家对话、审查和自动整理都按这一档。${ignored ? "当前模型不支持，已忽略。" : ""}`;
+  const description = `强度越高，回答越可靠，但速度更慢、用量更多。管家对话、审查和自动整理都使用此设置。${ignored ? "当前模型不支持，此设置不生效。" : ""}`;
   return (
     <>
       <SettingRow label="思考强度" description={description}>
@@ -31,7 +31,7 @@ export function AgentReasoning({ settings }: { settings: SettingsDTO }) {
           />
         )}
       </SettingRow>
-      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="思考强度没有保存" /> : null}
+      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="无法保存思考强度" /> : null}
     </>
   );
 }

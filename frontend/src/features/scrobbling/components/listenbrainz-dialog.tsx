@@ -78,11 +78,11 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
             tokenRef.current?.focus();
           } else if (isHttpFailure(apiFailure, 403, "address_not_allowed")) {
             setShowAddress(true);
-            setAddressError("实例没有放行这个地址，请管理员把它加入管家的出站放行名单。");
+            setAddressError("此地址未被允许访问，请管理员将其加入出站允许列表。");
             addressRef.current?.focus();
           } else if (isHttpFailure(apiFailure, 400, "invalid_input") && base !== "") {
             setShowAddress(true);
-            setAddressError("地址格式不对，应以 http:// 或 https:// 开头。");
+            setAddressError("地址格式无效，应以 http:// 或 https:// 开头。");
             addressRef.current?.focus();
           } else {
             setFailure(error);
@@ -102,7 +102,7 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
         <a href="https://listenbrainz.org/settings/" target="_blank" rel="noreferrer">
           设置页
         </a>
-        复制用户令牌。令牌加密保存，只用来提交你的听歌记录。
+        复制用户令牌。令牌将加密保存，仅用于提交你的听歌记录。
       </p>
       <TextField
         ref={tokenRef}
@@ -125,7 +125,7 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
           inputMode="url"
           spellCheck={false}
           placeholder={officialListenBrainz}
-          description="兼容 ListenBrainz 接口的自建服务；留空用官方地址。"
+          description="兼容 ListenBrainz 接口的自建服务；留空则使用官方地址。"
           value={address}
           error={addressError}
           onChange={(event) => {
@@ -156,10 +156,10 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
 function ConnectFailure({ error }: { error: unknown }) {
   const apiFailure = failureOf(error);
   const uncertain = isOutcomeUncertain(apiFailure);
-  const description = apiFailure === null ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write" });
+  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write" });
   return (
-    <Notice tone="error" title={uncertain ? "结果未确认" : "没有连接"} requestId={description.requestId}>
-      {uncertain ? "不确定有没有保存，关闭后看 ListenBrainz 一行的状态。" : description.message}
+    <Notice tone="error" title={uncertain ? "无法确认结果" : "无法连接"} requestId={description.requestId}>
+      {uncertain ? "无法确认是否已保存。请关闭对话框，查看 ListenBrainz 一行的状态。" : description.message}
     </Notice>
   );
 }

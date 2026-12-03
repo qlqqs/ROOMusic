@@ -13,14 +13,14 @@ const characters = (text: string) => [...text.trim()].length;
 /** 新增、修改的失败。上限的数字取自列表，随失败一起说明。 */
 function memoryFailureMessages(limit: number, maxLength: number): Readonly<Record<string, string>> {
   return {
-    invalid_input: `内容不能为空，最多 ${maxLength} 个字。`,
-    memory_limit_reached: `记忆已经有 ${limit} 条了，删掉不用的再添加。`,
-    not_found: "这条记忆已经不在了，可能刚被删除。",
-    steward_disabled: "管理员暂时关闭了成员使用管家，现在只能查看和删除记忆。",
+    invalid_input: `内容不能为空，且最多 ${maxLength} 个字。`,
+    memory_limit_reached: `最多 ${limit} 条记忆。请先删除不需要的记忆。`,
+    not_found: "此记忆已不存在，可能已被删除。",
+    steward_disabled: "管理员已暂时停用成员的管家功能，目前只能查看和删除记忆。",
   };
 }
 
-const deleteFailureMessages: Readonly<Record<string, string>> = { not_found: "这条记忆已经不在了，可能刚被删除。" };
+const deleteFailureMessages: Readonly<Record<string, string>> = { not_found: "此记忆已不存在，可能已被删除。" };
 
 type Editing = { kind: "new" } | { kind: "edit"; memory: MemoryDTO };
 
@@ -35,8 +35,8 @@ export function AgentMemories({ readOnly }: { readOnly: boolean }) {
   const update = useUpdateMemory();
   const remove = useDeleteMemory();
   const clear = useClearMemories();
-  useMutationToast(remove, { failure: { title: "没有删除", messages: deleteFailureMessages } });
-  useMutationToast(clear, { failure: { title: "没有清除" } });
+  useMutationToast(remove, { failure: { title: "无法删除", messages: deleteFailureMessages } });
+  useMutationToast(clear, { failure: { title: "无法清除" } });
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<MemoryDTO | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -81,16 +81,16 @@ export function AgentMemories({ readOnly }: { readOnly: boolean }) {
         }
       >
         {readOnly ? <Notice tone="warning">管理员暂时关闭了成员使用{DEFAULT_STEWARD_NAME}，记忆只能查看和删除。</Notice> : null}
-        <QueryContent query={memories} loading={<Skeleton label="正在读取记忆" lines={3} />}>
+        <QueryContent query={memories} loading={<Skeleton label="正在加载记忆…" lines={3} />}>
           {(list) => (
             <>
               <p className={styles.note}>
-                共 {list.items.length} 条，最多 {list.limit} 条；每条最多 {list.max_length} 个字。只有你自己能看到，每次对话都会发给你配置的模型。
+                共 {list.items.length} 条，最多 {list.limit} 条；每条最多 {list.max_length} 个字。仅你本人可见，每次对话都会发送给你配置的模型。
               </p>
-              {!readOnly && list.items.length >= list.limit ? <Notice>记忆已经到了上限（{list.limit} 条），删掉不用的才能添加。</Notice> : null}
+              {!readOnly && list.items.length >= list.limit ? <Notice>记忆已达上限（{list.limit} 条）。请先删除不需要的记忆。</Notice> : null}
               {list.items.length === 0 ? (
                 <EmptyState icon={<BookmarkPlus size={24} />} title="还没有记忆">
-                  记忆是{DEFAULT_STEWARD_NAME}在对话里按你的要求记下的，或你在这里手动添加的偏好，比如“回答都用繁体”。只有你自己能看到，每次对话都会发给你配置的模型。
+                  记忆是{DEFAULT_STEWARD_NAME}在对话中按你的要求记下的，或你在此手动添加的偏好，例如“回答都用繁体”。仅你本人可见，每次对话都会发送给你配置的模型。
                 </EmptyState>
               ) : (
                 <ul className={styles.memories} aria-label="记忆">
@@ -142,7 +142,7 @@ export function AgentMemories({ readOnly }: { readOnly: boolean }) {
       )}
       <ConfirmDialog
         open={removing !== null}
-        title="删除这条记忆？"
+        title="删除此记忆？"
         confirmLabel="删除"
         pending={remove.isPending}
         onCancel={() => setRemoving(null)}
@@ -229,9 +229,9 @@ function MemoryDialog({
           onChange={(event) => setValue(event.target.value)}
         />
         <p id={counterId} className={tooLong ? styles.fieldError : styles.muted}>
-          {length} / {maxLength} 字{tooLong ? "，超出了上限" : ""}
+          {length} / {maxLength} 字{tooLong ? "，已超出上限" : ""}
         </p>
-        {error === null ? null : <FailureNotice error={error} context="write" title="没有保存" messages={messages} />}
+        {error === null ? null : <FailureNotice error={error} context="write" title="无法保存" messages={messages} />}
         <div className={styles.dialogActions}>
           <Button onClick={close} disabled={pending}>
             取消

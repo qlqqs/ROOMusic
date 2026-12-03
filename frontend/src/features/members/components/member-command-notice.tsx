@@ -12,15 +12,15 @@ type MemberCommandNoticeProps = {
 function successText(command: MemberCommand): string {
   switch (command.kind) {
     case "create":
-      return `已创建成员“${command.username}”。`;
+      return `已创建成员“${command.username}”`;
     case "disable":
-      return `已停用成员“${command.member.username}”，对方已退出登录。`;
+      return `已停用成员“${command.member.username}”，该成员已退出登录`;
     case "enable":
-      return `已重新启用成员“${command.member.username}”。`;
+      return `已重新启用成员“${command.member.username}”`;
     case "revoke":
-      return `已撤销成员“${command.member.username}”的全部会话，对方需要重新登录。`;
+      return `成员“${command.member.username}”已退出所有设备，需要重新登录`;
     case "reset-password":
-      return `已重置“${command.member.username}”的密码。`;
+      return `已重置成员“${command.member.username}”的密码`;
   }
 }
 
@@ -34,18 +34,18 @@ function resultOf(state: MemberCommandState, scope: MemberCommandNoticeProps["sc
   const resetting = state.command.kind === "reset-password";
   const description =
     state.failure === null
-      ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
       : describeFailure(state.failure, { context: "write", messages: resetting ? resetPasswordFailureMessages : memberFailureMessages });
   // 列表看不出密码有没有换：重置的结果不确定时直接请用户再重置一次（再设一次同样的密码没有坏处）。
   if (resetting && state.uncertain) {
-    return { key: "member-command", tone: "error", title: "结果未确认", requestId: description.requestId, message: "不确定密码有没有重置好，可以再重置一次。" };
+    return { key: "member-command", tone: "error", title: "无法确认结果", requestId: description.requestId, message: "无法确认密码是否已重置，请再次重置。" };
   }
   return {
     key: "member-command",
     tone: "error",
-    title: state.uncertain ? "结果未确认" : "操作没有完成",
+    title: state.uncertain ? "无法确认结果" : "无法完成操作",
     requestId: description.requestId,
-    message: state.uncertain ? `${description.message}列表已刷新，请看一下成员现在的状态再操作。` : description.message,
+    message: state.uncertain ? `${description.message}列表已刷新，请确认成员的当前状态后再操作。` : description.message,
   };
 }
 

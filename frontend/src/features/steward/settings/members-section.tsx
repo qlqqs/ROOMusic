@@ -21,9 +21,9 @@ function MembersSwitch() {
   const setEnabled = useSetMembersEnabled();
   return (
     <SettingsGroup title="成员">
-      <QueryContent query={instance} loading={<Skeleton label="正在读取成员开关" lines={1} />}>
+      <QueryContent query={instance} loading={<Skeleton label="正在加载成员设置…" lines={1} />}>
         {(data) => (
-          <SettingRow label="允许普通成员使用 Agent" description="成员用自己的密钥，只能做自己有权限的事。关闭后成员的对话和访问令牌都暂停。">
+          <SettingRow label="允许普通成员使用 Agent" description="成员使用自己的密钥，只能执行其有权限的操作。停用后，成员的对话和访问令牌都将暂停。">
             {({ controlId, descriptionId }) => (
               <Switch
                 id={controlId}
@@ -36,7 +36,7 @@ function MembersSwitch() {
           </SettingRow>
         )}
       </QueryContent>
-      {setEnabled.isError ? <FailureNotice error={setEnabled.error} context="write" title="成员开关没有改成" /> : null}
+      {setEnabled.isError ? <FailureNotice error={setEnabled.error} context="write" title="无法更改成员设置" /> : null}
     </SettingsGroup>
   );
 }
@@ -93,17 +93,17 @@ function Allowlist() {
           </Button>
         }
       >
-        <p className={styles.note}>成员的模型接口默认只能是公网地址。家里自己部署的模型在这里放行，管理员自己不受这个限制。</p>
-        <QueryContent query={list} loading={<Skeleton label="正在读取地址" lines={2} />}>
+        <p className={styles.note}>成员的模型接口默认只能使用公网地址。自行部署的模型地址可以在此添加，管理员不受此限制。</p>
+        <QueryContent query={list} loading={<Skeleton label="正在加载地址…" lines={2} />}>
           {(items) =>
             items.length === 0 ? (
-              <p className={styles.muted}>还没有放行的地址。</p>
+              <p className={styles.muted}>还没有添加地址。</p>
             ) : (
               <DataTable caption="成员可以连接的内网地址" columns={columns} rows={items} rowKey={(entry) => `${entry.host}:${entry.port}`} />
             )
           }
         </QueryContent>
-        {remove.isError && removing === null ? <FailureNotice error={remove.error} context="write" title="没有移除" /> : null}
+        {remove.isError && removing === null ? <FailureNotice error={remove.error} context="write" title="无法移除" /> : null}
       </SettingsGroup>
       {/* 每次打开都是新的表单。 */}
       {adding ? (
@@ -121,7 +121,7 @@ function Allowlist() {
           remove.mutate({ host: removing.host, port: removing.port }, { onSuccess: done, onError: done });
         }}
       >
-        <p>移除后，成员不能再连接这个地址上的模型接口；正在用它的成员下一次发消息会被拒绝。</p>
+        <p>移除后，成员将无法连接此地址上的模型接口；正在使用它的成员下次发送消息时会被拒绝。</p>
       </ConfirmDialog>
     </>
   );
@@ -145,8 +145,8 @@ function AddAddressDialog({
   const [touched, setTouched] = useState(false);
   const hostValue = host.trim();
   const portValue = Number(port);
-  const hostError = touched && !validHost(hostValue) ? "填主机名或 IP，不带端口和方括号，例如 192.168.1.20。" : null;
-  const portError = touched && !(Number.isInteger(portValue) && portValue >= 1 && portValue <= 65535) ? "端口是 1 到 65535 之间的整数。" : null;
+  const hostError = touched && !validHost(hostValue) ? "填写主机名或 IP，不带端口和方括号，例如 192.168.1.20。" : null;
+  const portError = touched && !(Number.isInteger(portValue) && portValue >= 1 && portValue <= 65535) ? "端口需为 1 到 65535 之间的整数。" : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
@@ -165,7 +165,7 @@ function AddAddressDialog({
         <TextField ref={hostRef} label="主机" value={host} autoComplete="off" spellCheck={false} error={hostError} onChange={(event) => setHost(event.target.value)} />
         <TextField label="端口" value={port} inputMode="numeric" autoComplete="off" error={portError} onChange={(event) => setPort(event.target.value)} />
         {error === null ? null : (
-          <FailureNotice error={error} context="write" title="没有添加" messages={{ invalid_input: "主机或端口不合要求。" }} />
+          <FailureNotice error={error} context="write" title="无法添加" messages={{ invalid_input: "主机或端口无效。" }} />
         )}
         <div className={styles.dialogActions}>
           <Button onClick={close} disabled={pending}>

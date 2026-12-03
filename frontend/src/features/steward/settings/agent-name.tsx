@@ -27,8 +27,8 @@ export function AgentName({ settings }: { settings: SettingsDTO }) {
     if (!tooLong && !unchanged) save(trimmed);
   };
   return (
-    <SettingsGroup title="名字" status={update.isSuccess && unchanged ? <StatusTag>已保存</StatusTag> : null}>
-      <SettingRow label="名字" description={`侧栏、对话面板和输入框里都用这个名字称呼它，它自己也知道。只对你自己生效，留空就叫“${DEFAULT_STEWARD_NAME}”。`}>
+    <SettingsGroup title="名称" status={update.isSuccess && unchanged ? <StatusTag>已保存</StatusTag> : null}>
+      <SettingRow label="名称" description={`侧栏、对话面板和输入框中都会使用此名称，管家也会以此自称。仅对你本人生效，留空则使用“${DEFAULT_STEWARD_NAME}”。`}>
         {({ controlId, descriptionId }) => (
           <form className={styles.inline} onSubmit={submit}>
             <input
@@ -55,7 +55,7 @@ export function AgentName({ settings }: { settings: SettingsDTO }) {
           </form>
         )}
       </SettingRow>
-      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="名字没有保存" /> : null}
+      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="无法保存名称" /> : null}
     </SettingsGroup>
   );
 }

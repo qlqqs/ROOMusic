@@ -29,7 +29,7 @@ function AdminInsightsNotice() {
         <span className={styles.actions}>
           <Link to="/settings/insights">查看发送内容</Link>
           <Button disabled={pending} onClick={() => disable.mutate(false, { onSuccess: () => acknowledge.mutate() })}>
-            关闭统计
+            停用统计
           </Button>
           <Button variant="primary" disabled={pending} onClick={() => acknowledge.mutate()}>
             知道了
@@ -38,9 +38,9 @@ function AdminInsightsNotice() {
       }
     >
       <p className={styles.noticeText}>
-        ROOMusic 每天向项目发送一次匿名统计：版本、曲库规模的分档、用到了哪些功能。不含曲目、文件名、账号或 IP，可以随时在设置里关闭。
+        ROOMusic 每天向项目发送一次匿名统计，包括版本、曲库规模分档和使用的功能。不包含曲目、文件名、账号或 IP，可以随时在设置中停用。
       </p>
-      {error === null ? null : <FailureNotice error={error} context="write" title="没有保存" />}
+      {error === null ? null : <FailureNotice error={error} context="write" title="无法保存" />}
     </Notice>
   );
 }

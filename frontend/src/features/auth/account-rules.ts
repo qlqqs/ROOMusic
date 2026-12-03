@@ -30,8 +30,8 @@ export type NewPasswordErrors = { password?: string; confirmation?: string };
 /** 新密码与“再输入一次”：新建账号、自助改密码与管理员重置共用。 */
 export function validateNewPassword(password: string, confirmation: string): NewPasswordErrors {
   if (!PASSWORD_PATTERN.test(password)) return { password: "密码只能用英文字母、数字和符号。" };
-  if (password.length < MIN_PASSWORD_LENGTH) return { password: `密码至少要 ${MIN_PASSWORD_LENGTH} 位。` };
-  if (password.length > MAX_PASSWORD_LENGTH) return { password: "密码太长了，请短一些。" };
+  if (password.length < MIN_PASSWORD_LENGTH) return { password: `密码至少需要 ${MIN_PASSWORD_LENGTH} 位。` };
+  if (password.length > MAX_PASSWORD_LENGTH) return { password: "密码过长。" };
   if (confirmation !== password) return { confirmation: "两次输入的密码不一致。" };
   return {};
 }

@@ -145,7 +145,7 @@ function ChangePasswordForm({
         onFailed: (error) => {
           const apiFailure = failureOf(error);
           if (isHttpFailure(apiFailure, 403, "current_password_incorrect")) {
-            setErrors({ current: "当前密码不对。" });
+            setErrors({ current: "当前密码不正确。" });
             currentRef.current?.focus();
             return;
           }
@@ -165,7 +165,7 @@ function ChangePasswordForm({
       <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
         修改密码
       </h2>
-      <p className={styles.lead}>改好后，其他设备需要重新登录。</p>
+      <p className={styles.lead}>修改后，其他设备需要重新登录。</p>
       <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
       <div className={styles.fields}>
         {requiresCurrent ? (
@@ -213,15 +213,15 @@ function ChangePasswordForm({
 }
 
 /** 当前密码输错太多次被限速：不是这个字段填错了，放在对话框的失败提示里，不放字段旁。 */
-const failureText = { too_many_attempts: "当前密码输错次数太多，请过几分钟再试。" };
+const failureText = { too_many_attempts: "当前密码错误次数过多，请几分钟后再试。" };
 
 /** 字段以外的失败：结果不确定时告诉用户怎么核对（不自动重试），其余按错误码选文案。 */
 function PasswordChangeFailure({ failure }: { failure: Failure }) {
   const apiFailure = failureOf(failure.error);
-  const description = apiFailure === null ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write", messages: failureText });
+  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write", messages: failureText });
   return (
-    <Notice tone="error" title={failure.uncertain ? "结果未确认" : "没有修改"} requestId={description.requestId}>
-      {failure.uncertain ? "不确定改好了没有，可以退出后用新密码登录试试。" : description.message}
+    <Notice tone="error" title={failure.uncertain ? "无法确认结果" : "无法修改密码"} requestId={description.requestId}>
+      {failure.uncertain ? "无法确认密码是否已修改。请退出后使用新密码登录验证。" : description.message}
     </Notice>
   );
 }

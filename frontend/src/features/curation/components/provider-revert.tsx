@@ -7,9 +7,9 @@ import { ScopeRevertDialog, ScopeRevertResult, type ScopeRevertTarget } from "./
 /** 分组层面的说明：总开关关着、打开它的管理员不可用或已暂停时，这一组的源都不会被后台使用；noun 是这一组的叫法（外部源、插件）。 */
 export function sourcesGroupNote(settings: CurationSettingsDTO | undefined, noun: string): string | null {
   if (settings === undefined) return null;
-  if (!settings.enabled) return `自动整理没有打开，后台不使用任何${noun}。`;
-  if (settings.inactive_reason === "enabler_unavailable") return `打开自动整理的管理员已不可用，后台不使用任何${noun}。`;
-  if (settings.paused) return `自动整理已暂停，后台暂时不使用${noun}。`;
+  if (!settings.enabled) return `自动整理未启用，后台不会使用任何${noun}。`;
+  if (settings.inactive_reason === "enabler_unavailable") return `启用自动整理的管理员已不可用，后台不会使用任何${noun}。`;
+  if (settings.paused) return `自动整理已暂停，后台暂时不会使用${noun}。`;
   return null;
 }
 

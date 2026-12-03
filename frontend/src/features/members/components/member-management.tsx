@@ -51,7 +51,7 @@ export function MemberManagement() {
         }
       >
         <MemberCommandNotice state={state} scope="list" />
-        <QueryContent query={members} loading={<Skeleton label="正在加载成员" lines={3} />}>
+        <QueryContent query={members} loading={<Skeleton label="正在加载成员…" lines={3} />}>
           {(items) => (
             <MemberTable
               members={items}

@@ -8,12 +8,12 @@ const noticeText: Record<SessionNotice, string> = {
   signed_out: "已退出登录。",
   expired: "登录已失效，请重新登录。",
   setup_complete: "管理员已创建，请登录。",
-  setup_closed: "初始化已经完成，请登录。",
+  setup_closed: "初始化已完成，请登录。",
 };
 
 const failureText = {
   invalid_credentials: "用户名或密码错误。",
-  too_many_attempts: "登录失败次数太多，请过几分钟再试。",
+  too_many_attempts: "登录失败次数过多，请几分钟后再试。",
 };
 
 type FieldErrors = { username?: string; password?: string };

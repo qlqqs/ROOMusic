@@ -44,11 +44,11 @@ export function BackupStatusSection() {
         </>
       }
     >
-      <QueryContent query={overview} loading={<Skeleton label="正在加载备份状态" lines={2} />}>
+      <QueryContent query={overview} loading={<Skeleton label="正在加载备份状态…" lines={2} />}>
         {(data) => (
           <>
             <SettingRow label="最近一次成功" plainLabel>
-              <span className={styles.value}>{data.status.last_success_at === null ? "还没有" : formatDateTime(data.status.last_success_at)}</span>
+              <span className={styles.value}>{data.status.last_success_at === null ? "无" : formatDateTime(data.status.last_success_at)}</span>
             </SettingRow>
             <SettingRow label="下次自动备份" plainLabel>
               <span className={styles.value}>{data.status.next_scheduled_at === null ? UNKNOWN_TIME : formatDateTime(data.status.next_scheduled_at)}</span>
@@ -66,7 +66,7 @@ export function BackupStatusSection() {
 
 /** 目录不可用时备份一定会失败，只说目录；目录正常而最近一次失败时说一句（正在备份时不提示，结果马上就有）。 */
 function StatusWarning({ status }: { status: BackupStatusDTO }) {
-  if (status.directory !== "ready") return <Notice tone="warning">备份目录无法写入，请检查部署设置。</Notice>;
+  if (status.directory !== "ready") return <Notice tone="warning">无法写入备份目录，请检查部署设置。</Notice>;
   if (status.last_failure === null || status.running !== null) return null;
-  return <Notice tone="warning">{formatDateTime(status.last_failure.at)} 的备份没有成功。</Notice>;
+  return <Notice tone="warning">{formatDateTime(status.last_failure.at)} 的备份失败。</Notice>;
 }

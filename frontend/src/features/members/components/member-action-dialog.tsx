@@ -23,17 +23,17 @@ export function MemberActionDialog({ action, isSelf, pending, onConfirm, onCance
   return (
     <ConfirmDialog
       open={action !== null}
-      title={disabling ? `停用成员“${name}”？` : `撤销成员“${name}”的全部会话？`}
-      confirmLabel={disabling ? "停用成员" : "撤销会话"}
+      title={disabling ? `停用成员“${name}”？` : `让成员“${name}”退出所有设备？`}
+      confirmLabel={disabling ? "停用成员" : "退出所有设备"}
       pending={pending}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
-      {isSelf ? <Notice tone="warning">这是你自己的账号，确认后你会马上退出登录。</Notice> : null}
+      {isSelf ? <Notice tone="warning">这是你自己的账号，确认后你将立即退出登录。</Notice> : null}
       {disabling ? (
-        <p>停用后对方会马上退出登录，之后可以重新启用。</p>
+        <p>停用后，该成员将立即退出登录，之后可以重新启用。</p>
       ) : (
-        <p>对方的所有设备都会退出登录，需要重新登录。</p>
+        <p>该成员将在所有设备上退出登录，之后需要重新登录。</p>
       )}
     </ConfirmDialog>
   );

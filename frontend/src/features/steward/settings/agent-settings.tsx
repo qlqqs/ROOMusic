@@ -23,11 +23,11 @@ export function AgentSettings() {
   return (
     <div className={styles.sections}>
       {disabled ? (
-        <EmptyState icon={<Settings size={24} />} title="管理员暂时关闭了这个功能">
-          成员现在不能使用{DEFAULT_STEWARD_NAME}，名字和模型设置也暂时用不了。需要时请联系管理员在设置里打开。
+        <EmptyState icon={<Settings size={24} />} title="管理员已暂时停用此功能">
+          成员目前无法使用{DEFAULT_STEWARD_NAME}，名称和模型设置也暂时不可用。如需使用，请联系管理员启用。
         </EmptyState>
       ) : settings.data === undefined ? (
-        settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置没能读出来" /> : <Skeleton label="正在读取设置" lines={4} />
+        settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="无法加载设置" /> : <Skeleton label="正在加载设置…" lines={4} />
       ) : (
         <>
           <AgentName settings={settings.data} />

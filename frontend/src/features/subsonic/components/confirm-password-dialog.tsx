@@ -58,7 +58,7 @@ function Confirmed({ titleId, headingRef, onClose }: ContentProps) {
         确认登录密码
       </h2>
       <p id={resultId} className={styles.lead}>
-        已确认，客户端现在可以登录了。
+        已确认，客户端现在可以登录。
       </p>
       <div className={styles.actions}>
         <Button ref={doneRef} variant="primary" aria-describedby={resultId} onClick={() => onClose(true)}>
@@ -70,8 +70,8 @@ function Confirmed({ titleId, headingRef, onClose }: ContentProps) {
 }
 
 const failureText = {
-  too_many_attempts: "密码输错次数太多，请过几分钟再试。",
-  subsonic_disabled: "管理员刚刚关闭了第三方客户端连接。",
+  too_many_attempts: "密码错误次数过多，请几分钟后再试。",
+  subsonic_disabled: "管理员已停用第三方客户端连接。",
 };
 
 function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfirmed }: ContentProps & { onConfirmed: () => void }) {
@@ -94,7 +94,7 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
       onSuccess: onConfirmed,
       onError: (error) => {
         if (isHttpFailure(failureOf(error), 403, "current_password_incorrect")) {
-          setFieldError("密码不对。");
+          setFieldError("密码不正确。");
           passwordRef.current?.focus();
           return;
         }
@@ -108,7 +108,7 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
       <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
         确认登录密码
       </h2>
-      <p className={styles.lead}>服务器会用实例密钥加密保存一份登录密码，用来核对客户端的令牌登录。以后改密码会自动更新。</p>
+      <p className={styles.lead}>服务器将使用实例密钥加密保存一份登录密码，用于验证客户端的令牌登录。修改密码后会自动更新。</p>
       <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
       <TextField
         ref={passwordRef}
@@ -139,10 +139,10 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
 function ConfirmFailure({ error }: { error: unknown }) {
   const apiFailure = failureOf(error);
   const uncertain = isOutcomeUncertain(apiFailure);
-  const description = apiFailure === null ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write", messages: failureText });
+  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write", messages: failureText });
   return (
-    <Notice tone="error" title={uncertain ? "结果未确认" : "没有确认"} requestId={description.requestId}>
-      {uncertain ? "不确定有没有保存，刷新页面后看“密码”一行的状态。" : description.message}
+    <Notice tone="error" title={uncertain ? "无法确认结果" : "无法确认密码"} requestId={description.requestId}>
+      {uncertain ? "无法确认是否已保存。请刷新页面，查看“密码”一行的状态。" : description.message}
     </Notice>
   );
 }

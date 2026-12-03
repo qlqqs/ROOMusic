@@ -15,7 +15,7 @@ export function AgentDefaultMode({ settings }: { settings: SettingsDTO }) {
   const current = update.isPending && update.variables.default_mode !== undefined ? update.variables.default_mode : settings.default_mode;
   return (
     <SettingsGroup title="模式" status={update.isSuccess ? <StatusTag>已保存</StatusTag> : null}>
-      <SettingRow label="新会话默认" description={`${modeInfo[current].description}。已有的会话不变，对话时也可以在输入框下另选。`}>
+      <SettingRow label="新会话默认" description={`${modeInfo[current].description}。已有的会话不受影响，对话时也可以在输入框下方切换。`}>
         {(ids) => (
           <Segmented<StewardMode>
             {...ids}
@@ -28,7 +28,7 @@ export function AgentDefaultMode({ settings }: { settings: SettingsDTO }) {
           />
         )}
       </SettingRow>
-      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="默认模式没有保存" /> : null}
+      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="无法保存默认模式" /> : null}
     </SettingsGroup>
   );
 }

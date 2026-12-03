@@ -9,8 +9,8 @@ import styles from "./subsonic.module.css";
 const MAX_NAME = 64;
 
 const failureMessages = {
-  invalid_input: "名称需要 1 到 64 个字。",
-  not_found: "这把密钥已经吊销，列表已刷新。",
+  invalid_input: "名称需为 1 到 64 个字符。",
+  not_found: "此密钥已吊销，列表已刷新。",
 } as const;
 
 /** 能不能用剪贴板接口；经 http 访问局域网里的实例时浏览器不提供。 */
@@ -28,10 +28,10 @@ export function ApiKeyRows() {
   const reveal = useRevealSubsonicApiKey();
   const revoke = useRevokeSubsonicApiKey();
   useMutationToast(revoke, {
-    success: () => `已吊销密钥“${revoke.variables?.name ?? ""}”，用它的客户端不能再登录。`,
-    failure: { title: "没有吊销成功", messages: failureMessages },
+    success: () => `已吊销密钥“${revoke.variables?.name ?? ""}”，使用它的客户端将无法登录`,
+    failure: { title: "无法吊销密钥", messages: failureMessages },
   });
-  useMutationToast(reveal, { failure: { title: "没有复制成功", messages: failureMessages } });
+  useMutationToast(reveal, { failure: { title: "无法复制", messages: failureMessages } });
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<SubsonicApiKeyDTO | null>(null);
   /** 剪贴板不可用时显示明文的对话框。 */
@@ -64,7 +64,7 @@ export function ApiKeyRows() {
     <>
       <SettingRow
         label="API 密钥"
-        description="支持 API 密钥的客户端只填服务器地址和密钥就能登录。每个客户端用一把，不用时单独吊销。"
+        description="支持 API 密钥的客户端只需填写服务器地址和密钥即可登录。建议每个客户端使用单独的密钥，不再使用时将其吊销。"
         plainLabel
       >
         <Button
@@ -78,7 +78,7 @@ export function ApiKeyRows() {
         />
       </SettingRow>
       {keys.isError ? (
-        <QueryFailure query={keys} context="read" title="没有读到 API 密钥" />
+        <QueryFailure query={keys} context="read" title="无法加载 API 密钥" />
       ) : (
         items.map((key) => (
           <SettingRow
@@ -141,7 +141,7 @@ export function ApiKeyRows() {
         }}
         onCancel={() => setRevoking(null)}
       >
-        <p>用这把密钥的客户端会马上不能登录。吊销后不能恢复，需要时再新建一把。</p>
+        <p>使用此密钥的客户端将立即无法登录。吊销后无法恢复，需要时请新建密钥。</p>
       </ConfirmDialog>
     </>
   );
@@ -214,7 +214,7 @@ function CreateForm({ titleId, headingRef, pending, error, onSubmit, onCancel }:
         ref={nameRef}
         label="名称"
         autoComplete="off"
-        description="用来认出这把密钥给了哪个客户端，例如“手机上的 Symfonium”。"
+        description="用于区分密钥对应的客户端，例如“手机上的 Symfonium”。"
         value={name}
         error={nameError}
         onChange={(event) => {
@@ -222,7 +222,7 @@ function CreateForm({ titleId, headingRef, pending, error, onSubmit, onCancel }:
           setNameError(null);
         }}
       />
-      {error === null ? null : <FailureNotice error={error} context="write" messages={failureMessages} title="没有创建成功" />}
+      {error === null ? null : <FailureNotice error={error} context="write" messages={failureMessages} title="无法创建密钥" />}
       <div className={styles.actions}>
         <Button onClick={onCancel} disabled={pending}>
           取消
@@ -252,7 +252,7 @@ function SecretView({ titleId, title, secret, onDone }: { titleId: string; title
       <h2 id={titleId} tabIndex={-1} className={styles.title}>
         {title}
       </h2>
-      <p className={styles.lead}>在客户端的“API 密钥”一栏填它，用户名和密码留空。以后可以随时在这里再复制。</p>
+      <p className={styles.lead}>在客户端的“API 密钥”一栏中填写，用户名和密码留空。之后可以随时在此复制。</p>
       <span className={styles.secretRow}>
         <label htmlFor={fieldId} className={styles.secretLabel}>
           密钥

@@ -6,7 +6,7 @@ import { useReleaseDataRefresh } from "./use-release-refresh";
 export function PluginsPage() {
   const refresh = useReleaseDataRefresh();
   return (
-    <Page title="插件" description="第三方数据源，补曲目、封面、歌词与艺人资料。插件在沙箱里运行，只能访问自己声明的地址。">
+    <Page title="插件" description="第三方数据来源，可提供曲目、封面、歌词和艺人信息。插件在沙箱中运行，只能访问其声明的地址。">
       <PluginsSection refresh={refresh} />
     </Page>
   );

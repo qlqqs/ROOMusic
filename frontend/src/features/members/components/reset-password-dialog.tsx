@@ -57,7 +57,7 @@ function ResetPasswordForm({
       <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
         重置“{member.username}”的密码
       </h2>
-      <p className={styles.body}>{member.disabled ? "对方仍是停用状态，重新启用后才能登录。" : "对方需要用新密码重新登录。"}</p>
+      <p className={styles.body}>{member.disabled ? "该成员仍处于停用状态，重新启用后才能登录。" : "该成员需要使用新密码重新登录。"}</p>
       <div className={styles.fields}>
         <TextField
           ref={passwordRef}

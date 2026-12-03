@@ -10,9 +10,9 @@ export function SubsonicAdminSettings() {
   const update = useSetSubsonicEnabled();
   const [confirmOff, setConfirmOff] = useState(false);
   // 关闭时的失败留在确认对话框里，其余弹在顶部。
-  useMutationToast(update, { failure: confirmOff ? false : { title: "开关没有改成" } });
+  useMutationToast(update, { failure: confirmOff ? false : { title: "无法更改设置" } });
   return (
-    <QueryContent query={settings} loading={<Skeleton label="正在加载第三方客户端设置" lines={2} />}>
+    <QueryContent query={settings} loading={<Skeleton label="正在加载第三方客户端设置…" lines={2} />}>
       {(data) => {
         const enabled = update.isPending ? update.variables : data.enabled;
         return (
@@ -20,7 +20,7 @@ export function SubsonicAdminSettings() {
             <SettingsGroup title="Subsonic 兼容接口">
               <SettingRow
                 label="允许第三方客户端连接"
-                description="Symfonium、Feishin、Amperfy 等客户端可以用成员的用户名和登录密码连接。"
+                description="Symfonium、Feishin、Amperfy 等客户端可以使用成员的用户名和登录密码连接。"
               >
                 {({ controlId, descriptionId }) => (
                   <Switch
@@ -39,17 +39,17 @@ export function SubsonicAdminSettings() {
             </SettingsGroup>
             <ConfirmDialog
               open={confirmOff}
-              title="关闭第三方客户端连接？"
-              confirmLabel="关闭"
+              title="停用第三方客户端连接？"
+              confirmLabel="停用"
               pending={update.isPending}
-              error={update.isError ? <FailureNotice error={update.error} context="write" title="没有关闭" /> : undefined}
+              error={update.isError ? <FailureNotice error={update.error} context="write" title="无法停用" /> : undefined}
               onConfirm={() => update.mutate(false, { onSuccess: () => setConfirmOff(false) })}
               onCancel={() => {
                 update.reset();
                 setConfirmOff(false);
               }}
             >
-              已连接的客户端会立即无法使用，保存的登录密码副本会全部删除。以后再开启，成员需要重新登录网页或在账号页确认一次密码。
+              已连接的客户端将立即无法使用，保存的登录密码副本将全部删除。重新启用后，成员需要重新登录网页，或在账号页确认一次密码。
             </ConfirmDialog>
           </>
         );

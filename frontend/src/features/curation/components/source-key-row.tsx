@@ -17,8 +17,8 @@ const keyGuides: Record<string, { label: string; url: string; linkText: string; 
   "acoustid.user": {
     label: "用户密钥",
     url: "https://acoustid.org/api-key",
-    linkText: "这个页面",
-    how: (link) => <>登录 AcoustID 后在{link}生成；2027 年起查询必须带上它。</>,
+    linkText: "此页面",
+    how: (link) => <>登录 AcoustID 后在{link}生成。2027 年起，查询必须提供此密钥。</>,
   },
   "fanarttv.project": {
     label: "项目密钥",
@@ -29,15 +29,15 @@ const keyGuides: Record<string, { label: string; url: string; linkText: string; 
   "fanarttv.personal": {
     label: "个人密钥（可选）",
     url: "https://fanart.tv/get-an-api-key/",
-    linkText: "这个页面",
+    linkText: "此页面",
     alwaysOptional: true,
-    how: (link) => <>登录 Fanart.tv 后在{link}取得；填了以后新上传的图片能更早用上。</>,
+    how: (link) => <>登录 Fanart.tv 后在{link}获取。填写后可以更早使用新上传的图片。</>,
   },
   "theaudiodb.api_key": {
     label: "API 密钥",
     url: "https://www.theaudiodb.com/free_music_api",
-    linkText: "这个页面",
-    how: (link) => <>在{link}查看：免费的测试密钥是 123，订阅后可以换成自己的密钥。</>,
+    linkText: "此页面",
+    how: (link) => <>在{link}查看。免费测试密钥为 123，订阅后可以更换为自己的密钥。</>,
   },
 };
 
@@ -49,8 +49,8 @@ function keyDescription(source: CurationSourceDTO, sourceKey: SourceKey): ReactN
   const optional =
     sourceKey.optional === true && !sourceKey.configured && guide?.alwaysOptional !== true
       ? source.id === "fanarttv" && sourceKey.name === "project"
-        ? "ROOMusic 已内置，不填也能用。"
-        : "可选，不填也能用。"
+        ? "ROOMusic 已内置此密钥，可以不填写。"
+        : "可选，可以不填写。"
       : null;
   const how =
     guide === undefined || (sourceKey.configured && !invalid) ? null : (
@@ -63,7 +63,7 @@ function keyDescription(source: CurationSourceDTO, sourceKey: SourceKey): ReactN
   if (!invalid && optional === null && how === null) return null;
   return (
     <>
-      {invalid ? <span className={styles.reason}>{source.name} 说这把密钥无效，请换一个。</span> : null}
+      {invalid ? <span className={styles.reason}>{source.name} 拒绝了此密钥，请更换。</span> : null}
       {optional}
       {how}
     </>

@@ -49,7 +49,7 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
       id: value,
       label: protocolLabels[value],
       ...(value === protocol ? { hint: "当前" } : {}),
-      ...(value === "responses" && responsesUnconfirmed ? { description: "检测没有确认这个接口支持" } : {}),
+      ...(value === "responses" && responsesUnconfirmed ? { description: "检测未确认此接口受支持" } : {}),
       onSelect: () => write({ ...overrides, protocol: value }),
     })),
     ...(overrides.protocol === undefined ? [] : [{ id: "reset", label: "改回检测结果", group: "reset", untitledGroup: true, onSelect: () => write(without("protocol")) }]),
@@ -62,7 +62,7 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
     ...nativeSearchSupports.map((value: NativeSearchSupport) => ({ id: value, label: nativeSearchLabels[value], ...(value === nativeSearch ? { hint: "当前" } : {}), onSelect: () => write({ ...overrides, native_search: value }) })),
     ...(overrides.native_search === undefined ? [] : [{ id: "reset", label: "改回检测结果", group: "reset", untitledGroup: true, onSelect: () => write(without("native_search")) }]),
   ];
-  const heading = settings === null ? "这次检测的结果（没有保存）" : report === null || probedAt === null ? "还没有检测结果" : `检测结果，${formatDateTime(probedAt)}`;
+  const heading = settings === null ? "本次检测结果（未保存）" : report === null || probedAt === null ? "还没有检测结果" : `检测结果，${formatDateTime(probedAt)}`;
   return (
     <section className={styles.probe} aria-label="检测结果" data-settings-flush="">
       <div className={styles.probeHead}>
@@ -73,7 +73,7 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
         <div className={styles.probeRow}>
           <dt>接口类型</dt>
           <dd>
-            {protocol === undefined ? "没有识别出来" : protocolLabels[protocol]}
+            {protocol === undefined ? "无法识别" : protocolLabels[protocol]}
             {overrides.protocol === undefined ? null : <span className={styles.muted}>手动修改</span>}
           </dd>
           {settings === null ? <span /> : <ModifyMenu label="修改接口类型" actions={protocolActions} disabled={disabled} />}
@@ -100,7 +100,7 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
         )}
         {report === null ? null : (
           <div className={styles.probeRow}>
-            <dt>看图片</dt>
+            <dt>图片理解</dt>
             <dd>{visionLabels[report.vision ?? "unknown"]}</dd>
             <span />
           </div>
@@ -108,13 +108,13 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
         {report?.reasoning_effort === undefined ? null : (
           <div className={styles.probeRow}>
             <dt>思考强度</dt>
-            <dd>{report.reasoning_effort === "supported" ? "可以调节" : "不支持，已忽略"}</dd>
+            <dd>{report.reasoning_effort === "supported" ? "可调节" : "不支持，已忽略"}</dd>
             <span />
           </div>
         )}
       </dl>
       {report?.failures === undefined || report.failures.length === 0 ? null : (
-        <ul className={styles.failures} aria-label="没有通过的步骤">
+        <ul className={styles.failures} aria-label="未通过的步骤">
           {report.failures.map((failure, index) => (
             <li key={index}>
               {probeStepLabels[failure.step]}
@@ -125,17 +125,17 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
           ))}
         </ul>
       )}
-      {settings !== null && report === null ? <p className={styles.note}>接口类型、地址或密钥改过，之前的检测结论已经作废。点“检测”重新确认这个接口能不能用、能不能调用工具。</p> : null}
+      {settings !== null && report === null ? <p className={styles.note}>接口类型、地址或密钥已更改，之前的检测结果已失效。点击“检测”，重新确认此接口是否可用、能否调用工具。</p> : null}
       {settings !== null && toolSupport === "unsupported" ? (
-        <p className={styles.note}>管家要靠调用工具才能查曲库。换一个支持工具调用的模型，或者在确定它支持时点“修改”。</p>
+        <p className={styles.note}>管家需要调用工具才能查询曲库。请更换支持工具调用的模型；如果确定当前模型支持，请点击“修改”。</p>
       ) : null}
       {settings !== null && toolSupport === "unconfirmed" && settings.model !== "" ? (
-        <p className={styles.note}>还没有确认这个模型能调用工具。可以先用着；点“检测”会试调用一次。</p>
+        <p className={styles.note}>尚未确认此模型能否调用工具。可以先继续使用；点击“检测”将尝试调用一次。</p>
       ) : null}
       {settings !== null && overrides.protocol === "responses" && responsesUnconfirmed ? (
-        <p className={styles.note}>Responses 接口是手动选的，检测没有确认这个接口支持它。可以先试着对话；出错时改回检测结果。</p>
+        <p className={styles.note}>Responses 接口为手动选择，检测未确认此接口受支持。可以先尝试对话；如果出错，请改回检测结果。</p>
       ) : null}
-      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="没有修改成功" /> : null}
+      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="无法修改" /> : null}
     </section>
   );
 }

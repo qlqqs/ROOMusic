@@ -93,7 +93,7 @@ export function BackupFilesSection() {
     setAnnouncement("");
     remove.mutate(removing.name, {
       onSuccess: () => {
-        closeAfterDelete("已删除。");
+        closeAfterDelete("已删除");
         setRemoving(null);
       },
       onError: (error) => {
@@ -187,7 +187,7 @@ export function BackupFilesSection() {
         headingRef={headingRef}
         footer={overview.data !== undefined && overview.data.total > overview.data.backups.length ? <p className={styles.note}>只显示最近 {BACKUP_LIST_LIMIT} 份。</p> : null}
       >
-        <QueryContent query={overview} loading={<Skeleton label="正在加载备份文件" lines={3} />}>
+        <QueryContent query={overview} loading={<Skeleton label="正在加载备份文件…" lines={3} />}>
           {(data) =>
             data.backups.length === 0 ? (
               <p>还没有备份。</p>

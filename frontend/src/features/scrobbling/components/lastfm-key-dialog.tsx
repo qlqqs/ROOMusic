@@ -6,13 +6,13 @@ import { useLastfmKey, useSaveLastfmKey } from "../hooks/use-scrobbling";
 import styles from "./scrobbling.module.css";
 
 const sourceText: Record<LastfmKeyDTO["source"], string> = {
-  bundled: "正在用 ROOMusic 内置的密钥。",
-  custom: "正在用自定义的密钥。",
-  missing: "还没有密钥，成员暂时不能连接 Last.fm。",
+  bundled: "正在使用 ROOMusic 内置密钥。",
+  custom: "正在使用自定义密钥。",
+  missing: "还没有密钥，成员暂时无法连接 Last.fm。",
 };
 
 /**
- * 管理员的 Last.fm 应用密钥：显示来源与末四位，填写一对 API key 与 shared secret 替换，或清除自定义的密钥回到内置。
+ * 管理员的 Last.fm 应用密钥：显示来源与末四位，填写一对 API key 与 shared secret 替换，或清除自定义密钥的密钥回到内置。
  * 更换或清除后，已连接的成员需要重新连接。保存成功关掉对话框并在顶部提示，失败留在对话框里。
  */
 export function LastfmKeyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -76,9 +76,9 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
         Last.fm 应用密钥
       </h2>
       {key.isError ? (
-        <QueryFailure query={key} context="read" title="没有读到密钥状态" />
+        <QueryFailure query={key} context="read" title="无法加载密钥状态" />
       ) : data === undefined ? (
-        <Skeleton label="正在读取密钥状态" />
+        <Skeleton label="正在加载密钥状态…" />
       ) : (
         <p className={styles.lead}>
           {sourceText[data.source]}
@@ -90,7 +90,7 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
         <a href="https://www.last.fm/api/account/create" target="_blank" rel="noreferrer">
           创建 API 账号
         </a>
-        后取得。更换或清除后，已连接的成员需要重新连接。
+        后获取。更换或清除后，已连接的成员需要重新连接。
       </p>
       <TextField
         ref={apiRef}
@@ -122,7 +122,7 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
         {data?.source === "custom" ? (
           <span className={styles.leading}>
             <Button onClick={() => run(null)} disabled={pending}>
-              清除自定义
+              清除自定义密钥
             </Button>
           </span>
         ) : null}
@@ -140,10 +140,10 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
 function SaveFailure({ error }: { error: unknown }) {
   const apiFailure = failureOf(error);
   const uncertain = isOutcomeUncertain(apiFailure);
-  const description = apiFailure === null ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write" });
+  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write" });
   return (
-    <Notice tone="error" title={uncertain ? "结果未确认" : "没有保存"} requestId={description.requestId}>
-      {uncertain ? "不确定有没有保存，关闭后重新打开看密钥状态。" : description.message}
+    <Notice tone="error" title={uncertain ? "无法确认结果" : "无法保存"} requestId={description.requestId}>
+      {uncertain ? "无法确认是否已保存。请关闭后重新打开，查看密钥状态。" : description.message}
     </Notice>
   );
 }

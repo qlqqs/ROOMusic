@@ -33,7 +33,7 @@ export function MemberTable({ members, viewerId, busy, onDisable, onEnable, onRe
       return actions;
     }
     actions.push(
-      { id: "revoke", label: "撤销会话…", icon: <LogOut size={16} />, disabled: busy, onSelect: () => onRevoke(member) },
+      { id: "revoke", label: "退出所有设备…", icon: <LogOut size={16} />, disabled: busy, onSelect: () => onRevoke(member) },
       { id: "disable", label: "停用…", icon: <UserX size={16} />, disabled: busy, danger: true, onSelect: () => onDisable(member) },
     );
     return actions;
