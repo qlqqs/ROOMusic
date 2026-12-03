@@ -1,8 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "定位后端模块归属、合同文档与最小验证约定。"}
-{"file": ".trellis/spec/guides/modular-design.md", "reason": "插件只做来源适配，宿主持有公开合同与写入；新路径单独成文件，不在 MB 分支里加条件。"}
-{"file": ".trellis/tasks/12-03-plugin-source-curation/prd.md", "reason": "父任务的决定 D1–D12、需求与跨子任务验收，是本任务范围的上限。"}
-{"file": ".trellis/tasks/12-03-plugin-source-curation/design.md", "reason": "父任务技术设计：边界、合同、迁移、兼容与验证策略，按节引用。"}
-{"file": ".trellis/spec/backend/plugin-contracts.md", "reason": "插件安装、启停、停用原因与编号限制的现行合同，S1、S3 要同步修改。"}
-{"file": "docs/plugins.md", "reason": "作者文档中编号长度的写法，S1 改为按字符。"}
-{"file": ".trellis/spec/frontend/type-safety.md", "reason": "S2 前端清单解码与后端边界一致的做法。"}
-{"file": ".trellis/spec/backend/error-handling.md", "reason": "S3 单个插件损坏时的停用与提示，区分可恢复与不可恢复。"}

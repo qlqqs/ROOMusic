@@ -12,7 +12,7 @@
   "assignee": "qlqq",
   "createdAt": "2026-12-03",
   "completedAt": null,
-  "branch": null,
+  "branch": "task/itunes-plugin",
   "base_branch": "main",
   "worktree_path": null,
   "commit": null,
