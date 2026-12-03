@@ -107,6 +107,9 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			}
 		}
 		switch mode.Load() {
+		case 10:
+			// 模型每步都发出只读调用，直到运行用完步数。
+			io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"sample-step\",\"function\":{\"name\":\"list_albums\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 		case 9:
 			// 模型拒收过长对话后，允许摘要请求和压缩后的重试成功。
 			mode.Store(3)
@@ -488,6 +491,15 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 		t.Fatal(limited.Body)
 	}
 
+	progressConversation, err := store.CreateConversation(ctx, users["admin"], "合成步数超限", "synthetic-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode.Store(10)
+	progress := call("admin", http.MethodPost, "me/steward/conversations/"+progressConversation.ID+"/messages", map[string]string{"text": "合成步数预算检查"})
+	mode.Store(3)
+	recordStewardProgressSamples(t, progress, record)
+
 	gapConversation, err := store.CreateConversation(ctx, users["admin"], "合成日志省略", "")
 	if err != nil {
 		t.Fatal(err)
@@ -539,7 +551,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	record("shutting-down", call("admin", "POST", compactPath+"/messages", map[string]string{"text": "停止接收"}), 503)
-	if len(samples.samples) != 83 {
+	if len(samples.samples) != 85 {
 		t.Fatalf("管家样本覆盖清单发生变化：%d", len(samples.samples))
 	}
 	samples.finish()
@@ -550,6 +562,41 @@ func TestStewardAPISampleOwnership(t *testing.T) {
 		if recorder.ownsSample("steward/settings-empty.json") != (scope == "steward") {
 			t.Errorf("管家样本归属错误：scope=%q", scope)
 		}
+	}
+}
+
+func recordStewardProgressSamples(t *testing.T, stream *httptest.ResponseRecorder, record func(string, *httptest.ResponseRecorder, int)) {
+	t.Helper()
+	if stream.Code != http.StatusOK || !strings.HasPrefix(stream.Header().Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("合成进度 SSE 响应 %d：%s", stream.Code, stream.Body)
+	}
+	var count int
+	for _, line := range strings.Split(stream.Body.String(), "\n") {
+		raw, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var event runtime.Event
+		if err := json.Unmarshal([]byte(raw), &event); err != nil {
+			t.Fatal(err)
+		}
+		var name string
+		switch {
+		case event.Type == runtime.EventRunStarted && event.StartedAt != nil:
+			name = "event-run-started"
+		case event.Type == runtime.EventDone && event.End != nil && event.End.Reason == runtime.EndStepLimit && event.End.StepLimit == 24:
+			name = "event-step-limit"
+		default:
+			continue
+		}
+		sample := httptest.NewRecorder()
+		sample.Header().Set("Content-Type", "application/json")
+		sample.Body.WriteString(raw)
+		record(name, sample, http.StatusOK)
+		count++
+	}
+	if count != 2 {
+		t.Fatalf("进度事件样本数 %d，期望 2：%s", count, stream.Body)
 	}
 }
 

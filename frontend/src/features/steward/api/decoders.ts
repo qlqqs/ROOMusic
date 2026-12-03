@@ -500,6 +500,8 @@ const runEndDecoder = d.object({
   error_kind: d.optional(d.string()),
   status_code: d.optional(d.integer()),
   message: d.optional(d.string()),
+  /** 步数用完（step_limit）时这次运行实际的上限。 */
+  step_limit: d.optional(d.integer({ min: 1 })),
 });
 export type RunEndDTO = d.Infer<typeof runEndDecoder>;
 
@@ -536,7 +538,14 @@ const runEventDecoders = {
     type: d.literal("usage"),
     seq,
     step,
-    usage: d.object({ input_tokens: d.optional(d.integer({ min: 0 })), output_tokens: d.optional(d.integer({ min: 0 })) }),
+    // 缓存读写与推理是输入、输出的一部分；未知的项省略。
+    usage: d.object({
+      input_tokens: d.optional(d.integer({ min: 0 })),
+      output_tokens: d.optional(d.integer({ min: 0 })),
+      cached_input_tokens: d.optional(d.integer({ min: 0 })),
+      cache_write_tokens: d.optional(d.integer({ min: 0 })),
+      reasoning_tokens: d.optional(d.integer({ min: 0 })),
+    }),
   }),
   plan: d.object({ type: d.literal("plan"), seq, step: d.optional(step), plan: planDecoder }),
   // 审查（C7）：开始时只有方案与审查模型，结束时是每项的结论；重新审查的流里没有 step。
@@ -550,6 +559,8 @@ const runEventDecoders = {
   history_gap: d.object({ type: d.literal("history_gap"), seq: d.integer({ min: 0 }) }),
   // 较早的历史压成了摘要（C10）：through_message_id 是摘要覆盖到的最后一条消息。
   history_compacted: d.object({ type: d.literal("history_compacted"), seq, through_message_id: d.uuid() }),
+  // 运行开始（服务端时间）：接回时随回放拿到，用时从这里算起，刷新后不归零。
+  run_started: d.object({ type: d.literal("run_started"), seq, started_at: d.string() }),
   // 运行中插话：进入待并入队列、撤回、在第 step 步之后并入成为用户消息、运行结束时没有并入（在 done 之前）。
   input_queued: d.object({ type: d.literal("input_queued"), seq, queued: queuedDecoder }),
   input_withdrawn: d.object({ type: d.literal("input_withdrawn"), seq, queued_id: d.uuid() }),

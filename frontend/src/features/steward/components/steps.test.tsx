@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { formatDate } from "../../../shared/lib/time";
 import { NATIVE_SEARCH, type StepItem } from "../run/reduce";
 import { Citations } from "./sources";
-import { Steps } from "./steps";
+import { formatClock, RunProgress, Steps } from "./steps";
 
 function item(callId: string, name: string, overrides: Partial<StepItem> = {}): StepItem {
   return { callId, name, input: {}, status: "succeeded", output: {}, errorCode: null, durationMs: 1_000, executed: true, textsBefore: 0, ...overrides };
@@ -11,17 +11,17 @@ function item(callId: string, name: string, overrides: Partial<StepItem> = {}): 
 
 describe("过程摘要", () => {
   it("只有只读工具：查了 N 处资料", () => {
-    render(<Steps items={[item("c1", "list_albums"), item("c2", "get_playback")]} live={false} />);
+    render(<Steps items={[item("c1", "list_albums"), item("c2", "get_playback")]} live={false} elapsedMs={2_000} />);
     expect(screen.getByText("查了 2 处资料，用时 2 秒")).toBeTruthy();
   });
 
   it("执行过改动类工具：做了 N 步", () => {
-    render(<Steps items={[item("c1", "get_playback"), item("c2", "control_playback", { durationMs: null })]} live={false} />);
+    render(<Steps items={[item("c1", "get_playback"), item("c2", "control_playback", { durationMs: null })]} live={false} elapsedMs={1_000} />);
     expect(screen.getByText("做了 2 步，用时 1 秒")).toBeTruthy();
   });
 
   it("改动类工具没有执行（token_limit）时仍是查了 N 处资料", () => {
-    render(<Steps items={[item("c1", "list_playlists"), item("c2", "create_playlist", { status: "failed", errorCode: "token_limit", durationMs: null, executed: false })]} live={false} />);
+    render(<Steps items={[item("c1", "list_playlists"), item("c2", "create_playlist", { status: "failed", errorCode: "token_limit", durationMs: null, executed: false })]} live={false} elapsedMs={1_000} />);
     expect(screen.getByText("查了 1 处资料，用时 1 秒")).toBeTruthy();
   });
 });
@@ -36,7 +36,7 @@ describe("联网搜索的条目与来源（C8）", () => {
     expect(screen.getByText(`版本 ${input.mbid} · 各碟曲表、厂牌`)).toBeTruthy();
     expect(screen.getByText("这次没查完，需要时可以再查")).toBeTruthy();
 
-    rerender(<Steps items={[failed]} live={false} />);
+    rerender(<Steps items={[failed]} live={false} elapsedMs={1_000} />);
     expect(screen.getByText("查了 1 处资料，用时 1 秒").closest("summary")).toBeTruthy();
     expect(screen.getByText("这次没查完，需要时可以再查")).toBeTruthy();
     expect(screen.queryByText(/补查/)).toBeNull();
@@ -111,4 +111,22 @@ describe("读过图片的步骤显示缩略图", () => {
     );
     expect(screen.queryByRole("img")).toBeNull();
   });
+});
+
+it("用时是回合的实际等待时间；什么都没执行、只有等确认的修改时不写用时", () => {
+  const { rerender } = render(<Steps items={[item("c1", "list_albums", { durationMs: 90_000 })]} live={false} elapsedMs={3_000} />);
+  expect(screen.getByText("查了 1 处资料，用时 3 秒")).toBeTruthy();
+  rerender(<Steps items={[item("c1", "correct_release", { status: "awaiting_confirmation", executed: false, durationMs: null })]} live={false} elapsedMs={3_000} />);
+  expect(screen.getByText("1 项修改等你确认")).toBeTruthy();
+});
+
+it("进行中的进度：第几步与从开始时间算起的用时（m:ss，超过一小时 h:mm:ss）；没有开始时间时只写第几步", () => {
+  expect(formatClock(65_000)).toBe("1:05");
+  expect(formatClock(3_725_000)).toBe("1:02:05");
+  expect(formatClock(-5)).toBe("0:00");
+  const { rerender } = render(<RunProgress step={0} startedAt={null} />);
+  expect(screen.getByText("第 1 步")).toBeTruthy();
+  rerender(<RunProgress step={3} startedAt={new Date(Date.now() - 65_000).toISOString()} />);
+  // 两次读当前时间之间相差几毫秒，用时可能是 1:04 或 1:05。
+  expect(screen.getByText(/^第 3 步 · 已用 1:0[45]$/)).toBeTruthy();
 });

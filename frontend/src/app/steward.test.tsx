@@ -75,7 +75,8 @@ function persistedRun(question: string, answer: string) {
       [{ id: "00000000-0000-4000-8000-0000000000a1", name: "list_albums", input: { q: "贝九" }, output: { items: [], pagination: { page: 1, page_size: 20, total: 3 } }, truncated: false, untrusted: true, status: "succeeded", error_code: null, duration_ms: 21_000 }],
     ),
     storedMessage(3, "tool", [{ type: "tool_result", tool_result: { call_id: "call-1", content: "{}", is_error: false } }]),
-    storedMessage(4, "assistant", [{ type: "text", text: answer }]),
+    // 回合的用时是用户消息到这一回合最后一条消息的落库时间：回答在 21 秒后落库。
+    storedMessage(4, "assistant", [{ type: "text", text: answer }], [], "2026-11-16T00:00:21Z"),
   ];
 }
 
@@ -544,6 +545,7 @@ describe("审查后的修正", () => {
                 { id: "00000000-0000-4000-8000-0000000000a1", name: "list_albums", input: { q: "贝九" }, output: { items: [1] }, truncated: false, untrusted: true, status: "succeeded", error_code: null, duration_ms: 1_000 },
                 { id: "00000000-0000-4000-8000-0000000000a2", name: "list_artists", input: { q: "卡拉扬" }, output: { code: "token_limit" }, truncated: false, untrusted: false, status: "failed", error_code: "token_limit", duration_ms: null },
               ],
+              "2026-11-16T00:00:01Z",
             ),
           ],
         }),

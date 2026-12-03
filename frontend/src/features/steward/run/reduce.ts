@@ -36,11 +36,24 @@ export type StepItem = {
   textsBefore: number;
 };
 
+/** 一步的用量（usage 事件是这一步的最终快照；落库的是助手消息上的计数）；未知的项是 null。 */
+export type StepUsage = { input: number | null; output: number | null; cached: number | null; reasoning: number | null };
+
 /**
  * 一个回合：一条用户消息，加上到下一条用户消息之前的全部助手与工具消息。
- * items 是所有步骤的工具调用（按顺序），texts 是各步的文字（按步骤顺序，可能有空的）。
+ * items 是所有步骤的工具调用（按顺序），texts 是各步的文字（按步骤顺序，可能有空的），usage 是各步的用量。
+ * startedAt、endedAt 是用户消息与这一回合最后一条消息的落库时间（实际等待时间）；进行中的部分没有。
  */
-export type Turn = { key: string; userText: string | null; items: StepItem[]; texts: string[]; citations: Citation[] };
+export type Turn = {
+  key: string;
+  userText: string | null;
+  items: StepItem[];
+  texts: string[];
+  citations: Citation[];
+  usage: StepUsage[];
+  startedAt: string | null;
+  endedAt: string | null;
+};
 
 /** 运行中插话：还在待并入队列里的一条（按发出顺序）。 */
 export type QueuedInput = { id: string; text: string };
@@ -58,6 +71,7 @@ export type AcceptedInput = { id: string; messageId: string; text: string | null
  * gap：接回时较早的事件已经省略（C10 的 history_gap），收到的内容不完整，界面改以落库内容为准，结束后再读一次。
  * compactedThrough：这次运行把较早的历史压成了摘要（C10 的 history_compacted），摘要覆盖到的最后一条消息。
  * queued、accepted：运行中插话的待并入队列与已并入的插话。
+ * startedAt：服务端的运行开始时间（run_started），用时从这里算起；step：收到的最大步数；usages：按步记下的用量（下标是 step - 1）。
  */
 export type RunView = {
   items: StepItem[];
@@ -69,9 +83,25 @@ export type RunView = {
   compactedThrough: string | null;
   queued: QueuedInput[];
   accepted: AcceptedInput[];
+  startedAt: string | null;
+  step: number;
+  usages: (StepUsage | undefined)[];
 };
 
-export const emptyRunView: RunView = { items: [], texts: [], citations: [], end: null, waiting: true, gap: false, compactedThrough: null, queued: [], accepted: [] };
+export const emptyRunView: RunView = {
+  items: [],
+  texts: [],
+  citations: [],
+  end: null,
+  waiting: true,
+  gap: false,
+  compactedThrough: null,
+  queued: [],
+  accepted: [],
+  startedAt: null,
+  step: 0,
+  usages: [],
+};
 
 /**
  * 按事件序号去重（C10）：断线接回时带着收到的最后一个序号，服务端只回放它之后的内容；序号不大于它的事件已经收到过，丢掉。
@@ -110,7 +140,14 @@ export function mergeCitations(current: readonly Citation[], incoming: readonly 
   return merged;
 }
 
+/** 归并一个事件；带 step 的事件同时推进当前步数（插话并入后步数继续递增，不回退）。 */
 export function applyRunEvent(view: RunView, event: RunEvent): RunView {
+  const next = reduceEvent(view, event);
+  const step = "step" in event && typeof event.step === "number" ? Math.max(next.step, event.step) : next.step;
+  return step === next.step ? next : { ...next, step };
+}
+
+function reduceEvent(view: RunView, event: RunEvent): RunView {
   switch (event.type) {
     case "text": {
       const texts = [...view.texts];
@@ -165,8 +202,14 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
     }
     case "citations":
       return { ...view, citations: mergeCitations(view.citations, event.citations) };
-    case "usage":
-      return view;
+    case "usage": {
+      const { input_tokens, output_tokens, cached_input_tokens, reasoning_tokens } = event.usage;
+      const usages = [...view.usages];
+      usages[event.step - 1] = { input: input_tokens ?? null, output: output_tokens ?? null, cached: cached_input_tokens ?? null, reasoning: reasoning_tokens ?? null };
+      return { ...view, usages };
+    }
+    case "run_started":
+      return { ...view, startedAt: event.started_at };
     case "history_gap":
       return { ...view, gap: true };
     case "history_compacted":
@@ -205,7 +248,7 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
  * 之后每段以一条并入的插话开头，key 是它落库的消息 ID（与刷新后从落库内容还原的回合一致）。
  * 各段的条目按并入时已有的条目数切开，文字按步数切开，条目排在前面的文字段数改为段内的计数。
  */
-export type RunSegment = { key: string | null; userText: string | null; items: StepItem[]; texts: string[]; citations: Citation[] };
+export type RunSegment = { key: string | null; userText: string | null; items: StepItem[]; texts: string[]; citations: Citation[]; usage: StepUsage[] };
 
 type Cut = { key: string | null; userText: string | null; step: number; items: number; citations: number };
 
@@ -220,6 +263,7 @@ export function runSegmentsOf(view: RunView): { head: RunSegment; rest: RunSegme
       texts: view.texts.slice(cut.step, end.step),
       items: view.items.slice(cut.items, end.items).map((item) => (cut.step === 0 ? item : { ...item, textsBefore: Math.max(0, item.textsBefore - cut.step) })),
       citations: view.citations.slice(cut.citations, end.citations),
+      usage: view.usages.slice(cut.step, next === undefined ? undefined : end.step).filter((entry): entry is StepUsage => entry !== undefined),
     };
   };
   return { head: segmentOf(start, cuts[0]), rest: cuts.map((cut, index) => segmentOf(cut, cuts[index + 1])) };
@@ -238,16 +282,19 @@ export function turnsFromMessages(messages: readonly MessageDTO[]): Turn[] {
   const turns: Turn[] = [];
   for (const message of messages) {
     if (message.role === "user") {
-      turns.push({ key: message.id, userText: textOf(message), items: [], texts: [], citations: [] });
+      turns.push({ key: message.id, userText: textOf(message), items: [], texts: [], citations: [], usage: [], startedAt: message.created_at, endedAt: null });
       continue;
     }
+    const current = turns.at(-1);
+    if (current !== undefined) current.endedAt = message.created_at;
     if (message.role !== "assistant") continue;
-    let turn = turns.at(-1);
+    let turn = current;
     if (turn === undefined) {
-      turn = { key: message.id, userText: null, items: [], texts: [], citations: [] };
+      turn = { key: message.id, userText: null, items: [], texts: [], citations: [], usage: [], startedAt: null, endedAt: message.created_at };
       turns.push(turn);
     }
     turn.texts.push(textOf(message));
+    turn.usage.push({ input: message.input_tokens, output: message.output_tokens, cached: message.cached_input_tokens ?? null, reasoning: message.reasoning_tokens ?? null });
     // 模型自带搜索（C8）发生在这一步生成的过程中，排在这一步的工具调用之前；来源合进回合，按地址去重。
     for (const search of message.searches ?? []) turn.items.push(searchItemOf(search, turn.texts.length));
     turn.citations = mergeCitations(turn.citations, message.citations ?? []);
@@ -315,14 +362,27 @@ export function isIncomplete(messages: readonly MessageDTO[]): boolean {
   return last !== undefined && last.role !== "assistant";
 }
 
-/**
- * 过程摘要：查了几处（实际执行过的调用），用时（各条目耗时之和）。
- * 还没有耗时数据（运行刚结束、落库内容还没重读回来）时 durationMs 为 null，只写次数。
- */
-export function summarizeSteps(items: readonly StepItem[]): { count: number; durationMs: number | null } {
-  const executed = items.filter((item) => item.executed);
-  const timed = executed.filter((item) => item.durationMs !== null);
-  return { count: executed.length, durationMs: timed.length === 0 ? null : timed.reduce((sum, item) => sum + (item.durationMs ?? 0), 0) };
+/** 过程摘要的次数：实际执行过的调用。用时另由回合的实际等待时间给出（turnElapsedMs）。 */
+export function summarizeSteps(items: readonly StepItem[]): { count: number } {
+  return { count: items.filter((item) => item.executed).length };
+}
+
+/** 回合的实际等待时间：用户消息到这一回合最后一条消息的落库时间；进行中或缺时间时为 null。 */
+export function turnElapsedMs(turn: Pick<Turn, "startedAt" | "endedAt">): number | null {
+  if (turn.startedAt === null || turn.endedAt === null) return null;
+  return Math.max(0, Date.parse(turn.endedAt) - Date.parse(turn.startedAt));
+}
+
+/** 回合用量的合计：各步已知的计数相加（全都未知的项是 null），上下文占用取最后一步的输入。输入与输出都未知时返回 null。 */
+export type UsageTotal = { input: number | null; cached: number | null; output: number | null; reasoning: number | null; lastInput: number | null };
+
+export function sumUsage(steps: readonly StepUsage[]): UsageTotal | null {
+  const total = (key: keyof StepUsage) => {
+    const known = steps.map((step) => step[key]).filter((value): value is number => value !== null);
+    return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0);
+  };
+  const usage = { input: total("input"), cached: total("cached"), output: total("output"), reasoning: total("reasoning"), lastInput: steps.at(-1)?.input ?? null };
+  return usage.input === null && usage.output === null ? null : usage;
 }
 
 /** “用时”的文字：不到 1 秒、N 秒、N 分 M 秒。 */

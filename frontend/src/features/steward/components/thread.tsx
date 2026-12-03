@@ -3,14 +3,15 @@ import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
 import { useTooltip } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
-import type { QueuedInput, StepItem, Turn } from "../run/reduce";
+import { turnElapsedMs, type QueuedInput, type StepItem, type Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
 import { QuestionCard, questionOf } from "./question-card";
 import { RunEnded } from "./run-ended";
 import { Citations } from "./sources";
-import { Steps } from "./steps";
+import { RunProgress, Steps } from "./steps";
+import { TurnUsage } from "./turn-usage";
 import styles from "./thread.module.css";
 
 const nonEmpty = (text: string) => text.trim() !== "";
@@ -34,7 +35,7 @@ export function playbackZoneOf(items: readonly StepItem[]): { zoneId: string | n
  * 有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。管家的选择题（ask_user）排在这一回合的文字之后，
  * 下一回合用户的话就是回答。回答引用的来源（C8）列在这一回合的回答下面。
  */
-function TurnView({ turn, live, last, waiting, plans, renderPlan, answer, busy, onAnswer }: { turn: Turn; live: boolean; last: boolean; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined }) {
+function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, answer, busy, onAnswer }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined }) {
   const { renderPlaybackCard } = useStewardHost();
   const references = { texts: turn.texts, live };
   const playback = last && renderPlaybackCard !== undefined ? playbackZoneOf(turn.items) : null;
@@ -54,7 +55,8 @@ function TurnView({ turn, live, last, waiting, plans, renderPlan, answer, busy, 
           <p>{turn.userText}</p>
         </div>
       )}
-      <Steps items={turn.items} live={live} />
+      {live && progress !== null ? <RunProgress step={progress.step} startedAt={progress.startedAt} /> : null}
+      <Steps items={turn.items} live={live} elapsedMs={turnElapsedMs(turn)} />
       {before.map((text, index) => (
         <Answer key={index} text={text} cursor={index === cursorAt} references={references} />
       ))}
@@ -67,6 +69,7 @@ function TurnView({ turn, live, last, waiting, plans, renderPlan, answer, busy, 
         <QuestionCard key={key} question={question} answer={answer} busy={busy} onAnswer={onAnswer} />
       ))}
       <Citations citations={turn.citations} />
+      <TurnUsage usage={turn.usage} contextLength={contextLength} />
       {/* 刚开始、或这一步的工具都执行完了，在等模型的下一段输出。 */}
       {live && waiting ? <p className={styles.thinking}>正在想…</p> : null}
     </>
@@ -88,6 +91,8 @@ type ThreadProps = {
   onWithdraw?: ((id: string) => void) | undefined;
   /** 正在撤回的插话：撤回键停用。 */
   withdrawing?: ReadonlySet<string>;
+  /** 当前会话模型的上下文长度（算用量里的上下文占用）；不知道时为 null。 */
+  contextLength?: number | null;
 };
 
 const noPlans: readonly PlacedPlan[] = [];
@@ -97,7 +102,7 @@ const noIds: ReadonlySet<string> = new Set();
  * 对话内容：回合（较早的历史压成摘要时在分界之后标一行）、待并入的插话、最后一次运行的结束说明，以及调用方给的尾部（未配置引导等）。
  * 新内容出现时，如果原本就停在底部，跟着滚到底部；用户往上翻看时不打扰。
  */
-export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds }: ThreadProps) {
+export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds, contextLength = null }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = view.turns.at(-1);
@@ -123,6 +128,8 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
               turn={turn}
               live={view.live && index === view.turns.length - 1}
               last={index === view.turns.length - 1}
+              progress={view.run === null ? null : { step: view.run.view.step, startedAt: view.run.view.startedAt }}
+              contextLength={contextLength}
               waiting={view.waiting}
               plans={plans.filter((plan) => plan.turnKey === turn.key)}
               renderPlan={renderPlan}

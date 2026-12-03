@@ -334,7 +334,7 @@ func (h *Handlers) writeRunEvent(w http.ResponseWriter, event runtime.Event) err
 		p := storeProblem(event.Failure)
 		response.ErrorCode, response.Message = p.code, p.message
 	} else if end := event.End; end != nil {
-		response = endResponse{Reason: end.Reason, ErrorKind: string(end.ErrorKind), Message: end.Message, StatusCode: end.StatusCode}
+		response = endResponse{Reason: end.Reason, ErrorKind: string(end.ErrorKind), Message: end.Message, StatusCode: end.StatusCode, StepLimit: end.StepLimit}
 		if end.ErrorKind != "" {
 			p := providerProblem(end.ErrorKind)
 			response.ErrorCode = p.code
@@ -353,7 +353,8 @@ type endResponse struct {
 	// StatusCode 是模型端点返回的 HTTP 状态，无响应时省略。
 	StatusCode int `json:"status_code,omitempty"`
 	// Reason 是运行结束原因，存储失败时不伪造模型结束原因。
-	Reason runtime.EndReason `json:"reason,omitempty"`
+	Reason    runtime.EndReason `json:"reason,omitempty"`
+	StepLimit int               `json:"step_limit,omitempty"`
 	// ErrorCode 是稳定错误码。
 	ErrorCode string `json:"error_code,omitempty"`
 	// ErrorKind 是模型适配器的错误分类。

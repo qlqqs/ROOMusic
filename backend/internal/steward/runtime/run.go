@@ -65,6 +65,7 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 	} else if err := r.store.AcquireConversation(ctx, userID, params.ConversationID); err != nil {
 		return err
 	}
+	started := time.Now()
 	runStarted := false
 	notifyStarted := params.Started
 	params.Started = func() {
@@ -72,8 +73,9 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 		if notifyStarted != nil {
 			notifyStarted()
 		}
+		startedAt := started.UTC()
+		sink(Event{Type: EventRunStarted, StartedAt: &startedAt})
 	}
-	started := time.Now()
 	state := runState{planRevisions: planRevisions{}, Runner: r, params: params, sink: sink,
 		logger:      r.logger.With("module", "steward", "conversation_id", params.ConversationID),
 		definitions: make(map[string]tool.Definition)}
@@ -536,7 +538,7 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			messages = append(messages, toolMessages...)
 		}
 	}
-	return RunEnd{Reason: EndStepLimit}, nil
+	return RunEnd{Reason: EndStepLimit, StepLimit: limit}, nil
 }
 
 func nativeSearchCount(searches []provider.Search) int {

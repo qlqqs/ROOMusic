@@ -1,20 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { isHttpFailure } from "../../../shared/api";
-import { useToast } from "../../../shared/ui";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { isHttpFailure, type ApiResponse } from "../../../shared/api";
+import { ToastAction, useToast } from "../../../shared/ui";
 import { useCallback, useSyncExternalStore } from "react";
 import { useViewerScope } from "../../auth";
 import { stewardKeys } from "../query-keys";
 import type { ConversationDetailDTO } from "../api/decoders";
 import type { StewardRequestContext } from "../context/context";
 import { useStewardHost } from "../context/host";
-import { appendDraft } from "../dock-store";
+import { appendDraft, setDockConversation, setDockOpen } from "../dock-store";
 import { compactedTurnKeyOf, isIncomplete, mergeCitations, runBaseSequenceOf, runSegmentsOf, turnsFromMessages, type QueuedInput, type Turn } from "../run/reduce";
 import { rememberPlan, unfinishedPlanIdsOf } from "../run/plan-store";
 import { reviewFinished, reviewStarted, settleReviews } from "../run/review-store";
 import { attachRun, getRunSnapshot, startRun, subscribeRuns, type ActiveRun, type RunEnd, type RunSnapshot, type StartResult, type StartRunParams } from "../run/run-store";
+import { isViewing } from "../run/viewing";
 import { refreshAfterRun, refreshConversation } from "../run/refresh";
 import { toolDataScopeOf } from "../tool-labels";
-import { isStewardDisabled } from "./use-steward-settings";
+import { isStewardDisabled, useStewardEntry } from "./use-steward-settings";
 
 export function useRunSnapshot(): RunSnapshot {
   return useSyncExternalStore(subscribeRuns, getRunSnapshot);
@@ -45,12 +47,14 @@ export function useStewardDisabledCheck() {
  * 运行里出现的修改方案记进方案的 store；审查的开始与结论记进审查的 store，开始审查时重读会话，取得送审方案的各项（审查事件里只有方案 ID）。
  * 接回时较早的事件已经省略（history_gap）：重读会话，以落库内容为准。
  * 运行中插话没有并入：文字按顺序接回这个会话的输入框，弹出提示。
+ * 回答好了（完成、等确认、等回答）而这个会话不在眼前（没打开，或页面在后台）时，弹“{名字}回答好了”，“查看”打开它；后台自动整理的会话不弹。
  */
 function useRunCallbacks() {
   const queryClient = useQueryClient();
   const { generation } = useViewerScope();
   const { refreshData } = useStewardHost();
   const toast = useToast();
+  const { name } = useStewardEntry();
   return useCallback(
     (conversationId: string) => ({
       refresh: () => refreshAfterRun(queryClient, generation, conversationId),
@@ -61,8 +65,14 @@ function useRunCallbacks() {
         else if (result.write && result.succeeded) refreshData("catalog");
       },
       onPlan: (plan: Parameters<NonNullable<StartRunParams["onPlan"]>>[0]) => rememberPlan(conversationId, plan),
-      // 审查中被取消或保存失败时流以 done 或断开结束、没有 review_finished：不再显示“审查中”，以重读的落库内容为准。
-      onEnd: () => settleReviews(conversationId),
+      onEnd: (end: RunEnd | null) => {
+        // 审查中被取消或保存失败时流以 done 或断开结束、没有 review_finished：不再显示“审查中”，以重读的落库内容为准。
+        settleReviews(conversationId);
+        const detail = queryClient.getQueryData<ApiResponse<ConversationDetailDTO>>(stewardKeys.conversation(generation, conversationId))?.data;
+        if (answeredUnseen(end, conversationId, detail?.kind)) {
+          toast.show({ key: `steward-answered:${conversationId}`, tone: "success", message: `${name}回答好了`, action: <ViewAnswer conversationId={conversationId} /> });
+        }
+      },
       onReview: (event: Parameters<NonNullable<StartRunParams["onReview"]>>[0]) => {
         if (event.type === "review_finished") {
           reviewFinished(conversationId, event.review);
@@ -77,8 +87,31 @@ function useRunCallbacks() {
         toast.show({ tone: "warning", message: "插话没有送达，已放回输入框", key: `steward-returned:${conversationId}`, duration: 8_000 });
       },
     }),
-    [queryClient, generation, refreshData, toast],
+    [queryClient, generation, refreshData, toast, name],
   );
+}
+
+const answeredReasons: ReadonlySet<string> = new Set(["completed", "awaiting_answer", "awaiting_confirmation"]);
+
+/** 回答好了而这个会话不在眼前：以完成、等回答或等确认结束，会话没打开或页面在后台，并且不是后台自动整理的会话。 */
+export function answeredUnseen(end: RunEnd | null, conversationId: string, kind: string | undefined): boolean {
+  if (end?.kind !== "done" || !answeredReasons.has(end.end.reason ?? "") || kind === "curation") return false;
+  return !isViewing(conversationId) || document.visibilityState !== "visible";
+}
+
+/** 提示里的“查看”：宽屏且不在整页对话时在面板里打开，否则转到整页对话。 */
+function ViewAnswer({ conversationId }: { conversationId: string }) {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  function open() {
+    if (!pathname.startsWith("/steward") && window.matchMedia("(min-width: 768px)").matches) {
+      setDockConversation(conversationId);
+      setDockOpen(true, { focus: true });
+      return;
+    }
+    void navigate({ to: "/steward/$conversationId", params: { conversationId } });
+  }
+  return <ToastAction onClick={open}>查看</ToastAction>;
 }
 
 /**
@@ -153,7 +186,7 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
     const { head: first, rest: accepted } = runSegmentsOf(run.view);
     const last = turns.at(-1);
     if (run.userText !== null || last === undefined) {
-      turns.push({ key: "live", userText: run.userText, items: first.items, texts: first.texts, citations: first.citations });
+      turns.push({ key: "live", userText: run.userText, items: first.items, texts: first.texts, citations: first.citations, usage: first.usage, startedAt: null, endedAt: null });
     } else {
       // 继续或确认方案：并进最后一个回合。同一个调用（确认后执行的方案项）用运行里的状态替换落库的，位置不变；
       // 新的调用排在后面，它们之前的文字段数加上回合里已有的。
@@ -165,10 +198,12 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
         return { ...current, textsBefore: item.textsBefore };
       });
       for (const item of live.values()) items.push({ ...item, textsBefore: item.textsBefore + last.texts.length });
-      turns[turns.length - 1] = { ...last, items, texts: [...last.texts, ...first.texts], citations: mergeCitations(last.citations, first.citations) };
+      turns[turns.length - 1] = { ...last, items, texts: [...last.texts, ...first.texts], citations: mergeCitations(last.citations, first.citations), usage: [...last.usage, ...first.usage] };
     }
     // 运行中并入的插话：各自是一个新回合，key 是它落库的消息 ID。
-    for (const segment of accepted) turns.push({ key: segment.key ?? "live", userText: segment.userText, items: segment.items, texts: segment.texts, citations: segment.citations });
+    for (const segment of accepted) {
+      turns.push({ key: segment.key ?? "live", userText: segment.userText, items: segment.items, texts: segment.texts, citations: segment.citations, usage: segment.usage, startedAt: null, endedAt: null });
+    }
   }
   const stored = id === null ? undefined : snapshot.ends.get(id);
   const unfinishedPlans = run === null ? unfinishedPlanIdsOf(detail) : new Set<string>();

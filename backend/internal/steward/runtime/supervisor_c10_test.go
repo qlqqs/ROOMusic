@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
 
 type c10Executor func(context.Context, RunParams, EventSink) error
@@ -139,6 +141,61 @@ func TestC10SupervisorDetachedReplayAndSlowSubscriber(t *testing.T) {
 }
 
 type c10ContextKey struct{}
+
+func TestSupervisorReplaysRunStartedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		resume := make(chan struct{})
+		model := &fakeProvider{next: func(ctx context.Context, step int, _ provider.Request) ([]provider.Event, error) {
+			if step == 1 {
+				select {
+				case <-resume:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				return []provider.Event{modelCall("lookup", `{"query":"合成曲目"}`), modelDone(provider.FinishToolCalls)}, nil
+			}
+			return steeringAnswer("合成回答"), nil
+		}}
+		params := runParams(model)
+		wantStartedAt := time.Now().UTC()
+		supervisor, run := startSteeringRun(t, &memoryRunStore{}, runtimeRegistry(t), params)
+		synctest.Wait()
+		first := run.Subscribe(0)
+		defer first.Close()
+		if len(first.Replay) != 1 {
+			t.Fatalf("首个订阅的回放事件：%+v", first.Replay)
+		}
+		started := first.Replay[0]
+		if started.Type != EventRunStarted || started.Seq == 0 || started.StartedAt == nil || !started.StartedAt.Equal(wantStartedAt) {
+			t.Fatalf("运行开始事件 %+v，期望时间 %v", started, wantStartedAt)
+		}
+
+		time.Sleep(time.Second)
+		second := supervisor.Subscribe(params.ConversationID, started.Seq-1)
+		if second == nil {
+			t.Fatal("第二个订阅未接回运行")
+		}
+		defer second.Close()
+		if len(second.Replay) != 1 {
+			t.Fatalf("第二个订阅的回放事件：%+v", second.Replay)
+		}
+		replayed := second.Replay[0]
+		if replayed.Type != EventRunStarted || replayed.Seq != started.Seq || replayed.StartedAt == nil || !replayed.StartedAt.Equal(*started.StartedAt) {
+			t.Fatalf("第二个订阅回放的开始事件 %+v，期望序号 %d、时间 %v", replayed, started.Seq, started.StartedAt)
+		}
+		close(resume)
+		last := replayed
+		for event := range second.Events {
+			if event.Type == EventRunStarted || event.Seq <= last.Seq {
+				t.Fatalf("序号 %d 后收到重复或乱序事件：%+v", last.Seq, event)
+			}
+			last = event
+		}
+		if last.Type != EventDone || last.Step != 2 {
+			t.Fatalf("期望第二步结束，最后事件：%+v", last)
+		}
+	})
+}
 
 func TestC10SupervisorReplayLiveJoin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

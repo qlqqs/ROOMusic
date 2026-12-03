@@ -505,6 +505,14 @@ a.sourceTitle:focus-visible {
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
+/* 进行中的进度：第几步、已用多久，数字等宽，不随秒数跳动。 */
+.progress {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
 .rejoining {
   display: inline-flex;
   align-items: center;

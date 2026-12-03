@@ -819,6 +819,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `tool_started` | `{type, step, tool_started: {call_id, name, input}}` | 即将执行一次工具调用 |
 | `tool_finished` | `{type, step, tool_finished: {call_id, status: "succeeded"\|"failed", output, truncated, untrusted, error_code?}}` | 结果已落库 |
 | `usage` | `{type, step, usage: {input_tokens?, output_tokens?, cached_input_tokens?, cache_write_tokens?, reasoning_tokens?}}` | 一次模型请求结束后（失败的请求已收到用量时也发），该步的最终用量；缓存读写与推理是输入、输出的一部分，未知的项省略；端点没给任何用量时不发 |
+| `run_started` | `{type, started_at}` | 运行占用会话、`Started` 之后发一次（服务端 RFC3339 时间），进事件日志，接回时随回放拿到；前端用它算“已用多久” |
 | `input_queued` | `{type, queued: {id, text, context, queued_at}}` | 运行中插话进了待并入队列（Supervisor 发出，不带 `step`） |
 | `input_withdrawn` | `{type, queued_id}` | 插话在并入前被撤回 |
 | `input_accepted` | `{type, step, queued_id, message_id}` | 插话在第 `step` 步之后落库为用户消息（`message_id`），之后的步骤回答它 |
@@ -837,7 +838,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `reason` | 其他字段 | 含义 |
 | --- | --- | --- |
 | `completed` | — | 模型给出了不含工具请求的回答 |
-| `step_limit` | — | 收到新输入后用完 24 次模型请求 |
+| `step_limit` | `step_limit`（本次运行实际的上限：24，或 `RunParams.StepLimit`） | 收到新输入后用完上限次数的模型请求 |
 | `context_limit` | `message` | 本次输入无法压入有效预算，message 说明实际原因。沿用会话置 idle、完成时间与未读状态落库、done 事件与回放路径 |
 | `token_limit` | — | 累计用量达到上限，或模型因输出上限停止（包括截断在工具参数中间） |
 | `cancelled` | — | 调用了取消接口、身份/设置取消钩子、应用关闭，或后台凭据复查不通过 |

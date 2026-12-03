@@ -493,7 +493,7 @@ func TestPostgreSQLStewardHTTPBothProtocolsStreamAndPersist(t *testing.T) {
 			for _, e := range events {
 				kinds = append(kinds, e.Type)
 			}
-			want := []runtime.EventType{runtime.EventText, runtime.EventToolStarted, runtime.EventToolFinished, runtime.EventText, runtime.EventToolStarted, runtime.EventToolFinished, runtime.EventText, runtime.EventUsage, runtime.EventDone}
+			want := []runtime.EventType{runtime.EventRunStarted, runtime.EventText, runtime.EventToolStarted, runtime.EventToolFinished, runtime.EventText, runtime.EventToolStarted, runtime.EventToolFinished, runtime.EventText, runtime.EventUsage, runtime.EventDone}
 			if !reflect.DeepEqual(kinds, want) || events[len(events)-1].End.Reason != runtime.EndCompleted {
 				t.Fatalf("events=%v body=%s", kinds, w.Body)
 			}
@@ -503,7 +503,7 @@ func TestPostgreSQLStewardHTTPBothProtocolsStreamAndPersist(t *testing.T) {
 			}
 			for i, mi := range []int{1, 3} {
 				call := detail.Messages[mi].ToolCalls[0]
-				event := events[2+i*3].ToolFinished
+				event := events[3+i*3].ToolFinished
 				if call.Status != event.Status || !bytes.Equal(call.Output, event.Output) || call.Truncated != event.Truncated || call.Untrusted != event.Untrusted {
 					t.Fatal("SSE tool result differs from persistence")
 				}

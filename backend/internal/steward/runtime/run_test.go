@@ -203,7 +203,7 @@ func TestRunMultipleToolStepsPreserveRawOutputAndEventOrder(t *testing.T) {
 	for _, e := range events {
 		kinds = append(kinds, e.Type)
 	}
-	want := []EventType{EventText, EventUsage, EventToolStarted, EventToolFinished, EventText, EventUsage, EventToolStarted, EventToolFinished, EventText, EventUsage, EventDone}
+	want := []EventType{EventRunStarted, EventText, EventUsage, EventToolStarted, EventToolFinished, EventText, EventUsage, EventToolStarted, EventToolFinished, EventText, EventUsage, EventDone}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("events=%v want %v", kinds, want)
 	}
@@ -266,13 +266,24 @@ func TestRunToolErrorsBecomeResultsAndContinue(t *testing.T) {
 	}
 }
 func TestRunLimitsCancellationAndProviderFailuresReleaseConversation(t *testing.T) {
-	for _, reason := range []EndReason{EndStepLimit, EndTokenLimit, EndCancelled, EndProviderError} {
-		t.Run(string(reason), func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		reason    EndReason
+		stepLimit int
+		wantLimit int
+	}{
+		{name: "step_limit", reason: EndStepLimit, wantLimit: 24},
+		{name: "step_limit_override", reason: EndStepLimit, stepLimit: 3, wantLimit: 3},
+		{name: "token_limit", reason: EndTokenLimit},
+		{name: "cancelled", reason: EndCancelled},
+		{name: "provider_error", reason: EndProviderError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			s := &memoryRunStore{}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			p := &fakeProvider{next: func(_ context.Context, step int, r provider.Request) ([]provider.Event, error) {
-				switch reason {
+				switch tc.reason {
 				case EndCancelled:
 					cancel()
 					return nil, context.Canceled
@@ -285,18 +296,24 @@ func TestRunLimitsCancellationAndProviderFailuresReleaseConversation(t *testing.
 				}
 			}}
 			var events []Event
-			err := NewRunner(s, runtimeRegistry(t), slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx, runParams(p), func(e Event) { events = append(events, e) })
+			params := runParams(p)
+			params.StepLimit = tc.stepLimit
+			err := NewRunner(s, runtimeRegistry(t), slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx, params, func(e Event) { events = append(events, e) })
 			if err != nil {
 				t.Fatal(err)
 			}
 			assertReleased(t, s, p)
-			if len(events) == 0 || events[len(events)-1].End.Reason != reason {
+			if len(events) == 0 {
 				t.Fatalf("events=%+v", events)
 			}
-			if reason == EndStepLimit && len(p.requests) != 24 {
-				t.Fatalf("steps=%d want 24", len(p.requests))
+			done := events[len(events)-1]
+			if done.Type != EventDone || done.End == nil || done.End.Reason != tc.reason || done.End.StepLimit != tc.wantLimit {
+				t.Fatalf("最后事件 %s，结束结果 %+v，期望 %s 且步数上限为 %d", done.Type, done.End, tc.reason, tc.wantLimit)
 			}
-			if reason == EndTokenLimit {
+			if tc.reason == EndStepLimit && len(p.requests) != tc.wantLimit {
+				t.Fatalf("steps=%d want %d", len(p.requests), tc.wantLimit)
+			}
+			if tc.reason == EndTokenLimit {
 				for _, e := range events {
 					if e.Type == EventToolStarted {
 						t.Fatal("tool ran after token limit")

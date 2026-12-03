@@ -12,6 +12,8 @@ import {
   runBaseSequenceOf,
   runSegmentsOf,
   summarizeSteps,
+  sumUsage,
+  turnElapsedMs,
   turnsFromMessages,
   type RunView,
 } from "./reduce";
@@ -158,12 +160,12 @@ describe("已落库消息还原成回合", () => {
 describe("过程摘要", () => {
   const item = (durationMs: number | null, executed = durationMs !== null) => ({ callId: "a", name: "x", input: {}, status: "succeeded" as const, output: null, errorCode: null, durationMs, executed, textsBefore: 0 });
 
-  it("只统计实际执行过的条目，用时是它们的耗时之和", () => {
-    expect(summarizeSteps([item(20_000), item(null), item(1_400)])).toEqual({ count: 2, durationMs: 21_400 });
+  it("只统计实际执行过的条目", () => {
+    expect(summarizeSteps([item(20_000), item(null), item(1_400)])).toEqual({ count: 2 });
   });
 
-  it("流式收到的条目都执行过但还没有耗时：只给次数，用时为 null", () => {
-    expect(summarizeSteps([item(null, true), item(null, true)])).toEqual({ count: 2, durationMs: null });
+  it("流式收到的条目都执行过，还没有耗时也算次数", () => {
+    expect(summarizeSteps([item(null, true), item(null, true)])).toEqual({ count: 2 });
   });
 
   it("落库的未执行调用（token_limit）没有耗时，不算“查了”", () => {
@@ -176,7 +178,7 @@ describe("过程摘要", () => {
       ),
     ]);
     expect(turns[0]?.items.map((entry) => entry.executed)).toEqual([true, false]);
-    expect(summarizeSteps(turns[0]?.items ?? [])).toEqual({ count: 1, durationMs: 1200 });
+    expect(summarizeSteps(turns[0]?.items ?? [])).toEqual({ count: 1 });
   });
 
   it.each([
@@ -450,6 +452,59 @@ describe("运行中插话", () => {
     const view = apply([{ type: "text", step: 1, text: "好的。" }, toolStarted("c1", 1)]);
     const { head, rest } = runSegmentsOf(view);
     expect(rest).toEqual([]);
-    expect(head).toEqual({ key: null, userText: null, texts: view.texts, items: view.items, citations: view.citations });
+    expect(head).toEqual({ key: null, userText: null, texts: view.texts, items: view.items, citations: view.citations, usage: [] });
+  });
+});
+
+describe("进度与用量", () => {
+  const usage = (step: number, values: Record<string, number>): RunEvent => ({ type: "usage", step, usage: values });
+
+  it("run_started 记下开始时间；带 step 的事件推进步数；usage 按步记下，缓存与推理可以缺", () => {
+    const view = [
+      { type: "run_started", started_at: "2026-11-16T00:00:00Z" } as RunEvent,
+      { type: "text", step: 1, text: "我查" } as RunEvent,
+      usage(1, { input_tokens: 1000, output_tokens: 50, cached_input_tokens: 800 }),
+      { type: "tool_started", step: 2, tool_started: { call_id: "c1", name: "list_albums", input: {} } } as RunEvent,
+      usage(2, { input_tokens: 1200 }),
+    ].reduce(applyRunEvent, emptyRunView);
+    expect(view.startedAt).toBe("2026-11-16T00:00:00Z");
+    expect(view.step).toBe(2);
+    expect(view.usages).toEqual([
+      { input: 1000, output: 50, cached: 800, reasoning: null },
+      { input: 1200, output: null, cached: null, reasoning: null },
+    ]);
+  });
+
+  it("落库的回合带用户消息与最后一条消息的时间与各步用量；实际等待时间按两者算，缺一个时为 null", () => {
+    const user = { ...message("user", [{ type: "text", text: "问" }]), created_at: "2026-11-16T00:00:00Z" };
+    const first = { ...message("assistant", [{ type: "text", text: "查" }]), id: "m2", sequence: 2, created_at: "2026-11-16T00:00:04Z", input_tokens: 1000, output_tokens: 20, cached_input_tokens: 900 };
+    const last = { ...message("assistant", [{ type: "text", text: "好" }]), id: "m3", sequence: 3, created_at: "2026-11-16T00:00:09Z", input_tokens: 1500, output_tokens: 80, reasoning_tokens: 30 };
+    const [turn] = turnsFromMessages([user, first, last]);
+    expect(turn?.usage).toEqual([
+      { input: 1000, output: 20, cached: 900, reasoning: null },
+      { input: 1500, output: 80, cached: null, reasoning: 30 },
+    ]);
+    expect(turn === undefined ? null : turnElapsedMs(turn)).toBe(9_000);
+    expect(turnElapsedMs({ startedAt: null, endedAt: "2026-11-16T00:00:09Z" })).toBeNull();
+  });
+
+  it("用量合计：已知的相加，全都未知的项是 null，上下文取最后一步的输入；输入输出都未知时是 null", () => {
+    expect(sumUsage([{ input: 1000, output: 20, cached: 900, reasoning: null }, { input: 1500, output: 80, cached: null, reasoning: 30 }])).toEqual({
+      input: 2500, output: 100, cached: 900, reasoning: 30, lastInput: 1500,
+    });
+    expect(sumUsage([{ input: null, output: null, cached: 5, reasoning: null }])).toBeNull();
+    expect(sumUsage([])).toBeNull();
+  });
+
+  it("按插话切段时，各段的用量取各自的步数", () => {
+    const view = [
+      usage(1, { input_tokens: 100, output_tokens: 1 }),
+      { type: "input_queued", queued: { id: "00000000-0000-4000-8000-0000000000a1", text: "插话", context: null, queued_at: at } } as RunEvent,
+      { type: "input_accepted", step: 1, queued_id: "00000000-0000-4000-8000-0000000000a1", message_id: "00000000-0000-4000-8000-0000000000b1" } as RunEvent,
+      usage(2, { input_tokens: 200, output_tokens: 2 }),
+    ].reduce(applyRunEvent, emptyRunView);
+    const { head, rest } = runSegmentsOf(view);
+    expect(head.usage.map((entry) => entry.input)).toEqual([100]);
+    expect(rest[0]?.usage.map((entry) => entry.input)).toEqual([200]);
   });
 });

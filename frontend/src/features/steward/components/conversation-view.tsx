@@ -297,6 +297,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
         onContinue={continueRun}
         onAnswer={conversationId === null || curation ? undefined : (choice) => void send(choice)}
         onWithdraw={conversationId === null ? undefined : (queuedId) => void withdraw(queuedId)}
+        contextLength={settings.probe_result?.models.find((model) => model.id === conversationModel)?.context_length ?? null}
         withdrawing={withdrawing}
         plans={placedPlans}
         renderPlan={(placed, turn) => {

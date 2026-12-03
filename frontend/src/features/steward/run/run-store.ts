@@ -60,7 +60,7 @@ type RunCallbacks = {
    * 流结束了（done 不论原因、重新接回也没接上），在重读会话之前调用：审查中被取消或保存失败时不会有 review_finished，
    * 调用方据此清掉“审查中”（C7）。
    */
-  onEnd?: () => void;
+  onEnd?: (end: RunEnd | null) => void;
   /**
    * 运行中插话没有并入（运行因停止、出错、上限、等确认或等回答而结束；或流断了、最后没接上时本地还有待并入的）：
    * 带上这些插话的文字（按发出顺序），调用方把它们放回输入框并提示。
@@ -246,7 +246,7 @@ export function createRunStore({ reconnectDelays = RECONNECT_DELAYS }: { reconne
   }
 
   async function finish(conversationId: string, end: RunEnd | null, live: () => boolean, callbacks: RunCallbacks) {
-    callbacks.onEnd?.();
+    callbacks.onEnd?.(end);
     controllers.delete(conversationId);
     // 服务端在 done 之前退回没并入的插话；流断了、最后没接上时本地还记着的也当作没有送达。
     const left = snapshot.runs.get(conversationId)?.view.queued ?? [];

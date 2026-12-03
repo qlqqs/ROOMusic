@@ -103,6 +103,14 @@ features/steward/
   会话空闲、最后一条落库消息是 `user` 或 `tool`（`isIncomplete`），或有已确认但没执行完的方案（`unfinishedPlans`，C6）时为真，
   结束说明的“重试”“继续”只在这时出现（有没执行完的方案时由方案卡片给“继续”），避免 `409 nothing_to_continue`。
   以 `context_limit` 结束时显示服务端提供的具体原因；旧事件缺少说明时采用中性的输入过长提示。
+- 进度与用量（2026-12-03）：
+  - `RunView.startedAt`（`run_started`）、`step`（收到的最大步数，插话并入后不回退）、`usages`（按步记下 `usage` 事件，含缓存读取、推理）；
+    进行中的回合在用户的话下面显示 `RunProgress`：“第 N 步 · 已用 m:ss”，每秒刷新，从服务端开始时间算起，刷新或接回后接着算；没有开始时间时只写第几步。
+  - 收起后的“用时”是回合的实际等待时间（`turnElapsedMs`：用户消息到这一回合最后一条消息的落库时间），不再是各条目耗时之和；什么都没执行（只有等确认的修改）时不写用时。
+  - 回合末尾的 `TurnUsage`：仪表图标（读屏名“本轮用量”），悬停提示、点击展开三行：输入（缓存命中率）、输出（推理）、上下文占用（最后一步的输入 ÷ 当前模型的 `context_length`，不知道时按 27.2 万）；
+    计数一万以上写“万”、保留一位小数；用量全未知的回合不显示，未知的部分省略。落库的回合取各助手消息的用量，进行中取 `usage` 事件。
+  - 回答好了的提示（`hooks/use-run.tsx` 的 `answeredUnseen`）：以完成、等回答、等确认结束，会话没打开（`viewing`）或页面在后台，并且不是后台整理会话时，弹“{名字}回答好了”，“查看”在面板（宽屏且不在整页对话）或整页里打开它。
+  - 步数用完的说明用 `done.end.step_limit`：“一次回答最多请求模型 N 次。”，没有值时不写这一句。
 - 工具条目（`tool-labels.ts`，后端合同第 3 节与 C6 的全部工具）：每个工具有中文名与 lucide 图标；未登记的工具名原样显示（扳手图标）。
   - 主要参数 `toolArgumentOf(name, input, output)`：先用工具自己的规则——`control_playback`、`edit_queue` 的 `action`，`play_tracks` 的 `placement`，
     `set_play_mode` 的 `mode`，`set_device_volume` 的音量（`volume` 0–1 写成百分比，`muted`），`list_favorites`、`set_favorite` 的 `kind`，

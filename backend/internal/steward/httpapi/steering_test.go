@@ -14,7 +14,6 @@ import (
 func TestStewardQueuedInputSSE(t *testing.T) {
 	const queuedID = "11111111-1111-4111-8111-111111111111"
 	const messageID = "22222222-2222-4222-8222-222222222222"
-	handlers := &Handlers{}
 	for _, tc := range []struct {
 		name  string
 		event runtime.Event
@@ -45,25 +44,59 @@ func TestStewardQueuedInputSSE(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			if err := handlers.writeRunEvent(w, tc.event); err != nil {
-				t.Fatal(err)
-			}
-			prefix := fmt.Sprintf("id: %d\nevent: %s\ndata: ", tc.event.Seq, tc.name)
-			got := w.Body.String()
-			if len(got) <= len(prefix)+2 || got[:len(prefix)] != prefix || got[len(got)-2:] != "\n\n" || !w.Flushed {
-				t.Fatalf("SSE 帧格式或刷新错误：%q，flushed=%v", got, w.Flushed)
-			}
-			var actual, expected map[string]any
-			if err := json.Unmarshal([]byte(got[len(prefix):len(got)-2]), &actual); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal([]byte(tc.body), &expected); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(actual, expected) {
-				t.Errorf("SSE 载荷 %v，期望 %v", actual, expected)
-			}
+			assertRunEventSSE(t, tc.event, tc.body)
 		})
+	}
+}
+
+func TestStewardProgressSSE(t *testing.T) {
+	startedAt := time.Date(2026, 12, 3, 1, 2, 3, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		event runtime.Event
+		body  string
+	}{
+		{
+			name:  "run_started",
+			event: runtime.Event{Seq: 51, Type: runtime.EventRunStarted, StartedAt: &startedAt},
+			body:  `{"seq":51,"type":"run_started","started_at":"2026-12-03T01:02:03Z"}`,
+		},
+		{
+			name:  "step_limit",
+			event: runtime.Event{Seq: 52, Type: runtime.EventDone, Step: 3, End: &runtime.RunEnd{Reason: runtime.EndStepLimit, StepLimit: 2}},
+			body:  `{"seq":52,"type":"done","step":3,"end":{"reason":"step_limit","step_limit":2}}`,
+		},
+		{
+			name:  "completed",
+			event: runtime.Event{Seq: 53, Type: runtime.EventDone, Step: 1, End: &runtime.RunEnd{Reason: runtime.EndCompleted}},
+			body:  `{"seq":53,"type":"done","step":1,"end":{"reason":"completed"}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertRunEventSSE(t, tc.event, tc.body)
+		})
+	}
+}
+
+func assertRunEventSSE(t *testing.T, event runtime.Event, body string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	if err := (&Handlers{}).writeRunEvent(w, event); err != nil {
+		t.Fatal(err)
+	}
+	prefix := fmt.Sprintf("id: %d\nevent: %s\ndata: ", event.Seq, event.Type)
+	got := w.Body.String()
+	if len(got) <= len(prefix)+2 || got[:len(prefix)] != prefix || got[len(got)-2:] != "\n\n" || !w.Flushed {
+		t.Fatalf("SSE 帧格式或刷新错误：%q，flushed=%v", got, w.Flushed)
+	}
+	var actual, expected map[string]any
+	if err := json.Unmarshal([]byte(got[len(prefix):len(got)-2]), &actual); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(body), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(actual, expected) {
+		t.Errorf("SSE 载荷 %v，期望 %v", actual, expected)
 	}
 }

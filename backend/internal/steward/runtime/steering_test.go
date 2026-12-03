@@ -282,13 +282,15 @@ func TestRunSteeringReturnsUnstoredInputsOnAppendFailure(t *testing.T) {
 }
 
 func TestRunSteeringResetsStepLimitAndKeepsTokenLimit(t *testing.T) {
+	const stepLimit = 2
 	for _, tc := range []struct {
 		name         string
 		inputPerStep int64
 		end          EndReason
 		wantSteps    int
+		wantLimit    int
 	}{
-		{name: "step_budget", inputPerStep: 10, end: EndStepLimit, wantSteps: 3},
+		{name: "step_budget", inputPerStep: 10, end: EndStepLimit, wantSteps: 3, wantLimit: stepLimit},
 		{name: "token_budget", inputPerStep: maxRunTokens/2 - 1, end: EndTokenLimit, wantSteps: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -309,12 +311,16 @@ func TestRunSteeringResetsStepLimitAndKeepsTokenLimit(t *testing.T) {
 					return []provider.Event{modelUsage(tc.inputPerStep, 1), modelCall("lookup", `{"query":"合成曲目"}`), modelDone(provider.FinishToolCalls)}, nil
 				}}
 				params := runParams(model)
-				params.StepLimit = 2
+				params.StepLimit = stepLimit
 				supervisor, run := startSteeringRun(t, &memoryRunStore{}, runtimeRegistry(t), params)
 				<-entered
 				queued := enqueueSteering(t, supervisor, params, QueuedInput{Text: "换一首曲目"})
 				close(resume)
 				events := finishSteeringRun(t, run, tc.end)
+				done := events[len(events)-1]
+				if done.Type != EventDone || done.End == nil || done.End.StepLimit != tc.wantLimit {
+					t.Fatalf("最后事件 %s，结束结果 %+v，期望步数上限为 %d", done.Type, done.End, tc.wantLimit)
+				}
 				if len(model.requests) != tc.wantSteps {
 					t.Fatalf("模型请求数 %d，期望 %d", len(model.requests), tc.wantSteps)
 				}

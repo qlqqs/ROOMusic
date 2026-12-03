@@ -159,7 +159,7 @@ func assertContinueEvents(t *testing.T, w *httptest.ResponseRecorder) {
 		}
 		kinds = append(kinds, event.Type)
 	}
-	want := []runtime.EventType{runtime.EventText, runtime.EventToolStarted, runtime.EventToolFinished, runtime.EventText, runtime.EventUsage, runtime.EventDone}
+	want := []runtime.EventType{runtime.EventRunStarted, runtime.EventText, runtime.EventToolStarted, runtime.EventToolFinished, runtime.EventText, runtime.EventUsage, runtime.EventDone}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("继续事件=%v，期望=%v，响应=%s", kinds, want, w.Body)
 	}

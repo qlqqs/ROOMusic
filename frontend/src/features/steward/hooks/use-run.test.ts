@@ -3,7 +3,8 @@ import type { ConversationDetailDTO, MessageDTO } from "../api/decoders";
 import { applyRunEvent, emptyRunView, runBaseSequenceOf } from "../run/reduce";
 import type { RunEvent } from "../api/decoders";
 import type { ActiveRun, RunSnapshot } from "../run/run-store";
-import { threadOf } from "./use-run";
+import { markViewing } from "../run/viewing";
+import { answeredUnseen, threadOf } from "./use-run";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const finished = "2026-11-16T00:00:10Z";
@@ -137,5 +138,20 @@ describe("运行中插话", () => {
     expect(thread.turns[2]?.texts).toEqual(["好的，只看黑胶。"]);
     const gapped = threadOf(detail, snapshotWith({ view: { ...view, gap: true } }), id);
     expect(gapped.queued).toEqual([]);
+  });
+});
+
+describe("回答好了的提示", () => {
+  const done = (reason: string) => ({ kind: "done" as const, end: { reason: reason as "completed" } });
+
+  it("完成、等回答、等确认而会话不在眼前时提示；会话开着且页面在前台、后台整理、其他结束原因不提示", () => {
+    expect(answeredUnseen(done("completed"), id, "chat")).toBe(true);
+    expect(answeredUnseen(done("awaiting_confirmation"), id, undefined)).toBe(true);
+    expect(answeredUnseen(done("cancelled"), id, "chat")).toBe(false);
+    expect(answeredUnseen({ kind: "disconnected" }, id, "chat")).toBe(false);
+    expect(answeredUnseen(done("completed"), id, "curation")).toBe(false);
+    const unmark = markViewing(id);
+    expect(answeredUnseen(done("awaiting_answer"), id, "chat")).toBe(false);
+    unmark();
   });
 });

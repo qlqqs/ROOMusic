@@ -552,6 +552,9 @@ const successContracts: Record<string, Contract> = {
   "steward/conversation-read": { status: 200, decode: decodeMarkedRead },
   "steward/event-history-gap": { status: 200, decode: (input) => decodeRunEvent("history_gap", JSON.stringify(input)) },
   "steward/event-history-compacted": { status: 200, decode: (input) => decodeRunEvent("history_compacted", JSON.stringify(input)) },
+  // 进度：运行开始时间与步数上限的结束事件。
+  "steward/event-run-started": { status: 200, decode: (input) => decodeRunEvent("run_started", JSON.stringify(input)) },
+  "steward/event-step-limit": { status: 200, decode: (input) => decodeRunEvent("done", JSON.stringify(input)) },
   // 运行中插话：入队的响应与四种事件。
   "steward/queue-created": { status: 202, decode: decodeQueued },
   "steward/event-input-queued": { status: 200, decode: (input) => decodeRunEvent("input_queued", JSON.stringify(input)) },

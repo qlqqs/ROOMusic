@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
@@ -128,6 +129,7 @@ func (p RunParams) modelEffort(model string) string {
 type EventType string
 
 const (
+	EventRunStarted       EventType = "run_started"
 	EventInputQueued      EventType = "input_queued"
 	EventInputWithdrawn   EventType = "input_withdrawn"
 	EventInputAccepted    EventType = "input_accepted"
@@ -181,7 +183,8 @@ type RunEnd struct {
 	// StatusCode 是模型端点返回的 HTTP 状态，无响应时为零。
 	StatusCode int `json:"status_code,omitempty"`
 	// Reason 是结束原因。
-	Reason EndReason `json:"reason"`
+	Reason    EndReason `json:"reason"`
+	StepLimit int       `json:"step_limit,omitempty"`
 	// ErrorKind 仅在模型错误时提供。
 	ErrorKind provider.ErrorKind `json:"error_kind,omitempty"`
 	// Message 是模型适配器已脱敏的信息或固定说明。
@@ -239,7 +242,8 @@ type Event struct {
 	Review    *Review             `json:"review,omitempty"`
 	Plan      *Plan               `json:"plan,omitempty"`
 	// Type 是事件类型。
-	Type EventType `json:"type"`
+	Type      EventType  `json:"type"`
+	StartedAt *time.Time `json:"started_at,omitempty"`
 	// Step 是从一开始的模型调用序号。
 	Step int `json:"step,omitempty"`
 	// Text 是文本增量。

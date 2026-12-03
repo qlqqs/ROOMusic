@@ -62,7 +62,8 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
         case "curation_stopped":
           return { tone: "calm", title: "自动整理停下了", detail: "总开关关闭、暂停、开启者变动或今天的用量到了上限，后台在这一步之后停下；条件恢复后会接着处理。" };
         case "step_limit":
-          return { tone: "warning", title: "查询步数用完了，回答还没有完成", detail: "一次回答最多请求模型 24 次。", action: "continue" };
+          // 上限由服务端给出（后台整理可能另有上限），没有时不写这一句。
+          return { tone: "warning", title: "查询步数用完了，回答还没有完成", ...(end.step_limit === undefined ? {} : { detail: `一次回答最多请求模型 ${end.step_limit} 次。` }), action: "continue" };
         case "token_limit":
           return { tone: "warning", title: "用量到了上限，回答还没有完成", detail: "这次回答用掉的 token 到了上限，或者模型一次输出太长。", action: "continue" };
         case "context_limit":
