@@ -1236,3 +1236,25 @@ album_type 列表字段（迁移 0115）、扫描读类型标签、认到版本�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 93: 前端样式收口：层级、圆角、断点与图标按钮
+<!-- trellis-session: v=2 fp=033992c63358a480 -->
+
+**Date**: 2026-12-03
+**Task**: 前端样式收口：层级、圆角、断点与图标按钮
+**Branch**: `main`
+
+### Summary
+
+tokens 增加 --z-* 全局分层与 --radius-tag/xl/pill，全站去掉写死的层级与圆角像素值（6/8/9→7、10/14→12、13/22→胶囊）；随区块宽度变化的排版改容器查询（窄于 640px），视口断点只剩 768/1024/1200；艺人页图标按钮合成 MediaIconButton；DESIGN.md 3.3 与第 4 节记录规则。验证：tsc、eslint、4 个单测文件 25 例、e2e matches/responsive/artist-media-admin/governance 179 例，合入后依赖门禁通过。未推送。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `209b1b51` | refactor(frontend): 层级、圆角与断点收进设计变量 |
+
+### Status
+
+[OK] **Completed**

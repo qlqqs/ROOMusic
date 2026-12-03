@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 92
-- **Last Active**: 2026-12-02
+- **Total Sessions**: 93
+- **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1238 | Active |
+| `journal-2.md` | ~1260 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 93 | 2026-12-03 | 前端样式收口：层级、圆角、断点与图标按钮 | `209b1b51` | `main` |
 | 92 | 2026-12-02 | 搜索框与搜索结果页重做 | `fb455f47` | `main` |
 | 91 | 2026-12-02 | 管理员网页上传音乐（第二版：上传到所选音乐目录） | `1c671545`, `11eb42ab`, `c2e1205b`, `55fe7411`, `947d95af` | `main` |
 | 90 | 2026-12-02 | 成员听歌同步（Last.fm、ListenBrainz）实现并合入 main | `73b67778`, `bcc673a5`, `46f7ad27` | `feat/member-scrobbling` |
