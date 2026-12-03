@@ -165,4 +165,5 @@ O 合入前，插件之间按安装顺序。技术设计见 [design.md](design.m
 
 - 依据：不按格式判断（iTunes 商店卖 AAC，ALAC 多为自转 CD）。Apple Music 下载与 iTunes 购买的 .m4a 普遍带专辑编号 `plID`（即 `collectionId`）。
 - 2026-12-03 只读抽查本机生产：26 张 ALAC 专辑（均为 Apple Music 无损下载）里 25 张带 `plID`；都没有 `sfID`（商店）和 `cnID`（曲目编号）。
+- 《天使之翼》tw、jp、hk 都标 12 首、只给 8 首（缺 3、10–12），us 整张查不到；本地文件就是这 8 首但重编为 01–08，按部分覆盖处理（只补封面与年份）。
 - 按编号查要试商店：`lookup?id=` 在 us 可能为 0（戴爱玲《天使之翼》只在 tw 有），us 返回英文艺人名（Kenshi Yonezu），建议按 tw、jp、us 顺序。商店曲表可能少几首（同一张标 12 首、tw 只给 8 首），按部分覆盖处理。
