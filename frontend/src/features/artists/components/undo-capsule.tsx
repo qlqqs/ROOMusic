@@ -14,7 +14,7 @@ export function UndoCapsule({ pending, onUndo }: { pending: PendingReject; onUnd
   const Icon = pending.field === "image" ? Image : BookOpen;
   return (
     <div className={styles.capsule} role="status">
-      <VisuallyHidden>已标记{what}不对，{REJECT_UNDO_MS / 1000} 秒内可以撤回。</VisuallyHidden>
+      <VisuallyHidden>已将{what}标记为有误，{REJECT_UNDO_MS / 1000} 秒内可以撤销。</VisuallyHidden>
       <Flag size={15} aria-hidden="true" />
       <Icon size={15} aria-hidden="true" />
       <button type="button" className={styles.undo} aria-label={label} onClick={onUndo} {...tip.triggerProps}>

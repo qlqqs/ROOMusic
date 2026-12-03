@@ -91,8 +91,8 @@ export async function openArtistScene(page: Page, data: ArtistSceneData, scene: 
   await expect(page.getByRole("heading", { name: artist.name, exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: `收藏“${artist.name}”`, exact: true })).toBeEnabled();
   if (scene === "detail") return;
-  const actions = { merge: "合并艺人…", split: "拆开…", rename: "修改主名…" };
-  const titles = { merge: "合并艺人", split: "拆开艺人", rename: "修改主名" };
+  const actions = { merge: "合并艺人…", split: "拆分…", rename: "修改主名…" };
+  const titles = { merge: "合并艺人", split: "拆分艺人", rename: "修改主名" };
   // 管理操作在页头“更多”的“管理”分组里（曲目行也各有一个“更多操作”，所以限定在 h1 所在的页头）。
   await artistHeaderMore(page).click();
   await page.getByRole("group", { name: "管理", exact: true }).getByRole("menuitem", { name: actions[scene], exact: true }).click();
@@ -105,9 +105,9 @@ export async function openArtistScene(page: Page, data: ArtistSceneData, scene: 
     await expect(dialog.getByRole("button", { name: "合并", exact: true })).toBeEnabled();
   }
   if (scene === "split") {
-    await dialog.getByRole("button", { name: `拆回 ${source.name}`, exact: true }).click();
+    await dialog.getByRole("button", { name: `拆分回 ${source.name}`, exact: true }).click();
     await dialog.getByRole("button", { name: "预览", exact: true }).click();
-    await expect(dialog.getByRole("button", { name: "拆开", exact: true })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "拆分", exact: true })).toBeEnabled();
   }
 }
 

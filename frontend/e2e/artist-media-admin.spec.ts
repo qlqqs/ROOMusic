@@ -50,15 +50,15 @@ test("管理员从来源弹层查看资料，粘贴链接预览后确认指定�
   await expect(source.getByRole("link", { name: "Wikimedia Commons" })).toBeVisible();
   await expect(source.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
   await expect(source.getByText("合成样本作者")).toBeVisible();
-  await expect(source.getByRole("button", { name: "图片不对" })).toBeVisible();
-  await expect(source.getByRole("button", { name: "指定对应" })).toBeVisible();
+  await expect(source.getByRole("button", { name: "图片有误" })).toBeVisible();
+  await expect(source.getByRole("button", { name: "指定匹配" })).toBeVisible();
   await expect(source.getByRole("button", { name: "更换图片" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(seal).toBeFocused();
 
   const previewRequest = page.waitForRequest(`**${api}/link-preview`);
   await pasteLink(page, externalUrl);
-  const dialog = page.getByRole("dialog", { name: "指定对应" });
+  const dialog = page.getByRole("dialog", { name: "指定匹配" });
   const input = dialog.getByRole("textbox");
   await expect(input).toBeFocused();
   await expect(input).toHaveValue(externalUrl);
@@ -67,12 +67,12 @@ test("管理员从来源弹层查看资料，粘贴链接预览后确认指定�
   expect(request.postDataJSON()).toEqual({ url: externalUrl });
   expect(request.headers()["idempotency-key"]).toBeUndefined();
   await expect(dialog.getByText(preview.name)).toBeVisible();
-  await expect(dialog.getByLabel("名字一致", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("名称一致", { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page, "1440px 指定对应");
   await page.screenshot({ path: resolve(import.meta.dirname, "../../temp/artist-media-shots/admin-1440-link.png"), animations: "disabled" });
 
   const linksRequest = page.waitForRequest(`**${api}/links`);
-  await dialog.getByRole("button", { name: "对应到这位" }).click();
+  await dialog.getByRole("button", { name: "匹配到此艺人" }).click();
   expectWrite(await linksRequest, "PUT", { expected_revision: revision, source: preview.source, external_id: preview.external_id });
   await expect(dialog).toHaveCount(0);
   await seal.click();
@@ -97,16 +97,16 @@ test("图片标记可以撤回，6 秒后才发送标记请求", async ({ page, 
 
   await page.goto(url);
   const seal = page.getByRole("button", { name: /^图片来源：Wikimedia Commons/ });
-  const markWrong = page.getByRole("dialog", { name: "图片来源" }).getByRole("button", { name: "图片不对" });
-  const undo = page.getByRole("status").filter({ hasText: "已标记图片不对，6 秒内可以撤回。" });
+  const markWrong = page.getByRole("dialog", { name: "图片来源" }).getByRole("button", { name: "图片有误" });
+  const undo = page.getByRole("status").filter({ hasText: "已将图片标记为有误，6 秒内可以撤销。" });
   await seal.click();
   await markWrong.click();
   await expect(seal).toHaveCount(0);
-  await expect(undo.getByRole("button", { name: "撤回" })).toBeVisible();
+  await expect(undo.getByRole("button", { name: "撤销" })).toBeVisible();
   await expectNoHorizontalOverflow(page, "390px 撤回胶囊");
   await page.screenshot({ path: resolve(import.meta.dirname, "../../temp/artist-media-shots/admin-390-undo.png"), animations: "disabled" });
   expect(requests).toHaveLength(0);
-  await undo.getByRole("button", { name: "撤回" }).click();
+  await undo.getByRole("button", { name: "撤销" }).click();
   await expect(seal).toBeVisible();
   await expect(undo).toHaveCount(0);
   await page.clock.fastForward(6000);
@@ -114,7 +114,7 @@ test("图片标记可以撤回，6 秒后才发送标记请求", async ({ page, 
 
   await seal.click();
   await markWrong.click();
-  await expect(undo.getByRole("button", { name: "撤回" })).toBeVisible();
+  await expect(undo.getByRole("button", { name: "撤销" })).toBeVisible();
   await page.clock.fastForward(5000);
   expect(requests).toHaveLength(0);
   await page.clock.fastForward(1000);
@@ -124,7 +124,7 @@ test("图片标记可以撤回，6 秒后才发送标记请求", async ({ page, 
   expectWrite(request, "POST", { expected_revision: revision, field: "image" });
   await expect(undo).toHaveCount(0);
   await expect(seal).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "指定对应" })).toHaveCSS("border-top-style", "dashed");
+  await expect(page.getByRole("button", { name: "指定匹配" })).toHaveCSS("border-top-style", "dashed");
 });
 
 test("管理员保存简介并上传图片，刷新后显示人工来源", async ({ page, backend }) => {
@@ -196,9 +196,9 @@ test("普通成员能查看来源，弹层和页头均无资料写入入口", as
   await expect(bio.getByRole("button")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  await expect(page.getByRole("button", { name: /图片不对|指定对应|更换图片|上传图片|简介不对|编辑简介|写简介/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /图片有误|指定匹配|更换图片|上传图片|简介有误|编辑简介|添加简介/ })).toHaveCount(0);
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
   await pasteLink(page, "https://www.wikidata.org/wiki/Q42");
-  await expect(page.getByRole("dialog", { name: "指定对应" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "指定匹配" })).toHaveCount(0);
   expect(writes).toEqual([]);
 });

@@ -71,7 +71,7 @@ it("管理员原地编辑，Esc 取消，Ctrl+Enter 保存去除首尾空白的�
   const user = userEvent.setup();
   const media = artistMediaControls();
   render(<ArtistBio bio={artistBio} media={media} />);
-  expect(screen.getByRole("button", { name: "简介不对" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "简介有误" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "编辑简介" }));
   const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "简介" });
   expect(editor.value).toBe(artistBio.text);
@@ -115,10 +115,10 @@ it("没有简介时，只有管理员能打开空白的简介编辑器", async (
   const user = userEvent.setup();
   const { rerender } = render(<ArtistBio bio={null} media={null} />);
   expect(screen.queryByRole("region", { name: "艺人简介" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "写简介" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "添加简介" })).toBeNull();
 
   rerender(<ArtistBio bio={null} media={artistMediaControls()} />);
-  await user.click(screen.getByRole("button", { name: "写简介" }));
+  await user.click(screen.getByRole("button", { name: "添加简介" }));
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "简介" }).value).toBe("");
   expect(screen.getByText("0 / 4000")).toBeTruthy();
 });

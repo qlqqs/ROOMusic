@@ -136,7 +136,7 @@ describe("useArtistMedia", () => {
 
     act(() => result.current.reject("image"));
     await advance(6000);
-    expect(result.current.error).toBe("艺人刚被修改过，页面已刷新，请再试一次。");
+    expect(result.current.error).toBe("艺人已被修改，页面已刷新，请重试。");
     expect(result.current.hidden.image).toBe(true);
     expect(refresh).toHaveBeenCalledOnce();
 
@@ -147,7 +147,7 @@ describe("useArtistMedia", () => {
 
   it.each([
     [new File(["合成文本"], "test.txt", { type: "text/plain" }), "请选择 JPEG、PNG 或 WebP 图片。"],
-    [new File([new Uint8Array(16 * 1024 * 1024 + 1)], "large.png", { type: "image/png" }), "图片太大了：请选择 16 MB 以内的图片。"],
+    [new File([new Uint8Array(16 * 1024 * 1024 + 1)], "large.png", { type: "image/png" }), "图片过大，请选择 16 MB 以内的图片。"],
   ])("上传前拦截不合规图片并给出原因 %#", (file, message) => {
     const { result } = setup();
     const open = vi.spyOn(XMLHttpRequest.prototype, "open");

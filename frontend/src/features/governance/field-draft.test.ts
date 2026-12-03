@@ -54,7 +54,7 @@ describe("fieldError", () => {
   });
 
   it("自定义的文本去掉空白后不能为空，并提示用“留空”清空", () => {
-    expect(fieldError("label", { mode: "custom", text: "  \t ", list: [] })).toBe("请输入内容；要清空这个字段，请选择“留空”。");
+    expect(fieldError("label", { mode: "custom", text: "  \t ", list: [] })).toBe("请输入内容；如需清空此字段，请选择“留空”。");
     expect(fieldError("title", { mode: "custom", text: "", list: [] })).toBe("标题不能为空。");
     expect(fieldError("genre", { mode: "custom", text: " 古典 ", list: [] })).toBeNull();
   });
@@ -76,9 +76,9 @@ describe("fieldError", () => {
   it("拒绝控制字符；文本不超过 4096 字节（中文按字节计），超限提示内容太长", () => {
     expect(fieldError("genre", { mode: "custom", text: "a\u0007b", list: [] })).toBe("含有不允许的字符。");
     expect(fieldError("genre", { mode: "custom", text: "x".repeat(4096), list: [] })).toBeNull();
-    expect(fieldError("genre", { mode: "custom", text: "x".repeat(4097), list: [] })).toBe("内容太长了。");
+    expect(fieldError("genre", { mode: "custom", text: "x".repeat(4097), list: [] })).toBe("内容过长。");
     expect(fieldError("genre", { mode: "custom", text: "古".repeat(1365), list: [] })).toBeNull(); // 4095 字节
-    expect(fieldError("genre", { mode: "custom", text: "古".repeat(1366), list: [] })).toBe("内容太长了。"); // 4098 字节
+    expect(fieldError("genre", { mode: "custom", text: "古".repeat(1366), list: [] })).toBe("内容过长。"); // 4098 字节
   });
 });
 

@@ -181,11 +181,11 @@ function MissingTracksSection({ missing, renderReviewAction }: { missing: Missin
 
 /** 查询方式的说法（后端原始值，认不出的原样显示）。 */
 const matchMethods: Readonly<Record<string, string>> = {
-  search: "按专辑名与艺人搜索",
+  search: "按专辑名与艺人",
   barcode: "按条码",
   catalog_number: "按目录号",
   disc_id: "按光盘编号",
-  tag_id: "按标签里的编号",
+  tag_id: "按标签中的编号",
   isrc: "按 ISRC",
   acoustid: "按声纹",
 };
@@ -205,7 +205,7 @@ function UnidentifiedSection({ issue, renderReviewAction, renderRecoveryAction }
         </span>
       </div>
       <p className={styles.explain}>
-        {method === null ? "程序" : `程序${method}查询过，`}无法根据本地信息识别此专辑。请补充目录号、条码等本地线索后重新查询，或交给管家查证后指定外部编号；不需要外部信息时请标记为已核对。
+        {method === null ? "" : `已${method}查询，`}无法根据本地信息识别此专辑。请补充目录号、条码等本地线索后重新查询，或交给管家查证后指定外部编号；不需要外部信息时请标记为已核对。
       </p>
       <ReviewState status={issue.status} review={issue.review} staleText="核对后识别结论已更改" />
     </section>

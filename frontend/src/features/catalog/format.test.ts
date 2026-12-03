@@ -184,7 +184,7 @@ describe("fieldLayerOf", () => {
   it("来源标记的文字：外部层写来源名，扫描值不加标记", () => {
     expect(fieldLayerLabel({ layer: "manual" })).toBe("人工修改");
     expect(fieldLayerLabel({ layer: "external", source: "musicbrainz" })).toBe("来自 MusicBrainz");
-    expect(fieldLayerLabel({ layer: "external", source: "" })).toBe("来自 外部资料");
+    expect(fieldLayerLabel({ layer: "external", source: "" })).toBe("来自 外部信息");
     expect(fieldLayerLabel({ layer: "model" })).toBe("模型修正");
     expect(fieldLayerLabel({ layer: "program" })).toBe("程序推断");
     expect(fieldLayerLabel({ layer: "scan" })).toBeUndefined();

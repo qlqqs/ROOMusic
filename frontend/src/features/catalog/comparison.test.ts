@@ -45,7 +45,7 @@ describe("音频格式的显示", () => {
 
 describe("版本名", () => {
   it("版本 N 与版本导航一致，从 1 起", () => {
-    expect([0, 1, 9].map(versionLabel)).toEqual(["版本 1", "版本 2", "版本 10"]);
+    expect([0, 1, 9].map(versionLabel)).toEqual(["发行 1", "发行 2", "发行 10"]);
   });
 });
 

@@ -9,7 +9,7 @@ describe("issueCountsText", () => {
     expect(issueCountsText(counts(0, 1, 0))).toBe("归组冲突");
     expect(issueCountsText(counts(1, 0, 0))).toBe("1 个字段");
     expect(issueCountsText(counts(0, 0, 0))).toBe("");
-    expect(issueCountsText({ ...counts(0, 0, 0), unidentified: 1, correction_shelved: 1 })).toBe("识别不了 · 修正搁置");
+    expect(issueCountsText({ ...counts(0, 0, 0), unidentified: 1, correction_shelved: 1 })).toBe("无法识别 · 修正搁置");
   });
 });
 

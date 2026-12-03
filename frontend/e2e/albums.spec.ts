@@ -182,14 +182,14 @@ test.describe("专辑列表", () => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.groups = [];
     await page.goto("/albums");
-    await expect(page.getByText(/资料库里还没有专辑。添加音乐目录并扫描后就会出现。/)).toBeVisible();
+    await expect(page.getByText(/曲库中还没有专辑。添加音乐目录并扫描后，专辑会出现在这里。/)).toBeVisible();
     await page.getByRole("link", { name: "前往曲库" }).click();
     await expect(heading(page, "曲库")).toBeVisible();
 
     const memberPage = await page.context().newPage();
     mock.session = "listener";
     await memberPage.goto("/albums");
-    await expect(memberPage.getByText("资料库里还没有专辑。", { exact: true })).toBeVisible();
+    await expect(memberPage.getByText("曲库中还没有专辑。", { exact: true })).toBeVisible();
     await expect(memberPage.getByRole("link", { name: "前往曲库" })).toHaveCount(0);
   });
 
@@ -206,7 +206,7 @@ test.describe("专辑列表", () => {
 /** 详情页的曲目行（曲目列表是页面里唯一的 ol）。 */
 const trackRows = (page: Page) => page.locator("ol > li");
 const evidenceSummary = (page: Page) => page.locator("summary", { hasText: "取值来历" });
-const evidenceComparison = (page: Page) => page.getByRole("list", { name: "和外部资料不同的字段" });
+const evidenceComparison = (page: Page) => page.getByRole("list", { name: "与外部信息不同的字段" });
 const albumArtistSource = (page: Page) => page.getByRole("button", { name: "专辑艺人的出处" });
 const albumArtistEvidence = (page: Page) => page.getByRole("dialog", { name: "专辑艺人的出处" });
 const coverImage = (page: Page, title: string) => page.getByRole("img", { name: `《${title}》封面` });
@@ -227,8 +227,8 @@ test.describe("专辑详情", () => {
     await expect(trackRows(page)).toHaveCount(3);
     await expect(page.getByRole("region", { name: "发行信息" }).getByText("Sample Label")).toBeVisible();
     await expect(page.getByRole("list", { name: "概况" }).getByText("6 分钟")).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "版本" })).toHaveCount(0);
-    await expect(page.getByText(/个版本/)).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "发行" })).toHaveCount(0);
+    await expect(page.getByText(/个发行/)).toHaveCount(0);
     // 管理员接口只对管理员开放，成员的页面从不请求。
     expect(mock.callsTo("GET", /\/evidence$/)).toHaveLength(0);
   });
@@ -240,27 +240,27 @@ test.describe("专辑详情", () => {
     const versions = seedVersions(mock, group);
     await page.goto(`/albums/${group.id}`);
 
-    const nav = page.getByRole("navigation", { name: "版本" });
+    const nav = page.getByRole("navigation", { name: "发行" });
     await expect(nav.getByRole("link")).toHaveCount(3);
-    await expect(nav.getByRole("link", { name: /^版本 1 / })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^发行 1 / })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("list", { name: "概况" })).toContainText("曲目：12 首");
 
-    await nav.getByRole("link", { name: /^版本 2 / }).click();
+    await nav.getByRole("link", { name: /^发行 2 / }).click();
     await expect(page).toHaveURL(new RegExp(`/albums/${group.id}\\?release=${versions[1]?.id}$`));
-    await expect(nav.getByRole("link", { name: /^版本 2 / })).toHaveAttribute("aria-current", "page");
-    await expect(nav.getByRole("link", { name: /^版本 1 / })).not.toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^发行 2 / })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^发行 1 / })).not.toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("list", { name: "概况" })).toContainText("曲目：13 首");
     await expect(trackRows(page)).toHaveCount(13);
     // 焦点留在被点击的链接上：只改查询参数的导航不把焦点抢回主内容区。
-    await expect(nav.getByRole("link", { name: /^版本 2 / })).toBeFocused();
+    await expect(nav.getByRole("link", { name: /^发行 2 / })).toBeFocused();
 
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/albums/${group.id}$`));
-    await expect(nav.getByRole("link", { name: /^版本 1 / })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^发行 1 / })).toHaveAttribute("aria-current", "page");
     await expect(trackRows(page)).toHaveCount(12);
     await page.goForward();
     await page.reload();
-    await expect(nav.getByRole("link", { name: /^版本 2 / })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^发行 2 / })).toHaveAttribute("aria-current", "page");
     await expect(trackRows(page)).toHaveCount(13);
     // 组详情读一次，切换版本只读各版本自己的详情。
     expect(mock.callsTo("GET", /\/release-groups\/[^/]+$/)).toHaveLength(2); // 首次加载与刷新各一次
@@ -275,7 +275,7 @@ test.describe("专辑详情", () => {
     await expect(cards(page)).toHaveCount(1);
     await page.goto(`/albums/${group.id}?release=00000000-0000-4000-8000-0000000000ff`);
     await expect(page).toHaveURL(new RegExp(`/albums/${group.id}$`));
-    await expect(page.getByRole("navigation", { name: "版本" }).getByRole("link", { name: /^版本 1 / })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("navigation", { name: "发行" }).getByRole("link", { name: /^发行 1 / })).toHaveAttribute("aria-current", "page");
     // 如果规范化新增了历史项，后退会先回到带 release 的地址。
     await page.goBack();
     await expect(page).toHaveURL(/\/albums$/);
@@ -366,13 +366,13 @@ test.describe("专辑详情", () => {
     mock.hiddenReleases.add(versions[1]?.id ?? "");
     await page.goto(`/albums/${group.id}?release=${versions[1]?.id}`);
 
-    await expect(page.getByText("这个版本已经找不到了")).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "版本" })).toBeVisible();
+    await expect(page.getByText("此发行已不存在")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "发行" })).toBeVisible();
     await expect(trackRows(page)).toHaveCount(0);
-    await page.getByRole("link", { name: "查看代表版本" }).click();
+    await page.getByRole("link", { name: "查看代表发行" }).click();
     await expect(page).toHaveURL(new RegExp(`/albums/${group.id}$`));
     await expect(trackRows(page)).toHaveCount(12);
-    await expect(page.getByText("这个版本已经找不到了")).toHaveCount(0);
+    await expect(page.getByText("此发行已不存在")).toHaveCount(0);
   });
 
   test("专辑不存在：组 ID 不是 UUID 时不发请求，服务器没有这个组时同样提示", async ({ page, backend }) => {

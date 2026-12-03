@@ -5,11 +5,11 @@ const none: Parameters<typeof holdsText>[0] = { corrections: [], album: false, d
 
 describe("holdsText", () => {
   it("按固定的顺序写出留着的修改，没有的类别不写", () => {
-    expect(holdsText({ ...none, corrections: ["title", "genre", "label"], album: true, default: true, reviews: ["grouping"] })).toBe("修正 3 项 · 专辑 · 默认版本 · 核对 1 项");
-    expect(holdsText({ ...none, track_corrections: 2, links: 1, suppressions: 3, reviews: ["uncertain:title"], field_reviews: 1 })).toBe("曲目修正 2 项 · 外部对应 1 项 · 不再提出 3 项 · 核对 1 项");
+    expect(holdsText({ ...none, corrections: ["title", "genre", "label"], album: true, default: true, reviews: ["grouping"] })).toBe("修正 3 项 · 专辑 · 默认发行 · 核对 1 项");
+    expect(holdsText({ ...none, track_corrections: 2, links: 1, suppressions: 3, reviews: ["uncertain:title"], field_reviews: 1 })).toBe("曲目修正 2 项 · 外部匹配 1 项 · 已忽略 3 项 · 核对 1 项");
     expect(holdsText({ ...none, corrections: ["year"] })).toBe("修正 1 项");
     expect(holdsText({ ...none, album: true })).toBe("专辑");
-    expect(holdsText({ ...none, default: true, reviews: ["source_type", "media_type"] })).toBe("默认版本 · 核对 2 项");
+    expect(holdsText({ ...none, default: true, reviews: ["source_type", "media_type"] })).toBe("默认发行 · 核对 2 项");
     expect(holdsText(none)).toBe("");
   });
 });

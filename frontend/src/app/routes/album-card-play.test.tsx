@@ -74,7 +74,7 @@ describe("专辑卡片的播放键", () => {
     const { catalog, group, player, button } = await setup();
     catalog.releases.set(group.representative.id, releaseDetailOf(group.representative, { media: mediaOf(group.representative, () => ({ source_kind: "m4a", codec: "alac" })) }));
     await userEvent.click(button());
-    expect((await screen.findByText("这张专辑没有能播放的曲目。")).className).toBe(styles.notice);
+    expect((await screen.findByText("此专辑没有可播放的曲目。")).className).toBe(styles.notice);
     expect(player.engine.getSnapshot().queue.entries).toHaveLength(0);
   });
 
@@ -82,11 +82,11 @@ describe("专辑卡片的播放键", () => {
     const { catalog, player, button } = await setup();
     catalog.releaseFailure = jsonResponse(503, { error: { code: "database_unavailable", message: "数据库暂时不可用。", request_id: "req-1" } });
     await userEvent.click(button());
-    expect(await screen.findByText("没能读取这张专辑，请重试。")).toBeTruthy();
+    expect(await screen.findByText("无法加载此专辑，请重试。")).toBeTruthy();
     expect(player.engine.getSnapshot().queue.entries).toHaveLength(0);
     catalog.releaseFailure = null;
     await userEvent.click(button());
     await player.queued(3);
-    await waitFor(() => expect(screen.queryByText("没能读取这张专辑，请重试。")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("无法加载此专辑，请重试。")).toBeNull());
   });
 });

@@ -54,7 +54,7 @@ describe("AlbumGridSkeleton", () => {
     { label: "指定零张", count: 0, expected: 0 },
   ])("$label：按数量渲染占位，只向读屏提供加载说明", ({ count, expected }) => {
     render(count === undefined ? <AlbumGridSkeleton /> : <AlbumGridSkeleton count={count} />);
-    expect(screen.getByRole("status").textContent).toBe("正在加载专辑");
+    expect(screen.getByRole("status").textContent).toBe("正在加载专辑…");
     const list = screen.getByRole("list", { hidden: true });
     expect(list.getAttribute("aria-hidden")).toBe("true");
     expect(within(list).queryAllByRole("listitem", { hidden: true })).toHaveLength(expected);

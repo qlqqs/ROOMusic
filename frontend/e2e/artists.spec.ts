@@ -25,7 +25,7 @@ test("艺人稳定性：纯键盘从导航浏览首字母分组、排序、角�
   await expect(page).toHaveURL(/initial=D/);
   await expect(page.getByRole("link", { name: seed.artist.name, exact: true })).toBeVisible();
   // 排序菜单：Enter 打开，下箭头到“按专辑数”，Enter 选中。
-  const sort = page.getByRole("button", { name: "排序：按名字", exact: true });
+  const sort = page.getByRole("button", { name: "排序：按名称", exact: true });
   await artistTabTo(page, sort);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu", { name: "排序" })).toBeVisible();
@@ -67,7 +67,7 @@ test("普通成员没有艺人管理入口，候选页不请求管理接口", as
   const seed = seedArtistsE2E(mock);
   await page.goto(`/artists/${seed.artist.id}`);
   await expect(page.getByRole("heading", { name: seed.artist.name, exact: true, level: 1 })).toBeVisible();
-  for (const name of ["合并艺人…", "拆开…", "修改主名…"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  for (const name of ["合并艺人…", "拆分…", "修改主名…"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "重复艺人", exact: true })).toHaveCount(0);
   await page.goto("/artist-candidates");
   await expect(page.getByRole("heading", { name: "需要管理员权限", exact: true })).toBeVisible();
@@ -83,10 +83,10 @@ for (const path of ["/artists", "detail", "/me/favorites?tab=artists", "/artist-
     const seed = seedArtistsE2E(mock, { favorite: true });
     seed.data.state = "preparing";
     await page.goto(path === "detail" ? `/artists/${seed.artist.id}` : path);
-    const hint = page.getByText(path === "/me/favorites?tab=artists" ? "艺人信息正在整理，请稍后重试。" : "艺人信息正在整理，请稍后再试。", { exact: true });
+    const hint = page.getByText("艺人信息正在整理，请稍后重试。", { exact: true });
     await expect(hint).toBeVisible();
     await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "艺人", exact: true })).toBeVisible();
-    await expect(page.getByText("资料库里还没有艺人。", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("曲库中还没有艺人。", { exact: true })).toHaveCount(0);
     seed.data.state = "ready";
     seed.data.epoch += 1;
     await page.clock.fastForward(3_100);
@@ -113,7 +113,7 @@ test("艺人 unavailable 隐藏入口；preparing 的专辑署名是纯文字，
   await expect(page.getByRole("heading", { name: group.representative.title, exact: true, level: 1 })).toBeVisible();
   await expect(page.locator("#main").getByText(seed.artist.name, { exact: true }).first()).toBeVisible();
   await expect(page.locator(`#main a[href="/artists/${seed.artist.id}"]`)).toHaveCount(0);
-  await expect(page.getByText("艺人信息正在整理，请稍后再试。", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("艺人信息正在整理，请稍后重试。", { exact: true })).toHaveCount(0);
   seed.data.state = "ready";
   seed.data.epoch += 1;
   await page.clock.fastForward(3_100);

@@ -100,11 +100,11 @@ test("问题页列出同一目录拆出的版本；在页面上核对归组冲�
   await expect(grouping.getByRole("link", { name: albumC })).toBeVisible();
   await expect(section(page, /^缺失的曲目/).getByText("issues/split/a2.wav")).toBeVisible();
 
-  await grouping.getByRole("button", { name: "确实是几个版本：归组冲突" }).click();
-  await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
-  await section(page, /^缺失的曲目/).getByRole("button", { name: "不需要了：缺失曲目" }).click();
-  await expect(page.getByText(/已把“缺失曲目”标记为已核对/)).toBeVisible();
-  await expect(detail(page).getByText("这个版本已经没有待处理的问题。")).toBeVisible();
+  await grouping.getByRole("button", { name: "确实是几个发行：归组冲突" }).click();
+  await expect(page.getByText(/已将“归组冲突”标记为已核对/)).toBeVisible();
+  await section(page, /^缺失的曲目/).getByRole("button", { name: "不再需要：缺失曲目" }).click();
+  await expect(page.getByText(/已将“缺失曲目”标记为已核对/)).toBeVisible();
+  await expect(detail(page).getByText("此发行已没有待处理的问题。")).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(0);
 
   // 专辑列表的“只看需要关注”不再列出 A（B 与 C 的归组冲突还在）。
@@ -131,16 +131,16 @@ test("原样重扫之后核对保持，扫描不改核对与操作记录；A 多
   expect(await operationTotal(page.request)).toBe(records);
 
   await page.goto(`/issues?release=${splitA.releaseId}`);
-  await expect(section(page, /^同一目录的归组冲突$/).getByText("核对之后涉及的文件变了")).toBeVisible();
-  await section(page, /^同一目录的归组冲突$/).getByRole("button", { name: "按现在的情况重新核对：归组冲突" }).click();
-  await expect(page.getByText(/已把“归组冲突”标记为已核对/)).toBeVisible();
+  await expect(section(page, /^同一目录的归组冲突$/).getByText("核对后涉及的文件已更改")).toBeVisible();
+  await section(page, /^同一目录的归组冲突$/).getByRole("button", { name: "按当前情况重新核对：归组冲突" }).click();
+  await expect(page.getByText(/已将“归组冲突”标记为已核对/)).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(0);
 });
 
 test("取消核对之后重新计入；在专辑的“修改记录”里撤销这次取消，核对回来；更早的核对之后又有修改，不能撤销", async ({ page }) => {
   await page.goto(`/issues?release=${splitA.releaseId}`);
   await section(page, /^缺失的曲目/).getByRole("button", { name: "取消核对：缺失曲目" }).click();
-  await expect(page.getByText("已取消“缺失曲目”的核对。")).toBeVisible();
+  await expect(page.getByText("已取消“缺失曲目”的核对")).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(1);
 
   await page.goto(`/albums/${splitA.groupId}`);
@@ -150,10 +150,10 @@ test("取消核对之后重新计入；在专辑的“修改记录”里撤销�
   await latest.getByRole("button", { name: /^核对问题/ }).click();
   await expect(latest.getByText("缺失曲目（1 首）：取消核对", { exact: true })).toBeVisible();
   await latest.getByRole("button", { name: /^撤销/ }).click();
-  const confirm = page.getByRole("dialog", { name: "撤销这次核对？" });
+  const confirm = page.getByRole("dialog", { name: "撤销此次核对？" });
   await expect(confirm.getByText("缺失曲目（1 首）：标记为已核对", { exact: true })).toBeVisible();
   await confirm.getByRole("button", { name: "撤销" }).click();
-  await expect(page.getByText("已撤销这次核对，问题恢复到之前的状态。")).toBeVisible();
+  await expect(page.getByText("已撤销此次核对，问题已恢复为之前的状态")).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(0);
 
   const records = decodeOperationPage(await body(await page.request.get(`/api/v1/operations?release_id=${splitA.releaseId}`)));

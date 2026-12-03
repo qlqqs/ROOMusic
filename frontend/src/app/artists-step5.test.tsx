@@ -39,7 +39,7 @@ describe("艺人浏览与详情（⑤）", () => {
     data.state = "preparing";
     const { runtime } = renderApp({ path: `/artists/${id}` });
     runtime.queryClient.setDefaultOptions({ queries: { retry: false } });
-    expect(await screen.findByText("艺人信息正在整理，请稍后再试。")).toBeTruthy();
+    expect(await screen.findByText("艺人信息正在整理，请稍后重试。")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "艺人不存在" })).toBeNull();
     expect(screen.queryByRole("button", { name: "播放全部" })).toBeNull();
   });
@@ -168,8 +168,8 @@ describe("艺人浏览与详情（⑤）", () => {
     await screen.findByRole("heading", { name: "艺人", level: 1 });
     expect(api.requestsTo("GET", "/api/v1/artists")).toHaveLength(0);
     await act(async () => gate.resolve());
-    expect(await screen.findByText("艺人信息正在整理，请稍后再试。")).toBeTruthy();
-    expect(screen.queryByText("资料库里还没有艺人。")).toBeNull();
+    expect(await screen.findByText("艺人信息正在整理，请稍后重试。")).toBeTruthy();
+    expect(screen.queryByText("曲库中还没有艺人。")).toBeNull();
   });
 
   it("旧身份详情用 replace 导航现在的身份，丢弃旧身份分页", async () => {
@@ -206,7 +206,7 @@ describe("艺人浏览与详情（⑤）", () => {
     const card = await within(await screen.findByRole("region", { name: "专辑" })).findByRole("link", { name: /海边夜曲/ });
     expect(card.getAttribute("href")).toContain(`release=${artistTestId(300)}`);
     expect(within(card).queryByRole("link")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "还有 31 个" }));
+    await userEvent.click(screen.getByRole("button", { name: "另有 31 个" }));
     const dialog = within(await screen.findByRole("dialog"));
     await dialog.findByText("别名50");
     expect(dialog.getByText("主名")).toBeTruthy();

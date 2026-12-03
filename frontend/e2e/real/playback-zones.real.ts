@@ -147,7 +147,7 @@ async function startFromAlbum(page: Page, item: ReturnType<typeof trackNamed>) {
   const row = page.locator("ol > li").filter({ has: page.getByText(item.track.title, { exact: true }) });
   // 序号位的播放按钮在悬停或聚焦这一行时才显现，先悬停，不被序号层挡住。
   await row.hover();
-  await row.getByRole("button", { name: "从这首开始播放", exact: true }).click();
+  await row.getByRole("button", { name: "从此曲目开始播放", exact: true }).click();
 }
 
 /** 真实鼠标操作原生进度条，不写 DOM value、不调用内部 controller。 */
@@ -215,7 +215,7 @@ test("同一浏览器两个标签页只有一个出声，关闭出声页后另�
     const row = page.locator("ol > li").filter({ has: page.getByText(track.title, { exact: true }) });
     // 序号位的播放键悬停才出现（平时盖着曲目号）：先悬停这一行。
     await row.hover();
-    await row.getByRole("button", { name: "从这首开始播放", exact: true }).click();
+    await row.getByRole("button", { name: "从此曲目开始播放", exact: true }).click();
     await expect.poll(async () => (await sounding(page))[0]?.seconds ?? 0).toBeGreaterThan(1);
     await expect(bar(other).getByRole("button", { name: "暂停", exact: true })).toBeVisible();
     expect((await sounding(page)).length + (await sounding(other)).length).toBe(1);

@@ -102,10 +102,10 @@ test("页面上修改标题：重新扫描之后仍是修正值而扫描值随�
   await expect(row.getByText(`标题：${alpha.album} → ${corrected}`, { exact: true })).toBeVisible();
   await expect(row.getByText(admin.username, { exact: true })).toBeVisible();
   await row.getByRole("button", { name: /^撤销/ }).click();
-  const confirm = page.getByRole("dialog", { name: "撤销这次修改？" });
+  const confirm = page.getByRole("dialog", { name: "撤销此次修改？" });
   await expect(confirm.getByText(`标题：${corrected} → ${alpha.album}（恢复为扫描值）`)).toBeVisible();
   await confirm.getByRole("button", { name: "撤销" }).click();
-  await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+  await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
 
   // 撤销恢复的是“没有修正”这个状态，所以回到现在的扫描值（文件更新后的标签），而不是修改之前那一刻的旧值。
   expect(await titleField(page.request, alphaAlbum.releaseId)).toMatchObject({ scan_value: remastered, correction: null, effective_value: remastered });
@@ -120,16 +120,16 @@ test("把两张合成专辑归到一起：一个组两个版本，重新扫描�
   await page.goto(`/albums/${alphaAlbum.groupId}`);
   await expect(level1(page, remastered)).toBeVisible();
   await chooseAlbumAction(page, "归入其他专辑…");
-  const dialog = page.getByRole("dialog", { name: "把这个版本归入其他专辑" });
+  const dialog = page.getByRole("dialog", { name: "将此发行归入其他专辑" });
   await dialog.getByRole("textbox", { name: "搜索专辑" }).fill(beta.album);
   await dialog.getByRole("textbox", { name: "搜索专辑" }).press("Enter");
   await dialog.getByRole("radio", { name: new RegExp(beta.album) }).check();
-  await dialog.getByRole("button", { name: "归入这张专辑" }).click();
+  await dialog.getByRole("button", { name: "归入此专辑" }).click();
   await expect(dialog).toBeHidden();
 
   // 页面跟到目标专辑并选中被归入的版本；一个组两个版本，原来的组不再出现在目录里。
   await expect(page).toHaveURL(new RegExp(`/albums/${betaAlbum.groupId}`));
-  await expect(page.getByRole("navigation", { name: "版本" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "发行" })).toBeVisible();
   const members = async () => decodeReleaseGroupDetail(await body(await page.request.get(`/api/v1/release-groups/${betaAlbum.groupId}`)));
   expect((await members()).releases.map((release) => release.id).sort()).toEqual([alphaAlbum.releaseId, betaAlbum.releaseId].sort());
   expect((await catalog(page.request)).some((item) => item.groupId === alphaAlbum.groupId)).toBe(false);
@@ -147,12 +147,12 @@ test("把两张合成专辑归到一起：一个组两个版本，重新扫描�
   await expect(history.getByText("调整归组", { exact: true })).toBeVisible();
   await expect(history.getByRole("button", { name: /^撤销：/, disabled: false })).toHaveCount(1);
   await history.getByRole("button", { name: "撤销：调整归组", exact: true }).click();
-  const confirm = page.getByRole("dialog", { name: "撤销这次归组调整？" });
+  const confirm = page.getByRole("dialog", { name: "撤销此次归组调整？" });
   await expect(confirm.getByText(`从《${beta.album}》移回《${remastered}》`)).toBeVisible();
   await confirm.getByRole("button", { name: "撤销" }).click();
   await expect(page).toHaveURL(new RegExp(`/albums/${alphaAlbum.groupId}$`));
-  await expect(page.getByText("已撤销这次归组调整，这个版本回到了原来的专辑。")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "版本" })).toHaveCount(0);
+  await expect(page.getByText("已撤销此次归组调整，此发行已回到原专辑")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "发行" })).toHaveCount(0);
   expect((await members()).release_count).toBe(1);
   expect((await catalog(page.request)).some((item) => item.groupId === alphaAlbum.groupId && item.release.id === alphaAlbum.releaseId)).toBe(true);
 });

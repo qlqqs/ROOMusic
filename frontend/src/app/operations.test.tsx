@@ -115,7 +115,7 @@ describe("操作记录页：列表", () => {
     expect(within(joined).getByText("已撤销")).toBeTruthy();
     expect(within(joined).getByText("从《Sample Symphonies (corrected)》移到《Beta Quartets》")).toBeTruthy();
     expect(within(title).getByText("标题：Sample Symphonies → Sample Symphonies (corrected)")).toBeTruthy();
-    expect(within(title).getByText("之后又有修改")).toBeTruthy();
+    expect(within(title).getByText("之后已有修改")).toBeTruthy();
 
     // 整张表只有一个“撤销”按钮，它的可访问名称带上时间与类型，读屏的按钮列表里能分辨。
     expect(screen.getAllByRole("button", { name: /^撤销/ })).toHaveLength(1);
@@ -191,7 +191,7 @@ describe("操作记录页：列表", () => {
     const table = await screen.findByRole("table", { name: "操作记录" });
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     expect(api.requestsTo("GET", "/api/v1/operations")[0]?.path).toContain(`release_id=${releaseOf(albumC())}`);
-    expect(screen.getByRole("heading", { level: 2, name: "这个版本的记录" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "此发行的记录" })).toBeTruthy();
 
     await user.click(screen.getByRole("link", { name: "查看全部记录" }));
     await waitFor(() => expect(history.location.search).toBe(""));
@@ -203,7 +203,7 @@ describe("操作记录页：列表", () => {
     const { api, governance } = setup();
     correct(governance, releaseOf(albumC()), 1, "genre", "Sonata");
     const first = renderApp({ path: `/settings/operations?release=${releaseOf(albumA())}` });
-    expect(await screen.findByText("这个版本还没有操作记录。")).toBeTruthy();
+    expect(await screen.findByText("此发行还没有操作记录。")).toBeTruthy();
     first.view.unmount();
 
     renderApp({ path: "/settings/operations?release=not-a-uuid" });
@@ -250,7 +250,7 @@ describe("操作记录页：撤销", () => {
   const openRevert = async (user: ReturnType<typeof userEvent.setup>) => {
     const table = await screen.findByRole("table", { name: "操作记录" });
     await user.click(within(table).getByRole("button", { name: /^撤销/ }));
-    return screen.findByRole("dialog", { name: "撤销这次修改？" });
+    return screen.findByRole("dialog", { name: "撤销此次修改？" });
   };
 
   it("确认对话框写明会改回什么；确认后发出撤销请求（带幂等键、没有请求体），提示成功，列表显示新记录与“已撤销”", async () => {
@@ -261,9 +261,9 @@ describe("操作记录页：撤销", () => {
     const dialog = await openRevert(user);
     // 初始焦点在“取消”上，避免回车直接确认；写明谁在何时做的什么、会改回什么，以及撤销本身的性质。
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "取消" }));
-    expect(within(dialog).getByText(/撤销 curator 在 .+ 做的“修改发行信息”。《Gamma Sonatas》会改回：/)).toBeTruthy();
+    expect(within(dialog).getByText(/撤销 curator 在 .+ 执行的“修改发行信息”。《Gamma Sonatas》会改回：/)).toBeTruthy();
     expect(within(dialog).getByText(/^流派：Sonata → .+（恢复为扫描值）$/)).toBeTruthy();
-    expect(within(dialog).getByText("撤销之后不能再撤销，需要时可以重新修改。")).toBeTruthy();
+    expect(within(dialog).getByText("撤销后无法再次撤销，需要时可以重新修改。")).toBeTruthy();
 
     const target = governance.operations[3];
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
@@ -272,7 +272,7 @@ describe("操作记录页：撤销", () => {
     expect(request?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(request?.body).toBeUndefined();
 
-    expect(await screen.findByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeTruthy();
+    expect(await screen.findByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeTruthy();
     // 刷新之后：多了一条“撤销修改”，原来那条变成“已撤销”，整张表没有可撤销的记录了。
     const table = await screen.findByRole("table", { name: "操作记录" });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(6));
@@ -280,7 +280,7 @@ describe("操作记录页：撤销", () => {
     expect(within(table).getAllByText("已撤销")).toHaveLength(2);
     expect(within(table).queryByRole("button", { name: /^撤销/ })).toBeNull();
     // 成功提示里没有“撤销”（已完成）。
-    const notice = screen.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。").closest<HTMLElement>('[role="status"]');
+    const notice = screen.getByText("已撤销此次修改，相关字段已恢复为修改前的状态").closest<HTMLElement>('[role="status"]');
     expect(notice).not.toBeNull();
     expect(within(notice as HTMLElement).queryByRole("button", { name: "撤销" })).toBeNull();
   });
@@ -318,12 +318,12 @@ describe("操作记录页：撤销", () => {
     correct(governance, releaseOf(albumC()), 2, "label", "Another Label");
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByText("操作没有完成")).toBeTruthy();
-    expect(screen.getByText("这张专辑之后又被修改过，不能撤销这一条。只有最近一次修改可以撤销。")).toBeTruthy();
+    expect(await screen.findByText("无法完成操作")).toBeTruthy();
+    expect(screen.getByText("此专辑之后已被修改，无法撤销此条记录。只有最近一次修改可以撤销。")).toBeTruthy();
     const table = await screen.findByRole("table", { name: "操作记录" });
     // 新的修改成了最近一次，它自己可以撤销；原来的流派修改写出原因。
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(6));
-    expect(within(table).getAllByText("之后又有修改")).toHaveLength(2);
+    expect(within(table).getAllByText("之后已有修改")).toHaveLength(2);
     expect(within(table).getAllByRole("button", { name: /^撤销/ })).toHaveLength(1);
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
   });
@@ -338,7 +338,7 @@ describe("操作记录页：撤销", () => {
     revertFirst(governance, 3);
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByText("这条操作已经撤销过了，记录已刷新。")).toBeTruthy();
+    expect(await screen.findByText("此操作已撤销，记录已刷新。")).toBeTruthy();
     const table = await screen.findByRole("table", { name: "操作记录" });
     await waitFor(() => expect(within(table).queryByRole("button", { name: /^撤销/ })).toBeNull());
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
@@ -355,9 +355,9 @@ describe("操作记录页：撤销", () => {
       throw new Error("connection reset");
     });
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
-    expect(await within(dialog).findByText("结果未确认")).toBeTruthy();
+    expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
     // 失败由对话框显示，页面上的提示不重复。
-    expect(screen.getAllByText("结果未确认")).toHaveLength(1);
+    expect(screen.getAllByText("无法确认结果")).toHaveLength(1);
 
     api.on("POST", revertPath(target?.id ?? ""), (request) => {
       const result = respondToRevert(governance, target?.id ?? "", request.headers.get("Idempotency-Key"));
@@ -368,7 +368,7 @@ describe("操作记录页：撤销", () => {
     const requests = api.requestsTo("POST", revertPath(target?.id ?? ""));
     expect(requests).toHaveLength(2);
     expect(requests[1]?.headers.get("Idempotency-Key")).toBe(requests[0]?.headers.get("Idempotency-Key"));
-    expect(await screen.findByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeTruthy();
+    expect(await screen.findByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeTruthy();
   });
 
   it("撤销归组调整：留在操作记录页（不跟随专辑的新位置），提示写明回到了原来的专辑", async () => {
@@ -379,16 +379,16 @@ describe("操作记录页：撤销", () => {
     const { history } = renderApp({ path: "/settings/operations" });
     const table = await screen.findByRole("table", { name: "操作记录" });
     await user.click(within(table).getByRole("button", { name: /^撤销/ }));
-    const dialog = await screen.findByRole("dialog", { name: "撤销这次归组调整？" });
+    const dialog = await screen.findByRole("dialog", { name: "撤销此次归组调整？" });
     expect(within(dialog).getByText("从《Beta Quartets》移回《Sample Symphonies》")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
-    expect(await screen.findByText("已撤销这次归组调整，这个版本回到了原来的专辑。")).toBeTruthy();
+    expect(await screen.findByText("已撤销此次归组调整，此发行已回到原专辑")).toBeTruthy();
     expect(history.location.pathname).toBe("/settings/operations");
   });
 
   it.each([
-    { split: false, summary: "按模型的判断把 2 个文件归成一张专辑（2 碟）" },
-    { split: true, summary: "按模型的判断把 2 个文件分成 2 张专辑" },
+    { split: false, summary: "按模型判断将 2 个文件归为一张专辑（2 碟）" },
+    { split: true, summary: "按模型判断将 2 个文件分为 2 张专辑" },
   ])("模型归组显示“$summary”，撤销恢复扫描归组并留下记录", async ({ split, summary }) => {
     const { api } = setup();
     const page = decodeOperationPage(sampleBody("operations/local-model-grouping"));
@@ -425,7 +425,7 @@ describe("操作记录页：撤销", () => {
     expect(row.getByText(summary, { exact: true })).toBeTruthy();
 
     await user.click(row.getByRole("button", { name: /^撤销/ }));
-    const dialog = within(await screen.findByRole("dialog", { name: "撤销这次模型归组？" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "撤销此次模型归组？" }));
     expect(dialog.getByText("恢复为扫描时的归组")).toBeTruthy();
     await user.click(dialog.getByRole("button", { name: "撤销" }));
 
@@ -494,11 +494,11 @@ describe("专辑详情：修改记录", () => {
     await user.click(historySummary());
     const timeline = await screen.findByRole("list", { name: "修改记录" });
     await user.click(within(timeline).getByRole("button", { name: /^撤销/ }));
-    const dialog = await screen.findByRole("dialog", { name: "撤销这次修改？" });
+    const dialog = await screen.findByRole("dialog", { name: "撤销此次修改？" });
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const notice = await screen.findByText("已撤销这次修改，相关字段恢复到修改之前的状态。");
-    expect(screen.getAllByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toHaveLength(1);
+    const notice = await screen.findByText("已撤销此次修改，相关字段已恢复为修改前的状态");
+    expect(screen.getAllByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toHaveLength(1);
     // 提示与折叠面板同属“修改记录”区块，不在页头的操作区里。
     const header = albumMoreButton().closest("header");
     expect(header?.contains(notice)).toBe(false);
@@ -517,11 +517,11 @@ describe("专辑详情：修改记录", () => {
     await user.click(historySummary());
     const timeline = await screen.findByRole("list", { name: "修改记录" });
     await user.click(within(timeline).getByRole("button", { name: /^撤销/ }));
-    const dialog = await screen.findByRole("dialog", { name: "撤销这次归组调整？" });
+    const dialog = await screen.findByRole("dialog", { name: "撤销此次归组调整？" });
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(history.location.pathname).toBe(detailPath(albumA())));
-    expect(await screen.findByText("已撤销这次归组调整，这个版本回到了原来的专辑。")).toBeTruthy();
-    expect(screen.queryByRole("navigation", { name: "版本" })).toBeNull();
+    expect(await screen.findByText("已撤销此次归组调整，此发行已回到原专辑")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "发行" })).toBeNull();
   });
 
   it("分组标题区分单一类型和混合类型，自动补全合并，超过两种写等", async () => {
@@ -556,8 +556,8 @@ describe("专辑详情：修改记录", () => {
     const timeline = within(await screen.findByRole("list", { name: "修改记录" }));
     expect(timeline.getByRole("button", { name: /^修改曲目信息，/ })).toBeTruthy();
     expect(timeline.getByRole("button", { name: /^修改曲目信息\s*2 条/ })).toBeTruthy();
-    expect(timeline.getByRole("button", { name: /^自动补封面、自动补歌词/ })).toBeTruthy();
-    expect(timeline.getByRole("button", { name: /^自动补歌词、自动补封面 等/ })).toBeTruthy();
+    expect(timeline.getByRole("button", { name: /^自动补全封面、自动补全歌词/ })).toBeTruthy();
+    expect(timeline.getByRole("button", { name: /^自动补全歌词、自动补全封面 等/ })).toBeTruthy();
 
     const details = timeline.getByRole("button", { name: /^自动补全专辑与曲目信息/ });
     expect(timeline.queryByText("专辑")).toBeNull();
@@ -588,12 +588,12 @@ describe("专辑详情：修改记录", () => {
     renderApp({ path: detailPath(albumC()) });
     await user.click(await screen.findByText("修改记录"));
     const timeline = within(await screen.findByRole("list", { name: "修改记录" }));
-    await user.click(timeline.getByRole("button", { name: "撤销这批：自动补全发行信息（3 条）" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "撤销「自动补全发行信息」这一批？" }));
-    expect(dialog.getByText(/这张专辑在这一批里的 3 条修改/)).toBeTruthy();
+    await user.click(timeline.getByRole("button", { name: "撤销此批次：自动补全发行信息（3 条）" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "撤销“自动补全发行信息”此批次？" }));
+    expect(dialog.getByText(/此专辑在此批次中的 3 条修改/)).toBeTruthy();
     const path = "/api/v1/admin/curation/reverts";
     expect(api.requestsTo("POST", path)).toHaveLength(0);
-    await user.click(dialog.getByRole("button", { name: "撤销这批" }));
+    await user.click(dialog.getByRole("button", { name: "撤销此批次" }));
     expect(await screen.findByText("已撤销 2 条，1 条之后又被改过，没有动。")).toBeTruthy();
 
     const scope = { kind: "batch", id: batch, release_id: releaseId };
@@ -603,10 +603,10 @@ describe("专辑详情：修改记录", () => {
     expect(api.requestsTo("POST", revertPath(first))).toHaveLength(0);
     for (const id of [first, latest]) expect(governance.operations.find((operation) => operation.id === id)?.revertedBy).toBeTruthy();
     for (const id of [outside, skipped]) expect(governance.operations.find((operation) => operation.id === id)?.revertedBy).toBeNull();
-    const blocked = await timeline.findByRole("button", { name: "撤销这批：自动补全发行信息（3 条）" });
+    const blocked = await timeline.findByRole("button", { name: "撤销此批次：自动补全发行信息（3 条）" });
     expect(blocked).toHaveProperty("disabled", true);
     await user.hover(blocked);
-    expect(await screen.findByText("不能撤销：当前无法撤销", { selector: '[aria-hidden="true"]' })).toBeTruthy();
+    expect(await screen.findByText("无法撤销：当前无法撤销", { selector: '[aria-hidden="true"]' })).toBeTruthy();
     await user.click(blocked);
     expect(api.requestsTo("POST", path)).toHaveLength(3);
   });
@@ -624,8 +624,8 @@ describe("专辑详情：修改记录", () => {
 
 describe("M8 艺人资料操作", () => {
   it.each([
-    ["自动补艺人图片", "补了 960×640 的艺人图片，来自 Wikimedia Commons", "去掉这张自动补的艺人图片？", "去掉自动补的960×640 的艺人图片，来自 Wikimedia Commons"],
-    ["自动补艺人简介", "补了中文简介（38 字），来自 维基百科", "去掉这段自动补的艺人简介？", "去掉自动补的中文简介（38 字），来自 维基百科"],
+    ["自动补全艺人图片", "补全 960×640 的艺人图片，来自 Wikimedia Commons", "移除自动补全的艺人图片？", "移除自动补全的960×640 的艺人图片，来自 Wikimedia Commons"],
+    ["自动补全艺人简介", "补全中文简介（38 字），来自 维基百科", "移除自动补全的艺人简介？", "移除自动补全的中文简介（38 字），来自 维基百科"],
   ])("%s 显示标题、变更说明和撤销确认", async (title, summary, confirmationTitle, effect) => {
     const { api } = setup();
     api.on("GET", "/api/v1/operations", () => jsonResponse(200, {

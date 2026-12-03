@@ -31,7 +31,7 @@ const groupPath = (releaseId: string) => `/api/v1/releases/${releaseId}/group`;
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 const openJoin = async (user: ReturnType<typeof userEvent.setup>) => {
   await chooseAlbumAction(user, "归入其他专辑…");
-  return screen.findByRole("dialog", { name: "把这个版本归入其他专辑" });
+  return screen.findByRole("dialog", { name: "将此发行归入其他专辑" });
 };
 const search = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, text: string) => {
   await user.type(within(dialog).getByRole("textbox", { name: "搜索专辑" }), `${text}{Enter}`);
@@ -71,12 +71,12 @@ describe("归入其他专辑", () => {
     const { history } = renderApp({ path: `/albums/${albumA().id}` });
     await heading("Sample Symphonies");
     const dialog = await openJoin(user);
-    const confirmButton = within(dialog).getByRole("button", { name: "归入这张专辑" });
+    const confirmButton = within(dialog).getByRole("button", { name: "归入此专辑" });
     expect(confirmButton.hasAttribute("disabled")).toBe(true);
 
     // 搜索自己的标题：只有它现在所在的专辑，不能归入自己。
     await search(user, dialog, "Sample");
-    expect(await within(dialog).findByText("没有找到可以归入的专辑。可以换个搜索词再试。")).toBeTruthy();
+    expect(await within(dialog).findByText("没有找到可归入的专辑。请尝试其他搜索词。")).toBeTruthy();
 
     // 搜索别的专辑：结果显示封面、标题、艺人与版本数，选中后预览。
     await user.clear(within(dialog).getByRole("textbox", { name: "搜索专辑" }));
@@ -85,10 +85,10 @@ describe("归入其他专辑", () => {
     expect(within(dialog).queryByRole("radio", { name: /Gamma Sonatas/ })).toBeNull();
     expect(within(dialog).getByText(/Beta Quartet · 1990/)).toBeTruthy();
     await user.click(beta);
-    expect(within(dialog).getByRole("status").textContent).toBe("归入后，这个版本会和《Beta Quartets》的 1 个版本放在一起，同属一张专辑。");
+    expect(within(dialog).getByRole("status").textContent).toBe("归入后，此发行将与《Beta Quartets》的 1 个发行同属一张专辑。");
     await user.click(confirmButton);
 
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本归入其他专辑" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行归入其他专辑" })).toBeNull());
     const [request] = api.requestsTo("POST", groupPath(releaseOf(albumA())));
     expect(request?.body).toEqual({ expected_revision: 1, action: "join", group_id: albumB().id });
     expect(request?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -97,14 +97,14 @@ describe("归入其他专辑", () => {
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${albumB().id}`));
     expect(new URLSearchParams(history.location.search).get("release")).toBe(releaseOf(albumA()));
     await heading("Sample Symphonies");
-    expect(await screen.findByRole("navigation", { name: "版本" })).toBeTruthy();
-    expect(screen.getByText("已把这个版本归入《Beta Quartets》。")).toBeTruthy();
+    expect(await screen.findByRole("navigation", { name: "发行" })).toBeTruthy();
+    expect(screen.getByText("已将此发行归入《Beta Quartets》")).toBeTruthy();
 
     // 撤销：回到原来的专辑（页面导航回去），提示说明。
     await user.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${albumA().id}`));
-    expect(await screen.findByText("已撤销归组，这个版本回到了原来的专辑。")).toBeTruthy();
-    expect(screen.queryByRole("navigation", { name: "版本" })).toBeNull();
+    expect(await screen.findByText("已撤销归组，此发行已回到原专辑")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "发行" })).toBeNull();
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
   });
 
@@ -119,13 +119,13 @@ describe("归入其他专辑", () => {
     const dialog = await openJoin(user);
     await search(user, dialog, "Quartet");
     await user.click(await within(dialog).findByRole("radio", { name: /Beta Quartets/ }));
-    await user.click(within(dialog).getByRole("button", { name: "归入这张专辑" }));
+    await user.click(within(dialog).getByRole("button", { name: "归入此专辑" }));
 
     // 归入成功后页面带到 B 并选中这个版本；B 的缓存还是旧的（没有这个版本），不能因此把 release 参数当作无效去掉。
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${albumB().id}`));
     await heading("Sample Symphonies");
     expect(new URLSearchParams(history.location.search).get("release")).toBe(releaseOf(albumA()));
-    expect(await screen.findByRole("navigation", { name: "版本" })).toBeTruthy();
+    expect(await screen.findByRole("navigation", { name: "发行" })).toBeTruthy();
   });
 
   it("搜索词为空或太长时说明原因，不发请求", async () => {
@@ -141,7 +141,7 @@ describe("归入其他专辑", () => {
     await user.click(within(dialog).getByRole("textbox", { name: "搜索专辑" }));
     await user.paste("古".repeat(70)); // 210 字节
     await user.keyboard("{Enter}");
-    expect(within(dialog).getByText("搜索词太长了，请短一些。")).toBeTruthy();
+    expect(within(dialog).getByText("搜索词过长。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-groups")).toHaveLength(before);
   });
 
@@ -163,7 +163,7 @@ describe("归入其他专辑", () => {
     await search(user, dialog, "Gamma");
     await within(dialog).findByRole("radio", { name: /Gamma Sonatas/ });
     expect(within(dialog).queryByRole("status")).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "归入这张专辑" }).hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByRole("button", { name: "归入此专辑" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("目标专辑已不存在（404 group_not_found）：对话框保持打开并说明，结果刷新", async () => {
@@ -176,9 +176,9 @@ describe("归入其他专辑", () => {
     await search(user, dialog, "Quartet");
     await user.click(await within(dialog).findByRole("radio", { name: /Beta Quartets/ }));
     const before = api.requestsTo("GET", "/api/v1/release-groups").length;
-    await user.click(within(dialog).getByRole("button", { name: "归入这张专辑" }));
-    expect(await within(dialog).findByText("目标专辑已不存在，或者没有可见的版本。请重新搜索。")).toBeTruthy();
-    expect(within(dialog).getByText("没有归入")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "归入此专辑" }));
+    expect(await within(dialog).findByText("目标专辑已不存在，或没有可见的发行。请重新搜索。")).toBeTruthy();
+    expect(within(dialog).getByText("无法归入")).toBeTruthy();
     // 提交失败后搜索结果刷新（专辑数据已经失效重读）。
     await waitFor(() => expect(api.requestsTo("GET", "/api/v1/release-groups").length).toBeGreaterThan(before));
   });
@@ -194,13 +194,13 @@ describe("归入其他专辑", () => {
     // 这时另一位管理员修改了这个版本：版本号变成 2。
     const { respondToCorrect } = await import("../test/governance-data");
     respondToCorrect(governance, releaseOf(albumA()), "00000000-0000-4000-8000-0000000000c1", { expected_revision: 1, changes: { genre: { mode: "set", value: "Jazz" } } });
-    await user.click(within(dialog).getByRole("button", { name: "归入这张专辑" }));
-    expect(await within(dialog).findByText("这个版本刚被修改过")).toBeTruthy();
-    expect(within(dialog).getByText("页面已刷新。请再确认一次要归入的专辑。")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "归入此专辑" }));
+    expect(await within(dialog).findByText("此发行已被修改")).toBeTruthy();
+    expect(within(dialog).getByText("页面已刷新。请重新确认要归入的专辑。")).toBeTruthy();
     // 页面读到新的版本号之后，再确认就成功了。
     await waitFor(() => expect(api.requestsTo("GET", `/api/v1/releases/${releaseOf(albumA())}`).length).toBeGreaterThan(1));
-    await user.click(within(dialog).getByRole("button", { name: "归入这张专辑" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本归入其他专辑" })).toBeNull());
+    await user.click(within(dialog).getByRole("button", { name: "归入此专辑" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行归入其他专辑" })).toBeNull());
     const requests = api.requestsTo("POST", groupPath(releaseOf(albumA())));
     expect(requests.map((request) => (request.body as { expected_revision: number }).expected_revision)).toEqual([1, 2]);
   });
@@ -216,19 +216,19 @@ describe("归入其他专辑", () => {
     api.on("POST", groupPath(releaseOf(albumA())), () => {
       throw new Error("connection reset");
     });
-    await user.click(within(dialog).getByRole("button", { name: "归入这张专辑" }));
-    expect(await within(dialog).findByText("结果未确认")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "归入此专辑" }));
+    expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
     const { respondToGroupChange } = await import("../test/governance-data");
     api.on("POST", groupPath(releaseOf(albumA())), (request) => {
       const result = respondToGroupChange(governance, releaseOf(albumA()), request.headers.get("Idempotency-Key"), request.body);
       return jsonResponse(result.status, result.body);
     });
     await user.click(within(dialog).getByRole("button", { name: "重试归入" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本归入其他专辑" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行归入其他专辑" })).toBeNull());
     const requests = api.requestsTo("POST", groupPath(releaseOf(albumA())));
     expect(requests).toHaveLength(2);
     expect(requests[1]?.headers.get("Idempotency-Key")).toBe(requests[0]?.headers.get("Idempotency-Key"));
-    expect(screen.getByText("已把这个版本归入《Gamma Sonatas》。")).toBeTruthy();
+    expect(screen.getByText("已将此发行归入《Gamma Sonatas》")).toBeTruthy();
   });
 
   it("取消：没有请求，焦点回到入口按钮；打开时焦点先在标题上（Esc 由 Playwright 覆盖）", async () => {
@@ -237,9 +237,9 @@ describe("归入其他专辑", () => {
     renderApp({ path: `/albums/${albumA().id}` });
     await heading("Sample Symphonies");
     const dialog = await openJoin(user);
-    expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "把这个版本归入其他专辑" }));
+    expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "将此发行归入其他专辑" }));
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本归入其他专辑" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行归入其他专辑" })).toBeNull());
     expect(document.activeElement).toBe(albumMoreButton());
     expect(api.requestsTo("POST", /\/group$/)).toHaveLength(0);
   });
@@ -252,25 +252,25 @@ describe("移出为独立专辑", () => {
     const { history } = renderApp({ path: `/albums/${albumD().id}` });
     await heading("Delta Concertos");
     await chooseAlbumAction(user, "移出为独立专辑");
-    const dialog = await screen.findByRole("dialog", { name: "把这个版本移出为独立专辑？" });
+    const dialog = await screen.findByRole("dialog", { name: "将此发行移出为独立专辑？" });
     // 确认对话框的初始焦点在“取消”上。
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "取消" }));
     expect(within(dialog).getByText(/会从现在的专辑里分出来，成为单独的一张专辑/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "移出" }));
 
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本移出为独立专辑？" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行移出为独立专辑？" })).toBeNull());
     const [request] = api.requestsTo("POST", /\/group$/);
     expect(request?.body).toEqual({ expected_revision: 1, action: "detach" });
     await waitFor(() => expect(history.location.pathname).not.toBe(`/albums/${albumD().id}`));
-    expect(await screen.findByText("已把这个版本移出为独立专辑。")).toBeTruthy();
+    expect(await screen.findByText("已将此发行移出为独立专辑")).toBeTruthy();
     // 新的专辑只有这一个版本：没有版本导航，也没有“移出”。
-    expect(screen.queryByRole("navigation", { name: "版本" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "发行" })).toBeNull();
     expect(await albumAdminActions(user)).not.toContain("移出为独立专辑");
 
     await user.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${albumD().id}`));
-    expect(await screen.findByText("已撤销移出，这个版本回到了原来的专辑。")).toBeTruthy();
-    expect(await screen.findByRole("navigation", { name: "版本" })).toBeTruthy();
+    expect(await screen.findByText("已撤销移出，此发行已回到原专辑")).toBeTruthy();
+    expect(await screen.findByRole("navigation", { name: "发行" })).toBeTruthy();
   });
 
   it("结果不确定：确认对话框保持打开，“移出”变成“重试移出”，沿用同一个幂等键", async () => {
@@ -279,20 +279,20 @@ describe("移出为独立专辑", () => {
     renderApp({ path: `/albums/${albumD().id}` });
     await heading("Delta Concertos");
     await chooseAlbumAction(user, "移出为独立专辑");
-    const dialog = await screen.findByRole("dialog", { name: "把这个版本移出为独立专辑？" });
+    const dialog = await screen.findByRole("dialog", { name: "将此发行移出为独立专辑？" });
     const releaseId = albumD().representative.id;
     api.on("POST", groupPath(releaseId), () => {
       throw new Error("connection reset");
     });
     await user.click(within(dialog).getByRole("button", { name: "移出" }));
-    expect(await within(dialog).findByText("结果未确认")).toBeTruthy();
+    expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
     const { respondToGroupChange } = await import("../test/governance-data");
     api.on("POST", groupPath(releaseId), (request) => {
       const result = respondToGroupChange(governance, releaseId, request.headers.get("Idempotency-Key"), request.body);
       return jsonResponse(result.status, result.body);
     });
     await user.click(within(dialog).getByRole("button", { name: "重试移出" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本移出为独立专辑？" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行移出为独立专辑？" })).toBeNull());
     const requests = api.requestsTo("POST", groupPath(releaseId));
     expect(requests[1]?.headers.get("Idempotency-Key")).toBe(requests[0]?.headers.get("Idempotency-Key"));
   });
@@ -305,10 +305,10 @@ describe("移出为独立专辑", () => {
     renderApp({ path: `/albums/${albumD().id}` });
     await heading("Delta Concertos");
     await chooseAlbumAction(user, "移出为独立专辑");
-    const dialog = await screen.findByRole("dialog", { name: "把这个版本移出为独立专辑？" });
+    const dialog = await screen.findByRole("dialog", { name: "将此发行移出为独立专辑？" });
     await user.click(within(dialog).getByRole("button", { name: "移出" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本移出为独立专辑？" })).toBeNull());
-    expect(await screen.findByText("这张专辑刚被修改过")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行移出为独立专辑？" })).toBeNull());
+    expect(await screen.findByText("此专辑已被修改")).toBeTruthy();
     expect(screen.getByText("页面已刷新。请核对当前内容后再重新操作。")).toBeTruthy();
   });
 
@@ -318,9 +318,9 @@ describe("移出为独立专辑", () => {
     renderApp({ path: `/albums/${albumD().id}` });
     await heading("Delta Concertos");
     await chooseAlbumAction(user, "移出为独立专辑");
-    const dialog = await screen.findByRole("dialog", { name: "把这个版本移出为独立专辑？" });
+    const dialog = await screen.findByRole("dialog", { name: "将此发行移出为独立专辑？" });
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "把这个版本移出为独立专辑？" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "将此发行移出为独立专辑？" })).toBeNull());
     expect(document.activeElement).toBe(albumMoreButton());
     expect(api.requestsTo("POST", /\/group$/)).toHaveLength(0);
   });

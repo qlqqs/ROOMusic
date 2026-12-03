@@ -75,10 +75,10 @@ describe("专辑详情：单版本", () => {
     expect(facts.queryByText("来源类型")).toBeNull(); // 没有值的条目不列出
     expect(within(aside).queryByRole("region", { name: "制作人员" })).toBeNull();
 
-    expect(screen.queryByRole("navigation", { name: "版本" })).toBeNull();
-    expect(screen.queryByText(/个版本/)).toBeNull();
-    expect(screen.queryByText("此版本")).toBeNull();
-    expect(screen.queryByRole("link", { name: /^版本 \d/ })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "发行" })).toBeNull();
+    expect(screen.queryByText(/个发行/)).toBeNull();
+    expect(screen.queryByText("此发行")).toBeNull();
+    expect(screen.queryByRole("link", { name: /^发行 \d/ })).toBeNull();
     expect(screen.getByRole("link", { name: "返回专辑列表" }).getAttribute("href")).toBe("/albums");
   });
 
@@ -98,7 +98,7 @@ describe("专辑详情：单版本", () => {
     expect(await heading("Sample Symphonies")).toBeTruthy();
     expect(headerFact("年份")).toBe("1998");
     expect(headerFact("曲目")).toBe("3 首");
-    expect(screen.getByText("正在加载曲目")).toBeTruthy();
+    expect(screen.getByText("正在加载曲目…")).toBeTruthy();
     expect(screen.queryByText("流派")).toBeNull();
     expect(screen.queryByText("总时长")).toBeNull();
     release();
@@ -170,7 +170,7 @@ describe("专辑详情：介质与曲目", () => {
     expect(sharedCreditsText()).toBe("全部曲目：作曲： Sample Composer；指挥： Sample Conductor");
     // 播放动作在行末单独的插槽里，不混进曲目事实。
     if (row === undefined) throw new Error("缺少曲目行");
-    expect(within(row).getByRole("button", { name: "从这首开始播放" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "从此曲目开始播放" })).toBeTruthy();
     expect(first.getAllByRole("listitem")[1]?.textContent).toContain("2:01");
     expect(second.getByText("1:52")).toBeTruthy();
     // 不显示来源文件名。
@@ -347,7 +347,7 @@ describe("专辑详情：介质与曲目", () => {
     const { catalog } = setup({ groups: [album] });
     catalog.releases.set(album.representative.id, releaseDetailOf(album.representative, { media: [] }));
     renderApp({ path: `/albums/${album.id}` });
-    expect(await screen.findByText("这个版本没有可显示的曲目。")).toBeTruthy();
+    expect(await screen.findByText("此发行没有可显示的曲目。")).toBeTruthy();
   });
 });
 
@@ -573,24 +573,24 @@ describe("专辑详情：多版本", () => {
     return { ...context, album, versions };
   }
 
-  const versionLink = (n: number) => screen.getByRole("link", { name: new RegExp(`^版本 ${n} `) });
+  const versionLink = (n: number) => screen.getByRole("link", { name: new RegExp(`^发行 ${n} `) });
 
   it("版本导航：每个版本一个链接，说明年份、介质与曲目数；代表版本是当前版本", async () => {
     const { album } = setupMulti();
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
 
-    const nav = screen.getByRole("navigation", { name: "版本" });
+    const nav = screen.getByRole("navigation", { name: "发行" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
-      "版本 1 1998 · 2 张介质 · 3 首曲目",
-      "版本 2 2002 · 2 张介质 · 4 首曲目",
-      "版本 3 2003 · 2 张介质 · 5 首曲目",
+      "发行 1 1998 · 2 张介质 · 3 首曲目",
+      "发行 2 2002 · 2 张介质 · 4 首曲目",
+      "发行 3 2003 · 2 张介质 · 5 首曲目",
     ]);
     expect(versionLink(1).getAttribute("aria-current")).toBe("page");
     expect(versionLink(2).getAttribute("aria-current")).toBeNull();
     // 有多个版本时，侧栏的区块说明的是“此版本”。
-    expect(screen.getByRole("region", { name: "此版本" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "此发行" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "发行信息" })).toBeNull();
     // 代表版本的链接不带 release 参数，其余的带。
     expect(versionLink(1).getAttribute("href")).toBe(`/albums/${album.id}`);
@@ -603,8 +603,8 @@ describe("专辑详情：多版本", () => {
     catalog.groupDetails.set(album.id, groupDetailOf(album, typed));
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
-    expect(versionLink(1).textContent).toBe("版本 1 1998 · CD · 2 张介质 · 3 首曲目");
-    expect(versionLink(2).textContent).toBe("版本 2 2002 · Digital Media · 2 张介质 · 4 首曲目");
+    expect(versionLink(1).textContent).toBe("发行 1 1998 · CD · 2 张介质 · 3 首曲目");
+    expect(versionLink(2).textContent).toBe("发行 2 2002 · Digital Media · 2 张介质 · 4 首曲目");
   });
 
   it("各版本标题不同时，版本链接里附上标题；相同时不重复", async () => {
@@ -616,8 +616,8 @@ describe("专辑详情：多版本", () => {
     catalog.groupDetails.set(album.id, groupDetailOf(album, renamed));
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
-    expect(versionLink(2).textContent).toBe("版本 2 Sample Symphonies (Remastered) 2002 · 2 张介质 · 4 首曲目");
-    expect(versionLink(1).textContent).toBe("版本 1 Sample Symphonies 1998 · 2 张介质 · 3 首曲目");
+    expect(versionLink(2).textContent).toBe("发行 2 Sample Symphonies (Remastered) 2002 · 2 张介质 · 4 首曲目");
+    expect(versionLink(1).textContent).toBe("发行 1 Sample Symphonies 1998 · 2 张介质 · 3 首曲目");
   });
 
   it("点另一个版本：地址记录 release，头部、曲目与当前标记换成该版本；点回代表版本，地址不再带 release", async () => {
@@ -682,7 +682,7 @@ describe("专辑详情：多版本", () => {
     const { history } = renderApp({ path: `/albums/${album.id}?release=${other}` });
     await waitFor(() => expect(history.location.search).toBe(""));
     await screen.findByText("Track 1-01");
-    expect(screen.queryByRole("navigation", { name: "版本" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "发行" })).toBeNull();
   });
 
   it("成员多于接口列出的 100 个：说明只列出前 100 个", async () => {
@@ -691,8 +691,8 @@ describe("专辑详情：多版本", () => {
     catalog.groupDetails.set(album.id, groupDetailOf(album, releaseVersions(album, 100)));
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
-    expect(screen.getByText("共 150 个版本，这里只列出前 100 个。")).toBeTruthy();
-    expect(within(screen.getByRole("navigation", { name: "版本" })).getAllByRole("link")).toHaveLength(100);
+    expect(screen.getByText("共 150 个发行，此处只列出前 100 个。")).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "发行" })).getAllByRole("link")).toHaveLength(100);
   });
 
   it("切换版本后，“取值来历”回到折叠状态", async () => {
@@ -754,7 +754,7 @@ describe("专辑详情：返回专辑列表", () => {
     catalog.groupDetails.set(album.id, groupDetailOf(album, releaseVersions(album, 2)));
     renderApp({ path: "/albums?attention=required" });
     await userEvent.click(await screen.findByRole("link", { name: /^Sample Symphonies/ }));
-    await userEvent.click(await screen.findByRole("link", { name: /^版本 2 / }));
+    await userEvent.click(await screen.findByRole("link", { name: /^发行 2 / }));
     await waitFor(() => expect(headerFact("年份")).toBe("1999"));
     expect(screen.getByRole("link", { name: "返回专辑列表" }).getAttribute("href")).toBe("/albums?attention=required");
   });
@@ -785,7 +785,7 @@ describe("专辑详情：不存在与失败", () => {
     const { api } = setup();
     renderApp({ path: "/albums/not-a-uuid" });
     expect(await heading("专辑不存在")).toBeTruthy();
-    expect(screen.getByText("它可能已被移除，或者地址不正确。")).toBeTruthy();
+    expect(screen.getByText("该专辑可能已被移除，或地址不正确。")).toBeTruthy();
     expect(screen.getByRole("link", { name: "返回专辑列表" }).getAttribute("href")).toBe("/albums");
     expect(groupRequests(api)).toHaveLength(0);
     expect(document.title).toBe("专辑不存在 · ROOMusic");
@@ -808,18 +808,18 @@ describe("专辑详情：不存在与失败", () => {
     catalog.hiddenReleases.add(gone);
     const { history } = renderApp({ path: `/albums/${album.id}?release=${gone}` });
 
-    expect(await screen.findByText("这个版本已经找不到了")).toBeTruthy();
-    expect(screen.getByText(/可能刚重新扫描过/)).toBeTruthy();
+    expect(await screen.findByText("此发行已不存在")).toBeTruthy();
+    expect(screen.getByText(/可能已重新扫描/)).toBeTruthy();
     // 页面其余部分仍在：标题、头部与版本导航。
     expect(screen.getByRole("heading", { level: 1, name: "Sample Symphonies" })).toBeTruthy();
-    expect(screen.getByRole("navigation", { name: "版本" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "发行" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "曲目" })).toBeNull();
     expect(groupRequests(api)).toHaveLength(1);
 
-    await userEvent.click(screen.getByRole("link", { name: "查看代表版本" }));
+    await userEvent.click(screen.getByRole("link", { name: "查看代表发行" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     await screen.findByText("Track 1-01");
-    expect(screen.queryByText("这个版本已经找不到了")).toBeNull();
+    expect(screen.queryByText("此发行已不存在")).toBeNull();
     // 点链接让组详情过期并重新读取，版本导航随之刷新。
     await waitFor(() => expect(groupRequests(api)).toHaveLength(2));
   });
@@ -829,13 +829,13 @@ describe("专辑详情：不存在与失败", () => {
     const { api, catalog } = setup({ groups: [album] });
     catalog.hiddenReleases.add(album.representative.id);
     renderApp({ path: `/albums/${album.id}` });
-    expect(await screen.findByText("这个版本已经找不到了")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "查看代表版本" })).toBeNull();
+    expect(await screen.findByText("此发行已不存在")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "查看代表发行" })).toBeNull();
 
     catalog.hiddenReleases.clear();
     await userEvent.click(screen.getByRole("button", { name: "刷新" }));
     expect(await screen.findByText("Track 1-01")).toBeTruthy();
-    expect(screen.queryByText("这个版本已经找不到了")).toBeNull();
+    expect(screen.queryByText("此发行已不存在")).toBeNull();
     expect(groupRequests(api).length).toBeGreaterThanOrEqual(2);
   });
 
@@ -1038,7 +1038,7 @@ describe("专辑详情：外部识别", () => {
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
     await user.click(await screen.findByText("取值来历"));
-    const [release, track] = within(await screen.findByRole("list", { name: "和外部资料不同的字段" })).getAllByRole("listitem");
+    const [release, track] = within(await screen.findByRole("list", { name: "与外部信息不同的字段" })).getAllByRole("listitem");
     if (release === undefined || track === undefined) throw new Error("缺少专辑与曲目的对照行");
     expect(release.textContent).toContain("本地专辑名");
     expect(release.textContent).toContain("外部专辑名");
@@ -1110,7 +1110,7 @@ describe("专辑详情：外部识别", () => {
 });
 
 describe("专辑详情：取值来历", () => {
-  const compareList = () => screen.findByRole("list", { name: "和外部资料不同的字段" });
+  const compareList = () => screen.findByRole("list", { name: "与外部信息不同的字段" });
 
   it("成员默认看到折叠区块，展开后只列差异、没有出处入口，收起后卸载内容", async () => {
     const album = symphonies();
@@ -1119,7 +1119,7 @@ describe("专辑详情：取值来历", () => {
     renderApp({ path: `/albums/${album.id}` });
     const summary = await screen.findByText("取值来历");
     expect(summary.closest("details")?.hasAttribute("open")).toBe(false);
-    expect(screen.queryByRole("list", { name: "和外部资料不同的字段" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "与外部信息不同的字段" })).toBeNull();
 
     await userEvent.click(summary);
     const list = within(await compareList());
@@ -1129,7 +1129,7 @@ describe("专辑详情：取值来历", () => {
     expect(evidenceRequests(api)).toHaveLength(0);
 
     await userEvent.click(summary);
-    expect(screen.queryByRole("list", { name: "和外部资料不同的字段" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "与外部信息不同的字段" })).toBeNull();
   });
 
   it("显示模型修正、拒用原因与补上的字段，忽略过期值", async () => {
@@ -1146,7 +1146,7 @@ describe("专辑详情：取值来历", () => {
     await userEvent.click(await screen.findByText("取值来历"));
     const list = within(await compareList());
     expect(list.getByRole("img", { name: "模型修正" })).toBeTruthy();
-    expect(list.getByText("值不合格式")).toBeTruthy();
+    expect(list.getByText("值的格式无效")).toBeTruthy();
     expect(screen.getByLabelText("厂牌：Sample Records，来自MusicBrainz")).toBeTruthy();
     expect(screen.queryByText(/Old Label/)).toBeNull();
   });
@@ -1199,7 +1199,7 @@ describe("专辑详情：取值来历", () => {
     const { button, dialog } = await openSource();
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(button);
-    expect(dialog.getByText("正在读取出处")).toBeTruthy();
+    expect(dialog.getByText("正在加载出处…")).toBeTruthy();
     finish(sampleResponse("errors/not-found-release"));
     expect(await dialog.findByRole("alert")).toBeTruthy();
   });
@@ -1210,7 +1210,7 @@ describe("专辑详情：取值来历", () => {
     renderApp({ path: `/albums/${album.id}` });
     const { dialog } = await openSource();
     expect(await dialog.findByText("3 个文件")).toBeTruthy();
-    expect(dialog.getByText("依据太长，只显示了前面一部分。")).toBeTruthy();
+    expect(dialog.getByText("依据过长，只显示前面部分。")).toBeTruthy();
   });
 
   it("浮层保留有效模型的文件和原文、程序的规则，省略过期层", async () => {
@@ -1241,7 +1241,7 @@ describe("专辑详情：取值来历", () => {
 
   it.each([
     ["403", "errors/forbidden", "你没有权限查看出处。"],
-    ["404", "errors/not-found-release", "这个版本已经找不到了，可能刚重新扫描过。"],
+    ["404", "errors/not-found-release", "此发行已不存在，可能已重新扫描。"],
   ])("出处 %s 就地提示，关闭重开可以重新读取", async (_status, sample, message) => {
     const { album, catalog } = setupSource();
     catalog.evidenceFailure = sampleResponse(sample);

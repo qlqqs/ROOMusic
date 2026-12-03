@@ -71,10 +71,10 @@ async function chooseAdmin(context: Pick<Setup, "user">, label: string) {
   await context.user.click(group.getByRole("menuitem", { name: label }));
 }
 
-async function openDialog(context: Setup, name: "拆开" | "合并艺人" | "修改主名") {
+async function openDialog(context: Setup, name: "拆分" | "合并艺人" | "修改主名") {
   renderApp({ path: `/artists/${primary}` });
   await chooseAdmin(context, `${name}…`);
-  return within(await screen.findByRole("dialog", { name: name === "拆开" ? "拆开艺人" : name }));
+  return within(await screen.findByRole("dialog", { name: name === "拆分" ? "拆分艺人" : name }));
 }
 
 async function prepareMerge(context: Setup) {
@@ -87,7 +87,7 @@ async function prepareMerge(context: Setup) {
 
 async function previewSplit(context: Setup, dialog: ReturnType<typeof within>) {
   await context.user.click(dialog.getByRole("button", { name: "预览" }));
-  await dialog.findByRole("button", { name: "拆开" });
+  await dialog.findByRole("button", { name: "拆分" });
 }
 
 function seedAlbums(context: Setup, count = 21) {
@@ -106,37 +106,37 @@ describe("艺人治理：预览、确认与恢复", () => {
   it("合并先说明方向，确认携带双方版本号，成功提示弹在顶部并带撤销", async () => {
     const context = setup();
     const dialog = await prepareMerge(context);
-    expect(dialog.getByRole("status").textContent).toContain(`“待合并艺人”会并入“${context.detail.artist.name}”`);
-    expect(dialog.getByRole("status").textContent).toContain("合并之后可以从操作记录撤销。");
+    expect(dialog.getByRole("status").textContent).toContain(`“待合并艺人”将并入“${context.detail.artist.name}”`);
+    expect(dialog.getByRole("status").textContent).toContain("合并后可以在操作记录中撤销。");
     expect(context.api.requestsTo("POST", endpoint("merge"))).toHaveLength(0);
     await context.user.click(dialog.getByRole("button", { name: "合并" }));
-    const merged = await screen.findByText(/已把“待合并艺人”并入/);
+    const merged = await screen.findByText(/已将“待合并艺人”并入/);
     expect(context.api.requestsTo("POST", endpoint("merge"))[0]?.body).toEqual({ expected_revision: 1, source_artist_id: otherId, source_expected_revision: 1 });
     const toast = within(merged.closest('[role="status"]') as HTMLElement);
     expect(toast.getByRole("button", { name: "撤销" })).toBeTruthy();
-    expect(within(screen.getByRole("region", { name: "提示" })).getByText(/已把“待合并艺人”并入/)).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "提示" })).getByText(/已将“待合并艺人”并入/)).toBeTruthy();
   });
 
   it.each(["aliases", "albums"] as const)("%s 方式预览后拆给新艺人，确认提交同一个范围与 basis", async (mode) => {
     const context = setup();
     seedSplit(context, { sources: false });
     const albums = seedAlbums(context, 1);
-    const dialog = await openDialog(context, "拆开");
+    const dialog = await openDialog(context, "拆分");
     if (mode === "albums") {
-      await context.user.click(dialog.getByRole("radio", { name: "按专辑分给另一位同名的人" }));
+      await context.user.click(dialog.getByRole("radio", { name: "按专辑分配给另一位同名艺人" }));
       await context.user.click(await dialog.findByRole("checkbox", { name: /参与专辑 01/ }));
     } else {
       await context.user.click(await dialog.findByRole("checkbox", { name: "旧艺人甲 / 舊藝人甲" }));
     }
     await context.user.type(dialog.getByRole("textbox", { name: "新艺人的主名（可不填）" }), "新身份");
     await previewSplit(context, dialog);
-    expect(dialog.getByRole("status").textContent).toMatch(/个版本、.+首曲目上的署名分给“新身份”/);
-    expect(dialog.getByRole("status").textContent).toContain("拆开不能撤销，需要时可以再合并。");
+    expect(dialog.getByRole("status").textContent).toMatch(/个发行、.+首曲目上的署名分配给“新身份”/);
+    expect(dialog.getByRole("status").textContent).toContain("拆分后无法撤销，需要时可以重新合并。");
     expect(context.api.requestsTo("POST", endpoint("split"))).toHaveLength(0);
     const scope = { mode, name_key_ids: mode === "aliases" ? [keyA] : [keyA, keyB, keyC], ...(mode === "albums" ? { group_ids: albums.map((item) => item.group.id) } : {}) };
     expect(context.api.requestsTo("POST", endpoint("split-preview"))[0]?.body).toEqual(scope);
-    await context.user.click(dialog.getByRole("button", { name: "拆开" }));
-    await screen.findByText("已拆出“新身份”。");
+    await context.user.click(dialog.getByRole("button", { name: "拆分" }));
+    await screen.findByText("已拆分出“新身份”");
     expect(context.api.requestsTo("POST", endpoint("split"))[0]?.body).toEqual({ ...scope, expected_revision: 1, basis: "scope-1-1", target: { kind: "new", display_name: "新身份" } });
     expect(screen.getByRole("link", { name: "打开“新身份”" }).getAttribute("href")).toMatch(/^\/artists\//);
     expect(screen.queryByRole("button", { name: /撤销/ })).toBeNull();
@@ -145,19 +145,19 @@ describe("艺人治理：预览、确认与恢复", () => {
   it("改名确认提示不可撤销；保存后可改回最常见写法，auto 不带旧 name", async () => {
     const context = setup();
     let dialog = await openDialog(context, "修改主名");
-    expect(dialog.getByText("改名之后可以从操作记录撤销。")).toBeTruthy();
+    expect(dialog.getByText("改名后可以在操作记录中撤销。")).toBeTruthy();
     const name = dialog.getByRole("textbox", { name: "主名" });
     await context.user.clear(name);
     await context.user.type(name, "新的主名");
     expect(context.api.requestsTo("PATCH", endpoint("name"))).toHaveLength(0);
     await context.user.click(dialog.getByRole("button", { name: "保存" }));
-    await screen.findByText("主名已改为“新的主名”。");
+    await screen.findByText("主名已改为“新的主名”");
     expect(context.api.requestsTo("PATCH", endpoint("name"))[0]?.body).toEqual({ expected_revision: 1, mode: "set", name: "新的主名" });
     await chooseAdmin(context, "修改主名…");
     dialog = within(await screen.findByRole("dialog", { name: "修改主名" }));
-    await context.user.click(dialog.getByRole("radio", { name: "改回最常见的写法" }));
+    await context.user.click(dialog.getByRole("radio", { name: "恢复为最常见的写法" }));
     await context.user.click(dialog.getByRole("button", { name: "保存" }));
-    await screen.findByText(/主名改回了最常见的写法/);
+    await screen.findByText(/主名已恢复为最常见的写法/);
     expect(context.api.requestsTo("PATCH", endpoint("name"))[1]?.body).toEqual({ expected_revision: 2, mode: "auto" });
   });
 });
@@ -175,7 +175,7 @@ describe("页头“又名”：手动别名与主名", () => {
     expect(screen.queryByRole("list", { name: "又名" })).toBeNull();
     await context.user.click(screen.getByRole("button", { name: "添加别名" }));
     await context.user.type(screen.getByRole("textbox", { name: "添加别名" }), "  短名  {Enter}");
-    const added = await screen.findByText("已添加别名“短名”，按它能搜到这位艺人。");
+    const added = await screen.findByText("已添加别名“短名”，可以用它搜索此艺人");
     expect(within(added.closest('[role="status"]') as HTMLElement).getByRole("button", { name: "撤销" })).toBeTruthy();
     expect(context.api.requestsTo("POST", endpoint("aliases"))[0]?.body).toEqual({ expected_revision: 1, name: "短名" });
     expect(context.api.requestsTo("POST", endpoint("aliases"))[0]?.headers.get("Idempotency-Key")).toBeTruthy();
@@ -185,7 +185,7 @@ describe("页头“又名”：手动别名与主名", () => {
 
     await context.user.click(alias);
     await context.user.click(await screen.findByRole("menuitem", { name: "设为主名" }));
-    await screen.findByText("主名已改为“短名”。");
+    await screen.findByText("主名已改为“短名”");
     expect(context.api.requestsTo("PATCH", endpoint("name"))[0]?.body).toEqual({ expected_revision: 2, mode: "set", name: "短名" });
     await screen.findByRole("heading", { level: 1, name: "短名" });
     // 原来的主名回到又名里；来自文件的写法只有“设为主名”，不能删除。
@@ -193,12 +193,12 @@ describe("页头“又名”：手动别名与主名", () => {
     await context.user.click(previous);
     expect(screen.queryByRole("menuitem", { name: "删除别名" })).toBeNull();
     await context.user.click(screen.getByRole("menuitem", { name: "设为主名" }));
-    await screen.findByText(`主名已改为“${original}”。`);
+    await screen.findByText(`主名已改为“${original}”`);
     expect(context.api.requestsTo("PATCH", endpoint("name"))[1]?.body).toEqual({ expected_revision: 3, mode: "set", name: original });
 
     await context.user.click(await within(await aliasList()).findByRole("button", { name: "短名（手动添加）" }));
     await context.user.click(await screen.findByRole("menuitem", { name: "删除别名" }));
-    await screen.findByText("已删除别名“短名”。");
+    await screen.findByText("已删除别名“短名”");
     expect(context.api.requestsTo("DELETE", new RegExp(`^/api/v1/artists/${primary}/aliases/[^/]+$`))[0]?.body).toEqual({ expected_revision: 4 });
     await waitFor(() => expect(screen.queryByRole("list", { name: "又名" })).toBeNull());
   });
@@ -209,7 +209,7 @@ describe("页头“又名”：手动别名与主名", () => {
     const existing = context.detail.artist.name;
     await context.user.click(await screen.findByRole("button", { name: "添加别名" }));
     await context.user.type(screen.getByRole("textbox", { name: "添加别名" }), `${existing}{Enter}`);
-    expect(await screen.findByText("这位艺人已经有这个名字了。")).toBeTruthy();
+    expect(await screen.findByText("此艺人已有该名称。")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "添加别名" })).toHaveProperty("value", existing);
     await context.user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox", { name: "添加别名" })).toBeNull();
@@ -232,30 +232,30 @@ describe("I1：恢复合并前的身份", () => {
   it("拆回自动选择别名方式、同键的全部写法及 restore 目标，提交旧身份版本号", async () => {
     const context = setup();
     seedSplit(context);
-    const dialog = await openDialog(context, "拆开");
-    await context.user.click(dialog.getByRole("radio", { name: "按专辑分给另一位同名的人" }));
-    await context.user.click(await dialog.findByRole("button", { name: "拆回 旧身份" }));
-    expect(checked(dialog.getByRole("radio", { name: "把一些名字拆成另一位艺人" }))).toBe(true);
+    const dialog = await openDialog(context, "拆分");
+    await context.user.click(dialog.getByRole("radio", { name: "按专辑分配给另一位同名艺人" }));
+    await context.user.click(await dialog.findByRole("button", { name: "拆分回 旧身份" }));
+    expect(checked(dialog.getByRole("radio", { name: "将部分名称拆分为另一位艺人" }))).toBe(true);
     expect(checked(dialog.getByRole("checkbox", { name: "旧艺人甲 / 舊藝人甲" }))).toBe(true);
     expect(checked(dialog.getByRole("checkbox", { name: "旧艺人乙" }))).toBe(true);
     expect(checked(dialog.getByRole("checkbox", { name: /本来就在这里/ }))).toBe(false);
     expect(checked(dialog.getByRole("radio", { name: /恢复为“旧身份”/ }))).toBe(true);
     await previewSplit(context, dialog);
-    await context.user.click(dialog.getByRole("button", { name: "拆开" }));
-    await screen.findByText("已拆出“旧身份”。");
+    await context.user.click(dialog.getByRole("button", { name: "拆分" }));
+    await screen.findByText("已拆分出“旧身份”");
     expect(context.api.requestsTo("POST", endpoint("split"))[0]?.body).toEqual({ mode: "aliases", name_key_ids: [keyA, keyB], expected_revision: 1, basis: "scope-1-1", target: { kind: "restore", artist_id: otherId, expected_revision: 4 } });
   });
 
   it("手动同源 keys 自动恢复；混入其他 keys 自动新建，去掉后重新恢复", async () => {
     const context = setup();
     seedSplit(context);
-    const dialog = await openDialog(context, "拆开");
-    await dialog.findByRole("button", { name: "拆回 旧身份" });
+    const dialog = await openDialog(context, "拆分");
+    await dialog.findByRole("button", { name: "拆分回 旧身份" });
     await context.user.click(await dialog.findByRole("checkbox", { name: "旧艺人甲 / 舊藝人甲" }));
     await context.user.click(dialog.getByRole("checkbox", { name: "旧艺人乙" }));
     expect(checked(dialog.getByRole("radio", { name: /恢复为“旧身份”/ }))).toBe(true);
     await context.user.click(dialog.getByRole("checkbox", { name: /本来就在这里/ }));
-    expect(checked(dialog.getByRole("radio", { name: "一位新的艺人" }))).toBe(true);
+    expect(checked(dialog.getByRole("radio", { name: "新艺人" }))).toBe(true);
     await context.user.click(dialog.getByRole("checkbox", { name: /本来就在这里/ }));
     expect(checked(dialog.getByRole("radio", { name: /恢复为“旧身份”/ }))).toBe(true);
   });
@@ -263,11 +263,11 @@ describe("I1：恢复合并前的身份", () => {
   it.each(["new", "restore"] as const)("明确选择 %s 后，改变 keys 不覆盖管理员目标", async (target) => {
     const context = setup();
     seedSplit(context);
-    const dialog = await openDialog(context, "拆开");
-    await dialog.findByRole("button", { name: "拆回 旧身份" });
+    const dialog = await openDialog(context, "拆分");
+    await dialog.findByRole("button", { name: "拆分回 旧身份" });
     await context.user.click(await dialog.findByRole("checkbox", { name: "旧艺人甲 / 舊藝人甲" }));
     if (target === "restore") await context.user.click(dialog.getByRole("checkbox", { name: /本来就在这里/ }));
-    const targetName = target === "new" ? "一位新的艺人" : /恢复为“旧身份”/;
+    const targetName = target === "new" ? "新艺人" : /恢复为“旧身份”/;
     await context.user.click(dialog.getByRole("radio", { name: targetName }));
     await context.user.click(dialog.getByRole("checkbox", { name: "旧艺人乙" }));
     expect(checked(dialog.getByRole("radio", { name: targetName }))).toBe(true);
@@ -276,10 +276,10 @@ describe("I1：恢复合并前的身份", () => {
   it("没有可恢复来源时整段入口不出现", async () => {
     const context = setup();
     seedSplit(context, { sources: false });
-    const dialog = await openDialog(context, "拆开");
+    const dialog = await openDialog(context, "拆分");
     await dialog.findByRole("checkbox", { name: "旧艺人乙" });
     await waitFor(() => expect(context.api.requestsTo("GET", endpoint("merged-sources"))).toHaveLength(1));
-    expect(dialog.queryByRole("heading", { name: "之前并入这里的艺人" })).toBeNull();
+    expect(dialog.queryByRole("heading", { name: "之前并入此艺人的艺人" })).toBeNull();
     expect(dialog.queryByRole("button", { name: /拆回/ })).toBeNull();
     expect(dialog.queryByRole("radio", { name: /恢复为/ })).toBeNull();
   });
@@ -287,8 +287,8 @@ describe("I1：恢复合并前的身份", () => {
   it("来源已无 keys 时拆回只恢复目标，不误勾其他名字或提交空范围", async () => {
     const context = setup();
     seedSplit(context, { emptyKeys: true });
-    const dialog = await openDialog(context, "拆开");
-    await context.user.click(await dialog.findByRole("button", { name: "拆回 旧身份" }));
+    const dialog = await openDialog(context, "拆分");
+    await context.user.click(await dialog.findByRole("button", { name: "拆分回 旧身份" }));
     expect(dialog.getAllByRole("checkbox").every((input) => !checked(input))).toBe(true);
     expect(checked(dialog.getByRole("radio", { name: /恢复为“旧身份”/ }))).toBe(true);
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "预览" }).disabled).toBe(true);
@@ -303,8 +303,8 @@ describe("I2：任何身份参与的专辑", () => {
     const context = setup();
     seedSplit(context);
     const albums = seedAlbums(context);
-    const dialog = await openDialog(context, "拆开");
-    await context.user.click(dialog.getByRole("radio", { name: "按专辑分给另一位同名的人" }));
+    const dialog = await openDialog(context, "拆分");
+    await context.user.click(dialog.getByRole("radio", { name: "按专辑分配给另一位同名艺人" }));
     const first = await dialog.findByRole("checkbox", { name: /参与专辑 01.*作曲.*演奏/ });
     await context.user.click(first);
     await context.user.click(dialog.getByRole("button", { name: "下一页" }));
@@ -328,17 +328,17 @@ describe("艺人治理：冲突和不确定结果", () => {
   it.each(["revision_conflict", "artist_scope_changed"])("拆开遇到 %s 自动重新预览，再确认使用新依据而不是自动重提", async (code) => {
     const context = setup();
     seedSplit(context, { sources: false });
-    const dialog = await openDialog(context, "拆开");
+    const dialog = await openDialog(context, "拆分");
     await context.user.click(await dialog.findByRole("checkbox", { name: "旧艺人乙" }));
     await previewSplit(context, dialog);
     if (code === "revision_conflict") context.detail.revision += 1;
     else context.data.scopeVersion += 1;
-    await context.user.click(dialog.getByRole("button", { name: "拆开" }));
-    await dialog.findByText(code === "revision_conflict" ? "艺人刚被修改过" : "预览已经过时");
+    await context.user.click(dialog.getByRole("button", { name: "拆分" }));
+    await dialog.findByText(code === "revision_conflict" ? "艺人已被修改" : "预览已过期");
     await waitFor(() => expect(context.api.requestsTo("POST", endpoint("split-preview")).length).toBeGreaterThan(1));
     expect(context.api.requestsTo("POST", endpoint("split"))).toHaveLength(1);
-    await context.user.click(dialog.getByRole("button", { name: "拆开" }));
-    await screen.findByText("已拆出“旧艺人乙”。");
+    await context.user.click(dialog.getByRole("button", { name: "拆分" }));
+    await screen.findByText("已拆分出“旧艺人乙”");
     expect(context.api.requestsTo("POST", endpoint("split"))[1]?.body).toMatchObject({ expected_revision: context.detail.revision - 1, basis: code === "revision_conflict" ? "scope-2-1" : "scope-1-2" });
   });
 
@@ -350,10 +350,10 @@ describe("艺人治理：冲突和不确定结果", () => {
     await context.user.type(name, "保留的草稿");
     context.detail.revision = 9;
     await context.user.click(dialog.getByRole("button", { name: "保存" }));
-    await dialog.findByText("艺人刚被修改过");
+    await dialog.findByText("艺人已被修改");
     expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "主名" }).value).toBe("保留的草稿");
     await context.user.click(dialog.getByRole("button", { name: "保存" }));
-    await screen.findByText("主名已改为“保留的草稿”。");
+    await screen.findByText("主名已改为“保留的草稿”");
     expect(context.api.requestsTo("PATCH", endpoint("name"))[1]?.body).toEqual({ expected_revision: 9, mode: "set", name: "保留的草稿" });
   });
 
@@ -365,13 +365,13 @@ describe("艺人治理：冲突和不确定结果", () => {
       return jsonResponse(result.status, result.body);
     });
     await context.user.click(dialog.getByRole("button", { name: "合并" }));
-    await dialog.findByText("艺人信息正在整理，请稍后再试。");
-    expect(dialog.queryByText("结果未确认")).toBeNull();
+    await dialog.findByText("艺人信息正在整理，请稍后重试。");
+    expect(dialog.queryByText("无法确认结果")).toBeNull();
     expect(dialog.queryByRole("button", { name: "重试合并" })).toBeNull();
     expect(context.api.requestsTo("POST", endpoint("merge"))).toHaveLength(1);
   });
 
-  it.each(["合并艺人", "拆开", "修改主名"] as const)("%s 响应丢失后沿用原请求体和幂等键重试，不执行第二次", async (kind) => {
+  it.each(["合并艺人", "拆分", "修改主名"] as const)("%s 响应丢失后沿用原请求体和幂等键重试，不执行第二次", async (kind) => {
     const context = setup();
     seedSplit(context, { sources: false });
     // 合并的另一方必须仍是活动身份。
@@ -381,7 +381,7 @@ describe("艺人治理：冲突和不确定结果", () => {
     if (kind === "合并艺人") dialog = await prepareMerge(context);
     else {
       dialog = await openDialog(context, kind);
-      if (kind === "拆开") {
+      if (kind === "拆分") {
         await context.user.click(await dialog.findByRole("checkbox", { name: "旧艺人乙" }));
         await previewSplit(context, dialog);
       } else {
@@ -389,7 +389,7 @@ describe("艺人治理：冲突和不确定结果", () => {
         await context.user.type(dialog.getByRole("textbox", { name: "主名" }), "改名结果");
       }
     }
-    const action = kind === "合并艺人" ? "merge" : kind === "拆开" ? "split" : "name";
+    const action = kind === "合并艺人" ? "merge" : kind === "拆分" ? "split" : "name";
     const method = kind === "修改主名" ? "PATCH" : "POST";
     let first = true;
     context.api.on(method, endpoint(action), (request) => {
@@ -397,9 +397,9 @@ describe("艺人治理：冲突和不确定结果", () => {
       if (first) { first = false; throw new TypeError("模拟响应丢失"); }
       return response;
     });
-    const button = kind === "合并艺人" ? "合并" : kind === "拆开" ? "拆开" : "保存";
+    const button = kind === "合并艺人" ? "合并" : kind === "拆分" ? "拆分" : "保存";
     await context.user.click(dialog.getByRole("button", { name: button }));
-    await dialog.findByText("结果未确认");
+    await dialog.findByText("无法确认结果");
     const revision = context.detail.revision;
     await context.user.click(await dialog.findByRole("button", { name: `重试${button}` }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -422,13 +422,13 @@ describe("候选和操作记录", () => {
     renderApp({ path: "/artist-candidates" });
     await context.user.click(await screen.findByRole("button", { name: `合并“${pair.left.name}”和“${pair.right.name}”…` }));
     const dialog = within(await screen.findByRole("dialog", { name: "合并为同一位艺人" }));
-    expect(checked(dialog.getByRole("radio", { name: `留下${pair.right.name}${artistMetaText(pair.right)}` }))).toBe(true);
+    expect(checked(dialog.getByRole("radio", { name: `保留${pair.right.name}${artistMetaText(pair.right)}` }))).toBe(true);
     expect(dialog.getByRole("button", { name: `合并到 ${pair.right.name}` })).toBeTruthy();
-    expect(dialog.getByRole("status").textContent).toContain("合并之后可以从操作记录撤销。");
+    expect(dialog.getByRole("status").textContent).toContain("合并后可以在操作记录中撤销。");
     await context.user.click(dialog.getByRole("radio", { name: `${pair.left.name}${artistMetaText(pair.left)}` }));
     await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: `合并到 ${pair.left.name}` }).disabled).toBe(false));
     await context.user.click(dialog.getByRole("button", { name: `合并到 ${pair.left.name}` }));
-    const success = await screen.findByText(`已把“${pair.right.name}”并入“${pair.left.name}”，“${pair.right.name}”成为别名。`);
+    const success = await screen.findByText(`已将“${pair.right.name}”并入“${pair.left.name}”，“${pair.right.name}”已成为别名`);
     const notice = within(success.closest('[role="status"]') as HTMLElement);
     expect(notice.getByRole("link", { name: `打开“${pair.left.name}”` }).getAttribute("href")).toBe(`/artists/${pair.left.id}`);
     expect(context.api.requestsTo("POST", `/api/v1/artists/${pair.left.id}/merge`)[0]?.body).toEqual({ expected_revision: 1, source_artist_id: pair.right.id, source_expected_revision: 1 });
@@ -441,11 +441,11 @@ describe("候选和操作记录", () => {
     renderApp({ path: "/artist-candidates" });
     const ignoreName = `忽略“${pair.left.name}”和“${pair.right.name}”`;
     const ignore = await screen.findByRole("button", { name: ignoreName });
-    expect(screen.getAllByText(/括号里写着|去掉括号就是|同一张专辑的专辑艺人写/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/括号中写有|去掉括号后为|同一张专辑的专辑艺人写/).length).toBeGreaterThan(0);
     const card = within(ignore.closest("li") as HTMLElement);
     await context.user.click(ignore);
-    expect(await card.findByRole("status")).toHaveProperty("textContent", "已忽略，这两个名字不再提示。恢复提示");
-    expect(screen.queryByText(`以后不再提示“${pair.left.name}”和“${pair.right.name}”重复。`)).toBeNull();
+    expect(await card.findByRole("status")).toHaveProperty("textContent", "已忽略，这两个名称不再提示恢复提示");
+    expect(screen.queryByText(`不再提示“${pair.left.name}”和“${pair.right.name}”重复`)).toBeNull();
     expect(card.queryByRole("button", { name: ignoreName })).toBeNull();
     const restore = card.getByRole("button", { name: `恢复提示：“${pair.left.name}”和“${pair.right.name}”` });
     await context.user.click(restore);
@@ -463,11 +463,11 @@ describe("候选和操作记录", () => {
     const { history } = renderApp({ path: `/artists/${primary}` });
     const more = await headerMore();
     // 页头只有一行操作：播放全部、随机播放、心形与“更多”，没有平铺的管理按钮。
-    for (const name of ["合并艺人…", "拆开…", "修改主名…"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of ["合并艺人…", "拆分…", "修改主名…"]) expect(screen.queryByRole("button", { name })).toBeNull();
     await context.user.click(more);
     const group = within(await screen.findByRole("group", { name: "管理" }));
     const items = group.getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["合并艺人…", "拆开…", "修改主名…", "操作记录"]);
+    expect(items.map((item) => item.textContent)).toEqual(["合并艺人…", "拆分…", "修改主名…", "操作记录"]);
     for (const item of items) expect(item.querySelector("svg")).not.toBeNull();
     await context.user.click(group.getByRole("menuitem", { name: "修改主名…" }));
     const dialog = within(await screen.findByRole("dialog", { name: "修改主名" }));
@@ -483,7 +483,7 @@ describe("候选和操作记录", () => {
     const context = setup(true);
     renderApp({ path: `/artists/${primary}` });
     await screen.findByRole("heading", { name: context.detail.artist.name, level: 1 });
-    for (const name of ["合并艺人…", "拆开…", "修改主名…"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of ["合并艺人…", "拆分…", "修改主名…"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("link", { name: "操作记录" })).toBeNull();
     // 普通成员的页头没有“更多”（里面不会有别的项）：只有播放全部、随机播放与心形。
     const header = screen.getByRole("heading", { level: 1 }).closest("header");
@@ -502,18 +502,18 @@ describe("候选和操作记录", () => {
     renderApp({ path: `/settings/operations?artist=${primary}` });
     const table = await screen.findByRole("table", { name: "操作记录" });
     expect(within(table).getByRole("columnheader", { name: "对象" })).toBeTruthy();
-    expect(await screen.findByRole("heading", { name: "这位艺人的记录" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "此艺人的记录" })).toBeTruthy();
     expect(new URL(context.api.requestsTo("GET", "/api/v1/operations")[0]?.path ?? "", "http://localhost").searchParams.get("artist_id")).toBe(primary);
     for (const item of page.items) {
       if (item.artist === null) continue;
       expect(within(table).getAllByRole("link", { name: item.artist.name }).some((link) => link.getAttribute("href") === `/artists/${item.artist?.id}`)).toBe(true);
     }
-    expect(within(table).getAllByText("拆开艺人").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("拆分艺人").length).toBeGreaterThan(0);
     expect(within(table).getAllByText("合并艺人").length).toBeGreaterThan(0);
     expect(within(table).getAllByText("修改艺人主名").length).toBeGreaterThan(0);
     // M7 G：样本里的合并、改名后面都有更晚的操作，所以不能撤销、写“之后又有修改”；拆分写“需要时可以再合并”。不会落入专辑的默认文案。
     expect(within(table).queryByText("专辑已不可见")).toBeNull();
-    for (const item of page.items) if (!item.revertible && item.type === "artist_split") expect(within(table).getAllByText("需要时可以再合并").length).toBeGreaterThan(0);
+    for (const item of page.items) if (!item.revertible && item.type === "artist_split") expect(within(table).getAllByText("需要时可以重新合并").length).toBeGreaterThan(0);
   });
 });
 
@@ -526,8 +526,8 @@ describe("艺人操作的撤销（M7 G）", () => {
     renderApp({ path: "/settings/operations" });
     const table = await screen.findByRole("table", { name: "操作记录" });
     await userEvent.click(within(table).getByRole("button", { name: /撤销/ }));
-    const dialog = within(await screen.findByRole("dialog", { name: "撤销这次艺人合并？" }));
-    expect(dialog.getByText("“Teresa Teng”从“邓丽君”分回")).toBeTruthy();
+    const dialog = within(await screen.findByRole("dialog", { name: "撤销此次艺人合并？" }));
+    expect(dialog.getByText("“Teresa Teng”从“邓丽君”中拆分出来")).toBeTruthy();
     await userEvent.click(dialog.getByRole("button", { name: "撤销" }));
     const item = page.items[0];
     await waitFor(() => expect(context.api.requestsTo("POST", `/api/v1/operations/${item?.id ?? ""}/revert`)).toHaveLength(1));
@@ -543,11 +543,11 @@ describe("艺人治理：边界补充", () => {
       ...preview, artist_id: primary, revision: 1,
       scope: { ...preview.scope, name_key_ids: [keyB], release_count: 3, track_count: 8, excluded_scope_count: 2, excluded_scopes: [{ release_id: artistTestId(3000) }, { release_id: artistTestId(3001) }] },
     }));
-    const dialog = await openDialog(context, "拆开");
+    const dialog = await openDialog(context, "拆分");
     await context.user.click(await dialog.findByRole("checkbox", { name: "旧艺人乙" }));
     await previewSplit(context, dialog);
-    expect(dialog.getByRole("status").textContent).toContain("3 个版本、8 首曲目");
-    expect(dialog.getByRole("status").textContent).toContain("已经分给别人的 2 处不动。");
+    expect(dialog.getByRole("status").textContent).toContain("3 个发行、8 首曲目");
+    expect(dialog.getByRole("status").textContent).toContain("已分配给其他艺人的 2 处保持不变。");
     expect(context.api.requestsTo("POST", endpoint("split"))).toHaveLength(0);
   });
 
@@ -555,13 +555,13 @@ describe("艺人治理：边界补充", () => {
     const context = setup();
     seedSplit(context);
     const albums = seedAlbums(context, 1);
-    const dialog = await openDialog(context, "拆开");
-    await context.user.click(await dialog.findByRole("button", { name: "拆回 旧身份" }));
-    await context.user.click(dialog.getByRole("radio", { name: "按专辑分给另一位同名的人" }));
+    const dialog = await openDialog(context, "拆分");
+    await context.user.click(await dialog.findByRole("button", { name: "拆分回 旧身份" }));
+    await context.user.click(dialog.getByRole("radio", { name: "按专辑分配给另一位同名艺人" }));
     await context.user.click(await dialog.findByRole("checkbox", { name: /参与专辑 01/ }));
     await previewSplit(context, dialog);
-    await context.user.click(dialog.getByRole("button", { name: "拆开" }));
-    await screen.findByText("已拆出“旧身份”。");
+    await context.user.click(dialog.getByRole("button", { name: "拆分" }));
+    await screen.findByText("已拆分出“旧身份”");
     expect(context.api.requestsTo("POST", endpoint("split"))[0]?.body).toEqual({ mode: "albums", name_key_ids: [keyA, keyB], group_ids: albums.map((item) => item.group.id), expected_revision: 1, basis: "scope-1-1", target: { kind: "restore", artist_id: otherId, expected_revision: 4 } });
   });
 
@@ -571,11 +571,11 @@ describe("艺人治理：边界补充", () => {
     context.detail.revision = 5;
     context.source.revision = 7;
     await context.user.click(dialog.getByRole("button", { name: "合并" }));
-    await dialog.findByText("艺人刚被修改过");
+    await dialog.findByText("艺人已被修改");
     expect(checked(dialog.getByRole("radio", { name: /待合并艺人/ }))).toBe(true);
     expect(context.api.requestsTo("POST", endpoint("merge"))).toHaveLength(1);
     await context.user.click(dialog.getByRole("button", { name: "合并" }));
-    await screen.findByText(/已把“待合并艺人”并入/);
+    await screen.findByText(/已将“待合并艺人”并入/);
     expect(context.api.requestsTo("POST", endpoint("merge"))[1]?.body).toEqual({ expected_revision: 5, source_artist_id: otherId, source_expected_revision: 7 });
   });
 
@@ -591,7 +591,7 @@ describe("艺人治理：边界补充", () => {
     });
     renderApp({ path: "/artist-candidates" });
     await context.user.click(await screen.findByRole("button", { name: `忽略“${pair.left.name}”和“${pair.right.name}”` }));
-    await screen.findByText("结果未确认");
+    await screen.findByText("无法确认结果");
     await context.user.click(screen.getByRole("button", { name: "重试" }));
     const requests = context.api.requestsTo("POST", path);
     expect(requests).toHaveLength(2);
@@ -635,16 +635,16 @@ describe("浏览器已确认的艺人治理回归", () => {
     await context.user.click(await merge.findByRole("radio", { name: /待合并艺人/ }));
     await waitFor(() => expect(merge.getByRole<HTMLButtonElement>("button", { name: "合并" }).disabled).toBe(false));
     await context.user.click(merge.getByRole("button", { name: "合并" }));
-    await screen.findByText(/已把“待合并艺人”并入/);
+    await screen.findByText(/已将“待合并艺人”并入/);
 
     // 经真实详情请求缓存旧身份的 redirect，再回到主艺人；不手写 Query 缓存形状。
     await act(async () => { await runtime.router.navigate({ to: "/artists/$artistId", params: { artistId: otherId } }); });
     await waitFor(() => expect(history.location.pathname).toBe(`/artists/${primary}`));
-    await chooseAdmin(context, "拆开…");
-    const split = within(await screen.findByRole("dialog", { name: "拆开艺人" }));
-    await context.user.click(await split.findByRole("button", { name: "拆回 待合并艺人" }));
+    await chooseAdmin(context, "拆分…");
+    const split = within(await screen.findByRole("dialog", { name: "拆分艺人" }));
+    await context.user.click(await split.findByRole("button", { name: "拆分回 待合并艺人" }));
     await previewSplit(context, split);
-    await context.user.click(split.getByRole("button", { name: "拆开" }));
+    await context.user.click(split.getByRole("button", { name: "拆分" }));
     const openRestored = await screen.findByRole("link", { name: "打开“待合并艺人”" });
     expect(context.source.redirect_artist_id).toBeNull();
 
@@ -677,7 +677,7 @@ describe("浏览器已确认的艺人治理回归", () => {
     const { runtime, history } = renderApp({ path: "/artist-candidates" });
     // 保留 503 重试次数，只将默认退避缩为零，先让整理态稳定，再验证 epoch 发布。
     runtime.queryClient.setDefaultOptions({ queries: { ...runtime.queryClient.getDefaultOptions().queries, retryDelay: 0 } });
-    await screen.findByText("艺人信息正在整理，请稍后再试。");
+    await screen.findByText("艺人信息正在整理，请稍后重试。");
     const beforeReads = context.api.requestsTo("GET", "/api/v1/artist-candidates").length;
     const statusReads = context.api.requestsTo("GET", "/api/v1/catalog/status").length;
     context.data.state = "ready";
@@ -689,7 +689,7 @@ describe("浏览器已确认的艺人治理回归", () => {
     expect(context.api.requestsTo("GET", "/api/v1/catalog/status").length).toBeGreaterThan(statusReads);
     expect(history.location.pathname).toBe("/artist-candidates");
     await waitFor(() => expect(context.api.requestsTo("GET", "/api/v1/artist-candidates").length).toBeGreaterThan(beforeReads));
-    expect(screen.queryByText("艺人信息正在整理，请稍后再试。")).toBeNull();
+    expect(screen.queryByText("艺人信息正在整理，请稍后重试。")).toBeNull();
     expect(await screen.findByRole("button", { name: `忽略“${pair.left.name}”和“${pair.right.name}”` })).toBeTruthy();
   });
 });

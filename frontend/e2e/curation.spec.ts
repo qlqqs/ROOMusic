@@ -171,7 +171,7 @@ test("操作记录按批次筛选：依据换行、不溢出（375）", async ({
   const mock = await backend.start({ signedInAs: "curator" });
   seedCuration(mock);
   await page.goto(`/settings/operations?batch=${BATCH}`);
-  await expect(page.getByText("只显示这一批自动整理的记录。")).toBeVisible();
+  await expect(page.getByText("只显示此批次自动整理的记录。")).toBeVisible();
   await expect(page.getByText(/^依据：MusicBrainz 发行/).first()).toBeVisible();
   await expectNoHorizontalOverflow(page, "按批次筛选的操作记录 375");
   await expectNoSeriousViolations(page, "按批次筛选的操作记录 375");

@@ -21,7 +21,7 @@ describe("词表标签", () => {
     ["证据来源", evidenceSourceLabel, "compilation", "合辑"],
     ["可信度", confidenceLabel, "medium", "中"],
     ["取值层", fieldLayerName, "program", "程序推断"],
-    ["未用上的原因", layerReasonLabel, "stale", "文件已改动，这个值已过期"],
+    ["未用上的原因", layerReasonLabel, "stale", "文件已更改，此值已过期"],
     ["原因码", reasonCodeLabel, "inconsistent_candidates", "候选值互相不一致"],
     ["归组方式", candidateKindLabel, "box_leaf", "套装里的子目录"],
     ["归组方式", candidateKindLabel, "format_split", "同一目录按格式分开"],

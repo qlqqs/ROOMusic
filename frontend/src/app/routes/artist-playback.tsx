@@ -18,7 +18,7 @@ export function artistQueueNotice(queued: number, queue: Pick<ArtistQueueDTO, "m
     unsupported > 0 ? `${formatCount(unsupported)} 首无法在此播放` : "",
   ].filter((part) => part !== "");
   const head = queued === 0 ? "没有可播放的曲目，队列未更改。" : `已选择 ${formatCount(queued)} 首。`;
-  const skippedText = skipped.length === 0 ? "" : `已跳过${skipped.join("、")}。`;
+  const skippedText = skipped.length === 0 ? "" : `已跳过 ${skipped.join("、")}。`;
   const truncated = queue.truncated ? `曲目较多，本次最多播放 ${formatCount(ARTIST_QUEUE_LIMIT)} 首。` : "";
   return `${head}${skippedText}${truncated}`;
 }

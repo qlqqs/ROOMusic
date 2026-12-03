@@ -277,11 +277,11 @@ test.describe("键盘", () => {
 
     // 切换版本：Tab 到“版本 2”，Enter；只改查询参数，焦点留在链接上，当前版本随之变化。
     // 头部新增收藏与添加到歌单，给它们保留 Tab 停靠点，不直接聚焦版本链接。
-    await tabTo(page, (name) => name.startsWith("版本 2"), 20);
-    await expectVisibleFocusRing(page, "版本 2 链接");
+    await tabTo(page, (name) => name.startsWith("发行 2"), 20);
+    await expectVisibleFocusRing(page, "发行 2 链接");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\?release=[0-9a-f-]{36}$/);
-    const version2 = page.getByRole("navigation", { name: "版本" }).getByRole("link", { name: /^版本 2 / });
+    const version2 = page.getByRole("navigation", { name: "发行" }).getByRole("link", { name: /^发行 2 / });
     await expect(version2).toHaveAttribute("aria-current", "page");
     await expect(version2).toBeFocused();
     await expect(page.locator("ol > li")).toHaveCount(13);
@@ -290,7 +290,7 @@ test.describe("键盘", () => {
     await tabTo(page, (name) => name.startsWith("取值来历"), 60);
     await expectVisibleFocusRing(page, "取值来历");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("list", { name: "和外部资料不同的字段" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "与外部信息不同的字段" })).toBeVisible();
     await tabTo(page, (name) => name === "专辑艺人的出处");
     const source = page.getByRole("button", { name: "专辑艺人的出处" });
     await expectVisibleFocusRing(page, "专辑艺人的出处");

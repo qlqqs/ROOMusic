@@ -107,31 +107,31 @@ test.beforeEach(async ({ page }) => {
 
 const level2 = (page: Page, name: string) => page.getByRole("heading", { level: 2, name, exact: true });
 const claimButton = (page: Page) => page.getByRole("button", { name: `认领到《${one.album}》` });
-const claimedNotice = (page: Page) => page.getByText(new RegExp(`已把《${one.corrected.replace(/[()]/g, "\\$&")}》上的修改认领到《${one.album}》`));
+const claimedNotice = (page: Page) => page.getByText(new RegExp(`已将《${one.corrected.replace(/[()]/g, "\\$&")}》上的修改认领到《${one.album}》`));
 
 test("旧版本出现在“待认领”：写明原来的专辑、位置和留着的四类修改；推荐命中新版本（同样的文件三个、同一目录）；新版本的专辑页提示它", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   // 专辑页的提示：管理员打开新版本，看到“可能接替了已不可见的《…》”。
   const newGroup = await groupIdOf(page.request, newOneId);
   await page.goto(`/albums/${newGroup}`);
-  const hints = page.getByRole("list", { name: "可能接替了已不可见的版本" });
+  const hints = page.getByRole("list", { name: "可能已取代不可见的发行" });
   await expect(hints.getByText(`可能接替了已不可见的《${one.corrected}》`)).toBeVisible();
 
   await page.goto("/claims");
   const row = page.getByRole("link", { name: new RegExp(`^${one.corrected.replace(/[()]/g, "\\$&")}`) });
   await expect(row).toBeVisible();
-  await expect(row).toHaveAccessibleName(new RegExp(`原来在《${two}》的专辑里.*claims/set.*修正 1 项 · 专辑 · 默认版本 · 核对 1 项`));
+  await expect(row).toHaveAccessibleName(new RegExp(`原属于专辑《${two}》.*claims/set.*修正 1 项 · 专辑 · 默认发行 · 核对 1 项`));
   await row.click();
   await expect(level2(page, one.corrected)).toBeVisible();
 
   // 留着的修改明细。
-  await expect(page.getByRole("list", { name: "旧版本上的字段修正" })).toContainText(`改成“${one.corrected}”`);
-  await expect(page.getByRole("list", { name: "旧版本上的字段修正" })).toContainText(one.album);
-  await expect(page.getByText(`它是《${two}》这张专辑的默认版本。`)).toBeVisible();
-  await expect(page.getByRole("table", { name: "旧版本上的问题核对" })).toContainText("归组冲突");
+  await expect(page.getByRole("list", { name: "旧发行上的字段修正" })).toContainText(`改为“${one.corrected}”`);
+  await expect(page.getByRole("list", { name: "旧发行上的字段修正" })).toContainText(one.album);
+  await expect(page.getByText(`此发行是专辑《${two}》的默认发行。`)).toBeVisible();
+  await expect(page.getByRole("table", { name: "旧发行上的问题核对" })).toContainText("归组冲突");
 
   // 推荐：新版本排第一，两个理由都命中；同目录的 X、Y 只是同一目录。
-  const options = page.getByRole("group", { name: "推荐的版本" }).getByRole("radio");
+  const options = page.getByRole("group", { name: "推荐的发行" }).getByRole("radio");
   await expect(options.first()).toBeVisible();
   const first = options.first().locator("xpath=ancestor::label");
   await expect(first).toContainText(one.album);
@@ -145,15 +145,15 @@ test("在页面上认领：预览四类都迁移、核对立即生效；认领�
   await page.setViewportSize({ width: 1440, height: 900 });
   expect((await issuesOf(page.request, newOneId)).release.attention_count).toBe(1);
   await page.goto(`/claims?release=${oldOne.releaseId}`);
-  await page.getByRole("group", { name: "推荐的版本" }).getByRole("radio").first().check();
+  await page.getByRole("group", { name: "推荐的发行" }).getByRole("radio").first().check();
   await expect(page).toHaveURL(new RegExp(`target=${newOneId}`));
-  const items = page.getByRole("list", { name: "认领会怎样处理旧版本上的修改" }).getByRole("listitem");
+  const items = page.getByRole("list", { name: "认领将如何处理旧发行上的修改" }).getByRole("listitem");
   await expect(items).toHaveCount(4);
   await expect(items.nth(0)).toContainText("迁移修正 · 标题");
-  await expect(items.nth(1)).toContainText(`迁移所在的专辑这个版本会归入旧版本原来的专辑《${two}》`);
-  await expect(items.nth(2)).toContainText(`迁移默认版本这个版本接任《${two}》的默认版本`);
+  await expect(items.nth(1)).toContainText(`迁移所在的专辑此发行将归入旧发行原来的专辑《${two}》`);
+  await expect(items.nth(2)).toContainText(`迁移默认发行此发行将成为《${two}》的默认发行`);
   await expect(items.nth(3)).toContainText("迁移核对 · 归组冲突");
-  await expect(items.nth(3)).toContainText("这个版本有同样的问题，核对会直接生效");
+  await expect(items.nth(3)).toContainText("此发行有相同的问题，核对将直接生效");
 
   const operationsBefore = await operationTotal(page.request);
   await claimButton(page).click();
@@ -172,10 +172,10 @@ test("在页面上认领：预览四类都迁移、核对立即生效；认领�
   expect((await issuesOf(page.request, newOneId)).release.attention_count).toBe(0);
 
   // “打开这张专辑”到 Two 的专辑，新版本是默认版本。
-  await page.getByRole("link", { name: "打开这张专辑" }).click();
+  await page.getByRole("link", { name: "打开此专辑" }).click();
   await expect(page).toHaveURL(new RegExp(`/albums/${albumTwo.groupId}`));
   await expect(page.getByRole("heading", { level: 1, name: one.corrected })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "版本" }).getByText("默认版本")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "发行" }).getByText("默认发行")).toBeVisible();
 });
 
 test("原样重扫之后四类状态都保持，扫描不改操作记录，新版本仍是同一个发行", async ({ page }) => {
@@ -193,10 +193,10 @@ test("撤销认领：新版本回到认领之前，旧版本又在待认领里�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/settings/operations");
   const row = page.getByRole("row").filter({ hasText: "认领" }).first();
-  await expect(row).toContainText(`从《${one.corrected}》（已不可见）认领：修正 标题；专辑；默认版本；核对 归组冲突`);
+  await expect(row).toContainText(`从《${one.corrected}》（已不可见）认领：修正 标题；专辑；默认发行；核对 归组冲突`);
   await row.getByRole("button", { name: /^撤销/ }).click();
-  await page.getByRole("dialog", { name: "撤销这次认领？" }).getByRole("button", { name: "撤销" }).click();
-  await expect(page.getByText("已撤销这次认领，修改还给了旧版本。")).toBeVisible();
+  await page.getByRole("dialog", { name: "撤销此次认领？" }).getByRole("button", { name: "撤销" }).click();
+  await expect(page.getByText("已撤销此次认领，修改已还给旧发行")).toBeVisible();
 
   // 新版本：扫描值的标题、没有核对、不在 Two 的专辑里；旧版本拿回了它的四类状态。
   expect((await releaseOf(page.request, newOneId)).title).toBe(one.album);

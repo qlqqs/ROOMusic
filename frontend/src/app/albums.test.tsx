@@ -65,7 +65,7 @@ describe("专辑列表：浏览", () => {
     api.on("GET", "/api/v1/release-groups", () => gate.promise);
     renderApp({ path: "/albums" });
     expect(await screen.findByRole("status", { name: "" })).toBeTruthy();
-    expect(screen.getByText("正在加载专辑")).toBeTruthy();
+    expect(screen.getByText("正在加载专辑…")).toBeTruthy();
     expect(screen.queryByText(/还没有专辑/)).toBeNull();
     gate.resolve(jsonResponse(200, { items: [], pagination: { page: 1, page_size: 48, total: 0 } }));
     expect(await screen.findByText(/还没有专辑/)).toBeTruthy();
@@ -87,7 +87,7 @@ describe("专辑列表：浏览", () => {
     expect(first.textContent).toContain("柏林爱乐乐团");
     expect(first.textContent).not.toContain("卡拉扬");
     expect(first.textContent).toContain("1977 · 2 张碟 · 18 首");
-    expect(within(first).getByText("3 个版本")).toBeTruthy();
+    expect(within(first).getByText("3 个发行")).toBeTruthy();
     expect(within(first).getByText("需要关注")).toBeTruthy();
     // 封面是装饰：图片的替代文字为空，且整体对读屏隐藏。
     const cover = first.querySelector("img");
@@ -97,7 +97,7 @@ describe("专辑列表：浏览", () => {
     expect(second.textContent).toContain("Glenn Gould");
     expect(second.textContent).toContain("1 首");
     expect(second.textContent).not.toMatch(/\d{4}/); // 年份未知就不写
-    expect(second.textContent).not.toContain("版本");
+    expect(second.textContent).not.toContain("发行");
     expect(second.textContent).not.toContain("需要关注");
     expect(second.querySelector("img")).toBeNull(); // 没有封面：文字版面，不发图片请求
     // 链接名称含标题与艺人，卡片里没有嵌套的按钮。
@@ -199,7 +199,7 @@ describe("专辑列表：即时筛选", () => {
     await waitFor(() => expect(albumLinks()).toHaveLength(48));
     const before = listRequests(api).length;
     await userEvent.type(searchBox(), "长".repeat(70)); // 70 个汉字 = 210 字节
-    const message = await screen.findByText("筛选词太长了，请短一些。");
+    const message = await screen.findByText("筛选词过长。");
     expect(searchBox().getAttribute("aria-invalid")).toBe("true");
     expect(searchBox().getAttribute("aria-describedby")).toBe(message.parentElement?.id);
     expect(listRequests(api)).toHaveLength(before);
@@ -208,7 +208,7 @@ describe("专辑列表：即时筛选", () => {
     await userEvent.clear(searchBox());
     await userEvent.type(searchBox(), "Album 07");
     await waitFor(() => expect(searchOf(history).get("q")).toBe("Album 07"));
-    expect(screen.queryByText("筛选词太长了，请短一些。")).toBeNull();
+    expect(screen.queryByText("筛选词过长。")).toBeNull();
     expect(searchBox().hasAttribute("aria-invalid")).toBe(false);
   });
 
@@ -449,7 +449,7 @@ describe("专辑列表：分页与地址", () => {
   it("没有专辑时带了页码：回到第 1 页的空库说明，地址里不再有参数", async () => {
     setup({ groups: [] });
     const { history } = renderApp({ path: "/albums?page=3" });
-    expect(await screen.findByText(/资料库里还没有专辑/)).toBeTruthy();
+    expect(await screen.findByText(/曲库中还没有专辑/)).toBeTruthy();
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(history.length).toBe(1);
   });
@@ -524,7 +524,7 @@ describe("专辑列表：空库与失败", () => {
   it("资料库没有专辑：管理员提示去曲库，并给出链接", async () => {
     setup({ groups: [] });
     renderApp({ path: "/albums" });
-    expect(await screen.findByText(/资料库里还没有专辑。添加音乐目录并扫描后就会出现。/)).toBeTruthy();
+    expect(await screen.findByText(/曲库中还没有专辑。添加音乐目录并扫描后，专辑会出现在这里。/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "前往曲库" }).getAttribute("href")).toBe("/settings/library");
     expect(screen.getByText("共 0 张专辑")).toBeTruthy();
   });
@@ -532,7 +532,7 @@ describe("专辑列表：空库与失败", () => {
   it("资料库没有专辑：普通用户只显示空库提示，没有管理入口", async () => {
     setup({ role: "user", groups: [] });
     renderApp({ path: "/albums" });
-    expect(await screen.findByText("资料库里还没有专辑。")).toBeTruthy();
+    expect(await screen.findByText("曲库中还没有专辑。")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "前往曲库" })).toBeNull();
   });
 
@@ -591,7 +591,7 @@ describe("导航与概览", () => {
     const { api } = setup({ groups: albumGroups(30, (index) => ({ attention_count: index <= 4 ? 1 : 0 })) });
     api.on("GET", "/api/v1/catalog/stats", () => jsonResponse(200, { albums: 30, tracks: 5, artists: 7, composers: 1 }));
     const { history } = renderApp({ path: "/" });
-    const stats = await screen.findByRole("region", { name: "资料库" });
+    const stats = await screen.findByRole("region", { name: "曲库" });
     const all = await within(stats).findByRole("link", { name: /张专辑/ });
     const attention = await within(await screen.findByRole("region", { name: "资料库状态" })).findByRole("link", { name: /^需要关注\s*4\s*张专辑有待核对的问题$/ });
     expect(all.getAttribute("href")).toBe("/albums");

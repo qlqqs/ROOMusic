@@ -188,7 +188,7 @@ const states: State[] = [
       await page.goto("/albums");
       // 即时筛选：停止输入之后就检查，不需要提交。
       await page.getByRole("textbox", { name: "筛选专辑" }).fill("长".repeat(70));
-      await expect(page.getByText("筛选词太长了，请短一些。")).toBeVisible();
+      await expect(page.getByText("筛选词过长。")).toBeVisible();
     },
   },
   {
@@ -197,7 +197,7 @@ const states: State[] = [
     reach: async (page, mock) => {
       mock.groups = [];
       await page.goto("/albums");
-      await expect(page.getByText(/资料库里还没有专辑。添加音乐目录/)).toBeVisible();
+      await expect(page.getByText(/曲库中还没有专辑。添加音乐目录/)).toBeVisible();
     },
   },
   {
@@ -206,7 +206,7 @@ const states: State[] = [
     reach: async (page, mock) => {
       mock.groups = [];
       await page.goto("/albums");
-      await expect(page.getByText("资料库里还没有专辑。", { exact: true })).toBeVisible();
+      await expect(page.getByText("曲库中还没有专辑。", { exact: true })).toBeVisible();
       await expect(page.getByText(/请等待管理员添加音乐目录/)).toHaveCount(0);
     },
   },
@@ -240,7 +240,7 @@ const states: State[] = [
       mock.groups = [group];
       seedVersions(mock, group);
       await page.goto(`/albums/${group.id}`);
-      await expect(page.getByRole("navigation", { name: "版本" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "发行" })).toBeVisible();
       await expect(page.getByRole("region", { name: /^第 2 张/ })).toBeVisible();
     },
   },
@@ -254,7 +254,7 @@ const states: State[] = [
       seedEvidenceComparison(mock, group.representative);
       await page.goto(`/albums/${group.id}`);
       await page.locator("summary", { hasText: "取值来历" }).click();
-      await expect(page.getByRole("list", { name: "和外部资料不同的字段" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "与外部信息不同的字段" })).toBeVisible();
     },
   },
   {
@@ -315,7 +315,7 @@ const states: State[] = [
       const versions = seedVersions(mock, group);
       mock.hiddenReleases.add(versions[1]?.id ?? "");
       await page.goto(`/albums/${group.id}?release=${versions[1]?.id}`);
-      await expect(page.getByText("这个版本已经找不到了")).toBeVisible();
+      await expect(page.getByText("此发行已不存在")).toBeVisible();
     },
   },
   {

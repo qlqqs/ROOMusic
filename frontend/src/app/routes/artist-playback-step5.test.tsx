@@ -74,7 +74,7 @@ describe("艺人播放全部与随机播放", () => {
     expect(api.requestsTo("GET", path)).toHaveLength(0);
     act(() => { engine.playTracks([playerTrack("旧曲目")]); engine.setMode("shuffle"); });
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    expect(await screen.findByText("已选择 2 首。跳过了1 首文件缺失。")).toBeTruthy();
+    expect(await screen.findByText("已选择 2 首。已跳过 1 首文件缺失。")).toBeTruthy();
     await waitFor(() => expect(queueIds(engine)).toEqual(data.tracks.get(`${artistId}:track_artist`)?.filter((item) => item.present).map((item) => item.track_id)));
     await waitFor(() => expect(engine.getSnapshot().queue.mode).toBe("shuffle"));
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
@@ -98,7 +98,7 @@ describe("艺人播放全部与随机播放", () => {
     act(() => engine.setMode("repeat_all"));
     for (let i = 0; i < 2; i++) {
       await userEvent.click(screen.getByRole("button", { name: "随机播放" }));
-      await screen.findByText("已选择 3 首。跳过了1 首文件缺失。");
+      await screen.findByText("已选择 3 首。已跳过 1 首文件缺失。");
       await waitFor(() => expect(queueIds(engine)).toEqual(expectedIds));
     }
     const queries = api.requestsTo("GET", path).map((request) => new URL(request.path, "http://test").searchParams);
@@ -116,7 +116,7 @@ describe("艺人播放全部与随机播放", () => {
     view(<ArtistPlayActions artistId={artistId} />);
     await ready();
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    expect(await screen.findByText(/已选择 9,999 首。跳过了1 首文件缺失、1 首不能在这里播放。曲目较多，本次最多播放 10,000 首。/)).toBeTruthy();
+    expect(await screen.findByText(/已选择 9,999 首。已跳过 1 首文件缺失、1 首无法在此播放。曲目较多，本次最多播放 10,000 首。/)).toBeTruthy();
     await waitFor(() => expect(queueIds(engine)).toHaveLength(9999));
     await waitFor(() => expect(queueIds(engine)).not.toContain(artistTestId(10_001)));
   });
@@ -131,8 +131,8 @@ describe("艺人播放全部与随机播放", () => {
     await ready();
     const before = await startOldPlayback(player);
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    if (scenario === "error") await screen.findByText("没能读取曲目");
-    else await screen.findByText(/队列没有变/);
+    if (scenario === "error") await screen.findByText("无法加载曲目");
+    else await screen.findByText(/队列未更改/);
     expectOldPlayback(player, before);
   });
 
@@ -159,7 +159,7 @@ describe("艺人列表一行的播放键", () => {
     await userEvent.click(rowButton());
     await waitFor(() => expect(queueIds(engine)).toEqual(data.tracks.get(`${artistId}:track_artist`)?.filter((item) => item.present).map((item) => item.track_id)));
     expect(new URL(api.requestsTo("GET", path)[0]?.path ?? "", "http://test").searchParams.get("order")).toBe("album");
-    expect(screen.getByRole("status").textContent).toBe("已选择 2 首。跳过了1 首文件缺失。");
+    expect(screen.getByRole("status").textContent).toBe("已选择 2 首。已跳过 1 首文件缺失。");
   });
 
   it("读取失败压成一句“没能读取曲目，请重试。”，当前队列不变", async () => {
@@ -168,7 +168,7 @@ describe("艺人列表一行的播放键", () => {
     view(<ArtistRowPlay artistId={artistId} name="邓丽君" />);
     await waitFor(() => expect(rowButton().hasAttribute("disabled")).toBe(false));
     await userEvent.click(rowButton());
-    expect(await screen.findByText("没能读取曲目，请重试。")).toBeTruthy();
+    expect(await screen.findByText("无法加载曲目，请重试。")).toBeTruthy();
     expect(engine.getSnapshot().queue.entries).toHaveLength(0);
   });
 });

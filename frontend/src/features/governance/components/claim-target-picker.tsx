@@ -67,7 +67,7 @@ function GroupVersions({ group, selectedId, onSelect }: { group: ReleaseGroupSum
   if (detail.data === undefined) return <Skeleton label="正在加载此专辑的发行…" lines={2} />;
   return (
     <fieldset className={styles.group}>
-      <legend className={styles.legend}>选择《{group.representative.title}》的版本</legend>
+      <legend className={styles.legend}>选择《{group.representative.title}》的发行</legend>
       <ul className={styles.list}>
         {detail.data.releases.map((release) => (
           <li key={release.id}>

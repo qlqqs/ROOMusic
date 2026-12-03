@@ -12,7 +12,7 @@ const comparisonRequests = (api: ReturnType<typeof setup>["api"]) => api.request
 
 /**
  * 一张三个版本的专辑：版本 1（1998，2 张介质 3 首曲目，FLAC 16 bit / 44.1 kHz）、版本 2（2005，24 bit / 96 kHz 的 ALAC，有版本说明）、
- * 版本 3（2010，没有年份，厂牌被人工修正，有一首曲目时长未知）。defaultFirst 为真时第一个版本就是生效中的默认版本。
+ * 版本 3（2010，没有年份，厂牌被人工修正，有一首曲目时长未知）。defaultFirst 为真时第一个版本就是生效中的默认发行。
  */
 function setup(options: { role?: "admin" | "user"; defaultFirst?: boolean } = {}) {
   const api = installFakeApi();
@@ -36,8 +36,8 @@ function setup(options: { role?: "admin" | "user"; defaultFirst?: boolean } = {}
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(await screen.findByRole("button", { name: "对比版本" }));
-  return screen.findByRole("dialog", { name: "对比版本" });
+  await user.click(await screen.findByRole("button", { name: "对比发行" }));
+  return screen.findByRole("dialog", { name: "对比发行" });
 };
 /** 对比表里一行的各格（不含行标题）。 */
 const cellsOf = (dialog: HTMLElement, label: string) => {
@@ -51,12 +51,12 @@ describe("版本导航：默认版本标签", () => {
     const { album } = setup();
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
-    const nav = await screen.findByRole("navigation", { name: "版本" });
-    expect(within(nav).queryByText("默认版本")).toBeNull();
+    const nav = await screen.findByRole("navigation", { name: "发行" });
+    expect(within(nav).queryByText("默认发行")).toBeNull();
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "版本 1 1998 · 2 张介质 · 3 首曲目",
-      "版本 2 2005 · 2 张介质 · 4 首曲目",
-      "版本 3 2 首曲目",
+      "发行 1 1998 · 2 张介质 · 3 首曲目",
+      "发行 2 2005 · 2 张介质 · 4 首曲目",
+      "发行 3 2 首曲目",
     ]);
   });
 
@@ -64,12 +64,12 @@ describe("版本导航：默认版本标签", () => {
     const { album } = setup({ role, defaultFirst: true });
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
-    const nav = await screen.findByRole("navigation", { name: "版本" });
-    expect(within(nav).getAllByText("默认版本")).toHaveLength(1);
+    const nav = await screen.findByRole("navigation", { name: "发行" });
+    expect(within(nav).getAllByText("默认发行")).toHaveLength(1);
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "版本 1 默认版本 1998 · 2 张介质 · 3 首曲目",
-      "版本 2 2005 · 2 张介质 · 4 首曲目",
-      "版本 3 2 首曲目",
+      "发行 1 默认发行 1998 · 2 张介质 · 3 首曲目",
+      "发行 2 2005 · 2 张介质 · 4 首曲目",
+      "发行 3 2 首曲目",
     ]);
   });
 });
@@ -79,11 +79,11 @@ describe("版本对比：入口", () => {
     const { api, album } = setup({ role });
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
-    const button = await screen.findByRole("button", { name: "对比版本" });
-    expect(button.closest("nav")?.getAttribute("aria-label")).toBe("版本");
+    const button = await screen.findByRole("button", { name: "对比发行" });
+    expect(button.closest("nav")?.getAttribute("aria-label")).toBe("发行");
     expect(comparisonRequests(api)).toHaveLength(0);
     await userEvent.setup().click(button);
-    await screen.findByRole("dialog", { name: "对比版本" });
+    await screen.findByRole("dialog", { name: "对比发行" });
     expect(comparisonRequests(api)).toHaveLength(1);
   });
 
@@ -96,7 +96,7 @@ describe("版本对比：入口", () => {
     renderApp({ path: `/albums/${album.id}` });
     await heading("Single");
     await screen.findByText("Track 01");
-    expect(screen.queryByRole("button", { name: "对比版本" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "对比发行" })).toBeNull();
     expect(comparisonRequests(api)).toHaveLength(0);
   });
 });
@@ -108,12 +108,12 @@ describe("版本对比：对话框", () => {
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
     const dialog = await openDialog(user);
-    const table = await within(dialog).findByRole("table", { name: "各个版本的对比" });
+    const table = await within(dialog).findByRole("table", { name: "各个发行的对比" });
 
     // 列头：版本名；默认版本带标签；每列一个“查看这个版本”。
     const headers = within(table).getAllByRole("columnheader").map((header) => header.textContent);
-    expect(headers).toEqual(["项目", "版本 1 默认版本查看这个版本（版本 1）", "版本 2查看这个版本（版本 2）", "版本 3查看这个版本（版本 3）"]);
-    expect(within(dialog).getByText("和版本 1 不同的地方用金色下划线标出。版本 1 是这张专辑的默认版本。")).toBeTruthy();
+    expect(headers).toEqual(["项目", "发行 1 默认发行查看此发行（发行 1）", "发行 2查看此发行（发行 2）", "发行 3查看此发行（发行 3）"]);
+    expect(within(dialog).getByText("与发行 1 不同之处用金色下划线标出。发行 1 是此专辑的默认发行。")).toBeTruthy();
 
     // 行：标题与专辑艺人各版本相同，不出现；介质类型与来源类型都没有值，整行隐藏。
     const rowNames = within(table).getAllByRole("rowheader").map((row) => row.textContent);
@@ -121,23 +121,23 @@ describe("版本对比：对话框", () => {
 
     // 年份：版本 3 没有年份；与基准不同的格带读屏文字，基准列自己没有。
     const year = cellsOf(dialog, "年份");
-    expect(year.map(textOf)).toEqual(["1998", "2005（与版本 1 不同）", "—没有记录（与版本 1 不同）"]);
+    expect(year.map(textOf)).toEqual(["1998", "2005（与发行 1 不同）", "—没有记录（与发行 1 不同）"]);
     expect(year.map((cell) => cell.querySelector("[data-differs]") !== null)).toEqual([false, true, true]);
 
     // 版本说明：基准列有值（样本里的 Remastered），版本 2 不同，版本 3 与基准相同。
-    expect(cellsOf(dialog, "版本说明").map(textOf)).toEqual(["Remastered", "Hi-Res（与版本 1 不同）", "Remastered"]);
+    expect(cellsOf(dialog, "版本说明").map(textOf)).toEqual(["Remastered", "Hi-Res（与发行 1 不同）", "Remastered"]);
     // 厂牌：版本 3 的值是人工修正的，带“人工修改”图标。
     const label = cellsOf(dialog, "厂牌");
-    expect(label.map(textOf)).toEqual(["Sample Label", "Sample Label", "Corrected Label（与版本 1 不同）"]);
+    expect(label.map(textOf)).toEqual(["Sample Label", "Sample Label", "Corrected Label（与发行 1 不同）"]);
     expect(within(label[2] as HTMLElement).getByRole("img", { name: "人工修改" })).toBeTruthy();
     expect(within(label[0] as HTMLElement).queryByRole("img")).toBeNull();
 
     // 介质与曲目、总时长（版本 3 有一首曲目时长未知，所以写“—”而不是已知部分之和）、音频格式。
-    expect(cellsOf(dialog, "介质与曲目").map(textOf)).toEqual(["2 张介质 · 3 首曲目", "2 张介质 · 4 首曲目（与版本 1 不同）", "1 张介质 · 2 首曲目（与版本 1 不同）"]);
+    expect(cellsOf(dialog, "介质与曲目").map(textOf)).toEqual(["2 张介质 · 3 首曲目", "2 张介质 · 4 首曲目（与发行 1 不同）", "1 张介质 · 2 首曲目（与发行 1 不同）"]);
     const duration = cellsOf(dialog, "总时长").map(textOf);
     expect(duration[0]).toMatch(/^\d+:\d{2}$/);
-    expect(duration[2]).toBe("—没有记录（与版本 1 不同）");
-    expect(cellsOf(dialog, "音频格式").map(textOf)).toEqual(["FLAC · 16 bit / 44.1 kHz", "ALAC · 24 bit / 96 kHz（与版本 1 不同）", "FLAC · 16 bit / 44.1 kHz"]);
+    expect(duration[2]).toBe("—没有记录（与发行 1 不同）");
+    expect(cellsOf(dialog, "音频格式").map(textOf)).toEqual(["FLAC · 16 bit / 44.1 kHz", "ALAC · 24 bit / 96 kHz（与发行 1 不同）", "FLAC · 16 bit / 44.1 kHz"]);
 
     // 不做任何质量结论。
     expect(dialog.textContent).not.toMatch(/最高|更好|最佳|高解析|音质/);
@@ -149,9 +149,9 @@ describe("版本对比：对话框", () => {
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
     const dialog = await openDialog(user);
-    await within(dialog).findByRole("table", { name: "各个版本的对比" });
-    expect(within(dialog).queryByText("默认版本")).toBeNull();
-    expect(within(dialog).queryByText(/是这张专辑的默认版本/)).toBeNull();
+    await within(dialog).findByRole("table", { name: "各个发行的对比" });
+    expect(within(dialog).queryByText("默认发行")).toBeNull();
+    expect(within(dialog).queryByText(/是这张专辑的默认发行/)).toBeNull();
   });
 
   it("各版本的标题或专辑艺人不同时才出现这两行", async () => {
@@ -163,8 +163,8 @@ describe("版本对比：对话框", () => {
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
     const dialog = await openDialog(user);
-    await within(dialog).findByRole("table", { name: "各个版本的对比" });
-    expect(cellsOf(dialog, "标题").map(textOf)).toEqual(["Sample Symphonies", "Sample Symphonies (Remastered)（与版本 1 不同）", "Sample Symphonies"]);
+    await within(dialog).findByRole("table", { name: "各个发行的对比" });
+    expect(cellsOf(dialog, "标题").map(textOf)).toEqual(["Sample Symphonies", "Sample Symphonies (Remastered)（与发行 1 不同）", "Sample Symphonies"]);
   });
 
   it("列头的“查看这个版本”：关闭对话框并切换到该版本，焦点回到“对比版本”；第一个版本的链接不带 release", async () => {
@@ -173,14 +173,14 @@ describe("版本对比：对话框", () => {
     const { history } = renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
     const dialog = await openDialog(user);
-    const links = await within(dialog).findAllByRole("link", { name: /^查看这个版本/ });
+    const links = await within(dialog).findAllByRole("link", { name: /^查看此发行/ });
     expect(links.map((link) => link.getAttribute("href"))).toEqual([`/albums/${album.id}`, `/albums/${album.id}?release=${versions[1].id}`, `/albums/${album.id}?release=${versions[2].id}`]);
 
-    await user.click(within(dialog).getByRole("link", { name: "查看这个版本（版本 2）" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "对比版本" })).toBeNull());
+    await user.click(within(dialog).getByRole("link", { name: "查看此发行（发行 2）" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "对比发行" })).toBeNull());
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("release")).toBe(versions[1].id));
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "对比版本" }));
-    await waitFor(() => expect(screen.getByRole("link", { name: /^版本 2 / }).getAttribute("aria-current")).toBe("page"));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "对比发行" }));
+    await waitFor(() => expect(screen.getByRole("link", { name: /^发行 2 / }).getAttribute("aria-current")).toBe("page"));
   });
 
   it("“关闭”关闭对话框，焦点回到“对比版本”；再打开仍是同一份内容", async () => {
@@ -189,14 +189,14 @@ describe("版本对比：对话框", () => {
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
     const dialog = await openDialog(user);
-    await within(dialog).findByRole("table", { name: "各个版本的对比" });
+    await within(dialog).findByRole("table", { name: "各个发行的对比" });
     // 打开后焦点在对话框标题上（稳定的落点）。
-    expect(document.activeElement).toBe(within(dialog).getByRole("heading", { level: 2, name: "对比版本" }));
+    expect(document.activeElement).toBe(within(dialog).getByRole("heading", { level: 2, name: "对比发行" }));
     await user.click(within(dialog).getByRole("button", { name: "关闭" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "对比版本" })).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "对比版本" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "对比发行" })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "对比发行" }));
     const again = await openDialog(user);
-    expect(await within(again).findByRole("table", { name: "各个版本的对比" })).toBeTruthy();
+    expect(await within(again).findByRole("table", { name: "各个发行的对比" })).toBeTruthy();
   });
 
   it("读取失败：显示错误（不显示请求 ID）和重试，重试后显示对比", async () => {
@@ -211,7 +211,7 @@ describe("版本对比：对话框", () => {
     expect(alert.textContent).not.toContain("req-compare");
     catalog.comparisonFailure = null;
     await user.click(within(dialog).getByRole("button", { name: "重试" }));
-    expect(await within(dialog).findByRole("table", { name: "各个版本的对比" })).toBeTruthy();
+    expect(await within(dialog).findByRole("table", { name: "各个发行的对比" })).toBeTruthy();
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
@@ -223,7 +223,7 @@ describe("版本对比：对话框", () => {
     renderApp({ path: `/albums/${album.id}` });
     await heading("Sample Symphonies");
     const dialog = await openDialog(user);
-    expect(await within(dialog).findByText("现在只有一个版本")).toBeTruthy();
+    expect(await within(dialog).findByText("目前只有一个发行")).toBeTruthy();
     expect(within(dialog).queryByRole("table")).toBeNull();
   });
 
@@ -238,7 +238,7 @@ describe("版本对比：对话框", () => {
     renderApp({ path: `/albums/${album.id}` });
     await heading("Many Versions");
     const dialog = await openDialog(user);
-    expect(await within(dialog).findByText("共 120 个版本，这里只比较前 100 个。")).toBeTruthy();
+    expect(await within(dialog).findByText("共 120 个发行，此处只比较前 100 个。")).toBeTruthy();
     expect(within(dialog).getAllByRole("columnheader")).toHaveLength(101);
   });
 });

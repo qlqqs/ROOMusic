@@ -44,8 +44,8 @@ function setup(options: { role?: "admin" | "user"; merged?: boolean } = {}) {
 }
 
 async function openMergeDialog() {
-  await chooseAlbumAction(userEvent.setup(), "并入另一个版本…");
-  return screen.findByRole("dialog", { name: "把另一个版本并入这里" });
+  await chooseAlbumAction(userEvent.setup(), "并入另一个发行…");
+  return screen.findByRole("dialog", { name: "将另一个发行并入此发行" });
 }
 
 describe("发行整张并入（M7 H）", () => {
@@ -54,26 +54,26 @@ describe("发行整张并入（M7 H）", () => {
     renderApp({ path: `/albums/${album.id}` });
     const dialog = await openMergeDialog();
 
-    const siblings = within(dialog).getByRole("group", { name: "这张专辑的其他版本" });
+    const siblings = within(dialog).getByRole("group", { name: "此专辑的其他发行" });
     expect(within(siblings).queryByRole("radio", { name: /^Quartet 2001/ })).toBeNull();
     await userEvent.click(within(siblings).getByRole("radio", { name: /Quartet Disc Two/ }));
 
-    const discs = await within(dialog).findByRole("list", { name: "并入之后的碟" });
+    const discs = await within(dialog).findByRole("list", { name: "并入后的碟" });
     expect(within(discs).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "第 1 碟 · 来自《Quartet》 · 2 首",
       "第 2 碟 · Bonus · 来自《Quartet Disc Two》 · 3 首",
     ]);
-    expect(within(dialog).getByText("《Quartet Disc Two》上的2 项信息修正、外部资料的对应在合并期间不生效，撤销之后恢复。")).toBeTruthy();
+    expect(within(dialog).getByText("《Quartet Disc Two》上的2 项信息修正、外部信息的匹配在合并期间不生效，撤销后恢复。")).toBeTruthy();
     expect(api.requestsTo("GET", /\/merge-preview/)[0]?.path).toBe(`/api/v1/releases/${first.id}/merge-preview?source=${second.id}`);
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "把《Quartet Disc Two》并入这里" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "将《Quartet Disc Two》并入此发行" }));
     await waitFor(() => expect(api.requestsTo("POST", /\/merge$/)[0]?.body).toEqual({ source_release_id: second.id, token: "a".repeat(64) }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByText("已把《Quartet Disc Two》并入这个版本。")).toBeTruthy();
+    expect(await screen.findByText("已将《Quartet Disc Two》并入此发行")).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(api.requestsTo("POST", /\/operations\/[^/]+\/revert$/)[0]?.path).toBe(`/api/v1/operations/${OPERATION_ID}/revert`));
-    expect(await screen.findByText("已撤销合并，被并入的版本恢复为单独的发行。")).toBeTruthy();
+    expect(await screen.findByText("已撤销合并，被并入的发行已恢复为独立发行")).toBeTruthy();
   });
 
   it("预览之后有扫描（409 merge_changed）：对话框保持打开并说明，预览重新读取", async () => {
@@ -84,20 +84,20 @@ describe("发行整张并入（M7 H）", () => {
     });
     renderApp({ path: `/albums/${album.id}` });
     const dialog = await openMergeDialog();
-    await userEvent.click(within(within(dialog).getByRole("group", { name: "这张专辑的其他版本" })).getByRole("radio", { name: /Quartet Disc Two/ }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "把《Quartet Disc Two》并入这里" }));
-    expect(await within(dialog).findByText("两个版本刚被改动过")).toBeTruthy();
+    await userEvent.click(within(within(dialog).getByRole("group", { name: "此专辑的其他发行" })).getByRole("radio", { name: /Quartet Disc Two/ }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "将《Quartet Disc Two》并入此发行" }));
+    expect(await within(dialog).findByText("两个发行已被修改")).toBeTruthy();
     await waitFor(() => expect(api.requestsTo("GET", /\/merge-preview/).length).toBeGreaterThan(1));
   });
 
   it("已并入的版本列在管理面板里，“撤销合并”撤销那次操作；成员看不到并入入口", async () => {
     const { api, album } = setup({ merged: true });
     renderApp({ path: `/albums/${album.id}` });
-    const merged = await screen.findByRole("list", { name: "已并入这个版本的其他版本" });
+    const merged = await screen.findByRole("list", { name: "已并入此发行的其他发行" });
     expect(merged.textContent).toContain("已并入《Quartet Disc Two》");
-    await userEvent.click(within(merged).getByRole("button", { name: "撤销合并，《Quartet Disc Two》恢复为单独的版本" }));
+    await userEvent.click(within(merged).getByRole("button", { name: "撤销合并，《Quartet Disc Two》恢复为独立发行" }));
     await waitFor(() => expect(api.requestsTo("POST", /\/operations\/[^/]+\/revert$/)[0]?.path).toBe(`/api/v1/operations/${OPERATION_ID}/revert`));
-    expect(await screen.findByText("已撤销合并，被并入的版本恢复为单独的发行。")).toBeTruthy();
+    expect(await screen.findByText("已撤销合并，被并入的发行已恢复为独立发行")).toBeTruthy();
   });
 
   it("成员的“更多操作”里没有“管理”分组，也就没有并入", async () => {

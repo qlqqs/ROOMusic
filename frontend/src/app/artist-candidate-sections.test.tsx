@@ -42,12 +42,12 @@ it("同一外部艺人：写明没有自动合并的原因；忽略带外部编�
   expect(await screen.findByText("没有自动合并：两位艺人缺少唯一且一致的 MusicBrainz 对应")).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "忽略“潮岸合奏”和“山径独奏”" }));
-  expect(await screen.findByText("已忽略，这两位不再列出。")).toBeTruthy();
+  expect(await screen.findByText("已忽略，这两位艺人不再列出")).toBeTruthy();
   const [ignore] = api.requestsTo("POST", ignorePath);
   expect(ignore?.body).toMatchObject({ other_artist_id: "00000000-0000-4000-8000-000000000002", key_pairs: [], ignored: true, external_id: "00000000-0000-4000-8000-000000000003" });
 
   await user.click(screen.getByRole("button", { name: "撤销忽略：“潮岸合奏”和“山径独奏”" }));
-  expect(await screen.findByText("已撤销忽略，回到待处理。")).toBeTruthy();
+  expect(await screen.findByText("已撤销忽略，已移回待处理")).toBeTruthy();
   expect(api.requestsTo("POST", revertPath)).toHaveLength(1);
 });
 
@@ -69,14 +69,14 @@ it("身份建议可采纳有引用的网页建议，搁置的合并核对显示�
   expect(merge.getByRole<HTMLButtonElement>("button", { name: "不是同一位：山径独奏 与 潮岸合奏" }).disabled).toBe(false);
 
   await user.click(screen.getByRole("button", { name: "采纳：港湾三重奏 的身份建议" }));
-  expect(await screen.findByText("已采纳，这位艺人对应到这个外部身份。")).toBeTruthy();
+  expect(await screen.findByText("已采纳，此艺人已匹配到该外部身份")).toBeTruthy();
   const [accept] = api.requestsTo("POST", acceptPath);
   expect(accept?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 it.each([
-  ["different", "不是同一位：潮岸合奏 与 Tide Ensemble", "已确认不是同一位，不再提示。", "已确认不是同一位。"],
-  ["same", "是同一位，关联外部艺人：潮岸合奏 与 Tide Ensemble", "已确认是同一位，关联到这个外部艺人，署名不变。", "已确认是同一位。"],
+  ["different", "不是同一位：潮岸合奏 与 Tide Ensemble", "已确认不是同一位艺人，不再提示", "已确认不是同一位艺人"],
+  ["same", "是同一位，关联外部艺人：潮岸合奏 与 Tide Ensemble", "已确认是同一位艺人，已关联到该外部艺人，署名不变", "已确认是同一位艺人"],
 ] as const)("署名核对提交 %s 后显示处理结果和撤销入口", async (verdict, button, handled, toast) => {
   const { api, data, user } = setup();
   api.on("POST", creditDecisionPath, () => {
@@ -133,7 +133,7 @@ it("撤销署名核对后，服务端恢复的身份建议可再次核对", asyn
   await user.click(await screen.findByRole("button", { name }));
   expect(await screen.findByRole("link", { name: "身份建议，2 条" })).toBeTruthy();
   await user.click(await screen.findByRole("button", { name: "撤销" }));
-  expect(await screen.findByText("已撤销。")).toBeTruthy();
+  expect(await screen.findByText("已撤销")).toBeTruthy();
   expect(api.requestsTo("POST", revertPath)).toHaveLength(1);
   expect(await screen.findByRole("link", { name: "身份建议，3 条" })).toBeTruthy();
   const decideAgain = screen.queryByRole<HTMLButtonElement>("button", { name });

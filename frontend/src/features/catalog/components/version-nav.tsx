@@ -64,7 +64,7 @@ export function VersionNav({ groupId, releases, releaseCount, representativeId, 
                 className={styles.link}
               >
                 {/* 各段之间的空格让链接的可访问名称读起来是“版本 2 2015 · CD · 12 首曲目”，而不是连成一串。 */}
-                <span className={styles.name}>版本 {index + 1}</span>{" "}
+                <span className={styles.name}>发行 {index + 1}</span>{" "}
                 {release.id === defaultReleaseId ? (
                   <>
                     <DefaultVersionTag />{" "}

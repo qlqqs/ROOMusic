@@ -15,20 +15,20 @@ const oldId = claimReleaseId(1);
 const alphaId = () => alpha().representative.id;
 const user = () => userEvent.setup();
 
-const preview = () => screen.findByRole("region", { name: /认领到《.+》会怎样/ });
+const preview = () => screen.findByRole("region", { name: /认领到《.+》的预览/ });
 const claimButton = (title: string) => screen.findByRole("button", { name: `认领到《${title}》` });
 async function openSearch(actor: ReturnType<typeof user>) {
-  await actor.click(await screen.findByRole("button", { name: "搜索其他版本", expanded: false }));
-  return screen.getByRole("search", { name: "搜索其他版本" });
+  await actor.click(await screen.findByRole("button", { name: "搜索其他发行", expanded: false }));
+  return screen.getByRole("search", { name: "搜索其他发行" });
 }
 
-const previewItems = async () => within(await screen.findByRole("list", { name: "认领会怎样处理旧版本上的修改" })).getAllByRole("listitem");
+const previewItems = async () => within(await screen.findByRole("list", { name: "认领将如何处理旧发行上的修改" })).getAllByRole("listitem");
 
 describe("认领：选择接替的版本", () => {
   it("推荐的版本是带名称的单选组；点选之后地址里有 target（替换历史项），预览出现", async () => {
     setup();
     const { history } = renderApp({ path: `/claims?release=${oldId}` });
-    const group = await screen.findByRole("group", { name: "推荐的版本" });
+    const group = await screen.findByRole("group", { name: "推荐的发行" });
     expect(screen.queryByRole("region", { name: /认领到/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^认领到/ })).toBeNull();
     const entriesBefore = history.length;
@@ -43,7 +43,7 @@ describe("认领：选择接替的版本", () => {
     setup();
     const { history } = renderApp({ path: `/claims?release=${oldId}&target=${alphaId()}` });
     expect(await preview()).toBeTruthy();
-    expect((within(screen.getByRole("group", { name: "推荐的版本" })).getByRole("radio", { name: /Alpha Suites New Rip/ }) as HTMLInputElement).checked).toBe(true);
+    expect((within(screen.getByRole("group", { name: "推荐的发行" })).getByRole("radio", { name: /Alpha Suites New Rip/ }) as HTMLInputElement).checked).toBe(true);
     await user().click(screen.getByRole("link", { name: /Gamma Sonatas/ }));
     await waitFor(() => expect(history.location.search).toBe(`?release=${claimReleaseId(2)}`));
     expect(screen.queryByRole("region", { name: /认领到/ })).toBeNull();
@@ -53,22 +53,22 @@ describe("认领：选择接替的版本", () => {
     setup();
     renderApp({ path: `/claims?release=${oldId}&target=${delta().representative.id}` });
     const region = await preview();
-    expect(within(region).getByRole("heading", { level: 3, name: `认领到《${delta().representative.title}》会怎样` })).toBeTruthy();
+    expect(within(region).getByRole("heading", { level: 3, name: `认领到《${delta().representative.title}》的预览` })).toBeTruthy();
   });
 
   it("搜索从图标展开并聚焦输入框，Esc 收起并把焦点还给图标", async () => {
     setup();
     const actor = user();
     renderApp({ path: `/claims?release=${oldId}` });
-    await screen.findByRole("button", { name: "搜索其他版本", expanded: false });
-    expect(screen.queryByRole("search", { name: "搜索其他版本" })).toBeNull();
+    await screen.findByRole("button", { name: "搜索其他发行", expanded: false });
+    expect(screen.queryByRole("search", { name: "搜索其他发行" })).toBeNull();
 
     const search = await openSearch(actor);
-    expect(document.activeElement).toBe(within(search).getByRole("textbox", { name: "搜索其他版本" }));
+    expect(document.activeElement).toBe(within(search).getByRole("textbox", { name: "搜索其他发行" }));
     const toggle = screen.getByRole("button", { name: "收起搜索", expanded: true });
     await actor.keyboard("{Escape}");
-    expect(screen.queryByRole("search", { name: "搜索其他版本" })).toBeNull();
-    expect(screen.getByRole("button", { name: "搜索其他版本", expanded: false })).toBe(toggle);
+    expect(screen.queryByRole("search", { name: "搜索其他发行" })).toBeNull();
+    expect(screen.getByRole("button", { name: "搜索其他发行", expanded: false })).toBe(toggle);
     expect(document.activeElement).toBe(toggle);
   });
 
@@ -77,7 +77,7 @@ describe("认领：选择接替的版本", () => {
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
     const actor = user();
     const search = await openSearch(actor);
-    await actor.type(within(search).getByRole("textbox", { name: /搜索其他版本/ }), "Beta{Enter}");
+    await actor.type(within(search).getByRole("textbox", { name: /搜索其他发行/ }), "Beta{Enter}");
     const albums = await screen.findByRole("group", { name: "选择专辑" });
     await actor.click(within(albums).getByRole("radio", { name: /Beta Quartets/ }));
     expect(await preview()).toBeTruthy();
@@ -89,9 +89,9 @@ describe("认领：选择接替的版本", () => {
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
     const actor = user();
     const search = await openSearch(actor);
-    await actor.type(within(search).getByRole("textbox", { name: /搜索其他版本/ }), "Delta{Enter}");
+    await actor.type(within(search).getByRole("textbox", { name: /搜索其他发行/ }), "Delta{Enter}");
     await actor.click(within(await screen.findByRole("group", { name: "选择专辑" })).getByRole("radio", { name: /Delta Concertos/ }));
-    const versions = await screen.findByRole("group", { name: "选择《Delta Concertos》的版本" });
+    const versions = await screen.findByRole("group", { name: "选择《Delta Concertos》的发行" });
     expect(screen.queryByRole("region", { name: /认领到/ })).toBeNull();
     const radios = within(versions).getAllByRole("radio");
     expect(radios).toHaveLength(2);
@@ -104,14 +104,14 @@ describe("认领：选择接替的版本", () => {
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
     const actor = user();
     const search = await openSearch(actor);
-    const box = within(search).getByRole("textbox", { name: /搜索其他版本/ });
+    const box = within(search).getByRole("textbox", { name: /搜索其他发行/ });
     await actor.type(box, "Delta{Enter}");
     await actor.click(within(await screen.findByRole("group", { name: "选择专辑" })).getByRole("radio", { name: /Delta Concertos/ }));
-    expect(await screen.findByRole("group", { name: "选择《Delta Concertos》的版本" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "选择《Delta Concertos》的发行" })).toBeTruthy();
     await actor.clear(box);
     await actor.type(box, "Delta Concertos{Enter}");
     // 搜索词变了，结果重新来过：没有选中的专辑，也就没有版本面板。
-    await waitFor(() => expect(screen.queryByRole("group", { name: "选择《Delta Concertos》的版本" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: "选择《Delta Concertos》的发行" })).toBeNull());
     const albums = await screen.findByRole("group", { name: "选择专辑" });
     expect((within(albums).getByRole("radio", { name: /Delta Concertos/ }) as HTMLInputElement).checked).toBe(false);
   });
@@ -121,14 +121,14 @@ describe("认领：选择接替的版本", () => {
     renderApp({ path: `/claims?release=${claimReleaseId(3)}` });
     const actor = user();
     const search = await openSearch(actor);
-    const box = within(search).getByRole("textbox", { name: /搜索其他版本/ });
+    const box = within(search).getByRole("textbox", { name: /搜索其他发行/ });
     await actor.type(box, "   {Enter}");
     expect(await screen.findByText("请输入搜索词。")).toBeTruthy();
     await actor.clear(box);
     await actor.click(box);
     await actor.paste("长".repeat(120));
     await actor.keyboard("{Enter}");
-    expect(await screen.findByText("搜索词太长了，请短一些。")).toBeTruthy();
+    expect(await screen.findByText("搜索词过长。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-groups").filter((request) => request.path.includes("q="))).toHaveLength(0);
   });
 });
@@ -137,7 +137,7 @@ describe("认领：选中的版本不可用", () => {
   it("选中的新版本现在不可见或不存在（预览 404）：就地说明，请重新选择，没有认领按钮和重试", async () => {
     setup();
     renderApp({ path: `/claims?release=${oldId}&target=00000000-0000-4000-8000-00000000dead` });
-    expect(await screen.findByText("选中的版本已经找不到了，请重新选一个。")).toBeTruthy();
+    expect(await screen.findByText("所选发行已不存在，请重新选择。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^认领到/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
   });
@@ -146,7 +146,7 @@ describe("认领：选中的版本不可用", () => {
     const { api } = setup();
     api.on("GET", /\/claim-preview$/, () => jsonResponse(409, { error: { code: "not_claimable", message: "x" }, request_id: "r" }));
     renderApp({ path: `/claims?release=${oldId}&target=${alphaId()}` });
-    expect(await screen.findByText("这个旧版本已经不需要认领了。")).toBeTruthy();
+    expect(await screen.findByText("此旧发行已无需认领。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^认领到/ })).toBeNull();
   });
 });
@@ -169,11 +169,11 @@ describe("认领：预览逐项说明", () => {
     renderApp({ path: `/claims?release=${claimReleaseId(5)}&target=${alphaId()}` });
     const items = await previewItems();
     expect(items.map((item) => item.textContent)).toEqual([
-      "迁移修正 · 标题旧版本的“标题”改成“Old Edition 5 (corrected)”，迁到这个版本。",
-      "迁移修正 · 流派旧版本的“流派”改成“Baroque”，迁到这个版本。",
-      "迁移所在的专辑这个版本会归入旧版本原来的专辑《Full Collection》，旧版本离开这张专辑。",
-      "迁移默认版本这个版本接任《Full Collection》的默认版本。",
-      "迁移核对 · 介质类型旧版本上的核对迁到这个版本。这个版本有同样的问题，核对会直接生效。",
+      "迁移修正 · 标题旧发行的“标题”改为“Old Edition 5 (corrected)”，迁移到此发行。",
+      "迁移修正 · 流派旧发行的“流派”改为“Baroque”，迁移到此发行。",
+      "迁移所在的专辑此发行将归入旧发行原来的专辑《Full Collection》，旧发行将离开该专辑。",
+      "迁移默认发行此发行将成为《Full Collection》的默认发行。",
+      "迁移核对 · 介质类型旧发行上的核对迁移到此发行。此发行有相同的问题，核对将直接生效。",
     ]);
     expect(items.map((item) => item.getAttribute("data-action"))).toEqual(["move", "move", "move", "move", "move"]);
   });
@@ -205,11 +205,11 @@ describe("认领：预览逐项说明", () => {
     const items = await previewItems();
     expect(items.map((item) => item.getAttribute("data-action"))).toEqual(["skip", "skip", "reset", "skip", "skip"]);
     expect(items.map((item) => item.textContent)).toEqual([
-      "保留修正 · 标题这个版本已经有自己的修正（改成“Delta (my title)”），以它为准。旧版本的“标题”改成“Old Title”。",
-      "保留所在的专辑这个版本已经在另一张专辑里，不会归入《Kept Collection》，需要的话可以在专辑页手动归入。旧版本会离开《Kept Collection》。",
-      "改回自动选择默认版本这个版本不会进入《Kept Collection》，所以它的默认版本改回自动选择。",
-      "保留核对 · 来源类型这个版本已经核对过这一类问题，以它为准。",
-      "保留核对 · 缺失曲目缺失曲目的核对只属于旧版本，不迁移。",
+      "保留修正 · 标题此发行已有自己的修正（改为“Delta (my title)”），以它为准。旧发行的“标题”改为“Old Title”。",
+      "保留所在的专辑此发行已在另一张专辑中，不会归入《Kept Collection》；如有需要，可以在专辑页手动归入。旧发行将离开《Kept Collection》。",
+      "改回自动选择默认发行此发行不会归入《Kept Collection》，因此其默认发行将恢复为自动选择。",
+      "保留核对 · 来源类型此发行已核对过此类问题，以此发行为准。",
+      "保留核对 · 缺失曲目缺失曲目的核对只属于旧发行，不迁移。",
     ]);
   });
 
@@ -230,18 +230,18 @@ describe("认领：预览逐项说明", () => {
     const items = await previewItems();
     const effects = items.map((item) => item.textContent ?? "");
     expect(effects[0]).toContain("核对 · 来源类型");
-    expect(effects[0]).toContain("有同样的问题，核对会直接生效");
+    expect(effects[0]).toContain("有相同的问题，核对将直接生效");
     expect(effects[1]).toContain("核对 · 介质类型");
-    expect(effects[1]).toContain("核对不会生效，问题会再次提醒");
+    expect(effects[1]).toContain("核对不会生效，问题将再次提醒");
     expect(effects[2]).toContain("核对 · 归组冲突");
-    expect(effects[2]).toContain("这个版本现在没有这类问题，以后出现同样的问题时才生效");
+    expect(effects[2]).toContain("此发行目前没有此类问题，之后出现相同问题时才会生效");
   });
 
   it("旧版本上没有可以迁移的修改时说明这一点，仍然可以认领", async () => {
     const { governance } = setup();
     seedClaim(governance, claimDetail(8, { title: "Empty Old", corrections: [], suggestions: [suggestionOf(alpha(), ["same_directory"], 0)] }));
     renderApp({ path: `/claims?release=${claimReleaseId(8)}&target=${alphaId()}` });
-    expect(await screen.findByText("旧版本上没有可以迁移的修改。")).toBeTruthy();
+    expect(await screen.findByText("旧发行上没有可迁移的修改。")).toBeTruthy();
     expect(await claimButton("Alpha Suites New Rip")).toBeTruthy();
   });
 });
@@ -253,8 +253,8 @@ describe("认领：提交、结果与撤销", () => {
     const { api } = setup();
     renderApp({ path: `/claims?release=${oldId}&target=${alphaId()}` });
     await user().click(await claimButton("Alpha Suites New Rip"));
-    const notice = await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到《Alpha Suites New Rip》/);
-    expect(notice.textContent).toBe("已把《Alpha Suites (corrected)》上的修改认领到《Alpha Suites New Rip》：修正 标题、流派。");
+    const notice = await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到《Alpha Suites New Rip》/);
+    expect(notice.textContent).toBe("已将《Alpha Suites (corrected)》上的修改认领到《Alpha Suites New Rip》：修正 标题、流派");
     const post = claimsPost(api, alphaId());
     expect(post).toHaveLength(1);
     const body = post[0]?.body as { expected_revision: number; source_release_id: string; source_revision: number; preview: string };
@@ -265,11 +265,11 @@ describe("认领：提交、结果与撤销", () => {
 
     const status = notice.closest('[role="status"]') as HTMLElement;
     expect(within(status).getByRole("button", { name: "撤销" })).toBeTruthy();
-    expect(within(status).getByRole("link", { name: "打开这张专辑" }).getAttribute("href")).toBe(`/albums/${alpha().id}?release=${alphaId()}`);
-    const list = within(screen.getByRole("region", { name: "留有修改的旧版本" }));
+    expect(within(status).getByRole("link", { name: "打开此专辑" }).getAttribute("href")).toBe(`/albums/${alpha().id}?release=${alphaId()}`);
+    const list = within(screen.getByRole("region", { name: "留有修改的旧发行" }));
     const claimed = await list.findByRole("link", { name: /^Alpha Suites \(corrected\)，.*，已认领$/, current: "page" });
     expect(claimed.querySelector("[data-done]")).toBeTruthy();
-    expect(screen.queryByText("这个版本已经不需要认领了。")).toBeNull();
+    expect(screen.queryByText("此发行已无需认领。")).toBeNull();
     expect(within(status).getByRole("button", { name: "下一项" })).toBeTruthy();
   });
 
@@ -287,7 +287,7 @@ describe("认领：提交、结果与撤销", () => {
     );
     renderApp({ path: `/claims?release=${claimReleaseId(10)}&target=${alphaId()}` });
     await user().click(await claimButton("Alpha Suites New Rip"));
-    const link = await screen.findByRole("link", { name: "打开这张专辑" });
+    const link = await screen.findByRole("link", { name: "打开此专辑" });
     expect(link.getAttribute("href")).toBe(`/albums/${oldAlbum}?release=${alphaId()}`);
     expect(link.getAttribute("href")).not.toContain(alpha().id);
   });
@@ -297,7 +297,7 @@ describe("认领：提交、结果与撤销", () => {
     renderApp({ path: `/claims?release=${oldId}&target=${alphaId()}` });
     const button = await claimButton("Alpha Suites New Rip");
     await user().click(button);
-    await within(screen.getByRole("region", { name: "提示" })).findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/);
+    await within(screen.getByRole("region", { name: "提示" })).findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到/);
     await waitFor(() => expect(document.activeElement?.getAttribute("tabindex")).toBe("-1"));
     expect(document.activeElement).not.toBe(document.body);
     expect(document.body.contains(button)).toBe(false);
@@ -310,8 +310,8 @@ describe("认领：提交、结果与撤销", () => {
     expect(respondToCorrect(governance, target, "key-correct", { expected_revision: 1, changes: { title: { mode: "set", value: "Beta (mine)" }, genre: { mode: "set", value: ["Mine"] } } }).status).toBe(200);
     renderApp({ path: `/claims?release=${claimReleaseId(1)}&target=${target}` });
     await user().click(await screen.findByRole("button", { name: /^认领到《/ }));
-    const text = (await screen.findByText(/已经接替了/)).textContent;
-    expect(text).toContain("没有迁移任何修改，它已有的都保留了。");
+    const text = (await screen.findByText(/已取代/)).textContent;
+    expect(text).toContain("未迁移任何修改，其原有内容全部保留。");
   });
 
   it("默认版本改回自动选择时，提示里说明", async () => {
@@ -327,17 +327,17 @@ describe("认领：提交、结果与撤销", () => {
     );
     renderApp({ path: `/claims?release=${claimReleaseId(9)}&target=${alphaId()}` });
     await user().click(await claimButton("Alpha Suites New Rip"));
-    expect((await screen.findByText(/有 1 张专辑的默认版本改回了自动选择/)).textContent).toContain("有 1 张专辑的默认版本改回了自动选择。");
+    expect((await screen.findByText(/有 1 张专辑的默认发行已恢复为自动选择/)).textContent).toContain("有 1 张专辑的默认发行已恢复为自动选择。");
   });
 
   it("撤销：提示“已撤销这次认领”，旧版本回到待认领列表，认领的两个版本号与记录对得上", async () => {
     const { api } = setup();
     renderApp({ path: `/claims?release=${oldId}&target=${alphaId()}` });
     await user().click(await claimButton("Alpha Suites New Rip"));
-    await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/);
+    await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到/);
     await user().click(screen.getByRole("button", { name: "撤销" }));
-    expect(await screen.findByText("已撤销这次认领，修改还给了旧版本。")).toBeTruthy();
-    const list = screen.getByRole("heading", { level: 2, name: "留有修改的旧版本" }).closest("section") as HTMLElement;
+    expect(await screen.findByText("已撤销此次认领，修改已还给旧发行")).toBeTruthy();
+    const list = screen.getByRole("heading", { level: 2, name: "留有修改的旧发行" }).closest("section") as HTMLElement;
     expect(await within(list).findByRole("link", { name: /Alpha Suites \(corrected\)/ })).toBeTruthy();
     expect(api.requestsTo("POST", /\/operations\/[^/]+\/revert$/)).toHaveLength(1);
     // 撤销之后又能认领一次。
@@ -354,12 +354,12 @@ describe("认领：失败与不确定的结果", () => {
     expect(respondToCorrect(governance, alphaId(), "key-someone-else", { expected_revision: 1, changes: { label: { mode: "set", value: "Someone" } } }).status).toBe(200);
     const previews = api.requestsTo("GET", /claim-preview$/).length;
     await user().click(button);
-    expect(await screen.findByText("两个版本刚被改动过")).toBeTruthy();
-    expect(screen.getByText("预览之后又有扫描或修改，已重新读取。请看过新的预览再认领。")).toBeTruthy();
+    expect(await screen.findByText("两个发行已被修改")).toBeTruthy();
+    expect(screen.getByText("预览后有新的扫描或修改，已重新加载。请查看新的预览后再认领。")).toBeTruthy();
     await waitFor(() => expect(api.requestsTo("GET", /claim-preview$/).length).toBeGreaterThan(previews));
     // 重新读到的预览带新的版本号：这次可以认领。
     await user().click(await claimButton("Alpha Suites New Rip"));
-    expect(await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
+    expect(await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
   });
 
   it("预览令牌过期（claim_changed）同样提示重新看预览", async () => {
@@ -368,7 +368,7 @@ describe("认领：失败与不确定的结果", () => {
     const button = await claimButton("Alpha Suites New Rip");
     api.on("POST", /\/claim$/, () => jsonResponse(409, { error: { code: "claim_changed", message: "x" }, request_id: "r" }));
     await user().click(button);
-    expect(await screen.findByText("两个版本刚被改动过")).toBeTruthy();
+    expect(await screen.findByText("两个发行已被修改")).toBeTruthy();
   });
 
   it("旧版本已经被认领走（not_claimable）：说明不需要认领，没有“重试”", async () => {
@@ -377,7 +377,7 @@ describe("认领：失败与不确定的结果", () => {
     const button = await claimButton("Alpha Suites New Rip");
     api.on("POST", /\/claim$/, () => jsonResponse(409, { error: { code: "not_claimable", message: "x" }, request_id: "r" }));
     await user().click(button);
-    expect(await screen.findByText("这个旧版本现在不需要认领")).toBeTruthy();
+    expect(await screen.findByText("此旧发行已无需认领")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
   });
 
@@ -392,9 +392,9 @@ describe("认领：失败与不确定的结果", () => {
       return jsonResponse(result.status, result.body);
     });
     await user().click(button);
-    expect(await screen.findByText("结果未确认")).toBeTruthy();
+    expect(await screen.findByText("无法确认结果")).toBeTruthy();
     await user().click(await screen.findByRole("button", { name: "重试认领" }));
-    expect(await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
+    expect(await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
     const keys = claimsPost(api, alphaId()).map((request) => request.headers.get("Idempotency-Key"));
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBe(keys[1]);
@@ -412,12 +412,12 @@ describe("认领：失败与不确定的结果", () => {
       return jsonResponse(result.status, result.body);
     });
     await user().click(button);
-    const group = screen.getByRole("group", { name: "推荐的版本" });
+    const group = screen.getByRole("group", { name: "推荐的发行" });
     // 通过祖先 fieldset 禁用的控件：input.disabled 属性仍是 false，但 :disabled 匹配（浏览器里也不能操作）。
     await waitFor(() => expect(within(group).getByRole("radio", { name: /Beta Quartets/ }).matches(":disabled")).toBe(true));
     expect(screen.getByRole("button", { name: "正在认领…" })).toBeTruthy();
     await act(async () => release?.());
-    expect(await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
+    expect(await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
   });
 });
 
@@ -428,21 +428,21 @@ describe("认领：窄容器", () => {
     renderApp({ path: `/claims?release=${oldId}` });
     await user().click(await screen.findByRole("radio", { name: /Alpha Suites New Rip/ }));
     await user().click(await claimButton("Alpha Suites New Rip"));
-    expect(await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
+    expect(await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "返回待认领列表" })).toBeTruthy();
   });
 });
 
 describe("专辑详情里的认领提示", () => {
   const albumPath = () => `/albums/${alpha().id}`;
-  const hintsList = () => screen.findByRole("list", { name: "可能接替了已不可见的版本" });
+  const hintsList = () => screen.findByRole("list", { name: "可能已取代不可见的发行" });
 
   it("管理员打开被推荐为接替者的版本：提示“可能接替了已不可见的《…》”，链接带着旧版本和当前版本", async () => {
     setup();
     renderApp({ path: albumPath() });
     const hints = await hintsList();
     expect(within(hints).getByText("可能接替了已不可见的《Alpha Suites (corrected)》")).toBeTruthy();
-    const link = within(hints).getByRole("link", { name: "查看并认领《Alpha Suites (corrected)》，它可能被这个版本接替了" });
+    const link = within(hints).getByRole("link", { name: "查看并认领《Alpha Suites (corrected)》，它可能已被此发行取代" });
     expect(link.getAttribute("href")).toBe(`/claims?release=${oldId}&target=${alphaId()}`);
   });
 
@@ -461,7 +461,7 @@ describe("专辑详情里的认领提示", () => {
     setup();
     renderApp({ path: `/albums/${delta().id}` });
     await waitFor(albumMoreButton);
-    expect(screen.queryByRole("list", { name: "可能接替了已不可见的版本" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "可能已取代不可见的发行" })).toBeNull();
   });
 
   it("多个旧版本都推荐它：每个一行，最多 3 个", async () => {
@@ -481,7 +481,7 @@ describe("专辑详情里的认领提示", () => {
     const { api } = setup({ role: "user" });
     renderApp({ path: albumPath() });
     await screen.findByText("Track 01");
-    expect(screen.queryByRole("list", { name: "可能接替了已不可见的版本" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "可能已取代不可见的发行" })).toBeNull();
     expect(api.requestsTo("GET", /claim-hints$/)).toHaveLength(0);
   });
 
@@ -495,7 +495,7 @@ describe("专辑详情里的认领提示", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect(screen.queryByRole("list", { name: "可能接替了已不可见的版本" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "可能已取代不可见的发行" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(await albumAdminActions(user())).toContain("编辑发行信息");
   });
@@ -505,10 +505,10 @@ describe("专辑详情里的认领提示", () => {
     const { history } = renderApp({ path: albumPath() });
     await user().click(within(await hintsList()).getByRole("link", { name: /查看并认领/ }));
     await user().click(await claimButton("Alpha Suites New Rip"));
-    await user().click(await screen.findByRole("link", { name: "打开这张专辑" }));
+    await user().click(await screen.findByRole("link", { name: "打开此专辑" }));
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${alpha().id}`));
     await waitFor(albumMoreButton);
-    await waitFor(() => expect(screen.queryByRole("list", { name: "可能接替了已不可见的版本" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("list", { name: "可能已取代不可见的发行" })).toBeNull());
   });
 });
 
@@ -532,7 +532,7 @@ describe("认领记录：修改记录里的撤销", () => {
     const oldAlbum = seedAlbumClaim(governance);
     const { history } = renderApp({ path: `/claims?release=${claimReleaseId(12)}&target=${alphaId()}` });
     await user().click(await claimButton("Alpha Suites New Rip"));
-    await user().click(await screen.findByRole("link", { name: "打开这张专辑" }));
+    await user().click(await screen.findByRole("link", { name: "打开此专辑" }));
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${oldAlbum}`));
 
     await user().click(await screen.findByText("修改记录"));
@@ -541,13 +541,13 @@ describe("认领记录：修改记录里的撤销", () => {
     await user().click(within(row).getByRole("button", { name: /^认领/ }));
     expect(row.textContent).toContain("从《Album Old》（已不可见）认领：修正 厂牌；专辑");
     await user().click(within(row).getByRole("button", { name: /撤销/ }));
-    const dialog = await screen.findByRole("dialog", { name: "撤销这次认领？" });
-    expect(within(dialog).getByText("把迁走的修改还给《Album Old》（已不可见）")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "撤销此次认领？" });
+    expect(within(dialog).getByText("将迁移的修改还给《Album Old》（已不可见）")).toBeTruthy();
     await user().click(within(dialog).getByRole("button", { name: "撤销" }));
 
     // 页面跟着新版本回到认领之前所在的专辑，结果提示仍在页面上。
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${alpha().id}`));
-    expect(await screen.findByText("已撤销这次认领，修改还给了旧版本。")).toBeTruthy();
+    expect(await screen.findByText("已撤销此次认领，修改已还给旧发行")).toBeTruthy();
   });
 
   it("操作记录页里撤销认领：留在操作记录页，不跟随专辑的新位置", async () => {
@@ -555,15 +555,15 @@ describe("认领记录：修改记录里的撤销", () => {
     seedAlbumClaim(governance);
     const claimed = renderApp({ path: `/claims?release=${claimReleaseId(12)}&target=${alphaId()}` });
     await user().click(await claimButton("Alpha Suites New Rip"));
-    await screen.findByText(/已把《Album Old》上的修改认领到/);
+    await screen.findByText(/已将《Album Old》上的修改认领到/);
     await act(async () => {
       await claimed.history.push("/settings/operations");
     });
     const row = (await screen.findAllByRole("row"))[1] as HTMLElement;
     expect(row.textContent).toContain("认领");
     await user().click(within(row).getByRole("button", { name: /撤销/ }));
-    await user().click(within(await screen.findByRole("dialog", { name: "撤销这次认领？" })).getByRole("button", { name: "撤销" }));
-    expect(await screen.findByText("已撤销这次认领，修改还给了旧版本。")).toBeTruthy();
+    await user().click(within(await screen.findByRole("dialog", { name: "撤销此次认领？" })).getByRole("button", { name: "撤销" }));
+    expect(await screen.findByText("已撤销此次认领，修改已还给旧发行")).toBeTruthy();
     expect(claimed.history.location.pathname).toBe("/settings/operations");
   });
 });

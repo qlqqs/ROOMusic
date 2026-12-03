@@ -141,7 +141,7 @@ export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: Re
   const { rows, filled, consistent } = digest;
   const header = externalHeader(rows);
   const filledSources = new Set(filled.map((item) => item.source));
-  const filledTitle = filledSources.size === 1 ? `${externalSourceName([...filledSources][0])}补全` : "外部补上";
+  const filledTitle = filledSources.size === 1 ? `${externalSourceName([...filledSources][0])}补全` : "外部来源补全";
   const detail = rows.length === 0 ? (release.provenance.length === 0 ? undefined : "（各来源一致）") : `（${formatCount(rows.length)} 处不同）`;
   return (
     <Disclosure id={EVIDENCE_SECTION_ID} title="取值来历" {...(detail === undefined ? {} : { detail })}>

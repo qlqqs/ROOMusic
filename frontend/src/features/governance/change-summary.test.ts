@@ -48,14 +48,14 @@ describe("changeLines", () => {
   });
 
   it("改动内容不可读时只说明这一点", () => {
-    expect(changeLines({ changes: null })).toEqual(["无法显示改动内容"]);
+    expect(changeLines({ changes: null })).toEqual(["无法显示修改内容"]);
   });
 });
 
 describe("艺人身份核对记录", () => {
   it.each([
     ["different", "两位艺人的演出记录不同", "确认不是同一位"],
-    ["keep", "现有资料只有相同的署名位置", "保持现有署名"],
+    ["keep", "现有资料只有相同的署名位置", "保留现有署名"],
   ] as const)("显示 %s 的理由及撤销后恢复的状态", (verdict, reason, label) => {
     const changes = { kind: "verification_decision", verdict, reason };
     const page = decodeOperationPage(sampleBody("operations/list-issue-reviews"));
@@ -105,7 +105,7 @@ describe("revertLines", () => {
   });
 
   it("改动内容不可读时只说明这一点", () => {
-    expect(revertLines({ changes: null })).toEqual(["无法显示改动内容"]);
+    expect(revertLines({ changes: null })).toEqual(["无法显示修改内容"]);
   });
 });
 
@@ -118,7 +118,7 @@ describe("notRevertibleReason", () => {
     const [revert, detach, join] = [itemOf("revert"), itemOf("release_group_change", 0), itemOf("release_group_change", 1)];
     expect(notRevertibleReason(revert)).toBe("已完成");
     expect(notRevertibleReason(detach)).toBe("已撤销");
-    expect(notRevertibleReason(join)).toBe("之后又有修改");
+    expect(notRevertibleReason(join)).toBe("之后已有修改");
     expect(notRevertibleReason({ ...join, release: null })).toBe("专辑已不可见");
     expect(notRevertibleReason({ ...join, release: join.release === null ? null : { ...join.release, visible: false } })).toBe("专辑已不可见");
   });
@@ -133,13 +133,13 @@ const defaultRecord = (() => {
 
 describe("默认版本记录", () => {
   it("类型名；撤销记录写“撤销默认版本调整”", () => {
-    expect(operationTypeLabel(defaultRecord)).toBe("设定默认版本");
-    expect(operationTypeLabel({ type: "revert", changes: defaultRecord.changes })).toBe("撤销默认版本调整");
+    expect(operationTypeLabel(defaultRecord)).toBe("设定默认发行");
+    expect(operationTypeLabel({ type: "revert", changes: defaultRecord.changes })).toBe("撤销默认发行调整");
   });
 
   it("改动一行：默认版本前后，版本写标题与（年份 · 版本说明）；撤销预览前后互换", () => {
-    expect(changeLines(defaultRecord)).toEqual(["默认版本：自动选择 → 《Sample Symphonies (corrected)》（Remastered）"]);
-    expect(revertLines(defaultRecord)).toEqual(["默认版本：《Sample Symphonies (corrected)》（Remastered） → 自动选择"]);
+    expect(changeLines(defaultRecord)).toEqual(["默认发行：自动选择 → 《Sample Symphonies (corrected)》（Remastered）"]);
+    expect(revertLines(defaultRecord)).toEqual(["默认发行：《Sample Symphonies (corrected)》（Remastered） → 自动选择"]);
   });
 
   it("版本的显示：年份与版本说明有才写，都没有只写标题", () => {
@@ -153,7 +153,7 @@ describe("默认版本记录", () => {
 
   it("专辑目标的记录按专辑判断能不能撤销：专辑不可见与之后又有调整各有原因", () => {
     expect(notRevertibleReason(defaultRecord)).toBeNull();
-    expect(notRevertibleReason({ ...defaultRecord, revertible: false })).toBe("之后又有修改");
+    expect(notRevertibleReason({ ...defaultRecord, revertible: false })).toBe("之后已有修改");
     expect(notRevertibleReason({ ...defaultRecord, revertible: false, album: defaultRecord.album === null ? null : { ...defaultRecord.album, visible: false } })).toBe("专辑已不可见");
     expect(notRevertibleReason({ ...defaultRecord, revertible: false, album: null })).toBe("专辑已不可见");
     expect(notRevertibleReason({ ...defaultRecord, revertible: false, reverted_by: "00000000-0000-4000-8000-000000000009" })).toBe("已撤销");
@@ -193,7 +193,7 @@ describe("核对问题记录", () => {
   });
 
   it("“之后又有修改”与“已完成”的原因与其他记录相同", () => {
-    expect(notRevertibleReason(issueRecord(2))).toBe("之后又有修改");
+    expect(notRevertibleReason(issueRecord(2))).toBe("之后已有修改");
     expect(notRevertibleReason(issueRecord(0))).toBe("已完成");
   });
 });
@@ -233,7 +233,7 @@ describe("自动整理的记录（M7 A）", () => {
     expect(changeLines(written)).toEqual([
       "年份：（空） → 1998",
       "厂牌：Old Label → （空）（留空）",
-      "标题：自动值 无 → Source Title（页面显示的仍是人工修改或文件里的值）",
+      "标题：自动值 无 → Source Title（页面显示的仍是人工修改或文件中的值）",
     ]);
   });
 
@@ -241,7 +241,7 @@ describe("自动整理的记录（M7 A）", () => {
     expect(revertLines(written)).toEqual([
       "年份：1998 → （空）（取消自动补全）",
       "厂牌：（空） → Old Label",
-      "标题：自动值 Source Title → 无（页面显示的仍是人工修改或文件里的值）",
+      "标题：自动值 Source Title → 无（页面显示的仍是人工修改或文件中的值）",
     ]);
   });
 
@@ -252,7 +252,7 @@ describe("自动整理的记录（M7 A）", () => {
         fields: [{ field: "genre", before: { auto: null, effective: ["Jazz", "Blues"] }, after: { auto: { mode: "set", value: ["Rock"], operation_id: OP }, effective: ["Jazz", "Blues"] } }],
       },
     };
-    expect(changeLines(genres)).toEqual(["流派：自动值 无 → Rock（页面显示的仍是人工修改或文件里的值）"]);
+    expect(changeLines(genres)).toEqual(["流派：自动值 无 → Rock（页面显示的仍是人工修改或文件中的值）"]);
   });
 
   it("来源标签带来源标识；标识缺失时只写“自动整理”", () => {
@@ -263,7 +263,7 @@ describe("自动整理的记录（M7 A）", () => {
 
   it("撤不了的原因：已撤销，或同一个字段被更晚的自动整理改写；不看专辑是否可见", () => {
     const hidden = { id: "00000000-0000-4000-8000-0000000000a1", title: "Hidden", group_id: "00000000-0000-4000-8000-0000000000a2", visible: false };
-    expect(notRevertibleReason({ type: "release_auto_correction", revertible: false, reverted_by: null, release: hidden, album: null })).toBe("之后又被自动整理改写");
+    expect(notRevertibleReason({ type: "release_auto_correction", revertible: false, reverted_by: null, release: hidden, album: null })).toBe("之后已被自动整理改写");
     expect(notRevertibleReason({ type: "release_auto_correction", revertible: false, reverted_by: "00000000-0000-4000-8000-0000000000a3", release: hidden, album: null })).toBe("已撤销");
     expect(notRevertibleReason({ type: "release_auto_correction", revertible: true, reverted_by: null, release: hidden, album: null })).toBeNull();
   });
@@ -283,21 +283,21 @@ describe("自动补的封面与歌词（M7 B2）", () => {
   };
 
   it("类型名与撤销记录的类型名", () => {
-    expect(operationTypeLabel(artwork)).toBe("自动补封面");
-    expect(operationTypeLabel(lyrics)).toBe("自动补歌词");
-    expect(operationTypeLabel({ type: "revert", changes: artwork.changes })).toBe("撤销自动补的封面");
-    expect(operationTypeLabel({ type: "revert", changes: lyrics.changes })).toBe("撤销自动补的歌词");
+    expect(operationTypeLabel(artwork)).toBe("自动补全封面");
+    expect(operationTypeLabel(lyrics)).toBe("自动补全歌词");
+    expect(operationTypeLabel({ type: "revert", changes: artwork.changes })).toBe("撤销自动补全的封面");
+    expect(operationTypeLabel({ type: "revert", changes: lyrics.changes })).toBe("撤销自动补全的歌词");
   });
 
   it("改动一行：封面写尺寸与来源，歌词写曲目、形态、行数与来源；不认识的源写标识本身", () => {
-    expect(changeLines(artwork)).toEqual(["补了 1200×1188 的封面，来自 Cover Art Archive"]);
-    expect(changeLines(lyrics)).toEqual(["给《Sample Song》补了同步歌词（42 行），来自 LRCLIB"]);
-    expect(changeLines(plain)).toEqual(["给《Other》补了歌词（3 行），来自 other-source"]);
+    expect(changeLines(artwork)).toEqual(["补全 1200×1188 的封面，来自 Cover Art Archive"]);
+    expect(changeLines(lyrics)).toEqual(["为《Sample Song》补全同步歌词（42 行），来自 LRCLIB"]);
+    expect(changeLines(plain)).toEqual(["为《Other》补全歌词（3 行），来自 other-source"]);
   });
 
   it("撤销前的说明：去掉自动补的那一份", () => {
-    expect(revertLines(artwork)).toEqual(["去掉自动补的封面（1200×1188 的封面，来自 Cover Art Archive）"]);
-    expect(revertLines(lyrics)).toEqual(["去掉给《Sample Song》自动补的同步歌词（42 行），来自 LRCLIB"]);
+    expect(revertLines(artwork)).toEqual(["移除自动补全的封面（1200×1188 的封面，来自 Cover Art Archive）"]);
+    expect(revertLines(lyrics)).toEqual(["移除为《Sample Song》自动补全的同步歌词（42 行），来自 LRCLIB"]);
   });
 
   it("撤不了的原因：已撤销，或已经不是这一份了；不看专辑是否可见", () => {
@@ -341,8 +341,8 @@ describe("自动值作废（整理链 F）", () => {
   });
 
   it("改动：显示回到新的标签值；撤销写成恢复自动值", () => {
-    expect(changeLines(release)).toEqual(["年份：2001 → 1999（标签变了，自动值作废）"]);
-    expect(changeLines(track)).toEqual(["《新曲名》曲目标题：自动曲名 → 新曲名（标签变了，自动值作废）"]);
+    expect(changeLines(release)).toEqual(["年份：2001 → 1999（标签已更改，自动值作废）"]);
+    expect(changeLines(track)).toEqual(["《新曲名》曲目标题：自动曲名 → 新曲名（标签已更改，自动值作废）"]);
     expect(revertLines(track)).toEqual(["《新曲名》曲目标题：新曲名 → 自动曲名（恢复自动值）"]);
   });
 });
@@ -377,13 +377,13 @@ describe("外部对应（M7 C）", () => {
   };
 
   it("类型名与撤销记录的类型名", () => {
-    expect(operationTypeLabel(link)).toBe("对上外部资料");
-    expect(operationTypeLabel({ type: "revert", changes: link.changes })).toBe("解除外部对应");
+    expect(operationTypeLabel(link)).toBe("匹配外部信息");
+    expect(operationTypeLabel({ type: "revert", changes: link.changes })).toBe("解除外部匹配");
   });
 
   it("改动：外部发行、依据与一并对上的专辑与曲目；空的部分不写，不认识的依据写标识本身", () => {
-    expect(changeLines(link)).toEqual(["对上 MusicBrainz：《Sample Album》— Sample Artist（2015 · JP）", "依据条码，同时对上专辑、2 首曲目"]);
-    expect(changeLines(bare)).toEqual(["对上 MusicBrainz：外部发行", "依据model_judgement"]);
+    expect(changeLines(link)).toEqual(["匹配 MusicBrainz：《Sample Album》— Sample Artist（2015 · JP）", "依据条码，同时匹配专辑、2 首曲目"]);
+    expect(changeLines(bare)).toEqual(["匹配 MusicBrainz：外部发行", "依据model_judgement"]);
   });
 
   it("只认定到外部专辑一层：写明是专辑，同时对上的艺人照常列出", () => {
@@ -400,19 +400,19 @@ describe("外部对应（M7 C）", () => {
         ],
       },
     };
-    expect(changeLines(groupOnly)).toEqual(["对上 MusicBrainz 的专辑：《Sample Album》— Sample Artist（2015）", "依据标题、艺人与曲目结构，同时对上1 位艺人"]);
-    expect(revertLines(groupOnly)).toEqual(["解除与 MusicBrainz 的专辑：《Sample Album》— Sample Artist（2015） 的对应", "同时去掉1 位艺人的对应"]);
+    expect(changeLines(groupOnly)).toEqual(["匹配 MusicBrainz 的专辑：《Sample Album》— Sample Artist（2015）", "依据标题、艺人与曲目结构，同时匹配1 位艺人"]);
+    expect(revertLines(groupOnly)).toEqual(["解除与 MusicBrainz 的专辑：《Sample Album》— Sample Artist（2015） 的匹配", "同时移除1 位艺人的匹配"]);
   });
 
   it("撤销前的说明与撤销记录都写成解除", () => {
-    const expected = ["解除与 MusicBrainz：《Sample Album》— Sample Artist（2015 · JP） 的对应", "同时去掉专辑、2 首曲目的对应"];
+    const expected = ["解除与 MusicBrainz：《Sample Album》— Sample Artist（2015 · JP） 的匹配", "同时移除专辑、2 首曲目的匹配"];
     expect(revertLines(link)).toEqual(expected);
     expect(changeLines({ type: "revert", changes: link.changes })).toEqual(expected);
   });
 
   it("撤不了的原因：对应已被改动；已撤销时写已撤销", () => {
     const release = { id: id(1), title: "Album", group_id: id(4), visible: false };
-    expect(notRevertibleReason({ type: "external_link", revertible: false, reverted_by: null, release, album: null })).toBe("对应已被改动");
+    expect(notRevertibleReason({ type: "external_link", revertible: false, reverted_by: null, release, album: null })).toBe("匹配已被修改");
     expect(notRevertibleReason({ type: "external_link", revertible: false, reverted_by: id(9), release, album: null })).toBe("已撤销");
   });
 });
@@ -425,13 +425,13 @@ describe("自动整理的记录：后端样本", () => {
     expect(operationTypeLabel(written)).toBe("自动补全发行信息");
     expect(operationOriginLabel(written.origin)).toBe("自动整理 · fixture-catalog");
     // 样本里文件有标题与年份：外部值排在后面，写入后显示不变，只写自动值本身的变化。
-    expect(changeLines(written)).toEqual(["标题：自动值 无 → 合成自动标题（页面显示的仍是人工修改或文件里的值）", "年份：自动值 无 → 留空（页面显示的仍是人工修改或文件里的值）"]);
+    expect(changeLines(written)).toEqual(["标题：自动值 无 → 合成自动标题（页面显示的仍是人工修改或文件中的值）", "年份：自动值 无 → 留空（页面显示的仍是人工修改或文件中的值）"]);
   });
 
   it("撤销记录写恢复成了什么；两条都不能再撤销，各有原因", () => {
     expect(operationTypeLabel(revert)).toBe("撤销自动补全");
     expect(operationOriginLabel(revert.origin)).toBeNull();
-    expect(changeLines(revert)).toEqual(["标题：自动值 合成自动标题 → 无（页面显示的仍是人工修改或文件里的值）", "年份：自动值 留空 → 无（页面显示的仍是人工修改或文件里的值）"]);
+    expect(changeLines(revert)).toEqual(["标题：自动值 合成自动标题 → 无（页面显示的仍是人工修改或文件中的值）", "年份：自动值 留空 → 无（页面显示的仍是人工修改或文件中的值）"]);
     expect(notRevertibleReason(written)).toBe("已撤销");
     expect(notRevertibleReason(revert)).toBe("已完成");
   });
@@ -442,18 +442,18 @@ describe("自动补的封面与歌词：后端样本", () => {
   if (lyricsRevert === undefined || artworkRevert === undefined || lyrics === undefined || artwork === undefined) throw new Error("样本里没有自动补的封面与歌词");
 
   it("类型名、来源标签与改动", () => {
-    expect([operationTypeLabel(artwork), operationTypeLabel(lyrics)]).toEqual(["自动补封面", "自动补歌词"]);
+    expect([operationTypeLabel(artwork), operationTypeLabel(lyrics)]).toEqual(["自动补全封面", "自动补全歌词"]);
     expect([operationOriginLabel(artwork.origin), operationOriginLabel(lyrics.origin)]).toEqual(["自动整理 · Cover Art Archive", "自动整理 · LRCLIB"]);
-    expect(changeLines(artwork)).toEqual(["补了 1×1 的封面，来自 Cover Art Archive"]);
-    expect(changeLines(lyrics)).toEqual(["给《Album A track 1》补了同步歌词（2 行），来自 LRCLIB"]);
+    expect(changeLines(artwork)).toEqual(["补全 1×1 的封面，来自 Cover Art Archive"]);
+    expect(changeLines(lyrics)).toEqual(["为《Album A track 1》补全同步歌词（2 行），来自 LRCLIB"]);
   });
 
   it("撤销记录带的是被撤销的那一份；四条都不能再撤销，各有原因", () => {
-    expect([operationTypeLabel(artworkRevert), operationTypeLabel(lyricsRevert)]).toEqual(["撤销自动补的封面", "撤销自动补的歌词"]);
+    expect([operationTypeLabel(artworkRevert), operationTypeLabel(lyricsRevert)]).toEqual(["撤销自动补全的封面", "撤销自动补全的歌词"]);
     expect(artworkRevert.changes).toEqual(artwork.changes);
     expect(lyricsRevert.changes).toEqual(lyrics.changes);
-    expect(changeLines(artworkRevert)).toEqual(["去掉自动补的封面（1×1 的封面，来自 Cover Art Archive）"]);
-    expect(changeLines(lyricsRevert)).toEqual(["去掉给《Album A track 1》自动补的同步歌词（2 行），来自 LRCLIB"]);
+    expect(changeLines(artworkRevert)).toEqual(["移除自动补全的封面（1×1 的封面，来自 Cover Art Archive）"]);
+    expect(changeLines(lyricsRevert)).toEqual(["移除为《Album A track 1》自动补全的同步歌词（2 行），来自 LRCLIB"]);
     expect([notRevertibleReason(artwork), notRevertibleReason(lyrics)]).toEqual(["已撤销", "已撤销"]);
     expect([notRevertibleReason(artworkRevert), notRevertibleReason(lyricsRevert)]).toEqual(["已完成", "已完成"]);
   });
@@ -474,13 +474,13 @@ describe("发行整张并入的记录（M7 H）", () => {
   });
 
   it("改动一行写并进来的版本与碟数；撤销记录与撤销前的确认都写成“恢复为单独的发行”", () => {
-    expect(changeLines(mergeOf("release_merge"))).toEqual(["把《Quartet Disc Two》整张并入（1 碟）"]);
+    expect(changeLines(mergeOf("release_merge"))).toEqual(["将《Quartet Disc Two》整张并入（1 碟）"]);
     expect(changeLines(mergeOf("revert"))).toEqual(["《Quartet Disc Two》恢复为单独的发行（1 碟）"]);
     expect(revertLines(mergeOf("release_merge"))).toEqual(["《Quartet Disc Two》恢复为单独的发行（1 碟）"]);
   });
 
   it("已撤销与撤不了各有原因", () => {
     expect(notRevertibleReason(mergeOf("release_merge"))).toBe("已撤销");
-    expect(notRevertibleReason({ ...mergeOf("release_merge"), reverted_by: null })).toBe("之后又有改动");
+    expect(notRevertibleReason({ ...mergeOf("release_merge"), reverted_by: null })).toBe("之后已有修改");
   });
 });

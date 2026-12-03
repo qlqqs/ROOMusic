@@ -218,7 +218,7 @@ test("不可播放曲目的心形与更多仍可用，仅播放、下一首播�
   await page.goto(`/albums/${group.id}`);
   const track = page.locator("#main ol > li").filter({ has: page.getByText("WavPack DSD 曲目", { exact: true }) });
   const reason = "此格式目前无法播放";
-  const play = track.getByRole("button", { name: "从这首开始播放", exact: true });
+  const play = track.getByRole("button", { name: "从此曲目开始播放", exact: true });
   await expect(play).toBeDisabled();
   await expect(play).toHaveAccessibleDescription(reason);
   await expect(track.getByText(reason, { exact: true })).toBeVisible();
@@ -612,7 +612,7 @@ test("精确指针：曲目行平时只显示序号、标题与时长，悬停�
   await installPlayback(page, mock);
   expect(await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches), "桌面 Chrome 是精确指针").toBe(true);
   const row = trackRows(page).nth(4);
-  const play = row.getByRole("button", { name: "从这首开始播放", exact: true });
+  const play = row.getByRole("button", { name: "从此曲目开始播放", exact: true });
   const heart = row.getByRole("button", { name: "收藏《合成曲目 5》", exact: true });
   const more = row.getByRole("button", { name: "更多操作", exact: true });
   await page.mouse.move(0, 0);
@@ -632,9 +632,9 @@ test("精确指针：曲目行平时只显示序号、标题与时长，悬停�
 
   // 只用键盘：Tab 到第一行的“从这首开始播放”，它与同一行的心形、“更多”显现，焦点环可见。
   const first = trackRows(page).first();
-  await keyboardFocus(page, first.getByRole("button", { name: "从这首开始播放", exact: true }));
+  await keyboardFocus(page, first.getByRole("button", { name: "从此曲目开始播放", exact: true }));
   await expectVisibleFocusRing(page, "曲目行播放按钮");
-  for (const button of [first.getByRole("button", { name: "从这首开始播放", exact: true }), first.getByRole("button", { name: "收藏《合成曲目 1》", exact: true }), first.getByRole("button", { name: "更多操作", exact: true })]) {
+  for (const button of [first.getByRole("button", { name: "从此曲目开始播放", exact: true }), first.getByRole("button", { name: "收藏《合成曲目 1》", exact: true }), first.getByRole("button", { name: "更多操作", exact: true })]) {
     await expect.poll(() => actionOpacity(button)).toBe("1");
   }
   await expectNoSeriousViolations(page, "曲目行键盘聚焦");
@@ -658,12 +658,12 @@ test.describe("触屏", () => {
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "触屏模拟是粗指针").toBe(true);
     expect(await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches), "触屏模拟没有精确指针的悬停").toBe(false);
     const row = trackRows(page).nth(4);
-    for (const button of [row.getByRole("button", { name: "从这首开始播放", exact: true }), row.getByRole("button", { name: "收藏《合成曲目 5》", exact: true }), row.getByRole("button", { name: "更多操作", exact: true })]) {
+    for (const button of [row.getByRole("button", { name: "从此曲目开始播放", exact: true }), row.getByRole("button", { name: "收藏《合成曲目 5》", exact: true }), row.getByRole("button", { name: "更多操作", exact: true })]) {
       await expect(button).toBeVisible();
       expect(await actionOpacity(button)).toBe("1");
     }
     // 点一下就能播放，不需要先悬停。
-    await row.getByRole("button", { name: "从这首开始播放", exact: true }).tap();
+    await row.getByRole("button", { name: "从此曲目开始播放", exact: true }).tap();
     await expect.poll(() => mock.zones.currentTrack()).toBe(release.media[0]?.tracks[4]?.id);
   });
 });

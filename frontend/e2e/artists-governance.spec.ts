@@ -20,26 +20,26 @@ test("艺人稳定性：纯键盘合并、I1 一键拆回旧身份，旧链接�
   await page.keyboard.type(seed.source.name);
   await page.keyboard.press("Enter");
   await artistKeyActivate(page, merge.getByRole("radio", { name: new RegExp(seed.source.name) }), "Space");
-  await expect(merge.getByRole("status")).toContainText("合并之后可以从操作记录撤销。");
+  await expect(merge.getByRole("status")).toContainText("合并后可以在操作记录中撤销。");
   await artistKeyActivate(page, merge.getByRole("button", { name: "合并", exact: true }));
   await expect(merge).toBeHidden();
   const result = page.getByRole("region", { name: "提示" }).getByRole("status");
-  await expect(result.getByText(`已把“${seed.source.name}”并入“${seed.artist.name}”，“${seed.source.name}”成为别名。`, { exact: true })).toBeVisible();
+  await expect(result.getByText(`已将“${seed.source.name}”并入“${seed.artist.name}”，“${seed.source.name}”已成为别名`, { exact: true })).toBeVisible();
   await expect(result.getByRole("button", { name: "撤销", exact: true })).toBeVisible();
   const merged = mock.callsTo("POST", `/api/v1/artists/${seed.artist.id}/merge`);
   expect(merged).toHaveLength(1);
   expect(merged[0]?.body).toEqual({ expected_revision: 1, source_artist_id: seed.source.id, source_expected_revision: 1 });
   expect(merged[0]?.idempotencyKey).toMatch(uuid);
 
-  await artistKeyAdmin(page, "拆开…");
-  const split = page.getByRole("dialog", { name: "拆开艺人", exact: true });
-  await expect(split.getByRole("heading", { name: "之前并入这里的艺人" })).toBeVisible();
-  await artistKeyActivate(page, split.getByRole("button", { name: `拆回 ${seed.source.name}`, exact: true }));
+  await artistKeyAdmin(page, "拆分…");
+  const split = page.getByRole("dialog", { name: "拆分艺人", exact: true });
+  await expect(split.getByRole("heading", { name: "之前并入此艺人的艺人" })).toBeVisible();
+  await artistKeyActivate(page, split.getByRole("button", { name: `拆分回 ${seed.source.name}`, exact: true }));
   await expect(split.getByRole("checkbox", { name: seed.source.name, exact: true })).toBeChecked();
   await expect(split.getByRole("radio", { name: new RegExp(`恢复为“${seed.source.name}”`) })).toBeChecked();
   await artistKeyActivate(page, split.getByRole("button", { name: "预览", exact: true }));
-  await expect(split.getByRole("status")).toContainText("拆开不能撤销，需要时可以再合并。");
-  await artistKeyActivate(page, split.getByRole("button", { name: "拆开", exact: true }));
+  await expect(split.getByRole("status")).toContainText("拆分后无法撤销，需要时可以重新合并。");
+  await artistKeyActivate(page, split.getByRole("button", { name: "拆分", exact: true }));
   await expect(split).toBeHidden();
   const [call] = mock.callsTo("POST", `/api/v1/artists/${seed.artist.id}/split`);
   expect(call?.body).toMatchObject({ mode: "aliases", name_key_ids: seed.sourceKeys, expected_revision: 2, target: { kind: "restore", artist_id: seed.source.id, expected_revision: 2 }, basis: expect.any(String) });
@@ -58,21 +58,21 @@ test("艺人稳定性：I1 手动选别名默认恢复，管理员可改成新�
   const mock = await backend.start({ signedInAs: "curator" });
   const seed = seedArtistsE2E(mock, { merged: true });
   await page.goto(`/artists/${seed.artist.id}`);
-  await artistKeyAdmin(page, "拆开…");
-  const dialog = page.getByRole("dialog", { name: "拆开艺人", exact: true });
+  await artistKeyAdmin(page, "拆分…");
+  const dialog = page.getByRole("dialog", { name: "拆分艺人", exact: true });
   await artistKeyActivate(page, dialog.getByRole("checkbox", { name: seed.source.name, exact: true }), "Space");
   await expect(dialog.getByRole("radio", { name: new RegExp(`恢复为“${seed.source.name}”`) })).toBeChecked();
   // 原生 radio 组仅选中项处于 Tab 序列；用方向键转到“新艺人”，不能用 focus() 绕过。
   await artistTabTo(page, dialog.getByRole("radio", { name: new RegExp(`恢复为“${seed.source.name}”`) }));
   await page.keyboard.press("ArrowUp");
-  await expect(dialog.getByRole("radio", { name: "一位新的艺人", exact: true })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "新艺人", exact: true })).toBeChecked();
   await artistTabTo(page, dialog.getByRole("textbox", { name: "新艺人的主名（可不填）" }));
   await page.keyboard.type("独立署名");
   await artistKeyActivate(page, dialog.getByRole("button", { name: "预览", exact: true }));
-  await artistKeyActivate(page, dialog.getByRole("button", { name: "拆开", exact: true }));
+  await artistKeyActivate(page, dialog.getByRole("button", { name: "拆分", exact: true }));
   await expect(dialog).toBeHidden();
   expect(mock.callsTo("POST", `/api/v1/artists/${seed.artist.id}/split`).at(-1)?.body).toMatchObject({ mode: "aliases", name_key_ids: seed.sourceKeys, target: { kind: "new", display_name: "独立署名" } });
-  await expect(page.getByText("已拆出“独立署名”。", { exact: true })).toBeVisible();
+  await expect(page.getByText("已拆分出“独立署名”", { exact: true })).toBeVisible();
 });
 
 test("艺人稳定性：I2 纯键盘按专辑拆开，作曲参与、跨页与筛选保留选择", async ({ page, backend }) => {
@@ -82,11 +82,11 @@ test("艺人稳定性：I2 纯键盘按专辑拆开，作曲参与、跨页与�
   const last = seed.albums[20];
   if (first === undefined || last === undefined) throw new Error("I2 种子必须跨过 20 条一页");
   await page.goto(`/artists/${seed.artist.id}`);
-  await artistKeyAdmin(page, "拆开…");
-  const dialog = page.getByRole("dialog", { name: "拆开艺人", exact: true });
-  await artistTabTo(page, dialog.getByRole("radio", { name: "把一些名字拆成另一位艺人", exact: true }));
+  await artistKeyAdmin(page, "拆分…");
+  const dialog = page.getByRole("dialog", { name: "拆分艺人", exact: true });
+  await artistTabTo(page, dialog.getByRole("radio", { name: "将部分名称拆分为另一位艺人", exact: true }));
   await page.keyboard.press("ArrowDown");
-  await expect(dialog.getByRole("radio", { name: "按专辑分给另一位同名的人" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "按专辑分配给另一位同名艺人" })).toBeChecked();
   // 用 label 的空白规范化后文字定位，角色必须实际出现在可访问名称中。
   const albumBox = (title: string) => dialog.getByRole("checkbox", { name: new RegExp(`${title}.*作曲`) });
   await expect(albumBox(first.group.representative.title)).toBeVisible();
@@ -104,7 +104,7 @@ test("艺人稳定性：I2 纯键盘按专辑拆开，作曲参与、跨页与�
   await expect(dialog.getByRole("group", { name: "分出去的专辑（已选 2 张）" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "下一页", exact: true })).toHaveCount(0);
   await artistKeyActivate(page, dialog.getByRole("button", { name: "预览", exact: true }));
-  await artistKeyActivate(page, dialog.getByRole("button", { name: "拆开", exact: true }));
+  await artistKeyActivate(page, dialog.getByRole("button", { name: "拆分", exact: true }));
   await expect(dialog).toBeHidden();
   const requests = mock.callsTo("GET", `/api/v1/artists/${seed.artist.id}/albums`).map((call) => new URLSearchParams(call.search));
   expect(requests.some((query) => query.get("participation") === "any" && query.get("page") === "2")).toBe(true);
@@ -135,9 +135,9 @@ test("艺人稳定性：纯键盘改主名与改回默认，Esc 和焦点陷阱�
   await expect(page.getByRole("heading", { name: "邓丽君 · 珍藏", exact: true, level: 1 })).toBeVisible();
   expect(mock.callsTo("PATCH", `/api/v1/artists/${seed.artist.id}/name`)[0]?.body).toEqual({ expected_revision: 1, mode: "set", name: "邓丽君 · 珍藏" });
   await artistKeyAdmin(page, "修改主名…");
-  await artistTabTo(page, dialog.getByRole("radio", { name: "使用下面的名字" }));
+  await artistTabTo(page, dialog.getByRole("radio", { name: "使用以下名称" }));
   await page.keyboard.press("ArrowDown");
-  await expect(dialog.getByRole("radio", { name: "改回最常见的写法" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "恢复为最常见的写法" })).toBeChecked();
   await artistKeyActivate(page, dialog.getByRole("button", { name: "保存", exact: true }));
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: seed.artist.name, exact: true, level: 1 })).toBeVisible();
@@ -162,11 +162,11 @@ test("艺人稳定性：候选只提示、纯键盘忽略与恢复提示", async
   const mock = await backend.start({ signedInAs: "curator" });
   seedArtistsE2E(mock);
   await page.goto("/artist-candidates");
-  await expect(page.getByText(/括号里写着/)).toBeVisible();
+  await expect(page.getByText(/括号中写有/)).toBeVisible();
   const card = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^忽略“/ }) });
   await artistKeyActivate(page, card.getByRole("button", { name: /^忽略“/ }));
   const ignoredCard = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^恢复提示：/ }) });
-  await expect(ignoredCard.getByRole("status")).toContainText("已忽略，这两个名字不再提示。");
+  await expect(ignoredCard.getByRole("status")).toContainText("已忽略，这两个名称不再提示");
   expect(mock.callsTo("POST", /\/candidate-ignore$/)[0]?.body).toMatchObject({ ignored: true, key_pairs: expect.any(Array) });
   await artistKeyActivate(page, ignoredCard.getByRole("button", { name: /^恢复提示：/ }));
   await expect(page.getByRole("button", { name: /^忽略“/ })).toBeVisible();
@@ -204,7 +204,7 @@ test("账户密码：纯键盘忽略候选→已忽略恢复→待处理，刷�
   const filters = page.getByRole("navigation", { name: "候选状态", exact: true });
   await expect(filters.getByRole("link", { name: /^待处理，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
   await artistKeyActivate(page, page.getByRole("button", { name: /^忽略“/ }));
-  await expect(page.getByText("已忽略，这两个名字不再提示。", { exact: true })).toBeVisible();
+  await expect(page.getByText("已忽略，这两个名称不再提示", { exact: true })).toBeVisible();
   await artistKeyActivate(page, filters.getByRole("link", { name: /^已忽略，\d+ 条$/ }));
   await expect(page).toHaveURL(/\/artist-candidates\?status=ignored$/);
   await expect(filters.getByRole("link", { name: /^已忽略，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
@@ -218,7 +218,7 @@ test("账户密码：纯键盘忽略候选→已忽略恢复→待处理，刷�
   await expect(restore).toBeVisible();
   const beforeRestore = mock.calls.length;
   await artistKeyActivate(page, restore);
-  await expect(page.getByRole("status").filter({ hasText: "已恢复提示，回到待处理。" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "已恢复提示，已移回待处理" })).toBeVisible();
   await expect(filters.getByRole("link", { name: "已忽略，0 条" })).toBeVisible();
   const restoreCalls = mock.calls.slice(beforeRestore);
   const writeIndex = restoreCalls.findIndex((call) => call.method === "POST" && call.path.endsWith("/candidate-ignore"));
@@ -248,7 +248,7 @@ test("账户密码：已忽略视图只标记一个当前筛选", async ({ page,
   const mock = await backend.start({ signedInAs: "curator" });
   seedArtistsE2E(mock);
   await page.goto("/artist-candidates?status=ignored");
-  await expect(page.getByText("没有忽略过的候选。", { exact: true })).toBeVisible();
+  await expect(page.getByText("没有已忽略的候选。", { exact: true })).toBeVisible();
   const filters = page.getByRole("navigation", { name: "候选状态", exact: true });
   await expect(filters.getByRole("link", { name: /^已忽略，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
   await expect(filters.getByRole("link", { name: /^待处理，\d+ 条$/ })).not.toHaveAttribute("aria-current", "page");

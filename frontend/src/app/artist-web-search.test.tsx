@@ -22,7 +22,7 @@ const id = primaryArtistId();
 const detailPath = `/artists/${id}`;
 const searchPath = `/api/v1/artists/${id}/web-search`;
 const queuePath = "/api/v1/admin/curation/artist-web-search";
-const lookupName = "联网查找这位艺人的身份";
+const lookupName = "联网查找此艺人的身份";
 const imageSeal = "图片来源：Wikimedia Commons · CC BY 4.0";
 const idle = decodeArtistWebQueue(sampleBody("curation/artist-web-search/queue-idle"));
 const configuredIdle = { ...idle, configured: true, can_start: true };
@@ -41,8 +41,8 @@ function setup(viewer: "curator" | "listener" = "curator") {
 describe("艺人页的联网查找", () => {
   it.each([
     ["queued", "排队等待联网查找（第 2 位，共 7 位）"],
-    ["running", "正在联网查找"],
-  ] as const)("从指定对应启动，响应为 %s 时更新印章", async (state, seal) => {
+    ["running", "正在联网查找…"],
+  ] as const)("从指定匹配启动，响应为 %s 时更新印章", async (state, seal) => {
     const { api, user } = setup();
     api.on("GET", searchPath, () => jsonResponse(200, artistWebSearchOf({ configured: true, can_start: true })));
     api.on("POST", searchPath, () => jsonResponse(202, artistWebSearchOf({
@@ -50,8 +50,8 @@ describe("艺人页的联网查找", () => {
     })));
     renderApp({ path: detailPath });
 
-    await user.click(await screen.findByRole("button", { name: "指定对应" }));
-    const dialog = within(screen.getByRole("dialog", { name: "指定对应" }));
+    await user.click(await screen.findByRole("button", { name: "指定匹配" }));
+    const dialog = within(screen.getByRole("dialog", { name: "指定匹配" }));
     const lookup = await dialog.findByRole("button", { name: lookupName });
     expect(lookup.getAttribute("aria-disabled")).toBeNull();
     expect(api.requestsTo("POST", searchPath)).toHaveLength(0);
@@ -84,11 +84,11 @@ describe("艺人页的联网查找", () => {
     await user.click(lookup);
     expect(api.requestsTo("POST", searchPath)).toMatchObject([{ body: undefined }]);
     await user.keyboard("{Escape}");
-    expect(screen.getByRole("button", { name: "正在联网查找" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "正在联网查找…" })).toBeTruthy();
   });
 
   it.each([
-    { dialog: "指定对应", seal: "指定对应", image: null },
+    { dialog: "指定匹配", seal: "指定匹配", image: null },
     { dialog: "图片来源", seal: imageSeal, image: artistImage },
   ])("配置未就绪时，$dialog 浮层无联网入口", async ({ dialog, seal, image }) => {
     const { api, detail, user } = setup();
@@ -104,17 +104,17 @@ describe("艺人页的联网查找", () => {
   });
 
   it.each([
-    ["error-model-not-configured", "还没有配好整理用的模型，到设置里配好后再查。"],
-    ["error-search-unconfigured", "管家设置里还没有配网页搜索，配好后再查。"],
-    ["error-source-disabled", "MusicBrainz 已关闭，联网查找要用它核对。"],
+    ["error-model-not-configured", "尚未配置整理模型，请在设置中配置后再查找。"],
+    ["error-search-unconfigured", "尚未在管家设置中配置网页搜索，请配置后再查找。"],
+    ["error-source-disabled", "MusicBrainz 已停用，联网查找需要使用它进行核对。"],
   ] as const)("配置变化后点击联网，显示 %s 的提示", async (sample, message) => {
     const { api, user } = setup();
     api.on("GET", searchPath, () => jsonResponse(200, artistWebSearchOf({ configured: true, can_start: true })));
     api.on("POST", searchPath, () => sampleResponse(`curation/artist-web-search/${sample}`));
     renderApp({ path: detailPath });
 
-    await user.click(await screen.findByRole("button", { name: "指定对应" }));
-    const dialog = within(screen.getByRole("dialog", { name: "指定对应" }));
+    await user.click(await screen.findByRole("button", { name: "指定匹配" }));
+    const dialog = within(screen.getByRole("dialog", { name: "指定匹配" }));
     await user.click(await dialog.findByRole("button", { name: lookupName }));
 
     expect(await screen.findByText(message, { exact: true })).toBeTruthy();

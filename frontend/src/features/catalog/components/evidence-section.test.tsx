@@ -23,17 +23,17 @@ it("对照列头只写一次，当前值有读屏标记，补上的字段与一�
 
   expect(screen.getAllByText("本地", { exact: true })).toHaveLength(1);
   expect(screen.getAllByText("MusicBrainz", { exact: true })).toHaveLength(1);
-  const list = within(screen.getByRole("list", { name: "和外部资料不同的字段" }));
+  const list = within(screen.getByRole("list", { name: "与外部信息不同的字段" }));
   const rows = list.getAllByRole("listitem");
   expect(rows).toHaveLength(2);
   expect(rows.map((row) => row.querySelector("[data-shown]")?.textContent)).toEqual([
-    expect.stringContaining("Album（页面显示的是这个）"),
-    expect.stringContaining("Album A track 1（页面显示的是这个）"),
+    expect.stringContaining("Album（页面显示此值）"),
+    expect.stringContaining("Album A track 1（页面显示此值）"),
   ]);
-  expect(list.getAllByText("（页面显示的是这个）")).toHaveLength(2);
+  expect(list.getAllByText("（页面显示此值）")).toHaveLength(2);
   expect(list.queryByRole("button", { name: /采用|出处/ })).toBeNull();
   expect(renderAdopt).not.toHaveBeenCalled();
-  const chips = within(screen.getByRole("list", { name: "MusicBrainz补上" }));
+  const chips = within(screen.getByRole("list", { name: "MusicBrainz补全" }));
   expect(chips.getByLabelText("专辑艺人：Artist A，来自MusicBrainz")).toBeTruthy();
   expect(chips.getByLabelText("ISRC：1 首，来自MusicBrainz")).toBeTruthy();
   expect(screen.getByText("1 项一致")).toBeTruthy();
@@ -42,6 +42,6 @@ it("对照列头只写一次，当前值有读屏标记，补上的字段与一�
 it("没有 provenance 时在展开后说明这个版本没有记录取值", async () => {
   render(<EvidenceSection release={{ ...release, provenance: [] }} isAdmin={false} />);
   await open();
-  expect(screen.getByText("这个版本没有记录取值。")).toBeTruthy();
+  expect(screen.getByText("此发行没有记录取值。")).toBeTruthy();
   expect(screen.queryByRole("list")).toBeNull();
 });

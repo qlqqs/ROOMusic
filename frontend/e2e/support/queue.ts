@@ -23,7 +23,7 @@ export async function openQueueScene(page: Page, mock: ApiMock) {
   await page.goto(`/albums/${group.id}`);
   const second = page.locator("[data-track-row]").nth(1);
   await second.hover();
-  await second.getByRole("button", { name: "从这首开始播放", exact: true }).click();
+  await second.getByRole("button", { name: "从此曲目开始播放", exact: true }).click();
   const bar = page.getByRole("region", { name: "播放器", exact: true });
   await expect(bar.getByText("队列曲目 2", { exact: true })).toBeVisible();
   await bar.getByRole("button", { name: "暂停", exact: true }).click();

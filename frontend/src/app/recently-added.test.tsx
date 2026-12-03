@@ -71,7 +71,7 @@ describe("概览最近新增", () => {
     api.on("GET", recentPath, () => pending.promise);
     renderApp();
     const region = await panel();
-    expect(within(region).getByRole("status").textContent).toContain("正在加载专辑");
+    expect(within(region).getByRole("status").textContent).toContain("正在加载专辑…");
     pending.resolve(sampleResponse("scan-feedback/recent-empty"));
     await waitFor(() => expect(screen.queryByRole("region", { name: "最近新增" })).toBeNull());
     expect(api.requestsTo("GET", recentPath)).toHaveLength(1);
@@ -131,7 +131,7 @@ describe("概览最近新增", () => {
     expect(within(placeholders).getAllByRole("listitem", { hidden: true })).toHaveLength(8);
     const data = decodeRecentlyAdded(sampleBody("scan-feedback/recent-eight"));
     pending.resolve(jsonResponse(200, { items: data.items.slice(0, 5) }));
-    await waitFor(() => expect(within(region).queryByText("正在加载专辑")).toBeNull());
+    await waitFor(() => expect(within(region).queryByText("正在加载专辑…")).toBeNull());
     expectRecentCards(region, 5);
   });
 
@@ -140,7 +140,7 @@ describe("概览最近新增", () => {
     api.on("GET", recentPath, () => sampleResponse("scan-feedback/recent-eight"));
     renderApp();
     const region = await panel();
-    await waitFor(() => expect(within(region).queryByText("正在加载专辑")).toBeNull());
+    await waitFor(() => expect(within(region).queryByText("正在加载专辑…")).toBeNull());
     expectRecentCards(region, 8);
     expect(within(region).queryByRole("button", { name: /^最近新增：/ })).toBeNull();
   });

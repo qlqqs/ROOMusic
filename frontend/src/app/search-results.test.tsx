@@ -222,7 +222,7 @@ describe("搜索结果页", () => {
     api.on("GET", path, (request) => paramsOf(request.path).get("type") === type ? pending.promise : respond(request.path));
     renderApp({ path: "/search?q=爱" });
     const pendingSection = await screen.findByRole("region", { name: labels[type] });
-    expect(await within(pendingSection).findByText(type === "albums" ? "正在加载专辑" : "正在查找曲目")).toBeTruthy();
+    expect(await within(pendingSection).findByText(type === "albums" ? "正在加载专辑…" : "正在查找曲目")).toBeTruthy();
     const other = type === "albums" ? "tracks" : "albums";
     await within(section(other)).findByRole("link", { name: "全部 1,000+ " + (other === "albums" ? "张" : "首") });
     expect(within(section(type)).queryByText(/没有找到/)).toBeNull();

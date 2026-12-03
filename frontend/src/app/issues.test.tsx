@@ -38,7 +38,7 @@ function setup(options: { role?: "admin" | "user" } = {}) {
 }
 
 const heading = (name: string, level = 1) => screen.findByRole("heading", { level, name });
-const issueList = () => screen.getByRole("heading", { level: 2, name: "有问题的版本" }).closest("section") as HTMLElement;
+const issueList = () => screen.getByRole("heading", { level: 2, name: "有问题的发行" }).closest("section") as HTMLElement;
 
 /** jsdom 没有 ResizeObserver：问题页按宽屏处理。窄屏的测试装一个报告指定宽度的替身。 */
 const originalResizeObserver = globalThis.ResizeObserver;
@@ -64,7 +64,7 @@ describe("元数据页：入口与权限", () => {
     installStewardApi(api, { settings: settingsOf({ display_name: "管家" }) });
     const user = userEvent.setup();
     renderApp({ path: "/issues" });
-    await user.click(await screen.findByRole("link", { name: "归组，1 个版本" }, { timeout: 8000 }));
+    await user.click(await screen.findByRole("link", { name: "归组，1 个发行" }, { timeout: 8000 }));
     const status = screen.getByRole("navigation", { name: "问题状态" });
     const button = await screen.findByRole("button", { name: "交给管家" });
     expect(status.nextElementSibling).toBe(button);
@@ -105,7 +105,7 @@ describe("元数据页：入口与权限", () => {
     expect(description?.textContent).toBe("2 个待处理的问题");
     // 切到别的类别：数字是总数，不随筛选变化。
     await user.click(within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: /^归组/ }));
-    await within(issueList()).findByText("共 1 个版本");
+    await within(issueList()).findByText("共 1 个发行");
     expect(link().textContent).toBe("元数据2");
     const requests = api.requestsTo("GET", "/api/v1/release-issues").length;
     await user.click(within(nav).getByRole("link", { name: "概览" }));
@@ -131,24 +131,24 @@ describe("元数据页：列表与筛选", () => {
     const links = within(issueList()).getAllByRole("link").filter((link) => link.closest("ul") !== null);
     expect(links.map((link) => link.getAttribute("aria-label"))).toEqual(["Alpha Suites，Remastered · Alpha Cellist，1 个字段 · 归组冲突 · 1 首缺失曲目", "Beta Quartets，Remastered · Beta Quartet，1 个字段"]);
     const status = screen.getByRole("navigation", { name: "问题状态" });
-    expect(within(status).getByRole("link", { name: "待处理，2 个版本" }).getAttribute("aria-current")).toBe("page");
-    expect(within(status).getByRole("link", { name: "已核对，0 个版本" }).getAttribute("aria-current")).toBeNull();
+    expect(within(status).getByRole("link", { name: "待处理，2 个发行" }).getAttribute("aria-current")).toBe("page");
+    expect(within(status).getByRole("link", { name: "已核对，0 个发行" }).getAttribute("aria-current")).toBeNull();
     const categories = screen.getByRole("navigation", { name: "问题类别" });
     expect(within(categories).getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
-      "全部，2 个版本",
-      "字段，2 个版本",
-      "拿不准的字段，2 个版本",
-      "模型修正未通过核对，0 个版本",
-      "模型修正待核实，0 个版本",
-      "插件资料未核对，0 个版本",
-      "归组，1 个版本",
-      "缺失曲目，1 个版本",
-      "识别不了，0 个版本",
-      "修正搁置，0 个版本",
+      "全部，2 个发行",
+      "字段，2 个发行",
+      "无法确定的字段，2 个发行",
+      "模型修正未通过核对，0 个发行",
+      "模型修正待核实，0 个发行",
+      "插件资料未核对，0 个发行",
+      "归组，1 个发行",
+      "缺失曲目，1 个发行",
+      "无法识别，0 个发行",
+      "修正搁置，0 个发行",
     ]);
     expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "0", "1", "1", "0", "0"]);
-    expect(screen.getByText("共 2 个版本")).toBeTruthy();
-    expect(screen.getByText("从列表里选一个版本。")).toBeTruthy();
+    expect(screen.getByText("共 2 个发行")).toBeTruthy();
+    expect(screen.getByText("从列表中选择一个发行。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30");
   });
 
@@ -157,7 +157,7 @@ describe("元数据页：列表与筛选", () => {
     api.on("GET", "/api/v1/release-issues", () => sampleResponse("curation/plugin-media/issues/list-open"));
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/issues" });
-    const link = await screen.findByRole("link", { name: "插件资料未核对，1 个版本" });
+    const link = await screen.findByRole("link", { name: "插件资料未核对，1 个发行" });
     expect(link.querySelector("svg.lucide-puzzle")).toBeTruthy();
     await user.click(link);
     await waitFor(() => expect(history.location.search).toBe("?category=plugin_unverified"));
@@ -172,14 +172,14 @@ describe("元数据页：列表与筛选", () => {
     await screen.findByRole("link", { name: /Alpha Suites/ });
     await user.click(within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: /^归组/ }));
     await waitFor(() => expect(history.location.search).toBe("?category=grouping"));
-    await within(issueList()).findByText("共 1 个版本");
+    await within(issueList()).findByText("共 1 个发行");
     expect(within(issueList()).queryByRole("link", { name: /Beta Quartets/ })).toBeNull();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30&category=grouping");
 
     await user.click(within(screen.getByRole("navigation", { name: "问题状态" })).getByRole("link", { name: /已核对/ }));
     await waitFor(() => expect(history.location.search).toBe("?status=reviewed&category=grouping"));
     expect(await screen.findByText("没有已核对的问题。")).toBeTruthy();
-    const disabled = within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: "字段，0 个版本" });
+    const disabled = within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: "字段，0 个发行" });
     expect(disabled.getAttribute("aria-disabled")).toBe("true");
     expect(disabled.hasAttribute("href")).toBe(false);
 
@@ -195,7 +195,7 @@ describe("元数据页：列表与筛选", () => {
     const { view } = renderApp({ path: "/issues" });
     expect(await screen.findByText("没有待处理的问题。")).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "问题列表分页" })).toBeNull();
-    expect(screen.queryByText("从列表里选一个版本。")).toBeNull();
+    expect(screen.queryByText("从列表中选择一个发行。")).toBeNull();
     expect(view.container.querySelector("[data-layout]")?.getAttribute("data-layout")).toBe("sequential");
   });
 
@@ -261,7 +261,7 @@ describe("元数据页：详情", () => {
 
     const detail = (await heading("Alpha Suites", 2)).closest("article") as HTMLElement;
     expect(within(detail).getByText(/需要关注：3/)).toBeTruthy();
-    expect(within(detail).getByRole("link", { name: "打开这张专辑" }).getAttribute("href")).toBe(`/albums/${albumA().id}?release=${releaseOf(albumA())}`);
+    expect(within(detail).getByRole("link", { name: "打开此专辑" }).getAttribute("href")).toBe(`/albums/${albumA().id}?release=${releaseOf(albumA())}`);
 
     const fields = within(detail).getByRole("region", { name: "需要核对的字段 1" });
     const media = within(within(fields).getByText("介质类型").closest("li") as HTMLElement);
@@ -288,12 +288,12 @@ describe("元数据页：详情", () => {
     renderApp({ path: `/issues?release=${releaseOf(albumB())}` });
     const detail = (await heading("Beta Quartets", 2)).closest("article") as HTMLElement;
     expect(within(detail).getByRole("button", { name: "编辑发行信息" })).toBeTruthy();
-    expect(within(detail).getByRole("button", { name: "在编辑发行信息里处理标题" })).toBeTruthy();
+    expect(within(detail).getByRole("button", { name: "在编辑发行信息中处理标题" })).toBeTruthy();
     expect(within(detail).queryByRole("heading", { level: 3, name: "同一目录的归组冲突" })).toBeNull();
 
     catalog.hiddenReleases.add(releaseOf(albumA()));
     renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
-    expect(await screen.findByText("这个版本已经找不到了，可能刚重新扫描过。")).toBeTruthy();
+    expect(await screen.findByText("此发行已不存在，可能已重新扫描。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
   });
 
@@ -304,10 +304,10 @@ describe("元数据页：详情", () => {
     const { history } = renderApp({ path: "/issues?category=fields" });
     await user.click(await screen.findByRole("link", { name: /Beta Quartets/ }));
     expect(await heading("Beta Quartets", 2)).toBeTruthy();
-    expect(screen.queryByRole("heading", { level: 2, name: "有问题的版本" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 2, name: "有问题的发行" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "返回问题列表" }));
     await waitFor(() => expect(history.location.search).toBe("?category=fields"));
-    expect(await screen.findByRole("heading", { level: 2, name: "有问题的版本" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "有问题的发行" })).toBeTruthy();
     expect(screen.queryByRole("heading", { level: 2, name: "Beta Quartets" })).toBeNull();
   });
 
@@ -316,7 +316,7 @@ describe("元数据页：详情", () => {
     narrowContainer(1200);
     renderApp({ path: `/issues?release=${releaseOf(albumB())}` });
     expect(await heading("Beta Quartets", 2)).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2, name: "有问题的版本" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "有问题的发行" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "返回问题列表" })).toBeNull();
     await act(async () => undefined);
   });
@@ -333,9 +333,9 @@ describe("元数据页：核对、取消核对与撤销", () => {
     renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
     const detail = await detailOf("Alpha Suites");
     expect(within(detail).getByText(/需要关注：3/)).toBeTruthy();
-    await user.click(within(sectionOf(detail, "同一目录的归组冲突")).getByRole("button", { name: "确实是几个版本：归组冲突" }));
+    await user.click(within(sectionOf(detail, "同一目录的归组冲突")).getByRole("button", { name: "确实是几个发行：归组冲突" }));
 
-    expect(await screen.findByText("已把“归组冲突”标记为已核对。")).toBeTruthy();
+    expect(await screen.findByText("已将“归组冲突”标记为已核对")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     const [request] = api.requestsTo("POST", reviewPath(releaseOf(albumA())));
     expect(request?.body).toEqual({ expected_revision: 1, issue: "grouping", action: "review", basis: expect.stringMatching(/^[0-9a-f]{64}$/) });
@@ -346,11 +346,11 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const grouping = sectionOf(refreshed, "同一目录的归组冲突");
     expect(within(grouping).getByText("已核对")).toBeTruthy();
     expect(within(grouping).getByText(/^curator · 2026-01-03 /)).toBeTruthy();
-    expect(within(grouping).queryByRole("button", { name: "确实是几个版本：归组冲突" })).toBeNull();
+    expect(within(grouping).queryByRole("button", { name: "确实是几个发行：归组冲突" })).toBeNull();
     expect(within(grouping).getByRole("button", { name: "取消核对：归组冲突" })).toBeTruthy();
     // 列表行与筛选项、专辑列表的“需要关注”一起变化。
     await within(issueList()).findByRole("link", { name: "Alpha Suites，Remastered · Alpha Cellist，1 个字段 · 1 首缺失曲目" });
-    expect(within(screen.getByRole("navigation", { name: "问题状态" })).getByRole("link", { name: "已核对，1 个版本" })).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "问题状态" })).getByRole("link", { name: "已核对，1 个发行" })).toBeTruthy();
     expect(catalog.groups.find((group) => group.id === albumA().id)?.attention_count).toBe(2);
   });
 
@@ -358,10 +358,10 @@ describe("元数据页：核对、取消核对与撤销", () => {
     setup();
     const user = userEvent.setup();
     renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
-    const button = within(sectionOf(await detailOf("Alpha Suites"), "同一目录的归组冲突")).getByRole("button", { name: "确实是几个版本：归组冲突" });
+    const button = within(sectionOf(await detailOf("Alpha Suites"), "同一目录的归组冲突")).getByRole("button", { name: "确实是几个发行：归组冲突" });
     button.focus();
     await user.keyboard("{Enter}");
-    await screen.findByText(/已把“归组冲突”标记为已核对/);
+    await screen.findByText(/已将“归组冲突”标记为已核对/);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 3, name: "同一目录的归组冲突" })));
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "取消核对：归组冲突" }));
@@ -372,22 +372,22 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const user = userEvent.setup();
     renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
     let detail = await detailOf("Alpha Suites");
-    await user.click(within(sectionOf(detail, "缺失的曲目 1 首")).getByRole("button", { name: "不需要了：缺失曲目" }));
-    await screen.findByText(/已把“缺失曲目”标记为已核对/);
+    await user.click(within(sectionOf(detail, "缺失的曲目 1 首")).getByRole("button", { name: "不再需要：缺失曲目" }));
+    await screen.findByText(/已将“缺失曲目”标记为已核对/);
     await user.click(screen.getByRole("button", { name: "撤销" }));
-    expect(await screen.findByText("已撤销这次核对，问题恢复到之前的状态。")).toBeTruthy();
+    expect(await screen.findByText("已撤销此次核对，问题已恢复为之前的状态")).toBeTruthy();
     detail = await detailOf("Alpha Suites");
-    await waitFor(() => expect(within(sectionOf(detail, "缺失的曲目 1 首")).getByRole("button", { name: "不需要了：缺失曲目" })).toBeTruthy());
+    await waitFor(() => expect(within(sectionOf(detail, "缺失的曲目 1 首")).getByRole("button", { name: "不再需要：缺失曲目" })).toBeTruthy());
     expect(governance.operations.map((operation) => operation.type)).toEqual(["release_issue_review", "revert"]);
 
     // 核对、取消核对，再撤销取消：回到已核对，核对人与时间是原来的那一次。
-    await user.click(within(sectionOf(await detailOf("Alpha Suites"), "缺失的曲目 1 首")).getByRole("button", { name: "不需要了：缺失曲目" }));
-    await screen.findByText(/已把“缺失曲目”标记为已核对/);
+    await user.click(within(sectionOf(await detailOf("Alpha Suites"), "缺失的曲目 1 首")).getByRole("button", { name: "不再需要：缺失曲目" }));
+    await screen.findByText(/已将“缺失曲目”标记为已核对/);
     const reviewedAt = within(sectionOf(await detailOf("Alpha Suites"), "缺失的曲目 1 首")).getByText(/^curator · /).textContent;
     await user.click(within(sectionOf(await detailOf("Alpha Suites"), "缺失的曲目 1 首")).getByRole("button", { name: "取消核对：缺失曲目" }));
-    expect(await screen.findByText("已取消“缺失曲目”的核对。")).toBeTruthy();
+    expect(await screen.findByText("已取消“缺失曲目”的核对")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "撤销" }));
-    await screen.findByText("已撤销这次核对，问题恢复到之前的状态。");
+    await screen.findByText("已撤销此次核对，问题已恢复为之前的状态");
     await waitFor(() => expect(within(sectionOf(screen.getByRole("article"), "缺失的曲目 1 首")).getByText(/^curator · /).textContent).toBe(reviewedAt));
   });
 
@@ -401,13 +401,13 @@ describe("元数据页：核对、取消核对与撤销", () => {
       ...governance.issues.get(releaseOf(albumA()))?.seed,
       grouping: { sourceRefs: ["alpha/01.flac", "alpha/02.flac", "alpha/03.flac"] },
     });
-    await user.click(within(sectionOf(detail, "同一目录的归组冲突")).getByRole("button", { name: "确实是几个版本：归组冲突" }));
-    expect(await screen.findByText("这个问题刚刚变了")).toBeTruthy();
-    expect(screen.getByText("扫描刚刚改变了这个问题，已重新读取，请看过之后再核对。")).toBeTruthy();
+    await user.click(within(sectionOf(detail, "同一目录的归组冲突")).getByRole("button", { name: "确实是几个发行：归组冲突" }));
+    expect(await screen.findByText("此问题已发生变化")).toBeTruthy();
+    expect(screen.getByText("扫描改变了此问题，已重新加载，请查看后再核对。")).toBeTruthy();
     await waitFor(() => expect(within(sectionOf(screen.getByRole("article"), "同一目录的归组冲突")).getByText("alpha/03.flac")).toBeTruthy());
     expect(governance.operations).toHaveLength(0);
-    await user.click(within(sectionOf(screen.getByRole("article"), "同一目录的归组冲突")).getByRole("button", { name: "确实是几个版本：归组冲突" }));
-    expect(await screen.findByText(/已把“归组冲突”标记为已核对/)).toBeTruthy();
+    await user.click(within(sectionOf(screen.getByRole("article"), "同一目录的归组冲突")).getByRole("button", { name: "确实是几个发行：归组冲突" }));
+    expect(await screen.findByText(/已将“归组冲突”标记为已核对/)).toBeTruthy();
     const bases = api.requestsTo("POST", reviewPath(releaseOf(albumA()))).map((request) => (request.body as { basis: string }).basis);
     expect(bases).toHaveLength(2);
     expect(bases[0]).not.toBe(bases[1]);
@@ -417,16 +417,16 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const { governance } = setup();
     const user = userEvent.setup();
     renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
-    await user.click(within(sectionOf(await detailOf("Alpha Suites"), "同一目录的归组冲突")).getByRole("button", { name: "确实是几个版本：归组冲突" }));
-    await screen.findByText(/已把“归组冲突”标记为已核对/);
+    await user.click(within(sectionOf(await detailOf("Alpha Suites"), "同一目录的归组冲突")).getByRole("button", { name: "确实是几个发行：归组冲突" }));
+    await screen.findByText(/已将“归组冲突”标记为已核对/);
     scanIssues(governance, releaseOf(albumA()), { ...governance.issues.get(releaseOf(albumA()))?.seed, grouping: { sourceRefs: ["alpha/09.flac"] } });
     // 重新进入这个版本（换一个再换回来）：查询每次都重新读取。
     await user.click(within(issueList()).getByRole("link", { name: /Beta Quartets/ }));
     await heading("Beta Quartets", 2);
     await user.click(within(issueList()).getByRole("link", { name: /Alpha Suites/ }));
     const grouping = sectionOf(await detailOf("Alpha Suites"), "同一目录的归组冲突");
-    expect(within(grouping).getByText("核对之后涉及的文件变了")).toBeTruthy();
-    expect(within(grouping).getByRole("button", { name: "按现在的情况重新核对：归组冲突" })).toBeTruthy();
+    expect(within(grouping).getByText("核对后涉及的文件已更改")).toBeTruthy();
+    expect(within(grouping).getByRole("button", { name: "按当前情况重新核对：归组冲突" })).toBeTruthy();
     expect(within(grouping).getByRole("button", { name: "取消核对：归组冲突" })).toBeTruthy();
   });
 
@@ -438,14 +438,14 @@ describe("元数据页：核对、取消核对与撤销", () => {
     api.on("POST", /^\/api\/v1\/releases\/[^/]+\/issue-review$/, () => {
       throw new Error("connection reset");
     });
-    await user.click(within(sectionOf(detail, "同一目录的归组冲突")).getByRole("button", { name: "确实是几个版本：归组冲突" }));
-    expect(await screen.findByText("结果未确认")).toBeTruthy();
+    await user.click(within(sectionOf(detail, "同一目录的归组冲突")).getByRole("button", { name: "确实是几个发行：归组冲突" }));
+    expect(await screen.findByText("无法确认结果")).toBeTruthy();
     api.on("POST", /^\/api\/v1\/releases\/[^/]+\/issue-review$/, (request) => {
       const result = respondToIssueReview(governance, releaseOf(albumA()), request.headers.get("Idempotency-Key"), request.body);
       return jsonResponse(result.status, result.body);
     });
     await user.click(screen.getByRole("button", { name: "重试" }));
-    expect(await screen.findByText(/已把“归组冲突”标记为已核对/)).toBeTruthy();
+    expect(await screen.findByText(/已将“归组冲突”标记为已核对/)).toBeTruthy();
     const requests = api.requestsTo("POST", reviewPath(releaseOf(albumA())));
     expect(requests).toHaveLength(2);
     expect(requests[1]?.headers.get("Idempotency-Key")).toBe(requests[0]?.headers.get("Idempotency-Key"));
@@ -459,24 +459,24 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const { history } = renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
     const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
     await user.click(within(fields).getByRole("button", { name: "确认是 CD：介质类型" }));
-    expect(await screen.findByText(/已把“介质类型”标记为已核对/)).toBeTruthy();
+    expect(await screen.findByText(/已将“介质类型”标记为已核对/)).toBeTruthy();
     // “编辑发行信息”一直在页头；可以核对的字段也有铅笔，值不对时直接改。
     expect(within(await detailOf("Alpha Suites")).getByRole("button", { name: "编辑发行信息" })).toBeTruthy();
-    expect(within(sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1")).getByRole("button", { name: "在编辑发行信息里处理介质类型" })).toBeTruthy();
+    expect(within(sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1")).getByRole("button", { name: "在编辑发行信息中处理介质类型" })).toBeTruthy();
 
     await user.click(within(issueList()).getByRole("link", { name: /Beta Quartets/ }));
-    await user.click(within(sectionOf(await detailOf("Beta Quartets"), "需要核对的字段 1")).getByRole("button", { name: "在编辑发行信息里处理标题" }));
+    await user.click(within(sectionOf(await detailOf("Beta Quartets"), "需要核对的字段 1")).getByRole("button", { name: "在编辑发行信息中处理标题" }));
     const dialog = await screen.findByRole("dialog", { name: /编辑发行信息/ });
     const title = await within(dialog).findByRole("group", { name: "标题" });
     expect(title.hasAttribute("data-focused")).toBe(true);
     expect(within(title).getByText("扫描结果不确定")).toBeTruthy();
-    expect(within(title).getByText("拿不准：候选值互相不一致")).toBeTruthy();
+    expect(within(title).getByText("无法确定：候选值互相不一致")).toBeTruthy();
     expect(document.activeElement).toBe(within(title).getByRole("radio", { checked: true }));
     await user.click(within(title).getByRole("button", { name: "确认扫描值" }));
     await user.click(within(dialog).getByRole("button", { name: "保存修改" }));
     expect(await screen.findByText(/已保存修改：标题/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("已经没有问题了。")).toBeTruthy());
-    expect(screen.getByText(/这个版本已经没有待处理的问题。/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("已没有问题。")).toBeTruthy());
+    expect(screen.getByText(/此发行已没有待处理的问题。/)).toBeTruthy();
     const done = await within(issueList()).findByRole("link", { name: /Beta Quartets，.*，已处理$/, current: "page" });
     expect(done.querySelector("[data-done]")).toBeTruthy();
     expect(within(issueList()).getByRole("link", { name: /Alpha Suites/ }).compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -586,11 +586,11 @@ describe("元数据页：核对、取消核对与撤销", () => {
     const user = userEvent.setup();
     renderApp({ path: `/issues?release=${releaseId}` });
     const fields = sectionOf(await detailOf("Alpha Suites"), "需要核对的字段 1");
-    await user.click(within(fields).getByRole("button", { name: "在修正曲目信息里修改《Prelude》的曲目艺人" }));
+    await user.click(within(fields).getByRole("button", { name: "在修正曲目信息中修改《Prelude》的曲目艺人" }));
     const dialog = await screen.findByRole("dialog", { name: "修正曲目信息：Prelude" });
     const group = await within(dialog).findByRole("group", { name: /曲目艺人/ });
     expect(group.hasAttribute("data-focused")).toBe(true);
-    expect(within(group).getByText(/^拿不准：/)).toBeTruthy();
+    expect(within(group).getByText(/^无法确定：/)).toBeTruthy();
     expect(document.activeElement).toBe(within(group).getByRole("radio", { checked: true }));
     expect(within(dialog).queryAllByRole("group").filter((item) => item.hasAttribute("data-focused"))).toHaveLength(1);
   });
@@ -599,10 +599,10 @@ describe("元数据页：核对、取消核对与撤销", () => {
     setup();
     const user = userEvent.setup();
     const { history } = renderApp({ path: `/issues?category=grouping&release=${releaseOf(albumA())}` });
-    await within(await screen.findByRole("region", { name: "有问题的版本" })).findByRole("link", { name: /^Alpha Suites/ });
+    await within(await screen.findByRole("region", { name: "有问题的发行" })).findByRole("link", { name: /^Alpha Suites/ });
     const grouping = within(sectionOf(await detailOf("Alpha Suites"), "同一目录的归组冲突"));
-    await user.click(grouping.getByRole("button", { name: "确实是几个版本：归组冲突" }));
-    await screen.findByText("已把“归组冲突”标记为已核对。");
+    await user.click(grouping.getByRole("button", { name: "确实是几个发行：归组冲突" }));
+    await screen.findByText("已将“归组冲突”标记为已核对");
     expect(screen.queryByRole("button", { name: "下一项" })).toBeNull();
     expect(history.location.search).toBe(`?category=grouping&release=${releaseOf(albumA())}`);
     expect(await within(issueList()).findByRole("link", { name: /^Alpha Suites.*已处理$/, current: "page" })).toBeTruthy();
@@ -645,15 +645,15 @@ describe("操作记录里的核对", () => {
       ["核对问题", "缺失曲目（1 首）：标记为已核对"],
       ["核对问题", "归组冲突：标记为已核对"],
     ]);
-    expect(within(rows[1] as HTMLElement).getByText("之后又有修改")).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText("之后已有修改")).toBeTruthy();
 
     // 在操作记录页撤销最近一条（取消核对）：确认对话框写明会改回什么，成功提示说的是核对，不是字段修改。
     const user = userEvent.setup();
     await user.click(within(rows[0] as HTMLElement).getByRole("button", { name: /^撤销/ }));
-    const confirm = await screen.findByRole("dialog", { name: "撤销这次核对？" });
+    const confirm = await screen.findByRole("dialog", { name: "撤销此次核对？" });
     expect(within(confirm).getByText("归组冲突：标记为已核对")).toBeTruthy();
     await user.click(within(confirm).getByRole("button", { name: "撤销" }));
-    expect(await screen.findByText("已撤销这次核对，问题恢复到之前的状态。")).toBeTruthy();
+    expect(await screen.findByText("已撤销此次核对，问题已恢复为之前的状态")).toBeTruthy();
   });
 });
 
@@ -669,19 +669,19 @@ describe("元数据页：识别不了与修正搁置", () => {
     const user = userEvent.setup();
     renderApp({ path: `/issues?release=${releaseOf(albumA())}` });
 
-    const unidentified = (await screen.findByRole("heading", { level: 3, name: "识别不了" })).closest("section") as HTMLElement;
-    expect(within(unidentified).getByText(/没能从本地资料认出这是哪张专辑/)).toBeTruthy();
+    const unidentified = (await screen.findByRole("heading", { level: 3, name: "无法识别" })).closest("section") as HTMLElement;
+    expect(within(unidentified).getByText(/^无法根据本地信息识别此专辑。/)).toBeTruthy();
     const shelved = screen.getByRole("heading", { level: 3, name: "修正搁置" }).closest("section") as HTMLElement;
     expect(within(shelved).getByText("z-scope")).toBeTruthy();
-    expect(within(shelved).getByText("missing_row · 试过 3 次 · synthetic-model")).toBeTruthy();
-    expect(within(shelved).getByText("试过 2 次")).toBeTruthy();
+    expect(within(shelved).getByText("missing_row · 已尝试 3 次 · synthetic-model")).toBeTruthy();
+    expect(within(shelved).getByText("已尝试 2 次")).toBeTruthy();
 
     await user.click(within(unidentified).getByRole("button", { name: "重新查询" }));
-    expect(await screen.findByText("已排上重新查询，结果由后台写回。")).toBeTruthy();
+    expect(await screen.findByText("已加入重新查询队列，结果将由后台写入。")).toBeTruthy();
     expect(api.requestsTo("POST", recheckPath)).toHaveLength(1);
 
     await user.click(within(shelved).getByRole("button", { name: "重新修正" }));
-    expect(await screen.findByText("已放回修正队列，修正成功后这一项自动消失。")).toBeTruthy();
+    expect(await screen.findByText("已重新加入修正队列，修正成功后此项将自动消失。")).toBeTruthy();
     const [retry] = api.requestsTo("POST", correctionPath);
     expect(retry?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
     expect(within(shelved).getByRole("button", { name: "不再修正：修正搁置" })).toBeTruthy();

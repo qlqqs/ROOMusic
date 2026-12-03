@@ -113,14 +113,14 @@ for (const width of [390, 1440]) {
 
     await page.goto(url);
     const header = page.locator("#main header").filter({ has: page.getByRole("heading", { level: 1, name: detail.artist.name }) });
-    await header.getByRole("button", { name: "指定对应" }).click();
+    await header.getByRole("button", { name: "指定匹配" }).click();
     const [lookupRequest] = await Promise.all([
       page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === statusPath),
-      header.getByRole("button", { name: "联网查找这位艺人的身份" }).click(),
+      header.getByRole("button", { name: "联网查找此艺人的身份" }).click(),
     ]);
     expect(lookupRequest.postData()).toBeNull();
     await page.keyboard.press("Escape");
-    await expect(header.getByRole("button", { name: "正在联网查找" })).toBeVisible();
+    await expect(header.getByRole("button", { name: "正在联网查找…" })).toBeVisible();
     const ring = header.locator("svg[data-indeterminate]");
     await expect(ring).toBeVisible();
     const arc = ring.locator("circle").last();
@@ -133,7 +133,7 @@ for (const width of [390, 1440]) {
 
     status = { ...pending, candidates: [candidate] };
     await page.clock.fastForward(20_000);
-    const seal = header.getByRole("button", { name: "有 1 个身份候选等你确认" });
+    const seal = header.getByRole("button", { name: "有 1 个身份候选等待你确认" });
     await expect(seal).toBeVisible();
     await expect(ring).toHaveCount(0);
     await seal.click();
@@ -145,13 +145,13 @@ for (const width of [390, 1440]) {
 
     try {
       const requestPromise = page.waitForRequest(`**${path}`);
-      await dialog.getByRole("button", { name: `就是 ${candidate.name}` }).click();
+      await dialog.getByRole("button", { name: `是 ${candidate.name}` }).click();
       const request = await requestPromise;
       expect(request.method()).toBe("POST");
       expect(new URL(request.url()).pathname).toBe(path);
       expect(request.postData()).toBeNull();
-      await expect(dialog.getByLabel("正在处理")).toBeVisible();
-      await expect(dialog.getByRole("button", { name: `就是 ${candidate.name}` })).toHaveCount(0);
+      await expect(dialog.getByLabel("正在处理…")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: `是 ${candidate.name}` })).toHaveCount(0);
     } finally {
       finishAccept();
     }

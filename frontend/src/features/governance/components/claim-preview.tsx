@@ -81,7 +81,7 @@ export function ClaimPreview({ detail, targetId, commands }: ClaimPreviewProps) 
   return (
     <section className={styles.preview} aria-labelledby="claim-preview-title">
       <h3 id="claim-preview-title" className={styles.title} tabIndex={-1}>
-        认领到《{data.release.title}》的结果
+        认领到《{data.release.title}》的预览
       </h3>
       {data.items.length === 0 ? <p className={styles.empty}>旧发行上没有可迁移的修改。</p> : <PreviewItems preview={data} detail={detail} />}
       <p className={styles.note}>认领后可以撤销。</p>

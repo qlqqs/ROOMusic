@@ -17,7 +17,7 @@ function setup(role: "admin" | "user" = "admin") {
 
 const overview = async () => {
   await screen.findByRole("heading", { level: 1, name: "概览" });
-  return screen.findByRole("region", { name: "资料库" });
+  return screen.findByRole("region", { name: "曲库" });
 };
 
 const statusTable = () => screen.findByRole("region", { name: "资料库状态" });
@@ -39,7 +39,7 @@ describe("概览资料库卡片", () => {
     setup();
     renderApp();
     const stats = await overview();
-    expect(within(stats).getByRole("heading", { level: 2, name: "资料库" })).toBeTruthy();
+    expect(within(stats).getByRole("heading", { level: 2, name: "曲库" })).toBeTruthy();
     expect((await within(stats).findByRole("link", { name: /张专辑/ })).getAttribute("href")).toBe("/albums");
     expect(within(stats).getByRole("link", { name: /张专辑/ }).textContent).toBe("12张专辑");
     expect(within(stats).getByText("首曲目").closest("a")).toBeNull();
@@ -65,17 +65,17 @@ describe("概览资料库卡片", () => {
     const api = setup();
     api.on("GET", "/api/v1/catalog/stats", () => jsonResponse(200, { albums: 0, tracks: 0, artists: 0, composers: 0 }));
     renderApp();
-    expect(await screen.findByText("资料库还是空的")).toBeTruthy();
+    expect(await screen.findByText("曲库中还没有音乐")).toBeTruthy();
     expect(screen.getByRole("link", { name: "添加音乐目录" }).getAttribute("href")).toBe("/settings/library");
-    expect(screen.queryByRole("region", { name: "资料库" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "曲库" })).toBeNull();
   });
 
   it("空资料库（成员）：只说明要等管理员添加，没有管理入口", async () => {
     const api = setup("user");
     api.on("GET", "/api/v1/catalog/stats", () => jsonResponse(200, { albums: 0, tracks: 0, artists: 0, composers: 0 }));
     renderApp();
-    expect(await screen.findByText("资料库还是空的")).toBeTruthy();
-    expect(screen.getByText(/管理员添加音乐并扫描之后/)).toBeTruthy();
+    expect(await screen.findByText("曲库中还没有音乐")).toBeTruthy();
+    expect(screen.getByText(/管理员添加音乐并扫描后/)).toBeTruthy();
     expect(screen.queryByRole("link", { name: "添加音乐目录" })).toBeNull();
   });
 });

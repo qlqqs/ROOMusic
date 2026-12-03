@@ -135,7 +135,7 @@ describe("编辑发行信息：入口与读取", () => {
     expect(within(dialog).getByRole("button", { name: "重试" })).toBeTruthy();
     api.on("GET", correctionsPath, () => jsonResponse(404, { error: { code: "not_found", message: "发行版本不存在" }, request_id: "r-2" }));
     await user.click(within(dialog).getByRole("button", { name: "重试" }));
-    expect(await within(dialog).findByText("这个版本已经找不到了，可能刚重新扫描过。")).toBeTruthy();
+    expect(await within(dialog).findByText("此发行已不存在，可能已重新扫描。")).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "重试" })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "关闭" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "编辑发行信息" })).toBeNull());
@@ -180,7 +180,7 @@ describe("编辑发行信息：保存", () => {
 
     // 页面显示新的有效值；提示说明保存了什么并给出“撤销”；焦点回到打开对话框的按钮。
     expect(await screen.findByRole("heading", { level: 1, name: "Sample Symphonies (corrected)" })).toBeTruthy();
-    expect(screen.getByText("已保存修改：标题、年份、流派。")).toBeTruthy();
+    expect(screen.getByText("已保存修改：标题、年份、流派")).toBeTruthy();
     expect(screen.getByRole("button", { name: "撤销" })).toBeTruthy();
     expect(document.activeElement).toBe(albumMoreButton());
     expect(screen.getByRole("list", { name: "概况" }).textContent).toContain("1975");
@@ -259,12 +259,12 @@ describe("编辑发行信息：保存", () => {
     expect(field(dialog, "年份").getByText("请填写有效的年份。")).toBeTruthy();
     expect(year.getAttribute("aria-invalid")).toBe("true");
     expect(saveButton(dialog).hasAttribute("disabled")).toBe(true);
-    expect(within(dialog).getByText("有 1 个字段需要改好才能保存。")).toBeTruthy();
+    expect(within(dialog).getByText("有 1 个字段需要修正后才能保存。")).toBeTruthy();
 
     await user.click(field(dialog, "标题").getByRole("radio", { name: "自定义" }));
     await user.clear(field(dialog, "标题").getByRole("textbox", { name: "标题（自定义）" }));
     expect(field(dialog, "标题").getByText("标题不能为空。")).toBeTruthy();
-    expect(within(dialog).getByText("有 2 个字段需要改好才能保存。")).toBeTruthy();
+    expect(within(dialog).getByText("有 2 个字段需要修正后才能保存。")).toBeTruthy();
 
     await user.clear(year);
     await user.type(year, "1975");
@@ -332,8 +332,8 @@ describe("编辑发行信息：冲突与结果不确定", () => {
     expect(respondToCorrect(governance, releaseId, "00000000-0000-4000-8000-0000000000c1", { expected_revision: 1, changes: { genre: { mode: "set", value: ["Jazz"] } } }).status).toBe(200);
     await user.click(saveButton(dialog));
 
-    expect(await within(dialog).findByText("这张专辑刚被修改过")).toBeTruthy();
-    expect(within(dialog).getByText("已重新载入，你的输入还在，请核对后再保存。")).toBeTruthy();
+    expect(await within(dialog).findByText("此专辑已被修改")).toBeTruthy();
+    expect(within(dialog).getByText("已重新加载，你的输入已保留，请核对后再保存。")).toBeTruthy();
     expect((title as HTMLInputElement).value).toBe("我的标题");
     // 没有动过的流派显示最新的状态（别人刚设的 Jazz），而不是我打开时的样子。
     await waitFor(() => expect((field(dialog, "流派").getByRole("radio", { name: "自定义" }) as HTMLInputElement).checked).toBe(true));
@@ -360,7 +360,7 @@ describe("编辑发行信息：冲突与结果不确定", () => {
       throw new Error("connection reset");
     });
     await user.click(saveButton(dialog));
-    expect(await within(dialog).findByText("结果未确认")).toBeTruthy();
+    expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "重试保存" })).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "保存修改" })).toBeNull();
 
@@ -375,7 +375,7 @@ describe("编辑发行信息：冲突与结果不确定", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1]?.headers.get("Idempotency-Key")).toBe(requests[0]?.headers.get("Idempotency-Key"));
     expect(requests[1]?.body).toEqual(requests[0]?.body);
-    expect(screen.getByText("已保存修改：条码。")).toBeTruthy();
+    expect(screen.getByText("已保存修改：条码")).toBeTruthy();
   });
 
   it("后端拒绝（400 invalid_correction）：留在对话框里显示后端给出的说明，可以改了再存", async () => {
@@ -388,7 +388,7 @@ describe("编辑发行信息：冲突与结果不确定", () => {
     await user.click(field(dialog, "流派").getByRole("radio", { name: "留空" }));
     await user.click(saveButton(dialog));
     expect(await within(dialog).findByText("标题含有不允许的字符")).toBeTruthy();
-    expect(within(dialog).getByText("没有保存")).toBeTruthy();
+    expect(within(dialog).getByText("无法保存")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "保存修改" })).toBeTruthy();
     expect(patchRequests(api)).toHaveLength(1);
   });
@@ -409,7 +409,7 @@ describe("撤销与人工修正的标记", () => {
     await screen.findByRole("heading", { level: 1, name: "改过的标题" });
 
     await user.click(screen.getByRole("button", { name: "撤销" }));
-    expect(await screen.findByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeTruthy();
+    expect(await screen.findByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeTruthy();
     await screen.findByRole("heading", { level: 1, name: "Sample Symphonies" });
     const reverts = api.requestsTo("POST", /\/revert$/);
     expect(reverts).toHaveLength(1);
@@ -418,7 +418,7 @@ describe("撤销与人工修正的标记", () => {
     // 撤销的结果提示里没有“撤销”（撤销不能再撤销）。
     expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "关闭提示" }));
-    expect(screen.queryByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeNull();
+    expect(screen.queryByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeNull();
   });
 
   it("撤销被拒绝（之后又有修改）：说明原因，页面刷新", async () => {
@@ -429,11 +429,11 @@ describe("撤销与人工修正的标记", () => {
     await within(dialog).findByRole("group", { name: prefixed("标题") });
     await user.click(field(dialog, "流派").getByRole("radio", { name: "留空" }));
     await user.click(saveButton(dialog));
-    await screen.findByText("已保存修改：流派。");
+    await screen.findByText("已保存修改：流派");
     // 别人在此期间又改了这张专辑：撤销被拒绝。
     respondToCorrect(governance, releaseId, "00000000-0000-4000-8000-0000000000c2", { expected_revision: 2, changes: { label: { mode: "null" } } });
     await user.click(screen.getByRole("button", { name: "撤销" }));
-    expect(await screen.findByText("这张专辑之后又被修改过，不能撤销这一条。只有最近一次修改可以撤销。")).toBeTruthy();
+    expect(await screen.findByText("此专辑之后已被修改，无法撤销此条记录。只有最近一次修改可以撤销。")).toBeTruthy();
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
   });
 

@@ -51,9 +51,9 @@ test.describe("编辑发行信息", () => {
     // 播放类的项在前、无组名；管理员的项在“管理”分组里，组标题不是菜单项。
     await more.click();
     const menu = openMenu(page);
-    await expect(menu.getByRole("menuitem")).toHaveText(["下一首播放", "加入队列", "编辑发行信息", "归入其他专辑…", "并入另一个版本…"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["下一首播放", "加入队列", "编辑发行信息", "归入其他专辑…", "并入另一个发行…"]);
     const admin = menu.getByRole("group", { name: "管理" });
-    await expect(admin.getByRole("menuitem")).toHaveText(["编辑发行信息", "归入其他专辑…", "并入另一个版本…"]);
+    await expect(admin.getByRole("menuitem")).toHaveText(["编辑发行信息", "归入其他专辑…", "并入另一个发行…"]);
     await expect(menu.getByRole("menuitem", { name: "管理" })).toHaveCount(0);
   });
 
@@ -75,7 +75,7 @@ test.describe("编辑发行信息", () => {
 
     await expect(dialog).toBeHidden();
     await expect(heading(page, "Sample Symphonies (corrected)")).toBeVisible();
-    await expect(page.getByText("已保存修改：标题、年份。")).toBeVisible();
+    await expect(page.getByText("已保存修改：标题、年份")).toBeVisible();
     const [call] = mock.callsTo("PATCH", `/api/v1/releases/${releaseId()}/corrections`);
     expect(call?.body).toEqual({ expected_revision: 1, changes: { title: { mode: "set", value: "Sample Symphonies (corrected)" }, year: { mode: "set", value: 1975 } } });
     expect(call?.idempotencyKey).toMatch(uuidPattern);
@@ -85,7 +85,7 @@ test.describe("编辑发行信息", () => {
 
     await page.getByRole("button", { name: "撤销" }).click();
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
-    await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+    await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
     await expect(page.getByText("人工修正")).toHaveCount(0);
     expect(mock.callsTo("POST", /\/revert$/)).toHaveLength(1);
   });
@@ -138,7 +138,7 @@ test.describe("编辑发行信息", () => {
     await expect(page.getByRole("region", { name: "提示" }).getByRole("button", { name: "撤销" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
-    await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+    await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
   });
 
   test("“确认扫描值”：不确定的字段点一下就存成修正", async ({ page, backend }) => {
@@ -164,7 +164,7 @@ test.describe("编辑发行信息", () => {
     expect(call?.body).toEqual({ expected_revision: 1, changes: { title: { mode: "set", value: "Sample Symphonies" } } });
     // 之后取值来历里，这个字段标出“人工修改”。
     await page.locator("summary", { hasText: "取值来历" }).click();
-    await expect(page.getByRole("list", { name: "和外部资料不同的字段" }).getByRole("img", { name: "人工修改" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "与外部信息不同的字段" }).getByRole("img", { name: "人工修改" })).toBeVisible();
   });
 
   test("409：别人刚改过这张专辑，对话框保留输入并显示最新状态，再保存成功", async ({ page, backend }) => {
@@ -178,7 +178,7 @@ test.describe("编辑发行信息", () => {
     await dialog.getByRole("textbox", { name: "标题（自定义）" }).fill("我的标题");
     respondToCorrect(mock.governance, releaseId(), "00000000-0000-4000-8000-0000000000c1", { expected_revision: 1, changes: { genre: { mode: "set", value: ["Jazz"] } } });
     await dialog.getByRole("button", { name: "保存修改" }).click();
-    await expect(dialog.getByText("这张专辑刚被修改过")).toBeVisible();
+    await expect(dialog.getByText("此专辑已被修改")).toBeVisible();
     await expect(dialog.getByRole("textbox", { name: "标题（自定义）" })).toHaveValue("我的标题");
     await expect(dialog.getByRole("button", { name: "删除 Jazz", exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "保存修改" }).click();
@@ -236,7 +236,7 @@ test.describe("编辑发行信息：宽度与无障碍", () => {
     const dialog = page.getByRole("dialog", { name: "编辑发行信息" });
     await dialog.getByRole("group", { name: "流派" }).getByRole("radio", { name: "留空" }).check();
     await dialog.getByRole("button", { name: "保存修改" }).click();
-    await expect(page.getByText("已保存修改：流派。")).toBeVisible();
+    await expect(page.getByText("已保存修改：流派")).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await expectNoHorizontalOverflow(page, `修改后的提示 @${width}px`);
@@ -254,26 +254,26 @@ test.describe("调整归组", () => {
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
 
     await chooseAlbumAction(page, "归入其他专辑…");
-    const dialog = page.getByRole("dialog", { name: "把这个版本归入其他专辑" });
+    const dialog = page.getByRole("dialog", { name: "将此发行归入其他专辑" });
     await dialog.getByRole("textbox", { name: "搜索专辑" }).fill("Quartet");
     await dialog.getByRole("textbox", { name: "搜索专辑" }).press("Enter");
     await dialog.getByRole("radio", { name: /Beta Quartets/ }).check();
-    await expect(dialog.getByRole("status")).toHaveText("归入后，这个版本会和《Beta Quartets》的 1 个版本放在一起，同属一张专辑。");
-    await dialog.getByRole("button", { name: "归入这张专辑" }).click();
+    await expect(dialog.getByRole("status")).toHaveText("归入后，此发行将与《Beta Quartets》的 1 个发行同属一张专辑。");
+    await dialog.getByRole("button", { name: "归入此专辑" }).click();
 
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/albums/${quartets().id}\\?release=${releaseId()}`));
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "版本" })).toBeVisible();
-    await expect(page.getByText("已把这个版本归入《Beta Quartets》。")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "发行" })).toBeVisible();
+    await expect(page.getByText("已将此发行归入《Beta Quartets》")).toBeVisible();
     const [call] = mock.callsTo("POST", `/api/v1/releases/${releaseId()}/group`);
     expect(call?.body).toEqual({ expected_revision: 1, action: "join", group_id: quartets().id });
     expect(call?.idempotencyKey).toMatch(uuidPattern);
 
     await page.getByRole("button", { name: "撤销" }).click();
     await expect(page).toHaveURL(new RegExp(`/albums/${symphonies().id}$`));
-    await expect(page.getByText("已撤销归组，这个版本回到了原来的专辑。")).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "版本" })).toHaveCount(0);
+    await expect(page.getByText("已撤销归组，此发行已回到原专辑")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "发行" })).toHaveCount(0);
   });
 
   test("只用键盘完成归入：Tab 到入口，搜索、方向键选择、确认，再撤销", async ({ page, backend }) => {
@@ -287,9 +287,9 @@ test.describe("调整归组", () => {
     await arrowToAlbumAction(page, "归入其他专辑…");
     await expectVisibleFocusRing(page, "归入其他专辑菜单项");
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "把这个版本归入其他专辑" });
+    const dialog = page.getByRole("dialog", { name: "将此发行归入其他专辑" });
     await expect(dialog).toBeVisible();
-    expect(await focusedName(page)).toBe("把这个版本归入其他专辑");
+    expect(await focusedName(page)).toBe("将此发行归入其他专辑");
     await page.keyboard.press("Tab");
     expect(await focusedName(page)).toBe("搜索专辑");
     await page.keyboard.type("Gamma");
@@ -298,14 +298,14 @@ test.describe("调整归组", () => {
     await tabTo(page, (name) => name.includes("Gamma Sonatas"), 4);
     await page.keyboard.press("Space");
     await expect(dialog.getByRole("radio", { name: /Gamma Sonatas/ })).toBeChecked();
-    await tabTo(page, (name) => name === "归入这张专辑", 4);
-    await expectVisibleFocusRing(page, "归入这张专辑按钮");
+    await tabTo(page, (name) => name === "归入此专辑", 4);
+    await expectVisibleFocusRing(page, "归入此专辑按钮");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
-    await expect(page.getByText("已把这个版本归入《Gamma Sonatas》。")).toBeVisible();
+    await expect(page.getByText("已将此发行归入《Gamma Sonatas》")).toBeVisible();
     await tabTo(page, (name) => name === "撤销", 30);
     await page.keyboard.press("Enter");
-    await expect(page.getByText("已撤销归组，这个版本回到了原来的专辑。")).toBeVisible();
+    await expect(page.getByText("已撤销归组，此发行已回到原专辑")).toBeVisible();
   });
 
   test("Esc 关闭归入对话框：没有请求，焦点回到入口按钮", async ({ page, backend }) => {
@@ -313,7 +313,7 @@ test.describe("调整归组", () => {
     seedGrouping(mock);
     await page.goto(detailPath());
     await chooseAlbumAction(page, "归入其他专辑…");
-    const dialog = page.getByRole("dialog", { name: "把这个版本归入其他专辑" });
+    const dialog = page.getByRole("dialog", { name: "将此发行归入其他专辑" });
     await expect(dialog).toBeVisible();
     await expectFocusStaysInDialog(page, dialog, 6);
     await page.keyboard.press("Escape");
@@ -328,19 +328,19 @@ test.describe("调整归组", () => {
     await page.goto(`/albums/${concertos().id}`);
     await expect(heading(page, "Delta Concertos")).toBeVisible();
     await chooseAlbumAction(page, "移出为独立专辑");
-    const dialog = page.getByRole("dialog", { name: "把这个版本移出为独立专辑？" });
+    const dialog = page.getByRole("dialog", { name: "将此发行移出为独立专辑？" });
     await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
     await dialog.getByRole("button", { name: "移出" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByText("已把这个版本移出为独立专辑。")).toBeVisible();
+    await expect(page.getByText("已将此发行移出为独立专辑")).toBeVisible();
     await expect(page).not.toHaveURL(new RegExp(`/albums/${concertos().id}`));
-    await expect(page.getByRole("navigation", { name: "版本" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "发行" })).toHaveCount(0);
     expect(mock.callsTo("POST", /\/group$/)[0]?.body).toEqual({ expected_revision: 1, action: "detach" });
 
     await page.getByRole("button", { name: "撤销" }).click();
     await expect(page).toHaveURL(new RegExp(`/albums/${concertos().id}`));
-    await expect(page.getByText("已撤销移出，这个版本回到了原来的专辑。")).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "版本" })).toBeVisible();
+    await expect(page.getByText("已撤销移出，此发行已回到原专辑")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "发行" })).toBeVisible();
   });
 
   test("五种宽度下归入对话框（搜索结果与预览）与移出确认对话框没有横向溢出，通过 axe", async ({ page, backend }) => {
@@ -349,7 +349,7 @@ test.describe("调整归组", () => {
     await page.goto(detailPath());
     await expect(heading(page, "Sample Symphonies")).toBeVisible();
     await chooseAlbumAction(page, "归入其他专辑…");
-    const dialog = page.getByRole("dialog", { name: "把这个版本归入其他专辑" });
+    const dialog = page.getByRole("dialog", { name: "将此发行归入其他专辑" });
     await dialog.getByRole("textbox", { name: "搜索专辑" }).fill("e");
     await dialog.getByRole("textbox", { name: "搜索专辑" }).press("Enter");
     await dialog.getByRole("radio", { name: /Beta Quartets/ }).check();
@@ -363,13 +363,13 @@ test.describe("调整归组", () => {
       const box = await dialog.boundingBox();
       expect(box?.x ?? -1, `归入对话框左边界 @${width}px`).toBeGreaterThanOrEqual(0);
       expect((box?.x ?? 0) + (box?.width ?? 0), `归入对话框右边界 @${width}px`).toBeLessThanOrEqual(width);
-      await expect(dialog.getByRole("button", { name: "归入这张专辑" })).toBeInViewport();
+      await expect(dialog.getByRole("button", { name: "归入此专辑" })).toBeInViewport();
     }
     await dialog.getByRole("button", { name: "取消" }).click();
 
     await page.goto(`/albums/${concertos().id}`);
     await chooseAlbumAction(page, "移出为独立专辑");
-    const confirm = page.getByRole("dialog", { name: "把这个版本移出为独立专辑？" });
+    const confirm = page.getByRole("dialog", { name: "将此发行移出为独立专辑？" });
     await expect(confirm).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 800 });
@@ -395,16 +395,16 @@ test.describe("操作记录", () => {
     await expect(table.getByRole("row")).toHaveCount(3);
     await expect(table.getByRole("link", { name: "Sample Symphonies" }).first()).toHaveAttribute("href", `/albums/${symphonies().id}?release=${releaseId()}`);
     await expect(table.getByText("厂牌：Label 1 → Label 2")).toBeVisible();
-    await expect(table.getByText("之后又有修改")).toBeVisible();
+    await expect(table.getByText("之后已有修改")).toBeVisible();
     await expect(table.getByRole("button", { name: /^撤销/ })).toHaveCount(1);
 
     await table.getByRole("button", { name: /^撤销/ }).click();
-    const dialog = page.getByRole("dialog", { name: "撤销这次修改？" });
+    const dialog = page.getByRole("dialog", { name: "撤销此次修改？" });
     await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
     await expect(dialog.getByText("厂牌：Label 2 → Label 1")).toBeVisible();
     await dialog.getByRole("button", { name: "撤销" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+    await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
     await expect(table.getByRole("row")).toHaveCount(4);
     await expect(table.getByText("撤销修改")).toBeVisible();
     await expect(table.getByRole("button", { name: /^撤销/ })).toHaveCount(0);
@@ -424,7 +424,7 @@ test.describe("操作记录", () => {
     await expect(page.getByText("第 2 / 2 页")).toBeVisible();
 
     await page.goto(`/settings/operations?release=${quartets().representative.id}`);
-    await expect(page.getByText("这个版本还没有操作记录。")).toBeVisible();
+    await expect(page.getByText("此发行还没有操作记录。")).toBeVisible();
     await page.goto(`/settings/operations?release=${releaseId()}`);
     await expect(page.getByText("只显示《Sample Symphonies》的记录。")).toBeVisible();
     await page.getByRole("link", { name: "查看全部记录" }).click();
@@ -442,7 +442,7 @@ test.describe("操作记录", () => {
     await tabTo(page, (name) => name.startsWith("撤销（"), 40);
     await expectVisibleFocusRing(page, "撤销按钮");
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "撤销这次修改？" });
+    const dialog = page.getByRole("dialog", { name: "撤销此次修改？" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
     await expectFocusStaysInDialog(page, dialog, 4);
@@ -458,7 +458,7 @@ test.describe("操作记录", () => {
     await expectVisibleFocusRing(page, "撤销确认按钮");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
-    await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+    await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
     // 触发撤销的按钮已经消失：焦点带到区块标题，键盘用户不会掉回页面顶部。
     await expect(page.getByRole("heading", { level: 2, name: "全部记录" })).toBeFocused();
   });
@@ -477,15 +477,15 @@ test.describe("操作记录", () => {
     await expect(timeline.getByRole("listitem")).toHaveCount(1);
     expect(mock.callsTo("GET", "/api/v1/operations/groups")).toHaveLength(1);
     await timeline.getByRole("button", { name: /^撤销/ }).click();
-    await page.getByRole("dialog", { name: "撤销这次修改？" }).getByRole("button", { name: "撤销" }).click();
-    await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+    await page.getByRole("dialog", { name: "撤销此次修改？" }).getByRole("button", { name: "撤销" }).click();
+    await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
     await expect(timeline.getByRole("listitem")).toHaveCount(2);
     await expect(page.locator("summary", { hasText: "修改记录" })).toBeFocused();
 
     await page.getByRole("link", { name: "全部记录" }).click();
     // “全部记录”带这个版本与它所在专辑的两个筛选（专辑级的默认版本记录也在其中）。
     await expect(page).toHaveURL(new RegExp(`/settings/operations\\?release=${releaseId()}&group=${symphonies().id}$`));
-    await expect(page.getByText("只显示这个版本和它所在的专辑的记录。")).toBeVisible();
+    await expect(page.getByText("只显示此发行和它所在的专辑的记录。")).toBeVisible();
   });
 
   test("专辑详情整组采用外部写法后立即出现修改记录，可按批撤销，390px 下三块均可用", async ({ page, backend }) => {
@@ -516,7 +516,7 @@ test.describe("操作记录", () => {
     await expect(page.getByText("还没有修改记录。")).toBeVisible();
     await page.locator("summary", { hasText: "取值来历" }).click();
 
-    const comparison = page.getByRole("list", { name: "和外部资料不同的字段" });
+    const comparison = page.getByRole("list", { name: "与外部信息不同的字段" });
     await expect(comparison.getByRole("listitem")).toHaveCount(1);
     const adopt = comparison.getByRole("button", { name: "2 首都采用MusicBrainz的写法" });
     await adopt.click();
@@ -536,10 +536,10 @@ test.describe("操作记录", () => {
     await expectNoHorizontalOverflow(page, "专辑详情的取值来历、外部识别和修改记录 @390px");
     await expectNoSeriousViolations(page, "专辑详情的取值来历、外部识别和修改记录 @390px");
 
-    await timeline.getByRole("button", { name: "撤销这批：修改曲目信息（2 条）" }).click();
-    const confirm = page.getByRole("dialog", { name: "撤销「修改曲目信息」这一批？" });
-    await expect(confirm.getByText(/这张专辑在这一批里的 2 条修改/)).toBeVisible();
-    await confirm.getByRole("button", { name: "撤销这批" }).click();
+    await timeline.getByRole("button", { name: "撤销此批次：修改曲目信息（2 条）" }).click();
+    const confirm = page.getByRole("dialog", { name: "撤销“修改曲目信息”此批次？" });
+    await expect(confirm.getByText(/此专辑在此批次中的 2 条修改/)).toBeVisible();
+    await confirm.getByRole("button", { name: "撤销此批次" }).click();
     await expect(page.getByText("已撤销 2 条。")).toBeVisible();
     await expect(firstMedium.getByText(first.local_value, { exact: true })).toBeVisible();
     await expect(adopt).toBeVisible();
@@ -574,8 +574,8 @@ test.describe("操作记录：宽度与无障碍", () => {
     const table = page.getByRole("table", { name: "操作记录" });
     await expect(table.getByRole("row")).toHaveCount(21);
     await table.getByRole("button", { name: /^撤销/ }).click();
-    await page.getByRole("dialog", { name: "撤销这次修改？" }).getByRole("button", { name: "撤销" }).click();
-    await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+    await page.getByRole("dialog", { name: "撤销此次修改？" }).getByRole("button", { name: "撤销" }).click();
+    await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready);
@@ -591,7 +591,7 @@ test.describe("操作记录：宽度与无障碍", () => {
     seedLabelCorrections(mock, 1, () => longTitle);
     await page.goto("/settings/operations");
     await page.getByRole("table", { name: "操作记录" }).getByRole("button", { name: /^撤销/ }).click();
-    const dialog = page.getByRole("dialog", { name: "撤销这次修改？" });
+    const dialog = page.getByRole("dialog", { name: "撤销此次修改？" });
     await expect(dialog).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 800 });
@@ -622,8 +622,8 @@ test.describe("操作记录：宽度与无障碍", () => {
     await latest.getByRole("button", { name: /^修改发行信息/ }).click();
     await expect(latest.getByText(/^厂牌：/)).toBeVisible();
     await latest.getByRole("button", { name: /^撤销/ }).click();
-    await page.getByRole("dialog", { name: "撤销这次修改？" }).getByRole("button", { name: "撤销" }).click();
-    await expect(page.getByText("已撤销这次修改，相关字段恢复到修改之前的状态。")).toBeVisible();
+    await page.getByRole("dialog", { name: "撤销此次修改？" }).getByRole("button", { name: "撤销" }).click();
+    await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready);

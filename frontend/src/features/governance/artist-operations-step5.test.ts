@@ -17,10 +17,10 @@ const id = upperId.toLowerCase();
 describe("艺人操作记录摘要", () => {
   it.each([
     // M7 G：合并、改名与忽略可以撤销，样本里不能撤销时是之后又有修改；拆分仍不可撤销。
-    ["artist_merge", "合并艺人", "之后又有修改"],
-    ["artist_split", "拆开艺人", "需要时可以再合并"],
-    ["artist_rename", "修改艺人主名", "之后又有修改"],
-    ["artist_candidate_ignore", "忽略重复艺人提示", "之后又有修改"],
+    ["artist_merge", "合并艺人", "之后已有修改"],
+    ["artist_split", "拆分艺人", "需要时可以重新合并"],
+    ["artist_rename", "修改艺人主名", "之后已有修改"],
+    ["artist_candidate_ignore", "忽略重复艺人提示", "之后已有修改"],
   ] as const)("%s 明确自己的类型与不能撤销的原因，不假称专辑不可见", (type, label, reason) => {
     // 真实 operations/artists 样本没有忽略记录；按公开 DTO 显式登记该类型，不声称后端样本覆盖。
     const item: OperationItemDTO = type === "artist_candidate_ignore"
@@ -35,14 +35,14 @@ describe("艺人操作记录摘要", () => {
   it("合并摘要使用当时快照的双方名字和完整范围，不被当前主名覆盖", () => {
     const item = recordOf("artist_merge");
     const changes: OperationItemDTO["changes"] = { kind: "artist_merge", source: { id, name: "曾用名" }, target: { id: upperId.toLowerCase(), name: "当时主名" }, name_count: 2, release_count: 3, track_count: 5 };
-    expect(changeLines({ ...item, changes })).toEqual(["“曾用名”并入“当时主名”", "涉及 2 个名字、3 个版本、5 首曲目"]);
+    expect(changeLines({ ...item, changes })).toEqual(["“曾用名”并入“当时主名”", "涉及 2 个名称、3 个发行、5 首曲目"]);
     expect(changeLines({ changes: { ...changes, name_count: 0, release_count: 0, track_count: 0 } })).toEqual(["“曾用名”并入“当时主名”"]);
   });
 
   it.each(["aliases", "albums"] as const)("拆开 %s 说明不同范围语义", (mode) => {
     expect(changeLines({ changes: { kind: "artist_split", source: { id, name: "甲" }, target: { id, name: "乙" }, mode, name_count: 1, release_count: 2, track_count: 3 } })).toEqual([
-      mode === "aliases" ? "从“甲”把别名拆成“乙”" : "从“甲”按专辑把署名分给“乙”",
-      "涉及 1 个名字、2 个版本、3 首曲目",
+      mode === "aliases" ? "从“甲”将别名拆分为“乙”" : "从“甲”按专辑将署名分配给“乙”",
+      "涉及 1 个名称、2 个发行、3 首曲目",
     ]);
   });
 
@@ -62,7 +62,7 @@ describe("艺人操作记录摘要", () => {
     expect(operationTypeLabel({ type: "artist_candidate_ignore", changes })).toBe("恢复重复艺人提示");
     expect(changeLines({ changes })).toEqual(["恢复与“另一位”重复的提示"]);
     expect(operationTypeLabel({ type: "artist_merge", changes: null })).toBe("合并艺人");
-    expect(changeLines({ changes: null })).toEqual(["无法显示改动内容"]);
+    expect(changeLines({ changes: null })).toEqual(["无法显示修改内容"]);
   });
 });
 

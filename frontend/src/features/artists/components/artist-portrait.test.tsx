@@ -33,7 +33,7 @@ it.each<{ image: ArtistImageDTO | null; sourceName: string; kind: string; glyph:
 
 it.each([
   ["queued", "排队等待联网查找"],
-  ["running", "正在联网查找"],
+  ["running", "正在联网查找…"],
 ] as const)("无图时 %s 显示网络搜索印章和细弧", (state, label) => {
   const media = { ...artistMediaControls(), webSearch: artistWebSearchOf({ state }) };
   const { container } = render(<ArtistPortrait artist={{ ...artist, image: null }} image={null} links={links} media={media} />);
@@ -56,7 +56,7 @@ function renderPendingPortrait() {
 it.each(["accept", "decline"] as const)("待确认印章显示候选数，支持 %s", async (decision) => {
   const user = userEvent.setup();
   const { first, second, media } = renderPendingPortrait();
-  const seal = screen.getByRole("button", { name: "有 2 个身份候选等你确认" });
+  const seal = screen.getByRole("button", { name: "有 2 个身份候选等待你确认" });
   expect(seal.getAttribute("data-kind")).toBe("pending");
   expect(seal.querySelector("svg.lucide-globe")).not.toBeNull();
   await user.click(seal);
@@ -65,7 +65,7 @@ it.each(["accept", "decline"] as const)("待确认印章显示候选数，支持
   expect(dialog.getByText(second.external_id)).toBeTruthy();
   await user.click(dialog.getByLabelText("1 个依据网页"));
   expect(dialog.getByRole("link", { name: "artists.example.org/profile" }).getAttribute("href")).toBe("https://artists.example.org/profile");
-  await user.click(dialog.getByRole("button", { name: decision === "accept" ? `就是 ${second.name}` : "都不是" }));
+  await user.click(dialog.getByRole("button", { name: decision === "accept" ? `是 ${second.name}` : "都不是此艺人" }));
   expect(media.decideCandidates).toHaveBeenCalledExactlyOnceWith(
     decision === "accept" ? [second.exception_id] : [first.exception_id, second.exception_id],
     decision,
@@ -76,13 +76,13 @@ it.each(["accept", "decline"] as const)("待确认印章显示候选数，支持
 it("候选处理中无法再次采纳或全部不采纳", async () => {
   const user = userEvent.setup();
   const { media, props, rerender } = renderPendingPortrait();
-  await user.click(screen.getByRole("button", { name: "有 2 个身份候选等你确认" }));
+  await user.click(screen.getByRole("button", { name: "有 2 个身份候选等待你确认" }));
   rerender(<ArtistPortrait {...props} media={{ ...media, deciding: true }} />);
 
   const dialog = within(screen.getByRole("dialog", { name: "身份候选" }));
-  expect(dialog.getAllByLabelText("正在处理")).toHaveLength(2);
-  expect(dialog.queryByRole("button", { name: /^就是 / })).toBeNull();
-  await user.click(dialog.getByRole("button", { name: "都不是" }));
+  expect(dialog.getAllByLabelText("正在处理…")).toHaveLength(2);
+  expect(dialog.queryByRole("button", { name: /^是 / })).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "都不是此艺人" }));
   expect(media.decideCandidates).not.toHaveBeenCalled();
 });
 
@@ -148,11 +148,11 @@ it("无图时只有管理员看到“指定对应”印章，打开后聚焦输�
   expect(screen.queryByRole("button")).toBeNull();
 
   rerender(<ArtistPortrait artist={withoutImage} image={null} links={links} media={artistMediaControls()} />);
-  const seal = screen.getByRole("button", { name: "指定对应" });
+  const seal = screen.getByRole("button", { name: "指定匹配" });
   expect(seal.getAttribute("data-kind")).toBe("link");
   expect(seal.querySelector("svg.lucide-link-2")).not.toBeNull();
   await user.click(seal);
-  const dialog = within(screen.getByRole("dialog", { name: "指定对应" }));
+  const dialog = within(screen.getByRole("dialog", { name: "指定匹配" }));
   const input = dialog.getByRole("textbox", { name: "MusicBrainz 或 Wikidata 链接" });
   expect(document.activeElement).toBe(input);
   await user.keyboard("{Escape}");
@@ -178,7 +178,7 @@ it("只在可编辑区域外粘贴可识别内容时打开指定对应", async (
   expect(fetch).not.toHaveBeenCalled();
 
   await user.paste(url);
-  const dialog = within(screen.getByRole("dialog", { name: "指定对应" }));
+  const dialog = within(screen.getByRole("dialog", { name: "指定匹配" }));
   const pasted = dialog.getByRole<HTMLInputElement>("textbox");
   expect(pasted.value).toBe(url);
   expect(document.activeElement).toBe(pasted);
