@@ -270,9 +270,13 @@
   color: var(--text-accent);
 }
 
-/* 外部来源：卡片够宽时两列，每格是一个来源（开关行加它的密钥行）；格间一条淡分隔线。 */
+/*
+ * 外部来源：卡片够宽时两列，每格是一个来源；格间一条淡分隔线。打开的来源若有密钥，密钥区占一整行、紧跟在它后面。
+ * dense：带密钥的来源排在左列时，右边空出的格子由后面的来源补上，不露出灰底。
+ */
 .sourceGrid {
   display: grid;
+  grid-auto-flow: row dense;
   gap: 1px;
   background: var(--color-divider);
 }
@@ -288,6 +292,12 @@
   background: color-mix(in srgb, var(--color-raised) 45%, var(--color-bg));
 }
 
-.sourceCell > * + * {
+.sourceKeys {
+  grid-column: 1 / -1;
+  min-width: 0;
+  background: color-mix(in srgb, var(--color-raised) 45%, var(--color-bg));
+}
+
+.sourceKeys > * + * {
   border-top: 1px solid var(--color-divider);
 }

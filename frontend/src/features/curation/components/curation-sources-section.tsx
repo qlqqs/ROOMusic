@@ -1,5 +1,6 @@
 import { Globe, MoreHorizontal } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { Fragment } from "react";
 import { FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
 import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
 import { capabilitiesText, sourceInactiveText, writesOwnChanges, isPluginSource } from "../curation-text";
@@ -69,40 +70,45 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
                 },
                 { id: "revert", label: `撤销来自 ${source.name} 的全部自动修改`, danger: true, onSelect: () => revert.ask(source) },
               ];
+              const keys = checked ? (source.keys ?? []) : [];
               return (
-                <div key={source.id} className={styles.sourceCell}>
-                  <SettingRow
-                    label={
-                      source.id === "web_search" ? (
-                        <span className={styles.iconLabel}>
-                          <Globe size={16} aria-hidden="true" />
-                          {source.name}
-                        </span>
-                      ) : (
-                        source.name
-                      )
-                    }
-                    description={<SourceDescription source={source} />}
-                  >
-                    {({ controlId, descriptionId }) => (
-                      <span className={styles.footerRow}>
-                        <Switch
-                          id={controlId}
-                          aria-describedby={descriptionId}
-                          checked={checked}
-                          disabled={setSource.isPending || (requirementsMissing(source) && !checked)}
-                          onChange={(enabled) => setSource.mutate({ id: source.id, enabled })}
-                        />
-                        {writesOwnChanges(source) ? (
-                          <MenuButton label={`${source.name} 的更多操作`} iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
+                <Fragment key={source.id}>
+                  <div className={styles.sourceCell}>
+                    <SettingRow
+                      label={
+                        source.id === "web_search" ? (
+                          <span className={styles.iconLabel}>
+                            <Globe size={16} aria-hidden="true" />
+                            {source.name}
+                          </span>
                         ) : (
-                          <span className={styles.menuSpacer} aria-hidden="true" />
-                        )}
-                      </span>
-                    )}
-                  </SettingRow>
-                  {checked
-                    ? source.keys?.map((sourceKey) => (
+                          source.name
+                        )
+                      }
+                      description={<SourceDescription source={source} />}
+                    >
+                      {({ controlId, descriptionId }) => (
+                        <span className={styles.footerRow}>
+                          <Switch
+                            id={controlId}
+                            aria-describedby={descriptionId}
+                            checked={checked}
+                            disabled={setSource.isPending || (requirementsMissing(source) && !checked)}
+                            onChange={(enabled) => setSource.mutate({ id: source.id, enabled })}
+                          />
+                          {writesOwnChanges(source) ? (
+                            <MenuButton label={`${source.name} 的更多操作`} iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
+                          ) : (
+                            <span className={styles.menuSpacer} aria-hidden="true" />
+                          )}
+                        </span>
+                      )}
+                    </SettingRow>
+                  </div>
+                  {/* 密钥区单独占网格的一整行，紧跟在所属来源后面，不把同一行的另一格拉高。 */}
+                  {keys.length === 0 ? null : (
+                    <div className={styles.sourceKeys}>
+                      {keys.map((sourceKey) => (
                         <SourceKeyRow
                           key={sourceKey.name}
                           source={source}
@@ -110,9 +116,10 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
                           busy={setKey.isPending && setKey.variables.id === source.id && setKey.variables.name === sourceKey.name}
                           onSave={(key, done) => setKey.mutate({ id: source.id, name: sourceKey.name, key }, { onSuccess: done })}
                         />
-                      ))
-                    : null}
-                </div>
+                      ))}
+                    </div>
+                  )}
+                </Fragment>
               );
             })}
           </div>
