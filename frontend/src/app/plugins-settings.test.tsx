@@ -185,9 +185,9 @@ it("从插件菜单撤销该插件的自动修改，再查看按插件来源筛�
   await user.click((await openMenu(user)).getByRole("menuitem", { name: revertAction }));
   const dialog = within(await screen.findByRole("dialog", { name: `${revertAction}？` }));
   expect(await dialog.findByText(`撤销来自 ${name} 的 1 条自动修改`, { exact: false })).toBeTruthy();
-  expect(dialog.getByText(/这个源还开着/)).toBeTruthy();
+  expect(dialog.getByText(/此来源仍处于启用状态/)).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: "撤销" }));
-  expect(await screen.findByText("撤销了 1 条。")).toBeTruthy();
+  expect(await screen.findByText("撤销 1 条。")).toBeTruthy();
   expect(api.requestsTo("POST", "/api/v1/admin/curation/reverts").map(({ body }) => body)).toEqual([
     { scope: { kind: "provider", provider: source.id } },
   ]);

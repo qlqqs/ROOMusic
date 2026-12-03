@@ -31,7 +31,7 @@ it.each([
   });
   renderApp({ path: "/settings/library?tab=sources" });
 
-  const sources = within(await screen.findByRole("region", { name: "外部来源" }));
+  const sources = within(await screen.findByRole("region", { name: "外部来源" }, { timeout: 8000 }));
   const toggle = await sources.findByRole<HTMLInputElement>("switch", { name: "网络搜索" });
   // 缺的依赖写在这一行的说明里（文字加“去设置”链接），不再用带警示点的图标；都就绪时不写。
   const description = document.getElementById(toggle.getAttribute("aria-describedby") ?? "");

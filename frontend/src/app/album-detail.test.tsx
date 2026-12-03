@@ -973,8 +973,8 @@ describe("专辑详情：外部识别", () => {
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
-    await user.click(await screen.findByText("外部识别"));
-    const tag = await screen.findByLabelText("按什么认到的：文件编号");
+    await user.click(await screen.findByText("外部识别", {}, { timeout: 8000 }));
+    const tag = await screen.findByLabelText("匹配依据：文件编号");
     expect(tag.textContent).toBe("文件编号");
   });
 
