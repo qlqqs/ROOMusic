@@ -60,6 +60,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 ### 按名称查询曲目
 
 在 `describe.capabilities` 中声明 `track_search` 并导出同名函数。宿主向选定的已启用插件发送一次查询。例如 `{"title":"潮汐信箱","artist":"纸屿","limit":10}`。标题为空或全为空白时，插件直接返回 1，出站请求数为零。`duration_seconds` 使用整数秒，0 表示未知。`limit` 缺省为 10，可指定 1 至 50。示例工程分别演示从一行曲目和从一张专辑中取得候选，各自附带编译、打包和查询命令。[扁平曲目目录](../backend/plugins/examples/track-flat-demo/README.md) · [按专辑嵌套的档案](../backend/plugins/examples/track-nested-demo/README.md)
+ · [iTunes 示例音乐源](../backend/plugins/examples/itunes/README.md)
 
 本版宿主把候选返回给调用方，供后续自动整理接入。每条候选对应具体发行中的一个曲目位置。以下是只有必填资料的成功响应。
 
