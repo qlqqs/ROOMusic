@@ -84,8 +84,8 @@
 }
 
 /*
- * 概况是一行灰色小字，项之间一条细竖线。竖线贴在每项左缘；整行向左推出一个间距再裁掉，
- * 每一行第一项的竖线落在被裁掉的那一段里，换行后行首不会出现竖线。
+ * 概况是一行灰色小字，项之间一条细竖线。竖线贴在每项左缘；每一行的第一项由 useLineStarts 标出（data-line-start），不画竖线。
+ * 靠左排版（宽容器）时整行再向左推出一个间距并裁掉，行首项的左内边距落在裁掉的那一段里，与标题左缘对齐。
  */
 .factsClip {
   overflow: clip;
@@ -98,7 +98,6 @@
   justify-content: center;
   row-gap: 2px;
   margin: 0;
-  margin-inline-start: calc(-1 * var(--sep-gap));
   padding: 0;
   list-style: none;
   color: var(--text-secondary);
@@ -116,7 +115,7 @@
   overflow-wrap: anywhere;
 }
 
-.facts li::before {
+.facts li:not([data-line-start])::before {
   content: "";
   position: absolute;
   inset-block: 0.3em;
@@ -180,9 +179,11 @@
 }
 
 @container (min-width: 560px) {
+  /* 封面与标题顶端对齐：标题再长，封面也留在页头顶部。 */
   .hero {
     grid-template-columns: 232px minmax(0, 1fr);
     gap: var(--space-6);
+    align-items: start;
   }
 
   .cover {
@@ -198,6 +199,10 @@
   .credits,
   .attention {
     justify-content: flex-start;
+  }
+
+  .facts {
+    margin-inline-start: calc(-1 * var(--sep-gap));
   }
 
   .actions {
