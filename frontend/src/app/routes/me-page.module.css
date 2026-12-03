@@ -23,13 +23,6 @@
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
-/* 头像放大到 40px：共用头像组件是 28px，这里只改尺寸。 */
-.avatar > span {
-  width: 40px;
-  height: 40px;
-  font-size: var(--fs-15);
-}
-
 .who {
   display: grid;
   flex: 1 1 auto;
@@ -74,7 +67,6 @@
   color: var(--text-secondary);
   font-size: var(--fs-12);
   font-weight: 400;
-  letter-spacing: 0.06em;
 }
 
 .list {
@@ -208,17 +200,8 @@
 
 /* 待办数量：与侧栏一样的计数徽标。 */
 .count {
+  display: flex;
   flex: none;
-  min-width: 20px;
-  padding: 1px 6px;
-  border-radius: var(--radius-lg);
-  background: var(--color-accent-100);
-  color: var(--color-accent-800);
-  font-size: var(--fs-12);
-  font-weight: 500;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 /* 歌单封面放大到 36px：共用的缩略图是 26px，这里只改尺寸。 */

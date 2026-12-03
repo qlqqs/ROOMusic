@@ -6,7 +6,7 @@ import { useCachedConflictCount } from "../../features/curation";
 import { useCachedTodoCounts } from "../../features/governance";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
-import { Avatar, Button, FailureNotice, Page } from "../../shared/ui";
+import { Avatar, Button, CountBadge, FailureNotice, Page } from "../../shared/ui";
 import { visibleNavGroups, type NavItem } from "../shell/nav-items";
 import { ColorSchemeSwitch } from "../shell/color-scheme-switch";
 import { NewPlaylistButton } from "../shell/new-playlist-button";
@@ -34,9 +34,7 @@ export function MePage() {
     <Page title="我的">
       <div className={styles.sections}>
         <Link to="/settings/account" className={styles.account} aria-label={`${viewer.username} ${roleText}，账号设置`}>
-          <span className={styles.avatar}>
-            <Avatar name={viewer.username} />
-          </span>
+          <Avatar name={viewer.username} size="md" />
           <span className={styles.who}>
             <span className={styles.name}>{viewer.username}</span>
             <span className={styles.role}>{roleText}</span>
@@ -124,7 +122,7 @@ function EntryRow({ item, count = null }: { item: NavItem; count?: number | null
         <span className={styles.label}>{item.label}</span>
         {showCount ? (
           <span className={styles.count} aria-hidden="true">
-            {formatCount(count)}
+            <CountBadge count={formatCount(count)} />
           </span>
         ) : null}
         <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />

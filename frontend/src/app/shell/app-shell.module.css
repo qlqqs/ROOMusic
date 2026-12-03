@@ -56,16 +56,9 @@
   outline: none;
 }
 
-/* 窄屏的搜索：铺满整屏，顶部左边“返回”、右边输入框，建议或最近搜索铺在下面（GlobalSearchBox 的 sheet 布局）。 */
+/* 窄屏的搜索：铺满整屏（共用的整屏对话框），顶部左边“返回”、右边输入框，建议或最近搜索铺在下面（GlobalSearchBox 的 sheet 布局，列表自己滚动）。 */
 .searchSheet {
-  width: 100%;
-  max-width: 100%;
-  height: 100dvh;
-  max-height: 100dvh;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: var(--color-bg);
+  composes: dialog from "../../shared/ui/fullscreen-dialog.module.css";
 }
 
 .searchContent {
@@ -74,6 +67,7 @@
   flex-direction: column;
   height: 100%;
   padding: var(--space-2) var(--layout-page-inset-x) 0 var(--space-2);
+  background: var(--color-bg);
 }
 
 .searchBack {

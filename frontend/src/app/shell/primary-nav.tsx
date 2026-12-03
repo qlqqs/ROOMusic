@@ -8,7 +8,7 @@ import { useStewardEntry } from "../../features/steward";
 import { useCachedTodoCounts } from "../../features/governance";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
-import { Button } from "../../shared/ui";
+import { Button, CountBadge } from "../../shared/ui";
 import { NewPlaylistButton } from "./new-playlist-button";
 import { visibleNavGroups, type NavItem } from "./nav-items";
 import { useNowPlayingOrigin } from "./playback-origin";
@@ -91,7 +91,7 @@ function NavLinkItem({ item, count, marker }: { item: NavItem; count: number | n
         <span className={styles.label}>{item.label}</span>
         {showCount ? (
           <span className={styles.count} aria-hidden="true">
-            {formatCount(count)}
+            <CountBadge count={formatCount(count)} />
           </span>
         ) : null}
         {marker === null ? null : <NowPlayingBars playing={marker.playing} />}

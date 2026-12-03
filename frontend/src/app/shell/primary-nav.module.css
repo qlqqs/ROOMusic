@@ -15,7 +15,7 @@
   padding: 0 var(--space-3);
   color: var(--text-secondary);
   font-size: var(--fs-12);
-  letter-spacing: 0.06em;
+  font-weight: 400;
 }
 
 .list {
@@ -79,20 +79,11 @@ button.link {
   overflow-wrap: anywhere;
 }
 
-/* 待办数量：靠右的小圆角计数徽标，强调色浅底；零时不显示。 */
+/* 待办数量：靠右的计数徽标；零时不显示。 */
 .count {
+  display: flex;
   flex: none;
-  min-width: 20px;
   margin-left: auto;
-  padding: 1px 6px;
-  border-radius: var(--radius-lg);
-  background: var(--color-accent-100);
-  color: var(--color-accent-800);
-  font-size: var(--fs-12);
-  font-weight: 500;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 /* 管家入口的提示点（C10）：有运行结束后还没打开看过的会话时，名字右侧一个强调色圆点。 */
