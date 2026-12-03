@@ -1331,3 +1331,25 @@ tokens 增加 --z-* 全局分层与 --radius-tag/xl/pill，全站去掉写死的
 ### Status
 
 [OK] **Completed**
+
+
+## Session 97: 上游流内错误按临时处理
+<!-- trellis-session: v=2 fp=c10b1be68f469ad8 -->
+
+**Date**: 2026-12-03
+**Task**: 上游流内错误按临时处理
+**Branch**: `main`
+
+### Summary
+
+SSE 流内错误帧在未判出类别时按临时错误退避重试，不再落为请求被拒并在修正调度中升级为配置错误暂停整个模型段；部署 local-3dbc4996。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3dbc4996` | fix(provider): SSE 流内错误帧未判出类别时按临时错误处理 |
+
+### Status
+
+[OK] **Completed**
