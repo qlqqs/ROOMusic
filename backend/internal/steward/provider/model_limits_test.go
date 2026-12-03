@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -248,8 +247,9 @@ func TestMessagesForceToolFallback(t *testing.T) {
 		want["tool_choice"] = map[string]any{"type": "auto"}
 		want["thinking"] = map[string]any{"type": "adaptive"}
 		checkWireFields(t, body, want)
-		if system, _ := body["system"].(string); !strings.HasSuffix(system, "\n必须调用工具 submit_review 提交结果。") {
-			t.Errorf("系统提示 = %v", body["system"])
+		wantSystem := markedMessagesSystem(testRequest().System + "\n必须调用工具 submit_review 提交结果。")
+		if !reflect.DeepEqual(body["system"], wantSystem) {
+			t.Errorf("系统提示 = %v，期望 %v", body["system"], wantSystem)
 		}
 		io.WriteString(w, messageCalls(1, true, "submit_review"))
 	})

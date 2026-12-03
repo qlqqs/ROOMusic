@@ -63,7 +63,11 @@ func testRequest() Request {
 }
 func collectStream(t *testing.T, p Provider, request Request) ([]Event, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	return collectStreamContext(t, context.Background(), p, request)
+}
+func collectStreamContext(t *testing.T, ctx context.Context, p Provider, request Request) ([]Event, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	stream, err := p.Stream(ctx, request)
 	if err != nil {
@@ -122,8 +126,8 @@ func TestProtocolsTextUsageAndRequestPrivacy(t *testing.T) {
 						if r.URL.Path != "/v1/messages" || r.Header.Get("anthropic-version") != "2026-10-21" {
 							t.Error("wrong Messages path/version")
 						}
-						if body["system"] != "合成系统提示" {
-							t.Error("missing system")
+						if want := markedMessagesSystem("合成系统提示"); !reflect.DeepEqual(body["system"], want) {
+							t.Errorf("system = %v, want %v", body["system"], want)
 						}
 					}
 					w.Header().Set("Content-Type", "text/event-stream")

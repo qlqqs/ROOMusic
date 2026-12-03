@@ -59,13 +59,13 @@ func TestCoverViewToolResultRequests(t *testing.T) {
 			plain: `{"max_tokens":128,"messages":[
 				{"role":"user","content":[{"text":"查看封面","type":"text"}]},
 				{"role":"assistant","content":[{"id":"cover","input":{},"name":"lookup","type":"tool_use"},{"id":"notes","input":{},"name":"lookup","type":"tool_use"}]},
-				{"role":"user","content":[{"content":"封面信息","is_error":false,"tool_use_id":"cover","type":"tool_result"},{"content":"目录说明","is_error":false,"tool_use_id":"notes","type":"tool_result"}]}
-			],"model":"synthetic-model","stream":true}`,
+				{"role":"user","content":[{"content":"封面信息","is_error":false,"tool_use_id":"cover","type":"tool_result"},{"cache_control":{"type":"ephemeral"},"content":"目录说明","is_error":false,"tool_use_id":"notes","type":"tool_result"}]}
+			],"model":"synthetic-model","stream":true,"system":[{"cache_control":{"type":"ephemeral"},"text":"合成系统提示","type":"text"}]}`,
 			withImage: `{"max_tokens":128,"messages":[
 				{"role":"user","content":[{"text":"查看封面","type":"text"}]},
 				{"role":"assistant","content":[{"id":"cover","input":{},"name":"lookup","type":"tool_use"},{"id":"notes","input":{},"name":"lookup","type":"tool_use"}]},
-				{"role":"user","content":[{"content":[{"text":"封面信息","type":"text"},{"source":{"data":"AQID","media_type":"image/png","type":"base64"},"type":"image"}],"is_error":false,"tool_use_id":"cover","type":"tool_result"},{"content":"目录说明","is_error":false,"tool_use_id":"notes","type":"tool_result"}]}
-			],"model":"synthetic-model","stream":true}`,
+				{"role":"user","content":[{"content":[{"text":"封面信息","type":"text"},{"source":{"data":"AQID","media_type":"image/png","type":"base64"},"type":"image"}],"is_error":false,"tool_use_id":"cover","type":"tool_result"},{"cache_control":{"type":"ephemeral"},"content":"目录说明","is_error":false,"tool_use_id":"notes","type":"tool_result"}]}
+			],"model":"synthetic-model","stream":true,"system":[{"cache_control":{"type":"ephemeral"},"text":"合成系统提示","type":"text"}]}`,
 		},
 	} {
 		t.Run(string(tc.protocol), func(t *testing.T) {
@@ -79,6 +79,10 @@ func TestCoverViewToolResultRequests(t *testing.T) {
 				{Role: RoleTool, Content: []ContentBlock{{Type: BlockToolResult, ToolResult: cover}}},
 				{Role: RoleTool, Content: []ContentBlock{{Type: BlockToolResult, ToolResult: &ToolResult{CallID: "notes", Content: "目录说明"}}}},
 			}}
+			if tc.protocol == ProtocolMessages {
+				request.System = "合成系统提示"
+				request.PromptCacheKey = "synthetic-conversation"
+			}
 			const endpoint = "http://127.0.0.1"
 			encoder := adapter{protocol: tc.protocol, endpoint: endpoint}
 			checkBody := func(want string) {
@@ -87,7 +91,7 @@ func TestCoverViewToolResultRequests(t *testing.T) {
 				if err := json.Compact(&compact, []byte(want)); err != nil {
 					t.Fatal(err)
 				}
-				got, err := encoder.encodeRequest(request)
+				got, _, err := encoder.encodeRequest(request)
 				if err != nil || !bytes.Equal(got, compact.Bytes()) {
 					t.Fatalf("请求体不符\n实际 %s\n期望 %s\n错误 %v", got, compact.Bytes(), err)
 				}

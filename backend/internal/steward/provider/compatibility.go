@@ -18,6 +18,7 @@ type modelEndpoint struct {
 }
 
 var outputCeilings, unsupportedEfforts, automaticTools, unsupportedStrict sync.Map
+var unsupportedCacheKey, unsupportedCacheControl sync.Map
 
 func (a *adapter) modelEndpoint(model string) modelEndpoint {
 	return modelEndpoint{a.protocol, strings.TrimRight(a.endpoint, "/"), model}
@@ -25,6 +26,12 @@ func (a *adapter) modelEndpoint(model string) modelEndpoint {
 
 func (a *adapter) cachedRequest(r Request) Request {
 	id := a.modelEndpoint(r.Model)
+	if disabled, ok := unsupportedCacheKey.Load(id); ok && disabled.(bool) {
+		r.noCacheKey = true
+	}
+	if disabled, ok := unsupportedCacheControl.Load(id); ok && disabled.(bool) {
+		r.noCacheControl = true
+	}
 	if disabled, ok := unsupportedStrict.Load(id); ok && disabled.(bool) && requestsStrict(r) {
 		r = withoutStrict(r)
 	}
@@ -60,7 +67,7 @@ func withoutStrict(r Request) Request {
 
 type strictLoggerKey struct{}
 
-// WithStrictSchemaLogger 让运行期能力事件进入整理调用方的日志。
+// WithStrictSchemaLogger 让端点的严格模式与缓存能力事件进入调用方的日志。
 func WithStrictSchemaLogger(ctx context.Context, logger *slog.Logger) context.Context {
 	if logger == nil {
 		logger = slog.Default()
@@ -75,11 +82,33 @@ func (s *compatibleStream) recordStrict(supported bool) {
 		return
 	}
 	u, _ := parseEndpoint(id.endpoint)
+	s.logger().InfoContext(s.ctx, "整理模型严格模式能力", "event", "curation.model.strict_schema", "host", u.Hostname(), "protocol", id.protocol, "supported", supported)
+}
+
+func (s *compatibleStream) logger() *slog.Logger {
 	logger, _ := s.ctx.Value(strictLoggerKey{}).(*slog.Logger)
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.InfoContext(s.ctx, "整理模型严格模式能力", "event", "curation.model.strict_schema", "host", u.Hostname(), "protocol", id.protocol, "supported", supported)
+	return logger
+}
+
+func (s *compatibleStream) recordCacheCapability(supported bool) {
+	cache := &unsupportedCacheKey
+	if s.cacheField == "cache_control" {
+		cache = &unsupportedCacheControl
+	}
+	id := s.adapter.modelEndpoint(s.request.Model)
+	prior, seen := cache.LoadOrStore(id, !supported)
+	if seen {
+		if !supported && !prior.(bool) {
+			cache.Store(id, true)
+		}
+		return
+	}
+	u, _ := parseEndpoint(id.endpoint)
+	s.logger().InfoContext(s.ctx, "管家模型提示缓存能力", "event", "steward.model.cache_capability",
+		"host", u.Hostname(), "protocol", id.protocol, "field", s.cacheField, "supported", supported)
 }
 
 func withAutomaticTool(r Request) Request {
@@ -132,6 +161,7 @@ type compatibleStream struct {
 	cancel                context.CancelFunc
 	adapter               *adapter
 	request               Request
+	cacheField            string
 	first, exact, lowered bool
 }
 
@@ -149,6 +179,9 @@ func (s *compatibleStream) Next() (Event, error) {
 		}
 		if err == nil {
 			s.first = false
+			if s.cacheField != "" {
+				s.recordCacheCapability(true)
+			}
 			if requestsStrict(s.request) {
 				s.recordStrict(true)
 			}
@@ -168,7 +201,12 @@ func (s *compatibleStream) Next() (Event, error) {
 
 func (s *compatibleStream) open() error {
 	for {
-		stream, err := s.adapter.openStream(s.ctx, s.request)
+		encoded, field, err := s.adapter.encodeRequest(s.request)
+		if err != nil {
+			return err
+		}
+		s.cacheField = field
+		stream, err := s.adapter.openEncodedStream(s.ctx, s.request, encoded)
 		if err == nil {
 			s.Stream = stream
 			return nil
@@ -192,6 +230,13 @@ func (s *compatibleStream) adjust(err error) bool {
 	r := &s.request
 	id := s.adapter.modelEndpoint(r.Model)
 	switch {
+	case s.cacheField != "" && slices.Contains(cacheParameter.FindAllString(message, -1), s.cacheField):
+		s.recordCacheCapability(false)
+		if s.cacheField == "prompt_cache_key" {
+			r.noCacheKey = true
+		} else {
+			r.noCacheControl = true
+		}
 	case requestsStrict(*r) && (strings.Contains(message, "strict") || rejection.StatusCode == 400 || rejection.StatusCode == 422):
 		s.recordStrict(false)
 		*r = withoutStrict(*r)
@@ -215,7 +260,7 @@ func (s *compatibleStream) adjust(err error) bool {
 }
 
 func (a *adapter) compatibleStream(ctx context.Context, r Request) (Stream, error) {
-	if a.protocol != ProtocolMessages && r.ReasoningEffort == "" && r.ForceTool == "" && !requestsStrict(r) {
+	if a.protocol != ProtocolMessages && r.PromptCacheKey == "" && r.ReasoningEffort == "" && r.ForceTool == "" && !requestsStrict(r) {
 		return a.openStream(ctx, r)
 	}
 	ctx, cancel := context.WithCancel(ctx)

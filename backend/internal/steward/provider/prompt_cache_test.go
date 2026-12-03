@@ -1,0 +1,306 @@
+package provider
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func markedMessagesSystem(prompt string) []any {
+	return []any{map[string]any{"type": "text", "text": prompt, "cache_control": map[string]any{"type": "ephemeral"}}}
+}
+
+func cacheTokenCount(n int64) *int64 { return &n }
+
+func TestPromptCacheUsageParsing(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		protocol      Protocol
+		frames        string
+		input, output int64
+		cache, write  *int64
+		reasoning     *int64
+	}{
+		{"responses", ProtocolResponses, dataFrame(`{"type":"response.completed","response":{"usage":{"input_tokens":17,"output_tokens":5,"input_tokens_details":{"cached_tokens":12},"output_tokens_details":{"reasoning_tokens":0}}}}`), 17, 5, cacheTokenCount(12), nil, cacheTokenCount(0)},
+		{"responses_incomplete", ProtocolResponses, dataFrame(`{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":17,"output_tokens":5,"input_tokens_details":{"cached_tokens":12},"output_tokens_details":{"reasoning_tokens":3}}}}`), 17, 5, cacheTokenCount(12), nil, cacheTokenCount(3)},
+		{"responses_missing", ProtocolResponses, dataFrame(`{"type":"response.completed","response":{"usage":{"input_tokens":17,"output_tokens":5,"input_tokens_details":{}}}}`), 17, 5, nil, nil, nil},
+		{"chat", ProtocolOpenAI, dataFrame(`{"choices":[],"usage":{"prompt_tokens":17,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":3}}}`) + openAIEnd("stop"), 17, 5, cacheTokenCount(0), nil, cacheTokenCount(3)},
+		{"chat_missing", ProtocolOpenAI, dataFrame(`{"choices":[],"usage":{"prompt_tokens":17,"completion_tokens":5,"completion_tokens_details":{}}}`) + openAIEnd("stop"), 17, 5, nil, nil, nil},
+		{"messages", ProtocolMessages, textResponse(ProtocolMessages, true), 7, 3, cacheTokenCount(2), cacheTokenCount(1), nil},
+		{"messages_missing", ProtocolMessages, namedFrame("message_start", `{"type":"message_start","message":{"usage":{"input_tokens":4}}}`) +
+			namedFrame("message_delta", `{"type":"message_delta","delta":{},"usage":{"output_tokens":3}}`) + messagesEnd("end_turn"), 4, 3, nil, nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := wireModel(t, tt.protocol, func(w http.ResponseWriter, _ map[string]any) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, tt.frames)
+			})
+			events, err := collectStream(t, p, testRequest())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got *Usage
+			for _, event := range events {
+				if event.Type == EventUsage {
+					got = event.Usage
+				}
+			}
+			want := &Usage{InputTokens: &tt.input, OutputTokens: &tt.output, CachedInputTokens: tt.cache, CacheWriteTokens: tt.write, ReasoningTokens: tt.reasoning}
+			if !reflect.DeepEqual(got, want) {
+				gotJSON, _ := json.Marshal(got)
+				wantJSON, _ := json.Marshal(want)
+				t.Fatalf("usage = %s, want %s", gotJSON, wantJSON)
+			}
+		})
+	}
+}
+
+func TestMessagesPromptCacheMarkers(t *testing.T) {
+	opaque := func(raw string) ContentBlock {
+		return ContentBlock{Type: BlockOpaque, Opaque: &OpaqueBlock{Protocol: ProtocolMessages, Data: json.RawMessage(raw)}}
+	}
+	thinking := opaque(`{"type":"thinking","thinking":"opaque","signature":"synthetic"}`)
+	redacted := opaque(`{"type":"redacted_thinking","data":"opaque"}`)
+	upstreamText := opaque(`{"type":"text","text":"upstream block"}`)
+	text := ContentBlock{Type: BlockText, Text: "local reply"}
+	for _, tt := range []struct {
+		name        string
+		key         string
+		content     []ContentBlock
+		markedIndex int
+	}{
+		{"with_key", "synthetic-conversation", []ContentBlock{thinking, text, text, redacted, upstreamText}, 2},
+		{"without_key", "", []ContentBlock{thinking, text, redacted}, -1},
+		{"no_eligible_block_in_last_message", "synthetic-conversation", []ContentBlock{thinking, redacted}, -1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := testRequest()
+			req.PromptCacheKey = tt.key
+			req.Messages = append(req.Messages, Message{Role: RoleAssistant, Content: tt.content})
+			raw, err := EncodeRequest(ProtocolMessages, "http://127.0.0.1", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				System   []any `json:"system"`
+				Messages []struct {
+					Content []map[string]any `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(body.System, markedMessagesSystem(req.System)) || len(body.Messages) != 2 || len(body.Messages[1].Content) != len(tt.content) {
+				t.Fatalf("Messages 缓存请求结构错误：%s", raw)
+			}
+			wantCount := 1
+			for i, block := range body.Messages[1].Content {
+				value, marked := block["cache_control"]
+				if i == tt.markedIndex {
+					wantCount++
+					if !reflect.DeepEqual(value, map[string]any{"type": "ephemeral"}) {
+						t.Errorf("末个可标记内容块的 cache_control = %v", value)
+					}
+				} else if marked {
+					t.Errorf("内容块 %d 意外带缓存标记：%v", i, block)
+				}
+			}
+			if got := bytes.Count(raw, []byte(`"cache_control":`)); got != wantCount {
+				t.Errorf("缓存标记数 = %d，期望 %d；请求 %s", got, wantCount, raw)
+			}
+		})
+	}
+}
+
+func TestOpenAIPromptCacheKeyWire(t *testing.T) {
+	for _, protocol := range []Protocol{ProtocolResponses, ProtocolOpenAI} {
+		t.Run(string(protocol), func(t *testing.T) {
+			for _, key := range []string{"synthetic-conversation", ""} {
+				req := testRequest()
+				req.PromptCacheKey = key
+				raw, err := EncodeRequest(protocol, "http://127.0.0.1", req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var body map[string]any
+				if err := json.Unmarshal(raw, &body); err != nil {
+					t.Fatal(err)
+				}
+				if got, present := body["prompt_cache_key"]; present != (key != "") || present && got != key {
+					t.Errorf("缓存键 %q 编码为 %v（存在 %t）", key, got, present)
+				}
+			}
+		})
+	}
+}
+
+func TestPromptCacheRejectionNegotiation(t *testing.T) {
+	for _, tt := range []struct {
+		protocol                Protocol
+		cache, effort           string
+		cacheError, effortError string
+	}{
+		{ProtocolResponses, "prompt_cache_key", "reasoning", `{"error":{"param":"prompt_cache_key","message":"invalid parameter"}}`, "reasoning.effort"},
+		{ProtocolOpenAI, "prompt_cache_key", "reasoning_effort", `{"error":{"message":"unknown parameter prompt_cache_key"}}`, "reasoning_effort"},
+		{ProtocolMessages, "cache_control", "output_config", `{"error":{"param":"messages[0].content[0].cache_control","message":"invalid parameter"}}`, "output_config.effort"},
+	} {
+		t.Run(string(tt.protocol), func(t *testing.T) {
+			type features struct{ cache, strict, effort bool }
+			want := []features{
+				{true, true, true}, {false, true, true}, {false, false, true},
+				{false, false, false}, {false, false, false},
+			}
+			var calls atomic.Int32
+			p := wireModel(t, tt.protocol, func(w http.ResponseWriter, body map[string]any) {
+				n := int(calls.Add(1)) - 1
+				if n >= len(want) {
+					t.Errorf("意外的上游重试：%v", body)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				_, cache := body[tt.cache]
+				if tt.protocol == ProtocolMessages {
+					_, cache = body["system"].([]any)
+					raw, _ := json.Marshal(body)
+					wantMarkers := 0
+					if want[n].cache {
+						wantMarkers = 2
+					}
+					if got := bytes.Count(raw, []byte(`"cache_control":`)); got != wantMarkers {
+						t.Errorf("第 %d 次请求缓存标记数 = %d，期望 %d", n+1, got, wantMarkers)
+					}
+				}
+				tools, _ := body["tools"].([]any)
+				if len(tools) != 1 {
+					t.Errorf("工具结构错误：%v", body["tools"])
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				definition, _ := tools[0].(map[string]any)
+				if tt.protocol == ProtocolOpenAI {
+					definition, _ = definition["function"].(map[string]any)
+				}
+				strict, hasStrict := definition["strict"]
+				if hasStrict && strict != true {
+					t.Errorf("第 %d 次请求的 strict = %v，禁用后应省略", n+1, strict)
+				}
+				_, effort := body[tt.effort]
+				if got := (features{cache, hasStrict, effort}); got != want[n] {
+					t.Errorf("第 %d 次请求的缓存、严格模式、思考强度 = %+v，期望 %+v", n+1, got, want[n])
+				}
+				switch n {
+				case 0:
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, tt.cacheError)
+				case 1:
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, `{"error":{"message":"strict tool schema rejected"}}`)
+				case 2:
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = fmt.Fprintf(w, `{"error":{"message":"unsupported parameter %s"}}`, tt.effortError)
+				default:
+					replyModelSuccess(w, tt.protocol)
+				}
+			})
+			var logs bytes.Buffer
+			ctx := WithStrictSchemaLogger(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)))
+			req := testRequest()
+			req.PromptCacheKey, req.Tools[0].Strict, req.ReasoningEffort = "synthetic-conversation", true, "high"
+			for range 2 {
+				if _, err := collectStreamContext(t, ctx, p, req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if calls.Load() != int32(len(want)) {
+				t.Errorf("上游调用次数 = %d，期望 %d", calls.Load(), len(want))
+			}
+			assertCacheCapabilityLog(t, logs.String(), tt.protocol, tt.cache, false)
+		})
+	}
+}
+
+func TestPromptCacheUnrelatedBadRequest(t *testing.T) {
+	for _, protocol := range []Protocol{ProtocolResponses, ProtocolOpenAI, ProtocolMessages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			var calls atomic.Int32
+			p := wireModel(t, protocol, func(w http.ResponseWriter, _ map[string]any) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":{"param":"messages","message":"invalid synthetic input"}}`)
+			})
+			req := testRequest()
+			req.PromptCacheKey = "synthetic-conversation"
+			_, err := collectStream(t, p, req)
+			var rejection *Error
+			if !errors.As(err, &rejection) || rejection.StatusCode != http.StatusBadRequest || calls.Load() != 1 {
+				t.Errorf("无关的 400 应原样返回，实际错误 %v，请求 %d 次", err, calls.Load())
+			}
+		})
+	}
+}
+
+func TestPromptCacheSupportedCapabilityLoggedOnce(t *testing.T) {
+	for _, protocol := range []Protocol{ProtocolResponses, ProtocolOpenAI, ProtocolMessages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			p := wireModel(t, protocol, func(w http.ResponseWriter, body map[string]any) {
+				raw, _ := json.Marshal(body)
+				field := "prompt_cache_key"
+				if protocol == ProtocolMessages {
+					field = "cache_control"
+				}
+				if !bytes.Contains(raw, []byte(`"`+field+`":`)) {
+					t.Errorf("后续请求缺少 %s：%s", field, raw)
+				}
+				replyModelSuccess(w, protocol)
+			})
+			var logs bytes.Buffer
+			ctx := WithStrictSchemaLogger(t.Context(), slog.New(slog.NewJSONHandler(&logs, nil)))
+			req := testRequest()
+			req.PromptCacheKey = "synthetic-conversation"
+			for range 2 {
+				if _, err := collectStreamContext(t, ctx, p, req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			field := "prompt_cache_key"
+			if protocol == ProtocolMessages {
+				field = "cache_control"
+			}
+			assertCacheCapabilityLog(t, logs.String(), protocol, field, true)
+		})
+	}
+}
+
+func assertCacheCapabilityLog(t *testing.T, logs string, protocol Protocol, field string, supported bool) {
+	t.Helper()
+	decoder := json.NewDecoder(strings.NewReader(logs))
+	count := 0
+	for {
+		var record map[string]any
+		err := decoder.Decode(&record)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record["event"] != "steward.model.cache_capability" {
+			continue
+		}
+		count++
+		if record["host"] != "127.0.0.1" || record["protocol"] != string(protocol) || record["field"] != field || record["supported"] != supported {
+			t.Errorf("缓存能力日志字段错误：%v", record)
+		}
+	}
+	if count != 1 {
+		t.Errorf("缓存能力日志数 = %d，期望 1；日志 %s", count, logs)
+	}
+}

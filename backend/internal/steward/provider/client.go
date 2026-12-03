@@ -83,10 +83,14 @@ func (a *adapter) Stream(ctx context.Context, request Request) (Stream, error) {
 }
 
 func (a *adapter) openStream(ctx context.Context, request Request) (Stream, error) {
-	encoded, err := a.encodeRequest(request)
+	encoded, _, err := a.encodeRequest(request)
 	if err != nil {
 		return nil, err
 	}
+	return a.openEncodedStream(ctx, request, encoded)
+}
+
+func (a *adapter) openEncodedStream(ctx context.Context, request Request, encoded []byte) (Stream, error) {
 	var parser streamParser
 	resource := "chat/completions"
 	switch a.protocol {
@@ -137,35 +141,48 @@ func (s *recoveryStream) Next() (Event, error) {
 	return event, err
 }
 
-func (a *adapter) encodeRequest(r Request) ([]byte, error) {
-	var body any
+func (a *adapter) encodeRequest(r Request) ([]byte, string, error) {
+	var body map[string]any
 	var err error
+	var cacheField string
 	switch a.protocol {
 	case ProtocolMessages:
-		body, err = messagesRequest(r)
+		var marked bool
+		body, marked, err = messagesRequest(r)
+		if marked {
+			cacheField = "cache_control"
+		}
 	case ProtocolResponses:
 		body, err = responsesRequest(r)
 	default:
 		body, err = a.openAIRequest(r)
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if _, ok := body["prompt_cache_key"]; ok {
+		cacheField = "prompt_cache_key"
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
-		return nil, failure(ErrorOther, 0, "请求包含无效 JSON", "")
+		return nil, "", failure(ErrorOther, 0, "请求包含无效 JSON", "")
 	}
-	return encoded, nil
+	return encoded, cacheField, nil
+}
+
+// EncodeRequest 按协议与端点已知的能力编码实际请求体。
+func EncodeRequest(protocol Protocol, endpoint string, request Request) ([]byte, error) {
+	a := adapter{protocol: protocol, endpoint: endpoint}
+	encoded, _, err := a.encodeRequest(a.cachedRequest(request))
+	return encoded, err
 }
 
 // RequestTokens 使用所选协议的实际序列化内容估算上下文开销。
 func RequestTokens(protocol Protocol, endpoint string, request Request) (int64, error) {
-	a := adapter{protocol: protocol, endpoint: endpoint}
 	request.MaxOutputTokens = 0
-	request = a.cachedRequest(request)
 	messages, count := withoutImages(request.Messages)
 	request.Messages = messages
-	raw, err := a.encodeRequest(request)
+	raw, err := EncodeRequest(protocol, endpoint, request)
 	if err != nil {
 		return 0, err
 	}

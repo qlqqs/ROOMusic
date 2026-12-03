@@ -80,7 +80,7 @@ func (h *Handlers) probe(w http.ResponseWriter, r *http.Request, user identity.U
 			result.Failures = []provider.ProbeFailure{{Step: "endpoint", Error: &provider.Error{Kind: kind, Message: p.message}}}
 			return update, err
 		}
-		result, err = provider.Probe(ctx, client, update.Endpoint, plaintext, update.Model)
+		result, err = provider.Probe(provider.WithStrictSchemaLogger(ctx, h.logger), client, update.Endpoint, plaintext, update.Model)
 		probedAt = time.Now().UTC()
 		if err != nil {
 			p := outboundProblem(err)

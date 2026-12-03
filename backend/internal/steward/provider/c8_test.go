@@ -211,7 +211,7 @@ func TestC8MessagesForcedReviewExcludesSearch(t *testing.T) {
 	req := testRequest()
 	req.NativeSearch = true
 	req.ForceTool = "submit_review"
-	body, err := messagesRequest(req)
+	body, _, err := messagesRequest(req)
 	if err != nil {
 		t.Fatal(err)
 	}

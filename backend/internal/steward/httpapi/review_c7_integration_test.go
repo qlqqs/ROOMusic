@@ -263,7 +263,7 @@ func (f *c7API) assertReviewWire(t *testing.T, count int, model string) {
 				t.Errorf("隔离消息或工具不符：%s", raw)
 			}
 		} else {
-			if !reflect.DeepEqual(choice, map[string]any{"type": "tool", "name": "submit_review", "disable_parallel_tool_use": true}) || tools[0].(map[string]any)["name"] != "submit_review" || len(messages) != 1 || body["system"] != runtime.ReviewSystemPrompt {
+			if !reflect.DeepEqual(choice, map[string]any{"type": "tool", "name": "submit_review", "disable_parallel_tool_use": true}) || tools[0].(map[string]any)["name"] != "submit_review" || len(messages) != 1 || !reflect.DeepEqual(body["system"], apiMarkedMessagesSystem(runtime.ReviewSystemPrompt)) {
 				t.Errorf("隔离消息或工具不符：%s", raw)
 			}
 		}
@@ -283,6 +283,10 @@ func (f *c7API) assertLogs(t *testing.T) {
 			t.Errorf("日志泄露 %s", secret)
 		}
 	}
+}
+
+func apiMarkedMessagesSystem(prompt string) []any {
+	return []any{map[string]any{"type": "text", "text": prompt, "cache_control": map[string]any{"type": "ephemeral"}}}
 }
 
 func TestPostgreSQLStewardHTTPC7DecisionsProtocolsAndIsolation(t *testing.T) {
@@ -538,7 +542,7 @@ func TestPostgreSQLStewardC7MessagesAutomaticReviewEffort(t *testing.T) {
 			wantSystem += "\n必须调用工具 submit_review 提交结果。"
 			wantThinking = map[string]any{"type": "adaptive"}
 		}
-		if body["model"] != "c7-reviewer" || body["max_tokens"] != float64(128000) || !reflect.DeepEqual(body["tool_choice"], wantChoice) || body["system"] != wantSystem || !reflect.DeepEqual(body["thinking"], wantThinking) || !reflect.DeepEqual(body["output_config"], map[string]any{"effort": "high"}) {
+		if body["model"] != "c7-reviewer" || body["max_tokens"] != float64(128000) || !reflect.DeepEqual(body["tool_choice"], wantChoice) || !reflect.DeepEqual(body["system"], apiMarkedMessagesSystem(wantSystem)) || !reflect.DeepEqual(body["thinking"], wantThinking) || !reflect.DeepEqual(body["output_config"], map[string]any{"effort": "high"}) {
 			t.Errorf("第 %d 次审查请求参数不符：工具选择=%v，思考=%v，强度=%v", i+1, body["tool_choice"], body["thinking"], body["output_config"])
 		}
 	}

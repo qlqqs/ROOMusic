@@ -7,6 +7,8 @@
     "last_run_finished_at": null,
     "messages": [
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -31,12 +33,15 @@
         "id": "00000000-0000-4000-8000-000000000004",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 1,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": 4,
+        "cached_input_tokens": 5,
         "citations": [],
         "content": [
           {
@@ -50,8 +55,9 @@
         ],
         "created_at": "2026-01-01T00:00:02Z",
         "id": "00000000-0000-4000-8000-000000000005",
-        "input_tokens": null,
-        "output_tokens": null,
+        "input_tokens": 11,
+        "output_tokens": 3,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 2,
@@ -74,6 +80,8 @@
         ]
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -89,6 +97,7 @@
         "id": "00000000-0000-4000-8000-000000000007",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "tool",
         "searches": [],
         "sequence": 3,

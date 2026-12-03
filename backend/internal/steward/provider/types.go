@@ -122,7 +122,10 @@ type Request struct {
 	// Model 是调用方选择的模型。
 	Model string `json:"model"`
 	// System 是系统提示词。
-	System string `json:"system,omitempty"`
+	System         string `json:"system,omitempty"`
+	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
+	noCacheKey     bool
+	noCacheControl bool
 	// Messages 是有序对话。
 	Messages []Message `json:"messages"`
 	// Tools 是本次允许的工具定义。
@@ -139,7 +142,10 @@ type Usage struct {
 	// InputTokens 包含 Messages 的缓存创建和读取 token。
 	InputTokens *int64 `json:"input_tokens,omitempty"`
 	// OutputTokens 是累计输出 token。
-	OutputTokens *int64 `json:"output_tokens,omitempty"`
+	OutputTokens      *int64 `json:"output_tokens,omitempty"`
+	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens  *int64 `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens   *int64 `json:"reasoning_tokens,omitempty"`
 }
 
 // FinishReason 是跨协议结束原因。

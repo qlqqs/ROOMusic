@@ -67,7 +67,10 @@ func (s *memoryRunStore) AppendMessage(_ context.Context, _, conversation string
 	if s.fail == "append" || (s.fail == "assistant" && input.Role == "assistant") {
 		return Message{}, syntheticStoreError
 	}
-	m := Message{ID: fmt.Sprintf("m%d", s.appends), ConversationID: conversation, Sequence: int64(len(s.detail.Messages) + 1), Role: input.Role, Content: bytes.Clone(input.Content), InputTokens: input.InputTokens, OutputTokens: input.OutputTokens}
+	m := Message{ID: fmt.Sprintf("m%d", s.appends), ConversationID: conversation, Sequence: int64(len(s.detail.Messages) + 1),
+		Role: input.Role, Content: bytes.Clone(input.Content), Context: bytes.Clone(input.Context), ProviderBlocks: bytes.Clone(input.ProviderBlocks),
+		InputTokens: input.InputTokens, OutputTokens: input.OutputTokens, CachedInputTokens: input.CachedInputTokens,
+		CacheWriteTokens: input.CacheWriteTokens, ReasoningTokens: input.ReasoningTokens}
 	for i, c := range input.ToolCalls {
 		m.ToolCalls = append(m.ToolCalls, ToolCall{ID: fmt.Sprintf("%s-c%d", m.ID, i), Name: c.Name, Input: bytes.Clone(c.Input), Untrusted: c.Untrusted, Status: "running"})
 	}

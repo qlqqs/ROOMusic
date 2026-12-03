@@ -7,6 +7,8 @@
     "last_run_finished_at": null,
     "messages": [
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -22,6 +24,7 @@
         "id": "00000000-0000-4000-8000-000000000002",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 1,

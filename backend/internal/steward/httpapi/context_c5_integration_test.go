@@ -69,7 +69,7 @@ type c5WireMessage struct {
 	Content json.RawMessage `json:"content"`
 }
 type c5WireRequest struct {
-	System   string          `json:"system"`
+	System   json.RawMessage `json:"system"`
 	Messages []c5WireMessage `json:"messages"`
 }
 
@@ -111,7 +111,7 @@ func c5Captured(t *testing.T, ch <-chan []byte) c5WireRequest {
 func c5UserTexts(t *testing.T, protocol string, body c5WireRequest) []string {
 	t.Helper()
 	var result []string
-	if strings.Contains(body.System, "合成恶意") {
+	if len(body.System) > 0 && strings.Contains(c5WireText(t, protocol, c5WireMessage{Content: body.System}), "合成恶意") {
 		t.Fatal("标题进入系统提示词")
 	}
 	for _, m := range body.Messages {
@@ -199,7 +199,7 @@ func TestPostgreSQLStewardHTTPC5ContextPersistenceAndModelWire(t *testing.T) {
 			secondValue := map[string]any{"page": map[string]any{"kind": "other", "path": "/history", "title": title}}
 			assertDone(t, f.request("member", "POST", path+"/messages", map[string]any{"text": "第二条", "context": secondValue}), runtime.EndCompleted)
 			second := c5UserTexts(t, protocol, c5Captured(t, requests))
-			if len(second) != 2 || second[0] != "第一条" {
+			if len(second) != 2 || second[0] != first[0] {
 				t.Fatalf("旧上下文重放：%v", second)
 			}
 			c5AssertSource(t, second[1], title)
@@ -215,7 +215,7 @@ func TestPostgreSQLStewardHTTPC5ContextPersistenceAndModelWire(t *testing.T) {
 			}
 
 			// 无上下文与显式 null 的旧客户端请求应保持相同的模型请求体。
-			var baseline []byte
+			var baseline map[string]any
 			for _, explicitNull := range []bool{false, true} {
 				cleanID := f.conversation(t, "member")
 				body := map[string]any{"text": "旧客户端原文 <>&"}
@@ -229,18 +229,11 @@ func TestPostgreSQLStewardHTTPC5ContextPersistenceAndModelWire(t *testing.T) {
 				case <-time.After(2 * time.Second):
 					t.Fatal("假模型未收到请求")
 				}
-				var decoded any
-				if err := json.Unmarshal(raw, &decoded); err != nil {
-					t.Fatal(err)
-				}
+				decoded := c5ComparableWire(t, protocol, cleanID, raw)
 				if baseline == nil {
-					baseline = raw
-				} else {
-					var previous any
-					_ = json.Unmarshal(baseline, &previous)
-					if !reflect.DeepEqual(decoded, previous) {
-						t.Fatal("无 context 的请求体发生变化")
-					}
+					baseline = decoded
+				} else if !reflect.DeepEqual(decoded, baseline) {
+					t.Fatal("无 context 的请求体发生变化")
 				}
 				var wire c5WireRequest
 				_ = json.Unmarshal(raw, &wire)
@@ -323,7 +316,7 @@ func TestPostgreSQLStewardHTTPC5ContinueWithoutContextKeepsWire(t *testing.T) {
 			defer server.Close()
 			f.allowEndpoint(t, server.URL)
 			f.configure(t, "member", server.URL, protocol)
-			var baseline any
+			var baseline map[string]any
 			for _, tc := range []struct {
 				name string
 				body any
@@ -371,10 +364,7 @@ func TestPostgreSQLStewardHTTPC5ContinueWithoutContextKeepsWire(t *testing.T) {
 					case <-time.After(2 * time.Second):
 						t.Fatal("假模型未收到请求")
 					}
-					var decoded any
-					if err := json.Unmarshal(raw, &decoded); err != nil {
-						t.Fatal(err)
-					}
+					decoded := c5ComparableWire(t, protocol, id, raw)
 					if baseline == nil {
 						baseline = decoded
 					} else if !reflect.DeepEqual(decoded, baseline) {
@@ -398,4 +388,19 @@ func TestPostgreSQLStewardHTTPC5ContinueWithoutContextKeepsWire(t *testing.T) {
 			}
 		})
 	}
+}
+
+func c5ComparableWire(t *testing.T, protocol, conversationID string, raw []byte) map[string]any {
+	t.Helper()
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if protocol == "openai" {
+		if body["prompt_cache_key"] != conversationID {
+			t.Errorf("缓存键 = %v，期望会话 ID %s", body["prompt_cache_key"], conversationID)
+		}
+		delete(body, "prompt_cache_key")
+	}
+	return body
 }

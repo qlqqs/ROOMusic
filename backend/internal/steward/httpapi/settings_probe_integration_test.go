@@ -119,8 +119,11 @@ func TestPostgreSQLStewardHTTPSettingsProtocolOverridePersistsAndControlsWire(t 
 					t.Errorf("覆盖协议未控制请求路径：%s %s，期望 POST %s", r.Method, r.URL.Path, wantPath)
 				}
 				var body struct {
-					Model    string `json:"model"`
-					System   string `json:"system"`
+					Model  string `json:"model"`
+					System []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"system"`
 					Messages []struct {
 						Content []struct {
 							Type string `json:"type"`
@@ -130,7 +133,8 @@ func TestPostgreSQLStewardHTTPSettingsProtocolOverridePersistsAndControlsWire(t 
 				}
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					t.Errorf("请求不是 Messages 格式：%v", err)
-				} else if body.Model != "override-model" || body.System == "" || len(body.Messages) != 1 || len(body.Messages[0].Content) != 1 || body.Messages[0].Content[0].Type != "text" || body.Messages[0].Content[0].Text != "synthetic-message-body" {
+				} else if body.Model != "override-model" || len(body.System) != 1 || body.System[0].Type != "text" || body.System[0].Text == "" ||
+					len(body.Messages) != 1 || len(body.Messages[0].Content) != 1 || body.Messages[0].Content[0].Type != "text" || body.Messages[0].Content[0].Text != "synthetic-message-body" {
 					t.Errorf("Messages 请求内容错误：%+v", body)
 				}
 				_, _ = io.WriteString(w, apiModelResponse("messages", 3, false))

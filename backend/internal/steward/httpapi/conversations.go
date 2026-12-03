@@ -139,7 +139,10 @@ type messageResponse struct {
 	// InputTokens 是输入 token 用量，未知时为 null。
 	InputTokens *int64 `json:"input_tokens"`
 	// OutputTokens 是输出 token 用量，未知时为 null。
-	OutputTokens *int64 `json:"output_tokens"`
+	OutputTokens      *int64 `json:"output_tokens"`
+	CachedInputTokens *int64 `json:"cached_input_tokens"`
+	CacheWriteTokens  *int64 `json:"cache_write_tokens"`
+	ReasoningTokens   *int64 `json:"reasoning_tokens"`
 	// CreatedAt 是创建时间。
 	CreatedAt time.Time `json:"created_at"`
 	// ToolCalls 是消息关联的持久化工具调用。
@@ -191,6 +194,7 @@ func messageView(message runtime.Message, runner *runtime.Runner) (messageRespon
 	}
 	result := messageResponse{ID: message.ID, Sequence: message.Sequence, Role: message.Role, Context: message.Context,
 		InputTokens: message.InputTokens, OutputTokens: message.OutputTokens, CreatedAt: message.CreatedAt,
+		CachedInputTokens: message.CachedInputTokens, CacheWriteTokens: message.CacheWriteTokens, ReasoningTokens: message.ReasoningTokens,
 		Content: []visibleBlock{}, ToolCalls: []toolCallResponse{}, Searches: []provider.Search{}, Citations: provider.CleanCitations(content.Citations)}
 	for _, search := range content.Searches {
 		search.Results = provider.CleanCitations(search.Results)

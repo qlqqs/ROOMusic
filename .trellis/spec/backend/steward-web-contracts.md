@@ -68,7 +68,7 @@ SearXNG 地址使用模型端点的 URL 校验规则；仅本次 PUT 提交了 s
   `ForceTool` 非空时两种协议都不附加搜索工具。C7 继续只发独立的 submit_review 请求，不读取主会话或 provider_blocks。
 - 模型设置的 `reasoning_effort` 分别映射到 Responses 的 `reasoning.effort`、Chat Completions 的 `reasoning_effort` 和 Messages 的 `output_config.effort`。Messages 普通调用同时带 `thinking: {"type":"adaptive"}`。强制工具时只传 effort；端点拒绝强制选择时改用 `tool_choice: {"type":"auto"}` 并在系统提示末尾写明必须调用原工具。OpenAI 两协议拒绝强制选择时使用字符串 `"auto"` 和同一提示。审查仍校验唯一的 `submit_review` 调用。
 - `MaxOutputTokens=0` 时 OpenAI 两协议省略输出字段。Messages 从 128000 起，在端点指明输出上限过高时，优先采用错误里的模型上限重试一次；未给出可解析上限时依次尝试 64000、32000、8192。显式余量更小时取小值。协商过的上限、强制工具降级及明确拒绝的思考参数按基础地址、模型和协议在进程内复用。HTTP 或首个流事件拒绝参数可重发；已经交付的流事件不重放。
-- Responses 请求为 `POST {base}/responses`，`stream:true`、`store:false`、`input`、可选 instructions/max_output_tokens；
+- Responses 请求为 `POST {base}/responses`，`stream:true`、`store:false`、`input`、可选 instructions/max_output_tokens，主对话请求带 `prompt_cache_key`（会话 ID，见运行时合同第 6 节提示缓存）；
   include 含 reasoning.encrypted_content，搜索时另含 web_search_call.action.sources。
   不发送 max_tool_calls：[OpenAI 官方请求文档](https://developers.openai.com/api/reference/resources/responses/methods/create)有这个参数，
   但 2026-11-20 实测 Codex 类上游以 "Unsupported parameter: max_tool_calls" 拒绝整个请求；搜索次数只受单次运行的步数与 token 上限约束。
@@ -81,7 +81,7 @@ SearXNG 地址使用模型端点的 URL 校验规则；仅本次 PUT 提交了 s
   response.completed 归为正常或工具调用；response.incomplete 的 max_output_tokens 归为输出上限，其他原因保留 other；
   response.failed 与顶层 error 按现有错误类别返回，rate_limit_exceeded 归为 rate_limit。
   未结束的输出项不能被 completed 冒充成功；达到 token 上限的非法参数调用不执行、不重放。
-  usage.input_tokens/output_tokens 是最终累计值，不另加 cached/reasoning 明细。
+  usage.input_tokens/output_tokens 是最终累计值；input_tokens_details.cached_tokens 与 output_tokens_details.reasoning_tokens 另记为缓存读取与推理输出，是总数的一部分，不另加。
 - Messages 请求附加 `{"type":"web_search_20250305","name":"web_search","max_uses":5}`，不启用代码执行或动态过滤。
   server_tool_use.input 从 input_json_delta 还原；web_search_tool_result 用 tool_use_id 关联查询词，
   citations_delta.citation 追加到原文本块 citations；encrypted_content/encrypted_index 及未知原字段保留。

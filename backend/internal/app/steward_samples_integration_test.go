@@ -119,7 +119,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			io.WriteString(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"合成联网回答\"}\n\n")
 			io.WriteString(w, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"web_search_call\",\"id\":\"sample-search\",\"status\":\"completed\",\"action\":{\"type\":\"search\",\"query\":\"合成音乐查询\",\"sources\":[{\"url\":\"https://example.org/music\",\"title\":\"合成来源\"}]}}}\n\n")
 			io.WriteString(w, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"合成联网回答\",\"annotations\":[{\"type\":\"url_citation\",\"url\":\"https://example.org/music\",\"title\":\"合成来源\"}]}]}}\n\n")
-			io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n")
+			io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":30,\"output_tokens\":8,\"input_tokens_details\":{\"cached_tokens\":19},\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n")
 		case 1:
 			w.WriteHeader(400)
 			_, _ = io.WriteString(w, `{"error":{"message":"model does not support tools"}}`)
@@ -224,7 +224,11 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	// 详情接口从当前注册表补齐历史接口调用的用途与敏感标记。
 	apiCall := provider.ToolCall{ID: "sample-api-call", Name: "api_get_instance_settings", Arguments: json.RawMessage(`{}`)}
 	apiMessage, _ := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockToolCall, ToolCall: &apiCall}}})
-	stored, err := store.AppendMessage(ctx, users["admin"], c.ID, runtime.MessageInput{Role: "assistant", Content: apiMessage, ToolCalls: []runtime.ToolCallInput{{Name: apiCall.Name, Input: apiCall.Arguments, Untrusted: true}}})
+	inputTokens, outputTokens, cachedTokens, cacheWriteTokens := int64(11), int64(3), int64(5), int64(4)
+	stored, err := store.AppendMessage(ctx, users["admin"], c.ID, runtime.MessageInput{
+		Role: "assistant", Content: apiMessage, ToolCalls: []runtime.ToolCallInput{{Name: apiCall.Name, Input: apiCall.Arguments, Untrusted: true}},
+		InputTokens: &inputTokens, OutputTokens: &outputTokens, CachedInputTokens: &cachedTokens, CacheWriteTokens: &cacheWriteTokens,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

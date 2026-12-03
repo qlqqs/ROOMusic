@@ -357,7 +357,7 @@ func (model *Model) UnmarshalJSON(data []byte) error {
 
 // 单独验证参数；探测绕过兼容重试，避免把去掉参数后的成功当作支持。
 func (a *adapter) probeEffort(ctx context.Context, model string) error {
-	stream, err := a.openStream(SingleAttempt(ctx), Request{Model: model, ReasoningEffort: "medium", MaxOutputTokens: 16,
+	stream, err := a.openStream(SingleAttempt(ctx), Request{Model: model, ReasoningEffort: "medium", MaxOutputTokens: 16, noCacheControl: true,
 		Messages: []Message{{Role: RoleUser, Content: []ContentBlock{{Type: BlockText, Text: "回复 OK"}}}}})
 	if err != nil {
 		return err

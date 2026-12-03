@@ -23,7 +23,7 @@ const (
 var probeRedPNG []byte
 
 func (a *adapter) probeVision(ctx context.Context, model string) VisionSupport {
-	req := Request{Model: model, MaxOutputTokens: 32, Messages: []Message{{Role: RoleUser, Content: []ContentBlock{
+	req := Request{Model: model, MaxOutputTokens: 32, noCacheControl: true, Messages: []Message{{Role: RoleUser, Content: []ContentBlock{
 		{Type: BlockText, Text: "这张纯色图片是什么颜色？请从红、绿、蓝、黑、白中选择，只回答一个词。"},
 		{Type: BlockImage, Image: &Image{MediaType: "image/png", Data: probeRedPNG}},
 	}}}}

@@ -145,7 +145,7 @@ func (h *Handlers) ProbeCurationModel(ctx context.Context, actor, model string, 
 		return provider.Usage{}, backgroundOutboundFailure(err)
 	}
 	defer closeClient()
-	support, u, err := provider.ProbeModel(provider.SingleAttempt(ctx), p, settings.Model, tools)
+	support, u, err := provider.ProbeModel(provider.WithStrictSchemaLogger(provider.SingleAttempt(ctx), h.logger), p, settings.Model, tools)
 	if err == nil && support != provider.ToolSupportSupported {
 		err = &provider.Error{Class: "empty_reply", Message: "模型没有给出预期的测试回复"}
 	}
@@ -160,7 +160,7 @@ func (h *Handlers) EstimateCuration(ctx context.Context, r *runtime.Runner, p Ba
 	return r.EstimateBackground(ctx, runtime.RunParams{Caller: tool.Caller{User: user, Source: tool.SourceCuration, Mode: "steward"},
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		Model: settings.Model, Protocol: provider.Protocol(settings.Protocol), Endpoint: settings.Endpoint, DisplayName: settings.DisplayName,
-		Selection: p.Selection, SystemSuffix: p.SystemSuffix, RequestBudget: p.RequestBudget, Text: p.Text})
+		ConversationID: p.ConversationID, Selection: p.Selection, SystemSuffix: p.SystemSuffix, RequestBudget: p.RequestBudget, Text: p.Text})
 }
 
 // BackgroundAvailability 检查开启者与有效模型配置，不发起模型请求。

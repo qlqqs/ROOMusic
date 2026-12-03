@@ -7,6 +7,8 @@
     "last_run_finished_at": "2026-01-01T00:00:19Z",
     "messages": [
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -18,12 +20,15 @@
         "id": "00000000-0000-4000-8000-000000000002",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 1,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -35,12 +40,15 @@
         "id": "00000000-0000-4000-8000-000000000003",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 2,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -52,12 +60,15 @@
         "id": "00000000-0000-4000-8000-000000000004",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 3,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -69,12 +80,15 @@
         "id": "00000000-0000-4000-8000-000000000005",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 4,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -86,12 +100,15 @@
         "id": "00000000-0000-4000-8000-000000000006",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 5,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -103,12 +120,15 @@
         "id": "00000000-0000-4000-8000-000000000007",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 6,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -120,12 +140,15 @@
         "id": "00000000-0000-4000-8000-000000000008",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 7,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -137,12 +160,15 @@
         "id": "00000000-0000-4000-8000-000000000009",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 8,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -154,12 +180,15 @@
         "id": "00000000-0000-4000-8000-000000000010",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 9,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -171,12 +200,15 @@
         "id": "00000000-0000-4000-8000-000000000011",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 10,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -188,12 +220,15 @@
         "id": "00000000-0000-4000-8000-000000000012",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 11,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -205,12 +240,15 @@
         "id": "00000000-0000-4000-8000-000000000013",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 12,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -222,12 +260,15 @@
         "id": "00000000-0000-4000-8000-000000000014",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 13,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -239,12 +280,15 @@
         "id": "00000000-0000-4000-8000-000000000015",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 14,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -256,12 +300,15 @@
         "id": "00000000-0000-4000-8000-000000000016",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 15,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -273,12 +320,15 @@
         "id": "00000000-0000-4000-8000-000000000017",
         "input_tokens": 200001,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 16,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -290,12 +340,15 @@
         "id": "00000000-0000-4000-8000-000000000018",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "user",
         "searches": [],
         "sequence": 17,
         "tool_calls": []
       },
       {
+        "cache_write_tokens": null,
+        "cached_input_tokens": null,
         "citations": [],
         "content": [
           {
@@ -307,6 +360,7 @@
         "id": "00000000-0000-4000-8000-000000000019",
         "input_tokens": null,
         "output_tokens": null,
+        "reasoning_tokens": null,
         "role": "assistant",
         "searches": [],
         "sequence": 18,

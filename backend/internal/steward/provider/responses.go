@@ -46,6 +46,9 @@ func responsesRequest(request Request) (map[string]any, error) {
 	}
 	// 本地保存会话历史；加密推理项随历史回传，不依赖上游保存的 response_id。
 	body := map[string]any{"model": request.Model, "input": input, "stream": true, "store": false}
+	if request.PromptCacheKey != "" && !request.noCacheKey {
+		body["prompt_cache_key"] = request.PromptCacheKey
+	}
 	include := []string{"reasoning.encrypted_content"}
 	if request.System != "" {
 		body["instructions"] = request.System
@@ -98,6 +101,14 @@ type responsesParser struct {
 	incompleteArguments error
 }
 
+type inputTokenDetails struct {
+	Cached *int64 `json:"cached_tokens"`
+}
+
+type outputTokenDetails struct {
+	Reasoning *int64 `json:"reasoning_tokens"`
+}
+
 func (p *responsesParser) parse(event *sseEvent) ([]Event, bool, error) {
 	var frame struct {
 		Type        string          `json:"type"`
@@ -105,8 +116,13 @@ func (p *responsesParser) parse(event *sseEvent) ([]Event, bool, error) {
 		OutputIndex int             `json:"output_index"`
 		Item        json.RawMessage `json:"item"`
 		Response    struct {
-			Status            string          `json:"status"`
-			Usage             *Usage          `json:"usage"`
+			Status string `json:"status"`
+			Usage  *struct {
+				Input         *int64             `json:"input_tokens"`
+				Output        *int64             `json:"output_tokens"`
+				InputDetails  inputTokenDetails  `json:"input_tokens_details"`
+				OutputDetails outputTokenDetails `json:"output_tokens_details"`
+			} `json:"usage"`
 			Error             json.RawMessage `json:"error"`
 			IncompleteDetails struct {
 				Reason string `json:"reason"`
@@ -175,8 +191,9 @@ func (p *responsesParser) parse(event *sseEvent) ([]Event, bool, error) {
 			return nil, false, p.incompleteArguments
 		}
 		var events []Event
-		if frame.Response.Usage != nil {
-			events = append(events, Event{Type: EventUsage, Usage: frame.Response.Usage})
+		if u := frame.Response.Usage; u != nil {
+			events = append(events, Event{Type: EventUsage, Usage: &Usage{InputTokens: u.Input, OutputTokens: u.Output,
+				CachedInputTokens: u.InputDetails.Cached, ReasoningTokens: u.OutputDetails.Reasoning}})
 		}
 		events = append(events, Event{Type: EventDone, Finish: &finish, ProviderBlocks: orderedBlocks(ProtocolResponses, p.blocks)})
 		return events, true, nil

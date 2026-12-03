@@ -7,24 +7,26 @@ import (
 )
 
 type messagesWire struct {
-	Role    Role              `json:"role"`
-	Content []json.RawMessage `json:"content"`
+	Role    Role  `json:"role"`
+	Content []any `json:"content"`
 }
 
-func messagesRequest(request Request) (map[string]any, error) {
+func messagesRequest(request Request) (map[string]any, bool, error) {
 	messages := make([]messagesWire, 0, len(request.Messages))
 	for _, message := range request.Messages {
 		if err := validateMessage(message); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		role := message.Role
 		if role == RoleTool {
 			role = RoleUser
 		}
-		content := make([]json.RawMessage, 0, len(message.Content))
+		content := make([]any, 0, len(message.Content))
 		blocks := message.Content
 		if raw := protocolBlocks(message, ProtocolMessages); len(raw) > 0 {
-			content = raw
+			for _, block := range raw {
+				content = append(content, block)
+			}
 			blocks = nil
 		}
 		for _, block := range blocks {
@@ -38,10 +40,10 @@ func messagesRequest(request Request) (map[string]any, error) {
 				call := block.ToolCall
 				args, err := normalizedArguments(string(call.Arguments))
 				if err != nil {
-					return nil, err
+					return nil, false, err
 				}
 				if len(args) == 0 || args[0] != '{' {
-					return nil, failure(ErrorOther, 0, "Messages 工具参数必须是 JSON 对象", "")
+					return nil, false, failure(ErrorOther, 0, "Messages 工具参数必须是 JSON 对象", "")
 				}
 				wire = map[string]any{"type": "tool_use", "id": call.ID, "name": call.Name, "input": args}
 			case BlockToolResult:
@@ -62,11 +64,7 @@ func messagesRequest(request Request) (map[string]any, error) {
 				content = append(content, block.Opaque.Data)
 				continue
 			}
-			raw, err := json.Marshal(wire)
-			if err != nil {
-				return nil, failure(ErrorOther, 0, "无法编码 Messages 内容块", "")
-			}
-			content = append(content, raw)
+			content = append(content, wire)
 		}
 		if len(content) == 0 {
 			continue
@@ -84,18 +82,25 @@ func messagesRequest(request Request) (map[string]any, error) {
 		if messages[i].Role != RoleUser {
 			continue
 		}
-		var results, rest []json.RawMessage
-		for _, raw := range messages[i].Content {
-			var block struct {
-				Type string `json:"type"`
+		var results, rest []any
+		for _, block := range messages[i].Content {
+			var kind string
+			switch b := block.(type) {
+			case map[string]any:
+				kind, _ = b["type"].(string)
+			case json.RawMessage:
+				var header struct {
+					Type string `json:"type"`
+				}
+				if json.Unmarshal(b, &header) != nil {
+					return nil, false, invalidMessage()
+				}
+				kind = header.Type
 			}
-			if json.Unmarshal(raw, &block) != nil {
-				return nil, invalidMessage()
-			}
-			if block.Type == "tool_result" {
-				results = append(results, raw)
+			if kind == "tool_result" {
+				results = append(results, block)
 			} else {
-				rest = append(rest, raw)
+				rest = append(rest, block)
 			}
 		}
 		messages[i].Content = append(results, rest...)
@@ -112,6 +117,26 @@ func messagesRequest(request Request) (map[string]any, error) {
 	}
 	if request.System != "" {
 		body["system"] = request.System
+	}
+	marked := false
+	if !request.noCacheControl {
+		control := map[string]string{"type": "ephemeral"}
+		if request.System != "" {
+			body["system"] = []map[string]any{{"type": "text", "text": request.System, "cache_control": control}}
+			marked = true
+		}
+		// 只有带会话缓存键的请求会复用历史，一次性请求可省去消息缓存的写入费用。
+		if request.PromptCacheKey != "" && len(messages) > 0 {
+			blocks := messages[len(messages)-1].Content
+			for i := len(blocks) - 1; i >= 0; i-- {
+				// 本地编码的文本、图片和工具块是 map，原样回传的块始终是 RawMessage。
+				if block, ok := blocks[i].(map[string]any); ok {
+					block["cache_control"] = control
+					marked = true
+					break
+				}
+			}
+		}
 	}
 	tools := make([]any, 0, len(request.Tools)+1)
 	for _, definition := range request.Tools {
@@ -137,7 +162,7 @@ func messagesRequest(request Request) (map[string]any, error) {
 	if request.ForceTool != "" {
 		body["tool_choice"] = map[string]any{"type": "tool", "name": request.ForceTool, "disable_parallel_tool_use": true}
 	}
-	return body, nil
+	return body, marked, nil
 }
 
 type messageBlock struct {
@@ -469,7 +494,7 @@ func (p *messagesParser) updateUsage(usage *messagesUsage) []Event {
 	if usage.CacheRead != nil {
 		p.usage.CacheRead = usage.CacheRead
 	}
-	snapshot := &Usage{OutputTokens: p.usage.Output}
+	snapshot := &Usage{OutputTokens: p.usage.Output, CachedInputTokens: p.usage.CacheRead, CacheWriteTokens: p.usage.CacheCreation}
 	if p.usage.Input != nil {
 		total := *p.usage.Input
 		if p.usage.CacheCreation != nil {

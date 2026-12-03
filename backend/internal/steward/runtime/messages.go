@@ -28,7 +28,10 @@ type Message struct {
 	// InputTokens 为 nil 表示输入用量未知，不估算。
 	InputTokens *int64
 	// OutputTokens 为 nil 表示输出用量未知，不估算。
-	OutputTokens *int64
+	OutputTokens      *int64
+	CachedInputTokens *int64
+	CacheWriteTokens  *int64
+	ReasoningTokens   *int64
 	// CreatedAt 是落库时间。
 	CreatedAt time.Time
 	// ToolCalls 是本条消息关联的工具调用，按消息内调用位置排序。
@@ -47,7 +50,10 @@ type MessageInput struct {
 	// InputTokens 为 nil 表示输入用量未知。
 	InputTokens *int64
 	// OutputTokens 为 nil 表示输出用量未知。
-	OutputTokens *int64
+	OutputTokens      *int64
+	CachedInputTokens *int64
+	CacheWriteTokens  *int64
+	ReasoningTokens   *int64
 	// ToolCalls 随消息在同一事务中以 running 状态创建。
 	ToolCalls []ToolCallInput
 }
@@ -142,12 +148,14 @@ func appendMessage(ctx context.Context, tx *sql.Tx, userID, conversationID strin
 	}
 	// 锁行与分配序号分成两条语句，使 READ COMMITTED 能看到前一个持锁事务的消息。
 	message, err := scanMessage(tx.QueryRowContext(ctx, `INSERT INTO steward_messages
- (id,conversation_id,sequence,role,content,input_tokens,output_tokens,created_at,context,provider_blocks)
- SELECT $3::uuid,c.id,COALESCE(MAX(m.sequence),0)+1,$4,$5::json,$6,$7,clock_timestamp(),$8::jsonb,$9::jsonb
+ (id,conversation_id,sequence,role,content,input_tokens,output_tokens,created_at,context,provider_blocks,cached_input_tokens,cache_write_tokens,reasoning_tokens)
+ SELECT $3::uuid,c.id,COALESCE(MAX(m.sequence),0)+1,$4,$5::json,$6,$7,clock_timestamp(),$8::jsonb,$9::jsonb,$10,$11,$12
  FROM steward_conversations c LEFT JOIN steward_messages m ON m.conversation_id=c.id
  WHERE c.user_id=$1::uuid AND c.id=$2::uuid GROUP BY c.id
- RETURNING id::text,conversation_id::text,sequence,role,content::text,input_tokens,output_tokens,created_at,context::text,provider_blocks::text`,
-		userID, conversationID, uuid.New(), input.Role, input.Content, input.InputTokens, input.OutputTokens, []byte(normalizedContext), []byte(input.ProviderBlocks)))
+ RETURNING id::text,conversation_id::text,sequence,role,content::text,input_tokens,output_tokens,created_at,context::text,provider_blocks::text,
+ cached_input_tokens,cache_write_tokens,reasoning_tokens`,
+		userID, conversationID, uuid.New(), input.Role, input.Content, input.InputTokens, input.OutputTokens, []byte(normalizedContext), []byte(input.ProviderBlocks),
+		input.CachedInputTokens, input.CacheWriteTokens, input.ReasoningTokens))
 	if err != nil {
 		return Message{}, storeError("追加管家消息", err)
 	}
@@ -211,7 +219,7 @@ func finishToolCall(ctx context.Context, tx *sql.Tx, userID, conversationID, cal
 
 func readMessages(ctx context.Context, tx *sql.Tx, userID, conversationID string) ([]Message, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT m.id::text,m.conversation_id::text,m.sequence,m.role,m.content::text,
- m.input_tokens,m.output_tokens,m.created_at,m.context::text,m.provider_blocks::text FROM steward_messages m
+ m.input_tokens,m.output_tokens,m.created_at,m.context::text,m.provider_blocks::text,m.cached_input_tokens,m.cache_write_tokens,m.reasoning_tokens FROM steward_messages m
  JOIN steward_conversations c ON c.id=m.conversation_id
  WHERE c.user_id=$1::uuid AND c.id=$2::uuid ORDER BY m.sequence`, userID, conversationID)
 	if err != nil {
@@ -262,7 +270,8 @@ func readToolCalls(ctx context.Context, tx *sql.Tx, userID, conversationID strin
 func scanMessage(row scanner) (Message, error) {
 	message := Message{ToolCalls: []ToolCall{}}
 	err := row.Scan(&message.ID, &message.ConversationID, &message.Sequence, &message.Role,
-		(*[]byte)(&message.Content), &message.InputTokens, &message.OutputTokens, &message.CreatedAt, (*[]byte)(&message.Context), (*[]byte)(&message.ProviderBlocks))
+		(*[]byte)(&message.Content), &message.InputTokens, &message.OutputTokens, &message.CreatedAt, (*[]byte)(&message.Context), (*[]byte)(&message.ProviderBlocks),
+		&message.CachedInputTokens, &message.CacheWriteTokens, &message.ReasoningTokens)
 	message.CreatedAt = message.CreatedAt.UTC()
 	return message, err
 }

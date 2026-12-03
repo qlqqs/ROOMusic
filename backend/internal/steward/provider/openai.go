@@ -74,12 +74,18 @@ func (a *adapter) openAIRequest(request Request) (map[string]any, error) {
 		messages = append(messages, wire)
 	}
 	body := map[string]any{"model": request.Model, "messages": messages, "stream": true, "stream_options": map[string]bool{"include_usage": true}}
+	if request.PromptCacheKey != "" && !request.noCacheKey {
+		body["prompt_cache_key"] = request.PromptCacheKey
+	}
 	if request.ReasoningEffort != "" {
 		body["reasoning_effort"] = request.ReasoningEffort
 	}
 	if request.MaxOutputTokens > 0 {
 		field := "max_tokens"
-		u, _ := parseEndpoint(a.endpoint)
+		u, err := parseEndpoint(a.endpoint)
+		if err != nil {
+			return nil, err
+		}
 		if p := matchPreset(u); p != nil && p.name == "OpenAI" {
 			field = "max_completion_tokens"
 		}
@@ -184,8 +190,10 @@ func (p *openAIParser) parse(event *sseEvent) ([]Event, bool, error) {
 			FinishReason *string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage *struct {
-			Prompt     *int64 `json:"prompt_tokens"`
-			Completion *int64 `json:"completion_tokens"`
+			Prompt            *int64             `json:"prompt_tokens"`
+			Completion        *int64             `json:"completion_tokens"`
+			PromptDetails     inputTokenDetails  `json:"prompt_tokens_details"`
+			CompletionDetails outputTokenDetails `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal([]byte(event.data), &chunk) != nil || chunk.Choices == nil {
@@ -227,7 +235,8 @@ func (p *openAIParser) parse(event *sseEvent) ([]Event, bool, error) {
 		if len(chunk.Choices) == 0 && (chunk.Usage.Completion == nil || *chunk.Usage.Completion == 0) {
 			event.opening = true
 		}
-		events = append(events, Event{Type: EventUsage, Usage: &Usage{InputTokens: chunk.Usage.Prompt, OutputTokens: chunk.Usage.Completion}})
+		events = append(events, Event{Type: EventUsage, Usage: &Usage{InputTokens: chunk.Usage.Prompt, OutputTokens: chunk.Usage.Completion,
+			CachedInputTokens: chunk.Usage.PromptDetails.Cached, ReasoningTokens: chunk.Usage.CompletionDetails.Reasoning}})
 	}
 	return events, false, nil
 }

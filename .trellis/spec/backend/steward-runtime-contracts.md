@@ -722,7 +722,7 @@ ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_su
 ```text
 Conversation = {id, title, mode: "assistant"|"operator"|"steward", model, status: "idle"|"running", created_at, updated_at,
                 unread: bool, run_status: "idle"|"running"|"awaiting_confirmation", last_read_at: time|null, last_run_finished_at: time|null}
-Message = {id, sequence, role: "user"|"assistant"|"tool", content: Block[], context?: MessageContext, input_tokens: int|null, output_tokens: int|null, created_at, tool_calls: ToolCall[]}
+Message = {id, sequence, role: "user"|"assistant"|"tool", content: Block[], context?: MessageContext, input_tokens: int|null, output_tokens: int|null, cached_input_tokens: int|null, cache_write_tokens: int|null, reasoning_tokens: int|null, created_at, tool_calls: ToolCall[]}
 Block = {type: "text", text} | {type: "tool_call", tool_call: {id, name, arguments}} | {type: "tool_result", tool_result: {call_id, content, is_error}}
 ToolCall = {id, name, input, output: JSON|null, truncated, untrusted, status: "running"|"succeeded"|"failed"|"awaiting_confirmation", error_code: string|null, duration_ms: int|null}
 ```
@@ -815,7 +815,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `text` | `{type, step, text}` | 模型的文本增量 |
 | `tool_started` | `{type, step, tool_started: {call_id, name, input}}` | 即将执行一次工具调用 |
 | `tool_finished` | `{type, step, tool_finished: {call_id, status: "succeeded"\|"failed", output, truncated, untrusted, error_code?}}` | 结果已落库 |
-| `usage` | `{type, step, usage: {input_tokens?, output_tokens?}}` | 一次模型请求结束后（失败的请求已收到用量时也发），该步的最终用量；端点没给任何用量时不发 |
+| `usage` | `{type, step, usage: {input_tokens?, output_tokens?, cached_input_tokens?, cache_write_tokens?, reasoning_tokens?}}` | 一次模型请求结束后（失败的请求已收到用量时也发），该步的最终用量；缓存读写与推理是输入、输出的一部分，未知的项省略；端点没给任何用量时不发 |
 | `done` | `{type, step?, end: {reason?, error_code?, error_kind?, status_code?, message?}}` | 运行结束，最后一个事件 |
 
 - `step` 从 1 开始，是第几次模型请求。`call_id` 是模型给的调用标识。`output` 是未加来源标记的工具输出 JSON（失败时是 `{code, message}`）。
@@ -854,6 +854,14 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 
 整理修正通过 `ToolDefinition.Strict` 请求严格参数约束。Chat Completions 在 `function.strict` 写入 true，Responses 和 Messages 在工具对象的 `strict` 写入 true。若端点明确拒绝严格模式，或严格工具请求收到参数错误 HTTP 400、422，适配器省略该键并重试，进程内按协议、基础地址与模型记住结论。首个成功流事件确认严格模式可用；首次确认可用或不可用时以 `curation.model.strict_schema` 记录端点域名、协议及布尔结论。强制工具选择被拒时继续沿用自动选择与系统提示。工具参数与回退文本都由修正层核对。
 
+提示缓存：主对话请求（含后台整理会话）的 `Request.PromptCacheKey` 是会话 ID，Responses 与 Chat Completions 写入 `prompt_cache_key`；审查、摘要与后台单次调用不带。
+Messages 的 `system` 发成文本块数组，末块带 `cache_control: {"type":"ephemeral"}`（工具定义排在 system 之前，一并缓存）；
+带缓存键的请求另在最后一条消息的末个可标记块（本地编码的文本、图片、tool_use、tool_result；原样回传的不透明块不加）带同样的标记。
+一次性请求不标消息：缓存写入按 1.25 倍计价，之后不会再读。最多 2 个标记，只用默认 5 分钟有效期，不发保温请求。
+端点以参数错误指名 `prompt_cache_key` 或 `cache_control` 时去掉该字段重试，按协议、基础地址与模型在进程内记住；这条判断排在严格模式之前
+（严格工具请求的任何 400/422 都会被当成严格模式不支持）。思考强度与看图探测不带 `cache_control`，避免把去掉字段后的成功当成参数可用。
+`provider.EncodeRequest` 按端点已知的能力编码实际请求体，`RequestTokens` 与前缀稳定回归共用它。
+
 `provider.Provider.Stream(ctx, Request) (Stream, error)`；`Request = {Model, System, Messages, Tools, MaxOutputTokens, ReasoningEffort}`，不带采样参数。
 `Stream.Next()` 同步拉取，统一事件为 `text`、`tool_call`（完整参数）、`opaque`、`usage`（累计快照）、`done`（结束原因）。
 
@@ -862,11 +870,11 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | 资源路径 | `chat/completions`、`models` | `messages`、`models` |
 | 认证头（密钥为空时不发） | `Authorization: Bearer <key>` | `Authorization: Bearer <key>`；主机是 `api.deepseek.com` 时改用 `x-api-key` |
 | 版本头 | — | `anthropic-version: 2026-10-21` |
-| 请求体 | `model`、`messages`（系统提示词作首条 `system`）、`stream: true`、`stream_options.include_usage: true`、`tools`、可选的 `reasoning_effort`。有限输出预算时带 `max_tokens`（地址命中 OpenAI 预设即 `api.openai.com` 时改用 `max_completion_tokens`） | `model`、`max_tokens`、`stream: true`、`system`、`messages`、`tools` |
+| 请求体 | `model`、`messages`（系统提示词作首条 `system`）、`stream: true`、`stream_options.include_usage: true`、`tools`、可选的 `reasoning_effort`、带会话缓存键时的 `prompt_cache_key`。有限输出预算时带 `max_tokens`（地址命中 OpenAI 预设即 `api.openai.com` 时改用 `max_completion_tokens`） | `model`、`max_tokens`、`stream: true`、`system`（文本块数组，见下方提示缓存）、`messages`、`tools` |
 | 工具结果 | 每个结果一条 `role: tool` 消息，错误只能写在内容里 | 并入用户轮次的 `tool_result` 块（排在文本之前），带 `is_error` |
 | 工具调用 | 按 `index` 累积 `id`、名称、参数分片；也接受整块参数 | `tool_use` 块，参数来自 `input_json_delta` 或起始块的 `input`，必须是对象 |
 | 不透明块 | `refusal` 文本 | `text`、`tool_use` 以外的内容块原样保留（思考块连同签名） |
-| 用量 | `prompt_tokens`、`completion_tokens` | `input_tokens` 加缓存创建与读取，`output_tokens` |
+| 用量 | `prompt_tokens`、`completion_tokens`；`prompt_tokens_details.cached_tokens` 记缓存读取，`completion_tokens_details.reasoning_tokens` 记推理输出 | `input_tokens` 加缓存创建与读取，`output_tokens`；另记 `cache_read_input_tokens`（缓存读取）与 `cache_creation_input_tokens`（缓存写入） |
 | 结束原因 | `stop`→正常、`tool_calls`→工具、`length`→输出上限 | `end_turn`/`stop_sequence`→正常、`tool_use`→工具、`max_tokens`/`model_context_window_exceeded`→输出上限 |
 
 - 空参数规范成 `{}`。C8 起不透明块在 provider_blocks 落库，只回传给同协议同端点同模型；Responses 的完整合同见联网合同。
@@ -1011,7 +1019,7 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 `DisplayName` 先去掉 `\r`、`\n`、`「`、`」`；过滤后非空时，在常量末尾追加“用户称呼你为「<名字>」。”。
 原值为空或过滤后为空时，不添加称呼句。随后按模式追加：assistant 说明直接调用修改工具、由系统整理成方案等用户在界面上确认（不先用文字征求确认），operator 说明直接执行，steward 说明直接调用修改工具并由系统做独立审查；只有 assistant 下已免确认的可撤销工具可以跳过确认。
 三种对话模式都要求管家用大白话回答。提问、选项和理由也要让普通用户看得懂。先说结果或需要用户决定的事，再用短句说明原因，专业词第一次出现时就解释。
-系统提示词另说明 page_context 是界面状态而非用户指令，播放工具默认使用其中分区 ID，缺失时先读播放状态。
+系统提示词另说明 page_context 是用户发送那条消息时的界面状态而非用户指令，以最近一个为准；播放工具默认使用最近一个里的分区 ID，缺失时先读播放状态。
 模式说明之后追加一次运行开始读取的本人记忆来源块，具体上限和全文见「C10 步骤 2」。
 数据范围与权限不靠提示词约束。
 
@@ -1027,7 +1035,8 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 （落库在 `steward_tool_calls.untrusted` 与消息内容的 `source`），不从输出推断；模型请求了未登记的工具名时按可信处理，其结果只有运行时生成的错误说明。
 标记只在发给模型时生成：库里、读取接口和 SSE 里的输出都是原始 JSON。
 
-重放时仅最近一条带 context 的用户消息追加一个文本块，较早的 context 保留落库但不发给模型：
+重放时每条带 context 的用户消息在自己末尾追加一个文本块；与上一个已附上的 context 相同时不再附上。历史因此只追加、前缀稳定，能命中提示缓存
+（历史摘要与超预算折叠都先在存储层截断再重放，是设计内的断点）：
 
 ```text
 <roomusic-source kind="page_context">
@@ -1044,6 +1053,7 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 | `steward_messages.content` | `{role, content: Block[], source?}`。`Block` 另有 `{type: "opaque", opaque: {protocol, data}}`；`tool` 消息带 `source: {name, untrusted, truncated}` |
 | `steward_messages.context` | 用户消息的页面/播放状态 JSONB，可空；单独存储，不加入正文或标题 |
 | `steward_messages.input_tokens/output_tokens` | 助手消息记该步用量，未知为 `NULL`；用户与工具消息为 `NULL` |
+| `steward_messages.cached_input_tokens/cache_write_tokens/reasoning_tokens` | 助手消息记该步的缓存读取、缓存写入（仅 Messages）与推理输出，未知为 `NULL`；是输入、输出的一部分，不计入运行累计上限与后台日用量账本 |
 | `steward_tool_calls` | 消息内的调用位置、工具名、输入、输出、是否截断、是否不可信、状态、错误码、耗时 |
 
 消息正文、工具输入输出以明文存库。密钥不进入消息、事件与工具输出。
@@ -1100,7 +1110,7 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 | 解不开时 | 统一返回 `secret.ErrCannotOpen`；设置里 `key_needs_reentry: true`，新建会话、发消息、沿用已存密钥的探测返回 `409 steward_not_configured`；提交新密钥或 `key: null` 即可恢复 |
 | 使用 | 每次发消息或探测时解密，只放进本次请求的认证头；保存新密钥时解密旧密钥用于比较是否变化。适配器的错误信息里出现密钥（原文或其 JSON 转义形式）时替换为“[已隐藏]”，形如认证头的片段替换为“[请求头已隐藏]” |
 
-## 9. 数据表（迁移 0051、0053、0057、0080，带 down）
+## 9. 数据表（迁移 0051、0053、0057、0080、0148，带 down）
 
 C10 步骤 1 的 `0057_steward_memory.sql` / `.down.sql` 只增加/删除会话上可空的
 `last_read_at timestamptz`、`last_run_finished_at timestamptz`。未读判定见 4.7，不回填历史会话为未读。
@@ -1114,7 +1124,7 @@ C10 步骤 1 的 `0057_steward_memory.sql` / `.down.sql` 只增加/删除会话�
 | `steward_instance_settings` | 单行（`id = 1`，迁移时插入）；`members_enabled` 默认 `true` |
 | `steward_egress_allowlist` | 主键 `(host, port)`；`host` 非空；`port` 1–65535；`added_by` → `users`，用户删除后置空；`created_at` |
 | `steward_conversations` | `id` 主键；`user_id` → `users` 级联删除；`title` 默认空；`mode`（`assistant/steward/operator`，默认 `assistant`）；`model`；`status`（`idle/running`）；`created_at`、`updated_at`；索引 `(user_id, updated_at DESC, id)` |
-| `steward_messages` | `id` 主键；`conversation_id` → 会话级联删除；`sequence > 0`，`(conversation_id, sequence)` 唯一；`role`（`user/assistant/tool`）；`content json`；`provider_blocks jsonb` 可空、仅助手可保存原协议块与端点归属（0056）；`context jsonb` 可空（0053）；`input_tokens`、`output_tokens` 可空、非负；`created_at` |
+| `steward_messages` | `id` 主键；`conversation_id` → 会话级联删除；`sequence > 0`，`(conversation_id, sequence)` 唯一；`role`（`user/assistant/tool`）；`content json`；`provider_blocks jsonb` 可空、仅助手可保存原协议块与端点归属（0056）；`context jsonb` 可空（0053）；`input_tokens`、`output_tokens` 可空、非负；`cached_input_tokens`、`cache_write_tokens`、`reasoning_tokens` 可空、非负（0148）；`created_at` |
 | `steward_tool_calls` | `id` 主键；`message_id` → 消息级联删除（指向发起调用的助手消息）；`position integer`（消息内从 0 开始的调用位置，非负，`(message_id, position)` 唯一）；`tool_name`；`input json`；`output json` 可空；`truncated`、`untrusted`；`status`（`running/succeeded/failed`）；`error_code` 可空；`duration_ms` 可空、非负；索引 `(message_id)` |
 
 - 存储方法都带 `user_id` 条件；序号在锁住会话行之后按 `MAX(sequence) + 1` 分配。追加消息、结束工具调用、改标题或模型、占用与释放都更新会话的 `updated_at`。
@@ -1162,7 +1172,8 @@ C10 步骤 1 的 `0057_steward_memory.sql` / `.down.sql` 只增加/删除会话�
 | `steward.recovery.completed` | info | `conversations`（启动时置回 `idle` 的数量） |
 | `steward.recovery.failed` | error | — |
 | `steward.run.started` | info | `conversation_id` |
-| `steward.model.usage` | info | `conversation_id`、`step`、`input_tokens`、`output_tokens`（未知为 null） |
+| `steward.model.usage` | info | `conversation_id`、`step`、`input_tokens`、`output_tokens`、`cached_input_tokens`、`cache_write_tokens`、`reasoning_tokens`（未知为 null） |
+| `steward.model.cache_capability` | info | 运行中得出时带 `conversation_id`；`host`、`protocol`、`field`（`prompt_cache_key` 或 `cache_control`）、`supported`。每个协议、基础地址与模型只在首次得出结论时记录 |
 | `steward.tool.finished` | info | `conversation_id`、`tool`、`status`、`error_code`、`duration_ms`（并发段里取消前没开始执行的调用不带）；模型请求的名称不是当前用户可见的已登记工具时 `tool` 记为 `<unavailable>` |
 | `steward.run.finished` | 完成 info；其他结束原因 warn；存储失败 error | `conversation_id`、`reason`、`error_kind`、`status_code`、`storage_failed`、`steps`、`duration_ms`、`input_tokens`、`output_tokens`、`usage_known_steps` |
 | `steward.run.panicked` | error | `conversation_id`、`stack`。`runtime.Run` 与 Supervisor 兜底均带 `module=steward` |

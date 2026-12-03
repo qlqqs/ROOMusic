@@ -126,6 +126,10 @@ func responseFailure(status int, data []byte, key string) *Error {
 	}
 	err.Code = safeErrorCode(code, key)
 	err.parameter = safeErrorCode(detail.Param, key)
+	if err.parameter == "" {
+		// 嵌套参数路径可含数组下标，只保留协商用的字段名。
+		err.parameter = cacheParameter.FindString(detail.Param)
+	}
 	hasCode := func(values ...string) bool {
 		for _, v := range values {
 			if v == code || v == detail.Type {
@@ -156,6 +160,7 @@ func responseFailure(status int, data []byte, key string) *Error {
 }
 
 var stableErrorCode = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,80}$`)
+var cacheParameter = regexp.MustCompile(`\b(?:prompt_cache_key|cache_control)\b`)
 
 func safeErrorCode(code, key string) string {
 	if stableErrorCode.MatchString(code) && (key == "" || !strings.Contains(code, key)) {

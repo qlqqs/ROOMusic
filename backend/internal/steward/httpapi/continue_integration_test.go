@@ -116,15 +116,15 @@ func assertContinueSystemName(t *testing.T, protocol string, raw []byte) {
 			Content string `json:"content"`
 		} `json:"messages"`
 	}
-	// Messages 协议的 content 是块数组，只解码顶层 system。
+	// Messages 协议的系统提示在顶层文本块数组里。
 	if protocol == "messages" {
 		var body struct {
-			System string `json:"system"`
+			System json.RawMessage `json:"system"`
 		}
 		if err := json.Unmarshal(raw, &body); err != nil {
 			t.Fatal(err)
 		}
-		request.System = body.System
+		request.System = c5WireText(t, protocol, c5WireMessage{Content: body.System})
 	} else {
 		if err := json.Unmarshal(raw, &request); err != nil {
 			t.Fatal(err)

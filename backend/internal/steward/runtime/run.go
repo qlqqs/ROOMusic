@@ -76,6 +76,7 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 	state := runState{planRevisions: planRevisions{}, Runner: r, params: params, sink: sink,
 		logger:      r.logger.With("module", "steward", "conversation_id", params.ConversationID),
 		definitions: make(map[string]tool.Definition)}
+	ctx = provider.WithStrictSchemaLogger(ctx, state.logger)
 	var end RunEnd
 	defer func() {
 		if recover() != nil {
@@ -548,7 +549,8 @@ func mainRequest(p RunParams, mode, memory string, messages []provider.Message, 
 	if !p.Background && slices.ContainsFunc(tools, func(d provider.ToolDefinition) bool { return d.Name == skills.LoadToolName }) {
 		prompt += skillPrompt(skills.List(p.Caller.User))
 	}
-	return provider.Request{Model: p.Model, System: prompt + p.SystemSuffix + memory, Messages: messages, Tools: tools, ReasoningEffort: p.historyEffort(messages), NativeSearch: p.NativeSearch}
+	return provider.Request{Model: p.Model, System: prompt + p.SystemSuffix + memory, PromptCacheKey: p.ConversationID,
+		Messages: messages, Tools: tools, ReasoningEffort: p.historyEffort(messages), NativeSearch: p.NativeSearch}
 }
 
 // EstimateBackground 与新会话首步共用提示、工具、协议编码估算输入。
@@ -760,7 +762,7 @@ func (s *runState) readModel(ctx context.Context, request provider.Request) (ste
 }
 
 func (s *runState) recordUsage(ctx context.Context, kind UsageKind, usage provider.Usage) {
-	if usage.InputTokens == nil && usage.OutputTokens == nil {
+	if usage == (provider.Usage{}) {
 		return
 	}
 	s.reportUsage(ctx, kind, usage)
@@ -771,7 +773,8 @@ func (s *runState) recordUsage(ctx context.Context, kind UsageKind, usage provid
 		s.countedSteps++
 	}
 	s.logger.InfoContext(ctx, "管家模型用量", "event", "steward.model.usage", "message", "管家模型用量",
-		"step", s.step, "input_tokens", usage.InputTokens, "output_tokens", usage.OutputTokens)
+		"step", s.step, "input_tokens", usage.InputTokens, "output_tokens", usage.OutputTokens,
+		"cached_input_tokens", usage.CachedInputTokens, "cache_write_tokens", usage.CacheWriteTokens, "reasoning_tokens", usage.ReasoningTokens)
 	s.sink(Event{Type: EventUsage, Step: s.step, Usage: &usage})
 }
 
