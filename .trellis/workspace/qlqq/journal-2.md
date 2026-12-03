@@ -1258,3 +1258,26 @@ tokens 增加 --z-* 全局分层与 --radius-tag/xl/pill，全站去掉写死的
 ### Status
 
 [OK] **Completed**
+
+
+## Session 94: 提示与连接状态优化
+<!-- trellis-session: v=2 fp=4d4c62f011827fc0 -->
+
+**Date**: 2026-12-03
+**Task**: 提示与连接状态优化
+**Branch**: `main`
+
+### Summary
+
+行内提示图标颜色与弹出提示统一、错误加左侧色条；新增 LoadFailure/QueryFailure，QueryContent 与约 35 处读取失败改为原位居中并必带重试；新增连接状态（浏览器在线事件与请求层上报、/readyz 退避探测、onlineManager 暂停查询）与顶部连接胶囊；离线写请求不发出、结果确定为没有提交；播放栏事件流断开显示警示圆点与过时进度；管家接回期间显示正在接回；反向代理非 JSON 的 502/503/504 算作连不上。Codex 补测试并发现 3 处实现问题已修复。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `84f51793` | feat(frontend): 连接状态胶囊、统一读取失败与行内提示颜色 |
+| `516d7c86` | fix(frontend): 反向代理的网关错误页算作连不上服务器 |
+
+### Status
+
+[OK] **Completed**
