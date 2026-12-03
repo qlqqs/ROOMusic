@@ -21,6 +21,8 @@ const (
 	ArtistImageLookup Capability = "artist_image"
 	ArtistBioLookup   Capability = "artist_bio"
 	TrackSearch       Capability = "track_search"
+	AlbumSearch       Capability = "album_search"
+	AlbumTracks       Capability = "album_tracks"
 )
 
 type Declaration struct {
@@ -61,6 +63,7 @@ type CoverTarget struct {
 	Title, Artist string
 	Kind          string // release 或 release_group
 	ID            string
+	AlbumID       string
 }
 
 type CoverImage struct {
@@ -69,6 +72,11 @@ type CoverImage struct {
 	Types         []string
 	URL           string
 	Thumbnails    map[string]string
+	Echo          *CoverEcho `json:",omitempty"`
+}
+
+type CoverEcho struct {
+	Title, Artist, AlbumID string
 }
 
 // FrontImage 优先选择明确标为主封面的图片，其次使用类型为 Front 的第一张。
@@ -136,6 +144,7 @@ type FingerprintRelease struct {
 type LyricsQuery struct {
 	Title, Artist, Album string
 	DurationSeconds      int
+	TrackID, LyricsID    string
 }
 
 type Lyrics struct {
@@ -144,6 +153,12 @@ type Lyrics struct {
 	DurationSeconds      float64
 	Instrumental         bool
 	Synced, Plain        string
+	Echo                 *LyricsEcho `json:",omitempty"`
+}
+
+type LyricsEcho struct {
+	Title, Artist, TrackID string
+	DurationSeconds        *float64
 }
 
 type ReleaseQuery struct {
@@ -177,6 +192,8 @@ type Release struct {
 	Media                          []Medium
 	TotalTracks                    int `json:",omitempty"`
 	Complete                       bool
+	SourceURL                      string         `json:"source_url,omitempty"`
+	Artwork                        []TrackArtwork `json:"artwork,omitempty"`
 }
 type Credit struct{ ArtistID, Name, JoinPhrase string }
 type Label struct{ Name, CatalogNumber string }
@@ -199,6 +216,8 @@ type Track struct {
 	Artists                     []Credit
 	RecordingID, RecordingTitle string
 	ISRCs                       []string
+	Works                       []TrackWork     `json:"works,omitempty"`
+	LyricRefs                   []TrackLyricRef `json:"lyric_refs,omitempty"`
 }
 type Recording struct {
 	ID, Title string

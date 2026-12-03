@@ -33,9 +33,15 @@ type Preview struct {
 
 type Item struct {
 	Metadata
-	Enabled        bool      `json:"enabled"`
-	DisabledReason string    `json:"disabled_reason,omitempty"`
-	InstalledAt    time.Time `json:"installed_at"`
+	Enabled        bool          `json:"enabled"`
+	DisabledReason string        `json:"disabled_reason,omitempty"`
+	InstalledAt    time.Time     `json:"installed_at"`
+	DroppedItems   *DroppedItems `json:"dropped_items,omitempty"`
+}
+
+type DroppedItems struct {
+	Count       int    `json:"count"`
+	FirstReason string `json:"first_reason"`
 }
 
 type pending struct {
@@ -65,10 +71,11 @@ type Source struct {
 	wasmHash, manifestHash string
 	installedAt            time.Time
 	blocked                atomic.Bool
+	droppedItems           atomic.Pointer[DroppedItems]
 	upstreams              map[string]*endpoint
 }
 
-var supportedCapabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch}
+var supportedCapabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks}
 
 func openEngine(cacheDir string, logger *slog.Logger) (*runtime.Engine, error) {
 	names := make([]string, len(supportedCapabilities))
@@ -157,6 +164,7 @@ func (p *Source) verified(ctx context.Context) ([]byte, error) {
 	if e == nil && e2 == nil && checksum(raw) == p.manifestHash && checksum(wasm) == p.wasmHash {
 		return wasm, nil
 	}
+	p.store.engine.DiscardCompiled(p.Manifest.ID)
 	_, err := p.store.db.ExecContext(ctx, `WITH stopped AS (UPDATE source_plugins SET disabled_reason='hash_changed' WHERE id=$1 RETURNING id)
  UPDATE curation_source_settings SET enabled=false,updated_at=now() WHERE source IN (SELECT 'plugin:'||id FROM stopped)`, p.Manifest.ID)
 	if err != nil {
@@ -305,6 +313,7 @@ func (s *Store) Install(ctx context.Context, token string) (Item, error) {
 		os.RemoveAll(backup)
 	}
 	if i := s.index(id); i >= 0 {
+		s.engine.DiscardCompiled(id)
 		s.installed[i] = p
 	} else {
 		s.installed = append(s.installed, p)
@@ -338,6 +347,7 @@ func (s *Store) List(ctx context.Context) ([]Item, error) {
 			p := s.installed[i]
 			item.Metadata = p.Metadata
 			item.InstalledAt = p.installedAt
+			item.DroppedItems = p.droppedItems.Load()
 			out = append(out, item)
 		}
 	}
@@ -376,6 +386,7 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	s.installed = slices.Delete(s.installed, i, i+1)
+	s.engine.DiscardCompiled(id)
 	s.changed(slices.Clone(s.installed))
 	return os.RemoveAll(backup)
 }

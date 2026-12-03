@@ -10,7 +10,7 @@ import (
 func (d *trackDecoder) externalID(obj trackObject) string {
 	id := d.text(obj.take("external_id"))
 	if len(id) > 128 {
-		d.invalid = true
+		obj.fail("external_id")
 	}
 	return id
 }
@@ -53,12 +53,20 @@ func (d *trackDecoder) candidate(obj trackObject) sources.TrackCandidate {
 		LyricRefs:          trackObjects(d, obj.take("lyric_refs"), d.lyric),
 		Evidence:           trackObjects(d, obj.take("evidence"), d.evidence),
 	}
-	if strings.TrimSpace(v.ExternalID) == "" || len(v.Artists) == 0 || v.SourceURL == "" ||
-		len(v.ArtistIDs) != 0 && len(v.ArtistIDs) != len(v.Artists) || v.Year > 9999 {
-		d.invalid = true
+	switch {
+	case strings.TrimSpace(v.ExternalID) == "":
+		obj.fail("external_id")
+	case len(v.Artists) == 0:
+		obj.fail("artists")
+	case v.SourceURL == "":
+		obj.fail("source_url")
+	case len(v.ArtistIDs) != 0 && len(v.ArtistIDs) != len(v.Artists):
+		obj.fail("artist_ids")
+	case v.Year > 9999:
+		obj.fail("year")
 	}
 	if v.Raw != nil && (v.Raw[0] != '{' || len(v.Raw) > 8<<10) {
-		d.invalid = true
+		obj.fail("raw")
 	}
 	return v
 }
@@ -68,8 +76,11 @@ func (d *trackDecoder) identifier(obj trackObject) sources.TrackIdentifier {
 		Scheme: d.text(obj.take("scheme")),
 		Value:  d.id(obj.take("value")),
 	}
-	if !identifierScheme.MatchString(v.Scheme) || strings.TrimSpace(v.Value) == "" {
-		d.invalid = true
+	if !identifierScheme.MatchString(v.Scheme) {
+		obj.fail("scheme")
+	}
+	if strings.TrimSpace(v.Value) == "" {
+		obj.fail("value")
 	}
 	return v
 }
@@ -108,7 +119,7 @@ func (d *trackDecoder) link(obj trackObject) sources.TrackArtistLink {
 		Lang: d.text(obj.take("lang")),
 	}
 	if v.URL == "" {
-		d.invalid = true
+		obj.fail("url")
 	}
 	return v
 }
@@ -193,7 +204,7 @@ func (d *trackDecoder) event(obj trackObject) sources.TrackReleaseEvent {
 		Date:    d.date(obj.take("date")),
 	}
 	if strings.TrimSpace(v.Country) == "" && v.Date == "" {
-		d.invalid = true
+		obj.fail("date")
 	}
 	return v
 }
@@ -206,22 +217,27 @@ func (d *trackDecoder) label(obj trackObject) sources.TrackLabel {
 		Identifiers:   trackObjects(d, obj.take("identifiers"), d.identifier),
 	}
 	if strings.TrimSpace(v.Name) == "" && strings.TrimSpace(v.CatalogNumber) == "" {
-		d.invalid = true
+		obj.fail("name")
 	}
 	return v
 }
 
 func (d *trackDecoder) medium(obj trackObject) sources.TrackMedium {
+	v := d.mediumFields(obj)
+	v.Identifiers = trackObjects(d, obj.take("identifiers"), d.identifier)
+	return v
+}
+
+func (d *trackDecoder) mediumFields(obj trackObject) sources.TrackMedium {
 	v := sources.TrackMedium{
-		Position:    d.count(obj.take("position")),
-		Title:       d.text(obj.take("title")),
-		Format:      d.text(obj.take("format")),
-		TrackCount:  d.count(obj.take("track_count")),
-		DiscIDs:     trackList(d, obj.take("disc_ids"), d.name),
-		Identifiers: trackObjects(d, obj.take("identifiers"), d.identifier),
+		Position:   d.count(obj.take("position")),
+		Title:      d.text(obj.take("title")),
+		Format:     d.text(obj.take("format")),
+		TrackCount: d.count(obj.take("track_count")),
+		DiscIDs:    trackList(d, obj.take("disc_ids"), d.name),
 	}
 	if v.Position < 1 {
-		d.invalid = true
+		obj.fail("position")
 	}
 	return v
 }
@@ -259,8 +275,11 @@ func (d *trackDecoder) artwork(obj trackObject) sources.TrackArtwork {
 		Width:            d.count(obj.take("width")),
 		Height:           d.count(obj.take("height")),
 	}
-	if !slices.Contains([]string{"track", "recording", "release", "release_group"}, v.Scope) || v.URL == "" {
-		d.invalid = true
+	if !slices.Contains([]string{"track", "recording", "release", "release_group"}, v.Scope) {
+		obj.fail("scope")
+	}
+	if v.URL == "" {
+		obj.fail("url")
 	}
 	return v
 }
@@ -272,11 +291,14 @@ func (d *trackDecoder) lyric(obj trackObject) sources.TrackLyricRef {
 		Kind:             d.text(kind),
 		Lang:             d.text(obj.take("lang")),
 	}
-	if strings.TrimSpace(v.ExternalID) == "" || v.SourceURL == "" {
-		d.invalid = true
+	if strings.TrimSpace(v.ExternalID) == "" {
+		obj.fail("external_id")
+	}
+	if v.SourceURL == "" {
+		obj.fail("source_url")
 	}
 	if kind != nil && !slices.Contains([]string{"plain", "synced", "instrumental"}, v.Kind) {
-		d.invalid = true
+		obj.fail("kind")
 	}
 	return v
 }
@@ -286,12 +308,15 @@ func (d *trackDecoder) evidence(obj trackObject) sources.TrackEvidence {
 		TrackAttribution: d.attribution(obj),
 		Paths:            trackList(d, obj.take("paths"), d.name),
 	}
-	if len(v.Paths) == 0 || v.SourceURL == "" {
-		d.invalid = true
+	if len(v.Paths) == 0 {
+		obj.fail("paths")
+	}
+	if v.SourceURL == "" {
+		obj.fail("source_url")
 	}
 	for _, path := range v.Paths {
 		if !strings.HasPrefix(path, "/") {
-			d.invalid = true
+			obj.fail("paths")
 		}
 	}
 	return v

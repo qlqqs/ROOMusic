@@ -3,8 +3,10 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -39,55 +41,98 @@ func (p *Source) SearchTracks(ctx context.Context, q sources.TrackSearchQuery) (
 }
 
 func (p *Source) decodeTrackSearch(raw []byte, limit int) (sources.TrackSearchResult, bool) {
+	header, items, ok := decodeSearch(p, raw, limit, (*trackDecoder).candidate)
+	return sources.TrackSearchResult{Total: header.total, TotalKnown: header.totalKnown, Complete: header.complete, Items: items}, ok
+}
+
+type searchHeader struct {
+	total                int
+	totalKnown, complete *bool
+}
+
+func decodeSearch[T any](p *Source, raw []byte, limit int, decode func(*trackDecoder, trackObject) T) (searchHeader, []T, bool) {
 	if !utf8.Valid(raw) {
-		return sources.TrackSearchResult{}, false
+		return searchHeader{}, nil, false
 	}
 	d := trackDecoder{source: p}
-	obj := trackValue[trackObject](&d, raw)
+	obj := d.object(raw)
 	entries := trackValue[[]json.RawMessage](&d, obj.take("items"))
-	result := sources.TrackSearchResult{
-		Total: d.count(obj.take("total")), TotalKnown: d.boolean(obj.take("total_known")), Complete: d.boolean(obj.take("complete")),
+	total := obj.take("total")
+	header := searchHeader{total: d.count(total), totalKnown: d.boolean(obj.take("total_known")), complete: d.boolean(obj.take("complete"))}
+	if d.invalid || len(obj.fields) != 0 || total == nil || len(entries) == 0 || len(entries) > limit || header.total < len(entries) {
+		return searchHeader{}, nil, false
 	}
-	if d.invalid || len(obj) != 0 || len(entries) == 0 || len(entries) > limit || result.Total < len(entries) {
-		return sources.TrackSearchResult{}, false
-	}
-	result.Items = make([]sources.TrackCandidate, len(entries))
-	for i, v := range entries {
-		result.Items[i] = readTrackObject(&d, v, d.candidate)
+	items := make([]T, 0, len(entries))
+	dropped := DroppedItems{}
+	for i, raw := range entries {
+		d := trackDecoder{source: p, path: "/items/" + strconv.Itoa(i)}
+		item := readTrackObject(&d, raw, func(obj trackObject) T { return decode(&d, obj) })
 		if d.invalid {
-			return sources.TrackSearchResult{}, false
+			dropped.Count++
+			if dropped.FirstReason == "" {
+				dropped.FirstReason = d.reason
+			}
+			continue
 		}
+		items = append(items, item)
 	}
-	return result, true
+	if dropped.Count > 0 {
+		p.droppedItems.Store(&dropped)
+	} else {
+		p.droppedItems.Store(nil)
+	}
+	return header, items, true
 }
 
 type trackDecoder struct {
 	source  *Source
 	invalid bool
+	path    string
+	reason  string
 }
 
-type trackObject map[string]json.RawMessage
+func (d *trackDecoder) fail(path string) {
+	if !d.invalid {
+		d.reason = fmt.Sprintf("%s 字段无效", path)
+	}
+	d.invalid = true
+}
+
+type trackObject struct {
+	fields map[string]json.RawMessage
+	d      *trackDecoder
+	path   string
+}
+
+func (d *trackDecoder) object(raw json.RawMessage) trackObject {
+	return trackObject{fields: trackValue[map[string]json.RawMessage](d, raw), d: d, path: d.path}
+}
 
 // 取过的字段从对象移除，解码结束时剩余的键都是未声明字段。
 func (obj trackObject) take(key string) json.RawMessage {
-	value := obj[key]
-	delete(obj, key)
+	obj.d.path = obj.path + "/" + key
+	value := obj.fields[key]
+	delete(obj.fields, key)
 	return value
+}
+
+func (obj trackObject) fail(key string) {
+	obj.d.fail(obj.path + "/" + key)
 }
 
 func trackValue[T any](d *trackDecoder, raw json.RawMessage) T {
 	var v T
 	if len(raw) != 0 && (raw[0] == 'n' || json.Unmarshal(raw, &v) != nil) {
-		d.invalid = true
+		d.fail(d.path)
 	}
 	return v
 }
 
 func readTrackObject[T any](d *trackDecoder, raw json.RawMessage, decode func(trackObject) T) T {
-	obj := trackValue[trackObject](d, raw)
+	obj := d.object(raw)
 	value := decode(obj)
-	if len(obj) != 0 {
-		d.invalid = true
+	if len(obj.fields) != 0 {
+		d.fail(obj.path)
 	}
 	return value
 }
@@ -97,8 +142,10 @@ func trackList[T any](d *trackDecoder, raw json.RawMessage, item func(json.RawMe
 	if values == nil {
 		return nil
 	}
+	path := d.path
 	items := make([]T, len(values))
 	for i, v := range values {
+		d.path = path + "/" + strconv.Itoa(i)
 		items[i] = item(v)
 	}
 	return items
@@ -123,7 +170,7 @@ func (d *trackDecoder) text(raw json.RawMessage) string {
 func (d *trackDecoder) name(raw json.RawMessage) string {
 	v := d.text(raw)
 	if strings.TrimSpace(v) == "" {
-		d.invalid = true
+		d.fail(d.path)
 	}
 	return v
 }
@@ -131,7 +178,7 @@ func (d *trackDecoder) name(raw json.RawMessage) string {
 func (d *trackDecoder) id(raw json.RawMessage) string {
 	v := d.text(raw)
 	if utf8.RuneCountInString(v) > 128 {
-		d.invalid = true
+		d.fail(d.path)
 	}
 	return v
 }
@@ -139,7 +186,7 @@ func (d *trackDecoder) id(raw json.RawMessage) string {
 func (d *trackDecoder) count(raw json.RawMessage) int {
 	v := trackValue[int](d, raw)
 	if v < 0 {
-		d.invalid = true
+		d.fail(d.path)
 	}
 	return v
 }
@@ -154,7 +201,7 @@ var identifierScheme = regexp.MustCompile(`^[a-z][a-z0-9._-]*$`)
 func (d *trackDecoder) date(raw json.RawMessage) string {
 	v := d.text(raw)
 	if v != "" && !trackDate.MatchString(v) {
-		d.invalid = true
+		d.fail(d.path)
 	}
 	return v
 }
@@ -163,7 +210,7 @@ func (d *trackDecoder) url(raw json.RawMessage) string {
 	v := d.text(raw)
 	if v != "" {
 		if _, ok := webURL(v); !ok {
-			d.invalid = true
+			d.fail(d.path)
 		}
 	}
 	return v
@@ -173,7 +220,7 @@ func (d *trackDecoder) imageURL(raw json.RawMessage) string {
 	v := d.text(raw)
 	if v != "" {
 		if _, _, _, err := d.source.imageEndpoint(v); err != nil {
-			d.invalid = true
+			d.fail(d.path)
 		}
 	}
 	return v

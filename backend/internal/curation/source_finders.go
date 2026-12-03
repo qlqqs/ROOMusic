@@ -33,6 +33,34 @@ func (s *Sources) SearchTracks(ctx context.Context, sourceID string, query sourc
 	})
 }
 
+type guardedAlbum struct{ guardedFinders }
+
+func (s *Sources) AlbumFinder(sourceID string) (sources.AlbumFinder, bool) {
+	r, ok := s.lookup(sourceID)
+	if !ok || r.Albums == nil || !slices.Contains(r.Declaration.Capabilities, sources.AlbumSearch) && !slices.Contains(r.Declaration.Capabilities, sources.AlbumTracks) {
+		return nil, false
+	}
+	return guardedAlbum{guardedFinders{registration: r, gate: s}}, true
+}
+
+func (g guardedAlbum) SearchAlbums(ctx context.Context, query sources.AlbumQuery) (sources.AlbumSearchResult, error) {
+	if !slices.Contains(g.registration.Declaration.Capabilities, sources.AlbumSearch) {
+		return sources.AlbumSearchResult{}, sources.ErrUnavailable
+	}
+	return withSourceKeys(ctx, g.guardedFinders, func(ctx context.Context) (sources.AlbumSearchResult, error) {
+		return g.registration.Albums.SearchAlbums(ctx, query)
+	})
+}
+
+func (g guardedAlbum) AlbumTracks(ctx context.Context, albumID, cursor string) (sources.AlbumTracksPage, error) {
+	if !slices.Contains(g.registration.Declaration.Capabilities, sources.AlbumTracks) {
+		return sources.AlbumTracksPage{}, sources.ErrUnavailable
+	}
+	return withSourceKeys(ctx, g.guardedFinders, func(ctx context.Context) (sources.AlbumTracksPage, error) {
+		return g.registration.Albums.AlbumTracks(ctx, albumID, cursor)
+	})
+}
+
 type guardedRelease struct{ guardedFinders }
 
 func (s *Sources) ReleaseFinder(sourceID string) (sources.ReleaseFinder, bool) {

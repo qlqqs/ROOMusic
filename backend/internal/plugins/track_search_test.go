@@ -50,8 +50,8 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "查询", Album: result(item(nil), item(tc.extra))})
-			if !errors.Is(err, sources.ErrInvalidResponse) || len(got.Items) != 0 {
-				t.Fatalf("无效输出不应泄漏部分结果，实际 %d 项，错误 %v", len(got.Items), err)
+			if err != nil || len(got.Items) != 1 || got.Items[0].ExternalID != "42" {
+				t.Fatalf("应保留有效候选，实际 %d 项，错误 %v", len(got.Items), err)
 			}
 		})
 	}

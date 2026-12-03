@@ -28,7 +28,7 @@ func upstreamFetch(uint64) uint64
 
 //go:wasmexport describe
 func describe() uint32 {
-	pdk.OutputString(`{"capabilities":["track_search"]}`)
+	pdk.OutputString(`{"capabilities":["track_search","album_search","album_tracks"]}`)
 	return 0
 }
 
@@ -49,7 +49,7 @@ func trackSearch() uint32 {
 		"duration_s": strconv.Itoa(q.DurationSeconds), "page_size": strconv.Itoa(q.Limit),
 	}
 	var page archivePage
-	if code := fetchArchive(params, &page); code != 0 {
+	if code := fetchArchive("albums/search", params, &page); code != 0 {
 		return code
 	}
 	items := make([]candidate, 0)
@@ -70,8 +70,8 @@ func trackSearch() uint32 {
 	return 0
 }
 
-func fetchArchive(query map[string]string, page *archivePage) uint32 {
-	req, err := pdk.AllocateJSON(map[string]any{"upstream": "main", "path": "albums/search", "query": query})
+func fetchArchive(path string, query map[string]string, page any) uint32 {
+	req, err := pdk.AllocateJSON(map[string]any{"upstream": "main", "path": path, "query": query})
 	if err != nil {
 		pdk.SetError(err)
 		return 3

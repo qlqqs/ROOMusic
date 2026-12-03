@@ -36,7 +36,13 @@ type flatTrackFields struct {
 }
 
 type nestedAlbumFields struct {
-	Name string `json:"name"`
+	Code       string                 `json:"code"`
+	Name       string                 `json:"name"`
+	Credits    []nestedTrackPerformer `json:"albumCredits"`
+	TrackCount int                    `json:"trackCount"`
+	Pressing   struct {
+		Media []pluginArchiveDisc `json:"media"`
+	} `json:"pressing"`
 }
 
 type nestedTrackPerformer struct {
@@ -45,6 +51,8 @@ type nestedTrackPerformer struct {
 
 type nestedTrackFields struct {
 	Name       string                 `json:"name"`
+	Disc       int                    `json:"disc"`
+	Index      int                    `json:"index"`
 	Performers []nestedTrackPerformer `json:"performers"`
 	Playback   struct {
 		Milliseconds int `json:"milliseconds"`

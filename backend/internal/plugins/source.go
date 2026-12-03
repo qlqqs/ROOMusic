@@ -91,17 +91,32 @@ func (p *Source) invalid(ctx context.Context, name string) error {
 
 func (p *Source) Covers(ctx context.Context, t sources.CoverTarget) ([]sources.CoverImage, error) {
 	var r struct {
-		URL  string `json:"url"`
-		MIME string `json:"mime"`
+		URL     string          `json:"url"`
+		MIME    string          `json:"mime"`
+		Title   json.RawMessage `json:"title"`
+		Artist  json.RawMessage `json:"artist"`
+		AlbumID json.RawMessage `json:"album_id"`
 	}
-	err := p.call(ctx, "cover_art", map[string]string{"kind": t.Kind, "mbid": t.ID, "title": t.Title, "artist": t.Artist}, &r)
+	query := map[string]string{"kind": t.Kind, "mbid": t.ID, "title": t.Title, "artist": t.Artist}
+	if t.AlbumID != "" {
+		query["album_id"] = t.AlbumID
+	}
+	err := p.call(ctx, "cover_art", query, &r)
 	if err != nil {
 		return nil, err
 	}
 	if _, _, _, err := p.imageEndpoint(r.URL); err != nil || len(r.MIME) > 128 {
 		return nil, p.invalid(ctx, "cover_art")
 	}
-	return []sources.CoverImage{{ID: sources.ImageURLID(r.URL), URL: r.URL, Front: true}}, nil
+	image := sources.CoverImage{ID: sources.ImageURLID(r.URL), URL: r.URL, Front: true}
+	if r.Title != nil || r.Artist != nil || r.AlbumID != nil {
+		d := trackDecoder{source: p}
+		image.Echo = &sources.CoverEcho{Title: d.optionalName(r.Title), Artist: d.optionalName(r.Artist), AlbumID: d.echoID(r.AlbumID)}
+		if d.invalid {
+			return nil, p.invalid(ctx, "cover_art")
+		}
+	}
+	return []sources.CoverImage{image}, nil
 }
 
 func (p *Source) FrontCover(ctx context.Context, t sources.CoverTarget) (sources.CoverFile, error) {
@@ -115,12 +130,23 @@ func (p *Source) FrontCover(ctx context.Context, t sources.CoverTarget) (sources
 
 func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.Lyrics, error) {
 	var r struct {
-		Kind      string `json:"kind"`
-		Text      string `json:"text"`
-		SourceURL string `json:"source_url"`
-		ID        string `json:"external_id"`
+		Kind            string          `json:"kind"`
+		Text            string          `json:"text"`
+		SourceURL       string          `json:"source_url"`
+		ID              string          `json:"external_id"`
+		Title           json.RawMessage `json:"title"`
+		Artist          json.RawMessage `json:"artist"`
+		DurationSeconds json.RawMessage `json:"duration_seconds"`
+		TrackID         json.RawMessage `json:"track_id"`
 	}
-	err := p.call(ctx, "lyrics", map[string]any{"artist": q.Artist, "album": q.Album, "title": q.Title, "duration_seconds": q.DurationSeconds}, &r)
+	query := map[string]any{"artist": q.Artist, "album": q.Album, "title": q.Title, "duration_seconds": q.DurationSeconds}
+	if q.TrackID != "" {
+		query["track_id"] = q.TrackID
+	}
+	if q.LyricsID != "" {
+		query["lyrics_id"] = q.LyricsID
+	}
+	err := p.call(ctx, "lyrics", query, &r)
 	if err != nil {
 		return sources.Lyrics{}, err
 	}
@@ -128,6 +154,16 @@ func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.
 		return sources.Lyrics{}, p.invalid(ctx, "lyrics")
 	}
 	l := sources.Lyrics{ID: r.ID, Title: q.Title, Album: q.Album, Artist: q.Artist, DurationSeconds: float64(q.DurationSeconds)}
+	if r.Title != nil || r.Artist != nil || r.DurationSeconds != nil || r.TrackID != nil {
+		d := trackDecoder{source: p}
+		l.Echo = &sources.LyricsEcho{
+			Title: d.optionalName(r.Title), Artist: d.optionalName(r.Artist), TrackID: d.echoID(r.TrackID),
+			DurationSeconds: trackValue[*float64](&d, r.DurationSeconds),
+		}
+		if d.invalid || l.Echo.DurationSeconds != nil && *l.Echo.DurationSeconds < 0 {
+			return sources.Lyrics{}, p.invalid(ctx, "lyrics")
+		}
+	}
 	switch r.Kind {
 	case "synced":
 		l.Synced = r.Text
@@ -137,6 +173,21 @@ func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.
 		return sources.Lyrics{}, p.invalid(ctx, "lyrics")
 	}
 	return l, nil
+}
+
+func (d *trackDecoder) optionalName(raw json.RawMessage) string {
+	if raw == nil {
+		return ""
+	}
+	return d.name(raw)
+}
+
+func (d *trackDecoder) echoID(raw json.RawMessage) string {
+	id := d.text(raw)
+	if raw != nil && !label(id, 128) {
+		d.fail(d.path)
+	}
+	return id
 }
 
 func (p *Source) SearchLyrics(context.Context, sources.LyricsQuery) ([]sources.Lyrics, error) {

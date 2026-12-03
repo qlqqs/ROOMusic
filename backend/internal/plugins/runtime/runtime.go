@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -32,11 +31,13 @@ type Engine struct {
 	logger      *slog.Logger
 	mu          sync.Mutex
 	slots       map[string]*quota
+	compiled    map[string]*cachedPlugin
 }
 
 type quota struct {
-	active chan struct{}
-	users  int
+	active           chan struct{}
+	users            int
+	compilationEpoch uint64
 }
 
 type Fetch func(context.Context, []byte) []byte
@@ -62,6 +63,7 @@ func New(dir string, logger *slog.Logger, optionalExports ...string) (*Engine, e
 		cache:       cache,
 		logger:      logger,
 		slots:       make(map[string]*quota),
+		compiled:    make(map[string]*cachedPlugin),
 	}, nil
 }
 
@@ -78,7 +80,6 @@ func engineConfig() (cfg wazero.RuntimeConfig, mode string) {
 	return cfg, "compiler"
 }
 
-func (e *Engine) Close(ctx context.Context) error { return e.cache.Close(ctx) }
 func (e *Engine) acquire(ctx context.Context, id string) (func(), error) {
 	e.mu.Lock()
 	q := e.slots[id]
@@ -139,6 +140,7 @@ func (e *Engine) Call(ctx context.Context, id string, load func(context.Context)
 		return Result{}, err
 	}
 	defer release()
+	epoch := e.compilationEpoch(id)
 	wasm, err := load(ctx)
 	if err != nil {
 		return Result{}, err
@@ -150,47 +152,13 @@ func (e *Engine) Call(ctx context.Context, id string, load func(context.Context)
 			return Result{}, err
 		}
 	}
-	logs := 0
-	log := func(level slog.Level, msg string) {
-		if logs < 50 {
-			logs++
-			e.logger.Log(ctx, level, "插件日志", "plugin", id, "message", strings.ToValidUTF8(msg[:min(len(msg), 1024)], ""))
-		}
-	}
-	i64 := []extism.ValueType{extism.ValueTypeI64}
-	read := func(ctx context.Context, p *extism.CurrentPlugin, ptr uint64, maxBytes uint64) ([]byte, bool) {
-		n, err := p.LengthWithContext(ctx, ptr)
-		if err != nil || n > maxBytes {
-			return nil, false
-		}
-		b, err := p.ReadBytes(ptr)
-		return b, err == nil
-	}
-	upstream := extism.NewHostFunctionWithStack("upstream_fetch", func(ctx context.Context, p *extism.CurrentPlugin, s []uint64) {
-		out := []byte(`{"error":"invalid_request"}`)
-		if b, ok := read(ctx, p, s[0], 64<<10); ok && fetch != nil {
-			out = fetch(ctx, b)
-		}
-		s[0], _ = p.WriteBytes(out)
-	}, i64, i64)
-	logging := extism.NewHostFunctionWithStack("log", func(ctx context.Context, p *extism.CurrentPlugin, s []uint64) {
-		if logs >= 50 {
-			return
-		}
-		level, _ := read(ctx, p, s[0], 10)
-		msg, ok := read(ctx, p, s[1], 1024)
-		if ok {
-			var l slog.Level
-			_ = l.UnmarshalText(level)
-			log(l, string(msg))
-		}
-	}, []extism.ValueType{extism.ValueTypeI64, extism.ValueTypeI64}, nil)
-	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: wasm}}, Timeout: 10000, Memory: &extism.ManifestMemory{MaxPages: pagesPerMemory}}
-	compiled, err := extism.NewCompiledPlugin(ctx, manifest, extism.PluginConfig{EnableWasi: true, RuntimeConfig: e.config}, []extism.HostFunction{upstream, logging})
+	host := &callHost{id: id, fetch: fetch, logger: e.logger}
+	ctx = context.WithValue(ctx, callHostKey{}, host)
+	compiled, releaseCompiled, err := e.compiledForCall(ctx, id, epoch, wasm, name == "describe")
 	if err != nil {
 		return Result{}, err
 	}
-	defer compiled.Close(context.Background())
+	defer releaseCompiled()
 	p, err := compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig().WithSysWalltime().WithSysNanotime().WithRandSource(rand.Reader)})
 	if err != nil {
 		return Result{}, err
@@ -198,7 +166,7 @@ func (e *Engine) Call(ctx context.Context, id string, load func(context.Context)
 	defer p.Close(context.Background())
 	p.SetLogger(func(l extism.LogLevel, msg string) {
 		if l >= extism.LogLevelInfo {
-			log(slog.LevelInfo, msg)
+			host.log(ctx, slog.LevelInfo, msg)
 		}
 	})
 	res.Code, res.Output, err = p.CallWithContext(ctx, name, input)

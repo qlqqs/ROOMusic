@@ -1,6 +1,6 @@
 # 数据源插件开发
 
-数据源插件在自己的工程中把上游格式转换成 ROOMusic 的公开字段。宿主按来源查询曲目候选。自动整理使用封面、歌词、艺人图片和简介时，先尝试内置来源，再按安装顺序询问启用的插件。每次调用都会创建实例，插件通过宿主访问管理员确认的上游。[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)
+数据源插件在自己的工程中把上游格式转换成 ROOMusic 的公开字段。宿主按来源查询曲目、专辑候选与曲表。自动整理使用封面、歌词、艺人图片和简介时，先尝试内置来源，再按安装顺序询问启用的插件。每次调用都会创建实例，插件通过宿主访问管理员确认的上游。[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)
 
 ## 清单与打包
 
@@ -28,20 +28,34 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 
 ## ABI 1
 
-清单的 `abi` 必须为 `1`。每个导出函数的签名为 `() -> i32`，通过 Extism PDK 读写 UTF-8 JSON。五种能力都用 0 表示成功，1 表示没有匹配，2 表示稍后再试。其他退出码、`SetError` 或不符合字段定义的成功输出都会返回 `invalid_source_response`。调用超时单独报告。成功输出最多 256 KiB。
+清单的 `abi` 必须为 `1`。每个导出函数的签名为 `() -> i32`，通过 Extism PDK 读写 UTF-8 JSON。0 表示成功，1 表示没有匹配，2 表示稍后再试。其他退出码、`SetError` 或结构无效的成功输出都会返回 `invalid_source_response`。调用超时单独报告。成功输出最多 256 KiB。
 
 | 导出函数 | 输入字段 | 成功输出字段 |
 | --- | --- | --- |
 | `describe` | `{}` | `{"capabilities":["lyrics","artist_bio"]}`，与实际能力导出一致 |
-| `cover_art` | `kind` 为 `release` 或 `release_group`，以及 `mbid,title,artist` | `url`、可选 `mime` |
-| `lyrics` | `title,artist,album,duration_seconds`，时长为整数 | `kind,text,source_url,external_id`，种类为 `synced` 或 `plain` |
+| `cover_art` | `kind` 为 `release` 或 `release_group`，以及 `mbid,title,artist`，可选 `album_id` | `url`，可选 `mime` 和回显 `title,artist,album_id` |
+| `lyrics` | `title,artist,album,duration_seconds`，时长为整数，可选 `track_id,lyrics_id` | `kind,text,source_url,external_id`，种类为 `synced` 或 `plain`，可选回显 `title,artist,duration_seconds,track_id` |
 | `artist_image` | `mbid,name,wikidata`，未知条目号为空 | `url,source_url,external_id`，可选 `author,license,license_url` |
 | `artist_bio` | `mbid,name,lang`，宿主依次尝试 `zh` 与 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
 | `track_search` | `title`，可选 `artist,album,duration_seconds,limit` | `total,items`，可选 `total_known,complete` |
+| `album_search` | `title`，可选 `artist,track_count,limit` | `total,items`，可选 `total_known,complete` |
+| `album_tracks` | `album_id`，可选 `cursor,limit` | `album_id,total_discs,total_tracks,complete,source_url,media`，可选 `next_cursor,artwork` |
 
 `artist_image` 和 `artist_bio` 也会按名字调用。此时 `mbid` 是空字符串，`name` 为本地艺人名，图片查询的 `wikidata` 同样为空。插件可用名字查询自身目录，无法确认时返回 1。
 
 提供至少一种能力。`external_id` 标识来源中的稳定条目，最长 128 字节。整理采纳插件资料时，用它关联撤销和抑制。URL 使用 HTTP(S)，最长 2048 字节。图片下载地址须属于已声明的上游基础路径，宿主下载并校验图片。简介经宿主去 HTML、取首段并限制为 4000 字。歌词文本最多 64 KiB、2000 行，同步歌词使用 LRC 时间戳。
+
+### 扩展支持的版本
+
+`album_search`、`album_tracks`、封面与歌词的可选编号和回显字段由下一个发布版本开始支持，ABI 仍为 `1`。
+
+| 组合 | 行为 |
+| --- | --- |
+| 旧插件、新宿主 | 原有能力照常可用，未返回的回显字段保持缺失。启用资料核对后，这类资料按未核对处理。 |
+| 新插件、旧宿主 | 声明新能力的包会在预检时被拒绝。只实现原有能力的包可以通过预检，返回新回显字段时旧宿主会拒绝该次输出。 |
+| 新插件、新宿主 | 从同一插件取得的编号可传回该插件。`album_id` 定位具体专辑版次，`track_id` 定位曲目，`lyrics_id` 取自 `lyric_refs[].external_id`。 |
+
+回显填写实际命中的条目资料。回显的歌词时长以秒为单位，可以带小数。插件需能处理省略编号的查询。请求带编号时，宽松解析输入的旧插件会忽略新增键。
 
 ### 按名称查询曲目
 
@@ -63,7 +77,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 }
 ```
 
-成功时 `items` 有 1 至 `limit` 条。`total` 填来源报告的命中数，未知时填本次返回条数。`total_known` 标明来源是否给了总数，`complete` 标明本次是否已经给出全部命中。没有命中返回 1，暂时不可用返回 2。宿主保留候选的顺序及重复项，并附上实际来源 `plugin:<id>`。两个插件可以各有一条 `42`。同一录音分别收录在原专辑和精选集时，插件给两个版内条目各自的稳定标识。
+成功时插件返回的 `items` 有 1 至 `limit` 条。`total` 填来源报告的命中数，未知时填本次返回条数。`total_known` 标明来源是否给了总数，`complete` 标明本次是否已经给出全部命中。没有命中返回 1，暂时不可用返回 2。宿主保留候选的顺序及重复项，并附上实际来源 `plugin:<id>`。两个插件可以各有一条 `42`。同一录音分别收录在原专辑和精选集时，插件给两个版内条目各自的稳定标识。
 
 可选资料缺失就留空，JSON 中可直接省略字段。可选字符串、计数和数组也可分别用空串、0 和空数组表示缺值。可选布尔值未知时省略，来源给出的 `false` 照常填写。具名 ABI 字段不接受 `null`。以下字段按上游实际给出的单位、顺序和精度填写。[完整字段定义](plugins/track-search.schema.json) · [两个版次的完整样例](plugins/track-search.example.json)
 
@@ -80,6 +94,18 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 具体发行、录音、发行组、作品和艺人各自持有来源内的编号，以及已知的公共编号。MusicBrainz 各类实体编号都用 `scheme: "musicbrainz"`，由所在对象区分指向。AcoustID 条目标识使用 `scheme: "acoustid"`，艺人对应的 Wikidata 条目使用 `scheme: "wikidata"`。编号值按原字符串传递，保留条码和目录号的前导零。多碟发行可用 `release.media[]` 返回每碟的摘要，`media_complete` 表示是否给齐了这些摘要。
 
 响应及嵌套对象只接受字段定义中列出的键。插件可在候选的 `raw` 对象中附带上游自定义字段，按编码字节最多 8 KiB。宿主将它作为本次调用的不透明附件，不用于判断、日志或模型输入。
+
+曲目和专辑搜索会逐条丢弃格式不合格的候选，保留上游报告的 `total`、`total_known` 和 `complete`。顶层格式错误或返回条数超出限制时，整次调用失败。
+
+### 按名称查询专辑
+
+`album_search` 按具体版次返回摘要。`title` 为空或全是空白时返回 1，出站请求数为零。`artist` 可省略，`track_count` 为 0 或省略表示未知，`limit` 缺省为 10，可指定 1 至 50。每条至少返回 `external_id,title,artists,source_url`，可选署名、版次、发行日期和图片字段复用曲目候选的定义。宿主附上实际插件来源，并保留合格条目的顺序。[字段定义](plugins/album-search.schema.json) · [成功响应样例](plugins/album-search.example.json)
+
+### 按编号读取曲表
+
+`album_tracks` 接收同一插件提供的具体专辑编号。首页省略 `cursor`，`limit` 缺省为 200，表示单页曲目行数。响应的 `album_id` 与输入一致。`total_discs` 和 `total_tracks` 给出整版数量，每碟的 `track_count` 给出该碟总行数，允许一碟分在多页返回。`position` 是从 1 起的碟号，同页碟号唯一。`track_number` 是从 1 起的碟内位置，在同一碟内唯一，印刷曲号另填 `track_number_text`。每行携带标题、版内曲目编号和至少一项署名，可附时长、录音、ISRC、作品及歌词引用。
+
+有下一页时返回 `next_cursor`。仅在读全时返回 `complete:true`，末页可省略游标。宿主最多读取四页，最后一页确认读全且合并后的碟数和曲数都与声明一致时，才用于整版结构判定。任何曲目行格式错误都使该页作废。返回行数与声明曲数不符的页仍可读取，宿主据合并结果判断读全情况。[字段定义](plugins/album-tracks.schema.json) · [成功响应样例](plugins/album-tracks.example.json)
 
 ## 宿主函数
 
@@ -101,5 +127,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 | `PUT /api/v1/admin/curation/sources/plugin:<id>` | `{"enabled":true}` | 200，源状态、能力、密钥配置状态 |
 | `PUT /api/v1/admin/curation/sources/plugin:<id>/keys/<name>` | JSON 对象，`key` 为管理员输入的密钥 | 200，源状态 |
 | `DELETE /api/v1/admin/plugins/<id>` | 无 | 204 |
+
+插件列表中的 `dropped_items` 形如 `{"count":1,"first_reason":"/items/1/release_date 字段无效"}`。它记录最近一次成功解码的搜索所丢弃的条目数及第一条原因。没有丢弃时省略该字段，进程重启后重新统计。
 
 预检令牌 15 分钟有效，成功确认后消耗。相同标识的包经确认后替换旧版，开关恢复为关闭，并清除旧密钥。安装目录为数据目录下的 `plugins/<id>/`。启动及每次调用前校验清单和模块，变化后停用并返回 `disabled_reason:"hash_changed"`。重新上传和确认后可再次启用。删除插件后，管理员仍可按来源 `plugin:<id>` 撤销其整理记录。
