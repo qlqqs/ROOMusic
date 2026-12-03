@@ -1,7 +1,6 @@
-import { TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { ConfirmDialog, FailureNotice, LoadFailure, type ProcessOption, useMutationToast, VisuallyHidden } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice, LoadFailure, Notice, type ProcessOption, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import type { CurationProgressDTO, RedoPreviewDTO } from "../api/decoders";
 import { useRedoCorrections, useRedoJudgements, useRedoPreview, useRequeryAll } from "../hooks/use-redo";
 import styles from "./redo.module.css";
@@ -25,14 +24,9 @@ export function Lead({ count, unit, children }: { count: number; unit: string; c
   );
 }
 
-/** 红色警告：写明后果，排在确认框正文最后。 */
+/** 警示：写明后果，排在确认框正文最后；用行内提示的警示档，不另写警示色。 */
 export function Caution({ children }: { children: ReactNode }) {
-  return (
-    <p className={styles.caution}>
-      <TriangleAlert size={14} aria-hidden="true" />
-      <span>{children}</span>
-    </p>
-  );
+  return <Notice tone="warning">{children}</Notice>;
 }
 
 /** 全库重扫进行中时，各行单独的全部重做停用（Q4）。 */

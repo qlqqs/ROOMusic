@@ -142,6 +142,7 @@
     content: attr(data-label);
     color: var(--text-secondary);
     font-size: var(--fs-12);
+    /* 档位外的例外：12px 的列名用 1.9 倍行高（约 23px），与右边 14px 正文一行（--lh-body）同高，两列首行对齐。 */
     line-height: 1.9;
   }
 }

@@ -21,7 +21,7 @@
 .art[data-size="chip"] {
   width: 18px;
   height: 18px;
-  border-radius: 3px;
+  border-radius: var(--radius-tag);
 }
 
 /* 标签里的头像太小，首字母另压到 10px。 */
@@ -181,7 +181,7 @@ a.chip:focus-visible {
   min-height: 0;
   height: 0.75em;
   margin-top: 0.4em;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: var(--color-hover);
 }
 

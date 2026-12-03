@@ -25,6 +25,7 @@
   font-family: var(--font-mono);
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
+  /* 档位外的例外：行高定成 14px，版本号贴住品牌字的基线，不把品牌行撑高。 */
   line-height: 14px;
   text-decoration: none;
   text-overflow: ellipsis;

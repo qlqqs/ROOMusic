@@ -37,6 +37,7 @@
   transform: scale(1.2);
   filter: blur(64px) saturate(1.2) brightness(0.45);
 }
+/* 档位外的例外：模糊封面上压一层 35% 的黑，比通用的 --on-media-scrim（45%）轻，留住封面的颜色。 */
 .backdrop::after {
   content: "";
   position: absolute;
@@ -193,6 +194,7 @@
   aspect-ratio: 1;
   margin-right: 6%;
 }
+/* 档位外的例外：唱片本身的绘制（纹路、标签环与投影），在任何配色下都是同一张黑胶，不随主题变量变化。 */
 .disc {
   position: absolute;
   inset: 0;

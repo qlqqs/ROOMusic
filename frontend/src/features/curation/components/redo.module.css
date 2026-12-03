@@ -20,23 +20,6 @@
   line-height: var(--lh-tight);
 }
 
-/* 红色警告：浅红底、细边的提示块，写明后果，放在确认框正文的最后。 */
-.caution {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--color-warning) 28%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-warning) 6%, transparent);
-  color: var(--color-warning);
-}
-
-.caution svg {
-  margin-top: 3px;
-}
-
 .quiet {
   margin: 0;
   color: var(--text-secondary);

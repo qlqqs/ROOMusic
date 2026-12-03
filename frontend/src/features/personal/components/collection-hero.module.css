@@ -85,6 +85,7 @@
   object-fit: cover;
 }
 
+/* 档位外的例外：封面中间压一圈由深到透明的径向暗角，托住白色图标；强度随半径变化，不是单一的遮罩色。 */
 .iconCover[data-photo]::after {
   content: "";
   position: absolute;
