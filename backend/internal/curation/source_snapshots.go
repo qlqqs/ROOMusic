@@ -2,6 +2,8 @@ package curation
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -26,4 +28,35 @@ func (s *Sources) VisitMusicBrainzReleaseSnapshots(ctx context.Context, id strin
 		}
 	}
 	return rows.Err()
+}
+
+// LoadMusicBrainzReleaseSnapshots 批量读取每个发行已保存的最新快照。
+func (s *Sources) LoadMusicBrainzReleaseSnapshots(ctx context.Context, mbids []string) (map[string]json.RawMessage, error) {
+	result := make(map[string]json.RawMessage, len(mbids))
+	if len(mbids) == 0 {
+		return result, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT wanted.mbid,s.body
+ FROM unnest($1::text[]) AS wanted(mbid)
+ CROSS JOIN LATERAL (
+   SELECT body FROM external_snapshots
+   WHERE source='musicbrainz' AND entity_type='release' AND entity_id=wanted.mbid
+   ORDER BY fetched_at DESC,request LIMIT 1
+ ) s`, mbids)
+	if err != nil {
+		return nil, fmt.Errorf("load MusicBrainz release snapshots: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mbid string
+		var body []byte
+		if err := rows.Scan(&mbid, &body); err != nil {
+			return nil, fmt.Errorf("load MusicBrainz release snapshots: %w", err)
+		}
+		result[mbid] = body
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("load MusicBrainz release snapshots: %w", err)
+	}
+	return result, nil
 }

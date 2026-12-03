@@ -16,6 +16,7 @@ import {
   decodeMemory,
   decodeMemoryList,
   decodeQueued,
+  decodeReferences,
   decodeReverted,
   decodeSearchTest,
   decodeSettings,
@@ -33,6 +34,7 @@ import {
   type Protocol,
   type QueuedDTO,
   type ReasoningEffort,
+  type ReferencesDTO,
   type SearchSource,
   type SearchTestDTO,
   type SettingsDTO,
@@ -146,6 +148,14 @@ export function openRun(id: string, message: { text: string; context: StewardReq
 /** 对一份方案的决定：接受的方案项（空数组是“不修改”）与这次对话里不再询问的工具。 */
 /** user_values：按方案项填写的字段值（密钥、密码等），只随这次确认请求发出，不存进任何地方。 */
 export type PlanDecisionBody = { digest: string; accepted_item_ids: string[]; auto_approve_tools: string[]; user_values?: Record<string, Record<string, string>> };
+
+/** 回答里引用的对象各类 ID（对话卡片）；每类最多 50 个，空的类省略。 */
+export type ReferenceRequest = Partial<Record<"albums" | "releases" | "tracks" | "artists" | "playlists" | "external_releases", string[]>>;
+
+/** 一次读取一个回答里引用的全部对象：只返回看得到的，不存在或看不到的不出现。 */
+export function fetchReferences(body: ReferenceRequest, signal?: AbortSignal): Promise<ApiResponse<ReferencesDTO>> {
+  return apiRequest({ method: "POST", path: `${base}/references`, body, signal }, decodeReferences);
+}
 
 /**
  * 运行中插话：把消息放进这次运行的待并入队列（202），管家在下一步开始前把它作为用户消息并入。

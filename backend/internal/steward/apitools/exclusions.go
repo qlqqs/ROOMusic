@@ -137,6 +137,7 @@ var Exclusions = map[string]string{
 	"POST /api/v1/me/steward/conversations/{id}/queued-messages":           "运行中插话由用户本人发出",
 	"POST /api/v1/me/steward/conversations/{id}/read":                      "用户对话管理",
 	"POST /api/v1/me/steward/memories":                                     "个人记忆管理",
+	"POST /api/v1/me/steward/references":                                   "对话卡片的界面读取",
 	"POST /api/v1/me/steward/tokens":                                       "个人访问令牌管理",
 	"POST /api/v1/me/subsonic/confirm-password":                            "确认本人登录密码依赖原会话 Cookie",
 	"POST /api/v1/setup/admin":                                             "身份认证与首次初始化",

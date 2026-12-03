@@ -164,6 +164,16 @@ features/steward/
 - `react-markdown` 加 `remark-gfm`，不启用 `rehype-raw`：回答里的 HTML 标签按文字显示。
 - 链接只在协议是 `http`/`https` 时渲染成 `<a target="_blank" rel="noreferrer noopener">`（`safeHref`），其他协议与相对地址只显示文字。
 - 图片不加载，显示“［图片：替代文字］”。表格套一层可横向滚动的容器，单元格一律左对齐，不用 Markdown 的对齐标记。
+- 站内引用（对话卡片，2026-12-03）：`urlTransform` 放行 `roomusic:`，其余沿用 `defaultUrlTransform`。`references/references.ts` 认 `roomusic:<album|release|track|artist|playlist>/<UUID>` 与
+  `https://musicbrainz.org/release/<MBID>`；句中的引用是 `ReferenceChip`（18px 封面加管家写的名字，读屏名与悬停提示是“类型 名字，副标题”），
+  每一项只有一个引用（加空白与结尾标点，松散列表里包在段落中）的列表是 `ReferenceCardList`（44px 封面、名字、副标题、右侧播放，整行可点），否则保持列表、引用是标签。
+  打开：专辑 `/albums/$groupId`，版本与曲目在专辑页用 `release`、`track` 定位，艺人 `/artists/$artistId`，歌单 `/me/playlists/$playlistId`，外部发行新标签页打开 MusicBrainz。
+- 取数（`references/use-references.tsx`）：回答里有引用时 `Answer` 包一层 `AnswerReferences`，同一回合各段用同一个查询键，生成结束后一次 `POST /me/steward/references`；
+  生成中与读取中显示同尺寸的占位，对不上（不存在、看不到、读取失败）时站内对象按链接文字显示，MusicBrainz 发行保持普通外链。
+- 组合：封面、播放键与播放控制卡是 `StewardHost` 的可选插槽 `renderArt`、`renderPlay`、`renderPlaybackCard`，由 `app/shell/steward-host.tsx` 用 `app/routes/steward-references.tsx` 提供
+  （封面用 `artworkPath`，艺人用 `ArtistMonogram`；专辑放代表版本、版本放整张、曲目只放这一首、歌单放全部，结果用顶部提示）；没有插槽时显示占位、不显示播放。
+- 播放控制卡：最后一个回合里有成功的 `play_tracks`、`control_playback`、`edit_queue`、`transfer_playback` 时，在回答之后显示正在控制的播放区的正在播放（封面、曲名、艺人、播放区名，播放或暂停、下一首）；
+  管家作用的播放区（最后一次调用的 `zone_id`，转移取 `target_zone_id`）不是正在控制的那个时不显示。
 - `frontend/vite.config.ts` 的 `codeSplitting.groups` 里有 `markdown` 分组，按包名列出 `react-markdown`、`remark-*`、`mdast-util-*`、
   `micromark*`、`hast-util-*`、`unist-util-*` 等间接依赖。升级或新增 Markdown 相关依赖时同步这个列表，否则新的间接依赖会落进首屏的 `vendor`。
 

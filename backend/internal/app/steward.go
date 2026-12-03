@@ -265,6 +265,9 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
  AND u.disabled_at IS NULL AND u.id=$2::uuid AND u.role=$3)`, identity.HashSessionToken(cookie.Value), user.ID, user.Role).Scan(&valid)
 		return valid, err
 	})
+	api.WithReferenceResolver(stewardReferenceResolver{
+		catalog: catalog.NewStore(database), personal: personalLibrary, sources: curation.NewSources(database),
+	})
 	api.Register(mux)
 	return supervisor, backgroundLauncher{runner: background, api: api, store: store, sources: configuration.sources, web: webService}
 }

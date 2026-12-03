@@ -12,6 +12,7 @@ import { usePlayerSelector } from "../../features/player";
 import { StewardHostProvider, type PageKind, type StewardDataScope, type StewardPageContext, type StewardPlaybackContext } from "../../features/steward";
 import type { ApiResponse } from "../../shared/api";
 import { isUuid } from "../../shared/lib/ids";
+import { renderStewardArt, renderStewardPlay, renderStewardPlaybackCard } from "../routes/steward-references";
 import { useArtistDataRefresh } from "../routes/use-artist-refresh";
 import { useReleaseDataRefresh } from "../routes/use-release-refresh";
 import { navLabelOf } from "./nav-items";
@@ -123,6 +124,7 @@ export function StewardHostScope({ children }: { children: ReactNode }) {
     },
     [client, generation, refreshRelease, refreshArtists],
   );
-  const host = useMemo(() => ({ page, playback, refreshData }), [page, playback, refreshData]);
+  // 对话卡片的封面、播放键与播放控制卡由这里组合（catalog、personal、player 的部件）。
+  const host = useMemo(() => ({ page, playback, refreshData, renderArt: renderStewardArt, renderPlay: renderStewardPlay, renderPlaybackCard: renderStewardPlaybackCard }), [page, playback, refreshData]);
   return <StewardHostProvider value={host}>{children}</StewardHostProvider>;
 }

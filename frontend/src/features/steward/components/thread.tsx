@@ -2,7 +2,8 @@ import { Clock3, LoaderCircle, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
 import { useTooltip } from "../../../shared/ui";
-import type { QueuedInput, Turn } from "../run/reduce";
+import { useStewardHost } from "../context/host";
+import type { QueuedInput, StepItem, Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
@@ -14,12 +15,29 @@ import styles from "./thread.module.css";
 
 const nonEmpty = (text: string) => text.trim() !== "";
 
+/** 播放类工具：回合里有成功的调用时，最后一个回合的回答末尾显示播放控制卡。 */
+const playbackTools = new Set(["play_tracks", "control_playback", "edit_queue", "transfer_playback"]);
+
+/** 回合里最后一次成功的播放类调用作用的播放区（转移播放是目标播放区）；没有写播放区时是 null（正在控制的那个）。没有这类调用时返回 null。 */
+export function playbackZoneOf(items: readonly StepItem[]): { zoneId: string | null } | null {
+  for (const item of [...items].reverse()) {
+    if (!playbackTools.has(item.name) || item.status !== "succeeded") continue;
+    const input = typeof item.input === "object" && item.input !== null ? (item.input as Record<string, unknown>) : {};
+    const zone = item.name === "transfer_playback" ? input["target_zone_id"] : input["zone_id"];
+    return { zoneId: typeof zone === "string" ? zone : null };
+  }
+  return null;
+}
+
 /**
  * 一个回合：用户的话（右侧浅底），过程，然后按顺序是各步的文字（中间步骤说的话与最终回答）。
  * 有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。管家的选择题（ask_user）排在这一回合的文字之后，
  * 下一回合用户的话就是回答。回答引用的来源（C8）列在这一回合的回答下面。
  */
-function TurnView({ turn, live, waiting, plans, renderPlan, answer, busy, onAnswer }: { turn: Turn; live: boolean; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined }) {
+function TurnView({ turn, live, last, waiting, plans, renderPlan, answer, busy, onAnswer }: { turn: Turn; live: boolean; last: boolean; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined }) {
+  const { renderPlaybackCard } = useStewardHost();
+  const references = { texts: turn.texts, live };
+  const playback = last && renderPlaybackCard !== undefined ? playbackZoneOf(turn.items) : null;
   const cut = plans.length === 0 ? turn.texts.length : Math.min(...plans.map((plan) => plan.textsBefore));
   const before = turn.texts.slice(0, cut).filter(nonEmpty);
   const after = turn.texts.slice(cut).filter(nonEmpty);
@@ -38,12 +56,13 @@ function TurnView({ turn, live, waiting, plans, renderPlan, answer, busy, onAnsw
       )}
       <Steps items={turn.items} live={live} />
       {before.map((text, index) => (
-        <Answer key={index} text={text} cursor={index === cursorAt} />
+        <Answer key={index} text={text} cursor={index === cursorAt} references={references} />
       ))}
       {plans.map((plan) => renderPlan(plan, turn))}
       {after.map((text, index) => (
-        <Answer key={before.length + index} text={text} cursor={before.length + index === cursorAt} />
+        <Answer key={before.length + index} text={text} cursor={before.length + index === cursorAt} references={references} />
       ))}
+      {playback === null || renderPlaybackCard === undefined ? null : renderPlaybackCard(playback.zoneId)}
       {questions.map(({ key, question }) => (
         <QuestionCard key={key} question={question} answer={answer} busy={busy} onAnswer={onAnswer} />
       ))}
@@ -103,6 +122,7 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
             <TurnView
               turn={turn}
               live={view.live && index === view.turns.length - 1}
+              last={index === view.turns.length - 1}
               waiting={view.waiting}
               plans={plans.filter((plan) => plan.turnKey === turn.key)}
               renderPlan={renderPlan}

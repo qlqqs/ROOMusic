@@ -67,12 +67,16 @@ func (s *Service) Playlists(ctx context.Context, userID string, page Page) (Play
 }
 
 func readPlaylistPage(ctx context.Context, tx *sql.Tx, userID string, size int, offset int64) ([]PlaylistState, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT `+playlistColumns+` FROM personal_playlists WHERE user_id=$1::uuid ORDER BY updated_at DESC,personal_playlists.id ASC LIMIT $2 OFFSET $3`, userID, size, offset)
+	return readPlaylistStates(ctx, tx, size, `SELECT `+playlistColumns+` FROM personal_playlists WHERE user_id=$1::uuid ORDER BY updated_at DESC,personal_playlists.id ASC LIMIT $2 OFFSET $3`, userID, size, offset)
+}
+
+func readPlaylistStates(ctx context.Context, tx *sql.Tx, capacity int, query string, args ...any) ([]PlaylistState, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("read playlist page: %w", err)
+		return nil, fmt.Errorf("read playlist states: %w", err)
 	}
 	defer rows.Close()
-	states := make([]PlaylistState, 0, size)
+	states := make([]PlaylistState, 0, capacity)
 	for rows.Next() {
 		state, err := scanPlaylist(rows)
 		if err != nil {
@@ -84,6 +88,35 @@ func readPlaylistPage(ctx context.Context, tx *sql.Tx, userID string, size int, 
 		return nil, err
 	}
 	return states, rows.Close()
+}
+
+// LoadPlaylistSummaries 按 ID 批量读取本人歌单，复用列表的统计和拼贴投影。
+func (s *Service) LoadPlaylistSummaries(ctx context.Context, userID string, input []string) ([]PlaylistSummary, error) {
+	ids, err := normalizeIDs(input, 50)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return []PlaylistSummary{}, nil
+	}
+	tx, err := s.readTx(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin playlist summaries: %w", err)
+	}
+	defer tx.Rollback()
+	states, err := readPlaylistStates(ctx, tx, len(ids), `SELECT `+playlistColumns+`
+ FROM personal_playlists WHERE user_id=$1::uuid AND id=ANY($2::text[]::uuid[])`, userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	summaries, err := projectPlaylists(ctx, tx, s.catalogFor(tx), userID, states)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("finish playlist summaries: %w", err)
+	}
+	return summaries, nil
 }
 
 func ownedPlaylistState(ctx context.Context, tx *sql.Tx, userID, playlistID string) (PlaylistState, error) {
@@ -216,7 +249,7 @@ func (s *Service) ContainingTrack(ctx context.Context, userID, trackID string) (
 	return result, nil
 }
 
-// projectPlaylists 只遍历本页至多二十张歌单，保留一批引用与有界统计，不截断超限歌单。
+// projectPlaylists 只遍历选定的歌单，保留一批引用与有界统计，不截断超限歌单。
 func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID string, states []PlaylistState) ([]PlaylistSummary, error) {
 	result := make([]PlaylistSummary, len(states))
 	ids := make([]string, len(states))

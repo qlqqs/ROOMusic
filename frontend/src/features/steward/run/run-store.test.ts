@@ -430,7 +430,7 @@ describe("运行中插话", () => {
     api.on("POST", queuePath, () => jsonResponse(202, { queued }));
     const onReturned = vi.fn<(texts: string[]) => void>();
     await startRun({ conversationId: id, text: "找贝九", baseSequence: 0, ...options, onReturned });
-    const context = { page: { path: "/albums", kind: "other" as const, title: "专辑" }, playback: null };
+    const context = { page: { path: "/albums", kind: "other" as const, title: "专辑" } };
     await expect(queueRunMessage(id, "只看黑胶", context)).resolves.toEqual({ kind: "queued" });
     expect(api.requestsTo("POST", queuePath)[0]?.body).toEqual({ text: "只看黑胶", context });
     expect(getRunSnapshot().runs.get(id)?.view.queued).toEqual([{ id: queuedId, text: "只看黑胶" }]);

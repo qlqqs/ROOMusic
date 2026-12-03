@@ -30,12 +30,19 @@ func TestPersonalReadsInputBounds(t *testing.T) {
 		if err != nil || groups == nil || len(groups) != 0 {
 			t.Fatalf("empty groups: %v, %v", groups, err)
 		}
+		releases, err := store.LoadReleaseSummaries(context.Background(), input)
+		if err != nil || releases == nil || len(releases) != 0 {
+			t.Fatalf("empty releases: %v, %v", releases, err)
+		}
 	}
 	if got, err := store.LoadTrackFacts(context.Background(), personalTestIDs(10001)); err == nil || got != nil {
 		t.Fatalf("accepted 10001 distinct tracks: %v", err)
 	}
 	if got, err := store.LoadReleaseGroupSummaries(context.Background(), personalTestIDs(1001)); err == nil || got != nil {
 		t.Fatalf("accepted 1001 distinct groups: %v", err)
+	}
+	if got, err := store.LoadReleaseSummaries(context.Background(), personalTestIDs(1001)); err == nil || got != nil {
+		t.Fatalf("accepted 1001 distinct releases: %v", err)
 	}
 }
 
@@ -71,6 +78,13 @@ func TestPersonalReadsNormalizeAndPreserveQueryErrors(t *testing.T) {
 			got, err := s.LoadReleaseGroupSummaries(ctx, ids)
 			if got != nil {
 				t.Error("query failure returned partial groups")
+			}
+			return err
+		}},
+		{"releases", 1000, func(s *Store, ctx context.Context, ids []string) error {
+			got, err := s.LoadReleaseSummaries(ctx, ids)
+			if got != nil {
+				t.Error("query failure returned partial releases")
 			}
 			return err
 		}},

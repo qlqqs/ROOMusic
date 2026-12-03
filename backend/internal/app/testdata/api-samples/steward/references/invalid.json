@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_request",
+      "message": "引用摘要请求无效"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

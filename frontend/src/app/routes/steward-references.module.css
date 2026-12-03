@@ -1,0 +1,61 @@
+/* 管家回答末尾的正在播放：与对话卡片同一套封面与字阶，细线框，右侧两个图标按钮。 */
+.card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: center;
+  max-width: 660px;
+  padding: var(--space-2);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+}
+
+.art {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-hover);
+  color: var(--text-secondary);
+}
+
+.art > svg {
+  width: 56%;
+  height: 56%;
+}
+
+.art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.body {
+  display: grid;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.title {
+  overflow: hidden;
+  font-size: var(--fs-14);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.controls {
+  display: flex;
+  gap: var(--space-1);
+}

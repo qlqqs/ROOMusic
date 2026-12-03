@@ -30,6 +30,7 @@ type Handlers struct {
 	logger           *slog.Logger
 	tokens           *token.Store
 	supervisor       *runtime.Supervisor
+	references       ReferenceResolver
 }
 
 // New 构造接口，不执行 I/O；依赖由 app 装配并共享。
@@ -67,6 +68,9 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	h.route(mux, "PUT /api/v1/me/steward/settings", false, h.putSettings)
 	h.route(mux, "POST /api/v1/me/steward/settings/probe", false, h.probe)
 	h.route(mux, "POST /api/v1/me/steward/settings/search-test", false, h.searchTest)
+	if h.references != nil {
+		h.route(mux, "POST /api/v1/me/steward/references", false, h.resolveReferences)
+	}
 	h.route(mux, "GET /api/v1/me/steward/conversations", false, h.listConversations)
 	h.route(mux, "POST /api/v1/me/steward/conversations", false, h.createConversation)
 	h.route(mux, "GET /api/v1/me/steward/conversations/{id}", false, h.getConversation)

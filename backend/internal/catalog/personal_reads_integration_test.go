@@ -81,6 +81,29 @@ func TestPostgreSQLLoadTrackFacts(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLLoadReleaseSummaries(t *testing.T) {
+	f := newEffectiveFixture(t)
+	visible := f.visibleRelease("可见版本")
+	hidden := f.release("不可见版本")
+	f.track(hidden, "缺失曲目", "missing", 100)
+	f.exec(`UPDATE releases SET label='合成厂牌' WHERE id=$1::uuid`, visible.releaseID)
+	f.artwork(visible, "summary-cover.jpg")
+	f.correct(visible.releaseID, "title", "修正后的版本")
+	ids := []string{strings.ToUpper(visible.releaseID), visible.releaseID, "invalid", uuid.New(), hidden.releaseID}
+	got, err := f.store.LoadReleaseSummaries(t.Context(), ids)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("期望仅返回可见版本，实际 %+v，错误 %v", got, err)
+	}
+	want, err := f.store.LoadReleaseSummary(t.Context(), visible.releaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item := got[visible.releaseID]; item.GroupID != visible.groupID || item.Label == nil || *item.Label != "合成厂牌" ||
+		want.Title != "修正后的版本" || want.TrackCount != 1 || want.Artwork == nil || !reflect.DeepEqual(item.ReleaseSummary, want) {
+		t.Fatalf("批量版本摘要 %+v，详情摘要 %+v", item, want)
+	}
+}
+
 func TestPostgreSQLLoadReleaseGroupSummaries(t *testing.T) {
 	f := newEffectiveFixture(t)
 	f.database.SetMaxOpenConns(1)

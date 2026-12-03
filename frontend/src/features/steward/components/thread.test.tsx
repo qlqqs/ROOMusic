@@ -6,7 +6,7 @@ import { decodeConversationDetail } from "../api/decoders";
 import { threadOf } from "../hooks/use-run";
 import { emptyRunView } from "../run/reduce";
 import type { ActiveRun, RunSnapshot } from "../run/run-store";
-import { Thread } from "./thread";
+import { playbackZoneOf, Thread } from "./thread";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -101,4 +101,12 @@ it("待并入的插话排在最后，带“待并入”标记；撤回键交给�
   expect(onWithdraw).toHaveBeenCalledWith(queuedId);
   rerender(<Thread view={view} busy onContinue={() => undefined} onWithdraw={onWithdraw} withdrawing={new Set([queuedId])} />);
   expect(screen.getByRole("button", { name: "撤回" })).toHaveProperty("disabled", true);
+});
+
+it("播放控制卡的播放区：回合里最后一次成功的播放类调用（转移播放取目标），没有写播放区时是 null，没有这类调用时不显示", () => {
+  const item = (name: string, input: unknown, status: "succeeded" | "failed" = "succeeded") => ({ callId: name, name, input, status, output: null, errorCode: null, durationMs: null, executed: true, textsBefore: 0 });
+  expect(playbackZoneOf([item("list_albums", {})])).toBeNull();
+  expect(playbackZoneOf([item("play_tracks", { zone_id: "zone-a" }, "failed")])).toBeNull();
+  expect(playbackZoneOf([item("play_tracks", { zone_id: "zone-a" }), item("control_playback", { action: "pause" })])).toEqual({ zoneId: null });
+  expect(playbackZoneOf([item("play_tracks", { zone_id: "zone-a" }), item("transfer_playback", { zone_id: "zone-a", target_zone_id: "zone-b" })])).toEqual({ zoneId: "zone-b" });
 });

@@ -1844,6 +1844,9 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if strings.HasPrefix(name, "steward/tokens/") {
 		return recorder.scope == "steward/tokens"
 	}
+	if strings.HasPrefix(name, stewardReferencesSamples+"/") {
+		return recorder.scope == stewardReferencesSamples
+	}
 	if strings.HasPrefix(name, "steward/") {
 		return recorder.scope == "steward"
 	}
@@ -1911,12 +1914,23 @@ func TestAPISampleRecorderOwnership(t *testing.T) {
 		{"playlists/list.json", false, false},
 		{"errors/personal-not-found.json", false, false},
 		{"scan-feedback/report-ready.json", false, true},
+		{"steward/references/full.json", false, false},
+		{"steward/tokens/create.json", false, false},
+		{"steward/conversation.json", false, false},
 		{"subsonic/me-ready.json", false, false},
 		{"subsonic/me-needs-confirmation.json", false, false},
 		{"subsonic/me-put.json", false, false},
 		{"subsonic/errors/jukebox-zone-not-found.json", false, false},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
+			references := &apiSampleRecorder{scope: stewardReferencesSamples}
+			isReference := strings.HasPrefix(sample.name, stewardReferencesSamples+"/")
+			if got := references.ownsSample(sample.name); got != isReference {
+				t.Errorf("引用样本所有权 = %v，期望 %v", got, isReference)
+			}
+			if isReference && (&apiSampleRecorder{scope: "steward"}).ownsSample(sample.name) {
+				t.Error("管家通用样本集不应接管引用样本")
+			}
 			zones := &apiSampleRecorder{scope: "playback-zones"}
 			if got := zones.ownsSample(sample.name); got != strings.HasPrefix(sample.name, "playback-zones/") {
 				t.Errorf("播放区样本所有权 = %v", got)
@@ -2063,6 +2077,9 @@ func (normalizer *sampleNormalizer) collect(value any) {
 	switch typed := value.(type) {
 	case map[string]any:
 		for _, key := range sortedKeys(typed) {
+			if len(key) == 36 && sampleUUIDPattern.MatchString(key) {
+				normalizer.collect(key)
+			}
 			normalizer.collect(typed[key])
 		}
 	case []any:
@@ -2110,6 +2127,9 @@ func (normalizer *sampleNormalizer) replace(value any) any {
 	case map[string]any:
 		result := make(map[string]any, len(typed))
 		for key, item := range typed {
+			if normalized, exists := normalizer.uuids[strings.ToLower(key)]; exists {
+				key = normalized
+			}
 			result[key] = normalizer.replace(item)
 		}
 		return result

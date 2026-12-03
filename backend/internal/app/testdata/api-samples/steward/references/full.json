@@ -1,0 +1,106 @@
+{
+  "body": {
+    "albums": {
+      "00000000-0000-4000-8000-000000000001": {
+        "album_artist": "合成艺人",
+        "artwork": {
+          "height": 300,
+          "mime": "image/png",
+          "resource_id": "references-cover.png",
+          "width": 300
+        },
+        "formats": [
+          "CD"
+        ],
+        "id": "00000000-0000-4000-8000-000000000001",
+        "release_count": 1,
+        "representative_release_id": "00000000-0000-4000-8000-000000000002",
+        "title": "合成专辑",
+        "year": 2024
+      }
+    },
+    "artists": {
+      "00000000-0000-4000-8000-000000000004": {
+        "album_count": 1,
+        "artwork": null,
+        "id": "00000000-0000-4000-8000-000000000004",
+        "name": "合成艺人"
+      }
+    },
+    "external_releases": {
+      "00000000-0000-4000-8000-000000000005": {
+        "artist": "甲与乙",
+        "artwork": {
+          "height": 200,
+          "mime": "image/png",
+          "resource_id": "cached-external-cover.png",
+          "width": 240
+        },
+        "country": "JP",
+        "date": "2024-05-06",
+        "formats": [
+          "CD",
+          "Vinyl"
+        ],
+        "label": "厂牌甲 / 厂牌乙",
+        "mbid": "00000000-0000-4000-8000-000000000005",
+        "title": "缓存中的外部发行",
+        "track_count": 5,
+        "url": "https://musicbrainz.org/release/00000000-0000-4000-8000-000000000005"
+      }
+    },
+    "playlists": {
+      "00000000-0000-4000-8000-000000000006": {
+        "artworks": [
+          {
+            "height": 300,
+            "mime": "image/png",
+            "resource_id": "references-cover.png",
+            "width": 300
+          }
+        ],
+        "id": "00000000-0000-4000-8000-000000000006",
+        "name": "我的合成歌单",
+        "track_count": 1
+      }
+    },
+    "releases": {
+      "00000000-0000-4000-8000-000000000002": {
+        "artwork": {
+          "height": 300,
+          "mime": "image/png",
+          "resource_id": "references-cover.png",
+          "width": 300
+        },
+        "country": "JP",
+        "edition": "合成首版",
+        "formats": [
+          "CD"
+        ],
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "label": "合成厂牌",
+        "title": "合成专辑",
+        "track_count": 1,
+        "year": 2024
+      }
+    },
+    "tracks": {
+      "00000000-0000-4000-8000-000000000003": {
+        "artist": "合成艺人",
+        "artwork": {
+          "height": 300,
+          "mime": "image/png",
+          "resource_id": "references-cover.png",
+          "width": 300
+        },
+        "duration_seconds": 123.5,
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "release_id": "00000000-0000-4000-8000-000000000002",
+        "title": "合成曲目"
+      }
+    }
+  },
+  "status": 200
+}

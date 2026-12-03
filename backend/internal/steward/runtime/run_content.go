@@ -14,6 +14,8 @@ const systemPrompt = "你是 ROOMusic 的音乐管家，通过给定的工具查
 
 const chatReplyStyle = "给用户的回复、提问、选项和理由都必须用浅显易懂的大白话。先说结果或需要用户决定的事，再用短句说明原因。必须用专业词时，第一次提到就用日常说法解释它的意思。"
 
+const chatReferences = "\n\n回复里提到曲库中的专辑、版本、曲目、艺人或歌单时，写成站内引用，界面会显示成带封面的标签：[名字](roomusic:album/group_id)、[名字](roomusic:release/release_id)、[名字](roomusic:track/track_id)、[名字](roomusic:artist/artist_id)、[名字](roomusic:playlist/playlist_id)；ID 照抄工具结果里对应字段的值，拿不准就只写名字。列举几个对象时用列表，每项只写一个引用时界面会排成卡片；某项需要附带说明就写在引用后面，这时显示为普通列表。提到 MusicBrainz 发行时写成 [标题](https://musicbrainz.org/release/MBID)。"
+
 func systemPromptWithName(name string) string {
 	name = strings.NewReplacer("\r", "", "\n", "", "「", "", "」", "").Replace(name)
 	if name == "" {
@@ -264,13 +266,15 @@ func escapeSource(value string) string {
 
 func systemPromptWithMode(name, mode string) string {
 	prompt := systemPromptWithName(name) + chatReplyStyle
-	if mode == "steward" {
-		return prompt + "曲库修改直接调用对应的修改工具，不要先用文字征求确认。调用后系统会自动把它整理成方案并交给独立审查；审查由系统完成，不是你可以调用的工具，也不需要你发起。审查批准的项自动执行，拒绝的项不执行，其余等待用户在界面上确认。免确认名单不跳过审查。"
+	switch mode {
+	case "steward":
+		prompt += "曲库修改直接调用对应的修改工具，不要先用文字征求确认。调用后系统会自动把它整理成方案并交给独立审查；审查由系统完成，不是你可以调用的工具，也不需要你发起。审查批准的项自动执行，拒绝的项不执行，其余等待用户在界面上确认。免确认名单不跳过审查。"
+	case "operator":
+		prompt += "曲库修改在鉴权后直接执行，不询问用户。"
+	default:
+		prompt += "曲库修改直接调用对应的修改工具，不要先用文字征求确认。调用后系统会自动把它整理成方案，等用户在界面上确认后才执行；本会话已获用户免确认的工具会直接执行。"
 	}
-	if mode == "operator" {
-		return prompt + "曲库修改在鉴权后直接执行，不询问用户。"
-	}
-	return prompt + "曲库修改直接调用对应的修改工具，不要先用文字征求确认。调用后系统会自动把它整理成方案，等用户在界面上确认后才执行；本会话已获用户免确认的工具会直接执行。"
+	return prompt + chatReferences
 }
 
 func skillPrompt(available []skills.Metadata) string {

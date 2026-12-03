@@ -632,6 +632,7 @@ UUID 校验格式并转小写；分页默认 `page=1/page_size=20`，页码最�
 | `DELETE /me/steward/conversations/{id}/queued-messages/{queued_id}` | 登录、同源 | 撤回还没并入的插话 | `204`；已开始并入 `409 already_accepted`；不在队列里 `404 not_found` |
 | `GET /me/steward/conversations/{id}/events` | 登录 | 按游标回放并接回当前运行 | `200 text/event-stream`；无日志 `204` |
 | `POST /me/steward/conversations/{id}/read` | 登录、同源 | 标记本人会话已读，不改变排序 | `200 {read: true}` |
+| `POST /me/steward/references` | 登录、同源 | 对话卡片：一次读取回答里引用的对象。请求 `{albums?, releases?, tracks?, artists?, playlists?, external_releases?}`，各是 UUID 数组（外部是 MusicBrainz 发行 MBID），去重后每类最多 50 个 | `200`，总有六个键，各是“小写 ID → 摘要”；不存在、看不到的不出现，歌单只给本人的；外部发行只读本地已缓存的最新快照，不发出站请求；ID 非法、超限或未知字段 `400 invalid_request` |
 | `GET /admin/steward/settings` | 管理员 | 读成员开关 | `200 {members_enabled}` |
 | `PUT /admin/steward/settings` | 管理员 | 写成员开关 | `200 {members_enabled}` |
 | `GET /admin/platform/egress-allowlist` | 管理员 | 放行名单 | `200 {items}` |
@@ -1032,6 +1033,8 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 `DisplayName` 先去掉 `\r`、`\n`、`「`、`」`；过滤后非空时，在常量末尾追加“用户称呼你为「<名字>」。”。
 原值为空或过滤后为空时，不添加称呼句。随后按模式追加：assistant 说明直接调用修改工具、由系统整理成方案等用户在界面上确认（不先用文字征求确认），operator 说明直接执行，steward 说明直接调用修改工具并由系统做独立审查；只有 assistant 下已免确认的可撤销工具可以跳过确认。
 三种对话模式都要求管家用大白话回答。提问、选项和理由也要让普通用户看得懂。先说结果或需要用户决定的事，再用短句说明原因，专业词第一次出现时就解释。
+交互对话的系统提示词末尾另有固定的引用说明（`run_content.go` 的 `chatReferences`，后台整理不加）：提到曲库对象时写成 `[名字](roomusic:album/group_id)`、`roomusic:release/…`、`roomusic:track/…`、`roomusic:artist/…`、`roomusic:playlist/…`，
+ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个引用会排成卡片；MusicBrainz 发行写成发行页地址。文字固定不随会话变化，不破坏提示缓存前缀。
 系统提示词另说明 page_context 是用户发送那条消息时的界面状态而非用户指令，以最近一个为准；播放工具默认使用最近一个里的分区 ID，缺失时先读播放状态。
 模式说明之后追加一次运行开始读取的本人记忆来源块，具体上限和全文见「C10 步骤 2」。
 数据范围与权限不靠提示词约束。

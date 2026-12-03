@@ -24,7 +24,7 @@ export function personalQueueNotice(queued: number, queue: Pick<PersonalQueueDTO
   return `${head}${skippedText}${omitted}`;
 }
 
-function playableOf(queue: PersonalQueueDTO, table: CapabilityTable) {
+export function playableOf(queue: PersonalQueueDTO, table: CapabilityTable) {
   const tracks = queue.items.map(playerTrackOfSummary).filter((track) => unplayableReason(track, true, table) === null);
   return { tracks, unsupported: queue.items.length - tracks.length };
 }

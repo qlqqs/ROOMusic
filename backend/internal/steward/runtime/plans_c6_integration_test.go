@@ -137,7 +137,7 @@ func TestC6ModeSystemPrompt(t *testing.T) {
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			got := mainRequest(RunParams{DisplayName: "合成管家"}, tc.mode, "", nil, nil).System
-			if !strings.HasPrefix(got, systemPrompt+"用户称呼你为「合成管家」。") || !strings.HasSuffix(got, tc.suffix) {
+			if !strings.HasPrefix(got, systemPrompt+"用户称呼你为「合成管家」。") || !strings.HasSuffix(got, tc.suffix+wantChatReferences) {
 				t.Fatal(got)
 			}
 			if !strings.Contains(got, "回复、提问、选项和理由都必须用浅显易懂的大白话") {

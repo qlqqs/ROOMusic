@@ -25,7 +25,8 @@
   line-height: 1.5;
 }
 
-.answer :is(ul, ol) {
+/* 卡片列表（站内引用，data-cards）自己排版。 */
+.answer :is(ul, ol):not([data-cards]) {
   padding-left: 1.4em;
 }
 
@@ -33,7 +34,8 @@
   margin-top: 2px;
 }
 
-.answer a {
+/* 站内引用（data-reference）是标签与卡片，有自己的颜色。 */
+.answer a:not([data-reference]) {
   color: var(--text-accent);
 }
 

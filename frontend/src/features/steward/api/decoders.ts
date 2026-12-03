@@ -412,6 +412,79 @@ const queuedDecoder = d.object({
 export type QueuedDTO = d.Infer<typeof queuedDecoder>;
 export const decodeQueued = d.defineDecoder(d.object({ queued: queuedDecoder }));
 
+// ---- 回答里的站内引用（对话卡片）----
+
+// 封面只给资源 ID 与尺寸（与曲库的封面摘要同形），图片由 app 按资源 ID 取。
+const referenceArtworkDecoder = d.object({
+  resource_id: d.string({ min: 1, max: 255 }),
+  mime: d.string({ min: 1, max: 100 }),
+  width: d.integer({ min: 1, max: 100_000 }),
+  height: d.integer({ min: 1, max: 100_000 }),
+});
+const referenceText = d.string({ max: d.unbounded });
+const referenceFormats = d.array(d.string({ max: 200 }), { max: 64 });
+const year = d.nullable(d.integer({ min: 0, max: 9999 }));
+
+const referencesDecoder = d.object({
+  albums: d.record(
+    d.object({
+      id: d.uuid(),
+      title: referenceText,
+      album_artist: referenceText,
+      year,
+      release_count: d.integer({ min: 0 }),
+      formats: referenceFormats,
+      representative_release_id: d.uuid(),
+      artwork: d.nullable(referenceArtworkDecoder),
+    }),
+  ),
+  releases: d.record(
+    d.object({
+      id: d.uuid(),
+      group_id: d.uuid(),
+      title: referenceText,
+      edition: d.nullable(referenceText),
+      year,
+      country: d.nullable(referenceText),
+      label: d.nullable(referenceText),
+      formats: referenceFormats,
+      track_count: d.integer({ min: 0 }),
+      artwork: d.nullable(referenceArtworkDecoder),
+    }),
+  ),
+  tracks: d.record(
+    d.object({
+      id: d.uuid(),
+      title: referenceText,
+      artist: referenceText,
+      group_id: d.uuid(),
+      release_id: d.uuid(),
+      duration_seconds: d.nullable(d.number({ min: 0 })),
+      artwork: d.nullable(referenceArtworkDecoder),
+    }),
+  ),
+  artists: d.record(d.object({ id: d.uuid(), name: referenceText, album_count: d.integer({ min: 0 }), artwork: d.nullable(referenceArtworkDecoder) })),
+  playlists: d.record(d.object({ id: d.uuid(), name: referenceText, track_count: d.integer({ min: 0 }), artworks: d.array(referenceArtworkDecoder, { max: 4 }) })),
+  // 外部发行只来自本地已缓存的 MusicBrainz 资料；国家、厂牌未知时是空字符串，曲目数未知时是 0。
+  external_releases: d.record(
+    d.object({
+      mbid: d.uuid(),
+      title: referenceText,
+      artist: referenceText,
+      date: d.nullable(referenceText),
+      country: referenceText,
+      label: referenceText,
+      track_count: d.integer({ min: 0 }),
+      formats: referenceFormats,
+      url: d.string({ min: 1, max: 2048 }),
+      artwork: d.nullable(referenceArtworkDecoder),
+    }),
+  ),
+});
+export type ReferencesDTO = d.Infer<typeof referencesDecoder>;
+export type ReferenceArtworkDTO = d.Infer<typeof referenceArtworkDecoder>;
+export const decodeReferences = d.defineDecoder(referencesDecoder);
+
 // ---- 运行流的事件（合同第 5 节）----
 
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；

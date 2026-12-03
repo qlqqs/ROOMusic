@@ -1,0 +1,11 @@
+{
+  "body": {
+    "albums": {},
+    "artists": {},
+    "external_releases": {},
+    "playlists": {},
+    "releases": {},
+    "tracks": {}
+  },
+  "status": 200
+}

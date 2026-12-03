@@ -10,7 +10,7 @@ export { AgentSettings } from "./settings/agent-settings";
 export { StewardHandoffButton } from "./components/handoff-button";
 export { preferBlankConversation, setDockOpen, toggleDock, useDockState } from "./dock-store";
 export { DEFAULT_STEWARD_NAME, useStewardEntry, useStewardModels } from "./hooks/use-steward-settings";
-export { StewardHostProvider, type StewardDataScope, type StewardHost } from "./context/host";
+export { StewardHostProvider, type StewardDataScope, type StewardHost, type StewardReferenceArt, type StewardReferencePlay } from "./context/host";
 export type { PageKind, StewardPageContext, StewardPlaybackContext } from "./context/context";
 
 /** 登出或换用户：中止进行中的回答，清掉面板里的会话、草稿、结束信息与方案、审查的界面状态。 */

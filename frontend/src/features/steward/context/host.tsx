@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import type { ReferenceArtworkDTO } from "../api/decoders";
 import type { StewardPageContext, StewardPlaybackContext } from "./context";
 
 // 管家从外面拿到的东西：当前页面、正在播放，以及个人数据变了之后怎么刷新。steward 不导入其他 feature，
@@ -7,6 +8,20 @@ import type { StewardPageContext, StewardPlaybackContext } from "./context";
 /** 管家的工具改了哪类数据：收藏、歌单、播放历史；C6 起还有曲库（专辑的修正、归组、默认版本、核对、认领与撤销）与艺人（合并、拆开、改名、忽略候选）。 */
 export type StewardDataScope = "favorites" | "playlists" | "history" | "catalog" | "artists";
 
+/** 回答里引用的对象的封面（对话卡片）：艺人是头像，其余是封面；app 没有封面可画时返回 null，管家显示占位。 */
+export type StewardReferenceArt = {
+  kind: "album" | "release" | "track" | "artist" | "playlist" | "external";
+  id: string;
+  name: string;
+  artwork: ReferenceArtworkDTO | null;
+};
+
+/** 卡片上的播放：专辑放代表版本，版本放整张，曲目只放这一首，歌单放全部。 */
+export type StewardReferencePlay =
+  | { kind: "release"; releaseId: string; groupId: string; title: string }
+  | { kind: "track"; trackId: string; title: string }
+  | { kind: "playlist"; playlistId: string; title: string };
+
 export type StewardHost = {
   /** 正在看的页面；整页对话里是 null。 */
   page: StewardPageContext | null;
@@ -14,6 +29,10 @@ export type StewardHost = {
   playback: StewardPlaybackContext | null;
   /** 让这类数据的查询失效。 */
   refreshData: (scope: StewardDataScope) => void;
+  /** 对话卡片的封面、播放键与播放控制卡（播放区 ID 为 null 时是正在控制的播放区）：由 app 组合，没有时显示占位、不显示播放。 */
+  renderArt?: (art: StewardReferenceArt) => ReactNode;
+  renderPlay?: (play: StewardReferencePlay) => ReactNode;
+  renderPlaybackCard?: (zoneId: string | null) => ReactNode;
 };
 
 const noHost: StewardHost = { page: null, playback: null, refreshData: () => {} };

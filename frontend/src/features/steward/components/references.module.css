@@ -1,0 +1,189 @@
+/*
+ * 回答里的站内引用（对话卡片）：句中是带小封面的标签，整段只列对象时是卡片。
+ * 封面是这里唯一有分量的东西，其余只用细线、次要色与现有字阶。
+ */
+
+/* 封面：标签里 18px，卡片里 44px；艺人圆形；没有图或还在读取时是按类型的占位图标。 */
+.art {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-hover);
+  color: var(--text-secondary);
+}
+
+.art[data-size="chip"] {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+}
+
+.art[data-size="card"] {
+  width: 44px;
+  height: 44px;
+}
+
+.art[data-round] {
+  border-radius: 50%;
+}
+
+.art > svg {
+  width: 56%;
+  height: 56%;
+}
+
+.art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 句中的标签：与文字同行，名字过长时省略。 */
+.chip {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  max-width: min(100%, 22em);
+  padding: 1px 7px 1px 2px;
+  border-radius: var(--radius-tag);
+  background: var(--color-surface);
+  color: var(--text-primary);
+  line-height: 1.5;
+  text-decoration: none;
+  vertical-align: middle;
+}
+
+.chip[data-pending] {
+  color: var(--text-secondary);
+}
+
+a.chip:hover {
+  background: var(--color-hover);
+}
+
+a.chip:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.chipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chipExternal {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--text-secondary);
+}
+
+/* 卡片列表：每行封面、名字、副标题与右侧的播放；行间细线，整行可点。 */
+.cards {
+  display: grid;
+  padding: 0;
+  list-style: none;
+}
+
+.cards > li {
+  position: relative;
+}
+
+.cards > li + li::before {
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+  left: var(--space-2);
+  border-top: 1px solid var(--color-divider);
+  content: "";
+}
+
+.card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+}
+
+.card:not([data-pending]):hover {
+  background: var(--color-hover);
+}
+
+.body {
+  display: grid;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+/* 名字链接的点击区铺满整张卡片，播放键浮在它上面。 */
+.title {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 500;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  content: "";
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.title:focus-visible::after {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.meta {
+  min-height: 1.5em;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card[data-pending] .title {
+  color: var(--text-secondary);
+}
+
+/* 读取中的副标题：一条与文字同高的浅色条。 */
+.card[data-pending] .meta {
+  width: 40%;
+  min-height: 0;
+  height: 0.75em;
+  margin-top: 0.4em;
+  border-radius: 2px;
+  background: var(--color-hover);
+}
+
+.trail {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+}
+
+.external {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+.plain {
+  padding: var(--space-2);
+}
