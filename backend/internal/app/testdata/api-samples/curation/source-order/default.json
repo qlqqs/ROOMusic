@@ -1,0 +1,87 @@
+{
+  "body": {
+    "items": [
+      {
+        "capability": "identification",
+        "sources": [
+          {
+            "id": "musicbrainz",
+            "locked": true,
+            "name": "MusicBrainz"
+          }
+        ],
+        "version": 0
+      },
+      {
+        "capability": "cover_art",
+        "sources": [
+          {
+            "id": "coverartarchive",
+            "locked": false,
+            "name": "Cover Art Archive"
+          }
+        ],
+        "version": 0
+      },
+      {
+        "capability": "lyrics",
+        "sources": [
+          {
+            "id": "lrclib",
+            "locked": false,
+            "name": "LRCLIB"
+          },
+          {
+            "id": "plugin:lyrics-demo",
+            "locked": false,
+            "name": "示例歌词源"
+          }
+        ],
+        "version": 1
+      },
+      {
+        "capability": "artist_image",
+        "sources": [
+          {
+            "id": "fanarttv",
+            "locked": false,
+            "name": "Fanart.tv"
+          },
+          {
+            "id": "theaudiodb",
+            "locked": false,
+            "name": "TheAudioDB"
+          },
+          {
+            "id": "commons",
+            "locked": false,
+            "name": "Wikimedia Commons"
+          }
+        ],
+        "version": 0
+      },
+      {
+        "capability": "artist_bio",
+        "sources": [
+          {
+            "id": "wikipedia",
+            "locked": false,
+            "name": "Wikipedia"
+          },
+          {
+            "id": "theaudiodb",
+            "locked": false,
+            "name": "TheAudioDB"
+          },
+          {
+            "id": "plugin:lyrics-demo",
+            "locked": false,
+            "name": "示例歌词源"
+          }
+        ],
+        "version": 1
+      }
+    ]
+  },
+  "status": 200
+}

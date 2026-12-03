@@ -185,6 +185,11 @@ func loadObjects(ctx context.Context, q queryer, rows *sql.Rows) (map[objectKey]
 		return nil, err
 	}
 	rows.Close()
+	if len(objects) > 0 {
+		if err := applyExternalOrder(ctx, q, objects); err != nil {
+			return nil, err
+		}
+	}
 	if err := protectRoleNames(ctx, q, objects); err != nil {
 		return nil, err
 	}

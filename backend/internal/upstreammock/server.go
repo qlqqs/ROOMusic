@@ -93,6 +93,9 @@ func New(opts Options) (*Server, error) {
 	s.route("GET /plugins/track-nested-demo/main/albums/search", s.nestedPluginTracks)
 	s.route("GET /plugins/track-nested-demo/main/albums/by-name", s.nestedPluginAlbums)
 	s.route("GET /plugins/track-nested-demo/main/albums/tracks", s.nestedPluginAlbumTracks)
+	s.route("GET /plugins/itunes-demo/main/search", itunesSearch)
+	s.route("GET /plugins/itunes-demo/main/lookup", itunesLookup)
+	s.route("GET /plugins/itunes-demo/artwork1/Music/{album}/{image}", itunesArtwork)
 	s.route("GET /lrclib/api/get", s.lyrics)
 	s.route("GET /lrclib/api/search", s.lyrics)
 	s.route("POST /insights/api/v1/heartbeat", func(_ *http.Request, notFound bool) response {

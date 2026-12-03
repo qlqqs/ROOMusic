@@ -1,0 +1,16 @@
+{
+  "id": "itunes-demo",
+  "name": "iTunes 示例音乐源",
+  "version": "1.0.0",
+  "author": "ROOMusic",
+  "abi": 1,
+  "upstreams": [
+    {"id": "main", "base_url": "https://itunes.apple.com/", "min_interval_ms": 3000},
+    {"id": "artwork1", "base_url": "https://is1-ssl.mzstatic.com/image/thumb/", "min_interval_ms": 0},
+    {"id": "artwork2", "base_url": "https://is2-ssl.mzstatic.com/image/thumb/", "min_interval_ms": 0},
+    {"id": "artwork3", "base_url": "https://is3-ssl.mzstatic.com/image/thumb/", "min_interval_ms": 0},
+    {"id": "artwork4", "base_url": "https://is4-ssl.mzstatic.com/image/thumb/", "min_interval_ms": 0},
+    {"id": "artwork5", "base_url": "https://is5-ssl.mzstatic.com/image/thumb/", "min_interval_ms": 0}
+  ],
+  "keys": []
+}

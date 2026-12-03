@@ -87,6 +87,8 @@ type App struct {
 	handler           http.Handler
 	library           *library.Service
 	catalogDone       <-chan struct{}
+	catalogOrderDone  <-chan struct{}
+	lifecycleDone     <-chan struct{}
 	analysisDone      <-chan struct{}
 	redoDone          <-chan struct{}
 	programDone       <-chan struct{}
@@ -520,6 +522,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	httpserver.RegisterAPIFallback(mux, httpserver.APINotFoundHandler(mux))
 	mux.Handle("/", httpserver.Frontend(frontend, logger))
 	catalogDone := make(chan struct{})
+	catalogOrderDone := make(chan struct{})
 	if database != nil && !assembly.pauseCatalogMaintenance {
 		go func() {
 			defer close(catalogDone)
@@ -527,8 +530,13 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 				logger.Error("目录后台维护停止", "event", "catalog_projection_worker_stopped", "module", "catalog")
 			}
 		}()
+		go func() {
+			defer close(catalogOrderDone)
+			maintenance.RunExternalOrderRefresh(lifecycle, database, logger)
+		}()
 	} else {
 		close(catalogDone)
+		close(catalogOrderDone)
 	}
 	trackRenderer, _ := renderer.(zones.SingleTrackRenderer)
 	subsonicapi.Register(mux, subsonic, guard, buildinfo.Current().Version, subsonicapi.Browse{
@@ -552,7 +560,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		opts.DataDirectory = ""
 		trial.finder = curationMusicBrainz{musicbrainz.New(opts)}
 	}
-	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService, catalogDone: catalogDone, analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
+	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService,
+		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycle.Done(),
+		analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
 }
 
 func pluginRegistrations(items []*plugins.Source) []curation.SourceRegistration {
@@ -587,9 +597,19 @@ func (application *App) WaitForZones(ctx context.Context) error {
 func (application *App) WaitForCatalogMaintenance(ctx context.Context) error {
 	select {
 	case <-application.catalogDone:
-		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	select {
+	case <-application.lifecycleDone:
+		select {
+		case <-application.catalogOrderDone:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	default:
+		return nil
 	}
 }
 

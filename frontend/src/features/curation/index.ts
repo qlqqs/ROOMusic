@@ -12,6 +12,7 @@ export { CurationSourcesSection } from "./components/curation-sources-section";
 export { ReleaseMatchResults } from "./components/release-match-results";
 export { AdoptNamesButton } from "./components/adopt-names-button";
 export { PluginsSection } from "./components/plugins-section";
+export { SourceOrderSection } from "./components/source-order-section";
 export { CurationSummary, FirstScanHint } from "./components/curation-summary";
 export { CurationSwitchSection } from "./components/curation-switch-section";
 export { SuppressionsSection } from "./components/suppressions-section";

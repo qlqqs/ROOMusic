@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "order_conflict",
+      "message": "来源先后已更新，请刷新设置"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

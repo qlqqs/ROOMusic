@@ -557,7 +557,21 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 已建立 MusicBrainz 艺人对应后，`artist_media` 队列按艺人家族的有效对应查询图片和简介。人工资料优先于自动资料，家族中同级或更高等级的自动资料会使当前项返回 `occupied`。资料操作目标为艺人，表为 `artist_external_artworks` 和 `artist_external_bios`，图片与简介分别使用 `artist_external_artwork` 和 `artist_external_bio`，保存 `basis_source`、`basis_id`、许可和资源或文本快照。图片大小和格式先由受管图片存储校验，简介最多 4000 个 Unicode 字符。来源条目被抑制时返回 `suppressed`，缺少许可名时返回 `license_missing`，通过 `nothing_to_apply` 结束并返回跳过原因。
 
-资料读取按来源等级和可见身份家族合并。图片源依次为 Fanart.tv、TheAudioDB、Commons、插件，简介源依次为中文维基百科、TheAudioDB 中文、英文维基百科、TheAudioDB 英文、插件。资料队列也处理只有 Wikidata 对应的艺人以及插件来源。艺人图片和简介操作支持单条、按批次和按来源撤销，撤销标记主题为 `artist_image` 或 `artist_bio`，标记值为 `{source,external_id}`。提交后清理图片前按内容寻址存储键统计引用。
+资料读取按来源等级和可见身份家族合并。默认图片源依次为 Fanart.tv、TheAudioDB、Commons、插件。默认简介先查中文维基百科、TheAudioDB 中文、英文维基百科、TheAudioDB 英文，再按语言和安装顺序查插件。配置自定义先后后按来源先后查询，每个简介源先查中文再查英文。资料队列也处理只有 Wikidata 对应的艺人以及插件来源。艺人图片和简介操作支持单条、按批次和按来源撤销，撤销标记主题为 `artist_image` 或 `artist_bio`，标记值为 `{source,external_id}`。提交后清理图片前按内容寻址存储键统计引用。
+
+### 6.3 外部来源先后
+
+按 [ADR 0012 D6](../../../docs/architecture/adr/0012-plugin-sources-in-curation.md) 分别存放 `identification`、`cover_art`、`lyrics`、`artist_image`、`artist_bio` 的先后。`Sources.Order(ctx, capability)` 返回有序来源 ID 和读取错误。封面、歌词和艺人资料查询依次尝试，调用时仍走来源闸门。网页搜索由模型流程取用。识别组始终先列锁定的 `musicbrainz`，再列声明 `album_search` 或 `track_search` 的插件，由插件识别执行方取用。
+
+迁移 `0150` 建立 `curation_source_order(capability,source,position)`（来源和位置各自在能力内唯一）与 `curation_source_order_versions(capability,version)`（初始版本为 `0`）。默认先列内置来源，再按安装时间及插件 ID 排序。保存覆盖该能力的整列。读取过滤不再支持该能力的来源，再按默认规则补齐新来源。注册集合变化推进相关能力版本，删除插件同时删除它的全部先后行，同 ID 替换保留位置。
+
+- `GET /api/v1/admin/curation/source-order` 返回 `200` 和 `{items:[{capability,version,sources:[{id,name,locked}]}]}`。未调整的能力也返回默认列表。
+- `PUT /api/v1/admin/curation/source-order/{capability}` 接收 `{version,sources:[id,…]}`。返回 `200` 和更新后的单个 `{capability,version,sources:[{id,name,locked}]}`。同序提交复用版本。两者均要求管理员会话，写入另校验同源。
+- 请求 JSON 无效返回 `400 invalid_json`。缺少或无效版本、能力无效、来源缺漏、未知、重复或移动 MusicBrainz 返回 `400 invalid_input`。有效请求的版本过期返回 `409 order_conflict`。会话失效返回 `401 unauthorized`，成员或同源校验失败返回 `403 forbidden`、`403 origin_required` 或 `403 origin_forbidden`，数据库故障返回 `503 database_unavailable`。
+
+识别先后由 `curation_identification_order` 提供给 `fieldlayers`，再通过 `fieldresolve.Object.ExternalOrder` 传给字段规则。外部层按该先后取值，未列出的来源靠后且按来源 ID 字母序。识别先后变更与 `catalog_external_order_refresh` 标记同事务提交。发行或单首曲目的同一字段至少有两个外部来源时才标记其发行。目录维护按批刷新字段及相关投影，每批完成后删除已处理标记。
+
+验证包括默认查询顺序、调整后插件优先、识别的首位锁定、旧版本并发冲突、插件安装追加与替换保位、插件删除清行，以及同字段竞争的发行按新先后重算。
 
 ## 7. 进度、存储与接口
 

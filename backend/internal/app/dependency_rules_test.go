@@ -102,7 +102,7 @@ var packageRules = map[string]packageRule{
 	"catalog/internal/writegate":        {},
 	"catalog/internal/searchindex":      {imports: []string{"catalog/internal/fieldlayers", "catalog/textnorm", "catalog/metadata", "catalog/internal/releasesql"}},
 	"catalog/testsupport":               {imports: []string{"catalog/internal/fieldlayers", "catalog/internal/artistgraph", "catalog/internal/searchindex", "catalog/textnorm"}},
-	"catalog/maintenance":               {imports: []string{"catalog/internal/fieldlayers", "catalog/internal/artistgraph", "catalog/textnorm", "catalog/internal/searchindex", "catalog/internal/writegate"}},
+	"catalog/maintenance":               {imports: []string{"catalog/internal/fieldlayers", "catalog/internal/artistgraph", "catalog/textnorm", "catalog/internal/searchindex", "catalog/internal/writegate", "catalog/internal/projections"}},
 	"catalog/artwork":                   {imports: []string{"catalog/internal/fieldlayers", "catalog/internal/writegate"}},
 	"catalog/ingest":                    {imports: []string{"catalog/internal/projections", "catalog/internal/fieldlayers", "catalog/classical", "catalog/textnorm", "catalog/internal/artistgraph", "catalog/metadata", "platform/uuid", "platform/workpool", "catalog/internal/searchindex", "catalog/internal/writegate"}},
 	"catalog":                           {imports: []string{"catalog/fieldresolve", "catalog/internal/artistgraph", "catalog/internal/writegate", "catalog/internal/releasesql", "platform/uuid", "catalog/metadata", "catalog/textnorm", "catalog/internal/searchindex"}},

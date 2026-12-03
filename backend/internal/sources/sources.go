@@ -12,6 +12,7 @@ import (
 type Capability string
 
 const (
+	Identification    Capability = "identification"
 	ReleaseLookup     Capability = "release_lookup"
 	RecordingLookup   Capability = "recording_lookup"
 	ArtistLookup      Capability = "artist_lookup"

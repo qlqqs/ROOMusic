@@ -2,7 +2,7 @@ package apitools
 
 // 参数名和值分开翻译，避免把用户起的名字或模型名称误当成枚举。
 var paramLabels = map[string]string{
-	"action": "操作", "address": "设备地址", "airplay_enabled": "AirPlay", "cast_enabled": "Google Cast",
+	"action": "操作", "address": "设备地址", "airplay_enabled": "AirPlay", "capability": "能力", "cast_enabled": "Google Cast",
 	"codec": "音频格式", "daily_token_limit": "每日用量上限", "default_mode": "默认模式",
 	"disabled": "停用", "display_name": "显示名称", "enabled": "开关", "endpoint": "模型地址",
 	"field": "素材", "host": "主机", "hour": "扫描时间（时）", "ignored": "忽略提醒",
@@ -19,6 +19,7 @@ var paramLabels = map[string]string{
 }
 
 var enumLabels = map[string]map[string]string{
+	"capability":   {"identification": "识别", "cover_art": "封面", "lyrics": "歌词", "artist_image": "艺人图片", "artist_bio": "艺人简介"},
 	"verdict":      {"same": "同一身份", "different": "不同身份", "keep": "保留本地"},
 	"action":       {"review": "标为已核对", "unreview": "取消核对", "join": "加入专辑", "detach": "分为独立专辑"},
 	"codec":        {"mp3": "MP3", "aac": "AAC", "flac": "FLAC", "alac": "ALAC"},
