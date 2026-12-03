@@ -1,7 +1,7 @@
 /*
  * 曲目行（专辑详情、个人列表、搜索与艺人页的曲目表）：三套表的排序、拖动、菜单逻辑不同，只共用这一份行样式。
  * 表头 12px 次要色常规字重；行最小 44px（触屏 52px），单元格上下 8px；分隔线在行下方；悬停整行浅底，行首、行尾带 7px 圆角。
- * 表格（tr 与 td）与网格行（div 与子元素）都适用：.row 放在行上，.cell 放在单元格上。
+ * .row 放在行上；表格行（tr）的悬停与圆角由 data-table 自己画（底色铺在单元格上）。
  */
 :where(.head) {
   color: var(--text-secondary);
@@ -17,11 +17,6 @@
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
-:where(.cell) {
-  padding-block: var(--space-2);
-  vertical-align: middle;
-}
-
 @media (pointer: coarse) {
   :where(.row) {
     min-height: 52px;
@@ -29,23 +24,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  /* 底色是半透明的：有 .cell 的行（表格）只铺在单元格上，网格行铺在行上，不叠两层。 */
-  .row:hover:not(:has(> .cell, > [role="columnheader"])) {
+  .row:hover:not(:has(> [role="columnheader"])) {
     border-radius: var(--radius-lg);
     background: var(--color-hover);
-  }
-
-  .row:hover > .cell {
-    background: var(--color-hover);
-  }
-
-  .row:hover > .cell:first-child {
-    border-start-start-radius: var(--radius-lg);
-    border-end-start-radius: var(--radius-lg);
-  }
-
-  .row:hover > .cell:last-child {
-    border-start-end-radius: var(--radius-lg);
-    border-end-end-radius: var(--radius-lg);
   }
 }

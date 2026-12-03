@@ -29,11 +29,6 @@
   composes: input from "../../../shared/ui/input.module.css";
 }
 
-.value {
-  font-size: var(--fs-13);
-  overflow-wrap: anywhere;
-}
-
 .muted {
   color: var(--text-secondary);
   font-size: var(--fs-12);
