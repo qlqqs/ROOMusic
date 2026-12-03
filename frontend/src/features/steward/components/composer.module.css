@@ -12,6 +12,14 @@
   margin-inline: auto;
 }
 
+/* 输入框正上方等回答的选择题：选项多时在这里滚动，不把对话挤没。 */
+.above {
+  max-height: 45vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 .box {
   display: grid;
   gap: 6px;

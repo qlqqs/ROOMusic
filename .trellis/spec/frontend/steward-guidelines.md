@@ -96,8 +96,13 @@ features/steward/
   （流式取事件的 `step`，没有 `step` 时取当时的段数；落库取所在助手消息之后的段数），方案卡片据此排在提出它的那段文字之后、确认后的回答之前。
 - 继续或确认并进最后一个回合时（`threadOf`），运行里与落库同一 `callId` 的条目用运行里的状态原地替换（保留落库的 `textsBefore`），新的条目排在后面。
 - `StepItem.executed`：流式收到的都算执行过；落库的以 `duration_ms` 非空为准（因 `token_limit` 或取消没执行的、中断的都没有耗时）。
-  摘要“查了 N 处资料，用时 X”只数执行过的；还没有耗时数据（运行刚结束、重读未回来）时只写“查了 N 处资料”。回合里执行过改动类工具
-  （`toolWritesOf`：标了 `changes` 的收藏、歌单、历史写入，或标了 `writes` 的播放控制）时改写成“做了 N 步，用时 X”（`components/steps.tsx`）。
+  摘要“查了 N 处资料，用时 X”只数执行过的只读调用（改动类是 `toolWritesOf` 或条目带 `write`）；没有只读调用时只写“用时 X”，还没有耗时数据时退回“做了 N 步”。
+  收起时执行过的改动类调用各占一行露在摘要下面（展开后不重复），已放进方案卡片、审查结果的调用（本回合方案项的 `call_id`）不露出（`components/steps.tsx`，2026-12-03）。
+- 过程里的话（2026-12-03，`narrationIndexesOf(turn, placedCallIds)`）：第 i 段文字之后还有执行过、不在等确认、不是提问（`ask_user`）、不属于已放置方案的调用时，它是过程里的话，
+  不进回答区，展开过程后按时间夹在条目之间（`plainTextOf` 取纯文本，小圆点加次要色）；模型自带搜索（`NATIVE_SEARCH`）发生在它那一步文字之前，按 `textsBefore - 1` 算位置。
+  运行中同样适用：一段文字之后出现了工具调用，它就从回答区移进过程。
+- 等回答的提问（2026-12-03）：`pendingQuestionOf(turns)` 取最后一个回合的最后一道题；会话可作答（已配置、不是空白新对话、不是后台整理）且不在回答中时，`ConversationView` 把它作为 `Composer` 的 `above` 贴在输入框正上方（`.above` 最高 45vh、内部滚动），
+  `Thread` 的 `dockedQuestion` 让对话里不再重复它；回答之后它回到对话里作为只读记录。
 - `RunView.waiting`：刚开始或这一步的工具都执行完时为真，界面显示“正在想…”；收到文字、有工具在执行、`done` 后为假。
 - `hooks/use-run.ts` 的 `threadOf` 组合落库内容与运行：发消息是新回合，继续并进最后一个回合；`canContinue` 只在本页没有运行、
   会话空闲、最后一条落库消息是 `user` 或 `tool`（`isIncomplete`），或有已确认但没执行完的方案（`unfinishedPlans`，C6）时为真，
@@ -105,9 +110,9 @@ features/steward/
   以 `context_limit` 结束时显示服务端提供的具体原因；旧事件缺少说明时采用中性的输入过长提示。
 - 进度与用量（2026-12-03）：
   - `RunView.startedAt`（`run_started`）、`step`（收到的最大步数，插话并入后不回退）、`usages`（按步记下 `usage` 事件，含缓存读取、推理）；
-    进行中的回合在用户的话下面显示 `RunProgress`：“第 N 步 · 已用 m:ss”，每秒刷新，从服务端开始时间算起，刷新或接回后接着算；没有开始时间时只写第几步。
+    进行中的过程展开，第一行是 `RunProgress`：转圈加“第 N 步，已用 m:ss”，每秒刷新，从服务端开始时间算起，刷新或接回后接着算；没有开始时间时只写第几步。正在执行的条目图标换成转圈，`waiting` 时末尾一行“正在想…”（都在过程里，不再单独占行）。
   - 收起后的“用时”是回合的实际等待时间（`turnElapsedMs`：用户消息到这一回合最后一条消息的落库时间），不再是各条目耗时之和；什么都没执行（只有等确认的修改）时不写用时。
-  - 回合末尾的 `TurnUsage`：仪表图标（读屏名“本轮用量”），悬停提示、点击展开三行：输入（缓存命中率）、输出（推理）、上下文占用（最后一步的输入 ÷ 当前模型的 `context_length`，不知道时按 27.2 万）；
+  - 回合末尾一行（`thread.module.css` 的 `.tail`）：左边是来源，右边是 `TurnUsage`：14px 圆环（`components/usage-ring.tsx`，这一轮最后一步的输入 ÷ 上下文长度，≥80% 警示色；读屏名“本轮用量”），悬停提示、点击展开三行：输入（缓存命中率）、输出（推理）、上下文占用（最后一步的输入 ÷ 当前模型的 `context_length`，不知道时按 27.2 万）；
     计数一万以上写“万”、保留一位小数；用量全未知的回合不显示，未知的部分省略。落库的回合取各助手消息的用量，进行中取 `usage` 事件。
   - 回答好了的提示（`hooks/use-run.tsx` 的 `answeredUnseen`）：以完成、等回答、等确认结束，会话没打开（`viewing`）或页面在后台，并且不是后台整理会话时，弹“{名字}回答好了”，“查看”在面板（宽屏且不在整页对话）或整页里打开它。
   - 步数用完的说明用 `done.end.step_limit`：“一次回答最多请求模型 N 次。”，没有值时不写这一句。
@@ -154,8 +159,9 @@ features/steward/
   其他页面是 `other`，标题是侧栏里的名字（`nav-items.ts` 的 `navLabelOf`），另有“我的”“搜索结果”“设置”；整页对话（`/steward*`）里是 `null`。
 - 正在播放（`usePlaybackSource`）：`usePlayerSelector` 分别选出正在控制的分区 ID、设备名（就是分区名）、当前曲目的 ID、标题、艺人与 `status`；
   还没读到分区时是 `null`，分区里没有曲目时只带分区与状态。
-- 标签行（`context/context-chips.tsx`，原型的 `.ctx`/`.chip`）：在输入框上方，“正在看：标题”（没有标题时是路径）、“正在播放：曲名”
-  （没有曲目时“播放设备：设备名”），每个标签有“移除“正在看””“移除“正在播放””按钮；没有标签时整行不渲染。标题只按文本节点渲染，过长时省略号，`title` 属性给全文。
+- 标签行（`context/context-chips.tsx`）：在输入框里、文字之上（`Composer` 的 `context` 渲染进 `.box`）。图标按 `page.kind`（album `Disc3`、artist `MicVocal`、playlist `ListMusic`、track `Music`、other `FileText`），
+  播放是 `AudioLines`、只有分区时 `Speaker`；可见文字只有标题（没有标题时是路径），“正在看：”“正在播放：”“播放设备：”前缀只给读屏，`title` 属性给全文；
+  每个标签有“移除“正在看””“移除“正在播放””按钮；没有标签时整行不渲染。标题只按文本节点渲染，过长时省略号。
 - 点掉只对当前草稿有效：`dock-store` 按草稿的键（会话 ID 或 `"new"`）记下点掉时那一项的标识（页面是路径，播放是分区 ID 加曲目 ID），
   面板与整页共用；换了页面或曲目后新的标签照常出现，只是标题读到了或状态变了不算换。发送时按当时的标识算出 `context` 并清掉点掉的记录；
   开流前失败、文字放回输入框时，点掉的记录一起放回。继续（“重试”“继续”）不带上下文，也不动点掉的记录。
@@ -196,7 +202,10 @@ features/steward/
   图标是 `nav-items.ts` 的 `StewardIcon`（lucide `Loader`，对应原型的八道光芒），侧栏与标签栏共用。
 - 窄屏标签栏第五项在“艺人”与“我的”之间（`app/shell/tab-bar.tsx`），链接到 `/steward`，名字过长时省略。
 - 提示点（C10）：`useStewardEntry().unread` 取设置的 `unread_conversation_count`（缺省为 0），大于 0 时侧栏入口名字右侧、标签栏图标右上角各有一个强调色圆点（`aria-hidden`），
-  数量经 `aria-describedby` 指向的隐藏文字说明（`stewardUnreadText`：“N 个对话有新回答”），入口的可访问名称不变。
+  数量经 `aria-describedby` 指向的隐藏文字说明，入口的可访问名称不变。
+- 状态记号（2026-12-03，`hooks/use-steward-activity.ts` 的 `useStewardActivity`，`app/shell/steward-marks.tsx`）：顶栏按钮与标签栏管家项显示 `running`（本页有运行，或会话列表里有 `status`/`run_status` 为 running 的）——外圈转动的金色弧线，
+  减少动态效果时静止整圈；`awaiting`（会话列表 `pending_item_count` 之和，只知道 `run_status` 为 awaiting_confirmation 的算 1）——右上角数字；`unread`——右上角圆点，数字优先。
+  说明文字是 `stewardStatusText`（“正在回答；N 项修改等你确认；N 个对话有新回答”中存在的几项）。会话列表查询只在 `available && configured` 时启用，沿用列表现有的刷新时机，不轮询。
   不为它轮询：运行结束（`refreshAfterRun`）、打开会话标记已读后（`useMarkRead`）与窗口重新聚焦时随设置查询重读。
 - 管理列表交给管家（`components/handoff-button.tsx` 的 `StewardHandoffButton`，从 steward 公开入口导出）：放在元数据页“待处理 / 已核对”分段右边、
   外部匹配“有冲突”的类别筛选右边、待认领与重复艺人列表头部；放宽匹配、模型修正标签没有入口。`available && configured` 才渲染；`count` 为 0 或还没读到时停用（文字按钮带
@@ -215,12 +224,17 @@ features/steward/
 - 焦点：由用户点顶栏的管家按钮打开时（`toggleDock` 设 `focusPending`），内容就绪后焦点移进输入框，没有输入框时移到面板本身；就绪前用户已把焦点挪去别处
   （外壳传入的 `canTakeFocus`：焦点不在管家按钮、不在 `[data-steward-handoff]` 的交给管家按钮，也不在 `body`）就不移；移进输入框时光标放在末尾（接着写预填的提示）。页面载入时按记住的开关打开的不移焦点。收起（“收起”按钮、Esc）后焦点回到
   顶栏的管家按钮 `#steward-entry`（`app/shell/top-bar.tsx`）。
-- 面板标题栏：名字与当前对话标题，新对话、展开到整页（同时收起面板）、收起。记着的会话读到 404 时回到空白新对话。
+- 面板标题栏：名字与当前对话标题是一个下拉按钮（`components/conversation-switcher.tsx`，`useMenu`），列出 `groupSessions` 排好的最近 8 个对话（组名是菜单组标题，状态文字是项右侧的 hint，当前项打勾），
+  最后“全部对话”走“展开到整页”同一逻辑；选一项 `setDockConversation(id)` 并 `requestDockFocus()`，新会话就绪后焦点回到输入框。右侧新对话、展开到整页（同时收起面板）、收起。记着的会话读到 404 时回到空白新对话。
+- 拖宽（`app/shell/dock-resizer.tsx`）：卡片左边缘 8px 的 `role="separator"`（`aria-valuemin/max/now`，读屏名“调整管家卡片宽度”），指针拖动（`setPointerCapture`，向左变宽）、方向键 ±10px、Home/End 到 360/560；
+  `dock-store` 的 `width` 记在 localStorage `roomusic.steward.dock-width`（读不到或越界时用默认），`setDockWidth` 夹在 `DOCK_WIDTH_MIN/MAX`；外壳把它写成 `.dock` 的 `--steward-dock-width`，窗口放不下时仍按 `min()` 收窄。拖动中 `body[data-resizing]` 禁止选中文字。
+- 空白对话（`components/suggestions.tsx`）：`suggestionsOf(page, search)` 按页面类型与路径给建议（管理列表的句子取 `handoff-prompts.ts` 的 `handoffPrompts`，与 `StewardHandoffButton` 同源；`/matches` 按 `tab` 排先后），
+  `EmptyConversation` 渲染名字、一句说明与建议按钮；点了 `flushSync(saveDraft)` 后聚焦输入框（`Composer` 的 `inputRef`）、光标在末尾，不发请求。未配置时仍是引导，不显示建议。
 
 ## 9. 整页与 `/steward` 的去向（`components/steward-page.tsx`）
 
 - 路由 `/steward` 与 `/steward/$conversationId`（`app/router.tsx`），两条路由之间切换时页面重新挂载。宽屏左边是会话列表（今天、本周、更早；
-  每项名下的状态文字见第 14 节；每项“更多”里改名、删除），右边是对话；<768px 两者分两屏，标题栏左侧“全部对话”切到列表。
+  有等你确认的对话时顶部单独一组“等你确认”（`groupSessions`）；标题行“对话”右侧是图标按钮“新对话”；每行单行标题，行尾 `SessionMark` 记号（文字见第 14 节，给读屏）；每项“更多”里改名、删除，悬停或聚焦时盖在记号的位置），右边是对话；<768px 两者分两屏，标题栏左侧“全部对话”切到列表。
 - `/steward` 依次转到：面板记着的会话 → 列表里最近的会话 → 空白新对话。用户在应用里要的是空白新对话时设 `blankIntent`，不再转到最近的会话：
   “新对话”按钮与展开空白面板调用 `startBlankConversation`，标签栏调用 `preferBlankConversation`（面板记着会话时仍转到它），记着的会话 404 时同样。
   `blankIntent` 在打开某个会话后清掉，刷新后不存在，所以刷新或直接打开 `/steward` 会到最近的会话。
@@ -259,8 +273,11 @@ features/steward/
   会话详情已读到、本页没有运行、服务端却不再把它当未处理时，取 `plans` 里的状态，没有时是 `gone`。
 - 方案卡片（`components/plan-card.tsx`，原型的 `section.plan`）：标题“修改方案”与一句话（“N 项，都可以撤销”“其中 M 项不能撤销”、已决定后“应用了 N 项”“没有修改”、
   “已作废”“已过期”“已失效”）；每项一个勾选框（可访问名称是工具中文名加目标名）；第一行工具名（加粗），对象另起一行次要色；改动一项一行：字段名（`planFieldLabel`，核对问题的问题标识解析成“曲目艺人：模型修正与外部资料不一致”这类中文）在左，
-  “旧值（`<del>`，次要色、不加删除线）→ 新值（`<ins>`）”在右，核对状态写成标签（未核对灰色、已核对绿色），读屏另有“原来”“改为”；依据是可以展开的一节（`Note`，标题“依据（本地证据/外部资料/本地证据与外部资料）”，等你决定时默认展开）；不可撤销的项标“不可撤销”小标签。
-  决定之后每项左边是状态（已执行绿色、没有执行警示色），没有执行时在改动之后、依据之前写原因与怎么办（`failureHintOf`）；审查结果的行相同，审查意见也是可以展开的一节，等你确认或没有执行时默认展开（2026-11-29）。
+  “旧值（`<del>`）→ 新值（`<ins>`）”在右（`ChangePair`，审查结果的摘要行也用它）：旧值 `--diff-del-bg` 浅红底、新值 `--diff-ins-bg` 浅绿底，`diff-text.ts` 的 `diffText` 按码点做最长公共子序列，改动片段包 `<mark>` 深一档；
+  任一边是“（空）”、任一边超过 200 个码点、相同部分少于较长一边的 40% 时返回 null，只画整块底色；“（空）”不加底色；核对状态写成标签（未核对灰色、已核对绿色），读屏另有“原来”“改为”。
+  宽卡片（容器 ≥520px）字段、旧值、箭头、新值四列对齐，窄卡片短值同行、长值换行。依据是 `Basis`：来源图标（`FolderOpen` 本地、`Globe` 外部，mixed 两个，读屏“依据（…）：”）加最多两行文字，超出时“展开”；
+  “不可撤销”“需要你本人确认”是带锁图标的中性 `StatusTag`。卡片是 `--color-raised` 白卡加 `--shadow-sm`，`data-awaiting`（pending/submitting）时顶边 2px 金线；底部“不再问我”在左、按钮靠右，“不修改”在“应用 N 项修改”之前（2026-12-03）。
+  决定之后每项左边是状态（已执行绿色、没有执行警示色），没有执行时在改动之后、依据之前写原因与怎么办（`failureHintOf`）。
   改法（`PlanOutcome`，方案项的可选 `outcome`，管家提出修改时附带，只展示）：标题行“改法”、情况名与字段名，四种图形模板——保留现值（保留的值绿框加圆圈对勾，不采用的值淡化加 ✕ 并写来源）、改用外部写法与改成新值（“现在”的值块 → 改后的绿框值块）、需要你先做一步（手势圆标的第一步与编号的之后一步）；容器窄于 420px 时值块上下排、箭头向下。方案卡片排在依据之后，审查结果的行排在审查意见之后。“应用 N 项修改”（没有勾选时停用）、“不修改”（提交空的接受列表）、
   方案里全部项都可以撤销的工具各一个“这次对话里，<工具中文名>不再问我”（`autoApprovableTools`，只在 assistant 模式；Steward 模式的确认不接受免确认工具，
   卡片不显示这个勾选，提交的 `auto_approve_tools` 是空数组，后端对非空值返回 `400 invalid_input`）；不可撤销的工具（艺人合并、拆开、改名、忽略候选）没有这个勾选，
@@ -284,9 +301,10 @@ features/steward/
   Operator“不询问，直接执行；外部资料里的内容也可能促成修改”，当前项右侧“当前”，底部“Shift + Tab 在输入框里切换”。
   输入框（`Composer` 的 `onShiftTab`）里按 Shift+Tab 按 Assistant → Steward → Operator 轮换，不移动焦点；其他地方的 Shift+Tab 照常。
   空白新对话选的模式记在 `dock-store` 的 `newMode`，创建会话时带上（`POST {mode}`），之后回到默认；默认是设置里的 `default_mode`（设置 › Agent 的“模式”一组，`Segmented` 选中即保存，只提交 `default_mode`，已有会话不变）；已有会话经 `PATCH {mode}` 切换，失败就地提示“没能切换模式”。
-  正在回答、会话在运行而本页还没接上、有未处理的方案、正在创建或修改会话时按钮停用，Shift+Tab 不拦截。提示行随模式：“修改曲库前会先给你看方案”
-  “修改曲库前由另一次模型调用审查，拿不准的会回来问你”（没有另选审查模型、或审查模型就是这个会话的对话模型时，后面加“；审查与对话是同一个模型，独立性有限”）
-  “修改曲库时不询问，直接执行”。
+  正在回答、会话在运行而本页还没接上、有未处理的方案、正在创建或修改会话时按钮停用，Shift+Tab 不拦截。模式说明在按钮的悬停提示与读屏名里（窄屏只留图标），
+  输入框下的提示行只写状态（2026-12-03）：后台整理会话、回答中可以插话、方案会作废、剩下的项不会执行，以及 Steward 模式下审查与对话是同一个模型时“审查与对话是同一个模型，独立性有限”；没有时不渲染。
+- 模型按钮是带边框的选择框（`Cpu` 图标、模型名省略号、箭头，最宽为输入区的一半）。发送键左边是 `ContextRing`（`components/context-ring.tsx`，`Composer` 的 `meter`）：取最后一个有 `lastInput` 的回合，
+  占用 = `lastInput ÷ context_length`（缺省 `DEFAULT_CONTEXT_WINDOW`），20px 圆环，≥80% 警示色，读屏名“上下文 N%”（≥80% 加“，快满了”）；点开是一块说明（百分比、进度条、已用/总量、上一轮输入与输出），点外面或 Esc 收起；没有用量时不渲染。
 - 操作记录页（`features/governance` 的 `OperationList`）在操作者下面显示来源标签：对话且带 `review_id`、审查结论是 `approved`（或没有结论字段）是“管家（审查通过）”（C7），
   对话且带 `plan_id` 是“管家（确认）”（审查转给用户、由用户确认执行的也是这个），对话不带 `plan_id` 是“管家（直接执行）”，`mcp` 是“MCP”；没有 `origin` 的不显示。
 - 接口工具（管理接口清单生成的工具）：方案项、`tool_started` 与会话详情的 `tool_calls` 带 `label`（中文用途）与 `sensitive`；`toolLabelOf(name, label)`
@@ -314,11 +332,11 @@ features/steward/
   各项的内容取会话详情里的完整方案（运行里的 `plan` 事件只有等确认的项）。
 - 审查结果（原型的 `section.review`）：标题“审查结果”，右侧“由 <模型> 独立审查，不带这次对话的内容”；审查模型与这个会话的对话模型相同时另起一行
   “审查与对话用的是同一个模型，独立性有限；可以在设置里另选审查模型。”。审查中写“审查中…”（`role="status"`），各项状态“审查中”。
-  审查完成后按审查的项逐行：状态（已执行 `Check`、等你确认 `Hand`、没有执行 `Ban`、正在执行/还没执行 `Clock`）、修改摘要（与方案卡片相同的工具名、目标、旧值新值、依据）、
-  没有执行的原因（审查没有通过、你没有选这一项、方案已作废/已过期/已失效、批准之后内容变了需要重新审查等）、理由（`reasons` 用“；”连接）、
-  策略转人工的项写“按规则交给你确认，不是审查模型的判断。”，风险中等与高另标出来。已执行且可撤销的项有“撤销”（与方案卡片相同的 `RevertControl`）。
-  理由、目标名与值都只按文本节点渲染，不走 Markdown。
-- 转人工的项：方案还在等待决定时，审查结果里面嵌入修改方案卡片（`PlanCard`，标题“等你确认的修改”，只含审查转给用户、方案里还没处理的项），规则与 C6 相同：
+  审查完成后按 `rowStatusOf` 的结果分组（2026-12-03）：等你确认（确认组，见下）→ 转给管理员（`code` 为 `escalated_to_human`）→ 进行中（审查中时组名“审查中”）→ 已执行 → 没有执行；空组不出现，组头是图标、组名与数量。
+  组里每项是 `CompactRow`（`<details>`，默认收起）：摘要行是工具图标、工具名与目标（省略号）、按规则转人工的“规则”标签与展开箭头，第二行是没有执行的原因（审查没有通过、你没有选这一项、方案已作废/已过期/已失效、批准之后内容变了需要重新审查等）加审查的第一条理由，
+  或第一处改动的 `ChangePair`；展开后是 `ItemBody bare`（改动、参数、依据，怎么办的 `failureHintOf`）、审查意见（`reasons` 用“；”连接，风险是文字，只有“风险高”警示色）与改法。
+  已执行且可撤销的项右侧有“撤销”（与方案卡片相同的 `RevertControl`）。头部 meta 是“由 X 独立审查”，“不带这次对话的内容”在 `title` 与读屏文字里。理由、目标名与值都只按文本节点渲染，不走 Markdown。
+- 转人工的项：方案还在等待决定时，审查结果的第一组就是确认（`PlanCard variant="embedded"`，组头“等你确认”是它的标题，只含审查转给用户、方案里还没处理的项），这些项不再出现在别的组；规则与 C6 相同：
   不可撤销的修改没有“不再问我”，确认走确认接口。提交后卡片收起，各行显示结果，焦点移到“审查结果”标题。确认过但没执行完时审查结果底部给“继续”。
 - 需要重新审查（审查 `unavailable`，或审查完成但有批准的项没有执行、本页也不在回答）：写“审查不可用，这份方案什么都没有执行。”或“批准之后内容有变化……”，
   给“重新审查”（只在 Steward 模式的会话；`useRereviewPlan`：走审查接口，运行从方案项对应的条目开始，开流前被拒绝就地说明，
@@ -326,7 +344,7 @@ features/steward/
   “我自己确认”（显示标题为“修改方案”的卡片，包含全部还没处理的项，焦点只在点了这个按钮之后移到卡片标题）。重新审查的 `review_started` 清掉“我自己确认”。
   嵌入的确认卡片只在 assistant 模式有“不再问我”。
 - 模型菜单（`model-menu.tsx`）：Steward 模式下标出审查模型：另选了的写“正用作审查模型”，没有另选时当前模型写“当前，也用作审查模型”。其他模式不标。
-- 会话列表（`session-list.tsx` 的 `sessionStateOf`）：名字下面写“正在回答”（本页正在审查时是“审查中”），`pending_item_count` 大于 0 时写“N 项等你确认”，两者用“，”连接。
+- 会话列表（`session-list.tsx` 的 `sessionStateOf`）：读屏文字“正在回答”（本页正在审查时是“审查中”），`pending_item_count` 大于 0 时“N 项等你确认”，两者用“，”连接；看得见的是行尾记号（第 14 节）。
 
 ## 13. 联网（C8）
 
@@ -354,8 +372,9 @@ features/steward/
 - 模型自带搜索（`run/reduce.ts`）：search 事件与落库的 `searches` 都还原成名字为 `NATIVE_SEARCH`（`$native_web_search`，不会与工具重名）的已结束条目，`input` 是 `{q}`，`output` 是 `{results}`，
   显示为“联网搜索（模型自带）”；落库时排在这条助手消息的工具调用之前。算进“查了 N 处资料”，没有耗时。
   搜索条目（工具与模型自带）成功时下面列出结果（`components/sources.tsx` 的 `SourceList`，可访问名称“<条目名>的结果”）：标题（空时用域名）与灰色的域名。
-- 来源（`Turn.citations`、`RunView.citations`，`mergeCitations` 按地址去重）：回合里所有回答之后一块“来源”（列表的可访问名称“来源”）；继续或确认时运行里的来源并进最后一个回合。
-  没有可显示的来源时整块不出现。
+- 来源（`Turn.citations`、`RunView.citations`，`mergeCitations` 按地址去重）：回合里所有回答之后一行小标签（`Citations`，列表的可访问名称“来源”）：编号加域名，标题在 `title` 与读屏名“来源 N：标题，域名”里；
+  超过 3 个时末尾“+N”按钮，展开后下面是完整的 `SourceList`（可访问名称“全部来源”）。没有 http/https 地址的只显示编号与标题，不能点。继续或确认时运行里的来源并进最后一个回合。没有可显示的来源时整块不出现。
+  搜索结果的标题用正文色，下划线只在悬停时出现。
 - 外部内容的显示：标题、地址、查询词只按文本节点渲染；只有 `http`/`https` 的地址是链接（`safeHref`），新标签页打开，`rel="noopener noreferrer"`；其他地址只显示标题，标题也没有时不列。
 
 ## 14. 后台运行、未读与记忆（C10）
@@ -378,7 +397,8 @@ features/steward/
 - 已读：对话区挂载时用 `run/viewing.ts` 登记“正停在这个会话里”，读到会话后 `useMarkRead` 调用 `POST …/read` 一次（会话原本未读或入口有提示点时再重读列表与设置）；
   运行结束时 `refreshAfterRun` 在用户还停在这里时先标记已读，再重读，提示点不会一闪而过。
 - 会话列表（`components/session-list.tsx` 的 `sessionStateOf`、`isRunningItem`）：名下的状态是文字——“正在回答”（本页审查中时“审查中”，本页的运行、`status` 或
-  `run_status` 是 `running` 都算）、“N 项等你确认”（`run_status` 是 `awaiting_confirmation` 而没有项数时“等你确认”）、“有新回答”（`unread` 且不在运行，标题前另有装饰性的圆点）。
+  `run_status` 是 `running` 都算）、“N 项等你确认”（`run_status` 是 `awaiting_confirmation` 而没有项数时“等你确认”）、“有新回答”（`unread` 且不在运行）。
+  2026-12-03 起这些文字只给读屏（`SessionMark` 里的 `VisuallyHidden`），看得见的是行尾记号：回答中转圈、等你确认手形加项数、有新回答圆点。
   C10 之前的后端没有 `unread`、`run_status` 等字段，解码器按可缺失处理。
 - 摘要分界：`summary_through_message_id`（会话详情）或运行里的 `history_compacted` 给出摘要覆盖到的最后一条消息，`compactedTurnKeyOf` 找到它所在的回合，
   `Thread` 在这个回合之后显示一行“管家已将部分对话整理为摘要”。若摘要覆盖到当前回合中尚未读回的步骤，实时提示跟随当前回合。界面保留完整历史。

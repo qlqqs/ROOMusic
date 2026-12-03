@@ -34,7 +34,7 @@ type QuestionCardProps = {
 };
 
 /**
- * 管家的选择题：选项按管家给的顺序编号 1–4（与模型看到的一致，用户打“2”也对得上；推荐项由提示约定放第一），
+ * 管家的选择题（还没回答时贴在输入框正上方，回答之后回到对话里作为只读记录）：选项按管家给的顺序编号 1–4（与模型看到的一致，用户打“2”也对得上；推荐项由提示约定放第一），
  * 编号是键帽样式的小方块；推荐项左侧一道金线、键帽金边，带金色“推荐”标签，推荐理由写在它的说明下面。点一项就作答；也可以直接在输入框里回复。
  * 回答之后卡片只读，与回答文字（选项文字或序号）相同的那一项打勾。
  */
@@ -67,7 +67,7 @@ export function QuestionCard({ question, answer, busy, onAnswer }: QuestionCardP
           );
         })}
       </ul>
-      {answered || onAnswer === undefined ? null : <p className={styles.hint}>也可以在下面直接回复</p>}
+      {answered || onAnswer === undefined ? null : <p className={styles.hint}>也可以直接在输入框里回复</p>}
     </section>
   );
 }

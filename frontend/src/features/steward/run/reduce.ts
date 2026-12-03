@@ -397,13 +397,14 @@ export function formatElapsed(durationMs: number): string {
 
 /**
  * 回合里哪些文字是过程里的话（“我查一下”）：第 i 段之后还有执行过的工具调用时，它是过程里的话，排进过程、收起时不显示；
- * 其余是回答。等确认的方案项（以及已放进方案卡片、审查结果的调用，placedCallIds）不算“之后执行过”，所以方案前的那段说明仍是回答。
+ * 其余是回答。等确认的方案项（以及已放进方案卡片、审查结果的调用，placedCallIds）与管家的提问（ask_user）不算“之后执行过”，
+ * 所以方案前、提问前的那段说明仍是回答。
  * 返回过程里的话的下标。
  */
 export function narrationIndexesOf(turn: Pick<Turn, "items" | "texts">, placedCallIds: ReadonlySet<string>): Set<number> {
   let last = 0;
   for (const item of turn.items) {
-    if (!item.executed || item.status === "awaiting_confirmation" || placedCallIds.has(item.callId)) continue;
+    if (!item.executed || item.status === "awaiting_confirmation" || item.name === "ask_user" || placedCallIds.has(item.callId)) continue;
     // 模型自带搜索发生在它那一步生成文字之前（textsBefore 已算上那一步的文字），所以只在更早的文字之后。
     last = Math.max(last, item.name === NATIVE_SEARCH ? item.textsBefore - 1 : item.textsBefore);
   }

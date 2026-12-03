@@ -7,7 +7,7 @@ import { narrationIndexesOf, turnElapsedMs, type QueuedInput, type StepItem, typ
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
-import { QuestionCard, questionOf } from "./question-card";
+import { QuestionCard, questionOf, type Question } from "./question-card";
 import { RunEnded } from "./run-ended";
 import { Citations } from "./sources";
 import { Steps } from "./steps";
@@ -15,6 +15,20 @@ import { TurnUsage } from "./turn-usage";
 import styles from "./thread.module.css";
 
 const nonEmpty = (text: string) => text.trim() !== "";
+
+/** 回合里管家的选择题（ask_user 成功的调用），按出现顺序。 */
+function questionsOf(turn: Turn): { key: string; question: Question }[] {
+  return turn.items.flatMap((item) => {
+    const question = item.name === "ask_user" && item.status === "succeeded" ? questionOf(item.input) : null;
+    return question === null ? [] : [{ key: item.callId, question }];
+  });
+}
+
+/** 还没回答的选择题：最后一个回合的最后一道题（下一回合用户的话就是回答，所以只可能在最后一个回合）；没有时是 null。 */
+export function pendingQuestionOf(turns: readonly Turn[]): { key: string; question: Question } | null {
+  const last = turns.at(-1);
+  return last === undefined ? null : (questionsOf(last).at(-1) ?? null);
+}
 
 /** 播放类工具：回合里有成功的调用时，最后一个回合的回答末尾显示播放控制卡。 */
 const playbackTools = new Set(["play_tracks", "control_playback", "edit_queue", "transfer_playback"]);
@@ -35,7 +49,7 @@ export function playbackZoneOf(items: readonly StepItem[]): { zoneId: string | n
  * 回答区只留其余的文字。有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。
  * 管家的选择题（ask_user）排在这一回合的文字之后，下一回合用户的话就是回答。最后一行左边是回答引用的来源（C8），右边是本轮用量。
  */
-function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, answer, busy, onAnswer }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined }) {
+function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, answer, busy, onAnswer, dockedQuestion }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined; dockedQuestion: string | null }) {
   const { renderPlaybackCard } = useStewardHost();
   const references = { texts: turn.texts, live };
   const playback = last && renderPlaybackCard !== undefined ? playbackZoneOf(turn.items) : null;
@@ -48,10 +62,8 @@ function TurnView({ turn, live, last, progress, contextLength, waiting, plans, r
   const after = answers.filter(({ index }) => index >= cut).map(({ text }) => text);
   const running = live && turn.items.some((item) => item.status === "running");
   const cursorAt = live && !running && !waiting ? before.length + after.length - 1 : -1;
-  const questions = turn.items.flatMap((item) => {
-    const question = item.name === "ask_user" && item.status === "succeeded" ? questionOf(item.input) : null;
-    return question === null ? [] : [{ key: item.callId, question }];
-  });
+  // 还没回答、贴在输入框上方的那道题不在对话里重复。
+  const questions = questionsOf(turn).filter(({ key }) => key !== dockedQuestion);
   return (
     <>
       {turn.userText === null ? null : (
@@ -96,6 +108,8 @@ type ThreadProps = {
   withdrawing?: ReadonlySet<string>;
   /** 当前会话模型的上下文长度（算用量里的上下文占用）；不知道时为 null。 */
   contextLength?: number | null;
+  /** 贴在输入框上方等回答的选择题（ask_user 的调用标识）：对话里不再显示它。 */
+  dockedQuestion?: string | null;
 };
 
 const noPlans: readonly PlacedPlan[] = [];
@@ -105,7 +119,7 @@ const noIds: ReadonlySet<string> = new Set();
  * 对话内容：回合（较早的历史压成摘要时在分界之后标一行）、待并入的插话、最后一次运行的结束说明，以及调用方给的尾部（未配置引导等）。
  * 新内容出现时，如果原本就停在底部，跟着滚到底部；用户往上翻看时不打扰。
  */
-export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds, contextLength = null }: ThreadProps) {
+export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds, contextLength = null, dockedQuestion = null }: ThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = view.turns.at(-1);
@@ -139,6 +153,7 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
               answer={view.turns[index + 1]?.userText ?? null}
               busy={busy}
               onAnswer={onAnswer}
+              dockedQuestion={dockedQuestion}
             />
             {turn.key === view.compactedAfter ? (
               <p className={styles.compacted}>

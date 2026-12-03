@@ -35,7 +35,8 @@ import { PlanCard } from "./plan-card";
 import { ReviewResult } from "./review-result";
 import { SetupGuide } from "./setup-guide";
 import { EmptyConversation } from "./suggestions";
-import { Thread } from "./thread";
+import { QuestionCard } from "./question-card";
+import { pendingQuestionOf, Thread } from "./thread";
 import styles from "./thread.module.css";
 
 type ConversationViewProps = {
@@ -294,6 +295,9 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     detail.data?.pending_plan?.plan_id === planId ? detail.data.pending_plan : detail.data?.plans?.find((plan) => plan.plan_id === planId);
   const placeholder = view.turns.length === 0 ? `问问${name}` : `回复${name}`;
   const contextLength = settings.probe_result?.models.find((model) => model.id === conversationModel)?.context_length ?? null;
+  // 等回答的选择题贴在输入框正上方（能作答、不在回答中时）；回答之后它回到对话里，作为只读的记录。
+  const answerable = ready && conversationId !== null && !curation;
+  const pendingQuestion = answerable && !running && !elsewhere ? pendingQuestionOf(view.turns) : null;
   return (
     <>
       <Thread
@@ -303,6 +307,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
         onAnswer={conversationId === null || curation ? undefined : (choice) => void send(choice)}
         onWithdraw={conversationId === null ? undefined : (queuedId) => void withdraw(queuedId)}
         contextLength={contextLength}
+        dockedQuestion={pendingQuestion?.key ?? null}
         withdrawing={withdrawing}
         plans={placedPlans}
         renderPlan={(placed, turn) => {
@@ -402,6 +407,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
                   : undefined
           }
           meter={<ContextRing turns={view.turns} contextLength={contextLength} />}
+          above={pendingQuestion === null ? undefined : <QuestionCard key={pendingQuestion.key} question={pendingQuestion.question} answer={null} busy={creating} onAnswer={(choice) => void send(choice)} />}
           onShiftTab={modeLocked ? undefined : () => selectMode(nextMode(mode))}
           inputRef={input}
           context={<ContextChips page={shownContext.page} playback={shownContext.playback} onDismiss={dismissContext} />}

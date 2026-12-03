@@ -17,6 +17,8 @@ type ComposerProps = {
   stopping: boolean;
   /** 输入框下方左侧的工具（模式与模型菜单）。 */
   tools: ReactNode;
+  /** 输入框正上方的内容（等回答的选择题）；没有时不渲染。 */
+  above?: ReactNode;
   /** 输入框里、文字上方的上下文标签行；没有时不渲染。 */
   context?: ReactNode;
   /** 发送键左边的上下文圆环；没有时不渲染。 */
@@ -38,7 +40,7 @@ const MAX_HEIGHT = 200;
  * 输入框：Enter 发送，Shift+Enter 换行，输入法组合期间（选字的回车）不发送；运行中显示停止按钮，能插话时发送按钮仍在、Enter 即插话。
  * 焦点在输入框里时 Shift+Tab 轮换模式（只在这里拦截，页面其余地方的 Shift+Tab 照常是反向移动焦点）。
  */
-export function Composer({ value, onChange, placeholder, running, queueable = false, sendDisabled, onSend, onStop, stopping, tools, context, meter, note, hint, onShiftTab, inputRef }: ComposerProps) {
+export function Composer({ value, onChange, placeholder, running, queueable = false, sendDisabled, onSend, onStop, stopping, tools, above, context, meter, note, hint, onShiftTab, inputRef }: ComposerProps) {
   const own = useRef<HTMLTextAreaElement>(null);
   const textarea = inputRef ?? own;
   useLayoutEffect(() => {
@@ -60,6 +62,7 @@ export function Composer({ value, onChange, placeholder, running, queueable = fa
   };
   return (
     <div className={styles.compose}>
+      {above === undefined ? null : <div className={styles.above}>{above}</div>}
       <div className={styles.box}>
         {context}
         <textarea
