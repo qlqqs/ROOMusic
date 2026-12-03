@@ -4,6 +4,7 @@ export { Button, buttonClassName, type ButtonSize, type ButtonVariant } from "./
 export { ConfirmDialog } from "./confirm-dialog";
 export { DataTable, type Column } from "./data-table";
 export { Disclosure, revealDisclosure } from "./disclosure";
+export { DetailPlaceholder } from "./detail-placeholder";
 export { EmptyState } from "./empty-state";
 export { FailureNotice } from "./failure-notice";
 export { LoadFailure, QueryFailure } from "./load-failure";
@@ -16,6 +17,7 @@ export { FilterField, type FilterCommitMode } from "./filter-field";
 export { DialogBody, DialogFooter, DialogHeader, ModalDialog, type DialogSize } from "./modal-dialog";
 export { Notice } from "./notice";
 export { Skeleton } from "./skeleton";
+export { StatusBlock, StatusPage } from "./status-page";
 export { StatusTag } from "./status-tag";
 export { TextArea } from "./text-area";
 export { TextField } from "./text-field";
@@ -23,6 +25,7 @@ export { failureToast, ToastAction, ToastButton, ToastProvider, ToastViewport, u
 export { useTooltip } from "./tooltip";
 export { VisuallyHidden } from "./visually-hidden";
 export { Page } from "./page";
+export { PathList } from "./path-list";
 export { Pagination, type PaginationLinkProps } from "./pagination";
 export { Panel } from "./panel";
 export { QueryContent, type QuerySource } from "./query-content";

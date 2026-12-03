@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleCheck, Hash, Info, TriangleAlert } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Copy, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import styles from "./notice.module.css";
@@ -78,7 +78,7 @@ export function RequestIdButton({ requestId }: { requestId: string }) {
       ) : null}
       <Button
         variant="icon"
-        icon={state === "copied" ? <Check size={16} aria-hidden="true" /> : <Hash size={16} aria-hidden="true" />}
+        icon={state === "copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
         label={state === "copied" ? "已复制错误编号" : "复制错误编号"}
         tooltip={state === "copied" ? "已复制" : `复制错误编号 ${requestId}`}
         onClick={copy}

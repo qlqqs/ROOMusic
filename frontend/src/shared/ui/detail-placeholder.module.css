@@ -1,0 +1,22 @@
+.placeholder {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-2);
+  min-height: 240px;
+  padding: var(--space-8) var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  text-align: center;
+}
+
+.icon {
+  display: inline-flex;
+  color: var(--color-neutral-600);
+}
+
+.icon svg {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.5;
+}

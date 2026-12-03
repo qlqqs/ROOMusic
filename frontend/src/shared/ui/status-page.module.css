@@ -1,0 +1,51 @@
+/* 与 Page 相同的内容区内边距，状态块在里面水平居中。 */
+.page {
+  max-width: var(--layout-content-max);
+  padding: var(--layout-page-inset-y) var(--layout-page-inset-x) calc(var(--layout-page-inset-y) + var(--space-6));
+}
+
+.status {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: 56px var(--space-6) 48px;
+  text-align: center;
+}
+
+.status[data-in-card] {
+  padding: var(--space-2) 0 0;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--color-divider);
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+
+.icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.title {
+  font-size: var(--fs-20);
+}
+
+.status[data-in-card] .title {
+  font-size: var(--fs-18);
+}
+
+.description {
+  max-width: 40ch;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+
+.action {
+  margin-top: var(--space-1);
+}

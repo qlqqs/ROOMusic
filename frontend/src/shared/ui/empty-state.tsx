@@ -10,17 +10,24 @@ type EmptyStateProps = {
   children: ReactNode;
   /** 下一步的入口（按钮或链接）；没有时不渲染。 */
   action?: ReactNode;
+  /** 卡片里的紧凑档：横排，小图标块、标题与说明，入口在右侧（窄屏换到下一行）；自带细线卡片框。 */
+  compact?: boolean;
 };
 
-/** 列表为空时的居中说明：图标、标题、一两句下一步与可选的入口，虚线框围起来，与“加载中”“失败”区分开。 */
-export function EmptyState({ icon, title, children, action }: EmptyStateProps) {
+/**
+ * 列表为空时的说明：图标、标题、一两句下一步与可选的入口。
+ * 整页档居中，虚线框围起来，与“加载中”“失败”区分开；紧凑档用在设置卡片、个人页的区块里。
+ */
+export function EmptyState({ icon, title, children, action, compact = false }: EmptyStateProps) {
   return (
-    <div className={styles.empty}>
+    <div className={styles.empty} data-compact={compact ? "" : undefined}>
       <span className={styles.icon} aria-hidden="true">
         {icon}
       </span>
-      <p className={styles.title}>{title}</p>
-      <div className={styles.text}>{children}</div>
+      <div className={styles.copy}>
+        <p className={styles.title}>{title}</p>
+        <div className={styles.text}>{children}</div>
+      </div>
       {action === undefined ? null : <div className={styles.action}>{action}</div>}
     </div>
   );

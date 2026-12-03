@@ -23,6 +23,13 @@
   height: 22px;
 }
 
+.copy {
+  display: grid;
+  justify-items: inherit;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .title {
   font-size: var(--fs-15);
   font-weight: var(--font-heading-weight);
@@ -39,8 +46,64 @@
   margin-top: var(--space-1);
 }
 
+/* 紧凑档：横排，细线卡片框；图标块 36px，标题 14px，说明 12px，入口在右侧。 */
+.empty[data-compact] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 14px var(--space-4);
+  border: 1px solid var(--color-divider);
+  background: color-mix(in srgb, var(--color-raised) 55%, transparent);
+  text-align: start;
+}
+
+.empty[data-compact] .icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+}
+
+.empty[data-compact] .icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.empty[data-compact] .copy {
+  flex: 1;
+  gap: 2px;
+}
+
+.empty[data-compact] .title {
+  font-size: var(--fs-14);
+  font-weight: 500;
+}
+
+.empty[data-compact] .text {
+  max-width: none;
+  font-size: var(--fs-12);
+}
+
+.empty[data-compact] .action {
+  flex: none;
+  margin-top: 0;
+}
+
 @media (max-width: 767px) {
   .empty {
     padding: var(--space-8) var(--space-4);
+  }
+
+  .empty[data-compact] {
+    flex-wrap: wrap;
+    padding: var(--space-3);
+  }
+
+  .empty[data-compact] .copy {
+    flex-basis: calc(100% - 36px - var(--space-3));
+  }
+
+  .empty[data-compact] .action {
+    margin-inline-start: calc(36px + var(--space-3));
   }
 }
