@@ -1281,3 +1281,30 @@ tokens 增加 --z-* 全局分层与 --radius-tag/xl/pill，全站去掉写死的
 ### Status
 
 [OK] **Completed**
+
+
+## Session 95: 管家 harness 升级：缓存、只读并发、插话、对话卡片、进度与用量
+<!-- trellis-session: v=2 fp=5a8ada22ac2402f8 -->
+
+**Date**: 2026-12-03
+**Task**: 管家 harness 升级：缓存、只读并发、插话、对话卡片、进度与用量
+**Branch**: `main`
+
+### Summary
+
+对照成熟 agent harness 检查管家并按用户选定的五项实施：Messages 提示缓存标记与会话缓存键（端点拒绝时自动降级并记住），缓存读写与推理用量记录（迁移 0148），页面上下文原位重放保持前缀稳定；交互对话连续只读调用最多 4 个并发；运行中插话（下一步前并入、可撤回、未送达放回输入框）；回答里的站内引用显示为带封面的标签与卡片、播放控制卡；进度“第 N 步 · 已用 m:ss”、实际等待时间、本轮用量与不在眼前时的完成提示。后端由 Codex 子代理经 Orca 实现与测试，前端由主代理完成；每次合入前通知 roomusic-b8、roomusic-c4。遗留：整页对话在 768 宽度下对话列溢出约 48px（原有问题，未处理）；未推送。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7f43b149` | feat(steward): 交互对话里连续的只读调用并发执行 |
+| `4858efc6` | feat(steward): 提示缓存与缓存、推理用量记录 |
+| `264d4117` | feat(steward): 运行中插话 |
+| `998c077e` | feat(steward): 对话卡片 |
+| `0b72c50c` | feat(steward): 回答的进度与用量 |
+| `2e541e44` | fix(steward): 对话卡片里艺人头像的首字母按封面框取字号 |
+
+### Status
+
+[OK] **Completed**

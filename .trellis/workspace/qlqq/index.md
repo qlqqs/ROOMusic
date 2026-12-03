@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 94
+- **Total Sessions**: 95
 - **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1283 | Active |
+| `journal-2.md` | ~1310 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 95 | 2026-12-03 | 管家 harness 升级：缓存、只读并发、插话、对话卡片、进度与用量 | `7f43b149`, `4858efc6`, `264d4117`, `998c077e`, `0b72c50c`, `2e541e44` | `main` |
 | 94 | 2026-12-03 | 提示与连接状态优化 | `84f51793`, `516d7c86` | `main` |
 | 93 | 2026-12-03 | 前端样式收口：层级、圆角、断点与图标按钮 | `209b1b51` | `main` |
 | 92 | 2026-12-02 | 搜索框与搜索结果页重做 | `fb455f47` | `main` |
