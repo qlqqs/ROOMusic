@@ -3,7 +3,9 @@
   display: inline-flex;
 }
 
+/* 外壳见 shared/ui/popover.module.css。 */
 .popover {
+  composes: popover from "../../../shared/ui/popover.module.css";
   position: absolute;
   z-index: var(--z-popover);
   top: calc(100% + var(--space-1));
@@ -12,10 +14,6 @@
   gap: var(--space-3);
   width: min(340px, 80vw);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-md);
   color: var(--text-primary);
   font-size: var(--fs-13);
 }

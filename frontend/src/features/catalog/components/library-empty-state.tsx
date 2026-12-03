@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { FolderPlus, Library } from "lucide-react";
-import { EmptyState } from "../../../shared/ui";
+import { buttonClassName, EmptyState } from "../../../shared/ui";
 import { useCatalogStats } from "../hooks/use-catalog-stats";
-import styles from "./library-empty-state.module.css";
 
 /**
  * 概览主栏的空曲库说明：资料库里还没有专辑时出现，其余时候不渲染（统计还没读到时也不渲染，不闪一下）。
@@ -17,7 +16,7 @@ export function LibraryEmptyState({ isAdmin }: { isAdmin: boolean }) {
       title="曲库中还没有音乐"
       action={
         isAdmin ? (
-          <Link to="/settings/library" className={styles.action}>
+          <Link to="/settings/library" className={buttonClassName("primary")}>
             <FolderPlus size={16} aria-hidden="true" />
             添加音乐目录
           </Link>

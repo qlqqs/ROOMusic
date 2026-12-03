@@ -40,6 +40,19 @@
   padding: var(--space-4) var(--space-4) 0;
 }
 
+.header[data-sticky] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+
+.header[data-sticky] + .body {
+  padding-top: var(--space-4);
+}
+
 .title {
   grid-column: 1;
   font-size: var(--fs-16);

@@ -16,7 +16,8 @@ export function AdoptNamesButton({ releaseId, names, label, refresh }: { release
     <span className={styles.wrap}>
       <Button
         variant="icon"
-        icon={<ArrowLeft size={15} />}
+        size="sm"
+        icon={<ArrowLeft size={16} />}
         label={label}
         busy={adopt.isPending}
         disabled={adopt.isSuccess}

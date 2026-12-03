@@ -40,14 +40,14 @@
   color: var(--text-secondary);
   font-size: var(--fs-12);
   font-weight: 400;
-  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
+/* 行标题只比其他单元格略重，日期、时间这类行标题整列不显得粗。 */
 .table .rowHeader {
   font-family: var(--font-heading);
   font-size: var(--fs-14);
-  font-weight: var(--font-heading-weight);
+  font-weight: 500;
 }
 
 .table .numeric {
@@ -71,6 +71,29 @@
 .compound .rowHeader {
   font-family: var(--font-body);
   font-weight: 400;
+}
+
+/* 曲目表的行：与 shared/ui/track-row.module.css 相同的行高与悬停（表格行，底色铺在单元格上，行首、行尾圆角）。 */
+.compound tbody th,
+.compound tbody td {
+  height: 44px;
+  vertical-align: middle;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .compound tbody tr:hover > * {
+    background: var(--color-hover);
+  }
+
+  .compound tbody tr:hover > :first-child {
+    border-start-start-radius: var(--radius-lg);
+    border-end-start-radius: var(--radius-lg);
+  }
+
+  .compound tbody tr:hover > :last-child {
+    border-start-end-radius: var(--radius-lg);
+    border-end-end-radius: var(--radius-lg);
+  }
 }
 
 .table .secondary a {

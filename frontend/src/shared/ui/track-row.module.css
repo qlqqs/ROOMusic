@@ -30,7 +30,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   /* 底色是半透明的：有 .cell 的行（表格）只铺在单元格上，网格行铺在行上，不叠两层。 */
-  .row:hover:not(:has(> .cell)) {
+  .row:hover:not(:has(> .cell, > [role="columnheader"])) {
     border-radius: var(--radius-lg);
     background: var(--color-hover);
   }

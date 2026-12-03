@@ -1,126 +1,29 @@
-/* 卡片是播放键的定位祖先，也是尺寸容器：封面与卡片同宽，封面底边在 100cqi 处。 */
+/* 外观见 shared/ui/media-card.module.css；这里只有专辑卡片自己的类名。 */
 .item {
-  position: relative;
-  container-type: inline-size;
-  min-width: 0;
+  composes: item from "../../../shared/ui/media-card.module.css";
 }
 
 .card {
-  display: grid;
-  align-content: start;
-  gap: var(--space-2);
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
+  composes: card from "../../../shared/ui/media-card.module.css";
 }
 
-/* 标题最多两行（同一排卡片高低一致），完整标题在链接名称与详情页里。 */
 .title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  /* 超长的标题或没有空格的长串都在卡片内换行，完整文字仍在 DOM 里。 */
-  overflow-wrap: anywhere;
-  font-family: var(--font-heading);
-  font-size: var(--fs-15);
-  font-weight: var(--font-heading-weight);
-  line-height: var(--lh-heading);
-}
-
-.card:hover .title {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.artist,
-.meta {
-  overflow-wrap: anywhere;
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  line-height: var(--lh-ui);
+  composes: title from "../../../shared/ui/media-card.module.css";
 }
 
 .artist {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+  composes: subtitle from "../../../shared/ui/media-card.module.css";
 }
 
-/* 摘要只占一行：窄卡片里放不下时末尾省略，不折成几行、留下单独的一个字。 */
 .meta {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
+  composes: meta from "../../../shared/ui/media-card.module.css";
 }
 
 .tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+  composes: tags from "../../../shared/ui/media-card.module.css";
 }
 
-/*
- * 封面右下角的圆形播放键（金色实心圆）：精确指针设备上卡片悬停或键盘聚焦到它时出现，平时透明且不接收点击；
- * 触屏与没有悬停的设备不显示（点卡片进详情页播放）。播放结果的提示不受显隐影响。
- */
+/* 封面右下角的播放键（PlayButton size="card" tone="accent"），悬停或聚焦时出现。 */
 .play {
-  position: absolute;
-  inset-block-start: calc(100cqi - 48px);
-  inset-inline-end: var(--space-2);
-  display: none;
-}
-
-.play button {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: var(--color-bg);
-  box-shadow: var(--shadow-md);
-}
-
-.play button:enabled:not([aria-disabled="true"]):hover,
-.play button:enabled:not([aria-disabled="true"]):active {
-  background: var(--color-accent-700);
-  color: var(--color-bg);
-}
-
-/* 三角形的视觉重心偏左，往右挪一点看起来才居中。 */
-.play button > span {
-  margin-inline-start: 2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .play {
-    display: block;
-  }
-
-  .play button {
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(4px);
-    transition:
-      opacity var(--duration-fast) var(--ease-standard),
-      transform var(--duration-fast) var(--ease-standard);
-  }
-
-  .item:is(:hover, :focus-within) .play button,
-  .play button[aria-busy="true"] {
-    opacity: 1;
-    pointer-events: auto;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .play button {
-    transform: none;
-    transition: none;
-  }
+  composes: overlayAction from "../../../shared/ui/media-card.module.css";
 }

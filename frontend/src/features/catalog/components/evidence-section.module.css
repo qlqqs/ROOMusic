@@ -56,15 +56,10 @@
   font-weight: 600;
 }
 
+/* “N 首”：计数标签（StatusTag 的 count 档）。字段名是粗体，计数不跟着加粗。 */
 .count {
-  padding: 0 7px;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
-  font-variant-numeric: tabular-nums;
+  composes: tag from "../../../shared/ui/status-tag.module.css";
   font-weight: 400;
-  line-height: var(--lh-ui);
 }
 
 /* 一边的值：对勾位 | 文字 | 标记。页面正在显示的那一边文字用主色、前面是绿勾，另一边用次要色。 */
@@ -109,22 +104,13 @@
   color: var(--color-neutral-500);
 }
 
+/* 被拒的原因与“另有 N 个”：标签外观（StatusTag），带悬停说明的可以聚焦。 */
 .rejected {
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
-  border-radius: var(--radius-pill);
-  color: var(--color-warning);
-  font-size: var(--fs-12);
-  white-space: nowrap;
+  composes: tag from "../../../shared/ui/status-tag.module.css";
 }
 
 .extra {
-  padding: 0 7px;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
-  white-space: nowrap;
+  composes: tag from "../../../shared/ui/status-tag.module.css";
   cursor: help;
 }
 
@@ -145,24 +131,15 @@
   }
 }
 
-/* 中间一列：圆形的“采用”按钮（页面给出的按钮放在这里），与第一行文字居中对齐。 */
+/* 中间一列：“采用”按钮（页面给出的小号图标按钮），与第一行文字居中对齐；肯定操作用强调色图标表达。 */
 .adopt {
   display: flex;
   justify-content: center;
-  margin-top: calc((1.6em - 30px) / 2);
+  margin-top: calc((1.6em - 28px) / 2);
 }
 
 .adopt button {
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--color-accent);
-  border-radius: 50%;
   color: var(--text-accent);
-}
-
-.adopt button:hover:not(:disabled) {
-  background: var(--color-accent);
-  color: var(--color-bg);
 }
 
 /* 底部浅色带：外部补上的字段与一致的项数。 */
@@ -196,11 +173,7 @@
 }
 
 .chip {
-  padding: 1px 10px;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-pill);
-  background: var(--color-bg);
-  font-size: var(--fs-12);
+  composes: tag from "../../../shared/ui/status-tag.module.css";
   cursor: help;
 }
 

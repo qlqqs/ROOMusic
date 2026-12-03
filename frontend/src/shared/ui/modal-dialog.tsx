@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import { useEffect, useRef } from "react";
 import { cx } from "../lib/class-names";
 import { Button } from "./button";
@@ -82,13 +82,17 @@ type DialogHeaderProps = {
   onClose?: () => void;
   /** 提交中等不能关闭的时候。 */
   closeDisabled?: boolean;
+  /** 标题可被程序聚焦（打开时把焦点放在标题上，不进入 Tab 顺序）。 */
+  headingRef?: Ref<HTMLHeadingElement>;
+  /** 内容很长、在对话框里滚动时，标题区固定在顶部（下沿一道细线），关闭按钮始终可见。 */
+  sticky?: boolean;
 };
 
 /** 对话框标题区：标题、可选说明与右上角的关闭按钮。 */
-export function DialogHeader({ titleId, title, description, onClose, closeDisabled = false }: DialogHeaderProps) {
+export function DialogHeader({ titleId, title, description, onClose, closeDisabled = false, headingRef, sticky = false }: DialogHeaderProps) {
   return (
-    <div className={styles.header}>
-      <h2 id={titleId} className={styles.title}>
+    <div className={styles.header} data-sticky={sticky ? "" : undefined}>
+      <h2 id={titleId} ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1} className={styles.title}>
         {title}
       </h2>
       {description === undefined ? null : <div className={styles.description}>{description}</div>}

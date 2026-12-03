@@ -1,9 +1,8 @@
-import { Play } from "lucide-react";
 import { useState } from "react";
 import { useReleaseLoader, type ReleaseGroupSummaryDTO } from "../../features/catalog";
 import { playerTracksOf, usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
 import { formatCount } from "../../shared/lib/number";
-import { Button } from "../../shared/ui";
+import { PlayButton } from "../../shared/ui";
 import { QUEUE_FULL_TEXT } from "./track-actions";
 import { unplayableReason } from "./track-playback";
 import styles from "./album-card-play.module.css";
@@ -40,7 +39,7 @@ export function AlbumCardPlay({ group }: { group: ReleaseGroupSummaryDTO }) {
   }
   return (
     <>
-      <Button variant="icon" icon={<Play size={18} fill="currentColor" />} label={`播放《${release.title}》`} disabled={capability.data === undefined} busy={pending} onClick={() => void play()} />
+      <PlayButton size="card" tone="accent" label={`播放《${release.title}》`} disabled={capability.data === undefined} busy={pending} onClick={() => void play()} />
       <p role="status" className={notice.quiet ? styles.quiet : styles.notice}>
         {notice.text}
       </p>

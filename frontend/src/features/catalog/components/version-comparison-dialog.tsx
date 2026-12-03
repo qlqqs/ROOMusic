@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useId, useRef, type RefObject } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, ModalDialog, Notice, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import { DialogBody, DialogHeader, ModalDialog, Notice, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { ReleaseComparisonDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { comparisonRows, versionLabel } from "../comparison";
@@ -67,19 +67,14 @@ function ComparisonBody({ comparison, groupId, list, onClose }: Pick<ContentProp
 function ComparisonContent({ groupId, list, onClose, titleId, headingRef }: ContentProps) {
   const comparison = useReleaseComparison(groupId);
   return (
-    <div className={styles.content}>
-      <header className={styles.header}>
-        <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-          对比发行
-        </h2>
-        <Button onClick={onClose}>关闭</Button>
-      </header>
-      <div className={styles.body}>
+    <>
+      <DialogHeader titleId={titleId} title="对比发行" headingRef={headingRef} onClose={onClose} sticky />
+      <DialogBody>
         <QueryContent query={comparison} loading={<Skeleton label="正在加载发行对比…" lines={6} />}>
           {(data) => <ComparisonBody comparison={data} groupId={groupId} list={list} onClose={onClose} />}
         </QueryContent>
-      </div>
-    </div>
+      </DialogBody>
+    </>
   );
 }
 
@@ -92,7 +87,7 @@ export function VersionComparisonDialog({ open, groupId, list, onClose }: Versio
   // 初始焦点在标题上：内容随加载变化，标题是稳定的落点。
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
-    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} className={styles.dialog} onRequestClose={onClose}>
+    <ModalDialog open={open} titleId={titleId} initialFocus={headingRef} size="xl" className={styles.dialog} onRequestClose={onClose}>
       <ComparisonContent groupId={groupId} list={list} onClose={onClose} titleId={titleId} headingRef={headingRef} />
     </ModalDialog>
   );

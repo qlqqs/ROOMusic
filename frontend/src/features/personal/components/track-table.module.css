@@ -28,21 +28,21 @@
   grid-template-columns: subgrid;
 }
 
+/* 行高、分隔线与悬停见 shared/ui/track-row.module.css；拖动中的行不显示悬停底。 */
 .row {
+  composes: row from "../../../shared/ui/track-row.module.css";
   align-items: center;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--color-divider);
+  padding: var(--space-1) 0;
   background: var(--color-bg);
 }
 
 .head {
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
+  composes: head from "../../../shared/ui/track-row.module.css";
+  min-height: 0;
 }
 
-.row:not(.head, [data-dragging]):hover {
-  border-radius: var(--radius-md);
-  background: var(--color-hover);
+.row[data-dragging]:hover {
+  background: var(--color-bg);
 }
 
 /*

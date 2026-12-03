@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { revealDisclosure, StatusTag, VisuallyHidden } from "../../../shared/ui";
+import { BackLink, revealDisclosure, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { ReleaseDetailDTO, ReleaseSummaryDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { albumArtistRefsOf } from "../api/track-summary";
@@ -95,10 +95,7 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
   const shared = useMemo(() => (media === undefined ? [] : sharedTrackCredits(media).groups), [media]);
   return (
     <header className={styles.container}>
-      <Link to="/albums" search={list} className={styles.back} aria-label="返回专辑列表">
-        <ChevronLeft size={16} aria-hidden="true" />
-        专辑
-      </Link>
+      <BackLink label="专辑" accessibleName="返回专辑列表" renderLink={(props) => <Link to="/albums" search={list} {...props} />} />
       <div className={styles.hero}>
         <div className={styles.cover}>
           <Cover artwork={release.artwork} title={release.album_title} variant="detail" />

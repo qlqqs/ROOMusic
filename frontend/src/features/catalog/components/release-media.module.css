@@ -201,10 +201,10 @@
 }
 
 .columns {
+  composes: head from "../../../shared/ui/track-row.module.css";
   align-items: end;
   padding-bottom: var(--space-1);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .columns > .number {
@@ -224,10 +224,18 @@
 }
 
 /* 一行一首：各栏垂直居中，至少和图标一样高。 */
+/* 行高与分隔线见 shared/ui/track-row.module.css；悬停底往两侧伸出 6px（见下方），不用共用的悬停。 */
 .track {
   align-items: center;
+  min-height: 44px;
   padding: var(--space-1) 0;
-  border-top: 1px solid var(--color-divider);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+@media (pointer: coarse) {
+  .track {
+    min-height: 52px;
+  }
 }
 
 /*
@@ -391,6 +399,7 @@
  */
 @media (hover: hover) and (pointer: fine) {
   .track:hover {
+    border-radius: var(--radius-lg);
     background: var(--color-hover);
     box-shadow:
       -6px 0 0 0 var(--color-hover),

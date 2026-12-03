@@ -1,7 +1,7 @@
-import { ListEnd, ListStart, Pause, Play, Shuffle } from "lucide-react";
+import { ListEnd, ListStart, Shuffle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { ReleaseDetailDTO } from "../../catalog";
-import { Button, FailureNotice, type MenuAction } from "../../../shared/ui";
+import { Button, FailureNotice, PlayButton, type MenuAction } from "../../../shared/ui";
 import { playerTracksOf } from "../engine/tracks";
 import { unplayableText } from "../engine/capability";
 import { MAX_QUEUE_ENTRIES, type PlayerTrack } from "../engine/queue";
@@ -74,19 +74,12 @@ export function useAlbumPlayback({ release, groupId }: { release: ReleaseDetailD
   }
   return {
     play: (
-      <span className={styles.play} data-paused={ours && intendsPlay ? undefined : ""}>
-        {ours ? (
-          // 正在放这张专辑：按下去暂停或从原处继续，不再从第一首重放。
-          <Button
-            variant="icon"
-            icon={intendsPlay ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
-            label={intendsPlay ? "暂停播放" : "继续播放"}
-            onClick={() => (intendsPlay ? engine.pause() : engine.play())}
-          />
-        ) : (
-          <Button variant="icon" icon={<Play size={20} fill="currentColor" />} label="播放整张专辑" disabled={unavailable} onClick={() => perform("play")} />
-        )}
-      </span>
+      ours ? (
+        // 正在放这张专辑：按下去暂停或从原处继续，不再从第一首重放。
+        <PlayButton size="page" tone="ink" playing={intendsPlay} label={intendsPlay ? "暂停播放" : "继续播放"} onClick={() => (intendsPlay ? engine.pause() : engine.play())} />
+      ) : (
+        <PlayButton size="page" tone="ink" label="播放整张专辑" disabled={unavailable} onClick={() => perform("play")} />
+      )
     ),
     shuffle: (
       <Button icon={<Shuffle size={16} />} disabled={unavailable} onClick={() => perform("shuffle")}>

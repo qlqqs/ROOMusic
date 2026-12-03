@@ -40,7 +40,7 @@ function ExtraTag({ row }: { row: DigestRow }) {
   const text = `另有 ${formatCount(row.extra)} 首不同${row.differences.length === 0 ? "" : `：${row.differences.join("、")}`}`;
   const tip = useTooltip(text);
   return (
-    <span className={styles.extra} {...tip.triggerProps} tabIndex={0} role="note" aria-label={text}>
+    <span className={styles.extra} data-tone="neutral" {...tip.triggerProps} tabIndex={0} role="note" aria-label={text}>
       <span aria-hidden="true">+{formatCount(row.extra)}</span>
       {tip.tooltip}
     </span>
@@ -81,12 +81,12 @@ function CompareRow({ release, row, isAdmin, mixed, renderAdopt }: { release: Re
   const names = isAdmin && renderAdopt !== undefined ? adoptableNames(release, row) : [];
   const externalName = externalSourceName(row.external?.source);
   const adoptLabel = row.target === "track" && row.count > 1 ? `${formatCount(row.count)} 首都采用${externalName}的写法` : `采用${externalName}的写法`;
-  const rejected = row.local === null && row.rejected !== undefined ? <span className={styles.rejected}>{layerReasonLabel(row.rejected)}</span> : null;
+  const rejected = row.local === null && row.rejected !== undefined ? <span className={styles.rejected} data-tone="accent">{layerReasonLabel(row.rejected)}</span> : null;
   return (
     <li className={styles.row}>
       <span className={styles.field}>
         {rowLabel(row)}
-        {row.target === "track" ? <span className={styles.count}>{formatCount(row.count)} 首</span> : null}
+        {row.target === "track" ? <span className={styles.count} data-tone="count">{formatCount(row.count)} 首</span> : null}
       </span>
       <Value
         side={row.local}
@@ -118,7 +118,7 @@ function FilledChip({ item }: { item: FilledItem }) {
   const tip = useTooltip(text);
   const name = evidenceFieldLabel(item.field);
   return (
-    <li className={styles.chip} tabIndex={0} aria-label={`${name}：${text}`} {...tip.triggerProps}>
+    <li className={styles.chip} data-tone="neutral" tabIndex={0} aria-label={`${name}：${text}`} {...tip.triggerProps}>
       <span aria-hidden="true">
         {name}
         {item.target === "track" ? <span className={styles.chipCount}>{formatCount(item.count)}</span> : null}

@@ -6,26 +6,6 @@
   min-width: 0;
 }
 
-/* “‹ 专辑”：标题上方的一个小链接，次要文字色，悬停有浅底；往左推出内边距，箭头与封面左缘对齐。 */
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  justify-self: start;
-  min-height: 28px;
-  margin-inline-start: -6px;
-  padding: 0 6px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  text-decoration: none;
-}
-
-.back:hover {
-  background: var(--color-hover);
-  color: var(--text-primary);
-}
-
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
