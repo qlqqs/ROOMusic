@@ -1308,3 +1308,26 @@ tokens 增加 --z-* 全局分层与 --radius-tag/xl/pill，全站去掉写死的
 ### Status
 
 [OK] **Completed**
+
+
+## Session 96: 模型修正逐格填空作答与沿用上一轮
+<!-- trellis-session: v=2 fp=c92dd0644e846bcc -->
+
+**Date**: 2026-12-03
+**Task**: 模型修正逐格填空作答与沿用上一轮
+**Branch**: `main`
+
+### Summary
+
+修复模型漏答导致署名拆分失效（Myele Manzanza 等 17 张发行）：每格必答、首轮盲答、冲突追问保留或撤回、写入时沿用、复核 v7 补回；生产抽样后返工为逐格填空（items 按项号必填、角色格程序补出处、严格模式上限预检拆批）。部署 local-d048d424（含 0148），20 个范围复测：缺行 0、卡值不符 0、未丢修正。遗留：上游临时不可用被归为配置错误，另开任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4fc8c432` | feat(curation): 模型修正逐格作答、冲突追问并沿用上一轮 |
+| `d048d424` | refactor(curation): 模型修正改为逐格填空作答 |
+
+### Status
+
+[OK] **Completed**
