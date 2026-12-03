@@ -3,7 +3,7 @@
   "name": "plugin-identification",
   "title": "插件识别接入整理链",
   "description": "MB 没认出的专辑与散曲由启用的插件按程序规则认出：专辑名查专辑、曲名反查专辑、散曲按曲目查；补空缺字段，各来源分存结论、对应与快照；未匹配与有冲突列表只放所有来源都没认出的专辑",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
