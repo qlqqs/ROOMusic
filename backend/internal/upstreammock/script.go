@@ -163,7 +163,7 @@ func modelText(content json.RawMessage) string {
 }
 
 func (s script) reply(t turn) reply {
-	if len(t.tools) == 0 && strings.Contains(t.system, "你在整理本地音乐目录。") {
+	if len(t.tools) == 0 && strings.Contains(t.system, "你在整理本地音乐目录") {
 		return correctionReply(t.user, s.CorrectionEncoding)
 	}
 	if slices.Contains(t.tools, "roomusic_probe") {

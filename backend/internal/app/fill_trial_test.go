@@ -438,7 +438,7 @@ func TestFillTrialPromptMatchesCorrectionEvidenceRules(t *testing.T) {
 		"一人一行",
 		"带 CV、Vo.、feat.、with 等角色标记的括注不是别名",
 		"专辑名和曲名只可删去整段全为噪声词的括注",
-		"其中一侧有可核实的艺人出处",
+		"其中一侧正好是本项已知的艺人名",
 		"Single、EP、Live、Instrumental、Remix、Acoustic、Remaster、Remastered",
 		"保留 feat.、ft.、with 等署名括注",
 		"曲名还可去掉文件名开头的碟曲编号",
@@ -446,7 +446,7 @@ func TestFillTrialPromptMatchesCorrectionEvidenceRules(t *testing.T) {
 		curation.FillNoiseWords,
 		"不填碟号、曲号",
 		"角色署名单独按本文件 role_credits 的条目提交",
-		"交替拼回姓名和连接词须逐字等于完整 quote",
+		"姓名和连接词交替拼回须逐字等于该条目的完整原文",
 	} {
 		if !strings.Contains(fillTrialPrompt, rule) {
 			t.Errorf("修正提示词缺少核对规则 %q", rule)

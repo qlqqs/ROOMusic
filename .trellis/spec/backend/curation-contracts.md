@@ -495,7 +495,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 普通值的 `source` 必填 `kind/id/tag/encoding/segment/quote` 六键。`tag`、`encoded_tag` 使用文件短号与标签键，后者另给读法；`path`、`cue_path` 使用文件短号与零起段号；`directory_path` 使用目录短号与零起段号。不适用的字符串填空串，段号填 0。引文逐字取自所指标签或路径段。解码时还原文件号、目录路径及对应定位键。非法出处组合记 `invalid_source`，只影响该值。
 
-首轮只给扫描层本地材料。答复的 `items` 对象以每个短项号为必填键。每项含 `digest`、`hints` 和全部发行、文件短号；每个发行的 12 格、每个文件的 `title/artist/isrc` 及角色格均必填。本地出处支持修正就填值，否则填 `无`。普通格填 `{value,source}`；`genre` 填多行数组；`album_artist/artist` 填 `{kind,value,source}` 行数组，`kind=name` 为姓名，`alias` 为同目标别名。程序从格中展开核对项，填值记 `new`，占位记 `none`。文本缺格按占位处理并计数，缺整项记 `missing_row`。旧值只供后续冲突追问和写入。
+首轮只给扫描层本地材料。答复的 `items` 对象以每个短项号为必填键。每项含 `digest`、`hints` 和全部发行、文件短号；每个发行的 12 格、每个文件的 `title/artist/isrc` 及角色格均必填。该格现值（`scan`）有误或缺失、且本地文字能逐字给出正确值时填值；现值已经正确、与 `scan` 相同或找不到逐字出处时填 `无`。系统提示词由 `backend/internal/app/fill_trial_prompt.go` 的正文与 `fillPromptExamples` 固定例子拼成，正文按何时填、输入字段、出处、各字段、允许的清理、角色署名、查询线索和答复格式分块；每个例子都须能按核对器给出的处置通过，由单测把关。普通格填 `{value,source}`；`genre` 填多行数组；`album_artist/artist` 填 `{kind,value,source}` 行数组，`kind=name` 为姓名，`alias` 为同目标别名。程序从格中展开核对项，填值记 `new`，占位记 `none`。文本缺格按占位处理并计数，缺整项记 `missing_row`。旧值只供后续冲突追问和写入。
 
 迁移 0114 仅将 `shelved` 且 `last_error=invalid_row` 的范围放回 `waiting`，清零尝试次数并清除错误和下次尝试时间。其 down 为空操作，保留其后的领取和处理进度。
 
@@ -523,7 +523,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 每批实际发出模型调用时记一条 INFO 事件 `curation.correction.usage`，包含 `calls`（实际发出的轮数）、`items`（范围数）及两轮合计的 `input_tokens`、`output_tokens`、`cached_input_tokens`、`cache_write_tokens`。端点未给出的缓存读写用量按 0 累加。日额度和日账仍按输入、输出用量统计。
 
-首轮填 `无` 的格与上一轮有效修正冲突时，用编号逐格列出旧值、拆分、出处、引文和本轮占位，要求在 `decisions` 中答 `keep` 或 `scan`。后续只提交本次需要的部分。无效、缺失或未发出的决定按 `keep`；修复成 `new` 的格采用新值。日志事件 `curation.correction.reconcile` 按范围记录 `same/changed/kept/reverted/defaulted` 和两轮合计的 `missing_cells`。两轮实际用量合计记入日账。范围的每一条结果用 `repaired` 记录该范围是否经过修复轮。最终核对未通过的行保留 `accepted=false` 和中文原因对应的核对码。若目标、字段和值能还原为该目录字段的类型，则写入修正层，结果标 `unverified=true`，产生 `model_unverified`（模型修正待核实）。写入时记录原核对依据；识别读取本地字段时跳过待核实值，继续取有效人工、已核实模型或扫描值。无法还原字段值的建议产生 `model_rejected`，无法定位字段的归到范围首个发行的 `model_output`。新建议的核对拒绝计入正确率闸门。
+首轮填 `无` 的格与上一轮有效修正冲突时，用编号逐格列出旧值、拆分、出处、引文和本轮占位，要求在 `decisions` 中答 `keep` 或 `scan`，并给出判断标准：上一轮的值在本轮输入里仍有逐字出处、且与 `scan` 不同答 `keep`，否则答 `scan`。格式修复反馈要求与现值相同或缺乏依据的格填 `无`。后续只提交本次需要的部分。无效、缺失或未发出的决定按 `keep`；修复成 `new` 的格采用新值。日志事件 `curation.correction.reconcile` 按范围记录 `same/changed/kept/reverted/defaulted` 和两轮合计的 `missing_cells`。两轮实际用量合计记入日账。范围的每一条结果用 `repaired` 记录该范围是否经过修复轮。最终核对未通过的行保留 `accepted=false` 和中文原因对应的核对码。若目标、字段和值能还原为该目录字段的类型，则写入修正层，结果标 `unverified=true`，产生 `model_unverified`（模型修正待核实）。写入时记录原核对依据；识别读取本地字段时跳过待核实值，继续取有效人工、已核实模型或扫描值。无法还原字段值的建议产生 `model_rejected`，无法定位字段的归到范围首个发行的 `model_output`。新建议的核对拒绝计入正确率闸门。
 
 关注项列表的类别、每版与全库的待处理及已核实计数均含 `model_unverified`。待核实条目的依据保留拒绝原因、引文与修正值编号。保留使用 `review_release_issue`，问题键为 `model_unverified:<field>` 或 `model_unverified:<track>:<field>`。核实在同一事务内按当前范围持有的值编号清除 `curation_correction_values.unverified`，更新识别队列与关注项。结果行保留当时的核对结论。取消或撤销核实时恢复对应值的待核实状态。改正使用发行或曲目字段改正，撤回使用模型修正撤回。
 

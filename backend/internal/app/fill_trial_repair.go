@@ -71,7 +71,7 @@ func planFillFollowup(rows []fillRow) fillFollowup {
 			decisions[id] = fillEnum("keep", "scan")
 			conflicts = append(conflicts, fillConflict{i, key, id})
 			prior, _ := json.Marshal(previousFillFeedback(shortIDs, old))
-			fmt.Fprintf(&instructions, "\n%s %s %s 本轮填无，上一轮 %s。保留上一轮答 keep，撤回到扫描值答 scan。", id, row.Input.ShortID, cell.label(), prior)
+			fmt.Fprintf(&instructions, "\n%s %s %s 本轮填无，上一轮 %s。上一轮的值在本轮输入里仍有逐字出处、且与 scan 不同，答 keep；否则答 scan，撤回到扫描值。", id, row.Input.ShortID, cell.label(), prior)
 		})
 	}
 	properties := fillSchema{}
@@ -337,7 +337,7 @@ func fillRepairs(rows []fillRow) ([][]fillRepairGroup, string) {
 	if feedback.Len() == 0 {
 		return plans, ""
 	}
-	return plans, "请修正下列格；艺人拆分整组核对，缺乏依据填无。" + feedback.String()
+	return plans, "请修正下列格；艺人拆分整组核对，与现值相同或缺乏依据填无。" + feedback.String()
 }
 
 func repairGroupFor(plan []fillRepairGroup, f fillRepairField) int {
