@@ -62,7 +62,7 @@ func TestWriteEndpointPreviews(t *testing.T) {
 	names := map[string]map[string]string{
 		"release": {"release-internal": "潮线以北"},
 		"artist":  {"artist-internal": "纸屿", "source-artist-internal": "盐风小组"},
-		"source":  {"musicbrainz": "MusicBrainz", "acoustid": "AcoustID"},
+		"source":  {"musicbrainz": "MusicBrainz", "acoustid": "AcoustID", "lrclib": "LRCLIB", "plugin:lyrics-demo": "示例歌词源"},
 	}
 	registry := registeredPreviews(t, previewNameLookup(func(kind, id string) (string, bool, error) {
 		name, found := names[kind][id]
@@ -101,6 +101,16 @@ func TestWriteEndpointPreviews(t *testing.T) {
 			name: "关闭来源", endpoint: "api_set_source_enabled",
 			input: `{"id":"musicbrainz","enabled":false}`,
 			label: "关闭外部来源", icon: "toggle", target: "MusicBrainz",
+		},
+		{
+			name: "调整来源先后", endpoint: "api_set_source_order",
+			input: `{"capability":"lyrics","version":847296,"sources":["plugin:lyrics-demo","lrclib"]}`,
+			label: "调整来源先后", icon: "settings", target: "自动整理设置",
+			params: []tool.Param{
+				{Label: "能力", Value: "歌词"},
+				{Label: "来源先后", Value: "示例歌词源、LRCLIB"},
+			},
+			forbidden: []string{"plugin:lyrics-demo", "847296"},
 		},
 		{
 			name: "设置来源密钥", endpoint: "api_set_source_key",

@@ -1831,6 +1831,9 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
+	if strings.HasPrefix(name, sourceOrderSamples+"/") {
+		return recorder.scope == sourceOrderSamples
+	}
 	if isClaimAPISample(name) {
 		return recorder.scope == "release-claims"
 	}
@@ -1894,6 +1897,12 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 
 // 两套独立样本加入后，比较和重写都必须使用相同的所有权边界。
 func TestAPISampleRecorderOwnership(t *testing.T) {
+	order := sourceOrderSamples + "/default.json"
+	if !(&apiSampleRecorder{scope: sourceOrderSamples}).ownsSample(order) ||
+		(&apiSampleRecorder{}).ownsSample(order) ||
+		(&apiSampleRecorder{scope: sourceOrderSamples}).ownsSample("curation/sources.json") {
+		t.Error("来源先后样本只由独立录制器维护")
+	}
 	for _, sample := range []struct {
 		name     string
 		ordinary bool
