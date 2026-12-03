@@ -19,6 +19,8 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	149: `UPDATE source_plugins SET disabled_reason='invalid_manifest', manifest='{}', capabilities='["lyrics"]'
+ WHERE id='manifest-rollback-fixture';`,
 	140: correctionOperationVerificationFixture,
 	139: `WITH added AS (
  INSERT INTO catalog_attention_items(release_id,field,kind,basis)
@@ -410,6 +412,12 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 149 {
+				rollbackExec(t, db, `INSERT INTO source_plugins(id,manifest,capabilities,sha256,wasm_hash,manifest_hash,disabled_reason)
+ VALUES('manifest-rollback-fixture',
+ '{"id":"manifest-rollback-fixture","name":"manifest-rollback-fixture","author":"未知","version":"未知","abi":1,"upstreams":[],"keys":[]}',
+ '[]',repeat('a',64),repeat('b',64),repeat('c',64),'hash_changed');`)
+			}
 			if m.Version == 140 {
 				rollbackExec(t, db, correctionRollbackSeed)
 			}
@@ -868,6 +876,14 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			if fixture != "" && m.Version != 114 && m.Version != 131 {
 				rollbackExec(t, db, fixture)
+			}
+			if m.Version == 149 {
+				var invalid bool
+				err := db.QueryRowContext(t.Context(), `SELECT disabled_reason='invalid_manifest' AND manifest='{}'::jsonb
+ FROM source_plugins WHERE id='manifest-rollback-fixture'`).Scan(&invalid)
+				if err != nil || !invalid {
+					t.Fatalf("0149 升级后应能保存无效清单，状态 %v，错误 %v", invalid, err)
+				}
 			}
 			if m.Version == 135 {
 				assertNumberedArtworkRollbackState(t, db, "folder_fallback", true)

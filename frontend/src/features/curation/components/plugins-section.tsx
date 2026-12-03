@@ -8,6 +8,7 @@ import { useDeletePlugin, useInstallPlugin, usePlugins, usePreviewPlugin } from 
 import styles from "./plugins-section.module.css";
 
 function pluginDescription(plugin: InstalledPluginDTO): string {
+  if (plugin.disabled_reason === "invalid_manifest") return "清单无效，已停用；请重新上传";
   const parts = [`${plugin.manifest.version}`, plugin.manifest.author === "" ? null : plugin.manifest.author, capabilitiesText(plugin)];
   if (plugin.disabled_reason === "hash_changed") parts.push("插件文件被改动过，已停用；重新上传确认后才能再用");
   return parts.filter((part) => part !== null).join(" · ");
@@ -61,7 +62,7 @@ export function PluginsSection() {
               <SettingRow key={plugin.manifest.id} label={plugin.manifest.name} description={pluginDescription(plugin)}>
                 {() => (
                   <span className={styles.rowEnd}>
-                    {plugin.disabled_reason === "hash_changed" ? <StatusTag>需要重新确认</StatusTag> : plugin.enabled ? <StatusTag>已启用</StatusTag> : null}
+                    {plugin.disabled_reason !== undefined ? <StatusTag>需要重新确认</StatusTag> : plugin.enabled ? <StatusTag>已启用</StatusTag> : null}
                     <MenuButton
                       label={`${plugin.manifest.name} 的更多操作`}
                       iconOnly

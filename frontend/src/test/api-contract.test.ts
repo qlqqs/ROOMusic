@@ -910,6 +910,7 @@ const successContracts: Record<string, Contract> = {
   "plugins/install": { status: 201, decode: decodeInstalledPlugin },
   "plugins/list": { status: 200, decode: decodeInstalledPlugins },
   "plugins/hash-changed": { status: 200, decode: decodeInstalledPlugins },
+  "plugins/invalid-manifest": { status: 200, decode: decodeInstalledPlugins },
   "plugins/enable-source": { status: 200, decode: decodeCurationSource },
   "plugins/track-search-preview": { status: 200, decode: decodePluginPreview },
   "plugins/track-search-list": { status: 200, decode: decodeInstalledPlugins },

@@ -11,6 +11,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
+const maxExternalIDRunes = 128
+
 func (p *Source) SearchTracks(ctx context.Context, q sources.TrackSearchQuery) (sources.TrackSearchResult, error) {
 	if !slices.Contains(p.Capabilities, sources.TrackSearch) {
 		return sources.TrackSearchResult{}, sources.ErrUnavailable
@@ -130,7 +132,7 @@ func (d *trackDecoder) name(raw json.RawMessage) string {
 
 func (d *trackDecoder) id(raw json.RawMessage) string {
 	v := d.text(raw)
-	if utf8.RuneCountInString(v) > 128 {
+	if utf8.RuneCountInString(v) > maxExternalIDRunes {
 		d.invalid = true
 	}
 	return v

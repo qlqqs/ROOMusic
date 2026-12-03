@@ -3,7 +3,9 @@ import { apiRequest, apiUpload, decode as d } from "../../../shared/api";
 
 // 第三方数据源插件的管理员接口（M8，ADR 0007；合同见 .trellis/spec/backend/plugin-contracts.md）。
 // 清单里的名称、作者、地址都是插件作者写的不可信文本，只按纯文本显示。
+// 上游与密钥个数不设上限，与后端一致：后端只限清单整体 64 KiB。
 
+export const PLUGIN_DISABLED_REASONS = ["hash_changed", "invalid_manifest"] as const;
 export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search"] as const;
 
 const manifestDecoder = d.object({
@@ -12,8 +14,8 @@ const manifestDecoder = d.object({
   name: d.string({ min: 1, max: 200 }),
   author: d.string({ max: 200 }),
   version: d.string({ min: 1, max: 64 }),
-  upstreams: d.array(d.object({ id: d.string({ min: 1, max: 64 }), base_url: d.string({ min: 1, max: 2048 }), min_interval_ms: d.integer({ min: 0 }) }), { max: 16 }),
-  keys: d.array(d.object({ name: d.string({ min: 1, max: 32 }), optional: d.optional(d.boolean()) }), { max: 8 }),
+  upstreams: d.array(d.object({ id: d.string({ min: 1, max: 64 }), base_url: d.string({ min: 1, max: 2048 }), min_interval_ms: d.integer({ min: 0 }) }), { max: d.unbounded }),
+  keys: d.array(d.object({ name: d.string({ min: 1, max: 32 }), optional: d.optional(d.boolean()) }), { max: d.unbounded }),
 });
 
 export const pluginPreviewDecoder = d.object({
@@ -30,7 +32,8 @@ export const installedPluginDecoder = d.object({
   sha256: d.string({ min: 64, max: 64, pattern: /^[0-9a-f]+$/ }),
   enabled: d.boolean(),
   installed_at: d.timestamp(),
-  disabled_reason: d.optional(d.literal("hash_changed")),
+  // invalid_manifest：数据库里的安装记录损坏，manifest 是按安装标识补的占位（名称即标识，版本、作者为“未知”）。
+  disabled_reason: d.optional(d.oneOf(PLUGIN_DISABLED_REASONS)),
 });
 export type InstalledPluginDTO = d.Infer<typeof installedPluginDecoder>;
 

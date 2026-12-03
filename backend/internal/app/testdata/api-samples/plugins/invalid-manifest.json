@@ -1,0 +1,48 @@
+{
+  "body": {
+    "items": [
+      {
+        "capabilities": [
+          "track_search"
+        ],
+        "disabled_reason": "invalid_manifest",
+        "enabled": false,
+        "installed_at": "2026-01-01T00:00:00Z",
+        "manifest": {
+          "abi": 1,
+          "author": "未知",
+          "id": "track-flat-demo",
+          "keys": [],
+          "name": "track-flat-demo",
+          "upstreams": [],
+          "version": "未知"
+        },
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      {
+        "capabilities": [
+          "track_search"
+        ],
+        "enabled": true,
+        "installed_at": "2026-01-01T00:00:01Z",
+        "manifest": {
+          "abi": 1,
+          "author": "ROOMusic",
+          "id": "track-nested-demo",
+          "keys": [],
+          "name": "示例曲目源（专辑档案）",
+          "upstreams": [
+            {
+              "base_url": "https://catalog.example.org",
+              "id": "main",
+              "min_interval_ms": 0
+            }
+          ],
+          "version": "1.0.0"
+        },
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+      }
+    ]
+  },
+  "status": 200
+}

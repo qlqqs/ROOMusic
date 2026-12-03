@@ -46,6 +46,11 @@ type pending struct {
 var ErrInvalid = errors.New("插件包或预检信息无效")
 var ErrNotFound = errors.New("插件不存在")
 
+const (
+	hashChanged     = "hash_changed"
+	invalidManifest = "invalid_manifest"
+)
+
 type Store struct {
 	db        *sql.DB
 	dir, mock string
@@ -64,7 +69,7 @@ type Source struct {
 	store                  *Store
 	wasmHash, manifestHash string
 	installedAt            time.Time
-	blocked                atomic.Bool
+	disabledReason         atomic.Pointer[string]
 	upstreams              map[string]*endpoint
 }
 
@@ -95,47 +100,81 @@ func Open(ctx context.Context, db *sql.DB, data, mock string, logger *slog.Logge
 		return nil, err
 	}
 	s.engine = engine
-	rows, err := db.QueryContext(ctx, `SELECT manifest,capabilities,sha256,wasm_hash,manifest_hash,installed_at,disabled_reason FROM source_plugins ORDER BY installed_at,id`)
-	if err != nil {
+	if err := s.loadInstalled(ctx); err != nil {
 		s.Close()
 		return nil, err
-	}
-	for rows.Next() {
-		p := &Source{store: s}
-		var raw, caps []byte
-		var reason string
-		err = rows.Scan(&raw, &caps, &p.SHA256, &p.wasmHash, &p.manifestHash, &p.installedAt, &reason)
-		if err == nil {
-			p.Manifest, err = parseManifest(raw)
-		}
-		if err == nil {
-			err = json.Unmarshal(caps, &p.Capabilities)
-		}
-		if err != nil {
-			break
-		}
-		p.blocked.Store(reason != "")
-		p.initEndpoints()
-		s.installed = append(s.installed, p)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		s.Close()
-		return nil, err
-	}
-	for _, p := range s.installed {
-		if !p.blocked.Load() {
-			if _, err = p.verified(ctx); err != nil && !errors.Is(err, ErrInvalid) {
-				s.Close()
-				return nil, err
-			}
-		}
 	}
 	changed(slices.Clone(s.installed))
 	return s, nil
+}
+
+func (s *Store) loadInstalled(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,manifest,capabilities,sha256,wasm_hash,manifest_hash,installed_at,disabled_reason FROM source_plugins ORDER BY installed_at,id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var invalid []*Source
+	for rows.Next() {
+		p := &Source{store: s}
+		var raw, caps []byte
+		var id, reason string
+		if err := rows.Scan(&id, &raw, &caps, &p.SHA256, &p.wasmHash, &p.manifestHash, &p.installedAt, &reason); err != nil {
+			return err
+		}
+		manifest, manifestErr := parseManifest(raw)
+		validManifest := manifestErr == nil && manifest.ID == id
+		if !validManifest {
+			// 损坏记录仍可按安装标识显示、删除和重新安装。
+			manifest = Manifest{ID: id, Name: id, Author: "未知", Version: "未知", ABI: ABIVersion, Upstreams: []Upstream{}, Keys: []Key{}}
+		}
+		p.Manifest = manifest
+		var capsValid bool
+		p.Capabilities, capsValid = storedCapabilities(caps)
+		if (!validManifest || !capsValid) && reason != invalidManifest {
+			invalid = append(invalid, p)
+			reason = invalidManifest
+		}
+		if reason == "" {
+			p.initEndpoints()
+		} else {
+			p.disabledReason.Store(&reason)
+		}
+		s.installed = append(s.installed, p)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, p := range invalid {
+		if err := p.disable(ctx, invalidManifest); err != nil {
+			return err
+		}
+		s.logger.WarnContext(ctx, "已停用清单无效的插件", "plugin", p.Manifest.ID)
+	}
+	for _, p := range s.installed {
+		if p.Reason() == "" {
+			if _, err := p.verified(ctx); err != nil && !errors.Is(err, ErrInvalid) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func storedCapabilities(raw []byte) ([]sources.Capability, bool) {
+	var caps []sources.Capability
+	if err := json.Unmarshal(raw, &caps); err != nil || caps == nil {
+		return []sources.Capability{}, false
+	}
+	for i, c := range caps {
+		if !slices.Contains(supportedCapabilities, c) || slices.Contains(caps[:i], c) {
+			return []sources.Capability{}, false
+		}
+	}
+	return caps, true
 }
 
 func (s *Store) Close() {
@@ -144,8 +183,8 @@ func (s *Store) Close() {
 	_ = s.engine.Close(context.Background())
 }
 func (p *Source) Reason() string {
-	if p.blocked.Load() {
-		return "hash_changed"
+	if reason := p.disabledReason.Load(); reason != nil {
+		return *reason
 	}
 	return ""
 }
@@ -157,13 +196,20 @@ func (p *Source) verified(ctx context.Context) ([]byte, error) {
 	if e == nil && e2 == nil && checksum(raw) == p.manifestHash && checksum(wasm) == p.wasmHash {
 		return wasm, nil
 	}
-	_, err := p.store.db.ExecContext(ctx, `WITH stopped AS (UPDATE source_plugins SET disabled_reason='hash_changed' WHERE id=$1 RETURNING id)
- UPDATE curation_source_settings SET enabled=false,updated_at=now() WHERE source IN (SELECT 'plugin:'||id FROM stopped)`, p.Manifest.ID)
-	if err != nil {
+	if err := p.disable(ctx, hashChanged); err != nil {
 		return nil, err
 	}
-	p.blocked.Store(true)
 	return nil, ErrInvalid
+}
+
+func (p *Source) disable(ctx context.Context, reason string) error {
+	_, err := p.store.db.ExecContext(ctx, `WITH stopped AS (UPDATE source_plugins SET disabled_reason=$2 WHERE id=$1 RETURNING id)
+ UPDATE curation_source_settings SET enabled=false,updated_at=now() WHERE source IN (SELECT 'plugin:'||id FROM stopped)`, p.Manifest.ID, reason)
+	if err != nil {
+		return err
+	}
+	p.disabledReason.Store(&reason)
+	return nil
 }
 
 func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
