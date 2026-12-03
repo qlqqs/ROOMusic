@@ -101,7 +101,7 @@ function MatchedRow({ releaseId, result, summary, eligible }: { releaseId: strin
   const tags = summaryTags(summary);
   if (result.accepted_differences.length > 0) tags.push({ key: "relaxed", text: "放宽匹配", tip: `接受的差异：${[...new Set(result.accepted_differences.map(matchConflictText))].join("、")}` });
   if (result.found_via_hint) tags.push({ key: "hint", text: "按模型线索找到", tip: "候选是按模型给的查询线索找到的，匹配仍由程序核对" });
-  if (result.version_uncertain === true) tags.push({ key: "uncertain", text: "版本存疑", tone: "warn", tip: "只对上一部分曲目，或同组有几版都对得上；只补了封面、年份、流派与专辑艺人" });
+  if (result.version_uncertain === true) tags.push({ key: "uncertain", text: "版本存疑", tone: "warn", tip: "只对上一部分曲目，或同组有几版都对得上；只补了封面、年份与专辑艺人" });
   return (
     <li className={styles.matched}>
       <span className={styles.seal} aria-hidden="true">

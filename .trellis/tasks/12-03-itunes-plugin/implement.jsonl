@@ -1,8 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "定位后端模块归属、合同文档与最小验证约定。"}
-{"file": ".trellis/spec/guides/modular-design.md", "reason": "插件只做来源适配，宿主持有公开合同与写入；新路径单独成文件，不在 MB 分支里加条件。"}
-{"file": ".trellis/tasks/12-03-plugin-source-curation/prd.md", "reason": "父任务的决定 D1–D12、需求与跨子任务验收，是本任务范围的上限。"}
-{"file": ".trellis/tasks/12-03-plugin-source-curation/design.md", "reason": "父任务技术设计：边界、合同、迁移、兼容与验证策略，按节引用。"}
-{"file": "docs/plugins.md", "reason": "作者文档：清单、ABI、宿主函数、构建与打包命令。"}
-{"file": ".trellis/spec/backend/plugin-contracts.md", "reason": "插件运行、上游、模拟替换与图片地址约束。"}
-{"file": "docs/plugins/track-search.schema.json", "reason": "候选字段定义。"}
-{"file": "backend/plugins/examples/track-nested-demo/README.md", "reason": "现有示例的工程结构、构建与查询方式，新示例照此组织。"}

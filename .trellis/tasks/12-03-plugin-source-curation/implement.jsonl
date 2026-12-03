@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/index.md", "reason": "定位后端模块归属、合同文档与最小验证约定。"}
-{"file": ".trellis/spec/guides/modular-design.md", "reason": "插件只做来源适配，宿主持有公开合同与写入；新路径单独成文件，不在 MB 分支里加条件。"}
-{"file": "docs/architecture/architecture-decisions.md", "reason": "X0 写 ADR 0012 时更新索引，沿用摘要的写法。"}
-{"file": "docs/architecture/adr/0007-source-plugins.md", "reason": "ADR 0012 修订其中“发行与录音匹配类插件另议”一条。"}
-{"file": "docs/architecture/adr/0009-curation-chain-review.md", "reason": "ADR 0012 修订第 4.2 节识别顺序与第 4.6 节各来源结论。"}
-{"file": "docs/architecture/adr/0006-auto-curation-and-sources.md", "reason": "第 7 节强证据定义保持不变，ADR 0012 写明插件对应不在其内。"}
-{"file": ".trellis/tasks/12-03-plugin-source-curation/prd.md", "reason": "决定 D1–D12 是 ADR 0012 的内容来源。"}
