@@ -5,6 +5,7 @@ import { formatDateTime } from "../../../shared/lib/time";
 import { QueueMark, QueueRowContent, queueRowClassName } from "../../../shared/ui";
 import type { ClaimEntryDTO } from "../api/decoders";
 import { holdsText, locationText } from "../claim-text";
+import { Cover } from "../../catalog";
 import styles from "./claim-list.module.css";
 
 type ClaimListProps = {
@@ -13,15 +14,6 @@ type ClaimListProps = {
   /** 选中的旧版本（地址里的 release）；它的链接带 aria-current。 */
   selectedId: string | undefined;
 };
-
-/** 旧版本的文件已经不在：封面位置是虚线框，表达“找不到了”。 */
-function GoneCover() {
-  return (
-    <span className={styles.gone}>
-      <Disc3 size={16} strokeWidth={1.5} />
-    </span>
-  );
-}
 
 function HoldMarks({ holds }: { holds: ClaimEntryDTO["holds"] }) {
   return (
@@ -65,7 +57,7 @@ export function ClaimList({ entries, selectedId }: ClaimListProps) {
               className={queueRowClassName}
             >
               <QueueRowContent
-                cover={<GoneCover />}
+                cover={<Cover artwork={null} title={item.release.title} variant="thumb" size={40} />}
                 title={item.release.title}
                 meta={[item.release.edition ?? "", item.release.artist, seen].filter((part) => part !== "").join(" · ")}
                 done={done}

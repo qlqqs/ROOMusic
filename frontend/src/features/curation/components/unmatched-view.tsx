@@ -102,7 +102,7 @@ function UnmatchedRow({ item, done, selected }: { item: UnmatchedItem; done: boo
         className={queueRowClassName}
       >
         <QueueRowContent
-          cover={<Cover artwork={item.artwork} title={title} variant="card" />}
+          cover={<Cover artwork={item.artwork} title={title} variant="thumb" size={40} />}
           title={title}
           meta={item.artist}
           done={done}
@@ -384,9 +384,6 @@ export function UnmatchedView({ search, refresh }: { search: MatchesSearch; refr
                   <UnmatchedRow key={itemKey(item)} item={item} done={done} selected={item.release_id === search.release} />
                 ))}
               </ul>
-              <p className={styles.foot}>
-                <span>共 {formatCount(data.pagination.total)} 张</span>
-              </p>
               <Pagination
                 label="未匹配的专辑分页"
                 page={data.pagination.page}

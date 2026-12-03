@@ -31,7 +31,7 @@ function RelaxedRow({ item }: { item: RelaxedMatchDTO }) {
     <tr className={styles.linkRow}>
       <td className={styles.coverCell}>
         <span className={styles.cover} aria-hidden="true">
-          <Cover artwork={item.artwork} title={title} variant="card" />
+          <Cover artwork={item.artwork} title={title} variant="thumb" size={36} />
         </span>
       </td>
       <td className={styles.titleCell}>

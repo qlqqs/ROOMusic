@@ -6,7 +6,7 @@ import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { formatDateTime } from "../../../shared/lib/time";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, DataTable, FailureNotice, failureToast, Notice, Pagination, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, useToast, useTooltip, type Column } from "../../../shared/ui";
+import { Button, DataTable, FailureNotice, failureToast, Meter, Notice, Pagination, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, useToast, useTooltip, type Column } from "../../../shared/ui";
 import type { RecentUploadDTO, UploadTargetDTO } from "../api/uploads";
 import { useRecentUploads, useUploadTargets } from "../hooks/use-uploads";
 import { pickedFromDataTransfer, pickedFromInput } from "../upload-files";
@@ -83,7 +83,9 @@ function GroupStatus({ group, phase }: { group: QueueGroup; phase: GroupPhase })
       const done = group.files.filter((file) => isSettled(file.state)).length;
       return (
         <span className={styles.progress}>
-          <progress max={1} value={total === 0 ? 0 : sent / total} aria-label={`${groupLabel(group)} 的上传进度`} />
+          <span className={styles.bar}>
+            <Meter label={`${groupLabel(group)} 的上传进度`} value={total === 0 ? 0 : sent / total} max={1} />
+          </span>
           <span className={styles.meta}>
             {percent}% · {formatCount(done)} / {formatCount(group.files.length)}
           </span>

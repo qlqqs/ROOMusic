@@ -5,7 +5,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
 import { formatDateTime, UNKNOWN_TIME } from "../../../shared/lib/time";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, Page, Panel, QueryContent, Skeleton, ToastButton, useMutationToast } from "../../../shared/ui";
+import { BackLink, Button, FactList, Page, Panel, QueryContent, Skeleton, ToastButton, useMutationToast, type Fact } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
 import { useCancelScan } from "../hooks/use-scan-commands";
 import { useScan } from "../hooks/use-scan";
@@ -19,33 +19,24 @@ import { ScanTriggerTag } from "./scan-trigger-tag";
 import { ScanProgress } from "./scan-progress";
 import { ScanReport } from "./scan-report";
 
-const backToLibrary = <Link to="/settings/library">返回曲库</Link>;
+const backToLibrary = <BackLink label="曲库" accessibleName="返回曲库" renderLink={(props) => <Link to="/settings/library" {...props} />} />;
 
 function ScanNotFound() {
   return (
-    <Page title="扫描不存在" actions={backToLibrary}>
+    <Page title="扫描不存在" back={backToLibrary}>
       <p>请检查地址是否正确。</p>
     </Page>
   );
 }
 
 function ScanFacts({ scan }: { scan: ScanDTO }) {
-  return (
-    <dl className={styles.facts}>
-      <dt>开始时间</dt>
-      <dd>{formatDateTime(scan.started_at)}</dd>
-      <dt>结束时间</dt>
-      <dd>{scan.finished_at === null ? UNKNOWN_TIME : formatDateTime(scan.finished_at)}</dd>
-      {scan.cancel_requested_at === null ? null : (
-        <>
-          <dt>请求取消</dt>
-          <dd>{formatDateTime(scan.cancel_requested_at)}</dd>
-        </>
-      )}
-      <dt>诊断</dt>
-      <dd>{formatCount(scan.diagnostics.total)} 条</dd>
-    </dl>
-  );
+  const facts: Fact[] = [
+    { label: "开始时间", value: formatDateTime(scan.started_at) },
+    { label: "结束时间", value: scan.finished_at === null ? UNKNOWN_TIME : formatDateTime(scan.finished_at) },
+    ...(scan.cancel_requested_at === null ? [] : [{ label: "请求取消", value: formatDateTime(scan.cancel_requested_at) }]),
+    { label: "诊断", value: `${formatCount(scan.diagnostics.total)} 条` },
+  ];
+  return <FactList items={facts} />;
 }
 
 function CancelScan({ scanId }: { scanId: string }) {
@@ -92,7 +83,7 @@ function ScanDetailContent({ scanId }: { scanId: string }) {
   if (scan.status === "error" && isHttpFailure(failureOf(scan.error), 404)) return <ScanNotFound />;
   const finished = scan.data !== undefined && isScanFinished(scan.data);
   return (
-    <Page title="扫描详情" actions={backToLibrary}>
+    <Page title="扫描详情" back={backToLibrary}>
       <QueryContent query={scan} loading={<Skeleton label="正在加载扫描…" lines={3} />}>
         {(data) => <ScanStatusPanel scan={data} onShowDiagnostics={() => diagnosticsHeading.current?.focus()} />}
       </QueryContent>

@@ -6,13 +6,3 @@
   list-style: none;
 }
 
-.gone {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 40px;
-  height: 40px;
-  border: 1.5px dashed var(--color-neutral-400);
-  border-radius: var(--radius-sm);
-  color: var(--color-neutral-500);
-}

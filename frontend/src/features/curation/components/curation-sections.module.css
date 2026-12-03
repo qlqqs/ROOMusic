@@ -15,19 +15,10 @@
   gap: var(--space-2) var(--space-3);
 }
 
+/* 计量条（shared/ui 的 Meter）的宽度。 */
 .meter {
   display: block;
   inline-size: 8rem;
-  block-size: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--color-neutral-300);
-}
-
-.meterFill {
-  display: block;
-  block-size: 100%;
-  background: var(--color-accent-700);
 }
 
 /* 打开前的确认：列表与段落之间留出间距，长名字换行。 */
@@ -81,29 +72,9 @@
   padding-inline-start: var(--space-6);
 }
 
+/* 输入框外观见 shared/ui/input.module.css。 */
 .input {
-  width: 100%;
-  min-height: var(--control-height);
-  padding: 6px 10px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  caret-color: var(--color-accent-700);
-  font-size: var(--fs-13);
-}
-
-.input::placeholder {
-  color: var(--text-secondary);
-  opacity: 1;
-}
-
-.input:hover {
-  border-color: var(--color-neutral-800);
-}
-
-.input:focus-visible {
-  border-color: var(--color-accent-700);
-  outline-offset: 0;
+  composes: input from "../../../shared/ui/input.module.css";
 }
 
 /* 模型判断（M7 E2）：标题旁的“已保存”（照备份的自动清理）。 */
@@ -133,35 +104,9 @@
 }
 
 .limitInput {
+  composes: input from "../../../shared/ui/input.module.css";
   width: 9em;
-  min-height: var(--control-height);
-  padding: 6px 10px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  caret-color: var(--color-accent-700);
-  font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
-}
-
-.limitInput:hover:enabled {
-  border-color: var(--color-neutral-800);
-}
-
-.limitInput:focus-visible {
-  border-color: var(--color-accent-700);
-  outline-offset: 0;
-}
-
-.limitInput:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.input[aria-invalid="true"],
-.limitInput[aria-invalid="true"] {
-  border-color: var(--color-neutral-900);
-  box-shadow: inset 0 0 0 1px var(--color-neutral-900);
 }
 
 .unit {
@@ -184,26 +129,6 @@
   margin: 0;
   accent-color: var(--color-accent-700);
   cursor: pointer;
-}
-
-.error {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  max-width: 100%;
-  margin: 0;
-  font-size: var(--fs-13);
-  line-height: var(--lh-ui);
-}
-
-.error svg {
-  flex: none;
-  margin-top: 3px;
-}
-
-.error span {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* 最近的后台会话与例外里的多行内容：紧凑的列表，长标题换行。 */
@@ -302,27 +227,17 @@
   margin-inline-start: auto;
 }
 
-.stack {
-  display: flex;
-  overflow: hidden;
-  block-size: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--color-neutral-200);
-}
-
-.stackPart[data-part="matched"],
+/* 图例的圆点：与计量条（shared/ui 的 Meter）各段的填充相同。 */
 .dot[data-part="matched"] {
-  background: var(--color-accent);
+  background: var(--color-accent-700);
 }
 
-.stackPart[data-part="unmatched"],
 .dot[data-part="unmatched"] {
-  background: var(--color-neutral-400);
+  background: var(--color-neutral-600);
 }
 
-.stackPart[data-part="conflict"],
 .dot[data-part="conflict"] {
-  background: repeating-linear-gradient(135deg, var(--color-accent) 0 3px, var(--color-accent-100) 3px 6px);
+  background: repeating-linear-gradient(-45deg, var(--color-accent-700) 0 3px, var(--color-accent-400) 3px 6px);
 }
 
 .legend {

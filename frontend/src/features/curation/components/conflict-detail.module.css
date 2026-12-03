@@ -89,19 +89,14 @@
   display: inline-flex;
 }
 
+/* 查询中按钮里的图标转圈：与 Spinner 同一节奏（顺时针一圈 1s）。 */
 .recheck[data-spinning] svg {
-  animation: spin 900ms linear infinite;
+  animation: spin 1s linear infinite;
 }
 
 @keyframes spin {
   to {
-    transform: rotate(-360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .recheck[data-spinning] svg {
-    animation: none;
+    transform: rotate(360deg);
   }
 }
 

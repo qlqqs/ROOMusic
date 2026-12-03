@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { FileDigit, MoreHorizontal, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 import { failureOf } from "../../../shared/api";
-import { Button, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, useMutationToast, useTooltip, VisuallyHidden, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, FactList, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, useMutationToast, useTooltip, VisuallyHidden, type MenuAction } from "../../../shared/ui";
 import type { CurationSourceDTO } from "../api/decoders";
 import type { InstalledPluginDTO, PluginPreviewDTO } from "../api/plugins";
 import { capabilitiesText, sourceInactiveText, writesOwnChanges } from "../curation-text";
@@ -215,34 +215,30 @@ function InstallDialog({ preview, onClose }: { preview: PluginPreviewDTO; onClos
       onCancel={onClose}
       onConfirm={() => install.mutate(preview.preview_token, { onSuccess: onClose })}
     >
-      <dl className={styles.facts}>
-        <dt>作者与版本</dt>
-        <dd>
-          {manifest.author === "" ? "未署名" : manifest.author} · {manifest.version}
-        </dd>
-        <dt>提供</dt>
-        <dd>{capabilitiesText(preview)}</dd>
-        {manifest.file_ids === undefined ? null : (
-          <>
-            <dt>读取的文件标签</dt>
-            <dd>{fileIDsText(manifest.file_ids)}。安装后，会在后台重新读取这些格式的文件。</dd>
-          </>
-        )}
-        <dt>会访问</dt>
-        <dd>
-          {manifest.upstreams.length === 0 ? "不访问任何地址" : (
-            <ul className={styles.addresses}>
-              {manifest.upstreams.map((upstream) => (
-                <li key={upstream.id} className={styles.address}>{upstream.base_url}</li>
-              ))}
-            </ul>
-          )}
-        </dd>
-        <dt>需要的密钥</dt>
-        <dd>{manifest.keys.length === 0 ? "不需要" : manifest.keys.map((key) => (key.optional === true ? `${key.name}（可选）` : key.name)).join("、")}</dd>
-        <dt>文件指纹</dt>
-        <dd className={styles.address}>{preview.sha256.slice(0, 12)}</dd>
-      </dl>
+      <FactList
+        items={[
+          { label: "作者与版本", value: `${manifest.author === "" ? "未署名" : manifest.author} · ${manifest.version}` },
+          { label: "提供", value: capabilitiesText(preview) },
+          ...(manifest.file_ids === undefined ? [] : [{ label: "读取的文件标签", value: `${fileIDsText(manifest.file_ids)}。安装后，会在后台重新读取这些格式的文件。` }]),
+          {
+            label: "会访问",
+            value:
+              manifest.upstreams.length === 0 ? (
+                "不访问任何地址"
+              ) : (
+                <ul className={styles.addresses}>
+                  {manifest.upstreams.map((upstream) => (
+                    <li key={upstream.id} className={styles.address}>
+                      {upstream.base_url}
+                    </li>
+                  ))}
+                </ul>
+              ),
+          },
+          { label: "需要的密钥", value: manifest.keys.length === 0 ? "不需要" : manifest.keys.map((key) => (key.optional === true ? `${key.name}（可选）` : key.name)).join("、") },
+          { label: "文件指纹", value: <span className={styles.address}>{preview.sha256.slice(0, 12)}</span> },
+        ]}
+      />
       <p className={styles.note}>插件由第三方编写。安装后默认停用，在插件列表中启用后才会使用。密钥由服务器附加到请求中，插件无法读取。</p>
     </ConfirmDialog>
   );

@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { Check, CircleAlert, PlugZap } from "lucide-react";
+import { Check, PlugZap } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, Disclosure, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Button, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings, tokenText } from "../curation-text";
@@ -77,7 +77,6 @@ function ModelRows({
   const items = model.items;
   const total = model.today.input_tokens + model.today.output_tokens;
   const limit = model.daily_token_limit;
-  const ratio = limit === null ? 0 : Math.min(1, total / limit);
   // 整理链 E 起不再有等人处理的项（waiting_human 固定为 0），这里不列。
   const counts = [
     ["等待模型", items.waiting_model],
@@ -112,8 +111,8 @@ function ModelRows({
       <SettingRow label="今天" description={todayNote} plainLabel>
         <span className={styles.meterValue}>
           {limit === null ? null : (
-            <span className={styles.meter} role="progressbar" aria-label="今天的用量" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(total, limit)}>
-              <span className={styles.meterFill} style={{ inlineSize: `${(ratio * 100).toFixed(1)}%` }} />
+            <span className={styles.meter}>
+              <Meter label="今天的用量" value={total} max={limit} />
             </span>
           )}
           <span className={styles.value}>
@@ -243,7 +242,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
               onChange={(event) => edit({ model: event.target.value }, "model")}
               onKeyDown={onKeyDown}
             />
-            <FieldError error={errors.model ?? null} />
+            <ErrorLine error={errors.model ?? null} />
           </div>
         )}
       </SettingRow>
@@ -269,7 +268,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
                 项
               </span>
             </div>
-            <FieldError error={errors.concurrency ?? null} />
+            <ErrorLine error={errors.concurrency ?? null} />
           </div>
         )}
       </SettingRow>
@@ -295,7 +294,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
                 token
               </span>
             </div>
-            <FieldError error={errors.requestSize ?? null} />
+            <ErrorLine error={errors.requestSize ?? null} />
           </div>
         )}
       </SettingRow>
@@ -335,7 +334,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
                 <span>不限</span>
               </label>
             </div>
-            <FieldError error={form.unlimited ? null : (errors.limit ?? null)} />
+            <ErrorLine error={form.unlimited ? null : (errors.limit ?? null)} />
           </div>
         )}
       </SettingRow>
@@ -401,11 +400,7 @@ function RecentConversations() {
   );
 }
 
-function FieldError({ error }: { error: string | null }) {
-  return error === null ? null : (
-    <p className={styles.error}>
-      <CircleAlert size={14} aria-hidden="true" />
-      <span>{error}</span>
-    </p>
-  );
+/** 字段错误：没有错误时不渲染（共用的错误行）。 */
+function ErrorLine({ error }: { error: string | null }) {
+  return error === null ? null : <FieldError>{error}</FieldError>;
 }

@@ -3,7 +3,7 @@ import { AudioWaveform, ChevronRight, Disc3, FileText, Image, Puzzle, UserRound 
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Meter, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import type { CurationProgressDTO, CurationQueueDTO, CurationSettingsDTO } from "../api/decoders";
 import { programStateText, queueNames, queueText } from "../curation-text";
 import { useCurationClassifications, useCurationProgress } from "../hooks/use-curation";
@@ -51,7 +51,6 @@ export function CurationProgressSection({ settings, refresh }: { settings: Curat
 
 function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; refresh: () => void }) {
   const { releases } = progress;
-  const ratio = processedRatio(progress);
   const state = programStateText[progress.state];
   const finished = progress.state === "idle" && progress.last_pass_finished_at !== null ? `，上一轮完成于 ${formatDateTime(progress.last_pass_finished_at)}` : "";
   return (
@@ -64,15 +63,8 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
       </SettingRow>
       <SettingRow label="已处理" plainLabel>
         <span className={styles.meterValue}>
-          <span
-            className={styles.meter}
-            role="progressbar"
-            aria-label="已处理的发行"
-            aria-valuemin={0}
-            aria-valuemax={releases.total}
-            aria-valuenow={releases.processed}
-          >
-            <span className={styles.meterFill} style={{ inlineSize: `${(ratio * 100).toFixed(1)}%` }} />
+          <span className={styles.meter}>
+            <Meter label="已处理的发行" value={releases.processed} max={releases.total} />
           </span>
           <span className={styles.value}>
             {formatCount(releases.processed)} / {formatCount(releases.total)}
@@ -121,6 +113,9 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
  * 识别结果的堆叠条：已匹配（金色）、未匹配（灰）、有冲突（金色斜纹），宽度按张数；图例写数目，有冲突链到外部匹配。
  * 等待重试与查询出错不在条里，跟在图例后面。
  */
+/** 结果条各段的填充：已匹配实心、未匹配中性、有冲突条纹（与图例的圆点相同）。 */
+const partPattern = { matched: "solid", unmatched: "muted", conflict: "stripe" } as const;
+
 function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) {
   const parts = [
     { key: "matched", label: "已匹配", count: releases.matched },
@@ -132,9 +127,7 @@ function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) 
   return (
     <span className={styles.result}>
       {sum === 0 ? null : (
-        <span className={styles.stack} role="img" aria-label={summary}>
-          {parts.map((part) => (part.count === 0 ? null : <span key={part.key} className={styles.stackPart} data-part={part.key} style={{ inlineSize: `${((part.count / sum) * 100).toFixed(2)}%` }} />))}
-        </span>
+        <Meter label={summary} max={sum} parts={parts.map((part) => ({ key: part.key, value: part.count, pattern: partPattern[part.key] }))} />
       )}
       <span className={styles.legend}>
         {parts.map((part) => (

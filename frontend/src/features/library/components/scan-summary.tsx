@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
-import { PendingStatusRow, StatusRow, VisuallyHidden } from "../../../shared/ui";
+import { Meter, PendingStatusRow, StatusRow, VisuallyHidden } from "../../../shared/ui";
 import { useActiveScan } from "../hooks/use-active-scan";
 import { progressPercent, progressStageText, progressValueText } from "../scan-progress";
 import styles from "./scan-summary.module.css";
@@ -37,16 +37,8 @@ export function ScanSummary({ canManage }: { canManage: boolean }) {
       value={percent === null ? undefined : `${percent}%`}
       meter={
         <>
-          <span
-            role="progressbar"
-            aria-label="扫描进度"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent ?? undefined}
-            aria-valuetext={progressValueText(active)}
-            className={styles.track}
-          >
-            {percent === null ? null : <span className={styles.fill} style={{ width: `${percent}%` }} />}
+          <span className={styles.track}>
+            <Meter label="扫描进度" value={percent} max={100} valueText={progressValueText(active)} thin />
           </span>
           {/* 礼貌型播报：只在阶段或目录变化时读一次，不读每次轮询的数字。 */}
           <VisuallyHidden>

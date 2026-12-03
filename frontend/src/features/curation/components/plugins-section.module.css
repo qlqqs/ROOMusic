@@ -16,23 +16,6 @@
   gap: var(--space-2);
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-  font-size: var(--fs-14);
-}
-
-.facts dt {
-  color: var(--text-secondary);
-}
-
-.facts dd {
-  margin: 0;
-  min-width: 0;
-}
-
 /* 已装的插件一行一个（开关行加它的密钥行），行间一条淡分隔线；格子底色与外部源一致（sourceCell）。 */
 .list {
   display: grid;

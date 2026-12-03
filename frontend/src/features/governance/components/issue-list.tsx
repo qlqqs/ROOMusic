@@ -51,7 +51,7 @@ export function IssueList({ entries, status, selectedId }: IssueListProps) {
               className={queueRowClassName}
             >
               <QueueRowContent
-                cover={<Cover artwork={item.release.artwork} title={item.release.title} variant="card" />}
+                cover={<Cover artwork={item.release.artwork} title={item.release.title} variant="thumb" size={40} />}
                 title={item.release.title}
                 meta={meta}
                 done={done}

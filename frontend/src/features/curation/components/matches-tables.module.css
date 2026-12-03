@@ -85,12 +85,10 @@
   width: 44px;
 }
 
+/* 缩略图（catalog 的 Cover thumb，36px）。 */
 .cover {
   display: block;
-  width: 32px;
-  height: 32px;
-  overflow: hidden;
-  border-radius: var(--radius-sm);
+  width: 36px;
 }
 
 .titleCell {

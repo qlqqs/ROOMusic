@@ -109,11 +109,6 @@
   color: var(--text-secondary);
 }
 
-.note {
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-}
-
 /* 整理中的版本数：不算待办，只说明还有多少没判定。 */
 .processing {
   flex-basis: 100%;

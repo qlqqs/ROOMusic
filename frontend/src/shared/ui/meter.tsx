@@ -9,7 +9,9 @@ type MeterProps = {
   /** 读屏读到的数值文字，如“已处理 120 / 300”；不给时读百分比。 */
   valueText?: string;
   thin?: boolean;
-} & ({ value: number; max: number; parts?: never } | { parts: readonly MeterPart[]; max: number; value?: never });
+  /** muted：没有成功结束的进度，填充换成中性色。 */
+  tone?: "accent" | "muted";
+} & ({ /** null：还没有进度数据（正在准备），只有轨道。 */ value: number | null; max: number; parts?: never } | { parts: readonly MeterPart[]; max: number; value?: never });
 
 const percent = (value: number, max: number) => (max <= 0 ? 0 : Math.min(100, Math.max(0, (value / max) * 100)));
 
@@ -18,28 +20,29 @@ const percent = (value: number, max: number) => (max <= 0 ? 0 : Math.min(100, Ma
  * 外观见 meter.module.css。
  */
 export function Meter(props: MeterProps) {
-  const { label, valueText, thin = false, max } = props;
+  const { label, valueText, thin = false, tone = "accent", max } = props;
   if (props.parts !== undefined) {
     return (
-      <div className={cx(styles.track, thin && styles.thin)} role="img" aria-label={valueText === undefined ? label : `${label}：${valueText}`}>
+      <div className={cx(styles.track, thin && styles.thin)} data-tone={tone} role="img" aria-label={valueText === undefined ? label : `${label}：${valueText}`}>
         {props.parts.map((part) => (
           <span key={part.key} className={styles.fill} data-pattern={part.pattern ?? "solid"} style={{ width: `${percent(part.value, max)}%` }} />
         ))}
       </div>
     );
   }
-  const now = Math.min(max, Math.max(0, props.value));
+  const now = props.value === null ? null : Math.min(max, Math.max(0, props.value));
   return (
     <div
       className={cx(styles.track, thin && styles.thin)}
+      data-tone={tone}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={max}
-      aria-valuenow={now}
+      aria-valuenow={now ?? undefined}
       aria-valuetext={valueText}
     >
-      <span className={styles.fill} style={{ width: `${percent(now, max)}%` }} />
+      {now === null ? null : <span className={styles.fill} style={{ width: `${percent(now, max)}%` }} />}
     </div>
   );
 }

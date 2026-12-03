@@ -51,30 +51,12 @@
   border: 0;
 }
 
+/* 选项卡片（shared/ui/option-card.module.css 的外框与状态）：名字、项数一行，说明在下一行。 */
 .choice {
-  display: grid;
+  composes: card from "../../../shared/ui/option-card.module.css";
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--space-3);
   align-items: baseline;
-  padding: var(--space-3);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.choice:has(input:checked) {
-  border-color: var(--color-accent);
-  background: var(--color-selected);
-}
-
-.choice:has(input:focus-visible) {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.choice input {
-  margin: 0;
-  accent-color: var(--color-accent);
 }
 
 .choiceName {

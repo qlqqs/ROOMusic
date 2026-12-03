@@ -111,10 +111,8 @@
   width: 100%;
 }
 
-.progress progress {
-  width: 100%;
-  height: 4px;
-  accent-color: var(--color-accent);
+.bar {
+  display: block;
 }
 
 /* 已有同名文件、没有上传的文件逐个列在组下面，缩进到名称那一列。 */

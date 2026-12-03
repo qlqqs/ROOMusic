@@ -1,6 +1,5 @@
 import type { ScanDTO } from "../api/decoders";
-import { cx } from "../../../shared/lib/class-names";
-import { VisuallyHidden } from "../../../shared/ui";
+import { Meter, VisuallyHidden } from "../../../shared/ui";
 import { progressFilesText, progressPercent, progressRootFilesText, progressStageText, progressValueText } from "../scan-progress";
 import styles from "./scan-progress.module.css";
 
@@ -27,17 +26,9 @@ export function ScanProgress({ scan, showRoot = false }: ScanProgressProps) {
   const rootFiles = showRoot && running ? progressRootFilesText(scan) : null;
 
   return (
-    <div className={cx(styles.progress, stopped && styles.stopped)}>
-      <div
-        role="progressbar"
-        aria-label="扫描进度"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent ?? undefined}
-        aria-valuetext={progressValueText(scan)}
-        className={styles.track}
-      >
-        {percent === null ? null : <div className={styles.fill} style={{ width: `${percent}%` }} />}
+    <div className={styles.progress}>
+      <div className={styles.track}>
+        <Meter label="扫描进度" value={percent} max={100} valueText={progressValueText(scan)} tone={stopped ? "muted" : "accent"} />
       </div>
       <p className={styles.summary} aria-hidden="true">
         {percent === null ? (

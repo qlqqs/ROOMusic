@@ -2,7 +2,6 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Disc3 } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
@@ -132,7 +131,6 @@ export function ClaimsView({ search, commands }: ClaimsViewProps) {
           ) : (
             <div aria-busy={claims.isPlaceholderData} className={styles.listBody}>
               <ClaimList entries={entries} selectedId={search.release} />
-              <p className={styles.note}>共 {formatCount(data.pagination.total)} 个发行</p>
               <Pagination
                 label="待认领列表分页"
                 page={data.pagination.page}

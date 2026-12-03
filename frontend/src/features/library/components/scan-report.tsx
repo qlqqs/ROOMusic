@@ -3,7 +3,7 @@ import { ArrowRightLeft } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { Button, DataTable, Pagination, Panel, QueryContent, Skeleton, StatusTag, type Column } from "../../../shared/ui";
+import { Button, DataTable, FactList, Pagination, Panel, QueryContent, Skeleton, StatusTag, type Column } from "../../../shared/ui";
 import type { AddedAlbumDTO, ChangeCountsDTO, ScanDTO, ScanReportDTO } from "../api/decoders";
 import { isReportUnavailable, useScanReport } from "../hooks/use-scan-report";
 import styles from "./scan-report.module.css";
@@ -117,12 +117,12 @@ function ReportBody({ report, isUpdating, onPage }: { report: ScanReportDTO; isU
   return (
     <div className={styles.report}>
       {report.status === "partial" ? <p>扫描未完成，此处只显示停止前已保存的变化。</p> : null}
-      <dl className={styles.facts}>
-        <dt>文件</dt>
-        <dd>{filesText(report)}</dd>
-        <dt>问题</dt>
-        <dd>{issuesText(report)}</dd>
-      </dl>
+      <FactList
+        items={[
+          { label: "文件", value: filesText(report) },
+          { label: "问题", value: issuesText(report) },
+        ]}
+      />
       <DataTable caption="专辑与曲目的变化" columns={changeColumns} rows={rows} rowKey={(row) => row.id} />
       <AddedAlbums report={report} isUpdating={isUpdating} onPage={onPage} />
     </div>

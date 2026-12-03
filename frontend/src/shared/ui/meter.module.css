@@ -1,5 +1,5 @@
 /*
- * 计量条（扫描进度、整理进度与结果、取值分布、管家上下文用量、上传进度）：胶囊形的浅色轨道里一段强调色。
+ * 计量条（扫描进度、整理进度与结果、取值分布、管家上下文用量、上传进度）：胶囊形的浅色轨道里一段深一档的强调色（对轨道约 3:1）。
  * 分段时用条纹与浅一档的金色区分，不加新的颜色；强制配色模式下轨道描边、填充用系统高亮色。
  */
 .track {
@@ -8,7 +8,7 @@
   width: 100%;
   height: 6px;
   border-radius: var(--radius-pill);
-  background: var(--color-neutral-200);
+  background: var(--color-neutral-300);
 }
 
 .thin {
@@ -18,20 +18,22 @@
 .fill {
   flex: none;
   height: 100%;
-  background: var(--color-accent);
+  background: var(--color-accent-700);
   transition: width var(--duration-base) var(--ease-out);
 }
 
 .fill[data-pattern="light"] {
-  background: var(--color-accent-300);
+  background: var(--color-accent-400);
 }
 
 .fill[data-pattern="stripe"] {
-  background: repeating-linear-gradient(-45deg, var(--color-accent) 0 3px, var(--color-accent-300) 3px 6px);
+  background: repeating-linear-gradient(-45deg, var(--color-accent-700) 0 3px, var(--color-accent-400) 3px 6px);
 }
 
-.fill[data-pattern="muted"] {
-  background: var(--color-neutral-500);
+/* 中性：没有成功结束的进度、不计入的部分；状态仍由文字表达。 */
+.fill[data-pattern="muted"],
+.track[data-tone="muted"] .fill {
+  background: var(--color-neutral-600);
 }
 
 @media (forced-colors: active) {

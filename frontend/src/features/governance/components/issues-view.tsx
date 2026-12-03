@@ -225,7 +225,6 @@ export function IssuesView({ search, commands, refresh }: IssuesViewProps) {
           ) : (
             <div aria-busy={issues.isPlaceholderData} className={styles.listBody}>
               <IssueList entries={entries} status={status} selectedId={search.release} />
-              <p className={styles.note}>共 {formatCount(data.pagination.total)} 个发行</p>
               <Pagination
                 label="问题列表分页"
                 page={data.pagination.page}
