@@ -227,6 +227,9 @@ func (p *Source) disable(ctx context.Context, reason string) error {
 
 func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 	b, err := unpack(data)
+	if errors.Is(err, ErrInvalidManifest) {
+		return Preview{}, err
+	}
 	if err != nil {
 		return Preview{}, errors.Join(ErrInvalid, err)
 	}
@@ -244,7 +247,7 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 	}
 	declared := make(map[sources.Capability]bool, len(desc.Capabilities))
 	if len(b.manifest.FileIDs) > 0 && (!hasFileIDCapabilities(b.manifest, desc.Capabilities) || !res.Exports[string(sources.FileIDLookup)] || !res.Exports[string(sources.AlbumTracks)]) {
-		return Preview{}, errors.Join(ErrInvalid, fmt.Errorf("%w：声明文件编号需要实现 file_id_lookup 和 album_tracks", ErrInvalidManifest))
+		return Preview{}, fmt.Errorf("%w：声明了文件编号，但没有提供按编号查找专辑或专辑曲表的功能", ErrInvalidManifest)
 	}
 	for _, c := range desc.Capabilities {
 		if !slices.Contains(supportedCapabilities, c) {

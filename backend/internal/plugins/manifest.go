@@ -34,7 +34,7 @@ type FileID struct {
 	Scope   string   `json:"scope"`
 }
 
-var ErrInvalidManifest = errors.New("invalid_manifest")
+var ErrInvalidManifest = errors.New("插件清单无效")
 
 func validateFileIDs(ids []FileID) error {
 	if len(ids) > 8 {
