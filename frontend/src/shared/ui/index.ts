@@ -15,7 +15,7 @@ export { LinkSegments, type LinkSegment, type LinkSegmentProps } from "./link-se
 export { QueueMark, QueueRowContent, queueRowClassName } from "./queue-row";
 export { FilterField, type FilterCommitMode } from "./filter-field";
 export { DialogBody, DialogFooter, DialogHeader, ModalDialog, type DialogSize } from "./modal-dialog";
-export { Notice } from "./notice";
+export { Notice, RequestIdButton } from "./notice";
 export { Skeleton } from "./skeleton";
 export { StatusBlock, StatusPage } from "./status-page";
 export { StatusTag } from "./status-tag";

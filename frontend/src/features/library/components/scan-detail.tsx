@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { Ban } from "lucide-react";
+import { Ban, FolderSearch } from "lucide-react";
 import { useRef } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
 import { formatDateTime, UNKNOWN_TIME } from "../../../shared/lib/time";
 import { formatCount } from "../../../shared/lib/number";
-import { BackLink, Button, FactList, Page, Panel, QueryContent, Skeleton, ToastButton, useMutationToast, type Fact } from "../../../shared/ui";
+import { BackLink, Button, buttonClassName, FactList, Page, Panel, QueryContent, Skeleton, StatusPage, ToastButton, useMutationToast, type Fact } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
 import { useCancelScan } from "../hooks/use-scan-commands";
 import { useScan } from "../hooks/use-scan";
@@ -23,9 +23,12 @@ const backToLibrary = <BackLink label="曲库" accessibleName="返回曲库" ren
 
 function ScanNotFound() {
   return (
-    <Page title="扫描不存在" back={backToLibrary}>
-      <p>请检查地址是否正确。</p>
-    </Page>
+    <StatusPage
+      icon={<FolderSearch />}
+      title="扫描不存在"
+      description="请检查地址是否正确。"
+      action={<Link to="/settings/library" className={buttonClassName("primary")}>返回曲库</Link>}
+    />
   );
 }
 

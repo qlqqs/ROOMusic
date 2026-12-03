@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
+import { UserX } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, type ReactNode } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatDuration } from "../../../shared/lib/duration";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { DataTable, Page, Pagination, Panel, QueryContent, Skeleton, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
+import { buttonClassName, DataTable, Page, Pagination, Panel, QueryContent, Skeleton, StatusPage, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
 import {
   albumArtistOf,
   albumMeta,
@@ -69,9 +70,12 @@ function useSectionTop() {
 
 function ArtistNotFound() {
   return (
-    <Page title="艺人不存在" actions={<Link to="/artists">全部艺人</Link>}>
-      <p>该艺人可能已被移除，或地址不正确。</p>
-    </Page>
+    <StatusPage
+      icon={<UserX />}
+      title="艺人不存在"
+      description="该艺人可能已被移除，或地址不正确。"
+      action={<Link to="/artists" className={buttonClassName("primary")}>全部艺人</Link>}
+    />
   );
 }
 

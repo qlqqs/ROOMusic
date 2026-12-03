@@ -1,5 +1,8 @@
+/* 登录卡片的页脚：细线隔开的一行小字。 */
 .line {
-  margin: var(--space-6) 0 0;
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-divider);
   color: var(--text-secondary);
   font-size: var(--fs-12);
   text-align: center;

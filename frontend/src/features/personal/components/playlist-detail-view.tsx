@@ -9,7 +9,7 @@ import { isUuid } from "../../../shared/lib/ids";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, ConfirmDialog, EmptyState, FailureNotice, failureToast, type MenuAction, MenuButton, Notice, Page, Pagination, QueryFailure, Skeleton, ToastButton, useResultToast, useToast } from "../../../shared/ui";
+import { Button, buttonClassName, ConfirmDialog, EmptyState, FailureNotice, failureToast, MenuButton, Notice, Page, Pagination, QueryFailure, Skeleton, StatusPage, ToastButton, useResultToast, useToast, type MenuAction } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { trackTitleOf, useArtworkTint } from "../../catalog";
 import type { ItemMovedDTO, ItemRemovedDTO, ItemRestoredDTO, PlaylistItemDTO, PlaylistItemsPageDTO, PlaylistSummaryDTO } from "../api/decoders";
@@ -38,11 +38,12 @@ type PlaylistDetailViewProps = {
 
 function NotFound() {
   return (
-    <Page title="歌单不存在">
-      <p>
-        该歌单可能已被删除。 <Link to="/me/playlists">返回歌单</Link>
-      </p>
-    </Page>
+    <StatusPage
+      icon={<ListMusic />}
+      title="歌单不存在"
+      description="该歌单可能已被删除。"
+      action={<Link to="/me/playlists" className={buttonClassName("primary")}>返回歌单</Link>}
+    />
   );
 }
 

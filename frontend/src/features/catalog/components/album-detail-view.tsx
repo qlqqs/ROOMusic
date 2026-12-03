@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Disc3 } from "lucide-react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useViewerScope } from "../../auth";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
-import { Button, FailureNotice, ModalDialog, Notice, Page, Panel, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import { Button, buttonClassName, FailureNotice, ModalDialog, Notice, Page, Panel, QueryContent, Skeleton, StatusPage, VisuallyHidden } from "../../../shared/ui";
 import type { ReleaseDetailDTO, ReleaseGroupDetailDTO, ReleaseSummaryDTO, ReleaseTrackDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { albumArtistRefsOf } from "../api/track-summary";
@@ -79,9 +80,12 @@ function BackToList({ list }: { list: AlbumSearch }) {
 
 function AlbumNotFound({ list }: { list: AlbumSearch }) {
   return (
-    <Page title="专辑不存在" actions={<BackToList list={list} />}>
-      <p>该专辑可能已被移除，或地址不正确。</p>
-    </Page>
+    <StatusPage
+      icon={<Disc3 />}
+      title="专辑不存在"
+      description="该专辑可能已被移除，或地址不正确。"
+      action={<Link to="/albums" search={list} className={buttonClassName("primary")}>返回专辑列表</Link>}
+    />
   );
 }
 
