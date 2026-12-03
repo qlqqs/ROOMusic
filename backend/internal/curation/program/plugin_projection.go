@@ -10,7 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-const PluginMatchRuleVersion = 3
+const PluginMatchRuleVersion = 4
 
 type pluginSources struct {
 	plugins   []curation.SourceSettings
@@ -80,9 +80,9 @@ func pluginAdmissions(ctx context.Context, q catalog.Queryer, ids []string, mbEn
 }
 
 func (p pluginAdmission) eligible(e catalog.CurationEvidence, plugins []curation.SourceSettings) bool {
-	return p.names && !p.pluginMatched || slices.ContainsFunc(plugins, func(s curation.SourceSettings) bool {
+	return !p.pluginMatched && (p.names || slices.ContainsFunc(plugins, func(s curation.SourceSettings) bool {
 		return len(pluginFileIDs(e, s.FileIDKeys)) != 0
-	})
+	}))
 }
 
 func (w *Worker) refreshPluginRelease(ctx context.Context, id string) error {
@@ -127,23 +127,23 @@ func projectPluginReleases(ctx context.Context, tx *sql.Tx, entries map[string]c
 		return err
 	}
 	var inputs []string
-	var eligible, matched []bool
+	var eligible []bool
 	for _, id := range ids {
 		a := admissions[id]
 		inputs = append(inputs, pluginInput(entries[id], p, a.names))
 		eligible = append(eligible, a.eligible(entries[id], p.plugins))
-		matched = append(matched, a.pluginMatched)
 	}
 	_, err = tx.ExecContext(ctx, `WITH scope AS (
- SELECT i.*,r.queue_added_at FROM unnest($1::uuid[],$2::text[],$3::bool[],$5::bool[]) i(id,input,eligible,matched)
+ SELECT i.*,r.queue_added_at FROM unnest($1::uuid[],$2::text[],$3::bool[]) i(id,input,eligible)
  JOIN curation_work_states r ON r.subject='release' AND r.target_id=i.id)
  INSERT INTO curation_work_states AS s(subject,target_id,queue_release_id,queue_added_at,rule_version,input_digest,status,needs_work)
  SELECT 'plugin_release',id,id,queue_added_at,$4,input,CASE WHEN eligible THEN 'pending' ELSE 'done' END,eligible
  FROM scope WHERE eligible OR EXISTS (SELECT FROM curation_work_states x WHERE x.subject='plugin_release' AND x.target_id=scope.id)
  ON CONFLICT(subject,target_id) DO UPDATE SET input_digest=excluded.input_digest,rule_version=excluded.rule_version,
  status=CASE WHEN s.status='matched' AND excluded.status='done' THEN 'matched' ELSE excluded.status END,
- needs_work=excluded.needs_work,result='{}',next_attempt_at=NULL,generation=s.generation+1,updated_at=now()
- WHERE s.input_digest<>excluded.input_digest OR (excluded.needs_work AND (s.status='matched' AND NOT (SELECT matched FROM scope WHERE id=s.target_id) OR s.status='done' AND s.result='{}'::jsonb))
- OR (NOT excluded.needs_work AND s.status NOT IN ('matched','done'))`, ids, inputs, eligible, PluginMatchRuleVersion, matched)
+ needs_work=excluded.needs_work,result=CASE WHEN s.status='matched' AND excluded.status='done' THEN s.result ELSE '{}'::jsonb END,
+ next_attempt_at=NULL,generation=s.generation+1,updated_at=now()
+ WHERE s.input_digest<>excluded.input_digest OR (excluded.needs_work AND (s.status='matched' OR s.status='done' AND s.result='{}'::jsonb))
+ OR (NOT excluded.needs_work AND s.status NOT IN ('matched','done'))`, ids, inputs, eligible, PluginMatchRuleVersion)
 	return err
 }

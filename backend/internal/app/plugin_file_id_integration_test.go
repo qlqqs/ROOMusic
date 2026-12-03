@@ -107,10 +107,9 @@ WHERE root_id=$1 AND relative_path=$2`, f.root, path)
 	if got := programString(t, app, "SELECT input_digest FROM curation_work_states WHERE target_id=$1 AND subject='plugin_release'", id); got == workDigest {
 		t.Error("编号变化后识别输入摘要未更新")
 	}
-	requireFileIDConflict(t, f, id)
-	requests := mock.calls()
-	if !slices.Contains(requests[requestCount:], "lookup:song:jp:910002") {
-		t.Errorf("重扫后未查询新编号的曲表，请求 %+v", requests)
+	requireFileIDMatch(t, f, id, "tw:910001")
+	if requests := mock.calls(); len(requests) != requestCount {
+		t.Errorf("已匹配的发行重扫后又发起识别请求：%v", requests)
 	}
 }
 

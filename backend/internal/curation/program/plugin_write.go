@@ -52,6 +52,25 @@ func storePluginSnapshot(ctx context.Context, tx *sql.Tx, source, kind, id, requ
 	return ref, err
 }
 
+func retainedPluginAlbum(e catalog.CurationEvidence, source string, m MatchResult) string {
+	if m.Status == "matched" && m.Release != nil {
+		for _, linked := range e.PluginAlbums {
+			if linked.Source == source && linked.AlbumID != m.Release.ID {
+				return linked.AlbumID
+			}
+		}
+	}
+	return ""
+}
+
+func (a *pluginAttempt) finishMatch(ctx context.Context, tx *sql.Tx) error {
+	a.cursor.Status = "matched"
+	a.cursor.Cache = nil
+	a.run.Retry = nil
+	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',needs_work=false,next_attempt_at=NULL,result=$2,updated_at=now() WHERE subject='plugin_release' AND target_id=$1`, a.state.TargetID, jsonValue(a.run))
+	return err
+}
+
 func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvidence, a *pluginAttempt, p pluginEvidence, m MatchResult) error {
 	if err := w.sources.Check(ctx, a.source.ID); err != nil {
 		return err
@@ -72,7 +91,7 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			}
 			var generation int
 			err = tx.QueryRowContext(ctx, `SELECT generation FROM curation_work_states WHERE target_id=$1 AND subject='plugin_release' AND input_digest=$2 AND status NOT IN ('done','matched')
- AND (NOT $3 OR `+pluginNameGateSQL+`) AND ($4 OR `+noPluginMatchSQL+`) FOR UPDATE`, e.ID, a.state.InputDigest, a.names, a.pluginMatched).Scan(&generation)
+ AND (NOT $3 OR `+pluginNameGateSQL+`) AND `+noPluginMatchSQL+` FOR UPDATE`, e.ID, a.state.InputDigest, a.names).Scan(&generation)
 			if errors.Is(err, sql.ErrNoRows) || err == nil && generation != a.state.Generation {
 				return errReleaseChanged
 			}
@@ -87,6 +106,18 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 				return errReleaseChanged
 			}
 			search := pluginSearchSnapshot{Name: a.source.Name, Identity: a.snapshotIdentity(e), Version: a.source.PluginHash, Rule: PluginMatchRuleVersion, Status: status, Conflicts: m.Conflicts, Proof: p}
+			if id := retainedPluginAlbum(fresh[e.ID], a.source.ID, m); id != "" {
+				// 原对应继续持有字段与曲目。结果写入器按原对应取快照及操作编号。
+				search.AlbumIDs, search.Proof, search.Conflicts = []string{id}, pluginEvidence{}, nil
+				if _, err := storePluginSnapshot(ctx, tx, a.source.ID, "identification", e.ID, "plugin_search", search, now); err != nil {
+					return err
+				}
+				a.cursor.Route = ""
+				if err := a.finishMatch(ctx, tx); err != nil {
+					return err
+				}
+				return curation.SaveReleaseMatchResult(ctx, tx, e.ID, curation.ReleaseMatchResult{Source: a.source.ID, Status: "matched", CheckedAt: &now, Reason: "already_matched"})
+			}
 			search.Proof.Albums = nil
 			for _, album := range p.Albums {
 				search.AlbumIDs = append(search.AlbumIDs, album.ID)
@@ -112,10 +143,7 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 				if _, err := applyPluginMatch(ctx, tx, writer, fresh[e.ID], a.source, m, ref, ApplyOptions{Batch: batch, Key: key}); err != nil {
 					return err
 				}
-				a.cursor.Status = "matched"
-				a.cursor.Cache = nil
-				a.run.Retry = nil
-				if _, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',needs_work=false,next_attempt_at=NULL,result=$2,updated_at=now() WHERE subject='plugin_release' AND target_id=$1`, e.ID, jsonValue(a.run)); err != nil {
+				if err := a.finishMatch(ctx, tx); err != nil {
 					return err
 				}
 			}

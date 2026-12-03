@@ -37,21 +37,20 @@ type pluginRun struct {
 }
 
 type pluginAttempt struct {
-	pluginMatched bool
-	names         bool
-	offline       bool
-	fetched       time.Time
-	w             *Worker
-	source        curation.SourceSettings
-	finder        sources.AlbumFinder
-	cursor        *pluginCursor
-	run           *pluginRun
-	state         curation.WorkState
+	names   bool
+	offline bool
+	fetched time.Time
+	w       *Worker
+	source  curation.SourceSettings
+	finder  sources.AlbumFinder
+	cursor  *pluginCursor
+	run     *pluginRun
+	state   curation.WorkState
 }
 
 func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) error {
 	r, err := a.w.db.ExecContext(ctx, `UPDATE curation_work_states SET status=$4,result=$5,next_attempt_at=$6,needs_work=($4='pending'),updated_at=now() WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
- AND (NOT $7 OR `+pluginNameGateSQL+`) AND ($8 OR `+noPluginMatchSQL+`)`, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(a.run), at, a.names, a.pluginMatched)
+ AND (NOT $7 OR `+pluginNameGateSQL+`) AND `+noPluginMatchSQL, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(a.run), at, a.names)
 	if err != nil {
 		return err
 	}
@@ -154,7 +153,10 @@ func (a *pluginAttempt) identify(ctx context.Context, original catalog.CurationE
 				}
 			}
 			prior := decidePlugin(e, a.source.ID, old.Proof)
-			if len(old.Proof.Albums) == len(old.AlbumIDs) && pluginStatus(prior) == old.Status && slices.Equal(prior.Conflicts, old.Conflicts) {
+			unchanged := pluginStatus(prior) == old.Status && slices.Equal(prior.Conflicts, old.Conflicts)
+			// 规则 3 把本发行自己的已有对应记成冲突；用当时的曲表重判即可。
+			retained := old.Status == "conflict" && slices.Contains(old.Conflicts, "existing_link") && retainedPluginAlbum(original, a.source.ID, prior) != ""
+			if len(old.Proof.Albums) == len(old.AlbumIDs) && (unchanged || retained) {
 				a.fetched = fetched
 				a.offline = true
 				a.cursor.Route = old.Proof.Route
@@ -223,7 +225,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		run.Plugins = map[string]*pluginCursor{}
 	}
 	run.Retry = nil
-	a := pluginAttempt{w: w, run: &run, state: state, names: admission.names, pluginMatched: admission.pluginMatched}
+	a := pluginAttempt{w: w, run: &run, state: state, names: admission.names}
 	status := "done"
 	var next *time.Time
 	for _, s := range p.plugins {
