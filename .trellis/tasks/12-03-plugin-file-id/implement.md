@@ -13,7 +13,7 @@
    - `curation/program`：投影把有编号的专辑排进 `plugin_release`（绕过 D2）；新文件 `plugin_file_id.go` 实现编号路线；输入摘要加编号；`PluginMatchRuleVersion=3`。
    - iTunes 示例插件：清单声明 `plID`；实现 `file_id_lookup`（tw、jp、us）；`upstreammock` 加对应模拟。
    - 文档：ADR 0012 D14、D15，规范三处，`docs/plugins.md` 与 schema。
-3. **前端（主代理）**：插件预检与列表显示文件标签；识别结果路线“按文件编号”；解码器与样本。
+3. **前端（主代理）**：插件预检与列表显示文件标签；识别结果路线“按文件编号”；解码器与样本。roomusic-32 的 `12-03-plugin-settings-page` 正把插件列表搬到 `/settings/plugins`（同改 `plugins-section.tsx`），前端放在它合入后再做，基于新插件页实现。
 4. **测试（gpt-6.2-sol）**：
    - 解析器单测：合成 m4a 的 `plID`、Vorbis、ID3 TXXX；键集合变化改变 `ParserVersion`。
    - 迁移往返夹具。
