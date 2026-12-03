@@ -188,6 +188,8 @@ test.describe("键盘", () => {
     const createDialog = page.getByRole("dialog", { name: "新建成员", exact: true });
     await expect(createDialog.getByRole("heading", { name: "新建成员", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
+    await expect(createDialog.getByRole("button", { name: "关闭", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(createDialog.getByLabel("用户名")).toBeFocused();
     await page.keyboard.type("keyboard-user");
     await page.keyboard.press("Tab");

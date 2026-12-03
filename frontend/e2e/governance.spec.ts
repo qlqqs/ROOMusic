@@ -116,8 +116,10 @@ test.describe("编辑发行信息", () => {
     await arrowToAlbumAction(page, "编辑发行信息");
     await page.keyboard.press("Enter");
     await expect(dialog.getByRole("group", { name: "条码" })).toBeVisible();
-    // 对话框打开时焦点在标题上（读取状态里没有别的稳定的可聚焦元素，字段出现之后焦点也不丢）；Tab 进入第一个字段的单选按钮。
+    // 对话框打开时焦点在标题上，字段加载后仍留在标题。Tab 先到关闭按钮，再进入第一个字段的单选按钮。
     expect(await focusedName(page)).toBe("编辑发行信息");
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "关闭", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     expect(await focusedName(page)).toBe("使用扫描值");
     await page.keyboard.press("ArrowRight");
@@ -290,6 +292,8 @@ test.describe("调整归组", () => {
     const dialog = page.getByRole("dialog", { name: "将此发行归入其他专辑" });
     await expect(dialog).toBeVisible();
     expect(await focusedName(page)).toBe("将此发行归入其他专辑");
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "关闭", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     expect(await focusedName(page)).toBe("搜索专辑");
     await page.keyboard.type("Gamma");

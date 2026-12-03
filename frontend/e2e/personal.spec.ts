@@ -254,9 +254,11 @@ for (const width of widths) {
     expect(d?.x ?? 0).toBeGreaterThan((b?.x ?? 0) + (b?.width ?? 0));
     const playAll = await page.getByRole("button", { name: /播放全部/ }).boundingBox();
     const playlistActions = await page.getByRole("button", { name: "歌单操作", exact: true }).boundingBox();
-    expect(playAll).not.toBeNull();
-    expect(playlistActions).not.toBeNull();
-    expect(Math.abs((playAll?.y ?? 0) - (playlistActions?.y ?? 0))).toBeLessThanOrEqual(1);
+    if (playAll === null || playlistActions === null) throw new Error("量不到“播放全部”或“歌单操作”按钮");
+    // “播放全部”比“歌单操作”高，两者按垂直中心对齐。
+    const playAllCenterY = playAll.y + playAll.height / 2;
+    const playlistActionsCenterY = playlistActions.y + playlistActions.height / 2;
+    expect(Math.abs(playAllCenterY - playlistActionsCenterY)).toBeLessThanOrEqual(1);
     await screenshot(page, info, width, "playlist-detail");
     await layout(page, "歌单详情");
     const secondHandle = playlistRow(page, "第二乐章").getByRole("button", { name: "拖动《第二乐章》调整顺序", exact: true });
