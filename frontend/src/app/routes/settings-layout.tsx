@@ -3,6 +3,7 @@ import { useEffect, useId, useRef } from "react";
 import { useViewerScope } from "../../features/auth";
 import { groupSettingsSections, settingsSectionAt, visibleSettingsSections } from "./settings-sections";
 import styles from "./settings-layout.module.css";
+import { useScrollFade } from "../../shared/lib/use-scroll-fade";
 
 /**
  * 设置页：≥1024px 左侧分栏（栏首“设置”，管理员栏目在“管理”小标题下），更窄时内容上方一行可横向滑动的胶囊标签（不显示小标题），
@@ -55,23 +56,7 @@ export function SettingsLayout() {
  */
 function useScrollEdges(pathname: string) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) return;
-    const update = () => {
-      const max = element.scrollWidth - element.clientWidth;
-      element.toggleAttribute("data-fade-start", element.scrollLeft > 1);
-      element.toggleAttribute("data-fade-end", element.scrollLeft < max - 1);
-    };
-    update();
-    element.addEventListener("scroll", update, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(element);
-    return () => {
-      element.removeEventListener("scroll", update);
-      observer?.disconnect();
-    };
-  }, []);
+  useScrollFade(ref);
   useEffect(() => {
     const element = ref.current;
     const current = element?.querySelector<HTMLElement>('[aria-current="page"]');

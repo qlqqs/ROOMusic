@@ -43,13 +43,8 @@ export function CurationFlowSteps({ settings }: { settings: CurationSettingsDTO 
         value={
           conflicts === undefined ? null : (
             <>
-              {formatCount(conflicts)} 张有冲突
-              {relaxedCount === undefined ? null : (
-                <>
-                  <br />
-                  {formatCount(relaxedCount)} 张放宽匹配
-                </>
-              )}
+              <span>{formatCount(conflicts)} 张有冲突</span>
+              {relaxedCount === undefined ? null : <span>{formatCount(relaxedCount)} 张放宽匹配</span>}
             </>
           )
         }

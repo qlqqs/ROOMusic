@@ -38,8 +38,10 @@
   text-decoration: none;
 }
 
-.link:hover {
-  background: var(--color-hover);
+@media (hover: hover) and (pointer: fine) {
+  .link:hover {
+    background: var(--color-hover);
+  }
 }
 
 .knob {
@@ -93,25 +95,88 @@
   font-weight: 600;
 }
 
+/* 说明折行时不留孤字（不支持 text-wrap 的浏览器照常折行）。 */
 .value {
   color: var(--text-secondary);
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   line-height: var(--lh-ui);
+  text-wrap: pretty;
 }
 
 .step[data-tone="attention"] .value {
   color: var(--text-accent);
 }
 
+/* 两段的现状（“N 张有冲突”“N 张放宽匹配”）各占一行。 */
+.value > span {
+  display: block;
+}
+
+/*
+ * 窄：五步收成紧凑的一行（28px 图标、名字、一行现状，高度不超过 96px），放不下时横向滚动；
+ * 被遮住的一端渐隐（data-fade-start / data-fade-end 由 useScrollFade 标出），提示还能往那边滑。
+ */
 @container (max-width: 639px) {
   .flow {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: var(--space-2);
+    --fade-start: 0px;
+    --fade-end: 0px;
+    grid-auto-columns: minmax(104px, 1fr);
+    padding: var(--space-2) 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent 100%);
+  }
+
+  .flow::-webkit-scrollbar {
+    display: none;
+  }
+
+  .flow[data-fade-start] {
+    --fade-start: 32px;
+  }
+
+  .flow[data-fade-end] {
+    --fade-end: 32px;
   }
 
   .step + .step::before {
-    display: none;
+    top: 18px;
+    right: calc(50% + 18px);
+    left: calc(-50% + 18px);
+  }
+
+  .link {
+    gap: 2px;
+    padding: var(--space-1);
+  }
+
+  .knob {
+    width: 28px;
+    height: 28px;
+  }
+
+  .knob svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .name {
+    font-size: var(--fs-12);
+  }
+
+  .value {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .value > span {
+    display: inline;
+  }
+
+  .value > span + span::before {
+    content: " · ";
   }
 }
