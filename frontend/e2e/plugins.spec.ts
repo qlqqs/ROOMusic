@@ -6,16 +6,18 @@ import { demoPlugin, PLUGINS_API } from "./support/plugins";
 
 const { id, name, fileName, sourceId, token } = demoPlugin;
 const screenshots = resolve(import.meta.dirname, "../../temp/m8-plugin-shots");
-const emptyList = /^还没有安装插件。/;
+const emptyList = "还没有安装插件";
 const deletePath = `${PLUGINS_API}/${id}`;
 const sourcePath = `/api/v1/admin/curation/sources/${encodeURIComponent(sourceId)}`;
 const cardOn = (page: Page) => page.getByRole("region", { name: "已安装", exact: true });
 
 async function uploadForPreview(page: Page) {
   const card = cardOn(page);
-  await expect(card.getByText(emptyList)).toBeVisible();
+  const empty = card.locator("[data-compact]").filter({ has: page.getByText(emptyList, { exact: true }) });
+  await expect(empty).toBeVisible();
+  await expect(card.getByRole("button", { name: "上传插件" })).toHaveCount(1);
   const chooserPromise = page.waitForEvent("filechooser");
-  await card.getByRole("button", { name: "上传插件" }).click();
+  await empty.getByRole("button", { name: "上传插件" }).click();
   const chooser = await chooserPromise;
   // 空 ZIP 用来验证浏览器的 multipart 上传，受控后端返回预检样本。
   await chooser.setFiles({ name: fileName, mimeType: "application/zip", buffer: Buffer.from("504b0506000000000000000000000000000000000000", "hex") });

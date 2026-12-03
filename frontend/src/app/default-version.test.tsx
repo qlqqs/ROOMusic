@@ -315,27 +315,28 @@ describe("修改记录与操作记录里的默认版本", () => {
     expect(navLinks()[0]).toBe("发行 1 1998 · 2 张介质 · 3 首曲目");
   });
 
-  it("操作记录页：专辑列链接到专辑，写出类型与改动，可以撤销，撤销之后留在记录页", async () => {
+  it("操作记录页：对象链接到专辑，写出类型与改动，可以撤销，撤销之后留在记录页", async () => {
     const context = setup();
     const operationId = seedDefault(context.governance, context.album.id, 1, context.versions[1].id);
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/settings/operations" });
     await screen.findByRole("heading", { level: 1, name: "操作记录" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    expect(within(table).getByText("设定默认发行")).toBeTruthy();
-    expect(within(table).getByText("默认发行：自动选择 → 《Sample Symphonies》（1999 · Remastered）")).toBeTruthy();
-    expect(within(table).getByRole("link", { name: "Sample Symphonies" }).getAttribute("href")).toBe(`/albums/${context.album.id}`);
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    expect(within(list).getByText("设定默认发行")).toBeTruthy();
+    expect(within(list).getByText("默认发行：自动选择 → 《Sample Symphonies》（1999 · Remastered）")).toBeTruthy();
+    expect(within(list).getByRole("link", { name: "Sample Symphonies" }).getAttribute("href")).toBe(`/albums/${context.album.id}`);
 
-    await user.click(within(table).getByRole("button", { name: /^撤销/ }));
+    await user.click(within(list).getByRole("button", { name: /^撤销/ }));
     const dialog = await screen.findByRole("dialog", { name: "撤销此次默认发行调整？" });
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     expect(await screen.findByText("已撤销默认发行调整")).toBeTruthy();
     expect(history.location.pathname).toBe("/settings/operations");
     expect(context.api.requestsTo("POST", revertPath(operationId))).toHaveLength(1);
-    const rows = within(await screen.findByRole("table", { name: "操作记录" })).getAllByRole("row");
-    expect(rows).toHaveLength(3); // 表头、撤销记录、被撤销的记录
-    expect(within(rows[1] as HTMLElement).getByText("撤销默认发行调整")).toBeTruthy();
-    expect(within(rows[2] as HTMLElement).getByText("已撤销")).toBeTruthy();
+    const [latest, original, ...remaining] = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
+    if (latest === undefined || original === undefined) throw new Error("缺少默认发行操作记录");
+    expect(remaining).toHaveLength(0);
+    expect(within(latest).getByText("撤销默认发行调整")).toBeTruthy();
+    expect(within(original).getByText("已撤销")).toBeTruthy();
   });
 
   it("专辑之后又有调整时，更早的那条记录不能撤销，并写出原因", async () => {
@@ -343,13 +344,15 @@ describe("修改记录与操作记录里的默认版本", () => {
     seedDefault(context.governance, context.album.id, 1, context.versions[1].id);
     seedDefault(context.governance, context.album.id, 2, null);
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    const rows = within(table).getAllByRole("row").slice(1);
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    const rows = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
     expect(rows).toHaveLength(2);
+    const [latest, original] = rows;
+    if (latest === undefined || original === undefined) throw new Error("缺少默认发行操作记录");
     // 最新的一条（改回自动选择）可以撤销；更早的一条写“之后又有修改”。
-    expect(within(rows[0] as HTMLElement).getByRole("button", { name: /^撤销/ })).toBeTruthy();
-    expect(within(rows[1] as HTMLElement).queryByRole("button", { name: /^撤销/ })).toBeNull();
-    expect(within(rows[1] as HTMLElement).getByText("之后已有修改")).toBeTruthy();
+    expect(within(latest).getByRole("button", { name: /^撤销/ })).toBeTruthy();
+    expect(within(original).queryByRole("button", { name: /^撤销/ })).toBeNull();
+    expect(within(original).getByText("之后已有修改")).toBeTruthy();
   });
 
   it("按专辑筛选的记录页：说明在看这张专辑的记录并请求 group_id；与版本一起筛选时说明是这个版本和它所在的专辑", async () => {
@@ -357,7 +360,7 @@ describe("修改记录与操作记录里的默认版本", () => {
     seedDefault(context.governance, context.album.id, 1, context.versions[1].id);
     const first = renderApp({ path: `/settings/operations?group=${context.album.id}` });
     expect(await screen.findByText("只显示此专辑的记录。")).toBeTruthy();
-    await screen.findByRole("table", { name: "操作记录" });
+    await screen.findByRole("list", { name: "操作记录" });
     expect(context.api.requestsTo("GET", "/api/v1/operations")[0]?.path).toContain(`group_id=${context.album.id}`);
     expect(screen.getByRole("heading", { level: 2, name: "此专辑的记录" })).toBeTruthy();
     first.view.unmount();
@@ -374,11 +377,11 @@ describe("修改记录与操作记录里的默认版本", () => {
     context.catalog.groups.splice(0, 1);
     context.catalog.groupDetails.delete(context.album.id);
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    expect(within(table).queryByRole("link", { name: /Sample Symphonies/ })).toBeNull();
-    expect(within(table).getByText("（已不可见）")).toBeTruthy();
-    expect(within(table).getByText("专辑已不可见")).toBeTruthy();
-    expect(within(table).queryByRole("button", { name: /^撤销/ })).toBeNull();
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    expect(within(list).queryByRole("link", { name: /Sample Symphonies/ })).toBeNull();
+    expect(within(list).getByText("（已不可见）")).toBeTruthy();
+    expect(within(list).getByText("专辑已不可见")).toBeTruthy();
+    expect(within(list).queryByRole("button", { name: /^撤销/ })).toBeNull();
   });
 });
 
@@ -389,9 +392,9 @@ describe("撤销之间的串行", () => {
     const result = respondToRevert(context.governance, first, nextKey());
     expect(result.status).toBe(200);
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    expect(within(table).queryByRole("button", { name: /^撤销/ })).toBeNull();
-    expect(within(table).getByText("已完成")).toBeTruthy();
-    expect(within(table).getByText("已撤销")).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    expect(within(list).queryByRole("button", { name: /^撤销/ })).toBeNull();
+    expect(within(list).getByText("已完成")).toBeTruthy();
+    expect(within(list).getByText("已撤销")).toBeTruthy();
   });
 });

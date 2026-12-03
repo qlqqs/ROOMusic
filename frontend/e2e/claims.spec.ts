@@ -14,6 +14,7 @@ import { expectStewardHandoff } from "./support/steward-handoff";
 // 待认领与认领（M4 第三项）：管理员把已不可见的旧版本上的人工修改迁给扫描新建的发行。受控后端与 Vitest 共用 src/test/governance-data.ts 的预览与认领行为
 // （令牌、两个版本号、幂等重放、各种 409、撤销），所以页面能走完整的流程；宽度、axe 与键盘路径在真实浏览器里检查。
 
+const operationItems = (page: Page) => page.getByRole("list", { name: "操作记录" }).locator(":scope > li");
 const suites = () => albumGroup(1, { title: "Bach: Cello Suites (new rip)", artist: "Pierre Fournier", year: 1961 });
 const quartets = () => albumGroup(2, { title: "Beethoven: String Quartets", artist: "Alban Berg Quartett", year: 1989 });
 const concertos = () => albumGroup(3, { title: "Delta Concertos", artist: "Delta Ensemble", year: 1985, release_count: 2 });
@@ -239,14 +240,14 @@ test.describe("待认领：主流程", () => {
     await claimButton(page, "Bach: Cello Suites (new rip)").click();
     await expect(page.getByText(/已将《Bach: Cello Suites \(my corrections\)》上的修改认领到/)).toBeVisible();
     await page.goto("/settings/operations");
-    const row = page.getByRole("row").nth(1);
+    const row = operationItems(page).nth(0);
     await expect(row).toContainText("认领");
     await expect(row).toContainText("从《Bach: Cello Suites (my corrections)》（已不可见）认领：修正 标题、流派；专辑；默认发行；核对 介质类型");
     await row.getByRole("button", { name: /撤销/ }).click();
     await page.getByRole("dialog", { name: "撤销此次认领？" }).getByRole("button", { name: "撤销" }).click();
     await expect(page.getByText("已撤销此次认领，修改已还给旧发行")).toBeVisible();
-    await expect(page.getByRole("row").nth(1)).toContainText("撤销认领");
-    await expect(page.getByRole("row").nth(2)).toContainText("已撤销");
+    await expect(operationItems(page).nth(0)).toContainText("撤销认领");
+    await expect(operationItems(page).nth(1)).toContainText("已撤销");
   });
 
   test("普通成员没有入口；直接访问显示“需要管理员权限”，不请求待认领的接口，专辑详情也没有提示", async ({ page, backend }) => {
@@ -318,35 +319,36 @@ test.describe("待认领：布局与可访问性", () => {
     await expectNoSeriousViolations(page, "认领成功的提示 @375px");
   });
 
-  test("操作记录里认领的摘要很长时，操作列的“撤销”与不能撤销的原因不在字中间断开，时间列的日期也不断开", async ({ page, backend }) => {
+  test("操作记录里认领的摘要很长时，“撤销”与不能撤销的原因不在字中间断开，日期也不断开", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     start(mock);
     await page.goto(claimsPath(oldId, suitesId()));
     await claimButton(page, "Bach: Cello Suites (new rip)").click();
     await expect(page.getByText(/已将《Bach: Cello Suites \(my corrections\)》上的修改认领到/)).toBeVisible();
-    // 改动列写着长长的摘要时，表格会把别的列挤到最窄：按钮若可以在字中间断开，就成了“撤 / 销”两行。
+    // 长摘要下检查撤销按钮的两个字仍在同一行。
     for (const width of [1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/settings/operations");
-      const revert = page.getByRole("row").nth(1).getByRole("button", { name: /撤销/ });
+      const revert = operationItems(page).nth(0).getByRole("button", { name: /撤销/ });
       await expect(revert).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       expect(await firstTextLines(revert), `“撤销”按钮的文字行数 @${width}px`).toBe(1);
     }
-    await page.getByRole("row").nth(1).getByRole("button", { name: /撤销/ }).click();
+    await operationItems(page).nth(0).getByRole("button", { name: /撤销/ }).click();
     await page.getByRole("dialog", { name: "撤销此次认领？" }).getByRole("button", { name: "撤销" }).click();
     await expect(page.getByText("已撤销此次认领，修改已还给旧发行")).toBeVisible();
     for (const width of [1024, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/settings/operations");
-      const reason = page.getByRole("cell", { name: "已完成" });
+      const reason = operationItems(page).nth(0).getByText("已完成", { exact: true });
       await expect(reason).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       expect(await firstTextLines(reason), `“已完成”的行数 @${width}px`).toBe(1);
-      expect(await firstTextLines(page.getByRole("cell", { name: "已撤销" })), `“已撤销”的行数 @${width}px`).toBe(1);
-      // 操作列不再被挤窄之后，被挤的是别的列：时间的日期（2026-01-03）不能在中间断开，最多在日期与时间之间换行。
+      expect(await firstTextLines(operationItems(page).nth(1).getByText("已撤销", { exact: true })), `“已撤销”的行数 @${width}px`).toBe(1);
+      // 日期不能在中间断开，最多在日期与时间之间换行。
       for (const row of [1, 2]) {
-        const time = page.getByRole("row").nth(row).getByRole("rowheader");
+        const time = operationItems(page).nth(row - 1).locator("time");
+        await expect(time).toBeVisible();
         expect(await leadingTextLines(time, "2026-01-03".length), `第 ${row} 行日期的行数 @${width}px`).toBe(1);
       }
     }

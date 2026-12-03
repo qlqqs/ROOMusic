@@ -75,6 +75,26 @@ const three = [
 const titles = () => screen.queryAllByRole("rowheader").map((cell) => cell.textContent);
 
 describe("我的评分", () => {
+  it("评分页头显示标题、头像和用户名，播放全部只在曲目栏页头出现", async () => {
+    const { api } = setup(three);
+    api.on("GET", `${ratingsPath}/albums`, () => jsonResponse(200, { items: [], pagination: { page: 1, page_size: 48, total: 0 } }));
+    const user = userEvent.setup();
+    renderApp({ path: "/me/ratings" });
+
+    const heading = await screen.findByRole("heading", { name: "我的评分", level: 1 });
+    const header = heading.closest("header");
+    if (header === null) throw new Error("缺少评分页头");
+    const hero = within(header);
+    expect(hero.getByText("listener", { exact: true })).toBeTruthy();
+    expect(hero.getByText("L", { exact: true }).getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getAllByRole("button", { name: "播放全部" })).toEqual([hero.getByRole("button", { name: "播放全部" })]);
+
+    const tabs = within(screen.getByRole("navigation", { name: "评分分类" }));
+    await user.click(tabs.getByRole("link", { name: "专辑" }));
+    await tabs.findByRole("link", { name: "专辑", current: "page" });
+    expect(screen.queryByRole("button", { name: "播放全部" })).toBeNull();
+  });
+
   it("地址里的筛选与排序：读屏能读出当前筛选，列表按它请求并排序", async () => {
     const { api } = setup(three);
     renderApp({ path: "/me/ratings?min=4&sort=recent" });

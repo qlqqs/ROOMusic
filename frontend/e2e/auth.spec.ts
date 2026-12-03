@@ -103,11 +103,12 @@ test.describe("初始化、登录与退出", () => {
     await expect(heading(page, "登录")).toBeVisible();
   });
 
-  test("启动时服务不可用（503）：整页错误可重试，重试成功后进入登录页", async ({ page, backend }) => {
+  test("启动时服务不可用（503）：状态块显示错误与复制入口，重试成功后进入登录页", async ({ page, backend }) => {
     await backend.start({ failSetupStatusTimes: 1 });
     await page.goto("/");
     await expect(heading(page, "暂时无法使用")).toBeVisible();
     await expect(page.getByRole("alert")).toContainText("服务暂时不可用");
+    await expect(page.getByRole("button", { name: "复制错误编号" })).toBeVisible();
     await page.getByRole("button", { name: "重试" }).click();
     await expect(heading(page, "登录")).toBeVisible();
   });
@@ -118,6 +119,8 @@ test.describe("权限", () => {
     const mock = await backend.start({ signedInAs: "listener" });
     await page.goto("/settings/library");
     await expect(heading(page, "需要管理员权限")).toBeVisible();
+    await expect(page.getByText("此页面仅管理员可用。", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "返回概览" })).toHaveAttribute("href", "/");
     // 艺人信息就绪时也显示艺人入口；普通成员仍没有扫描目录与成员等管理入口。
     await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link")).toHaveText(["概览", "专辑", "艺人", "我喜欢的音乐", "我的收藏", "我的评分", "播放历史", "我的歌单"]);
     expect(mock.callsTo("GET", "/api/v1/library-roots")).toHaveLength(0);
@@ -138,6 +141,8 @@ test.describe("权限", () => {
     await backend.start({ signedInAs: "curator" });
     await page.goto("/nowhere");
     await expect(heading(page, "页面不存在")).toBeVisible();
+    await expect(page.getByText("请检查地址是否正确。", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "返回概览" })).toHaveAttribute("href", "/");
     await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
   });
 });

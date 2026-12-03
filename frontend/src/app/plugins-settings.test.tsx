@@ -5,6 +5,7 @@ import { decodeCurationSource } from "../features/curation/api/decoders";
 import { decodeInstalledPlugin, decodePluginPreview } from "../features/curation/api/plugins";
 import { loadApiSample, sampleBody } from "../test/api-samples";
 import { albumGroup, failure, type ApiResult } from "../test/catalog-data";
+import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { installCurationApi } from "../test/fake-curation";
@@ -27,7 +28,7 @@ const revertAction = `撤销来自 ${name} 的全部自动修改`;
 const viewAction = `查看来自 ${name} 的修改`;
 const deletePath = `${base}/${installed.manifest.id}`;
 const sourcePath = `/api/v1/admin/curation/sources/${encodeURIComponent(source.id)}`;
-const empty = /^还没有安装插件。.*沙箱.*声明的地址/;
+const empty = "还没有安装插件";
 const previewWithKeys = {
   ...preview,
   manifest: {
@@ -128,6 +129,23 @@ async function openDelete(user: ReturnType<typeof userEvent.setup>) {
   return within(await screen.findByRole("dialog", { name: deleteTitle }));
 }
 
+it("加载插件时隐藏上传入口，空列表只在紧凑空状态里显示入口", async () => {
+  const { api } = setup();
+  const pending = deferred<Response>();
+  api.on("GET", base, () => pending.promise);
+  renderApp({ path });
+
+  const card = within(await pluginsCard());
+  expect(await card.findByText("正在加载插件…")).toBeTruthy();
+  expect(card.queryByRole("button", { name: "上传插件" })).toBeNull();
+
+  pending.resolve(jsonResponse(200, { items: [] }));
+  const emptyState = (await card.findByText(empty)).closest("[data-compact]");
+  if (!(emptyState instanceof HTMLElement)) throw new Error("缺少插件空状态");
+  expect(within(emptyState).getByText("数据来源插件可提供曲目搜索、封面、歌词和艺人信息。插件在沙箱中运行，只能访问其声明的地址。")).toBeTruthy();
+  expect(card.getAllByRole("button", { name: "上传插件" })).toEqual([within(emptyState).getByRole("button", { name: "上传插件" })]);
+});
+
 it("预检和安装都显示曲目搜索，纯查歌源默认关闭且可按来源撤销", async () => {
   const { api, user } = setup({ capabilities: trackSearch });
   const requests = mockPreview({ status: 200, body: { ...previewWithKeys, capabilities: trackSearch } });
@@ -135,8 +153,8 @@ it("预检和安装都显示曲目搜索，纯查歌源默认关闭且可按来�
 
   expect(await screen.findByRole("heading", { name: "插件", level: 1 })).toBeTruthy();
   const card = within(await pluginsCard());
-  expect(card.getByRole("button", { name: "上传插件" })).toBeTruthy();
   expect(await card.findByText(empty)).toBeTruthy();
+  expect(card.getByRole("button", { name: "上传插件" })).toBeTruthy();
   expect(card.queryByRole("switch")).toBeNull();
 
   const file = await upload(user, await pluginsCard());

@@ -224,15 +224,16 @@ test.describe("默认版本的记录", () => {
     seedDefault(mock, second.id, 1, 1);
 
     await page.goto("/settings/operations");
-    const table = page.getByRole("table", { name: "操作记录" });
-    await expect(table.getByText("设定默认发行", { exact: true })).toBeVisible();
-    // 改动列很长时，操作者的短名字仍在一行里，不在词中间断开（如“curato / r”）。
+    const list = page.getByRole("list", { name: "操作记录" });
+    await expect(list.getByText("设定默认发行", { exact: true })).toBeVisible();
+    // 改动明细很长时，操作者的短名字仍在一行里，不在词中间断开（如“curato / r”）。
     await page.setViewportSize({ width: 1440, height: 900 });
-    const actor = table.getByRole("cell", { name: "curator", exact: true }).first();
+    const actor = list.getByText("curator", { exact: true }).first();
+    await expect(actor).toBeVisible();
     const lineHeight = await actor.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight));
-    expect((await actor.locator("span").boundingBox())?.height ?? 0, "操作者占一行").toBeLessThan(lineHeight * 1.5);
-    // 默认版本（标题很长的版本 2）是专辑的代表版本，专辑列链接的文字就是它的标题。
-    await expect(table.getByRole("link", { name: LONG_TITLE.slice(0, 20) }).first()).toBeVisible();
+    expect((await actor.boundingBox())?.height ?? 0, "操作者占一行").toBeLessThan(lineHeight * 1.5);
+    // 默认版本（标题很长的版本 2）是专辑的代表版本，对象链接的文字就是它的标题。
+    await expect(list.getByRole("link", { name: LONG_TITLE.slice(0, 20) }).first()).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready);

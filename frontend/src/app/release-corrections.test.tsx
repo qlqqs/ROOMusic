@@ -68,6 +68,7 @@ describe("编辑发行信息：入口与读取", () => {
     const title = field(dialog, "标题");
     await within(dialog).findByRole("group", { name: prefixed("标题") });
     expect(title.getByText("合成自动标题")).toBeTruthy();
+    expect(title.getByText("扫描值 Album A")).toBeTruthy();
     expect(title.getByText(/自动补全 · fixture-catalog/)).toBeTruthy();
     expect(title.getByRole("radio", { name: "使用自动补全的值" })).toBeTruthy();
     expect(title.queryByRole("button", { name: /确认扫描值/ })).toBeNull();
@@ -91,24 +92,20 @@ describe("编辑发行信息：入口与读取", () => {
     const dialog = await openEditor(user);
     await within(dialog).findByRole("group", { name: prefixed("标题") });
     expect(api.requestsTo("GET", correctionsPath)).toHaveLength(1);
-    expect(within(dialog).getAllByRole("group").map((group) => group.querySelector("legend")?.textContent)).toEqual([
-      "标题",
-      "专辑名（显示名）",
-      "专辑艺人",
-      "年份",
-      "发行日期",
-      "首发日期",
-      "地区",
-      "流派",
-      "厂牌",
-      "编号",
-      "版本说明",
-      "条码",
-      "专辑类型",
-      "介质类型",
-      "来源类型",
-    ]);
-    expect(field(dialog, "标题").getByText("Sample Symphonies")).toBeTruthy();
+    const sections = [
+      { title: "名称与艺人", fields: ["标题", "专辑名（显示名）", "专辑艺人"] },
+      { title: "日期与地区", fields: ["年份", "发行日期", "首发日期", "地区"] },
+      { title: "厂牌与编号", fields: ["厂牌", "编号", "版本说明", "条码"] },
+      { title: "分类", fields: ["流派", "专辑类型", "介质类型", "来源类型"] },
+    ];
+    expect(within(dialog).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(sections.map(({ title }) => title));
+    for (const { title, fields } of sections) {
+      const section = within(within(dialog).getByRole("region", { name: title }));
+      expect(section.getAllByRole("group")).toEqual(fields.map((name) => section.getByRole("group", { name })));
+    }
+    expect(within(dialog).getByText("没有改的字段继续跟随扫描结果。")).toBeTruthy();
+    expect(field(dialog, "标题").getByText("Sample Symphonies").getAttribute("title")).toBe("Sample Symphonies");
+    expect(field(dialog, "专辑名").getByText("按原名得出")).toBeTruthy();
     expect(field(dialog, "年份").getByText("1998")).toBeTruthy();
     // 标题与专辑艺人不能留空；其余字段三选一。
     expect(field(dialog, "标题").getAllByRole("radio").map((radio) => radio.parentElement?.textContent)).toEqual(["使用扫描值", "自定义"]);

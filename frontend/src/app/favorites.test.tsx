@@ -113,6 +113,18 @@ describe("收藏曲目旧地址迁移", () => {
 });
 
 describe("收藏页的保留行与服务端列表", () => {
+  it("我的收藏页头显示标题、头像和用户名，没有播放全部入口", async () => {
+    setup();
+    renderApp({ path: "/me/favorites" });
+
+    const heading = await screen.findByRole("heading", { name: "我的收藏", level: 1 });
+    const header = heading.closest("header");
+    if (header === null) throw new Error("缺少收藏页头");
+    expect(within(header).getByText("listener", { exact: true })).toBeTruthy();
+    expect(within(header).getByText("L", { exact: true }).getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("button", { name: "播放全部" })).toBeNull();
+  });
+
   it("右键曲目行在指针处打开播放菜单，右键行内链接保留浏览器菜单", async () => {
     setup();
     renderApp({ path: "/me/liked" });

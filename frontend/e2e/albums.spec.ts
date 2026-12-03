@@ -182,21 +182,24 @@ test.describe("专辑列表", () => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.groups = [];
     await page.goto("/albums");
-    await expect(page.getByText(/曲库中还没有专辑。添加音乐目录并扫描后，专辑会出现在这里。/)).toBeVisible();
-    await page.getByRole("link", { name: "前往曲库" }).click();
+    await expect(page.getByText("曲库中还没有专辑", { exact: true })).toBeVisible();
+    await expect(page.getByText("添加音乐目录并扫描后，专辑会显示在这里。", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "添加音乐目录" }).click();
     await expect(heading(page, "曲库")).toBeVisible();
 
     const memberPage = await page.context().newPage();
     mock.session = "listener";
     await memberPage.goto("/albums");
-    await expect(memberPage.getByText("曲库中还没有专辑。", { exact: true })).toBeVisible();
-    await expect(memberPage.getByRole("link", { name: "前往曲库" })).toHaveCount(0);
+    await expect(memberPage.getByText("曲库中还没有专辑", { exact: true })).toBeVisible();
+    await expect(memberPage.getByText("管理员添加音乐并扫描后，专辑会显示在这里。", { exact: true })).toBeVisible();
+    await expect(memberPage.getByRole("link", { name: "添加音乐目录" })).toHaveCount(0);
   });
 
   test("没有符合条件的专辑：说明并可以一键清除", async ({ page, backend }) => {
     await backend.start({ signedInAs: "curator" });
     await page.goto("/albums?q=%E4%B8%8D%E5%AD%98%E5%9C%A8");
-    await expect(page.getByText(/没有符合条件的专辑。/)).toBeVisible();
+    await expect(page.getByText("没有符合条件的专辑", { exact: true })).toBeVisible();
+    await expect(page.getByText("换个关键词，或清除筛选查看全部专辑。", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "清除筛选" }).click();
     await expect(page).toHaveURL(/\/albums$/);
     await expect(cards(page)).toHaveCount(12);
@@ -383,6 +386,7 @@ test.describe("专辑详情", () => {
 
     await page.goto("/albums/00000000-0000-4000-8000-0000000000aa");
     await expect(heading(page, "专辑不存在")).toBeVisible();
+    await expect(page.getByText("该专辑可能已被移除，或地址不正确。", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "返回专辑列表" }).click();
     await expect(page).toHaveURL(/\/albums$/);
     await expect(heading(page, "专辑")).toBeVisible();

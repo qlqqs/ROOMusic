@@ -19,6 +19,15 @@ describe("EmptyState", () => {
   it("没有入口时不渲染入口的位置", () => {
     const { container } = render(<EmptyState icon={<svg />} title="空">说明</EmptyState>);
     expect(screen.queryByRole("button")).toBeNull();
-    expect(container.firstElementChild?.children).toHaveLength(3);
+    expect(container.firstElementChild?.children).toHaveLength(2);
+    expect(container.firstElementChild?.hasAttribute("data-compact")).toBe(false);
+  });
+
+  it("紧凑档可以省略说明，并保留入口", () => {
+    render(<EmptyState compact icon={<svg />} title="还没有设备" action={<button type="button">手动添加</button>} />);
+    const empty = screen.getByText("还没有设备").closest("[data-compact]");
+    expect(empty?.textContent).toBe("还没有设备手动添加");
+    expect(screen.getByText("还没有设备").parentElement?.children).toHaveLength(1);
+    expect(empty?.contains(screen.getByRole("button", { name: "手动添加" }))).toBe(true);
   });
 });

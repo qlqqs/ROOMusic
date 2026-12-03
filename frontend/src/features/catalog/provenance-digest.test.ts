@@ -32,6 +32,25 @@ describe("归纳取值来历", () => {
     expect(digest.filled).toEqual([]);
   });
 
+  it("一致项逐个列出专辑字段，曲目按字段合并并且只计入一致的曲目", () => {
+    const { consistent, consistentItems } = digestProvenance([
+      compared("title", "Album", "Album"),
+      compared("album_artist", "Quartet", "Quartet"),
+      compared("title", "Prelude", "Prelude", "track-1"),
+      compared("title", "Fugue", "Fugue", "track-2"),
+      compared("title", "Finale", "Finale (Live)", "track-3"),
+      compared("artist", "Quartet", "Quartet", "track-3"),
+    ]);
+
+    expect(consistent).toBe(5);
+    expect(consistentItems).toEqual([
+      expect.objectContaining({ field: "title", target: "release", count: 1 }),
+      expect.objectContaining({ field: "album_artist", target: "release", count: 1 }),
+      expect.objectContaining({ field: "title", target: "track", count: 2 }),
+      expect.objectContaining({ field: "artist", target: "track", count: 1 }),
+    ]);
+  });
+
   it.each(["manual", "model"] as const)("%s 改过的字段即使没有外部值也列出", (layer) => {
     const digest = digestProvenance([{
       field: "title", layer, value: "Edited Title",

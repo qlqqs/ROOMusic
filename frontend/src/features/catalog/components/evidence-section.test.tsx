@@ -45,3 +45,23 @@ it("没有 provenance 时在展开后说明这个版本没有记录取值", asyn
   expect(screen.getByText("此发行没有记录取值。")).toBeTruthy();
   expect(screen.queryByRole("list")).toBeNull();
 });
+
+it("一致项默认收起，展开后列出字段与一致的曲目数", async () => {
+  const provenance: FieldProvenanceDTO[] = [
+    { field: "album_artist", layer: "scan", value: "Quartet", overridden: [{ layer: "external", source: "musicbrainz", value: "Quartet", valid: true }] },
+    ...["track-1", "track-2"].map((track_id): FieldProvenanceDTO => ({ field: "duration_ms", track_id, layer: "scan", value: 180_000, overridden: [] })),
+  ];
+  render(<EvidenceSection release={{ ...release, provenance }} isAdmin={false} />);
+  await open();
+
+  const summary = screen.getByText("3 项一致", { selector: "summary" });
+  const details = summary.closest("details");
+  if (details === null) throw new Error("缺少一致项的折叠区域");
+  expect(details.open).toBe(false);
+  await userEvent.click(summary);
+  expect(details.open).toBe(true);
+  const list = within(screen.getByRole("list", { name: "各来源一致的字段" }));
+  const [albumField, trackField] = list.getAllByRole("listitem");
+  expect(albumField?.textContent).toBe("专辑艺人");
+  expect(trackField?.textContent).toBe("时长2 首");
+});

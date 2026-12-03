@@ -27,17 +27,27 @@ const otherOrders: SourceOrderDTO[] = [
   { capability: "artist_image", version: 0, sources: [] },
 ];
 
-function setup() {
+function setup(items = [...otherOrders, lyrics]) {
   const api = installFakeApi();
   installFakeSession(api, { current: "curator" });
   installOverviewApi(api);
-  api.on("GET", base, () => jsonResponse(200, { items: [...otherOrders, lyrics] }));
+  api.on("GET", base, () => jsonResponse(200, { items }));
   api.on("GET", "/api/v1/admin/plugins", () => jsonResponse(200, { items: [] }));
   renderApp({ path: "/settings/library?tab=sources" });
   return { api, user: userEvent.setup() };
 }
 
 const lyricsList = () => screen.findByRole("list", { name: "歌词的来源顺序" });
+
+it("每类最多一个来源时显示紧凑空状态与说明", async () => {
+  setup([{ ...lyrics, sources: [lrclib] }]);
+
+  const section = within(await screen.findByRole("region", { name: "来源顺序" }));
+  const empty = (await section.findByText("每类信息目前只有一个来源")).closest("[data-compact]");
+  if (!(empty instanceof HTMLElement)) throw new Error("缺少来源顺序空状态");
+  expect(within(empty).getByText("安装更多数据来源插件后，可以在这里调整先后。")).toBeTruthy();
+  expect(section.queryByRole("list")).toBeNull();
+});
 
 function firstRow(list: HTMLElement) {
   const [row] = within(list).getAllByRole("listitem");

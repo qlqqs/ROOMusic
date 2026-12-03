@@ -305,8 +305,8 @@ describe("操作记录里的认领", () => {
       }),
     );
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table");
-    const rows = within(table).getAllByRole("row").slice(1);
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    const rows = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain("撤销认领");
     expect(rows[0]?.textContent).toContain("将迁移的修改还给《Alpha Suites (corrected)》（已不可见）");
@@ -339,7 +339,8 @@ describe("操作记录里的认领", () => {
       }),
     );
     renderApp({ path: "/settings/operations" });
-    const row = (await screen.findAllByRole("row"))[1];
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    const [row] = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
     expect(row?.textContent).toContain("之后已有修改");
     expect(row?.textContent).not.toContain("专辑已不可见");
     expect(row?.textContent).toContain("从《Old》（已不可见）认领：未迁移任何修改");

@@ -36,11 +36,14 @@ for (const width of [390, 1440]) {
     await expect(shared).toBeChecked();
     await enabled.click();
     await expect(enabled).toBeChecked();
-    await expect(page.getByText(/还没有找到设备/)).toBeVisible();
+    const devices = page.getByRole("region", { name: "设备", exact: true });
+    const empty = devices.locator("[data-compact]").filter({ has: page.getByText("还没有找到设备", { exact: true }) });
+    await expect(empty.getByText("请确认设备和服务器在同一个局域网中，也可以手动添加。")).toBeVisible();
     await shared.click();
     await expect(shared).not.toBeChecked();
 
-    await page.getByRole("button", { name: "手动添加" }).click();
+    await expect(devices.getByRole("button", { name: "手动添加" })).toHaveCount(1);
+    await empty.getByRole("button", { name: "手动添加" }).click();
     const add = page.getByRole("dialog", { name: "手动添加设备" });
     await expectPanelFits(add);
     await add.getByRole("textbox", { name: "设备地址" }).fill(rendererIp);

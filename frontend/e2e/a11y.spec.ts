@@ -178,7 +178,8 @@ const states: State[] = [
     options: { signedInAs: "curator" },
     reach: async (page) => {
       await page.goto("/albums?q=nothing");
-      await expect(page.getByText(/没有符合条件的专辑。/)).toBeVisible();
+      await expect(page.getByText("没有符合条件的专辑", { exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "清除筛选" })).toBeVisible();
     },
   },
   {
@@ -197,7 +198,8 @@ const states: State[] = [
     reach: async (page, mock) => {
       mock.groups = [];
       await page.goto("/albums");
-      await expect(page.getByText(/曲库中还没有专辑。添加音乐目录/)).toBeVisible();
+      await expect(page.getByText("曲库中还没有专辑", { exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "添加音乐目录" })).toBeVisible();
     },
   },
   {
@@ -206,8 +208,9 @@ const states: State[] = [
     reach: async (page, mock) => {
       mock.groups = [];
       await page.goto("/albums");
-      await expect(page.getByText("曲库中还没有专辑。", { exact: true })).toBeVisible();
-      await expect(page.getByText(/请等待管理员添加音乐目录/)).toHaveCount(0);
+      await expect(page.getByText("曲库中还没有专辑", { exact: true })).toBeVisible();
+      await expect(page.getByText("管理员添加音乐并扫描后，专辑会显示在这里。", { exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "添加音乐目录" })).toHaveCount(0);
     },
   },
   {

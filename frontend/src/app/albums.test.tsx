@@ -310,7 +310,8 @@ describe("专辑列表：即时筛选", () => {
     const { history } = renderApp({ path: "/albums" });
     await waitFor(() => expect(albumLinks()).toHaveLength(48));
     await userEvent.type(searchBox(), "不存在的专辑{Enter}");
-    expect(await screen.findByText(/没有符合条件的专辑。/)).toBeTruthy();
+    expect(await screen.findByText("没有符合条件的专辑")).toBeTruthy();
+    expect(screen.getByText("换个关键词，或清除筛选查看全部专辑。")).toBeTruthy();
     expect(screen.getByText("找到 0 张专辑")).toBeTruthy();
     expect(screen.queryByText(/还没有专辑/)).toBeNull();
     expect(screen.queryByRole("navigation", { name: "专辑分页" })).toBeNull();
@@ -358,7 +359,7 @@ describe("专辑列表：只看需要关注", () => {
   it("需要关注的标签不把它说成错误；没有需要关注的专辑时给出说明", async () => {
     setup({ groups: albumGroups(3) });
     renderApp({ path: "/albums?attention=required" });
-    expect(await screen.findByText(/没有符合条件的专辑。/)).toBeTruthy();
+    expect(await screen.findByText("没有符合条件的专辑")).toBeTruthy();
   });
 });
 
@@ -449,7 +450,7 @@ describe("专辑列表：分页与地址", () => {
   it("没有专辑时带了页码：回到第 1 页的空库说明，地址里不再有参数", async () => {
     setup({ groups: [] });
     const { history } = renderApp({ path: "/albums?page=3" });
-    expect(await screen.findByText(/曲库中还没有专辑/)).toBeTruthy();
+    expect(await screen.findByText("曲库中还没有专辑")).toBeTruthy();
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(history.length).toBe(1);
   });
@@ -524,16 +525,18 @@ describe("专辑列表：空库与失败", () => {
   it("资料库没有专辑：管理员提示去曲库，并给出链接", async () => {
     setup({ groups: [] });
     renderApp({ path: "/albums" });
-    expect(await screen.findByText(/曲库中还没有专辑。添加音乐目录并扫描后，专辑会出现在这里。/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "前往曲库" }).getAttribute("href")).toBe("/settings/library");
+    expect(await screen.findByText("曲库中还没有专辑")).toBeTruthy();
+    expect(screen.getByText("添加音乐目录并扫描后，专辑会显示在这里。")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "添加音乐目录" }).getAttribute("href")).toBe("/settings/library");
     expect(screen.getByText("共 0 张专辑")).toBeTruthy();
   });
 
   it("资料库没有专辑：普通用户只显示空库提示，没有管理入口", async () => {
     setup({ role: "user", groups: [] });
     renderApp({ path: "/albums" });
-    expect(await screen.findByText("曲库中还没有专辑。")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "前往曲库" })).toBeNull();
+    expect(await screen.findByText("曲库中还没有专辑")).toBeTruthy();
+    expect(screen.getByText("管理员添加音乐并扫描后，专辑会显示在这里。")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "添加音乐目录" })).toBeNull();
   });
 
   it("读取失败（503）：显示错误（不显示请求 ID）与重试，重试成功后显示专辑", async () => {

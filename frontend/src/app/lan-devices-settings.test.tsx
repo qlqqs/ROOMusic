@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { decodeLanDevice, decodeLanDevices, type LanDeviceDTO } from "../features/lan-devices/api/decoders";
 import { decode as d } from "../shared/api";
 import { sampleBody } from "../test/api-samples";
+import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession } from "../test/fake-api";
 import { installMembersApi } from "../test/fake-members";
 import { jsonResponse, sampleResponse } from "../test/http";
@@ -39,6 +40,25 @@ function renderSettings() {
 }
 
 describe("设置 › 局域网设备", () => {
+  it("启用后加载列表时隐藏手动添加，空列表只在紧凑空状态里显示入口", async () => {
+    const { api } = setup({ enabled: true });
+    const pending = deferred<Response>();
+    api.on("GET", devicesPath, () => pending.promise);
+    renderSettings();
+
+    const devices = within(await screen.findByRole("region", { name: "设备" }));
+    expect(await devices.findByText("正在加载设备…")).toBeTruthy();
+    expect(devices.queryByRole("button", { name: "手动添加" })).toBeNull();
+
+    pending.resolve(jsonResponse(200, { items: [] }));
+    const empty = (await devices.findByText("还没有找到设备")).closest("[data-compact]");
+    if (!(empty instanceof HTMLElement)) throw new Error("缺少设备空状态");
+    expect(within(empty).getByText("请确认设备和服务器在同一个局域网中，也可以手动添加。")).toBeTruthy();
+    const add = within(empty).getByRole<HTMLButtonElement>("button", { name: "手动添加" });
+    expect(add.disabled).toBe(false);
+    expect(devices.getAllByRole("button", { name: "手动添加" })).toEqual([add]);
+  });
+
   it("读取默认开关并分别保存，空设备提示跟随启用状态", async () => {
     const user = userEvent.setup();
     const { api } = setup();
@@ -46,8 +66,10 @@ describe("设置 › 局域网设备", () => {
     const enabled = await useLan();
     expect(enabled.checked).toBe(false);
     expect(shared().checked).toBe(true);
-    expect(await screen.findByText("启用“使用局域网中的播放设备”后开始查找。")).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "手动添加" }).disabled).toBe(true);
+    const empty = (await screen.findByText("启用“使用局域网中的播放设备”后开始查找。")).closest("[data-compact]");
+    if (!(empty instanceof HTMLElement)) throw new Error("缺少设备空状态");
+    expect(within(empty).queryByRole("button", { name: "手动添加" })).toBeNull();
+    expect(within(await screen.findByRole("region", { name: "设备" })).getByRole<HTMLButtonElement>("button", { name: "手动添加" }).disabled).toBe(true);
 
     await user.click(enabled);
     expect(await screen.findByText(/还没有找到设备/)).toBeTruthy();

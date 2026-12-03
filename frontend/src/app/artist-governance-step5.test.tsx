@@ -500,20 +500,19 @@ describe("候选和操作记录", () => {
     const page = decodeOperationPage(sampleBody("operations/artists"));
     context.api.on("GET", "/api/v1/operations", () => jsonResponse(200, page));
     renderApp({ path: `/settings/operations?artist=${primary}` });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    expect(within(table).getByRole("columnheader", { name: "对象" })).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "操作记录" });
     expect(await screen.findByRole("heading", { name: "此艺人的记录" })).toBeTruthy();
     expect(new URL(context.api.requestsTo("GET", "/api/v1/operations")[0]?.path ?? "", "http://localhost").searchParams.get("artist_id")).toBe(primary);
     for (const item of page.items) {
       if (item.artist === null) continue;
-      expect(within(table).getAllByRole("link", { name: item.artist.name }).some((link) => link.getAttribute("href") === `/artists/${item.artist?.id}`)).toBe(true);
+      expect(within(list).getAllByRole("link", { name: item.artist.name }).some((link) => link.getAttribute("href") === `/artists/${item.artist?.id}`)).toBe(true);
     }
-    expect(within(table).getAllByText("拆分艺人").length).toBeGreaterThan(0);
-    expect(within(table).getAllByText("合并艺人").length).toBeGreaterThan(0);
-    expect(within(table).getAllByText("修改艺人主名").length).toBeGreaterThan(0);
+    expect(within(list).getAllByText("拆分艺人").length).toBeGreaterThan(0);
+    expect(within(list).getAllByText("合并艺人").length).toBeGreaterThan(0);
+    expect(within(list).getAllByText("修改艺人主名").length).toBeGreaterThan(0);
     // M7 G：样本里的合并、改名后面都有更晚的操作，所以不能撤销、写“之后又有修改”；拆分写“需要时可以再合并”。不会落入专辑的默认文案。
-    expect(within(table).queryByText("专辑已不可见")).toBeNull();
-    for (const item of page.items) if (!item.revertible && item.type === "artist_split") expect(within(table).getAllByText("需要时可以重新合并").length).toBeGreaterThan(0);
+    expect(within(list).queryByText("专辑已不可见")).toBeNull();
+    for (const item of page.items) if (!item.revertible && item.type === "artist_split") expect(within(list).getAllByText("需要时可以重新合并").length).toBeGreaterThan(0);
   });
 });
 
@@ -524,8 +523,8 @@ describe("艺人操作的撤销（M7 G）", () => {
     context.api.on("GET", "/api/v1/operations", () => jsonResponse(200, page));
     context.api.on("POST", /^\/api\/v1\/operations\/[^/]+\/revert$/, () => jsonResponse(200, sampleBody("operations/artist-merge-reverted")));
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    await userEvent.click(within(table).getByRole("button", { name: /撤销/ }));
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    await userEvent.click(within(list).getByRole("button", { name: /撤销/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "撤销此次艺人合并？" }));
     expect(dialog.getByText("“Teresa Teng”从“邓丽君”中拆分出来")).toBeTruthy();
     await userEvent.click(dialog.getByRole("button", { name: "撤销" }));
@@ -618,10 +617,10 @@ describe("艺人治理：边界补充", () => {
     ];
     context.api.on("GET", "/api/v1/operations", () => jsonResponse(200, { items, pagination: { page: 1, page_size: 50, total: 2 } }));
     renderApp({ path: "/settings/operations" });
-    const table = within(await screen.findByRole("table", { name: "操作记录" }));
-    expect(table.getByText("已不可见的艺人")).toBeTruthy();
-    expect(table.queryByRole("link", { name: "已不可见的艺人" })).toBeNull();
-    expect(table.getByRole("link", { name: "已经合并的艺人" }).getAttribute("href")).toBe(`/artists/${artistTestId(2003)}`);
+    const list = within(await screen.findByRole("list", { name: "操作记录" }));
+    expect(list.getByText("已不可见的艺人")).toBeTruthy();
+    expect(list.queryByRole("link", { name: "已不可见的艺人" })).toBeNull();
+    expect(list.getByRole("link", { name: "已经合并的艺人" }).getAttribute("href")).toBe(`/artists/${artistTestId(2003)}`);
   });
 });
 

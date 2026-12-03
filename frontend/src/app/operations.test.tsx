@@ -51,8 +51,9 @@ function revertFirst(governance: GovernanceData, operationIndex: number) {
 }
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
-/** “修改记录”折叠面板的标题行（展开后表格的 caption 也叫这个名字，所以限定在 summary 里）。 */
+/** “修改记录”折叠面板的标题行。 */
 const historySummary = () => screen.getByText("修改记录", { selector: "summary span" });
+const operationItems = (list: HTMLElement) => within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
 const revertPath = (operationId: string) => `/api/v1/operations/${operationId}/revert`;
 
 /** 种子：A 改标题（op0）、A 归入 B（op1）、撤销 op1（op2）；C 改流派（op3，现在唯一可以撤销的）。 */
@@ -85,11 +86,12 @@ describe("操作记录页：入口与权限", () => {
 });
 
 describe("操作记录页：列表", () => {
-  it("没有记录时说明记录什么时候出现，没有表格与分页", async () => {
+  it("没有记录时说明记录什么时候出现，没有记录列表与分页", async () => {
     setup();
     renderApp({ path: "/settings/operations" });
-    expect(await screen.findByText("还没有操作记录。")).toBeTruthy();
-    expect(screen.queryByRole("table")).toBeNull();
+    expect(await screen.findByText("还没有操作记录")).toBeTruthy();
+    expect(screen.getByText("修改发行信息、调整归组或自动整理后，记录会显示在这里。")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "操作记录" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "操作记录分页" })).toBeNull();
   });
 
@@ -97,14 +99,16 @@ describe("操作记录页：列表", () => {
     const { governance } = setup();
     seedMixed(governance);
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    const rows = within(table).getAllByRole("row").slice(1);
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    const rows = operationItems(list);
     expect(rows).toHaveLength(4);
 
     // 最新的在前：C 的流派修改（可撤销）、撤销记录、已撤销的归组、A 的标题修改（之后又有修改）。
-    const [genre, revert, joined, title] = rows as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    const [genre, revert, joined, title] = rows;
+    if (genre === undefined || revert === undefined || joined === undefined || title === undefined) throw new Error("缺少操作记录");
     expect(within(genre).getByText("修改发行信息")).toBeTruthy();
     expect(within(genre).getByText("curator")).toBeTruthy();
+    expect(within(genre).getByText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/, { selector: "time" }).getAttribute("datetime")).toBe(governance.operations[3]?.createdAt);
     expect(within(genre).getByRole("link", { name: "Gamma Sonatas" }).getAttribute("href")).toBe(`/albums/${albumC().id}?release=${releaseOf(albumC())}`);
     expect(within(genre).getByText(/^流派：/)).toBeTruthy();
     expect(within(genre).getByRole("button", { name: /^撤销/ })).toBeTruthy();
@@ -117,12 +121,12 @@ describe("操作记录页：列表", () => {
     expect(within(title).getByText("标题：Sample Symphonies → Sample Symphonies (corrected)")).toBeTruthy();
     expect(within(title).getByText("之后已有修改")).toBeTruthy();
 
-    // 整张表只有一个“撤销”按钮，它的可访问名称带上时间与类型，读屏的按钮列表里能分辨。
+    // 整个列表只有一个“撤销”按钮，它的可访问名称带上时间与类型，读屏的按钮列表里能分辨。
     expect(screen.getAllByRole("button", { name: /^撤销/ })).toHaveLength(1);
     expect(within(genre).getByRole("button", { name: /^撤销（\d{4}-\d{2}-\d{2} \d{2}:\d{2} 的修改发行信息）$/ })).toBeTruthy();
   });
 
-  it("经管家或 MCP 做的操作在操作者下面标出来源；页面上的操作没有标签（M6 C6）", async () => {
+  it("经管家或 MCP 做的操作在操作者旁标出来源；页面上的操作没有标签（M6 C6）", async () => {
     const { governance } = setup();
     seedMixed(governance);
     const [title, joined, revert, genre] = governance.operations;
@@ -131,8 +135,9 @@ describe("操作记录页：列表", () => {
     joined.origin = { source: "chat", plan_id: null, mode: "operator" };
     title.origin = { source: "mcp" };
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    const [genreRow, revertRow, joinedRow, titleRow] = within(table).getAllByRole("row").slice(1) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    const [genreRow, revertRow, joinedRow, titleRow] = operationItems(list);
+    if (genreRow === undefined || revertRow === undefined || joinedRow === undefined || titleRow === undefined) throw new Error("缺少操作记录");
     expect(within(genreRow).getByText("管家（确认）")).toBeTruthy();
     expect(within(joinedRow).getByText("管家（直接执行）")).toBeTruthy();
     expect(within(titleRow).getByText("MCP")).toBeTruthy();
@@ -149,8 +154,9 @@ describe("操作记录页：列表", () => {
     genre.origin = { source: "chat", plan_id: plan, mode: "steward", review_id: review, review_decision: "approved" };
     joined.origin = { source: "chat", plan_id: plan, mode: "steward", review_id: review, review_decision: "needs_human_confirmation" };
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    const [genreRow, , joinedRow] = within(table).getAllByRole("row").slice(1) as [HTMLElement, HTMLElement, HTMLElement];
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    const [genreRow, , joinedRow] = operationItems(list);
+    if (genreRow === undefined || joinedRow === undefined) throw new Error("缺少操作记录");
     expect(within(genreRow).getByText("管家（审查通过）")).toBeTruthy();
     expect(within(joinedRow).getByText("管家（确认）")).toBeTruthy();
   });
@@ -160,8 +166,8 @@ describe("操作记录页：列表", () => {
     for (let revision = 1; revision <= 25; revision += 1) correct(governance, releaseOf(albumC()), revision, "label", `Label ${revision}`);
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    expect(within(table).getAllByRole("row")).toHaveLength(21);
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    expect(operationItems(list)).toHaveLength(20);
     expect(screen.getByText("共 25 条记录")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/operations")[0]?.path).toContain("page=1&page_size=20");
 
@@ -169,7 +175,7 @@ describe("操作记录页：列表", () => {
     expect(within(pagination).getByText("第 1 / 2 页")).toBeTruthy();
     await user.click(within(pagination).getByRole("link", { name: "下一页" }));
     await waitFor(() => expect(history.location.search).toBe("?page=2"));
-    await waitFor(() => expect(within(screen.getByRole("table", { name: "操作记录" })).getAllByRole("row")).toHaveLength(6));
+    await waitFor(() => expect(operationItems(screen.getByRole("list", { name: "操作记录" }))).toHaveLength(5));
     expect(within(screen.getByRole("navigation", { name: "操作记录分页" })).getByText("第 2 / 2 页")).toBeTruthy();
   });
 
@@ -178,7 +184,7 @@ describe("操作记录页：列表", () => {
     for (let revision = 1; revision <= 25; revision += 1) correct(governance, releaseOf(albumC()), revision, "label", `Label ${revision}`);
     const { history } = renderApp({ path: "/settings/operations?page=9" });
     await waitFor(() => expect(history.location.search).toBe("?page=2"));
-    expect(await screen.findByRole("table", { name: "操作记录" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "操作记录" })).toBeTruthy();
     expect(within(screen.getByRole("navigation", { name: "操作记录分页" })).getByText("第 2 / 2 页")).toBeTruthy();
   });
 
@@ -188,14 +194,14 @@ describe("操作记录页：列表", () => {
     const user = userEvent.setup();
     const { history } = renderApp({ path: `/settings/operations?release=${releaseOf(albumC())}` });
     expect(await screen.findByText("只显示《Gamma Sonatas》的记录。")).toBeTruthy();
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    expect(operationItems(list)).toHaveLength(1);
     expect(api.requestsTo("GET", "/api/v1/operations")[0]?.path).toContain(`release_id=${releaseOf(albumC())}`);
     expect(screen.getByRole("heading", { level: 2, name: "此发行的记录" })).toBeTruthy();
 
     await user.click(screen.getByRole("link", { name: "查看全部记录" }));
     await waitFor(() => expect(history.location.search).toBe(""));
-    await waitFor(() => expect(within(screen.getByRole("table", { name: "操作记录" })).getAllByRole("row")).toHaveLength(5));
+    await waitFor(() => expect(operationItems(screen.getByRole("list", { name: "操作记录" }))).toHaveLength(4));
     expect(screen.queryByText(/^只显示/)).toBeNull();
   });
 
@@ -203,11 +209,12 @@ describe("操作记录页：列表", () => {
     const { api, governance } = setup();
     correct(governance, releaseOf(albumC()), 1, "genre", "Sonata");
     const first = renderApp({ path: `/settings/operations?release=${releaseOf(albumA())}` });
-    expect(await screen.findByText("此发行还没有操作记录。")).toBeTruthy();
+    expect(await screen.findByText("此发行还没有操作记录")).toBeTruthy();
+    expect(screen.queryByText("修改发行信息、调整归组或自动整理后，记录会显示在这里。")).toBeNull();
     first.view.unmount();
 
     renderApp({ path: "/settings/operations?release=not-a-uuid" });
-    expect(await screen.findByRole("table", { name: "操作记录" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "操作记录" })).toBeTruthy();
     expect(screen.queryByText(/^只显示/)).toBeNull();
     const last = api.requestsTo("GET", "/api/v1/operations").at(-1);
     expect(last?.path).not.toContain("release_id");
@@ -221,11 +228,11 @@ describe("操作记录页：列表", () => {
     catalog.groupDetails.delete(albumC().id);
     catalog.releases.delete(releaseOf(albumC()));
     renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    expect(within(table).getByText("专辑已不存在")).toBeTruthy();
-    expect(within(table).queryByRole("link")).toBeNull();
-    expect(within(table).queryByRole("button", { name: /^撤销/ })).toBeNull();
-    expect(within(table).getByText("专辑已不可见")).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    expect(within(list).getByText("专辑已不存在")).toBeTruthy();
+    expect(within(list).queryByRole("link")).toBeNull();
+    expect(within(list).queryByRole("button", { name: /^撤销/ })).toBeNull();
+    expect(within(list).getByText("专辑已不可见")).toBeTruthy();
   });
 
   it("读取失败时有错误（不显示请求 ID）与重试；重试成功后显示记录", async () => {
@@ -242,14 +249,14 @@ describe("操作记录页：列表", () => {
       return jsonResponse(result.status, result.body);
     });
     await user.click(screen.getByRole("button", { name: "重试" }));
-    expect(await screen.findByRole("table", { name: "操作记录" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "操作记录" })).toBeTruthy();
   });
 });
 
 describe("操作记录页：撤销", () => {
   const openRevert = async (user: ReturnType<typeof userEvent.setup>) => {
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    await user.click(within(table).getByRole("button", { name: /^撤销/ }));
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    await user.click(within(list).getByRole("button", { name: /^撤销/ }));
     return screen.findByRole("dialog", { name: "撤销此次修改？" });
   };
 
@@ -273,16 +280,16 @@ describe("操作记录页：撤销", () => {
     expect(request?.body).toBeUndefined();
 
     expect(await screen.findByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeTruthy();
-    // 刷新之后：多了一条“撤销修改”，原来那条变成“已撤销”，整张表没有可撤销的记录了。
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(6));
-    expect(within(table).getByText("撤销修改")).toBeTruthy();
-    expect(within(table).getAllByText("已撤销")).toHaveLength(2);
-    expect(within(table).queryByRole("button", { name: /^撤销/ })).toBeNull();
+    // 刷新之后：多了一条“撤销修改”，原来那条变成“已撤销”，整个列表没有可撤销的记录了。
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    await waitFor(() => expect(operationItems(list)).toHaveLength(5));
+    expect(within(list).getByText("撤销修改")).toBeTruthy();
+    expect(within(list).getAllByText("已撤销")).toHaveLength(2);
+    expect(within(list).queryByRole("button", { name: /^撤销/ })).toBeNull();
     // 成功提示里没有“撤销”（已完成）。
     const notice = screen.getByText("已撤销此次修改，相关字段已恢复为修改前的状态").closest<HTMLElement>('[role="status"]');
-    expect(notice).not.toBeNull();
-    expect(within(notice as HTMLElement).queryByRole("button", { name: "撤销" })).toBeNull();
+    if (notice === null) throw new Error("缺少撤销成功提示");
+    expect(within(notice).queryByRole("button", { name: "撤销" })).toBeNull();
   });
 
   it("撤销成功后触发它的按钮已经消失：焦点带到区块标题，不掉回页面顶部", async () => {
@@ -304,7 +311,7 @@ describe("操作记录页：撤销", () => {
     const dialog = await openRevert(user);
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(within(screen.getByRole("table", { name: "操作记录" })).getByRole("button", { name: /^撤销/ }));
+    expect(document.activeElement).toBe(within(screen.getByRole("list", { name: "操作记录" })).getByRole("button", { name: /^撤销/ }));
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(0);
   });
 
@@ -320,11 +327,11 @@ describe("操作记录页：撤销", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("无法完成操作")).toBeTruthy();
     expect(screen.getByText("此专辑之后已被修改，无法撤销此条记录。只有最近一次修改可以撤销。")).toBeTruthy();
-    const table = await screen.findByRole("table", { name: "操作记录" });
+    const list = await screen.findByRole("list", { name: "操作记录" });
     // 新的修改成了最近一次，它自己可以撤销；原来的流派修改写出原因。
-    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(6));
-    expect(within(table).getAllByText("之后已有修改")).toHaveLength(2);
-    expect(within(table).getAllByRole("button", { name: /^撤销/ })).toHaveLength(1);
+    await waitFor(() => expect(operationItems(list)).toHaveLength(5));
+    expect(within(list).getAllByText("之后已有修改")).toHaveLength(2);
+    expect(within(list).getAllByRole("button", { name: /^撤销/ })).toHaveLength(1);
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
   });
 
@@ -339,8 +346,8 @@ describe("操作记录页：撤销", () => {
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("此操作已撤销，记录已刷新。")).toBeTruthy();
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    await waitFor(() => expect(within(table).queryByRole("button", { name: /^撤销/ })).toBeNull());
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    await waitFor(() => expect(within(list).queryByRole("button", { name: /^撤销/ })).toBeNull());
     expect(api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
   });
 
@@ -377,8 +384,8 @@ describe("操作记录页：撤销", () => {
     join(governance, releaseOf(albumA()), 2, albumB().id);
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/settings/operations" });
-    const table = await screen.findByRole("table", { name: "操作记录" });
-    await user.click(within(table).getByRole("button", { name: /^撤销/ }));
+    const list = await screen.findByRole("list", { name: "操作记录" });
+    await user.click(within(list).getByRole("button", { name: /^撤销/ }));
     const dialog = await screen.findByRole("dialog", { name: "撤销此次归组调整？" });
     expect(within(dialog).getByText("从《Beta Quartets》移回《Sample Symphonies》")).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "撤销" }));
@@ -419,9 +426,10 @@ describe("操作记录页：撤销", () => {
 
     const user = userEvent.setup();
     renderApp({ path: "/settings/operations" });
-    const table = within(await screen.findByRole("table", { name: "操作记录" }));
-    const row = within(table.getByRole("row", { name: /模型归组/ }));
-    expect(row.getByText("模型归组", { exact: true })).toBeTruthy();
+    const list = within(await screen.findByRole("list", { name: "操作记录" }));
+    const item = list.getByText("模型归组", { exact: true }).closest("li");
+    if (item === null) throw new Error("缺少模型归组记录");
+    const row = within(item);
     expect(row.getByText(summary, { exact: true })).toBeTruthy();
 
     await user.click(row.getByRole("button", { name: /^撤销/ }));
@@ -429,10 +437,11 @@ describe("操作记录页：撤销", () => {
     expect(dialog.getByText("恢复为扫描时的归组")).toBeTruthy();
     await user.click(dialog.getByRole("button", { name: "撤销" }));
 
-    const revertRow = within(await table.findByRole("row", { name: /撤销模型归组/ }));
-    expect(revertRow.getByText("撤销模型归组", { exact: true })).toBeTruthy();
+    const revertedItem = (await list.findByText("撤销模型归组", { exact: true })).closest("li");
+    if (revertedItem === null) throw new Error("缺少撤销模型归组记录");
+    const revertRow = within(revertedItem);
     expect(revertRow.getByText("恢复为扫描时的归组")).toBeTruthy();
-    expect(table.getByText("已撤销", { exact: true })).toBeTruthy();
+    expect(list.getByText("已撤销", { exact: true })).toBeTruthy();
     expect(api.requestsTo("POST", revertPath(original.id))).toHaveLength(1);
   });
 });
@@ -634,9 +643,10 @@ describe("M8 艺人资料操作", () => {
     }));
     renderApp({ path: "/settings/operations" });
 
-    const table = within(await screen.findByRole("table", { name: "操作记录" }));
-    const row = within(table.getByRole("row", { name: new RegExp(title) }));
-    expect(row.getByText(title, { exact: true })).toBeTruthy();
+    const list = within(await screen.findByRole("list", { name: "操作记录" }));
+    const item = list.getByText(title, { exact: true }).closest("li");
+    if (item === null) throw new Error(`缺少${title}记录`);
+    const row = within(item);
     expect(row.getByText(summary, { exact: true })).toBeTruthy();
     expect(row.getByRole("link", { name: "测试艺人" }).getAttribute("href")).toBe("/artists/00000000-0000-4000-8000-000000000001");
 
