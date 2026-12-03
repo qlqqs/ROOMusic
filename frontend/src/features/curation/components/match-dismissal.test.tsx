@@ -12,6 +12,7 @@ import { createSessionController, SessionProvider, ViewerScopeProvider } from ".
 import { decodeConflictPage, decodeReleaseMatchResults } from "../api/decoders";
 import { ConflictDetail } from "./conflict-detail";
 import { ReleaseMatchResults } from "./release-match-results";
+import { sourceName } from "../../governance/change-summary";
 
 const [openConflict] = decodeConflictPage(sampleBody("curation/conflicts")).items;
 const [result] = decodeReleaseMatchResults(sampleBody("curation/match-results-dismissed")).results;
@@ -47,6 +48,38 @@ function mount(children: ReactNode) {
     </QueryClientProvider>,
   );
 }
+
+it("插件版本存疑时显示插件名和标签，摘要与候选保留外部编号", async () => {
+  const path = "curation/plugin-identification/matched";
+  const matched = decodeReleaseMatchResults(sampleBody(path)).results.find((row) => row.source.startsWith("plugin:"));
+  expect(matched?.source_name).toBe("示例曲目源（专辑档案）");
+  expect(matched?.release_summary?.external_id).toBe("album-1");
+  expect(matched?.candidates.map((row) => row.external_id)).toEqual(["album-1", "album-2"]);
+  expect(sourceName("plugin:x")).toBe("x");
+  const api = installFakeApi();
+  api.on("GET", resultsPath, () => sampleResponse(path));
+  mount(<ReleaseMatchResults releaseId={releaseId} refresh={vi.fn()} />);
+  const summary = await screen.findByText("外部识别");
+  expect(summary.closest("summary")?.textContent).toContain("示例曲目源（专辑档案）");
+  await userEvent.click(summary);
+  expect(await screen.findByText("版本存疑")).toBeTruthy();
+});
+
+it.each(["详情", "冲突列表"])("插件冲突候选在%s展示且没有选版操作", async (view) => {
+  const source = "plugin:track-nested-demo";
+  const item = { ...openConflict, source, dismissal: null, candidates: [{ ...candidate, source, external_id: "album-12" }] };
+  const api = installFakeApi();
+  api.on("GET", resultsPath, () => jsonResponse(200, { results: [{ ...result, ...item, source_name: "专辑档案", dismissal: null }] }));
+  api.on("GET", `/api/v1/releases/${releaseId}`, () => sampleResponse("releases/match-names"));
+  if (view === "详情") {
+    mount(<ReleaseMatchResults releaseId={releaseId} refresh={vi.fn()} />);
+    await userEvent.click(await screen.findByText("外部识别"));
+  } else {
+    mount(<ConflictDetail releaseId={releaseId} item={item} refresh={vi.fn()} onNext={undefined} />);
+  }
+  expect((await screen.findAllByText(candidate.title)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: /选这一版/ })).toBeNull();
+});
 
 it("发行详情的已确认不对应状态显示在摘要和冲突行，撤销前隐藏候选", async () => {
   const api = installFakeApi();

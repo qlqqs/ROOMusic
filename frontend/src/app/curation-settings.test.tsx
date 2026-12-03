@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { decodeCurationSources, type CorrectionPageDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
+import { decodeCurationSources, type CorrectionPageDTO, type CurationQueueDTO, type RelaxedMatchDTO } from "../features/curation/api/decoders";
 import type { OperationChangesDTO } from "../features/governance/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import processStyles from "../shared/ui/process-table.module.css";
@@ -375,7 +375,7 @@ describe("自动整理：进度入口与逐项重试", () => {
 });
 
 describe("进度：队列、分类与佐证来源（整理链 G）", () => {
-  const queue = (id: "release" | "artwork" | "lyrics" | "artist_media" | "fingerprint") => ({
+  const queue = (id: CurationQueueDTO["id"]) => ({
     id,
     state: "idle" as const,
     remaining: 0,
@@ -388,7 +388,7 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     retry_at: null,
   });
 
-  it("五格队列：剩余、每分钟多少项与预计时间；被限流时写来源与恢复时刻；排空写已完成", async () => {
+  it("六条队列展示进度、限流与恢复时刻，包括插件识别", async () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.state = "running";
@@ -398,16 +398,18 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
       { ...queue("lyrics"), state: "running", remaining: 900, ready: 900, completed_items_per_second: 0.25, eta_seconds: 3600 },
       queue("artist_media"),
       { ...queue("fingerprint"), remaining: 4, eta_seconds: null, pause_reason: "waiting_for_stability" },
+      queue("plugin_release"),
     ];
     renderApp({ path: "/settings/library?tab=curation" });
-    const grid = within(await screen.findByRole("list", { name: "五条队列" }));
-    expect(grid.getAllByRole("listitem")).toHaveLength(5);
+    const grid = within(await screen.findByRole("list", { name: /队列/ }));
+    expect(grid.getAllByRole("listitem")).toHaveLength(6);
     const names = [
       /^识别队列：MusicBrainz 限流，约 .+ 恢复 · 剩 120$/,
       "封面队列：剩 30 · 每分钟 30 项 · 约 1 分钟",
       "歌词队列：剩 900 · 每分钟 15 项 · 约 1 小时",
       "艺人资料队列：已完成",
       "声纹队列：等文件拷完 · 剩 4",
+      "插件识别队列：已完成",
     ];
     expect(names.map((name) => grid.getByRole("listitem", { name }))).toEqual(grid.getAllByRole("listitem"));
   });
@@ -421,6 +423,7 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
       { ...queue("lyrics"), state: "disabled", inactive_reason: "source_disabled", pause_reason: "source_disabled", source: "lrclib", eta_seconds: null },
       queue("artist_media"),
       { ...queue("fingerprint"), state: "disabled", inactive_reason: "key_missing", missing_key: "application", pause_reason: "source_disabled", source: "acoustid", eta_seconds: null },
+      queue("plugin_release"),
     ];
     renderApp({ path: "/settings/library?tab=curation" });
     const progress = within(await group("进度"));
@@ -439,6 +442,7 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
       { ...queue("lyrics"), state: "paused", remaining: 5, eta_seconds: null, pause_reason: "rate_limited", source: "lrclib" },
       queue("artist_media"),
       queue("fingerprint"),
+      queue("plugin_release"),
     ];
     renderApp({ path: "/settings/library?tab=curation" });
     const progress = within(await group("进度"));

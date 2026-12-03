@@ -44,6 +44,7 @@ function setup({ alreadyInstalled = false, capabilities = installed.capabilities
   installFakeSession(api, { current: "curator" });
   installOverviewApi(api);
   const curation = installCurationApi(api);
+  api.on("GET", "/api/v1/admin/curation/source-order", () => sampleResponse("curation/source-order/default"));
   const plugin = { ...installed, capabilities };
   let items = alreadyInstalled ? [plugin] : [];
   const addSource = () => curation.sources.push({ ...source, capabilities, active: false, enabled: false, inactive_reason: "curation_disabled" });
@@ -113,7 +114,7 @@ async function openDelete(user: ReturnType<typeof userEvent.setup>) {
   return within(await screen.findByRole("dialog", { name: deleteTitle }));
 }
 
-it("预检、已安装插件和外部源都显示曲目搜索，纯查歌源默认关闭且没有修改历史菜单", async () => {
+it("预检和安装都显示曲目搜索，纯查歌源默认关闭且可按来源撤销", async () => {
   const { api, user } = setup({ capabilities: trackSearch });
   const requests = mockPreview({ status: 200, body: { ...previewWithKeys, capabilities: trackSearch } });
   renderApp({ path: "/settings/library?tab=sources" });
@@ -143,7 +144,8 @@ it("预检、已安装插件和外部源都显示曲目搜索，纯查歌源默�
   const toggle = await sourceSwitch();
   expect(toggle).toHaveProperty("checked", false);
   expect(descriptionOf(toggle)).toContain(`曲目搜索 · 访问 ${upstream}`);
-  expect(sources.queryByRole("button", { name: `${name} 的更多操作` })).toBeNull();
+  await user.click(sources.getByRole("button", { name: `${name} 的更多操作` }));
+  expect(await screen.findByRole("menuitem", { name: `撤销来自 ${name} 的全部自动修改` })).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("dialog", { name: installTitle })).toBeNull());
   expect(api.requestsTo("POST", base).map(({ body }) => body)).toEqual([{ preview_token: preview.preview_token }]);
 });
@@ -248,7 +250,7 @@ it("取消删除保留插件，确认删除后插件和外部源同时消失", a
   expect(api.requestsTo("DELETE", deletePath)).toHaveLength(1);
 });
 
-it("打开自动整理前说明混合插件会收到的数据，跳过纯查歌插件", async () => {
+it("打开自动整理前列出混合插件和纯查歌插件各自收到的数据", async () => {
   const { curation, user } = setup();
   const trackSearchName = "示例查歌源";
   const trackSearchUpstream = "https://catalog.example.org/api";
@@ -276,8 +278,7 @@ it("打开自动整理前说明混合插件会收到的数据，跳过纯查歌�
   const confirmation = await screen.findByRole("dialog", { name: "打开自动整理？" });
   const dialog = within(confirmation);
   expect(dialog.getByText(name, { exact: true }).closest("li")?.textContent).toContain(`插件决定的查询内容，只会发往 ${upstream}`);
-  expect(dialog.queryByText(trackSearchName, { exact: true })).toBeNull();
-  expect(confirmation.textContent).not.toContain(trackSearchUpstream);
+  expect(dialog.getByText(trackSearchName, { exact: true }).closest("li")?.textContent).toContain(trackSearchUpstream);
 });
 
 it("从外部源启用纯查歌插件后，插件卡片也显示已启用", async () => {

@@ -1,0 +1,145 @@
+{
+  "body": {
+    "batch": null,
+    "correction": {
+      "corrected_releases": 0,
+      "in_progress": 0,
+      "pause_reason": null,
+      "reason_detail": null,
+      "redo_waiting": 0,
+      "rejection_rate": null,
+      "shelved": 0,
+      "waiting": 1,
+      "written_fields": 0
+    },
+    "last_pass_finished_at": "2026-01-01T00:00:00Z",
+    "model": {
+      "can_retry": false,
+      "concurrency": 4,
+      "configured": false,
+      "context_hint": "使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。",
+      "daily_token_limit": 10000000,
+      "items": {
+        "in_progress": 0,
+        "shelved": 0,
+        "waiting_human": 0,
+        "waiting_model": 0
+      },
+      "model": "",
+      "pause_kind": null,
+      "reason_detail": null,
+      "rejudge": {
+        "failed": 0,
+        "replaced": 0,
+        "superseded": 0,
+        "unchanged": 0,
+        "waiting": 0
+      },
+      "retry_at": null,
+      "running": 0,
+      "state": "unavailable",
+      "today": {
+        "date": "2026-01-02",
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "unavailable_reason": "not_configured"
+    },
+    "pending": {
+      "waiting_model": 0
+    },
+    "queues": [
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": null,
+        "id": "release",
+        "inactive_reason": "source_disabled",
+        "pause_reason": "source_disabled",
+        "ready": 0,
+        "remaining": 1,
+        "retry_at": null,
+        "source": "musicbrainz",
+        "state": "disabled",
+        "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": null,
+        "id": "artwork",
+        "inactive_reason": "source_disabled",
+        "pause_reason": "source_disabled",
+        "ready": 0,
+        "remaining": 0,
+        "retry_at": null,
+        "source": "coverartarchive",
+        "state": "disabled",
+        "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": null,
+        "id": "lyrics",
+        "inactive_reason": "source_disabled",
+        "pause_reason": "source_disabled",
+        "ready": 0,
+        "remaining": 4,
+        "retry_at": null,
+        "source": "lrclib",
+        "state": "disabled",
+        "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": 0,
+        "id": "artist_media",
+        "pause_reason": null,
+        "ready": 0,
+        "remaining": 0,
+        "retry_at": null,
+        "source": null,
+        "state": "idle",
+        "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": null,
+        "id": "fingerprint",
+        "inactive_reason": "fingerprint_unavailable",
+        "missing_key": "application",
+        "pause_reason": "source_disabled",
+        "ready": 0,
+        "remaining": 0,
+        "retry_at": null,
+        "source": "acoustid",
+        "state": "disabled",
+        "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": 0.0033333333333333335,
+        "eta_seconds": 305,
+        "id": "plugin_release",
+        "pause_reason": "source_unavailable",
+        "ready": 0,
+        "remaining": 1,
+        "retry_at": "2026-01-01T00:00:01Z",
+        "source": "plugin:track-nested-demo",
+        "state": "paused",
+        "successful_requests_per_second": null
+      }
+    ],
+    "redo_run": null,
+    "releases": {
+      "conflict": 0,
+      "matched": 0,
+      "processed": 0,
+      "query_error": 0,
+      "recheckable": 0,
+      "total": 1,
+      "try_later": 1,
+      "unmatched": 0
+    },
+    "rule_version": 121,
+    "state": "idle"
+  },
+  "status": 200
+}

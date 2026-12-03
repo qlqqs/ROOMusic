@@ -346,7 +346,7 @@
   border-radius: 50%;
 }
 
-/* 五条队列：五格并排（窄时自动换行），每格图标与名字、下面一行状态。 */
+/* 后台队列：各格并排（窄时自动换行），每格图标与名字、下面一行状态。 */
 .queueGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));

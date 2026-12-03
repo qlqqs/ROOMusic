@@ -1,5 +1,6 @@
 import {
   CONFLICT_CATEGORIES,
+  PROGRAM_QUEUE_IDS,
   decodeRedoRun,
   type CorrectionPageDTO,
   type CorrectionProgressDTO,
@@ -260,7 +261,7 @@ function batchCounts(data: CurationData, batchId: string): { operations: number;
 
 // 五条程序队列都空闲、已排空时的进度（整理链 B）。
 export function idleQueues() {
-  return (["release", "artwork", "lyrics", "artist_media", "fingerprint"] as const).map((id) => ({
+  return PROGRAM_QUEUE_IDS.map((id) => ({
     id,
     state: "idle" as const,
     remaining: 0,

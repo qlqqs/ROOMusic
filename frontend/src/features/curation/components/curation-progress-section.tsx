@@ -87,7 +87,7 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
         </Link>
       </SettingRow>
       {progress.state === "unavailable" ? null : (
-        <div className={styles.queueGrid} role="list" aria-label="五条队列" data-settings-flush="">
+        <div className={styles.queueGrid} role="list" aria-label="后台队列" data-settings-flush="">
           {progress.queues.map((queue) => (
             <div key={queue.id} role="listitem" className={styles.queueCell} data-state={queue.state} aria-label={`${queueNames[queue.id]}队列：${queueText(queue, formatDateTime)}`}>
               <span className={styles.queueName} aria-hidden="true">

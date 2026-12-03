@@ -108,6 +108,18 @@
         "source": null,
         "state": "unavailable",
         "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": null,
+        "id": "plugin_release",
+        "pause_reason": null,
+        "ready": 0,
+        "remaining": 0,
+        "retry_at": null,
+        "source": null,
+        "state": "unavailable",
+        "successful_requests_per_second": null
       }
     ],
     "redo_run": {
