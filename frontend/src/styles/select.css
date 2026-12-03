@@ -17,14 +17,14 @@ select {
   color: var(--text-primary);
   font-size: var(--fs-13);
   font-weight: 500;
-  line-height: 1.2;
+  line-height: var(--lh-tight);
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
   appearance: none;
   transition:
-    border-color 0.12s ease,
-    background-color 0.12s ease;
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
 select:enabled:hover {
@@ -71,7 +71,7 @@ select:disabled {
       margin-inline-start: auto;
       background: var(--text-secondary);
       mask: var(--select-chevron) center / contain no-repeat;
-      transition: rotate 0.15s ease;
+      transition: rotate var(--duration-fast) var(--ease-standard);
     }
 
     select:enabled:is(:hover, :open)::picker-icon {

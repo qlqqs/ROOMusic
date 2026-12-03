@@ -124,7 +124,7 @@
   gap: 6px;
   color: var(--text-primary);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .error svg {

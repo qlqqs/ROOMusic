@@ -55,15 +55,15 @@
   background: transparent;
   color: var(--color-neutral-100);
   cursor: pointer;
-  transition: background-color 0.18s ease;
+  transition: background-color var(--duration-base) var(--ease-standard);
 }
 
 .veil svg {
   opacity: 0;
   transform: translateY(4px);
   transition:
-    opacity 0.18s ease,
-    transform 0.18s ease;
+    opacity var(--duration-base) var(--ease-standard),
+    transform var(--duration-base) var(--ease-standard);
 }
 
 .veil:hover,
@@ -116,7 +116,7 @@
   stroke: var(--color-accent);
   stroke-linecap: round;
   stroke-dasharray: 100;
-  transition: stroke-dashoffset 0.2s linear;
+  transition: stroke-dashoffset var(--duration-base) linear;
 }
 
 .ring[data-indeterminate] .arc {
@@ -157,8 +157,8 @@
   box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition:
-    transform 0.15s ease,
-    border-color 0.15s ease;
+    transform var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .seal:hover {

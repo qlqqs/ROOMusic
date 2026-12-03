@@ -45,7 +45,7 @@
 .title {
   font-size: var(--fs-18);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: var(--lh-heading);
   overflow-wrap: anywhere;
 }
 
@@ -63,7 +63,7 @@
   padding: 0 4px;
   border-radius: var(--radius-sm);
   outline: 1.5px dashed transparent;
-  transition: outline-color 120ms ease, background-color 120ms ease;
+  transition: outline-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 }
 
 .trackFact[data-hot] {

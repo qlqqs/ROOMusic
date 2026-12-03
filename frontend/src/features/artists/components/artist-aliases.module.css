@@ -11,7 +11,7 @@
   min-width: 0;
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .label {

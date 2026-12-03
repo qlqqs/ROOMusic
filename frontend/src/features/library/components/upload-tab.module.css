@@ -19,7 +19,7 @@
   border: 1px dashed var(--color-neutral-500);
   border-radius: var(--radius-lg);
   color: var(--text-secondary);
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 }
 
 .drop[data-compact] {

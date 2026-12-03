@@ -31,7 +31,7 @@
   padding-right: 56px;
   font-size: var(--fs-24);
   font-weight: var(--font-display-weight);
-  line-height: 1.25;
+  line-height: var(--lh-tight);
   overflow-wrap: anywhere;
 }
 

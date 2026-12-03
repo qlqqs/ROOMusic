@@ -15,7 +15,7 @@
 .lead {
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 
@@ -110,7 +110,7 @@
   gap: 2px;
   min-width: 0;
   font-size: var(--fs-13);
-  line-height: 1.4;
+  line-height: var(--lh-ui);
 }
 
 .optionTitle {
@@ -134,14 +134,14 @@
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-md);
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 
 .hint {
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .footer {

@@ -28,7 +28,7 @@
   min-height: 56px;
   color: var(--text-secondary);
   font-size: var(--fs-12);
-  line-height: 1.2;
+  line-height: var(--lh-tight);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }

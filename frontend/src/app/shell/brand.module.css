@@ -13,7 +13,7 @@
   font-family: var(--font-heading);
   font-size: var(--fs-18);
   font-weight: var(--font-heading-weight);
-  line-height: 1.1;
+  line-height: var(--lh-tight);
   text-decoration: none;
 }
 

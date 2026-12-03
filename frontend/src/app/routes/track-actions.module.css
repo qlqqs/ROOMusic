@@ -55,7 +55,7 @@
   .actions button {
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.12s ease;
+    transition: opacity var(--duration-fast) var(--ease-standard);
   }
 
   /* 不可用的按钮（例如缺失曲目的播放）平时同样隐藏：按钮自己的禁用淡色优先级更高，这里单独压住，否则会叠在曲目号上。 */

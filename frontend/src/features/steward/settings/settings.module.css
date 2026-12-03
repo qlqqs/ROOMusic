@@ -132,7 +132,7 @@
 .note {
   color: var(--text-secondary);
   font-size: var(--fs-12);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .dialog {
@@ -214,7 +214,7 @@
   gap: 2px;
   min-width: 0;
   font-size: var(--fs-13);
-  line-height: 1.4;
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
 }
 
@@ -250,7 +250,7 @@
 
 .memoryText {
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -278,7 +278,7 @@
   caret-color: var(--color-accent-700);
   font: inherit;
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   resize: vertical;
 }
 

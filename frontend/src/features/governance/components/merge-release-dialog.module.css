@@ -71,6 +71,6 @@
   padding-left: 1.2em;
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }

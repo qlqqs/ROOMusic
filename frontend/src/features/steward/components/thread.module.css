@@ -168,7 +168,7 @@
 
 .chevron {
   flex: none;
-  transition: transform 0.12s ease;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .steps details[open] .chevron {
@@ -551,7 +551,7 @@ span.chip {
   border-radius: var(--radius-sm);
   background: var(--color-neutral-300);
   color: var(--color-neutral-800);
-  font-size: 11px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 

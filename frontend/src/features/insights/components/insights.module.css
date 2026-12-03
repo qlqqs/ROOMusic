@@ -1,7 +1,7 @@
 .value {
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   text-align: right;
 }
 
@@ -10,7 +10,7 @@
   padding: var(--space-4) var(--space-4) 0;
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 /* 完整载荷原样显示；窄屏时在框内横向滚动，不撑宽页面。 */
@@ -22,7 +22,7 @@
   background: var(--color-surface);
   font-family: var(--font-mono);
   font-size: var(--fs-12);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   white-space: pre;
 }
 

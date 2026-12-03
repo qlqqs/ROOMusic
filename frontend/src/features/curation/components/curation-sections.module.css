@@ -193,7 +193,7 @@
   max-width: 100%;
   margin: 0;
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .error svg {

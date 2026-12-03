@@ -85,8 +85,8 @@
   font-size: var(--fs-12);
   text-decoration: none;
   transition:
-    border-color 0.15s ease,
-    color 0.15s ease;
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .role:hover {

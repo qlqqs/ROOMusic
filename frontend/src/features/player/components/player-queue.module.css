@@ -84,7 +84,7 @@
   color: var(--text-primary);
 }
 .chevron {
-  transition: transform 160ms ease-out;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 .toggle[aria-expanded="true"] .chevron {
   transform: rotate(90deg);
@@ -294,10 +294,10 @@ button.main {
     animation: collapse 160ms ease-in forwards;
   }
   .handle button, .actions button {
-    transition: opacity 0.12s ease;
+    transition: opacity var(--duration-fast) var(--ease-standard);
   }
   .row[data-dragging] {
-    transition: scale 120ms ease-out, box-shadow 120ms ease-out;
+    transition: scale var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
   }
 }
 @keyframes bar {

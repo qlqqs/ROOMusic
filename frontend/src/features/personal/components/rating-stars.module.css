@@ -37,7 +37,7 @@
   width: 22px;
   height: 100%;
   color: var(--color-neutral-400);
-  transition: color 0.12s ease;
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .star[data-on] {

@@ -88,7 +88,7 @@
   padding: 10px var(--space-3);
   border-top: 1px solid var(--color-divider);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 /* 嵌在审查结果的组里：项之间用虚线，第一项紧贴组头。 */
@@ -177,7 +177,7 @@
   margin: 2px 0 0;
   padding-left: var(--space-2);
   border-left: 2px solid var(--color-divider);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
@@ -288,7 +288,7 @@
   color: var(--text-secondary);
   font-size: var(--fs-12);
   font-weight: 500;
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .state[data-tone="done"] {
@@ -312,7 +312,7 @@
   margin-top: 4px;
   color: var(--text-secondary);
   font-size: var(--fs-12);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .basisIcons {
@@ -384,7 +384,7 @@
 
 .chevron {
   flex: none;
-  transition: transform 0.12s ease;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .fold[open] .chevron {
@@ -397,7 +397,7 @@
   margin: 2px 0 0;
   padding-left: 17px;
   color: var(--text-secondary);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 

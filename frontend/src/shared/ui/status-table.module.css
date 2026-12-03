@@ -45,7 +45,7 @@
 }
 
 .link {
-  transition: background-color 0.12s ease;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .link:active {
@@ -80,7 +80,7 @@
 .detail {
   color: var(--text-secondary);
   font-size: var(--fs-12);
-  line-height: 1.4;
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }

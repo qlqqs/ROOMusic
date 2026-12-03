@@ -26,7 +26,7 @@
 
 /* 标签里的头像太小，首字母另压到 10px。 */
 .art[data-size="chip"] > * {
-  font-size: 10px;
+  font-size: var(--fs-12);
 }
 
 .art[data-size="card"] {
@@ -60,7 +60,7 @@
   border-radius: var(--radius-tag);
   background: var(--color-surface);
   color: var(--text-primary);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   text-decoration: none;
   vertical-align: middle;
 }
@@ -128,7 +128,7 @@ a.chip:focus-visible {
 .body {
   display: grid;
   min-width: 0;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 /* 名字链接的点击区铺满整张卡片，播放键浮在它上面。 */

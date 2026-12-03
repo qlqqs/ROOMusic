@@ -12,7 +12,7 @@
 .search {
   flex: 0 1 360px;
   min-width: 0;
-  transition: flex-basis 0.16s ease;
+  transition: flex-basis var(--duration-fast) var(--ease-standard);
 }
 
 /* 聚焦时展开，建议有地方放下缩略图与两行文字。 */
@@ -50,8 +50,8 @@
   color: var(--text-secondary);
   cursor: pointer;
   transition:
-    background-color 0.12s ease,
-    color 0.12s ease;
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .iconButton:hover {

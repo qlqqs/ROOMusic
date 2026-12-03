@@ -1,6 +1,6 @@
 .detail {
   display: grid;
-  gap: var(--space-5, 20px);
+  gap: var(--space-6);
   align-content: start;
   min-width: 0;
   max-width: 860px;

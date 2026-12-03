@@ -31,7 +31,7 @@
 .hint {
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .secretLabel {
@@ -49,7 +49,7 @@
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   resize: none;
   overflow-wrap: anywhere;
 }

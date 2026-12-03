@@ -39,7 +39,7 @@
   inset-inline-end: 3px;
   inset-block-end: 3px;
   color: var(--color-accent-700);
-  font-size: 9.5px;
+  font-size: var(--fs-12);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;

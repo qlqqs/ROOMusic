@@ -382,7 +382,7 @@
 .numberContent {
   display: inline-flex;
   align-items: center;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 /*

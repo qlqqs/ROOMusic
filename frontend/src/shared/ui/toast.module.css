@@ -63,13 +63,13 @@
 @media (prefers-reduced-motion: no-preference) {
   .toast {
     transition:
-      transform 0.35s cubic-bezier(0.21, 1.02, 0.73, 1),
-      opacity 0.35s ease,
-      height 0.35s cubic-bezier(0.21, 1.02, 0.73, 1);
+      transform var(--duration-slow) var(--ease-out),
+      opacity var(--duration-slow) var(--ease-standard),
+      height var(--duration-slow) var(--ease-out);
   }
 
   .content {
-    transition: opacity 0.2s ease;
+    transition: opacity var(--duration-base) var(--ease-standard);
   }
 }
 
@@ -83,7 +83,7 @@
   min-height: 44px;
   padding: 7px 8px 7px 14px;
   font-size: var(--fs-14);
-  line-height: 1.45;
+  line-height: var(--lh-ui);
 }
 
 /* 叠在后面的只露一条边，内容藏起来。 */
@@ -152,7 +152,7 @@
   font-family: var(--font-body);
   font-size: var(--fs-13);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: var(--lh-tight);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -190,7 +190,7 @@
 @media (hover: hover) {
   .toast:not([data-sticky]) .close {
     opacity: 0;
-    transition: opacity 0.15s ease;
+    transition: opacity var(--duration-fast) var(--ease-standard);
   }
 
   .toast:not([data-sticky]):hover .close,

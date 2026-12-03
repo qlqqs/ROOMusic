@@ -37,7 +37,7 @@
   color: var(--text-primary);
   font-size: var(--fs-14);
   text-decoration: none;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .link svg {
@@ -202,7 +202,7 @@ button.link {
   color: var(--text-secondary);
   font-size: var(--fs-13);
   text-decoration: none;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .sublink[data-kind="all"] {

@@ -97,7 +97,7 @@
   color: var(--text-secondary);
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
-  line-height: 1.45;
+  line-height: var(--lh-ui);
 }
 
 .step[data-tone="attention"] .value {

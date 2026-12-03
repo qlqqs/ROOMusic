@@ -15,7 +15,7 @@
   box-shadow: var(--shadow-md);
   font-size: var(--fs-13);
   font-weight: 500;
-  line-height: 1.2;
+  line-height: var(--lh-tight);
   white-space: nowrap;
   pointer-events: auto;
 }

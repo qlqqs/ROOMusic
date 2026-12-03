@@ -40,7 +40,7 @@
 .row {
   padding: var(--space-3) 0;
   border-top: 1px solid var(--color-divider);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .row:hover {
@@ -64,7 +64,7 @@
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 /* 一边的值：对勾位 | 文字 | 标记。页面正在显示的那一边文字用主色、前面是绿勾，另一边用次要色。 */

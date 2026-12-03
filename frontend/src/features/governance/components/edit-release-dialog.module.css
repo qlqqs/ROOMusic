@@ -15,7 +15,7 @@
 .lead {
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .fields {
@@ -56,7 +56,7 @@
   gap: 4px;
   min-width: 0;
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 
 .fact {
@@ -115,7 +115,7 @@
 .summary {
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
 }
 

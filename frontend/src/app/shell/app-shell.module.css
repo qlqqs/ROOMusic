@@ -297,7 +297,7 @@
   background: var(--color-accent);
   content: "";
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 .dockResizer:hover::after,
 .dockResizer:focus-visible::after,

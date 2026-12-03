@@ -17,7 +17,7 @@
   font-size: var(--fs-24);
   font-weight: 600;
   font-variant-numeric: lining-nums tabular-nums;
-  line-height: 1.1;
+  line-height: var(--lh-tight);
 }
 
 /* 红色警告：浅红底、细边的提示块，写明后果，放在确认框正文的最后。 */

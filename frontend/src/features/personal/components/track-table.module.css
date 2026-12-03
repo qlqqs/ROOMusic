@@ -87,7 +87,7 @@
 .numberContent {
   display: inline-flex;
   align-items: center;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 /* 精确指针设备上悬停或行内获得焦点时序号（或音柱）淡出、播放按钮显现；触屏与没有悬停的设备上播放按钮常驻，序号不显示。 */

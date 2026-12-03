@@ -57,7 +57,7 @@
   margin: 0;
   font-family: var(--font-heading);
   font-size: var(--fs-15);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
 .plainLine {
@@ -70,7 +70,7 @@
   border-left: 3px solid transparent;
   font-family: var(--font-heading);
   font-size: var(--fs-16);
-  line-height: 1.4;
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
   color: var(--text-primary);
 }
@@ -122,7 +122,7 @@ button.line:hover {
 
 @media (prefers-reduced-motion: no-preference) {
   .group {
-    transition: color 0.2s ease, border-left-color 0.2s ease;
+    transition: color var(--duration-base) var(--ease-standard), border-left-color var(--duration-base) var(--ease-standard);
   }
 }
 
@@ -145,21 +145,21 @@ button.line:hover {
 .panel[data-size="large"] .paragraph {
   font-size: var(--fs-20);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: var(--lh-ui);
 }
 .panel[data-size="large"] .group {
   padding-left: 0;
   border-left: 0;
   font-size: var(--fs-24);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: var(--lh-heading);
   color: color-mix(in srgb, var(--text-primary) 70%, transparent);
 }
 .panel[data-size="large"] .group[data-state="past"] {
   color: color-mix(in srgb, var(--text-primary) 52%, transparent);
 }
 .panel[data-size="large"] .group[data-state="active"] {
-  font-size: 32px;
+  font-size: var(--fs-display-l);
   color: var(--text-primary);
 }
 .panel[data-size="large"] button.line:hover {

@@ -209,7 +209,7 @@ button.select {
   margin: 0 0 var(--space-2);
   color: var(--text-secondary);
   font-size: var(--fs-13);
-  line-height: 1.6;
+  line-height: var(--lh-body);
 }
 
 .rate {

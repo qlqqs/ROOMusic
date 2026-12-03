@@ -13,7 +13,7 @@
   overflow: hidden;
   color: var(--text-primary);
   font-size: var(--fs-14);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   overflow-wrap: anywhere;
   white-space: pre-line;
   -webkit-box-orient: vertical;
@@ -50,7 +50,7 @@
 }
 
 .chevron svg {
-  transition: transform 0.2s ease;
+  transition: transform var(--duration-base) var(--ease-standard);
 }
 
 .chevron[data-expanded] svg {
@@ -61,7 +61,7 @@
 .admin {
   display: inline-flex;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .bio:hover .admin,
@@ -97,7 +97,7 @@
   color: var(--text-primary);
   font: inherit;
   font-size: var(--fs-14);
-  line-height: 1.7;
+  line-height: var(--lh-body);
   resize: vertical;
 }
 

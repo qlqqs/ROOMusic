@@ -43,7 +43,7 @@
   color: white;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--duration-fast) var(--ease-out);
 }
 .cover:hover .coverHint, .cover:focus-visible .coverHint {
   opacity: 1;

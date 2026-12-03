@@ -50,14 +50,14 @@
   color: var(--text-accent);
   font-size: var(--fs-12);
   font-weight: 500;
-  line-height: 1.4;
+  line-height: var(--lh-ui);
 }
 
 .album {
   margin-top: 2px;
   font-size: var(--fs-20);
   font-weight: 600;
-  line-height: 1.25;
+  line-height: var(--lh-tight);
   overflow-wrap: anywhere;
 }
 

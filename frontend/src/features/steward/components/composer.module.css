@@ -43,7 +43,7 @@
   color: var(--text-primary);
   font: inherit;
   font-size: var(--fs-14);
-  line-height: 1.6;
+  line-height: var(--lh-body);
   resize: none;
 }
 

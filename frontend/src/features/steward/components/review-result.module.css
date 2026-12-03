@@ -145,7 +145,7 @@
 
 .chevron {
   color: var(--text-secondary);
-  transition: transform 0.12s ease;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .line[open] .chevron {

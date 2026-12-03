@@ -131,7 +131,7 @@
 }
 
 .toggle svg {
-  transition: transform 120ms ease;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .outcome[data-expanded] .toggle svg {
