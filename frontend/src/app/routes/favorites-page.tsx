@@ -1,5 +1,7 @@
+import { Star } from "lucide-react";
 import { useCallback } from "react";
-import { CurrentTrackScope, FavoritesView, LikedTracksView, type FavoriteTrackDTO, type FavoritesTab } from "../../features/personal";
+import { useViewerScope } from "../../features/auth";
+import { CollectionHero, CurrentTrackScope, FavoritesView, IconCover, LikedTracksView, type FavoriteTrackDTO, type FavoritesTab } from "../../features/personal";
 import { useCurrentTrackMarker } from "../../features/player";
 import { Page } from "../../shared/ui";
 import { PersonalPlayAll } from "./personal-playback";
@@ -30,10 +32,14 @@ export function LikedPage({ page }: { page: number }) {
   );
 }
 
-/** 我的收藏：收藏的专辑与艺人两栏；tab 与 page 来自地址。 */
+/** 我的收藏：合集页头（星形封面，没有“播放全部”），下面是收藏的专辑与艺人两栏；tab 与 page 来自地址。 */
 export function FavoritesPage({ tab, page }: { tab: FavoritesTab; page: number }) {
+  const { viewer } = useViewerScope();
   return (
-    <Page title="我的收藏">
+    <Page
+      title="我的收藏"
+      header={<CollectionHero title="我的收藏" cover={<IconCover artwork={null} icon={<Star strokeWidth={1.5} />} />} tint="var(--color-accent-100)" owner={viewer.username} actions={null} />}
+    >
       <FavoritesView tab={tab} page={page} />
     </Page>
   );

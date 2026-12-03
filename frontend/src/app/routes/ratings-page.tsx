@@ -1,5 +1,7 @@
+import { Award } from "lucide-react";
 import { useCallback } from "react";
-import { CurrentTrackScope, RatingsView, type RatedTrackDTO, type RatingFilter, type RatingSort, type RatingsTab } from "../../features/personal";
+import { useViewerScope } from "../../features/auth";
+import { CollectionHero, CurrentTrackScope, IconCover, RatingsView, type RatedTrackDTO, type RatingSort, type RatingsTab } from "../../features/personal";
 import { useCurrentTrackMarker } from "../../features/player";
 import { Page } from "../../shared/ui";
 import { PersonalPlayAll } from "./personal-playback";
@@ -13,17 +15,28 @@ function RatedTrackActions({ item }: { item: RatedTrackDTO }) {
 }
 
 /**
- * 我的评分：personal 给出三栏、筛选、排序与列表；曲目栏的“播放全部”（当前筛选与排序）与每行的动作由这里经插槽组合。
- * 当前曲目经 CurrentTrackScope 交给曲目表。栏、筛选、排序与页码来自地址。
+ * 我的评分：合集页头（徽章封面；曲目栏时页头里是“播放全部”，播放当前筛选与排序下的曲目），下面 personal 给出三栏、筛选、排序与列表；
+ * 每行的动作由这里经插槽组合。当前曲目经 CurrentTrackScope 交给曲目表。栏、筛选、排序与页码来自地址。
  */
 export function RatingsPage({ tab, minRating, sort, page }: { tab: RatingsTab; minRating: number; sort: RatingSort; page: number }) {
   const marker = useCurrentTrackMarker();
-  const renderPlayAll = useCallback((filter: RatingFilter) => <PersonalPlayAll source={{ kind: "ratings", ...filter }} />, []);
+  const { viewer } = useViewerScope();
   const renderTrackActions = useCallback((item: RatedTrackDTO) => <RatedTrackActions item={item} />, []);
   return (
-    <Page title="我的评分">
+    <Page
+      title="我的评分"
+      header={
+        <CollectionHero
+          title="我的评分"
+          cover={<IconCover artwork={null} icon={<Award strokeWidth={1.5} />} />}
+          tint="var(--color-accent-100)"
+          owner={viewer.username}
+          actions={tab === "tracks" ? <PersonalPlayAll source={{ kind: "ratings", minRating, sort }} /> : null}
+        />
+      }
+    >
       <CurrentTrackScope marker={marker}>
-        <RatingsView tab={tab} minRating={minRating} sort={sort} page={page} renderPlayAll={renderPlayAll} renderTrackActions={renderTrackActions} />
+        <RatingsView tab={tab} minRating={minRating} sort={sort} page={page} renderTrackActions={renderTrackActions} />
       </CurrentTrackScope>
     </Page>
   );

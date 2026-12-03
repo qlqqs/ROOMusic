@@ -42,8 +42,6 @@ const nounOf = (tab: RatingsTab) => tabs.find((item) => item.tab === tab)?.label
 const unitOf = (tab: RatingsTab) => tabs.find((item) => item.tab === tab)?.unit ?? "";
 
 type RatingsViewProps = RatingsState & {
-  /** 曲目栏的“播放全部”（播放当前筛选与排序下的曲目）：由 app 组合播放器动作。 */
-  renderPlayAll: (filter: Filter) => ReactNode;
   /** 曲目一行的播放、心形与“更多”：由 app 组合（传入稳定的函数引用）。 */
   renderTrackActions: (item: RatedTrackDTO) => ReactNode;
 };
@@ -52,7 +50,7 @@ type RatingsViewProps = RatingsState & {
  * 我的评分：曲目、专辑、艺人三栏，星级筛选（N 星及以上）与排序（按评分 / 最近评分）在栏下的工具行；栏、筛选、排序与页码都写进地址。
  * 每项显示本人星级并可直接改：改完后评分的查询失效，这一页按新值重新读取，条目会移位或被筛掉（不像收藏页那样留在原处）。
  */
-export function RatingsView({ tab, minRating, sort, page, renderPlayAll, renderTrackActions }: RatingsViewProps) {
+export function RatingsView({ tab, minRating, sort, page, renderTrackActions }: RatingsViewProps) {
   const navigate = useNavigate();
   // “艺人”一栏只在后端有艺人能力时出现，与侧栏的“艺人”入口一致。
   const artistsState = useCatalogState().data?.artists_state;
@@ -82,7 +80,6 @@ export function RatingsView({ tab, minRating, sort, page, renderPlayAll, renderT
           tooltip={`${sortLabel}（点击改为${sort === "rating" ? "最近评分" : "按评分"}）`}
           onClick={() => go({ sort: sort === "rating" ? "recent" : "rating" })}
         />
-        {tab === "tracks" ? renderPlayAll(filter) : null}
       </div>
       {tab === "albums" ? (
         <RatedAlbumsSection key="albums" filter={filter} page={page} />

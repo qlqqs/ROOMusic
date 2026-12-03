@@ -18,7 +18,7 @@ type CollectionHeroProps = {
   owner: string;
   /** 歌单的创建时间（RFC 3339）；我喜欢的音乐没有。 */
   createdAt?: string;
-  /** “播放全部”与“···”。 */
+  /** “播放全部”与“···”；没有时为 null（我的收藏）。 */
   actions: ReactNode;
   /** 标题的引用：给了就能由程序聚焦（不进 Tab 顺序），页面里别的焦点目标消失时（清除全部播放历史）把焦点放到这里。 */
   titleRef?: RefObject<HTMLHeadingElement | null>;
@@ -43,7 +43,7 @@ export function CollectionHero({ title, cover, tint, onRename, renameBusy = fals
             <span className={styles.name}>{owner}</span>
             {createdAt === undefined ? null : <time dateTime={createdAt}>{formatDate(createdAt)} 创建</time>}
           </p>
-          <div className={styles.actions}>{actions}</div>
+          {actions === null ? null : <div className={styles.actions}>{actions}</div>}
         </div>
       </div>
     </header>
