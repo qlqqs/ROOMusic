@@ -114,7 +114,7 @@ for (const scenario of ["without-media", "broken-image"] as const) {
       await expect(bio).toHaveCount(0);
     } else {
       expect(mock.callsTo("GET", portraitPath)).toHaveLength(0);
-      await expect(header.getByRole("button", { name: /^图片来源|指定对应/ })).toHaveCount(0);
+      await expect(header.getByRole("button", { name: /^图片来源|指定匹配/ })).toHaveCount(0);
       await expect(bio).toHaveCount(0);
     }
     await expectNoHorizontalOverflow(page, scenario);

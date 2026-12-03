@@ -156,7 +156,7 @@ for (const width of [375, 1440]) {
     const row = await expectLocated(page, fixture);
     await expectVisibleFocusRing(page, "定位后的曲目行");
     await page.keyboard.press("Tab");
-    const play = row.getByRole("button", { name: "从这首开始播放", exact: true });
+    const play = row.getByRole("button", { name: "从此曲目开始播放", exact: true });
     await expect(play).toBeFocused();
     await expect(play).toBeEnabled();
     await page.keyboard.press("Tab");

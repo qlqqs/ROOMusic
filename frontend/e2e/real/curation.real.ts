@@ -23,7 +23,7 @@ test("自动整理设置：真实后端下取消打开不写入，源的开关�
   // 打开前要确认；取消之后没有写入，开关仍是关闭。
   const toggle = page.getByRole("switch", { name: "自动整理" });
   await toggle.click();
-  const consent = page.getByRole("dialog", { name: "打开自动整理？" });
+  const consent = page.getByRole("dialog", { name: "启用自动整理？" });
   await expect(consent).toBeVisible();
   await consent.getByRole("button", { name: "取消" }).click();
   await expect(toggle).not.toBeChecked();
@@ -34,8 +34,8 @@ test("自动整理设置：真实后端下取消打开不写入，源的开关�
   await page.getByRole("link", { name: "记录", exact: true }).click();
   await page.getByRole("link", { name: "整理批次", exact: true }).click();
   await expect(page.getByText("还没有自动整理的记录。")).toBeVisible();
-  await page.getByRole("link", { name: "不再提出", exact: true }).click();
-  await expect(page.getByText("没有标记。")).toBeVisible();
+  await page.getByRole("link", { name: "已忽略", exact: true }).click();
+  await expect(page.getByText("还没有已忽略的修改。")).toBeVisible();
 
   // 关掉一个源：刷新之后仍是关闭；最后恢复原状（真实用例共用一个数据库）。
   await page.getByRole("link", { name: "外部来源", exact: true }).click();
