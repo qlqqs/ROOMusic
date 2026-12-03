@@ -6,11 +6,11 @@ type EmptyStateProps = {
   icon: ReactNode;
   /** 一句话说明现在是什么情况，例如“还没有歌单”。 */
   title: string;
-  /** 下一步怎么做。 */
-  children: ReactNode;
+  /** 下一步怎么做；一句标题已经说清楚时可以省略。 */
+  children?: ReactNode;
   /** 下一步的入口（按钮或链接）；没有时不渲染。 */
   action?: ReactNode;
-  /** 卡片里的紧凑档：横排，小图标块、标题与说明，入口在右侧（窄屏换到下一行）；自带细线卡片框。 */
+  /** 卡片里的紧凑档：横排，小图标块、标题与说明，入口在右侧（窄屏换到下一行）；自己不画框，放在已有的卡片里。 */
   compact?: boolean;
 };
 
@@ -26,7 +26,7 @@ export function EmptyState({ icon, title, children, action, compact = false }: E
       </span>
       <div className={styles.copy}>
         <p className={styles.title}>{title}</p>
-        <div className={styles.text}>{children}</div>
+        {children === undefined ? null : <div className={styles.text}>{children}</div>}
       </div>
       {action === undefined ? null : <div className={styles.action}>{action}</div>}
     </div>

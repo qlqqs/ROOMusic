@@ -46,14 +46,13 @@
   margin-top: var(--space-1);
 }
 
-/* 紧凑档：横排，细线卡片框；图标块 36px，标题 14px，说明 12px，入口在右侧。 */
+/* 紧凑档：放在已有的卡片里（设置分组、列表卡片），自己不画框；横排，图标块 36px，标题 14px，说明 12px，入口在右侧。 */
 .empty[data-compact] {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   padding: 14px var(--space-4);
-  border: 1px solid var(--color-divider);
-  background: color-mix(in srgb, var(--color-raised) 55%, transparent);
+  border: 0;
   text-align: start;
 }
 

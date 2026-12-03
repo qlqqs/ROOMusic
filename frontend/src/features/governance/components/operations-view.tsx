@@ -1,9 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { History } from "lucide-react";
 import { useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Pagination, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { EmptyState, Pagination, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
 import type { OperationPageDTO } from "../api/decoders";
 import { sourceName } from "../change-summary";
 import { OPERATION_PAGE_SIZE, useOperations, type CurationFilter } from "../hooks/use-operations";
@@ -139,7 +140,13 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
             outOfRange ? (
               <Skeleton label="正在加载操作记录…" lines={4} />
             ) : data.pagination.total === 0 ? (
-              <p>{!filtered ? "还没有操作记录。" : !targeted ? "还没有这些自动整理的记录。" : groupId === undefined ? "此发行还没有操作记录。" : "还没有这些记录。"}</p>
+              <EmptyState
+                compact
+                icon={<History />}
+                title={!filtered ? "还没有操作记录" : !targeted ? "还没有这些自动整理的记录" : groupId === undefined ? "此发行还没有操作记录" : "还没有这些记录"}
+              >
+                {filtered ? undefined : "修改发行信息、调整归组或自动整理后，记录会显示在这里。"}
+              </EmptyState>
             ) : (
               <div aria-busy={operations.isPlaceholderData}>
                 <OperationList caption="操作记录" items={data.items} showRelease onRevert={revert.open} />

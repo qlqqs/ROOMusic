@@ -1,5 +1,5 @@
-import { BookUser, ChevronDown, ChevronUp, FileText, Image, Lock, ScanSearch, UserRound, type LucideIcon } from "lucide-react";
-import { Button, QueryContent, SettingsGroup, Skeleton, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
+import { ArrowDownUp, BookUser, ChevronDown, ChevronUp, FileText, Image, Lock, ScanSearch, UserRound, type LucideIcon } from "lucide-react";
+import { Button, EmptyState, QueryContent, SettingsGroup, Skeleton, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import type { SourceOrderCapability, SourceOrderDTO } from "../api/source-order";
 import { useSetSourceOrder, useSourceOrders } from "../hooks/use-source-order";
 import styles from "./source-order-section.module.css";
@@ -78,7 +78,13 @@ export function SourceOrderSection() {
       <QueryContent query={orders} loading={<Skeleton label="正在加载来源顺序…" lines={3} />}>
         {(items) => {
           const adjustable = items.filter((item) => item.sources.length > 1);
-          if (adjustable.length === 0) return <p className={styles.empty}>每类信息目前只有一个来源。</p>;
+          if (adjustable.length === 0) {
+            return (
+              <EmptyState compact icon={<ArrowDownUp />} title="每类信息目前只有一个来源">
+                安装更多数据来源插件后，可以在这里调整先后。
+              </EmptyState>
+            );
+          }
           return (
             <div className={styles.grid} data-settings-flush="">
               {adjustable.map((item) => (

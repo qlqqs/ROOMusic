@@ -1,7 +1,7 @@
-import { MoreHorizontal, Plus, TriangleAlert } from "lucide-react";
+import { MoreHorizontal, Plus, Router, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useMembers } from "../../members";
-import { Button, CheckboxRow, ConfirmDialog, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, TextField, useMutationToast } from "../../../shared/ui";
+import { Button, CheckboxRow, ConfirmDialog, EmptyState, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, TextField, useMutationToast } from "../../../shared/ui";
 import type { AirPlayFormatDTO, CastFormatDTO, LanDeviceDTO, LanDeviceSettingsChange, LanDeviceSettingsDTO, SlimProtoFormatDTO } from "../api/decoders";
 import { useAddLanDevice, useFinishAirPlayPairing, useLanDevices, useLanDeviceSettings, usePutAirPlayFormat, usePutCastFormat, usePutSlimProtoFormat, usePutLanDeviceGrants, useRemoveLanDevice, useStartAirPlayPairing, useUpdateLanDeviceSettings } from "../hooks/use-lan-devices";
 import styles from "./lan-devices-settings.module.css";
@@ -130,19 +130,23 @@ function DeviceList({ settings }: { settings: LanDeviceSettingsDTO }) {
   const [granting, setGranting] = useState<LanDeviceDTO | null>(null);
   const [formatting, setFormatting] = useState<LanDeviceDTO | null>(null);
   const [pairing, setPairing] = useState<LanDeviceDTO | null>(null);
+  const addButton = (
+    <Button icon={<Plus size={16} />} onClick={() => setAdding(true)} disabled={!settings.enabled}>
+      手动添加
+    </Button>
+  );
   return (
     <SettingsGroup
       title="设备"
-      action={<Button icon={<Plus size={16} />} onClick={() => setAdding(true)} disabled={!settings.enabled}>手动添加</Button>}
+      // 启用后，入口在列表有设备（或读取失败）时放标题右侧；没有设备时在空状态里；加载中不放，免得读完后跳位置。
+      action={!settings.enabled || devices.isError || (devices.data?.length ?? 0) > 0 ? addButton : undefined}
     >
       <QueryContent query={devices} loading={<Skeleton label="正在加载设备…" lines={3} />}>
         {(items) =>
           items.length === 0 ? (
-            <p className={styles.empty}>
-              {settings.enabled
-                ? "还没有找到设备。请确认设备和服务器在同一个局域网中，也可以手动添加。"
-                : "启用“使用局域网中的播放设备”后开始查找。"}
-            </p>
+            <EmptyState compact icon={<Router />} title="还没有找到设备" action={settings.enabled ? addButton : undefined}>
+              {settings.enabled ? "请确认设备和服务器在同一个局域网中，也可以手动添加。" : "启用“使用局域网中的播放设备”后开始查找。"}
+            </EmptyState>
           ) : (
             items.map((device) => {
               const actions = [

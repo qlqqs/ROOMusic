@@ -1,8 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
-import { FileDigit, MoreHorizontal, Upload } from "lucide-react";
+import { FileDigit, MoreHorizontal, Puzzle, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 import { failureOf } from "../../../shared/api";
-import { Button, ConfirmDialog, FactList, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, useMutationToast, useTooltip, VisuallyHidden, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, EmptyState, FactList, FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, StatusTag, Switch, useMutationToast, useTooltip, VisuallyHidden, type MenuAction } from "../../../shared/ui";
 import type { CurationSourceDTO } from "../api/decoders";
 import type { InstalledPluginDTO, PluginPreviewDTO } from "../api/plugins";
 import { capabilitiesText, sourceInactiveText, writesOwnChanges } from "../curation-text";
@@ -147,15 +147,19 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
     );
   }
 
+  const upload = (
+    <Button icon={<Upload size={16} />} busy={preview.isPending} onClick={() => fileInput.current?.click()}>
+      上传插件
+    </Button>
+  );
   return (
     <SettingsGroup
       title="已安装"
       action={
         <>
           <input ref={fileInput} type="file" accept=".zip,application/zip" className={styles.file} tabIndex={-1} aria-hidden="true" onChange={choose} />
-          <Button icon={<Upload size={16} />} busy={preview.isPending} onClick={() => fileInput.current?.click()}>
-            上传插件
-          </Button>
+          {/* 有插件（或读取失败）时入口在标题右侧；还没有插件时在空状态里；加载中不放，免得读完后跳位置。 */}
+          {plugins.isError || (plugins.data?.length ?? 0) > 0 ? upload : null}
         </>
       }
       footer={
@@ -169,7 +173,9 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
       <QueryContent query={plugins} loading={<Skeleton label="正在加载插件…" lines={2} />}>
         {(items) =>
           items.length === 0 ? (
-            <p className={styles.empty}>还没有安装插件。数据来源插件可提供曲目搜索、封面、歌词和艺人信息。插件在沙箱中运行，只能访问其声明的地址。</p>
+            <EmptyState compact icon={<Puzzle />} title="还没有安装插件" action={upload}>
+              数据来源插件可提供曲目搜索、封面、歌词和艺人信息。插件在沙箱中运行，只能访问其声明的地址。
+            </EmptyState>
           ) : (
             <>
               {note === null ? null : <p className={sectionStyles.groupNote}>{note}</p>}

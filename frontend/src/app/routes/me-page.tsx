@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, LogOut, Settings, SunMoon } from "lucide-react";
+import { ChevronRight, ListMusic, LogOut, Settings, SunMoon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { roleLabels, useLogout, useViewerScope } from "../../features/auth";
 import { useCachedConflictCount } from "../../features/curation";
 import { useCachedTodoCounts } from "../../features/governance";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
-import { Avatar, Button, CountBadge, FailureNotice, Page } from "../../shared/ui";
+import { Avatar, Button, CountBadge, EmptyState, FailureNotice, Page } from "../../shared/ui";
 import { visibleNavGroups, type NavItem } from "../shell/nav-items";
 import { ColorSchemeSwitch } from "../shell/color-scheme-switch";
 import { NewPlaylistButton } from "../shell/new-playlist-button";
@@ -145,8 +145,10 @@ function PlaylistRows() {
   const data = playlists.data;
   if (data !== undefined && data.items.length === 0) {
     return (
-      <li className={styles.empty} data-kind="plain">
-        还没有歌单。点击“＋”新建歌单。
+      <li data-kind="plain">
+        <EmptyState compact icon={<ListMusic />} title="还没有歌单">
+          点击“＋”新建歌单。
+        </EmptyState>
       </li>
     );
   }

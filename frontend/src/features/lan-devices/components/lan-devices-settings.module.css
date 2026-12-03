@@ -1,11 +1,3 @@
-.empty {
-  margin: 0;
-  padding: var(--space-4);
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  line-height: var(--lh-body);
-}
-
 .rowEnd {
   display: inline-flex;
   align-items: center;

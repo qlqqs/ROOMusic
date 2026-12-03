@@ -1,9 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { Disc3, FolderPlus, SearchX } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { formatCount } from "../../../shared/lib/number";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Pagination, Panel, QueryContent } from "../../../shared/ui";
+import { buttonClassName, EmptyState, Pagination, Panel, QueryContent } from "../../../shared/ui";
 import { isFiltered, type AlbumSearch } from "../album-search";
 import type { ReleaseGroupSummaryDTO } from "../api/decoders";
 import { useAlbumPage } from "../hooks/use-album-page";
@@ -65,18 +66,32 @@ export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: Al
             if (outOfRange) return <AlbumGridSkeleton />;
             if (data.pagination.total === 0) {
               return filtered ? (
-                <p>
-                  没有符合条件的专辑。{" "}
-                  <Link to="/albums" search={{ sort: search.sort }}>
-                    清除筛选
-                  </Link>
-                </p>
-              ) : isAdmin ? (
-                <p>
-                  曲库中还没有专辑。添加音乐目录并扫描后，专辑会出现在这里。 <Link to="/settings/library">前往曲库</Link>
-                </p>
+                <EmptyState
+                  icon={<SearchX />}
+                  title="没有符合条件的专辑"
+                  action={
+                    <Link to="/albums" search={{ sort: search.sort }} className={buttonClassName("secondary")}>
+                      清除筛选
+                    </Link>
+                  }
+                >
+                  换个关键词，或清除筛选查看全部专辑。
+                </EmptyState>
               ) : (
-                <p>曲库中还没有专辑。</p>
+                <EmptyState
+                  icon={<Disc3 />}
+                  title="曲库中还没有专辑"
+                  action={
+                    isAdmin ? (
+                      <Link to="/settings/library" className={buttonClassName("primary")}>
+                        <FolderPlus size={16} aria-hidden="true" />
+                        添加音乐目录
+                      </Link>
+                    ) : undefined
+                  }
+                >
+                  {isAdmin ? "添加音乐目录并扫描后，专辑会显示在这里。" : "管理员添加音乐并扫描后，专辑会显示在这里。"}
+                </EmptyState>
               );
             }
             return (
