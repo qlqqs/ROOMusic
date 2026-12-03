@@ -43,11 +43,16 @@ func partialAlbumNames(e catalog.CurationEvidence, r sources.Release, remoteCoun
 
 // 部分结构只支持后台的组级对应。参与配对的曲目须有曲名、时长且没有标识反证。
 func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (string, int) {
-	discs := e.DiscPositions()
-	media, dropped := orderedMatchMedia(r, len(discs))
+	media, _ := orderedMatchMedia(r, len(e.DiscPositions()))
 	if !r.Complete || !completeMedia(media) || r.Group.ID == "" {
 		return "", 0
 	}
+	return partialStructureRule(e, r, snapshot)
+}
+
+func partialStructureRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (string, int) {
+	discs := e.DiscPositions()
+	media, dropped := orderedMatchMedia(r, len(discs))
 	var c comparison
 	c.compareRelease(e, "model", r)
 	if slices.ContainsFunc(c.conflicts, func(code string) bool { return !editionDifference(code) }) {

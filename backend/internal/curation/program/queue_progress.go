@@ -57,7 +57,7 @@ func (w *Worker) cooling(subject string) bool {
 func (w *Worker) nextDelay(ctx context.Context) (time.Duration, error) {
 	var due sql.NullTime
 	now := w.opts.Now()
-	err := w.db.QueryRowContext(ctx, `SELECT min(next_attempt_at) FROM curation_work_states WHERE subject='release' AND next_attempt_at>$1
+	err := w.db.QueryRowContext(ctx, `SELECT min(next_attempt_at) FROM curation_work_states WHERE subject IN ('release','plugin_release') AND next_attempt_at>$1
         AND (status='unmatched' OR status='try_later' AND result ? 'retry')`, now).Scan(&due)
 	if err != nil {
 		return 0, err
@@ -133,6 +133,8 @@ func inactiveQueueSource(subject string, list []curation.SourceSettings) *curati
 	switch subject {
 	case "release":
 		caps = []sources.Capability{sources.ReleaseLookup}
+	case "plugin_release":
+		caps = []sources.Capability{sources.AlbumSearch, sources.TrackSearch}
 	case "fingerprint":
 		caps = []sources.Capability{sources.FingerprintLookup}
 	case "lyrics":
@@ -184,7 +186,7 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 				p.State, reason = "idle", ""
 			}
 		}
-		if subject == "release" && remaining > 0 && ready == 0 {
+		if (subject == "release" || subject == "plugin_release") && remaining > 0 && ready == 0 {
 			var waitSource, waitReason string
 			var retryAt time.Time
 			err := w.db.QueryRowContext(ctx, queueCandidatesSQL+`SELECT retry_source,retry_reason,next_attempt_at FROM candidates

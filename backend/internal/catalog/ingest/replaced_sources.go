@@ -110,7 +110,7 @@ func cleanupReplacedSources(ctx context.Context, tx *sql.Tx, rootIDs []string, d
 		`DELETE FROM external_links WHERE object_type='track' AND object_id IN (SELECT track_id FROM replaced_sources)`,
 		`DELETE FROM releases r WHERE r.id IN (SELECT release_id FROM replaced_sources)
 		  AND NOT EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=r.id)`,
-		`DELETE FROM curation_work_states w WHERE (w.subject IN ('release','artwork') AND w.target_id IN
+		`DELETE FROM curation_work_states w WHERE (w.subject IN ('release','artwork','plugin_release') AND w.target_id IN
 		  (SELECT x.release_id FROM replaced_sources x WHERE NOT EXISTS (SELECT FROM releases WHERE id=x.release_id)))`,
 		`DELETE FROM scan_candidate_states WHERE release_id IN (SELECT x.release_id FROM replaced_sources x WHERE NOT EXISTS (SELECT FROM releases WHERE id=x.release_id))`,
 		`DELETE FROM external_links WHERE object_type='release' AND object_id IN

@@ -12,6 +12,7 @@ import (
 )
 
 type projectionOptions struct {
+	plugins                  pluginSources
 	now                      time.Time
 	fingerprints             bool
 	coverChange, lyricChange sql.NullTime
@@ -24,6 +25,10 @@ func (w *Worker) projectionOptions(ctx context.Context) (projectionOptions, erro
 		return opts, err
 	}
 	opts.fingerprints = step != nil
+	opts.plugins, err = w.identificationSources(ctx)
+	if err != nil {
+		return opts, err
+	}
 	for capability, target := range map[sources.Capability]*sql.NullTime{
 		sources.CoverArt: &opts.coverChange, sources.LyricsLookup: &opts.lyricChange,
 	} {
@@ -234,6 +239,9 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		}
 	}
 	if err := w.saveMediaProjection(ctx, tx, projected, completed, releaseMediaBindings); err != nil {
+		return err
+	}
+	if err := projectPluginReleases(ctx, tx, entries, opts.plugins); err != nil {
 		return err
 	}
 	if len(missingFingerprint) > 0 {

@@ -1,0 +1,288 @@
+package program
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/sources"
+)
+
+var errPluginLimit = errors.New("插件识别请求已达上限")
+
+type pluginRetry struct {
+	Source string    `json:"source"`
+	Step   string    `json:"step"`
+	Reason string    `json:"reason"`
+	Kind   string    `json:"kind"`
+	At     time.Time `json:"retry_at"`
+}
+type pluginCursor struct {
+	RecheckAt *time.Time                 `json:"recheck_at,omitempty"`
+	Route     string                     `json:"route,omitempty"`
+	Calls     int                        `json:"requests_used"`
+	Status    string                     `json:"status,omitempty"`
+	Cache     map[string]json.RawMessage `json:"cache,omitempty"`
+	Retry     *pluginRetry               `json:"retry,omitempty"`
+}
+type pluginRun struct {
+	Current string                   `json:"current_plugin,omitempty"`
+	Plugins map[string]*pluginCursor `json:"plugins"`
+	Retry   *pluginRetry             `json:"retry,omitempty"`
+}
+
+type pluginAttempt struct {
+	offline bool
+	fetched time.Time
+	w       *Worker
+	source  curation.SourceSettings
+	finder  sources.AlbumFinder
+	cursor  *pluginCursor
+	run     *pluginRun
+	state   curation.WorkState
+}
+
+func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) error {
+	r, err := a.w.db.ExecContext(ctx, `UPDATE curation_work_states SET status=$4,result=$5,next_attempt_at=$6,needs_work=($4='pending'),updated_at=now() WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
+ AND NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND status='matched')`, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(a.run), at)
+	if err != nil {
+		return err
+	}
+	n, err := r.RowsAffected()
+	if err == nil && n == 0 {
+		return errReleaseChanged
+	}
+	return err
+}
+
+// 每次调用前记额度，完成后记响应；游标回放只读相同能力和参数的结果。
+func pluginCall[T any](ctx context.Context, a *pluginAttempt, cap string, query any, call func() (T, error)) (T, error) {
+	var result T
+	key := cap + "/" + digest(query)
+	if b, ok := a.cursor.Cache[key]; ok {
+		err := json.Unmarshal(b, &result)
+		return result, err
+	}
+	if a.cursor.Calls >= 8 {
+		return result, errPluginLimit
+	}
+	if pause := a.w.policy.Pause(a.source.ID); pause != nil {
+		return result, pause
+	}
+	a.cursor.Calls++
+	if err := a.save(ctx, "pending", nil); err != nil {
+		return result, err
+	}
+	result, err := call()
+	if errors.Is(err, sources.ErrNotFound) {
+		err = nil
+	}
+	if err != nil {
+		return result, err
+	}
+	a.cursor.Cache[key] = jsonValue(result)
+	return result, a.save(ctx, "pending", nil)
+}
+func (a *pluginAttempt) SearchAlbums(ctx context.Context, q sources.AlbumQuery) (sources.AlbumSearchResult, error) {
+	return pluginCall(ctx, a, "album_search", q, func() (sources.AlbumSearchResult, error) { return a.finder.SearchAlbums(ctx, q) })
+}
+func (a *pluginAttempt) AlbumTracks(ctx context.Context, id, cursor string) (sources.AlbumTracksPage, error) {
+	return pluginCall(ctx, a, "album_tracks", [2]string{id, cursor}, func() (sources.AlbumTracksPage, error) { return a.finder.AlbumTracks(ctx, id, cursor) })
+}
+func (a *pluginAttempt) searchTracks(ctx context.Context, q sources.TrackSearchQuery) (sources.TrackSearchResult, error) {
+	return pluginCall(ctx, a, "track_search", q, func() (sources.TrackSearchResult, error) { return a.w.sources.SearchTracks(ctx, a.source.ID, q) })
+}
+
+type pluginSearchSnapshot struct {
+	Name      string         `json:"source_name"`
+	AlbumIDs  []string       `json:"album_ids,omitempty"`
+	Identity  string         `json:"identity"`
+	Version   string         `json:"plugin_sha256"`
+	Rule      int            `json:"rule_version"`
+	Status    string         `json:"status"`
+	Conflicts []string       `json:"conflicts,omitempty"`
+	Proof     pluginEvidence `json:"evidence"`
+}
+
+func pluginStatus(m MatchResult) string {
+	switch m.Status {
+	case "matched":
+		return "matched"
+	case "uncertain":
+		return "conflict"
+	default:
+		return "unmatched"
+	}
+}
+
+func (a *pluginAttempt) identify(ctx context.Context, original catalog.CurationEvidence) (pluginEvidence, MatchResult, error) {
+	e := pluginLocalEvidence(original)
+	a.fetched = a.w.opts.Now()
+	a.offline = false
+	var body []byte
+	var fetched time.Time
+	err := a.w.db.QueryRowContext(ctx, `SELECT body,fetched_at FROM external_snapshots WHERE source=$1 AND entity_type='identification' AND entity_id=$2 AND request='plugin_search'`, a.source.ID, e.ID).Scan(&body, &fetched)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return pluginEvidence{}, MatchResult{}, err
+	}
+	if err == nil {
+		var old pluginSearchSnapshot
+		if err = json.Unmarshal(body, &old); err != nil {
+			return pluginEvidence{}, MatchResult{}, err
+		}
+		if (old.Status == "unmatched" || old.Status == "conflict") && old.Identity == pluginLocalDigest(original) && (old.Status != "unmatched" || a.w.opts.Now().Before(fetched.AddDate(0, 0, 90))) {
+			if len(old.AlbumIDs) > 0 {
+				var albums []byte
+				err := a.w.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(s.body ORDER BY a.ord),'[]') FROM unnest($2::text[]) WITH ORDINALITY a(id,ord) JOIN external_snapshots s ON s.source=$1 AND s.entity_type='release' AND s.entity_id=a.id AND s.request='album_tracks'`, a.source.ID, old.AlbumIDs).Scan(&albums)
+				if err != nil {
+					return pluginEvidence{}, MatchResult{}, err
+				}
+				if err = json.Unmarshal(albums, &old.Proof.Albums); err != nil {
+					return pluginEvidence{}, MatchResult{}, err
+				}
+			}
+			prior := decidePlugin(e, a.source.ID, old.Proof)
+			if len(old.Proof.Albums) == len(old.AlbumIDs) && pluginStatus(prior) == old.Status && slices.Equal(prior.Conflicts, old.Conflicts) {
+				a.fetched = fetched
+				a.offline = true
+				return old.Proof, prior, nil
+			}
+		}
+	}
+	proof, err := a.collect(ctx, e)
+	if err != nil {
+		return proof, MatchResult{}, err
+	}
+	return proof, decidePlugin(e, a.source.ID, proof), nil
+}
+
+func pluginLocalDigest(e catalog.CurationEvidence) string {
+	return digest([]string{IdentityDigest(e), e.FileDigest})
+}
+
+func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvidence) error {
+	p, err := w.identificationSources(ctx)
+	if err != nil {
+		return err
+	}
+	states, err := curation.LoadWorkStates(ctx, w.db, "plugin_release", []string{e.ID})
+	if err != nil {
+		return err
+	}
+	state := states[e.ID]
+	if state.InputDigest != pluginInput(e, p) || len(p.plugins) == 0 {
+		return errReleaseChanged
+	}
+	var eligible bool
+	err = w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1 AND status<>'matched' AND (NOT $2 OR status IN ('unmatched','conflict'))) AND NOT EXISTS (SELECT FROM curation_release_match_results WHERE release_id=$1 AND status='matched')`, e.ID, p.mbEnabled).Scan(&eligible)
+	if err != nil {
+		return err
+	}
+	if !eligible {
+		return errReleaseChanged
+	}
+	run := pluginRun{}
+	if len(state.Result) > 0 {
+		if err = json.Unmarshal(state.Result, &run); err != nil {
+			return err
+		}
+	}
+	if run.Plugins == nil {
+		run.Plugins = map[string]*pluginCursor{}
+	}
+	run.Retry = nil
+	a := pluginAttempt{w: w, run: &run, state: state}
+	status := "done"
+	var next *time.Time
+	for _, s := range p.plugins {
+		run.Current = s.ID
+		cur := run.Plugins[s.ID]
+		if cur == nil || cur.RecheckAt != nil && !w.opts.Now().Before(*cur.RecheckAt) {
+			cur = &pluginCursor{}
+			run.Plugins[s.ID] = cur
+		}
+		a.source, a.cursor = s, cur
+		if cur.Cache == nil {
+			cur.Cache = map[string]json.RawMessage{}
+		}
+		if cur.Status == "" || cur.Status == "try_later" {
+			cur.Retry = nil
+			a.finder, _ = w.sources.AlbumFinder(s.ID)
+			proof, m, err := a.identify(ctx, e)
+			switch {
+			case ctx.Err() != nil:
+				return ctx.Err()
+			case errors.Is(err, errPluginLimit):
+				m = uncertain(newMatch("album", "search"), "request_limit")
+				m.Source = s.ID
+			case curation.IsSourceUnavailable(err) || errors.Is(err, context.DeadlineExceeded):
+				var pause *sources.QueuePause
+				if !errors.As(err, &pause) {
+					pause = w.policy.Unavailable(s.ID)
+				}
+				cur.Status = "try_later"
+				cur.Retry = &pluginRetry{Source: s.ID, Step: cur.Route, Kind: "source", Reason: pause.Reason, At: pause.RetryAt}
+			case errors.Is(err, sources.ErrInvalidResponse):
+				cur.Status = "query_error"
+			case failureCode(err) == "source_disabled" || failureCode(err) == "not_found":
+				return errReleaseChanged
+			case err != nil:
+				return err
+			case proof.Route == "":
+				cur.Status = "skipped"
+			}
+			if cur.Retry == nil && cur.Status != "query_error" && cur.Status != "skipped" {
+				if m.Status == "matched" {
+					for _, l := range pluginLinks(e.ID, m) {
+						if hasMarker(e.Suppressions, l.ObjectType, l.ObjectID, "external_link", s.ID+"\x00"+l.ExternalID) {
+							m.Status, m.Rule = "no_usable_candidates", "candidates_revoked"
+							m.Conflicts = []string{"suppressed"}
+							break
+						}
+					}
+				}
+				if err = w.savePluginDecision(ctx, e, &a, proof, m); err != nil {
+					return err
+				}
+				cur.Status = pluginStatus(m)
+				if cur.Status == "unmatched" {
+					at := a.fetched.AddDate(0, 0, 90)
+					cur.RecheckAt = &at
+				}
+				if cur.Status == "matched" {
+					return nil
+				}
+			}
+			if cur.Retry == nil {
+				cur.Cache = nil
+			}
+			if err = a.save(ctx, "pending", nil); err != nil {
+				return err
+			}
+		}
+		if cur.RecheckAt != nil && (next == nil || cur.RecheckAt.Before(*next)) {
+			next = cur.RecheckAt
+		}
+		if cur.Retry != nil && (run.Retry == nil || cur.Retry.At.Before(run.Retry.At)) {
+			run.Retry = cur.Retry
+		}
+		if cur.Status == "unmatched" && status == "done" {
+			status = "unmatched"
+		}
+		if cur.Status == "conflict" {
+			status = "conflict"
+		} else if cur.Status == "query_error" && status != "conflict" {
+			status = "query_error"
+		}
+	}
+	run.Current = ""
+	if run.Retry != nil {
+		return a.save(ctx, "try_later", &run.Retry.At)
+	}
+	return a.save(ctx, status, next)
+}

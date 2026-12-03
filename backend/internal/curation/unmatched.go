@@ -20,9 +20,10 @@ func (w *Writer) UnmatchedReleases(ctx context.Context, ruleVersion int16, page,
      `+activeMatchDismissalSQL+` AS dismissal
    FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id
    JOIN curation_eligible_releases e ON e.id=v.id
-   JOIN curation_work_states s ON s.subject='release' AND s.target_id=v.id
+   JOIN curation_work_states s ON s.subject=CASE WHEN m.source LIKE 'plugin:%' THEN 'plugin_release' ELSE 'release' END AND s.target_id=v.id
    LEFT JOIN curation_active_match_dismissals d ON d.release_id=v.id AND d.source=m.source
-   WHERE m.status='unmatched' AND s.status='unmatched' AND coalesce(s.match_rule_version,s.rule_version)=$1
+   WHERE m.status='unmatched' AND (m.source LIKE 'plugin:%' OR s.status='unmatched' AND coalesce(s.match_rule_version,s.rule_version)=$1)
+   AND NOT EXISTS (SELECT FROM curation_release_match_results x WHERE x.release_id=m.release_id AND x.status='matched')
  ), filtered AS (SELECT * FROM unmatched WHERE (dismissal IS NOT NULL)=($4='dismissed')),
  page AS (SELECT * FROM filtered ORDER BY checked_at DESC NULLS LAST,release_id,source LIMIT $3 OFFSET ($2::bigint-1)*$3),
  items AS (
@@ -51,8 +52,8 @@ func (w *Writer) UnmatchedReleases(ctx context.Context, ruleVersion int16, page,
  )
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(m)||jsonb_build_object('local',`+localMatchEvidenceSQL+`,'candidates',`+matchCandidatesSQL+`) ORDER BY checked_at DESC NULLS LAST,release_id,source) FROM items m),'[]'),
    'pagination',jsonb_build_object('page',$2::bigint,'page_size',$3::int,'total',(SELECT count(*) FROM filtered)),
-   'summary',jsonb_build_object('total',(SELECT count(*) FROM unmatched WHERE dismissal IS NULL),
-                                'dismissed',(SELECT count(*) FROM unmatched WHERE dismissal IS NOT NULL)))`,
+   'summary',jsonb_build_object('total',(SELECT count(DISTINCT release_id) FROM unmatched WHERE dismissal IS NULL),
+                                'dismissed',(SELECT count(DISTINCT release_id) FROM unmatched WHERE dismissal IS NOT NULL)))`,
 		ruleVersion, page, size, state)
 	return w.pageWithArtworks(ctx, row)
 }

@@ -118,7 +118,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	snapshotID := ""
 	if source.Snapshot != nil {
 		snapshotID = source.Snapshot.ID
-		if !uuid.Valid(snapshotID) || source.Provider != "musicbrainz" || level != catalog.LevelProgramExternal {
+		if !uuid.Valid(snapshotID) || (source.Provider != "musicbrainz" && !pluginLinkSource(source.Provider)) || level != catalog.LevelProgramExternal {
 			return Applied{}, operations.Invalid("invalid_input", "发行字段缺少有效快照")
 		}
 	} else {

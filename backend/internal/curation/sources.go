@@ -37,6 +37,7 @@ type SourceRequirement struct {
 }
 
 type SourceSettings struct {
+	PluginHash     string               `json:"-"`
 	Requirements   []SourceRequirement  `json:"requirements,omitempty"`
 	Upstreams      []string             `json:"upstreams,omitempty"`
 	ID             string               `json:"id"`
@@ -77,17 +78,29 @@ func (s *Sources) registrations() []SourceRegistration {
 	defer s.mu.RUnlock()
 	return slices.Concat(s.registered, s.plugins)
 }
-func (s *Sources) PluginIDs(cap sources.Capability) []string {
+func (s *Sources) PluginIDs(caps ...sources.Capability) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var ids []string
 	for _, r := range s.plugins {
-		if slices.Contains(r.Declaration.Capabilities, cap) {
+		if slices.ContainsFunc(caps, func(cap sources.Capability) bool { return slices.Contains(r.Declaration.Capabilities, cap) }) {
 			ids = append(ids, r.Declaration.ID)
 		}
 	}
 	return ids
 }
+
+// 写入插件识别结论前锁定取证时启用的版本，与升级、删除和停用串行。
+func (s *Sources) LockPluginVersion(ctx context.Context, tx *sql.Tx, source SourceSettings) (bool, error) {
+	var hash string
+	err := tx.QueryRowContext(ctx, `SELECT p.sha256 FROM source_plugins p JOIN curation_source_settings s ON s.source='plugin:'||p.id
+ WHERE s.source=$1 AND s.enabled AND p.disabled_reason='' FOR SHARE OF p,s`, source.ID).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return hash == source.PluginHash, err
+}
+
 func (s *Sources) lookup(id string) (SourceRegistration, bool) {
 	for _, r := range s.registrations() {
 		if r.Declaration.ID == id {
@@ -115,7 +128,7 @@ func manualSourceActor(ctx context.Context) string {
 
 func (s *Sources) sourceState(ctx context.Context, tx *sql.Tx, r SourceRegistration, overall Settings) (SourceSettings, error) {
 	d := r.Declaration
-	item := SourceSettings{Upstreams: d.Upstreams, ID: d.ID, Name: d.Name, Capabilities: d.Capabilities, Enabled: d.DefaultEnabled}
+	item := SourceSettings{PluginHash: r.PluginHash, Upstreams: d.Upstreams, ID: d.ID, Name: d.Name, Capabilities: d.Capabilities, Enabled: d.DefaultEnabled}
 	err := tx.QueryRowContext(ctx, `SELECT enabled FROM curation_source_settings WHERE source=$1`, d.ID).Scan(&item.Enabled)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SourceSettings{}, err

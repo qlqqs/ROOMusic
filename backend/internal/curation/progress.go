@@ -34,7 +34,7 @@ type BatchProgress struct {
 	Operations int       `json:"operations"`
 }
 
-var ProgramQueueSubjects = [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint"}
+var ProgramQueueSubjects = [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release"}
 
 type QueueProgress struct {
 	InactiveReason              *string    `json:"inactive_reason,omitempty"`
@@ -68,11 +68,18 @@ func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status Program
 	p := Progress{State: "unavailable", RuleVersion: ruleVersion}
 	r := &p.Releases
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT (SELECT count(*) FROM curation_work_states s WHERE `+recheckEligibleSQL+`),count(*),count(*) FILTER (WHERE s.status NOT IN ('pending','try_later')),
- count(*) FILTER (WHERE s.status='matched'),count(*) FILTER (WHERE s.status='unmatched' AND d.operation_id IS NULL),
- count(*) FILTER (WHERE s.status='conflict' AND d.operation_id IS NULL),count(*) FILTER (WHERE s.status='try_later'),count(*) FILTER (WHERE s.status='query_error'),
+ SELECT (SELECT count(*) FROM curation_work_states s WHERE `+recheckEligibleSQL+`),count(*),count(*) FILTER (WHERE s.status NOT IN ('pending','try_later') OR p.matched OR p.unmatched OR p.conflict),
+ count(*) FILTER (WHERE s.status='matched' OR p.matched),
+ count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='unmatched' AND d.operation_id IS NULL OR p.unmatched)),
+ count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='conflict' AND d.operation_id IS NULL OR p.conflict)),count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='try_later' OR plugin.status='try_later')),
+ count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='query_error' OR plugin.status='query_error')),
  (SELECT count(*) FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND `+PendingReviewItemSQL+` AND p.status IN ('waiting_model','waiting_route'))
  FROM visible v
+ LEFT JOIN (SELECT m.release_id,bool_or(m.status='matched') matched,
+   bool_or(m.status='unmatched' AND m.source LIKE 'plugin:%') unmatched,
+   bool_or(m.status='conflict' AND m.source LIKE 'plugin:%') conflict
+   FROM curation_release_match_results m JOIN curation_eligible_releases eligible ON eligible.id=m.release_id GROUP BY m.release_id) p ON p.release_id=v.id
+ LEFT JOIN curation_work_states plugin ON plugin.target_id=v.id AND plugin.subject='plugin_release'
  LEFT JOIN curation_active_match_dismissals d ON d.release_id=v.id AND d.source='musicbrainz'
  LEFT JOIN curation_work_states s ON s.subject='release' AND s.target_id=v.id AND (
  COALESCE(s.match_rule_version,s.rule_version)=$1 OR s.status='matched' AND s.match_rule_version IS NOT NULL

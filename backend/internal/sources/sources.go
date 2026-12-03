@@ -192,6 +192,8 @@ type Release struct {
 	Media                          []Medium
 	TotalTracks                    int `json:",omitempty"`
 	Complete                       bool
+	Genres                         []string       `json:"genres,omitempty"`
+	CoverURL                       string         `json:"cover_url,omitempty"`
 	SourceURL                      string         `json:"source_url,omitempty"`
 	Artwork                        []TrackArtwork `json:"artwork,omitempty"`
 }

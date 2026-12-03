@@ -71,6 +71,20 @@ type linkState struct {
 
 var linkCode = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+func pluginLinkSource(source string) bool {
+	return strings.HasPrefix(source, "plugin:") && externalProviderPattern.MatchString(source)
+}
+
+func (r LinkRequest) linkSource() (string, error) {
+	if pluginLinkSource(r.Source.Provider) || pluginLinkSource(r.ExternalSource) {
+		if r.Source.Kind == "source" && r.ExternalSource == r.Source.Provider {
+			return r.ExternalSource, nil
+		}
+		return "", operations.Invalid("invalid_input", "插件对应必须使用同一插件的编号和写入来源")
+	}
+	return musicBrainzSource(r.ExternalSource, r.Source)
+}
+
 func (r LinkRequest) normalizedLinks() ([]LinkIntent, error) {
 	if len(r.Links) == 0 || !linkCode.MatchString(r.Method) || !linkCode.MatchString(r.Confidence) {
 		return nil, operations.Invalid("invalid_input", "对应、匹配方法或置信度无效")
@@ -80,12 +94,21 @@ func (r LinkRequest) normalizedLinks() ([]LinkIntent, error) {
 			return nil, operations.Invalid("invalid_input", "外部展示信息无效")
 		}
 	}
+	validID := validExternalID
+	if pluginLinkSource(r.ExternalSource) {
+		validID = func(id string) bool {
+			return id != "" && utf8.ValidString(id) && !strings.ContainsRune(id, 0) && utf8.RuneCountInString(id) <= 128
+		}
+	}
 	links := slices.Clone(r.Links)
 	seen := make(map[string]bool, len(links))
 	for i := range links {
 		l := &links[i]
 		l.ObjectID = strings.ToLower(l.ObjectID)
-		if (l.ObjectType != "release" && l.ObjectType != "track" && l.ObjectType != "release_group_match" && l.ObjectType != "release_group" && l.ObjectType != "artist") || !uuid.Valid(l.ObjectID) || !validExternalID(l.ExternalID) || (l.ExternalGroupID != "" && (l.ObjectType != "release" || !validExternalID(l.ExternalGroupID))) || seen[l.key()] {
+		if pluginLinkSource(r.ExternalSource) && l.ObjectType != "release" && l.ObjectType != "track" {
+			return nil, operations.Invalid("invalid_input", "插件识别只支持发行和曲目对应")
+		}
+		if (l.ObjectType != "release" && l.ObjectType != "track" && l.ObjectType != "release_group_match" && l.ObjectType != "release_group" && l.ObjectType != "artist") || !uuid.Valid(l.ObjectID) || !validID(l.ExternalID) || (l.ExternalGroupID != "" && (l.ObjectType != "release" || !validExternalID(l.ExternalGroupID))) || seen[l.key()] {
 			return nil, operations.Invalid("invalid_input", "外部对应的对象或编号无效")
 		}
 		if r.Source.Kind != "source" || r.Source.Provider != "musicbrainz" {
@@ -217,7 +240,7 @@ func (w *Writer) ApplyArtistReleaseLinks(ctx context.Context, tx *sql.Tx, item P
 	return applied, fields(&scoped)
 }
 func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkRequest) (LinkApplied, error) {
-	external, err := musicBrainzSource(request.ExternalSource, request.Source)
+	external, err := request.linkSource()
 	if err != nil {
 		return LinkApplied{}, err
 	}
@@ -268,8 +291,10 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 		if err := validateLinkMembers(ctx, tx, id, links); err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := checkReleaseGroupCompatibility(ctx, tx, id, links); err != nil {
-			return operations.Outcome{}, err
+		if external == "musicbrainz" {
+			if err := checkReleaseGroupCompatibility(ctx, tx, id, links); err != nil {
+				return operations.Outcome{}, err
+			}
 		}
 		var linkedArtists []string
 		for _, intent := range links {
