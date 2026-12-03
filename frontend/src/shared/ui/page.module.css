@@ -39,10 +39,12 @@
   min-width: 0;
 }
 
+/* 说明控制行宽，折行不留孤字（不支持 text-wrap 的浏览器照常折行）。 */
 .description {
-  max-width: 62ch;
+  max-width: 60ch;
   color: var(--text-secondary);
   font-size: var(--fs-13);
+  text-wrap: pretty;
 }
 
 /* 说明由组件按数据决定是否有内容（例如设置页的控制目标设备）；没有内容时不留空行。 */
